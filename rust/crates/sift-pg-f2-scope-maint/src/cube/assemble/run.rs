@@ -72,23 +72,22 @@ pub fn sift_rs_f2a_refresh_run(
         let renumber = job.new_l0_slices == 0 && tomb > live_old;
         let wide = job.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
         let sub_nkeys = job.subset()?.nkeys;
-        let mut by_ord: Vec<*const SiftCubeKeyPlanC> = vec![ptr::null(); (sub_nkeys as usize).max(1)];
-        for p in 0..(job.nplans as usize) {
-            let pl = job.plans.add(p);
+        let mut by_ord: Vec<Option<&SiftCubeKeyPlanC>> = vec![None; (sub_nkeys as usize).max(1)];
+        for pl in job.plans() {
             let mut ord = -1i32;
-            let st = spm_key_ordinal_res(job.subset()?, (&*pl).key, &mut ord);
+            let st = spm_key_ordinal_res(job.subset()?, pl.key, &mut ord);
             if !st.is_ok() {
                 pfree(swap);
                 return st;
             }
             if ord >= 0 {
-                by_ord[ord as usize] = pl;
+                by_ord[ord as usize] = Some(pl);
             }
         }
         let mut off = vec![0u32; (sub_nkeys as usize) + 1];
         let mut total_mask = 0u64;
-        for o in 0..(sub_nkeys as usize) {
-            let nm = if by_ord[o].is_null() { 0 } else { (*by_ord[o]).nmask };
+        for (o, pl_opt) in by_ord.iter().enumerate().take(sub_nkeys as usize) {
+            let nm = pl_opt.map_or(0, |pl| pl.nmask);
             total_mask += u64::from(nm);
             if total_mask > u64::from(u32::MAX) {
                 pfree(swap);
@@ -101,16 +100,18 @@ pub fn sift_rs_f2a_refresh_run(
             }
             off[o + 1] = total_mask as u32;
         }
-        let mgidx = palloc_huge((total_mask.max(1) as usize) * 4, false).cast::<u32>();
-        for o in 0..(sub_nkeys as usize) {
-            if !by_ord[o].is_null() {
-                let pl = &*by_ord[o];
-                if pl.nmask > 0 {
-                    sift_pg_base::guard::copy_opt(pl.mask, mgidx.add(off[o] as usize), pl.nmask as usize);
-                }
+        let mut mgidx = vec![0u32; total_mask.max(1) as usize];
+        for (o, pl_opt) in by_ord.iter().enumerate().take(sub_nkeys as usize) {
+            if let Some(pl) = pl_opt
+                && pl.nmask > 0
+            {
+                let start = off[o] as usize;
+                let src_mask = sift_pg_base::guard::opt_slice(pl.mask, pl.nmask as usize);
+                mgidx[start..start + pl.nmask as usize].copy_from_slice(src_mask);
             }
         }
-        let mask = SiftScopeGranMaskC { off: off.as_ptr(), gidx: mgidx, all_lo: job.all_lo, all_hi: job.all_hi };
+        let mask =
+            SiftScopeGranMaskC { off: off.as_ptr(), gidx: mgidx.as_ptr(), all_lo: job.all_lo, all_hi: job.all_hi };
         let pool_inline = sift_refresh_pool_inline(job.spec);
         let own_scratch = sinfo.scratch.is_null();
         let mut scratch_pool = SiftScopePoolC::default();
@@ -125,7 +126,7 @@ pub fn sift_rs_f2a_refresh_run(
             &mut scratch_pool,
             &mut rebuilt,
         );
-        pfree(mgidx);
+        drop(mgidx);
         if !st.is_ok() {
             pfree(swap);
             if own_scratch {
@@ -180,18 +181,15 @@ pub fn sift_rs_f2a_refresh_run(
         }
         pfree(swap);
         if job.new_l0_slices > 0 {
-            let mut added: Vec<*const SiftSliceSwapC> = vec![ptr::null(); job.new_l0_slices as usize];
+            let mut added: Vec<Option<&SiftSliceSwapC>> = vec![None; job.new_l0_slices as usize];
             for pl in job.plans() {
-                for i in 0..(pl.nslices as usize) {
-                    let sw = pl.slices.cast::<SiftSliceSwapC>().add(i);
-                    let sid = (&*sw).slice_id;
-                    if sid >= base {
-                        added[(sid - base) as usize] = sw;
+                for swr in sift_pg_base::guard::opt_slice(pl.slices.cast::<SiftSliceSwapC>(), pl.nslices as usize) {
+                    if swr.slice_id >= base {
+                        added[(swr.slice_id - base) as usize] = Some(swr);
                     }
                 }
             }
-            for &sw in &added {
-                let swr = &*sw;
+            for swr in added.into_iter().flatten() {
                 let mut e = swr.entry;
                 (*pool).append(sift_pg_base::guard::opt_slice(swr.bytes.cast(), (u64::from(e.cube_len)) as usize))?;
                 e.cube_off = (pool.len - u64::from(e.cube_len)) as u32;

@@ -195,28 +195,21 @@ pub(super) fn monthmap_buckets_inner(
     out: &mut [SiftScopeMonthBucketC],
     max: u32,
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        if !monthmap_implicit(m, r)? {
-            let n = monthmap_nmonths_inner(m, r)?.min(max);
-            if n > 0 {
-                let monthmap_sec = m.monthmap.get();
-                let off = sift_f2a_monthmap_offset(m, r) + size_of::<SiftScopeMonthMapHeaderC>() as u64;
-                monthmap_sec.read_slice(off, &mut out[..n as usize])?;
-            }
-            return Ok(n);
+    if !monthmap_implicit(m, r)? {
+        let n = monthmap_nmonths_inner(m, r)?.min(max);
+        if n > 0 {
+            let monthmap_sec = m.monthmap.get();
+            let off = sift_f2a_monthmap_offset(m, r) + size_of::<SiftScopeMonthMapHeaderC>() as u64;
+            monthmap_sec.read_slice(off, &mut out[..n as usize])?;
         }
-        let mo = monthmap_implicit_months(m, r)?;
-        let n = (mo.len() as u32).min(max);
-        for (i, &mid) in mo[..n as usize].iter().enumerate() {
-            out.as_mut_ptr().add(i).write(SiftScopeMonthBucketC {
-                month_id: mid,
-                flags: SIFT_MMAP_LIST16,
-                count: 1,
-                data_off: 0,
-            });
-        }
-        Ok(n)
+        return Ok(n);
     }
+    let mo = monthmap_implicit_months(m, r)?;
+    let n = (mo.len() as u32).min(max);
+    for (i, &mid) in mo[..n as usize].iter().enumerate() {
+        out[i] = SiftScopeMonthBucketC { month_id: mid, flags: SIFT_MMAP_LIST16, count: 1, data_off: 0 };
+    }
+    Ok(n)
 }
 pub fn sift_rs_f2a_scope_monthmap_buckets(
     m: &crate::cube::abi::SiftScopeMetaC,

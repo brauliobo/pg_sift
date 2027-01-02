@@ -169,12 +169,9 @@ fn plan_meas_only_repair(
             }
         }
         if !solved {
-            let dirty_node_s = sift_pg_base::guard::opt_slice_mut(p.dirty_node, n);
-            for i in 0..n {
-                dirty_node_s[i] = true;
-                if !p.dirty_refs.is_null() {
-                    p.dirty_refs.add(i).write(0);
-                }
+            sift_pg_base::guard::opt_slice_mut(p.dirty_node, n).fill(true);
+            if !p.dirty_refs.is_null() {
+                sift_pg_base::guard::opt_slice_mut(p.dirty_refs, n).fill(0);
             }
         }
         Ok(())

@@ -124,12 +124,8 @@ pub(in crate::cube) fn sift_opt_dset_present_mask(a: &SiftScopeCubeAccC) -> u8 {
         let (ar, mut mask) = (a, 0u8);
         for d in 0..usize::from(ar.shape.ndsets) {
             let ds = ar.dset[d];
-            if !ds.is_null() {
-                let ds = &*ds;
-                let (ovf, n) = (ds.overflow, ds.count());
-                if ovf || n > 0 {
-                    mask |= 1u8 << d;
-                }
+            if !ds.is_null() && ((*ds).overflow || (*ds).count() > 0) {
+                mask |= 1u8 << d;
             }
         }
         mask

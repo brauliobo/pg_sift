@@ -182,7 +182,7 @@ pub(in crate::cube) fn sift_rs_f2a_sbld_l1_push_rows(
             }
             for m in 0..u32::from(sh.nmeas) {
                 if mm_test(valid_mask, m) {
-                    let val = *rr.meas[m as usize].add(ri);
+                    let val = sift_pg_base::guard::opt_slice(rr.meas[m as usize], rr.n as usize)[ri];
                     sbuf.push_i64(val)?;
                 }
             }

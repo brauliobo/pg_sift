@@ -74,7 +74,7 @@ fn mark_key(
                 let (nr, old_len) = (usize::from(nd.nrefs), refs.len());
                 refs.resize(old_len + nr, SiftScopeGranRefC::default());
                 let mut got = 0u32;
-                sift_f2a_scope_node_refs(m, &nd, refs.as_mut_ptr().add(old_len), &mut got)?;
+                sift_f2a_scope_node_refs(m, &nd, refs[old_len..].as_mut_ptr(), &mut got)?;
             }
             return mark_months(m, r, span, nmonths, &refs, words);
         }

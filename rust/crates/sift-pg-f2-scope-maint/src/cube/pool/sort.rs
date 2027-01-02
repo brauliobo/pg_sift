@@ -317,11 +317,9 @@ pub(in crate::cube) fn sift_rs_f2a_scsort_put<T: SortRecord>(
                 sort_flush(sr)?;
             }
         }
-        sift_pg_base::guard::copy_opt(
-            ptr::from_ref(record).cast::<u8>(),
-            sr.items.add((sr.n as usize) * sz).cast::<u8>(),
-            sz,
-        );
+        let dst = opt_slice_mut(sr.items.cast::<core::mem::MaybeUninit<u8>>(), sr.cap as usize * sz);
+        let src = opt_slice(ptr::from_ref(record).cast::<core::mem::MaybeUninit<u8>>(), sz);
+        dst[sr.n as usize * sz..][..sz].copy_from_slice(src);
         sr.n += 1;
         Ok(())
     }

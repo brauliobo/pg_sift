@@ -162,19 +162,10 @@ fn ring_bytes(v: &crate::cube::abi::RustScopeBuild, k: &KeyAccC) -> usize {
     n
 }
 fn excl_base_bytes(e: Option<&KeyExclAccC>) -> usize {
-    let Some(e) = e else {
-        return 0;
-    };
-    size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>() + sift_scube_bytes(&(&*e).all)
+    e.map_or(0, |e| size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>() + sift_scube_bytes(&e.all))
 }
 fn excl_l2m_bytes(e: Option<&KeyExclAccC>) -> usize {
-    let Some(e) = e else {
-        return 0;
-    };
-    {
-        let e = &*e;
-        sift_smonth_bytes(&e.months) + sift_sday_bytes(&e.days)
-    }
+    e.map_or(0, |e| sift_smonth_bytes(&e.months) + sift_sday_bytes(&e.days))
 }
 fn excl_acc_bytes(e: Option<&KeyExclAccC>) -> usize {
     excl_base_bytes(e) + excl_l2m_bytes(e)
@@ -203,7 +194,7 @@ pub fn sift_rs_f2a_sbld_account(
         k.est_base = base;
         k.est_open = open;
         k.est_l2m = l2m;
-        b.open_size.add(k.idx as usize).write(open);
+        sift_pg_base::guard::opt_slice_mut(b.open_size, b.capkeys as usize)[k.idx as usize] = open;
         if k.nrefs >= SIFT_SCOPE_L1_MIN {
             b.open_small.remove(k.idx);
             b.open.set(k.idx);
@@ -214,7 +205,7 @@ pub fn sift_rs_f2a_sbld_account(
             b.open.remove(k.idx);
             b.open_small.remove(k.idx);
         }
-        b.l2m_size.add(k.idx as usize).write(l2m);
+        sift_pg_base::guard::opt_slice_mut(b.l2m_size, b.capkeys as usize)[k.idx as usize] = l2m;
         let has_l2m = k.l2_months.n > 0
             || k.l2_days.n > 0
             || (!k.excl.is_null() && ((&*k.excl).months.n > 0 || (&*k.excl).days.n > 0));

@@ -85,7 +85,7 @@ fn spill_l2_months(
     if status.is_ok() {
         h.raw_bytes = cubes.len() as u32;
         if !v.spills_open {
-            let lim = (&v.l1pool).limit.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
+            let lim = v.l1pool.limit.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
             status = unsafe {
                 let st = sift_rs_f2a_scpool_init_blk(
                     &mut v.spills,

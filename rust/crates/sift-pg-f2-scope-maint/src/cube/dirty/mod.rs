@@ -293,6 +293,7 @@ pub(crate) fn sift_rs_f2a_scope_dirty_rows(
         sift_host::sort::sort_unstable_by(&mut h[..], &mut |a, b| {
             a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member))
         });
+        let dd_slots = sift_pg_base::guard::opt_slice_mut(dd.cast::<core::mem::MaybeUninit<SiftScopeDirtyC>>(), total);
         let (mut nd, mut i, mut j, mut u) = (0usize, 0usize, 0usize, 0usize);
         loop {
             if i >= c.len() && j >= h.len() {
@@ -301,12 +302,12 @@ pub(crate) fn sift_rs_f2a_scope_dirty_rows(
             let key = if j == h.len() || (i < c.len() && c[i].key < h[j].key) { c[i].key } else { h[j].key };
             let at = edited.partition_point(|&x| x < key);
             let nm_k = take_key(&c, &mut i, key, &mut slots[u..]);
-            let m_ptr = mem.add(u);
+            let m_ptr = if nm_k == 0 { core::ptr::null_mut() } else { slots[u..u + nm_k as usize].as_mut_ptr().cast() };
             u += nm_k as usize;
             let nh_k = take_key(&h, &mut j, key, &mut slots[u..]);
-            let h_ptr = mem.add(u);
+            let h_ptr = if nh_k == 0 { core::ptr::null_mut() } else { slots[u..u + nh_k as usize].as_mut_ptr().cast() };
             u += nh_k as usize;
-            dd.add(nd).write(SiftScopeDirtyC {
+            dd_slots[nd].write(SiftScopeDirtyC {
                 key,
                 members: m_ptr,
                 nmembers: nm_k,

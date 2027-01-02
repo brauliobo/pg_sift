@@ -57,19 +57,17 @@ pub fn sift_sbld_run_uid(mr: &mut SiftMembershipsC, member: i64) -> u32 {
         if mr.mtab.is_null() {
             mr.mtab = palloc_in(sift_pg_base::pg::context(mr.cx), 64 * size_of::<i64>(), false).cast();
         }
-        let tab = mr.mtab.cast::<i64>();
-        let tab_s = sift_pg_base::guard::opt_slice(tab, mr.nuniq as usize);
-        for i in 0..(mr.nuniq as usize) {
-            if tab_s[i] == member {
-                return i as u32;
-            }
+        let tab = mr.mtab.cast::<core::mem::MaybeUninit<i64>>();
+        let tab_s = sift_pg_base::guard::opt_slice(mr.mtab.cast::<i64>(), mr.nuniq as usize);
+        if let Some(i) = tab_s.iter().position(|&v| v == member) {
+            return i as u32;
         }
         if mr.nuniq == 64 {
             mr.nuniq = 65;
             return u32::from(u16::MAX);
         }
         let uid = mr.nuniq;
-        tab.add(uid as usize).write(member);
+        sift_pg_base::guard::opt_slice_mut(tab, 64)[uid as usize].write(member);
         mr.nuniq += 1;
         uid
     }
@@ -137,11 +135,13 @@ pub fn sift_rs_f2a_sbld_member_put(
         }
         mr.last_key = key;
         let idx = mr.n as usize;
-        mr.items.add(idx).write(SiftMembershipC {
-            hi: (ord >> 16) as u16,
-            lo: ord as u16,
-            run: (run_idx as u16) | if excluded { 0 } else { 1u16 << 15 },
-        });
+        sift_pg_base::guard::opt_slice_mut(mr.items.cast::<core::mem::MaybeUninit<SiftMembershipC>>(), mr.cap as usize)
+            [idx]
+            .write(SiftMembershipC {
+                hi: (ord >> 16) as u16,
+                lo: ord as u16,
+                run: (run_idx as u16) | if excluded { 0 } else { 1u16 << 15 },
+            });
         mr.n += 1;
         mr.total += 1;
         mr.row_total += if !mr.runs.is_null() {

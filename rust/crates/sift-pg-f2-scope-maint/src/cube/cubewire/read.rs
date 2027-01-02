@@ -29,7 +29,7 @@ fn get_columns(c: &mut WireCursor<'_>, ar: &SiftScopeCubeAccC, dr: &SiftScopeDim
                 if nn > count {
                     c.bad = true;
                 }
-                (*rec_m_mut(rec, nk).add(m as usize)).nn = nn;
+                sift_pg_base::guard::opt_slice_mut(rec_m_mut(rec, nk), usize::from(ar.shape.nmeas))[m as usize].nn = nn;
             }
             sift_opt_get_dim_meas_tail(c, ar, dr, m, wire_dim_bins, false, ext_mode);
         }
@@ -87,19 +87,20 @@ fn get_dim(
                         ep.max = wire_unzig(c.get_var());
                     }
                     if wire_dim_bins && mm_test(ar.shape.bin_meas, m) {
-                        let gb = if !bins.is_null() {
-                            bins.add(shape_bin_ord(&ar.shape, m) as usize)
-                        } else {
-                            ptr::null_mut()
-                        };
+                        let mut gb = (!bins.is_null()).then(|| {
+                            &mut sift_pg_base::guard::opt_slice_mut(
+                                bins,
+                                crate::cube::extrema::shape_nbins(&ar.shape) as usize,
+                            )[shape_bin_ord(&ar.shape, m) as usize]
+                        });
                         for b in 0..5 {
                             let bv = c.get_var();
                             if c.bad || bv > gmp.nn {
                                 c.bad = true;
                                 return Ok(());
                             }
-                            if !gb.is_null() {
-                                (&mut *gb).bin_n[b] = bv;
+                            if let Some(gb) = gb.as_deref_mut() {
+                                gb.bin_n[b] = bv;
                             }
                         }
                     }

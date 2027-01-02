@@ -43,13 +43,14 @@ pub fn sift_rs_f2a_em_rehash(a: &mut SiftEntityMonthAccC, cap: u32) -> Result<()
             };
             drop(_mcxt);
             let mask = cap - 1;
+            let ht = sift_pg_base::guard::opt_slice_mut(ar.ht, ar.ht_cap as usize);
             for i in 0..ar.n {
                 let h = em_slot_at(ar, i);
                 let mut at = em_hash(&h.k) & mask;
-                while sift_pg_base::guard::opt_slice_mut(ar.ht, ar.ht_cap as usize)[at as usize] != 0 {
+                while ht[at as usize] != 0 {
                     at = (at + 1) & mask;
                 }
-                ar.ht.add(at as usize).write(i + 1);
+                ht[at as usize] = i + 1;
             }
         }
         Ok(())

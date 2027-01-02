@@ -263,6 +263,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_months(
 ) -> Result<(), SiftError> {
     unsafe {
         *n_out = 0;
+        let out_months = sift_pg_base::guard::opt_slice_mut(months, max as usize);
         let mut n = 0u32;
         let mut last_month = SIFT_SCOPE_NO_MONTH;
         for_each_em_entry(
@@ -275,7 +276,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_months(
             |_, e| {
                 if e.month_id != SIFT_SCOPE_NO_MONTH && (n == 0 || last_month != e.month_id) {
                     if n < max {
-                        months.add(n as usize).write(e.month_id);
+                        out_months[n as usize] = e.month_id;
                     }
                     last_month = e.month_id;
                     n += 1;

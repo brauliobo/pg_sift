@@ -179,13 +179,9 @@ pub fn sift_rs_f2a_scube_sub_tracked(
                 continue;
             }
             let ds = sr.dset[d as usize];
-            if !ds.is_null() {
-                let ds = &*ds;
-                let (dn, dovf) = (ds.count(), ds.overflow);
-                if dn > 0 || dovf {
-                    lr.dsets |= 1u32 << d;
-                    mask |= SIFT_SUB_DSETS;
-                }
+            if !ds.is_null() && ((*ds).count() > 0 || (*ds).overflow) {
+                lr.dsets |= 1u32 << d;
+                mask |= SIFT_SUB_DSETS;
             }
         }
         *mask_out = mask;
@@ -343,11 +339,10 @@ pub fn sift_rs_f2a_smonth_merge_cube(
     month_id: i32,
     src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    let c = smonth_get_inner(&mut *t, month_id, shape)?;
-    let before = sift_scube_bytes(&*c);
-    scube_merge_inner(&mut *c, src)?;
-    let after = sift_scube_bytes(&*c);
-    let t = &mut *t;
+    let c = smonth_get_inner(t, month_id, shape)?;
+    let before = sift_scube_bytes(c);
+    scube_merge_inner(c, src)?;
+    let after = sift_scube_bytes(c);
     t.bytes = t.bytes.wrapping_add(after.wrapping_sub(before));
     Ok(())
 }

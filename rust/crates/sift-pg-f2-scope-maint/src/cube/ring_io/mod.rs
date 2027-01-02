@@ -47,7 +47,8 @@ pub(super) fn put_ring_as(
                 } else {
                     size_of::<crate::cube::abi::SiftScopeTopKEntryC>()
                 };
-                let bytes = sift_pg_base::guard::opt_slice(rec.topk.add(start).cast::<u8>(), (n as usize) * esize);
+                let bytes =
+                    &sift_pg_base::guard::opt_slice(rec.topk.cast::<u8>(), start + (n as usize) * esize)[start..];
                 crate::f2::cube::topk::sift_topk_read(bytes, n, rec.topk_wide, &mut e[..n as usize]);
             }
             let h = SiftTopKHeapC {

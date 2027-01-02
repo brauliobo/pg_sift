@@ -178,7 +178,8 @@ pub(crate) fn rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
 }
 #[inline]
 pub(crate) fn dim_rec(s: &SiftScopeShapeC, d: &SiftScopeDimC, i: u32) -> *mut c_char {
-    unsafe { d.groups.add((i as usize) * rec_size(s, u32::from(d.nk))) }
+    let gs = rec_size(s, u32::from(d.nk));
+    unsafe { sift_pg_base::guard::opt_slice_mut(d.groups, d.ngroups as usize * gs)[i as usize * gs..].as_mut_ptr() }
 }
 #[inline]
 pub(crate) fn rec_key(rec: *const c_char) -> *const i64 {
@@ -186,22 +187,28 @@ pub(crate) fn rec_key(rec: *const c_char) -> *const i64 {
 }
 #[inline]
 pub(crate) unsafe fn rec_cnt_mut(rec: *mut c_char, nk: u32) -> *mut u64 {
-    unsafe { rec.cast::<i64>().add(nk as usize).cast::<u64>() }
+    let off = nk as usize * size_of::<i64>();
+    unsafe { sift_pg_base::guard::opt_slice_mut(rec, off + 8)[off..].as_mut_ptr().cast() }
 }
 #[inline]
 pub(crate) unsafe fn rec_m_mut(rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupMC {
-    unsafe { rec.cast::<i64>().add(nk as usize + 1).cast::<SiftScopeGroupMC>() }
+    let off = (nk as usize + 1) * size_of::<i64>();
+    unsafe { sift_pg_base::guard::opt_slice_mut(rec, off + size_of::<SiftScopeGroupMC>())[off..].as_mut_ptr().cast() }
 }
 #[inline]
 pub(crate) unsafe fn rec_ext_mut(s: &SiftScopeShapeC, rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupExtC {
-    let off = (nk as usize + 1) * size_of::<i64>() + usize::from(s.nmeas) * size_of::<SiftScopeGroupMC>();
-    unsafe { rec.add(off).cast::<SiftScopeGroupExtC>() }
+    let n = usize::from(s.nmeas);
+    let off = (nk as usize + 1) * size_of::<i64>() + n * size_of::<SiftScopeGroupMC>();
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(rec, off + n * size_of::<SiftScopeGroupExtC>())[off..].as_mut_ptr().cast()
+    }
 }
 #[inline]
 pub(crate) unsafe fn rec_bins_mut(s: &SiftScopeShapeC, rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupBinsC {
-    let ext_sz = if s.minmax { size_of::<SiftScopeGroupExtC>() } else { 0 };
-    let off = (nk as usize + 1) * size_of::<i64>() + usize::from(s.nmeas) * (size_of::<SiftScopeGroupMC>() + ext_sz);
-    unsafe { rec.add(off).cast::<SiftScopeGroupBinsC>() }
+    let ext = if s.minmax { size_of::<SiftScopeGroupExtC>() } else { 0 };
+    let off = (nk as usize + 1) * size_of::<i64>() + usize::from(s.nmeas) * (size_of::<SiftScopeGroupMC>() + ext);
+    let len = shape_nbins(s) as usize * size_of::<SiftScopeGroupBinsC>();
+    unsafe { sift_pg_base::guard::opt_slice_mut(rec, off + len)[off..].as_mut_ptr().cast() }
 }
 #[inline]
 pub(crate) fn leaf_flags(s: &SiftScopeShapeC, m: u32) -> u16 {

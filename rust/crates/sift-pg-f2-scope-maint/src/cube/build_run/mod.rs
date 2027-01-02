@@ -253,7 +253,7 @@ impl RustScopeBuild {
                 .as_ptr()
                 .cast();
                 if old > 0 {
-                    sift_pg_base::zero::zero_slice((*sizes).add(old as usize), count - old as usize);
+                    sift_pg_base::guard::opt_slice_mut(*sizes, count)[old as usize..].fill(0);
                 }
                 Ok(())
             };
@@ -282,7 +282,8 @@ impl RustScopeBuild {
             let sp = bld_spec(self);
             let mut k = new_key(self, &sp, ord)?;
             self.nactive = idx + 1;
-            self.keys.add(idx as usize).write(k);
+            let keys = self.keys.cast::<core::mem::MaybeUninit<core::ptr::NonNull<KeyAccC>>>();
+            sift_pg_base::guard::opt_slice_mut(keys, self.capkeys as usize)[idx as usize].write(k);
             k.as_mut().idx = idx;
             if self.nruns > 0 && !sbld_l1_meas_only(&sp) && !sbld_track_pcontrib(self, &sp) {
                 k.as_mut().l2_from_l1 = true;

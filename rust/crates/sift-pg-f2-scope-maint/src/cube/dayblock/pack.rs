@@ -70,9 +70,10 @@ pub(in crate::cube) fn sift_rs_f2a_syear_from_months(
                     .cast::<SiftScopeYearEntryC>();
                 }
                 let idx = yr_tbl.n as usize;
-                sift_pg_base::zero::zero_slice(yr_tbl.e.add(idx), 1);
+                let slots = yr_tbl.e.cast::<core::mem::MaybeUninit<SiftScopeYearEntryC>>();
+                let entry = sift_pg_base::guard::opt_slice_mut(slots, yr_tbl.cap as usize)[idx]
+                    .write(SiftScopeYearEntryC::new_zeroed());
                 yr_tbl.n += 1;
-                let entry = &mut yr_tbl.entries_mut()[idx];
                 entry.year = yr;
                 scube_init_inner(&mut entry.cube, shape)?;
             }

@@ -169,7 +169,10 @@ pub fn sift_rs_f2a_join_node_refs(nr: &mut SiftKeyNodeRecC, remap: &RefMapper<'_
         let tail_len = (nrr.block_len - old_len) as usize;
         if tail_len > 0 {
             if !nrr.block.is_null() {
-                blk.append(sift_pg_base::guard::opt_slice(nrr.block.add(old_len as usize).cast(), tail_len))?;
+                blk.append(
+                    &sift_pg_base::guard::opt_slice(nrr.block.cast(), nrr.block_len as usize)[old_len as usize..]
+                        [..tail_len],
+                )?;
             } else {
                 let mut tail = vec![0u8; tail_len];
                 let from = nrr.block_off + u64::from(old_len);

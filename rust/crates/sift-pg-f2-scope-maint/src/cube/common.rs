@@ -249,7 +249,8 @@ pub(crate) unsafe fn pg_vec_push_in<T>(
             *ptr = regrow_in(mcxt.as_ptr(), ptr.cast(), (ncap as usize) * core::mem::size_of::<T>()).cast::<T>();
             *cap = ncap;
         }
-        ptr.add(*len as usize).write(val);
+        sift_pg_base::guard::opt_slice_mut((*ptr).cast::<core::mem::MaybeUninit<T>>(), *cap as usize)[*len as usize]
+            .write(val);
         *len += 1;
     }
 }

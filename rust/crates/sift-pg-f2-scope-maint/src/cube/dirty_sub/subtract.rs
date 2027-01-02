@@ -230,7 +230,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_subtract_key(
                         l2.l1_sh,
                         l2.has_time,
                         l2.dual_excl,
-                        &mut *patched.add(i as usize),
+                        &mut sift_pg_base::guard::opt_slice_mut(patched, l1_count as usize)[i as usize],
                         &mut widened[i as usize],
                         &mut pok,
                     )?;
@@ -253,7 +253,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_subtract_key(
                         }
                         if exact {
                             sift_pg_base::guard::opt_slice_mut(p.dirty_node, l1_count as usize)[i as usize] = true;
-                            p.dirty_refs.add(i as usize).write(0);
+                            sift_pg_base::guard::opt_slice_mut(p.dirty_refs, l1_count as usize)[i as usize] = 0;
                         }
                     }
                 }

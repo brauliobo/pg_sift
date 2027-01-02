@@ -149,10 +149,8 @@ pub fn sift_rs_f2a_refresh_free_plans(
     unsafe {
         let (plans, nplans) = (job.plans, job.nplans);
         if !plans.is_null() {
-            for i in 0..(nplans as usize) {
-                let p = plans.add(i);
-                sift_plan_free_kept(&mut *p);
-                let pr = &mut *p;
+            for pr in sift_pg_base::guard::opt_slice_mut(plans, nplans as usize) {
+                sift_plan_free_kept(pr);
                 if !pr.patched_nodes.is_null() {
                     if !pr.old.is_null() {
                         let l1_count = (&*pr.old).l1_count as usize;
@@ -179,7 +177,7 @@ pub fn sift_rs_f2a_refresh_free_plans(
                         pfree(ptr_item);
                     }
                 }
-                sift_f2a_scope_free_taken(&mut *p);
+                sift_f2a_scope_free_taken(&mut *pr);
                 if !pr.patched_pcontrib.is_null() {
                     let patched_pcontrib_s =
                         sift_pg_base::guard::opt_slice(pr.patched_pcontrib, pr.npatched_pcontrib as usize);

@@ -226,8 +226,8 @@ fn scenario_probed(t: &mut TCheck) {
         const N: usize = 3000;
         let bytes = N * core::mem::size_of::<SiftScopeMemberKeyC>();
         let pairs = palloc(bytes, false).cast::<SiftScopeMemberKeyC>();
-        for i in 0..N {
-            pairs.add(i).write(SiftScopeMemberKeyC {
+        for slot in sift_pg_base::guard::opt_slice_mut(pairs.cast::<core::mem::MaybeUninit<_>>(), N) {
+            slot.write(SiftScopeMemberKeyC {
                 member: i64::from(t.rng.range(700)) * 3,
                 key: i64::from(t.rng.range(40)) * 11 - 100,
             });
@@ -251,7 +251,8 @@ fn scenario_probed(t: &mut TCheck) {
                 for q in 0..(hi - lo) {
                     let (mut hk, mut pord, mut pk) = (0i64, 0u32, 0i64);
                     let ok_key = (|| -> Result<(), sift_host::SiftError> {
-                        let hord = *(&*held).key_ordinals.add((lo + q) as usize);
+                        let hord = sift_pg_base::guard::opt_slice((&*held).key_ordinals, (&*held).npairs as usize)
+                            [(lo + q) as usize];
                         super::pairmap::sift_rs_f2a_spm_key_of(&*held, hord, &mut hk)?;
                         super::pairmap::sift_rs_f2a_spm_ordinal_at(&*probed, plo + q, &mut pord)?;
                         super::pairmap::sift_rs_f2a_spm_key_of(&*probed, pord, &mut pk)?;
@@ -320,7 +321,7 @@ fn scenario_probed(t: &mut TCheck) {
             }
             for w in 0..sub_nkeys {
                 let mut owns = false;
-                let sk = *(&*sub).scope_keys.add(w as usize);
+                let sk = sift_pg_base::guard::opt_slice((&*sub).scope_keys, sub_nkeys as usize)[w as usize];
                 let ok_w = super::pairmap::diff::sift_rs_f2a_spm_owns_key(&*held, member, sk, &mut owns);
                 t.chk(ok_w.is_ok(), "probed subset owns_key");
                 if owns {
@@ -394,7 +395,10 @@ fn check_entity_month_merge(
         let cube = super::cubewire::scube_read_slice(&data, true, true)?
             .ok_or_else(|| sift_host::SiftError::corrupt_index("missing merged cube"))?;
         t.chk(cube.0.row_count == serial.row_count, "masked and unmasked shard row count");
-        let sums = |c: &SiftScopeCubeAccC| ((*c.leaf).sum.lo, (*c.leaf).sum.hi, (*c.leaf.add(1)).sum_f);
+        let sums = |c: &SiftScopeCubeAccC| {
+            let l = sift_pg_base::guard::opt_slice(c.leaf, 2);
+            (l[0].sum.lo, l[0].sum.hi, l[1].sum_f)
+        };
         t.chk(sums(&cube.0) == sums(serial), "masked and unmasked shard sums");
         left[..2].fill(0xff);
         t.chk(

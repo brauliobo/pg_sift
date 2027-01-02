@@ -356,7 +356,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 sift_pg_base::zero::FromZeros::new_zeroed();
 
             let (slot_shm, slot_cap) = if slot >= 0 {
-                (shm.add((slot as usize) * (pr.pool_slot_cap as usize)), pr.pool_slot_cap)
+                let off = (slot as usize) * (pr.pool_slot_cap as usize);
+                (
+                    sift_pg_base::guard::opt_slice_mut(shm, off + pr.pool_slot_cap as usize)[off..].as_mut_ptr(),
+                    pr.pool_slot_cap,
+                )
             } else {
                 (ptr::null_mut(), 0)
             };

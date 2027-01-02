@@ -375,7 +375,6 @@ pub fn sift_rs_f2a_sday_add_rows(
     selected: impl IntoIterator<Item = u32>,
     bin_cut: &[[f64; 2]],
 ) -> Result<(), sift_host::SiftError> {
-    let t = &mut *t;
     crate::f2::cube::for_each_timed_row(r, selected, |row, ts| {
         if !sift_day_time_ok(ts) {
             return Ok(());

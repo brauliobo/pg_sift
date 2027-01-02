@@ -410,11 +410,13 @@ pub(in crate::cube) fn sift_rs_f2a_plan_drops_part_local(
             pr.kept_days = core::mem::take(&mut tables.days);
             core::mem::take(&mut tables.excl).transfer(&mut pr.kept_excl);
         }
+        let dirty_nodes = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, node_pids.len());
+        let dirty_refs = sift_pg_base::guard::opt_slice_mut(pr.dirty_refs, node_pids.len());
         for (i, &pid) in node_pids.iter().enumerate() {
             if dparts.binary_search(&pid).is_ok() {
-                pr.dirty_node.add(i).write(true);
-                if !pr.dirty_refs.is_null() {
-                    pr.dirty_refs.add(i).write(0);
+                dirty_nodes[i] = true;
+                if !dirty_refs.is_empty() {
+                    dirty_refs[i] = 0;
                 }
             }
         }

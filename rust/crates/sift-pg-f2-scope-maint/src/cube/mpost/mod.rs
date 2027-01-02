@@ -267,10 +267,12 @@ impl PartMap<'_> {
             }
             let spans = (palloc(cnt * size_of::<SiftMpostSpanC>(), false)).cast::<SiftMpostSpanC>();
             plr.spans = spans;
+            let span_slots =
+                sift_pg_base::guard::opt_slice_mut(spans.cast::<core::mem::MaybeUninit<SiftMpostSpanC>>(), cnt);
             let mut local = 0u32;
             let mut hash: u64 = 0x9E37_79B9_7F4A_7C15;
             for (ns, pe) in matches.enumerate() {
-                spans.add(ns).write(SiftMpostSpanC {
+                span_slots[ns].write(SiftMpostSpanC {
                     global_base: pe.base_granule_idx,
                     local_base: local,
                     ngranules: pe.ngranules,

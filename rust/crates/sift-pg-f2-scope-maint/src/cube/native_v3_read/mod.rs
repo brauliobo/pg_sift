@@ -437,12 +437,10 @@ fn v3_days_scan_with_root(
             let res = match &mut target {
                 DayTarget::Days(day_arr, has_arr) => {
                     let idx = (de.day_id - lo_day) as usize;
+                    let ndays = (i64::from(hi_day) - i64::from(lo_day) + 1) as usize;
                     v3_merge_cube_acc(
-                        &mut *day_arr.add(idx),
-                        &mut sift_pg_base::guard::opt_slice_mut(
-                            *has_arr,
-                            (i64::from(hi_day) - i64::from(lo_day) + 1) as usize,
-                        )[idx],
+                        &mut sift_pg_base::guard::opt_slice_mut(*day_arr, ndays)[idx],
+                        &mut sift_pg_base::guard::opt_slice_mut(*has_arr, ndays)[idx],
                         &acc,
                     )
                 }

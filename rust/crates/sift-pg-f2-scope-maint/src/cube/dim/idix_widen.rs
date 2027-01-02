@@ -249,6 +249,8 @@ pub(in crate::cube) fn sift_rs_f2a_scube_dim_merge_dims(
     Ok(())
 }
 pub unsafe fn sift_idix_note(ht: &mut [u32], cap: u32, base: *const u8, stride: usize, slot: u32) {
-    let id = unsafe { ptr::read_unaligned(base.add(slot as usize * stride).cast::<i32>()) };
+    let off = slot as usize * stride;
+    let bytes = unsafe { opt_slice(base, off + size_of::<i32>()) };
+    let id = i32::from_ne_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]);
     crate::cube::topk::note(&mut ht[..cap as usize], id, slot);
 }

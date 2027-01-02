@@ -268,10 +268,8 @@ pub(in crate::cube) fn sift_rs_f2a_sbld_cut_excl_l1_meas(
         let sh = sp.shape;
         let l1_sh = sbld_l1_shape(&sp);
         sift_rs_f2a_sbld_ensure_excl(&*b, k)?;
-        let (l2e, l1e) = (k.excl, k.l1_excl);
-        let l2e = &mut *l2e;
+        let (l2e, l1e) = (&mut *k.excl, &mut *k.l1_excl);
         sift_rs_f2a_scube_add_rows(&mut l2e.all, rows, sel.clone(), sp.bin_cuts())?;
-        let l1e = &mut *l1e;
         sift_rs_f2a_scube_add_rows(&mut l1e.all, rows, sel.clone(), sp.bin_cuts())?;
         if sp.time_leaf >= 0 {
             sift_rs_f2a_smonth_add_rows(&mut l2e.months, sh, rows, sel.clone(), sp.bin_cuts())?;

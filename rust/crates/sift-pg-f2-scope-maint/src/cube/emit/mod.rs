@@ -188,16 +188,18 @@ pub fn sift_rs_f2a_sdict_write_stream(
     }
 }
 fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let csz = size_of::<SiftScopeMonthCellC>();
-        for i in 0..(nmonths as usize) {
-            let mut c = SiftScopeMonthCellC::default();
-            sift_pg_base::guard::copy_opt(cells.as_ptr().add(i * csz), ptr::from_mut(&mut c).cast::<u8>(), csz);
-            c.cube_off = (shift_u32_checked(c.cube_off, delta, "scope month cell"))?;
-            sift_pg_base::guard::copy_opt(ptr::from_ref(&c).cast::<u8>(), cells.as_mut_ptr().add(i * csz), csz);
+    let csz = size_of::<SiftScopeMonthCellC>();
+    for chunk in cells.chunks_exact_mut(csz).take(nmonths as usize) {
+        let mut c = SiftScopeMonthCellC::default();
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(ptr::from_mut(&mut c).cast::<u8>(), csz).copy_from_slice(chunk);
         }
-        Ok(())
+        c.cube_off = shift_u32_checked(c.cube_off, delta, "scope month cell")?;
+        unsafe {
+            chunk.copy_from_slice(opt_slice(ptr::from_ref(&c).cast::<u8>(), csz));
+        }
     }
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_put_refs(
     out: &mut dyn ScopeOut,

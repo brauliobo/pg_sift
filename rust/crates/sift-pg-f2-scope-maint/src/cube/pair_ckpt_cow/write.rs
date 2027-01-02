@@ -253,7 +253,9 @@ pub fn sift_rs_f2a_pck2_collect_node_ents(
                     .cast::<i64>();
                 *cap = new_cap;
             }
-            (*ents).add(*n as usize).write(member);
+            sift_pg_base::guard::opt_slice_mut((*ents).cast::<core::mem::MaybeUninit<i64>>(), *cap as usize)
+                [*n as usize]
+                .write(member);
             *n += 1;
             Ok(())
         };

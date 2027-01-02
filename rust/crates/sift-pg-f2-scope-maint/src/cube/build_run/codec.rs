@@ -29,23 +29,20 @@ fn put_cube(out: &mut PgBytes<'_>, c: &SiftScopeCubeAccC) -> Result<(), SiftErro
     put_sized(out, |out| sift_rs_f2a_scube_dump(out, c))
 }
 fn sday_dump(out: &mut PgBytes<'_>, days: Option<&SiftScopeDayTableC>) -> Result<(), SiftError> {
+    let Some(days) = days else { return Ok(()) };
+    if days.n == 0 {
+        return Ok(());
+    }
+    let nmeas = usize::from(days.shape.nmeas);
     unsafe {
-        let Some(days) = days else {
-            return Ok(());
-        };
-        let dr = &*days;
-        if dr.n == 0 {
-            return Ok(());
-        }
-        let nmeas = usize::from(dr.shape.nmeas);
-        out.append(raw_bytes(core::slice::from_ref(&dr.shape)))?;
-        put_u32(out, dr.n)?;
-        let entries = dr.entries();
+        out.append(raw_bytes(core::slice::from_ref(&days.shape)))?;
+        put_u32(out, days.n)?;
+        let entries = days.entries();
         let dense = entries.iter().enumerate().all(|(i, e)| e.slot as usize == i);
         if dense {
             out.append(raw_bytes(entries))?;
             if nmeas > 0 {
-                out.append(raw_bytes(dr.meas_all()))?;
+                out.append(raw_bytes(days.meas_all()))?;
             }
         } else {
             for (i, e) in entries.iter().enumerate() {
@@ -55,67 +52,59 @@ fn sday_dump(out: &mut PgBytes<'_>, days: Option<&SiftScopeDayTableC>) -> Result
             }
             if nmeas > 0 {
                 for e in entries {
-                    out.append(raw_bytes(dr.leaf_slice(e.slot)))?;
+                    out.append(raw_bytes(days.leaf_slice(e.slot)))?;
                 }
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 fn sday_undump(
     bytes: &[u8],
     shape: SiftScopeShapeC,
     dst: &mut SiftScopeDayTableC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if bytes.is_empty() {
-            return Ok(true);
-        }
-        let hdr_sz = size_of::<SiftScopeShapeC>() + size_of::<u32>();
-        let total = bytes.len();
-        if total < hdr_sz {
-            return Ok(false);
-        }
-        let base = bytes.as_ptr();
-        let mut dshape = SiftScopeShapeC::default();
-        sift_pg_base::guard::copy_opt(base, ptr::from_mut(&mut dshape).cast::<u8>(), size_of::<SiftScopeShapeC>());
-        let mut nb = [0u8; 4];
-        sift_pg_base::guard::copy_opt(base.add(size_of::<SiftScopeShapeC>()), nb.as_mut_ptr(), 4);
-        let n = u32::from_ne_bytes(nb);
-        let nmeas = usize::from(dshape.nmeas);
-        if u32::from(dshape.nmeas) > crate::f2::cube::abi::SIFT_SCOPE_MEAS_CAP {
-            return Ok(false);
-        }
-        let nu = n as usize;
-        let Some(e_bytes) = nu.checked_mul(size_of::<SiftScopeDayEntryC>()) else {
-            return Ok(false);
-        };
-        let Some(nleaves) = nu.checked_mul(nmeas) else {
-            return Ok(false);
-        };
-        let Some(m_bytes) = nleaves.checked_mul(size_of::<SiftScopeLeafAggC>()) else {
-            return Ok(false);
-        };
-        if hdr_sz.checked_add(e_bytes).and_then(|v| v.checked_add(m_bytes)) != Some(total) {
-            return Ok(false);
-        }
-        let mut entries = vec![SiftScopeDayEntryC::default(); nu];
-        if e_bytes > 0 {
-            sift_pg_base::guard::copy_opt(base.add(hdr_sz), entries.as_mut_ptr().cast::<u8>(), e_bytes);
-        }
-        if entries.iter().any(|e| e.slot >= n) {
-            return Ok(false);
-        }
-        let leaves = if nleaves > 0 {
-            let mut v = vec![SiftScopeLeafAggC::default(); nleaves];
-            sift_pg_base::guard::copy_opt(base.add(hdr_sz + e_bytes), v.as_mut_ptr().cast::<u8>(), m_bytes);
-            v
-        } else {
-            Vec::new()
-        };
-        crate::f2::cube::dayblock::sday_merge_slices(&mut *dst, shape, dshape, &entries, &leaves)?;
-        Ok(true)
+    if bytes.is_empty() {
+        return Ok(true);
     }
+    let shape_sz = size_of::<SiftScopeShapeC>();
+    let hdr_sz = shape_sz + size_of::<u32>();
+    let total = bytes.len();
+    if total < hdr_sz {
+        return Ok(false);
+    }
+    let mut dshape = SiftScopeShapeC::default();
+    let dshape_bytes = unsafe { sift_pg_base::guard::opt_slice_mut(ptr::from_mut(&mut dshape).cast::<u8>(), shape_sz) };
+    dshape_bytes.copy_from_slice(&bytes[..shape_sz]);
+    let n = u32::from_ne_bytes([bytes[shape_sz], bytes[shape_sz + 1], bytes[shape_sz + 2], bytes[shape_sz + 3]]);
+    let nmeas = usize::from(dshape.nmeas);
+    if u32::from(dshape.nmeas) > crate::f2::cube::abi::SIFT_SCOPE_MEAS_CAP {
+        return Ok(false);
+    }
+    let nu = n as usize;
+    let Some(e_bytes) = nu.checked_mul(size_of::<SiftScopeDayEntryC>()) else { return Ok(false) };
+    let Some(nleaves) = nu.checked_mul(nmeas) else { return Ok(false) };
+    let Some(m_bytes) = nleaves.checked_mul(size_of::<SiftScopeLeafAggC>()) else { return Ok(false) };
+    if hdr_sz.checked_add(e_bytes).and_then(|v| v.checked_add(m_bytes)) != Some(total) {
+        return Ok(false);
+    }
+    let mut entries = vec![SiftScopeDayEntryC::default(); nu];
+    let mut leaves = vec![SiftScopeLeafAggC::default(); nleaves];
+    unsafe {
+        if e_bytes > 0 {
+            sift_pg_base::guard::opt_slice_mut(entries.as_mut_ptr().cast::<u8>(), e_bytes)
+                .copy_from_slice(&bytes[hdr_sz..hdr_sz + e_bytes]);
+        }
+        if m_bytes > 0 {
+            sift_pg_base::guard::opt_slice_mut(leaves.as_mut_ptr().cast::<u8>(), m_bytes)
+                .copy_from_slice(&bytes[hdr_sz + e_bytes..hdr_sz + e_bytes + m_bytes]);
+        }
+    }
+    if entries.iter().any(|e| e.slot >= n) {
+        return Ok(false);
+    }
+    crate::f2::cube::dayblock::sday_merge_slices(dst, shape, dshape, &entries, &leaves)?;
+    Ok(true)
 }
 pub(in crate::cube) fn sift_rs_f2a_key_tables_put(
     out: &mut PgBytes<'_>,

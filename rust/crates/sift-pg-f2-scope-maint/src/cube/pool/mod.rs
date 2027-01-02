@@ -107,7 +107,7 @@ fn pool_write(p: &mut SiftScopePoolC, bytes: &[u8]) -> Result<(), sift_host::Sif
     sift_f2a_phase_visit_pool(1);
     p.spill.append(bytes)
 }
-pub unsafe fn sift_rs_f2a_scpool_init_blk(
+pub fn sift_rs_f2a_scpool_init_blk(
     pr: &mut SiftScopePoolC,
     mcxt: &HostMemCtx,
     limit: u64,
@@ -130,15 +130,15 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
 impl SiftScopePoolC {
     #[inline]
     pub(crate) fn init(&mut self, mcxt: &HostMemCtx, limit: u64) -> Result<(), sift_host::SiftError> {
-        unsafe { sift_scpool_init(self, mcxt, limit) }
+        sift_scpool_init(self, mcxt, limit)
     }
 }
-pub(crate) unsafe fn sift_scpool_init(
+pub(crate) fn sift_scpool_init(
     pr: &mut SiftScopePoolC,
     mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_scpool_init_blk(pr, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS) }
+    sift_rs_f2a_scpool_init_blk(pr, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS)
 }
 pub fn sift_rs_f2a_scpool_init_entries(
     pr: &mut SiftScopePoolC,
@@ -246,13 +246,10 @@ fn append_ref(p: &mut SiftScopePoolC, source: Section<'_>) -> Result<(), sift_ho
                 .cast::<SiftScopePoolRefC>();
             p.cap_refs = cap;
         }
-        p.refs.add(p.nrefs as usize).write(SiftScopePoolRefC {
-            off: p.len,
-            len,
-            owned_off: p.owned_len,
-            source: SiftScopeSectionC::default(),
-        });
-        (*p.refs.add(p.nrefs as usize)).source.set(source);
+        let slots = p.refs.cast::<core::mem::MaybeUninit<SiftScopePoolRefC>>();
+        let r = sift_pg_base::guard::opt_slice_mut(slots, p.cap_refs as usize)[p.nrefs as usize]
+            .write(SiftScopePoolRefC { off: p.len, len, owned_off: p.owned_len, source: SiftScopeSectionC::default() });
+        r.source.set(source);
         p.nrefs += 1;
         p.len += len;
         Ok(())

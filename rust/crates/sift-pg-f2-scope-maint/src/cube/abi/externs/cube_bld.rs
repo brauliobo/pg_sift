@@ -31,7 +31,8 @@ pub fn sift_f2a_sbld_append_node(br: &mut RustScopeBuild, n: &NodeRecC) -> Resul
             br.nodes = ptr_new.cast();
             br.capnodes = new_cap;
         }
-        br.nodes.add(br.nnodes as usize).write(*n);
+        let nodes = br.nodes.cast::<core::mem::MaybeUninit<NodeRecC>>();
+        sift_pg_base::guard::opt_slice_mut(nodes, br.capnodes as usize)[br.nnodes as usize].write(*n);
         br.nnodes += 1;
         Ok(())
     }

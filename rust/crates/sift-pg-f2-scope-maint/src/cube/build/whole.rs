@@ -186,7 +186,7 @@ pub(super) fn granule_whole(
                         if !ht || !z.has_min_max {
                             continue;
                         }
-                        let rq = &mut *(*k).ring.add(r as usize);
+                        let rq = &mut (*k).rings_mut(nrings as usize)[r as usize];
                         if !sift_topk_wants(rq, z.max) {
                             continue;
                         }

@@ -66,23 +66,20 @@ fn sel_run_at(runs: &[SiftMemberRunC], s: u32, excl: u16) -> SiftMemberRunC {
         }
     }
 }
-unsafe fn member_rows(m: &mut SiftMembershipsC, sel: *mut u32, n_out: &mut u32) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_bld_phase_visit(6);
-        let group = m.head >> 31;
-        let mut n = 0usize;
-        loop {
-            let head = m.head;
-            sel.add(n).write((head & (i32::MAX as u64)) as u32);
-            n += 1;
-            sift_rs_f2a_sbld_member_next(m)?;
-            if (m.head >> 31) != group || n >= SIFT_GRANULE_ROWS {
-                break;
-            }
+fn member_rows(m: &mut SiftMembershipsC, sel: &mut [u32]) -> Result<u32, sift_host::SiftError> {
+    sift_f2a_bld_phase_visit(6);
+    let group = m.head >> 31;
+    let mut n = 0usize;
+    loop {
+        let head = m.head;
+        sel[n] = (head & (i32::MAX as u64)) as u32;
+        n += 1;
+        sift_rs_f2a_sbld_member_next(m)?;
+        if (m.head >> 31) != group || n >= SIFT_GRANULE_ROWS {
+            break;
         }
-        *n_out = n as u32;
-        Ok(())
     }
+    Ok(n as u32)
 }
 fn offer_run_topk(
     v: &mut crate::cube::abi::RustScopeBuild,
@@ -110,9 +107,10 @@ fn offer_run_topk(
             }
             for (q, rq) in rings.iter_mut().enumerate().skip(1) {
                 if ((rows.want_extra >> (q - 1)) & 1) != 0
-                    && (rows.extra_null[q - 1].is_null() || *rows.extra_null[q - 1].add(ri) == 0)
+                    && (rows.extra_null[q - 1].is_null()
+                        || sift_pg_base::guard::opt_slice(rows.extra_null[q - 1], rows.n as usize)[ri] == 0)
                 {
-                    let ev = *rows.extra[q - 1].add(ri);
+                    let ev = sift_pg_base::guard::opt_slice(rows.extra[q - 1], rows.n as usize)[ri];
                     if sift_topk_wants(rq, ev) {
                         sift_topk_offer_excl(rq, ev, gidx, r, excl);
                     }
@@ -183,7 +181,7 @@ fn cut_apply_excl_run(
         }
         sift_rs_f2a_sbld_cut_excl_rows(b, k, rows, u32::from(rn.start), u32::from(rn.len))?;
         if keep_dual {
-            let mem = *rows.member.add(usize::from(rn.start));
+            let mem = sift_pg_base::guard::opt_slice(rows.member, rows.n as usize)[usize::from(rn.start)];
             let coded = !k.members_unknown;
             sift_rs_f2a_sbld_member_note(k, mem, coded)?;
             offer_run_topk(b, sp, k, rows, gidx, rn, true);
@@ -454,7 +452,8 @@ pub(super) fn granule_cut(
                 };
                 while status.is_ok() && (mset.head >> 31) == u64::from(ord) * 2 {
                     let mut nruns = 0u32;
-                    status = member_rows(&mut mset, sel, &mut nruns);
+                    status = member_rows(&mut mset, sift_pg_base::guard::opt_slice_mut(sel, SIFT_GRANULE_ROWS))
+                        .map(|n| nruns = n);
                     if !status.is_ok() {
                         break;
                     }
@@ -485,7 +484,8 @@ pub(super) fn granule_cut(
                 continue;
             }
             let mut nruns = 0u32;
-            status = member_rows(&mut mset, sel, &mut nruns);
+            status =
+                member_rows(&mut mset, sift_pg_base::guard::opt_slice_mut(sel, SIFT_GRANULE_ROWS)).map(|n| nruns = n);
             if !status.is_ok() {
                 break;
             }
@@ -525,13 +525,13 @@ pub(super) fn granule_cut(
                         let uid = usize::from(rn.uid);
                         if seen[uid] != pgen {
                             seen[uid] = pgen;
-                            let mf = folds.add(uid);
-                            status = fold_member_cube(&mut *b, k, &mut *mf, false, stored.then_some(&mut thin));
+                            let mf = &mut sift_pg_base::guard::opt_slice_mut(folds, mset.nuniq as usize)[uid];
+                            status = fold_member_cube(&mut *b, k, mf, false, stored.then_some(&mut thin));
                             if !status.is_ok() {
                                 break;
                             }
                             let coded = !k.members_unknown;
-                            status = sift_rs_f2a_sbld_member_note(k, (&*mf).member, coded);
+                            status = sift_rs_f2a_sbld_member_note(k, mf.member, coded);
                             if !status.is_ok() {
                                 break;
                             }
@@ -565,7 +565,8 @@ pub(super) fn granule_cut(
                 if !status.is_ok() || (mset.head >> 32) != u64::from(ord) {
                     break;
                 }
-                status = member_rows(&mut mset, sel, &mut nruns);
+                status = member_rows(&mut mset, sift_pg_base::guard::opt_slice_mut(sel, SIFT_GRANULE_ROWS))
+                    .map(|n| nruns = n);
                 if !status.is_ok() {
                     break;
                 }

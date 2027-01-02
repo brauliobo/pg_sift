@@ -244,7 +244,7 @@ pub unsafe fn sift_rs_f2a_spm_diff(
             for (dst, &(key, start, count)) in dirty_sl.iter_mut().zip(groups.iter()) {
                 *dst = SiftScopeDirtyC {
                     key,
-                    members: members.add(start),
+                    members: if count == 0 { ptr::null() } else { mem_sl[start..].as_ptr() },
                     nmembers: count,
                     held: ptr::null(),
                     nheld: 0,

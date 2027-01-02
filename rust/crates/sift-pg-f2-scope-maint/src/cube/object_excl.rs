@@ -60,8 +60,8 @@ fn excl_find_cell<T: Record>(
         let sz = size_of::<T>() as u64;
         Ok(sift_host::sort::try_binary_search_u64(0, u64::from(n), |mid| {
             *cell = excl_sec.read(base + mid * sz)?;
-            let mut kb = [0u8; 4];
-            sift_pg_base::guard::copy_opt(ptr::from_ref(cell).cast::<u8>().add(key_at), kb.as_mut_ptr(), 4);
+            let raw = sift_pg_base::guard::opt_slice(ptr::from_ref(cell).cast::<u8>(), size_of::<T>());
+            let kb = [raw[key_at], raw[key_at + 1], raw[key_at + 2], raw[key_at + 3]];
             Ok(i32::from_ne_bytes(kb).cmp(&key))
         })?
         .is_ok())

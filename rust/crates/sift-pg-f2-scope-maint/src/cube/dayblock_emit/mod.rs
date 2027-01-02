@@ -56,9 +56,9 @@ impl<T: Record> DayBlockDirectory<T> {
                 })?;
                 self.cap = cap;
             }
-            {
-                self.data.add(self.len as usize).write(value)
-            };
+            sift_pg_base::guard::opt_slice_mut(self.data.cast::<core::mem::MaybeUninit<T>>(), self.cap as usize)
+                [self.len as usize]
+                .write(value);
             self.len += 1;
             Ok(())
         }

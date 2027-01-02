@@ -262,7 +262,8 @@ pub(in crate::cube) fn sift_rs_f2a_par_stitch_shards(
             }
             let slot = i32::from(plan.shard_slot[idx as usize]) - 1;
             let slot_shm = if slot >= 0 && !ctx.shm.is_null() {
-                ctx.shm.add((slot as usize) * (plan.pool_slot_cap as usize))
+                let off = (slot as usize) * (plan.pool_slot_cap as usize);
+                sift_pg_base::guard::opt_slice_mut(ctx.shm, off + plan.pool_slot_cap as usize)[off..].as_mut_ptr()
             } else {
                 ptr::null_mut()
             };
@@ -388,7 +389,8 @@ pub fn sift_rs_f2a_par_stitch_members(out: &mut dyn ScopeOut, ctx: &ParStitchCtx
                 continue;
             }
             let slot_shm = if slot >= 0 && !ctx.shm.is_null() {
-                ctx.shm.add((slot as usize) * (plan.pool_slot_cap as usize))
+                let off = (slot as usize) * (plan.pool_slot_cap as usize);
+                sift_pg_base::guard::opt_slice_mut(ctx.shm, off + plan.pool_slot_cap as usize)[off..].as_mut_ptr()
             } else {
                 ptr::null_mut()
             };

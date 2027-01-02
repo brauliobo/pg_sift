@@ -127,7 +127,9 @@ pub unsafe fn sift_rs_f2a_scope_key_refs(
             }
             if !out.is_null() {
                 let mut nr = 0u32;
-                sift_rs_f2a_scope_node_refs(m, &nd, out.add(n as usize), &mut nr)?;
+                let dst = sift_pg_base::guard::opt_slice_mut(out, (n + u64::from(nd.nrefs)) as usize)[n as usize..]
+                    .as_mut_ptr();
+                sift_rs_f2a_scope_node_refs(m, &nd, dst, &mut nr)?;
             }
             n += u64::from(nd.nrefs);
         }

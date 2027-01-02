@@ -138,21 +138,20 @@ pub fn sift_rs_f2a_emit_object(
             let r = &mut recs_s[i as usize];
             r.root.l1_first = nnodes;
             r.root.l1_count = r.nnodes;
-            for j in 0..r.nnodes {
+            for node_rec in sift_pg_base::guard::opt_slice(r.nodes, r.nnodes as usize) {
                 let idx = nnodes as usize;
-                let node_rec = r.nodes.add(j as usize);
                 sift_rs_f2a_emit_l1_node(
                     out,
                     s,
                     nnodes,
                     i,
-                    &*node_rec,
+                    node_rec,
                     Section::EMPTY,
                     &mut descs[idx],
                     &mut l1_hi[idx],
                     &mut l1_off64,
                 )?;
-                l1_dayindex.push(compute_l1_dayindex_entry(&*node_rec, &mut di_cache)?);
+                l1_dayindex.push(compute_l1_dayindex_entry(node_rec, &mut di_cache)?);
                 nnodes += 1;
             }
         }

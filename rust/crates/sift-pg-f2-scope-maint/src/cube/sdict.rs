@@ -78,10 +78,10 @@ pub fn sift_sdict_intern(d: &mut SiftScopeDictC, s_bytes: &[u8]) -> u32 {
             sift_pg_base::guard::copy_opt(s_bytes.as_ptr().cast(), dst, s_bytes.len());
         }
         let idx = dr.n as usize;
-        dr.str_arr.add(idx).write(dst);
-        dr.len.add(idx).write(len);
+        opt_slice_mut(dr.str_arr, dr.cap as usize)[idx] = dst;
+        opt_slice_mut(dr.len, dr.cap as usize)[idx] = len;
         dr.n += 1;
-        dr.slot.add(slot_idx).write(dr.n);
+        opt_slice_mut(dr.slot, dr.nslot as usize)[slot_idx] = dr.n;
         dr.n - 1
     }
 }

@@ -269,11 +269,10 @@ unsafe extern "C" fn sift_test_cube(n: u32, keys: *const i64, values: *const i64
 
 extern "C" fn sift_test_pool_init(pool: Option<&mut SiftScopePoolC>, limit: u64) {
     if let Some(pool) = pool {
-        unsafe {
-            rs_void(|| {
-                crate::cube::pool::sift_scpool_init(pool, sift_pg_base::pg::context(xact::current_context()), limit)
-            })
-        };
+        rs_void(|| {
+            let cx = unsafe { sift_pg_base::pg::context(xact::current_context()) };
+            crate::cube::pool::sift_scpool_init(pool, cx, limit)
+        });
     }
 }
 

@@ -92,7 +92,9 @@ fn build_end_emit(
                     let mut ex = [-1i16; 3];
                     let n = nrings as usize - 1;
                     ex[..n].copy_from_slice(&sp.extra_leaf[..n]);
-                    sift_pg_base::guard::copy_opt(ex.as_ptr().cast::<u8>(), d.as_mut_ptr().add(2), 6);
+                    for (i, v) in ex.into_iter().enumerate() {
+                        d[2 + i * 2..4 + i * 2].copy_from_slice(&v.to_ne_bytes());
+                    }
                     p.hdr.reserved[0] = u64::from_ne_bytes(d);
                 }
                 p.l0.set(match out.len() {

@@ -288,7 +288,8 @@ impl<F: Borrow<SpillFile>> Spill<F> {
         while !src.is_empty() {
             let take = src.len().min((self.block - self.pending_len) as usize);
             unsafe {
-                copy_opt(src.as_ptr(), self.pending.add(self.pending_len as usize), take);
+                opt_slice_mut(self.pending, self.block as usize)[self.pending_len as usize..][..take]
+                    .copy_from_slice(&src[..take]);
             }
             src = &src[take..];
             self.pending_len += take as u32;
@@ -333,7 +334,8 @@ impl<F: Borrow<SpillFile>> Spill<F> {
             }
             if self.disk_len < self.prefix_cap {
                 let (now, rest) = src.split_at((src.len() as u64).min(self.prefix_cap - self.disk_len) as usize);
-                copy_opt(now.as_ptr(), self.prefix.add(self.disk_len as usize), now.len());
+                opt_slice_mut(self.prefix, self.prefix_cap as usize)[self.disk_len as usize..][..now.len()]
+                    .copy_from_slice(now);
                 src = rest;
             }
         }
@@ -432,7 +434,7 @@ impl<F: Borrow<SpillFile>> Spill<F> {
         if off < self.prefix_cap {
             let take = dst.len().min((self.prefix_cap - off) as usize);
             let (first, rest) = dst.split_at_mut(take);
-            first.copy_from_slice(unsafe { opt_slice(self.prefix.add(off as usize), take) });
+            first.copy_from_slice(&unsafe { opt_slice(self.prefix, self.prefix_cap as usize) }[off as usize..][..take]);
             dst = rest;
         }
         if dst.is_empty() {

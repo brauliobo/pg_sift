@@ -534,14 +534,13 @@ pub fn sift_rs_f2a_merge_keys_serial(
     pass: MergeKeyPass<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let job = &*job;
-        let (jr, m0, nkeys) = (&*job, &*(&*job.src).meta, (&*job.pm).nkeys);
+        let (m0, nkeys) = (&*(*job.src).meta, (*job.pm).nkeys);
         let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
         for r in 0..m0.ntopk_rings {
-            depth[r as usize] = sift_f2a_scope_ring_depth(&*jr.spec, nkeys, r);
+            depth[r as usize] = sift_f2a_scope_ring_depth(&*job.spec, nkeys, r);
         }
         sift_rs_f2a_scope_merge_key_range(
-            &*job,
+            job,
             pass.slice_base,
             &depth,
             m0.ntopk_rings,

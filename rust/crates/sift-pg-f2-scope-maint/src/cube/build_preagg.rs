@@ -63,11 +63,9 @@ fn key_takes_part(ctx: &PreaggPartCtx<'_>, ord: u32) -> bool {
         if ctx.base_gidx >= mask.all_lo && ctx.base_gidx < mask.all_hi {
             return true;
         }
-        let offsets = sift_pg_base::guard::opt_slice(mask.off.add(ord as usize), 2);
-        let (lo, hi) = (offsets[0], offsets[1]);
-        sift_pg_base::guard::opt_slice(mask.gidx.add(lo as usize), (hi - lo) as usize)
-            .binary_search(&ctx.base_gidx)
-            .is_ok()
+        let offsets = sift_pg_base::guard::opt_slice(mask.off, ord as usize + 2);
+        let (lo, hi) = (offsets[ord as usize], offsets[ord as usize + 1]);
+        sift_pg_base::guard::opt_slice(mask.gidx, hi as usize)[lo as usize..].binary_search(&ctx.base_gidx).is_ok()
     }
 }
 fn mask_aligns_part(mask: Option<&SiftScopeGranMaskC>, nkeys: u32, base_gidx: u32, ngranules: u32) -> bool {
@@ -82,7 +80,7 @@ fn mask_aligns_part(mask: Option<&SiftScopeGranMaskC>, nkeys: u32, base_gidx: u3
         }
         for pair in sift_pg_base::guard::opt_slice(off, nkeys as usize + 1).windows(2) {
             let (start, end) = (pair[0], pair[1]);
-            let granules = sift_pg_base::guard::opt_slice(gidx.add(start as usize), end.saturating_sub(start) as usize);
+            let granules = &sift_pg_base::guard::opt_slice(gidx, start.max(end) as usize)[start as usize..end as usize];
             let lo = granules.partition_point(|&g| g < base_gidx);
             let Some(&v_lo) = granules.get(lo) else {
                 continue;

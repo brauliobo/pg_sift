@@ -53,7 +53,7 @@ pub fn sift_rs_f2a_em_split(
             let e: SiftScopeEntityMonthEntryC = largest.read(hdr.entries_off + at * esz)?;
             let dup = n > 0 && cuts[..n as usize][n as usize - 1] == e.entity_id;
             if !dup {
-                cuts.as_mut_ptr().add(n as usize).write(e.entity_id);
+                cuts[n as usize] = e.entity_id;
                 n += 1;
             }
         }

@@ -215,6 +215,7 @@ fn run_l1_patch_loop(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let patched = palloc((l1_count as usize).max(1) * size_of::<SiftKeyNodeRecC>(), true).cast::<SiftKeyNodeRecC>();
+        let patched_s = sift_pg_base::guard::opt_slice_mut(patched, (l1_count as usize).max(1));
         let mut loss = [SiftScopeSubLossC::default(); 4];
         let mut time_lost = [false; 4];
         let (mut found, mut ok) = (0u32, true);
@@ -230,7 +231,7 @@ fn run_l1_patch_loop(
                     break;
                 }
             };
-            let pat_i = &mut *patched.add(i as usize);
+            let pat_i = &mut patched_s[i as usize];
             match step_node(dl, &nd, l2, psub, pat_i, &mut found, &mut loss, &mut time_lost) {
                 Ok(v) => ok = v,
                 Err(e) => {
@@ -239,7 +240,7 @@ fn run_l1_patch_loop(
                 }
             }
         }
-        let patched_s = sift_pg_base::guard::opt_slice_mut(patched, (*p.old).l1_count as usize);
+        let patched_s = &mut patched_s[..(*p.old).l1_count as usize];
         if let Err(e) = step_err {
             let fin = finish_patch_plan(
                 exact_hits,
@@ -523,13 +524,11 @@ pub fn sift_scope_slice_swaps(plans: &[SiftCubeKeyPlanC], nl0: u32) -> *mut *con
         sift_f2a_phase_visit_row_delta(10);
         let swap =
             palloc((nl0 as usize).max(1) * size_of::<*const SiftSliceSwapC>(), true).cast::<*const SiftSliceSwapC>();
+        let swap_s = sift_pg_base::guard::opt_slice_mut(swap, nl0 as usize);
         for pl in plans {
-            let slices = pl.slices.cast::<SiftSliceSwapC>();
-            for i in 0..(pl.nslices as usize) {
-                let s = slices.add(i);
-                let sid = (&*s).slice_id;
-                if sid < nl0 {
-                    sift_pg_base::guard::opt_slice_mut(swap, nl0 as usize)[sid as usize] = s;
+            for s in sift_pg_base::guard::opt_slice(pl.slices.cast::<SiftSliceSwapC>(), pl.nslices as usize) {
+                if s.slice_id < nl0 {
+                    swap_s[s.slice_id as usize] = s;
                 }
             }
         }

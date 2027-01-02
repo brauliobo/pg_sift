@@ -125,22 +125,24 @@ pub fn sift_rs_f2a_em_get(
             drop(_mcxt);
         }
         let idx = ar.n;
-        let slot = ar.slots.add(idx as usize * ar.slot_size);
-        sift_pg_base::guard::opt_slice_mut(slot, ar.slot_size).fill(0);
-        let h = &mut *slot.cast::<EmSlotHdrC>();
+        let slot = &mut sift_pg_base::guard::opt_slice_mut(ar.slots, ar.cap as usize * ar.slot_size)
+            [idx as usize * ar.slot_size..][..ar.slot_size];
+        slot.fill(0);
+        let h = &mut *slot.as_mut_ptr().cast::<EmSlotHdrC>();
         h.k = k;
         set_slot_dim_slot(h, idx);
         if !ar.slot_dims.is_null() {
             let sh = ar.shape;
             let n = ar.ndim_all as usize;
-            sift_pg_base::zero::zero_slice(ar.slot_dims.add(idx as usize * n), n);
+            sift_pg_base::guard::opt_slice_mut(ar.slot_dims, ar.cap as usize * n)[idx as usize * n..][..n]
+                .fill_with(FromZeros::new_zeroed);
             sift_scube_dim_init_arr(&sh, em_slot_dims(ar, idx));
         }
         ar.n += 1;
         if u64::from(ar.n) * 2 > u64::from(ar.ht_cap) {
             sift_rs_f2a_em_rehash(ar, ar.ht_cap * 2)?;
         } else {
-            ar.ht.add(at as usize).write(ar.n);
+            sift_pg_base::guard::opt_slice_mut(ar.ht, ar.ht_cap as usize)[at as usize] = ar.n;
         }
         ar.last_key = k;
         ar.last_idx = idx;

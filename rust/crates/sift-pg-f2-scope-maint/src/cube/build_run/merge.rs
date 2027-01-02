@@ -102,7 +102,8 @@ fn run_write(b: &mut RustScopeBuild, sp: &SiftBuildSpecSnapC) -> Result<(), sift
                 };
             }
             let nr = b.nruns as usize;
-            b.run_end.add(nr).write(b.raw[pool].len);
+            let dst = b.run_end.cast::<core::mem::MaybeUninit<u64>>();
+            sift_pg_base::guard::opt_slice_mut(dst, b.capruns as usize)[nr].write(b.raw[pool].len);
             b.nruns += 1;
             b.stats_core[ST_RUNS] += 1;
         }
@@ -318,7 +319,8 @@ fn runs_merge_level(b: &mut RustScopeBuild, sp: &SiftBuildSpecSnapC, fan: u32) -
                 if !sp.partial {
                     sift_f2a_progress_build_count((first + fan).min(total_runs), total_runs);
                 }
-                b.run_end.add(nruns as usize).write(b.raw[next].len);
+                let dst = b.run_end.cast::<core::mem::MaybeUninit<u64>>();
+                sift_pg_base::guard::opt_slice_mut(dst, b.capruns as usize)[nruns as usize].write(b.raw[next].len);
                 nruns += 1;
             }
             first += fan;

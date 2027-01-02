@@ -150,7 +150,7 @@ pub(crate) fn merge_limits(spec: &SiftScopeBuildSpecC, workers: u32, divisor: u3
     (pb, pool)
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_par_plan_next_order_add(plan: *mut SiftScopeParMergePlanC) -> u32 => core::sync::atomic::AtomicU32::from_ptr(plan.byte_add(core::mem::offset_of!(SiftScopeParMergePlanC, next_order)).cast()) .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
+    pub sift_f2a_par_plan_next_order_add(plan: *mut SiftScopeParMergePlanC) -> u32 => core::sync::atomic::AtomicU32::from_ptr(&raw mut (*plan).next_order).fetch_add(1, core::sync::atomic::Ordering::SeqCst);
 }
 #[inline]
 pub fn sift_f2a_par_plan_spin_init(plan: &mut SiftScopeParMergePlanC) {

@@ -301,7 +301,7 @@ macro_rules! mark_dirty_l1_nodes {
                 if !$meas_only || nt == u32::from(nd.nrefs) {
                     dirty_node_s[i as usize] = true;
                     if !$pr.dirty_refs.is_null() {
-                        $pr.dirty_refs.add(i as usize).write(0);
+                        sift_pg_base::guard::opt_slice_mut($pr.dirty_refs, ($l1c) as usize)[i as usize] = 0;
                     }
                 }
             }

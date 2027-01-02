@@ -216,12 +216,14 @@ fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) -> Result<(), Sif
         let mut to = n + mm_popcount(add);
         let bytes = (to as usize) * size_of::<SiftScopeLeafAggC>();
         a.leaf = sift_pg_base::pg::repalloc_checked(a.leaf.cast(), bytes)?.cast::<SiftScopeLeafAggC>();
+        let leaves =
+            sift_pg_base::guard::opt_slice_mut(a.leaf.cast::<core::mem::MaybeUninit<SiftScopeLeafAggC>>(), to as usize);
         let mut m = i32::from(a.shape.nmeas) - 1;
         while m >= 0 && to > n {
             let mu = m as u32;
             if mm_test(add, mu) {
                 to -= 1;
-                a.leaf.add(to as usize).write(SiftScopeLeafAggC {
+                leaves[to as usize].write(SiftScopeLeafAggC {
                     zflags: leaf_flags(&a.shape, mu),
                     nnull: a.row_count,
                     ..SiftScopeLeafAggC::default()
@@ -229,7 +231,7 @@ fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) -> Result<(), Sif
             } else if !mm_test(a.null_leaves, mu) {
                 to -= 1;
                 n -= 1;
-                core::ptr::copy(a.leaf.add(n as usize), a.leaf.add(to as usize), 1);
+                leaves.copy_within(n as usize..n as usize + 1, to as usize);
             }
             m -= 1;
         }
@@ -379,8 +381,7 @@ pub(crate) fn sift_scube_clear(a: &mut SiftScopeCubeAccC) {
         for (s, &ds) in sets[..usize::from(ar.shape.ndsets)].iter().enumerate() {
             ar.dset[s] = ds;
             if !ds.is_null() {
-                let ds = &mut *ds;
-                ds.clear();
+                (*ds).clear();
             }
         }
     }
@@ -404,12 +405,9 @@ pub(crate) fn sift_scube_free_tables(a: &mut SiftScopeCubeAccC) {
     }
 }
 pub(in crate::cube) fn scube_free_inner(a: &mut SiftScopeCubeAccC) {
-    unsafe {
-        sift_scube_free_tables(&mut *a);
-        let a = &mut *a;
-        pfree(a.leaf);
-        a.leaf = ptr::null_mut();
-    }
+    sift_scube_free_tables(a);
+    unsafe { pfree(a.leaf) };
+    a.leaf = ptr::null_mut();
 }
 pub fn sift_scube_free(a: &mut SiftScopeCubeAccC) {
     scube_free_inner(a);

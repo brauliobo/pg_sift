@@ -183,6 +183,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_refresh_parts(
         let cap =
             if retired.is_empty() { touched.len().max(1) } else { ((oldr.hdr.nkeys as usize) + touched.len()).max(1) };
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
+        let plans_s = sift_pg_base::guard::opt_slice_mut(plans, cap);
         let mut keys = Vec::with_capacity(cap);
         if status.is_ok() {
             let mut plan_one = |old_root: Option<&SiftScopeL2RootC>,
@@ -204,7 +205,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_refresh_parts(
                     &[],
                     src,
                     &retired,
-                    &mut *plans.add(keys.len()),
+                    &mut plans_s[keys.len()],
                     job,
                     &mut planned,
                 )?;
@@ -297,6 +298,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_refresh_combined(
         }
         let cap = ((oldr.hdr.nkeys as usize) + touched.len() + (ndirty as usize)).max(1);
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
+        let plans_s = sift_pg_base::guard::opt_slice_mut(plans, cap);
         let mut keys = Vec::with_capacity(cap);
         if status.is_ok() {
             let (mut ik, mut id) = (0u32, 0u32);
@@ -361,7 +363,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_refresh_combined(
                     &hk,
                     src,
                     &retired,
-                    &mut *plans.add(keys.len()),
+                    &mut plans_s[keys.len()],
                     job,
                     &mut planned,
                 );

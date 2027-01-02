@@ -127,7 +127,7 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::repair_plan::sift_rs_f2a_plan_key_repair;
 use crate::f2::cube::row_delta::sift_scope_slice_swaps;
-use crate::f2::cube::{palloc, palloc_huge, pfree};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use sift_abi::pg::BLCKSZ;
 const SIFT_SCOPE_SPILL_SLOTS_DEFAULT: usize = 2;
@@ -265,14 +265,17 @@ pub(in crate::cube) fn sift_rs_f2a_plan_drops_ex(
                     crate::cube::common::regrow_in(core::ptr::null_mut(), p.dead_slices.cast(), (cap as usize) * 4)
                         .cast::<u32>();
             }
+            let drops = sift_pg_base::guard::opt_slice_mut(p.drop.cast::<core::mem::MaybeUninit<_>>(), cap as usize);
+            let dead =
+                sift_pg_base::guard::opt_slice_mut(p.dead_slices.cast::<core::mem::MaybeUninit<_>>(), cap as usize);
             for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
                 if !is_dirty && (mask & (1u64 << q)) == 0 {
                     continue;
                 }
-                p.drop.add(p.ndrop as usize).write(r.global_granule_idx);
+                drops[p.ndrop as usize].write(r.global_granule_idx);
                 p.ndrop += 1;
                 if r.slice_id < SIFT_SCOPE_INLINE_SCAN {
-                    p.dead_slices.add(p.ndead as usize).write(r.slice_id);
+                    dead[p.ndead as usize].write(r.slice_id);
                     p.ndead += 1;
                 }
             }

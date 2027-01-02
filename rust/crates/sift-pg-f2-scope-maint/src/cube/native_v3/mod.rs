@@ -37,11 +37,10 @@ pub(crate) unsafe fn sift_v3_part_dir_crc(buf: *const c_char, len: u64) -> u32 {
             return 0;
         }
         let crc_off = offset_of!(ScopeRootV3C, crc32c);
-        let head = sift_pg_base::guard::opt_slice(buf.cast::<u8>(), crc_off);
-        let mut crc = v3_crc32c_update(0xFFFF_FFFF, head);
+        let bytes = sift_pg_base::guard::opt_slice(buf.cast::<u8>(), len as usize);
+        let mut crc = v3_crc32c_update(0xFFFF_FFFF, &bytes[..crc_off]);
         if len > rsz {
-            let tail = sift_pg_base::guard::opt_slice(buf.cast::<u8>().add(rsz as usize), (len - rsz) as usize);
-            crc = v3_crc32c_update(crc, tail);
+            crc = v3_crc32c_update(crc, &bytes[rsz as usize..]);
         }
         crc ^ 0xFFFF_FFFF
     }

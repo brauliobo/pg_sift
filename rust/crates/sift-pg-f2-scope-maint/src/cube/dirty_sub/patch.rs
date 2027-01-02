@@ -180,16 +180,14 @@ pub(crate) fn sift_rs_f2a_scope_patch_node(
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let out = &mut *out;
         *time_widened = false;
         *ok_out = false;
-        let ndr = &*nd;
-        if (ndr.flags & SIFT_L1_FULL_SHAPE) != 0 {
+        if (nd.flags & SIFT_L1_FULL_SHAPE) != 0 {
             return Ok(());
         }
-        let old_base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { ndr.ref_off };
-        let blen = (block_end(ndr) - u64::from(old_base)) as u32;
-        let blk = crate::f2::cube::dirty::view_l1_node_span(old, &*nd, 0, blen)?;
+        let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nd.ref_off };
+        let blen = (block_end(nd) - u64::from(old_base)) as u32;
+        let blk = crate::f2::cube::dirty::view_l1_node_span(old, nd, 0, blen)?;
         let mut state = SubStateGuard(SiftKeySubStateC { shape: l1_sh, has_time, dual_excl, ..Default::default() });
         let g = &mut state.0;
         if !crate::cube::dirty::read_node_block(nd, &blk, old_base, g)? {
@@ -197,7 +195,7 @@ pub(crate) fn sift_rs_f2a_scope_patch_node(
         }
         let mut old_refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let mut clean_refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-        let nrefs = ndr.nrefs as usize;
+        let nrefs = nd.nrefs as usize;
         if let Some(ov) = ref_overrides {
             old_refs[..nrefs].copy_from_slice(&ov[..nrefs]);
         } else {
@@ -294,9 +292,9 @@ pub(crate) fn sift_rs_f2a_scope_patch_node(
         }
         let mut members = Vec::new();
         let mut raw_bloom: &[u8] = &[];
-        if ndr.bloom_len > 0 {
-            let bytes = crate::cube::join_coal::filter_bytes(ndr, &blk)?;
-            if ndr.flags & SIFT_L1_HAS_BLOOM != 0 {
+        if nd.bloom_len > 0 {
+            let bytes = crate::cube::join_coal::filter_bytes(nd, &blk)?;
+            if nd.flags & SIFT_L1_HAS_BLOOM != 0 {
                 raw_bloom = bytes;
             } else {
                 members.extend(bytes.as_chunks::<8>().0.iter().copied().map(i64::from_ne_bytes));
@@ -304,8 +302,8 @@ pub(crate) fn sift_rs_f2a_scope_patch_node(
         }
         let mut d = SiftScopeL1NodeC {
             flags: if all_pure { SIFT_L1_ALL_PURE } else { SIFT_L1_HAS_IMPURE },
-            member_lo: ndr.member_lo,
-            member_hi: ndr.member_hi,
+            member_lo: nd.member_lo,
+            member_hi: nd.member_hi,
             ..Default::default()
         };
         let mut new_blk = pg_bytes(1024)?;
@@ -323,7 +321,7 @@ pub(crate) fn sift_rs_f2a_scope_patch_node(
             crate::cube::build_end::ext_top2_key_min(g.all.row_count),
         )?;
         if members.is_empty() {
-            d.member_count = ndr.member_count;
+            d.member_count = nd.member_count;
         }
         out.node = d;
         out.block_len = new_blk.len() as u32;
