@@ -23,6 +23,133 @@ struct SubplanMeta {
     idxord: *mut sift_abi::PgNode,
     idxordops: *mut sift_abi::PgNode,
 }
+struct ExprMutCtx {
+    mode: c_int,
+    param: c_int,
+    rti: i32,
+    ok: bool,
+    unsup: bool,
+    plans: *mut sift_pg_sys::pg::List,
+    ax: *const CSiftAggExt,
+    bx: *const CSiftAggExt,
+    sc_cb: Option<unsafe extern "C" fn(*mut c_void, *const CSiftAggCol, *const CSiftAggCol) -> bool>,
+    arg: *mut c_void,
+}
+
+#[inline]
+fn agg_col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
+    a.attno == b.attno
+        && a.typid == b.typid
+        && a.jleaf == b.jleaf
+        && a.jmember == b.jmember
+        && a.jtype == b.jtype
+        && a.jsonb_cast == b.jsonb_cast
+        && a.jint == b.jint
+        && a.src == b.src
+        && a.dim == b.dim
+        && a.slot == b.slot
+        && a.derive == b.derive
+}
+
+unsafe extern "C-unwind" fn expr_mut_cb(n: *mut sift_pg_sys::pg::Node, ctx: *mut c_void) -> *mut sift_pg_sys::pg::Node {
+    unsafe {
+        use sift_pg_sys::pg;
+        if n.is_null() {
+            return ptr::null_mut();
+        }
+        let c = &mut *ctx.cast::<ExprMutCtx>();
+        let tag = (*n).type_;
+        if c.mode == 0 && tag == pg::NodeTag::T_Var {
+            let v = pg::copyObjectImpl(n.cast()).cast::<pg::Var>();
+            if (*v).varno != pg::INDEX_VAR {
+                if c.rti == 0 {
+                    c.rti = (*v).varno;
+                }
+                let special = (*v).varno == pg::INNER_VAR || (*v).varno == pg::OUTER_VAR || (*v).varno == pg::INDEX_VAR;
+                c.ok &= (*v).varlevelsup == 0 && (*v).varno == c.rti && (*v).varno > 0 && !special;
+                (*v).varno = 1;
+            }
+            (*v).varnosyn = 0;
+            (*v).varattnosyn = 0;
+            return v.cast();
+        }
+        if c.mode == 1 && tag == pg::NodeTag::T_SubPlan {
+            let sp = pg::copyObjectImpl(n.cast()).cast::<pg::SubPlan>();
+            let nparams = sift_pg_base::pg::ast::list_len((*sp).paramIds.cast());
+            if c.param >= 0 || nparams != 1 {
+                c.unsup = true;
+                return n;
+            }
+            c.plans = pg::lappend_int(c.plans, (*sp).plan_id);
+            c.param = sift_pg_base::pg::ast::list_iter_int((*sp).paramIds.cast()).next().unwrap_or(-1);
+            (*sp).testexpr = expr_mut_cb((*sp).testexpr, ctx);
+            c.param = -1;
+            (*sp).paramIds = pg::lappend_int(ptr::null_mut(), 0);
+            (*sp).plan_id = 0;
+            (*sp).plan_name = ptr::null_mut();
+            return sp.cast();
+        }
+        if c.mode == 1 && tag == pg::NodeTag::T_Param {
+            let p_in = &*n.cast::<pg::Param>();
+            if p_in.paramkind == pg::ParamKind::PARAM_EXEC && p_in.paramid == c.param {
+                let p = pg::copyObjectImpl(n.cast()).cast::<pg::Param>();
+                (*p).paramid = 0;
+                return p.cast();
+            }
+        }
+        if (c.mode == 2 || c.mode == 3) && tag == pg::NodeTag::T_Var {
+            let v = &*n.cast::<pg::Var>();
+            let attno = i32::from(v.varattno);
+            if c.mode == 2 && (attno <= 0 || attno > (*c.ax).nrcol) {
+                c.ok = false;
+                return n;
+            }
+            let bx = &*c.bx;
+            let limit = if c.mode == 2 {
+                bx.nrcol
+            } else if attno > 0 && attno <= bx.nrcol {
+                attno - 1
+            } else {
+                0
+            };
+            for i in 0..limit {
+                let matched = if c.mode == 2 {
+                    let cb = c.sc_cb;
+                    cb.is_some_and(|f| {
+                        f(c.arg, (*c.ax).rcol.as_ptr().add((attno - 1) as usize), bx.rcol.as_ptr().add(i as usize))
+                    })
+                } else {
+                    agg_col_same(&*bx.rcol.as_ptr().add((attno - 1) as usize), &*bx.rcol.as_ptr().add(i as usize))
+                };
+                if matched {
+                    let o = pg::copyObjectImpl(n.cast()).cast::<pg::Var>();
+                    (*o).varattno = (i + 1) as i16;
+                    return o.cast();
+                }
+            }
+            if c.mode == 2 {
+                c.ok = false;
+            }
+            return n;
+        }
+        pg::expression_tree_mutator_impl(n, Some(expr_mut_cb), ctx)
+    }
+}
+
+fn run_expr_mut(
+    node: *mut c_void,
+    mode: c_int,
+    ax: *const CSiftAggExt,
+    bx: *const CSiftAggExt,
+    sc_cb: Option<unsafe extern "C" fn(*mut c_void, *const CSiftAggCol, *const CSiftAggCol) -> bool>,
+    arg: *mut c_void,
+) -> (*mut c_void, *mut c_void, bool, bool) {
+    let mut ctx =
+        ExprMutCtx { mode, param: -1, rti: 0, ok: true, unsup: false, plans: ptr::null_mut(), ax, bx, sc_cb, arg };
+    let out = unsafe { expr_mut_cb(node.cast(), (&raw mut ctx).cast()) };
+    (out.cast(), ctx.plans.cast(), ctx.ok, ctx.unsup)
+}
+
 pg_safe_fns! {
 fn subplan_meta(ast: &CSiftAggState, subplan_id: c_int) -> SubplanMeta {
     let css = ptr::from_ref(ast).cast::<sift_pg_sys::pg::CustomScanState>();
@@ -129,10 +256,9 @@ pub(crate) fn t_pg_node_pred(a0: Option<&c_void>, b0: Option<&c_void>, kind: c_i
     }
 }
 pub(crate) fn t_pg_same_scan_exprs(a0: Option<&c_void>, b0: Option<&c_void>) -> bool {
-            let x = leaf::custom_scan::LeafCExprMut::new(opt_raw(a0)).query();
-        let y = leaf::custom_scan::LeafCExprMut::new(opt_raw(b0)).query();
-        x.flag0 && y.flag0 && t_pg_node_pred(x.arg0.cast::<c_void>().as_ref(), y.arg0.cast::<c_void>().as_ref(), 0)
-
+    let (xa, _, xok, _) = run_expr_mut(opt_raw(a0), 0, ptr::null(), ptr::null(), None, ptr::null_mut());
+    let (ya, _, yok, _) = run_expr_mut(opt_raw(b0), 0, ptr::null(), ptr::null(), None, ptr::null_mut());
+    xok && yok && t_pg_node_pred(xa.cast::<c_void>().as_ref(), ya.cast::<c_void>().as_ref(), 0)
 }
 fn t_same_lexpr(a: Option<&c_void>, b: Option<&c_void>) -> bool {
     t_pg_node_pred(a, None, 1)
@@ -167,24 +293,22 @@ fn t_same_lookup(ast: &CSiftAggState, a_id: c_int, b_id: c_int) -> bool {
     true
 }
 pub(crate) fn t_pg_same_expr(ast: &CSiftAggState, a0: Option<&c_void>, b0: Option<&c_void>) -> bool {
-            let x = leaf::custom_scan::LeafCExprMut { index0: 1, arg0: opt_raw(a0), ..Default::default() }.query();
-        let y = leaf::custom_scan::LeafCExprMut { index0: 1, arg0: opt_raw(b0), ..Default::default() }.query();
-        if x.flag1 || y.flag1 || !t_pg_node_pred(x.arg0.cast::<c_void>().as_ref(), y.arg0.cast::<c_void>().as_ref(), 0)
-        {
+    let (xa, xp, _, xunsup) = run_expr_mut(opt_raw(a0), 1, ptr::null(), ptr::null(), None, ptr::null_mut());
+    let (ya, yp, _, yunsup) = run_expr_mut(opt_raw(b0), 1, ptr::null(), ptr::null(), None, ptr::null_mut());
+    if xunsup || yunsup || !t_pg_node_pred(xa.cast::<c_void>().as_ref(), ya.cast::<c_void>().as_ref(), 0) {
+        return false;
+    }
+    let ix = sift_pg_base::pg::ast::list_iter_int(xp.cast());
+    let iy = sift_pg_base::pg::ast::list_iter_int(yp.cast());
+    if ix.len() != iy.len() {
+        return false;
+    }
+    for (pa, pb) in ix.zip(iy) {
+        if !t_same_lookup(ast, pa, pb) {
             return false;
         }
-        let ix = sift_pg_base::pg::ast::list_iter_int(x.arg1.cast());
-        let iy = sift_pg_base::pg::ast::list_iter_int(y.arg1.cast());
-        if ix.len() != iy.len() {
-            return false;
-        }
-        for (pa, pb) in ix.zip(iy) {
-            if !t_same_lookup(ast, pa, pb) {
-                return false;
-            }
-        }
-        true
-
+    }
+    true
 }
 pub(crate) fn t_pg_same_resid<T>(
     ast: &CSiftAggState,
@@ -196,37 +320,19 @@ pub(crate) fn t_pg_same_resid<T>(
 ) -> bool {
     let l_p: *mut c_void = opt_raw(l);
     let r_p: *mut c_void = opt_raw(r);
-    let bx_p: *mut c_void = ref_raw(bx);
-    {
-        let ax = (*ast.spec).ext;
-        let m = leaf::custom_scan::LeafCExprMut {
-            index0: 2,
-            arg0: l_p.cast(),
-            arg1: ax.cast(),
-            arg2: bx_p.cast(),
-            arg3: core::ptr::with_exposed_provenance_mut(sc_cb as usize),
-            arg4: mut_raw(arg),
-            ..Default::default()
-        }
-        .query();
-        if !m.flag0 {
-            return false;
-        }
-        let cr = leaf::custom_scan::LeafCExprMut {
-            index0: 3,
-            arg0: r_p.cast(),
-            arg1: ptr::null_mut(),
-            arg2: bx_p.cast(),
-            ..Default::default()
-        }
-        .query();
-        let m_ref = m.arg0.cast::<c_void>().as_ref();
-        let cr_ref = cr.arg0.cast::<c_void>().as_ref();
-        if !(t_pg_node_pred(m_ref, None, 6) || t_pg_node_pred(cr_ref, None, 6)) {
-            return t_pg_node_pred(m_ref, cr_ref, 0);
-        }
-        t_pg_node_pred(m_ref, None, 5) && t_pg_node_pred(cr_ref, None, 5) && t_pg_same_expr(ast, m_ref, cr_ref)
+    let bx_p: *const CSiftAggExt = bx;
+    let ax = (*ast.spec).ext;
+    let (ma, _, mok, _) = run_expr_mut(l_p, 2, ax, bx_p, Some(sc_cb), mut_raw(arg));
+    if !mok {
+        return false;
     }
+    let (cra, _, _, _) = run_expr_mut(r_p, 3, ptr::null(), bx_p, None, ptr::null_mut());
+    let m_ref = ma.cast::<c_void>().as_ref();
+    let cr_ref = cra.cast::<c_void>().as_ref();
+    if !(t_pg_node_pred(m_ref, None, 6) || t_pg_node_pred(cr_ref, None, 6)) {
+        return t_pg_node_pred(m_ref, cr_ref, 0);
+    }
+    t_pg_node_pred(m_ref, None, 5) && t_pg_node_pred(cr_ref, None, 5) && t_pg_same_expr(ast, m_ref, cr_ref)
 }
 pub(crate) fn t_pg_arm_unwrap(
     node: &sift_abi::PgNode,

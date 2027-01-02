@@ -123,4 +123,3 @@ SIFT_SCOPE_OPT_LRU_SLOTS	per-reader opt-stream sub-chunk LRU slots in col/skip/s
 SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	maximum heavy-hitter scope keys stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (64 in col/f2/scope/plan_synopsis.h): remaining keys use median/bloom estimate without refusing queries
 SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	maximum binned base measures stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (8 in col/f2/scope/plan_synopsis.h): wider scopes fall back to SEC_SCOPE_HDR without refusing queries
 F1A2_MAX_RANGES	stack array bound in postgres/exec/scan/scope.c range dispatch
-F2C_PROJ_MAX_COLS	local alias for SIFT_PROJ_MAX_COLS in postgres/exec/agg/proj.c

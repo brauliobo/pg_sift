@@ -174,23 +174,25 @@ pub fn css_meta(css: &mut PgCustomScanState) -> CssMeta<'_> {
 
 crate::scope::leaf::pg_safe_fns! {
 pub fn scan_parts(css: &mut PgCustomScanState) -> (&mut CScopeStateTail, CssMeta<'_>) {
-    let (tail, meta, [ps_list, expr_list, tlist]) = {
-        let meta = leaf::custom_scan::Spec::new(css.as_ptr().cast()).query();
-        let tail = &mut *meta.arg0.cast::<CScopeStateTail>();
-        let lists = [meta.arg1, meta.arg2, meta.arg3].map(|list| list.as_ref());
-        (tail, meta, lists)
-    };
+    let state = &mut *css.as_ptr().cast::<super::abi::CScopeState>();
+    let plan = &*state.css.ss.ps.plan.cast::<sift_pg_sys::pg::CustomScan>();
+    let ps_list = state.css.custom_ps.cast::<PgList>().as_ref();
+    let expr_list = plan.custom_exprs.cast::<PgList>().as_ref();
+    let tlist = plan.custom_scan_tlist.cast::<PgList>().as_ref();
+    let nps = sift_pg_base::pg::ast::list_len(state.css.custom_ps.cast()) as i32;
+    let nexprs = sift_pg_base::pg::ast::list_len(plan.custom_exprs.cast()) as i32;
+    let ps = (&raw mut state.css.ss.ps).cast();
     let inputs = CssMeta {
-        nps: meta.index0,
-        nexprs: meta.index1,
+        nps,
+        nexprs,
         ps_list,
         expr_list,
         tlist,
         ec: css.expressions().ok(),
         snap: css.executor().ok().and_then(Executor::snapshot),
-        ps: meta.arg6.cast(),
+        ps,
     };
-    (tail, inputs)
+    (&mut state.tail, inputs)
 }
 
 fn child_run(child: &mut PlanState, rescan: bool) -> Result<Option<&mut HostSlot>, SiftError> {

@@ -130,6 +130,28 @@ static void tbm_flush(F2TbmSink *k) {
 	tbm_add_tuples(k->tbm, k->maybe, k->nm, true);
 	k->ne = k->nm = 0;
 }
+void sift_scan_pg_set(F2Scan *s, int field, uintptr_t val) {
+	if (field == 0)
+		s->collected = val != 0;
+	else if (field == 1)
+		s->tids_unneeded = val != 0;
+	else if (field == 2)
+		s->part = (const SiftPartDesc *) val;
+	else if (field == 3)
+		s->cands = (const struct SiftPointCands *) val;
+	else if (field == 4)
+		s->caller_cx = (MemoryContext) val;
+	else if (field == 5)
+		s->pinned_plan = (const struct SiftPlanSnapshot *) val;
+	else if (field == 6)
+		s->part_cx = (MemoryContext) val;
+	else if (field == 7)
+		s->ntids += (int64) val;
+	else if (field == 8)
+		s->compiled = val != 0;
+	else if (field == 9)
+		s->last_manifest_ver = (uint64) val;
+}
 void sift_scan_pg_info(F2Scan *s, SiftScanPgInfo *out) {
 	uint32 f = ((s->sink != NULL) << 0) | ((s->part_sink != NULL) << 1) | ((s->part_dict_sink != NULL) << 2) |
 			   ((s->zone_sink != NULL) << 3) | ((s->gran_sink != NULL) << 4) | ((s->tbm != NULL) << 5) |

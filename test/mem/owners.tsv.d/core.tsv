@@ -82,10 +82,6 @@ postgres/buf/page/relops.c	allocate loop	f2r_rename_hash
 postgres/buf/page/relops.c	allocate loop*3	f2r_make_row
 postgres/buf/page/relops.c	allocate*4 loop*2	f2r_build_rel
 postgres/buf/page/relops.c	loop	f2r_key_values
-postgres/exec/agg/proj.c	allocate	sift_pg_f2exec_tuplesort_begin_heap
-postgres/exec/agg/proj.c	callback	leaf_c_raise_jexpr
-postgres/exec/agg/proj.c	loop	leaf_c_expr_mut
-postgres/exec/agg/proj.c	read write	sift_cd_pg_tmp_read
 postgres/exec/scan/delta.c	allocate	sift_store_build sift_store_indexes
 postgres/exec/scan/delta.c	allocate*2	sift_cd_pg_restore_open_try sift_f2_bare_datum_of
 postgres/exec/scan/delta.c	allocate*3 loop*3	sift_store_shred

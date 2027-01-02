@@ -6,11 +6,102 @@ use core::ffi::c_void;
 use core::ptr;
 
 unsafe extern "C" {
-    static sift_agg_scope_plan_methods: c_void;
     fn pdl_preagg_reloptions(opts: u64, validate: bool) -> *mut c_void;
     fn scope_options(opts: u64, validate: bool) -> *mut c_void;
     fn st_proj_options(opts: u64, validate: bool) -> *mut c_void;
 }
+
+unsafe extern "C-unwind" fn scope_begin_shim(
+    node: *mut sift_pg_sys::pg::CustomScanState,
+    estate: *mut sift_pg_sys::pg::EState,
+    eflags: core::ffi::c_int,
+) {
+    unsafe {
+        crate::leaf::ops::scope_scan::sift_rs_scope_begin(
+            node.cast::<sift_abi::PgCustomScanState>().as_mut(),
+            estate.cast::<sift_abi::PgExecutorState>().as_mut(),
+            eflags,
+        );
+    }
+}
+
+unsafe extern "C-unwind" fn scope_exec_shim(
+    node: *mut sift_pg_sys::pg::CustomScanState,
+) -> *mut sift_pg_sys::pg::TupleTableSlot {
+    unsafe {
+        crate::leaf::ops::scope_scan::sift_rs_scope_exec(node.cast::<sift_abi::PgCustomScanState>().as_mut()).cast()
+    }
+}
+
+unsafe extern "C-unwind" fn scope_end_shim(node: *mut sift_pg_sys::pg::CustomScanState) {
+    unsafe {
+        crate::leaf::ops::scope_scan::sift_rs_scope_end(node.cast::<sift_abi::PgCustomScanState>().as_mut());
+    }
+}
+
+unsafe extern "C-unwind" fn scope_rescan_shim(node: *mut sift_pg_sys::pg::CustomScanState) {
+    unsafe {
+        crate::leaf::ops::scope_scan::sift_rs_scope_rescan(node.cast::<sift_abi::PgCustomScanState>().as_mut());
+    }
+}
+
+unsafe extern "C-unwind" fn scope_explain_shim(
+    node: *mut sift_pg_sys::pg::CustomScanState,
+    ancestors: *mut sift_pg_sys::pg::List,
+    es: *mut sift_pg_sys::pg::ExplainState,
+) {
+    unsafe {
+        crate::leaf::ops::scope_scan::sift_rs_scope_explain(
+            node.cast::<sift_abi::PgCustomScanState>().as_mut(),
+            ancestors.cast::<sift_abi::PgList>().as_mut(),
+            es.cast::<sift_abi::PgExplainState>().as_mut(),
+        );
+    }
+}
+
+#[repr(transparent)]
+#[derive(Debug)]
+struct SyncCustomExecMethods(sift_pg_sys::pg::CustomExecMethods);
+unsafe impl Sync for SyncCustomExecMethods {}
+
+static SCOPE_EXEC_METHODS: SyncCustomExecMethods = SyncCustomExecMethods(sift_pg_sys::pg::CustomExecMethods {
+    CustomName: c"Sift Scope Summary".as_ptr(),
+    BeginCustomScan: Some(scope_begin_shim),
+    ExecCustomScan: Some(scope_exec_shim),
+    EndCustomScan: Some(scope_end_shim),
+    ReScanCustomScan: Some(scope_rescan_shim),
+    MarkPosCustomScan: None,
+    RestrPosCustomScan: None,
+    EstimateDSMCustomScan: None,
+    InitializeDSMCustomScan: None,
+    ReInitializeDSMCustomScan: None,
+    InitializeWorkerCustomScan: None,
+    ShutdownCustomScan: None,
+    ExplainCustomScan: Some(scope_explain_shim),
+});
+
+unsafe extern "C-unwind" fn scope_create_state(cscan: *mut sift_pg_sys::pg::CustomScan) -> *mut sift_pg_sys::pg::Node {
+    unsafe {
+        let css = sift_pg_sys::pg::palloc0(size_of::<sift_pg_f2_scope::scope::exec::run::abi::CScopeState>())
+            .cast::<sift_pg_sys::pg::CustomScanState>();
+        (*css).ss.ps.type_ = sift_pg_sys::pg::NodeTag::T_CustomScanState;
+        (*css).methods = &raw const SCOPE_EXEC_METHODS.0;
+        (*css).flags = (*cscan).flags;
+        css.cast()
+    }
+}
+
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct SyncCustomScanMethods(sift_pg_sys::pg::CustomScanMethods);
+unsafe impl Sync for SyncCustomScanMethods {}
+
+#[unsafe(no_mangle)]
+pub static sift_agg_scope_plan_methods: SyncCustomScanMethods =
+    SyncCustomScanMethods(sift_pg_sys::pg::CustomScanMethods {
+        CustomName: c"Sift Scope Summary".as_ptr(),
+        CreateCustomScanState: Some(scope_create_state),
+    });
 
 pub fn register_scope_plan_methods() {
     unsafe { sift_pg_sys::pg::RegisterCustomScanMethods((&raw const sift_agg_scope_plan_methods).cast()) };

@@ -27,6 +27,150 @@ unsafe extern "C" {
         router: Option<&sift_abi::handles::SiftScopeRouter>,
     );
 }
+struct ULateCtx {
+    u: *mut CUnRun,
+    read: *const *mut c_void,
+}
+
+struct UGateRun {
+    f: unsafe extern "C" fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
+    arg: *mut c_void,
+}
+
+unsafe extern "C" {
+    static ErrorContext: sift_pg_sys::pg::MemoryContext;
+    fn ThrowErrorData(edata: *mut sift_pg_sys::pg::ErrorData) -> !;
+    fn sift_agg_pipe_gated(
+        p: *mut sift_pg_agg_exec::abi::spec::CSiftAggPipe,
+        g: *const CSiftAggPipeGate,
+        run: unsafe extern "C" fn(*mut c_void),
+        arg: *mut c_void,
+    );
+}
+
+unsafe fn keep_err_str(s: *const core::ffi::c_char) -> *const core::ffi::c_char {
+    unsafe { if s.is_null() { ptr::null() } else { sift_pg_sys::pg::MemoryContextStrdup(ErrorContext, s) } }
+}
+
+unsafe extern "C" fn raise_read_cb(arg: *const c_void, col: c_int) {
+    unsafe {
+        let lj = &*arg.cast::<ULateCtx>();
+        let e = *(*lj.read.add(col as usize)).cast::<sift_pg_sys::pg::ErrorData>();
+        let mut r = e;
+        r.filename = keep_err_str(e.filename);
+        r.funcname = keep_err_str(e.funcname);
+        r.domain = keep_err_str(e.domain);
+        r.context_domain = keep_err_str(e.context_domain);
+        r.message_id = keep_err_str(e.message_id);
+        ThrowErrorData(&raw mut r);
+    }
+}
+
+unsafe extern "C-unwind" fn late_je_mut_cb(
+    n: *mut sift_pg_sys::pg::Node,
+    ctx: *mut c_void,
+) -> *mut sift_pg_sys::pg::Node {
+    unsafe {
+        use sift_pg_sys::pg;
+        if n.is_null() {
+            return ptr::null_mut();
+        }
+        let lj = &*ctx.cast::<ULateCtx>();
+        if (*n).type_ == pg::NodeTag::T_Var {
+            let attno = i32::from((*n.cast::<pg::Var>()).varattno);
+            let u = &*lj.u;
+            let pipe = &*u.pipe;
+            let sl = if attno > 0 && attno <= sift_pg_agg_exec::abi::spec::SIFT_AGG_RESID_COLS as i32 {
+                pipe.rslot[(attno - 1) as usize]
+            } else {
+                -1
+            };
+            if sl >= 0 && sl < u.ncols {
+                let c = &*u.cols.add(sl as usize);
+                if c.member && c.length && !(*lj.read.add(sl as usize)).is_null() {
+                    let mut isnull = false;
+                    let doc = pg::slot_getattr(u.vet.slot.cast(), i32::from(c.heap_att), &mut isnull);
+                    if !isnull {
+                        let jb = pg::pg_detoast_datum(core::ptr::with_exposed_provenance_mut(doc as usize));
+                        let sz = pg::VARSIZE_ANY(jb.cast());
+                        let mut pay: *const core::ffi::c_char = ptr::null();
+                        let mut len = 0u32;
+                        if sift_pg_agg_plan::plan::qual::exports::sift_agg_json_payload_member(
+                            jb.cast(),
+                            sz as u32,
+                            c.path.cast(),
+                            pg::CurrentMemoryContext.cast(),
+                            &raw mut pay,
+                            &raw mut len,
+                        ) {
+                            let arg_const =
+                                pg::makeConst(pg::JSONBOID, -1, 0, -1, pay as usize as pg::Datum, false, false);
+                            let args = pg::lappend(ptr::null_mut(), arg_const.cast());
+                            return pg::makeFuncExpr(
+                                pg::F_JSONB_ARRAY_LENGTH,
+                                pg::INT4OID,
+                                args,
+                                0,
+                                0,
+                                pg::CoercionForm::COERCE_EXPLICIT_CALL,
+                            )
+                            .cast();
+                        }
+                    }
+                }
+            }
+            return pg::copyObjectImpl(n.cast()).cast();
+        }
+        pg::expression_tree_mutator_impl(n, Some(late_je_mut_cb), ctx)
+    }
+}
+
+unsafe extern "C" fn raise_jexpr_cb(
+    arg: *const c_void,
+    p: *mut sift_pg_agg_exec::abi::spec::CSiftAggPipe,
+    b: *mut sift_pg_agg_exec::abi::spec::CSiftAggPipeBatch,
+) {
+    unsafe {
+        use sift_pg_sys::pg;
+        let lj = &*arg.cast::<ULateCtx>();
+        let u = &*lj.u;
+        let pipe = &*p;
+        let ext = &*(*pipe.spec).ext;
+        for je in sift_pg_base::pg::ast::list_iter_ptr::<pg::Expr>(ext.jexpr.cast()) {
+            let mut has = false;
+            let vars = pg::pull_var_clause(je.cast(), pg::PVC_RECURSE_PLACEHOLDERS);
+            for v in sift_pg_base::pg::ast::list_iter_ptr::<pg::Var>(vars.cast()) {
+                let attno = i32::from((*v).varattno);
+                if attno > 0 && attno <= sift_pg_agg_exec::abi::spec::SIFT_AGG_RESID_COLS as i32 {
+                    let sl = pipe.rslot[(attno - 1) as usize];
+                    if sl >= 0 && sl < u.ncols {
+                        let c = &*u.cols.add(sl as usize);
+                        has |= c.member && c.length && !(*lj.read.add(sl as usize)).is_null();
+                    }
+                }
+            }
+            if has {
+                let root_cx = *u.rmt.as_ptr().cast::<*mut sift_abi::HostMemCtx>();
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(root_cx);
+                let rw = late_je_mut_cb(je.cast(), arg.cast_mut()).cast::<pg::Expr>();
+                drop(_mcxt);
+                sift_pg_agg_exec::pipe::exec::sift_agg_pipe_eval_expr(
+                    p.as_ref(),
+                    b.as_ref(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(rw.cast()),
+                );
+            }
+        }
+    }
+}
+
+unsafe extern "C" fn gate_tramp_cb(arg: *mut c_void) {
+    unsafe {
+        let gr = &*arg.cast::<UGateRun>();
+        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| (gr.f)(gr.arg, eb));
+    }
+}
+
 pg_safe_fns! {
 pub(crate) fn u_pg_capture_data_exception(
     err: SiftError,
@@ -223,15 +367,16 @@ pub(crate) fn u_pg_pipe_gated<T>(
     run_fn: unsafe extern "C" fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
     run_arg: &mut T,
 ) -> Result<(), SiftError> {
-            host_run!(leaf::custom_scan::AggPipeGated::new(
-            set_raise,
-            mut_raw(u),
-            mut_raw(g),
-            opt_slice_raw(read),
-            core::ptr::with_exposed_provenance_mut(run_fn as usize),
-            mut_raw(run_arg),
-        ))
-
+    let mut lj = ULateCtx { u: ptr::from_mut(u), read: opt_slice_raw(read) };
+    let mut gr = UGateRun { f: run_fn, arg: mut_raw(run_arg) };
+    if set_raise {
+        g.raise = raise_read_cb as *const c_void;
+        g.raise_jexpr = raise_jexpr_cb as *const c_void;
+        g.raise_arg = (&raw mut lj).cast();
+    }
+    sift_pg_base::pg::pg_try_call(|| {
+        sift_agg_pipe_gated(u.pipe, g, gate_tramp_cb, (&raw mut gr).cast());
+    })
 }
 pub(crate) fn u_pg_heap_val(
     es: Option<&sift_abi::PgExplainState>,

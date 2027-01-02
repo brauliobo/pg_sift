@@ -57,6 +57,37 @@ fn scope_init_bounds(
         }
     }
 }
+unsafe extern "C" {
+    static mut sift_agg_defer_route_init: bool;
+    fn sift_scope_xs_count(
+        into: *mut sift_pg_f2_scope::scope::store::unnamed::CSiftScopeExecStats,
+        read: unsafe extern "C" fn(*mut c_void),
+        arg: *mut c_void,
+    );
+}
+
+unsafe extern "C" fn scope_read_cb(arg: *mut c_void) {
+    unsafe {
+        let state = &mut *arg.cast::<sift_pg_f2_scope::scope::exec::run::abi::CScopeState>();
+        let rel = state.tail.rel;
+        let estate = state.css.ss.ps.state;
+        sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
+            sift_pg_f2_scope::scope::exec::run::sift_rs_scope_run(
+                &mut *arg.cast::<sift_abi::PgCustomScanState>(),
+                &*estate.cast::<sift_abi::PgExecutorState>(),
+                Some(eb),
+            )
+        });
+    }
+}
+
+unsafe extern "C-unwind" fn scope_recheck_cb(
+    _ss: *mut sift_pg_sys::pg::ScanState,
+    _slot: *mut sift_pg_sys::pg::TupleTableSlot,
+) -> bool {
+    true
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_scope_begin(
     node: Option<&mut sift_abi::PgCustomScanState>,
@@ -65,29 +96,36 @@ pub extern "C" fn sift_rs_scope_begin(
 ) {
     let (Some(node), Some(estate)) = (node.map(ptr::from_mut), estate.map(ptr::from_mut)) else { return };
     unsafe {
-        let m = custom_scan::Spec::new(node.cast()).query();
-        let st = &mut *m.arg0.cast::<CScopeStateTail>();
-        let (exprs, ps, cpriv) = (m.arg2, m.arg6, m.arg7);
-        let cplans: *const PgList = core::ptr::with_exposed_provenance(m.value1 as usize);
-        let cs = sift_pg_base::guard::opt_slice(ps.cast::<*mut c_void>(), 2)[1];
-        let kp = custom_scan::AggScopePartsKept::new(eflags, cs, ps.cast()).query();
-        let kept = kp.arg0;
-        let packed_list = pg_list_nth(cpriv.cast::<PgList>().as_ref(), 0).as_ptr();
+        use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+        use sift_pg_sys::pg;
+        let state = &mut *node.cast::<sift_pg_f2_scope::scope::exec::run::abi::CScopeState>();
+        let st = &mut state.tail;
+        let ps: *mut pg::PlanState = &raw mut state.css.ss.ps;
+        let cs = state.css.ss.ps.plan.cast::<pg::CustomScan>();
+        let exprs = (*cs).custom_exprs.cast::<PgList>();
+        let cpriv = (*cs).custom_private.cast::<PgList>();
+        let cplans = (*cs).custom_plans.cast::<PgList>();
+        let kept = sift_pg_agg_plan::plan::scope::plan_path::emit::sift_agg_scope_parts_kept(
+            cs.as_ref(),
+            PgRef::from_raw(ps),
+            eflags,
+        );
+        let packed_list = pg_list_nth(cpriv.as_ref(), 0).as_ptr();
         for (idx, packed) in list_iter_ptr::<c_void>(packed_list.cast()).enumerate() {
             if pg_bms_is_member(idx as c_int, kept.cast()) {
-                let up = custom_scan::AggScopeSpecUnpack::new(packed.cast()).query();
-                let ap = primitives::Lappend::new(st.scopes.cast(), up.arg0.cast()).query();
+                let up = sift_pg_agg_plan::plan::pb::exports::join::sift_agg_scope_spec_unpack(PgListRef::from_raw(
+                    packed.cast(),
+                ));
+                let ap = primitives::Lappend::new(st.scopes.cast(), up.cast()).query();
                 st.scopes = ap.arg0.cast();
             }
         }
         st.spec = if !st.scopes.is_null() {
             pg_list_nth(st.scopes.cast::<PgList>().as_ref(), 0).as_ptr().cast()
         } else {
-            let up = custom_scan::AggScopeSpecUnpack::new(
-                pg_list_nth(packed_list.cast::<PgList>().as_ref(), 0).as_ptr().cast(),
-            )
-            .query();
-            up.arg0.cast()
+            let first = pg_list_nth(packed_list.cast::<PgList>().as_ref(), 0).as_ptr();
+            sift_pg_agg_plan::plan::pb::exports::join::sift_agg_scope_spec_unpack(PgListRef::from_raw(first.cast()))
+                .cast()
         };
         let sp = &*st.spec;
         for i in 0..sp.ncols as usize {
@@ -115,31 +153,42 @@ pub extern "C" fn sift_rs_scope_begin(
         st.nkeys = -1;
         st.dset1_meas = -1;
         if !st.rel.is_null() {
-            let kt = custom_scan::KeymapType::new(sp.key_type).query();
-            if kt.flag0 {
-                let km = custom_scan::F2ScopePlanKeymap::new(sp.summary_oid, sp.ord, st.rel.cast()).query();
-                st.km = km.arg0.cast();
+            if sift_pg_agg_plan::plan::scope::col_keys::sift_keymap_type(sp.key_type) {
+                let km =
+                    sift_pg_f2_scope::scope::store::open::sift_f2_scope_plan_keymap(st.rel, sp.summary_oid, sp.ord);
+                st.km = km.cast();
             }
         }
         let mut cps: *mut c_void = ptr::null_mut();
         let cplan_iter = list_iter_ptr::<c_void>(cplans.cast());
         let ncp = cplan_iter.len() as c_int;
         for (idx, cplan) in cplan_iter.enumerate() {
-            let ci = custom_scan::PgTry::new(eflags, idx == 0 && sp.fallback_final, cplan, estate.cast()).query();
-            let ap = primitives::Lappend::new(cps.cast(), ci.arg0).query();
+            let defer = idx == 0 && sp.fallback_final;
+            let prev = sift_agg_defer_route_init;
+            if defer {
+                sift_agg_defer_route_init = true;
+            }
+            let init_res = sift_pg_base::pg::pg_try_call(|| pg::ExecInitNode(cplan.cast(), estate.cast(), eflags));
+            sift_agg_defer_route_init = prev;
+            let child_ps = match init_res {
+                Ok(p) => p,
+                Err(e) => sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |_out, eb| {
+                    sift_pg_base::guard::write_error(&mut *eb, &e)
+                }),
+            };
+            let ap = primitives::Lappend::new(cps.cast(), child_ps.cast()).query();
             cps = ap.arg0.cast();
         }
-        let _scps = custom_scan::CustomPs::new(node.cast(), cps.cast()).query();
+        state.css.custom_ps = cps.cast();
         let mut layout = CSiftScopeInputLayout::default();
-        let _ly = custom_scan::AggScopeInputLayout::new(
+        sift_pg_agg_plan::plan::scope::plan_path::path::sift_agg_scope_input_layout(
+            PgRef::from_raw(st.spec.cast()),
             ncp,
-            pg_list_len(exprs.cast::<PgList>().as_ref()),
-            st.spec.cast(),
-            (&raw mut layout).cast(),
-        )
-        .query();
+            pg_list_len(exprs.as_ref()),
+            Some(&mut *(&raw mut layout).cast()),
+        );
         if layout.expr_key >= 0 {
-            let ke = pg_list_nth(exprs.cast::<PgList>().as_ref(), layout.expr_key).as_ptr();
+            let ke = pg_list_nth(exprs.as_ref(), layout.expr_key).as_ptr();
             let ie = custom_scan::ExecInitExpr::new(ke.cast(), ps.cast()).query();
             st.key = ie.arg0.cast();
             let et = primitives::ExprType::new(3, ke.cast()).query();
@@ -153,24 +202,10 @@ pub extern "C" fn sift_rs_scope_begin(
         let [mut ea, lo_cnt] = layout.expr_lo;
         let [_, hi_cnt] = layout.expr_hi;
 
-        scope_init_bounds(
-            &mut *ps.cast(),
-            exprs.cast::<PgList>().as_ref(),
-            lo_cnt,
-            &mut ea,
-            &mut st.lo,
-            &mut st.lo_type,
-        );
-        scope_init_bounds(
-            &mut *ps.cast(),
-            exprs.cast::<PgList>().as_ref(),
-            hi_cnt,
-            &mut ea,
-            &mut st.hi,
-            &mut st.hi_type,
-        );
+        scope_init_bounds(&mut *ps.cast(), exprs.as_ref(), lo_cnt, &mut ea, &mut st.lo, &mut st.lo_type);
+        scope_init_bounds(&mut *ps.cast(), exprs.as_ref(), hi_cnt, &mut ea, &mut st.hi, &mut st.hi_type);
 
-        let expressions = exprs.cast::<PgList>().as_ref();
+        let expressions = exprs.as_ref();
         let init = |idx| {
             let expr = pg_list_nth(expressions, idx).as_ptr();
             custom_scan::ExecInitExpr::new(expr.cast(), ps.cast()).query().arg0.cast()
@@ -188,20 +223,18 @@ pub extern "C" fn sift_rs_scope_begin(
             st.member_cover_type = et.oid0;
         }
         if sp.topk {
-            let su = custom_scan::AggSpecUnpack::new(
-                pg_list_nth(cpriv.cast::<PgList>().as_ref(), 1).as_ptr().cast(),
-                estate.cast(),
-            )
-            .query();
-            st.scan_spec = su.arg0.cast();
+            let raw_spec = pg_list_nth(cpriv.as_ref(), 1).as_ptr();
+            let params = (*estate.cast::<pg::EState>()).es_param_list_info;
+            let su = sift_pg_agg_plan::ile::host_spec::sift_agg_spec_unpack(raw_spec.cast(), params);
+            st.scan_spec = su.cast();
         }
     }
 }
-unsafe extern "C" fn scope_next_cb(ss: *mut c_void) -> *mut c_void {
+unsafe extern "C-unwind" fn scope_next_cb(ss: *mut sift_pg_sys::pg::ScanState) -> *mut sift_pg_sys::pg::TupleTableSlot {
     unsafe {
-        let m = custom_scan::Spec::new(ss).query();
-        let st = &mut *m.arg0.cast::<CScopeStateTail>();
-        let slot = m.arg8;
+        let state = &mut *ss.cast::<sift_pg_f2_scope::scope::exec::run::abi::CScopeState>();
+        let st = &mut state.tail;
+        let slot = state.css.ss.ss_ScanTupleSlot.cast::<sift_abi::HostSlot>();
         let _cl = custom_scan::ExecClearTuple::new(slot).query();
         if !st.ts.is_null() {
             let gt = custom_scan::TuplestoreGettupleslot::new(st.ts.cast(), st.ts_slot.cast()).query();
@@ -240,38 +273,35 @@ fn join_next(plans: Option<&PgList>, slot: &sift_abi::HostSlot) -> *mut c_void {
         })
     }
 }
-unsafe extern "C" fn join_next_cb(ss: *mut c_void) -> *mut c_void {
+unsafe extern "C-unwind" fn join_next_cb(ss: *mut sift_pg_sys::pg::ScanState) -> *mut sift_pg_sys::pg::TupleTableSlot {
     unsafe {
-        let m = custom_scan::Spec::new(ss).query();
-        join_next(m.arg1.cast::<PgList>().as_ref(), &*m.arg8.cast())
+        let state = &*ss.cast::<sift_pg_f2_scope::scope::exec::run::abi::CScopeState>();
+        join_next(
+            state.css.custom_ps.cast::<PgList>().as_ref(),
+            &*state.css.ss.ss_ScanTupleSlot.cast::<sift_abi::HostSlot>(),
+        )
+        .cast()
     }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_scope_exec(node: Option<&mut sift_abi::PgCustomScanState>) -> *mut sift_abi::HostSlot {
     let Some(node) = node.map(ptr::from_mut) else { return ptr::null_mut() };
     unsafe {
-        let m = custom_scan::Spec::new(node.cast()).query();
-        let st = &mut *m.arg0.cast::<CScopeStateTail>();
+        let state = &mut *node.cast::<sift_pg_f2_scope::scope::exec::run::abi::CScopeState>();
+        let st = &mut state.tail;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         if !st.started {
-            let estate =
-                if m.flag0 { core::ptr::with_exposed_provenance_mut(m.value0 as usize) } else { ptr::null_mut() };
-            let mut start = custom_scan::ScopeXsCount::new(node.cast(), estate);
-
-            sift_pg_base::pg::frame::pg_rs_call(st.rel, |err| start.call(err));
+            let xs = if !state.css.ss.ps.instrument.is_null() { &raw mut state.xs } else { ptr::null_mut() };
+            sift_scope_xs_count(xs, scope_read_cb, node.cast());
         }
         let slot = if !st.from_summary && (*st.spec).fallback_final {
-            join_next(m.arg1.cast::<PgList>().as_ref(), &*m.arg9.cast())
+            let proj = state.css.ss.ps.ps_ProjInfo;
+            let res_slot = if !proj.is_null() { (*proj).pi_state.resultslot } else { state.css.ss.ss_ScanTupleSlot };
+            join_next(state.css.custom_ps.cast::<PgList>().as_ref(), &*res_slot.cast())
         } else {
-            let mut es = custom_scan::ExecScan::new(node.cast());
-            es.arg1 = if st.from_summary {
-                host_arg(scope_next_cb as *const ())
-            } else {
-                host_arg(join_next_cb as *const ())
-            };
-
-            sift_pg_base::pg::frame::global::call(|err| es.call(err));
-            es.arg0
+            let access: sift_pg_sys::pg::ExecScanAccessMtd =
+                if st.from_summary { Some(scope_next_cb) } else { Some(join_next_cb) };
+            sift_pg_sys::pg::ExecScan(&raw mut state.css.ss, access, Some(scope_recheck_cb)).cast()
         };
 
         drop(_mcxt);
@@ -292,7 +322,7 @@ fn scope_reset(st: &mut CScopeStateTail) {
 
         pg_mcxt_reset(st.rcx);
         if !st.km.is_null() {
-            let _a = custom_scan::KeymapForget::new(st.km.cast()).query();
+            sift_pg_agg_plan::plan::scope::keymap::sift_keymap_forget(Some(&mut *st.km.cast()));
         }
         st.ts = ptr::null_mut();
         st.ts_slot = ptr::null_mut();
@@ -332,11 +362,11 @@ fn scope_reset(st: &mut CScopeStateTail) {
 pub extern "C" fn sift_rs_scope_end(node: Option<&mut sift_abi::PgCustomScanState>) {
     let Some(node) = node.map(ptr::from_mut) else { return };
     unsafe {
-        let m = custom_scan::Spec::new(node.cast()).query();
-        let st = &mut *m.arg0.cast::<CScopeStateTail>();
+        let state = &mut *node.cast::<sift_pg_f2_scope::scope::exec::run::abi::CScopeState>();
+        let st = &mut state.tail;
 
         scope_reset(st);
-        for child in list_iter_ptr::<c_void>(m.arg1.cast()) {
+        for child in list_iter_ptr::<c_void>(state.css.custom_ps.cast()) {
             let _e = custom_scan::ExecEndNode::new(child.cast()).query();
         }
 
@@ -350,11 +380,12 @@ pub extern "C" fn sift_rs_scope_end(node: Option<&mut sift_abi::PgCustomScanStat
 pub extern "C" fn sift_rs_scope_rescan(node: Option<&mut sift_abi::PgCustomScanState>) {
     let Some(node) = node.map(ptr::from_mut) else { return };
     unsafe {
-        let m = custom_scan::Spec::new(node.cast()).query();
-        let st = &mut *m.arg0.cast::<CScopeStateTail>();
-
-        scope_reset(st);
-        let _rs = custom_scan::CscanRescan::new(node.cast()).query();
+        let state = &mut *node.cast::<sift_pg_f2_scope::scope::exec::run::abi::CScopeState>();
+        scope_reset(&mut state.tail);
+        sift_pg_agg_plan::ile::keys_src::sift_agg_rescan_propagate(sift_pg_base::pg::borrow::PgRef::from_raw(
+            node.cast(),
+        ));
+        sift_pg_sys::pg::ExecScanReScan(&raw mut state.css.ss);
     }
 }
 #[unsafe(no_mangle)]
@@ -366,16 +397,24 @@ pub extern "C" fn sift_rs_scope_explain(
     let (Some(node), Some(es)) = (node.map(ptr::from_mut), es.map(ptr::from_mut)) else { return };
     let ancestors = ancestors.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        let m = custom_scan::Spec::new(node.cast()).query();
-        let st = &*m.arg0.cast::<CScopeStateTail>();
+        let state = &mut *node.cast::<sift_pg_f2_scope::scope::exec::run::abi::CScopeState>();
+        let st = &state.tail;
         let sp = &*st.spec;
+        let cs = state.css.ss.ps.plan.cast::<sift_pg_sys::pg::CustomScan>();
+        let exprs = (*cs).custom_exprs.cast::<PgList>();
+        let nexprs = pg_list_len(exprs.as_ref());
         let mut layout = CSiftScopeInputLayout::default();
-        let _ly = custom_scan::AggScopeInputLayout::new(-1, m.index1, st.spec.cast(), (&raw mut layout).cast()).query();
+        sift_pg_agg_plan::plan::scope::plan_path::path::sift_agg_scope_input_layout(
+            sift_pg_base::pg::borrow::PgRef::from_raw(st.spec.cast()),
+            -1,
+            nexprs,
+            Some(&mut *(&raw mut layout).cast()),
+        );
         let show = CScopeShow {
             rel: st.rel,
             spec: st.spec.cast(),
             key: if layout.expr_key >= 0 {
-                pg_list_nth(m.arg2.cast::<PgList>().as_ref(), layout.expr_key).as_ptr().cast()
+                pg_list_nth(exprs.as_ref(), layout.expr_key).as_ptr().cast()
             } else {
                 ptr::null()
             },
@@ -404,9 +443,12 @@ pub extern "C" fn sift_rs_scope_explain(
             .query();
         }
         if !st.rel.is_null() {
-            let _sh =
-                custom_scan::AggScopeShow::new(host_arg(&raw const show), m.arg6.cast(), ancestors.cast(), es.cast())
-                    .query();
+            sift_pg_agg_plan::plan::fuse::show::sift_agg_scope_show(
+                (&raw const show).cast(),
+                (&raw mut state.css.ss.ps).cast(),
+                ancestors.cast(),
+                es.cast(),
+            );
         }
         let src_s = if !st.started {
             c"Summary or join"
@@ -445,9 +487,7 @@ pub extern "C" fn sift_rs_scope_explain(
         }
         let an = custom_scan::Analyze::new(es.cast()).query();
         if an.flag0 && st.started {
-            let _xe =
-                custom_scan::ScopeXsExplain::new(core::ptr::with_exposed_provenance_mut(m.value0 as usize), es.cast())
-                    .query();
+            sift_pg_f2_scope::scope::store::io_api::sift_scope_xs_explain(Some(&state.xs), es.as_ref());
         }
     }
 }

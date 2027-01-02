@@ -48,15 +48,29 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
             if root.is_null() || rel.is_null() {
                 return Ok(false);
             }
+            unsafe extern "C" fn wmd_cb(lo: f64, hi: f64, c: *mut c_void) -> f64 {
+                if c as usize != 1 { sift_rs_two_whole_month_days(lo, hi) } else { 0.0 }
+            }
             let mut att = 0i16;
-            let spec_m = spec.cast_mut();
-            let mut a = custom_scan::AggRangeJoinPeriods::new(root, rel.cast(), spec_m.cast(), (&raw mut att).cast());
-            pg_try(|eb| a.call(eb))?;
-            if !a.flag0 {
+            let mut w = 0.0f64;
+            let mut f = 0.0f64;
+            let ok = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_plan::plan::pb::exports::join::sift_agg_range_join_periods(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(rel.cast()),
+                    Some(&*spec.cast()),
+                    Some(&mut att),
+                    wmd_cb,
+                    None,
+                    Some(&mut w),
+                    Some(&mut f),
+                )
+            })?;
+            if !ok {
                 return Ok(false);
             }
-            *wd = a.cost0;
-            *fd = a.cost1;
+            *wd = w;
+            *fd = f;
             *sd = hist_span_days(heap_oid, att)?;
             return Ok(true);
         }

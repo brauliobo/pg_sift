@@ -62,8 +62,6 @@ sift_ap_planner_settings
 sift_ap_scan_settings
 sift_ap_store_settings
 sift_cb_raise_ed
-sift_cd_pg_locate_gate
-sift_cd_pg_moved_gate
 sift_cd_pg_xid_status
 sift_cm_alter_base
 sift_cm_auto_parents

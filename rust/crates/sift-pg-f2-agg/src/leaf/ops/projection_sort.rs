@@ -24,35 +24,59 @@ pub(crate) fn sift_pg_ps_shape(
     rte: Option<&sift_abi::PgNode>,
 ) -> CPgSortShape {
     unsafe {
-        let a = leaf::custom_scan::LimitOr::new(
-            root.as_ptr().cast(),
-            rel.as_ptr().cast(),
-            rte.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut()).cast(),
-        )
-        .query();
+        use sift_pg_base::pg::borrow::PgRef;
+        use sift_pg_sys::pg;
+        let root_p = root.as_ptr().cast::<pg::PlannerInfo>();
+        let rel_p = rel.as_ptr().cast::<pg::RelOptInfo>();
+        let rte_p = rte.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut()).cast::<pg::RangeTblEntry>();
+        let parse = (*root_p).parse;
+        let relopt_relids = if (*rel_p).reloptkind == pg::RelOptKind::RELOPT_OTHER_MEMBER_REL {
+            (*rel_p).top_parent_relids
+        } else {
+            (*rel_p).relids
+        };
+        let is_simple = (*rel_p).reloptkind == pg::RelOptKind::RELOPT_BASEREL
+            || (*rel_p).reloptkind == pg::RelOptKind::RELOPT_OTHER_MEMBER_REL;
+        let base_ok = (*parse).commandType == pg::CmdType::CMD_SELECT
+            && !(*parse).hasAggs
+            && !(*parse).hasWindowFuncs
+            && !(*parse).hasTargetSRFs
+            && (*parse).groupClause.is_null()
+            && (*parse).distinctClause.is_null()
+            && (*parse).setOperations.is_null()
+            && !sift_pg_agg_plan::ile::safety::agg_query_has_rls(root.as_ptr())
+            && (*parse).rowMarks.is_null()
+            && is_simple
+            && pg::bms_equal((*root_p).all_baserels, relopt_relids)
+            && (*rel_p).lateral_relids.is_null()
+            && (*rte_p).rtekind == pg::RTEKind::RTE_RELATION
+            && (*rte_p).relkind == b'r' as core::ffi::c_char
+            && !(*rte_p).inh
+            && (*rte_p).tablesample.is_null()
+            && sift_pg_agg_plan::ile::safety::agg_rel_security_ok(PgRef::from_raw(root_p), PgRef::from_raw(rel_p));
         CPgSortShape {
-            base_ok: a.oid4 != 0,
-            has_pkeys: a.flag0,
-            pkeys_eq_sort: a.flag1,
-            has_limit: a.flag2,
-            has_offset: a.flag3,
-            limit_opt_count: a.flag4,
+            base_ok,
+            has_pkeys: !(*root_p).query_pathkeys.is_null(),
+            pkeys_eq_sort: (*root_p).query_pathkeys == (*root_p).sort_pathkeys,
+            has_limit: !(*parse).limitCount.is_null(),
+            has_offset: !(*parse).limitOffset.is_null(),
+            limit_opt_count: (*parse).limitOption == pg::LimitOption::LIMIT_OPTION_COUNT,
             _pad0: [0; 2],
-            limit_count: a.arg0.cast(),
-            limit_offset: a.arg1,
-            query_pathkeys: a.arg2,
-            baserestrictinfo: a.arg3.cast(),
-            rte_relid: a.oid0,
+            limit_count: (*parse).limitCount.cast(),
+            limit_offset: (*parse).limitOffset.cast(),
+            query_pathkeys: (*root_p).query_pathkeys.cast(),
+            baserestrictinfo: (*rel_p).baserestrictinfo.cast(),
+            rte_relid: (*rte_p).relid,
             _pad1: 0,
-            rows: a.cost0,
-            tuples: a.cost1,
-            allvisfrac: a.cost2,
-            cpu_op_cost: a.cost3,
-            cpu_tup_cost: ptr::read_unaligned(core::ptr::with_exposed_provenance::<f64>(a.value0 as usize)),
-            pages: a.oid1,
-            proj_max_cols: a.oid2,
-            tablespace: a.oid3,
-            relid: a.index0,
+            rows: (*rel_p).rows,
+            tuples: (*rel_p).tuples,
+            allvisfrac: (*rel_p).allvisfrac,
+            cpu_op_cost: pg::cpu_operator_cost,
+            cpu_tup_cost: pg::cpu_tuple_cost,
+            pages: (*rel_p).pages,
+            proj_max_cols: sift_pg_base::c::limit_of(c"proj_cols", 32).max(0) as u32,
+            tablespace: (*rel_p).reltablespace,
+            relid: (*rel_p).relid as i32,
         }
     }
 }

@@ -191,6 +191,14 @@ pub struct CScopeStateTail {
     pub derived: DerivedDimCache,
 }
 
+#[repr(C)]
+#[derive(Debug)]
+pub struct CScopeState {
+    pub css: sift_pg_sys::pg::CustomScanState,
+    pub tail: CScopeStateTail,
+    pub xs: sift_pg_f2_scope_maint::scope::store::unnamed::CSiftScopeExecStats,
+}
+
 /// Cached per-group derived-dimension evaluators allocated in the query memory context.
 #[repr(transparent)]
 #[derive(Copy, Clone, Debug)]
