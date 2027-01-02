@@ -259,9 +259,8 @@ pub(super) fn dv_header_ref(bytes: &[u8]) -> &CDvHeaderData {
 #[inline]
 pub(super) fn read_dv_header(bytes: &[u8]) -> CDvHeaderData {
     let mut h = CDvHeaderData::default();
-    unsafe {
-        sift_pg_base::guard::copy_opt(bytes.as_ptr(), (&raw mut h).cast(), core::mem::size_of::<CDvHeaderData>());
-    }
+    let dst = crate::storage::abi::plain::Plain::as_bytes_mut(&mut h);
+    dst.copy_from_slice(&bytes[..dst.len()]);
     h
 }
 #[inline]

@@ -106,24 +106,25 @@ pub(crate) fn dvd_gran_union_impl(g: &mut CDvGran, t: &CDvGran) -> Result<(), Si
 }
 fn gran_new(b: &DeltaBucket) -> Result<CDvGran, SiftError> {
     let n = b.rows.len();
-    let rows = { scope_alloc(n.max(1) * 2, false)?.leak().as_mut_ptr() }.cast::<u16>();
-    let xmax = { scope_alloc(n.max(1) * core::mem::size_of::<CDvXmaxEntry>(), false)?.leak().as_mut_ptr() }
-        .cast::<CDvXmaxEntry>();
-    let (r_s, x_s) = unsafe { (raw_slice_mut(rows, n), raw_slice_mut(xmax, n)) };
-    for (i, dr) in b.rows.iter().enumerate() {
-        r_s[i] = dr.row;
-        x_s[i] = dr.x;
-    }
-    Ok(CDvGran {
+    let mut g = CDvGran {
         granule_id: b.gid,
         granule_rows: b.grows,
         _pad0: 0,
         ndead: n as i32,
         _pad1: 0,
-        rows,
-        xmax,
+        rows: scope_alloc(n.max(1) * 2, false)?.leak().as_mut_ptr().cast::<u16>(),
+        xmax: scope_alloc(n.max(1) * core::mem::size_of::<CDvXmaxEntry>(), false)?
+            .leak()
+            .as_mut_ptr()
+            .cast::<CDvXmaxEntry>(),
         xid_max: b.xid_max,
-    })
+    };
+    let (r_s, x_s) = super::gran_rows_xmaxs_mut(&mut g, n);
+    for (i, dr) in b.rows.iter().enumerate() {
+        r_s[i] = dr.row;
+        x_s[i] = dr.x;
+    }
+    Ok(g)
 }
 fn decode_granule(
     g: &mut CDvGran,
@@ -184,15 +185,12 @@ pub(crate) fn dvd_read_granule_impl(
     buf: &[u8],
     granule_rows: &[u16],
 ) -> Result<Option<&'static CStr>, SiftError> {
-    unsafe {
-        *g = FromZeros::new_zeroed();
-        let why = decode_granule(g, e, prev, h, buf, granule_rows)?;
-        if why.is_some() && !g.rows.is_null() {
-            scope_free(g.rows.cast());
-            scope_free(g.xmax.cast());
-        }
-        Ok(why)
+    *g = FromZeros::new_zeroed();
+    let why = decode_granule(g, e, prev, h, buf, granule_rows)?;
+    if why.is_some() && !g.rows.is_null() {
+        super::dv_exports::sift_dv_gran_free(g);
     }
+    Ok(why)
 }
 pub(super) fn dvd_read_tail_impl(
     dv: &mut CDv,
@@ -393,22 +391,19 @@ pub(super) fn dv_head_page(
     page: &mut [u8; SIFT_PAGE_PAYLOAD],
     lsn_out: &mut u64,
 ) -> Result<CDvHeaderData, SiftError> {
-    unsafe {
-        *lsn_out = read_dv_page(rel, blk, gen_id, page)?.1;
-        let mut h = CDvHeaderData::default();
-        let hsz = core::mem::size_of::<CDvHeaderData>();
-        sift_pg_base::guard::copy_opt(page.as_ptr(), (&raw mut h).cast(), hsz);
-        if h.magic != SIFT_DV_MAGIC
-            || !dv_hdr_ver_ok(&h)
-            || ((h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0
-                && ((h.pad as usize) < hsz || h.pad > h.stream_len || (h.pad & 3) != 0))
-        {
-            return Err(corrupt_err(format!(
-                "Block {blk}: the deletion vector has the wrong magic or a tail outside its stream."
-            )));
-        }
-        Ok(h)
+    *lsn_out = read_dv_page(rel, blk, gen_id, page)?.1;
+    let hsz = core::mem::size_of::<CDvHeaderData>();
+    let h = super::read_dv_header(page);
+    if h.magic != SIFT_DV_MAGIC
+        || !dv_hdr_ver_ok(&h)
+        || ((h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0
+            && ((h.pad as usize) < hsz || h.pad > h.stream_len || (h.pad & 3) != 0))
+    {
+        return Err(corrupt_err(format!(
+            "Block {blk}: the deletion vector has the wrong magic or a tail outside its stream."
+        )));
     }
+    Ok(h)
 }
 pub(crate) fn dv_stamp_impl(rel: &HostRel, dv_blk: u32) -> Result<CChainStamp, SiftError> {
     let mut page = [0u8; SIFT_PAGE_PAYLOAD];

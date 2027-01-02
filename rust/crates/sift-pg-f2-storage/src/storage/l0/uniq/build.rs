@@ -198,27 +198,25 @@ pub fn order_is_unique(index: &HostRel, f: &CSiftF2Rel) -> Result<bool, SiftErro
     let Some(shape) = index.index().filter(|shape| shape.unique && f.nkey() >= shape.keys) else {
         return Ok(false);
     };
-    // SAFETY: the schema lists each column of the index.
-    let columns = unsafe {
-        let schema = schema_of(index)?;
-        opt_slice(schema.cols_ptr(), schema.ncols_raw() as usize)
-    };
-    for (at, &leaf) in f.key_cols()[..shape.keys].iter().enumerate() {
-        let (Some(column), Some(key)) = (index.column(at), index.index_key(at)) else { return Ok(false) };
-        let def = &columns[usize::from(leaf)];
-        // SAFETY: a path is null or ends with a zero byte.
-        let is_whole = def.path.is_null() || unsafe { *def.path.cast::<u8>() } == 0;
-        let stored = usize::try_from(def.attno).is_ok_and(|attno| attno == at + 1)
-            && is_whole
-            && def.lane == 0
-            && def.kind == SIFT_COLK_SCALAR
-            && def.flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED) == 0;
-        // SAFETY: the function takes any type.
-        if !stored
-            || guard(|| unsafe { pg::getBaseType(column.type_id) })? == NUMERICOID
-            || !sift_r3_uniq_key_exact(column.type_id, key.collation)
-        {
-            return Ok(false);
+    let schema = schema_of(index)?;
+    // SAFETY: the schema lists each column of the index, paths are null or NUL-terminated, and getBaseType takes any OID.
+    unsafe {
+        let columns = opt_slice(schema.cols_ptr(), schema.ncols_raw() as usize);
+        for (at, &leaf) in f.key_cols()[..shape.keys].iter().enumerate() {
+            let (Some(column), Some(key)) = (index.column(at), index.index_key(at)) else { return Ok(false) };
+            let def = &columns[usize::from(leaf)];
+            let is_whole = def.path.is_null() || *def.path.cast::<u8>() == 0;
+            let stored = usize::try_from(def.attno).is_ok_and(|attno| attno == at + 1)
+                && is_whole
+                && def.lane == 0
+                && def.kind == SIFT_COLK_SCALAR
+                && def.flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED) == 0;
+            if !stored
+                || guard(|| pg::getBaseType(column.type_id))? == NUMERICOID
+                || !sift_r3_uniq_key_exact(column.type_id, key.collation)
+            {
+                return Ok(false);
+            }
         }
     }
     Ok(true)

@@ -180,41 +180,37 @@ pub fn sift_r3_gbuf_decode(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> 
     }
 }
 fn cell_alone(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int, row: u16, c: &mut CF2Cell) -> Result<(), SiftError> {
-    unsafe {
-        if kind == SIFT_CELL_INT as i32 {
-            {
-                sift_rs_granule_point_ints(
-                    &gb.view,
-                    phys,
-                    &[row],
-                    core::slice::from_mut(&mut c.i),
-                    core::slice::from_mut(&mut c.isnull),
-                )
-            }?;
-        } else if kind == SIFT_CELL_F8 as i32 {
-            {
-                sift_rs_granule_point_f8(
-                    &gb.view,
-                    phys,
-                    &[row],
-                    core::slice::from_mut(&mut c.f),
-                    core::slice::from_mut(&mut c.isnull),
-                )
-            }?;
-        } else {
-            let cell = sift_rs_granule_point_str(&gb.view, phys, row)?;
-            c.isnull = cell.is_none();
-            c.s = cell.unwrap_or(CStrCell { p: ptr::null(), len: 0, isnull: true });
+    if kind == SIFT_CELL_INT as i32 {
+        unsafe {
+            sift_rs_granule_point_ints(
+                &gb.view,
+                phys,
+                &[row],
+                core::slice::from_mut(&mut c.i),
+                core::slice::from_mut(&mut c.isnull),
+            )?;
         }
-        if column_has_tags(gb, phys) {
-            let mut tg = 0u8;
-            sift_rs_granule_point_tag(&gb.view, phys, row, &mut tg)?;
-            c.tag = tg;
-        } else {
-            c.tag = 0;
-        }
-        Ok(())
+    } else if kind == SIFT_CELL_F8 as i32 {
+        sift_rs_granule_point_f8(
+            &gb.view,
+            phys,
+            &[row],
+            core::slice::from_mut(&mut c.f),
+            core::slice::from_mut(&mut c.isnull),
+        )?;
+    } else {
+        let cell = sift_rs_granule_point_str(&gb.view, phys, row)?;
+        c.isnull = cell.is_none();
+        c.s = cell.unwrap_or(CStrCell { p: ptr::null(), len: 0, isnull: true });
     }
+    if column_has_tags(gb, phys) {
+        let mut tg = 0u8;
+        sift_rs_granule_point_tag(&gb.view, phys, row, &mut tg)?;
+        c.tag = tg;
+    } else {
+        c.tag = 0;
+    }
+    Ok(())
 }
 pub fn sift_f2_gbuf_ref(gb: &CSiftF2GranuleBuf) {
     unsafe {

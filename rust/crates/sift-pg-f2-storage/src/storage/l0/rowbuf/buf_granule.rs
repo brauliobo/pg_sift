@@ -509,7 +509,7 @@ pub unsafe fn sift_r3_rowbuf_add(
     cells: &[CSiftCell],
     elem: &[Option<NonNull<CSiftCell>>],
 ) -> Result<(), SiftError> {
-    unsafe { rb.add_row(RowHead { tid, xmin, cmin, subxid }, key.unwrap_or(&[0; SIFT_BOUND_BYTES]), cells, elem) }
+    rb.add_row(RowHead { tid, xmin, cmin, subxid }, key.unwrap_or(&[0; SIFT_BOUND_BYTES]), cells, elem)
 }
 pub fn sift_r3_rowbuf_add_granule_ex(
     rb: &mut CRowBuf,

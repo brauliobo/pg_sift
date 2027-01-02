@@ -126,43 +126,47 @@ pub unsafe extern "C" fn sift_vers_v2_validate_hdr(
     if hdr_bytes.is_null() || sec_len < core::mem::size_of::<SiftVersV2Hdr>() as u64 {
         return c"the compact row versions header is truncated".as_ptr();
     }
-    let h = unsafe { ptr::read_unaligned(hdr_bytes.cast::<SiftVersV2Hdr>()) };
-    if h.magic != SIFT_VERS_V2_MAGIC || h.version != SIFT_VERS_V2_VERSION || h.flags != 0 {
-        return c"the compact row versions header has invalid magic, version, or flags".as_ptr();
+    unsafe {
+        let h = ptr::read_unaligned(hdr_bytes.cast::<SiftVersV2Hdr>());
+        if h.magic != SIFT_VERS_V2_MAGIC || h.version != SIFT_VERS_V2_VERSION || h.flags != 0 {
+            return c"the compact row versions header has invalid magic, version, or flags".as_ptr();
+        }
+        if !matches!(h.bit_width, 0 | 1 | 2 | 4 | 8 | 16) {
+            return c"the compact row versions header has an invalid bit width".as_ptr();
+        }
+        if h.palette_n == 0 || h.palette_n > SIFT_VERS_V2_PALETTE_MAX {
+            return c"the compact row versions palette size is out of range".as_ptr();
+        }
+        if (h.bit_width == 0 && h.palette_n != 1)
+            || (h.bit_width > 0 && h.bit_width < 16 && h.palette_n > (1u32 << h.bit_width))
+        {
+            return c"the compact row versions palette size exceeds its bit width".as_ptr();
+        }
+        if u64::from(h.total_rows) != expect_rows {
+            return c"the compact row versions row count does not match the granule directory".as_ptr();
+        }
+        let expect_len = vers_v2_indices_off(h.palette_n) + vers_v2_idx_bytes(u64::from(h.total_rows), h.bit_width);
+        if sec_len != expect_len {
+            return c"the compact row versions section length does not match its header".as_ptr();
+        }
+        sift_pg_base::guard::write_opt(out_hdr, h);
     }
-    if !matches!(h.bit_width, 0 | 1 | 2 | 4 | 8 | 16) {
-        return c"the compact row versions header has an invalid bit width".as_ptr();
-    }
-    if h.palette_n == 0 || h.palette_n > SIFT_VERS_V2_PALETTE_MAX {
-        return c"the compact row versions palette size is out of range".as_ptr();
-    }
-    if (h.bit_width == 0 && h.palette_n != 1)
-        || (h.bit_width > 0 && h.bit_width < 16 && h.palette_n > (1u32 << h.bit_width))
-    {
-        return c"the compact row versions palette size exceeds its bit width".as_ptr();
-    }
-    if u64::from(h.total_rows) != expect_rows {
-        return c"the compact row versions row count does not match the granule directory".as_ptr();
-    }
-    let expect_len = vers_v2_indices_off(h.palette_n) + vers_v2_idx_bytes(u64::from(h.total_rows), h.bit_width);
-    if sec_len != expect_len {
-        return c"the compact row versions section length does not match its header".as_ptr();
-    }
-    unsafe { sift_pg_base::guard::write_opt(out_hdr, h) };
     ptr::null()
 }
 pub unsafe extern "C" fn sift_vers_v2_validate(sec: *const c_void, len: u64, expect_rows: u64) -> *const c_char {
     let mut h = SiftVersV2Hdr::default();
-    let err = unsafe { sift_vers_v2_validate_hdr(sec, len, expect_rows, &mut h) };
-    if !err.is_null() {
-        return err;
-    }
-    if h.bit_width == 0 {
-        return ptr::null();
-    }
-    let idx_off = vers_v2_indices_off(h.palette_n) as usize;
-    let idx_len = vers_v2_idx_bytes(u64::from(h.total_rows), h.bit_width) as usize;
-    let packed = unsafe { sift_pg_base::guard::opt_slice(sec.cast::<u8>().add(idx_off), idx_len) };
+    let packed = unsafe {
+        let err = sift_vers_v2_validate_hdr(sec, len, expect_rows, &mut h);
+        if !err.is_null() {
+            return err;
+        }
+        if h.bit_width == 0 {
+            return ptr::null();
+        }
+        let idx_off = vers_v2_indices_off(h.palette_n) as usize;
+        let idx_len = vers_v2_idx_bytes(u64::from(h.total_rows), h.bit_width) as usize;
+        sift_pg_base::guard::opt_slice(sec.cast::<u8>().add(idx_off), idx_len)
+    };
     match h.bit_width {
         1 | 2 | 4 => {
             let mask = (1u32 << h.bit_width) - 1;

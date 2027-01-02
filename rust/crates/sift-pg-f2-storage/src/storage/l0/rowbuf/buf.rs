@@ -66,7 +66,7 @@ pub(super) fn cap_exceeded() -> SiftError {
     SiftError::invariant("row buffer capacity exceeded")
 }
 #[inline]
-unsafe fn put<T>(array: Option<NonNull<T>>, room: usize, at: usize, value: T) -> Result<(), SiftError> {
+fn put<T>(array: Option<NonNull<T>>, room: usize, at: usize, value: T) -> Result<(), SiftError> {
     let slot = array.filter(|_| at < room).ok_or_else(cap_exceeded)?;
     unsafe { slot.add(at).write(value) };
     Ok(())
@@ -202,29 +202,24 @@ impl CRowBuf {
             return Err(over_capacity("rows", most));
         }
         let (cx, room) = (self.0.cx, next_room(kept as u64, need, most));
-        // SAFETY: the arrays of the rows hold `kept` of them in the context of the buffer.
-        unsafe {
-            RowArray { slot: &mut self.0.tid, cx: cx.as_ref(), room }.grow(kept, false)?;
-            RowArray { slot: &mut self.0.xmin, cx: cx.as_ref(), room }.grow(kept, false)?;
-            RowArray { slot: &mut self.0.cmin, cx: cx.as_ref(), room }.grow(kept, false)?;
-            RowArray { slot: &mut self.0.subxid, cx: cx.as_ref(), room }.grow(kept, false)?;
-            RowArray { slot: &mut self.0.keys, cx: cx.as_ref(), room }.grow(kept, false)?;
-        }
+        let cx_ref = unsafe { cx.as_ref() };
+        RowArray { slot: &mut self.0.tid, cx: cx_ref, room }.grow(kept, false)?;
+        RowArray { slot: &mut self.0.xmin, cx: cx_ref, room }.grow(kept, false)?;
+        RowArray { slot: &mut self.0.cmin, cx: cx_ref, room }.grow(kept, false)?;
+        RowArray { slot: &mut self.0.subxid, cx: cx_ref, room }.grow(kept, false)?;
+        RowArray { slot: &mut self.0.keys, cx: cx_ref, room }.grow(kept, false)?;
         for c in 0..self.columns() {
             if self.group_of(c).is_some() {
                 continue;
             }
             self.grow_column(c, kept, room)?;
             if self.is_group(c) {
-                // SAFETY: the starts of a group are one more than the rows, in the context of the buffer.
-                unsafe {
-                    RowArray {
-                        slot: &mut opt_slice_mut(self.0.estart, self.columns())[c],
-                        cx: cx.as_ref(),
-                        room: room + 1,
-                    }
-                    .grow(kept + 1, false)?
-                };
+                RowArray {
+                    slot: unsafe { &mut opt_slice_mut(self.0.estart, self.columns())[c] },
+                    cx: cx_ref,
+                    room: room + 1,
+                }
+                .grow(kept + 1, false)?;
             }
         }
         self.0.mem_bytes += (room - kept) as u64 * u64::from(self.0.row_slot_bytes);
@@ -351,14 +346,11 @@ impl CRowBuf {
     fn begin_row(&mut self, head: RowHead, key: &Key) -> Result<usize, SiftError> {
         self.reserve(1)?;
         let (room, at) = (self.0.max as usize, self.rows());
-        // SAFETY: the arrays of the rows have room for `max` of them.
-        unsafe {
-            put(NonNull::new(self.0.tid), room, at, head.tid)?;
-            put(NonNull::new(self.0.xmin), room, at, head.xmin)?;
-            put(NonNull::new(self.0.cmin), room, at, head.cmin)?;
-            put(NonNull::new(self.0.subxid), room, at, head.subxid)?;
-            put(NonNull::new(self.0.keys), room, at, *key)?;
-        }
+        put(NonNull::new(self.0.tid), room, at, head.tid)?;
+        put(NonNull::new(self.0.xmin), room, at, head.xmin)?;
+        put(NonNull::new(self.0.cmin), room, at, head.cmin)?;
+        put(NonNull::new(self.0.subxid), room, at, head.subxid)?;
+        put(NonNull::new(self.0.keys), room, at, *key)?;
         Ok(at)
     }
 
@@ -377,13 +369,10 @@ impl CRowBuf {
     #[inline]
     fn end_elems(&mut self, g: usize, row: usize, count: usize) -> Result<(), SiftError> {
         let (first, room) = (self.elems(g), self.0.max as usize + 1);
-        // SAFETY: a group has a start more than there is room for rows, and a number of elements.
-        unsafe {
-            let starts = self.column(g).eoff.cast_mut();
-            put(NonNull::new(starts), room, row, first as u32)?;
-            put(NonNull::new(starts), room, row + 1, (first + count) as u32)?;
-            opt_slice_mut(self.0.nelem, self.columns())[g] = (first + count) as u32;
-        }
+        let starts = self.column(g).eoff.cast_mut();
+        put(NonNull::new(starts), room, row, first as u32)?;
+        put(NonNull::new(starts), room, row + 1, (first + count) as u32)?;
+        self.nelem_mut()[g] = (first + count) as u32;
         Ok(())
     }
 
@@ -392,7 +381,7 @@ impl CRowBuf {
     /// # Safety
     /// The texts and payloads of the cells must be readable, and each array of elements as long as the cell of its
     /// group says.
-    pub(super) unsafe fn add_row(
+    pub(super) fn add_row(
         &mut self,
         head: RowHead,
         key: &Key,

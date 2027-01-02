@@ -91,18 +91,17 @@ fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     true
 }
 pub fn sift_rdep_add_hash(b: Option<&mut SiftRdepBuilder>, domain: u8, binding_id: u64, key_hash: u64, slice_id: u32) {
-    unsafe {
-        let Some(b) = b else {
-            return;
-        };
-        let builder = &mut *b;
-        if builder.overflow || !rdep_grow_recs(builder) {
-            return;
-        }
-        let idx = builder.nrecs as usize;
-        builder.nrecs += 1;
-        *builder.recs.add(idx) = SiftRdepRec { binding_id, key_hash, key_off: 0, slice_id, key_len: 0, domain, pad: 0 };
+    let Some(builder) = b else {
+        return;
+    };
+    if builder.overflow || !rdep_grow_recs(builder) {
+        return;
     }
+    let idx = builder.nrecs as usize;
+    builder.nrecs += 1;
+    unsafe {
+        *builder.recs.add(idx) = SiftRdepRec { binding_id, key_hash, key_off: 0, slice_id, key_len: 0, domain, pad: 0 }
+    };
 }
 pub unsafe fn sift_rdep_add_i64(b: Option<&mut SiftRdepBuilder>, domain: u8, binding_id: u64, key: i64, slice_id: u32) {
     {

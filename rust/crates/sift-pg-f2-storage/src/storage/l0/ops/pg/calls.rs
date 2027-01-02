@@ -53,7 +53,7 @@ unsafe extern "C" {
     safe fn sift_l0_my_shard() -> u32;
     safe fn sift_stage_note_flush();
     safe fn sift_stage_note_sub_scan();
-    fn sift_test_dsm_fails(tag: *const c_char) -> bool;
+    safe fn sift_test_dsm_fails(tag: *const c_char) -> bool;
 }
 
 pub fn note(event: L0Event) {
@@ -76,8 +76,7 @@ pub fn sift_r3_sf_phase_visit(which: c_int) {
 
 /// Whether a test wants the step `tag` to fail.
 pub fn test_fails(tag: &CStr) -> bool {
-    // SAFETY: the function reads the string and a setting.
-    unsafe { sift_test_dsm_fails(tag.as_ptr()) }
+    sift_test_dsm_fails(tag.as_ptr())
 }
 #[cfg(feature = "testing")]
 pub fn gate(at: L0Gate) -> Result<(), SiftError> {

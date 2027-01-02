@@ -186,7 +186,7 @@ fn flush_rows_and_deletes_impl(rel: &HostRel, st: &mut CTxnStage, at_end: bool, 
     }
 }
 
-unsafe fn drop_stage(stage: core::ptr::NonNull<CTxnStage>) -> Result<(), SiftError> {
+fn drop_stage(stage: core::ptr::NonNull<CTxnStage>) -> Result<(), SiftError> {
     let st = stage.as_ptr();
     unsafe {
         sift_r3_stage_drain_updates(None, &mut *st)?;
@@ -233,7 +233,7 @@ fn part_of(rel: &HostRel, st: &mut CTxnStage, key: &RowKey) -> Result<usize, Sif
     st.rows.open(range, || stage_rows(st.row_source, &st.spec))
 }
 
-unsafe fn stage_row_impl(
+fn stage_row_impl(
     rel: &HostRel,
     st: &mut CTxnStage,
     key: &RowKey,

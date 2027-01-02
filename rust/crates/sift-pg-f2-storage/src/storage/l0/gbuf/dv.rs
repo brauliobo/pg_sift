@@ -36,16 +36,14 @@ fn pin_retire_dv(pin: &CSiftF2PartPin) {
     }
 }
 pub fn sift_f2_pin_take_desc(pin: &CSiftF2PartPin, d: &CPartDesc) {
-    unsafe {
-        let current = pin.desc.get();
-        let d_snap = read_desc_snap(&*ptr::from_ref(d).cast());
-        let cur_snap = read_desc_snap(&*ptr::from_ref(&current).cast());
-        if pin.refcnt.get() > 1 && dv_desc_is_older(&d_snap, &cur_snap) {
-            return;
-        }
-        pin.desc.set(*d);
-        pin.dv_current.set(false);
+    let current = pin.desc.get();
+    let d_snap = read_desc_snap(crate::storage::l0::delvec::part_desc_ref(d));
+    let cur_snap = read_desc_snap(crate::storage::l0::delvec::part_desc_ref(&current));
+    if pin.refcnt.get() > 1 && dv_desc_is_older(&d_snap, &cur_snap) {
+        return;
     }
+    pin.desc.set(*d);
+    pin.dv_current.set(false);
 }
 fn pin_load_dv(rel: &HostRel, pin: &CSiftF2PartPin, d: &CSiftPartDesc) -> Result<(), SiftError> {
     unsafe {

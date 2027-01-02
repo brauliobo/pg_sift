@@ -13,7 +13,6 @@ use crate::f2::storage::l0::delvec::{
 use crate::f2::storage::l0::delvec_wire::sift_dvd_base_crc;
 use crate::f2::storage::l0::ops::pg::calls::next_fxid;
 use core::ffi::c_char;
-use core::ptr;
 use sift_abi::xid::fxid_older;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -39,64 +38,56 @@ pub(crate) fn dv_read_coverage_impl<T>(
     d: &CSiftPartDesc,
     read: impl FnOnce(&[u8], u32) -> Result<T, SiftError>,
 ) -> Result<Option<T>, SiftError> {
-    unsafe {
-        sift_r3_dv_phase_visit(1);
-        let (dv_blk, dv_gen) = (d.dv_blk, d.dv_gen);
-        if dv_blk == INVALID_BLOCK_NUMBER {
-            return Ok(None);
-        }
-        let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        let mut used = read_dv_page(rel, dv_blk, dv_gen, &mut page_buf)?.0;
-        let hsz = core::mem::size_of::<CDvHeaderData>();
-        let csz = core::mem::size_of::<CDvCoverage>();
-        let mut hcopy = CDvHeaderData::default();
-        crate::storage::abi::plain::Plain::as_bytes_mut(&mut hcopy).copy_from_slice(&page_buf[..hsz]);
-        if hcopy.magic != SIFT_DV_MAGIC || !dv_hdr_ver_ok(&hcopy) {
-            return Err(corrupt_err(format!("Block {dv_blk}: deletion vector has invalid magic or version.")));
-        }
-        if !dv_hdr_is_v2(&hcopy) {
-            return Ok(None);
-        }
-        let mut data_blk = dv_blk;
-        if hcopy.nextents > 1 {
-            let esz = core::mem::size_of::<CExtent>();
-            if (used as usize) < hsz + esz {
-                return Err(corrupt_err(format!(
-                    "Block {dv_blk}: multi-extent v2 deletion vector directory is truncated."
-                )));
-            }
-            let first_ext = ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CExtent>());
-            data_blk = first_ext.start;
-            used = read_dv_page(rel, data_blk, dv_gen, &mut page_buf)?.0;
-        }
-        let expect_nwords = (hcopy.ngranules as u64).div_ceil(64);
-        let need_bytes = (hsz as u64) + (csz as u64) + expect_nwords * 8;
-        let mut raw;
-        let data = if need_bytes <= SIFT_PAGE_PAYLOAD as u64 {
-            if (used as u64) < need_bytes {
-                return Err(corrupt_err(format!(
-                    "Block {data_blk}: v2 deletion vector coverage exceeds page used bytes."
-                )));
-            }
-            &page_buf[..need_bytes as usize]
-        } else {
-            raw = vec![0u8; need_bytes as usize];
-            read_cov_pages(rel, data_blk, dv_gen, &mut raw)?;
-            &raw[..]
-        };
-        let cov = sift_f2_l0::delvec::DvCoverage::decode(&data[hsz..])?;
-        if cov.coverage_flags != 0 || cov.nwords as u64 != expect_nwords || cov.entries_off as u64 != need_bytes {
-            return Err(corrupt_err(format!("Block {data_blk}: v2 deletion vector coverage header mismatch.")));
-        }
-        let bits = &data[hsz + csz..];
-        let crc = if bits.is_empty() { 0 } else { sift_f2_wire::page::crc32c(bits) };
-        if crc != cov.bitmap_crc {
+    sift_r3_dv_phase_visit(1);
+    let (dv_blk, dv_gen) = (d.dv_blk, d.dv_gen);
+    if dv_blk == INVALID_BLOCK_NUMBER {
+        return Ok(None);
+    }
+    let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
+    let mut used = read_dv_page(rel, dv_blk, dv_gen, &mut page_buf)?.0;
+    let hsz = core::mem::size_of::<CDvHeaderData>();
+    let csz = core::mem::size_of::<CDvCoverage>();
+    let hcopy = super::read_dv_header(&page_buf);
+    if hcopy.magic != SIFT_DV_MAGIC || !dv_hdr_ver_ok(&hcopy) {
+        return Err(corrupt_err(format!("Block {dv_blk}: deletion vector has invalid magic or version.")));
+    }
+    if !dv_hdr_is_v2(&hcopy) {
+        return Ok(None);
+    }
+    let mut data_blk = dv_blk;
+    if hcopy.nextents > 1 {
+        let esz = core::mem::size_of::<CExtent>();
+        if (used as usize) < hsz + esz {
             return Err(corrupt_err(format!(
-                "Block {data_blk}: v2 deletion vector coverage bitmap checksum mismatch."
+                "Block {dv_blk}: multi-extent v2 deletion vector directory is truncated."
             )));
         }
-        read(bits, hcopy.stream_len).map(Some)
+        data_blk = sift_abi::bytes::u32_at(&page_buf, hsz);
+        used = read_dv_page(rel, data_blk, dv_gen, &mut page_buf)?.0;
     }
+    let expect_nwords = (hcopy.ngranules as u64).div_ceil(64);
+    let need_bytes = (hsz as u64) + (csz as u64) + expect_nwords * 8;
+    let mut raw;
+    let data = if need_bytes <= SIFT_PAGE_PAYLOAD as u64 {
+        if (used as u64) < need_bytes {
+            return Err(corrupt_err(format!("Block {data_blk}: v2 deletion vector coverage exceeds page used bytes.")));
+        }
+        &page_buf[..need_bytes as usize]
+    } else {
+        raw = vec![0u8; need_bytes as usize];
+        read_cov_pages(rel, data_blk, dv_gen, &mut raw)?;
+        &raw[..]
+    };
+    let cov = sift_f2_l0::delvec::DvCoverage::decode(&data[hsz..])?;
+    if cov.coverage_flags != 0 || cov.nwords as u64 != expect_nwords || cov.entries_off as u64 != need_bytes {
+        return Err(corrupt_err(format!("Block {data_blk}: v2 deletion vector coverage header mismatch.")));
+    }
+    let bits = &data[hsz + csz..];
+    let crc = if bits.is_empty() { 0 } else { sift_f2_wire::page::crc32c(bits) };
+    if crc != cov.bitmap_crc {
+        return Err(corrupt_err(format!("Block {data_blk}: v2 deletion vector coverage bitmap checksum mismatch.")));
+    }
+    read(bits, hcopy.stream_len).map(Some)
 }
 pub(super) fn dv_v2_dirty_granules_impl(
     rel: &HostRel,

@@ -134,9 +134,7 @@ impl<K: FilterKind> CachedFilter<K> {
         }
     }
 
-    /// # Safety
-    /// The entry is one of this kind and has a filter.
-    unsafe fn take(mut entry: NonNull<FilterEntry>) -> Result<Self, SiftError> {
+    fn take(mut entry: NonNull<FilterEntry>) -> Result<Self, SiftError> {
         // SAFETY: the caller vouches for the entry.
         if core::mem::replace(unsafe { &mut entry.as_mut().in_use }, true) {
             return Err(SiftError::invariant("a filter of a unique index is used while it changes"));

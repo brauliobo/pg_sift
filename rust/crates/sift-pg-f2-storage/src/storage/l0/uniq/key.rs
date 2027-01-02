@@ -90,12 +90,14 @@ impl UniqueColumn {
     fn stored<'v>(&self, value: &'v Datum, only: bool) -> Option<&'v [u8]> {
         match usize::try_from(self.len) {
             Ok(0) => None,
-            // SAFETY: a datum has 8 bytes, and the first ones hold a value that is passed in it.
-            Ok(len) if self.by_value => {
-                unsafe { opt_slice((&raw const *value).cast::<u8>(), size_of::<Datum>()) }.get(..len)
-            }
-            // SAFETY: any other value of a fixed length is a pointer to that many bytes.
-            Ok(len) => Some(unsafe { opt_slice(*value as *const u8, len) }),
+            // SAFETY: by-value datums live in the 8-byte value; fixed-length by-ref datums point to `len` bytes.
+            Ok(len) => unsafe {
+                if self.by_value {
+                    opt_slice((&raw const *value).cast::<u8>(), size_of::<Datum>()).get(..len)
+                } else {
+                    Some(opt_slice(*value as *const u8, len))
+                }
+            },
             // SAFETY: a negative length means a value of variable length.
             Err(_) if only => inline_varlena(*value),
             Err(_) => None,

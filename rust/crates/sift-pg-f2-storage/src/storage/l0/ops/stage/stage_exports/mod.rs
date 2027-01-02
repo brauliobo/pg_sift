@@ -116,34 +116,30 @@ unsafe extern "C" fn stages_at_sub(event: c_int, sub: u32, parent: u32, _: *mut 
     }
 }
 pub fn sift_r3_stage_discard(rel: &HostRel) -> Result<(), SiftError> {
-    let loc = { sift_r3_uniq_rel_locator(rel) };
+    let loc = sift_r3_uniq_rel_locator(rel);
     if let Some(st) = stage_find(&loc) {
-        unsafe { drop_stage(st)? };
+        drop_stage(st)?;
     }
     Ok(())
 }
 pub fn sift_r3_stage_get(rel: &HostRel, spec: &CSiftPartSpec) -> Result<core::ptr::NonNull<CTxnStage>, SiftError> {
-    unsafe {
-        if let Some(st) = stage_of(rel) {
-            if (spec.r#gen != 0 && st.spec.r#gen == spec.r#gen) || same_part_spec(&st.spec, spec) {
-                st.spec.r#gen = spec.r#gen;
-                return Ok(core::ptr::NonNull::from(st));
-            }
-            flush_rows_and_deletes_impl(rel, st, false, true)?;
-            drop_stage(core::ptr::NonNull::from(st))?;
+    if let Some(st) = stage_of(rel) {
+        if (spec.r#gen != 0 && st.spec.r#gen == spec.r#gen) || same_part_spec(&st.spec, spec) {
+            st.spec.r#gen = spec.r#gen;
+            return Ok(core::ptr::NonNull::from(st));
         }
-        STAGES_END.with(|known| call_at_end(known, Some(stages_at_xact), Some(stages_at_sub)))?;
-        let stage = sift_r3_stg_alloc_new_try(rel, spec)?;
-        STAGES.with_data(|s| s.push(stage));
-        STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
-        Ok(stage)
+        flush_rows_and_deletes_impl(rel, st, false, true)?;
+        drop_stage(core::ptr::NonNull::from(st))?;
     }
+    STAGES_END.with(|known| call_at_end(known, Some(stages_at_xact), Some(stages_at_sub)))?;
+    let stage = sift_r3_stg_alloc_new_try(rel, spec)?;
+    STAGES.with_data(|s| s.push(stage));
+    STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
+    Ok(stage)
 }
 pub fn sift_r3_stage_host_staged(st: &mut CTxnStage, bytes: u64) -> Result<(), SiftError> {
-    {
-        host_mem_set(st, bytes);
-        bound_stages(Some(st))
-    }
+    host_mem_set(st, bytes);
+    bound_stages(Some(st))
 }
 pub unsafe fn sift_r3_stage_add(
     rel: &HostRel,
@@ -154,12 +150,10 @@ pub unsafe fn sift_r3_stage_add(
     cells: &[CSiftCell],
     elems: &[Option<NonNull<CSiftCell>>],
 ) -> Result<(), SiftError> {
-    unsafe {
-        if by.provisional && st.row_source == SIFT_STAGE_HEAP_REFS {
-            return sift_r3_stage_queue_update(st, tid, by);
-        }
-        let head = RowHead { tid, xmin: by.xid, cmin: by.cid, subxid: by.sub };
-        stage_row_impl(rel, st, key, head, cells, elems, by.row_bounds.as_ref())?;
-        bound_stages(None)
+    if by.provisional && st.row_source == SIFT_STAGE_HEAP_REFS {
+        return sift_r3_stage_queue_update(st, tid, by);
     }
+    let head = RowHead { tid, xmin: by.xid, cmin: by.cid, subxid: by.sub };
+    stage_row_impl(rel, st, key, head, cells, elems, unsafe { by.row_bounds.as_ref() })?;
+    bound_stages(None)
 }

@@ -83,49 +83,43 @@ pub fn sift_r3_dvd_deserialize_packed(
     dir: Option<&[CGranuleDesc]>,
     ops: &CDvOps,
 ) -> Result<DecodedDv, sift_host::SiftError> {
-    unsafe {
-        let len = bytes.len() as u64;
-        let hsz = core::mem::size_of::<CDvHeaderData>() as u64;
-        if len < hsz {
-            return Ok(Err(ERR_PACKED_ROWS));
-        }
-        let h = &*bytes.as_ptr().cast::<CDvHeaderData>();
-        let head = (h.stream_len as u64) >= hsz && (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;
-        let tail = if head { (h.ngranules as u64) * 2 } else { 0 };
-        let packed = head && len == (h.stream_len as u64) + tail;
-        let bare = head && !packed && dir.is_none() && len == h.stream_len as u64;
-        if !packed && !bare && !(head && dir.is_some() && len == h.stream_len as u64) {
-            return Ok(Err(ERR_PACKED_ROWS));
-        }
-        let ng = h.ngranules as usize;
-        let mut grows = vec![0u16; ng.max(1)];
-        if packed {
-            if tail > 0 {
-                sift_pg_base::guard::copy_opt(
-                    bytes.as_ptr().add(h.stream_len as usize),
-                    grows.as_mut_ptr().cast::<u8>(),
-                    tail as usize,
-                );
-            }
-        } else if bare && !bare_rows(h, &bytes[..h.stream_len as usize], grow, nrows, &mut grows[..ng]) {
-            return Ok(Err(ERR_PACKED_ROWS));
-        }
-        let mut rows = 0u64;
-        for (g, grow_slot) in grows.iter_mut().enumerate().take(ng) {
-            let dir_nr = dir.map_or(*grow_slot, |dir| dir[g].nrows);
-            if !packed && !bare {
-                *grow_slot = dir_nr;
-            }
-            if *grow_slot == 0 || (*grow_slot as u32) > (SIFT_GRANULE_ROWS as u32) || *grow_slot != dir_nr {
-                return Ok(Err(ERR_PACKED_ROWS));
-            }
-            rows += *grow_slot as u64;
-        }
-        if rows != nrows {
-            return Ok(Err(ERR_PACKED_ROWS));
-        }
-        sift_r3_dvd_deserialize(&bytes[..h.stream_len as usize], h.part_gen, h.dv_gen, &grows, ops)
+    let len = bytes.len() as u64;
+    let hsz = core::mem::size_of::<CDvHeaderData>() as u64;
+    if len < hsz {
+        return Ok(Err(ERR_PACKED_ROWS));
     }
+    let h = super::dv_header_ref(bytes);
+    let head = (h.stream_len as u64) >= hsz && (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;
+    let tail = if head { (h.ngranules as u64) * 2 } else { 0 };
+    let packed = head && len == (h.stream_len as u64) + tail;
+    let bare = head && !packed && dir.is_none() && len == h.stream_len as u64;
+    if !packed && !bare && !(head && dir.is_some() && len == h.stream_len as u64) {
+        return Ok(Err(ERR_PACKED_ROWS));
+    }
+    let ng = h.ngranules as usize;
+    let mut grows = vec![0u16; ng.max(1)];
+    if packed {
+        for (dst, chunk) in grows.iter_mut().zip(bytes[h.stream_len as usize..][..tail as usize].chunks_exact(2)) {
+            *dst = u16::from_ne_bytes([chunk[0], chunk[1]]);
+        }
+    } else if bare && !bare_rows(h, &bytes[..h.stream_len as usize], grow, nrows, &mut grows[..ng]) {
+        return Ok(Err(ERR_PACKED_ROWS));
+    }
+    let mut rows = 0u64;
+    for (g, grow_slot) in grows.iter_mut().enumerate().take(ng) {
+        let dir_nr = dir.map_or(*grow_slot, |dir| dir[g].nrows);
+        if !packed && !bare {
+            *grow_slot = dir_nr;
+        }
+        if *grow_slot == 0 || (*grow_slot as u32) > (SIFT_GRANULE_ROWS as u32) || *grow_slot != dir_nr {
+            return Ok(Err(ERR_PACKED_ROWS));
+        }
+        rows += *grow_slot as u64;
+    }
+    if rows != nrows {
+        return Ok(Err(ERR_PACKED_ROWS));
+    }
+    sift_r3_dvd_deserialize(&bytes[..h.stream_len as usize], h.part_gen, h.dv_gen, &grows, ops)
 }
 pub(super) fn stream_granules(bytes: &[u8]) -> usize {
     if bytes.len() < core::mem::size_of::<CDvHeaderData>() {

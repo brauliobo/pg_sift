@@ -54,7 +54,7 @@ pub fn open_stage_rel(st: &mut CTxnStage) -> Result<Option<OpenRel>, SiftError> 
 ///
 /// # Safety
 /// `st` is a live stage.
-pub unsafe fn with_stage_rel(
+pub fn with_stage_rel(
     mut st: core::ptr::NonNull<CTxnStage>,
     write: impl FnOnce(&HostRel) -> Result<(), SiftError>,
     drop: impl FnOnce() -> Result<(), SiftError>,
