@@ -194,8 +194,7 @@ impl Build<'_> {
         self.rows.push(RowHead { tid, xmin, cmin, subxid: 0 }, key, &cells)?;
         self.forget_row();
         self.count += 1;
-        // SAFETY: the ticker is a counter.
-        unsafe { sift_f2_progress_row(&mut self.tick) };
+        sift_f2_progress_row(&mut self.tick);
         match &self.stage {
             Some(stage) if stage.is_full(&self.rows, self.ended.len()) => self.flush_stage(),
             None if self.is_run_full() => {

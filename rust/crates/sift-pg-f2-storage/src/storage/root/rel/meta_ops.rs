@@ -47,31 +47,29 @@ pub(crate) fn read_meta_inner(rel: &HostRel) -> Result<SiftColMetaPageData, Sift
     with_meta_page(rel, |pg| Ok(pg.index_meta().clone()))
 }
 pub(crate) fn read_meta_now_inner(rel: &HostRel, out: &mut SiftColMetaPageData) -> Result<bool, SiftError> {
-    unsafe {
-        let buf = sift_struct_read_meta(rel.as_ptr());
-        if buf != INVALID_BUFFER {
-            {
-                let pg = sift_f2_pg_buf_page(buf);
-                *out = pg.index_meta().clone();
-            }
-            return Ok(true);
+    let buf = sift_struct_read_meta(rel.as_ptr());
+    if buf != INVALID_BUFFER {
+        {
+            let pg = sift_f2_pg_buf_page(buf);
+            *out = pg.index_meta().clone();
         }
-        let loc = rel.locator();
-        if sift_col_meta_plan_get_meta(loc, out) {
-            return Ok(true);
-        }
-        let mut c = leaf::RootTryMetaLock::default();
-        (sift_pg_base::host_result!(leaf::f2r_try_meta_lock(rel.as_ptr(), false, &mut c)))?;
-        if !c.locked {
-            return Ok(false);
-        }
-        let b = c.buf;
-        let pg = sift_f2_pg_buf_page(b);
-        *out = pg.index_meta().clone();
-        sift_col_meta_plan_put_page(loc, pg);
-        sift_f2_pg_buf_unlock_release(b);
-        Ok(true)
+        return Ok(true);
     }
+    let loc = rel.locator();
+    if sift_col_meta_plan_get_meta(loc, out) {
+        return Ok(true);
+    }
+    let mut c = leaf::RootTryMetaLock::default();
+    (sift_pg_base::host_result!(leaf::f2r_try_meta_lock(rel, false, &mut c)))?;
+    if !c.locked {
+        return Ok(false);
+    }
+    let b = c.buf;
+    let pg = sift_f2_pg_buf_page(b);
+    *out = pg.index_meta().clone();
+    sift_col_meta_plan_put_page(loc, pg);
+    sift_f2_pg_buf_unlock_release(b);
+    Ok(true)
 }
 pub(crate) fn read_meta_inline_inner<'a>(
     rel: &HostRel,
@@ -100,36 +98,34 @@ pub unsafe extern "C" fn sift_col_meta_read_inline(
     })
 }
 pub fn sift_col_meta_note_ok(rel: &HostRel, job: c_int, start: i64, burst: bool) {
-    unsafe {
-        pg_call_res(Some(rel), || {
-            let mut c = leaf::RootRefreshInfo::default();
-            (sift_pg_base::host_result!(leaf::f2r_refresh_info(rel.as_ptr(), &mut c)))?;
-            if c.recovery {
+    pg_call_res(Some(rel), || {
+        let mut c = leaf::RootRefreshInfo::default();
+        (sift_pg_base::host_result!(leaf::f2r_refresh_info(rel, &mut c)))?;
+        if c.recovery {
+            return Ok(());
+        }
+        let (now, mut is_derived) = (c.ts, c.derived);
+        if burst {
+            let cur = read_meta_inner(rel)?;
+            if cur.failures_consec == 0
+                && cur.maint_ok_at != 0
+                && now.saturating_sub(cur.maint_ok_at) < SIFT_META_OK_BURST_US
+            {
                 return Ok(());
             }
-            let (now, mut is_derived) = (c.ts, c.derived);
-            if burst {
-                let cur = read_meta_inner(rel)?;
-                if cur.failures_consec == 0
-                    && cur.maint_ok_at != 0
-                    && now.saturating_sub(cur.maint_ok_at) < SIFT_META_OK_BURST_US
-                {
-                    return Ok(());
-                }
-                is_derived = (5..=7).contains(&cur.common.am_kind);
-            }
-            edit_index_meta(rel, PgBuf::lock_meta(rel, Lock::Exclusive)?, |m| {
-                m.maint_ok_at = now;
-                m.maint_ok_job = job as u16;
-                m.maint_ok_ms = ((now - start).max(0) / 1000).min(i64::from(u32::MAX)) as u32;
-                m.failures_consec = 0;
-            })?;
-            if job == SIFT_JOB_ROLLUP && is_derived {
-                sift_pg_base::host_result!(leaf::f2r_clear_refresh_error(rel.as_ptr()))?;
-            }
-            Ok(())
-        });
-    }
+            is_derived = (5..=7).contains(&cur.common.am_kind);
+        }
+        edit_index_meta(rel, PgBuf::lock_meta(rel, Lock::Exclusive)?, |m| {
+            m.maint_ok_at = now;
+            m.maint_ok_job = job as u16;
+            m.maint_ok_ms = ((now - start).max(0) / 1000).min(i64::from(u32::MAX)) as u32;
+            m.failures_consec = 0;
+        })?;
+        if job == SIFT_JOB_ROLLUP && is_derived {
+            sift_pg_base::host_result!(leaf::f2r_clear_refresh_error(rel))?;
+        }
+        Ok(())
+    });
 }
 pub(crate) fn meta_upgrade_apply_inner(rel: &HostRel, target_minor: u16, add_compat: u64) -> Result<(), SiftError> {
     let buf = PgBuf::lock_meta(rel, Lock::Exclusive)?;
@@ -156,14 +152,14 @@ pub(crate) fn meta_edit_inner(rel: &HostRel, edit: MetaEdit<'_>) -> Result<bool,
     unsafe {
         if matches!(edit, MetaEdit::CopyTrigger(_) | MetaEdit::Failure { .. }) {
             let mut rc = leaf::RootRefreshInfo::default();
-            (sift_pg_base::host_result!(leaf::f2r_refresh_info(rel.as_ptr(), &mut rc)))?;
+            (sift_pg_base::host_result!(leaf::f2r_refresh_info(rel, &mut rc)))?;
             if rc.recovery {
                 return Ok(false);
             }
         }
         let buf = if matches!(edit, MetaEdit::TryHeard { .. }) {
             let mut tc = leaf::RootTryMetaLock::default();
-            (sift_pg_base::host_result!(leaf::f2r_try_meta_lock(rel.as_ptr(), true, &mut tc)))?;
+            (sift_pg_base::host_result!(leaf::f2r_try_meta_lock(rel, true, &mut tc)))?;
             if !tc.locked {
                 return Ok(false);
             }
@@ -180,7 +176,7 @@ pub(crate) fn meta_edit_inner(rel: &HostRel, edit: MetaEdit<'_>) -> Result<bool,
 }
 pub(crate) fn meta_set_schema_hash_inner(rel: &HostRel, hash: u32) -> Result<(), SiftError> {
     edit_index_meta(rel, PgBuf::lock_meta(rel, Lock::Exclusive)?, |m| m.schema_hash = hash)?;
-    unsafe { sift_pg_base::host_result!(leaf::f2r_seal_init(rel.as_ptr(), hash)) }
+    sift_pg_base::host_result!(leaf::f2r_seal_init(rel, hash))
 }
 pub(crate) fn meta_init_inner(rel: &HostRel, arg: &BuildPagesArg) -> Result<(), SiftError> {
     let blocks = SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS;

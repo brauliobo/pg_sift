@@ -115,7 +115,7 @@ pub fn sift_r3_bld_sample_visit_try(
         );
         pg::FreeExecutorState(estate);
         (*info).ii_ExpressionsState = ptr::null_mut();
-        sift_bl_note_sample_bytes(sample_cx.as_ptr());
+        sift_bl_note_sample_bytes(sample_cx);
     })?)
 }
 

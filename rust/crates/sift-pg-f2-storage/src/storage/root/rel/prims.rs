@@ -11,7 +11,7 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 
 pub(super) fn meta_reg_seal_xact(unreg: bool) {
-    unsafe { sift_pg_base::pg::frame::global::call(|eb| leaf::f2r_seal_callback(unreg, eb)) };
+    sift_pg_base::pg::frame::global::call(|eb| leaf::f2r_seal_callback(unreg, eb));
 }
 pub(super) fn meta_run_seal_one(index_oid: u32, witness: u32, reindex: bool) -> Result<(bool, bool), SiftError> {
     unsafe {
@@ -23,7 +23,7 @@ pub(super) fn meta_run_seal_one(index_oid: u32, witness: u32, reindex: bool) -> 
         let idx = c.idx;
         let res: Result<(), SiftError> = (|| {
             if witness == 0 {
-                host_result!(leaf::f2r_seal_snapshot(heap))?;
+                host_result!(leaf::f2r_seal_snapshot(&*heap))?;
                 struct SnapPopGuard;
                 impl Drop for SnapPopGuard {
                     fn drop(&mut self) {
@@ -48,7 +48,7 @@ pub(super) fn meta_run_seal_one(index_oid: u32, witness: u32, reindex: bool) -> 
             )?;
             let mut xmin_ok = !reindex || w.xmin == 2;
             if whole && w.id == witness && !xmin_ok {
-                xmin_ok = host_out(false, |output, eb| leaf::f2r_seal_visible(heap, w.xmin, output, eb))?;
+                xmin_ok = host_out(false, |output, eb| leaf::f2r_seal_visible(&*heap, w.xmin, output, eb))?;
             }
             if whole && w.id == witness && xmin_ok {
                 let witness = w.id;
@@ -72,7 +72,7 @@ pub(super) fn meta_run_seal_one(index_oid: u32, witness: u32, reindex: bool) -> 
 pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_upgrade_apply_try as sift_f2s3_meta_upgrade_apply_try;
 pub(super) use leaf::f2r_rel_id as sift_f2s3_meta_rel_id;
 pub(super) fn meta_maybe_24_info(rel: &HostRel) -> Result<leaf::RootUpgradeInfo, SiftError> {
-    host_out(leaf::RootUpgradeInfo::default(), |out, err| unsafe { leaf::f2r_upgrade_info(rel.as_ptr(), out, err) })
+    host_out(leaf::RootUpgradeInfo::default(), |out, err| leaf::f2r_upgrade_info(rel, out, err))
 }
 pub(super) use leaf::f2r_parse_options as sift_f2s3_relops_init_rel_try;
 pub(super) fn relops_hook(index: &HostRel) -> Result<leaf::RootHookRelops, SiftError> {

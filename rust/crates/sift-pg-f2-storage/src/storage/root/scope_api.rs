@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_skip_join(
                 ncols = ncols.max(u32::from((*p).hdr().ncols));
             }
             let (mut auto_cap, mut explicit_cap, mut off_max) = (0, 0, 0);
-            f2e_skip_caps(aux.cast_mut(), &mut auto_cap, &mut explicit_cap, &mut off_max);
+            f2e_skip_caps(aux.as_ref(), &mut auto_cap, &mut explicit_cap, &mut off_max);
             bytes = sift_rs_skip_join(&parts, ncols, auto_cap, explicit_cap, off_max)?;
             Ok(())
         });
@@ -107,9 +107,7 @@ pub unsafe extern "C" fn sift_skip_join(
     }
 }
 fn append_string(buf: &mut sift_pg_sys::pg::StringInfoData, bytes: Vec<u8>) {
-    append_owned(bytes, |data, err| unsafe {
-        f2e_append_string(core::ptr::from_mut(buf).cast(), data.as_ptr(), data.len(), err)
-    });
+    append_owned(bytes, |data, err| f2e_append_string(buf, data, err));
 }
 pub unsafe extern "C" fn sift_scope_map_meas_write(
     out: *mut sift_pg_sys::pg::StringInfoData,

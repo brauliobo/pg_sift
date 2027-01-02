@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_col_meta_shm(rel: *mut HostRel, m: *const SiftColM
 pub fn sift_col_meta_recheck_version(rel: &sift_abi::HostRel) -> u64 {
     let mut c = 0;
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { leaf::f2r_manifest_version(rel.as_ptr(), &mut c, &mut eb) };
+    let st = leaf::f2r_manifest_version(rel, &mut c, &mut eb);
     check_pg(st, &eb);
     c
 }
@@ -97,12 +97,8 @@ pub fn sift_col_meta_set_probed(rel: &HostRel, witness: u32, xid: u32) {
 pub fn sift_col_meta_note_failure(rel: &HostRel, err: &sift_abi::PgErrorData) {
     let mut msg = [0u8; SIFT_COL_MAINT_ERR_LEN];
     let mut c = leaf::RootErrorNote::default();
-    unsafe {
-        leaf::f2r_error_note(err, msg.as_mut_ptr(), msg.len(), &mut c);
-        pg_call_res(Some(rel), || {
-            meta_edit_inner(rel, MetaEdit::Failure { errcode: c.sqlstate, now_ts: c.ts, msg: &msg })
-        });
-    }
+    leaf::f2r_error_note(err, &mut msg, &mut c);
+    pg_call_res(Some(rel), || meta_edit_inner(rel, MetaEdit::Failure { errcode: c.sqlstate, now_ts: c.ts, msg: &msg }));
 }
 pub(crate) fn copy_inline_inner<'a>(
     page: &Page,
@@ -283,7 +279,7 @@ unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: 
 fn prepare_build_arg(am: i32, compat_flags: u64, schema_hash: u32, state_flags: u32) -> BuildPagesArg {
     let mut c = leaf::RootNewFormat::default();
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { leaf::f2r_new_format(am, &mut c, &mut eb) };
+    let st = leaf::f2r_new_format(am, &mut c, &mut eb);
     check_pg(st, &eb);
     let blcksz = c.block_size as i32;
     if (am == SIFT_AM_COL || am == SIFT_AM_TABLE) && blcksz != 8192 {

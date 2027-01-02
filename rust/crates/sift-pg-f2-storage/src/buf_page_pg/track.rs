@@ -800,16 +800,13 @@ pub(crate) unsafe fn f2e_append_chunk(
     }
 }
 
-/// # Safety
-/// `dst`, `data`, and `err` (or null) must be valid pointers.
-pub(crate) unsafe fn f2e_append_string(dst: *mut u8, data: *const u8, len: usize, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2e_append_string(dst: &mut pg::StringInfoData, data: &[u8], err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: calls PostgreSQL's `appendBinaryStringInfo`.
-        unsafe { pg::appendBinaryStringInfo(dst.cast(), data.cast(), len as c_int) };
+        unsafe { pg::appendBinaryStringInfo(dst, data.as_ptr().cast(), data.len() as c_int) };
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
 /// # Safety
@@ -822,27 +819,25 @@ pub(crate) unsafe fn f2e_append_part(dst: *mut u8, data: *const u8, len: usize, 
     }
 }
 
-/// # Safety
-/// `aux` may be null or valid; `auto_cap`, `explicit_cap`, `off_max` must be valid pointers.
-pub(crate) unsafe fn f2e_skip_caps(
-    aux: *mut SiftAuxBudget,
-    auto_cap: *mut u64,
-    explicit_cap: *mut u64,
-    off_max: *mut u64,
+pub(crate) fn f2e_skip_caps(
+    aux: Option<&SiftAuxBudget>,
+    auto_cap: &mut u64,
+    explicit_cap: &mut u64,
+    off_max: &mut u64,
 ) {
     // SAFETY: reads `skip_off_max` limit and computes auto/explicit skip caps.
-    unsafe {
-        let max_off = crate::c::sift_host_limit_get(c"skip_off_max".as_ptr(), SIFT_SKIP_MAX_OFF as i64) as u64;
-        *off_max = max_off;
-        let budget =
-            if let Some(aux_ref) = aux.cast::<sift_f2_part::meta_aux_budget_wire_types::SiftAuxBudget>().as_ref() {
-                sift_aux_skip_budget(Some(aux_ref))
-            } else {
-                u64::from(u32::MAX)
-            };
-        let agg_cap = max_off.min(SIFT_AUX_SKIP_AGG_CAP);
-        let auto = budget.min(agg_cap);
-        *auto_cap = auto;
-        *explicit_cap = budget.max(SIFT_AUX_EXPLICIT_SKIP_CAP).min(agg_cap).max(auto);
-    }
+    let max_off = unsafe { crate::c::sift_host_limit_get(c"skip_off_max".as_ptr(), SIFT_SKIP_MAX_OFF as i64) as u64 };
+    *off_max = max_off;
+    let budget = if let Some(aux_ref) = aux {
+        // SAFETY: `SiftAuxBudget` handle matches `meta_aux_budget_wire_types::SiftAuxBudget`.
+        sift_aux_skip_budget(unsafe {
+            ptr::from_ref(aux_ref).cast::<sift_f2_part::meta_aux_budget_wire_types::SiftAuxBudget>().as_ref()
+        })
+    } else {
+        u64::from(u32::MAX)
+    };
+    let agg_cap = max_off.min(SIFT_AUX_SKIP_AGG_CAP);
+    let auto = budget.min(agg_cap);
+    *auto_cap = auto;
+    *explicit_cap = budget.max(SIFT_AUX_EXPLICIT_SKIP_CAP).min(agg_cap).max(auto);
 }

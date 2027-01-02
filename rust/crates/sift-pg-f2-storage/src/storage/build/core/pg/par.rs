@@ -37,9 +37,7 @@ pub fn sift_r3_par_workers_info_try(
     blocks_out: &mut u32,
     tuples_out: &mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::call_host(|err| unsafe {
-        sift_bl_par_workers_info(heap.as_ptr(), core::ptr::from_ref(info).cast(), req_out, blocks_out, tuples_out, err)
-    })
+    crate::guard::call_host(|err| sift_bl_par_workers_info(heap, info, req_out, blocks_out, tuples_out, err))
 }
 pub fn sift_r3_par_worker_number() -> c_int {
     unsafe { sift_pg_sys::pg::ParallelWorkerNumber }
@@ -51,16 +49,16 @@ pub fn sift_r3_par_pcxt_seg(pcxt: &sift_pg_sys::pg::ParallelContext) -> *mut c_v
     pcxt.seg.cast()
 }
 pub fn sift_r3_par_spin_init(lock: &mut u8) {
-    unsafe { sift_bl_spin_init(core::ptr::from_mut(lock)) };
+    sift_bl_spin_init(lock);
 }
 pub fn sift_r3_par_spin_acquire(lock: &mut u8) {
-    unsafe { sift_bl_spin_acquire(core::ptr::from_mut(lock)) };
+    sift_bl_spin_acquire(lock);
 }
 pub fn sift_r3_par_spin_release(lock: &mut u8) {
-    unsafe { sift_bl_spin_release(core::ptr::from_mut(lock)) };
+    sift_bl_spin_release(lock);
 }
 pub fn sift_r3_par_add_worker_batches(sh_slot: &mut c_int) {
-    unsafe { sift_bl_par_add_worker_batches(core::ptr::from_mut(sh_slot)) };
+    sift_bl_par_add_worker_batches(sh_slot);
 }
 pub fn sift_r3_par_merge_worker_batches(sh_val: c_int) {
     sift_bl_par_merge_worker_batches(sh_val);
@@ -70,12 +68,12 @@ pub fn sift_r3_par_set_col_workers(n: c_int) {
 }
 pub fn sift_r3_par_tuplesort_est(np: c_int) -> Result<usize, SiftError> {
     let mut size = 0;
-    crate::guard::call_host(|err| unsafe { sift_bl_tuplesort_est(np, &mut size, err) })?;
+    crate::guard::call_host(|err| sift_bl_tuplesort_est(np, &mut size, err))?;
     Ok(size)
 }
 pub fn sift_r3_par_scan_est_try(heap: &HostRel, snap: &HostSnap) -> Result<usize, SiftError> {
     let mut size = 0;
-    crate::guard::call_host(|err| unsafe { sift_bl_par_scan_est(heap.as_ptr(), snap.as_ptr(), &mut size, err) })?;
+    crate::guard::call_host(|err| sift_bl_par_scan_est(heap, snap, &mut size, err))?;
     Ok(size)
 }
 pub fn sift_r3_par_bulk_file_private(index: &HostRel) -> bool {
@@ -126,27 +124,27 @@ pub fn sift_r3_par_tranche_register(id: c_int, is_dsa: bool) {
     unsafe { sift_pg_tranche_register(id, name.as_ptr()) };
 }
 pub fn sift_r3_par_init_scan_try(heap: &HostRel, pscan: &mut c_void, snap: &HostSnap) -> Result<(), SiftError> {
-    crate::guard::call_host(|err| unsafe { sift_bl_par_init_scan(heap.as_ptr(), pscan, snap.as_ptr(), err) })
+    crate::guard::call_host(|err| sift_bl_par_init_scan(heap, pscan, snap, err))
 }
 pub fn sift_r3_par_tuplesort_init_try(
     ss: &mut c_void,
     np: c_int,
     seg: &mut sift_pg_sys::pg::dsm_segment,
 ) -> Result<(), SiftError> {
-    crate::guard::call_host(|err| unsafe { sift_bl_par_tuplesort_init(ss, np, core::ptr::from_mut(seg).cast(), err) })
+    crate::guard::call_host(|err| sift_bl_par_tuplesort_init(ss, np, seg, err))
 }
 pub fn sift_r3_par_tuplesort_attach_try(
     ss: &mut c_void,
     seg: &mut sift_pg_sys::pg::dsm_segment,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::call_host(|err| unsafe { sift_bl_par_tuplesort_attach(ss, core::ptr::from_mut(seg).cast(), err) })
+    crate::guard::call_host(|err| sift_bl_par_tuplesort_attach(ss, seg, err))
 }
 pub fn sift_r3_par_beginscan_parallel_try(
     heap: &HostRel,
     pscan: &mut c_void,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::call_host(|err| unsafe { sift_bl_par_beginscan(heap.as_ptr(), pscan, out, err) })
+    crate::guard::call_host(|err| sift_bl_par_beginscan(heap, pscan, out, err))
 }
 pub fn sift_r3_par_enter_try(concurrent: bool) -> Result<*mut CParLeader, SiftError> {
     Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_enter)(concurrent) })?.cast())
@@ -264,6 +262,6 @@ pub fn sift_r3_par_worker_leave_globals(outer_b: u32, outer_bulk: u32) {
 }
 /* ---- `build_ffi/stage_abi.rs` hooks ---- */
 pub fn sift_r3_st_stats_set_cur(stats: Option<&[core::sync::atomic::AtomicU64; 15]>) {
-    unsafe { sift_bl_stage_stats_set_cur(stats.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut().cast())) };
+    sift_bl_stage_stats_set_cur(stats);
 }
 pub use crate::f2::storage::build::core::pg::build::sift_r3_bld_gate_write_try as sift_r3_st_gate_build_write_try;

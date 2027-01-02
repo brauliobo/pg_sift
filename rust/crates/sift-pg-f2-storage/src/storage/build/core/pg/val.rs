@@ -57,7 +57,7 @@ pub fn sift_r3_val_capture_try(
 }
 pub fn sift_r3_val_heap_blocks(heap: &HostRel) -> Result<u64, SiftError> {
     let mut blocks = 0;
-    crate::guard::call_host(|err| unsafe { sift_bl_val_heap_blocks(heap.as_ptr(), &mut blocks, err) })?;
+    crate::guard::call_host(|err| sift_bl_val_heap_blocks(heap, &mut blocks, err))?;
     Ok(blocks)
 }
 pub fn sift_r3_val_open_temp_try() -> Result<c_int, SiftError> {
@@ -242,49 +242,47 @@ pub fn sift_r3_val_log_done(
     spill: c_int,
     state: &CValidateIndexState,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (cur_buf, cur_wal) = sift_r3_val_snapshot_usage();
-        let (buf_before, wal_before) = before;
-        let log_s = |s: String| {
-            let line = sift_pg_base::cstr::cstring_lossy(s);
-            crate::guard::call_host(|err| sift_bl_log_debug1(line.as_ptr(), err))
-        };
-        #[cfg(feature = "testing")]
-        {
-            let hb = sift_r3_val_heap_blocks(heap)?;
-            log_s(format!(
-                "sift validation candidates: main_fork_blks={} blocks_selected={}",
-                worker_blocks.wrapping_add(hb).wrapping_sub(blocks_before),
-                plan.selected
-            ))?;
-        }
-        let _ = (heap.as_ptr(), blocks_before, worker_blocks);
+    let (cur_buf, cur_wal) = sift_r3_val_snapshot_usage();
+    let (buf_before, wal_before) = before;
+    let log_s = |s: String| {
+        let line = sift_pg_base::cstr::cstring_lossy(s);
+        crate::guard::call_host(|err| sift_bl_log_debug1(&line, err))
+    };
+    #[cfg(feature = "testing")]
+    {
+        let hb = sift_r3_val_heap_blocks(heap)?;
         log_s(format!(
-            "sift validation plan: windows={} words={} capacity={} queues={} store_kb={} claimed={} completed={} selected={} reserved={} budget={}",
-            plan.windows,
-            plan.nwords,
-            plan.capacity,
-            workers * VALIDATE_QUEUE_BYTES as i32,
-            if workers != 0 { VALIDATE_STORE_KB } else { 0 },
-            plan.next,
-            plan.completed,
-            plan.selected,
-            reserved,
-            budget
-        ))?;
-        log_s(format!(
-            "sift validation usage: hits={} reads={} dirty={} written={} wal={} plan_temp={}",
-            cur_buf.shared_blks_hit - buf_before.shared_blks_hit,
-            cur_buf.shared_blks_read - buf_before.shared_blks_read,
-            cur_buf.shared_blks_dirtied - buf_before.shared_blks_dirtied,
-            cur_buf.shared_blks_written - buf_before.shared_blks_written,
-            cur_wal.wal_bytes.wrapping_sub(wal_before.wal_bytes),
-            if spill >= 0 { (plan.nwords as usize) * 8 } else { 0 }
-        ))?;
-        log_s(format!(
-            "sift concurrent validation: {} parallel workers, {:.0} heap tuples, {:.0} missing inserted",
-            workers, state.htups, state.tups_inserted
+            "sift validation candidates: main_fork_blks={} blocks_selected={}",
+            worker_blocks.wrapping_add(hb).wrapping_sub(blocks_before),
+            plan.selected
         ))?;
     }
+    let _ = (heap.as_ptr(), blocks_before, worker_blocks);
+    log_s(format!(
+        "sift validation plan: windows={} words={} capacity={} queues={} store_kb={} claimed={} completed={} selected={} reserved={} budget={}",
+        plan.windows,
+        plan.nwords,
+        plan.capacity,
+        workers * VALIDATE_QUEUE_BYTES as i32,
+        if workers != 0 { VALIDATE_STORE_KB } else { 0 },
+        plan.next,
+        plan.completed,
+        plan.selected,
+        reserved,
+        budget
+    ))?;
+    log_s(format!(
+        "sift validation usage: hits={} reads={} dirty={} written={} wal={} plan_temp={}",
+        cur_buf.shared_blks_hit - buf_before.shared_blks_hit,
+        cur_buf.shared_blks_read - buf_before.shared_blks_read,
+        cur_buf.shared_blks_dirtied - buf_before.shared_blks_dirtied,
+        cur_buf.shared_blks_written - buf_before.shared_blks_written,
+        cur_wal.wal_bytes.wrapping_sub(wal_before.wal_bytes),
+        if spill >= 0 { (plan.nwords as usize) * 8 } else { 0 }
+    ))?;
+    log_s(format!(
+        "sift concurrent validation: {} parallel workers, {:.0} heap tuples, {:.0} missing inserted",
+        workers, state.htups, state.tups_inserted
+    ))?;
     Ok(())
 }

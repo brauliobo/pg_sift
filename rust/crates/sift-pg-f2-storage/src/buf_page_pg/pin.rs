@@ -450,38 +450,33 @@ pub(crate) fn f2r_read_leaf_dir() {
     (crate::host::bindings().agg.sift_stats_share)(SIFT_STAT_LEAF_DIR_READ as c_int, 1);
 }
 
-/// # Safety
-/// `rel` and `out` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn f2r_cache_env(rel: *mut HostRel, out: *mut RootCacheEnv, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2r_cache_env(rel: &HostRel, out: &mut RootCacheEnv, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: reads relation locator, invalidation counter, command id, and plan memo context.
         unsafe {
-            let pg_rel = &*rel.cast::<pg::RelationData>();
-            (*out).spc_oid = pg_rel.rd_locator.spcOid;
-            (*out).db_oid = pg_rel.rd_locator.dbOid;
-            (*out).rel_number = pg_rel.rd_locator.relNumber;
-            (*out).inval = (&raw const pg::SharedInvalidMessageCounter).read();
-            (*out).cid = pg::GetCurrentCommandId(false);
-            (*out).memo_cx = sift_pg_col::am::connection_api::sift_col_plan_memo(&mut (*out).plan_id);
-            (*out).is_unique = !pg_rel.rd_index.is_null() && (*pg_rel.rd_index).indisunique;
+            let pg_rel = &*rel.as_ptr().cast::<pg::RelationData>();
+            out.spc_oid = pg_rel.rd_locator.spcOid;
+            out.db_oid = pg_rel.rd_locator.dbOid;
+            out.rel_number = pg_rel.rd_locator.relNumber;
+            out.inval = (&raw const pg::SharedInvalidMessageCounter).read();
+            out.cid = pg::GetCurrentCommandId(false);
+            out.memo_cx = sift_pg_col::am::connection_api::sift_col_plan_memo(&mut out.plan_id);
+            out.is_unique = !pg_rel.rd_index.is_null() && (*pg_rel.rd_index).indisunique;
             #[cfg(feature = "testing")]
             {
-                (*out).stress = (&raw const sift_cache_stress).read();
+                out.stress = (&raw const sift_cache_stress).read();
             }
             #[cfg(not(feature = "testing"))]
             {
-                (*out).stress = false;
+                out.stress = false;
             }
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `out` must be a valid pointer; `err` valid or null.
-pub(crate) unsafe fn f2r_cache_init(out: *mut *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2r_cache_init(out: &mut *mut HostMemCtx, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: creates the plan snapshot cache context and registers `F2S3_PLAN_KIND`.
         unsafe {
@@ -491,8 +486,7 @@ pub(crate) unsafe fn f2r_cache_init(out: *mut *mut HostMemCtx, err: *mut SiftErr
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
 pub(crate) fn f2r_cache_note(hit: bool) -> bool {
@@ -523,16 +517,11 @@ pub(crate) const fn f2r_cube_size() -> usize {
     SIFT_PREAGG_CUBE_DESC_SIZE
 }
 
-/// # Safety
-/// `map` and `out` must be valid pointers.
-pub(crate) unsafe fn f2r_scope_map_key(map: *const c_void, out: *mut RootScopeMapKey) {
-    // SAFETY: caller guarantees `map` points to `CPlanScopeMap` and `out` is valid.
-    unsafe {
-        let m = &*map.cast::<CPlanScopeMap>();
-        (*out).loaded = m.loaded;
-        (*out).ord = m.scope_ord;
-        (*out).meta_gen = m.meta_gen;
-    }
+pub(crate) fn f2r_scope_map_key(map: &[u8], out: &mut RootScopeMapKey) {
+    assert!(map.len() >= offset_of!(CPlanScopeMap, meta_gen) + size_of::<u64>());
+    out.ord = u16::from_ne_bytes(map[0..2].try_into().unwrap());
+    out.loaded = map[2] != 0;
+    out.meta_gen = u64::from_ne_bytes(map[8..16].try_into().unwrap());
 }
 
 /// # Safety
@@ -775,9 +764,7 @@ pub(crate) unsafe fn f2r_test_seal(
     super::write_status(unsafe { err.as_mut() }, res)
 }
 
-/// # Safety
-/// `out` must be a valid pointer; `err` valid or null.
-pub(crate) unsafe fn f2r_inspect_index(oid: u32, out: *mut *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2r_inspect_index(oid: u32, out: &mut *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: validates and opens `oid` as a ready `sift_col` index.
         unsafe {
@@ -798,13 +785,10 @@ pub(crate) unsafe fn f2r_inspect_index(oid: u32, out: *mut *mut HostRel, err: *m
     })
     .map_err(SiftError::from)
     .and_then(|r| r);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `err` must be valid or null.
-pub(crate) unsafe fn f2r_seal_callback(unreg: bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2r_seal_callback(unreg: bool, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: registers or unregisters `meta_seal_xact_cb` with PostgreSQL.
         unsafe {
@@ -816,18 +800,15 @@ pub(crate) unsafe fn f2r_seal_callback(unreg: bool, err: *mut SiftErrBuf) -> Sif
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `out` must be a valid pointer; `err` valid or null.
-pub(crate) unsafe fn f2r_seal_open(oid: u32, out: *mut RootSealOpen, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2r_seal_open(oid: u32, out: &mut RootSealOpen, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: looks up `INDEXRELID` syscache and opens heap/index if valid.
         unsafe {
             let has_top = pg::GetTopTransactionIdIfAny() != 0;
-            (*out).has_top_xid = has_top;
+            out.has_top_xid = has_top;
             if has_top {
                 pg::CommandCounterIncrement();
                 let tuple = pg::SearchSysCache1(pg::SysCacheIdentifier::INDEXRELID, oid as pg::Datum);
@@ -835,20 +816,19 @@ pub(crate) unsafe fn f2r_seal_open(oid: u32, out: *mut RootSealOpen, err: *mut S
                     let index = pg::GETSTRUCT::<pg::FormData_pg_index>(tuple);
                     let hoid = if (*index).indisvalid { (*index).indrelid } else { 0 };
                     pg::ReleaseSysCache(tuple);
-                    (*out).keep = hoid == 0;
+                    out.keep = hoid == 0;
                     if hoid != 0 {
-                        (*out).heap = pg::table_open(hoid, ACCESS_SHARE_LOCK).cast();
-                        (*out).idx = pg::index_open(oid, ACCESS_SHARE_LOCK).cast();
-                        (*out).workers_off = (crate::host::bindings().maint.sift_maint_workers_disabled)();
-                        (*out).top_xid = pg::GetTopTransactionId();
+                        out.heap = pg::table_open(hoid, ACCESS_SHARE_LOCK).cast();
+                        out.idx = pg::index_open(oid, ACCESS_SHARE_LOCK).cast();
+                        out.workers_off = (crate::host::bindings().maint.sift_maint_workers_disabled)();
+                        out.top_xid = pg::GetTopTransactionId();
                     }
                 }
             }
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
 #[inline]
@@ -856,39 +836,26 @@ fn xid_precedes(id1: u32, id2: u32) -> bool {
     if id1 < 3 || id2 < 3 { id1 < id2 } else { (id1.wrapping_sub(id2) as i32) < 0 }
 }
 
-/// # Safety
-/// `rel` and `out` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn f2r_seal_visible(
-    rel: *mut HostRel,
-    xmin: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) fn f2r_seal_visible(rel: &HostRel, xmin: u32, out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: compares `xmin` against oldest non-removable transaction ID for `rel`.
-        unsafe {
-            let oldest = pg::GetOldestNonRemovableTransactionId(rel.cast());
-            *out = xid_precedes(xmin, oldest);
-        }
+        let oldest = unsafe { pg::GetOldestNonRemovableTransactionId(rel.as_ptr().cast()) };
+        *out = xid_precedes(xmin, oldest);
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `rel` must be a valid open relation; `err` valid or null.
-pub(crate) unsafe fn f2r_seal_snapshot(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2r_seal_snapshot(rel: &HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: locks relation with `ShareRowExclusiveLock` and pushes transaction snapshot.
         unsafe {
-            pg::LockRelationOid((*rel.cast::<pg::RelationData>()).rd_id, SHARE_ROW_EXCLUSIVE_LOCK);
+            pg::LockRelationOid((*rel.as_ptr().cast::<pg::RelationData>()).rd_id, SHARE_ROW_EXCLUSIVE_LOCK);
             pg::PushActiveSnapshot(pg::GetTransactionSnapshot());
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
 pub(crate) fn f2r_pop_snapshot() {
@@ -896,13 +863,7 @@ pub(crate) fn f2r_pop_snapshot() {
     unsafe { pg::PopActiveSnapshot() };
 }
 
-/// # Safety
-/// `rel` and `out` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn f2r_upgrade_info(
-    rel: *mut HostRel,
-    out: *mut RootUpgradeInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) fn f2r_upgrade_info(rel: &HostRel, out: &mut RootUpgradeInfo, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: checks format version ceiling and relation F2 metadata eligibility.
         unsafe {
@@ -911,58 +872,52 @@ pub(crate) unsafe fn f2r_upgrade_info(
             let crt = &crate::host::bindings().crt;
             if ceil >= c_int::from(SIFT_F2_FMT_2_4)
                 && ver >= c_int::from(SIFT_F2_FMT_2_4)
-                && pg::RelationGetNumberOfBlocks(rel.cast()) != 0
-                && (crt.sift_meta_is_f2)(rel)
+                && pg::RelationGetNumberOfBlocks(rel.as_ptr().cast()) != 0
+                && (crt.sift_meta_is_f2)(rel.as_ptr())
             {
-                (*out).eligible = true;
-                (*out).minor = (crt.sift_meta_resolve_minor)(rel);
+                out.eligible = true;
+                out.minor = (crt.sift_meta_resolve_minor)(rel.as_ptr());
             }
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `rel` and `out` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn f2r_manifest_version(rel: *mut HostRel, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2r_manifest_version(rel: &HostRel, out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: locks metapage in share mode, reads `manifest_version`, and unlocks/releases buffer.
         unsafe {
-            let buf = lock_meta(&*rel, SIFT_BUF_LOCK_SHARE, true);
+            let buf = lock_meta(rel, SIFT_BUF_LOCK_SHARE, true);
             let page = &*pg::BufferGetPage(buf).cast::<[u8; BLCKSZ]>();
             *out = u64::from_ne_bytes(page[META_MANIFEST_VER_OFF..META_MANIFEST_VER_OFF + 8].try_into().unwrap());
             pg::UnlockReleaseBuffer(buf);
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `rel` and `out` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn f2r_try_meta_lock(
-    rel: *mut HostRel,
+pub(crate) fn f2r_try_meta_lock(
+    rel: &HostRel,
     write: bool,
-    out: *mut RootTryMetaLock,
-    err: *mut SiftErrBuf,
+    out: &mut RootTryMetaLock,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut locked_buf: pg::Buffer = 0;
     let res = guard(|| {
         // SAFETY: conditionally locks metapage buffer and validates metadata.
         unsafe {
-            let buf = pg::ReadBuffer(rel.cast(), METAPAGE_BLKNO);
+            let buf = pg::ReadBuffer(rel.as_ptr().cast(), METAPAGE_BLKNO);
             let locked = if write { pg::ConditionalLockBuffer(buf) } else { sift_blk_share_now(buf) };
-            (*out).locked = locked;
+            out.locked = locked;
             if locked {
                 if !write {
                     sift_standby_recycled_attach();
                 }
                 locked_buf = buf;
-                meta_validate(&*rel, &*pg::BufferGetPage(buf).cast::<[u8; BLCKSZ]>(), write);
-                (*out).buf = buf;
+                meta_validate(rel, &*pg::BufferGetPage(buf).cast::<[u8; BLCKSZ]>(), write);
+                out.buf = buf;
             } else {
                 pg::ReleaseBuffer(buf);
             }
@@ -970,28 +925,25 @@ pub(crate) unsafe fn f2r_try_meta_lock(
     })
     .map_err(SiftError::from);
     if res.is_err() && locked_buf != 0 {
+        out.locked = false;
         // SAFETY: unlock and release `locked_buf` on error, matching `pin.c` catch block.
         unsafe {
-            (*out).locked = false;
             if locked_buf > 0 {
                 pg::InterruptHoldoffCount += 1;
             }
             pg::UnlockReleaseBuffer(locked_buf);
         }
     }
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `rel` must be a valid open relation; `err` valid or null.
-pub(crate) unsafe fn f2r_seal_init(rel: *mut HostRel, hash: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2r_seal_init(rel: &HostRel, hash: u32, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: updates and WAL-logs `INIT_FORKNUM` metapage for unlogged relations.
         unsafe {
-            if (*(*rel.cast::<pg::RelationData>()).rd_rel).relpersistence == RELPERSISTENCE_UNLOGGED {
+            if (*(*rel.as_ptr().cast::<pg::RelationData>()).rd_rel).relpersistence == RELPERSISTENCE_UNLOGGED {
                 let ib = pg::ReadBufferExtended(
-                    rel.cast(),
+                    rel.as_ptr().cast(),
                     pg::ForkNumber::INIT_FORKNUM,
                     METAPAGE_BLKNO,
                     pg::ReadBufferMode::RBM_NORMAL,
@@ -1012,8 +964,7 @@ pub(crate) unsafe fn f2r_seal_init(rel: *mut HostRel, hash: u32, err: *mut SiftE
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
 /// # Safety
@@ -1066,39 +1017,32 @@ pub(crate) unsafe fn f2r_write_pages(
     super::write_status(unsafe { err.as_mut() }, res)
 }
 
-/// # Safety
-/// `out` must be a valid pointer; `err` valid or null.
-pub(crate) unsafe fn f2r_new_format(am: i32, out: *mut RootNewFormat, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2r_new_format(am: i32, out: &mut RootNewFormat, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: reads format version ceiling or new-relation format minor.
-        unsafe {
-            (*out).minor = if am_is_derived(am) {
-                (&raw const sift_pg_base::pg::externs::sift_format_write_ceiling).read() as u16
-            } else {
-                (crate::host::bindings().crt.sift_new_relation_format_minor)()
-            };
-            (*out).block_size = BLCKSZ;
-            #[cfg(feature = "testing")]
-            {
-                (*out).modern = !sift_test_legacy_part_tail.load(Ordering::Relaxed);
-            }
-            #[cfg(not(feature = "testing"))]
-            {
-                (*out).modern = true;
-            }
+        out.minor = if am_is_derived(am) {
+            unsafe { (&raw const sift_pg_base::pg::externs::sift_format_write_ceiling).read() as u16 }
+        } else {
+            (crate::host::bindings().crt.sift_new_relation_format_minor)()
+        };
+        out.block_size = BLCKSZ;
+        #[cfg(feature = "testing")]
+        {
+            out.modern = !sift_test_legacy_part_tail.load(Ordering::Relaxed);
+        }
+        #[cfg(not(feature = "testing"))]
+        {
+            out.modern = true;
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `error`, `msg`, and `out` must be valid pointers (`msg` has `capacity` bytes).
-pub(crate) unsafe fn f2r_error_note(error: *const PgErrorData, msg: *mut u8, capacity: usize, out: *mut RootErrorNote) {
+pub(crate) fn f2r_error_note(error: &PgErrorData, msg: &mut [u8], out: &mut RootErrorNote) {
     // SAFETY: formats `error->message` (+ optional `: detail`) truncated safely at UTF-8/MB boundary.
     unsafe {
-        let ed = &*error.cast::<pg::ErrorData>();
+        let ed = &*ptr::from_ref(error).cast::<pg::ErrorData>();
         let mut combined = [0u8; SIFT_COL_MAINT_ERR_LEN * 2];
         let msg_bytes = if ed.message.is_null() { &[][..] } else { CStr::from_ptr(ed.message).to_bytes() };
         let det_bytes = if ed.detail.is_null() { &[][..] } else { CStr::from_ptr(ed.detail).to_bytes() };
@@ -1119,47 +1063,37 @@ pub(crate) unsafe fn f2r_error_note(error: *const PgErrorData, msg: *mut u8, cap
         } else {
             msg_bytes
         };
-        (*out).sqlstate = ed.sqlerrcode as u32;
-        (*out).ts = pg::GetCurrentTimestamp();
-        let clipped = pg::pg_mbcliplen(src.as_ptr().cast(), src.len() as c_int, capacity.saturating_sub(1) as c_int)
+        out.sqlstate = ed.sqlerrcode as u32;
+        out.ts = pg::GetCurrentTimestamp();
+        let clipped = pg::pg_mbcliplen(src.as_ptr().cast(), src.len() as c_int, msg.len().saturating_sub(1) as c_int)
             .max(0) as usize;
-        opt_slice_mut(msg, clipped).copy_from_slice(&src[..clipped]);
+        msg[..clipped].copy_from_slice(&src[..clipped]);
     }
 }
 
-/// # Safety
-/// `rel` and `out` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn f2r_refresh_info(
-    rel: *mut HostRel,
-    out: *mut RootRefreshInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) fn f2r_refresh_info(rel: &HostRel, out: &mut RootRefreshInfo, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: reads timestamp, recovery state, and whether `rel` is a derived AM.
         unsafe {
-            let am = (*(*rel.cast::<pg::RelationData>()).rd_rel).relam;
+            let am = (*(*rel.as_ptr().cast::<pg::RelationData>()).rd_rel).relam;
             let cat = &*sift_pg_base::pg::externs::sift_catalog();
-            (*out).ts = pg::GetCurrentTimestamp();
-            (*out).recovery = pg::RecoveryInProgress();
-            (*out).derived = am == cat.proj_am || am == cat.preagg_am || am == cat.scope_am;
+            out.ts = pg::GetCurrentTimestamp();
+            out.recovery = pg::RecoveryInProgress();
+            out.derived = am == cat.proj_am || am == cat.preagg_am || am == cat.scope_am;
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `rel` must be a valid open relation; `err` valid or null.
-pub(crate) unsafe fn f2r_clear_refresh_error(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn f2r_clear_refresh_error(rel: &HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: clears derived refresh job error for `rel`.
-        let oid = unsafe { (*rel.cast::<pg::RelationData>()).rd_id };
+        let oid = unsafe { (*rel.as_ptr().cast::<pg::RelationData>()).rd_id };
         (crate::host::bindings().maint.sift_maint_clear_job_err)(oid, SIFT_MK_DERIVED_REFRESH);
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
 type SiftPinReplayFn = unsafe extern "C" fn(*mut c_void, *const c_void, *mut CSiftF2PartPin, u32);

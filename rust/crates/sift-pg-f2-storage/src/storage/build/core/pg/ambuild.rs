@@ -259,7 +259,7 @@ fn finish_index(
         }
         sift_f2_say_build(heap, index, start, result.index_tuples as u64, choices);
     })?;
-    call_host(|err| unsafe { sift_bl_build_gate_try(err) })?;
+    call_host(sift_bl_build_gate_try)?;
     Ok(guard(|| unsafe {
         if concurrent && (crate::host::bindings().scope.sift_f2_scoped)(index.as_ptr()) {
             sift_scope_resolve(heap.as_ptr(), index.as_ptr(), true, SIFT_JOURNAL_EMPTY);

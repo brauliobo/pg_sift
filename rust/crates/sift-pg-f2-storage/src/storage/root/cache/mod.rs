@@ -304,7 +304,7 @@ pub extern "C" fn sift_f2s3_cache_bytes_rs(_ctx: *mut c_void) -> usize {
 pub(crate) fn ensure_cache_init() -> Result<(), SiftError> {
     let (mut cx, dir_cx) = CACHE.with_data(|st| (st.cache_cx, st.dir_cx));
     if cx.is_null() {
-        unsafe { sift_pg_base::host_result!(sift_f2s3_cache_init_cx_try(&mut cx)) }?;
+        sift_pg_base::host_result!(sift_f2s3_cache_init_cx_try(&mut cx))?;
         CACHE.with_data(|s| s.cache_cx = cx);
     }
     if dir_cx.is_null() {

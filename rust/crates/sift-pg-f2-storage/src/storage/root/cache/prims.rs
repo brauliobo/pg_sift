@@ -31,9 +31,7 @@ pub struct PlanPreaggView<'a> {
 }
 pub(super) fn cache_env(rel: &HostRel) -> F2CacheEnv {
     let mut c = leaf::RootCacheEnv::default();
-    crate::storage::root::root_call(rel, || unsafe {
-        sift_pg_base::host_result!(leaf::f2r_cache_env(rel.as_ptr(), &mut c))
-    });
+    crate::storage::root::root_call(rel, || sift_pg_base::host_result!(leaf::f2r_cache_env(rel, &mut c)));
     F2CacheEnv {
         locator: crate::f2::storage::abi::base::CRelFileLocator {
             spc_oid: c.spc_oid,
@@ -77,7 +75,7 @@ pub(crate) fn cache_meta_shm(rel: &HostRel) -> Result<CShmIndexMeta, sift_host::
 pub(super) use leaf::f2r_scope_map_size;
 pub(super) fn cache_scope_map_key(m: &[u8]) -> leaf::RootScopeMapKey {
     let mut c = leaf::RootScopeMapKey::default();
-    unsafe { leaf::f2r_scope_map_key(m.as_ptr().cast(), &mut c) };
+    leaf::f2r_scope_map_key(m, &mut c);
     c
 }
 

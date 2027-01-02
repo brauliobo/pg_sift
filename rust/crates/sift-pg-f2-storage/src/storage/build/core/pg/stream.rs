@@ -16,7 +16,7 @@ use sift_pg_sys::pg;
 
 /* ---- `build_ffi/externs.rs` hooks ---- */
 pub fn sift_r3_bs_count_stream_part() -> Result<(), SiftError> {
-    crate::guard::call_host(|err| unsafe { sift_bl_count_stream_part(err) })
+    crate::guard::call_host(sift_bl_count_stream_part)
 }
 pub fn sift_r3_bs_fuse_can_begin_try(index: &HostRel) -> Result<bool, SiftError> {
     let rel = index.as_ptr();
@@ -101,7 +101,7 @@ pub fn sift_r3_bs_manifest_commit_many_try(index: &HostRel, edits: &[CManifestEd
     commit_many_inner(index, unsafe { sift_pg_base::guard::opt_slice(edits.as_ptr().cast(), edits.len()) }).map(|_| ())
 }
 pub fn sift_r3_bs_shred_reset_keys_try(index: &HostRel) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe { sift_bl_shred_reset_keys(index.as_ptr()) })?)
+    Ok(guard(|| sift_bl_shred_reset_keys(index))?)
 }
 pub fn sift_r3_bs_preagg_begin_try(
     rel: &HostRel,

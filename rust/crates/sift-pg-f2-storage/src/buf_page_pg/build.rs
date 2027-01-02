@@ -4,13 +4,13 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr::{self, NonNull};
 #[cfg(feature = "testing")]
-use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
-use core::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize};
+use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, Ordering};
 #[cfg(feature = "testing")]
 use std::sync::OnceLock;
 
-use sift_abi::handles::{DsmSegment, SiftAggScanStats, SiftL0GroupCommit, SiftL0HotTable};
-use sift_abi::{HostMemCtx, HostRel, HostSnap, PgIndexInfo, SiftErrBuf, SiftStatus};
+use sift_abi::handles::{DsmSegment, SiftL0GroupCommit, SiftL0HotTable};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::SIFT_L0_SHARD_ABS_MAX;
 use sift_f2_wire::abi_consts::storage::SIFT_L0_TABLE_HOT_OFF;
 use sift_host::SiftError;
@@ -150,15 +150,10 @@ fn f2_granule_rows() -> u32 {
     unsafe { crate::c::sift_host_limit_get(c"f2_granule_rows".as_ptr(), SIFT_GRANULE_ROWS as i64) as u32 }
 }
 
-/// # Safety
-/// `t` must point to a valid `CSiftF2RowTicker`.
-pub(crate) unsafe fn sift_f2_progress_row(t: *mut CSiftF2RowTicker) {
-    // SAFETY: caller guarantees `t` is valid.
-    unsafe {
-        (*t).pending += 1;
-        if (*t).pending >= f2_granule_rows().min(SIFT_PROGRESS_UNITS) {
-            sift_f2_progress_rows_flush(&mut *t);
-        }
+pub(crate) fn sift_f2_progress_row(t: &mut CSiftF2RowTicker) {
+    t.pending += 1;
+    if t.pending >= f2_granule_rows().min(SIFT_PROGRESS_UNITS) {
+        sift_f2_progress_rows_flush(t);
     }
 }
 
@@ -194,9 +189,7 @@ extern "C" fn bl_table_init(raw: *mut c_void, _arg: *mut c_void) {
     }
 }
 
-/// # Safety
-/// `err` must be valid or null.
-pub(crate) unsafe fn sift_bl_build_gate_try(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_bl_build_gate_try(err: &mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "testing")]
     let res = guard(|| {
         // SAFETY: runs on the PostgreSQL backend thread; test gates may raise or wait.
@@ -210,8 +203,7 @@ pub(crate) unsafe fn sift_bl_build_gate_try(err: *mut SiftErrBuf) -> SiftStatus 
     .map_err(SiftError::from);
     #[cfg(not(feature = "testing"))]
     let res: Result<(), SiftError> = Ok(());
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
 pub(crate) fn sift_bl_note_build_start() {
@@ -236,12 +228,10 @@ pub(crate) fn sift_bl_note_cic_tail(held: bool) {
     let _ = held;
 }
 
-/// # Safety
-/// `cx` must be a valid PostgreSQL `MemoryContext`.
-pub(crate) unsafe fn sift_bl_note_sample_bytes(cx: *mut HostMemCtx) {
+pub(crate) fn sift_bl_note_sample_bytes(cx: &HostMemCtx) {
     #[cfg(feature = "testing")]
-    // SAFETY: caller guarantees `cx` is a live `MemoryContext`.
-    BL_LAST_SAMPLE_BYTES.store(unsafe { pg::MemoryContextMemAllocated(cx.cast(), true) }, Ordering::Relaxed);
+    // SAFETY: `cx` is a live `MemoryContext`.
+    BL_LAST_SAMPLE_BYTES.store(unsafe { pg::MemoryContextMemAllocated(cx.as_ptr().cast(), true) }, Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
     let _ = cx;
 }
@@ -387,57 +377,44 @@ pub(crate) fn sift_bl_set_col_building(oid: u32) -> u32 {
     }
 }
 
-/// # Safety
-/// `out` and `err` must be valid pointers (`err` may be null).
-pub(crate) unsafe fn sift_bl_tuplesort_est(np: c_int, out: *mut usize, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_bl_tuplesort_est(np: c_int, out: &mut usize, err: &mut SiftErrBuf) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: calls PostgreSQL's `tuplesort_estimate_shared`.
-        unsafe { *out = pg::tuplesort_estimate_shared(np) };
+        *out = unsafe { pg::tuplesort_estimate_shared(np) };
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `lock` must point to a valid `slock_t`.
-pub(crate) unsafe fn sift_bl_spin_init(lock: *mut u8) {
-    // SAFETY: caller guarantees `lock` points to a `slock_t`.
-    unsafe { sift_pg_base::pg::externs::sift_cf2_rt_spin_init(lock.cast()) };
+pub(crate) fn sift_bl_spin_init(lock: &mut u8) {
+    // SAFETY: caller passes a `slock_t` byte slot.
+    unsafe { sift_pg_base::pg::externs::sift_cf2_rt_spin_init(ptr::from_mut(lock).cast()) };
 }
 
-/// # Safety
-/// `lock` must point to an initialized `slock_t`.
-pub(crate) unsafe fn sift_bl_spin_acquire(lock: *mut u8) {
-    // SAFETY: caller guarantees `lock` points to an initialized `slock_t`.
+pub(crate) fn sift_bl_spin_acquire(lock: &mut u8) {
+    // SAFETY: caller passes an initialized `slock_t` byte slot.
     unsafe { sift_pg_base::pg::externs::sift_cf2_rt_spin_acquire(lock) };
 }
 
-/// # Safety
-/// `lock` must point to a held `slock_t`.
-pub(crate) unsafe fn sift_bl_spin_release(lock: *mut u8) {
-    // SAFETY: caller guarantees `lock` points to a held `slock_t`.
+pub(crate) fn sift_bl_spin_release(lock: &mut u8) {
+    // SAFETY: caller passes a held `slock_t` byte slot.
     unsafe { sift_pg_base::pg::externs::sift_cf2_rt_spin_release(lock) };
 }
 
-/// # Safety
-/// `heap` must be a valid open relation; `out` must be valid; `err` valid or null.
-pub(crate) unsafe fn sift_bl_val_heap_blocks(heap: *mut HostRel, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_bl_val_heap_blocks(heap: &HostRel, out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "testing")]
     let res = guard(|| {
         // SAFETY: `heap` is a live open relation.
-        unsafe { *out = pgstat_rel_blocks_fetched(&*heap.cast::<pg::RelationData>()) };
+        *out = unsafe { pgstat_rel_blocks_fetched(&*heap.as_ptr().cast::<pg::RelationData>()) };
     })
     .map_err(SiftError::from);
     #[cfg(not(feature = "testing"))]
     let res: Result<(), SiftError> = {
         let _ = heap;
-        // SAFETY: caller guarantees `out` is valid.
-        unsafe { *out = 0 };
+        *out = 0;
         Ok(())
     };
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
 pub(crate) fn sift_bl_debug_query_len() -> usize {
@@ -448,14 +425,10 @@ pub(crate) fn sift_bl_debug_query_len() -> usize {
     }
 }
 
-/// # Safety
-/// `msg` must be a valid NUL-terminated C string; `err` valid or null.
-pub(crate) unsafe fn sift_bl_log_debug1(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller guarantees `msg` is a valid C string.
-    let text = unsafe { CStr::from_ptr(msg) }.to_string_lossy();
+pub(crate) fn sift_bl_log_debug1(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
+    let text = msg.to_string_lossy();
     let res = crate::f2::storage::tier::policy::pg_ereport(crate::f2::storage::tier::policy::PG_DEBUG1, 0, &text, None);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
 pub(crate) fn sift_bl_stats_monotonic() {
@@ -463,13 +436,11 @@ pub(crate) fn sift_bl_stats_monotonic() {
     (crate::host::bindings().maint.sift_f2_build_stats_monotonic)();
 }
 
-/// # Safety
-/// `stats` must be null or point to a valid `SiftF2StageStats`.
-pub(crate) unsafe fn sift_bl_stats_set(stats: *const SiftAggScanStats, ranges: i32, parts_written: i32, workers: i32) {
+pub(crate) fn sift_bl_stats_set(stats: &[AtomicU64; 15], ranges: i32, parts_written: i32, workers: i32) {
     #[cfg(feature = "testing")]
-    // SAFETY: caller guarantees `stats` is null or valid.
+    // SAFETY: `SiftF2StageStats` has layout `[AtomicU64; 15]`.
     unsafe {
-        let stage = stats.cast::<sift_abi::handles::SiftF2StageStats>().as_ref();
+        let stage = stats.as_ptr().cast::<sift_abi::handles::SiftF2StageStats>().as_ref();
         (crate::host::bindings().maint.sift_f2_build_set_stats)(stage, ranges, parts_written, workers);
     }
     #[cfg(not(feature = "testing"))]
@@ -487,12 +458,9 @@ pub(crate) fn sift_bl_stats_on_error() {
     }
 }
 
-/// # Safety
-/// `slot` must point to a valid `c_int`.
-pub(crate) unsafe fn sift_bl_par_add_worker_batches(slot: *mut c_int) {
+pub(crate) fn sift_bl_par_add_worker_batches(slot: &mut c_int) {
     #[cfg(feature = "testing")]
-    // SAFETY: caller guarantees `slot` is valid.
-    unsafe {
+    {
         *slot = (*slot).max(sift_test_derived_entity_batches.load(Ordering::Relaxed));
     }
     #[cfg(not(feature = "testing"))]
@@ -516,18 +484,14 @@ pub(crate) fn sift_bl_par_set_col_workers(n: c_int) {
     let _ = n;
 }
 
-/// # Safety
-/// `stats` must be null or outlive the current build stage.
-pub(crate) unsafe fn sift_bl_stage_stats_set_cur(stats: *mut SiftAggScanStats) {
+pub(crate) fn sift_bl_stage_stats_set_cur(stats: Option<&[AtomicU64; 15]>) {
     #[cfg(feature = "testing")]
-    sift_f2_stage_stats_cur.store(stats.cast(), Ordering::Relaxed);
+    sift_f2_stage_stats_cur.store(stats.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()), Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
     let _ = stats;
 }
 
-/// # Safety
-/// `err` must be valid or null.
-pub(crate) unsafe fn sift_bl_count_stream_part(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_bl_count_stream_part(err: &mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "testing")]
     {
         // SAFETY: `sift_f2_stage_stats_cur` is null or points to a live `SiftF2StageStats`.
@@ -537,137 +501,118 @@ pub(crate) unsafe fn sift_bl_count_stream_part(err: *mut SiftErrBuf) -> SiftStat
             }
         }
     }
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, Ok(()))
+    super::write_status(Some(err), Ok(()))
 }
 
-/// # Safety
-/// `heap`, `info`, `req_out`, `blocks_out`, `tuples_out` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn sift_bl_par_workers_info(
-    heap: *mut HostRel,
-    info: *const PgIndexInfo,
-    req_out: *mut c_int,
-    blocks_out: *mut u32,
-    tuples_out: *mut f64,
-    err: *mut SiftErrBuf,
+pub(crate) fn sift_bl_par_workers_info(
+    heap: &HostRel,
+    info: &pg::IndexInfo,
+    req_out: &mut c_int,
+    blocks_out: &mut u32,
+    tuples_out: &mut f64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = guard(|| {
-        // SAFETY: caller guarantees valid `heap`, `info`, and output pointers.
+        // SAFETY: reads parallel worker count, block count, and estimated tuple count for `heap`.
         unsafe {
             let mut pages: pg::BlockNumber = 0;
             let mut allvis = 0.0_f64;
-            let pg_info = info.cast::<pg::IndexInfo>();
-            *req_out = (*pg_info).ii_ParallelWorkers;
-            *blocks_out = pg::RelationGetNumberOfBlocks(heap.cast());
+            *req_out = info.ii_ParallelWorkers;
+            *blocks_out = pg::RelationGetNumberOfBlocks(heap.as_ptr().cast());
             if *req_out >= 1 && *blocks_out > 0 {
-                pg::table_relation_estimate_size(heap.cast(), &mut pages, tuples_out, &mut allvis);
+                pg::table_relation_estimate_size(heap.as_ptr().cast(), &mut pages, tuples_out, &mut allvis);
             }
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `heap`, `snap`, `out` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn sift_bl_par_scan_est(
-    heap: *mut HostRel,
-    snap: *mut HostSnap,
-    out: *mut usize,
-    err: *mut SiftErrBuf,
+pub(crate) fn sift_bl_par_scan_est(
+    heap: &HostRel,
+    snap: &HostSnap,
+    out: &mut usize,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: calls PostgreSQL's `table_parallelscan_estimate`.
-        unsafe { *out = pg::table_parallelscan_estimate(heap.cast(), snap.cast()) };
+        *out = unsafe { pg::table_parallelscan_estimate(heap.as_ptr().cast(), snap.as_ptr().cast()) };
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `heap`, `pscan`, `snap` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn sift_bl_par_init_scan(
-    heap: *mut HostRel,
-    pscan: *mut c_void,
-    snap: *mut HostSnap,
-    err: *mut SiftErrBuf,
+pub(crate) fn sift_bl_par_init_scan(
+    heap: &HostRel,
+    pscan: &mut c_void,
+    snap: &HostSnap,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: initializes a parallel table scan with `synchronize_seqscans = off` inside a GUC nest level.
         unsafe {
             let nest = pg::NewGUCNestLevel();
             sift_pg_sys::version::set_local_guc_saved(c"synchronize_seqscans", c"off");
-            pg::table_parallelscan_initialize(heap.cast(), pscan.cast(), snap.cast());
+            pg::table_parallelscan_initialize(heap.as_ptr().cast(), ptr::from_mut(pscan).cast(), snap.as_ptr().cast());
             pg::AtEOXact_GUC(false, nest);
         }
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `heap`, `pscan`, `out` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn sift_bl_par_beginscan(
-    heap: *mut HostRel,
-    pscan: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+pub(crate) fn sift_bl_par_beginscan(
+    heap: &HostRel,
+    pscan: &mut c_void,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: attaches a worker to an initialized parallel table scan.
-        unsafe { *out = sift_pg_sys::version::begin_parallel_table_scan(heap.cast(), pscan.cast()).cast() };
+        *out = unsafe {
+            sift_pg_sys::version::begin_parallel_table_scan(heap.as_ptr().cast(), ptr::from_mut(pscan).cast()).cast()
+        };
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
 pub(crate) const fn sift_bl_wait_event_par_build() -> u32 {
     pg::WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN
 }
 
-/// # Safety
-/// `ss` and `seg` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn sift_bl_par_tuplesort_init(
-    ss: *mut c_void,
+pub(crate) fn sift_bl_par_tuplesort_init(
+    ss: &mut c_void,
     np: c_int,
-    seg: *mut c_void,
-    err: *mut SiftErrBuf,
+    seg: &mut pg::dsm_segment,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: initializes shared tuplesort state in DSM.
-        unsafe { pg::tuplesort_initialize_shared(ss.cast(), np, seg.cast()) };
+        unsafe { pg::tuplesort_initialize_shared(ptr::from_mut(ss).cast(), np, seg) };
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `ss` and `seg` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn sift_bl_par_tuplesort_attach(
-    ss: *mut c_void,
-    seg: *mut c_void,
-    err: *mut SiftErrBuf,
+pub(crate) fn sift_bl_par_tuplesort_attach(
+    ss: &mut c_void,
+    seg: &mut pg::dsm_segment,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: attaches worker to shared tuplesort state in DSM.
-        unsafe { pg::tuplesort_attach_shared(ss.cast(), seg.cast()) };
+        unsafe { pg::tuplesort_attach_shared(ptr::from_mut(ss).cast(), seg) };
     })
     .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    super::write_status(Some(err), res)
 }
 
-/// # Safety
-/// `rel` must be a valid open columnar index relation.
-pub(crate) unsafe fn sift_bl_shred_reset_keys(rel: *mut HostRel) {
+pub(crate) fn sift_bl_shred_reset_keys(rel: &HostRel) {
     // SAFETY: `sift_col_rel` returns the live `CSiftColRel` for `rel`.
     unsafe {
-        let col = sift_pg_col::am::index_api::sift_col_rel(rel).cast::<sift_pg_col::am::index_options::CSiftColRel>();
+        let col = sift_pg_col::am::index_api::sift_col_rel(rel.as_ptr())
+            .cast::<sift_pg_col::am::index_options::CSiftColRel>();
         (crate::host::bindings().root.sift_col_shred_reset_keys)(
             (*col).shred.cast::<sift_pg_col::host::types::SiftColShredAdapter>().as_mut(),
         );

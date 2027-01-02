@@ -359,7 +359,7 @@ pub fn sift_r3_val_cands_insert_end_try(
             "sift validation store: peak={peak} spill={}",
             i32::from(spilled)
         ));
-        call_host(|err| sift_bl_log_debug1(line.as_ptr(), err))?;
+        call_host(|err| sift_bl_log_debug1(&line, err))?;
         Ok(guard(|| pg::tuplestore_end(candidates.rows))?)
     }
 }

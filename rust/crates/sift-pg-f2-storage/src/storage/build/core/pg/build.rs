@@ -122,7 +122,7 @@ pub fn sift_r3_bld_stats_set(
     parts_written: i32,
     workers: i32,
 ) {
-    unsafe { sift_bl_stats_set(stats.as_ptr().cast(), ranges, parts_written, workers) };
+    sift_bl_stats_set(stats, ranges, parts_written, workers);
 }
 pub fn sift_r3_bld_stats_on_error() {
     sift_bl_stats_on_error();
