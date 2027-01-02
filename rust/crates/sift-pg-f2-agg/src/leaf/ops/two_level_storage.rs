@@ -176,8 +176,14 @@ pub(crate) unsafe fn sift_f2pg_two_note_elem_hit(
     cube: c_int,
     stats: *mut CSiftAggScanStats,
 ) {
-    let o_m = core::ptr::from_ref(o.record()).cast_mut();
-    let _a = unsafe { preaggregate::PreaggNoteElemHit::new(cube, st.cast(), o_m.cast(), stats.cast()).query() };
+    unsafe {
+        super::preagg_direct::note_elem_hit(
+            st.cast::<sift_pg_f2_scope::shared::CSiftPreaggStored>().as_mut(),
+            o,
+            cube,
+            stats.as_mut(),
+        );
+    }
 }
 pub(crate) fn sift_f2pg_two_eev_cols(eev: Option<&mut sift_abi::handles::SiftAggElemEval>) -> u64 {
     let Some(eev) = eev else { return 0 };
@@ -212,10 +218,12 @@ pub(crate) unsafe fn sift_f2pg_two_stored_candidates(
     p: u32,
     v: *const c_void,
 ) -> Result<*mut PgList, SiftError> {
-    let v_m = v.cast_mut();
-    let mut a = preaggregate::PreaggStoredCandidates::new(p, h.cast(), v_m.cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::preagg::core::source::sift_preagg_stored_candidates(h.cast(), p, v.cast::<PgList>().cast_mut())
+                .cast()
+        })
+    }
 }
 pub(crate) unsafe fn sift_f2pg_two_stored_open(
     s: *mut CSiftPreaggStored,
@@ -225,10 +233,18 @@ pub(crate) unsafe fn sift_f2pg_two_stored_open(
     q: *const c_void,
     gl: c_int,
 ) -> Result<bool, SiftError> {
-    let q_m = q.cast_mut();
-    let mut a = preaggregate::PreaggStoredOpen::new(o, gl, s.cast(), h.cast(), b.cast(), q_m.cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::preagg::core::source::sift_preagg_stored_open(
+                s.cast(),
+                h.cast(),
+                b.cast(),
+                o,
+                q.cast::<PgList>().cast_mut(),
+                gl,
+            )
+        })
+    }
 }
 pub(crate) unsafe fn sift_f2pg_two_stored_open_shared(
     h: *mut c_void,
@@ -259,10 +275,13 @@ pub(crate) fn sift_f2pg_two_stored_elem_record(
     s: &mut CSiftPreaggStored,
     o: &GranuleOffer<'_>,
 ) -> Result<*const SiftDerivedRecord, SiftError> {
-    let o_m = core::ptr::from_ref(o.record()).cast_mut();
-    let mut a = preaggregate::PreaggStoredElemRecord::new(ptr::from_mut(s).cast(), o_m.cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
+    unsafe {
+        Ok(super::preagg_direct::stored_elem_record(
+            &mut *ptr::from_mut(s).cast::<sift_pg_f2_scope::shared::CSiftPreaggStored>(),
+            o,
+        )?
+        .map_or(ptr::null(), ptr::from_ref))
+    }
 }
 pub(crate) unsafe fn sift_f2pg_two_derived_open_query(
     r: *mut c_void,

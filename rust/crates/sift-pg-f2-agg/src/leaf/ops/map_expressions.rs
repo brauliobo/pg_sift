@@ -9,7 +9,9 @@ use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::abi::consts::SIFT_BUDGET_WORK_MEM;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::shared::CSiftPreaggStored;
 use sift_pg_f2_storage::storage::leaf::primitives;
@@ -17,25 +19,33 @@ pub(crate) fn sift_pg_map_pgexpr_vars(
     expr: Option<&sift_abi::PgNode>,
     vars_out: &mut *mut PgList,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggPgexprVars::new(expr.map_or(ptr::null_mut(), |e| ptr::from_ref(e).cast_mut()).cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    *vars_out = a.arg1.cast();
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_vars(
+                expr.map_or(ptr::null(), ptr::from_ref).cast(),
+                1,
+                0,
+                vars_out,
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_month_invariant_derive(spec: &CSiftAggSpec, k: c_int) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggMonthInvariantDerive::new(k, ptr::from_ref(spec).cast_mut().cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    pg_try_call(|| sift_pg_agg_plan::plan::unnest::month_shift::sift_agg_month_invariant_derive(Some(spec), k))
 }
 pub(crate) fn sift_pg_map_pgexpr_of<S, D, I, P>(spec: &S, d: &D, it: &I, pin: &P) -> Result<*mut c_void, SiftError> {
-    let mut a = preaggregate::AggPgexprOf::new(
-        ptr::from_ref(spec).cast_mut().cast(),
-        ptr::from_ref(d).cast_mut().cast(),
-        ptr::from_ref(it).cast_mut().cast(),
-        ptr::from_ref(pin).cast_mut().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0)
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_of(
+                sift_pg_base::pg::mcxt_current().cast(),
+                ptr::from_ref(spec).cast(),
+                ptr::from_ref(d).cast(),
+                ptr::from_ref(it).cast(),
+                ptr::from_ref(pin).cast(),
+            )
+            .cast()
+        })
+    }
 }
 pub(crate) fn sift_pg_map_month_expr_jexpr(
     spec: &CSiftAggSpec,
@@ -46,17 +56,20 @@ pub(crate) fn sift_pg_map_month_expr_jexpr(
     ivp: &mut c_int,
     civ: &mut sift_pg_agg_exec::unnest::leaf::CPgInterval,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggMonthExprJexpr::new(
-        jslot,
-        rdim,
-        ptr::from_ref(spec).cast_mut().cast(),
-        ptr::from_mut(u).cast(),
-        rc,
-        ivp,
-        ptr::from_mut(civ).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_plan::plan::unnest::month_shift::sift_agg_month_expr_jexpr(
+                Some(spec),
+                jslot,
+                rdim,
+                true,
+                Some(u),
+                Some(rc),
+                Some(ivp),
+                Some(&mut *ptr::from_mut(civ).cast()),
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_month_expr_derive(
     spec: &CSiftAggSpec,
@@ -66,36 +79,50 @@ pub(crate) fn sift_pg_map_month_expr_derive(
     ivp: &mut c_int,
     civ: &mut sift_pg_agg_exec::unnest::leaf::CPgInterval,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggMonthExprDerive::new(
-        didx,
-        rdim,
-        ptr::from_ref(spec).cast_mut().cast(),
-        ptr::from_mut(u).cast(),
-        ptr::from_mut(ivp).cast(),
-        ptr::from_mut(civ).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        let mut col: sift_pg_agg_exec::shared::exec_vexpr_expr_str::CSiftAggCol =
+            sift_pg_base::zero::FromZeros::new_zeroed();
+        pg_try_call(|| {
+            sift_pg_agg_plan::plan::unnest::month_shift::sift_agg_month_expr_derive(
+                Some(spec),
+                didx,
+                rdim,
+                Some(u),
+                Some(&mut col),
+                Some(ivp),
+                Some(&mut *ptr::from_mut(civ).cast()),
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_elem_cells_ok_f2(
     spec: &CSiftAggSpec,
     eev: Option<&sift_abi::handles::SiftAggElemEval>,
     dims: &mut u64,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggElemCellsOkF2::new(
-        ptr::from_ref(spec).cast_mut().cast(),
-        eev.map_or(ptr::null_mut(), |e| ptr::from_ref(e).cast_mut()).cast(),
-        ptr::from_mut(dims).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_cells_ok_f2(
+                ptr::from_ref(spec).cast(),
+                eev.map_or(ptr::null(), ptr::from_ref).cast(),
+                dims,
+                true,
+                true,
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_elem_eval_open(
     quals: Option<&mut PgList>,
 ) -> Result<*mut sift_abi::handles::SiftAggElemEval, SiftError> {
-    let mut a = preaggregate::AggElemEvalOpen::new(quals.map_or(ptr::null_mut(), ptr::from_mut).cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_open(
+                sift_pg_base::pg::mcxt_current(),
+                quals.map_or(ptr::null(), |q| ptr::from_ref(q)),
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_family_meta_read<O>(
     idx: &HostRel,
@@ -110,22 +137,24 @@ pub(crate) fn sift_pg_map_family_meta_read<O>(
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
 }
-pub(crate) fn sift_pg_map_where_bin_mask<P, C>(
+pub(crate) fn sift_pg_map_where_bin_mask(
     eev: Option<&sift_abi::handles::SiftAggElemEval>,
     bcol: c_int,
-    cb: unsafe extern "C" fn(*const P, *const C, *mut u8) -> bool,
+    cb: unsafe extern "C" fn(*const sift_pg_agg_exec::filter_eval::CSiftPred, *const c_void, *mut u8) -> bool,
     cd: &CSiftPreaggCubeDesc,
     out: &mut u8,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggElemEvalWhereMask::new(
-        bcol,
-        eev.map_or(ptr::null_mut(), |e| ptr::from_ref(e).cast_mut()).cast(),
-        ptr::with_exposed_provenance_mut(cb as usize),
-        ptr::from_ref(cd).cast_mut().cast(),
-        ptr::from_mut(out).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_where_mask(
+                PgRef::from_raw(eev.map_or(ptr::null_mut(), |e| ptr::from_ref(e).cast_mut()).cast()),
+                bcol,
+                Some(cb),
+                PgRef::from_raw(ptr::from_ref(cd).cast_mut().cast()),
+                Some(out),
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_vqual_bind<E, S, C>(
     eb: &mut E,
@@ -137,19 +166,20 @@ pub(crate) fn sift_pg_map_vqual_bind<E, S, C>(
     vqe: Option<&mut PgList>,
     bcx: Option<&mut C>,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggPreaggMapVqualBind {
-        index1: rl,
-        index2: np,
-        arg0: ptr::from_mut(eb).cast(),
-        arg1: ptr::from_ref(spec).cast_mut().cast(),
-        arg2: ptr::from_ref(o.record()).cast_mut().cast(),
-        arg3: rdim.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut()).cast(),
-        arg4: vqe.map_or(ptr::null_mut(), ptr::from_mut).cast(),
-        arg5: bcx.map_or(ptr::null_mut(), ptr::from_mut).cast(),
-        ..Default::default()
-    };
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            crate::preagg::core::pred_vqual::sift_agg_preagg_map_vqual_bind(
+                &mut *ptr::from_mut(eb).cast::<crate::preagg::dist::CSiftPreaggElemBind>(),
+                &*ptr::from_ref(spec).cast::<CSiftAggSpec>(),
+                o,
+                rdim.and_then(|r| ptr::from_ref(r).cast::<sift_abi::handles::SiftStarDim>().as_ref()),
+                rl,
+                np,
+                vqe.as_deref(),
+                bcx.and_then(|c| ptr::from_mut(c).cast::<sift_abi::HostMemCtx>().as_ref()),
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_injective<E, P, D, C>(
     spec: &CSiftAggSpec,
@@ -160,17 +190,19 @@ pub(crate) fn sift_pg_map_injective<E, P, D, C>(
     bcx: Option<&mut C>,
     keep: &mut [u64],
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggPreaggMapInjective::new(
-        ptr::from_ref(spec).cast_mut().cast(),
-        ptr::from_ref(em).cast_mut().cast(),
-        eev.map_or(ptr::null_mut(), |e| ptr::from_ref(e).cast_mut()).cast(),
-        ptr::from_ref(pipe).cast_mut().cast(),
-        ptr::from_ref(dict).cast_mut().cast(),
-        bcx.map_or(ptr::null_mut(), ptr::from_mut).cast(),
-        keep.as_mut_ptr().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            crate::leaf::trampolines::sift_agg_preagg_map_injective(
+                ptr::from_ref(spec).cast(),
+                ptr::from_ref(em).cast_mut().cast(),
+                eev.map_or(ptr::null_mut(), |e| ptr::from_ref(e).cast_mut()).cast(),
+                ptr::from_ref(pipe).cast(),
+                ptr::from_ref(dict).cast(),
+                bcx.map_or(ptr::null_mut(), |c| ptr::from_mut(c)).cast(),
+                keep.as_mut_ptr(),
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_stored_open(
     st: &mut CSiftPreaggStored,
@@ -180,16 +212,18 @@ pub(crate) fn sift_pg_map_stored_open(
     fq: Option<&PgList>,
     gl: c_int,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::PreaggStoredOpen::new(
-        oid,
-        gl,
-        ptr::from_mut(st).cast(),
-        heap.as_ptr().cast(),
-        base.as_ptr().cast(),
-        fq.map_or(ptr::null_mut(), |q| ptr::from_ref(q).cast_mut()).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            crate::preagg::core::source::sift_preagg_stored_open(
+                st,
+                heap.as_ptr(),
+                base.as_ptr(),
+                oid,
+                fq.map_or(ptr::null_mut(), |q| ptr::from_ref(q).cast_mut()),
+                gl,
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_derived_list_bind_part<L, O>(
     lb: &mut L,
@@ -199,16 +233,19 @@ pub(crate) fn sift_pg_map_derived_list_bind_part<L, O>(
     st: Option<&mut CSiftPreaggStored>,
     rec: Option<&SiftDerivedRecord>,
 ) -> Result<*mut O, SiftError> {
-    let mut a = preaggregate::DerivedListBindPart::new(
-        ptr::from_mut(lb).cast(),
-        ptr::from_ref(o.record()).cast_mut().cast(),
-        rel.as_ptr().cast(),
-        ptr::from_ref(part).cast_mut().cast(),
-        st.map_or(ptr::null_mut(), ptr::from_mut).cast(),
-        rec.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut()).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
+    unsafe {
+        pg_try_call(|| {
+            crate::two::fill::derived::sift_derived_list_bind_part(
+                ptr::from_mut(lb).cast(),
+                o,
+                rel.as_ptr(),
+                ptr::from_ref(part),
+                st.map_or(ptr::null(), |s| ptr::from_ref(s).cast()),
+                rec.map_or(ptr::null(), ptr::from_ref),
+            )
+            .cast()
+        })
+    }
 }
 pub(crate) unsafe fn sift_pg_map_record_open<O>(
     st: *const CSiftPreaggStored,
@@ -217,11 +254,19 @@ pub(crate) unsafe fn sift_pg_map_record_open<O>(
     rec: *const SiftDerivedRecord,
     o: &GranuleOffer<'_>,
 ) -> Result<*const O, SiftError> {
-    let (st_m, part_m, rec_m, o_m) =
-        (st.cast_mut(), part.cast_mut(), rec.cast_mut(), core::ptr::from_ref(o.record()).cast_mut());
-    let mut a = preaggregate::PreaggRecordOpen::new(st_m.cast(), rel.cast(), part_m.cast(), rec_m.cast(), o_m.cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
+    unsafe {
+        pg_try_call(|| {
+            crate::preagg::core::source_live::sift_preagg_record_open(
+                st.as_ref(),
+                &*rel,
+                part.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPart>().as_ref(),
+                rec.as_ref(),
+                o,
+            )
+            .cast_const()
+            .cast()
+        })
+    }
 }
 pub(crate) fn sift_pg_map_two_filter_dims_ok<S, X>(
     spec: &S,

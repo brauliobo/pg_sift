@@ -43,12 +43,10 @@ pub(crate) fn sift_agg_preagg_bind_map(
                 return Ok(false);
             }
             parent = Some(col.parent);
-            let mut member = leaf::preaggregate::AggMemberPath::new(
+            let path = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(crate::leaf::ops::preagg_direct::member_path(
+                &*core::ptr::from_ref(spec.raw()).cast(),
                 i32::from(ac.arg.jmember),
-                core::ptr::from_ref(spec.raw()).cast_mut().cast(),
-            );
-            pg_try(|eb| member.call(eb))?;
-            let path = member.arg0.cast::<sift_abi::PgList>();
+            )?);
             let n = pg_list_len(path.as_ref());
             if n == 0 {
                 pg_list_free(path);

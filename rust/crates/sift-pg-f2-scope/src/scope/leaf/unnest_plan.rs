@@ -224,7 +224,12 @@ pub(crate) fn u_pg_elem_eval_open(
     ew: &c_void,
     out: &mut *mut sift_abi::handles::SiftAggElemEval,
 ) -> Result<(), SiftError> {
-    *out = { host_call!(leaf::preaggregate::AggElemEvalOpen::new(ref_raw(ew))) }?.arg0.cast();
+    *out = sift_pg_base::pg::pg_try_call(|| {
+        sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_open(
+            sift_pg_base::pg::mcxt_current(),
+            ref_raw(ew),
+        )
+    })?;
     Ok(())
 }
 pub(crate) fn u_pg_elem_eval(
@@ -273,8 +278,14 @@ pub(crate) fn u_pg_clause_bind<C>(
     out: &mut C,
     ok: &mut bool,
 ) -> Result<(), SiftError> {
-    *ok = { host_call!(leaf::preaggregate::AggClauseBind::new(opt_raw(exprs), ref_raw(spec), mut_raw(out),)) }?
-        .flag0;
+    *ok = sift_pg_base::pg::pg_try_call(|| {
+        sift_pg_agg_plan::plan::s1::exports::sift_agg_clause_bind(
+            sift_pg_base::pg::mcxt_current().cast(),
+            opt_raw(exprs),
+            ref_raw(spec),
+            mut_raw(out),
+        )
+    })?;
     Ok(())
 }
 pub(crate) fn u_pg_zone_tests(
@@ -319,16 +330,23 @@ pub(crate) fn u_pg_un_emit_op(
     m: u32,
     k: c_int,
 ) -> Result<(), SiftError> {
+    if !matches!(op, 0 | 1 | 3) {
+        return sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_plan::plan::unnest::pairs_emit::sift_un_emit_derive_pairs(
+                ptr::from_ref(em).cast::<sift_pg_agg_exec::unnest::plan::CSiftUnEmit>().as_ref(),
+                m,
+            );
+        });
+    }
     sift_pg_base::guard::call_host(|err| {
         match op {
             0 => scan::EmitPairs::new(mut_raw(em), opt_slice_raw(fact), opt_slice_raw(elems), m).call(err),
             1 => sift_pg_base::pg::pg_try_eb(err, || unsafe {
                 sift_pg_agg_plan::plan::unnest::pairs_emit::sift_un_emit_pg_pairs(mut_raw(em), k)
             }),
-            3 => sift_pg_base::pg::pg_try_eb(err, || unsafe {
+            _ => sift_pg_base::pg::pg_try_eb(err, || unsafe {
                 sift_pg_agg_plan::plan::unnest::pairs_emit::sift_un_emit_arith_pairs(mut_raw(em), k, m)
             }),
-            _ => leaf::preaggregate::UnEmitDerivePairs::new(m, mut_raw(em)).call(err),
         }
     })
 }

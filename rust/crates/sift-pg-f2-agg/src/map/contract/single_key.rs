@@ -24,10 +24,9 @@ pub(super) fn jmember_single_key(spec: &CSiftAggSpec, jmember: c_int) -> Option<
         return None;
     }
     unsafe {
-        let mp =
-            sift_pg_f2_storage::storage::leaf::preaggregate::AggMemberPath::new(jmember, crate::common::host_arg(spec))
-                .query();
-        let path = mp.arg0;
+        let path = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(
+            crate::leaf::ops::preagg_direct::member_path(&*core::ptr::from_ref(spec).cast(), jmember).ok()?,
+        );
         if path.is_null() {
             return None;
         }

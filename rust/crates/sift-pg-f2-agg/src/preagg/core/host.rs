@@ -249,16 +249,22 @@ pub(crate) fn spec_range_days_rs(
     base: Option<&HostRel>,
     spec: super::views::AggSpecView<'_>,
 ) -> Result<(bool, [f64; 3]), SiftError> {
-    let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::AggSpecRangeDays {
-        arg0: root.as_ptr().cast(),
-        arg1: rel.as_ptr().cast(),
-        arg2: heap.as_ptr().cast(),
-        arg3: base.map_or(ptr::null_mut(), HostRel::as_ptr).cast(),
-        arg4: crate::common::host_arg(spec.raw()),
-        ..Default::default()
+    let (mut fd, mut wd, mut sd) = (0.0, 0.0, 0.0);
+    let ok = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::map::cohort_kmap::sift_agg_spec_range_days(
+                root.as_ptr().as_mut(),
+                rel.as_ptr().as_mut(),
+                heap.as_ptr().as_mut(),
+                base.and_then(|b| b.as_ptr().as_mut()),
+                Some(&*ptr::from_ref(spec.raw()).cast()),
+                Some(&mut fd),
+                Some(&mut wd),
+                Some(&mut sd),
+            )
+        })?
     };
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok((a.flag0, [a.cost0, a.cost1, a.cost2]))
+    Ok((ok, [fd, wd, sd]))
 }
 #[inline]
 pub(crate) fn derived_base_of_store(

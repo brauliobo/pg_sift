@@ -71,7 +71,11 @@ fn dist_nn_meas(
     let mi = sift_agg_preagg_find_meas(cd, nn_leaf);
     (matches!(dist, DistSource::Dim(_)) && mi >= 0).then_some(mi)
 }
-pub(crate) unsafe extern "C" fn bin_pred_mask_cb(pred: *const u8, ctx: *const c_void, mask_out: *mut u8) -> bool {
+pub(crate) unsafe extern "C" fn bin_pred_mask_cb(
+    pred: *const sift_pg_agg_exec::filter_eval::CSiftPred,
+    ctx: *const c_void,
+    mask_out: *mut u8,
+) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
         if pred.is_null() || ctx.is_null() || mask_out.is_null() {
             return false;
@@ -334,7 +338,7 @@ pub(crate) fn bind_bins_rs(
                     } else {
                         let mut pmask = 0u8;
                         let pred_ptr = ptr::from_ref(pred).cast::<u8>();
-                        if !bin_pred_mask_cb(pred_ptr, ptr::from_ref(cdr).cast(), &mut pmask) {
+                        if !bin_pred_mask_cb(pred_ptr.cast(), ptr::from_ref(cdr).cast(), &mut pmask) {
                             return Ok(false);
                         }
                         gmask |= pmask;

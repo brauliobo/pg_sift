@@ -64,13 +64,15 @@ pub(crate) fn sift_pg_sf_bind_gates(sr: &mut CAggScan<'_>, any_only: bool) -> Re
         let flt_list = a9.arg1;
         let mut clauses = ScanArray::<CSiftClause>::zeroed_in(McxtRef::from_raw(ptr::null_mut()), nflt)?;
         for (f, flt_expr) in (list_iter_ptr::<c_void>(flt_list.cast())).take(nflt).enumerate() {
-            let mut ba = preaggregate::AggClauseBind::new(
-                flt_expr.cast(),
-                host_arg(sr.spec),
-                ptr::from_mut(&mut clauses[f]).cast(),
-            );
-            pg_try(|eb| ba.call(eb))?;
-            if !ba.flag0 {
+            let ok = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_plan::plan::s1::exports::sift_agg_clause_bind(
+                    sift_pg_base::pg::mcxt_current().cast(),
+                    flt_expr.cast(),
+                    ptr::from_ref(sr.spec).cast(),
+                    ptr::from_mut(&mut clauses[f]).cast(),
+                )
+            })?;
+            if !ok {
                 if any_only {
                     let mut inv = primitives::SiftInvariant {
                         arg0: c"FILTER clause of aggregate scan is not compiled".as_ptr().cast_mut(),
@@ -207,9 +209,10 @@ pub(crate) fn sf_json_float_int_raise(typid: u32, fval: f64) -> Result<(), SiftE
 pub(crate) fn sift_pg_mem_init_info(sr: &CAggScan<'_>, cr: &CSiftAggCol, mr: &mut CAggMember) -> Result<(), SiftError> {
     unsafe {
         let spec_p = core::ptr::from_ref(sr.spec).cast_mut();
-        let mut mp = preaggregate::AggMemberPath::new(i32::from(cr.jmember), spec_p.cast());
-        pg_try(|eb| mp.call(eb))?;
-        let path = mp.arg0;
+        let path = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(super::preagg_direct::member_path(
+            &*spec_p.cast(),
+            i32::from(cr.jmember),
+        )?);
         let mut nm = preaggregate::AggMemberNumericMatch::new(i32::from(cr.jmember), spec_p.cast());
         pg_try(|eb| nm.call(eb))?;
         mr.path = path.cast();

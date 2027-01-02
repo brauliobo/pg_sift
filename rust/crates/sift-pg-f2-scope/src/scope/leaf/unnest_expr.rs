@@ -92,19 +92,13 @@ pub(crate) fn u_pg_row_tests_eval(u: &mut CUnRun, in_p: &[CSiftAggStreamIn], rem
     { host_run!(leaf::custom_scan::AggRowTestsEvalMask::new(rem, mut_raw(u), slice_raw(in_p),)) }
 }
 pub(crate) fn u_pg_kexpr_var(ke: &c_void) -> c_int {
-            let mut pv = leaf::preaggregate::AggPgexprVars::new(ref_raw(ke));
-        if pv.invoke(None) != SiftStatus::Ok
-            || !pv.flag0
-            || pg_list_len(pv.arg1.cast::<sift_abi::PgList>().as_ref()) != 1
-        {
-            return -1;
-        }
-        let vu = node_view(
-            pg_list_nth(pv.arg1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast::<sift_abi::PgNode>().as_ref(),
-            false,
-        );
-        vu.attno - 1
-
+    let mut vars: *mut sift_abi::PgList = ptr::null_mut();
+    let ok = sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_vars(ref_raw(ke), 1, 0, &raw mut vars);
+    if !ok || pg_list_len(vars.as_ref()) != 1 {
+        return -1;
+    }
+    let vu = node_view(pg_list_nth(vars.as_ref(), 0).as_ptr().cast::<sift_abi::PgNode>().as_ref(), false);
+    vu.attno - 1
 }
 pub(crate) fn u_pg_kexpr_open(
     cx: &sift_abi::HostMemCtx,
@@ -118,20 +112,20 @@ pub(crate) fn u_pg_kexpr_open(
 ) -> Result<(), SiftError> {
     let cx_p = cx.as_ptr();
     let ke_p: *mut c_void = ref_raw(ke);
-    sift_pg_base::guard::call_host(|err| {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx_p);
-        let mut pv = leaf::preaggregate::AggPgexprVars::new(ke_p.cast());
-        let mut st = pv.call(err);
+    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx_p);
+    let mut vars: *mut sift_abi::PgList = ptr::null_mut();
+    sift_pg_base::pg::pg_try_call(|| {
+        sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_vars(ke_p, 1, 0, &raw mut vars)
+    })?;
+    let res = sift_pg_base::guard::call_host(|err| {
         let mut pin = crate::shared::CSiftAggPgIn { typid: it, scale: 0 };
         let mut op = leaf::custom_scan::AggPgexprOpen::default();
-        if st == SiftStatus::Ok {
-            op.index1 = 1;
-            op.arg0 = cx_p.cast();
-            op.arg2 = ke_p.cast();
-            op.arg3 = pv.arg1.cast();
-            op.arg4 = (&raw mut pin).cast();
-            st = op.call(err);
-        }
+        op.index1 = 1;
+        op.arg0 = cx_p.cast();
+        op.arg2 = ke_p.cast();
+        op.arg3 = vars;
+        op.arg4 = (&raw mut pin).cast();
+        let mut st = op.call(err);
         if st == SiftStatus::Ok {
             let mut et = leaf::primitives::ExprType::new(3, ke_p.cast());
             st = et.call(err);
@@ -158,9 +152,10 @@ pub(crate) fn u_pg_kexpr_open(
                 }
             }
         }
-        drop(_mcxt);
         st
-    })
+    });
+    drop(_mcxt);
+    res
 }
 pub(crate) fn u_pg_pgexpr_derive(
     pg: &mut c_void,
@@ -168,8 +163,14 @@ pub(crate) fn u_pg_pgexpr_derive(
     bs: &CSiftBatchSel,
     out: &mut c_void,
 ) -> Result<(), SiftError> {
-            host_run!(leaf::preaggregate::AggPgexprDerive::new(mut_raw(pg), slice_raw(in_p), ref_raw(bs), mut_raw(out),))
-
+    sift_pg_base::pg::pg_try_call(|| {
+        sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_derive(
+            mut_raw(pg),
+            slice_raw(in_p),
+            ref_raw(bs),
+            mut_raw(out),
+        );
+    })
 }
 pub(crate) fn u_pg_json_exc(
     typid: u32,

@@ -199,16 +199,38 @@ pub(crate) fn sift_f2e_pg_repatch_apply<G>(
     values: &[i64],
     isnull: &[bool],
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggCorrectionView {
-        oid1: rows.len() as u32,
-        index1: m,
-        arg0: crate::common::host_arg(cd),
-        arg1: crate::common::host_arg(o),
-        arg2: core::ptr::from_mut(gran).cast(),
-        ..Default::default()
-    };
-    (a.arg3, a.arg4, a.arg5, a.arg6) =
-        (want.as_ptr().cast_mut(), rows.as_ptr().cast_mut(), values.as_ptr().cast_mut(), isnull.as_ptr().cast_mut());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let rec_o = o.record();
+            let dlen = (*rec_o.gd).data_len as usize;
+            let buf = sift_pg_sys::pg::MemoryContextAllocHuge(sift_pg_base::pg::mcxt_current().cast(), dlen);
+            #[cfg(feature = "testing")]
+            sift_pg_f2_storage::storage::leaf::primitives::LeafAPhaseVisit::new(40).query();
+            sift_pg_col::gran::chunk_api::sift_part_read_granule_into(
+                rec_o.rel.cast(),
+                rec_o.part.cast(),
+                rec_o.g,
+                want.as_ptr(),
+                rec_o.gd.cast(),
+                buf.cast(),
+            );
+            let gv = sift_pg_col::gran::chunk_api::sift_granule_open_part(
+                rec_o.rel.cast(),
+                rec_o.part.cast(),
+                buf.cast(),
+                dlen as u32,
+                rec_o.gd.cast(),
+            );
+            sift_pg_f2_scope::preagg::api::delta_merge::sift_preagg_v2_repatch(
+                core::ptr::from_ref(cd).cast(),
+                core::ptr::from_mut(gran).cast(),
+                (&raw const gv).cast(),
+                m,
+                rows.as_ptr(),
+                values.as_ptr(),
+                isnull.as_ptr(),
+                rows.len() as u16,
+            )
+        })
+    }
 }

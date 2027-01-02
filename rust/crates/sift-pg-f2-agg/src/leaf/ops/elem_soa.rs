@@ -48,9 +48,7 @@ impl GranuleHeader {
                 self.record = op.arg0.cast();
                 self.header = op.arg1;
             }
-            let mut ov = preaggregate::Chunks::new(phys, self.header.cast_mut().cast());
-            pg_try(|eb| ov.call(eb))?;
-            Ok(!ov.flag0)
+            Ok(!super::preagg_direct::chunks_has_overflow(self.header.cast::<sift_abi::PgNode>().as_ref(), phys))
         }
     }
 }
@@ -81,19 +79,31 @@ pub(crate) fn sift_f2e_pg_elem_eval_one(
     ev1: &CSiftVec,
     keep: &mut [u64],
 ) -> Result<(), SiftError> {
-    let mut a = preaggregate::AggElemEval::new(
-        1,
-        ptr::from_mut(eev).cast(),
-        ptr::from_ref(ev1).cast_mut().cast(),
-        keep.as_mut_ptr().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval(
+                sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_mut(eev).cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_ref(ev1).cast_mut().cast()),
+                0,
+                1,
+                None,
+                sift_pg_base::pg::borrow::PgRef::from_raw(keep.as_mut_ptr().cast()),
+            );
+        })
+    }
 }
 pub(crate) fn sift_f2e_pg_group_merge_count<G>(group: &mut G, count: u32) -> Result<(), SiftError> {
-    let mut acc: Acc = Acc::default();
-    acc.n = i64::from(count);
-    let mut a = preaggregate::AggGroupMergeCells::new(ptr::from_mut(group).cast(), (&raw mut acc).cast());
-    pg_try(|eb| unsafe { a.call(eb) })
+    let acc = Acc { n: i64::from(count), ..Acc::default() };
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_exec::abi::entry::sift_agg_group_merge_cells(
+                ptr::from_mut(group).cast(),
+                ptr::null(),
+                &raw const acc,
+                1,
+            );
+        })
+    }
 }
 pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
     rel: *mut HostRel,

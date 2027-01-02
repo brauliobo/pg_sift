@@ -61,13 +61,14 @@ pub(crate) fn sift_f2e_pg_fcols_alloc_init(
         for (k, (ok_slot, flt_expr)) in
             clause_ok.iter_mut().zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(filter_list.cast())).enumerate()
         {
-            let mut ba = preaggregate::AggClauseBind::new(
-                flt_expr.cast(),
-                spec_m.cast(),
-                cl_p.cast::<u8>().add(k * clause_sz).cast(),
-            );
-            pg_try(|eb| ba.call(eb))?;
-            *ok_slot = ba.flag0;
+            *ok_slot = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_plan::plan::s1::exports::sift_agg_clause_bind(
+                    sift_pg_base::pg::mcxt_current().cast(),
+                    flt_expr.cast(),
+                    spec_m.cast(),
+                    cl_p.cast::<u8>().add(k * clause_sz).cast(),
+                )
+            })?;
         }
         Ok(())
     }
@@ -96,17 +97,44 @@ pub(crate) fn sift_f2e_pg_bind_cond_stream<P, B>(
     is_count_star: bool,
     out_agg_bind: &mut B,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::PreaggCondParseExpr::new(
-        fclause,
-        leaf_idx,
-        is_count_star,
-        host_arg(pa),
-        host_arg(o),
-        host_arg(pb),
-        ptr::from_mut(out_agg_bind).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let pa_r = &*ptr::from_ref(pa).cast::<crate::preagg::core::abi::CSiftAggPreagg>();
+            let pb_r = &*pb.as_ptr().cast::<crate::preagg::core::abi::CPartBind>();
+            let rec = o.record();
+            let flt = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_pg_f2_storage::storage::leaf::pg_list_nth(
+                (*pa_r.spec).filter.cast::<sift_abi::PgList>().as_ref(),
+                fclause - 1,
+            ));
+            let mut pr: sift_pg_f2_scope::preagg::cond::SiftPreaggCondPred =
+                sift_pg_base::zero::FromZeros::new_zeroed();
+            let si = if sift_pg_f2_scope::preagg::pdl::preagg::sift_preagg_cond_parse_expr(
+                flt.cast(),
+                rec.schema.cast(),
+                pa_r.first,
+                rec.phys,
+                &raw mut pr,
+            ) {
+                sift_pg_f2_scope::preagg::cond_io::sift_preagg_cond_find_stream(
+                    pb_r.cond_streams.cast(),
+                    pb_r.ncond_streams,
+                    &raw const pr,
+                    leaf_idx,
+                    is_count_star,
+                )
+            } else {
+                -1
+            };
+            if si >= 0 {
+                let mut ab = crate::preagg::core::abi::CPaAggBind::default();
+                ab.src = 6; // ASRC_COND_STREAM
+                ab.idx = si;
+                ab.leaf = leaf_idx;
+                ptr::from_mut(out_agg_bind).cast::<crate::preagg::core::abi::CPaAggBind>().write(ab);
+            }
+            si >= 0
+        })
+    }
 }
 
 pub(crate) fn sift_f2e_pg_residual_part_zone_check(
@@ -273,17 +301,20 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     eval_mask: u64,
     agg_mode: *const u8,
 ) -> Result<(), SiftError> {
-    let mut bs = super::elem_soa::all_rows_sel(n);
-    let mut a = preaggregate::AggGroupUpdateCellsProv::new(
-        eval_mask,
-        g.cast(),
-        (&raw mut bs).cast(),
-        host_arg(keys),
-        host_arg(argvec),
-        host_arg(acc),
-        agg_mode.cast_mut(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })
+    let bs = super::elem_soa::all_rows_sel(n);
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_exec::abi::entry::sift_agg_group_update_cells_prov(
+                g.cast(),
+                &raw const bs,
+                keys.cast(),
+                argvec.cast(),
+                acc,
+                eval_mask,
+                agg_mode,
+            );
+        })
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -298,23 +329,23 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
 ) -> Result<(), SiftError> {
     unsafe {
         if eval_mask == 0 {
-            let mut a = preaggregate::AggGroupMergeDist::new(agg, u32::from(n), g.cast(), host_arg(keys), v.cast());
-            return pg_try(|eb| a.call(eb));
+            return sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_exec::abi::entry::sift_agg_group_merge_dist(g.cast(), agg, keys.cast(), v.cast(), n);
+            });
         }
-        let mut bs = super::elem_soa::all_rows_sel(n);
-        {
-            *argvec.add(agg as usize) = v;
-            let mut a = preaggregate::AggGroupUpdateDistCellsProv::new(
-                agg,
-                eval_mask,
+        let bs = super::elem_soa::all_rows_sel(n);
+        *argvec.add(agg as usize) = v;
+        let res = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_exec::abi::entry::sift_agg_group_update_dist_cells_prov(
                 g.cast(),
-                (&raw mut bs).cast(),
-                host_arg(keys),
+                agg,
+                &raw const bs,
+                keys.cast(),
                 argvec.cast(),
+                eval_mask,
             );
-            let res = pg_try(|eb| a.call(eb));
-            *argvec.add(agg as usize) = ptr::null_mut();
-            res
-        }
+        });
+        *argvec.add(agg as usize) = ptr::null_mut();
+        res
     }
 }

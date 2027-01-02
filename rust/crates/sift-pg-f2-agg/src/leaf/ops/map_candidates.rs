@@ -57,25 +57,28 @@ pub(crate) fn sift_pg_map_live_subtract<R, D, A, I, G>(
     inputs: Option<&I>,
     gran: &mut G,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggPreaggReadsForAggs {
-        index1: naggs,
-        index2: nn_meas,
-        value0: bloom,
-        flag0: has_bcol,
-        flag1: has_dist,
-        flag2: is_per_fact,
-        arg0: ptr::from_ref(st).cast_mut().cast(),
-        arg1: rec.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut()).cast(),
-        arg2: ptr::from_ref(o.record()).cast_mut().cast(),
-        arg3: ptr::from_ref(cd).cast_mut().cast(),
-        arg4: dict.map_or(ptr::null_mut(), |d| ptr::from_ref(d).cast_mut()).cast(),
-        arg5: ptr::from_ref(aggs).cast_mut().cast(),
-        arg6: meas.as_ptr().cast_mut().cast(),
-        arg7: inputs.map_or(ptr::null_mut(), |i| ptr::from_ref(i).cast_mut()).cast(),
-        arg8: ptr::from_mut(gran).cast(),
-    };
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        let aggs_sl = sift_pg_base::guard::opt_slice(
+            ptr::from_ref(aggs).cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall>(),
+            naggs.max(0) as usize,
+        );
+        let rd = super::preagg_direct::reads_for_aggs(cd, aggs_sl, meas, nn_meas, has_bcol, has_dist, is_per_fact);
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::preagg::live::elem::sift_preagg_elem_live_subtract(
+                ptr::from_ref(st).cast_mut().as_mut(),
+                rec.and_then(|r| {
+                    ptr::from_ref(r).cast::<sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord>().as_ref()
+                }),
+                o,
+                Some(cd),
+                dict.map_or(ptr::null(), ptr::from_ref).cast(),
+                Some(&*(&raw const rd).cast()),
+                bloom,
+                inputs.and_then(|i| ptr::from_ref(i).cast::<sift_abi::PgBitmapset>().as_ref()),
+                ptr::from_mut(gran).cast::<sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran>().as_mut(),
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_pull_quals_attnos(
     index: &HostRel,
@@ -154,9 +157,10 @@ pub(crate) fn sift_pg_map_filter_inputs_bms<S>(
             pg_bms_free(rel.cast());
             Ok(ptr::from_ref(stored_inputs))
         } else {
-            let mut bl = preaggregate::PreaggInputsAttBloom::new(rel.cast(), store_m.cast());
-            pg_try(|eb| bl.call(eb))?;
-            *bloom_out = bl.value0;
+            *bloom_out = super::preagg_direct::inputs_att_bloom(
+                rel.cast::<sift_abi::PgBitmapset>().as_ref(),
+                &*store_m.cast::<sift_pg_table::types::CSiftF2Store>(),
+            );
             Ok(rel.cast())
         }
     }
@@ -363,7 +367,7 @@ pub(crate) fn sift_pg_map_filter_eq_str<'a>(
     want_leaf: c_int,
 ) -> Result<Option<&'a [u8]>, SiftError> {
     unsafe {
-        let Some(pi) = sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
+        let Some(pi) = super::preagg_direct::pg_bind_single_pred(
             &*ptr::from_ref(spec_v).cast::<sift_abi::handles::SiftAggSpec>(),
             f,
         )?
@@ -395,12 +399,19 @@ pub(crate) fn sift_pg_map_where_eq_str<'a>(
     col: c_int,
 ) -> Result<Option<&'a [u8]>, SiftError> {
     unsafe {
-        let mut a = preaggregate::AggElemEvalWhereEqStr::new(
-            col,
-            eev.map_or(ptr::null_mut(), |e| ptr::from_ref(e).cast_mut()).cast(),
-        );
-        pg_try(|eb| a.call(eb))?;
-        Ok(a.flag0.then(|| opt_slice(a.arg1.cast_const().cast(), a.oid1 as usize)))
+        let mut ptr_out: *const core::ffi::c_char = ptr::null();
+        let mut len_out: u32 = 0;
+        let ok = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_where_eq_str(
+                sift_pg_base::pg::borrow::PgRef::from_raw(
+                    eev.map_or(ptr::null_mut(), |e| ptr::from_ref(e).cast_mut()).cast(),
+                ),
+                col,
+                Some(&mut ptr_out),
+                Some(&mut len_out),
+            )
+        })?;
+        Ok(ok.then(|| opt_slice(ptr_out.cast(), len_out as usize)))
     }
 }
 pub(crate) fn sift_pg_map_bind_filter_clause<C>(
@@ -412,13 +423,16 @@ pub(crate) fn sift_pg_map_bind_filter_clause<C>(
     unsafe {
         let mut a9 = preaggregate::AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec_m.cast());
         pg_try(|eb| a9.call(eb))?;
-        let mut ba = preaggregate::AggClauseBind::new(
-            pg_list_nth(a9.arg1.cast::<PgList>().as_ref(), f).as_ptr().cast(),
-            spec_m.cast(),
-            ptr::from_mut(cl_out).cast(),
-        );
-        pg_try(|eb| ba.call(eb))?;
-        if !ba.flag0 {
+        let expr = pg_list_nth(a9.arg1.cast::<PgList>().as_ref(), f).as_ptr();
+        let ok = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_plan::plan::s1::exports::sift_agg_clause_bind(
+                sift_pg_base::pg::mcxt_current().cast(),
+                expr.cast(),
+                spec_m.cast(),
+                ptr::from_mut(cl_out).cast(),
+            )
+        })?;
+        if !ok {
             let mut inv = primitives::SiftInvariant::default();
             inv.arg0 = c"FILTER clause of aggregate scan is not compiled".as_ptr().cast_mut().cast();
             pg_try(|eb| inv.call(eb))?;
@@ -465,26 +479,44 @@ pub(crate) fn sift_pg_map_probe_preagg_index<S, L>(
             pg_try(|eb| ri.call(eb))?;
             let indpred = ri.arg1;
             *has_pred_out = ri.flag0;
-            let mut pb = preaggregate::DerivedPlanBaseOid::new(5, oid, heap_v.as_ptr().cast());
             let fq_m = fq.map_or(ptr::null_mut(), |q| ptr::from_ref(q).cast_mut());
             let mut imp = primitives::PredicateImpliedBy { arg0: indpred, arg1: fq_m.cast(), ..Default::default() };
             let dkind = crate::preagg::core::host::sift_derived_kind(rm.oid1);
             let mut pred_ok = rm.flag2 && dkind == SIFT_AM_PREAGG as u32;
             if pred_ok {
-                pg_try(|eb| pb.call(eb))?;
-                pred_ok = pb.oid0 == base_oid;
+                let p_oid = sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_f2_scope::preagg::pdl::derived_bind::sift_derived_plan_base_oid(heap_v, oid)
+                })?;
+                pred_ok = p_oid == base_oid;
             }
             if pred_ok {
                 pg_try(|eb| imp.call(eb))?;
                 pred_ok = imp.flag0;
             }
             if pred_ok {
-                let mut pr =
-                    preaggregate::DerivedBound::new(5, heap_v.as_ptr().cast(), derived.cast(), base_v.as_ptr().cast());
-                pg_try(|eb| pr.call(eb))?;
-                *gran_out = pr.oid0;
-                if !pr.arg0.is_null() {
-                    let sp = &*pr.arg0.cast::<CSiftPreaggIndexSpec>();
+                let (gran, spec_ptr) = sift_pg_base::pg::pg_try_call(|| {
+                    let derived_rel = &*derived.cast::<HostRel>();
+                    let bd = sift_pg_f2_scope::preagg::pdl::derived_bind::sift_derived_bound(
+                        heap_v,
+                        derived_rel,
+                        Some(base_v),
+                    );
+                    let gran = sift_pg_f2_scope::preagg::pdl::preagg::sift_preagg_index_granularity(derived_rel) as u32;
+                    let sp = if !bd.rel.is_null() {
+                        sift_pg_f2_scope::preagg::pdl::preagg_spec::validate::sift_preagg_index_prepare(
+                            heap_v,
+                            derived_rel,
+                            &bd,
+                            false,
+                        )
+                    } else {
+                        ptr::null()
+                    };
+                    (gran, sp)
+                })?;
+                *gran_out = gran;
+                if !spec_ptr.is_null() {
+                    let sp = &*spec_ptr.cast::<CSiftPreaggIndexSpec>();
                     ok = true;
                     *gl_out = sp.group_leaf;
                     let lo = &mut *ptr::from_mut(layout_out).cast::<CSiftPreaggBindLayout>();
@@ -525,16 +557,16 @@ pub(crate) fn sift_pg_map_stored_candidates(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let cap = out.len() as c_int;
-        let mut a = preaggregate::PreaggStoredCandidates::new(
-            preferred,
-            heap.as_ptr().cast(),
-            veto.map_or(ptr::null_mut(), |v| ptr::from_ref(v).cast_mut()).cast(),
-        );
-        pg_try(|eb| a.call(eb))?;
-        if a.arg0.is_null() {
+        let oids = sift_pg_base::pg::pg_try_call(|| {
+            crate::preagg::core::source::sift_preagg_stored_candidates(
+                heap.as_ptr(),
+                preferred,
+                veto.map_or(ptr::null_mut(), |v| ptr::from_ref(v).cast_mut()),
+            )
+        })?;
+        if oids.is_null() {
             return Ok(0);
         }
-        let oids = a.arg0;
         let len = pg_list_len(oids.cast::<PgList>().as_ref());
         let n = len.min(cap).max(0);
         for (i, slot) in out[..n as usize].iter_mut().enumerate() {
@@ -551,14 +583,37 @@ pub(crate) fn sift_pg_map_two_finish_dead_lookup<U, S, X>(
     key_lookup_dims: u32,
     ext: &mut X,
 ) -> Result<(), SiftError> {
-    let mut a = preaggregate::AggScanSrcMake::new(
-        key_lookup_dims,
-        dead_left,
-        ptr::from_mut(u).cast(),
-        ptr::from_ref(spec).cast_mut().cast(),
-        ptr::from_mut(ext).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let ur = &*ptr::from_ref(u).cast::<sift_pg_f2_scope::scope::unnest::run::abi::CUnRun>();
+            let host_oid = sift_pg_base::pg::RelFields::oid(&*ur.host);
+            let ops = sift_pg_agg_exec::host::sift_store_ops_require(host_oid, ur.table);
+            let mut fact = sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc::default();
+            fact.spec = ptr::from_ref(spec).cast();
+            fact.heap = ur.vet.heap.cast();
+            fact.index = if ur.table { ptr::null_mut() } else { ur.host };
+            fact.ops = ops.cast();
+            let ext_p = ptr::from_mut(ext).cast::<crate::two::core::abi::CSiftTwoExtPlan>();
+            sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_agg_two_classify_mapping_dim(
+                ext_p.cast::<sift_pg_agg_plan::plan::abi::unnest::CSiftTwoExtPlan>().as_mut(),
+                key_lookup_dims,
+            );
+            let star_ref = ur.star.cast::<sift_pg_agg_plan::plan::star::run::CSiftAggStarRun>().as_ref();
+            (*ext_p).dead_lookup.dim_states =
+                sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_states(star_ref).cast();
+            sift_pg_agg_plan::plan::unnest::cells::two_bind::sift_two_bind_dead_lookup_plan(
+                (&raw const (*ur.x).dim[dead_left as usize]).cast::<sift_pg_agg_abi::agg::CSiftAggXDim>().as_ref(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(
+                    sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_ps(star_ref, dead_left).cast(),
+                ),
+                sift_pg_base::pg::borrow::PgRef::from_raw((&raw const fact).cast_mut().cast()),
+                (&raw mut (*ext_p).dead_lookup)
+                    .cast::<sift_pg_agg_plan::plan::abi::unnest::CSiftTwoDeadLookup>()
+                    .as_mut(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(sift_pg_base::pg::mcxt_current()),
+            );
+        })
+    }
 }
 pub(crate) fn sift_pg_map_pull_only_granule<U>(
     u: &mut U,
@@ -573,7 +628,5 @@ pub(crate) fn sift_pg_map_pull_only_granule<U>(
     pg_try(|eb| unsafe { a.call(eb) })
 }
 pub(crate) fn sift_pg_map_inline_ok(o: &GranuleOffer<'_>) -> bool {
-    let o_m = core::ptr::from_ref(o.record()).cast_mut();
-    let a = unsafe { preaggregate::F2Rel::new(o_m.cast()).query() };
-    a.flag0
+    super::preagg_direct::f2_rel_inline_ok(o)
 }

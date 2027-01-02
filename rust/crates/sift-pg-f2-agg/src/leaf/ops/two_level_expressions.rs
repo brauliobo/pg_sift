@@ -270,15 +270,17 @@ pub(crate) unsafe fn sift_f2pg_two_open_eev(
     unsafe {
         let mut cc = primitives::ListConcatCopy::new(kept.cast(), mapped.cast());
         pg_try(|eb| cc.call(eb))?;
-        let res = if cc.arg0.is_null() {
+        let res: *mut sift_abi::handles::SiftAggElemEval = if cc.arg0.is_null() {
             ptr::null_mut()
         } else {
-            let mut eo = preaggregate::AggElemEvalOpen::new(cc.arg0);
-            pg_try(|eb| eo.call(eb))?;
-            eo.arg0
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_open(
+                    sift_pg_base::pg::mcxt_current(),
+                    cc.arg0.cast(),
+                )
+            })?
         };
-        *cols_out =
-            super::two_level_storage::sift_f2pg_two_eev_cols(res.cast::<sift_abi::handles::SiftAggElemEval>().as_mut());
+        *cols_out = super::two_level_storage::sift_f2pg_two_eev_cols(res.as_mut());
         Ok(res.cast())
     }
 }
@@ -332,12 +334,13 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
             if ex.flag0 && (ps.is_null() || two_ext.jexpr_cache.is_null()) {
                 return Ok(false);
             }
-            let mut pv = preaggregate::AggPgexprVars::new(expr.cast());
-            pg_try(|eb| pv.call(eb))?;
-            if !pv.flag0 || pv.arg1.is_null() {
+            let mut vars: *mut sift_abi::PgList = ptr::null_mut();
+            let ok = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_vars(expr.cast(), 1, 0, &raw mut vars)
+            })?;
+            if !ok || vars.is_null() {
                 return Ok(false);
             }
-            let vars = pv.arg1;
             *vars_out = vars.cast();
             let vars_iter = list_iter_ptr::<c_void>(vars.cast());
             let n = vars_iter.len() as c_int;
@@ -436,25 +439,31 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
             return Ok(p);
         }
         let drv = &ispec.derive[idx as usize];
-        let (spec_m, drv_m, it_m) = (cr.inner_spec.cast_mut(), ptr::from_ref(drv).cast_mut(), it.cast_mut());
-        let mut of = preaggregate::AggPgexprOf::new(spec_m.cast(), drv_m.cast(), it_m.cast(), pin_m.cast());
-        pg_try(|eb| of.call(eb))?;
+        let of_ptr = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_of(
+                sift_pg_base::pg::mcxt_current().cast(),
+                cr.inner_spec.cast(),
+                ptr::from_ref(drv).cast(),
+                it.cast(),
+                pin_m.cast(),
+            )
+        })?;
         let aux = drv.aux as usize;
         if !ispec.exec.is_null() {
             let items = ptr::read_unaligned(ispec.exec.cast::<*mut *mut c_void>().add(3));
             if !items.is_null() && (!opt_slice(items, aux + 1)[aux].is_null()) {
-                let mut rc = custom_scan::AggPgexprResetCache::new(of.arg0.cast());
+                let mut rc = custom_scan::AggPgexprResetCache::new(of_ptr.cast());
                 pg_try(|eb| rc.call(eb))?;
             }
         }
-        Ok(of.arg0)
+        Ok(of_ptr.cast())
     }
 }
 pub(crate) fn sift_f2pg_two_bind_filter_clause(ctx: &mut CTwoPreaggCtx, j: c_int) -> Result<bool, SiftError> {
     unsafe {
         let cr = &mut *ctx;
         let fc = (&*cr.ext).agg_fclause[j as usize];
-        let Some(pi) = (sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
+        let Some(pi) = (super::preagg_direct::pg_bind_single_pred(
             &*cr.inner_spec.cast::<sift_abi::handles::SiftAggSpec>(),
             fc - 1,
         ))?

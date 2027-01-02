@@ -359,3 +359,18 @@ void sift_shim_ts_cache_ids(int out[5])
 	out[3] = TSPARSEROID;
 	out[4] = NAMESPACEOID;
 }
+
+uint32 sift_gpu_pg_cursor(const EState *es, int eflags)
+{
+	bool pv = PortalIsValid(ActivePortal);
+	const int rescannable = EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK;
+	return ((eflags & rescannable) != 0 ? 1U : 0U) |
+		   (es && (es->es_top_eflags & rescannable) != 0 ? 2U : 0U) | (pv ? 4U : 0U) |
+		   (pv && (!es || (ActivePortal->queryDesc && ActivePortal->queryDesc->estate == es)) ? 8U : 0U) |
+		   (pv && ActivePortal->commandTag == CMDTAG_DECLARE_CURSOR ? 16U : 0U) |
+		   (pv && ActivePortal->name && ActivePortal->name[0] ? 32U : 0U) |
+		   (pv && (ActivePortal->cursorOptions &
+				   (CURSOR_OPT_SCROLL | CURSOR_OPT_HOLD | CURSOR_OPT_FAST_PLAN | CURSOR_OPT_BINARY))
+				? 64U
+				: 0U);
+}

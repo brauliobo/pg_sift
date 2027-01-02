@@ -119,39 +119,10 @@ pub mod primitives;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::borrow::PgRefOpt as _;
 #[inline]
 pub fn pg_slot_getattr(slot: &sift_abi::HostSlot, att: i32, err: &mut SiftErrBuf) -> (SiftStatus, u64, bool) {
     let (status, result) = unsafe { custom_scan::SlotGetattr::new(att, slot.as_ptr().cast()).with_status(err) };
     (status, result.value0, result.flag0)
-}
-pub fn pg_bind_single_pred(
-    spec: &sift_abi::handles::SiftAggSpec,
-    fidx: c_int,
-) -> Result<Option<preaggregate::Kind>, sift_host::SiftError> {
-    unsafe {
-        use preaggregate::{AggClauseBind, AggSpecNvec, Kind};
-        let mut eb = SiftErrBuf::default();
-        let (st, info) = AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec.as_ptr()).with_status(&mut eb);
-        if st != SiftStatus::Ok {
-            return Err(crate::storage::common::err_from_buf(st, &eb));
-        }
-        let mut clause = vec![0u8; info.value0 as usize];
-        let expr = pg_list_nth(info.arg1.cast::<sift_abi::PgList>().as_ref(), fidx).as_ptr();
-        let (st, bound) =
-            AggClauseBind::new(expr.cast(), spec.as_ptr(), clause.as_mut_ptr().cast()).with_status(&mut eb);
-        if st != SiftStatus::Ok {
-            return Err(crate::storage::common::err_from_buf(st, &eb));
-        }
-        if !bound.flag0 {
-            return Ok(None);
-        }
-        let (st, predicate) = Kind::new(1, 2, 0, 0, clause.as_mut_ptr().cast()).with_status(&mut eb);
-        if st != SiftStatus::Ok {
-            return Err(crate::storage::common::err_from_buf(st, &eb));
-        }
-        Ok((predicate.index0 == 1).then_some(predicate))
-    }
 }
 pub use sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx as pg_chunk_cx;
 pub use sift_pg_base::pg::{mcxt_current as pg_mcxt_current, mcxt_switch as pg_mcxt_switch};

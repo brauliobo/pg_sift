@@ -307,8 +307,15 @@ impl<'p> Query<'p> {
             let mut bound = vec![0u64; (filters.value0 as usize).div_ceil(size_of::<u64>())];
             let bound = bound.as_mut_ptr().cast::<c_void>();
             let clause = list_nth(filters.arg1.cast_const().as_ref(), i - 1);
-            let bind = leaf::preaggregate::AggClauseBind::new(clause.as_ptr().cast(), spec.cast(), bound.cast());
-            if !call_host_init(bind, |r, err| r.call(err))?.flag0 {
+            let ok = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_plan::plan::s1::exports::sift_agg_clause_bind(
+                    sift_pg_base::pg::mcxt_current().cast(),
+                    clause.as_ptr().cast(),
+                    spec.cast(),
+                    bound,
+                )
+            })?;
+            if !ok {
                 return Ok(None);
             }
             let kind =

@@ -89,13 +89,15 @@ pub(crate) fn pp_preagg_rows_known(
     vis: Option<&mut sift_abi::handles::AggVisMap>,
     offer: &sift_pg_f2_storage::host::GranuleOffer<'_>,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggPreaggRowsKnown::new(
-        vet.map_or(ptr::null_mut(), ptr::from_mut).cast(),
-        vis.map_or(ptr::null_mut(), ptr::from_mut).cast(),
-        host_arg(offer.record()),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::source::totals::sift_agg_preagg_rows_known(
+                vet.map_or(ptr::null(), |v| ptr::from_ref(v)),
+                vis.map_or(ptr::null_mut(), |v| ptr::from_mut(v)),
+                ptr::from_ref(offer.record()),
+            )
+        })
+    }
 }
 
 pub(crate) fn pp_serializable_conflict_out_needed(
@@ -288,9 +290,13 @@ pub(crate) fn pp_agg_qual_plan_optional<A, B, C, D>(
 }
 
 pub(crate) fn pp_agg_pgexpr_vars<E>(expr: &E) -> Result<(bool, *mut c_void), SiftError> {
-    let mut r = preaggregate::AggPgexprVars::new(host_arg(expr));
-    pg_try(|eb| unsafe { r.call(eb) })?;
-    Ok((r.flag0, r.arg1.cast()))
+    let mut vars: *mut sift_abi::PgList = ptr::null_mut();
+    let ok = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_vars(ptr::from_ref(expr).cast(), 1, 0, &raw mut vars)
+        })?
+    };
+    Ok((ok, vars.cast()))
 }
 
 pub(crate) fn pp_preagg_cost_synopsis_read_meta<B, D>(a0: &HostRel, b0: &mut B, d0: &mut D) -> Result<bool, SiftError> {
@@ -479,9 +485,7 @@ pub(crate) fn pp_derived_identity<B, H>(b_io: &mut B, index: &HostRel, hdr_out: 
 }
 
 pub(crate) fn pp_derived_plan_base_oid(heap: &HostRel, oid: u32) -> Result<u32, SiftError> {
-    let mut a = preaggregate::DerivedPlanBaseOid::new(5, oid, heap.as_ptr().cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.oid0)
+    sift_pg_base::pg::pg_try_call(|| sift_pg_f2_scope::preagg::pdl::derived_bind::sift_derived_plan_base_oid(heap, oid))
 }
 
 pub(crate) fn pp_preagg_index_granularity(index: &HostRel) -> Result<u32, SiftError> {

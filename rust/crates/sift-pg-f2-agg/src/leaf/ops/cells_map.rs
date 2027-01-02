@@ -14,7 +14,7 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::leaf::primitives;
 use sift_pg_f2_storage::storage::leaf::{pg_chunk_cx, pg_mcxt_alloc, pg_pfree};
 pub(crate) fn sift_f2e_pg_cells_f64_sum_acc(hi: f64, lo: f64, n: i64, out: &mut Acc) {
-    unsafe { preaggregate::GroupAccOfF64Sum::new(hi, lo, n, ptr::from_mut(out).cast()).query() };
+    *out = super::preagg_direct::group_acc_of_f64_sum(hi, lo, n);
 }
 pub(crate) fn sift_f2e_pg_cells_agg_info(pa: &SiftAggPreagg, pb: &HostPreaggBlock, j: c_int, out: &mut CCellsAggInfo) {
     let a = unsafe { preaggregate::AggClass::new(3, j, pa.as_ptr().cast(), pb.as_ptr().cast()).query() };
@@ -36,15 +36,31 @@ pub(crate) fn sift_f2e_pg_cells_line_acc(
     out: &mut Acc,
 ) -> bool {
     unsafe {
-        preaggregate::AggLinearFits::new(
-            j,
-            pb.as_ptr().cast(),
-            ptr::from_ref(pm).cast_mut().cast(),
-            ptr::from_mut(out).cast(),
-        )
-        .query()
+        let pb = &*pb.as_ptr().cast::<crate::preagg::core::abi::CPartBind>();
+        out.n = pm.count_nonnull as i64;
+        if pm.count_nonnull == 0 {
+            return true;
+        }
+        let lin = &(*pb.agg.add(j as usize)).lin;
+        let i_u = pm.u.i;
+        if !sift_pg_agg_exec::group::cube_approx::sift_agg_linear_fits(ptr::from_ref(lin).cast(), i_u.min_i, i_u.max_i)
+        {
+            return false;
+        }
+        let mut sum = sift_pg_agg_exec::abi::vec::CSiftI128 { lo: 0, hi: 0 };
+        let raw_sum = sift_pg_agg_exec::abi::vec::CSiftI128 { lo: i_u.sum_lo as u64, hi: i_u.sum_hi };
+        if !sift_pg_agg_exec::group::cube_approx::sift_agg_linear_sum(
+            ptr::from_ref(lin).cast(),
+            raw_sum,
+            pm.count_nonnull as i64,
+            &raw mut sum,
+        ) {
+            return false;
+        }
+        out.v0 = sum.lo;
+        out.v1 = sum.hi;
+        true
     }
-    .flag0
 }
 pub(crate) fn sift_f2e_pg_cells_cond_lookup(
     pb: &HostPreaggBlock,
@@ -54,20 +70,23 @@ pub(crate) fn sift_f2e_pg_cells_cond_lookup(
     rc: &mut u64,
     meas: &mut CSiftPreaggMeasure,
 ) -> bool {
-    let a = unsafe {
-        preaggregate::PreaggCondLookup::new(
+    unsafe {
+        let pb = &*pb.as_ptr().cast::<crate::preagg::core::abi::CPartBind>();
+        let hit = sift_pg_f2_scope::preagg::cond_io::sift_preagg_cond_lookup(
+            pb.cond.cast(),
+            pb.cube as u16,
             granule,
             cell_idx,
-            u32::from(sidx),
-            pb.as_ptr().cast(),
-            ptr::from_mut(meas).cast(),
-        )
-        .query()
-    };
-    if a.flag0 {
-        *rc = a.value0;
+            sidx,
+        );
+        if let Some(entry) = hit.as_ref() {
+            *rc = entry.row_count;
+            *meas = ptr::read((&raw const entry.meas).cast::<CSiftPreaggMeasure>());
+            true
+        } else {
+            false
+        }
     }
-    a.flag0
 }
 pub(crate) fn sift_f2e_pg_cells_kb_bin_key(
     pa: &SiftAggPreagg,
@@ -122,15 +141,15 @@ pub(crate) fn sift_f2e_pg_cells_scope_mult_scale<G>(
     grp: &G,
     mult_out: &mut u32,
 ) -> bool {
-    let a = unsafe {
-        preaggregate::AggPreaggScopeCellMult::new(
-            pb.as_ptr().cast(),
-            ptr::from_ref(cd).cast_mut().cast(),
-            ptr::from_ref(grp).cast_mut().cast(),
-        )
-        .query()
-    };
-    *mult_out = a.value0 as u32;
+    unsafe {
+        let pb = &*pb.as_ptr().cast::<crate::preagg::core::abi::CPartBind>();
+        *mult_out = crate::preagg::scope::sift_agg_preagg_scope_cell_mult(
+            &pb.scope,
+            cd,
+            pb.dict.as_ptr(),
+            &*ptr::from_ref(grp).cast::<crate::preagg::scope::CSiftPreaggGroupHdr>(),
+        );
+    }
     true
 }
 pub(crate) fn sift_f2e_pg_cells_scope_scale(
@@ -140,15 +159,15 @@ pub(crate) fn sift_f2e_pg_cells_scope_scale(
     mult: u32,
 ) -> bool {
     unsafe {
-        preaggregate::AggPreaggScopeScaleCell::new(
+        let pb = &*pb.as_ptr().cast::<crate::preagg::core::abi::CPartBind>();
+        let pa = &*pa.as_ptr().cast::<crate::preagg::core::abi::CSiftAggPreagg>();
+        crate::preagg::scope::sift_agg_preagg_scope_scale_cell(
+            Some(&pb.scope),
+            &*ptr::from_ref(super::preagg_direct::agg_preagg_spec(pa)).cast(),
+            acc,
             mult,
-            pb.as_ptr().cast(),
-            pa.as_ptr().cast(),
-            ptr::from_mut(acc).cast(),
         )
-        .query()
     }
-    .flag0
 }
 pub(crate) fn sift_f2e_pg_cells_star_open(
     pa: &SiftAggPreagg,
@@ -163,16 +182,15 @@ pub(crate) fn sift_f2e_pg_cells_star_open(
         if star.is_null() {
             return false;
         }
-        let op = preaggregate::AggStarOnePass::new(star).query();
-        if !op.flag0 {
+        if !sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_one_pass(star.cast()) {
             return false;
         }
         for (d, slot) in dims_out[..nd.max(0) as usize].iter_mut().enumerate() {
-            let dt = preaggregate::AggStarDimTry::new(d as c_int, star.cast()).query();
-            if dt.arg0.is_null() {
+            let dt = sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_try(star.cast(), d as c_int);
+            if dt.is_null() {
                 return false;
             }
-            *slot = dt.arg0;
+            *slot = dt.cast();
         }
         true
     }
@@ -203,17 +221,32 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_expand_all(
     cb: unsafe extern "C" fn(*mut c_void, u32, *const u16, *const u32),
     cb_arg: *mut c_void,
 ) {
-    let (dim_m, act_m, kv_m) = (dim.cast_mut(), active.cast_mut(), kvecs.cast_mut());
-    let _a = unsafe {
-        preaggregate::StarCursorInit::new(
-            u32::from(n),
-            nkeys,
-            dim_m.cast(),
-            act_m.cast(),
-            kv_m.cast(),
-            core::ptr::with_exposed_provenance_mut(cb as usize),
-            cb_arg,
-        )
-        .query()
-    };
+    unsafe {
+        let mut pr: sift_pg_agg_plan::plan::abi::star::CSiftStarProbe = sift_pg_base::zero::FromZeros::new_zeroed();
+        pr.n = n;
+        pr.active = active;
+        for k in 0..(nkeys.max(0) as usize) {
+            pr.key[k] = kvecs.add(k).cast();
+        }
+        let mut cur: sift_pg_agg_plan::plan::abi::star::CSiftStarCursor = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut fi = [0u16; sift_abi::agg::SIFT_VEC_LEN];
+        let mut mr = [0u32; sift_abi::agg::SIFT_VEC_LEN];
+        sift_pg_agg_plan::plan::star::probe_batch::sift_star_cursor_init(dim.cast(), &raw mut cur);
+        loop {
+            let nm = sift_pg_agg_plan::plan::star::probe_batch::sift_star_expand(
+                dim.cast(),
+                &raw const pr,
+                ptr::null(),
+                &raw mut cur,
+                fi.as_mut_ptr(),
+                mr.as_mut_ptr(),
+                sift_abi::agg::SIFT_VEC_LEN as u32,
+            );
+            if nm == 0 {
+                break;
+            }
+            cb(cb_arg, nm, fi.as_ptr(), mr.as_ptr());
+        }
+        sift_pg_agg_plan::plan::star::probe_batch::sift_star_cursor_free(&raw mut cur);
+    }
 }

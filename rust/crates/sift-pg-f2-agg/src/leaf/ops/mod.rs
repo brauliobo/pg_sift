@@ -3,6 +3,7 @@ pub(crate) mod cost_unit;
 pub(crate) mod elem_soa;
 pub(crate) mod flt_cells;
 pub mod map_context;
+pub(crate) mod preagg_direct;
 pub(crate) mod preagg_metadata;
 pub(crate) mod preagg_planning;
 pub(crate) mod projection_sort;

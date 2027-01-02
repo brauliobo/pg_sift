@@ -5,6 +5,7 @@ use sift_abi::{HostRel, PgBitmapset, PgList};
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::shared::CSiftPreaggStored;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -37,8 +38,9 @@ pub(crate) fn sift_pg_map_index_has_pred(idx: &HostRel) -> bool {
     unsafe { primitives::Catalog::new(idx.as_ptr().cast()).query() }.flag0
 }
 pub(crate) fn sift_pg_map_sink_is_scope<S>(sink: Option<&S>) -> bool {
-    unsafe { preaggregate::Value::new(sink.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut()).cast()).query() }
-        .flag0
+    sink.is_some_and(|s| {
+        ptr::from_ref(s).cast::<u8>() == (sift_pg_f2_scope::scope::unnest::run::sift_f2_unnest_scope_sink as *const u8)
+    })
 }
 pub(crate) fn sift_pg_map_float_overflow() -> Result<(), SiftError> {
     let mut a = primitives::FloatOverflowError::default();
@@ -50,38 +52,42 @@ pub(crate) fn sift_pg_map_note_elem_hit(
     cube: c_int,
     stats: Option<&mut sift_abi::handles::SiftAggScanStats>,
 ) {
-    let stats_p = stats.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        preaggregate::PreaggNoteElemHit::new(
+        super::preagg_direct::note_elem_hit(
+            ptr::from_ref(s).cast_mut().as_mut(),
+            o,
             cube,
-            ptr::from_ref(s).cast_mut().cast(),
-            ptr::from_ref(o.record()).cast_mut().cast(),
-            stats_p.cast(),
-        )
-        .query()
-    };
+            stats.and_then(|st| {
+                ptr::from_mut(st)
+                    .cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats>()
+                    .as_mut()
+            }),
+        );
+    }
 }
 pub(crate) fn sift_pg_map_cell_count_get<C, T>(c: &C, k: c_int, slot: u32, out: &mut T) -> bool {
     unsafe {
-        preaggregate::PreaggCellCountsGet::new(slot, k, ptr::from_ref(c).cast_mut().cast(), ptr::from_mut(out).cast())
-            .query()
+        let hdr = &*ptr::from_ref(c).cast::<sift_f2_preagg::meta_abi_types::SiftPreaggCellCountsHdr>();
+        if k < 0 || (k as u32) >= u32::from(hdr.ncubes) || slot >= hdr.ngranules {
+            return false;
+        }
+        let entries = ptr::from_ref(c)
+            .cast::<u8>()
+            .add(core::mem::size_of::<sift_f2_preagg::meta_abi_types::SiftPreaggCellCountsHdr>())
+            .cast::<sift_f2_preagg::meta_abi_types::SiftPreaggGranCount>();
+        let idx = (k as u64) * u64::from(hdr.ngranules) + u64::from(slot);
+        ptr::from_mut(out)
+            .cast::<sift_f2_preagg::meta_abi_types::SiftPreaggGranCount>()
+            .write(*entries.add(idx as usize));
+        true
     }
-    .flag0
 }
 pub(crate) fn sift_pg_map_record_covers_offer(
     st: &CSiftPreaggStored,
     rec: &SiftDerivedRecord,
     o: &GranuleOffer<'_>,
 ) -> bool {
-    unsafe {
-        preaggregate::PreaggRecordCoversOffer::new(
-            ptr::from_ref(st).cast_mut().cast(),
-            ptr::from_ref(rec).cast_mut().cast(),
-            ptr::from_ref(o.record()).cast_mut().cast(),
-        )
-        .query()
-    }
-    .flag0
+    super::preagg_direct::record_covers_offer(st, rec, o)
 }
 pub(crate) fn sift_pg_map_part_cube_stats<C, O>(cubes: &C, k: c_int, out: &mut O) {
     unsafe {
@@ -96,17 +102,28 @@ pub(crate) fn sift_pg_map_elem_eval(
     n: u32,
     keep: &mut [u64],
 ) -> Result<(), SiftError> {
-    let mut a = preaggregate::AggElemEval::new(
-        n,
-        ptr::from_mut(eev).cast(),
-        ptr::from_ref(ev).cast_mut().cast(),
-        keep.as_mut_ptr().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval(
+                sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_mut(eev).cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_ref(ev).cast_mut().cast()),
+                0,
+                n,
+                None,
+                sift_pg_base::pg::borrow::PgRef::from_raw(keep.as_mut_ptr().cast()),
+            );
+        })
+    }
 }
 pub(crate) fn sift_pg_map_un_emit_derive_all<E>(em: &E, n: u32) -> Result<(), SiftError> {
-    let mut a = preaggregate::UnEmitDerivePairs::new(n, ptr::from_ref(em).cast_mut().cast());
-    pg_try(|eb| unsafe { a.call(eb) })
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_plan::plan::unnest::pairs_emit::sift_un_emit_derive_pairs(
+                ptr::from_ref(em).cast::<sift_pg_agg_exec::unnest::plan::CSiftUnEmit>().as_ref(),
+                n,
+            );
+        })
+    }
 }
 pub(crate) fn sift_pg_map_un_emit_derive<E>(em: &E, k: c_int, is_pg: bool, n: u32) -> Result<(), SiftError> {
     let em_p = ptr::from_ref(em).cast_mut().cast();
@@ -126,17 +143,20 @@ pub(crate) fn sift_pg_map_group_update_dist<G, B>(
     av: Option<&*mut CSiftVec>,
     af: bool,
 ) -> Result<(), SiftError> {
-    let p = |x: Option<&*mut CSiftVec>| x.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast();
-    let mut a = preaggregate::AggGroupUpdateDistBatch::new(
-        da.len() as c_int,
-        af,
-        ptr::from_mut(g).cast(),
-        da.as_ptr().cast_mut(),
-        ptr::from_ref(bs).cast_mut().cast(),
-        p(kv),
-        p(av),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })
+    let p = |x: Option<&*mut CSiftVec>| x.map_or(ptr::null(), ptr::from_ref).cast();
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_exec::abi::entry::sift_agg_group_update_dist_batch(
+                ptr::from_mut(g).cast(),
+                da.as_ptr(),
+                da.len() as c_int,
+                ptr::from_ref(bs).cast(),
+                p(kv),
+                p(av),
+                af,
+            );
+        })
+    }
 }
 pub(crate) fn sift_pg_map_group_update_cells<G, B, A>(
     g: &mut G,
@@ -145,26 +165,30 @@ pub(crate) fn sift_pg_map_group_update_cells<G, B, A>(
     av: Option<&*mut CSiftVec>,
     acc: &A,
 ) -> Result<(), SiftError> {
-    let p = |x: Option<&*mut CSiftVec>| x.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast();
-    let mut a = preaggregate::AggGroupUpdateCells::new(
-        ptr::from_mut(g).cast(),
-        ptr::from_ref(bs).cast_mut().cast(),
-        p(kv),
-        p(av),
-        ptr::from_ref(acc).cast_mut().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })
+    let p = |x: Option<&*mut CSiftVec>| x.map_or(ptr::null(), ptr::from_ref).cast();
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_exec::abi::entry::sift_agg_group_update_cells(
+                ptr::from_mut(g).cast(),
+                ptr::from_ref(bs).cast(),
+                p(kv),
+                p(av),
+                ptr::from_ref(acc).cast(),
+            );
+        })
+    }
 }
 pub(crate) fn sift_pg_map_dist_values<R>(r: &R, b: Option<&u8>, dv: &mut [i64]) -> Result<u32, SiftError> {
-    let mut a = preaggregate::PreaggDistValues::new(
-        4,
-        dv.len() as u32,
-        ptr::from_ref(r).cast_mut().cast(),
-        b.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast(),
-        dv.as_mut_ptr().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.oid0)
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_f2_scope::preagg::api::am::sift_preagg_dist_values(
+                ptr::from_ref(r).cast(),
+                b.map_or(ptr::null(), ptr::from_ref),
+                dv.as_mut_ptr(),
+                dv.len() as u32,
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_eval_jexpr<P, B, O>(
     pg: &mut P,
@@ -172,13 +196,16 @@ pub(crate) fn sift_pg_map_eval_jexpr<P, B, O>(
     bs: &B,
     out: &mut O,
 ) -> Result<(), SiftError> {
-    let mut a = preaggregate::AggPgexprDerive::new(
-        ptr::from_mut(pg).cast(),
-        ins.as_ptr().cast_mut().cast(),
-        ptr::from_ref(bs).cast_mut().cast(),
-        ptr::from_mut(out).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_derive(
+                ptr::from_mut(pg).cast(),
+                ins.as_ptr().cast(),
+                ptr::from_ref(bs).cast(),
+                ptr::from_mut(out).cast(),
+            );
+        })
+    }
 }
 pub(crate) fn sift_pg_map_gran_live_dirty(
     st: &CSiftPreaggStored,
@@ -187,15 +214,17 @@ pub(crate) fn sift_pg_map_gran_live_dirty(
     bloom: u64,
     inputs: Option<&PgBitmapset>,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::PreaggGranLiveDirty::new(
-        bloom,
-        ptr::from_ref(st).cast_mut().cast(),
-        rec.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut()).cast(),
-        ptr::from_ref(o.record()).cast_mut().cast(),
-        inputs.map_or(ptr::null_mut(), |i| ptr::from_ref(i).cast_mut()).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            crate::preagg::core::source_live::sift_preagg_gran_live_dirty(
+                ptr::from_ref(st).cast_mut().as_mut(),
+                rec,
+                o,
+                bloom,
+                inputs,
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_part_open_desc(
     rel: &HostRel,
@@ -209,9 +238,7 @@ pub(crate) fn sift_pg_map_cell_counts_read(
     idx: &HostRel,
     part: &sift_abi::handles::SiftPart,
 ) -> Result<*mut c_void, SiftError> {
-    let mut a = preaggregate::PreaggCellCountsRead::new(idx.as_ptr().cast(), ptr::from_ref(part).cast_mut().cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
+    pg_try_call(|| sift_pg_f2_scope::preagg::api::am::sift_preagg_cell_counts_read(idx, Some(part)).cast())
 }
 pub(crate) fn sift_pg_map_stored_implied_preds<S, P>(
     st: &CSiftPreaggStored,
@@ -219,28 +246,32 @@ pub(crate) fn sift_pg_map_stored_implied_preds<S, P>(
     sch: &S,
     preds: &[P],
 ) -> Result<*mut PgBitmapset, SiftError> {
-    let mut a = preaggregate::PreaggStoredImpliedPreds::new(
-        preds.len() as c_int,
-        ptr::from_ref(st).cast_mut().cast(),
-        rel.as_ptr().cast(),
-        ptr::from_ref(sch).cast_mut().cast(),
-        preds.as_ptr().cast_mut().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
+    unsafe {
+        pg_try_call(|| {
+            crate::map::dpred::sift_preagg_stored_implied_preds(
+                ptr::from_ref(st).cast(),
+                rel.as_ptr(),
+                ptr::from_ref(sch).cast(),
+                preds.as_ptr().cast(),
+                preds.len() as c_int,
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_derived_list_gran_ok<B>(
     d: &SiftDerivedListPart,
     pb: &B,
     o: &GranuleOffer<'_>,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::DerivedListGranOk::new(
-        ptr::from_ref(d).cast_mut().cast(),
-        ptr::from_ref(pb).cast_mut().cast(),
-        ptr::from_ref(o.record()).cast_mut().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            crate::two::fill::derived::sift_derived_list_gran_ok(
+                Some(d),
+                ptr::from_ref(pb).cast::<crate::preagg::elem::CSiftPreaggPredBind>().as_ref(),
+                o,
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_derived_list_granule_current<L, R>(
     lb: &mut L,
@@ -248,51 +279,46 @@ pub(crate) fn sift_pg_map_derived_list_granule_current<L, R>(
     o: &GranuleOffer<'_>,
     rec: Option<&R>,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::DerivedListGranuleCurrent::new(
-        ptr::from_mut(lb).cast(),
-        ptr::from_ref(d).cast_mut().cast(),
-        ptr::from_ref(o.record()).cast_mut().cast(),
-        rec.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut()).cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            crate::two::fill::derived::sift_derived_list_granule_current(
+                ptr::from_mut(lb).cast::<crate::two::core::abi::CSiftDerivedListBindCtx>().as_mut(),
+                ptr::from_ref(d).cast_mut().as_mut(),
+                o,
+                rec.and_then(|r| ptr::from_ref(r).cast::<SiftDerivedRecord>().as_ref()),
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_rows_known<V, M>(
     vet: Option<&mut V>,
     vis: Option<&mut M>,
     o: &GranuleOffer<'_>,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::AggPreaggRowsKnown::new(
-        vet.map_or(ptr::null_mut(), ptr::from_mut).cast(),
-        vis.map_or(ptr::null_mut(), ptr::from_mut).cast(),
-        ptr::from_ref(o.record()).cast_mut().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        pg_try_call(|| {
+            crate::source::totals::sift_agg_preagg_rows_known(
+                vet.map_or(ptr::null(), |v| ptr::from_ref(v)).cast(),
+                vis.map_or(ptr::null_mut(), |m| ptr::from_mut(m)).cast(),
+                ptr::from_ref(o.record()),
+            )
+        })
+    }
 }
 pub(crate) fn sift_pg_map_dead_baked(
     st: &CSiftPreaggStored,
     rec: &SiftDerivedRecord,
     o: &GranuleOffer<'_>,
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::PreaggDeadBaked::new(
-        ptr::from_ref(st).cast_mut().cast(),
-        ptr::from_ref(rec).cast_mut().cast(),
-        ptr::from_ref(o.record()).cast_mut().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    Ok(super::preagg_direct::dead_baked(st, rec, o))
 }
 pub(crate) fn sift_pg_map_vqual_absence<V>(vq: Option<&V>, o: &GranuleOffer<'_>) -> Result<ZoneVerdict, SiftError> {
-    let mut a = preaggregate::AggPreaggVqualAbsence::new(
-        6,
-        vq.map_or(ptr::null_mut(), |v| ptr::from_ref(v).cast_mut()).cast(),
-        ptr::from_ref(o.record()).cast_mut().cast(),
-    );
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(match a.oid0 {
-        1 => ZoneVerdict::ZNone,
-        2 => ZoneVerdict::ZAll,
-        _ => ZoneVerdict::ZMaybe,
-    })
+    unsafe {
+        pg_try_call(|| {
+            crate::preagg::core::pred_vqual::sift_agg_preagg_vqual_absence(
+                vq.and_then(|v| ptr::from_ref(v).cast::<sift_pg_f2_scope::shared::CSiftPreaggVqual>().as_ref()),
+                o,
+            )
+        })
+    }
 }
