@@ -11,15 +11,7 @@ pub struct CMapCellCountsHdr {
     pub _pad1: [u8; 4],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMapPreaggCubeStats {
-    pub bytes: u64,
-    pub est_cells: f64,
-    pub cell_size: u32,
-    pub ndims: u8,
-    pub _pad0: [u8; 3],
-}
+pub use crate::preagg_abi_types::CSiftPreaggCubeStats as CMapPreaggCubeStats;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -8,17 +8,7 @@ pub const SEC_SCOPE_COW_EM: u16 = 1047;
 
 pub const SIFT_SCOPE_EXTENT_BIT: u64 = 1u64 << 63;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CScopeEmSpan {
-    pub raw_off: u64,
-    pub blob_off: u64,
-    pub cube_base: u64,
-    pub raw_len: u32,
-    pub blob_len: u32,
-    pub encoded_len: u32,
-    pub entries: u32,
-}
+pub use crate::chunk_wire::ScopeEmSpan as CScopeEmSpan;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

@@ -160,6 +160,7 @@ pub const fn try_patch_eligible(e: TryPatchEligibility) -> bool {
 }
 
 /// Pure-Rust representation of a 24-byte `SiftScopePartContribEntryC` / `ScopeKeyPartEntryC`.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct PcontribEntry {
     pub key_ord: u32,

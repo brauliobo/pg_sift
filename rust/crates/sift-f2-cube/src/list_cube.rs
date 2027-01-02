@@ -117,6 +117,7 @@ sift_f2_wire::impl_seq_wire_codec!(vec_encode SiftScopeListCubeHdr, SLC_HDR_SIZE
     payload_off,
 });
 
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftScopeListCubeKeyEntry {
     pub scope_key: i64,

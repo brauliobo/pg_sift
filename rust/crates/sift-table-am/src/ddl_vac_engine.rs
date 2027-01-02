@@ -26,6 +26,7 @@ pub use sift_abi::format::SIFT_DV_MASK_WORDS;
 // ============================================================================
 
 /// Stored column identity entry (`SiftPartColIdentity`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct PartColId {
     pub attnum: i16,

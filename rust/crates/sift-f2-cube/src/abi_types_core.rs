@@ -76,14 +76,7 @@ pub struct SiftScopePartContribHdrC {
 }
 
 /// C-ABI mirror of `SiftScopePartContribEntry`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopePartContribEntryC {
-    pub key_ord: u32,
-    pub cube_len: u32,
-    pub part_id: u64,
-    pub cube_off: u64,
-}
+pub use crate::pcontrib_order::PcontribEntry as SiftScopePartContribEntryC;
 
 /// C-ABI mirror of `SiftScopePartContribBlobHdr`.
 #[repr(C)]

@@ -2,13 +2,7 @@
 
 pub const SIFT_F25_SCOPE_SYNOPSIS: u64 = 1u64 << 61;
 
-#[repr(C)]
-#[derive(Debug, Copy, Clone, Default)]
-pub struct CScopeTopKDesc {
-    pub ntopk_rings: u8,
-    pub nulls_last_mask: u8,
-    pub extra_leaf: [i16; 3],
-}
+pub use sift_f2_cube::abi_types_core::SiftScopeTopKDescC as CScopeTopKDesc;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]

@@ -33,13 +33,4 @@ pub struct CSiftScopeListCubeHdr {
 }
 
 /// C-ABI mirror of `SiftScopeListCubeKeyEntry` (`src/col/f2/del/pend.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftScopeListCubeKeyEntry {
-    pub scope_key: i64,
-    pub off: u64,
-    pub comp_len: u32,
-    pub raw_len: u32,
-    pub ncells: u32,
-    pub flags: u32,
-}
+pub use sift_f2_cube::list_cube::SiftScopeListCubeKeyEntry as CSiftScopeListCubeKeyEntry;

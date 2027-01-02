@@ -3,16 +3,7 @@
 use core::ffi::c_int;
 
 /// C-ABI mirror of `SiftPartColIdentity` (`src/col/f2/meta.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPartColId {
-    pub attnum: i16,
-    pub phys_kind: u8,
-    pub phys_hint: u8,
-    pub phys_scale: u8,
-    pub flags: u8,
-    pub path_hash16: u16,
-}
+pub use crate::ddl_vac_engine::PartColId as CPartColId;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

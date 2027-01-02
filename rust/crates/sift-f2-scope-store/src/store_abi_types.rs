@@ -76,10 +76,4 @@ pub struct CScopeLeafStats {
 }
 
 /// C ABI mirror of `SiftHandoffLen` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CHandoffLen {
-    pub shm_len: u64,
-    pub raw_len: u64,
-    pub disk_len: u64,
-}
+pub use sift_f2_cube::abi_types_refresh::SiftHandoffLenC as CHandoffLen;

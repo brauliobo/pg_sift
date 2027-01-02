@@ -1,14 +1,7 @@
 //! Pure-Rust C-ABI value structs for Format 2 scope cube I/O streams (`#![forbid(unsafe_code)]`).
 
 /// C-ABI mirror of `SiftScopeSpan`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeSpanC {
-    pub all: bool,
-    pub hi_open: bool,
-    pub lo: i64,
-    pub hi: i64,
-}
+pub use crate::read_mask::ScopeTimeSpan as SiftScopeSpanC;
 
 /// C-ABI mirror of `SiftScopeTopKBlock`.
 #[repr(C)]

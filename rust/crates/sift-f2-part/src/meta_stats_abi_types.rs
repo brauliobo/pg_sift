@@ -13,15 +13,7 @@ pub const SIFT_COLSTAT_NDV_EXACT: u16 = 1 << 1;
 pub const SIFT_NDV_REGISTERS: usize = 1024;
 
 /// C-ABI mirror of `SiftColStatsHdr` in `src/col/f2/portable.h` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftColStatsHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub ncols: u16,
-    pub ngranules: u32,
-    pub flags: u32,
-}
+pub use crate::agg_totals::AggTotalsHdr as SiftColStatsHdr;
 
 /// C-ABI mirror of `SiftPartColStat` in `src/col/f2/portable.h` (40 bytes).
 #[repr(C)]
