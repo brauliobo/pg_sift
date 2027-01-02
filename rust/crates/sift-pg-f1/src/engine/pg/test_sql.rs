@@ -83,14 +83,21 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
     let _ = test_ops_of(relid, is_table)?;
     let out = &mut *out;
     out.has_ops = true;
-    out.sorted_by = unsafe { sift_rs_f1_ord_sorted_by(relid, is_table, &att, 1) };
-    out.lead_att = if is_table { -1 } else { unsafe { sift_rs_f1_ord_lead_att(relid, false) } };
+    out.sorted_by = sift_rs_f1_ord_sorted_by(
+        relid,
+        is_table,
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(&raw const att) },
+        1,
+    );
+    out.lead_att = if is_table { -1 } else { sift_rs_f1_ord_lead_att(relid, false) };
     let rkl = unsafe {
         pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p3: c"k".as_ptr().cast_mut(), b1: true).try_run()?
     };
-    out.key_leaf = unsafe { sift_rs_f1_jb_key_leaf(relid, is_table, att, rkl.p2.cast()) };
+    out.key_leaf = sift_rs_f1_jb_key_leaf(relid, is_table, att, unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(rkl.p2.cast())
+    });
     out.has_unnest = true;
-    out.has_cube = unsafe { sift_rs_f1_pa_keeps_cubes(relid, is_table) };
+    out.has_cube = sift_rs_f1_pa_keeps_cubes(relid, is_table);
     if out.has_cube {
         out.has_cube = crate::engine::cube_abi::with_f1_rel(relid, is_table, |rel| {
             let pa = crate::engine::pg::cube::preagg_info(rel, is_table)?;

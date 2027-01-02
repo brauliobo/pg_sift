@@ -73,10 +73,15 @@ fn gwalk_rows_impl(
         ))
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_ord_sorted_by(_relid: u32, _is_t: bool, _atts: *const c_int, _n: c_int) -> bool {
+pub extern "C" fn sift_rs_f1_ord_sorted_by(
+    _relid: u32,
+    _is_t: bool,
+    _atts: Option<PgRef<'_, c_int>>,
+    _n: c_int,
+) -> bool {
     false
 }
-pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_int {
+pub extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_int {
     if is_t {
         return 0;
     }
@@ -145,10 +150,11 @@ pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
+pub extern "C" fn sift_rs_f1_ord_rows_end(keep: Option<&mut SiftRowsKeepC>) {
+    let Some(keep) = keep else { return };
     unsafe {
         pg_global::result(|| {
-            let k = (*keep).state.take().ok_or_else(|| SiftError::invariant("missing ordered scan state"))?;
+            let k = keep.state.take().ok_or_else(|| SiftError::invariant("missing ordered scan state"))?;
             let k = k.as_ref();
             if let Some(reader) = k.reader {
                 pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: reader.as_ptr()).try_run()?;
@@ -158,8 +164,8 @@ pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, sel: f64) -> f64 {
-    let spec = unsafe { &*spec_p };
+pub extern "C" fn sift_rs_f1_ord_walk_rows(spec: Option<&CSiftAggSpec>, sel: f64) -> f64 {
+    let Some(spec) = spec else { return -1.0 };
     if spec.is_table
         || (spec.rows_unbounded && !spec.vqual.is_null())
         || spec.calls.count() > 0

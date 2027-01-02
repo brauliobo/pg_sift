@@ -48,22 +48,24 @@ pub unsafe extern "C" fn sift_cwbuf_summary(
         })
     };
 }
-pub unsafe extern "C" fn sift_cwbuf_pending(index: *mut u32) -> bool {
+pub extern "C" fn sift_cwbuf_pending(index: Option<&mut u32>) -> bool {
     unsafe {
         pg_global::result_out(false, |o| {
             if let Some(oid) = sift_rs_cwbuf_pending()? {
-                sift_pg_base::guard::write_opt(index, oid);
+                if let Some(index) = index {
+                    *index = oid;
+                }
                 *o = true;
             }
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_cwbuf_flush(index: *mut HostRel) -> bool {
+pub extern "C" fn sift_cwbuf_flush(index: Option<&HostRel>) -> bool {
+    let Some(index) = index else { return false };
     unsafe {
-        pg_result_out(index, false, |o| {
-            let idx = index.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null index"))?;
-            *o = sift_rs_cwbuf_flush(idx)?;
+        pg_result_out(index.as_ptr(), false, |o| {
+            *o = sift_rs_cwbuf_flush(index)?;
             Ok(())
         })
     }
@@ -92,31 +94,34 @@ pub unsafe extern "C" fn sift_cwbuf_pend(
         })
     }
 }
-pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut HostRel, force: bool) -> u64 {
+pub extern "C" fn sift_cwbuf_seal(index: Option<&HostRel>, force: bool) -> u64 {
+    let Some(index) = index else { return 0 };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, 0u64, |o| {
-            *o = sift_rs_cwbuf_seal(&*index, force)?;
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0u64, |o| {
+            *o = sift_rs_cwbuf_seal(index, force)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut HostRel) -> u64 {
+pub extern "C" fn sift_cwbuf_rotate(index: Option<&HostRel>) -> u64 {
+    let Some(index) = index else { return 0 };
     unsafe {
-        pg_result_out(index, 0u64, |o| {
-            *o = sift_rs_cwbuf_rotate(&*index)?;
+        pg_result_out(index.as_ptr(), 0u64, |o| {
+            *o = sift_rs_cwbuf_rotate(index)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut HostRel) -> u64 {
+pub extern "C" fn sift_cwbuf_seal_vacuum(index: Option<&HostRel>) -> u64 {
+    let Some(index) = index else { return 0 };
     unsafe {
-        pg_result_out(index, 0u64, |o| {
-            *o = sift_rs_cwbuf_seal_vacuum(&*index)?;
+        pg_result_out(index.as_ptr(), 0u64, |o| {
+            *o = sift_rs_cwbuf_seal_vacuum(index)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_cwbuf_arena_gc() {
+pub extern "C" fn sift_cwbuf_arena_gc() {
     unsafe { pg_global::result(|| sift_rs_cwbuf_arena_gc()) };
 }
 use crate::abi::ws::{SiftParPlanC, SiftUnitZoneC};

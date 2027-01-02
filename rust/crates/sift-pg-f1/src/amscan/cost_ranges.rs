@@ -404,6 +404,6 @@ pub(crate) fn sift_rs_col_amcostestimate(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_scan_init() {
+pub extern "C" fn sift_col_scan_init() {
     scan_init_pg()
 }

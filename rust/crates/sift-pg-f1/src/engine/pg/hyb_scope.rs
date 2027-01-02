@@ -335,11 +335,11 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_scan_entry(
         })
     };
 }
-pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> u64 {
+pub extern "C" fn sift_rs_f1_hyb_survey_entry(s: Option<&HybridScan>) -> u64 {
+    let Some(s) = s else { return 1 };
     let mut out = 1u64;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let s = &*s_p;
             let is_t = s.index.is_null();
             let host = if is_t { s.heap } else { s.index };
             let hm = rel_meta_info(&*host)?;
@@ -354,8 +354,8 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> 
     }
     out
 }
-pub unsafe extern "C" fn sift_rs_f1_hyb_table_has_preds(q: *const sift_abi::handles::SiftStoreQuals) -> bool {
-    !q.is_null() && unsafe { (*q.cast::<SiftStoreQualsC>()).clauses.is_some() }
+pub extern "C" fn sift_rs_f1_hyb_table_has_preds(q: Option<PgRef<'_, sift_abi::handles::SiftStoreQuals>>) -> bool {
+    q.is_some_and(|q| unsafe { (*q.as_ptr().cast::<SiftStoreQualsC>()).clauses.is_some() })
 }
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
     spec: *const sift_pg_agg_exec::abi::spec::CSiftAggSpec,
@@ -410,9 +410,11 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_batch_entry(
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_hyb_fold_end_entry(f: *mut sift_abi::handles::SiftAggScan) {
-    unsafe {
-        drop(sift_pg_base::guard::take_raw_box(f.cast::<HybFoldState<'_>>()));
+pub extern "C" fn sift_rs_f1_hyb_fold_end_entry(f: Option<PgRef<'_, sift_abi::handles::SiftAggScan>>) {
+    if let Some(f) = f {
+        unsafe {
+            drop(sift_pg_base::guard::take_raw_box(f.as_ptr().cast::<HybFoldState<'_>>()));
+        }
     }
 }
 /* ---- Scope helpers & `sift_f1_scope_ops` callbacks ---- */
@@ -442,13 +444,14 @@ pub(crate) fn scope_key_pairs<'a>(
         Ok(sift_pg_base::pg::McxtOps::alloc_slice(sift_pg_base::pg::context(ptr::null_mut()), &pairs)?)
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut HostRel) -> bool {
+pub extern "C" fn sift_rs_f1_scp_readable(rel: Option<&HostRel>) -> bool {
+    let Some(rel) = rel else { return false };
     let mut out = false;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let rm = rel_meta_info(&*rel)?;
+            let rm = rel_meta_info(rel)?;
             if rm.relkind as u32 == RELKIND_INDEX {
-                let rsp = pg::scan_scope_specs(rel)?;
+                let rsp = pg::scan_scope_specs(rel.as_ptr())?;
                 out = !rsp.is_null();
             }
             Ok(())
@@ -456,11 +459,12 @@ pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut HostRel) -> bool {
     }
     out
 }
-pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut HostRel) -> c_int {
+pub extern "C" fn sift_rs_f1_scp_count(rel: Option<&HostRel>) -> c_int {
+    let Some(rel) = rel else { return 0 };
     let mut out = 0;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let rsp = pg::scan_scope_specs(rel)?;
+            let rsp = pg::scan_scope_specs(rel.as_ptr())?;
             out = (*rsp.cast::<SiftScopeSpecsHeadC>()).n;
             Ok(())
         });
@@ -470,12 +474,13 @@ pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut HostRel) -> c_int {
 unsafe extern "C" {
     fn sift_f1_scope_layout_init(out: *mut c_void, member_col: c_int);
 }
-pub unsafe extern "C" fn f1_scope_layout(rel: *mut HostRel, ord: c_int, out: *mut c_void) -> bool {
+pub extern "C" fn f1_scope_layout(rel: Option<&HostRel>, ord: c_int, out: Option<PgRef<'_, c_void>>) -> bool {
+    let (Some(rel), Some(out)) = (rel, out) else { return false };
     let mut col = 0;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let rm = rel_meta_info(&*rel)?;
-            let rsp = pg::scan_scope_specs(rel)?;
+            let rm = rel_meta_info(rel)?;
+            let rsp = pg::scan_scope_specs(rel.as_ptr())?;
             let sp = &*rsp.cast::<SiftScopeSpecsHeadC>();
             let fk_nm =
                 sp.s.get(ord as usize)
@@ -490,7 +495,7 @@ pub unsafe extern "C" fn f1_scope_layout(rel: *mut HostRel, ord: c_int, out: *mu
             let fk = ran.i32s_2 as i16;
             for (i, &att) in rm.indkey.iter().take(rm.natts as usize).enumerate() {
                 if att == fk {
-                    let rtd = pg_leaf!(RootDescriptor; i32s_0: (i + 1) as i32, p0: rel).try_run()?;
+                    let rtd = pg_leaf!(RootDescriptor; i32s_0: (i + 1) as i32, p0: rel.as_ptr()).try_run()?;
                     col = if sift_conn_integer_type(rtd.u32s_0) { (i + 1) as c_int } else { 0 };
                     break;
                 }
@@ -498,10 +503,10 @@ pub unsafe extern "C" fn f1_scope_layout(rel: *mut HostRel, ord: c_int, out: *mu
             Ok(())
         });
     }
-    unsafe { sift_f1_scope_layout_init(out, col) };
+    unsafe { sift_f1_scope_layout_init(out.as_ptr(), col) };
     col > 0
 }
-pub unsafe extern "C" fn sift_rs_f1_scp_key_codes(kt: u32, t: u32) -> bool {
+pub extern "C" fn sift_rs_f1_scp_key_codes(kt: u32, t: u32) -> bool {
     sift_conn_integer_type(kt) && sift_conn_integer_type(t)
 }
 pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(

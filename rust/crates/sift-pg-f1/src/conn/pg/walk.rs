@@ -186,26 +186,29 @@ pub unsafe extern "C" fn sift_conn_leaves(
         })
     }
 }
-pub unsafe extern "C" fn sift_conn_auto(heap: *mut HostRel, index: *mut HostRel) {
-    unsafe { pg_result(index, || sift_rs_conn_auto(&*heap, &*index)) };
+pub extern "C" fn sift_conn_auto(heap: Option<&HostRel>, index: Option<&HostRel>) {
+    let (Some(heap), Some(index)) = (heap, index) else { return };
+    unsafe { pg_result(index.as_ptr(), || sift_rs_conn_auto(heap, index)) };
 }
-pub unsafe extern "C" fn sift_conn_enable(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+pub extern "C" fn sift_conn_enable(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
     read_after: bool,
     tag_att: i16,
 ) -> u64 {
+    let (Some(heap), Some(index)) = (heap, index) else { return 0 };
     unsafe {
-        pg_result_out(index, 0u64, |out| {
-            *out = sift_rs_conn_enable(&*heap, &*index, read_after, tag_att)?;
+        pg_result_out(index.as_ptr(), 0u64, |out| {
+            *out = sift_rs_conn_enable(heap, index, read_after, tag_att)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_conn_horizon(index: *mut HostRel) -> u32 {
+pub extern "C" fn sift_conn_horizon(index: Option<&HostRel>) -> u32 {
+    let Some(index) = index else { return 0 };
     unsafe {
-        pg_result_out(index, 0u32, |out| {
-            *out = insert_horizon(&*index)?;
+        pg_result_out(index.as_ptr(), 0u32, |out| {
+            *out = insert_horizon(index)?;
             Ok(())
         })
     }
@@ -238,88 +241,87 @@ pub fn conn_tags(att: i16, keys: &[i64], km: Option<&SiftKeyMap>) -> Result<Opti
     }
     Ok(Some(tags))
 }
-pub unsafe extern "C" fn sift_conn_take(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    resolve: *mut sift_abi::HostSnap,
-    stamp: *mut SiftConnStampC,
+pub extern "C" fn sift_conn_take(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    resolve: Option<&sift_abi::HostSnap>,
+    stamp: Option<&mut SiftConnStampC>,
 ) -> c_int {
+    let (Some(heap), Some(index), Some(stamp)) = (heap, index, stamp) else { return 0 };
     unsafe {
-        pg_result_out(index, 0, |out| {
+        pg_result_out(index.as_ptr(), 0, |out| {
             let mut taken = SiftConnStampC::default();
-            *out = sift_rs_conn_take(&*heap, &*index, resolve.as_ref(), &mut taken)?;
+            *out = sift_rs_conn_take(heap, index, resolve, &mut taken)?;
             if *out == SIFT_CONN_OK {
-                stamp.write(taken);
+                *stamp = taken;
             }
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_conn_vouches(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    stamp: *const SiftConnStampC,
-    snap: *mut sift_abi::HostSnap,
+pub extern "C" fn sift_conn_vouches(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    stamp: Option<&SiftConnStampC>,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> c_int {
+    let (Some(heap), Some(index), Some(stamp)) = (heap, index, stamp) else { return 0 };
     unsafe {
-        pg_result_out(index, 0, |out| {
-            *out = conn_vouch_impl(&*heap, &*index, &*stamp, snap.as_ref())?.why;
+        pg_result_out(index.as_ptr(), 0, |out| {
+            *out = conn_vouch_impl(heap, index, stamp, snap)?.why;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_conn_changed_by(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    stamp: *const SiftConnStampC,
-    snap: *mut sift_abi::HostSnap,
+pub extern "C" fn sift_conn_changed_by(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    stamp: Option<&SiftConnStampC>,
+    snap: Option<&sift_abi::HostSnap>,
     cap: u32,
     adds: bool,
-    tags: *mut SiftConnTagsC,
-    out: *mut SiftConnKeysC,
+    tags: Option<&mut SiftConnTagsC>,
+    out: Option<&mut SiftConnKeysC>,
 ) -> c_int {
+    let (Some(heap), Some(index), Some(stamp), Some(out)) = (heap, index, stamp, out) else { return 0 };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, 0, |res| {
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |res| {
             let mut keys = SiftConnKeysC::default();
-            *res = conn_changed_impl(&*heap, &*index, &*stamp, snap.as_ref(), cap, adds, 0, tags.as_mut(), &mut keys)?;
-            out.write(keys);
+            *res = conn_changed_impl(heap, index, stamp, snap, cap, adds, 0, tags, &mut keys)?;
+            *out = keys;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_conn_changed(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    stamp: *const SiftConnStampC,
-    snap: *mut sift_abi::HostSnap,
+pub extern "C" fn sift_conn_changed(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    stamp: Option<&SiftConnStampC>,
+    snap: Option<&sift_abi::HostSnap>,
     cap: u32,
     heap_rows: bool,
-    out: *mut SiftConnKeysC,
+    out: Option<&mut SiftConnKeysC>,
 ) -> c_int {
+    let (Some(heap), Some(index), Some(stamp), Some(out)) = (heap, index, stamp, out) else { return 0 };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, 0, |res| {
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |res| {
             let mut keys = SiftConnKeysC::default();
-            *res = conn_changed_impl(
-                &*heap,
-                &*index,
-                &*stamp,
-                snap.as_ref(),
-                cap,
-                false,
-                i32::from(heap_rows),
-                None,
-                &mut keys,
-            )?;
-            out.write(keys);
+            *res = conn_changed_impl(heap, index, stamp, snap, cap, false, i32::from(heap_rows), None, &mut keys)?;
+            *out = keys;
             Ok(())
         })
     }
 }
 /* ---- Vtable entrypoints wired into `f1_pg_parallel_build.c` ops tables ---- */
-pub unsafe extern "C" fn sift_rs_f1_jops_state(index: *mut HostRel, lineage: *mut u64, records: *mut u64) -> bool {
+pub extern "C" fn sift_rs_f1_jops_state(
+    index: Option<&HostRel>,
+    lineage: Option<&mut u64>,
+    records: Option<&mut u64>,
+) -> bool {
+    let (Some(index), Some(lineage), Some(records)) = (index, lineage, records) else { return false };
     unsafe {
-        pg_result_out(index, false, |out| {
-            let (generation, valid) = connection_generation(&*index)?;
+        pg_result_out(index.as_ptr(), false, |out| {
+            let (generation, valid) = connection_generation(index)?;
             if valid {
                 *lineage = generation.lineage;
                 *records = generation.records;
@@ -329,25 +331,29 @@ pub unsafe extern "C" fn sift_rs_f1_jops_state(index: *mut HostRel, lineage: *mu
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_jops_alter(_heap: *mut HostRel, index: *mut HostRel) {
-    unsafe { pg_result(index, || crate::conn::driver::alter_connections(&*index)) };
+pub extern "C" fn sift_rs_f1_jops_alter(_heap: Option<&HostRel>, index: Option<&HostRel>) {
+    let Some(index) = index else { return };
+    unsafe { pg_result(index.as_ptr(), || crate::conn::driver::alter_connections(index)) };
 }
-pub unsafe extern "C" fn sift_rs_f1_jops_fill(index: *mut HostRel, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_result(index, || sift_rs_conn_fill_srf(&*index, &*fcinfo)) };
+pub extern "C" fn sift_rs_f1_jops_fill(index: Option<&HostRel>, fcinfo: Option<&sift_abi::HostCallInfo>) -> usize {
+    if let (Some(index), Some(fcinfo)) = (index, fcinfo) {
+        unsafe { pg_result(index.as_ptr(), || sift_rs_conn_fill_srf(index, fcinfo)) };
+    }
     0
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_cops_conn(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+pub extern "C" fn sift_rs_f1_cops_conn(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
     fk: i16,
     parent: u32,
     key: i16,
-    parent_index: *mut u32,
+    parent_index: Option<&mut u32>,
 ) -> c_int {
+    let (Some(heap), Some(index), Some(parent_index)) = (heap, index, parent_index) else { return -1 };
     unsafe {
-        pg_result_out(index, -1, |out| {
-            if let Some(pair) = sift_rs_conn_find(&*heap, &*index, fk, parent, key)? {
+        pg_result_out(index.as_ptr(), -1, |out| {
+            if let Some(pair) = sift_rs_conn_find(heap, index, fk, parent, key)? {
                 (*out, *parent_index) = pair
             }
             Ok(())
@@ -355,15 +361,16 @@ pub unsafe extern "C" fn sift_rs_f1_cops_conn(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_cops_proof(
-    index: *mut HostRel,
+pub extern "C" fn sift_rs_f1_cops_proof(
+    index: Option<&HostRel>,
     c: c_int,
-    oldest: *mut SiftConnStampC,
-    clean: *mut bool,
+    oldest: Option<&mut SiftConnStampC>,
+    clean: Option<&mut bool>,
 ) -> *const c_char {
+    let (Some(index), Some(oldest), Some(clean)) = (index, oldest, clean) else { return ptr::null() };
     unsafe {
-        pg_result_out(index, ptr::null(), |out| {
-            let proof = found_proof(&*index, c)?;
+        pg_result_out(index.as_ptr(), ptr::null(), |out| {
+            let proof = found_proof(index, c)?;
             (*oldest, *clean) = (proof.oldest, proof.clean);
             *out = proof.refused.map_or(ptr::null(), core::ffi::CStr::as_ptr);
             Ok(())

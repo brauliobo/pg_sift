@@ -424,7 +424,7 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
         }
     })
 }
-pub unsafe extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
+pub extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
     unsafe { pg_global::result(|| sift_rs_col_rollup_worker_main()) };
 }
 pub(crate) fn rollup_done(index: u32, seg_gen: u64, hash: u32) -> Result<bool, SiftError> {

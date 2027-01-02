@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_f1_sinks_begin(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -> bool {
+pub extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -> bool {
     let mut out = false;
     unsafe {
         pg_global::result(|| {
@@ -416,22 +416,23 @@ pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -
     }
     out
 }
-pub unsafe extern "C" fn sift_rs_f1_pa_answered(
+pub extern "C" fn sift_rs_f1_pa_answered(
     relid: u32,
     is_table: bool,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    quals: *mut sift_abi::PgList,
+    spec: Option<PgRef<'_, sift_abi::handles::SiftAggSpec>>,
+    quals: Option<PgRef<'_, sift_abi::PgList>>,
 ) -> f64 {
     if is_table {
         return 0.0;
     }
+    let Some(spec) = spec else { return 0.0 };
     let mut out = 0.0;
     unsafe {
         pg_global::result(|| {
             let res = with_f1_rel(relid, is_table, |rel| -> Result<f64, SiftError> {
                 let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
                 let a = SiftSrcFoldArgsC {
-                    spec: NonNull::from(&*spec.cast::<CSiftAggSpec>()),
+                    spec: NonNull::from(&*spec.as_ptr().cast::<CSiftAggSpec>()),
                     group: None,
                     stats: Some(NonNull::from(&mut stats)),
                     star: None,
@@ -441,7 +442,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                     emit_arg: None,
                     host: NonNull::from(rel),
                     is_table,
-                    quals: NonNull::new(quals),
+                    quals: quals.and_then(|q| NonNull::new(q.as_ptr())),
                     estate: None,
                 };
                 let sink = sift_rs_f1_cube_begin(
@@ -465,11 +466,10 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     }
     out
 }
-pub unsafe extern "C" fn sift_rs_f1_pa_stored_share(spec: *const sift_abi::handles::SiftAggSpec) -> f64 {
-    unsafe {
-        let s = &*spec.cast::<CSiftAggSpec>();
-        sift_rs_f1_pa_answered(s.relid, s.is_table, spec, ptr::null_mut())
-    }
+pub extern "C" fn sift_rs_f1_pa_stored_share(spec: Option<PgRef<'_, sift_abi::handles::SiftAggSpec>>) -> f64 {
+    let Some(spec) = spec else { return 0.0 };
+    let s = unsafe { &*spec.as_ptr().cast::<CSiftAggSpec>() };
+    sift_rs_f1_pa_answered(s.relid, s.is_table, Some(spec), None)
 }
 pub(crate) fn preagg_info(rel: &sift_abi::HostRel, is_table: bool) -> Result<SiftSrcPreaggC, SiftError> {
     let mut pa: SiftSrcPreaggC = FromZeros::new_zeroed();

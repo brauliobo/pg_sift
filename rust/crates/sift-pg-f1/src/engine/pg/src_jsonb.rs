@@ -351,12 +351,13 @@ fn jsonb_key_leaf_impl(relid: u32, is_table: bool, att: c_int, path: PgListRef<'
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
+pub extern "C" fn sift_rs_f1_jb_key_leaf(
     relid: u32,
     is_t: bool,
     att: c_int,
-    path: *const sift_abi::PgList,
+    path: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgList>>,
 ) -> c_int {
+    let path = path.map_or(ptr::null(), |p| p.as_ptr().cast_const());
     let mut out = -1;
     unsafe {
         pg_global::result(|| {
@@ -366,7 +367,12 @@ pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
     }
     out
 }
-pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(relid: u32, att: c_int, path: *const sift_abi::PgList) -> c_int {
+pub extern "C" fn sift_rs_f1_jb_member_leaf(
+    relid: u32,
+    att: c_int,
+    path: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgList>>,
+) -> c_int {
+    let path = path.map_or(ptr::null(), |p| p.as_ptr().cast_const());
     let mut out = -1;
     unsafe {
         pg_global::result(|| {
@@ -393,12 +399,13 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(relid: u32, att: c_int, path:
     }
     out
 }
-pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
+pub extern "C" fn sift_rs_f1_jb_path_declared(
     relid: u32,
     is_t: bool,
     att: c_int,
-    path: *const sift_abi::PgList,
+    path: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgList>>,
 ) -> bool {
+    let path = path.map_or(ptr::null(), |p| p.as_ptr().cast_const());
     let mut out = false;
     unsafe {
         pg_global::result(|| {

@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_b3_f1_close(base: *mut SiftAggSource) {
     };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_b3_f1_owns_rel(relid: u32, is_table: bool) -> bool {
+pub extern "C" fn sift_b3_f1_owns_rel(relid: u32, is_table: bool) -> bool {
     // SAFETY: checks whether F1 owns `relid`.
     unsafe {
         pg_global::result_out(false, |out| {
