@@ -283,52 +283,48 @@ pub(crate) fn sift_rs_r3_cache_reclaim_for_admit(err: &mut SiftErrBuf) -> SiftSt
     trim_reclaimed();
     SiftStatus::Ok
 }
-pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
+fn cache_evict_and_sync(
+    err: &mut SiftErrBuf,
+    force_trim: bool,
+    evict: impl FnOnce() -> Result<(), SiftError>,
+) -> SiftStatus {
     unsafe {
         if CACHE.with_data(|s| s.cache_root.is_none()) {
             let _ = sift_shm_backend_cache_reserve(0);
             return SiftStatus::Ok;
         }
-        if let Err(e) = evict_all_kinds() {
-            return write_error(err, &e);
-        }
-        compact_tracking();
-        if let Err(e) = cache_sync_fast() {
+        if let Err(e) = evict().and_then(|()| cache_sync_fast()) {
             return write_error(err, &e);
         }
         let total = CACHE.with_data(|s| s.total_bytes);
         let _ = sift_shm_backend_cache_reserve(total);
-        sift_mem_trim_os();
-        CACHE.with_data(|s| s.reclaimed = 0);
+        if force_trim {
+            sift_mem_trim_os();
+            CACHE.with_data(|s| s.reclaimed = 0);
+        } else {
+            trim_reclaimed();
+        }
         SiftStatus::Ok
     }
 }
+pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
+    cache_evict_and_sync(unsafe { &mut *err }, true, || {
+        evict_all_kinds()?;
+        compact_tracking();
+        Ok(())
+    })
+}
 pub(crate) fn sift_rs_r3_cache_assign(newval: i32, is_explicit: bool, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        CACHE.with_data(|s| s.backend_cache_explicit = is_explicit);
-        if CACHE.with_data(|s| s.cache_root.is_none()) {
-            let _ = sift_shm_backend_cache_reserve(0);
-            return SiftStatus::Ok;
-        }
+    CACHE.with_data(|s| s.backend_cache_explicit = is_explicit);
+    cache_evict_and_sync(err, false, || {
         if newval == 0 {
-            if let Err(e) = evict_all_kinds() {
-                return write_error(err, &e);
-            }
+            evict_all_kinds()?;
             compact_tracking();
+            Ok(())
         } else {
-            if let Err(e) = cache_sync_fast() {
-                return write_error(err, &e);
-            }
-            if let Err(e) = evict_to(effective_limit_bytes(newval), u64::MAX) {
-                return write_error(err, &e);
-            }
+            cache_sync_fast()?;
+            let _ = evict_to(effective_limit_bytes(newval), u64::MAX)?;
+            Ok(())
         }
-        if let Err(e) = cache_sync_fast() {
-            return write_error(err, &e);
-        }
-        let total = CACHE.with_data(|s| s.total_bytes);
-        let _ = sift_shm_backend_cache_reserve(total);
-        trim_reclaimed();
-        SiftStatus::Ok
-    }
+    })
 }

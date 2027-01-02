@@ -44,13 +44,25 @@ pub fn sift_progress_inputs(phase: i32, units: u32) {
         sift_progress_checkpoint();
     }
 }
-pub extern "C" fn sift_progress_pass(phase: i32) {
+fn with_active_checkpoint(f: impl FnOnce(&mut Frame) -> bool) {
     let fire = PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let Some(idx) = st.active_idx() else {
+        let Ok(mut st) = cell.try_borrow_mut() else {
             return false;
         };
-        let f = &mut st.frames[idx];
+        st.active_idx().is_some_and(|idx| f(&mut st.frames[idx]))
+    });
+    if fire {
+        sift_progress_checkpoint();
+    }
+}
+fn active_frame_is(pred: impl FnOnce(&Frame) -> bool) -> bool {
+    PROG.with(|c| {
+        let st = c.borrow();
+        st.active_idx().is_some_and(|idx| pred(&st.frames[idx]))
+    })
+}
+pub extern "C" fn sift_progress_pass(phase: i32) {
+    with_active_checkpoint(|f| {
         if f.row.phase != phase {
             return false;
         }
@@ -59,9 +71,6 @@ pub extern "C" fn sift_progress_pass(phase: i32) {
         f.row.pass = pass;
         pass.is_multiple_of(SIFT_PROGRESS_UNITS)
     });
-    if fire {
-        sift_progress_checkpoint();
-    }
 }
 fn add_io(f: &mut Frame, kind: usize, count: u64) {
     let sample = &mut f.row.participants[f.ordinal];
@@ -71,26 +80,17 @@ fn add_io(f: &mut Frame, kind: usize, count: u64) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_page() {
-    let fire = PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let idx = st.active_idx();
-        let Some(f) = idx.and_then(|idx| st.frames.get_mut(idx)) else { return false };
+    with_active_checkpoint(|f| {
         add_io(f, IO_PAGES, 1);
         f.pending += 1;
         f.pending >= PROGRESS_PAGES
     });
-    if fire {
-        sift_progress_checkpoint();
-    }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_requests(count: u64) {
-    PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let idx = st.active_idx();
-        if let Some(f) = idx.and_then(|idx| st.frames.get_mut(idx)) {
-            add_io(f, IO_REQUESTS, count);
-        }
+    with_active_checkpoint(|f| {
+        add_io(f, IO_REQUESTS, count);
+        false
     });
 }
 pub unsafe extern "C" fn sift_progress_begin(index: *mut sift_abi::HostRel, job: i32) -> bool {
@@ -122,10 +122,7 @@ pub fn sift_progress_spill(spilling: bool) {
     note_sample(|sample| sample.state = if spilling { PROGRESS_SPILLING } else { PROGRESS_RUNNING });
 }
 fn has_job() -> bool {
-    PROG.with(|c| {
-        let st = c.borrow();
-        st.active_idx().is_some_and(|idx| st.frames[idx].row.job != SIFT_JOB_NONE)
-    })
+    active_frame_is(|f| f.row.job != SIFT_JOB_NONE)
 }
 fn enter_phase(phase: Option<&core::ffi::CStr>, goal: CBoundValue) {
     transition_active(phase, goal);
@@ -150,12 +147,7 @@ pub unsafe fn sift_progress_phase_total(_index: *mut sift_abi::HostRel, phase: *
     }
 }
 pub fn sift_progress_step(done: i64, bytes: u64) {
-    let ok = PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let Some(idx) = st.active_idx() else {
-            return false;
-        };
-        let f = &mut st.frames[idx];
+    with_active_checkpoint(|f| {
         if f.row.job == SIFT_JOB_NONE {
             return false;
         }
@@ -168,9 +160,6 @@ pub fn sift_progress_step(done: i64, bytes: u64) {
         samp.bytes = b;
         true
     });
-    if ok {
-        sift_progress_checkpoint();
-    }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_end_more(began: bool, more: bool) {
@@ -237,24 +226,23 @@ pub extern "C" fn sift_progress_build_inputs(published: u64, remaining: u64) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_build_rows(rows: u32) {
-    if rows == 0 || !sift_progress_in_build() {
+    if rows == 0 {
         return;
     }
-    let res = PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let idx = st.active_idx()?;
-        let f = st.frames.get_mut(idx)?;
+    let mut first_batch = false;
+    with_active_build_checkpoint(|f| {
         if unsafe { cstr_or_empty(f.row.label.as_ptr()) } != "scan" {
-            return None;
+            return false;
         }
-        let samp = f.row.participants.get_mut(f.ordinal)?;
+        let Some(samp) = f.row.participants.get_mut(f.ordinal) else {
+            return false;
+        };
         let mut d = samp.done;
         add_usage_on(samp, &mut d, u64::from(rows));
         samp.done = d;
-        Some(d == u64::from(rows))
+        first_batch = d == u64::from(rows);
+        true
     });
-    let Some(first_batch) = res else { return };
-    sift_progress_checkpoint();
     if first_batch {
         sift_r3_host_prog_gate_check_build(31);
     }
@@ -269,15 +257,8 @@ fn with_scan_leader(f: impl FnOnce(&mut Frame)) {
     });
 }
 fn with_active_build_checkpoint(f: impl FnOnce(&mut Frame) -> bool) {
-    if !sift_progress_in_build() {
-        return;
-    }
-    let fire = PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        st.active_idx().is_some_and(|idx| f(&mut st.frames[idx]))
-    });
-    if fire {
-        sift_progress_checkpoint();
+    if sift_progress_in_build() {
+        with_active_checkpoint(f);
     }
 }
 pub fn sift_progress_build_reused(copied: u64, carried: u64) {
@@ -321,21 +302,13 @@ pub extern "C" fn sift_progress_build_pages(pages: u32) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_build_count(done: u64, total: u64) {
-    if !sift_progress_in_build() {
-        return;
-    }
-    PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if let Some(idx) = st.active_idx()
-            && let Some(f) = st.frames.get_mut(idx)
-        {
-            f.row.goal = CBoundValue::known(total);
-            if let Some(samp) = f.row.participants.get_mut(f.ordinal) {
-                samp.done = done;
-            }
+    with_active_build_checkpoint(|f| {
+        f.row.goal = CBoundValue::known(total);
+        if let Some(samp) = f.row.participants.get_mut(f.ordinal) {
+            samp.done = done;
         }
+        true
     });
-    sift_progress_checkpoint();
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_build_unit() {
@@ -474,20 +447,13 @@ pub fn sift_progress_plan(workers: i32) -> CProgressHandle {
     handle
 }
 pub fn sift_progress_launched(workers: i32) {
-    if !sift_progress_in_build() {
-        return;
-    }
-    PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if let Some(idx) = st.active_idx() {
-            let f = &mut st.frames[idx];
-            f.row.launched = workers;
-            if workers as usize >= PROGRESS_PARTICIPANTS {
-                f.row.participants[f.ordinal].loss = PROGRESS_TRUNCATED;
-            }
+    with_active_build_checkpoint(|f| {
+        f.row.launched = workers;
+        if workers as usize >= PROGRESS_PARTICIPANTS {
+            f.row.participants[f.ordinal].loss = PROGRESS_TRUNCATED;
         }
+        true
     });
-    sift_progress_checkpoint();
 }
 pub fn sift_progress_attach(handle: CProgressHandle, participant: i32) {
     if handle.slot < 0 || (participant as usize) >= PROGRESS_PARTICIPANTS {
@@ -522,11 +488,7 @@ pub fn sift_progress_attach(handle: CProgressHandle, participant: i32) {
     sift_progress_checkpoint();
 }
 pub fn sift_progress_detach() {
-    let is_worker = PROG.with(|c| {
-        let st = c.borrow();
-        st.active_idx().is_some_and(|i| st.frames[i].ordinal != 0)
-    });
-    if is_worker {
+    if active_frame_is(|f| f.ordinal != 0) {
         release_frame(true);
     }
 }

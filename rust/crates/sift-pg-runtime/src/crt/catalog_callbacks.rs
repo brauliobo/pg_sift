@@ -40,12 +40,15 @@ use std::ffi::CString;
 pub unsafe fn sift_catalog_absent() -> bool {
     unsafe { sift_catalog_state == 1 }
 }
+fn cat_lookup(mut r: EntryCatalog) -> EntryCatalog {
+    unsafe { pg_global::call(|err| r.call(err)) };
+    r
+}
 fn cat_lookup_oid(kind: i32, name: &'static CStr) -> u32 {
     let mut r = EntryCatalog::default();
     r.i32s_0 = kind;
     r.p0 = crate::ffi_ptr(name.as_ptr());
-    unsafe { pg_global::call(|err| r.call(err)) };
-    r.u32s_0
+    cat_lookup(r).u32s_0
 }
 fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
     let mut r = EntryCatalog::default();
@@ -54,8 +57,7 @@ fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
     r.i32s_1 = args.len() as i32;
     r.p0 = crate::ffi_ptr(name.as_ptr());
     r.p1 = crate::ffi_ptr(args.as_ptr());
-    unsafe { pg_global::call(|err| r.call(err)) };
-    r.u32s_1
+    cat_lookup(r).u32s_1
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_catalog() -> *const CSiftCatalog {
@@ -112,23 +114,32 @@ pub unsafe extern "C" fn sift_rel_label(relid: u32) -> *const c_char {
         r.p0.cast()
     }
 }
-pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *const c_char) {
-    let os = unsafe { sift_pg_base::cstr::cstr_lossy(old) };
-    if relopt_first_mention(&os) {
-        let ns = unsafe { sift_pg_base::cstr::cstr_lossy(new_nm) };
-        let msg = CString::new(format!("reloption \"{os}\" is the older name of \"{ns}\"")).unwrap_or_default();
-        let hint = CString::new(format!("Use \"{ns}\"; the older name keeps working.")).unwrap_or_default();
+fn emit_relopt_notice(ns: &str, build: impl FnOnce(&str) -> (String, String)) {
+    if relopt_first_mention(ns) {
+        let (m, h) = build(ns);
+        let msg = CString::new(m).unwrap_or_default();
+        let hint = CString::new(h).unwrap_or_default();
         unsafe { core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None) };
     }
 }
+pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *const c_char) {
+    let os = unsafe { sift_pg_base::cstr::cstr_lossy(old) };
+    emit_relopt_notice(&os, |os| {
+        let ns = unsafe { sift_pg_base::cstr::cstr_lossy(new_nm) };
+        (
+            format!("reloption \"{os}\" is the older name of \"{ns}\""),
+            format!("Use \"{ns}\"; the older name keeps working."),
+        )
+    });
+}
 pub unsafe extern "C" fn sift_relopt_removed_notice(name: *const c_char) {
     let ns = unsafe { sift_pg_base::cstr::cstr_lossy(name) };
-    if relopt_first_mention(&ns) {
-        let msg = CString::new(format!("reloption \"{ns}\" is deprecated and ignored")).unwrap_or_default();
-        let hint = CString::new(format!("Drop it with RESET ({ns}) in an ALTER INDEX statement of the index."))
-            .unwrap_or_default();
-        unsafe { core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None) };
-    }
+    emit_relopt_notice(&ns, |ns| {
+        (
+            format!("reloption \"{ns}\" is deprecated and ignored"),
+            format!("Drop it with RESET ({ns}) in an ALTER INDEX statement of the index."),
+        )
+    });
 }
 pub unsafe extern "C-unwind" fn sift_rs_amoptions(
     reloptions: sift_pg_base::sys::pg::Datum,
@@ -283,6 +294,15 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
         }
     }
 }
+macro_rules! cat_write {
+    ($what:expr, $ty:ty, |$r:ident| $init:expr) => {{
+        sift_catalog_write_guard($what.as_ptr());
+        let mut $r = <$ty>::default();
+        $init;
+        pg_global::call(|err| $r.call(err));
+        $r
+    }};
+}
 /* ---- Restrict writers ---- */
 pub unsafe extern "C" fn sift_catalog_write_guard(what: *const c_char) {
     if !unsafe { sift_catalog_write_ok() } {
@@ -293,30 +313,27 @@ pub unsafe extern "C" fn sift_catalog_write_guard(what: *const c_char) {
 }
 pub unsafe extern "C" fn sift_cat_update(catalog: *mut c_void, tup: *mut c_void) {
     unsafe {
-        sift_catalog_write_guard(c"a catalog update".as_ptr());
-        let mut r = EntryCatalogUpdate::default();
-        r.p0 = catalog.cast();
-        r.p1 = tup.cast();
-        pg_global::call(|err| r.call(err));
-    }
+        cat_write!(c"a catalog update", EntryCatalogUpdate, |r| {
+            r.p0 = catalog.cast();
+            r.p1 = tup.cast();
+        })
+    };
 }
 pub unsafe extern "C" fn sift_cat_insert(catalog: *mut c_void, tup: *mut c_void) {
     unsafe {
-        sift_catalog_write_guard(c"a catalog insert".as_ptr());
-        let mut r = EntryCatalogInsert::default();
-        r.p0 = catalog.cast();
-        r.p1 = tup.cast();
-        pg_global::call(|err| r.call(err));
-    }
+        cat_write!(c"a catalog insert", EntryCatalogInsert, |r| {
+            r.p0 = catalog.cast();
+            r.p1 = tup.cast();
+        })
+    };
 }
 pub unsafe extern "C" fn sift_cat_delete(catalog: *mut c_void, tid: *mut c_void) {
     unsafe {
-        sift_catalog_write_guard(c"a catalog delete".as_ptr());
-        let mut r = EntryCatalogDelete::default();
-        r.p0 = catalog.cast();
-        r.p1 = tid.cast();
-        pg_global::call(|err| r.call(err));
-    }
+        cat_write!(c"a catalog delete", EntryCatalogDelete, |r| {
+            r.p0 = catalog.cast();
+            r.p1 = tid.cast();
+        })
+    };
 }
 pub unsafe extern "C" fn sift_depend(
     dependent: *const ObjectAddress,
@@ -324,12 +341,11 @@ pub unsafe extern "C" fn sift_depend(
     dep_type: c_int,
 ) {
     unsafe {
-        sift_catalog_write_guard(c"a dependency".as_ptr());
-        let mut r = EntryRecordDependency::default();
-        r.p0 = crate::ffi_ptr(dependent);
-        r.p1 = crate::ffi_ptr(referenced);
-        r.i32s_0 = dep_type;
-        pg_global::call(|err| r.call(err));
+        cat_write!(c"a dependency", EntryRecordDependency, |r| {
+            r.p0 = crate::ffi_ptr(dependent);
+            r.p1 = crate::ffi_ptr(referenced);
+            r.i32s_0 = dep_type;
+        });
     }
 }
 pub unsafe extern "C" fn sift_depend_expr(
@@ -339,13 +355,12 @@ pub unsafe extern "C" fn sift_depend_expr(
     dep_type: c_int,
 ) {
     unsafe {
-        sift_catalog_write_guard(c"a dependency".as_ptr());
-        let mut r = EntryExpressionDependency::default();
-        r.p0 = crate::ffi_ptr(dependent);
-        r.p1 = expr.cast();
-        r.p2 = rtable.cast();
-        r.i32s_0 = dep_type;
-        pg_global::call(|err| r.call(err));
+        cat_write!(c"a dependency", EntryExpressionDependency, |r| {
+            r.p0 = crate::ffi_ptr(dependent);
+            r.p1 = expr.cast();
+            r.p2 = rtable.cast();
+            r.i32s_0 = dep_type;
+        });
     }
 }
 pub unsafe extern "C" fn sift_undepend(
@@ -356,26 +371,24 @@ pub unsafe extern "C" fn sift_undepend(
     ref_object_id: u32,
 ) {
     unsafe {
-        sift_catalog_write_guard(c"a dependency".as_ptr());
-        let mut r = EntryDeleteDependency::default();
-        r.u32s_0 = class_id;
-        r.u32s_1 = object_id;
-        r.u32s_2 = ref_class_id;
-        r.u32s_3 = ref_object_id;
-        r.i32s_0 = dep_type;
-        pg_global::call(|err| r.call(err));
+        cat_write!(c"a dependency", EntryDeleteDependency, |r| {
+            r.u32s_0 = class_id;
+            r.u32s_1 = object_id;
+            r.u32s_2 = ref_class_id;
+            r.u32s_3 = ref_object_id;
+            r.i32s_0 = dep_type;
+        });
     }
 }
 pub unsafe extern "C" fn sift_create_trigger(stmt: *mut c_void, relid: u32, funcoid: u32) -> ObjectAddress {
     let mut out = NO_OBJECT;
     unsafe {
-        sift_catalog_write_guard(c"a trigger".as_ptr());
-        let mut r = EntryCreateTrigger::default();
-        r.p0 = stmt.cast();
-        r.p1 = (&raw mut out).cast();
-        r.u32s_0 = relid;
-        r.u32s_1 = funcoid;
-        pg_global::call(|err| r.call(err));
+        cat_write!(c"a trigger", EntryCreateTrigger, |r| {
+            r.p0 = stmt.cast();
+            r.p1 = (&raw mut out).cast();
+            r.u32s_0 = relid;
+            r.u32s_1 = funcoid;
+        });
     }
     out
 }
@@ -385,33 +398,30 @@ pub unsafe extern "C" fn sift_drop_object(object: *const ObjectAddress) {
         let derived = obj.classId == 1259
             && get_rel_relkind(obj.objectId) == (b'i' as c_char)
             && sift_am_oid_is_derived(get_rel_relam(obj.objectId));
-        sift_catalog_write_guard(c"a drop".as_ptr());
-        let mut r = EntryDeleteObject::default();
-        r.p0 = crate::ffi_ptr(object);
-        r.b0 = derived;
-        pg_global::call(|err| r.call(err));
+        cat_write!(c"a drop", EntryDeleteObject, |r| {
+            r.p0 = crate::ffi_ptr(object);
+            r.b0 = derived;
+        });
     }
 }
 pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> ObjectAddress {
     let mut out = NO_OBJECT;
     unsafe {
-        sift_catalog_write_guard(c"an index".as_ptr());
-        let mut r = EntryDefineIndex::default();
-        r.u32s_0 = relid;
-        r.p0 = stmt.cast();
-        r.p1 = (&raw mut out).cast();
-        pg_global::call(|err| r.call(err));
+        cat_write!(c"an index", EntryDefineIndex, |r| {
+            r.u32s_0 = relid;
+            r.p0 = stmt.cast();
+            r.p1 = (&raw mut out).cast();
+        });
     }
     out
 }
 pub unsafe extern "C" fn sift_index_set_state(index: u32, action: c_int) {
     unsafe {
-        sift_catalog_write_guard(c"an index state".as_ptr());
-        let mut r = EntryIndexState::default();
-        r.u32s_0 = index;
-        r.i32s_0 = action;
-        pg_global::call(|err| r.call(err));
-    }
+        cat_write!(c"an index state", EntryIndexState, |r| {
+            r.u32s_0 = index;
+            r.i32s_0 = action;
+        })
+    };
 }
 pub unsafe extern "C" fn sift_create_matview(
     name: *const c_char,
@@ -422,26 +432,24 @@ pub unsafe extern "C" fn sift_create_matview(
     persistence: c_char,
 ) -> u32 {
     unsafe {
-        sift_catalog_write_guard(c"a relation".as_ptr());
-        let mut r = EntryCreateHeap::default();
-        r.p0 = crate::ffi_ptr(name);
-        r.p1 = tupdesc.cast();
-        r.u32s_0 = namespace_id;
-        r.u32s_1 = owner_id;
-        r.u32s_2 = access_method;
-        r.i32s_0 = persistence as i32;
-        pg_global::call(|err| r.call(err));
-        r.u32s_0
+        cat_write!(c"a relation", EntryCreateHeap, |r| {
+            r.p0 = crate::ffi_ptr(name);
+            r.p1 = tupdesc.cast();
+            r.u32s_0 = namespace_id;
+            r.u32s_1 = owner_id;
+            r.u32s_2 = access_method;
+            r.i32s_0 = persistence as i32;
+        })
+        .u32s_0
     }
 }
 pub unsafe extern "C" fn sift_change_owner(relid: u32, owner_id: u32) {
     unsafe {
-        sift_catalog_write_guard(c"an owner".as_ptr());
-        let mut r = EntryOwner::default();
-        r.u32s_0 = relid;
-        r.u32s_1 = owner_id;
-        pg_global::call(|err| r.call(err));
-    }
+        cat_write!(c"an owner", EntryOwner, |r| {
+            r.u32s_0 = relid;
+            r.u32s_1 = owner_id;
+        })
+    };
 }
 pub(crate) fn sysconf_ram_bytes() -> u64 {
     const SC_PAGESIZE: c_int = 30;

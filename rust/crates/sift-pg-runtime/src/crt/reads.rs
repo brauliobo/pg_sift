@@ -27,27 +27,23 @@ fn reads_add_oid(oid: u32, kind: i32, gen_id: u64, paid: u64) {
         return;
     }
     READS.with_data(|st| {
-        for p in &mut st.pending {
-            if p.index == oid && p.kind == kind && p.gen_id == gen_id {
-                p.paid = p.paid.wrapping_add(paid);
-                return;
-            }
+        if let Some(p) = st.pending.iter_mut().find(|p| p.index == oid && p.kind == kind && p.gen_id == gen_id) {
+            p.paid = p.paid.wrapping_add(paid);
+        } else {
+            st.pending.push(Pending { index: oid, kind, gen_id, paid });
         }
-        st.pending.push(Pending { index: oid, kind, gen_id, paid });
     });
 }
 fn reads_paid(index: &HostRel, meta: &CSiftF1MetaPage, kind: i32, gen_id: u64) -> u64 {
     let oid = index.oid();
     let m = meta.reads[kind as usize];
-    let mut paid = if m.seg_gen == gen_id { m.paid } else { 0 };
+    let base = if m.seg_gen == gen_id { m.paid } else { 0 };
     READS.with_data(|st| {
-        for p in &st.pending {
-            if p.index == oid && p.kind == kind && p.gen_id == gen_id {
-                paid = paid.wrapping_add(p.paid);
-            }
-        }
-    });
-    paid
+        st.pending
+            .iter()
+            .filter(|p| p.index == oid && p.kind == kind && p.gen_id == gen_id)
+            .fold(base, |acc, p| acc.wrapping_add(p.paid))
+    })
 }
 pub unsafe extern "C" fn sift_scans_note(index: *mut HostRel, meta: *const SiftMetaPageData) {
     unsafe {

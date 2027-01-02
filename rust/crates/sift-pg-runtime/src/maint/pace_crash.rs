@@ -310,16 +310,19 @@ pub fn sift_f2_pace_advance_wal(bytes: u64) {
         }
     });
 }
+fn set_fg_pace(active: bool, wal_rate_kbps: c_int, bucket_rel: u32) {
+    PACE.with(|p| {
+        let mut s = p.borrow_mut();
+        s.fg_wal_only = active;
+        s.explicit_wal_rate = wal_rate_kbps;
+        s.explicit_bucket_rel = bucket_rel;
+    });
+}
 pub extern "C" fn sift_f2_pace_fg_enter(wal_rate_kbps: c_int, bucket_rel: u32) -> bool {
     if wal_rate_kbps <= 0 || sift_f2_pace_active() {
         return false;
     }
-    PACE.with(|p| {
-        let mut s = p.borrow_mut();
-        s.fg_wal_only = true;
-        s.explicit_wal_rate = wal_rate_kbps;
-        s.explicit_bucket_rel = bucket_rel;
-    });
+    set_fg_pace(true, wal_rate_kbps, bucket_rel);
     sift_f2_pace_reset();
     sift_f2_pace_begin();
     true
@@ -329,12 +332,7 @@ pub fn sift_f2_pace_fg_leave() {
         return;
     }
     sift_f2_pace_reset();
-    PACE.with(|p| {
-        let mut s = p.borrow_mut();
-        s.fg_wal_only = false;
-        s.explicit_wal_rate = 0;
-        s.explicit_bucket_rel = 0;
-    });
+    set_fg_pace(false, 0, 0);
 }
 pub extern "C" fn sift_f2_pace_begin() {
     if !sift_f2_pace_active() {
@@ -556,28 +554,27 @@ pub(super) fn sift_maint_crash_reap_leftovers(table: &Table) {
         });
     }
 }
-pub(crate) fn sift_maint_crash_quarantine_reason(db: u32, rel: u32, buf: &mut [c_char]) -> bool {
-    let mut found = false;
+fn walk_crash_rel(db: u32, rel: u32, clear: bool, mut on_reason: impl FnMut(&str)) {
     pg_call(|| {
         let Some(dir) = data_dir() else { return Ok(()) };
-        match sift_rs_crash_walk_rel(&dir, db, rel, false) {
+        match sift_rs_crash_walk_rel(&dir, db, rel, clear) {
             Ok(Some(reason)) => {
-                sift_pg_core::sys::common::copy_cstr(buf, &reason);
-                found = true;
+                on_reason(&reason);
+                Ok(())
             }
-            Ok(None) => (),
-            Err(err) => return crash_raise(err),
+            Ok(None) => Ok(()),
+            Err(err) => crash_raise(err),
         }
-        Ok(())
+    });
+}
+pub(crate) fn sift_maint_crash_quarantine_reason(db: u32, rel: u32, buf: &mut [c_char]) -> bool {
+    let mut found = false;
+    walk_crash_rel(db, rel, false, |reason| {
+        sift_pg_core::sys::common::copy_cstr(buf, reason);
+        found = true;
     });
     found
 }
 pub(crate) fn sift_maint_crash_clear_count(db: u32, rel: u32) {
-    pg_call(|| {
-        let Some(dir) = data_dir() else { return Ok(()) };
-        match sift_rs_crash_walk_rel(&dir, db, rel, true) {
-            Ok(_) => Ok(()),
-            Err(err) => crash_raise(err),
-        }
-    });
+    walk_crash_rel(db, rel, true, |_| {});
 }

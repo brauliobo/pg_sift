@@ -103,7 +103,7 @@ pub fn sift_errctx_scope(relid: &mut u32, diagnostic: &mut bool) -> bool {
         found
     }
 }
-fn find_our_errctx(mut visit: impl FnMut(&mut CErrCtx) -> Option<*const c_char>) -> *const c_char {
+fn find_our_errctx<T>(mut visit: impl FnMut(&mut CErrCtx) -> Option<T>) -> Option<T> {
     unsafe {
         let mut cb_ptr = crate::crt::host::pg_syms::error_context_stack.cast::<CErrorContextCallback>();
         while !cb_ptr.is_null() {
@@ -111,15 +111,15 @@ fn find_our_errctx(mut visit: impl FnMut(&mut CErrCtx) -> Option<*const c_char>)
             if is_our_cb(cb).0
                 && let Some(found) = visit(&mut *cb.arg.cast::<CErrCtx>())
             {
-                return found;
+                return Some(found);
             }
             cb_ptr = cb.previous;
         }
-        core::ptr::null()
+        None
     }
 }
 pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
-    find_our_errctx(|ctx| {
+    find_our_errctx::<()>(|ctx| {
         if ctx.name[0] == 0 {
             ctx.what = describe_into(ctx.relid, &mut ctx.name).as_ptr();
             ctx.owner = owner;
@@ -129,9 +129,10 @@ pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
 }
 pub unsafe extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
     find_our_errctx(|ctx| (ctx.name[0] != 0 && ctx.relid == relid).then(|| ctx.name.as_ptr()))
+        .unwrap_or(core::ptr::null())
 }
 pub unsafe extern "C" fn sift_errctx_thaw(owner: *const c_void) {
-    find_our_errctx(|ctx| {
+    find_our_errctx::<()>(|ctx| {
         if ctx.owner == owner {
             ctx.name[0] = 0;
             ctx.owner = core::ptr::null();

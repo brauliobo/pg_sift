@@ -110,15 +110,23 @@ pub unsafe extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) 
         })
     }
 }
-pub unsafe extern "C" fn sift_try_open_listed(relid: u32, lock: c_int, busy: *mut bool) -> *mut c_void {
-    // SAFETY: C passes no flag or a writable one, and closes the relation it gets.
+fn try_open_nowait(kind: TryOpen, relid: u32, lock: c_int) -> (Option<OpenRel<HostRel>>, bool) {
     unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            let rel = actions::inspect_try_open(TryOpen::Relation, relid, LockMode::from_raw(lock), busy.as_mut())?;
-            *out = rel.map_or(ptr::null_mut(), |rel| rel.into_raw().cast());
+        pg_global::result_out((None, false), |out| {
+            let mut is_busy = false;
+            let rel = actions::inspect_try_open(kind, relid, LockMode::from_raw(lock), Some(&mut is_busy))?;
+            *out = (rel, is_busy);
             Ok(())
         })
     }
+}
+pub unsafe extern "C" fn sift_try_open_listed(relid: u32, lock: c_int, busy: *mut bool) -> *mut c_void {
+    // SAFETY: C passes no flag or a writable one, and closes the relation it gets.
+    let (rel, is_busy) = try_open_nowait(TryOpen::Relation, relid, lock);
+    if let Some(b) = unsafe { busy.as_mut() } {
+        *b = is_busy;
+    }
+    rel.map_or(ptr::null_mut(), |r| r.into_raw().cast())
 }
 pub unsafe extern "C" fn sift_try_index_open_nowait(
     relid: u32,
@@ -126,13 +134,11 @@ pub unsafe extern "C" fn sift_try_index_open_nowait(
     busy: *mut bool,
 ) -> *mut sift_abi::HostRel {
     // SAFETY: as in `sift_try_open_listed`.
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            let rel = actions::inspect_try_open(TryOpen::Index, relid, LockMode::from_raw(lock), busy.as_mut())?;
-            *out = rel.map_or(ptr::null_mut(), |rel| rel.into_raw());
-            Ok(())
-        })
+    let (rel, is_busy) = try_open_nowait(TryOpen::Index, relid, lock);
+    if let Some(b) = unsafe { busy.as_mut() } {
+        *b = is_busy;
     }
+    rel.map_or(ptr::null_mut(), OpenRel::into_raw)
 }
 pub unsafe extern "C" fn sift_require_writable(fn_name: *const c_char) {
     unsafe {

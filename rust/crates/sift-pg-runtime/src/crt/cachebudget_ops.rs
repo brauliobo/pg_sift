@@ -335,32 +335,33 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
     }
 }
 
+fn free_tracked_and_resync(
+    cx: Option<&HostMemCtx>,
+    survivor: Option<&HostMemCtx>,
+    destroy: impl FnOnce(),
+) -> Result<(), SiftError> {
+    let tracked = cx.is_some() && CACHE.with_data(|s| s.in_budget(cx));
+    destroy();
+    if tracked {
+        let p = survivor.map_or(core::ptr::null_mut(), HostMemCtx::as_ptr);
+        return unsafe { host_result!(sift_rs_r3_cache_resync_context(p)) };
+    }
+    Ok(())
+}
+
 pub(crate) unsafe fn sift_rs_r3_cache_free(ptr: *mut u8) -> Result<(), SiftError> {
     unsafe {
         resolve_resets();
         let cx = sift_r3_host_mcxt_chunk_ctx(ptr.cast());
-        let tracked = !cx.is_null() && CACHE.with_data(|s| s.in_budget(cx.as_ref()));
-        crate::pg::externs::sift_par_host_pfree(ptr.cast());
-        if tracked {
-            return host_result!(sift_rs_r3_cache_resync_context(cx));
-        }
-        Ok(())
+        free_tracked_and_resync(cx.as_ref(), cx.as_ref(), || crate::pg::externs::sift_par_host_pfree(ptr.cast()))
     }
 }
 
 pub(crate) unsafe fn sift_rs_r3_cache_destroy_hash(hash: *mut u8) -> Result<(), SiftError> {
     unsafe {
         resolve_resets();
-        let (cx, survivor) = {
-            let c = sift_r3_host_mcxt_chunk_ctx(hash.cast());
-            let p = context_parent(&*c).map_or(core::ptr::null_mut(), HostMemCtx::as_ptr);
-            (c, p)
-        };
-        let tracked = CACHE.with_data(|s| s.in_budget(cx.as_ref()));
-        crate::crt::host::pg_syms::hash_destroy(hash.cast());
-        if tracked {
-            return host_result!(sift_rs_r3_cache_resync_context(survivor));
-        }
-        Ok(())
+        let cx = sift_r3_host_mcxt_chunk_ctx(hash.cast());
+        let survivor = context_parent(&*cx);
+        free_tracked_and_resync(cx.as_ref(), survivor, || crate::crt::host::pg_syms::hash_destroy(hash.cast()))
     }
 }

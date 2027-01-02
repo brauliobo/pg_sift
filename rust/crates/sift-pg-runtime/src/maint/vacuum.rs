@@ -153,29 +153,30 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
         });
     }
 }
+macro_rules! run_vacuum_op {
+    ($index:expr, $stats:expr, $kind:expr, |$s:ident| $make:expr) => {{
+        let mut $s = $stats;
+        pg_call(|| {
+            if $s.is_null() {
+                $s = pg_alloc_cur(size_of::<IndexBulkDeleteResult>(), true)?.cast();
+            }
+            let mut ctx = $make;
+            quarantine_run($index, $kind, &mut ctx)
+        });
+        $s
+    }};
+}
 pub unsafe extern "C" fn sift_mops_bulkdelete(
     ops: *const c_void,
     info: *mut IndexVacuumInfo,
-    mut stats: *mut IndexBulkDeleteResult,
+    stats: *mut IndexBulkDeleteResult,
     callback: *const c_void,
     callback_state: *mut c_void,
 ) -> *mut IndexBulkDeleteResult {
-    pg_call(|| {
-        if stats.is_null() {
-            stats = pg_alloc_cur(size_of::<IndexBulkDeleteResult>(), true)?.cast();
-        }
-        let mut bd = CBulkDelete {
-            ops,
-            info,
-            stats,
-            callback,
-            callback_state,
-            caller: unsafe { externs::CurrentResourceOwner.cast() },
-        };
-        // SAFETY: PostgreSQL vacuums an open index.
-        quarantine_run(unsafe { &*(*info).index.cast::<HostRel>() }, 0, &mut bd)
-    });
-    stats
+    // SAFETY: PostgreSQL vacuums an open index.
+    let index = unsafe { &*(*info).index.cast::<HostRel>() };
+    let caller = unsafe { externs::CurrentResourceOwner.cast() };
+    run_vacuum_op!(index, stats, 0, |stats| CBulkDelete { ops, info, stats, callback, callback_state, caller })
 }
 pub extern "C" fn sift_vacuum_rewrite_cap() -> u64 {
     sift_rs_vacuum_rewrite_cap(maintenance_reads::vacuum_rewrite_limit() as i64 as i32)
@@ -312,23 +313,16 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
 pub unsafe extern "C" fn sift_mops_vacuumcleanup(
     ops: *const sift_abi::HostMaintOps,
     info: *mut IndexVacuumInfo,
-    mut stats: *mut IndexBulkDeleteResult,
+    stats: *mut IndexBulkDeleteResult,
 ) -> *mut IndexBulkDeleteResult {
     unsafe {
         if (*info).analyze_only {
             return stats;
         }
         let skipped = stats.is_null();
-        pg_call(|| {
-            if stats.is_null() {
-                stats = pg_alloc_cur(size_of::<IndexBulkDeleteResult>(), true)?.cast();
-            }
-            // SAFETY: C passes its operation table, and PostgreSQL vacuums an open index.
-            let (ops, index) = (&*ops, &*(*info).index.cast::<HostRel>());
-            let mut vc = CVacuumCleanup { ops, info, stats, skipped };
-            quarantine_run(index, 1, &mut vc)
-        });
-        stats
+        // SAFETY: C passes its operation table, and PostgreSQL vacuums an open index.
+        let (ops, index) = (&*ops, &*(*info).index.cast::<HostRel>());
+        run_vacuum_op!(index, stats, 1, |stats| CVacuumCleanup { ops, info, stats, skipped })
     }
 }
 /* ---- Parallel VACUUM Owed Pre-Commit & Online Cut ---- */

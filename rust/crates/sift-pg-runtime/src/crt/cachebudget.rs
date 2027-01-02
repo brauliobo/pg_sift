@@ -308,10 +308,16 @@ pub(crate) fn alloc_entry_slot() -> Result<EntryRef, SiftError> {
     alloc_tracking_slot(EntrySlot::empty()).map(EntryRef)
 }
 
+macro_rules! free_tracking_slot {
+    ($ptr:expr) => {{
+        CACHE.with_data(|s| s.live_slots -= 1);
+        // SAFETY: `$ptr` was allocated by `alloc_tracking_slot` and is no longer referenced.
+        unsafe { crate::pg::externs::sift_par_host_pfree($ptr) };
+    }};
+}
+
 pub(crate) fn free_entry_slot(slot: EntryRef) {
-    CACHE.with_data(|s| s.live_slots -= 1);
-    // SAFETY: `slot` was allocated by `alloc_entry_slot` and is no longer referenced.
-    unsafe { crate::pg::externs::sift_par_host_pfree(slot.0.as_ptr().cast()) };
+    free_tracking_slot!(slot.0.as_ptr().cast());
 }
 
 fn release_tracking_entry(te: EntryRef) {
@@ -335,9 +341,7 @@ pub(crate) fn free_container(c: ContainerRef) {
         }
     });
     if is_overflow {
-        CACHE.with_data(|s| s.live_slots -= 1);
-        // SAFETY: overflow container was allocated by `alloc_tracking_slot`.
-        unsafe { crate::pg::externs::sift_par_host_pfree(c.0.as_ptr().cast()) };
+        free_tracking_slot!(c.0.as_ptr().cast());
     }
 }
 

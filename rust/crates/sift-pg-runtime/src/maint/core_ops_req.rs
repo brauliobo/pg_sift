@@ -268,12 +268,7 @@ fn open_index_table_first(
     }
 }
 pub unsafe extern "C" fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut sift_abi::HostRel {
-    let mut out = ptr::null_mut();
-    pg_call(|| {
-        out = open_index_table_first(indexoid, lock, lock, true)?;
-        Ok(())
-    });
-    out
+    unsafe { sift_try_open_index_under(indexoid, lock, lock).cast() }
 }
 pub unsafe extern "C" fn sift_try_open_index_under(indexoid: u32, table_lock: c_int, index_lock: c_int) -> *mut c_void {
     let mut out = ptr::null_mut();
@@ -296,15 +291,17 @@ fn mops_open_impl(ops: &HostMaintOps, indexoid: u32, lock: c_int, maint: bool) -
     pg::refuse_partitioned_index(index, maint)?;
     Ok(index)
 }
-pub unsafe extern "C" fn sift_mops_open(ops: *const HostMaintOps, indexoid: u32, lock: c_int) -> *mut c_void {
-    // SAFETY: C passes its operation table.
-    let ops = unsafe { &*ops };
-    let mut out = ptr::null_mut();
+fn mops_open_or_raise(ops: &HostMaintOps, indexoid: u32, lock: c_int, maint: bool) -> Option<&'static HostRel> {
+    let mut out = None;
     pg_call(|| {
-        out = mops_open_impl(ops, indexoid, lock, false)?.as_ptr().cast();
+        out = Some(mops_open_impl(ops, indexoid, lock, maint)?);
         Ok(())
     });
     out
+}
+pub unsafe extern "C" fn sift_mops_open(ops: *const HostMaintOps, indexoid: u32, lock: c_int) -> *mut c_void {
+    // SAFETY: C passes its operation table.
+    mops_open_or_raise(unsafe { &*ops }, indexoid, lock, false).map_or(ptr::null_mut(), |r| r.as_ptr().cast())
 }
 pub(crate) fn open_maintain(ops: &HostMaintOps, indexoid: u32) -> Result<OpenRel<HostRel>, SiftError> {
     let raw = mops_open_impl(ops, indexoid, ROW_EXCLUSIVE_LOCK as i32, true)?.as_ptr();
@@ -314,13 +311,8 @@ pub(crate) fn open_maintain(ops: &HostMaintOps, indexoid: u32) -> Result<OpenRel
 }
 pub unsafe extern "C" fn sift_mops_open_maintain(ops: *const HostMaintOps, indexoid: u32) -> *mut c_void {
     // SAFETY: C passes its operation table.
-    let ops = unsafe { &*ops };
-    let mut out = ptr::null_mut();
-    pg_call(|| {
-        out = mops_open_impl(ops, indexoid, ROW_EXCLUSIVE_LOCK as i32, true)?.as_ptr().cast();
-        Ok(())
-    });
-    out
+    mops_open_or_raise(unsafe { &*ops }, indexoid, ROW_EXCLUSIVE_LOCK as i32, true)
+        .map_or(ptr::null_mut(), |r| r.as_ptr().cast())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_register_worker_oid(indexoid: u32, kind: u32, subject: *const c_char) -> bool {

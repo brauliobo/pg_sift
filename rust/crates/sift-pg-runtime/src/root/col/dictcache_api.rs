@@ -218,6 +218,11 @@ pub unsafe extern "C" fn sift_cseg_pts_keep(
 pub unsafe extern "C" fn sift_cseg_gordh_find(seg: *const SiftColSegment, col: c_int) -> *mut SegGOrdHead {
     SegmentSlot::of(unsafe { &*seg }, col, GORDH_UNIT).find().map_or(ptr::null_mut(), CachedObj::as_ptr).cast()
 }
+fn keep_segment_unit(seg: &SiftColSegment, col: c_int, unit: u32, cx: Option<McxtRef<'_>>, obj: Option<CachedObj>) {
+    if let (Some(obj), Some(cx)) = (obj, cx) {
+        SegmentSlot::of(seg, col, unit).keep(cx, obj);
+    }
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_gordh_keep(
     seg: *const SiftColSegment,
@@ -225,11 +230,8 @@ pub unsafe extern "C" fn sift_cseg_gordh_keep(
     cx: *mut HostMemCtx,
     h: *mut SegGOrdHead,
 ) {
-    if let Some(obj) = CachedObj::from_raw(h.cast())
-        && !cx.is_null()
-    {
-        unsafe { SegmentSlot::of(&*seg, col, GORDH_UNIT).keep(McxtRef::from_raw(cx), obj) };
-    }
+    let mcxt = (!cx.is_null()).then(|| unsafe { McxtRef::from_raw(cx) });
+    keep_segment_unit(unsafe { &*seg }, col, GORDH_UNIT, mcxt, CachedObj::from_raw(h.cast()));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_gordh_grew(seg: *const SiftColSegment, col: c_int, bytes: usize) {
@@ -250,11 +252,8 @@ pub unsafe extern "C" fn sift_cseg_sets_keep(
     cx: *mut HostMemCtx,
     sets: *mut c_void,
 ) {
-    if let Some(obj) = CachedObj::from_raw(sets)
-        && !cx.is_null()
-    {
-        unsafe { SegmentSlot::of(&*seg, col, SETS_UNIT).keep(McxtRef::from_raw(cx), obj) };
-    }
+    let mcxt = (!cx.is_null()).then(|| unsafe { McxtRef::from_raw(cx) });
+    keep_segment_unit(unsafe { &*seg }, col, SETS_UNIT, mcxt, CachedObj::from_raw(sets));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_dict_asked(seg: *const SiftColSegment, col: c_int) -> u32 {
