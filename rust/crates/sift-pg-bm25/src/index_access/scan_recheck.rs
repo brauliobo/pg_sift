@@ -395,99 +395,105 @@ pub(crate) fn fb_plan_build_rs<'a>(
     clauses: Option<PgRef<'_, PgList>>,
     classified: &[(usize, FbClauseBucket)],
 ) -> Result<Option<PgRef<'a, sift_pg_sys::pg::Plan>>, SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let (mut sec, mut pln, mut cuts, mut ds, mut qs, mut any_l, mut ixs) = (
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
-            for &(index, b) in classified {
-                if b == FbClauseBucket::Skip {
-                    continue;
-                }
-                let a = requests::InspectClause::run_checked(|r| {
-                    r.index = index as i64;
-                    r.relation = rel.as_ptr().cast();
-                    r.clauses = clauses.as_ptr().cast();
-                });
-                let cl = a.document;
-                if b == FbClauseBucket::Cut {
-                    cuts = lappend(cuts, cl);
-                    continue;
-                }
-                if b == FbClauseBucket::Secure {
-                    sec = lappend(sec, cl);
-                } else {
-                    pln = lappend(pln, cl);
-                }
-                if a.valid {
-                    let mut ix = a.oid as u32;
-                    if ix == 0 && !a.args.is_null() {
-                        let n = a.kind.max(0) as usize;
-                        ix = sift_rs_bm25a_fb_select_key_index(
-                            crate::guard::opt_slice(a.args.cast(), n),
-                            crate::guard::opt_slice(a.output.cast(), n),
-                            a.kind as c_int,
-                        );
+    guarded_call(|| {
+        let (mut sec, mut pln, mut cuts, mut ds, mut qs, mut any_l, mut ixs) = (
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        for &(index, b) in classified {
+            if b == FbClauseBucket::Skip {
+                continue;
+            }
+            let a = requests::InspectClause::run_checked(|r| {
+                r.index = index as i64;
+                r.relation = rel.as_ptr().cast();
+                r.clauses = clauses.as_ptr().cast();
+            });
+            let cl = a.document;
+            if b == FbClauseBucket::Cut {
+                cuts = unsafe { lappend(cuts, cl) };
+                continue;
+            }
+            if b == FbClauseBucket::Secure {
+                sec = unsafe { lappend(sec, cl) };
+            } else {
+                pln = unsafe { lappend(pln, cl) };
+            }
+            if a.valid {
+                let mut ix = a.oid as u32;
+                if ix == 0 && !a.args.is_null() {
+                    let n = a.kind.max(0) as usize;
+                    ix = sift_rs_bm25a_fb_select_key_index(
+                        unsafe { crate::guard::opt_slice(a.args.cast(), n) },
+                        unsafe { crate::guard::opt_slice(a.output.cast(), n) },
+                        a.kind as c_int,
+                    );
+                    unsafe {
                         pfree(a.args.cast());
                         pfree(a.output.cast());
                     }
+                }
+                unsafe {
                     ds = lappend(ds, copyObjectImpl(a.query.cast()).cast());
                     qs = lappend(qs, copyObjectImpl(a.expression.cast()).cast());
                     any_l = lappend_int(any_l, c_int::from(a.flag));
                     ixs = lappend_oid(ixs, ix);
                 }
             }
-            let fin = requests::ScoreReferences::run_checked(|r| {
-                r.root = root.as_ptr().cast();
-                r.relation = rel.as_ptr().cast();
-                r.target = best.as_ptr().cast();
-                r.expressions = tlist.as_ptr().cast();
-                r.refs = sec.cast();
-                r.output = pln.cast();
-                r.node = cuts.cast();
-            });
-            let (rel_exprs, rel_id, score_found) = (fin.refs, fin.count, fin.output);
-            let vars = pull_var_clause(
+        }
+        let fin = requests::ScoreReferences::run_checked(|r| {
+            r.root = root.as_ptr().cast();
+            r.relation = rel.as_ptr().cast();
+            r.target = best.as_ptr().cast();
+            r.expressions = tlist.as_ptr().cast();
+            r.refs = sec.cast();
+            r.output = pln.cast();
+            r.node = cuts.cast();
+        });
+        let (rel_exprs, rel_id, score_found) = (fin.refs, fin.count, fin.output);
+        let vars = unsafe {
+            pull_var_clause(
                 list_concat(list_concat_copy(rel_exprs.cast(), list_concat_copy(sec, pln)), list_copy(cuts)).cast(),
                 pg_layout().pvc_recurse_placeholders,
-            );
-            let mut ex = ptr::null_mut();
-            for v in list_iter_ptr::<sift_abi::PgNode>(vars.cast()) {
-                if node_inspect(v).kind == rel_id {
-                    ex = list_append_unique(ex, v.cast());
-                }
+            )
+        };
+        let mut ex = ptr::null_mut();
+        for v in unsafe { list_iter_ptr::<sift_abi::PgNode>(vars.cast()) } {
+            if node_inspect(v).kind == rel_id {
+                ex = unsafe { list_append_unique(ex, v.cast()) };
             }
-            ex = list_concat(ex, score_found.cast());
-            let mut stl = ptr::null_mut();
-            for (i, e) in list_iter_ptr::<sift_abi::PgNode>(ex.cast()).enumerate() {
-                stl = lappend(stl, makeTargetEntry(e.cast(), (i + 1) as i16, ptr::null_mut(), false).cast());
+        }
+        ex = unsafe { list_concat(ex, score_found.cast()) };
+        let mut stl = ptr::null_mut();
+        for (i, e) in unsafe { list_iter_ptr::<sift_abi::PgNode>(ex.cast()) }.enumerate() {
+            stl = unsafe { lappend(stl, makeTargetEntry(e.cast(), (i + 1) as i16, ptr::null_mut(), false).cast()) };
+        }
+        let mk = crate::host::unwrap_or_raise(unsafe {
+            requests::MakeScan {
+                root: root.as_ptr().cast(),
+                relation: rel.as_ptr().cast(),
+                target: best.as_ptr().cast(),
+                clauses: tlist.as_ptr().cast(),
+                expressions: stl.cast(),
+                scan: any_l.cast(),
+                output: ixs.cast(),
             }
-            let mk = crate::host::unwrap_or_raise(
-                requests::MakeScan {
-                    root: root.as_ptr().cast(),
-                    relation: rel.as_ptr().cast(),
-                    target: best.as_ptr().cast(),
-                    clauses: tlist.as_ptr().cast(),
-                    expressions: stl.cast(),
-                    scan: any_l.cast(),
-                    output: ixs.cast(),
-                }
-                .invoke(),
-            );
-            let mut exprs = ptr::null_mut();
-            for p in [ds.cast(), qs.cast(), sec.cast(), pln.cast(), cuts.cast()] {
-                exprs = crate::pg::server::lappend(exprs, p);
-            }
+            .invoke()
+        });
+        let mut exprs = ptr::null_mut();
+        for p in [ds.cast(), qs.cast(), sec.cast(), pln.cast(), cuts.cast()] {
+            exprs = unsafe { crate::pg::server::lappend(exprs, p) };
+        }
+        unsafe {
             sift_pg_base::sys::pg_set_cscan_custom_exprs(mk.root.cast(), exprs.cast());
             PgRef::from_raw(mk.root.cast())
-        })
-    }
+        }
+    })
 }
 pub(crate) fn cscan_unordered_fetch_rs(
     pg_handles: &ScanHandles,

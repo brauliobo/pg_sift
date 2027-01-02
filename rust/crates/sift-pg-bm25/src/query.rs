@@ -113,97 +113,92 @@ fn rust_node_to_c<'a>(
     utf8: bool,
     compiled_res: &mut Vec<(Vec<u8>, &'a HostRegex)>,
 ) -> Result<&'a mut SiftQNode, SiftError> {
-    unsafe {
-        let raw =
-            &mut *host_alloc_checked(None, core::mem::size_of::<SiftQNode>(), true)?.as_mut_ptr().cast::<SiftQNode>();
-        let text_ptr = if !n.text.is_empty()
-            || matches!(
-                n.kind,
-                QKind::Term | QKind::Prefix | QKind::Wildcard | QKind::Regex | QKind::Fuzzy | QKind::Phrase
-            ) {
-            if n.terms.is_empty() { host_pnstrdup(&n.text)?.as_mut_ptr() } else { ptr::null_mut() }
-        } else {
-            ptr::null_mut()
-        };
-        let fieldname_ptr = if let Some(ref fname) = n.fieldname {
-            host_pnstrdup(fname.as_bytes())?.as_mut_ptr()
-        } else {
-            ptr::null_mut()
-        };
-        let mut terms_ptr = ptr::null_mut();
-        let mut termlens_ptr = ptr::null_mut();
-        let mut offs_ptr = ptr::null_mut();
-        if !n.terms.is_empty() {
-            let nt = n.terms.len();
-            let terms = alloc_c_slice::<*mut c_char>(nt)?;
-            let lens = alloc_c_slice::<c_int>(nt)?;
-            for (i, t) in n.terms.iter().enumerate() {
-                terms[i] = host_pnstrdup(t)?.as_mut_ptr();
-                lens[i] = t.len() as i32;
-            }
-            terms_ptr = terms.as_mut_ptr();
-            termlens_ptr = lens.as_mut_ptr();
-            if let Some(ref offs) = n.offs {
-                let out = alloc_c_slice::<c_int>(nt)?;
-                for (i, &o) in offs.iter().take(nt).enumerate() {
-                    out[i] = o as i32;
-                }
-                offs_ptr = out.as_mut_ptr();
-            }
+    // SAFETY: `host_alloc_checked` allocates a zeroed `SiftQNode` in the active query memory context.
+    let raw = unsafe {
+        &mut *host_alloc_checked(None, core::mem::size_of::<SiftQNode>(), true)?.as_mut_ptr().cast::<SiftQNode>()
+    };
+    let text_ptr = if !n.text.is_empty()
+        || matches!(n.kind, QKind::Term | QKind::Prefix | QKind::Wildcard | QKind::Regex | QKind::Fuzzy | QKind::Phrase)
+    {
+        if n.terms.is_empty() { host_pnstrdup(&n.text)?.as_mut_ptr() } else { ptr::null_mut() }
+    } else {
+        ptr::null_mut()
+    };
+    let fieldname_ptr =
+        if let Some(ref fname) = n.fieldname { host_pnstrdup(fname.as_bytes())?.as_mut_ptr() } else { ptr::null_mut() };
+    let mut terms_ptr = ptr::null_mut();
+    let mut termlens_ptr = ptr::null_mut();
+    let mut offs_ptr = ptr::null_mut();
+    if !n.terms.is_empty() {
+        let nt = n.terms.len();
+        let terms = alloc_c_slice::<*mut c_char>(nt)?;
+        let lens = alloc_c_slice::<c_int>(nt)?;
+        for (i, t) in n.terms.iter().enumerate() {
+            terms[i] = host_pnstrdup(t)?.as_mut_ptr();
+            lens[i] = t.len() as i32;
         }
-        let mut child_ptr = ptr::null_mut();
-        if !n.children.is_empty() {
-            check_stack_err()?;
-            let kids = alloc_c_slice::<*mut SiftQNode>(n.children.len())?;
-            for (i, ch) in n.children.iter().enumerate() {
-                kids[i] = core::ptr::from_mut(rust_node_to_c(ch, analyzed, utf8, compiled_res)?);
+        terms_ptr = terms.as_mut_ptr();
+        termlens_ptr = lens.as_mut_ptr();
+        if let Some(ref offs) = n.offs {
+            let out = alloc_c_slice::<c_int>(nt)?;
+            for (i, &o) in offs.iter().take(nt).enumerate() {
+                out[i] = o as i32;
             }
-            child_ptr = kids.as_mut_ptr();
+            offs_ptr = out.as_mut_ptr();
         }
-        let mut headlen: c_int = 0;
-        let mut tail_ptr = ptr::null_mut();
-        let mut ntail: c_int = 0;
-        if analyzed && n.kind == QKind::Fuzzy && !n.text.is_empty() {
-            let hl = first_char_len(&n.text, utf8);
-            let tw = code_points(&n.text[hl..], utf8);
-            headlen = hl as i32;
-            ntail = tw.len() as i32;
-            let tail = alloc_c_slice::<u32>(tw.len() + 1)?;
-            tail[..tw.len()].copy_from_slice(&tw);
-            tail_ptr = tail.as_mut_ptr();
-        }
-        let mut re_ptr = ptr::null_mut();
-        if analyzed && n.kind == QKind::Regex {
-            if let Some(pos) = compiled_res.iter().position(|(pat, _)| pat == &n.text) {
-                re_ptr = compiled_res[pos].1.as_ptr().cast();
-            } else {
-                re_ptr = compile_regex(&n.text, n.loc as i32)?.map_or(ptr::null_mut(), |re| re.as_ptr().cast());
-            }
-        }
-        *raw = SiftQNode {
-            kind: qkind_to_u32(n.kind),
-            boost: n.boost,
-            loc: n.loc as i32,
-            fuzzy: c_int::from(n.fuzzy),
-            text: text_ptr,
-            textlen: if text_ptr.is_null() { 0 } else { n.text.len() as i32 },
-            nterms: n.terms.len() as i32,
-            terms: terms_ptr,
-            termlens: termlens_ptr,
-            offs: offs_ptr,
-            nchild: n.children.len() as i32,
-            child: child_ptr,
-            fieldname: fieldname_ptr,
-            field: n.field,
-            gram: n.gram,
-            leafno: n.leafno,
-            re: re_ptr,
-            headlen,
-            tail: tail_ptr,
-            ntail,
-        };
-        Ok(raw)
     }
+    let mut child_ptr = ptr::null_mut();
+    if !n.children.is_empty() {
+        check_stack_err()?;
+        let kids = alloc_c_slice::<*mut SiftQNode>(n.children.len())?;
+        for (i, ch) in n.children.iter().enumerate() {
+            kids[i] = core::ptr::from_mut(rust_node_to_c(ch, analyzed, utf8, compiled_res)?);
+        }
+        child_ptr = kids.as_mut_ptr();
+    }
+    let mut headlen: c_int = 0;
+    let mut tail_ptr = ptr::null_mut();
+    let mut ntail: c_int = 0;
+    if analyzed && n.kind == QKind::Fuzzy && !n.text.is_empty() {
+        let hl = first_char_len(&n.text, utf8);
+        let tw = code_points(&n.text[hl..], utf8);
+        headlen = hl as i32;
+        ntail = tw.len() as i32;
+        let tail = alloc_c_slice::<u32>(tw.len() + 1)?;
+        tail[..tw.len()].copy_from_slice(&tw);
+        tail_ptr = tail.as_mut_ptr();
+    }
+    let mut re_ptr = ptr::null_mut();
+    if analyzed && n.kind == QKind::Regex {
+        if let Some(pos) = compiled_res.iter().position(|(pat, _)| pat == &n.text) {
+            re_ptr = compiled_res[pos].1.as_ptr().cast();
+        } else {
+            re_ptr = compile_regex(&n.text, n.loc as i32)?.map_or(ptr::null_mut(), |re| re.as_ptr().cast());
+        }
+    }
+    *raw = SiftQNode {
+        kind: qkind_to_u32(n.kind),
+        boost: n.boost,
+        loc: n.loc as i32,
+        fuzzy: c_int::from(n.fuzzy),
+        text: text_ptr,
+        textlen: if text_ptr.is_null() { 0 } else { n.text.len() as i32 },
+        nterms: n.terms.len() as i32,
+        terms: terms_ptr,
+        termlens: termlens_ptr,
+        offs: offs_ptr,
+        nchild: n.children.len() as i32,
+        child: child_ptr,
+        fieldname: fieldname_ptr,
+        field: n.field,
+        gram: n.gram,
+        leafno: n.leafno,
+        re: re_ptr,
+        headlen,
+        tail: tail_ptr,
+        ntail,
+    };
+    Ok(raw)
 }
 fn rust_query_to_c<'a>(
     q: &Query,

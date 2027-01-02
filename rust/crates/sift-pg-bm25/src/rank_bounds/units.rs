@@ -323,92 +323,92 @@ fn leaf_bounds_list(
 }
 /// The units of all segments, the best first.
 pub(crate) fn rank_make_units(r: &mut Ranker<'_>) -> Result<Vec<CUnit>, SiftError> {
-    unsafe {
-        let p = &mut *r.plan;
-        let nl = p.nleaves as usize;
-        let nsegs = p.segments.len();
+    // SAFETY: `r.plan` outlives `r`.
+    let p = unsafe { &mut *r.plan };
+    let nl = p.nleaves as usize;
+    let nsegs = p.segments.len();
 
-        let mut collected: Vec<CUnit> = Vec::new();
-        let mut ubp: Vec<Option<[f32; SIFT_BLKS_PER_SB]>> = vec![None; nl];
-        for s in 0..nsegs {
-            if r.seg[s].root.get().is_none() {
-                continue;
+    let mut collected: Vec<CUnit> = Vec::new();
+    let mut ubp: Vec<Option<[f32; SIFT_BLKS_PER_SB]>> = vec![None; nl];
+    for s in 0..nsegs {
+        if r.seg[s].root.get().is_none() {
+            continue;
+        }
+        if r.seg[s].inverted {
+            let h = p.segments.get(s).header();
+            let mut ci =
+                cand_iter_init_rs(unsafe { p.filter.as_ref() }, unsafe { p.bridge.as_ref() }, h.sb_lo, h.sb_hi);
+            let mut steps = 0u32;
+            loop {
+                let gid = cand_iter_next_rs(&mut ci, p);
+                if gid == u32::MAX {
+                    break;
+                }
+                if (steps & 1023) == 0 {
+                    check_interrupts_err()?;
+                }
+                steps = steps.wrapping_add(1);
+                for (l, slot) in ubp.iter_mut().enumerate() {
+                    if unsafe { (*p.leaves.add(l)).scoring } {
+                        let mut buf = [0.0f32; SIFT_BLKS_PER_SB];
+                        *slot = if leaf_bound_at_rs(p, &r.seg[s], l, gid, &mut buf) { Some(buf) } else { None };
+                    } else {
+                        *slot = None;
+                    }
+                }
+                if let Some(u) = unit_make_rs(p, s, gid, &ubp) {
+                    collected.push(u);
+                }
             }
-            if r.seg[s].inverted {
-                let h = p.segments.get(s).header();
-                let mut ci = cand_iter_init_rs(p.filter.as_ref(), p.bridge.as_ref(), h.sb_lo, h.sb_hi);
-                let mut steps = 0u32;
-                loop {
-                    let gid = cand_iter_next_rs(&mut ci, p);
-                    if gid == u32::MAX {
+        } else {
+            let mut lubs: Vec<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>> = Vec::with_capacity(nl);
+            for l in 0..nl {
+                if unsafe { (*p.leaves.add(l)).scoring } {
+                    check_interrupts_err()?;
+                    lubs.push(leaf_bounds_list(p, &r.seg[s], l)?);
+                } else {
+                    lubs.push(Vec::new());
+                }
+            }
+            let mut pos = vec![0usize; nl];
+            let mut heap: BinaryHeap<MinGid> = BinaryHeap::with_capacity(nl);
+            for (l, list) in lubs.iter().enumerate() {
+                if !list.is_empty() {
+                    heap.push(MinGid { gid: list[0].0, idx: l });
+                }
+            }
+            let mut hit = Vec::with_capacity(nl);
+            let mut steps = 0u32;
+            while let Some(top) = heap.peek().copied() {
+                if (steps & 1023) == 0 {
+                    check_interrupts_err()?;
+                }
+                steps = steps.wrapping_add(1);
+                let gid = top.gid;
+                hit.clear();
+                while let Some(cur) = heap.peek().copied() {
+                    if cur.gid != gid {
                         break;
                     }
-                    if (steps & 1023) == 0 {
-                        check_interrupts_err()?;
-                    }
-                    steps = steps.wrapping_add(1);
-                    for (l, slot) in ubp.iter_mut().enumerate() {
-                        if (*p.leaves.add(l)).scoring {
-                            let mut buf = [0.0f32; SIFT_BLKS_PER_SB];
-                            *slot = if leaf_bound_at_rs(p, &r.seg[s], l, gid, &mut buf) { Some(buf) } else { None };
-                        } else {
-                            *slot = None;
-                        }
-                    }
-                    if let Some(u) = unit_make_rs(p, s, gid, &ubp) {
-                        collected.push(u);
-                    }
+                    heap.pop();
+                    let l = cur.idx;
+                    hit.push(l);
+                    ubp[l] = Some(lubs[l][pos[l]].1);
                 }
-            } else {
-                let mut lubs: Vec<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>> = Vec::with_capacity(nl);
-                for l in 0..nl {
-                    if (*p.leaves.add(l)).scoring {
-                        check_interrupts_err()?;
-                        lubs.push(leaf_bounds_list(p, &r.seg[s], l)?);
-                    } else {
-                        lubs.push(Vec::new());
-                    }
+                if let Some(u) = unit_make_rs(p, s, gid, &ubp) {
+                    collected.push(u);
                 }
-                let mut pos = vec![0usize; nl];
-                let mut heap: BinaryHeap<MinGid> = BinaryHeap::with_capacity(nl);
-                for (l, list) in lubs.iter().enumerate() {
-                    if !list.is_empty() {
-                        heap.push(MinGid { gid: list[0].0, idx: l });
-                    }
-                }
-                let mut hit = Vec::with_capacity(nl);
-                let mut steps = 0u32;
-                while let Some(top) = heap.peek().copied() {
-                    if (steps & 1023) == 0 {
-                        check_interrupts_err()?;
-                    }
-                    steps = steps.wrapping_add(1);
-                    let gid = top.gid;
-                    hit.clear();
-                    while let Some(cur) = heap.peek().copied() {
-                        if cur.gid != gid {
-                            break;
-                        }
-                        heap.pop();
-                        let l = cur.idx;
-                        hit.push(l);
-                        ubp[l] = Some(lubs[l][pos[l]].1);
-                    }
-                    if let Some(u) = unit_make_rs(p, s, gid, &ubp) {
-                        collected.push(u);
-                    }
-                    for &l in &hit {
-                        ubp[l] = None;
-                        pos[l] += 1;
-                        if pos[l] < lubs[l].len() {
-                            heap.push(MinGid { gid: lubs[l][pos[l]].0, idx: l });
-                        }
+                for &l in &hit {
+                    ubp[l] = None;
+                    pos[l] += 1;
+                    if pos[l] < lubs[l].len() {
+                        heap.push(MinGid { gid: lubs[l][pos[l]].0, idx: l });
                     }
                 }
             }
-            seg_sr_release(&mut p.segments.get_mut(s).sr);
         }
-        sift_host::sort::sort_by(&mut collected[..], &mut |a, b| unit_cmp_rs(a, b));
-        Ok(collected)
+        seg_sr_release(&mut p.segments.get_mut(s).sr);
     }
+    sift_host::sort::sort_by(&mut collected[..], &mut |a, b| unit_cmp_rs(a, b));
+    Ok(collected)
 }

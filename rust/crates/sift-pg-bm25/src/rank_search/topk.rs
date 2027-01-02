@@ -187,95 +187,95 @@ fn rank_candidate(
     mut score: f32,
     seg: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let p = &mut *r.plan;
-        let heap =
-            if seg == -1 { p.recheck || p.wbuf_heap } else { seg >= 0 && p.nphr > 0 && *p.segheap.add(seg as usize) };
-        let min_key = (key & !0xFFFFu64) | 1;
-        if !topk_admits(&stg.tk, score, min_key) && !tie_hit(r, &stg.tk, score) {
+    // SAFETY: `r.plan` outlives `r`, and `seg` is either `-1` or `< p.segments.len()`.
+    let heap = unsafe {
+        let p = &*r.plan;
+        if seg == -1 { p.recheck || p.wbuf_heap } else { seg >= 0 && p.nphr > 0 && *p.segheap.add(seg as usize) }
+    };
+    let min_key = (key & !0xFFFFu64) | 1;
+    if !topk_admits(&stg.tk, score, min_key) && !tie_hit(r, &stg.tk, score) {
+        return Ok(());
+    }
+    if seg >= 0 && r.posok {
+        let ok_ph = crate::phrase_api::phrases_hold(
+            unsafe { &mut *r.phrpos },
+            seg,
+            ((sift_key_block(key) as usize) & (SIFT_SB_PAGES - 1)) as i32,
+            ((key & 0xFFFF) as i32) - 1,
+        );
+        if !ok_ph {
             return Ok(());
         }
-        if seg >= 0 && r.posok {
-            let ok_ph = crate::phrase_api::phrases_hold(
-                &mut *r.phrpos,
-                seg,
-                ((sift_key_block(key) as usize) & (SIFT_SB_PAGES - 1)) as i32,
-                ((key & 0xFFFF) as i32) - 1,
-            );
-            if !ok_ph {
-                return Ok(());
-            }
-        }
-        if !heap && r.ties && !topk_admits(&stg.tk, score, min_key) && r.spill.is_none() {
-            if stg.lazy.len() == stg.lazy.capacity() {
-                let cap = (stg.lazy.capacity() * 2).max(256);
-                let need_bytes = ((stg.tk.cap as usize) + stg.ties.capacity()) * size_of::<SiftHit>()
-                    + cap * size_of::<SiftLazyHit>();
-                if r.spill_ok && !rank_fits(need_bytes) && tie_spill(r, stg)? {
-                } else {
-                    stg.lazy.reserve(cap - stg.lazy.len());
-                    stg.sync_ptrs();
-                    rank_budget(stg, stg.tk.cap)?;
-                    stg.lazy.push(SiftLazyHit { key, score, seg });
-                    stg.sync_ptrs();
-                    return Ok(());
-                }
+    }
+    if !heap && r.ties && !topk_admits(&stg.tk, score, min_key) && r.spill.is_none() {
+        if stg.lazy.len() == stg.lazy.capacity() {
+            let cap = (stg.lazy.capacity() * 2).max(256);
+            let need_bytes =
+                ((stg.tk.cap as usize) + stg.ties.capacity()) * size_of::<SiftHit>() + cap * size_of::<SiftLazyHit>();
+            if r.spill_ok && !rank_fits(need_bytes) && tie_spill(r, stg)? {
             } else {
+                stg.lazy.reserve(cap - stg.lazy.len());
+                stg.sync_ptrs();
+                rank_budget(stg, stg.tk.cap)?;
                 stg.lazy.push(SiftLazyHit { key, score, seg });
                 stg.sync_ptrs();
                 return Ok(());
             }
-        }
-        let mut tid = sift_key_to_tid(key);
-        p.stats.candidates += 1;
-        r.verification.segment.set(seg);
-        let verify_res = crate::count::in_scratch(r.tmpcx.as_ref(), || {
-            crate::count::verify_candidate(r.verify, &mut tid, heap, |doc| {
-                rank_doc_pass_score(&*r.plan, doc, &mut score)
-            })
-        });
-        r.verification.segment.set(-1);
-        if !verify_res? {
+        } else {
+            stg.lazy.push(SiftLazyHit { key, score, seg });
+            stg.sync_ptrs();
             return Ok(());
         }
-        (*r.plan).stats.verified += 1;
-        let vis = sift_key_from_tid(tid);
-        if topk_admits(&stg.tk, score, vis) {
-            let full = stg.tk.n == stg.tk.k;
-            let evicted = if full { stg.hits[0] } else { SiftHit { key: 0, score: 0.0 } };
-            if stg.tk.n == stg.tk.cap && stg.tk.n < stg.tk.k && !rank_spill_flush(r, stg)? {
-                let ncap = stg.tk.k.min(2 * stg.tk.cap);
-                rank_budget(stg, ncap)?;
-                stg.hits.resize(ncap as usize, SiftHit { key: 0, score: 0.0 });
+    }
+    let mut tid = sift_key_to_tid(key);
+    unsafe { (*r.plan).stats.candidates += 1 };
+    r.verification.segment.set(seg);
+    let verify_res = crate::count::in_scratch(unsafe { r.tmpcx.as_ref() }, || {
+        crate::count::verify_candidate(r.verify, &mut tid, heap, |doc| {
+            rank_doc_pass_score(unsafe { &*r.plan }, doc, &mut score)
+        })
+    });
+    r.verification.segment.set(-1);
+    if !verify_res? {
+        return Ok(());
+    }
+    unsafe { (*r.plan).stats.verified += 1 };
+    let vis = sift_key_from_tid(tid);
+    if topk_admits(&stg.tk, score, vis) {
+        let full = stg.tk.n == stg.tk.k;
+        let evicted = if full { stg.hits[0] } else { SiftHit { key: 0, score: 0.0 } };
+        if stg.tk.n == stg.tk.cap && stg.tk.n < stg.tk.k && !rank_spill_flush(r, stg)? {
+            let ncap = stg.tk.k.min(2 * stg.tk.cap);
+            rank_budget(stg, ncap)?;
+            stg.hits.resize(ncap as usize, SiftHit { key: 0, score: 0.0 });
+            stg.sync_ptrs();
+        }
+        unsafe { sift_kern_topk_push(&raw mut stg.tk, score, vis) };
+        if r.ties && full && stg.hits[0].score == evicted.score {
+            let root = hot_take(r, evicted.key);
+            if tie_add(r, stg, evicted.key, root, evicted.score)? && root != evicted.key {
+                r.hot.insert(evicted.key, root);
+            }
+        } else if full {
+            hot_take(r, evicted.key);
+            if r.ties {
+                for &h in &stg.ties {
+                    hot_take(r, h.key);
+                }
+                stg.ties.clear();
+                stg.lazy.clear();
                 stg.sync_ptrs();
-            }
-            sift_kern_topk_push(&raw mut stg.tk, score, vis);
-            if r.ties && full && stg.hits[0].score == evicted.score {
-                let root = hot_take(r, evicted.key);
-                if tie_add(r, stg, evicted.key, root, evicted.score)? && root != evicted.key {
-                    r.hot.insert(evicted.key, root);
-                }
-            } else if full {
-                hot_take(r, evicted.key);
-                if r.ties {
-                    for &h in &stg.ties {
-                        hot_take(r, h.key);
-                    }
-                    stg.ties.clear();
-                    stg.lazy.clear();
-                    stg.sync_ptrs();
-                    if r.spill.is_some() {
-                        rank_spill_end_rs(r);
-                        r.nhit = 0;
-                    }
+                if r.spill.is_some() {
+                    rank_spill_end_rs(r);
+                    r.nhit = 0;
                 }
             }
-        } else if !tie_hit(r, &stg.tk, score) || !tie_add(r, stg, vis, key, score)? {
-            return Ok(());
         }
-        if vis != key {
-            r.hot.insert(vis, key);
-        }
+    } else if !tie_hit(r, &stg.tk, score) || !tie_add(r, stg, vis, key, score)? {
+        return Ok(());
+    }
+    if vis != key {
+        r.hot.insert(vis, key);
     }
     Ok(())
 }
