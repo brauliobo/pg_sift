@@ -414,10 +414,10 @@ fn put_common_two_key(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     grp: &CSiftPreaggGroupHdr,
-    kp: &CTwoKeyPlan,
-    attr: (i32, i32, Option<&sift_pg_f2_storage::storage::abi::CZone>),
+    kp: &sift_pg_agg_plan::plan::abi::unnest::CSiftTwoKeyPlan,
+    attr: (i32, i32, Option<&CSiftZone>),
     v: &mut CSiftVec,
-    lane: u16,
+    lane: u32,
 ) -> Result<bool, SiftError> {
     match kp.kind {
         TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => {

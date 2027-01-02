@@ -15,7 +15,7 @@ use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_f2_scope::preagg::common::{
     SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_UNSETTLED_DV,
-    SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
+    SIFT_PREAGG_PART,
 };
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::shared::CSiftPreaggStored;
