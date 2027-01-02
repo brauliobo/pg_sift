@@ -88,13 +88,31 @@ fn fused_bytes_of(f: &CSiftFusedDistinct) -> u64 {
         .saturating_add(scratch_bytes)
 }
 
+impl CSiftFusedDistinct {
+    #[inline]
+    fn stats_mut(&self) -> Option<&mut SiftDuStats> {
+        unsafe { self.stats.as_mut() }
+    }
+    #[inline]
+    fn buckets(&self) -> &[FusedBucket] {
+        unsafe { opt_slice(self.bk, FUSED_BUCKETS) }
+    }
+    #[inline]
+    fn buckets_mut(&mut self) -> &mut [FusedBucket] {
+        unsafe { opt_slice_mut(self.bk, FUSED_BUCKETS) }
+    }
+    #[inline]
+    fn table_mut(&mut self) -> &mut [FusedSlot] {
+        unsafe { opt_slice_mut(self.tab, self.cap) }
+    }
+}
+
 #[inline]
 fn admit(f: &CSiftFusedDistinct, next_bytes: u64) -> bool {
     if f.budget != 0 && next_bytes > f.budget {
         return false;
     }
-    // SAFETY: `f.stats` is null or a valid writable `SiftDuStats`.
-    if let Some(st) = unsafe { f.stats.as_mut() } {
+    if let Some(st) = f.stats_mut() {
         st.peak = st.peak.max(next_bytes);
     }
     true
@@ -180,32 +198,29 @@ const FUSED_AHEAD: usize = 12;
 #[cold]
 #[inline(never)]
 fn buckets_reduce(f: &mut CSiftFusedDistinct, is_final: bool, window: u64) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    Ok(unsafe {
-        if is_final && let Some(st) = f.stats.as_mut() {
-            st.finished += 1;
-            st.retained = f.scratch_cap;
+    if is_final && let Some(st) = f.stats_mut() {
+        st.finished += 1;
+        st.retained = f.scratch_cap;
+    }
+    let mut kept = 0u64;
+    for i in 0..FUSED_BUCKETS {
+        let bn = u64::from(f.buckets()[i].n);
+        if is_final && let Some(st) = f.stats_mut() {
+            st.buckets += u64::from(bn > 0);
+            st.largest = st.largest.max(bn);
         }
-        let mut kept = 0u64;
-        for i in 0..FUSED_BUCKETS {
-            let bn = u64::from(opt_slice(f.bk, FUSED_BUCKETS)[i].n);
-            if is_final && let Some(st) = f.stats.as_mut() {
-                st.buckets += u64::from(bn > 0);
-                st.largest = st.largest.max(bn);
-            }
-            if !bucket_dedup(f, i, is_final, window)? {
-                return Ok(false);
-            }
-            kept += u64::from(opt_slice(f.bk, FUSED_BUCKETS)[i].n);
+        if !bucket_dedup(f, i, is_final, window)? {
+            return Ok(false);
         }
-        f.kept = kept;
-        f.fresh = 0;
-        if is_final && let Some(st) = f.stats.as_mut() {
-            st.emitted += kept;
-            st.visits += kept;
-        }
-        true
-    })
+        kept += u64::from(f.buckets()[i].n);
+    }
+    f.kept = kept;
+    f.fresh = 0;
+    if is_final && let Some(st) = f.stats_mut() {
+        st.emitted += kept;
+        st.visits += kept;
+    }
+    Ok(true)
 }
 
 fn bucket_put(f: &mut CSiftFusedDistinct, mut entry: FusedSlot, h: u64) -> Result<bool, sift_host::SiftError> {
@@ -339,19 +354,16 @@ fn table_grow_or_convert(
     mask: u64,
     h: u64,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    Ok(unsafe {
-        if (f.cap as u64) >= f.radix_cap {
-            let e = FusedSlot { val, mask, gid1: gid.wrapping_add(1), h32: 0 };
-            return Ok(convert_to_buckets(f)? && bucket_put(f, e, h)?);
-        }
-        if !table_grow(f)? {
-            return Ok(false);
-        }
-        fused_flat_insert_fresh(opt_slice_mut(f.tab, f.cap), gid, val, mask, h);
-        f.count += 1;
-        true
-    })
+    if (f.cap as u64) >= f.radix_cap {
+        let e = FusedSlot { val, mask, gid1: gid.wrapping_add(1), h32: 0 };
+        return Ok(convert_to_buckets(f)? && bucket_put(f, e, h)?);
+    }
+    if !table_grow(f)? {
+        return Ok(false);
+    }
+    fused_flat_insert_fresh(f.table_mut(), gid, val, mask, h);
+    f.count += 1;
+    Ok(true)
 }
 
 const TABLE_PUT_OK: u8 = 0;
@@ -368,33 +380,30 @@ fn table_put_fast_in(
     mask: u64,
     h: u64,
 ) -> Result<u8, sift_host::SiftError> {
-    let tab = f.tab;
     let gid1 = gid.wrapping_add(1);
     let mut pos = (h as usize) & mask_cap;
-    // SAFETY: `tab` covers `mask_cap + 1` valid `FusedSlot`s (power-of-two cap, >= 30% empty).
-    unsafe {
-        loop {
-            let slot = tab.add(pos);
-            let slot = &mut *slot;
-            let sg = slot.gid1;
-            if sg == 0 {
-                if f.count >= grow_limit {
-                    return Ok(if table_grow_or_convert(f, gid, val, mask, h)? {
-                        TABLE_PUT_CHANGED
-                    } else {
-                        TABLE_PUT_OOM
-                    });
-                }
-                *slot = FusedSlot { val, mask, gid1, h32: du_pack_h32(h) };
-                f.count += 1;
-                return Ok(TABLE_PUT_OK);
+    let count = f.count;
+    let slots = f.table_mut();
+    loop {
+        let slot = &mut slots[pos];
+        let sg = slot.gid1;
+        if sg == 0 {
+            if count >= grow_limit {
+                return Ok(if table_grow_or_convert(f, gid, val, mask, h)? {
+                    TABLE_PUT_CHANGED
+                } else {
+                    TABLE_PUT_OOM
+                });
             }
-            if sg == gid1 && slot.val == val {
-                slot.mask |= mask;
-                return Ok(TABLE_PUT_OK);
-            }
-            pos = (pos + 1) & mask_cap;
+            *slot = FusedSlot { val, mask, gid1, h32: du_pack_h32(h) };
+            f.count += 1;
+            return Ok(TABLE_PUT_OK);
         }
+        if sg == gid1 && slot.val == val {
+            slot.mask |= mask;
+            return Ok(TABLE_PUT_OK);
+        }
+        pos = (pos + 1) & mask_cap;
     }
 }
 
@@ -421,35 +430,31 @@ fn bucket_put_fast(
     thresh: u64,
 ) -> Result<bool, sift_host::SiftError> {
     let bi = fused_bucket_of(h);
-    // SAFETY: `f.bk` holds `FUSED_BUCKETS` valid buckets.
-    Ok(unsafe {
-        let b = &mut *f.bk.add(bi);
-        let e = FusedSlot { val, mask, gid1: gid.wrapping_add(1), h32: du_pack_h32(h) };
-        if f.fresh < thresh && b.n < b.cap {
+    let e = FusedSlot { val, mask, gid1: gid.wrapping_add(1), h32: du_pack_h32(h) };
+    if f.fresh < thresh {
+        let b = &mut f.buckets_mut()[bi];
+        if b.n < b.cap {
             b.push(e);
             f.fresh += 1;
             f.reduced = false;
             return Ok(true);
         }
-        bucket_put(f, e, h)?
-    })
+    }
+    bucket_put(f, e, h)
 }
 
 #[inline(always)]
 fn put_one(f: &mut CSiftFusedDistinct, gid: u32, val: u64, mask: u64, h: u64) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    Ok(unsafe {
-        let accepted = if !f.bk.is_null() {
-            let thresh = (f.radix_cap.saturating_mul(2)).max(f.kept);
-            bucket_put_fast(f, gid, val, mask, h, thresh)?
-        } else {
-            table_put_fast(f, gid, val, mask, h, (f.cap * 7) / 10)?
-        };
-        if accepted && let Some(st) = f.stats.as_mut() {
-            st.accepted += 1;
-        }
-        accepted
-    })
+    let accepted = if !f.bk.is_null() {
+        let thresh = (f.radix_cap.saturating_mul(2)).max(f.kept);
+        bucket_put_fast(f, gid, val, mask, h, thresh)?
+    } else {
+        table_put_fast(f, gid, val, mask, h, (f.cap * 7) / 10)?
+    };
+    if accepted && let Some(st) = f.stats_mut() {
+        st.accepted += 1;
+    }
+    Ok(accepted)
 }
 
 /// Returns current tracked memory bytes held by `SiftFusedDistinct`.

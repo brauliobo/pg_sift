@@ -234,17 +234,16 @@ pub fn group_filter_init(g: &mut CSiftAggGroup) {
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *const CSiftBatchSel) {
+pub extern "C" fn sift_agg_derived_eval(dv: &mut CSiftAggDerived, bs: &CSiftBatchSel) {
     use crate::shared::plan::consts::SVD_NUM_EXPR;
     use sift_pg_base::abi::consts::SVD_PG_EXPR;
     unsafe {
-        let dv = &mut *dv;
         let d = &*dv.d;
         if d.kind == SVD_PG_EXPR {
             crate::host::sift_agg_pgexpr_derive(
                 dv.pg.cast(),
                 dv.pgin.as_ptr().cast(),
-                bs.cast(),
+                ptr::from_ref(bs).cast(),
                 (&raw mut dv.out).cast(),
             );
         } else if d.kind == SVD_NUM_EXPR {
@@ -258,7 +257,7 @@ pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *co
                 dv.cond.as_ptr().cast(),
                 pv,
                 pn,
-                bs.cast(),
+                ptr::from_ref(bs).cast(),
                 (&raw mut dv.out).cast(),
             );
         } else {
@@ -284,7 +283,7 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
             {
                 later = true;
             } else {
-                sift_agg_derived_eval(dv.add(k), bs);
+                sift_agg_derived_eval(&mut *dv.add(k), &*bs);
             }
         }
         if !later {
@@ -301,7 +300,7 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
             if gr.dclause[k] != 0 {
                 let mut rows: CSiftBatchSel = FromZeros::new_zeroed();
                 (*gr.fmasks).union_rows(gr.dclause[k], &*bs, &mut rows);
-                sift_agg_derived_eval(dv.add(k), &raw const rows);
+                sift_agg_derived_eval(&mut *dv.add(k), &rows);
             }
         }
     }
