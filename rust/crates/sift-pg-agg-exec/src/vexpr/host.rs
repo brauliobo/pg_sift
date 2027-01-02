@@ -51,10 +51,12 @@ pub unsafe extern "C" fn sift_ht_init_ex(
     ext_stride: u32,
     ext_dist_off: u32,
 ) {
-    pg_run_void(|| unsafe { table::init(ht, min_slots, wide_key, ext_stride, ext_dist_off) });
+    pg_run_void(|| table::init(unsafe { &mut *ht }, min_slots, wide_key, ext_stride, ext_dist_off));
 }
-pub unsafe extern "C" fn sift_ht_init(ht: *mut CSiftSaltedHT, min_slots: u32) {
-    unsafe { sift_ht_init_ex(ht, min_slots, false, 0, SIFT_HT_NO_EXT) };
+pub extern "C" fn sift_ht_init(ht: Option<&mut CSiftSaltedHT>, min_slots: u32) {
+    if let Some(ht) = ht {
+        pg_run_void(|| table::init(ht, min_slots, false, 0, SIFT_HT_NO_EXT));
+    }
 }
 /// Whether texts are equal under a collation only when their bytes are.
 pub fn equal_by_bytes(collid: u32) -> Result<bool, SiftError> {
@@ -78,7 +80,7 @@ pub fn sift_agg_col_order_ok(typid: u32, collid: u32, total_order: bool) -> bool
     pg_run(false, || col_order_ok(typid, collid, total_order))
 }
 pub fn sift_ht_init_str(ht: &mut CSiftSaltedHT, min_slots: u32, collid: u32, ext_stride: u32, ext_dist_off: u32) {
-    pg_run_void(|| unsafe {
+    pg_run_void(|| {
         let det = collid != 0 && pg_coll_det(collid)?;
         if !det {
             let name = crate::pipe::callbacks::coll_name(collid)?.unwrap_or_default();
@@ -101,8 +103,10 @@ pub unsafe extern "C" fn sift_ht_shrink_to(ht: *mut CSiftSaltedHT, min_slots: u3
         table::shrink_to(&mut *ht, min_slots)
     });
 }
-pub unsafe extern "C" fn sift_ht_reserve(ht: *mut CSiftSaltedHT, n: u32) {
-    pg_run_void(|| unsafe { table::reserve(&mut *ht, n) });
+pub extern "C" fn sift_ht_reserve(ht: Option<&mut CSiftSaltedHT>, n: u32) {
+    if let Some(ht) = ht {
+        pg_run_void(|| table::reserve(ht, n));
+    }
 }
 pub fn sift_ht_reserve_batch(ht: &mut CSiftSaltedHT, n: u32) {
     pg_run_void(|| {
@@ -113,7 +117,7 @@ pub fn sift_ht_reserve_batch(ht: &mut CSiftSaltedHT, n: u32) {
     });
 }
 pub unsafe extern "C" fn sift_ht_presize(ht: *mut CSiftSaltedHT, n: u32) {
-    unsafe { sift_ht_reserve(ht, n) };
+    sift_ht_reserve(unsafe { ht.as_mut() }, n);
 }
 pub unsafe extern "C" fn sift_ht_upsert(
     ht: *mut CSiftSaltedHT,
@@ -122,7 +126,7 @@ pub unsafe extern "C" fn sift_ht_upsert(
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
-        let (out, f) = table::upsert_inline(ht, hash, key)?;
+        let (out, f) = table::upsert_inline(&mut *ht, hash, &*key)?;
         *found = f;
         Ok(out)
     })
@@ -156,7 +160,7 @@ pub unsafe fn sift_ht_upsert_wide_lazy(
     })
 }
 pub unsafe fn sift_ht_upsert_str(ht: &mut CSiftSaltedHT, v: &CSiftStrView, found: &mut bool) -> *mut CSiftAggSlot64 {
-    pg_run(ptr::null_mut(), || unsafe {
+    pg_run(ptr::null_mut(), || {
         if !ht.key_is_text() {
             return Err(SiftError::invariant("sift: sift_ht_upsert_str on a table not made by sift_ht_init_str"));
         }
@@ -178,24 +182,29 @@ pub unsafe fn sift_ht_upsert_batch(
         Ok(ht.count() - before)
     })
 }
-pub unsafe extern "C" fn sift_tlht_init(tl: *mut CSiftTwoLevelHT, shape: *const CSiftRadixShape, min_slots: u32) {
-    pg_run_void(|| unsafe { twolevel::init(tl, shape, min_slots) });
+pub extern "C" fn sift_tlht_init(tl: Option<&mut CSiftTwoLevelHT>, shape: Option<&CSiftRadixShape>, min_slots: u32) {
+    if let (Some(tl), Some(shape)) = (tl, shape) {
+        pg_run_void(|| twolevel::init(tl, shape, min_slots));
+    }
 }
 pub unsafe fn sift_tlht_init_from_ht(tl: *mut CSiftTwoLevelHT, shape: *const CSiftRadixShape, src: &mut CSiftSaltedHT) {
-    pg_run_void(|| unsafe { twolevel::init_from_ht(tl, shape, src) });
+    pg_run_void(|| twolevel::init_from_ht(unsafe { &mut *tl }, unsafe { &*shape }, src));
 }
-pub unsafe extern "C" fn sift_tlht_convert(tl: *mut CSiftTwoLevelHT) {
-    pg_run_void(|| unsafe { twolevel::convert(&mut *tl) });
+pub extern "C" fn sift_tlht_convert(tl: Option<&mut CSiftTwoLevelHT>) {
+    if let Some(tl) = tl {
+        pg_run_void(|| twolevel::convert(tl));
+    }
 }
-pub unsafe extern "C" fn sift_tlht_upsert(
-    tl: *mut CSiftTwoLevelHT,
+pub extern "C" fn sift_tlht_upsert(
+    tl: Option<&mut CSiftTwoLevelHT>,
     hash: u64,
-    key: *const [u64; 2],
-    found: *mut bool,
+    key: Option<&[u64; 2]>,
+    found: Option<&mut bool>,
 ) -> *mut CSiftAggSlot64 {
-    pg_run(ptr::null_mut(), || unsafe {
+    let (Some(tl), Some(key), Some(found)) = (tl, key, found) else { return ptr::null_mut() };
+    pg_run(ptr::null_mut(), || {
         let mut out = ptr::null_mut();
-        twolevel::upsert(&mut *tl, hash, key, found, &mut out)?;
+        twolevel::upsert(tl, hash, key, found, &mut out)?;
         Ok(out)
     })
 }

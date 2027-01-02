@@ -50,12 +50,12 @@ pub unsafe extern "C" fn sift_ht_match16(ctrl: *const u8, b: u8) -> u32 {
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ht_next_occupied_avx2(ht: *const CSiftSaltedHT, mut pos: u32) -> u32 {
+pub unsafe extern "C" fn sift_ht_next_occupied_avx2(ht: Option<&CSiftSaltedHT>, mut pos: u32) -> u32 {
     use core::arch::x86_64::{
         __m128i, __m256i, _mm_loadu_si128, _mm_movemask_epi8, _mm256_loadu_si256, _mm256_movemask_epi8,
     };
+    let Some(ht) = ht else { return pos };
     unsafe {
-        let ht = &*ht;
         let (ctrl, cap) = (ht.ctrl, ht.capacity);
         let ctrl_end = cap + SIFT_HT_GROUP_WIDTH as u32;
         while pos + 32 <= ctrl_end {
@@ -313,10 +313,10 @@ fn ht_insert_miss(
 }
 #[cold]
 #[inline(never)]
-unsafe fn ht_upsert_inline_slow(
+fn ht_upsert_inline_slow(
     ht: &mut CSiftSaltedHT,
     hash: u64,
-    key: *const [u64; 2],
+    key: &[u64; 2],
 ) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     unsafe { ht_probe_insert(ht, hash, InsertKey::Inline(*key), false) }
 }
@@ -437,8 +437,8 @@ pub(crate) unsafe fn ht_probe_insert(
         unsafe { ht_probe_insert_with::<true, false>(ht, hash, k, lazy) }
     }
 }
-pub(crate) unsafe fn init(
-    ht: *mut CSiftSaltedHT,
+pub(crate) fn init(
+    t: &mut CSiftSaltedHT,
     min_slots: u32,
     wide_key: bool,
     ext_stride: u32,
@@ -447,8 +447,7 @@ pub(crate) unsafe fn init(
     let cap = ht_clamp_cap(min_slots);
     unsafe {
         let cxt = sift_host_current_mcxt();
-        sift_pg_base::guard::opt_slice_mut(ht.cast::<u8>(), size_of::<CSiftSaltedHT>()).fill(0);
-        let t = &mut *ht;
+        sift_pg_base::guard::opt_slice_mut(ptr::from_mut(t).cast::<u8>(), size_of::<CSiftSaltedHT>()).fill(0);
         (t.gen_id, t.cxt, t.key_is_wide, t.ext_dist_off) = (1, cxt, wide_key, ext_dist_off);
         t.ext_stride = align_up(ext_stride as usize, 16) as u32;
         ht_alloc(t, cap)
@@ -528,19 +527,19 @@ macro_rules! sse2_first_group_hit {
     }};
 }
 #[inline]
-pub(crate) unsafe fn upsert_inline(
-    ht: *mut CSiftSaltedHT,
+pub(crate) fn upsert_inline(
+    ht: &mut CSiftSaltedHT,
     hash: u64,
-    key: *const [u64; 2],
+    key: &[u64; 2],
 ) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
-    unsafe {
-        #[cfg(target_arch = "x86_64")]
-        if (*ht).count < (*ht).grow_at && sift_ht_use_simd.load(Ordering::Relaxed) {
-            let key_v = *key;
+    #[cfg(target_arch = "x86_64")]
+    if ht.count < ht.grow_at && sift_ht_use_simd.load(Ordering::Relaxed) {
+        let key_v = *key;
+        unsafe {
             sse2_first_group_hit!(&*ht, hash, |s| (*s).key == key_v);
         }
-        ht_upsert_inline_slow(&mut *ht, hash, key)
     }
+    ht_upsert_inline_slow(ht, hash, key)
 }
 pub(crate) unsafe fn upsert_wide(
     ht: *mut CSiftSaltedHT,
@@ -581,7 +580,7 @@ pub(crate) unsafe fn upsert_lenpfx_lazy(
         ht_upsert_lenpfx_slow(ht, hash, p, len)
     }
 }
-pub(crate) unsafe fn upsert_str(
+pub(crate) fn upsert_str(
     t: &mut CSiftSaltedHT,
     v: &CSiftStrView,
 ) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
@@ -614,12 +613,13 @@ fn probe_inline_slot(t: &CSiftSaltedHT, hash: u64, key_v: [u64; 2]) -> (*mut CSi
         }
     }
 }
-pub unsafe extern "C" fn sift_ht_find(
-    ht: *const CSiftSaltedHT,
+pub extern "C" fn sift_ht_find(
+    ht: Option<&CSiftSaltedHT>,
     hash: u64,
-    key: *const [u64; 2],
+    key: Option<&[u64; 2]>,
 ) -> *mut CSiftAggSlot64 {
-    unsafe { probe_inline_slot(&*ht, hash, *key).0 }
+    let (Some(ht), Some(key)) = (ht, key) else { return ptr::null_mut() };
+    probe_inline_slot(ht, hash, *key).0
 }
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]

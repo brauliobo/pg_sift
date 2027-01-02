@@ -123,9 +123,9 @@ pub unsafe fn sift_distinct_row_key_res(
     Ok(())
 }
 use sift_pg_base::abi::consts::SPK_INT;
-pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64, scale: c_int) {
+pub unsafe extern "C" fn sift_in_set_add_numeric(set: Option<&mut CSiftInSet>, num: u64, scale: c_int) {
+    let Some(s) = set else { return };
     pg_run_void(|| unsafe {
-        let s = &mut *set;
         let mut push_val = |value: i128| {
             let slot = &mut *s.values.add(s.n as usize);
             s.n += 1;
@@ -203,15 +203,15 @@ pub unsafe extern "C" fn sift_vexpr_ctx_free(c: *mut CSiftVexprCtx) {
     });
 }
 pub unsafe extern "C" fn sift_vexpr_eval(
-    c: *mut CSiftVexprCtx,
-    prog: *const CSiftVexprProg,
+    c: Option<&mut CSiftVexprCtx>,
+    prog: Option<&CSiftVexprProg>,
     in_data: *const CSiftVexprIn,
     active: *const u64,
     n: u16,
-    out: *mut CSiftVexprOut,
+    out: Option<&mut CSiftVexprOut>,
 ) {
+    let (Some(c), Some(prog_r), Some(out_r)) = (c, prog, out) else { return };
     pg_run_void(|| unsafe {
-        let (c, prog_r, out_r) = (&mut *c, &*prog, &mut *out);
         let in_r = VexprInput::from_raw(in_data)?;
         c.reset_batch_cxt()?;
         let active_s = crate::guard::opt_slice(active, usize::from(n).div_ceil(64));
@@ -324,15 +324,15 @@ pub unsafe extern "C" fn sift_vexpr_eval(
     });
 }
 pub unsafe extern "C" fn sift_vexpr_filter(
-    c: *mut CSiftVexprCtx,
-    prog: *const CSiftVexprProg,
+    c: Option<&mut CSiftVexprCtx>,
+    prog: Option<&CSiftVexprProg>,
     in_data: *const CSiftVexprIn,
     active: *mut u64,
     n: u16,
 ) -> u16 {
     let mut out = CSiftVexprOut { is_bool: false, vec: ptr::null(), true_bits: ptr::null(), known_bits: ptr::null() };
     unsafe {
-        sift_vexpr_eval(c, prog, in_data, active.cast_const(), n, &mut out);
+        sift_vexpr_eval(c, prog, in_data, active.cast_const(), n, Some(&mut out));
         let nw = usize::from(n).div_ceil(64);
         let act = crate::guard::opt_slice_mut(active, nw);
         let tbits = crate::guard::opt_slice(out.true_bits, nw);

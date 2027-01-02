@@ -100,14 +100,13 @@ fn admit(f: &CSiftFusedDistinct, next_bytes: u64) -> bool {
     true
 }
 
-unsafe fn bucket_ordered(b: &mut FusedBucket, stats: *mut SiftDuStats) {
+fn bucket_ordered(b: &mut FusedBucket, stats: Option<&mut SiftDuStats>) {
     if b.n <= 1 || b.p.is_null() {
         return;
     }
     let (out, cmps, sort_bound) = fused_bucket_sort_dedup(b.entries());
     b.n = out as u32;
-    // SAFETY: `stats` is null or valid writable.
-    if let Some(st) = unsafe { stats.as_mut() } {
+    if let Some(st) = stats {
         st.sorted += 1;
         st.sort_bound += sort_bound;
         st.comparisons += cmps;
@@ -133,7 +132,7 @@ fn bucket_dedup(
         let cap = (u64::from(bn) * 2).max(64).next_power_of_two();
         if cap > window || (cap > f.scratch_cap && !grow_scratch(f, cap, is_final)?) {
             if is_final {
-                bucket_ordered(bucket, f.stats);
+                bucket_ordered(bucket, f.stats.as_mut());
             }
             return Ok(is_final);
         }
@@ -717,7 +716,7 @@ pub unsafe extern "C" fn sift_fused_iter_next(
                 let e = slots[cur.idx];
                 cur.idx += 1;
                 if e.gid1 != 0 {
-                    write_fused_entry(e, gid_out, val_out, mask_out);
+                    write_fused_entry(e, gid_out.as_mut(), val_out.as_mut(), mask_out.as_mut());
                     return true;
                 }
             }
@@ -728,12 +727,12 @@ pub unsafe extern "C" fn sift_fused_iter_next(
         while (cur.bucket as usize) < FUSED_BUCKETS {
             let b = &mut bk_slice[cur.bucket as usize];
             if cur.drain && cur.idx == 0 && b.n > 1 {
-                bucket_ordered(b, fd.stats);
+                bucket_ordered(b, fd.stats.as_mut());
             }
             if cur.idx < b.n as usize && !b.p.is_null() {
                 let e = opt_slice(b.p, b.n as usize)[cur.idx];
                 cur.idx += 1;
-                write_fused_entry(e, gid_out, val_out, mask_out);
+                write_fused_entry(e, gid_out.as_mut(), val_out.as_mut(), mask_out.as_mut());
                 return true;
             }
             if cur.drain && !b.p.is_null() {
@@ -747,18 +746,15 @@ pub unsafe extern "C" fn sift_fused_iter_next(
 }
 
 #[inline]
-unsafe fn write_fused_entry(e: FusedSlot, gid_out: *mut u32, val_out: *mut u64, mask_out: *mut u64) {
-    // SAFETY: caller guarantees valid output pointers when non-null.
-    unsafe {
-        if let Some(g) = gid_out.as_mut() {
-            *g = e.gid1 - 1;
-        }
-        if let Some(v) = val_out.as_mut() {
-            *v = e.val;
-        }
-        if let Some(m) = mask_out.as_mut() {
-            *m = e.mask;
-        }
+fn write_fused_entry(e: FusedSlot, gid_out: Option<&mut u32>, val_out: Option<&mut u64>, mask_out: Option<&mut u64>) {
+    if let Some(g) = gid_out {
+        *g = e.gid1 - 1;
+    }
+    if let Some(v) = val_out {
+        *v = e.val;
+    }
+    if let Some(m) = mask_out {
+        *m = e.mask;
     }
 }
 

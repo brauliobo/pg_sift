@@ -41,22 +41,27 @@ pub unsafe fn sift_vx_out_init_sized(
     cx: McxtRef<'_>,
     elem_bytes: usize,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { init_output(o, cx.as_ptr(), elem_bytes) }
-}
-unsafe fn init_output(o: *mut CSiftVxOut, cx: *mut HostMemCtx, elem_bytes: usize) -> Result<(), sift_host::SiftError> {
-    if o.is_null() {
-        return Ok(());
+    if let Some(o) = unsafe { o.as_mut() } {
+        init_output(o, cx, elem_bytes)?;
     }
+    Ok(())
+}
+fn init_output(o: &mut CSiftVxOut, cx: McxtRef<'_>, elem_bytes: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(o.cast::<u8>(), size_of::<CSiftVxOut>()).fill(0);
+        sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(o).cast::<u8>(), size_of::<CSiftVxOut>()).fill(0);
         let total = VEC_LEN.saturating_mul(elem_bytes).saturating_add(VEC_PAD);
-        (*o).data = palloc_aligned_in_checked(cx, total, VEC_ALIGN, true)?.cast();
+        o.data = palloc_aligned_in_checked(cx.as_ptr(), total, VEC_ALIGN, true)?.cast();
     };
     Ok(())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_out_init(o: *mut CSiftVxOut, cx: *mut HostMemCtx) {
-    unsafe { sift_pg_base::pg::error::callback_result(init_output(o, cx, 32)) }
+    unsafe {
+        if let Some(o) = o.as_mut() {
+            let cx = <McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx);
+            sift_pg_base::pg::error::callback_result(init_output(o, cx, 32));
+        }
+    }
 }
 #[inline]
 fn make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) {
@@ -239,18 +244,16 @@ pub unsafe extern "C" fn sift_vx_derive(
     }
 }
 pub unsafe extern "C" fn sift_vx_affine_check_range(
-    key: *const CSiftVec,
-    bs: *const CSiftBatchSel,
+    key: Option<&CSiftVec>,
+    bs: Option<&CSiftBatchSel>,
     lo: i64,
     hi: i64,
 ) -> bool {
-    // SAFETY: caller passes null or valid `key` and `bs` covering `bs.n_raw` rows.
-    let (bs_ref, n_raw, kv) = unsafe {
-        let (Some(key_ref), Some(bs_ref)) = (key.as_ref(), bs.as_ref()) else {
-            return true;
-        };
-        let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
-        (bs_ref, n_raw, VecView::with_len(key_ref, n_raw))
+    let (Some(key_ref), Some(bs_ref)) = (key, bs) else {
+        return true;
     };
+    let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
+    // SAFETY: caller passes valid `key` covering `bs.n_raw` rows.
+    let kv = unsafe { VecView::with_len(key_ref, n_raw) };
     with_int_col!(&kv, |get| check_affine_range(&bs_ref.mask, kv.valid(), n_raw, lo, hi, get))
 }
