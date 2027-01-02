@@ -284,32 +284,30 @@ pub fn sift_rs_group_spill_if_over(g: &mut CSiftAggGroup) -> Result<(), sift_hos
     }
 }
 pub fn sift_rs_group_rows_if_over(g: &mut CSiftAggGroup, arena_cap: u64) -> Result<(), SiftError> {
-    unsafe {
-        let lim = g.budget.wrapping_sub(g.dist_budget);
-        if g.dist_put.is_some() {
-            return Ok(());
-        }
-        if g.frozen {
-            crate::spill::rows::rows_spill_if_grown(g)?;
-            return sift_rs_group_mem_check(g, false);
-        }
-        if g.nsets() == 1 && !group_rows_sorting(g) {
-            native_group_try_twolevel(g, SetIndex::at(0))?;
-        }
-        group_note_peak(g);
-        let bytes = group_group_bytes(g);
-        let growth = g.tx.cap - g.tx.cap.min(arena_cap);
-        if !group_rows_sorting(g)
-            && g.sets()[0].tlht.is_null()
-            && bytes.wrapping_sub(growth) > lim
-            && bytes <= lim.saturating_add(lim / 2)
-            && !arena_full(g)
-            && group_rows_cheaper(g)
-        {
-            native_sp_group_freeze(g)
-        } else {
-            sift_rs_group_spill_if_over(g)
-        }
+    let lim = g.budget.wrapping_sub(g.dist_budget);
+    if g.dist_put.is_some() {
+        return Ok(());
+    }
+    if g.frozen {
+        crate::spill::rows::rows_spill_if_grown(g)?;
+        return sift_rs_group_mem_check(g, false);
+    }
+    if g.nsets() == 1 && !group_rows_sorting(g) {
+        native_group_try_twolevel(g, SetIndex::at(0))?;
+    }
+    group_note_peak(g);
+    let bytes = group_group_bytes(g);
+    let growth = g.tx.cap - g.tx.cap.min(arena_cap);
+    if !group_rows_sorting(g)
+        && g.sets()[0].tlht.is_null()
+        && bytes.wrapping_sub(growth) > lim
+        && bytes <= lim.saturating_add(lim / 2)
+        && !arena_full(g)
+        && group_rows_cheaper(g)
+    {
+        native_sp_group_freeze(g)
+    } else {
+        sift_rs_group_spill_if_over(g)
     }
 }
 pub fn sift_rs_group_spill_open(g: &mut CSiftAggGroup) -> Result<(), SiftError> {

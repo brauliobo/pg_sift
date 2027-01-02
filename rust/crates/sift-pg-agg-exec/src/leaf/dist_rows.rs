@@ -247,5 +247,5 @@ pub fn sift_r3_dist_fold_value_pg(
     }
 }
 pub(crate) fn finish_add(g: &mut CSiftAggGroup, index: u32, slot: u32, key: &[u8]) -> Result<(), SiftError> {
-    unsafe { group_dist_dist_of(g, SetIndex::at(index))?.add_key(slot, key) }
+    group_dist_dist_of(g, SetIndex::at(index))?.add_key(slot, key)
 }

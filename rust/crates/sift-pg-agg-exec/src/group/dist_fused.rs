@@ -199,12 +199,10 @@ fn fused_emit_or_push(
     mask: u64,
     row_tag: u16,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if fused_moved(set_index.get(g), f) {
-            sift_r3_dt_fused_emit_mask_to_dist(g, set_index, f, slot, val, mask)
-        } else {
-            fused_tile_push(g, set_index, f, t, slot.map_or(0, |s| s.ext_idx), val, mask, row_tag)
-        }
+    if fused_moved(set_index.get(g), f) {
+        sift_r3_dt_fused_emit_mask_to_dist(g, set_index, f, slot, val, mask)
+    } else {
+        fused_tile_push(g, set_index, f, t, slot.map_or(0, |s| s.ext_idx), val, mask, row_tag)
     }
 }
 fn fused_finish_tile(

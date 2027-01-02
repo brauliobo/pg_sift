@@ -18,15 +18,13 @@ fn set_bytes(set: &CAggSet) -> u64 {
     if !tlht.is_null() { unsafe { sift_tlht_bytes(tlht) } } else { set.ht.bytes() }
 }
 pub fn sift_agg_group_bytes(g: &CSiftAggGroup) -> u64 {
-    unsafe {
-        let mut bytes = group_bulk_bytes(g) + group_dist_bytes(g);
-        for set in g.sets() {
-            if set.nk > 0 {
-                bytes += set_bytes(set) + group_compact_bytes(set);
-            }
+    let mut bytes = group_bulk_bytes(g) + group_dist_bytes(g);
+    for set in g.sets() {
+        if set.nk > 0 {
+            bytes += set_bytes(set) + group_compact_bytes(set);
         }
-        g.peak_bytes.max(bytes)
     }
+    g.peak_bytes.max(bytes)
 }
 pub const fn sift_agg_group_budget(g: &CSiftAggGroup) -> u64 {
     if g.budget == u64::MAX { 0 } else { g.budget }
