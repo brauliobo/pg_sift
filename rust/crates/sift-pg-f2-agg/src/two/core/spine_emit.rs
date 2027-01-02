@@ -537,7 +537,7 @@ pub(crate) fn two_preagg_probe_spine(
                     two_slot_set_datum(ctx, att, d, isnull)?;
                     continue;
                 }
-                let typid = sift_f2pg_two_tupdesc_atttypid(ext.arm_desc.cast(), att);
+                let typid = sift_f2pg_two_tupdesc_atttypid(&*ext.arm_desc.cast::<sift_abi::PgTupleDesc>(), att);
                 let vt = match kp.kind {
                     TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => sift_agg_vec_type_of(typid),
                     TWO_KEY_ELEM => ctx.ev[kp.idx as usize].ty(),

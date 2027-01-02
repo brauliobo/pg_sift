@@ -123,7 +123,7 @@ fn pre_checks_rs(
             {
                 false
             } else {
-                let baked = sift_pg_map_dead_baked(pb.stored, pb.record, o)?;
+                let baked = sift_pg_map_dead_baked(&*pb.stored, &*pb.record, o)?;
                 !baked
             }
         };
@@ -168,7 +168,7 @@ pub(crate) fn map_gran_live_dirty_or_err(
     pb: &crate::map::abi::CMapBind,
     o: &GranuleOffer<'_>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe { sift_pg_map_gran_live_dirty(pb.stored, pb.record, o, pb.cd_att_bloom, pb.cd_inputs) }
+    unsafe { sift_pg_map_gran_live_dirty(&*pb.stored, pb.record.as_ref(), o, pb.cd_att_bloom, pb.cd_inputs.as_ref()) }
 }
 fn read_gran_rs(
     mr: &mut CMapPreagg<'_>,
@@ -355,7 +355,12 @@ pub(crate) unsafe fn map_try_bound_rs(
                     save_span_flags(mr, spr);
                     spr.pruned = true;
                 } else {
-                    sift_pg_map_note_elem_hit(mr.pb.stored, o, mr.pb.cube, (*mr.run.raw()).stats.cast());
+                    sift_pg_map_note_elem_hit(
+                        &*mr.pb.stored,
+                        o,
+                        mr.pb.cube,
+                        (*mr.run.raw()).stats.cast::<sift_abi::handles::SiftAggScanStats>().as_mut(),
+                    );
                 }
                 done = true;
                 return Ok(done);
@@ -462,7 +467,12 @@ pub(crate) unsafe fn map_try_bound_rs(
             }
             drop(old_cx);
             if done && sp.is_null() {
-                sift_pg_map_note_elem_hit(mr.pb.stored, o, mr.pb.cube, (*mr.run.raw()).stats.cast());
+                sift_pg_map_note_elem_hit(
+                    &*mr.pb.stored,
+                    o,
+                    mr.pb.cube,
+                    (*mr.run.raw()).stats.cast::<sift_abi::handles::SiftAggScanStats>().as_mut(),
+                );
             }
         }
 

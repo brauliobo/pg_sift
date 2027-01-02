@@ -367,7 +367,7 @@ const ZERO_STATS: CSiftF2PullStats = CSiftF2PullStats {
 };
 
 impl Pull {
-    unsafe fn alloc_in_context(
+    fn alloc_in_context(
         rel: &HostRel,
         snap: Option<&HostSnap>,
         spec_in: &CSiftF2PullSpec,

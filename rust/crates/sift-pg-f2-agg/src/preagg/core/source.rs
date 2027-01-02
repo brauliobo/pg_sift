@@ -220,11 +220,9 @@ fn stored_candidates_inner(
     let mut out = Vec::new();
     if am != 0 {
         unsafe {
-            let indexes = pp_rel_index_list(heap.as_ptr(), preferred)?;
+            let indexes = pp_rel_index_list(heap, preferred)?;
             let res = sift_pg_base::pg::ast::list_iter_oid(indexes.cast()).try_for_each(|oid| {
-                if pp_relid_relam(oid)? == am
-                    && sift_preagg_stored_oid_allowed(oid, veto.map_or(ptr::null(), ptr::from_ref))
-                {
+                if pp_relid_relam(oid)? == am && sift_preagg_stored_oid_allowed(oid, veto) {
                     out.push(oid);
                 }
                 Ok::<_, SiftError>(())
@@ -358,7 +356,7 @@ pub(crate) fn stored_open_inner(
         if matches!(res, Ok(true)) {
             return res;
         }
-        closed(res, pp_index_close(derived.cast(), ACCESS_SHARE_LOCK))
+        closed(res, pp_index_close(&*derived, ACCESS_SHARE_LOCK))
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_open(
@@ -391,8 +389,9 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
             let res = (|| -> Result<*mut sift_abi::PgList, SiftError> {
                 for oid in oids {
                     let allowed = nvetos <= 0
-                        || (0..(nvetos.max(0) as usize))
-                            .any(|i| sift_preagg_stored_oid_allowed(oid, (*vetos.add(i)).cast()));
+                        || (0..(nvetos.max(0) as usize)).any(|i| {
+                            sift_preagg_stored_oid_allowed(oid, (*vetos.add(i)).cast::<sift_abi::PgList>().as_ref())
+                        });
                     if allowed {
                         let stored = pg_alloc_cur(size_of::<CSiftPreaggStored>(), true)?.cast::<CSiftPreaggStored>();
                         if stored_open_inner(&mut *stored, heap, base, oid, fact_quals, group_leaf)? {

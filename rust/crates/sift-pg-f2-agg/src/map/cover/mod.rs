@@ -255,10 +255,10 @@ pub(crate) fn try_combine_month_day_rs(
             }
         }
         crate::leaf::ops::sift_pg_map_note_elem_hit(
-            saved[0].pb.stored,
+            &*saved[0].pb.stored,
             or,
             saved[0].pb.cube,
-            (*mr.run.raw()).stats.cast(),
+            (*mr.run.raw()).stats.cast::<sift_abi::handles::SiftAggScanStats>().as_mut(),
         );
         Ok(true)
     }
@@ -397,8 +397,8 @@ fn bind_granule_rs(
         }
         if !mr.emb_checked {
             let mut emb_incompat = false;
-            let no_emb =
-                or.desc().is_some_and(|d| d.level > 0) || !sift_pg_map_rel_has_embedded_preagg(or.record().rel);
+            let no_emb = or.desc().is_some_and(|d| d.level > 0)
+                || !sift_pg_map_rel_has_embedded_preagg(or.record().rel.as_ref());
             if map_bind_payload_rs(mr, or, ptr::null_mut(), -1, None, &mut emb_incompat)? {
                 return map_try_bound_rs(mr, or, ptr::null_mut(), miss);
             }

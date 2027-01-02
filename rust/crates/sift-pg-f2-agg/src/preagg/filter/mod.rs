@@ -104,7 +104,7 @@ pub(crate) fn sift_agg_preagg_fcols_begin(
         fr.spec = plan.raw();
         fr.nfcols = nfcols;
         fr.nfilters = nfilters;
-        sift_f2e_pg_fcols_alloc_init(ptr::from_ref(plan.raw()).cast(), f)?;
+        sift_f2e_pg_fcols_alloc_init(&*ptr::from_ref(plan.raw()).cast::<sift_abi::handles::SiftAggSpec>(), fr)?;
         Ok(ptr::NonNull::new(f))
     }
 }

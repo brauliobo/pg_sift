@@ -14,34 +14,32 @@ pub(crate) fn filter_pred_leaf(
     defs: &[SiftColDef],
     pi: &CSiftPred,
 ) -> Option<c_int> {
-    unsafe {
-        if pi.vec < 0 || pi.vec >= plan.nfcols {
-            return None;
+    if pi.vec < 0 || pi.vec >= plan.nfcols {
+        return None;
+    }
+    let fc = &plan.fcol[pi.vec as usize];
+    if fc.src != SAGG_SRC_ATTR || fc.jleaf != 0 || fc.derive != 0 || (fc.attno as i16) <= 0 {
+        return None;
+    }
+    let Some(leaf) = first(c_int::from(fc.attno as i16)) else { return None };
+    let Some(d) = usize::try_from(leaf).ok().and_then(|leaf| defs.get(leaf)) else {
+        return None;
+    };
+    let (mut is_wide, mut has_path) = (false, false);
+    sift_f2e_pg_col_def_flags(d, &mut is_wide, &mut has_path);
+    if d.parent >= 0 || d.lane != 0 || is_wide || (d.flags & SIFT_COLD_LOSSY) != 0 || has_path {
+        return None;
+    }
+    match pi.op {
+        SPO_IS_NULL | SPO_NOT_NULL => Some(leaf),
+        SPO_EQ | SPO_NE | SPO_LT | SPO_LE | SPO_GT | SPO_GE | SPO_IN => {
+            let int = pi.kind == SPK_INT && d.store == SIFT_COLS_INT;
+            let float = pi.kind == SPK_F64
+                && matches!(d.store, SIFT_COLS_F4 | SIFT_COLS_F8)
+                && (pi.op == SPO_IN || !pi.f.is_nan());
+            (int || float).then_some(leaf)
         }
-        let fc = &plan.fcol[pi.vec as usize];
-        if fc.src != SAGG_SRC_ATTR || fc.jleaf != 0 || fc.derive != 0 || (fc.attno as i16) <= 0 {
-            return None;
-        }
-        let Some(leaf) = first(c_int::from(fc.attno as i16)) else { return None };
-        let Some(d) = usize::try_from(leaf).ok().and_then(|leaf| defs.get(leaf)) else {
-            return None;
-        };
-        let (mut is_wide, mut has_path) = (false, false);
-        sift_f2e_pg_col_def_flags(d, &mut is_wide, &mut has_path);
-        if d.parent >= 0 || d.lane != 0 || is_wide || (d.flags & SIFT_COLD_LOSSY) != 0 || has_path {
-            return None;
-        }
-        match pi.op {
-            SPO_IS_NULL | SPO_NOT_NULL => Some(leaf),
-            SPO_EQ | SPO_NE | SPO_LT | SPO_LE | SPO_GT | SPO_GE | SPO_IN => {
-                let int = pi.kind == SPK_INT && d.store == SIFT_COLS_INT;
-                let float = pi.kind == SPK_F64
-                    && matches!(d.store, SIFT_COLS_F4 | SIFT_COLS_F8)
-                    && (pi.op == SPO_IN || !pi.f.is_nan());
-                (int || float).then_some(leaf)
-            }
-            _ => None,
-        }
+        _ => None,
     }
 }
 pub fn sift_agg_filter_pred_zone_match(

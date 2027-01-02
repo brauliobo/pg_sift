@@ -336,7 +336,7 @@ pub(crate) fn stored_close_inner(mut sr: StoredViewMut<'_>) -> Result<(), SiftEr
             }
         }
         (crate::host().sift_horizon_read_unguard)(index, sr.guarded);
-        let close_res = pp_index_close(index, ACCESS_SHARE_LOCK);
+        let close_res = pp_index_close(&*index, ACCESS_SHARE_LOCK);
         match first_err {
             Some(e) => Err(e),
             None => close_res,
@@ -364,7 +364,7 @@ pub(crate) fn stored_close_list_inner(stored: Option<&sift_abi::PgList>) -> Resu
         }
     }
 }
-pub unsafe extern "C" fn sift_preagg_stored_close_list(stored: Option<&sift_abi::PgList>) {
+pub extern "C" fn sift_preagg_stored_close_list(stored: Option<&sift_abi::PgList>) {
     run_pg_res((), || stored_close_list_inner(stored))
 }
 use core::ptr::NonNull;

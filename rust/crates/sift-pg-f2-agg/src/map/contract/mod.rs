@@ -181,7 +181,7 @@ pub(crate) fn map_dense_rejects_rs(
         if ce.counts.is_null() {
             let st = &*pb.stored;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ce.cx.cast());
-            let cnts = sift_pg_map_cell_counts_read(st.index, pp.part.cast())?;
+            let cnts = sift_pg_map_cell_counts_read(&*st.index, &*pp.part.cast::<sift_abi::handles::SiftPart>())?;
             drop(_old_mcxt);
             ce.counts = cnts;
         }

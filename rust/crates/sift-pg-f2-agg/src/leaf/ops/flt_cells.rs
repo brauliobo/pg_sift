@@ -1,3 +1,4 @@
+use crate::common::host_arg;
 use crate::consts::SEC_ZONES;
 use crate::preagg::filter::SiftPreaggFcols;
 use core::ffi::{c_int, c_void};
@@ -21,12 +22,12 @@ use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_current};
 use sift_pg_table::col::api::SiftColSchema;
 
-pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    f: *mut SiftPreaggFcols,
+pub(crate) fn sift_f2e_pg_fcols_alloc_init(
+    spec: &sift_abi::handles::SiftAggSpec,
+    f: &mut SiftPreaggFcols,
 ) -> Result<(), SiftError> {
     unsafe {
-        let spec_m = spec.cast_mut();
+        let spec_m = ptr::from_ref(spec).cast_mut();
         let mut a9 =
             leaf::preaggregate::AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut::<u8>().cast(), spec_m.cast());
         pg_try(|eb| a9.call(eb))?;
@@ -45,20 +46,19 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         let arg_p = alloc(nvec * size_of::<*mut CSiftVec>(), 0, true)?;
         let cl_p = alloc(nflt.max(1) * clause_sz, 0, true)?;
         let ok_p = alloc(nflt.max(1) * size_of::<bool>(), 0, true)?;
-        let fr = &mut *f;
-        fr.vec = vec_p.cast();
-        fr.valid = val_p.cast();
-        fr.argvec = arg_p.cast();
-        fr.clauses = cl_p.cast();
-        fr.clause_ok = ok_p.cast();
-        let vecs = opt_slice_mut(fr.vec, nfcols.max(0) as usize);
-        let argvecs = opt_slice_mut(fr.argvec, nvec);
+        f.vec = vec_p.cast();
+        f.valid = val_p.cast();
+        f.argvec = arg_p.cast();
+        f.clauses = cl_p.cast();
+        f.clause_ok = ok_p.cast();
+        let vecs = opt_slice_mut(f.vec, nfcols.max(0) as usize);
+        let argvecs = opt_slice_mut(f.argvec, nvec);
         for (c, v) in vecs.iter_mut().enumerate() {
             let data = alloc(SIFT_VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?;
             *v = CSiftVec::from_parts(CSiftVecParts { data: data.cast(), ..v.parts() })?;
             argvecs[fvec + c] = ptr::from_mut(v);
         }
-        let clause_ok = opt_slice_mut(fr.clause_ok, nflt);
+        let clause_ok = opt_slice_mut(f.clause_ok, nflt);
         for (k, (ok_slot, flt_expr)) in
             clause_ok.iter_mut().zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(filter_list.cast())).enumerate()
         {
@@ -82,8 +82,8 @@ pub(crate) unsafe fn schema_defs<'a>(schema: *const SiftColSchema) -> &'a [SiftC
     unsafe { &*schema }.cols()
 }
 
-pub(crate) unsafe fn sift_f2e_pg_col_def_flags(d: *const SiftColDef, is_wide_out: &mut bool, has_path_out: &mut bool) {
-    let a = unsafe { leaf::preaggregate::ColDefIsWide::new(crate::common::host_arg(d)).query() };
+pub(crate) fn sift_f2e_pg_col_def_flags(d: &SiftColDef, is_wide_out: &mut bool, has_path_out: &mut bool) {
+    let a = unsafe { leaf::preaggregate::ColDefIsWide::new(host_arg(d)).query() };
     *is_wide_out = a.flag0;
     *has_path_out = a.flag1;
 }
@@ -101,19 +101,19 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
         fclause,
         leaf_idx,
         is_count_star,
-        crate::common::host_arg(pa),
-        crate::common::host_arg(o),
-        crate::common::host_arg(pb),
+        host_arg(pa),
+        host_arg(o),
+        host_arg(pb),
         out_agg_bind.cast(),
     );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
 }
 
-pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
+pub(crate) fn sift_f2e_pg_residual_part_zone_check(
     o: &GranuleOffer<'_>,
     phys_leaf: c_int,
-    z_out: *mut SiftZone,
+    z_out: &mut SiftZone,
     nrows_out: &mut u32,
     bloom_out: &mut u64,
 ) -> Result<bool, SiftError> {
@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
             oa.arg0.cast(),
             oa.arg1,
             sa.arg0.cast(),
-            z_out.cast(),
+            ptr::from_mut(z_out).cast(),
             ((phys_leaf as u64) * u64::from(ng) + u64::from(oa.oid0)) * (size_of::<SiftZone>() as u64),
             size_of::<SiftZone>() as u64,
         );
@@ -279,9 +279,9 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
         eval_mask,
         g.cast(),
         (&raw mut bs).cast(),
-        crate::common::host_arg(keys),
-        crate::common::host_arg(argvec),
-        crate::common::host_arg(acc),
+        host_arg(keys),
+        host_arg(argvec),
+        host_arg(acc),
         agg_mode.cast_mut(),
     );
     pg_try(|eb| unsafe { a.call(eb) })
@@ -298,13 +298,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
     eval_mask: u64,
 ) -> Result<(), SiftError> {
     if eval_mask == 0 {
-        let mut a = leaf::preaggregate::AggGroupMergeDist::new(
-            agg,
-            u32::from(n),
-            g.cast(),
-            crate::common::host_arg(keys),
-            v.cast(),
-        );
+        let mut a = leaf::preaggregate::AggGroupMergeDist::new(agg, u32::from(n), g.cast(), host_arg(keys), v.cast());
         return pg_try(|eb| unsafe { a.call(eb) });
     }
     let mut bs = super::elem_soa::all_rows_sel(n);
@@ -315,7 +309,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
             eval_mask,
             g.cast(),
             (&raw mut bs).cast(),
-            crate::common::host_arg(keys),
+            host_arg(keys),
             argvec.cast(),
         );
         let res = pg_try(|eb| a.call(eb));

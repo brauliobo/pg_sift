@@ -280,7 +280,8 @@ pub(crate) unsafe fn sift_f2pg_two_open_eev(
             pg_try(|eb| eo.call(eb))?;
             eo.arg0
         };
-        *cols_out = super::two_level_storage::sift_f2pg_two_eev_cols(res.cast());
+        *cols_out =
+            super::two_level_storage::sift_f2pg_two_eev_cols(res.cast::<sift_abi::handles::SiftAggElemEval>().as_mut());
         Ok(res.cast())
     }
 }

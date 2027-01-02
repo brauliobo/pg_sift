@@ -215,7 +215,7 @@ pub(super) unsafe fn get_or_open_lookup_cache(
         }
         let lctx = &mut *list_bind;
         let src_rel = (*derived).source;
-        let oid = sift_f2pg_two_rel_id(src_rel.cast());
+        let oid = sift_f2pg_two_rel_id(src_rel.cast::<sift_abi::HostRel>().as_ref());
         for ep in sift_pg_base::pg::ast::list_iter_ptr::<CTwoLookupValidation>(lctx.validations.cast()) {
             let e = &*ep;
             if e.index == oid && e.snapshot == offer.record().snap {

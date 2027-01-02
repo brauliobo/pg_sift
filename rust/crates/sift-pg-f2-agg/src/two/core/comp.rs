@@ -62,7 +62,7 @@ pub(crate) fn gran_set_contains(s: Option<&TwoGranSetBox>, o: &GranuleOffer<'_>)
         let Some(desc) = offer.desc() else {
             return false;
         };
-        let relid = sift_f2pg_two_rel_id(offer.record().rel);
+        let relid = sift_f2pg_two_rel_id(offer.record().rel.as_ref());
         gs.inner.contains(relid, desc.part_gen, offer.gd().is_none(), offer.g())
     }
 }
@@ -74,7 +74,7 @@ pub(crate) fn two_preagg_gran_set_add(s: Option<&mut TwoGranSetBox>, o: &Granule
         let Some(desc) = offer.desc() else {
             return;
         };
-        let relid = sift_f2pg_two_rel_id(offer.record().rel);
+        let relid = sift_f2pg_two_rel_id(offer.record().rel.as_ref());
         let g = if offer.gd().is_none() { u32::MAX } else { offer.g() };
         gs.inner.add(relid, desc.part_gen, g);
     }
@@ -269,7 +269,7 @@ pub(crate) fn two_preagg_bind_ext_part(
                 || col.parent >= 0
                 || col.lane != 0
                 || col.kind != TWO_COLK_SCALAR
-                || sift_f2pg_two_col_def_is_wide(col_p)
+                || sift_f2pg_two_col_def_is_wide(&*col_p)
                 || !sift_f2_def_top_key(col_p.cast(), &mut kname, &mut klen)
             {
                 return Ok(false);
@@ -302,7 +302,8 @@ pub(crate) fn two_preagg_bind_ext_part(
         }
         for s in 0..(ext.n_spine_keys.max(0) as usize) {
             if ext.spine_keys[s].kind == TWO_KEY_ATTR {
-                let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys.cast(), s as c_int);
+                let typid =
+                    sift_f2pg_two_list_expr_type(ext.spine_cell_keys.cast::<sift_abi::PgList>().as_ref(), s as c_int);
                 if !bind_attr_key(
                     o,
                     cd,

@@ -560,7 +560,7 @@ pub(crate) fn catalog_def_inner<'plan>(
         Ok(catalog_definition(heap, index, base, store, &mut local)?.0)
     }
 }
-pub unsafe extern "C" fn sift_agg_derived_preagg_catalog_def(
+pub extern "C" fn sift_agg_derived_preagg_catalog_def(
     heap: &HostRel,
     index: &HostRel,
     base: &sift_abi::HostRel,

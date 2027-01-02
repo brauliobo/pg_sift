@@ -418,8 +418,8 @@ fn two_try_combine_month_day(
         if month_stored.is_null() || day_stored.is_null() {
             return Ok(false);
         }
-        let month_rec = sift_f2pg_two_stored_elem_record(month_stored, o)?;
-        let day_rec = sift_f2pg_two_stored_elem_record(day_stored, o)?;
+        let month_rec = sift_f2pg_two_stored_elem_record(&mut *month_stored, o)?;
+        let day_rec = sift_f2pg_two_stored_elem_record(&mut *day_stored, o)?;
         if month_rec.is_null() || day_rec.is_null() {
             return Ok(false);
         }
@@ -498,7 +498,7 @@ fn try_stored_elem(
     let fast_tried = ctx.bound && ctx.pb.usable && !cached_stored.is_null();
     unsafe {
         if fast_tried {
-            let rec = sift_f2pg_two_stored_elem_record(cached_stored, o)?;
+            let rec = sift_f2pg_two_stored_elem_record(&mut *cached_stored, o)?;
             if !rec.is_null() && bind_payload_cb(ctx, try_fn, o, ptr::NonNull::new(cached_stored), &*rec, None)? {
                 return Ok(true);
             }
@@ -509,7 +509,7 @@ fn try_stored_elem(
             if arm_rej || (fast_tried && stored == cached_stored) {
                 continue;
             }
-            let rec = sift_f2pg_two_stored_elem_record(stored, o)?;
+            let rec = sift_f2pg_two_stored_elem_record(&mut *stored, o)?;
             if rec.is_null() {
                 continue;
             }
@@ -534,7 +534,7 @@ pub(crate) fn two_preagg_bind_or_try_granule(
             return Ok(false);
         };
         let whole_part = o.gd().is_none();
-        let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel);
+        let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel.as_ref());
         ctx.gran_no_months = false;
         if !ctx.bound || ctx.part_gen != desc.part_gen {
             two_preagg_bind_part(ctx, o)?;

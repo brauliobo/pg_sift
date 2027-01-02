@@ -639,7 +639,7 @@ pub(super) fn plan_cand_get<'a>(
             }
             Ok(())
         })();
-        closed(inspect, pp_index_close(index.cast(), ACCESS_SHARE_LOCK))?;
+        closed(inspect, pp_index_close(&*index, ACCESS_SHARE_LOCK))?;
         save_cand(key, &entry);
         Ok(choice(entry))
     }

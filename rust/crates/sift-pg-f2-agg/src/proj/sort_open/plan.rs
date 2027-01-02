@@ -550,13 +550,13 @@ fn add_projection_paths(
                     Ok(())
                 })();
                 let base = pp_derived_base_close(ptr::addr_of_mut!(ctx.binding).cast(), heap.cast());
-                let iter_res = closed(closed(iter_res, base), pp_index_close(ctx.derived.cast(), NO_LOCK));
+                let iter_res = closed(closed(iter_res, base), pp_index_close(&*ctx.derived.cast::<HostRel>(), NO_LOCK));
                 if let Err(e) = iter_res {
                     loop_res = Err(e);
                     break;
                 }
             }
-            closed(loop_res, pp_table_close(heap.cast(), NO_LOCK))?;
+            closed(loop_res, pp_table_close(&*heap, NO_LOCK))?;
         }
         if !node::offered(&*rel.cast()) {
             sift_r3_pg_proj_index_advice(&mut *root.cast(), &*rel.cast(), sh.rte_relid)?;

@@ -135,7 +135,7 @@ pub(super) fn two_preagg_pull(
             }
             probe_first_granule(&*vet_heap.cast(), &*host.cast(), snap, |o| {
                 let Some(desc) = o.desc() else { return Ok(()) };
-                probe_one(ctx, o, desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel))
+                probe_one(ctx, o, desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel.as_ref()))
             })?;
             if ctx.permanent_no_cube {
                 if ctx.gran_data_rejected {

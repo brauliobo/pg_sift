@@ -16,11 +16,7 @@ fn pred_phase_visit(_which: c_int) {}
 pub unsafe extern "C" fn sift_f2_pred_sets_new(cx: *mut HostMemCtx, n: c_int) -> *mut CSiftPredSet {
     unsafe { sift_f2_pred_sets_alloc(cx.as_ref(), n, sift_f2e_pg_pred_budget_default()) }
 }
-pub unsafe extern "C" fn sift_f2_pred_sets_alloc(
-    cx: Option<&HostMemCtx>,
-    n: c_int,
-    budget: usize,
-) -> *mut CSiftPredSet {
+pub extern "C" fn sift_f2_pred_sets_alloc(cx: Option<&HostMemCtx>, n: c_int, budget: usize) -> *mut CSiftPredSet {
     let cx_ptr = sift_pg_base::pg::mem::context_ptr(cx);
     let result = (|| -> Result<*mut CSiftPredSet, sift_host::SiftError> {
         Ok(unsafe {
@@ -271,7 +267,7 @@ pub(crate) fn pred_in_i64_inner(
 ) -> Result<bool, sift_host::SiftError> {
     pred_set_contains(ps, p, ValKind::I64, false, Some(v), || fmix64(v as u64), |vj| unsafe { vj.v.i } == v)
 }
-pub unsafe extern "C" fn sift_f2_in_i64(ps: Option<&mut CSiftPredSet>, p: Option<&SiftColPred>, v: i64) -> bool {
+pub extern "C" fn sift_f2_in_i64(ps: Option<&mut CSiftPredSet>, p: Option<&SiftColPred>, v: i64) -> bool {
     unsafe {
         let Some(pr) = p else {
             return false;

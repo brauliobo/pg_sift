@@ -428,11 +428,13 @@ pub extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> bool {
         }
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_f2_schema(
+pub extern "C" fn sift_r3_rs_f2_schema(
     relid: u32,
     is_table: bool,
-    out: *mut sift_abi::handles::SiftStoreSchema,
+    out: Option<&mut sift_abi::handles::SiftStoreSchema>,
 ) -> bool {
+    let Some(out) = out else { return false };
+    let out = ptr::from_mut(out);
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let Some((rel, st)) =
@@ -558,11 +560,13 @@ struct F2AsStatsMemo {
     _pad: u32,
     stats: StoreStats,
 }
-pub unsafe extern "C" fn sift_r3_rs_f2_stats(
+pub extern "C" fn sift_r3_rs_f2_stats(
     relid: u32,
     is_table: bool,
-    out: *mut sift_abi::handles::SiftStoreStats,
+    out: Option<&mut sift_abi::handles::SiftStoreStats>,
 ) -> bool {
+    let Some(out) = out else { return false };
+    let out = ptr::from_mut(out);
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut hr_ptr0: *mut u8 = core::ptr::null_mut();
@@ -690,12 +694,16 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(
     }
     true
 }
-pub unsafe extern "C" fn sift_r3_rs_f2_open(
-    es: *mut sift_abi::PgExecutorState,
-    in_p: *const sift_abi::handles::SiftAggInput,
-    q: *const sift_abi::handles::SiftAggVexpr,
+pub extern "C" fn sift_r3_rs_f2_open(
+    es: Option<&mut sift_abi::PgExecutorState>,
+    in_p: Option<&sift_abi::handles::SiftAggInput>,
+    q: Option<&sift_abi::handles::SiftAggVexpr>,
     s: bool,
 ) -> *mut c_void {
+    let Some(in_p) = in_p else { return ptr::null_mut() };
+    let es = es.map_or(ptr::null_mut(), ptr::from_mut);
+    let q = q.map_or(ptr::null(), ptr::from_ref);
+    let in_p = ptr::from_ref(in_p);
     let mut r_ptr3: *mut u8 = core::ptr::null_mut();
     // SAFETY: `in_p`, `es`, and `q` are valid PG handles passed from C.
     unsafe {

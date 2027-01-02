@@ -369,7 +369,7 @@ pub(crate) fn two_preagg_try_granule_rs(ctx: &mut CTwoPreaggCtx, o: &GranuleOffe
             && (desc.ext_flags & SIFT_PART_EXT_PREAGG) == 0
             && sift_part_section(o.record().part, TWO_SEC_DERIVED_LIST).is_null()
         {
-            if desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel) {
+            if desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel.as_ref()) {
                 ctx.permanent_no_cube = true;
             }
             return Ok(false);

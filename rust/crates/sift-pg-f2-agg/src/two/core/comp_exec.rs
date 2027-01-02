@@ -70,7 +70,12 @@ fn zone_key_ok(
         }
         if let Some(membership) = membership.filter(|m| m.shape.nkeys == 1) {
             let push = sift_star_push(membership, 0);
-            return Ok(push.kind == SSP_EXACT && sift_f2pg_two_set_covers_i64(push.keys, push.nkeys, zmin, zmax));
+            return Ok(push.kind == SSP_EXACT
+                && sift_f2pg_two_set_covers_i64(
+                    sift_pg_base::guard::opt_slice(push.keys, push.nkeys as usize),
+                    zmin,
+                    zmax,
+                ));
         }
         Ok(false)
     }

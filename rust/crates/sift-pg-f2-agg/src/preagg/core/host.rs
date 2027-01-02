@@ -121,7 +121,7 @@ pub(crate) fn run_pg_res<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>
 pub(crate) fn rel_info(rel: Option<&HostRel>, read_nblocks: bool) -> Result<CPgRelInfo, SiftError> {
     let mut info = CPgRelInfo::default();
     if let Some(rel) = rel {
-        unsafe { sift_pg_pp_rel_info(rel.as_ptr(), read_nblocks, &mut info) }?;
+        sift_pg_pp_rel_info(Some(rel), read_nblocks, &mut info)?;
     }
     Ok(info)
 }

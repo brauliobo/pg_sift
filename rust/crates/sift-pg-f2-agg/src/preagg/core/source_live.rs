@@ -88,7 +88,7 @@ pub(crate) fn elem_gran_live_ok(sr: &CSiftPreaggStored, offer: &GranuleOffer<'_>
     sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup)
         || (sr.granularity == super::abi::SIFT_PREAGG_PART && offer.desc().is_some_and(|d| d.ngranules == 1))
 }
-pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
+pub extern "C" fn sift_preagg_gran_live_dirty(
     stored: Option<&mut CSiftPreaggStored>,
     record: Option<&SiftDerivedRecord>,
     o: &GranuleOffer<'_>,
@@ -247,7 +247,7 @@ pub(crate) fn sift_preagg_record_section(
         SEC_PREAGG
     }
 }
-pub unsafe extern "C" fn sift_preagg_record_open(
+pub extern "C" fn sift_preagg_record_open(
     stored: Option<&CSiftPreaggStored>,
     rel: &HostRel,
     part: Option<&sift_pg_f2_storage::storage::abi::structs::CSiftPart>,
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_preagg_record_open(
         })
     }
 }
-pub unsafe extern "C" fn sift_preagg_elem_granule(
+pub extern "C" fn sift_preagg_elem_granule(
     stored: Option<&mut CSiftPreaggStored>,
     o: &GranuleOffer<'_>,
 ) -> *const SiftDerivedRecord {
@@ -318,8 +318,9 @@ pub(crate) fn stored_scan_inner(sr: &mut CSiftPreaggStored) -> Result<(), SiftEr
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_preagg_stored_scan(stored: *mut CSiftPreaggStored) {
-    unsafe { run_pg_res((), || stored_scan_inner(&mut *stored)) }
+pub extern "C" fn sift_preagg_stored_scan(stored: Option<&mut CSiftPreaggStored>) {
+    let Some(stored) = stored else { return };
+    run_pg_res((), || stored_scan_inner(stored))
 }
 pub(crate) fn live_record_inner<'a>(
     stored: StoredViewMut<'a>,

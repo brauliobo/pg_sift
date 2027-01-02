@@ -158,7 +158,7 @@ fn materialize_synopsis_view(
     unsafe {
         let cx = card_cx.as_ptr();
         let (v, cols_ptr, col_loaded_ptr, parts_ptr, joints_dst) =
-            sift_f2e_pg_syn_alloc_view(rel.as_ptr(), syn, npartitions, live, ncols, has_l0, is_table, cx)?;
+            sift_f2e_pg_syn_alloc_view(rel, syn, npartitions, live, ncols, has_l0, is_table, cx.as_ref())?;
         if v.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -219,7 +219,7 @@ fn load_inline_col_synopsis(
 ) -> Result<Option<InlineSynopsis>, SiftError> {
     unsafe {
         let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
-        let (mut ents, nents, tlen, mi) = sift_f2e_pg_syn_read_tail_inline(rel.as_ptr(), raw.as_mut_ptr(), raw.len())?;
+        let (mut ents, nents, tlen, mi) = sift_f2e_pg_syn_read_tail_inline(rel, &mut raw)?;
         let live = mi.total_rows.saturating_sub(mi.total_dead);
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let decoded =
@@ -285,8 +285,8 @@ fn load_synopsis_tail(
     unsafe {
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
-        let (tlen, mi) = sift_f2e_pg_syn_read_tail(rel.as_ptr(), raw.as_mut_ptr(), raw.len())?;
-        let pi = sift_f2e_pg_syn_plan_info(plan);
+        let (tlen, mi) = sift_f2e_pg_syn_read_tail(rel, &mut raw)?;
+        let pi = sift_f2e_pg_syn_plan_info(&*plan);
         let live = pi.total_rows.saturating_sub(pi.total_dead);
         let decoded =
             tlen > 0 && tlen <= raw.len() && decode_with_meta(&mi, &raw[..tlen], schema_hash, ncols, &mut *syn);
@@ -423,7 +423,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(rel: *mut HostRel, is_ta
             if !can_refresh {
                 return Ok(());
             }
-            let (ents, nents, mi) = sift_f2e_pg_syn_read_inline_only(rel)?;
+            let (ents, nents, mi) = sift_f2e_pg_syn_read_inline_only(&*rel)?;
             if mi.format_minor < SIFT_F2_FMT_2_4
                 || mi.nscopes != 0
                 || mi.total_rows <= mi.total_dead

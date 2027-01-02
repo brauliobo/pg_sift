@@ -30,7 +30,7 @@ pub(crate) fn prep_batch_rs(mr: &mut CMapPreagg<'_>, n: u32, eval_derives: bool)
             && !mr.pb.enum_where
             && !mr.pb.key_eq_exact
         {
-            sift_pg_map_elem_eval(mr.eev, mr.ev.as_ptr(), n, &mut mr.keep)?;
+            sift_pg_map_elem_eval(&mut *mr.eev, &mr.ev[0], n, &mut mr.keep)?;
         } else {
             for i in 0..(n as usize) {
                 mr.keep[i >> 6] |= 1u64 << (i & 63);

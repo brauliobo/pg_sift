@@ -58,7 +58,7 @@ fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
         for agg in &*spec.calls {
             let (mut is_gen, mut ext, mut ovf, mut op) = (false, false, false, 0u8);
             let mut nan = 0u8;
-            sift_f2pg_two_agg_par_meta(agg, &mut is_gen, &mut ext, &mut ovf, &mut op, &mut nan);
+            sift_f2pg_two_agg_par_meta(&*agg, &mut is_gen, &mut ext, &mut ovf, &mut op, &mut nan);
             if is_gen || ext || op == TWO_AGGA_SUM_F64_ROW {
                 return false;
             }
@@ -76,7 +76,7 @@ pub(crate) fn two_preagg_batch_init(cr: &mut CTwoPreaggCtx) {
         let mut agg_nan = [0u8; TWO_MAX_AGGS];
         for (j, agg) in outer.calls[..naggs].iter().enumerate() {
             let (mut is_gen, mut ext, mut ovf) = (false, false, false);
-            sift_f2pg_two_agg_par_meta(agg, &mut is_gen, &mut ext, &mut ovf, &mut agg_op[j], &mut agg_nan[j]);
+            sift_f2pg_two_agg_par_meta(&*agg, &mut is_gen, &mut ext, &mut ovf, &mut agg_op[j], &mut agg_nan[j]);
             if exact_float && ovf {
                 threads = 1;
             }

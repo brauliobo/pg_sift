@@ -53,9 +53,9 @@ pub extern "C" fn sift_exec_late_stat_add(id: c_int, n: u64) {
 }
 
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_exec_late_stats_read_all(reset: bool, out: *mut i64) {
-    if !out.is_null() {
-        unsafe { out.cast::<[u64; SIFT_EL_COUNT]>().write(exec_late_shared().snapshot(reset)) };
+pub extern "C" fn sift_exec_late_stats_read_all(reset: bool, out: Option<&mut [u64; SIFT_EL_COUNT]>) {
+    if let Some(out) = out {
+        *out = exec_late_shared().snapshot(reset);
     }
 }
 

@@ -29,7 +29,7 @@ pub fn sift_agg_map_budget_dominated(mr: &CMapPreagg<'_>, st: &CSiftPreaggStored
             return false;
         }
         let nsup = st.plan_layout.ncubes;
-        let has_pred = sift_pg_map_index_has_pred(st.index);
+        let has_pred = sift_pg_map_index_has_pred(&*st.index);
         if nsup <= 0 || has_pred {
             return false;
         }

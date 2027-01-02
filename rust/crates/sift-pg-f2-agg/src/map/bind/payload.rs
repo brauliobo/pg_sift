@@ -321,7 +321,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             }
             _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
             part = if let Some(rec) = record {
-                sift_pg_map_part_open_desc(rel, ptr::addr_of!(rec.part).cast())?
+                sift_pg_map_part_open_desc(&*rel, &*ptr::addr_of!(rec.part).cast::<sift_abi::PgTupleDesc>())?
             } else {
                 or.record().part.cast()
             };
@@ -337,7 +337,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 record_ptr,
             )?;
             derived.as_ref().and_then(|dr| dr.preagg.cast::<CPreaggPart>().as_ref())
-        } else if record.is_none() || sift_pg_map_record_covers_offer(stored, record_ptr, or) {
+        } else if record.is_none() || sift_pg_map_record_covers_offer(&*stored, &*record_ptr, or) {
             sift_pg_map_record_open::<CPreaggPart>(stored, rel, part.cast(), record_ptr, or)?.as_ref()
         } else {
             None

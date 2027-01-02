@@ -63,10 +63,10 @@ pub(super) fn note_preagg_fallback(par: &CSiftAggPreagg, why: u32) {
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_attach(pa: *mut CSiftAggPreagg, heap: &HostRel, base: &HostRel) {
+pub extern "C" fn sift_agg_preagg_attach(pa: Option<&mut CSiftAggPreagg>, heap: &HostRel, base: &HostRel) {
     unsafe {
         run_pg_res((), || {
-            let Some(par) = pa.as_mut() else {
+            let Some(par) = pa else {
                 return Ok(());
             };
             let sr = &*par.spec;
@@ -185,7 +185,7 @@ fn tracked_part_visible(par: &mut CSiftAggPreagg, desc: &SiftPartDesc) -> Result
         vis_res
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_try_part(
+pub extern "C" fn sift_agg_preagg_try_part(
     pa: Option<&mut CSiftAggPreagg>,
     part: Option<&SiftPartDesc>,
     schema: Option<&SiftColSchema>,
@@ -281,7 +281,7 @@ fn row_open_month_partner(par: &mut CSiftAggPreagg, o: &GranuleOffer<'_>, date_l
             return Ok(false);
         }
         let body = (|| -> Result<bool, SiftError> {
-            let indexes = pp_rel_index_list(heap, 0)?;
+            let indexes = pp_rel_index_list(&*heap, 0)?;
             let search = (|| -> Result<bool, SiftError> {
                 for ixoid in sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) {
                     if ixoid == day_oid || pp_relid_relam(ixoid)? != am {
@@ -314,7 +314,7 @@ fn row_open_month_partner(par: &mut CSiftAggPreagg, o: &GranuleOffer<'_>, date_l
         if heap == o.record().rel {
             return body;
         }
-        closed(body, pp_table_close(heap, 0))
+        closed(body, pp_table_close(&*heap, 0))
     }
 }
 fn row_try_combine_month_day(par: &mut CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {

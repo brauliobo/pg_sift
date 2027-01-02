@@ -136,7 +136,7 @@ fn ends_month(day: i64) -> bool {
 pub(crate) fn whole_months(dim: StarDimView<'_>) -> bool {
     (0..dim.nperiods()).all(|r| dim.period(r).is_some_and(|p| starts_month(p.lo) && ends_month(p.hi)))
 }
-pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: Option<&CSiftStarDim>) -> bool {
+pub extern "C" fn sift_agg_preagg_range_month_aligned(dim: Option<&CSiftStarDim>) -> bool {
     dim.map(StarDimView::new).is_none_or(whole_months)
 }
 pub fn sift_agg_preagg_load_range_zone(

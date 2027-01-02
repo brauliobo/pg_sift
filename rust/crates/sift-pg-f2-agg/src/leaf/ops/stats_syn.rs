@@ -1,7 +1,6 @@
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::stats::card_shm::{CCardShmKey, CCardShmViewExport, CCardShmViewImport};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftCardZone};
 use sift_host::SiftError;
@@ -11,11 +10,8 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
 
-pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
-    rel: *mut HostRel,
-    bytes: usize,
-) -> Result<(*mut c_void, bool), SiftError> {
-    let mut a = leaf::preaggregate::DsmAttach::new(rel.cast(), bytes as u64);
+pub(crate) fn sift_f2e_pg_card_shm_attach(rel: &HostRel, bytes: usize) -> Result<(*mut c_void, bool), SiftError> {
+    let mut a = leaf::preaggregate::DsmAttach::new(rel.as_ptr().cast(), bytes as u64);
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok((a.arg0.cast(), a.flag0))
 }
@@ -71,24 +67,25 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     }
 }
 
-pub(super) unsafe fn alloc_card_view(
+pub(super) fn alloc_card_view(
     ncols: u32,
     nparts: u32,
     n_sample: u32,
-    rel: *mut HostRel,
-    card_cx: *mut sift_abi::HostMemCtx,
+    rel: &HostRel,
+    card_cx: Option<&sift_abi::HostMemCtx>,
 ) -> Result<*mut c_void, SiftError> {
-    let mut al = leaf::preaggregate::F2CardViewAlloc::new(ncols, nparts, n_sample, rel.cast(), card_cx.cast());
-    let _old_mcxt = unsafe { PgMcxtGuard::switch(card_cx) };
+    let cx = sift_pg_base::pg::mem::context_ptr(card_cx);
+    let mut al = leaf::preaggregate::F2CardViewAlloc::new(ncols, nparts, n_sample, rel.as_ptr().cast(), cx.cast());
+    let _old_mcxt = unsafe { PgMcxtGuard::switch(cx) };
     pg_try(|eb| unsafe { al.call(eb) })?;
     Ok(al.arg0.cast())
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
-    rel: *mut HostRel,
-    card_cx: *mut sift_abi::HostMemCtx,
-    key: *const CCardShmKey,
+pub(crate) fn sift_f2e_pg_card_shm_alloc_view(
+    rel: &HostRel,
+    card_cx: Option<&sift_abi::HostMemCtx>,
+    key: &CCardShmKey,
     tlr: u64,
     tg: u64,
     tb: u64,
@@ -108,7 +105,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
         if fv.is_null() {
             return Ok(CCardShmViewImport::default());
         }
-        let kr = &*key;
+        let kr = key;
         let mut wr = leaf::preaggregate::View {
             oid0: 8,
             oid1: ncols,
@@ -146,16 +143,15 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
-    card_cx: *mut sift_abi::HostMemCtx,
-    n_sample: u32,
-    src: *const CSiftCardZone,
+pub(crate) fn sift_f2e_pg_card_shm_alloc_zones(
+    card_cx: Option<&sift_abi::HostMemCtx>,
+    src: &[CSiftCardZone],
 ) -> Result<*const CSiftCardZone, SiftError> {
     unsafe {
-        let bytes = (n_sample as usize) * size_of::<CSiftCardZone>();
-        let cz = pg_mcxt_alloc(card_cx.as_ref(), bytes, 0, false)?.into_raw().cast::<core::ffi::c_void>();
+        let bytes = size_of_val(src);
+        let cz = pg_mcxt_alloc(card_cx, bytes, 0, false)?.into_raw().cast::<core::ffi::c_void>();
         if bytes > 0 {
-            sift_pg_base::guard::copy_opt(src.cast::<u8>(), cz.cast::<u8>(), bytes);
+            sift_pg_base::guard::copy_opt(src.as_ptr().cast::<u8>(), cz.cast::<u8>(), bytes);
         }
         Ok(cz.cast())
     }

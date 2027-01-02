@@ -205,7 +205,7 @@ fn probe_arms(
         let Some(desc) = o.desc() else {
             return Ok(());
         };
-        let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel);
+        let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel.as_ref());
         let n_act = sh.active.len();
         for i in 0..n_act {
             if !sh.active[i] {

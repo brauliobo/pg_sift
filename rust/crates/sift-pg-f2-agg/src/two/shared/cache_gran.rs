@@ -43,7 +43,7 @@ pub(crate) fn two_preagg_shared_sel_get(
         let mapped_nn = ctx.ext.as_ref().map_or(0, |e| e.mapped_notnull_elem_mask & !ctx.pb.gran_nn_mask);
         let sk = SharedSelKey {
             gran: SharedGranKey {
-                relid: sift_f2pg_two_rel_id(read_rel.as_ptr()),
+                relid: sift_f2pg_two_rel_id(Some(read_rel)),
                 part_gen: read_gen,
                 sec_tag: (&*ctx.pb.pp).sec_tag,
                 cube: ctx.pb.cube,
@@ -97,7 +97,7 @@ pub(crate) fn two_preagg_shared_comp_get(
         let mut dm = [0i32; 16];
         dm[..nd].copy_from_slice(&ctx.pb.comp_dim_map[..nd]);
         let ck = SharedCompKey {
-            relid: sift_f2pg_two_rel_id(read_rel.as_ptr()),
+            relid: sift_f2pg_two_rel_id(Some(read_rel)),
             part_gen: read_gen,
             comp_cube: ctx.pb.comp_cube,
             slot: read_slot,
@@ -178,7 +178,7 @@ fn two_preagg_shared_dim_get(
         };
         let dk = SharedDimKey {
             gran: SharedGranKey {
-                relid: sift_f2pg_two_rel_id(read_rel.as_ptr()),
+                relid: sift_f2pg_two_rel_id(Some(read_rel)),
                 part_gen: read_gen,
                 sec_tag: (&*pb.pp).sec_tag,
                 cube: pb.cube,
@@ -262,7 +262,7 @@ pub(crate) fn two_preagg_shared_dist_get(
         }
         let sh = &mut *ctx.shared.cast::<TwoSharedScanState>();
         let dk = SharedDistKey {
-            relid: sift_f2pg_two_rel_id(read_rel.as_ptr()),
+            relid: sift_f2pg_two_rel_id(Some(read_rel)),
             part_gen: read_gen,
             cube: ctx.pb.cube,
             slot: read_slot,
@@ -424,7 +424,7 @@ pub(crate) fn two_preagg_prune_stored_static(ctx: &mut CTwoPreaggCtx, host: Opti
         return true;
     }
     unsafe {
-        let no_emb = host.is_some_and(|r| !sift_f2pg_two_rel_has_emb_preagg(r.as_ptr().cast()));
+        let no_emb = host.is_some_and(|r| !sift_f2pg_two_rel_has_emb_preagg(Some(r)));
         for (idx, sp) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(ctx.stored.cast()).enumerate() {
             if idx < 64
                 && ((ctx.stored_rejected_mask >> idx) & 1) == 0

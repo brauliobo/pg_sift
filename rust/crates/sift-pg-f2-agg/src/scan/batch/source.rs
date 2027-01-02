@@ -234,12 +234,14 @@ fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
         *st.att_first.add(attno as usize)
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_source_open(
-    estate: *mut sift_abi::PgExecutorState,
-    in_p: *const CSiftAggInput,
-    quals: *const F2ScanQuals,
+pub extern "C" fn sift_f2_agg_source_open(
+    estate: Option<&mut sift_abi::PgExecutorState>,
+    in_p: Option<&CSiftAggInput>,
+    quals: Option<&F2ScanQuals>,
     sorted: bool,
 ) -> *mut CSiftAggSource {
+    let (Some(estate), Some(in_p)) = (estate, in_p) else { return ptr::null_mut() };
+    let (estate, in_p, quals) = (ptr::from_mut(estate), ptr::from_ref(in_p), quals.map_or(ptr::null(), ptr::from_ref));
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {

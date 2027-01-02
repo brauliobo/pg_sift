@@ -330,7 +330,7 @@ pub(crate) fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftError> {
         let ext_opt = ext_p.as_ref();
         if ext_opt.is_none_or(|e| e.elem_notnull_cols == 0 && e.mapped_elem_quals.is_null()) {
             cr.eev = (&*cr.u).eev;
-            cr.eev_cols = sift_f2pg_two_eev_cols(cr.eev);
+            cr.eev_cols = sift_f2pg_two_eev_cols(cr.eev.as_mut());
         } else if let Some(ext) = ext_opt {
             let nn = if ext.elem_notnull_cols != 0 { ext.elem_notnull_cols.trailing_zeros() as i32 } else { -1 };
             let ew_list = (&*(&*cr.inner_spec).ext).elem_where;
@@ -355,7 +355,8 @@ pub(crate) fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftError> {
                 call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift two preagg spine batch".as_ptr(), eb))?;
             for i in 0..nkeys {
                 if ext.keys[i].kind == TWO_KEY_SPINE {
-                    cr.sp.spine_expr[i] = sift_f2pg_two_init_expr(ext.outer_inputs.cast(), ext.keys[i].idx)?;
+                    cr.sp.spine_expr[i] =
+                        sift_f2pg_two_init_expr(ext.outer_inputs.cast::<sift_abi::PgList>().as_ref(), ext.keys[i].idx)?;
                 }
             }
         }
@@ -393,7 +394,10 @@ pub(crate) fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftError> {
                 {
                     cache_ok = false;
                 } else {
-                    let typid = sift_f2pg_two_tupdesc_atttypid(ext.arm_desc.cast(), c_int::from(att));
+                    let typid = sift_f2pg_two_tupdesc_atttypid(
+                        &*ext.arm_desc.cast::<sift_abi::PgTupleDesc>(),
+                        c_int::from(att),
+                    );
                     let vt = match kp.kind {
                         TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => sift_agg_vec_type_of(typid),
                         TWO_KEY_ELEM => ur.st[0].etype[kp.idx as usize],

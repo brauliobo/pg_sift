@@ -302,7 +302,7 @@ unsafe fn cohort_eval_arm(
                     }
                     Ok(())
                 })();
-                let close_res = sift_f2pg_two_rel_close(drel);
+                let close_res = sift_f2pg_two_rel_close(&*drel);
                 res?;
                 close_res?;
             }
@@ -334,16 +334,16 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                 let heap = if s0.is_table {
                     base
                 } else {
-                    let h = sift_f2pg_two_rel_open(sift_f2pg_two_rel_index_heap_oid(base))?;
+                    let h = sift_f2pg_two_rel_open(sift_f2pg_two_rel_index_heap_oid(&*base))?;
                     if h.is_null() {
-                        sift_f2pg_two_rel_close(base)?;
+                        sift_f2pg_two_rel_close(&*base)?;
                         return Ok(());
                     }
                     h
                 };
                 let body_res = (|| -> Result<(), sift_host::SiftError> {
                     let index = (!s0.is_table).then(|| &*base);
-                    let base_rows = sift_f2pg_two_rel_tuples(heap).max(1.0);
+                    let base_rows = sift_f2pg_two_rel_tuples(&*heap).max(1.0);
                     let (mut full_days, mut window_days, mut span_days) = (0.0, 0.0, 0.0);
                     let has_range = spec_range_days(
                         ptr::null_mut(),
@@ -399,7 +399,7 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                     // range cannot prune below the scope-kept granule share.
                     let block_share =
                         if route_share > 0.0 && route_share < 1.0 { range_share.max(route_share) } else { range_share };
-                    let mut stream_blocks = (sift_f2pg_two_rel_nblocks(base)? * block_share).max(1.0);
+                    let mut stream_blocks = (sift_f2pg_two_rel_nblocks(&*base)? * block_share).max(1.0);
                     if let Some(index) = index {
                         let mut meta: crate::preagg::core::abi::CSiftColMetaPageData =
                             sift_pg_base::zero::FromZeros::new_zeroed();
@@ -434,8 +434,8 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                     sift_f2pg_two_rstat_inc(4, pages.round_ties_even() as u64);
                     Ok(())
                 })();
-                let heap_res = if heap != base { sift_f2pg_two_rel_close(heap) } else { Ok(()) };
-                let base_res = sift_f2pg_two_rel_close(base);
+                let heap_res = if heap != base { sift_f2pg_two_rel_close(&*heap) } else { Ok(()) };
+                let base_res = sift_f2pg_two_rel_close(&*base);
                 body_res.and(heap_res).and(base_res)
             };
             run_ffi(err, _f)

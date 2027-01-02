@@ -17,22 +17,13 @@ use sift_pg_f2_storage::storage::leaf::{node_view, pg_mcxt_alloc, pg_pfree};
 pub(crate) fn sift_pg_pp_note_stat(which: c_int) {
     unsafe {
         if (100..111).contains(&which) {
-            let mut a = leaf::primitives::LeafAPhaseVisit {
-                index0: which - 70, // 30..40 in unified phase_visit table
-            };
-            a.invoke(None);
+            leaf::primitives::LeafAPhaseVisit { index0: which - 70 }.invoke(None);
         } else if which == 6 {
-            let mut a = leaf::primitives::Lengthof {
-                index0: 18, // stored_opens
-                value0: 1,
-            };
-            a.invoke(None);
-        } else if (0..=5).contains(&which) {
-            if which == 0 {
-                leaf::primitives::pg_pp_note_stat_impl(which, ptr::null_mut());
-            } else {
-                leaf::primitives::pg_pp_note_stat_impl_24_7(which, ptr::null_mut());
-            }
+            leaf::primitives::Lengthof { index0: 18, value0: 1 }.invoke(None);
+        } else if which == 0 {
+            leaf::primitives::pg_pp_note_stat_impl(which, ptr::null_mut());
+        } else if (1..=5).contains(&which) {
+            leaf::primitives::pg_pp_note_stat_impl_24_7(which, ptr::null_mut());
         }
     }
 }
@@ -73,23 +64,22 @@ pub(crate) unsafe fn veto_append(veto: *mut c_void, oid: u32, reason: *const c_c
     Ok(result)
 }
 
-pub(crate) unsafe fn sift_preagg_stored_oid_allowed(oid: u32, veto: *const sift_abi::PgList) -> bool {
+pub(crate) fn sift_preagg_stored_oid_allowed(oid: u32, veto: Option<&sift_abi::PgList>) -> bool {
     let mut allowed = false;
-    unsafe { leaf::preaggregate::preagg_stored_oid_allowed(veto.cast_mut(), oid, &mut allowed, ptr::null_mut()) };
+    let veto_p = veto.map_or(ptr::null_mut(), |v| ptr::from_ref(v).cast_mut());
+    unsafe { leaf::preaggregate::preagg_stored_oid_allowed(veto_p, oid, &mut allowed, ptr::null_mut()) };
     allowed
 }
 
-pub(crate) unsafe fn sift_pg_pp_rel_info(
-    rel: *mut HostRel,
+pub(crate) fn sift_pg_pp_rel_info(
+    rel: Option<&HostRel>,
     read_nblocks: bool,
     o: &mut CPgRelInfo,
 ) -> Result<(), SiftError> {
     unsafe {
         opt_slice_mut((&raw mut *o).cast::<u8>(), size_of::<CPgRelInfo>()).fill(0);
-
-        if rel.is_null() {
-            return Ok(());
-        }
+        let Some(rel) = rel else { return Ok(()) };
+        let rel = rel.as_ptr();
         let mut r0 = leaf::primitives::RelationGetDescr { arg0: rel.cast(), flag0: read_nblocks, ..Default::default() };
         pg_try(|eb| r0.call(eb))?;
         let mut r1 = leaf::primitives::Catalog::new(rel.cast());
@@ -133,20 +123,22 @@ pub(crate) fn pp_try_index_open_nowait(oid: u32, lockmode: c_int) -> Result<*mut
     Ok(relation.cast())
 }
 
-pub(crate) unsafe fn pp_index_close(rel: *mut HostRel, lockmode: c_int) -> Result<(), SiftError> {
-    pg_try(|eb| unsafe { leaf::primitives::index_close(rel.cast(), lockmode, eb) })
+pub(crate) fn pp_index_close(rel: &HostRel, lockmode: c_int) -> Result<(), SiftError> {
+    pg_try(|eb| unsafe { leaf::primitives::index_close(rel.as_ptr().cast(), lockmode, eb) })
 }
 
-pub(crate) unsafe fn pp_table_close(rel: *mut HostRel, lockmode: c_int) -> Result<(), SiftError> {
-    pg_try(|eb| unsafe { leaf::primitives::table_close(rel.cast(), lockmode, eb) })
+pub(crate) fn pp_table_close(rel: &HostRel, lockmode: c_int) -> Result<(), SiftError> {
+    pg_try(|eb| unsafe { leaf::primitives::table_close(rel.as_ptr().cast(), lockmode, eb) })
 }
 
-pub(crate) unsafe fn pp_rel_index_list(rel: *mut HostRel, preferred: u32) -> Result<*mut sift_abi::PgList, SiftError> {
-    let mut a = leaf::primitives::RelationGetIndexList { arg0: rel.cast(), ..Default::default() };
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    let mut l = leaf::primitives::OidIsValid::new(preferred, a.arg0.cast());
-    pg_try(|eb| unsafe { l.call(eb) })?;
-    Ok(l.arg0)
+pub(crate) fn pp_rel_index_list(rel: &HostRel, preferred: u32) -> Result<*mut sift_abi::PgList, SiftError> {
+    unsafe {
+        let mut a = leaf::primitives::RelationGetIndexList { arg0: rel.as_ptr().cast(), ..Default::default() };
+        pg_try(|eb| a.call(eb))?;
+        let mut l = leaf::primitives::OidIsValid::new(preferred, a.arg0.cast());
+        pg_try(|eb| l.call(eb))?;
+        Ok(l.arg0)
+    }
 }
 
 pub(crate) fn pp_relid_relam(oid: u32) -> Result<u32, SiftError> {

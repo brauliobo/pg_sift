@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_f2_index_datum(
     ok
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_table_datum(
+pub extern "C" fn sift_f2_table_datum(
     def: &CColDef,
     typid: u32,
     typlen: i16,

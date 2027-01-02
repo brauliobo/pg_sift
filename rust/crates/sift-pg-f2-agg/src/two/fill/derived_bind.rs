@@ -83,7 +83,7 @@ fn bind_dims(
             let ppr = pp;
             for k in 0..nc {
                 let mut st = CSiftPreaggCubeStats::default();
-                sift_f2pg_two_part_cube_stats(pp, k as i32, &mut st);
+                sift_f2pg_two_part_cube_stats(&*pp, k as i32, &mut st);
                 let c = &*(&ppr.cube[k] as *const _ as *const CSiftPreaggCubeDesc);
                 let cnd = usize::from(c.ndims).min(SIFT_PREAGG_MAX_DIMS);
                 cands.push(NnCheckCubeCand { flags: c.flags, has_bytes: st.bytes > 0, dim_leaves: &c.dim_leaf[..cnd] });
@@ -277,7 +277,7 @@ pub(super) fn bind_cubes(
         for k in 0..(ppr.hdr.ncubes as usize) {
             let cd = &*ptr::from_ref(&ppr.cube[k]).cast::<CSiftPreaggCubeDesc>();
             let mut st = CSiftPreaggCubeStats::default();
-            sift_f2pg_two_part_cube_stats(pp, k as i32, &mut st);
+            sift_f2pg_two_part_cube_stats(&*pp, k as i32, &mut st);
             let mut cand: CTwoPartBind = FromZeros::new_zeroed();
             cand.pp = pp;
             cand.derived = derived.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);

@@ -80,7 +80,7 @@ pub(super) fn preopen_prep_rs(
         let dgen = rec.link.derived_gen;
         let (cd_bloom, cd_inputs) =
             if !or.has_patch() { (stored.att_bloom, stored.inputs) } else { map_cd_filter_rs(mr, or, stored, None)? };
-        let live = sift_pg_map_gran_live_dirty(ptr::from_mut(stored), rec, or, cd_bloom, cd_inputs);
+        let live = sift_pg_map_gran_live_dirty(stored, Some(rec), or, cd_bloom, cd_inputs.as_ref());
         if cd_inputs != stored.inputs {
             sift_pg_map_bms_free(cd_inputs.cast_mut());
         }
@@ -89,7 +89,7 @@ pub(super) fn preopen_prep_rs(
             || !mr.dim_ctx.has_mem_filter
             || dgen == 0
             || stored.plan_layout.ncubes <= 0
-            || !sift_pg_map_record_covers_offer(stored, rec, or)
+            || !sift_pg_map_record_covers_offer(stored, &*rec, or)
             || (cer.derived_gen == dgen && cer.part_gen_cached != dgen)
         {
             return Ok(None);
@@ -98,8 +98,9 @@ pub(super) fn preopen_prep_rs(
             part_cache_drop_derived_rs(cer);
             sift_pg_map_mcxt_reset(cer.cx.cast(), false);
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cer.cx.cast());
-            let part = sift_pg_map_part_open_desc(stored.index, ptr::addr_of!(rec.part).cast())?;
-            let counts = sift_pg_map_cell_counts_read(stored.index, part.cast())?;
+            let part =
+                sift_pg_map_part_open_desc(&*stored.index, &*ptr::addr_of!(rec.part).cast::<sift_abi::PgTupleDesc>())?;
+            let counts = sift_pg_map_cell_counts_read(&*stored.index, &*part.cast::<sift_abi::handles::SiftPart>())?;
             drop(_old_mcxt);
             cer.part = part;
             cer.counts = counts;
@@ -195,7 +196,7 @@ pub(crate) fn map_stored_plan_preds_ok_rs(
         };
         let (npred, preds) = (mr.run.npred(), mr.run.preds().as_ptr());
         let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
-        if npred > 0 && !or.rows_pass() && sift_pg_map_index_has_pred(stored.index) {
+        if npred > 0 && !or.rows_pass() && sift_pg_map_index_has_pred(&*stored.index) {
             implied = sift_pg_map_stored_implied_preds(
                 stored,
                 or.record().rel,

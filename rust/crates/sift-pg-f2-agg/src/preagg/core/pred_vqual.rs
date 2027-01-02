@@ -253,7 +253,7 @@ pub(crate) fn sift_agg_preagg_vqual_implied(vq: &CSiftPreaggVqual, dim: &CSiftSt
     let (lo, hi) = unsafe { dim.rows() }.range_bounds();
     vq_ranges_implied(&vq.lo[..n], &vq.hi[..n], lo, hi, dim.shape.lo_inc, dim.shape.hi_inc)
 }
-pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
+pub extern "C" fn sift_agg_preagg_map_vqual_bind(
     eb: &mut CSiftPreaggElemBind,
     spec: &CSiftAggSpec,
     o: &GranuleOffer<'_>,
@@ -320,10 +320,7 @@ const fn u32_to_zv(v: u32) -> ZoneVerdict {
         _ => ZoneVerdict::ZMaybe,
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_vqual_absence(
-    vq: Option<&CSiftPreaggVqual>,
-    o: &GranuleOffer<'_>,
-) -> ZoneVerdict {
+pub extern "C" fn sift_agg_preagg_vqual_absence(vq: Option<&CSiftPreaggVqual>, o: &GranuleOffer<'_>) -> ZoneVerdict {
     let Some(vqr) = vq else { return ZoneVerdict::ZAll };
     unsafe {
         let or = o;

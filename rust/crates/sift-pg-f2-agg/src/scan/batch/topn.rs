@@ -467,14 +467,22 @@ pub(super) fn expand_partition(s: &mut TopSrc, t: &CSiftTournament, pi: u32) -> 
         host_mcxt_reset(s.pcx)
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_topn_open(
-    estate: *mut sift_abi::PgExecutorState,
-    spec: *const CSiftAggTopNSpec,
-    in_p: *const CSiftAggInput,
-    quals: *const F2ScanQuals,
-    _clauses: *mut sift_abi::PgList,
-    dst: *mut CSiftAggTopNSource,
+pub extern "C" fn sift_f2_agg_topn_open(
+    estate: Option<&mut sift_abi::PgExecutorState>,
+    spec: Option<&CSiftAggTopNSpec>,
+    in_p: Option<&CSiftAggInput>,
+    quals: Option<&F2ScanQuals>,
+    _clauses: Option<&mut sift_abi::PgList>,
+    dst: Option<&mut CSiftAggTopNSource>,
 ) -> bool {
+    let (Some(estate), Some(spec), Some(in_p), Some(dst)) = (estate, spec, in_p, dst) else { return false };
+    let (estate, spec, in_p, quals, dst) = (
+        ptr::from_mut(estate),
+        ptr::from_ref(spec),
+        ptr::from_ref(in_p),
+        quals.map_or(ptr::null(), ptr::from_ref),
+        ptr::from_mut(dst),
+    );
     let mut opened = false;
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(3);

@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     for &(_, ix_oid, _, _) in &ix_vec {
                         let idx = pp_index_open(ix_oid, ACCESS_SHARE_LOCK)?;
                         let info = rel_info(idx.cast::<sift_abi::HostRel>().as_ref(), false);
-                        if closed(info, pp_index_close(idx.cast(), ACCESS_SHARE_LOCK))?.has_list_lookup {
+                        if closed(info, pp_index_close(&*idx, ACCESS_SHARE_LOCK))?.has_list_lookup {
                             sr.derived_list_veto =
                                 veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
                         }
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             } else {
                 match pp_index_open(baserel, NO_LOCK) {
                     Ok(b) => b,
-                    Err(e) => return closed(Err(e), pp_table_close(heap.cast(), NO_LOCK)),
+                    Err(e) => return closed(Err(e), pp_table_close(&*heap, NO_LOCK)),
                 }
             };
             let mut scratch: *mut sift_abi::HostMemCtx = ptr::null_mut();
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                 }
                                 Ok(None)
                             })();
-                            let list_res = closed(list_res, pp_index_close(index.cast(), ACCESS_SHARE_LOCK));
+                            let list_res = closed(list_res, pp_index_close(&*index, ACCESS_SHARE_LOCK));
                             drop(scratch_mcxt.take());
                             if let Some(cost) = list_res? {
                                 let cscale = if rows > 0.0 { cost.rows / rows } else { 1.0 };
@@ -425,7 +425,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         Ok(Some(cost))
                     })();
                     drop(scratch_mcxt.take());
-                    let eval_res = closed(eval_res, pp_index_close(index.cast(), ACCESS_SHARE_LOCK));
+                    let eval_res = closed(eval_res, pp_index_close(&*index, ACCESS_SHARE_LOCK));
                     let Some(mut cost) = eval_res? else {
                         refuse_month_only_cand(sr, elem_unnest, ix_oid, &cand, name)?;
                         continue;
@@ -494,9 +494,9 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 body = closed(body, host_mcxt_delete(scratch));
             }
             if base != heap {
-                body = closed(body, pp_index_close(base.cast(), NO_LOCK));
+                body = closed(body, pp_index_close(&*base, NO_LOCK));
             }
-            let best_rows = closed(body, pp_table_close(heap.cast(), NO_LOCK))?;
+            let best_rows = closed(body, pp_table_close(&*heap, NO_LOCK))?;
             for &oid in &[sr.derived_preagg, sr.derived_list_preagg] {
                 if oid != 0 {
                     plan_op_note_oid(root, oid)?;

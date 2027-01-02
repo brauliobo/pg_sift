@@ -367,16 +367,17 @@ pub(crate) fn zone_tests_impl<'a>(
         Ok(&zones[..n as usize])
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_zone_tests(
-    spec: *const CSiftAggSpec,
-    host: *mut sift_abi::HostRel,
-    star: *const SiftAggStarRun,
-    n: *mut c_int,
-    stats: *mut CSiftAggScanStats,
+pub extern "C" fn sift_f2_agg_zone_tests(
+    spec: Option<&CSiftAggSpec>,
+    host: Option<&mut sift_abi::HostRel>,
+    star: Option<&SiftAggStarRun>,
+    n: Option<&mut c_int>,
+    stats: Option<&mut CSiftAggScanStats>,
 ) -> *const CSiftColPrune {
+    let (Some(spec), Some(host), Some(n)) = (spec, host, n) else { return ptr::null() };
     unsafe {
         pg_global::result_out(ptr::null(), |out| {
-            let zones = zone_tests_impl(&*spec, &*host, star.as_ref(), stats.as_mut())?;
+            let zones = zone_tests_impl(spec, host, star, stats)?;
             *n = zones.len() as c_int;
             *out = if zones.is_empty() { ptr::null() } else { zones.as_ptr() };
             Ok(())

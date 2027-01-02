@@ -81,7 +81,7 @@ fn quals_match(
     actual: Option<&PgList>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let index_oid = sift_f2pg_two_rel_id(index.as_ptr());
+        let index_oid = sift_f2pg_two_rel_id(Some(index));
         let lookup_oid = dlp.hdr.lookup_relid;
         let raw_where = (*dlp).where_str.cast_const();
         let where_ptr = if raw_where.is_null() { c"".as_ptr() } else { raw_where };
@@ -228,7 +228,7 @@ pub(crate) fn sort_stored(cr: &CTwoPreaggCtx) -> Result<(), SiftError> {
             }
             for s in 0..ext.n_spine_keys.max(0) as usize {
                 if ext.spine_keys[s].kind == TWO_KEY_ATTR {
-                    let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys, s as c_int);
+                    let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys.as_ref(), s as c_int);
                     req.push((cr.sp.spine_attr_raw_leaf[s], is_text(typid)));
                 }
             }
@@ -460,7 +460,7 @@ pub(crate) fn derived_list_granule_current_rs(
         }
         sift_f2pg_two_validation_visit();
         let src_rel = lookup.source;
-        let oid = sift_f2pg_two_rel_id(src_rel.cast());
+        let oid = sift_f2pg_two_rel_id(src_rel.cast::<sift_abi::HostRel>().as_ref());
         let mut cache: *mut c_void = ptr::null_mut();
         let mut found = false;
         for ep in sift_pg_base::pg::ast::list_iter_ptr::<CTwoLookupValidation>(lctx.validations.cast()) {

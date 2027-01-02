@@ -91,42 +91,39 @@ macro_rules! read_synopsis {
     }};
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_read_tail_inline(
-    rel: *mut HostRel,
-    raw: *mut u8,
-    cap: usize,
+pub(crate) fn sift_f2e_pg_syn_read_tail_inline(
+    rel: &HostRel,
+    raw: &mut [u8],
 ) -> Result<(*mut c_void, c_int, usize, CSynMetaInfo), SiftError> {
     let mut entries = ptr::null_mut();
     let mut count = 0;
     let mut length = 0;
     let meta = read_synopsis!(
         col_meta_read_tail_inline,
-        [rel.cast(), &mut entries, raw.cast(), cap as u64, &mut length],
+        [rel.as_ptr().cast(), &mut entries, raw.as_mut_ptr().cast(), raw.len() as u64, &mut length],
         [&mut count]
     )?;
     Ok((entries, count, length as usize, meta))
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_read_tail(
-    rel: *mut HostRel,
-    raw: *mut u8,
-    cap: usize,
-) -> Result<(usize, CSynMetaInfo), SiftError> {
+pub(crate) fn sift_f2e_pg_syn_read_tail(rel: &HostRel, raw: &mut [u8]) -> Result<(usize, CSynMetaInfo), SiftError> {
     let mut length = 0;
-    let meta = read_synopsis!(col_meta_read_tail, [rel.cast(), raw.cast(), cap as u64, &mut length], [])?;
+    let meta = read_synopsis!(
+        col_meta_read_tail,
+        [rel.as_ptr().cast(), raw.as_mut_ptr().cast(), raw.len() as u64, &mut length],
+        []
+    )?;
     Ok((length as usize, meta))
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
-    rel: *mut HostRel,
-) -> Result<(*mut c_void, c_int, CSynMetaInfo), SiftError> {
+pub(crate) fn sift_f2e_pg_syn_read_inline_only(rel: &HostRel) -> Result<(*mut c_void, c_int, CSynMetaInfo), SiftError> {
     let mut entries = ptr::null_mut();
     let mut count = 0;
-    let meta = read_synopsis!(col_meta_read_inline, [rel.cast(), &mut entries], [&mut count])?;
+    let meta = read_synopsis!(col_meta_read_inline, [rel.as_ptr().cast(), &mut entries], [&mut count])?;
     Ok((entries, count, meta))
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const sift_pg_sys::pg::Plan) -> CSynPlanInfo {
+pub(crate) fn sift_f2e_pg_syn_plan_info(plan: &sift_pg_sys::pg::Plan) -> CSynPlanInfo {
     let a = unsafe { leaf::preaggregate::Partitions::new(crate::common::host_arg(plan)).query() };
     let nparts = a.index0;
     let pls: *const CSiftPlanPartList = a.arg1.cast();
@@ -142,15 +139,15 @@ pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const sift_pg_sys::pg::Pla
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
-    rel: *mut HostRel,
+pub(crate) fn sift_f2e_pg_syn_alloc_view(
+    rel: &HostRel,
     syn: &CSiftColPlanSynopsis,
     npartitions: c_int,
     live: u64,
     ncols: u32,
     has_l0: bool,
     is_table: bool,
-    card_cx: *mut HostMemCtx,
+    card_cx: Option<&HostMemCtx>,
 ) -> Result<(*mut c_void, *mut F2ColCardStats, *mut u8, *mut CSiftCardPartition, *mut CSiftCardJoint), SiftError> {
     unsafe {
         let fv = super::stats_syn::alloc_card_view(ncols, npartitions as u32, 0, rel, card_cx)?;

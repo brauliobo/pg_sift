@@ -110,14 +110,14 @@ pub(crate) fn iin_set_new_in<'cx>(
         set
     })
 }
-pub unsafe extern "C" fn sift_f2_iin_set_new(p: Option<&SiftColPred>) -> *mut SiftIinSet {
+pub extern "C" fn sift_f2_iin_set_new(p: Option<&SiftColPred>) -> *mut SiftIinSet {
     unsafe {
         sift_pg_base::pg::error::callback_result(
             iin_set_new_in(None, p.map(|r| crate::preagg::core::views::PredView::new(r))).map(core::ptr::from_mut),
         )
     }
 }
-pub unsafe extern "C" fn sift_f2_iin_set_free(set: Option<&mut SiftIinSet>) {
+pub extern "C" fn sift_f2_iin_set_free(set: Option<&mut SiftIinSet>) {
     let Some(s) = set else {
         return;
     };

@@ -52,11 +52,12 @@ unsafe fn scope_init_bounds(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_begin(
-    node: *mut sift_abi::PgCustomScanState,
-    estate: *mut sift_abi::PgExecutorState,
+pub extern "C" fn sift_rs_scope_begin(
+    node: Option<&mut sift_abi::PgCustomScanState>,
+    estate: Option<&mut sift_abi::PgExecutorState>,
     eflags: c_int,
 ) {
+    let (Some(node), Some(estate)) = (node.map(ptr::from_mut), estate.map(ptr::from_mut)) else { return };
     unsafe {
         let m = leaf::custom_scan::Spec::new(node.cast()).query();
         let st = &mut *m.arg0.cast::<CScopeStateTail>();
@@ -229,7 +230,8 @@ unsafe extern "C" fn join_next_cb(ss: *mut c_void) -> *mut c_void {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_exec(node: *mut sift_abi::PgCustomScanState) -> *mut sift_abi::HostSlot {
+pub extern "C" fn sift_rs_scope_exec(node: Option<&mut sift_abi::PgCustomScanState>) -> *mut sift_abi::HostSlot {
+    let Some(node) = node.map(ptr::from_mut) else { return ptr::null_mut() };
     unsafe {
         let m = leaf::custom_scan::Spec::new(node.cast()).query();
         let st = &mut *m.arg0.cast::<CScopeStateTail>();
@@ -310,7 +312,8 @@ fn scope_reset(st: &mut CScopeStateTail) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_end(node: *mut sift_abi::PgCustomScanState) {
+pub extern "C" fn sift_rs_scope_end(node: Option<&mut sift_abi::PgCustomScanState>) {
+    let Some(node) = node.map(ptr::from_mut) else { return };
     unsafe {
         let m = leaf::custom_scan::Spec::new(node.cast()).query();
         let st = &mut *m.arg0.cast::<CScopeStateTail>();
@@ -327,7 +330,8 @@ pub unsafe extern "C" fn sift_rs_scope_end(node: *mut sift_abi::PgCustomScanStat
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_rescan(node: *mut sift_abi::PgCustomScanState) {
+pub extern "C" fn sift_rs_scope_rescan(node: Option<&mut sift_abi::PgCustomScanState>) {
+    let Some(node) = node.map(ptr::from_mut) else { return };
     unsafe {
         let m = leaf::custom_scan::Spec::new(node.cast()).query();
         let st = &mut *m.arg0.cast::<CScopeStateTail>();
@@ -337,11 +341,13 @@ pub unsafe extern "C" fn sift_rs_scope_rescan(node: *mut sift_abi::PgCustomScanS
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_explain(
-    node: *mut sift_abi::PgCustomScanState,
-    ancestors: *mut sift_abi::PgList,
-    es: *mut sift_abi::PgExplainState,
+pub extern "C" fn sift_rs_scope_explain(
+    node: Option<&mut sift_abi::PgCustomScanState>,
+    ancestors: Option<&mut sift_abi::PgList>,
+    es: Option<&mut sift_abi::PgExplainState>,
 ) {
+    let (Some(node), Some(es)) = (node.map(ptr::from_mut), es.map(ptr::from_mut)) else { return };
+    let ancestors = ancestors.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let m = leaf::custom_scan::Spec::new(node.cast()).query();
         let st = &*m.arg0.cast::<CScopeStateTail>();

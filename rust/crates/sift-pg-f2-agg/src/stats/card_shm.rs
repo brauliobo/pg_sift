@@ -135,7 +135,7 @@ fn card_shm_get(rel: &HostRel) -> Result<*mut CardShm, SiftError> {
     if CARD_SHM_FAILED.load(Ordering::Relaxed) {
         return Ok(ptr::null_mut());
     }
-    let (attached, failed) = unsafe { sift_f2e_pg_card_shm_attach(rel.as_ptr(), size_of::<CardShm>()) }?;
+    let (attached, failed) = sift_f2e_pg_card_shm_attach(rel, size_of::<CardShm>())?;
     let attached = attached.cast::<CardShm>();
     if failed {
         CARD_SHM_FAILED.store(true, Ordering::Relaxed);
@@ -277,8 +277,8 @@ pub(crate) fn card_shm_load_impl(
         }
         let n_joints = copy.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
         let imp = sift_f2e_pg_card_shm_alloc_view(
-            rel.as_ptr(),
-            card_cx.as_ptr(),
+            rel,
+            card_cx.as_ptr().as_ref(),
             key_ref,
             copy.total_live_rows,
             copy.total_granules,
@@ -314,9 +314,8 @@ pub(crate) fn card_shm_load_impl(
                 let zs = copy.col_zslot[c];
                 if zs >= 0 && (zs as usize) < CARD_SHM_MAX_ZCOLS {
                     *cz_slot = sift_f2e_pg_card_shm_alloc_zones(
-                        card_cx.as_ptr(),
-                        copy.n_sample,
-                        copy.col_zones[zs as usize].as_ptr(),
+                        card_cx.as_ptr().as_ref(),
+                        &copy.col_zones[zs as usize][..copy.n_sample as usize],
                     )?;
                 }
             }

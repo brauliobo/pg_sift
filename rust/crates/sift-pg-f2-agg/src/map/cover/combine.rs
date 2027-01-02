@@ -37,7 +37,11 @@ const MAP_RANGE_MD_TREE: usize = MAP_RANGE_MD_BOUNDARY * 2;
 use crate::preagg::core::misses::Miss;
 #[inline]
 pub(super) unsafe fn sift_preagg_stored_scan(stored: *mut sift_abi::handles::SiftPreaggStored) {
-    unsafe { crate::preagg::core::source_live::sift_preagg_stored_scan(stored.cast()) };
+    unsafe {
+        crate::preagg::core::source_live::sift_preagg_stored_scan(
+            stored.cast::<crate::preagg::core::abi::CSiftPreaggStored>().as_mut(),
+        )
+    };
 }
 #[inline]
 pub(crate) const fn zone_has_int_range(z: &SiftZone) -> bool {
@@ -441,10 +445,10 @@ fn try_combine_range_month_day_rs(
             }
         }
         crate::leaf::ops::sift_pg_map_note_elem_hit(
-            saved[0].pb.stored,
+            &*saved[0].pb.stored,
             o,
             saved[0].pb.cube,
-            (*mr_u.raw()).stats.cast(),
+            (*mr_u.raw()).stats.cast::<sift_abi::handles::SiftAggScanStats>().as_mut(),
         );
         Ok(true)
     }

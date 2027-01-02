@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_agg_preagg_begin(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: Option<&mut CSiftAggPreagg>, g: Option<&mut SiftAggGroup>) {
+pub extern "C" fn sift_agg_preagg_set_group(pa: Option<&mut CSiftAggPreagg>, g: Option<&mut SiftAggGroup>) {
     if let Some(par) = pa {
         let gp = g.map_or(ptr::null_mut(), ptr::from_mut);
         par.group = gp.cast();
@@ -272,8 +272,10 @@ pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: Option<&mut CSiftAggPreag
         );
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_set_star(pa: *mut CSiftAggPreagg, star: *const SiftAggStarRun) {
-    unsafe { (*pa).star = star.cast() };
+pub extern "C" fn sift_agg_preagg_set_star(pa: Option<&mut CSiftAggPreagg>, star: Option<&SiftAggStarRun>) {
+    if let Some(pa) = pa {
+        pa.star = star.map_or(ptr::null(), ptr::from_ref).cast();
+    }
 }
 fn report_and_advise(par: &CSiftAggPreagg) -> Result<(), SiftError> {
     par.misses.report()?;

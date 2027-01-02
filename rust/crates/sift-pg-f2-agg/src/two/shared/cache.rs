@@ -283,7 +283,7 @@ pub(crate) fn two_preagg_shared_open_part(
     rec: &SiftDerivedRecord,
 ) -> Result<Option<SharedPartVal>, SiftError> {
     unsafe {
-        let relid = sift_f2pg_two_rel_id(rel.as_ptr());
+        let relid = sift_f2pg_two_rel_id(Some(rel));
         let derived_gen = rec.link.derived_gen;
         let want_tag = sift_preagg_record_section(stored, Some(rec), o);
         let key = SharedPartKey { relid, derived_gen, sec_tag: want_tag };
@@ -344,7 +344,7 @@ pub(crate) fn two_preagg_shared_read_gran(
 ) -> Result<(), SiftError> {
     unsafe {
         let key = SharedGranKey {
-            relid: sift_f2pg_two_rel_id(rel.as_ptr()),
+            relid: sift_f2pg_two_rel_id(Some(rel)),
             part_gen,
             sec_tag: pp.sec_tag,
             cube,

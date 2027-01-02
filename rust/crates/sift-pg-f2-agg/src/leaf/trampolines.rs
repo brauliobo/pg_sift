@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_agg_proj_plan_rest_rows(h: CSiftAggProjHost, name: *co
     r
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_r3_rs_f2_card_view(relid: u32, is_table: bool) -> *const SiftCardStatsView {
+pub extern "C" fn sift_r3_rs_f2_card_view(relid: u32, is_table: bool) -> *const SiftCardStatsView {
     let mut ctx = [0u64; 32];
     unsafe {
         (crate::host().sift_errctx_push)(ctx.as_mut_ptr().cast(), relid);
