@@ -99,22 +99,22 @@ pub(crate) fn preagg_wire_layout_buf(slice: &[u8]) -> u32 {
     }
     wire_layout_buf(slice)
 }
-pub(crate) fn preagg_cube_desc_unpack(ver: u16, bytes: &[u8], dst: &mut SiftPreaggCubeDesc) {
+pub(crate) fn preagg_cube_desc_unpack(
+    ver: u16,
+    bytes: &[u8],
+    dst: &mut SiftPreaggCubeDesc,
+) -> Result<(), sift_host::SiftError> {
     if ver > 4 {
         let len = size_of::<SiftPreaggCubeDesc>();
         if bytes.len() >= len {
             unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), ptr::from_mut(dst).cast::<u8>(), len) };
         }
-        return;
+        return Ok(());
     }
     if bytes.len() >= 88 {
-        unsafe {
-            sift_pg_base::pg::frame::global::result(|| {
-                *dst = PreaggCubeDesc::decode(WireLayout::LegacyV2, &bytes[..88])?;
-                Ok(())
-            });
-        }
+        *dst = PreaggCubeDesc::decode(WireLayout::LegacyV2, &bytes[..88])?;
     }
+    Ok(())
 }
 pub(crate) fn preagg_part_cube_stats(pp: &CPreaggPart, k: c_int) -> (u64, f64) {
     let (p, ku) = (&*pp, k as usize);

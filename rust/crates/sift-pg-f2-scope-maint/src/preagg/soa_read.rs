@@ -153,19 +153,14 @@ pub(crate) fn sift_preagg_soa_gran_lead_keys(
     bytes: &[u8],
     nblocks_out: &mut u64,
     lead_keys_out: &mut u64,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     if bytes.is_empty() {
-        return true;
+        return Ok(true);
     }
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(false, |ok| {
-            let (nblocks, lead_keys) = soa_gran_lead_keys(cd, bytes)?;
-            *nblocks_out = nblocks_out.wrapping_add(nblocks);
-            *lead_keys_out = lead_keys_out.wrapping_add(lead_keys);
-            *ok = true;
-            Ok(())
-        })
-    }
+    let (nblocks, lead_keys) = soa_gran_lead_keys(cd, bytes)?;
+    *nblocks_out = nblocks_out.wrapping_add(nblocks);
+    *lead_keys_out = lead_keys_out.wrapping_add(lead_keys);
+    Ok(true)
 }
 pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
     cd: *const SiftPreaggCubeDesc,

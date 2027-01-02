@@ -87,16 +87,9 @@ fn soa_gran_pack_with_scratch(
     out: &mut SiftPartBuf,
     parsed: &mut Vec<PreaggCell>,
     buf: &mut Vec<u8>,
-) {
-    if ncells == 0
-        || !unsafe {
-            sift_pg_base::pg::frame::global::result_out(false, |ok| {
-                *ok = decode_c_aos_cells_into(c_cd, cells, ncells, parsed)?;
-                Ok(())
-            })
-        }
-    {
-        return;
+) -> Result<(), sift_host::SiftError> {
+    if ncells == 0 || !decode_c_aos_cells_into(c_cd, cells, ncells, parsed)? {
+        return Ok(());
     }
     buf.clear();
     soa_gran_pack(c_cd, parsed, format_24_ext_write_allowed(), buf);
@@ -116,6 +109,7 @@ fn soa_gran_pack_with_scratch(
         }
         let _ = unsafe { part_buf_append(out, buf) };
     }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
     cd: *const SiftPreaggCubeDesc,
@@ -130,10 +124,14 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
     let Some(total) = (ncells as usize).checked_mul(c_cd.cell_size()) else {
         return;
     };
-    let mut parsed = Vec::new();
-    let mut buf = Vec::new();
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(cells.cast::<u8>(), total) };
-    soa_gran_pack_with_scratch(c_cd, bytes, ncells as usize, unsafe { &mut *out }, &mut parsed, &mut buf);
+    unsafe {
+        let bytes = sift_pg_base::guard::opt_slice(cells.cast::<u8>(), total);
+        sift_pg_base::pg::frame::global::result(|| {
+            let mut parsed = Vec::new();
+            let mut buf = Vec::new();
+            soa_gran_pack_with_scratch(c_cd, bytes, ncells as usize, &mut *out, &mut parsed, &mut buf)
+        });
+    }
 }
 pub(crate) fn sift_preagg_soa_cube_pack(
     cd: &SiftPreaggCubeDesc,
@@ -145,18 +143,23 @@ pub(crate) fn sift_preagg_soa_cube_pack(
 ) {
     let csize = cd.cell_size();
     let ng_u = ng as usize;
-    let mut parsed = Vec::new();
-    let mut buf = Vec::new();
-    for g in 0..ng_u {
-        wdir[g] = packed.len as u32;
-        let start = first[g] as usize;
-        let n = first[g + 1].saturating_sub(first[g]) as usize;
-        if n > 0 && !cells.data.is_null() {
-            let bytes = unsafe { sift_pg_base::guard::opt_slice(cells.data.add(start * csize), n * csize) };
-            soa_gran_pack_with_scratch(cd, bytes, n, packed, &mut parsed, &mut buf);
-        }
+    unsafe {
+        sift_pg_base::pg::frame::global::result(|| {
+            let mut parsed = Vec::new();
+            let mut buf = Vec::new();
+            for g in 0..ng_u {
+                wdir[g] = packed.len as u32;
+                let start = first[g] as usize;
+                let n = first[g + 1].saturating_sub(first[g]) as usize;
+                if n > 0 && !cells.data.is_null() {
+                    let bytes = sift_pg_base::guard::opt_slice(cells.data.add(start * csize), n * csize);
+                    soa_gran_pack_with_scratch(cd, bytes, n, packed, &mut parsed, &mut buf)?;
+                }
+            }
+            wdir[ng_u] = packed.len as u32;
+            Ok(())
+        });
     }
-    wdir[ng_u] = packed.len as u32;
 }
 pub(crate) fn sift_preagg_gran_nulls_add(g: &mut SiftPreaggGranNulls, mask: u16) {
     f2c_phase_visit(F2C_PV_NULLS_ADD);

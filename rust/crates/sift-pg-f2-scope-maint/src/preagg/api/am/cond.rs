@@ -52,7 +52,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         for k in 0..ncubes {
             let off = hdr.cubes_off as usize + k * size_of::<SiftPreaggCubeDesc>();
             if off < pag_bytes.len() {
-                sift_preagg_cube_desc_unpack(hdr.version, &pag_bytes[off..], &mut cubes[k]);
+                sift_preagg_cube_desc_unpack(hdr.version, &pag_bytes[off..], &mut cubes[k])?;
             }
         }
         let ns = (cspec.ncond_streams.max(0) as usize).min(cspec.cond_streams.len());

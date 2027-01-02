@@ -165,7 +165,11 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
             if sift_preagg_soa_gran_inspect(cd, wire_s, None, &mut nc, None, None) {
                 total_cells += u64::from(nc);
                 sampled += 1;
-                lead_ok = lead_ok && sift_preagg_soa_gran_lead_keys(cd, wire_s, &mut blocks, &mut lead_keys);
+                lead_ok = lead_ok
+                    && sift_pg_base::pg::frame::global::result_out(false, |ok| {
+                        *ok = sift_preagg_soa_gran_lead_keys(cd, wire_s, &mut blocks, &mut lead_keys)?;
+                        Ok(())
+                    });
             }
             sift_host_free(wire);
         }
