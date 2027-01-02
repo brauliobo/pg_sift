@@ -162,5 +162,8 @@ c_leaf!(watch_merge(context: *mut c_void) => {
 });
 
 pub(crate) fn cancel_merge() -> Result<(), SiftError> {
-    Err(SiftError::new(sift_host::SiftErrorKind::Canceled))
+    Err(SiftError::host_sqlstate(
+        sift_host::pg_consts::pg_sqlstate(b"57014"),
+        "canceling statement due to sift.test_fail_merge",
+    ))
 }

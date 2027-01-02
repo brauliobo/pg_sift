@@ -384,12 +384,17 @@ crate::scope::store::pg::pg_safe_fns! {
         let (mut cubes, mut packed) = (0u64, 0u64);
         for s in spans {
             if !em_span_ok(*s, cubes, packed) {
+                r.nem_spans = 0;
                 return Ok(false);
             }
             cubes += u64::from(s.raw_len);
             packed += u64::from(s.blob_len);
         }
-        Ok(cubes == r.route_start - r.em_start && packed == r.em_len - 4 - size)
+        if cubes != r.route_start - r.em_start || packed != r.em_len - 4 - size {
+            r.nem_spans = 0;
+            return Ok(false);
+        }
+        Ok(true)
     };
 }
 crate::scope::store::pg::pg_safe_fns! {
@@ -448,6 +453,12 @@ crate::scope::store::pg::pg_safe_fns! {
                 }
             } else if off >= r.em_start {
                 take = len.min(r.route_start - off);
+                if r.nem_spans == 0 && !r.cow.is_null() {
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx);
+                    if !sift_rs_f2b_ctree_read_em_dir(r, r.em_off.saturating_add(r.em_len))? {
+                        return seg_corrupt(r, c"Invalid scope entity-month directory.");
+                    }
+                }
                 if r.nem_spans > 0 {
                     read_em_ranges(r, off - r.em_start, &mut dst[..take as usize])?;
                 } else {
