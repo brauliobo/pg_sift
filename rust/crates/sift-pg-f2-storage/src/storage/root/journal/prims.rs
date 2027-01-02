@@ -236,7 +236,7 @@ impl<'a> JournalShareLock<'a> {
     pub(crate) fn try_acquire(index: &'a HostRel) -> Result<Option<Self>, SiftError> {
         let mut got = false;
         unsafe { sift_pg_base::host_result!(sift_jrnl_lock(index.as_ptr(), &mut got)) }?;
-        Ok(got.then_some(Self { index }))
+        Ok(got.then(|| Self { index }))
     }
 }
 impl Drop for JournalShareLock<'_> {
