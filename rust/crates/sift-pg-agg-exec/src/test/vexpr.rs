@@ -424,32 +424,33 @@ pub fn run_vexpr(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
                 typlen: 8,
                 typbyval: true,
             })?;
-            let put_i64 = |v: &[i64], nl: &[bool], i: usize| -> bool {
+            let bytes = crate::guard::opt_slice_mut(data.cast::<u8>(), SIFT_VEC_LEN * 16);
+            let put_i64 = |b: &mut [u8], v: &[i64], nl: &[bool], i: usize| -> bool {
                 if !nl[i] {
-                    core::ptr::write_unaligned(data.cast::<i64>().add(i), v[i]);
+                    b[i * 8..i * 8 + 8].copy_from_slice(&v[i].to_ne_bytes());
                 }
                 nl[i]
             };
-            let put_f64 = |v: &[f64], nl: &[bool], i: usize| -> bool {
+            let put_f64 = |b: &mut [u8], v: &[f64], nl: &[bool], i: usize| -> bool {
                 if !nl[i] {
-                    core::ptr::write_unaligned(data.cast::<f64>().add(i), v[i]);
+                    b[i * 8..i * 8 + 8].copy_from_slice(&v[i].to_ne_bytes());
                 }
                 nl[i]
             };
             for i in 0..n {
                 let mut is_nan = false;
                 let is_null = match idx {
-                    0 => put_i64(&c0, &n0, i),
-                    1 => put_i64(&c1, &n1, i),
+                    0 => put_i64(bytes, &c0, &n0, i),
+                    1 => put_i64(bytes, &c1, &n1, i),
                     2 => {
                         if !n2[i] {
-                            core::ptr::write_unaligned(data.cast::<i32>().add(i), c2[i]);
+                            bytes[i * 4..i * 4 + 4].copy_from_slice(&c2[i].to_ne_bytes());
                         }
                         n2[i]
                     }
-                    3 => put_f64(&c3, &n3, i),
-                    4 => put_f64(&c4, &n4, i),
-                    5 => c5.as_ref().map_or(true, |(v, nl)| put_i64(v, nl, i)),
+                    3 => put_f64(bytes, &c3, &n3, i),
+                    4 => put_f64(bytes, &c4, &n4, i),
+                    5 => c5.as_ref().map_or(true, |(v, nl)| put_i64(bytes, v, nl, i)),
                     6 => match &c6 {
                         Some((v, nl)) => {
                             if !nl[i] && pg_numeric_is_nan(v[i])? {
@@ -458,7 +459,8 @@ pub fn run_vexpr(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
                             } else if !nl[i] {
                                 let s = pg_datum_fmt(0, v[i], 0.0, 0)?;
                                 let (lo, hi) = parse_vx_i128(&s);
-                                *data.cast::<CSiftI128>().add(i) = CSiftI128 { lo, hi };
+                                bytes[i * 16..i * 16 + 8].copy_from_slice(&lo.to_ne_bytes());
+                                bytes[i * 16 + 8..i * 16 + 16].copy_from_slice(&hi.to_ne_bytes());
                                 false
                             } else {
                                 true
@@ -469,7 +471,7 @@ pub fn run_vexpr(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
                     7 => match &c7 {
                         Some((v, nl)) => {
                             if !nl[i] {
-                                core::ptr::write_unaligned(data.cast::<i64>().add(i), v[i] as i64);
+                                bytes[i * 8..i * 8 + 8].copy_from_slice(&(v[i] as i64).to_ne_bytes());
                             }
                             nl[i]
                         }
@@ -478,7 +480,7 @@ pub fn run_vexpr(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
                     _ => match &c8 {
                         Some((v, nl)) => {
                             if !nl[i] {
-                                core::ptr::write_unaligned(data.cast::<i32>().add(i), v[i] as i32);
+                                bytes[i * 4..i * 4 + 4].copy_from_slice(&(v[i] as i32).to_ne_bytes());
                             }
                             nl[i]
                         }
@@ -543,6 +545,7 @@ pub fn run_vexpr(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
             &mut *(&raw mut vout).cast(),
         )?;
         let res: TestResult<()> = (|| {
+            let words = n.div_ceil(64);
             for i in 0..n {
                 if ((active[i >> 6] >> (i & 63)) & 1) == 0 {
                     continue;
@@ -550,34 +553,36 @@ pub fn run_vexpr(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
                 let mut row = [(i + 1) as u64, 0u64];
                 let mut rnulls = [false, false];
                 if vout.is_bool {
-                    let known = ((*vout.known_bits.add(i >> 6)) >> (i & 63)) & 1 != 0;
+                    let known = (crate::guard::opt_slice(vout.known_bits, words)[i >> 6] >> (i & 63)) & 1 != 0;
                     rnulls[1] = !known;
                     if known {
-                        let tv = ((*vout.true_bits.add(i >> 6)) >> (i & 63)) & 1 != 0;
+                        let tv = (crate::guard::opt_slice(vout.true_bits, words)[i >> 6] >> (i & 63)) & 1 != 0;
                         row[1] = str_to_text_datum(if tv { "true" } else { "false" })?;
                     }
                 } else {
                     let ov = &*vout.vec;
-                    let ok_v = ov.all_valid || ((*ov.valid_mut_ptr().add(i >> 6)) >> (i & 63)) & 1 != 0;
+                    let ok_v = ov.all_valid
+                        || (crate::guard::opt_slice(ov.valid_mut_ptr(), words)[i >> 6] >> (i & 63)) & 1 != 0;
                     rnulls[1] = !ok_v;
                     if ok_v {
+                        let ob = crate::guard::opt_slice(ov.data_mut_ptr(), n * 16);
                         let txt = match ov.ty() {
-                            SVEC_I32 => core::ptr::read_unaligned(ov.data_mut_ptr().cast::<i32>().add(i)).to_string(),
+                            SVEC_I32 => i32::from_ne_bytes(ob[i * 4..i * 4 + 4].try_into().unwrap()).to_string(),
                             SVEC_I64 if ts_kind != 0 => {
-                                let ts = core::ptr::read_unaligned(ov.data_mut_ptr().cast::<i64>().add(i)) as u64;
+                                let ts = i64::from_ne_bytes(ob[i * 8..i * 8 + 8].try_into().unwrap()) as u64;
                                 pg_datum_fmt(ts_kind, ts, 0.0, 0)?
                             }
-                            SVEC_I64 => core::ptr::read_unaligned(ov.data_mut_ptr().cast::<i64>().add(i)).to_string(),
+                            SVEC_I64 => i64::from_ne_bytes(ob[i * 8..i * 8 + 8].try_into().unwrap()).to_string(),
                             SVEC_NUM64 => {
-                                let v = core::ptr::read_unaligned(ov.data_mut_ptr().cast::<i64>().add(i));
+                                let v = i64::from_ne_bytes(ob[i * 8..i * 8 + 8].try_into().unwrap());
                                 fmt_vx_i128(v as u64, if v < 0 { -1 } else { 0 }, ov.scale)
                             }
                             SVEC_NUM128 => {
-                                let v = *ov.data_mut_ptr().cast::<CSiftI128>().add(i);
+                                let v = crate::guard::opt_slice(ov.data_mut_ptr().cast::<CSiftI128>(), n)[i];
                                 fmt_vx_i128(v.lo, v.hi, ov.scale)
                             }
                             _ => {
-                                let fv = core::ptr::read_unaligned(ov.data_mut_ptr().cast::<f64>().add(i));
+                                let fv = f64::from_ne_bytes(ob[i * 8..i * 8 + 8].try_into().unwrap());
                                 pg_datum_fmt(3, 0, fv, 0)?
                             }
                         };

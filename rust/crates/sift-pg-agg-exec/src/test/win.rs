@@ -131,8 +131,10 @@ unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bo
             b.n = n as u16;
             *b.part = &s.pv;
             *b.ord = &s.ov;
-            for (f, &(u0, u1)) in s.use_arg.iter().enumerate() {
-                *b.arg.add(f) = if u0 {
+            for (slot, &(u0, u1)) in
+                sift_pg_base::guard::opt_slice_mut(b.arg, s.use_arg.len()).iter_mut().zip(&s.use_arg)
+            {
+                *slot = if u0 {
                     &s.av
                 } else if u1 {
                     &s.afv
@@ -222,21 +224,18 @@ unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
                 return;
             }
             let nf = ctx.funcs.len();
-            let (tag, part_idx, res_base, null_base) = {
-                let base = row_ptr;
-                let tag = ptr::read_unaligned(base.cast::<u64>());
-                let part_idx = ptr::read_unaligned(base.add(8).cast::<u64>());
-                let res_base = base.add(16).cast::<CSiftWinVal>();
-                let null_base = res_base.add(nf).cast::<bool>();
-                (tag, part_idx, res_base, null_base)
-            };
+            let res_off = 16;
+            let null_off = res_off + nf * core::mem::size_of::<CSiftWinVal>();
+            let row = sift_pg_base::guard::opt_slice(row_ptr, null_off + nf);
+            let tag = u64::from_ne_bytes(row[0..8].try_into().unwrap());
+            let part_idx = u64::from_ne_bytes(row[8..16].try_into().unwrap());
+            let res = sift_pg_base::guard::opt_slice(row[res_off..].as_ptr().cast::<CSiftWinVal>(), nf);
             let mut strs: Vec<Option<String>> = Vec::with_capacity(nf);
-            for (f, &isnull) in sift_pg_base::guard::opt_slice(null_base, nf).iter().enumerate() {
-                if isnull {
+            for (f, &isnull) in row[null_off..null_off + nf].iter().enumerate() {
+                if isnull != 0 {
                     strs.push(None);
                 } else {
-                    let v = *res_base.add(f);
-                    match fmt_win_val(&ctx.funcs[f], v) {
+                    match fmt_win_val(&ctx.funcs[f], res[f]) {
                         Ok(s) => strs.push(Some(s)),
                         Err(_) => {
                             ctx.failed = true;

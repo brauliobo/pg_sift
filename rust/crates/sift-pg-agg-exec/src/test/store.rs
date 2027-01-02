@@ -96,13 +96,13 @@ pub fn run_store_ops(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
             f(relid, is_table, &mut stats);
         }
         let (mut types, mut holds) = (String::new(), String::new());
-        for att in 1..=(schema.natts as usize) {
-            let s = &*schema.atts.add(att - 1);
-            if att > 1 {
+        let atts = crate::guard::opt_slice(schema.atts, schema.natts.max(0) as usize);
+        for (i, s) in atts.iter().enumerate() {
+            if i > 0 {
                 types.push(',');
             }
             types.push_str(&format!("{}{}", s.vec_type, if s.is_wide { "w" } else { "" }));
-            let h = ops.leaf_holds.map_or(false, |f| f(relid, is_table, att as i32, store_att_class(s.vec_type)));
+            let h = ops.leaf_holds.map_or(false, |f| f(relid, is_table, (i + 1) as i32, store_att_class(s.vec_type)));
             holds.push(if h { '1' } else { '0' });
         }
         let vals = [
@@ -138,9 +138,10 @@ pub fn run_store_rows(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)
         let in_buf = pg_palloc_aligned(10_632, 8, true)?;
         let inp = in_buf.cast::<CSiftAggInput>();
         check_input(relid, is_table, &mut *in_buf.cast())?;
+        let atts = crate::guard::opt_slice(schema.atts, schema.natts.max(0) as usize);
         let mut outfns = Vec::with_capacity(want.len());
         for (i, &att) in want.iter().enumerate() {
-            let sa = &*schema.atts.add((att - 1) as usize);
+            let sa = &atts[(att - 1) as usize];
             let cls = store_att_class(sa.vec_type);
             if !ops.leaf_holds.map_or(false, |f| f(relid, is_table, att, cls)) {
                 return Err(pg_raise(0, &format!("attribute {att} of relation {relid} is not a leaf")));
@@ -158,7 +159,7 @@ pub fn run_store_rows(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)
         let quals_ptr = if !q_null {
             let qatt = fc_i32(fcinfo, 3)?;
             let qval = fc_i64(fcinfo, 4)?;
-            let sa = &*schema.atts.add((qatt - 1) as usize);
+            let sa = &atts[(qatt - 1) as usize];
             let key_att = if is_table { qatt } else { i32::from((*inp).keys[(qatt - 1) as usize]) };
             let qb = pg_palloc_aligned(41_616, 8, true)?;
             if !check_qual(sa.typid, qval, key_att, &mut *in_buf.cast(), &mut *qb.cast())? {
@@ -179,47 +180,54 @@ pub fn run_store_rows(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)
                 break;
             }
             batch_num += 1;
-            for r in 0..(b.n as usize) {
-                if !b.mask.is_null() && ((*b.mask.add(r >> 6)) >> (r & 63)) & 1 == 0 {
+            let bn = b.n as usize;
+            let words = bn.div_ceil(64);
+            let mask = (!b.mask.is_null()).then(|| crate::guard::opt_slice(b.mask, words));
+            let tags = crate::guard::opt_slice(b.tag, bn);
+            let cols = crate::guard::opt_slice(b.col, want.len());
+            for (r, &tag) in tags.iter().enumerate() {
+                if mask.is_some_and(|m| (m[r >> 6] >> (r & 63)) & 1 == 0) {
                     continue;
                 }
-                let tag = *b.tag.add(r);
                 let tid_p = pg_palloc_aligned(6, 2, true)?;
                 let blk = (tag >> 16) as u32;
                 let off = (tag & 0xFFFF) as u16;
-                let tp = tid_p.cast::<u16>();
-                *tp = (blk >> 16) as u16;
-                *tp.add(1) = (blk & 0xFFFF) as u16;
-                *tp.add(2) = off;
+                crate::guard::opt_slice_mut(tid_p.cast::<u16>(), 3).copy_from_slice(&[
+                    (blk >> 16) as u16,
+                    (blk & 0xFFFF) as u16,
+                    off,
+                ]);
                 let mut row_strs: Vec<Option<String>> = Vec::with_capacity(want.len());
                 for (i, &att) in want.iter().enumerate() {
-                    let v = &*b.col.add(i);
-                    let valid = ((*v.valid_mut_ptr().add(r >> 6)) >> (r & 63)) & 1 != 0;
-                    let nan = !v.nan_ptr().is_null() && ((*v.nan_ptr().add(r >> 6)) >> (r & 63)) & 1 != 0;
+                    let v = &cols[i];
+                    let valid = (crate::guard::opt_slice(v.valid_mut_ptr(), words)[r >> 6] >> (r & 63)) & 1 != 0;
+                    let nan = !v.nan_ptr().is_null()
+                        && (crate::guard::opt_slice(v.nan_ptr(), words)[r >> 6] >> (r & 63)) & 1 != 0;
                     if nan {
                         row_strs.push(Some("NaN".to_owned()));
                     } else if !valid {
                         row_strs.push(None);
                     } else {
-                        let sa = &*schema.atts.add((att - 1) as usize);
+                        let sa = &atts[(att - 1) as usize];
                         let s = match v.ty() {
                             SVEC_BOOL => {
-                                let bv = *v.data_mut_ptr().cast::<u8>().add(r) != 0;
+                                let bv = crate::guard::opt_slice(v.data_mut_ptr().cast::<u8>(), bn)[r] != 0;
                                 if bv { "true" } else { "false" }.to_owned()
                             }
                             SVEC_STRVIEW => {
-                                let sv = &*v.data_mut_ptr().cast::<CSiftStrView>().add(r);
+                                let sv = &crate::guard::opt_slice(v.data_mut_ptr().cast::<CSiftStrView>(), bn)[r];
                                 String::from_utf8_lossy(sv.as_bytes()).into_owned()
                             }
                             _ => {
+                                let data = crate::guard::opt_slice(v.data_mut_ptr(), bn * 8);
                                 let d = match v.ty() {
                                     SVEC_I32 => {
-                                        let x = core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r));
+                                        let x = i32::from_ne_bytes(data[r * 4..r * 4 + 4].try_into().unwrap());
                                         if sa.typid == INT2OID { (x as i16) as u64 } else { x as u64 }
                                     }
-                                    SVEC_I64 => core::ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(r)) as u64,
+                                    SVEC_I64 => i64::from_ne_bytes(data[r * 8..r * 8 + 8].try_into().unwrap()) as u64,
                                     SVEC_F64 => {
-                                        let fv = core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r));
+                                        let fv = f64::from_ne_bytes(data[r * 8..r * 8 + 8].try_into().unwrap());
                                         if sa.typid == FLOAT4OID {
                                             sift_pg_base::pg::float4::datum(fv) as u64
                                         } else {
@@ -227,10 +235,10 @@ pub fn run_store_rows(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)
                                         }
                                     }
                                     SVEC_NUM64 => {
-                                        let iv = core::ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(r));
+                                        let iv = i64::from_ne_bytes(data[r * 8..r * 8 + 8].try_into().unwrap());
                                         check_divide(iv, i32::from(v.scale))?
                                     }
-                                    _ => core::ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r)),
+                                    _ => u64::from_ne_bytes(data[r * 8..r * 8 + 8].try_into().unwrap()),
                                 };
                                 pg_datum_fmt(4, d, 0.0, outfns[i] as i32)?
                             }
@@ -254,7 +262,7 @@ pub fn run_store_rows(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)
                         if fnulls[i] {
                             fstrs.push(None);
                         } else {
-                            let s = if { (*b.col.add(i)).ty() } == SVEC_BOOL {
+                            let s = if cols[i].ty() == SVEC_BOOL {
                                 if fvals[i] != 0 { "true" } else { "false" }.to_owned()
                             } else {
                                 pg_datum_fmt(4, fvals[i], 0.0, outfns[i] as i32)?
@@ -462,6 +470,7 @@ fn filter_ids(
                     crate::guard::opt_slice_mut(v.valid_mut_ptr(), VEC_WORDS)
                 };
                 valid.fill(0);
+                let vdata = crate::guard::opt_slice_mut(v.data_mut_ptr(), VEC_LEN * 8);
                 for (r, &row) in chunk.iter().enumerate() {
                     let Some(d) = attr(row, col.attno)? else {
                         continue;
@@ -476,9 +485,9 @@ fn filter_ids(
                         _ => d,
                     };
                     if col.r#type == SVEC_I32 {
-                        core::ptr::write_unaligned(v.data_mut_ptr().cast::<i32>().add(r), value as i32);
+                        vdata[r * 4..r * 4 + 4].copy_from_slice(&(value as i32).to_ne_bytes());
                     } else {
-                        core::ptr::write_unaligned(v.data_mut_ptr().cast::<u64>().add(r), value);
+                        vdata[r * 8..r * 8 + 8].copy_from_slice(&value.to_ne_bytes());
                     }
                 }
             }

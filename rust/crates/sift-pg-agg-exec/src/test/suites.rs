@@ -1,7 +1,7 @@
 use crate::abi::cost::SiftCostInputs;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::SIFT_HT_NO_EXT;
-use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT, CSiftStrView};
+use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT};
 use crate::hash::table::sift_ht_destroy;
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::test::leaves::{check_group, check_workers};
@@ -224,16 +224,7 @@ pub fn run_ht_text_groups(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
         let mut ht = CSiftSaltedHT::default();
         sift_ht_init_str(&mut ht, 1, collid, 0, SIFT_HT_NO_EXT);
         for s in &strs {
-            let b = s.as_bytes();
-            let mut v = CSiftStrView::empty();
-            v.len = b.len() as u32;
-            if b.len() <= 12 {
-                let dst = (&mut v as *mut CSiftStrView).cast::<u8>().add(core::mem::offset_of!(CSiftStrView, prefix));
-                sift_pg_base::guard::write_slice(dst, b.as_ref());
-            } else {
-                v.prefix.copy_from_slice(&b[..4]);
-                v.u.ptr = b.as_ptr().cast();
-            }
+            let v = crate::abi::vec::make_strview(s.as_bytes());
             let mut found = false;
             sift_ht_upsert_str(&mut ht, &v, &mut found);
         }
@@ -641,10 +632,12 @@ pub fn run_dist_cells(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
             bs.all_active = true;
             avalid.fill(0);
             anan.fill(0);
+            let kslice = sift_pg_base::guard::opt_slice_mut(kdata.cast::<i32>(), m);
+            let aslice = sift_pg_base::guard::opt_slice_mut(adata.cast::<i64>(), m);
             for r in 0..m {
                 bs.mask[r >> 6] |= 1u64 << (r & 63);
-                core::ptr::write_unaligned(kdata.cast::<i32>().add(r), if keyed { keys[at + r] } else { 0 });
-                core::ptr::write_unaligned(adata.cast::<i64>().add(r), if vnull[at + r] { 0 } else { vals[at + r] });
+                kslice[r] = if keyed { keys[at + r] } else { 0 };
+                aslice[r] = if vnull[at + r] { 0 } else { vals[at + r] };
                 if vnull[at + r] {
                     anan[r >> 6] |= 1u64 << (r & 63);
                 } else {

@@ -4,6 +4,8 @@ use core::ptr;
 
 use sift_abi::handles::SiftAggRelSource;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgExecutorState, PgExprContext, PgList, PgNode};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::list_nth;
 use sift_pg_base::sys::pg::*;
 
 const PARAM_EXEC: c_int = 1;
@@ -20,120 +22,74 @@ fn u64_ptr<T>(p: *const T) -> u64 {
 }
 
 sift_pg_base::pg_plain_fns! {
-    pub sift_plan_read_var(p: *const Var, r: *mut u64) -> () => {
+    pub sift_plan_read_var(p: *const Var) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.varno as u32);
-        *r.add(1) = i64::from(v.varattno) as u64;
-        *r.add(2) = u64::from(v.varlevelsup);
-        *r.add(3) = u64::from(v.vartype);
-        *r.add(4) = i64::from(v.vartypmod) as u64;
-        *r.add(5) = u64::from(v.varcollid);
+        [u64::from(v.varno as u32), i64::from(v.varattno) as u64, u64::from(v.varlevelsup), u64::from(v.vartype), i64::from(v.vartypmod) as u64, u64::from(v.varcollid), 0, 0]
     };
-    pub sift_plan_read_constant(p: *const Const, r: *mut u64) -> () => {
+    pub sift_plan_read_constant(p: *const Const) -> [u64; 8] => {
         let c = &*p;
-        *r.add(0) = u64::from(c.consttype);
-        *r.add(1) = u64::from(c.constisnull);
-        *r.add(2) = c.constvalue as u64;
+        [u64::from(c.consttype), u64::from(c.constisnull), c.constvalue as u64, 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_param(p: *const Param, r: *mut u64) -> () => {
+    pub sift_plan_read_param(p: *const Param) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.paramkind.0);
-        *r.add(1) = i64::from(v.paramid) as u64;
-        *r.add(2) = u64::from(v.paramtype);
+        [u64::from(v.paramkind.0), i64::from(v.paramid) as u64, u64::from(v.paramtype), 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_operator(p: *const OpExpr, r: *mut u64) -> () => {
+    pub sift_plan_read_operator(p: *const OpExpr) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.opno);
-        *r.add(1) = u64_ptr(v.args);
+        [u64::from(v.opno), u64_ptr(v.args), 0, 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_function(p: *const FuncExpr, r: *mut u64) -> () => {
+    pub sift_plan_read_function(p: *const FuncExpr) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.funcid);
-        *r.add(1) = u64::from(v.funcformat.0);
-        *r.add(2) = u64_ptr(v.args);
+        [u64::from(v.funcid), u64::from(v.funcformat.0), u64_ptr(v.args), 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_nulltest(p: *const NullTest, r: *mut u64) -> () => {
+    pub sift_plan_read_nulltest(p: *const NullTest) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.argisrow);
-        *r.add(1) = u64_ptr(v.arg);
+        [u64::from(v.argisrow), u64_ptr(v.arg), 0, 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_scalar_array(p: *const ScalarArrayOpExpr, r: *mut u64) -> () => {
+    pub sift_plan_read_scalar_array(p: *const ScalarArrayOpExpr) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.opno);
-        *r.add(1) = u64::from(v.useOr);
-        *r.add(2) = u64_ptr(v.args);
+        [u64::from(v.opno), u64::from(v.useOr), u64_ptr(v.args), 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_case(p: *const CaseExpr, r: *mut u64) -> () => {
+    pub sift_plan_read_case(p: *const CaseExpr) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64_ptr(v.arg);
-        *r.add(1) = u64_ptr(v.args);
-        *r.add(2) = u64_ptr(v.defresult);
+        [u64_ptr(v.arg), u64_ptr(v.args), u64_ptr(v.defresult), 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_target(p: *const TargetEntry, r: *mut u64) -> () => {
+    pub sift_plan_read_target(p: *const TargetEntry) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64_ptr(v.expr);
-        *r.add(1) = i64::from(v.resno) as u64;
-        *r.add(2) = u64::from(v.ressortgroupref);
+        [u64_ptr(v.expr), i64::from(v.resno) as u64, u64::from(v.ressortgroupref), 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_window(p: *const WindowFunc, r: *mut u64) -> () => {
+    pub sift_plan_read_window(p: *const WindowFunc) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.winfnoid);
-        *r.add(1) = u64::from(v.wintype);
-        *r.add(2) = u64::from(v.winref);
-        *r.add(3) = u64::from(v.winstar);
-        *r.add(4) = u64_ptr(v.args);
-        *r.add(5) = u64_ptr(v.aggfilter);
-        *r.add(6) = u64_ptr(v.runCondition);
+        [u64::from(v.winfnoid), u64::from(v.wintype), u64::from(v.winref), u64::from(v.winstar), u64_ptr(v.args), u64_ptr(v.aggfilter), u64_ptr(v.runCondition), 0]
     };
-    pub sift_plan_read_condition(p: *const WindowFuncRunCondition, r: *mut u64) -> () => {
+    pub sift_plan_read_condition(p: *const WindowFuncRunCondition) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.opno);
-        *r.add(1) = u64::from(v.wfunc_left);
-        *r.add(2) = u64_ptr(v.arg);
+        [u64::from(v.opno), u64::from(v.wfunc_left), u64_ptr(v.arg), 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_clause(p: *const WindowClause, r: *mut u64) -> () => {
+    pub sift_plan_read_clause(p: *const WindowClause) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.winref);
-        *r.add(1) = u64_ptr(v.partitionClause);
-        *r.add(2) = u64_ptr(v.orderClause);
+        [u64::from(v.winref), u64_ptr(v.partitionClause), u64_ptr(v.orderClause), 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_sort(p: *const SortGroupClause, r: *mut u64) -> () => {
+    pub sift_plan_read_sort(p: *const SortGroupClause) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.sortop);
-        *r.add(1) = u64::from(v.nulls_first);
+        [u64::from(v.sortop), u64::from(v.nulls_first), 0, 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_restrict(p: *const RestrictInfo, r: *mut u64) -> () => {
+    pub sift_plan_read_restrict(p: *const RestrictInfo) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.pseudoconstant);
-        *r.add(1) = u64_ptr(v.clause);
+        [u64::from(v.pseudoconstant), u64_ptr(v.clause), 0, 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_aggregate(p: *const Aggref, r: *mut u64) -> () => {
+    pub sift_plan_read_aggregate(p: *const Aggref) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.aggfnoid);
-        *r.add(1) = u64::from(v.aggstar);
-        *r.add(2) = u64::from(v.aggkind as u8);
-        *r.add(3) = u64_ptr(v.args);
-        *r.add(4) = u64_ptr(v.aggdistinct);
-        *r.add(5) = u64_ptr(v.aggorder);
+        [u64::from(v.aggfnoid), u64::from(v.aggstar), u64::from(v.aggkind as u8), u64_ptr(v.args), u64_ptr(v.aggdistinct), u64_ptr(v.aggorder), 0, 0]
     };
-    pub sift_plan_read_path(p: *const Path, r: *mut u64) -> () => {
+    pub sift_plan_read_path(p: *const Path) -> [u64; 8] => {
         let v = &*p;
-        *r.add(0) = u64::from(v.type_.0);
-        *r.add(1) = u64_ptr(v.parent);
-        *r.add(2) = u64_ptr(v.pathtarget);
-        *r.add(3) = u64_ptr(v.param_info);
-        *r.add(4) = u64::from(v.parallel_safe);
-        *r.add(5) = v.rows.to_bits();
-        *r.add(6) = v.startup_cost.to_bits();
-        *r.add(7) = v.total_cost.to_bits();
+        [u64::from(v.type_.0), u64_ptr(v.parent), u64_ptr(v.pathtarget), u64_ptr(v.param_info), u64::from(v.parallel_safe), v.rows.to_bits(), v.startup_cost.to_bits(), v.total_cost.to_bits()]
     };
-    pub sift_plan_read_path_data(pt: *const Path, r: *mut u64) -> () => {
+    pub sift_plan_read_path_data(pt: *const Path) -> [u64; 8] => {
         let p = &*pt;
-        *r.add(0) = u64_ptr(p.pathkeys);
-        *r.add(1) = if !p.pathtarget.is_null() { i64::from((*p.pathtarget).width) as u64 } else { 0 };
-        *r.add(2) = if !p.pathtarget.is_null() { u64_ptr((*p.pathtarget).exprs) } else { 0 };
         let tag = p.type_;
-        *r.add(3) = if tag == NodeTag::T_CustomPath { u64_ptr((*pt.cast::<CustomPath>()).methods) }
+        let w3 = if tag == NodeTag::T_CustomPath { u64_ptr((*pt.cast::<CustomPath>()).methods) }
             else if tag == NodeTag::T_SubqueryScanPath { u64_ptr((*pt.cast::<SubqueryScanPath>()).subpath) }
             else if tag == NodeTag::T_ProjectionPath { u64_ptr((*pt.cast::<ProjectionPath>()).subpath) }
             else if tag == NodeTag::T_MemoizePath { u64_ptr((*pt.cast::<MemoizePath>()).subpath) }
@@ -143,117 +99,99 @@ sift_pg_base::pg_plain_fns! {
             else if tag == NodeTag::T_GatherMergePath { u64_ptr((*pt.cast::<GatherMergePath>()).subpath) }
             else if tag == NodeTag::T_NestPath { u64_ptr((*pt.cast::<NestPath>()).jpath.outerjoinpath) }
             else { 0 };
-        *r.add(4) = if tag == NodeTag::T_CustomPath { u64_ptr((*pt.cast::<CustomPath>()).custom_paths) }
+        let w4 = if tag == NodeTag::T_CustomPath { u64_ptr((*pt.cast::<CustomPath>()).custom_paths) }
             else if tag == NodeTag::T_LimitPath { u64_ptr((*pt.cast::<LimitPath>()).limitOffset) }
             else if tag == NodeTag::T_NestPath { u64_ptr((*pt.cast::<NestPath>()).jpath.innerjoinpath) }
             else { 0 };
-        *r.add(5) = if tag == NodeTag::T_CustomPath { u64_ptr((*pt.cast::<CustomPath>()).custom_private) } else { 0 };
+        let w5 = if tag == NodeTag::T_CustomPath { u64_ptr((*pt.cast::<CustomPath>()).custom_private) } else { 0 };
+        [
+            u64_ptr(p.pathkeys),
+            if !p.pathtarget.is_null() { i64::from((*p.pathtarget).width) as u64 } else { 0 },
+            if !p.pathtarget.is_null() { u64_ptr((*p.pathtarget).exprs) } else { 0 },
+            w3,
+            w4,
+            w5,
+            0,
+            0,
+        ]
     };
-    pub sift_plan_read_relation(p: *const HostRelOptInfo, r: *mut u64) -> () => {
+    pub sift_plan_read_relation(p: *const HostRelOptInfo) -> [u64; 8] => {
         let v = &*p.cast::<RelOptInfo>();
-        *r.add(0) = u64::from(v.relid);
-        *r.add(1) = u64::from(v.reloptkind.0);
-        *r.add(2) = u64::from(v.rtekind.0);
-        *r.add(3) = u64::from(v.consider_parallel);
-        *r.add(4) = i64::from(v.rel_parallel_workers) as u64;
-        *r.add(5) = v.rows.to_bits();
-        *r.add(6) = v.tuples.to_bits();
-        *r.add(7) = u64_ptr(v.baserestrictinfo);
+        [u64::from(v.relid), u64::from(v.reloptkind.0), u64::from(v.rtekind.0), u64::from(v.consider_parallel), i64::from(v.rel_parallel_workers) as u64, v.rows.to_bits(), v.tuples.to_bits(), u64_ptr(v.baserestrictinfo)]
     };
-    pub sift_plan_read_rel_target(p: *const HostRelOptInfo, r: *mut u64) -> () => {
+    pub sift_plan_read_rel_target(p: *const HostRelOptInfo) -> [u64; 8] => {
         let v = &*p.cast::<RelOptInfo>();
-        *r.add(0) = u64_ptr(v.reltarget);
-        *r.add(1) = if !v.reltarget.is_null() { u64_ptr((*v.reltarget).exprs) } else { 0 };
-        *r.add(2) = u64_ptr(v.pathlist);
-        *r.add(3) = u64_ptr(v.lateral_relids);
+        [u64_ptr(v.reltarget), if !v.reltarget.is_null() { u64_ptr((*v.reltarget).exprs) } else { 0 }, u64_ptr(v.pathlist), u64_ptr(v.lateral_relids), 0, 0, 0, 0]
     };
-    pub sift_plan_read_root(p: *const HostPlannerInfo, r: *mut u64) -> () => {
+    pub sift_plan_read_root(p: *const HostPlannerInfo) -> [u64; 8] => {
         let v = &*p.cast::<PlannerInfo>();
-        *r.add(0) = u64_ptr(v.parse);
-        *r.add(1) = u64::from((*v.glob).parallelModeOK);
-        *r.add(2) = u64::from(!(*v.glob).boundParams.is_null());
-        *r.add(3) = u64::from(!v.parent_root.is_null());
-        *r.add(4) = u64::from(v.query_level);
-        *r.add(5) = u64_ptr(v.sort_pathkeys);
-        *r.add(6) = u64_ptr(v.window_pathkeys);
-        *r.add(7) = u64_ptr(v.distinct_pathkeys);
+        [u64_ptr(v.parse), u64::from((*v.glob).parallelModeOK), u64::from(!(*v.glob).boundParams.is_null()), u64::from(!v.parent_root.is_null()), u64::from(v.query_level), u64_ptr(v.sort_pathkeys), u64_ptr(v.window_pathkeys), u64_ptr(v.distinct_pathkeys)]
     };
-    pub sift_plan_query_properties(p: *const Query, r: *mut u64) -> () => {
+    pub sift_plan_query_properties(p: *const Query) -> [u64; 8] => {
         let q = &*p;
-        *r.add(0) = u64::from(q.commandType.0);
-        *r.add(1) = u64::from(
-            u32::from(q.hasAggs)
-                | (u32::from(q.hasWindowFuncs) << 1)
-                | (u32::from(q.hasTargetSRFs) << 2)
-                | (u32::from(q.hasDistinctOn) << 3)
-                | (u32::from(!q.groupClause.is_null()) << 4)
-                | (u32::from(!q.groupingSets.is_null()) << 5)
-                | (u32::from(!q.distinctClause.is_null()) << 6)
-                | (u32::from(!q.setOperations.is_null()) << 7)
-                | (u32::from(!q.rowMarks.is_null()) << 8)
-                | (q.limitOption.0 << 16),
-        );
-        *r.add(2) = u64_ptr(q.targetList);
-        *r.add(3) = u64_ptr(q.sortClause);
-        *r.add(4) = u64_ptr(q.distinctClause);
-        *r.add(5) = u64_ptr(q.windowClause);
-        *r.add(6) = u64_ptr(q.limitCount);
-        *r.add(7) = u64_ptr(q.limitOffset);
+        let flags = u32::from(q.hasAggs)
+            | (u32::from(q.hasWindowFuncs) << 1)
+            | (u32::from(q.hasTargetSRFs) << 2)
+            | (u32::from(q.hasDistinctOn) << 3)
+            | (u32::from(!q.groupClause.is_null()) << 4)
+            | (u32::from(!q.groupingSets.is_null()) << 5)
+            | (u32::from(!q.distinctClause.is_null()) << 6)
+            | (u32::from(!q.setOperations.is_null()) << 7)
+            | (u32::from(!q.rowMarks.is_null()) << 8)
+            | (q.limitOption.0 << 16);
+        [u64::from(q.commandType.0), u64::from(flags), u64_ptr(q.targetList), u64_ptr(q.sortClause), u64_ptr(q.distinctClause), u64_ptr(q.windowClause), u64_ptr(q.limitCount), u64_ptr(q.limitOffset)]
     };
-    pub sift_plan_read_grouping(p: *const HostPlannerInfo, r: *mut u64) -> () => {
+    pub sift_plan_read_grouping(p: *const HostPlannerInfo) -> [u64; 8] => {
         let v = &*p.cast::<PlannerInfo>();
-        *r.add(0) = u64_ptr(v.processed_groupClause);
-        *r.add(1) = u64_ptr(v.processed_tlist);
-        *r.add(2) = u64_ptr((*v.parse).groupClause);
+        [u64_ptr(v.processed_groupClause), u64_ptr(v.processed_tlist), u64_ptr((*v.parse).groupClause), 0, 0, 0, 0, 0]
     };
-    pub sift_plan_read_unwrap(p: *const PgNode, r: *mut u64) -> () => {
+    pub sift_plan_read_unwrap(p: *const PgNode) -> [u64; 8] => {
         let tag = (*p.cast::<Node>()).type_;
-        *r.add(0) = if tag == NodeTag::T_RelabelType { u64_ptr((*p.cast::<RelabelType>()).arg) }
+        let arg = if tag == NodeTag::T_RelabelType { u64_ptr((*p.cast::<RelabelType>()).arg) }
             else if tag == NodeTag::T_PlaceHolderVar { u64_ptr((*p.cast::<PlaceHolderVar>()).phexpr) }
             else if tag == NodeTag::T_CoerceViaIO { u64_ptr((*p.cast::<CoerceViaIO>()).arg) }
             else if tag == NodeTag::T_CaseWhen { u64_ptr((*p.cast::<CaseWhen>()).result) }
             else if tag == NodeTag::T_RangeTblFunction { u64_ptr((*p.cast::<RangeTblFunction>()).funcexpr) }
             else { 0 };
-        *r.add(1) = if tag == NodeTag::T_RelabelType { u64::from((*p.cast::<RelabelType>()).resulttype) } else { 0 };
+        let rtype = if tag == NodeTag::T_RelabelType { u64::from((*p.cast::<RelabelType>()).resulttype) } else { 0 };
+        [arg, rtype, 0, 0, 0, 0, 0, 0]
     };
-    pub sift_plan_param(params: *mut ParamListInfoData, id: c_int, r: *mut u64) -> () => {
+    pub sift_plan_param(params: *mut ParamListInfoData, id: c_int, r: &mut [u64; 8]) -> () => {
         let mut work = MaybeUninit::<ParamExternData>::zeroed();
         let prm = if let Some(fetch) = (*params).paramFetch {
-            fetch(params, id, false, work.as_mut_ptr())
+            &*fetch(params, id, false, work.as_mut_ptr())
         } else {
-            (*params).params.as_ptr().add((id - 1) as usize)
+            &(*params).params.as_slice((*params).numParams.max(0) as usize)[(id - 1) as usize]
         };
-        *r.add(0) = (*prm).value as u64;
-        *r.add(1) = u64::from((*prm).isnull);
-        *r.add(2) = u64::from((*prm).ptype);
+        r[0] = prm.value as u64;
+        r[1] = u64::from(prm.isnull);
+        r[2] = u64::from(prm.ptype);
     };
-    pub sift_plan_rte(root: *mut HostPlannerInfo, estate: *mut PgExecutorState, index: u32, att: c_int, r: *mut u64) -> () => {
+    pub sift_plan_rte(root: *mut HostPlannerInfo, estate: *mut PgExecutorState, index: u32, att: c_int, r: &mut [u64; 8]) -> () => {
         let rte = if !root.is_null() {
-            *(*root.cast::<PlannerInfo>()).simple_rte_array.add(index as usize)
+            let pi = &*root.cast::<PlannerInfo>();
+            opt_slice(pi.simple_rte_array, pi.simple_rel_array_size.max(0) as usize)[index as usize]
         } else {
             let es = &*estate.cast::<EState>();
-            (*(*es.es_range_table).elements.add((index - 1) as usize)).ptr_value.cast::<RangeTblEntry>()
+            list_nth::<RangeTblEntry>(es.es_range_table.cast(), (index - 1) as usize).unwrap_or(ptr::null_mut())
         };
-        *r.add(0) = u64::from((*rte).relid);
-        *r.add(1) = u64::from((*rte).rtekind.0);
-        *r.add(2) = if !(*rte).eref.is_null() { u64_ptr((*(*rte).eref).aliasname) } else { 0 };
-        *r.add(3) = if att > 0 { u64_ptr(get_rte_attribute_name(rte, att as AttrNumber)) } else { 0 };
-        *r.add(4) = if att > 0 && !(*rte).eref.is_null() {
-            let cols = (*(*rte).eref).colnames;
-            if !cols.is_null() && att <= (*cols).length {
-                let s = (*(*cols).elements.add((att - 1) as usize)).ptr_value.cast::<String>();
-                u64_ptr((*s).sval)
-            } else { 0 }
+        r[0] = u64::from((*rte).relid);
+        r[1] = u64::from((*rte).rtekind.0);
+        r[2] = if !(*rte).eref.is_null() { u64_ptr((*(*rte).eref).aliasname) } else { 0 };
+        r[3] = if att > 0 { u64_ptr(get_rte_attribute_name(rte, att as AttrNumber)) } else { 0 };
+        r[4] = if att > 0 && !(*rte).eref.is_null() {
+            list_nth::<String>((*(*rte).eref).colnames.cast(), (att - 1) as usize)
+                .map_or(0, |s| u64_ptr((*s).sval))
         } else { 0 };
-        *r.add(5) = u64_ptr((*rte).functions);
+        r[5] = u64_ptr((*rte).functions);
     };
-    pub sift_plan_distinct(root: *mut HostPlannerInfo, expr: *mut PgNode, r: *mut u64) -> () => {
+    pub sift_plan_distinct(root: *mut HostPlannerInfo, expr: *mut PgNode, r: &mut [u64; 8]) -> () => {
         let mut vd = MaybeUninit::<VariableStatData>::zeroed();
         let mut isdef = false;
         examine_variable(root.cast(), expr.cast(), 0, vd.as_mut_ptr());
-        *r.add(1) = get_variable_numdistinct(vd.as_mut_ptr(), &raw mut isdef).to_bits();
+        r[1] = get_variable_numdistinct(vd.as_mut_ptr(), &raw mut isdef).to_bits();
         release_variable_stats(&*vd.as_ptr());
-        *r.add(0) = u64::from(isdef);
+        r[0] = u64::from(isdef);
     };
     pub sift_plan_qual_cost(expr: *mut PgNode, root: *mut HostPlannerInfo) -> f64 => {
         let mut cost = QualCost { startup: 0.0, per_tuple: 0.0 };
@@ -294,10 +232,11 @@ sift_pg_base::pg_plain_fns! {
     pub sift_plan_width(root: *const HostPlannerInfo, relid: u32, att: i16, width: i32) -> i32 => {
         let r = &*root.cast::<PlannerInfo>();
         let rel = if !r.simple_rel_array.is_null() && relid > 0 && (relid as c_int) < r.simple_rel_array_size {
-            *r.simple_rel_array.add(relid as usize)
+            opt_slice(r.simple_rel_array, r.simple_rel_array_size.max(0) as usize)[relid as usize]
         } else { ptr::null_mut() };
         if !rel.is_null() && !(*rel).attr_widths.is_null() && att >= (*rel).min_attr && att <= (*rel).max_attr {
-            let w = *(*rel).attr_widths.add((att - (*rel).min_attr) as usize);
+            let n = (i32::from((*rel).max_attr) - i32::from((*rel).min_attr) + 1).max(0) as usize;
+            let w = opt_slice((*rel).attr_widths, n)[(att - (*rel).min_attr) as usize];
             if w > 0 { return width.max(w); }
         }
         width
@@ -338,17 +277,17 @@ sift_pg_base::pg_plain_fns! {
         (*copy).args = lappend(lappend(ptr::null_mut(), v.cast()), copyObjectImpl(rhs.cast()));
         copy.cast()
     };
-    pub sift_plan_eval(state: *mut ExprState, ctx: *mut PgExprContext, r: *mut u64) -> () => {
+    pub sift_plan_eval(state: *mut ExprState, ctx: *mut PgExprContext, r: &mut [u64; 8]) -> () => {
         let mut isnull = false;
-        *r.add(0) = ExecEvalExprSwitchContext(state, ctx.cast(), &raw mut isnull) as u64;
-        *r.add(1) = u64::from(isnull);
+        r[0] = ExecEvalExprSwitchContext(state, ctx.cast(), &raw mut isnull) as u64;
+        r[1] = u64::from(isnull);
     };
     pub sift_plan_reset(ctx: *mut PgExprContext) -> () => { ResetExprContext(ctx.cast()); };
     pub sift_plan_row(node: *mut PgNode, place: *mut RawVoid, arg: *mut RawVoid) -> *mut PgNode => {
         let mut ctx = PwtRowMutCtx { place_fn: fn_from_ptr(place.cast()), ctx: arg };
         pwt_row_var_mut(node.cast(), (&raw mut ctx).cast()).cast()
     };
-    pub sift_plan_source_cost(root: *mut HostPlannerInfo, rel: *const HostRelOptInfo, exprs: *mut PgList, source: *const SiftAggRelSource, r: *mut u64) -> () => {
+    pub sift_plan_source_cost(root: *mut HostPlannerInfo, rel: *const HostRelOptInfo, exprs: *mut PgList, source: *const SiftAggRelSource, r: &mut [u64; 8]) -> () => {
         let mut target = MaybeUninit::<PathTarget>::zeroed();
         (*target.as_mut_ptr()).type_ = NodeTag::T_PathTarget;
         (*target.as_mut_ptr()).exprs = exprs.cast();
@@ -356,15 +295,15 @@ sift_pg_base::pg_plain_fns! {
         scan.reltarget = target.as_mut_ptr();
         let (mut open, mut total) = (0.0, 0.0);
         crate::host::sift_agg_source_scan_price(root, (&raw mut scan).cast(), source.cast(), 0, &raw mut open, &raw mut total);
-        *r.add(0) = open.to_bits();
-        *r.add(1) = total.to_bits();
+        r[0] = open.to_bits();
+        r[1] = total.to_bits();
     };
-    pub sift_plan_sort_cost(root: *mut HostPlannerInfo, cost: f64, rows: f64, width: c_int, memory: c_int, limit: f64, r: *mut u64) -> () => {
+    pub sift_plan_sort_cost(root: *mut HostPlannerInfo, cost: f64, rows: f64, width: c_int, memory: c_int, limit: f64, r: &mut [u64; 8]) -> () => {
         let mut sort = MaybeUninit::<Path>::zeroed();
         (*sort.as_mut_ptr()).type_ = NodeTag::T_Path;
         cost_sort_compat(sort.as_mut_ptr(), root.cast(), cost, rows, width, 0.0, memory, limit);
-        *r.add(0) = (*sort.as_ptr()).startup_cost.to_bits();
-        *r.add(1) = (*sort.as_ptr()).total_cost.to_bits();
+        r[0] = (*sort.as_ptr()).startup_cost.to_bits();
+        r[1] = (*sort.as_ptr()).total_cost.to_bits();
     };
 }
 
@@ -375,8 +314,8 @@ sift_pg_base::sys::c_pg_callbacks! {
             if prm.paramkind.0 as c_int == PARAM_EXEC {
                 let plans = (*root.cast::<PlannerInfo>()).init_plans;
                 if !plans.is_null() {
-                    for i in 0..((*plans).length.max(0) as usize) {
-                        let sp = (*(*plans).elements.add(i)).ptr_value.cast::<SubPlan>();
+                    for cell in opt_slice((*plans).elements, (*plans).length.max(0) as usize) {
+                        let sp = cell.ptr_value.cast::<SubPlan>();
                         if !sp.is_null() && list_member_int((*sp).setParam, prm.paramid) {
                             return copyObjectImpl(sp.cast()).cast();
                         }

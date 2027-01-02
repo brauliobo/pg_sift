@@ -52,39 +52,37 @@ use crate::par::shared::ParCoord;
 use sift_host::SiftError;
 use sift_shm::morsel::Morsel;
 #[inline]
-unsafe fn sift_rec_merge(m: *mut CRecMerge, rec: *const u8) {
-    unsafe { crate::vexpr::host::sift_rec_merge(m.cast(), rec) }
-}
-#[inline]
 fn wide_hash(buf: &[u8; 24], nulls: u64) -> u64 {
     hash_bytes(buf) ^ nulls.wrapping_mul(0xBF58_476D_1CE4_E5B9)
 }
 #[inline]
+fn slot_cmsm_read(s: &CSiftAggSlot64) -> [i64; 4] {
+    let r = &s.agg_raw;
+    [
+        i64::from_ne_bytes(r[0..8].try_into().unwrap()),
+        i64::from_ne_bytes(r[8..16].try_into().unwrap()),
+        i64::from_ne_bytes(r[16..24].try_into().unwrap()),
+        i64::from_ne_bytes(r[24..32].try_into().unwrap()),
+    ]
+}
+#[inline]
+fn slot_cmsm_write(s: &mut CSiftAggSlot64, v: [i64; 4]) {
+    s.agg_raw[0..8].copy_from_slice(&v[0].to_ne_bytes());
+    s.agg_raw[8..16].copy_from_slice(&v[1].to_ne_bytes());
+    s.agg_raw[16..24].copy_from_slice(&v[2].to_ne_bytes());
+    s.agg_raw[24..32].copy_from_slice(&v[3].to_ne_bytes());
+}
+#[inline]
 fn slot_cmsm_init(s: &mut CSiftAggSlot64) {
-    unsafe {
-        let p = s.agg_raw.as_mut_ptr().cast::<i64>();
-        *p = 0;
-        *p.add(1) = 0;
-        *p.add(2) = i64::MAX;
-        *p.add(3) = i64::MIN;
-    }
+    slot_cmsm_write(s, [0, 0, i64::MAX, i64::MIN]);
 }
 #[inline]
 fn slot_cmsm_add(s: &mut CSiftAggSlot64, v: i64) {
-    unsafe {
-        let p = s.agg_raw.as_mut_ptr().cast::<i64>();
-        *p = (*p).wrapping_add(1);
-        *p.add(1) = (*p.add(1)).wrapping_add(v);
-        if v < *p.add(2) {
-            *p.add(2) = v;
-        }
-        if v > *p.add(3) {
-            *p.add(3) = v;
-        }
-    }
+    let [cnt, sum, mn, mx] = slot_cmsm_read(s);
+    slot_cmsm_write(s, [cnt.wrapping_add(1), sum.wrapping_add(v), mn.min(v), mx.max(v)]);
 }
 unsafe extern "C" fn radix_shape_init(_sh: *const CSiftRadixShape, s: *mut CSiftAggSlot64, _ext: *mut u8) {
-    unsafe { slot_cmsm_init(&mut *(s)) };
+    unsafe { slot_cmsm_init(&mut *s) };
 }
 unsafe extern "C" fn radix_shape_merge(
     _sh: *const CSiftRadixShape,
@@ -94,16 +92,9 @@ unsafe extern "C" fn radix_shape_merge(
     src_ext: *const u8,
 ) {
     unsafe {
-        let dp = (*dst).agg_raw.as_mut_ptr().cast::<i64>();
-        let sp = (*src).agg_raw.as_ptr().cast::<i64>();
-        *dp = (*dp).wrapping_add(*sp);
-        *dp.add(1) = (*dp.add(1)).wrapping_add(*sp.add(1));
-        if *sp.add(2) < *dp.add(2) {
-            *dp.add(2) = *sp.add(2);
-        }
-        if *sp.add(3) > *dp.add(3) {
-            *dp.add(3) = *sp.add(3);
-        }
+        let [dc, ds, dmin, dmax] = slot_cmsm_read(&*dst);
+        let [sc, ss, smin, smax] = slot_cmsm_read(&*src);
+        slot_cmsm_write(&mut *dst, [dc.wrapping_add(sc), ds.wrapping_add(ss), dmin.min(smin), dmax.max(smax)]);
         let de = &mut *dst_ext.cast::<RadixExt>();
         let se = &*src_ext.cast::<RadixExt>();
         let a = ((de.sum.sum.hi as u64 as u128) << 64) | u128::from(de.sum.sum.lo);
@@ -169,7 +160,7 @@ fn radix_scan_morsels(c: ParCoord<'_>, sh: &CSiftRadixShape, p: &RadixParams) {
         sift_radix_local_finish(l_ptr);
     }
 }
-unsafe fn radix_merge_parts(
+fn radix_merge_parts(
     c: ParCoord<'_>,
     sh: &CSiftRadixShape,
     p: &RadixParams,
@@ -185,7 +176,7 @@ unsafe fn radix_merge_parts(
                 while !rem.is_empty() {
                     let rec = rem.as_ptr();
                     let rlen = ptr::read_unaligned(rec.cast::<u32>());
-                    sift_rec_merge((&raw mut m).cast(), rec);
+                    crate::vexpr::host::sift_rec_merge((&raw mut m).cast(), rec);
                     let step = (rlen.max(4) as usize).min(rem.len());
                     rem = &rem[step..];
                 }
@@ -211,27 +202,20 @@ unsafe fn radix_merge_parts(
                         continue;
                     };
                     let (id, key_ok) = if p.mode == MODE_WIDE {
-                        {
-                            let ref_ptr = crate::abi::pg_leaves::u64_p::<u8>(s.key[0]).cast_const();
-                            let klen = ptr::read_unaligned(ref_ptr.cast::<u32>());
-                            let kbytes = ref_ptr.add(4);
-                            let id = ptr::read_unaligned(kbytes.cast::<u64>());
-                            let (kb, nulls) = radix_test_wide_key(id);
-                            let ok = klen == 24
-                                && crate::guard::opt_slice(kbytes, 24) == kb
-                                && s.key[1] == nulls
-                                && s.hash64 == wide_hash(&kb, nulls);
-                            (id, ok)
-                        }
+                        let ref_ptr = crate::abi::pg_leaves::u64_p::<u8>(s.key[0]).cast_const();
+                        let klen_b = crate::guard::opt_slice(ref_ptr, 4);
+                        let klen = u32::from_ne_bytes(klen_b.try_into().unwrap());
+                        let kbytes = if klen == 24 { &crate::guard::opt_slice(ref_ptr, 28)[4..28] } else { &[] };
+                        let id = if klen == 24 { u64::from_ne_bytes(kbytes[..8].try_into().unwrap()) } else { 0 };
+                        let (kb, nulls) = radix_test_wide_key(id);
+                        let ok = klen == 24 && kbytes == kb && s.key[1] == nulls && s.hash64 == wide_hash(&kb, nulls);
+                        (id, ok)
                     } else {
                         let id = s.key[0];
                         let ok = s.key[1] == id.wrapping_mul(7).wrapping_add(1) && s.hash64 == hash1(id);
                         (id, ok)
                     };
-                    let agg = {
-                        let ptr: *const i64 = s.agg_raw.as_ptr().cast();
-                        crate::guard::opt_slice(ptr, 4)
-                    };
+                    let agg = slot_cmsm_read(s);
                     let dist = if p.mode == MODE_DISTINCT && !e.dist.is_null() {
                         (*e.dist.cast::<DistSet>()).count()
                     } else {

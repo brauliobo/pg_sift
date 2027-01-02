@@ -36,16 +36,17 @@ fn tid_from_u64(address: u64) -> pg::ItemPointerData {
 }
 
 #[inline]
-unsafe fn varlena_unpack(v: *const pg::varlena) -> (*const u8, usize) {
+fn varlena_unpack(v: &pg::varlena) -> &[u8] {
+    let ptr = core::ptr::from_ref(v).cast::<u8>();
     unsafe {
-        let b0 = *v.cast::<u8>();
+        let b0 = *ptr;
         if (b0 & 0x01) != 0 {
             let total = usize::from(b0 >> 1);
-            (v.cast::<u8>().add(1), total.saturating_sub(1))
+            opt_slice(ptr, total).get(1..).unwrap_or(&[])
         } else {
-            let hdr = v.cast::<u32>().read_unaligned();
-            let total = (hdr >> 2) as usize;
-            (v.cast::<u8>().add(4), total.saturating_sub(4))
+            let hdr = opt_slice(ptr, 4);
+            let total = (u32::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) >> 2) as usize;
+            opt_slice(ptr, total).get(4..).unwrap_or(&[])
         }
     }
 }
@@ -92,28 +93,34 @@ pub const fn sift_pwt_usage_size() -> usize {
 pub fn sift_pwt_end(usage: *mut PwtScopeUsage) {
     unsafe {
         let idx = ParallelWorkerNumber as usize;
-        let u = usage.cast::<CPwtScopeUsage>().add(idx);
-        pg::InstrEndParallelQuery(&raw mut (*u).buffer, &raw mut (*u).wal);
+        let u = &mut opt_slice_mut(usage.cast::<CPwtScopeUsage>(), idx + 1)[idx];
+        pg::InstrEndParallelQuery(&raw mut u.buffer, &raw mut u.wal);
     }
 }
 
 pub fn sift_pwt_accum(usage: *mut PwtScopeUsage, worker: usize) {
     unsafe {
-        let u = usage.cast::<CPwtScopeUsage>().add(worker);
-        pg::InstrAccumParallelQuery(&raw mut (*u).buffer, &raw mut (*u).wal);
+        let u = &mut opt_slice_mut(usage.cast::<CPwtScopeUsage>(), worker + 1)[worker];
+        pg::InstrAccumParallelQuery(&raw mut u.buffer, &raw mut u.wal);
     }
 }
 
-pub fn sift_pwt_type(oid: u32, flags: c_int, info: *mut FmgrInfo, ctx: *mut HostMemCtx, equality: bool, r: *mut u64) {
+pub fn sift_pwt_type(
+    oid: u32,
+    flags: c_int,
+    info: *mut FmgrInfo,
+    ctx: *mut HostMemCtx,
+    equality: bool,
+    r: &mut [u64; 8],
+) {
     unsafe {
         let te = pg::lookup_type_cache(oid, flags);
-        let out = opt_slice_mut(r, 6);
-        out[0] = u64::from((*te).cmp_proc);
-        out[1] = u64::from((*te).eq_opr);
-        out[2] = u64::from((*te).lt_opr);
-        out[3] = u64::from((*te).gt_opr);
-        out[4] = (&raw const (*te).cmp_proc_finfo) as usize as u64;
-        out[5] = (&raw const (*te).hash_proc_finfo) as usize as u64;
+        r[0] = u64::from((*te).cmp_proc);
+        r[1] = u64::from((*te).eq_opr);
+        r[2] = u64::from((*te).lt_opr);
+        r[3] = u64::from((*te).gt_opr);
+        r[4] = (&raw const (*te).cmp_proc_finfo) as usize as u64;
+        r[5] = (&raw const (*te).hash_proc_finfo) as usize as u64;
         if !info.is_null() {
             let src = if equality { &raw mut (*te).eq_opr_finfo } else { &raw mut (*te).cmp_proc_finfo };
             pg::fmgr_info_copy(info, src, ctx.cast());
@@ -125,21 +132,21 @@ pub fn sift_pwt_bytes(data: *const u8, len: usize) -> u64 {
     unsafe {
         let total = 4 + len;
         let b = pg::palloc(total).cast::<u8>();
-        opt_slice_mut(b, 4).copy_from_slice(&((total as u32) << 2).to_ne_bytes());
+        let out = opt_slice_mut(b, total);
+        out[..4].copy_from_slice(&((total as u32) << 2).to_ne_bytes());
         if len > 0 && !data.is_null() {
-            opt_slice_mut(b.add(4), len).copy_from_slice(opt_slice(data, len));
+            out[4..].copy_from_slice(opt_slice(data, len));
         }
         b as usize as u64
     }
 }
 
-pub fn sift_pwt_unpack(value: u64, r: *mut u64) {
+pub fn sift_pwt_unpack(value: u64, r: &mut [u64; 8]) {
     unsafe {
         let b = pg::pg_detoast_datum_packed(value as usize as *mut pg::varlena);
-        let (ptr, len) = varlena_unpack(b);
-        let out = opt_slice_mut(r, 2);
-        out[0] = ptr as usize as u64;
-        out[1] = len as u64;
+        let payload = varlena_unpack(&*b);
+        r[0] = payload.as_ptr() as usize as u64;
+        r[1] = payload.len() as u64;
     }
 }
 
@@ -195,20 +202,21 @@ pub fn sift_pwt_buffer_fetch(
             *current = block;
         }
         pg::LockBuffer(*buffer, pg::BufferLockMode::BUFFER_LOCK_SHARE);
-        let page = pg::BufferGetPage(*buffer).cast::<u8>();
-        let pd_lower = usize::from((*page.cast::<pg::PageHeaderData>()).pd_lower);
+        let page = opt_slice_mut(pg::BufferGetPage(*buffer).cast::<u8>(), sift_abi::pg::BLCKSZ);
+        let pd_lower = usize::from((*page.as_ptr().cast::<pg::PageHeaderData>()).pd_lower);
         let hdr_sz = size_of::<pg::PageHeaderData>();
         let max_off = if pd_lower <= hdr_sz { 0 } else { ((pd_lower - hdr_sz) / size_of::<pg::ItemIdData>()) as u16 };
         if off >= 1 && off <= max_off {
+            let item_off = hdr_sz + usize::from(off - 1) * size_of::<pg::ItemIdData>();
             let item_bits =
-                page.add(hdr_sz + usize::from(off - 1) * size_of::<pg::ItemIdData>()).cast::<u32>().read_unaligned();
+                u32::from_ne_bytes([page[item_off], page[item_off + 1], page[item_off + 2], page[item_off + 3]]);
             let lp_off = (item_bits & 0x7FFF) as usize;
             let lp_flags = (item_bits >> 15) & 0x3;
             let lp_len = item_bits >> 17;
             if lp_flags == 1 {
                 (*tuple).t_self = tid;
                 (*tuple).t_tableOid = (*heap.cast::<pg::RelationData>()).rd_id;
-                (*tuple).t_data = page.add(lp_off).cast();
+                (*tuple).t_data = page[lp_off..].as_mut_ptr().cast();
                 (*tuple).t_len = lp_len;
                 visible = pg::HeapTupleSatisfiesVisibility(tuple, snap.cast(), *buffer);
             }
@@ -221,17 +229,14 @@ pub fn sift_pwt_buffer_fetch(
     }
 }
 
-pub fn sift_pwt_statistic(relid: u32, att: c_int, r: *mut u64) {
+pub fn sift_pwt_statistic(relid: u32, att: c_int, r: &mut [u64; 8]) {
     unsafe {
         let tup =
             pg::SearchSysCache3(pg::SysCacheIdentifier::STATRELATTINH, relid as usize, (att as i16) as u16 as usize, 0);
-        let out = opt_slice_mut(r, 2);
-        out[0] = u64::from(!tup.is_null());
+        r[0] = u64::from(!tup.is_null());
         if !tup.is_null() {
-            let data = (*tup).t_data;
-            let form = data.cast::<u8>().add(usize::from((*data).t_hoff)).cast::<pg::FormData_pg_statistic>();
-            let nd = f64::from((*form).stadistinct);
-            out[1] = nd.to_bits();
+            let form = pg::GETSTRUCT::<pg::FormData_pg_statistic>(tup);
+            r[1] = f64::from((*form).stadistinct).to_bits();
             pg::ReleaseSysCache(tup);
         }
     }
@@ -242,10 +247,10 @@ pub fn sift_pwt_index_att(indexid: u32, att: c_int) -> c_int {
         let tup = pg::SearchSysCache1(pg::SysCacheIdentifier::INDEXRELID, indexid as usize);
         let mut result = 0;
         if !tup.is_null() {
-            let data = (*tup).t_data;
-            let form = data.cast::<u8>().add(usize::from((*data).t_hoff)).cast::<pg::FormData_pg_index>();
+            let form = pg::GETSTRUCT::<pg::FormData_pg_index>(tup);
             if att >= 1 && att <= c_int::from((*form).indnatts) {
-                result = c_int::from(*(*form).indkey.values.as_ptr().add((att - 1) as usize));
+                let vals = opt_slice((*form).indkey.values.as_ptr(), (*form).indnatts.max(0) as usize);
+                result = c_int::from(vals[(att - 1) as usize]);
             }
             pg::ReleaseSysCache(tup);
         }
@@ -266,8 +271,7 @@ pub fn sift_pwt_combinable(agg: *mut Aggref) -> bool {
             );
             return false;
         }
-        let data = (*tup).t_data;
-        let form = data.cast::<u8>().add(usize::from((*data).t_hoff)).cast::<pg::FormData_pg_aggregate>();
+        let form = pg::GETSTRUCT::<pg::FormData_pg_aggregate>(tup);
         let mut args = [0u32; FUNC_MAX_ARGS];
         let nargs = pg::get_aggregate_argtypes(agg, args.as_mut_ptr());
         let trans = pg::resolve_aggregate_transtype(aggfnoid, (*form).aggtranstype, args.as_mut_ptr(), nargs);
@@ -290,25 +294,25 @@ pub fn sift_pwt_search(key: *mut ScanKeyData, att: c_int, array: *mut ArrayType)
     }
 }
 
-pub fn sift_pwt_key_read(keys: *mut IndexRuntimeKeyInfo, idx: c_int, r: *mut u64) {
+pub fn sift_pwt_key_read(keys: &[IndexRuntimeKeyInfo], idx: usize, r: &mut [u64; 8]) {
     unsafe {
-        let info = &*keys.add(idx as usize);
+        let info = &keys[idx];
         let key = &*info.scan_key;
         let mut len: i16 = 0;
         let mut byval = false;
         let typid = pg::exprType((*info.key_expr).expr.cast());
         pg::get_typlenbyval(typid, &raw mut len, &raw mut byval);
-        let out = opt_slice_mut(r, 4);
-        out[0] = key.sk_argument as u64;
-        out[1] = u64::from((key.sk_flags & SK_ISNULL) != 0);
-        out[2] = u64::from(byval);
-        out[3] = i64::from(len) as u64;
+        r[0] = key.sk_argument as u64;
+        r[1] = u64::from((key.sk_flags & SK_ISNULL) != 0);
+        r[2] = u64::from(byval);
+        r[3] = i64::from(len) as u64;
     }
 }
 
 pub fn sift_pwt_key_set(keys: *mut IndexRuntimeKeyInfo, idx: c_int, value: u64, isnull: bool) {
     unsafe {
-        let key = &mut *(*keys.add(idx as usize)).scan_key;
+        let i = idx as usize;
+        let key = &mut *opt_slice_mut(keys, i + 1)[i].scan_key;
         key.sk_argument = value as usize;
         if isnull {
             key.sk_flags |= SK_ISNULL;

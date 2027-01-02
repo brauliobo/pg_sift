@@ -234,27 +234,27 @@ pub fn pwt_type(
 ) -> Result<[u64; 8], SiftError> {
     let info = info.map_or(ptr::null_mut(), |f| f as *mut pg::pg::FmgrInfo);
     let ctx = ctx.map_or(ptr::null_mut(), |c| c.as_ptr());
-    read_fields(|out| sift_pwt_type(oid, flags, info, ctx, equality, out.as_mut_ptr()))
+    read_fields(|out| sift_pwt_type(oid, flags, info, ctx, equality, out))
 }
 #[inline]
 pub fn pwt_unpack(value: u64) -> Result<[u64; 8], SiftError> {
-    read_fields(|out| sift_pwt_unpack(value, out.as_mut_ptr()))
+    read_fields(|out| sift_pwt_unpack(value, out))
 }
 #[inline]
 pub fn pwt_statistic(relid: u32, att: c_int) -> Result<[u64; 8], SiftError> {
-    read_fields(|out| sift_pwt_statistic(relid, att, out.as_mut_ptr()))
+    read_fields(|out| sift_pwt_statistic(relid, att, out))
 }
 #[inline]
 pub fn pwt_key_read(keys: &[pg::pg::IndexRuntimeKeyInfo], idx: usize) -> Result<[u64; 8], SiftError> {
     if idx >= keys.len() {
         return Err(SiftError::invariant("runtime key index out of bounds"));
     }
-    read_fields(|out| sift_pwt_key_read(keys.as_ptr().cast_mut(), idx as c_int, out.as_mut_ptr()))
+    read_fields(|out| sift_pwt_key_read(keys, idx, out))
 }
 #[inline]
 pub fn plan_param(params: Option<&pg::pg::ParamListInfoData>, id: c_int) -> Result<[u64; 8], SiftError> {
     let params = params.map_or(ptr::null_mut(), |p| (p as *const pg::pg::ParamListInfoData).cast_mut());
-    read_fields(|out| unsafe { sift_plan_param(params, id, out.as_mut_ptr()) })
+    read_fields(|out| unsafe { sift_plan_param(params, id, out) })
 }
 #[inline]
 pub fn plan_rte(
@@ -265,15 +265,15 @@ pub fn plan_rte(
 ) -> Result<[u64; 8], SiftError> {
     let root = root.map_or(ptr::null_mut(), |r| r.as_ptr());
     let estate = estate.map_or(ptr::null_mut(), |e| e.as_ptr());
-    read_fields(|out| unsafe { sift_plan_rte(root, estate, index, att, out.as_mut_ptr()) })
+    read_fields(|out| unsafe { sift_plan_rte(root, estate, index, att, out) })
 }
 #[inline]
 pub fn plan_distinct(root: &HostPlannerInfo, expr: &PgNode) -> Result<[u64; 8], SiftError> {
-    read_fields(|out| unsafe { sift_plan_distinct(root.as_ptr(), expr.as_ptr(), out.as_mut_ptr()) })
+    read_fields(|out| unsafe { sift_plan_distinct(root.as_ptr(), expr.as_ptr(), out) })
 }
 #[inline]
 pub fn plan_eval(state: &mut pg::pg::ExprState, ctx: &PgExprContext) -> Result<[u64; 8], SiftError> {
-    read_fields(|out| unsafe { sift_plan_eval(state as *mut pg::pg::ExprState, ctx.as_ptr(), out.as_mut_ptr()) })
+    read_fields(|out| unsafe { sift_plan_eval(state as *mut pg::pg::ExprState, ctx.as_ptr(), out) })
 }
 #[inline]
 pub fn plan_source_cost(
@@ -283,7 +283,7 @@ pub fn plan_source_cost(
     source: &SiftAggRelSource,
 ) -> Result<[u64; 8], SiftError> {
     let exprs = exprs.map_or(ptr::null_mut(), |l| l.as_ptr());
-    read_fields(|out| unsafe { sift_plan_source_cost(root.as_ptr(), rel.as_ptr(), exprs, source, out.as_mut_ptr()) })
+    read_fields(|out| unsafe { sift_plan_source_cost(root.as_ptr(), rel.as_ptr(), exprs, source, out) })
 }
 #[inline]
 pub fn plan_sort_cost(
@@ -294,7 +294,7 @@ pub fn plan_sort_cost(
     memory: c_int,
     limit: f64,
 ) -> Result<[u64; 8], SiftError> {
-    read_fields(|out| unsafe { sift_plan_sort_cost(root.as_ptr(), cost, rows, width, memory, limit, out.as_mut_ptr()) })
+    read_fields(|out| unsafe { sift_plan_sort_cost(root.as_ptr(), cost, rows, width, memory, limit, out) })
 }
 #[inline]
 pub fn elog_str(level: i32, msg: &str) -> Result<(), SiftError> {
@@ -347,10 +347,8 @@ pub mod node_fields {
         ($($name:ident: $ty:ident => $read:ident,)*) => {$(
             #[inline]
             pub fn $name(node: PgRef<'_, pg::$ty>) -> [u64; 8] {
-                let mut fields = [0; 8];
-                // SAFETY: each reader takes its declared node type and writes at most eight words.
-                unsafe { super::$read(node.as_ptr().cast(), fields.as_mut_ptr()) };
-                fields
+                // SAFETY: each reader takes its declared node type and returns its eight-word field array.
+                unsafe { super::$read(node.as_ptr().cast()) }
             }
         )*};
     }

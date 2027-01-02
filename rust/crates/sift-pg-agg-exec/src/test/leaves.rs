@@ -61,7 +61,8 @@ pub(super) fn check_arg(fcinfo: &HostCallInfo, idx: i32) -> (u64, bool, i32) {
         if idx < 0 || idx >= count {
             return (0, true, count);
         }
-        let arg = &*(&raw const fc.args).cast::<pg_sys::NullableDatum>().add(idx as usize);
+        let arg = &sift_pg_base::guard::opt_slice((&raw const fc.args).cast::<pg_sys::NullableDatum>(), count as usize)
+            [idx as usize];
         if arg.isnull { (0, true, count) } else { (arg.value as u64, false, count) }
     }
 }
