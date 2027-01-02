@@ -199,18 +199,12 @@ pub fn sift_rs_f2_pull_prune_pred_all(prr: &CSiftF2PullPrune, g: u32, k: c_int) 
         };
         let cols = schema_of(index)?.cols_ptr();
         let nrows = u32::from(gd.nrows);
-        let pset = (prr.psets.cast::<u8>().add((k as usize) * SIFT_PRED_SET_SIZE)).cast();
+        let pset = (prr.psets.cast::<u8>().add((k as usize) * SIFT_PRED_SET_SIZE))
+            .cast::<sift_abi::handles::SiftPredSet>()
+            .as_mut();
         let exc = prr.has_exc(g, pr_ref.col, pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
         let mut verdict: c_int = 0;
-        sift_f2d_zone_verdict_try(
-            cols.add(pr_ref.col as usize).cast(),
-            ptr::from_ref(pr_ref),
-            ptr::from_ref(zone),
-            nrows,
-            exc,
-            pset,
-            &mut verdict,
-        )?;
+        sift_f2d_zone_verdict_try(&*cols.add(pr_ref.col as usize), pr_ref, zone, nrows, exc, pset, &mut verdict)?;
         Ok(verdict == Z_ALL)
     }
 }

@@ -343,11 +343,11 @@ pub fn sift_f2d_pack_prefix(
     }
 }
 pub use crate::f2::storage::root::entry::sift_rs_f2_key_trusted_gen as sift_f2d_key_trusted_gen_try;
-pub unsafe fn sift_f2d_row_key_prefix_next(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    cells: *const c_void,
-    lo_out: *mut u8,
-    hi_out: *mut u8,
+pub fn sift_f2d_row_key_prefix_next(
+    spec: &crate::abi::sift_types::CSiftPartSpec,
+    cells: &[crate::abi::sift_types::CSiftCell],
+    lo_out: &mut [u8],
+    hi_out: &mut [u8],
     has_hi_out: &mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -355,25 +355,18 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
         use sift_pg_core::sys::root::range::{SiftBound, sift_bound_pack, sift_bound_prefix_next, sift_bound_unpack};
         *ok_out = false;
         *has_hi_out = false;
-        let spec = &*spec.cast::<crate::abi::sift_types::CSiftPartSpec>();
-        sift_pg_base::guard::write_slice(
-            lo_out,
-            &crate::storage::l0::rowbuf::pack_row_key(
-                spec,
-                sift_pg_base::guard::opt_slice(cells.cast(), spec.ncols as usize),
-                None,
-            )?,
-        );
-        if *lo_out != 0 {
+        let packed = crate::storage::l0::rowbuf::pack_row_key(spec, &cells[..spec.ncols.max(0) as usize], None)?;
+        lo_out[..packed.len()].copy_from_slice(&packed);
+        if lo_out[0] != 0 {
             let mut prefix: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut next: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
-            if !(sift_bound_unpack(lo_out, &mut prefix)) {
+            if !(sift_bound_unpack(lo_out.as_ptr(), &mut prefix)) {
                 return Err(sift_host::SiftError::corrupt_index("sift: invalid row key prefix"));
             }
             let has_hi = sift_bound_prefix_next(&prefix, &mut next);
             *has_hi_out = has_hi;
             if has_hi {
-                sift_bound_pack(&next, hi_out);
+                sift_bound_pack(&next, hi_out.as_mut_ptr());
             }
             *ok_out = true;
         }
@@ -455,23 +448,23 @@ pub fn sift_f2d_elem_dict_none_try(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_zone_verdict_try(
-    col_def: *const c_void,
-    pred: *const crate::f2::storage::abi::base::CColPred,
-    z: *const crate::f2::storage::abi::granule::CZone,
+pub fn sift_f2d_zone_verdict_try(
+    col_def: &CColDef,
+    pred: &crate::f2::storage::abi::base::CColPred,
+    z: &crate::f2::storage::abi::granule::CZone,
     nrows: u32,
     exc: bool,
-    pset: *mut c_void,
+    pset: Option<&mut sift_abi::handles::SiftPredSet>,
     out_v: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let v = unsafe {
         crate::f2::storage::l0::zone_verdict::sift_f2_zone_verdict(
-            col_def.cast(),
-            pred.cast(),
-            z.cast(),
+            ptr::from_ref(col_def).cast(),
+            ptr::from_ref(pred).cast(),
+            ptr::from_ref(z).cast(),
             nrows,
             exc,
-            pset.cast(),
+            pset.map_or(ptr::null_mut(), |p| ptr::from_mut(p).cast()),
         )
     };
     *out_v = v as c_int;

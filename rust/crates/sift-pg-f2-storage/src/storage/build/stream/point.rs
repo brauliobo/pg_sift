@@ -178,8 +178,8 @@ pub(crate) fn sift_r3_stream_point_add(
                         pc.dropped = true;
                         break;
                     }
-                    unsafe fn grow_point_buf<T>(
-                        cx: *mut sift_abi::HostMemCtx,
+                    fn grow_point_buf<T>(
+                        cx: Option<&sift_abi::HostMemCtx>,
                         slot: &mut *mut T,
                         nc: usize,
                     ) -> Result<(), SiftError> {
@@ -197,14 +197,14 @@ pub(crate) fn sift_r3_stream_point_add(
                                 .into_raw()
                                 .cast::<core::ffi::c_void>()
                             } else {
-                                sift_f2d_alloc_huge(cx.as_ref(), bytes, false)?.into_raw().cast::<core::ffi::c_void>()
+                                sift_f2d_alloc_huge(cx, bytes, false)?.into_raw().cast::<core::ffi::c_void>()
                             };
                             *slot = p.cast();
                             Ok(())
                         }
                     }
-                    grow_point_buf(cx, &mut pc.hashes, nc as usize)?;
-                    grow_point_buf(cx, &mut pc.refs, nc as usize)?;
+                    grow_point_buf(cx.as_ref(), &mut pc.hashes, nc as usize)?;
+                    grow_point_buf(cx.as_ref(), &mut pc.refs, nc as usize)?;
                     pc.cap = nc;
                     w.pt_mem_used += add_bytes;
                 }

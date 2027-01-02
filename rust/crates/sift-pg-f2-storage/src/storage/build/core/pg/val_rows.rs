@@ -257,14 +257,15 @@ pub struct Inserter {
     slot: *mut pg::TupleTableSlot,
 }
 
-pub unsafe fn sift_r3_val_ins_begin_try(
+pub fn sift_r3_val_ins_begin_try(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    state: *mut CValidateIndexState,
+    info: &mut sift_abi::PgIndexInfo,
+    state: &mut CValidateIndexState,
 ) -> Result<Inserter, SiftError> {
     let (heap, index): (pg::Relation, pg::Relation) = (heap.as_ptr().cast(), index.as_ptr().cast());
-    let info: *mut pg::IndexInfo = info.cast();
+    let info: *mut pg::IndexInfo = ptr::from_mut(info).cast();
+    let state: *mut CValidateIndexState = ptr::from_mut(state);
     Ok(guard(|| unsafe {
         let estate = pg::CreateExecutorState();
         let slot = pg::MakeSingleTupleTableSlot((*heap).rd_att, &raw const pg::TTSOpsHeapTuple);

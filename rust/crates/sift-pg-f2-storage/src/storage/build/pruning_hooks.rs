@@ -4,23 +4,19 @@ use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_table::types::CSiftPartitionEntry;
 #[inline]
-pub unsafe fn sift_f2d_skip_probe_kind_try(
+pub fn sift_f2d_skip_probe_kind_try(
     index: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    skip: *mut c_void,
-    sq: *mut c_void,
+    part: &sift_pg_col::host::types::CSiftPart,
+    skip: &mut crate::f2::storage::part::skip_probe::CSkipReader,
+    sq: &crate::f2::storage::part::skip_probe::CSkipQuery,
     g: u32,
     no_nulls: bool,
     kind_out: &mut c_int,
     out_res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let reader = sift_pg_col::host::types::PartReader::borrow(&*index, part)?;
-        let (skip, sq) = (&mut *skip.cast(), &*sq.cast());
-        *out_res =
-            crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(reader, skip, sq, g, no_nulls, kind_out)?;
-        Ok(())
-    }
+    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(index, part)? };
+    *out_res = crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(reader, skip, sq, g, no_nulls, kind_out)?;
+    Ok(())
 }
 #[inline]
 pub fn sift_f2d_lazy_granule_load_try(

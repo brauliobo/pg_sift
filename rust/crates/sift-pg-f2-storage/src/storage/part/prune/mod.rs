@@ -295,16 +295,7 @@ pub fn sift_rs_f2_row_key_range(
 ) -> Result<bool, sift_host::SiftError> {
     let mut has_hi = false;
     let mut ok = false;
-    unsafe {
-        sift_f2d_row_key_prefix_next(
-            core::ptr::from_ref(spec).cast(),
-            cells.as_ptr().cast(),
-            rr.lo.as_mut_ptr(),
-            rr.hi.as_mut_ptr(),
-            &mut has_hi,
-            &mut ok,
-        )
-    }?;
+    sift_f2d_row_key_prefix_next(spec, cells, &mut rr.lo, &mut rr.hi, &mut has_hi, &mut ok)?;
     if ok {
         rr.has_lo = true;
         rr.has_hi = has_hi;

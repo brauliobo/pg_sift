@@ -394,7 +394,7 @@ pub fn sift_r3_f2_validate_concurrent(
             let plan_ptr = plan_validation(sift_pg_base::pg::held(heap), &mut spill)?;
             let blocks_before = sift_r3_val_heap_blocks(sift_pg_base::pg::held(heap))?;
             sift_r3_val_progress_start_try(&*index, (*plan_ptr).selected)?;
-            let mut ins = sift_r3_val_ins_begin_try(&*heap, &*index, info.cast(), state)?;
+            let mut ins = sift_r3_val_ins_begin_try(&*heap, &*index, &mut *info.cast(), &mut *state)?;
             let mut workers =
                 if (*plan_ptr).selected == 0 { 0 } else { sift_r3_val_workers_try(&*heap, (*plan_ptr).selected)? };
             let mut reserved = validation_bytes(&*plan_ptr, (*build).bytes, reference, workers);

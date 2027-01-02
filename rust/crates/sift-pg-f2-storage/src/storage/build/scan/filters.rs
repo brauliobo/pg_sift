@@ -1,7 +1,7 @@
 use super::op_dispatch::{scan_pg_gran_stat, scan_pg_stat};
 use super::op_dispatch_ops::scan_lazy_granule_load;
 use super::types::{CPartPreds, CScanPgInfo, CSiftLazyGranule, SIFT_COLS_STR};
-use super::types::{CSiftCfiltPred, GSTAT_BYTES_COMP, SIFT_CFILT_WORDS, STAT_COMPRESSED};
+use super::types::{CSiftCfiltPred, GSTAT_BYTES_COMP, STAT_COMPRESSED};
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::host::SiftConjunctInit;
 use crate::storage::abi::base::CColPred;
@@ -153,17 +153,16 @@ impl GranuleConjuncts for ScanConjuncts<'_> {
 /// `s` is a compiled scan with `pp` as its predicates on the part of `lg`, which `view` shows. `exceptions` and
 /// `decided` have an entry for each predicate, and `active` a bit for each row of a granule.
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn filter_chunks(
+pub(super) fn filter_chunks(
     rel: &HostRel,
     s: &HostF2Scan,
-    lg: *mut CSiftLazyGranule,
-    view: *const CGranuleView,
-    pp: *const CPartPreds,
-    exceptions: *const bool,
-    decided: *mut bool,
-    active: *mut u64,
+    lg: &mut CSiftLazyGranule,
+    view: &CGranuleView,
+    pp: &CPartPreds,
+    exceptions: &[bool],
+    decided: &mut [bool],
+    active: &mut [u64],
 ) -> Result<u32, SiftError> {
-    // SAFETY: the caller upholds the contract above.
     unsafe {
         let info = CScanPgInfo::load(s);
         let order = &mut *info.order;
@@ -171,16 +170,16 @@ pub(super) unsafe fn filter_chunks(
         let mut granule = ScanConjuncts {
             rel,
             scan: s,
-            granule: &mut *lg,
-            view: &*view,
+            granule: lg,
+            view,
             preds: crate::guard::opt_slice(info.preds, np),
-            compiled: crate::guard::opt_slice((*pp).cf, np),
+            compiled: crate::guard::opt_slice(pp.cf, np),
             usable: crate::guard::opt_slice(info.cf_ok, np),
-            exceptions: crate::guard::opt_slice(exceptions, np),
-            decided: crate::guard::opt_slice_mut(decided, np),
+            exceptions,
+            decided,
         };
         let nrows = u32::from(granule.granule.gd.nrows);
-        filter_granule(order, &mut granule, nrows, crate::guard::opt_slice_mut(active, SIFT_CFILT_WORDS))
+        filter_granule(order, &mut granule, nrows, active)
     }
 }
 

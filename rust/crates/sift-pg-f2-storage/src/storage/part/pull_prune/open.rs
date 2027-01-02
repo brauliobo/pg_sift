@@ -191,16 +191,14 @@ pub fn sift_rs_f2_pull_prune_open(
             let pcf = alloc_typed::<u8>(cf_bytes, false)?.cast::<CSiftCfiltPred>();
             sift_pg_base::guard::copy_opt(cf, pcf, npred.max(0) as usize);
             prr.part_cf = pcf;
-            let cfilt_ok = crate::storage::build::scan::part_cfilt_impl(
+            let cfilt_ok = crate::storage::build::scan::part_cfilt_typed(
                 index,
-                part,
-                ptr::from_ref(sch).cast(),
-                exc,
-                nexc,
-                pred,
-                npred,
-                cf_ok,
-                pcf.cast(),
+                &*part,
+                &*ptr::from_ref(sch).cast(),
+                sift_pg_base::guard::opt_slice(exc, nexc.max(0) as usize),
+                sift_pg_base::guard::opt_slice(pred, npred.max(0) as usize),
+                sift_pg_base::guard::opt_slice(cf_ok, npred.max(0) as usize),
+                sift_pg_base::guard::opt_slice_mut(pcf.cast(), npred.max(0) as usize),
             )?;
             if !cfilt_ok {
                 stats.granules_dict_skipped += i64::from(kept);
@@ -258,18 +256,10 @@ pub(super) fn zones_rule_out(
                 continue;
             };
             let exc = pr.has_exc(g, pr_ref.col, pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
-            let cdef = cols.add(pr_ref.col as usize).cast();
-            let pset = psets.add((k as usize) * SIFT_PRED_SET_SIZE).cast();
+            let cdef = &*cols.add(pr_ref.col as usize);
+            let pset = psets.add((k as usize) * SIFT_PRED_SET_SIZE).cast::<sift_abi::handles::SiftPredSet>().as_mut();
             let mut verdict: c_int = 0;
-            sift_f2d_zone_verdict_try(
-                cdef,
-                ptr::from_ref(pr_ref),
-                ptr::from_ref(zone),
-                nrows,
-                exc,
-                pset,
-                &mut verdict,
-            )?;
+            sift_f2d_zone_verdict_try(cdef, pr_ref, zone, nrows, exc, pset, &mut verdict)?;
             if verdict == Z_NONE {
                 return Ok(true);
             }
@@ -385,9 +375,9 @@ pub fn sift_rs_f2_pull_prune_next(
                     let mut res: c_int = 0;
                     sift_f2d_skip_probe_kind_try(
                         sift_pg_base::pg::held(index),
-                        part,
-                        skip,
-                        sqk,
+                        &*part,
+                        &mut *skip.cast(),
+                        &*sqk.cast(),
                         at,
                         no_nulls,
                         &mut kind,

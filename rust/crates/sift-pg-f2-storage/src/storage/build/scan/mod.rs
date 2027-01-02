@@ -178,33 +178,6 @@ pub(crate) fn part_cfilt_typed(
     }
     Ok(true)
 }
-pub(crate) unsafe fn part_cfilt_impl(
-    rel: &sift_abi::HostRel,
-    part: *const CSiftPart,
-    schema: *const CSiftColSchema,
-    exc: *const CVariantExcSummary,
-    nexc: c_int,
-    preds: *const CColPred,
-    npreds: c_int,
-    cf_ok: *const bool,
-    cf: *mut CSiftCfiltPred,
-) -> Result<bool, SiftError> {
-    if npreds <= 0 {
-        return Ok(true);
-    }
-    let np = npreds as usize;
-    unsafe {
-        part_cfilt_typed(
-            rel,
-            &*part,
-            &*schema,
-            crate::guard::opt_slice(exc, nexc.max(0) as usize),
-            crate::guard::opt_slice(preds, np),
-            crate::guard::opt_slice(cf_ok, np),
-            sift_pg_base::guard::opt_slice_mut(cf, np),
-        )
-    }
-}
 pub unsafe extern "C" fn sift_f2_part_cfilt(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
@@ -216,10 +189,23 @@ pub unsafe extern "C" fn sift_f2_part_cfilt(
     cf_ok: *const bool,
     cf: *mut CSiftCfiltPred,
 ) -> bool {
+    if npreds <= 0 {
+        return true;
+    }
+    let np = npreds as usize;
     unsafe {
         let open = sift_pg_base::pg::held(rel);
-
-        run_pg_out(Some(open), false, || part_cfilt_impl(open, part, schema, exc, nexc, preds, npreds, cf_ok, cf))
+        run_pg_out(Some(open), false, || {
+            part_cfilt_typed(
+                open,
+                &*part,
+                &*schema,
+                crate::guard::opt_slice(exc, nexc.max(0) as usize),
+                crate::guard::opt_slice(preds, np),
+                crate::guard::opt_slice(cf_ok, np),
+                sift_pg_base::guard::opt_slice_mut(cf, np),
+            )
+        })
     }
 }
 pub(crate) fn scan_part_preds_impl(

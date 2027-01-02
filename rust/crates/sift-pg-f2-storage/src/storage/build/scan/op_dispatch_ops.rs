@@ -772,8 +772,21 @@ pub(super) fn scan_bridge_probe_and_filter(
                 &mut dv_done,
             )
         })??;
-        let live =
-            if n != 0 { super::filters::filter_chunks(rel, s, lg, gv, pp, exc_ptr, dec_ptr, act_ptr)? } else { 0 };
+        let live = if n != 0 {
+            let np = (*CScanPgInfo::load(s).order).order().len();
+            super::filters::filter_chunks(
+                rel,
+                s,
+                &mut *lg,
+                &*gv,
+                &*pp,
+                crate::guard::opt_slice(exc_ptr, np),
+                sift_pg_base::guard::opt_slice_mut(dec_ptr, np),
+                sift_pg_base::guard::opt_slice_mut(act_ptr, crate::f2::storage::abi::consts::SIFT_CFILT_WORDS),
+            )?
+        } else {
+            0
+        };
         Ok((tids_io, any_dead, dv_done, live))
     }
 }
