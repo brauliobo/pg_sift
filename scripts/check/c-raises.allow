@@ -553,8 +553,6 @@ sift_tbl_init
 sift_tbl_leaf_q
 sift_tbl_ops
 sift_test_wait
-sift_tgv_clear_slot
-sift_tgv_store_min_tuple
 sift_tier_define_gucs
 sift_tier_pg_info
 sift_two_stream

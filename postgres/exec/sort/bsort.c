@@ -174,8 +174,6 @@ void sift_apc_bsort_tuple_free(BsTupleCtx *tc) {
 		ExecDropSingleTupleTableSlot(tc->deform);
 	FreeTupleDesc(tc->desc);
 }
-void sift_tgv_store_min_tuple(void *slot, const uint8 *row) { ExecStoreMinimalTuple((MinimalTuple)unconstify(uint8 *, row), (TupleTableSlot *)slot, false); }
-void sift_tgv_clear_slot(void *slot) { ExecClearTuple((TupleTableSlot *)slot); }
 static inline int bsort_cmp_byval_fast(uint8 kind, Datum x, Datum y)
 {
 	if (kind == 2) {
@@ -768,15 +766,6 @@ SiftStatus sift_keyed_project(PlanState *loop, PlanState *const *wrappers, Size 
 typedef struct KeyedProbe {
 	MinimalTuple key, row;
 } KeyedProbe;
-static uint32 keyed_hash(const void *k, Size sz)
-{
-	return hash_bytes((const unsigned char *)*(MinimalTuple const *)k, (*(MinimalTuple const *)k)->t_len);
-}
-static int keyed_cmp(const void *a, const void *b, Size sz)
-{
-	const MinimalTuple l = *(MinimalTuple const *)a, r = *(MinimalTuple const *)b;
-	return l->t_len != r->t_len || memcmp(l, r, l->t_len) != 0;
-}
 static MinimalTuple keyed_tuple(TupleTableSlot *s)
 {
 	TupleDesc d = s->tts_tupleDescriptor;
@@ -801,17 +790,6 @@ SiftStatus sift_keyed_slots(List *params, PlanState *inner, TupleTableSlot **key
 		sift_tupdesc_finalize(desc);
 		*key = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	); }
-SiftStatus sift_keyed_table(MemoryContext ctx, HTAB **table, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		HASHCTL ctl = {.keysize = sizeof(MinimalTuple),
-					   .entrysize = sizeof(KeyedProbe),
-					   .hash = keyed_hash,
-					   .match = keyed_cmp,
-					   .hcxt = ctx};
-		*table = hash_create("sift keyed dimension probes", 32, &ctl,
-							 HASH_ELEM | HASH_FUNCTION | HASH_COMPARE | HASH_CONTEXT);
-	); }
 SiftStatus sift_keyed_find(HTAB *table, const uint8 *bytes, TupleTableSlot *slot, bool *found, TupleTableSlot **result, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		MinimalTuple key = (MinimalTuple)bytes;
 		KeyedProbe *probe = hash_search(table, &key, HASH_FIND, NULL);
@@ -821,14 +799,6 @@ SiftStatus sift_keyed_find(HTAB *table, const uint8 *bytes, TupleTableSlot *slot
 			ExecForceStoreMinimalTuple(probe->row, slot, false);
 			*result = slot;
 		}
-	); }
-SiftStatus sift_keyed_insert(HTAB *table, MemoryContext ctx, const uint8 *bytes, uint32 len, const uint8 *row, uint32 size, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		MinimalTuple key = (MinimalTuple)bytes;
-		KeyedProbe *probe = hash_search(table, &key, HASH_ENTER, NULL);
-		probe->key = memcpy(MemoryContextAlloc(ctx, len), bytes, len);
-		probe->row = row ? memcpy(MemoryContextAlloc(ctx, size), row, size) : NULL;
 	); }
 SiftStatus sift_keyed_build(PlanState *loop, TupleTableSlot *outer, TupleTableSlot *key, MemoryContext scratch, const uint8 **bytes, uint32 *len, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const NestLoop *plan = (const NestLoop *)loop->plan;

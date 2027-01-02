@@ -5,8 +5,6 @@ unsafe extern "C" {
     pub fn BufFileTell(file: *mut sift_abi::HostBufFile, fileno: *mut core::ffi::c_int, offset: *mut i64);
     pub fn index_endscan(scan: *mut sift_abi::HostIndexScan);
     pub fn sift_scope_am_pairs(index: *mut HostRel) -> *const core::ffi::c_char;
-    pub fn sift_tgv_store_min_tuple(slot: *mut sift_abi::HostSlot, row: *const u8);
-    pub fn sift_tgv_clear_slot(slot: *mut sift_abi::HostSlot);
     pub fn sift_tgv_bsort_tuple_sort(
         tuple_ctx: *mut c_void,
         arena: *const u8,
@@ -17,6 +15,27 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
+/// # Safety
+/// `slot` must be a live minimal-tuple `TupleTableSlot` and `row` a live `MinimalTuple`.
+#[inline]
+pub unsafe fn sift_tgv_store_min_tuple(slot: *mut sift_abi::HostSlot, row: *const u8) {
+    // SAFETY: caller upholds `slot` and `row` validity.
+    unsafe { sift_pg_base::sys::pg::ExecStoreMinimalTuple(row.cast_mut().cast(), slot.cast(), false) };
+}
+
+/// # Safety
+/// `slot` must be a live `TupleTableSlot`.
+#[inline]
+pub unsafe fn sift_tgv_clear_slot(slot: *mut sift_abi::HostSlot) {
+    // SAFETY: every PostgreSQL `TupleTableSlotOps` provides a `clear` callback.
+    unsafe {
+        let s = slot.cast::<sift_pg_base::sys::pg::TupleTableSlot>();
+        if let Some(clear) = (*(*s).tts_ops).clear {
+            clear(s);
+        }
+    }
+}
+
 sift_pg_base::pg_status! {
     pub fn sift_tgv_bsort_tuple_cmp(tuple_ctx: *mut sift_abi::handles::BsTupleCtx, a: *const u8, ak0: u64, anull: bool, b: *const u8, bk0: u64, bnull: bool, cmp_out: *mut c_int);
     pub fn sift_tgv_bsort_put_slot_extract(tuple_ctx: *mut sift_abi::handles::BsTupleCtx, cx: *mut sift_abi::HostMemCtx, slot: *mut sift_abi::HostSlot, k0_out: *mut u64, flags_out: *mut u32, mt_out: *mut *mut u8, len_out: *mut u32);

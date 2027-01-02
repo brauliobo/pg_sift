@@ -1,4 +1,4 @@
-181165
+181205
 +1362	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +450	by_month all_dates generate_series and 2-col join support in two-level list-cube
 +5	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
@@ -30,3 +30,4 @@
 +144	postgres: ast: port json and equal leaves to Rust and delete C files
 +48	planner: tree_walk/cat_walk/hash: single-tag AST walks, StripNullingRels fast path, inline SiftErrBuf::as_mut_ptr, and FxBuildHasher
 +5	agg-plan: qual: defer CAggPlan deref in ql_ext_dispatch to plan-taking opcodes
++40	postgres: exec: port sift_tgv_{store_min_tuple,clear_slot} and sift_keyed_{table,insert} out of bsort.c to Rust

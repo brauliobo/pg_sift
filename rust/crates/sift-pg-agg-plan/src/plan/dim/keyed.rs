@@ -122,6 +122,36 @@ fn probe_bytes(probe: &CShmKeyedProbeVal) -> usize {
 fn keyed_call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     sift_pg_base::guard::call_host(f)
 }
+#[repr(C)]
+struct KeyedProbeEntry {
+    key: sift_pg_sys::pg::MinimalTuple,
+    row: sift_pg_sys::pg::MinimalTuple,
+}
+
+const PG_HASH_FUNCTION: core::ffi::c_int = 0x0040;
+const PG_HASH_COMPARE: core::ffi::c_int = 0x0080;
+
+unsafe extern "C-unwind" fn keyed_probe_hash(k: *const c_void, _sz: usize) -> u32 {
+    // SAFETY: `k` points to a `MinimalTuple` pointer whose `t_len` bytes are readable.
+    unsafe {
+        let tup = *k.cast::<sift_pg_sys::pg::MinimalTuple>();
+        sift_pg_sys::pg::hash_bytes(tup.cast(), (*tup).t_len as core::ffi::c_int)
+    }
+}
+
+unsafe extern "C-unwind" fn keyed_probe_cmp(a: *const c_void, b: *const c_void, _sz: usize) -> core::ffi::c_int {
+    // SAFETY: `a` and `b` point to `MinimalTuple` pointers whose `t_len` bytes are readable.
+    unsafe {
+        let l = *a.cast::<sift_pg_sys::pg::MinimalTuple>();
+        let r = *b.cast::<sift_pg_sys::pg::MinimalTuple>();
+        let llen = (*l).t_len as usize;
+        if llen != (*r).t_len as usize {
+            return 1;
+        }
+        core::ffi::c_int::from(opt_slice(l.cast::<u8>(), llen) != opt_slice(r.cast::<u8>(), llen))
+    }
+}
+
 unsafe extern "C" {
     pub(super) fn sift_keyed_slots(
         params: *mut c_void,
@@ -130,22 +160,12 @@ unsafe extern "C" {
         hit: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_keyed_table(ctx: *mut c_void, table: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_keyed_find(
         table: *mut c_void,
         bytes: *const u8,
         slot: *mut c_void,
         found: *mut bool,
         result: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_keyed_insert(
-        table: *mut c_void,
-        ctx: *mut c_void,
-        bytes: *const u8,
-        len: u32,
-        row: *const u8,
-        size: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_keyed_build(
@@ -371,8 +391,20 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
             }
             let rcx = dimcache_read_cx_res(&mut k.t)?;
             let mut entry = dimcache_ent_new(&k.t)?;
-            let mut probes = ptr::null_mut();
-            host_result!(sift_keyed_table(rcx.as_ptr().cast(), &mut probes))?;
+            let probes = sift_pg_base::pg::pg_try_call(|| {
+                let mut ctl: sift_pg_sys::pg::HASHCTL = sift_pg_base::zero::FromZeros::new_zeroed();
+                ctl.keysize = size_of::<sift_pg_sys::pg::MinimalTuple>();
+                ctl.entrysize = size_of::<KeyedProbeEntry>();
+                ctl.hash = Some(keyed_probe_hash);
+                ctl.match_ = Some(keyed_probe_cmp);
+                ctl.hcxt = rcx.as_ptr().cast();
+                sift_pg_sys::pg::hash_create(
+                    c"sift keyed dimension probes".as_ptr(),
+                    32,
+                    &raw mut ctl,
+                    sift_pg_sys::pg::HASH_ELEM | PG_HASH_FUNCTION | PG_HASH_COMPARE | sift_pg_sys::pg::HASH_CONTEXT,
+                )
+            })?;
             entry.as_mut().probes = NonNull::new(probes.cast());
             e = Some(entry);
         }
@@ -490,14 +522,28 @@ pub fn keyed_local_probe_keep(k: &RsKeyedDim<'_>, kbytes: &[u8], rbytes: Option<
         let limit = sift_cache_limit_bytes();
         if (kbytes.len() + rlen as usize) <= limit && before <= limit {
             k.dirty.set(true);
-            host_result!(sift_keyed_insert(
-                e.probes.borrow().as_ptr().cast(),
-                e.cx.borrow().as_ptr().cast(),
-                kbytes.as_ptr(),
-                kbytes.len() as u32,
-                rptr,
-                rlen
-            ))?;
+            let table = e.probes.borrow().as_ptr().cast::<sift_pg_sys::pg::HTAB>();
+            let cx = e.cx.borrow().as_ptr().cast::<sift_pg_sys::pg::MemoryContextData>();
+            sift_pg_base::pg::pg_try_call(|| {
+                let key = kbytes.as_ptr().cast_mut().cast::<sift_pg_sys::pg::MinimalTupleData>();
+                let probe = sift_pg_sys::pg::hash_search(
+                    table,
+                    (&raw const key).cast(),
+                    sift_pg_sys::pg::HASHACTION::HASH_ENTER,
+                    ptr::null_mut(),
+                )
+                .cast::<KeyedProbeEntry>();
+                let kdst = sift_pg_sys::pg::MemoryContextAlloc(cx, kbytes.len()).cast::<u8>();
+                sift_pg_base::guard::copy_opt(kbytes.as_ptr(), kdst, kbytes.len());
+                (*probe).key = kdst.cast();
+                (*probe).row = if rptr.is_null() {
+                    ptr::null_mut()
+                } else {
+                    let rdst = sift_pg_sys::pg::MemoryContextAlloc(cx, rlen as usize).cast::<u8>();
+                    sift_pg_base::guard::copy_opt(rptr, rdst, rlen as usize);
+                    rdst.cast()
+                };
+            })?;
             let after = sift_cache_cx_bytes(e.cx.borrow().as_ptr());
             if before != after {
                 if k.pin.is_some() {
