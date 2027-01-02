@@ -48,32 +48,36 @@ const fn age(p: &CSiftPartDesc) -> PartAge {
         max_xid: p.max_xid,
     }
 }
-pub unsafe extern "C" fn sift_part_wide_extents(
-    rel: *mut sift_abi::HostRel,
-    store: *mut CSiftF2Store,
-    pin: *mut CSiftF2PartPin,
-    v: *mut SiftExtVec,
+pub extern "C" fn sift_part_wide_extents(
+    rel: &sift_abi::HostRel,
+    store: &mut CSiftF2Store,
+    pin: &mut CSiftF2PartPin,
+    v: &mut SiftExtVec,
 ) {
-    unsafe {
-        run_pg_call(rel.as_ref(), || {
-            let Some(reclaim) = (*(*store).host).reclaim_dead_blobs else { return Ok(()) };
-            let exc = crate::storage::part::pin_scan::sift_rs_f2_pin_exc(&*rel, &mut *pin)?;
-            let mut granules: Vec<_> = exc.iter().map(|e| e.granule).collect();
-            granules.sort_unstable();
-            granules.dedup();
-            sift_pg_base::pg::pg_try_call(|| {
-                sift_f2v_drop_dsm_wide_fail();
-                for &g in &granules {
-                    let gb = sift_f2_gbuf_load(&*rel, store, &*pin.cast(), g);
-                    let buf = &*gb.cast::<crate::storage::store::types_scan::CSiftF2GranuleBuf>();
-                    static ALL: [u64; 1024] = [u64::MAX; 1024];
-                    let mask = &ALL[..usize::from(buf.nrows).div_ceil(512) * 8];
-                    reclaim(rel, store, (&raw const buf.view).cast(), mask.as_ptr().cast(), v.cast());
-                    sift_f2_gbuf_unref(&*gb.cast());
-                }
-            })
-        });
-    }
+    run_pg_call(Some(rel), || unsafe {
+        let Some(reclaim) = (*store.host).reclaim_dead_blobs else { return Ok(()) };
+        let exc = crate::storage::part::pin_scan::sift_rs_f2_pin_exc(rel, pin)?;
+        let mut granules: Vec<_> = exc.iter().map(|e| e.granule).collect();
+        granules.sort_unstable();
+        granules.dedup();
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_f2v_drop_dsm_wide_fail();
+            for &g in &granules {
+                let gb = sift_f2_gbuf_load(rel, store, &*ptr::from_mut(pin).cast(), g);
+                let buf = &*gb.cast::<crate::storage::store::types_scan::CSiftF2GranuleBuf>();
+                static ALL: [u64; 1024] = [u64::MAX; 1024];
+                let mask = &ALL[..usize::from(buf.nrows).div_ceil(512) * 8];
+                reclaim(
+                    rel.as_ptr(),
+                    store,
+                    (&raw const buf.view).cast(),
+                    mask.as_ptr().cast(),
+                    ptr::from_mut(v).cast(),
+                );
+                sift_f2_gbuf_unref(&*gb.cast());
+            }
+        })
+    });
 }
 pub fn sift_drop_wide_extents(
     rel: &sift_abi::HostRel,
@@ -101,7 +105,7 @@ pub fn sift_drop_wide_extents(
                 )
                 .cast(),
             );
-            sift_part_wide_extents(rel.as_ptr(), store, pin.cast(), release);
+            sift_part_wide_extents(rel, store, &mut *pin.cast(), release);
             sift_f2_pin_unhold(pin);
         }
     }
@@ -117,14 +121,12 @@ pub fn sift_drop_clear_vm(rel: &sift_abi::HostRel, parts: &[CSiftPartDesc], gens
         .filter_map(vblock_span)
         .map(|(lo, hi)| sift_pg_table::am::vm_recycle::CSiftVmClearRange { lo, hi })
         .collect();
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::host::sift_tbl_vm_clear_ranges(rel, &mut ranges);
-            if !ranges.is_empty() && sift_f2v_drop_vm_note_eligible(rel) {
-                crate::host::sift_tbl_vm_note_orphans(rel);
-            }
-        })
-    }
+    crate::storage::compact::runner::pg_try::pg_try(|| {
+        crate::host::sift_tbl_vm_clear_ranges(rel, &mut ranges);
+        if !ranges.is_empty() && sift_f2v_drop_vm_note_eligible(rel) {
+            crate::host::sift_tbl_vm_note_orphans(rel);
+        }
+    })
 }
 fn commit_partition(
     rel: &sift_abi::HostRel,

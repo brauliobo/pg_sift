@@ -61,17 +61,18 @@ pub use crate::f2::storage::compact::runner::f2cv_op::{sift_f2v_settle_log_after
 pub use crate::storage::compact::runner::vac::pg_leaves::{
     sift_f2v_meta_compat_flags, sift_f2v_meta_read, sift_f2v_read_col_delta_anchor,
 };
+pub fn compact_policy(rel: &HostRel) -> CSiftCompactPolicy {
+    let (mut p, mut pct) = (CSiftCompactPolicy::default(), 0);
+    sift_f2v_policy_raw(rel, &mut p.l0_threshold, &mut p.dead_scale, &mut pct);
+    (p.l0_threshold, p.dead_scale) =
+        sift_f2_compact::vac::orch::resolve_compact_policy(p.l0_threshold, p.dead_scale, pct, 10);
+    p
+}
 pub unsafe extern "C" fn sift_f2_compact_policy(rel: *mut HostRel) -> CSiftCompactPolicy {
-    unsafe {
-        let (mut p, mut pct) = (CSiftCompactPolicy::default(), 0);
-        sift_f2v_policy_raw(&*rel, &mut p.l0_threshold, &mut p.dead_scale, &mut pct);
-        (p.l0_threshold, p.dead_scale) =
-            sift_f2_compact::vac::orch::resolve_compact_policy(p.l0_threshold, p.dead_scale, pct, 10);
-        p
-    }
+    unsafe { compact_policy(&*rel) }
 }
 pub fn l0_threshold(rel: &HostRel) -> u32 {
-    let t = unsafe { sift_f2_compact_policy(rel.as_ptr()).l0_threshold };
+    let t = compact_policy(rel).l0_threshold;
     if t > 0 { t as u32 } else { SIFT_COMPACT_L0_FANOUT }
 }
 pub fn sift_f2_l0_crowded(rel: &HostRel) -> bool {
@@ -114,10 +115,8 @@ pub fn sift_f2_vac_has_high_cd(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
     sift_f2_fold_pages(rel, e) >= SIFT_COL_DELTA_HIGH_FOLD_PAGES
 }
 pub fn partition_dead_due(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
-    unsafe {
-        let (dead, rows) = (e.total_dead, e.total_rows);
-        dead > 0 && (dead as f64) / (rows as f64) >= sift_f2_compact_policy(rel.as_ptr()).dead_scale
-    }
+    let (dead, rows) = (e.total_dead, e.total_rows);
+    dead > 0 && (dead as f64) / (rows as f64) >= compact_policy(rel).dead_scale
 }
 pub fn sift_f2_vac_request_compact(rel: &HostRel, e: &CSiftPartitionEntry, planned: bool) -> bool {
     {

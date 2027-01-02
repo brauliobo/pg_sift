@@ -13,21 +13,21 @@ thread_local! {
     pub static CLAIM_ROUTE_VISITS: Cell<u64> = const { Cell::new(u64::MAX) };
 }
 unsafe extern "C" {
-    pub fn sift_f2c_fanout() -> i64;
-    pub fn sift_f2c_l0_fanout() -> i64;
-    pub fn sift_f2c_l0_max() -> i64;
-    pub fn sift_f2c_l1_max() -> i64;
-    pub fn sift_f2v_naptime_ms() -> c_int;
-    pub fn sift_f2v_is_autovac() -> bool;
-    pub fn sift_f2c_rowbuf_caps(rows_out: *mut c_int, elems_out: *mut u32);
-    pub fn sift_f2c_gate_compact();
-    pub fn sift_f2c_gate_release();
-    pub fn sift_f2c_gate_rows();
-    pub fn sift_f2c_gate_parallel();
-    pub fn sift_f2c_gate_fold(folded: bool);
-    pub fn sift_f2c_gate_vacuum();
+    pub safe fn sift_f2c_fanout() -> i64;
+    pub safe fn sift_f2c_l0_fanout() -> i64;
+    pub safe fn sift_f2c_l0_max() -> i64;
+    pub safe fn sift_f2c_l1_max() -> i64;
+    pub safe fn sift_f2v_naptime_ms() -> c_int;
+    pub safe fn sift_f2v_is_autovac() -> bool;
+    pub safe fn sift_f2c_rowbuf_caps(rows_out: &mut c_int, elems_out: &mut u32);
+    pub safe fn sift_f2c_gate_compact();
+    pub safe fn sift_f2c_gate_release();
+    pub safe fn sift_f2c_gate_rows();
+    pub safe fn sift_f2c_gate_parallel();
+    pub safe fn sift_f2c_gate_fold(folded: bool);
+    pub safe fn sift_f2c_gate_vacuum();
     pub fn sift_f2c_bridge_slots_finish(list: *mut sift_abi::PgList, committed: bool);
-    pub fn sift_f2c_compact_note(res: *const CSiftCompactResult, is_join: bool, done: bool);
+    pub safe fn sift_f2c_compact_note(res: &CSiftCompactResult, is_join: bool, done: bool);
     pub fn sift_f2v_tail_tier(rel: *mut HostRel) -> c_int;
     pub fn sift_f2c_mem_cx_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
     pub fn sift_f2c_par_env(
@@ -82,16 +82,16 @@ unsafe extern "C" {
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
     pub fn sift_f2v_par_drain_end(rel: *mut HostRel, mode: c_int, prev: *mut LWLock);
-    pub fn sift_f2c_preagg_am() -> u32;
+    pub safe fn sift_f2c_preagg_am() -> u32;
     pub fn sift_f2c_preagg_heap(
         rel: *mut HostRel,
         out: *mut *mut sift_abi::HostRel,
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
-    pub fn sift_f2c_index_am(oid: u32) -> u32;
+    pub safe fn sift_f2c_index_am(oid: u32) -> u32;
     pub fn sift_f2c_needs_dicts(idx: *mut sift_abi::HostRel) -> bool;
-    pub fn sift_f2v_report_vacuum(rel: *mut HostRel, live: u64, dead: u64);
-    pub fn sift_f2v_policy_index(rel: *mut HostRel, l0: *mut c_int, sc: *mut f64);
+    pub safe fn sift_f2v_report_vacuum(rel: &HostRel, live: u64, dead: u64);
+    pub safe fn sift_f2v_policy_index(rel: &HostRel, l0: &mut c_int, sc: &mut f64);
     pub(crate) fn LockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
 }
 use crate::pg::externs::ConditionalLockPage;
@@ -119,18 +119,24 @@ pub fn sift_f2c_adopt_limit() -> c_int {
 pub use sift_pg_base::pg::server::lappend_int as sift_f2c_bridge_slot_push;
 #[inline]
 pub fn sift_f2v_rel_indisvalid(rel: &HostRel) -> bool {
-    let idx = unsafe { sift_pg_base::sys::pg_relation_index(rel.as_ptr().cast()) };
-    !idx.is_null() && unsafe { sift_pg_base::sys::pg_pg_index_isvalid(idx) }
+    unsafe {
+        let idx = sift_pg_base::sys::pg_relation_index(rel.as_ptr().cast());
+        !idx.is_null() && sift_pg_base::sys::pg_pg_index_isvalid(idx)
+    }
 }
 #[inline]
 pub fn sift_f2v_drop_vm_note_eligible(rel: &HostRel) -> bool {
-    let cls = unsafe { sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast()) };
-    unsafe { sift_pg_base::sys::pg_pg_class_hasindex(cls) && sift_pg_base::sys::pg_pg_class_persistence(cls) != b't' }
+    unsafe {
+        let cls = sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast());
+        sift_pg_base::sys::pg_pg_class_hasindex(cls) && sift_pg_base::sys::pg_pg_class_persistence(cls) != b't'
+    }
 }
 #[inline]
 pub fn sift_f2v_keeps_dead(rel: &HostRel) -> bool {
-    let cls = unsafe { sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast()) };
-    unsafe { sift_pg_base::sys::pg_pg_class_relkind(cls) != b'i' && sift_pg_base::sys::pg_pg_class_hasindex(cls) }
+    unsafe {
+        let cls = sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast());
+        sift_pg_base::sys::pg_pg_class_relkind(cls) != b'i' && sift_pg_base::sys::pg_pg_class_hasindex(cls)
+    }
 }
 pub fn sift_f2v_rel_is_index(rel: &HostRel) -> bool {
     rel.kind() == b'i'

@@ -14,13 +14,11 @@ pub(crate) fn sift_compact_preagg_slack(parts: &[CSiftPartDesc], gens: &[u64]) -
     SIFT_PAG_BUDGET_SLACK.saturating_mul(mine).checked_div(all).unwrap_or(SIFT_PAG_BUDGET_SLACK)
 }
 pub fn sift_compact_release_outputs_dv(rel: &HostRel, part: &CSiftPartDesc) {
-    unsafe { sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_r3_dv_release(rel, part)) };
+    pg_try::run_pg_call(Some(rel), || sift_r3_dv_release(rel, part));
 }
 pub(crate) use crate::f2::storage::l0::delvec::sift_r3_dv_release;
 pub fn sift_compact_release_outputs(rel: &HostRel, part_id: u64, out: &mut [CSiftPartDesc]) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_f2d_compact_release_outputs_try(rel, part_id, out))
-    };
+    pg_try::run_pg_call(Some(rel), || sift_f2d_compact_release_outputs_try(rel, part_id, out));
 }
 pub(crate) use crate::storage::build::compact_hooks::sift_f2d_compact_release_outputs_quiet as sift_compact_release_outputs_quiet;
 /// Moves the outputs from `from` on that have rows together and returns how many outputs are left.
@@ -69,12 +67,7 @@ fn merge_due(rel: &HostRel, e: &SiftPartitionEntry) -> Result<bool, sift_host::S
     Ok(can_join_entries(&neighbour, e))
 }
 pub fn sift_compact_merge_neighbours(p_0: &sift_abi::HostRel) -> c_int {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), 0, |out| {
-            *out = sift_f2d_compact_merge_neighbours_try(p_0)?;
-            Ok(())
-        })
-    }
+    pg_try::run_pg_call_out(p_0, 0, || unsafe { sift_f2d_compact_merge_neighbours_try(p_0) })
 }
 /* ---- 7. compact/join.c ---- */
 pub fn sift_compact_part_follows(ar: &CSiftPartDesc, br: &CSiftPartDesc) -> bool {

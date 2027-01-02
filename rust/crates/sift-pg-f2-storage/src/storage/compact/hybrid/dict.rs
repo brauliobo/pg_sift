@@ -126,19 +126,17 @@ fn rewritten_strings(epochs: &HybridEpochs, c: usize, need_codes: bool) -> Optio
     let mut out: Vec<&[u8]> = Vec::new();
     // SAFETY: a row buffer is null or has its strings, their lengths and null flags for each value of the column.
     for rb in epochs.values().filter_map(|e| e.rows.as_deref()) {
-        let (nulls, strings, lens) = unsafe {
+        unsafe {
             let nv = sift_f2d_rowbuf_values(rb, c as c_int) as usize;
-            (
-                opt_slice((*rb.isnull.add(c)).cast_const(), nv),
-                opt_slice((*rb.s.add(c)).cast_const(), nv),
-                opt_slice((*rb.slen.add(c)).cast_const(), nv),
-            )
-        };
-        for ((&s, &len), _) in strings.iter().zip(lens).zip(nulls).filter(|&(_, &null)| !null) {
-            if len <= 1024 {
-                out.push(unsafe { opt_slice(s.cast::<u8>(), len as usize) });
-            } else if need_codes {
-                return None;
+            let nulls = opt_slice((*rb.isnull.add(c)).cast_const(), nv);
+            let strings = opt_slice((*rb.s.add(c)).cast_const(), nv);
+            let lens = opt_slice((*rb.slen.add(c)).cast_const(), nv);
+            for ((&s, &len), _) in strings.iter().zip(lens).zip(nulls).filter(|&(_, &null)| !null) {
+                if len <= 1024 {
+                    out.push(opt_slice(s.cast::<u8>(), len as usize));
+                } else if need_codes {
+                    return None;
+                }
             }
         }
     }

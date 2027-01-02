@@ -4,8 +4,8 @@ use crate::f2::storage::abi::base::{CExtent, INVALID_BLOCK_NUMBER, sift_f2d_fsm_
 use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::xform_log_api::{
-    find_lineage_ref_try, note_root_read, parse_root_bytes_try, rcache_install_or_invalidate, rcache_lookup_part_try,
-    read_meta_dir_try, read_root_try, sift_transform_root_free, with_open_part, with_scratch_mcxt,
+    find_lineage_ref_try, free_root_view, note_root_read, parse_root_bytes_try, rcache_install_or_invalidate,
+    rcache_lookup_part_try, read_meta_dir_try, read_root_try, with_open_part, with_scratch_mcxt,
 };
 use crate::f2::storage::compact::xform::batch::{sift_rs_xform_read_event_full, sift_transform_event_free};
 use crate::f2::storage::compact::xform::log::write_root_merged_inner;
@@ -50,32 +50,30 @@ pub(crate) fn part_blocks_inner(
     part: PartViewRef<'_>,
     keep: Option<PartViewRef<'_>>,
 ) -> Result<Option<Vec<CExtent>>, SiftError> {
-    unsafe {
-        let mut rv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !(read_part_root_view_try(rel, part, &mut rv)?) {
-            return Ok(None);
-        }
-        let mut krv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
-        if let Some(keep) = keep
-            && let Err(e) = read_part_root_view_try(rel, keep, &mut krv)
-        {
-            sift_transform_root_free(&mut rv);
-            return Err(e);
-        }
-        let (rdir, kdir) = (opt_slice(rv.dir, rv.dir_hdr.ndir as usize), opt_slice(krv.dir, krv.dir_hdr.ndir as usize));
-        let diff: Vec<CSiftTransformDirEntry> =
-            rdir.iter().copied().filter(|e| !kdir.iter().any(|k| k.event_gen == e.event_gen)).collect();
-        sift_transform_root_free(&mut krv);
-        sift_transform_root_free(&mut rv);
-        let mut all_ext = part.blocks();
-        for de in &diff {
-            let ex = with_scratch_mcxt(c"sift transform blocks", |_| {
-                with_open_part(rel, de.header_blk, de.event_gen, |ep| Ok(ep.blocks()))
-            })?;
-            all_ext.extend(ex);
-        }
-        Ok(Some(all_ext))
+    let mut rv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
+    if !(read_part_root_view_try(rel, part, &mut rv)?) {
+        return Ok(None);
     }
+    let mut krv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
+    if let Some(keep) = keep
+        && let Err(e) = read_part_root_view_try(rel, keep, &mut krv)
+    {
+        free_root_view(&mut rv);
+        return Err(e);
+    }
+    let (rdir, kdir) = (rv.dir_entries(), krv.dir_entries());
+    let diff: Vec<CSiftTransformDirEntry> =
+        rdir.iter().copied().filter(|e| !kdir.iter().any(|k| k.event_gen == e.event_gen)).collect();
+    free_root_view(&mut krv);
+    free_root_view(&mut rv);
+    let mut all_ext = part.blocks();
+    for de in &diff {
+        let ex = with_scratch_mcxt(c"sift transform blocks", |_| {
+            with_open_part(rel, de.header_blk, de.event_gen, |ep| Ok(ep.blocks()))
+        })?;
+        all_ext.extend(ex);
+    }
+    Ok(Some(all_ext))
 }
 pub(crate) fn sift_rs_xform_verify_full(rel: &HostRel, root_part: PartViewRef<'_>) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -95,7 +93,7 @@ pub(crate) fn sift_rs_xform_verify_full(rel: &HostRel, root_part: PartViewRef<'_
             }
             Ok(())
         })();
-        sift_transform_root_free(&mut rv);
+        free_root_view(&mut rv);
         res
     }
 }
@@ -105,80 +103,72 @@ pub(crate) fn sift_rs_xform_prune_full(
     min_preagg_version: u64,
     min_corr_ack_seq: u64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let meta_buf = read_meta_dir_try(rel)?;
-        let mut rv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !(read_root_try(rel, &mut rv)?) || rv.dir_hdr.ndir == 0 {
-            sift_transform_root_free(&mut rv);
-            return Ok(());
-        }
-        let res = (|| -> Result<(), SiftError> {
-            let Some(old_ref) = find_lineage_ref_try(rel, &meta_buf)? else {
-                return Ok(());
-            };
-            let rdir: Vec<SiftTransformDirEntry> =
-                (opt_slice(rv.dir, rv.dir_hdr.ndir as usize)).iter().map(c_dir_to_rust).collect();
-            let rout: Vec<OutIdxEntry> =
-                (opt_slice(rv.out_idx, rv.dir_hdr.nout_idx as usize)).iter().map(c_out_to_rust).collect();
-            let root_data = RootDirData {
-                next_seq: rv.root.next_seq,
-                retired_seq: rv.dir_hdr.retired_seq,
-                dir: rdir,
-                out_idx: rout,
-            };
-            let plan = compute_prune_plan(&root_data, named, min_preagg_version, min_corr_ack_seq, |de| {
-                read_xform_event_via_c(rel, de, false)
-            })?;
-            if plan.changed {
-                let kdir: Vec<CSiftTransformDirEntry> = plan.kept_dir.iter().map(rust_dir_to_c).collect();
-                let kout: Vec<CSiftTransformOutEntry> = plan.kept_out_idx.iter().map(rust_out_to_c).collect();
-                let (new_ref, wire) = if !kdir.is_empty() {
-                    write_root_merged_inner(rel, rv.root.next_seq, plan.retired_seq, &kdir, &[], &kout, &[])?
-                } else {
-                    (
-                        CSiftManifestScopeRef {
-                            scope_ord: SIFT_SCOPE_LINEAGE_ORD,
-                            flags: 0,
-                            pad: 0,
-                            header_blk: INVALID_BLOCK_NUMBER,
-                            meta_gen: 0,
-                        },
-                        Vec::new(),
-                    )
-                };
-                {
-                    let mut rel_ext = with_open_part(rel, old_ref.header_blk, old_ref.meta_gen, |old| {
-                        if kdir.is_empty() {
-                            part_blocks_inner(rel, old, None)
-                        } else {
-                            with_open_part(rel, new_ref.header_blk, new_ref.meta_gen, |new| {
-                                part_blocks_inner(rel, old, Some(new))
-                            })
-                        }
-                    })?
-                    .unwrap_or_default();
-                    let mut nr_mut = new_ref;
-                    let nr_p = &raw mut nr_mut;
-                    let or_p = &raw const old_ref;
-                    let re_p = if rel_ext.is_empty() { ptr::null_mut() } else { rel_ext.as_mut_ptr() };
-                    let nrel = rel_ext.len() as c_int;
-                    pg_try_void(move || {
-                        (crate::host::bindings().scope.sift_f2s_commit_lineage_cas)(
-                            rel.as_ptr(),
-                            nr_p,
-                            or_p,
-                            re_p.cast(),
-                            nrel,
-                        );
-                    })?;
-                }
-                rcache_install_or_invalidate(rel, &new_ref, &wire);
-            }
-            Ok(())
-        })();
-        sift_transform_root_free(&mut rv);
-        res
+    let meta_buf = read_meta_dir_try(rel)?;
+    let mut rv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
+    if !(read_root_try(rel, &mut rv)?) || rv.dir_hdr.ndir == 0 {
+        free_root_view(&mut rv);
+        return Ok(());
     }
+    let res = (|| -> Result<(), SiftError> {
+        let Some(old_ref) = find_lineage_ref_try(rel, &meta_buf)? else {
+            return Ok(());
+        };
+        let rdir: Vec<SiftTransformDirEntry> = rv.dir_entries().iter().map(c_dir_to_rust).collect();
+        let rout: Vec<OutIdxEntry> = rv.out_entries().iter().map(c_out_to_rust).collect();
+        let root_data =
+            RootDirData { next_seq: rv.root.next_seq, retired_seq: rv.dir_hdr.retired_seq, dir: rdir, out_idx: rout };
+        let plan = compute_prune_plan(&root_data, named, min_preagg_version, min_corr_ack_seq, |de| {
+            read_xform_event_via_c(rel, de, false)
+        })?;
+        if plan.changed {
+            let kdir: Vec<CSiftTransformDirEntry> = plan.kept_dir.iter().map(rust_dir_to_c).collect();
+            let kout: Vec<CSiftTransformOutEntry> = plan.kept_out_idx.iter().map(rust_out_to_c).collect();
+            let (new_ref, wire) = if !kdir.is_empty() {
+                write_root_merged_inner(rel, rv.root.next_seq, plan.retired_seq, &kdir, &[], &kout, &[])?
+            } else {
+                (
+                    CSiftManifestScopeRef {
+                        scope_ord: SIFT_SCOPE_LINEAGE_ORD,
+                        flags: 0,
+                        pad: 0,
+                        header_blk: INVALID_BLOCK_NUMBER,
+                        meta_gen: 0,
+                    },
+                    Vec::new(),
+                )
+            };
+            {
+                let mut rel_ext = with_open_part(rel, old_ref.header_blk, old_ref.meta_gen, |old| {
+                    if kdir.is_empty() {
+                        part_blocks_inner(rel, old, None)
+                    } else {
+                        with_open_part(rel, new_ref.header_blk, new_ref.meta_gen, |new| {
+                            part_blocks_inner(rel, old, Some(new))
+                        })
+                    }
+                })?
+                .unwrap_or_default();
+                let mut nr_mut = new_ref;
+                let nr_p = &raw mut nr_mut;
+                let or_p = &raw const old_ref;
+                let re_p = if rel_ext.is_empty() { ptr::null_mut() } else { rel_ext.as_mut_ptr() };
+                let nrel = rel_ext.len() as c_int;
+                pg_try_void(move || unsafe {
+                    (crate::host::bindings().scope.sift_f2s_commit_lineage_cas)(
+                        rel.as_ptr(),
+                        nr_p,
+                        or_p,
+                        re_p.cast(),
+                        nrel,
+                    );
+                })?;
+            }
+            rcache_install_or_invalidate(rel, &new_ref, &wire);
+        }
+        Ok(())
+    })();
+    free_root_view(&mut rv);
+    res
 }
 
 pub(crate) fn sift_rs_xform_move_event_full(
@@ -243,7 +233,7 @@ pub(crate) fn sift_rs_xform_move_event_full(
                         }
                         _ => Ok(()),
                     };
-                    sift_transform_root_free(&mut rv);
+                    free_root_view(&mut rv);
                     result
                 })?;
             }

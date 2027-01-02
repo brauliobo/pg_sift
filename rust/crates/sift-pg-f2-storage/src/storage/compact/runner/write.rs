@@ -184,11 +184,7 @@ impl WriteHost for PgCompact<'_> {
             None => None,
         };
         let adopted = AdoptedDicts { dicts, cx: None };
-        let folded = if fold.is_none() {
-            &[][..]
-        } else {
-            pg_try(|| unsafe { sift_f2c_fold_leaves(fold, spec.ncols as usize) })?
-        };
+        let folded = if fold.is_none() { &[][..] } else { pg_try(|| sift_f2c_fold_leaves(fold, spec.ncols as usize))? };
         let budget = mem.budget;
         let dicts = { DictMerge::plan(rel, *part_id as u32, inputs, spec, folded, budget / SIFT_COMPACT_DICT_SHARE)? };
         let mut merged_spec = dicts.spec(spec);

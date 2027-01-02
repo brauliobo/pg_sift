@@ -108,13 +108,15 @@ impl<'a> Inputs<'a> {
             DeadRows::All => dead.all,
         };
         let rows = self.granule_rows(i);
-        let bits = unsafe { opt_slice(table, rows.len()) };
-        rows.iter()
-            .enumerate()
-            .map(|(g, &n)| {
-                bits.get(g).and_then(|&p| unsafe { sift_pg_base::guard::some_slice(p, usize::from(n).div_ceil(64)) })
-            })
-            .collect()
+        unsafe {
+            let bits = opt_slice(table, rows.len());
+            rows.iter()
+                .enumerate()
+                .map(|(g, &n)| {
+                    bits.get(g).and_then(|&p| sift_pg_base::guard::some_slice(p, usize::from(n).div_ceil(64)))
+                })
+                .collect()
+        }
     }
 
     pub(crate) fn settled_rows(&self, i: usize, granule: u32, nrows: u16) -> &[u64] {
@@ -296,7 +298,7 @@ impl<'a> MergeContexts<'a> {
 
     pub(crate) fn enter_granule(&mut self) {
         // SAFETY: the constructor's caller promises that the context is live.
-        self.outer = Some(unsafe { PgMcxtGuard::switch(self.granule.as_ptr()) });
+        self.outer = Some(crate::storage::compact::runner::pg_try::switch_mcxt(self.granule));
     }
 
     pub(crate) fn leave_granule(&mut self) {
@@ -305,7 +307,7 @@ impl<'a> MergeContexts<'a> {
 
     pub(crate) fn switch_to_all(&self) -> PgMcxtGuard {
         // SAFETY: the constructor's caller promises that the context is live.
-        unsafe { PgMcxtGuard::switch(self.all.as_ptr()) }
+        crate::storage::compact::runner::pg_try::switch_mcxt(self.all)
     }
 }
 

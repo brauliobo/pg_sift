@@ -3,7 +3,6 @@ use crate::f2::storage::common::pg_alloc_cur;
 use core::ffi::c_int;
 use core::mem::size_of;
 use sift_f2_compact::vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
-use sift_pg_base::pg::frame::global as pg_global;
 /// C-ABI mirror of `SiftVmDirtySet` in `src/col/granule/filter.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -92,47 +91,52 @@ fn overlaps_impl(ds: &CVmDirtySet, blocks: &[u64], nonempty: &[u64], lo: u32, hi
     }
     false
 }
-pub fn sift_vm_dirty_init(nheap_blocks: u32) -> CVmDirtySet {
-    unsafe {
-        pg_global::result_out(CVmDirtySet::default(), |d| {
-            let nwords = vm_words(u64::from(nheap_blocks));
-            d.blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast();
-            d.nonempty = pg_alloc_cur(vm_words(nwords as u64) * size_of::<u64>(), true)?.cast();
-            d.nheap_blocks = nheap_blocks;
-            Ok(())
-        })
+impl CVmDirtySet {
+    fn words_mut(&mut self) -> (&mut [u64], &mut [u64]) {
+        let nw = vm_words(u64::from(self.nheap_blocks));
+        unsafe {
+            (
+                sift_pg_base::guard::opt_slice_mut(self.blocks, nw),
+                sift_pg_base::guard::opt_slice_mut(self.nonempty, vm_words(nw as u64)),
+            )
+        }
     }
 }
+pub fn sift_vm_dirty_init(nheap_blocks: u32) -> CVmDirtySet {
+    crate::storage::compact::runner::pg_try::run_pg_global_out(CVmDirtySet::default(), || {
+        let nwords = vm_words(u64::from(nheap_blocks));
+        Ok(CVmDirtySet {
+            blocks: pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast(),
+            nonempty: pg_alloc_cur(vm_words(nwords as u64) * size_of::<u64>(), true)?.cast(),
+            nheap_blocks,
+            ..CVmDirtySet::default()
+        })
+    })
+}
 pub fn sift_vm_dirty_mark_tail(d: &mut CVmDirtySet, from_blk: u32) {
-    unsafe {
-        let nwords = vm_words(u64::from(d.nheap_blocks));
-        let blocks = sift_pg_base::guard::opt_slice_mut(d.blocks, nwords);
-        let nonempty = sift_pg_base::guard::opt_slice_mut(d.nonempty, vm_words(nwords as u64));
-        let first_w = from_blk / 64;
-        for w in first_w..(nwords as u32) {
-            let shift = if w == first_w { from_blk % 64 } else { 0 };
-            add_bits(blocks, nonempty, w, u64::MAX << shift);
-        }
+    let (blocks, nonempty) = d.words_mut();
+    let nwords = blocks.len();
+    let first_w = from_blk / 64;
+    for w in first_w..(nwords as u32) {
+        let shift = if w == first_w { from_blk % 64 } else { 0 };
+        add_bits(blocks, nonempty, w, u64::MAX << shift);
     }
 }
 pub fn sift_vm_dirty_scan_words(d: &mut CVmDirtySet, base: u32, words: &[u64]) {
-    unsafe {
-        let nw = vm_words(u64::from(d.nheap_blocks));
-        let blocks = sift_pg_base::guard::opt_slice_mut(d.blocks, nw);
-        let nonempty = sift_pg_base::guard::opt_slice_mut(d.nonempty, vm_words(nw as u64));
-        for (w, &word) in words.iter().enumerate() {
-            let b = u64::from(base) + (w as u64) * u64::from(SIFT_VM_BLOCKS_PER_WORD);
-            if b >= u64::from(d.nheap_blocks) {
-                break;
-            }
-            let mut clear = (!word) & SIFT_VM_ALL_VISIBLE_BITS;
-            clear = (clear | (clear >> 1)) & 0x3333_3333_3333_3333;
-            clear = (clear | (clear >> 2)) & 0x0F0F_0F0F_0F0F_0F0F;
-            clear = (clear | (clear >> 4)) & 0x00FF_00FF_00FF_00FF;
-            clear = (clear | (clear >> 8)) & 0x0000_FFFF_0000_FFFF;
-            clear = (clear | (clear >> 16)) & 0xFFFF_FFFF;
-            add_bits(blocks, nonempty, (b / 64) as u32, clear << (b % 64));
+    let nheap = u64::from(d.nheap_blocks);
+    let (blocks, nonempty) = d.words_mut();
+    for (w, &word) in words.iter().enumerate() {
+        let b = u64::from(base) + (w as u64) * u64::from(SIFT_VM_BLOCKS_PER_WORD);
+        if b >= nheap {
+            break;
         }
+        let mut clear = (!word) & SIFT_VM_ALL_VISIBLE_BITS;
+        clear = (clear | (clear >> 1)) & 0x3333_3333_3333_3333;
+        clear = (clear | (clear >> 2)) & 0x0F0F_0F0F_0F0F_0F0F;
+        clear = (clear | (clear >> 4)) & 0x00FF_00FF_00FF_00FF;
+        clear = (clear | (clear >> 8)) & 0x0000_FFFF_0000_FFFF;
+        clear = (clear | (clear >> 16)) & 0xFFFF_FFFF;
+        add_bits(blocks, nonempty, (b / 64) as u32, clear << (b % 64));
     }
 }
 pub unsafe extern "C" fn sift_vm_dirty_free(ds: *mut CVmDirtySet) {

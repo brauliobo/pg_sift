@@ -186,11 +186,7 @@ fn run_share(
         slot.nout = nout as u32;
     }
 }
-pub unsafe extern "C" fn sift_compact_par_run_shares(
-    rel: *mut sift_abi::HostRel,
-    sh_raw: *mut c_void,
-    slots: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_compact_par_run_shares(rel: &sift_abi::HostRel, sh_raw: *mut c_void, slots: *mut c_void) {
     unsafe {
         let sh = &*sh_raw.cast::<CompactParShared>();
         let nin = sh.nin as usize;
@@ -210,12 +206,12 @@ pub unsafe extern "C" fn sift_compact_par_run_shares(
             }
             let slot = slots.byte_add(s as usize * slot_size(sh.slot_cap)).cast::<CompactSlotHdr>();
             let out = sift_pg_base::guard::opt_slice_mut(slot.add(1).cast(), sh.slot_cap as usize);
-            run_share(&*rel, sh, &input, &mut *slot, out, s);
+            run_share(rel, sh, &input, &mut *slot, out, s);
             crate::storage::compact::runner::f2cv_op::sift_f2c_gate_parallel();
         }
     }
 }
-unsafe fn slot_outputs(slots: &[MaybeUninit<u8>], cap: u32) -> Vec<CSiftPartDesc> {
+fn slot_outputs(slots: &[MaybeUninit<u8>], cap: u32) -> Vec<CSiftPartDesc> {
     let mut outputs = Vec::new();
     for bytes in slots.chunks_exact(slot_size(cap)) {
         let slot = bytes.as_ptr().cast::<CompactSlotHdr>();
@@ -349,7 +345,7 @@ pub(crate) fn sift_compact_par_run(
             let run_res = (|| -> Result<(), SiftError> {
                 pg_try_void(move || {
                     sift_pg_base::pg::server::WaitForParallelWorkersToAttach((*ldr).pcxt.cast());
-                    sift_compact_par_run_shares(rel.as_ptr(), sh.cast(), (*ldr).parts);
+                    sift_compact_par_run_shares(rel, sh.cast(), (*ldr).parts);
                 })?;
                 sift_pg_base::host_result!(sift_f2c_par_dsm_fail(c"compact_par_share".as_ptr()))?;
                 pg_try_void(move || (crate::host::bindings().crt.sift_par_wait)(ldr.cast()))

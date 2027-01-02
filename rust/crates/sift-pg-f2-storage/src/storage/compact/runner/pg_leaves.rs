@@ -21,7 +21,7 @@ pub(crate) struct TransformRootPin {
 unsafe extern "C" {
     static sift_compact_fold: *const CCompactFoldCallbacks;
 }
-use crate::f2::storage::compact::runner::f2cv_vac_op::{sift_col_meta_read, sift_f2st_phase_visit};
+use crate::f2::storage::compact::runner::f2cv_vac_op::sift_f2st_phase_visit;
 unsafe extern "C" fn root_pin_cb(arg: *mut c_void) {
     unsafe {
         sift_f2st_phase_visit(5);
@@ -78,7 +78,7 @@ pub(crate) fn sift_f2c_fold_folds_part(fold: CompactFold, part_gen: u64) -> bool
         sift_f2c_fold_vtable().and_then(|v| v.folds_part).is_some_and(|f| f(state.as_ptr().cast(), part_gen))
     }
 }
-pub(crate) unsafe fn sift_f2c_fold_leaves(fold: &CompactFold, ncols: usize) -> &[bool] {
+pub(crate) fn sift_f2c_fold_leaves(fold: &CompactFold, ncols: usize) -> &[bool] {
     let Some(state) = fold.0 else { return &[] };
     let Some(leaves) = sift_f2c_fold_vtable().and_then(|v| v.folded_leaves) else { return &[] };
     unsafe { sift_pg_base::guard::opt_slice(leaves(state.as_ptr().cast()), ncols) }
@@ -137,13 +137,7 @@ pub(crate) fn sift_f2c_fold_finish(fold: CompactFold, committed: bool, holdoff: 
     }
 }
 pub(crate) fn sift_f2c_hyb_fold_granule(fold: CompactFold, part_gen: u64, g: u32) -> bool {
-    unsafe {
-        let Some(state) = fold.0 else { return false };
-        match (*sift_compact_fold).folds_granule {
-            Some(f) => f(state.as_ptr().cast(), part_gen, g),
-            None => false,
-        }
-    }
+    unsafe { crate::storage::root::stor::sift_f2d_fold_folds_granule(fold, part_gen, g) }
 }
 #[inline]
 pub(crate) fn sift_f2c_hyb_set_io_seq(part: &mut CSiftPart) {
@@ -173,14 +167,14 @@ pub(crate) fn sift_f2c_manifest_commit_scope(
     }
     applied
 }
-pub unsafe extern "C" fn sift_transform_find_lineage_ref(
-    rel: *mut HostRel,
-    meta: *const SiftColMetaPageData,
-    out: *mut CSiftManifestScopeRef,
+pub extern "C" fn sift_transform_find_lineage_ref(
+    rel: &HostRel,
+    meta: &SiftColMetaPageData,
+    out: &mut CSiftManifestScopeRef,
 ) -> bool {
     unsafe {
         let mut n: c_int = 0;
-        let refs = crate::f2::manifest::mf::rt_parts::sift_manifest_read_scopes(rel, meta, &mut n);
+        let refs = crate::f2::manifest::mf::rt_parts::sift_manifest_read_scopes(rel.as_ptr(), meta, &mut n);
         let found = if n > 0 && !refs.is_null() {
             let last = &*refs.add((n - 1) as usize);
             last.scope_ord == SIFT_SCOPE_LINEAGE_ORD
@@ -199,12 +193,10 @@ pub unsafe extern "C" fn sift_transform_find_lineage_ref(
     }
 }
 pub(crate) fn sift_xform_pg_meta_compat_has_lineage(rel: &HostRel, compat_out: &mut u64) -> bool {
-    unsafe {
-        let meta = sift_col_meta_read(rel.as_ptr());
-        *compat_out = meta.common.compat_flags;
-        let mut r: CSiftManifestScopeRef = FromZeros::new_zeroed();
-        sift_transform_find_lineage_ref(rel.as_ptr(), &meta, &mut r)
-    }
+    let meta = crate::storage::compact::runner::vac::pg_leaves::sift_f2v_meta_read(rel);
+    *compat_out = meta.common.compat_flags;
+    let mut r: CSiftManifestScopeRef = FromZeros::new_zeroed();
+    sift_transform_find_lineage_ref(rel, &meta, &mut r)
 }
 pub(crate) fn sift_xform_pg_attach_pin(out: &mut CSiftTransformRootView, pin_id: u64) -> Result<(), SiftError> {
     unsafe {

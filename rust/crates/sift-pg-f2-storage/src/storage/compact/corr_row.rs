@@ -195,15 +195,14 @@ pub(crate) fn capture_before_fold(
     if !buf.enabled || buf.overflow || rows.rows() == 0 {
         return None;
     }
-    unsafe {
-        sift_corr_row_capture_dead(buf, rows, part_gen, granule, row0, dead);
-        if buf.overflow
-            || (!fold.is_none() && !crate::storage::root::stor::sift_f2d_fold_folds_granule(fold, part_gen, granule))
-        {
-            return None;
-        }
-        sift_corr_row_snapshot_before_fold(buf, rows)
+    sift_corr_row_capture_dead(buf, rows, part_gen, granule, row0, dead);
+    if buf.overflow
+        || (!fold.is_none()
+            && !crate::storage::compact::runner::pg_leaves::sift_f2c_hyb_fold_granule(fold, part_gen, granule))
+    {
+        return None;
     }
+    sift_corr_row_snapshot_before_fold(buf, rows)
 }
 fn sift_corr_row_capture_dead(br: &mut CorrRows, one: &CSiftRowBuf, src_gen: u64, granule: u32, r0: u32, dead: &[u64]) {
     {

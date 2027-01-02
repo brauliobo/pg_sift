@@ -90,7 +90,7 @@ struct CCacheCounts {
 static ROOT_CACHE_COUNTS: CCacheCounts = CCacheCounts { hits: AtomicU64::new(0), misses: AtomicU64::new(0) };
 use sift_pg_table::common::SyncCacheKind;
 static ROOT_CACHE_KIND: OnceLock<SyncCacheKind> = OnceLock::new();
-pub(crate) unsafe fn sift_f2c_stringinfo_init<T>(si: &mut T) {
+pub(crate) fn sift_f2c_stringinfo_init<T>(si: &mut T) {
     unsafe { initStringInfo(ptr::from_mut(si).cast()) };
 }
 pub fn sift_f2c_hyb_put_cc_ints<'a>(
@@ -240,7 +240,7 @@ pub(crate) fn sift_f2v_drop_finish_stats(rel: &HostRel, store: &CSiftF2Store) {
         }
         let m = sift_col_meta_read(rel.as_ptr());
         crate::storage::compact::runner::f2cv_op::sift_f2v_report_vacuum(
-            rel.as_ptr(),
+            rel,
             m.total_rows.saturating_sub(m.total_dead),
             m.total_dead,
         );
@@ -258,7 +258,7 @@ pub fn sift_f2v_policy_raw(rel: &HostRel, l0: &mut c_int, sc: &mut f64, pct: &mu
             *pct = if o.dead_rewrite_pct > 0 { o.dead_rewrite_pct } else { sift_dead_rewrite_pct };
             return;
         }
-        crate::storage::compact::runner::f2cv_op::sift_f2v_policy_index(rel.as_ptr(), l0, sc);
+        crate::storage::compact::runner::f2cv_op::sift_f2v_policy_index(rel, l0, sc);
         *pct = sift_dead_rewrite_pct;
     }
 }

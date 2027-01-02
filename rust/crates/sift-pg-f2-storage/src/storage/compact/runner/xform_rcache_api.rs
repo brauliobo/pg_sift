@@ -10,7 +10,7 @@ use crate::f2::storage::compact::xform::root_cache::{
 };
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
 use crate::storage::compact::runner::pg_leaves::TransformRootPin;
-use crate::storage::compact::runner::pg_try::pg_try;
+use crate::storage::compact::runner::pg_try::{pg_try, run_pg_call, run_pg_call_out, run_pg_global_out, switch_mcxt};
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -26,7 +26,6 @@ use sift_f2_compact::xform_wire::parse_root_bytes_layout;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
-use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 #[cfg(feature = "testing")]
 static XFORM_ROOT_READS: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
@@ -94,12 +93,9 @@ pub(crate) fn find_lineage_ref_try(
     rel: &HostRel,
     meta_buf: &SiftColMetaPageData,
 ) -> Result<Option<CSiftManifestScopeRef>, SiftError> {
-    unsafe {
-        let mut sref: CSiftManifestScopeRef = sift_pg_base::zero::FromZeros::new_zeroed();
-        let sp = &raw mut sref;
-        let found = pg_try(move || sift_transform_find_lineage_ref(rel.as_ptr(), meta_buf, sp))?;
-        Ok(found.then_some(sref))
-    }
+    let mut sref: CSiftManifestScopeRef = sift_pg_base::zero::FromZeros::new_zeroed();
+    let found = pg_try(|| sift_transform_find_lineage_ref(rel, meta_buf, &mut sref))?;
+    Ok(found.then_some(sref))
 }
 pub(crate) fn with_scratch_mcxt<T, F>(name: &core::ffi::CStr, f: F) -> Result<T, SiftError>
 where
@@ -124,39 +120,15 @@ pub(crate) fn rcache_install_or_invalidate(rel: &HostRel, sref: &CSiftManifestSc
 }
 pub(super) unsafe extern "C" fn rcache_oldest_cb(_ctx: *mut c_void) -> u64 {
     sift_xform_pg_visit(22);
-    if RCACHE_REGISTERED.with(Cell::get) {
-        unsafe {
-            pg_global::result_out(u64::MAX, |t| {
-                *t = root_cache::oldest();
-                Ok(())
-            })
-        }
-    } else {
-        u64::MAX
-    }
+    if RCACHE_REGISTERED.with(Cell::get) { run_pg_global_out(u64::MAX, || Ok(root_cache::oldest())) } else { u64::MAX }
 }
 pub(super) unsafe extern "C" fn rcache_evict_one_cb(_ctx: *mut c_void) -> bool {
     sift_xform_pg_visit(23);
-    RCACHE_REGISTERED.with(Cell::get)
-        && unsafe {
-            pg_global::result_out(false, |e| {
-                *e = root_cache::evict_one();
-                Ok(())
-            })
-        }
+    RCACHE_REGISTERED.with(Cell::get) && run_pg_global_out(false, || Ok(root_cache::evict_one()))
 }
 pub(super) unsafe extern "C" fn rcache_bytes_cb(_ctx: *mut c_void) -> usize {
     sift_xform_pg_visit(24);
-    if RCACHE_REGISTERED.with(Cell::get) {
-        unsafe {
-            pg_global::result_out(0, |b| {
-                *b = root_cache::bytes();
-                Ok(())
-            })
-        }
-    } else {
-        0
-    }
+    if RCACHE_REGISTERED.with(Cell::get) { run_pg_global_out(0, || Ok(root_cache::bytes())) } else { 0 }
 }
 fn ensure_root_cache() {
     {
@@ -321,11 +293,8 @@ pub(crate) fn read_root_try(rel: &HostRel, out: &mut CSiftTransformRootView) -> 
             let Some(section) = part.section(SEC_TRANSFORM_EVENT) else { return Ok(false) };
             let raw = section.read(rel)?;
             let ext = part.blocks();
-            // SAFETY: the section lives in the scratch context until installation has copied it.
-            unsafe {
-                let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller.as_ptr());
-                rcache_install_try(rel, meta.scope_dir_gen, meta.scope_dir_blk, &sref, &*raw, &ext, Some(out))
-            }
+            let _caller_mcxt = switch_mcxt(caller);
+            rcache_install_try(rel, meta.scope_dir_gen, meta.scope_dir_blk, &sref, &raw, &ext, Some(out))
         })
     })
 }
@@ -333,12 +302,10 @@ pub(crate) fn sift_transform_root_pin_release(cache_pin: Option<&mut TransformRo
     let id = sift_xform_pg_take_pin_id(cache_pin);
     if id != 0 {
         let tick = (crate::host::bindings().crt.sift_cache_tick)();
-        unsafe {
-            pg_global::result(|| {
-                root_cache::release(RootPinId(id), tick);
-                Ok(())
-            })
-        };
+        run_pg_call(None, || {
+            root_cache::release(RootPinId(id), tick);
+            Ok(())
+        });
     }
 }
 pub fn sift_transform_root_cache_repoint(
@@ -348,23 +315,30 @@ pub fn sift_transform_root_cache_repoint(
 ) {
     root_cache::repoint(&rel.locator(), old_ref, new_ref);
 }
+pub(crate) fn read_root(rel: &HostRel) -> Option<CSiftTransformRootView> {
+    let mut out = CSiftTransformRootView::default();
+    run_pg_call_out(rel, false, || read_root_try(rel, &mut out)).then_some(out)
+}
+pub(crate) fn free_root_view(vr: &mut CSiftTransformRootView) {
+    unsafe {
+        if !vr.cache_pin.is_null() {
+            sift_transform_root_pin_release(vr.cache_pin.cast::<TransformRootPin>().as_mut());
+        }
+        if !vr.backing.is_null() {
+            pg_free(vr.backing);
+        }
+    }
+    *vr = sift_pg_base::zero::FromZeros::new_zeroed();
+}
 pub unsafe extern "C" fn sift_transform_read_root(rel: *mut HostRel, out: *mut CSiftTransformRootView) -> bool {
     unsafe {
-        pg_result_out(rel, false, |ok| {
-            *ok = read_root_try(&*rel, &mut *out)?;
-            Ok(())
-        })
+        let rel = &*rel;
+        let out = &mut *out;
+        run_pg_call_out(rel, false, || read_root_try(rel, out))
     }
 }
 pub unsafe extern "C" fn sift_transform_root_free(v: *mut CSiftTransformRootView) {
-    let Some(vr) = (unsafe { v.as_mut() }) else {
-        return;
-    };
-    if !vr.cache_pin.is_null() {
-        unsafe { sift_transform_root_pin_release(vr.cache_pin.cast::<TransformRootPin>().as_mut()) };
+    if let Some(vr) = unsafe { v.as_mut() } {
+        free_root_view(vr);
     }
-    if !vr.backing.is_null() {
-        unsafe { pg_free(vr.backing) };
-    }
-    *vr = sift_pg_base::zero::FromZeros::new_zeroed();
 }

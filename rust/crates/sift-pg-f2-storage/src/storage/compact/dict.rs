@@ -55,8 +55,10 @@ impl DictMerge {
     ) -> Result<Self, SiftError> {
         let (nparts, ncols) = (parts.len(), spec.ncols as usize);
         // SAFETY: the caller passes a spec of `ncols` columns, and `keep_strings` null or with one flag for each.
-        let (kinds, sort_cols) =
-            unsafe { (opt_slice(spec.kinds, ncols), opt_slice(spec.sort_cols, spec.nsort.max(0) as usize)) };
+        let (kinds, sort_cols) = {
+            use crate::storage::compact::runner::pg_try::PartSpecExt;
+            (spec.kinds_slice(), spec.sort_cols_slice())
+        };
         let remap_on = sift_compact_dict_remap.load(Ordering::Relaxed) && nparts > 0;
         let mut merge =
             Self { kinds: kinds.to_vec(), dicts: vec![None; ncols], maps: SourceCodeMaps::new(nparts, ncols) };

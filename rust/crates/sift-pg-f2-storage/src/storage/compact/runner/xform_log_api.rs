@@ -9,22 +9,19 @@ use crate::f2::storage::compact::xform::log::{
     sift_rs_xform_prepare_batch_full,
 };
 use crate::f2::storage::compact::xform::ops::sift_rs_xform_max_seq_at_ver;
-use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::storage::abi::PartViewRef;
+use crate::storage::compact::runner::pg_try::{run_pg_call, run_pg_call_out, run_pg_global_out};
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
 pub(crate) use crate::storage::compact::runner::xform_rcache_api::{
-    find_lineage_ref_try, note_full_sort, note_root_read, note_root_write, parse_root_bytes_try,
+    find_lineage_ref_try, free_root_view, note_full_sort, note_root_read, note_root_write, parse_root_bytes_try,
     rcache_install_or_invalidate, rcache_install_try, rcache_lookup_part_try, rcache_lookup_try, read_meta_dir_try,
-    read_root_try, with_open_part, with_scratch_mcxt,
+    read_root, read_root_try, with_open_part, with_scratch_mcxt,
 };
 pub use crate::storage::compact::runner::xform_rcache_api::{sift_transform_read_root, sift_transform_root_free};
 use core::cell::Cell;
 use core::ffi::c_int;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static DEP_HINT_REL: Cell<u32> = const { Cell::new(0) };
@@ -66,37 +63,32 @@ pub fn transform_sources(rel: &sift_abi::HostRel, part: PartViewRef<'_>) -> Resu
     Ok(Some((flags, sources)))
 }
 pub fn sift_transform_encode_inline<'a>(d: &mut CSiftTransformDraft, ngranules: u32) -> &'a [u8] {
-    unsafe {
-        pg_global::result_out(&[][..], |raw| {
-            *raw = sift_rs_xform_encode_inline_full(d, ngranules)?;
-            Ok(())
-        })
-    }
+    run_pg_global_out(&[][..], || sift_rs_xform_encode_inline_full(d, ngranules))
 }
 pub fn sift_transform_prepare_batch(rel: &sift_abi::HostRel, drafts: &[CSiftTransformDraft]) -> CSiftTransformPrepared {
-    unsafe {
-        sift_xform_pg_visit(17);
-        if drafts.is_empty() {
-            return FromZeros::new_zeroed();
-        }
-        let has_c = (crate::host::bindings().scope.sift_f2s_lineage_has_consumers)(rel);
-        let has_d = if has_c {
-            true
-        } else if DEP_HINT_REL.with(Cell::get) == rel.oid() {
-            DEP_HINT_VAL.with(Cell::get)
-        } else {
-            has_derived_dependents(rel)
-        };
-        pg_result_out(rel.as_ptr(), FromZeros::new_zeroed(), |prep| {
-            sift_rs_xform_prepare_batch_full(rel, drafts, has_c, has_d, prep)
-        })
+    sift_xform_pg_visit(17);
+    if drafts.is_empty() {
+        return FromZeros::new_zeroed();
     }
+    let has_c = unsafe { (crate::host::bindings().scope.sift_f2s_lineage_has_consumers)(rel) };
+    let has_d = if has_c {
+        true
+    } else if DEP_HINT_REL.with(Cell::get) == rel.oid() {
+        DEP_HINT_VAL.with(Cell::get)
+    } else {
+        has_derived_dependents(rel)
+    };
+    run_pg_call_out(rel, FromZeros::new_zeroed(), || {
+        let mut prep: CSiftTransformPrepared = FromZeros::new_zeroed();
+        sift_rs_xform_prepare_batch_full(rel, drafts, has_c, has_d, &mut prep)?;
+        Ok(prep)
+    })
 }
 pub fn sift_transform_commit(rel: &sift_abi::HostRel, prep: &mut CSiftTransformPrepared) {
-    unsafe { pg_result(rel.as_ptr(), || sift_rs_xform_finish_prepared(rel, prep, true)) };
+    run_pg_call(Some(rel), || sift_rs_xform_finish_prepared(rel, prep, true));
 }
 pub fn sift_transform_abort(rel: &sift_abi::HostRel, prep: &mut CSiftTransformPrepared) {
-    unsafe { pg_result(rel.as_ptr(), || sift_rs_xform_finish_prepared(rel, prep, false)) };
+    run_pg_call(Some(rel), || sift_rs_xform_finish_prepared(rel, prep, false));
 }
 pub fn sift_transform_part_blocks(
     rel: &sift_abi::HostRel,
@@ -107,16 +99,16 @@ pub fn sift_transform_part_blocks(
     part_blocks_inner(rel, part, keep)
 }
 pub fn sift_transform_max_seq_at_version(rel: &sift_abi::HostRel, max_manifest_version: u64) -> u64 {
-    unsafe {
-        sift_xform_pg_visit(20);
-        let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
-        if max_manifest_version == 0 || !sift_transform_read_root(rel.as_ptr(), &mut rv) {
-            return 0;
-        }
-        let max_seq = sift_rs_xform_max_seq_at_ver(opt_slice(rv.dir, rv.dir_hdr.ndir as usize), max_manifest_version);
-        sift_transform_root_free(&mut rv);
-        max_seq
+    sift_xform_pg_visit(20);
+    if max_manifest_version == 0 {
+        return 0;
     }
+    let Some(mut rv) = read_root(rel) else {
+        return 0;
+    };
+    let max_seq = sift_rs_xform_max_seq_at_ver(rv.dir_entries(), max_manifest_version);
+    free_root_view(&mut rv);
+    max_seq
 }
 /// Drops the events that no summary in `named` and no reader before the two versions needs.
 ///
@@ -133,7 +125,7 @@ pub fn sift_transform_prune(
     sift_rs_xform_prune_full(rel, named, min_preagg_version, min_corr_ack_seq)
 }
 pub unsafe extern "C" fn sift_transform_move_event(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     slot: u32,
     part_gen: u64,
     header: u32,
@@ -141,17 +133,10 @@ pub unsafe extern "C" fn sift_transform_move_event(
     to: *const CExtent,
     nto: c_int,
 ) -> bool {
-    unsafe {
-        pg_result_out(rel, false, |applied| {
-            sift_rs_xform_move_event_full(
-                &*rel,
-                slot,
-                part_gen,
-                header,
-                cut,
-                sift_pg_base::guard::opt_slice(to, nto as usize),
-                applied,
-            )
-        })
-    }
+    crate::storage::compact::runner::pg_try::run_pg_call_out(rel, false, || {
+        let mut applied = false;
+        let to_sl = unsafe { sift_pg_base::guard::opt_slice(to, nto as usize) };
+        sift_rs_xform_move_event_full(rel, slot, part_gen, header, cut, to_sl, &mut applied)?;
+        Ok(applied)
+    })
 }

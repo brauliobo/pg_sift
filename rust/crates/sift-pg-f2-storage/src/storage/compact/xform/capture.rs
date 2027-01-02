@@ -39,7 +39,7 @@ use sift_f2_compact::xform_wire::OutIdxEntry;
 use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 use sift_f2_wire::transform_log::SiftTransformColDigest;
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
+use sift_pg_base::pg::{McxtOps, PgSlice};
 fn fold_query<'a>(
     rel: &HostRel,
     fold: CompactFold,
@@ -104,7 +104,8 @@ struct SourceDict<'a> {
 }
 
 fn source_kinds(spec: &CSiftPartSpec) -> &[i32] {
-    unsafe { opt_slice(spec.kinds, spec.ncols.max(0) as usize) }
+    use crate::storage::compact::runner::pg_try::PartSpecExt;
+    spec.kinds_slice()
 }
 impl<'a> Sources<'a> {
     pub(crate) fn len(self) -> usize {
@@ -152,57 +153,55 @@ pub(crate) fn sift_rs_lineage_build_from_inputs<'a>(
     grans: &[CSiftHybridOutGran],
     out_nrows: u64,
 ) -> Result<&'a [u8], SiftError> {
-    unsafe {
-        let n = sources.len();
-        let kinds = source_kinds(spec);
-        let mut srcs = Vec::with_capacity(n);
-        let mut changed: Vec<LineageDictInput<'_>> = Vec::new();
-        let mut any_fold = false;
-        for i in 0..n {
-            let (sd, sng) = sources.part(i);
-            let folded = if !fold.is_none() { fold_query(rel, fold, 0, sd.part_gen, 0)?.0 } else { false };
-            any_fold |= folded;
-            srcs.push(LineageSrcInput {
-                part_gen: sd.part_gen,
-                dv_gen: sd.dv_gen,
-                nrows: sd.nrows,
-                ndead: sd.ndead,
-                ngranules: sng,
-                has_dv: sd.dv_blk != INVALID_BLOCK_NUMBER,
-                dv_settled: (sd.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
-                folded,
-            });
-            for SourceDict { leaf, codes, .. } in sources.of_source(kinds, i).into_iter().filter(|d| !d.identity) {
-                changed.push(LineageDictInput { src_idx: i as u16, leaf, codes });
-            }
+    let n = sources.len();
+    let kinds = source_kinds(spec);
+    let mut srcs = Vec::with_capacity(n);
+    let mut changed: Vec<LineageDictInput<'_>> = Vec::new();
+    let mut any_fold = false;
+    for i in 0..n {
+        let (sd, sng) = sources.part(i);
+        let folded = if !fold.is_none() { fold_query(rel, fold, 0, sd.part_gen, 0)?.0 } else { false };
+        any_fold |= folded;
+        srcs.push(LineageSrcInput {
+            part_gen: sd.part_gen,
+            dv_gen: sd.dv_gen,
+            nrows: sd.nrows,
+            ndead: sd.ndead,
+            ngranules: sng,
+            has_dv: sd.dv_blk != INVALID_BLOCK_NUMBER,
+            dv_settled: (sd.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
+            folded,
+        });
+        for SourceDict { leaf, codes, .. } in sources.of_source(kinds, i).into_iter().filter(|d| !d.identity) {
+            changed.push(LineageDictInput { src_idx: i as u16, leaf, codes });
         }
-        let (f_bloom, f_dgen) = if any_fold {
-            let (_, bloom, dgen, _, _) = fold_query(rel, fold, 2, 0, 0)?;
-            (bloom, dgen)
-        } else {
-            (0, 0)
-        };
-        let cgrs = grans;
-        let has_grans = !cgrs.is_empty() && cgrs.iter().all(|g| g.is_pass || g.has_lineage_src || g.has_col_lineage);
-        let lgrans: Vec<LineageGranInput> = if has_grans {
-            cgrs.iter()
-                .map(|g| LineageGranInput { src_part: u32::from(g.src_part), src_g: g.src_g, is_pass: g.is_pass })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let wire = build_lineage_section_wire(
-            &srcs,
-            &changed,
-            has_grans.then_some(lgrans.as_slice()),
-            all_settled_ok,
-            concat,
-            out_nrows,
-            f_bloom,
-            f_dgen,
-        );
-        Ok(McxtRef::from_raw(crate::storage::abi::base::sift_f2d_current_mcxt()).alloc_slice(&wire)?)
     }
+    let (f_bloom, f_dgen) = if any_fold {
+        let (_, bloom, dgen, _, _) = fold_query(rel, fold, 2, 0, 0)?;
+        (bloom, dgen)
+    } else {
+        (0, 0)
+    };
+    let cgrs = grans;
+    let has_grans = !cgrs.is_empty() && cgrs.iter().all(|g| g.is_pass || g.has_lineage_src || g.has_col_lineage);
+    let lgrans: Vec<LineageGranInput> = if has_grans {
+        cgrs.iter()
+            .map(|g| LineageGranInput { src_part: u32::from(g.src_part), src_g: g.src_g, is_pass: g.is_pass })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let wire = build_lineage_section_wire(
+        &srcs,
+        &changed,
+        has_grans.then_some(lgrans.as_slice()),
+        all_settled_ok,
+        concat,
+        out_nrows,
+        f_bloom,
+        f_dgen,
+    );
+    Ok(crate::storage::compact::runner::pg_try::current_mcxt().alloc_slice(&wire)?)
 }
 pub(crate) fn sift_rs_granule_state_build_full<'a>(
     rel: &HostRel,

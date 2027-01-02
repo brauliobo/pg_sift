@@ -25,14 +25,14 @@ use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_p
 pub fn sift_f2v_visit(tag: c_int) {
     sift_f2st_phase_visit(10 + tag);
 }
-pub fn sift_f2v_meta_version(rel: &HostRel) -> u64 {
-    unsafe { sift_col_meta_read(rel.as_ptr()).manifest_version }
-}
 pub fn sift_f2v_meta_read(rel: &HostRel) -> SiftColMetaPageData {
     unsafe { sift_col_meta_read(rel.as_ptr()) }
 }
+pub fn sift_f2v_meta_version(rel: &HostRel) -> u64 {
+    sift_f2v_meta_read(rel).manifest_version
+}
 pub fn sift_f2v_meta_compat_flags(rel: &HostRel) -> u64 {
-    unsafe { sift_col_meta_read(rel.as_ptr()).common.compat_flags }
+    sift_f2v_meta_read(rel).common.compat_flags
 }
 pub fn sift_f2v_read_col_delta_anchor(
     rel: &HostRel,
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
     relid: u32,
     cutoff: i64,
     col: *const c_char,
-    out: *mut SiftDropResult,
+    out: &mut SiftDropResult,
 ) {
     unsafe {
         run_pg_out(None, (), || {

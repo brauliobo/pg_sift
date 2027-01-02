@@ -147,31 +147,31 @@ const SIFT_PARTENTRY_HAS_COL_DELTA_U32: u32 = 1 << 5;
 #[inline]
 pub(crate) fn rowbuf_row_cap() -> c_int {
     let (mut rows, mut elems) = (0, 0u32);
-    unsafe { sift_f2c_rowbuf_caps(&mut rows, &mut elems) };
+    sift_f2c_rowbuf_caps(&mut rows, &mut elems);
     rows
 }
 #[inline]
 pub(crate) fn rowbuf_elem_cap() -> u32 {
     let (mut rows, mut elems) = (0, 0u32);
-    unsafe { sift_f2c_rowbuf_caps(&mut rows, &mut elems) };
+    sift_f2c_rowbuf_caps(&mut rows, &mut elems);
     elems
 }
 pub(crate) fn rowbuf_at_cap(r: &crate::f2::storage::abi::structs::CSiftRowBuf, extra_rows: c_int) -> bool {
     let (mut max_rows, mut max_elems) = (0, 0u32);
+    sift_f2c_rowbuf_caps(&mut max_rows, &mut max_elems);
+    let headroom = (max_elems / 16).min(1 << 20);
+    if i64::from(r.n) + i64::from(extra_rows) >= i64::from(max_rows) {
+        return true;
+    }
     unsafe {
-        sift_f2c_rowbuf_caps(&mut max_rows, &mut max_elems);
-        let headroom = (max_elems / 16).min(1 << 20);
-        if i64::from(r.n) + i64::from(extra_rows) >= i64::from(max_rows) {
-            return true;
-        }
         for gi in 0..isize::from(r.ngroups) {
             let g = *r.groups.offset(gi) as usize;
             if *r.nelem.add(g) >= max_elems - headroom {
                 return true;
             }
         }
-        false
     }
+    false
 }
 pub(crate) fn part_zones_time_bounds(
     zones: &[crate::storage::abi::granule::CZone],
@@ -266,6 +266,84 @@ pub fn run_pg_call_out<R, F: FnOnce() -> Result<R, SiftError>>(rel: &HostRel, de
             Ok(())
         })
     }
+}
+#[inline]
+pub fn run_pg_global_out<R, F: FnOnce() -> Result<R, SiftError>>(default: R, f: F) -> R {
+    const {
+        assert!(!needs_drop::<R>());
+    }
+    unsafe {
+        sift_pg_base::pg::frame::global::result_out(default, |out| {
+            *out = f()?;
+            Ok(())
+        })
+    }
+}
+#[inline]
+pub fn current_mcxt<'a>() -> &'a HostMemCtx {
+    // SAFETY: backend thread always has a live CurrentMemoryContext.
+    unsafe { sift_pg_base::pg::context(sift_pg_base::pg::mcxt_current()) }
+}
+#[inline]
+pub fn switch_mcxt(cx: &HostMemCtx) -> McxtSwitchGuard {
+    // SAFETY: caller ensures `cx` outlives the returned guard.
+    unsafe { McxtSwitchGuard::switch(cx.as_ptr()) }
+}
+#[inline]
+pub(crate) fn reset_mcxt(cx: &HostMemCtx) {
+    // SAFETY: caller ensures no live references into `cx`.
+    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_reset(cx.as_ptr()) };
+}
+#[inline]
+pub(crate) fn mem_cx_allocated(cx: &HostMemCtx, recurse: bool) -> usize {
+    // SAFETY: `cx` is a live memory context.
+    unsafe { crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated(cx.as_ptr(), recurse) }
+}
+#[inline]
+pub(crate) fn mem_used(mem: &mut sift_pg_base::abi::engine::CMemTracker) -> usize {
+    // SAFETY: `mem` is a live memory tracker.
+    unsafe { (crate::host::bindings().crt.sift_mem_used)(mem) }
+}
+#[inline]
+pub(crate) fn xid_horizon_status(hc: &mut crate::host::CXidHorizonCache, xid: u32) -> c_int {
+    // SAFETY: `hc` is an initialized horizon cache.
+    unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(hc, xid) }
+}
+pub(crate) trait PartSpecExt {
+    fn kinds_slice(&self) -> &[c_int];
+    fn sort_cols_slice(&self) -> &[u16];
+}
+impl PartSpecExt for crate::f2::storage::abi::structs::CSiftPartSpec {
+    #[inline]
+    fn kinds_slice(&self) -> &[c_int] {
+        // SAFETY: `kinds` holds `ncols` column kind entries.
+        unsafe { sift_pg_base::guard::opt_slice(self.kinds, self.ncols.max(0) as usize) }
+    }
+    #[inline]
+    fn sort_cols_slice(&self) -> &[u16] {
+        // SAFETY: `sort_cols` holds `nsort` column indices.
+        unsafe { sift_pg_base::guard::opt_slice(self.sort_cols, self.nsort.max(0) as usize) }
+    }
+}
+pub(crate) trait ReleasedExt {
+    fn release_list_safe(&mut self) -> sift_pg_core::sys::root::extent::ReleaseExtents<'_>;
+}
+impl ReleasedExt for sift_pg_core::sys::root::extent::SiftExtVec {
+    #[inline]
+    fn release_list_safe(&mut self) -> sift_pg_core::sys::root::extent::ReleaseExtents<'_> {
+        // SAFETY: the extent vector is owned by this compaction or vacuum host.
+        unsafe { self.release_list() }
+    }
+}
+#[inline]
+pub(crate) fn leak_slice<'a>(s: crate::host::HostBytes) -> &'a mut [u8] {
+    // SAFETY: caller intends the host-allocated bytes to live until their memory context resets.
+    unsafe { s.leak() }
+}
+#[inline]
+pub(crate) fn mem_end(mem: &mut sift_pg_base::abi::engine::CMemTracker) {
+    // SAFETY: `mem` is a live memory tracker being finalized.
+    unsafe { (crate::host::bindings().crt.sift_mem_end)(mem) };
 }
 /* ---- RAII Drop guards ---- */
 pub(crate) use sift_pg_base::pg::PgMcxtGuard as McxtSwitchGuard;

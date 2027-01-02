@@ -4,10 +4,11 @@ use crate::f2::storage::compact::core::{CompactGroupRef, sift_compact_l0_pressur
 use crate::f2::storage::compact::vac_req_seal::{
     sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0, sift_rs_vac_req_drain, sift_rs_vac_req_push,
 };
-use crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc;
 use crate::storage::build::compact_hooks::CompactRanges;
 use crate::storage::compact::plan::sift_rs_compact_plan_groups;
-use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGroup, pg_try_void, run_pg_call};
+use crate::storage::compact::runner::pg_try::{
+    CSiftCompactChain, CSiftCompactGroup, current_mcxt, pg_try, pg_try_void, run_pg_call, run_pg_call_out,
+};
 use crate::storage::compact::runner::vac::maint_api::{sift_f2_compact_policy, sift_f2_l0_crowded};
 use crate::storage::compact::runner::vac::run_types::{sift_f2_fold_due_raw, sift_f2_vac_output_budget};
 use core::cell::{Cell, RefCell};
@@ -23,9 +24,7 @@ use sift_pg_base::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::error::callback_result;
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, context_ptr};
-use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{GetCurrentTimestamp, GetTopTransactionIdIfAny};
 const BUILD_REQUEST_KIND: c_int = 14;
@@ -135,19 +134,20 @@ fn maint_request_opts(rel: &HostRel, req: CMaintReq) -> bool {
         true
     }
 }
+fn my_database_id() -> u32 {
+    unsafe { sift_pg_base::pg::externs::MyDatabaseId }
+}
 fn init_maint_req(rel: &HostRel, kind: c_int, tier: c_int, part_id: u64, key_lo: Option<&[u8; 40]>) -> CMaintReq {
-    unsafe {
-        let mut req = CMaintReq::default();
-        req.db = sift_pg_base::pg::externs::MyDatabaseId;
-        req.rel = rel.oid();
-        req.kind = kind as u32;
-        req.tier = tier;
-        req.part_id = part_id;
-        if let Some(key) = key_lo {
-            req.part_key.raw = *key;
-        }
-        req
+    let mut req = CMaintReq::default();
+    req.db = my_database_id();
+    req.rel = rel.oid();
+    req.kind = kind as u32;
+    req.tier = tier;
+    req.part_id = part_id;
+    if let Some(key) = key_lo {
+        req.part_key.raw = *key;
     }
+    req
 }
 
 pub fn sift_f2_vac_request_parts(
@@ -160,40 +160,34 @@ pub fn sift_f2_vac_request_parts(
     wake_backoff: bool,
     horizon: u64,
 ) -> bool {
-    {
-        let mut req = init_maint_req(rel, kind, tier, part_id, key_lo.filter(|_| part_id != 0));
-        req.urgency = urgency;
-        req.wake_backoff = wake_backoff;
-        req.horizon = horizon;
-        maint_request_opts(rel, req)
-    }
+    let mut req = init_maint_req(rel, kind, tier, part_id, key_lo.filter(|_| part_id != 0));
+    req.urgency = urgency;
+    req.wake_backoff = wake_backoff;
+    req.horizon = horizon;
+    maint_request_opts(rel, req)
 }
 fn queue_refresh_inner(index: &HostRel, base: u32, mut policy: CSiftRefreshPolicy, urgency: u32, wake: bool) {
-    unsafe {
-        policy.base = base;
-        let mut req = CMaintReq::default();
-        req.db = sift_pg_base::pg::externs::MyDatabaseId;
-        req.rel = index.oid();
-        req.kind = DERIVED_REFRESH_KIND as u32;
-        req.tier = SIFT_MAINT_TIER_DEFAULT;
-        req.urgency = urgency;
-        req.wake_backoff = wake;
-        req.part_key.set_refresh(policy);
-        let _ = maint_request_opts(index, req);
-    }
+    policy.base = base;
+    let mut req = CMaintReq::default();
+    req.db = my_database_id();
+    req.rel = index.oid();
+    req.kind = DERIVED_REFRESH_KIND as u32;
+    req.tier = SIFT_MAINT_TIER_DEFAULT;
+    req.urgency = urgency;
+    req.wake_backoff = wake;
+    req.part_key.set_refresh(policy);
+    let _ = maint_request_opts(index, req);
 }
-pub unsafe extern "C" fn sift_f2_queue_refresh(index: *mut HostRel, base: u32, policy: CSiftRefreshPolicy) {
-    unsafe { queue_refresh_inner(&*index, base, policy, 0, false) };
+pub extern "C" fn sift_f2_queue_refresh(index: &HostRel, base: u32, policy: CSiftRefreshPolicy) {
+    queue_refresh_inner(index, base, policy, 0, false);
 }
-pub unsafe extern "C" fn sift_f2_queue_refresh_wake(index: *mut HostRel, base: u32, policy: CSiftRefreshPolicy) {
-    unsafe { queue_refresh_inner(&*index, base, policy, 1000, true) };
+pub extern "C" fn sift_f2_queue_refresh_wake(index: &HostRel, base: u32, policy: CSiftRefreshPolicy) {
+    queue_refresh_inner(index, base, policy, 1000, true);
 }
 pub fn sift_f2_maint_request_settle(rel: &HostRel, part_id: u64, key_lo: &[u8; 40]) {
-    unsafe {
-        let mut req = init_maint_req(rel, SIFT_MK_L0_SETTLE, SIFT_MAINT_TIER_DEFAULT, part_id, Some(key_lo));
-        req.not_before = GetCurrentTimestamp() + i64::from(sift_f2v_naptime_ms()) * 1000;
-        let _ = maint_request_opts(rel, req);
-    }
+    let mut req = init_maint_req(rel, SIFT_MK_L0_SETTLE, SIFT_MAINT_TIER_DEFAULT, part_id, Some(key_lo));
+    req.not_before = GetCurrentTimestamp() + i64::from(sift_f2v_naptime_ms()) * 1000;
+    let _ = maint_request_opts(rel, req);
 }
 pub fn sift_f2_maint_request_tier(
     rel: &HostRel,
@@ -207,7 +201,7 @@ pub fn sift_f2_maint_request_tier(
 /// Asks the maintenance for work of `kind` on the relation, or on one partition of it by id and lower key.
 pub fn maint_request(rel: &HostRel, kind: c_int, part: Option<(u64, &[u8; 40])>) -> Result<bool, SiftError> {
     let (id, key) = part.map_or((0, None), |(id, key)| (id, Some(key)));
-    unsafe { pg_try_call(|| sift_f2_maint_request_tier(rel, kind, SIFT_MAINT_TIER_DEFAULT, id, key)) }
+    pg_try(|| sift_f2_maint_request_tier(rel, kind, SIFT_MAINT_TIER_DEFAULT, id, key))
 }
 pub unsafe extern "C" fn sift_f2_maint_request(
     rel: *mut HostRel,
@@ -280,19 +274,13 @@ fn pressure_target(rel: &HostRel, e: &CSiftPartitionEntry, selected: bool) -> bo
     }
 }
 fn part_settled(rel: &HostRel, part: &CSiftPartDesc, horizon: u64) -> bool {
-    unsafe {
-        let mut d = *part;
-        if d.dv_blk == INVALID_BLOCK_NUMBER {
-            return true;
-        }
-        let _ = sift_dv_refresh_desc(rel, &mut *((&raw mut d).cast()));
-        d.dv_blk == INVALID_BLOCK_NUMBER
-            || if d.dv_max_xid != 0 {
-                d.dv_max_xid < horizon
-            } else {
-                (d.flags & SIFT_PART_FLAG_DV_SETTLED as u16) != 0
-            }
+    let mut d = *part;
+    if d.dv_blk == INVALID_BLOCK_NUMBER {
+        return true;
     }
+    let _ = unsafe { crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc(rel, &mut *((&raw mut d).cast())) };
+    d.dv_blk == INVALID_BLOCK_NUMBER
+        || if d.dv_max_xid != 0 { d.dv_max_xid < horizon } else { (d.flags & SIFT_PART_FLAG_DV_SETTLED as u16) != 0 }
 }
 
 fn plan_with_ranges<'a>(
@@ -304,24 +292,13 @@ fn plan_with_ranges<'a>(
     cut: &CSiftCompactCut,
     chain: &mut CSiftCompactChain,
 ) -> &'a mut [CSiftCompactGroup] {
-    unsafe {
-        chain.rel = rel.as_ptr();
-        chain.part_id = part_id;
-        pg_result_out(rel.as_ptr(), &mut [][..], |out| {
-            let ranges = CompactRanges::open(rel, part_id as u32, spec, parts)?;
-            let groups = sift_rs_compact_plan_groups(
-                sift_pg_base::pg::context(sift_pg_base::pg::mcxt_current()),
-                parts,
-                None,
-                budget,
-                Some(cut),
-                Some(chain),
-                ranges,
-            )?;
-            *out = groups.leak();
-            Ok(())
-        })
-    }
+    chain.rel = rel.as_ptr();
+    chain.part_id = part_id;
+    run_pg_call_out(rel, &mut [][..], || {
+        let ranges = CompactRanges::open(rel, part_id as u32, spec, parts)?;
+        let groups = sift_rs_compact_plan_groups(current_mcxt(), parts, None, budget, Some(cut), Some(chain), ranges)?;
+        Ok(groups.leak())
+    })
 }
 
 pub fn sift_f2_vac_plan_partition<'a>(

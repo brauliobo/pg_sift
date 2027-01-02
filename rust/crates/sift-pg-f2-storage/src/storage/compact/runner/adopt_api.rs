@@ -97,8 +97,7 @@ where
     for (k, &row) in rows.iter().enumerate() {
         check_interrupts()?;
         let (xm, cm) = xmaxs.get(k).map_or((0, 0), |e| (e.xmax, e.cmax));
-        let st =
-            if xm >= min_xm { unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(hc, xm) } } else { 0 };
+        let st = if xm >= min_xm { crate::storage::compact::runner::pg_try::xid_horizon_status(hc, xm) } else { 0 };
         if keep(row, xm, st) {
             kept.push((row, xm, cm));
         }
@@ -303,31 +302,26 @@ pub fn sift_compact_adopt_deletes(
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_compact_test_delete_first(
-    rel: *mut HostRel,
+pub extern "C" fn sift_compact_test_delete_first(
+    rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
-    d: *const CSiftPartDesc,
-    spec: *const CSiftPartSpec,
+    key_lo: &[u8; crate::storage::abi::SIFT_BOUND_BYTES],
+    d: &CSiftPartDesc,
+    spec: &CSiftPartSpec,
     count: c_int,
     xmax: u32,
 ) {
-    unsafe {
-        let rel = &*rel;
-        let mut recs = Vec::new();
-        run_pg_call(Some(rel), || {
-            let (part, _cx) = sift_compact_open_input(rel, &*d, part_id as u32)?;
-            let reader = PartReader { rel, part: part.open() };
-            let dir = crate::storage::granule::part::read_exports::sift_r3_part_granule_dir(reader)?;
-            let tids = crate::storage::granule::part::read_tids::sift_r3_part_read_tids(
-                GranuleReader { reader, dir: &dir },
-                0,
-            )?;
-            recs.extend(tids.iter().take(count.max(0) as usize).map(|&tid| CPendDelRec { tid, xmax, cmax: 0 }));
-            Ok(())
-        });
-        let _ = sift_del_bulk(rel, part_id, &*key_lo.cast(), &recs, false, &*spec);
-    }
+    let mut recs = Vec::new();
+    run_pg_call(Some(rel), || {
+        let (part, _cx) = sift_compact_open_input(rel, d, part_id as u32)?;
+        let reader = PartReader { rel, part: part.open() };
+        let dir = crate::storage::granule::part::read_exports::sift_r3_part_granule_dir(reader)?;
+        let tids =
+            crate::storage::granule::part::read_tids::sift_r3_part_read_tids(GranuleReader { reader, dir: &dir }, 0)?;
+        recs.extend(tids.iter().take(count.max(0) as usize).map(|&tid| CPendDelRec { tid, xmax, cmax: 0 }));
+        Ok(())
+    });
+    let _ = sift_del_bulk(rel, part_id, key_lo, &recs, false, spec);
 }
 #[cfg(feature = "testing")]
 pub fn sift_compact_test_delete_meanwhile(
@@ -337,40 +331,40 @@ pub fn sift_compact_test_delete_meanwhile(
     d: &CSiftPartDesc,
     spec: &CSiftPartSpec,
 ) {
-    unsafe {
-        let mut xmax = 0u32;
-        let n = sift_f2c_test_compact_delete_take(&mut xmax);
-        sift_compact_test_delete_first(rel.as_ptr(), part_id, key_lo.as_ptr(), d, spec, n, xmax);
-    }
+    let mut xmax = 0u32;
+    let n = sift_f2c_test_compact_delete_take(&mut xmax);
+    sift_compact_test_delete_first(rel, part_id, key_lo, d, spec, n, xmax);
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_compact_test_delete_aborted(
-    rel: *mut HostRel,
+pub extern "C" fn sift_compact_test_delete_aborted(
+    rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: Option<&sift_f2_manifest::bounds::BoundBytes>,
     part_gen: u64,
-    spec: *const CSiftPartSpec,
+    spec: &CSiftPartSpec,
     n: c_int,
 ) {
     unsafe {
         let mut e: crate::f2::storage::abi::structs::CSiftPartitionEntry = FromZeros::new_zeroed();
-        if !sift_manifest_find_entry(
-            &*rel,
-            part_id,
-            key_lo.cast::<sift_f2_manifest::bounds::BoundBytes>().as_ref(),
-            &mut e,
-        ) {
-            run_pg_call(rel.as_ref(), || {
+        if !sift_manifest_find_entry(rel, part_id, key_lo, &mut e) {
+            run_pg_call(Some(rel), || {
                 Err(SiftError::invalid(format!("sift test: partition {part_id} is not in the manifest")))
             });
             return;
         }
-        let parts = sift_manifest_read_parts(&*rel, &e);
+        let parts = sift_manifest_read_parts(rel, &e);
         let Some(part) = parts.as_deref().and_then(|ps| ps.iter().find(|d| d.part_gen == part_gen)) else {
-            run_pg_call(rel.as_ref(), || Err(SiftError::invalid("sift test: input part is missing")));
+            run_pg_call(Some(rel), || Err(SiftError::invalid("sift test: input part is missing")));
             return;
         };
-        sift_f2c_test_delete_aborted_subxact(rel, part_id, key_lo, part, spec, n);
+        sift_f2c_test_delete_aborted_subxact(
+            rel.as_ptr(),
+            part_id,
+            key_lo.map_or(core::ptr::null(), |k| k.as_ptr()),
+            part,
+            spec,
+            n,
+        );
     }
 }
 #[inline]

@@ -64,17 +64,17 @@ sift_pg_base::pg_backend_local! {
 }
 unsafe extern "C" {
     pub(crate) fn sift_f2_pg_xform_root_free(rv: *mut CSiftTransformRootView);
-    pub(crate) fn sift_f2_pg_xform_visit(tag: core::ffi::c_int);
+    pub(crate) safe fn sift_f2_pg_xform_visit(tag: core::ffi::c_int);
 }
 sift_pg_base::pg_status! {
     pub(crate) fn sift_f2_pg_xform_read_root_try(rel: *mut HostRel, rv_out: *mut CSiftTransformRootView, ok_out: &mut bool);
 }
 pub(crate) fn pg_dup_slice<'a, T: Copy>(src: &[T]) -> Result<Option<sift_pg_base::pg::PgSlice<'a, T>>, SiftError> {
-    use sift_pg_base::pg::{McxtOps, McxtRef};
+    use sift_pg_base::pg::McxtOps;
     if src.is_empty() {
         return Ok(None);
     }
-    let cx = unsafe { McxtRef::from_raw(crate::storage::abi::base::sift_f2d_current_mcxt()) };
+    let cx = crate::storage::compact::runner::pg_try::current_mcxt();
     cx.copy_slice(src).map(Some)
 }
 pub(crate) fn section_start(bytes: &[u8], offset: usize, count: u32) -> Option<&u8> {
@@ -440,7 +440,7 @@ pub fn sift_rs_xform_resolve_preagg(
 /// # Safety
 /// `rel` is open, and `part` is an open part of it.
 pub(crate) fn sift_rs_xform_source_gens(rel: &HostRel, part: PartViewRef<'_>) -> Result<Option<Vec<u64>>, SiftError> {
-    unsafe { sift_f2_pg_xform_visit(2) };
+    sift_f2_pg_xform_visit(2);
     collect_source_gens_bfs(&mut PgResolveHost { rel, part: Some(part), prev: None }, part.part_gen())
 }
 pub fn sift_rs_xform_to_scope_log(

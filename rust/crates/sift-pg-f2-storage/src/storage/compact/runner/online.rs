@@ -338,7 +338,7 @@ impl OnlineHost for PgCompact<'_> {
         #[cfg(feature = "testing")]
         let (job, run) = self.online()?;
         // SAFETY: stop points and a delete for tests; the inputs are live.
-        pg_try_void(|| unsafe {
+        pg_try_void(|| {
             crate::storage::compact::runner::f2cv_op::sift_f2c_gate_compact();
             #[cfg(feature = "testing")]
             if sift_f2c_test_compact_delete_pending() {

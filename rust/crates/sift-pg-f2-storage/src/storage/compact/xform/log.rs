@@ -9,7 +9,9 @@ use crate::f2::storage::compact::runner::xform_log_api::{
     sift_transform_root_free, with_open_part,
 };
 use crate::f2::storage::compact::xform::batch::sift_transform_draft_free;
-use crate::f2::storage::compact::xform::draft::{CSiftLineagePartRef, CSiftTransformDraft, write_draft_build_out};
+use crate::f2::storage::compact::xform::draft::{
+    CSiftLineagePartRef, CSiftTransformDraft, draft_wire_slices, write_draft_build_out,
+};
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
@@ -23,10 +25,7 @@ use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
 use sift_f2_compact::visit::CompactVisit;
 use sift_f2_compact::xform_draft::{draft_from_legacy_slng, encode_corr_section_wire, should_skip_noop_drafts};
 use sift_f2_compact::xform_wire::{OutIdxEntry, build_root_part_wire, encode_event_wire_bytes, sort_out_idx_entries};
-use sift_f2_wire::transform_log::{
-    SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_COMPLETE_CORR, SiftTransformColDigest, SiftTransformCorrection,
-    SiftTransformDict, SiftTransformPart, SiftTransformRun, SiftTransformState,
-};
+use sift_f2_wire::transform_log::{SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_COMPLETE_CORR, SiftTransformPart};
 use sift_host::SiftError;
 const SIFT_F23_TRANSFORM_LOG: u64 = 1 << 29;
 use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
@@ -61,35 +60,24 @@ fn write_lineage_sections(
 }
 fn encode_draft_wire(d: &CSiftTransformDraft, seq: u64, m_before: u64, m_after: u64) -> Vec<u8> {
     compact_visit(CompactVisit::EncodeEventBytes);
-    unsafe {
-        let chunks = [
-            opt_slice(d.srcs.cast::<u8>(), d.nsrc as usize * size_of::<SiftTransformPart>()),
-            opt_slice(d.outs.cast::<u8>(), d.nout as usize * size_of::<SiftTransformPart>()),
-            opt_slice(d.runs.cast::<u8>(), d.nruns as usize * size_of::<SiftTransformRun>()),
-            opt_slice(d.states.cast::<u8>(), d.nstates as usize * size_of::<SiftTransformState>()),
-            opt_slice(d.dicts.cast::<u8>(), d.ndicts as usize * size_of::<SiftTransformDict>()),
-            opt_slice(d.codes.cast::<u8>(), d.ncodes as usize * size_of::<u32>()),
-        ];
-        let col_digs =
-            opt_slice(d.col_digests.cast::<u8>(), d.ncol_digests as usize * size_of::<SiftTransformColDigest>());
-        encode_event_wire_bytes(
-            d.flags,
-            seq,
-            m_before,
-            m_after,
-            d.part_id,
-            d.nsrc,
-            d.nout,
-            d.nruns,
-            d.nstates,
-            d.ndicts,
-            d.ncodes,
-            d.ncorrections,
-            d.ncol_digests,
-            chunks,
-            col_digs,
-        )
-    }
+    let slices = draft_wire_slices(d);
+    encode_event_wire_bytes(
+        d.flags,
+        seq,
+        m_before,
+        m_after,
+        d.part_id,
+        d.nsrc,
+        d.nout,
+        d.nruns,
+        d.nstates,
+        d.ndicts,
+        d.ncodes,
+        d.ncorrections,
+        d.ncol_digests,
+        slices.chunks,
+        slices.col_digests,
+    )
 }
 fn write_one_event_part(
     rel: &HostRel,
@@ -104,11 +92,8 @@ fn write_one_event_part(
     let corr_wire: Vec<u8>;
     let mut secs = [CSecInput::from_bytes(SEC_TRANSFORM_EVENT, &ev_wire), CSecInput::default()];
     let nsec = if d.ncorrections > 0 {
-        let cb_len = (d.ncorrections as usize) * core::mem::size_of::<SiftTransformCorrection>();
-        let (cs_bytes, cp) = unsafe {
-            (opt_slice(d.corrs.cast::<u8>(), cb_len), opt_slice(d.corr_payload, d.corr_payload_bytes as usize))
-        };
-        corr_wire = encode_corr_section_wire(d.ncorrections, d.fold_overflow, cs_bytes, cp);
+        let slices = draft_wire_slices(d);
+        corr_wire = encode_corr_section_wire(d.ncorrections, d.fold_overflow, slices.corrs, slices.corr_payload);
         secs[1] = CSecInput::from_bytes(SEC_TRANSFORM_CORRECTIONS, &corr_wire);
         if d.flags & SIFT_XFORM_F_COMPLETE_CORR == 0 {
             secs[1].flags = 0;

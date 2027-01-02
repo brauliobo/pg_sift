@@ -126,12 +126,12 @@ pub(crate) fn sift_rs_xform_read_event_full(
     }
     with_scratch_mcxt(c"sift transform event part", |caller| {
         with_open_part(rel, de.header_blk, de.event_gen, |part| {
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(caller.as_ptr()) };
+            let _mcxt = crate::storage::compact::runner::pg_try::switch_mcxt(caller);
             let read = |tag, name: &str| {
                 part.section(tag)
                     .ok_or_else(|| corrupt_err(format!("The transformation event part is missing {name}.")))?
                     .read(rel)
-                    .map(|b| unsafe { b.leak() })
+                    .map(crate::storage::compact::runner::pg_try::leak_slice)
             };
             let bytes = read(SEC_TRANSFORM_EVENT, "SEC_TRANSFORM_EVENT")?;
             let mut view = parse_event(bytes)?;
@@ -164,7 +164,7 @@ pub(crate) fn sift_rs_xform_read_part_ev(
     if let Some(view) = ev_cache_get_pg(loc, pgen, hblk)? {
         return Ok(Some(view));
     }
-    let bytes = unsafe { section.read(rel)?.leak() };
+    let bytes = crate::storage::compact::runner::pg_try::leak_slice(section.read(rel)?);
     let view = parse_event(bytes)?;
     XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, pgen, hblk, bytes));
     Ok(Some(view))

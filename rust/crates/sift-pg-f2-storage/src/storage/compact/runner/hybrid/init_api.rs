@@ -184,7 +184,7 @@ fn same_optional_section(rel: &HostRel, a: PartViewRef<'_>, b: PartViewRef<'_>, 
 fn input_section<'a>(rel: &HostRel, part: PartViewRef<'a>, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
     let Some(section) = part.section(tag) else { return Ok(None) };
     let bytes = section.read(rel)?;
-    Ok(Some(unsafe { bytes.leak() }))
+    Ok(Some(crate::storage::compact::runner::pg_try::leak_slice(bytes)))
 }
 
 pub(crate) fn init_inputs<'a>(

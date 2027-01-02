@@ -171,13 +171,11 @@ struct StageCleanupGuard<'a> {
 impl Drop for StageCleanupGuard<'_> {
     fn drop(&mut self) {
         self.mcxt.take();
-        unsafe {
-            sift_derived_list_view_end(&mut self.run.derived);
-            let held = xact::hold_interrupts();
-            sift_compact_release_outputs_quiet(self.rel, self.id, &mut self.run.out);
-            drop(held);
-            (crate::host::bindings().crt.sift_mem_end)(self.mem);
-        }
+        sift_derived_list_view_end(&mut self.run.derived);
+        let held = xact::hold_interrupts();
+        sift_compact_release_outputs_quiet(self.rel, self.id, &mut self.run.out);
+        drop(held);
+        crate::storage::compact::runner::pg_try::mem_end(self.mem);
     }
 }
 pub fn sift_compact_batch_stage_try(

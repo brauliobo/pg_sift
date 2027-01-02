@@ -1,4 +1,3 @@
-use crate::f2::storage::abi::base::sift_f2d_mcxt_reset;
 use crate::f2::storage::abi::consts::{SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 use crate::f2::storage::abi::structs::{CSiftColIn, CSiftPartDesc, CSiftRows};
 use crate::f2::storage::compact::corr_row::{
@@ -217,34 +216,29 @@ impl SinkHost for PgCompact<'_> {
         let epochs = { RowEpochs::new(self.job.cut, &merging.spec, src) };
         let split = merging.split;
         let max_elems = u64::from(rowbuf_elem_cap());
-        // SAFETY: both buffers were made for the same spec: they have the same groups, and `src` has row `row`.
-        let fits = |dst: &RowBufGuard, row: usize| unsafe {
-            dst.n < max_rows
-                && (0..isize::from(dst.ngroups)).all(|at| {
-                    let group = *dst.groups.offset(at) as usize;
-                    let starts = *src.estart.add(group);
-                    let added = *starts.add(row + 1) - *starts.add(row);
-                    u64::from(*dst.nelem.add(group)) + u64::from(added) <= max_elems
-                })
-        };
-        pg_try(|| {
+        pg_try(|| unsafe {
+            let fits = |dst: &RowBufGuard, row: usize| {
+                dst.n < max_rows
+                    && (0..isize::from(dst.ngroups)).all(|at| {
+                        let group = *dst.groups.offset(at) as usize;
+                        let starts = *src.estart.add(group);
+                        let added = *starts.add(row + 1) - *starts.add(row);
+                        u64::from(*dst.nelem.add(group)) + u64::from(added) <= max_elems
+                    })
+            };
             for row in from..src.n {
                 let at = row as usize;
                 if (dst.n > 0 && !fits(dst, at)) || (split && epochs.of(at) != epoch) {
                     return row;
                 }
-                // SAFETY: as above.
-                unsafe {
-                    let (xmin, cmin) = (*src.xmin.add(at), *src.cmin.add(at));
-                    sift_rowbuf_copy_row(dst, src, row, xmin, cmin, 0);
-                }
+                let (xmin, cmin) = (*src.xmin.add(at), *src.cmin.add(at));
+                sift_rowbuf_copy_row(dst, src, row, xmin, cmin, 0);
             }
             src.n
         })
     }
     fn mem_used(&mut self) -> Result<usize, SiftError> {
-        // SAFETY: the tracker is a live one.
-        Ok(unsafe { (crate::host::bindings().crt.sift_mem_used)(self.job.mem) }
+        Ok(crate::storage::compact::runner::pg_try::mem_used(self.job.mem)
             .saturating_add(self.job.corr_buf.mem_bytes()))
     }
     fn merge_under(&mut self, rows: &RowBufGuard) -> Result<bool, SiftError> {
@@ -257,16 +251,18 @@ impl SinkHost for PgCompact<'_> {
             flags |= SIFT_PART_FLAG_BUILT;
         }
         let cx = merging.contexts.all();
-        // SAFETY: the context of the merge is a live one.
-        let scratch = pg_try(|| unsafe {
-            (crate::host::bindings().crt.sift_mem_allocset_exact_create)(cx.as_ptr(), c"sift compact output".as_ptr())
-        })?;
-        // SAFETY: `scratch` is the owned memory context created above.
-        let scratch =
-            unsafe { sift_pg_base::pg::PgMemCtx::from_owned(scratch) }.ok_or_else(crate::storage::common::oom_err)?;
+        let scratch = unsafe {
+            let raw = pg_try(|| {
+                (crate::host::bindings().crt.sift_mem_allocset_exact_create)(
+                    cx.as_ptr(),
+                    c"sift compact output".as_ptr(),
+                )
+            })?;
+            sift_pg_base::pg::PgMemCtx::from_owned(raw)
+        }
+        .ok_or_else(crate::storage::common::oom_err)?;
         let (written, freed) = {
-            // SAFETY: the guard keeps the context.
-            let _cx = unsafe { PgMcxtGuard::switch(scratch.mcxt().as_ptr()) };
+            let _cx = crate::storage::compact::runner::pg_try::switch_mcxt(scratch.mcxt());
             let written = self.job.write_side(&mut rows, at, flags);
             // SAFETY: as above.
             (written, scratch.allocated())
@@ -304,8 +300,8 @@ impl SinkHost for PgCompact<'_> {
         let horizon = self.job.horizon_value();
         let CompactJob { rel, part_id, cut, asked, outputs, res, merging, .. } = &mut self.job;
         let spec = &opened(merging)?.spec;
-        pg_try_void(|| unsafe {
-            sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
+        pg_try_void(|| {
+            crate::storage::compact::runner::pg_try::run_pg_call(Some(rel), || {
                 crate::storage::build::delta_hooks::sift_f2d_compact_join_outputs_try(
                     rel,
                     *part_id,
@@ -445,7 +441,10 @@ impl GranuleHost for PgCompact<'_> {
             sift_rowbuf_drop_if(&mut *rb, |rows, r| sift_compact_filter_row(rows, r, &mut filter));
             wide
         })?;
-        unsafe { released.release_list().drain(wide.release_list())? };
+        {
+            use crate::storage::compact::runner::pg_try::ReleasedExt;
+            released.release_list_safe().drain(wide.release_list_safe())?;
+        }
         opened(merging)?.order.read(input, rows.keys());
         Ok(())
     }
@@ -453,15 +452,12 @@ impl GranuleHost for PgCompact<'_> {
         let merging = opened(&mut self.job.merging)?;
         merging.contexts.leave_granule();
         let cx = merging.contexts.granule();
-        // SAFETY: the context of the granule is a live one.
-        let allocated = unsafe { sift_f2c_mem_cx_allocated(cx.as_ptr(), false) };
+        let allocated = crate::storage::compact::runner::pg_try::mem_cx_allocated(cx, false);
         if last {
-            // SAFETY: a stop point for tests.
-            pg_try_void(|| unsafe { crate::storage::compact::runner::f2cv_op::sift_f2c_gate_rows() })?;
+            pg_try_void(|| crate::storage::compact::runner::f2cv_op::sift_f2c_gate_rows())?;
         }
         merging.granule = ReadGranule::none();
-        // SAFETY: nothing refers to the granule any more.
-        unsafe { sift_f2d_mcxt_reset(cx.as_ptr()) };
+        crate::storage::compact::runner::pg_try::reset_mcxt(cx);
         (crate::host::bindings().crt.sift_mem_release_os)(allocated.saturating_sub(SIFT_MEM_INIT_BLOCK));
         self.job.inputs.set_read_up_to(input, g + 1);
         merging.order.set_done(input, last);
@@ -471,7 +467,8 @@ impl GranuleHost for PgCompact<'_> {
         let CompactJob { inputs, released, merging, .. } = &mut self.job;
         opened(merging)?.order.set_done(input, done);
         if done && !inputs.shared(input) {
-            unsafe { released.release_list() }.append(&inputs.opened_part(input)?.blocks())?;
+            use crate::storage::compact::runner::pg_try::ReleasedExt;
+            released.release_list_safe().append(&inputs.opened_part(input)?.blocks())?;
         }
         Ok(())
     }

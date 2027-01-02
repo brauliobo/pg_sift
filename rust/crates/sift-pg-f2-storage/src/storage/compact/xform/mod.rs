@@ -56,6 +56,18 @@ pub struct CSiftTransformRootView {
     pub cache_pin: *mut c_void,
 }
 sift_pg_base::from_zeros!(CSiftTransformRootView);
+impl CSiftTransformRootView {
+    #[inline]
+    pub(crate) fn dir_entries(&self) -> &[crate::storage::compact::xform::root_cache::CSiftTransformDirEntry] {
+        // SAFETY: `dir` has `dir_hdr.ndir` initialized entries when non-null.
+        unsafe { crate::guard::opt_slice(self.dir, self.dir_hdr.ndir as usize) }
+    }
+    #[inline]
+    pub(crate) fn out_entries(&self) -> &[CSiftTransformOutEntry] {
+        // SAFETY: `out_idx` has `dir_hdr.nout_idx` initialized entries when non-null.
+        unsafe { crate::guard::opt_slice(self.out_idx, self.dir_hdr.nout_idx as usize) }
+    }
+}
 const _: () = assert!(size_of::<CSiftTransformRootView>() == 96);
 /// C-ABI mirror of `SiftTransformDraft` (`src/col/f2/journal.h`).
 pub use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;

@@ -67,9 +67,7 @@ struct MemTrackerGuard<'a> {
 impl Drop for MemTrackerGuard<'_> {
     fn drop(&mut self) {
         self.mcxt.take();
-        unsafe {
-            (crate::host::bindings().crt.sift_mem_end)(self.mem);
-        }
+        crate::storage::compact::runner::pg_try::mem_end(self.mem);
     }
 }
 
@@ -365,7 +363,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
             };
             let done: Result<bool, SiftError> = body();
             match done {
-                Ok(done) => sift_f2c_compact_note(res, action == SIFT_COMPACT_JOIN_ONLY, done),
+                Ok(done) => sift_f2c_compact_note(&*res, action == SIFT_COMPACT_JOIN_ONLY, done),
                 Err(_) => {
                     _outer_mem.mcxt.take();
                     let _held = xact::hold_interrupts();

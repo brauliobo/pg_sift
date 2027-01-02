@@ -43,12 +43,9 @@ use crate::host::sift_part_read_granule_cols;
 use crate::storage::compact::runner::rust_deps::sift_f2_kll_begin;
 #[inline]
 pub(crate) fn spec_int_keys(spec: &CSiftPartSpec) -> c_int {
-    unsafe {
-        let sp = &*spec;
-        (0..sp.nsort)
-            .take_while(|&n| *sp.kinds.add(usize::from(*sp.sort_cols.add(n as usize))) == (SIFT_CELL_INT as i32))
-            .count() as c_int
-    }
+    use crate::storage::compact::runner::pg_try::PartSpecExt;
+    let kinds = spec.kinds_slice();
+    spec.sort_cols_slice().iter().take_while(|&&col| kinds[usize::from(col)] == (SIFT_CELL_INT as i32)).count() as c_int
 }
 #[inline]
 pub(crate) fn part_inline_sec_bytes(secs: &[CCrcSecInput]) -> u64 {
@@ -129,21 +126,19 @@ pub fn sift_hybrid_pass_freeze_gd(
     g: &mut CGranuleDesc,
     res: &mut CSiftCompactResult,
 ) {
-    unsafe {
-        let mut st = 0;
-        if (g.flags & SIFT_GDESC_ALL_FROZEN) == 0 && (g.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
-            st = (crate::host::bindings().crt.sift_xid_horizon_status)(hc, g.min_xid as u32);
-        }
-        if sift_f2_compact::hybrid_ops::hybrid_pass_should_freeze(u32::from(g.flags), true, st) {
-            let orig = g.max_xid;
-            g.flags = (g.flags & !SIFT_GDESC_SINGLE_XACT) | SIFT_GDESC_ALL_FROZEN;
-            g.single_cmin = 0;
-            let fx = sift_xid_to_fxid(PG_FROZEN_XID);
-            g.min_xid = fx;
-            g.max_xid = fx;
-            res.frozen += u64::from(g.nrows);
-            res.stripped = res.stripped.max(orig);
-        }
+    let mut st = 0;
+    if (g.flags & SIFT_GDESC_ALL_FROZEN) == 0 && (g.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
+        st = crate::storage::compact::runner::pg_try::xid_horizon_status(hc, g.min_xid as u32);
+    }
+    if sift_f2_compact::hybrid_ops::hybrid_pass_should_freeze(u32::from(g.flags), true, st) {
+        let orig = g.max_xid;
+        g.flags = (g.flags & !SIFT_GDESC_SINGLE_XACT) | SIFT_GDESC_ALL_FROZEN;
+        g.single_cmin = 0;
+        let fx = sift_xid_to_fxid(PG_FROZEN_XID);
+        g.min_xid = fx;
+        g.max_xid = fx;
+        res.frozen += u64::from(g.nrows);
+        res.stripped = res.stripped.max(orig);
     }
 }
 fn granule_range(h: &CSiftHybridCtx<'_>, ogr: &CSiftHybridOutGran) -> CGranuleKeyRange {

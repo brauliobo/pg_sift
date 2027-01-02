@@ -10,6 +10,7 @@ use crate::f2::storage::root::pg_prims::{
     sift_f2_pg_maint_step_budget_spent, sift_f2_pg_mf_commit_update_try, vac_delay_point,
 };
 use crate::guard::opt_slice;
+use crate::storage::compact::runner::pg_try::run_pg_call;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
@@ -19,7 +20,6 @@ use sift_f2_compact::vac::request::{
     scan_unsealed_parts, select_settled_l0_indices,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::{LockMode, PartLock};
 
 const _: () = assert!(core::mem::size_of::<CSiftCompactGroup>() == 24);
@@ -89,15 +89,14 @@ impl VacSealHost for RustSealHost<'_> {
         Ok(due)
     }
     fn dv_settle_part(&mut self, part_idx: usize) -> Result<(), SiftError> {
-        unsafe {
-            dv_settle_part_impl(
-                self.rel,
-                self.part_id,
-                &mut self.work[part_idx],
-                self.dv_horizon,
-                self.release.release_list(),
-            )
-        }?;
+        use crate::storage::compact::runner::pg_try::ReleasedExt;
+        dv_settle_part_impl(
+            self.rel,
+            self.part_id,
+            &mut self.work[part_idx],
+            self.dv_horizon,
+            self.release.release_list_safe(),
+        )?;
         Ok(())
     }
     fn seal_due(&mut self, part_idx: usize) -> Result<bool, SiftError> {
@@ -263,7 +262,7 @@ fn seal_parts_entry(
 }
 pub fn sift_f2_vac_seal_parts(rel: &HostRel, horizon: u64, target: Option<&CSiftPartitionEntry>) -> u64 {
     let mut settled = 0;
-    unsafe { pg_result(rel.as_ptr(), || seal_parts_entry(rel, horizon, target, Some(&mut settled))) };
+    run_pg_call(Some(rel), || seal_parts_entry(rel, horizon, target, Some(&mut settled)));
     settled
 }
 pub(crate) fn sift_rs_vac_filter_settled_l0(

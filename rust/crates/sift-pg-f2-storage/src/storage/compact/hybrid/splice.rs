@@ -57,28 +57,29 @@ fn fx_hash_slice(bytes: &[u8]) -> usize {
 #[inline]
 fn encode_dcode_loop<'a>(col: &CColIn, codes: &mut [u32], mut lookup: impl FnMut(&'a [u8]) -> Option<u32>) -> bool {
     let n = codes.len();
-    let (ptrs, lens, nulls) = unsafe {
-        (opt_slice(col.s, n), opt_slice(col.slen, n), sift_pg_base::guard::some_slice(col.isnull.cast::<u8>(), n))
-    };
-    let mut last: Option<(&'a [u8], u32)> = None;
-    for r in 0..n {
-        if nulls.is_some_and(|m| m[r] != 0) {
-            codes[r] = 0;
-            continue;
+    // SAFETY: `col` holds `n` valid string pointers/lengths and optional null flags.
+    unsafe {
+        let (ptrs, lens, nulls) =
+            (opt_slice(col.s, n), opt_slice(col.slen, n), sift_pg_base::guard::some_slice(col.isnull.cast::<u8>(), n));
+        let mut last: Option<(&'a [u8], u32)> = None;
+        for r in 0..n {
+            if nulls.is_some_and(|m| m[r] != 0) {
+                codes[r] = 0;
+                continue;
+            }
+            let s = opt_slice(ptrs[r].cast::<u8>(), lens[r] as usize);
+            if let Some((ls, lc)) = last
+                && ls == s
+            {
+                codes[r] = lc;
+                continue;
+            }
+            let Some(code) = lookup(s) else {
+                return false;
+            };
+            last = Some((s, code));
+            codes[r] = code;
         }
-        // SAFETY: `ptrs[r]` points to `lens[r]` valid string bytes owned by `CColIn`.
-        let s = unsafe { opt_slice(ptrs[r].cast::<u8>(), lens[r] as usize) };
-        if let Some((ls, lc)) = last
-            && ls == s
-        {
-            codes[r] = lc;
-            continue;
-        }
-        let Some(code) = lookup(s) else {
-            return false;
-        };
-        last = Some((s, code));
-        codes[r] = code;
     }
     true
 }
@@ -268,8 +269,8 @@ fn assemble_preagg_bufs<'a>(
 ) -> Option<PgSlice<'a, u8>> {
     let mut first_ptrs: Vec<*mut u32> = first_vecs.iter_mut().map(Vec::as_mut_ptr).collect();
     let mut plen = 0u64;
-    let out = unsafe {
-        (crate::host::bindings().preagg.sift_preagg_v2_assemble)(
+    unsafe {
+        let out = (crate::host::bindings().preagg.sift_preagg_v2_assemble)(
             cubes.len() as c_int,
             cubes.as_ptr(),
             sketches.as_ptr(),
@@ -279,9 +280,9 @@ fn assemble_preagg_bufs<'a>(
             cells.as_ptr(),
             dist,
             &mut plen,
-        )
-    };
-    unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(out.cast(), plen as usize)) }
+        );
+        PgSlice::from_raw(ptr::slice_from_raw_parts_mut(out.cast(), plen as usize))
+    }
 }
 pub fn sift_hybrid_splice_preagg<'a>(
     h: &crate::f2::storage::abi::structs::CSiftHybridCtx<'_>,

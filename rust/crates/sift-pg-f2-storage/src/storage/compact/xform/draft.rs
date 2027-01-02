@@ -8,6 +8,35 @@ use sift_f2_compact::xform_draft::{DraftBuildOut, FoldedRowInput, build_fold_cor
 use sift_f2_wire::transform_log::SiftTransformCorrection;
 use sift_host::SiftError;
 pub use sift_pg_table::types::CSiftTransformDraft;
+pub(crate) struct DraftWireSlices<'a> {
+    pub(crate) chunks: [&'a [u8]; 6],
+    pub(crate) col_digests: &'a [u8],
+    pub(crate) corrs: &'a [u8],
+    pub(crate) corr_payload: &'a [u8],
+}
+pub(crate) fn draft_wire_slices(d: &CSiftTransformDraft) -> DraftWireSlices<'_> {
+    use sift_f2_wire::transform_log::{
+        SiftTransformColDigest, SiftTransformDict, SiftTransformPart, SiftTransformRun, SiftTransformState,
+    };
+    unsafe {
+        DraftWireSlices {
+            chunks: [
+                opt_slice(d.srcs.cast::<u8>(), d.nsrc as usize * size_of::<SiftTransformPart>()),
+                opt_slice(d.outs.cast::<u8>(), d.nout as usize * size_of::<SiftTransformPart>()),
+                opt_slice(d.runs.cast::<u8>(), d.nruns as usize * size_of::<SiftTransformRun>()),
+                opt_slice(d.states.cast::<u8>(), d.nstates as usize * size_of::<SiftTransformState>()),
+                opt_slice(d.dicts.cast::<u8>(), d.ndicts as usize * size_of::<SiftTransformDict>()),
+                opt_slice(d.codes.cast::<u8>(), d.ncodes as usize * size_of::<u32>()),
+            ],
+            col_digests: opt_slice(
+                d.col_digests.cast::<u8>(),
+                d.ncol_digests as usize * size_of::<SiftTransformColDigest>(),
+            ),
+            corrs: opt_slice(d.corrs.cast::<u8>(), d.ncorrections as usize * size_of::<SiftTransformCorrection>()),
+            corr_payload: opt_slice(d.corr_payload, d.corr_payload_bytes as usize),
+        }
+    }
+}
 pub(crate) fn write_draft_build_out(
     d: &mut CSiftTransformDraft,
     part_id: u64,
