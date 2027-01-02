@@ -172,7 +172,7 @@ pub(crate) fn sift_r3_host_verify_page_in_flight(index: &HostRel, blk: u32) -> R
     Ok(page_layout_ok(&page).then_some((id.page_type, id.generation)))
 }
 pub(crate) fn sift_r3_host_verify_gate19() -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_gate_verify() }
+    pg::sift_crt_pg_gate_verify()
 }
 /// The function of a C caller that is told of each extent, and its argument.
 #[derive(Clone, Copy)]
@@ -210,8 +210,8 @@ pub unsafe extern "C" fn sift_store_verify(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_rs_r3_store_verify(&*index, eb)) };
 }
 super::host_fns! {
-    pub(crate) fn sift_r3_host_meta_major_memo_slot() -> usize => unsafe { pg::sift_crt_pg_memo_slot() as usize };
-    pub(crate) fn sift_r3_host_meta_base_size() -> u32 => unsafe { pg::sift_crt_pg_meta_size() as u32 };
+    pub(crate) fn sift_r3_host_meta_major_memo_slot() -> usize => pg::sift_crt_pg_memo_slot() as usize;
+    pub(crate) fn sift_r3_host_meta_base_size() -> u32 => pg::sift_crt_pg_meta_size() as u32;
     pub(crate) fn sift_r3_host_meta_module_version() -> &'static CStr => unsafe { opt_cstr(pg::sift_crt_pg_module_version()) }.unwrap_or_default();
     pub(crate) fn sift_r3_host_meta_new_format_journal() -> bool => unsafe { super::pg_syms::sift_new_format_journal };
     pub(crate) fn sift_r3_host_meta_test_create_f1() -> bool => test_create_format1();

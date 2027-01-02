@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_mem_alloc(
 }
 #[inline]
 pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
-    unsafe { pg::sift_crt_pg_can_interrupt() != 0 }
+    pg::sift_crt_pg_can_interrupt() != 0
 }
 /// Writes `schema.name` of `relid` into `buf`, and its kind; `false` when the catalog has neither.
 pub(crate) fn sift_r3_host_errctx_lookup_name(relid: u32, out_kind: &mut c_char, buf: &mut [c_char]) -> bool {
@@ -175,14 +175,14 @@ pub extern "C" fn sift_test_check_disk_full(nblocks: u32) {
     }
 }
 pub(crate) fn sift_r3_host_test_disk_full(nblocks: u32) -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_disk_limit(u64::from(nblocks)) }
+    pg::sift_crt_pg_disk_limit(u64::from(nblocks))
 }
 pub(crate) fn sift_r3_host_catalog_prime() -> Result<(), SiftError> {
     unsafe { pg::sift_crt_pg_init_catalog() }
 }
 #[inline]
 pub(crate) fn sift_r3_host_dir_test_unlocked() {
-    unsafe { pg::sift_crt_pg_dir_unlocked() };
+    pg::sift_crt_pg_dir_unlocked();
 }
 #[inline]
 pub fn sift_r3_host_maint_ring() -> sift_pg_sys::pg::BufferAccessStrategy {

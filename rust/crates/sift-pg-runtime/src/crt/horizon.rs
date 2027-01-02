@@ -72,8 +72,7 @@ fn read_begin(index: &HostRel, pin: bool) -> Result<(), PgError> {
     Ok(())
 }
 fn read_guard(index: &HostRel) -> Result<bool, PgError> {
-    // SAFETY: it reads the entry of this process.
-    let guarded = unsafe { pg::sift_crt_pg_no_xmin() } != 0;
+    let guarded = pg::sift_crt_pg_no_xmin() != 0;
     if guarded {
         read_begin(index, true)?;
     }
@@ -193,6 +192,5 @@ pub extern "C" fn sift_standby_replay_floor() -> u64 {
     floor
 }
 pub fn sift_standby_feedback_horizon() -> CFullTransactionId {
-    // SAFETY: it reads shared memory under the locks of PostgreSQL.
-    CFullTransactionId { value: unsafe { pg::sift_crt_pg_standby_xmin() } }
+    CFullTransactionId { value: pg::sift_crt_pg_standby_xmin() }
 }

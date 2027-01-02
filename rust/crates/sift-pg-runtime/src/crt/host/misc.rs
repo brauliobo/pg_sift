@@ -24,14 +24,14 @@ use sift_pg_base::pg::SqlCall;
 use sift_pg_base::pg::explain::{Explain, ExplainLine, Property, Show};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 super::host_fns! {
-    pub(crate) fn sift_r3_host_wait_latch(wait_event: u32, ms: i64) -> Result<(), SiftError> => unsafe { pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms) };
-    pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> => unsafe { pg::sift_crt_pg_lower_ascii(u64::from(collid)).map(|v| v != 0) };
+    pub(crate) fn sift_r3_host_wait_latch(wait_event: u32, ms: i64) -> Result<(), SiftError> => pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms);
+    pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> => pg::sift_crt_pg_lower_ascii(u64::from(collid)).map(|v| v != 0);
     pub(crate) fn sift_r3_host_get_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> => unsafe { pg::sift_crt_pg_default_class(u64::from(type_oid)) };
     pub(crate) fn sift_r3_host_coll_ctype_is_c(collid: u32) -> bool => unsafe { pg::sift_crt_pg_ctype_c(collid) };
     pub(crate) fn sift_r3_host_coll_is_utf8_det(collid: u32) -> bool => unsafe { pg::sift_crt_pg_deterministic(collid) };
-    pub(crate) fn sift_r3_host_opclass_memo_begin() -> u64 => unsafe { pg::sift_crt_pg_memo_begin() };
+    pub(crate) fn sift_r3_host_opclass_memo_begin() -> u64 => pg::sift_crt_pg_memo_begin();
     pub(crate) fn sift_r3_host_opclass_memo_valid(gen_id: u64) -> bool => unsafe { pg::sift_crt_pg_memo_valid((&raw const gen_id).cast()) != 0 };
-    pub(crate) fn sift_r3_host_opclass_memo_slot() -> usize => unsafe { pg::sift_crt_pg_opclass_slot() as usize };
+    pub(crate) fn sift_r3_host_opclass_memo_slot() -> usize => pg::sift_crt_pg_opclass_slot() as usize;
     pub(crate) fn sift_r3_host_get_opclass_family(opclass: u32) -> u32 => unsafe { sift_pg_sys::pg::get_opclass_family(opclass) };
     pub(crate) fn sift_r3_host_census_kb() -> i32 => unsafe { pg_syms::sift_r3_census_kb_val };
 }

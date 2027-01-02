@@ -103,7 +103,7 @@ pub(super) fn bounds_digest() -> &'static CStr {
     unsafe { CStr::from_ptr(pg::sift_crt_pg_bounds_digest()) }
 }
 pub(super) fn datum_num(v: u64) -> Result<usize, SiftError> {
-    Ok(unsafe { pg::sift_crt_pg_numeric_uint(v)? } as usize)
+    Ok(pg::sift_crt_pg_numeric_uint(v)? as usize)
 }
 pub(super) fn datum_lim_ids(r: &CSiftResource) -> Result<usize, SiftError> {
     Ok(unsafe { pg::sift_crt_pg_text_csv(crate::ffi_ptr(r.limits.as_ptr()))? } as usize)
@@ -111,8 +111,7 @@ pub(super) fn datum_lim_ids(r: &CSiftResource) -> Result<usize, SiftError> {
 pub(crate) fn explain_resource(es: &PgExplainState, id: c_int) -> Result<(), SiftError> {
     let res = &resources_slice()[id as usize];
     let ph = &phases_slice()[res.phase as usize];
-    // SAFETY: it reads a constant of C.
-    es.integer(c"Schema Version", unsafe { pg::sift_crt_pg_bounds_version() } as i64)?;
+    es.integer(c"Schema Version", pg::sift_crt_pg_bounds_version() as i64)?;
     for (label, value) in [
         (c"Schema Digest", bounds_digest()),
         (c"Operation ID", ph.operation.text()),
@@ -129,8 +128,7 @@ pub(crate) fn explain_resource(es: &PgExplainState, id: c_int) -> Result<(), Sif
 pub(crate) fn resource_identity_inner(id: c_int) -> Result<([usize; 2], [usize; 4], &'static CSiftPhase), SiftError> {
     let res = &resources_slice()[id as usize];
     let ph = &phases_slice()[res.phase as usize];
-    // SAFETY: it reads a constant of C.
-    let version = unsafe { pg::sift_crt_pg_bounds_version() as usize };
+    let version = pg::sift_crt_pg_bounds_version() as usize;
     let schema = [version, datum_cstr(bounds_digest())?];
     let identity = [
         datum_cstr(ph.id.text())?,

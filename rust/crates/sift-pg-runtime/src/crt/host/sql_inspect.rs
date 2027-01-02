@@ -25,8 +25,7 @@ use sift_pg_base::pg::rel::OpenRel;
 use sift_pg_base::pg::types::LockMode;
 use sift_pg_sys::pg::{GetUserId, has_privs_of_role};
 pub(crate) fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, SiftError> {
-    // SAFETY: the check takes any object ids and returns an error of PostgreSQL.
-    Ok(unsafe { pg::sift_crt_pg_may_inspect(u64::from(user), u64::from(heap))? } != 0)
+    Ok(pg::sift_crt_pg_may_inspect(u64::from(user), u64::from(heap))? != 0)
 }
 pub(crate) fn may_inspect_inner(heap: u32) -> Result<bool, SiftError> {
     may_inspect_as_inner(sift_pg_sys::pg::GetUserId(), heap)
@@ -227,21 +226,19 @@ pub(crate) fn sift_crt_may_inspect_sql(oid: u32, outer: bool) -> Result<bool, Si
     may_inspect_as_inner(uid, oid)
 }
 pub(crate) fn sift_crt_require_owner(oid: u32) -> Result<(), SiftError> {
-    unsafe {
-        let user = sift_pg_sys::pg::GetOuterUserId();
-        if oid == 0 {
-            if pg::sift_crt_pg_superuser(u64::from(user))? == 0 {
-                return Err(pg_err(
-                    ERRCODE_INSUFFICIENT_PRIVILEGE,
-                    "must be superuser to change the definition of a table that does not exist",
-                    None,
-                    None,
-                ));
-            }
-            return Ok(());
+    let user = sift_pg_sys::pg::GetOuterUserId();
+    if oid == 0 {
+        if pg::sift_crt_pg_superuser(u64::from(user))? == 0 {
+            return Err(pg_err(
+                ERRCODE_INSUFFICIENT_PRIVILEGE,
+                "must be superuser to change the definition of a table that does not exist",
+                None,
+                None,
+            ));
         }
-        require_rel_acl(oid, |rel| Ok(pg::sift_crt_pg_is_owner(u64::from(user), rel)? != 0), pg::sift_crt_pg_not_owner)
+        return Ok(());
     }
+    require_rel_acl(oid, |rel| Ok(pg::sift_crt_pg_is_owner(u64::from(user), rel)? != 0), pg::sift_crt_pg_not_owner)
 }
 fn require_rel_acl(
     oid: u32,

@@ -31,67 +31,65 @@ fn known(es: &PgExplainState, label: &CStr, value: CBoundValue) -> Result<(), Si
     Ok(if value.known { es.unsigned(label, value.value) } else { Ok(()) }?)
 }
 fn explain_reading(es: &PgExplainState, r: &CProgressRow, m: &Reading<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let s = &r.participants[0];
-        let phases = phases_slice();
-        let resources = resources_slice();
-        let phase = &phases[r.phase as usize];
-        es.open_group(c"Resource", None, true)?;
-        if let Some(ri) = m.res_idx {
-            let res = &resources[ri];
-            explain_resource(es, ri as i32)?;
-            es.text(c"Action", res.action.text())?;
-            es.text(c"Owner ID", res.site.text())?;
-            es.text(c"Bound Source", phase.source.text())?;
-        } else {
-            let ver = pg::sift_crt_pg_bounds_version() as i64;
-            es.integer(c"Schema Version", ver)?;
-            es.text(c"Schema Digest", bounds_digest())?;
-            es.text(c"Operation ID", phase.operation.text())?;
-            es.text(c"Phase ID", phase.id.text())?;
-            es.text(c"Resource ID", m.id)?;
-            es.text(c"Unit", m.unit)?;
-            es.text(c"Kind", c"observed")?;
-        }
-        es.text(c"Path ID", phase.variant.text())?;
-        if r.handle.generation != 0 {
-            es.unsigned(c"Generation", r.handle.generation)?;
-        }
-        es.unsigned(c"Update Sequence", r.seq)?;
-        es.unsigned(c"Phase Sequence", r.phase_seq)?;
-        if r.pass != 0 {
-            es.unsigned(c"Pass", r.pass)?;
-        }
-        es.text(c"Scope", c"aggregate")?;
-        let st_lbl = if m.exceeded { c"exceeded" } else { PROG_STATES[(s.state as usize).min(PROG_STATES.len() - 1)] };
-        es.text(c"Status", st_lbl)?;
-        let ms_lbl = if s.loss != 0 { c"incomplete" } else { m.state };
-        es.text(c"Measurement State", ms_lbl)?;
-        es.text(c"Bound State", m.bound_state)?;
-        known(es, c"Effective Bound", m.bound)?;
-        known(es, if m.gauge { c"Current Value" } else { c"Total" }, m.value)?;
-        known(es, c"Concurrent Peak", m.peak)?;
-        known(es, c"Reserved", m.reserved)?;
-        if m.has_rem() {
-            let used = if m.reserved.known { m.reserved.value } else { m.value.value };
-            if used <= m.bound.value {
-                es.unsigned(c"Remaining", m.bound.value - used)?;
-            } else {
-                let diff = used - m.bound.value;
-                if diff <= i64::MAX as u64 {
-                    es.integer(c"Remaining", -(diff as i64))?;
-                } else {
-                    es.words(c"Remaining", &format!("-{diff}"))?;
-                }
-            }
-        }
-        if s.loss != 0 {
-            if let Some(lbl) = PROG_LOSSES.get(s.loss as usize).copied().flatten() {
-                es.text(c"Reason", lbl)?;
-            }
-        }
-        Ok(es.close_group(c"Resource", None, true)?)
+    let s = &r.participants[0];
+    let phases = phases_slice();
+    let resources = resources_slice();
+    let phase = &phases[r.phase as usize];
+    es.open_group(c"Resource", None, true)?;
+    if let Some(ri) = m.res_idx {
+        let res = &resources[ri];
+        explain_resource(es, ri as i32)?;
+        es.text(c"Action", res.action.text())?;
+        es.text(c"Owner ID", res.site.text())?;
+        es.text(c"Bound Source", phase.source.text())?;
+    } else {
+        let ver = pg::sift_crt_pg_bounds_version() as i64;
+        es.integer(c"Schema Version", ver)?;
+        es.text(c"Schema Digest", bounds_digest())?;
+        es.text(c"Operation ID", phase.operation.text())?;
+        es.text(c"Phase ID", phase.id.text())?;
+        es.text(c"Resource ID", m.id)?;
+        es.text(c"Unit", m.unit)?;
+        es.text(c"Kind", c"observed")?;
     }
+    es.text(c"Path ID", phase.variant.text())?;
+    if r.handle.generation != 0 {
+        es.unsigned(c"Generation", r.handle.generation)?;
+    }
+    es.unsigned(c"Update Sequence", r.seq)?;
+    es.unsigned(c"Phase Sequence", r.phase_seq)?;
+    if r.pass != 0 {
+        es.unsigned(c"Pass", r.pass)?;
+    }
+    es.text(c"Scope", c"aggregate")?;
+    let st_lbl = if m.exceeded { c"exceeded" } else { PROG_STATES[(s.state as usize).min(PROG_STATES.len() - 1)] };
+    es.text(c"Status", st_lbl)?;
+    let ms_lbl = if s.loss != 0 { c"incomplete" } else { m.state };
+    es.text(c"Measurement State", ms_lbl)?;
+    es.text(c"Bound State", m.bound_state)?;
+    known(es, c"Effective Bound", m.bound)?;
+    known(es, if m.gauge { c"Current Value" } else { c"Total" }, m.value)?;
+    known(es, c"Concurrent Peak", m.peak)?;
+    known(es, c"Reserved", m.reserved)?;
+    if m.has_rem() {
+        let used = if m.reserved.known { m.reserved.value } else { m.value.value };
+        if used <= m.bound.value {
+            es.unsigned(c"Remaining", m.bound.value - used)?;
+        } else {
+            let diff = used - m.bound.value;
+            if diff <= i64::MAX as u64 {
+                es.integer(c"Remaining", -(diff as i64))?;
+            } else {
+                es.words(c"Remaining", &format!("-{diff}"))?;
+            }
+        }
+    }
+    if s.loss != 0 {
+        if let Some(lbl) = PROG_LOSSES.get(s.loss as usize).copied().flatten() {
+            es.text(c"Reason", lbl)?;
+        }
+    }
+    Ok(es.close_group(c"Resource", None, true)?)
 }
 fn emit_reading(
     out: &mut ReportCtx<'_, '_>,

@@ -80,7 +80,7 @@ pub(crate) fn sift_qual_host_const_info(node: Node<'_>) -> ExprConst {
     ExprConst { is_const: raw[0] != 0, is_null: raw[1] != 0, typid: raw[2] as u32, datum: raw[3] as usize }
 }
 pub(crate) unsafe fn sift_qual_host_numeric_exact(scale: c_int, datum: usize, eq: bool) -> Result<bool, SiftError> {
-    unsafe { pg::sift_crt_pg_key_fits(datum as u64, u64::from(eq), i64::from(scale)).map(|v| v != 0) }
+    pg::sift_crt_pg_key_fits(datum as u64, u64::from(eq), i64::from(scale)).map(|v| v != 0)
 }
 pub(crate) fn sift_qual_host_strip_var(node: Node<'_>) -> CStripVarOut {
     let mut raw = [0u64; 4];

@@ -24,8 +24,8 @@ super::host_fns! {
     pub(crate) fn sift_shm_host_hold_interrupts() => { unsafe { pg::sift_crt_pg_hold_interrupts() }; };
     pub(crate) fn sift_shm_host_resume_interrupts() => { unsafe { pg::sift_crt_pg_resume_interrupts() }; };
     pub(crate) fn sift_shm_host_interrupts_pending() -> bool => unsafe { pg::sift_crt_pg_interrupts() != 0 };
-    pub(crate) fn sift_shm_host_comb_wait() => { unsafe { pg::sift_crt_pg_shm_wait() }; };
-    pub(crate) fn sift_shm_host_comb_wait_done() => { unsafe { pg::sift_crt_pg_shm_wait_done() }; };
+    pub(crate) fn sift_shm_host_comb_wait() => { pg::sift_crt_pg_shm_wait(); };
+    pub(crate) fn sift_shm_host_comb_wait_done() => { pg::sift_crt_pg_shm_wait_done(); };
     pub(crate) fn sift_shm_host_comb_backoff(tries: i32) => { unsafe { crate::crt::host::pg::sift_crt_pg_backoff(tries) }; };
     pub(crate) fn sift_shm_host_usleep_10() => { unsafe { pg_syms::pg_usleep(10) }; };
 }

@@ -139,7 +139,7 @@ pub unsafe fn sift_part_cd_appends(loc: *const CRelFileLocator, part_id: u32) ->
     }
 }
 pub unsafe fn sift_part_lock_held() -> bool {
-    unsafe { pg::sift_crt_pg_lock_held() != 0 }
+    pg::sift_crt_pg_lock_held() != 0
 }
 pub(crate) unsafe extern "C" fn sift_crt_reads_apply_meta(
     reads: *mut CMetaReads,
