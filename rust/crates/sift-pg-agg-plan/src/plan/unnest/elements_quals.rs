@@ -216,7 +216,7 @@ fn elem_cols_mut_node<'un>(n: NodeOpt<'un>, ctx: &mut CAggPlan) -> PlanResult<No
             let relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(ctx.elem_rel.cast()))?.i32s[0] as u32;
             return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
         }
-        crate::plan::unnest::host::mutate_with(n, ctx, elem_cols_mut_node)
+        crate::plan::unnest::host::mutate_with_fault(n, ctx, "elem_cols_mut_cb", elem_cols_mut_node)
     }
 }
 fn elem_pg_step<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {

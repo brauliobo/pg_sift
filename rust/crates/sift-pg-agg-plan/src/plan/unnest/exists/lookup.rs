@@ -163,9 +163,15 @@ fn run_strip_nulling<'un>(n: NodeOpt<'un>, c: &mut StripNullingCtx) -> PlanResul
     }
     if ni.tag == TAG_QUERY {
         let mut nested = StripNullingCtx { join_rti: c.join_rti, depth: c.depth + 1 };
-        return crate::plan::unnest::host::mutate_query_with(n, &mut nested, 0, run_strip_nulling);
+        return crate::plan::unnest::host::mutate_query_with_fault(
+            n,
+            &mut nested,
+            0,
+            "strip_nulling_cb",
+            run_strip_nulling,
+        );
     }
-    crate::plan::unnest::host::mutate_with(n, c, run_strip_nulling)
+    crate::plan::unnest::host::mutate_with_fault(n, c, "strip_nulling_cb", run_strip_nulling)
 }
 pub(super) fn local_column(v: PgRef<'_, pg::Var>, rti: u32) -> bool {
     v.varno() as u32 == rti && v.varlevelsup() == 0 && v.varattno() > 0

@@ -403,16 +403,13 @@ fn elem_reads_mut_node<'un>(n: NodeOpt<'un>, c: &mut ElemReadsCtx<'un>) -> PlanR
         return make_var(relid, SIFT_AGG_ELEM_VATT + col.slot, expr_type(n)?, expr_typmod(n)?, expr_collation(n)?, 0);
     }
     let root = c.p.inputs().planner.as_ptr();
-    let mut in_short = c.in_short;
-    let out = crate::plan::unnest::host::short_mutate_with(
+    crate::plan::unnest::host::short_mutate_with(
         n,
         unsafe { PgRef::from_raw(root.cast()) },
-        &mut in_short,
         c,
+        core::mem::offset_of!(ElemReadsCtx<'_>, in_short),
         elem_reads_mut_node,
-    )?;
-    c.in_short = in_short;
-    Ok(out)
+    )
 }
 pub(crate) fn elem_reads_as_vars_impl<'un>(
     p: Option<PgRef<'_, CAggPlan>>,
