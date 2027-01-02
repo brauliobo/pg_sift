@@ -2,7 +2,7 @@ use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_MEM_MAX_BLOCK};
 use crate::leaf::preaggregate;
 use crate::map::cohort_kmap::{bounds_date_range, sift_rs_two_whole_month_days};
 use crate::two::core::abi::{CSiftAggBound, CSiftAggPgIn, CSiftAggPgItem, CSiftDerivedListBindCtx, CTwoPreaggCtx};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgList};
 use sift_host::SiftError;
@@ -168,13 +168,16 @@ pub(crate) unsafe fn sift_f2pg_two_derived_meta(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
+pub(crate) fn sift_f2pg_two_quals_eval_pg(
     lctx: &mut CSiftDerivedListBindCtx,
-    index: *mut HostRel,
+    index: &HostRel,
     lookup_oid: u32,
-    where_str: *const c_char,
-    actual: *mut c_void,
+    where_str: Option<&core::ffi::CStr>,
+    actual: Option<&PgList>,
 ) -> Result<bool, SiftError> {
+    let index = index.as_ptr();
+    let where_str = where_str.map_or(ptr::null(), |s| s.as_ptr());
+    let actual = actual.map_or(ptr::null_mut(), |l| ptr::from_ref(l).cast_mut());
     unsafe {
         let mut to = primitives::TableOpen { oid1: lookup_oid, index0: 0, ..Default::default() };
         pg_try(|eb| to.call(eb))?;
@@ -267,22 +270,26 @@ pub(crate) unsafe fn sift_f2pg_two_validation_open(
         Ok(dc.arg0.cast())
     }
 }
-pub(crate) unsafe fn sift_f2pg_two_rdep_check(
-    lookup: *mut SiftDerivedListPart,
+pub(crate) fn sift_f2pg_two_rdep_check<C>(
+    lookup: &mut SiftDerivedListPart,
     slot: u32,
-    cache: *mut c_void,
+    cache: &mut C,
 ) -> Result<bool, SiftError> {
-    let mut a = custom_scan::DerivedListMatchesView::new(slot, lookup.cast(), cache.cast());
+    let mut a =
+        custom_scan::DerivedListMatchesView::new(slot, ptr::from_mut(lookup).cast(), ptr::from_mut(cache).cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
 }
-pub(crate) unsafe fn sift_f2pg_two_open_eev(
-    kept: *mut PgList,
-    mapped: *mut c_void,
+pub(crate) fn sift_f2pg_two_open_eev(
+    kept: Option<&mut PgList>,
+    mapped: Option<&PgList>,
     cols_out: &mut u64,
 ) -> Result<*mut sift_abi::handles::SiftAggElemEval, SiftError> {
     unsafe {
-        let mut cc = primitives::ListConcatCopy::new(kept.cast(), mapped.cast());
+        let mut cc = primitives::ListConcatCopy::new(
+            kept.map_or(ptr::null_mut(), ptr::from_mut).cast(),
+            mapped.map_or(ptr::null_mut(), |l| ptr::from_ref(l).cast_mut()).cast(),
+        );
         pg_try(|eb| cc.call(eb))?;
         let res: *mut sift_abi::handles::SiftAggElemEval = if cc.arg0.is_null() {
             ptr::null_mut()
@@ -298,22 +305,22 @@ pub(crate) unsafe fn sift_f2pg_two_open_eev(
         Ok(res.cast())
     }
 }
-pub(crate) unsafe fn sift_f2pg_two_drop_slot_cx(
-    slot: *mut sift_abi::HostSlot,
-    cx: *mut sift_abi::PgExprContext,
-    pg: *mut CSiftAggPgExpr,
+pub(crate) fn sift_f2pg_two_drop_slot_cx(
+    slot: Option<&mut sift_abi::HostSlot>,
+    cx: Option<&mut sift_abi::PgExprContext>,
+    pg: Option<&mut CSiftAggPgExpr>,
 ) -> Result<(), SiftError> {
     unsafe {
-        if let Some(pg) = pg.as_mut() {
+        if let Some(pg) = pg {
             super::map_candidates::sift_pg_map_close_owned_pgexpr(pg);
         }
         let mut res = Ok(());
-        if !slot.is_null() {
-            let mut a = custom_scan::ExecDropSingleTupleTableSlot::new(slot.cast());
+        if let Some(slot) = slot {
+            let mut a = custom_scan::ExecDropSingleTupleTableSlot::new(slot.as_ptr().cast());
             res = res.and(pg_try(|eb| a.call(eb)));
         }
-        if !cx.is_null() {
-            let mut a = custom_scan::FreeExprContext::new(cx.cast());
+        if let Some(cx) = cx {
+            let mut a = custom_scan::FreeExprContext::new(ptr::from_mut(cx).cast());
             res = res.and(pg_try(|eb| a.call(eb)));
         }
         res
@@ -323,7 +330,7 @@ pub(crate) unsafe fn sift_f2pg_two_drop_slot_cx(
 fn two_exec_ps(ispec: &CSiftAggSpec) -> *mut c_void {
     if ispec.exec.is_null() { ptr::null_mut() } else { unsafe { *ispec.exec.cast::<*mut c_void>() } }
 }
-pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
+pub(crate) fn sift_f2pg_two_jexpr_prep(
     ctx: &CTwoPreaggCtx,
     is_jx: bool,
     idx: c_int,
@@ -332,7 +339,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     nin: &mut c_int,
     ridxs: &mut [c_int],
     vars_out: &mut *mut PgList,
-    it_out: *mut CSiftAggPgItem,
+    it_out: &mut CSiftAggPgItem,
 ) -> Result<bool, SiftError> {
     unsafe {
         let cr = ctx;
@@ -369,7 +376,12 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         let drv = &ispec.derive[idx as usize];
         let (spec_m, drv_m) = (cr.inner_spec.cast_mut(), ptr::from_ref(drv).cast_mut());
         pg_try(|eb| {
-            crate::leaf::pg_req::scan::sift_pg_f2scan_agg_pgexpr_item(spec_m.cast(), drv_m.cast(), it_out.cast(), eb)
+            crate::leaf::pg_req::scan::sift_pg_f2scan_agg_pgexpr_item(
+                spec_m.cast(),
+                drv_m.cast(),
+                ptr::from_mut(it_out).cast(),
+                eb,
+            )
         })?;
         let aux = drv.aux as usize;
         let has_item = if !ispec.exec.is_null() {
@@ -387,21 +399,22 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         Ok(!(ex.flag0 && (ps.is_null() || !has_item)))
     }
 }
-pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
-    ctx: *const CTwoPreaggCtx,
+pub(crate) fn sift_f2pg_two_jexpr_finish(
+    ctx: &CTwoPreaggCtx,
     is_jx: bool,
     idx: c_int,
     ne: bool,
-    vars: *mut PgList,
-    it: *const CSiftAggPgItem,
-    nin: c_int,
-    pin: *const CSiftAggPgIn,
+    vars: Option<&mut PgList>,
+    it: &CSiftAggPgItem,
+    pin: &[CSiftAggPgIn],
 ) -> Result<*mut c_void, SiftError> {
+    let vars = vars.map_or(ptr::null_mut(), ptr::from_mut);
+    let nin = pin.len() as c_int;
+    let pin_m = pin.as_ptr().cast_mut();
     unsafe {
-        let cr = &*ctx;
+        let cr = ctx;
         let ispec = &*cr.inner_spec;
         let ps = two_exec_ps(ispec);
-        let pin_m = pin.cast_mut();
         if is_jx {
             let ext = &*ispec.ext;
             let expr = pg_list_nth(ext.jexpr.cast::<sift_abi::PgList>().as_ref(), idx).as_ptr();
@@ -458,7 +471,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
                 sift_pg_base::pg::mcxt_current().cast(),
                 cr.inner_spec.cast(),
                 ptr::from_ref(drv).cast(),
-                it.cast(),
+                ptr::from_ref(it).cast(),
                 pin_m.cast(),
             )
         })?;
@@ -493,34 +506,35 @@ pub(crate) fn sift_f2pg_two_bind_filter_clause(ctx: &mut CTwoPreaggCtx, j: c_int
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_f2pg_two_eval_expr(
-    ctx: *mut CTwoPreaggCtx,
+pub(crate) fn sift_f2pg_two_eval_expr(
+    ctx: &CTwoPreaggCtx,
     mode: c_int,
     i: c_int,
-    arg: *mut c_void,
-    pg: *mut CSiftAggPgExpr,
-    in_p: *const *const CSiftVec,
+    arg: Option<&c_void>,
+    pg: Option<&mut CSiftAggPgExpr>,
+    in_p: &[*const CSiftVec],
     isnull_out: &mut bool,
-    cx: *mut HostMemCtx,
-    put_vec: *mut CSiftVec,
+    cx: Option<&HostMemCtx>,
+    put_vec: Option<&mut CSiftVec>,
     put_n: u32,
     put_typid: u32,
 ) -> Result<u64, SiftError> {
+    let arg = arg.map_or(ptr::null_mut(), |a| ptr::from_ref(a).cast_mut());
+    let put_vec = put_vec.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        let _mcxt = (!cx.is_null()).then(|| PgMcxtGuard::switch(cx));
+        let _mcxt = cx.map(|c| PgMcxtGuard::switch(c.as_ptr()));
         let mut d = 0u64;
         if mode == 0 {
-            let cr = &*ctx;
             let mut a = custom_scan::AggVecPutDatum::new(
                 put_n,
                 put_typid as c_int,
-                cr.sp.spine_cx.cast(),
+                ctx.sp.spine_cx.cast(),
                 arg.cast(),
-                cr.sp.spine_expr[i as usize].cast(),
+                ctx.sp.spine_expr[i as usize].cast(),
                 put_vec.cast(),
             );
             let res = pg_try(|eb| a.call(eb));
-            let _rs = custom_scan::ResetExprContext::new(cr.sp.spine_cx.cast()).query();
+            let _rs = custom_scan::ResetExprContext::new(ctx.sp.spine_cx.cast()).query();
             res?;
             d = a.value0;
             *isnull_out = a.flag0;
@@ -530,11 +544,11 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
             if !nu.is_null {
                 sift_pg_agg_plan::plan::node::datum::sift_agg_vec_put_datum(put_vec, 0, put_typid, nu.value as usize);
             }
-        } else {
-            let in_m = in_p.cast_mut();
-            let mut ev = custom_scan::AggPgexprEvalOne::new(pg.cast(), in_m.cast());
+        } else if let Some(pg) = pg {
+            let pg_p = ptr::from_mut(pg);
+            let mut ev = custom_scan::AggPgexprEvalOne::new(pg_p.cast(), in_p.as_ptr().cast_mut().cast());
             pg_try(|eb| ev.call(eb))?;
-            let pgr = &*pg.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>();
+            let pgr = &*pg_p.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>();
             let nl = pgr.isnull[0];
             *isnull_out = nl;
             if !nl {
@@ -572,8 +586,12 @@ pub(crate) fn two_slot_begin(ctx: &CTwoPreaggCtx) -> Result<PgMcxtGuard, SiftErr
     }
 }
 
-pub(crate) unsafe fn two_slot_set_const(ctx: &CTwoPreaggCtx, att: c_int, node: *const c_void) -> Result<(), SiftError> {
-    let nu = unsafe { node_view(node.cast::<sift_abi::PgNode>().as_ref(), false) };
+pub(crate) fn two_slot_set_const(
+    ctx: &CTwoPreaggCtx,
+    att: c_int,
+    node: Option<&sift_abi::PgNode>,
+) -> Result<(), SiftError> {
+    let nu = node_view(node, false);
     let v = if nu.is_null {
         0
     } else {
@@ -598,13 +616,8 @@ pub(crate) fn two_slot_set_datum(ctx: &CTwoPreaggCtx, att: c_int, val: u64, isnu
     }
 }
 
-pub(crate) unsafe fn two_slot_set_str(
-    ctx: &CTwoPreaggCtx,
-    att: c_int,
-    ptr_in: *const c_void,
-    len: u32,
-) -> Result<(), SiftError> {
-    let mut ct = primitives::CstringToText::new(len as c_int, ptr_in.cast_mut().cast());
+pub(crate) fn two_slot_set_str(ctx: &CTwoPreaggCtx, att: c_int, bytes: &[u8]) -> Result<(), SiftError> {
+    let mut ct = primitives::CstringToText::new(bytes.len() as c_int, bytes.as_ptr().cast_mut().cast());
     pg_try(|eb| unsafe { ct.call(eb) })?;
     two_slot_set_datum(ctx, att, ct.value0, false)
 }

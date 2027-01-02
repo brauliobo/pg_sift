@@ -260,7 +260,7 @@ pub(crate) fn rescan_begin_impl(
         }
         let sc = &mut *sc_ptr;
         if !sc.leaves.is_null() {
-            sift_r3_pg_bms_free(sc.leaves);
+            sift_r3_pg_bms_free(sc.leaves.as_mut());
             sc.leaves = ptr::null_mut();
         }
         sc.nonnull = false;
@@ -421,7 +421,7 @@ pub(crate) fn rescan_part_ok_impl(
             rescan_part_drop(pin)?;
         }
         let mut nexc = 0i32;
-        call_eb(|eb| sift_f2as_pg_pin_exc(rel.as_ptr(), pin.as_ptr(), &mut nexc, eb))?;
+        call_eb(|eb| sift_f2as_pg_pin_exc(rel, &mut *pin.as_ptr(), &mut nexc, eb))?;
         Ok(nexc == 0)
     }
 }
@@ -432,7 +432,7 @@ crate::scan::pg_safe_fns! {
         let gr = &rp.slot[i];
         if !gr.cx.is_null()
             && gr.g == g
-            && { sift_r3_pg_bms_equal(gr.leaves, leaves.map_or(ptr::null(), ptr::from_ref)) }
+            && sift_r3_pg_bms_equal(gr.leaves.cast::<u8>().as_ref(), leaves)
         {
             return (i, true);
         }
@@ -485,7 +485,7 @@ fn fill_granule(
             cx,
             g,
             n,
-            leaves: call_eb(|eb| sift_r3_pg_bms_copy(cx, sc.leaves, eb))?,
+            leaves: call_eb(|eb| sift_r3_pg_bms_copy(cx.as_mut(), sc.leaves.as_ref(), eb))?,
             tick: 0,
             tid_base: 0,
             tid_wide: false,
@@ -543,7 +543,7 @@ pub(crate) fn rescan_granule_impl(
             let owner =
                 PgMemCtx::from_owned(cx).ok_or_else(|| SiftError::oom("cannot create rescan granule context", ""))?;
             let gr_val = fill_granule(rel, sc, pin, g, owner.mcxt())?;
-            let bytes = sift_r3_pg_mcxt_bytes(gr_val.cx);
+            let bytes = sift_r3_pg_mcxt_bytes(gr_val.cx.as_mut());
             let fits = !pin.as_ref().uncached.get() && (crate::host().sift_cache_room)(bytes);
             if !fits {
                 temporary = Some(owner);
@@ -557,7 +557,7 @@ pub(crate) fn rescan_granule_impl(
                 owner.into_raw();
                 rp.slot[slot_idx] = gr_val;
                 rp.slot[slot_idx].tick = (crate::host().sift_cache_tick)();
-                sift_r3_pg_cache_adopt_in(rp.slot[slot_idx].cx, rp.cx);
+                sift_r3_pg_cache_adopt_in(rp.slot[slot_idx].cx.as_mut(), rp.cx.as_mut());
                 gr_copy = rp.slot[slot_idx];
             }
         }

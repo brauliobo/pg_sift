@@ -272,7 +272,7 @@ fn init_one_two_jexpr(ctx: &mut CTwoPreaggCtx, kp: &CSiftTwoKeyPlan) -> Result<c
             &mut nin,
             &mut ridxs,
             &mut vars,
-            &raw mut it,
+            &mut it,
         )?;
         if !ok {
             return Ok(-1);
@@ -306,7 +306,8 @@ fn init_one_two_jexpr(ctx: &mut CTwoPreaggCtx, kp: &CSiftTwoKeyPlan) -> Result<c
                 return Ok(-1);
             }
         }
-        let pg = sift_f2pg_two_jexpr_finish(ctx, is_jx, kp.idx, need_exec, vars, itr, nin, pin.as_ptr())?;
+        let pg =
+            sift_f2pg_two_jexpr_finish(ctx, is_jx, kp.idx, need_exec, vars.as_mut(), itr, &pin[..nin.max(0) as usize])?;
         if pg.is_null() {
             return Ok(-1);
         }
@@ -337,7 +338,11 @@ pub(crate) fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftError> {
                     kept = sift_f2pg_two_list_lappend(ptr::null_mut(), kept, q, false)?;
                 }
             }
-            cr.eev = sift_f2pg_two_open_eev(kept, ext.mapped_elem_quals.cast(), &mut cr.eev_cols)?;
+            cr.eev = sift_f2pg_two_open_eev(
+                kept.as_mut(),
+                ext.mapped_elem_quals.cast::<PgList>().as_ref(),
+                &mut cr.eev_cols,
+            )?;
         }
         let Some(ext) = ext_opt else {
             return Ok(true);
@@ -483,10 +488,14 @@ crate::scan::pg_safe_fns! {
         for j in 0..(cr.sp.njexpr.max(0) as usize) {
             let je = &cr.sp.jexpr[j];
             if je.pg_owned && !je.pg.is_null() {
-                res = res.and(sift_f2pg_two_drop_slot_cx(ptr::null_mut(), ptr::null_mut(), je.pg.cast()));
+                res = res.and(sift_f2pg_two_drop_slot_cx(
+                    None,
+                    None,
+                    je.pg.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>().as_mut(),
+                ));
             }
         }
-        res = res.and(sift_f2pg_two_drop_slot_cx(cr.sp.probe_slot, cr.sp.spine_cx, ptr::null_mut()));
+        res = res.and(sift_f2pg_two_drop_slot_cx(cr.sp.probe_slot.as_mut(), cr.sp.spine_cx.as_mut(), None));
         if !cr.sp.batch_cx.is_null() {
             res = res.and(host_mcxt_delete(cr.sp.batch_cx));
         }

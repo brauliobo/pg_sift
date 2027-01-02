@@ -106,7 +106,7 @@ pub(crate) fn pa_zones_answer_impl(
             return Ok(false);
         }
         let mut nexc = 0;
-        call_eb(|eb| sift_f2as_pg_pin_exc(rel.as_ptr(), pin.as_ptr(), &mut nexc, eb))?;
+        call_eb(|eb| sift_f2as_pg_pin_exc(rel, &mut *pin.as_ptr(), &mut nexc, eb))?;
         if nexc != 0 {
             return Ok(false);
         }
@@ -134,8 +134,6 @@ pub(crate) fn pa_zones_answer_impl(
             }
             zbuf_sl[j] = CSiftF2PartZone { min: mn, max: mx };
         }
-        call_eb(|eb| {
-            sift_f2as_pg_pa_call_zone_sink(base.host().as_ptr().cast(), core::ptr::from_ref(d).cast(), zbuf.cast(), eb)
-        })
+        call_eb(|eb| sift_f2as_pg_pa_call_zone_sink(&*base.host().as_ptr(), d, &*zbuf.cast::<u8>(), eb))
     }
 }

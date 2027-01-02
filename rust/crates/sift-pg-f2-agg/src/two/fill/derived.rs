@@ -99,13 +99,8 @@ fn quals_match(
             }
         }
         sift_f2pg_two_rstat_inc(2, 1);
-        let matched = sift_f2pg_two_quals_eval_pg(
-            lctx,
-            index.as_ptr(),
-            lookup_oid,
-            raw_where,
-            actual.map_or(ptr::null(), ptr::from_ref).cast_mut().cast(),
-        )?;
+        let matched =
+            sift_f2pg_two_quals_eval_pg(lctx, index, lookup_oid, sift_pg_base::cstr::opt_c_str(raw_where), actual)?;
         let ent = sift_f2pg_two_mcxt_alloc(lctx.cache_cx.as_ref(), size_of::<CTwoQualCacheEntry>(), 0, false)?
             .into_raw()
             .cast::<core::ffi::c_void>()
@@ -502,7 +497,7 @@ pub(crate) fn derived_list_granule_current_rs(
         if cache.is_null() {
             return Ok(false);
         }
-        sift_f2pg_two_rdep_check(lookup, slot, cache)
+        sift_f2pg_two_rdep_check(&mut *lookup, slot, &mut *cache)
     }
 }
 #[unsafe(no_mangle)]

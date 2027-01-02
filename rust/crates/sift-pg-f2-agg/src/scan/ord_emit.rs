@@ -123,12 +123,12 @@ pub(crate) fn ord_emit_row_impl(
             if !cd_map.is_null() {
                 call_eb(|eb| {
                     sift_f2as_pg_cdi_map_patch(
-                        cd_map,
-                        ptr::from_ref(schema).cast(),
+                        &*cd_map,
+                        &*ptr::from_ref(schema).cast(),
                         g,
-                        views,
+                        sift_pg_base::guard::opt_slice_mut(views, schema.ncols_raw().max(0) as usize),
                         nrows,
-                        ordered.rowcx,
+                        ordered.rowcx.as_mut(),
                         eb,
                     );
                 })?;
@@ -141,11 +141,11 @@ pub(crate) fn ord_emit_row_impl(
                 let att = (state.ret_att[j].get() - 1) as usize;
                 let ok = call_eb(|eb| {
                     sift_f2as_pg_view_datum_idx(
-                        ptr::from_ref(&cols[lf]).cast(),
+                        &cols[lf],
                         &views_sl[lf],
                         o.row_idx as c_int,
                         &mut vals[att],
-                        state.itupdesc.get().cast(),
+                        &*state.itupdesc.get().cast(),
                         att as c_int,
                         eb,
                     )
@@ -162,7 +162,7 @@ crate::scan::pg_safe_fns! {
             ord_end_slabs_impl(ordered)?;
         }
         if !state.sort.get().is_null() {
-            call_eb(|eb| sift_f2as_pg_scan_sort_end_pg(state.sort.get(), state.put.get(), state.get.get(), eb))?;
+            call_eb(|eb| sift_f2as_pg_scan_sort_end_pg(&mut *state.sort.get(), state.put.get().cast::<u8>().as_mut(), state.get.get().cast::<u8>().as_mut(), eb))?;
         }
         Ok(())
     };
@@ -177,7 +177,7 @@ crate::scan::pg_safe_fns! {
             return Ok(());
         }
         if state.sort.get().is_null() {
-            call_eb(|eb| sift_f2as_pg_scan_sort_drain_begin(state.host().as_ptr().cast(), eb))?;
+            call_eb(|eb| sift_f2as_pg_scan_sort_drain_begin(&mut *state.host().as_ptr(), eb))?;
         }
         sift_f2as_pg_scan_sort_put_row(state, schema, key, views.unwrap_or(&[]), r)
     };
@@ -188,11 +188,11 @@ crate::scan::pg_safe_fns! {
         let fwd = (dir > 0) == (*state.ord.get().cast::<OrderedScan>()).sort_forward;
         let mut t = 0u64;
         if !call_eb(|eb| {
-            crate::leaf::pg::sift_f2as_pg_tuplesort_get_tid(state.sort.get(), state.get.get().cast(), fwd, &mut t, eb)
+            crate::leaf::pg::sift_f2as_pg_tuplesort_get_tid(&mut *state.sort.get(), &mut *state.get.get().cast(), fwd, &mut t, eb)
         })? {
             return Ok(false);
         }
-        call_eb(|eb| sift_f2as_pg_scan_emit_tid(scan.as_ptr().cast(), state.host().as_ptr().cast(), t, eb))?;
+        call_eb(|eb| sift_f2as_pg_scan_emit_tid(&*scan.as_ptr().cast(), &mut *state.host().as_ptr(), t, eb))?;
         Ok(true)
     };
 }

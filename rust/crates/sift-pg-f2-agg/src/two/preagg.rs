@@ -606,7 +606,10 @@ crate::scan::pg_safe_fns! {
         for cur in opt_slice_mut(os.cur, os.ncur.max(0) as usize) {
             let pin = cur.pin;
             if !pin.is_null() {
-                crate::leaf::index_access::sift_f2as_pg_pin_slot_detach((&raw mut cur.pin_slot).cast(), pin.cast());
+                crate::leaf::index_access::sift_f2as_pg_pin_slot_detach(
+                    Some(&mut *(&raw mut cur.pin_slot).cast()),
+                    &mut *pin.cast(),
+                );
             }
         }
         os.ncur = 0;
@@ -619,7 +622,10 @@ crate::scan::pg_safe_fns! {
         let part = &mut *arg;
         let pin = part.pin;
         if !pin.is_null() {
-            crate::leaf::index_access::sift_f2as_pg_pin_slot_detach((&raw mut part.pin_slot).cast(), pin.cast());
+            crate::leaf::index_access::sift_f2as_pg_pin_slot_detach(
+                Some(&mut *(&raw mut part.pin_slot).cast()),
+                &mut *pin.cast(),
+            );
         }
     }
     };

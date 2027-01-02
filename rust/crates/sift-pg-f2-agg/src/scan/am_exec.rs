@@ -106,8 +106,8 @@ fn rescan_replay_impl(
         }
         let ok = call_eb(|eb| {
             sift_f2as_pg_am_replay_check(
-                index_scan.indexRelation.cast(),
-                snap.cast(),
+                &*index_scan.indexRelation.cast(),
+                &*snap.cast(),
                 state.last_curcid.get(),
                 state.last_cmdid.get(),
                 state.last_mver.get(),
@@ -171,9 +171,9 @@ crate::scan::pg_safe_fns! {
         state.sink_arg.set(arg);
         state.sink_leaves.set(leaves.map_or(ptr::null(), <[i32]>::as_ptr));
         state.nsink_leaves.set(leaves.map_or(0, |l| l.len() as i32));
-        sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), ctx.as_mut_ptr().cast(), true);
+        sift_f2as_pg_scan_errctx(scan.as_ptr().cast::<sift_abi::HostIndexScan>().as_ref(), &mut ctx, true);
         let res = (|| -> Result<(), SiftError> {
-            call_eb(|eb| sift_f2as_pg_scan_prepare_run(scan.as_ptr().cast(), state.host().as_ptr().cast(), eb))?;
+            call_eb(|eb| sift_f2as_pg_scan_prepare_run(&*scan.as_ptr().cast(), &*state.host().as_ptr(), eb))?;
             if state.recheck_all.get() {
                 return call_eb(|eb| {
                     sift_f2as_pg_err_raise(
@@ -186,9 +186,9 @@ crate::scan::pg_safe_fns! {
                     );
                 });
             }
-            call_eb(|eb| sift_f2as_pg_scan_collect(scan.as_ptr().cast(), state.host().as_ptr().cast(), eb))
+            call_eb(|eb| sift_f2as_pg_scan_collect(&*scan.as_ptr().cast(), &mut *state.host().as_ptr(), eb))
         })();
-        sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), ctx.as_mut_ptr().cast(), false);
+        sift_f2as_pg_scan_errctx(scan.as_ptr().cast::<sift_abi::HostIndexScan>().as_ref(), &mut ctx, false);
         res
     };
 }
@@ -196,17 +196,17 @@ crate::scan::pg_safe_fns! {
     pub(crate) scan_collected(scan: &HostF2Scan, tbm: Option<NonNull<TIDBitmap>>) -> Result<&ScanState, SiftError> => {
         let state = scan_state(&*scan.as_ptr().cast());
         let mut ctx = [0u64; 32];
-        sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), ctx.as_mut_ptr().cast(), true);
+        sift_f2as_pg_scan_errctx(scan.as_ptr().cast::<sift_abi::HostIndexScan>().as_ref(), &mut ctx, true);
         let res = (|| -> Result<(), SiftError> {
             if state.replayed.get() {
                 state.replayed.set(false);
                 if tbm.is_none() || state.ntids.get() == 0 {
-                    return call_eb(|eb| sift_f2as_pg_scan_count(scan.as_ptr().cast(), eb));
+                    return call_eb(|eb| sift_f2as_pg_scan_count(&*scan.as_ptr().cast(), eb));
                 }
                 state.collected.set(false);
             }
             if !state.prepared.get() {
-                call_eb(|eb| sift_f2as_pg_scan_prepare_run(scan.as_ptr().cast(), state.host().as_ptr().cast(), eb))?;
+                call_eb(|eb| sift_f2as_pg_scan_prepare_run(&*scan.as_ptr().cast(), &*state.host().as_ptr(), eb))?;
             }
             if !state.collected.get() {
                 if let Some(tbm) = tbm {
@@ -214,12 +214,12 @@ crate::scan::pg_safe_fns! {
                     ts.cast::<NonNull<TIDBitmap>>().write(tbm);
                     state.tbm.set(ts.cast());
                 }
-                call_eb(|eb| sift_f2as_pg_scan_count(scan.as_ptr().cast(), eb))?;
-                call_eb(|eb| sift_f2as_pg_scan_collect(scan.as_ptr().cast(), state.host().as_ptr().cast(), eb))?;
+                call_eb(|eb| sift_f2as_pg_scan_count(&*scan.as_ptr().cast(), eb))?;
+                call_eb(|eb| sift_f2as_pg_scan_collect(&*scan.as_ptr().cast(), &mut *state.host().as_ptr(), eb))?;
             }
             Ok(())
         })();
-        sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), ctx.as_mut_ptr().cast(), false);
+        sift_f2as_pg_scan_errctx(scan.as_ptr().cast::<sift_abi::HostIndexScan>().as_ref(), &mut ctx, false);
         res.map(|()| state)
     };
 }
@@ -232,14 +232,14 @@ crate::scan::pg_safe_fns! {
             t = key;
             true
         } else if !state.sort.get().is_null() && dir != 0 {
-            call_eb(|eb| sift_f2as_pg_tuplesort_get_tid(state.sort.get(), state.get.get().cast(), dir > 0, &mut t, eb))?
+            call_eb(|eb| sift_f2as_pg_tuplesort_get_tid(&mut *state.sort.get(), &mut *state.get.get().cast(), dir > 0, &mut t, eb))?
         } else {
             false
         };
         if !got {
             return Ok(false);
         }
-        call_eb(|eb| sift_f2as_pg_scan_emit_tid(scan.as_ptr().cast(), state.host().as_ptr().cast(), t, eb))?;
+        call_eb(|eb| sift_f2as_pg_scan_emit_tid(&*scan.as_ptr().cast(), &mut *state.host().as_ptr(), t, eb))?;
         Ok(true)
     };
 }
@@ -251,7 +251,7 @@ crate::scan::pg_safe_fns! {
         }
         scan_sort_end_impl(state)?;
         rescan_end_impl(state)?;
-        call_eb(|eb| sift_f2as_pg_am_endscan_free(state.host().as_ptr().cast(), state.cx.get(), eb))
+        call_eb(|eb| sift_f2as_pg_am_endscan_free(&mut *state.host().as_ptr(), state.cx.get().as_mut(), eb))
     };
 }
 crate::scan::pg_safe_fns! {
@@ -338,7 +338,7 @@ pub fn pa_prefetch_window_impl(
                     .copied()
                     .unwrap_or(0);
                 let he = sift_f2_exc_has(exc, nexc, g, sl);
-                if sift_f2as_pg_zone_bound_excludes(state.bound.get().cast(), &bound_zones[g as usize], he) {
+                if sift_f2as_pg_zone_bound_excludes(state.bound.get().as_ref(), Some(&bound_zones[g as usize]), he) {
                     sift_f2as_pg_stat_add(0, 1);
                     if let Some(grans) = state.grans.get().as_mut() {
                         grans.pruned_zone += 1;
@@ -355,7 +355,7 @@ pub fn pa_prefetch_window_impl(
                 let pgen = pin.as_ref().desc.get().part_gen;
                 let nrows = c_int::from(gdir[g as usize].nrows);
                 let empty = call_eb(|eb| {
-                    sift_f2as_pg_row_mask_empty(state.row_mask.get().cast(), pgen, g, nrows, &mut has_mask, eb)
+                    sift_f2as_pg_row_mask_empty(&*state.row_mask.get().cast(), pgen, g, nrows, &mut has_mask, eb)
                 })?;
                 if empty {
                     if let Some(grans) = state.grans.get().as_mut() {
@@ -493,17 +493,10 @@ pub(crate) fn pa_part_dicts_answer_impl(
         {
             if want {
                 call_eb(|eb| {
-                    sift_f2as_pg_part_dict_load(rel.as_ptr(), pin.as_ref().part_ptr(), lf, dict, eb);
+                    sift_f2as_pg_part_dict_load(rel, &*pin.as_ref().part_ptr(), lf, dict, eb);
                 })?;
             }
         }
-        call_eb(|eb| {
-            crate::leaf::pg::sift_f2as_pg_pa_call_part_dict_sink(
-                state.host().as_ptr().cast(),
-                core::ptr::from_ref(&desc).cast(),
-                &dicts,
-                eb,
-            )
-        })
+        call_eb(|eb| crate::leaf::pg::sift_f2as_pg_pa_call_part_dict_sink(&*state.host().as_ptr(), &desc, &dicts, eb))
     }
 }

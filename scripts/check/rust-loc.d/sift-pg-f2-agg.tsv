@@ -1,4 +1,4 @@
-92175
+92235
 +4	bug fix: collation errors reach the caller as errors
 +22	bug fix: count days once when stored months and days are combined
 +187	col: vec: encapsulate CSiftVec buffer, length, and type fields behind from_parts
@@ -19,3 +19,4 @@
 +57	f2-agg: leaf, map, preagg, sink, source: replace 62 raw pointer ops with bounded slices and make map_cell_dims_rs safe
 +119	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build
 +4	postgres: exec/scan: port remaining helpers to Rust and delete delta.c
++60	sift-pg-f2-agg: type 49 leaf/index_access, pg_context, and two_level_expressions helpers

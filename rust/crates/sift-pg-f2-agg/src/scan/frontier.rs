@@ -495,7 +495,7 @@ pub fn walk_units_frontier(
                             let zones = call_eb(|eb| sift_f2as_pg_pin_aux(rel.as_ptr(), pin, 3, wv.bleaf as u32, eb))?
                                 .cast::<SiftZone>();
                             let mut nexc = 0;
-                            let exc = call_eb(|eb| sift_f2as_pg_pin_exc(rel.as_ptr(), pin, &mut nexc, eb))?;
+                            let exc = call_eb(|eb| sift_f2as_pg_pin_exc(rel, &mut *pin, &mut nexc, eb))?;
                             let ng = (&*pin).granules().len() as u32;
                             let b_ref = &*wv.bound;
                             if zones.is_null() || ng == 0 {

@@ -59,8 +59,8 @@ unsafe extern "C" {
 use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 pub(crate) use sift_pg_base::pg::externs::bms_free;
 /* ---- Shared PG mcxt / bms / list / cache primitives ---- */
-pub unsafe fn sift_r3_pg_mcxt_bytes(cx: *mut HostMemCtx) -> usize {
-    unsafe { MemoryContextMemAllocated(cx, true) }
+pub fn sift_r3_pg_mcxt_bytes(cx: Option<&mut HostMemCtx>) -> usize {
+    unsafe { MemoryContextMemAllocated(cx.map_or(ptr::null_mut(), ptr::from_mut), true) }
 }
 pub fn sift_r3_pg_mcxt_alloc_bytes(recursive: bool) -> usize {
     unsafe { MemoryContextMemAllocated(f2_cur_mcxt(), recursive) }
@@ -68,7 +68,7 @@ pub fn sift_r3_pg_mcxt_alloc_bytes(recursive: bool) -> usize {
 pub unsafe fn sift_r3_pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { MemoryContextGetParent(cx) }
 }
-pub unsafe fn sift_r3_pg_mcxt_child_delta(last_child: *mut *mut sift_abi::HostMemCtx) -> usize {
+pub fn sift_r3_pg_mcxt_child_delta(last_child: &mut *mut sift_abi::HostMemCtx) -> usize {
     unsafe {
         let cur = sift_pg_base::pg::externs::CurrentMemoryContext.cast::<sift_pg_sys::pg::MemoryContextHeader>();
         let stop = (*last_child).cast::<sift_pg_sys::pg::MemoryContextHeader>();
@@ -101,8 +101,13 @@ pub unsafe fn sift_f2as_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf
 pub unsafe fn sift_r3_pg_cache_delete_context(cx: *mut HostMemCtx, err: *mut SiftErrBuf) {
     let _ = unsafe { scan::sift_pg_f2scan_cache_delete_context(cx.cast(), err) };
 }
-pub unsafe fn sift_r3_pg_cache_adopt_in(child: *mut HostMemCtx, parent: *mut HostMemCtx) {
-    unsafe { (crate::host().sift_cache_adopt_in)(child, parent) };
+pub fn sift_r3_pg_cache_adopt_in(child: Option<&mut HostMemCtx>, parent: Option<&mut HostMemCtx>) {
+    unsafe {
+        (crate::host().sift_cache_adopt_in)(
+            child.map_or(ptr::null_mut(), ptr::from_mut),
+            parent.map_or(ptr::null_mut(), ptr::from_mut),
+        )
+    };
 }
 pub(crate) unsafe fn sift_r3_pg_count_index_scan(rel: *mut HostRel) {
     let mut eb = SiftErrBuf::default();
@@ -120,11 +125,11 @@ pub unsafe fn sift_r3_pg_list_append_in(
 ) -> *mut sift_abi::PgList {
     unsafe { sift_pg_base::pg::pg_try_in_mcxt_or(cx, err, list, || sift_pg_base::pg::server::lappend(list, elem)) }
 }
-pub unsafe fn sift_r3_pg_bms_free(b: *mut sift_abi::PgBitmapset) {
-    unsafe { bms_free(b) };
+pub fn sift_r3_pg_bms_free(b: Option<&mut sift_abi::PgBitmapset>) {
+    unsafe { bms_free(b.map_or(ptr::null_mut(), ptr::from_mut)) };
 }
-pub unsafe fn sift_r3_pg_bms_equal(a: *const c_void, b: *const sift_abi::PgBitmapset) -> bool {
-    unsafe { bms_equal(a.cast(), b) }
+pub fn sift_r3_pg_bms_equal<A>(a: Option<&A>, b: Option<&sift_abi::PgBitmapset>) -> bool {
+    unsafe { bms_equal(a.map_or(ptr::null(), ptr::from_ref).cast(), b.map_or(ptr::null(), ptr::from_ref)) }
 }
 pub unsafe fn sift_r3_pg_bms_add(
     cx: *mut HostMemCtx,
@@ -134,11 +139,13 @@ pub unsafe fn sift_r3_pg_bms_add(
 ) -> *mut sift_abi::PgBitmapset {
     unsafe { sift_pg_base::pg::pg_try_in_mcxt_or(cx, err, b, || sift_pg_base::pg::server::bms_add_member(b, member)) }
 }
-pub unsafe fn sift_r3_pg_bms_copy(
-    cx: *mut HostMemCtx,
-    src: *const sift_abi::PgBitmapset,
+pub fn sift_r3_pg_bms_copy(
+    cx: Option<&mut HostMemCtx>,
+    src: Option<&sift_abi::PgBitmapset>,
     err: &mut SiftErrBuf,
 ) -> *mut c_void {
+    let cx = cx.map_or(ptr::null_mut(), ptr::from_mut);
+    let src = src.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         sift_pg_base::pg::pg_try_in_mcxt_or(cx, err, host_arg(src), || {
             sift_pg_agg_exec::shared::externs::bms_copy(src).cast()
@@ -322,15 +329,15 @@ pub unsafe fn sift_f2as_pg_pin_aux(
         })
     }
 }
-pub unsafe fn sift_f2as_pg_pin_exc(
-    rel: *mut HostRel,
-    pin: *mut CSiftF2PartPin,
+pub fn sift_f2as_pg_pin_exc(
+    rel: &HostRel,
+    pin: &mut CSiftF2PartPin,
     nexc_out: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> *const c_void {
     unsafe {
         let mut n = 0;
-        let (st, out) = try_pg_err(err, || sift_f2_pin_exc(rel, pin.cast(), &raw mut n));
+        let (st, out) = try_pg_err(err, || sift_f2_pin_exc(rel.as_ptr(), ptr::from_mut(pin).cast(), &raw mut n));
         if let (SiftStatus::Ok, Some(val)) = (st, out) {
             *nexc_out = n;
             val.cast()

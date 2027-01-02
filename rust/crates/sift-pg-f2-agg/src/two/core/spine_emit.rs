@@ -240,12 +240,12 @@ pub(super) fn eval_two_jexpr(
             ctx,
             2,
             0,
-            ptr::null_mut(),
-            pg.cast(),
-            in_p.as_ptr().cast::<*const CSiftVec>(),
+            None,
+            pg.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>().as_mut(),
+            opt_slice(in_p.as_ptr().cast::<*const CSiftVec>(), in_p.len()),
             isnull,
-            sift_pg_base::pg::mem::context_ptr(cx),
-            put_vec.map_or(ptr::null_mut(), ptr::from_mut),
+            cx,
+            put_vec,
             put_n,
             put_typid,
         )
@@ -313,12 +313,12 @@ pub fn sift_rs_two_preagg_const_keys(cr: &mut CTwoPreaggCtx) -> Result<(), SiftE
                     cr,
                     1,
                     0,
-                    (c as *mut u8).cast(),
-                    ptr::null_mut(),
-                    ptr::null(),
+                    c.cast::<core::ffi::c_void>().as_ref(),
+                    None,
+                    &[],
                     &mut isnull,
-                    ptr::null_mut(),
-                    &raw mut key,
+                    None,
+                    Some(&mut key),
                     0,
                     ok_i.typid,
                 )?;
@@ -359,12 +359,12 @@ pub(crate) fn two_preagg_put_ext_keys(
                             ctx,
                             0,
                             i as c_int,
-                            sp_slot.as_ptr().cast(),
-                            ptr::null_mut(),
-                            ptr::null(),
+                            sp_slot.as_ptr().cast::<core::ffi::c_void>().as_ref(),
+                            None,
+                            &[],
                             &mut isnull,
-                            bcx,
-                            v,
+                            bcx.as_ref(),
+                            v.as_mut(),
                             n,
                             ok_i.typid,
                         )?;
@@ -520,7 +520,7 @@ pub(crate) fn two_preagg_probe_spine(
                 }
                 if kp.kind == TWO_KEY_CONST {
                     let c = ext.consts[kp.idx as usize];
-                    two_slot_set_const(ctx, att, c)?;
+                    two_slot_set_const(ctx, att, c.cast::<sift_abi::PgNode>().as_ref())?;
                     continue;
                 }
                 if kp.kind == TWO_KEY_JEXPR || kp.kind == TWO_KEY_DERIVE {
@@ -543,7 +543,7 @@ pub(crate) fn two_preagg_probe_spine(
                         two_slot_set_datum(ctx, att, 0, true)?;
                     } else if vt == TWO_SVEC_STRVIEW {
                         let bytes = vstr_bytes(&val);
-                        two_slot_set_str(ctx, att, bytes.as_ptr().cast(), bytes.len() as u32)?;
+                        two_slot_set_str(ctx, att, bytes)?;
                     } else {
                         let datum = match vt {
                             TWO_SVEC_I32 => {
