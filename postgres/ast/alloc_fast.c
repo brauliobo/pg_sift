@@ -217,6 +217,8 @@ sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err)
 	}
 	buf.n = 0;
 	if ((!IsA(node, List) || ((List *) node)->type == T_List) &&
+		!IsA(node, CaseExpr) && !IsA(node, FromExpr) &&
+		!IsA(node, Aggref) && !IsA(node, WindowFunc) &&
 		sift_expr_visit_children(node, true, ap_child_buf_cb, &buf, &overflow) && !overflow)
 	{
 		if (buf.n == 0)

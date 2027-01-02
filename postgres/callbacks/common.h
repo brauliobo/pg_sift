@@ -1,5 +1,7 @@
 /* Shared Rust vtable declarations and callbacks used by multiple subsystems. */
 #ifndef SIFT_PG_CALLBACKS_COMMON_H
+#define SIFT_PG_CALLBACKS_COMMON_H
+#include "datatype/timestamp.h"
 extern void (*const sift_vtbl_agg_exec_host[])(void);
 extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
 extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
@@ -252,7 +254,9 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_dsm_find ((void * (*)(const char *name, Size *size)) sift_vtbl_runtime_csys[2])
 #define sift_dsm_join ((void * (*)(const char *name, Size size, SiftDsmInit init)) sift_vtbl_runtime_csys[3])
 #define sift_errctx_push_diagnostic ((void (*)(SiftErrCtx *ctx, Oid relid)) sift_vtbl_runtime_crt[17])
+#if PG_VERSION_NUM >= 180000
 #define sift_explain_wanted ((bool (*)(ExplainState *es)) sift_vtbl_runtime_crt_host[37])
+#endif
 #define sift_extension_any_held ((bool (*)(void)) sift_vtbl_runtime_crt[18])
 #define sift_extension_lock ((void (*)(Relation rel)) sift_vtbl_runtime_crt_host[22])
 #define sift_extension_prepare ((void (*)(Relation rel)) sift_vtbl_runtime_crt_host[23])
