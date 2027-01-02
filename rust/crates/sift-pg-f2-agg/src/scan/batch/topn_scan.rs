@@ -115,7 +115,8 @@ crate::scan::pg_safe_fns! {
         if !sift_tourn_theta(t, &mut th, &mut th_null) {
             return Ok(0);
         }
-        let v = &*g.views.add(s.key_leaf[0] as usize);
+        let kl0 = s.key_leaf[0] as usize;
+        let v = &opt_slice(g.views, kl0 + 1)[kl0];
         let o = s.spec.order[0];
         let strict = s.spec.nkeys == 1 && !s.spec.with_ties;
         let nu = g.n.max(0) as usize;
@@ -179,7 +180,8 @@ fn offer_rows(
                     nulls: 0,
                 };
                 for k in 0..(s.spec.nkeys.max(0) as usize) {
-                    let v = &*g.views.add(s.key_leaf[k] as usize);
+                    let kl = s.key_leaf[k] as usize;
+                    let v = &opt_slice(g.views, kl + 1)[kl];
                     let cell = crate::scan::fill::ColRow::at(v, r, 0);
                     if cell.isnull {
                         row.nulls |= 1u8 << k;

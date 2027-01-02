@@ -569,7 +569,7 @@ fn project_native(ctx: &CTwoPreaggCtx, f: &TwoFoldGran, grp: &CSiftPreaggGroupHd
                 if kind != TWO_KEY_ATTR || pb.attr_zleaf[i] < 0 {
                     continue;
                 }
-                let Some(z) = pb.attr_zones[i].map(|p| p.add(f.g as usize).as_ref()) else {
+                let Some(z) = crate::two::core::abi::zone_at(pb.attr_zones[i], f.g) else {
                     continue;
                 };
                 if z.nnull == f.gd.nrows as u32 {
@@ -799,8 +799,8 @@ pub(super) unsafe extern "C" fn batch_worker(worker: c_int, arg: *mut c_void) {
     // SAFETY: `arg` is a live `TwoPreaggBatchBox` and `states` has a state for each prepared worker.
     let (batch, mut state) = unsafe {
         let batch = &*arg.cast::<TwoPreaggBatchBox>();
-        let state =
-            (batch.can_reduce && worker < batch.nworkers_prepared).then(|| &mut *batch.states.add(worker as usize));
+        let state = (batch.can_reduce && worker < batch.nworkers_prepared)
+            .then(|| &mut opt_slice_mut(batch.states, worker as usize + 1)[worker as usize]);
         (batch, state)
     };
     sift_pg_base::ffi_catch_keep!((), while prep_next(batch, state.as_deref_mut()) {});

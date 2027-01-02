@@ -26,7 +26,10 @@ crate::scan::pg_safe_fns! {
                 continue;
             }
             let col = pr.col as usize;
-            let v = sift_f2_pred_row(&cols[col], pr, state.psets.get().cast::<CSiftPredSet>().add(k), &views[col], r)?;
+            let pset = sift_pg_base::guard::opt_slice(state.psets.get().cast::<CSiftPredSet>(), k + 1)
+                .get(k)
+                .map_or(core::ptr::null_mut(), |p| core::ptr::from_ref(p).cast_mut());
+            let v = sift_f2_pred_row(&cols[col], pr, pset, &views[col], r)?;
             if v == V_NO {
                 return Ok(V_NO);
             }

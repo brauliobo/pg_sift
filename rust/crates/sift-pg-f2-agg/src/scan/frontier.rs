@@ -547,8 +547,8 @@ pub fn walk_units_frontier(
                 return Ok(());
             };
             let e = core::ptr::from_ref(e_ref);
-            let tv = wv.tails.cast::<CSiftPartTailView>().add(pi);
-            let tv_ref = &*tv;
+            let tv_ref = &sift_pg_base::guard::opt_slice(wv.tails.cast::<CSiftPartTailView>(), pi + 1)[pi];
+            let tv = core::ptr::from_ref(tv_ref);
             let d = &raw const d_val;
             let mver = plan.manifest_version();
             let px = call_eb(|eb| {

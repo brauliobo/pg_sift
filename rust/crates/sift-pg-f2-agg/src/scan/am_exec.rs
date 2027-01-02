@@ -163,7 +163,6 @@ pub(crate) fn scan_amrescan_impl(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) scan_sink_run_impl(scan: &HostF2Scan, callback: ScanCallback<'_, Option<NonNull<c_void>>>, leaves: Option<&[c_int]>, maybe: bool,) -> Result<(), SiftError> => {
-    {
         let state = scan_state(&*scan.as_ptr().cast());
         let mut ctx = [0u64; 32];
         state.sink_maybe.set(maybe);
@@ -191,12 +190,10 @@ crate::scan::pg_safe_fns! {
         })();
         sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), ctx.as_mut_ptr().cast(), false);
         res
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub(crate) scan_collected(scan: &HostF2Scan, tbm: Option<NonNull<TIDBitmap>>) -> Result<&ScanState, SiftError> => {
-    {
         let state = scan_state(&*scan.as_ptr().cast());
         let mut ctx = [0u64; 32];
         sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), ctx.as_mut_ptr().cast(), true);
@@ -224,12 +221,10 @@ crate::scan::pg_safe_fns! {
         })();
         sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), ctx.as_mut_ptr().cast(), false);
         res.map(|()| state)
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub(crate) scan_amgettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> => {
-    {
         let state = scan_collected(scan, None)?;
         let mut t = 0u64;
         let got = if !state.stream.get().is_null() {
@@ -246,12 +241,10 @@ crate::scan::pg_safe_fns! {
         }
         call_eb(|eb| sift_f2as_pg_scan_emit_tid(scan.as_ptr().cast(), state.host().as_ptr().cast(), t, eb))?;
         Ok(true)
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub(crate) scan_amendscan_impl(scan: &sift_abi::HostIndexScan) -> Result<(), SiftError> => {
-    {
         let state = scan_state(&*scan.as_ptr().cast());
         if state.dirty_rows.get() > 0 && state.grans.get().is_null() {
             sift_f2as_pg_stat_add(5, state.dirty_rows.get());
@@ -259,7 +252,6 @@ crate::scan::pg_safe_fns! {
         scan_sort_end_impl(state)?;
         rescan_end_impl(state)?;
         call_eb(|eb| sift_f2as_pg_am_endscan_free(state.host().as_ptr().cast(), state.cx.get(), eb))
-    }
     };
 }
 crate::scan::pg_safe_fns! {
@@ -288,7 +280,6 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     pub pa_deferred_load_elems_impl(ctx: &mut F2DeferredLoadCtx, leaf: c_int, elems: &[u16]) -> Result<(), SiftError> => {
-    {
         if leaf < 0 || elems.is_empty() {
             return Ok(());
         }
@@ -301,10 +292,10 @@ crate::scan::pg_safe_fns! {
         }
         let schema = &*load.schema.cast::<SiftColSchema>();
         let index = leaf as usize;
-        let col = schema.cols_ptr().add(index);
-        sift_f2_decode_elem_view(&*col.cast(), &*load.v, leaf, elems, &mut *load.views.add(index));
+        let col = &schema.cols()[index];
+        let view = &mut sift_pg_base::guard::opt_slice_mut(load.views, index + 1)[index];
+        sift_f2_decode_elem_view(&*ptr::from_ref(col).cast(), &*load.v, leaf, elems, view);
         Ok(())
-    }
     };
 }
 pub fn pa_prefetch_window_impl(
@@ -386,7 +377,8 @@ pub fn pa_prefetch_window_impl(
                 for (((&zk, pr), oz), oe) in
                     zones.iter().zip(opt_slice(preds, npu)).zip(&mut *offer_zones).zip(&mut *offer_exc)
                 {
-                    *oz = if !zk.is_null() { zk.add((g - g0) as usize) } else { ptr::null() };
+                    let g_off = (g - g0) as usize;
+                    *oz = opt_slice(zk, g_off + 1).get(g_off).map_or(ptr::null(), ptr::from_ref);
                     *oe = nexc > 0 && sift_f2_exc_has(exc, nexc, g, pr.col);
                 }
                 let offer = GranuleOffer::new(CSiftF2GranOffer {

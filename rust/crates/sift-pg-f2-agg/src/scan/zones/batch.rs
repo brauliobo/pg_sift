@@ -167,7 +167,7 @@ pub fn sift_f2_zones_filter_batch(
                             let j = bits.trailing_zeros();
                             bits &= bits - 1;
                             let g = gids_sl[(base + j) as usize];
-                            let zv = &*zl.as_ptr().add(g as usize);
+                            let zv = &opt_slice(zl.as_ptr(), g as usize + 1)[g as usize];
                             let nrows = gds[(base + j) as usize].nrows as u32;
                             if sift_f2_exc_blocks_pred(&src, dr, p, exc, g, leaf)? {
                                 next_alive |= 1u64 << j;

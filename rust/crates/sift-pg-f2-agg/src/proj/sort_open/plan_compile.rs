@@ -236,7 +236,8 @@ impl SortPlanCtx<'_> {
             for att in bms_iter(need.cast()) {
                 let ha = (att + FIRST_LOW_INVALID_HEAP_ATT) as i16;
                 let sa = if ha > 0 { self.store_att(ha) } else { 0 };
-                let leaf = if sa > 0 { *att_first.add(sa as usize) } else { -1 };
+                let leaf =
+                    if sa > 0 { sift_pg_base::guard::opt_slice(att_first, sa as usize + 1)[sa as usize] } else { -1 };
                 let mut typid = 0u32;
                 if ha > 0 {
                     let mut ga = leaf::primitives::GetAtttype::new(7, rid, c_int::from(ha));
@@ -249,13 +250,13 @@ impl SortPlanCtx<'_> {
                 if leaf < 0
                     || stored.len() == SORT_IOS_MAX
                     || !sift_f2_agg::proj::sort_ios_type_ok(typid)
-                    || !(*self.cols.col.add(leaf as usize)).usable
+                    || !sift_pg_base::guard::opt_slice(self.cols.col, leaf as usize + 1)[leaf as usize].usable
                 {
                     ok = false;
                     break;
                 }
                 if !self.ix.is_null() {
-                    let cd = &*cols.add(leaf as usize);
+                    let cd = &sift_pg_base::guard::opt_slice(cols, leaf as usize + 1)[leaf as usize];
                     let value_lanes = if cd.lanes > 1 { cd.lanes - 1 } else { 1 };
                     if value_lanes != 1 {
                         ok = false;

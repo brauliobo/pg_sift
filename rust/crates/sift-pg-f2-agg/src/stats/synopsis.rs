@@ -254,7 +254,6 @@ fn load_inline_col_synopsis(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) synopsis_load_meta_view_impl(rel: &HostRel, schema_hash: u32, ncols: u32, timed: bool, is_table: bool, card_cx: &sift_abi::HostMemCtx,) -> Result<*mut c_void, SiftError> => {
-    {
         let Some(inl) = load_inline_col_synopsis(rel, schema_hash, ncols, false, true, true)? else {
             return Ok(ptr::null_mut());
         };
@@ -267,12 +266,10 @@ crate::scan::pg_safe_fns! {
         };
         crate::common::host_free_ptr(inl.ents);
         v
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     load_synopsis_tail(rel: &HostRel, plan: Option<&sift_abi::handles::SiftPlanSnapshot>, schema_hash: u32, ncols: u32,) -> Result<Option<(Box<CSiftColPlanSynopsis>, CSynMetaInfo, CSynPlanInfo, u64)>, SiftError> => {
-    {
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
         let (tlen, mi) = sift_f2e_pg_syn_read_tail(rel, &mut raw)?;
@@ -281,12 +278,10 @@ crate::scan::pg_safe_fns! {
         let decoded =
             tlen > 0 && tlen <= raw.len() && decode_with_meta(&mi, &raw[..tlen], schema_hash, ncols, &mut *syn);
         Ok(decoded.then_some((syn, mi, pi, live)))
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub(crate) synopsis_load_view_impl(rel: &HostRel, plan: &crate::stats::card_mstats::CSiftPlanSnapshot, schema_hash: u32, ncols: u32, timed: bool, has_l0: bool, is_table: bool, card_cx: &sift_abi::HostMemCtx,) -> Result<*mut c_void, SiftError> => {
-    {
         let snap = ptr::from_ref(plan).cast::<sift_abi::handles::SiftPlanSnapshot>().as_ref();
         let Some((syn, mi, pi, live)) = load_synopsis_tail(rel, snap, schema_hash, ncols)? else {
             return Ok(ptr::null_mut());
@@ -304,7 +299,6 @@ crate::scan::pg_safe_fns! {
         let pents_ptr = pi.partitions.cast::<CSiftPartitionEntry>();
         let pents = sift_pg_base::guard::opt_slice(pents_ptr, pi.npartitions.max(0) as usize);
         materialize_synopsis_view(rel, &syn, pents, live, ncols, timed, has_l0, is_table, card_cx)
-    }
     };
 }
 pub fn sift_col_plan_synopsis_stats(rel: &HostRel, live_rows_out: &mut u64) -> bool {
@@ -446,13 +440,18 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(rel: *mut HostRel, is_ta
             let hdr_bytes = size_of::<CSiftColPlanSynopsisHdr>();
             let col_bytes = (syn.hdr.ncols as usize) * size_of::<CSiftColPlanSynopsisCol>();
             let j_bytes = (syn.hdr.njoints as usize) * size_of::<CSiftCardJoint>();
-            let mut wp = wire.as_mut_ptr();
-            sift_pg_base::guard::copy_opt((&raw const syn.hdr).cast::<u8>(), wp, hdr_bytes);
-            wp = wp.add(hdr_bytes);
-            sift_pg_base::guard::copy_opt(syn.cols.as_ptr().cast::<u8>(), wp, col_bytes);
-            wp = wp.add(col_bytes);
+            sift_pg_base::guard::copy_opt((&raw const syn.hdr).cast::<u8>(), wire[..hdr_bytes].as_mut_ptr(), hdr_bytes);
+            sift_pg_base::guard::copy_opt(
+                syn.cols.as_ptr().cast::<u8>(),
+                wire[hdr_bytes..hdr_bytes + col_bytes].as_mut_ptr(),
+                col_bytes,
+            );
             if j_bytes > 0 {
-                sift_pg_base::guard::copy_opt(syn.joints.as_ptr().cast::<u8>(), wp, j_bytes);
+                sift_pg_base::guard::copy_opt(
+                    syn.joints.as_ptr().cast::<u8>(),
+                    wire[hdr_bytes + col_bytes..hdr_bytes + col_bytes + j_bytes].as_mut_ptr(),
+                    j_bytes,
+                );
             }
             sift_f2e_pg_syn_publish_wire(
                 rel,

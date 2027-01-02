@@ -482,10 +482,13 @@ pub extern "C" fn sift_r3_rs_f2_schema(
             let st_hints = opt_slice(store.hints, st_ncu);
             let kinds_sl = opt_slice_mut(kinds, ncu);
             let hints_sl = opt_slice_mut(hints, ncu);
+            let sch_cols = schema.cols();
             for c in 0..ncu {
-                let cd = schema.cols_ptr().add(c);
-                (kinds_sl[c], hints_sl[c]) =
-                    if c < st_ncu { (st_kinds[c], st_hints[c]) } else { column_encoding(&*cd.cast()) };
+                (kinds_sl[c], hints_sl[c]) = if c < st_ncu {
+                    (st_kinds[c], st_hints[c])
+                } else {
+                    column_encoding(&*ptr::from_ref(&sch_cols[c]).cast())
+                };
             }
             let af_src: *const u8 = store.att_first.cast();
             let af_bytes = (natts as usize + 1) * 4;

@@ -220,7 +220,7 @@ crate::scan::pg_safe_fns! {
         let nu = n as usize;
         let vr = &mut *v;
         SvecMut::from_raw(vr.ty(), vr.data_mut_ptr(), nu + 1)?.write_key(nu, val.words)?;
-        *vr.valid_mut_ptr().add(nu >> 6) |= 1u64 << (n & 63);
+        crate::two::core::spine::set_valid_bit(vr, n);
     }
     Ok(())
     };
@@ -462,14 +462,13 @@ impl PeriodRowCache {
                 self.cached_row = row;
             }
             let nu = n as usize;
-            let bit = 1u64 << (n & 63);
             let mut m = self.valid;
             while m != 0 {
                 let i = m.trailing_zeros() as usize;
                 m &= m - 1;
                 let v = &mut ctx.rvec[i];
                 SvecMut::from_raw(v.ty(), v.data_mut_ptr(), nu + 1)?.write_key(nu, self.vals[i].words)?;
-                *v.valid_mut_ptr().add(nu >> 6) |= bit;
+                crate::two::core::spine::set_valid_bit(v, n);
             }
         }
         Ok(())

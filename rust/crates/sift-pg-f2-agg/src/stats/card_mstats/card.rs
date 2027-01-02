@@ -147,22 +147,24 @@ crate::scan::pg_safe_fns! {
     Ok({
         let sz = sift_f2_card_view_size(ncols, nparts, nsample);
         let base = palloc_aligned_in_checked(card_cx.as_ptr(), sz, 8, true)?.cast::<u8>();
-
-        let fv_ptr = base.cast::<CF2CardView>();
-        let fv = &mut *fv_ptr;
+        let buf = sift_pg_base::guard::opt_slice_mut(base, sz);
+        let fv_ptr = buf.as_mut_ptr().cast::<CF2CardView>();
         let mut off = maxalign(size_of::<CF2CardView>());
-        let cols: *mut F2ColCardStats = base.add(off).cast();
-        fv.view.cols = cols.cast();
+        let cols: *mut F2ColCardStats = buf[off..].as_mut_ptr().cast();
         off += maxalign((ncols as usize) * size_of::<F2ColCardStats>());
-        let parts: *mut CSiftCardPartition = base.add(off).cast();
-        fv.view.parts = parts.cast();
+        let parts: *mut CSiftCardPartition = buf[off..].as_mut_ptr().cast();
         off += maxalign((nparts as usize) * size_of::<CSiftCardPartition>());
-        let sample: *mut CSiftSampleGranule = base.add(off).cast();
-        fv.view.sample = sample.cast();
+        let sample: *mut CSiftSampleGranule = buf[off..].as_mut_ptr().cast();
         off += maxalign((nsample as usize) * size_of::<CSiftSampleGranule>());
-        fv.col_loaded = base.add(off);
+        let col_loaded = buf[off..].as_mut_ptr();
         off += maxalign(ncols as usize);
-        fv.col_zones = base.add(off).cast();
+        let col_zones = buf[off..].as_mut_ptr().cast();
+        let fv = &mut *fv_ptr;
+        fv.view.cols = cols.cast();
+        fv.view.parts = parts.cast();
+        fv.view.sample = sample.cast();
+        fv.col_loaded = col_loaded;
+        fv.col_zones = col_zones;
         fv.view.col_zones = fv.col_zones.cast();
         fv.view.ensure_col = Some(sift_f2_card_ensure_col);
         fv.cx = card_cx.as_ptr();

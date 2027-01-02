@@ -330,8 +330,8 @@ pub(super) fn fill_rows(
             );
         }
         if !g.tid.is_null() {
-            s.tag[k0 as usize..][..n as usize]
-                .copy_from_slice(crate::common::slice_from_raw_opt(g.tid.add(r0 as usize), n as usize));
+            let (r0u, nu) = (r0 as usize, n as usize);
+            s.tag[k0 as usize..][..nu].copy_from_slice(&opt_slice(g.tid, r0u + nu)[r0u..]);
         }
         Ok(())
     }
@@ -423,8 +423,8 @@ crate::scan::pg_safe_fns! {
         let cur = r.cur;
         fill_rows(s, &cur, r.pos, n, 0, false)?;
         s.live_mask.fill(0);
-        let words = (n as usize).div_ceil(64);
-        sift_pg_base::guard::copy_opt(r.cur.live.add((r.pos as usize) / 64), s.live_mask.as_mut_ptr(), words);
+        let (w0, words) = ((r.pos as usize) / 64, (n as usize).div_ceil(64));
+        s.live_mask[..words].copy_from_slice(&opt_slice(r.cur.live, w0 + words)[w0..]);
         if (n & 63) != 0 {
             s.live_mask[(n as usize) / 64] &= (1u64 << (n & 63)) - 1;
         }

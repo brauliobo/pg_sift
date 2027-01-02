@@ -429,9 +429,9 @@ pub(crate) fn card_shm_update_col_impl(
         fence(Ordering::Release);
         if card_shm_key_eq(&sl.key, &exp.shm_key) && col < sl.data.ncols {
             let c = col as usize;
-            sl.data.cols[c] = *exp.cols.add(c);
+            sl.data.cols[c] = sift_pg_base::guard::opt_slice(exp.cols, c + 1)[c];
             sl.data.col_loaded[c] = 1;
-            let cz = *exp.col_zones.add(c);
+            let cz = sift_pg_base::guard::opt_slice(exp.col_zones, c + 1)[c];
             if !cz.is_null() && sl.data.n_sample > 0 && sl.data.n_sample == exp.n_sample {
                 let mut zs = sl.data.col_zslot[c];
                 if zs < 0 && (sl.data.n_zcols as usize) < CARD_SHM_MAX_ZCOLS {

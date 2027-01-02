@@ -55,8 +55,7 @@ fn zone_key_ok(
                 .and_then(|zs| ptr::NonNull::new(zs.as_ptr().cast_mut().cast()));
             *done = true;
         }
-        let Some(base) = *zones else { return Ok(false) };
-        let z = base.add(o.g() as usize).as_ref();
+        let Some(z) = crate::two::core::abi::zone_at(*zones, o.g()) else { return Ok(false) };
         let nrows = o.granule_rows();
         if z.nnull == nrows {
             return Ok(true);
@@ -102,7 +101,6 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     cell_shift_safe(ctx: &mut CTwoPreaggCtx, cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGroupHdr, nmatch: u32, d0: i32,) -> bool => {
-    {
         let ext = &*ctx.ext;
         if ext.month_iv_pay < 0 {
             return sift_agg_shift_date(d0, &ext.month_const_iv as *const CInterval, ptr::null_mut());
@@ -131,7 +129,6 @@ crate::scan::pg_safe_fns! {
             }
         }
         true
-    }
     };
 }
 pub(crate) fn two_preagg_verify_ext_gran(
@@ -338,7 +335,7 @@ crate::scan::pg_safe_fns! {
             };
             (v, key)
         } else {
-            let Some(z) = bind.zones.map(|z| z.add(o.g() as usize).as_ref()) else {
+            let Some(z) = crate::two::core::abi::zone_at(bind.zones, o.g()) else {
                 return 0;
             };
             let nrows = o.granule_rows();
@@ -459,7 +456,6 @@ pub(crate) fn two_preagg_lookup_next(ctx: &mut CTwoPreaggCtx, first: &[u32; TWO_
 }
 crate::scan::pg_safe_fns! {
     pub(crate) two_preagg_comp_count(pb: &CTwoPartBind, ix: &CTwoCompIndex, stored: crate::preagg::cells::view::StoredCell<'_>, agg: usize,) -> u64 => {
-    {
         let cd = stored.cube();
         let fval = pb.filter_code[agg];
         if pb.enum_used {
@@ -488,7 +484,6 @@ crate::scan::pg_safe_fns! {
                 (hdr.dim_null_mask, hdr.keys, cnt)
             },
         )
-    }
     };
 }
 crate::scan::pg_safe_fns! {

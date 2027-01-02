@@ -149,8 +149,7 @@ impl super::DocCache {
     ) -> Result<Option<NonNull<sift_pg_sys::pg::Jsonb>>, SiftError> {
         unsafe {
             if let Some(entries) = self.entries {
-                for i in 0..self.len as usize {
-                    let ent = &*entries.as_ptr().add(i);
+                for ent in sift_pg_base::guard::opt_slice(entries.as_ptr(), self.len as usize) {
                     if ent.tid == tid && ent.att == att {
                         sift_pg_sf_stat_op(0, SIFT_EL_DOC_REREAD_CACHE_HITS, 1, 0);
                         return Ok(NonNull::new(ent.jb));
@@ -185,7 +184,8 @@ impl super::DocCache {
             }
             let entries = self.entries.ok_or_else(|| SiftError::invariant("missing aggregate document cache"))?;
             let jb = if isnull { ptr::null_mut() } else { jb.cast() };
-            entries.as_ptr().add(self.len as usize).write(CAggDocCacheEntry { tid, att, isnull, jb });
+            sift_pg_base::guard::opt_slice_mut(entries.as_ptr(), self.len as usize + 1)[self.len as usize] =
+                CAggDocCacheEntry { tid, att, isnull, jb };
             self.len += 1;
             Ok(NonNull::new(jb))
         }

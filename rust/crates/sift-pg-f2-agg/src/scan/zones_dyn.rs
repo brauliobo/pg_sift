@@ -394,8 +394,9 @@ pub fn sift_f2as_pg_agg_dyn_preds<'a>(
                                 if sl > 0 {
                                     sift_pg_base::guard::copy_opt(dr.bytes.cast::<u8>(), cp, sl as usize);
                                 }
-                                *cp.add(sl as usize) = 0;
-                                let dst = &mut *out.add(nout as usize);
+                                sift_pg_base::guard::opt_slice_mut(cp, sl as usize + 1)[sl as usize] = 0;
+                                let dst =
+                                    &mut sift_pg_base::guard::opt_slice_mut(out, nout as usize + 1)[nout as usize];
                                 member.assign(dst)?;
                                 dst.kind = SIFT_DYNP_STR_EQ;
                                 dst.str = cp.cast();
@@ -461,7 +462,7 @@ pub fn sift_f2as_pg_agg_dyn_preds<'a>(
                 }
 
                 {
-                    let dst = &mut *out.add(nout as usize);
+                    let dst = &mut sift_pg_base::guard::opt_slice_mut(out, nout as usize + 1)[nout as usize];
                     member.assign(dst)?;
                     dst.guarded_num = guarded;
                     dst.kind = if is_eq { SIFT_DYNP_I64_EQ } else { SIFT_DYNP_I64_RANGE };

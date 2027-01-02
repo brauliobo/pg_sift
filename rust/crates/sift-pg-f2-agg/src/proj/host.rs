@@ -331,7 +331,11 @@ pub fn sift_r3_pg_host_dv_dead(
     i: c_int,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let (d, pid) = (b.part.add(i as usize), *b.part_id.add(i as usize));
+        let idx = i as usize;
+        let (d, pid) = (
+            sift_pg_base::guard::opt_slice_mut(b.part, idx + 1)[idx..].as_mut_ptr(),
+            sift_pg_base::guard::opt_slice(b.part_id, idx + 1)[idx],
+        );
         let rel = if !h.heap.is_null() { h.heap } else { h.rel };
         let mut snr = expr::F2AsSnapshot { snapshot: h.snap.cast(), relation: rel.cast(), ..Default::default() };
         pg_try(|eb| sift_f2as_snapshot(&mut snr, eb))?;

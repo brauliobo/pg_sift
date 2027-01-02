@@ -67,7 +67,10 @@ pub fn scan_pinned_frontier(
             for g in sp[0]..sp[1] {
                 let has_exc = sift_f2_exc_has(predicates.exc, predicates.nexc, g, bleaf);
                 let range = if !has_exc && g < ng {
-                    zone_ordered_range(&*bound_zones.add(g as usize), b0.nulls_first)
+                    zone_ordered_range(
+                        &sift_pg_base::guard::opt_slice(bound_zones, ng as usize)[g as usize],
+                        b0.nulls_first,
+                    )
                 } else {
                     None
                 };

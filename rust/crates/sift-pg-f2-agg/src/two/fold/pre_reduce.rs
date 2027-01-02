@@ -108,7 +108,7 @@ impl PreReduceLookupCache {
                 } else if ((self.has_last >> (d as u32)) & 1) != 0 {
                     self.last_head[d]
                 } else {
-                    let Some(z) = bind.zones.map(|p| p.add(o.g() as usize).as_ref()) else { return false };
+                    let Some(z) = crate::two::core::abi::zone_at(bind.zones, o.g()) else { return false };
                     let nrows = o.granule_rows();
                     let valid = z.nnull != nrows;
                     let key = if valid { z.lo_bits as i64 } else { 0 };
@@ -561,7 +561,8 @@ fn run_pre_reduce_with_table(
                 if cm == 0 {
                     continue;
                 }
-                (f.month_rows.add(cu * (f.month_stride as usize)) as *const u32, cm)
+                let off = cu * (f.month_stride as usize);
+                (sift_pg_base::guard::opt_slice(f.month_rows, off + cm as usize)[off..].as_ptr(), cm)
             } else if f.use_month_cells {
                 if rm_dim < 0 || ((grp.dim_null_mask >> (rm_dim as u32)) & 1) != 0 {
                     continue;
@@ -766,7 +767,7 @@ fn run_pre_reduce_with_table(
             for p in 0..const_periods {
                 if !plan.per_cell_period && has_period && host.ctx.range_dim >= 0 && f.nmatch > 0 {
                     host.ctx.has_period_row = true;
-                    host.ctx.period_row = *f.matches.add(p as usize);
+                    host.ctx.period_row = sift_pg_base::guard::opt_slice(f.matches, p as usize + 1)[p as usize];
                 }
                 lookup_init_mult_cached(host.memo.get_mut(), host.ctx, &host.first);
                 loop {
@@ -818,10 +819,10 @@ fn emit_reduced_row(
         let put = host.cell_dims(grp, c, sp_slot, n);
         put?;
         let naggs = b_acc.len();
-        let dst = host.ctx.acc.add((n as usize) * naggs);
-        sift_pg_base::guard::copy_opt(b_acc.as_ptr(), dst, naggs);
+        let dst = &mut sift_pg_base::guard::opt_slice_mut(host.ctx.acc, (n as usize + 1) * naggs)[n as usize * naggs..];
+        dst.copy_from_slice(b_acc);
         if host.ctx.lookup_mult > 1 {
-            two_preagg_scale_accs(host.ctx, sift_pg_base::guard::opt_slice_mut(dst, naggs), host.ctx.lookup_mult)?;
+            two_preagg_scale_accs(host.ctx, dst, host.ctx.lookup_mult)?;
         }
         for fg in &mut host.fused_dist {
             fg.push_row(n)?;

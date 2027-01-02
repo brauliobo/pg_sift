@@ -111,7 +111,7 @@ crate::scan::pg_safe_fns! {
             }
         }
         STAT_TICK.store((crate::host().sift_cache_tick)(), Ordering::Relaxed);
-        Ok(base.add(slot_idx))
+        Ok(sift_pg_base::guard::opt_slice_mut(base, slot_idx + 1)[slot_idx..].as_mut_ptr())
     }
     };
 }
@@ -320,7 +320,7 @@ pub(crate) fn sift_agg_colstat_note(cs: &mut AggColStat, b: &CF2Batch) -> u64 {
             let (x_sl, nl_sl): (&[i64], &[bool]) = if lf < 0 {
                 (&[], &[])
             } else {
-                let view = &*b.views.add(lf as usize);
+                let view = &sift_pg_base::guard::opt_slice(b.views, lf as usize + 1)[lf as usize];
                 (slice_from_raw_opt(view.i, n_usize), slice_from_raw_opt(view.isnull, n_usize))
             };
             let mut acc = ColTotalsAcc { nn: tk.nn, sum_lo: tk.sum_lo, sum_hi: tk.sum_hi, min: tk.min, max: tk.max };

@@ -86,9 +86,11 @@ impl FusedDistGroup {
         }
         unsafe {
             if self.agg.vtype == TWO_SVEC_I64 {
-                core::ptr::write_unaligned(self.vec.data_mut_ptr().cast::<i64>().add(n as usize), self.cur_val);
+                sift_pg_base::guard::opt_slice_mut(self.vec.data_mut_ptr().cast::<i64>(), n as usize + 1)[n as usize] =
+                    self.cur_val;
             } else if self.agg.vtype == TWO_SVEC_I32 {
-                core::ptr::write_unaligned(self.vec.data_mut_ptr().cast::<i32>().add(n as usize), self.cur_val as i32);
+                sift_pg_base::guard::opt_slice_mut(self.vec.data_mut_ptr().cast::<i32>(), n as usize + 1)[n as usize] =
+                    self.cur_val as i32;
             } else {
                 sift_agg_preagg_dict_str_vec(&self.vec, self.dict.as_ref(), self.cur_val, n)?;
             }
@@ -114,10 +116,8 @@ pub(super) fn build_fused_dist_groups(
         let nrows = o.granule_rows();
         for (j, &agg) in ctx.pb.aggs[..na].iter().enumerate().filter(|(_, agg)| agg.dist.is_scalar()) {
             let zval = if matches!(agg.dist, DistSource::ZoneConst(_)) {
-                let z = &*ctx.pb.dist_zones[j]
-                    .ok_or_else(|| sift_host::SiftError::invariant("missing bound distinct zone"))?
-                    .as_ptr()
-                    .add(o.g() as usize);
+                let z = crate::two::core::abi::zone_at(ctx.pb.dist_zones[j], o.g())
+                    .ok_or_else(|| sift_host::SiftError::invariant("missing bound distinct zone"))?;
                 if z.nnull == nrows {
                     continue;
                 }

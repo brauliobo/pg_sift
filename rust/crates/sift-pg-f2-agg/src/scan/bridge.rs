@@ -28,7 +28,6 @@ const _: () = {
 use crate::common::sift_f2e_pg_pdel_idx_has;
 crate::scan::pg_safe_fns! {
     pub sift_f2_scan_part_skip(s: &HostF2Scan, has_col_delta: bool, d: &CSiftPartDesc) -> bool => {
-    {
         let state = ScanState::of(s);
         let bridge = state.bridge.get();
         if !bridge.is_null() && sift_f2_bridge_part_excluded(&*bridge.cast(), d.tid_min, d.tid_max, has_col_delta) {
@@ -38,12 +37,10 @@ crate::scan::pg_safe_fns! {
             return true;
         }
         tid_range_excludes_bounds(state, has_col_delta, d.tid_min, d.tid_max)
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub sift_f2_scan_bridge_granule_miss(s: &HostF2Scan, remapped: bool, te: &CTidIndexEntry) -> bool => {
-    {
         let state = ScanState::of(s);
         if !sift_f2_bridge_granule_excluded(state.bridge.get(), remapped, te.tid_min, te.tid_max, te.blk_bloom) {
             return false;
@@ -55,7 +52,6 @@ crate::scan::pg_safe_fns! {
             *skipped += 1;
         }
         true
-    }
     };
 }
 fn tid_range_excludes_bounds(state: &ScanState, remapped: bool, tid_min: u64, tid_max: u64) -> bool {
@@ -170,7 +166,6 @@ pub fn sift_f2_scan_bridge_probe(
 }
 crate::scan::pg_safe_fns! {
     pub sift_f2_scan_slab_bridge(s: &HostF2Scan, tids: &[u64]) -> Result<Option<ptr::NonNull<u64>>, SiftError> => {
-    {
         let state = ScanState::of(s);
         let bridge = state.bridge.get();
         if bridge.is_null() {
@@ -188,7 +183,6 @@ crate::scan::pg_safe_fns! {
             bscores,
         );
         Ok(ptr::NonNull::new(mask))
-    }
     };
 }
 pub extern "C" fn sift_f2_scan_append_ext(s: Option<&mut sift_abi::HostF2Scan>, kept: c_int) -> c_int {
@@ -198,8 +192,10 @@ pub extern "C" fn sift_f2_scan_append_ext(s: Option<&mut sift_abi::HostF2Scan>, 
     let state = ScanState::of(s);
     let (preds, ext_preds, n) = (state.preds.get(), state.ext_preds.get(), state.n_ext_preds.get());
     if n > 0 && !preds.is_null() && !ext_preds.is_null() {
+        let (ku, nu) = (kept.max(0) as usize, n as usize);
         unsafe {
-            sift_pg_base::guard::copy_opt(ext_preds, preds.cast_mut().add(kept.max(0) as usize), n as usize);
+            let dst = &mut sift_pg_base::guard::opt_slice_mut(preds.cast_mut(), ku + nu)[ku..];
+            dst.copy_from_slice(sift_pg_base::guard::opt_slice(ext_preds, nu));
         }
     }
     kept + n

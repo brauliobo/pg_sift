@@ -385,7 +385,7 @@ pub(crate) fn two_preagg_put_ext_keys(
                         grp,
                         ctx.pb.attr_dim[i],
                         ctx.pb.attr_zleaf[i],
-                        ctx.pb.attr_zones[i].map(|p| p.add(o.g() as usize).as_ref()),
+                        crate::two::core::abi::zone_at(ctx.pb.attr_zones[i], o.g()),
                         &mut *v,
                         n,
                     )?;
@@ -467,7 +467,7 @@ fn extract_spine_key(
                     grp,
                     ctx.pb.spine_attr_dim[s],
                     ctx.pb.spine_attr_zleaf[s],
-                    ctx.pb.spine_attr_zones[s].map(|p| p.add(o.g() as usize).as_ref()),
+                    crate::two::core::abi::zone_at(ctx.pb.spine_attr_zones[s], o.g()),
                     &mut tmp,
                     0,
                 )?;

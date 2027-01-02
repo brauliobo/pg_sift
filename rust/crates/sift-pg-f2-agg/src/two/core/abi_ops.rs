@@ -42,6 +42,12 @@ pub const fn zone_has_int_range(z: &CSiftZone) -> bool {
     (z.flags & 0x30) == 0 && (z.flags & 0x1) == 0
 }
 #[inline]
+pub fn zone_at<'a, T>(base: Option<ptr::NonNull<T>>, g: u32) -> Option<&'a T> {
+    let idx = g as usize;
+    // SAFETY: `base` points to the partition's per-granule zone array containing granule `g`.
+    unsafe { opt_slice(base?.as_ptr(), idx + 1).get(idx) }
+}
+#[inline]
 pub const fn cell_day(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGroupHdr, dim: usize) -> i32 {
     let key = grp.keys[dim];
     if cd.dim_kind[dim] == SIFT_PDIM_INT64 {

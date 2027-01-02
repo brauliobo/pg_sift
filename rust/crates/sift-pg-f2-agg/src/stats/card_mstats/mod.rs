@@ -83,20 +83,18 @@ struct MvAcc {
 }
 crate::scan::pg_safe_fns! {
     src_col(s: &CF2CardMStatsSrc, leaf: i32) -> i32 => {
-    if s.phys.is_null() { leaf } else { i32::from({ *s.phys.add(leaf as usize) }) }
+        sift_pg_base::guard::opt_slice(s.phys, leaf as usize + 1).get(leaf as usize).map_or(leaf, |&p| i32::from(p))
     };
 }
 crate::scan::pg_safe_fns! {
     col_to_leaf(s: &CF2CardMStatsSrc, ncols: i32, col: i32) -> i32 => {
-    if s.phys.is_null() {
-        return if col >= 0 && col < ncols { col } else { -1 };
-    }
-    for leaf in 0..ncols.max(0) as usize {
-        if i32::from({ *s.phys.add(leaf) }) == col {
-            return leaf as i32;
+        if s.phys.is_null() {
+            return if col >= 0 && col < ncols { col } else { -1 };
         }
-    }
-    -1
+        sift_pg_base::guard::opt_slice(s.phys, ncols.max(0) as usize)
+            .iter()
+            .position(|&p| i32::from(p) == col)
+            .map_or(-1, |leaf| leaf as i32)
     };
 }
 fn sort_mv_desc(a: &mut [MvAcc]) {

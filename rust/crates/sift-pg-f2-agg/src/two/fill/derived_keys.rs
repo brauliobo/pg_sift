@@ -121,8 +121,8 @@ fn entity_key_matches(
         let dim = if key.src == TWO_SAGG_SRC_DIM { Some(&(*u.x).dim[key.dim as usize]) } else { None };
         let fk_leaf = match dim {
             Some(d) if d.nkeys > 0 => {
-                let fslot = (*u.pipe).fslot[key.dim as usize][0];
-                (*u.cols.add(fslot as usize)).leaf
+                let fslot = (*u.pipe).fslot[key.dim as usize][0] as usize;
+                sift_pg_base::guard::opt_slice(u.cols, fslot + 1)[fslot].leaf
             }
             _ => -1,
         };

@@ -60,7 +60,6 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     lower_value(d: u64, dst: &mut SiftColValue) -> Result<Option<bool>, SiftError> => {
-    {
         let (text, len, _) = text_datum_pg(d, false)?;
         let bytes = crate::guard::opt_slice(text.as_ptr().cast::<u8>(), len as usize);
         let (upper, high) = str_has_upper_or_high(bytes);
@@ -75,7 +74,6 @@ crate::scan::pg_safe_fns! {
         dst.v = SiftColValUnion { s: copy };
         dst.len = len;
         Ok(Some(true))
-    }
     };
 }
 crate::scan::pg_safe_fns! {
@@ -151,7 +149,7 @@ where
             if is_null {
                 continue;
             }
-            match fill_one(arr.oid0, el[i], &mut *vals.add(m as usize))? {
+            match fill_one(arr.oid0, el[i], &mut crate::guard::opt_slice_mut(vals, m as usize + 1)[m as usize])? {
                 None => return Ok(None),
                 Some(true) => m += 1,
                 Some(false) => {}
@@ -313,7 +311,6 @@ fn extract_column_pred(
 }
 crate::scan::pg_safe_fns! {
     json_leaf_value(d: &SiftColDef, base: c_int, vartype: u32, ctype: u32, strategy: c_int, arr: bool, collid: u32, c_datum: u64, out: &mut SiftColValue,) -> Result<bool, SiftError> => {
-    {
         if base == SIFT_AGG_JTEXT_VATT && vartype == TEXTOID && d.store == SIFT_COLS_STR {
             if ctype != TEXTOID || strategy != BT_EQUAL_STRATEGY || !collation_eq_ok(collid)? {
                 return Ok(false);
@@ -340,7 +337,6 @@ crate::scan::pg_safe_fns! {
             return Ok(!float || !arr || !out.v.f.is_nan());
         }
         Ok(false)
-    }
     };
 }
 fn extract_json_leaf_pred(
@@ -458,7 +454,6 @@ fn extract_json_leaf_pred(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) agg_ext_preds<'a>(spec: &'a CSiftAggSpec, rel: &HostRel, in_p: Option<&CSiftAggInput>,) -> Result<&'a [SiftColPred], SiftError> => {
-    {
         let prune_n = spec.vqual_prune_n;
         if prune_n <= 0 {
             return Ok(&[]);
@@ -481,17 +476,15 @@ crate::scan::pg_safe_fns! {
                 extract_json_leaf_pred(spec, &*meta.schema, &ci)?
             };
             if let Some(pred) = extracted {
-                preds.add(n as usize).write(pred);
+                crate::guard::opt_slice_mut(preds, n as usize + 1)[n as usize] = pred;
                 n += 1;
             }
         }
         Ok(crate::guard::opt_slice(preds, n as usize))
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub(crate) scan_set_ext_impl(scan: &sift_abi::HostIndexScan, spec: &CSiftAggSpec, index: &HostRel,) -> Result<(), SiftError> => {
-    {
         let mut in_b: Box<CSiftAggInput> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let _ = zones_init_input(index.as_ptr().cast(), ptr::null(), ptr::from_mut(in_b.as_mut()).cast(), None, None)?;
         let ext = agg_ext_preds(spec, index, Some(&in_b))?;
@@ -503,6 +496,5 @@ crate::scan::pg_safe_fns! {
             state.ext_recheck.set(true);
         }
         Ok(())
-    }
     };
 }
