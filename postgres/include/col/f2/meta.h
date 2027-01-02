@@ -223,7 +223,7 @@ typedef struct SiftPlanSnapshot
 } SiftPlanSnapshot;
 struct SiftF2ScopeLayout;
 struct SiftScopeBaseBins;
-#define sift_plan_scope_map_get ((bool (*)(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out)) sift_vtbl_f2_storage_host_pg[200])
+#define sift_plan_scope_map_get ((bool (*)(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out)) sift_vtbl_f2_storage_host_pg[198])
 #ifdef SIFT_TESTING
 typedef struct SiftPlanCacheStats
 {
@@ -601,13 +601,13 @@ sift_part_set_read_page(SiftPart *part, SiftPartReadPage *rp, uint8 mask)
 	part->read_page = rp;
 	part->read_page_mask = rp != NULL ? mask : 0;
 }
-#define sift_part_open ((SiftPart *(*)(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id)) sift_vtbl_f2_storage_host_pg[182])
-#define sift_part_in_memory ((SiftPart *(*)(Relation rel, const SiftPartIn *in, SiftPartDesc *d)) sift_vtbl_f2_storage_host_pg[181])
-#define sift_part_open_desc ((SiftPart *(*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[183])
+#define sift_part_open ((SiftPart *(*)(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id)) sift_vtbl_f2_storage_host_pg[180])
+#define sift_part_in_memory ((SiftPart *(*)(Relation rel, const SiftPartIn *in, SiftPartDesc *d)) sift_vtbl_f2_storage_host_pg[179])
+#define sift_part_open_desc ((SiftPart *(*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[181])
 struct SiftByteRange;
 extern void sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *image_len, struct SiftTierRemote **remote);
 extern void sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uint64 len, void *dst);
-#define sift_part_page_block ((BlockNumber (*)(const SiftPart *part, uint64 page)) sift_vtbl_f2_storage_host_pg[184])
+#define sift_part_page_block ((BlockNumber (*)(const SiftPart *part, uint64 page)) sift_vtbl_f2_storage_host_pg[182])
 extern const SiftSecDirEntry *sift_part_section(const SiftPart *part, uint16 tag);
 extern void *sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len);
 extern void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst);

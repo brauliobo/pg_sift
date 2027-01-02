@@ -8,6 +8,7 @@ pub(crate) mod build;
 pub(crate) mod pin;
 pub(crate) mod relops;
 pub(crate) mod track;
+pub(crate) mod write;
 
 #[inline]
 pub(super) fn col_def_has_kinds(d: &SiftColDef) -> bool {

@@ -16,6 +16,7 @@ pub(super) use super::ops_api::sift_f2s_mem_open;
 pub(super) use super::pack_open::CSiftManifestScopeRef;
 pub(super) use super::pg_leaf::{sift_host_current_mcxt, sift_pg_col_meta_read_tail, sift_pg_mcxt_create};
 pub(super) use super::unnamed::mark_unpublished;
+pub use summary_build::sift_f2_scope_validate;
 
 pub(super) use super::slot_abi::sift_pg_w5a_corrupt;
 pub(super) use super::slot_meta_rt::{sift_f2s_slot_gdesc, sift_f2s_slot_zone};

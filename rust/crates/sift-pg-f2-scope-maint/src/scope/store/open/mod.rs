@@ -3,6 +3,7 @@ mod bridge_read;
 mod handle;
 mod host;
 mod layout;
+pub use layout::sift_f2_scoped;
 mod named;
 mod source;
 mod view;

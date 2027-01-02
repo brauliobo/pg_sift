@@ -407,7 +407,7 @@ typedef struct SiftScopeSpan
 	int64 lo;
 	int64 hi;
 } SiftScopeSpan;
-#define sift_tstride_write ((void (*)(StringInfo out, uint32 ngranules, const uint32 *nstrides, const SiftTimeStride *const *strides)) sift_vtbl_f2_storage_host_pg[289])
+#define sift_tstride_write ((void (*)(StringInfo out, uint32 ngranules, const uint32 *nstrides, const SiftTimeStride *const *strides)) sift_vtbl_f2_storage_host_pg[287])
 #define sift_tstride_read ((bool (*)(const char *p, uint64 len, uint32 gidx, SiftTimeStride *out, uint32 *n)) sift_vtbl_f2_storage_host[14])
 typedef struct SiftScopeQueryNeeds
 {

@@ -4,15 +4,15 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{PendDelRecC, ProbeDeadHitC, ProbeEntryC, probe_same_tid_end, probe_stream_next_span};
 use sift_host::SiftError;
 #[repr(C)]
-struct HpStreamStateC {
-    entries: *const ProbeEntryC,
-    n: c_int,
-    pos: c_int,
+pub(crate) struct HpStreamStateC {
+    pub(crate) entries: *const ProbeEntryC,
+    pub(crate) n: c_int,
+    pub(crate) pos: c_int,
 }
 use super::write_host::WrApplyCtx;
 pub use sift_f2_wire::root_dml_heap_probe_wire_types::ProbeStatsAccum;
@@ -70,7 +70,7 @@ use crate::storage::root::dml::prims::{
     sift_f2s3_hp_row_gone_try, sift_f2s3_hp_tuplesort_next_try, sift_f2s3_hp_tuplesort_put_try,
     sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_vm_check_try, sift_f2s3_hp_vm_contains,
 };
-pub unsafe extern "C" fn sift_f2s3_hp_stream_next_rs(
+pub(crate) unsafe fn sift_f2s3_hp_stream_next_rs(
     entries: *const ProbeEntryC,
     n: c_int,
     pos_inout: &mut c_int,
@@ -93,11 +93,7 @@ pub unsafe extern "C" fn sift_f2s3_hp_stream_next_rs(
         INVALID_BLOCK_NUMBER
     }
 }
-pub unsafe extern "C" fn sift_f2s3_hp_same_tid_end_rs(
-    entries: *const ProbeEntryC,
-    start: c_int,
-    limit: c_int,
-) -> c_int {
+pub(crate) unsafe fn sift_f2s3_hp_same_tid_end_rs(entries: *const ProbeEntryC, start: c_int, limit: c_int) -> c_int {
     let lim = usize::try_from(limit).unwrap_or(0);
     let st = usize::try_from(start).unwrap_or(lim);
     let sl = unsafe { opt_slice(entries, lim) };
@@ -443,27 +439,4 @@ pub fn sift_heap_probe_ended(heap: &HostRel, tid: u64, xmin: &mut u32, cmin: &mu
         })
     }
 }
-unsafe extern "C" {
-    fn f2e_probe_next(
-        heap: *mut sift_abi::HostRel,
-        state: *mut HpStreamStateC,
-        stream: *mut c_void,
-        strategy: *mut c_void,
-        arg: *mut c_void,
-        record: unsafe extern "C" fn(*mut c_void, u32, u32, PendDelRecC),
-        boundary: i32,
-        carried: i32,
-        oldest: u32,
-        next: u32,
-        retained: *mut i32,
-        remaining: *mut i32,
-        pages: *mut u64,
-        probed: *mut u64,
-        found: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-sift_pg_base::pg_extern! {
-    fn f2e_probe_close(stream: *mut sift_abi::HostReadStream, strategy: *mut sift_pg_sys::pg::BufferAccessStrategyData);
-    fn f2e_probe_open(heap: *mut sift_abi::HostRel, state: *mut HpStreamStateC, boundary: i32, stream: *mut *mut sift_abi::HostReadStream, strategy: *mut *mut sift_pg_sys::pg::BufferAccessStrategyData, carried: *mut i32, err: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::buf_page_pg::write::{f2e_probe_close, f2e_probe_next, f2e_probe_open};

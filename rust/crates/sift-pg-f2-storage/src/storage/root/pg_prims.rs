@@ -1,24 +1,18 @@
-use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+pub use crate::buf_page_pg::write::{
+    sift_f2_pg_maint_step_budget_spent, sift_f2_pg_meta_manifest_version_try, sift_f2_pg_mf_commit_update_try,
+    sift_f2_pg_mf_read_parts_try, sift_f2_pg_mf_read_range_try,
+};
 pub use crate::f2::storage::abi::consts::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
+pub use crate::f2::storage::compact::runner::vac::pg_leaves::sift_f2_pg_check_interrupts_try;
 pub use crate::f2::storage::l0::del::pg_hooks::del_manifest_find_entry;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-unsafe extern "C" {
-    pub fn sift_f2_pg_maint_step_budget_spent() -> bool;
-}
-sift_pg_base::pg_status! {
-    pub fn sift_f2_pg_mf_read_parts_try(rel: *mut HostRel, e: *const CSiftPartitionEntry, out: *mut *mut CPartDesc, np_out: *mut c_int);
-    pub fn sift_f2_pg_mf_read_range_try(rel: *mut HostRel, lo: *const u8, hi: *const u8, out: *mut CSiftManifestRead);
-    pub fn sift_f2_pg_mf_commit_update_try(rel: *mut HostRel, part_id: u64, key_lo: *const u8, update: *const CPartDesc, expect: *const CPartDesc, nupdate: c_int, release: *const CExtent, nrelease: c_int);
-    pub fn sift_f2_pg_meta_manifest_version_try(rel: *mut HostRel, ver_out: *mut u64);
-}
-pub use crate::f2::storage::compact::runner::vac::pg_leaves::sift_f2_pg_check_interrupts_try;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::types::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try};
 #[derive(Debug)]

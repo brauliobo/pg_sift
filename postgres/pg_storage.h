@@ -84,7 +84,7 @@ extern bool sift_vm_rmgr_active(void);
 extern uint64 sift_r3_pin_cache_oldest(void *ctx);
 extern bool sift_r3_pin_cache_evict_one(void *ctx);
 extern void sift_r3_pin_cache_evict_all(void *ctx);
-#define sift_r3_pin_cache_invalidate ((void (*)(uint32 hashvalue)) sift_vtbl_f2_storage_host_pg[215])
+#define sift_r3_pin_cache_invalidate ((void (*)(uint32 hashvalue)) sift_vtbl_f2_storage_host_pg[213])
 extern bool sift_rs_proj_validate(Relation index, const SiftDerivedBase *base, bool creating);
 extern void *sift_rs_proj_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
 extern void sift_rs_proj_build_part_cb(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *source, SiftDerivedBuild *build);

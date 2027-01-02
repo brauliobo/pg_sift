@@ -352,6 +352,7 @@ c_unsafe fn sift_api_check_desc(desc: *mut sift_abi::PgTupleDesc, types: *const 
 c_unsafe fn sift_horizon_read_guard(index: *mut HostRel) -> bool;
 c_unsafe fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool);
 c_unsafe fn sift_horizon_vacuum_read_begin(index: *mut HostRel);
+c_unsafe fn sift_horizon_vacuum_read_pin(index: Option<&HostRel>);
 c_unsafe fn sift_horizon_vacuum_read_end(index: *mut HostRel);
 #[cfg(feature = "testing")]
 rs_safe fn sift_resolve_resource_id(phase: &[u8], id: &[u8]) -> Option<usize>;
@@ -380,6 +381,7 @@ c_safe fn sift_maint_step_spent(budget: u64) -> bool;
 rs_safe fn sift_maint_step_watch_rel(relid: u32);
 c_safe fn sift_maint_worker_options(rel: Option<&HostRel>) -> bool;
 c_unsafe fn sift_mem_allocset_create(parent: *mut HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
+c_unsafe fn sift_mem_alloc(t: *mut sift_pg_base::abi::engine::CMemTracker, cx: *mut HostMemCtx, sz: usize) -> *mut c_void;
 c_unsafe fn sift_mem_allocset_exact_create(parent: *mut HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
 c_safe fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize;
 c_unsafe fn sift_mem_delete_release(cx: *mut HostMemCtx);

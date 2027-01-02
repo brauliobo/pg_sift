@@ -1,8 +1,9 @@
 use crate::am::relation_access::{ACCESS_SHARE_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format};
 use crate::leaves::access;
 use crate::pg_rs_call_out;
+pub use crate::track::hear::{CHear, CHearTrig};
 use crate::track::hear::{
-    CHear, CHearPlan, CHearTrig, CHearWant, CSiftSwapOrigin, HearPlan, lock_briefly_impl, sift_rs_col_hear_create,
+    CHearPlan, CHearWant, CSiftSwapOrigin, HearPlan, lock_briefly_impl, sift_rs_col_hear_create,
     sift_rs_col_hear_drop_all, sift_rs_col_hear_plan, sift_rs_col_hear_read, sift_rs_col_open_heap_briefly,
 };
 use crate::track::swap::{

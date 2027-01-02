@@ -1,6 +1,5 @@
 use crate::f2::storage::l0::ops::CXlL0Append;
 use core::ffi::{c_char, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::BLCKSZ;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -15,15 +14,7 @@ pub(crate) use crate::buf_page_pg::build::{
     sift_bl_stats_on_error, sift_bl_stats_set, sift_bl_tuplesort_est, sift_bl_val_heap_blocks,
     sift_bl_wait_event_par_build, sift_f2_progress_row,
 };
-
-sift_pg_base::pg_status! {
-    pub fn sift_hot_chain_ends_try(
-        page: sift_pg_sys::pg::Page,
-        root: u16,
-        first: *mut sift_pg_sys::pg::HeapTupleHeader,
-        last: *mut sift_pg_sys::pg::HeapTupleHeader,
-    );
-}
+pub(crate) use crate::buf_page_pg::write::sift_hot_chain_ends_try;
 /// # Safety
 /// `page` is held exclusively, and `batch` has as many bytes as the record says.
 pub unsafe fn sift_rs_l0_apply_page(page: *mut c_char, rec_raw: *const c_void, batch: *const c_char) {

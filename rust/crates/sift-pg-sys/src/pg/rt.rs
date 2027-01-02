@@ -1,17 +1,25 @@
 use super::{
     AclMode, AclResult, ArrayType, AttrNumber, BackendState, Bitmapset, BlockNumber, BufFile, Buffer,
-    BufferAccessStrategy, BufferUsage, BulkWriteBuffer, BulkWriteState, Datum, EState, ExplainState, FmgrInfo,
-    ForkNumber, FunctionCallInfo, HeapTuple, HeapTupleHeader, Index, JsonTypeCategory, JsonbContainer, JsonbValue,
-    LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell, LockData, MultiXactId, NameData, Node, NodeTag, Numeric, Oid,
-    PGPROC, ParallelTableScanDesc, ParseState, ProcNumber, RangeVar, ReadBufferMode, ReadStream, RelFileLocator,
-    Relation, ResourceOwner, ResultRelInfo, SMgrRelation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
-    Sharedsort, Size, Snapshot, TableScanDesc, TransactionId, Trigger, TupleDesc, TupleTableSlot, TypeName, WalUsage,
-    XLogRecPtr, XactCallback, dsm_handle, dsm_segment,
+    BufferAccessStrategy, BufferUsage, BulkWriteBuffer, BulkWriteState, Datum, EState, ExplainState, File, FileSet,
+    FmgrInfo, ForkNumber, FunctionCallInfo, HeapTuple, HeapTupleHeader, Index, JsonTypeCategory, JsonbContainer,
+    JsonbValue, LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell, LockData, MultiXactId, NameData, Node, NodeTag,
+    Numeric, Oid, PGPROC, ParallelTableScanDesc, ParseState, PgBackendStatus, ProcNumber, RangeVar, ReadBufferMode,
+    ReadStream, RelFileLocator, Relation, ResourceOwner, ResultRelInfo, SMgrRelation, ScanDirection, ScanKeyData,
+    SharedInvalidationMessage, Sharedsort, Size, Snapshot, TableScanDesc, TransactionId, Trigger, TupleDesc,
+    TupleTableSlot, TypeName, VirtualTransactionId, WalUsage, XLogRecPtr, XactCallback, dsm_handle, dsm_segment,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int, c_void};
 
 pub const PROC_ARRAY_LOCK_IDX: usize = 4;
+pub const HEAP_XMIN_COMMITTED: u16 = 0x0100;
+pub const HEAP_HOT_UPDATED: u16 = 0x4000;
+pub const LP_REDIRECT: u16 = 2;
+pub const HEAPTUPLE_DEAD: c_int = 0;
+pub const HEAPTUPLE_RECENTLY_DEAD: c_int = 2;
+pub const PROC_IS_AUTOVACUUM: c_int = 1;
+pub const PROC_IN_VACUUM: c_int = 2;
+pub const PROC_IN_SAFE_IC: c_int = 4;
 pub const REPLICATION_SLOT_CONTROL_LOCK_IDX: usize = 37;
 pub const SECURITY_LOCAL_USERID_CHANGE: c_int = 0x0001;
 pub const SECURITY_RESTRICTED_OPERATION: c_int = 0x0002;
@@ -216,6 +224,17 @@ unsafe extern "C-unwind" {
     #[cfg(not(feature = "pg17"))]
     pub static pgaio_my_backend: *mut PgAioBackend;
     pub static mut debug_query_string: *const c_char;
+    pub fn HeapTupleSatisfiesVacuum(htup: HeapTuple, oldest_xmin: TransactionId, buffer: Buffer) -> c_int;
+    pub fn GetCurrentVirtualXIDs(
+        limit_xmin: TransactionId,
+        exclude_xip: bool,
+        all_dxid_only: bool,
+        exclude_vacuum_flags: c_int,
+        nvxids: *mut c_int,
+    ) -> *mut VirtualTransactionId;
+    pub fn pgstat_get_beentry_by_proc_number(proc_number: ProcNumber) -> *const PgBackendStatus;
+    pub fn FileSetCreate(fileset: *mut FileSet, name: *const c_char) -> File;
+    pub fn FileSetOpen(fileset: *mut FileSet, name: *const c_char, mode: c_int) -> File;
     pub static mut GUC_check_errdetail_string: *mut c_char;
     pub static mut extra_float_digits: c_int;
 

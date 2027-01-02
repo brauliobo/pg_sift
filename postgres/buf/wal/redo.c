@@ -61,8 +61,8 @@ typedef struct CF2StatusFill {
 	int16 stale_scopes;
 	int64 struct_pending_blocks;
 } CF2StatusFill;
-#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[225])
-#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[226])
+#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[223])
+#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[224])
 static BlockNumber ios_stream_cb(ReadStream *s pg_attribute_unused(), void *priv, void *pb) {
 	return sift_rs_ios_next_block_cb(priv, pb);
 }
@@ -607,7 +607,7 @@ typedef struct TailPrefArg {
 #ifdef SIFT_TESTING
 int sift_test_check_index_passes = 0, sift_test_check_heap_passes = 0, sift_test_check_rechecks = 0,
     sift_test_check_owner_walks = 0;
-#define sift_f2s3_jrnl_test_read_rs ((int64 (*)(int32 which, bool reset)) sift_vtbl_f2_storage_host_pg[144])
+#define sift_f2s3_jrnl_test_read_rs ((int64 (*)(int32 which, bool reset)) sift_vtbl_f2_storage_host_pg[142])
 PG_FUNCTION_INFO_V1(sift_test_journal_slot_probes);
 PG_FUNCTION_INFO_V1(sift_test_journal_lookup_stats);
 Datum sift_test_journal_slot_probes(PG_FUNCTION_ARGS) {

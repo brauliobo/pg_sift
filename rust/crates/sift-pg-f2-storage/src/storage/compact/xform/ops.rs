@@ -3,7 +3,7 @@ use crate::storage::abi::PartViewRef;
 use core::cell::RefCell;
 use core::mem::{align_of, offset_of, size_of};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_compact::digest::{CompactLineageHdr, CompactLineageSrc};
 use sift_f2_compact::visit::CompactVisit;
 use sift_pg_base::pg::RelFields as _;
@@ -62,13 +62,9 @@ sift_pg_base::pg_backend_local! {
     static RESOLVED_LINEAGE_CACHE: RefCell<ResolvedLineageCache> =
         RefCell::new(ResolvedLineageCache::new());
 }
-unsafe extern "C" {
-    pub(crate) fn sift_f2_pg_xform_root_free(rv: *mut CSiftTransformRootView);
-    pub(crate) safe fn sift_f2_pg_xform_visit(tag: core::ffi::c_int);
-}
-sift_pg_base::pg_status! {
-    pub(crate) fn sift_f2_pg_xform_read_root_try(rel: *mut HostRel, rv_out: *mut CSiftTransformRootView, ok_out: &mut bool);
-}
+pub(crate) use crate::buf_page_pg::write::{
+    sift_f2_pg_xform_read_root_try, sift_f2_pg_xform_root_free, sift_f2_pg_xform_visit,
+};
 pub(crate) fn pg_dup_slice<'a, T: Copy>(src: &[T]) -> Result<Option<sift_pg_base::pg::PgSlice<'a, T>>, SiftError> {
     use sift_pg_base::pg::McxtOps;
     if src.is_empty() {

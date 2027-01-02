@@ -63,6 +63,22 @@ pub struct MaintHost {
     pub sift_maint_workers_disabled: sift_pg_base::host_type!(c_safe, (), bool),
     pub sift_maint_clear_job_err: sift_pg_base::host_type!(c_safe, (u32, u32), ()),
     pub sift_maint_ring_open: sift_pg_base::host_type!(c_safe, (), ()),
+    pub sift_f2_pace_begin: sift_pg_base::host_type!(c_safe, (), ()),
+    pub sift_vm_dirty_capture: sift_pg_base::host_type!(
+        c_safe,
+        (Option<&mut sift_abi::handles::SiftVmDirtySet>, Option<&sift_abi::HostRel>, u8, u32),
+        u32
+    ),
+    pub sift_vm_dirty_build: sift_pg_base::host_type!(
+        c_safe,
+        (Option<&mut sift_abi::handles::SiftVmDirtySet>, Option<&sift_abi::HostRel>),
+        ()
+    ),
+    pub sift_f2_vacuum_run: sift_pg_base::host_type!(
+        c_safe,
+        (Option<&mut sift_pg_sys::pg::IndexVacuumInfo>, Option<&mut sift_pg_sys::pg::IndexBulkDeleteResult>, c_int),
+        *mut sift_pg_sys::pg::IndexBulkDeleteResult
+    ),
     #[cfg(feature = "testing")]
     pub sift_f2_build_set_stats:
         sift_pg_base::host_type!(rs_safe, (Option<&sift_abi::handles::SiftF2StageStats>, i32, i32, i32), ()),

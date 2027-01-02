@@ -8,7 +8,7 @@ use crate::storage::root::dml::write_host::{IndexBulkDeleteResult, VacCallback, 
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::meta::edit::MetaEdit;
 use sift_pg_base::host_result;
 struct BulkDelGuard {
@@ -196,10 +196,4 @@ pub(super) fn wr_ambulkdelete_rs<'a>(
         Ok(&mut *stats)
     }
 }
-sift_pg_base::pg_status! {
-    fn f2e_bulk_end(rel: *mut sift_abi::HostRel, heap: *mut sift_abi::HostRel, ctx: *mut c_void, trace: *mut c_void, replaced: bool, custom: bool, progress: bool, success: bool);
-    fn f2e_bulk_release(rel: *mut sift_abi::HostRel);
-    fn f2e_bulk_validate(rel: *mut sift_abi::HostRel, replaced: *mut bool);
-    fn f2e_bulk_witness(rel: *mut sift_abi::HostRel, heap: *mut sift_abi::HostRel, hearing: *mut bool, valid: *mut bool, trigger: *mut u32, witness: *mut u32);
-    fn f2e_bulk_begin(info: *mut sift_pg_sys::pg::IndexVacuumInfo, irel: *mut *mut sift_abi::HostRel, heaprel: *mut *mut sift_abi::HostRel, ctx: *mut *mut c_void, trace: *mut *mut c_void, report_progress: *mut bool, custom: *mut bool, track_on: *mut bool, origin: *mut u32);
-}
+use crate::buf_page_pg::write::{f2e_bulk_begin, f2e_bulk_end, f2e_bulk_release, f2e_bulk_validate, f2e_bulk_witness};

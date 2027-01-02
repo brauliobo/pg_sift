@@ -29,6 +29,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_horizon_read_guard: sift_pg_runtime::crt::horizon::sift_horizon_read_guard,
     sift_horizon_read_unguard: sift_pg_runtime::crt::horizon::sift_horizon_read_unguard,
     sift_horizon_vacuum_read_begin: sift_pg_runtime::crt::horizon::sift_horizon_vacuum_read_begin,
+    sift_horizon_vacuum_read_pin: sift_pg_runtime::crt::horizon::sift_horizon_vacuum_read_pin,
     sift_horizon_vacuum_read_end: sift_pg_runtime::crt::horizon::sift_horizon_vacuum_read_end,
     #[cfg(feature = "testing")]
     sift_resolve_resource_id: sift_pg_runtime::crt::host::cache_prog::resolve_resource_id,
@@ -59,6 +60,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_maint_step_watch_rel: sift_pg_runtime::maint::step_drain::sift_maint_step_watch_rel,
     sift_maint_worker_options: sift_pg_runtime::maint::pacer::sift_maint_worker_options,
     sift_mem_allocset_create: sift_pg_runtime::crt::host::memory_transactions::sift_mem_allocset_create,
+    sift_mem_alloc: sift_pg_runtime::crt::host::memory_transactions::sift_mem_alloc,
     sift_mem_allocset_exact_create: sift_pg_runtime::crt::host::memory_transactions::sift_mem_allocset_exact_create,
     sift_mem_budget_bytes: sift_pg_runtime::crt::memtrack::sift_mem_budget_bytes,
     sift_mem_delete_release: sift_pg_runtime::crt::memtrack::sift_mem_delete_release,

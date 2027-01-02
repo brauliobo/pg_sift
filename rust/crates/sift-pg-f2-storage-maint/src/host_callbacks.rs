@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<290> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<288> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -136,8 +136,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<290> = sift_pg_ba
     crate::storage::l0::uniq::insert::sift_f2_unique_insert as *const (),
     crate::storage::l0::zone_verdict::sift_f2_zone_verdict as *const (),
     crate::storage::l0::vers_codec::sift_vers_v2_decode_slice as *const (),
-    crate::storage::root::dml::heap_probe::sift_f2s3_hp_same_tid_end_rs as *const (),
-    crate::storage::root::dml::heap_probe::sift_f2s3_hp_stream_next_rs as *const (),
     crate::storage::granule::vec::layout::sift_vec_cursor_close as *const (),
     crate::storage::root::maint::inspect::sift_f2s3_inspect_breakdown_rs as *const (),
     crate::storage::root::maint::inspect::sift_f2s3_inspect_granules_rs as *const (),

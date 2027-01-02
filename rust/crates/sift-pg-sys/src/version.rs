@@ -691,6 +691,18 @@ pub unsafe fn begin_parallel_table_scan(rel: pg::Relation, pscan: pg::ParallelTa
         pg::table_beginscan_parallel(rel, pscan)
     }
 }
+
+/// Calls `vacuum_delay_point` across PG 17 (0 args) and PG 18/19 (`is_analyze = false`).
+pub unsafe fn vacuum_delay_point() {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        pg::vacuum_delay_point();
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        pg::vacuum_delay_point(false);
+    }
+}
 #[cfg(feature = "pg19")]
 unsafe extern "C" {
     #[link_name = "LWLockNewTrancheId"]

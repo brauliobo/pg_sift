@@ -21,8 +21,8 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{PendDelRecC, ProbeDeadHitC, plan_granule_scan_runs};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -585,51 +585,7 @@ fn wr_offer_part_rs(
         Ok(live)
     }
 }
+use crate::buf_page_pg::write::{
+    f2e_vac_dead, f2e_vac_hash, f2e_vac_prepare, f2e_vac_progress, f2e_vac_release, f2e_vac_remap, f2e_vac_sparse,
+};
 pub(super) use crate::storage::root::dml::bulkdel::wr_ambulkdelete_rs;
-unsafe extern "C" {
-    fn f2e_vac_hash(
-        rel: *mut HostRel,
-        part: *mut sift_pg_col::host::types::CSiftPart,
-        desc: *mut c_void,
-        dir: *mut c_void,
-        masks: *mut c_void,
-        remap: *mut c_void,
-        tids: *const u64,
-        first: i32,
-        end: i32,
-        record: unsafe extern "C" fn(*mut c_void, PendDelRecC),
-        arg: *mut c_void,
-        probe: bool,
-        sparse: bool,
-        used: *mut bool,
-        probes: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_vac_sparse(
-        rel: *mut HostRel,
-        entry: *mut c_void,
-        desc: *mut c_void,
-        remap: *mut c_void,
-        tids: *const u64,
-        n: i32,
-        record: unsafe extern "C" fn(*mut c_void, PendDelRecC),
-        arg: *mut c_void,
-        part: *mut *mut sift_pg_col::host::types::CSiftPart,
-        dir: *mut *mut c_void,
-        masks: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_vac_progress(scanned: u64);
-    fn f2e_vac_release(
-        part: *mut sift_abi::HostMemCtx,
-        partition: *mut sift_abi::HostMemCtx,
-        vm: *mut sift_abi::handles::SiftVmDirtySet,
-        tids: *mut u64,
-        bytes: usize,
-    );
-}
-sift_pg_base::pg_status! {
-    fn f2e_vac_remap(rel: *mut HostRel, entry: *mut c_void, version: u64, remap: *mut *mut c_void);
-    fn f2e_vac_prepare(rel: *mut HostRel, heap: *mut HostRel, callback: *mut c_void, arg: *mut c_void, validate: bool, probe: bool, spec: *mut *mut sift_pg_base::abi::CSiftPartSpec, part_cx: *mut *mut sift_abi::HostMemCtx, p_cx: *mut *mut sift_abi::HostMemCtx, vm_ptr: *mut *mut c_void, dead_max: *mut usize, batch_granules: *mut u32, sparse: *mut bool, tids: *mut *mut u64, ntids: *mut i32);
-    fn f2e_vac_dead(callback: *mut c_void, arg: *mut c_void, tids: *const u64, dead: *mut u8, n: usize);
-}

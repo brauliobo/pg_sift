@@ -152,7 +152,7 @@ fn try_settled_manifest_impl(
             let (_, _, srows) = sift_f2s3_wr_part_heads_try(rel, e, true)?;
             slab_rows += srows;
         }
-        let overlay = unsafe { sift_f2s3_wr_overlay_rows(part_rows) };
+        let overlay = sift_f2s3_wr_overlay_rows(part_rows);
         if cic_should_defer_slabs(slab_rows, overlay) {
             defer_slabs = true;
             WRITE_ST.with(|c| c.borrow_mut().cic_scope_deferred_slabs = true);

@@ -11,8 +11,6 @@ GetLatestSnapshot
 GetTransactionSnapshot
 LZ4_compressBound
 MakeSingleTupleTableSlot
-MemoryContextAlloc
-MemoryContextDelete
 RegisterSnapshot
 RelationGetIndexPredicate
 ScanKeyEntryInitialize
@@ -23,8 +21,6 @@ contain_var_clause
 cstring_to_text_with_len
 datumCopy
 dsa_get_address
-f2e_probe_close
-f2e_vac_release
 fix_opfuncids
 getBaseType
 get_opcode
@@ -83,7 +79,6 @@ sift_explain_group_stats
 sift_explain_member
 sift_explain_sources
 sift_f2_pg_epq_arm_xact
-sift_f2_pg_maint_step_budget_spent
 sift_f2_pg_pr_init_hook
 sift_f2_pg_tranche
 sift_f2d_arena_try_call
@@ -91,12 +86,10 @@ sift_f2d_view_fail_numeric_exc
 sift_f2e_pg_collate_is_c
 sift_f2e_pg_pdel_idx_has
 sift_f2s3_chk_blocks_notice
-sift_f2s3_hp_end
 sift_f2s3_loc_pin_uncache_if_over
 sift_f2s3_loc_register_cache
 sift_f2s3_loc_rel_meta
 sift_f2s3_loc_visit_build
-sift_f2s3_wr_overlay_rows
 sift_f2s_pg_cancel_on_dsm_detach
 sift_f2s_pg_col_plan_memo_readiness_env
 sift_f2s_pg_col_plan_memo_w6a_plan_memo_ctx
