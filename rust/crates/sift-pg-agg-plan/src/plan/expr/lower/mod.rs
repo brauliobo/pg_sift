@@ -432,6 +432,30 @@ pub unsafe extern "C" fn sift_agg_input_attno(input: *const CSiftAggInput, col: 
     };
     input_attno(inp.is_table, &inp.keys, col)
 }
+pub(super) fn input_add_value_col(
+    inp: &mut CSiftAggInput,
+    attno: i16,
+    base_oid: u32,
+    typmod: i32,
+) -> Result<c_int, sift_host::SiftError> {
+    if let Some((vtype, prec, scale, cls)) = plan_value_vec(base_oid, typmod) {
+        let s = input_add_inner(
+            inp,
+            attno,
+            CSiftAggInCol { typid: base_oid, r#type: vtype, prec: prec as u8, scale, ..CSiftAggInCol::default() },
+            cls,
+        )?;
+        if s >= 0 {
+            return Ok(s);
+        }
+    }
+    input_add_inner(
+        inp,
+        attno,
+        CSiftAggInCol { typid: base_oid, r#type: SVEC_DATUM, scale: SIFT_AGG_SCALE_DATUM, ..CSiftAggInCol::default() },
+        SAGG_C_DATUM,
+    )
+}
 fn sift_rs_vexpr_input_add(
     inp: &mut CSiftAggInput,
     attno: i16,
@@ -471,38 +495,7 @@ fn sift_rs_vexpr_input_add(
                 -1
             }
         }
-        _ => {
-            let mut s = -1;
-            if let Some((vtype, prec, scale, cls)) = plan_value_vec(base_oid, typmod) {
-                s = input_add_inner(
-                    inp,
-                    attno,
-                    CSiftAggInCol {
-                        typid: base_oid,
-                        r#type: vtype,
-                        prec: prec as u8,
-                        scale,
-                        ..CSiftAggInCol::default()
-                    },
-                    cls,
-                )?;
-            }
-            if s >= 0 {
-                s
-            } else {
-                input_add_inner(
-                    inp,
-                    attno,
-                    CSiftAggInCol {
-                        typid: base_oid,
-                        r#type: SVEC_DATUM,
-                        scale: SIFT_AGG_SCALE_DATUM,
-                        ..CSiftAggInCol::default()
-                    },
-                    SAGG_C_DATUM,
-                )?
-            }
-        }
+        _ => input_add_value_col(inp, attno, base_oid, typmod)?,
     };
     Ok(slot)
 }

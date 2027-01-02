@@ -673,7 +673,11 @@ pub fn lookup_skip_unsafe(state: NodeOpt<'_>, probed: bool, fact: NodeOpt<'_>) -
     let mut walker = FusePlanWalker::new(0, true, false);
     walker.lookup_skip_unsafe(&mut host, PlanId((a.plan) as usize as u64), probed)
 }
-pub unsafe extern "C" fn agg_lookup_skip_unsafe(state: *const c_void, probed: bool, fact: *const c_void) -> bool {
+pub unsafe extern "C" fn agg_lookup_skip_unsafe(
+    state: *const sift_pg_sys::pg::PlanState,
+    probed: bool,
+    fact: *const sift_abi::PgNode,
+) -> bool {
     rs_out(|| unsafe { lookup_skip_unsafe(PgRef::from_raw(state.cast()), probed, PgRef::from_raw(fact.cast())) })
 }
 pub(crate) fn subplan_is_quiet(planned: NodeOpt<'_>, plan: NodeOpt<'_>) -> Result<bool, SiftError> {

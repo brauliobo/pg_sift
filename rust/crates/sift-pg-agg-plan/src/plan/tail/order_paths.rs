@@ -499,9 +499,9 @@ pub fn sift_agg_order_push_paths(root: PlanRootOpt<'_>, cp: &PathCandidate<'_>) 
 }
 pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     rti: u32,
-    rte: *mut c_void,
+    rte: *mut sys::RangeTblEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: PostgreSQL owns the root, relation and range entry until this hook returns.

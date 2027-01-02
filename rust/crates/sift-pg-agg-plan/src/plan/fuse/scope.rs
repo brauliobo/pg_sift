@@ -361,7 +361,10 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
         out
     }
 }
-pub unsafe extern "C" fn sift_agg_fuse_keep(c: *mut CSiftAggFuseCohort, mut keep: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_fuse_keep(
+    c: *mut CSiftAggFuseCohort,
+    mut keep: *const sift_pg_sys::pg::PlanState,
+) -> bool {
     if unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(keep.cast()) }.iter().nth(1).is_none() {
         keep = ptr::null();
     }

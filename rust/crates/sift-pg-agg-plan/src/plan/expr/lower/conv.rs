@@ -12,8 +12,8 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgNode};
 use sift_agg_vexpr::agg_root::agg_vec_type_decode;
 use sift_agg_vexpr::vexpr_plan::{
-    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_NONE, SAGG_C_TEXT, SIFT_AGG_SCALE_DATUM, SVEC_BOOL, SVEC_DATUM, SVEC_I64,
-    SVEC_STRVIEW, agg_class_of, decode_const_datum, domain_of, input_col, plan_value_vec, pow10_for_scale,
+    SAGG_C_BOOL, SAGG_C_NONE, SAGG_C_TEXT, SVEC_BOOL, SVEC_DATUM, SVEC_I64, SVEC_STRVIEW, agg_class_of,
+    decode_const_datum, domain_of, input_col, pow10_for_scale,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, SIFT_VEXPR_MAX_ARGS};
@@ -258,33 +258,7 @@ impl<'a> ConvCtx<'a> {
             )?;
         }
         if slot < 0 && (base_oid == PG_NUMERICOID || base_oid == PG_JSONBOID) {
-            if let Some((vtype, prec, scale, cls)) = plan_value_vec(base_oid, typmod) {
-                slot = input_add_inner(
-                    self.input,
-                    varattno,
-                    CSiftAggInCol {
-                        typid: base_oid,
-                        r#type: vtype,
-                        prec: prec as u8,
-                        scale,
-                        ..CSiftAggInCol::default()
-                    },
-                    cls,
-                )?;
-            }
-            if slot < 0 {
-                slot = input_add_inner(
-                    self.input,
-                    varattno,
-                    CSiftAggInCol {
-                        typid: base_oid,
-                        r#type: SVEC_DATUM,
-                        scale: SIFT_AGG_SCALE_DATUM,
-                        ..CSiftAggInCol::default()
-                    },
-                    SAGG_C_DATUM,
-                )?;
-            }
+            slot = super::input_add_value_col(self.input, varattno, base_oid, typmod)?;
         }
         if slot < 0 {
             return Ok(None);
