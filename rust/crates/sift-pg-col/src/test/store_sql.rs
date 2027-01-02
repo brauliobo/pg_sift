@@ -92,7 +92,7 @@ fn run_blob_damage(fcinfo: &HostCallInfo, is_run: bool) -> Result<usize, SiftErr
             let Some((seg, u)) = next_stored_unit(sc)? else {
                 break;
             };
-            call_host(|eb| unsafe {
+            call_host(|eb| {
                 if is_run {
                     sift_rs_test_unit_run_damage(seg.as_ptr(), u, i64::from(maxunits), &mut d, eb)
                 } else {

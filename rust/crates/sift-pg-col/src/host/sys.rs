@@ -35,29 +35,29 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     raw sift_col_present_attrs(index: *const c_void, which: i32) -> u32;
     #[cfg(feature = "host-pg")]
-    raw sift_col_shred_drop_present(
+    safe sift_col_shred_drop_present(
         a: &mut crate::host::types::SiftColShredAdapter,
         attno: i32
     ) -> bool;
     #[cfg(feature = "host-pg")]
-    raw sift_col_shred_keeps_image(
+    safe sift_col_shred_keeps_image(
         a: &crate::host::types::SiftColShredAdapter,
         attno: i32
     ) -> bool;
     #[cfg(feature = "host-pg")]
-    raw sift_col_shred_leaf(
+    safe sift_col_shred_leaf(
         a: &crate::host::types::SiftColShredAdapter,
         attno: i32,
         i: i32,
         def: &mut sift_pg_core::abi::SiftColDef
     );
     #[cfg(feature = "host-pg")]
-    raw sift_col_shred_nleaves(
+    safe sift_col_shred_nleaves(
         a: &crate::host::types::SiftColShredAdapter,
         attno: i32
     ) -> i32;
     #[cfg(feature = "host-pg")]
-    raw sift_col_shred_set_base(
+    safe sift_col_shred_set_base(
         a: &mut crate::host::types::SiftColShredAdapter,
         attno: i32,
         base: i32
@@ -65,7 +65,7 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     raw sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_char;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_shred_add_present(
+    safe sift_rs_col_shred_add_present(
         a: &mut crate::host::types::SiftColShredAdapter,
         present: u32
     );
@@ -150,7 +150,7 @@ host_group! { sys: SysHost {
         arr: i32
     ) -> i32;
     #[cfg(feature = "host-pg")]
-    raw sift_col_numeric_key_exact(scale: i32, value: usize) -> Option<i64>;
+    safe sift_col_numeric_key_exact(scale: i32, value: usize) -> Option<i64>;
     #[cfg(feature = "host-pg")]
     safe_c sift_col_type_of_oid(typid: u32) -> u8;
     raw_c sift_shred_spec_parse(text: *const c_char) -> *mut crate::host::types::CSiftShredSpec;

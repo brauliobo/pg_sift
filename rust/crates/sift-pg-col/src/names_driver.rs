@@ -171,20 +171,19 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &NameChange) -> Result<(), Sift
     let ch_c = ch.as_c();
     let index = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_EXCLUSIVE)?;
     let built = index.kind() == b'i';
-    // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
-    let renamed = unsafe { sift_names_renamed_options(&index, &ch_c) };
-    index.keep_lock();
-    // SAFETY: `ch.to_cstr()` is a valid NUL-terminated C string.
-    unsafe {
+    // SAFETY: `index` is open, `ch_c` borrows owned NUL-terminated C strings, and `renamed` lives in current context.
+    let index2 = unsafe {
+        let renamed = sift_names_renamed_options(&index, &ch_c);
+        index.keep_lock();
         host_result!(access::sift_cm_names_rename_attribute(
             u64::from(indexoid),
             i64::from(pos),
             ch.to_cstr().as_ptr().cast_mut().cast()
         ))?;
-    }
-    let index2 = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?;
-    // SAFETY: `index2` is open and `renamed` was allocated in the current context by `sift_names_renamed_options`.
-    unsafe { host_result!(access::sift_cm_names_set_options(index2.as_ptr().cast(), renamed.cast()))? };
+        let index2 = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?;
+        host_result!(access::sift_cm_names_set_options(index2.as_ptr().cast(), renamed.cast()))?;
+        index2
+    };
     if built {
         names::sift_cm_names_rekey_attribute(&index2, i64::from(pos + 1), ch.from_cstr(), ch.to_cstr())?;
     }
@@ -196,54 +195,44 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &NameChange) -> Result<(), Sift
 fn follow_column(heapoid: u32, attno: i16, ch: &NameChange) -> Result<(), SiftError> {
     let ch_c = ch.as_c();
     let heap = OpenRel::<HostRel>::open(heapoid, LockMode::NO_LOCK)?;
-    let (indexes, colam) = {
-        let (mut oids, mut count) = (ptr::null_mut(), 0i64);
-        // SAFETY: `heap` is an open table relation; `sift_col_am_oid` returns the cached AM OID.
-        unsafe {
-            host_result!(access::sift_cm_index_oids(heap.as_ptr().cast(), &mut oids, &mut count))?;
-            let oids_p: *const u32 = oids.cast();
-            (opt_slice(oids_p, count.max(0) as usize).to_vec(), crate::am::tramps::sift_col_am_oid())
-        }
-    };
+    let (mut oids, mut count) = (ptr::null_mut(), 0i64);
     let mut derived: Vec<(u32, u32, u32)> = Vec::new();
-    for &indexoid in &indexes {
-        if !derived_am(indexoid)?.1 {
-            continue;
-        }
-        let index = OpenRel::<IndexRel>::open(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
-        if let Some((bhash, shash)) = capture_derived(&heap, &index)? {
-            derived.push((indexoid, bhash, shash));
-        }
-        // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
-        unsafe {
+    // SAFETY: `heap` and opened indexes are valid PG relations; `ch_c` borrows owned NUL-terminated C strings.
+    unsafe {
+        host_result!(access::sift_cm_index_oids(heap.as_ptr().cast(), &mut oids, &mut count))?;
+        let oids_p: *const u32 = oids.cast();
+        let indexes = opt_slice(oids_p, count.max(0) as usize).to_vec();
+        let colam = crate::am::tramps::sift_col_am_oid();
+        for &indexoid in &indexes {
+            if !derived_am(indexoid)?.1 {
+                continue;
+            }
+            let index = OpenRel::<IndexRel>::open(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
+            if let Some((bhash, shash)) = capture_derived(&heap, &index)? {
+                derived.push((indexoid, bhash, shash));
+            }
             let renamed = sift_names_renamed_options(&index, &ch_c);
             if !renamed.is_null() {
                 host_result!(access::sift_cm_names_set_options(index.as_ptr().cast(), renamed.cast()))?;
             }
+            index.keep_lock();
         }
-        index.keep_lock();
-    }
-    for &indexoid in &indexes {
-        if (derived_am(indexoid)?.0 as u32) != colam {
-            continue;
-        }
-        let positions = {
-            let (mut ptr, mut n) = (ptr::null_mut(), 0i64);
-            // SAFETY: `ch.to_cstr()` is a valid NUL-terminated C string.
-            unsafe {
-                host_result!(access::sift_cm_names_positions(
-                    u64::from(indexoid),
-                    i64::from(attno),
-                    ch.to_cstr().as_ptr().cast_mut().cast(),
-                    &mut ptr,
-                    &mut n
-                ))?;
-                let pos_p: *const c_int = ptr.cast();
-                opt_slice(pos_p, n.max(0) as usize).to_vec()
+        for &indexoid in &indexes {
+            if (derived_am(indexoid)?.0 as u32) != colam {
+                continue;
             }
-        };
-        for pos in positions {
-            follow_attribute(indexoid, pos, ch)?;
+            let (mut ptr, mut n) = (ptr::null_mut(), 0i64);
+            host_result!(access::sift_cm_names_positions(
+                u64::from(indexoid),
+                i64::from(attno),
+                ch.to_cstr().as_ptr().cast_mut().cast(),
+                &mut ptr,
+                &mut n
+            ))?;
+            let pos_p: *const c_int = ptr.cast();
+            for pos in opt_slice(pos_p, n.max(0) as usize).to_vec() {
+                follow_attribute(indexoid, pos, ch)?;
+            }
         }
     }
     if !derived.is_empty() {
@@ -260,38 +249,37 @@ fn follow_column(heapoid: u32, attno: i16, ch: &NameChange) -> Result<(), SiftEr
 
 fn follow_references(ch: &NameChange) -> Result<(), SiftError> {
     let ch_c = ch.as_c();
-    for indexoid in spi_oids(SQL_REFERRING_INDEXES, c"sift: referring indexes failed")? {
-        let named = {
-            let index = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?;
-            // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
-            !unsafe { sift_names_renamed_options(&index, &ch_c) }.is_null()
-        };
-        if !named {
-            continue;
-        }
-        let mut index = OpenRel::<IndexRel>::open(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
-        // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
-        let renamed = unsafe { sift_names_renamed_options(&index, &ch_c) };
-        if !renamed.is_null() {
-            let is_derived = derived_am(indexoid)?.1;
-            let (mut heap, mut identity) = (None, None);
-            if is_derived {
-                // SAFETY: `index` is open.
-                let heap_oid = unsafe { crate::am::relation_access::cm_rel_info(index.as_ptr().cast()) }.heap_oid;
-                let h = OpenRel::<HostRel>::open(heap_oid, LockMode::ACCESS_SHARE)?;
-                identity = capture_derived(&h, &index)?;
-                heap = Some(h);
+    // SAFETY: opened indexes are valid PG relations and `ch_c` borrows owned NUL-terminated C strings.
+    unsafe {
+        for indexoid in spi_oids(SQL_REFERRING_INDEXES, c"sift: referring indexes failed")? {
+            let named = {
+                let index = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?;
+                !sift_names_renamed_options(&index, &ch_c).is_null()
+            };
+            if !named {
+                continue;
             }
-            // SAFETY: `index` is open and `renamed` was returned by `sift_names_renamed_options`.
-            unsafe { host_result!(access::sift_cm_names_set_options(index.as_ptr().cast(), renamed.cast()))? };
-            if let (Some((bhash, shash)), Some(h)) = (identity, &heap) {
-                cci()?;
-                index.keep_lock();
-                index = OpenRel::<IndexRel>::open(indexoid, LockMode::NO_LOCK)?;
-                rekey_derived(h, &index, bhash, shash)?;
+            let mut index = OpenRel::<IndexRel>::open(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
+            let renamed = sift_names_renamed_options(&index, &ch_c);
+            if !renamed.is_null() {
+                let is_derived = derived_am(indexoid)?.1;
+                let (mut heap, mut identity) = (None, None);
+                if is_derived {
+                    let heap_oid = crate::am::relation_access::cm_rel_info(index.as_ptr().cast()).heap_oid;
+                    let h = OpenRel::<HostRel>::open(heap_oid, LockMode::ACCESS_SHARE)?;
+                    identity = capture_derived(&h, &index)?;
+                    heap = Some(h);
+                }
+                host_result!(access::sift_cm_names_set_options(index.as_ptr().cast(), renamed.cast()))?;
+                if let (Some((bhash, shash)), Some(h)) = (identity, &heap) {
+                    cci()?;
+                    index.keep_lock();
+                    index = OpenRel::<IndexRel>::open(indexoid, LockMode::NO_LOCK)?;
+                    rekey_derived(h, &index, bhash, shash)?;
+                }
             }
+            index.keep_lock();
         }
-        index.keep_lock();
     }
     Ok(())
 }
@@ -301,8 +289,8 @@ fn follow_table_options(ch: &NameChange) -> Result<(), SiftError> {
         return Ok(());
     }
     let ch_c = ch.as_c();
-    // SAFETY: `sift_cm_names_table_options` returns parallel arrays of length `n` in the current context.
-    let rows: Vec<(u32, CString, CString)> = unsafe {
+    // SAFETY: `sift_cm_names_table_options` returns parallel arrays of length `n`; strings are NUL-terminated.
+    unsafe {
         let (mut p0, mut p1, mut p2, mut n) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0i64);
         host_result!(access::sift_cm_names_table_options(&mut p0, &mut p1, &mut p2, &mut n))?;
         let n = n.max(0) as usize;
@@ -312,15 +300,13 @@ fn follow_table_options(ch: &NameChange) -> Result<(), SiftError> {
         let rels = opt_slice(rel_p, n);
         let names = opt_slice(name_p, n);
         let vals = opt_slice(val_p, n);
-        (0..n)
+        let rows: Vec<(u32, CString, CString)> = (0..n)
             .map(|i| (rels[i], opt_cstring(names[i]).unwrap_or_default(), opt_cstring(vals[i]).unwrap_or_default()))
-            .collect()
-    };
-    for (rel, name, val) in &rows {
-        // SAFETY: `name`, `val`, and `ch_c` are valid NUL-terminated C strings.
-        let rewritten = unsafe { opt_cstring(sift_names_renamed_option(name.as_ptr(), val.as_ptr(), *rel, &ch_c)) };
-        if let Some(text) = rewritten {
-            update_text_oid_text(SQL_TABLE_OPT_UPDATE, &text, *rel, name)?;
+            .collect();
+        for (rel, name, val) in &rows {
+            if let Some(text) = opt_cstring(sift_names_renamed_option(name.as_ptr(), val.as_ptr(), *rel, &ch_c)) {
+                update_text_oid_text(SQL_TABLE_OPT_UPDATE, &text, *rel, name)?;
+            }
         }
     }
     Ok(())

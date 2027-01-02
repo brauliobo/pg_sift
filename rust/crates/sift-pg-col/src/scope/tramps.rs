@@ -72,19 +72,16 @@ pub extern "C" fn sift_scope_hop_index(
     a: Option<&mut i16>,
     b: Option<&mut i16>,
 ) -> u32 {
-    let (Some(heap), Some(index), Some(s), Some(rel), Some(a), Some(b)) = (heap, index, s, rel, a, b) else {
+    let (Some(heap), Some(s), Some(rel), Some(a), Some(b)) = (heap, s, rel, a, b) else {
         return 0;
     };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |out| {
-            let (r, ra, rb, bt) = sift_rs_scope_path_index(heap, index, s, hop)?;
-            *rel = r.map_or(ptr::null_mut(), sift_pg_base::pg::OpenRel::into_raw);
-            *a = ra;
-            *b = rb;
-            *out = bt;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(index, 0, |index| {
+        let (r, ra, rb, bt) = sift_rs_scope_path_index(heap, index, s, hop)?;
+        *rel = r.map_or(ptr::null_mut(), sift_pg_base::pg::OpenRel::into_raw);
+        *a = ra;
+        *b = rb;
+        Ok(bt)
+    })
 }
 pub unsafe extern "C" fn sift_scope_resolve(heap: *mut HostRel, index: *mut HostRel, sticky: bool, make: c_int) {
     unsafe { pg_result(index, || sift_rs_scope_resolve(&*heap, &*index, sticky, make)) };
@@ -93,20 +90,10 @@ pub extern "C" fn sift_scope_stamp_key_of(index: Option<&HostRel>, ord: c_int) -
     crate::common::rel_entry_out(index, false, |index| super::host_a3::stamp_key_of(index, ord.into()))
 }
 pub fn sift_scope_stamp_key(index: &HostRel) -> bool {
-    unsafe {
-        pg_result_out(index.as_ptr(), false, |out| {
-            *out = sift_rs_scope_stamp_key(index)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(Some(index), false, sift_rs_scope_stamp_key)
 }
 pub fn sift_scope_legs_find(index: &HostRel, scope: c_int) -> ([SiftScopeLegC; 2], c_int) {
-    unsafe {
-        pg_result_out(index.as_ptr(), Default::default(), |out| {
-            *out = sift_rs_scope_legs_find(index, scope)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(Some(index), Default::default(), |index| sift_rs_scope_legs_find(index, scope))
 }
 pub extern "C" fn sift_scope_has_journal(index: Option<&HostRel>, scope: c_int) -> bool {
     crate::common::rel_entry_out(index, false, |index| sift_rs_scope_has_journal(index, scope))
@@ -175,37 +162,25 @@ pub unsafe extern "C" fn sift_scope_start(_heap: *mut HostRel, index: *mut HostR
 }
 use sift_pg_base::pg::{McxtRef, PgBox};
 pub fn sift_scope_stale_begin<'a>(index: &'a HostRel, mcxt: McxtRef<'a>) -> Option<PgBox<'a, ScopeStaleState<'a>>> {
-    unsafe {
-        pg_result_out(index.as_ptr(), None, |out| {
-            *out = sift_rs_scope_stale_begin(index, mcxt)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(Some(index), None, |index| sift_rs_scope_stale_begin(index, mcxt))
 }
 pub fn sift_scope_floor_stale(st: &mut ScopeStaleState<'_>) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |out| {
-            *out = sift_rs_scope_floor_stale(st)?;
-            Ok(())
-        })
-    }
+    crate::common::global_entry_out(false, || sift_rs_scope_floor_stale(st))
 }
 pub fn sift_scope_stale(st: Option<&mut ScopeStaleState<'_>>, seg: &crate::host::types::SiftColSegmentC) -> bool {
     (seg.entry.flags & SIFT_SEG_SCOPE) != 0 && st.is_some_and(|st| sift_scope_floor_stale(st))
 }
 pub fn sift_scope_stale_end(st: Option<PgBox<'_, ScopeStaleState<'_>>>) {
-    unsafe {
-        pg_global::result(|| {
-            drop(st);
-            Ok(())
-        })
-    };
+    crate::common::global_entry(|| {
+        drop(st);
+        Ok(())
+    });
 }
 pub extern "C" fn sift_scope_journal_drop_unused() {
-    unsafe { pg_global::result(|| sift_rs_scope_journal_drop_unused()) };
+    crate::common::global_entry(sift_rs_scope_journal_drop_unused);
 }
 pub extern "C" fn sift_scope_journals_validate() {
-    unsafe { pg_global::result(|| sift_rs_scope_journals_validate()) };
+    crate::common::global_entry(sift_rs_scope_journals_validate);
 }
 pub unsafe extern "C" fn sift_scope_time_leaf(d: *const sift_abi::ffi::CSiftColDef, n: c_int) -> c_int {
     unsafe {
@@ -216,20 +191,10 @@ pub unsafe extern "C" fn sift_scope_time_leaf(d: *const sift_abi::ffi::CSiftColD
     }
 }
 pub fn sift_scope_pairs_multiset(i: &HostRel, s: &SiftScopeSpec) -> bool {
-    unsafe {
-        pg_result_out(i.as_ptr(), false, |o| {
-            *o = crate::scope::decl::sift_rs_scope_pairs_multiset(i, s)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(Some(i), false, |i| crate::scope::decl::sift_rs_scope_pairs_multiset(i, s))
 }
 pub extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
-    unsafe {
-        pg_global::result_out(false, |o| {
-            *o = crate::scope::make::sift_rs_scope_journal_managed(i)?;
-            Ok(())
-        })
-    }
+    crate::common::global_entry_out(false, || crate::scope::make::sift_rs_scope_journal_managed(i))
 }
 pub fn scope_users_vec(index: u32) -> Result<std::vec::Vec<u32>, SiftError> {
     let arr = crate::ks::ks_dep_scan(index, true, b'n', true, false)?;

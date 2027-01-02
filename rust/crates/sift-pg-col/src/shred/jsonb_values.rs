@@ -157,16 +157,11 @@ pub extern "C" fn sift_shred_create(
     limits: Option<&CSiftShredLimits>,
     cached: bool,
 ) -> *mut CSiftShred {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = CSiftShred::create(spec, limits, cached)?.into_raw();
-            Ok(())
-        })
-    }
+    crate::common::global_entry_out(ptr::null_mut(), || Ok(CSiftShred::create(spec, limits, cached)?.into_raw()))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_begin(sh: Option<&mut CSiftShred>) {
-    unsafe { pg_global::result(|| sh.map_or(Ok(()), CSiftShred::begin)) };
+    crate::common::global_entry(|| sh.map_or(Ok(()), CSiftShred::begin));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_key(sh: *mut CSiftShred, key: *const c_char, len: c_int) -> c_int {
@@ -182,22 +177,15 @@ pub unsafe extern "C" fn sift_shred_key(sh: *mut CSiftShred, key: *const c_char,
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_enter(sh: Option<&mut CSiftShred>, is_array: bool) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            if let Some(sh) = sh {
-                *out = sh.enter(is_array)?;
-            }
-            Ok(())
-        })
-    }
+    crate::common::global_entry_out(false, || sh.map_or(Ok(false), |sh| sh.enter(is_array)))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_null(sh: Option<&mut CSiftShred>) {
-    unsafe { pg_global::result(|| sh.map_or(Ok(()), CSiftShred::null)) };
+    crate::common::global_entry(|| sh.map_or(Ok(()), CSiftShred::null));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_bool(sh: Option<&mut CSiftShred>, b: bool) {
-    unsafe { pg_global::result(|| sh.map_or(Ok(()), |sh| sh.bool_val(b))) };
+    crate::common::global_entry(|| sh.map_or(Ok(()), |sh| sh.bool_val(b)));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_string(sh: *mut CSiftShred, s: *const c_char, len: c_int) {
@@ -221,7 +209,7 @@ pub unsafe extern "C" fn sift_shred_number(sh: *mut CSiftShred, text: *const c_c
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_finish(sh: Option<&CSiftShred>) {
-    unsafe { pg_global::result(|| sh.map_or(Ok(()), CSiftShred::finish)) };
+    crate::common::global_entry(|| sh.map_or(Ok(()), CSiftShred::finish));
 }
 
 fn col_shred_create_for_try<'a>(

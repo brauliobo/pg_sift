@@ -207,7 +207,7 @@ impl GpuPlan {
         let numbers: Vec<c_int> = wanted.iter().map(|&c| part.phys[c] as c_int + 1).collect();
         let mut view: CGranuleView = FromZeros::new_zeroed();
         let mut planned = false;
-        // SAFETY: the plan holds the relation and the pin of the part, and the slices give the lengths.
+        // SAFETY: the plan holds the relation and part pin; view is loaded into `load_cx` and each part has one zone per granule.
         unsafe {
             sift_r3_gpu_load_granule_view(
                 &*self.rel,
@@ -219,23 +219,18 @@ impl GpuPlan {
                 self.load_cx,
                 &mut view,
                 &mut planned,
-            )
-        }?;
-        if !planned {
-            return Ok(Err("a granule of the part is not the one planned"));
-        }
-        for c in wanted {
-            // SAFETY: the view is loaded with the column into the context, which is reset only when the chunks are gone. The part
-            // has one zone of each column for each of its granules.
-            let read = unsafe {
-                let zone = &*part.zone[c].add(granule as usize);
-                read_chunk(&view, keys[c], part.phys[c], self.kinds[c], zone)
-            };
-            match read {
-                Err(why) => return Ok(Err(why)),
-                Ok(chunk) => chunks[c] = chunk,
+            )?;
+            if !planned {
+                return Ok(Err("a granule of the part is not the one planned"));
             }
-            total += chunks[c].len().next_multiple_of(8) as u64;
+            for c in wanted {
+                let zone = &*part.zone[c].add(granule as usize);
+                match read_chunk(&view, keys[c], part.phys[c], self.kinds[c], zone) {
+                    Err(why) => return Ok(Err(why)),
+                    Ok(chunk) => chunks[c] = chunk,
+                }
+                total += chunks[c].len().next_multiple_of(8) as u64;
+            }
         }
         Ok(Ok((total <= room).then_some((chunks, total))))
     }

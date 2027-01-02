@@ -171,7 +171,7 @@ host_group! { table: TableHost {
         heap: &sift_abi::HostRel,
         index: &sift_abi::HostRel) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_warn_f2_deprecated_relopts(
+    safe sift_rs_col_warn_f2_deprecated_relopts(
         index: &sift_abi::HostRel,
         before: usize) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]

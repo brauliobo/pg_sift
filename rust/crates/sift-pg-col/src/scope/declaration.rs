@@ -268,9 +268,9 @@ pub(super) fn check_same_type(
     let sv = read_spec(spec, 0);
     let xan = sift_cpg_get_attname(x.oid(), xa)?;
     let yan = sift_cpg_get_attname(y.oid(), ya)?;
-    let (kn, xs, xn, xt) =
-        (sv.key_name.to_string_lossy(), xan.to_string_lossy(), x.name(), unsafe { cstr_lossy(xc.label) });
-    let (ys, yn, yt) = (yan.to_string_lossy(), y.name(), unsafe { cstr_lossy(yc.label) });
+    let (kn, xs, xn, ys, yn) =
+        (sv.key_name.to_string_lossy(), xan.to_string_lossy(), x.name(), yan.to_string_lossy(), y.name());
+    let (xt, yt) = unsafe { (cstr_lossy(xc.label), cstr_lossy(yc.label)) };
     raise_err(
         14,
         &format!(
@@ -406,20 +406,16 @@ pub extern "C" fn sift_scope_relation(
     member: Option<&mut i16>,
     scope_key: Option<&mut i16>,
 ) {
-    let (Some(heap), Some(index), Some(s), Some(rel), Some(member), Some(scope_key)) =
-        (heap, index, s, rel, member, scope_key)
-    else {
+    let (Some(heap), Some(s), Some(rel), Some(member), Some(scope_key)) = (heap, s, rel, member, scope_key) else {
         return;
     };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
-            let (r, m, k) = scope_relation_rs(heap, index, s)?;
-            *rel = r.into_raw();
-            *member = m;
-            *scope_key = k;
-            Ok(())
-        });
-    }
+    crate::common::rel_entry(index, |index| {
+        let (r, m, k) = scope_relation_rs(heap, index, s)?;
+        *rel = r.into_raw();
+        *member = m;
+        *scope_key = k;
+        Ok(())
+    });
 }
 pub(super) fn col_is_text(index: &HostRel, spec: &SiftScopeSpec, key: bool) -> Result<bool, SiftError> {
     let sv = read_spec(spec, 0);
@@ -428,9 +424,9 @@ pub(super) fn col_is_text(index: &HostRel, spec: &SiftScopeSpec, key: bool) -> R
     if roid == 0 {
         return Ok(false);
     }
-    let att = unsafe { get_attnum(roid, if key { sv.b.as_ptr() } else { sv.a.as_ptr() }) };
-    if att == 0 {
-        return Ok(false);
+    // SAFETY: `roid` is a valid open/locked relation OID and `sv` holds NUL-terminated column names.
+    unsafe {
+        let att = get_attnum(roid, if key { sv.b.as_ptr() } else { sv.a.as_ptr() });
+        Ok(att != 0 && sift_keymap_type(get_atttype(roid, att)))
     }
-    Ok(sift_keymap_type(unsafe { get_atttype(roid, att) }))
 }

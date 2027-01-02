@@ -108,7 +108,8 @@ pub(super) fn wbuf_test_schema() -> Result<&'static SiftColSchema, SiftError> {
         defs[i].col_type = col_type;
         defs[i].set_path(core::ptr::NonNull::new(path.as_ptr().cast_mut()));
     }
-    let c_res = unsafe {
+    // SAFETY: allocates an immutable schema in `TopMemoryContext` for the backend's lifetime.
+    unsafe {
         let mut eb = sift_abi::SiftErrBuf::default();
         let p = crate::host::table::sift_rs_cschema_create(
             sift_pg_base::pg::externs::TopMemoryContext,
@@ -119,10 +120,9 @@ pub(super) fn wbuf_test_schema() -> Result<&'static SiftColSchema, SiftError> {
         if p.is_null() {
             return Err(sift_pg_base::guard::err_from_buf(sift_abi::SiftStatus::ErrInvalidParam, &eb));
         }
-        p
-    };
-    WBUF_SCHEMA_CACHE.store(c_res, Ordering::Relaxed);
-    Ok(unsafe { &*c_res })
+        WBUF_SCHEMA_CACHE.store(p, Ordering::Relaxed);
+        Ok(&*p)
+    }
 }
 /// # Safety
 /// Argument `i` is a `text` value.
@@ -272,7 +272,7 @@ pub(super) fn with_test_scan<R>(
     }
 }
 pub(super) fn next_unit(ts: &TestScan<'_>, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
-    unsafe { sift_rs_col_next(ts.src, unit) }
+    sift_rs_col_next(ts.src, unit)
 }
 pub(super) fn select_unit(
     ts: &TestScan<'_>,

@@ -45,8 +45,10 @@ pub fn sift_flip7_types_desc_att_base_oid(desc: &sift_abi::PgTupleDesc, attno: c
 
 pub fn sift_flip7_types_desc_att_name(desc: &sift_abi::PgTupleDesc, attno: c_int) -> Option<&CStr> {
     // SAFETY: caller guarantees `desc` is a valid `TupleDesc` and `attno` is in range.
-    let name = unsafe { attribute_info(desc.as_ptr(), attno as i16) }.name;
-    (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) })
+    unsafe {
+        let name = attribute_info(desc.as_ptr(), attno as i16).name;
+        (!name.is_null()).then(|| CStr::from_ptr(name))
+    }
 }
 
 pub fn sift_flip7_types_format_type(typid: u32) -> Result<*mut c_char, SiftError> {

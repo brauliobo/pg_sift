@@ -144,9 +144,11 @@ impl<'a> ScopeJournals<'a> {
     }
     fn add(&mut self, table: OpenRel, joid: u32, lock: i64) -> Result<(), SiftError> {
         journal_step()?;
-        let raw = guard(|| unsafe { index_open(joid, lock as i32) })?;
         // SAFETY: this open belongs to the pair and its lock stays to commit.
-        let index = unsafe { OpenRel::from_open(raw) }.ok_or_else(|| SiftError::invariant("missing journal index"))?;
+        let index = unsafe {
+            let raw = guard(|| index_open(joid, lock as i32))?;
+            OpenRel::from_open(raw).ok_or_else(|| SiftError::invariant("missing journal index"))?
+        };
         self.pairs[self.n] = Some(JournalPair { index, table });
         self.n += 1;
         Ok(())
@@ -677,7 +679,7 @@ pub(super) fn take_journals_loop(
     let mut why = SIFT_CONN_OK;
     for i in 0..j.n {
         let pair = j.pair(i)?;
-        let jwhy = unsafe { crate::host::f1::sift_rs_conn_take(&pair.table, &pair.index, Some(snap), &mut stamp[i]) }?;
+        let jwhy = crate::host::f1::sift_rs_conn_take(&pair.table, &pair.index, Some(snap), &mut stamp[i])?;
         if jwhy != SIFT_CONN_OK && why == SIFT_CONN_OK {
             why = jwhy;
         }

@@ -50,10 +50,11 @@ fn leaf_type(t: c_int) -> u32 {
 }
 
 fn format_type_string(to: u32) -> Result<String, SiftError> {
-    // SAFETY: `sift_r3_recheck_format_type` returns a `palloc`'d NUL-terminated C string.
-    let raw = HostFree(host_out(ptr::null_mut(), |output, eb| unsafe { sift_r3_recheck_format_type(to, output, eb) })?);
-    // SAFETY: `raw.0` stays valid until `raw` drops.
-    Ok(unsafe { sift_pg_base::cstr::cstr_lossy(raw.0) }.into_owned())
+    // SAFETY: `sift_r3_recheck_format_type` returns a `palloc`'d NUL-terminated C string valid until `raw` drops.
+    unsafe {
+        let raw = HostFree(host_out(ptr::null_mut(), |output, eb| sift_r3_recheck_format_type(to, output, eb))?);
+        Ok(sift_pg_base::cstr::cstr_lossy(raw.0).into_owned())
+    }
 }
 
 impl CSiftShredRecheck {

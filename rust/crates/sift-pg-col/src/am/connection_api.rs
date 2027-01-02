@@ -246,25 +246,19 @@ pub fn col_track_entry_try(trigger: u32) -> Result<*mut CColTrackEntry, SiftErro
     }
 }
 pub extern "C" fn sift_col_track_entry(trigger: u32) -> *mut CColTrackEntry {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = col_track_entry_try(trigger)?;
-            Ok(())
-        })
-    }
+    crate::common::global_entry_out(ptr::null_mut(), || col_track_entry_try(trigger))
 }
-pub unsafe extern "C" fn sift_chain_root(
-    memo: *mut CChainRootsPrefix,
+pub extern "C" fn sift_chain_root(
+    memo: Option<&mut CChainRootsPrefix>,
     heap: Option<&HostRel>,
     tid: Option<&CItemPointerData>,
 ) -> u16 {
-    let (Some(heap_ref), Some(t)) = (heap, tid) else { return 0 };
+    let (Some(m), Some(heap_ref), Some(t)) = (memo, heap, tid) else { return 0 };
     let heap = heap_ref.as_ptr();
     let blk = ((t.bi_hi as u32) << 16) | (t.bi_lo as u32);
     let off = t.ip_posid;
     let hoid = heap_ref.oid();
     unsafe {
-        let Some(m) = memo.as_mut() else { return 0 };
         let cid = access::sift_cm_snapshot(ptr::null_mut()).command as u32;
         let hrelnum = cm_rel_info(heap).file_number;
         if !sift_col_am::am_orch::chain_root_memo_hit(

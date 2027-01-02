@@ -60,17 +60,13 @@ pub fn sift_cpg_srf_put(rsi: &sys::ReturnSetInfo, vals: &[usize], nulls: &[bool]
 /// Argument `i` is a `text` value.
 pub fn sift_cpg_arg_cstr(fcinfo: &HostCallInfo, i: usize) -> Result<CString, SiftError> {
     let datum = fcinfo.args().arg::<i64>(i).ok_or_else(|| SiftError::invalid("missing text argument"))?;
-    // SAFETY: the caller upholds the contract.
-    let text = guard(|| unsafe { sys::text_to_cstring(datum as *const _) })?;
-    // SAFETY: a new C string.
-    Ok(cstring_lossy(unsafe { cstr_bytes(text) }))
+    // SAFETY: the caller upholds the contract; `text_to_cstring` returns a NUL-terminated C string.
+    unsafe { Ok(cstring_lossy(cstr_bytes(guard(|| sys::text_to_cstring(datum as *const _))?))) }
 }
 
 pub fn sift_cpg_get_attname(relid: u32, att: i16) -> Result<CString, SiftError> {
-    // SAFETY: it raises for a column that does not exist.
-    let name = guard(|| unsafe { sys::get_attname(relid, att, false) })?;
-    // SAFETY: a new C string.
-    Ok(cstring_lossy(unsafe { cstr_bytes(name) }))
+    // SAFETY: raises for a column that does not exist; returns a NUL-terminated C string.
+    unsafe { Ok(cstring_lossy(cstr_bytes(guard(|| sys::get_attname(relid, att, false))?))) }
 }
 
 #[inline]
@@ -208,11 +204,12 @@ pub fn srf_put(rsi: Rows<'_>, vals: &[usize], nulls: &[bool]) -> Result<(), Sift
 /// # Safety
 /// The call returns a set and no result is materialized for it yet.
 pub fn init_srf(fcinfo: &HostCallInfo) -> Result<Rows<'_>, SiftError> {
-    // SAFETY: the caller upholds the contract, and a `&HostCallInfo` is the running call.
-    let rsi = guard(|| unsafe {
-        pg_server::InitMaterializedSRF(fcinfo.as_ptr(), 0);
-        pg_sys::pg_fcinfo_resultinfo(fcinfo.as_ptr().cast())
-    })?;
-    // SAFETY: the result information lives as long as the call.
-    unsafe { Rows::from_raw(rsi.cast()) }.ok_or_else(|| SiftError::invalid("missing result set"))
+    // SAFETY: the caller upholds the contract; the result information lives as long as the call.
+    unsafe {
+        let rsi = guard(|| {
+            pg_server::InitMaterializedSRF(fcinfo.as_ptr(), 0);
+            pg_sys::pg_fcinfo_resultinfo(fcinfo.as_ptr().cast())
+        })?;
+        Rows::from_raw(rsi.cast()).ok_or_else(|| SiftError::invalid("missing result set"))
+    }
 }

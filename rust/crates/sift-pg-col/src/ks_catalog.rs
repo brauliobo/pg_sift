@@ -155,31 +155,28 @@ fn ks_ensure_one(heap: &HostRel, index: &HostRel, attno: i16) -> Result<u32, Sif
         }
     }
     let mut pending_store = 0;
-    if store == 0 {
-        let mut pending = false;
-        // SAFETY: `heap` and `index` are open relations and `col` is NUL-terminated.
-        unsafe {
-            host_result!(crate::ks::sift_ks_create(heap, col.as_ptr(), index, &mut store, &mut pending,))?;
-        }
-        ks_depend(store, hoid, b'a')?;
-        let comm = ks_comment_cstr(&col.to_string_lossy(), &heap.name());
-        ks_comment(store, &comm)?;
-        if pending {
-            pending_store = store;
-        } else {
-            ks_init_store(store)?;
-        }
-    }
-    let ioid = index.oid();
-    if !ks_dep_scan(ioid, false, b'n', false, false)?.contains(&store) {
-        ks_depend(ioid, store, b'n')?;
-        sift_ks_advance_command()?;
-    }
-    #[cfg(feature = "testing")]
-    // SAFETY: test hook taking no pointers.
+    // SAFETY: `heap` and `index` are open relations, `col` is NUL-terminated, and test hook takes no pointers.
     unsafe {
-        host_result!(crate::ks::sift_ks_wait_lock())?
-    };
+        if store == 0 {
+            let mut pending = false;
+            host_result!(crate::ks::sift_ks_create(heap, col.as_ptr(), index, &mut store, &mut pending,))?;
+            ks_depend(store, hoid, b'a')?;
+            let comm = ks_comment_cstr(&col.to_string_lossy(), &heap.name());
+            ks_comment(store, &comm)?;
+            if pending {
+                pending_store = store;
+            } else {
+                ks_init_store(store)?;
+            }
+        }
+        let ioid = index.oid();
+        if !ks_dep_scan(ioid, false, b'n', false, false)?.contains(&store) {
+            ks_depend(ioid, store, b'n')?;
+            sift_ks_advance_command()?;
+        }
+        #[cfg(feature = "testing")]
+        host_result!(crate::ks::sift_ks_wait_lock())?;
+    }
     Ok(pending_store)
 }
 
@@ -323,13 +320,7 @@ impl OpenKeyStore {
 }
 
 pub unsafe extern "C" fn sift_keystore_open(store: u32, lock: c_int) -> *mut SiftKeyStore {
-    // SAFETY: C entry point with no Rust `Drop` frames on the stack.
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_rs_ks_open_epoch(store, lock, 0)?.0.as_ptr();
-            Ok(())
-        })
-    }
+    crate::common::global_entry_out(ptr::null_mut(), || Ok(sift_rs_ks_open_epoch(store, lock, 0)?.0.as_ptr()))
 }
 
 pub unsafe extern "C" fn sift_keystore_close(ks: *mut SiftKeyStore) {
@@ -397,13 +388,7 @@ pub fn sift_keystore_intern(
 }
 
 pub extern "C" fn sift_keystore_find(heap: Option<&HostRel>, attno: i16) -> u32 {
-    let Some(heap) = heap else { return 0 };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(heap.as_ptr(), 0, |out| {
-            *out = sift_rs_ks_find(heap.oid(), attno)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(heap, 0, |heap| sift_rs_ks_find(heap.oid(), attno))
 }
 
 pub fn sift_keystore_need(
@@ -445,26 +430,17 @@ pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut sift_abi::PgList, 
 }
 
 pub extern "C" fn sift_keystore_note_drop(heapoid: u32) {
-    // SAFETY: C entry point with no Rust `Drop` frames on the stack.
-    unsafe { pg_global::result(|| sift_rs_ks_note_drop(heapoid)) };
+    crate::common::global_entry(|| sift_rs_ks_note_drop(heapoid));
 }
 
 pub extern "C" fn sift_keystore_finish_drops() -> bool {
-    // SAFETY: C entry point with no Rust `Drop` frames on the stack.
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = sift_rs_ks_finish_drops()?;
-            Ok(())
-        })
-    }
+    crate::common::global_entry_out(false, sift_rs_ks_finish_drops)
 }
 
 pub fn sift_keystore_follow_owner(heapoid: u32) {
-    // SAFETY: caller guarantees no Rust `Drop` frames on the stack (called under `guard`).
-    unsafe { pg_global::result(|| sift_rs_ks_follow_owner(heapoid)) };
+    crate::common::global_entry(|| sift_rs_ks_follow_owner(heapoid));
 }
 
 pub fn sift_keystore_follow_names(heapoid: u32) {
-    // SAFETY: caller guarantees no Rust `Drop` frames on the stack.
-    unsafe { pg_global::result(|| sift_rs_ks_follow_names(heapoid)) };
+    crate::common::global_entry(|| sift_rs_ks_follow_names(heapoid));
 }

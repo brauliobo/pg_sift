@@ -95,10 +95,12 @@ fn put_shred_row(
     crate::pg_prim::srf_put(rsi, &vals, &nulls)
 }
 fn parse_spec(spec_text: &CStr) -> Result<&CSiftShredSpec, SiftError> {
-    let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_rs_shred_spec_parse(spec_text.as_ptr(), false, output, eb)
-    })?;
-    unsafe { spec.as_ref() }.ok_or_else(|| SiftError::invalid("missing shred specification"))
+    unsafe {
+        let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_rs_shred_spec_parse(spec_text.as_ptr(), false, output, eb)
+        })?;
+        spec.as_ref().ok_or_else(|| SiftError::invalid("missing shred specification"))
+    }
 }
 pub(super) fn sift_rs_test_shred(
     fcinfo: &HostCallInfo,

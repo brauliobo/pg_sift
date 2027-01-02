@@ -20,6 +20,7 @@ macro_rules! host_group {
         }
     };
     (@ptr safe $args:tt $(-> $ret:ty)?) => { host_group!(@fn [] $args $(-> $ret)?) };
+    (@ptr safe <$lt:lifetime> ($($ty:ty),*) -> $ret:ty) => { for<$lt> fn($($ty),*) -> $ret };
     (@ptr safe_c $args:tt $(-> $ret:ty)?) => { host_group!(@fn [extern "C"] $args $(-> $ret)?) };
     (@ptr raw $args:tt $(-> $ret:ty)?) => { host_group!(@fn [unsafe] $args $(-> $ret)?) };
     (@ptr raw <$lt:lifetime> ($($ty:ty),*) -> $ret:ty) => { for<$lt> unsafe fn($($ty),*) -> $ret };
@@ -33,6 +34,13 @@ macro_rules! host_group {
         $($head)*
         #[inline]
         pub fn $name($($arg: $ty),*) $(-> $ret)? {
+            (crate::host::get().$group.$name)($($arg),*)
+        }
+    };
+    (@safe [$($head:tt)*] $group:ident $name:ident <$lt:lifetime> ($($arg:ident: $ty:ty),*) -> $ret:ty) => {
+        $($head)*
+        #[inline]
+        pub fn $name<$lt>($($arg: $ty),*) -> $ret {
             (crate::host::get().$group.$name)($($arg),*)
         }
     };

@@ -587,9 +587,11 @@ pub(super) fn lock_maint_for_wbuf_del(index: &HostRel) -> Result<(), SiftError> 
     Ok(unsafe { guard(|| LockPage(index.as_ptr().cast(), SIFT_MAINT_LOCK_BLKNO, EXCL_LOCK_I)) }?)
 }
 pub(super) fn unlock_maint_after_wbuf_del(index: &HostRel, removed: i64) -> Result<(), SiftError> {
-    if removed > 0 {
-        unsafe { host_result!(crate::leaves::testing::sift_cm_test_update_dir(index.as_ptr().cast())) }?;
+    unsafe {
+        if removed > 0 {
+            host_result!(crate::leaves::testing::sift_cm_test_update_dir(index.as_ptr().cast()))?;
+        }
+        UnlockPage(index.as_ptr(), SIFT_MAINT_LOCK_BLKNO, EXCL_LOCK_I);
     }
-    unsafe { UnlockPage(index.as_ptr(), SIFT_MAINT_LOCK_BLKNO, EXCL_LOCK_I) };
     Ok(())
 }

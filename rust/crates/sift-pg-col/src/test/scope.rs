@@ -65,8 +65,8 @@ pub(super) fn scope_spec(idx: &sift_abi::HostRel, ord: i64) -> Result<(usize, &[
     let (mut count, mut key, mut journals) = Default::default();
     unsafe {
         host_result!(testing::sift_cm_test_scope_spec(idx.as_ptr().cast(), ord, &mut count, &mut key, &mut journals))?;
+        Ok((count as usize, sift_pg_base::cstr::cstr_bytes(key.cast()), journals as i32))
     }
-    Ok((count as usize, unsafe { sift_pg_base::cstr::cstr_bytes(key.cast()) }, journals as i32))
 }
 fn srf_put_nonnull(rsi: crate::pg_prim::Rows<'_>, vals: &[usize]) -> Result<(), SiftError> {
     let nulls = [false; 8];

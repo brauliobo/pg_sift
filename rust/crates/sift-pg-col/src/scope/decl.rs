@@ -65,22 +65,33 @@ fn btree_memo_slot() -> u32 {
     })
 }
 fn recorded_btree(index_oid: u32, rel: &HostRel, member: i16, key: i16) -> Result<u32, SiftError> {
-    unsafe { super::ffi::sift_sc_count_btree() };
     let rel_oid = rel.oid();
-    let cached = sift_rs_f2b_btree_memo_get(index_oid, rel_oid, member, key);
-    if cached != 0 {
-        return Ok(cached);
+    unsafe {
+        super::ffi::sift_sc_count_btree();
+        let cached = sift_rs_f2b_btree_memo_get(index_oid, rel_oid, member, key);
+        if cached != 0 {
+            return Ok(cached);
+        }
+        let btree = super::host_a2::find_recorded_btree(rel, u64::from(index_oid), i64::from(member), i64::from(key))?;
+        if btree == 0 {
+            return Ok(0);
+        }
+        let mut mc_index_hash: u32 = Default::default();
+        let mc_btree_hash: u32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
+            super::ffi::sift_sc_memo_hashes(index_oid, btree, &mut mc_index_hash, output, eb)
+        })?;
+        sift_rs_f2b_btree_memo_put(
+            btree_memo_slot(),
+            index_oid,
+            mc_index_hash,
+            mc_btree_hash,
+            rel_oid,
+            member,
+            key,
+            btree,
+        );
+        Ok(btree)
     }
-    let btree = super::host_a2::find_recorded_btree(rel, u64::from(index_oid), i64::from(member), i64::from(key))?;
-    if btree == 0 {
-        return Ok(0);
-    }
-    let mut mc_index_hash: u32 = Default::default();
-    let mc_btree_hash: u32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::ffi::sift_sc_memo_hashes(index_oid, btree, &mut mc_index_hash, output, eb)
-    })?;
-    sift_rs_f2b_btree_memo_put(btree_memo_slot(), index_oid, mc_index_hash, mc_btree_hash, rel_oid, member, key, btree);
-    Ok(btree)
 }
 fn pair_index(rel: &HostRel, spec: &SiftScopeSpec, path: c_int, member: i16, key: i16) -> Result<u32, SiftError> {
     let (cands, named) = super::host_a2::pair_btree_cands(rel, spec, path, member, key)?;

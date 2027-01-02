@@ -88,8 +88,7 @@ impl<'a> JbNumeric<'a> {
 
     #[inline]
     pub(crate) fn exact_i64(self, scale: c_int) -> Option<i64> {
-        // SAFETY: `self.0` is an aligned PostgreSQL Numeric varlena from a detoasted JSONB.
-        unsafe { sift_col_numeric_key_exact(scale, self.as_ptr() as usize) }
+        sift_col_numeric_key_exact(scale, self.as_ptr() as usize)
     }
 
     pub(crate) fn to_f64(self) -> Result<f64, SiftError> {
@@ -98,9 +97,11 @@ impl<'a> JbNumeric<'a> {
     }
 
     pub(crate) fn with_text<R>(self, f: impl FnOnce(&[u8]) -> R) -> Result<R, SiftError> {
-        let raw = HostFree(host_out(ptr::null_mut(), |o, eb| unsafe { sift_r3_numeric_out(self.as_ptr(), o, eb) })?);
-        // SAFETY: `numeric_out` returns a NUL-terminated C string until `raw` drops.
-        Ok(f(unsafe { sift_pg_base::cstr::cstr_bytes(raw.0) }))
+        // SAFETY: `numeric_out` returns a NUL-terminated C string valid until `raw` drops.
+        unsafe {
+            let raw = HostFree(host_out(ptr::null_mut(), |o, eb| sift_r3_numeric_out(self.as_ptr(), o, eb))?);
+            Ok(f(sift_pg_base::cstr::cstr_bytes(raw.0)))
+        }
     }
 }
 
@@ -380,9 +381,9 @@ pub(super) struct PayloadEvent(core::ptr::NonNull<PgJbv>);
 impl PayloadEvent {
     pub(super) fn payload(&self) -> Result<sift_pg_base::pg::PgSlice<'_, u8>, SiftError> {
         let mut len = 0;
-        let data = sift_pg_base::pg::guard(|| unsafe { sift_shred_pay_jsonb(self.0.as_ptr().cast(), &mut len) })?;
         // JsonbValueToJsonb returns a fresh allocation in the current context.
         unsafe {
+            let data = sift_pg_base::pg::guard(|| sift_shred_pay_jsonb(self.0.as_ptr().cast(), &mut len))?;
             sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast_mut().cast(), len as usize))
         }
         .ok_or_else(|| SiftError::invariant("null JSONB payload"))

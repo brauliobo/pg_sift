@@ -250,19 +250,15 @@ pub extern "C" fn sift_col_or_consts(
     let (Some(q), Some(opno), Some(vals), Some(nvals)) = (q, opno, vals, nvals) else {
         return ptr::null();
     };
-    unsafe {
-        pg_global::call_out(ptr::null(), |out, eb| {
-            crate::guard::run_ffi(eb, || {
-                if let Some(found) = super::predicate_values::or_constants(q)? {
-                    *out = found.var;
-                    *opno = found.opno;
-                    *nvals = found.values.as_deref().unwrap_or_default().len() as c_int;
-                    *vals = found.values.map_or(ptr::null_mut(), |v| v.into_raw().cast());
-                }
-                Ok(())
-            })
-        })
-    }
+    crate::common::global_entry_out(ptr::null(), || {
+        let Some(found) = super::predicate_values::or_constants(q)? else {
+            return Ok(ptr::null());
+        };
+        *opno = found.opno;
+        *nvals = found.values.as_deref().unwrap_or_default().len() as c_int;
+        *vals = found.values.map_or(ptr::null_mut(), |v| v.into_raw().cast());
+        Ok(found.var)
+    })
 }
 pub extern "C" fn sift_col_handed_sel(
     root: Option<&mut sift_abi::HostPlannerInfo>,

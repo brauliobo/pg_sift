@@ -11,14 +11,14 @@ use crate::host::types::{
 
 host_group! { f2_part: F2PartHost {
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_dict_code(v: i64, d: &sift_pg_core::abi::SiftGranuleDict) -> Result<u32, sift_host::SiftError>;
+    safe sift_rs_granule_dict_code(v: i64, d: &sift_pg_core::abi::SiftGranuleDict) -> Result<u32, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_point_str(
+    safe sift_rs_granule_point_str(
         v: &crate::host::types::CGranuleView,
         col: i32,
         row: u16) -> Result<Option<sift_pg_core::abi::CSiftStrCell>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_point_str_codes(
+    safe sift_rs_granule_point_str_codes(
         v: *const crate::host::types::CGranuleView,
         col: i32,
         rows: *const u16,
@@ -28,23 +28,23 @@ host_group! { f2_part: F2PartHost {
         dict: *mut sift_pg_core::abi::SiftGranuleDict,
         coded_out: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_point_strs(
+    safe sift_rs_granule_point_strs(
         v: &crate::host::types::CGranuleView,
         col: i32,
         rows: &[u16],
         out: &mut [sift_pg_core::abi::CSiftStrCell]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_point_tag(
+    safe sift_rs_granule_point_tag(
         v: &crate::host::types::CGranuleView,
         col: i32,
         row: u16,
         tag_out: &mut u8) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_str_codes_cap(
+    safe sift_rs_granule_str_codes_cap(
         v: &crate::host::types::CGranuleView, col: i32, codes: &mut [u32], isnull: &mut [bool],
         dict: &mut sift_pg_core::abi::SiftGranuleDict) -> Result<bool, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_str_codes_runs(
+    safe sift_rs_granule_str_codes_runs(
         v: *const crate::host::types::CGranuleView,
         col: i32,
         runs: *const [u32; 2],
@@ -80,7 +80,7 @@ host_group! { f2_part: F2PartHost {
         col: i32,
         tag: &mut [u8]) -> Result<i32, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_visit_wide(
+    safe sift_rs_granule_visit_wide(
         v: *const crate::host::types::CGranuleView,
         c0_in: i32,
         c1_in: i32,
@@ -105,7 +105,7 @@ host_group! { f2_part: F2PartHost {
         out: &mut [i64],
         isnull: &mut [bool]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_open(
+    safe sift_rs_granule_open(
         rec: &[u8],
         desc: Option<&crate::host::types::CGranuleDesc>) -> Result<crate::host::types::CGranuleView, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
@@ -114,7 +114,7 @@ host_group! { f2_part: F2PartHost {
         rec: &[u8],
         desc: Option<&crate::host::types::CGranuleDesc>) -> Result<crate::host::types::CGranuleView, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_point_f8(
+    safe sift_rs_granule_point_f8(
         v: &crate::host::types::CGranuleView,
         col: i32,
         rows: &[u16],
@@ -128,7 +128,7 @@ host_group! { f2_part: F2PartHost {
         out: &mut [i64],
         isnull: &mut [bool]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_tids_head(v: &CGranuleView, out: &mut [u64]) -> Result<(), sift_host::SiftError>;
+    safe sift_rs_granule_tids_head(v: &CGranuleView, out: &mut [u64]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_r3_chunk_dict <'a> (
         c: &'a crate::host::types::CChunk,
@@ -184,7 +184,7 @@ host_group! { f2_part: F2PartHost {
         opt: &crate::host::types::CChunkOpts
     ) -> Result<i32, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_dict_enc_build(col: &crate::host::types::CColIn,
+    safe sift_r3_dict_enc_build(col: &crate::host::types::CColIn,
         n: i32) -> Result<*mut crate::host::types::CR3DictEnc, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_r3_cfilt_compile(
@@ -198,7 +198,7 @@ host_group! { f2_part: F2PartHost {
         dict: part::StrDict<'_>
     ) -> Result<*mut CR3DictPredCache, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_granule_filter_compressed_live(
+    safe sift_r3_granule_filter_compressed_live(
         v: *const crate::host::types::CGranuleView,
         cp: *const crate::host::types::CCfiltPred,
         live: *const u64,
@@ -212,19 +212,19 @@ host_group! { f2_part: F2PartHost {
         c: &crate::host::types::CChunk,
         f: &mut crate::host::types::CFsstChunk) -> Result<bool, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_fsst_chunk_range(
+    safe sift_rs_fsst_chunk_range(
         c: &crate::host::types::CChunk,
         k0: i32,
         k1: i32,
         ptrs: &mut [core::mem::MaybeUninit<*const c_char>],
         lens: &mut [core::mem::MaybeUninit<u32>]) -> Result<*mut u8, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_lazy_granule_load(
+    safe sift_r3_lazy_granule_load(
         rel: &sift_abi::HostRel,
         lg: &mut crate::host::types::part::CLazyGranule,
         chunks: &[i32]) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_lazy_granule_load_framed(
+    safe sift_r3_lazy_granule_load_framed(
         rel: *mut sift_abi::HostRel,
         lg: *mut crate::host::types::part::CLazyGranule,
         chunks: *const i32,
@@ -234,19 +234,19 @@ host_group! { f2_part: F2PartHost {
         sparse_decodes: *mut u64,
         out: *mut u64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_lazy_granule_open_batch(
+    safe sift_r3_lazy_granule_open_batch(
         reader: crate::host::types::PartReader<'_>,
         dir: &[crate::host::types::CGranuleDesc],
         granules: &[u32],
         batch: &mut [crate::host::types::part::CLazyGranule]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_lazy_granule_open_desc(
+    safe sift_r3_lazy_granule_open_desc(
         reader: crate::host::types::PartReader<'_>,
         g: u32,
         gd: &crate::host::types::CGranuleDesc,
         lg: &mut crate::host::types::part::CLazyGranule) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_dict_load(
+    safe sift_r3_part_dict_load(
         reader: crate::host::types::PartReader<'_>,
         col: i32,
         kind: u16) -> Result<Option<&part::CPartDict>, sift_host::SiftError>;
@@ -258,7 +258,7 @@ host_group! { f2_part: F2PartHost {
     #[cfg(feature = "host-pg")]
     raw sift_r3_part_dicts_verify(rel: &sift_abi::HostRel, part: OpenPart<'_>) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_granule_dir(reader: crate::host::types::PartReader<'_>) -> Result<sift_pg_base::pg::PgSlice<'_, crate::host::types::CGranuleDesc>, sift_host::SiftError>;
+    safe sift_r3_part_granule_dir(reader: crate::host::types::PartReader<'_>) -> Result<sift_pg_base::pg::PgSlice<'_, crate::host::types::CGranuleDesc>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_r3_part_read_gdesc(
         rel: &sift_abi::HostRel,
@@ -266,36 +266,36 @@ host_group! { f2_part: F2PartHost {
         g: u32
     ) -> Result<CGranuleDesc, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_read_granule_cols <'a> (
+    safe sift_r3_part_read_granule_cols <'a> (
         reader: crate::host::types::PartReader<'a>,
         g: u32,
         want: Option<&[bool]>) -> Result<(crate::host::types::CGranuleDesc, sift_pg_base::pg::PgSlice<'a, u8>), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_read_granule_into(
+    safe sift_r3_part_read_granule_into(
         reader: crate::host::types::PartReader<'_>,
         g: u32,
         want: Option<&[bool]>,
         d: &crate::host::types::CGranuleDesc,
         rec: &mut [u8]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_read_nonnull_rows(
+    safe sift_r3_part_read_nonnull_rows(
         reader: crate::host::types::PartReader<'_>,
         gd: &crate::host::types::CGranuleDesc,
         col: i32,
         rows: &mut [u16]) -> Result<u16, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_read_tstride(
+    safe sift_r3_part_read_tstride(
         reader: crate::host::types::PartReader<'_>,
         g: u32) -> Result<Option<sift_pg_base::pg::PgSlice<'_, sift_pg_core::abi::CTimeStride>>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_read_vers <'a> (
+    safe sift_r3_part_read_vers <'a> (
         reader: crate::host::types::PartReader<'a>,
         dir: &[crate::host::types::CGranuleDesc],
         g: u32) -> Result<Option<sift_pg_base::pg::PgSlice<'a, crate::host::types::CRowVer>>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_read_tids(input: crate::host::types::GranuleReader<'_>,g:u32) -> Result<sift_pg_base::pg::PgSlice<'_, u64>, sift_host::SiftError>;
+    safe sift_r3_part_read_tids(input: crate::host::types::GranuleReader<'_>,g:u32) -> Result<sift_pg_base::pg::PgSlice<'_, u64>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_write_rows(
+    safe sift_r3_part_write_rows(
         rel: &sift_abi::HostRel,
         part_id: u32,
         part_gen: u64,
@@ -310,19 +310,19 @@ host_group! { f2_part: F2PartHost {
         ptrs: &mut [core::mem::MaybeUninit<*const c_char>],
         lens: &mut [core::mem::MaybeUninit<u32>]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_promo_literal(zone_flags: u32, bytes: &[u8]) -> Option<i64>;
+    safe sift_rs_promo_literal(zone_flags: u32, bytes: &[u8]) -> Option<i64>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_encode(
+    safe sift_rs_granule_encode(
         out: &mut sift_pg_core::abi::CStringInfoData,
         input: &CGranuleIn
     ) -> Result<CGranuleDesc, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_encode_buf(
+    safe sift_rs_granule_encode_buf(
         out: &mut CPartBuf,
         input: &CGranuleIn
     ) -> Result<CGranuleDesc, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_range_zone_read(
+    safe sift_rs_range_zone_read(
         reader: crate::host::types::PartReader<'_>) -> Result<Option<sift_pg_base::pg::PgSlice<'_, crate::host::types::CRangeZone>>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_r3_cfstr_bits_live(
@@ -335,7 +335,7 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_cfstr_bits_live_in(
+    safe sift_r3_cfstr_bits_live_in(
         m: *mut crate::host::types::CStrMemo,
         cp: *const crate::host::types::CCfiltPred,
         c: *const crate::host::types::CChunk,
@@ -346,7 +346,7 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_cfstr_memo_strs_in(
+    safe sift_r3_cfstr_memo_strs_in(
         m: *const crate::host::types::CStrMemo,
         v: *const crate::host::types::CGranuleView,
         col: i32,
@@ -395,7 +395,7 @@ host_group! { f2_part: F2PartHost {
         cur: &mut CGranVecCursor
     ) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_pin_dv_granule(rel:&sift_abi::HostRel,pin:&crate::host::types::CSiftF2PartPin,g:u32)->Result<*const crate::host::types::CDvGran,sift_host::SiftError>;
+    safe sift_r3_pin_dv_granule(rel:&sift_abi::HostRel,pin:&crate::host::types::CSiftF2PartPin,g:u32)->Result<*const crate::host::types::CDvGran,sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw_c sift_part_page_block(part: *const crate::host::types::CSiftPart, page: u64) -> u32;
     #[cfg(feature = "host-pg")]
@@ -412,7 +412,7 @@ host_group! { f2_part: F2PartHost {
         mode: i32
     ) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_read_section(reader: crate::host::types::PartReader<'_>, tag: u16) -> Result<Option<sift_pg_base::pg::PgSlice<'_, u8>>, sift_host::SiftError>;
+    safe sift_r3_part_read_section(reader: crate::host::types::PartReader<'_>, tag: u16) -> Result<Option<sift_pg_base::pg::PgSlice<'_, u8>>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_r3_wide_prefetch_pages(
         rel: &sift_abi::HostRel,

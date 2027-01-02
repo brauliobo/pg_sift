@@ -547,18 +547,15 @@ impl CSiftShred {
             let sp = self.spec();
             (sp.groups().len(), sp.cols.len())
         };
-        // SAFETY: frees standalone pay buffers before resetting pay_ht and large buffers.
+        // SAFETY: frees standalone pay buffers, resets large buffers, and zeroes `ngroups`/`ncols` entries.
         unsafe {
             for pay in self.doc.pay.slice(self.doc.npay as usize) {
                 if !pay.ptr.is_null() {
                     sift_host_free(pay.ptr.cast_mut());
                 }
             }
-        }
-        self.doc.pay_ht_reset();
-        self.release_large();
-        // SAFETY: `self.doc.grp` has `ngroups` entries and `self.doc.col` has `ncols` entries.
-        unsafe {
+            self.doc.pay_ht_reset();
+            self.release_large();
             for gr in opt_slice_mut(self.doc.grp, ngroups) {
                 (gr.n, gr.pn) = (0, 0);
             }

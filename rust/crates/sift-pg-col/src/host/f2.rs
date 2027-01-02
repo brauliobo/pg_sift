@@ -84,7 +84,7 @@ host_group! { f2: F2Host {
         nlive: u32
     ) -> bool;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_f2b_journal_merge_two_path(
+    safe sift_rs_f2b_journal_merge_two_path(
         k0_keys: *const i64,
         k0_kept: *const bool,
         k0_added: *const bool,

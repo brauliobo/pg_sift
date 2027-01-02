@@ -47,11 +47,13 @@ pub fn sift_rs_scope_journal_managed(index: u32) -> Result<bool, SiftError> {
     {
         return Ok(m);
     }
-    let cc_comment: *mut c_char = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::ffi::sift_sc_comment(index, output, eb)
-    })?;
-    let managed = unsafe { sift_rs_f2b_managed_journal_comment(cc_comment) };
-    if unsafe { super::ffi::sift_sc_memo_valid(2, gen_val) } {
+    let (managed, valid) = unsafe {
+        let cc_comment: *mut c_char = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
+            super::ffi::sift_sc_comment(index, output, eb)
+        })?;
+        (sift_rs_f2b_managed_journal_comment(cc_comment), super::ffi::sift_sc_memo_valid(2, gen_val))
+    };
+    if valid {
         MANAGED_MEMO.with(|s| {
             let mut st = s.borrow_mut();
             let slot = crate::datum_cache::memo_slot(&mut st.slot, MANAGED_MEMO_N, c"managed_memo_ring");
@@ -94,19 +96,25 @@ pub fn sift_rs_scope_journal_index(
             continue;
         }
         // The list copy lives in the current context. NIL is a loaded predicate too.
-        let pred = match pair_pred {
-            Some(pred) => pred,
-            None => {
-                let list =
-                    host_out(ptr::null_mut(), |o, eb| unsafe { super::ffi::sift_sc_predicate(pair_btree, o, eb) })?;
-                let pred = unsafe { list.as_ref() };
-                pair_pred = Some(pred);
-                pred
-            }
+        let implied = unsafe {
+            let pred = match pair_pred {
+                Some(pred) => pred,
+                None => {
+                    let list = host_out(ptr::null_mut(), |o, eb| super::ffi::sift_sc_predicate(pair_btree, o, eb))?;
+                    let pred = list.as_ref();
+                    pair_pred = Some(pred);
+                    pred
+                }
+            };
+            host_out(false, |o, eb| {
+                super::ffi::sift_sc_implied(
+                    index.as_ptr(),
+                    pred.map_or(ptr::null_mut(), sift_abi::PgList::as_ptr),
+                    o,
+                    eb,
+                )
+            })?
         };
-        let implied = host_out(false, |o, eb| unsafe {
-            super::ffi::sift_sc_implied(index.as_ptr(), pred.map_or(ptr::null_mut(), sift_abi::PgList::as_ptr), o, eb)
-        })?;
         if !implied {
             continue;
         }
@@ -161,17 +169,22 @@ pub(super) fn sift_rs_scope_journal_make(
     }
 }
 pub fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
-    let mut sc_journals: *mut u32 = Default::default();
-    let sc_count: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::ffi::sift_sc_managed_journals(&mut sc_journals, output, eb)
-    })?;
-    let ptr = sc_journals;
-    let n = sc_count as usize;
-    let made: Vec<u32> =
-        if n > 0 && !ptr.is_null() { unsafe { sift_pg_base::guard::opt_slice(ptr, n) }.to_vec() } else { Vec::new() };
-    if !ptr.is_null() {
-        unsafe { pfree(ptr.cast()) };
-    }
+    let made: Vec<u32> = unsafe {
+        let mut sc_journals: *mut u32 = Default::default();
+        let sc_count: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
+            super::ffi::sift_sc_managed_journals(&mut sc_journals, output, eb)
+        })?;
+        let n = sc_count as usize;
+        let made = if n > 0 && !sc_journals.is_null() {
+            sift_pg_base::guard::opt_slice(sc_journals, n).to_vec()
+        } else {
+            Vec::new()
+        };
+        if !sc_journals.is_null() {
+            pfree(sc_journals.cast());
+        }
+        made
+    };
     for index in made {
         super::host_b2::journal_drop_one(u64::from(index))?;
     }

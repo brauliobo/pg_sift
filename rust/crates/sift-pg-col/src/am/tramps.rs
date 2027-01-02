@@ -298,8 +298,7 @@ pub unsafe extern "C" fn sift_col_option_error(opt: *const c_char, val: *const c
     }
 }
 pub extern "C" fn sift_col_warn_f2_deprecated_relopts(idx: Option<&sift_abi::HostRel>, before: usize) {
-    let Some(idx) = idx else { return };
-    unsafe { sift_pg_base::pg::frame::pg_result(idx.as_ptr(), || sift_rs_col_warn_f2_deprecated_relopts(idx, before)) };
+    crate::common::rel_entry(idx, |idx| sift_rs_col_warn_f2_deprecated_relopts(idx, before));
 }
 pub unsafe extern "C" fn sift_col_warn_f2_build_relopts(h: *mut sift_abi::HostRel, idx: *mut sift_abi::HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(idx, || sift_rs_col_warn_f2_build_relopts(&*h, &*idx)) };

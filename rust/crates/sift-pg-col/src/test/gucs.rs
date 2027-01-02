@@ -163,10 +163,6 @@ pub fn define_test_settings() {
         (c"sift.test_scope_no_dsets", c"Testing: build scope summaries without SIFT_SMETA_DSETS (legacy summary without distinct sets).", &raw mut sift_test_scope_no_dsets, false),
         (c"sift.test_scope_no_checkpoint_diff", c"Testing: a scope refresh whose journals cannot name the pair changes does not compare the pair checkpoint of the summary with the live pairs, and rebuilds the summary.", &raw mut sift_test_scope_no_checkpoint_diff, false),
     ];
-    for &(name, text, variable, boot) in bools {
-        // SAFETY: called from `_PG_init`; the variables are process globals that only PostgreSQL writes.
-        unsafe { Setting::<Bool>::new(name, text, variable, boot, ()).flags(GUC_NOT_IN_SAMPLE).define() };
-    }
     const IMAX: c_int = c_int::MAX;
     let ints: &[(&'static CStr, &'static CStr, *mut c_int, c_int, c_int, c_int, bool, bool)] = &[
         (c"sift.test_col_rollup_panic", c"Testing: the rollup refresh worker PANICs after it wrote the new segment, before it replaces the old one (1 = yes). Set it in postgresql.conf: the worker reads no session setting.", &raw mut sift_test_col_rollup_panic, 0, 0, 1, false, true),
@@ -230,16 +226,20 @@ pub fn define_test_settings() {
         (c"sift.test_check_heap_passes", c"Testing: passes over the heap the heap checks of sift.check of this session made (set 0 before).", &raw mut sift_test_check_heap_passes, 0, 0, 0, false, false),
         (c"sift.test_check_rechecks", c"Testing: heap addresses above the kept set that the heap checks of sift.check of this session found in the index by address (set 0 before).", &raw mut sift_test_check_rechecks, 0, 0, 0, false, false),
     ];
-    for &(name, text, variable, boot, min, max, kilobytes, reload) in ints {
-        let max = if max == 0 { c_int::MAX } else { max };
-        let unit = if kilobytes { GUC_UNIT_KB } else { 0 };
-        let context = if reload { PGC_SIGHUP } else { PGC_USERSET };
-        let setting = Setting::<Int>::new(name, text, variable, boot, (min, max));
-        // SAFETY: as above.
-        unsafe { setting.context(context).flags(unit | GUC_NOT_IN_SAMPLE).define() };
-    }
-    // SAFETY: as above.
+    // SAFETY: called from `_PG_init`; the variables are process globals that only PostgreSQL writes.
     unsafe {
+        for &(name, text, variable, boot) in bools {
+            Setting::<Bool>::new(name, text, variable, boot, ()).flags(GUC_NOT_IN_SAMPLE).define();
+        }
+        for &(name, text, variable, boot, min, max, kilobytes, reload) in ints {
+            let max = if max == 0 { c_int::MAX } else { max };
+            let unit = if kilobytes { GUC_UNIT_KB } else { 0 };
+            let context = if reload { PGC_SIGHUP } else { PGC_USERSET };
+            Setting::<Int>::new(name, text, variable, boot, (min, max))
+                .context(context)
+                .flags(unit | GUC_NOT_IN_SAMPLE)
+                .define();
+        }
         pg_settings! {
             Real(c"sift.test_col_merge_frag", c"Testing: units listed per superblock from which a sift_col index is fragmented.", SIFT_COL_AUTO_MERGE_FRAGMENTATION.as_ptr().cast(), 2.0, 1.0, 1000.0).flags(GUC_NOT_IN_SAMPLE);
             Real(c"sift.test_col_merge_wal_pct", c"Testing: percent of max_wal_size one pass of the merge of the overlays may write (0 = no share).", SIFT_COL_AUTO_MERGE_WAL_PCT.as_ptr().cast(), 5.0, 0.0, 100.0).flags(GUC_NOT_IN_SAMPLE);

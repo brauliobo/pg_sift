@@ -190,11 +190,11 @@ pub fn lock_briefly_impl(relid: u32, mode: c_int) -> Result<bool, SiftError> {
     }
 }
 pub fn sift_rs_col_hear_find(index: &HostRel, row: bool) -> Result<Vec<CHearTrig>, SiftError> {
-    let list = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_th_find_trigs(index.as_ptr(), row, output, eb)
-    })?;
     // SAFETY: the host returns a fresh list of plain trigger records, copied before freeing it.
     unsafe {
+        let list = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_th_find_trigs(index.as_ptr(), row, output, eb)
+        })?;
         let trigs = sift_pg_base::pg::list_iter::<CHearTrig>(list).map(|t| *t).collect();
         sift_pg_base::pg::externs::list_free_deep(list.cast());
         Ok(trigs)

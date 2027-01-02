@@ -38,19 +38,63 @@ pub const WJB_KEY: c_int = 1;
 /// Runs a fallible relation-scoped entrypoint body, returning `default` if `rel` is `None`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) fn rel_entry_out<T>(
-    rel: Option<&sift_abi::HostRel>,
+pub(crate) fn rel_entry_out<'a, T>(
+    rel: Option<&'a sift_abi::HostRel>,
     default: T,
-    f: impl FnOnce(&sift_abi::HostRel) -> Result<T, SiftError>,
+    f: impl FnOnce(&'a sift_abi::HostRel) -> Result<T, SiftError>,
+) -> T {
+    rel_entry_write(rel, default, |rel, out| {
+        *out = f(rel)?;
+        Ok(())
+    })
+}
+
+/// Runs a fallible relation-scoped entrypoint writing into `out`, returning `default` if `rel` is `None`.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn rel_entry_write<'a, T>(
+    rel: Option<&'a sift_abi::HostRel>,
+    default: T,
+    f: impl FnOnce(&'a sift_abi::HostRel, &mut T) -> Result<(), SiftError>,
 ) -> T {
     let Some(rel) = rel else { return default };
     // SAFETY: caller enters from a PostgreSQL backend with a live relation handle.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), default, |out| {
-            *out = f(rel)?;
-            Ok(())
-        })
-    }
+    unsafe { sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), default, |out| f(rel, out)) }
+}
+
+/// Runs a fallible relation-scoped entrypoint returning `()`, no-op if `rel` is `None`.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn rel_entry(rel: Option<&sift_abi::HostRel>, f: impl FnOnce(&sift_abi::HostRel) -> Result<(), SiftError>) {
+    let Some(rel) = rel else { return };
+    // SAFETY: caller enters from a PostgreSQL backend with a live relation handle.
+    unsafe { sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || f(rel)) };
+}
+
+/// Runs a fallible relation-independent entrypoint returning `()`.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn global_entry(f: impl FnOnce() -> Result<(), SiftError>) {
+    // SAFETY: caller enters from a PostgreSQL backend with no live `Drop` frames across `ereport`.
+    unsafe { sift_pg_base::pg::frame::global::result(f) };
+}
+
+/// Runs a fallible relation-independent entrypoint writing into `out`.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn global_entry_write<T>(default: T, f: impl FnOnce(&mut T) -> Result<(), SiftError>) -> T {
+    // SAFETY: caller enters from a PostgreSQL backend with no live `Drop` frames across `ereport`.
+    unsafe { sift_pg_base::pg::frame::global::result_out(default, f) }
+}
+
+/// Runs a fallible relation-independent entrypoint returning `T`.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn global_entry_out<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
+    global_entry_write(default, |out| {
+        *out = f()?;
+        Ok(())
+    })
 }
 
 /// Initializes a PostgreSQL `StringInfoData` buffer.
@@ -122,9 +166,11 @@ pub fn rel_index_oids(rel: &sift_abi::HostRel) -> Result<Vec<u32>, SiftError> {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn col_ops_for_index(index: &sift_abi::HostRel) -> Result<*const c_void, SiftError> {
-    let major = host_out(0u64, |out, eb| unsafe { access::sift_cm_major(index.as_ptr().cast(), out, eb) })?;
-    // SAFETY: resolves static ops table for format major.
-    host_out(ptr::null(), |out, eb| unsafe { crate::host::table::sift_rs_col_ops_of_major(major as u16, out, eb) })
+    // SAFETY: `index` is a valid open index relation; resolves static ops table for format major.
+    unsafe {
+        let major = host_out(0u64, |out, eb| access::sift_cm_major(index.as_ptr().cast(), out, eb))?;
+        host_out(ptr::null(), |out, eb| crate::host::table::sift_rs_col_ops_of_major(major as u16, out, eb))
+    }
 }
 
 /// Reads an optional C-string PG function argument (`NULL` -> `None`).

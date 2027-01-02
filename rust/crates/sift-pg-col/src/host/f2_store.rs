@@ -20,12 +20,12 @@ host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_epoch_parse(spec: *const c_char, kind: *mut u32, mult: *mut u32) -> *const c_char;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_dv_mask64(g:&crate::host::types::CDvGran,snap:Option<&sift_abi::HostSnap>,words:&mut [u64;128])->u16;
+    safe sift_r3_dv_mask64(g:&crate::host::types::CDvGran,snap:Option<&sift_abi::HostSnap>,words:&mut [u64;128])->u16;
     #[cfg(feature = "host-pg")]
     raw_c sift_stage_has_pending(rel: *mut sift_abi::HostRel) -> bool;
-    raw sift_mstats_set_ndv_exact(b: *mut crate::host::types::SiftMStatsBuilder, c: i32, ndv: u32);
+    safe sift_mstats_set_ndv_exact(b: *mut crate::host::types::SiftMStatsBuilder, c: i32, ndv: u32);
     #[cfg(feature = "host-pg")]
-    raw resolve_identity(
+    safe resolve_identity(
         heap: &sift_abi::HostRel,
         index: &sift_abi::HostRel,
         referenced_key: i16,

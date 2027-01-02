@@ -21,7 +21,6 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::table_close;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::server::table_open;
@@ -171,12 +170,7 @@ pub extern "C" fn sift_col_hear_read(
     }
 }
 pub extern "C" fn sift_col_hear_lock_briefly(relid: u32, mode: c_int) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = lock_briefly_impl(relid, mode)?;
-            Ok(())
-        })
-    }
+    crate::common::global_entry_out(false, || lock_briefly_impl(relid, mode))
 }
 pub unsafe extern "C" fn sift_col_open_heap_briefly(
     index: *mut HostRel,
@@ -193,12 +187,11 @@ pub unsafe extern "C" fn sift_col_open_heap_briefly(
     }
 }
 pub extern "C" fn sift_col_hear_create(heap: Option<&HostRel>, index: Option<&HostRel>) {
-    let (Some(heap), Some(index)) = (heap, index) else { return };
-    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || sift_rs_col_hear_create(heap, index)) };
+    let Some(heap) = heap else { return };
+    crate::common::rel_entry(index, |index| sift_rs_col_hear_create(heap, index));
 }
 pub extern "C" fn sift_col_hear_drop_all(index: Option<&HostRel>) {
-    let Some(index) = index else { return };
-    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || sift_rs_col_hear_drop_all(index)) };
+    crate::common::rel_entry(index, sift_rs_col_hear_drop_all);
 }
 pub extern "C" fn sift_col_hear_plan(
     heap: Option<&HostRel>,
@@ -252,8 +245,7 @@ pub extern "C" fn sift_col_hear_may_make(heap: Option<&HostRel>, index: Option<&
     crate::common::rel_entry_out(index, false, |index| sift_rs_col_hear_may_make(heap, index, concurrent))
 }
 pub extern "C" fn sift_col_hear_remove(index: Option<&HostRel>) {
-    let Some(index) = index else { return };
-    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || sift_rs_col_hear_remove(index)) };
+    crate::common::rel_entry(index, sift_rs_col_hear_remove);
 }
 pub extern "C" fn sift_col_track_deaf(heap: Option<&HostRel>) -> *const c_char {
     crate::common::rel_entry_out(heap, ptr::null(), |heap| {
@@ -261,15 +253,10 @@ pub extern "C" fn sift_col_track_deaf(heap: Option<&HostRel>) -> *const c_char {
     })
 }
 pub extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
-    unsafe {
-        pg_global::result_out(0, |out| {
-            *out = sift_rs_col_track_trigger_index(trigger)?;
-            Ok(())
-        })
-    }
+    crate::common::global_entry_out(0, || sift_rs_col_track_trigger_index(trigger))
 }
 pub fn sift_col_ric_record(copy: u32, am: u32) {
-    unsafe { pg_global::result(|| sift_rs_col_ric_record(copy, am)) };
+    crate::common::global_entry(|| sift_rs_col_ric_record(copy, am));
 }
 pub extern "C" fn sift_col_swap_origin_evidence(
     heap: Option<&HostRel>,
@@ -277,32 +264,19 @@ pub extern "C" fn sift_col_swap_origin_evidence(
     row: bool,
     ev: Option<&mut CSiftSwapOrigin>,
 ) -> bool {
-    let (Some(heap), Some(index), Some(ev)) = (heap, index, ev) else { return false };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), false, |out| {
-            let origin = sift_rs_col_swap_origin_evidence(heap, index, row)?;
-            *out = origin.is_some();
-            *ev = origin.unwrap_or_default();
-            Ok(())
-        })
-    }
+    let (Some(heap), Some(ev)) = (heap, ev) else { return false };
+    crate::common::rel_entry_out(index, false, |index| {
+        let origin = sift_rs_col_swap_origin_evidence(heap, index, row)?;
+        *ev = origin.unwrap_or_default();
+        Ok(origin.is_some())
+    })
 }
 pub extern "C" fn sift_col_track_awaits_update() -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = sift_rs_col_track_awaits_update()?;
-            Ok(())
-        })
-    }
+    crate::common::global_entry_out(false, sift_rs_col_track_awaits_update)
 }
 pub extern "C" fn sift_col_swap_origin(heap: Option<&HostRel>, index: Option<&HostRel>, triggered: bool) -> u32 {
-    let (Some(heap), Some(index)) = (heap, index) else { return 0 };
-    unsafe {
-        pg_result_out(index.as_ptr(), 0, |out| {
-            *out = sift_rs_col_swap_origin(heap, index, triggered)?;
-            Ok(())
-        })
-    }
+    let Some(heap) = heap else { return 0 };
+    crate::common::rel_entry_out(index, 0, |index| sift_rs_col_swap_origin(heap, index, triggered))
 }
 #[inline]
 pub fn sift_r3_th_usleep(usec: i64) {
