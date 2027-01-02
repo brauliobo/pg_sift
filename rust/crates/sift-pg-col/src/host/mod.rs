@@ -64,6 +64,8 @@ pub mod f1;
 pub mod f2;
 pub mod f2_part;
 pub mod f2_store;
+#[cfg(feature = "host-pg")]
+pub mod gran_port;
 pub mod scope_pg;
 pub mod sys;
 pub mod table;
@@ -75,6 +77,8 @@ pub struct ColHost {
     pub f2: f2::F2Host,
     pub f2_part: f2_part::F2PartHost,
     pub f2_store: f2_store::F2StoreHost,
+    #[cfg(feature = "host-pg")]
+    pub gran_port: gran_port::GranPortHost,
     pub scope_pg: scope_pg::ScopePgHost,
     pub sys: sys::SysHost,
     pub table: table::TableHost,

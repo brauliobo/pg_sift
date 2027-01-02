@@ -90,7 +90,11 @@ fn write_options(index: Relation, defs: *mut List, reset: bool, validate: bool) 
             }
         }
         if !todo.is_null() {
-            let newopts = transformRelOptions(old_d, todo, ptr::null(), ptr::null(), false, reset);
+            #[cfg(feature = "pg17")]
+            let validnsps = ptr::null_mut();
+            #[cfg(not(feature = "pg17"))]
+            let validnsps = ptr::null();
+            let newopts = transformRelOptions(old_d, todo, ptr::null(), validnsps, false, reset);
             if validate {
                 let amopts = (*(*index).rd_indam).amoptions;
                 let _ = index_reloptions(amopts, newopts, true);

@@ -1,4 +1,4 @@
-88592
+88602
 +28	account for non-deferred star-dimension child path costs in two_arm_cost
 +17	agg: parallel: scatter records through one checked radix writer
 +10	unsafe removal: one declaration of AllocSetContextCreateInternal
@@ -19,3 +19,4 @@
 +350	postgres: exec/agg: port and delete derived.c
 +1	postgres: am/text: port wbuf.c to Rust pg_am and delete C file
 +3150	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build
++10	col,ci: gran/pg_port: replace all 48 numeric vtbl_call! slots with GranPortHost and fix PG17/19, arm64, musl TLS, release, and SiftStoreQuals CI reds

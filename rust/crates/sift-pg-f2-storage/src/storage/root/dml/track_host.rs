@@ -452,6 +452,7 @@ pub fn sift_f2r_sql_rs(
     isnull: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    #[cfg_attr(not(feature = "testing"), allow(unused_unsafe))]
     unsafe {
         let _ = fcinfo;
         *out = 0;

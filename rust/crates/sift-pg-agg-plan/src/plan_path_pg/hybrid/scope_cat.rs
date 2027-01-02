@@ -199,7 +199,7 @@ unsafe fn scope_cat_inner(a: &mut ApScopeCatalog) {
                 };
             } else if a.kind == 5 {
                 let tp = sys::SearchSysCache1(
-                    sys::SysCacheIdentifier(layout.constroid as u32),
+                    sys::SysCacheIdentifier(layout.constroid as _),
                     sys::ObjectIdGetDatum(x0 as u32),
                 );
                 let ok = if !tp.is_null() {

@@ -583,7 +583,7 @@ bm25_c_exports! {
             } else {
                 let blk = u32::from((*tid).ip_blkid.bi_hi) << 16 | u32::from((*tid).ip_blkid.bi_lo);
                 let b = pg::ReadBuffer(heap, blk);
-                pg::LockBuffer(b, pg::BufferLockMode(pg::BUFFER_LOCK_SHARE as c_int));
+                pg::LockBuffer(b, pg::BufferLockMode::BUFFER_LOCK_SHARE);
                 let page = pg::BufferGetPage(b);
                 let iid = pg::PageGetItemId(page, (*tid).ip_posid);
                 let tup = pg::PageGetItem(page, iid).cast::<pg::HeapTupleHeaderData>();

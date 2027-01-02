@@ -18,6 +18,7 @@ macro_rules! of_live {
         /// # Safety
         /// Every pointer must address a live object of its type, and an index must be inside it. Can raise an error.
         #[inline(always)]
+        #[allow(unused_unsafe)]
         pub unsafe fn $name $(<$generic>)? ($($arg: $ty),+) -> $ret {
             // SAFETY: the caller passes live objects.
             unsafe { $body }

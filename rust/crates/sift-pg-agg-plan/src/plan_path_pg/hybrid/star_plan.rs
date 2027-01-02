@@ -214,7 +214,7 @@ unsafe fn star_plan_inner(a: &mut ApStarPlan) {
             };
         } else if sub == 2 {
             let tup = sys::SearchSysCache1(
-                sys::SysCacheIdentifier(sift_pg_sys::pg_layout().aggfnoid as u32),
+                sys::SysCacheIdentifier(sift_pg_sys::pg_layout().aggfnoid as _),
                 sys::ObjectIdGetDatum(a.value as u32),
             );
             if tup.is_null() {

@@ -422,6 +422,93 @@ pub unsafe fn index_amcostestimate(
     }
 }
 
+/// Assigns `(*info).amcostestimate` across PG 17 (untyped `void (*)()`) and PG 18+ (typed 8-arg fn).
+#[inline]
+pub unsafe fn set_index_amcostestimate(info: *mut pg::IndexOptInfo, f: pg::amcostestimate_function) {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        #[repr(C)]
+        union AmCostFn {
+            raw: Option<unsafe extern "C-unwind" fn()>,
+            full: pg::amcostestimate_function,
+        }
+        (*info).amcostestimate = (AmCostFn { full: f }).raw;
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*info).amcostestimate = f;
+    }
+}
+
+/// Calls `XLogRegisterBufData` across PG 17 (`*mut c_char`) and PG 18+ (`*const c_void`).
+#[inline]
+pub unsafe fn xlog_register_buf_data(block_id: u8, data: *const core::ffi::c_void, len: u32) {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        pg::XLogRegisterBufData(block_id, data.cast_mut().cast(), len);
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        pg::XLogRegisterBufData(block_id, data, len);
+    }
+}
+
+/// Sets `PageHeaderData::pd_lsn` across PG 17/18 (`xlogid`/`xrecoff`) and PG 19 (`lsn`).
+#[inline]
+pub unsafe fn page_set_lsn(page: *mut u8, lsn: u64) {
+    let hdr = unsafe { &mut *page.cast::<pg::PageHeaderData>() };
+    #[cfg(feature = "pg19")]
+    {
+        hdr.pd_lsn.lsn = lsn;
+    }
+    #[cfg(not(feature = "pg19"))]
+    {
+        hdr.pd_lsn.xlogid = (lsn >> 32) as u32;
+        hdr.pd_lsn.xrecoff = lsn as u32;
+    }
+}
+
+/// Mutable relation-info hook callback across PG 17/18 (`get_relation_info_hook`) and PG 19 (`build_simple_rel_hook`).
+pub trait RelInfoMutCallback {
+    fn prev() -> RelInfoHookFn;
+    fn on_rel(root: *mut pg::PlannerInfo, relid: pg::Oid, rel: *mut pg::RelOptInfo);
+}
+
+/// Installs `C` on PostgreSQL's relation-info hook and returns the previous hook.
+pub unsafe fn install_rel_info_mut_hook<C: RelInfoMutCallback>() -> RelInfoHookFn {
+    #[cfg(not(feature = "pg19"))]
+    {
+        unsafe extern "C-unwind" fn hook<C: RelInfoMutCallback>(
+            root: *mut pg::PlannerInfo,
+            relid: pg::Oid,
+            inhparent: bool,
+            rel: *mut pg::RelOptInfo,
+        ) {
+            if let Some(f) = C::prev() {
+                unsafe { f(root, relid, inhparent, rel) };
+            }
+            C::on_rel(root, relid, rel);
+        }
+        unsafe { core::mem::replace(&mut *(&raw mut pg::get_relation_info_hook), Some(hook::<C>)) }
+    }
+    #[cfg(feature = "pg19")]
+    {
+        unsafe extern "C-unwind" fn hook<C: RelInfoMutCallback>(
+            root: *mut pg::PlannerInfo,
+            rel: *mut pg::RelOptInfo,
+            rte: *mut pg::RangeTblEntry,
+        ) {
+            if let Some(f) = C::prev() {
+                unsafe { f(root, rel, rte) };
+            }
+            if unsafe { (*rte).rtekind } == pg::RTEKind::RTE_RELATION {
+                C::on_rel(root, unsafe { (*rte).relid }, rel);
+            }
+        }
+        unsafe { core::mem::replace(&mut *(&raw mut pg::build_simple_rel_hook), Some(hook::<C>)) }
+    }
+}
+
 /// Calls `genericcostestimate` across PG 17/18 and PG 19 (`numNonLeafPages`).
 pub unsafe fn generic_cost_estimate(
     root: *mut pg::PlannerInfo,
@@ -616,7 +703,6 @@ unsafe extern "C" {
 }
 #[cfg(feature = "pg19")]
 unsafe extern "C-unwind" {
-    fn make_parsestate(parent: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     #[link_name = "DefineIndex"]
     fn define_index_pg19(
         pstate: *mut core::ffi::c_void,
@@ -655,7 +741,20 @@ unsafe extern "C-unwind" {
 pub unsafe fn define_index(relid: pg::Oid, stmt: *mut pg::IndexStmt) -> pg::ObjectAddress {
     #[cfg(feature = "pg19")]
     return unsafe {
-        define_index_pg19(make_parsestate(null_mut()), relid, stmt, 0, 0, 0, -1, false, true, false, false, true)
+        define_index_pg19(
+            pg::make_parsestate(null_mut()).cast(),
+            relid,
+            stmt,
+            0,
+            0,
+            0,
+            -1,
+            false,
+            true,
+            false,
+            false,
+            true,
+        )
     };
     #[cfg(not(feature = "pg19"))]
     unsafe {

@@ -1,6 +1,8 @@
 mod f1;
 mod f2;
 #[cfg(feature = "host-pg")]
+mod gran_port;
+#[cfg(feature = "host-pg")]
 mod scope_pg;
 
 pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColHost {
@@ -88,6 +90,8 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
     f2: f2::COL_F2,
     f2_part: f2::F2_PART,
     f2_store: f2::F2_STORE,
+    #[cfg(feature = "host-pg")]
+    gran_port: gran_port::GRAN_PORT,
     #[cfg(feature = "host-pg")]
     scope_pg: scope_pg::SCOPE_PG,
     #[cfg(not(feature = "host-pg"))]

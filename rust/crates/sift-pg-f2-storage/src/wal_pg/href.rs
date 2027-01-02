@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_href_fetch(
             }
             let blk = (u32::from(tid.ip_blkid.bi_hi) << 16) | u32::from(tid.ip_blkid.bi_lo);
             guard(|| href_hold_block(c, blk))??;
-            guard(|| pg::LockBuffer(c.held, pg::BufferLockMode(pg::BUFFER_LOCK_SHARE)))?;
+            guard(|| pg::LockBuffer(c.held, pg::BufferLockMode::BUFFER_LOCK_SHARE))?;
             let holdoff = pg::InterruptHoldoffCount;
             let mut all_dead = false;
             let search = guard(|| {
@@ -333,12 +333,12 @@ pub(crate) unsafe fn sift_href_fetch(
             });
             let xmin = match search {
                 Ok(v) => {
-                    guard(|| pg::LockBuffer(c.held, pg::BufferLockMode(pg::BUFFER_LOCK_UNLOCK)))?;
+                    guard(|| pg::LockBuffer(c.held, pg::BufferLockMode::BUFFER_LOCK_UNLOCK))?;
                     v
                 }
                 Err(e) => {
                     (&raw mut pg::InterruptHoldoffCount).write(holdoff);
-                    let _ = guard(|| pg::LockBuffer(c.held, pg::BufferLockMode(pg::BUFFER_LOCK_UNLOCK)));
+                    let _ = guard(|| pg::LockBuffer(c.held, pg::BufferLockMode::BUFFER_LOCK_UNLOCK));
                     return Err(e.into());
                 }
             };

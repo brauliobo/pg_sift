@@ -246,7 +246,17 @@ sift_pg_base::pg_plain_fns! {
         let ii = (*path).indexinfo;
         if !ii.is_null() {
             if let Some(est) = (*ii).amcostestimate {
-                est(root.cast(), path, 1.0, &raw mut startup, &raw mut total, &raw mut sel, &raw mut corr, &raw mut pages);
+                let est_fn: unsafe extern "C-unwind" fn(
+                    *mut PlannerInfo,
+                    *mut IndexPath,
+                    f64,
+                    *mut f64,
+                    *mut f64,
+                    *mut f64,
+                    *mut f64,
+                    *mut f64,
+                ) = core::ptr::read((&raw const est).cast());
+                est_fn(root.cast(), path, 1.0, &raw mut startup, &raw mut total, &raw mut sel, &raw mut corr, &raw mut pages);
             }
         }
         total

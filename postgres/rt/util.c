@@ -35,6 +35,7 @@ extern void __attribute__((noreturn)) sift_util_scope_longjmp(SiftScope *sc);
 extern void __attribute__((noreturn)) sift_util_raise(Relation rel, SiftStatus st, const SiftErrBuf *err);
 _Thread_local SiftScope *sift_scope;
 SiftScope * sift_util_scope_get(void) { return sift_scope; }
+void sift_util_scope_set(SiftScope *sc) { sift_scope = sc; }
 void sift_util_scope_longjmp(SiftScope *sc) { _longjmp(*sc->jmp, 1); }
 static SiftStatus util_gran_capture_err(const SiftErr *gerr, SiftErrBuf *eb) {
 	static const SiftStatus map[] = {

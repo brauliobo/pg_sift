@@ -196,17 +196,19 @@ pub unsafe extern "C-unwind" fn sift_page_edit_end(index: *mut HostRel, e: *mut 
                 pg_sys::XLogRegisterBuffer(i as u8, eds[i].buf, pg_sys::REGBUF_STANDARD as u8);
                 let page_arr = &*eds[i].page.cast::<[u8; BLCKSZ]>();
                 for &pair in frag[i].iter().take(nf[i]) {
-                    pg_sys::XLogRegisterBufData(i as u8, pair.as_ptr().cast(), size_of::<[u16; 2]>() as u32);
+                    sift_pg_sys::version::xlog_register_buf_data(
+                        i as u8,
+                        pair.as_ptr().cast(),
+                        size_of::<[u16; 2]>() as u32,
+                    );
                     if let Some(sub) = page_arr.get(usize::from(pair[0])..) {
-                        pg_sys::XLogRegisterBufData(i as u8, sub.as_ptr().cast(), u32::from(pair[1]));
+                        sift_pg_sys::version::xlog_register_buf_data(i as u8, sub.as_ptr().cast(), u32::from(pair[1]));
                     }
                 }
             }
             let lsn = pg_sys::XLogInsert(pg_sys::RM_GENERIC_ID as u8, 0);
             for i in 0..n {
-                let hdr = &mut *eds[i].page.cast::<pg_sys::PageHeaderData>();
-                hdr.pd_lsn.xlogid = (lsn >> 32) as u32;
-                hdr.pd_lsn.xrecoff = lsn as u32;
+                sift_pg_sys::version::page_set_lsn(eds[i].page, lsn);
             }
         }
         for _ in 0..n {
@@ -442,7 +444,17 @@ pub(crate) fn inspect_runtime_rs(a: &mut InspectRuntime) {
 /* ---- F1 table cost hooks ---- */
 
 static F1_PREV_PATHLIST_HOOK: PgBackendRaw<pg_sys::set_rel_pathlist_hook_type> = PgBackendRaw::new(None);
-static F1_PREV_RELINFO_HOOK: PgBackendRaw<pg_sys::get_relation_info_hook_type> = PgBackendRaw::new(None);
+static F1_PREV_RELINFO_HOOK: PgBackendRaw<sift_pg_sys::version::RelInfoHookFn> = PgBackendRaw::new(None);
+
+struct F1RelInfoHook;
+impl sift_pg_sys::version::RelInfoMutCallback for F1RelInfoHook {
+    fn prev() -> sift_pg_sys::version::RelInfoHookFn {
+        unsafe { *F1_PREV_RELINFO_HOOK.as_ptr() }
+    }
+    fn on_rel(_root: *mut pg_sys::PlannerInfo, relid: pg_sys::Oid, rel: *mut pg_sys::RelOptInfo) {
+        unsafe { f1_tbl_price_reads_hook(relid, rel) }
+    }
+}
 
 unsafe fn f1_tbl_vector_price(root: *mut pg_sys::PlannerInfo, rel: *const pg_sys::RelOptInfo) -> (f64, f64) {
     unsafe {
@@ -577,16 +589,8 @@ unsafe extern "C-unwind" fn f1_tbl_bcost(
     unsafe { crate::table::am::dml_pg::sift_tbl_priced_index_cost(r, p, l, s, t, sel, c, pg, f1_tbl_bm_price) };
 }
 
-unsafe extern "C-unwind" fn f1_tbl_price_reads_hook(
-    root: *mut pg_sys::PlannerInfo,
-    relid: u32,
-    inhparent: bool,
-    rel: *mut pg_sys::RelOptInfo,
-) {
+unsafe fn f1_tbl_price_reads_hook(relid: u32, rel: *mut pg_sys::RelOptInfo) {
     unsafe {
-        if let Some(prev) = *F1_PREV_RELINFO_HOOK.as_ptr() {
-            prev(root, relid, inhparent, rel);
-        }
         if !crate::table::am::router::sift_tbl_is_f1_oid(relid) {
             return;
         }
@@ -599,11 +603,14 @@ unsafe extern "C-unwind" fn f1_tbl_price_reads_hook(
                     let half = pg_sys::palloc0(size_of::<pg_sys::IndexOptInfo>()).cast::<pg_sys::IndexOptInfo>();
                     copy_opt(index, half, 1);
                     (*half).amhasgettuple = false;
-                    (*half).amcostestimate = Some(f1_tbl_bcost);
+                    sift_pg_sys::version::set_index_amcostestimate(half, Some(f1_tbl_bcost));
                     (*index).amhasgetbitmap = false;
                     halves = pg_sys::lappend(halves, half.cast());
                 }
-                (*index).amcostestimate = Some(if (*index).amhasgettuple { f1_tbl_icost } else { f1_tbl_bcost });
+                sift_pg_sys::version::set_index_amcostestimate(
+                    index,
+                    Some(if (*index).amhasgettuple { f1_tbl_icost } else { f1_tbl_bcost }),
+                );
             }
         }
         (*rel).indexlist = pg_sys::list_concat((*rel).indexlist, halves);
@@ -671,8 +678,7 @@ unsafe extern "C-unwind" fn f1_set_rel_pathlist(
 #[unsafe(no_mangle)]
 pub unsafe extern "C-unwind" fn sift_tbl_f1_cost_init() {
     unsafe {
-        *F1_PREV_RELINFO_HOOK.as_ptr() = pg_sys::get_relation_info_hook;
-        pg_sys::get_relation_info_hook = Some(f1_tbl_price_reads_hook);
+        *F1_PREV_RELINFO_HOOK.as_ptr() = sift_pg_sys::version::install_rel_info_mut_hook::<F1RelInfoHook>();
         *F1_PREV_PATHLIST_HOOK.as_ptr() = pg_sys::set_rel_pathlist_hook;
         pg_sys::set_rel_pathlist_hook = Some(f1_set_rel_pathlist);
     }

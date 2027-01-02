@@ -173,6 +173,7 @@ unsafe extern "C-unwind" {
 }
 
 fn ring_slot(count: &mut u32, len: u32, site: &'static CStr) -> c_int {
+    #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
     let mut at = *count;
     *count = count.wrapping_add(1);
     #[cfg(feature = "testing")]

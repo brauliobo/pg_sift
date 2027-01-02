@@ -130,8 +130,8 @@ pg_try! {
     };
     create_storage(relfilelocator: *mut sift_abi::ffi::CRelFileLocator, in_kind: i8) -> CreateStorage => {
         let nl: sift_pg_sys::pg::RelFileLocator = *relfilelocator.cast();
-        let sr = sift_pg_sys::pg::RelationCreateStorage(nl, in_kind, true);
-        if in_kind == sift_pg_sys::pg::RELPERSISTENCE_UNLOGGED {
+        let sr = sift_pg_sys::pg::RelationCreateStorage(nl, in_kind as core::ffi::c_char, true);
+        if (in_kind as u8) == (sift_pg_sys::pg::RELPERSISTENCE_UNLOGGED as u8) {
             sift_pg_sys::pg::smgrcreate(sr, sift_pg_sys::pg::ForkNumber::INIT_FORKNUM, false);
             sift_pg_sys::pg::log_smgrcreate(&nl, sift_pg_sys::pg::ForkNumber::INIT_FORKNUM);
         }

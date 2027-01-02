@@ -1,4 +1,5 @@
 use crate::admin::NOTES_MAX;
+use crate::host::gran_port as gp;
 use crate::host::types::{
     CArena, CArenaErr, CArenaScope, CAuxBudget, CCTest, CChunk, CChunkOpts, CColIn, CColPred, CColPromo, CGranuleDesc,
     CGranulePartDict, CGranuleView, CPartBuf, CPartDicts, CPromoPrefix, CR3ColDef, CSecInput, CSiftPart, CStrMemo,
@@ -173,26 +174,7 @@ unsafe extern "C" {
     static sift_test_io_read_stream: bool;
     #[cfg(feature = "testing")]
     static mut sift_exec_dict_stats: sift_host::agg_abi_types::CSiftExecDictStats;
-    static mut sift_scope: *mut CSiftScope;
-    static sift_vtbl_core_host: [ConstHandle; 127];
-    static sift_vtbl_colz: [ConstHandle; 5];
-    static sift_vtbl_runtime_host: [ConstHandle; 64];
-    static sift_vtbl_runtime_csys: [ConstHandle; 8];
-    static sift_vtbl_runtime_runtime: [ConstHandle; 8];
-    static sift_vtbl_f1_host: [ConstHandle; 16];
-    static sift_vtbl_f2_agg_host: [ConstHandle; 40];
-    static sift_vtbl_f2_storage_host: [ConstHandle; 15];
-    static sift_vtbl_f2_storage_host_pg: [ConstHandle; 300];
-    static sift_vtbl_f2_storage_storage_root: [ConstHandle; 14];
-    static sift_vtbl_f2_storage_storage_root_rel: [ConstHandle; 21];
-    #[cfg(feature = "testing")]
-    static sift_vtbl_f2_storage_host_pg_testing: [ConstHandle; 8];
-}
-
-#[inline]
-unsafe fn vtbl_fn<F: Copy>(tbl: *const ConstHandle, idx: usize) -> F {
-    // SAFETY: `idx` is a verified index into the C-ABI `FnTable` static.
-    unsafe { *tbl.add(idx).cast::<F>() }
+    fn sift_util_scope_set(sc: *mut CSiftScope);
 }
 
 #[inline]
@@ -203,17 +185,6 @@ fn read_u32_ne(b: &[u8], off: usize) -> u32 {
 #[inline]
 fn read_i64_ne(b: &[u8], off: usize) -> i64 {
     i64::from_ne_bytes([b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7]])
-}
-
-macro_rules! vtbl_call {
-    ($tbl:ident, $idx:expr, ($($arg:expr => $ty:ty),* $(,)?) -> $ret:ty) => {{
-        let f: extern "C" fn($($ty),*) -> $ret = vtbl_fn($tbl.as_ptr(), $idx);
-        f($($arg),*)
-    }};
-    ($tbl:ident, $idx:expr, ($($arg:expr => $ty:ty),* $(,)?)) => {{
-        let f: extern "C" fn($($ty),*) = vtbl_fn($tbl.as_ptr(), $idx);
-        f($($arg),*)
-    }};
 }
 
 macro_rules! extern_c_fns {
@@ -307,7 +278,7 @@ extern_c_fns! {
     };
     #[unsafe(no_mangle)]
     pub sift_shm_notes_snapshot(dst: Handle) -> c_int => {
-        let s = vtbl_call!(sift_vtbl_runtime_csys, 2, (NOTES_NAME => *const c_char, ptr::null_mut() => *mut usize) -> Handle).cast::<ShmNotes>();
+        let s = gp::sift_dsm_find(NOTES_NAME, ptr::null_mut()).cast::<ShmNotes>();
         let Some(notes) = s.as_ref() else { return 0 };
         let guard = notes.lock();
         let n = guard.n;
@@ -346,7 +317,7 @@ extern_c_fns! {
         }
     };
     #[cfg(feature = "testing")]
-    r3_cfilt_shm_hook(id: c_int, d: u64) -> () => {
+    r3_cfilt_shm_hook(id: u32, d: u64) -> () => {
         let shm = R3_CFILT_SHM.with(Cell::get);
         if !shm.is_null() && (id as usize) < CFSTAT_COUNT {
             (*shm).v[id as usize].fetch_add(d, Ordering::Relaxed);
@@ -363,13 +334,13 @@ extern_c_fns! {
             .cast::<R3CfiltShm>();
         R3_CFILT_SHM.with(|c| c.set(shm));
         if !shm.is_null() {
-            vtbl_call!(sift_vtbl_f2_storage_host_pg_testing, 4, (r3_cfilt_shm_hook => extern "C" fn(c_int, u64)));
+            gp::sift_cfilt_stat_set_hook(Some(r3_cfilt_shm_hook));
         }
     };
     pub(crate) r3_join_fill_cb(arg: Handle, off: u64, n: u64, out: *mut c_char) -> () => {
         let rel = *arg.cast::<*mut HostRel>();
         crate::gran::tramps::gran_call(rel.as_ref(), |eb| {
-            vtbl_call!(sift_vtbl_f2_storage_host_pg, 214, (arg => Handle, off => u64, n => u64, out => *mut c_char, eb => *mut SiftErrBuf) -> SiftStatus)
+            gp::sift_r3_join_fill(arg, off, n, out, eb)
         });
     };
 }
@@ -415,7 +386,7 @@ sift_pg_base::pg_plain_fns! {
             pg::enlargeStringInfo(s.cast(), n);
         } else if (*s).len + n >= (*s).maxlen {
             let cap = (2 * (*s).maxlen).max((*s).len + n + 1) as usize;
-            let grown = vtbl_call!(sift_vtbl_core_host, 0, (cap => usize) -> Handle).cast::<c_char>();
+            let grown = sift_pg_core::sys::runtime::arena::sift_alloc(cap).cast::<c_char>();
             copy_opt((*s).data.cast::<u8>(), grown.cast::<u8>(), ((*s).len + 1) as usize);
             (*s).data = grown;
             (*s).maxlen = cap as c_int;
@@ -426,7 +397,7 @@ sift_pg_base::pg_plain_fns! {
             pg::initStringInfo(s.cast());
             return;
         }
-        (*s).data = vtbl_call!(sift_vtbl_core_host, 0, (SIFT_SB_MIN => usize) -> Handle).cast::<c_char>();
+        (*s).data = sift_pg_core::sys::runtime::arena::sift_alloc(SIFT_SB_MIN).cast::<c_char>();
         (*s).maxlen = SIFT_SB_MIN as c_int;
         (*s).len = 0;
         (*s).cursor = 0;
@@ -479,9 +450,9 @@ sift_pg_base::pg_plain_fns! {
         let mut p = ptr::null_mut();
         let _ = gran_try_eb(err, || {
             p = if zero {
-                vtbl_call!(sift_vtbl_core_host, 1, (n => usize) -> Handle)
+                sift_pg_core::sys::runtime::arena::sift_alloc0(n).cast()
             } else {
-                vtbl_call!(sift_vtbl_core_host, 0, (n => usize) -> Handle)
+                sift_pg_core::sys::runtime::arena::sift_alloc(n).cast()
             };
         });
         p
@@ -502,7 +473,7 @@ sift_pg_base::pg_plain_fns! {
         if st == SiftStatus::Ok { p } else { ptr::null_mut() }
     };
     pub sift_f2d_scope_free(ptr: Handle) -> () => {
-        if !ptr.is_null() { vtbl_call!(sift_vtbl_core_host, 43, (ptr => Handle)); }
+        if !ptr.is_null() { sift_pg_core::sys::runtime::arena::sift_free(ptr); }
     };
     pub sift_cm_gp_visit_read_ranges(rel: Handle, part: Handle, reqs: Handle, nreqs: u64, slices: Handle, dst_base: Handle, eb: *mut SiftErrBuf) -> SiftStatus => {
         #[cfg(feature = "testing")]
@@ -563,7 +534,7 @@ sift_pg_base::pg_plain_fns! {
                     SiftIoBufMetaC { req_idx: idx, blkno: (*reqs_p.add(idx as usize)).blkno }
                 };
                 (&raw mut holdoff).write_volatile((&raw const pg::InterruptHoldoffCount).read_volatile());
-                pg::LockBuffer(buf, pg::BufferLockMode(pg::BUFFER_LOCK_SHARE as c_int));
+                pg::LockBuffer(buf, pg::BufferLockMode::BUFFER_LOCK_SHARE);
                 (&raw mut locked_buf).write_volatile(buf);
                 let page = pg::BufferGetPage(buf).cast::<u8>();
                 sift_page_expect(rel.cast(), page.cast(), m.blkno, SIFT_PT_DATA, part_gen, part_id);
@@ -594,8 +565,8 @@ sift_pg_base::pg_plain_fns! {
         (*sc).arena = a.cast();
         (*sc).err = err.cast();
         (*sc).jmp = ptr::null_mut();
-        (*sc).prev = sift_scope;
-        sift_scope = sc;
+        (*sc).prev = sift_util_scope_get();
+        sift_util_scope_set(sc);
     };
     pub sift_r3_arena_fill_err(err: *mut CArenaErr, st: SiftStatus, eb: *const SiftErrBuf) -> () => {
         let err = &mut *err;
@@ -612,7 +583,7 @@ sift_pg_base::pg_plain_fns! {
         err.msg[n] = 0;
     };
     pub sift_r3_arena_leave(sc: *mut CArenaScope) -> () => {
-        sift_scope = (*sc.cast::<CSiftScope>()).prev;
+        sift_util_scope_set((*sc.cast::<CSiftScope>()).prev);
     };
     pub sift_r3_arena_scoped() -> bool => sift_gran_is_scoped();
     pub sift_r3_cfilt_shm_ensure() -> () => {
@@ -621,13 +592,13 @@ sift_pg_base::pg_plain_fns! {
     };
     pub sift_r3_cfilt_stat_add(_id: c_int, _delta: u64) -> () => {
         #[cfg(feature = "testing")]
-        vtbl_call!(sift_vtbl_f2_storage_host_pg_testing, 0, (_id => c_int, _delta => u64));
+        gp::sift_cfilt_stat_add(_id as u32, _delta);
     };
     #[cfg(feature = "testing")]
     pub sift_cm_filter_counts(p0: Handle, b0: bool) -> () => {
         let out = p0.cast::<u64>();
         sift_cfilt_shm_ensure();
-        vtbl_call!(sift_vtbl_f2_storage_host_pg_testing, 3, (out => *mut u64, b0 => bool));
+        gp::sift_cfilt_stat_read_local(out.cast::<[u64; CFSTAT_COUNT]>().as_mut(), b0);
         let shm = R3_CFILT_SHM.with(Cell::get);
         if !shm.is_null() {
             for i in 0..CFSTAT_COUNT {
@@ -707,20 +678,20 @@ sift_pg_base::pg_plain_fns! {
         ptr::null()
     };
     pub sift_f2d_gran_cc_min_max(cc: *const SiftCc, min_out: *mut i64, max_out: *mut i64) -> () => {
-        *min_out = vtbl_call!(sift_vtbl_runtime_host, 28, (cc => *const SiftCc) -> i64);
-        *max_out = vtbl_call!(sift_vtbl_runtime_host, 27, (cc => *const SiftCc) -> i64);
+        *min_out = gp::sift_cc_min(cc.as_ref());
+        *max_out = gp::sift_cc_max(cc.as_ref());
     };
     pub sift_f2d_gran_cfilt_blocks_skipped() -> () => {
         #[cfg(feature = "testing")]
-        vtbl_call!(sift_vtbl_f2_storage_host_pg_testing, 0, (4 => c_int, 1 => u64));
+        gp::sift_cfilt_stat_add(4, 1);
     };
     pub sift_f2d_gran_cfilt_framed_begin() -> () => {
         #[cfg(feature = "testing")]
-        vtbl_call!(sift_vtbl_f2_storage_host_pg_testing, 1, ());
+        gp::sift_cfilt_stat_framed_begin();
     };
     pub sift_f2d_gran_cfilt_framed_end() -> () => {
         #[cfg(feature = "testing")]
-        vtbl_call!(sift_vtbl_f2_storage_host_pg_testing, 2, ());
+        gp::sift_cfilt_stat_framed_end();
     };
     pub sift_f2d_gran_dict_stat_code_u32() -> () => {
         #[cfg(feature = "testing")]
@@ -793,14 +764,14 @@ sift_pg_base::pg_plain_fns! {
 
 gran_try_fns! {
     pub sift_cm_alloc_aligned(bytes: u64, align: u64, out: *mut Handle) =>
-        *out = vtbl_call!(sift_vtbl_core_host, 2, (bytes as usize => usize, align as usize => usize) -> Handle);
+        *out = sift_pg_core::sys::runtime::arena::sift_alloc_aligned(bytes as usize, align as usize).cast();
     pub sift_r3_cc_open_rows_try(blob: *const u8, len: usize, nrows: u32, out_cc: *mut *mut SiftCc) =>
-        *out_cc = vtbl_call!(sift_vtbl_runtime_host, 31, (ptr::null_mut() => Handle, blob => *const u8, len => usize, false => bool, nrows => u32) -> *mut SiftCc);
+        *out_cc = gp::sift_cc_open_rows(ptr::null_mut(), blob, len, false, nrows).cast();
     pub sift_r3_ctest_make_try(def: *const CR3ColDef, p: *const CColPred, out: *mut CCTest) =>
-        vtbl_call!(sift_vtbl_f1_host, 7, (def => *const CR3ColDef, ptr::null_mut() => Handle, p => *const CColPred, out => *mut CCTest));
+        gp::sift_ctest_make(def, p, out);
     pub sift_r3_ctype_is_c(collid: u32, out: *mut bool) => *out = sift_pg_sys::version::ctype_is_c(collid);
     pub sift_r3_f2_iin_dict_try(p: *const CColPred, n: u32, off: *const u32, bytes: *const u8, bits: *mut u64, maybe_bits: *mut u64) => {
-        let _ = vtbl_call!(sift_vtbl_f2_agg_host, 30, (p => *const CColPred, n => u32, off => *const u32, bytes => *const u8, bits => *mut u64, maybe_bits => *mut u64) -> u32);
+        let _ = gp::sift_f2_iin_dict(p, n, off, bytes, bits, maybe_bits);
     };
     pub sift_r3_fsst_put_table_try(s: *mut CStringInfoData, t: *const SiftFsst) => {
         let mut buf = [0u8; 4 + 255 + 255 * 8 + 8];
@@ -808,7 +779,7 @@ gran_try_fns! {
         sb_append(s, buf.as_ptr(), n as c_int);
     };
     pub sift_r3_gp_zstd_create_ddict_try(cx: *mut HostMemCtx, bytes: *const c_char, len: u64, out: *mut *mut ZstdDDict) =>
-        *out = vtbl_call!(sift_vtbl_colz, 1, (cx => *mut HostMemCtx, bytes => *const c_char, len as usize => usize) -> *mut ZstdDDict);
+        *out = sift_pg_base::colz::sift_colz_zstd_create_ddict(cx, bytes.cast(), len as usize).cast_mut();
     pub sift_r3_gpw_agg_totals_add_try(at: Handle, g: u32, cnt: c_int, nc: c_int, gcols: *const CColIn) =>
         sift_part_agg_totals_add_granule(at, g, cnt, nc, gcols);
     pub sift_r3_gpw_agg_totals_begin_try(nc: c_int, cols: *const CColIn, out: *mut Handle) =>
@@ -826,15 +797,15 @@ gran_try_fns! {
         let tcol = tcol0 - 1;
         let is_index = (*(*rel.cast::<pg::RelationData>()).rd_rel).relkind == b'i' as c_char;
         let is_usec = if is_index {
-            let f2 = vtbl_call!(sift_vtbl_f2_storage_storage_root_rel, 16, (rel => *mut HostRel) -> *const u8);
+            let f2 = gp::sift_f2_rel(rel);
             read_i64_ne(opt_slice(f2, 112), 104) == 1
         } else {
-            let st = vtbl_call!(sift_vtbl_f2_storage_host_pg, 119, (rel => *mut HostRel) -> *const u8);
+            let st = gp::sift_f2_store_open(rel);
             let schema = *st.add(136).cast::<*const u8>();
             let cols = *schema.add(16).cast::<*const u8>();
             *cols.add((tcol as usize) * 40 + 10) != SIFT_COLT_DATE
         };
-        *out = vtbl_call!(sift_vtbl_f2_storage_host, 2, (tcol as u16 => u16, is_usec => bool) -> Handle);
+        *out = gp::sift_daymask_begin(tcol as u16, is_usec);
     };
     pub sift_r3_gpw_derived_add_try(dl: Handle, g: c_int, gcols: *const CColIn, cnt: c_int, dicts: *const ConstHandle, gran_len: u64) =>
         sift_derived_list_add(dl, g, gcols, cnt, dicts, gran_len, ptr::null_mut());
@@ -847,17 +818,17 @@ gran_try_fns! {
     pub sift_r3_gpw_derived_finish_try(dl: Handle, ng: c_int, len_out: *mut u64, out: *mut Handle) =>
         *out = sift_derived_list_finish(dl, ng, ptr::null_mut(), len_out);
     pub sift_r3_gpw_key_marks_add_try(m: Handle, gcols: *const CColIn, cnt: c_int) =>
-        vtbl_call!(sift_vtbl_f2_storage_host_pg, 83, (m => Handle, gcols => *const CColIn, cnt => c_int));
+        gp::sift_f2_key_marks_add_granule(m, gcols, cnt);
     pub sift_r3_gpw_key_marks_begin_try(cols: *const CColIn, sc: *const u16, sf: *const u8, ns: c_int, rel: *mut HostRel, in_mem: bool, tcol0: c_int, out: *mut Handle) => {
-        let m = vtbl_call!(sift_vtbl_f2_storage_host_pg, 84, (cols => *const CColIn, sc => *const u16, sf => *const u8, ns => c_int) -> Handle);
+        let m = gp::sift_f2_key_marks_begin(cols, sc, sf, ns);
         if !m.is_null() && !rel.is_null() && !in_mem && u64::from(sift_meta_resolve_minor(rel)) >= SIFT_F2_FMT_2_4 {
-            vtbl_call!(sift_vtbl_f2_storage_host_pg, 86, (m => Handle, tcol0 as u16 => u16));
+            gp::sift_f2_key_marks_enable_subgran(m, tcol0 as u16);
         }
         *out = m;
     };
     pub sift_r3_gpw_key_marks_finish_try(m: Handle, cap_bytes: u64, ng: c_int, len_out: *mut u64, out: *mut Handle) => {
-        vtbl_call!(sift_vtbl_f2_storage_host_pg, 85, (m => Handle, cap_bytes => u64));
-        *out = vtbl_call!(sift_vtbl_f2_storage_host_pg, 87, (m => Handle, ng => c_int, len_out => *mut u64) -> Handle);
+        gp::sift_f2_key_marks_cap_subgran(m, cap_bytes);
+        *out = gp::sift_f2_key_marks_finish(m, ng, len_out);
     };
     pub sift_r3_gpw_kll_build_sec_try(cx: *mut HostMemCtx, rows: ConstHandle, seed: u64, aux: *mut CAuxBudget, secs: *mut CSecInput, nsec: *mut c_int) => {
         let r = rows.cast::<u8>();
@@ -911,7 +882,7 @@ gran_try_fns! {
         }
     };
     pub sift_r3_gpw_preagg_finish_try(pa: Handle, len_out: *mut u64, out: *mut Handle) =>
-        *out = vtbl_call!(sift_vtbl_f2_storage_host_pg, 201, (pa => Handle, len_out => *mut u64) -> Handle);
+        *out = gp::sift_preagg_v2_finish(pa, len_out);
     pub sift_r3_gpw_promo_infer_try(col: *const CColIn, nrows: c_int, dict: *const SiftDictEnc, out: *mut CColPromo, matched: *mut bool) =>
         *matched = sift_promo_infer(col, nrows, dict, out);
     pub sift_r3_gpw_promo_zone_try(promo: *const CColPromo, col: *const CColIn, cnt: c_int, z: *mut CZone) =>
@@ -921,28 +892,28 @@ gran_try_fns! {
     pub sift_r3_gpw_range_zone_types_try(rel: *mut HostRel, rows: ConstHandle, out: *mut *const u32) =>
         *out = sift_range_zone_types(rel, rows);
     pub sift_r3_gpw_skip_join_try(rel: *mut HostRel, src: *const Handle, n: c_int, aux: *mut CAuxBudget, out_buf: *mut CPartBuf, ok: *mut bool) =>
-        *ok = vtbl_call!(sift_vtbl_f2_storage_storage_root, 7, (rel => *mut HostRel, src => *const Handle, n => c_int, aux => *mut CAuxBudget, out_buf => *mut CPartBuf) -> bool);
+        *ok = gp::sift_skip_join(rel, src, n, aux, out_buf);
     pub sift_r3_gpw_vers_maybe_compact_try(allow: bool, vers: *mut CPartBuf, fmt21_flags: *mut u32) => {
-        let _ = vtbl_call!(sift_vtbl_f2_storage_host_pg, 71, (allow => bool, vers => *mut CPartBuf, fmt21_flags => *mut u32) -> bool);
+        let _ = gp::sift_vers_v2_maybe_compact(allow, vers, fmt21_flags);
     };
     pub sift_f2d_gran_cc_decode_try(cc: *const SiftCc, out: *mut i64) =>
-        vtbl_call!(sift_vtbl_runtime_host, 1, (cc => *const SiftCc, out => *mut i64));
+        gp::sift_cc_decode(cc, out);
     pub sift_f2d_gran_cc_decode_range_try(cc: *const SiftCc, from: u32, cnt: u32, out: *mut i64) =>
-        vtbl_call!(sift_vtbl_runtime_host, 11, (cc => *const SiftCc, from => u32, cnt => u32, out => *mut i64));
+        gp::sift_cc_decode_range(cc, from, cnt, out);
     pub sift_f2d_gran_cc_decode_sel_try(cc: *const SiftCc, idx: *const u32, m: u32, out: *mut i64) =>
-        vtbl_call!(sift_vtbl_runtime_host, 12, (cc => *const SiftCc, idx => *const u32, m => u32, out => *mut i64));
+        gp::sift_cc_decode_sel(cc, idx, m, out);
     pub sift_cm_gran_cc_decode_strs_dict(blob: *const u8, len: u64, cnt: i64, off: *mut *mut u32, bytes: *mut *mut c_char, ddict: *const ZstdDDict) =>
-        vtbl_call!(sift_vtbl_runtime_runtime, 0, (ptr::null_mut() => Handle, blob => *const u8, len as usize => usize, cnt as u32 => u32, cnt as u32 => u32, 0usize => usize, off => *mut *mut u32, bytes => *mut *mut c_char, ddict => *const ZstdDDict));
+        gp::sift_cc_decode_strs_dict(ptr::null_mut(), blob, len as usize, cnt as u32, cnt as u32, 0usize, off, bytes, ddict);
     pub sift_f2d_gran_cc_decode_strs_into_try(blob: *const u8, len: u32, cnt: c_int, off: *mut u32, dst: *mut c_char, cap: u64) =>
-        vtbl_call!(sift_vtbl_runtime_runtime, 1, (blob => *const u8, len as usize => usize, cnt as u32 => u32, off => *mut u32, dst => *mut c_char, cap as usize => usize));
+        gp::sift_cc_decode_strs_into(blob, len as usize, cnt as u32, off, dst, cap as usize);
     pub sift_f2d_gran_cc_decode_u32_try(cc: *const SiftCc, out: *mut u32) =>
-        vtbl_call!(sift_vtbl_runtime_host, 16, (cc => *const SiftCc, out => *mut u32));
+        gp::sift_cc_decode_u32(cc, out);
     pub sift_f2d_gran_cc_strs_bytes_try(blob: *const u8, len: u32, cnt: c_int, out_bytes: *mut u64) =>
-        *out_bytes = u64::from(vtbl_call!(sift_vtbl_runtime_runtime, 2, (blob => *const u8, len as usize => usize, cnt as u32 => u32) -> u32));
+        *out_bytes = u64::from(gp::sift_cc_strs_bytes(blob, len as usize, cnt as u32));
     pub sift_f2d_gran_chunk_put_tids_try(body: *mut CStringInfoData, tids: *const u64, n: c_int, ref_: *mut CChunkRef, opt: *const CChunkOpts) =>
-        vtbl_call!(sift_vtbl_f2_storage_storage_root, 3, (body => *mut CStringInfoData, tids => *const u64, n => c_int, ref_ => *mut CChunkRef, opt => *const CChunkOpts));
+        gp::sift_chunk_put_tids(body, tids, n, ref_, opt);
     pub sift_f2d_gran_chunk_tids_head_try(ck: *const CChunk, nrows: c_int, w: c_int, out: *mut u64) =>
-        vtbl_call!(sift_vtbl_f2_storage_storage_root, 4, (ck => *const CChunk, nrows => c_int, w => c_int, out => *mut u64));
+        gp::sift_chunk_tids_head(ck, nrows, w, out);
     pub sift_cm_gran_part_buf_pad8(p0: Handle) => {
         let b = p0.cast::<CPartBuf>();
         let pad = (8 - ((*b).len & 7)) & 7;
@@ -961,9 +932,9 @@ gran_try_fns! {
         }
     };
     pub sift_f2d_gran_prefix_get_head_try(b: *const c_char, end: *const c_char, px: *mut CPromoPrefix, consumed: *mut usize) =>
-        *consumed = vtbl_call!(sift_vtbl_f2_storage_storage_root, 5, (b => *const c_char, end => *const c_char, px => *mut CPromoPrefix) -> usize);
+        *consumed = gp::sift_prefix_get_head(b, end, px);
     pub sift_f2d_gran_prefix_put_head_try(s: *mut CStringInfoData, px: *const CPromoPrefix) =>
-        vtbl_call!(sift_vtbl_f2_storage_storage_root, 6, (s => *mut CStringInfoData, px => *const CPromoPrefix));
+        gp::sift_prefix_put_head(s, px);
     pub sift_f2d_gran_sb_append(s: *mut CStringInfoData, data: *const u8, len: usize) => sb_append(s, data, len as c_int);
     pub sift_f2d_gran_sb_init(s: *mut CStringInfoData) => sb_init(s);
     pub sift_f2d_gran_sb_pad8(s: *mut CStringInfoData) => {
@@ -980,7 +951,7 @@ gran_try_fns! {
         *(*s).data.add((*s).len as usize) = 0;
     };
     pub sift_r3_granule_part_dict_try(v: *const CGranuleView, col: c_int, kind: c_int, out_pd: *mut *const CGranulePartDict) =>
-        *out_pd = vtbl_call!(sift_vtbl_f2_storage_host_pg, 154, (v => *const CGranuleView, col => c_int, kind => c_int) -> *const CGranulePartDict);
+        *out_pd = gp::sift_granule_part_dict(v, col, kind);
     pub sift_cm_part_buf_append(p0: Handle, p1: Handle, len: u64) => {
         if len != 0 {
             let b = p0.cast::<CPartBuf>();
@@ -994,11 +965,11 @@ gran_try_fns! {
         sb_append(s, &raw const b, 1);
     };
     pub sift_r3_gpw_tid_hash_add_try(b: *mut CTidHashBuild, tids: *const u64, nrows: u16) =>
-        vtbl_call!(sift_vtbl_f2_storage_host_pg, 262, (b => *mut CTidHashBuild, tids => *const u64, u32::from(nrows) => u32));
+        gp::sift_tid_hash_build_add(b, tids, u32::from(nrows));
     pub sift_r3_gpw_tid_hash_begin_try(b: *mut CTidHashBuild, nrows: u64, ng: u32, len_out: *mut u64) =>
-        vtbl_call!(sift_vtbl_f2_storage_host_pg, 263, (b => *mut CTidHashBuild, nrows => u64, ng => u32, len_out => *mut u64));
+        gp::sift_tid_hash_build_begin(b, nrows, ng, len_out);
     pub sift_r3_gpw_tid_hash_build_try(rows: ConstHandle, level: u16, gstart: *const c_int, ng: c_int, has_rpack: bool, len_out: *mut u64, out: *mut *mut c_char) =>
-        *out = vtbl_call!(sift_vtbl_f2_storage_host_pg, 261, (rows => ConstHandle, level => u16, gstart => *const c_int, ng => c_int, has_rpack => bool, len_out => *mut u64) -> *mut c_char);
+        *out = gp::sift_tid_hash_build(rows, level, gstart, ng, has_rpack, len_out);
     pub sift_r3_gpw_tid_hash_end_try(b: *mut CTidHashBuild, dir: *const CGranuleDesc, ng: u32, out: *mut *mut c_char) =>
-        *out = vtbl_call!(sift_vtbl_f2_storage_host_pg, 264, (b => *mut CTidHashBuild, dir => *const CGranuleDesc, ng => u32) -> *mut c_char);
+        *out = gp::sift_tid_hash_build_end(b, dir, ng);
 }
