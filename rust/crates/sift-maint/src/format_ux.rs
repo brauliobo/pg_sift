@@ -143,19 +143,30 @@ fn write_bytes_transition(w: &mut impl Write, before: u64, after: u64) {
     write_bytes(w, after);
 }
 
-pub fn format_build_line(op: &UxOpView<'_>, quiet: bool) -> String {
+fn format_upgrade_summary(op: &UxOpView<'_>, fb: &str, with_details: bool, quiet: bool) -> String {
     let mut w = String::new();
-    let _ = write!(w, "{} \"{}\": ", op.am, op.name);
-    if let Some(fb) = op.format_before {
-        let _ = write!(w, "upgraded Format {fb} -> {} (", op.format_after);
-        write_count(&mut w, op.rows);
-        let _ = write!(w, " {}, ", op.noun);
-        write_bytes_transition(&mut w, op.bytes_before, op.bytes);
-        let _ = w.write_char(')');
-        put_took(&mut w, op.elapsed_us, quiet);
-        return w;
+    let _ = write!(w, "{} \"{}\": upgraded Format {fb} -> {} (", op.am, op.name, op.format_after);
+    write_count(&mut w, op.rows);
+    let _ = write!(w, " {}", op.noun);
+    if with_details && op.parts_after > 0 {
+        let _ = write!(w, ", {} parts", op.parts_after);
     }
-    let _ = w.write_str("built ");
+    let _ = w.write_str(", ");
+    write_bytes_transition(&mut w, op.bytes_before, op.bytes);
+    if with_details && op.bytes > 0 && op.bytes_before > op.bytes {
+        let _ = write!(w, ", {:.1}x smaller", (op.bytes_before as f64) / (op.bytes as f64));
+    }
+    let _ = w.write_char(')');
+    put_took(&mut w, op.elapsed_us, quiet);
+    w
+}
+
+pub fn format_build_line(op: &UxOpView<'_>, quiet: bool) -> String {
+    if let Some(fb) = op.format_before {
+        return format_upgrade_summary(op, fb, false, quiet);
+    }
+    let mut w = String::new();
+    let _ = write!(w, "{} \"{}\": built ", op.am, op.name);
     write_count(&mut w, op.rows);
     let _ = write!(w, " {}", op.noun);
     put_took(&mut w, op.elapsed_us, quiet);
@@ -207,22 +218,7 @@ pub fn format_maintain_line(op: &UxOpView<'_>, quiet: bool) -> String {
 }
 
 pub fn format_upgrade_line(op: &UxOpView<'_>, quiet: bool) -> String {
-    let mut w = String::new();
-    let fb = op.format_before.unwrap_or("");
-    let _ = write!(w, "{} \"{}\": upgraded Format {fb} -> {} (", op.am, op.name, op.format_after);
-    write_count(&mut w, op.rows);
-    let _ = write!(w, " {}", op.noun);
-    if op.parts_after > 0 {
-        let _ = write!(w, ", {} parts", op.parts_after);
-    }
-    let _ = w.write_str(", ");
-    write_bytes_transition(&mut w, op.bytes_before, op.bytes);
-    if op.bytes > 0 && op.bytes_before > op.bytes {
-        let _ = write!(w, ", {:.1}x smaller", (op.bytes_before as f64) / (op.bytes as f64));
-    }
-    let _ = w.write_char(')');
-    put_took(&mut w, op.elapsed_us, quiet);
-    w
+    format_upgrade_summary(op, op.format_before.unwrap_or(""), true, quiet)
 }
 
 pub fn format_check_line(op: &UxOpView<'_>, quiet: bool) -> String {

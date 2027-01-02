@@ -201,6 +201,15 @@ pub fn unpack_grp_keys(
     nl
 }
 
+#[inline]
+fn unpack_i64_sum(row_sums: &[u64], m: &mut usize, a: &mut UnpackedAcc) {
+    let v0 = row_sums[*m];
+    a.v0 = v0;
+    a.v1 = if (v0 as i64) < 0 { -1 } else { 0 };
+    a.n = row_sums[*m + 1] as i64;
+    *m += 2;
+}
+
 /// Unpacks aggregate accumulators for `grp_emit`.
 pub fn unpack_grp_accs(
     agg_kinds: &[u32],
@@ -232,11 +241,7 @@ pub fn unpack_grp_accs(
                 a.n = row_sums[m + 2] as i64;
                 m += 3;
             } else {
-                let v0 = row_sums[m];
-                a.v0 = v0;
-                a.v1 = if (v0 as i64) < 0 { -1 } else { 0 };
-                a.n = row_sums[m + 1] as i64;
-                m += 2;
+                unpack_i64_sum(row_sums, &mut m, &mut a);
             }
         } else {
             a.n = i64::from(row_sums[m] != 0);
@@ -304,11 +309,7 @@ pub fn unpack_dist_accs(
             a.n = row_sums[m] as i64;
             m += 1;
         } else if kind == SAGG_SUM || kind == SAGG_AVG {
-            let v0 = row_sums[m];
-            a.v0 = v0;
-            a.v1 = if (v0 as i64) < 0 { -1 } else { 0 };
-            a.n = row_sums[m + 1] as i64;
-            m += 2;
+            unpack_i64_sum(row_sums, &mut m, &mut a);
         }
         out[j] = a;
     }

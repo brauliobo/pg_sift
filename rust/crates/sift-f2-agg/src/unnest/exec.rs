@@ -289,6 +289,19 @@ pub fn or_jnull_chunk(kinds: &[i64], kvalid: Option<&[u64]>, bits: &mut [u64]) {
     }
 }
 
+#[inline]
+fn for_each_parent_span(offsets: &[u32], base: u32, w: usize, mut bits: u64, mut f: impl FnMut(usize, usize, usize)) {
+    while bits != 0 {
+        let bit = bits.trailing_zeros() as usize;
+        bits &= bits - 1;
+        let r = w * 64 + bit;
+        let (lo, hi) = ((offsets[r] - base) as usize, (offsets[r + 1] - base) as usize);
+        if lo < hi {
+            f(bit, lo, hi);
+        }
+    }
+}
+
 /// Evaluates `sift_unnest_any` over 64-aligned `offsets[0..=n_parents]` (relative to `base`)
 /// and element bitmap `keep`, writing `yes` and `known` parent bitmasks.
 pub fn unnest_any_parents_based(
@@ -301,27 +314,16 @@ pub fn unnest_any_parents_based(
     yes: &mut [u64; VEC_WORDS],
     known: &mut [u64; VEC_WORDS],
 ) {
-    let pwords = n_parents.div_ceil(64);
-    for w in 0..pwords {
+    yes.fill(0);
+    known.fill(0);
+    for w in 0..n_parents.div_ceil(64) {
         let active = pmask[w] & doc_valid.map_or(!0u64, |dv| dv[w]);
         known[w] = active;
-        let mut yw = 0u64;
-        let mut bits = active;
-        while bits != 0 {
-            let bit = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let r = w * 64 + bit;
-            let lo = (offsets[r] - base) as usize;
-            let hi = (offsets[r + 1] - base) as usize;
-            if lo < hi && range_has_any_bit(keep, lo, hi) {
-                yw |= 1u64 << bit;
+        for_each_parent_span(offsets, base, w, active, |bit, lo, hi| {
+            if range_has_any_bit(keep, lo, hi) {
+                yes[w] |= 1u64 << bit;
             }
-        }
-        yes[w] = yw;
-    }
-    for w in pwords..VEC_WORDS {
-        yes[w] = 0;
-        known[w] = 0;
+        });
     }
 }
 
@@ -341,37 +343,22 @@ pub fn unnest_any_parents_pair_based(
     known_a: &mut [u64; VEC_WORDS],
     known_b: &mut [u64; VEC_WORDS],
 ) {
-    let pwords = n_parents.div_ceil(64);
-    for w in 0..pwords {
+    yes_a.fill(0);
+    yes_b.fill(0);
+    known_a.fill(0);
+    known_b.fill(0);
+    for w in 0..n_parents.div_ceil(64) {
         let active = pmask[w] & doc_valid.map_or(!0u64, |dv| dv[w]);
         known_a[w] = active;
         known_b[w] = active;
-        let mut ya = 0u64;
-        let mut yb = 0u64;
-        let mut bits = active;
-        while bits != 0 {
-            let bit = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let r = w * 64 + bit;
-            let lo = (offsets[r] - base) as usize;
-            let hi = (offsets[r + 1] - base) as usize;
-            if lo < hi {
-                if range_has_any_bit(keep_a, lo, hi) {
-                    ya |= 1u64 << bit;
-                }
-                if range_has_any_bit(keep_b, lo, hi) {
-                    yb |= 1u64 << bit;
-                }
+        for_each_parent_span(offsets, base, w, active, |bit, lo, hi| {
+            if range_has_any_bit(keep_a, lo, hi) {
+                yes_a[w] |= 1u64 << bit;
             }
-        }
-        yes_a[w] = ya;
-        yes_b[w] = yb;
-    }
-    for w in pwords..VEC_WORDS {
-        yes_a[w] = 0;
-        yes_b[w] = 0;
-        known_a[w] = 0;
-        known_b[w] = 0;
+            if range_has_any_bit(keep_b, lo, hi) {
+                yes_b[w] |= 1u64 << bit;
+            }
+        });
     }
 }
 
