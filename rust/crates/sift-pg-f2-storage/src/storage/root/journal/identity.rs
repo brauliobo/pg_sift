@@ -1,7 +1,6 @@
 use super::prims::{
     CJournalIdentity, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE, SIFT_JID_NOT_INTEGER, SIFT_JID_OK,
-    jrnl_col_rel_get, jrnl_visit, rel_or_att_name, sift_f2s3_jrnl_peek_pages_try,
-    sift_f2s3_jrnl_sole_unique_cands_try,
+    jrnl_col_rel_get, jrnl_visit, rel_or_att_name, sift_f2s3_jrnl_peek_pages_try, sift_f2s3_jrnl_sole_unique_cands_try,
 };
 use crate::f2::storage::common::{pg_rs_call_out, unsupported_err};
 use crate::guard::run_ffi;
@@ -57,12 +56,7 @@ pub fn resolve_identity(
     let named = select_named_att(bound_att, explicit_att, referenced_key);
     if named != 0 {
         if named_att_conflicts(named, explicit_att, referenced_key) {
-            return Ok(CJournalIdentity {
-                status: SIFT_JID_CONFLICT,
-                attnum: 0,
-                unique_oid: 0,
-                bound_attnum: named,
-            });
+            return Ok(CJournalIdentity { status: SIFT_JID_CONFLICT, attnum: 0, unique_oid: 0, bound_attnum: named });
         }
         let (status, uoid) = check_eligible_att(heap, named, explicit_att == 0)?;
         return Ok(CJournalIdentity {
@@ -81,12 +75,7 @@ pub fn resolve_identity(
         let (pst, _) = check_eligible_att(heap, pk_att, true)?;
         pk_status = pst;
         if pk_status == SIFT_JID_OK {
-            return Ok(CJournalIdentity {
-                status: SIFT_JID_OK,
-                attnum: pk_att,
-                unique_oid: pk_oid,
-                bound_attnum: 0,
-            });
+            return Ok(CJournalIdentity { status: SIFT_JID_OK, attnum: pk_att, unique_oid: pk_oid, bound_attnum: 0 });
         }
     }
     let (st_enum, att, uoid) = resolve_sole_unique(&sift_f2s3_jrnl_sole_unique_cands_try(heap)?);

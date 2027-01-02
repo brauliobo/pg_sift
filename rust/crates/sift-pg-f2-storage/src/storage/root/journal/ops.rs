@@ -12,7 +12,7 @@ use sift_f2_wire::key_journal::{Edit, write};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(super) fn journal_on_impl(index: &HostRel) -> Result<bool, SiftError> {
-    let meta = jrnl_rel_meta(None, Some(index), false)?;
+    let meta = jrnl_index_meta(index, false)?;
     if !meta.track_on {
         return Ok(false);
     }
@@ -44,7 +44,7 @@ fn journal_for(
         return Ok((JOURNAL_SNAPSHOT, None, sinfo.xmin, xinfo.next_xid));
     }
     flush_held_impl()?;
-    let rmeta = jrnl_rel_meta(Some(heap), Some(index), false)?;
+    let rmeta = jrnl_pair_meta(heap, index)?;
     if !rmeta.track_on {
         return Ok((SIFT_CONN_NO_JOURNAL, None, sinfo.xmin, xinfo.next_xid));
     }
@@ -112,7 +112,8 @@ pub(super) fn unaffected_impl(
     let mut j = PgJournal::new(index, &h);
     let mut totals = Totals::default();
     let ok = read::unaffected(&mut j, h.lineage, from, attrs, &mut totals)?;
-    if ok && totals.exact
+    if ok
+        && totals.exact
         && let Some(token) = pub_token
     {
         token.publish(&totals.cache);
@@ -327,7 +328,8 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_unchanged(
                 let mut j = PgJournal::new(index, &h);
                 let mut totals = Totals::default();
                 let ok = read::unchanged(&mut j, h.lineage, from, &mut totals)?;
-                if ok && totals.exact
+                if ok
+                    && totals.exact
                     && let Some(token) = pub_token
                 {
                     token.publish(&totals.cache);
@@ -362,7 +364,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_state(index: *mut HostRel, lineage: 
 }
 /* ---- Create / enable / trim / check ---- */
 fn check_key_and_bind(heap: &HostRel, index: &HostRel, referenced_key: i16) -> Result<i16, SiftError> {
-    let meta = jrnl_rel_meta(None, Some(index), false)?;
+    let meta = jrnl_index_meta(index, false)?;
     if !meta.track_on {
         let name = rel_or_att_name(index, 0)?;
         return Err(unsupported_err(
@@ -380,7 +382,7 @@ pub(crate) fn make_journal_impl(
 ) -> Result<u64, SiftError> {
     let key_att = check_key_and_bind(heap, index, referenced_key)?;
     let existing = read_header(index)?;
-    let meta = jrnl_rel_meta(None, Some(index), true)?;
+    let meta = jrnl_index_meta(index, true)?;
     let xinfo = jrnl_xid_info(false, drained, drained)?;
     let lineage = jrnl_strong_rand_u64()?;
     let (trackable, ok, mut witness) = track_state(heap, index, key_att)?;
@@ -420,7 +422,7 @@ pub(crate) fn make_journal_impl(
     Ok(h.lineage)
 }
 pub(crate) fn journal_ready_inner(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
-    let meta = jrnl_rel_meta(None, Some(index), false)?;
+    let meta = jrnl_index_meta(index, false)?;
     if !meta.track_on {
         return Ok(false);
     }
@@ -431,7 +433,7 @@ pub(crate) fn journal_ready_inner(heap: &HostRel, index: &HostRel) -> Result<boo
 }
 pub(crate) fn journal_enable_inner(heap: &HostRel, index: &HostRel, referenced_key: i16) -> Result<(), SiftError> {
     let _ = check_key_and_bind(heap, index, referenced_key)?;
-    let meta = jrnl_rel_meta(None, Some(index), false)?;
+    let meta = jrnl_index_meta(index, false)?;
     if meta.track_on
         && let Some(h) = read_header(index)?
         && triggers_match(heap, index, &h)?

@@ -432,13 +432,7 @@ impl Drop for HeapVisibilityProbe<'_> {
         self.finish();
     }
 }
-pub fn sift_heap_probe_ended(
-    heap: &HostRel,
-    tid: u64,
-    xmin: &mut u32,
-    cmin: &mut u32,
-    del: &mut PendDelRecC,
-) -> bool {
+pub fn sift_heap_probe_ended(heap: &HostRel, tid: u64, xmin: &mut u32, cmin: &mut u32, del: &mut PendDelRecC) -> bool {
     unsafe {
         pg_rs_call_out(heap.as_ptr(), false, |out, eb| {
             sift_f2s3_hp_ended_try(heap.as_ptr(), tid, xmin, cmin, del, out, eb)

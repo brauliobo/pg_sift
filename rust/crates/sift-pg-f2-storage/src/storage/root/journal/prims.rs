@@ -92,21 +92,40 @@ pub(crate) fn jrnl_xid_info(need_cur: bool, need_top: bool, need_latest: bool) -
     Ok(info)
 }
 #[inline]
-pub(crate) fn jrnl_rel_meta(
-    heap: Option<&HostRel>,
-    index: Option<&HostRel>,
-    need_minor: bool,
-) -> Result<CJrnlRelMeta, SiftError> {
+pub(crate) fn jrnl_heap_meta(heap: &HostRel) -> Result<CJrnlRelMeta, SiftError> {
     let mut meta = CJrnlRelMeta::default();
-    let hp = heap.map_or(core::ptr::null_mut(), HostRel::as_ptr);
-    let ip = index.map_or(core::ptr::null_mut(), HostRel::as_ptr);
-    unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(hp, ip, need_minor, &mut meta)) }?;
+    unsafe {
+        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap.as_ptr(), core::ptr::null_mut(), false, &mut meta))
+    }?;
+    Ok(meta)
+}
+#[inline]
+pub(crate) fn jrnl_index_meta(index: &HostRel, need_minor: bool) -> Result<CJrnlRelMeta, SiftError> {
+    let mut meta = CJrnlRelMeta::default();
+    unsafe {
+        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(
+            core::ptr::null_mut(),
+            index.as_ptr(),
+            need_minor,
+            &mut meta
+        ))
+    }?;
+    Ok(meta)
+}
+#[inline]
+pub(crate) fn jrnl_pair_meta(heap: &HostRel, index: &HostRel) -> Result<CJrnlRelMeta, SiftError> {
+    let mut meta = CJrnlRelMeta::default();
+    unsafe {
+        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap.as_ptr(), index.as_ptr(), false, &mut meta))
+    }?;
     Ok(meta)
 }
 #[inline]
 pub(crate) fn jrnl_col_rel_get(index: &HostRel, built_only: bool) -> Result<(bool, CJrnlColRelCache), SiftError> {
     let (mut has, mut rc) = (false, CJrnlColRelCache::default());
-    unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index.as_ptr(), built_only, &mut has, &mut rc)) }?;
+    unsafe {
+        sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index.as_ptr(), built_only, &mut has, &mut rc))
+    }?;
     Ok((has, rc))
 }
 #[inline]
@@ -191,11 +210,7 @@ pub(crate) fn jrnl_send_inval(index: &HostRel, shared: bool) -> Result<(), SiftE
     unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_send_inval_try(index.as_ptr(), shared)) }
 }
 #[inline]
-pub(crate) fn jrnl_changed_attrs(
-    heap: &HostRel,
-    old: &HeapTupleData,
-    repl: &HeapTupleData,
-) -> Result<u64, SiftError> {
+pub(crate) fn jrnl_changed_attrs(heap: &HostRel, old: &HeapTupleData, repl: &HeapTupleData) -> Result<u64, SiftError> {
     let (mut old_head, mut new_head) = (*old, *repl);
     let mut attrs = u64::MAX;
     unsafe {
@@ -448,10 +463,7 @@ sift_pg_base::pg_status! {
     pub fn sift_f2s3_jrnl_strong_rand_u64_try(out: *mut u64);
 }
 #[inline]
-pub fn sift_f2s3_jrnl_snap_info_try(
-    snap: &sift_abi::HostSnap,
-    baseline_xid: u32,
-) -> Result<CJrnlSnapInfo, SiftError> {
+pub fn sift_f2s3_jrnl_snap_info_try(snap: &sift_abi::HostSnap, baseline_xid: u32) -> Result<CJrnlSnapInfo, SiftError> {
     let layout = sift_pg_base::sys::pg_layout();
     unsafe {
         sift_pg_base::pg::pg_try_call(|| CJrnlSnapInfo {

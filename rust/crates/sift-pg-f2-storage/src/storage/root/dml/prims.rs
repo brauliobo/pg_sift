@@ -11,10 +11,7 @@ use sift_host::SiftError;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use sift_abi::handles::SiftVmDirtySet;
 use sift_pg_sys::pg::{IndexBulkDeleteResult, IndexVacuumInfo, Tuplesortstate};
-pub(super) fn sift_f2s3_hp_vm_contains(
-    ds: &crate::f2::storage::compact::vacuum_vm::CVmDirtySet,
-    blk: u32,
-) -> bool {
+pub(super) fn sift_f2s3_hp_vm_contains(ds: &crate::f2::storage::compact::vacuum_vm::CVmDirtySet, blk: u32) -> bool {
     unsafe {
         ds.all_dirty || blk >= ds.nheap_blocks || (*ds.blocks.add((blk / 64) as usize) & (1u64 << (blk % 64))) != 0
     }

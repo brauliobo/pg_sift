@@ -7,8 +7,8 @@ use super::prims::{
     CConnKeys, CConnStamp, CJournalDirty, SIFT_CONN_OK, SIFT_JID_OK, SIFT_KJ_ACT_DELETE, SIFT_KJ_ACT_INSERT,
     SIFT_KJ_ACT_UPDATE, SIFT_KJ_ADD, SIFT_KJ_CHG, SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING, SIFT_KJ_DOM_UNKEYED,
     SIFT_KJ_FL_AFTER, SIFT_KJ_FL_BEFORE, SIFT_KJ_FL_COMPLETE, SIFT_KJ_INS, SIFT_KJ_MAP, SIFT_KJ_MAP_COV,
-    SIFT_KJ_MULTI_SPEC, journal_attr_bit, jrnl_changed_attrs, jrnl_memo_begin, jrnl_memo_valid, jrnl_rel_meta,
-    jrnl_visit, sift_f2s3_jrnl_discover_specs_try,
+    SIFT_KJ_MULTI_SPEC, journal_attr_bit, jrnl_changed_attrs, jrnl_heap_meta, jrnl_index_meta, jrnl_memo_begin,
+    jrnl_memo_valid, jrnl_visit, sift_f2s3_jrnl_discover_specs_try,
 };
 use super::{hold_edit_impl, journal_on_impl, unaffected_impl, walk_edits_rust};
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
@@ -35,7 +35,7 @@ fn tuple_map_hash(heap: &HostRel, tup: &HeapTupleData, spec: &JournalMapSpec) ->
 fn map_specs(heap: &HostRel, index_oid: u32) -> Result<MapSpecSet, SiftError> {
     jrnl_visit(17, 1);
     let gen_val = jrnl_memo_begin(true)?;
-    let meta = jrnl_rel_meta(Some(heap), None, false)?;
+    let meta = jrnl_heap_meta(heap)?;
     let heap_oid = meta.relid;
     if let Some(set) = MAP_SPEC_MEMO.with(|m| m.borrow().get(heap_oid, index_oid, gen_val)) {
         return Ok(set);
@@ -169,7 +169,7 @@ fn journal_added_inner(
     if !journal_on_impl(index)? {
         return Ok(());
     }
-    let meta = jrnl_rel_meta(None, Some(index), false)?;
+    let meta = jrnl_index_meta(index, false)?;
     let index_oid = meta.relid;
     let id = resolve_identity(heap, index, 0, true)?;
     let key_att = if id.status == SIFT_JID_OK { id.attnum } else { 0 };
@@ -196,18 +196,7 @@ fn journal_added_inner(
                     fetched = true;
                 }
                 if !fetch_ok {
-                    hold_edit_impl(
-                        index_oid,
-                        0,
-                        SIFT_KJ_ACT_INSERT,
-                        SIFT_KJ_DOM_MAPPING,
-                        0,
-                        0,
-                        0,
-                        0,
-                        tid,
-                        u64::MAX,
-                    )?;
+                    hold_edit_impl(index_oid, 0, SIFT_KJ_ACT_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, tid, u64::MAX)?;
                     all_ok = false;
                     break;
                 }

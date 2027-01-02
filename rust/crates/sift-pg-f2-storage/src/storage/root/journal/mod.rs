@@ -5,8 +5,8 @@ pub mod ops;
 pub mod prims;
 use self::identity::resolve_identity;
 use self::prims::{
-    SIFT_JID_OK, SIFT_KJ_HDR_EMPTY, SIFT_KJ_SLOTS, age_horizon_from, jrnl_col_rel_get, jrnl_hear_deaf,
-    jrnl_hear_witnesses, jrnl_memo_begin, jrnl_memo_valid, jrnl_rel_meta, jrnl_reset_hint, jrnl_set_full_mask,
+    SIFT_JID_OK, SIFT_KJ_HDR_EMPTY, SIFT_KJ_SLOTS, age_horizon_from, jrnl_col_rel_get, jrnl_heap_meta, jrnl_hear_deaf,
+    jrnl_hear_witnesses, jrnl_index_meta, jrnl_memo_begin, jrnl_memo_valid, jrnl_reset_hint, jrnl_set_full_mask,
     jrnl_visit, jrnl_xact_hook, jrnl_xid_info, kj_hdr_key_att, lock_journal_page, sift_f2s3_jrnl_raise_trim_try,
     sift_f2s3_jrnl_test_add, store_slot_page, with_journal_index, xid_is_normal, xid_precedes,
 };
@@ -150,8 +150,8 @@ pub(crate) fn track_state(
     key_att: i16,
 ) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
     let gen_val = jrnl_memo_begin(false)?;
-    let hm = jrnl_rel_meta(Some(heap), None, false)?;
-    let im = jrnl_rel_meta(None, Some(index), false)?;
+    let hm = jrnl_heap_meta(heap)?;
+    let im = jrnl_index_meta(index, false)?;
     let cached = TRACK_MEMO.with(|cell| {
         let (arr, _) = *cell.borrow();
         arr.iter()
@@ -234,7 +234,7 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
             for grp in recs.chunk_by(|a, b| a.index == b.index) {
                 let idx_oid = grp[0].index;
                 if !with_journal_index(idx_oid, |rel| {
-                    let meta = jrnl_rel_meta(None, Some(rel), false)?;
+                    let meta = jrnl_index_meta(rel, false)?;
                     if meta.skip_write {
                         flushed += grp.len() as i32;
                         return Ok(());

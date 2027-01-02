@@ -258,7 +258,8 @@ pub(super) fn trk_inline_seal(
     witness: CTrackWitness,
     track_xid: u32,
 ) -> Result<bool, SiftError> {
-    let removable = host_out(false, |output, eb| unsafe { leaf::f2r_removable(heap.as_ptr(), witness.xmin, output, eb) })?;
+    let removable =
+        host_out(false, |output, eb| unsafe { leaf::f2r_removable(heap.as_ptr(), witness.xmin, output, eb) })?;
     Ok(removable && unsafe { meta_edit_inner(index, MetaEdit::TryHeard { witness: witness.id, xid: track_xid }) }?)
 }
 

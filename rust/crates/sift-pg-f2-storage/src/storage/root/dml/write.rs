@@ -138,7 +138,9 @@ fn try_settled_manifest_impl(
         }
     }
     let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe { sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel.as_ptr(), ptr::null(), ptr::null(), &mut mr)) }?;
+    unsafe {
+        sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel.as_ptr(), ptr::null(), ptr::null(), &mut mr))
+    }?;
     let mut guard = EntriesGuard(mr.entries);
     let validating = WRITE_ST.with(|c| c.borrow().cic_scope_validating);
     let mut defer_slabs = false;

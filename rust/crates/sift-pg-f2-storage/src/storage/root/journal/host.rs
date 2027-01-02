@@ -293,10 +293,7 @@ pub fn sift_f2s3_jrnl_check_drop_nn_try(heap_oid: u32, att: i16, err: &mut SiftE
     }
 }
 
-pub fn sift_f2s3_jrnl_discover_specs_try(
-    heap: &HostRel,
-    index_oid: u32,
-) -> Result<MapSpecSet, sift_host::SiftError> {
+pub fn sift_f2s3_jrnl_discover_specs_try(heap: &HostRel, index_oid: u32) -> Result<MapSpecSet, sift_host::SiftError> {
     let mut set = MapSpecSet { specs: [JournalMapSpec::default(); MAP_SPECS_MAX], n: 0, overflow: false };
     let mut n = 0;
     for e in collect_depend_edges(index_oid, true, 0)? {
@@ -371,15 +368,8 @@ pub(super) fn jrnl_ended_keys(
     let (mut old_head, mut new_head) = (*old, replacement.copied());
     let old_arg = &raw mut old_head;
     let new_arg = new_head.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
-    let mut out = EndedKeys {
-        old_null: false,
-        old_ok: false,
-        old_k: 1,
-        new_null: false,
-        new_ok: false,
-        new_k: 0,
-        tid: 0,
-    };
+    let mut out =
+        EndedKeys { old_null: false, old_ok: false, old_k: 1, new_null: false, new_ok: false, new_k: 0, tid: 0 };
     unsafe {
         sift_pg_base::host_result!(sift_f2s3_jrnl_ended_keys_try(
             heap.as_ptr(),
