@@ -1,6 +1,9 @@
 //! Safe Rust driver for CTE materialization and competing-index policy (`src/agg/plan/cte_policy.c`).
 
+use sift_abi::hash::FxBuildHasher;
 use std::collections::{HashMap, HashSet};
+type FxMap<K, V> = HashMap<K, V, FxBuildHasher>;
+type FxSet<K> = HashSet<K, FxBuildHasher>;
 
 use crate::pg_ast::{
     CTE_MAX_COPIES, PG_CTE_MAT_DEFAULT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
@@ -52,9 +55,9 @@ impl DimCteUse {
 
 struct DimCteWalk<'a, N> {
     target: N,
-    target_relids: &'a HashSet<u32>,
+    target_relids: &'a FxSet<u32>,
     stack: Vec<N>,
-    seen: HashMap<N, DimCteUse>,
+    seen: FxMap<N, DimCteUse>,
 }
 
 fn dim_cte_query_use<H: CtePolicyHost>(
@@ -163,7 +166,7 @@ pub fn run_keep_shared_non_scope_dim<H: CtePolicyHost>(
     {
         return Ok(false);
     }
-    let mut relids = HashSet::new();
+    let mut relids: FxSet<u32> = HashSet::default();
     let mut nrels = 0usize;
     for rte in h.cells(bqi.rtable).flatten() {
         let ri = h.rte_info(rte);
@@ -177,7 +180,7 @@ pub fn run_keep_shared_non_scope_dim<H: CtePolicyHost>(
     if nrels < 2 {
         return Ok(false);
     }
-    let mut walk = DimCteWalk { target: cte, target_relids: &relids, stack: Vec::new(), seen: HashMap::new() };
+    let mut walk = DimCteWalk { target: cte, target_relids: &relids, stack: Vec::new(), seen: HashMap::default() };
     let u = dim_cte_query_use(h, top, &mut walk)?;
     Ok(u.keep_shared())
 }
@@ -187,7 +190,7 @@ fn collect_fact_qual_vars<H: CtePolicyHost>(
     expr: Option<H::Node>,
     fact_oid: u32,
     queries: &[H::Node],
-    attnos: &mut HashSet<i16>,
+    attnos: &mut FxSet<i16>,
 ) -> Result<(), H::Error> {
     let Some(expr) = expr else { return Ok(()) };
     for v in h.collect_expr_vars(expr)? {
@@ -210,7 +213,7 @@ fn walk_fact_jointree<H: CtePolicyHost>(
     node: Option<H::Node>,
     fact_oid: u32,
     queries: &mut Vec<H::Node>,
-    attnos: &mut HashSet<i16>,
+    attnos: &mut FxSet<i16>,
 ) -> Result<(), H::Error> {
     let Some(node) = node else { return Ok(()) };
     h.check_stack_and_int()?;
@@ -235,7 +238,7 @@ fn walk_fact_quals_query<H: CtePolicyHost>(
     q: H::Node,
     fact_oid: u32,
     queries: &mut Vec<H::Node>,
-    attnos: &mut HashSet<i16>,
+    attnos: &mut FxSet<i16>,
 ) -> Result<(), H::Error> {
     h.check_stack_and_int()?;
     let qi = h.query_info(q);
@@ -267,7 +270,7 @@ pub fn run_fact_has_competing_index<H: CtePolicyHost>(
             continue;
         }
         let mut queries = Vec::new();
-        let mut attnos = HashSet::new();
+        let mut attnos: FxSet<i16> = HashSet::default();
         if let Some(parse) = parse {
             walk_fact_quals_query(h, parse, relid, &mut queries, &mut attnos)?;
         }

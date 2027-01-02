@@ -21,7 +21,7 @@ impl CtePolicyHost for PlannerTree<'_> {
         keys_src::rel_scannable_impl(relid)
     }
     fn collect_agg_fact_oids(&mut self, stmt: Self::Node) -> Result<Vec<u32>, SiftError> {
-        let mut seen = HashSet::new();
+        let mut seen: HashSet<u32, sift_abi::hash::FxBuildHasher> = HashSet::default();
         let mut out = Vec::new();
         let rtable = crate::plan::fields::required::<sys::PlannedStmt>(Some(stmt))?.rtable();
         let rlen = rtable.len();

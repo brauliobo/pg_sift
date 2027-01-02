@@ -151,7 +151,8 @@ fn discriminates<H: PlanHost>(
     if !type_ok {
         return Ok(false);
     }
-    let mut seen = HashSet::with_capacity(arms.len());
+    let mut seen: HashSet<_, sift_abi::hash::FxBuildHasher> =
+        HashSet::with_capacity_and_hasher(arms.len(), Default::default());
     let mut buf = [0u8; 256];
     for &arm_ref in arms {
         let cols = arm_output_exprs(host, setop_rtable, arm_ref)?;

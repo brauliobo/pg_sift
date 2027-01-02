@@ -299,13 +299,14 @@ pub(crate) fn extra_expr_children(node: *const PgNode, ast: u8) -> Option<([*mut
 #[inline(always)]
 pub(crate) fn try_visit_expr_children<E>(
     node: *mut PgNode,
+    ast: Option<u8>,
     mutate: bool,
     mut visit: impl FnMut(*mut PgNode) -> Result<bool, E>,
 ) -> Result<Option<bool>, E> {
     if node.is_null() {
         return Ok(Some(false));
     }
-    let ast = raw!(pg::pg_ap_tags(pg::pg_node_tag(node.cast()))[0]);
+    let ast = ast.unwrap_or_else(|| raw!(pg::pg_ap_tags(pg::pg_node_tag(node.cast()))[0]));
     let l = pg::pg_layout();
     // SAFETY: `node` is non-null and `off` is a valid pointer field offset from `sift_pg_layout`.
     let ptr_at = |off: usize| raw!(core::ptr::read_unaligned(node.cast::<u8>().add(off).cast::<*mut PgNode>()));
@@ -400,7 +401,7 @@ pub(crate) fn try_visit_expr_children<E>(
 #[inline]
 pub fn try_expr_children_ptrs(node: *mut PgNode, mutate: bool, out: &mut sift_host::StackVec<*mut PgNode, 16>) -> bool {
     matches!(
-        try_visit_expr_children::<core::convert::Infallible>(node, mutate, |val| {
+        try_visit_expr_children::<core::convert::Infallible>(node, None, mutate, |val| {
             out.push(val);
             Ok(false)
         }),
@@ -410,7 +411,7 @@ pub fn try_expr_children_ptrs(node: *mut PgNode, mutate: bool, out: &mut sift_ho
 #[inline]
 pub fn try_expr_children_fast(node: *mut PgNode, mutate: bool, out: &mut sift_host::StackVec<u64, 16>) -> bool {
     matches!(
-        try_visit_expr_children::<core::convert::Infallible>(node, mutate, |val| {
+        try_visit_expr_children::<core::convert::Infallible>(node, None, mutate, |val| {
             out.push(u64_p(val));
             Ok(false)
         }),

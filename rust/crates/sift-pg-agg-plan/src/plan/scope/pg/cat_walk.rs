@@ -21,6 +21,9 @@ pub enum Rewrite<'a, 'p> {
 
 impl<'p> Rewrite<'_, 'p> {
     pub fn apply(&self, expr: Expr<'p>) -> Result<Expr<'p>, SiftError> {
+        if matches!(self, Self::Pairs(pairs) if pairs.is_empty()) {
+            return Ok(exprs::copy(expr)?);
+        }
         let out = crate::plan::cte::tree::mutate(crate::pg::opt_abi(Some(expr)), None, |raw| {
             let Some(node) = crate::pg::tagged(raw) else { return Ok(None) };
             Ok(self.replace(node)?.map(|n| crate::pg::opt_abi(Some(n))))
@@ -37,7 +40,7 @@ impl<'p> Rewrite<'_, 'p> {
         }
         if let Some(var) = expr.cast::<Var>() {
             match *self {
-                Self::StripNullingRels => {
+                Self::StripNullingRels if !var.varnullingrels().is_empty() => {
                     let copy = exprs::copy(expr)?;
                     unsafe { (*copy.as_ptr().cast::<Var>()).varnullingrels = ptr::null_mut() };
                     return Ok(Some(copy));

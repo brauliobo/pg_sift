@@ -122,7 +122,7 @@ fn pg_expr_walk<'a>(
     visit: &mut dyn FnMut(Expr<'a>) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let raw = node.as_ptr().cast();
-    if let Some(hit) = crate::plan::host::client::try_visit_expr_children(raw, false, |child| {
+    if let Some(hit) = crate::plan::host::client::try_visit_expr_children(raw, None, false, |child| {
         visit(unsafe { PgRef::from_raw(child.cast()) })
     })? {
         return Ok(hit);

@@ -18,7 +18,7 @@ use crate::plan::cte::leaf::{
     node_tags, p_bms_member, p_lappend, p_list_free, p_list_len, p_list_nth, with_cstr,
 };
 pub use crate::plan::cte::tree_walk::WalkCtrl;
-use crate::plan::cte::tree_walk::{WalkVisitor, deep_mutate, deep_walk, deep_walk_with};
+use crate::plan::cte::tree_walk::{WalkVisitor, deep_mutate, deep_walk, deep_walk_tagged, deep_walk_with};
 use crate::plan::fields::{child, field, list_node, required, set_fields, write_fields};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
@@ -141,7 +141,7 @@ where
     let is_q = node_tags(node).1 == NK_QUERY;
     let nd = if is_q { depth + 1 } else { depth };
     if !is_q {
-        if let Some(hit) = client::try_visit_expr_children(node.as_ptr(), false, |c| {
+        if let Some(hit) = client::try_visit_expr_children(node.as_ptr(), None, false, |c| {
             walk_with_depth(unsafe { borrow_node(c) }, nd, qtw_flags, f)
         })? {
             return Ok(hit);
@@ -175,11 +175,7 @@ pub(in crate::plan) fn visit_nodes<'pg>(
     query_flags: Option<u64>,
     mut visit: impl FnMut(NodeOpt<'pg>, u8) -> Result<WalkCtrl, SiftError>,
 ) -> Result<bool, SiftError> {
-    deep_walk(root, query_flags.map(|flags| flags as i32), 0, true, &mut |raw| {
-        let raw_node = raw;
-        let current = raw_node;
-        visit(current, node_tags(raw_node).1)
-    })
+    deep_walk_tagged(root, query_flags.map(|flags| flags as i32), 0, true, &mut visit)
 }
 
 pub(super) fn query_parts<'pg>(q: NodeOpt<'pg>, mut visitor: impl FnMut(NodeOpt<'pg>, u8)) -> Result<(), SiftError> {

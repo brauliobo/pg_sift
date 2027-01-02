@@ -152,7 +152,7 @@ pub extern "C" fn sift_agg_fuse_arm_add(estate: &sift_abi::PgExecutorState, arm:
 }
 #[derive(Debug)]
 pub struct FuseDepsCtx {
-    pub visited: HashMap<usize, (usize, bool)>,
+    pub visited: HashMap<usize, (usize, bool), sift_abi::hash::FxBuildHasher>,
     pub scope: usize,
     pub nested: bool,
 }
@@ -177,7 +177,7 @@ pub fn fuse_dependencies(qd: NodeOpt<'_>) {
         if count < 2 {
             return;
         }
-        let mut walk = FuseDepsCtx { visited: HashMap::new(), scope: 0, nested: false };
+        let mut walk = FuseDepsCtx { visited: HashMap::default(), scope: 0, nested: false };
         sift_rs_plan_fuse_visit_deps_node(plan, ptr::from_mut(&mut walk).cast());
         for arm in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggFuseArm>(arms.cast()) {
             let arm = &mut *arm;

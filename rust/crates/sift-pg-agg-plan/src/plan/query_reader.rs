@@ -5,6 +5,7 @@ use core::{ptr, slice};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use sift_abi::hash::FxBuildHasher;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_cstr_bytes, opt_slice};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
@@ -18,17 +19,18 @@ use sift_plan_ir::query::{
 };
 
 pub type NodeRef<'a> = PgRef<'a, Node>;
+type FxMap<K, V> = HashMap<K, V, FxBuildHasher>;
 
 /// Reads the expressions of one query level and keeps the node each of them came from.
 #[derive(Debug)]
 pub struct NodeReader<'a> {
     memory: McxtRef<'a>,
-    sources: HashMap<ExprId, NodeRef<'a>>,
+    sources: FxMap<ExprId, NodeRef<'a>>,
     others: Vec<NodeRef<'a>>,
-    functions: HashMap<u32, c_char>,
-    collations: HashMap<u32, bool>,
-    casts: HashMap<(u32, u32), Facts>,
-    operators: HashMap<u32, u32>,
+    functions: FxMap<u32, c_char>,
+    collations: FxMap<u32, bool>,
+    casts: FxMap<(u32, u32), Facts>,
+    operators: FxMap<u32, u32>,
 }
 
 impl<'a> NodeReader<'a> {
@@ -36,12 +38,12 @@ impl<'a> NodeReader<'a> {
     pub fn new(memory: McxtRef<'a>) -> Self {
         Self {
             memory,
-            sources: HashMap::new(),
+            sources: HashMap::default(),
             others: Vec::new(),
-            functions: HashMap::new(),
-            collations: HashMap::new(),
-            casts: HashMap::new(),
-            operators: HashMap::new(),
+            functions: HashMap::default(),
+            collations: HashMap::default(),
+            casts: HashMap::default(),
+            operators: HashMap::default(),
         }
     }
 
@@ -394,7 +396,7 @@ impl<'a> NodeReader<'a> {
 
 /// What the catalog function `load` returns for `oid`. `None` for no object.
 fn lookup<T: Copy>(
-    known: &mut HashMap<u32, T>,
+    known: &mut FxMap<u32, T>,
     oid: u32,
     load: unsafe extern "C-unwind" fn(u32) -> T,
 ) -> Result<Option<T>, PgError> {

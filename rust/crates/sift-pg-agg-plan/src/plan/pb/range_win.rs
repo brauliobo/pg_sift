@@ -377,7 +377,11 @@ pub fn scope_read_indexes_rs(heap: &sift_abi::HostRel) -> Result<PgOidList<'_>, 
     }
     backend::win_scope::range_win::find_indexes(heap, cat.col_am, cat.scope_am)
 }
-fn scope_rw_see_table(relid: u32, seen: &mut HashSet<u32>, keys: &mut ScopeKeys) -> Result<(), SiftError> {
+fn scope_rw_see_table(
+    relid: u32,
+    seen: &mut HashSet<u32, sift_abi::hash::FxBuildHasher>,
+    keys: &mut ScopeKeys,
+) -> Result<(), SiftError> {
     if !seen.insert(relid) {
         return Ok(());
     }
@@ -401,7 +405,7 @@ fn scope_rw_tables<'a>(
 }
 fn scope_rw_table(
     n: PgRef<'_, sys::RangeTblEntry>,
-    seen: &mut HashSet<u32>,
+    seen: &mut HashSet<u32, sift_abi::hash::FxBuildHasher>,
     keys: &mut ScopeKeys,
 ) -> Result<bool, SiftError> {
     let rti = query::rte_info(Some(n));
@@ -423,7 +427,7 @@ impl ScopeRewrite for PgOnlyHost {
         (query.rtable().as_ptr() as u64, query.jointree().as_ptr() as u64)
     }
     fn collect_scopes(&self, root: Self::Query<'_>) -> Result<ScopeKeys, SiftError> {
-        let mut seen = HashSet::new();
+        let mut seen: HashSet<u32, sift_abi::hash::FxBuildHasher> = HashSet::default();
         let mut keys = ScopeKeys::default();
         scope_rw_tables(Some(root.node()), &mut |n| scope_rw_table(n, &mut seen, &mut keys))?;
         Ok(keys)

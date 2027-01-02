@@ -29,8 +29,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn inspect_tag(&self, a: u64, b: u64) -> Result<(u64, u64), Self::Error> {
         let raw = node_ptr(a);
-        if b == 1 || b == 4 {
-            let (raw_tag, _, _, _, stripped) = node_tags(raw, true);
+        if b == 0 || b == 1 || b == 4 {
+            let (raw_tag, _, _, _, stripped) = node_tags(raw, b != 0);
             let code = if stripped.is_null() { 0 } else { sift_pg_sys::pg_rewrite_tag_code(raw_tag as usize) };
             return Ok((code, u64_p(stripped)));
         }
@@ -72,11 +72,13 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             return Ok(false);
         }
         let ptr = node_ptr(a);
-        if d != 2 && b != 0 && node_tags(ptr, false).1 == 46 && throwing::is_const_list(planner_node(&ptr.cast())) {
+        let ast = node_tags(ptr, false).1;
+        if d != 2 && b != 0 && ast == 46 && throwing::is_const_list(planner_node(&ptr.cast())) {
             return Ok(false);
         }
         if d == 0 {
-            if let Some(hit) = crate::plan::host::client::try_visit_expr_children(ptr, false, |c| f(c as usize as u64))?
+            if let Some(hit) =
+                crate::plan::host::client::try_visit_expr_children(ptr, Some(ast), false, |c| f(c as usize as u64))?
             {
                 return Ok(hit);
             }

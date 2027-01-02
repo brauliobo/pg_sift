@@ -43,6 +43,24 @@ where
     }
 }
 
+struct TaggedFnVisitor<'a, F>(&'a mut F);
+
+impl<'pg, F> WalkVisitor<'pg> for TaggedFnVisitor<'_, F>
+where
+    F: FnMut(NodeOpt<'pg>, u8) -> Result<WalkCtrl, SiftError>,
+{
+    #[inline(always)]
+    fn visit(&mut self, node: NodeOpt<'pg>) -> Result<WalkCtrl, SiftError> {
+        let ast = crate::plan::host::client::node_tags(node.as_ptr(), false).1;
+        (self.0)(node, ast)
+    }
+
+    #[inline(always)]
+    fn visit_tagged(&mut self, node: NodeOpt<'pg>, ast: u8) -> Result<WalkCtrl, SiftError> {
+        (self.0)(node, ast)
+    }
+}
+
 type WalkFn<'a, 'pg> = &'a mut dyn FnMut(NodeOpt<'pg>) -> Result<WalkCtrl, SiftError>;
 
 struct DynVisitor<'a, 'pg> {
@@ -138,6 +156,7 @@ fn deep_walk_rs<'pg, V: WalkVisitor<'pg>>(node: NodeOpt<'pg>, depth: u32, cx: &m
         let next = depth + 1;
         if let Ok(Some(hit)) = crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(
             node.as_ptr(),
+            Some(ast),
             false,
             |child| Ok(deep_walk_rs(unsafe { borrow_node(child) }, next, cx)),
         ) {
@@ -292,6 +311,20 @@ where
     F: FnMut(NodeOpt<'pg>) -> Result<WalkCtrl, SiftError>,
 {
     deep_walk_with(node, flags, target, skip_const_list, FnVisitor(f))
+}
+
+#[inline]
+pub(crate) fn deep_walk_tagged<'pg, F>(
+    node: NodeOpt<'pg>,
+    flags: Option<i32>,
+    target: u64,
+    skip_const_list: bool,
+    f: &mut F,
+) -> Result<bool, SiftError>
+where
+    F: FnMut(NodeOpt<'pg>, u8) -> Result<WalkCtrl, SiftError>,
+{
+    deep_walk_with(node, flags, target, skip_const_list, TaggedFnVisitor(f))
 }
 
 struct MutVisitor<'a, F> {

@@ -243,7 +243,7 @@ struct Entry {
 #[derive(Default, Debug)]
 pub struct Exprs {
     entries: Vec<Entry>,
-    ids: HashMap<Rc<Key>, ExprId>,
+    ids: HashMap<Rc<Key>, ExprId, sift_abi::hash::FxBuildHasher>,
 }
 
 impl Exprs {

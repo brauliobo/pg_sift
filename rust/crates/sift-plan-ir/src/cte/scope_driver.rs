@@ -1,6 +1,9 @@
 //! Safe Rust driver for scope-key and quiet-dimension CTE classification (`src/agg/plan/cte_scope.c`).
 
+use sift_abi::hash::FxBuildHasher;
 use std::collections::{HashMap, HashSet};
+type FxMap<K, V> = HashMap<K, V, FxBuildHasher>;
+type FxSet<K> = HashSet<K, FxBuildHasher>;
 
 use crate::pg_ast::{
     AstResult, CTE_MAX_COPIES, Node, Nodes, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_DEFAULT, PG_NODE_QUERY,
@@ -223,7 +226,7 @@ fn unsafe_scope_setop<H: CteScopeHost>(h: &mut H, n: Node<H>, has_union: &mut bo
 fn unsafe_scope_sublink<H: CteScopeHost>(
     h: &mut H,
     sl: Node<H>,
-    relids: &mut HashSet<u32>,
+    relids: &mut FxSet<u32>,
     has_union: &mut bool,
 ) -> Predicate<H> {
     let info = h.sublink_info(sl);
@@ -248,7 +251,7 @@ fn unsafe_scope_query<H: CteScopeHost>(
     h: &mut H,
     q: Node<H>,
     scope_filter: bool,
-    relids: &mut HashSet<u32>,
+    relids: &mut FxSet<u32>,
     has_union: &mut bool,
 ) -> Predicate<H> {
     h.check_stack_and_int()?;
@@ -318,8 +321,8 @@ impl ScopeUse {
 struct ScopeReaders<'a, N> {
     target: N,
     stack: Vec<N>,
-    dimension_relids: &'a HashSet<u32>,
-    memo: HashMap<N, ScopeUse>,
+    dimension_relids: &'a FxSet<u32>,
+    memo: FxMap<N, ScopeUse>,
 }
 
 fn scope_rte_use<H: CteScopeHost>(
@@ -553,7 +556,7 @@ fn quiet_dimension_readers<H: CteScopeHost>(
     folded_cache: Node<H>,
 ) -> Predicate<H> {
     let mut independent = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen: FxSet<_> = HashSet::default();
     for q in h.list_items(safe_queries) {
         let mut queries = h.cte_ancestors(top, q)?;
         let mut local_indep = Vec::new();
@@ -612,7 +615,7 @@ pub fn run_cte_dimension_candidate<H: CteScopeHost>(h: &mut H, cte: Node<H>, top
     if ci.recursive || ci.refcount < 1 || ci.refcount > CTE_MAX_COPIES || !mat_ok {
         return Ok(CTE_DIMENSION_NONE);
     }
-    let mut relids = HashSet::new();
+    let mut relids: FxSet<u32> = HashSet::default();
     let mut has_union = false;
     if unsafe_scope_query(h, body, false, &mut relids, &mut has_union)?
         || h.contain_volatile(body)?
@@ -620,7 +623,8 @@ pub fn run_cte_dimension_candidate<H: CteScopeHost>(h: &mut H, cte: Node<H>, top
     {
         return Ok(CTE_DIMENSION_NONE);
     }
-    let mut readers = ScopeReaders { target: cte, stack: Vec::new(), dimension_relids: &relids, memo: HashMap::new() };
+    let mut readers =
+        ScopeReaders { target: cte, stack: Vec::new(), dimension_relids: &relids, memo: HashMap::default() };
     let u = scope_query_use(h, top, &mut readers)?;
     if !u.paired || u.copies > CTE_MAX_COPIES {
         return Ok(CTE_DIMENSION_NONE);

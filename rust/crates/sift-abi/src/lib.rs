@@ -288,6 +288,7 @@ impl SiftErrBuf {
         }
     }
 
+    #[inline]
     pub fn as_mut_ptr(&mut self) -> *mut Self {
         core::ptr::from_mut(self)
     }

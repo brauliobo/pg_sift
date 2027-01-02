@@ -139,7 +139,7 @@ fn expr_has_jsonb_rec(mut n: u64, depth: u32) -> Result<bool, SiftError> {
         let mut single: u64 = 0;
         let mut count = 0u32;
         if let Some(stopped) =
-            crate::plan::host::client::try_visit_expr_children::<SiftError>(node_ptr(n), false, |ch| {
+            crate::plan::host::client::try_visit_expr_children::<SiftError>(node_ptr(n), None, false, |ch| {
                 let c = crate::plan::join::pg::u64_p(ch);
                 if count == 0 {
                     single = c;
@@ -207,10 +207,15 @@ fn expr_has_jsonb_iter(root: u64) -> Result<bool, SiftError> {
         } else if tag == 54 && jsonb::subscriptingref_refcontainertype(n)? != 0 {
             return Ok(true);
         }
-        if crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(node_ptr(n), false, |ch| {
-            stack.push(crate::plan::join::pg::u64_p(ch));
-            Ok(false)
-        })
+        if crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(
+            node_ptr(n),
+            None,
+            false,
+            |ch| {
+                stack.push(crate::plan::join::pg::u64_p(ch));
+                Ok(false)
+            },
+        )
         .is_ok_and(|res| res.is_some())
         {
             continue;

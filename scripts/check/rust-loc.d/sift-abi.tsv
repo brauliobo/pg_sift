@@ -1,5 +1,6 @@
-3333
+3334
 +25	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +4	bug fix: short numbers are appended directly, scope builds and VACUUM had become slower
 +5	write/maintain 2-int-key sort and bulk text copy fast paths
 +3	write/maintain copy_row text fast path and reserve/bound inlining
++1	planner: tree_walk/cat_walk/hash: single-tag AST walks, StripNullingRels fast path, inline SiftErrBuf::as_mut_ptr, and FxBuildHasher
