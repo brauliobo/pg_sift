@@ -65,13 +65,7 @@ const _: () = {
     assert!(core::mem::offset_of!(AggregateFunctions, dirnull) == 328);
 };
 pub(super) fn functions(agg: &operations::ApStarBuild) -> &AggregateFunctions {
-    unsafe {
-        &*agg
-            .context
-            .cast::<u8>()
-            .add(crate::plan::s1::exec::records::GenAgg::transfn_offset())
-            .cast()
-    }
+    unsafe { &*agg.context.cast::<u8>().add(crate::plan::s1::exec::records::GenAgg::transfn_offset()).cast() }
 }
 
 unsafe extern "C" {

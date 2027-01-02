@@ -143,13 +143,8 @@ pub(crate) fn param_id(item: PgRef<'_, sift_pg_sys::pg::Node>) -> i32 {
     unsafe { (*item.as_ptr().cast::<CPlannerParamItem>()).param_id }
 }
 
-#[repr(C)]
-struct CAttrMap {
-    attnums: *mut sift_pg_sys::pg::AttrNumber,
-    maplen: core::ffi::c_int,
-}
 pub(crate) fn attr_map_attnums<'pg>(node: NodeOpt<'_>) -> Option<PgRef<'pg, i16>> {
-    unsafe { PgRef::from_raw((*node?.as_ptr().cast::<CAttrMap>()).attnums) }
+    unsafe { PgRef::from_raw(sift_pg_sys::version::attr_map_attnums(node?.as_ptr().cast())) }
 }
 
 #[repr(C)]
@@ -239,18 +234,12 @@ pub(crate) fn agg_state_set_tmpcontext(state: NodeOpt<'_>, ctx: NodeOpt<'_>) {
     }
 }
 
-#[repr(C)]
-struct CJsonBehavior {
-    r#type: sift_pg_sys::pg::NodeTag,
-    btype: u32,
-    expr: *mut sift_pg_sys::pg::Node,
-}
 pub(crate) fn json_behavior_expr<'pg>(behavior: NodeOpt<'pg>) -> NodeOpt<'pg> {
-    unsafe { PgRef::from_raw((*behavior?.as_ptr().cast::<CJsonBehavior>()).expr.cast()) }
+    unsafe { PgRef::from_raw(sift_pg_sys::version::json_behavior_expr(behavior?.as_ptr().cast()).cast()) }
 }
 pub(crate) fn set_json_behavior_expr(behavior: NodeOpt<'_>, expr: NodeOpt<'_>) {
     if let Some(behavior) = behavior {
-        unsafe { (*behavior.as_ptr().cast::<CJsonBehavior>()).expr = expr.as_ptr().cast() };
+        unsafe { sift_pg_sys::version::set_json_behavior_expr(behavior.as_ptr().cast(), expr.as_ptr().cast()) };
     }
 }
 
@@ -283,5 +272,4 @@ const _: () = {
     assert!(offset_of!(CCteScanState, cteplanstate) == size_of::<sift_pg_sys::pg::ScanState>() + 8);
     assert!(offset_of!(CBitmapPlansState, bitmapplans) == size_of::<sift_pg_sys::pg::PlanState>());
     assert!(offset_of!(CBitmapPlansState, nplans) == size_of::<sift_pg_sys::pg::PlanState>() + 8);
-    assert!(offset_of!(CJsonBehavior, expr) == 8);
 };

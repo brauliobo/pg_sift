@@ -1,8 +1,8 @@
 use crate::pg::{NodeOpt, planner_node};
 use crate::plan::fields::{field, set_fields};
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as pg_type;
 #[cfg(feature = "host-pg")]
@@ -30,21 +30,11 @@ use crate::hooks::{sift_store_ops_any, sift_vexpr_ctx_new};
 use crate::ile::util::input_holds_impl;
 use crate::plan::expr::lower::{sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info};
 pub fn index_key_columns(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    out[0] = {
-        pack!(ap, p = [a0.as_ptr()], u[1] = [0], i = [-1]);
-        let r = op_d(4, ap)?;
-        if a0.is_none() {
-            return {
-                out[0] = 0;
-                Ok((out[0], out[1], out[2]))
-            };
-        }
-        out[1..3].copy_from_slice(&[r.value, r.flags]);
-        (r.plan) as usize as u64
-    };
-    Ok((out[0], out[1], out[2]))
+    let r = super::star_plan_op(4, [a0, None, None, None, None], [0, 0], -1)?;
+    if a0.is_none() {
+        return Ok((0, 0, 0));
+    }
+    Ok((r.plan as usize as u64, r.value, r.flags))
 }
 pub fn store_ops_for_oid(a0: NodeOpt<'_>, a1: u64, a2: u64, i1: i64) -> Result<u64, SiftError> {
     let value: Result<u64, SiftError> = {
@@ -75,7 +65,13 @@ pub fn type_scale(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok(op_d(10, ap)?.kind as u64)
 }
 pub fn machine_eligible(a0: NodeOpt<'_>, a1: u64, a2: u64, a3: u64) -> Result<u64, SiftError> {
-    Ok(super::star_plan_op(3, [a0, super::ast::node_u64(a1), super::ast::node_u64(a2), super::ast::node_u64(a3), None], [0, 0], 0)?.action)
+    Ok(super::star_plan_op(
+        3,
+        [a0, super::ast::node_u64(a1), super::ast::node_u64(a2), super::ast::node_u64(a3), None],
+        [0, 0],
+        0,
+    )?
+    .action)
 }
 pub fn text_qual_of(
     input: &mut crate::plan::expr::lower::CSiftAggInput,
@@ -105,9 +101,7 @@ pub fn qual_text_qual_of(clause: NodeOpt<'_>) -> Result<i64, SiftError> {
 crate::plan::host::pg::pg_direct!(pub input_init_info(a0: NodeOpt<'_>, a1: *mut PgNode) -> () => {(*a1.cast::<sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput>()).indexoid = field!(a0, IndexOptInfo, indexoid);
     sift_agg_input_init_info(a1.cast(), a0.as_ptr().cast())});
 pub fn operator_strategy(a0: NodeOpt<'_>, a1: u64, i1: i64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, p = [a0.as_ptr()], u[1] = [a1], i = [i1 - 1]);
-    Ok(op_d(4, ap)?.action & 0xFFFF)
+    Ok(super::star_plan_op(4, [a0, None, None, None, None], [a1, 0], i1 - 1)?.action & 0xFFFF)
 }
 pub fn build_scan_keys(
     a0: NodeOpt<'_>,
@@ -195,7 +189,9 @@ pub fn relation_info(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     let relation_info = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(a0.as_ptr())? });
     Ok(relation_info.oid)
 }
-fn split_quals<'a>(node: NodeOpt<'a>) -> Result<&'a mut sift_pg_agg_exec::abi::win_topn::CSiftAggSplitQuals, SiftError> {
+fn split_quals<'a>(
+    node: NodeOpt<'a>,
+) -> Result<&'a mut sift_pg_agg_exec::abi::win_topn::CSiftAggSplitQuals, SiftError> {
     let ptr = node.ok_or_else(|| SiftError::invariant("missing split quals"))?.as_ptr();
     Ok(unsafe { &mut *ptr.cast() })
 }
@@ -210,7 +206,7 @@ pub fn wrap_filtered_source<'pg>(
     inner: NodeOpt<'pg>,
     source: NodeOpt<'pg>,
 ) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(super::star_plan_op(6, [cx, inner, source, None, None], [0, 0], 0)?.plan.cast()) })
+    Ok(super::opt_nodes!(super::star_plan_op(6, [cx, inner, source, None, None], [0, 0], 0)?.plan.cast())[0])
 }
 pub fn qual_context_zero(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -238,26 +234,11 @@ pub fn compile_machine(a0: NodeOpt<'_>, a1: u64, a2: u64) -> Result<u64, SiftErr
         as usize as u64)
 }
 pub fn index_expression_operator(a0: NodeOpt<'_>, a1: u64, i1: i64) -> Result<u64, SiftError> {
-    let mut out = [0u64; 4];
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    let value: Result<u64, SiftError> = {
-        pack!(ap, p = [a0.as_ptr()], u[1] = [a1], i = [i1]);
-        let r = op_d(4, ap)?;
-        if a0.is_none() {
-            return {
-                out[0] = 0;
-                Ok(out[0])
-            };
-        }
-        if i1 < 0 {
-            out[1..3].copy_from_slice(&[r.value, r.flags]);
-            Ok((r.plan) as usize as u64)
-        } else {
-            Ok(r.action)
-        }
-    };
-    out[0] = value?;
-    Ok(out[0])
+    let r = super::star_plan_op(4, [a0, None, None, None, None], [a1, 0], i1)?;
+    if a0.is_none() {
+        return Ok(0);
+    }
+    Ok(if i1 < 0 { r.plan as usize as u64 } else { r.action })
 }
 pub fn type_base<'pg>(
     memory: McxtRef<'pg>,
@@ -346,9 +327,7 @@ pub fn node_has_param(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
 }
 pub fn aggsplitquals_text(sq: NodeOpt<'_>) -> PgListRef<'_, PgNode> {
     unsafe {
-        PgListRef::from_raw(
-            (*sq.as_ptr().cast::<sift_pg_agg_exec::abi::win_topn::CSiftAggSplitQuals>()).text.cast(),
-        )
+        PgListRef::from_raw((*sq.as_ptr().cast::<sift_pg_agg_exec::abi::win_topn::CSiftAggSplitQuals>()).text.cast())
     }
 }
 crate::plan::host::pg::pg_direct!(pub input_add_text(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> u64 => sift_agg_input_add_text(a0.as_ptr().cast(), a1.as_ptr().cast()) as u64);

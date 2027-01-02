@@ -8,9 +8,9 @@ use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{invoke, pg, snapshot};
 use crate::plan::s1::{RelationKind, ScanRelation};
 use sift_abi::PgNode;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
-use sift_pg_base::pg::McxtRef;
 use sift_pg_sys::pg as pg_type;
 pub fn is_score_expr(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     let mut im = false;
@@ -61,7 +61,7 @@ pub fn planner_settings(
         let ex_fl = (g0.flags & (1 << 3)) != 0;
         let par_sp = (lk as i64) <= 0
             && ext.is_null()
-            && crate::plan::expr::compile::spec_serial_why(unsafe { PgRef::from_raw(a0.cast()) }, sp_ref)?.is_none()
+            && crate::plan::expr::compile::spec_serial_why(super::super::opt_nodes!(a0.cast())[0], sp_ref)?.is_none()
             && !(ex_fl && crate::plan::expr::compile::has_float_sum_avg(sp_ref)?)
             && unsafe { sift_agg_par_distinct_why(sp_ref) }.is_null();
         let ok = g0.max_workers > 0
@@ -228,7 +228,7 @@ pub fn hyb_plan_copy<'pg>(
         set_fields!(sa, ScalarArrayOpExpr, location = (-1i64) as _);
         let tl1 = pg::list1(a2.as_ptr())?;
         let mq = pg::ast_ands_explicit(a4.as_ptr())?;
-        let s_query = required::<pg_type::Query>(unsafe { PgRef::from_raw(s) })?;
+        let s_query = required::<pg_type::Query>(super::super::opt_nodes!(s)[0])?;
         write_fields!(s_query, targetList = tl1.cast(), limitCount = u2p(a5).cast());
         set_fields!(Child::node_opt(s_query.jointree()).as_ptr(), FromExpr, quals = mq.cast());
         Ok(sa)

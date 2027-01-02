@@ -67,9 +67,8 @@ pub fn table_open<'pg>(
 }
 pub fn heap_scan_parts<'pg>(a0: NodeOpt<'pg>) -> Result<(u64, NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
     let r = scan_state(a0, 0)?;
-    Ok(unsafe {
-        (r.action, PgRef::from_raw(r.state.cast()), PgRef::from_raw(r.input.cast()), PgRef::from_raw(r.context.cast()))
-    })
+    let [s, i, c] = super::super::opt_nodes!(r.state.cast(), r.input.cast(), r.context.cast());
+    Ok((r.action, s, i, c))
 }
 pub fn star_leaves_planstate_plan_fields(state: NodeOpt<'_>, kind: i64) -> Result<(u64, u64, u64, u64), SiftError> {
     let plan = child!(state, PlanState, plan);
@@ -97,7 +96,7 @@ pub fn star_leaves_planstate_plan_fields(state: NodeOpt<'_>, kind: i64) -> Resul
 }
 pub fn star_leaves_varattnos<'pg>(a0: NodeOpt<'pg>, a1: u64, a2: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let atts = pg::ast_varattnos(a0.as_ptr(), a1)?;
-    Ok(unsafe { PgRef::from_raw(if a2.is_some() { pg::bms_add_members(a2.as_ptr(), atts)? } else { atts }) })
+    Ok(super::super::opt_nodes!(if a2.is_some() { pg::bms_add_members(a2.as_ptr(), atts)? } else { atts })[0])
 }
 pub fn close_source(relation: NodeOpt<'_>, is_table: bool) -> Result<(), SiftError> {
     if is_table {
@@ -142,7 +141,7 @@ pub fn list_ptr<'pg>(a0: NodeOpt<'pg>, a1: u64) -> Result<NodeOpt<'pg>, SiftErro
         let cps = Child::node_opt(css_custom_scan_state.custom_ps()).as_ptr();
         let nw = pg::append(cps, ps)?;
         write_fields!(css_custom_scan_state, custom_ps = nw.cast());
-        Ok(unsafe { PgRef::from_raw(ps) })
+        Ok(super::super::opt_nodes!(ps)[0])
     })
 }
 pub fn first_row<'pg>(
@@ -282,7 +281,7 @@ pub fn index_close(a2: NodeOpt<'_>) -> Result<(), SiftError> {
 }
 pub(crate) use pg::relation_indexes;
 pub fn estate_es_query_cxt<'pg>(a0: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(typed::<pg_type::EState>(a0).and_then(|es| unsafe { PgRef::from_raw(es.es_query_cxt().cast()) }))
+    Ok(typed::<pg_type::EState>(a0).and_then(|es| super::super::opt_nodes!(es.es_query_cxt().cast())[0]))
 }
 pub fn planstate_state<'pg>(a0: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     Ok(child!(a0, PlanState, state))

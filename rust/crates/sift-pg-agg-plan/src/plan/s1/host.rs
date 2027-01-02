@@ -48,7 +48,9 @@ pub struct PgMakeOpArgs<'a> {
     pub lt: u32,
     pub rt: u32,
 }
-pub fn pg_make_op(PgMakeOpArgs { opno, restype, l, r, collid, name, lt, rt }: PgMakeOpArgs<'_>) -> Result<u64, SiftError> {
+pub fn pg_make_op(
+    PgMakeOpArgs { opno, restype, l, r, collid, name, lt, rt }: PgMakeOpArgs<'_>,
+) -> Result<u64, SiftError> {
     let nptr = name.map_or(ptr::null_mut::<PgNode>(), |s| s.as_ptr() as *mut PgNode);
     Ok(ast::make_operator(
         u64::from(opno),

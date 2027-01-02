@@ -11,7 +11,7 @@ use crate::plan::host::{operations, pg};
 use core::ptr;
 use records::gen_agg;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as pg_type;
 #[cfg(feature = "host-pg")]
@@ -198,7 +198,7 @@ pub fn sort_properties(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftErro
     let ex = op_e(operations::star_build, 6, ap)?;
     let varies = ex.combine_fn != 0;
     let ty0 = ex.serialize_fn;
-    let rf_aggref = typed::<pg_type::Aggref>(unsafe { PgRef::from_raw(rf) });
+    let rf_aggref = typed::<pg_type::Aggref>(super::opt_nodes!(rf)[0]);
     let fnoid = rf_aggref.map(|v| v.aggfnoid()).unwrap_or_default() as u64;
     let da = rf_aggref.and_then(|v| Child::node_opt(v.aggdirectargs())).as_ptr();
     let dd = rf_aggref.and_then(|v| Child::node_opt(v.aggdistinct())).as_ptr();
@@ -230,7 +230,7 @@ pub fn sort_properties(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftErro
             | (rbv << 6),
         if pc || pdisc {
             let c0 = list_node(da.cast(), 0);
-            read::const_value(typed(unsafe { PgRef::from_raw(c0) }))
+            read::const_value(typed(super::opt_nodes!(c0)[0]))
         } else {
             0.0f64.to_bits()
         },
@@ -251,7 +251,12 @@ pub fn sort_key(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(u64, u64, u64, u64)
     let eq = clause_sort_group_clause.map(|v| v.eqop()).unwrap_or_default() as u64;
     let nulls = u64::from(clause_sort_group_clause.map(|v| v.nulls_first()).unwrap_or_default());
     let tle = pg::sort_tle(clause, a1.as_ptr())?;
-    Ok((tle as usize as u64, sort | (eq << 32), child!(unsafe { PgRef::from_raw(tle) }, TargetEntry, expr).as_ptr() as u64, nulls))
+    Ok((
+        tle as usize as u64,
+        sort | (eq << 32),
+        child!(super::opt_nodes!(tle)[0], TargetEntry, expr).as_ptr() as u64,
+        nulls,
+    ))
 }
 pub fn operator_info(operator: u32) -> Result<u64, SiftError> {
     let ap = pg::operator_info(u64::from(operator))?;

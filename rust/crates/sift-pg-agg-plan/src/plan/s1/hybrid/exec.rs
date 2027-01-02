@@ -17,6 +17,36 @@ use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as pg_type;
+fn hyb_op_rows(
+    state: NodeOpt<'_>,
+    kind: i64,
+    index: i64,
+    rows: f64,
+    ptrs: &[NodeOpt<'_>],
+    u: &[u64],
+) -> Result<operations::ApStarExec, SiftError> {
+    let [input, context, output, slot, plan, keys] = core::array::from_fn(|n| ptrs.get(n).copied().flatten().as_ptr());
+    let [value, flags, count, size, limit] = core::array::from_fn(|n| u.get(n).copied().unwrap_or(0));
+    let ap = operations::ApStarExec {
+        state: state.as_ptr().cast(),
+        input: input.cast(),
+        context: context.cast(),
+        output: output.cast(),
+        slot: slot.cast(),
+        plan: plan.cast(),
+        keys: keys.cast(),
+        value,
+        flags,
+        count,
+        size,
+        limit,
+        kind,
+        index,
+        rows,
+        ..Default::default()
+    };
+    op_e(operations::star_exec, 4, ap)
+}
 fn hyb_op(
     shell: HybShell<'_>,
     kind: i64,
@@ -24,19 +54,7 @@ fn hyb_op(
     ptrs: &[NodeOpt<'_>],
     u: &[u64],
 ) -> Result<operations::ApStarExec, SiftError> {
-    let mut ap = operations::ApStarExec { state: shell.node().as_ptr().cast(), kind, index, ..Default::default() };
-    if let Some(&p) = ptrs.first() { ap.input = p.as_ptr().cast(); }
-    if let Some(&p) = ptrs.get(1) { ap.context = p.as_ptr().cast(); }
-    if let Some(&p) = ptrs.get(2) { ap.output = p.as_ptr().cast(); }
-    if let Some(&p) = ptrs.get(3) { ap.slot = p.as_ptr().cast(); }
-    if let Some(&p) = ptrs.get(4) { ap.plan = p.as_ptr().cast(); }
-    if let Some(&p) = ptrs.get(5) { ap.keys = p.as_ptr().cast(); }
-    if let Some(&v) = u.first() { ap.value = v; }
-    if let Some(&v) = u.get(1) { ap.flags = v; }
-    if let Some(&v) = u.get(2) { ap.count = v; }
-    if let Some(&v) = u.get(3) { ap.size = v; }
-    if let Some(&v) = u.get(4) { ap.limit = v; }
-    op_e(operations::star_exec, 4, ap)
+    hyb_op_rows(Some(shell.node()), kind, index, 0.0, ptrs, u)
 }
 pub fn store_open<'pg>(
     a0: &'pg HybShell<'_>,
@@ -74,10 +92,10 @@ pub fn integer_value(
         out[1] = (td) as usize as u64;
         let es = child!(Some(a0.node()), PlanState, state);
         let pl =
-            typed::<pg_type::EState>(es).and_then(|estate| unsafe { PgRef::from_raw(estate.es_param_list_info()) });
+            typed::<pg_type::EState>(es).and_then(|estate| super::super::opt_nodes!(estate.es_param_list_info())[0]);
         let sp = host_spec::unpack_spec(planner_list(&a2.as_ptr().cast()), pl)?.as_ptr().cast::<c_void>();
         let rs =
-            u64::from(crate::plan::host::inlines::sift_agg_spec_reads_score(unsafe { PgRef::from_raw(sp.cast()) }));
+            u64::from(crate::plan::host::inlines::sift_agg_spec_reads_score(super::super::opt_nodes!(sp.cast())[0]));
         let spec = unsafe { &*sp.cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>() };
         let pw = spec.par_workers;
         let ps = spec.par_strategy;
@@ -117,7 +135,7 @@ pub fn add_scan_stats(a0: HybShell<'_>, a2: u64) -> Result<(u64, u64), SiftError
     Ok((r.action, r.value))
 }
 fn star_node<'pg>(sub: u64, ap: operations::ApStarExec) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(op_e(operations::star_exec, sub, ap)?.state.cast()) })
+    Ok(super::super::opt_nodes!(op_e(operations::star_exec, sub, ap)?.state.cast())[0])
 }
 pub fn scope_catalog<'pg>(a2: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let mut ap =
@@ -143,7 +161,14 @@ pub fn iter_begin<'pg>(a0: &'pg HybShell<'_>, a1: u64, a2: u64) -> Result<NodeOp
     Ok(super::super::opt_nodes!(hyb_op(*a0, 10, 0, &[super::super::ast::node_u64(a1)], &[4, a2])?.state.cast())[0])
 }
 pub fn emit_chunk(a0: HybShell<'_>, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
-    Ok(hyb_op(a0, 10, a4 as i64, &[super::super::ast::node_u64(a1), super::super::ast::node_u64(a3)], &[6, a2, a3, a4])?.action)
+    Ok(hyb_op(
+        a0,
+        10,
+        a4 as i64,
+        &[super::super::ast::node_u64(a1), super::super::ast::node_u64(a3)],
+        &[6, a2, a3, a4],
+    )?
+    .action)
 }
 pub fn bind_store_host(a0: HybShell<'_>, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
     hyb_op(a0, 10, 0, &[], &[8, 8, a2, a3, a4])?;
@@ -355,19 +380,7 @@ pub fn plan_docs(a2: NodeOpt<'_>, f: &mut [f64; 4]) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn scan_store_quals(a0: HybShell<'_>, a4: u64) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarExec {
-        state: a0.node().as_ptr().cast(),
-        input: ptr::null_mut(),
-        context: ptr::null_mut(),
-        output: p_u64::<PgNode>(a4).cast(),
-        slot: ptr::null_mut(),
-        value: 7,
-        flags: 7,
-        ..Default::default()
-    };
-    pack!(ap, u[3] = [a4], i = [10]);
-    op_e(operations::star_exec, 4, ap)?;
-
+    hyb_op(a0, 10, 0, &[None, None, super::super::ast::node_u64(a4)], &[7, 7, a4])?;
     Ok(())
 }
 fn shell_operation(
@@ -411,9 +424,15 @@ pub fn recheck_row(a0: HybShell<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64, a4: u64)
     Ok(hyb_op(a0, 10, 0, &[a1, super::super::ast::node_u64(a2), super::super::ast::node_u64(a3)], &[1, a4, a3])?.action)
 }
 pub fn deparse_pushed_quals<'pg>(a0: NodeOpt<'pg>, a3: u64, a4: u64, a5: u64) -> Result<NodeOpt<'pg>, SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [(a0.as_ptr()) as usize as u64, a3, a4, a5].map(p_u64::<c_void>), u[1] = [8, 10, 9], i = [10]);
-    star_node(4, ap)
+    let r = hyb_op_rows(
+        a0,
+        10,
+        0,
+        0.0,
+        &[super::super::ast::node_u64(a3), super::super::ast::node_u64(a4), super::super::ast::node_u64(a5)],
+        &[8, 10, 9],
+    )?;
+    Ok(super::super::opt_nodes!(r.state.cast())[0])
 }
 pub fn scan_store(
     a0: HybShell<'_>,
@@ -422,19 +441,7 @@ pub fn scan_store(
     a4: u64,
     a5: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarExec {
-        state: a0.node().as_ptr().cast(),
-        input: a1.as_ptr().cast(),
-        context: a2.as_ptr().cast(),
-        output: p_u64::<PgNode>(a4).cast(),
-        slot: a5.as_ptr().cast(),
-        value: 7,
-        flags: 5,
-        ..Default::default()
-    };
-    pack!(ap, u[3] = [a4], i = [10]);
-    op_e(operations::star_exec, 4, ap)?;
-
+    hyb_op(a0, 10, 0, &[a1, a2, super::super::ast::node_u64(a4), a5], &[7, 5, a4])?;
     Ok(())
 }
 pub fn iter_next(a2: u64, a3: u64) -> Result<u64, SiftError> {

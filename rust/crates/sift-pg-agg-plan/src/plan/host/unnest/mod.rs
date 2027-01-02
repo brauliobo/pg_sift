@@ -146,7 +146,11 @@ pub fn node_inspect_hint(n: crate::pg::NodeOpt<'_>, hint: u32) -> Result<SiftUnP
             out.u64s[0] = read::const_value(node);
         }
         8 => fill::<pg_type::Param>(opt_abi(n), &mut out, 3, |p, o| {
-            pack!(o, i32s = [p.paramkind().0 as i32, p.paramid(), p.paramtypmod()], u32s = [p.paramtype(), p.paramcollid()]);
+            pack!(
+                o,
+                i32s = [p.paramkind().0 as i32, p.paramid(), p.paramtypmod()],
+                u32s = [p.paramtype(), p.paramcollid()]
+            );
         }),
         9 => {
             out.tag = 4;
@@ -195,7 +199,11 @@ pub fn node_inspect_hint(n: crate::pg::NodeOpt<'_>, hint: u32) -> Result<SiftUnP
         }
         30 => fill::<pg_type::CaseExpr>(opt_abi(n), &mut out, 9, |c, o| {
             o.i32s[0] = c.location();
-            pack!(o, u32s = [c.casetype(), c.casecollid()], ptrs = [c.arg().as_ptr(), c.args().as_ptr().cast(), c.defresult().as_ptr()]);
+            pack!(
+                o,
+                u32s = [c.casetype(), c.casecollid()],
+                ptrs = [c.arg().as_ptr(), c.args().as_ptr().cast(), c.defresult().as_ptr()]
+            );
         }),
         31 => fill::<pg_type::CaseWhen>(opt_abi(n), &mut out, 10, |w, o| {
             pack!(o, ptrs = [w.expr().as_ptr(), w.result().as_ptr()]);
@@ -220,10 +228,18 @@ pub fn node_inspect_hint(n: crate::pg::NodeOpt<'_>, hint: u32) -> Result<SiftUnP
             pack!(o, u32s = [c.resulttype(), c.resultcollid()], ptrs = [c.arg().as_ptr()]);
         }),
         21 => fill::<pg_type::PlaceHolderVar>(opt_abi(n), &mut out, 16, |p, o| {
-            pack!(o, i32s = [p.phlevelsup() as i32, p.phid() as i32], ptrs = [p.phexpr().as_ptr(), p.phnullingrels().as_ptr().cast()]);
+            pack!(
+                o,
+                i32s = [p.phlevelsup() as i32, p.phid() as i32],
+                ptrs = [p.phexpr().as_ptr(), p.phnullingrels().as_ptr().cast()]
+            );
         }),
         15 => fill::<pg_type::SubLink>(opt_abi(n), &mut out, 17, |s, o| {
-            pack!(o, i32s = [s.sub_link_type().0 as i32, s.location()], ptrs = [s.testexpr().as_ptr(), s.subselect().as_ptr()]);
+            pack!(
+                o,
+                i32s = [s.sub_link_type().0 as i32, s.location()],
+                ptrs = [s.testexpr().as_ptr(), s.subselect().as_ptr()]
+            );
         }),
         27 => fill::<pg_type::SubPlan>(opt_abi(n), &mut out, 18, |s, o| {
             pack!(
@@ -378,7 +394,8 @@ pub fn node_inspect_hint(n: crate::pg::NodeOpt<'_>, hint: u32) -> Result<SiftUnP
             let fe = json.formatted_expr().as_ptr();
             let ps = json.path_spec().as_ptr();
             let pv = json.passing_values().as_ptr().cast();
-            let (oe, oer) = unsafe { (PgRef::from_raw(json.on_empty().cast()), PgRef::from_raw(json.on_error().cast())) };
+            let (oe, oer) =
+                unsafe { (PgRef::from_raw(json.on_empty().cast()), PgRef::from_raw(json.on_error().cast())) };
             out.tag = 35;
             pack!(out, ptrs = [fe, ps, pv]);
             out.ptrs[3] = crate::plan::fields::json_behavior_expr(oe).as_ptr().cast();

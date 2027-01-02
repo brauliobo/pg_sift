@@ -6,10 +6,9 @@ use crate::plan::fields::{child, field, set_fields};
 use crate::plan::host::client::list_length;
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{inspect, operations, pg, snapshot};
-use core::ffi::c_void;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as pg_type;
 pub fn set_op(a0: NodeOpt<'_>, a1: u64) -> Result<(), SiftError> {
     set_fields!(a0.as_ptr(), OpExpr, opno = (a1) as _, opfuncid = 0);
@@ -85,7 +84,7 @@ impl<'pg> JsonMembers<'pg> {
         if count == 0 || start.token != 6 {
             return Ok(None);
         }
-        Ok(Some(Self { iterator: unsafe { PgRef::from_raw(start.iterator) } }))
+        Ok(Some(Self { iterator: super::super::opt_nodes!(start.iterator)[0] }))
     }
     pub fn next(&mut self, value: &mut [u64; 8]) -> Result<Option<(&'pg [u8], u64)>, SiftError> {
         let key = pg::json_next(self.iterator.as_ptr(), ptr::null_mut(), 1)?;
@@ -125,7 +124,7 @@ pub fn path_vars<'pg>(
         if va.ok == 0 {
             return Ok(None);
         }
-        unsafe { PgRef::from_raw(va.vars) }
+        super::super::opt_nodes!(va.vars)[0]
     } else {
         None
     };
@@ -194,7 +193,7 @@ pub fn path_arg(item: &mut [u64; 12], a1: NodeOpt<'_>, o: &mut [u64; 8]) -> Resu
 }
 pub fn is_not(a0: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
     if pg::ast_is_not(a0.as_ptr()) != 0 {
-        Ok(unsafe { PgRef::from_raw(pg::ast_not_arg(a0.as_ptr())) })
+        Ok(super::super::opt_nodes!(pg::ast_not_arg(a0.as_ptr()))[0])
     } else {
         Ok(None)
     }
@@ -256,9 +255,7 @@ pub fn append_json_scan_key(
     a3: NodeOpt<'_>,
     a4: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarPlan::default();
-    pack!(ap, p = [a0.as_ptr(), a3.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()), u[1] = [a1, a2]);
-    let _ = op_d(9, ap)?;
+    super::super::star_plan_op(9, [a0, a3, a4, None, None], [a1, a2], 0)?;
     Ok(())
 }
 pub fn aggrel_relid_fields(rel: &CSiftAggRel) -> Result<(u64, u64, u64, u64), SiftError> {
@@ -270,9 +267,8 @@ pub fn aggrel_relid_fields(rel: &CSiftAggRel) -> Result<(u64, u64, u64, u64), Si
             out[1] = (table.natts as i64 + 1) as u64;
             Ok(table.att_nleaves.cast_mut().cast())
         } else {
-            let (cr, idx_node) = unsafe {
-                (&*rel.colrel.cast::<sift_pg_col::am::index_options::CSiftColRel>(), PgRef::from_raw(idx))
-            };
+            let (cr, idx_node) =
+                unsafe { (&*rel.colrel.cast::<sift_pg_col::am::index_options::CSiftColRel>(), PgRef::from_raw(idx)) };
             let index = crate::plan::fields::required::<pg_type::IndexOptInfo>(idx_node)?;
             let nc = index.ncolumns() as u64;
             let ik = index.indexkeys().cast();

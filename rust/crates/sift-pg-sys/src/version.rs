@@ -136,3 +136,29 @@ of_live! {
         [s.ntuples, s.nfiltered1, s.nfiltered2, s.nloops]
     };
 }
+
+#[repr(C)]
+struct AttrMapLayout {
+    attnums: *mut pg::AttrNumber,
+    maplen: c_int,
+}
+
+#[repr(C)]
+struct JsonBehaviorLayout {
+    r#type: pg::NodeTag,
+    btype: u32,
+    expr: *mut pg::Node,
+}
+
+const _: () = {
+    assert!(core::mem::offset_of!(AttrMapLayout, attnums) == 0);
+    assert!(core::mem::offset_of!(JsonBehaviorLayout, expr) == 8);
+};
+
+of_live! {
+    attr_map_attnums(map: *const pg::AttrMap) -> *mut pg::AttrNumber => (*map.cast::<AttrMapLayout>()).attnums;
+    json_behavior_expr(behavior: *const pg::JsonBehavior) -> *mut pg::Node => (*behavior.cast::<JsonBehaviorLayout>()).expr;
+    set_json_behavior_expr(behavior: *mut pg::JsonBehavior, expr: *mut pg::Node) -> () => {
+        (*behavior.cast::<JsonBehaviorLayout>()).expr = expr;
+    };
+}

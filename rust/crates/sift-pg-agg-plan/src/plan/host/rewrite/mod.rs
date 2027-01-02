@@ -19,7 +19,6 @@ pub(crate) use planner::*;
 #[cfg(feature = "host-pg")]
 pub mod throwing;
 
-
 #[inline]
 pub fn pl_jc(jt: u64) -> u64 {
     match jt {

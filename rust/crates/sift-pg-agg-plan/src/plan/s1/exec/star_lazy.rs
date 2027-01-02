@@ -208,7 +208,7 @@ pub fn set_starlazy_can_range_fields(a0: NodeOpt<'_>, a1: u64, a2: u64) -> Resul
     Ok(())
 }
 pub fn index_expressions<'pg>(a0: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(scan_state(a0, 2)?.slot.cast()) })
+    Ok(super::super::opt_nodes!(scan_state(a0, 2)?.slot.cast())[0])
 }
 pub fn set_starlazy_heap_fields(
     a0: NodeOpt<'_>,
@@ -338,7 +338,7 @@ pub fn strategy(a0: u64, a1: NodeOpt<'_>, a2: u64) -> Result<u64, SiftError> {
     Ok(lazy::strategy(a1, a0, a2)?)
 }
 pub fn star_lazy_planstate_plan_fields_1_5<'pg>(a0: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(sort_of(a0).and_then(|sort| unsafe { PgRef::from_raw(sort.nulls_first().cast()) }))
+    Ok(sort_of(a0).and_then(|sort| super::super::opt_nodes!(sort.nulls_first().cast())[0]))
 }
 pub fn sort_support(a0: NodeOpt<'_>, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
     lazy::sort_support(a0, a1, a2, a3, a4)?;

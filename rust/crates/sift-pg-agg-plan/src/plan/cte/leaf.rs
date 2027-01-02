@@ -17,7 +17,6 @@ use sift_host::SiftError;
 
 use crate::plan::host::client as ap_host;
 
-
 /// Returns `(raw_node_tag, node_kind_ext, plan_kind)`.
 #[inline]
 pub fn node_tags(n: NodeOpt<'_>) -> (u32, u8, u8) {

@@ -54,23 +54,22 @@ pub fn evaluate(expr: NodeOpt<'_>, context: NodeOpt<'_>) -> Result<(u64, u64), S
     Ok((result.value, result.is_null))
 }
 pub(crate) use crate::plan::host::pg::packed_bytes;
-pub fn function_info(
-    context: sift_pg_base::pg::McxtRef<'_>,
-    function: u64,
-) -> Result<PgRef<'_, PgNode>, SiftError> {
+pub fn function_info(context: sift_pg_base::pg::McxtRef<'_>, function: u64) -> Result<PgRef<'_, PgNode>, SiftError> {
     let info = pg::context_zero(context.as_ptr().cast(), struct_size(SZ_FMGRINFO))?;
     unsafe {
         pg_try_call(|| fmgr_info_cxt(function as u32, info.cast(), context.as_ptr().cast()))?;
         sift_pg_base::pg::planner::live(info)
     }
 }
+fn vec_ref<'a>(vector: NodeOpt<'a>) -> &'a sift_pg_agg_abi::vector::CSiftVec {
+    unsafe { &*vector.as_ptr().cast() }
+}
 pub fn vector_datum(vector: NodeOpt<'_>, row: u64, typid: u64, scale: u64) -> Result<(u64, u64), SiftError> {
-    let (value, is_null) = vec_datum_res(unsafe { &*vector.as_ptr().cast() }, row as u16, typid as u32, scale as i32)?;
+    let (value, is_null) = vec_datum_res(vec_ref(vector), row as u16, typid as u32, scale as i32)?;
     Ok((value, u64::from(is_null)))
 }
 pub fn native_datum(vector: NodeOpt<'_>, row: u64, typid: u64, scale: u64) -> Result<u64, SiftError> {
-    let vec = unsafe { &*vector.as_ptr().cast::<sift_pg_agg_abi::vector::CSiftVec>() };
-    Ok(native_datum_res(vec, row as u16, typid as u32, scale as i32)? as u64)
+    Ok(native_datum_res(vec_ref(vector), row as u16, typid as u32, scale as i32)? as u64)
 }
 pub fn put_result(
     typid: u64,

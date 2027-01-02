@@ -311,9 +311,8 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                             }
                             tag @ (49 | 50) => {
                                 let kind = if tag == 49 { 2 } else { 3 };
-                                let (plans, nplans) = crate::plan::fields::bitmap_plan_array(unsafe {
-                                    PgRef::from_raw(a.state.cast())
-                                });
+                                let (plans, nplans) =
+                                    crate::plan::fields::bitmap_plan_array(unsafe { PgRef::from_raw(a.state.cast()) });
                                 *a = crate::plan::host::operations::ApStarExec::default()
                                     .ptrs((plans.as_ptr(),))
                                     .with_u(&[kind, nplans])

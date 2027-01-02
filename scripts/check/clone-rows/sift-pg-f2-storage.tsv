@@ -279,6 +279,7 @@
 3	fn	lens
 3	fn	list_link
 3	fn	load_be64
+9	fn	locate_remapped
 2	fn	locator
 9	fn	lookup_fast
 3	fn	lowest_class

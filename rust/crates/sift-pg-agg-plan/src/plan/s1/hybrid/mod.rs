@@ -34,8 +34,7 @@ pub fn hyb_scratch_ptrs<'pg>(sc: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 5], Sift
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(ap, p[3] = [sc.as_ptr()], i = [9]);
     let r = op_d(11, ap)?;
-    Ok([r.plan.cast(), r.input.cast(), r.expression.cast(), r.target.cast(), r.relation.cast()]
-        .map(|ptr| unsafe { PgRef::from_raw(ptr) }))
+    Ok(super::opt_nodes!(r.plan.cast(), r.input.cast(), r.expression.cast(), r.target.cast(), r.relation.cast()))
 }
 fn hyb_serves(oid: u32) -> Result<bool, SiftError> {
     let ops = store_ops_for_oid(oid, false)?.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>();
@@ -102,12 +101,10 @@ pub fn const_isnull(a2: NodeOpt<'_>) -> Result<u64, SiftError> {
     ))
 }
 pub fn mutable(a2: NodeOpt<'_>, a3: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
     if pg::ast_mutable(a2)? != 0 {
         return Ok(1);
     }
-    pack!(ap, p = [a2.as_ptr()], u[1] = [a3], i = [0]);
-    Ok(op_d(11, ap)?.action)
+    Ok(super::star_plan_op(11, [a2, None, None, None, None], [a3, 0], 0)?.action)
 }
 pub fn rte_relid(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let rid = read::rte_relid(planner_node(&a0.as_ptr()));
@@ -142,11 +139,7 @@ pub fn planner_settings(f: &mut [f64; 4]) -> Result<(u64, u64, u64), SiftError> 
     out[0] = g0.work_mem as u64;
     Ok((out[0], out[1], out[2]))
 }
-pub fn hyb_plan_hyb_scratch_ptrs(
-    a0: NodeOpt<'_>,
-    a1: NodeOpt<'_>,
-    a2: NodeOpt<'_>,
-) -> Result<(u64, u64), SiftError> {
+pub fn hyb_plan_hyb_scratch_ptrs(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let [_, _, pk_ptr, _, _] = hyb_scratch_ptrs(a2)?;
     let ok = u64::from(unsafe {
@@ -249,12 +242,11 @@ pub fn compile_grouped_aggregate<'pg>(
         i = [6, sub]
     );
     let r = op_d(11, ap)?;
-    Ok(unsafe { (r.action, PgRef::from_raw(r.plan.cast()), PgRef::from_raw(r.input.cast())) })
+    let [p, i] = super::opt_nodes!(r.plan.cast(), r.input.cast());
+    Ok((r.action, p, i))
 }
 pub fn index_column_facts(a0: NodeOpt<'_>, a1: u64, a2: u64, a3: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, p = [a0.as_ptr(), u2p(a1)], u[1] = [a2, a3], i = [3, 0]);
-    Ok(op_d(11, ap)?.action)
+    Ok(super::star_plan_op(11, [a0, super::ast::node_u64(a1), None, None, None], [a2, a3], 3)?.action)
 }
 pub fn integer_operator_strategy(a2: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();

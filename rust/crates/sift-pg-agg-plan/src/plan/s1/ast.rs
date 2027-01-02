@@ -23,10 +23,7 @@ use sift_pg_sys::pg as pg_type;
 unsafe extern "C" {
     fn record_plan_function_dependency(root: *mut sift_abi::HostPlannerInfo, funcid: u32);
 }
-pub(super) fn new_case_when<'pg>(
-    expr: NodeOpt<'_>,
-    result: NodeOpt<'_>,
-) -> Result<PgRef<'pg, PgNode>, SiftError> {
+pub(super) fn new_case_when<'pg>(expr: NodeOpt<'_>, result: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
     init_node::<pg_type::CaseWhen>(12, |w| {
         w.expr = expr.as_ptr().cast();
         w.result = result.as_ptr().cast();
@@ -265,7 +262,7 @@ fn mutate_op<'pg>(
     memory.switch(|| {
         let mut args = crate::plan::host::operations::ApStarPlan::default();
         pack!(args, p = [node.as_ptr()], u[1] = [entry, (arg.as_ptr()) as usize as u64], i = [flag]);
-        Ok(unsafe { PgRef::from_raw(op_d(0, args)?.plan.cast()) })
+        Ok(super::opt_nodes!(op_d(0, args)?.plan.cast())[0])
     })
 }
 pub fn mutate_vars_state<'pg>(

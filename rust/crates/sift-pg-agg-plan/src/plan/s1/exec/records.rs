@@ -163,7 +163,7 @@ struct IndexKeys {
 }
 
 #[repr(C)]
-struct IndexScanPrefix {
+struct ScanKeyRelPrefix {
     scan: ScanState,
     qual: *mut ExprState,
     order: *mut List,
@@ -196,7 +196,7 @@ pub(crate) fn index_relation_node<'pg>(state: crate::pg::NodeOpt<'pg>) -> crate:
     let ptr = state?.as_ptr();
     unsafe {
         let rel = match crate::plan::host::client::node_tags(ptr, false).2 {
-            36 => (*ptr.cast::<IndexScanPrefix>()).keys.relation,
+            36 => (*ptr.cast::<ScanKeyRelPrefix>()).keys.relation,
             37 => (*ptr.cast::<IndexOnlyPrefix>()).keys.relation,
             38 => (*ptr.cast::<BitmapPrefix>()).relation,
             _ => core::ptr::null_mut(),
@@ -212,6 +212,6 @@ const _: () = {
     assert!(offset_of!(GenAgg, strict) == 952);
     assert!(offset_of!(GenAgg, nsid) == 1024);
     assert!(offset_of!(IndexOnlyPrefix, keys.relation) == size_of::<ScanState>() + 64);
-    assert!(offset_of!(IndexScanPrefix, keys.relation) == size_of::<ScanState>() + 72);
+    assert!(offset_of!(ScanKeyRelPrefix, keys.relation) == size_of::<ScanState>() + 72);
     assert!(offset_of!(BitmapPrefix, relation) == size_of::<ScanState>() + 64);
 };

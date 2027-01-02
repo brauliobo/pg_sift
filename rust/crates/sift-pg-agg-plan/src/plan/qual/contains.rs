@@ -91,16 +91,7 @@ impl Lower<'_> {
             coll,
             false,
         )?;
-        pg_make_op(PgMakeOpArgs {
-            opno,
-            restype: BOOLOID,
-            l: var,
-            r: c,
-            collid: coll,
-            name: None,
-            lt: 0,
-            rt: 0,
-        })
+        pg_make_op(PgMakeOpArgs { opno, restype: BOOLOID, l: var, r: c, collid: coll, name: None, lt: 0, rt: 0 })
     }
     fn compare_expr(&self, var: PgRef<'_, PgNode>, typid: u32, ne: bool, value: u64) -> Result<u64, SiftError> {
         let equals = self.equals_expr(var, typid, value)?;

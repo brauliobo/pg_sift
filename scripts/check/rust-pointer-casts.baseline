@@ -94,8 +94,8 @@ rust/crates/sift-pg-agg-plan/src/plan/s1/exec/mod.rs	15
 rust/crates/sift-pg-agg-plan/src/plan/s1/exec/star_lazy.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/s1/exec/star_leaves.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/s1/hybrid/custom_scan.rs	2
-rust/crates/sift-pg-agg-plan/src/plan/s1/hybrid/exec.rs	11
-rust/crates/sift-pg-agg-plan/src/plan/s1/hybrid/mod.rs	3
+rust/crates/sift-pg-agg-plan/src/plan/s1/hybrid/exec.rs	10
+rust/crates/sift-pg-agg-plan/src/plan/s1/hybrid/mod.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/s1/mod.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/s1/qual/jsonb.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/s1/qual/mod.rs	14
