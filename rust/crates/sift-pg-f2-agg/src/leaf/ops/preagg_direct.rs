@@ -58,34 +58,7 @@ pub(crate) fn record_unit(
     record: &SiftDerivedRecord,
     desc: &sift_pg_f2_storage::storage::abi::SiftPartDesc,
 ) -> u32 {
-    if stored.granularity == SIFT_PREAGG_GRANULE as u32 || stored.has_lookup {
-        return UNIT_PER_GRANULE;
-    }
-    if stored.granularity != SIFT_PREAGG_PART as u32 {
-        return UNIT_NONE;
-    }
-    if derived_is_slice(record) {
-        return UNIT_PER_GRANULE;
-    }
-    if ((record.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 || (record.link.flags & SIFT_DERIVED_BATCH_DV) == 0)
-        && record.granule == 0
-        && derived_granule_span(record) == desc.ngranules
-    {
-        return if desc.ngranules == 1 { UNIT_SINGLE_GRAN } else { UNIT_WHOLE_PART };
-    }
-    if stored.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
-        return if record.part.ngranules == 1 && desc.ngranules == 1 { UNIT_SINGLE_GRAN } else { UNIT_PER_GRANULE };
-    }
-    if record.part.ngranules == 1 && desc.ngranules == 1 {
-        return UNIT_SINGLE_GRAN;
-    }
-    if record.part.ngranules == 1 {
-        return UNIT_WHOLE_PART;
-    }
-    if record.part.ngranules == desc.ngranules {
-        return UNIT_PER_GRANULE;
-    }
-    UNIT_NONE
+    crate::preagg::core::source::preagg_record_unit(stored, Some(record), Some(desc))
 }
 pub(crate) fn offer_reads_partials(
     stored: &CSiftPreaggStored,

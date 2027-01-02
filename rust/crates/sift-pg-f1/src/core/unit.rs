@@ -263,6 +263,14 @@ fn fill_page_koff(off: &[u32], koff: &mut [u16]) -> Result<(), SiftError> {
     Ok(())
 }
 
+fn page_row_bounds(rs: &[u32], p: usize, nrows: u32) -> Result<(usize, usize), SiftError> {
+    let (r0, r1) = (rs[p], rs[p + 1]);
+    if r1 < r0 || r1 > nrows {
+        return Err(keyed_corrupt_err());
+    }
+    Ok((r0 as usize, r1 as usize))
+}
+
 pub(crate) fn keyed_page_offsets_inner<'u>(view: &'u UnitView<'u>, p: u32) -> Result<&'u [u16], SiftError> {
     let vr = &view.raw;
     if p >= vr.npages {
@@ -271,11 +279,8 @@ pub(crate) fn keyed_page_offsets_inner<'u>(view: &'u UnitView<'u>, p: u32) -> Re
     unsafe {
         let np = vr.npages as usize;
         let rs = opt_slice(vr.rowstart, np + 1);
-        let (r0, r1) = (rs[p as usize], rs[p as usize + 1]);
-        if r1 < r0 || r1 > vr.nrows {
-            return Err(keyed_corrupt_err());
-        }
-        let (r0_u, r1_u) = (r0 as usize, r1 as usize);
+        let (r0_u, r1_u) = page_row_bounds(rs, p as usize, vr.nrows)?;
+        let (r0, r1) = (r0_u as u32, r1_u as u32);
         let kdone = opt_slice_mut(vr.kdone, np);
         let koffs = opt_slice_mut(vr.koff, vr.nrows as usize);
         if kdone[p as usize] {
@@ -320,11 +325,7 @@ pub(crate) fn page_offsets_all_inner(view: &UnitView<'_>) -> Result<(), SiftErro
             if kdone[p] {
                 continue;
             }
-            let r0 = rs[p] as usize;
-            let r1 = rs[p + 1] as usize;
-            if r1 < r0 || r1 > nrows {
-                return Err(keyed_corrupt_err());
-            }
+            let (r0, r1) = page_row_bounds(rs, p, vr.nrows)?;
             fill_page_koff(&off[r0..r1], &mut koffs[r0..r1])?;
             kdone[p] = true;
         }

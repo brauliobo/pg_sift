@@ -253,20 +253,12 @@ pub(super) fn sift_pdl_pg_verify_link(
     u0: u64,
     u1: u64,
 ) -> Result<(u64, u64), SiftError> {
+    let (ok, used) = sift_pdl_pg_read_link(p0, p1, u0, u1)?;
     unsafe {
         pg_try_call(|| {
-            let blk = u0 as u32;
-            let buf = sift_blk_read(&*p0, blk, SIFT_BUF_LOCK_SHARE);
-            let pg_ptr = pg::BufferGetPage(buf).cast::<u8>();
-            opt_slice_mut(p1.cast::<u8>(), sift_abi::SIFT_RS_BLCKSZ)
-                .copy_from_slice(opt_slice(pg_ptr, sift_abi::SIFT_RS_BLCKSZ));
-            pg::UnlockReleaseBuffer(buf);
-            let page_arr = &*p1.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
-            sift_page_expect(&*p0, page_arr, blk, SIFT_PT_DERIVED_LINK, u1, 0);
-            let ok = u64::from(sift_page_sum_ok(Some(page_arr)));
-            let used = u64::from(page_opaque(p1.cast::<u8>()).used);
             let magic = ptr::read_unaligned(page_data(p1.cast::<u8>()).cast::<u32>());
             if ok == 0 || magic != SIFT_DERIVED_LINK_MAGIC {
+                let blk = u0 as u32;
                 pg_ereport(
                     pg::ERROR,
                     SqlState::new(b"XX001"),

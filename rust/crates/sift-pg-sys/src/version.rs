@@ -423,27 +423,28 @@ pub unsafe fn plain_index_scans_off(rel: *mut pg::RelOptInfo) -> u64 {
     unsafe {
         let _ = rel;
         let nest = pg::NewGUCNestLevel();
-        pg::set_config_option(
-            c"enable_indexscan".as_ptr(),
-            c"off".as_ptr(),
-            pg::GucContext::PGC_USERSET,
-            pg::GucSource::PGC_S_SESSION,
-            pg::GucAction::GUC_ACTION_SAVE,
-            true,
-            0,
-            false,
-        );
-        pg::set_config_option(
-            c"enable_indexonlyscan".as_ptr(),
-            c"off".as_ptr(),
-            pg::GucContext::PGC_USERSET,
-            pg::GucSource::PGC_S_SESSION,
-            pg::GucAction::GUC_ACTION_SAVE,
-            true,
-            0,
-            false,
-        );
+        set_local_guc_saved(c"enable_indexscan", c"off");
+        set_local_guc_saved(c"enable_indexonlyscan", c"off");
         nest as u64
+    }
+}
+
+/// Saves a session-scoped GUC option inside an active `NewGUCNestLevel()` scope.
+///
+/// # Safety
+/// Must be called inside a live PostgreSQL backend with an active GUC nest level.
+pub unsafe fn set_local_guc_saved(name: &core::ffi::CStr, value: &core::ffi::CStr) {
+    unsafe {
+        pg::set_config_option(
+            name.as_ptr(),
+            value.as_ptr(),
+            pg::GucContext::PGC_USERSET,
+            pg::GucSource::PGC_S_SESSION,
+            pg::GucAction::GUC_ACTION_SAVE,
+            true,
+            0,
+            false,
+        );
     }
 }
 

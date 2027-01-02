@@ -367,6 +367,28 @@ fn gord_group_table<'s>(seg: Segment<'s>, gr: &mut GOrdLeafC<'s>, col: c_int) ->
     gr.set_grps(dst);
     Ok(())
 }
+fn gord_grp_at<'s>(seg: Segment<'s>, gr: &mut GOrdLeafC<'s>, col: c_int, idx: u32) -> Result<SiftCGOrdGrpC, SiftError> {
+    if let Some(&ent) = gr.grps().get(idx as usize) {
+        return Ok(ent);
+    }
+    let mut one = [SiftCGOrdGrpC::default()];
+    gord_grp_read(seg, gr, col, idx, &mut one)?;
+    Ok(one[0])
+}
+fn gord_grp_bounds(
+    values: u32,
+    entries: u32,
+    col: c_int,
+    e: &SiftCGOrdGrpC,
+) -> Result<(u32, u32, u32, u32), SiftError> {
+    if u64::from(e.vstart) + u64::from(e.vcount) > u64::from(values)
+        || e.nstart < values
+        || u64::from(e.nstart) + u64::from(e.ncount) > u64::from(entries)
+    {
+        return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed group.")));
+    }
+    Ok((e.vstart, e.vstart + e.vcount, e.nstart, e.nstart + e.ncount))
+}
 pub(crate) fn gorder_range(seg: Segment<'_>, col: c_int, group: i64) -> Result<(u32, u32, u32, u32), SiftError> {
     let Some(g) = gord_leaf(seg, col)? else {
         return Err(seg_corrupt(format!("The global order of leaf {col} is not there.")));
@@ -396,32 +418,14 @@ pub(crate) fn gorder_range(seg: Segment<'_>, col: c_int, group: i64) -> Result<(
         }
     }
     lo = sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
-        let e = if !grps_sl.is_empty() {
-            grps_sl[mid]
-        } else {
-            let mut one = [SiftCGOrdGrpC::default()];
-            gord_grp_read(seg, gr, col, mid as u32, &mut one)?;
-            one[0]
-        };
-        Ok(e.group < group)
+        Ok(gord_grp_at(seg, gr, col, mid as u32)?.group < group)
     })? as u32;
     if lo < gr.hdr.ngroups {
-        let e = if !grps_sl.is_empty() {
-            grps_sl[lo as usize]
-        } else {
-            let mut one = [SiftCGOrdGrpC::default()];
-            gord_grp_read(seg, gr, col, lo, &mut one)?;
-            one[0]
-        };
+        let e = gord_grp_at(seg, gr, col, lo)?;
         if e.group == group {
-            if u64::from(e.vstart) + u64::from(e.vcount) > u64::from(gr.hdr.values)
-                || e.nstart < gr.hdr.values
-                || u64::from(e.nstart) + u64::from(e.ncount) > u64::from(gr.hdr.entries)
-            {
-                return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed group.")));
-            }
+            let bounds = gord_grp_bounds(gr.hdr.values, gr.hdr.entries, col, &e)?;
             gr.ghint = lo;
-            return Ok((e.vstart, e.vstart + e.vcount, e.nstart, e.nstart + e.ncount));
+            return Ok(bounds);
         }
     }
     Ok((0, 0, 0, 0))
@@ -437,18 +441,7 @@ pub(crate) fn gorder_group_at(seg: Segment<'_>, col: c_int, gi: u32) -> Result<(
     if u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER {
         gord_group_table(seg, gr, col)?;
     }
-    let e = if let Some(ent) = gr.grps().get(gi as usize) {
-        *ent
-    } else {
-        let mut one = [SiftCGOrdGrpC::default()];
-        gord_grp_read(seg, gr, col, gi, &mut one)?;
-        one[0]
-    };
-    if u64::from(e.vstart) + u64::from(e.vcount) > u64::from(gr.hdr.values)
-        || e.nstart < gr.hdr.values
-        || u64::from(e.nstart) + u64::from(e.ncount) > u64::from(gr.hdr.entries)
-    {
-        return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed group.")));
-    }
-    Ok((e.group, e.vstart, e.vstart + e.vcount, e.nstart, e.nstart + e.ncount))
+    let e = gord_grp_at(seg, gr, col, gi)?;
+    let (v0, v1, n0, n1) = gord_grp_bounds(gr.hdr.values, gr.hdr.entries, col, &e)?;
+    Ok((e.group, v0, v1, n0, n1))
 }

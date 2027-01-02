@@ -593,16 +593,7 @@ pub(crate) unsafe fn sift_bl_par_init_scan(
         // SAFETY: initializes a parallel table scan with `synchronize_seqscans = off` inside a GUC nest level.
         unsafe {
             let nest = pg::NewGUCNestLevel();
-            pg::set_config_option(
-                c"synchronize_seqscans".as_ptr(),
-                c"off".as_ptr(),
-                pg::GucContext::PGC_USERSET,
-                pg::GucSource::PGC_S_SESSION,
-                pg::GucAction::GUC_ACTION_SAVE,
-                true,
-                0,
-                false,
-            );
+            sift_pg_sys::version::set_local_guc_saved(c"synchronize_seqscans", c"off");
             pg::table_parallelscan_initialize(heap.cast(), pscan.cast(), snap.cast());
             pg::AtEOXact_GUC(false, nest);
         }

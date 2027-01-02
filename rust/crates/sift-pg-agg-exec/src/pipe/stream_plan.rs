@@ -162,21 +162,17 @@ pub(super) fn build_stream_spec(
         spec.naggs = state.aggs.len() as i32;
         write_slice(spec.key_slot, &state.key_slots);
         write_slice(spec.key_typid, &state.key_typids);
-        for (dst, bin) in
-            opt_slice_mut(spec.bin.cast::<core::mem::MaybeUninit<_>>(), state.bins.len()).iter_mut().zip(&state.bins)
+        fn write_converted<S, T>(dst: &mut [core::mem::MaybeUninit<T>], src: &[S])
+        where
+            for<'a> T: From<&'a S>,
         {
-            dst.write(CStreamBinSpec::from(bin));
+            for (d, s) in dst.iter_mut().zip(src) {
+                d.write(T::from(s));
+            }
         }
-        for (dst, val) in
-            opt_slice_mut(spec.val.cast::<core::mem::MaybeUninit<_>>(), state.vals.len()).iter_mut().zip(&state.vals)
-        {
-            dst.write(CStreamValSpec::from(val));
-        }
-        for (dst, agg) in
-            opt_slice_mut(spec.agg.cast::<core::mem::MaybeUninit<_>>(), state.aggs.len()).iter_mut().zip(&state.aggs)
-        {
-            dst.write(CStreamAggSpec::from(agg));
-        }
+        write_converted::<_, CStreamBinSpec>(opt_slice_mut(spec.bin.cast(), state.bins.len()), &state.bins);
+        write_converted::<_, CStreamValSpec>(opt_slice_mut(spec.val.cast(), state.vals.len()), &state.vals);
+        write_converted::<_, CStreamAggSpec>(opt_slice_mut(spec.agg.cast(), state.aggs.len()), &state.aggs);
     }
     Ok(true)
 }

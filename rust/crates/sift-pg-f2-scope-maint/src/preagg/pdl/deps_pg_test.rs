@@ -273,29 +273,13 @@ pub(super) fn sift_pdl_pg_compact_hot_cut(
                 let hc = sift_pg_f2_storage::storage::part::prune::sift_f2_hot_cut(
                     sift_pg_f2_storage::storage::root::rel::rel::sift_f2_rel(p0).cast(),
                 );
-                sift_pg_table::types::CCompactCut {
-                    slot: 0,
-                    at: hc,
-                    tier: true,
-                    epoch_kind: 0,
-                    epoch_mult: 1,
-                    time_unit: 0,
-                    ..Default::default()
-                }
+                default_compact_cut(hc)
             } else if u1 != 0 {
                 sift_pg_f2_storage::storage::part::prune::sift_f2_rel_cut(
                     sift_pg_f2_storage::storage::root::rel::rel::sift_f2_rel(p0).cast(),
                 )
             } else {
-                sift_pg_table::types::CCompactCut {
-                    slot: 0,
-                    at: i64::MIN,
-                    tier: true,
-                    epoch_kind: 0,
-                    epoch_mult: 1,
-                    time_unit: 0,
-                    ..Default::default()
-                }
+                default_compact_cut(i64::MIN)
             };
             let horizon = (sift_pg_f2_storage::host::bindings().crt.sift_horizon)(p0).value;
             u64::from(sift_pg_f2_storage::storage::compact::runner::compact_api::sift_partition_compact_opts(
@@ -314,6 +298,18 @@ pub(super) fn sift_pdl_pg_compact_hot_cut(
                 p4.cast(),
             ))
         })
+    }
+}
+
+fn default_compact_cut(at: i64) -> sift_pg_table::types::CCompactCut {
+    sift_pg_table::types::CCompactCut {
+        slot: 0,
+        at,
+        tier: true,
+        epoch_kind: 0,
+        epoch_mult: 1,
+        time_unit: 0,
+        ..Default::default()
     }
 }
 
@@ -353,15 +349,7 @@ pub(super) fn sift_pdl_pg_test_index(
                     sift_pg_f2_storage::storage::root::rel::rel::sift_f2_rel(p0).cast(),
                 )
             } else {
-                sift_pg_table::types::CCompactCut {
-                    slot: 0,
-                    at: i64::MIN,
-                    tier: true,
-                    epoch_kind: 0,
-                    epoch_mult: 1,
-                    time_unit: 0,
-                    ..Default::default()
-                }
+                default_compact_cut(i64::MIN)
             };
             let mut ng: c_int = 0;
             let budget = ((sift_pg_f2_storage::host::bindings().crt.sift_mem_maint_kb)() as u64) * 1024 / 4;

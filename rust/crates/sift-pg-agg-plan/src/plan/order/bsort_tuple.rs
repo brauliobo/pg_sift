@@ -131,38 +131,7 @@ unsafe fn bsort_inline_varlena<'a>(p: *const u8) -> Option<&'a [u8]> {
     }
 }
 
-#[inline]
-unsafe fn apply_sort_abbrev_full_comparator(
-    d1: pg::Datum,
-    n1: bool,
-    d2: pg::Datum,
-    n2: bool,
-    ssup: pg::SortSupport,
-) -> c_int {
-    // SAFETY: `ssup` is a live `SortSupportData` with `abbrev_full_comparator` set.
-    unsafe {
-        if n1 {
-            if n2 {
-                0
-            } else if (*ssup).ssup_nulls_first {
-                -1
-            } else {
-                1
-            }
-        } else if n2 {
-            if (*ssup).ssup_nulls_first { 1 } else { -1 }
-        } else {
-            let mut c = match (*ssup).abbrev_full_comparator {
-                Some(f) => f(d1, d2, ssup),
-                None => 0,
-            };
-            if (*ssup).ssup_reverse {
-                c = if c == i32::MIN { i32::MAX } else { -c };
-            }
-            c
-        }
-    }
-}
+use sift_pg_sys::pg::apply_sort_abbrev_full_comparator;
 
 impl BsTupleCtx {
     pub(super) fn init(

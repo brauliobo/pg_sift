@@ -375,24 +375,13 @@ pub(crate) fn two_preagg_put_ext_keys(
                         write_key_val(&mut *v, n, &ctx.sp.const_key[i])?;
                     }
                 }
-                TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => {
-                    two_preagg_put_month_key(ctx, grp, v.as_mut(), n)?;
-                }
-                TWO_KEY_ATTR => {
-                    two_preagg_put_attr_val(
-                        o,
-                        &ctx.pb,
-                        grp,
+                TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH | TWO_KEY_ATTR | TWO_KEY_DIM => {
+                    let attr = (
                         ctx.pb.attr_dim[i],
                         ctx.pb.attr_zleaf[i],
                         crate::two::core::abi::zone_at(ctx.pb.attr_zones[i], o.g()),
-                        &mut *v,
-                        n,
-                    )?;
-                }
-                TWO_KEY_DIM => {
-                    let du = kp.dim as usize;
-                    sift_two_put_payload(ctx.dimension(du), ctx.lookup_row[du], kp.pay, v.as_mut(), n)?;
+                    );
+                    put_common_two_key(ctx, o, grp, &kp, attr, &mut *v, n)?;
                 }
                 TWO_KEY_JEXPR | TWO_KEY_DERIVE => {
                     let jidx = ctx.sp.key_jexpr[i] as usize;
@@ -421,6 +410,33 @@ pub(crate) fn two_preagg_put_ext_keys(
         Ok(())
     }
 }
+fn put_common_two_key(
+    ctx: &CTwoPreaggCtx,
+    o: &GranuleOffer<'_>,
+    grp: &CSiftPreaggGroupHdr,
+    kp: &CTwoKeyPlan,
+    attr: (i32, i32, Option<&sift_pg_f2_storage::storage::abi::CZone>),
+    v: &mut CSiftVec,
+    lane: u16,
+) -> Result<bool, SiftError> {
+    match kp.kind {
+        TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => {
+            two_preagg_put_month_key(ctx, grp, Some(v), lane)?;
+            Ok(true)
+        }
+        TWO_KEY_ATTR => {
+            two_preagg_put_attr_val(o, &ctx.pb, grp, attr.0, attr.1, attr.2, v, lane)?;
+            Ok(true)
+        }
+        TWO_KEY_DIM => {
+            let du = kp.dim as usize;
+            sift_two_put_payload(ctx.dimension(du), ctx.lookup_row[du], kp.pay, Some(v), lane)?;
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
 fn extract_spine_key(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
@@ -456,27 +472,13 @@ fn extract_spine_key(
                 }
                 Ok(true)
             }
-            TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => {
-                two_preagg_put_month_key(ctx, grp, Some(&mut tmp), 0)?;
-                Ok(true)
-            }
-            TWO_KEY_ATTR => {
-                two_preagg_put_attr_val(
-                    o,
-                    &ctx.pb,
-                    grp,
+            TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH | TWO_KEY_ATTR | TWO_KEY_DIM => {
+                let attr = (
                     ctx.pb.spine_attr_dim[s],
                     ctx.pb.spine_attr_zleaf[s],
                     crate::two::core::abi::zone_at(ctx.pb.spine_attr_zones[s], o.g()),
-                    &mut tmp,
-                    0,
-                )?;
-                Ok(true)
-            }
-            TWO_KEY_DIM => {
-                let du = kp.dim as usize;
-                sift_two_put_payload(ctx.dimension(du), ctx.lookup_row[du], kp.pay, Some(&mut tmp), 0)?;
-                Ok(true)
+                );
+                put_common_two_key(ctx, o, grp, &kp, attr, &mut tmp, 0)
             }
             TWO_KEY_ELEM => {
                 let d = ctx.pb.cdim[kp.idx as usize];

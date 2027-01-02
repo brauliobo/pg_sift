@@ -79,14 +79,14 @@ pub unsafe fn form_minimal_tuple(desc: TupleDesc, values: *const Datum, isnull: 
 /// # Safety
 /// `ssup` must be a live initialized `SortSupport`. Can raise an error.
 #[inline]
-pub unsafe fn apply_sort_comparator(
+unsafe fn apply_sort_with(
     datum1: Datum,
     is_null1: bool,
     datum2: Datum,
     is_null2: bool,
     ssup: SortSupport,
+    cmp: Option<unsafe extern "C-unwind" fn(Datum, Datum, SortSupport) -> core::ffi::c_int>,
 ) -> core::ffi::c_int {
-    // SAFETY: `ssup` is a live `SortSupportData` with a valid comparator function pointer.
     unsafe {
         if is_null1 {
             if is_null2 {
@@ -99,7 +99,7 @@ pub unsafe fn apply_sort_comparator(
         } else if is_null2 {
             if (*ssup).ssup_nulls_first { 1 } else { -1 }
         } else {
-            let mut compare = match (*ssup).comparator {
+            let mut compare = match cmp {
                 Some(f) => f(datum1, datum2, ssup),
                 None => 0,
             };
@@ -109,6 +109,30 @@ pub unsafe fn apply_sort_comparator(
             compare
         }
     }
+}
+/// # Safety
+/// `ssup` must be a live `SortSupportData` with a valid `comparator`.
+#[inline]
+pub unsafe fn apply_sort_comparator(
+    datum1: Datum,
+    is_null1: bool,
+    datum2: Datum,
+    is_null2: bool,
+    ssup: SortSupport,
+) -> core::ffi::c_int {
+    unsafe { apply_sort_with(datum1, is_null1, datum2, is_null2, ssup, (*ssup).comparator) }
+}
+/// # Safety
+/// `ssup` must be a live `SortSupportData` with `abbrev_full_comparator` set.
+#[inline]
+pub unsafe fn apply_sort_abbrev_full_comparator(
+    datum1: Datum,
+    is_null1: bool,
+    datum2: Datum,
+    is_null2: bool,
+    ssup: SortSupport,
+) -> core::ffi::c_int {
+    unsafe { apply_sort_with(datum1, is_null1, datum2, is_null2, ssup, (*ssup).abbrev_full_comparator) }
 }
 /// # Safety
 /// `slot` must be a live virtual `TupleTableSlot`. Can raise an error.
