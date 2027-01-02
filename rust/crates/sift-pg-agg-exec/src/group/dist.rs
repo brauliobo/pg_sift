@@ -50,11 +50,7 @@ pub fn dist_by_row(a: &CSiftAggCall) -> bool {
 }
 #[inline]
 pub unsafe fn dist_valued(g: &CSiftAggGroup, slot: u32) -> bool {
-    let w = slot >> 6;
-    if w >= g.dvalued_words {
-        return false;
-    }
-    unsafe { ((*g.dvalued.add(w as usize) >> (slot & 63)) & 1) != 0 }
+    unsafe { crate::abi::inline::group_dist_valued(g, slot) }
 }
 pub unsafe fn dist_set_budget(g_ref: &CSiftAggGroup, set: &CAggSet) -> u64 {
     unsafe {

@@ -75,9 +75,7 @@ pub unsafe extern "C" fn sift_ht_next_occupied_avx2(ht: Option<&CSiftSaltedHT>, 
     }
 }
 pub unsafe extern "C" fn sift_hash_bytes(p: *const c_void, len: u32) -> u64 {
-    let slice_b =
-        if len == 0 || p.is_null() { &[] } else { unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) } };
-    hash_bytes(slice_b)
+    unsafe { crate::vexpr::agg_kern::sift_aggk_hash_bytes(p, len) }
 }
 pub fn sift_rs_ht_set_simd(use_simd: bool, use_avx2: bool) {
     sift_ht_use_simd.store(use_simd, Ordering::Relaxed);

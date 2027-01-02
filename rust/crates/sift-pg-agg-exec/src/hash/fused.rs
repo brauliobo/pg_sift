@@ -149,14 +149,18 @@ fn bucket_dedup(
     })
 }
 
-fn grow_scratch(f: &mut CSiftFusedDistinct, cap: u64, is_final: bool) -> Result<bool, sift_host::SiftError> {
-    let bytes = cap * size_of::<u32>() as u64;
+fn admit_alloc_zeroed<T>(f: &mut CSiftFusedDistinct, cap: u64) -> Result<Option<*mut T>, sift_host::SiftError> {
+    let bytes = cap * size_of::<T>() as u64;
     if !admit(f, fused_bytes_of(f).saturating_add(bytes)) {
-        return Ok(false);
+        return Ok(None);
     }
+    Ok(Some(palloc_aligned_in_checked(f.cx, bytes as usize, 8, true)?.cast::<T>()))
+}
+
+fn grow_scratch(f: &mut CSiftFusedDistinct, cap: u64, is_final: bool) -> Result<bool, sift_host::SiftError> {
+    let Some(slots) = admit_alloc_zeroed::<u32>(f, cap)? else { return Ok(false) };
     // SAFETY: Allocate initialized slots before replacing the previous allocation.
     unsafe {
-        let slots = palloc_aligned_in_checked(f.cx, bytes as usize, 8, true)?.cast::<u32>();
         if !f.scratch.is_null() {
             sift_host_free(f.scratch);
         }
@@ -169,7 +173,7 @@ fn grow_scratch(f: &mut CSiftFusedDistinct, cap: u64, is_final: bool) -> Result<
     Ok(true)
 }
 
-const FUSED_TILE: usize = 256;
+pub(crate) const FUSED_TILE: usize = 256;
 #[cfg(target_arch = "x86_64")]
 const FUSED_AHEAD: usize = 12;
 
@@ -315,12 +319,7 @@ fn convert_to_buckets(f: &mut CSiftFusedDistinct) -> Result<bool, sift_host::Sif
 #[inline(never)]
 fn table_grow(f: &mut CSiftFusedDistinct) -> Result<bool, sift_host::SiftError> {
     let new_cap = f.cap.saturating_mul(2);
-    let new_bytes = (new_cap as u64) * (size_of::<FusedSlot>() as u64);
-    if !admit(f, fused_bytes_of(f).saturating_add(new_bytes)) {
-        return Ok(false);
-    }
-    // SAFETY: allocates zeroed table in `f.cx`.
-    let dst = palloc_aligned_in_checked(f.cx, new_bytes as usize, 8, true)?.cast::<FusedSlot>();
+    let Some(dst) = admit_alloc_zeroed::<FusedSlot>(f, new_cap as u64)? else { return Ok(false) };
     // SAFETY: `f.tab[..f.cap]` and `dst[..new_cap]` are valid disjoint slices; frees old `f.tab`.
     unsafe {
         fused_flat_rehash(opt_slice(f.tab, f.cap), opt_slice_mut(dst, new_cap));

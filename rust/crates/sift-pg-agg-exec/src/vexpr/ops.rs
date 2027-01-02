@@ -7,7 +7,7 @@ pub use sift_agg_vexpr::type_rules::{
     cast_lanes, cmp_i32_res, cmp_ord, esize, eval_cmp_typed, exec_arith_i128, fail_live, nan_cmp, ones,
     pow10_d as pow10_f64, pow10_i128,
 };
-use sift_agg_vexpr::{VecOpCode, arith_f64, arith_i32, arith_i64};
+use sift_agg_vexpr::{VecOpCode, arith_f64};
 use sift_simd::agg::f8_cmp;
 use sift_vec::VEC_WORDS;
 #[inline]
@@ -115,27 +115,8 @@ pub fn exec_cast_values(
         }
     }
 }
-pub fn exec_arith_i32(
-    op: u8,
-    dst: &mut [i32],
-    a: &[i32],
-    b: Option<&[i32]>,
-    c: i32,
-    chk: &[u64],
-    fail: &mut CVexprFail,
-) {
-    run_arith(arith_opcode(op), dst, a, b, c, chk, Some(fail), arith_i32);
-}
-pub fn exec_arith_i64(
-    op: u8,
-    dst: &mut [i64],
-    a: &[i64],
-    b: Option<&[i64]>,
-    c: i64,
-    chk: &[u64],
-    fail: &mut CVexprFail,
-) {
-    run_arith(arith_opcode(op), dst, a, b, c, chk, Some(fail), arith_i64);
+pub(super) fn arith_opcode_of(op: u8) -> VecOpCode {
+    arith_opcode(op)
 }
 pub fn exec_arith_f64(
     op: u8,

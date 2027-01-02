@@ -247,42 +247,31 @@ pub unsafe fn sift_rs_gtopk_new(
         Ok(t_ptr)
     }
 }
-pub(crate) fn wants_candidate(
+fn gtopk_wants_with(
     t: &CSiftGTopK,
-    mut value: impl FnMut(usize) -> Result<(u64, bool), SiftError>,
+    mut cmp_col: impl FnMut(i32, usize, u64, bool) -> Result<i32, SiftError>,
 ) -> Result<bool, SiftError> {
     let Some(worst) = worst_row(t) else {
         return Ok(true);
     };
     for i in 0..t.nitems {
         let pos = t.items[i as usize].pos as usize;
-        let (v, null) = value(pos)?;
-        let cmp = unsafe { sift_r3_gtopk_cmp_item(t, i, v, null, *worst.values.add(pos), *worst.isnull.add(pos))? };
+        let (wv, wn) = unsafe { (*worst.values.add(pos), *worst.isnull.add(pos)) };
+        let cmp = cmp_col(i, pos, wv, wn)?;
         if cmp != 0 {
             return Ok(cmp < 0);
         }
     }
     Ok(t.ties)
 }
-unsafe fn gtopk_wants_with(
-    t_ptr: *mut CSiftGTopK,
-    mut cmp_col: impl FnMut(i32, u64, bool, *mut c_void) -> Result<i32, SiftError>,
+pub(crate) fn wants_candidate(
+    t: &CSiftGTopK,
+    mut value: impl FnMut(usize) -> Result<(u64, bool), SiftError>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let t = &*t_ptr;
-        let Some(worst) = worst_row(t) else {
-            return Ok(true);
-        };
-        for i in 0..t.nitems {
-            let c = t.items[i as usize].pos as usize;
-            let ord = t.ssup.add(i as usize);
-            let cmp = cmp_col(i, *worst.values.add(c), *worst.isnull.add(c), ord.cast())?;
-            if cmp != 0 {
-                return Ok(cmp < 0);
-            }
-        }
-        Ok(t.ties)
-    }
+    gtopk_wants_with(t, |i, pos, wv, wn| {
+        let (v, null) = value(pos)?;
+        unsafe { sift_r3_gtopk_cmp_item(t, i, v, null, wv, wn) }
+    })
 }
 pub unsafe fn sift_rs_gtopk_wants_compare(
     t_ptr: *mut CSiftGTopK,
@@ -290,7 +279,9 @@ pub unsafe fn sift_rs_gtopk_wants_compare(
     ctx: *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
-        gtopk_wants_with(t_ptr, |i, worst, worst_null, ord| {
+        let t = &*t_ptr;
+        gtopk_wants_with(t, |i, _, worst, worst_null| {
+            let ord = t.ssup.add(i as usize).cast();
             crate::leaf::direct::try_pg(|| compare(ctx, i, worst, worst_null, ord))
         })
     }

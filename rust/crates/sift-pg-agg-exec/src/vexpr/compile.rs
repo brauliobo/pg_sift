@@ -96,16 +96,12 @@ impl Comp<'_> {
     }
     fn emit_act(&mut self, code: u8, ty: u32, dst: i32, a: i32, b: i32, act: i32) {
         let mut o = op_of(code, ty, act);
-        o.dst = dst as u8;
-        o.a = a as u8;
-        o.b = b as u8;
+        (o.dst, o.a, o.b) = (dst as u8, a as u8, b as u8);
         self.emit(o);
     }
     fn emit_mask_blend(&mut self, dst: i32, a: i32, mask: i32, act: i32) {
         let mut o = op_of(VEXPR_MASK_BLEND, SVEC_I64, act);
-        o.dst = dst as u8;
-        o.a = a as u8;
-        o.c = mask as u8;
+        (o.dst, o.a, o.c) = (dst as u8, a as u8, mask as u8);
         self.emit(o);
     }
     fn emit_cast(&mut self, reg: i32, from: u32, to: u32, sf: i32, st: i32, act: i32) {
@@ -258,6 +254,38 @@ impl Comp<'_> {
         }
         d
     }
+    fn comp_case_branches(
+        &mut self,
+        n: VexprNode<'_>,
+        act: i32,
+        rem: i32,
+        reset_regs: Option<i32>,
+        mut emit_then: impl FnMut(&mut Self, Option<VexprNode<'_>>, i32),
+    ) {
+        self.emit_act(VEXPR_ACT_COPY, SVEC_I64, rem, act, 0, act);
+        for k in 0..n.aux {
+            let sk0 = if k != 0 { self.skip_on(rem) } else { -1 };
+            let cond = self.comp_bool(n.arg((2 * k) as usize), rem);
+            let br = self.mask_alloc();
+            self.emit_act(VEXPR_ACT_AND, SVEC_I64, br, rem, cond, act);
+            let sk = self.skip_on(br);
+            emit_then(self, n.arg((2 * k + 1) as usize), br);
+            self.emit_act(VEXPR_ACT_ANDN, SVEC_I64, rem, rem, br, act);
+            self.patch_skip(sk);
+            if sk0 >= 0 {
+                self.patch_skip(sk0);
+            }
+            if let Some(nr) = reset_regs {
+                self.nregs = nr;
+            }
+            self.nmasks = rem + 1;
+        }
+        if n.flag {
+            let sk = self.skip_on(rem);
+            emit_then(self, n.arg((2 * n.aux) as usize), rem);
+            self.patch_skip(sk);
+        }
+    }
     fn comp_case(&mut self, n: VexprNode<'_>, act: i32, tc: &Ti) -> i32 {
         let d = self.reg_alloc();
         let m0 = self.nmasks;
@@ -266,27 +294,7 @@ impl Comp<'_> {
         o.dst = d as u8;
         o.scale = tc.scale as i16;
         self.emit(o);
-        self.emit_act(VEXPR_ACT_COPY, SVEC_I64, rem, act, 0, act);
-        for k in 0..n.aux {
-            let sk0 = if k != 0 { self.skip_on(rem) } else { -1 };
-            let cond = self.comp_bool(n.arg((2 * k) as usize), rem);
-            let br = self.mask_alloc();
-            self.emit_act(VEXPR_ACT_AND, SVEC_I64, br, rem, cond, act);
-            let sk = self.skip_on(br);
-            self.blend_branch(n.arg((2 * k + 1) as usize), tc, d, br);
-            self.emit_act(VEXPR_ACT_ANDN, SVEC_I64, rem, rem, br, act);
-            self.patch_skip(sk);
-            if sk0 >= 0 {
-                self.patch_skip(sk0);
-            }
-            self.nregs = d + 1;
-            self.nmasks = rem + 1;
-        }
-        if n.flag {
-            let sk = self.skip_on(rem);
-            self.blend_branch(n.arg((2 * n.aux) as usize), tc, d, rem);
-            self.patch_skip(sk);
-        }
+        self.comp_case_branches(n, act, rem, Some(d + 1), |this, arg, br| this.blend_branch(arg, tc, d, br));
         self.nregs = d + 1;
         self.nmasks = m0;
         d
@@ -372,14 +380,23 @@ impl Comp<'_> {
             _ => self.fail_reg(),
         }
     }
-    fn comp_val(&mut self, n: Option<VexprNode<'_>>, act: i32) -> i32 {
+    fn comp_guarded(
+        &mut self,
+        n: Option<VexprNode<'_>>,
+        on_fail: fn(&mut Self) -> i32,
+        f: fn(&mut Self, VexprNode<'_>, i32) -> i32,
+        act: i32,
+    ) -> i32 {
         let Some(node) = n.filter(|_| !self.fail && self.depth < VEXPR_MAX_DEPTH) else {
-            return self.fail_reg();
+            return on_fail(self);
         };
         self.depth += 1;
-        let d = self.comp_val_node(node, act);
+        let out = f(self, node, act);
         self.depth -= 1;
-        d
+        out
+    }
+    fn comp_val(&mut self, n: Option<VexprNode<'_>>, act: i32) -> i32 {
+        self.comp_guarded(n, Self::fail_reg, Self::comp_val_node, act)
     }
     fn comp_cmp(&mut self, n: VexprNode<'_>, act: i32) -> i32 {
         let (Some(mut x), Some(mut y)) = (n.arg(0), n.arg(1)) else { return self.fail_mask() };
@@ -419,28 +436,10 @@ impl Comp<'_> {
         let res = self.mask_alloc();
         let rem = self.mask_alloc();
         self.emit_act(VEXPR_MASK_UNKNOWN, SVEC_I64, res, 0, 0, act);
-        self.emit_act(VEXPR_ACT_COPY, SVEC_I64, rem, act, 0, act);
-        for k in 0..n.aux {
-            let sk0 = if k != 0 { self.skip_on(rem) } else { -1 };
-            let cond = self.comp_bool(n.arg((2 * k) as usize), rem);
-            let br = self.mask_alloc();
-            self.emit_act(VEXPR_ACT_AND, SVEC_I64, br, rem, cond, act);
-            let sk = self.skip_on(br);
-            let val = self.comp_bool(n.arg((2 * k + 1) as usize), br);
-            self.emit_mask_blend(res, val, br, act);
-            self.emit_act(VEXPR_ACT_ANDN, SVEC_I64, rem, rem, br, act);
-            self.patch_skip(sk);
-            if sk0 >= 0 {
-                self.patch_skip(sk0);
-            }
-            self.nmasks = rem + 1;
-        }
-        if n.flag {
-            let sk = self.skip_on(rem);
-            let val = self.comp_bool(n.arg((2 * n.aux) as usize), rem);
-            self.emit_mask_blend(res, val, rem, act);
-            self.patch_skip(sk);
-        }
+        self.comp_case_branches(n, act, rem, None, |this, arg, br| {
+            let val = this.comp_bool(arg, br);
+            this.emit_mask_blend(res, val, br, act);
+        });
         self.nmasks = res + 1;
         res
     }
@@ -564,13 +563,7 @@ impl Comp<'_> {
         }
     }
     fn comp_bool(&mut self, n: Option<VexprNode<'_>>, act: i32) -> i32 {
-        let Some(node) = n.filter(|_| !self.fail && self.depth < VEXPR_MAX_DEPTH) else {
-            return self.fail_mask();
-        };
-        self.depth += 1;
-        let ms = self.comp_bool_node(node, act);
-        self.depth -= 1;
-        ms
+        self.comp_guarded(n, Self::fail_mask, Self::comp_bool_node, act)
     }
 }
 pub fn sift_vexpr_value_type(node: VexprNode<'_>) -> Option<(u32, c_int)> {

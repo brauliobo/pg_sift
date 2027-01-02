@@ -9,7 +9,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_STDDEV_POP, SAGG_VAR_SAMP};
-const SIFT_AGG_FSUM_HI_SHIFT: u32 = 48;
+use sift_host::pg_consts_shared::FSUM_HI_SHIFT as SIFT_AGG_FSUM_HI_SHIFT;
 const SIFT_AGG_FSUM_F8_SAFE_TOP: i32 = 79;
 const SIFT_AGG_FSUM_F4_SAFE_TOP: i32 = 44;
 #[inline]

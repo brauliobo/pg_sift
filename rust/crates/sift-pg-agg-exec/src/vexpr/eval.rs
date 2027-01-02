@@ -6,8 +6,8 @@ use crate::filter::eval::{CSiftInSet, sift_in_set_has_row};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::vexpr::kern::CVexprFail;
 use crate::vexpr::ops::{
-    SCMP_NE, esize, exec_arith_f64, exec_arith_i32, exec_arith_i64, exec_arith_i128, exec_cast_values, exec_cmp_vec,
-    fail_live, nan_cmp, nword, ones, pow10_i128, vword,
+    SCMP_NE, arith_opcode_of, esize, exec_arith_f64, exec_arith_i128, exec_cast_values, exec_cmp_vec, fail_live,
+    nan_cmp, nword, ones, pow10_i128, vword,
 };
 use crate::vexpr::types::{
     CSiftVecOp, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS, SIFT_VEXPR_MAX_REGS, VEXPR_ABS, VEXPR_ACT_AND, VEXPR_ACT_ANDN,
@@ -581,23 +581,25 @@ impl CSiftVexprCtx {
                             (r.src_a, r.src_b) = (a, b);
                             return Ok(VX_ACT_EXT_ARITH_I16);
                         }
-                        SVEC_I32 => exec_arith_i32(
-                            op.op,
+                        SVEC_I32 => crate::vexpr::kern::run_arith(
+                            arith_opcode_of(op.op),
                             dv.i32s_mut(),
                             av.i32s(),
                             has_b.then(|| bv.i32s()),
                             imm_i64 as i32,
                             chk,
-                            &mut r.fail,
+                            Some(&mut r.fail),
+                            sift_agg_vexpr::arith_i32,
                         ),
-                        SVEC_I64 | SVEC_NUM64 => exec_arith_i64(
-                            op.op,
+                        SVEC_I64 | SVEC_NUM64 => crate::vexpr::kern::run_arith(
+                            arith_opcode_of(op.op),
                             dv.i64s_mut(),
                             av.i64s(),
                             has_b.then(|| bv.i64s()),
                             imm_i64,
                             chk,
-                            &mut r.fail,
+                            Some(&mut r.fail),
+                            sift_agg_vexpr::arith_i64,
                         ),
                         SVEC_NUM128 => exec_arith_i128(
                             op.op,

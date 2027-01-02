@@ -181,13 +181,11 @@ unsafe fn varlena_bytes(p: *const u8) -> (*const u8, usize) {
 }
 #[inline]
 unsafe fn tslot_bytes(s: &Acc) -> &[u8] {
-    let len = s.v1 as usize;
-    let ptr_b = if (s.aux & SIFT_TSLOT_INLINE as i64) != 0 {
-        ptr::from_ref(&s.v0).cast::<u8>()
-    } else {
-        crate::abi::pg_leaves::u64_p::<u8>(s.v0).cast_const()
-    };
-    unsafe { opt_slice(ptr_b, len) }
+    let mut len = 0u32;
+    unsafe {
+        let ptr_b = crate::abi::inline::sift_tslot_bytes(ptr::from_ref(s).cast(), &raw mut len);
+        opt_slice(ptr_b.cast(), len as usize)
+    }
 }
 unsafe fn tslot_set(ar: &mut CSiftTextArena, s: &mut Acc, bytes: &[u8]) -> Result<(), SiftError> {
     let (p, len) = (bytes.as_ptr(), bytes.len());

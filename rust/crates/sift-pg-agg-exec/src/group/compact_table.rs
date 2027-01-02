@@ -279,9 +279,8 @@ impl CompactTable {
     }
     /// Room for `n` more texts of `bytes` bytes in all.
     pub fn reserve_texts(&mut self, n: usize, bytes: usize) -> bool {
-        let all = self.texts.len() + n;
-        self.ids_for(all).is_some_and(|cap| self.grow_ids(cap))
-            && self.texts_for(all).is_some_and(|cap| self.texts.grow_to(cap))
+        self.reserve_ids(n)
+            && self.texts_for(self.texts.len() + n).is_some_and(|cap| self.texts.grow_to(cap))
             && self.reserve_bytes(bytes)
     }
     fn grow_ids(&mut self, cap: usize) -> bool {

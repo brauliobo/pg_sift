@@ -1,4 +1,3 @@
-use crate::abi::spec::CSiftAggCall;
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
 use crate::common::{vec_int_at, vec_is_valid};
 use crate::group::abi::{CAggFusedGroup, CSiftAggGroup};
@@ -6,11 +5,11 @@ use crate::group::dist_tiered::{
     avail_dist_budget, ensure_fused_arrays, fused_moved, group_row_takes, nan_row, row_takes_value, sift_fused_bytes,
     sift_fused_set_budget, sift_r3_dt_fused_emit_mask_to_dist,
 };
+use crate::hash::fused::FUSED_TILE as FUSED_TILE_LEN;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group::SetIndex;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-const FUSED_TILE_LEN: usize = 256;
 struct FusedTile {
     gids: [u32; FUSED_TILE_LEN],
     vals: [u64; FUSED_TILE_LEN],
@@ -208,29 +207,6 @@ unsafe fn fused_emit_or_push(
         }
     }
 }
-unsafe fn multi_vec_row_mask_val(
-    g: &mut CSiftAggGroup,
-    fg: &CAggFusedGroup,
-    aggs: &[CSiftAggCall],
-    argvec: *const *mut CSiftVec,
-    r: u16,
-) -> (u64, u64) {
-    let (mut mask, mut val) = (0u64, 0u64);
-    unsafe {
-        for a in 0..fg.narms as usize {
-            let j = fg.aggs[a] as usize;
-            let v = &**argvec.add(j);
-            if !group_row_takes(g, &aggs[j], r) || !vec_is_valid(v, usize::from(r)) {
-                continue;
-            }
-            if mask == 0 {
-                val = vec_int_at(v, usize::from(r)) as u64;
-            }
-            mask |= 1u64 << a;
-        }
-    }
-    (mask, val)
-}
 unsafe fn fused_finish_tile(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
@@ -265,12 +241,16 @@ pub unsafe fn sift_rs_group_dist_fused_plain_arms(
         })
     }
 }
-pub unsafe fn sift_rs_group_dist_fused_group(
+enum FusedMode<'a> {
+    Group(u16),
+    Plain(&'a CSiftBatchSel),
+}
+fn run_dist_fused(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
-    argvec: *const *mut CSiftVec,
-    n: u16,
+    argvec: &[Option<&CSiftVec>],
+    mode: FusedMode<'_>,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -280,24 +260,68 @@ pub unsafe fn sift_rs_group_dist_fused_group(
                     ensure_fused_arrays(g, set_index)?;
                     let aggs = &*(*g.spec).calls;
                     let mut t = FusedTile::new();
-                    for k in 0..(n as usize) {
-                        let r = g.sel[k];
-                        let (mask, val) = multi_vec_row_mask_val(g, fg, aggs, argvec, r);
-                        if mask == 0 {
-                            continue;
+                    let mut emit = |g: &mut CSiftAggGroup, slot: Option<&CSiftAggSlot64>, r: u16, sidx: u16| {
+                        let (mut mask, mut val) = (0u64, 0u64);
+                        for a in 0..fg.narms as usize {
+                            let j = fg.aggs[a] as usize;
+                            let Some(v) = argvec[j] else { continue };
+                            if !group_row_takes(g, &aggs[j], r) || !vec_is_valid(v, usize::from(r)) {
+                                continue;
+                            }
+                            if mask == 0 {
+                                val = vec_int_at(v, usize::from(r)) as u64;
+                            }
+                            mask |= 1u64 << a;
                         }
-                        let s = g.slots[k];
-                        fused_emit_or_push(g, set_index, f, &mut t, Some(&*s), val, mask, k as u16)?;
+                        if mask == 0 {
+                            return Ok(());
+                        }
+                        fused_emit_or_push(g, set_index, f, &mut t, slot, val, mask, sidx)
+                    };
+                    match mode {
+                        FusedMode::Group(n) => {
+                            for k in 0..(n as usize) {
+                                let s = g.slots[k];
+                                emit(g, Some(&*s), g.sel[k], k as u16)?;
+                            }
+                        }
+                        FusedMode::Plain(bs) => {
+                            crate::group::dist_ops::for_each_mask_bit(&bs.mask, usize::from(bs.n_raw), |ru| {
+                                let r = ru as u16;
+                                emit(g, None, r, r)
+                            })?;
+                        }
                     }
                     return fused_finish_tile(g, set_index, f, &t);
                 }
-                let agg0 = fg.aggs[0] as usize;
-                let arms = if g.filters_active && fg.fclause_mask != 0 { u64::MAX } else { fg.unfiltered_mask };
-                sift_rs_group_dist_fused_group_arms(g, set_index, f, &**argvec.add(agg0), arms, n)
+                let Some(v0) = argvec[fg.aggs[0] as usize] else { return Ok(()) };
+                match mode {
+                    FusedMode::Group(n) => {
+                        let arms = if g.filters_active && fg.fclause_mask != 0 { u64::MAX } else { fg.unfiltered_mask };
+                        sift_rs_group_dist_fused_group_arms(g, set_index, f, v0, arms, n)
+                    }
+                    FusedMode::Plain(bs) => {
+                        let frows =
+                            if g.nfilters > 0 && fg.fclause_mask != 0 { Some((*g.fmasks).rows()) } else { None };
+                        let arms = if frows.is_some() { u64::MAX } else { fg.unfiltered_mask };
+                        sift_rs_group_dist_fused_plain_arms(g, set_index, f, v0, arms, bs, frows)
+                    }
+                }
             }),
             err,
         )
     }
+}
+pub unsafe fn sift_rs_group_dist_fused_group(
+    g: &mut CSiftAggGroup,
+    set_index: SetIndex,
+    f: i32,
+    argvec: *const *mut CSiftVec,
+    n: u16,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    let args = unsafe { opt_slice(argvec.cast::<Option<&CSiftVec>>(), (*(*g.spec).calls).len()) };
+    run_dist_fused(g, set_index, f, args, FusedMode::Group(n), err)
 }
 pub unsafe fn sift_rs_group_dist_fused_plain(
     g: &mut CSiftAggGroup,
@@ -307,31 +331,8 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
     argvec: *const *mut CSiftVec,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::common::status(
-            g.with_fused_group(f, |g, fg| {
-                if fg.multi_vec {
-                    ensure_fused_arrays(g, set_index)?;
-                    let aggs = &*(*g.spec).calls;
-                    let mut t = FusedTile::new();
-                    crate::group::dist_ops::for_each_mask_bit(&bs.mask, usize::from(bs.n_raw), |ru| {
-                        let r = ru as u16;
-                        let (mask, val) = multi_vec_row_mask_val(g, fg, aggs, argvec, r);
-                        if mask == 0 {
-                            return Ok(());
-                        }
-                        fused_emit_or_push(g, set_index, f, &mut t, None, val, mask, r)
-                    })?;
-                    return fused_finish_tile(g, set_index, f, &t);
-                }
-                let frows = if g.nfilters > 0 && fg.fclause_mask != 0 { Some((*g.fmasks).rows()) } else { None };
-                let agg0 = fg.aggs[0] as usize;
-                let arms = if frows.is_some() { u64::MAX } else { fg.unfiltered_mask };
-                sift_rs_group_dist_fused_plain_arms(g, set_index, f, &**argvec.add(agg0), arms, bs, frows)
-            }),
-            err,
-        )
-    }
+    let args = unsafe { opt_slice(argvec.cast::<Option<&CSiftVec>>(), (*(*g.spec).calls).len()) };
+    run_dist_fused(g, set_index, f, args, FusedMode::Plain(bs), err)
 }
 pub unsafe fn sift_rs_group_dist_fused_single(
     g: &mut CSiftAggGroup,
