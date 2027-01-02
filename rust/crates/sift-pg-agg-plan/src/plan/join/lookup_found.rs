@@ -448,16 +448,15 @@ pub fn sift_agg_found_planned(
         return Ok(false);
     }
     let index = crate::plan::host::pg::index_open(u64::from(fact_index), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    let heap_oid = join_host::structs::tail::relation_info(unsafe { PgRef::from_raw(index.cast()) })?[2];
+    let (index_r, root_r) = unsafe { (PgRef::from_raw(index.cast()), PgRef::from_raw(root.as_ptr().cast())) };
+    let heap_oid = join_host::structs::tail::relation_info(index_r)?[2];
     let heap = crate::plan::host::pg::table_open(heap_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let child_relid = r0[0] >> 32;
-    let parent_oid =
-        join_host::complex::tail::planner_entry(unsafe { PgRef::from_raw(root.as_ptr().cast()) }, child_relid)
-            .map_or(0, |r| u64::from(r.relid()));
+    let parent_oid = join_host::complex::tail::planner_entry(root_r, child_relid).map_or(0, |r| u64::from(r.relid()));
     let conn = join_host::complex::tail::dimension_cache_open(
         opt_abi(Some(ops)),
         unsafe { PgRef::from_raw(heap.cast()) },
-        unsafe { PgRef::from_raw(index.cast()) },
+        index_r,
         i64::from(xd.fatt[0]) as u64,
         parent_oid,
         i64::from(xd.kcol[0]) as u64,

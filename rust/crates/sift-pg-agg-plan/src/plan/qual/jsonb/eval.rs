@@ -335,12 +335,12 @@ pub fn json_payload_member<'pg>(
 ) -> Result<Option<&'pg [u8]>, SiftError> {
     let cx_p = cx.as_ptr();
     // SAFETY: `cx` is a live PostgreSQL `MemoryContext` and `jb` has at least `payload.len()` bytes.
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_p.cast()) };
-    let jb = crate::plan::host::pg::context_alloc(cx_p, (payload.len() as u64).max(1))?;
-
-    // SAFETY: `jb` was just allocated with at least `payload.len()` bytes.
-    unsafe { sift_pg_base::guard::copy_opt(payload.as_ptr(), jb.cast::<u8>(), payload.len()) };
-    let mut value = unsafe { opt_slice(jb.cast(), payload.len()) };
+    let (_mcxt, mut value) = unsafe {
+        let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx_p.cast());
+        let jb = crate::plan::host::pg::context_alloc(cx_p, (payload.len() as u64).max(1))?;
+        sift_pg_base::guard::copy_opt(payload.as_ptr(), jb.cast::<u8>(), payload.len());
+        (mcxt, opt_slice(jb.cast(), payload.len()))
+    };
     for key in keys.iter().flatten() {
         let Some(next) = jsonb::string_value(value, key)? else { return Ok(None) };
         value = next;
@@ -352,8 +352,10 @@ pub fn json_member(e: NodeOpt<'_>, as_text: bool) -> Result<Option<(NodeOpt<'_>,
         return Ok(None);
     };
     let snode = node_ptr(make_pg_string(&p.keys[0])?);
-    let key = u64_const::<c_char>(jsonb::jsonb_string_value(unsafe { PgRef::from_raw(snode) })?);
-    Ok(Some(unsafe { (PgRef::from_raw(u64_const(p.doc.0)), CStr::from_ptr(key)) }))
+    Ok(Some(unsafe {
+        let key = u64_const::<c_char>(jsonb::jsonb_string_value(PgRef::from_raw(snode))?);
+        (PgRef::from_raw(u64_const(p.doc.0)), CStr::from_ptr(key))
+    }))
 }
 pub fn doc_chain(e: NodeOpt<'_>) -> Result<(NodeOpt<'_>, PgListRef<'_, Node>), SiftError> {
     let Some((p, _)) = jq_run(2, 0, None, u64_p(e.as_ptr()))? else {
@@ -413,10 +415,12 @@ pub fn json_vars<'pg>(
     let mut vs =
         VarsState { rel, values, truth, presence: false, guarded: false, member_plan: plan, unguarded_members: 0 };
     let out = vars_step(e_u, &mut vs)?;
-    if vs.unguarded_members != 0 {
-        let _ = ast::bms_free(unsafe { PgRef::from_raw(node_ptr(vs.unguarded_members)) })?;
+    unsafe {
+        if vs.unguarded_members != 0 {
+            let _ = ast::bms_free(PgRef::from_raw(node_ptr(vs.unguarded_members)))?;
+        }
+        Ok(PgRef::from_raw(node_ptr(out)))
     }
-    Ok(unsafe { PgRef::from_raw(node_ptr(out)) })
 }
 pub fn json_type_col(rel: NodeOpt<'_>, v: NodeOpt<'_>) -> Result<Option<CSiftAggCol>, SiftError> {
     let vatt = ((pg_fields::var_info(planner_node(&v.as_ptr().cast())) >> 16) & 0xffff) as i16 as i32;

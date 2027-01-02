@@ -242,12 +242,12 @@ fn small_side(
     let (vals, used) = coll.finish();
     if !vals.is_empty() {
         let bytes = vals.len() * size_of::<i64>();
-        let dst = unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
+        unsafe {
+            let dst = sift_pg_base::pg::pg_try_call(|| {
                 join_host::ext::sift_mem_alloc(ptr::from_mut(mt).cast(), mt.root_cx.cast(), bytes)
-            })?
-        };
-        unsafe { sift_pg_base::guard::copy_opt(vals.as_ptr(), dst.cast::<i64>(), vals.len()) };
+            })?;
+            sift_pg_base::guard::copy_opt(vals.as_ptr(), dst.cast::<i64>(), vals.len());
+        }
     }
     Ok((vals.to_vec(), used))
 }
@@ -284,11 +284,7 @@ fn push_scan(
         )?;
         let arr_ty = crate::plan::host::pg::type_array(u64::from(st.elemtype) as u32)?;
         let cnode = join_host::make_const(arr_ty, (-1i32) as i64 as u64, u64_p(ids), 0)?.as_ptr().cast::<PgNode>();
-        join_host::update_expression(
-            unsafe { PgRef::from_raw(node_ptr(q).cast()) },
-            unsafe { PgRef::from_raw(cnode.cast()) },
-            1,
-        )?[0];
+        unsafe { join_host::update_expression(PgRef::from_raw(node_ptr(q).cast()), PgRef::from_raw(cnode.cast()), 1)? };
         let quals = crate::plan::host::pg::copy_list(spec.indexqual.cast())?;
         spec.indexqual = crate::plan::host::pg::append(quals, node_ptr(q))?.cast();
     } else {
