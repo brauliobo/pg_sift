@@ -166,7 +166,7 @@ pub fn mode_take_count_res(ga: &AggGenAgg, sid: u32, value: usize, count: i64) -
 
 /// # Safety
 /// Every populated accumulator belongs exclusively to this finalization.
-pub(crate) unsafe fn agg_mode_finish(
+pub(crate) fn agg_mode_finish(
     agen: &AggGen,
     ga: &AggGenAgg,
     accs: &[Option<PgRef<'_, Acc>>],

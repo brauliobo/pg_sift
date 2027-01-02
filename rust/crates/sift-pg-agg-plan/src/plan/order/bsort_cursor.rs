@@ -114,7 +114,7 @@ impl BlockSort {
         }))
     }
 
-    pub unsafe fn get_slot(&mut self, forward: bool, slot: &HostSlot) -> Result<bool, SiftError> {
+    pub fn get_slot(&mut self, forward: bool, slot: &HostSlot) -> Result<bool, SiftError> {
         // SAFETY: caller provides a valid `slot`; `self.out_buf` holds an aligned MinimalTuple.
         unsafe {
             sift_apc_bsort_clear_slot(slot.as_ptr());

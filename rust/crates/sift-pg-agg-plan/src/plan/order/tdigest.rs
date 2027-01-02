@@ -16,7 +16,7 @@ use sift_pg_base::pg::error::callback_result;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftTDigest {
-    pub cxt: *mut HostMemCtx,
+    cxt: *mut HostMemCtx,
     pub compression: f64,
     pub total_weight: f64,
     pub min_val: f64,
@@ -26,10 +26,10 @@ pub struct SiftTDigest {
     pub nan_count: u64,
     pub ncents: u32,
     pub cap_cents: u32,
-    pub cents: *mut SiftTDigestCentroid,
+    cents: *mut SiftTDigestCentroid,
     pub nbuf: u32,
     pub cap_buf: u32,
-    pub buf: *mut f64,
+    buf: *mut f64,
 }
 impl SiftTDigest {
     #[inline]
@@ -60,12 +60,12 @@ fn buf_limit(td: &SiftTDigest) -> u32 {
     let lim = (td.compression * 5.0) as u32;
     lim.max(TDIGEST_BUF_MIN as u32)
 }
-unsafe fn ensure_cents(td: &mut SiftTDigest, need: u32) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `td.cxt` and `td.cents[..td.cap_cents]` are valid.
+fn ensure_cents(td: &mut SiftTDigest, need: u32) -> Result<(), SiftError> {
+    // SAFETY: `td.cxt` and `td.cents[..td.cap_cents]` are managed by `sift_tdigest_*`.
     unsafe { td.cents.reserve_in(td.cxt.as_ref(), td.ncents, &mut td.cap_cents, need, 64) }
 }
-unsafe fn ensure_buf(td: &mut SiftTDigest, need: u32) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `td.cxt` and `td.buf[..td.cap_buf]` are valid.
+fn ensure_buf(td: &mut SiftTDigest, need: u32) -> Result<(), SiftError> {
+    // SAFETY: `td.cxt` and `td.buf[..td.cap_buf]` are managed by `sift_tdigest_*`.
     unsafe { td.buf.reserve_in(td.cxt.as_ref(), td.nbuf, &mut td.cap_buf, need, TDIGEST_BUF_MIN as u32) }
 }
 /// Raises at an entry point what a step below it could not do.
@@ -83,7 +83,7 @@ macro_rules! compress_pending {
         }
     };
 }
-unsafe fn load_tdigest(td: &SiftTDigest) -> TDigest {
+fn load_tdigest(td: &SiftTDigest) -> TDigest {
     // SAFETY: caller guarantees `td.cents[..td.ncents]` and `td.buf[..td.nbuf]` are initialized.
     let (cents_s, buf_s) = unsafe { (c_slice(td.cents, td.ncents as usize), c_slice(td.buf, td.nbuf as usize)) };
     let cents = cents_s.iter().map(|c| TDigestCentroid { mean: c.mean, weight: c.weight }).collect();
@@ -99,7 +99,7 @@ unsafe fn load_tdigest(td: &SiftTDigest) -> TDigest {
         buf: buf_s.to_vec(),
     })
 }
-unsafe fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) -> Result<(), SiftError> {
+fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `td` buffers and memory context are valid.
     unsafe {
         td.compression = src.compression();
@@ -134,18 +134,15 @@ unsafe fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) -> Result<(), SiftE
     }
     Ok(())
 }
-unsafe fn compress_in_place(t: &mut SiftTDigest) -> Result<(), SiftError> {
+fn compress_in_place(t: &mut SiftTDigest) -> Result<(), SiftError> {
     if (t.nbuf == 0 && t.ncents <= (t.compression * 1.5) as u32) || (t.ncents == 0 && t.nbuf == 0) {
         return Ok(());
     }
-    // SAFETY: caller guarantees `t` buffers and memory context are valid.
-    unsafe {
-        let mut rs = load_tdigest(t);
-        rs.compress();
-        store_tdigest(t, &rs)
-    }
+    let mut rs = load_tdigest(t);
+    rs.compress();
+    store_tdigest(t, &rs)
 }
-unsafe fn add_one(t: &mut SiftTDigest, x: f64) -> Result<(), SiftError> {
+fn add_one(t: &mut SiftTDigest, x: f64) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `t` buffers and memory context are valid.
     unsafe {
         let mut meta = t.meta();

@@ -145,7 +145,7 @@ unsafe extern "C" fn sift_rs_rank_drop(ptr: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<RankState<'_>>()) };
 }
 
-unsafe fn rank_exec(ex: &mut RankState<'_>, forward: bool) -> Result<(), SiftError> {
+fn rank_exec(ex: &mut RankState<'_>, forward: bool) -> Result<(), SiftError> {
     // SAFETY: `ex` holds live PG handles from `sift_tgv_rank_begin`.
     unsafe {
         if !ex.done {
@@ -189,7 +189,7 @@ fn rank_end_bsort(ex: &mut RankState<'_>) {
     }
 }
 
-unsafe fn rank_rescan(ex: &mut RankState<'_>, can_reuse: bool) -> Result<bool, SiftError> {
+fn rank_rescan(ex: &mut RankState<'_>, can_reuse: bool) -> Result<bool, SiftError> {
     if ex.done && ex.random && can_reuse {
         if let Some(ts) = ex.ts.as_mut() {
             ts.get_mut()?.rescan()?;
@@ -199,8 +199,7 @@ unsafe fn rank_rescan(ex: &mut RankState<'_>, can_reuse: bool) -> Result<bool, S
         return Ok(true);
     }
     rank_end_bsort(ex);
-    // SAFETY: `ex.tupcxt` and `ex.cxt` are live PG memory contexts.
-    unsafe { rank_free(ex) };
+    rank_free(ex);
     ex.done = false;
     ex.why_code = 0;
     ex.mem = 0;
@@ -348,7 +347,7 @@ pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut PgNode) {
     rank_restore(unsafe { &mut *sift_rank_state(node.cast()).cast::<RankState<'_>>() });
 }
 
-unsafe fn rank_explain_inner(node: NodeOpt<'_>, ancestors: NodeOpt<'_>, es: &PgExplainState) -> Result<(), SiftError> {
+fn rank_explain_inner(node: NodeOpt<'_>, ancestors: NodeOpt<'_>, es: &PgExplainState) -> Result<(), SiftError> {
     // SAFETY: `node`, `ancestors`, and `es` are valid PostgreSQL EXPLAIN handles.
     unsafe {
         let (mut analyze, mut text_fmt) = (false, false);

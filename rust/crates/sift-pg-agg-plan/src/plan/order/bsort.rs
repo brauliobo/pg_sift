@@ -283,7 +283,7 @@ impl BlockSort {
 
     /// # Safety
     /// `slot` holds a tuple of the descriptor that the sort was begun with.
-    pub unsafe fn put_slot(&mut self, slot: &HostSlot) -> Result<(), SiftError> {
+    pub fn put_slot(&mut self, slot: &HostSlot) -> Result<(), SiftError> {
         if self.bound == 0 {
             return Ok(());
         }

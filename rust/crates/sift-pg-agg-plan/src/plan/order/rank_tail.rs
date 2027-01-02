@@ -260,7 +260,7 @@ unsafe fn compare_raw_key(
     }
 }
 
-pub unsafe fn rank_tie_sort(
+pub fn rank_tie_sort(
     st: &mut RankState<'_>,
     p: usize,
     pk: Option<&[PackedRow]>,

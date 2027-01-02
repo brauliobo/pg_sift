@@ -246,7 +246,7 @@ struct IdVal {
     val: usize,
 }
 
-unsafe fn rank_of(rowcxt: McxtRef<'_>, k: &RankKeyState<'_>) -> Result<(Vec<u32>, u32), SiftError> {
+fn rank_of(rowcxt: McxtRef<'_>, k: &RankKeyState<'_>) -> Result<(Vec<u32>, u32), SiftError> {
     if k.nd == 0 {
         return Ok((Vec::new(), 0));
     }
@@ -314,7 +314,7 @@ fn meta_val(m: &KeyPackMeta, k: &RankKeyState<'_>, r: usize) -> (u64, u64) {
     (nb, v)
 }
 
-unsafe fn rank_sort(st: &mut RankState<'_>) -> Result<(), SiftError> {
+fn rank_sort(st: &mut RankState<'_>) -> Result<(), SiftError> {
     let (n, nkeys) = (st.nrows as usize, st.keys.len());
     let p = st.keys.iter().position(|k| k.kind == RankKeyKind::Raw).unwrap_or(nkeys);
     st.prefix_keys = p as i32;
@@ -325,8 +325,7 @@ unsafe fn rank_sort(st: &mut RankState<'_>) -> Result<(), SiftError> {
         if st.keys[i].kind != RankKeyKind::Ranked {
             continue;
         }
-        // SAFETY: `st.rowcxt` and `st.keys[i].ssup` are live PG handles.
-        let (rank, max_rank) = unsafe { rank_of(st.rowcxt, &st.keys[i]) }?;
+        let (rank, max_rank) = rank_of(st.rowcxt, &st.keys[i])?;
         if !rank.is_empty() {
             for (r, id) in st.keys[i].ids.iter_mut().take(n).enumerate() {
                 if (r & 4095) == 0 {
@@ -401,8 +400,7 @@ unsafe fn rank_sort(st: &mut RankState<'_>) -> Result<(), SiftError> {
         rank_prefix_sort(st, p)?;
     }
     if p < nkeys {
-        // SAFETY: `st` holds live PG contexts, tuple descriptor, and MinimalTuple pointers.
-        unsafe { rank_tie_sort(st, p, pk.as_deref(), pk128.as_deref()) }?;
+        rank_tie_sort(st, p, pk.as_deref(), pk128.as_deref())?;
     }
     drop(pk);
     drop(pk128);
@@ -420,7 +418,7 @@ unsafe fn rank_sort(st: &mut RankState<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub unsafe fn rank_free(st: &mut RankState<'_>) {
+pub fn rank_free(st: &mut RankState<'_>) {
     for k in &mut st.keys {
         rank_key_reset(k);
     }
@@ -439,7 +437,7 @@ pub unsafe fn rank_free(st: &mut RankState<'_>) {
     st.ntie_groups = 0;
 }
 
-unsafe fn rank_to_bsort(st: &mut RankState<'_>, why_code: u8) -> Result<(), SiftError> {
+fn rank_to_bsort(st: &mut RankState<'_>, why_code: u8) -> Result<(), SiftError> {
     let nkeys = st.keys.len();
     let (mut atts, mut ops, mut colls, mut nfs) =
         ([0i16; RANK_MAX_KEYS], [0u32; RANK_MAX_KEYS], [0u32; RANK_MAX_KEYS], [false; RANK_MAX_KEYS]);
@@ -479,7 +477,7 @@ unsafe fn rank_to_bsort(st: &mut RankState<'_>, why_code: u8) -> Result<(), Sift
     }
 }
 
-unsafe fn rank_put<'cx>(
+fn rank_put<'cx>(
     st: &mut RankState<'cx>,
     tup: PgRef<'cx, u8>,
     tup_len: u32,
@@ -549,7 +547,7 @@ unsafe fn rank_put<'cx>(
     Ok(())
 }
 
-unsafe fn rank_is_sorted(st: &RankState<'_>) -> Result<bool, SiftError> {
+fn rank_is_sorted(st: &RankState<'_>) -> Result<bool, SiftError> {
     if st.keys.iter().any(|k| k.kind == RankKeyKind::Raw) {
         return Ok(false);
     }
@@ -591,7 +589,7 @@ unsafe fn rank_is_sorted(st: &RankState<'_>) -> Result<bool, SiftError> {
     Ok(true)
 }
 
-pub unsafe fn rank_fill(st: &mut RankState<'_>) -> Result<(), SiftError> {
+pub fn rank_fill(st: &mut RankState<'_>) -> Result<(), SiftError> {
     let nkeys = st.keys.len();
     let row_width = size_of::<PackedRow128>().max(size_of::<IdVal>()).max(nkeys * size_of::<u32>());
     let max_rows = (MAX_ALLOC_SIZE / row_width - 1) as u64;

@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_ca_first_begin(
         Ok(())
     });
 }
-unsafe fn first_release(st: &mut FirstExecState) {
+fn first_release(st: &mut FirstExecState) {
     // SAFETY: `st` holds handles allocated in `first_run` that are released once here.
     unsafe {
         if let Some(first) = st.first.take() {
@@ -93,7 +93,7 @@ unsafe fn first_release(st: &mut FirstExecState) {
         st.emitted = 0;
     }
 }
-unsafe fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), SiftError> {
+fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), SiftError> {
     unsafe {
         let n0 = crate::plan::node::snapshot::scan_node(node.as_ptr().cast())?;
         let desc = slot_descriptor(&*n0.slot.cast())?;
@@ -208,7 +208,7 @@ pub unsafe extern "C" fn sift_ca_first_rescan(node: *mut sift_abi::PgCustomScanS
         // Releasing a spilled sort can run the query context callback, which takes the map.
         if let Some(mut st) = FIRST_STATES.with(|m| m.borrow_mut().remove(&(node as usize))) {
             // SAFETY: `st` holds live PG resources from `first_run`.
-            unsafe { first_release(&mut st) };
+            first_release(&mut st);
             st.done = CSiftAggFirstStats::default();
             FIRST_STATES.with(|m| m.borrow_mut().insert(node as usize, st));
         }
