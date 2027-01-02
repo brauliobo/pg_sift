@@ -86,7 +86,6 @@
 2	fn	call_fusable
 2	fn	col_is_plain_date
 8	fn	const_int4
-7	fn	create_allocset
 19	fn	derive
 12	fn	dist_cache_seen
 9	fn	elem_late
@@ -163,7 +162,7 @@
 10	fn	sift_rs_un_key_leaf
 11	fn	sift_rs_un_seed_object_keys
 6	fn	sift_rs_win_validate_rolling_frame
-3	fn	sift_un_fn_late
+2	fn	sift_un_fn_late
 3	fn	slice_bit
 3	fn	slot
 15	fn	spine_rows_equal

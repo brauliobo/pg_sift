@@ -46,7 +46,7 @@
 2	fn	u_pg_commutator
 23	fn	u_pg_emit_late
 10	fn	u_pg_json_arr_len
-9	fn	u_pg_make_array
+8	fn	u_pg_make_array
 11	fn	u_pg_un_emit_op
 10	fn	u_pg_un_pairs_new
 9	fn	vec_type_of_oid

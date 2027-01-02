@@ -1,21 +1,19 @@
 use core::ffi::{c_char, c_int};
 use sift_agg_two::cohort::{build_pair_elem_map, format_two_io_memory, pair_elem_mask_equal};
-pub unsafe fn sift_rs_two_fmt_io_mem(
+pub fn sift_rs_two_fmt_io_mem(
     peak_mem_bytes: u64,
     budget_mem_bytes: u64,
     spill_count: u64,
     spill_bytes: u64,
     spill_partitions: u64,
-    buf: *mut c_char,
-    buf_len: usize,
+    dst: &mut [c_char],
 ) {
-    if buf.is_null() || buf_len == 0 {
+    if dst.is_empty() {
         return;
     }
     let s = format_two_io_memory(peak_mem_bytes, budget_mem_bytes, spill_count, spill_bytes, spill_partitions);
     let b = s.as_bytes();
-    let n = b.len().min(buf_len - 1);
-    let dst = unsafe { crate::guard::opt_slice_mut(buf, buf_len) };
+    let n = b.len().min(dst.len() - 1);
     for (d, &ch) in dst.iter_mut().take(n).zip(b) {
         *d = ch as c_char;
     }

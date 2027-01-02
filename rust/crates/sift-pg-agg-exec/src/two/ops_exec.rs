@@ -210,7 +210,7 @@ pub(super) unsafe fn preaggregate(
             })();
             drop(_mcxt);
             let _ = c_try(|| {
-                crate::two::exec::sift_two_note_inner_group(state, ig.cast());
+                crate::two::exec::sift_two_note_inner_group(state, ig.as_ref());
                 sift_agg_group_free(ig);
                 MemoryContextDelete(icx.cast());
             });
@@ -502,14 +502,14 @@ pub(super) fn clear_star(inner_state: &mut sift_abi::handles::SiftAggState, run_
             })?;
         }
         if run_preagg || !st.star_preopened {
-            c_try(|| crate::two::cohorts::sift_two_arm_star_close(ptr::from_mut(inner_state).cast()))?;
+            c_try(|| crate::two::cohorts::sift_two_arm_star_close(inner_state))?;
         }
         Ok(())
     }
 }
 pub(super) fn close_star(inner_state: &mut sift_abi::handles::SiftAggState) -> Result<(), SiftError> {
     unsafe {
-        c_try(|| crate::two::cohorts::sift_two_arm_star_close(ptr::from_mut(inner_state).cast()))?;
+        c_try(|| crate::two::cohorts::sift_two_arm_star_close(inner_state))?;
         Ok(())
     }
 }

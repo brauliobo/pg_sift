@@ -53,11 +53,13 @@ fn two_gen_can_spill(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-unsafe fn var_rel_width(
-    root: *const sift_abi::HostPlannerInfo,
-    mut e: *const sift_abi::PgNode,
+fn var_rel_width(
+    root: Option<&sift_abi::HostPlannerInfo>,
+    e: Option<&sift_abi::PgNode>,
     fallback: i32,
 ) -> Result<i32, SiftError> {
+    let Some(root) = root else { return Ok(fallback) };
+    let mut e = e.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         while !e.is_null() && node_tag(PgRef::from_raw(e.cast())) == PWT_TAG_RELABEL {
             e = u64_p(node_fields::unwrap(live(e)?)[0]);
@@ -69,12 +71,13 @@ unsafe fn var_rel_width(
         Ok(sift_plan_width(root, vf[0] as u32, vf[1] as i16, fallback))
     }
 }
-unsafe fn input_avg_width(t: &CTwoPlan, e: *const sift_pg_base::sys::pg::Expr, typid: u32) -> Result<i32, SiftError> {
+fn input_avg_width(t: &CTwoPlan, e: Option<&sift_pg_base::sys::pg::Expr>, typid: u32) -> Result<i32, SiftError> {
+    let e_ptr = e.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        let tm = c_try(|| exprTypmod(e.cast()))?;
+        let tm = c_try(|| exprTypmod(e_ptr.cast()))?;
         let fb = c_try(|| get_typavgwidth(typid, tm))?;
-        let mut w = var_rel_width(t.root.cast(), e.cast(), fb)?;
-        let mut n = e;
+        let mut w = var_rel_width(t.root.as_ref(), e_ptr.cast::<sift_abi::PgNode>().as_ref(), fb)?;
+        let mut n = e_ptr;
         while !n.is_null() && node_tag(PgRef::from_raw(n.cast())) == PWT_TAG_RELABEL {
             n = u64_p(node_fields::unwrap(live(n)?)[0]);
         }
@@ -86,7 +89,11 @@ unsafe fn input_avg_width(t: &CTwoPlan, e: *const sift_pg_base::sys::pg::Expr, t
                     let arm = &*t.arm.add(i);
                     if att >= 1 && att <= list_len(arm.cols.cast::<PgList>().as_ref()) {
                         let col = list_nth_ptr(arm.cols.cast::<PgList>().as_ref(), att - 1);
-                        w = var_rel_width(arm.sub.cast(), col.cast(), w)?;
+                        w = var_rel_width(
+                            arm.sub.cast::<sift_abi::HostPlannerInfo>().as_ref(),
+                            col.cast::<sift_abi::PgNode>().as_ref(),
+                            w,
+                        )?;
                     }
                 }
             }
@@ -142,7 +149,7 @@ pub(super) fn sift_two_gen_fits(t: &CTwoPlan, cells: f64, groups: f64) -> Result
                 is_generic: is_gen,
                 is_text: crate::common::agg_class_of_oid(typid) == SAGG_C_TEXT,
                 typbyval: bv,
-                avg_width: input_avg_width(t, e.cast(), typid)?,
+                avg_width: input_avg_width(t, e.cast::<sift_pg_base::sys::pg::Expr>().as_ref(), typid)?,
             };
         }
         Ok(sift_rs_two_gen_fits_generic(
@@ -156,12 +163,12 @@ pub(super) fn sift_two_gen_fits(t: &CTwoPlan, cells: f64, groups: f64) -> Result
         ))
     }
 }
-unsafe fn two_arm_star_sel(g: *const sift_pg_base::sys::pg::CustomPath, spec: &CSiftAggSpec) -> Result<f64, SiftError> {
+fn two_arm_star_sel(g: Option<&sift_pg_base::sys::pg::CustomPath>, spec: &CSiftAggSpec) -> Result<f64, SiftError> {
+    let Some(g) = g.filter(|_| !spec.ext.is_null()) else {
+        return Ok(1.0);
+    };
     unsafe {
-        if g.is_null() || spec.ext.is_null() {
-            return Ok(1.0);
-        }
-        let cpaths: *const PgList = u64_p(node_fields::path_data(live(g)?)[4]);
+        let cpaths: *const PgList = u64_p(node_fields::path_data(live(ptr::from_ref(g))?)[4]);
         if cpaths.is_null() {
             return Ok(1.0);
         }
@@ -215,10 +222,8 @@ unsafe fn two_arm_star_sel(g: *const sift_pg_base::sys::pg::CustomPath, spec: &C
         Ok(star_sel)
     }
 }
-unsafe fn index_probe_cost(
-    root: *mut sift_abi::HostPlannerInfo,
-    mut path: *const sift_abi::PgNode,
-) -> Result<f64, SiftError> {
+fn index_probe_cost(root: &mut sift_abi::HostPlannerInfo, path: Option<&sift_abi::PgNode>) -> Result<f64, SiftError> {
+    let mut path = path.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         while !path.is_null() {
             let tag = node_tag(PgRef::from_raw(path.cast()));
@@ -234,16 +239,16 @@ unsafe fn index_probe_cost(
         c_try(|| sift_plan_index_cost(root, path.cast::<sift_pg_base::sys::pg::IndexPath>().cast_mut()))
     }
 }
-unsafe fn dead_lookup_probe_cost(
-    root: *mut sift_abi::HostPlannerInfo,
-    g: *const c_void,
+fn dead_lookup_probe_cost(
+    root: &mut sift_abi::HostPlannerInfo,
+    g: Option<&sift_pg_base::sys::pg::CustomPath>,
     specs: &[Option<&CSiftAggSpec>],
 ) -> Result<f64, SiftError> {
+    let Some(g) = g else {
+        return Ok(0.0);
+    };
     unsafe {
-        if g.is_null() {
-            return Ok(0.0);
-        }
-        let cpaths: *const PgList = u64_p(node_fields::path_data(live(g)?)[4]);
+        let cpaths: *const PgList = u64_p(node_fields::path_data(live(ptr::from_ref(g))?)[4]);
         if cpaths.is_null() {
             return Ok(0.0);
         }
@@ -256,7 +261,7 @@ unsafe fn dead_lookup_probe_cost(
                 continue;
             }
             let child = list_nth_ptr(cpaths.cast::<PgList>().as_ref(), d);
-            let probe = index_probe_cost(root, child.cast())?;
+            let probe = index_probe_cost(root, child.cast::<sift_abi::PgNode>().as_ref())?;
             if probe > best {
                 best = probe;
             }
@@ -265,7 +270,8 @@ unsafe fn dead_lookup_probe_cost(
         Ok(best)
     }
 }
-pub(super) unsafe fn sift_two_cohort_worth_stored(t: &CTwoPlan, stored_arms: *const PgList) -> Result<bool, SiftError> {
+pub(super) fn sift_two_cohort_worth_stored(t: &CTwoPlan, stored_arms: Option<&PgList>) -> Result<bool, SiftError> {
+    let stored_arms = stored_arms.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let mut stored_specs = [None; 64];
         let mut first_group: *const c_void = ptr::null();
@@ -294,8 +300,9 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(t: &CTwoPlan, stored_arms: *co
         let Some(worth_fn) = (*(*ops).preagg).cohort_worth_stored else {
             return Ok(true);
         };
-        let star_sel = two_arm_star_sel(first_group.cast(), sp0)?;
-        let probe_cost = dead_lookup_probe_cost(t.root, first_group, &stored_specs[..nstored])?;
+        let fg = first_group.cast::<sift_pg_base::sys::pg::CustomPath>().as_ref();
+        let star_sel = two_arm_star_sel(fg, sp0)?;
+        let probe_cost = dead_lookup_probe_cost(&mut *t.root, fg, &stored_specs[..nstored])?;
         c_try(|| worth_fn(stored_specs.as_ptr().cast(), nstored as i32, star_sel, probe_cost))
     }
 }

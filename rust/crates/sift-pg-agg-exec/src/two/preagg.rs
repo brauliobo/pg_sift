@@ -242,13 +242,12 @@ pub unsafe fn two_run_preagg<'a>(
         if multi && pg_bms_num_members(non_disjoint) > 0 {
             has_pair = two_find_per_gran_pair(
                 &*spec,
-                inputs,
-                dims,
-                ndims,
-                kinds,
-                non_disjoint,
-                eligible,
-                plans_raw.cast(),
+                inputs.as_ref(),
+                dims.as_ref(),
+                sift_pg_base::guard::opt_slice(kinds, ndims.max(0) as usize),
+                non_disjoint.as_ref(),
+                eligible.as_ref(),
+                &*plans_raw.cast(),
                 &mut pair_a0,
                 &mut pair_a1,
                 &mut pair_sub_ecol,
@@ -339,10 +338,10 @@ pub unsafe fn two_run_preagg<'a>(
                 if has_pair {
                     let rok = two_pair_rollup_ok(
                         &*spec,
-                        ists[pair_a0 as usize],
-                        ists[pair_a1 as usize],
-                        plan_at(pair_a0),
-                        plan_at(pair_a1),
+                        &*ists[pair_a0 as usize].cast(),
+                        &*ists[pair_a1 as usize].cast(),
+                        &*plan_at(pair_a0).cast(),
+                        &*plan_at(pair_a1).cast(),
                         pair_sub_ecol,
                     )?;
 
@@ -375,7 +374,7 @@ pub unsafe fn two_run_preagg<'a>(
                         &ctx,
                         &order[..nord as usize],
                         narms,
-                        eligible,
+                        eligible.as_ref(),
                         &mut current,
                         &mut shared_done,
                         &mut shared_bailed,

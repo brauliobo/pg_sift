@@ -11,7 +11,6 @@ use sift_agg_two::plan::{
     two_ext_preserves_any_dim, two_gen_fits_generic_keys, two_guard_blocks_dim, two_inner_spec_header_ok,
     two_map_inner_elem_agg, two_mapping_entity_dim, two_plan_header_ok,
 };
-type DimCompatCb = unsafe fn(*mut c_void, c_int, c_int) -> bool;
 pub fn sift_rs_two_gen_fits_generic(
     keyed_sets: c_int,
     naggs: c_int,
@@ -91,60 +90,56 @@ pub fn sift_rs_two_explain_has_stats(ex: &CSiftAggExplainStats) -> bool {
         ex.budget_mem_bytes,
     )
 }
-pub unsafe fn sift_rs_two_star_dims_compat(
-    x: *const CSiftAggExt,
-    y: *const CSiftAggExt,
+pub fn sift_rs_two_star_dims_compat(
+    x: Option<&CSiftAggExt>,
+    y: Option<&CSiftAggExt>,
     npa: c_int,
     npb: c_int,
-    cb_ctx: *mut c_void,
-    compat_cb: DimCompatCb,
+    mut compat_cb: impl FnMut(c_int, c_int) -> bool,
 ) -> bool {
-    unsafe {
-        if x.is_null() || y.is_null() {
+    let (Some(xe), Some(ye)) = (x, y) else {
+        return false;
+    };
+    let nx = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
+    let ny = ye.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
+    if (npa as usize) < nx || (npb as usize) < ny {
+        return false;
+    }
+    let xm: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
+    let ym: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| ye.dim[i].mode);
+    if two_ext_preserves_any_dim(&xm[..nx]) || two_ext_preserves_any_dim(&ym[..ny]) {
+        return false;
+    }
+    let mut matched = 0u32;
+    for d in 0..nx {
+        if star_keeps_fact(xe.dim[d].mode) {
+            continue;
+        }
+        if !xe.on[d].is_null() {
             return false;
         }
-        let (xe, ye) = (&*x, &*y);
-        let nx = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
-        let ny = ye.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
-        if (npa as usize) < nx || (npb as usize) < ny {
-            return false;
-        }
-        let xm: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
-        let ym: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| ye.dim[i].mode);
-        if two_ext_preserves_any_dim(&xm[..nx]) || two_ext_preserves_any_dim(&ym[..ny]) {
-            return false;
-        }
-        let mut matched = 0u32;
-        for d in 0..nx {
-            if star_keeps_fact(xe.dim[d].mode) {
+        let mut found = false;
+        for j in 0..ny {
+            if ((matched >> j) & 1) != 0 || !ye.on[j].is_null() {
                 continue;
             }
-            if !xe.on[d].is_null() {
-                return false;
+            if !compat_cb(d as i32, j as i32) {
+                continue;
             }
-            let mut found = false;
-            for j in 0..ny {
-                if ((matched >> j) & 1) != 0 || !ye.on[j].is_null() {
-                    continue;
-                }
-                if !(compat_cb(cb_ctx, d as i32, j as i32)) {
-                    continue;
-                }
-                matched |= 1u32 << j;
-                found = true;
-                break;
-            }
-            if !found {
-                return false;
-            }
+            matched |= 1u32 << j;
+            found = true;
+            break;
         }
-        for j in 0..ny {
-            if !star_keeps_fact(ye.dim[j].mode) && ((matched >> j) & 1) == 0 {
-                return false;
-            }
+        if !found {
+            return false;
         }
-        true
     }
+    for j in 0..ny {
+        if !star_keeps_fact(ye.dim[j].mode) && ((matched >> j) & 1) == 0 {
+            return false;
+        }
+    }
+    true
 }
 pub unsafe fn sift_rs_two_bin_op_of(name: *const c_char, swapped: bool, op_out: &mut u8) -> bool {
     if name.is_null() {

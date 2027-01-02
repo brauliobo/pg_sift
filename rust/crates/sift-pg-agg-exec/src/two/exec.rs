@@ -27,19 +27,18 @@ pub extern "C" fn sift_agg_two_input_states(node: Option<&PgCustomScanState>) ->
     let Some(node) = node else { return ptr::null_mut() };
     pg_run(ptr::null_mut(), || unsafe { Ok(state_tail(two_state(node)?).arms.cast()) })
 }
-pub unsafe fn sift_two_note_inner_group(st_ptr: super::abi::TwoState<'_>, g: *const c_void) {
+pub fn sift_two_note_inner_group(st_ptr: super::abi::TwoState<'_>, g: Option<&crate::group::abi::CSiftAggGroup>) {
+    let Some(g_r) = g else {
+        return;
+    };
     unsafe {
-        if g.is_null() {
-            return;
-        }
         let st = state_tail(st_ptr);
         let mut puts = 0u64;
         let mut bytes = 0u64;
 
-        sift_agg_group_spill_stats(&*g.cast(), &mut puts, &mut bytes);
+        sift_agg_group_spill_stats(g_r, &mut puts, &mut bytes);
         st.inner_spill_count += puts;
         st.inner_spill_bytes += bytes;
-        let g_r = &*g.cast::<crate::group::abi::CSiftAggGroup>();
         st.inner_spill_parts += sift_agg_group_spill_parts(g_r);
         st.inner_peak_bytes = st.inner_peak_bytes.max(sift_agg_group_bytes(g_r));
         st.inner_budget_bytes = st.inner_budget_bytes.max(sift_agg_group_budget(g_r));
@@ -295,7 +294,7 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
         crate::guard::call_host(|_| {
             crate::shared::externs::vector::sift_vx_explain(es, &mut analyze, &mut text_fmt, &mut verbose)
         })?;
-        two_explain_routes(node, es, analyze)?;
+        two_explain_routes(node, &mut *es, analyze)?;
         if analyze {
             if st.scope_served {
                 crate::guard::call_host(|eb| {
@@ -321,7 +320,7 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
             if !st.fallback_reason.is_null() {
                 crate::guard::call_host(|eb| explain_text(es, c"Fallback Reason".as_ptr(), st.fallback_reason, eb))?;
             }
-            two_explain_arms(node, es, text_fmt, verbose)?;
+            two_explain_arms(node, &mut *es, text_fmt, verbose)?;
         }
         Ok(())
     });

@@ -73,7 +73,7 @@
 4	fn	bit_is_set
 4	fn	bit_is_set
 6	fn	blocks_to_extents
-2	fn	box_in_mcxt
+4	fn	box_in_mcxt
 4	fn	btree_worker
 5	fn	buf_page_info
 4	fn	can_leave_out
@@ -81,7 +81,6 @@
 5	fn	check_prepared_seg_format
 3	fn	clear
 9	fn	cmp_clause
-8	fn	col_rel_scan_info
 9	fn	collect_group_tids
 4	fn	column_dictionary
 2	fn	conn_slot_word_rs
@@ -98,6 +97,7 @@
 5	fn	dict_count
 6	fn	dict_peek_or_look
 2	fn	entry_key
+4	fn	f1_limit_get
 5	fn	f1c_err_format_newer_rs
 6	fn	find_bytes
 8	fn	fixed
@@ -130,6 +130,7 @@
 5	fn	live2_copy_into_edit
 4	fn	live_read_byte_at
 6	fn	log_victim_key
+8	fn	mcxt_create_mem
 3	fn	meas_views_ref
 4	fn	merge
 27	fn	mirror_inner
@@ -139,7 +140,6 @@
 5	fn	open
 2	fn	open_groups
 3	fn	opt_connect
-4	fn	opt_cstr
 3	fn	order_array_options
 21	fn	page_offsets_all_inner
 7	fn	page_rec_analyze_tuple
@@ -207,7 +207,7 @@
 3	fn	sift_rs_maint_merge_settled
 1	fn	sift_rs_unit_spare_oldest
 10	fn	sift_scope_members
-11	fn	sift_tbl_load_ring_worker_rs
+9	fn	sift_tbl_load_ring_worker_rs
 8	fn	sift_tbl_scan_getnextslot
 5	fn	sift_tbl_scan_sample_next_block
 5	fn	sift_tbl_scan_sample_next_tuple

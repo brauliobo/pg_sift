@@ -188,7 +188,7 @@
 54	fn	sift_f2s_added_rows
 10	fn	sift_f2s_derived_readiness
 11	fn	sift_f2s_lineage_has_consumers
-16	fn	sift_f2s_list_part_exact
+12	fn	sift_f2s_lists_want
 15	fn	sift_f2s_mem_open
 3	fn	sift_f8_quiet
 3	fn	sift_hdr_rings
@@ -201,10 +201,10 @@
 12	fn	sift_pg_mm_sort_begin
 14	fn	sift_pg_part_dict_load
 11	fn	sift_pg_scope_key_datum
-12	fn	sift_pg_scope_object_open
+9	fn	sift_pg_scope_object_open
 20	fn	sift_pg_struct_walk_partitions
 19	fn	sift_pg_transform_find_lineage_ref
-10	fn	sift_pg_v3_prebuilt_open
+8	fn	sift_pg_v3_prebuilt_open
 19	fn	sift_pg_w4_preagg_gran_read
 14	fn	sift_pg_w5a_part_granule_dir
 15	fn	sift_pg_w6a_scope_take

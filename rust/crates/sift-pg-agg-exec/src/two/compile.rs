@@ -32,14 +32,23 @@ pub fn refused(t: &mut CTwoPlan, code: u32, msg: &str) -> Result<bool, SiftError
     }
     Ok(false)
 }
-pub unsafe fn two_phvs(n: *mut c_void, t: &mut CTwoPlan) -> Result<*mut c_void, SiftError> {
+pub fn two_phvs(n: Option<&sift_abi::PgNode>, t: &mut CTwoPlan) -> Result<*mut c_void, SiftError> {
     let mut rewritten = core::ptr::null_mut();
     unsafe {
-        crate::guard::call_host(|eb| pg::sift_two_pg_replace(n.cast(), (t as *mut CTwoPlan).cast(), &mut rewritten, eb))
+        crate::guard::call_host(|eb| {
+            pg::sift_two_pg_replace(
+                n.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()),
+                (t as *mut CTwoPlan).cast(),
+                &mut rewritten,
+                eb,
+            )
+        })
     }?;
     Ok(rewritten.cast())
 }
-unsafe fn add_arm(t: &mut CTwoPlan, rel: *mut sift_abi::HostRelOptInfo, vars: *mut PgList) -> Result<bool, SiftError> {
+fn add_arm(t: &mut CTwoPlan, rel: &mut sift_abi::HostRelOptInfo, vars: Option<&PgList>) -> Result<bool, SiftError> {
+    let rel_p = ptr::from_mut(rel);
+    let vars_p = vars.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
         let mut usable_value = false;
         let mut is_sift = false;
@@ -48,7 +57,7 @@ unsafe fn add_arm(t: &mut CTwoPlan, rel: *mut sift_abi::HostRelOptInfo, vars: *m
         let mut f = 0;
 
         crate::guard::call_host(|eb| {
-            pg::sift_two_pg_subquery(&mut usable_value, &mut is_sift, rel.cast(), &mut subroot, &mut path, &mut f, eb)
+            pg::sift_two_pg_subquery(&mut usable_value, &mut is_sift, rel_p.cast(), &mut subroot, &mut path, &mut f, eb)
         })?;
         let arm_no = t.narms + 1;
         if !usable_value {
@@ -90,9 +99,9 @@ unsafe fn add_arm(t: &mut CTwoPlan, rel: *mut sift_abi::HostRelOptInfo, vars: *m
         if is_sift {
             t.candidate = true;
         }
-        let id = two_row_id(sub.cast())?;
+        let id = two_row_id(&*sub.cast())?;
         let mut cols: *mut PgList = ptr::null_mut();
-        for var in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
+        for var in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars_p.cast()) {
             let mut tle_target_expr = core::ptr::null_mut();
 
             crate::guard::call_host(|eb| pg::sift_two_pg_tle(sub.cast(), var.cast(), &mut tle_target_expr, eb))?;
@@ -109,7 +118,7 @@ unsafe fn add_arm(t: &mut CTwoPlan, rel: *mut sift_abi::HostRelOptInfo, vars: *m
                 pg_lappend(cols, target_expr.cast())
             }?;
         }
-        let scan_path = super::ops::subquery_path(t.root, rel, path.cast(), sub.cast(), vars, i64::from(t.ncols))?;
+        let scan_path = super::ops::subquery_path(t.root, rel_p, path.cast(), sub.cast(), vars_p, i64::from(t.ncols))?;
         if t.narms == t.arm_capacity {
             t.arm_capacity = (t.arm_capacity * 2).max(1);
             let bytes = (t.arm_capacity as usize) * size_of::<CTwoArm>();
@@ -122,18 +131,19 @@ unsafe fn add_arm(t: &mut CTwoPlan, rel: *mut sift_abi::HostRelOptInfo, vars: *m
         }
         {
             *t.arm.add(t.narms as usize) =
-                CTwoArm { rel: rel.cast(), sub: sub.cast(), cols, id: id.cast(), path: scan_path.cast() };
+                CTwoArm { rel: rel_p.cast(), sub: sub.cast(), cols, id: id.cast(), path: scan_path.cast() };
         }
         t.narms += 1;
         Ok(true)
     }
 }
-unsafe fn collect_arms(
+fn collect_arms(
     t: &mut CTwoPlan,
     parent_rti: u32,
-    parent_vars: *mut c_void,
+    parent_vars: Option<&PgList>,
     visited: &mut *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
+    let parent_vars_p = parent_vars.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
         if pg_bms_is_member(parent_rti as c_int, *visited) {
             return refused(t, AGG_REFUSE_TWO_ARMS, "the UNION ALL arms contain a cycle");
@@ -153,7 +163,7 @@ unsafe fn collect_arms(
                     i64::from(t.ncols),
                     t.root.cast(),
                     ai.cast(),
-                    parent_vars.cast(),
+                    parent_vars_p.cast(),
                     &mut child,
                     &mut child_vars,
                     u64::from(parent_rti),
@@ -175,10 +185,10 @@ unsafe fn collect_arms(
             }
             let child_rti = child_index as u32;
             if inherited {
-                if !{ collect_arms(t, child_rti, child_vars.cast(), visited) }? {
+                if !collect_arms(t, child_rti, child_vars.cast::<PgList>().as_ref(), visited)? {
                     return Ok(false);
                 }
-            } else if !{ add_arm(t, child.cast(), child_vars.cast()) }? {
+            } else if !add_arm(t, &mut *child.cast(), child_vars.cast::<PgList>().as_ref())? {
                 return Ok(false);
             }
         }
@@ -204,16 +214,17 @@ pub fn arms_of(t: &mut CTwoPlan) -> Result<bool, SiftError> {
         })?;
         t.ncols = column_count as c_int;
         if !inherited {
-            return Ok(add_arm(t, t.rel, arm_vars.cast())? && t.candidate);
+            let rel = t.rel;
+            return Ok(add_arm(t, &mut *rel, arm_vars.cast::<PgList>().as_ref())? && t.candidate);
         }
         let mut visited = ptr::null_mut();
-        let found = collect_arms(t, t.srti, ptr::null_mut(), &mut visited)?;
+        let found = collect_arms(t, t.srti, None, &mut visited)?;
 
         pg_bms_free(visited);
         Ok(found && t.candidate)
     }
 }
-unsafe fn input_of(t: &mut CTwoPlan, e: *mut c_void) -> Result<c_int, SiftError> {
+fn input_of(t: &mut CTwoPlan, e: Option<&sift_abi::PgNode>) -> Result<c_int, SiftError> {
     unsafe {
         let e2 = two_phvs(e, t)?;
         for (i, inp) in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.inputs.cast()).enumerate() {
@@ -225,7 +236,7 @@ unsafe fn input_of(t: &mut CTwoPlan, e: *mut c_void) -> Result<c_int, SiftError>
         Ok(list_len(t.inputs.cast::<PgList>().as_ref()))
     }
 }
-unsafe fn cell_expr_ok(t: &mut CTwoPlan, e: *mut c_void) -> Result<bool, SiftError> {
+fn cell_expr_ok(t: &mut CTwoPlan, e: Option<&sift_abi::PgNode>) -> Result<bool, SiftError> {
     unsafe {
         let e2 = two_phvs(e, t)?;
         let mut valid = false;
@@ -235,19 +246,19 @@ unsafe fn cell_expr_ok(t: &mut CTwoPlan, e: *mut c_void) -> Result<bool, SiftErr
         }
         let vars = pg_pull_vars(e2.cast_const().cast(), false)?;
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
-            if two_side(t, v.cast())? < 0 {
+            if two_side(t, v.cast::<sift_abi::PgNode>().as_ref())? < 0 {
                 return Ok(false);
             }
         }
         Ok(true)
     }
 }
-unsafe fn input_col(t: &mut CTwoPlan, e: *mut c_void) -> Result<CSiftAggCol, SiftError> {
+fn input_col(t: &mut CTwoPlan, e: Option<&sift_abi::PgNode>) -> Result<CSiftAggCol, SiftError> {
     unsafe {
         let e2 = two_phvs(e, t)?;
         let (_, typid, _, collid) = pg_expr_type_info(e2.cast_const().cast())?;
         let native = crate::host::sift_agg_type_native(typid);
-        let attno = input_of(t, e2)?;
+        let attno = input_of(t, e2.cast::<sift_abi::PgNode>().as_ref())?;
         let mut col: CSiftAggCol = sift_pg_base::zero::FromZeros::new_zeroed();
         col.attno = attno;
         col.typid = typid;
@@ -274,8 +285,9 @@ pub fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
                 continue;
             }
             let nkeys = (*t.spec).keys.count();
-            let ok = if (nkeys as usize) < SIFT_AGG_MAX_KEYS && cell_expr_ok(t, e.cast())? {
-                let k = input_col(t, e.cast())?;
+            let ok = if (nkeys as usize) < SIFT_AGG_MAX_KEYS && cell_expr_ok(t, e.cast::<sift_abi::PgNode>().as_ref())?
+            {
+                let k = input_col(t, e.cast::<sift_abi::PgNode>().as_ref())?;
                 let supported = super::ops::key_supported(k.typid, k.collid, k.scale as i16)?;
                 if supported {
                     (*t.spec).keys.push(planner, k)?;
@@ -336,7 +348,8 @@ pub fn compile_sets(t: &mut CTwoPlan) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-unsafe fn compile_agg(t: &mut CTwoPlan, a: *mut c_void) -> Result<bool, SiftError> {
+fn compile_agg(t: &mut CTwoPlan, a: &sift_abi::PgNode) -> Result<bool, SiftError> {
+    let a = ptr::from_ref(a).cast_mut();
     unsafe {
         let mut local_aggregate = false;
         let mut is_known = false;
@@ -406,10 +419,10 @@ unsafe fn compile_agg(t: &mut CTwoPlan, a: *mut c_void) -> Result<bool, SiftErro
         g.kind = input_kind as u32;
         if !arg.is_null() {
             let (_, _, _, coll) = pg_expr_type_info(arg.cast())?;
-            if !{ cell_expr_ok(t, arg.cast()) }? {
+            if !cell_expr_ok(t, arg.cast::<sift_abi::PgNode>().as_ref())? {
                 return Ok(false);
             }
-            g.arg = input_col(t, arg.cast())?;
+            g.arg = input_col(t, arg.cast::<sift_abi::PgNode>().as_ref())?;
             let (takes, order_ok, native) = super::ops::aggregate_support(
                 g.kind,
                 g.arg.typid,
@@ -455,7 +468,8 @@ unsafe fn compile_agg(t: &mut CTwoPlan, a: *mut c_void) -> Result<bool, SiftErro
         Ok(true)
     }
 }
-pub unsafe fn compile_aggs(t: &mut CTwoPlan, exprs: *mut PgList) -> Result<bool, SiftError> {
+pub fn compile_aggs(t: &mut CTwoPlan, exprs: Option<&PgList>) -> Result<bool, SiftError> {
+    let exprs = exprs.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let all = pg_pull_vars(exprs.cast(), true)?;
         let mut aggs: *mut c_void = ptr::null_mut();
@@ -482,7 +496,7 @@ pub unsafe fn compile_aggs(t: &mut CTwoPlan, exprs: *mut PgList) -> Result<bool,
                 continue;
             }
             let ok = if sift_pg_base::sys::pg_node_tag(n.cast()) == t_aggref {
-                compile_agg(t, n.cast())?
+                compile_agg(t, &*n.cast())?
             } else {
                 let compiled = super::ops_exec::compile_grouping(core::ptr::from_mut(t).cast(), n)?;
                 compiled

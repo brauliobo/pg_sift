@@ -13,9 +13,10 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_base::pg::guarded;
-pub unsafe fn vars_side(t: &CTwoPlan, e: *mut c_void, split_dim: c_int) -> Result<c_int, SiftError> {
+pub fn vars_side(t: &CTwoPlan, e: Option<&sift_abi::PgNode>, split_dim: c_int) -> Result<c_int, SiftError> {
+    let e = e.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        let vars = pg_pull_vars(e.cast_const().cast(), false)?;
+        let vars = pg_pull_vars(e.cast(), false)?;
         let n = list_len(vars.cast::<PgList>().as_ref());
         let mut sides = Vec::with_capacity(n.max(0) as usize);
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
@@ -47,10 +48,11 @@ pub unsafe fn vars_side(t: &CTwoPlan, e: *mut c_void, split_dim: c_int) -> Resul
         Ok(sift_rs_two_resolve_vars_side(&sides))
     }
 }
-pub unsafe fn two_side(t: &CTwoPlan, e: *mut c_void) -> Result<c_int, SiftError> {
-    unsafe { vars_side(t, e, -1) }
+pub fn two_side(t: &CTwoPlan, e: Option<&sift_abi::PgNode>) -> Result<c_int, SiftError> {
+    vars_side(t, e, -1)
 }
-unsafe fn in_step_rels(t: &CTwoPlan, dim_idx: c_int, e: *mut c_void) -> Result<bool, SiftError> {
+fn in_step_rels(t: &CTwoPlan, dim_idx: c_int, e: Option<&sift_abi::PgNode>) -> Result<bool, SiftError> {
+    let e = e.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
         let mut forbidden = false;
         let mut has_vars = false;
@@ -64,17 +66,13 @@ unsafe fn in_step_rels(t: &CTwoPlan, dim_idx: c_int, e: *mut c_void) -> Result<b
         let mut sides = Vec::with_capacity(n.max(0) as usize);
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             let super::abi::Variable { level, attribute, .. } = super::abi::variable(v.cast());
-            let s = if level == 0 && attribute > 0 { two_side(t, v.cast())? } else { -1 };
+            let s = if level == 0 && attribute > 0 { two_side(t, v.cast::<sift_abi::PgNode>().as_ref())? } else { -1 };
             sides.push(s);
         }
         Ok(sift_rs_two_vars_in_step_rels(&sides, dim_idx))
     }
 }
-unsafe fn dim_pair(
-    t: &mut CTwoPlan,
-    dim_idx: c_int,
-    ri: *mut sift_pg_base::sys::pg::RestrictInfo,
-) -> Result<bool, SiftError> {
+fn dim_pair(t: &mut CTwoPlan, dim_idx: c_int, ri: &mut sift_pg_base::sys::pg::RestrictInfo) -> Result<bool, SiftError> {
     unsafe {
         let mut equality = false;
         let mut null_safe = false;
@@ -100,8 +98,8 @@ unsafe fn dim_pair(
         }
         let opno = operator_id as u32;
         let collid = collation_id as u32;
-        let l = crate::two::plan::two_phvs(left_expr, t)?;
-        let r = crate::two::plan::two_phvs(right_expr, t)?;
+        let l = crate::two::plan::two_phvs(left_expr.cast::<sift_abi::PgNode>().as_ref(), t)?;
+        let r = crate::two::plan::two_phvs(right_expr.cast::<sift_abi::PgNode>().as_ref(), t)?;
         let mut left_volatile = false;
         let mut placeholder_flag1 = false;
 
@@ -117,8 +115,8 @@ unsafe fn dim_pair(
         if left_volatile || right_volatile {
             return Ok(false);
         }
-        let ls = vars_side(t, l, dim_idx)?;
-        let rs = vars_side(t, r, dim_idx)?;
+        let ls = vars_side(t, l.cast::<sift_abi::PgNode>().as_ref(), dim_idx)?;
+        let rs = vars_side(t, r.cast::<sift_abi::PgNode>().as_ref(), dim_idx)?;
         if ls < 0 || rs < 0 || ls == rs {
             return Ok(false);
         }
@@ -142,11 +140,8 @@ struct JoinStep {
     dim: *mut sift_abi::HostRelOptInfo,
     kind: c_int,
 }
-unsafe fn decompose_join(
-    t: &CTwoPlan,
-    mut p: *const sift_pg_base::sys::pg::Path,
-    steps: &mut Vec<JoinStep>,
-) -> Result<bool, SiftError> {
+fn decompose_join(t: &CTwoPlan, p: &sift_pg_base::sys::pg::Path, steps: &mut Vec<JoinStep>) -> Result<bool, SiftError> {
+    let mut p = ptr::from_ref(p);
     unsafe {
         for _ in 0..256 {
             let mut in_outer = false;
@@ -207,18 +202,19 @@ unsafe fn decompose_join(
         Ok(false)
     }
 }
-unsafe fn dim_join(t: &mut CTwoPlan, dim_idx: c_int, restrictlist: *const PgList) -> Result<bool, SiftError> {
+fn dim_join(t: &mut CTwoPlan, dim_idx: c_int, restrictlist: Option<&PgList>) -> Result<bool, SiftError> {
+    let restrictlist = restrictlist.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let dkind = (*t.dim.add(dim_idx as usize)).kind;
         for ri in crate::abi::pg_leaves::list_iter_ptr::<u8>(restrictlist.cast()) {
             let pushed_down = sift_pg_base::sys::pg_rinfo_is_pushed_down(ri.cast());
-            let clause = sift_pg_base::sys::pg_rinfo_clause(ri.cast()).cast();
+            let clause = sift_pg_base::sys::pg_rinfo_clause(ri.cast());
             let post = dkind != TWO_DIM_INNER && dkind != TWO_DIM_SEMI && pushed_down;
-            if !post && dim_pair(t, dim_idx, ri.cast())? {
+            if !post && dim_pair(t, dim_idx, &mut *ri.cast())? {
                 continue;
             }
-            let e = crate::two::plan::two_phvs(clause, t)?;
-            if !{ in_step_rels(t, dim_idx, e) }? {
+            let e = crate::two::plan::two_phvs(clause.cast::<sift_abi::PgNode>().as_ref(), t)?;
+            if !in_step_rels(t, dim_idx, e.cast::<sift_abi::PgNode>().as_ref())? {
                 return Ok(false);
             }
             if post {
@@ -231,7 +227,7 @@ unsafe fn dim_join(t: &mut CTwoPlan, dim_idx: c_int, restrictlist: *const PgList
         Ok(!(*t.dim.add(dim_idx as usize)).cell_keys.is_null())
     }
 }
-unsafe fn try_join_path(t: &mut CTwoPlan, p: *const sift_pg_base::sys::pg::Path) -> Result<bool, SiftError> {
+fn try_join_path(t: &mut CTwoPlan, p: &sift_pg_base::sys::pg::Path) -> Result<bool, SiftError> {
     unsafe {
         let mut steps = Vec::new();
         if !{ decompose_join(t, p, &mut steps) }? || steps.is_empty() {
@@ -265,16 +261,16 @@ unsafe fn try_join_path(t: &mut CTwoPlan, p: *const sift_pg_base::sys::pg::Path)
             return Ok(false);
         }
         for (d, step) in steps.iter().enumerate() {
-            if !{ dim_join(t, d as c_int, step.restrictlist) }? {
+            if !dim_join(t, d as c_int, step.restrictlist.as_ref())? {
                 return Ok(false);
             }
         }
         Ok(true)
     }
 }
-pub unsafe fn two_candidates(
-    root: *mut sift_abi::HostPlannerInfo,
-    input: *mut c_void,
+pub fn two_candidates(
+    root: &mut sift_abi::HostPlannerInfo,
+    input: &mut sift_abi::HostRelOptInfo,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let mut arms_relation = false;
@@ -282,11 +278,17 @@ pub unsafe fn two_candidates(
         let mut base = core::ptr::null_mut();
 
         crate::guard::call_host(|_| {
-            pg::sift_two_pg_relkind(&mut arms_relation, &mut relation_kind, root.cast(), input.cast(), &mut base)
+            pg::sift_two_pg_relkind(
+                &mut arms_relation,
+                &mut relation_kind,
+                ptr::from_mut(root).cast(),
+                ptr::from_mut(input).cast(),
+                &mut base,
+            )
         })?;
         if relation_kind == 1 {
             return Ok(if arms_relation {
-                (pg_lappend(ptr::null_mut(), input.cast())?).cast()
+                (pg_lappend(ptr::null_mut(), ptr::from_mut(input).cast())?).cast()
             } else {
                 ptr::null_mut()
             });
@@ -305,7 +307,13 @@ pub unsafe fn two_candidates(
             let mut candidate_rel = core::ptr::null_mut();
 
             crate::guard::call_host(|eb| {
-                pg::sift_two_pg_base_rel(&mut candidate, i64::from(idx), root.cast(), &mut candidate_rel, eb)
+                pg::sift_two_pg_base_rel(
+                    &mut candidate,
+                    i64::from(idx),
+                    ptr::from_mut(root).cast(),
+                    &mut candidate_rel,
+                    eb,
+                )
             })?;
             if candidate {
                 cands = pg_lappend(cands.cast(), candidate_rel.cast())?.cast();
@@ -314,13 +322,13 @@ pub unsafe fn two_candidates(
         Ok(cands)
     }
 }
-pub unsafe fn two_from(t: &mut CTwoPlan, cand: *mut c_void) -> Result<bool, SiftError> {
+pub fn two_from(t: &mut CTwoPlan, cand: &mut sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
     unsafe {
-        let relation_id = sift_pg_base::sys::pg_relopt_relid(cand.cast());
+        let relation_id = sift_pg_base::sys::pg_relopt_relid(ptr::from_mut(cand).cast());
         let base_relation =
             sift_pg_base::sys::pg_relopt_reloptkind(t.input.cast()) == sift_pg_base::sys::pg_layout().relopt_baserel;
         let pathlist = sift_pg_base::sys::pg_relopt_pathlist(t.input.cast());
-        t.rel = cand.cast();
+        t.rel = cand;
         t.srti = relation_id;
         if base_relation {
             return Ok(true);
@@ -329,7 +337,7 @@ pub unsafe fn two_from(t: &mut CTwoPlan, cand: *mut c_void) -> Result<bool, Sift
         let mut best_cost = -1.0f64;
         for p in crate::abi::pg_leaves::list_iter_ptr::<u8>(pathlist.cast()) {
             let mut trial = *t;
-            if try_join_path(&mut trial, p.cast_const().cast())? {
+            if try_join_path(&mut trial, &*p.cast())? {
                 let mut dcost = 0.0f64;
                 for d in 0..trial.ndims {
                     dcost += sift_pg_base::sys::pg_path_total((*trial.dim.add(d as usize)).path.cast());
@@ -347,18 +355,19 @@ pub unsafe fn two_from(t: &mut CTwoPlan, cand: *mut c_void) -> Result<bool, Sift
         Ok(true)
     }
 }
-pub unsafe fn two_pack_dims(
-    dims_raw: *mut c_void,
+pub fn two_pack_dims(
+    dims_raw: Option<&PgList>,
     narms: c_int,
-    custom_plans: *mut PgList,
+    custom_plans: Option<&PgList>,
     inputs: &mut *mut PgList,
 ) -> Result<*mut c_void, SiftError> {
+    let Some(dims_raw) = dims_raw else {
+        return Ok(ptr::null_mut());
+    };
+    let custom_plans = custom_plans.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        if dims_raw.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let raw_list = list_nth_ptr(dims_raw.cast::<PgList>().as_ref(), 0);
-        let post0 = list_nth_ptr(dims_raw.cast::<PgList>().as_ref(), 1);
+        let raw_list = list_nth_ptr(Some(dims_raw), 0);
+        let post0 = list_nth_ptr(Some(dims_raw), 1);
         let ndims = list_len(raw_list.cast::<PgList>().as_ref());
         let mut rels_v = Vec::with_capacity(ndims as usize);
         let mut tlists_v = Vec::with_capacity(ndims as usize);
@@ -418,11 +427,12 @@ pub unsafe fn two_pack_dims(
         Ok(res.cast())
     }
 }
-pub unsafe fn two_outer_parallel_safe(
+pub fn two_outer_parallel_safe(
     t: &CTwoPlan,
-    output_rel: *mut c_void,
-    having: *mut c_void,
+    output_rel: &sift_abi::HostRelOptInfo,
+    having: Option<&PgList>,
 ) -> Result<bool, SiftError> {
+    let having = having.map_or(ptr::null_mut(), |h| ptr::from_ref(h).cast_mut());
     unsafe {
         let mut inputs_safe = false;
 
@@ -432,7 +442,7 @@ pub unsafe fn two_outer_parallel_safe(
                 t.root.cast(),
                 t.inputs.cast(),
                 having.cast(),
-                output_rel.cast(),
+                ptr::from_ref(output_rel).cast_mut().cast(),
                 t.post_quals.cast(),
                 eb,
             )

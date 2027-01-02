@@ -302,23 +302,22 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
         res
     }
 }
-unsafe fn two_add_group_stats(g: *const c_void, ex: &mut CSiftAggExplainStats, sum_peak: bool) {
-    if g.is_null() {
+fn two_add_group_stats(g: Option<&crate::group::abi::CSiftAggGroup>, ex: &mut CSiftAggExplainStats, sum_peak: bool) {
+    let Some(g_r) = g else {
         return;
-    }
+    };
     let (mut puts, mut bytes) = (0u64, 0u64);
     unsafe {
-        sift_agg_group_spill_stats(&*g.cast(), &mut puts, &mut bytes);
-        let g_r = &*g.cast::<crate::group::abi::CSiftAggGroup>();
+        sift_agg_group_spill_stats(g_r, &mut puts, &mut bytes);
         let parts = sift_agg_group_spill_parts(g_r);
         let peak = sift_agg_group_bytes(g_r);
         let budget = sift_agg_group_budget(g_r);
         sift_rs_two_add_group_stats(ex, puts, bytes, parts, peak, budget, sum_peak);
     }
 }
-pub unsafe fn two_explain_routes(
+pub fn two_explain_routes(
     st_ptr: super::abi::TwoState<'_>,
-    es: *mut PgExplainState,
+    es: &mut PgExplainState,
     analyze: bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -327,7 +326,8 @@ pub unsafe fn two_explain_routes(
         let mut routes = Vec::with_capacity(narms as usize);
         let mut keys = Vec::with_capacity(narms as usize);
         for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
-            let Some(state) = (super::explain::arm_state(arm.cast()))? else {
+            let Some(state) = super::explain::arm_state(arm.cast::<sift_pg_base::sys::pg::PlanState>().as_ref())?
+            else {
                 continue;
             };
             let Some(spec) = state.spec.as_ref() else {
@@ -354,11 +354,10 @@ pub unsafe fn two_explain_routes(
         if let Some(&first) = sel.first() {
             let emit_one = |idx: usize| {
                 let (route, relid) = routes[idx];
-                crate::host::sift_agg_scope_route_explain(route, relid, &*es)
+                crate::host::sift_agg_scope_route_explain(route, relid, es)
             };
             emit_one(first)?;
             if sel.len() > 1 {
-                let es = &*es;
                 es.open_group(c"Scope Routes", Some(c"Scope Routes"), false)?;
                 for sidx in sel {
                     es.open_group(c"Route", None, true)?;
@@ -371,19 +370,24 @@ pub unsafe fn two_explain_routes(
         Ok(())
     }
 }
-pub unsafe fn two_explain_arms(
+pub fn two_explain_arms(
     st_ptr: super::abi::TwoState<'_>,
-    es: *mut PgExplainState,
+    es: &mut PgExplainState,
     text_fmt: bool,
     verbose: bool,
 ) -> Result<(), SiftError> {
+    let es_p = ptr::from_mut(es);
     unsafe {
         let st = state_tail(st_ptr);
         let mut ex: CSiftAggExplainStats = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut star_passes = 0u32;
-        two_add_group_stats(st.group, &mut ex, true);
+        two_add_group_stats(st.group.cast::<crate::group::abi::CSiftAggGroup>().as_ref(), &mut ex, true);
         for i in 0..st.n_arm_groups.max(0) as usize {
-            two_add_group_stats(*st.arm_groups.add(i), &mut ex, true);
+            two_add_group_stats(
+                (*st.arm_groups.add(i)).cast::<crate::group::abi::CSiftAggGroup>().as_ref(),
+                &mut ex,
+                true,
+            );
         }
         ex.spill_count += st.inner_spill_count;
         ex.spill_bytes += st.inner_spill_bytes;
@@ -391,18 +395,16 @@ pub unsafe fn two_explain_arms(
         ex.peak_mem_bytes = ex.peak_mem_bytes.max(st.inner_peak_bytes);
         ex.budget_mem_bytes = ex.budget_mem_bytes.max(st.inner_budget_bytes);
         for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
-            {
-                if let Some(state) = super::explain::arm_state(arm.cast())? {
-                    sift_rs_two_accum_arm_stats(&mut ex, &state.stats);
-                    star_passes = star_passes.max(state.star_passes);
-                    two_add_group_stats(state.group.cast(), &mut ex, false);
-                }
+            if let Some(state) = super::explain::arm_state(arm.cast::<sift_pg_base::sys::pg::PlanState>().as_ref())? {
+                sift_rs_two_accum_arm_stats(&mut ex, &state.stats);
+                star_passes = star_passes.max(state.star_passes);
+                two_add_group_stats(state.group.cast::<crate::group::abi::CSiftAggGroup>().as_ref(), &mut ex, false);
             }
         }
         if text_fmt {
             if star_passes > 1 {
                 crate::guard::call_host(|eb| {
-                    explain_int(es, c"Lookup Passes".as_ptr(), ptr::null(), i64::from(star_passes), eb)
+                    explain_int(es_p, c"Lookup Passes".as_ptr(), ptr::null(), i64::from(star_passes), eb)
                 })?;
             }
             if ex.spill_count > 0 || verbose {
@@ -414,48 +416,21 @@ pub unsafe fn two_explain_arms(
                     ex.spill_count,
                     ex.spill_bytes,
                     ex.spill_partitions,
-                    buf.as_mut_ptr(),
-                    buf.len(),
+                    &mut buf,
                 );
 
-                crate::guard::call_host(|eb| explain_text(es, c"I/O and Memory".as_ptr(), buf.as_ptr(), eb))?;
+                crate::guard::call_host(|eb| explain_text(es_p, c"I/O and Memory".as_ptr(), buf.as_ptr(), eb))?;
             }
             return Ok(());
         }
         if sift_rs_two_explain_has_stats(&ex) {
-            super::explain::explain_aggregate(&mut *es, &ex)?;
+            super::explain::explain_aggregate(es, &ex)?;
         }
         Ok(())
     }
 }
-struct DimCompatCtx {
-    x: *const crate::abi::spec::CSiftAggExt,
-    y: *const crate::abi::spec::CSiftAggExt,
-    pa: *mut PgList,
-    pb: *mut PgList,
-    estate: *mut PgExecutorState,
-}
-unsafe fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
-    unsafe {
-        let c = &*arg.cast::<DimCompatCtx>();
-        let xdim = &(*c.x).dim[d as usize];
-        let ydim = &(*c.y).dim[j as usize];
-        if !{ sift_two_xdim_keys_match(xdim, ydim, true) } {
-            return false;
-        }
-        let mut compatible = false;
-        sift_pg_base::pg::frame::global::result(|| {
-            crate::guard::call_host(|eb| {
-                pg::sift_two_pg_same_dim(&mut compatible, i64::from(d), i64::from(j), c.estate.cast(), c.pa, c.pb, eb)
-            })
-        });
-        compatible
-    }
-}
-unsafe fn arms_scan_compatible(
-    a: *mut sift_abi::handles::SiftAggState,
-    b: *mut sift_abi::handles::SiftAggState,
-) -> bool {
+fn arms_scan_compatible(a: &sift_abi::handles::SiftAggState, b: &sift_abi::handles::SiftAggState) -> bool {
+    let (a, b) = (ptr::from_ref(a).cast_mut(), ptr::from_ref(b).cast_mut());
     unsafe {
         let mut available = false;
         let mut same_quals = false;
@@ -539,25 +514,33 @@ unsafe fn arms_scan_compatible(
             return false;
         }
         if (f & 1) != 0 {
-            let mut ctx = DimCompatCtx {
-                x: plan_a.cast(),
-                y: plan_b.cast(),
-                pa: paths_a.cast(),
-                pb: paths_b.cast(),
-                estate: crate::abi::pg_leaves::u64_p(estate_addr as u64),
-            };
-            let npa = list_len(ctx.pa.cast::<PgList>().as_ref());
-            let npb = list_len(ctx.pb.cast::<PgList>().as_ref());
-            if !sift_rs_two_star_dims_compat(ctx.x, ctx.y, npa, npb, (&raw mut ctx).cast(), dim_compat_cb) {
+            let x = plan_a.cast::<crate::abi::spec::CSiftAggExt>();
+            let y = plan_b.cast::<crate::abi::spec::CSiftAggExt>();
+            let pa: *mut PgList = paths_a.cast();
+            let pb: *mut PgList = paths_b.cast();
+            let estate: *mut PgExecutorState = crate::abi::pg_leaves::u64_p(estate_addr as u64);
+            let npa = list_len(pa.as_ref());
+            let npb = list_len(pb.as_ref());
+            if !sift_rs_two_star_dims_compat(x.as_ref(), y.as_ref(), npa, npb, |d, j| {
+                if !sift_two_xdim_keys_match(&(*x).dim[d as usize], &(*y).dim[j as usize], true) {
+                    return false;
+                }
+                let mut compatible = false;
+                crate::guard::call_host(|eb| {
+                    pg::sift_two_pg_same_dim(&mut compatible, i64::from(d), i64::from(j), estate.cast(), pa, pb, eb)
+                })
+                .is_ok()
+                    && compatible
+            }) {
                 return false;
             }
         }
         same_quals
     }
 }
-pub(super) unsafe fn partition_cohorts(
+pub(super) fn partition_cohorts(
     order: &[c_int],
-    eligible: *const PgBitmapset,
+    eligible: Option<&PgBitmapset>,
     csss: &[*mut c_void],
     ists: &[*mut c_void],
     has_pair: bool,
@@ -566,10 +549,11 @@ pub(super) unsafe fn partition_cohorts(
     cohort_of: &mut [c_int],
     cohort_sz: &mut [c_int],
 ) -> Result<usize, SiftError> {
+    let eligible_p = eligible.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let mut elig = vec![false; ists.len()];
         for &a in order {
-            if !{ pg_bms_is_member(a, eligible) } {
+            if !pg_bms_is_member(a, eligible_p) {
                 continue;
             }
             let mut eligible_value = false;
@@ -589,26 +573,24 @@ pub(super) unsafe fn partition_cohorts(
             pair_a1,
             cohort_of,
             cohort_sz,
-            |rep, arm| arms_scan_compatible(ists[rep as usize].cast(), ists[arm as usize].cast()),
+            |rep, arm| arms_scan_compatible(&*ists[rep as usize].cast(), &*ists[arm as usize].cast()),
         ))
     }
 }
-pub unsafe fn two_pair_rollup_ok(
+pub fn two_pair_rollup_ok(
     outer_spec: &CSiftAggSpec,
-    ist0: *const c_void,
-    ist1: *const c_void,
-    p0: *const c_void,
-    p1: *const c_void,
+    ist0: &sift_abi::handles::SiftAggState,
+    ist1: &sift_abi::handles::SiftAggState,
+    p0: &sift_abi::handles::SiftTwoExtPlan,
+    p1: &sift_abi::handles::SiftTwoExtPlan,
     sub_ecol: c_int,
 ) -> Result<bool, SiftError> {
+    if sub_ecol < 0 || !arms_scan_compatible(ist0, ist1) {
+        return Ok(false);
+    }
+    let (ist0, ist1) = (ptr::from_ref(ist0).cast_mut(), ptr::from_ref(ist1).cast_mut());
+    let (p0, p1) = (ptr::from_ref(p0).cast_mut(), ptr::from_ref(p1).cast_mut());
     unsafe {
-        let ist0 = ist0.cast::<sift_abi::handles::SiftAggState>().cast_mut();
-        let ist1 = ist1.cast::<sift_abi::handles::SiftAggState>().cast_mut();
-        let p0 = p0.cast::<sift_abi::handles::SiftTwoExtPlan>().cast_mut();
-        let p1 = p1.cast::<sift_abi::handles::SiftTwoExtPlan>().cast_mut();
-        if sub_ecol < 0 || !{ arms_scan_compatible(ist0, ist1) } {
-            return Ok(false);
-        }
         let mut m0 = [0u64; 5];
         let mut m1 = [0u64; 5];
         let mut comparable = false;

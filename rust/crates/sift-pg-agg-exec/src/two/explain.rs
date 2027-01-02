@@ -7,11 +7,12 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
-pub(super) unsafe fn arm_state<'a>(
-    arm: *mut c_void,
+pub(super) fn arm_state<'a>(
+    arm: Option<&sift_pg_base::sys::pg::PlanState>,
 ) -> Result<Option<&'a crate::abi::state::CSiftAggStateTail>, SiftError> {
+    let Some(arm) = arm else { return Ok(None) };
     unsafe {
-        let state = find_arm_agg_st(arm.cast())?;
+        let state = find_arm_agg_st(ptr::from_ref(arm).cast_mut().cast())?;
         Ok((!state.is_null()).then(|| &*agg_state_tail(state.cast())))
     }
 }
