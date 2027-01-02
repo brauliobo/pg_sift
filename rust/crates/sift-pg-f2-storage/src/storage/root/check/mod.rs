@@ -14,7 +14,7 @@ use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::consts::{SIFT_GDESC_ALL_FROZEN, SIFT_PART_F24_COMPACT_VERS};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
-use crate::f2::storage::common::{corrupt_err, pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
+use crate::f2::storage::common::{corrupt_err, pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::granule::part::read_exports;
 use crate::f2::storage::l0::delvec::sift_r3_dv_read_stream;
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
@@ -23,7 +23,7 @@ use crate::f2::storage::part::marks::{CKeySpec, sift_f2_part_key_spec};
 use crate::f2::storage::part::skip_probe::sift_rs_skip_check;
 use crate::f2::storage::part::tid::sift_rs_tid_hash_check;
 use crate::f2::storage::root::entry::sift_rs_f2_check_section_sums;
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::opt_slice;
 use crate::host::{CSiftAuxPart, CSiftAuxSchema};
 use crate::storage::abi::plain::records;
 use core::ffi::{CStr, c_void};
@@ -431,7 +431,5 @@ pub unsafe fn sift_f2_check_part(
     granules: &mut u64,
     rows: &mut u64,
 ) {
-    unsafe {
-        pg_rs_call(rel.as_ptr(), |eb| run_ffi(eb, || check_part_impl(rel, current, e, d, granules, rows)));
-    }
+    crate::storage::root::root_call(rel, || unsafe { check_part_impl(rel, current, e, d, granules, rows) });
 }

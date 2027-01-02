@@ -61,6 +61,19 @@ pub(crate) fn root_call_out<T>(
     }
 }
 
+pub(crate) fn root_global_call(f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+    unsafe { sift_pg_base::pg::frame::global::result(f) };
+}
+
+pub(crate) fn root_global_call_out<T>(default: T, f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
+    unsafe {
+        sift_pg_base::pg::frame::global::result_out(default, |out| {
+            *out = f()?;
+            Ok(())
+        })
+    }
+}
+
 pub(super) fn required_cstr<'a>(
     value: Option<sift_pg_base::pg::borrow::PgRef<'a, core::ffi::c_char>>,
 ) -> Result<&'a core::ffi::CStr, sift_host::SiftError> {

@@ -3,7 +3,7 @@ use crate::abi::{
     XACT_EVENT_PRE_PREPARE,
 };
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out, unsupported_err};
+use crate::f2::storage::common::{pg_rs_call, unsupported_err};
 use crate::f2::storage::root::leaf;
 use crate::guard::run_ffi;
 use core::cell::RefCell;
@@ -118,24 +118,17 @@ fn defer_schema_hash(index: &HostRel, hash: u32) -> Result<(), SiftError> {
     });
     Ok(())
 }
-pub unsafe extern "C" fn sift_f2_stored_layout(index: *mut HostRel, hash: *mut u32, flags: *mut u32) -> bool {
-    unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            run_ffi(eb, || {
-                let Some((relid, meta_hash, state_flags)) = relops_stored_meta(&*index)? else {
-                    *out = false;
-                    return Ok(());
-                };
-                let pending = PENDING_HASHES.with(|c| {
-                    c.borrow().iter().rev().find(|p| p.index == relid && p.superseded_by == 0).map(|p| p.hash)
-                });
-                *hash = pending.unwrap_or(meta_hash);
-                *flags = if (state_flags & SIFT_META_FLAG_QUARANTINED) != 0 { SIFT_META_QUARANTINED } else { 0 };
-                *out = true;
-                Ok(())
-            })
-        })
-    }
+pub extern "C" fn sift_f2_stored_layout(index: &HostRel, hash: &mut u32, flags: &mut u32) -> bool {
+    crate::storage::root::root_call_out(index, false, || {
+        let Some((relid, meta_hash, state_flags)) = relops_stored_meta(index)? else {
+            return Ok(false);
+        };
+        let pending = PENDING_HASHES
+            .with(|c| c.borrow().iter().rev().find(|p| p.index == relid && p.superseded_by == 0).map(|p| p.hash));
+        *hash = pending.unwrap_or(meta_hash);
+        *flags = if (state_flags & SIFT_META_FLAG_QUARANTINED) != 0 { SIFT_META_QUARANTINED } else { 0 };
+        Ok(true)
+    })
 }
 pub unsafe extern "C" fn sift_f2_rekey_layout(
     index: *mut HostRel,
@@ -145,25 +138,20 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
     from: *const c_char,
     to: *const c_char,
 ) -> bool {
-    unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            run_ffi(eb, || {
-                let h = relops_rekey_hash(
-                    &*schema.cast(),
-                    attno,
-                    crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(from))?,
-                    crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(to))?,
-                )?;
-                if h.renamed != hash {
-                    *out = false;
-                    return Ok(());
-                }
-                defer_schema_hash(&*index, h.original)?;
-                *out = true;
-                Ok(())
-            })
-        })
-    }
+    let index = unsafe { &*index };
+    crate::storage::root::root_call_out(index, false, || {
+        let h = relops_rekey_hash(
+            unsafe { &*schema.cast() },
+            attno,
+            crate::storage::root::required_cstr(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(from) })?,
+            crate::storage::root::required_cstr(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(to) })?,
+        )?;
+        if h.renamed != hash {
+            return Ok(false);
+        }
+        defer_schema_hash(index, h.original)?;
+        Ok(true)
+    })
 }
 pub extern "C" fn sift_f2_take_leaves(index: &HostRel) -> bool {
     crate::storage::root::root_call_out(index, false, || {

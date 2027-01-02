@@ -1,8 +1,6 @@
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::source_root::{
     F2RsAutoCandSummaryC, sift_f2rs_auto_order_pick, sift_f2rs_ends_in_id, sift_f2rs_sample_range_blocks,
 };
-use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::HostRel;
 use sift_host::SiftError;
@@ -36,137 +34,129 @@ pub unsafe extern "C" fn sift_col_sample_visit(
     visit: SampleVisitFn,
     arg: *mut c_void,
 ) {
-    unsafe {
-        pg_rs_call(heap, |eb| {
-            run_ffi(eb, || {
-                let s = &*sample;
-                if !s.rows.is_null() {
-                    return sift_pg_base::host_result!(sift_f2s3_order_visit_stored_try(heap, sample, visit, arg));
+    let heap_ref = unsafe { &*heap };
+    crate::storage::root::root_call(heap_ref, || unsafe {
+        let s = &*sample;
+        if !s.rows.is_null() {
+            return sift_pg_base::host_result!(sift_f2s3_order_visit_stored_try(heap, sample, visit, arg));
+        }
+        let scan = order_scan_open(heap_ref)?;
+        let rres = (|| -> Result<(), SiftError> {
+            let ranges = s.nranges;
+            let mut seen: c_int = 0;
+            let quota = if ranges > 0 { (s.capacity + ranges - 1) / ranges } else { 0 };
+            for i in 0..ranges {
+                if seen >= s.capacity {
+                    break;
                 }
-                let scan = order_scan_open(&*heap)?;
-                let rres = (|| -> Result<(), SiftError> {
-                    let ranges = s.nranges;
-                    let mut seen: c_int = 0;
-                    let quota = if ranges > 0 { (s.capacity + ranges - 1) / ranges } else { 0 };
-                    for i in 0..ranges {
-                        if seen >= s.capacity {
-                            break;
-                        }
-                        let (mut start, mut len) = (0u32, 0u32);
-                        sift_f2rs_sample_range_blocks(
-                            i as u32,
-                            ranges as u32,
-                            s.pages,
-                            s.page_budget,
-                            s.capacity as u32,
-                            s.tuples,
-                            &mut start,
-                            &mut len,
-                        );
-                        let limit = s.capacity.min(seen + quota);
-                        seen = sift_pg_base::guard::host_out(0, |out, err| {
-                            super::super::leaf::f2r_scan_range(
-                                heap, scan.snap, scan.slot, start, len, i, limit, seen, visit, arg, out, err,
-                            )
-                        })?;
-                    }
-                    Ok(())
-                })();
-                super::super::leaf::f2r_scan_close(scan.snap, scan.slot);
-                rres
-            })
-        });
-    }
+                let (mut start, mut len) = (0u32, 0u32);
+                sift_f2rs_sample_range_blocks(
+                    i as u32,
+                    ranges as u32,
+                    s.pages,
+                    s.page_budget,
+                    s.capacity as u32,
+                    s.tuples,
+                    &mut start,
+                    &mut len,
+                );
+                let limit = s.capacity.min(seen + quota);
+                seen = sift_pg_base::guard::host_out(0, |out, err| {
+                    super::super::leaf::f2r_scan_range(
+                        heap, scan.snap, scan.slot, start, len, i, limit, seen, visit, arg, out, err,
+                    )
+                })?;
+            }
+            Ok(())
+        })();
+        super::super::leaf::f2r_scan_close(scan.snap, scan.slot);
+        rres
+    });
 }
 pub unsafe fn sift_col_sample_collect(heap: &HostRel, sample: &mut CSiftColSample, budget: usize) {
-    unsafe {
-        pg_rs_call(heap.as_ptr(), |eb| sift_f2s3_order_collect_try(heap.as_ptr(), sample, budget, eb));
-    }
+    crate::storage::root::root_call(heap, || unsafe {
+        sift_pg_base::host_result!(sift_f2s3_order_collect_try(heap.as_ptr(), sample, budget))
+    });
 }
 pub unsafe fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: &CSiftColSample) -> u32 {
-    unsafe {
-        pg_rs_call_out(index.as_ptr(), 0u32, |out, eb| {
-            run_ffi(eb, || {
-                let prelude = order_auto_prelude(heap, index, sample)?;
-                let paths_pending = prelude.paths_pending;
-                let mut deferred = false;
-                if prelude.pending {
-                    let mut cands = [CAutoCandInfo::default(); 32];
-                    let nc = order_cands(heap, index, &mut cands)?;
-                    let ncu = usize::try_from(nc).unwrap_or(0);
-                    let rows = u32::try_from(sample.nrows).unwrap_or(0).min(F2_AUTO_SAMPLE);
-                    let mut sum = Vec::with_capacity(ncu);
-                    if ncu > 0 && rows > 0 {
-                        let hatts: Vec<i16> = cands[..ncu].iter().map(|c| c.hatt).collect();
-                        let total = (rows as usize) * ncu;
-                        let mut vals = vec![0i64; total];
-                        let mut nulls = vec![true; total];
-                        sift_pg_base::host_result!(sift_f2s3_order_sample_vals_try(
-                            heap.as_ptr(),
-                            sample,
-                            hatts.as_ptr(),
-                            nc,
-                            rows,
-                            vals.as_mut_ptr(),
-                            nulls.as_mut_ptr(),
-                        ))?;
-                        for (ci, c) in cands[..ncu].iter().enumerate() {
-                            let mut seen = HashSet::new();
-                            let mut nn = 0u32;
-                            for r in 0..(rows as usize) {
-                                let idx = r * ncu + ci;
-                                if !nulls[idx] {
-                                    nn += 1;
-                                    seen.insert(vals[idx]);
-                                }
-                            }
-                            let name_ptr = c.name.as_ptr().cast::<c_char>();
-                            let is_entity = c.is_fk || sift_f2rs_ends_in_id(CStr::from_ptr(name_ptr));
-                            sum.push(F2RsAutoCandSummaryC {
-                                hatt: c.hatt,
-                                is_time: c.is_time,
-                                is_entity,
-                                is_fk: c.is_fk,
-                                is_unique: c.is_unique,
-                                nn,
-                                ndv: seen.len() as u32,
-                            });
-                        }
-                    } else {
-                        for c in &cands[..ncu] {
-                            let name_ptr = c.name.as_ptr().cast::<c_char>();
-                            let is_entity = c.is_fk || sift_f2rs_ends_in_id(CStr::from_ptr(name_ptr));
-                            sum.push(F2RsAutoCandSummaryC {
-                                hatt: c.hatt,
-                                is_time: c.is_time,
-                                is_entity,
-                                is_fk: c.is_fk,
-                                is_unique: c.is_unique,
-                                nn: 0,
-                                ndv: 0,
-                            });
+    crate::storage::root::root_call_out(index, 0u32, || unsafe {
+        let prelude = order_auto_prelude(heap, index, sample)?;
+        let paths_pending = prelude.paths_pending;
+        let mut deferred = false;
+        if prelude.pending {
+            let mut cands = [CAutoCandInfo::default(); 32];
+            let nc = order_cands(heap, index, &mut cands)?;
+            let ncu = usize::try_from(nc).unwrap_or(0);
+            let rows = u32::try_from(sample.nrows).unwrap_or(0).min(F2_AUTO_SAMPLE);
+            let mut sum = Vec::with_capacity(ncu);
+            if ncu > 0 && rows > 0 {
+                let hatts: Vec<i16> = cands[..ncu].iter().map(|c| c.hatt).collect();
+                let total = (rows as usize) * ncu;
+                let mut vals = vec![0i64; total];
+                let mut nulls = vec![true; total];
+                sift_pg_base::host_result!(sift_f2s3_order_sample_vals_try(
+                    heap.as_ptr(),
+                    sample,
+                    hatts.as_ptr(),
+                    nc,
+                    rows,
+                    vals.as_mut_ptr(),
+                    nulls.as_mut_ptr(),
+                ))?;
+                for (ci, c) in cands[..ncu].iter().enumerate() {
+                    let mut seen = HashSet::new();
+                    let mut nn = 0u32;
+                    for r in 0..(rows as usize) {
+                        let idx = r * ncu + ci;
+                        if !nulls[idx] {
+                            nn += 1;
+                            seen.insert(vals[idx]);
                         }
                     }
-                    let catalog_only = rows < F2_AUTO_MIN_SAMPLE;
-                    let (mut ent, mut tm) = (-1i32, -1i32);
-                    sift_f2rs_auto_order_pick(&sum, rows, catalog_only, &mut ent, &mut tm);
-                    if catalog_only && (ent < 0 || tm < 0) {
-                        deferred = true;
-                    } else if ent >= 0 || tm >= 0 {
-                        let e_hatt = if ent >= 0 { cands[ent as usize].hatt } else { 0 };
-                        let t_hatt = if tm >= 0 { cands[tm as usize].hatt } else { 0 };
-                        sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_set_key_order(
-                            heap.as_ptr(),
-                            index.as_ptr().cast(),
-                            e_hatt,
-                            t_hatt,
-                        ))?;
-                    }
+                    let name_ptr = c.name.as_ptr().cast::<c_char>();
+                    let is_entity = c.is_fk || sift_f2rs_ends_in_id(CStr::from_ptr(name_ptr));
+                    sum.push(F2RsAutoCandSummaryC {
+                        hatt: c.hatt,
+                        is_time: c.is_time,
+                        is_entity,
+                        is_fk: c.is_fk,
+                        is_unique: c.is_unique,
+                        nn,
+                        ndv: seen.len() as u32,
+                    });
                 }
-                let _ = CStr::from_bytes_with_nul;
-                *out = if deferred || paths_pending { SIFT_META_FLAG_AUTO_PENDING } else { 0 };
-                Ok(())
-            })
-        })
-    }
+            } else {
+                for c in &cands[..ncu] {
+                    let name_ptr = c.name.as_ptr().cast::<c_char>();
+                    let is_entity = c.is_fk || sift_f2rs_ends_in_id(CStr::from_ptr(name_ptr));
+                    sum.push(F2RsAutoCandSummaryC {
+                        hatt: c.hatt,
+                        is_time: c.is_time,
+                        is_entity,
+                        is_fk: c.is_fk,
+                        is_unique: c.is_unique,
+                        nn: 0,
+                        ndv: 0,
+                    });
+                }
+            }
+            let catalog_only = rows < F2_AUTO_MIN_SAMPLE;
+            let (mut ent, mut tm) = (-1i32, -1i32);
+            sift_f2rs_auto_order_pick(&sum, rows, catalog_only, &mut ent, &mut tm);
+            if catalog_only && (ent < 0 || tm < 0) {
+                deferred = true;
+            } else if ent >= 0 || tm >= 0 {
+                let e_hatt = if ent >= 0 { cands[ent as usize].hatt } else { 0 };
+                let t_hatt = if tm >= 0 { cands[tm as usize].hatt } else { 0 };
+                sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_set_key_order(
+                    heap.as_ptr(),
+                    index.as_ptr().cast(),
+                    e_hatt,
+                    t_hatt,
+                ))?;
+            }
+        }
+        let _ = CStr::from_bytes_with_nul;
+        Ok(if deferred || paths_pending { SIFT_META_FLAG_AUTO_PENDING } else { 0 })
+    })
 }

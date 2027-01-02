@@ -2,12 +2,10 @@ use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::SIFT_PART_EXT_REMOTE;
-use crate::guard::run_ffi;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_ZONE_NONE;
-use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CClusterZone {
@@ -111,31 +109,25 @@ fn col_clustering_inner(
 }
 pub extern "C" fn sift_f2s3_col_clustering_sql_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32, width: f64) -> usize {
     let fcinfo = fcinfo.as_ptr();
-    unsafe {
-        pg_global::call_out(0, |out, eb| {
-            run_ffi(eb, || {
-                if !(0.0..=1.0).contains(&width) {
-                    return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::InvalidParam {
-                        msg: "width_pct must be between 0 and 100".to_owned(),
-                    }));
-                }
-                let idx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
-                    leaf::f2r_inspect_index(relid, output, e)
-                })?;
-                struct CloseIdx(*mut c_void);
-                impl Drop for CloseIdx {
-                    fn drop(&mut self) {
-                        unsafe { leaf::f2r_index_close(self.0.cast(), true) };
-                    }
-                }
-                let _cg = CloseIdx(idx.cast());
-                let result = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
-                    crate::f2::storage::root::maint::sql::f2e_srf(fcinfo, 0, output, e)
-                })?;
-                col_clustering_inner(&*idx.cast::<sift_abi::HostRel>(), &mut *result.cast(), width)?;
-                *out = 0;
-                Ok(())
-            })
-        })
-    }
+    crate::storage::root::root_global_call_out(0, || unsafe {
+        if !(0.0..=1.0).contains(&width) {
+            return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::InvalidParam {
+                msg: "width_pct must be between 0 and 100".to_owned(),
+            }));
+        }
+        let idx =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| leaf::f2r_inspect_index(relid, output, e))?;
+        struct CloseIdx(*mut c_void);
+        impl Drop for CloseIdx {
+            fn drop(&mut self) {
+                unsafe { leaf::f2r_index_close(self.0.cast(), true) };
+            }
+        }
+        let _cg = CloseIdx(idx.cast());
+        let result = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
+            crate::f2::storage::root::maint::sql::f2e_srf(fcinfo, 0, output, e)
+        })?;
+        col_clustering_inner(&*idx.cast::<sift_abi::HostRel>(), &mut *result.cast(), width)?;
+        Ok(0)
+    })
 }

@@ -1,11 +1,10 @@
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
 use crate::f2::storage::abi::granule::SIFT_ENC_MASK;
-use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
 use crate::f2::storage::root::tail::prims::{SIFT_PART_EXT_REMOTE, sift_f2s3_chk_mcxt_create_try};
 use crate::f2::storage::source_root::{sift_f2rs_encoding_label, sift_f2rs_top_k_encodings};
-use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -127,214 +126,207 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     qname: *const c_char,
     is_index: bool,
 ) {
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            run_ffi(eb, || {
-                let rsi = &mut *rsi;
-                let qname = crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(qname))?;
-                let (ncols, nblocks, state_flags, ntier, remote_only) = choices_rel_info(&*rel, is_index)?;
-                let mut t = Tally::default();
-                if is_index {
-                    t.cols = vec![ColTally::default(); usize::try_from(ncols).unwrap_or(0)];
+    let rel_ref = unsafe { &*rel };
+    crate::storage::root::root_call(rel_ref, || unsafe {
+        let rsi = &mut *rsi;
+        let qname = crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(qname))?;
+        let (ncols, nblocks, state_flags, ntier, remote_only) = choices_rel_info(&*rel, is_index)?;
+        let mut t = Tally::default();
+        if is_index {
+            t.cols = vec![ColTally::default(); usize::try_from(ncols).unwrap_or(0)];
+        }
+        let mut gcx = ptr::null_mut();
+        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift choices granule".as_ptr(), &mut gcx))?;
+        let tally_res = (|| -> Result<(), SiftError> {
+            let mr = mf_read_range(&*rel, None, None)?;
+            for ent in mr.iter() {
+                let has_l0 = choices_l0_has(&*rel, &*ptr::from_ref(ent).cast())?;
+                if has_l0 {
+                    t.slab_partitions += 1;
                 }
-                let mut gcx = ptr::null_mut();
-                sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift choices granule".as_ptr(), &mut gcx))?;
-                let tally_res = (|| -> Result<(), SiftError> {
-                    let mr = mf_read_range(&*rel, None, None)?;
-                    for ent in mr.iter() {
-                        let has_l0 = choices_l0_has(&*rel, &*ptr::from_ref(ent).cast())?;
-                        if has_l0 {
-                            t.slab_partitions += 1;
+                for d in &mf_read_parts(&*rel, ent)? {
+                    t.parts += 1;
+                    let tier =
+                        (sift_f2_agg::f2_root::order_choices::tier_of_level(d.level) as usize).min(TIER_SLOTS - 1);
+                    t.tier[tier] += 1;
+                    t.rows += d.nrows;
+                    t.dead += d.ndead;
+                    t.bytes += d.nbytes;
+                    if d.dv_blk != INVALID_BLOCK_NUMBER {
+                        t.with_dv += 1;
+                    }
+                    if (d.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
+                        t.remote += 1;
+                        t.remote_bytes += d.nbytes;
+                        continue;
+                    }
+                    let part = sift_f2s3_chk_part_open_try(&*rel, d, ent.part_id as u32)?;
+                    t.granules += u64::from(part.hdr().ngranules);
+                    for (si, row) in SECTIONS.iter().enumerate() {
+                        let mut found = false;
+                        for &tag in row.tags {
+                            let sec = sift_part_section(part.open().raw().as_ptr(), tag);
+                            if !sec.is_null() {
+                                found = true;
+                                t.sec_bytes[si] += (*sec.cast::<crate::f2::storage::abi::base::CSecDirEntry>()).len;
+                            }
                         }
-                        for d in &mf_read_parts(&*rel, ent)? {
-                            t.parts += 1;
-                            let tier = (sift_f2_agg::f2_root::order_choices::tier_of_level(d.level) as usize)
-                                .min(TIER_SLOTS - 1);
-                            t.tier[tier] += 1;
-                            t.rows += d.nrows;
-                            t.dead += d.ndead;
-                            t.bytes += d.nbytes;
-                            if d.dv_blk != INVALID_BLOCK_NUMBER {
-                                t.with_dv += 1;
-                            }
-                            if (d.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-                                t.remote += 1;
-                                t.remote_bytes += d.nbytes;
-                                continue;
-                            }
-                            let part = sift_f2s3_chk_part_open_try(&*rel, d, ent.part_id as u32)?;
-                            t.granules += u64::from(part.hdr().ngranules);
-                            for (si, row) in SECTIONS.iter().enumerate() {
-                                let mut found = false;
-                                for &tag in row.tags {
-                                    let sec = sift_part_section(part.open().raw().as_ptr(), tag);
-                                    if !sec.is_null() {
-                                        found = true;
-                                        t.sec_bytes[si] +=
-                                            (*sec.cast::<crate::f2::storage::abi::base::CSecDirEntry>()).len;
-                                    }
-                                }
-                                if found {
-                                    t.sec_parts[si] += 1;
-                                }
-                            }
-                            if !t.cols.is_empty() {
-                                for g in 0..part.hdr().ngranules {
-                                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-                                    let gr = super::super::check::prims::with_granule(&*rel, part, g, None, |_, v| {
-                                        for (ct, cref) in t.cols.iter_mut().zip(v.chunk_refs().iter().skip(1)) {
-                                            let enc = usize::from(cref.enc & SIFT_ENC_MASK);
-                                            ct.chunks += 1;
-                                            ct.bytes += u64::from(cref.len);
-                                            ct.enc[if enc < ENC_SLOTS { enc } else { 0 }] += 1;
-                                        }
-                                        Ok(())
-                                    });
-                                    drop(_mcxt);
-                                    pg_mcxt_reset(gcx);
-                                    gr?;
-                                }
-                            }
+                        if found {
+                            t.sec_parts[si] += 1;
                         }
                     }
-                    Ok(())
-                })();
-                pg_mcxt_delete(gcx);
-                tally_res?;
-                let layout_val =
-                    format!("{} parts, {} rows ({} dead), {} granules", t.parts, t.rows, t.dead, t.granules);
-                let rel_bytes = format!("{} bytes", u64::from(nblocks) * 8192);
-                emit_choice(
-                    rsi,
-                    qname,
-                    "layout",
-                    &layout_val,
-                    Some(&rel_bytes),
-                    "Rows are held in parts of granules of up to 8,192 rows, one chunk per column in each granule, listed in the manifest (sift.parts, sift.col_granules).",
-                    None,
-                )?;
-                let tier_val = format!(
-                    "hot level 0: {} parts, warm level 1: {}, cold level 2 and up: {}",
-                    t.tier[SIFT_TIER_HOT_L0 as usize],
-                    t.tier[SIFT_TIER_WARM_L1 as usize],
-                    t.tier[SIFT_TIER_COLD_L2 as usize]
-                );
-                let part_bytes = format!("{} bytes", t.bytes);
-                emit_choice(
-                    rsi,
-                    qname,
-                    "compression_tier",
-                    &tier_val,
-                    Some(&part_bytes),
-                    "Level 0 parts keep to the lightweight codecs (constant, run length, delta, frame of reference, a small dictionary); level 1 parts try every codec; the chunks of level 2 and up that a codec wraps are wrapped in zstd.",
-                    None,
-                )?;
-                let slab_val = if t.slab_partitions > 0 {
-                    format!("{} partitions hold rows in an L0 slab, not yet in a part", t.slab_partitions)
+                    if !t.cols.is_empty() {
+                        for g in 0..part.hdr().ngranules {
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
+                            let gr = super::super::check::prims::with_granule(&*rel, part, g, None, |_, v| {
+                                for (ct, cref) in t.cols.iter_mut().zip(v.chunk_refs().iter().skip(1)) {
+                                    let enc = usize::from(cref.enc & SIFT_ENC_MASK);
+                                    ct.chunks += 1;
+                                    ct.bytes += u64::from(cref.len);
+                                    ct.enc[if enc < ENC_SLOTS { enc } else { 0 }] += 1;
+                                }
+                                Ok(())
+                            });
+                            drop(_mcxt);
+                            pg_mcxt_reset(gcx);
+                            gr?;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })();
+        pg_mcxt_delete(gcx);
+        tally_res?;
+        let layout_val = format!("{} parts, {} rows ({} dead), {} granules", t.parts, t.rows, t.dead, t.granules);
+        let rel_bytes = format!("{} bytes", u64::from(nblocks) * 8192);
+        emit_choice(
+            rsi,
+            qname,
+            "layout",
+            &layout_val,
+            Some(&rel_bytes),
+            "Rows are held in parts of granules of up to 8,192 rows, one chunk per column in each granule, listed in the manifest (sift.parts, sift.col_granules).",
+            None,
+        )?;
+        let tier_val = format!(
+            "hot level 0: {} parts, warm level 1: {}, cold level 2 and up: {}",
+            t.tier[SIFT_TIER_HOT_L0 as usize], t.tier[SIFT_TIER_WARM_L1 as usize], t.tier[SIFT_TIER_COLD_L2 as usize]
+        );
+        let part_bytes = format!("{} bytes", t.bytes);
+        emit_choice(
+            rsi,
+            qname,
+            "compression_tier",
+            &tier_val,
+            Some(&part_bytes),
+            "Level 0 parts keep to the lightweight codecs (constant, run length, delta, frame of reference, a small dictionary); level 1 parts try every codec; the chunks of level 2 and up that a codec wraps are wrapped in zstd.",
+            None,
+        )?;
+        let slab_val = if t.slab_partitions > 0 {
+            format!("{} partitions hold rows in an L0 slab, not yet in a part", t.slab_partitions)
+        } else {
+            "none: every row is in a part".to_owned()
+        };
+        emit_choice(
+            rsi,
+            qname,
+            "l0_slab",
+            &slab_val,
+            None,
+            "Inserts land in the slab of their partition and are flushed to a level 0 part by the maintenance; a read merges the slab with the parts.",
+            None,
+        )?;
+        if t.remote > 0 || ntier > 0 {
+            let rem_val = format!(
+                "{} parts in object storage ({} with no local copy), {} in the tier directory",
+                t.remote, remote_only, ntier
+            );
+            let rem_bytes = format!("{} bytes", t.remote_bytes);
+            emit_choice(
+                rsi,
+                qname,
+                "object_storage",
+                &rem_val,
+                Some(&rem_bytes),
+                "Cold parts are copied to object storage by the tier policy; their stream is read from the object, and these rows count them from their descriptors.",
+                None,
+            )?;
+        }
+        for (si, row) in SECTIONS.iter().enumerate() {
+            if t.sec_parts[si] > 0 {
+                let sv = format!("{} of {} parts", t.sec_parts[si], t.parts - t.remote);
+                let sb = format!("{} bytes", t.sec_bytes[si]);
+                emit_choice(rsi, qname, row.choice, &sv, Some(&sb), row.why, None)?;
+            }
+        }
+        if t.with_dv > 0 {
+            let dv_val = format!("{} of {} parts", t.with_dv, t.parts);
+            emit_choice(
+                rsi,
+                qname,
+                "delete_vectors",
+                &dv_val,
+                None,
+                "The rows a DELETE or UPDATE removed from a part, until a compaction rewrites it.",
+                None,
+            )?;
+        }
+        if is_index {
+            let keyed = (state_flags & SIFT_META_FLAG_UNKEYED) == 0;
+            emit_choice(
+                rsi,
+                qname,
+                "key_order",
+                if keyed {
+                    "parts are sorted by the key and partitioned by its ranges"
                 } else {
-                    "none: every row is in a part".to_owned()
-                };
+                    "none: parts are in insert order"
+                },
+                None,
+                "A key order lets a key range or an ordered scan read only the parts and granules its range covers.",
+                if keyed { Some("ALTER INDEX %s SET (key_order = 'off'); REINDEX INDEX %s") } else { None },
+            )?;
+            for (c, ct) in t.cols.iter().enumerate() {
+                if ct.chunks == 0 {
+                    continue;
+                }
+                let mut label_buf = [0u8; 256];
+                sift_pg_base::host_result!(sift_f2s3_choices_col_label_try(
+                    rel,
+                    c as c_int,
+                    label_buf.as_mut_ptr().cast(),
+                    label_buf.len()
+                ))?;
+                let lbl = CStr::from_ptr(label_buf.as_ptr().cast()).to_string_lossy().into_owned();
+                let mut encs = [0u16; 4];
+                let mut cnts = [0u64; 4];
+                let shown = sift_f2rs_top_k_encodings(&ct.enc, &mut encs, &mut cnts) as usize;
+                let mut etext = String::new();
+                for i in 0..shown {
+                    if i > 0 {
+                        etext.push_str(", ");
+                    }
+                    let en = sift_f2rs_encoding_label(encs[i]);
+                    etext.push_str(&format!("{en} x{}", cnts[i]));
+                }
+                if etext.is_empty() {
+                    etext.push_str("no chunks");
+                }
+                let ch = format!("encoding({lbl})");
+                let cb = format!("{} bytes", ct.bytes);
                 emit_choice(
                     rsi,
                     qname,
-                    "l0_slab",
-                    &slab_val,
-                    None,
-                    "Inserts land in the slab of their partition and are flushed to a level 0 part by the maintenance; a read merges the slab with the parts.",
+                    &ch,
+                    &etext,
+                    Some(&cb),
+                    "Chosen granule by granule: the codec that stores the chunk in the fewest bytes, from constant, delta, frame of reference and bit-packing, a dictionary, FSST, ALP for doubles and zstd on the cold tier.",
                     None,
                 )?;
-                if t.remote > 0 || ntier > 0 {
-                    let rem_val = format!(
-                        "{} parts in object storage ({} with no local copy), {} in the tier directory",
-                        t.remote, remote_only, ntier
-                    );
-                    let rem_bytes = format!("{} bytes", t.remote_bytes);
-                    emit_choice(
-                        rsi,
-                        qname,
-                        "object_storage",
-                        &rem_val,
-                        Some(&rem_bytes),
-                        "Cold parts are copied to object storage by the tier policy; their stream is read from the object, and these rows count them from their descriptors.",
-                        None,
-                    )?;
-                }
-                for (si, row) in SECTIONS.iter().enumerate() {
-                    if t.sec_parts[si] > 0 {
-                        let sv = format!("{} of {} parts", t.sec_parts[si], t.parts - t.remote);
-                        let sb = format!("{} bytes", t.sec_bytes[si]);
-                        emit_choice(rsi, qname, row.choice, &sv, Some(&sb), row.why, None)?;
-                    }
-                }
-                if t.with_dv > 0 {
-                    let dv_val = format!("{} of {} parts", t.with_dv, t.parts);
-                    emit_choice(
-                        rsi,
-                        qname,
-                        "delete_vectors",
-                        &dv_val,
-                        None,
-                        "The rows a DELETE or UPDATE removed from a part, until a compaction rewrites it.",
-                        None,
-                    )?;
-                }
-                if is_index {
-                    let keyed = (state_flags & SIFT_META_FLAG_UNKEYED) == 0;
-                    emit_choice(
-                        rsi,
-                        qname,
-                        "key_order",
-                        if keyed {
-                            "parts are sorted by the key and partitioned by its ranges"
-                        } else {
-                            "none: parts are in insert order"
-                        },
-                        None,
-                        "A key order lets a key range or an ordered scan read only the parts and granules its range covers.",
-                        if keyed { Some("ALTER INDEX %s SET (key_order = 'off'); REINDEX INDEX %s") } else { None },
-                    )?;
-                    for (c, ct) in t.cols.iter().enumerate() {
-                        if ct.chunks == 0 {
-                            continue;
-                        }
-                        let mut label_buf = [0u8; 256];
-                        sift_pg_base::host_result!(sift_f2s3_choices_col_label_try(
-                            rel,
-                            c as c_int,
-                            label_buf.as_mut_ptr().cast(),
-                            label_buf.len()
-                        ))?;
-                        let lbl = CStr::from_ptr(label_buf.as_ptr().cast()).to_string_lossy().into_owned();
-                        let mut encs = [0u16; 4];
-                        let mut cnts = [0u64; 4];
-                        let shown = sift_f2rs_top_k_encodings(&ct.enc, &mut encs, &mut cnts) as usize;
-                        let mut etext = String::new();
-                        for i in 0..shown {
-                            if i > 0 {
-                                etext.push_str(", ");
-                            }
-                            let en = sift_f2rs_encoding_label(encs[i]);
-                            etext.push_str(&format!("{en} x{}", cnts[i]));
-                        }
-                        if etext.is_empty() {
-                            etext.push_str("no chunks");
-                        }
-                        let ch = format!("encoding({lbl})");
-                        let cb = format!("{} bytes", ct.bytes);
-                        emit_choice(
-                            rsi,
-                            qname,
-                            &ch,
-                            &etext,
-                            Some(&cb),
-                            "Chosen granule by granule: the codec that stores the chunk in the fewest bytes, from constant, delta, frame of reference and bit-packing, a dictionary, FSST, ALP for doubles and zstd on the cold tier.",
-                            None,
-                        )?;
-                    }
-                }
-                let _ = SIFT_TIER_REMOTE_ONLY;
-                Ok(())
-            })
-        });
-    }
+            }
+        }
+        let _ = SIFT_TIER_REMOTE_ONLY;
+        Ok(())
+    });
 }

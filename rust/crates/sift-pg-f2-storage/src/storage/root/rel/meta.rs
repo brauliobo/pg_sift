@@ -1,6 +1,6 @@
 use super::meta_ops::read_meta_inner;
 use crate::abi::{XACT_EVENT_ABORT, XACT_EVENT_PRE_COMMIT};
-use crate::f2::storage::common::{corrupt_err, pg_rs_call, unsupported_err};
+use crate::f2::storage::common::{corrupt_err, unsupported_err};
 use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -136,13 +136,11 @@ pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut HostRel) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
-            let m = read_meta_inner(&*rel)?;
-            *out = (m.common.ro_compat_flags & SIFT_ROCOMPAT_PREAGG_EXTREMA) != 0;
-            Ok(())
-        })
-    }
+    let rel = unsafe { &*rel };
+    crate::storage::root::root_call_out(rel, false, || {
+        let m = read_meta_inner(rel)?;
+        Ok((m.common.ro_compat_flags & SIFT_ROCOMPAT_PREAGG_EXTREMA) != 0)
+    })
 }
 pub(crate) fn upgrade_minor_inner(
     rel: &HostRel,
@@ -170,9 +168,8 @@ pub(crate) fn upgrade_minor_inner(
     Ok(())
 }
 pub unsafe extern "C" fn sift_col_meta_upgrade_minor(rel: *mut HostRel, target_minor: u16, add_compat_flags: u64) {
-    unsafe {
-        pg_rs_call(rel, |eb| run_ffi(eb, || upgrade_minor_inner(&*rel, target_minor, add_compat_flags)));
-    }
+    let rel = unsafe { &*rel };
+    crate::storage::root::root_call(rel, || upgrade_minor_inner(rel, target_minor, add_compat_flags));
 }
 /// Brings a relation that may have format 2.4, and has an older one, to it.
 pub(crate) fn maybe_upgrade_24(rel: &HostRel) -> Result<(), SiftError> {
@@ -185,7 +182,7 @@ pub(crate) fn maybe_upgrade_24(rel: &HostRel) -> Result<(), SiftError> {
 }
 pub fn sift_col_meta_maybe_upgrade_24(rel: Option<&HostRel>) {
     if let Some(open) = rel {
-        unsafe { pg_rs_call(open.as_ptr(), |eb| run_ffi(eb, || maybe_upgrade_24(open))) };
+        crate::storage::root::root_call(open, || maybe_upgrade_24(open));
     }
 }
 pub extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {

@@ -5,13 +5,12 @@ use crate::f2::manifest::fsm::rt_release::reclaim_rel;
 use crate::f2::manifest::journal_pack::sift_rs_pack_assign_bins;
 use crate::f2::storage::abi::consts::SIFT_COMPAT_PACK_OWNERS;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::root::pg_prims::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try};
 use crate::f2::storage::root::tail::prims::{
     CTail, SIFT_PART_FLAG_PACKED_SLOT, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_bytes,
     sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_leaf_from_try,
 };
-use crate::guard::run_ffi;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
@@ -191,29 +190,24 @@ fn pack_batch(rel: &HostRel, cands: &[PackCand], bins: &[PackBin]) -> Result<c_i
     }
 }
 pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut HostRel) -> c_int {
-    unsafe {
-        pg_rs_call_out(rel, 0, |out, eb| {
-            run_ffi(eb, || {
-                sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel))?;
-                let res = (|| -> Result<c_int, SiftError> {
-                    let rel = &*rel;
-                    if !crate::f2::manifest::mf::rt_read::manifest_pack_due_inner(rel)? {
-                        return Ok(0);
-                    }
-                    let mut cands = survey(rel)?;
-                    if cands.len() < SIFT_PACKED_MIN_BATCH {
-                        return Ok(0);
-                    }
-                    let bins = assign_bins(&mut cands);
-                    let _ = bins.first().map(|b| b.used);
-                    pack_batch(rel, &cands, &bins)
-                })();
-                (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(rel);
-                *out = res?;
-                Ok(())
-            })
-        })
-    }
+    let rel_ref = unsafe { &*rel };
+    crate::storage::root::root_call_out(rel_ref, 0, || {
+        unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel))? };
+        let res = (|| -> Result<c_int, SiftError> {
+            if !crate::f2::manifest::mf::rt_read::manifest_pack_due_inner(rel_ref)? {
+                return Ok(0);
+            }
+            let mut cands = survey(rel_ref)?;
+            if cands.len() < SIFT_PACKED_MIN_BATCH {
+                return Ok(0);
+            }
+            let bins = assign_bins(&mut cands);
+            let _ = bins.first().map(|b| b.used);
+            pack_batch(rel_ref, &cands, &bins)
+        })();
+        unsafe { (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(rel) };
+        res
+    })
 }
 pub(crate) fn sample_tail_peak(t: &CTail) {
     unsafe {

@@ -324,20 +324,16 @@ pub unsafe extern "C" fn sift_tail_collect(
     key: *mut u8,
     resume: *mut CTailResume,
 ) -> CTail {
-    unsafe {
-        pg_rs_call_out(rel, FromZeros::new_zeroed(), |out, eb| {
-            run_ffi(eb, || {
-                let mut k = [0u8; SIFT_BOUND_BYTES];
-                sift_pg_base::guard::copy_opt(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
-                let hw = (*meta).high_water;
-                let snap = sift_f2s3_tail_rel_snap_try(&*rel, None, false)?;
-                let t = tail_collect(&*rel, hw, snap.nscopes, slab_lo, &mut k, resume.as_mut())?;
-                sift_pg_base::guard::copy_opt(k.as_ptr(), key, SIFT_BOUND_BYTES);
-                *out = t;
-                Ok(())
-            })
-        })
-    }
+    let rel = unsafe { &*rel };
+    crate::storage::root::root_call_out(rel, FromZeros::new_zeroed(), || unsafe {
+        let mut k = [0u8; SIFT_BOUND_BYTES];
+        sift_pg_base::guard::copy_opt(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
+        let hw = (*meta).high_water;
+        let snap = sift_f2s3_tail_rel_snap_try(rel, None, false)?;
+        let t = tail_collect(rel, hw, snap.nscopes, slab_lo, &mut k, resume.as_mut())?;
+        sift_pg_base::guard::copy_opt(k.as_ptr(), key, SIFT_BOUND_BYTES);
+        Ok(t)
+    })
 }
 pub unsafe extern "C" fn sift_tail_pick(
     span: *const Span,

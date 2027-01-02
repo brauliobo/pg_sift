@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::granule::CChunkRef;
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::granule::part::SIFT_GRANULE_MAGIC;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::root::tail::prims::sift_f2s3_tail_part_open_desc_try;
@@ -69,24 +68,22 @@ pub fn sift_f2_part_chunk_refs(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_check_relation(ck: *mut SiftCheck, rel: *mut HostRel) {
-    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || host_result!(f2e_check_relation(ck.cast(), rel)))) };
+pub extern "C" fn sift_f2_check_relation(ck: &mut SiftCheck, rel: &HostRel) {
+    crate::storage::root::root_call(rel, || unsafe {
+        host_result!(f2e_check_relation(ck.as_ptr().cast(), rel.as_ptr()))
+    });
 }
 pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
-    unsafe {
-        pg_global::call(|eb| {
-            run_ffi(eb, || {
-                with_check_index(indexoid, |index| {
-                    host_result!(f2e_check_relation(ck, index.as_ptr()))?;
-                    host_result!(f2e_check_journal(ck, index.as_ptr()))?;
-                    if heapallindexed {
-                        host_result!(f2e_check_heap(ck, index.as_ptr()))?;
-                    }
-                    Ok(())
-                })
-            })
-        });
-    }
+    crate::storage::root::root_global_call(|| {
+        with_check_index(indexoid, |index| unsafe {
+            host_result!(f2e_check_relation(ck, index.as_ptr()))?;
+            host_result!(f2e_check_journal(ck, index.as_ptr()))?;
+            if heapallindexed {
+                host_result!(f2e_check_heap(ck, index.as_ptr()))?;
+            }
+            Ok(())
+        })
+    });
 }
 fn run_f2_leaves(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, SiftError> {
     super::sql::with_leaves(fcinfo, |index, lc| {

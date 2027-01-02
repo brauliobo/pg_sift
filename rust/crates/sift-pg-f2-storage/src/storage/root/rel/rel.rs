@@ -14,7 +14,6 @@ use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLTAG_ARRAY, SIFT_COLTAG_OBJECT};
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_GRANULE_ROWS, SIFT_KEY_ORDER_MAX};
 use sift_abi::handles::{SiftColRel, SiftColSchema, SiftColValue, SiftL0Bounds};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_part::rel_view::{
     TimeLeafMetaC, cell_tag, def_hint, def_kind, def_map_key, def_top_key, parse_skip_decl, select_time_leaves,
 };
@@ -543,27 +542,18 @@ pub unsafe extern "C" fn sift_f2_stage_row(
     }
 }
 pub extern "C" fn sift_f2_holds_rows(rel: &HostRel) -> bool {
-    unsafe {
-        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
-            run_ffi(eb, || {
-                let mr = mf_read_range(rel, None, None)?;
-                let res = (|| -> Result<bool, SiftError> {
-                    if rel_holds_check(rel, None)? {
-                        return Ok(true);
-                    }
-                    for ent in mr.iter() {
-                        if ent.nparts > 0 || rel_holds_check(rel, Some(&*ptr::from_ref(ent).cast()))? {
-                            return Ok(true);
-                        }
-                    }
-                    Ok(false)
-                })();
-                *out = res?;
-                let _ = INVALID_BLOCK_NUMBER;
-                Ok(())
-            })
-        })
-    }
+    crate::storage::root::root_call_out(rel, false, || {
+        let mr = mf_read_range(rel, None, None)?;
+        if rel_holds_check(rel, None)? {
+            return Ok(true);
+        }
+        for ent in mr.iter() {
+            if ent.nparts > 0 || rel_holds_check(rel, Some(unsafe { &*ptr::from_ref(ent).cast() }))? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    })
 }
 
 use sift_pg_base::pg::mem::alloc_typed_in;

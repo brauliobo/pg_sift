@@ -1,7 +1,6 @@
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::root::cache::{CPlanPartStats, sift_plan_cache_nparts};
 use crate::f2::storage::root::tail::prims::{SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk};
-use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use sift_abi::HostRel;
@@ -11,7 +10,6 @@ use sift_f2_wire::cost_est::{
     estimate_parts_surv, is_integer_leaf, native_order_cols_match, point_cost_finish, point_cost_plan,
     scattered_in_mark_bound,
 };
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 const SIFT_COST_GRANULE_ROWS: f64 = 8192.0;
 use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_L1_COUNT_BIT, SIFT_PARTENTRY_L1_SHIFT};
@@ -113,107 +111,100 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
     index_correlation: *mut f64,
     index_pages: *mut f64,
 ) {
-    unsafe {
-        pg_global::call(|eb| {
-            run_ffi(eb, || {
-                let mut inp = CAmCostPgInput::default();
-                let mut in_arg: CScatteredInArg = FromZeros::new_zeroed();
-                let index = crate::f2::storage::root::plan::cost_host::cost_gather_rust(
-                    sift_pg_base::pg::borrow::PgRef::from_raw(root)
-                        .ok_or_else(|| sift_host::SiftError::invariant("missing planner"))?,
-                    sift_pg_base::pg::borrow::PgRef::from_raw(path)
-                        .ok_or_else(|| sift_host::SiftError::invariant("missing index path"))?,
-                    &mut inp,
-                    &mut in_arg,
-                )?;
+    crate::storage::root::root_global_call(|| unsafe {
+        let mut inp = CAmCostPgInput::default();
+        let mut in_arg: CScatteredInArg = FromZeros::new_zeroed();
+        let index = crate::f2::storage::root::plan::cost_host::cost_gather_rust(
+            sift_pg_base::pg::borrow::PgRef::from_raw(root)
+                .ok_or_else(|| sift_host::SiftError::invariant("missing planner"))?,
+            sift_pg_base::pg::borrow::PgRef::from_raw(path)
+                .ok_or_else(|| sift_host::SiftError::invariant("missing index path"))?,
+            &mut inp,
+            &mut in_arg,
+        )?;
 
-                let rows = ((inp.total_rows as f64) - (inp.total_dead as f64)).max(1.0);
-                let ps = cost_part_count(index.relation(), inp.locator, inp.manifest_version)?;
-                let total_granules = (rows / SIFT_COST_GRANULE_ROWS).ceil().max(1.0);
-                let (parts_surv, total_units) =
-                    estimate_parts_surv(rows, inp.f_time, ps.nparts, ps.uncompacted, ps.tails, inp.has_epoch);
-                cost_visit();
-                let mut f_mark = inp.f_mark;
-                if inp.nkey > 0 && in_arg.has_in && !in_arg.has_eq {
-                    let mut max_runs = in_arg.max_nonconst_runs;
-                    let nl = usize::try_from(in_arg.nlists).unwrap_or(0).min(8);
-                    for li in 0..nl {
-                        let off = in_arg.list_offs[li] as usize;
-                        let len = in_arg.list_lens[li] as usize;
-                        let runs = if in_arg.has_range
-                            && in_arg.max_i64 > in_arg.min_i64
-                            && off + len <= in_arg.list_vals.len()
-                        {
-                            let mut buf = in_arg.list_vals[off..off + len].to_vec();
-                            const_in_runs(&mut buf, in_arg.min_i64, in_arg.max_i64, parts_surv, total_granules)
-                        } else {
-                            len as f64
-                        };
-                        if runs > max_runs {
-                            max_runs = runs;
-                        }
-                    }
-                    f_mark = scattered_in_mark_bound(f_mark, max_runs, parts_surv, total_granules);
-                }
-                let mut cp = AmCostParams {
-                    seq_page_cost: inp.seq_page_cost,
-                    random_page_cost: inp.random_page_cost,
-                    shared_buffers: inp.shared_buffers,
-                    cpu_operator_cost: inp.cpu_operator_cost,
-                    cpu_index_tuple_cost: inp.cpu_index_tuple_cost,
-                    block_size: 8192.0,
-                    rows,
-                    total_bytes: (inp.total_bytes as f64).max(1.0),
-                    total_granules,
-                    parts_surv,
-                    total_units,
-                    nparts: ps.nparts as f64,
-                    f_time: inp.f_time,
-                    f_mark,
-                    sel: inp.sel,
-                    lead_sel: inp.lead_sel,
-                    filt_ops: inp.filt_ops,
-                    in_lists_cost: inp.in_lists_cost,
-                    loop_count,
-                    io_reuse: 1.0,
-                    n_filt: inp.n_filt,
-                    n_rest: inp.n_rest,
-                    index_ncols: inp.index_ncols,
-                    index_only: inp.index_only,
-                    has_pathkeys: inp.has_pathkeys,
-                    pad: [0; 2],
+        let rows = ((inp.total_rows as f64) - (inp.total_dead as f64)).max(1.0);
+        let ps = cost_part_count(index.relation(), inp.locator, inp.manifest_version)?;
+        let total_granules = (rows / SIFT_COST_GRANULE_ROWS).ceil().max(1.0);
+        let (parts_surv, total_units) =
+            estimate_parts_surv(rows, inp.f_time, ps.nparts, ps.uncompacted, ps.tails, inp.has_epoch);
+        cost_visit();
+        let mut f_mark = inp.f_mark;
+        if inp.nkey > 0 && in_arg.has_in && !in_arg.has_eq {
+            let mut max_runs = in_arg.max_nonconst_runs;
+            let nl = usize::try_from(in_arg.nlists).unwrap_or(0).min(8);
+            for li in 0..nl {
+                let off = in_arg.list_offs[li] as usize;
+                let len = in_arg.list_lens[li] as usize;
+                let runs = if in_arg.has_range && in_arg.max_i64 > in_arg.min_i64 && off + len <= in_arg.list_vals.len()
+                {
+                    let mut buf = in_arg.list_vals[off..off + len].to_vec();
+                    const_in_runs(&mut buf, in_arg.min_i64, in_arg.max_i64, parts_surv, total_granules)
+                } else {
+                    len as f64
                 };
-                let mut out: AmCostOut = compute_am_cost(&cp);
-                if loop_count > 1.0 {
-                    let pages = (out.bytes_read / 8192.0).max(1.0);
-                    let fetched = f2r_pages_fetched(root, path.cast(), pages * loop_count, inp.index_pages.max(1.0));
-                    cp.io_reuse = cost_clamp(fetched / (pages * loop_count), 0.02, 1.0);
-                    out = compute_am_cost(&cp);
+                if runs > max_runs {
+                    max_runs = runs;
                 }
-                *index_startup_cost = out.startup;
-                *index_total_cost = out.total;
-                *index_selectivity = inp.sel;
-                *index_correlation = if inp.has_pathkeys && inp.has_sortopfamily { inp.lead_corr } else { 0.0 };
-                *index_pages = inp.index_pages.max(1.0);
-                if inp.lookups > 0 {
-                    let share = ((inp.n_clauses.max(1) as f64) / (inp.index_ncols.max(1) as f64)).min(1.0);
-                    let plan = point_cost_plan(rows, inp.sel, inp.lookups, share, *index_pages);
-                    let io_reuse = if loop_count > 1.0 {
-                        let fetched =
-                            f2r_pages_fetched(root, path.cast(), plan.read * loop_count, inp.index_pages.max(1.0));
-                        cost_clamp(fetched / (plan.read * loop_count), 0.02, 1.0)
-                    } else {
-                        1.0
-                    };
-                    let (st_c, tot_c) = point_cost_finish(&plan, io_reuse, inp.random_page_cost, inp.cpu_operator_cost);
-                    *index_startup_cost = st_c;
-                    *index_total_cost = tot_c;
-                    *index_pages = plan.out_pages;
-                }
-                Ok(())
-            })
-        });
-    }
+            }
+            f_mark = scattered_in_mark_bound(f_mark, max_runs, parts_surv, total_granules);
+        }
+        let mut cp = AmCostParams {
+            seq_page_cost: inp.seq_page_cost,
+            random_page_cost: inp.random_page_cost,
+            shared_buffers: inp.shared_buffers,
+            cpu_operator_cost: inp.cpu_operator_cost,
+            cpu_index_tuple_cost: inp.cpu_index_tuple_cost,
+            block_size: 8192.0,
+            rows,
+            total_bytes: (inp.total_bytes as f64).max(1.0),
+            total_granules,
+            parts_surv,
+            total_units,
+            nparts: ps.nparts as f64,
+            f_time: inp.f_time,
+            f_mark,
+            sel: inp.sel,
+            lead_sel: inp.lead_sel,
+            filt_ops: inp.filt_ops,
+            in_lists_cost: inp.in_lists_cost,
+            loop_count,
+            io_reuse: 1.0,
+            n_filt: inp.n_filt,
+            n_rest: inp.n_rest,
+            index_ncols: inp.index_ncols,
+            index_only: inp.index_only,
+            has_pathkeys: inp.has_pathkeys,
+            pad: [0; 2],
+        };
+        let mut out: AmCostOut = compute_am_cost(&cp);
+        if loop_count > 1.0 {
+            let pages = (out.bytes_read / 8192.0).max(1.0);
+            let fetched = f2r_pages_fetched(root, path.cast(), pages * loop_count, inp.index_pages.max(1.0));
+            cp.io_reuse = cost_clamp(fetched / (pages * loop_count), 0.02, 1.0);
+            out = compute_am_cost(&cp);
+        }
+        *index_startup_cost = out.startup;
+        *index_total_cost = out.total;
+        *index_selectivity = inp.sel;
+        *index_correlation = if inp.has_pathkeys && inp.has_sortopfamily { inp.lead_corr } else { 0.0 };
+        *index_pages = inp.index_pages.max(1.0);
+        if inp.lookups > 0 {
+            let share = ((inp.n_clauses.max(1) as f64) / (inp.index_ncols.max(1) as f64)).min(1.0);
+            let plan = point_cost_plan(rows, inp.sel, inp.lookups, share, *index_pages);
+            let io_reuse = if loop_count > 1.0 {
+                let fetched = f2r_pages_fetched(root, path.cast(), plan.read * loop_count, inp.index_pages.max(1.0));
+                cost_clamp(fetched / (plan.read * loop_count), 0.02, 1.0)
+            } else {
+                1.0
+            };
+            let (st_c, tot_c) = point_cost_finish(&plan, io_reuse, inp.random_page_cost, inp.cpu_operator_cost);
+            *index_startup_cost = st_c;
+            *index_total_cost = tot_c;
+            *index_pages = plan.out_pages;
+        }
+        Ok(())
+    });
 }
 pub fn sift_f2_integer_leaf(d: &sift_pg_base::abi::sift_types::SiftColDef) -> bool {
     is_integer_leaf(d.col_type, !unsafe { sift_pg_table::col::api::def_has_path(d) }, d.lane, d.kind, d.flags)

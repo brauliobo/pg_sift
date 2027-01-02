@@ -5,7 +5,7 @@ mod prims;
 pub mod views;
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
-use crate::f2::storage::common::{pg_alloc_cur, pg_rs_call_out};
+use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::meta::plan_cache::{
     CPlanCtxAction, CPlanViewState, SIFT_PLAN_ACT_ADOPT_IN, SIFT_PLAN_ACT_DELETE_CX, sift_rs_plan_cache_drain_actions,
     sift_rs_plan_cache_is_pinned, sift_rs_plan_cache_is_retired, sift_rs_plan_cache_mark_live,
@@ -24,7 +24,7 @@ use crate::f2::storage::source_root::{
     sift_f2rs_part_id_table_len, sift_f2rs_plan_snap_memo_get, sift_f2rs_plan_snap_memo_put,
     sift_f2rs_should_keep_card_view,
 };
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::opt_slice;
 use crate::host::sift_host_mcxt_register_cb;
 
 use core::ffi::{c_int, c_void};
@@ -405,36 +405,33 @@ pub fn sift_f2_manifest_meta_plan(rel: &HostRel) -> CShmIndexMeta {
     })
 }
 pub fn sift_plan_cache_directory(rel: &HostRel) -> CSiftManifestRead {
-    unsafe {
-        pg_rs_call_out(rel.as_ptr(), FromZeros::new_zeroed(), |out, eb| {
-            run_ffi(eb, || {
-                let env = cache_env(rel);
-                let mut meta = cache_meta_shm(rel)?;
-                let key = LocKey::of(env.locator);
-                if let Some(s) = CACHE.with_data(|s| s.by_loc.get(&key).copied())
-                    && (*s).manifest_version == meta.manifest_version
-                {
-                    let n = (*s).npartitions();
-                    let bytes = n * size_of::<CSiftPartitionEntry>();
-                    let copy = pg_alloc_cur(bytes.max(1), false)?.cast::<CSiftPartitionEntry>();
-                    if n > 0 {
-                        sift_pg_base::guard::copy_opt((*s).raw_partitions(), copy, n);
-                    }
-                    *out = CSiftManifestRead {
-                        entries: copy,
-                        n: n as c_int,
-                        _pad0: 0,
-                        version: (*s).manifest_version,
-                        pages: 0,
-                        path_hi: 0,
-                    };
-                    return Ok(());
+    crate::storage::root::root_call_out(rel, FromZeros::new_zeroed(), || {
+        let env = cache_env(rel);
+        let mut meta = cache_meta_shm(rel)?;
+        let key = LocKey::of(env.locator);
+        if let Some(s) = CACHE.with_data(|s| s.by_loc.get(&key).copied()) {
+            let sr = unsafe { &*s };
+            if sr.manifest_version == meta.manifest_version {
+                let n = sr.npartitions();
+                let bytes = n * size_of::<CSiftPartitionEntry>();
+                let copy = pg_alloc_cur(bytes.max(1), false)?.cast::<CSiftPartitionEntry>();
+                if n > 0 {
+                    unsafe { sift_pg_base::guard::copy_opt(sr.raw_partitions(), copy, n) };
                 }
-                sift_f2s3_cache_read_dir_try(rel, &mut meta, &mut *out, None)?;
-                Ok(())
-            })
-        })
-    }
+                return Ok(CSiftManifestRead {
+                    entries: copy,
+                    n: n as c_int,
+                    _pad0: 0,
+                    version: sr.manifest_version,
+                    pages: 0,
+                    path_hi: 0,
+                });
+            }
+        }
+        let mut out: CSiftManifestRead = FromZeros::new_zeroed();
+        sift_f2s3_cache_read_dir_try(rel, &mut meta, &mut out, None)?;
+        Ok(out)
+    })
 }
 pub fn sift_plan_cache_l0_count(rel: &HostRel, npartitions: &mut u32) -> u64 {
     unsafe {
@@ -541,37 +538,32 @@ pub fn sift_plan_cache_get_meta<'a>(
     m: &CShmIndexMeta,
     mcxt: McxtRef<'a>,
 ) -> Option<&'a CSiftPlanSnapshot> {
-    unsafe {
-        let snap = pg_rs_call_out(rel.as_ptr(), ptr::null(), |out, eb| {
-            run_ffi(eb, || {
-                ensure_cache_init()?;
-                let env = cache_env(rel);
-                let key = LocKey::of(env.locator);
-                let mut s = CACHE.with_data(|s| s.by_loc.get(&key).copied());
-                let matched = s.is_some_and(|p| {
-                    (*p).manifest_version == m.manifest_version && (*p).scope_dir_gen == m.scope_dir_gen
-                });
-                if f2r_cache_note(matched) {
-                    leaf::f2r_count_hits();
-                    if let Some(sr) = s.and_then(|p| p.as_mut()) {
-                        *out = ptr::from_ref(pin_snap(sr, mcxt)?);
-                    }
-                    return Ok(());
-                }
-                let mut prev: Option<&mut CSiftPlanSnapshot> = None;
-                if let Some(sp) = s.and_then(|p| p.as_mut())
-                    && sift_rs_plan_cache_is_pinned(ensure_lifecycle(sp))
-                {
-                    let _ = retire_snap(sp);
-                    prev = Some(sp);
-                    s = None;
-                }
-                *out = ptr::from_ref(build_snap(s.and_then(|p| p.as_mut()), prev, rel, m, mcxt, &env)?);
-                Ok(())
-            })
+    let snap = crate::storage::root::root_call_out(rel, ptr::null(), || {
+        ensure_cache_init()?;
+        let env = cache_env(rel);
+        let key = LocKey::of(env.locator);
+        let mut s = CACHE.with_data(|s| s.by_loc.get(&key).copied());
+        let matched = s.is_some_and(|p| unsafe {
+            (*p).manifest_version == m.manifest_version && (*p).scope_dir_gen == m.scope_dir_gen
         });
-        snap.as_ref()
-    }
+        if unsafe { f2r_cache_note(matched) } {
+            unsafe { leaf::f2r_count_hits() };
+            if let Some(sr) = s.and_then(|p| unsafe { p.as_mut() }) {
+                return Ok(ptr::from_ref(pin_snap(sr, mcxt)?));
+            }
+            return Ok(ptr::null());
+        }
+        let mut prev: Option<&mut CSiftPlanSnapshot> = None;
+        if let Some(sp) = s.and_then(|p| unsafe { p.as_mut() })
+            && sift_rs_plan_cache_is_pinned(ensure_lifecycle(sp))
+        {
+            let _ = retire_snap(sp);
+            prev = Some(sp);
+            s = None;
+        }
+        Ok(ptr::from_ref(build_snap(s.and_then(|p| unsafe { p.as_mut() }), prev, rel, m, mcxt, &env)?))
+    });
+    unsafe { snap.as_ref() }
 }
 pub unsafe extern "C" fn sift_plan_cache_get(
     rel: *mut HostRel,
