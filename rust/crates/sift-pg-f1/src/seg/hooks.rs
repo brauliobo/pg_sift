@@ -8,13 +8,12 @@ unsafe extern "C" {
     pub static mut sift_test_seg_flip_at: u64;
     #[cfg(feature = "testing")]
     pub static mut sift_col_gorder_decoded: i64;
-    pub fn sift_r3_seg_note_corrupt_rel(seg: *const SiftColSegmentC);
 }
 pub(crate) use crate::leaf::segment_callbacks::sift_r3_sr_point;
 #[inline]
 pub(crate) fn seg_direct_status(seg: &SiftColSegmentC, st: SiftStatus) -> SiftStatus {
     if st == SiftStatus::ErrCorruptIndex {
-        unsafe { sift_r3_seg_note_corrupt_rel(seg) };
+        sift_pg_sys::pg::note_corrupt_rel(seg.index.cast());
     }
     st
 }

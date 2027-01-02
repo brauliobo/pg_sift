@@ -42,7 +42,7 @@ use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::gorder::read::SiftCGOrdHdrC;
 use ::core::ffi::c_int;
 use ::core::mem::{offset_of, size_of};
-pub use hooks::*;
+pub(crate) use hooks::*;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 pub const SIFT_SEG_NET: u16 = 0x2000;

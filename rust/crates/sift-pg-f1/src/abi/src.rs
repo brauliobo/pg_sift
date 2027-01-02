@@ -424,6 +424,18 @@ impl<'a> SiftF1SrcC<'a> {
     pub(crate) fn set_bridge(&mut self, bridge: Option<&'a sift_abi::handles::SiftTidBridge>) {
         self.bridge = bridge;
     }
+    pub fn rd_ops(&self) -> &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC {
+        self.rd
+    }
+    pub fn src_raw(&self) -> *mut u8 {
+        self.src.map_or(core::ptr::null_mut(), |p| p.as_ptr())
+    }
+    pub fn hot_raw(&self) -> *const sift_abi::handles::SiftTombLog {
+        self.hot.map_or(core::ptr::null(), |p| p.as_ptr())
+    }
+    pub fn bridge_raw(&self) -> *const sift_abi::handles::SiftTidBridge {
+        self.bridge.map_or(core::ptr::null(), core::ptr::from_ref)
+    }
     pub(crate) fn set_hot(&mut self, value: Option<PgRef<'a, sift_abi::handles::SiftTombLog>>) {
         self.hot = value;
     }

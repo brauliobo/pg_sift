@@ -100,6 +100,7 @@ sift_f2s3_jrnl_visit(int tag, uint32 count)
 		sift_resource_id(col_lookup_deps, all_xids_covered_visits, count),
 		sift_resource_id(col_journal_update, jrnl_shm_init_visits, count),
 		sift_resource_id(col_journal_update, jrnl_shm_invalidate_visits, count),
+		sift_resource_id(col_journal_connect, keep_parent_key_visits, count),
 	};
 
 	if (tag >= 1 && tag <= lengthof(ids))

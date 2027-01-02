@@ -1,5 +1,7 @@
 mod f1;
 mod f2;
+#[cfg(feature = "host-pg")]
+mod scope_pg;
 
 pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColHost {
     agg: sift_pg_col::host::agg::AggHost {
@@ -20,6 +22,10 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
     f2: f2::COL_F2,
     f2_part: f2::F2_PART,
     f2_store: f2::F2_STORE,
+    #[cfg(feature = "host-pg")]
+    scope_pg: scope_pg::SCOPE_PG,
+    #[cfg(not(feature = "host-pg"))]
+    scope_pg: sift_pg_col::host::scope_pg::ScopePgHost {},
     sys: sift_pg_col::host::sys::SysHost {
         #[cfg(feature = "host-pg")]
         #[cfg(feature = "host-pg")]

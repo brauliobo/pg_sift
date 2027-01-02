@@ -8,6 +8,7 @@
 #include "storage/buffile.h"
 #include "utils/fmgroids.h"
 #include "utils/rel.h"
+#include "utils/backend_status.h"
 #include "bm25/query/query.h"
 #include "col/hll.h"
 #include "col/ffi.h"
@@ -20,6 +21,20 @@
 #include "core/span.h"
 
 SiftFfiFrame *sift_ffi_top = NULL;
+SiftFfiFrame **sift_ffi_frame_slot(void) { return &sift_ffi_top; }
+void
+sift_pg_progress_save(int *cmd, Oid *target, int64 *params)
+{
+	*cmd = 0;
+	*target = InvalidOid;
+	memset(params, 0, sizeof(int64) * PGSTAT_NUM_PROGRESS_PARAM);
+	if (MyBEEntry != NULL)
+	{
+		*cmd = (int) MyBEEntry->st_progress_command;
+		*target = MyBEEntry->st_progress_command_target;
+		memcpy(params, MyBEEntry->st_progress_param, sizeof(int64) * PGSTAT_NUM_PROGRESS_PARAM);
+	}
+}
 static pthread_t sift_ffi_backend;
 
 void sift_ffi_bind_backend(void) { sift_ffi_backend = pthread_self(); }

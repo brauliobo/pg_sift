@@ -13,6 +13,8 @@ mod embed_regex;
 #[cfg(feature = "host-pg")]
 pub mod entries;
 mod f1_host_table;
+#[cfg(feature = "host-pg")]
+mod f1_store_pg;
 pub mod f2;
 #[cfg(feature = "host-pg")]
 mod f2_agg;

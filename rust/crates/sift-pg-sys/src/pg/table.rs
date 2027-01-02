@@ -304,3 +304,130 @@ pub unsafe fn vacuum_delay() {
         super::vacuum_delay_point(false);
     }
 }
+
+/// # Safety
+/// Both relations must be open and `snapshot` live for the scan. Can raise an error.
+#[inline]
+pub unsafe fn index_beginscan_compat(
+    heap: Relation,
+    index: Relation,
+    snapshot: Snapshot,
+    nkeys: c_int,
+) -> super::IndexScanDesc {
+    // SAFETY: the caller upholds the index AM contract.
+    unsafe {
+        #[cfg(feature = "pg19")]
+        return super::index_beginscan(heap, index, snapshot, null_mut(), nkeys, 0, 0);
+        #[cfg(all(not(feature = "pg17"), not(feature = "pg19")))]
+        return super::index_beginscan(heap, index, snapshot, null_mut(), nkeys, 0);
+        #[cfg(feature = "pg17")]
+        return super::index_beginscan(heap, index, snapshot, nkeys, 0);
+    }
+}
+
+/// # Safety
+/// `pscan` and `relation` must be valid.
+#[inline]
+pub unsafe fn set_phs_rel(pscan: super::ParallelTableScanDesc, relation: Relation) {
+    // SAFETY: the caller passes a live parallel scan descriptor and open relation.
+    unsafe {
+        #[cfg(feature = "pg17")]
+        {
+            (*pscan).phs_relid = (*relation).rd_id;
+        }
+        #[cfg(not(feature = "pg17"))]
+        {
+            (*pscan).phs_locator = (*relation).rd_locator;
+        }
+    }
+}
+
+/// # Safety
+/// `scan` must be an open table scan. Can raise an error.
+#[inline]
+pub unsafe fn end_bitmap_scan(scan: TableScanDesc) {
+    #[cfg(not(feature = "pg17"))]
+    // SAFETY: on PG 18+, `st.rs_tbmiterator` is active when `SO_TYPE_BITMAPSCAN` is set.
+    unsafe {
+        const SO_TYPE_BITMAPSCAN: u32 = 1 << 1;
+        if ((*scan).rs_flags & SO_TYPE_BITMAPSCAN) != 0 {
+            let iter = &raw mut (*scan).st.rs_tbmiterator;
+            if !(*iter).i.private_iterator.is_null() {
+                tbm_end_iterate(iter);
+            }
+        }
+    }
+    #[cfg(feature = "pg17")]
+    let _ = scan;
+}
+
+/// Layout prefix of PostgreSQL `TsmRoutine` up to `NextSampleTuple` (identical across PG 17/18/19).
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct TsmRoutinePrefix {
+    pub type_: super::NodeTag,
+    pub parameter_types: *mut super::List,
+    pub repeatable_across_queries: bool,
+    pub repeatable_across_scans: bool,
+    pub sample_scan_get_sample_size: *const core::ffi::c_void,
+    pub init_sample_scan: *const core::ffi::c_void,
+    pub begin_sample_scan: *const core::ffi::c_void,
+    pub next_sample_block:
+        Option<unsafe extern "C-unwind" fn(*mut super::SampleScanState, super::BlockNumber) -> super::BlockNumber>,
+    pub next_sample_tuple: Option<
+        unsafe extern "C-unwind" fn(
+            *mut super::SampleScanState,
+            super::BlockNumber,
+            super::OffsetNumber,
+        ) -> super::OffsetNumber,
+    >,
+}
+
+/// `Anum_pg_class_reloptions` (32 on PG 17, 33 on PG 18/19).
+pub const ANUM_PG_CLASS_RELOPTIONS: super::AttrNumber = if cfg!(feature = "pg17") { 32 } else { 33 };
+
+/// Default `VacuumParams` for relation vacuum with configurable truncation across PG 17/18/19.
+#[inline]
+pub fn default_vacuum_params(truncate: bool) -> super::VacuumParams {
+    super::VacuumParams {
+        options: 0,
+        freeze_min_age: -1,
+        freeze_table_age: -1,
+        multixact_freeze_min_age: -1,
+        multixact_freeze_table_age: -1,
+        is_wraparound: false,
+        #[cfg(not(feature = "pg19"))]
+        log_min_duration: -1,
+        #[cfg(feature = "pg19")]
+        log_vacuum_min_duration: -1,
+        #[cfg(feature = "pg19")]
+        log_analyze_min_duration: -1,
+        index_cleanup: super::VacOptValue::VACOPTVALUE_ENABLED,
+        truncate: if truncate {
+            super::VacOptValue::VACOPTVALUE_ENABLED
+        } else {
+            super::VacOptValue::VACOPTVALUE_DISABLED
+        },
+        toast_parent: 0,
+        #[cfg(not(feature = "pg17"))]
+        max_eager_freeze_failure_rate: 0.0,
+        nworkers: 0,
+    }
+}
+
+// SAFETY: PostgreSQL server functions whose ABI is stable across PG 17/18/19.
+unsafe extern "C-unwind" {
+    pub fn tuplesort_begin_cluster(
+        tup_desc: super::TupleDesc,
+        index_rel: Relation,
+        work_mem: c_int,
+        coordinate: *mut super::SortCoordinateData,
+        sortopt: c_int,
+    ) -> *mut super::Tuplesortstate;
+    pub fn tuplesort_putheaptuple(state: *mut super::Tuplesortstate, tup: super::HeapTuple);
+    pub fn tuplesort_getheaptuple(state: *mut super::Tuplesortstate, forward: bool) -> super::HeapTuple;
+    pub fn ExecForceStoreHeapTuple(tuple: super::HeapTuple, slot: *mut TupleTableSlot, should_free: bool);
+    pub fn untransformRelOptions(options: Datum) -> *mut super::List;
+    #[cfg(not(feature = "pg17"))]
+    pub fn tbm_end_iterate(iterator: *mut super::TBMIterator);
+}

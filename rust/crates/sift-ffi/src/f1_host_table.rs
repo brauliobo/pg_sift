@@ -87,7 +87,12 @@ pg_services! {
     sift_pg_runtime::maint::vacuum => [sift_vacuum_rewrite_cap],
     sift_pg_runtime::root::col::dictcache_api => [sift_cdict_cache_budget, sift_cdict_parsed_bytes],
     sift_pg_runtime::root::col::jsonb => [sift_col_shred_leaf],
-    sift_pg_runtime::root::col::types => [sift_col_key_numeric, sift_col_leaf_store, sift_col_type_of_oid];
+    sift_pg_runtime::root::col::types => [sift_col_key_numeric, sift_col_leaf_store, sift_col_type_of_oid],
+    crate::f1_store_pg => [
+        store_pg_interrupts, store_pg_blocks, store_pg_buffer, store_pg_wal, store_pg_lock, store_pg_tomb,
+        store_pg_transaction, store_pg_callback, store_pg_report, store_pg_gate, store_pg_bitmap,
+        store_pg_catalog, store_pg_column,
+    ];
     sift_scope_key_code: |typid, d| crate::agg::plan::scope::keymap::sift_scope_key_code(typid, ptr::null_mut(), d),
     sift_scope_key_datum: |typid, code| crate::agg::plan::scope::keymap::sift_scope_key_datum(typid, ptr::null_mut(), code),
     sift_keymap_column_refusal: |typid, collation| {

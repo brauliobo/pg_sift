@@ -32,6 +32,7 @@ mod node;
 mod page;
 mod plan;
 mod rt;
+mod scope;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 mod selftest;
 mod table;
@@ -112,6 +113,7 @@ pub use node::*;
 pub use page::*;
 pub use plan::*;
 pub use rt::*;
+pub use scope::*;
 pub use table::*;
 pub use tuple::*;
 pub use varatt::*;

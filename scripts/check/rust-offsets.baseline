@@ -12,9 +12,6 @@
 1	postgres/am/col/predicates.c	CmIndexFlags	53eae393323f	C mirror
 1	postgres/am/col/predicates.c	ListLookupItem	9c0d0448e0c5	C mirror
 1	postgres/am/scope/memo.c	ScopeSrcC	7f4d12013994	C mirror
-1	postgres/am/scope/memo.c	HotLink	d028003d7e2f	C mirror
-1	postgres/am/scope/memo.c	ScopeColumn	878ec6249cbb	C mirror
-1	postgres/am/scope/memo.c	SpecView	9bac10b697cb	C mirror
 1	postgres/am/table/leaf.c	CSiftF2PgIo	e4a5f35bd8ab	C mirror
 1	postgres/am/table/page.c	HotLink	d028003d7e2f	C mirror
 1	postgres/am/table/upgrade.c	CSiftF2PgIo	e4a5f35bd8ab	C mirror

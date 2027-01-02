@@ -64,6 +64,7 @@ pub mod f1;
 pub mod f2;
 pub mod f2_part;
 pub mod f2_store;
+pub mod scope_pg;
 pub mod sys;
 pub mod table;
 pub mod types;
@@ -74,6 +75,7 @@ pub struct ColHost {
     pub f2: f2::F2Host,
     pub f2_part: f2_part::F2PartHost,
     pub f2_store: f2_store::F2StoreHost,
+    pub scope_pg: scope_pg::ScopePgHost,
     pub sys: sys::SysHost,
     pub table: table::TableHost,
 }

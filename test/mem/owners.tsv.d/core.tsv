@@ -35,19 +35,7 @@ postgres/am/table/page.c	allocate	f1_delta_changes
 postgres/am/table/page.c	callback	dc_oldest_cb dm_oldest_cb f1_set_rel_pathlist insp_fl insp_lw insp_pr insp_qm
 postgres/am/table/page.c	loop	SIFT_PG_ACCESSOR f1_tbl_vector_price
 postgres/am/table/page.c	loop*5 write*2	sift_page_edit_end
-postgres/am/scope/memo.c	allocate	member_of_group
-postgres/am/scope/memo.c	allocate loop	sift_sc_parent
-postgres/am/scope/memo.c	allocate*2 loop	sift_store_pg_tomb
-postgres/am/scope/memo.c	loop	sift_sc_predicate_attrs sift_store_pg_catalog
-postgres/am/scope/memo.c	read*4	sift_store_pg_buffer
-postgres/am/scope/memo.c	write	sift_store_pg_wal
 postgres/am/col/fold.c	loop	sift_cm_fold_scan_quals sift_cm_fold_vectors
-postgres/am/scope/journal.c	allocate*2	sift_table_pg_heap_sort
-postgres/am/scope/journal.c	allocate*2 loop*3	sift_sc_create_journal sift_table_pg_build_callback
-postgres/am/scope/journal.c	allocate*7 loop*6	sift_scope_journal_fill
-postgres/am/scope/journal.c	callback	jphase_ctx
-postgres/am/scope/journal.c	loop	jprog_restore row_desc
-postgres/am/scope/journal.c	loop*2	fill_row scan_journal_rows
 postgres/am/table/f1_store.c	allocate loop	sift_root_pg_query
 postgres/am/table/f1_store.c	allocate*3	sift_root_pg_column
 postgres/am/table/f1_store.c	allocate*3 loop	sift_root_pg_owner

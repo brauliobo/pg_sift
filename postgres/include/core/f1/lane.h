@@ -39,7 +39,6 @@ StaticAssertDecl(offsetof(SiftWbufPageHeaderData, next) == offsetof(SiftLanePage
 #define SiftLaneRoom(page)		(SIFT_PAGE_PAYLOAD - SiftPageGetUsed(page))
 extern uint64 sift_lane_seal(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *));
 typedef void (*SiftLaneFill) (Page cur, Page np, Page hp, void *arg);
-typedef void (*SiftLaneLinkFill) (Page cur, Page np, void *arg);
 #define SIFT_EDIT_HEAD	96
 #define SIFT_EDIT_EXTRA	64
 #define SIFT_EDIT_PAGES	3

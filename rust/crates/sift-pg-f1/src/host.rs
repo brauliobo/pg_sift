@@ -303,4 +303,30 @@ rs_safe fn sift_col_leaf_store(typid: u32) -> Option<i32>;
 rs_safe fn sift_col_numeric_scale(att: &FormData_pg_attribute) -> Option<u8>;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_col_type_of_oid(typid: u32) -> u8;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_interrupts(a: &mut crate::store::host::StoreInterrupts, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_blocks(a: &mut crate::store::host::StoreBlocks, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_buffer(a: &mut crate::store::host::StoreBuffer, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_wal(a: &mut crate::store::host::StoreWal, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_lock(a: &mut crate::store::host::StoreLock, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_tomb(a: &mut crate::store::host::StoreTomb, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_transaction(a: &mut crate::store::host::StoreTransaction, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_callback(a: &mut crate::store::host::StoreCallback, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_report(a: &mut crate::store::host::StoreReport, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_gate(a: &mut crate::store::host::StoreGate, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_bitmap(a: &mut crate::store::host::StoreBitmap, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_catalog(a: &mut crate::store::host::StoreCatalog, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn store_pg_column(a: &mut crate::store::host::StoreColumn, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
 }

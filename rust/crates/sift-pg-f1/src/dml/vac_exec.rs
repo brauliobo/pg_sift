@@ -513,7 +513,8 @@ fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Re
                             *r = CSiftTblMaintain { blocks_before: nblks, ..Default::default() };
                             sift_rs_f1_maint_set_flag(3, DEFRAG_RELOCATE_BYTES);
                             let trunc = crate::table::f2::tuple::vacuum_truncate(rel_ref)?;
-                            crate::table::f2::pg::vacuum_relation(rel, trunc != 0)?;
+                            let mut vp = sift_pg_sys::pg::default_vacuum_params(trunc != 0);
+                            relation_vacuum_rs(rel_ref, &mut vp, None)?;
                             r.blocks_after = crate::table::f2::pg::blocks(rel)?;
                         } else {
                             maintain_rs(rel_ref, true, true, r)?;

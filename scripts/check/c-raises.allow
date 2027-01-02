@@ -452,8 +452,6 @@ sift_r3_f1_limit_get
 sift_r3_host_read_next_fxid
 sift_r3_pg_explain_init
 sift_result_row
-sift_sc_memo_valid
-sift_sc_register_groups
 sift_scan_pg_attrs
 sift_scan_pg_clause
 sift_scan_pg_fallback
