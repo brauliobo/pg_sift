@@ -36,23 +36,7 @@ pub trait LatestHost {
     fn list_len(&mut self, list: u64) -> Result<usize, SiftError>;
     fn list_nth(&mut self, list: u64, idx: usize) -> Result<u64, SiftError>;
 
-    #[inline]
-    fn list_items(&mut self, list: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
-        let n = self.list_len(list)?;
-        let mut out = sift_host::StackVec::with_capacity(n);
-        for i in 0..n {
-            out.push(self.list_nth(list, i)?);
-        }
-        Ok(out)
-    }
-
-    #[inline]
-    fn list_pair(&mut self, list: u64) -> Result<Option<(u64, u64)>, SiftError> {
-        if self.list_len(list)? != 2 {
-            return Ok(None);
-        }
-        Ok(Some((self.list_nth(list, 0)?, self.list_nth(list, 1)?)))
-    }
+    sift_host::pg_list_default_methods!(mut_items_pair SiftError, u64);
     fn node_is_rtr(&mut self, node: u64) -> Result<Option<u32>, SiftError>;
     fn node_is_inner_join(&mut self, node: u64) -> Result<Option<(u64, u64)>, SiftError>;
     fn rte_subquery_non_lateral(&mut self, q: u64, rti: u32) -> Result<Option<(u64, u64)>, SiftError>;

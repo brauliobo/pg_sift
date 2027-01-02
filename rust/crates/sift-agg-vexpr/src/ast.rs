@@ -147,11 +147,7 @@ pub trait PgAstHost {
     fn list_nth_int(&mut self, l: PgPtr, i: usize) -> Result<i32, Self::Err>;
     fn list_nth_oid(&mut self, l: PgPtr, i: usize) -> Result<u32, Self::Err>;
 
-    #[inline]
-    fn list_items(&mut self, l: PgPtr) -> Result<sift_host::StackVec<PgPtr, 16>, Self::Err> {
-        let n = self.list_len(l)?;
-        sift_host::StackVec::try_from_fn(n, |i| self.list_nth(l, i))
-    }
+    sift_host::pg_list_default_methods!(mut_items_pair Self::Err, PgPtr);
 
     #[inline]
     fn list_ints(&mut self, l: PgPtr) -> Result<sift_host::StackVec<i32, 16>, Self::Err> {
@@ -171,14 +167,6 @@ pub trait PgAstHost {
             return Ok(None);
         }
         Ok(Some(self.list_nth(l, 0)?))
-    }
-
-    #[inline]
-    fn list_pair(&mut self, l: PgPtr) -> Result<Option<(PgPtr, PgPtr)>, Self::Err> {
-        if self.list_len(l)? != 2 {
-            return Ok(None);
-        }
-        Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
     }
     fn list_append(&mut self, l: PgPtr, p: PgPtr) -> Result<PgPtr, Self::Err>;
     fn list_concat(&mut self, a: PgPtr, b: PgPtr) -> Result<PgPtr, Self::Err>;

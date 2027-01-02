@@ -85,6 +85,21 @@ macro_rules! pg_list_default_methods {
             Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
         }
     };
+    (mut_items_pair $err:ty, $ptr:ty) => {
+        #[inline]
+        fn list_items(&mut self, l: $ptr) -> Result<$crate::StackVec<$ptr, 16>, $err> {
+            let n = self.list_len(l)?;
+            $crate::StackVec::try_from_fn(n, |i| self.list_nth(l, i))
+        }
+
+        #[inline]
+        fn list_pair(&mut self, l: $ptr) -> Result<Option<($ptr, $ptr)>, $err> {
+            if self.list_len(l)? != 2 {
+                return Ok(None);
+            }
+            Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
+        }
+    };
     (ref_single_pair $err:ty, $ptr:ty) => {
         #[inline]
         fn list_single(&self, l: $ptr) -> Result<Option<$ptr>, $err> {

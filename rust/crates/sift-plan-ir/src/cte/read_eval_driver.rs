@@ -127,8 +127,11 @@ pub fn run_cte_union_all<H: PgAstRead + ?Sized>(host: &mut H, n: Node<H>) -> Pre
     Ok(false)
 }
 
-/// Runs `sift_cte_from_has_full_join`.
-pub fn run_from_has_full_join<H: CteReadEvalHost>(host: &mut H, n: Node<H>) -> Predicate<H> {
+fn from_any_full_join<H: CteReadEvalHost>(
+    host: &mut H,
+    n: Node<H>,
+    matches_full: &mut impl FnMut(&mut H, Node<H>, Node<H>) -> Predicate<H>,
+) -> Predicate<H> {
     if n.is_none() {
         return Ok(false);
     }
@@ -136,11 +139,14 @@ pub fn run_from_has_full_join<H: CteReadEvalHost>(host: &mut H, n: Node<H>) -> P
     let ji = host.join_info(n);
     match ji.kind {
         PG_NODE_JOIN_EXPR => {
-            Ok(ji.jtype == PG_JOIN_FULL || run_from_has_full_join(host, ji.a)? || run_from_has_full_join(host, ji.b)?)
+            if ji.jtype == PG_JOIN_FULL && matches_full(host, ji.a, ji.b)? {
+                return Ok(true);
+            }
+            Ok(from_any_full_join(host, ji.a, matches_full)? || from_any_full_join(host, ji.b, matches_full)?)
         }
         PG_NODE_FROM_EXPR => {
             for item in host.list_items(ji.a) {
-                if run_from_has_full_join(host, item)? {
+                if from_any_full_join(host, item, matches_full)? {
                     return Ok(true);
                 }
             }
@@ -150,30 +156,14 @@ pub fn run_from_has_full_join<H: CteReadEvalHost>(host: &mut H, n: Node<H>) -> P
     }
 }
 
+/// Runs `sift_cte_from_has_full_join`.
+pub fn run_from_has_full_join<H: CteReadEvalHost>(host: &mut H, n: Node<H>) -> Predicate<H> {
+    from_any_full_join(host, n, &mut |_, _, _| Ok(true))
+}
+
 /// Runs `sift_cte_full_join_reads_both`.
 pub fn run_full_join_reads_both<H: CteReadEvalHost>(host: &mut H, n: Node<H>, readers: Node<H>) -> Predicate<H> {
-    if n.is_none() {
-        return Ok(false);
-    }
-    host.check_stack_and_int()?;
-    let ji = host.join_info(n);
-    match ji.kind {
-        PG_NODE_FROM_EXPR => {
-            for item in host.list_items(ji.a) {
-                if run_full_join_reads_both(host, item, readers)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
-        PG_NODE_JOIN_EXPR => {
-            if ji.jtype == PG_JOIN_FULL && host.relids_overlap(ji.a, readers)? && host.relids_overlap(ji.b, readers)? {
-                return Ok(true);
-            }
-            Ok(run_full_join_reads_both(host, ji.a, readers)? || run_full_join_reads_both(host, ji.b, readers)?)
-        }
-        _ => Ok(false),
-    }
+    from_any_full_join(host, n, &mut |h, a, b| Ok(h.relids_overlap(a, readers)? && h.relids_overlap(b, readers)?))
 }
 
 fn collect_full_join_leaves<H: CteReadEvalHost>(

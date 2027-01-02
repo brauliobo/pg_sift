@@ -128,62 +128,6 @@ fn eval_cmp_mask<T: Copy>(
     eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| op_holds(op, cmp(data[r])));
 }
 
-/// Evaluates `col <op> rhs` for `i32` lane slices.
-pub fn eval_i32_cmp_mask(
-    words: usize,
-    all_valid: bool,
-    valid: Option<&[u64]>,
-    data: &[i32],
-    op: u32,
-    rhs: i64,
-    src_mask: &[u64; VEC_WORDS],
-    any: &mut [u64; VEC_WORDS],
-) {
-    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| cmp_i64(i64::from(x), rhs));
-}
-
-/// Evaluates `col <op> rhs` for `i64` / `num64` lane slices.
-pub fn eval_i64_cmp_mask(
-    words: usize,
-    all_valid: bool,
-    valid: Option<&[u64]>,
-    data: &[i64],
-    op: u32,
-    rhs: i64,
-    src_mask: &[u64; VEC_WORDS],
-    any: &mut [u64; VEC_WORDS],
-) {
-    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| cmp_i64(x, rhs));
-}
-
-/// Evaluates `col <op> rhs` for `bool` (`u8`) lane slices.
-pub fn eval_bool_cmp_mask(
-    words: usize,
-    all_valid: bool,
-    valid: Option<&[u64]>,
-    data: &[u8],
-    op: u32,
-    rhs: i64,
-    src_mask: &[u64; VEC_WORDS],
-    any: &mut [u64; VEC_WORDS],
-) {
-    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| cmp_i64(i64::from(x), rhs));
-}
-
-/// Evaluates `col <op> rhs` for `f64` lane slices using PostgreSQL `float8` total order.
-pub fn eval_f64_cmp_mask(
-    words: usize,
-    all_valid: bool,
-    valid: Option<&[u64]>,
-    data: &[f64],
-    op: u32,
-    rhs: f64,
-    src_mask: &[u64; VEC_WORDS],
-    any: &mut [u64; VEC_WORDS],
-) {
-    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| f8_cmp(x, rhs));
-}
-
 /// Typed scalar lane slice for vectorized comparison predicates.
 #[derive(Clone, Copy, Debug)]
 pub enum ScalarCol<'a> {
@@ -207,10 +151,10 @@ pub fn eval_scalar_cmp_mask(
 ) {
     let (w, av, v) = (words, all_valid, valid);
     match col {
-        ScalarCol::I32(d) => eval_i32_cmp_mask(w, av, v, d, op, rhs_i, src_mask, any),
-        ScalarCol::I64(d) => eval_i64_cmp_mask(w, av, v, d, op, rhs_i, src_mask, any),
-        ScalarCol::Bool(d) => eval_bool_cmp_mask(w, av, v, d, op, rhs_i, src_mask, any),
-        ScalarCol::F64(d) => eval_f64_cmp_mask(w, av, v, d, op, rhs_f, src_mask, any),
+        ScalarCol::I32(d) => eval_cmp_mask(w, av, v, d, op, src_mask, any, |x| cmp_i64(i64::from(x), rhs_i)),
+        ScalarCol::I64(d) => eval_cmp_mask(w, av, v, d, op, src_mask, any, |x| cmp_i64(x, rhs_i)),
+        ScalarCol::Bool(d) => eval_cmp_mask(w, av, v, d, op, src_mask, any, |x| cmp_i64(i64::from(x), rhs_i)),
+        ScalarCol::F64(d) => eval_cmp_mask(w, av, v, d, op, src_mask, any, |x| f8_cmp(x, rhs_f)),
     }
 }
 

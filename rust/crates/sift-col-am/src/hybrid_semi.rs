@@ -16,23 +16,7 @@ pub trait SemiPlanHost {
     fn list_len(&self, list: u64) -> Result<usize, SiftError>;
     fn list_nth(&self, list: u64, idx: usize) -> Result<u64, SiftError>;
 
-    #[inline]
-    fn list_items(&self, list: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
-        let n = self.list_len(list)?;
-        let mut out = sift_host::StackVec::with_capacity(n);
-        for i in 0..n {
-            out.push(self.list_nth(list, i)?);
-        }
-        Ok(out)
-    }
-
-    #[inline]
-    fn list_pair(&self, list: u64) -> Result<Option<(u64, u64)>, SiftError> {
-        if self.list_len(list)? != 2 {
-            return Ok(None);
-        }
-        Ok(Some((self.list_nth(list, 0)?, self.list_nth(list, 1)?)))
-    }
+    sift_host::pg_list_default_methods!(ref_items_pair SiftError, u64);
     fn node_tag(&self, node: u64) -> Result<u64, SiftError>;
     fn peel(&self, node: u64) -> Result<u64, SiftError>;
     fn copy_node(&self, node: u64) -> Result<u64, SiftError>;

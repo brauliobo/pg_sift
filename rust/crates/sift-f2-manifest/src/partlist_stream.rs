@@ -20,11 +20,11 @@ use crate::partdir::{
 };
 use crate::partlist::{decode_checkpoint_parts_from_page, decode_delta_hdr, decode_partlist_anchor};
 use crate::wire::{
-    SIFT_PACK_COUNT_BASE, SIFT_PACKED_MIN_BATCH, SIFT_PARTDESC_SIZE, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_INT_CAP,
-    SIFT_PARTDIR_KEY_SIZE, SIFT_PARTDIR_LEAF_CAP, SIFT_PARTDIR_MAGIC, SIFT_PARTENTRY_L1_SUMMARY, SIFT_PARTENTRY_SIZE,
-    SIFT_PARTLIST_CAP, SIFT_PARTLIST_DELTA_HDR_SIZE, SIFT_PARTLIST_DELTA_MAX_DEPTH, SIFT_PARTLIST_FLAG_DELTA,
-    SIFT_PARTLIST_FLAG_GRANULES, SIFT_PARTLIST_HDR_SIZE, SIFT_PARTLIST_MAGIC, SiftColDeltaAnchor, SiftColMetaPageData,
-    SiftPartDesc, SiftPartDirKey, SiftPartDirPageData, SiftPartListDeltaHdr, SiftPartListPageData, SiftPartitionEntry,
+    SIFT_PACK_COUNT_BASE, SIFT_PACKED_MIN_BATCH, SIFT_PARTDESC_SIZE, SIFT_PARTDIR_INT_CAP, SIFT_PARTDIR_KEY_SIZE,
+    SIFT_PARTDIR_LEAF_CAP, SIFT_PARTDIR_MAGIC, SIFT_PARTENTRY_L1_SUMMARY, SIFT_PARTENTRY_SIZE, SIFT_PARTLIST_CAP,
+    SIFT_PARTLIST_DELTA_HDR_SIZE, SIFT_PARTLIST_DELTA_MAX_DEPTH, SIFT_PARTLIST_FLAG_DELTA, SIFT_PARTLIST_FLAG_GRANULES,
+    SIFT_PARTLIST_HDR_SIZE, SIFT_PARTLIST_MAGIC, SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc, SiftPartDirKey,
+    SiftPartDirPageData, SiftPartListDeltaHdr, SiftPartListPageData, SiftPartitionEntry,
 };
 
 /// Callback signature matching `sift_mf_read_image` (including standby recycled detection).
@@ -786,25 +786,19 @@ pub fn stamp_manifest_meta_change(
 }
 
 fn decode_dir_leaf(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartitionEntry>, SiftError> {
-    let payload = PageReader::open(page)?.payload();
-    let hdr = SiftPartDirPageData::decode(payload)?;
-    let n = usize::from(hdr.nentries).min(SIFT_PARTDIR_LEAF_CAP);
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let off = SIFT_PARTDIR_HDR_SIZE + i * SIFT_PARTENTRY_SIZE;
-        out.push(SiftPartitionEntry::decode(&payload[off..off + SIFT_PARTENTRY_SIZE])?);
-    }
-    Ok(out)
+    crate::tree_tail::decode_partdir_entries(
+        page,
+        Some(SIFT_PARTDIR_LEAF_CAP),
+        SIFT_PARTENTRY_SIZE,
+        SiftPartitionEntry::decode,
+    )
 }
 
 fn decode_dir_interior(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartDirKey>, SiftError> {
-    let payload = PageReader::open(page)?.payload();
-    let hdr = SiftPartDirPageData::decode(payload)?;
-    let n = usize::from(hdr.nentries).min(SIFT_PARTDIR_INT_CAP);
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let off = SIFT_PARTDIR_HDR_SIZE + i * SIFT_PARTDIR_KEY_SIZE;
-        out.push(SiftPartDirKey::decode(&payload[off..off + SIFT_PARTDIR_KEY_SIZE])?);
-    }
-    Ok(out)
+    crate::tree_tail::decode_partdir_entries(
+        page,
+        Some(SIFT_PARTDIR_INT_CAP),
+        SIFT_PARTDIR_KEY_SIZE,
+        SiftPartDirKey::decode,
+    )
 }

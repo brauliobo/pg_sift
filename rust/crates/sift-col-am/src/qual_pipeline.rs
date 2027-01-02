@@ -239,49 +239,11 @@ fn promote_bq_to_indexqual(host: &impl QualPipeHost, other: u64, allow_param: bo
 
 pub(crate) type OptionalPlan = (Vec<u64>, Vec<u64>, i32);
 
-/// Safe Rust orchestration of `sift_agg_qual_plan_optional`.
-pub fn run_plan_optional(
+fn map_optional_quals(
     host: &impl QualPipeHost,
     vqual: u64,
     prune_n: i32,
-) -> Result<Option<OptionalPlan>, SiftError> {
-    if vqual == 0 || prune_n <= 0 {
-        return Ok(None);
-    }
-    let items = host.list_items(vqual)?;
-    let mut extra = Vec::new();
-    let mut out = Vec::with_capacity(items.len());
-    let mut pn = 0i32;
-    let mut changed = false;
-    for (idx, cl) in items.into_iter().enumerate() {
-        let iq = if (idx as i32) < prune_n {
-            if let Some((other, _)) = optional_or_other(host, cl, true)? {
-                promote_bq_to_indexqual(host, other, true)?
-            } else {
-                0
-            }
-        } else {
-            0
-        };
-        if iq != 0 {
-            extra.push(iq);
-            changed = true;
-            continue;
-        }
-        out.push(cl);
-        if (idx as i32) < prune_n {
-            pn += 1;
-        }
-    }
-    Ok(changed.then_some((extra, out, pn)))
-}
-
-/// Safe Rust orchestration of `sift_agg_qual_specialize_optional`.
-pub fn run_specialize_optional(
-    host: &impl QualPipeHost,
-    vqual: u64,
-    prune_n: i32,
-    has_index: bool,
+    mut on_prune_clause: impl FnMut(u64) -> Result<Option<Option<u64>>, SiftError>,
 ) -> Result<Option<(Vec<u64>, i32)>, SiftError> {
     if vqual == 0 || prune_n <= 0 {
         return Ok(None);
@@ -291,29 +253,64 @@ pub fn run_specialize_optional(
     let mut pn = 0i32;
     let mut changed = false;
     for (idx, cl) in items.into_iter().enumerate() {
-        if (idx as i32) < prune_n
-            && let Some((other, guard)) = optional_or_other(host, cl, false)?
-        {
-            changed = true;
-            if guard {
+        if (idx as i32) < prune_n {
+            if let Some(replacement) = on_prune_clause(cl)? {
+                changed = true;
+                if let Some(new_cl) = replacement {
+                    out.push(new_cl);
+                    pn += 1;
+                }
                 continue;
             }
-            if has_index {
-                let iq = promote_bq_to_indexqual(host, other, false)?;
-                if iq != 0 && host.try_spec_install_iq(iq)? {
-                    continue;
-                }
-            }
-            out.push(other);
             pn += 1;
-            continue;
         }
         out.push(cl);
-        if (idx as i32) < prune_n {
-            pn += 1;
-        }
     }
     Ok(changed.then_some((out, pn)))
+}
+
+/// Safe Rust orchestration of `sift_agg_qual_plan_optional`.
+pub fn run_plan_optional(
+    host: &impl QualPipeHost,
+    vqual: u64,
+    prune_n: i32,
+) -> Result<Option<OptionalPlan>, SiftError> {
+    let mut extra = Vec::new();
+    let res = map_optional_quals(host, vqual, prune_n, |cl| {
+        if let Some((other, _)) = optional_or_other(host, cl, true)? {
+            let iq = promote_bq_to_indexqual(host, other, true)?;
+            if iq != 0 {
+                extra.push(iq);
+                return Ok(Some(None));
+            }
+        }
+        Ok(None)
+    })?;
+    Ok(res.map(|(out, pn)| (extra, out, pn)))
+}
+
+/// Safe Rust orchestration of `sift_agg_qual_specialize_optional`.
+pub fn run_specialize_optional(
+    host: &impl QualPipeHost,
+    vqual: u64,
+    prune_n: i32,
+    has_index: bool,
+) -> Result<Option<(Vec<u64>, i32)>, SiftError> {
+    map_optional_quals(host, vqual, prune_n, |cl| {
+        let Some((other, guard)) = optional_or_other(host, cl, false)? else {
+            return Ok(None);
+        };
+        if guard {
+            return Ok(Some(None));
+        }
+        if has_index {
+            let iq = promote_bq_to_indexqual(host, other, false)?;
+            if iq != 0 && host.try_spec_install_iq(iq)? {
+                return Ok(Some(None));
+            }
+        }
+        Ok(Some(Some(other)))
+    })
 }
 
 /// Safe Rust orchestration of `sift_agg_split_quals`.

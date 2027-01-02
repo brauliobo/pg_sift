@@ -343,11 +343,6 @@ impl SiftScopePlanSynopsis {
     ) -> Result<Self, SiftError> {
         super::decode_linked(tail, compat_flags, (derived_link_gen, derived_link_blk, nderived_links))
     }
-
-    /// Binary search in sorted `top_keys` (`sift_scope_plan_synopsis_find_key`).
-    pub fn find_key(&self, scope_key: i64) -> Option<&SiftScopePlanSynopsisKey> {
-        self.top_keys.binary_search_by_key(&scope_key, |k| k.scope_key).ok().map(|idx| &self.top_keys[idx])
-    }
 }
 
 impl super::LinkedSynopsis for SiftScopePlanSynopsis {

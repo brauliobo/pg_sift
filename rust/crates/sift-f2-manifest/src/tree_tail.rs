@@ -47,28 +47,29 @@ pub struct PartDirTreeState {
     lvl: [Vec<OldNode>; SIFT_PARTDIR_MAX_LEVEL as usize + 1],
 }
 
-fn decode_int_keys(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartDirKey>, SiftError> {
-    let reader = PageReader::open(page)?;
-    let payload = reader.payload();
-    let n = usize::from(crate::le::u16_at(payload, 6));
-    let mut keys = Vec::with_capacity(n);
+pub(crate) fn decode_partdir_entries<T>(
+    page: &[u8; BLCKSZ],
+    cap: Option<usize>,
+    entry_size: usize,
+    decode: fn(&[u8]) -> Result<T, SiftError>,
+) -> Result<Vec<T>, SiftError> {
+    let payload = PageReader::open(page)?.payload();
+    let raw_n = usize::from(crate::le::u16_at(payload, 6));
+    let n = cap.map_or(raw_n, |c| raw_n.min(c));
+    let mut out = Vec::with_capacity(n);
     for i in 0..n {
-        let off = SIFT_PARTDIR_HDR_SIZE + i * SIFT_PARTDIR_KEY_SIZE;
-        keys.push(SiftPartDirKey::decode(&payload[off..off + SIFT_PARTDIR_KEY_SIZE])?);
+        let off = SIFT_PARTDIR_HDR_SIZE + i * entry_size;
+        out.push(decode(&payload[off..off + entry_size])?);
     }
-    Ok(keys)
+    Ok(out)
+}
+
+fn decode_int_keys(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartDirKey>, SiftError> {
+    decode_partdir_entries(page, None, SIFT_PARTDIR_KEY_SIZE, SiftPartDirKey::decode)
 }
 
 fn decode_leaf_entries(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartitionEntry>, SiftError> {
-    let reader = PageReader::open(page)?;
-    let payload = reader.payload();
-    let n = usize::from(crate::le::u16_at(payload, 6));
-    let mut ents = Vec::with_capacity(n);
-    for i in 0..n {
-        let off = SIFT_PARTDIR_HDR_SIZE + i * SIFT_PARTENTRY_SIZE;
-        ents.push(SiftPartitionEntry::decode(&payload[off..off + SIFT_PARTENTRY_SIZE])?);
-    }
-    Ok(ents)
+    decode_partdir_entries(page, None, SIFT_PARTENTRY_SIZE, SiftPartitionEntry::decode)
 }
 
 impl PartDirTreeState {
