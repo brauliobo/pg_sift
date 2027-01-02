@@ -194,7 +194,7 @@ request!(
         &mut a.oid4
     )
 );
-request!(
+rust_request!(
     Plan {
         has_external_params: bool,
         quiet_targets: bool,
@@ -209,25 +209,10 @@ request!(
         init_plans: Ptr,
         pruning_or_params: Ptr,
         index0: i32
-    } | a,
-    _err | sift_ca_plan(
-        &mut a.has_external_params,
-        &mut a.quiet_targets,
-        &mut a.has_pruning,
-        &mut a.sort_or_gather,
-        (&raw mut a.plan).cast(),
-        (&raw mut a.external_params).cast(),
-        (&raw mut a.left).cast(),
-        (&raw mut a.right).cast(),
-        (&raw mut a.targets).cast(),
-        (&raw mut a.quals).cast(),
-        (&raw mut a.init_plans).cast(),
-        &mut a.pruning_or_params,
-        &mut a.index0,
-        a.external_params.cast()
-    )
+    } | a
+        | crate::plan_path_pg::window::ca_plan::inspect_plan(a)
 );
-request!(
+rust_request!(
     Join {
         requires_check: bool,
         volatile: bool,
@@ -248,47 +233,18 @@ request!(
         scan_rel: u32,
         kind: u32,
         subtype: u32
-    } | a,
-    err | sift_ca_join(
-        &mut a.requires_check,
-        &mut a.volatile,
-        &mut a.aggregate,
-        &mut a.two_level,
-        &mut a.first,
-        (&raw mut a.plan).cast(),
-        &mut a.arg1,
-        &mut a.expressions,
-        &mut a.secondary,
-        (&raw mut a.keys).cast(),
-        (&raw mut a.ordering).cast(),
-        &mut a.chain_or_operators,
-        &mut a.index0,
-        &mut a.option,
-        &mut a.oid0,
-        &mut a.index_id,
-        &mut a.scan_rel,
-        &mut a.kind,
-        &mut a.subtype,
-        err
-    )
+    } | a
+        | crate::plan_path_pg::window::ca_plan::inspect_join(a)
 );
-request!(
-    Ordering { ordering: bool, plan: Ptr, columns: Ptr, operators: Ptr, collations: Ptr, count: i32 } | a,
-    _err | sift_ca_ordering(
-        (&raw mut a.plan).cast(),
-        &mut a.columns,
-        &mut a.operators,
-        (&raw mut a.collations).cast(),
-        &mut a.count,
-        a.ordering
-    )
+rust_request!(
+    Ordering { ordering: bool, plan: Ptr, columns: Ptr, operators: Ptr, collations: Ptr, count: i32 } | a | {
+        crate::plan_path_pg::window::ca_plan::inspect_ordering(a)
+    }
 );
 pub fn target_info(child: PgRef<'_, PgPlan>, att: i32) -> Result<(bool, u32), SiftError> {
-    let (mut ok, mut op, mut typ) = (false, 3u32, 0u32);
-    sift_pg_base::guard::call_host(|err| sift_ca_target(&mut ok, child, att, &mut op, &mut typ, err))?;
-    Ok((ok, typ))
+    crate::plan_path_pg::window::ca_plan::target_info(child, att)
 }
-request!(
+rust_request!(
     Statement {
         requires_check: bool,
         hashed: bool,
@@ -301,44 +257,18 @@ request!(
         arg6: Ptr,
         id: i32,
         relation: u32
-    } | a,
-    _err | sift_ca_statement(
-        &mut a.requires_check,
-        &mut a.hashed,
-        (&raw mut a.statement).cast(),
-        (&raw mut a.subplan).cast(),
-        (&raw mut a.subplans).cast(),
-        (&raw mut a.append_relations).cast(),
-        (&raw mut a.args).cast(),
-        (&raw mut a.test).cast(),
-        (&raw mut a.arg6).cast(),
-        &mut a.id,
-        a.relation
-    )
+    } | a
+        | crate::plan_path_pg::window::ca_plan::inspect_statement(a)
 );
 pub fn append_op(op: AppendOp<'_>) -> Result<(bool, bool, bool, u32), SiftError> {
-    let (mut f0, mut f1, mut f2, mut a0, mut a1, mut a2, mut oid1) = match op {
-        AppendOp::FuseArm(estate, plan) => (false, true, false, estate.as_ptr().cast(), NULL, plan.as_ptr().cast(), 0),
-        AppendOp::SpecMayRaise(pl, mask) => (false, false, false, pl.as_ptr().cast(), NULL, NULL, mask),
-        AppendOp::ProbeSpecMayRaise(pl, fact) => {
-            (false, false, true, pl.as_ptr().cast(), fact.as_ptr().cast(), NULL, 0)
-        }
-    };
-    let (mut idx0, mut oid0, mut oid2, in_a0) = (0i32, 5u32, 0u32, a0);
-    sift_pg_base::guard::call_host(|err| {
-        sift_ca_append(
-            &mut f0, &mut f1, &mut f2, &mut a0, &mut a1, &mut a2, &mut idx0, &mut oid0, &mut oid1, &mut oid2, in_a0,
-            NULL, err,
-        )
-    })?;
-    Ok((f0, f1, f2, oid2))
+    crate::plan_path_pg::window::ca_plan::append_op(op)
 }
 pub fn register_dim(
     root: PgRef<'_, PlannerInfo>,
     dim: PgRef<'_, RelOptInfo>,
     plan: PgRef<'_, PgPlan>,
 ) -> Result<(), SiftError> {
-    sift_pg_base::guard::call_host(|err| sift_ca_register(root, dim, plan, err))
+    crate::plan_path_pg::window::ca_plan::register_dim(root, dim, plan)
 }
 #[allow(clippy::too_many_arguments)]
 pub fn aggref<'a>(
@@ -353,34 +283,26 @@ pub fn aggref<'a>(
     oid3: u32,
     oid4: u32,
 ) -> Result<PgRef<'a, Node>, SiftError> {
-    let mut out = None;
-    sift_pg_base::guard::call_host(|err| {
-        sift_ca_aggref(flag0, filter, args, argtypes, order, &mut out, index0, oid1, oid2, oid3, oid4, err)
-    })?;
-    out.ok_or_else(|| SiftError::invariant("missing aggref"))
+    crate::plan_path_pg::window::ca_plan::make_aggref(crate::plan_path_pg::window::ca_plan::AggrefArgs {
+        star: flag0,
+        filter,
+        args,
+        argtypes,
+        order,
+        location: index0,
+        aggfnoid: oid1,
+        aggtype: oid2,
+        aggcollid: oid3,
+        inputcollid: oid4,
+    })
 }
 pub fn custom_op<'a>(
     op: CustomOp<'a>,
 ) -> Result<(bool, Option<PgRef<'a, Node>>, Option<PgRef<'a, Node>>, Option<PgRef<'a, Node>>), SiftError> {
-    let (f0, f1, f3, f4, mut state, mut rewritten) = match op {
-        CustomOp::SetCustomPs(css, cps) => (false, false, false, true, css.as_ptr().cast(), cps.as_ptr().cast()),
-        CustomOp::SetScanTlist(plan, tlist) => (true, false, false, false, plan.as_ptr().cast(), tlist.as_ptr().cast()),
-        CustomOp::IsWindowPlan(plan) => (false, true, false, false, plan.as_ptr().cast(), NULL),
-        CustomOp::CopyTargetEntry(te, expr) => {
-            (false, false, true, false, te.as_ptr().cast(), expr.map_or(NULL, |e| e.as_ptr().cast()))
-        }
-        CustomOp::Inspect(css) => (false, false, false, false, css.as_ptr().cast(), NULL),
-    };
-    let (mut f2, mut targets, mut children, in_state) = (false, None, None, state);
-    sift_pg_base::guard::call_host(|err| {
-        sift_ca_custom(f0, f1, &mut f2, f3, f4, &mut state, &mut rewritten, &mut targets, &mut children, in_state, err)
-    })?;
-    Ok((f2, unsafe { PgRef::from_raw(rewritten.cast()) }, targets, children))
+    crate::plan_path_pg::window::ca_plan::custom_op(op)
 }
 pub fn change_var<'a>(key: NRef<'a>, varno: i32) -> Result<PgRef<'a, Node>, SiftError> {
-    let mut out = None;
-    sift_pg_base::guard::call_host(|err| sift_ca_change_var(key, &mut out, varno, err))?;
-    out.ok_or_else(|| SiftError::invariant("missing rewritten var"))
+    crate::plan_path_pg::window::ca_plan::change_var(key, varno)
 }
 pub fn quals<'a>(
     init_heap: bool,

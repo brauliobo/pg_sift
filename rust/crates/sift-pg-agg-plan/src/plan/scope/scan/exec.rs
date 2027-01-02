@@ -70,12 +70,12 @@ unsafe extern "C" {
 /// What the plan says of a scope for `EXPLAIN`: `ScopeShow` of the C side.
 #[repr(C)]
 #[derive(Debug)]
-struct ScopeShow {
-    rel: *mut PgNode,
-    spec: *const CScopeSpec,
-    key: *mut PgNode,
-    nkeys: i64,
-    fallback: *const c_char,
+pub(crate) struct ScopeShow {
+    pub(crate) rel: *mut PgNode,
+    pub(crate) spec: *const CScopeSpec,
+    pub(crate) key: *mut PgNode,
+    pub(crate) nkeys: i64,
+    pub(crate) fallback: *const c_char,
 }
 
 /// What the plan says about one table or index with a scope, before it is opened.

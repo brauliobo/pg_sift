@@ -29,6 +29,20 @@ macro_rules! request {
         }
     };
 }
+macro_rules! rust_request {
+    ($name:ident { $($field:ident: $ty:ty),* } |$a:ident| $call:expr) => {
+        #[derive(Default, Clone, Copy, Debug)]
+        pub struct $name {
+            $(pub $field: $ty,)*
+        }
+        impl Request for $name {
+            fn execute(&mut self) -> Result<(), SiftError> {
+                let $a = self;
+                $call
+            }
+        }
+    };
+}
 mod catalog;
 pub use catalog::*;
 mod plans;

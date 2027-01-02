@@ -353,7 +353,7 @@ pub fn table_elems_seed(
         };
         let (varattno, vartype) = (var.varattno(), var.vartype());
         let pi = agg_plan_seed_fields(p);
-        let natts = pi[7] as i64;
+        let natts = i64::from(pi.natts);
         if varattno <= 0 || i64::from(varattno) > natts {
             return Ok(false);
         }

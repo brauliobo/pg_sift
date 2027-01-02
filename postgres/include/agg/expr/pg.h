@@ -211,13 +211,6 @@ typedef struct SiftAggResolver
 #define SIFT_ARITH_MAX_STACK	8
 #define SIFT_LOCK_MAX_K	4096
 #define sift_agg_limit_of ((uint32 (*)(Query *q)) sift_vtbl_agg_plan_host_pg[147])
-static inline RangeTblRef *
-sift_agg_rtr(Index rtindex)
-{
-	RangeTblRef *ref = makeNode(RangeTblRef);
-	ref->rtindex = rtindex;
-	return ref;
-}
 static inline TargetEntry *
 sift_agg_tlist_add(List **tlist, Expr *expr, char *name, bool resjunk)
 {

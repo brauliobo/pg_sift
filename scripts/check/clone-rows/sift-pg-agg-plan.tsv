@@ -123,7 +123,6 @@
 2	fn	begin_final_call
 2	fn	begin_hybrid
 6	fn	bq_clause_stage_impl
-10	fn	build_group_subquery
 2	fn	build_sum1_unless_none
 3	fn	card_leaf_value_rs
 5	fn	case_expr
@@ -478,6 +477,7 @@
 1	text	Run the statement with sift.enable_agg = off.
 1	text	Sift Scope Union Semi-Probe
 1	text	Sift Streaming Aggregate
+1	text	Sift Two-Level Aggregate
 1	text	Sift Two-Level Aggregate
 1	text	Start a new transaction to use a newer snapshot.
 1	text	Storage Parts Skipped

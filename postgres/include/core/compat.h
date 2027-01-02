@@ -458,13 +458,6 @@ sift_collation_deterministic(Oid collid)
 #else
 #define ROWCMP_KIND(rc)	((rc)->rctype)
 #endif
-#if PG_VERSION_NUM >= 180000
-#define SIFT_APPEND_HAS_PART_PRUNE(node)		((node)->part_prune_index >= 0)
-#define SIFT_MERGEAPPEND_HAS_PART_PRUNE(node)	((node)->part_prune_index >= 0)
-#else
-#define SIFT_APPEND_HAS_PART_PRUNE(node)		((node)->part_prune_info != NULL)
-#define SIFT_MERGEAPPEND_HAS_PART_PRUNE(node)	((node)->part_prune_info != NULL)
-#endif
 #define SIFT_JSON_NULL_CAST_RAISES	(PG_VERSION_NUM < 180000)
 #if PG_VERSION_NUM >= 180000
 #define SIFT_READ_STREAM_BATCHING	READ_STREAM_USE_BATCHING
@@ -609,13 +602,6 @@ sift_ts_to_tz(Timestamp ts, int *ovf)
 #define SIFT_TAM_BITMAP_TUPLE(fn)
 #define SIFT_SLOT_COPY_EXTRA_PARAM
 #define SIFT_SLOT_COPY_EXTRA_ARG
-#endif
-#if PG_VERSION_NUM >= 180000
-#define SIFT_SETOP_COL_IDX(so)		((so)->cmpColIdx)
-#define SIFT_SETOP_OPERATORS(so)	((so)->cmpOperators)
-#else
-#define SIFT_SETOP_COL_IDX(so)		((so)->dupColIdx)
-#define SIFT_SETOP_OPERATORS(so)	((so)->dupOperators)
 #endif
 #if PG_VERSION_NUM < 180000
 #define ReorderBufferAllocChange(rb)		ReorderBufferGetChange(rb)

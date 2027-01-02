@@ -33,11 +33,6 @@ c_opaque!(SiftJoinParDsm, SiftScopeShow, SiftColSchemaRef);
 
 unsafe extern "C" {
     static sift_agg_scope: bool;
-    fn sift_pg_plan_read_spec(p0: *const PgNode) -> u64;
-    fn sift_pg_plan_read_col_def_arrlen_head(p0: *const PgNode, p1: *const PgNode) -> u64;
-    fn sift_pg_plan_read_keymap_type(p0: *const PgNode, p1: *const PgNode) -> u64;
-    fn sift_pg_plan_read_maxalign() -> u64;
-    fn sift_pg_plan_read_offsetof() -> u64;
     fn sift_pg_plan_read_maxalign_3_0(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_pg_atomic_compare_exchange_u32(p0: *const PgNode) -> u64;
     fn sift_pg_plan_read_pg_write_barrier(p0: *const PgNode, p1: *const PgNode) -> u64;
@@ -51,14 +46,6 @@ unsafe extern "C" {
     fn sift_pg_plan_read_stat_add(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_plan_disabled(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_f64_u64_6_0(p0: *const PgNode, p1: *const PgNode) -> u64;
-    fn sift_pg_plan_read_min(p0: *const PgNode, p1: *const PgNode) -> u64;
-    fn sift_pg_plan_read_agg_two_input_states(p0: *const PgNode, p1: *const PgNode) -> u64;
-    fn sift_pg_plan_read_table(p0: *const PgNode, p1: *const PgNode) -> u64;
-    fn sift_pg_plan_read_scope_spec(p0: *const PgNode, p1: *const PgNode) -> u64;
-    fn sift_pg_plan_read_agg_part_prune_at_start(p0: *const PgNode) -> u64;
-    fn sift_pg_plan_read_agg_key_bin(p0: *const PgNode, p1: *const PgNode, i0: i64) -> u64;
-    fn sift_pg_plan_read_agg_spec_part_oid(p0: *const PgNode, p1: *const PgNode, i0: i64) -> u64;
-    pub(crate) fn sift_pg_plan_read_spec_part_info(spec: *const PgNode, k: i32) -> u64;
 }
 
 pg_safe_fns! {
@@ -90,14 +77,6 @@ pg_safe_fns! {
         (*qp).distinctClause = ptr::null_mut();
         (*qp).hasAggs = true;
     };
-    pub(crate) fn arm_has_marker(arm: &CSiftAggFuseArm) -> bool =>
-        sift_pg_plan_read_spec(ptr::from_ref(arm).cast()) != 0;
-    pub(crate) fn column_has_array_length(schema: PgRef<'_, SiftColSchemaRef>, col: usize) -> bool =>
-        sift_pg_plan_read_col_def_arrlen_head(schema.as_ptr().cast(), col as *const PgNode) != 0;
-    pub(crate) fn column_is_keymap_type(rel: &HostRel, att: i16) -> bool =>
-        sift_pg_plan_read_keymap_type(rel.as_ptr().cast(), (att as isize as usize) as *const PgNode) != 0;
-    pub(crate) fn join_dsm_bytes() -> u64 => sift_pg_plan_read_maxalign();
-    pub(crate) fn fuse_cohort_arms_offset() -> u64 => sift_pg_plan_read_offsetof();
     pub(crate) fn join_dsm_init(dsm: PgRef<'_, SiftJoinParDsm>, cap: u64, npart: u32) => {
         let args = [cap, u64::from(npart)];
         let _ = sift_pg_plan_read_maxalign_3_0(dsm.as_ptr().cast(), args.as_ptr().cast());
@@ -140,42 +119,48 @@ pg_safe_fns! {
         let _ = sift_pg_plan_read_plan_disabled(plan.as_ptr().cast(), out.as_mut_ptr().cast());
         (out[0] as i64 as i32, f64::from_bits(out[1]))
     };
-    pub(crate) fn bin_fields(spec: &CSiftAggSpec, key_idx: c_int) -> Option<(i32, i64, bool)> => {
-        let mut out = [0u64; 4];
-        let ok = sift_pg_plan_read_agg_key_bin(ptr::from_ref(spec).cast(), out.as_mut_ptr().cast(), 10 + i64::from(key_idx));
-        (ok != 0).then(|| (out[0] as i32, out[1] as i64, out[2] != 0))
-    };
     pub(crate) fn agg_plan_fields(p: &CAggPlan) -> [u64; 16] => {
         let mut out = [0u64; 16];
         let _ = sift_pg_plan_read_f64_u64_6_0(ptr::from_ref(p).cast(), out.as_mut_ptr().cast());
         out
     };
-    pub(crate) fn agg_plan_seed_fields(p: &CAggPlan) -> [u64; 11] => {
-        let mut out = [0u64; 11];
-        let _ = sift_pg_plan_read_min(ptr::from_ref(p).cast(), out.as_mut_ptr().cast());
-        out
-    };
-    pub(crate) fn two_input_states(ps: PgRef<'_, pg_sys::PlanState>) -> InputStates<'_> => {
-        let mut out = [0u64; 4];
-        sift_pg_plan_read_agg_two_input_states(ps.as_ptr().cast(), out.as_mut_ptr().cast());
-        let [_, inputs, aggregate, cte] = out;
-        InputStates {
-            inputs: PgListRef::from_raw(crate::pg::u64_ptr(inputs)),
-            aggregate: aggregate != 0,
-            cte: PgRef::from_raw(crate::pg::u64_ptr(cte)),
-        }
-    };
-    pub(crate) fn bind_relation_leaves(rel: &crate::plan::abi::rewrite::CSiftAggRel, leaves: &mut CSiftAggLeaves) -> bool =>
-        sift_pg_plan_read_table(ptr::from_ref(rel).cast(), ptr::from_mut(leaves).cast()) != 0;
-    pub(crate) fn scope_show_fields(s: PgRef<'_, SiftScopeShow>) -> [u64; 9] => {
-        let mut out = [0u64; 9];
-        let _ = sift_pg_plan_read_scope_spec(s.as_ptr().cast(), out.as_mut_ptr().cast());
-        out
-    };
-    pub(crate) fn prunes_partitions_at_start(p: &CAggPlan) -> bool =>
-        sift_pg_plan_read_agg_part_prune_at_start(ptr::from_ref(p).cast()) != 0;
-    pub(crate) fn spec_part_source(p: &CAggPlan, leaf: PgRef<'_, pg_sys::RelOptInfo>, k: usize) -> u64 =>
-        sift_pg_plan_read_agg_spec_part_oid(ptr::from_ref(p).cast(), leaf.as_ptr().cast(), k as i64);
+}
+
+pub(crate) fn arm_has_marker(arm: &CSiftAggFuseArm) -> bool {
+    crate::plan_path_pg::window::reads::arm_has_marker(arm)
+}
+pub(crate) fn column_has_array_length(schema: PgRef<'_, SiftColSchemaRef>, col: usize) -> bool {
+    crate::plan_path_pg::window::reads::column_has_array_length(schema, col)
+}
+pub(crate) fn column_is_keymap_type(rel: &HostRel, att: i16) -> bool {
+    crate::plan_path_pg::window::reads::column_is_keymap_type(rel, att)
+}
+pub(crate) fn join_dsm_bytes() -> u64 {
+    crate::plan_path_pg::window::reads::join_dsm_bytes()
+}
+pub(crate) fn fuse_cohort_arms_offset() -> u64 {
+    crate::plan_path_pg::window::reads::fuse_cohort_arms_offset()
+}
+pub(crate) fn bin_fields(spec: &CSiftAggSpec, key_idx: c_int) -> Option<(i32, i64, bool)> {
+    crate::plan_path_pg::window::reads::bin_fields(spec, key_idx)
+}
+pub(crate) fn agg_plan_seed_fields(p: &CAggPlan) -> crate::plan_path_pg::window::reads::AggPlanSeed<'_> {
+    crate::plan_path_pg::window::reads::agg_plan_seed_fields(p)
+}
+pub(crate) fn two_input_states(ps: PgRef<'_, pg_sys::PlanState>) -> InputStates<'_> {
+    crate::plan_path_pg::window::reads::two_input_states(ps)
+}
+pub(crate) fn bind_relation_leaves(rel: &crate::plan::abi::rewrite::CSiftAggRel, leaves: &mut CSiftAggLeaves) -> bool {
+    crate::plan_path_pg::window::reads::bind_relation_leaves(rel, leaves)
+}
+pub(crate) fn scope_show_fields(s: PgRef<'_, SiftScopeShow>) -> crate::plan_path_pg::window::reads::ScopeShowInfo {
+    crate::plan_path_pg::window::reads::scope_show_fields(s)
+}
+pub(crate) fn prunes_partitions_at_start(p: &CAggPlan) -> bool {
+    crate::plan_path_pg::window::reads::prunes_partitions_at_start(p)
+}
+pub(crate) fn spec_part_source(p: &CAggPlan, leaf: PgRef<'_, pg_sys::RelOptInfo>, k: usize) -> u64 {
+    crate::plan_path_pg::window::reads::spec_part_source(p, leaf, k)
 }
 
 pub(crate) fn max_align_f64() -> f64 {
@@ -201,6 +186,7 @@ pub(crate) struct InputStates<'a> {
     pub aggregate: bool,
     pub cte: Option<PgRef<'a, pg_sys::PlanState>>,
 }
+
 pub(crate) fn index_key_at(leaf: PgRef<'_, pg_sys::RelOptInfo>, oid: u32, col: usize) -> u64 {
     leaf.indexlist()
         .of::<pg_sys::IndexOptInfo>()

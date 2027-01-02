@@ -11,8 +11,8 @@ use crate::plan::fuse::scope::*;
 use crate::plan::qual::normalize::sift_rs_json_len_int4_const;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT2OID, INT4OID, INT8OID};
-use sift_abi::{HostRel, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::explain::Explain;
@@ -36,11 +36,10 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                 return Ok(());
             };
             let es = &*es;
-            let [summary_w, rel_w, ord_w, key_rel_w, key_w, nkeys_w, once_w, show_grp_w, fallback_w] =
-                scope_show_fields(s_ref);
-            let (summary_oid, rel, ord) = (summary_w as u32, crate::pg::node_ptr(rel_w), ord_w as c_int);
-            let (key_rel, key, nkeys) = (key_rel_w != 0, u64_const::<PgNode>(key_w), nkeys_w as i64);
-            let (once, show_grp, fallback) = (once_w != 0, show_grp_w != 0, u64_const::<c_char>(fallback_w));
+            let info = scope_show_fields(s_ref);
+            let (summary_oid, rel, ord) = (info.summary_oid, info.rel, info.ord);
+            let (key_rel, key, nkeys) = (info.key_rel, info.key, info.nkeys);
+            let (once, show_grp, fallback) = (info.once, info.show_grp, info.fallback);
             let summary = if summary_oid != 0 {
                 planner::pg_try(|| {
                     sift_pg_base::pg::server::index_open(summary_oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK)
@@ -226,6 +225,20 @@ pub(crate) fn json_length_qual<'pg>(
         Ok(crate::pg::borrow_node(out))
     }
 }
+macro_rules! with_jsonb_ctx {
+    ($payload:expr, $len:expr, $cx:expr, |$slice:ident, $cx_ref:ident| $body:expr) => {
+        pg_call(|| {
+            // SAFETY: `$payload` holds `$len` bytes and `$cx` is a live PostgreSQL MemoryContext.
+            let ($slice, $cx_ref) = unsafe {
+                (
+                    sift_pg_base::guard::opt_slice($payload.cast::<u8>(), $len as usize),
+                    PgRef::from_raw($cx.cast()).ok_or_else(|| err_internal("missing jsonb context"))?,
+                )
+            };
+            $body
+        })
+    };
+}
 pub unsafe extern "C" fn sift_agg_json_array_length(
     payload: *const c_char,
     len: u32,
@@ -233,20 +246,11 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
     n: *mut i64,
 ) -> bool {
     let mut ok = false;
-    pg_call(|| {
-        let (mut n_out, mut ok_out) = (0, 0);
-        planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_memory_context_alloc(
-                payload as *mut PgNode,
-                cx.cast(),
-                &mut n_out,
-                u64::from(len),
-                &mut ok_out,
-                e,
-            )
-        })?;
+    with_jsonb_ctx!(payload, len, cx, |slice, cx_ref| {
+        let (n_out, ok_out) = crate::plan_path_pg::window::reads::jsonb_array_meta(slice, cx_ref)?;
+        // SAFETY: caller provides a valid writable `n` pointer.
         unsafe { *n = n_out };
-        ok = ok_out != 0;
+        ok = ok_out;
         Ok(())
     });
     ok
@@ -256,10 +260,8 @@ pub unsafe extern "C" fn sift_agg_json_array_length_raise(
     len: u32,
     cx: *mut sift_abi::HostMemCtx,
 ) {
-    pg_call(|| {
-        planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_direct_function_call1(payload as *mut PgNode, cx.cast(), u64::from(len), e)
-        })?;
+    with_jsonb_ctx!(payload, len, cx, |slice, cx_ref| {
+        crate::plan_path_pg::window::reads::jsonb_array_length_raise(slice, cx_ref)?;
         Err(err_internal("jsonb_array_length of a value that is no array raises"))
     });
 }

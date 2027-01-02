@@ -174,7 +174,6 @@ extern int32 sift_pg_path_disabled_nodes(const Path *p);
 extern void sift_pg_path_set_disabled_nodes(Path *p, int32 n);
 extern void sift_add_path(RelOptInfo *rel, Path *path);
 extern bool sift_pg_constraint_enforced(Form_pg_constraint con);
-extern Node *sift_pg_append_part_prune(const PlannedStmt *stmt, const Plan *plan);
 #include "bm25/query/query.h"
 #define PG_TRY_LEAF(err, body) \
 	do { SiftStatus _st; SIFT_HOST_TRY((err), _st) { body; } SIFT_HOST_CATCH(); return _st; } while (0)

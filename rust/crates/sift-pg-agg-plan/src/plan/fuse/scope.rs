@@ -162,14 +162,14 @@ impl FuseDepsCtx {
         self.nested = nested;
     }
 }
-unsafe extern "C" {
-    fn sift_pg_plan_query_state(qd: *const c_void, plan: *mut *mut c_void) -> *mut sift_abi::PgExecutorState;
-}
 pub fn fuse_dependencies(qd: NodeOpt<'_>) {
+    // SAFETY: `qd` is a live `QueryDesc` during executor startup; arms list lives in `EState`.
     unsafe {
-        let mut plan = ptr::null_mut();
-        let estate = sift_pg_plan_query_state(qd.as_ptr().cast_const().cast(), &raw mut plan);
-        let Some(reg) = estate.as_ref().and_then(fuse_find_reg) else {
+        let Some(qd_ref) = PgRef::from_raw(qd.as_ptr().cast::<sift_pg_sys::pg::QueryDesc>()) else {
+            return;
+        };
+        let (estate, plan) = crate::plan_path_pg::window::reads::query_desc_state(qd_ref);
+        let Some(reg) = estate.and_then(fuse_find_reg) else {
             return;
         };
         let arms = (&*reg.as_ptr()).arms;
@@ -178,7 +178,7 @@ pub fn fuse_dependencies(qd: NodeOpt<'_>) {
             return;
         }
         let mut walk = FuseDepsCtx { visited: HashMap::default(), scope: 0, nested: false };
-        sift_rs_plan_fuse_visit_deps_node(plan, ptr::from_mut(&mut walk).cast());
+        sift_rs_plan_fuse_visit_deps_node(plan.as_ptr().cast(), ptr::from_mut(&mut walk).cast());
         for arm in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggFuseArm>(arms.cast()) {
             let arm = &mut *arm;
             arm.dependency = walk.visited.get(&(arm.owner as usize)).is_some_and(|&(_, dep)| dep);

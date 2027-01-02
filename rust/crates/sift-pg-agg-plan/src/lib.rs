@@ -12,4 +12,6 @@ pub mod ile;
 pub mod pg;
 pub mod plan;
 #[cfg(feature = "host-pg")]
+pub(crate) mod plan_path_pg;
+#[cfg(feature = "host-pg")]
 mod scan_methods;

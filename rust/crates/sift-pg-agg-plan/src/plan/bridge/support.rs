@@ -59,11 +59,11 @@ pub fn sift_plan_disabled_rs(plan: PgRef<'_, pg_sys::Plan>) -> (i32, f64) {
 pub fn sift_agg_key_bin(spec: &CSiftAggSpec, key_idx: c_int) -> Option<(i32, i64, bool)> {
     bin_fields(spec, key_idx)
 }
+#[inline]
+pub fn sift_agg_spec_part_info(spec: &CSiftAggSpec, k: c_int) -> (u32, bool) {
+    crate::plan_path_pg::window::reads::spec_part_info(spec, k)
+}
 pg_safe_fns! {
-    pub fn sift_agg_spec_part_info(spec: &CSiftAggSpec, k: c_int) -> (u32, bool) => {
-        let v = planner_reads::sift_pg_plan_read_spec_part_info(ptr::from_ref(spec).cast(), k);
-        ((v >> 1) as u32, (v & 1) != 0)
-    };
     pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) => { pg_global::result(f); };
     pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> => {
         let mut v = u64::from(typid);
@@ -99,8 +99,8 @@ pg_safe_fns! {
         crate::plan::scope::route_plan::sift_agg_scope_route_same(a.as_ptr().cast(), b.as_ptr().cast());
 }
 pub(crate) use planner_reads::{
-    SiftColSchemaRef, SiftJoinParDsm, SiftScopeShow, add_statistic, agg_gucs, agg_plan_fields, agg_plan_seed_fields,
-    arm_has_marker, bin_fields, bind_relation_leaves, column_has_array_length, column_is_keymap_type, const_int_value,
+    SiftJoinParDsm, SiftScopeShow, add_statistic, agg_gucs, agg_plan_fields, agg_plan_seed_fields, arm_has_marker,
+    bin_fields, bind_relation_leaves, column_has_array_length, column_is_keymap_type, const_int_value,
     cpu_operator_cost, current_context, fuse_cohort_arms_offset, group_by_distinct, in_parallel_worker, index_key_at,
     join_dsm_add_stats, join_dsm_add_worker, join_dsm_bytes, join_dsm_claim_build, join_dsm_fields, join_dsm_has_error,
     join_dsm_init, join_dsm_is_shared, join_dsm_publish, join_dsm_read_stats, join_dsm_set_error, max_align_f64,

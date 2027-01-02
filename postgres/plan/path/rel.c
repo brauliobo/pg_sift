@@ -105,21 +105,6 @@ bool sift_pg_constraint_enforced(Form_pg_constraint con) {
 	return con != NULL;
 #endif
 }
-Node *sift_pg_append_part_prune(const PlannedStmt *stmt, const Plan *plan) {
-#if PG_VERSION_NUM >= 180000
-	if (plan != NULL && stmt != NULL && IsA(plan, Append) && SIFT_APPEND_HAS_PART_PRUNE((const Append *) plan))
-		return (Node *) list_nth(stmt->partPruneInfos, ((const Append *) plan)->part_prune_index);
-	if (plan != NULL && stmt != NULL && IsA(plan, MergeAppend) && SIFT_MERGEAPPEND_HAS_PART_PRUNE((const MergeAppend *) plan))
-		return (Node *) list_nth(stmt->partPruneInfos, ((const MergeAppend *) plan)->part_prune_index);
-#else
-	(void) stmt;
-	if (plan != NULL && IsA(plan, Append))
-		return (Node *) ((const Append *) plan)->part_prune_info;
-	if (plan != NULL && IsA(plan, MergeAppend))
-		return (Node *) ((const MergeAppend *) plan)->part_prune_info;
-#endif
-	return NULL;
-}
 static Node *plan_length_vars_cb(Node *n, void *ctx) { return (Node *) sift_rs_plan_length_vars_node(n, ctx); }
 static bool plan_grain_walker_cb(Node *n, void *ctx) { return sift_rs_plan_grain_walker_node(n, ctx); }
 static bool plan_distinct_walker_cb(Node *n, void *ctx) { return sift_rs_plan_distinct_walker_node(n, ctx); }

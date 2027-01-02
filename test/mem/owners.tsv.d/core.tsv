@@ -187,7 +187,6 @@ postgres/plan/path/hybrid.c	loop*2	ap_d_scope_cat
 postgres/plan/path/cte.c	callback	ap_push_exec order_pathlist_c
 postgres/plan/path/cte.c	loop*4	sift_add_path
 postgres/plan/path/cte.c	sql	sift_agg_explain_why sift_agg_refusal_slugs
-postgres/plan/path/window.c	allocate*2 loop	sift_ca_row
 postgres/plan/maint/catalog.c	allocate	sift_ks_needs
 postgres/plan/maint/catalog.c	allocate loop	sift_cm_dep_scan sift_ile_record_types
 postgres/plan/maint/catalog.c	loop	ile_rte_check_conjs

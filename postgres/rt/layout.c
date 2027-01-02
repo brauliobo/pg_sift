@@ -44,6 +44,7 @@
 #include "utils/rls.h"
 #include "utils/snapshot.h"
 #include "utils/syscache.h"
+#include "agg/expr/pg.h"
 #include "agg/star/ffi.h"
 #include "col/granule/filter.h"
 #include "col/ffi.h"

@@ -611,3 +611,69 @@ pub unsafe fn tranche_register(tranche: c_int, name: *const core::ffi::c_char) {
         LWLockRegisterTranche(tranche, name);
     }
 }
+
+of_live! {
+    append_has_part_prune(node: *const pg::Append) -> bool => {
+        #[cfg(feature = "pg17")]
+        { !(*node).part_prune_info.is_null() }
+        #[cfg(not(feature = "pg17"))]
+        { (*node).part_prune_index >= 0 }
+    };
+    merge_append_has_part_prune(node: *const pg::MergeAppend) -> bool => {
+        #[cfg(feature = "pg17")]
+        { !(*node).part_prune_info.is_null() }
+        #[cfg(not(feature = "pg17"))]
+        { (*node).part_prune_index >= 0 }
+    };
+    setop_col_idx(so: *const pg::SetOp) -> *mut pg::AttrNumber => {
+        #[cfg(feature = "pg17")]
+        { (*so).dupColIdx }
+        #[cfg(not(feature = "pg17"))]
+        { (*so).cmpColIdx }
+    };
+    setop_operators(so: *const pg::SetOp) -> *mut pg::Oid => {
+        #[cfg(feature = "pg17")]
+        { (*so).dupOperators }
+        #[cfg(not(feature = "pg17"))]
+        { (*so).cmpOperators }
+    };
+}
+
+/// Returns the `PartitionPruneInfo` node for an `Append` or `MergeAppend` plan across PG 17/18/19.
+///
+/// # Safety
+/// `stmt` and `plan` must be null or point to live PostgreSQL nodes.
+pub unsafe fn append_part_prune(stmt: *const pg::PlannedStmt, plan: *const pg::Plan) -> *mut pg::Node {
+    if plan.is_null() {
+        return null_mut();
+    }
+    // SAFETY: caller passes live PostgreSQL nodes.
+    unsafe {
+        let tag = (*plan).type_;
+        #[cfg(feature = "pg17")]
+        {
+            let _ = stmt;
+            match tag {
+                pg::NodeTag::T_Append => (*plan.cast::<pg::Append>()).part_prune_info.cast(),
+                pg::NodeTag::T_MergeAppend => (*plan.cast::<pg::MergeAppend>()).part_prune_info.cast(),
+                _ => null_mut(),
+            }
+        }
+        #[cfg(not(feature = "pg17"))]
+        {
+            if stmt.is_null() {
+                return null_mut();
+            }
+            let idx = match tag {
+                pg::NodeTag::T_Append => (*plan.cast::<pg::Append>()).part_prune_index,
+                pg::NodeTag::T_MergeAppend => (*plan.cast::<pg::MergeAppend>()).part_prune_index,
+                _ => return null_mut(),
+            };
+            let list = (*stmt).partPruneInfos;
+            if idx < 0 || list.is_null() || idx >= (*list).length {
+                return null_mut();
+            }
+            (*(*list).elements.add(idx as usize)).ptr_value.cast()
+        }
+    }
+}

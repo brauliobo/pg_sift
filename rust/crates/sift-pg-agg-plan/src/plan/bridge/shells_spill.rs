@@ -7,7 +7,7 @@ use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::*;
 use crate::plan::bridge::support::{
-    SiftColSchemaRef, agg_plan_seed_fields, column_has_array_length, const_int_value, err_limit, sift_rs_owned_drop,
+    agg_plan_seed_fields, column_has_array_length, const_int_value, err_limit, sift_rs_owned_drop,
 };
 use crate::plan::fields::pg_safe_fns;
 use crate::plan::join::grace::{sift_rs_gjoin_create, sift_rs_gjoin_drop};
@@ -163,7 +163,7 @@ pg_safe_fns! {
     };
     pub fn sift_agg_unnest_length_vars<'a>(p: &mut CAggPlan, qual: NodeOpt<'a>) -> NodeOpt<'a> => {
         let pi = agg_plan_seed_fields(p);
-        if pi[0] == 0 || (pi[1] as u32) != SAGG_E_UNNEST || (pi[2] as i64) < 0 {
+        if !pi.unnest || pi.elem_fn != SAGG_E_UNNEST || pi.elem_group_leaf < 0 {
             return qual;
         }
         PgRef::from_raw(sift_rs_plan_length_vars_node(crate::pg::tagged(qual), Some(p)).cast())
@@ -196,14 +196,14 @@ pub extern "C" fn sift_rs_plan_length_vars_node(
                 && let Some(plan) = p
             {
                 let pi = agg_plan_seed_fields(plan);
-                let relid = pi[4] as u32;
+                let relid = pi.relid;
                 let (varno, varattno, levelsup) = (var.varno() as u32, var.varattno(), var.varlevelsup());
                 if varno == relid && levelsup == 0 && varattno > 0 {
-                    let nc = (pi[5] as usize).min(INDEX_MAX_KEYS);
-                    let ikeys = crate::pg::u64_const::<c_int>(pi[6]);
-                    let first_p = crate::pg::u64_const::<c_int>(pi[8]);
+                    let nc = pi.index_cols.min(INDEX_MAX_KEYS);
+                    let ikeys = pi.index_keys;
+                    let first_p = pi.leaves_first;
                     let leaf = unsafe {
-                        let schema_ref = PgRef::<SiftColSchemaRef>::from_raw(crate::pg::u64_const(pi[9]));
+                        let schema_ref = pi.leaves_schema;
                         let mut first = [0; INDEX_MAX_KEYS];
                         let mut arrlen = [false; INDEX_MAX_KEYS];
                         for a_i in 0..nc {
@@ -215,8 +215,8 @@ pub extern "C" fn sift_rs_plan_length_vars_node(
                         sift_rs_un_resolve_length_leaf(SiftRsUnResolveLengthLeafArgs {
                             is_table: ikeys.is_null(),
                             varattno,
-                            elem_attno: pi[3] as c_int,
-                            elem_group_leaf: pi[2] as c_int,
+                            elem_attno: pi.elem_attno,
+                            elem_group_leaf: pi.elem_group_leaf,
                             lane,
                             index_keys: ikeys_s,
                             first_leaves: &first[..nc],
