@@ -143,8 +143,9 @@ pub extern "C" fn sift_wt_reserve_below(
     start
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wt_put_page(wt: *mut HostWriteTarget, blkno: u32, page: *mut c_char) {
-    unsafe { on_target(&mut *wt, |wt| wt.put_page(&*page.cast(), blkno)) }
+pub extern "C" fn sift_wt_put_page(wt: Option<&mut HostWriteTarget>, blkno: u32, page: Option<&sift_page::PageBytes>) {
+    let (Some(wt), Some(page)) = (wt, page) else { return };
+    on_target(wt, |wt| wt.put_page(page, blkno));
 }
 pub(crate) fn wt_write_page_try(wt: &mut HostWriteTarget, page: &sift_page::PageBytes) -> Result<u32, SiftError> {
     let wt = unsafe { target(wt) };
@@ -153,8 +154,9 @@ pub(crate) fn wt_write_page_try(wt: &mut HostWriteTarget, page: &sift_page::Page
     Ok(blk)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wt_write_page(wt: *mut HostWriteTarget, page: *mut c_char) -> u32 {
-    unsafe { on_target(&mut *wt, |wt| wt_write_page_try(&mut *wt.raw(), &*page.cast())) }
+pub extern "C" fn sift_wt_write_page(wt: Option<&mut HostWriteTarget>, page: Option<&sift_page::PageBytes>) -> u32 {
+    let (Some(wt), Some(page)) = (wt, page) else { return 0 };
+    on_target(wt, |wt| unsafe { wt_write_page_try(&mut *wt.raw(), page) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_finish(wt: *mut HostWriteTarget) {

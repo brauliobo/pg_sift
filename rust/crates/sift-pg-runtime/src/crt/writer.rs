@@ -210,28 +210,30 @@ fn sw_start_page(sw: &mut CStreamWriter) -> Result<(), SiftError> {
 }
 pub(crate) fn sw_write(sw: &mut CStreamWriter, mut data: &[u8]) -> Result<(), SiftError> {
     let len = data.len() as u64;
-    if let Some(emit) = sw.emit {
-        unsafe { pg::sift_crt_pg_write_bytes((emit as *mut u8).cast(), sw.emit_arg.cast(), data.as_ptr(), len) }?;
-        sw.pos += len;
-        return Ok(());
-    }
-    if !sw.spool.is_null() {
-        unsafe { pg::sift_crt_pg_spool_write(sw.spool.cast(), data.as_ptr(), len) }?;
-        sw.pos += len;
-        return Ok(());
-    }
-    while !data.is_empty() {
-        if sw.page.is_null() || sw.used == SIFT_PAGE_PAYLOAD {
-            sw_flush(sw)?;
-            sw_start_page(sw)?;
+    unsafe {
+        if let Some(emit) = sw.emit {
+            pg::sift_crt_pg_write_bytes((emit as *mut u8).cast(), sw.emit_arg.cast(), data.as_ptr(), len)?;
+            sw.pos += len;
+            return Ok(());
         }
-        let (now, later) = data.split_at(data.len().min(SIFT_PAGE_PAYLOAD - sw.used));
-        unsafe { sift_pg_base::guard::copy_opt(now.as_ptr(), sw.page.add(24 + sw.used), now.len()) };
-        sw.used += now.len();
-        sw.pos += now.len() as u64;
-        data = later;
+        if !sw.spool.is_null() {
+            pg::sift_crt_pg_spool_write(sw.spool.cast(), data.as_ptr(), len)?;
+            sw.pos += len;
+            return Ok(());
+        }
+        while !data.is_empty() {
+            if sw.page.is_null() || sw.used == SIFT_PAGE_PAYLOAD {
+                sw_flush(sw)?;
+                sw_start_page(sw)?;
+            }
+            let (now, later) = data.split_at(data.len().min(SIFT_PAGE_PAYLOAD - sw.used));
+            sift_pg_base::guard::copy_opt(now.as_ptr(), sw.page.add(24 + sw.used), now.len());
+            sw.used += now.len();
+            sw.pos += now.len() as u64;
+            data = later;
+        }
+        Ok(())
     }
-    Ok(())
 }
 pub(crate) fn sw_finish(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     sw_flush(sw)?;
@@ -249,10 +251,12 @@ pub unsafe fn sift_rs_r3_sw_write(
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let Some(sw) = (unsafe { sw.as_mut() }) else {
-        return SiftStatus::Ok;
-    };
-    crate::crt::host::write_res(unsafe { err.as_mut() }, unsafe { sw_write(sw, opt_slice(data, len)) })
+    unsafe {
+        let Some(sw) = sw.as_mut() else {
+            return SiftStatus::Ok;
+        };
+        crate::crt::host::write_res(err.as_mut(), sw_write(sw, opt_slice(data, len)))
+    }
 }
 pub unsafe fn sift_rs_r3_sw_finish(
     sw: *mut CStreamWriter,

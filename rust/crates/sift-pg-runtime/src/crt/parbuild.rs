@@ -173,10 +173,12 @@ pub(crate) fn sift_rs_r3_par_launch(
     let res = sift_r3_host_par_launch_core(ldr, what, index, nworkers);
     let attached = matches!(res, Ok(true));
     if !attached {
-        if let Some(phase) = phase {
-            unsafe { sift_par_barrier_leave(phase) };
+        unsafe {
+            if let Some(phase) = phase {
+                sift_par_barrier_leave(phase);
+            }
+            sift_par_end(ldr);
         }
-        unsafe { sift_par_end(ldr) };
     }
     res
 }

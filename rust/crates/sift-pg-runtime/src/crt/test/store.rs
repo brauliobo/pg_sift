@@ -57,9 +57,9 @@ pub(super) mod prelude {
 }
 pub(super) use crate::abi::consts::{ERRCODE_INVALID_PARAMETER_VALUE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS};
 pub(super) use crate::abi::engine::SIFT_META_SIZE;
+use crate::crt::test::TestRoot;
 use crate::crt::test::store::prelude::*;
 pub(super) use crate::crt::test::store_ops_live::{run_live_clear, run_test_churn, run_test_seghdr, run_test_write};
-use crate::crt::test::{TestRelation, TestRoot};
 use crate::f1::store::host::StoreWal;
 pub(super) use sift_f1_store::wire::SIFT_META_BASE_SIZE;
 pub(super) use sift_pg_base::abi::consts::PG_NOTICE as PG_ELEVEL_NOTICE;
@@ -106,16 +106,16 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let mode = if standby { PG_ACCESS_SHARE_LOCK } else { PG_ROW_EXCLUSIVE_LOCK };
             let oid = fc_oid(fc, 0)?;
             let idx = open_store(oid, mode)?;
-            let ea = unsafe { pg_leaf!(TestRelation; n0: 2, p0: idx.as_ptr()).try_run()? };
+            let ea = crate::crt::test::test_rel_on(2, &idx)?;
             if ea.b0 {
                 idx.close()?;
-                unsafe { pg_leaf!(TestRelation; n1: oid, n0: 18).try_call()? };
+                crate::crt::test::test_rel_op(18, oid, 0)?;
                 return Ok(Some(0));
             }
             if !standby {
                 maint_lock(&idx, true)?;
             }
-            let vres = unsafe { pg_leaf!(TestRelation; n0: 19, p0: idx.as_ptr()).try_call() };
+            let vres = crate::crt::test::test_rel_on(19, &idx).map(drop);
             let r = vres.and_then(|()| sift_rs_r3_store_orphans(&idx));
             if !standby {
                 maint_unlock(&idx, true);
@@ -158,7 +158,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
                 }
             };
             let nb = try_rel_nblocks(&idx)?;
-            let sa = unsafe { pg_leaf!(TestRelation; n0: 3, p0: idx.as_ptr()).try_run()? };
+            let sa = crate::crt::test::test_rel_on(3, &idx)?;
             let s = snap.header();
             let flh = s.meta_u32(48);
             let rows: [(&str, i64); 11] = [
@@ -203,7 +203,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         }
         106 => Ok(Some(SIFT_META_SIZE as u64)),
         107 => {
-            let a = unsafe { pg_leaf!(TestRelation; n0: 27).try_run()? };
+            let a = crate::crt::test::test_rel_op(27, 0, 0)?;
             Ok(Some(a.i0 as u64))
         }
         108 => {
@@ -261,10 +261,10 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
                 drop(pin);
             }
             if blk == SIFT_METAPAGE_BLKNO {
-                unsafe { pg_leaf!(TestRelation; n0: 21, p0: idx.as_ptr()).try_call()? };
+                crate::crt::test::test_rel_on(21, &idx)?;
             }
             idx.close()?;
-            unsafe { pg_leaf!(TestRelation; n0: 22).try_call()? };
+            crate::crt::test::test_rel_op(22, 0, 0)?;
             Ok(Some(0))
         }
         111 => {
@@ -286,26 +286,25 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         113 => {
             let first = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             let other = open_index(fc_oid(fc, 1)?, PG_ACCESS_SHARE_LOCK, None)?;
-            let mut a = unsafe { pg_leaf!(TestRoot; n1: 7, n0: 7, p0: other.as_ptr()).try_run()? };
-            a.n1 = 5;
-            a.p0 = first.as_ptr().cast();
-            unsafe { a.try_call()? };
-            a.n1 = 8;
-            a.p0 = other.as_ptr().cast();
-            unsafe { a.try_call()? };
-            a.n1 = 6;
-            a.p0 = first.as_ptr().cast();
-            unsafe { a.try_call()? };
+            unsafe {
+                let mut a = pg_leaf!(TestRoot; n1: 7, n0: 7, p0: other.as_ptr()).try_run()?;
+                a.n1 = 5;
+                a.p0 = first.as_ptr().cast();
+                a.try_call()?;
+                a.n1 = 8;
+                a.p0 = other.as_ptr().cast();
+                a.try_call()?;
+                a.n1 = 6;
+                a.p0 = first.as_ptr().cast();
+                a.try_call()?;
+            }
             other.close()?;
             first.close()?;
             Ok(Some(0))
         }
         114 => run_live_clear(fc, false).map(Some),
         115 => run_live_clear(fc, true).map(Some),
-        116 => {
-            let a = unsafe { pg_leaf!(TestRelation; n0: 23, i0: fc_i64(fc, 0)?).try_run()? };
-            Ok(Some(u64::from(a.b0)))
-        }
+        116 => Ok(Some(u64::from(crate::crt::test::test_rel_op(23, 0, fc_i64(fc, 0)?)?.b0))),
         117 => run_test_write(fc).map(|()| Some(0)),
         118 => run_test_seghdr(fc).map(Some),
         119 => run_test_churn(fc).map(Some),
@@ -317,7 +316,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         122 => {
             let n = fc_i32(fc, 0)?;
             for _ in 0..n {
-                unsafe { pg_leaf!(TestRoot; n1: 9, n0: 7).try_call()? };
+                crate::crt::test::test_root_op(7, 9, 0, 0, false)?;
             }
             Ok(Some(0))
         }
@@ -381,7 +380,7 @@ pub(super) fn run_meta_note(fc: &HostCallInfo) -> CtResult<()> {
     });
     unsafe { UnlockReleaseBuffer(buf) };
     if res.is_ok() && mode == "expired" {
-        unsafe { pg_leaf!(TestRelation; n0: 20, p0: idx.as_ptr()).try_call()? };
+        crate::crt::test::test_rel_on(20, &idx)?;
     }
     idx.close()?;
     res
@@ -391,12 +390,16 @@ pub(super) fn run_raise_extending(fc: &HostCallInfo) -> CtResult<()> {
     let kind = fc_text(fc, 1)?;
     let ext_first = fc_bool(fc, 2)?;
     let mut ectx = [0u8; 256];
-    let mut a = unsafe { pg_leaf!(TestRoot; n2: fc_oid(fc, 0)?, n1: 1, n0: 7, p0: ectx.as_mut_ptr()).try_run()? };
-    a.n1 = 4;
-    unsafe { a.try_call()? };
-    a.n1 = 5;
-    a.p0 = idx.as_ptr().cast();
-    unsafe { a.try_call()? };
+    let oid = fc_oid(fc, 0)?;
+    let mut a = unsafe {
+        let mut a = pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr()).try_run()?;
+        a.n1 = 4;
+        a.try_call()?;
+        a.n1 = 5;
+        a.p0 = idx.as_ptr().cast();
+        a.try_call()?;
+        a
+    };
     let r: CtResult<()> = (|| {
         if ext_first {
             let nb = try_rel_nblocks(&idx)?;
@@ -404,8 +407,10 @@ pub(super) fn run_raise_extending(fc: &HostCallInfo) -> CtResult<()> {
             ea.p0 = idx.as_ptr().cast();
             ea.n0 = 6;
             ea.n1 = nb + 1;
-            unsafe { ea.try_call()? };
-            unsafe { UnlockReleaseBuffer(ea.i0 as i32) };
+            unsafe {
+                ea.try_call()?;
+                UnlockReleaseBuffer(ea.i0 as i32);
+            }
         }
         let msg = c"raised under the extension lock".as_ptr().cast_mut();
         let mut da = pg_leaf!(TestRoot; n1: 10, n0: 7, p1: msg);
@@ -439,11 +444,14 @@ pub(super) fn run_raise_extending(fc: &HostCallInfo) -> CtResult<()> {
         }
         Ok(())
     })();
-    a.n1 = 6;
-    a.p0 = idx.as_ptr().cast();
-    let r1 = unsafe { a.try_call() };
-    a.n1 = 2;
-    a.p0 = ectx.as_mut_ptr().cast();
-    let r2 = unsafe { a.try_call() };
+    let (r1, r2) = unsafe {
+        a.n1 = 6;
+        a.p0 = idx.as_ptr().cast();
+        let r1 = a.try_call();
+        a.n1 = 2;
+        a.p0 = ectx.as_mut_ptr().cast();
+        let r2 = a.try_call();
+        (r1, r2)
+    };
     r.and(r1).and(r2)
 }

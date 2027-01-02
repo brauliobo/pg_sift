@@ -42,9 +42,10 @@ pub(crate) fn scan_pg_class(mut on_row: impl FnMut(&[u8; 144]) -> Result<(), Sif
 }
 pub(crate) fn open_index_lock(indexoid: u32, lock: LockMode) -> Result<OpenRel, SiftError> {
     // SAFETY: it takes any object id, raises for a relation that is no index, and gives one open with `lock`.
-    let rel = unsafe { pg::sift_crt_pg_open_index(u64::from(indexoid), i64::from(lock.as_raw()))?.cast() };
-    // SAFETY: as above.
-    unsafe { OpenRel::from_raw(rel, lock) }.ok_or_else(|| SiftError::invariant("an opened index"))
+    unsafe {
+        let rel = pg::sift_crt_pg_open_index(u64::from(indexoid), i64::from(lock.as_raw()))?.cast();
+        OpenRel::from_raw(rel, lock).ok_or_else(|| SiftError::invariant("an opened index"))
+    }
 }
 pub(crate) fn palloc(a_u0: u64) -> Result<*mut u8, SiftError> {
     unsafe { pg::sift_crt_pg_alloc(ptr::null_mut(), a_u0) }

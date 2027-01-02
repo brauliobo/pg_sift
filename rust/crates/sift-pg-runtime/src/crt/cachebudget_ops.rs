@@ -80,12 +80,14 @@ pub unsafe fn sift_rs_r3_cache_create_context(
         });
         Ok(cx)
     })();
-    match res {
-        Ok(cx) => {
-            unsafe { *out_cx = cx };
-            SiftStatus::Ok
+    unsafe {
+        match res {
+            Ok(cx) => {
+                *out_cx = cx;
+                SiftStatus::Ok
+            }
+            Err(e) => write_error(err, &e),
         }
-        Err(e) => unsafe { write_error(err, &e) },
     }
 }
 
@@ -243,7 +245,7 @@ pub unsafe fn sift_rs_r3_cache_resync_context(cx: *mut HostMemCtx, err: *mut Sif
     }
     CACHE.with_data(|s| {
         if let Some(te) = s.ancestor_tracked_entry(Some(unsafe { cx_ptr.as_ref() })) {
-            let in_budget = s.entry(te).cx.is_some_and(|p| s.in_budget(Some(unsafe { p.as_ref() })));
+            let in_budget = s.entry(te).cx.is_some_and(|p| s.in_budget_ptr(Some(p)));
             if !in_budget {
                 detach_tracked_entry(s, te);
             } else {

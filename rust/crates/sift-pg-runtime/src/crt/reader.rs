@@ -391,45 +391,45 @@ pub(crate) fn sift_rs_r3_sr_prefetch_multi(
     out_reads: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let (reads0, max_blks) = unsafe {
+    unsafe {
         let cap = crate::c::sift_host_limit_get(c"prefetch_blocks".as_ptr(), SIFT_PREFETCH_MAX_BLKS as i64)
             .clamp(1, SIFT_PREFETCH_MAX_BLKS as i64) as usize;
-        (pg_syms::pgBufferUsage.shared_blks_read, prefetch_limit().clamp(1, cap))
-    };
-    let mut blks: Vec<u32> = Vec::with_capacity(max_blks);
-    for &mr in ranges {
-        let sr = unsafe { &*mr.sr };
-        let size = u64::from(sr.npages) * (SIFT_PAGE_PAYLOAD as u64);
-        if mr.len == 0 || mr.off >= size {
-            continue;
-        }
-        let len = mr.len.min(size - mr.off);
-        let mut cur = sr.cur;
-        let p0 = (mr.off / (SIFT_PAGE_PAYLOAD as u64)) as u32;
-        let p1 = ((mr.off + len - 1) / (SIFT_PAGE_PAYLOAD as u64)) as u32;
-        for p in p0..=p1 {
-            blks.push(page_block(sr, p, &mut cur));
-            if blks.len() >= max_blks {
-                blks.sort_unstable();
-                blks.dedup();
-                let st = write_res(Some(err), op_io::sr_multi_wave(sr, &blks));
-                if !st.is_ok() {
-                    return st;
+        let (reads0, max_blks) = (pg_syms::pgBufferUsage.shared_blks_read, prefetch_limit().clamp(1, cap));
+        let mut blks: Vec<u32> = Vec::with_capacity(max_blks);
+        for &mr in ranges {
+            let sr = &*mr.sr;
+            let size = u64::from(sr.npages) * (SIFT_PAGE_PAYLOAD as u64);
+            if mr.len == 0 || mr.off >= size {
+                continue;
+            }
+            let len = mr.len.min(size - mr.off);
+            let mut cur = sr.cur;
+            let p0 = (mr.off / (SIFT_PAGE_PAYLOAD as u64)) as u32;
+            let p1 = ((mr.off + len - 1) / (SIFT_PAGE_PAYLOAD as u64)) as u32;
+            for p in p0..=p1 {
+                blks.push(page_block(sr, p, &mut cur));
+                if blks.len() >= max_blks {
+                    blks.sort_unstable();
+                    blks.dedup();
+                    let st = write_res(Some(err), op_io::sr_multi_wave(sr, &blks));
+                    if !st.is_ok() {
+                        return st;
+                    }
+                    blks.clear();
                 }
-                blks.clear();
             }
         }
-    }
-    if !blks.is_empty()
-        && let Some(first) = ranges.first()
-    {
-        blks.sort_unstable();
-        blks.dedup();
-        let st = write_res(Some(err), op_io::sr_multi_wave(unsafe { &*first.sr }, &blks));
-        if !st.is_ok() {
-            return st;
+        if !blks.is_empty()
+            && let Some(first) = ranges.first()
+        {
+            blks.sort_unstable();
+            blks.dedup();
+            let st = write_res(Some(err), op_io::sr_multi_wave(&*first.sr, &blks));
+            if !st.is_ok() {
+                return st;
+            }
         }
+        *out_reads = note_ahead(reads0);
+        SiftStatus::Ok
     }
-    *out_reads = note_ahead(reads0);
-    SiftStatus::Ok
 }

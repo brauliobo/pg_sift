@@ -17,18 +17,16 @@ use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 use sift_pg_sys::pg::{ProcDiePending, QueryCancelPending};
-super::host_fns! {
+super::host_fns! { safe
     pub fn sift_r3_host_maint_is_autovacuum() -> bool => is_autovacuum_with_own_memory();
-    pub(crate) fn sift_r3_host_guc_maint_work_mem() -> i32 => unsafe { super::pg_syms::maintenance_work_mem };
-    pub(crate) fn sift_r3_host_guc_autovac_work_mem() -> i32 => unsafe { super::pg_syms::autovacuum_work_mem };
-    pub(crate) fn sift_r3_host_guc_sift_maint_work_mem() -> i32 => unsafe { super::pg_syms::sift_maintenance_work_mem };
-    pub(crate) fn sift_r3_host_guc_max_server_mem_kb() -> i32 => unsafe { super::pg_syms::sift_max_server_memory_usage };
+    pub fn sift_r3_host_guc_work_mem() -> i32 => super::pg_syms::work_mem;
+    pub(crate) fn sift_r3_host_guc_maint_work_mem() -> i32 => super::pg_syms::maintenance_work_mem;
+    pub(crate) fn sift_r3_host_guc_autovac_work_mem() -> i32 => super::pg_syms::autovacuum_work_mem;
+    pub(crate) fn sift_r3_host_guc_sift_maint_work_mem() -> i32 => super::pg_syms::sift_maintenance_work_mem;
+    pub(crate) fn sift_r3_host_guc_max_server_mem_kb() -> i32 => super::pg_syms::sift_max_server_memory_usage;
     pub(crate) fn sift_r3_host_hash_mem_limit() -> usize => sift_pg_sys::pg::get_hash_memory_limit() as usize;
     pub(crate) fn sift_r3_host_heap_free_bytes() -> usize => heap_free_bytes();
     pub(crate) fn sift_r3_host_have_mallinfo2() -> bool => cfg!(all(target_os = "linux", target_env = "gnu"));
-}
-super::host_fns! { unsafe
-    pub fn sift_r3_host_guc_work_mem() -> i32 => super::pg_syms::work_mem;
 }
 fn is_autovacuum_with_own_memory() -> bool {
     // SAFETY: only this backend writes its type and settings.
@@ -231,10 +229,16 @@ pub extern "C" fn sift_extension_lock(rel: Option<&HostRel>) {
     let Some(rel) = rel else { return };
     unsafe { pg_rs_call(rel.as_ptr(), |eb| sift_rs_r3_extension_lock(rel.as_ptr(), eb)) };
 }
-pub unsafe extern "C" fn sift_extend_zeroed_to_bas(rel: *mut HostRel, nblocks: u32, bas: *mut c_void) -> c_int {
+pub extern "C" fn sift_extend_zeroed_to_bas(
+    rel: Option<&HostRel>,
+    nblocks: u32,
+    bas: Option<&mut sift_pg_sys::pg::BufferAccessStrategyData>,
+) -> c_int {
+    let Some(rel) = rel else { return 0 };
+    let bas = bas.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        pg_result_out(rel, 0, |out| {
-            *out = sift_rs_r3_extend_zeroed_to_bas(&*rel, nblocks, bas.cast())?;
+        pg_result_out(rel.as_ptr(), 0, |out| {
+            *out = sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas)?;
             Ok(())
         })
     }
@@ -322,5 +326,7 @@ super::host_fns! { unsafe
         pg::sift_crt_pg_run_step(step, arg.cast(), err_cx.cast(), &mut edata, &mut sqlerrcode)?;
         Ok((edata, sqlerrcode))
     };
+}
+super::host_fns! { safe
     pub(crate) fn sift_r3_host_check_rethrow_edata(edata: &mut PgErrorData) -> Result<(), SiftError> => pg::sift_crt_pg_rethrow(edata);
 }

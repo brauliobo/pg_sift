@@ -100,11 +100,12 @@ fn wt_write_page_impl(wt: &mut sift_abi::HostWriteTarget, page: &mut AlignedPage
 #[inline]
 fn raise_sift_err(e: sift_host::SiftError) -> ! {
     let mut eb = SiftErrBuf::default();
-    // SAFETY: `eb` is a valid writable `SiftErrBuf`.
-    let st = unsafe { sift_pg_base::guard::write_error(&mut eb, &e) };
-    drop(e);
-    // SAFETY: zero live `Drop` locals; `sift_util_raise` diverges.
-    unsafe { sift_util_raise(ptr::null_mut(), st, &eb) };
+    // SAFETY: `eb` is a valid writable `SiftErrBuf`; `e` is dropped before `sift_util_raise` diverges.
+    unsafe {
+        let st = sift_pg_base::guard::write_error(&mut eb, &e);
+        drop(e);
+        sift_util_raise(ptr::null_mut(), st, &eb);
+    }
 }
 
 /// Packs and writes a `SIFT_PT_SEGHEADER` page with extents and optional trailing metadata.

@@ -411,11 +411,14 @@ pub(crate) fn sr_stream_next(sr: &mut CStreamReader) -> Result<(i64, u64), SiftE
         (i64::from(b), page)
     })?)
 }
-pub(crate) fn sr_read_range(sr: &mut CStreamReader, first: u32, end: u32) -> Result<(), SiftError> {
-    sr_walk_range(sr, first, end, &[], |buf| {
+fn sr_read_and_release(sr: &mut CStreamReader, first: u32, end: u32, ranges: &[CSrRange]) -> Result<(), SiftError> {
+    sr_walk_range(sr, first, end, ranges, |buf| {
         unsafe { ReleaseBuffer(buf) };
         Ok(())
     })
+}
+pub(crate) fn sr_read_range(sr: &mut CStreamReader, first: u32, end: u32) -> Result<(), SiftError> {
+    sr_read_and_release(sr, first, end, &[])
 }
 unsafe fn page_bytes<'a>(data: *const u8, off: usize, len: usize) -> &'a [u8] {
     // SAFETY: caller validated `data` holds at least `off + len` bytes of a pinned page.
@@ -458,11 +461,7 @@ pub(crate) fn sr_lock_check(sr: &mut CStreamReader, in_off: usize, len: usize) -
 }
 /// Reads the sorted ranges as one stream, visiting each page at most once.
 pub(crate) fn sr_read_ranges(sr: &mut CStreamReader, ranges: &[CSrRange]) -> Result<(), SiftError> {
-    // SAFETY: the reader stays open and each buffer is pinned until released here.
-    sr_walk_range(sr, 0, 0, ranges, |buf| {
-        unsafe { ReleaseBuffer(buf) };
-        Ok(())
-    })
+    sr_read_and_release(sr, 0, 0, ranges)
 }
 pub(crate) fn sr_multi_wave(sr: &CStreamReader, blocks: &[u32]) -> Result<(), SiftError> {
     for &blk in blocks {

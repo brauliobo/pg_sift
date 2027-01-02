@@ -3,7 +3,7 @@ use crate::crt::test::gucs::{CRASH_POINT_NAMES, crash_point_armed};
 use crate::crt::test::{
     CtResult, TestRoot, ct_err, ct_err_code, fc_arg, fc_array_slice, fc_bool, fc_fxid, fc_i32, fc_i64, fc_jsonb,
     fc_oid, fc_text, make_bool_array, make_i64_array, res_row, sift_ring_test_start, srf_init, srf_per_query_mcxt,
-    srf_put, test_guc_set_bool, text_datum,
+    srf_put, test_guc_set_bool, test_root_op, text_datum,
 };
 use crate::crt::test_harnesses::{
     sift_rs_ring_test_clear, sift_rs_ring_test_count, sift_rs_ring_test_get, sift_rs_ring_test_note,
@@ -174,14 +174,11 @@ impl TestFilter {
 }
 pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
     match id {
-        77 => {
-            let a = unsafe { pg_leaf!(TestRoot; n0: 0).try_run()? };
-            Ok(Some(u64::from(a.n1)))
-        }
+        77 => Ok(Some(u64::from(test_root_op(0, 0, 0, 0, false)?.n1))),
         78 => {
             let n = fc_i32(fc, 0)?;
             for _ in 0..n {
-                unsafe { pg_leaf!(TestRoot; n1: 4, n0: 1).try_call()? };
+                test_root_op(1, 4, 0, 0, false)?;
             }
             Ok(Some(n as u64))
         }
@@ -191,42 +188,45 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             Ok(Some(u64::from(on)))
         }
         80 => {
-            let mut qa = unsafe { pg_leaf!(TestRoot; n0: 0).try_run()? };
-            let limit = qa.u3;
-            let mut ca = unsafe { pg_leaf!(TestRoot; n1: 0, n0: 1).try_run()? };
-            if !ca.b0 {
-                return Ok(Some(0));
-            }
-            unsafe { qa.try_call()? };
-            let used = qa.u2;
-            if used >= limit {
-                return Ok(Some(0));
-            }
-            ca.n1 = 1;
-            ca.u0 = 1;
-            unsafe { ca.try_call()? };
-            if !ca.b0 {
-                return Ok(Some(0));
-            }
-            unsafe { qa.try_call()? };
-            let mut exact = qa.u2 == used + 1;
-            ca.n1 = 2;
-            ca.u0 = limit - used;
-            unsafe { ca.try_call()? };
-            if ca.b0 {
-                ca.n1 = 3;
+            let ok = unsafe {
+                let mut qa = pg_leaf!(TestRoot; n0: 0).try_run()?;
+                let limit = qa.u3;
+                let mut ca = pg_leaf!(TestRoot; n1: 0, n0: 1).try_run()?;
+                if !ca.b0 {
+                    return Ok(Some(0));
+                }
+                qa.try_call()?;
+                let used = qa.u2;
+                if used >= limit {
+                    return Ok(Some(0));
+                }
+                ca.n1 = 1;
+                ca.u0 = 1;
+                ca.try_call()?;
+                if !ca.b0 {
+                    return Ok(Some(0));
+                }
+                qa.try_call()?;
+                let mut exact = qa.u2 == used + 1;
+                ca.n1 = 2;
                 ca.u0 = limit - used;
-                unsafe { ca.try_call()? };
-                exact = false;
-            }
-            ca.n1 = 0;
-            unsafe { ca.try_call()? };
-            let c2 = ca.b0;
-            unsafe { qa.try_call()? };
-            Ok(Some(u64::from(c2 && exact && qa.u2 == used)))
+                ca.try_call()?;
+                if ca.b0 {
+                    ca.n1 = 3;
+                    ca.u0 = limit - used;
+                    ca.try_call()?;
+                    exact = false;
+                }
+                ca.n1 = 0;
+                ca.try_call()?;
+                let c2 = ca.b0;
+                qa.try_call()?;
+                c2 && exact && qa.u2 == used
+            };
+            Ok(Some(u64::from(ok)))
         }
         81 => {
-            let a = unsafe { pg_leaf!(TestRoot; n0: 0).try_run()? };
+            let a = test_root_op(0, 0, 0, 0, false)?;
             make_i64_array(&[a.u0 as i64, a.u1 as i64, a.u2 as i64]).map(Some)
         }
         82 => {
@@ -303,10 +303,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
                     ));
                 }
             };
-            unsafe {
-                pg_leaf!(TestRoot; b0: fc_bool(fc, 1)?, n3: fc_oid(fc, 3)?, n2: fc_oid(fc, 2)?, n1: k, n0: 6)
-                    .try_call()?
-            };
+            test_root_op(6, k, fc_oid(fc, 2)?, fc_oid(fc, 3)?, fc_bool(fc, 1)?)?;
             Ok(Some(0))
         }
         92 => {
@@ -358,15 +355,15 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
                 },
             };
             let key: u64 = 1;
-            let err_returned =
-                unsafe { crate::root::cache::lru::enter(&raw mut lru, (&raw const key).cast()) }.is_err();
-            let err_raised = unsafe {
-                sift_pg_base::pg::pg_try_call(|| {
+            let (err_returned, err_raised) = unsafe {
+                let err_returned = crate::root::cache::lru::enter(&raw mut lru, (&raw const key).cast()).is_err();
+                let err_raised = sift_pg_base::pg::pg_try_call(|| {
                     crate::root::cache::lru::sift_cache_lru_enter(&raw mut lru, (&raw const key).cast())
                 })
-            }
-            .is_err();
-            unsafe { sift_pg_sys::pg::MemoryContextDelete(cx.cast()) };
+                .is_err();
+                sift_pg_sys::pg::MemoryContextDelete(cx.cast());
+                (err_returned, err_raised)
+            };
             Ok(Some(u64::from(err_returned && err_raised)))
         }
         _ => Err(ct_err("unknown root test id")),

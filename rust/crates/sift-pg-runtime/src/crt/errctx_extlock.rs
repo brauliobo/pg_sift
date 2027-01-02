@@ -171,18 +171,19 @@ pub(crate) fn sift_rs_r3_extension_prepare(rel: &HostRel) -> Result<(), SiftErro
     sift_r3_host_catalog_prime()
 }
 pub unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
-    let res: Result<(), SiftError> = (|| {
-        // SAFETY: the caller passes an open relation.
-        let rel = unsafe { &*rel };
-        sift_rs_r3_extension_prepare(rel)?;
-        let lock = extension_of(rel);
-        lock.acquire(LockMode::EXCLUSIVE)?;
-        LAST_EXTENSION.with(|last| last.set(Some(lock)));
-        Ok(())
-    })();
-    match res {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => unsafe { write_error(err, &e) },
+    unsafe {
+        let res: Result<(), SiftError> = (|| {
+            let rel = &*rel;
+            sift_rs_r3_extension_prepare(rel)?;
+            let lock = extension_of(rel);
+            lock.acquire(LockMode::EXCLUSIVE)?;
+            LAST_EXTENSION.with(|last| last.set(Some(lock)));
+            Ok(())
+        })();
+        match res {
+            Ok(()) => SiftStatus::Ok,
+            Err(e) => write_error(err, &e),
+        }
     }
 }
 pub(crate) fn sift_extension_held(rel: &HostRel) -> bool {
@@ -278,12 +279,14 @@ pub unsafe fn sift_rs_r3_check_step(
         c.nproblems += 1;
         Ok(false)
     })();
-    match res {
-        Ok(ok) => {
-            unsafe { *out_ok = ok };
-            SiftStatus::Ok
+    unsafe {
+        match res {
+            Ok(ok) => {
+                *out_ok = ok;
+                SiftStatus::Ok
+            }
+            Err(e) => write_error(err, &e),
         }
-        Err(e) => unsafe { write_error(err, &e) },
     }
 }
 /// Reports a caught error as a problem of `segment`, and frees it.

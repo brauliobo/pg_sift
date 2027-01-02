@@ -171,15 +171,15 @@ pub(crate) fn run_test_ambuild(heap: &HostRel, index: &HostRel, info: &PgIndexIn
         try_dir_update(index, &chg)?;
     }
     let mut eb = SiftErrBuf::default();
-    let res = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), 16, 8, true, &mut eb) }.cast::<f64>();
-    let Some(nn) = NonNull::new(res) else {
-        return Err(sift_host::SiftError::oom("out of memory", ""));
-    };
     unsafe {
+        let res = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), 16, 8, true, &mut eb).cast::<f64>();
+        let Some(nn) = NonNull::new(res) else {
+            return Err(sift_host::SiftError::oom("out of memory", ""));
+        };
         *res = heap_tuples;
         *res.add(1) = n as f64;
+        Ok(nn.cast())
     }
-    Ok(nn.cast())
 }
 pub(crate) fn run_test_ambuildempty(index: &HostRel) -> CtResult<()> {
     wt_begin_meta_finish(index, SIFT_WRITE_INIT as u32, |_| Ok(()))

@@ -27,8 +27,10 @@ fn or_cur(p0: *mut HostMemCtx) -> *mut HostMemCtx {
 #[inline]
 unsafe fn strip_relabel(mut n: *mut sys::Node) -> *mut sys::Node {
     let tag_relabel = sys::pg_layout().t_relabeltype;
-    while !n.is_null() && unsafe { sys::pg_node_tag(n) } == tag_relabel {
-        n = unsafe { sys::pg_relabel_arg(n.cast()).cast() };
+    unsafe {
+        while !n.is_null() && sys::pg_node_tag(n) == tag_relabel {
+            n = sys::pg_relabel_arg(n.cast()).cast();
+        }
     }
     n
 }

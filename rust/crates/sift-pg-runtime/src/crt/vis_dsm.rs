@@ -158,71 +158,71 @@ fn directory_made() -> Result<Option<&'static AtomicU32>, SiftError> {
 
 fn create_segment(name: &CStr, size: usize) -> Result<Room<NonNull<DsmSegment>>, SiftError> {
     let mut own = EntryOwnerState::default();
-    // SAFETY: opens a resource owner on the backend thread; `close` below ends it.
-    unsafe { own.try_call()? };
-    let close = |failed: bool| {
-        let mut own = EntryOwnerState { i32s_0: 1, b0: failed, ..own };
-        // SAFETY: the owner was opened above and is closed once.
-        let _ = unsafe { own.call(&mut SiftErrBuf::default()) };
-    };
-    #[cfg(feature = "testing")]
-    if test_fails(name) {
-        close(true);
-        let message = format!(
-            "could not resize shared memory segment \"/PostgreSQL.0\" to {size} bytes: No space left on device (test)"
-        );
-        return Ok(Err(cstring_lossy(message)));
+    // SAFETY: opens a resource owner on the backend thread, creates the segment, and closes the owner once.
+    unsafe {
+        own.try_call()?;
+        let close = |failed: bool| {
+            let mut own = EntryOwnerState { i32s_0: 1, b0: failed, ..own };
+            let _ = own.call(&mut SiftErrBuf::default());
+        };
+        #[cfg(feature = "testing")]
+        if test_fails(name) {
+            close(true);
+            let message = format!(
+                "could not resize shared memory segment \"/PostgreSQL.0\" to {size} bytes: No space left on device (test)"
+            );
+            return Ok(Err(cstring_lossy(message)));
+        }
+        let _ = name;
+        let mut open = EntrySegmentOpen { i32s_0: 1, u64s_0: size as u64, ..Default::default() };
+        let mut eb = SiftErrBuf::default();
+        let st = open.call(&mut eb);
+        close(st != SiftStatus::Ok);
+        if st == SiftStatus::Ok {
+            return NonNull::new(open.p4).map(Ok).ok_or_else(|| SiftError::invariant("a new segment has no address"));
+        }
+        let error = sift_pg_base::guard::err_from_buf(st, &eb);
+        let sqlstate = error.sqlstate().0;
+        if (sqlstate & 0xfff) == ACT_INSUFFICIENT_RESOURCES || sqlstate == ERRCODE_DISK_FULL_CODE {
+            return Ok(Err(cstring_lossy(eb.text_bytes()[0])));
+        }
+        Err(error)
     }
-    let _ = name;
-    let mut open = EntrySegmentOpen { i32s_0: 1, u64s_0: size as u64, ..Default::default() };
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: creates a segment on the backend thread.
-    let st = unsafe { open.call(&mut eb) };
-    close(st != SiftStatus::Ok);
-    if st == SiftStatus::Ok {
-        return NonNull::new(open.p4).map(Ok).ok_or_else(|| SiftError::invariant("a new segment has no address"));
-    }
-    let error = sift_pg_base::guard::err_from_buf(st, &eb);
-    let sqlstate = error.sqlstate().0;
-    if (sqlstate & 0xfff) == ACT_INSUFFICIENT_RESOURCES || sqlstate == ERRCODE_DISK_FULL_CODE {
-        return Ok(Err(cstring_lossy(eb.text_bytes()[0])));
-    }
-    Err(error)
 }
 
 pub(crate) fn directory_segment() -> Result<Room<&'static DsmDir>, SiftError> {
     const DIR_NAME: &CStr = c"pg_sift_dsm_dir";
     let made = directory_made()?;
-    if made.is_none_or(|made| made.load(Ordering::Relaxed) == 0) {
-        match create_segment(DIR_NAME, size_of::<DsmDir>())? {
-            // SAFETY: the segment only proves that there is room, and nobody uses it.
-            Ok(segment) => unsafe { dsm_detach(segment.as_ptr()) },
-            Err(why) => return Ok(Err(why)),
+    // SAFETY: the probe segment is unused and detached immediately; the named directory stays mapped with atomic fields.
+    unsafe {
+        if made.is_none_or(|made| made.load(Ordering::Relaxed) == 0) {
+            match create_segment(DIR_NAME, size_of::<DsmDir>())? {
+                Ok(segment) => dsm_detach(segment.as_ptr()),
+                Err(why) => return Ok(Err(why)),
+            }
         }
+        let mut r = EntryNamedSegment {
+            p0: crate::ffi_ptr(DIR_NAME.as_ptr()),
+            u64s_0: size_of::<DsmDir>() as u64,
+            ..Default::default()
+        };
+        r.try_call()?;
+        if let Some(made) = made {
+            made.store(1, Ordering::Relaxed);
+        }
+        let directory = r.p2.cast::<DsmDir>().as_ref();
+        directory.map(Ok).ok_or_else(|| SiftError::invariant("the directory of the shared tables has no address"))
     }
-    let mut r = EntryNamedSegment {
-        p0: crate::ffi_ptr(DIR_NAME.as_ptr()),
-        u64s_0: size_of::<DsmDir>() as u64,
-        ..Default::default()
-    };
-    // SAFETY: the segment gets the size of a directory.
-    unsafe { r.try_call()? };
-    if let Some(made) = made {
-        made.store(1, Ordering::Relaxed);
-    }
-    // SAFETY: the segment stays mapped, every field of the directory is atomic, and all bytes are valid.
-    let directory = unsafe { r.p2.cast::<DsmDir>().as_ref() };
-    directory.map(Ok).ok_or_else(|| SiftError::invariant("the directory of the shared tables has no address"))
 }
 
 pub fn dsm_host_code_id() -> *const c_char {
-    #[cfg(feature = "testing")]
     unsafe {
+        #[cfg(feature = "testing")]
         if sift_dsm_test_build[0] != 0 {
             return sift_dsm_test_build.as_ptr();
         }
+        sift_library_build()
     }
-    unsafe { sift_library_build() }
 }
 
 /// The build of this library.
@@ -319,29 +319,29 @@ pub(crate) unsafe fn create_entry(
 /// Gives back tables that are only kept warm, with the areas they own.
 pub(crate) fn reap_warm(entries: &[&DsmDirEnt]) -> Result<(), SiftError> {
     let mut areas = Vec::with_capacity(entries.len());
-    let reaped = (|| {
-        for entry in entries.iter().filter(|entry| entry.users.load(Ordering::Relaxed) == DSM_DIR_WARM_DSA) {
-            let mut r = EntryAreaAttach { u32s_0: entry.handle.load(Ordering::Relaxed), ..Default::default() };
-            // SAFETY: the entry says that its table owns an area.
-            unsafe { r.try_call()? };
-            areas.push(r.p0);
+    // SAFETY: each warm entry owns a DSA handle attached and unpinned once here.
+    unsafe {
+        let reaped = (|| {
+            for entry in entries.iter().filter(|entry| entry.users.load(Ordering::Relaxed) == DSM_DIR_WARM_DSA) {
+                let mut r = EntryAreaAttach { u32s_0: entry.handle.load(Ordering::Relaxed), ..Default::default() };
+                r.try_call()?;
+                areas.push(r.p0);
+            }
+            for &area in &areas {
+                EntryAreaUnpin { p0: area, ..Default::default() }.try_call()?;
+            }
+            for entry in entries {
+                unpin_segment(entry.handle.load(Ordering::Relaxed))?;
+                entry.free();
+                entry.users.store(0, Ordering::Relaxed);
+            }
+            Ok(())
+        })();
+        for area in areas {
+            sift_shm_host_dsa_detach(area);
         }
-        for &area in &areas {
-            // SAFETY: the area was attached above.
-            unsafe { EntryAreaUnpin { p0: area, ..Default::default() }.try_call()? };
-        }
-        for entry in entries {
-            unpin_segment(entry.handle.load(Ordering::Relaxed))?;
-            entry.free();
-            entry.users.store(0, Ordering::Relaxed);
-        }
-        Ok(())
-    })();
-    for area in areas {
-        // SAFETY: the area was attached above and nobody uses it here.
-        unsafe { sift_shm_host_dsa_detach(area) };
+        reaped
     }
-    reaped
 }
 
 pub(crate) fn mapped_bytes_table() -> Option<&'static [DsmDynBytes; DSM_DYN_MAX]> {
@@ -389,23 +389,24 @@ pub(crate) fn note_deferred(name: &CStr) {
 pub(crate) fn log_shortage(name: &CStr, what: &CStr, setting: Option<&CStr>, no_room: &NoRoom) {
     let why = no_room.why.to_bytes();
     let why = cstring_lossy(&why[..why.len().min(199)]);
-    // SAFETY: both are C strings.
-    if !unsafe { sift_shm_first(name.as_ptr(), why.as_ptr()) } {
-        return;
+    // SAFETY: both strings are valid C strings; logs once on the backend thread.
+    unsafe {
+        if !sift_shm_first(name.as_ptr(), why.as_ptr()) {
+            return;
+        }
+        let (what, why) = (what.to_string_lossy(), why.to_string_lossy());
+        let message = cstring_lossy(format!("sift: {what} are not shared with other backends: {why}"));
+        let hint = match (&no_room.hint, setting) {
+            (Some(hint), _) => hint.clone(),
+            (None, Some(setting)) => cstring_lossy(format!(
+                "Increase the space available for dynamic shared memory or set {} to 0.",
+                setting.to_string_lossy()
+            )),
+            (None, None) => HINT_SHORTAGE.into(),
+        };
+        let mut eb = SiftErrBuf::default();
+        let _ = crate::crt::entry::core_ereport_err(PG_LOG, 0, &message, Some(&hint), None, &mut eb);
     }
-    let (what, why) = (what.to_string_lossy(), why.to_string_lossy());
-    let message = cstring_lossy(format!("sift: {what} are not shared with other backends: {why}"));
-    let hint = match (&no_room.hint, setting) {
-        (Some(hint), _) => hint.clone(),
-        (None, Some(setting)) => cstring_lossy(format!(
-            "Increase the space available for dynamic shared memory or set {} to 0.",
-            setting.to_string_lossy()
-        )),
-        (None, None) => HINT_SHORTAGE.into(),
-    };
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: writes to the log of the server on the backend thread.
-    let _ = unsafe { crate::crt::entry::core_ereport_err(PG_LOG, 0, &message, Some(&hint), None, &mut eb) };
 }
 
 struct AttachContext<'a> {

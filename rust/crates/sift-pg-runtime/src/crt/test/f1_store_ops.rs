@@ -230,15 +230,16 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         }
         19 => {
             let reset = fc_bool(fc, 0)?;
-            let dp = unsafe { sift_core_test_guc_var(122).cast::<i64>() };
-            let ap = unsafe { sift_core_test_guc_var(123).cast::<i64>() };
-            let vals = unsafe { [*dp as u64, *ap as u64] };
-            if reset {
-                unsafe {
+            let vals = unsafe {
+                let dp = sift_core_test_guc_var(122).cast::<i64>();
+                let ap = sift_core_test_guc_var(123).cast::<i64>();
+                let vals = [*dp as u64, *ap as u64];
+                if reset {
                     *dp = 0;
                     *ap = 0;
                 }
-            }
+                vals
+            };
             tuple_row(fc, &vals, &[false; 2]).map(Some)
         }
         20 => {

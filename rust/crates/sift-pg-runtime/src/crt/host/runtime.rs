@@ -11,7 +11,7 @@ use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, HostSnap};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
-super::host_fns! { unsafe
+super::host_fns! { safe
     pub fn sift_r3_host_snap_is_mvcc(snap: &HostSnap) -> bool => pg::sift_crt_pg_mvcc(snap.as_ptr().cast()) != 0;
 }
 super::host_fns! {
@@ -52,9 +52,8 @@ fn xid_foreign_status(xid: u32) -> i32 {
         }
     }
 }
-pub(crate) fn prng_range(lo: u64, hi: u64) -> u64 {
-    // SAFETY: only this backend thread uses the generator state.
-    unsafe { super::pg_syms::pg_prng_uint64_range((&raw mut super::pg_syms::pg_global_prng_state).cast(), lo, hi) }
+super::host_fns! { safe
+    pub(crate) fn prng_range(lo: u64, hi: u64) -> u64 => super::pg_syms::pg_prng_uint64_range((&raw mut super::pg_syms::pg_global_prng_state).cast(), lo, hi);
 }
 #[repr(C)]
 struct CMcLayout {

@@ -86,6 +86,11 @@ impl SortRunHost<'_> {
     fn equal(&self, i: usize, a: u64, b: u64) -> Result<bool, SiftError> {
         unsafe { executor::values_equal(PgRef::from_raw(self.s.deq[i].cast()), u64::from(self.s.dcoll[i]), a, b) }
     }
+    fn in_mcxt<T>(&mut self, use_pcx: bool, f: impl FnOnce(&mut Self) -> Result<T, SiftError>) -> Result<T, SiftError> {
+        let cx = if use_pcx { self.s.pcx } else { self.s.tcx };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
+        f(self)
+    }
     fn fetch_dcol(&self, i: usize) -> Result<(u64, bool), SiftError> {
         let att = (self.s.base + 1 + self.s.dcol[i]) as u64;
         let out = self.slot_value(att as i64)?;
@@ -207,10 +212,7 @@ impl GenSortHost for SortRunHost<'_> {
         Ok((cnt, val))
     }
     fn datum_eq(&mut self, a: u64, b: u64) -> Result<bool, SiftError> {
-        let eq = {
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.tcx.cast()) };
-            self.equal(0, a, b)?
-        };
+        let eq = self.in_mcxt(false, |this| this.equal(0, a, b))?;
         let _ = executor::reset_context(self.s.tcx.cast())?;
         Ok(eq)
     }
@@ -250,33 +252,33 @@ impl GenSortHost for SortRunHost<'_> {
         let mut same = same_group;
         let ndcol = self.s.dcol.len();
         if same && ndcol > 0 {
-            {
-                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.tcx.cast()) };
+            same = self.in_mcxt(false, |this| {
                 for i in 0..ndcol {
-                    let (val, n) = self.fetch_dcol(i)?;
-                    same = n == self.s.prevnull[i] && (n || self.equal(i, self.s.prev[i], val)?);
-                    if !same {
-                        break;
+                    let (val, n) = this.fetch_dcol(i)?;
+                    if !(n == this.s.prevnull[i] && (n || this.equal(i, this.s.prev[i], val)?)) {
+                        return Ok(false);
                     }
                 }
-            }
+                Ok(true)
+            })?;
             let _ = executor::reset_context(self.s.tcx.cast())?;
         }
         if same {
             return Ok(true);
         }
         let _ = executor::reset_context(self.s.pcx.cast())?;
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.pcx.cast()) };
-        for i in 0..ndcol {
-            let (val, isnull) = self.fetch_dcol(i)?;
-            self.s.prevnull[i] = isnull;
-            self.s.prev[i] = if isnull {
-                0
-            } else {
-                executor::copy_datum(val, i64::from(self.s.dbyval[i]), i64::from(self.s.dlen[i]))?
-            };
-        }
-        Ok(false)
+        self.in_mcxt(true, |this| {
+            for i in 0..ndcol {
+                let (val, isnull) = this.fetch_dcol(i)?;
+                this.s.prevnull[i] = isnull;
+                this.s.prev[i] = if isnull {
+                    0
+                } else {
+                    executor::copy_datum(val, i64::from(this.s.dbyval[i]), i64::from(this.s.dlen[i]))?
+                };
+            }
+            Ok(false)
+        })
     }
     fn advance_current(&mut self, sid: u32) -> Result<(), SiftError> {
         let tmp = unsafe {

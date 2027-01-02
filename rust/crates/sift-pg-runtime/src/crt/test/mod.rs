@@ -43,6 +43,36 @@ pub(crate) fn test_guc_i32(id: u32) -> i32 {
     // SAFETY: caller passes an i32 test GUC id registered in C.
     unsafe { sift_core_test_guc_var(id).cast::<i32>().read_unaligned() }
 }
+/// Runs a pointer-free `TestMaintenance` test leaf op.
+pub(crate) fn test_maint_op(n0: u32, n1: u32, i0: i64, i1: i64, u0: u64, b0: bool) -> CtResult<TestMaintenance> {
+    // SAFETY: no raw pointers are passed; C dispatches on scalar test opcodes.
+    unsafe { pg_leaf!(TestMaintenance; n0: n0, n1: n1, i0: i0, i1: i1, u0: u0, b0: b0).try_run() }
+}
+/// Runs a pointer-free `TestMemory` test leaf op.
+pub(crate) fn test_mem_op(n0: u32, n1: u32, n2: u32, b0: bool) -> CtResult<TestMemory> {
+    // SAFETY: no raw pointers are passed; C dispatches on scalar test opcodes.
+    unsafe { pg_leaf!(TestMemory; n0: n0, n1: n1, n2: n2, b0: b0).try_run() }
+}
+/// Runs a pointer-free `TestParallel` test leaf op.
+pub(crate) fn test_par_op(n0: u32, n1: u32, n2: u32, i0: i64, u0: u64, b0: bool) -> CtResult<TestParallel> {
+    // SAFETY: no raw pointers are passed; C dispatches on scalar test opcodes.
+    unsafe { pg_leaf!(TestParallel; n0: n0, n1: n1, n2: n2, i0: i0, u0: u0, b0: b0).try_run() }
+}
+/// Runs a pointer-free `TestRoot` test leaf op.
+pub(crate) fn test_root_op(n0: u32, n1: u32, n2: u32, n3: u32, b0: bool) -> CtResult<TestRoot> {
+    // SAFETY: no raw pointers are passed; C dispatches on scalar test opcodes.
+    unsafe { pg_leaf!(TestRoot; n0: n0, n1: n1, n2: n2, n3: n3, b0: b0).try_run() }
+}
+/// Runs a pointer-free `TestRelation` test leaf op.
+pub(crate) fn test_rel_op(n0: u32, n1: u32, i0: i64) -> CtResult<TestRelation> {
+    // SAFETY: no raw pointers are passed; C dispatches on scalar test opcodes.
+    unsafe { pg_leaf!(TestRelation; n0: n0, n1: n1, i0: i0).try_run() }
+}
+/// Runs a `TestRelation` test leaf op on a live `HostRel`.
+pub(crate) fn test_rel_on(n0: u32, rel: &HostRel) -> CtResult<TestRelation> {
+    // SAFETY: `rel` is a live open relation for the duration of the call.
+    unsafe { pg_leaf!(TestRelation; n0: n0, p0: rel.as_ptr()).try_run() }
+}
 pub(crate) fn ct_err(msg: &str) -> SiftError {
     match ct_ereport(PG_ELEVEL_ERROR, 0, msg, None, None) {
         Err(e) => e,
@@ -55,8 +85,12 @@ pub(crate) fn ct_err_code(sqlstate: u32, msg: &str, hint: Option<&str>) -> SiftE
         Ok(()) => SiftError::invariant(msg),
     }
 }
+fn fc_leaf(fcinfo: &HostCallInfo, n0: u32, n1: u32) -> CtResult<TestArgument> {
+    // SAFETY: `fcinfo` is a live PostgreSQL `FunctionCallInfo`.
+    unsafe { pg_leaf!(TestArgument; p0: fcinfo.as_ptr(), n1: n1, n0: n0).try_run() }
+}
 pub(crate) fn fc_arg(fcinfo: &HostCallInfo, idx: u32) -> CtResult<(u64, bool, u32)> {
-    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo.as_ptr(), n1: idx, n0: 0).try_run()? };
+    let a = fc_leaf(fcinfo, 0, idx)?;
     Ok((a.u0, a.b0, a.n2))
 }
 pub(crate) fn fc_i32(fcinfo: &HostCallInfo, idx: u32) -> CtResult<i32> {
@@ -72,25 +106,21 @@ pub(crate) fn fc_bool(fcinfo: &HostCallInfo, idx: u32) -> CtResult<bool> {
     Ok(fc_arg(fcinfo, idx)?.0 != 0)
 }
 pub(crate) fn fc_fxid(fcinfo: &HostCallInfo, idx: u32) -> CtResult<u64> {
-    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo.as_ptr(), n1: idx, n0: 5).try_run()? };
-    Ok(a.u0)
+    Ok(fc_leaf(fcinfo, 5, idx)?.u0)
 }
 pub(crate) fn fc_text(fcinfo: &HostCallInfo, idx: u32) -> CtResult<String> {
-    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo.as_ptr(), n1: idx, n0: 1).try_run()? };
+    let a = fc_leaf(fcinfo, 1, idx)?;
     let s = unsafe { sift_pg_base::cstr::cstr_lossy(a.p1.cast::<c_char>()) }.into_owned();
     Ok(s)
 }
 pub(crate) fn fc_array_slice<'a, T>(fcinfo: &'a HostCallInfo, idx: u32) -> CtResult<&'a [T]> {
+    let a = fc_leaf(fcinfo, 2, idx)?;
+    let ptr: *const T = a.p1.cast();
     // SAFETY: `TestArgument` op 2 returns a detoasted PostgreSQL array buffer of `a.i0` elements of `T`.
-    unsafe {
-        let a = pg_leaf!(TestArgument; p0: fcinfo.as_ptr(), n1: idx, n0: 2).try_run()?;
-        let ptr: *const T = a.p1.cast();
-        Ok(opt_slice(ptr, a.i0.max(0) as usize))
-    }
+    unsafe { Ok(opt_slice(ptr, a.i0.max(0) as usize)) }
 }
 pub(crate) fn fc_jsonb(fcinfo: &HostCallInfo, idx: u32) -> CtResult<Option<NonNull<c_void>>> {
-    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo.as_ptr(), n1: idx, n0: 4).try_run()? };
-    Ok(NonNull::new(a.p1))
+    Ok(NonNull::new(fc_leaf(fcinfo, 4, idx)?.p1))
 }
 pub(crate) fn text_datum(s: &str) -> CtResult<u64> {
     let bytes = s.as_bytes();
@@ -156,19 +186,18 @@ fn deconstruct_arr<T>(
     len: i64,
     conv: fn(u64) -> T,
 ) -> CtResult<Vec<Option<T>>> {
-    let a = unsafe {
-        pg_leaf!(TestArgument; p0: fcinfo.as_ptr(), n2: elem_oid, n1: idx, n0: 3, i1: i64::from(align), i0: len)
-            .try_run()?
-    };
-    let n = a.i2.max(0) as usize;
-    let mut out = Vec::with_capacity(n);
     unsafe {
+        let a =
+            pg_leaf!(TestArgument; p0: fcinfo.as_ptr(), n2: elem_oid, n1: idx, n0: 3, i1: i64::from(align), i0: len)
+                .try_run()?;
+        let n = a.i2.max(0) as usize;
+        let mut out = Vec::with_capacity(n);
         let (dp, np) = (a.p1.cast::<u64>(), a.p2.cast::<bool>());
         for i in 0..n {
             out.push(if *np.add(i) { None } else { Some(conv(*dp.add(i))) });
         }
+        Ok(out)
     }
-    Ok(out)
 }
 pub(crate) fn deconstruct_i32_arr(fcinfo: &HostCallInfo, idx: u32) -> CtResult<Vec<Option<i32>>> {
     deconstruct_arr(fcinfo, idx, INT4OID, b'i', 4, |d| d as i32)

@@ -127,7 +127,7 @@ sift-pg-f2-storage-maint raw_ptr 47
 sift-pg-runtime extern_c 644
 sift-pg-runtime many_args 11
 sift-pg-runtime out_param 57
-sift-pg-runtime raw_ptr 739
+sift-pg-runtime raw_ptr 735
 sift-pg-runtime rust_raw 251
 sift-pg-table extern_c 304
 sift-pg-table many_args 22

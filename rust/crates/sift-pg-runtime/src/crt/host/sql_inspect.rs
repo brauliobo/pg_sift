@@ -324,8 +324,9 @@ pub unsafe fn sift_json_build_object_calls(q: *mut u8) -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_json_build_object_swap(q: *mut c_void) {
-    unsafe { pg_global::result(|| pg::sift_crt_pg_json_swap(q.cast())) };
+pub extern "C" fn sift_json_build_object_swap(q: Option<&mut sift_pg_sys::pg::Query>) {
+    let Some(q) = q else { return };
+    unsafe { pg_global::result(|| pg::sift_crt_pg_json_swap(ptr::from_mut(q))) };
 }
 pub fn argext_aggref_dir(a: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Aggref>) -> Result<c_int, SiftError> {
     unsafe {
@@ -363,12 +364,17 @@ pub unsafe extern "C" fn sift_span_fail(what: *const c_char, need: usize, have: 
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_filter_build(tbm: *mut c_void, maxbytes: usize, mcxt: *mut HostMemCtx) -> *mut c_void {
+pub extern "C" fn sift_filter_build(
+    tbm: Option<&mut sift_pg_sys::pg::TIDBitmap>,
+    maxbytes: usize,
+    mcxt: Option<&HostMemCtx>,
+) -> *mut c_void {
+    let Some(tbm) = tbm else { return ptr::null_mut() };
     // SAFETY: C passes a bitmap of rows and the context of the filter.
     unsafe {
-        let f = sift_filter_create(mcxt);
+        let f = sift_filter_create(mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr));
         pg_global::result(|| {
-            let pages = pg::sift_crt_pg_tbm_begin(tbm.cast())?;
+            let pages = pg::sift_crt_pg_tbm_begin(ptr::from_mut(tbm))?;
             let (mut blk, mut lossy, mut offs, mut noffs) = (0u32, false, [0u16; 291], 0i32);
             let add = loop {
                 let more = pg::sift_crt_pg_tbm_next(

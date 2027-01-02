@@ -36,12 +36,13 @@ pub fn sift_cache_budget_explicit() -> bool {
     CACHE.with_data(|s| s.backend_cache_explicit)
 }
 pub unsafe extern "C" fn sift_rs_r3_cache_total_bytes(out_bytes: *mut usize, err: *mut SiftErrBuf) -> SiftStatus {
-    if let Err(e) = cache_sync_fast() {
-        return unsafe { write_error(err, &e) };
+    unsafe {
+        if let Err(e) = cache_sync_fast() {
+            return write_error(err, &e);
+        }
+        *out_bytes = CACHE.with_data(|s| s.total_bytes);
+        SiftStatus::Ok
     }
-    let total = CACHE.with_data(|s| s.total_bytes);
-    unsafe { *out_bytes = total };
-    SiftStatus::Ok
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_scan_bytes() -> usize {
@@ -184,22 +185,26 @@ fn make_room(need: usize, keep_from: u64) -> Result<bool, SiftError> {
     Ok(fits)
 }
 pub unsafe fn sift_rs_r3_cache_room(need: usize, out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
-    match make_room(need, u64::MAX) {
-        Ok(ok) => {
-            unsafe { *out_ok = ok };
-            SiftStatus::Ok
+    unsafe {
+        match make_room(need, u64::MAX) {
+            Ok(ok) => {
+                *out_ok = ok;
+                SiftStatus::Ok
+            }
+            Err(e) => write_error(err, &e),
         }
-        Err(e) => unsafe { write_error(err, &e) },
     }
 }
 pub unsafe fn sift_rs_r3_cache_commit(out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     let keep_from = CACHE.with_data(|s| s.clock_now);
-    match make_room(0, keep_from) {
-        Ok(ok) => {
-            unsafe { *out_ok = ok };
-            SiftStatus::Ok
+    unsafe {
+        match make_room(0, keep_from) {
+            Ok(ok) => {
+                *out_ok = ok;
+                SiftStatus::Ok
+            }
+            Err(e) => write_error(err, &e),
         }
-        Err(e) => unsafe { write_error(err, &e) },
     }
 }
 fn evict_all_kinds() -> Result<(), SiftError> {

@@ -97,12 +97,10 @@ pub extern "C" fn sift_mem_maint_kb() -> i32 {
     }
 }
 pub extern "C" fn sift_mem_raw_bytes(cls: i32) -> usize {
-    unsafe {
-        match cls {
-            SIFT_BUDGET_HASH_MEM => sift_r3_host_hash_mem_limit(),
-            SIFT_BUDGET_MAINT_MEM => (sift_mem_maint_kb() as usize) * 1024,
-            _ => (sift_r3_host_guc_work_mem() as usize) * 1024,
-        }
+    match cls {
+        SIFT_BUDGET_HASH_MEM => sift_r3_host_hash_mem_limit(),
+        SIFT_BUDGET_MAINT_MEM => (sift_mem_maint_kb() as usize) * 1024,
+        _ => (sift_r3_host_guc_work_mem() as usize) * 1024,
     }
 }
 #[unsafe(no_mangle)]

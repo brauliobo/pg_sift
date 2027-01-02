@@ -3,7 +3,7 @@ use crate::abi::consts::{
 };
 use crate::crt::test::{
     CtResult, TestMaintenance, ct_err, ct_err_code, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_text, res_row,
-    test_guc_i32, text_datum,
+    test_guc_i32, test_maint_op, text_datum,
 };
 use crate::maint::runtime::{enqueue, sift_maint_table};
 use crate::maint::table::Table;
@@ -37,8 +37,7 @@ sift_pg_base::pg_backend_local! {
     static HELD_WORKERS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
 }
 fn my_db_id() -> CtResult<u32> {
-    let a = unsafe { pg_leaf!(TestMaintenance; n0: 6).try_run()? };
-    Ok(a.n1)
+    Ok(test_maint_op(6, 0, 0, 0, 0, false)?.n1)
 }
 #[inline]
 fn maint_part_parallel(kind: i32, part_id: u64) -> bool {
@@ -104,31 +103,29 @@ pub extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
     }
 }
 pub(crate) fn run_pg_worker_main(main_arg: u64) -> CtResult<()> {
-    unsafe { pg_leaf!(TestMaintenance; n1: 3, n0: 9, u0: main_arg).try_call() }
+    test_maint_op(9, 3, 0, 0, main_arg, false).map(drop)
 }
 pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
     match id {
         23 => {
-            unsafe { pg_leaf!(TestMaintenance; n0: 0, i1: fc_i64(fc, 1)?, i0: i64::from(fc_i32(fc, 0)?)).try_call()? };
+            test_maint_op(0, 0, i64::from(fc_i32(fc, 0)?), fc_i64(fc, 1)?, 0, false)?;
             Ok(Some(0))
         }
         24 => {
-            let a = unsafe {
-                pg_leaf!(TestMaintenance; n0: 1, i1: fc_i64(fc, 1)?, i0: i64::from(fc_i32(fc, 0)?)).try_run()?
-            };
+            let a = test_maint_op(1, 0, i64::from(fc_i32(fc, 0)?), fc_i64(fc, 1)?, 0, false)?;
             Ok(Some(u64::from(a.b0)))
         }
         25 => {
             let usecs = fc_i64(fc, 0)?;
             let scans = fc_i64(fc, 1)?;
             for _ in 0..scans {
-                unsafe { pg_leaf!(TestMaintenance; n0: 2, i0: usecs).try_call()? };
+                test_maint_op(2, 0, usecs, 0, 0, false)?;
             }
-            let sa = unsafe { pg_leaf!(TestMaintenance; n0: 3).try_run()? };
+            let sa = test_maint_op(3, 0, 0, 0, 0, false)?;
             text_datum(&format!("{} {}", sa.u0, sa.u1)).map(Some)
         }
         26 => {
-            unsafe { pg_leaf!(TestMaintenance; n0: 5).try_call()? };
+            test_maint_op(5, 0, 0, 0, 0, false)?;
             Ok(Some(0))
         }
         27 => {
@@ -137,14 +134,8 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let mn = MODE_NAMES.get(s.mode as usize).copied().unwrap_or("FULL");
             text_datum(&format!("{mn} active={} delay={}", s.active_oltp, s.delay_ms)).map(Some)
         }
-        28 => {
-            let a = unsafe { pg_leaf!(TestMaintenance; n0: 6).try_run()? };
-            Ok(Some(a.i0 as u64))
-        }
-        29 => {
-            let a = unsafe { pg_leaf!(TestMaintenance; n0: 6).try_run()? };
-            Ok(Some(a.i1 as u64))
-        }
+        28 => Ok(Some(test_maint_op(6, 0, 0, 0, 0, false)?.i0 as u64)),
+        29 => Ok(Some(test_maint_op(6, 0, 0, 0, 0, false)?.i1 as u64)),
         30 => {
             let kind = kind_arg(fc, 1)?;
             enqueue_named(&CMaintReq { wake_backoff: kind == SIFT_MK_DERIVED_REFRESH, ..request(fc, kind)? })
@@ -212,31 +203,34 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let bytes = (fc_i32(fc, 3)? as u64) << 20;
             let indiv = fc_bool(fc, 4)?;
             let twice = fc_bool(fc, 5)?;
-            let mut a = unsafe { pg_leaf!(TestMaintenance; n1: 4, n0: 9).try_run()? };
-            let wal_orig = a.u0;
-            a.n1 = 5;
-            a.b0 = false;
-            a.u0 = wal_add;
-            unsafe { a.try_call()? };
-            a.n1 = 6;
-            a.u0 = written;
-            unsafe { a.try_call()? };
-            a.n1 = 7;
-            a.u0 = budget;
-            a.u1 = bytes;
-            a.b1 = indiv;
-            unsafe { a.try_call()? };
-            let mut allowed = a.b0;
-            if allowed && twice {
-                unsafe { a.try_call()? };
-                allowed = a.b0;
-            }
-            a.n1 = 5;
-            a.b0 = true;
-            a.u0 = wal_orig;
-            unsafe { a.try_call()? };
-            a.n1 = 8;
-            unsafe { a.try_call()? };
+            let allowed = unsafe {
+                let mut a = pg_leaf!(TestMaintenance; n1: 4, n0: 9).try_run()?;
+                let wal_orig = a.u0;
+                a.n1 = 5;
+                a.b0 = false;
+                a.u0 = wal_add;
+                a.try_call()?;
+                a.n1 = 6;
+                a.u0 = written;
+                a.try_call()?;
+                a.n1 = 7;
+                a.u0 = budget;
+                a.u1 = bytes;
+                a.b1 = indiv;
+                a.try_call()?;
+                let mut allowed = a.b0;
+                if allowed && twice {
+                    a.try_call()?;
+                    allowed = a.b0;
+                }
+                a.n1 = 5;
+                a.b0 = true;
+                a.u0 = wal_orig;
+                a.try_call()?;
+                a.n1 = 8;
+                a.try_call()?;
+                allowed
+            };
             Ok(Some(u64::from(allowed)))
         }
         38 => {
@@ -247,22 +241,25 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             cl[16..20].copy_from_slice(&fc_i32(fc, 1)?.to_ne_bytes());
             cl[20..24].copy_from_slice(&SIFT_TIER_P1.to_ne_bytes());
             let seed = fc_i32(fc, 2)? as u64;
-            let mut a = unsafe { pg_leaf!(TestMaintenance; n1: 4, n0: 9).try_run()? };
-            let wal_at = a.u0;
-            a.n1 = 5;
-            a.b0 = false;
-            a.u0 = seed;
-            unsafe { a.try_call()? };
-            a.n1 = 11;
-            a.p0 = cl.as_mut_ptr().cast();
-            let res = unsafe { a.try_call() };
-            let mut ea = pg_leaf!(TestMaintenance; n1: 8, n0: 9);
-            let r1 = unsafe { ea.try_call() };
-            ea.n1 = 5;
-            ea.b0 = false;
-            ea.u0 = seed.wrapping_neg();
-            let r2 = unsafe { ea.try_call() };
-            res.and(r1).and(r2)?;
+            let (wal_at, a) = unsafe {
+                let mut a = pg_leaf!(TestMaintenance; n1: 4, n0: 9).try_run()?;
+                let wal_at = a.u0;
+                a.n1 = 5;
+                a.b0 = false;
+                a.u0 = seed;
+                a.try_call()?;
+                a.n1 = 11;
+                a.p0 = cl.as_mut_ptr().cast();
+                let res = a.try_call();
+                let mut ea = pg_leaf!(TestMaintenance; n1: 8, n0: 9);
+                let r1 = ea.try_call();
+                ea.n1 = 5;
+                ea.b0 = false;
+                ea.u0 = seed.wrapping_neg();
+                let r2 = ea.try_call();
+                res.and(r1).and(r2)?;
+                (wal_at, a)
+            };
             let step = a.i0;
             let vals = [
                 u64::from(step == i64::from(SIFT_MSTEP_MORE)),
@@ -277,25 +274,28 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let wr = (fc_i32(fc, 1)? as u64) << 10;
             let lim = fc_i32(fc, 2)?;
             let lock_rel = fc_oid(fc, 3)?;
-            let mut a = unsafe { pg_leaf!(TestMaintenance; n1: 4, n0: 9).try_run()? };
-            let wal_at = a.u0;
-            let mut lock_wal = false;
-            if lock_rel != 0 {
-                a.n1 = 9;
-                a.n2 = lock_rel;
-                unsafe { a.try_call()? };
-                lock_wal = a.u0 > wal_at;
-            }
-            a.n1 = 6;
-            a.u0 = wr;
-            unsafe { a.try_call()? };
-            a.n1 = 10;
-            a.i0 = i64::from(tier);
-            a.i1 = i64::from(lim);
-            unsafe { a.try_call()? };
-            let spent = a.b0;
-            a.n1 = 8;
-            unsafe { a.try_call()? };
+            let (lock_wal, spent) = unsafe {
+                let mut a = pg_leaf!(TestMaintenance; n1: 4, n0: 9).try_run()?;
+                let wal_at = a.u0;
+                let mut lock_wal = false;
+                if lock_rel != 0 {
+                    a.n1 = 9;
+                    a.n2 = lock_rel;
+                    a.try_call()?;
+                    lock_wal = a.u0 > wal_at;
+                }
+                a.n1 = 6;
+                a.u0 = wr;
+                a.try_call()?;
+                a.n1 = 10;
+                a.i0 = i64::from(tier);
+                a.i1 = i64::from(lim);
+                a.try_call()?;
+                let spent = a.b0;
+                a.n1 = 8;
+                a.try_call()?;
+                (lock_wal, spent)
+            };
             if lock_rel != 0 && !lock_wal {
                 return Err(ct_err("test maintenance lock generated no WAL"));
             }
@@ -310,10 +310,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             }
             res_row(fc, &v, &[false; 3]).map(Some)
         }
-        41 => {
-            let a = unsafe { pg_leaf!(TestMaintenance; n1: 12, n0: 9, i0: i64::from(fc_i32(fc, 0)?)).try_run()? };
-            Ok(Some(a.i0 as u64))
-        }
+        41 => Ok(Some(test_maint_op(9, 12, i64::from(fc_i32(fc, 0)?), 0, 0, false)?.i0 as u64)),
         42 => {
             let n = fc_i32(fc, 0)?.max(0) as usize;
             let (table, db) = (queue()?, my_db_id()?);
@@ -335,7 +332,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             Ok(Some(count))
         }
         43 => {
-            let a = unsafe { pg_leaf!(TestMaintenance; n1: 12, n0: 9, i0: 0).try_run()? };
+            let a = test_maint_op(9, 12, 0, 0, 0, false)?;
             res_row(fc, &[a.i1 as u64, a.i2 as u64], &[false; 2]).map(Some)
         }
         44 => {
@@ -369,7 +366,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let mut chunk = 1u64 << 20;
             while chunk != 0 {
                 loop {
-                    let a = unsafe { pg_leaf!(TestMaintenance; n1: 1, n0: 9, u0: chunk).try_run()? };
+                    let a = test_maint_op(9, 1, 0, 0, chunk, false)?;
                     if a.p0.is_null() {
                         break;
                     }
@@ -380,7 +377,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             Ok(Some(bytes))
         }
         48 => {
-            let a = unsafe { pg_leaf!(TestMaintenance; n1: 2, n0: 9, b0: fc_bool(fc, 0)?).try_run()? };
+            let a = test_maint_op(9, 2, 0, 0, 0, fc_bool(fc, 0)?)?;
             if !a.b1 {
                 return Err(ct_err("the test could not start a PostgreSQL background worker"));
             }

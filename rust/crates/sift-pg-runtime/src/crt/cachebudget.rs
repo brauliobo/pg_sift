@@ -35,6 +35,25 @@ impl CtxPtr {
     pub(crate) fn as_ptr(self) -> *mut HostMemCtx {
         self.0.as_ptr()
     }
+    /// Bytes allocated in this context (optionally including descendants).
+    pub(crate) fn allocated(self, recurse: bool) -> usize {
+        // SAFETY: tracked `CtxPtr` points to a live PostgreSQL `MemoryContext`.
+        unsafe { sift_r3_host_mcxt_allocated(self.as_ptr(), recurse) }
+    }
+    fn parent(self) -> Option<CtxPtr> {
+        // SAFETY: tracked `CtxPtr` points to a live PostgreSQL `MemoryContext`.
+        context_parent(unsafe { self.as_ref() }).map(CtxPtr::from_ref)
+    }
+    fn child_refs<'a>(self) -> impl Iterator<Item = &'a HostMemCtx> {
+        // SAFETY: tracked `CtxPtr` points to a live PostgreSQL `MemoryContext`.
+        children(unsafe { self.as_ref() })
+    }
+    fn register_reset(self, cb: &mut CMemContextCallback) {
+        // SAFETY: `self` is live and `cb` is pinned for the lifetime of its slot.
+        unsafe {
+            crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(self.as_ptr(), core::ptr::from_mut(cb).cast())
+        };
+    }
     /// # Safety
     /// The PostgreSQL memory context is still live for `'a`.
     pub(crate) unsafe fn as_ref<'a>(self) -> &'a HostMemCtx {
@@ -103,11 +122,14 @@ impl ContainerSlot {
         if let Some(self_cx) = self.cx
             && self.last_head == Some(key)
         {
-            let next = (context_parent(cx).map(CtxPtr::from_ref) == Some(self_cx))
+            self.last_head = (context_parent(cx).map(CtxPtr::from_ref) == Some(self_cx))
                 .then(|| next_child(cx).map(CtxPtr::from_ref))
                 .flatten();
-            self.last_head = next;
         }
+    }
+    fn forget_head_ptr(&mut self, cx: CtxPtr) {
+        // SAFETY: `cx` is the live tracked child context being detached.
+        self.forget_head(unsafe { cx.as_ref() });
     }
     /// Whether the children of this context must be marked now. True once.
     fn starts_scan(&mut self) -> bool {
@@ -199,6 +221,14 @@ impl CacheState {
             unseen_commits: 0,
             track_header: 0,
         }
+    }
+    pub(crate) fn in_budget_ptr(&self, cx: Option<CtxPtr>) -> bool {
+        // SAFETY: tracked `CtxPtr` is live while checked for budget membership.
+        self.in_budget(cx.map(|p| unsafe { p.as_ref() }))
+    }
+    fn is_under_deleting_ptr(&self, cx: Option<CtxPtr>) -> bool {
+        // SAFETY: tracked `CtxPtr` is live while checked against `deleting_cx`.
+        self.is_under_deleting(cx.map(|p| unsafe { p.as_ref() }))
     }
     pub(crate) fn container(&self, c: ContainerRef) -> &ContainerSlot {
         // SAFETY: `c` is a live inline or slab container owned by this `CacheState`.
@@ -366,7 +396,7 @@ pub(crate) fn detach_tracked_entry(s: &mut CacheState, te: EntryRef) {
     let (owner, cx, accounted) = (entry.owner, entry.cx, entry.accounted);
     if let (Some(owner), Some(cx)) = (owner, cx) {
         // SAFETY: `cx` is a live memory context being detached.
-        s.container_mut(owner).forget_head(unsafe { cx.as_ref() });
+        s.container_mut(owner).forget_head_ptr(cx);
     }
     s.tracked_bytes = s.tracked_bytes.saturating_sub(accounted);
     s.active_entries.remove(&te);
@@ -385,7 +415,7 @@ pub(crate) fn resync_entry(s: &mut CacheState, te: EntryRef) -> usize {
         return 0;
     };
     // SAFETY: `cx` is a live tracked context.
-    let cur = unsafe { sift_r3_host_mcxt_allocated(cx.as_ptr(), true) };
+    let cur = cx.allocated(true);
     let gained = cur.saturating_sub(before);
     s.apply_delta(before, cur);
     s.entry_mut(te).accounted = cur;
@@ -411,7 +441,7 @@ unsafe extern "C" fn entry_reset_cb(arg: *mut c_void) {
             let slot = s.container_mut(own);
             if let Some(cx) = cx {
                 // SAFETY: `cx` is the context whose reset callback is running.
-                slot.forget_head(unsafe { cx.as_ref() });
+                slot.forget_head_ptr(cx);
             }
             slot.cx
         });
@@ -420,7 +450,7 @@ unsafe extern "C" fn entry_reset_cb(arg: *mut c_void) {
         s.active_entries.remove(&te);
         s.entry_mut(te).accounted = 0;
         // SAFETY: `cx` is the context whose reset callback is running.
-        if s.is_under_deleting(cx.map(|c| unsafe { c.as_ref() })) {
+        if s.is_under_deleting_ptr(cx) {
             should_release = true;
         } else {
             let entry = s.entry_mut(te);
@@ -457,10 +487,10 @@ unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
                 && let Some(cx) = cx
             {
                 // SAFETY: `cx` is the context whose reset callback is running.
-                s.inline_containers[0].forget_head(unsafe { cx.as_ref() });
+                s.inline_containers[0].forget_head_ptr(cx);
             }
             // SAFETY: `cx` is the context whose reset callback is running.
-            if s.is_under_deleting(cx.map(|p| unsafe { p.as_ref() })) {
+            if s.is_under_deleting_ptr(cx) {
                 if cx == s.cache_root {
                     s.cache_root = None;
                 }
@@ -469,7 +499,7 @@ unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
                 return;
             }
             // SAFETY: `cx` is live during its reset callback.
-            let parent_cx = cx.and_then(|p| unsafe { context_parent(p.as_ref()) }.map(CtxPtr::from_ref));
+            let parent_cx = cx.and_then(CtxPtr::parent);
             let slot = s.container_mut(c);
             slot.reset_cx = cx;
             slot.parent_cx = parent_cx;
@@ -492,7 +522,7 @@ fn children(cx: &HostMemCtx) -> impl Iterator<Item = &HostMemCtx> {
 fn mark_children(s: &mut CacheState, parent: CtxPtr) {
     sift_r3_host_phase_visit(PhaseVisit::CacheMarkChildren as i32);
     // SAFETY: `parent` is a live context whose child list we walk.
-    for child in unsafe { children(parent.as_ref()) }.map(CtxPtr::from_ref) {
+    for child in parent.child_refs().map(CtxPtr::from_ref) {
         if let Some(c) = s.container_lookup(child) {
             let slot = s.container_mut(c);
             if slot.parent_cx == Some(parent) {
@@ -534,10 +564,10 @@ fn resolve_container_reset(s: &mut CacheState, c: ContainerRef) {
     slot.cx = Some(cx);
     slot.parent_cx = None;
     // SAFETY: `cx` is live again after reset.
-    let last_self = unsafe { sift_r3_host_mcxt_allocated(cx.as_ptr(), false) };
+    let last_self = cx.allocated(false);
     slot.last_self = last_self;
     // SAFETY: `slot.cb` is pinned in place for the lifetime of the slot.
-    unsafe { crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(cx.as_ptr(), (&raw mut slot.cb).cast()) };
+    cx.register_reset(&mut slot.cb);
     s.tracked_bytes += last_self;
 }
 
@@ -656,9 +686,7 @@ pub(crate) fn register_container(cx: &HostMemCtx) -> Result<ContainerRef, SiftEr
         }
     };
     CACHE.with_data(|s| {
-        // SAFETY: `cx` is a live memory context.
-        let (self_b, head) =
-            unsafe { (sift_r3_host_mcxt_allocated(cx_ptr.as_ptr(), false), first_child(cx).map(CtxPtr::from_ref)) };
+        let (self_b, head) = (cx_ptr.allocated(false), first_child(cx).map(CtxPtr::from_ref));
         let slot = s.container_mut(slot_ref);
         slot.cx = Some(cx_ptr);
         slot.last_self = self_b;
@@ -668,10 +696,7 @@ pub(crate) fn register_container(cx: &HostMemCtx) -> Result<ContainerRef, SiftEr
             arg: slot_ref.0.as_ptr().cast(),
             next: core::ptr::null_mut(),
         };
-        // SAFETY: `slot.cb` is pinned for the lifetime of the slot.
-        unsafe {
-            crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(cx_ptr.as_ptr(), (&raw mut slot.cb).cast())
-        };
+        cx_ptr.register_reset(&mut slot.cb);
         s.container_by_cx.insert(cx_ptr, slot_ref);
         s.all_containers.push(slot_ref);
         s.tracked_bytes += self_b;
@@ -728,7 +753,7 @@ pub(crate) fn track_entry(cx: &HostMemCtx, owner: ContainerRef) -> Result<usize,
     };
     let sz = CACHE.with_data(|s| {
         // SAFETY: `cx` is live.
-        let sz = unsafe { sift_r3_host_mcxt_allocated(cx_ptr.as_ptr(), true) };
+        let sz = cx_ptr.allocated(true);
         let entry = s.entry_mut(te);
         entry.owner = Some(owner);
         entry.accounted = sz;
@@ -760,7 +785,7 @@ fn sync_child_entry(c: ContainerRef, ch: &HostMemCtx, exact_sum: bool) -> Result
         s.entry_mut(te).owner = Some(c);
         let v = if exact_sum {
             // SAFETY: `ch` is a live child context.
-            let a = unsafe { sift_r3_host_mcxt_allocated(ch_ptr.as_ptr(), true) };
+            let a = ch_ptr.allocated(true);
             s.entry_mut(te).accounted = a;
             a
         } else {
@@ -786,7 +811,7 @@ pub(crate) fn cache_sync_container(c: ContainerRef) -> Result<usize, SiftError> 
             return;
         };
         // SAFETY: `cx` is a live container context.
-        let self_b = unsafe { sift_r3_host_mcxt_allocated(cx.as_ptr(), false) };
+        let self_b = cx.allocated(false);
         if self_b != last_self {
             if self_b > last_self {
                 gained += self_b - last_self;
@@ -796,11 +821,11 @@ pub(crate) fn cache_sync_container(c: ContainerRef) -> Result<usize, SiftError> 
         }
         if let Some(lh) = last_head
             // SAFETY: `lh` was a child of `cx`; check whether it still is.
-            && unsafe { context_parent(lh.as_ref()) }.map(CtxPtr::from_ref) != Some(cx)
+            && lh.parent() != Some(cx)
         {
             if let Some(moved) = s.find_tracked_entry(lh) {
                 // SAFETY: `moved.cx` is a live tracked context.
-                let still_in = s.entry(moved).cx.is_some_and(|mcx| s.in_budget(Some(unsafe { mcx.as_ref() })));
+                let still_in = s.entry(moved).cx.is_some_and(|mcx| s.in_budget_ptr(Some(mcx)));
                 if !still_in {
                     detach_tracked_entry(s, moved);
                 }
@@ -808,8 +833,7 @@ pub(crate) fn cache_sync_container(c: ContainerRef) -> Result<usize, SiftError> 
             s.container_mut(c).last_head = None;
             last_head = None;
         }
-        // SAFETY: `cx` is live; walk newly added children up to `last_head`.
-        new_children.extend(unsafe { children(cx.as_ref()) }.take_while(|&ch| Some(CtxPtr::from_ref(ch)) != last_head));
+        new_children.extend(cx.child_refs().take_while(|&ch| Some(CtxPtr::from_ref(ch)) != last_head));
     });
     let head_after = new_children.first().copied().map(CtxPtr::from_ref);
     for ch in new_children {
@@ -858,7 +882,7 @@ pub(crate) fn cache_reconcile() -> Result<(), SiftError> {
         for te in entries {
             let cx = s.entry(te).cx;
             // SAFETY: active entries point to live contexts.
-            if cx.is_none_or(|p| !s.in_budget(Some(unsafe { p.as_ref() }))) {
+            if !s.in_budget_ptr(cx) {
                 detach_tracked_entry(s, te);
             }
         }
@@ -872,20 +896,16 @@ pub(crate) fn cache_reconcile() -> Result<(), SiftError> {
             let Some(cx) = cx else {
                 continue;
             };
-            // SAFETY: `cx` is a live container context.
-            if Some(cx) != s.cache_root && !s.in_budget(Some(unsafe { cx.as_ref() })) {
+            if Some(cx) != s.cache_root && !s.in_budget_ptr(Some(cx)) {
                 s.tracked_bytes = s.tracked_bytes.saturating_sub(last_self);
                 if release_container_slot(s, c) {
                     free_list.push(c);
                 }
                 continue;
             }
-            // SAFETY: `cx` is live; collect its current children and self bytes.
-            let (self_b, head, kids) = unsafe {
-                let self_b = sift_r3_host_mcxt_allocated(cx.as_ptr(), false);
-                let kids: Vec<_> = children(cx.as_ref()).collect();
-                (self_b, kids.first().copied().map(CtxPtr::from_ref), kids)
-            };
+            let self_b = cx.allocated(false);
+            let kids: Vec<_> = cx.child_refs().collect();
+            let head = kids.first().copied().map(CtxPtr::from_ref);
             let slot = s.container_mut(c);
             slot.last_self = self_b;
             slot.last_head = head;

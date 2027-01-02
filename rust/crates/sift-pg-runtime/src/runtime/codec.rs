@@ -191,12 +191,14 @@ pub(crate) fn in_worker_arena(
 #[inline]
 fn alloc_in_cx_or_raise(cx: &HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
-    let p = unsafe { sift_host_alloc(cx.as_ptr().cast(), ptr::null_mut(), bytes, 0, zero, &mut eb) };
-    if p.is_null() {
-        let st = SiftStatus::from_u32(eb.status);
-        unsafe { sift_util_raise(ptr::null_mut(), if st.is_ok() { SiftStatus::ErrOom } else { st }, &eb) };
+    unsafe {
+        let p = sift_host_alloc(cx.as_ptr().cast(), ptr::null_mut(), bytes, 0, zero, &mut eb);
+        if p.is_null() {
+            let st = SiftStatus::from_u32(eb.status);
+            sift_util_raise(ptr::null_mut(), if st.is_ok() { SiftStatus::ErrOom } else { st }, &eb);
+        }
+        p
     }
-    p
 }
 unsafe extern "C" fn cc_mcxt_reset_cb(arg: *mut c_void) {
     if let Some(cc) = unsafe { arg.cast::<CSiftCc>().as_mut() } {
@@ -293,11 +295,16 @@ fn cc_open_common(
         c.cast()
     }
 }
+#[inline]
+fn cc_ref(c: Option<&SiftCc>) -> Option<&CSiftCc> {
+    // SAFETY: `SiftCc` is the opaque ABI handle for `CSiftCc`.
+    c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() })
+}
 pub fn sift_cc_rs_handle(c: Option<&SiftCc>) -> Option<&RsCcHandle> {
-    unsafe { (&*c?.as_ptr().cast::<CSiftCc>()).rs.as_deref() }
+    cc_ref(c)?.rs.as_deref()
 }
 pub unsafe extern "C" fn sift_cc_open(mcxt: *mut HostMemCtx, blob: *const u8, len: usize, verify: bool) -> *mut c_void {
-    cc_open_common(unsafe { mcxt.as_ref() }, unsafe { sift_pg_base::guard::some_slice(blob, len) }, verify, None)
+    unsafe { cc_open_common(mcxt.as_ref(), sift_pg_base::guard::some_slice(blob, len), verify, None) }
 }
 pub unsafe extern "C" fn sift_cc_open_rows(
     mcxt: *mut HostMemCtx,
@@ -306,7 +313,7 @@ pub unsafe extern "C" fn sift_cc_open_rows(
     verify: bool,
     nrows: u32,
 ) -> *mut c_void {
-    cc_open_common(unsafe { mcxt.as_ref() }, unsafe { sift_pg_base::guard::some_slice(blob, len) }, verify, Some(nrows))
+    unsafe { cc_open_common(mcxt.as_ref(), sift_pg_base::guard::some_slice(blob, len), verify, Some(nrows)) }
 }
 pub unsafe extern "C" fn sift_cc_close(c: *mut SiftCc) {
     if c.is_null() {
@@ -322,22 +329,22 @@ pub unsafe extern "C" fn sift_cc_close(c: *mut SiftCc) {
     }
 }
 pub extern "C" fn sift_cc_kind(c: Option<&SiftCc>) -> i32 {
-    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.kind() as i32)
+    property(cc_ref(c), |h| h.chunk.kind() as i32)
 }
 pub extern "C" fn sift_cc_nrows(c: Option<&SiftCc>) -> u32 {
-    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.nrows())
+    property(cc_ref(c), |h| h.chunk.nrows())
 }
 pub extern "C" fn sift_cc_min(c: Option<&SiftCc>) -> i64 {
-    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.min())
+    property(cc_ref(c), |h| h.chunk.min())
 }
 pub extern "C" fn sift_cc_max(c: Option<&SiftCc>) -> i64 {
-    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.max())
+    property(cc_ref(c), |h| h.chunk.max())
 }
 pub extern "C" fn sift_cc_tag(c: Option<&SiftCc>) -> u8 {
-    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.tag() as u8)
+    property(cc_ref(c), |h| h.chunk.tag() as u8)
 }
 pub extern "C" fn sift_cc_order(c: Option<&SiftCc>) -> c_int {
-    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.order().as_i32())
+    property(cc_ref(c), |h| h.chunk.order().as_i32())
 }
 pub unsafe extern "C" fn sift_cc_encode(
     out: *mut StringInfoData,
@@ -403,7 +410,7 @@ pub unsafe extern "C" fn sift_cc_decode_sel(c: *const SiftCc, idx: *const u32, m
     ));
 }
 pub extern "C" fn sift_cc_get(c: Option<&SiftCc>, row: u32) -> i64 {
-    on_chunk(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.get(row))
+    on_chunk(cc_ref(c), |h| h.chunk.get(row))
 }
 pub unsafe extern "C" fn sift_cc_decode_off32(c: *const SiftCc, dst: *mut u32) -> bool {
     cc_on_chunk!(c, |h| h.decode_off32(output(sift_pg_base::view::counted_mut(dst.cast(), h.rows()))))

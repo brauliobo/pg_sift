@@ -48,14 +48,14 @@
 9	fn	max_extents
 2	fn	may_feed
 7	fn	mops_open_or_raise
-3	fn	open_index_lock
+5	fn	open_relation
 5	fn	open_table
 3	fn	pace_wal_only
 2	fn	part_shard_hash
 3	fn	pieces
 2	fn	prog_subxact_cb
 4	fn	put
-4	fn	raise_sift_err
+5	fn	raise_sift_err
 2	fn	rel_locator
 8	fn	sift_cat_delete
 8	fn	sift_cat_insert
@@ -72,9 +72,6 @@
 5	fn	sift_cc_decode_u32_a
 6	fn	sift_cc_filter
 6	fn	sift_cc_filter_member_a
-2	fn	sift_cc_max
-2	fn	sift_cc_min
-2	fn	sift_cc_tag
 8	fn	sift_change_owner
 6	fn	sift_create_index
 6	fn	sift_create_trigger
@@ -85,7 +82,6 @@
 7	fn	sift_depend
 13	fn	sift_depend_expr
 1	fn	sift_dsm_why
-8	fn	sift_extend_zeroed_to_bas
 4	fn	sift_f2_pace_advance_wal
 5	fn	sift_index_set_state
 6	fn	sift_maint_assign_naptime

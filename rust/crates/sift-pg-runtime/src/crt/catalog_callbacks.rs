@@ -123,14 +123,16 @@ fn emit_relopt_notice(ns: &str, build: impl FnOnce(&str) -> (String, String)) {
     }
 }
 pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *const c_char) {
-    let os = unsafe { sift_pg_base::cstr::cstr_lossy(old) };
-    emit_relopt_notice(&os, |os| {
-        let ns = unsafe { sift_pg_base::cstr::cstr_lossy(new_nm) };
-        (
-            format!("reloption \"{os}\" is the older name of \"{ns}\""),
-            format!("Use \"{ns}\"; the older name keeps working."),
-        )
-    });
+    unsafe {
+        let os = sift_pg_base::cstr::cstr_lossy(old);
+        emit_relopt_notice(&os, |os| {
+            let ns = sift_pg_base::cstr::cstr_lossy(new_nm);
+            (
+                format!("reloption \"{os}\" is the older name of \"{ns}\""),
+                format!("Use \"{ns}\"; the older name keeps working."),
+            )
+        });
+    }
 }
 pub unsafe extern "C" fn sift_relopt_removed_notice(name: *const c_char) {
     let ns = unsafe { sift_pg_base::cstr::cstr_lossy(name) };
@@ -304,10 +306,12 @@ macro_rules! cat_write {
 }
 /* ---- Restrict writers ---- */
 pub extern "C" fn sift_catalog_write_guard(what: *const c_char) {
-    if !unsafe { sift_catalog_write_ok() } {
-        let mut r = EntryVacuumError::default();
-        r.p0 = crate::ffi_ptr(what);
-        unsafe { pg_global::call(|err| r.call(err)) };
+    let mut r = EntryVacuumError::default();
+    r.p0 = crate::ffi_ptr(what);
+    unsafe {
+        if !sift_catalog_write_ok() {
+            pg_global::call(|err| r.call(err));
+        }
     }
 }
 pub unsafe extern "C" fn sift_cat_update(catalog: *mut c_void, tup: *mut c_void) {
@@ -445,8 +449,7 @@ pub extern "C" fn sift_change_owner(relid: u32, owner_id: u32) {
 pub(crate) fn sysconf_ram_bytes() -> u64 {
     const SC_PAGESIZE: c_int = 30;
     const SC_PHYS_PAGES: c_int = 85;
-    let pages = unsafe { sysconf(SC_PHYS_PAGES) };
-    let psize = unsafe { sysconf(SC_PAGESIZE) };
+    let (pages, psize) = unsafe { (sysconf(SC_PHYS_PAGES), sysconf(SC_PAGESIZE)) };
     if pages > 0 && psize > 0 { (pages as u64).saturating_mul(psize as u64) } else { 0 }
 }
 pub(crate) fn nan_probe_add(op: c_int, prev_sig: bool, next_sig: bool, want_bits: &mut u64) -> u64 {

@@ -29,21 +29,11 @@ pub(crate) fn sift_par_host_usable() -> bool {
             && pg_syms::ParallelWorkerNumber < 0
     }
 }
-#[inline]
-pub(crate) fn sift_par_host_max_parallel_workers() -> c_int {
-    unsafe { sift_pg_sys::pg::max_parallel_workers }
-}
-#[inline]
-pub(crate) fn sift_par_host_max_per_gather() -> c_int {
-    unsafe { sift_pg_sys::pg::max_parallel_workers_per_gather }
-}
-#[inline]
-pub(crate) fn sift_par_host_parallel_scan_on() -> bool {
-    unsafe { pg_syms::sift_parallel_scan }
-}
-#[inline]
-pub(crate) fn sift_par_host_my_procno() -> c_int {
-    unsafe { sift_pg_sys::pg::MyProcNumber }
+super::host_fns! { safe
+    pub(crate) fn sift_par_host_max_parallel_workers() -> c_int => sift_pg_sys::pg::max_parallel_workers;
+    pub(crate) fn sift_par_host_max_per_gather() -> c_int => sift_pg_sys::pg::max_parallel_workers_per_gather;
+    pub(crate) fn sift_par_host_parallel_scan_on() -> bool => pg_syms::sift_parallel_scan;
+    pub(crate) fn sift_par_host_my_procno() -> c_int => sift_pg_sys::pg::MyProcNumber;
 }
 /// The helper threads that the backends of the server lease from each other, or null when there is no room.
 pub(crate) fn sift_par_host_lease_get() -> *mut CParLease {

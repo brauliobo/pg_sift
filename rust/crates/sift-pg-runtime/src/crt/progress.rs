@@ -194,22 +194,22 @@ pub(crate) fn sift_progress_visit(
         return Ok((0, 0));
     }
     let my_db = sift_r3_host_my_db();
-    let epoch = unsafe { (*p).header.data.epoch };
-    let loss = unsafe { AtomicU64::from_ptr(&raw mut (*p).header.data.loss) };
-    for i in 0..PROGRESS_SLOTS {
-        sift_r3_host_phase_visit(PhaseVisit::ProgressSnapshot as i32);
-        let row = unsafe {
+    unsafe {
+        let epoch = (*p).header.data.epoch;
+        let loss = AtomicU64::from_ptr(&raw mut (*p).header.data.loss);
+        for i in 0..PROGRESS_SLOTS {
+            sift_r3_host_phase_visit(PhaseVisit::ProgressSnapshot as i32);
             let slot = &raw mut (*p).slots[i].data;
             let version = AtomicU64::from_ptr(&raw mut (*slot).version);
-            snapshot_slot(version, loss, epoch, || ((*slot).row.handle.generation != 0).then(|| (*slot).row))
-        };
-        if let Some(row) = row
-            && row.db == my_db
-        {
-            visit(&row)?;
+            let row = snapshot_slot(version, loss, epoch, || ((*slot).row.handle.generation != 0).then(|| (*slot).row));
+            if let Some(row) = row
+                && row.db == my_db
+            {
+                visit(&row)?;
+            }
         }
+        Ok((epoch, loss.load(Ordering::Relaxed)))
     }
-    Ok((epoch, loss.load(Ordering::Relaxed)))
 }
 pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
     unsafe {

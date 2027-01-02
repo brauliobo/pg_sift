@@ -8,7 +8,7 @@ use crate::crt::memtrack_telemetry::{
 };
 use crate::crt::test::{
     CtResult, TestMaintenance, TestMemory, TestRoot, ct_ereport, ct_err, fc_bool, fc_i32, fc_oid, fc_text, res_row,
-    sift_core_test_guc_var, srf_init, srf_per_query_mcxt, srf_put, text_datum,
+    sift_core_test_guc_var, srf_init, srf_per_query_mcxt, srf_put, test_maint_op, test_mem_op, text_datum,
 };
 use crate::f1::store::host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, try_raise_ereport};
 use core::ffi::{CStr, c_char, c_void};
@@ -83,7 +83,7 @@ pub(crate) fn log_marks_exit_cb() {
 }
 fn ensure_exit_hook() {
     if !EXIT_HOOK_REG.swap(true, Ordering::Relaxed) {
-        unsafe { pg_global::result(|| pg_leaf!(TestMemory; n1: 1, n0: 0).try_call()) };
+        unsafe { pg_global::result(|| test_mem_op(0, 1, 0, false).map(drop)) };
     }
 }
 fn walk_kinds_rs(cx: Option<&HostMemCtx>, k: &mut MemKinds) -> CtResult<()> {
@@ -124,13 +124,16 @@ pub(crate) fn serial_release_cb(cx: Option<&HostMemCtx>) {
     let _ = ct_ereport(PG_ELEVEL_LOG, 0, &msg, None, None);
 }
 fn serial_checkpoint(t: &CMemTracker, handoff: bool) -> CtResult<()> {
-    let parent_name = if t.parent.is_null() {
-        "none".to_owned()
-    } else {
-        unsafe { sift_pg_base::cstr::cstr_lossy((*t.parent).name) }.into_owned()
+    // SAFETY: `t.parent` (if non-null) and `t.root_cx` are live while `t` is tracked.
+    let (parent_name, root_cx) = unsafe {
+        let pname = if t.parent.is_null() {
+            "none".to_owned()
+        } else {
+            sift_pg_base::cstr::cstr_lossy((*t.parent).name).into_owned()
+        };
+        (pname, t.root_cx.as_ref())
     };
-    // SAFETY: `t.root_cx` is a live `MemoryContext` owned by `t`.
-    let (_, _, _, _, live, pcx) = mcxt_info(unsafe { t.root_cx.as_ref() }, true)?;
+    let (_, _, _, _, live, pcx) = mcxt_info(root_cx, true)?;
     let query = mcxt_info(pcx, true).map_or(0, |x| x.4);
     let msg = format!(
         "ADMIT {} {} {} owner=serial parent={parent_name} request={} grant={} class={} live={live} query={query}",
@@ -142,9 +145,8 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool) -> CtResult<()> {
         t.cls
     );
     let _ = ct_ereport(PG_ELEVEL_LOG, 0, &msg, None, None);
-    let mut wa = pg_leaf!(TestMaintenance; n1: 1, n0: 7);
-    wa.i0 = if handoff { SIFT_TEST_PHASE_AGG_HANDOFF } else { SIFT_TEST_PHASE_AGG_INPUT };
-    unsafe { wa.try_call() }
+    let phase = if handoff { SIFT_TEST_PHASE_AGG_HANDOFF } else { SIFT_TEST_PHASE_AGG_INPUT };
+    test_maint_op(7, 1, phase, 0, 0, false).map(drop)
 }
 fn note_tree_rs(name: Option<&CStr>, root_cx: Option<&HostMemCtx>, used: usize, budget: usize, census_only: bool) {
     let (kinds_on, trace_on) =
@@ -158,7 +160,7 @@ fn note_tree_rs(name: Option<&CStr>, root_cx: Option<&HostMemCtx>, used: usize, 
     sift_rs_memt_note(name, used as u64, budget as u64, kinds.as_ref(), kinds_on, trace_on, census_only);
 }
 pub fn sift_leak_test_init() {
-    unsafe { pg_global::result(|| pg_leaf!(TestMemory; n1: 0, n0: 0).try_call()) };
+    unsafe { pg_global::result(|| test_mem_op(0, 0, 0, false).map(drop)) };
 }
 pub fn sift_memtrack_begin(t: &CMemTracker) {
     unsafe {
@@ -242,24 +244,21 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
                 return Err(ct_err(&format!("unknown leak kind \"{kind}\"")));
             }
             drop(OpenRel::<HostRel>::open(relid, LockMode::ACCESS_SHARE)?);
-            unsafe { pg_leaf!(TestMemory; n2: relid, n1: cls as u32, n0: 2).try_call()? };
+            test_mem_op(2, cls as u32, relid, false)?;
             Ok(Some(0))
         }
         50 => {
-            let a = unsafe { pg_leaf!(TestMemory; n0: 3, b0: fc_bool(fc, 0)?).try_run()? };
+            let a = test_mem_op(3, 0, 0, fc_bool(fc, 0)?)?;
             if !a.b1 {
                 return Ok(None);
             }
             text_datum(&format!("arena={} inuse={} free={} mmap={}", a.u0, a.u1, a.u2, a.u3)).map(Some)
         }
         51 => {
-            unsafe { pg_leaf!(TestMemory; n0: 4).try_call()? };
+            test_mem_op(4, 0, 0, false)?;
             Ok(Some(0))
         }
-        52 | 53 => {
-            let a = unsafe { pg_leaf!(TestMemory; n0: 5, b0: id == 53).try_run()? };
-            Ok(Some(a.i0 as u64))
-        }
+        52 | 53 => Ok(Some(test_mem_op(5, 0, 0, id == 53)?.i0 as u64)),
         54 => {
             let relid = fc_oid(fc, 0)?;
             let n = fc_i32(fc, 1)?;

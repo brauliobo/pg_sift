@@ -336,11 +336,13 @@ fn partition_memory(
     let mut aligned = cache.with(Cell::get);
     if aligned.is_null() {
         let how = DsmOpen { any_size: true, ..Default::default() };
-        let raw = unsafe { open(c_str(name.as_ptr()), count * 128 + 128, init, how) }?;
-        aligned = raw.wrapping_byte_add(raw.cast::<u8>().align_offset(128)).cast();
-        cache.with(|c| c.set(aligned));
-        if register {
-            unsafe { sift_pg_tranche_register(c_int::from(aligned.cast::<u16>().read_unaligned()), name.as_ptr()) }
+        unsafe {
+            let raw = open(c_str(name.as_ptr()), count * 128 + 128, init, how)?;
+            aligned = raw.wrapping_byte_add(raw.cast::<u8>().align_offset(128)).cast();
+            cache.with(|c| c.set(aligned));
+            if register {
+                sift_pg_tranche_register(c_int::from(aligned.cast::<u16>().read_unaligned()), name.as_ptr());
+            }
         }
     }
     Ok(aligned)
