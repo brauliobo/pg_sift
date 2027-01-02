@@ -441,8 +441,7 @@ typedef struct SiftVisF2Guard
 	bool		remapped;		/* a column delta moved rows of the part off its range of addresses (sift_vis_f2_desc): the map of that range says nothing of them */
 } SiftVisF2Guard;
 #define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[170])
-#define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[7])
-#define sift_vis_f2_desc ((void (*)(SiftVisF2Guard *g, const SiftPartDesc *d)) sift_vtbl_f2_storage_manifest[6])
+#define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[6])
 #define sift_vis_f2_current ((bool (*)(SiftVisF2Guard *g)) sift_vtbl_f2_storage_manifest[5])
 typedef struct SiftParPartRef
 {
@@ -610,8 +609,6 @@ typedef struct SiftOwnerStats
 } SiftOwnerStats;
 extern SiftOwnerStats sift_owner_stats;
 typedef struct SiftManifestBatch SiftManifestBatch;
-#define sift_manifest_batch_begin ((SiftManifestBatch * (*)(Relation rel, const SiftPartitionEntry *before, uint64 version, uint32 key_sig)) sift_vtbl_f2_storage_manifest[36])
-#define sift_manifest_batch_end ((void (*)(SiftManifestBatch *batch)) sift_vtbl_f2_storage_manifest[37])
 typedef struct SiftManifestWalk
 {
 	Relation	rel;
@@ -655,7 +652,6 @@ typedef struct SiftSourcePage
 	uint32		n;
 	SiftPartDesc parts[SIFT_SOURCE_PAGE_PARTS];
 } SiftSourcePage;
-#define sift_source_next ((bool (*)(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *cursor, SiftSourcePage *page)) sift_vtbl_f2_storage_manifest[34])
 #ifdef SIFT_TESTING
 extern uint64 sift_test_manifest_partlist_reads;
 #endif

@@ -161,16 +161,14 @@ fn walk_open_part(
     part_gen: u64,
     part_id: u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (is_packed, packed_blk, ext) =
-            sift_f2r_pg_walk_open_part_try(run.w.rel(), run.open_cx, kind, d, header_blk, part_gen, part_id)?;
-        if is_packed {
-            run.packed.push(packed_blk);
-            return Ok(());
-        }
-        emit_extents(run.w, kind, part_gen, ext.as_deref().unwrap_or_default());
-        Ok(())
+    let (is_packed, packed_blk, ext) =
+        sift_f2r_pg_walk_open_part_try(run.w.rel(), run.open_cx, kind, d, header_blk, part_gen, part_id)?;
+    if is_packed {
+        run.packed.push(packed_blk);
+        return Ok(());
     }
+    emit_extents(run.w, kind, part_gen, ext.as_deref().unwrap_or_default());
+    Ok(())
 }
 const SIFT_BLK_PROJ_DIR: u32 = 12;
 const SIFT_BLK_PROJ: u32 = 13;
@@ -194,18 +192,16 @@ fn walk_delta(w: &mut CSiftF2BlockWalk<'_>, a: &SiftColDeltaAnchor, part_id: u32
     if a.delta_head_blkno == INVALID_BLOCK_NUMBER {
         return Ok(true);
     }
-    unsafe {
-        let (ext, bad) = sift_f2r_pg_walk_delta_try(w.rel(), a, part_id)?;
-        if bad {
-            if w.strict {
-                return Err(SiftError::corrupt_index(format!(
-                    "The column delta chain of partition {part_id} is not what its anchor says."
-                )));
-            }
-            return fail_walk(w, "a column delta chain is not what its anchor says");
+    let (ext, bad) = sift_f2r_pg_walk_delta_try(w.rel(), a, part_id)?;
+    if bad {
+        if w.strict {
+            return Err(SiftError::corrupt_index(format!(
+                "The column delta chain of partition {part_id} is not what its anchor says."
+            )));
         }
-        emit_extents(w, SIFT_BLK_DELTA, 0, ext.as_deref().unwrap_or_default());
+        return fail_walk(w, "a column delta chain is not what its anchor says");
     }
+    emit_extents(w, SIFT_BLK_DELTA, 0, ext.as_deref().unwrap_or_default());
     Ok(true)
 }
 fn walk_part(run: &mut WalkRun<'_, '_>, d: &SiftPartDesc, part_id: u32) -> Result<bool, SiftError> {

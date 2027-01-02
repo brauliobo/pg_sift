@@ -6,7 +6,6 @@ use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::HostRel;
-use sift_abi::handles::SiftManifestBatch;
 use sift_f2_manifest::batch::ManifestBatchState;
 use sift_f2_manifest::partdir::leaf_search;
 use sift_f2_manifest::partlist_stream::collect_partlist_blocks_with;
@@ -169,30 +168,28 @@ pub fn batch_committed(handle: Option<&ManifestBatchHandle>) -> bool {
     handle.is_some_and(|handle| handle.batch.committed.get())
 }
 
-/// # Safety
-/// `rel` stays open until the batch ends, and `before` points to an entry.
-pub unsafe extern "C" fn sift_manifest_batch_begin(
-    rel: *mut HostRel,
-    before: *const SiftPartitionEntry,
+pub fn sift_manifest_batch_begin<'a>(
+    rel: &'a HostRel,
+    before: &SiftPartitionEntry,
     version: u64,
     key_sig: u32,
-) -> *mut c_void {
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        // SAFETY: the caller promises it.
-        let batch = unsafe { ManifestBatch::begin(&*rel, &*before, version, key_sig) }?;
-        let handle: *mut c_void = Box::into_raw(Box::new(ManifestBatchHandle { batch, owned: ptr::null_mut() })).cast();
+) -> sift_pg_base::pg::borrow::PgRef<'a, ManifestBatchHandle> {
+    pg_call_res(Some(rel), || {
+        let rel_static: &'static HostRel = unsafe { &*ptr::from_ref(rel) };
+        let batch = ManifestBatch::begin(rel_static, before, version, key_sig)?;
+        let handle = Box::into_raw(Box::new(ManifestBatchHandle { batch, owned: ptr::null_mut() }));
         // SAFETY: the box is ours until the context has it, and stays where it is after that.
         unsafe {
-            (*handle.cast::<ManifestBatchHandle>()).owned = sift_pg_base::pg::pg_try_call(|| {
+            (*handle).owned = sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_base::pg::server::sift_rs_own(
                     sift_pg_base::pg::externs::CurrentMemoryContext,
-                    handle,
+                    handle.cast(),
                     drop_handle,
                 )
             })
-            .inspect_err(|_| drop_handle(handle))?;
+            .inspect_err(|_| drop_handle(handle.cast()))?;
         }
-        Ok(handle)
+        Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_non_null(core::ptr::NonNull::new_unchecked(handle)) })
     })
 }
 
@@ -216,10 +213,10 @@ pub fn sift_manifest_batch_publish(handle: &mut ManifestBatchHandle) -> bool {
 
 /// # Safety
 /// The handle belongs to a live batch and will never be used again.
-pub unsafe extern "C" fn sift_manifest_batch_end(batch: *mut SiftManifestBatch) {
+pub fn sift_manifest_batch_end(batch: sift_pg_base::pg::borrow::PgRef<'_, ManifestBatchHandle>) {
     // SAFETY: the caller promises it.
     unsafe {
-        let handle = &*batch.cast::<ManifestBatchHandle>();
+        let handle = &*batch.as_ptr();
         handle.batch.give_back();
         crate::manifest::core_f2::sift_rs_owned_drop(handle.owned.cast());
     }

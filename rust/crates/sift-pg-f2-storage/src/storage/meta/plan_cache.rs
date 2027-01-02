@@ -120,19 +120,26 @@ pub(crate) fn sift_rs_plan_cache_retire(
     *state_out = res.state.into();
     write_actions(res.actions, acts, more_out)
 }
-pub(crate) unsafe fn sift_rs_plan_cache_replace_card(
+fn apply_card_op(
+    state: &mut CPlanViewState,
+    acts: &mut [CPlanCtxAction],
+    more: &mut bool,
+    op: impl FnOnce(&mut PlanCardLifecycle) -> (SnapViewState, Vec<CtxAction>),
+) -> usize {
+    let (st, actions) = PLAN_LIFECYCLE.with(|cell| op(&mut cell.borrow_mut()));
+    *state = st.into();
+    write_actions(actions, acts, more)
+}
+pub(crate) fn sift_rs_plan_cache_replace_card(
     snap_id: u64,
     new_card_cx: Option<McxtRef<'_>>,
     state_out: &mut CPlanViewState,
     acts: &mut [CPlanCtxAction],
     more_out: &mut bool,
 ) -> usize {
-    let (st, actions) =
-        PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().replace_card(SnapId(snap_id), new_card_cx.map(ctx_id)));
-    *state_out = st.into();
-    write_actions(actions, acts, more_out)
+    apply_card_op(state_out, acts, more_out, |lc| lc.replace_card(SnapId(snap_id), new_card_cx.map(ctx_id)))
 }
-pub(crate) unsafe fn sift_rs_plan_cache_share_card(
+pub(crate) fn sift_rs_plan_cache_share_card(
     from_snap_id: u64,
     to_snap_id: u64,
     shared_parent: Option<McxtRef<'_>>,
@@ -144,10 +151,7 @@ pub(crate) unsafe fn sift_rs_plan_cache_share_card(
         *more_out = false;
         return 0;
     };
-    let (st, actions) =
-        PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().share_card(SnapId(from_snap_id), SnapId(to_snap_id), parent_id));
-    *to_state_out = st.into();
-    write_actions(actions, acts, more_out)
+    apply_card_op(to_state_out, acts, more_out, |lc| lc.share_card(SnapId(from_snap_id), SnapId(to_snap_id), parent_id))
 }
 pub(crate) fn sift_rs_plan_cache_on_context_deleted(
     snap_id: u64,

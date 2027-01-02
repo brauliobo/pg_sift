@@ -115,7 +115,7 @@ pub use crate::pg::externs::{
 };
 pub use crate::pg::pages::{lock_buffer, unlock_buffer};
 #[inline]
-pub(crate) unsafe fn sift_xlog_abort(x: &mut CSiftXlog) {
+pub(crate) fn sift_xlog_abort(x: &mut CSiftXlog) {
     unsafe {
         if !x.state.is_null() {
             GenericXLogAbort(x.state);
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_xlog_abort(x: &mut CSiftXlog) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_xlog_release(x: &mut CSiftXlog) {
+pub(crate) fn sift_xlog_release(x: &mut CSiftXlog) {
     unsafe {
         for i in 0..(*x).n.max(0) as usize {
             UnlockReleaseBuffer((*x).buf[i]);
@@ -133,14 +133,12 @@ pub(crate) unsafe fn sift_xlog_release(x: &mut CSiftXlog) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_xlog_abort_release(x: &mut CSiftXlog) {
-    unsafe {
-        sift_xlog_abort(&mut *x);
-        sift_xlog_release(x);
-    }
+pub(crate) fn sift_xlog_abort_release(x: &mut CSiftXlog) {
+    sift_xlog_abort(x);
+    sift_xlog_release(x);
 }
 #[inline]
-pub unsafe fn sift_lru_hold(owner: &sift_abi::handles::SiftLruHold, hold: bool) {
+pub fn sift_lru_hold(owner: &sift_abi::handles::SiftLruHold, hold: bool) {
     let mut a = pg_leaf!(PeekRuntime;n0:if hold{6}else{7},p0:core::ptr::from_ref(owner).cast_mut());
     unsafe { a.read() };
 }

@@ -11,7 +11,7 @@ use crate::manifest::pg_io::pg_call_res;
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::{CStr, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU64, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::sweep::OrphanHints;
@@ -35,6 +35,53 @@ const MC_DYN_SLOTS_OFF: usize = 10_624;
 const MC_MC_OFF: usize = 534_912;
 const SIFT_MC_SLOT_SIZE: usize = 512;
 const SIFT_COMB_QUEUE_SIZE: usize = 128;
+fn check_shm_region(region: &[UnsafeCell<u8>], need: usize, align: usize) -> Result<(), SiftError> {
+    if region.len() < need {
+        return Err(SiftError::invariant(format!(
+            "shared memory segment too small: got {} bytes, need {need}",
+            region.len()
+        )));
+    }
+    let addr = region.as_ptr() as usize;
+    if align > 1 && (addr % align) != 0 {
+        return Err(SiftError::invariant(format!(
+            "shared memory segment misaligned: address {addr:#x} is not aligned to {align}"
+        )));
+    }
+    Ok(())
+}
+
+/// Checks size and alignment once when attaching a typed shared-memory view.
+pub fn attach_shm_typed<T>(region: &[UnsafeCell<u8>]) -> Result<&T, SiftError> {
+    check_shm_region(region, core::mem::size_of::<T>(), core::mem::align_of::<T>())?;
+    // SAFETY: size and alignment are verified above; interior mutability is via `UnsafeCell`/atomics.
+    Ok(unsafe { &*region.as_ptr().cast::<T>() })
+}
+
+/// Checks size and alignment once when attaching a shared-memory slice of `count` elements.
+pub fn attach_shm_slice<T>(region: &[UnsafeCell<u8>], count: usize) -> Result<&[T], SiftError> {
+    let need = count
+        .checked_mul(core::mem::size_of::<T>())
+        .ok_or_else(|| SiftError::invariant("shared memory slice size overflow"))?;
+    check_shm_region(region, need, core::mem::align_of::<T>())?;
+    let base: *const T = region.as_ptr().cast();
+    // SAFETY: size and alignment are verified above.
+    Ok(unsafe { sift_pg_base::guard::opt_slice(base, count) })
+}
+
+/// Checks cache-line alignment and size once when attaching the manifest commit combiner table.
+pub fn attach_mc_table(raw: &[UnsafeCell<u8>]) -> Result<&[UnsafeCell<u8>], SiftError> {
+    let offset = raw.as_ptr().align_offset(PG_CACHE_LINE);
+    if offset == usize::MAX || raw.len() < offset.saturating_add(MC_TABLE_SIZE) {
+        return Err(SiftError::invariant(format!(
+            "manifest combiner segment too small: got {} bytes, need {} after {offset}-byte alignment",
+            raw.len(),
+            MC_TABLE_SIZE
+        )));
+    }
+    Ok(&raw[offset..offset + MC_TABLE_SIZE])
+}
+
 fn dsm_try(name: &CStr, size: usize, init: SiftDsmInitFn) -> Result<Option<&'static [UnsafeCell<u8>]>, SiftError> {
     let raw = guard(|| unsafe { (crate::host::bindings().csys.sift_dsm_try_warm)(name.as_ptr(), size, init, false) })?;
     Ok(unsafe { ptr::slice_from_raw_parts(raw.cast(), size).as_ref() })
@@ -68,7 +115,7 @@ unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
         let base = raw.cast::<u8>().add(raw.cast::<u8>().align_offset(PG_CACHE_LINE));
         sift_pg_base::guard::opt_slice_mut(base, MC_TABLE_SIZE).fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let tranche = sift_pg_tranche_new(MC_NAME.as_ptr());
-        *base.cast::<core::ffi::c_int>() = tranche;
+        (*base.cast::<AtomicI32>()).store(tranche, Ordering::Release);
         (crate::host::bindings().shm.sift_comb_pool_init)(base.add(MC_DYN_POOL_OFF).cast());
         (crate::host::bindings().crt.sift_shm_dhash_ctrl_init)(
             base.add(MC_QDIR_OFF).cast(),
@@ -79,21 +126,21 @@ unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
         (crate::host::bindings().crt.sift_mc_init)(base.add(MC_MC_OFF).cast(), tranche);
     }
 }
-fn mc_open(raw: &'static [UnsafeCell<u8>]) -> &'static [UnsafeCell<u8>] {
-    let offset = raw.as_ptr().align_offset(PG_CACHE_LINE);
-    let table = &raw[offset..][..MC_TABLE_SIZE];
+fn mc_open(raw: &'static [UnsafeCell<u8>]) -> Result<&'static [UnsafeCell<u8>], SiftError> {
+    let table = attach_mc_table(raw)?;
     let base = table.as_ptr().cast_mut().cast::<u8>();
-    unsafe { sift_pg_tranche_register(*base.cast::<core::ffi::c_int>(), MC_NAME.as_ptr()) };
-    MC_TABLE.store(base, Ordering::Relaxed);
-    table
+    let tranche = attach_shm_typed::<AtomicI32>(table)?.load(Ordering::Acquire);
+    unsafe { sift_pg_tranche_register(tranche, MC_NAME.as_ptr()) };
+    MC_TABLE.store(base, Ordering::Release);
+    Ok(table)
 }
 fn mc_table() -> Option<&'static [UnsafeCell<u8>]> {
-    unsafe { ptr::slice_from_raw_parts(MC_TABLE.load(Ordering::Relaxed).cast(), MC_TABLE_SIZE).as_ref() }
+    unsafe { ptr::slice_from_raw_parts(MC_TABLE.load(Ordering::Acquire).cast(), MC_TABLE_SIZE).as_ref() }
 }
 fn mc_find() -> Option<&'static [UnsafeCell<u8>]> {
     mc_table().or_else(|| unsafe {
         let raw = (crate::host::bindings().csys.sift_dsm_find)(MC_NAME.as_ptr(), ptr::null_mut());
-        ptr::slice_from_raw_parts(raw.cast(), MC_TABLE_SIZE + PG_CACHE_LINE).as_ref().map(mc_open)
+        ptr::slice_from_raw_parts(raw.cast(), MC_TABLE_SIZE + PG_CACHE_LINE).as_ref().and_then(|r| mc_open(r).ok())
     })
 }
 fn mc_get() -> Result<Option<&'static [UnsafeCell<u8>]>, SiftError> {
@@ -102,7 +149,7 @@ fn mc_get() -> Result<Option<&'static [UnsafeCell<u8>]>, SiftError> {
         return Ok(table);
     }
     /* MEM[MEM-SHM-11]: DSM manifest commit combiner sift_shm_mc_2 */
-    Ok(dsm_try(MC_NAME, MC_TABLE_SIZE + PG_CACHE_LINE, mc_init_cb)?.map(mc_open))
+    dsm_try(MC_NAME, MC_TABLE_SIZE + PG_CACHE_LINE, mc_init_cb)?.map(mc_open).transpose()
 }
 fn with_mc_queues(f: impl FnOnce(&CDHashLocal)) {
     let Some(table) = mc_find() else { return };
@@ -120,7 +167,7 @@ unsafe extern "C" fn mc_inval_rel(loc: *const sift_shm::RelFileLocator) {
         let _ = (crate::host::bindings().shm.sift_shm_dhash_delete)(q, locator_key(loc), mc_rel_hash64(loc));
     });
 }
-unsafe extern "C" fn mc_inval_db(db: u32) {
+extern "C" fn mc_inval_db(db: u32) {
     with_mc_queues(|q| unsafe {
         // SAFETY: every key of this table is a locator.
         let of_db = &mut |key: &[u8]| key.as_ptr().cast::<CRelFileLocator>().read_unaligned().db_oid == db;
@@ -194,7 +241,7 @@ unsafe extern "C" fn mc_dyn_apply(arg: *mut c_void, batch: *const *mut c_void, n
 pub(crate) fn combine_available() -> Result<bool, SiftError> {
     Ok(mc_get()?.is_some())
 }
-pub(crate) unsafe fn combine_submit_try<T>(
+pub(crate) fn combine_submit_try<T>(
     rel: &HostRel,
     d: &CSiftManifestEntryDelta,
     publish: SiftMcPublishFn,
@@ -219,7 +266,7 @@ pub(crate) unsafe fn combine_submit_try<T>(
         let mut qpin = None;
         {
             let q = MC_QDIR_LOC.as_ptr();
-            let tranche = *table.as_ptr().cast::<core::ffi::c_int>();
+            let tranche = (*table.as_ptr().cast::<AtomicI32>()).load(Ordering::Acquire);
             if (crate::host::bindings().crt.sift_shm_dhash_attach)(
                 q.cast(),
                 table[MC_QDIR_OFF].get().cast(),
@@ -301,7 +348,7 @@ unsafe extern "C" fn recycled_init_cb(raw: *mut c_void, _area: *mut c_void) {
         sift_cf2_rt_spin_init(raw.cast());
     }
 }
-pub unsafe extern "C" fn sift_standby_recycled_attach() {
+pub extern "C" fn sift_standby_recycled_attach() {
     if RECYCLED_TRIED.load(Ordering::Relaxed) || !unsafe { RecoveryInProgress() } {
         return;
     }
@@ -309,7 +356,9 @@ pub unsafe extern "C" fn sift_standby_recycled_attach() {
     if let Some(region) =
         pg_call_res(None, || dsm_try(c"sift_standby_recycled", size_of::<RecycledShm>(), recycled_init_cb))
     {
-        RECYCLED_SHM.store(region.as_ptr().cast_mut().cast(), Ordering::Relaxed);
+        if let Ok(typed) = attach_shm_typed::<RecycledShm>(region) {
+            RECYCLED_SHM.store(ptr::from_ref(typed).cast_mut(), Ordering::Release);
+        }
     }
 }
 pub(crate) fn recycled_failed_before(rel: &HostRel, blk: u32, stamp: u64) -> bool {
@@ -358,8 +407,9 @@ pub(crate) fn orphan_hints() -> Result<Option<&'static OrphanHints>, SiftError> 
         let Some(region) = dsm_try(c"sift_orphan_hint_3", size_of::<OrphanHints>(), orphan_hints_init_cb)? else {
             return Ok(None);
         };
-        hints = region.as_ptr().cast_mut().cast();
-        HINTS_PTR.store(hints, Ordering::Relaxed);
+        let typed = attach_shm_typed::<OrphanHints>(region)?;
+        hints = ptr::from_ref(typed).cast_mut();
+        HINTS_PTR.store(hints, Ordering::Release);
     }
     // SAFETY: the segment stays attached until the backend exits, and its changing fields are atomics.
     Ok(unsafe { hints.as_ref() })
@@ -477,9 +527,11 @@ pub(crate) fn wide_shm_slot() -> Option<&'static WideIoShmSlot> {
             let bytes = (max_slots.max(1) as usize) * core::mem::size_of::<WideIoShmSlot>();
             let region = pg_call_res(None, || dsm_try(c"sift_wide_io_stats_2", bytes, wide_shm_init_cb));
             WIDE_SHM_TRIED.store(true, Ordering::Relaxed);
-            if let Some(region) = region {
-                base = region.as_ptr().cast_mut().cast();
-                WIDE_SHM.store(base, Ordering::Relaxed);
+            if let Some(region) = region
+                && let Ok(slots) = attach_shm_slice::<WideIoShmSlot>(region, max_slots.max(1) as usize)
+            {
+                base = slots.as_ptr().cast_mut();
+                WIDE_SHM.store(base, Ordering::Release);
             }
         }
         if base.is_null() || my_slot < 0 { None } else { Some(&*base.add(my_slot as usize)) }

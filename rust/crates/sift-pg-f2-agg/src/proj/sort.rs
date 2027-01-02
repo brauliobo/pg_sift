@@ -200,8 +200,11 @@ pub(crate) unsafe fn sift_r3_pg_sort_part_dead_new(
         let seg = (*base.part_seg.add(i as usize)) as usize;
         let (px, part_i) = (*base.seg_pdel.add(seg), base.part.add(i as usize));
         let mver = (*proj_ctx.plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).manifest_version;
-        sift_vis_f2_begin(&raw mut d.guard, h.rel, mver);
-        sift_vis_f2_desc(&raw mut d.guard, if !h.heap.is_null() { part_i.cast() } else { ptr::null() });
+        sift_vis_f2_begin(&mut d.guard, h.rel.as_ref(), mver);
+        sift_vis_f2_desc(
+            &mut d.guard,
+            if !h.heap.is_null() { part_i.cast::<sift_f2_manifest::wire::SiftPartDesc>().as_ref() } else { None },
+        );
         if serve == SPS_OVERLAY {
             d.pend = if sift_proj_part_meets_pend(&*part_i.cast(), (!px.is_null()).then(|| &*px.cast())) {
                 px

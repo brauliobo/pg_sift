@@ -33,7 +33,7 @@ use sift_f2_part::store::rows::{
 use sift_f2_part::store::scan::{order_granules_by_bound, pred_ops_likely_selective};
 use sift_host::SiftError;
 struct StoreRowHost<'a> {
-    p: &'a CSiftStorePart,
+    p: &'a mut CSiftStorePart,
     n: c_int,
     is_table: bool,
     npoint: usize,
@@ -56,19 +56,21 @@ impl PointRows for StoreRowHost<'_> {
     }
     fn verify(&mut self) -> Result<usize, SiftError> {
         unsafe {
-            let pv = self.p.view();
-            let np = pv.sv.preds.len();
-            let cands = pv.read.cands;
-            let chunk = (*cands.pred).col + 1;
+            let rel = self.p.rel();
+            let (np, cands, chunk, grans, replaying) = {
+                let pv = self.p.view();
+                let cands = pv.read.cands;
+                (pv.sv.preds.len(), cands, (*cands.pred).col + 1, pv.sv.opts.grans, pv.scan.replaying)
+            };
             let rm = self.p.read_mut().view_mut(np, 0);
             let gb = rm.gb.ok_or_else(|| SiftError::invariant("missing granule buffer"))?;
-            let _ = pg_gbuf_ensure_chunks(pv.sv.rel, gb, &[chunk])?;
+            let _ = pg_gbuf_ensure_chunks(rel, gb, &[chunk])?;
             let vf_verified =
                 crate::storage::store::filter::verify_rows(&cands, &gb.view, &mut self.point[..self.npoint])?;
             self.npoint = vf_verified.max(0) as usize;
             rm.decided[cands.pred_idx as usize] = true;
-            if !pv.sv.opts.grans.is_null() && !pv.scan.replaying {
-                (*pv.sv.opts.grans).point_rows += self.npoint as u64;
+            if !grans.is_null() && !replaying {
+                (*grans).point_rows += self.npoint as u64;
             }
             Ok(self.npoint)
         }
@@ -83,21 +85,24 @@ impl RowEval for StoreRowHost<'_> {
     }
     fn load_undecided(&mut self) -> Result<(), SiftError> {
         unsafe {
-            let pv = self.p.view();
-            let ncols = pv.sv.store.ncols.max(0) as usize;
-            let np = pv.sv.preds.len();
-            let rv = pv.read.view(np, 0, 0);
-            let mut want = vec![false; ncols.max(1)];
-            let cols = (*pv.sv.store.schema).cols();
-            for (k, pr) in pv.sv.preds.iter().enumerate() {
-                if !rv.decided[k] {
-                    let nl = sift_f2_pred_nleaves(cols, pr).max(0) as usize;
-                    let base = pr.col as usize;
-                    for item in &mut want[base..(base + nl).min(ncols)] {
-                        *item = true;
+            let (ncols, want) = {
+                let pv = self.p.view();
+                let ncols = pv.sv.store.ncols.max(0) as usize;
+                let np = pv.sv.preds.len();
+                let rv = pv.read.view(np, 0, 0);
+                let mut want = vec![false; ncols.max(1)];
+                let cols = (*pv.sv.store.schema).cols();
+                for (k, pr) in pv.sv.preds.iter().enumerate() {
+                    if !rv.decided[k] {
+                        let nl = sift_f2_pred_nleaves(cols, pr).max(0) as usize;
+                        let base = pr.col as usize;
+                        for item in &mut want[base..(base + nl).min(ncols)] {
+                            *item = true;
+                        }
                     }
                 }
-            }
+                (ncols, want)
+            };
             let nw = (self.n.max(0) as usize).div_ceil(64);
             let live: u32 = self.cand[..nw].iter().map(|w| w.count_ones()).sum();
             store_ensure_want_chunks(self.p, Some(&want[..ncols]), false)?;
@@ -111,7 +116,7 @@ impl RowEval for StoreRowHost<'_> {
             let col = pr.col as usize;
             let cdef = pv.sv.schema.and_then(|sv| sv.col(col));
             let views = pv.read.view(0, pv.sv.store.ncols.max(0) as usize, 0).views;
-            crate::storage::store::filter::refuse_int(cdef, pr, &views[col], &mut self.cand, self.n)
+            crate::storage::store::filter::refuse_int(cdef.map(|d| d), pr, &views[col], &mut self.cand, self.n)
         }
     }
     fn eval(&mut self, pred: usize, word: usize, rows: u64) -> Result<RowAnswer, SiftError> {
@@ -129,8 +134,13 @@ impl RowEval for StoreRowHost<'_> {
             while bits != 0 {
                 let bit = bits.trailing_zeros();
                 bits &= bits - 1;
-                let op_verdict =
-                    crate::storage::store::filter::pred_row(cdef, pr, pset, view, (word * 64 + bit as usize) as i32)?;
+                let op_verdict = crate::storage::store::filter::pred_row(
+                    cdef.map(|d| d),
+                    pr,
+                    pset,
+                    view,
+                    (word * 64 + bit as usize) as i32,
+                )?;
                 if op_verdict == 0 {
                     no |= 1u64 << bit;
                 } else if op_verdict == 2 {
@@ -151,7 +161,8 @@ impl PendingDeletes for StoreRowHost<'_> {
             if pv.px.is_none() && pv.sv.staged_px.is_none() {
                 return Ok(false);
             }
-            let tidx_p = pg_pin_tidx(pv.sv.rel, self.p.pin_mut()?)?;
+            let pin_mut = self.p.pin.as_mut().ok_or_else(|| SiftError::invariant("missing store part pin"))?;
+            let tidx_p = pg_pin_tidx(pv.sv.rel, pin_mut)?;
             let g = pv.read.buffer()?.granule_id as usize;
             let te = &tidx_p[g];
             Ok(pv.px.is_some_and(|p| sift_pdel_idx_may_hit_granule(p, te))
@@ -169,7 +180,7 @@ impl PendingDeletes for StoreRowHost<'_> {
         Ok(())
     }
     fn deleted(&mut self, word: usize, rows: u64) -> Result<u64, SiftError> {
-        let pv = unsafe { self.p.view() };
+        let pv = self.p.view();
         let tids = unsafe { pv.read.view(0, 0, self.n.max(0) as usize) }.tids;
         let mut gone = 0u64;
         let mut bits = rows;
@@ -177,8 +188,7 @@ impl PendingDeletes for StoreRowHost<'_> {
             let bit = bits.trailing_zeros();
             bits &= bits - 1;
             let tid = tids[word * 64 + bit as usize];
-            let hit =
-                unsafe { sift_pdel_idx_has(pv.px, tid) || (self.is_table && sift_pdel_idx_has(pv.sv.staged_px, tid)) };
+            let hit = sift_pdel_idx_has(pv.px, tid) || (self.is_table && sift_pdel_idx_has(pv.sv.staged_px, tid));
             if hit {
                 gone |= 1u64 << bit;
             }
@@ -186,12 +196,12 @@ impl PendingDeletes for StoreRowHost<'_> {
         Ok(gone)
     }
 }
-pub(crate) unsafe fn store_init_point_cands(
-    p: &CSiftStorePart,
+pub(crate) fn store_init_point_cands(
+    p: &mut CSiftStorePart,
     n: c_int,
     candidates: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<bool, SiftError> {
-    if !unsafe { p.view().read.has_cands } {
+    if !p.view().read.has_cands {
         candidates.fill(0);
         all_rows(n.max(0) as usize, candidates);
         return Ok(true);
@@ -206,44 +216,56 @@ pub(crate) unsafe fn store_init_point_cands(
     };
     point_candidates(&mut host, n.max(0) as usize, candidates)
 }
-pub(crate) unsafe fn store_filter_deferred_pdel(p: &CSiftStorePart, n: c_int, is_table: bool) -> Result<(), SiftError> {
+pub(crate) fn store_filter_deferred_pdel(p: &mut CSiftStorePart, n: c_int, is_table: bool) -> Result<(), SiftError> {
+    let (mut live, mut maybe) = {
+        let r = p.view().read;
+        (r.live, r.maybe)
+    };
     let mut host =
         StoreRowHost { p, n, is_table, npoint: 0, point: [0; SIFT_POINT_ROWS_MAX], cand: [0; SIFT_DV_MASK_WORDS] };
-    let r = unsafe { p.read_mut() };
-    drop_pending_deletes(&mut host, n.max(0) as usize, &mut r.live[..], &mut r.maybe[..])
+    let res = drop_pending_deletes(&mut host, n.max(0) as usize, &mut live[..], &mut maybe[..]);
+    let r = host.p.read_mut();
+    r.live = live;
+    r.maybe = maybe;
+    res
 }
-pub(crate) unsafe fn store_eval_undecided(
-    p: &CSiftStorePart,
+pub(crate) fn store_eval_undecided(
+    p: &mut CSiftStorePart,
     n: c_int,
     _live: u32,
     candidates: &[u64; SIFT_DV_MASK_WORDS],
 ) -> Result<(), SiftError> {
-    let pv = unsafe { p.view() };
-    let np = pv.sv.preds.len();
-    let rv = unsafe { pv.read.view(np, 0, 0) };
-    let mut preds = Vec::with_capacity(np);
-    for (k, pr) in pv.sv.preds.iter().enumerate() {
-        preds.push(RowPred {
-            decided: rv.decided[k],
-            relaxed: pv.sv.opts.ext_recheck && (pr.op == SIFT_COL_CMP_IIN as i32 || pr.exc_pass),
-        });
-    }
-    let mvcc_mvcc = super::types::sift_store_mvcc(pv.sv.snap);
-    let shape = RowShape {
-        nrows: n.max(0) as usize,
-        may_refine: mvcc_mvcc && !pv.scan.tvis.serializable,
-        emit_maybe: pv.sv.opts.emit_maybe,
+    let (preds, shape, mut live, mut maybe) = {
+        let pv = p.view();
+        let np = pv.sv.preds.len();
+        let rv = p.read_view(np, 0, 0);
+        let mut preds = Vec::with_capacity(np);
+        for (k, pr) in pv.sv.preds.iter().enumerate() {
+            preds.push(RowPred {
+                decided: rv.decided[k],
+                relaxed: pv.sv.opts.ext_recheck && (pr.op == SIFT_COL_CMP_IIN as i32 || pr.exc_pass),
+            });
+        }
+        let mvcc_mvcc = super::types::sift_store_mvcc(pv.sv.snap);
+        let shape = RowShape {
+            nrows: n.max(0) as usize,
+            may_refine: mvcc_mvcc && !pv.scan.tvis.serializable,
+            emit_maybe: pv.sv.opts.emit_maybe,
+        };
+        (preds, shape, pv.read.live, pv.read.maybe)
     };
     let mut host =
         StoreRowHost { p, n, is_table: false, npoint: 0, point: [0; SIFT_POINT_ROWS_MAX], cand: *candidates };
-    let r = unsafe { p.read_mut() };
-    let ok = eval_undecided(&mut host, shape, &preds, &mut r.live, &mut r.maybe)?;
-    if !ok {
+    let res = eval_undecided(&mut host, shape, &preds, &mut live, &mut maybe);
+    let r = host.p.read_mut();
+    r.live = live;
+    r.maybe = maybe;
+    if !res? {
         crate::storage::store::filter::undecidable_qual()?;
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_f2_dyn_prune_granule(
+pub(crate) fn sift_f2_dyn_prune_granule(
     rel: &sift_abi::HostRel,
     schema: Option<crate::storage::abi::ColSchemaRef<'_>>,
     pin: &mut CSiftF2PartPin,
@@ -252,8 +274,8 @@ pub(crate) unsafe fn sift_f2_dyn_prune_granule(
     patches: Option<&CSiftColDeltaGranMap>,
     all_patched: bool,
 ) -> c_int {
-    run_store(Some(rel), 0, || unsafe {
-        Ok(dyn_prune_granule_impl(rel, schema, pin, dyn_preds, g, patches, all_patched)? as i32)
+    run_store(Some(rel), 0, || {
+        Ok(dyn_prune_granule_impl(rel, schema, pin, dyn_preds, g, patches.map(|x| x), all_patched)? as i32)
     })
 }
 pub unsafe extern "C" fn sift_store_granule_prune(
@@ -268,11 +290,11 @@ pub unsafe extern "C" fn sift_store_granule_prune(
         let np = (*(*pr.s).o).npreds.max(0) as usize;
         let dec = (!out_decided.is_null()).then(|| crate::guard::opt_slice_mut(out_decided, np));
         let exc = (!out_exceptions.is_null()).then(|| crate::guard::opt_slice_mut(out_exceptions, np));
-        store_granule_prune_impl(pr, g, count_stats, dec, exc)
+        store_granule_prune_impl(&mut *p, g, count_stats, dec, exc)
     })
 }
 pub fn sift_store_pred_likely_selective(p: &CSiftStorePart) -> bool {
-    let pv = unsafe { p.view() };
+    let pv = p.view();
     let ops: Vec<c_int> = pv.sv.preds.iter().map(|pr| pr.op).collect();
     pred_ops_likely_selective(pv.read.has_out_only, &ops)
 }
@@ -284,7 +306,7 @@ fn write_batch(
     n: usize,
     deferred: bool,
 ) {
-    let pv = unsafe { p.view() };
+    let pv = p.view();
     let rv = unsafe { r.view(0, pv.sv.store.ncols.max(0) as usize, n) };
     *b = CScanBatchView {
         views: if rv.views.is_empty() { ptr::null_mut() } else { rv.views.as_ptr().cast_mut() },
@@ -300,13 +322,17 @@ fn write_batch(
                 load_leaves: Some(|ctx, leaves, count, mask, rows| unsafe {
                     let leaves = crate::guard::opt_slice(leaves, count.max(0) as usize);
                     let mask = sift_pg_base::guard::some_slice(mask, (rows.max(0) as usize).div_ceil(64));
-                    store_deferred_load_leaves(&*ctx.cast(), leaves, mask, rows)
+                    store_deferred_load_leaves(&mut *ctx.cast(), leaves, mask, rows)
                 }),
                 load_elems: Some(|ctx, leaf, elems, count| unsafe {
-                    store_deferred_load_elems(&*ctx.cast(), leaf, crate::guard::opt_slice(elems, count.max(0) as usize))
+                    store_deferred_load_elems(
+                        &mut *ctx.cast(),
+                        leaf,
+                        crate::guard::opt_slice(elems, count.max(0) as usize),
+                    )
                 }),
                 leaf_zone: Some(|ctx, leaf, zone, nrows| unsafe {
-                    let Some((value, n)) = store_deferred_leaf_zone(&*ctx.cast(), leaf) else { return false };
+                    let Some((value, n)) = store_deferred_leaf_zone(&mut *ctx.cast(), leaf) else { return false };
                     zone.write(value);
                     nrows.write(n);
                     true
@@ -318,9 +344,10 @@ fn write_batch(
         },
     };
 }
-pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -> Result<bool, SiftError> {
+pub(crate) fn granule_batch(p: &mut CSiftStorePart, b: &mut CScanBatchView) -> Result<bool, SiftError> {
     unsafe {
-        let (s, o, r) = (&*p.s, &*(*p.s).o, &mut *p.r);
+        let raw_p = p as *const CSiftStorePart;
+        let (s, o, r) = (&*(*raw_p).s, &*(*(*raw_p).s).o, &mut *(*raw_p).r);
         let n = (*r.gb).nrows as usize;
         let nw = n.div_ceil(64);
         r.live.fill(0);
@@ -340,13 +367,13 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
         let mut bscores: *mut f32 = ptr::null_mut();
         if table && !need_tids_early {
             let mut vis = [0u64; SIFT_DV_MASK_WORDS];
-            super::op_dispatch_scan::visible_granule(&mut (*(*p).s).tvis, &*r.gb, &mut vis)?;
+            super::op_dispatch_scan::visible_granule(&mut (*(*raw_p).s).tvis, &*r.gb, &mut vis)?;
             for w in 0..nw {
                 candidates[w] &= vis[w];
             }
         } else {
             if let Some(gf) = (*s.vis).granule {
-                gf(p);
+                gf(&*raw_p);
             }
             if !table && !need_tids_early {
                 if r.any_dead {
@@ -368,7 +395,7 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
                         let tz = bits.trailing_zeros() as usize;
                         bits &= bits - 1;
                         let row = w * 64 + tz;
-                        let mut keep_row = row_fn(p, row as u16)?;
+                        let mut keep_row = row_fn(&*raw_p, row as u16)?;
                         let mut score = 0.0f32;
                         if keep_row && !o.bridge.is_null() {
                             let (prb_status, prb_score) =
@@ -394,7 +421,7 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
         }
         let mut any_undecided = false;
         let live = if o.npreds > 0 {
-            let l = store_filter_chunks(p, &mut candidates)?;
+            let l = store_filter_chunks(&*raw_p, &mut candidates)?;
             if l == 0 {
                 return Ok(false);
             }
@@ -430,21 +457,21 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
             }
             r.tids = if o.tids_unneeded { ptr::null() } else { pg_gbuf_tids(&mut *r.gb)?.as_ptr() };
             let scores_s = sift_pg_base::guard::some_slice(bscores, n);
-            write_batch(b, p, r, scores_s, n, true);
+            write_batch(b, &*raw_p, r, scores_s, n, true);
             return Ok(true);
         }
-        let s = &*(*p).s;
+        let s = &*(*raw_p).s;
         let want = crate::guard::opt_slice(s.out_want, (*s.store).ncols.max(0) as usize);
         store_ensure_want_chunks(p, (!s.out_want.is_null()).then_some(want), !o.tids_unneeded)?;
         r.tids = if o.tids_unneeded { ptr::null() } else { pg_gbuf_tids(&mut *r.gb)?.as_ptr() };
         store_scan_load_views(p, want, &keep, any)?;
         store_scan_refuse_unsure(p)?;
         let scores_s = sift_pg_base::guard::some_slice(bscores, n);
-        write_batch(b, p, r, scores_s, n, false);
+        write_batch(b, &*raw_p, r, scores_s, n, false);
         Ok(true)
     }
 }
-pub(crate) unsafe fn part_order_granules(p: &mut CSiftStorePart) -> Result<(), SiftError> {
+pub(crate) fn part_order_granules(p: &mut CSiftStorePart) -> Result<(), SiftError> {
     unsafe {
         let (rel, pin, bleaf, phys, ncols, ng, bound, pcx, spans_ptr, nspans) = {
             let pr = &*p.r;

@@ -118,9 +118,10 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, image: *const u8) {
-    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
-        let buf = crate::manifest::rt::io_meta::blk_new_inner(&*rel, blk)?;
+pub extern "C" fn sift_mf_xlog_init_page(rel: &HostRel, blk: u32, image: &[u8; SIFT_RS_BLCKSZ]) {
+    let image = image.as_ptr();
+    pg_call_res(Some(rel), || unsafe {
+        let buf = crate::manifest::rt::io_meta::blk_new_inner(rel, blk)?;
         let mut pin = ManuallyDrop::new(PgBuf::from_raw(buf));
         let pd_lower = u16::from_ne_bytes(*image.add(12).cast::<[u8; 2]>()) as usize;
         let used = pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET);
@@ -133,7 +134,7 @@ pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, ima
         sift_pg_base::guard::copy_opt(image, pin.page_mut()?.as_mut_ptr(), SIFT_RS_BLCKSZ);
         sift_cf2_rt_xlog_crit(
             1,
-            rel,
+            rel.as_ptr(),
             buf,
             (&raw const rec).cast(),
             size_of::<CSiftXlMfInit>() as u32,
@@ -206,8 +207,8 @@ pub unsafe extern "C" fn sift_vm_apply_set(
         Ok(n > 0)
     })
 }
-pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblock: u32) -> bool {
-    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
+pub extern "C" fn sift_vm_apply_clear(rel: &HostRel, vmbuf: i32, vblock: u32) -> bool {
+    pg_call_res(Some(rel), || unsafe {
         lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
         let mut pin = ManuallyDrop::new(PgBuf::from_raw(vmbuf));
         let page = pin.page_mut()?;
@@ -219,7 +220,7 @@ pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblo
             let lower = (24 + vm_page_nonzero_words(page) * 8) as u32;
             sift_cf2_rt_xlog_crit(
                 0,
-                rel,
+                rel.as_ptr(),
                 vmbuf,
                 (&raw const rec).cast(),
                 size_of::<CSiftXlVmClear>() as u32,
@@ -283,13 +284,14 @@ fn redo_mf_init(record: WalRecord<'_>) -> Result<(), SiftError> {
     page.finish();
     Ok(())
 }
+fn vm_len_err(len: usize, expected: usize) -> SiftError {
+    SiftError::corrupt_data(format!("sift visibility map record of {len} bytes where {expected} are expected"))
+}
 fn redo_vm_set(record: WalRecord<'_>) -> Result<(), SiftError> {
     let data = record.data();
     let (len, hdr_sz) = (data.len(), size_of::<CSiftXlVmSet>());
     if len < hdr_sz {
-        return Err(SiftError::corrupt_data(format!(
-            "sift visibility map record of {len} bytes where {hdr_sz} are expected"
-        )));
+        return Err(vm_len_err(len, hdr_sz));
     }
     let (rec, words) = (
         wal_record!(data, CSiftXlVmSet { locator, vm_blkno, snapshot_conflict_horizon, nwords, flags, pad }),
@@ -301,10 +303,7 @@ fn redo_vm_set(record: WalRecord<'_>) -> Result<(), SiftError> {
     let plen = usize::from(rec.nwords) * 10;
     let legacy = !words.is_empty();
     if legacy && words.len() != plen {
-        return Err(SiftError::corrupt_data(format!(
-            "sift visibility map record of {len} bytes where {} are expected",
-            hdr_sz + plen
-        )));
+        return Err(vm_len_err(len, hdr_sz + plen));
     }
     if !legacy && !record.has_block(0) {
         return Err(SiftError::corrupt_data("sift visibility map record missing block reference"));
@@ -332,9 +331,7 @@ fn redo_vm_clear(record: WalRecord<'_>) -> Result<(), SiftError> {
     let data = record.data();
     let (len, hdr_sz) = (data.len(), size_of::<CSiftXlVmClear>());
     if len != hdr_sz {
-        return Err(SiftError::corrupt_data(format!(
-            "sift visibility map record of {len} bytes where {hdr_sz} are expected"
-        )));
+        return Err(vm_len_err(len, hdr_sz));
     }
     let rec = wal_record!(data, CSiftXlVmClear { locator, vblock, flags, pad });
     let mut block = record.redo(0, RedoRead::ContentOrZeros)?;
@@ -346,9 +343,9 @@ fn redo_vm_clear(record: WalRecord<'_>) -> Result<(), SiftError> {
     page.finish();
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_cf2_vm_redo(r: *mut sift_pg_sys::pg::XLogReaderState) {
+pub extern "C" fn sift_rs_cf2_vm_redo(r: &mut sift_pg_sys::pg::XLogReaderState) {
     // SAFETY: PostgreSQL passes the reader at the record to replay.
-    let record = unsafe { WalRecord::new(r.cast()) };
+    let record = unsafe { WalRecord::new(ptr::from_mut(r).cast()) };
     pg_call_res(None, || match record.op() {
         SIFT_XLOG_VM_SET => redo_vm_set(record),
         SIFT_XLOG_VM_CLEAR => redo_vm_clear(record),
@@ -385,23 +382,26 @@ fn describe_record(record: WalRecord<'_>) -> String {
         }),
     }
 }
-pub unsafe extern "C" fn sift_rs_cf2_vm_desc(
-    out_buf: *mut sift_pg_sys::pg::StringInfoData,
-    r: *mut sift_pg_sys::pg::XLogReaderState,
+pub extern "C" fn sift_rs_cf2_vm_desc(
+    out_buf: &mut sift_pg_sys::pg::StringInfoData,
+    r: &mut sift_pg_sys::pg::XLogReaderState,
 ) {
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
-    let (mut text, record) = unsafe { (WalText::new(out_buf.cast()), WalRecord::new(r.cast())) };
+    let (mut text, record) =
+        unsafe { (WalText::new(ptr::from_mut(out_buf).cast()), WalRecord::new(ptr::from_mut(r).cast())) };
     pg_call_res(None, || text.push(&describe_record(record)));
 }
 /* ---- SIFT_TESTING SQL dispatch ---- */
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_cf2_test_sql(
+pub extern "C" fn sift_rs_cf2_test_sql(
     which: u32,
     relid: u32,
     arg1: i64,
-    out_val: *mut i64,
-    err: *mut SiftErrBuf,
+    out_val: Option<&mut i64>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let out_val = out_val.map_or(ptr::null_mut(), ptr::from_mut);
+    let err = err.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         crate::guard::run_ffi(err, || {
             let is_idx = which == 0;

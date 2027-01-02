@@ -189,7 +189,7 @@ impl Drop for ColDeltaRemap<'_> {
         }
     }
 }
-pub(crate) unsafe fn sift_cd_remap_by_new(m: Option<&CSiftCdRemapMap>, tid: u64) -> Option<&CSiftCdRemap> {
+pub(crate) fn sift_cd_remap_by_new(m: Option<&CSiftCdRemapMap>, tid: u64) -> Option<&CSiftCdRemap> {
     unsafe {
         let map = m?;
         let by_new = opt_slice(map.by_new, map.n.max(0) as usize);
@@ -214,12 +214,7 @@ pub(crate) unsafe fn sift_cd_remap_by_new(m: Option<&CSiftCdRemapMap>, tid: u64)
         latest
     }
 }
-pub(crate) unsafe fn sift_cd_remap_new_tid(
-    m: Option<&CSiftCdRemapMap>,
-    part_gen: u64,
-    granule_id: u32,
-    row: u16,
-) -> u64 {
+pub(crate) fn sift_cd_remap_new_tid(m: Option<&CSiftCdRemapMap>, part_gen: u64, granule_id: u32, row: u16) -> u64 {
     unsafe {
         let Some(map) = m else {
             return 0;
@@ -245,14 +240,14 @@ pub(crate) unsafe fn sift_cd_remap_new_tid(
         if a < slots.len() && slot_cmp(&slots[a], &key) == Ordering::Equal { slots[a].new_tid } else { 0 }
     }
 }
-pub(crate) unsafe fn sift_cd_remap_supersedes(
+pub(crate) fn sift_cd_remap_supersedes(
     m: Option<&CSiftCdRemapMap>,
     part_gen: u64,
     granule_id: u32,
     row: u16,
     raw_tid: u64,
 ) -> bool {
-    let now = unsafe { sift_cd_remap_new_tid(m, part_gen, granule_id, row) };
+    let now = sift_cd_remap_new_tid(m, part_gen, granule_id, row);
     now != 0 && now != raw_tid
 }
 fn summary_find_slice(summaries: &[CSiftCdSummary], part_gen: u64, granule_id: u32) -> Option<&CSiftCdSummary> {
@@ -260,11 +255,11 @@ fn summary_find_slice(summaries: &[CSiftCdSummary], part_gen: u64, granule_id: u
         summaries.partition_point(|s| s.part_gen < part_gen || (s.part_gen == part_gen && s.granule_id < granule_id));
     summaries.get(a).filter(|s| s.part_gen == part_gen && s.granule_id == granule_id)
 }
-unsafe fn remap_rows<'a>(m: &'a CSiftCdRemapMap, summary: &CSiftCdSummary) -> &'a [CSiftCdRemap] {
-    let slots = unsafe { opt_slice(m.slot, m.n.max(0) as usize) };
+fn remap_rows<'a>(m: &'a CSiftCdRemapMap, summary: &CSiftCdSummary) -> &'a [CSiftCdRemap] {
+    let slots = m.slots();
     &slots[summary.first as usize..(summary.first + summary.n) as usize]
 }
-unsafe fn summed_in_dirty(m: &CSiftCdRemapMap, s: Option<&CSiftCdSummary>, ds: &CVmDirtySet) -> bool {
+fn summed_in_dirty(m: &CSiftCdRemapMap, s: Option<&CSiftCdSummary>, ds: &CVmDirtySet) -> bool {
     let Some(sr) = s else {
         return false;
     };
@@ -276,7 +271,7 @@ unsafe fn summed_in_dirty(m: &CSiftCdRemapMap, s: Option<&CSiftCdSummary>, ds: &
             })
     }
 }
-pub(crate) unsafe fn sift_cd_remap_part_in_dirty(m: Option<&CSiftCdRemapMap>, part_gen: u64, ds: &CVmDirtySet) -> bool {
+pub(crate) fn sift_cd_remap_part_in_dirty(m: Option<&CSiftCdRemapMap>, part_gen: u64, ds: &CVmDirtySet) -> bool {
     unsafe {
         let Some(map) = m else {
             return false;
@@ -285,7 +280,7 @@ pub(crate) unsafe fn sift_cd_remap_part_in_dirty(m: Option<&CSiftCdRemapMap>, pa
         summed_in_dirty(map, summary_find_slice(parts, part_gen, 0), ds)
     }
 }
-pub(crate) unsafe fn sift_cd_remap_granule_in_dirty(
+pub(crate) fn sift_cd_remap_granule_in_dirty(
     m: Option<&CSiftCdRemapMap>,
     part_gen: u64,
     granule_id: u32,
@@ -300,7 +295,7 @@ pub(crate) unsafe fn sift_cd_remap_granule_in_dirty(
     }
 }
 
-pub(crate) unsafe fn remaps_for(map: Option<&CSiftCdRemapMap>, part_gen: u64, granule: Option<u32>) -> &[CSiftCdRemap] {
+pub(crate) fn remaps_for(map: Option<&CSiftCdRemapMap>, part_gen: u64, granule: Option<u32>) -> &[CSiftCdRemap] {
     let Some(map) = map else { return &[] };
     unsafe {
         let summaries = match granule {

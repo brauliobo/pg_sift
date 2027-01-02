@@ -6,7 +6,6 @@ use crate::manifest::mf::rt_parts::read_scopes_inner;
 use crate::manifest::pg_io::{pg_call_res, rel_nblocks};
 use crate::manifest::rt::inspect::*;
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::handles::StatusRow;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -83,14 +82,14 @@ fn tally_one_partition(
     for p in parts {
         if (p.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
             let ((d, s, sl), ngranules, dirty) =
-                unsafe { sift_f2i_pg_part_open_inspect_try(rel, e.part_id as u32, p, pending.as_ref())? };
+                sift_f2i_pg_part_open_inspect_try(rel, e.part_id as u32, p, pending.as_ref())?;
             t.data_bytes += d;
             t.skip_bytes += s;
             t.slack_bytes += sl;
             t.granules += i64::from(ngranules);
             t.dirty_granules += i64::from(dirty);
         } else {
-            let dirty = unsafe { sift_f2i_pg_part_dirty_remote_try(rel, p, pending.as_ref())? };
+            let dirty = sift_f2i_pg_part_dirty_remote_try(rel, p, pending.as_ref())?;
             t.dirty_granules += i64::from(dirty);
         }
     }
@@ -101,7 +100,7 @@ fn tally_one_partition(
         let pd_pages = sift_f2i_pg_pend_del_pages_try(rel, e.part_id, tail.pd_head)?;
         t.due_note(if pd_pages >= SIFT_PEND_DEL_FOLD_PAGES { DUE_PEND_DEL } else { DUE_PEND_DEL_SHORT });
     }
-    if tail.has_col_delta && unsafe { sift_f2i_pg_fold_due_try(rel, &tail.col_delta, e.total_bytes)? } {
+    if tail.has_col_delta && sift_f2i_pg_fold_due_try(rel, &tail.col_delta, e.total_bytes)? {
         t.due_note(DUE_COL_DELTA_FOLD);
     }
     if (e.flags & SIFT_PARTENTRY_SPLITTING) != 0 {
@@ -114,7 +113,7 @@ fn tally_one_partition(
         let want_dead = !t.due_ranked(DUE_DEAD_REWRITE);
         if want_chain || want_dead {
             let (chain_due, dead_due) =
-                unsafe { sift_f2i_pg_compact_due_try(rel, e.part_id, parts, t.l0_crowded, want_chain, want_dead)? };
+                sift_f2i_pg_compact_due_try(rel, e.part_id, parts, t.l0_crowded, want_chain, want_dead)?;
             if chain_due {
                 t.due_note(chain_due_code);
             }
@@ -164,32 +163,31 @@ pub unsafe extern "C" fn sift_rs_f2_fill(row: *mut StatusRow, r: *const CInspect
         if tail_due {
             t.due_note(DUE_TAIL_SHRINK);
         }
-        let fill = CF2StatusFill {
-            data_bytes: t.data_bytes,
-            meta_bytes,
-            scope_bytes: t.scope_bytes,
-            skip_bytes: t.skip_bytes,
-            slack_bytes: t.slack_bytes,
-            used_bytes,
-            size,
-            partitions: count.partitions,
-            slabs: count.slabs as i32,
-            l0_parts: t.l0_parts,
-            l1_parts: t.l1_parts,
-            l2_parts: t.l2_parts,
-            hot_parts: t.hot_parts,
-            cold_parts: t.cold_parts,
-            granules: t.granules,
-            dirty_rows: t.dirty_rows,
-            scopes: t.scopes as i16,
-            due_name: due_cstr(t.due).map_or(ptr::null(), CStr::as_ptr),
-            maint_failures: meta.failures_consec as i32,
-            last_maint_at: meta.maint_ok_at,
-            dirty_granules: t.dirty_granules,
-            stale_scopes: t.stale_scopes as i16,
-            struct_pending_blocks: space.struct_pending_blocks,
-        };
-        unsafe { sift_f2i_pg_fill_status_row_try(&mut *row, &fill) }
+        let mut fill =
+            CF2StatusFill { due_name: due_cstr(t.due).map_or(core::ptr::null(), CStr::as_ptr), ..Default::default() };
+        fill.data_bytes = t.data_bytes;
+        fill.meta_bytes = meta_bytes;
+        fill.scope_bytes = t.scope_bytes;
+        fill.skip_bytes = t.skip_bytes;
+        fill.slack_bytes = t.slack_bytes;
+        fill.used_bytes = used_bytes;
+        fill.size = size;
+        fill.partitions = count.partitions;
+        fill.slabs = count.slabs as i32;
+        fill.l0_parts = t.l0_parts;
+        fill.l1_parts = t.l1_parts;
+        fill.l2_parts = t.l2_parts;
+        fill.hot_parts = t.hot_parts;
+        fill.cold_parts = t.cold_parts;
+        fill.granules = t.granules;
+        fill.dirty_rows = t.dirty_rows;
+        fill.scopes = t.scopes as i16;
+        fill.maint_failures = meta.failures_consec as i32;
+        fill.last_maint_at = meta.maint_ok_at;
+        fill.dirty_granules = t.dirty_granules;
+        fill.stale_scopes = t.stale_scopes as i16;
+        fill.struct_pending_blocks = space.struct_pending_blocks;
+        sift_f2i_pg_fill_status_row_try(unsafe { &mut *row }, &fill)
     });
 }
 fn read_shape(rel: &sift_abi::HostRel) -> Result<(u64, CSiftF2Counts, i64), SiftError> {
@@ -229,7 +227,7 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
             }
             impl Drop for MaintUnlock<'_> {
                 fn drop(&mut self) {
-                    unsafe { sift_f2i_pg_maintain_unlock(self.rel, self.col) };
+                    sift_f2i_pg_maintain_unlock(self.rel, self.col);
                 }
             }
             let _ul = MaintUnlock { rel: &*rel, col };

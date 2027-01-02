@@ -222,7 +222,7 @@ pub(crate) fn alloc(rel: &HostRel, nblocks: u32) -> Result<CSiftExtent, SiftErro
     alloc_locked(&mut FsmCtx::open_shared(rel)?, nblocks)
 }
 
-pub unsafe fn sift_fsm_alloc(rel: &HostRel, nblocks: u32) -> CSiftExtent {
+pub fn sift_fsm_alloc(rel: &HostRel, nblocks: u32) -> CSiftExtent {
     pg_call_res(Some(rel), || alloc(rel, nblocks))
 }
 

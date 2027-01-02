@@ -327,12 +327,9 @@ fn cd_remap_build(
         let (mut tid_min, mut tid_max, mut tid_bloom) = (0u64, 0u64, 0u64);
         if !map.is_null() {
             let mref = &*map;
-            if mref.n > 0 {
-                let n = mref.n as usize;
-                let mut tids = Vec::with_capacity(n);
-                for i in 0..n {
-                    tids.push((*mref.by_new.add(i)).new_tid);
-                }
+            let by_new = mref.by_new();
+            if !by_new.is_empty() {
+                let tids: Vec<u64> = by_new.iter().map(|r| r.new_tid).collect();
                 (tid_min, tid_max, tid_bloom) = remap_tid_bounds(&tids);
             }
         }

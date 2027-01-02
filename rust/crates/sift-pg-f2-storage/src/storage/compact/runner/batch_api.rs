@@ -62,7 +62,7 @@ pub unsafe fn sift_compact_batch_begin(b: &mut CSiftCompactBatch, version: u64) 
         sift_fsm_meta_pool_drain(&*br.rel);
         sift_col_meta_maybe_upgrade_24(br.rel.as_ref());
         let ksig = sift_f2_spec_key_sig(br.spec);
-        br.list = sift_manifest_batch_begin(br.rel, br.entry.cast(), version, ksig).cast();
+        br.list = sift_manifest_batch_begin(&*br.rel, &*br.entry.cast(), version, ksig).as_ptr().cast();
         br.outputs = sift_spool_budget(batch_output_budget(br.entry.as_ref())).cast();
         br.xform_cx =
             sift_mem_allocset_create(sift_pg_base::pg::context(sift_f2d_current_mcxt()), c"sift compact xform")
@@ -336,7 +336,9 @@ pub unsafe fn sift_compact_batch_end(b: &mut CSiftCompactBatch) {
             let list = br.list;
             pg_try_void(move || {
                 sift_spool_close(outputs.cast());
-                sift_manifest_batch_end(list.cast());
+                if let Some(h) = sift_pg_base::pg::borrow::PgRef::from_raw(list.cast()) {
+                    sift_manifest_batch_end(h);
+                }
             })
         });
     }

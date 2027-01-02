@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_bulk_abort(w: *mut CSiftPartBulkWriter, holdoff: u
     bw.release_bufs();
 }
 /* ---- Fresh bulk runs (`bulk_run.h`) ---- */
-pub extern "C" fn sift_bulk_run_set_building(relid: u32) -> u32 {
+pub fn sift_bulk_run_set_building(relid: u32) -> u32 {
     BULK_BUILDING_RELID.with(|c| c.replace(relid))
 }
 /// Whether no other backend reads or writes the file yet.
@@ -193,8 +193,8 @@ fn takes_bulk_run(rel: &HostRel) -> bool {
     let building = BULK_BUILDING_RELID.with(Cell::get);
     !rel.is_temporary() && (file_is_private(rel) || (building != 0 && rel.oid() == building))
 }
-pub unsafe extern "C" fn sift_bulk_run_eligible(rel: *mut HostRel) -> bool {
-    takes_bulk_run(unsafe { &*rel })
+pub extern "C" fn sift_bulk_run_eligible(rel: &HostRel) -> bool {
+    takes_bulk_run(rel)
 }
 fn bulk_run_start_fresh_inner<'a>(
     rel: &HostRel,
@@ -300,10 +300,9 @@ pub fn sift_fsm_alloc_bulk_extent<'a>(
 ) {
     pg_call_res(Some(rel), || alloc_bulk_extent_inner(cx, rel, want_blocks, out, run_out, false).map(|_| ()));
 }
-pub unsafe extern "C" fn sift_fsm_try_bulk_extent(rel: *mut HostRel, want_blocks: u32, out: *mut CSiftExtent) -> bool {
-    let (rel_ref, out_ref) = unsafe { (&*rel, &mut *out) };
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        alloc_bulk_extent_inner(unsafe { &*xact::current_context() }, rel_ref, want_blocks, out_ref, None, true)
+pub extern "C" fn sift_fsm_try_bulk_extent(rel: &HostRel, want_blocks: u32, out: &mut CSiftExtent) -> bool {
+    pg_call_res(Some(rel), || {
+        alloc_bulk_extent_inner(unsafe { &*xact::current_context() }, rel, want_blocks, out, None, true)
     })
 }
 pub unsafe extern "C" fn sift_bulk_run_begin(rel: &HostRel, ext: *const CSiftExtent, next: c_int) -> *mut CSiftBulkRun {
@@ -323,9 +322,7 @@ pub(crate) fn bulk_run_begin_inner<'a>(
     }
     let mut sorted = ext.to_vec();
     let max_end = sift_rs_bulk_run_sort_extents(&mut sorted, MAX_BLOCK_NUMBER)?;
-    unsafe {
-        sift_f2r_pg_test_disk_full_try(max_end)?;
-    }
+    sift_f2r_pg_test_disk_full_try(max_end)?;
     let mut fresh = Vec::with_capacity(sorted.len());
     for e in &sorted {
         let start = e.start;
@@ -358,7 +355,7 @@ pub fn bulk_run_page_inner(run: &mut CSiftBulkRun) -> Result<&mut [u8; BLCKSZ], 
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bulk_run_write(run: &mut CSiftBulkRun, blk: u32, page: &mut [u8; BLCKSZ]) {
+pub extern "C" fn sift_bulk_run_write(run: &mut CSiftBulkRun, blk: u32, page: &mut [u8; BLCKSZ]) {
     pg_call_res(None, || bulk_run_write_inner(run, blk, page))
 }
 pub fn bulk_run_write_inner(run: &mut CSiftBulkRun, blk: u32, page: &mut [u8; BLCKSZ]) -> Result<(), SiftError> {
@@ -436,7 +433,7 @@ pub unsafe extern "C" fn sift_f2_pages_write(
         })
     });
 }
-pub(crate) unsafe fn chain_write_inner(rel: &HostRel, spec: &CSiftChainSpec) -> Result<u32, SiftError> {
+pub(crate) fn chain_write_inner(rel: &HostRel, spec: &CSiftChainSpec) -> Result<u32, SiftError> {
     unsafe {
         if spec.n <= 0 {
             return Ok(INVALID_BLOCK_NUMBER);
@@ -455,10 +452,10 @@ pub(crate) unsafe fn chain_write_inner(rel: &HostRel, spec: &CSiftChainSpec) -> 
         Ok(blks[0])
     }
 }
-pub unsafe fn sift_f2_chain_write(rel: &HostRel, s: &CSiftChainSpec) -> u32 {
-    pg_call_res(Some(rel), || unsafe { chain_write_inner(rel, s) })
+pub fn sift_f2_chain_write(rel: &HostRel, s: &CSiftChainSpec) -> u32 {
+    pg_call_res(Some(rel), || chain_write_inner(rel, s))
 }
-pub(crate) unsafe fn chain_read_inner(rel: &HostRel, head: u32, spec: &CSiftChainReadSpec) -> Result<(), SiftError> {
+pub(crate) fn chain_read_inner(rel: &HostRel, head: u32, spec: &CSiftChainReadSpec) -> Result<(), SiftError> {
     unsafe {
         let what = if spec.what.is_null() {
             "a page chain".to_owned()
@@ -502,7 +499,7 @@ pub(crate) unsafe fn chain_read_inner(rel: &HostRel, head: u32, spec: &CSiftChai
         Ok(())
     }
 }
-pub unsafe fn sift_f2_chain_read(rel: &HostRel, head: u32, s: &CSiftChainReadSpec) {
-    pg_call_res(Some(rel), || unsafe { chain_read_inner(rel, head, s) });
+pub fn sift_f2_chain_read(rel: &HostRel, head: u32, s: &CSiftChainReadSpec) {
+    pg_call_res(Some(rel), || chain_read_inner(rel, head, s));
 }
 sift_pg_base::from_zeros!(CSiftPartBulkWriter);

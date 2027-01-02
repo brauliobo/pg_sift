@@ -44,16 +44,28 @@ pub struct CSiftCdSummary {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCdRemapMap {
-    pub n: c_int,
-    pub slot: *mut CSiftCdRemap,
-    pub by_new: *mut CSiftCdRemap,
-    pub slot_ht: *mut u32,
-    pub new_ht: *mut u32,
-    pub ht_mask: u32,
-    pub nparts: c_int,
-    pub parts: *mut CSiftCdSummary,
-    pub ngrans: c_int,
-    pub grans: *mut CSiftCdSummary,
+    pub(super) n: c_int,
+    pub(super) slot: *mut CSiftCdRemap,
+    pub(super) by_new: *mut CSiftCdRemap,
+    pub(super) slot_ht: *mut u32,
+    pub(super) new_ht: *mut u32,
+    pub(super) ht_mask: u32,
+    pub(super) nparts: c_int,
+    pub(super) parts: *mut CSiftCdSummary,
+    pub(super) ngrans: c_int,
+    pub(super) grans: *mut CSiftCdSummary,
+}
+impl CSiftCdRemapMap {
+    #[inline]
+    pub fn slots(&self) -> &[CSiftCdRemap] {
+        // SAFETY: `CSiftCdRemapMap` fields are private and initialized by `sift_rs_cd_remap_build`.
+        unsafe { sift_pg_base::guard::opt_slice(self.slot, self.n.max(0) as usize) }
+    }
+    #[inline]
+    pub fn by_new(&self) -> &[CSiftCdRemap] {
+        // SAFETY: `CSiftCdRemapMap` fields are private and initialized by `sift_rs_cd_remap_build`.
+        unsafe { sift_pg_base::guard::opt_slice(self.by_new, self.n.max(0) as usize) }
+    }
 }
 pub use sift_pg_table::types::CVariantExcSummary as CSiftVariantExcSummary;
 sift_pg_base::from_zeros!(CSiftCdSummary, CSiftCdRemapMap);
@@ -63,9 +75,9 @@ fn patch_cell_cmp(a: &CSiftColDeltaPatch, b: &CSiftColDeltaPatch) -> Ordering {
     a.attnum.cmp(&b.attnum).then_with(|| a.row_ordinal.cmp(&b.row_ordinal))
 }
 pub unsafe fn patch_next<'a>(it: &mut CSiftColDeltaPatchIter) -> Option<&'a CSiftColDeltaPatch> {
-    unsafe { next_run(it).first() }
+    next_run(it).first()
 }
-pub(super) unsafe fn next_run<'a>(it: &mut CSiftColDeltaPatchIter) -> &'a [CSiftColDeltaPatch] {
+pub(super) fn next_run<'a>(it: &mut CSiftColDeltaPatchIter) -> &'a [CSiftColDeltaPatch] {
     unsafe {
         if it.n == 1 {
             let start = it.at[0];
@@ -170,7 +182,7 @@ fn put_group_cell(dst: &mut &mut [u8], kind: u32, c: &CSiftCell) -> Option<()> {
     }
     Some(())
 }
-pub(crate) unsafe fn sift_cdi_encode_group(
+pub(crate) fn sift_cdi_encode_group(
     dst: &mut [u8],
     cols: &[sift_pg_table::types::CColDef],
     kinds: &[u32],

@@ -254,7 +254,7 @@ extern void sift_ios_begin_range(SiftExtentReadStream *ios, Relation rel, const 
 								 SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode);
 extern Buffer sift_ios_next(SiftExtentReadStream *ios, SiftIoBufMeta *meta);
 extern void sift_ios_end(SiftExtentReadStream *ios);
-#define sift_ios_exec_slices ((void (*)(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode)) sift_vtbl_f2_storage_manifest[49])
+#define sift_ios_exec_slices ((void (*)(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode)) sift_vtbl_f2_storage_manifest[41])
 #define SIFT_WIDE_BLOCK_SIZE	65536U		/* 64 KB compressed block unit */
 typedef struct SiftBlockCacheKey
 {
@@ -385,7 +385,6 @@ StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header i
 struct SiftBulkRun;
 extern BlockNumber sift_fsm_alloc_meta_page(Relation rel);
 extern void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
-#define sift_fsm_sweep_orphans ((uint64 (*)(Relation rel)) sift_vtbl_f2_storage_manifest[31])
 extern void sift_fsm_track_alloc(Relation rel);
 typedef struct SiftFsmStats
 {
@@ -525,7 +524,7 @@ typedef struct SiftPartTailView
 	bool				cd_cov_complete;
 	uint32				cd_mask;
 } SiftPartTailView;
-#define sift_part_tail_read ((void (*)(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *out)) sift_vtbl_f2_storage_manifest[44])
+#define sift_part_tail_read ((void (*)(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *out)) sift_vtbl_f2_storage_manifest[36])
 struct SiftStructRead;
 typedef bool (*SiftPlanPartMatch) (const struct SiftPartitionEntry *entry, void *arg);
 #ifdef SIFT_TESTING
@@ -789,12 +788,12 @@ typedef struct SiftStructRead
 struct SiftColMetaPageData;
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
 typedef bool (*SiftManifestMatch)(Relation rel, const SiftPartitionEntry *entry, void *arg);
-#define sift_manifest_find_entry_ver ((bool (*)(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out, uint64 *ver_out)) sift_vtbl_f2_storage_manifest[39])
+#define sift_manifest_find_entry_ver ((bool (*)(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out, uint64 *ver_out)) sift_vtbl_f2_storage_manifest[31])
 extern SiftPartDesc *sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts);
-#define sift_manifest_read_scopes ((SiftManifestScopeRef * (*)(Relation rel, const struct SiftColMetaPageData *meta, int *nscopes)) sift_vtbl_f2_storage_manifest[33])
+#define sift_manifest_read_scopes ((SiftManifestScopeRef * (*)(Relation rel, const struct SiftColMetaPageData *meta, int *nscopes)) sift_vtbl_f2_storage_manifest[28])
 #define sift_manifest_commit ((uint64 (*)(Relation rel, const SiftManifestEdit *edit)) sift_vtbl_f2_storage_host_pg[175])
-#define sift_manifest_merge ((void (*)(Relation rel, uint64 keep_id, const uint8 *keep_lo, uint64 drop_id, const uint8 *drop_lo)) sift_vtbl_f2_storage_manifest[35])
-#define sift_manifest_lock_pair ((void (*)(Relation rel, uint64 a, uint64 b, bool acquire)) sift_vtbl_f2_storage_manifest[40])
+#define sift_manifest_merge ((void (*)(Relation rel, uint64 keep_id, const uint8 *keep_lo, uint64 drop_id, const uint8 *drop_lo)) sift_vtbl_f2_storage_manifest[29])
+#define sift_manifest_lock_pair ((void (*)(Relation rel, uint64 a, uint64 b, bool acquire)) sift_vtbl_f2_storage_manifest[32])
 extern uint64 sift_manifest_new_gen(Relation rel, uint32 n);
-#define sift_manifest_check ((uint64 (*)(Relation rel)) sift_vtbl_f2_storage_manifest[32])
+#define sift_manifest_check ((uint64 (*)(Relation rel)) sift_vtbl_f2_storage_manifest[27])
 #endif /* SIFT_META_H */

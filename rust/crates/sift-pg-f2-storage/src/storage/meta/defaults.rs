@@ -103,7 +103,7 @@ pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {
         pg_free(d.cast::<u8>());
     }
 }
-pub unsafe fn sift_defaults_add(dr: &mut CSchemaDefaults, vr: &CDefaultVal) -> c_int {
+pub fn sift_defaults_add(dr: &mut CSchemaDefaults, vr: &CDefaultVal) -> c_int {
     unsafe {
         let max_bytes = sift_f2d_limit_defaults_total_bytes();
         let max_val = sift_f2d_limit_defaults_bytes();
@@ -153,7 +153,7 @@ pub unsafe fn sift_defaults_add(dr: &mut CSchemaDefaults, vr: &CDefaultVal) -> c
         SIFT_DEFAULTS_OK
     }
 }
-pub unsafe fn sift_defaults_add_dropped(dr: &mut CSchemaDefaults, attnum: i16) -> c_int {
+pub fn sift_defaults_add_dropped(dr: &mut CSchemaDefaults, attnum: i16) -> c_int {
     unsafe {
         if !attnum_ok(i64::from(attnum)) {
             return SIFT_DEFAULTS_ATTNUM_BAD;
@@ -178,7 +178,7 @@ pub unsafe fn sift_defaults_add_dropped(dr: &mut CSchemaDefaults, attnum: i16) -
         SIFT_DEFAULTS_OK
     }
 }
-pub unsafe fn sift_defaults_encode(dr: &mut CSchemaDefaults) -> Result<PgSlice<'static, u8>, c_int> {
+pub fn sift_defaults_encode(dr: &mut CSchemaDefaults) -> Result<PgSlice<'static, u8>, c_int> {
     unsafe {
         let max_bytes = sift_f2d_limit_defaults_total_bytes();
         let n = dr.n as usize;
@@ -424,7 +424,7 @@ fn val_equal(a: &CDefaultVal, b: &CDefaultVal) -> bool {
     let sb = unsafe { sift_pg_base::guard::opt_slice(b.s, b.slen as usize) };
     sa == sb
 }
-pub unsafe fn sift_defaults_check(pr: &CSchemaDefaults, cr: &CSchemaDefaults, bad_attnum: &mut i16) -> c_int {
+pub fn sift_defaults_check(pr: &CSchemaDefaults, cr: &CSchemaDefaults, bad_attnum: &mut i16) -> c_int {
     unsafe {
         for pe in sift_pg_base::guard::opt_slice(pr.e, pr.n.max(0) as usize) {
             if let Some(ce) = find_default(cr, pe.attnum)

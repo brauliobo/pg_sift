@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::{McxtRef, RelFields as _};
 use sift_pg_sys::pg::ScanKeyData;
-pub(super) unsafe fn open_preagg<'a>(
+pub(super) fn open_preagg<'a>(
     rel: &HostRel,
     part: &'a CSiftPart,
 ) -> Result<Option<&'a super::types::CSiftPreaggPart>, SiftError> {
@@ -22,12 +22,7 @@ pub(super) unsafe fn open_preagg<'a>(
             .map(|p| &*ptr::from_mut(p).cast::<super::types::CSiftPreaggPart>()))
     }
 }
-pub(super) unsafe fn read_preagg(
-    rel: &HostRel,
-    part: &CSiftPart,
-    dst: &mut [u32],
-    offset: u64,
-) -> Result<bool, SiftError> {
+pub(super) fn read_preagg(rel: &HostRel, part: &CSiftPart, dst: &mut [u32], offset: u64) -> Result<bool, SiftError> {
     let (part, dst_ptr, len) = (ptr::from_ref(part).cast_mut(), dst.as_mut_ptr(), core::mem::size_of_val(dst) as u64);
     unsafe {
         pg_try(move || {
@@ -46,7 +41,7 @@ pub(super) unsafe fn read_preagg(
         })
     }
 }
-pub(super) unsafe fn has_preagg(rel: &HostRel, plan: Option<&CPlanSnapshot>) -> Result<(bool, bool), SiftError> {
+pub(super) fn has_preagg(rel: &HostRel, plan: Option<&CPlanSnapshot>) -> Result<(bool, bool), SiftError> {
     let plan = plan.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
         pg_try(move || {
@@ -71,7 +66,7 @@ pub(super) fn derived_share(heap: &HostRel, index: &HostRel, base: &HostRel) -> 
 pub(super) fn leaf_holds(relid: u64, is_table: bool, att: c_int, kind: c_int) -> Result<bool, SiftError> {
     unsafe { pg_try(move || (crate::host::bindings().agg.sift_f2_ops_leaf_holds)(relid as u32, is_table, att, kind)) }
 }
-pub(super) unsafe fn key_leaf(store: &CSiftF2Store, path: Option<&PgList>, attno: c_int) -> Result<c_int, SiftError> {
+pub(super) fn key_leaf(store: &CSiftF2Store, path: Option<&PgList>, attno: c_int) -> Result<c_int, SiftError> {
     let store = ptr::from_ref(store).cast_mut();
     let path_ptr = path.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
@@ -91,7 +86,7 @@ pub(super) unsafe fn key_leaf(store: &CSiftF2Store, path: Option<&PgList>, attno
         })
     }
 }
-pub(super) unsafe fn scope_layout(
+pub(super) fn scope_layout(
     rel: &HostRel,
     summary: &HostRel,
     out: &mut SiftScopeLayout,
@@ -109,7 +104,7 @@ pub(super) unsafe fn scope_layout(
         })
     }
 }
-pub(super) unsafe fn scope_codes<'a>(
+pub(super) fn scope_codes<'a>(
     base: &'a HostRel,
     input: &[u64],
     ordinal: c_int,
@@ -134,7 +129,7 @@ pub(super) unsafe fn scope_codes<'a>(
         Ok((km.as_ref(), codes))
     }
 }
-pub(super) unsafe fn key_members(
+pub(super) fn key_members(
     heap: &HostRel,
     rel: &HostRel,
     snap: &HostSnap,
@@ -145,6 +140,7 @@ pub(super) unsafe fn key_members(
     member_type: u64,
     by_key: bool,
 ) -> Result<(), SiftError> {
+    let map = map;
     let (snap, map, codes_ptr, count, out_ptr) = (
         snap.as_ptr(),
         map.map_or(ptr::null_mut(), |m| ptr::from_ref(m).cast_mut()),
@@ -173,7 +169,7 @@ pub(super) unsafe fn key_members(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn build_router<'a>(
+pub(super) fn build_router<'a>(
     rel: &HostRel,
     snap: &HostSnap,
     codes: &[i64],
@@ -182,6 +178,7 @@ pub(super) unsafe fn build_router<'a>(
     ord: c_int,
     context: McxtRef<'a>,
 ) -> Result<Option<PgRef<'a, crate::host::CScopeRouter>>, SiftError> {
+    let map = map;
     let (snap, codes_ptr, count, map, span, context) = (
         snap.as_ptr(),
         codes.as_ptr(),
@@ -206,7 +203,7 @@ pub(super) unsafe fn build_router<'a>(
         .map(|r| PgRef::from_raw(r))
     }
 }
-pub(super) unsafe fn open_scope(
+pub(super) fn open_scope(
     owner: &HostRel,
     base: &HostRel,
     meta: &mut SiftScopeMetaC,
@@ -226,7 +223,7 @@ pub(super) unsafe fn open_scope(
         })
     }
 }
-pub(super) unsafe fn close_scope(owner: &HostRel, meta: &mut SiftScopeMetaC, opened: bool) -> Result<(), SiftError> {
+pub(super) fn close_scope(owner: &HostRel, meta: &mut SiftScopeMetaC, opened: bool) -> Result<(), SiftError> {
     let (owner_p, meta_p) = (owner.as_ptr(), ptr::from_mut(meta));
     unsafe {
         pg_try(move || {
@@ -237,7 +234,7 @@ pub(super) unsafe fn close_scope(owner: &HostRel, meta: &mut SiftScopeMetaC, ope
         })
     }
 }
-pub(super) unsafe fn pairs_unchanged(
+pub(super) fn pairs_unchanged(
     owner: &HostRel,
     meta: &SiftScopeMetaC,
     snap: &HostSnap,
@@ -246,7 +243,7 @@ pub(super) unsafe fn pairs_unchanged(
     let (meta, snap) = (ptr::from_ref(meta), snap.as_ptr());
     unsafe { pg_try(move || (crate::host::bindings().scope.sift_f2s_pairs_unchanged)(owner.as_ptr(), ord, meta, snap)) }
 }
-pub(super) unsafe fn stamps_unchanged(
+pub(super) fn stamps_unchanged(
     summary: &HostRel,
     synopsis: &CScopePlanSynopsis,
     snap: &HostSnap,
@@ -266,10 +263,7 @@ pub(super) unsafe fn stamps_unchanged(
         })
     }
 }
-pub(super) unsafe fn read_synopsis(
-    summary: &HostRel,
-    synopsis: &mut CSiftScopePlanSynopsis,
-) -> Result<bool, SiftError> {
+pub(super) fn read_synopsis(summary: &HostRel, synopsis: &mut CSiftScopePlanSynopsis) -> Result<bool, SiftError> {
     let (summary, synopsis) = (summary.as_ptr(), ptr::from_mut(synopsis));
     unsafe {
         pg_try(move || {
@@ -288,12 +282,7 @@ pub(super) fn plan_memo() -> Result<Option<u64>, SiftError> {
         })
     }
 }
-pub(super) unsafe fn topk_reachable(
-    meta: &SiftScopeMetaC,
-    keys: &[i64],
-    hi: i64,
-    want: c_int,
-) -> Result<bool, SiftError> {
+pub(super) fn topk_reachable(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, want: c_int) -> Result<bool, SiftError> {
     let (meta, keys_ptr, count) = (ptr::from_ref(meta), keys.as_ptr(), keys.len() as c_int);
     unsafe {
         pg_try(move || {
@@ -301,7 +290,7 @@ pub(super) unsafe fn topk_reachable(
         })
     }
 }
-pub(super) unsafe fn pair_edits(
+pub(super) fn pair_edits(
     owner: &HostRel,
     meta: &SiftScopeMetaC,
     snap: &HostSnap,
@@ -335,7 +324,7 @@ pub(super) unsafe fn pair_edits(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn build_storage_router<'a>(
+pub(super) fn build_storage_router<'a>(
     index: &HostRel,
     summary: &HostRel,
     snap: &HostSnap,
@@ -371,7 +360,7 @@ pub(super) unsafe fn build_storage_router<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn probe_members(
+pub(super) fn probe_members(
     index: &HostRel,
     summary: &HostRel,
     snap: &HostSnap,
@@ -398,14 +387,14 @@ pub(super) unsafe fn probe_members(
         })
     }
 }
-pub(super) unsafe fn quals(list: &PgList, dst: &mut [CQualInfo]) -> Result<(bool, c_int), SiftError> {
-    pg_try(move || unsafe { super::types::sift_store_quals(list, dst) })
+pub(super) fn quals(list: &PgList, dst: &mut [CQualInfo]) -> Result<(bool, c_int), SiftError> {
+    pg_try(move || super::types::sift_store_quals(list, dst))
 }
 pub(super) fn scoped(rel: &HostRel) -> Result<bool, SiftError> {
     unsafe { pg_try(move || super::types::sift_store_scoped(rel.as_ptr())) }
 }
 
-pub(super) unsafe fn windows(
+pub(super) fn windows(
     rel: &HostRel,
     store: &CSiftF2Store,
     quals: &[ScanKeyData],

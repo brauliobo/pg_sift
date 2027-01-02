@@ -55,7 +55,7 @@ pub fn struct_read_push_inner(
     let prev = CURRENT_READ.with(Cell::get);
     let mut meta_buf = unsafe { sift_struct_read_meta(rel.as_ptr()) };
     let holdoff = sift_mf_pg_holdoff();
-    if meta_buf == INVALID_BUFFER && (hold_meta || !unsafe { sift_mf_pg_struct_epoch_enter(rel) }) {
+    if meta_buf == INVALID_BUFFER && (hold_meta || !sift_mf_pg_struct_epoch_enter(rel)) {
         let b = PgBuf::lock_meta(rel, Lock::Share)?;
         meta_buf = b.into_raw();
         sift_mf_pg_bump_meta_locks();
@@ -464,18 +464,18 @@ pub fn lock_part_inner(
     }
     Ok((ent, lock))
 }
-pub unsafe extern "C" fn sift_manifest_lock_pair(rel: *mut sift_abi::HostRel, a: u64, b: u64, acquire: bool) {
-    pg_call_res(unsafe { rel.as_ref() }, || {
+pub extern "C" fn sift_manifest_lock_pair(rel: &sift_abi::HostRel, a: u64, b: u64, acquire: bool) {
+    pg_call_res(Some(rel), || {
         let lo = a.min(b);
         let hi = a.max(b);
         let ids: &[u64] = if lo == hi { &[lo] } else { &[lo, hi] };
         if acquire {
             for &id in ids {
-                unsafe { PartLock::Change.of(&*rel, id).acquire(LockMode::EXCLUSIVE) }?;
+                PartLock::Change.of(rel, id).acquire(LockMode::EXCLUSIVE)?;
             }
         } else {
             for &id in ids.iter().rev() {
-                unsafe { PartLock::Change.of(&*rel, id).release(LockMode::EXCLUSIVE) };
+                PartLock::Change.of(rel, id).release(LockMode::EXCLUSIVE);
             }
         }
         Ok(())

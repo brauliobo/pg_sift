@@ -431,7 +431,7 @@ pub(super) fn widen_xids(lo: &mut u64, hi: &mut u64, fx: u64) {
     *lo = fxid_older(*lo, fx);
     *hi = fxid_max(*hi, fx);
 }
-pub(super) unsafe fn batch_note_record(
+pub(super) fn batch_note_record(
     b: &mut CSiftColDeltaBatch,
     next: u64,
     rec: &[u8],

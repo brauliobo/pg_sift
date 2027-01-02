@@ -22,7 +22,7 @@ pub(super) struct PatchedElements {
 }
 impl PatchedElements {
     /// The spans of the columns that are a parent and whose number of elements is loaded.
-    pub(super) unsafe fn of_parents(views: &[CColView], parent: &[i16], n: usize) -> Vec<Option<Self>> {
+    pub(super) fn of_parents(views: &[CColView], parent: &[i16], n: usize) -> Vec<Option<Self>> {
         let mut spans: Vec<Option<Self>> = views.iter().map(|_| None).collect();
         for p in parent.iter().filter_map(|&p| usize::try_from(p).ok()) {
             if let (Some(v), Some(slot @ None)) = (views.get(p), spans.get_mut(p))
@@ -100,7 +100,7 @@ pub(super) fn splice<'a, T: Copy + FromZeros>(
     Ok(&mut copy[..new_n])
 }
 /// Copies the arrays of a view of `n` values, with null values in place of those that change.
-pub(super) unsafe fn splice_view(
+pub(super) fn splice_view(
     v: &mut CColView,
     changes: &[SpanChange],
     n: usize,

@@ -48,7 +48,7 @@ pub fn sift_rs_col_delta_part_map_context(cx: McxtRef<'_>) -> Result<sift_pg_bas
         sift_pg_base::pg::PgMemCtx::from_owned(p).ok_or_else(crate::manifest::oom_err)
     }
 }
-pub unsafe fn sift_rs_col_delta_part_map_share(
+pub fn sift_rs_col_delta_part_map_share(
     cx: sift_pg_base::pg::PgMemCtx<'_>,
     m: &mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
@@ -110,12 +110,12 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_col_delta_part_map_hold_in(
+pub fn sift_rs_col_delta_part_map_hold_in(
     cx: &HostMemCtx,
     map: Option<&mut CSiftColDeltaPartMap>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let held = part_map_ref(map).map_or(ptr::null_mut(), ptr::from_mut);
+        let held = part_map_ref(map.map(|m| m)).map_or(ptr::null_mut(), ptr::from_mut);
         if let Err(e) = sift_pg_base::guard::call_host(|eb| {
             sift_pg_base::pg::server::sift_host_mcxt_register_cb(cx.as_ptr(), pm_unref_cb, held.cast(), eb)
         }) {
@@ -148,16 +148,12 @@ pub unsafe extern "C" fn sift_col_delta_gran_map(
     }
 }
 pub unsafe extern "C" fn sift_col_delta_patches_all(it: *mut CSiftColDeltaPatchIter, gm: *const CSiftColDeltaGranMap) {
-    unsafe { iter_init(&mut *it, gm.as_ref(), SIFT_COL_DELTA_MAP_LAYERS, 0, true) };
+    unsafe { iter_init(&mut *it, gm.as_ref().map(|g| g), SIFT_COL_DELTA_MAP_LAYERS, 0, true) };
 }
-pub unsafe fn sift_col_delta_patches_of(
-    it: &mut CSiftColDeltaPatchIter,
-    gm: Option<&CSiftColDeltaGranMap>,
-    attnum: i16,
-) {
-    unsafe { iter_init(it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
+pub fn sift_col_delta_patches_of(it: &mut CSiftColDeltaPatchIter, gm: Option<&CSiftColDeltaGranMap>, attnum: i16) {
+    iter_init(it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false);
 }
-pub unsafe fn sift_col_delta_find_row(
+pub fn sift_col_delta_find_row(
     gm: Option<&CSiftColDeltaGranMap>,
     attnum: i16,
     row: u16,
@@ -177,7 +173,7 @@ pub unsafe fn sift_col_delta_find_row(
         None
     }
 }
-unsafe fn apply_cell(cells: &mut COverlayCells, p: &CSiftColDeltaPatch, attnum: i16) -> Result<(), SiftError> {
+fn apply_cell(cells: &mut COverlayCells, p: &CSiftColDeltaPatch, attnum: i16) -> Result<(), SiftError> {
     unsafe {
         let r = p.row_ordinal as usize;
         let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
@@ -213,18 +209,19 @@ unsafe fn apply_cell(cells: &mut COverlayCells, p: &CSiftColDeltaPatch, attnum: 
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_delta_apply_cells(
+pub(crate) fn sift_rs_col_delta_apply_cells(
     c: &mut COverlayCells,
     gm: Option<&CSiftColDeltaGranMap>,
     attnum: i16,
 ) -> Result<(), SiftError> {
+    let gm = gm;
     unsafe {
         let mut it = CSiftColDeltaPatchIter {
             n: 0,
             at: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
             end: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
         };
-        iter_init(&mut it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false);
+        iter_init(&mut it, gm.map(|g| g), SIFT_COL_DELTA_MAP_LAYERS, attnum, false);
         if c.kind == SIFT_CELL_STR {
             while let Some(p) = patch_next(&mut it) {
                 apply_cell(c, p, attnum)?;

@@ -2,11 +2,11 @@ use super::leaf_is_path_impl;
 use super::op_dispatch::cmap_direct_col as sift_cmap_direct_col;
 use super::scan::store_part_phys_impl;
 use super::types::{
-    CSiftColDeltaGranMap, CSiftF2ColMap, CSiftGranuleDict, CSiftStorePart, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL,
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COL_TID_IDX, SIFT_COLK_GROUP, SIFT_COLTAG_WIDE_BLOB,
-    SIFT_DICT_KIND_STR, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, SIFT_VIS_PART_CLEAN, cd_att_bit,
-    run_store,
+    CSiftColDeltaGranMap, CSiftF2ColMap, CSiftGranuleDict, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL, SIFT_CELL_F8,
+    SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COL_TID_IDX, SIFT_COLK_GROUP, SIFT_COLTAG_WIDE_BLOB, SIFT_DICT_KIND_STR,
+    SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, SIFT_VIS_PART_CLEAN, cd_att_bit, run_store,
 };
+use super::types_scan::CSiftStorePart;
 use crate::f2::manifest::col_delta_idx::patch_next;
 use crate::f2::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_patches_of;
@@ -24,7 +24,7 @@ use sift_f2_l0::scan_algo::active_rows_sparse;
 use sift_f2_part::store::scan::{build_phys_col_bitmap, has_unsure_live_row, plan_ensure_want_chunks_into};
 use sift_host::SiftError;
 use sift_pg_base::{pg::McxtOps, zero::FromZeros};
-unsafe fn leaf_has_col_delta(p: &CSiftStorePart, leaf: usize) -> bool {
+fn leaf_has_col_delta(p: &CSiftStorePart, leaf: usize) -> bool {
     unsafe {
         let pv = p.view();
         let Some(gb) = pv.read.view(0, 0, 0).gb else {
@@ -38,7 +38,7 @@ unsafe fn leaf_has_col_delta(p: &CSiftStorePart, leaf: usize) -> bool {
         (gm.attnum_bloom & cd_att_bit(attno)) != 0
     }
 }
-unsafe fn exc_payload(p: &CSiftStorePart, phys: c_int, r: c_int) -> Result<&[u8], SiftError> {
+fn exc_payload<'a>(p: &'a CSiftStorePart, phys: c_int, r: c_int) -> Result<&'a [u8], SiftError> {
     // SAFETY: `p` has a live granule context and buffer.
     unsafe {
         let pv = p.view();
@@ -58,12 +58,8 @@ fn selected_rows(rows: &[u16], n: usize) -> impl Iterator<Item = usize> + '_ {
     let dense = if rows.is_empty() { n } else { 0 };
     (0..dense).chain(rows.iter().copied().map(usize::from))
 }
-unsafe fn constant_view(
-    p: &CSiftStorePart,
-    leaf: usize,
-    map: &CSiftF2ColMap,
-    rows: &[u16],
-) -> Result<CColView, SiftError> {
+fn constant_view(p: &CSiftStorePart, leaf: usize, rows: &[u16]) -> Result<CColView, SiftError> {
+    let map = p.view().col_map.ok_or_else(|| SiftError::invariant("missing column map"))?;
     unsafe {
         let pv = p.view();
         let gb = pv.read.buffer()?;
@@ -144,7 +140,7 @@ unsafe fn constant_view(
         Ok(v)
     }
 }
-unsafe fn codes_view(p: &CSiftStorePart, phys: c_int, mask: Option<&[u64]>) -> Result<Option<CColView>, SiftError> {
+fn codes_view(p: &CSiftStorePart, phys: c_int, mask: Option<&[u64]>) -> Result<Option<CColView>, SiftError> {
     unsafe {
         let pv = p.view();
         let gb = pv.read.buffer()?;
@@ -182,7 +178,7 @@ unsafe fn codes_view(p: &CSiftStorePart, phys: c_int, mask: Option<&[u64]>) -> R
         Ok(Some(v))
     }
 }
-unsafe fn sparse_decoded_view(
+fn sparse_decoded_view(
     p: &CSiftStorePart,
     leaf: usize,
     phys: c_int,
@@ -199,7 +195,7 @@ unsafe fn sparse_decoded_view(
         let res = (|| -> Result<CColView, SiftError> {
             let cdef = pv.sv.schema.and_then(|sv| sv.col(leaf));
             let mut v = crate::storage::store::filter::decode_view(
-                cdef,
+                cdef.map(|d| d),
                 &gb.view,
                 rows,
                 phys,
@@ -210,7 +206,7 @@ unsafe fn sparse_decoded_view(
                 let has_blob = rows.iter().any(|&r| *v.tag.add(usize::from(r)) == SIFT_COLTAG_WIDE_BLOB);
                 if has_blob {
                     v = crate::storage::store::filter::decode_view(
-                        cdef,
+                        cdef.map(|d| d),
                         &gb.view,
                         rows,
                         phys,
@@ -247,8 +243,8 @@ unsafe fn sparse_decoded_view(
         res
     }
 }
-unsafe fn decoded_view(
-    p: &CSiftStorePart,
+fn decoded_view(
+    p: &mut CSiftStorePart,
     leaf: usize,
     phys: c_int,
     kind: c_int,
@@ -340,8 +336,8 @@ unsafe fn decoded_view(
         Ok(v)
     }
 }
-unsafe fn widened_view(
-    p: &CSiftStorePart,
+fn widened_view(
+    p: &mut CSiftStorePart,
     leaf: usize,
     phys: c_int,
     scale: u8,
@@ -399,7 +395,7 @@ unsafe fn widened_view(
         Ok(out)
     }
 }
-unsafe fn element_view(p: &CSiftStorePart, leaf: usize, phys: c_int) -> Result<CColView, SiftError> {
+fn element_view(p: &CSiftStorePart, leaf: usize, phys: c_int) -> Result<CColView, SiftError> {
     unsafe {
         let pv = p.view();
         let gb = pv.read.buffer()?;
@@ -408,8 +404,14 @@ unsafe fn element_view(p: &CSiftStorePart, leaf: usize, phys: c_int) -> Result<C
         let res = (|| -> Result<CColView, SiftError> {
             let cdef = pv.sv.schema.and_then(|sv| sv.col(leaf));
             let want_codes = pv.sv.dict_leaves.is_some_and(|dl| dl[leaf]);
-            let mut v =
-                crate::storage::store::filter::decode_view(cdef, &gb.view, &[], phys, u32::from(gb.nrows), want_codes)?;
+            let mut v = crate::storage::store::filter::decode_view(
+                cdef.map(|d| d),
+                &gb.view,
+                &[],
+                phys,
+                u32::from(gb.nrows),
+                want_codes,
+            )?;
             pg_decode_payloads(&gb.view, phys, &mut v)?;
             Ok(v)
         })();
@@ -417,7 +419,8 @@ unsafe fn element_view(p: &CSiftStorePart, leaf: usize, phys: c_int) -> Result<C
         res
     }
 }
-unsafe fn resolve_phys_leaf(map: Option<&CSiftF2ColMap>, ncols: c_int, leaf: c_int) -> c_int {
+fn resolve_phys_leaf(p: &CSiftStorePart, ncols: c_int, leaf: c_int) -> c_int {
+    let map = p.view().col_map;
     if leaf < 0 || leaf >= ncols {
         -1
     } else if let Some(map) = map {
@@ -426,121 +429,125 @@ unsafe fn resolve_phys_leaf(map: Option<&CSiftF2ColMap>, ncols: c_int, leaf: c_i
         leaf
     }
 }
-unsafe fn load_group_leaves(p: &CSiftStorePart, ls: &[c_int]) -> Result<(), SiftError> {
+fn load_group_leaves(p: &mut CSiftStorePart, ls: &[c_int]) -> Result<(), SiftError> {
     unsafe {
-        let (s, o, r) = (&*p.s, &*(*p.s).o, &*p.r);
-        let (map, ncols) = ((*(*r.gb).pin).col_map.cast::<CSiftF2ColMap>().as_ref(), (*s.store).ncols);
+        let ncols = p.view().sv.store.ncols;
         let mut chunks = Vec::with_capacity(ls.len());
         for &leaf in ls {
-            let phys = resolve_phys_leaf(map, ncols, leaf);
-            if phys >= 0 && (*r.views.add(leaf as usize)).isnull.is_null() {
+            let phys = resolve_phys_leaf(p, ncols, leaf);
+            if phys >= 0 && p.read_view(0, ncols.max(0) as usize, 0).views[leaf as usize].isnull.is_null() {
                 chunks.push(phys + 1);
             }
         }
         if !chunks.is_empty() {
-            let _ = pg_gbuf_ensure_chunks(&*o.rel, &mut *r.gb, &chunks)?;
+            let rel = p.rel();
+            let gb = p.read_mut().view_mut(0, 0).gb.ok_or_else(|| SiftError::invariant("missing granule buffer"))?;
+            let _ = pg_gbuf_ensure_chunks(rel, gb, &chunks)?;
         }
         for &leaf in ls {
-            let phys = resolve_phys_leaf(map, ncols, leaf);
-            if phys < 0 || !((*r.views.add(leaf as usize)).isnull.is_null()) {
+            let phys = resolve_phys_leaf(p, ncols, leaf);
+            if phys < 0 || !p.read_view(0, ncols.max(0) as usize, 0).views[leaf as usize].isnull.is_null() {
                 continue;
             }
             let lu = leaf as usize;
-            let v = leaf_view_for_phys(p, lu, phys, map, None, &[])?;
-            r.views.add(lu).write(v);
+            let v = leaf_view_for_phys(p, lu, phys, None, &[])?;
+            p.read_view_mut(0, ncols.max(0) as usize).views[lu] = v;
         }
         Ok(())
     }
 }
-unsafe fn leaf_view_for_phys(
-    p: &CSiftStorePart,
+fn leaf_view_for_phys(
+    p: &mut CSiftStorePart,
     leaf: usize,
     phys: c_int,
-    map: Option<&CSiftF2ColMap>,
     mask: Option<&[u64]>,
     rows: &[u16],
 ) -> Result<CColView, SiftError> {
     unsafe {
         let pv = p.view();
+        let map = pv.col_map;
         let is_elem = pv.sv.schema.and_then(|sv| sv.col(leaf)).is_some_and(|c| c.parent >= 0);
+        let kind = pv.sv.kinds[leaf];
         if is_elem {
             element_view(p, leaf, phys)
         } else if let Some(map) = map
             && (*map.phys_kind.add(leaf)) as u32 == SIFT_CELL_INT
-            && pv.sv.kinds[leaf] as u32 == SIFT_CELL_STR
+            && kind as u32 == SIFT_CELL_STR
         {
-            widened_view(p, leaf, phys, *map.old_scale.add(leaf), mask, rows)
+            let scale = *map.old_scale.add(leaf);
+            widened_view(p, leaf, phys, scale, mask, rows)
         } else {
-            decoded_view(p, leaf, phys, pv.sv.kinds[leaf], mask, rows)
+            decoded_view(p, leaf, phys, kind, mask, rows)
         }
     }
 }
-unsafe fn patch_loaded_elems(p: &CSiftStorePart) -> Result<(), SiftError> {
+fn patch_loaded_elems(p: &mut CSiftStorePart) -> Result<(), SiftError> {
     unsafe {
-        let pv = p.view();
-        let gb = pv.read.buffer()?;
-        let patch_arg = gb.patch_arg;
-        if patch_arg.is_null() {
-            return Ok(());
-        }
-        let ncols = pv.sv.store.ncols.max(0) as usize;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pv.read.gcx);
+        let store = &*(*p.s).store;
+        let ncols = store.ncols.max(0) as usize;
+        let parents = (!store.spec.parent.is_null()).then(|| crate::guard::opt_slice(store.parent, ncols));
+        let leaf_attno = (!store.leaf_attno.is_null()).then(|| crate::guard::opt_slice(store.leaf_attno, ncols));
+        let (patch_arg, gcx, nrows) = {
+            let pv = p.view();
+            let gb = pv.read.buffer()?;
+            if gb.patch_arg.is_null() {
+                return Ok(());
+            }
+            (gb.patch_arg, pv.read.gcx, c_int::from(gb.nrows))
+        };
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         use crate::manifest::col_delta_idx::patch::exports;
         let patch = &*patch_arg.cast();
-        let parents = (!pv.sv.store.spec.parent.is_null()).then_some(pv.sv.parent);
-        let nrows = c_int::from(gb.nrows);
         exports::load_group_leaves(patch, parents, |ls| load_group_leaves(p, ls))?;
         let res = exports::sift_rs_cdi_patch_granule_att(
             patch,
             parents,
-            (!pv.sv.store.leaf_attno.is_null()).then_some(pv.sv.leaf_attno),
-            p.read_mut().view_mut(0, ncols).views,
+            leaf_attno,
+            p.read_view_mut(0, ncols).views,
             None,
             nrows,
-            &*pv.read.gcx,
+            &*gcx,
         );
         drop(_mcxt);
         res
     }
 }
-pub(crate) unsafe fn store_deferred_load_leaves(p: &CSiftStorePart, ls: &[c_int], mask: Option<&[u64]>, n: c_int) {
-    unsafe {
-        run_store(None, (), || {
-            if ls.is_empty() {
-                return Ok(());
+pub(crate) fn store_deferred_load_leaves(p: &mut CSiftStorePart, ls: &[c_int], mask: Option<&[u64]>, n: c_int) {
+    run_store(None, (), || {
+        if ls.is_empty() {
+            return Ok(());
+        }
+        let ncols = p.view().sv.store.ncols.max(0) as usize;
+        let mut want = vec![false; ncols.max(1)];
+        let mut any = false;
+        let rv = p.read_view(0, ncols, 0);
+        for &leaf in ls {
+            if leaf >= 0 && (leaf as usize) < ncols && rv.views[leaf as usize].isnull.is_null() {
+                want[leaf as usize] = true;
+                any = true;
             }
-            let (s, r) = (&*p.s, &*p.r);
-            let ncols = (*s.store).ncols.max(0) as usize;
-            let mut want = vec![false; ncols.max(1)];
-            let mut any = false;
-
-            for &leaf in ls {
-                if leaf >= 0 && (leaf as usize) < ncols && (*r.views.add(leaf as usize)).isnull.is_null() {
-                    want[leaf as usize] = true;
-                    any = true;
-                }
+        }
+        if !any {
+            return Ok(());
+        }
+        store_ensure_want_chunks(p, Some(&want[..ncols]), false)?;
+        let gn = usize::from(p.buffer()?.nrows);
+        let nw = gn.div_ceil(64);
+        let mut keep = [0u64; SIFT_DV_MASK_WORDS];
+        if let Some(ms) = mask.filter(|_| n as usize == gn) {
+            keep[..nw].copy_from_slice(ms);
+        } else {
+            let r = p.view().read;
+            for w in 0..nw {
+                keep[w] = r.live[w] | r.maybe[w];
             }
-            if !any {
-                return Ok(());
-            }
-            store_ensure_want_chunks(p, Some(&want[..ncols]), false)?;
-            let gn = usize::from((*r.gb).nrows);
-            let nw = gn.div_ceil(64);
-            let mut keep = [0u64; SIFT_DV_MASK_WORDS];
-            if let Some(ms) = mask.filter(|_| n as usize == gn) {
-                keep[..nw].copy_from_slice(ms);
-            } else {
-                for w in 0..nw {
-                    keep[w] = r.live[w] | r.maybe[w];
-                }
-            }
-            let nlive: u32 = keep[..nw].iter().map(|w| w.count_ones()).sum();
-            store_scan_load_views(p, &want[..ncols], &keep, nlive)?;
-            store_scan_refuse_unsure(p)
-        });
-    }
+        }
+        let nlive: u32 = keep[..nw].iter().map(|w| w.count_ones()).sum();
+        store_scan_load_views(p, &want[..ncols], &keep, nlive)?;
+        store_scan_refuse_unsure(p)
+    });
 }
-pub(crate) unsafe fn store_deferred_load_elems(p: &CSiftStorePart, leaf: c_int, elems_s: &[u16]) {
+pub(crate) fn store_deferred_load_elems(p: &mut CSiftStorePart, leaf: c_int, elems_s: &[u16]) {
     run_store(None, (), || {
         let (s, o, r) = unsafe { (&*p.s, &*(*p.s).o, &*p.r) };
         let res = unsafe {
@@ -562,7 +569,7 @@ pub(crate) unsafe fn store_deferred_load_elems(p: &CSiftStorePart, leaf: c_int, 
                 .and_then(|sv| sv.col(leaf as usize));
 
             let r = crate::storage::store::filter::decode_elems(
-                cdef,
+                cdef.map(|d| d),
                 &(*r.gb).view,
                 elems_s,
                 &mut *r.views.add(leaf as usize),
@@ -575,7 +582,7 @@ pub(crate) unsafe fn store_deferred_load_elems(p: &CSiftStorePart, leaf: c_int, 
         res
     });
 }
-pub(crate) unsafe fn store_deferred_leaf_zone(p: &CSiftStorePart, leaf: c_int) -> Option<(SiftZone, u32)> {
+pub(crate) fn store_deferred_leaf_zone(p: &mut CSiftStorePart, leaf: c_int) -> Option<(SiftZone, u32)> {
     unsafe {
         run_store(None, None, || {
             let (s, o, r, pin) = (&*p.s, &*(*p.s).o, &*p.r, p.pin);
@@ -586,7 +593,7 @@ pub(crate) unsafe fn store_deferred_leaf_zone(p: &CSiftStorePart, leaf: c_int) -
                 return Ok(None);
             }
             let map = (*(*r.gb).pin).col_map.cast::<CSiftF2ColMap>().as_ref();
-            let phys = sift_cmap_direct_col(map, leaf);
+            let phys = sift_cmap_direct_col(map.map(|m| m), leaf);
             if phys < 0 || (*pin).header().is_none_or(|hdr| phys >= i32::from(hdr.ncols)) {
                 return Ok(None);
             }
@@ -603,70 +610,77 @@ pub(crate) unsafe fn store_deferred_leaf_zone(p: &CSiftStorePart, leaf: c_int) -
         })
     }
 }
-pub(crate) unsafe fn store_ensure_want_chunks(
-    p: &CSiftStorePart,
+pub(crate) fn store_ensure_want_chunks(
+    p: &mut CSiftStorePart,
     want: Option<&[bool]>,
     need_tids: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pv = p.view();
-        let nc = pv.sv.store.ncols.max(0) as usize;
-        let rm = p.read_mut().view_mut(0, nc);
-        let loaded: Vec<bool> = rm.views.iter().map(|v| !v.isnull.is_null()).collect();
-        let pc = pv.col_map.map(|m| crate::guard::opt_slice(m.phys_col, nc));
-        let pars = crate::guard::opt_slice(pv.sv.store.parent, nc);
-        let mut chunks = vec![0i32; nc * 2 + 1];
-        let n = plan_ensure_want_chunks_into(want, &loaded, pc, pars, need_tids, SIFT_COL_TID_IDX, &mut chunks);
+        let rel = p.rel();
+        let (nc, loaded, chunks, n) = {
+            let pv = p.view();
+            let nc = pv.sv.store.ncols.max(0) as usize;
+            let rv = p.read_view(0, nc, 0);
+            let loaded: Vec<bool> = rv.views.iter().map(|v| !v.isnull.is_null()).collect();
+            let pc = pv.col_map.map(|m| crate::guard::opt_slice(m.phys_col, nc));
+            let pars = crate::guard::opt_slice(pv.sv.store.parent, nc);
+            let mut chunks = vec![0i32; nc * 2 + 1];
+            let n = plan_ensure_want_chunks_into(want, &loaded, pc, pars, need_tids, SIFT_COL_TID_IDX, &mut chunks);
+            (nc, loaded, chunks, n)
+        };
+        let _ = (nc, loaded);
         if n > 0 {
-            let gb_mut = rm.gb.ok_or_else(|| SiftError::invariant("missing granule buffer"))?;
-            let _ = pg_gbuf_ensure_chunks(pv.sv.rel, gb_mut, &chunks[..n])?;
+            let gb_mut =
+                p.read_mut().view_mut(0, 0).gb.ok_or_else(|| SiftError::invariant("missing granule buffer"))?;
+            let _ = pg_gbuf_ensure_chunks(rel, gb_mut, &chunks[..n])?;
         }
         Ok(())
     }
 }
-pub(crate) unsafe fn store_scan_load_views(
-    p: &CSiftStorePart,
+pub(crate) fn store_scan_load_views(
+    p: &mut CSiftStorePart,
     want: &[bool],
     mask: &[u64; SIFT_DV_MASK_WORDS],
     live: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pv = p.view();
-        let rm = p.read_mut().view_mut(0, want.len());
-        let gb = rm.gb.ok_or_else(|| SiftError::invariant("missing granule buffer"))?;
-        let map = pv.col_map;
+        let nrows = usize::from(p.buffer()?.nrows);
         let mut sparse = [0u16; SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK];
-        let count = active_rows_sparse(mask, live, usize::from(gb.nrows), &mut sparse);
+        let count = active_rows_sparse(mask, live, nrows, &mut sparse);
         let rows = &sparse[..count];
-        for (leaf, (&needed, view)) in want.iter().zip(rm.views.iter_mut()).enumerate() {
-            if !needed || !view.isnull.is_null() {
+        for (leaf, &needed) in want.iter().enumerate() {
+            if !needed || !p.read_view(0, want.len(), 0).views[leaf].isnull.is_null() {
                 continue;
             }
-            let phys = match map {
-                Some(m) => c_int::from(*m.phys_col.add(leaf)),
-                None => leaf as i32,
+            let (phys, has_map) = {
+                let pv = p.view();
+                let map = pv.col_map;
+                let phys = match map {
+                    Some(m) => c_int::from(*m.phys_col.add(leaf)),
+                    None => leaf as i32,
+                };
+                if phys < 0 && leaf_is_path_impl(Some(pv.sv.store), leaf as i32) {
+                    let name = pv
+                        .sv
+                        .schema
+                        .and_then(|sv| sv.col(leaf))
+                        .and_then(|c| sift_pg_base::guard::opt_cstr(c.name))
+                        .unwrap_or("");
+                    crate::storage::store::filter::unsupported_column(name)?;
+                }
+                (phys, map.is_some())
             };
-            if phys < 0 && leaf_is_path_impl(Some(pv.sv.store), leaf as i32) {
-                let name = pv
-                    .sv
-                    .schema
-                    .and_then(|sv| sv.col(leaf))
-                    .and_then(|c| sift_pg_base::guard::opt_cstr(c.name))
-                    .unwrap_or("");
-                crate::storage::store::filter::unsupported_column(name)?;
-            }
-            *view = if phys < 0
-                && let Some(m) = map
-            {
-                constant_view(p, leaf, m, rows)?
+            let view = if phys < 0 && has_map {
+                constant_view(p, leaf, rows)?
             } else {
-                leaf_view_for_phys(p, leaf, phys, map, Some(mask), rows)?
+                leaf_view_for_phys(p, leaf, phys, Some(mask), rows)?
             };
+            p.read_view_mut(0, want.len()).views[leaf] = view;
         }
         patch_loaded_elems(p)
     }
 }
-unsafe fn build_phys_bitmap<'a>(p: &'a CSiftStorePart, lw: &[bool]) -> Result<(&'a mut [bool], usize), SiftError> {
+fn build_phys_bitmap<'a>(p: &'a CSiftStorePart, lw: &[bool]) -> Result<(&'a mut [bool], usize), SiftError> {
     unsafe {
         let pv = p.view();
         let pncols = pv.part()?.hdr().ncols as usize;
@@ -678,26 +692,32 @@ unsafe fn build_phys_bitmap<'a>(p: &'a CSiftStorePart, lw: &[bool]) -> Result<(&
         Ok((sift_pg_base::guard::opt_slice_mut(dst, pncols.max(1)), cnt))
     }
 }
-pub(crate) unsafe fn store_scan_init_phys(p: &CSiftStorePart) -> Result<(), SiftError> {
+pub(crate) fn store_scan_init_phys(p: &mut CSiftStorePart) -> Result<(), SiftError> {
     unsafe {
-        let pv = p.view();
+        let (phys, pw_ptr, ppw_ptr, all_phys_want, has_out_only) = {
+            let pv = p.view();
+            let phys = store_part_phys_impl(pv.sv.store, pv.col_map.map(|m| m), Some(pv.cx))?
+                .map_or(ptr::null(), |v| v.into_raw().cast());
+            let ncols = pv.sv.store.ncols.max(0) as usize;
+            let (pw, nwant) = build_phys_bitmap(p, crate::guard::opt_slice(pv.scan.want, ncols))?;
+            let (ppw, _) = build_phys_bitmap(p, crate::guard::opt_slice(pv.scan.pred_want, ncols))?;
+            let all_phys_want = nwant == pv.part()?.hdr().ncols as usize;
+            let out_want = crate::guard::opt_slice(pv.scan.out_want, ncols);
+            let pred_want = crate::guard::opt_slice(pv.scan.pred_want, ncols);
+            let has_out_only = out_want.iter().zip(pred_want.iter()).any(|(&o, &pr)| o && !pr);
+            (phys, pw.as_ptr(), ppw.as_ptr(), all_phys_want, has_out_only)
+        };
         let r = p.read_mut();
-        r.phys =
-            store_part_phys_impl(pv.sv.store, pv.col_map, Some(pv.cx))?.map_or(ptr::null(), |v| v.into_raw().cast());
-        let ncols = pv.sv.store.ncols.max(0) as usize;
-        let (pw, nwant) = build_phys_bitmap(p, crate::guard::opt_slice(pv.scan.want, ncols))?;
-        let (ppw, _) = build_phys_bitmap(p, crate::guard::opt_slice(pv.scan.pred_want, ncols))?;
-        r.phys_want = pw.as_ptr();
-        r.phys_pred_want = ppw.as_ptr();
-        r.all_phys_want = nwant == pv.part()?.hdr().ncols as usize;
-        let out_want = crate::guard::opt_slice(pv.scan.out_want, ncols);
-        let pred_want = crate::guard::opt_slice(pv.scan.pred_want, ncols);
-        r.has_out_only = out_want.iter().zip(pred_want.iter()).any(|(&o, &pr)| o && !pr);
+        r.phys = phys;
+        r.phys_want = pw_ptr;
+        r.phys_pred_want = ppw_ptr;
+        r.all_phys_want = all_phys_want;
+        r.has_out_only = has_out_only;
         Ok(())
     }
 }
-pub(crate) unsafe fn store_part_dicts_answer(
-    p: &CSiftStorePart,
+pub(crate) fn store_part_dicts_answer(
+    p: &mut CSiftStorePart,
     offer: &super::scan::DictOffer<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -747,7 +767,8 @@ pub(crate) unsafe fn store_part_dicts_answer(
                 return Ok(false);
             }
         }
-        let exc_p = pg_pin_exc(pv.sv.rel, p.pin_mut()?)?;
+        let pin_mut = p.pin.as_mut().ok_or_else(|| SiftError::invariant("missing store part pin"))?;
+        let exc_p = pg_pin_exc(pv.sv.rel, pin_mut)?;
         let exc = exc_p;
         let phys_s = pv.read.view(0, pv.sv.store.ncols.max(0) as usize, 0).phys;
         let mut dicts: Vec<CSiftGranuleDict> = vec![FromZeros::new_zeroed(); nl.max(1)];
@@ -770,8 +791,8 @@ pub(crate) unsafe fn store_part_dicts_answer(
         sift_pg_base::pg::pg_try_call(|| offer(pv.desc, &dicts))
     }
 }
-pub(crate) unsafe fn store_scan_refuse_unsure(p: &CSiftStorePart) -> Result<(), SiftError> {
-    let pv = unsafe { p.view() };
+pub(crate) fn store_scan_refuse_unsure(p: &CSiftStorePart) -> Result<(), SiftError> {
+    let pv = p.view();
     if pv.scan.ncheck <= 0 {
         return Ok(());
     }

@@ -286,7 +286,7 @@ sift_pg_base::pg_extern! {
     pub(crate) fn sift_store_numeric(value: i64, scale: c_int, size: *mut u64) -> *mut c_void;
     pub(crate) fn sift_store_numeric_exception(data: *const c_char, len: u64, cx: *mut sift_abi::HostMemCtx) -> *mut c_void;
 }
-pub(crate) unsafe fn sift_store_close_rel(rel: &HostRel, unlock: bool) {
+pub(crate) fn sift_store_close_rel(rel: &HostRel, unlock: bool) {
     use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
     // SAFETY: caller owns an open relation handle and chooses whether to release its lock.
     unsafe {
@@ -313,7 +313,7 @@ pub(crate) fn sift_store_local(rel: &HostRel) -> bool {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_snapshot<'a>() -> Option<&'a sift_abi::HostSnap> {
+pub(crate) fn sift_store_snapshot<'a>() -> Option<&'a sift_abi::HostSnap> {
     unsafe {
         if sift_pg_sys::pg::ActiveSnapshotSet() { sift_pg_base::pg::server::GetActiveSnapshot().as_ref() } else { None }
     }
@@ -369,7 +369,7 @@ pub(crate) fn sift_store_snapshot_bounds() -> Option<(u64, u64, u64)> {
         ))
     }
 }
-pub(crate) unsafe fn sift_store_quals(quals: &sift_abi::PgList, out: &mut [CQualInfo]) -> (bool, c_int) {
+pub(crate) fn sift_store_quals(quals: &sift_abi::PgList, out: &mut [CQualInfo]) -> (bool, c_int) {
     unsafe {
         let quals = core::ptr::from_ref(quals).cast_mut();
         let layout = sift_pg_base::sys::pg_layout();

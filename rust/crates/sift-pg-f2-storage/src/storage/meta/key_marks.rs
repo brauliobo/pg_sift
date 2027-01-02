@@ -125,7 +125,7 @@ pub fn sift_key_marks_cap_subgran(b: Option<&mut SiftKeyMarksBuilder>, max_sub_b
         br.has_sub = false;
     }
 }
-pub unsafe fn sift_key_marks_add_sub(
+pub fn sift_key_marks_add_sub(
     b: Option<&mut SiftKeyMarksBuilder>,
     first: &[SiftKeyValC],
     last: &[SiftKeyValC],
@@ -160,7 +160,7 @@ pub unsafe fn sift_key_marks_add_sub(
         br.nsub += 1;
     }
 }
-pub unsafe fn sift_key_marks_add(b: Option<&mut SiftKeyMarksBuilder>, first: &[SiftKeyValC], last: &[SiftKeyValC]) {
+pub fn sift_key_marks_add(b: Option<&mut SiftKeyMarksBuilder>, first: &[SiftKeyValC], last: &[SiftKeyValC]) {
     unsafe {
         let Some(br) = b else { return };
         let kb = usize::from(br.spec.key_bytes);
@@ -197,7 +197,7 @@ pub unsafe fn sift_key_marks_add(b: Option<&mut SiftKeyMarksBuilder>, first: &[S
     }
 }
 pub use sift_f2_wire::key_marks::builder::key_marks_aux_bytes as sift_key_marks_aux_bytes;
-pub unsafe fn sift_key_marks_finish(br: PgBox<'_, SiftKeyMarksBuilder>) -> Option<HostBytes> {
+pub fn sift_key_marks_finish(br: PgBox<'_, SiftKeyMarksBuilder>) -> Option<HostBytes> {
     unsafe {
         let body = key_marks_base_size(br.n, br.spec.key_bytes, br.has_hi) - (SiftKeyMarksHdr::WIRE_SIZE as u64);
         let emit_sub = br.has_sub && br.has_hi && br.nsub > 0 && !br.sub_off.is_null();

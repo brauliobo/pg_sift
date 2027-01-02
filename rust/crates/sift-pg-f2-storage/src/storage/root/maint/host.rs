@@ -189,8 +189,7 @@ pub(super) unsafe fn load_col_stats(
     rel: &HostRel,
     part: PartViewRef<'_>,
 ) -> Result<Option<crate::f2::storage::meta::stats::SiftColStatsC>, SiftError> {
-    let mut cs =
-        crate::f2::storage::meta::stats::SiftColStatsC { hdr: ptr::null(), recs: ptr::null(), nulls: ptr::null() };
+    let mut cs = crate::f2::storage::meta::stats::SiftColStatsC::default();
     let has = unsafe {
         crate::f2::storage::part::marks::column_stats::sift_rs_part_col_stats(
             rel,

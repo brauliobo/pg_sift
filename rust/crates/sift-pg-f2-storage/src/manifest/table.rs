@@ -58,7 +58,7 @@ pub static MANIFEST: ManifestHost = ManifestHost {
         super::fm_entry::sift_col_delta_batch_split(&mut *b, room, next, &mut *head)
     },
     sift_col_delta_build_part_map: |chain, g, n, ops, why| unsafe {
-        super::fm_entry::sift_col_delta_build_gran_map_at_cut(chain, g, n, u32::MAX, u64::MAX, ops, why)
+        super::fm_entry::sift_col_delta_build_gran_map_at_cut(&mut *chain, g, n, u32::MAX, u64::MAX, &*ops, &mut *why)
     },
     sift_col_delta_chain_append: super::fm_entry::sift_col_delta_chain_append,
     sift_col_delta_chain_free: super::col_delta::chain::sift_col_delta_chain_free,
@@ -326,7 +326,7 @@ pub static MANIFEST_IO: ManifestBHost = ManifestBHost {
             sift_pg_base::guard::opt_slice(rec, bytes as usize),
         )
     },
-    sift_rs_col_delta_collect_page: |c, page, from_used, to_used, part_gen, ngranules, granule, ops, why, out_ok| unsafe {
+    sift_rs_col_delta_collect_page: |c, page, from_used, to_used, part_gen, ngranules, granule, ops, why, out_ok| {
         super::col_delta_overlay::sift_rs_col_delta_collect_page(
             super::col_delta_overlay::SiftRsColDeltaCollectPageArgs {
                 c,
@@ -379,7 +379,12 @@ pub static MANIFEST_IO: ManifestBHost = ManifestBHost {
     },
     sift_source_next: super::mf::rt_parts::sift_source_next,
     sift_standby_recycled: super::rt::io_meta::sift_standby_recycled,
-    sift_vis_f2_manifest_now: super::fm_entry::sift_vis_f2_manifest_now,
+    sift_vis_f2_manifest_now: {
+        unsafe extern "C" fn w(rel: *mut sift_abi::HostRel) -> u64 {
+            super::fm_entry::sift_vis_f2_manifest_now(unsafe { &*rel })
+        }
+        w
+    },
     sift_xlog_catch_release: super::rt::io_meta::sift_xlog_catch_release,
     struct_read_end_inner: super::mf::rt_read::struct_read_end_inner,
     struct_read_push_inner: super::mf::rt_read::struct_read_push_inner,

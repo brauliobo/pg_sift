@@ -19,16 +19,16 @@ use sift_abi::HostRel;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 
-pub unsafe extern "C" fn sift_fsm_quarantine_peek(rel: &HostRel) -> CSiftFsmQuarantinePeek {
+pub extern "C" fn sift_fsm_quarantine_peek(rel: &HostRel) -> CSiftFsmQuarantinePeek {
     pg_call_res(Some(rel), || quarantine_peek(rel))
 }
-pub unsafe extern "C" fn sift_fsm_reclaim_blocker(rel: &HostRel, peek: &CSiftFsmQuarantinePeek) -> *const c_char {
+pub extern "C" fn sift_fsm_reclaim_blocker(rel: &HostRel, peek: &CSiftFsmQuarantinePeek) -> *const c_char {
     pg_call_res(Some(rel), || reclaim_blocker(rel, peek).map(CStr::as_ptr))
 }
-pub unsafe extern "C" fn sift_fsm_tail_blocker(rel: &HostRel) -> c_int {
+pub extern "C" fn sift_fsm_tail_blocker(rel: &HostRel) -> c_int {
     pg_call_res(Some(rel), || tail_blocker(rel))
 }
-pub unsafe extern "C" fn sift_fsm_shrink_block(rel: &HostRel, noted: u16) -> c_int {
+pub extern "C" fn sift_fsm_shrink_block(rel: &HostRel, noted: u16) -> c_int {
     pg_call_res(Some(rel), || shrink_block(rel, noted))
 }
 pub unsafe extern "C" fn sift_uncommitted_guard_track_extents(
@@ -43,56 +43,56 @@ pub unsafe extern "C" fn sift_uncommitted_guard_track_blocks(g: &mut Uncommitted
     // SAFETY: C passes `n` blocks.
     unsafe { pg_global::result(|| g.track_blocks(opt_slice(blks, n.max(0) as usize))) };
 }
-pub unsafe fn sift_fsm_move_meta_below(rel: &HostRel, cut: u32, pages: u32) -> bool {
+pub fn sift_fsm_move_meta_below(rel: &HostRel, cut: u32, pages: u32) -> bool {
     pg_call_res(Some(rel), || move_meta_below(rel, cut, pages))
 }
-pub unsafe fn sift_fsm_slab_room_below(rel: &HostRel, from: u32) -> bool {
+pub fn sift_fsm_slab_room_below(rel: &HostRel, from: u32) -> bool {
     pg_call_res(Some(rel), || slab_room_below(rel, from))
 }
-pub unsafe fn sift_fsm_rehome_lists(rel: &HostRel, from: u32) -> u32 {
+pub fn sift_fsm_rehome_lists(rel: &HostRel, from: u32) -> u32 {
     pg_call_res(Some(rel), || rehome_lists(rel, from))
 }
-pub unsafe extern "C" fn sift_fsm_tail_coarse(rel: &HostRel, hw: u32, nblocks: u32) -> CSiftTailCoarse {
+pub extern "C" fn sift_fsm_tail_coarse(rel: &HostRel, hw: u32, nblocks: u32) -> CSiftTailCoarse {
     pg_call_res(Some(rel), || sift_rs_fsm_tail_coarse(rel, hw, nblocks))
 }
-pub unsafe extern "C" fn sift_fsm_suffix_blocks(rel: &HostRel, nblocks: u32, matured: &mut u64) -> u64 {
+pub extern "C" fn sift_fsm_suffix_blocks(rel: &HostRel, nblocks: u32, matured: &mut u64) -> u64 {
     let (blocks, out) = pg_call_res(Some(rel), || suffix_blocks(rel, nblocks));
     *matured = out;
     blocks
 }
-pub unsafe extern "C" fn sift_fsm_tail_pending_meta_blocks(rel: &HostRel, end: u32) -> u64 {
+pub extern "C" fn sift_fsm_tail_pending_meta_blocks(rel: &HostRel, end: u32) -> u64 {
     pg_call_res(Some(rel), || tail_pending_meta_blocks(rel, end))
 }
 pub unsafe fn sift_fsm_tail_shrink(rel: &HostRel, relocated: bool) -> CSiftTailShrinkResult {
     pg_call_res(Some(rel), || tail_shrink(rel, relocated))
 }
-pub unsafe fn sift_fsm_is_meta_block(rel: &HostRel, blk: u32) -> bool {
+pub fn sift_fsm_is_meta_block(rel: &HostRel, blk: u32) -> bool {
     pg_call_res(Some(rel), || sift_rs_fsm_is_meta_block(rel, blk))
 }
-pub unsafe fn sift_fsm_slab_rehome_start(rel: &HostRel, end: u32) -> u32 {
+pub fn sift_fsm_slab_rehome_start(rel: &HostRel, end: u32) -> u32 {
     pg_call_res(Some(rel), || sift_rs_fsm_slab_rehome_start(rel, end))
 }
-pub unsafe fn sift_fsm_meta_used_from(rel: &HostRel, from: u32) -> u32 {
+pub fn sift_fsm_meta_used_from(rel: &HostRel, from: u32) -> u32 {
     pg_call_res(Some(rel), || sift_rs_fsm_meta_used_from(rel, from))
 }
-pub unsafe fn sift_fsm_meta_short_below(rel: &HostRel, from: u32, for_move: bool) -> u32 {
+pub fn sift_fsm_meta_short_below(rel: &HostRel, from: u32, for_move: bool) -> u32 {
     pg_call_res(Some(rel), || sift_rs_fsm_meta_short_below(rel, from, for_move))
 }
 pub fn sift_fsm_meta_has_spare(rel: &HostRel) -> bool {
     pg_call_res(Some(rel), || meta_has_spare(rel))
 }
-pub unsafe fn sift_fsm_stats_fast(rel: &HostRel) -> CSiftFsmStats {
+pub fn sift_fsm_stats_fast(rel: &HostRel) -> CSiftFsmStats {
     pg_call_res(Some(rel), || stats_fast(rel))
 }
-pub unsafe extern "C" fn sift_fsm_tail_blocks_fast(rel: &HostRel, hw: u32, nblocks: u32) -> u64 {
+pub extern "C" fn sift_fsm_tail_blocks_fast(rel: &HostRel, hw: u32, nblocks: u32) -> u64 {
     pg_call_res(Some(rel), || tail_blocks_and_slab(rel, hw, nblocks)).0
 }
-pub unsafe fn sift_fsm_effective_high_water(rel: &HostRel, hw: u32, nblocks: u32) -> u32 {
+pub fn sift_fsm_effective_high_water(rel: &HostRel, hw: u32, nblocks: u32) -> u32 {
     if hw <= nblocks {
         return hw;
     }
     pg_call_res(Some(rel), || sift_rs_fsm_effective_high_water(rel, hw, nblocks))
 }
-pub unsafe fn sift_fsm_reusable_blocks(rel: &HostRel) -> u64 {
+pub fn sift_fsm_reusable_blocks(rel: &HostRel) -> u64 {
     pg_call_res(Some(rel), || sift_rs_fsm_reusable_blocks(rel))
 }

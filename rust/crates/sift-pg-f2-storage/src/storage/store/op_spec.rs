@@ -81,7 +81,7 @@ pub(super) struct PreaggSpec<'a> {
     pub info: CSpecPreaggInfo,
 }
 impl<'a> PreaggSpec<'a> {
-    pub(super) unsafe fn new(sp: &'a CSiftAggSpec) -> Self {
+    pub(super) fn new(sp: &'a CSiftAggSpec) -> Self {
         unsafe {
             let nk = sp.keys.len().min(SIFT_PREAGG_MAX_DIMS);
             let na = sp.calls.len().min(SIFT_PREAGG_MAX_MEAS);

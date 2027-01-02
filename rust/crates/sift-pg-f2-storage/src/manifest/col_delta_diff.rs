@@ -126,13 +126,14 @@ fn cell_same(kind: u32, a: &CSiftCell, b: &CSiftCell) -> bool {
         sift_pg_base::guard::opt_slice(a.s, len) == sift_pg_base::guard::opt_slice(b.s, len)
     }
 }
-unsafe fn sift_f2_leaf_diff(
+fn sift_f2_leaf_diff(
     kinds: &[u32],
     parent: &[i16],
     want: &[bool],
     old: &ShredCells<'_>,
     new: &ShredCells<'_>,
 ) -> CSiftF2LeafDiff {
+    let (old, new) = (old, new);
     unsafe {
         let mut res = CSiftF2LeafDiff::default();
         let mut is_len = vec![false; parent.len()];
@@ -214,7 +215,7 @@ pub(crate) fn sift_f2_col_delta_admit_index(
     (payload_bytes as usize) <= SIFT_COL_DELTA_MAX_PAYLOAD
 }
 
-pub(crate) unsafe fn sift_rs_diff_finish_shred(
+pub(crate) fn sift_rs_diff_finish_shred(
     schema: &CSiftColSchema,
     kinds: &[u32],
     parent: &[i16],
@@ -227,6 +228,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
     out_cx: &HostMemCtx,
     out: &mut CSiftF2DiffResult,
 ) -> Result<(), sift_host::SiftError> {
+    let (schema, old_raw, new_raw) = (schema, old, new);
     unsafe {
         out.leaves = sift_f2_leaf_diff(kinds, parent, want, old, new);
         let cols = opt_slice(schema.cols_ptr(), kinds.len());
@@ -253,7 +255,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                     let encode = |buf: &mut [u8], row: &ShredCells<'_>| {
                         sift_cdi_encode_group(buf, cols, kinds, parent, attno, row)
                     };
-                    let Some(len) = encode(&mut tmp, new) else {
+                    let Some(len) = encode(&mut tmp, new_raw) else {
                         gr.rejected = true;
                         break;
                     };
@@ -262,7 +264,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                         break;
                     };
                     let mut otmp = vec![0u8; SIFT_COL_DELTA_MAX_PAYLOAD];
-                    if encode(&mut otmp, old) == Some(len) && otmp[..len] == tmp[..len] {
+                    if encode(&mut otmp, old_raw) == Some(len) && otmp[..len] == tmp[..len] {
                         continue;
                     }
                     if (gr.nchanged as usize) == SIFT_F2_DIFF_MAX_LEAVES {
@@ -296,8 +298,8 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
             want.get(c).copied().unwrap_or(false)
                 && kinds
                     .get(c)
-                    .zip(old.cells.get(c))
-                    .zip(new.cells.get(c))
+                    .zip(old_raw.cells.get(c))
+                    .zip(new_raw.cells.get(c))
                     .is_some_and(|((&kind, o), n)| !cell_same(kind, o, n))
         });
         if !out.leaves.rejected {

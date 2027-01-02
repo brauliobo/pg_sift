@@ -57,7 +57,8 @@ use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
 pub(super) use crate::host::sift_col_plan_memo;
 pub(super) use crate::pg::externs::UnregisterSnapshot;
 #[inline]
-pub(crate) unsafe fn cmap_direct_col(map: Option<&CSiftF2ColMap>, leaf: c_int) -> c_int {
+pub(crate) fn cmap_direct_col(map: Option<&CSiftF2ColMap>, leaf: c_int) -> c_int {
+    let map = map;
     let Some(map) = map else {
         return leaf;
     };
@@ -97,7 +98,7 @@ pub fn zone_ordered_range(z: Option<&SiftZone>, lo: &mut i64, hi: &mut i64) -> b
     true
 }
 #[inline]
-pub(crate) unsafe fn pdel_has(mut px: Option<&CSiftPendDelIndex>, tid: u64) -> bool {
+pub(crate) fn pdel_has(mut px: Option<&CSiftPendDelIndex>, tid: u64) -> bool {
     unsafe {
         while let Some(p) = px {
             if let Some(lookup) = p.lookup {
@@ -147,7 +148,7 @@ unsafe extern "C" fn store_subxact_end_cb_rs(event: c_int, my_subid: u32, parent
         super::sift_rs_store_subxact_end(event == 1, my_subid, parent_subid);
     }
 }
-pub(super) unsafe fn adopt_in_xact(cx: McxtRef<'_>) -> Result<(), SiftError> {
+pub(super) fn adopt_in_xact(cx: McxtRef<'_>) -> Result<(), SiftError> {
     let cx = cx.as_ptr();
     unsafe {
         pg_try(move || {
@@ -156,11 +157,11 @@ pub(super) unsafe fn adopt_in_xact(cx: McxtRef<'_>) -> Result<(), SiftError> {
         })
     }
 }
-pub(super) unsafe fn delete_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
+pub(super) fn delete_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
     let cx = cx.as_ptr();
     unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_delete_context)(cx)) }
 }
-pub(super) unsafe fn adopt_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
+pub(super) fn adopt_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
     let cx = cx.as_ptr();
     unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_adopt)(cx)) }
 }
@@ -170,19 +171,17 @@ pub(super) fn cache_room(bytes: usize) -> Result<bool, SiftError> {
 pub(super) fn commit_cache() -> Result<bool, SiftError> {
     unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_commit)()) }
 }
-pub(super) unsafe fn resync_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
+pub(super) fn resync_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
     let cx = cx.as_ptr();
     unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_resync_context)(cx)) }
 }
-pub(super) unsafe fn cache_bytes(cx: McxtRef<'_>) -> usize {
+pub(super) fn cache_bytes(cx: McxtRef<'_>) -> usize {
     unsafe { sift_f2c_mem_cx_allocated(cx.as_ptr().cast(), true) }
 }
 pub(super) fn attach_recycled() -> Result<(), SiftError> {
-    unsafe {
-        pg_try(move || {
-            sift_standby_recycled_attach();
-        })
-    }
+    pg_try(move || {
+        sift_standby_recycled_attach();
+    })
 }
 pub(super) fn touch_xact() -> Result<u32, SiftError> {
     pg_try(move || {
@@ -206,7 +205,7 @@ pub(super) fn register_cache() -> Result<(), SiftError> {
 pub(super) fn invalidate(oid: u32) -> Result<(), SiftError> {
     unsafe { pg_try(move || super::types::sift_store_invalidate(oid)) }
 }
-pub(super) unsafe fn register_reset(cx: McxtRef<'_>, cb: &mut CMemCtxCallback) -> Result<(), SiftError> {
+pub(super) fn register_reset(cx: McxtRef<'_>, cb: &mut CMemCtxCallback) -> Result<(), SiftError> {
     let (cx, cb) = (cx.as_ptr(), ptr::from_mut(cb));
     unsafe {
         pg_try(move || {
@@ -214,12 +213,13 @@ pub(super) unsafe fn register_reset(cx: McxtRef<'_>, cb: &mut CMemCtxCallback) -
         })
     }
 }
-pub(super) unsafe fn row_key(
+pub(super) fn row_key(
     store: &CSiftF2Store,
     cells: &[CSiftCell],
     item: &CItemPointerData,
     key: &mut [u8],
 ) -> Result<(), SiftError> {
+    let (store, cells) = (store, cells);
     let (spec, cells_ptr, key_ptr) = (ptr::from_ref(&store.spec), cells.as_ptr(), key.as_mut_ptr());
     let blk = (u64::from(item.bi_hi) << 16) | u64::from(item.bi_lo);
     let tid64 = (blk << 16) | u64::from(item.ip_posid);
@@ -237,7 +237,7 @@ pub(super) unsafe fn row_key(
         })
     }
 }
-pub(super) unsafe fn has_top_key(def: &CColDef) -> Result<bool, SiftError> {
+pub(super) fn has_top_key(def: &CColDef) -> Result<bool, SiftError> {
     let def = ptr::from_ref(def);
     unsafe {
         pg_try(move || {
@@ -274,7 +274,7 @@ pub(super) fn cached_plan(rel: &sift_abi::HostRel, flushed: bool) -> Result<&CPl
         .ok_or_else(|| SiftError::invariant("missing plan snapshot"))
     }
 }
-pub(super) unsafe fn hydrate_plan<'a>(
+pub(super) fn hydrate_plan<'a>(
     rel: &HostRel,
     plan: &'a CPlanSnapshot,
     cx: Option<McxtRef<'_>>,
@@ -306,12 +306,12 @@ pub(super) fn part_appends(rel: &sift_abi::HostRel, part_id: u64) -> Result<(u64
         })
     }
 }
-pub(super) unsafe fn granule_dir<'a>(rel: &HostRel, part: &'a CSiftPart) -> Result<&'a [CGranuleDesc], SiftError> {
+pub(super) fn granule_dir<'a>(rel: &HostRel, part: &'a CSiftPart) -> Result<&'a [CGranuleDesc], SiftError> {
     unsafe { pg_try(move || sift_part_granule_dir(rel, part)) }
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn open_reader(
+pub(super) fn open_reader(
     rel: &HostRel,
     part: &CSiftPart,
     want: &[bool],
@@ -321,6 +321,7 @@ pub(super) unsafe fn open_reader(
     granule: u64,
     col: u64,
 ) -> Result<(), SiftError> {
+    let (part, reader) = (part, reader);
     let (part, want_ptr, desc_ptr, data_len, rec_ptr, reader_ptr) = (
         ptr::from_ref(part).cast_mut(),
         want.as_ptr(),
@@ -346,12 +347,13 @@ pub(super) unsafe fn open_reader(
         })
     }
 }
-pub(super) unsafe fn build_map<'a>(
+pub(super) fn build_map<'a>(
     store: &CSiftF2Store,
     rel: &HostRel,
     part: &'a CSiftPart,
     cx: Option<McxtRef<'_>>,
 ) -> Result<Option<&'a CSiftF2ColMap>, SiftError> {
+    let (store, part) = (store, part);
     let (store_p, rel_p, part_p, cx_p) = (
         ptr::from_ref(store).cast_mut(),
         rel.as_ptr(),
@@ -370,7 +372,7 @@ pub(super) unsafe fn build_map<'a>(
     }
 }
 /// The rows of a slab with the columns of `want`, or `None` when they take more memory than the statement may use.
-pub(super) unsafe fn slab_rows_within_budget(
+pub(super) fn slab_rows_within_budget(
     rel: &HostRel,
     spec: &sift_pg_base::abi::CSiftPartSpec,
     want: &[bool],
@@ -388,7 +390,7 @@ pub(super) unsafe fn slab_rows_within_budget(
         Ok((rows.mem_bytes() <= budget).then_some(rows))
     }
 }
-pub(super) unsafe fn close_reader(reader: &mut CExcReader) -> Result<(), SiftError> {
+pub(super) fn close_reader(reader: &mut CExcReader) -> Result<(), SiftError> {
     let reader = ptr::from_mut(reader);
     unsafe {
         pg_try(move || {
@@ -412,7 +414,7 @@ pub(super) fn build(rel: &HostRel) -> Result<PgRef<'_, CSiftF2Store>, SiftError>
             .ok_or_else(|| SiftError::invariant("missing store"))
     }
 }
-pub(super) unsafe fn pack(
+pub(super) fn pack(
     cx: Option<McxtRef<'_>>,
     cell: &mut CSiftCell,
     kind: c_int,
@@ -424,7 +426,7 @@ pub(super) unsafe fn pack(
     let (cx, cell) = (sift_pg_base::pg::mem::context_ptr(cx), ptr::from_mut(cell));
     unsafe { pg_try(move || super::types::sift_store_pack(kind, scale, len, value, cx, spill, cell.cast())) }
 }
-pub(super) unsafe fn pack_info(
+pub(super) fn pack_info(
     rel: Option<&HostRel>,
     attr: Option<&FormDataPgAttribute>,
     pos: c_int,
@@ -437,7 +439,7 @@ pub(super) unsafe fn pack_info(
     );
     unsafe { pg_try(move || super::types::sift_store_attr_pack(rel, attr, pos, info.cast())) }
 }
-pub(super) unsafe fn shred(
+pub(super) fn shred(
     store: &CSiftF2Store,
     cx: Option<McxtRef<'_>>,
     values: &[u64],
@@ -458,7 +460,7 @@ pub(super) unsafe fn shred(
 pub(super) fn schema(rel: &HostRel) -> Result<&crate::storage::abi::structs::CSiftColSchema, SiftError> {
     unsafe { pg_try(move || &*super::types::sift_store_schema(rel.as_ptr()).cast()) }
 }
-pub(super) unsafe fn att_bloom(
+pub(super) fn att_bloom(
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
     tail: &CSiftPartTailView,

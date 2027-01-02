@@ -12,7 +12,7 @@ use sift_pg_base::abi::engine::CSiftVis;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftVisF2Guard {
-    pub index: *mut HostRel,
+    index: *mut HostRel,
     pub scan_ver: u64,
     pub checked_ver: u64,
     pub part_id: u64,
@@ -23,6 +23,27 @@ pub struct CSiftVisF2Guard {
     pub dv_len: u32,
     pub moved: bool,
     pub remapped: bool,
+}
+impl CSiftVisF2Guard {
+    pub fn empty() -> Self {
+        Self {
+            index: core::ptr::null_mut(),
+            scan_ver: 0,
+            checked_ver: 0,
+            part_id: 0,
+            key_lo: [0u8; SIFT_BOUND_BYTES],
+            part_gen: 0,
+            dv_gen: 0,
+            dv_blk: 0,
+            dv_len: 0,
+            moved: false,
+            remapped: false,
+        }
+    }
+    pub(crate) fn index(&self) -> Option<&HostRel> {
+        // SAFETY: `index` is null (from `empty()`) or a live `HostRel` from `sift_vis_f2_begin`.
+        unsafe { self.index.as_ref() }
+    }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -64,70 +85,69 @@ pub fn sift_rs_extlist_write_guarded(
 }
 
 /* ---- vis.c ---- */
-pub unsafe extern "C" fn sift_vis_f2_begin(g: *mut CSiftVisF2Guard, index: *mut HostRel, manifest_ver: u64) {
-    unsafe {
-        *g = CSiftVisF2Guard {
-            index,
-            scan_ver: manifest_ver,
-            checked_ver: 0,
-            part_id: 0,
-            key_lo: [0u8; SIFT_BOUND_BYTES],
-            part_gen: 0,
-            dv_gen: 0,
-            dv_blk: 0,
-            dv_len: 0,
-            moved: false,
-            remapped: false,
-        };
-    }
+pub extern "C" fn sift_vis_f2_begin(g: &mut CSiftVisF2Guard, index: Option<&HostRel>, manifest_ver: u64) {
+    *g = CSiftVisF2Guard {
+        index: index.map_or(core::ptr::null_mut(), HostRel::as_ptr),
+        scan_ver: manifest_ver,
+        checked_ver: 0,
+        part_id: 0,
+        key_lo: [0u8; SIFT_BOUND_BYTES],
+        part_gen: 0,
+        dv_gen: 0,
+        dv_blk: 0,
+        dv_len: 0,
+        moved: false,
+        remapped: false,
+    };
 }
+
 use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
-pub unsafe fn sift_rs_vis_f2_part(
+pub fn sift_rs_vis_f2_part(
     guard: &mut CSiftVisF2Guard,
     e: &SiftPartitionEntry,
     d: &SiftPartDesc,
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_vis_f2_part_try(&*guard.index, e, d, guard)?;
-        guard.checked_ver = guard.scan_ver;
-        guard.remapped = false;
-        Ok(())
-    }
+    let index = guard.index().ok_or_else(|| SiftError::invariant("uninitialized visibility guard"))?;
+    let index_ptr = core::ptr::from_ref(index);
+    sift_r3_vis_f2_part_try(unsafe { &*index_ptr }, e, d, guard)?;
+    guard.checked_ver = guard.scan_ver;
+    guard.remapped = false;
+    Ok(())
 }
 pub unsafe fn sift_rs_vis_f2_manifest_now(index: &HostRel, out_ver: &mut u64) -> Result<(), SiftError> {
     *out_ver = sift_r3_vis_f2_manifest_now_try(index)?;
     Ok(())
 }
-pub unsafe fn sift_rs_vis_f2_desc(guard: &mut CSiftVisF2Guard, d: Option<&SiftPartDesc>) -> Result<(), SiftError> {
-    unsafe {
-        let Some(d) = d else {
-            guard.part_gen = 0;
-            guard.moved = true;
-            return Ok(());
-        };
-        sift_r3_vis_f2_desc_try(&*guard.index, guard.scan_ver, d, guard)?;
-        Ok(())
-    }
+pub fn sift_rs_vis_f2_desc(guard: &mut CSiftVisF2Guard, d: Option<&SiftPartDesc>) -> Result<(), SiftError> {
+    let Some(d) = d else {
+        guard.part_gen = 0;
+        guard.moved = true;
+        return Ok(());
+    };
+    let index = guard.index().ok_or_else(|| SiftError::invariant("uninitialized visibility guard"))?;
+    let index_ptr = core::ptr::from_ref(index);
+    sift_r3_vis_f2_desc_try(unsafe { &*index_ptr }, guard.scan_ver, d, guard)?;
+    Ok(())
 }
 fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
-    unsafe {
-        if g.moved {
-            return Ok(false);
-        }
-        if g.dv_len != 0 {
-            let mut cur_len = 0u32;
-            sift_r3_vis_dv_stream_len_try(&*g.index, g.dv_blk, &mut cur_len)?;
-            g.moved = cur_len != g.dv_len;
-        }
-        fence(Ordering::Acquire);
-        let now = sift_r3_vis_f2_manifest_now_try(&*g.index)?;
-        if !g.moved && now != g.checked_ver {
-            let same = sift_r3_vis_part_unchanged_try(&*g.index, g.part_id, &g.key_lo, g.part_gen, g.dv_gen)?;
-            g.moved = !same;
-            g.checked_ver = now;
-        }
-        Ok(!g.moved)
+    if g.moved {
+        return Ok(false);
     }
+    let index_raw = g.index().map_or(core::ptr::null(), core::ptr::from_ref);
+    let index = unsafe { index_raw.as_ref() }.ok_or_else(|| SiftError::invariant("uninitialized visibility guard"))?;
+    if g.dv_len != 0 {
+        let mut cur_len = 0u32;
+        sift_r3_vis_dv_stream_len_try(index, g.dv_blk, &mut cur_len)?;
+        g.moved = cur_len != g.dv_len;
+    }
+    fence(Ordering::Acquire);
+    let now = sift_r3_vis_f2_manifest_now_try(index)?;
+    if !g.moved && now != g.checked_ver {
+        let same = sift_r3_vis_part_unchanged_try(index, g.part_id, &g.key_lo, g.part_gen, g.dv_gen)?;
+        g.moved = !same;
+        g.checked_ver = now;
+    }
+    Ok(!g.moved)
 }
 pub fn sift_rs_vis_f2_current(g: &mut CSiftVisF2Guard, out_cur: &mut bool) -> Result<(), SiftError> {
     let cur = vis_f2_current_inner(g)?;
@@ -146,7 +166,7 @@ unsafe extern "C" fn dirty_next(arg: *mut c_void) -> u32 {
         }
     }
 }
-unsafe fn filter_run(v: &mut CSiftVis, tids: &[u64], cand: &[(u32, u16)], sel: &mut [u64]) -> Result<(), SiftError> {
+fn filter_run(v: &mut CSiftVis, tids: &[u64], cand: &[(u32, u16)], sel: &mut [u64]) -> Result<(), SiftError> {
     unsafe {
         let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
         let blk = cand[0].0;
@@ -169,7 +189,7 @@ unsafe fn filter_run(v: &mut CSiftVis, tids: &[u64], cand: &[(u32, u16)], sel: &
     }
 }
 
-pub unsafe fn sift_rs_vis_f2_granule_filter(
+pub fn sift_rs_vis_f2_granule_filter(
     v: &mut CSiftVis,
     guard: &mut CSiftVisF2Guard,
     tid_min: u64,

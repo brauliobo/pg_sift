@@ -49,9 +49,6 @@ fn tail_payload_error(buf: &[u8; BLCKSZ]) -> Option<&'static CStr> {
         Err("a partition tail page has an unexpected payload length") => {
             Some(c"a partition tail page has an unexpected payload length")
         }
-        Err("a partition tail page has a header this format does not have") => {
-            Some(c"a partition tail page has a header this format does not have")
-        }
         Err("a partition tail page has an invalid column delta anchor") => {
             Some(c"a partition tail page has an invalid column delta anchor")
         }
@@ -70,6 +67,7 @@ fn tail_payload_error(buf: &[u8; BLCKSZ]) -> Option<&'static CStr> {
         Err(_) => Some(c"a partition tail page has a header this format does not have"),
     }
 }
+const MISSING_REFRESHED_PLAN: &str = "missing refreshed plan";
 pub fn part_tail_page_check_inner(
     rel: &sift_abi::HostRel,
     page: &[u8; BLCKSZ],
@@ -412,7 +410,7 @@ fn read_plan_tails<'a>(
                 #[cfg(feature = "testing")]
                 sift_f2_note_plan_tail_hydration(tv);
                 let (inputs_mode, inputs) = if let TailLoad::Inputs(mask) = mode { (true, mask) } else { (false, 0) };
-                (sift_mf_pg_cddir_load_try(rel, e.part_id as u32, pv.ver, tv, mcxt, inputs_mode, inputs))?;
+                sift_mf_pg_cddir_load_try(rel, e.part_id as u32, pv.ver, tv, mcxt, inputs_mode, inputs)?;
             }
         }
         Ok(tails)
@@ -476,15 +474,13 @@ pub fn sift_plan_hydrate_tails<'a>(
     pg_call_res(Some(rel), || plan_tails_inner(rel, plan_p, mcxt, TailLoad::Directory, None))
 }
 fn plan_tail_appends(rel: &sift_abi::HostRel, pv: &PlanView<'_>) -> u64 {
-    unsafe {
-        let mut sum = 0u64;
-        for e in pv.parts {
-            if disk_tail_blk(e) != INVALID_BLOCK_NUMBER {
-                sum = sum.wrapping_add(sift_mf_pg_part_appends(rel, e.part_id as u32));
-            }
+    let mut sum = 0u64;
+    for e in pv.parts {
+        if disk_tail_blk(e) != INVALID_BLOCK_NUMBER {
+            sum = sum.wrapping_add(sift_mf_pg_part_appends(rel, e.part_id as u32));
         }
-        sum
     }
+    sum
 }
 fn plan_manifest_matches_shm(rel: &sift_abi::HostRel, ver: u64) -> Result<bool, SiftError> {
     let m = sift_f2_pg_col_meta_read_try(rel)?;
@@ -509,7 +505,7 @@ pub fn sift_plan_tail_stats<'a>(
             owned = plan_tails_inner(rel, plan_p, mcxt, TailLoad::Stats, None)?;
             &owned
         };
-        let pv = plan_view(unsafe { &*plan_p.ok_or_else(|| SiftError::invariant("missing refreshed plan"))?.as_ptr() });
+        let pv = plan_view(unsafe { &*plan_p.ok_or_else(|| SiftError::invariant(MISSING_REFRESHED_PLAN))?.as_ptr() });
         let items: Vec<_> = pv
             .parts
             .iter()
@@ -569,7 +565,7 @@ pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
         )?;
         Ok(ptr::from_ref(hydrated_copy(
             cx,
-            unsafe { &*plan.ok_or_else(|| SiftError::invariant("missing refreshed plan"))?.as_ptr() },
+            unsafe { &*plan.ok_or_else(|| SiftError::invariant(MISSING_REFRESHED_PLAN))?.as_ptr() },
             tails,
         )?))
     })
@@ -597,7 +593,7 @@ pub fn sift_plan_ensure_inputs<'a>(
         let tails = plan_tails_inner(rel, plan, mcxt, mode, None)?;
         *plan = PgRef::from_raw(hydrated_copy(
             mcxt,
-            &*plan.ok_or_else(|| SiftError::invariant("missing refreshed plan"))?.as_ptr(),
+            &*plan.ok_or_else(|| SiftError::invariant(MISSING_REFRESHED_PLAN))?.as_ptr(),
             tails,
         )?);
         Ok(())

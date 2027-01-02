@@ -116,7 +116,7 @@ unsafe fn cursor_start(s: &mut JoinSrc, part: ptr::NonNull<sift_abi::handles::Si
         c.row = -1;
         c.vm_blk = INVALID_BLOCK_NUMBER;
         if let Some(vet) = s.vet.as_ref() {
-            sift_vis_f2_begin(&raw mut c.guard, s.rel, vet.manifest_ver);
+            sift_vis_f2_begin(&mut c.guard, s.rel.as_ref(), vet.manifest_ver);
         }
         if cursor_advance(c)? {
             s.nheap += 1;

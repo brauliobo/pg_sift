@@ -29,7 +29,7 @@ sift_pg_base::pg_backend_local! {
     static JPATH_LOCAL: RefCell<JpathLocalCache> = RefCell::new(JpathLocalCache::new());
 }
 use super::jsonb_key::{jpath_key_bytes, jpath_make_key, jpath_shm_lookup, jpath_shm_store, plan_unhydrated_tail_hash};
-unsafe fn resolve_jsonb_leaf(
+fn resolve_jsonb_leaf(
     s: &CSiftF2Store,
     att: c_int,
     path: Option<&sift_abi::PgList>,
@@ -80,7 +80,7 @@ unsafe fn resolve_jsonb_leaf(
         Ok(res)
     }
 }
-unsafe fn path_granule_exact_impl(
+fn path_granule_exact_impl(
     rel: &sift_abi::HostRel,
     part: &CSiftPart,
     dir: &[CGranuleDesc],
@@ -114,7 +114,7 @@ unsafe fn path_granule_exact_impl(
         Ok(exact)
     }
 }
-unsafe fn part_paths_exact(
+fn part_paths_exact(
     rel: &sift_abi::HostRel,
     store: Option<&CSiftF2Store>,
     d: &CSiftPartDesc,
@@ -122,6 +122,7 @@ unsafe fn part_paths_exact(
     leaves: &[i32],
     strict_leaf: c_int,
 ) -> Result<bool, SiftError> {
+    let store = store;
     unsafe {
         let part = &*pg_part_open_desc(rel, d, part_id)?.as_ptr();
         use sift_pg_base::pg::OnRelation;
@@ -134,7 +135,7 @@ unsafe fn part_paths_exact(
             None => None,
             Some(st) => {
                 let cm_map = super::op_dispatch::build_map(st, rel, part, None)?;
-                store_part_phys_impl(st, cm_map, None)?
+                store_part_phys_impl(st, cm_map.map(|m| m), None)?
             }
         };
         let pncols = i32::from(part.hdr().ncols);
@@ -152,7 +153,7 @@ unsafe fn part_paths_exact(
         Ok(true)
     }
 }
-unsafe fn part_float8_paths_bounded(
+fn part_float8_paths_bounded(
     rel: &sift_abi::HostRel,
     store: &CSiftF2Store,
     d: &CSiftPartDesc,
@@ -164,7 +165,7 @@ unsafe fn part_float8_paths_bounded(
         let pin = pg_pin_open(rel, store, d, part_id)?.as_ptr();
         let res = (|| -> Result<bool, SiftError> {
             let col_map = (*pin).col_map.cast::<super::types::CSiftF2ColMap>().as_ref();
-            let phys = store_part_phys_impl(store, col_map, None)?;
+            let phys = store_part_phys_impl(store, col_map.map(|m| m), None)?;
             let exc = pg_pin_exc(rel, &mut *pin)?;
             let ng = (*pin).granules().len() as u32;
             for &leaf in leaves {
@@ -192,7 +193,7 @@ unsafe fn part_float8_paths_bounded(
         res
     }
 }
-unsafe fn l0_paths_covered(
+fn l0_paths_covered(
     rel: &sift_abi::HostRel,
     store: &CSiftF2Store,
     e: &CSiftPartitionEntry,
@@ -255,12 +256,12 @@ impl PathCoverage for SealedHost<'_> {
         jpath_shm_lookup(self.rel, &self.key)
     }
     fn keep_local(&mut self, covered: bool) -> Result<(), SiftError> {
-        let hyd_key = unsafe {
+        let hyd_key = {
             if !self.had_tails && self.plan.has_tails() {
                 jpath_make_key(
                     self.rel,
                     self.is_table,
-                    self.store,
+                    self.store.map(|s| s),
                     self.plan,
                     self.leaves,
                     false,
@@ -347,7 +348,7 @@ impl PathCoverage for SealedHost<'_> {
             (ep, tp, d, self.plan.manifest_version)
         };
         let cx = self.cx.as_mut().ok_or_else(|| SiftError::invariant("missing sealed paths cx"))?;
-        let res = cx.mcxt().switch(|| unsafe {
+        let res = cx.mcxt().switch(|| {
             if d_val.col_delta_blk != PG_INVALID_BLOCK || tv.has_col_delta {
                 let bl_bits = super::op_dispatch::att_bloom(self.rel, e, tv, &d_val, mver, self.att_bloom)?;
                 if (bl_bits & self.att_bloom) != 0 {
@@ -362,7 +363,7 @@ impl PathCoverage for SealedHost<'_> {
                 part_float8_paths_bounded(self.rel, st, &d_val, part_id, self.leaves, lim)
             } else {
                 let st = if self.is_table { self.store } else { None };
-                part_paths_exact(self.rel, st, &d_val, part_id, self.leaves, self.strict_leaf)
+                part_paths_exact(self.rel, st.map(|s| s), &d_val, part_id, self.leaves, self.strict_leaf)
             }
         });
         cx.reset()?;
@@ -385,7 +386,7 @@ impl PathCoverage for SealedHost<'_> {
         })
     }
 }
-unsafe fn sealed_paths(
+fn sealed_paths(
     rel: &sift_abi::HostRel,
     is_table: bool,
     paths: Option<&sift_abi::PgBitmapset>,
@@ -417,7 +418,8 @@ unsafe fn sealed_paths(
                 leaves.push(leaf);
             }
         }
-        let key_opt = jpath_make_key(rel, is_table, store.as_ref(), pl_ref, &leaves, overflow, limit, strict_leaf)?;
+        let key_opt =
+            jpath_make_key(rel, is_table, store.as_ref().map(|s| s), pl_ref, &leaves, overflow, limit, strict_leaf)?;
         let path_key = match &key_opt {
             None => PathKey::None,
             Some(k) if k.has_l0 => PathKey::Local,
@@ -439,8 +441,8 @@ unsafe fn sealed_paths(
         paths_covered(&mut host, path_key)
     }
 }
-pub unsafe extern "C" fn sift_f2_jsonb_member_leaf(relid: u32, att: c_int, path: *const sift_abi::PgList) -> c_int {
-    run_store(None, -1, || unsafe { resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path.as_ref(), 1) })
+pub extern "C" fn sift_f2_jsonb_member_leaf(relid: u32, att: c_int, path: Option<&sift_abi::PgList>) -> c_int {
+    run_store(None, -1, || unsafe { resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path, 1) })
 }
 pub unsafe extern "C" fn sift_f2_jsonb_path_declared(
     relid: u32,
@@ -455,13 +457,13 @@ pub unsafe extern "C" fn sift_f2_jsonb_path_declared(
         Ok(resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path.as_ref(), 2)? != 0)
     })
 }
-pub unsafe fn sift_f2_path_granule_exact(
+pub fn sift_f2_path_granule_exact(
     rel: &sift_abi::HostRel,
     part: &CSiftPart,
     dir: &[CGranuleDesc],
     exc: &SiftVariantExcSummary,
 ) -> bool {
-    run_store(Some(rel), false, || unsafe { path_granule_exact_impl(rel, part, dir, exc) })
+    run_store(Some(rel), false, || path_granule_exact_impl(rel, part, dir, exc))
 }
 pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(rel: *mut sift_abi::HostRel, _is_table: bool) -> bool {
     unsafe {
@@ -482,43 +484,40 @@ pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(rel: *mut sift_abi::Host
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_jsonb_paths_exact(
-    rel: *mut sift_abi::HostRel,
+fn run_sealed_paths(
+    rel: &sift_abi::HostRel,
     is_table: bool,
-    paths: *const sift_abi::PgBitmapset,
+    paths: Option<&sift_abi::PgBitmapset>,
+    limit: Option<f64>,
+    strict_leaf: c_int,
 ) -> bool {
-    unsafe {
-        let open = sift_pg_base::pg::held(rel);
-
-        run_store(Some(open), false, || sealed_paths(open, is_table, paths.as_ref(), None, -1))
-    }
+    run_store(Some(rel), false, || sealed_paths(rel, is_table, paths, limit, strict_leaf))
 }
-pub unsafe extern "C" fn sift_f2_jsonb_recordset_exact(
-    rel: *mut sift_abi::HostRel,
+pub extern "C" fn sift_f2_jsonb_paths_exact(
+    rel: &sift_abi::HostRel,
+    is_table: bool,
+    paths: Option<&sift_abi::PgBitmapset>,
+) -> bool {
+    run_sealed_paths(rel, is_table, paths, None, -1)
+}
+pub extern "C" fn sift_f2_jsonb_recordset_exact(
+    rel: &sift_abi::HostRel,
     is_table: bool,
     group_leaf: c_int,
-    paths: *const sift_abi::PgBitmapset,
+    paths: Option<&sift_abi::PgBitmapset>,
 ) -> bool {
-    unsafe {
-        let open = sift_pg_base::pg::held(rel);
-
-        run_store(Some(open), false, || sealed_paths(open, is_table, paths.as_ref(), None, group_leaf))
-    }
+    run_sealed_paths(rel, is_table, paths, None, group_leaf)
 }
-pub unsafe extern "C" fn sift_f2_jsonb_float8_paths_bounded(
-    rel: *mut sift_abi::HostRel,
+pub extern "C" fn sift_f2_jsonb_float8_paths_bounded(
+    rel: &sift_abi::HostRel,
     is_table: bool,
-    paths: *const sift_abi::PgBitmapset,
+    paths: Option<&sift_abi::PgBitmapset>,
     limit: f64,
 ) -> bool {
-    unsafe {
-        let open = sift_pg_base::pg::held(rel);
-
-        run_store(Some(open), false, || sealed_paths(open, is_table, paths.as_ref(), Some(limit), -1))
-    }
+    run_sealed_paths(rel, is_table, paths, Some(limit), -1)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_dict_has_dict32(relid: u32, is_table: bool, att: c_int) -> bool {
+pub extern "C" fn sift_rs_dict_has_dict32(relid: u32, is_table: bool, att: c_int) -> bool {
     if is_table {
         return false;
     }

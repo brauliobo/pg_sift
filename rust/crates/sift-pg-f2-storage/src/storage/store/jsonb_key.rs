@@ -49,7 +49,7 @@ pub(crate) fn plan_unhydrated_tail_hash(
         Ok(Some((h, has_l0)))
     }
 }
-pub(crate) unsafe fn jpath_make_key(
+pub(crate) fn jpath_make_key(
     rel: &sift_abi::HostRel,
     is_table: bool,
     store: Option<&CSiftF2Store>,
@@ -59,6 +59,7 @@ pub(crate) unsafe fn jpath_make_key(
     limit: Option<f64>,
     strict_leaf: c_int,
 ) -> Result<Option<JpathKey>, SiftError> {
+    let store = store;
     unsafe {
         if plan.slabs_in_memory || overflow {
             return Ok(None);

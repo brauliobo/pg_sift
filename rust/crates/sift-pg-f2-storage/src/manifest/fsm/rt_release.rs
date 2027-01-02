@@ -25,25 +25,23 @@ use crate::f2::manifest::pg_io::{
 };
 use crate::f2::manifest::{CSiftExtent, CSiftFsmStats};
 use crate::f2::storage::part::preferred::sift_part_discard_preferred;
-use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SIFT_FSM_POOL_SPAN, SIFT_FSM_QUEUE_CAP, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
 use sift_pg_base::pg::xact::hold_interrupts;
 const META_POOL_RETRY_EVERY: u32 = 8;
 const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;
 
-pub unsafe fn sift_fsm_rehome_cut(rel: &HostRel, top: u32, end: u32) -> u32 {
+pub fn sift_fsm_rehome_cut(rel: &HostRel, top: u32, end: u32) -> u32 {
     pg_call_res(Some(rel), || {
         sift_f2_pg_phase_visit(11);
         sift_rs_fsm_rehome_cut(rel, top, end)
     })
 }
 
-pub unsafe extern "C" fn sift_fsm_check(rel: &HostRel) -> CSiftFsmStats {
+pub extern "C" fn sift_fsm_check(rel: &HostRel) -> CSiftFsmStats {
     pg_call_res(Some(rel), || sift_rs_fsm_check(rel))
 }
 
@@ -152,32 +150,6 @@ pub(crate) fn release_unpublished_quiet(rel: &HostRel, runs: &mut Vec<CSiftExten
     }
 }
 
-pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks(rel: &HostRel, blocks: *const u32, n: *mut c_int) {
-    // SAFETY: C passes a count and as many blocks.
-    let (n, blocks) = unsafe { (&mut *n, opt_slice(blocks, (*n).max(0) as usize)) };
-    pg_call_res(Some(rel), || {
-        let mut runs = single_blocks(blocks);
-        let released = release_unpublished(rel, &mut runs);
-        *n = runs.len() as c_int;
-        released
-    });
-}
-
-pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks_quiet(
-    rel: Option<&HostRel>,
-    blocks: *const u32,
-    n: *mut c_int,
-) {
-    // SAFETY: C passes a count and as many blocks, or null pointers.
-    let (Some(rel), Some(n)) = (rel, unsafe { n.as_mut() }) else {
-        return;
-    };
-    // SAFETY: as above.
-    let mut runs = single_blocks(unsafe { opt_slice(blocks, (*n).max(0) as usize) });
-    release_unpublished_quiet(rel, &mut runs);
-    *n = runs.len() as c_int;
-}
-
 /// Frees the pages of pools that other relations pushed out. Returns whether there were any.
 fn meta_pool_reclaim_retired(rel: &HostRel) -> Result<bool, SiftError> {
     let mut pages = [0; SIFT_FSM_POOL_SPAN as usize];
@@ -229,7 +201,7 @@ pub fn meta_pool_drain(rel: &HostRel) -> Result<(), SiftError> {
     meta_pool_reclaim_retired(rel).map(|_| ())
 }
 
-pub unsafe fn sift_fsm_meta_pool_drain(rel: &HostRel) {
+pub fn sift_fsm_meta_pool_drain(rel: &HostRel) {
     pg_call_res(Some(rel), || meta_pool_drain(rel));
 }
 
@@ -257,7 +229,7 @@ pub(crate) fn alloc_meta_page_top(rel: &HostRel) -> Result<u32, SiftError> {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_alloc_meta_page(rel: &HostRel) -> u32 {
+pub extern "C" fn sift_fsm_alloc_meta_page(rel: &HostRel) -> u32 {
     pg_call_res(Some(rel), || alloc_meta_page_top(rel))
 }
 
@@ -311,10 +283,7 @@ pub fn release(rel: &HostRel, extents: &[CSiftExtent], safexid: u64) -> Result<(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_release(rel: &HostRel, ext: *const CSiftExtent, n: c_int, safexid: u64) {
-    // SAFETY: C passes a count and as many extents.
-    let extents = unsafe { opt_slice(ext, n.max(0) as usize) };
+pub fn sift_fsm_release(rel: &HostRel, extents: &[CSiftExtent], safexid: u64) {
     pg_call_res(Some(rel), || release(rel, extents, safexid));
 }
 
@@ -333,10 +302,10 @@ pub fn reclaim_rel(rel: &HostRel, exclusive: bool, keep_empty: bool) -> Result<u
     Ok(reclaim_locked(&mut c, false)?.0)
 }
 
-pub unsafe fn sift_fsm_reclaim(rel: &HostRel) -> u64 {
+pub fn sift_fsm_reclaim(rel: &HostRel) -> u64 {
     pg_call_res(Some(rel), || reclaim_rel(rel, false, false))
 }
 
-pub unsafe fn sift_fsm_reclaim_exclusive(rel: &HostRel, keep_empty: bool) -> u64 {
+pub fn sift_fsm_reclaim_exclusive(rel: &HostRel, keep_empty: bool) -> u64 {
     pg_call_res(Some(rel), || reclaim_rel(rel, true, keep_empty))
 }

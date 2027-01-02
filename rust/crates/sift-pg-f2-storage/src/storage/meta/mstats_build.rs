@@ -13,7 +13,7 @@ pub use sift_pg_col::host::types::SiftMStatsBuilder;
 use sift_pg_col::host::types::{MColAcc, MJointAcc, SS_CAP, SS_HT_LEN, SsSlot, ss_add};
 use sift_sketches::kll::{KLL_K_DEFAULT, Kll};
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mstats_begin(ncols: u16) -> *mut SiftMStatsBuilder {
+pub extern "C" fn sift_mstats_begin(ncols: u16) -> *mut SiftMStatsBuilder {
     let mut cols = Vec::with_capacity(usize::from(ncols));
     for c in 0..usize::from(ncols) {
         let hist = Kll::with_seed(KLL_K_DEFAULT, c as u64).unwrap_or_default();

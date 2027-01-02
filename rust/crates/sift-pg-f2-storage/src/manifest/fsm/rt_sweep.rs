@@ -138,7 +138,7 @@ pub(crate) fn track_alloc(rel: &HostRel) -> Result<(), SiftError> {
 /// # Safety
 /// The call raises the error: no Rust frame is above it.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_track_alloc(rel: &HostRel) {
+pub extern "C" fn sift_fsm_track_alloc(rel: &HostRel) {
     pg_call_res(Some(rel), || track_alloc(rel));
 }
 
@@ -158,7 +158,7 @@ pub(crate) fn sweep_due(rel: &HostRel) -> Result<bool, SiftError> {
     Ok(life == 0 || root.page().meta().swept_start != life)
 }
 
-pub unsafe fn sift_fsm_sweep_due(rel: &HostRel) -> bool {
+pub fn sift_fsm_sweep_due(rel: &HostRel) -> bool {
     pg_call_res(Some(rel), || sweep_due(rel))
 }
 
@@ -176,7 +176,7 @@ fn mark_swept(rel: &HostRel, life: u32) -> Result<(), SiftError> {
     x.finish()
 }
 
-pub unsafe extern "C" fn sift_fsm_mark_clean_init(rel: &HostRel) {
+pub extern "C" fn sift_fsm_mark_clean_init(rel: &HostRel) {
     if sift_f2_pg_recovery() {
         return;
     }
@@ -326,6 +326,6 @@ pub(crate) fn sweep_orphans(rel: &HostRel) -> Result<u64, SiftError> {
     sweep_locked(rel)
 }
 
-pub unsafe extern "C" fn sift_fsm_sweep_orphans(rel: &HostRel) -> u64 {
+pub fn sift_fsm_sweep_orphans(rel: &HostRel) -> u64 {
     pg_call_res(Some(rel), || sweep_orphans(rel))
 }

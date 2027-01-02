@@ -301,7 +301,7 @@ pub fn sift_col_delta_stage_normalize_top(stage: &mut CSiftColDeltaStage, top_xi
         record[offset_of!(SiftColDeltaEntryHdr, flags)] &= !SIFT_CDENT_FLAG_SUBXID;
     }
 }
-pub unsafe fn sift_col_delta_stage_part_bytes(stage: &CSiftColDeltaStage, part_id: u64) -> u64 {
+pub fn sift_col_delta_stage_part_bytes(stage: &CSiftColDeltaStage, part_id: u64) -> u64 {
     let tab = unsafe {
         if stage.part_bytes_cap == 0 {
             return 0;
@@ -314,7 +314,7 @@ pub unsafe fn sift_col_delta_stage_part_bytes(stage: &CSiftColDeltaStage, part_i
     let ent = &tab[part_slot_idx(tab, part_id)];
     if ent.used { ent.bytes } else { 0 }
 }
-pub unsafe fn sift_rs_col_delta_stage_by_part(
+pub fn sift_rs_col_delta_stage_by_part(
     stage: &CSiftColDeltaStage,
     pressure: bool,
 ) -> Result<Vec<c_int>, sift_host::SiftError> {
@@ -365,7 +365,7 @@ fn moved_items(stage: &mut CSiftColDeltaStage) -> Result<Vec<CSiftStageColDelta>
     Ok(moved)
 }
 /// Moves the live records to a new context. The stage changes only after every copy is made.
-pub unsafe fn sift_rs_col_delta_stage_compact(stage: &mut CSiftColDeltaStage) -> Result<(), SiftError> {
+pub fn sift_rs_col_delta_stage_compact(stage: &mut CSiftColDeltaStage) -> Result<(), SiftError> {
     unsafe {
         if stage.bytes == 0 {
             stage.n = 0;
@@ -392,7 +392,7 @@ pub unsafe fn sift_rs_col_delta_stage_compact(stage: &mut CSiftColDeltaStage) ->
         moved.iter().try_for_each(|it| stage_index(stage, it))
     }
 }
-pub unsafe fn sift_col_delta_stage_free(stage: &mut CSiftColDeltaStage) {
+pub fn sift_col_delta_stage_free(stage: &mut CSiftColDeltaStage) {
     unsafe {
         if !stage.records.is_null() {
             sift_r3_mcxt_delete(stage.records);

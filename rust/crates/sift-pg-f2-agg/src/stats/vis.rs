@@ -44,7 +44,7 @@ impl VisMap {
     pub unsafe fn fence(&mut self, index: &HostRel, snap: Option<&HostSnap>, manifest_ver: u64) {
         self.0.fenced = true;
         self.0.mvcc = unsafe { pg_snapshot_is_mvcc(snap) };
-        unsafe { sift_vis_f2_begin(&mut self.0.guard, index.as_ptr(), manifest_ver) };
+        sift_vis_f2_begin(&mut self.0.guard, Some(index), manifest_ver);
     }
 
     pub(crate) fn covers(&mut self, tid_max: u64) -> Result<bool, SiftError> {

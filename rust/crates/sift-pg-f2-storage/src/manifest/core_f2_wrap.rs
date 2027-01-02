@@ -51,7 +51,7 @@ pub unsafe fn sift_f2_pg_buf_blkno(buf: i32) -> u32 {
     unsafe { BufferGetBlockNumber(buf) }
 }
 #[inline]
-pub unsafe fn sift_f2_pg_xlog_start_try(rel: Option<&HostRel>, x: &mut CSiftXlog) -> Result<(), SiftError> {
+pub fn sift_f2_pg_xlog_start_try(rel: Option<&HostRel>, x: &mut CSiftXlog) -> Result<(), SiftError> {
     let mut a = Cf2WalStart {
         p1: core::ptr::from_mut(x).cast(),
         p0: rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
@@ -67,13 +67,13 @@ pub unsafe fn sift_f2_pg_xlog_register_try(x: &mut CSiftXlog, buf: i32, flags: c
     }
 }
 #[inline]
-pub unsafe fn sift_f2_pg_xlog_finish_try(x: &mut CSiftXlog) -> Result<(), SiftError> {
+pub fn sift_f2_pg_xlog_finish_try(x: &mut CSiftXlog) -> Result<(), SiftError> {
     let mut a = Cf2WalFinish { p0: core::ptr::from_mut(x).cast() };
     unsafe { a.try_call() }
 }
 #[inline]
 pub(crate) fn sift_f2_pg_xlog_abort(x: &mut CSiftXlog) {
-    unsafe { sift_xlog_abort(x) };
+    sift_xlog_abort(x);
 }
 #[inline]
 pub(crate) fn sift_f2_pg_xlog_release_except(x: &mut CSiftXlog, keep_buf: i32) {

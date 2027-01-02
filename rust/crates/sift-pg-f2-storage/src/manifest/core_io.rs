@@ -12,14 +12,14 @@ pub unsafe extern "C" fn sift_rs_f2_crc32c(data: *const u8, len: usize) -> u32 {
     crc32c(slice)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_page_seal(page: *mut u8) {
-    if let Some(buf) = unsafe { page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>().as_mut() } {
+pub extern "C" fn sift_page_seal(page: Option<&mut [u8; sift_abi::SIFT_RS_BLCKSZ]>) {
+    if let Some(buf) = page {
         page_seal(buf);
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_page_sum_ok(page: *const u8) -> bool {
-    unsafe { page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>().as_ref() }.is_some_and(page_sum_ok)
+pub extern "C" fn sift_page_sum_ok(page: Option<&[u8; sift_abi::SIFT_RS_BLCKSZ]>) -> bool {
+    page.is_some_and(page_sum_ok)
 }
 pub fn sift_rs_bulk_run_sort_extents(slice: &mut [CSiftExtent], max_block_number: u32) -> Result<u32, SiftError> {
     let mut pairs: Vec<(u32, u32)> = slice.iter().map(|e| (e.start, e.nblocks)).collect();

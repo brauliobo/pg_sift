@@ -39,7 +39,7 @@ pub(crate) fn sift_mf_pg_usage() -> (u64, u64) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_bump_appends(rel: &HostRel, parts: &[u64]) {
+pub(crate) fn sift_mf_pg_bump_appends(rel: &HostRel, parts: &[u64]) {
     unsafe {
         let at = rel.locator();
         let loc = &raw const at;
@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_mf_pg_bump_appends(rel: &HostRel, parts: &[u64]) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_part_appends(rel: &HostRel, part_id: u32) -> u64 {
+pub(crate) fn sift_mf_pg_part_appends(rel: &HostRel, part_id: u32) -> u64 {
     unsafe { (crate::host::bindings().crt.sift_part_appends)(&rel.locator(), part_id) }
 }
 #[inline]
@@ -71,7 +71,7 @@ pub(crate) fn sift_mf_pg_dv_stream_len_try(rel: &HostRel, blk: u32) -> Result<u3
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::f2::storage::l0::delvec::api::sift_dv_stream_len(rel, blk)) }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_publish_lock_try(
+pub(crate) fn sift_mf_pg_publish_lock_try(
     rel: &HostRel,
     excl: bool,
     out: &mut CSiftManifestPublish,
@@ -87,11 +87,11 @@ pub(crate) fn sift_mf_pg_col_meta_recheck_ver_try(rel: &HostRel, out_ver: &mut u
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_struct_epoch_enter(rel: &HostRel) -> bool {
+pub(crate) fn sift_mf_pg_struct_epoch_enter(rel: &HostRel) -> bool {
     unsafe { (crate::host::bindings().crt.sift_struct_epoch_enter)(rel.as_ptr()) }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_struct_epoch_leave(rel: &HostRel) {
+pub(crate) fn sift_mf_pg_struct_epoch_leave(rel: &HostRel) {
     unsafe { (crate::host::bindings().crt.sift_struct_epoch_leave)(rel.as_ptr()) };
 }
 #[inline]
@@ -194,14 +194,14 @@ pub(crate) fn sift_mf_pg_standby_recycled_cd(
     sift_mf_pg_standby_recycled(rel, cd.delta_head_blkno, stamp, snap_ver)
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_lease_take_gen_try(rel: &HostRel, n: u32) -> Result<u64, SiftError> {
+pub(crate) fn sift_mf_pg_lease_take_gen_try(rel: &HostRel, n: u32) -> Result<u64, SiftError> {
     let mut a = pg_leaf!(Cf2Lease; p1: super::mf::rt_parts::gen_chunk_cb as *mut u8, p0: rel.as_ptr(), n0: n);
     unsafe { a.try_call()? };
     Ok(a.u0)
 }
 pub(crate) use super::vm_xlog_rt::part_tail_write_xlog_inner as sift_mf_pg_write_part_tail_xlog_try;
 
-pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
+pub(crate) fn sift_mf_pg_cddir_load_try(
     rel: &HostRel,
     part_id: u32,
     snap_ver: u64,

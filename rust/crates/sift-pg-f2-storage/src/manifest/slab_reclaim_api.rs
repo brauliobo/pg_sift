@@ -67,6 +67,13 @@ fn change_owner(rel: &HostRel, x: &mut PgXlog<'_>, owner: BlockNo) -> Result<Opt
 }
 
 /// Frees a slab without used pages. `None` ends the plan: the slab changed meanwhile.
+fn finish_slab_change(mut x: PgXlog<'_>, at_end: bool, new_hw: u32) -> Result<(), SiftError> {
+    if at_end {
+        set_high_water(&mut x, new_hw)?;
+    }
+    x.finish()
+}
+
 fn drop_empty_slab(c: &mut FsmCtx<'_>, v: &EmptySlabVictim, truncating: bool) -> Result<Option<u32>, SiftError> {
     pg_check_interrupts()?;
     let (rel, high_water) = (c.rel, c.high_water()?);
@@ -101,10 +108,7 @@ fn drop_empty_slab(c: &mut FsmCtx<'_>, v: &EmptySlabVictim, truncating: bool) ->
         set_chain_flag(&mut x, false)?;
     }
     drop(host);
-    if dropped.at_end {
-        set_high_water(&mut x, dropped.new_hw)?;
-    }
-    x.finish()?;
+    finish_slab_change(x, dropped.at_end, dropped.new_hw)?;
     sift_f2_pg_point(c"sift-fsm-recycle-after-unlink")?;
     if !dropped.at_end {
         push_free_run(c, v.start.as_u32(), v.nblocks)?;
@@ -153,10 +157,7 @@ fn trim_slab(c: &mut FsmCtx<'_>, v: &SuffixTrimVictim) -> Result<u32, SiftError>
     if !trimmed.accepted {
         return Ok(0);
     }
-    if trimmed.at_end {
-        set_high_water(&mut x, trimmed.new_hw)?;
-    }
-    x.finish()?;
+    finish_slab_change(x, trimmed.at_end, trimmed.new_hw)?;
     if !trimmed.at_end {
         push_free_run(c, trimmed.trim_start, trimmed.trim_nblocks)?;
     }

@@ -415,7 +415,7 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *const 
         if !h.heap.is_null() {
             let g_pgen: u64 = s.guard.part_gen;
             if bv.part().is_none() || g_pgen != bv.part_gen() {
-                sift_vis_f2_desc((&raw mut s.guard), b.part.cast());
+                sift_vis_f2_desc(&mut s.guard, b.part.cast::<sift_f2_manifest::wire::SiftPartDesc>().as_ref());
                 s.vm_blk = INVALID_BLOCK_NUMBER;
             }
         }
@@ -482,19 +482,7 @@ pub(super) unsafe fn f2as_excl_scan_rest(
             vm_blk: INVALID_BLOCK_NUMBER,
             vm_visible: false,
             _pad1: [0; 3],
-            guard: CSiftVisF2Guard {
-                index: ptr::null_mut(),
-                scan_ver: 0,
-                checked_ver: 0,
-                part_id: 0,
-                key_lo: sift_pg_base::zero::FromZeros::new_zeroed(),
-                part_gen: 0,
-                dv_gen: 0,
-                dv_blk: 0,
-                dv_len: 0,
-                moved: false,
-                remapped: false,
-            },
+            guard: CSiftVisF2Guard::empty(),
         };
         let rest_cb = cbs_ext().rest_sink; // f2as_rest_sink_cb
         let result = (|| {
@@ -510,7 +498,7 @@ pub(super) unsafe fn f2as_excl_scan_rest(
                 })?;
                 let result = (|| {
                     let mver = (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).manifest_version;
-                    sift_vis_f2_begin(&raw mut s.guard, h.rel, mver);
+                    sift_vis_f2_begin(&mut s.guard, h.rel.as_ref(), mver);
                     let mut scan: *mut u8 = ptr::null_mut();
                     pg_try(|eb| {
                         scan::sift_pg_f2scan_index_beginscan(

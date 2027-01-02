@@ -539,7 +539,7 @@ pub(super) fn dispatch_sql(fcinfo: &sift_abi::HostCallInfo, id: i32) -> Result<u
             };
             let mut nb = 0i32;
             let blocks = unsafe { crate::host::sift_part_blocks(part.cast(), &mut nb) };
-            unsafe { crate::host::sift_fsm_release(&*rel.cast::<sift_abi::HostRel>(), blocks, nb, 0) };
+            unsafe { crate::host::sift_fsm_release(&*rel.cast(), opt_slice(blocks, nb.max(0) as usize), 0) };
             let ngran = unsafe { (*part).hdr().ngranules };
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             cstr_text_datum(&format!("granules={ngran} verified={good} strides={strides}"))

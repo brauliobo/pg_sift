@@ -55,8 +55,8 @@ const _: () = assert!(size_of::<CMemCtxCallback>() == 24);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRowVis {
-    pub granule: Option<unsafe fn(&CSiftStorePart)>,
-    pub row: unsafe fn(&CSiftStorePart, u16) -> Result<bool, SiftError>,
+    pub(crate) granule: Option<fn(&CSiftStorePart)>,
+    pub(crate) row: fn(&CSiftStorePart, u16) -> Result<bool, SiftError>,
 }
 pub use sift_pg_table::types::CSiftStoreScanOpts;
 
@@ -307,7 +307,7 @@ impl<'a> StorePartView<'a> {
 
 impl CSiftStorePart {
     #[inline]
-    pub(crate) unsafe fn view(&self) -> StorePartView<'_> {
+    pub(crate) fn view(&self) -> StorePartView<'_> {
         unsafe {
             let scan = &*self.s;
             let pin = self.pin.as_ref();
@@ -327,20 +327,45 @@ impl CSiftStorePart {
     }
 
     #[inline]
+    pub(crate) fn rel(&self) -> &sift_abi::HostRel {
+        unsafe { &*(*(*self.s).o).rel }
+    }
+
+    #[inline]
+    pub(crate) fn buffer(&self) -> Result<&CSiftF2GranuleBuf, SiftError> {
+        unsafe { (*self.r).buffer() }
+    }
+
+    #[inline]
+    pub(crate) fn read_view(&self, np: usize, nc: usize, nrows: usize) -> PartReadView<'_> {
+        let pv = self.view();
+        unsafe { pv.read.view(np.min(pv.sv.preds.len()), nc.min(pv.sv.store.ncols.max(0) as usize), nrows) }
+    }
+
+    #[inline]
+    pub(crate) fn read_view_mut(&mut self, np: usize, nc: usize) -> PartReadMut<'_> {
+        let pv = self.view();
+        let (np, nc) = (np.min(pv.sv.preds.len()), nc.min(pv.sv.store.ncols.max(0) as usize));
+        unsafe { self.read_mut().view_mut(np, nc) }
+    }
+
+    #[inline]
     pub(crate) unsafe fn scan_mut(&self) -> &mut CSiftStoreScan {
         unsafe { &mut *self.s }
     }
 
     #[inline]
-    pub(crate) unsafe fn read_mut(&self) -> &mut CSiftPartRead {
+    pub(crate) fn read_mut(&self) -> &mut CSiftPartRead {
         unsafe { &mut *self.r }
     }
 
     #[inline]
     pub(crate) unsafe fn pin_mut(&self) -> Result<&mut CSiftF2PartPin, SiftError> {
-        unsafe { self.pin.as_mut() }.ok_or_else(|| SiftError::invariant("missing store part pin"))
+        unsafe { self.pin.as_mut() }.ok_or_else(|| SiftError::invariant(ERR_MISSING_PART_PIN))
     }
 }
+
+pub(super) const ERR_MISSING_PART_PIN: &str = "missing store part pin";
 
 /// Borrowed immutable slices of `CSiftPartRead` for the current part/granule.
 pub(crate) struct PartReadView<'a> {

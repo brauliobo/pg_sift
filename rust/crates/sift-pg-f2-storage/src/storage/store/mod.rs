@@ -118,7 +118,7 @@ fn verify_stale(
     let stale = (need_att && store_att_sig(rel)? != att_sig) || (need_idx && store_idx_sig(rel)? != idx_sig);
     Ok((ag, ig, stale))
 }
-unsafe fn rel_hash_and_is_index(rel: &sift_abi::HostRel, s: &CSiftF2Store) -> (u32, bool) {
+fn rel_hash_and_is_index(rel: &sift_abi::HostRel, s: &CSiftF2Store) -> (u32, bool) {
     unsafe { (sift_f2_rel_hash(rel.as_ptr()), (*s.host).host_kind == SIFT_F2_HOST_INDEX) }
 }
 fn store_xact_find(rel: &sift_abi::HostRel, relid: u32) -> Result<Option<PgRef<'_, CSiftF2Store>>, SiftError> {
@@ -155,7 +155,7 @@ fn ensure_registered_hook(
     }
     Ok(())
 }
-unsafe fn store_xact_keep<'a>(
+fn store_xact_keep<'a>(
     rel: &sift_abi::HostRel,
     relid: u32,
     s: &'a CSiftF2Store,
@@ -166,7 +166,7 @@ unsafe fn store_xact_keep<'a>(
 ) -> Result<PgRef<'a, CSiftF2Store>, SiftError> {
     let subid = op_dispatch::touch_xact()?;
     ensure_registered_hook(|b| b.xact_hooked, |b| b.xact_hooked = true, op_dispatch::register_xact)?;
-    let (relhash, is_index) = unsafe { rel_hash_and_is_index(rel, s) };
+    let (relhash, is_index) = rel_hash_and_is_index(rel, s);
     let s_ptr = ptr::from_ref(s).cast_mut();
     STORE_XACT.with(|t| {
         t.borrow_mut().keep(StoreXactSlot {
@@ -322,7 +322,8 @@ pub(crate) fn store_from_oid_impl(relid: u32) -> Result<PgRef<'static, CSiftF2St
     res
 }
 #[inline]
-pub(crate) unsafe fn leaf_is_path_impl(s: Option<&CSiftF2Store>, leaf: c_int) -> bool {
+pub(crate) fn leaf_is_path_impl(s: Option<&CSiftF2Store>, leaf: c_int) -> bool {
+    let s = s;
     let Some(st) = s else {
         return false;
     };
@@ -331,28 +332,28 @@ pub(crate) unsafe fn leaf_is_path_impl(s: Option<&CSiftF2Store>, leaf: c_int) ->
     }
     unsafe { !st.path_def.is_null() && !(*st.path_def.add(leaf as usize)).path.is_null() }
 }
-unsafe fn attr_pack_info(
+fn attr_pack_info(
     rel: Option<&sift_abi::HostRel>,
     att: Option<&sift_abi::handles::FormDataPgAttribute>,
     att_idx: c_int,
 ) -> Result<CStoreAttrPackInfo, SiftError> {
     let mut pi = CStoreAttrPackInfo::default();
-    unsafe { op_dispatch::pack_info(rel, att, att_idx, &mut pi) }?;
+    op_dispatch::pack_info(rel, att, att_idx, &mut pi)?;
     Ok(pi)
 }
 fn pack_kind_of(headerless: bool, pi: &CStoreAttrPackInfo) -> c_int {
     c_int::from(classify_pack_kind(pi.is_num64, headerless, pi.is_bare_bytes, pi.atttypid, pi.attbyval, pi.attlen) as u8)
 }
-unsafe fn pack_cell_raw(
+fn pack_cell_raw(
     k: &CSiftF2Packer,
     d: u64,
     row_cx: Option<sift_pg_base::pg::McxtRef<'_>>,
     spill: bool,
     c: &mut CSiftCell,
 ) -> Result<(), SiftError> {
-    unsafe { op_dispatch::pack(row_cx, c, k.kind, k.scale, k.len, d, spill) }
+    op_dispatch::pack(row_cx, c, k.kind, k.scale, k.len, d, spill)
 }
-unsafe fn packers_build(rel: &sift_abi::HostRel, store: &mut CSiftF2Store) -> Result<(), SiftError> {
+fn packers_build(rel: &sift_abi::HostRel, store: &mut CSiftF2Store) -> Result<(), SiftError> {
     unsafe {
         let (cx, natts, headerless, att_first, relid) =
             (store.cx, store.natts, store.headerless, store.att_first, store.relid);
@@ -389,7 +390,7 @@ unsafe fn packers_build(rel: &sift_abi::HostRel, store: &mut CSiftF2Store) -> Re
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_store_invalidate(hashvalue: u32) {
+pub extern "C" fn sift_rs_store_invalidate(hashvalue: u32) {
     STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
     STORE_XACT.with(|t| t.borrow_mut().invalidate(hashvalue));
     let removed = STORE_CACHE.with_data(|s| s.invalidate(hashvalue));
@@ -408,7 +409,7 @@ pub(crate) fn sift_rs_store_subxact_end(is_commit: bool, my_subid: u32, parent_s
     });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_store_oldest(_ctx: *mut c_void) -> u64 {
+pub extern "C" fn sift_rs_store_oldest(_ctx: usize) -> u64 {
     let old = STORE_CACHE.with_data(|s| s.oldest());
     match old {
         Some(s) if !(crate::host::bindings().crt.sift_cache_used_in_xact)(s.tick) => s.tick,
@@ -416,7 +417,7 @@ pub unsafe extern "C" fn sift_rs_store_oldest(_ctx: *mut c_void) -> u64 {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_store_evict_one(_ctx: *mut c_void) -> bool {
+pub extern "C" fn sift_rs_store_evict_one(_ctx: usize) -> bool {
     let old = STORE_CACHE.with_data(|s| s.oldest());
     let Some(s) = old else { return false };
     if (crate::host::bindings().crt.sift_cache_used_in_xact)(s.tick) {
@@ -427,13 +428,13 @@ pub unsafe extern "C" fn sift_rs_store_evict_one(_ctx: *mut c_void) -> bool {
     drop_slot_ctx(d.ctx, d.tick);
     true
 }
-pub unsafe extern "C" fn sift_rs_store_att_bump(_a: usize, _c: c_int, _h: u32) {
+pub extern "C" fn sift_rs_store_att_bump(_a: usize, _c: c_int, _h: u32) {
     STORE_FAST.with(|f| {
         let mut b = f.borrow_mut();
         b.att_gen = b.att_gen.wrapping_add(1);
     });
 }
-pub unsafe extern "C" fn sift_rs_store_idx_bump(_a: usize, _c: c_int, _h: u32) {
+pub extern "C" fn sift_rs_store_idx_bump(_a: usize, _c: c_int, _h: u32) {
     STORE_FAST.with(|f| {
         let mut b = f.borrow_mut();
         b.idx_gen = b.idx_gen.wrapping_add(1);
@@ -446,7 +447,7 @@ pub unsafe extern "C" fn sift_f2_store_open(rel: *mut sift_abi::HostRel) -> *mut
         run_store(Some(open), ptr::null_mut(), || store_open_impl(open).map(PgRef::as_ptr))
     }
 }
-pub unsafe fn sift_table_scope_option(rel: &sift_abi::HostRel) -> Result<Option<&core::ffi::CStr>, SiftError> {
+pub fn sift_table_scope_option(rel: &sift_abi::HostRel) -> Result<Option<&core::ffi::CStr>, SiftError> {
     let store = store_open_impl(rel)?.as_ptr();
     let scope = unsafe { (*store).opts.scope };
     if scope.is_null() {
@@ -455,13 +456,13 @@ pub unsafe fn sift_table_scope_option(rel: &sift_abi::HostRel) -> Result<Option<
     unsafe { crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(scope)).map(Some) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_rel_invalidate(relid: u32) {
+pub extern "C" fn sift_f2_rel_invalidate(relid: u32) {
     run_store(None, (), || op_dispatch::invalidate(relid));
 }
 pub fn sift_f2_store_cached(relid: u32) -> Option<PgRef<'static, CSiftF2Store>> {
     STORE_CACHE.with_data(|s| unsafe { PgRef::from_raw(s.cached_handle(relid) as *mut CSiftF2Store) })
 }
-pub unsafe fn sift_f2_store_from_oid(relid: u32) -> PgRef<'static, CSiftF2Store> {
+pub fn sift_f2_store_from_oid(relid: u32) -> PgRef<'static, CSiftF2Store> {
     crate::manifest::pg_io::pg_call_res(None, || store_from_oid_impl(relid))
 }
 pub unsafe extern "C" fn sift_f2_cell_of_datum(
@@ -597,7 +598,7 @@ pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
     })
 }
 pub unsafe extern "C" fn sift_f2_leaf_is_path(s: *const CSiftF2Store, leaf: c_int) -> bool {
-    unsafe { leaf_is_path_impl(s.as_ref(), leaf) }
+    leaf_is_path_impl(unsafe { s.as_ref().map(|x| x) }, leaf)
 }
 pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut bool {
     unsafe {
@@ -605,7 +606,7 @@ pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut
             let (ncols, path_def) = ((*s).ncols.max(0) as usize, (*s).path_def);
             let keys = sift_pg_base::pg::mem::alloc_typed_in::<bool>(ptr::null_mut(), ncols.max(1), true)?;
             for c in 0..ncols {
-                if leaf_is_path_impl(s.as_ref(), c as i32) {
+                if leaf_is_path_impl(s.as_ref().map(|x| x), c as i32) {
                     let op_has_key = op_dispatch::has_top_key(&*path_def.add(c))?;
                     keys.add(c).write(op_has_key);
                 }
@@ -614,7 +615,7 @@ pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut
         })
     }
 }
-pub(crate) unsafe fn sift_f2_unnamed_path_ids(
+pub(crate) fn sift_f2_unnamed_path_ids(
     s: &CSiftF2Store,
 ) -> Result<sift_pg_base::pg::PgSlice<'_, CSiftPartColIdentity>, SiftError> {
     unsafe {

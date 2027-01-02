@@ -21,9 +21,9 @@ const ENC_TRACK: usize = 16;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColStatsC {
-    pub hdr: *const SiftColStatsHdr,
-    pub recs: *const u8,
-    pub nulls: *const u8,
+    hdr: *const SiftColStatsHdr,
+    recs: *const u8,
+    nulls: *const u8,
 }
 sift_pg_base::from_zeros!(SiftColStatsC);
 #[repr(C)]
@@ -61,19 +61,7 @@ fn ndv_add_hash(s: &mut SiftNdvSketch, h: u64) {
     }
 }
 fn ndv_estimate(s: &SiftNdvSketch) -> u64 {
-    let m = SIFT_NDV_REGISTERS as f64;
-    let (mut sum, mut zeros) = (0.0f64, 0i32);
-    for &r in &s.reg {
-        sum += f64::from_bits(((1023i64 - i64::from(r)) as u64) << 52);
-        if r == 0 {
-            zeros += 1;
-        }
-    }
-    let mut e = (0.7213 / (1.0 + 1.079 / m)) * m * m / sum;
-    if e <= 2.5 * m && zeros > 0 {
-        e = m * (m / f64::from(zeros)).ln();
-    }
-    (e + 0.5) as u64
+    crate::f2::storage::meta::mstats::hll_estimate(&s.reg)
 }
 pub extern "C" fn sift_col_stats_size(ncols: u16, with_nulls: bool) -> u64 {
     let nc = u64::from(ncols);
@@ -110,7 +98,7 @@ pub fn sift_col_stats_open(bytes: &[u8], ncols: u16, ngranules: u32) -> Result<S
         Ok(SiftColStatsC { hdr: blob.cast(), recs, nulls })
     }
 }
-pub unsafe fn sift_col_stats_get(cs: &SiftColStatsC, c: i32) -> SiftPartColStat {
+pub fn sift_col_stats_get(cs: &SiftColStatsC, c: i32) -> SiftPartColStat {
     if c < 0 {
         return SiftPartColStat::default();
     }
@@ -119,7 +107,7 @@ pub unsafe fn sift_col_stats_get(cs: &SiftColStatsC, c: i32) -> SiftPartColStat 
         ptr::read_unaligned(p.cast::<SiftPartColStat>())
     }
 }
-pub unsafe fn sift_col_stats_nulls(cs: &SiftColStatsC, c: i32) -> u64 {
+pub fn sift_col_stats_nulls(cs: &SiftColStatsC, c: i32) -> u64 {
     if c < 0 {
         return 0;
     }
@@ -143,7 +131,7 @@ pub(crate) fn sift_ndv_add_bytes(s: Option<&mut SiftNdvSketch>, bytes: &[u8]) {
     ndv_add_hash(s, mix64(h ^ bytes.len() as u64));
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_stats_begin(ncols: u16) -> *mut SiftColStatsBuilder {
+pub extern "C" fn sift_col_stats_begin(ncols: u16) -> *mut SiftColStatsBuilder {
     unsafe {
         let Ok(b) = alloc_typed::<SiftColStatsBuilder>(1, true) else { return ptr::null_mut() };
         let count = usize::from(ncols).max(1);
@@ -206,10 +194,7 @@ pub fn sift_col_stats_granule(
     }
     enc_add(a, enc, chunk_bytes);
 }
-pub unsafe fn sift_col_stats_finish(
-    b: sift_pg_base::pg::PgBox<'_, SiftColStatsBuilder>,
-    ngranules: u32,
-) -> Option<HostBytes> {
+pub fn sift_col_stats_finish(b: sift_pg_base::pg::PgBox<'_, SiftColStatsBuilder>, ngranules: u32) -> Option<HostBytes> {
     unsafe {
         let ncols = (*b).ncols;
         let cols = if ncols == 0 { &[][..] } else { sift_pg_base::guard::opt_slice((*b).col, usize::from(ncols)) };

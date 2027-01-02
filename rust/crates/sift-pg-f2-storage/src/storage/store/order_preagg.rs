@@ -72,7 +72,7 @@ impl OrderedCubeMatch<'_> {
             return Ok(true);
         };
         let mut qbuf = [CQualInfo::default(); 64];
-        let (op_valid, op_count) = unsafe { crate::storage::store::op_dispatch_meta::quals(quals, &mut qbuf)? };
+        let (op_valid, op_count) = crate::storage::store::op_dispatch_meta::quals(quals, &mut qbuf)?;
         if !op_valid {
             return Ok(false);
         }
@@ -314,7 +314,7 @@ impl OrderedCubeMatch<'_> {
         if sp.has_ext { self.cube_matches_unnest(cd, sp, elem_dims, fonly) } else { self.cube_matches_row(cd, sp) }
     }
 }
-unsafe fn cube_granule_coverage(
+fn cube_granule_coverage(
     rel: &sift_abi::HostRel,
     part: &CSiftPart,
     pp: &CSiftPreaggPart,
@@ -324,9 +324,8 @@ unsafe fn cube_granule_coverage(
         return Ok(0.0);
     }
     let mut dir = vec![0u32; pp.ngranules as usize + 1];
-    let op_exists = unsafe {
-        crate::storage::store::op_dispatch_meta::read_preagg(rel, part, &mut dir, u64::from(cd.gran_dir_off))?
-    };
+    let op_exists =
+        { crate::storage::store::op_dispatch_meta::read_preagg(rel, part, &mut dir, u64::from(cd.gran_dir_off))? };
     if !op_exists {
         return Ok(0.0);
     }
@@ -446,7 +445,7 @@ impl PreaggPlan<'_> {
             let header = super::op_dispatch_meta::open_preagg(&*rel, &*part)?;
             let physical = if self.is_table {
                 let map = super::op_dispatch::build_map(st, &*rel, &*part, cx.as_ref())?;
-                store_part_phys_impl(st, map, cx.as_ref())?
+                store_part_phys_impl(st, map.map(|m| m), cx.as_ref())?
             } else {
                 None
             };
@@ -464,11 +463,11 @@ impl PreaggPlan<'_> {
         }
     }
 }
-unsafe fn synopsis_has_preagg(rel: &sift_abi::HostRel, plan: Option<&CPlanSnapshot>) -> Result<bool, SiftError> {
-    let (op_found, op_has_info) = unsafe { crate::storage::store::op_dispatch_meta::has_preagg(rel, plan)? };
+fn synopsis_has_preagg(rel: &sift_abi::HostRel, plan: Option<&CPlanSnapshot>) -> Result<bool, SiftError> {
+    let (op_found, op_has_info) = crate::storage::store::op_dispatch_meta::has_preagg(rel, plan)?;
     Ok(op_found || !op_has_info)
 }
-unsafe fn preagg_answered_impl(
+fn preagg_answered_impl(
     relid: u32,
     is_table: bool,
     spec: &PreaggSpec<'_>,
@@ -536,7 +535,7 @@ unsafe fn preagg_answered_impl(
         Ok(share * vis)
     }
 }
-pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> c_int {
+pub extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> c_int {
     run_store(None, 0, || {
         let st = store_from_oid_impl(relid)?.as_ptr();
         unsafe {
@@ -553,7 +552,7 @@ pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> 
         }
     })
 }
-pub unsafe extern "C" fn sift_rs_preagg_keeps_cubes(relid: u32, _is_table: bool) -> bool {
+pub extern "C" fn sift_rs_preagg_keeps_cubes(relid: u32, _is_table: bool) -> bool {
     run_store(None, false, || {
         let st = store_from_oid_impl(relid)?.as_ptr();
         Ok(unsafe { (*st).spec.preagg })
@@ -583,7 +582,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const sift_abi::hand
         }
         let derived = if sp.derived_list_preagg != 0 { sp.derived_list_preagg } else { sp.derived_preagg };
         if derived == 0 {
-            return unsafe { preagg_answered_impl(sp.relid, sp.is_table, &spec, None) };
+            return preagg_answered_impl(sp.relid, sp.is_table, &spec, None);
         }
         let base = OpenRel::<sift_abi::HostRel>::open(sp.relid, LockMode::ACCESS_SHARE)?;
         let opened_heap = if sp.is_table {

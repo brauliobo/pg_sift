@@ -35,16 +35,16 @@ pub(crate) unsafe fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Op
         }
     }
 }
-pub unsafe fn sift_key_val_encodable(c: &SiftKeyCol, v: &SiftKeyValC) -> bool {
+pub fn sift_key_val_encodable(c: &SiftKeyCol, v: &SiftKeyValC) -> bool {
     unsafe { c_val_to_wire(c, v) }.is_some_and(|w| key_val_encodable(c, w))
 }
-pub unsafe fn sift_key_enc_val(c: &SiftKeyCol, v: &SiftKeyValC, out: &mut [u8], truncated: &mut bool) -> u32 {
+pub fn sift_key_enc_val(c: &SiftKeyCol, v: &SiftKeyValC, out: &mut [u8], truncated: &mut bool) -> u32 {
     let Some(w) = (unsafe { c_val_to_wire(c, v) }) else { return 0 };
     let Ok((n, trunc)) = encode_key_val(c, w, out) else { return 0 };
     *truncated |= trunc;
     n as u32
 }
-pub unsafe fn sift_key_enc_tuple(
+pub fn sift_key_enc_tuple(
     spec: &SiftKeySpec,
     raw_vals: &[SiftKeyValC],
     out: &mut [core::mem::MaybeUninit<u8>],
@@ -72,7 +72,7 @@ pub unsafe fn sift_key_enc_tuple(
         }
     }
 }
-pub unsafe fn sift_key_val_cmp(c: &SiftKeyCol, a: &SiftKeyValC, b: &SiftKeyValC) -> i32 {
+pub fn sift_key_val_cmp(c: &SiftKeyCol, a: &SiftKeyValC, b: &SiftKeyValC) -> i32 {
     let (Some(wa), Some(wb)) = (unsafe { (c_val_to_wire(c, a), c_val_to_wire(c, b)) }) else {
         return 0;
     };
@@ -82,7 +82,7 @@ pub unsafe fn sift_key_val_cmp(c: &SiftKeyCol, a: &SiftKeyValC, b: &SiftKeyValC)
         Ordering::Greater => 1,
     }
 }
-pub unsafe fn sift_key_tuple_cmp(s: &SiftKeySpec, ra: &[SiftKeyValC], rb: &[SiftKeyValC]) -> i32 {
+pub fn sift_key_tuple_cmp(s: &SiftKeySpec, ra: &[SiftKeyValC], rb: &[SiftKeyValC]) -> i32 {
     unsafe {
         let ncols = usize::from(s.ncols).min(sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX);
         let mut wa = [WireKeyVal::Null; sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX];

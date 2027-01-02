@@ -46,11 +46,7 @@ fn write_spans(out: &mut [MaybeUninit<[u32; 2]>], mut ranges: impl Iterator<Item
     out[n].write(current);
     (n + 1) as i32
 }
-pub unsafe fn sift_key_marks_spans(
-    k: &KeyMarks<'_>,
-    plan: Option<&SiftKeyPlanC>,
-    spans: &mut [MaybeUninit<[u32; 2]>],
-) -> i32 {
+pub fn sift_key_marks_spans(k: &KeyMarks<'_>, plan: Option<&SiftKeyPlanC>, spans: &mut [MaybeUninit<[u32; 2]>]) -> i32 {
     let Some(pl) = plan else { return 0 };
     if pl.state == SIFT_KEY_PLAN_EMPTY || k.ngranules() == 0 {
         return 0;
@@ -97,7 +93,7 @@ fn lead_range(plan: &SiftKeyPlanC, lead: &SiftKeyLeadPlan, at: u64, key_bytes: u
     r
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_key_marks_list_spans(
+pub(crate) fn sift_key_marks_list_spans(
     k: &KeyMarks<'_>,
     plan: Option<&SiftKeyPlanC>,
     spans: &mut [MaybeUninit<[u32; 2]>],
@@ -134,7 +130,7 @@ fn range_ends_before(r: &SiftMarkRangeC, lo: &[u8]) -> bool {
         Ordering::Greater => false,
     }
 }
-pub unsafe fn sift_key_plan_overlaps(pl: &SiftKeyPlanC, lo: &[u8], hi: &[u8]) -> bool {
+pub fn sift_key_plan_overlaps(pl: &SiftKeyPlanC, lo: &[u8], hi: &[u8]) -> bool {
     if pl.state != SIFT_KEY_PLAN_RANGES {
         return pl.state == SIFT_KEY_PLAN_FULL;
     }

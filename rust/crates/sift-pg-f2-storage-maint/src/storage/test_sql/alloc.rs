@@ -139,7 +139,7 @@ pub fn sql_f2_release_retry(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, S
 pub fn sql_f2_release_uncommitted(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::write_index(fcinfo)?;
     // SAFETY: `rel` is open until this returns, and the guard ends before.
-    let (index, mut guard) = unsafe { (rel.host(), UncommittedGuard::new(rel.host())) };
+    let (index, mut guard) = (rel.host(), UncommittedGuard::new(rel.host()));
     let res = (0..arg_i32(fcinfo, 1)?).try_for_each(|_| guard.alloc_meta(index).map(drop));
     guard.abort();
     res?;

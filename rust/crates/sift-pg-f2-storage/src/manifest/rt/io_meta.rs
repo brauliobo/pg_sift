@@ -297,12 +297,12 @@ pub unsafe extern "C" fn sift_ios_exec_slices(
 }
 /* ---- Meta, block, standby-recycle, and GenericXLog helpers (`core/f2/meta.h`) ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_page_init_part(page: *mut u8, ptype: u32, generation: u64, part_id: u32) {
-    unsafe {
-        crate::manifest::page_init(&mut *page.cast(), ptype as u16, generation, part_id);
+pub extern "C" fn sift_page_init_part(page: Option<&mut [u8; BLCKSZ]>, ptype: u32, generation: u64, part_id: u32) {
+    if let Some(buf) = page {
+        crate::manifest::page_init(buf, ptype as u16, generation, part_id);
     }
 }
-pub unsafe extern "C" fn sift_blk_pin(rel: &sift_abi::HostRel, blk: u32) -> i32 {
+pub extern "C" fn sift_blk_pin(rel: &sift_abi::HostRel, blk: u32) -> i32 {
     pg_call_res(Some(rel), || blk_pin_inner(rel, blk))
 }
 fn blk_pin_inner(rel: &sift_abi::HostRel, blk: u32) -> Result<i32, SiftError> {
@@ -319,14 +319,14 @@ pub(crate) fn blk_read_inner(rel: &sift_abi::HostRel, blk: u32, lockmode: c_int)
     Ok(buf)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_blk_read(rel: &sift_abi::HostRel, blk: u32, lockmode: c_int) -> i32 {
+pub extern "C" fn sift_blk_read(rel: &sift_abi::HostRel, blk: u32, lockmode: c_int) -> i32 {
     pg_call_res(Some(rel), || blk_read_inner(rel, blk, lockmode))
 }
 pub fn blk_new_inner(rel: &sift_abi::HostRel, blk: u32) -> Result<i32, SiftError> {
     sift_f2r_pg_blk_new_raw_try(rel, blk)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_blk_new(rel: &sift_abi::HostRel, blk: u32) -> i32 {
+pub extern "C" fn sift_blk_new(rel: &sift_abi::HostRel, blk: u32) -> i32 {
     pg_call_res(Some(rel), || blk_new_inner(rel, blk))
 }
 /// Whether the file reaches as far as each of `blks`.
@@ -340,7 +340,7 @@ pub(crate) fn cover_blocks(rel: &sift_abi::HostRel, blks: &[u32]) -> Result<(), 
         _ => Ok(()),
     }
 }
-pub unsafe fn sift_blk_extend_logged(rel: &sift_abi::HostRel, nblocks: u32) {
+pub fn sift_blk_extend_logged(rel: &sift_abi::HostRel, nblocks: u32) {
     pg_call_res(Some(rel), || {
         if rel_nblocks(rel)? >= nblocks {
             return Ok(());
@@ -359,13 +359,13 @@ pub fn standby_recycled_inner(
     }
     if snap_manifest_ver != 0 {
         let held = unsafe { sift_struct_read_meta(rel.as_ptr()) };
-        if let Some(now) = unsafe { sift_f2r_pg_meta_version_now_try(rel, held)? } {
+        if let Some(now) = sift_f2r_pg_meta_version_now_try(rel, held)? {
             return Ok(now != snap_manifest_ver);
         }
     }
     Ok(!sift_f2r_pg_recycled_failed_before(rel, blk, stamp))
 }
-pub unsafe fn sift_standby_recycled(rel: &sift_abi::HostRel, blk: u32, stamp: u64, snap_manifest_ver: u64) -> bool {
+pub fn sift_standby_recycled(rel: &sift_abi::HostRel, blk: u32, stamp: u64, snap_manifest_ver: u64) -> bool {
     pg_call_res(Some(rel), || standby_recycled_inner(rel, blk, stamp, snap_manifest_ver))
 }
 fn recycled_err(rel: &HostRel, blk: u32, ptype: u16, generation: u64, snap_manifest_ver: u64) -> SiftError {
@@ -450,7 +450,7 @@ pub(crate) fn page_expect_snap_inner(
     Err(report_damage(rel, found))
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_page_expect(
+pub extern "C" fn sift_page_expect(
     rel: &sift_abi::HostRel,
     page: &[u8; BLCKSZ],
     blk: u32,
@@ -489,7 +489,7 @@ pub(crate) fn store_open_meta_inner<'a>(
     )?;
     Ok(hdr)
 }
-pub unsafe extern "C" fn sift_store_open_meta(
+pub extern "C" fn sift_store_open_meta(
     rel: &sift_abi::HostRel,
     page: &[u8; BLCKSZ],
     am: u32,
@@ -498,8 +498,8 @@ pub unsafe extern "C" fn sift_store_open_meta(
 ) -> *const c_void {
     pg_call_res(Some(rel), || store_open_meta_inner(rel, page, am, min_size, for_write).map(|hdr| hdr.as_ptr().cast()))
 }
-pub unsafe extern "C" fn sift_meta_seal(page: *mut u8, struct_size: usize) {
-    if let Some(buf) = unsafe { page.cast::<[u8; BLCKSZ]>().as_mut() } {
+pub extern "C" fn sift_meta_seal(page: Option<&mut [u8; BLCKSZ]>, struct_size: usize) {
+    if let Some(buf) = page {
         sift_f2_manifest::meta::meta_seal_buf(buf, struct_size);
     }
 }
@@ -516,7 +516,7 @@ pub fn sift_f2_track_metadata(rel: Option<&sift_abi::HostRel>) -> MetadataTracki
     )
 }
 pub(crate) fn finish_xlog(x: &mut CSiftXlog) -> Result<(), SiftError> {
-    unsafe { sift_f2_pg_xlog_finish_try(x) }?;
+    sift_f2_pg_xlog_finish_try(x)?;
     let tracked = TRACKED_METADATA.with(Cell::get);
     if !tracked.is_null() && tracked == x.index.cast() {
         (crate::host::bindings().maint.sift_maint_written)(x.n as u64 * sift_abi::SIFT_RS_BLCKSZ as u64);
@@ -525,7 +525,7 @@ pub(crate) fn finish_xlog(x: &mut CSiftXlog) -> Result<(), SiftError> {
 }
 pub fn xlog_done_inner(x: &mut CSiftXlog) -> Result<(), SiftError> {
     finish_xlog(x)?;
-    unsafe { crate::manifest::core_f2::sift_xlog_release(x) };
+    crate::manifest::core_f2::sift_xlog_release(x);
     Ok(())
 }
 pub fn newlog_end_inner(nl: &mut CSiftNewPageLog) -> Result<(), SiftError> {
@@ -542,7 +542,7 @@ pub fn newlog_page_inner(nl: &mut CSiftNewPageLog, blk: u32) -> Result<&mut crat
         nl.x.n = 0;
     }
     if nl.x.n == 0 {
-        unsafe { sift_f2_pg_xlog_start_try(nl.index.as_ref(), &mut nl.x) }?;
+        sift_f2_pg_xlog_start_try(unsafe { nl.index.as_ref() }, &mut nl.x)?;
     }
     let page = PgBuf::new_blk(unsafe { &*nl.index }, blk)?;
     let image = unsafe { sift_f2_pg_xlog_register_try(&mut nl.x, page.raw(), GENERIC_XLOG_FULL_IMAGE) }?;
@@ -558,8 +558,8 @@ pub unsafe extern "C" fn sift_xlog_catch_release(x: *mut CSiftXlog, holdoff: u32
     unsafe { sift_f2r_pg_xlog_catch_rel(&mut *x, holdoff, extra) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_newlog_end(l: *mut CSiftNewPageLog) {
-    let nl = unsafe { &mut *l };
+pub extern "C" fn sift_newlog_end(nl: Option<&mut CSiftNewPageLog>) {
+    let Some(nl) = nl else { return };
     if nl.x.n == 0 {
         return;
     }

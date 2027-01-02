@@ -109,7 +109,7 @@ impl GranuleConjuncts for StoreConjuncts<'_> {
         (self.gb.gran_base.get(), self.gb.prefix_len.get())
     }
     fn load(&mut self, chunks: &[c_int]) -> Result<u64, SiftError> {
-        unsafe { pg_gbuf_ensure_chunks(self.rel, self.gb, chunks) }
+        pg_gbuf_ensure_chunks(self.rel, self.gb, chunks)
     }
     fn view(&self) -> &sift_pg_col::host::types::CGranuleView {
         &self.gb.view
@@ -143,7 +143,7 @@ pub(crate) fn store_filter_chunks(p: &CSiftStorePart, active: &mut [u64]) -> Res
         filter_granule(&mut p.scan_mut().order, &mut granule, nrows, active)
     }
 }
-pub(crate) unsafe fn store_filter_compile(s: &mut CSiftStoreScan) -> Result<(), SiftError> {
+pub(crate) fn store_filter_compile(s: &mut CSiftStoreScan) -> Result<(), SiftError> {
     unsafe {
         let (o, schema, cx) = (&*s.o, &*(*s.store).schema, s.cx);
         let np = o.npreds.max(0) as usize;
@@ -197,7 +197,7 @@ impl PartFilter for StorePartHost<'_> {
             let pv = self.p.view();
             let np = pv.sv.preds.len();
             let pr = &pv.sv.preds[pred];
-            let pcol = sift_cmap_direct_col(pv.col_map, pr.col);
+            let pcol = sift_cmap_direct_col(pv.col_map.map(|m| m), pr.col);
             let rm = self.p.read_mut().view_mut(np, 0);
             rm.phys_preds[pred] = *pr;
             rm.phys_preds[pred].col = pcol;
@@ -274,7 +274,13 @@ impl PartFilter for StorePartHost<'_> {
             let cdef = pv.sv.schema.and_then(|sv| sv.col(col));
             let cache = rv.cf[pred].part.cast::<crate::f2::storage::abi::base::CDictPredCache>().as_ref();
             let set = pv.scan.pset_mut(pred);
-            crate::storage::store::filter::skip_query(&mut *pv.read.skip.cast(), cdef, &rv.phys_preds[pred], cache, set)
+            crate::storage::store::filter::skip_query(
+                &mut *pv.read.skip.cast(),
+                cdef.map(|d| d),
+                &rv.phys_preds[pred],
+                cache.map(|c| c),
+                set,
+            )
         }?;
         unsafe { self.p.read_mut().sq.add(pred).write(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(query).cast()) };
         Ok(())
@@ -316,12 +322,12 @@ impl PartFilter for StorePartHost<'_> {
         if self.part_att_bloom == 0 {
             return false;
         }
-        let sv = unsafe { self.p.view().sv };
+        let sv = self.p.view().sv;
         let attno = sv.leaf_attno[sv.preds[pred].col as usize];
         attno <= 0 || (self.part_att_bloom & cd_att_bit(attno)) != 0
     }
 }
-pub(crate) unsafe fn store_filter_part_init(p: &CSiftStorePart) -> Result<bool, SiftError> {
+pub(crate) fn store_filter_part_init(p: &mut CSiftStorePart) -> Result<bool, SiftError> {
     unsafe {
         let (s, o, r, pcx) = (&*p.s, &*(*p.s).o, &mut *p.r, p.cx);
         let np = o.npreds.max(0) as usize;
@@ -446,7 +452,7 @@ impl DynGranule for StoreDynHost<'_> {
     }
 }
 
-pub(crate) unsafe fn dyn_prune_granule_impl(
+pub(crate) fn dyn_prune_granule_impl(
     rel: &sift_abi::HostRel,
     schema: Option<crate::storage::abi::ColSchemaRef<'_>>,
     pin: &mut CSiftF2PartPin,
@@ -455,6 +461,7 @@ pub(crate) unsafe fn dyn_prune_granule_impl(
     patches: Option<&CSiftColDeltaGranMap>,
     all_patched: bool,
 ) -> Result<StorePrune, SiftError> {
+    let (pin, patches) = (pin, patches);
     let Some(header) = pin.header() else { return Ok(StorePrune::Keep) };
     if dyn_preds.is_empty() || header.fmt21_flags & SIFT_PART_F21_DYN_JSONB == 0 {
         return Ok(StorePrune::Keep);
@@ -509,7 +516,7 @@ impl GranuleFacts for StorePruneHost<'_> {
         }
     }
     fn has_exception(&mut self, pred: usize) -> Result<bool, SiftError> {
-        let pv = unsafe { self.p.view() };
+        let pv = self.p.view();
         let pcol = unsafe { pv.read.view(pv.sv.preds.len(), 0, 0) }.phys_preds[pred].col;
         Ok(unsafe {
             sift_f2_exc_has(
@@ -596,20 +603,20 @@ impl GranuleFacts for StorePruneHost<'_> {
                 self.p.pin_mut()?,
                 pv.sv.dyn_preds,
                 self.g,
-                self.patches,
+                self.patches.map(|x| x),
                 self.all_patched,
             )
         }
     }
 }
-pub(crate) unsafe fn store_granule_prune_impl(
-    p: &CSiftStorePart,
+pub(crate) fn store_granule_prune_impl(
+    p: &mut CSiftStorePart,
     g: u32,
     count_stats: bool,
     out_decided: Option<&mut [bool]>,
     out_exceptions: Option<&mut [bool]>,
 ) -> Result<c_int, SiftError> {
-    let (pv, nrows) = unsafe {
+    let (pv, nrows) = {
         let pv = p.view();
         let nrows = pin_gdir(pv.pin()?, g).nrows;
         (pv, u32::from(nrows))
@@ -621,7 +628,7 @@ pub(crate) unsafe fn store_granule_prune_impl(
     let exc_slice = out_exceptions.unwrap_or(&mut local_exc[..]);
     let point_excluded = if pv.read.has_cands {
         // SAFETY: `r.cands` is initialized when `r.has_cands` is true.
-        let cn_next = unsafe { crate::storage::store::filter::next_candidate(&pv.read.cands, g)? };
+        let cn_next = crate::storage::store::filter::next_candidate(&pv.read.cands, g)?;
         (cn_next as u32) != g
     } else {
         false

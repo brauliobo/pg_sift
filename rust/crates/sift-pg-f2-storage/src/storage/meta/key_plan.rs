@@ -462,7 +462,7 @@ fn emit_ranges(
         }
     }
 }
-unsafe fn build_ranges<'a>(
+fn build_ranges<'a>(
     spec: &SiftKeySpec,
     preds: &[SiftKeyPredC],
     first: usize,
@@ -524,7 +524,7 @@ unsafe fn build_ranges<'a>(
     plan
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_key_plan_build_in(
+pub(crate) fn sift_key_plan_build_in(
     sp: &SiftKeySpec,
     preds: &[SiftKeyPredC],
     vals: &[i64],

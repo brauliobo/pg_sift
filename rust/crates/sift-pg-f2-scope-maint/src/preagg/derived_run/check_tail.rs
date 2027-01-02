@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         sift_host_derived_crash_tail_move_post_p2();
         let hz = ReadNextFullTransactionId();
         for mv in opt_slice(moves, np) {
-            crate::host::sift_fsm_release(&*index, mv.freed.cast(), mv.nfreed, hz);
+            crate::host::sift_fsm_release(&*index, opt_slice(mv.freed, mv.nfreed.max(0) as usize), hz);
         }
     }
 }

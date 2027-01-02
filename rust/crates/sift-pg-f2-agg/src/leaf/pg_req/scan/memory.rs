@@ -76,7 +76,7 @@ pg_try_status_fns! {
         *u64_0 = if b_0 {
             sift_pg_f2_storage::storage::root::cache::sift_f2_manifest_meta(&*p_0).manifest_version
         } else {
-            sift_pg_f2_storage::manifest::fm_entry::sift_vis_f2_manifest_now(p_0)
+            sift_pg_f2_storage::manifest::fm_entry::sift_vis_f2_manifest_now(&*p_0)
         };
     };
     pub(crate) sift_pg_f2scan_tbl_f2_pending_index_head(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, p_2: *mut sift_abi::handles::SiftPendDelIndex, p_3: *mut *mut sift_abi::handles::SiftPendDelIndex, b_0: bool, u32_0: u32, u64_0: u64) => {

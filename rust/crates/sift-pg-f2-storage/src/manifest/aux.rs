@@ -5,7 +5,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::meta::MetaPage;
 use sift_f2_manifest::scopedir::scope_dir_has_blocks_from;
 use sift_host::BlockNo;
-pub unsafe fn sift_rs_scopedir_from(rel: &HostRel, lo: u32, out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_rs_scopedir_from(rel: &HostRel, lo: u32, out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let rel_h = rel_handle(rel);

@@ -335,7 +335,7 @@ impl PublishGuard {
     }
     pub fn acquire(&mut self, rel: &HostRel, excl: bool) -> Result<(), SiftError> {
         if self.0.lock.is_null() {
-            unsafe { sift_mf_pg_publish_lock_try(rel, excl, &mut self.0) }?;
+            sift_mf_pg_publish_lock_try(rel, excl, &mut self.0)?;
         }
         Ok(())
     }

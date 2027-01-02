@@ -18,7 +18,7 @@ use sift_pg_base::pg::{McxtOps as _, McxtRef};
 use sift_pg_base::pg::{pg_try_call, xact};
 use sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPageReader;
 use sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter;
-pub unsafe fn sift_rs_col_delta_batch_add(
+pub fn sift_rs_col_delta_batch_add(
     batch: &mut CSiftColDeltaBatch,
     next: u64,
     rec: &[u8],
@@ -41,7 +41,7 @@ pub unsafe fn sift_rs_col_delta_batch_add(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_delta_batch_split(
+pub fn sift_rs_col_delta_batch_split(
     batch: &mut CSiftColDeltaBatch,
     room: u32,
     next: u64,
@@ -144,7 +144,7 @@ fn encode_cd_page_hdr(page: &mut [u8; BLCKSZ], h: &CSiftColDeltaPageData) {
     };
     let _ = d.encode(&mut page[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()]);
 }
-pub unsafe fn sift_col_delta_page_append(buf: &mut [u8; BLCKSZ], batch: &CSiftColDeltaBatch) -> bool {
+pub fn sift_col_delta_page_append(buf: &mut [u8; BLCKSZ], batch: &CSiftColDeltaBatch) -> bool {
     let payload = unsafe { sift_pg_base::guard::opt_slice(batch.bytes, batch.nbytes as usize) };
     let used = page_used(buf);
     let mut h = decode_cd_page_hdr(buf);
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_
     }
     check_records(buf, &h).err().map_or(ptr::null(), core::ffi::CStr::as_ptr)
 }
-pub(crate) unsafe fn sift_col_delta_batch_pages(batch: &CSiftColDeltaBatch) -> u32 {
+pub(crate) fn sift_col_delta_batch_pages(batch: &CSiftColDeltaBatch) -> u32 {
     let bytes = unsafe {
         if batch.nbytes == 0 {
             return 0;
@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_col_delta_batch_pages(batch: &CSiftColDeltaBatch) -> u
     }
     pages
 }
-pub unsafe fn sift_rs_col_delta_chain_append(
+pub fn sift_rs_col_delta_chain_append(
     w: &CSiftColDeltaWriter,
     anchor: &mut SiftColDeltaAnchor,
     batch: &mut CSiftColDeltaBatch,
@@ -385,7 +385,7 @@ pub fn sift_col_delta_check_link(buf: &[u8; BLCKSZ], depth: c_int, prev: u32) ->
     }
     Ok(())
 }
-pub unsafe fn sift_rs_col_delta_chain_read_pruned<'a>(
+pub fn sift_rs_col_delta_chain_read_pruned<'a>(
     anc: &SiftColDeltaAnchor,
     reader: &'a CSiftColDeltaPageReader,
     prune: Option<&sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune>,
@@ -481,7 +481,7 @@ pub unsafe extern "C" fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain) {
         };
     }
 }
-pub unsafe fn sift_rs_col_delta_judge(
+pub fn sift_rs_col_delta_judge(
     loc: &sift_shm::RelFileLocator,
     tid: u64,
     cid: u32,

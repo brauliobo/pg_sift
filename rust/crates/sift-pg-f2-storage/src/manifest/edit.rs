@@ -113,7 +113,7 @@ impl<'b> PgXlog<'b> {
     fn open(rel: &HostRel, kept: Option<&'b mut PgBuf>) -> Result<Self, SiftError> {
         let mut raw = CSiftXlog::default();
         // SAFETY: `rel` is open.
-        unsafe { sift_f2_pg_xlog_start_try(Some(rel), &mut raw) }?;
+        sift_f2_pg_xlog_start_try(Some(rel), &mut raw)?;
         Ok(Self { raw, kept })
     }
 

@@ -38,6 +38,7 @@ pub struct COverlayCells {
     pub nrows: u32,
     pub cx: *mut HostMemCtx,
 }
+
 pub(super) static PM_ROOT: AtomicPtr<HostMemCtx> = AtomicPtr::new(ptr::null_mut());
 pub(super) use crate::manifest::fm::{
     pm_unref_cb, sift_r3_cd_ops_visible_try, sift_r3_phase_visit_pm_ref, sift_r3_phase_visit_pm_unref,
@@ -79,7 +80,7 @@ pub fn sift_rs_col_delta_collector_new(
         strs: ptr::null_mut(),
     })
 }
-pub unsafe fn sift_col_delta_collector_free(mut col: sift_pg_base::pg::PgBox<'_, CSiftColDeltaCollector>) {
+pub fn sift_col_delta_collector_free(mut col: sift_pg_base::pg::PgBox<'_, CSiftColDeltaCollector>) {
     unsafe {
         while !col.strs.is_null() {
             let next = (*col.strs).next;
@@ -91,7 +92,7 @@ pub unsafe fn sift_col_delta_collector_free(mut col: sift_pg_base::pg::PgBox<'_,
         }
     }
 }
-unsafe fn collector_keep(c: &mut CSiftColDeltaCollector, patch: &mut CSiftColDeltaPatch) -> Result<(), SiftError> {
+fn collector_keep(c: &mut CSiftColDeltaCollector, patch: &mut CSiftColDeltaPatch) -> Result<(), SiftError> {
     let bytes = unsafe { sift_pg_base::guard::opt_slice(patch.val_bits as usize as *const u8, patch.vlen as usize) };
     let len = bytes.len();
     unsafe {
@@ -118,35 +119,41 @@ unsafe fn collector_keep(c: &mut CSiftColDeltaCollector, patch: &mut CSiftColDel
         Ok(())
     }
 }
-unsafe fn collect_patch(
+fn collect_patch(
     c: &mut CSiftColDeltaCollector,
     h: &SiftColDeltaEntryHdr,
     mut p: CSiftColDeltaPatch,
 ) -> Result<(), SiftError> {
+    let c_raw = c as *mut CSiftColDeltaCollector;
     unsafe {
         if is_string(&p) {
             collector_keep(c, &mut p)?;
         }
-        if c.n == c.cap {
-            let cap = (c.cap * 2).max(64);
+        if (*c_raw).n == (*c_raw).cap {
+            let cap = ((*c_raw).cap * 2).max(64);
 
-            c.v = if c.v.is_null() {
+            (*c_raw).v = if (*c_raw).v.is_null() {
                 try_alloc::<Collected>(McxtRef::from_raw(xact::current_context()), cap as usize, true)?
                     .into_raw()
                     .cast()
             } else {
                 try_realloc::<Collected>(
-                    sift_pg_base::guard::opt_slice_mut(c.v.cast(), c.cap as usize),
+                    sift_pg_base::guard::opt_slice_mut((*c_raw).v.cast(), (*c_raw).cap as usize),
                     cap as usize,
                     true,
                 )?
                 .into_raw()
                 .cast()
             };
-            c.cap = cap;
+            (*c_raw).cap = cap;
         }
-        c.v.add(c.n as usize).write(Collected { granule: h.granule_id, seq: c.seq, cut: c.cur_cut, p });
-        c.n += 1;
+        (*c_raw).v.add((*c_raw).n as usize).write(Collected {
+            granule: h.granule_id,
+            seq: (*c_raw).seq,
+            cut: (*c_raw).cur_cut,
+            p,
+        });
+        (*c_raw).n += 1;
         Ok(())
     }
 }
@@ -155,7 +162,7 @@ fn collect_done(c: &mut CSiftColDeltaCollector, h: &SiftColDeltaEntryHdr) {
     c.seq = c.seq.wrapping_add(1);
     c.tid_bloom |= tid_block_bit(hdr_tid(h));
 }
-pub unsafe fn collect_record_inner(
+pub fn collect_record_inner(
     c: &mut CSiftColDeltaCollector,
     record: &[u8],
     h: &SiftColDeltaEntryHdr,
@@ -165,16 +172,12 @@ pub unsafe fn collect_record_inner(
     for _ in 0..h.ncols {
         let (mut patch, _) = decode_col(&mut bytes).ok_or_else(invalid)?;
         patch.row_ordinal = h.row_ordinal;
-        unsafe { collect_patch(c, h, patch)? };
+        collect_patch(c, h, patch)?;
     }
     collect_done(c, h);
     Ok(())
 }
-unsafe fn collect_entry(
-    c: &mut CSiftColDeltaCollector,
-    record: &[u8],
-    h: &SiftColDeltaEntryHdr,
-) -> Result<(), SiftError> {
+fn collect_entry(c: &mut CSiftColDeltaCollector, record: &[u8], h: &SiftColDeltaEntryHdr) -> Result<(), SiftError> {
     unsafe {
         if (h.flags & SIFT_CDENT_FLAG_BATCH) == 0 {
             return collect_record_inner(c, record, h);
@@ -218,7 +221,7 @@ pub fn sift_rs_col_delta_page_cut(
     Ok(cut)
 }
 
-pub(super) unsafe fn collect_page_inner(
+pub(super) fn collect_page_inner(
     c: &mut CSiftColDeltaCollector,
     buf: &[u8; BLCKSZ],
     from_used: u32,
@@ -245,7 +248,7 @@ pub(super) unsafe fn collect_page_inner(
             let cut = record_cut(buf, at + record.len());
             if cut <= max_cut {
                 c.cur_cut = cut;
-                unsafe { collect_entry(c, record, h)? };
+                collect_entry(c, record, h)?;
             }
         }
         Ok(true)
@@ -265,7 +268,7 @@ pub struct SiftRsColDeltaCollectPageArgs {
     pub why: *mut *const c_char,
     pub out_ok: *mut bool,
 }
-pub unsafe fn sift_rs_col_delta_collect_page(
+pub fn sift_rs_col_delta_collect_page(
     SiftRsColDeltaCollectPageArgs {
         c,
         page,
@@ -301,7 +304,7 @@ pub unsafe fn sift_rs_col_delta_collect_page(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_delta_collect_page_by_gen(
+pub fn sift_rs_col_delta_collect_page_by_gen(
     buf: &[u8; BLCKSZ],
     from_used: u32,
     to_used: u32,
@@ -312,7 +315,7 @@ pub unsafe fn sift_rs_col_delta_collect_page_by_gen(
         &mut dyn FnMut(&mut CSiftColDeltaCollector) -> Result<(), SiftError>,
     ) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         visit_records(&buf[SIFT_PAGE_DATA_OFFSET..], from_used, to_used, |at, record, h| {
             if sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid)? {
                 with_collector(h.part_gen, h.granule_id, &mut |col| {

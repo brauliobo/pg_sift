@@ -27,7 +27,7 @@ use sift_pg_base::pg_leaf;
 /* ---- Common MemoryContext PG hooks ---- */
 pub(crate) use sift_pg_base::guard::free_opt as sift_r3_pfree;
 #[inline]
-pub(crate) unsafe fn sift_r3_gen_mcxt_create_try<'a>(
+pub(crate) fn sift_r3_gen_mcxt_create_try<'a>(
     parent: &'a HostMemCtx,
     name: &'static core::ffi::CStr,
 ) -> Result<sift_pg_base::pg::PgMemCtx<'a>, sift_host::SiftError> {
@@ -46,11 +46,11 @@ pub(crate) unsafe fn sift_r3_gen_mcxt_create_try<'a>(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_mcxt_set_parent(cx: &HostMemCtx, parent: &HostMemCtx) {
+pub(crate) fn sift_r3_mcxt_set_parent(cx: &HostMemCtx, parent: &HostMemCtx) {
     unsafe { (crate::host::bindings().crt.sift_cache_adopt_in)(cx.as_ptr(), parent.as_ptr()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_mcxt_mem_allocated(cx: &HostMemCtx, recurse: bool) -> usize {
+pub(crate) fn sift_r3_mcxt_mem_allocated(cx: &HostMemCtx, recurse: bool) -> usize {
     unsafe { MemoryContextMemAllocated(cx.as_ptr(), recurse) }
 }
 /* ---- ColDelta & Overlay PG hooks ---- */
@@ -58,7 +58,7 @@ pub(crate) unsafe fn sift_r3_mcxt_mem_allocated(cx: &HostMemCtx, recurse: bool) 
 pub(crate) fn sift_r3_col_delta_enabled() -> bool {
     (cf2_env_flags().n0 & 16) != 0
 }
-pub(crate) unsafe fn sift_r3_cd_ops_visible_try(
+pub(crate) fn sift_r3_cd_ops_visible_try(
     ops: &sift_pg_table::leaf::cd_exec::CSiftColDeltaOps,
     xmin: u32,
     cid: u32,
@@ -79,7 +79,7 @@ pub(crate) unsafe extern "C" fn pm_unref_cb(arg: *mut c_void) {
     unsafe { sift_pg_table::common::sift_col_delta_part_map_unref(arg.cast()) };
 }
 /* ---- Extent & Vis PG hooks ---- */
-pub(crate) unsafe fn sift_r3_vis_f2_part_try(
+pub(crate) fn sift_r3_vis_f2_part_try(
     index: &HostRel,
     er: &SiftPartitionEntry,
     dr: &SiftPartDesc,
@@ -114,25 +114,23 @@ pub(crate) fn sift_r3_vis_f2_manifest_now_try(index: &HostRel) -> Result<u64, si
     };
     Ok(meta.manifest_version)
 }
-pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
+pub(crate) fn sift_r3_vis_f2_desc_try(
     index: &HostRel,
     scan_ver: u64,
     dr: &SiftPartDesc,
     gr: &mut CSiftVisF2Guard,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (_ver, e) = find_key_ver_inner(index, Some(&dr.key_lo), false)?;
-        sift_rs_vis_f2_part(gr, &e, dr)?;
-        let mut tv = CSiftPartTailView::none(false);
-        let found = part_tail_read_chain_inner(index, &e, scan_ver, dr.part_gen, &mut tv)?;
-        if !found {
-            gr.moved = true;
-            gr.remapped = true;
-        } else {
-            gr.remapped = tv.has_col_delta;
-        }
-        Ok(())
+    let (_ver, e) = find_key_ver_inner(index, Some(&dr.key_lo), false)?;
+    sift_rs_vis_f2_part(gr, &e, dr)?;
+    let mut tv = CSiftPartTailView::none(false);
+    let found = part_tail_read_chain_inner(index, &e, scan_ver, dr.part_gen, &mut tv)?;
+    if !found {
+        gr.moved = true;
+        gr.remapped = true;
+    } else {
+        gr.remapped = tv.has_col_delta;
     }
+    Ok(())
 }
 #[inline]
 pub(crate) fn sift_r3_vis_dv_stream_len_try(
@@ -145,7 +143,7 @@ pub(crate) fn sift_r3_vis_dv_stream_len_try(
     };
     Ok(())
 }
-pub(crate) unsafe fn sift_r3_vis_part_unchanged_try(
+pub(crate) fn sift_r3_vis_part_unchanged_try(
     index: &HostRel,
     part_id: u64,
     kl: &[u8; SIFT_BOUND_BYTES],
@@ -181,11 +179,9 @@ fn unpublished_part_blocks(
 ) -> Result<Vec<CSiftExtent>, sift_host::SiftError> {
     let scratch = ScratchMcxtGuard::aside(c"sift release part quiet")?;
     // SAFETY: the relation is open, no descriptor is given, and the blocks live in `scratch`.
-    unsafe {
-        let (_, _, blocks) =
-            sift_f2r_pg_walk_open_part_try(rel, scratch.cx.mcxt(), 0, None, header_blk, part_gen, part_id)?;
-        Ok(blocks.as_deref().unwrap_or_default().to_vec())
-    }
+    let (_, _, blocks) =
+        sift_f2r_pg_walk_open_part_try(rel, scratch.cx.mcxt(), 0, None, header_blk, part_gen, part_id)?;
+    Ok(blocks.as_deref().unwrap_or_default().to_vec())
 }
 /// Gives the blocks of a part back that no manifest names. A sweep finds what an error leaves.
 pub(crate) fn release_part_quiet(rel: &HostRel, header_blk: u32, part_gen: u64, part_id: u32) {

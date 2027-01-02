@@ -15,7 +15,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::alloc_typed;
 #[inline]
 pub(crate) unsafe fn sift_fsm_release(rel: *mut sift_abi::HostRel, ext: *const CSiftExtent, n: c_int, horizon: u64) {
-    unsafe { crate::host::sift_fsm_release(&*rel, ext.cast(), n, horizon) }
+    unsafe { crate::host::sift_fsm_release(&*rel, sift_pg_base::guard::opt_slice(ext, n.max(0) as usize), horizon) }
 }
 use super::SIFT_DERIVED_GRANULE_LINKS;
 pub(crate) use super::epochs::{

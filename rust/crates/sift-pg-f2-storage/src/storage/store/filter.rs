@@ -17,18 +17,20 @@ use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_col::host::types::CGranuleView;
-pub(super) unsafe fn prepare_dict<'a>(
+pub(super) fn prepare_dict<'a>(
     pred: &CColPred,
     dict: &'a CSiftPartDict,
 ) -> Result<&'a super::types::CSiftDictPredCache, SiftError> {
+    let (pred, dict) = (pred, dict);
     let pred = ptr::from_ref(pred);
     // SAFETY: caller supplies a live predicate and `dict` with valid dictionary arrays.
     unsafe { pg_try(move || &*sift_dict_pred_prepare(pred.cast(), dict.n, dict.off, dict.bytes).cast()) }
 }
-pub(super) unsafe fn prepare_fsst<'a>(
+pub(super) fn prepare_fsst<'a>(
     pred: &CColPred,
     dict: &'a CSiftPartDict,
 ) -> Result<PgRef<'a, sift_pg_col::host::types::CFsstPredCache>, SiftError> {
+    let (pred, dict) = (pred, dict);
     unsafe {
         let cache = crate::storage::granule::filter::fsst::fsst_pred_prepare_impl(
             &*dict.fsst.cast(),
@@ -37,13 +39,14 @@ pub(super) unsafe fn prepare_fsst<'a>(
         Ok(PgRef::from_non_null(core::ptr::NonNull::from(cache.leak()?)))
     }
 }
-pub(super) unsafe fn skip_query<'a>(
+pub(super) fn skip_query<'a>(
     skip: &'a mut CSkipReader,
     def: Option<&CColDef>,
     pred: &CColPred,
     cache: Option<&CDictPredCache>,
     set: &mut [u8],
 ) -> Result<Option<PgRef<'a, CSkipQuery>>, SiftError> {
+    let (skip, def, pred, cache) = (skip, def, pred, cache);
     let (skip, def, pred, cache, set) = (
         ptr::from_mut(skip),
         def.map_or(ptr::null(), ptr::from_ref),
@@ -64,10 +67,8 @@ pub(super) unsafe fn skip_query<'a>(
         })
     }
 }
-pub(super) unsafe fn point_dir<'a>(
-    rel: &HostRel,
-    pin: &'a mut CSiftF2PartPin,
-) -> Result<Option<&'a CPointDir>, SiftError> {
+pub(super) fn point_dir<'a>(rel: &HostRel, pin: &'a mut CSiftF2PartPin) -> Result<Option<&'a CPointDir>, SiftError> {
+    let pin = pin;
     use sift_pg_base::pg::OnRelation;
     unsafe {
         Ok(crate::storage::part::pin_scan::sift_rs_f2_pin_point(rel, pin)
@@ -76,7 +77,7 @@ pub(super) unsafe fn point_dir<'a>(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn point_candidates(
+pub(super) fn point_candidates(
     rel: &HostRel,
     part: &CSiftPart,
     dir: &CPointDir,
@@ -85,6 +86,7 @@ pub(super) unsafe fn point_candidates(
     cx: McxtRef<'_>,
     cands_out: &mut CSiftPointCands,
 ) -> Result<bool, SiftError> {
+    let (part, dir, schema, preds, cands_out) = (part, dir, schema, preds, cands_out);
     let (part, dir, schema, preds_ptr, count, cx, cands_out) = (
         ptr::from_ref(part).cast_mut(),
         ptr::from_ref(dir),
@@ -109,7 +111,7 @@ pub(super) unsafe fn point_candidates(
         })
     }
 }
-pub(super) unsafe fn next_candidate(candidates: &CSiftPointCands, granule: u32) -> Result<u64, SiftError> {
+pub(super) fn next_candidate(candidates: &CSiftPointCands, granule: u32) -> Result<u64, SiftError> {
     let candidates = ptr::from_ref(candidates).cast();
     // SAFETY: caller supplies a live `CSiftPointCands`.
     unsafe {
@@ -118,11 +120,7 @@ pub(super) unsafe fn next_candidate(candidates: &CSiftPointCands, granule: u32) 
         })
     }
 }
-pub(super) unsafe fn candidate_rows(
-    candidates: &CSiftPointCands,
-    dst: &mut [u16],
-    granule: u32,
-) -> Result<c_int, SiftError> {
+pub(super) fn candidate_rows(candidates: &CSiftPointCands, dst: &mut [u16], granule: u32) -> Result<c_int, SiftError> {
     let (candidates, ptr, len) = (ptr::from_ref(candidates).cast(), dst.as_mut_ptr(), dst.len());
     // SAFETY: caller supplies a live `CSiftPointCands` and writable `dst` row slice.
     unsafe {
@@ -135,11 +133,12 @@ pub(super) unsafe fn candidate_rows(
         })
     }
 }
-pub(super) unsafe fn verify_rows(
+pub(super) fn verify_rows(
     candidates: &CSiftPointCands,
     view: &CGranuleView,
     rows: &mut [u16],
 ) -> Result<c_int, SiftError> {
+    let (candidates, view) = (candidates, view);
     let (candidates, view, ptr, len) =
         (ptr::from_ref(candidates).cast(), ptr::from_ref(view), rows.as_mut_ptr(), rows.len());
     // SAFETY: caller supplies live `candidates` and `view`; `rows` is writable for `rows.len()` entries.
@@ -153,13 +152,14 @@ pub(super) unsafe fn verify_rows(
         })
     }
 }
-pub(super) unsafe fn seed_filter(
+pub(super) fn seed_filter(
     rel: &HostRel,
     part: &CSiftPart,
     desc: &CSiftPartDesc,
     preds: &[CColPred],
     filter: &mut crate::storage::meta::adaptive::SiftAdaptiveFilter,
 ) -> Result<(), SiftError> {
+    let (part, preds) = (part, preds);
     let (part, desc, preds_ptr, count, filter) =
         (ptr::from_ref(part), ptr::from_ref(desc).cast(), preds.as_ptr(), preds.len(), ptr::from_mut(filter));
     // SAFETY: `rel` is open and caller supplies live part, descriptor, predicates, and filter pointers.
@@ -175,7 +175,7 @@ pub(super) unsafe fn seed_filter(
         })
     }
 }
-pub(super) unsafe fn zone_admits(
+pub(super) fn zone_admits(
     rel: &HostRel,
     schema: &CSiftColSchema,
     pin: &mut CSiftF2PartPin,
@@ -186,6 +186,7 @@ pub(super) unsafe fn zone_admits(
     nrows: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
+        let (schema, pin, zone) = (schema, pin, zone);
         sift_pg_base::pg::pg_try_call(|| {
             (crate::host::bindings().agg.sift_f2_zone_admits)(
                 rel,
@@ -200,13 +201,14 @@ pub(super) unsafe fn zone_admits(
         })?
     }
 }
-pub(super) unsafe fn pred_row(
+pub(super) fn pred_row(
     def: Option<&CColDef>,
     pred: &CColPred,
     set: &[u8],
     view: &CColView,
     row: c_int,
 ) -> Result<c_int, SiftError> {
+    let (def, pred, view) = (def, pred, view);
     let (def, pred, set, view) =
         (def.map_or(ptr::null(), ptr::from_ref), ptr::from_ref(pred), set.as_ptr().cast_mut(), ptr::from_ref(view));
     // SAFETY: caller supplies live column definition, predicate, set, and view pointers.
@@ -216,13 +218,14 @@ pub(super) unsafe fn pred_row(
         })?? as c_int)
     }
 }
-pub(super) unsafe fn refuse_int(
+pub(super) fn refuse_int(
     def: Option<&CColDef>,
     pred: &CColPred,
     view: &CColView,
     rows: &mut [u64],
     count: c_int,
 ) -> Result<bool, SiftError> {
+    let (def, pred, view) = (def, pred, view);
     let (def, pred, view, rows) =
         (def.map_or(ptr::null(), ptr::from_ref), ptr::from_ref(pred), ptr::from_ref(view), rows.as_mut_ptr());
     // SAFETY: caller supplies live definition, predicate, view, and writable row bitmask.
@@ -232,7 +235,7 @@ pub(super) unsafe fn refuse_int(
         })
     }
 }
-pub(super) unsafe fn exc_payload(view: &CGranuleView, phys: c_int, row: c_int) -> Result<&[u8], SiftError> {
+pub(super) fn exc_payload<'a>(view: &'a CGranuleView, phys: c_int, row: c_int) -> Result<&'a [u8], SiftError> {
     let view = ptr::from_ref(view);
     // SAFETY: caller supplies a live granule `view`.
     unsafe {
@@ -243,19 +246,20 @@ pub(super) unsafe fn exc_payload(view: &CGranuleView, phys: c_int, row: c_int) -
         })
     }
 }
-pub(super) unsafe fn string_codes(
+pub(super) fn string_codes(
     view: &CGranuleView,
     codes: &mut [u32],
     nulls: &mut [bool],
     dict: &mut CSiftGranuleDict,
     phys: c_int,
 ) -> Result<bool, SiftError> {
+    let (view, dict) = (view, dict);
     let (view, codes, nulls, dict) =
         (ptr::from_ref(view).cast_mut(), codes.as_mut_ptr(), nulls.as_mut_ptr(), ptr::from_mut(dict));
     // SAFETY: caller supplies live granule `view` and output arrays sized for the granule.
     unsafe { pg_try(move || sift_granule_str_codes(view, phys, codes, nulls, dict.cast())) }
 }
-pub(super) unsafe fn tags(view: &CGranuleView, dst: &mut [u8], phys: c_int) -> Result<(), SiftError> {
+pub(super) fn tags(view: &CGranuleView, dst: &mut [u8], phys: c_int) -> Result<(), SiftError> {
     let (view, dst) = (ptr::from_ref(view).cast_mut(), dst.as_mut_ptr());
     // SAFETY: caller supplies live granule `view` and writable `dst` sized for the granule.
     unsafe {
@@ -264,7 +268,7 @@ pub(super) unsafe fn tags(view: &CGranuleView, dst: &mut [u8], phys: c_int) -> R
         })
     }
 }
-pub(super) unsafe fn decode_view(
+pub(super) fn decode_view(
     def: Option<&CColDef>,
     view: &CGranuleView,
     rows: &[u16],
@@ -272,6 +276,7 @@ pub(super) unsafe fn decode_view(
     nrows: u32,
     want_codes: bool,
 ) -> Result<CColView, SiftError> {
+    let (def, view) = (def, view);
     let def = def.ok_or_else(|| SiftError::invariant("missing filter column definition"))?;
     let rows = (!rows.is_empty()).then_some(rows);
     unsafe {
@@ -287,13 +292,14 @@ pub(super) unsafe fn decode_view(
         })
     }
 }
-pub(super) unsafe fn decode_elems(
+pub(super) fn decode_elems(
     def: Option<&CColDef>,
     view: &CGranuleView,
     elems: &[u16],
     dst: &mut CColView,
     phys: c_int,
 ) -> Result<(), SiftError> {
+    let (def, view, dst) = (def, view, dst);
     let def = def.ok_or_else(|| SiftError::invariant("Missing column definition for element decoding."))?;
     unsafe {
         pg_try(move || {
@@ -307,11 +313,8 @@ pub(super) unsafe fn decode_elems(
         })
     }
 }
-pub(super) unsafe fn compile_filter(
-    filter: &mut CSiftCfiltPred,
-    def: &CColDef,
-    pred: &CColPred,
-) -> Result<bool, SiftError> {
+pub(super) fn compile_filter(filter: &mut CSiftCfiltPred, def: &CColDef, pred: &CColPred) -> Result<bool, SiftError> {
+    let (filter, def, pred) = (filter, def, pred);
     let (filter, def, pred) = (ptr::from_mut(filter), ptr::from_ref(def), ptr::from_ref(pred));
     // SAFETY: caller supplies writable `filter` and live `def`/`pred`.
     unsafe { pg_try(move || sift_cfilt_compile(filter.cast(), def.cast(), pred.cast())) }
@@ -343,7 +346,7 @@ pub(super) fn undecidable_qual() -> Result<(), SiftError> {
         Some("Run the statement with sift.enable_agg = off: the heap decides such a qual."),
     )
 }
-pub(super) unsafe fn wide<'a>(
+pub(super) fn wide<'a>(
     store: &CSiftF2Store,
     rel: &HostRel,
     reference: &[u8],

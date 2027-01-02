@@ -16,6 +16,7 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, SiftError};
+const DUP_OR_MISSING_REF: &str = "a ref is added twice or a ref that is dropped is not there";
 const SIFT_TIER_MAX_REFS: u32 = 16_777_216;
 #[derive(Copy, Clone)]
 struct TierOp {
@@ -128,7 +129,7 @@ impl TierEditCtx<'_, '_> {
             })
         })
     }
-    unsafe fn edit_node(
+    fn edit_node(
         &mut self,
         blk: u32,
         expected_level: Option<u16>,
@@ -137,112 +138,110 @@ impl TierEditCtx<'_, '_> {
         parent: Option<&SiftTierDirKey>,
         ops: &[TierOp],
     ) -> Result<(Vec<SiftTierDirKey>, u16, bool), SiftError> {
-        unsafe {
-            let page = self.read_page(blk, expected_level, max_gen, is_root, parent)?;
-            match page {
-                TierDirPage::Leaf { refs, .. } => {
-                    let (merged, changed) = merge_leaf_ops(&refs, ops);
-                    if !changed {
-                        let k = SiftTierDirKey {
-                            min_gen: refs[0].part_gen,
-                            max_gen: refs[refs.len() - 1].part_gen,
-                            child_blk: blk,
-                            nrefs: refs.len() as u32,
-                        };
-                        return Ok((vec![k], 0, false));
-                    }
-                    self.add_old(blk)?;
-                    if merged.is_empty() {
-                        Ok((Vec::new(), 0, true))
-                    } else {
-                        let ks = self.write_leaf_pages(&merged)?;
-                        Ok((ks, 0, true))
-                    }
+        let page = self.read_page(blk, expected_level, max_gen, is_root, parent)?;
+        match page {
+            TierDirPage::Leaf { refs, .. } => {
+                let (merged, changed) = merge_leaf_ops(&refs, ops);
+                if !changed {
+                    let k = SiftTierDirKey {
+                        min_gen: refs[0].part_gen,
+                        max_gen: refs[refs.len() - 1].part_gen,
+                        child_blk: blk,
+                        nrefs: refs.len() as u32,
+                    };
+                    return Ok((vec![k], 0, false));
                 }
-                TierDirPage::Interior { hdr, keys } => {
-                    let level = hdr.level;
-                    let tier_dir_gen = hdr.tier_dir_gen;
-                    let nrefs = hdr.nrefs;
-                    let nc = keys.len();
-                    let mut nk: Vec<SiftTierDirKey> = Vec::with_capacity(nc + ops.len() + 1);
-                    let mut any_changed = false;
-                    let mut oi = 0usize;
-                    let mut i = 0usize;
-                    while i != nc {
-                        let lo = oi;
-                        oi += ops[lo..].iter().take_while(|op| int_route(&keys, op.part_gen) == i).count();
-                        if lo == oi {
-                            nk.push(keys[i]);
-                        } else if level == 1
-                            && i + 1 < nc
-                            && (oi == ops.len() || int_route(&keys, ops[oi].part_gen) > i + 1)
-                        {
-                            let lp = self.read_page(keys[i].child_blk, Some(0), tier_dir_gen, false, Some(&keys[i]))?;
-                            let TierDirPage::Leaf { refs: lrefs, .. } = lp else {
-                                return Err(corrupt_err("Expected leaf tier directory page."));
-                            };
-                            let (mut merged, lchg) = merge_leaf_ops(&lrefs, &ops[lo..oi]);
-                            if !lchg {
-                                nk.push(keys[i]);
-                            } else {
-                                any_changed = true;
-                                self.add_old(keys[i].child_blk)?;
-                                if !merged.is_empty()
-                                    && merged.len() <= SIFT_TIERDIR_CAP / 4
-                                    && merged.len() + keys[i + 1].nrefs as usize <= SIFT_TIERDIR_CAP
-                                {
-                                    let rp = self.read_page(
-                                        keys[i + 1].child_blk,
-                                        Some(0),
-                                        tier_dir_gen,
-                                        false,
-                                        Some(&keys[i + 1]),
-                                    )?;
-                                    let TierDirPage::Leaf { refs: rrefs, .. } = rp else {
-                                        return Err(corrupt_err("Expected leaf tier directory page."));
-                                    };
-                                    merged.extend_from_slice(&rrefs);
-                                    self.add_old(keys[i + 1].child_blk)?;
-                                    i += 1;
-                                }
-                                if !merged.is_empty() {
-                                    let ck = self.write_leaf_pages(&merged)?;
-                                    nk.extend(ck);
-                                }
-                            }
-                        } else {
-                            let (ck, _, cchg) = self.edit_node(
-                                keys[i].child_blk,
-                                Some(level - 1),
-                                tier_dir_gen,
-                                false,
-                                Some(&keys[i]),
-                                &ops[lo..oi],
-                            )?;
-                            any_changed |= cchg;
-                            nk.extend(ck);
-                        }
-                        i += 1;
-                    }
-                    if !any_changed {
-                        let k = SiftTierDirKey {
-                            min_gen: keys[0].min_gen,
-                            max_gen: keys[nc - 1].max_gen,
-                            child_blk: blk,
-                            nrefs,
+                self.add_old(blk)?;
+                if merged.is_empty() {
+                    Ok((Vec::new(), 0, true))
+                } else {
+                    let ks = self.write_leaf_pages(&merged)?;
+                    Ok((ks, 0, true))
+                }
+            }
+            TierDirPage::Interior { hdr, keys } => {
+                let level = hdr.level;
+                let tier_dir_gen = hdr.tier_dir_gen;
+                let nrefs = hdr.nrefs;
+                let nc = keys.len();
+                let mut nk: Vec<SiftTierDirKey> = Vec::with_capacity(nc + ops.len() + 1);
+                let mut any_changed = false;
+                let mut oi = 0usize;
+                let mut i = 0usize;
+                while i != nc {
+                    let lo = oi;
+                    oi += ops[lo..].iter().take_while(|op| int_route(&keys, op.part_gen) == i).count();
+                    if lo == oi {
+                        nk.push(keys[i]);
+                    } else if level == 1
+                        && i + 1 < nc
+                        && (oi == ops.len() || int_route(&keys, ops[oi].part_gen) > i + 1)
+                    {
+                        let lp = self.read_page(keys[i].child_blk, Some(0), tier_dir_gen, false, Some(&keys[i]))?;
+                        let TierDirPage::Leaf { refs: lrefs, .. } = lp else {
+                            return Err(corrupt_err("Expected leaf tier directory page."));
                         };
-                        return Ok((vec![k], level, false));
-                    }
-                    self.add_old(blk)?;
-                    if nk.is_empty() {
-                        Ok((Vec::new(), level, true))
-                    } else if is_root && nk.len() == 1 {
-                        self.root_shrank = true;
-                        Ok((vec![nk[0]], level - 1, true))
+                        let (mut merged, lchg) = merge_leaf_ops(&lrefs, &ops[lo..oi]);
+                        if !lchg {
+                            nk.push(keys[i]);
+                        } else {
+                            any_changed = true;
+                            self.add_old(keys[i].child_blk)?;
+                            if !merged.is_empty()
+                                && merged.len() <= SIFT_TIERDIR_CAP / 4
+                                && merged.len() + keys[i + 1].nrefs as usize <= SIFT_TIERDIR_CAP
+                            {
+                                let rp = self.read_page(
+                                    keys[i + 1].child_blk,
+                                    Some(0),
+                                    tier_dir_gen,
+                                    false,
+                                    Some(&keys[i + 1]),
+                                )?;
+                                let TierDirPage::Leaf { refs: rrefs, .. } = rp else {
+                                    return Err(corrupt_err("Expected leaf tier directory page."));
+                                };
+                                merged.extend_from_slice(&rrefs);
+                                self.add_old(keys[i + 1].child_blk)?;
+                                i += 1;
+                            }
+                            if !merged.is_empty() {
+                                let ck = self.write_leaf_pages(&merged)?;
+                                nk.extend(ck);
+                            }
+                        }
                     } else {
-                        let ks = self.write_int_pages(level, &nk)?;
-                        Ok((ks, level, true))
+                        let (ck, _, cchg) = self.edit_node(
+                            keys[i].child_blk,
+                            Some(level - 1),
+                            tier_dir_gen,
+                            false,
+                            Some(&keys[i]),
+                            &ops[lo..oi],
+                        )?;
+                        any_changed |= cchg;
+                        nk.extend(ck);
                     }
+                    i += 1;
+                }
+                if !any_changed {
+                    let k = SiftTierDirKey {
+                        min_gen: keys[0].min_gen,
+                        max_gen: keys[nc - 1].max_gen,
+                        child_blk: blk,
+                        nrefs,
+                    };
+                    return Ok((vec![k], level, false));
+                }
+                self.add_old(blk)?;
+                if nk.is_empty() {
+                    Ok((Vec::new(), level, true))
+                } else if is_root && nk.len() == 1 {
+                    self.root_shrank = true;
+                    Ok((vec![nk[0]], level - 1, true))
+                } else {
+                    let ks = self.write_int_pages(level, &nk)?;
+                    Ok((ks, level, true))
                 }
             }
         }
@@ -311,7 +310,7 @@ fn prepare_tier_ops(
         drops.sort_unstable();
         for i in 1..drops.len() {
             if drops[i - 1] == drops[i] {
-                why = Some("a ref is added twice or a ref that is dropped is not there");
+                why = Some(DUP_OR_MISSING_REF);
                 break;
             }
         }
@@ -320,7 +319,7 @@ fn prepare_tier_ops(
         sift_host::sort::sort_unstable_by_key(&mut set[..], |r| r.part_gen);
         for i in 1..set.len() {
             if set[i - 1].part_gen == set[i].part_gen {
-                why = Some("a ref is added twice or a ref that is dropped is not there");
+                why = Some(DUP_OR_MISSING_REF);
                 break;
             }
         }
@@ -331,7 +330,7 @@ fn prepare_tier_ops(
     if why.is_none() {
         for &g in &drops {
             if lookup(g)?.is_none() {
-                why = Some("a ref is added twice or a ref that is dropped is not there");
+                why = Some(DUP_OR_MISSING_REF);
                 break;
             }
         }

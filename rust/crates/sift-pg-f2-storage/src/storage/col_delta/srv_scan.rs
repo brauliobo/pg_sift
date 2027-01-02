@@ -128,7 +128,7 @@ fn cd_page_err(
     snap_manifest_ver: u64,
     why: &core::ffi::CStr,
 ) -> SiftError {
-    if unsafe { crate::manifest::rt::io_meta::sift_standby_recycled(rel, head_blkno, stamp, snap_manifest_ver) } {
+    if crate::manifest::rt::io_meta::sift_standby_recycled(rel, head_blkno, stamp, snap_manifest_ver) {
         super::cd_serial_err(rel, true, pid)
     } else {
         cd_corrupt(rel, why, pid, true)

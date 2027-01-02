@@ -26,8 +26,8 @@ pub struct SiftDayColIn {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDaymaskC {
-    pub grans: *const SiftDaymaskGran,
-    pub payload: *const u8,
+    grans: *const SiftDaymaskGran,
+    payload: *const u8,
     pub ngranules: u32,
     pub payload_len: u32,
     pub col: u16,
@@ -75,7 +75,7 @@ fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
     b.pcap = ncap;
     true
 }
-pub unsafe extern "C" fn sift_daymask_begin(col: u16, is_usec: bool) -> *mut SiftDaymaskBuilder {
+pub extern "C" fn sift_daymask_begin(col: u16, is_usec: bool) -> *mut SiftDaymaskBuilder {
     let Ok(b) = alloc_typed::<SiftDaymaskBuilder>(1, true) else { return ptr::null_mut() };
     unsafe {
         (*b).col = col;
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_daymask_add_granule(b: *mut SiftDaymaskBuilder, co
         br.ng += 1;
     }
 }
-pub unsafe fn sift_daymask_finish(b: PgBox<'_, SiftDaymaskBuilder>) -> Option<HostBytes> {
+pub fn sift_daymask_finish(b: PgBox<'_, SiftDaymaskBuilder>) -> Option<HostBytes> {
     let hdr = SiftDaymaskHdr {
         magic: sift_f2_wire::daymask::SIFT_DAYMASK_MAGIC,
         version: sift_f2_wire::daymask::SIFT_DAYMASK_VERSION,
@@ -185,7 +185,7 @@ pub fn sift_daymask_verify(bytes: &[u8], ngranules: u32) -> Result<(), &'static 
 pub fn sift_daymask_concat(blobs: &[&[u8]]) -> Option<HostBytes> {
     HostBytes::copy(&concat_daymasks(blobs).ok()?).ok()
 }
-pub unsafe fn sift_daymask_overlaps(dm: Option<&SiftDaymaskC>, g: u32, lo_val: i64, hi_val: i64) -> bool {
+pub fn sift_daymask_overlaps(dm: Option<&SiftDaymaskC>, g: u32, lo_val: i64, hi_val: i64) -> bool {
     unsafe {
         let Some(d) = dm else { return true };
         if g >= d.ngranules || d.grans.is_null() {

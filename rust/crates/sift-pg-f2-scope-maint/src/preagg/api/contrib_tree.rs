@@ -508,7 +508,7 @@ pub(crate) unsafe fn contrib_tree_finish(
     }
     f2c_phase_visit(F2C_PV_GLOBAL_MERGE);
     // SAFETY: the current context outlives the tree.
-    let blocks = unsafe { UncommittedGuard::new(index) };
+    let blocks = UncommittedGuard::new(index);
     let mut tree = TreeBuild { index, spec, previous, budget: build.budget, blocks };
     // SAFETY: the caller upholds the same contract.
     let nodes = unsafe { tree.nodes(&leaves) };

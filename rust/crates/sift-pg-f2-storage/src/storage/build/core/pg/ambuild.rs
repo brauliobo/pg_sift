@@ -231,13 +231,13 @@ fn build_scopes(heap: &HostRel, index: &HostRel, concurrent: bool, fused: u32) -
             && !pg::IsBinaryUpgrade
             && (crate::host::bindings().scope.sift_f2_scope_pending)(index.as_ptr(), fused);
         if pending && (!concurrent || (crate::host::bindings().scope.sift_f2_scope_prebuildable)(index.as_ptr())) {
-            sift_f2_progress_scopes(heap.as_ptr(), index.as_ptr());
+            sift_f2_progress_scopes(heap, index);
             if concurrent {
                 (crate::host::bindings().scope.sift_f2_scope_prebuild)(heap.as_ptr(), index.as_ptr(), fused);
             } else {
                 (crate::host::bindings().scope.sift_f2_scope_build)(heap.as_ptr(), index.as_ptr(), fused);
             }
-            sift_f2_progress_scopes_done(heap.as_ptr(), index.as_ptr());
+            sift_f2_progress_scopes_done(heap, index);
         }
         (
             (crate::host::bindings().scope.sift_f2_scoped)(index.as_ptr()),

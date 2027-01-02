@@ -41,7 +41,7 @@ struct VacuumPart<'a> {
     masks: Option<&'a [CDvMask]>,
 }
 impl<'a> VacuumPart<'a> {
-    unsafe fn open(rel: &'a HostRel, e: &CSiftPartitionEntry, desc: &CPartDesc) -> Result<Self, SiftError> {
+    fn open(rel: &'a HostRel, e: &CSiftPartitionEntry, desc: &CPartDesc) -> Result<Self, SiftError> {
         use crate::storage::granule::part::read_exports::sift_r3_part_granule_dir;
         use crate::storage::part::base::sift_r3_part_open_desc;
         unsafe {
@@ -55,13 +55,14 @@ impl<'a> VacuumPart<'a> {
         }
     }
 }
-unsafe fn sift_r3_vac_dv_mask_has(m: Option<&CDvMask>, row: u16) -> bool {
+fn sift_r3_vac_dv_mask_has(m: Option<&CDvMask>, row: u16) -> bool {
+    let m = m;
     unsafe {
         let Some(m) = m else { return false };
         !m.bits.is_null() && (*m.bits.add((row >> 6) as usize) & (1u64 << (row & 63))) != 0
     }
 }
-unsafe fn sift_r3_vac_part_read_ranges_try(
+fn sift_r3_vac_part_read_ranges_try(
     rel: &HostRel,
     part: &CSiftPart,
     ranges: &[CSiftByteRange],
@@ -93,7 +94,7 @@ pub(crate) fn sift_vac_sparse_range(tids: &[u64], _ntids: c_int, lo: u64, hi: u6
     *from = a as i32;
     *to = b as i32;
 }
-pub(crate) unsafe fn sift_vac_sparse_granule_hits(
+pub(crate) fn sift_vac_sparse_granule_hits(
     rm: Option<&CSiftCdRemapMap>,
     vm: Option<&CVmDirtySet>,
     part_gen: u64,
@@ -104,7 +105,7 @@ pub(crate) unsafe fn sift_vac_sparse_granule_hits(
     let Some(t) = t else {
         return true;
     };
-    if vm.is_some_and(|vm| unsafe { sift_cd_remap_granule_in_dirty(rm, part_gen, g, vm) }) {
+    if vm.is_some_and(|vm| sift_cd_remap_granule_in_dirty(rm, part_gen, g, vm)) {
         return true;
     }
     let start = tids.partition_point(|&tid| tid < t.tid_min);
@@ -136,7 +137,7 @@ pub unsafe extern "C" fn sift_vac_sparse_collect(
         })
     }
 }
-unsafe fn sift_rs_vac_sparse_collect<'a>(
+fn sift_rs_vac_sparse_collect<'a>(
     cx: McxtRef<'a>,
     vm: &CVmDirtySet,
     callback: HostCallback,
@@ -233,7 +234,7 @@ pub unsafe extern "C" fn sift_vac_sparse_remaps(
         });
     }
 }
-unsafe fn sift_rs_vac_sparse_remaps<'a>(
+fn sift_rs_vac_sparse_remaps<'a>(
     rel: &'a HostRel,
     e: &CSiftPartitionEntry,
     desc: &CPartDesc,
@@ -263,7 +264,7 @@ unsafe fn sift_rs_vac_sparse_remaps<'a>(
                 if v.dir.get(g).is_none_or(|d| m.row >= d.nrows) {
                     return Err(corrupt_err("sift: a column delta names a row outside its part"));
                 }
-                if sift_r3_vac_dv_mask_has(v.masks.and_then(|m| m.get(g)), m.row) {
+                if sift_r3_vac_dv_mask_has(v.masks.and_then(|m| m.get(g)).map(|x| x), m.row) {
                     continue;
                 }
             }
@@ -303,7 +304,7 @@ pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
     }
 }
 
-unsafe fn sift_rs_vac_sparse_probe_hash(
+fn sift_rs_vac_sparse_probe_hash(
     rel: &HostRel,
     part: &CSiftPart,
     desc: &CPartDesc,
@@ -314,6 +315,7 @@ unsafe fn sift_rs_vac_sparse_probe_hash(
     record: HostCallback,
     mut probes_done: Option<&mut u64>,
 ) -> Result<(), SiftError> {
+    let (part, masks) = (part, masks);
     unsafe {
         let (part_gen, nrows) = (desc.part_gen, desc.nrows);
         let section = crate::storage::part::base::api::section_of(
@@ -469,7 +471,7 @@ unsafe fn sift_rs_vac_sparse_probe_hash(
                                 return Err(corrupt_err("sift: an address hash entry names a row outside its granule"));
                             }
                             let row16 = row as u16;
-                            if sift_r3_vac_dv_mask_has(masks.get(g as usize), row16) {
+                            if sift_r3_vac_dv_mask_has(masks.get(g as usize).map(|x| x), row16) {
                                 continue;
                             }
                             if sift_cd_remap_supersedes(rm, part_gen, g, row16, tid) {
@@ -509,9 +511,7 @@ unsafe fn sift_rs_vac_sparse_probe_hash(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_vac_remap_stats_take(checks_out: *mut u64, dv_reads_out: *mut u64) {
-    unsafe {
-        *checks_out = SPARSE_REMAP_CHECKS.swap(0, Ordering::Relaxed);
-        *dv_reads_out = SPARSE_REMAP_DV_READS.swap(0, Ordering::Relaxed);
-    }
+pub extern "C" fn sift_rs_vac_remap_stats_take(checks_out: &mut u64, dv_reads_out: &mut u64) {
+    *checks_out = SPARSE_REMAP_CHECKS.swap(0, Ordering::Relaxed);
+    *dv_reads_out = SPARSE_REMAP_DV_READS.swap(0, Ordering::Relaxed);
 }

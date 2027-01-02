@@ -31,11 +31,14 @@ fn col_of_patch(p: &CSiftColDeltaPatch) -> CSiftColDeltaCol {
         group_replace: (p.flags & SIFT_CDCOL_GROUP_REPLACE) != 0,
     }
 }
-unsafe fn decode_record_columns(
+fn decode_record_columns(
     rec: &[u8],
     h: &SiftColDeltaEntryHdr,
     cols: &mut [CSiftColDeltaCol; SIFT_COL_DELTA_MAX_COLS_PER_REC],
 ) -> Option<usize> {
+    if rec.len() < size_of::<SiftColDeltaEntryHdr>() {
+        return None;
+    }
     unsafe {
         let mut p = rec.as_ptr().add(size_of::<SiftColDeltaEntryHdr>());
         let end = rec.as_ptr_range().end;

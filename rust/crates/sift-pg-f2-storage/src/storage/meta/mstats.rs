@@ -12,11 +12,11 @@ pub use sift_pg_col::host::types::{SIFT_MSTATS_NDV_REGS, SiftMStatsNdv};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftMStatsC {
-    pub base: *const u8,
+    base: *const u8,
     pub len: u64,
     pub hdr: SiftMStatsHdr,
-    pub cols: *const u8,
-    pub joints: *const u8,
+    cols: *const u8,
+    joints: *const u8,
 }
 sift_pg_base::from_zeros!(SiftMStatsC);
 impl SiftMStatsC {
@@ -81,23 +81,26 @@ pub fn sift_mstats_ndv_merge(dst: &mut SiftMStatsNdv, src: &SiftMStatsNdv) {
         }
     }
 }
-pub fn sift_mstats_ndv_estimate(sr: &SiftMStatsNdv) -> u64 {
-    let m = SIFT_MSTATS_NDV_REGS as f64;
-    let (mut sum, mut zeros) = (0.0f64, 0i32);
-    for &r in &sr.reg {
+pub(crate) fn hll_estimate(regs: &[u8]) -> u64 {
+    let m = regs.len() as f64;
+    let (mut sum, mut zeros) = (0.0f64, 0usize);
+    for &r in regs {
         sum += f64::from_bits(((1023i64 - i64::from(r)) as u64) << 52);
         if r == 0 {
             zeros += 1;
         }
     }
-    if zeros == SIFT_MSTATS_NDV_REGS as i32 {
+    if zeros == regs.len() {
         return 0;
     }
     let mut e = (0.7213 / (1.0 + 1.079 / m)) * m * m / sum;
     if e <= 2.5 * m && zeros > 0 {
-        e = m * (m / f64::from(zeros)).ln();
+        e = m * (m / (zeros as f64)).ln();
     }
     (e + 0.5) as u64
+}
+pub fn sift_mstats_ndv_estimate(sr: &SiftMStatsNdv) -> u64 {
+    hll_estimate(&sr.reg)
 }
 #[inline]
 const fn range_ok(off: u64, sz: u64, total: u64) -> bool {
@@ -185,22 +188,22 @@ pub unsafe extern "C" fn sift_mstats_open(
         ptr::null()
     }
 }
-pub unsafe extern "C" fn sift_mstats_col_get(ms: Option<&SiftMStatsC>, c: i32) -> SiftMStatsCol {
+pub extern "C" fn sift_mstats_col_get(ms: Option<&SiftMStatsC>, c: i32) -> SiftMStatsCol {
     let Some(ms) = ms.filter(|ms| (0..i32::from(ms.hdr.ncols)).contains(&c)) else {
         return SiftMStatsCol::default();
     };
     unsafe { ms.cols.cast::<SiftMStatsCol>().add(c as usize).read_unaligned() }
 }
-unsafe fn read_ndv(ms: &SiftMStatsC, offset: u32, out: &mut SiftMStatsNdv) -> bool {
+fn read_ndv(ms: &SiftMStatsC, offset: u32, out: &mut SiftMStatsNdv) -> bool {
     if offset == 0 {
         return false;
     }
     out.reg = unsafe { ms.base.add(offset as usize).cast::<[u8; SIFT_MSTATS_NDV_REGS]>().read() };
     true
 }
-pub unsafe fn sift_mstats_col_ndv(ms: &SiftMStatsC, c: i32, out: &mut SiftMStatsNdv) -> bool {
-    let mc = unsafe { sift_mstats_col_get(Some(ms), c) };
-    mc.flags & SIFT_MCOL_HAS_NDV != 0 && unsafe { read_ndv(ms, mc.ndv_off, out) }
+pub fn sift_mstats_col_ndv(ms: &SiftMStatsC, c: i32, out: &mut SiftMStatsNdv) -> bool {
+    let mc = sift_mstats_col_get(Some(ms), c);
+    mc.flags & SIFT_MCOL_HAS_NDV != 0 && read_ndv(ms, mc.ndv_off, out)
 }
 pub unsafe extern "C" fn sift_mstats_col_mcvs(
     ms: Option<&SiftMStatsC>,
@@ -234,14 +237,14 @@ pub unsafe extern "C" fn sift_mstats_col_hist(ms: Option<&SiftMStatsC>, c: i32, 
         i32::from(mc.n_hist)
     }
 }
-pub unsafe fn sift_mstats_joint_get(ms: &SiftMStatsC, j: i32) -> SiftMStatsJoint {
+pub fn sift_mstats_joint_get(ms: &SiftMStatsC, j: i32) -> SiftMStatsJoint {
     if !(0..i32::from(ms.hdr.njoints)).contains(&j) {
         return SiftMStatsJoint::default();
     }
     unsafe { ms.joints.cast::<SiftMStatsJoint>().add(j as usize).read_unaligned() }
 }
-pub unsafe fn sift_mstats_joint_ndv(ms: &SiftMStatsC, j: i32, out: &mut SiftMStatsNdv) -> bool {
-    unsafe { read_ndv(ms, sift_mstats_joint_get(ms, j).ndv_off, out) }
+pub fn sift_mstats_joint_ndv(ms: &SiftMStatsC, j: i32, out: &mut SiftMStatsNdv) -> bool {
+    read_ndv(ms, sift_mstats_joint_get(ms, j).ndv_off, out)
 }
 pub fn sift_mstats_hist_src<'a>(
     m: &SiftMStatsCol,

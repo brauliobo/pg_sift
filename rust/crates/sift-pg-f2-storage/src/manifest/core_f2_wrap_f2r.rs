@@ -16,7 +16,7 @@ use sift_pg_sys::pg::{InterruptHoldoffCount, ReleaseBuffer, UnlockReleaseBuffer}
 const XLR_NORMAL_MAX_BLOCK_ID: c_int = 4;
 /* ---- `f2_rt_walk`, `f2_rt_bulk`, `f2_rt_io_meta` wrappers (`sift_f2r_pg_*`) ---- */
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_walk_open_part_try<'a>(
+pub(crate) fn sift_f2r_pg_walk_open_part_try<'a>(
     rel: &HostRel,
     open_cx: &'a HostMemCtx,
     kind: u32,
@@ -30,7 +30,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_open_part_try<'a>(
     Ok((a.b0, a.n3, unsafe { PgBox::from_raw(ptr::slice_from_raw_parts_mut(a.p3.cast(), a.i0.max(0) as usize)) }))
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_walk_part_wide_try<'a>(
+pub(crate) fn sift_f2r_pg_walk_part_wide_try<'a>(
     rel: &HostRel,
     open_cx: &'a HostMemCtx,
     d: &SiftPartDesc,
@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_part_wide_try<'a>(
         Ok(PgBox::from_raw(ptr::slice_from_raw_parts_mut(a.p3.cast(), a.i0.max(0) as usize)))
     }
 }
-pub(crate) unsafe fn sift_f2r_pg_walk_delta_try<'a>(
+pub(crate) fn sift_f2r_pg_walk_delta_try<'a>(
     rel: &'a HostRel,
     anchor: &SiftColDeltaAnchor,
     part_id: u32,
@@ -98,7 +98,7 @@ pub(crate) fn sift_f2r_pg_bulk_abort_holdoff(rel: &HostRel, n: c_int, holdoff: u
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_test_disk_full_try(end: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2r_pg_test_disk_full_try(end: u32) -> Result<(), sift_host::SiftError> {
     let mut a = Cf2DiskFull { n0: end };
     unsafe { a.try_call() }
 }
@@ -228,10 +228,7 @@ pub(crate) fn sift_f2r_pg_blk_extend_logged_try(rel: &HostRel, nblocks: u32) -> 
         st
     }
 }
-pub(crate) unsafe fn sift_f2r_pg_meta_version_now_try(
-    rel: &HostRel,
-    held: i32,
-) -> Result<Option<u64>, sift_host::SiftError> {
+pub(crate) fn sift_f2r_pg_meta_version_now_try(rel: &HostRel, held: i32) -> Result<Option<u64>, sift_host::SiftError> {
     unsafe {
         if held != INVALID_BUFFER {
             let pg = sift_f2_pg_buf_page(held);
@@ -254,7 +251,7 @@ pub(crate) unsafe fn sift_f2r_pg_meta_version_now_try(
 }
 pub(crate) use core_f2_dsm_rt::recycled_failed_before as sift_f2r_pg_recycled_failed_before;
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_xlog_catch_rel(x: &mut CSiftXlog, holdoff: u32, extra: i32) {
+pub(crate) fn sift_f2r_pg_xlog_catch_rel(x: &mut CSiftXlog, holdoff: u32, extra: i32) {
     unsafe {
         let mut held = 0u32;
         for i in 0..x.n.max(0) as usize {

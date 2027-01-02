@@ -93,15 +93,14 @@ pub fn read_parts_vec(
     }
     Ok((!res.exhausted).then_some(parts))
 }
-pub unsafe extern "C" fn sift_rs_manifest_read_parts_impl(
-    rel: *mut sift_abi::HostRel,
-    entry: *const SiftPartitionEntry,
-    nparts: *mut c_int,
+pub extern "C" fn sift_rs_manifest_read_parts_impl(
+    rel: &sift_abi::HostRel,
+    entry: &SiftPartitionEntry,
+    nparts: &mut c_int,
 ) -> *mut SiftPartDesc {
     unsafe {
-        pg_call_res(rel.as_ref(), || {
-            let ent = &*entry;
-            let Some(parts) = read_parts_vec(&*rel, ent, None, None, None, None)? else {
+        pg_call_res(Some(rel), || {
+            let Some(parts) = read_parts_vec(rel, entry, None, None, None, None)? else {
                 return Ok(ptr::null_mut());
             };
             let p = palloc_copy(&*xact::current_context(), &parts, true)?.into_raw().cast();
@@ -241,28 +240,26 @@ pub fn sift_manifest_find_tier_batch(
         Ok(hits)
     })
 }
-pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64 {
-    unsafe {
-        pg_call_res(rel.as_ref(), || {
-            sift_mf_pg_phase_visit(12);
-            sift_mf_pg_gate_try(2)?;
-            if rel_nblocks(&*rel)? > 0 {
-                let copy = PgBuf::read(&*rel, 0, Lock::Share)?.page().clone();
-                sift_mf_pg_store_open_meta_try(&*rel, &copy)?;
-            }
-            let report = sift_rs_manifest_check(&*rel)?;
-            if report.owner_root_visited {
-                sift_mf_pg_phase_visit(13);
-            }
-            for _ in 0..report.owner_nodes_visited {
-                sift_mf_pg_phase_visit(14);
-            }
-            for _ in 0..report.owner_slots_visited {
-                sift_mf_pg_phase_visit(15);
-            }
-            Ok(report.total_parts)
-        })
-    }
+pub extern "C" fn sift_manifest_check(rel: &sift_abi::HostRel) -> u64 {
+    pg_call_res(Some(rel), || {
+        sift_mf_pg_phase_visit(12);
+        sift_mf_pg_gate_try(2)?;
+        if rel_nblocks(rel)? > 0 {
+            let copy = PgBuf::read(rel, 0, Lock::Share)?.page().clone();
+            sift_mf_pg_store_open_meta_try(rel, &copy)?;
+        }
+        let report = sift_rs_manifest_check(rel)?;
+        if report.owner_root_visited {
+            sift_mf_pg_phase_visit(13);
+        }
+        for _ in 0..report.owner_nodes_visited {
+            sift_mf_pg_phase_visit(14);
+        }
+        for _ in 0..report.owner_slots_visited {
+            sift_mf_pg_phase_visit(15);
+        }
+        Ok(report.total_parts)
+    })
 }
 /* ---- Counters (`sift_manifest_new_gen` / `new_part_id(s)`) ---- */
 pub fn bump_counter_inner(rel: &sift_abi::HostRel, part_id: bool, n: u64) -> Result<u64, SiftError> {
@@ -289,10 +286,10 @@ pub(crate) unsafe extern "C" fn gen_chunk_cb(arg: *mut core::ffi::c_void, want: 
     })
 }
 pub fn new_gen_inner(rel: &sift_abi::HostRel, n: u32) -> Result<u64, SiftError> {
-    unsafe { sift_mf_pg_lease_take_gen_try(rel, n) }
+    sift_mf_pg_lease_take_gen_try(rel, n)
 }
-pub unsafe extern "C" fn sift_rs_manifest_new_gen_impl(rel: *mut sift_abi::HostRel, n: u32) -> u64 {
-    pg_call_res(unsafe { rel.as_ref() }, || new_gen_inner(unsafe { &*rel }, n))
+pub extern "C" fn sift_rs_manifest_new_gen_impl(rel: &sift_abi::HostRel, n: u32) -> u64 {
+    pg_call_res(Some(rel), || new_gen_inner(rel, n))
 }
 /* ---- Streaming SourceCursor (`source.h`) ---- */
 pub fn sift_source_begin(c: &mut CSiftSourceCursor, e: &SiftPartitionEntry) {
@@ -411,6 +408,7 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
     view: &CSiftPartTailView,
     e: &crate::manifest::mf::io::CSiftManifestEdit,
 ) -> Result<(), SiftError> {
+    let (view, e) = (view, e);
     unsafe {
         let other = e.ndrop != 0
             || e.nadd != 0

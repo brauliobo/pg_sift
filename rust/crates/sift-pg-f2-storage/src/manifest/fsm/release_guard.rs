@@ -66,7 +66,7 @@ impl<T: Copy, const N: usize> GuardEntries<T, N> {
     }
     /// # Safety
     /// `cx` lives until `clear`.
-    unsafe fn reserve(&mut self, cx: McxtRef<'_>, more: usize) -> Result<(), SiftError> {
+    fn reserve(&mut self, cx: McxtRef<'_>, more: usize) -> Result<(), SiftError> {
         let used = self.len as usize;
         let cap = if self.heap.is_null() { N } else { self.cap as usize };
         if used + more <= cap {
@@ -91,7 +91,7 @@ impl<T: Copy, const N: usize> GuardEntries<T, N> {
     }
     /// # Safety
     /// As for `reserve`.
-    unsafe fn extend(&mut self, cx: McxtRef<'_>, values: &[T]) -> Result<(), SiftError> {
+    fn extend(&mut self, cx: McxtRef<'_>, values: &[T]) -> Result<(), SiftError> {
         // SAFETY: `reserve` makes room for the values.
         unsafe {
             self.reserve(cx, values.len())?;
@@ -145,7 +145,7 @@ pub(crate) fn allocate_meta(rel: &HostRel, guard: Option<&mut UncommittedGuard>)
 impl UncommittedGuard {
     /// # Safety
     /// `rel` stays open, and the current memory context lives, until `disarm`, `abort` or `finish`.
-    pub unsafe fn new(rel: &HostRel) -> Self {
+    pub fn new(rel: &HostRel) -> Self {
         Self { rel: rel.as_ptr(), armed: true, ..Self::unarmed() }
     }
     /// A guard for a write whose blocks another guard tracks. It knows the current memory context.
@@ -262,6 +262,6 @@ pub extern "C" fn sift_uncommitted_guard_disarm(g: &mut UncommittedGuard) {
 pub extern "C" fn sift_uncommitted_guard_abort_quiet(g: &mut UncommittedGuard) {
     g.abort();
 }
-pub extern "C" fn sift_uncommitted_guard_finish(g: &mut UncommittedGuard, committed: bool) {
+pub fn sift_uncommitted_guard_finish(g: &mut UncommittedGuard, committed: bool) {
     g.finish(committed);
 }

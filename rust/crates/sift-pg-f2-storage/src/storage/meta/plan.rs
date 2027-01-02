@@ -195,21 +195,20 @@ pub extern "C" fn sift_meta_plan_cache_begin() {
 pub extern "C" fn sift_meta_plan_cache_end() {
     sift_meta_plan_cache_end_glob(false);
 }
-pub unsafe extern "C" fn sift_col_meta_plan_cache_invalidate(locator: *const CRelFileLocator) {
+pub extern "C" fn sift_col_meta_plan_cache_invalidate(locator: Option<&CRelFileLocator>) {
     META_PLAN.with(|cell| {
         let mut cache = cell.borrow_mut();
-        if locator.is_null() {
+        let Some(&loc) = locator else {
             cache.epoch = cache.epoch.wrapping_add(1);
             return;
-        }
-        let loc = unsafe { *locator };
+        };
         let idx = MetaPlanCache::bucket_idx(loc);
         if cache.slots[idx].epoch == cache.epoch && cache.slots[idx].locator == loc {
             cache.slots[idx].epoch = 0;
         }
     });
-    if !locator.is_null() {
-        crate::f2::storage::root::cache::invalidate_meta_memo(unsafe { *locator });
+    if let Some(&loc) = locator {
+        crate::f2::storage::root::cache::invalidate_meta_memo(loc);
     }
 }
 pub fn sift_col_meta_plan_cache_peek(loc: CRelFileLocator) -> Option<CMetaPeek> {

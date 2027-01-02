@@ -23,7 +23,8 @@ use elements::{PatchedElements, SpanChange, splice, splice_view};
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 /* ---- view patching ---- */
-unsafe fn dict_code(d: &CSiftGranuleDict, value: &[u8]) -> u32 {
+
+fn dict_code(d: &CSiftGranuleDict, value: &[u8]) -> u32 {
     unsafe {
         if d.n == 0 {
             return 0;
@@ -35,7 +36,7 @@ unsafe fn dict_code(d: &CSiftGranuleDict, value: &[u8]) -> u32 {
         if pos < d.n as usize && word(pos) == value { pos as u32 } else { d.n }
     }
 }
-unsafe fn dict_to_strings(v: &mut CColView, n: usize, cx: &HostMemCtx) -> Result<(), SiftError> {
+fn dict_to_strings(v: &mut CColView, n: usize, cx: &HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         let dst_s = cx.alloc_zeroed_slice(n.max(1))?;
         let dst_slen = cx.alloc_zeroed_slice(n.max(1))?;
@@ -59,7 +60,7 @@ unsafe fn dict_to_strings(v: &mut CColView, n: usize, cx: &HostMemCtx) -> Result
     Ok(())
 }
 /// Puts a cell of kind `kind` in place of value `at` of a view of `n` values.
-unsafe fn put_cell(
+fn put_cell(
     v: &mut CColView,
     (attnum, kind): (i16, u32),
     cell: &CSiftCell,
@@ -100,7 +101,7 @@ unsafe fn put_cell(
     }
 }
 /// Puts a cell of a group, with the bytes of a value that is not of the kind of its leaf.
-unsafe fn put_group_cell_of(
+fn put_group_cell_of(
     v: &mut CColView,
     (leaf, kind): (u16, u32),
     cell: &CSiftCell,
@@ -140,7 +141,7 @@ fn patch_check(p: &CSiftColDeltaPatch, n: c_int) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe fn sift_rs_cdi_remap_tids(gm: &CSiftColDeltaGranMap, tids: &mut [u64]) -> Result<(), SiftError> {
+pub fn sift_rs_cdi_remap_tids(gm: &CSiftColDeltaGranMap, tids: &mut [u64]) -> Result<(), SiftError> {
     unsafe {
         let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
         sift_col_delta_patches_of(&mut it, Some(gm), SIFT_CD_ATT_TID_REMAP);
