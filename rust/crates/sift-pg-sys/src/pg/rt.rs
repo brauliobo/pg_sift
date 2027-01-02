@@ -362,49 +362,6 @@ unsafe extern "C-unwind" {
     ) -> c_int;
     pub fn HeapTupleHeaderGetDatum(tuple: HeapTupleHeader) -> Datum;
     pub fn MarkGUCPrefixReserved(className: *const c_char);
-    pub fn add_reloption_kind() -> u32;
-    pub fn add_bool_reloption(
-        kinds: u32,
-        optname: *const c_char,
-        desc: *const c_char,
-        default_val: bool,
-        lockmode: LOCKMODE,
-    );
-    pub fn add_int_reloption(
-        kinds: u32,
-        optname: *const c_char,
-        desc: *const c_char,
-        default_val: c_int,
-        min_val: c_int,
-        max_val: c_int,
-        lockmode: LOCKMODE,
-    );
-    pub fn add_real_reloption(
-        kinds: u32,
-        optname: *const c_char,
-        desc: *const c_char,
-        default_val: f64,
-        min_val: f64,
-        max_val: f64,
-        lockmode: LOCKMODE,
-    );
-    pub fn add_string_reloption(
-        kinds: u32,
-        optname: *const c_char,
-        desc: *const c_char,
-        default_val: *const c_char,
-        validator: *mut core::ffi::c_void,
-        lockmode: LOCKMODE,
-    );
-    pub fn add_enum_reloption(
-        kinds: u32,
-        optname: *const c_char,
-        desc: *const c_char,
-        members: *const core::ffi::c_void,
-        default_val: c_int,
-        detailmsg: *const c_char,
-        lockmode: LOCKMODE,
-    );
     pub fn ShmemInitStruct(name: *const c_char, size: Size, foundPtr: *mut bool) -> *mut core::ffi::c_void;
     pub fn ResourceOwnerCreate(parent: ResourceOwner, name: *const c_char) -> ResourceOwner;
     pub fn dsa_unpin(area: *mut core::ffi::c_void);

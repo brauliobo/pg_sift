@@ -21,7 +21,6 @@ use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::shared::CSiftPreaggStored;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf::{pg_list_nth, preaggregate};
-const UNIT_NONE: u32 = 0;
 const UNIT_WHOLE_PART: u32 = 1;
 const UNIT_PER_GRANULE: u32 = 2;
 const UNIT_SINGLE_GRAN: u32 = 3;
@@ -29,22 +28,11 @@ const SIFT_PREAGG_MAX_MEAS: i32 = 16;
 const SIFT_F2_HOST_TABLE: u32 = 1;
 const SIFT_CHUNK_HAS_OVERFLOW: u16 = 1 << 4;
 const SIFT_GDESC_HAS_PREAGG: u16 = 1 << 1;
-const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1 << 4;
 const SIFT_DERIVED_BATCH_DV: u32 = 1 << 8;
 const SIFT_DERIVED_PAYLOAD_SLICE: u32 = 1 << 13;
 #[inline]
 fn derived_is_slice(record: &SiftDerivedRecord) -> bool {
     (record.link.flags & SIFT_DERIVED_PAYLOAD_SLICE) != 0
-}
-#[inline]
-fn derived_granule_span(record: &SiftDerivedRecord) -> u32 {
-    if (record.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
-        1
-    } else if derived_is_slice(record) {
-        record.payload_slice >> 16
-    } else {
-        record.part.ngranules
-    }
 }
 #[inline]
 fn dv_current(record: &SiftDerivedRecord, desc: &sift_pg_f2_storage::storage::abi::SiftPartDesc) -> bool {

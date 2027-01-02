@@ -21,7 +21,7 @@ use crate::plan::scope::plan_path::fact_ok;
 use core::slice;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::planner;
 use sift_scope_plan::join_graph::{KeyEdge, is_key_tree};
 use sift_vec::scope_plan::{ST_AGGREF, ST_LIST};

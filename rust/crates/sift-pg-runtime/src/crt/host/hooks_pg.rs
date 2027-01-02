@@ -131,7 +131,9 @@ pub unsafe extern "C" fn sift_register_relopt_str(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = pg_try_call(|| unsafe {
-        pg_sys::add_string_reloption(kind, name, description, c"".as_ptr(), validator, lock);
+        let val_fn: pg_sys::validate_string_relopt =
+            if validator.is_null() { None } else { Some(core::mem::transmute(validator)) };
+        pg_sys::add_string_reloption(kind, name, description, c"".as_ptr(), val_fn, lock);
     });
     write_err_status(res, err)
 }
@@ -139,7 +141,7 @@ pub unsafe extern "C" fn sift_register_relopt_str(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_register_relopt_kind(kind: *mut u32, err: *mut SiftErrBuf) -> SiftStatus {
     let res = pg_try_call(|| unsafe {
-        let k = pg_sys::add_reloption_kind();
+        let k = pg_sys::add_reloption_kind().0;
         sift_relopt_kind = k;
         *kind = k;
     });
@@ -156,7 +158,9 @@ pub unsafe extern "C" fn sift_register_relopt_enum(
     lock: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = pg_try_call(|| unsafe { pg_sys::add_enum_reloption(kind, name, description, members, 0, hint, lock) });
+    let res = pg_try_call(|| unsafe {
+        pg_sys::add_enum_reloption(kind, name, description, members.cast_mut().cast(), 0, hint, lock);
+    });
     write_err_status(res, err)
 }
 
