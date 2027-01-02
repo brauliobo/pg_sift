@@ -294,36 +294,33 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
                 if vbase + u64::from(vcap) > max_vb {
                     return Err(tid_exhausted(rel));
                 }
-                // SAFETY: `rel` is open.
-                let gen_id = unsafe { sift_store_new_gen(rel_ptr) };
-                let hb = sift_alloc_page(rel, u32::from(SIFT_PT_WBUFHEADER), gen_id);
-                let db = sift_alloc_page(rel, u32::from(SIFT_PT_WBUFDATA), gen_id);
-                let hb_blk = crate::table::f2::pg::buffer_page(hb)?.block;
-                let db_blk = crate::table::f2::pg::buffer_page(db)?.block;
-                let mut xs = crate::store::host::CSiftXlog::default();
-                crate::table::f2::pg::xlog_start(rel_ptr, (&raw mut xs).cast())?;
-                let hp = crate::table::f2::pg::xlog_register((&raw mut xs).cast(), 0, hb)?;
-                let dp = crate::table::f2::pg::xlog_register((&raw mut xs).cast(), 0, db)?;
-                #[cfg(not(feature = "testing"))]
-                let hdr_vcap = vcap;
-                #[cfg(feature = "testing")]
-                let hdr_vcap = if lkb < SIFT_TBL_WBUF_MIN_KB {
-                    vcap.min(((lkb * 1024 / BLCKSZ as i32).max(1)) as u32)
-                } else {
-                    vcap
-                };
-                // SAFETY: `hp` and `dp` are pinned exclusive buffers registered for generic WAL.
-                unsafe {
+                // SAFETY: `rel` is open; `hp`/`dp` are pinned exclusive buffers registered for generic WAL.
+                let (gen_id, hb_blk, db_blk) = unsafe {
+                    let gen_id = sift_store_new_gen(rel_ptr);
+                    let hb = sift_alloc_page(rel, u32::from(SIFT_PT_WBUFHEADER), gen_id);
+                    let db = sift_alloc_page(rel, u32::from(SIFT_PT_WBUFDATA), gen_id);
+                    let hb_blk = crate::table::f2::pg::buffer_page(hb)?.block;
+                    let db_blk = crate::table::f2::pg::buffer_page(db)?.block;
+                    let mut xs = crate::store::host::CSiftXlog::default();
+                    crate::table::f2::pg::xlog_start(rel_ptr, (&raw mut xs).cast())?;
+                    let hp = crate::table::f2::pg::xlog_register((&raw mut xs).cast(), 0, hb)?;
+                    let dp = crate::table::f2::pg::xlog_register((&raw mut xs).cast(), 0, db)?;
+                    #[cfg(not(feature = "testing"))]
+                    let hdr_vcap = vcap;
+                    #[cfg(feature = "testing")]
+                    let hdr_vcap = if lkb < SIFT_TBL_WBUF_MIN_KB {
+                        vcap.min(((lkb * 1024 / BLCKSZ as i32).max(1)) as u32)
+                    } else {
+                        vcap
+                    };
                     sift_lane_init_header(&mut *hp.cast::<sift_abi::bytes::PageBytes>(), gen_id, db_blk, 1);
                     WbufHeader::init(&mut *hp.cast(), vbase, hdr_vcap, db_blk);
                     init_data_page_rs(&mut *dp.cast(), vbase as u32, flags);
-                }
-                crate::table::f2::pg::xlog_finish((&raw mut xs).cast())?;
-                // SAFETY: `hb` and `db` were pinned and locked by `sift_alloc_page`.
-                unsafe {
+                    crate::table::f2::pg::xlog_finish((&raw mut xs).cast())?;
                     UnlockReleaseBuffer(hb);
                     UnlockReleaseBuffer(db);
-                }
+                    (gen_id, hb_blk, db_blk)
+                };
                 let mut fresh = CSiftSegEntry::default();
                 fresh.generation = gen_id;
                 fresh.kind = SIFT_SEG_WBUF_OPEN;
@@ -495,27 +492,26 @@ pub(crate) fn append(
         let buf = pin.buf();
         let put_res = (|| -> Result<Option<u64>, SiftError> {
             let page = crate::table::f2::pg::buffer_page(buf)?.page.cast::<PageBytes>();
-            let pm = crate::table::f2::leaf_fast::page_meta(unsafe { &*page })?;
-            let (is_new, ptype, pgen, pused) = (pm.is_new != 0, pm.kind as u16, pm.generation, pm.used as u32);
             // SAFETY: `page` is an exclusive-locked 8 kB buffer; `SiftTblPageHdr` begins at `SIFT_PAGE_DATA_OFFSET`.
-            let hdr = unsafe { &mut *page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>() };
-            let (pflags, nrows) = if !is_new { (hdr.flags, hdr.nrows) } else { (0, 0) };
-            if !is_new
-                && ptype == SIFT_PT_WBUFDATA
-                && (pflags & (SIFT_TBL_PAGE_SEALED | SIFT_TBL_PAGE_OVFDATA)) == 0
-                && u32::from(nrows) < SIFT_TBL_MAX_OFF
-                && pused + (need as u32) <= (SIFT_PAGE_PAYLOAD as u32)
-                && pgen == tgt_gen
-            {
-                let mut ed = [core::mem::MaybeUninit::<crate::store::host::PageEdit>::uninit(); 3];
-                crate::table::f2::pg::edit_begin(ed.as_mut_ptr().cast(), SIFT_PAGE_DATA_OFFSET + 16, buf)?;
-                crate::table::f2::pg::edit_extra(
-                    ed.as_mut_ptr().cast(),
-                    SIFT_PAGE_DATA_OFFSET + 16 + usize::from(nrows) * 2,
-                    2,
-                )?;
-                // SAFETY: `pused + need <= SIFT_PAGE_PAYLOAD`, so `[pused..pused + need]` fits in the pinned page.
-                unsafe {
+            unsafe {
+                let pm = crate::table::f2::leaf_fast::page_meta(&*page)?;
+                let (is_new, ptype, pgen, pused) = (pm.is_new != 0, pm.kind as u16, pm.generation, pm.used as u32);
+                let hdr = &mut *page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>();
+                let (pflags, nrows) = if !is_new { (hdr.flags, hdr.nrows) } else { (0, 0) };
+                if !is_new
+                    && ptype == SIFT_PT_WBUFDATA
+                    && (pflags & (SIFT_TBL_PAGE_SEALED | SIFT_TBL_PAGE_OVFDATA)) == 0
+                    && u32::from(nrows) < SIFT_TBL_MAX_OFF
+                    && pused + (need as u32) <= (SIFT_PAGE_PAYLOAD as u32)
+                    && pgen == tgt_gen
+                {
+                    let mut ed = [core::mem::MaybeUninit::<crate::store::host::PageEdit>::uninit(); 3];
+                    crate::table::f2::pg::edit_begin(ed.as_mut_ptr().cast(), SIFT_PAGE_DATA_OFFSET + 16, buf)?;
+                    crate::table::f2::pg::edit_extra(
+                        ed.as_mut_ptr().cast(),
+                        SIFT_PAGE_DATA_OFFSET + 16 + usize::from(nrows) * 2,
+                        2,
+                    )?;
                     let at = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET + pused as usize);
                     sift_pg_base::zero::zero_slice(at, need);
                     ptr::write_unaligned(at.cast::<CSiftTblRec>(), rec);
@@ -523,30 +519,33 @@ pub(crate) fn append(
                     if ilen > 0 {
                         opt_slice_mut(at.add(size_of::<CSiftTblRec>()), ilen).copy_from_slice(&mtup[..ilen]);
                     }
+                    hdr.slot[usize::from(nrows)] = pused as u16;
+                    hdr.nrows = nrows + 1;
+                    let off = u32::from(nrows) + 1;
+                    let tid = CItemPointerData::new(hdr.vblock, off as u16);
+                    let page: &mut PageBytes = &mut *page.cast();
+                    crate::table::f2::leaf_fast::set_page_used(page, u64::from(pused + need as u32))?;
+                    let room = if off == SIFT_TBL_MAX_OFF {
+                        0
+                    } else {
+                        crate::table::f2::leaf_fast::page_space(page)? as usize
+                    };
+                    st.tgt_room.set(room);
+                    let key = tid_key(tid);
+                    let has_upd = update.is_some();
+                    if let Some(upd) = update.as_deref_mut() {
+                        upd.succ = key;
+                        crate::table::f2::pg::tomb_edit(
+                            (&raw mut tomb).cast(),
+                            ptr::from_mut(upd).cast(),
+                            ed[1].as_mut_ptr().cast(),
+                        )?;
+                    }
+                    crate::table::f2::pg::edit_end(rel_ptr, ed.as_mut_ptr().cast(), if has_upd { 3 } else { 1 })?;
+                    return Ok(Some(key));
                 }
-                hdr.slot[usize::from(nrows)] = pused as u16;
-                hdr.nrows = nrows + 1;
-                let off = u32::from(nrows) + 1;
-                let tid = CItemPointerData::new(hdr.vblock, off as u16);
-                let page: &mut PageBytes = unsafe { &mut *page.cast() };
-                crate::table::f2::leaf_fast::set_page_used(page, u64::from(pused + need as u32))?;
-                let room =
-                    if off == SIFT_TBL_MAX_OFF { 0 } else { crate::table::f2::leaf_fast::page_space(page)? as usize };
-                st.tgt_room.set(room);
-                let key = tid_key(tid);
-                let has_upd = update.is_some();
-                if let Some(upd) = update.as_deref_mut() {
-                    upd.succ = key;
-                    crate::table::f2::pg::tomb_edit(
-                        (&raw mut tomb).cast(),
-                        ptr::from_mut(upd).cast(),
-                        ed[1].as_mut_ptr().cast(),
-                    )?;
-                }
-                crate::table::f2::pg::edit_end(rel_ptr, ed.as_mut_ptr().cast(), if has_upd { 3 } else { 1 })?;
-                return Ok(Some(key));
+                Ok(None)
             }
-            Ok(None)
         })();
         // SAFETY: `buf` was pinned and exclusive-locked by `lock_wbuf_page`.
         drop(pin);

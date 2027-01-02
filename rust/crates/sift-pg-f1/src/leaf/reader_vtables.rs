@@ -193,10 +193,10 @@ macro_rules! b3_misc_tramp {
 }
 
 b3_idx_tramp! {
-    sift_b3_par_morsel_begin(scan: PgRef<'_, sift_abi::handles::SiftAggScan>, view: Option<PgRef<'_, u64>>, nview: u32) => pg::fold_begin(scan.as_ptr().cast(), u64::from(nview), view.map_or(ptr::null_mut(), PgRef::as_ptr).cast());
-    sift_b3_par_morsel(scan: PgRef<'_, sift_abi::handles::SiftAggScan>, into: PgRef<'_, c_void>, _ref_p: Option<PgRef<'_, c_void>>, first: u32, n: u32) => pg::fold_range(scan.as_ptr().cast(), u64::from(first), u64::from(n), into.as_ptr().cast());
-    sift_b3_par_unmatched(scan: PgRef<'_, sift_abi::handles::SiftAggScan>) => pg::fold_unmatched(scan.as_ptr().cast());
-    sift_b3_par_end(scan: PgRef<'_, sift_abi::handles::SiftAggScan>) => pg::fold_close(scan.as_ptr().cast());
+    sift_b3_par_morsel_begin(scan: PgRef<'_, sift_abi::handles::SiftAggScan>, view: Option<PgRef<'_, u64>>, nview: u32) => pg::fold_begin(&mut *scan.as_ptr().cast(), u64::from(nview), view.map_or(ptr::null_mut(), PgRef::as_ptr).cast());
+    sift_b3_par_morsel(scan: PgRef<'_, sift_abi::handles::SiftAggScan>, into: PgRef<'_, c_void>, _ref_p: Option<PgRef<'_, c_void>>, first: u32, n: u32) => pg::fold_range(&mut *scan.as_ptr().cast(), u64::from(first), u64::from(n), &mut *into.as_ptr().cast());
+    sift_b3_par_unmatched(scan: PgRef<'_, sift_abi::handles::SiftAggScan>) => pg::fold_unmatched(&mut *scan.as_ptr().cast());
+    sift_b3_par_end(scan: PgRef<'_, sift_abi::handles::SiftAggScan>) => pg::fold_close(&mut *scan.as_ptr().cast());
 }
 
 b3_misc_tramp! { rel

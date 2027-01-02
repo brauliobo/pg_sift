@@ -76,8 +76,8 @@ pub(crate) fn rel_schema_and_hint<'a>(
     index: &'a HostRel,
     hint_out: &mut SiftCWbufHintC,
 ) -> Result<&'a SiftColSchema, SiftError> {
+    let schema = pg::buffer_relation(index, hint_out)?.1;
     unsafe {
-        let schema = pg::buffer_relation(index, ptr::from_mut(hint_out).cast())?.1;
         schema.cast::<SiftColSchema>().as_ref().ok_or_else(|| SiftError::invariant("sift_col: missing relation schema"))
     }
 }
@@ -100,7 +100,7 @@ pub(crate) fn flag_overflow_try(
         if e.seg_gen == seg_gen {
             if (mask & !e.reserved) != 0 || (jmask & !(e.sum_dl as u32)) != 0 {
                 let mut arg = OvfArgC { seg_gen, mask, jmask };
-                unsafe { pg::lane_update(index, (&raw mut arg).cast()) }?;
+                pg::lane_update(index, &mut arg)?;
                 let heapoid = index.indexed_table().unwrap_or_default();
                 crate::common::host_out((), |_, err| sift_rs_cwbuf_invalidate_plans(heapoid, err))?;
                 #[cfg(feature = "testing")]
@@ -119,7 +119,7 @@ pub(crate) fn flag_ref_try(index: &HostRel, seg_gen: u64) -> Result<(), SiftErro
     let mut g = seg_gen;
     for e in dir.columns() {
         if e.seg_gen == seg_gen && u16::from(e.format) < SIFT_COL_FORMAT_REFBUF {
-            unsafe { pg::lane_publish(index, (&raw mut g).cast()) }?;
+            pg::lane_publish(index, &mut g)?;
         }
     }
     Ok(())
@@ -208,7 +208,7 @@ pub(crate) fn wbuf_write_row_impl(
     }
 }
 pub(crate) fn pend_page_room(buf: c_int) -> usize {
-    unsafe { pg::lane_room(i64::from(buf)) as usize }
+    pg::lane_room(i64::from(buf)) as usize
 }
 pub(crate) fn write_pieces(
     index: &HostRel,

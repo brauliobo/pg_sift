@@ -66,7 +66,7 @@ pub(crate) fn shape_alternatives<'t>(test: &'t SiftColWTestC) -> Result<Vec<&'t 
     }
 }
 pub(crate) fn num_class_try(d: usize) -> Result<c_int, sift_host::SiftError> {
-    Ok(unsafe { pg::datum_get_numeric(d as u64) }? as i64 as c_int)
+    Ok(pg::datum_get_numeric(d as u64)? as i64 as c_int)
 }
 pub(crate) fn numeric_wide_key_try(
     scale: c_int,
@@ -74,15 +74,7 @@ pub(crate) fn numeric_wide_key_try(
     round: c_int,
 ) -> Result<(c_int, i64, i64), sift_host::SiftError> {
     let (mut hi, mut lo) = (0i64, 0i64);
-    let c = unsafe {
-        pg::col_numeric_wide_key(
-            i64::from(scale),
-            d as u64,
-            i64::from(round),
-            (&raw mut hi).cast(),
-            (&raw mut lo).cast(),
-        )
-    }?;
+    let c = pg::col_numeric_wide_key(i64::from(scale), d as u64, i64::from(round), &mut hi, &mut lo)?;
     Ok((c as i64 as c_int, hi, lo))
 }
 pub(crate) fn datum_values_try(
@@ -91,18 +83,17 @@ pub(crate) fn datum_values_try(
     lanes: &mut [SiftColValueC],
 ) -> Result<(), sift_host::SiftError> {
     assert!(lanes.len() >= usize::from(def.lanes));
-    unsafe { pg::col_datum_values(ptr::from_ref(def).cast(), d as u64, lanes.as_mut_ptr().cast()) }
+    pg::col_datum_values(def, d as u64, lanes.as_mut_ptr())
 }
 pub(crate) fn interval_lanes_try(d: usize) -> Result<[i64; 3], sift_host::SiftError> {
-    let mut lanes = [0i64; 3];
-    let [l0, l1, l2] = lanes.each_mut().map(ptr::from_mut);
-    unsafe { pg::col_interval_lanes(d as u64, l0.cast(), l1.cast(), l2.cast()) };
-    Ok(lanes)
+    let (mut l0, mut l1, mut l2) = (0i64, 0i64, 0i64);
+    pg::col_interval_lanes(d as u64, &mut l0, &mut l1, &mut l2);
+    Ok([l0, l1, l2])
 }
 /// The address, length and display scale of the image of a numeric datum.
 pub(crate) fn numeric_image_try(d: usize) -> Result<(usize, u32, i32), sift_host::SiftError> {
     let (mut len, mut dscale) = (0u32, 0i32);
-    let image = unsafe { pg::col_numeric_image(d as u64, (&raw mut len).cast(), (&raw mut dscale).cast()) }?;
+    let image = pg::col_numeric_image(d as u64, &mut len, &mut dscale)?;
     Ok((image as usize, len, dscale))
 }
 pub(crate) fn shape_test_try(
@@ -124,8 +115,7 @@ pub(crate) fn shape_apply_try(
     t: &SiftColWTestC,
     sel: &mut crate::abi::ws::SiftColSelC,
 ) -> Result<bool, sift_host::SiftError> {
-    let (unit, t, sel) = (ptr::from_ref(unit).cast(), ptr::from_ref(t).cast(), ptr::from_mut(sel).cast());
-    Ok(unsafe { pg::col_shape_apply(unit, t, sel) }? != 0)
+    Ok(pg::col_shape_apply(unit, t, sel)? != 0)
 }
 pub(crate) fn def_is_wide(def: &SiftColDef) -> bool {
     def.lanes > 1
@@ -157,7 +147,7 @@ pub(crate) fn tupdesc_attname(desc: &PgTupleDesc, attno: c_int) -> &[u8] {
     pg::reader_attname(desc, attno).to_bytes()
 }
 pub(crate) fn def_typid_try(desc: &sift_abi::PgTupleDesc, def: &SiftColDef) -> Result<u32, sift_host::SiftError> {
-    Ok(unsafe { pg::col_def_typid(desc, ptr::from_ref(def).cast()) } as u32)
+    Ok(pg::col_def_typid(desc, def) as u32)
 }
 /// The table, attributes, columns and tuple descriptor of an index.
 pub(crate) fn index_meta_copy_try(index: &HostRel) -> Result<(u32, c_int, &[SiftColDef], &PgTupleDesc), SiftError> {
@@ -217,8 +207,7 @@ pub(crate) fn srcfold_bounds_try(
     quals: &sift_abi::PgList,
     bound: &mut [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS],
 ) -> Result<c_int, sift_host::SiftError> {
-    Ok(unsafe { pg::srcfold_range(false, ptr::from_ref(quals).cast(), 0, 0, bound.as_mut_ptr().cast()) }? as i64
-        as c_int)
+    Ok(pg::srcfold_range(false, quals, 0, 0, bound)? as i64 as c_int)
 }
 pub(crate) fn srcfold_range_try(
     quals: &sift_abi::PgList,
@@ -226,7 +215,5 @@ pub(crate) fn srcfold_range_try(
     idx: c_int,
     bound: &mut [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS],
 ) -> Result<c_int, sift_host::SiftError> {
-    Ok(unsafe {
-        pg::srcfold_range(true, ptr::from_ref(quals).cast(), i64::from(set), i64::from(idx), bound.as_mut_ptr().cast())
-    }? as i64 as c_int)
+    Ok(pg::srcfold_range(true, quals, i64::from(set), i64::from(idx), bound)? as i64 as c_int)
 }

@@ -157,12 +157,9 @@ pub(crate) fn cseg_dict<'s>(seg: Segment<'s>, col: c_int) -> Result<Option<&'s C
     if let Some(dict) = loaded_dict(seg, col)? {
         return Ok(Some(dict));
     }
+    let raw = crate::leaf::pg::cseg_dict_cached(seg.record(), i64::from(col))?;
     // SAFETY: the backend pins the dictionary until segment close. Searches may update its indexes.
-    let dict = unsafe {
-        crate::leaf::pg::cseg_dict_cached(core::ptr::from_ref(seg.record()).cast_mut().cast(), i64::from(col))?
-            .cast::<Cell<SiftCDictC>>()
-            .as_ref()
-    };
+    let dict = unsafe { raw.cast::<Cell<SiftCDictC>>().as_ref() };
     seg.change_leaf(col, |leaf| leaf.dict = dict);
     Ok(dict)
 }

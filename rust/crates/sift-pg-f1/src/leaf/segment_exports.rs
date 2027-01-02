@@ -4,9 +4,9 @@ use crate::leaf::segment_callbacks::{seg_gen_rs_call, seg_result};
 use crate::seg::SiftColSegmentC;
 use crate::seg::segment::Segment;
 use crate::table::col::gorder::StringInfoDataC;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::handles::{SiftCZone, SiftColDict};
+use sift_abi::handles::SiftCZone;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_result;
 pub(crate) fn sift_cseg_ver_range(seg: Segment<'_>, xmin_lo: &mut u32, xmin_hi: &mut u32) {
@@ -86,12 +86,10 @@ pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
 pub extern "C" fn sift_cseg_verify(seg: Option<&SiftColSegmentC>) -> u64 {
     seg.map_or(0, |seg| unsafe { seg_result(Segment::from_ref(seg), crate::seg::maint_verify::verify_segment) })
 }
-pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut SiftColDict) {
-    unsafe {
-        if gctx.is_null() || self_p.is_null() {
-            return;
-        }
-        let idx = (*gctx.cast::<crate::seg::DictLookC<'_>>()).seg.index;
-        pg_result(idx, || crate::seg::dict_exports::dict_full(&*gctx.cast(), &mut *self_p.cast()));
-    }
+pub extern "C" fn sift_col_dict_full(
+    gctx: Option<&sift_pg_col::host::types::DictLookup<'_>>,
+    self_p: Option<&mut sift_pg_col::host::types::SiftColDictC>,
+) {
+    let (Some(gctx), Some(self_p)) = (gctx, self_p) else { return };
+    unsafe { pg_result((*gctx.record.get()).seg.index, || crate::seg::dict_exports::dict_full(gctx, self_p)) };
 }

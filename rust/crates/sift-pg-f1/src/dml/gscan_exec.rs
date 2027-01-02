@@ -255,16 +255,16 @@ fn cache_sb_rs(g: &mut GscanState<'_>, sb: u32) -> Result<(), SiftError> {
                 let n = sel.count;
                 let ix = if g.point { crate::dml::stor_direct::col_unit_index(&unit, g.cxt)? } else { None };
                 let (mut tid, mut ord, mut live) = (Vec::new(), Vec::new(), Vec::new());
-                if ix.is_some() {
-                    let nw = sel.nwords as usize;
-                    // SAFETY: `sel.bits` holds `nw` live-row bitmap words for this unit.
-                    live.extend_from_slice(unsafe { opt_slice(sel.bits, nw) });
-                } else {
-                    tid.resize(n.max(1) as usize, CItemPointerData::new(0, 0));
-                    ord.resize(n as usize + SIFT_COL_IDXPAD, 0);
-                    crate::dml::stor_direct::col_tids(&unit, &sel, &mut tid)?;
-                    // SAFETY: `ord` has room for `n + SIFT_COL_IDXPAD` ordinals.
-                    unsafe { sift_col_sel_idx(&sel, ord.as_mut_ptr()) };
+                // SAFETY: `sel.bits` holds `sel.nwords` words; `ord` has room for `n + SIFT_COL_IDXPAD` ordinals.
+                unsafe {
+                    if ix.is_some() {
+                        live.extend_from_slice(opt_slice(sel.bits, sel.nwords as usize));
+                    } else {
+                        tid.resize(n.max(1) as usize, CItemPointerData::new(0, 0));
+                        ord.resize(n as usize + SIFT_COL_IDXPAD, 0);
+                        crate::dml::stor_direct::col_tids(&unit, &sel, &mut tid)?;
+                        sift_col_sel_idx(&sel, ord.as_mut_ptr());
+                    }
                 }
                 let (mut xmin, mut cmin) = (Vec::new(), Vec::new());
                 if let Some((seg, useg)) = stored_segment(&mut unit) {

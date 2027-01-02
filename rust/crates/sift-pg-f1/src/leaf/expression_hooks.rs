@@ -76,11 +76,10 @@ pub(crate) fn src_open_mid_try(
     s: &mut SiftF1SrcC<'_>,
     quals: Option<&sift_pg_agg_exec::abi::agg::CSiftAggVexpr>,
 ) -> Result<(), sift_host::SiftError> {
-    let quals = quals.map_or(ptr::null(), ptr::from_ref);
-    unsafe { pg::agg_vexpr_dup(ptr::from_mut(s).cast(), quals.cast()) }.map(|_| ())
+    unsafe { pg::agg_vexpr_dup(ptr::from_mut(s).cast(), quals) }.map(|_| ())
 }
 pub(crate) fn src_open_post_try(s: &mut SiftF1SrcC<'_>, scan: &SiftF1ScanC) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::source_bind(ptr::from_mut(s).cast(), ptr::from_ref(scan).cast()) }
+    unsafe { pg::source_bind(ptr::from_mut(s).cast(), scan) }
 }
 pub(crate) fn f1_init_source_base(s: &mut SiftF1SrcC<'_>) {
     unsafe { pg::base(ptr::from_mut(s).cast()) };

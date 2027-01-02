@@ -229,9 +229,10 @@ pub(crate) fn read_wbuf_page_try(
 pub(crate) fn arena_seg_map_try(
     idx: c_int,
 ) -> Result<Option<NonNull<[u8; ARENA_SEG_PAGES * ARENA_PAGE]>>, sift_host::SiftError> {
-    Ok(NonNull::new(core::ptr::with_exposed_provenance_mut(unsafe {
-        pg::arena_segment(i64::from(idx), (ARENA_SEG_PAGES * ARENA_PAGE) as u64)
-    }? as usize)))
+    Ok(NonNull::new(core::ptr::with_exposed_provenance_mut(pg::arena_segment(
+        i64::from(idx),
+        (ARENA_SEG_PAGES * ARENA_PAGE) as u64,
+    )? as usize)))
 }
 pub(crate) fn arena_seg_unmap(idx: c_int) {
     let name = format!("sift_col_wbuf_arena_4_seg{idx}\0");
