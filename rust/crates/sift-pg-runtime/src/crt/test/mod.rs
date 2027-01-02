@@ -55,13 +55,9 @@ local_test_leaf!(TestArgument, crate::test::agg::run_test_argument, p0: *mut c_v
 local_test_leaf!(TestRelation, crate::test::agg::run_test_relation, n0: u32, n1: u32, b0: bool, p1: *mut c_void, p0: *mut c_void, i0: i64, n2: u32, u0: u64, p2: *mut c_void, p3: *mut c_void, n3: u32, u1: u64);
 local_test_leaf!(TestMaintenance, crate::test::agg::run_test_maintenance, n0: u32, i0: i64, i1: i64, b0: bool, u0: u64, u1: u64, p0: *mut c_void, n1: u32, n2: u32, n3: u32, p1: *mut c_void, b1: bool, i2: i64);
 local_test_leaf!(TestParallel, crate::test::agg::run_test_parallel, n0: u32, p0: *mut c_void, i0: i64, u0: u64, p1: *mut c_void, p2: *mut c_void, b0: bool, n1: u32, n2: u32, n3: u32, b1: bool);
-sift_pg_base::pg_leaf!(TestMemory, sift_test_pg_memory, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, in n1: u32, in p0: *mut c_void, out p1: *mut c_void, out p2: *mut c_void, out p3: *mut c_void, out b0: bool, out u0: u64, out b1: bool, out p4: *mut c_void, in n2: u32, out u1: u64, out u2: u64, out u3: u64, out i0: i64, in i1: i64, in i2: i64, in n3: u32);
-sift_pg_base::pg_leaf!(TestRoot, sift_test_pg_root, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out u0: u64, out u1: u64, out u2: u64, out u3: u64, out n1: u32, out b0: bool, out i0: i64, in i1: i64, in p1: *mut c_void, in p0: *mut c_void, out p2: *mut c_void, in i2: i64, in n2: u32, in n3: u32);
-unsafe extern "C" {
-    pub(crate) fn sift_core_test_guc_var(id: u32) -> *mut c_void;
-    pub(crate) static mut sift_ring_test_start: u32;
-    pub(crate) static mut sift_lease_block0_x_locks: [u64; 4];
-}
+local_test_leaf!(TestMemory, crate::test::core::run_test_memory, n0: u32, n1: u32, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, b0: bool, u0: u64, b1: bool, p4: *mut c_void, n2: u32, u1: u64, u2: u64, u3: u64, i0: i64, i1: i64, i2: i64, n3: u32);
+local_test_leaf!(TestRoot, crate::test::core::run_test_root, n0: u32, u0: u64, u1: u64, u2: u64, u3: u64, n1: u32, b0: bool, i0: i64, i1: i64, p1: *mut c_void, p0: *mut c_void, p2: *mut c_void, i2: i64, n2: u32, n3: u32);
+pub(crate) use crate::test::core::{sift_core_test_guc_var, sift_lease_block0_x_locks, sift_ring_test_start};
 #[inline]
 pub(crate) fn test_guc_set_bool(id: u32, v: bool) {
     // SAFETY: caller passes a boolean test GUC id registered in C.
@@ -366,17 +362,3 @@ pub unsafe extern "C" fn sift_rs_core_test_guc_assign(which: u32, _newval: i32, 
     let id = (!extra.is_null()).then(|| unsafe { core::ptr::read_unaligned(extra.cast::<i32>()) });
     test::gucs::guc_assign_cb(which, id);
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl15C([*const c_void; 6]);
-// SAFETY: `SiftFnTbl15C` holds only immutable static function pointers.
-unsafe impl Sync for SiftFnTbl15C {}
-#[unsafe(no_mangle)]
-pub static sift_fn_tbl_15_mod: SiftFnTbl15C = SiftFnTbl15C([
-    sift_rs_core_test_dispatch as *const c_void,
-    sift_rs_core_test_worker as *const c_void,
-    sift_rs_core_test_am_build as *const c_void,
-    sift_rs_core_test_am_buildempty as *const c_void,
-    sift_rs_core_test_guc_check as *const c_void,
-    sift_rs_core_test_guc_assign as *const c_void,
-]);

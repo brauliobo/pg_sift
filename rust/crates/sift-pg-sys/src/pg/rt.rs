@@ -299,6 +299,11 @@ unsafe extern "C-unwind" {
         types: *mut *mut Oid,
         nulls: *mut *mut bool,
     ) -> c_int;
+    pub fn IncrTupleDescRefCount(tupdesc: TupleDesc);
+    pub fn dsm_create(size: Size, flags: c_int) -> *mut dsm_segment;
+    pub fn tbm_create(maxbytes: i64, dsa: *mut core::ffi::c_void) -> *mut super::TIDBitmap;
+    pub fn SearchSysCacheCopy(cacheId: c_int, key1: Datum, key2: Datum, key3: Datum, key4: Datum) -> HeapTuple;
+    pub fn CatalogCacheFlushCatalog(catId: Oid);
 }
 
 /// # Safety

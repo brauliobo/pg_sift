@@ -442,7 +442,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let mut n = 0u64;
             for i in 0..SIFT_B0_SITES {
                 if site < 0 || site == i as i32 {
-                    n += unsafe { sift_lease_block0_x_locks[i] };
+                    n += sift_lease_block0_x_locks[i].load(core::sync::atomic::Ordering::Relaxed);
                 }
             }
             Ok(Some(n))

@@ -306,7 +306,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         }
         92 => {
             let v = fc_i64(fc, 0)? as u32;
-            unsafe { sift_ring_test_start = v };
+            sift_ring_test_start.store(v, core::sync::atomic::Ordering::Relaxed);
             sift_rs_ring_test_clear();
             Ok(Some(0))
         }

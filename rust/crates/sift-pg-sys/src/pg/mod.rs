@@ -37,6 +37,8 @@ mod rt;
 mod scope;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 mod selftest;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+pub use selftest::sift_rs_test_pg_bindings;
 mod table;
 mod tuple;
 mod varatt;

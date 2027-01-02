@@ -1,6 +1,7 @@
 //! Test-only PostgreSQL SQL entrypoints ported from `postgres/test/`.
 
 pub mod agg;
+pub mod core;
 
 #[cfg(feature = "host-pg")]
 pub fn must_exist(relid: u32) -> Result<u32, sift_host::SiftError> {
