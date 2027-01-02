@@ -75,11 +75,7 @@ unsafe extern "C" fn sift_f2_ambuild(
             .cast()
     }
 }
-unsafe extern "C" fn sift_f2_ambuildempty(index: *mut sift_abi::HostRel) {
-    unsafe { crate::f2::storage::build::core::build::sift_f2_ambuildempty(index) };
-}
 unsafe extern "C" {
-    fn sift_f2_index_choices(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
     static sift_f2_journal_ops: c_void;
 }
 extern "C" fn f2_flush_held() {
@@ -87,7 +83,11 @@ extern "C" fn f2_flush_held() {
     sift_f2_journal_flush();
 }
 unsafe extern "C" fn f2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { if fn_id == SIFT_SQL_CHOICES { sift_f2_index_choices(fcinfo) } else { sift_col_v2_sql(fn_id, &*fcinfo) } }
+    if fn_id == SIFT_SQL_CHOICES {
+        crate::storage::root::leaf::sift_f2_index_choices(fcinfo)
+    } else {
+        unsafe { sift_col_v2_sql(fn_id, &*fcinfo) }
+    }
 }
 pub const fn format_ops(scan: ScanOps) -> CSiftColFormatOps {
     CSiftColFormatOps {
@@ -106,7 +106,7 @@ pub const fn format_ops(scan: ScanOps) -> CSiftColFormatOps {
         alter_check: sift_f2_alter_check as *const _,
         check_build_features: ptr::null(),
         ambuild: sift_f2_ambuild as *const _,
-        ambuildempty: sift_f2_ambuildempty as *const _,
+        ambuildempty: crate::f2::storage::build::core::build::sift_f2_ambuildempty as *const _,
         ambuildphasename: sift_f2_ambuildphasename as *const _,
         aminsert: sift_f2_aminsert as *const _,
         ambulkdelete: sift_f2_ambulkdelete as *const _,

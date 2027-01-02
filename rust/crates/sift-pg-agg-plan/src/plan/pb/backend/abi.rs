@@ -113,15 +113,7 @@ pub(super) struct AggInfo {
     pub aggrefs: *mut sys::List,
     pub transno: i32,
 }
-#[repr(C)]
-pub(super) struct IndexClause {
-    tag: sys::NodeTag,
-    pub rinfo: *mut sys::RestrictInfo,
-    indexquals: *mut sys::List,
-    lossy: bool,
-    pub indexcol: i16,
-    indexcols: *mut sys::List,
-}
+pub(super) use sys::IndexClause;
 #[repr(C)]
 pub(super) struct StatisticExtInfo {
     tag: sys::NodeTag,

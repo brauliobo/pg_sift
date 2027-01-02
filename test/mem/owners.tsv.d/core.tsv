@@ -212,14 +212,6 @@ postgres/plan/path/cte.c	callback	ap_push_exec order_pathlist_c
 postgres/plan/path/cte.c	loop*4	sift_add_path
 postgres/plan/path/cte.c	sql	sift_agg_explain_why sift_agg_refusal_slugs
 postgres/plan/path/window.c	allocate*2 loop	sift_ca_row
-postgres/plan/cost/order.c		f2r_cost_visit f2r_journal_info
-postgres/plan/cost/order.c	allocate	f2r_column_clauses f2r_copy_sample f2r_planner_indexes
-postgres/plan/cost/order.c	allocate*2	f2r_ordered_paths
-postgres/plan/cost/order.c	callback	ord_pathlist
-postgres/plan/cost/order.c	loop	cost_items cost_prefix_sel f2r_array_values f2r_compare_path f2r_parents
-postgres/plan/cost/order.c	loop*2	f2r_cost_inputs
-postgres/plan/cost/order.c	loop*3	f2r_native_order
-postgres/plan/cost/order.c	loop*3	f2r_candidates
 postgres/plan/maint/catalog.c	allocate	sift_ks_needs
 postgres/plan/maint/catalog.c	allocate loop	sift_cm_dep_scan sift_ile_record_types
 postgres/plan/maint/catalog.c	loop	ile_rte_check_conjs

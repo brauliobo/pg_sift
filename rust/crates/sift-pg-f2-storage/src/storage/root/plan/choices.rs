@@ -107,30 +107,26 @@ fn emit_choice(
     let c2 = cost.map(cstr_bytes);
     let c3 = cstr_bytes(why);
     let c4 = off.map(cstr_bytes);
-    unsafe {
-        sift_pg_base::host_result!(sift_f2s3_choices_put_row_try(
-            rsi,
-            qname.as_ptr(),
-            c0.as_ptr().cast(),
-            c1.as_ptr().cast(),
-            c2.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast()),
-            c3.as_ptr().cast(),
-            c4.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast())
-        ))
-    }?;
+    sift_pg_base::host_result!(sift_f2s3_choices_put_row_try(
+        rsi,
+        qname.as_ptr(),
+        c0.as_ptr().cast(),
+        c1.as_ptr().cast(),
+        c2.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast()),
+        c3.as_ptr().cast(),
+        c4.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast())
+    ))?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
-    rel: *mut sift_abi::HostRel,
-    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
-    qname: *const c_char,
+pub fn sift_f2s3_index_choices_rs(
+    rel: &sift_abi::HostRel,
+    rsi: &mut sift_pg_sys::pg::ReturnSetInfo,
+    qname: sift_pg_base::pg::borrow::PgRef<'_, c_char>,
     is_index: bool,
 ) {
-    let rel_ref = unsafe { &*rel };
-    crate::storage::root::root_call(rel_ref, || unsafe {
-        let rsi = &mut *rsi;
-        let qname = crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(qname))?;
-        let (ncols, nblocks, state_flags, ntier, remote_only) = choices_rel_info(&*rel, is_index)?;
+    crate::storage::root::root_call(rel, || unsafe {
+        let qname = crate::storage::root::required_cstr(Some(qname))?;
+        let (ncols, nblocks, state_flags, ntier, remote_only) = choices_rel_info(rel, is_index)?;
         let mut t = Tally::default();
         if is_index {
             t.cols = vec![ColTally::default(); usize::try_from(ncols).unwrap_or(0)];
@@ -138,9 +134,9 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
         let mut gcx = ptr::null_mut();
         sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift choices granule".as_ptr(), &mut gcx))?;
         let tally_res = (|| -> Result<(), SiftError> {
-            let mr = mf_read_range(&*rel, None, None)?;
+            let mr = mf_read_range(rel, None, None)?;
             for ent in mr.iter() {
-                let has_l0 = choices_l0_has(&*rel, &*ptr::from_ref(ent).cast())?;
+                let has_l0 = choices_l0_has(rel, &*ptr::from_ref(ent).cast())?;
                 if has_l0 {
                     t.slab_partitions += 1;
                 }
@@ -293,7 +289,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                 }
                 let mut label_buf = [0u8; 256];
                 sift_pg_base::host_result!(sift_f2s3_choices_col_label_try(
-                    rel,
+                    rel.as_ptr(),
                     c as c_int,
                     label_buf.as_mut_ptr().cast(),
                     label_buf.len()

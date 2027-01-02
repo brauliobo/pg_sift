@@ -2271,6 +2271,13 @@ AT(IndexPath, indexorderbycols, 104)
 AT(IndexPath, indexscandir, 112)
 AT(IndexPath, indextotalcost, 120)
 AT(IndexPath, indexselectivity, 128)
+SIZE(IndexClause, 40)
+AT(IndexClause, type, 0)
+AT(IndexClause, rinfo, 8)
+AT(IndexClause, indexquals, 16)
+AT(IndexClause, lossy, 24)
+AT(IndexClause, indexcol, 26)
+AT(IndexClause, indexcols, 32)
 SIZE(BitmapHeapPath, 88)
 AT(BitmapHeapPath, path, 0)
 AT(BitmapHeapPath, bitmapqual, 80)
@@ -3190,6 +3197,7 @@ VALUE(T_PathTarget, 280)
 VALUE(T_ParamPathInfo, 281)
 VALUE(T_Path, 282)
 VALUE(T_IndexPath, 283)
+VALUE(T_IndexClause, 284)
 VALUE(T_BitmapHeapPath, 285)
 VALUE(T_BitmapAndPath, 286)
 VALUE(T_BitmapOrPath, 287)
@@ -3523,6 +3531,9 @@ VALUE(BTEQUALIMAGE_PROC, 4)
 #endif
 #ifdef BTEqualStrategyNumber
 VALUE(BTEqualStrategyNumber, 3)
+#endif
+#ifdef BTLessStrategyNumber
+VALUE(BTLessStrategyNumber, 1)
 #endif
 #ifdef BTORDER_PROC
 VALUE(BTORDER_PROC, 1)
@@ -3861,6 +3872,9 @@ VALUE(F_UNNEST_ANYARRAY, 2331)
 #endif
 #ifdef F_VARCHAROUT
 VALUE(F_VARCHAROUT, 1047)
+#endif
+#ifdef FirstLowInvalidHeapAttributeNumber
+VALUE(FirstLowInvalidHeapAttributeNumber, -7)
 #endif
 #ifdef FirstNormalObjectId
 VALUE(FirstNormalObjectId, 16384)

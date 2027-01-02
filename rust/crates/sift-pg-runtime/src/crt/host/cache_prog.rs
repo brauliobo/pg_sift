@@ -44,7 +44,7 @@ unsafe extern "C" fn progress_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
 use sift_pg_base::pg::bounds::{phases, resources};
 #[cfg(feature = "testing")]
 fn record_phase_visit(which: usize) {
-    const CRT_PHASE_NAMES: [&[u8]; 30] = [
+    const CRT_PHASE_NAMES: [&[u8]; 32] = [
         b"release_grant.visits",
         b"tracking_slot.visits",
         b"release_container_slot.visits",
@@ -75,6 +75,8 @@ fn record_phase_visit(which: usize) {
         b"progress_rows.visits",
         b"object_access.visits",
         b"take_bytes.visits",
+        b"amcostestimate.visits",
+        b"needs_journal.visits",
     ];
     static MAP: std::sync::OnceLock<[usize; CRT_PHASE_NAMES.len()]> = std::sync::OnceLock::new();
     let map = MAP.get_or_init(|| {
@@ -96,7 +98,7 @@ fn record_phase_visit(which: usize) {
         }
     }
 }
-pub(crate) fn sift_r3_host_phase_visit(which: i32) {
+pub fn sift_r3_host_phase_visit(which: i32) {
     #[cfg(feature = "testing")]
     record_phase_visit(which as usize);
     #[cfg(not(feature = "testing"))]

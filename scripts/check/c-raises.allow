@@ -59,7 +59,6 @@ f2r_begin_memo
 f2r_error_note
 f2r_memo_valid
 f2r_reset_diff
-f2r_scan_close
 f2r_take_tid
 f2r_write_scope_map
 f2t_record_result
@@ -326,9 +325,7 @@ sift_explain_member
 sift_explain_sources
 sift_f1_maint_vac_trunc
 sift_f2_agg_format_init
-sift_f2_index_choices
 sift_f2_invalidator_register
-sift_f2_ord_plan_init
 sift_f2_pg_epq_arm_xact
 sift_f2_pg_maint_step_budget_spent
 sift_f2_pg_pr_init_hook

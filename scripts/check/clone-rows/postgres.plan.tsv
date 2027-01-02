@@ -3,7 +3,6 @@
 6	struct	ApCteAdaptiveCx
 6	struct	CWalSenderSample
 5	struct	KsNeed
-5	struct	PAutoCandInfo
 1	text	Sift Hybrid Aggregate
 1	text	Sift Hybrid Aggregate
 1	text	Sift Join Key Aggregate

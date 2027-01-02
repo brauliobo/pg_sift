@@ -272,8 +272,10 @@ leaf_try!(ContainsVariable, |r| r.result = pg::contain_var_clause(r.node.cast())
 leaf_try!(AggDateInRange, |r| r.flag0 =
     agg!(agg_date_in_range)(PgRef::from_raw(r.arg0.cast()), r.number0 as i32, r.number1 as i32));
 leaf_try!(MakeAndsImplicit, |r| r.arg0 = pg::make_ands_implicit(pg::canonicalize_qual(r.arg0, true)).cast());
-leaf_try!(TupleDescAttr421, |r| r.flag0 =
-    sift_pg_sys::version::att_notnull_visible(r.arg0.cast(), r.arg1.cast(), r.index0 as i16));
+leaf_try!(TupleDescAttr421, |r| {
+    r.flag0 = sift_pg_sys::version::att_notnull_xmin(r.arg0.cast(), r.arg1.cast(), r.index0 as i16)
+        .is_some_and(|(xmin, snap_xmin)| sift_abi::xid::xid_precedes(xmin, snap_xmin));
+});
 leaf_try!(SearchSysCache3, |r| {
     let (mut slot, mut days) = (MaybeUninit::<AttStatsSlot>::uninit(), 0.0f64);
     let tp = pg::SearchSysCache3(

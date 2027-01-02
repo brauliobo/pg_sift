@@ -372,7 +372,7 @@
 #define sift_un_month_column ((SiftVec (*)(SiftUnEmit *em, int i, const SiftVec *src, int n, const uint64 *mask, MemoryContext cx)) sift_vtbl_agg_plan_host_pg[396])
 #define sift_un_pair_buf_flush ((void (*)(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact)) sift_vtbl_agg_plan_host_pg[397])
 #define sift_un_pair_buf_push ((void (*)(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, uint32 k)) sift_vtbl_agg_plan_host_pg[398])
-#define sift_un_setup ((void (*)(SiftUnEmit *em, const SiftUnLayout *layout, SiftAggGroup *group, const struct SiftAggStarRun *star)) sift_vtbl_agg_plan_host_pg[400])
+#define sift_un_setup ((void (*)(SiftUnEmit *em, const SiftUnLayout *layout, SiftAggGroup *group, const struct SiftAggStarRun *star)) sift_vtbl_agg_plan_host_pg[115])
 #define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[6])
 #define sift_vis_snap_xmin ((FullTransactionId (*)(Snapshot snap)) sift_vtbl_f2_storage_host_pg[199])
 #define sift_vm_dirty_overlaps ((bool (*)(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi)) sift_vtbl_f2_storage_host_pg[274])

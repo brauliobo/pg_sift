@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<401> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<400> = sift_pg_base::FnTable([
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
     crate::plan::pb::exports::agg_explain_take as *const (),
@@ -116,7 +116,7 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<401> = sift_pg_base
     crate::plan::group::driver::sift_agg_group_add_rows as *const (),
     crate::plan::rewrites::plan::sift_agg_group_methods as *const (),
     crate::plan::pb::exports::sift_agg_group_spill_cost as *const (),
-    crate::plan::pb::exports::card::sift_agg_in_lists_cost as *const (),
+    crate::plan::unnest::pairs::sift_un_setup as *const (),
     crate::plan::pb::exports::card::sift_agg_index_advice as *const (),
     crate::plan::rewrites::plan::sift_agg_index_owned as *const (),
     crate::plan::expr::lower::sift_agg_input_add_text as *const (),
@@ -401,5 +401,4 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<401> = sift_pg_base
     crate::plan::unnest::pairs_emit::sift_un_pair_buf_flush as *const (),
     crate::plan::unnest::pairs_emit::sift_un_pair_buf_push as *const (),
     crate::plan::unnest::pairs::sift_un_pairs_new as *const (),
-    crate::plan::unnest::pairs::sift_un_setup as *const (),
 ]);

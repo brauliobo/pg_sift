@@ -256,24 +256,85 @@ pub unsafe fn time_to_tz(op: core::ffi::c_int, v: i64) -> (i64, core::ffi::c_int
     }
 }
 
-/// Whether `attnum` of `rel` has a validated NOT NULL constraint visible to `snap`.
-pub unsafe fn att_notnull_visible(rel: pg::Relation, snap: pg::Snapshot, attnum: pg::AttrNumber) -> bool {
-    let precedes = |a: u32, b: u32| if a < 3 || b < 3 { a < b } else { (a.wrapping_sub(b) as i32) < 0 };
+/// Whether PostgreSQL supports RowCompareExpr index quals (PG 18+).
+pub const ROWCOMPARE_INDEX_QUALS: bool = cfg!(not(feature = "pg17"));
+
+/// Relation-info hook function pointer type (`get_relation_info_hook` on PG 17/18, `build_simple_rel_hook` on PG 19).
+#[cfg(not(feature = "pg19"))]
+pub type RelInfoHookFn = pg::get_relation_info_hook_type;
+#[cfg(feature = "pg19")]
+pub type RelInfoHookFn = pg::build_simple_rel_hook_type;
+
+/// Callback trait for installing a relation-info hook across PG 17/18 and PG 19 without `static mut` or `transmute`.
+pub trait RelInfoCallback {
+    fn prev() -> RelInfoHookFn;
+    fn on_rel(root: Option<&pg::PlannerInfo>, rel: Option<&pg::RelOptInfo>);
+}
+
+/// Installs `C` on PostgreSQL's relation-info hook and returns the previous hook.
+pub unsafe fn install_rel_info_hook<C: RelInfoCallback>() -> RelInfoHookFn {
+    #[cfg(not(feature = "pg19"))]
+    {
+        unsafe extern "C-unwind" fn hook<C: RelInfoCallback>(
+            root: *mut pg::PlannerInfo,
+            relid: pg::Oid,
+            inhparent: bool,
+            rel: *mut pg::RelOptInfo,
+        ) {
+            if let Some(f) = C::prev() {
+                unsafe { f(root, relid, inhparent, rel) };
+            }
+            C::on_rel(unsafe { root.as_ref() }, unsafe { rel.as_ref() });
+        }
+        unsafe { core::mem::replace(&mut *(&raw mut pg::get_relation_info_hook), Some(hook::<C>)) }
+    }
+    #[cfg(feature = "pg19")]
+    {
+        unsafe extern "C-unwind" fn hook<C: RelInfoCallback>(
+            root: *mut pg::PlannerInfo,
+            rel: *mut pg::RelOptInfo,
+            rte: *mut pg::RangeTblEntry,
+        ) {
+            if let Some(f) = C::prev() {
+                unsafe { f(root, rel, rte) };
+            }
+            if unsafe { (*rte).rtekind } == pg::RTEKind::RTE_RELATION {
+                C::on_rel(unsafe { root.as_ref() }, unsafe { rel.as_ref() });
+            }
+        }
+        unsafe { core::mem::replace(&mut *(&raw mut pg::build_simple_rel_hook), Some(hook::<C>)) }
+    }
+}
+
+/// Whether `rc` is an equality `RowCompareExpr` across PG 17 (`rctype`) and PG 18+ (`cmptype`).
+pub unsafe fn row_compare_is_eq(rc: *const pg::RowCompareExpr) -> bool {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        (*rc).rctype.0 == pg::BTEqualStrategyNumber as u32
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*rc).cmptype == pg::CompareType::COMPARE_EQ
+    }
+}
+
+/// Returns `(tuple_xmin, snap_xmin)` when `attnum` of `rel` has a validated NOT NULL constraint.
+pub unsafe fn att_notnull_xmin(rel: pg::Relation, snap: pg::Snapshot, attnum: pg::AttrNumber) -> Option<(u32, u32)> {
     unsafe {
         if !(*pg::TupleDescAttr((*rel).rd_att, (attnum - 1) as usize)).attnotnull {
-            return false;
+            return None;
         }
         let hoid = (*(*rel).rd_rel).oid;
         #[cfg(not(feature = "pg17"))]
         {
             let tup = pg::findNotNullConstraintAttnum(hoid, attnum);
             if tup.is_null() {
-                return false;
+                return None;
             }
             let con = &*pg::GETSTRUCT::<pg::FormData_pg_constraint>(tup);
-            let ok = con.convalidated && precedes(pg::HeapTupleHeaderGetXmin((*tup).t_data), (*snap).xmin);
+            let out = con.convalidated.then(|| (pg::HeapTupleHeaderGetXmin((*tup).t_data), (*snap).xmin));
             pg::heap_freetuple(tup);
-            ok
+            out
         }
         #[cfg(feature = "pg17")]
         {
@@ -282,9 +343,9 @@ pub unsafe fn att_notnull_visible(rel: pg::Relation, snap: pg::Snapshot, attnum:
                 pg::ObjectIdGetDatum(hoid),
                 pg::Int16GetDatum(attnum),
             );
-            let ok = precedes(pg::HeapTupleHeaderGetXmin((*tup).t_data), (*snap).xmin);
+            let out = Some((pg::HeapTupleHeaderGetXmin((*tup).t_data), (*snap).xmin));
             pg::ReleaseSysCache(tup);
-            ok
+            out
         }
     }
 }

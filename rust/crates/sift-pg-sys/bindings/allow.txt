@@ -68,6 +68,7 @@ BPCHAROID
 BRIN_AM_OID
 BTEQUALIMAGE_PROC
 BTEqualStrategyNumber
+BTLessStrategyNumber
 BTORDER_PROC
 BTREE_AM_OID
 BUFFER_LOCK_EXCLUSIVE
@@ -394,6 +395,7 @@ FileClose
 FileSet
 FileSetDeleteAll
 FileSetInit
+FirstLowInvalidHeapAttributeNumber
 FirstNormalObjectId
 FirstNormalTransactionId
 FirstOffsetNumber
@@ -527,6 +529,7 @@ IndexBuildCallback
 IndexBuildResult
 IndexBulkDeleteCallback
 IndexBulkDeleteResult
+IndexClause
 IndexFetchTableData
 IndexGetRelation
 IndexInfo
@@ -1358,6 +1361,7 @@ build_attrmap_by_name
 build_expression_pathkey
 build_reloptions
 build_simple_rel
+build_simple_rel_hook
 bytea
 canonicalize_qual
 checkExprHasSubLink
@@ -1397,6 +1401,7 @@ cpu_operator_cost
 cpu_tuple_cost
 create_empty_pathtarget
 create_gather_path
+create_index_path
 create_index_paths
 create_nestloop_path
 create_plan
@@ -1577,6 +1582,7 @@ get_rel_namespace
 get_rel_relam
 get_rel_relispartition
 get_rel_relkind
+get_relation_info_hook
 get_relkind_objtype
 get_relname_relid
 get_sortgroupclause_expr
@@ -1744,6 +1750,7 @@ make_partition_pruneinfo
 make_pathkeys_for_sortclauses
 make_pathtarget_from_tlist
 make_range
+make_restrictinfo
 make_tlist_from_pathtarget
 mark_partial_aggref
 max_parallel_maintenance_workers
@@ -1876,6 +1883,7 @@ relopt_parse_elt
 repalloc
 repalloc_huge
 repeat
+replace_percent_placeholders
 resolve_aggregate_transtype
 restriction_is_securely_promotable
 row_security

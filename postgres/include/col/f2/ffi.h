@@ -1,6 +1,12 @@
 #ifndef SIFT_COL_F2_FFI_H
 #define SIFT_COL_F2_FFI_H
-#include "postgres/callbacks/vtbl.h"
+extern void (*const sift_vtbl_col_host_pg[])(void);
+extern void (*const sift_vtbl_f2_agg_host[])(void);
+extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
+extern void (*const sift_vtbl_f2_storage_host[])(void);
+extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+extern void (*const sift_vtbl_f2_storage_storage_root[])(void);
+extern void (*const sift_vtbl_f2_storage_storage_root_scan[])(void);
 #include "postgres.h"
 #include "utils/rel.h"
 #include <stdbool.h>
@@ -33,20 +39,7 @@
 #include "core/f2/meta.h"
 #include "core/runtime.h"
 extern void sift_f2_connect_build(Relation heap, Relation index);
-typedef struct F2RsNativeOrderColC
-{
-	int16_t		attno;
-	int16_t		indkey;
-	int16_t		indoption;
-	uint16_t	flags;
-	int32_t		cell_kind;
-	uint8_t		col_type;
-	uint8_t		lane;
-	uint8_t		col_kind;
-	uint8_t		sort_flags;
-	bool		path_empty;
-	uint8_t		pad[3];
-} F2RsNativeOrderColC;
+struct SiftStoreScan;
 typedef void (*SiftPlanEmit) (void *, const SiftParPlan *);
 typedef struct SiftPlanStream SiftPlanStream;
 typedef void (*SiftPlanVisit) (void *, SiftPlanStream *, const SiftPartitionEntry *, const SiftPartTailView *, uint64, const SiftPartDesc *);
@@ -96,6 +89,7 @@ extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);
 extern HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w);
 #define sift_f2_decode_view ((ColView (*)(const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows)) sift_vtbl_f2_storage_host_pg[68])
 #define sift_f2_decode_view_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftStrMemo *memo, const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows, ColView *out)) sift_vtbl_f2_storage_host_pg[69])
+struct SiftRowBuf;
 static inline bool
 sift_f2_slab_desc(const SiftPartDesc *d)
 {
@@ -149,6 +143,13 @@ typedef struct SiftPlanScopeMap
 } SiftPlanScopeMap;
 typedef struct SiftPlanPreagg SiftPlanPreagg;
 typedef void (*SiftSparseRecordFn) (void *arg, SiftPendDelRec rec);
+extern void sift_vac_sparse_remaps(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
+								   const SiftCdRemapMap *rm, const uint64 *sparse_tids, int sparse_ntids,
+								   SiftPart **part_p, SiftGranuleDesc **dir_p, const SiftDvMask **masks_p,
+								   SiftSparseRecordFn record, void *arg);
+extern void sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftGranuleDesc *dir,
+									   const SiftDvMask *masks, const SiftCdRemapMap *rm, const uint64 *tids, int ntids,
+									   SiftSparseRecordFn record, void *arg, uint64 *probes_done);
 typedef struct SiftDaymaskHdr
 {
 	uint32		magic;
@@ -491,6 +492,7 @@ typedef struct SiftGranDepsBuf
 #define sift_gran_deps_add_map ((void (*)(SiftGranDepsBuf *buf, int64 map_hash)) sift_vtbl_f2_scope_host_pg[33])
 #define sift_gran_deps_finish ((uint64 (*)(SiftGranDepsBuf *buf, SiftDerivedGranDeps *hdr)) sift_vtbl_f2_scope_host_pg[34])
 struct SiftPart;
+struct SiftDerivedListBuildView;
 struct SiftListLookupSource;
 extern const char *sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules);
 #define sift_deps_sec_validate_spec ((const char *(*)(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec)) sift_vtbl_f2_scope_host_pg[1])

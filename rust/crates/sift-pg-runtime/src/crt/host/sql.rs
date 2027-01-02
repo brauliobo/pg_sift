@@ -93,6 +93,10 @@ pub(crate) fn sift_sql_host_relid_is_derived(relid: u32) -> Result<bool, SiftErr
 pub(crate) fn sift_sql_host_may_inspect(relid: u32) -> Result<bool, SiftError> {
     sql_inspect::may_inspect_inner(relid)
 }
+pub fn api_open_rel(relid: u32, lock: c_int) -> Result<(usize, bool), SiftError> {
+    let r = op_sql::sql_api_open(relid, lock)?;
+    Ok((r.rel.expose_provenance(), r.am == 1))
+}
 pub extern "C" fn sift_api_open(relid: u32, lock: c_int) -> CApiRel {
     unsafe {
         pg_global::result_out(CApiRel::default(), |out| {

@@ -540,16 +540,9 @@
 15	struct	PreparedScan
 7	struct	RootBoundsSpec
 11	struct	RootCacheEnv
-7	struct	RootColumnClauses
 5	struct	RootCopyTarget
-25	struct	RootCostInputs
-10	struct	RootFilterClause
 5	struct	RootLiveTarget
 9	struct	RootMakeRow
-5	struct	RootOpenParent
-6	struct	RootOrderedPaths
-5	struct	RootPlannerIndexes
-7	struct	RootPointClause
 6	struct	RootPrepareTrack
 5	struct	RootRecursiveTrack
 8	struct	RootSealOpen

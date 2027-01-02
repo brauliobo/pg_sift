@@ -10,20 +10,18 @@ use sift_pg_base::abi::engine::CSiftColSample;
 use sift_pg_base::guard::host_out;
 
 pub(super) fn choices_rel_info(rel: &HostRel, is_index: bool) -> Result<(c_int, u32, u32, c_int, c_int), SiftError> {
-    unsafe {
-        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-        let dir = sift_f2_manifest::tierdir::read_tier_dir(
-            &crate::c::CAbiHost,
-            sift_host::RelHandle::from_raw(rel.as_ptr()),
-            &m,
-        )?;
-        let nt = dir.refs.len() as c_int;
-        let only = dir.refs.iter().filter(|r| (r.flags & 1) != 0).count() as c_int;
-        let c = host_out(leaf::RootIndexSize::default(), |output, eb| {
-            leaf::f2r_index_size(rel.as_ptr(), is_index, output, eb)
-        })?;
-        Ok((c.ncols, c.blocks, m.state_flags, nt, only))
-    }
+    let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+    let dir = sift_f2_manifest::tierdir::read_tier_dir(
+        &crate::c::CAbiHost,
+        sift_host::RelHandle::from_raw(rel.as_ptr()),
+        &m,
+    )?;
+    let nt = dir.refs.len() as c_int;
+    let only = dir.refs.iter().filter(|r| (r.flags & 1) != 0).count() as c_int;
+    let c = host_out(leaf::RootIndexSize::default(), |output, eb| {
+        leaf::f2r_index_size(rel.as_ptr(), is_index, output, eb)
+    })?;
+    Ok((c.ncols, c.blocks, m.state_flags, nt, only))
 }
 pub(super) fn choices_l0_has(
     rel: &HostRel,
@@ -129,7 +127,7 @@ pub(super) fn connect_each_parent(heap: &HostRel, index: &HostRel, pass_kind: c_
     }
 }
 pub(super) fn connect_resolve_prelude(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
-    host_out(false, |out, err| unsafe { leaf::f2r_route_parents(heap.as_ptr(), index.as_ptr().cast(), out, err) })
+    host_out(false, |out, err| leaf::f2r_route_parents(heap.as_ptr(), index.as_ptr().cast(), out, err))
 }
 pub(super) fn connect_build_journal(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
@@ -216,20 +214,20 @@ pub(super) fn cost_count_parts<'a>(
 }
 pub(super) use leaf::f2r_pages_fetched;
 pub(super) fn cost_visit() {
-    unsafe { leaf::f2r_cost_visit() };
+    leaf::f2r_cost_visit();
 }
 pub(super) fn cost_native_order_cols(
     index: &HostRel,
     cols_out: &mut [NativeOrderCol; 3],
 ) -> Result<leaf::RootNativeOrder, SiftError> {
-    host_out(leaf::RootNativeOrder::default(), |out, err| unsafe {
+    host_out(leaf::RootNativeOrder::default(), |out, err| {
         leaf::f2r_native_order(index.as_ptr(), cols_out.as_mut_ptr(), out, err)
     })
 }
 pub(super) use leaf::f2r_visit_stored as sift_f2s3_order_visit_stored_try;
 
 pub(super) fn order_scan_open(heap: &HostRel) -> Result<leaf::RootScanOpen, SiftError> {
-    host_out(leaf::RootScanOpen::default(), |out, err| unsafe { leaf::f2r_scan_open(heap.as_ptr(), out, err) })
+    host_out(leaf::RootScanOpen::default(), |out, err| leaf::f2r_scan_open(heap.as_ptr(), out, err))
 }
 pub(super) use leaf::f2r_copy_sample as sift_f2s3_order_collect_try;
 pub(super) unsafe fn order_auto_prelude(
@@ -237,13 +235,13 @@ pub(super) unsafe fn order_auto_prelude(
     index: &HostRel,
     sample: &CSiftColSample,
 ) -> Result<leaf::RootAutoPaths, SiftError> {
-    host_out(leaf::RootAutoPaths::default(), |out, err| unsafe {
+    host_out(leaf::RootAutoPaths::default(), |out, err| {
         leaf::f2r_auto_paths(heap.as_ptr(), index.as_ptr().cast(), sample, out, err)
     })
 }
 pub(super) fn order_cands(heap: &HostRel, index: &HostRel, out: &mut [CAutoCandInfo]) -> Result<c_int, SiftError> {
-    host_out(0, |n, err| unsafe {
-        leaf::f2r_candidates(heap.as_ptr(), index.as_ptr().cast(), out.as_mut_ptr().cast(), out.len() as c_int, n, err)
+    host_out(0, |n, err| {
+        leaf::f2r_candidates(heap.as_ptr(), index.as_ptr().cast(), out.as_mut_ptr(), out.len() as c_int, n, err)
     })
 }
 pub(super) use leaf::f2r_sample_values as sift_f2s3_order_sample_vals_try;

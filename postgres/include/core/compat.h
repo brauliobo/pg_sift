@@ -488,10 +488,8 @@ sift_collation_deterministic(Oid collid)
 #endif
 #if PG_VERSION_NUM >= 180000
 #define ROWCMP_KIND(rc)	((rc)->cmptype)
-#define ROWCMP_EQ	COMPARE_EQ
 #else
 #define ROWCMP_KIND(rc)	((rc)->rctype)
-#define ROWCMP_EQ	ROWCOMPARE_EQ
 #endif
 #if PG_VERSION_NUM >= 180000
 #define SIFT_APPEND_HAS_PART_PRUNE(node)		((node)->part_prune_index >= 0)
@@ -523,7 +521,6 @@ sift_read_stream_next_block(ReadStream *stream)
 	return blk;
 }
 #endif
-#define SIFT_ROWCOMPARE_INDEX_QUALS	(PG_VERSION_NUM >= 180000)
 #if PG_VERSION_NUM >= 180000
 #define sift_construct_float8_array(elems, n)	construct_array_builtin((elems), (n), FLOAT8OID)
 #define sift_deconstruct_float8_array(a, elems, n)	deconstruct_array_builtin((a), FLOAT8OID, (elems), NULL, (n))

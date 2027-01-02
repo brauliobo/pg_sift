@@ -45,7 +45,7 @@ pub extern "C" fn sift_agg_open_cost(
 pub extern "C" fn sift_agg_table_prune(r: PlanRootOpt<'_>, ri: u32, cl: PgListRef<'_, sys::Node>, ld: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::table_prune_rs(r, ri, cl, ld))
 }
-pub extern "C" fn sift_agg_in_lists_cost(ix: PlanIndexOpt<'_>, cl: PgListRef<'_, sys::Node>) -> f64 {
+pub fn sift_agg_in_lists_cost(ix: PlanIndexOpt<'_>, cl: PgListRef<'_, sys::Node>) -> f64 {
     planner_entry(|| crate::plan::pb::price_bytes::export_in_lists_cost(ix, cl))
 }
 pub extern "C" fn sift_agg_scan_price(

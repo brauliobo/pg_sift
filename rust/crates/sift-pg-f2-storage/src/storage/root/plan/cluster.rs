@@ -107,7 +107,11 @@ fn col_clustering_inner(
         Ok(())
     }
 }
-pub extern "C" fn sift_f2s3_col_clustering_sql_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32, width: f64) -> usize {
+pub fn sift_f2s3_col_clustering_sql_rs(
+    fcinfo: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostCallInfo>,
+    relid: u32,
+    width: f64,
+) -> usize {
     let fcinfo = fcinfo.as_ptr();
     crate::storage::root::root_global_call_out(0, || unsafe {
         if !(0.0..=1.0).contains(&width) {

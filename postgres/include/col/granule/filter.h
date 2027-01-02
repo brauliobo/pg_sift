@@ -308,7 +308,7 @@ StaticAssertDecl(sizeof(SiftVersV2Hdr) == 16, "SiftVersV2Hdr must be 16 bytes");
 #define sift_vers_v2_encode ((bool (*)(const SiftRowVer *rows, uint64 nrows, char **out_buf, uint64 *out_len)) sift_vtbl_f2_storage_host_pg[3])
 #define sift_vers_v2_validate_hdr ((const char *(*)(const void *hdr_bytes, uint64 sec_len, uint64 expect_rows, SiftVersV2Hdr *out_hdr)) sift_vtbl_f2_storage_host_pg[114])
 #define sift_vers_v2_validate ((const char *(*)(const void *sec, uint64 len, uint64 expect_rows)) sift_vtbl_f2_storage_host_pg[96])
-#define sift_vers_v2_decode_slice ((bool (*)(const SiftRowVer *palette, uint32 palette_n, uint8 bit_width, const uint8 *packed_bytes, uint32 bit_off, uint32 nrows, SiftRowVer *out)) sift_vtbl_f2_storage_host_pg[310])
+#define sift_vers_v2_decode_slice ((bool (*)(const SiftRowVer *palette, uint32 palette_n, uint8 bit_width, const uint8 *packed_bytes, uint32 bit_off, uint32 nrows, SiftRowVer *out)) sift_vtbl_f2_storage_host_pg[135])
 #define sift_vers_v2_maybe_compact ((bool (*)(bool allow_compact, SiftPartBuf *vers, uint32 *fmt21_flags)) sift_vtbl_f2_storage_host_pg[71])
 struct SiftColIn;
 struct SiftPart;

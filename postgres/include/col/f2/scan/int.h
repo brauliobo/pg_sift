@@ -23,7 +23,6 @@ typedef struct SiftRowBound
 } SiftRowBound;
 #define SIFT_ROW_BOUNDS_MAX	4
 #define sift_f2_native_order_matches ((bool (*)(Relation index)) sift_vtbl_f2_storage_host_pg[98])
-extern void sift_f2_ord_plan_init(void);
 #ifdef SIFT_TESTING
 #define F2_STAT_ADD(field, n)	(sift_f2_scan_stats.field += (n))
 #else

@@ -1029,6 +1029,7 @@ impl NodeTag {
     pub const T_ParamPathInfo: NodeTag = NodeTag(275);
     pub const T_Path: NodeTag = NodeTag(276);
     pub const T_IndexPath: NodeTag = NodeTag(277);
+    pub const T_IndexClause: NodeTag = NodeTag(278);
     pub const T_BitmapHeapPath: NodeTag = NodeTag(279);
     pub const T_BitmapAndPath: NodeTag = NodeTag(280);
     pub const T_BitmapOrPath: NodeTag = NodeTag(281);
@@ -5056,6 +5057,16 @@ pub struct IndexPath {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct IndexClause {
+    pub type_: NodeTag,
+    pub rinfo: *mut RestrictInfo,
+    pub indexquals: *mut List,
+    pub lossy: bool,
+    pub indexcol: AttrNumber,
+    pub indexcols: *mut List,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct BitmapHeapPath {
     pub path: Path,
     pub bitmapqual: *mut Path,
@@ -5853,6 +5864,9 @@ pub type set_join_pathlist_hook_type = ::core::option::Option<
         jointype: JoinType,
         extra: *mut JoinPathExtraData,
     ),
+>;
+pub type get_relation_info_hook_type = ::core::option::Option<
+    unsafe extern "C-unwind" fn(root: *mut PlannerInfo, relationObjectId: Oid, inhparent: bool, rel: *mut RelOptInfo),
 >;
 pub type planner_hook_type = ::core::option::Option<
     unsafe extern "C-unwind" fn(
@@ -7451,6 +7465,12 @@ unsafe extern "C-unwind" {
     pub fn vacuum_xid_failsafe_check(cutoffs: *const VacuumCutoffs) -> bool;
     pub fn vacuum_delay_point();
     pub fn VacuumUpdateCosts();
+    pub fn replace_percent_placeholders(
+        instr: *const ::core::ffi::c_char,
+        param_name: *const ::core::ffi::c_char,
+        letters: *const ::core::ffi::c_char,
+        ...
+    ) -> *mut ::core::ffi::c_char;
     pub static PGLZ_strategy_always: *const PGLZ_Strategy;
     pub fn pglz_compress(
         source: *const ::core::ffi::c_char,
@@ -7764,6 +7784,19 @@ unsafe extern "C-unwind" {
         required_outer: Relids,
         parallel_workers: ::core::ffi::c_int,
     ) -> *mut Path;
+    pub fn create_index_path(
+        root: *mut PlannerInfo,
+        index: *mut IndexOptInfo,
+        indexclauses: *mut List,
+        indexorderbys: *mut List,
+        indexorderbycols: *mut List,
+        pathkeys: *mut List,
+        indexscandir: ScanDirection,
+        indexonly: bool,
+        required_outer: Relids,
+        loop_count: f64,
+        partial_path: bool,
+    ) -> *mut IndexPath;
     pub fn create_unique_path(
         root: *mut PlannerInfo,
         rel: *mut RelOptInfo,
@@ -7848,6 +7881,7 @@ unsafe extern "C-unwind" {
     pub fn make_pathkeys_for_sortclauses(root: *mut PlannerInfo, sortclauses: *mut List, tlist: *mut List)
     -> *mut List;
     pub fn has_useful_pathkeys(root: *mut PlannerInfo, rel: *mut RelOptInfo) -> bool;
+    pub static mut get_relation_info_hook: get_relation_info_hook_type;
     pub fn estimate_rel_size(
         rel: Relation,
         attr_widths: *mut int32,
@@ -7874,6 +7908,18 @@ unsafe extern "C-unwind" {
         setops: *mut SetOperationStmt,
     ) -> *mut PlannerInfo;
     pub fn mark_partial_aggref(agg: *mut Aggref, aggsplit: AggSplit);
+    pub fn make_restrictinfo(
+        root: *mut PlannerInfo,
+        clause: *mut Expr,
+        is_pushed_down: bool,
+        has_clone: bool,
+        is_clone: bool,
+        pseudoconstant: bool,
+        security_level: Index,
+        required_relids: Relids,
+        incompatible_relids: Relids,
+        outer_relids: Relids,
+    ) -> *mut RestrictInfo;
     pub fn restriction_is_securely_promotable(restrictinfo: *mut RestrictInfo, rel: *mut RelOptInfo) -> bool;
     pub fn extract_actual_clauses(restrictinfo_list: *mut List, pseudoconstant: bool) -> *mut List;
     pub fn SS_make_initplan_output_param(
@@ -8479,6 +8525,7 @@ pub const BPCHAROID: Oid = 1042;
 pub const BRIN_AM_OID: Oid = 3580;
 pub const BTEQUALIMAGE_PROC: i32 = 4;
 pub const BTEqualStrategyNumber: i32 = 3;
+pub const BTLessStrategyNumber: i32 = 1;
 pub const BTORDER_PROC: i32 = 1;
 pub const BTREE_AM_OID: Oid = 403;
 pub const BUFFER_LOCK_EXCLUSIVE: i32 = 2;
@@ -8596,6 +8643,7 @@ pub const F_TIMESTAMP_DATE: Oid = 2024;
 pub const F_TSVECTOROUT: Oid = 3611;
 pub const F_UNNEST_ANYARRAY: Oid = 2331;
 pub const F_VARCHAROUT: Oid = 1047;
+pub const FirstLowInvalidHeapAttributeNumber: i32 = -7;
 pub const FirstNormalObjectId: Oid = 16384;
 pub const FirstNormalTransactionId: u32 = 3;
 pub const FirstOffsetNumber: u16 = 1;
@@ -9057,6 +9105,7 @@ layout!(PathTarget, 48, 8, [type_ 0, exprs 8, sortgrouprefs 16, cost 24, width 4
 layout!(ParamPathInfo, 40, 8, [type_ 0, ppi_req_outer 8, ppi_rows 16, ppi_clauses 24, ppi_serials 32]);
 layout!(Path, 72, 8, [type_ 0, pathtype 4, parent 8, pathtarget 16, param_info 24, parallel_aware 32, parallel_safe 33, parallel_workers 36, rows 40, startup_cost 48, total_cost 56, pathkeys 64]);
 layout!(IndexPath, 128, 8, [path 0, indexinfo 72, indexclauses 80, indexorderbys 88, indexorderbycols 96, indexscandir 104, indextotalcost 112, indexselectivity 120]);
+layout!(IndexClause, 40, 8, [type_ 0, rinfo 8, indexquals 16, lossy 24, indexcol 26, indexcols 32]);
 layout!(BitmapHeapPath, 80, 8, [path 0, bitmapqual 72]);
 layout!(BitmapAndPath, 88, 8, [path 0, bitmapquals 72, bitmapselectivity 80]);
 layout!(BitmapOrPath, 88, 8, [path 0, bitmapquals 72, bitmapselectivity 80]);
@@ -9148,7 +9197,7 @@ layout!(RangeType, 8, 4, [vl_len_ 0, rangetypid 4]);
 layout!(RangeBound, 16, 8, [val 0, infinite 8, inclusive 9, lower 10]);
 layout!(EstimationInfo, 4, 4, [flags 0]);
 layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vartype 32, atttype 36, atttypmod 40, isunique 44, acl_ok 45]);
-nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, RawStmt T_RawStmt, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, UniquePath T_UniquePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UpperUniquePath T_UpperUniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, PartitionedRelPruneInfo T_PartitionedRelPruneInfo, PartitionPruneStepOp T_PartitionPruneStepOp, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, ErrorSaveContext T_ErrorSaveContext, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
+nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, RawStmt T_RawStmt, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, IndexClause T_IndexClause, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, UniquePath T_UniquePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UpperUniquePath T_UpperUniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, PartitionedRelPruneInfo T_PartitionedRelPruneInfo, PartitionPruneStepOp T_PartitionPruneStepOp, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, ErrorSaveContext T_ErrorSaveContext, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
 #[macro_export]
 macro_rules! node_tags { ($go:ident) => { $go! {
 Expr: 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 45 | 48 | 52 | 53 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 316;
@@ -9231,6 +9280,7 @@ PathKey: 272;
 PathTarget: 274;
 ParamPathInfo: 275;
 IndexPath: 277;
+IndexClause: 278;
 BitmapHeapPath: 279;
 BitmapAndPath: 280;
 BitmapOrPath: 281;
@@ -9399,6 +9449,7 @@ PathTarget { list exprs = exprs; value(*mut $crate::pg::Index) sortgrouprefs = s
 ParamPathInfo { set ppi_req_outer = ppi_req_outer; value($crate::pg::Cardinality) ppi_rows = ppi_rows; list ppi_clauses = ppi_clauses; set ppi_serials = ppi_serials; }
 Path { value($crate::pg::NodeTag) pathtype = pathtype; node(RelOptInfo) parent = parent; node(PathTarget) pathtarget = pathtarget; node(ParamPathInfo) param_info = param_info; value(bool) parallel_aware = parallel_aware; value(bool) parallel_safe = parallel_safe; value(::core::ffi::c_int) parallel_workers = parallel_workers; value($crate::pg::Cardinality) rows = rows; value($crate::pg::Cost) startup_cost = startup_cost; value($crate::pg::Cost) total_cost = total_cost; list pathkeys = pathkeys; }
 IndexPath { base(Path) path = path; node(IndexOptInfo) indexinfo = indexinfo; list indexclauses = indexclauses; list indexorderbys = indexorderbys; list indexorderbycols = indexorderbycols; value($crate::pg::ScanDirection) indexscandir = indexscandir; value($crate::pg::Cost) indextotalcost = indextotalcost; value($crate::pg::Selectivity) indexselectivity = indexselectivity; }
+IndexClause { node(RestrictInfo) rinfo = rinfo; list indexquals = indexquals; value(bool) lossy = lossy; value($crate::pg::AttrNumber) indexcol = indexcol; ints indexcols = indexcols; }
 BitmapHeapPath { base(Path) path = path; node(Path) bitmapqual = bitmapqual; }
 BitmapAndPath { base(Path) path = path; list bitmapquals = bitmapquals; value($crate::pg::Selectivity) bitmapselectivity = bitmapselectivity; }
 BitmapOrPath { base(Path) path = path; list bitmapquals = bitmapquals; value($crate::pg::Selectivity) bitmapselectivity = bitmapselectivity; }

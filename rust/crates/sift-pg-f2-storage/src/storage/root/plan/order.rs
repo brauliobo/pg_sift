@@ -11,12 +11,12 @@ const F2_AUTO_MIN_SAMPLE: u32 = 64;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_AUTO_PENDING;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub(super) struct CAutoCandInfo {
-    hatt: i16,
-    is_time: bool,
-    is_fk: bool,
-    is_unique: bool,
-    name: [u8; 68],
+pub(in crate::storage::root) struct CAutoCandInfo {
+    pub(in crate::storage::root) hatt: i16,
+    pub(in crate::storage::root) is_time: bool,
+    pub(in crate::storage::root) is_fk: bool,
+    pub(in crate::storage::root) is_unique: bool,
+    pub(in crate::storage::root) name: [u8; 68],
 }
 impl Default for CAutoCandInfo {
     fn default() -> Self {
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_col_sample_visit(
     });
 }
 pub fn sift_col_sample_collect(heap: &HostRel, sample: &mut CSiftColSample, budget: usize) {
-    crate::storage::root::root_call(heap, || unsafe {
+    crate::storage::root::root_call(heap, || {
         sift_pg_base::host_result!(sift_f2s3_order_collect_try(heap.as_ptr(), sample, budget))
     });
 }

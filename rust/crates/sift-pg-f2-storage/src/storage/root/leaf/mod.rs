@@ -1,12 +1,19 @@
-use super::plan::order::SampleVisitFn;
-use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc};
 use crate::f2::storage::l0::ops::CL0Bounds;
 use core::ffi::{c_char, c_void};
-use sift_abi::{
-    HostCallInfo, HostMemCtx, HostPlannerInfo, HostRel, HostSlot, HostSnap, PgExecutorState, SiftErrBuf, SiftStatus,
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSlot, HostSnap, PgExecutorState, SiftErrBuf, SiftStatus};
+mod order_pg;
+pub use order_pg::install_f2_ord_plan;
+pub(crate) use order_pg::sift_f2_index_choices;
+pub(super) use order_pg::{
+    f2r_add_path, f2r_array_values, f2r_auto_paths, f2r_candidates, f2r_card_range, f2r_close_parent,
+    f2r_column_clauses, f2r_column_name, f2r_compare_path, f2r_compare_shape, f2r_compare_types, f2r_copy_sample,
+    f2r_correlation, f2r_cost_inputs, f2r_cost_visit, f2r_emit_choice, f2r_emit_cluster, f2r_filter_clause,
+    f2r_in_lists_cost, f2r_index_size, f2r_journal_info, f2r_lock_parent, f2r_native_order, f2r_num_groups,
+    f2r_open_parent, f2r_ordered_paths, f2r_pages_fetched, f2r_parent_index, f2r_parents, f2r_pin_part,
+    f2r_planner_indexes, f2r_point_clause, f2r_route_parents, f2r_sample_values, f2r_scalar_int, f2r_scan_close,
+    f2r_scan_open, f2r_scan_range, f2r_set_key_order, f2r_swap_origin, f2r_unhold, f2r_visit_stored,
+    f2r_withhold_order,
 };
-use sift_f2_wire::cost_est::NativeOrderCol;
-use sift_pg_base::abi::engine::CSiftColSample;
 mod outputs;
 pub(super) use outputs::*;
 unsafe extern "C" {
@@ -72,12 +79,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn f2r_def_info(def: *const c_void, info: *mut sift_abi::PgIndexInfo);
     pub(super) fn f2r_schema_def_info(schema: *const sift_abi::handles::SiftColSchema, col: i32, info: *mut sift_abi::PgIndexInfo);
     pub(super) fn f2r_rel_sizes(out: *mut RootRelSizes);
-    pub(super) fn f2r_unhold(pin: *mut CSiftF2PartPin);
-    pub(super) fn f2r_close_parent(rel: *mut HostRel, idx: *mut sift_abi::HostRel, unlock: bool);
-    pub(super) fn f2r_scan_close(snap: *mut HostSnap, slot: *mut HostSlot);
-    pub(super) fn f2r_compare_shape(ip: *mut sift_pg_sys::pg::IndexPath, ri: *mut sift_pg_sys::pg::RestrictInfo, out: *mut RootCompareShape);
-    pub(super) fn f2r_pages_fetched(root: *mut sift_abi::HostPlannerInfo, path: *mut sift_pg_sys::pg::IndexPath, pages: f64, index_pages: f64) -> f64;
-    pub(super) fn f2r_cost_visit();
     pub(super) fn f2r_take_tid(rel: *mut HostRel, tid: *const c_void, out: *mut RootTakeTid);
     pub(super) fn f2r_begin_memo(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut RootBeginMemo);
     pub(super) fn f2r_memo_valid(generation: u64) -> bool;
@@ -116,43 +117,6 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_bounds_spec(rel: *mut HostRel, out: *mut RootBoundsSpec);
     pub(super) fn f2r_time_value(rel: *mut HostRel, heap: *mut HostRel, tup: *mut sift_pg_sys::pg::HeapTupleData, values: *const usize, isnull: *const bool, val: *mut u8, col: i32, from_tuple: bool, out: *mut RootTimeValue);
     pub(super) fn f2r_stage_row(rel: *mut HostRel, f: *const c_void, tid: *const c_void, out: *mut RootStageRow);
-    pub(super) fn f2r_index_size(rel: *mut HostRel, is_index: bool, out: *mut RootIndexSize);
-    pub(super) fn f2r_column_name(rel: *mut HostRel, col: i32, buf: *mut c_char, capacity: usize);
-    pub(super) fn f2r_emit_choice(rsi: *mut sift_pg_sys::pg::ReturnSetInfo, qname: *const c_char, choice: *const c_char, value: *const c_char, cost: *const c_char, why: *const c_char, off: *const c_char);
-    pub(super) fn f2r_scalar_int(rel: *mut HostRel, col: i32, out: *mut bool);
-    pub(super) fn f2r_pin_part(rel: *mut HostRel, desc: *const CSiftPartDesc, part_id: u32, out: *mut *mut CSiftF2PartPin);
-    pub(super) fn f2r_emit_cluster(rsi: *mut sift_pg_sys::pg::ReturnSetInfo, idx: *mut sift_abi::HostRel, col: i32, units: i64, zones: *mut c_void, n: i64, nbad: i64, width: f64, scored: bool);
-    pub(super) fn f2r_parents(rel: *mut HostRel, idx: *mut sift_abi::HostRel, tables: *mut u32, indexes: *mut u32, atts: *mut i16, out: *mut i32);
-    pub(super) fn f2r_open_parent(table_oid: u32, index_oid: u32, out: *mut RootOpenParent);
-    pub(super) fn f2r_lock_parent(rel: *mut HostRel, brief: bool, out: *mut bool);
-    pub(super) fn f2r_parent_index(rel: *mut HostRel, oid: u32, att: i16, enable_tracking: bool, out: *mut *mut sift_abi::HostRel);
-    pub(super) fn f2r_route_parents(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut bool);
-    pub(super) fn f2r_journal_info(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut RootJournalInfo);
-    pub(super) fn f2r_swap_origin(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut u32);
-    pub(super) fn f2r_native_order(rel: *mut HostRel, cols: *mut NativeOrderCol, out: *mut RootNativeOrder);
-    pub(super) fn f2r_visit_stored(rel: *mut HostRel, s: *const CSiftColSample, visit: SampleVisitFn, arg: *mut c_void);
-    pub(super) fn f2r_scan_range(rel: *mut HostRel, snap: *mut HostSnap, slot: *mut HostSlot, start: u32, len: u32, range: i32, limit: i32, seen: i32, visit: SampleVisitFn, arg: *mut c_void, out: *mut i32);
-    pub(super) fn f2r_scan_open(rel: *mut HostRel, out: *mut RootScanOpen);
-    pub(super) fn f2r_copy_sample(rel: *mut HostRel, s: *mut CSiftColSample, budget: usize);
-    pub(super) fn f2r_auto_paths(rel: *mut HostRel, idx: *mut sift_abi::HostRel, sample: *const CSiftColSample, out: *mut RootAutoPaths);
-    pub(super) fn f2r_candidates(rel: *mut HostRel, idx: *mut sift_abi::HostRel, candidates: *mut c_void, capacity: i32, out: *mut i32);
-    pub(super) fn f2r_sample_values(rel: *mut HostRel, s: *const CSiftColSample, hatts: *const i16, nc: i32, rows: u32, vals: *mut i64, nulls: *mut bool);
-    pub(super) fn f2r_set_key_order(rel: *mut HostRel, idx: *mut sift_abi::HostRel, entity: i16, time_att: i16);
-    pub(super) fn f2r_planner_indexes(root: *mut HostPlannerInfo, r: *mut c_void, out: *mut RootPlannerIndexes);
-    pub(super) fn f2r_withhold_order(ii: *mut c_void);
-    pub(super) fn f2r_ordered_paths(r: *mut c_void, out: *mut RootOrderedPaths);
-    pub(super) fn f2r_compare_types(root: *mut sift_abi::HostPlannerInfo, r: *mut c_void, ip: *mut c_void, ri: *mut c_void, i: i32, out: *mut RootCompareTypes);
-    pub(super) fn f2r_compare_path(root: *mut HostPlannerInfo, ip: *mut c_void, ri: *mut c_void, count: i32, out: *mut *mut c_void);
-    pub(super) fn f2r_add_path(r: *mut c_void, path: *mut sift_abi::PgNode);
-    pub(super) fn f2r_cost_inputs(root: *mut HostPlannerInfo, path: *mut sift_abi::PgNode, out: *mut RootCostInputs);
-    pub(super) fn f2r_correlation(root: *mut sift_abi::HostPlannerInfo, path: *mut sift_abi::PgNode, out: *mut f64);
-    pub(super) fn f2r_column_clauses(root: *mut sift_abi::HostPlannerInfo, path: *mut sift_abi::PgNode, col: i32, out: *mut RootColumnClauses);
-    pub(super) fn f2r_filter_clause(root: *mut sift_abi::HostPlannerInfo, ri: *mut c_void, fam: u32, out: *mut RootFilterClause);
-    pub(super) fn f2r_in_lists_cost(path: *mut sift_abi::PgNode, items: *const *mut c_void, count: i32, out: *mut f64);
-    pub(super) fn f2r_num_groups(root: *mut sift_abi::HostPlannerInfo, path: *mut sift_abi::PgNode, items: *const *mut c_void, count: i32, out: *mut f64);
-    pub(super) fn f2r_card_range(path: *mut sift_abi::PgNode, irel: *mut sift_abi::HostRel, out: *mut RootCardRange);
-    pub(super) fn f2r_array_values(constant: *mut sift_abi::PgNode, values: *mut i64, capacity: i32, out: *mut RootArrayValues);
-    pub(super) fn f2r_point_clause(path: *mut sift_abi::PgNode, pos: i32, out: *mut RootPointClause);
     pub(super) fn f2r_note_tid(rel: *mut HostRel, tid: *const c_void, out: *mut RootNoteTid);
     pub(super) fn f2r_trigger(fcinfo: *mut HostCallInfo, out: *mut RootTrigger);
     pub(super) fn f2r_track_target(cx: *mut sift_abi::HostMemCtx, idx: *mut sift_abi::HostRel, heap: *mut HostRel, ia: *mut i16, ha: *mut i16, out: *mut RootTrackTarget);

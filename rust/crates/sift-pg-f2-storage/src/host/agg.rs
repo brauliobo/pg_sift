@@ -305,4 +305,43 @@ pub struct AggHost {
     pub sift_agg_cells_pgexpr_ok: sift_pg_base::host_type!(c_safe, (Option<PgRef<'_, sift_abi::PgNode>>), bool),
     pub agg_coll_det: sift_pg_base::host_type!(rs_safe, (u32), Result<bool, sift_host::SiftError>),
     pub agg_date_in_range: sift_pg_base::host_type!(c_safe, (Option<PgRef<'_, sift_pg_sys::pg::Node>>, i32, i32), bool),
+    pub sift_agg_in_lists_cost: sift_pg_base::host_type!(
+        rs_safe,
+        (Option<PgRef<'_, sift_abi::HostIndexOptInfo>>, sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>),
+        f64
+    ),
+    pub sift_agg_const_array_len: sift_pg_base::host_type!(c_safe, (Option<PgRef<'_, sift_pg_sys::pg::Node>>), u32),
+    pub sift_agg_rel_card_view:
+        sift_pg_base::host_type!(c_safe, (u32, bool), *const sift_abi::handles::SiftCardStatsView),
+    pub sift_col_leaf_clustering: sift_pg_base::host_type!(
+        c_unsafe,
+        (*mut sift_col_am::cluster::SiftClusterZone, i64, i64, f64, *mut sift_pg_col::host::types::SiftLeafClust),
+        ()
+    ),
+    pub sift_col_emit_clustering_row: sift_pg_base::host_type!(
+        c_safe,
+        (
+            Option<&mut sift_pg_sys::pg::ReturnSetInfo>,
+            Option<&sift_abi::HostRel>,
+            c_int,
+            Option<&sift_pg_base::abi::sift_types::SiftColDef>,
+            i64,
+            Option<&sift_pg_col::host::types::SiftLeafClust>,
+            bool
+        ),
+        ()
+    ),
+    pub sift_conn_specs:
+        sift_pg_base::host_type!(c_safe, (Option<&sift_abi::HostRel>), *mut sift_pg_col::host::types::SiftConnSpecsC),
+    pub sift_conn_specs_free: sift_pg_base::host_type!(c_unsafe, (*mut sift_pg_col::host::types::SiftConnSpecsC), ()),
+    pub sift_conn_auto: sift_pg_base::host_type!(c_safe, (Option<&sift_abi::HostRel>, Option<&sift_abi::HostRel>), ()),
+    pub sift_col_auto_paths: sift_pg_base::host_type!(
+        c_unsafe,
+        (*mut sift_abi::HostRel, *mut sift_abi::HostRel, *const sift_abi::handles::SiftColSample),
+        ()
+    ),
+    pub phase_visit: sift_pg_base::host_type!(rs_safe, (c_int), ()),
+    pub api_open_rel: sift_pg_base::host_type!(rs_safe, (u32, c_int), Result<(usize, bool), sift_host::SiftError>),
+    pub sift_api_check_desc:
+        sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::PgTupleDesc, *const u32, c_int, c_int), ()),
 }

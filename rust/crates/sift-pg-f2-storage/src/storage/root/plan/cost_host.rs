@@ -34,8 +34,8 @@ fn read_filter_clause(
     ri: PgRef<'_, RestrictInfo>,
     fam: u32,
 ) -> Result<leaf::RootFilterClause, SiftError> {
-    sift_pg_base::guard::host_out(leaf::RootFilterClause::default(), |out, err| unsafe {
-        leaf::f2r_filter_clause(root.as_ptr(), ri.as_ptr().cast(), fam, out, err)
+    sift_pg_base::guard::host_out(leaf::RootFilterClause::default(), |out, err| {
+        leaf::f2r_filter_clause(root.as_ptr(), ri.as_ptr(), fam, out, err)
     })
 }
 fn enough_groups(
@@ -44,24 +44,28 @@ fn enough_groups(
     exprs: &[PgRef<'_, sift_abi::PgNode>],
     rows: f64,
 ) -> Result<bool, SiftError> {
-    let estimate = sift_pg_base::guard::host_out(0.0, |out, err| unsafe {
+    let estimate = sift_pg_base::guard::host_out(0.0, |out, err| {
         leaf::f2r_num_groups(root.as_ptr(), path.as_ptr().cast(), exprs.as_ptr().cast(), exprs.len() as i32, out, err)
     })?;
     let sample = SIFT_POINT_SAMPLE as f64;
     Ok(card_ndv(estimate, rows, sample) >= sample / 4.0)
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2s3_ord_withhold_rs(root: &sift_abi::HostPlannerInfo, rel: &HostRel) {
+pub(in crate::storage::root) fn sift_f2s3_ord_withhold_rs(
+    root: Option<PgRef<'_, sift_abi::HostPlannerInfo>>,
+    rel: Option<PgRef<'_, HostRel>>,
+) {
+    use sift_pg_base::pg::borrow::PgRefOpt as _;
+    let (root, rel) = (root.as_ptr(), rel.as_ptr());
     unsafe {
         pg_global::result(|| {
             let mut bc = leaf::RootPlannerIndexes::default();
-            host_result!(leaf::f2r_planner_indexes(root.as_ptr(), rel.as_ptr().cast(), &mut bc))?;
+            host_result!(leaf::f2r_planner_indexes(root, rel.cast(), &mut bc))?;
             crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(bc.glob);
             let n = bc.count as usize;
             let list_ptr: *mut *mut c_void = bc.indexes.cast();
             let mut res = Ok(());
             for i in 0..n {
-                if let Err(e) = host_result!(leaf::f2r_withhold_order(*list_ptr.add(i))) {
+                if let Err(e) = host_result!(leaf::f2r_withhold_order((*list_ptr.add(i)).cast())) {
                     res = Err(e);
                     break;
                 }
@@ -74,10 +78,12 @@ pub extern "C" fn sift_f2s3_ord_withhold_rs(root: &sift_abi::HostPlannerInfo, re
         });
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2s3_ord_pathlist_rs(root: &sift_abi::HostPlannerInfo, rel: &HostRel) {
-    let root = root.as_ptr();
-    let rel = rel.as_ptr();
+pub(in crate::storage::root) fn sift_f2s3_ord_pathlist_rs(
+    root: Option<PgRef<'_, sift_abi::HostPlannerInfo>>,
+    rel: Option<PgRef<'_, HostRel>>,
+) {
+    use sift_pg_base::pg::borrow::PgRefOpt as _;
+    let (root, rel) = (root.as_ptr(), rel.as_ptr());
     unsafe {
         pg_global::result(|| {
             let mut c = leaf::RootOrderedPaths::default();
@@ -106,7 +112,7 @@ pub extern "C" fn sift_f2s3_ord_pathlist_rs(root: &sift_abi::HostPlannerInfo, re
                             host_result!(leaf::f2r_compare_types(
                                 root.cast(),
                                 rel.cast(),
-                                p,
+                                p.cast(),
                                 ri.cast(),
                                 comp,
                                 &mut cc,
@@ -126,9 +132,9 @@ pub extern "C" fn sift_f2s3_ord_pathlist_rs(root: &sift_abi::HostPlannerInfo, re
                     }
                     if !picked.is_null() {
                         let mut ac = core::ptr::null_mut();
-                        host_result!(leaf::f2r_compare_path(root, p, picked, picked_n, &mut ac))?;
+                        host_result!(leaf::f2r_compare_path(root, p.cast(), picked.cast(), picked_n, &mut ac))?;
                         if !ac.is_null() {
-                            added.push(ac);
+                            added.push(ac.cast());
                         }
                     }
                 }
