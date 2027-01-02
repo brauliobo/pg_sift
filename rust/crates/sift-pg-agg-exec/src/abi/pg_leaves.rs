@@ -234,22 +234,22 @@ pub fn pwt_type(
 ) -> Result<[u64; 8], SiftError> {
     let info = info.map_or(ptr::null_mut(), |f| f as *mut pg::pg::FmgrInfo);
     let ctx = ctx.map_or(ptr::null_mut(), |c| c.as_ptr());
-    read_fields(|out| unsafe { sift_pwt_type(oid, flags, info, ctx, equality, out.as_mut_ptr()) })
+    read_fields(|out| sift_pwt_type(oid, flags, info, ctx, equality, out.as_mut_ptr()))
 }
 #[inline]
 pub fn pwt_unpack(value: u64) -> Result<[u64; 8], SiftError> {
-    read_fields(|out| unsafe { sift_pwt_unpack(value, out.as_mut_ptr()) })
+    read_fields(|out| sift_pwt_unpack(value, out.as_mut_ptr()))
 }
 #[inline]
 pub fn pwt_statistic(relid: u32, att: c_int) -> Result<[u64; 8], SiftError> {
-    read_fields(|out| unsafe { sift_pwt_statistic(relid, att, out.as_mut_ptr()) })
+    read_fields(|out| sift_pwt_statistic(relid, att, out.as_mut_ptr()))
 }
 #[inline]
 pub fn pwt_key_read(keys: &[pg::pg::IndexRuntimeKeyInfo], idx: usize) -> Result<[u64; 8], SiftError> {
     if idx >= keys.len() {
         return Err(SiftError::invariant("runtime key index out of bounds"));
     }
-    read_fields(|out| unsafe { sift_pwt_key_read(keys.as_ptr().cast_mut(), idx as c_int, out.as_mut_ptr()) })
+    read_fields(|out| sift_pwt_key_read(keys.as_ptr().cast_mut(), idx as c_int, out.as_mut_ptr()))
 }
 #[inline]
 pub fn plan_param(params: Option<&pg::pg::ParamListInfoData>, id: c_int) -> Result<[u64; 8], SiftError> {
@@ -299,23 +299,21 @@ pub fn plan_sort_cost(
 #[inline]
 pub fn elog_str(level: i32, msg: &str) -> Result<(), SiftError> {
     let c = std::ffi::CString::new(msg).unwrap_or_default();
-    unsafe { c_try(|| sift_pwt_log(level as c_int, c.as_ptr())) }
+    c_try(|| sift_pwt_log(level as c_int, c.as_ptr()))
 }
 #[inline]
 pub fn ereport_err(ec_kind: u64, msg: &str, detail: Option<&str>, hint: Option<&str>) -> SiftError {
     let cm = std::ffi::CString::new(msg).unwrap_or_default();
     let cd = detail.and_then(|s| std::ffi::CString::new(s).ok());
     let ch = hint.and_then(|s| std::ffi::CString::new(s).ok());
-    match unsafe {
-        c_try(|| {
-            sift_pwt_error(
-                ec_kind as c_int,
-                cm.as_ptr(),
-                cd.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
-                ch.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
-            )
-        })
-    } {
+    match c_try(|| {
+        sift_pwt_error(
+            ec_kind as c_int,
+            cm.as_ptr(),
+            cd.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+            ch.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+        )
+    }) {
         Err(e) => e,
         Ok(()) => SiftError::invariant(msg.to_owned()),
     }
@@ -326,7 +324,7 @@ pub fn invariant_check(cond: bool, msg: &str) -> Result<(), SiftError> {
         return Ok(());
     }
     let cm = std::ffi::CString::new(msg).unwrap_or_default();
-    unsafe { c_try(|| sift_pwt_invariant(cm.as_ptr()))? };
+    c_try(|| sift_pwt_invariant(cm.as_ptr()))?;
     Err(SiftError::invariant(msg.to_owned()))
 }
 pub use sift_pg_base::pg::ast::{list_iter_int, list_iter_oid, list_iter_ptr};

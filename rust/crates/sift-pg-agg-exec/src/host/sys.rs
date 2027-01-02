@@ -45,4 +45,5 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn zone_offset_at(z: Option<&crate::shared::sys::root_zoneoff::ZoneOff>, t: i64) -> i64;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn dsm_try(name: &core::ffi::CStr, size: usize, init: sift_pg_base::pg::shmem::SiftDsmInitFn) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_dsm_why() -> *const core::ffi::c_char;
+    #[cfg(feature = "host-pg")] [] safe fn sift_pwt_progress_enter(rel: Option<&sift_abi::HostRel>, limit: u64);
 }

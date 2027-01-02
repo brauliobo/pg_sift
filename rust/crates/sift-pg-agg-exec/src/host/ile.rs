@@ -32,6 +32,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_has_exec_param(n: *const sift_abi::PgNode) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_has_param(n: *const sift_abi::PgNode) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_may_raise(n: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::Node>>) -> bool;
+    #[cfg(feature = "host-pg")] [extern "C" ] safe fn agg_node_null_on_null(n: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::Node>>) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_quiet(n: *mut sift_abi::PgNode) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_planned_expr_may_raise(root: *mut sift_abi::HostPlannerInfo, n: *mut sift_abi::PgNode) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_var_nonnull(root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>, rel: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>>, v: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::Var>>) -> Result<bool, sift_host::SiftError>;

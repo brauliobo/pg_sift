@@ -58,4 +58,12 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     sift_text_qual_holds: crate::agg::plan::pb::misc::sift_text_qual_holds,
     #[cfg(feature = "host-pg")]
     sift_agg_fetch_cost: crate::agg::plan::pb::read::sift_agg_fetch_cost,
+    #[cfg(feature = "host-pg")]
+    sift_agg_join_path_info: |cp, jt, rl| unsafe {
+        sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_path_info(
+            sift_pg_base::pg::borrow::PgRef::from_raw(cp.cast()),
+            jt.as_mut(),
+            rl.as_mut(),
+        )
+    },
 };

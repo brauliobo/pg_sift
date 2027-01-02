@@ -38,4 +38,5 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_win_rolling_frame(wc: Option<PgRef<'_, sift_pg_base::sys::pg::WindowClause>>, o: Option<PgRef<'_, sift_abi::PgNode>>) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_text_qual_holds(q: &sift_abi::handles::SiftTextQual, bytes: &[u8]) -> bool;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_agg_fetch_cost(is_table: bool) -> f64;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_join_path_info(cp: *const core::ffi::c_void, jt: *mut core::ffi::c_int, rl: *mut *mut core::ffi::c_void) -> bool;
 }

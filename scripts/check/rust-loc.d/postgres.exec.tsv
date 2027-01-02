@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 6368
+=======
+6339
+>>>>>>> 3d62cd8972b (postgres: exec/agg: port and delete topn.c into Rust)
 +1	revert of 319dd1d563, crash in HAVING with a sub-select
 +2	use local SiftI128 instead of writing 16 bytes into 8-byte u_0
 +4	guard unnest heap qual when fetch returns false

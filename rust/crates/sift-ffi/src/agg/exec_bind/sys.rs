@@ -94,4 +94,6 @@ pub const SYS: SysHooks = SysHooks {
     dsm_try: crate::sys::csys::dsmreg_entry::dsm_try,
     #[cfg(feature = "host-pg")]
     sift_dsm_why: crate::sys::csys::shm_dsmreg::sift_dsm_why,
+    #[cfg(feature = "host-pg")]
+    sift_pwt_progress_enter: crate::sys::crt::progress_ops::sift_pwt_progress_enter,
 };

@@ -76,7 +76,7 @@ fn spec_hatt(sp: &CSiftAggSpec, attno: i32) -> Result<i16, SiftError> {
         if sp.is_table {
             return Ok(attno as i16);
         }
-        Ok(unsafe { c_try(|| sift_pwt_index_att(sp.relid, attno))? } as i16)
+        Ok(c_try(|| sift_pwt_index_att(sp.relid, attno))? as i16)
     }
 }
 fn is_key_col(sp: &CSiftAggSpec, ha: i16) -> Result<bool, SiftError> {

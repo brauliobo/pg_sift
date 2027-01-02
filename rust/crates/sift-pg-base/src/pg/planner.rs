@@ -471,3 +471,62 @@ pub fn sampled_entries(
         })?)
     }
 }
+
+/// Cross-version `sift_index_nulls_not_distinct` (`IndexOptInfo::nullsnotdistinct` on PG 18+, false on PG 17).
+#[inline]
+pub const fn index_nulls_not_distinct(ix: &sift_pg_sys::pg::IndexOptInfo) -> bool {
+    #[cfg(not(feature = "pg17"))]
+    {
+        ix.nullsnotdistinct
+    }
+    #[cfg(feature = "pg17")]
+    {
+        let _ = ix;
+        false
+    }
+}
+
+/// Cross-version `sift_strip_disable_cost` (no-op on PG 18+, strips `disable_cost` multiples on PG 17).
+#[inline]
+pub fn strip_disable_cost(cost: f64) -> f64 {
+    #[cfg(not(feature = "pg17"))]
+    {
+        cost
+    }
+    #[cfg(feature = "pg17")]
+    {
+        let dc = unsafe { sift_pg_sys::pg::disable_cost };
+        if cost >= dc { cost - (cost / dc).floor() * dc } else { cost }
+    }
+}
+
+/// Maps `JoinType` to the compact two-level join code (0..=7), handling PG 18+ `JOIN_RIGHT_SEMI`.
+#[inline]
+pub fn join_type_code(jt: sift_pg_sys::pg::JoinType) -> u64 {
+    use sift_pg_sys::pg::JoinType;
+    #[cfg(not(feature = "pg17"))]
+    const JOIN_RIGHT_SEMI: JoinType = JoinType(6);
+    #[cfg(not(feature = "pg17"))]
+    const JOIN_RIGHT_ANTI: JoinType = JoinType(7);
+    #[cfg(feature = "pg17")]
+    const JOIN_RIGHT_ANTI: JoinType = JoinType(6);
+    #[cfg(not(feature = "pg17"))]
+    if jt == JOIN_RIGHT_SEMI {
+        return 4;
+    }
+    if jt == JoinType::JOIN_INNER {
+        0
+    } else if jt == JoinType::JOIN_LEFT {
+        1
+    } else if jt == JoinType::JOIN_RIGHT {
+        2
+    } else if jt == JoinType::JOIN_SEMI {
+        3
+    } else if jt == JoinType::JOIN_ANTI {
+        5
+    } else if jt == JOIN_RIGHT_ANTI {
+        6
+    } else {
+        7
+    }
+}

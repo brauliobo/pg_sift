@@ -4,7 +4,6 @@ pub use crate::pg::externs::{
     index_close, table_close, work_mem,
 };
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::PwtScopeUsage;
 use sift_abi::{HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use sift_pg_base::pg::server::WaitForParallelWorkersToAttach;
@@ -18,10 +17,6 @@ pub use sift_pg_base::pg::server::{
     list_concat_copy, list_copy, list_copy_head, list_member, makeConst, makeFuncExpr, pull_var_clause, relation_open,
     shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, table_open,
     table_slot_create,
-};
-use sift_pg_sys::pg::{
-    Aggref, ArrayType, FmgrInfo, IndexFetchTableData, IndexRuntimeKeyInfo, MinimalTupleData, ParallelContext,
-    ScanKeyData,
 };
 pub use sift_pg_sys::pg::{
     cpu_operator_cost, cpu_tuple_cost, debug_parallel_query, nodeToString, parallel_setup_cost, parallel_tuple_cost,
@@ -54,31 +49,13 @@ unsafe extern "C" {
         b: u64,
     ) -> u64;
 }
+pub use crate::abi::pwt_pg::{
+    sift_pwt_accum, sift_pwt_buffer_fetch, sift_pwt_bytes, sift_pwt_chunk, sift_pwt_combinable, sift_pwt_copy,
+    sift_pwt_end, sift_pwt_error, sift_pwt_fetch, sift_pwt_index_att, sift_pwt_index_fetch, sift_pwt_invariant,
+    sift_pwt_key_read, sift_pwt_key_set, sift_pwt_keys, sift_pwt_log, sift_pwt_minimal, sift_pwt_progress,
+    sift_pwt_rescan, sift_pwt_search, sift_pwt_statistic, sift_pwt_type, sift_pwt_unpack, sift_pwt_usage_size,
+};
 sift_pg_base::pg_extern! {
-    pub fn sift_pwt_log(level: c_int, message: *const c_char);
-    pub fn sift_pwt_error(code: c_int, message: *const c_char, detail: *const c_char, hint: *const c_char);
-    pub fn sift_pwt_invariant(message: *const c_char);
-    pub fn sift_pwt_chunk(ctx: *mut ParallelContext, bytes: usize);
-    pub fn sift_pwt_keys(ctx: *mut ParallelContext, count: c_int);
-    pub fn sift_pwt_usage_size() -> usize;
-    pub fn sift_pwt_end(usage: *mut PwtScopeUsage);
-    pub fn sift_pwt_accum(usage: *mut PwtScopeUsage, worker: usize);
-    pub fn sift_pwt_type(oid: u32, flags: c_int, info: *mut FmgrInfo, ctx: *mut sift_abi::HostMemCtx, equality: bool, r: *mut u64);
-    pub fn sift_pwt_bytes(data: *const u8, len: usize) -> u64;
-    pub fn sift_pwt_unpack(value: u64, r: *mut u64);
-    pub fn sift_pwt_copy(slot: *mut sift_abi::HostSlot, source: *mut sift_abi::HostSlot);
-    pub fn sift_pwt_minimal(slot: *mut sift_abi::HostSlot) -> *mut MinimalTupleData;
-    pub fn sift_pwt_fetch(heap: *mut sift_abi::HostRel, slot: *mut HostSlot, address: u64, snap: *mut HostSnap) -> bool;
-    pub fn sift_pwt_index_fetch(scan: *mut IndexFetchTableData, slot: *mut HostSlot, address: u64, snap: *mut HostSnap) -> bool;
-    pub fn sift_pwt_buffer_fetch(heap: *mut sift_abi::HostRel, slot: *mut HostSlot, address: u64, snap: *mut HostSnap, buffer: *mut i32, current: *mut u32) -> bool;
-    pub fn sift_pwt_statistic(relid: u32, att: c_int, r: *mut u64);
-    pub fn sift_pwt_index_att(indexid: u32, att: c_int) -> c_int;
-    pub fn sift_pwt_combinable(agg: *mut Aggref) -> bool;
-    pub fn sift_pwt_search(key: *mut ScanKeyData, att: c_int, array: *mut ArrayType);
-    pub fn sift_pwt_key_read(keys: *mut IndexRuntimeKeyInfo, idx: c_int, r: *mut u64);
-    pub fn sift_pwt_key_set(keys: *mut IndexRuntimeKeyInfo, idx: c_int, value: u64, isnull: bool);
-    pub fn sift_pwt_rescan(state: *mut sift_abi::PgCustomScanState);
-    pub fn sift_pwt_progress(rel: *mut sift_abi::HostRel, limit: u64);
     fn repalloc_huge(p: *mut u8, sz: usize) -> *mut u8;
     pub fn float_overflow_error() -> !;
     pub fn BarrierArriveAndWait(b: *mut sift_pg_base::sys::pg::Barrier, ev: u32) -> bool;

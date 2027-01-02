@@ -65,7 +65,7 @@ struct ScopeWtsHdr {
     entries: [CSiftScopeMemberWeight; 0],
 }
 pub unsafe fn sift_agg_scope_member_key(k: *mut u8, col: i16, m: *mut u8) {
-    unsafe { sift_pwt_search(k.cast(), i32::from(col), m.cast()) };
+    sift_pwt_search(k.cast(), i32::from(col), m.cast());
 }
 /// Whether several processes can each aggregate a part of the rows and merge their states.
 pub fn shareable(s: &CSiftAggSpec) -> Result<bool, SiftError> {

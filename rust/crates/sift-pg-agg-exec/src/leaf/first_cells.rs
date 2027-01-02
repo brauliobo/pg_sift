@@ -260,7 +260,7 @@ pub fn sift_r3_first_copy_min_tup(
     cx: &HostMemCtx,
     slot: &HostSlot,
 ) -> Result<NonNull<sift_pg_base::sys::pg::MinimalTupleData>, sift_host::SiftError> {
-    let res = unsafe {
+    let res = {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         crate::abi::pg_leaves::c_try(|| crate::abi::pg_leaves::sift_pwt_minimal(slot.as_ptr()))
     };

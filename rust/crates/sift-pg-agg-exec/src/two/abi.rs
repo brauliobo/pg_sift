@@ -279,7 +279,7 @@ pub fn pg_strip_relabel(n: Option<&sift_abi::PgNode>) -> Result<*const u8, SiftE
 pub fn pg_strip_nulling(n: Option<&sift_abi::PgNode>) -> Result<*mut u8, SiftError> {
     let n = n.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     let mut stripped = core::ptr::null_mut();
-    crate::guard::call_host(|eb| unsafe { pg::sift_two_pg_strip(n, &mut stripped, eb) })?;
+    crate::guard::call_host(|eb| pg::sift_two_pg_strip(n, &mut stripped, eb))?;
     Ok(stripped.cast())
 }
 pub fn pg_pull_vars(n: Option<&sift_abi::PgNode>, include_aggs: bool) -> Result<*mut PgList, SiftError> {

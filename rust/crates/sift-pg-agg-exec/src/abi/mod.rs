@@ -28,6 +28,8 @@ pub mod pg_sys;
 #[cfg(feature = "host-pg")]
 pub mod plan_pg;
 #[cfg(feature = "host-pg")]
+pub mod pwt_pg;
+#[cfg(feature = "host-pg")]
 pub mod safety;
 #[cfg(feature = "host-pg")]
 pub mod spec;

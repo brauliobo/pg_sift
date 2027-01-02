@@ -264,7 +264,7 @@ impl WonRows {
             let fetched = order.into_iter().map(|at| {
                 source.fetch(&rows[at], columns, slot)?;
                 // SAFETY: the slot holds a row.
-                let tuple = guard(|| unsafe { sift_pwt_minimal(slot.as_ptr()) })?;
+                let tuple = guard(|| sift_pwt_minimal(slot.as_ptr()))?;
                 let tuple = NonNull::new(tuple).ok_or_else(|| SiftError::invariant("a fetched row has no tuple"))?;
                 Ok((at, tuple))
             });

@@ -34,16 +34,14 @@ pub fn refused(t: &mut CTwoPlan, code: u32, msg: &str) -> Result<bool, SiftError
 }
 pub fn two_phvs(n: Option<&sift_abi::PgNode>, t: &mut CTwoPlan) -> Result<*mut c_void, SiftError> {
     let mut rewritten = core::ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|eb| {
-            pg::sift_two_pg_replace(
-                n.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()),
-                (t as *mut CTwoPlan).cast(),
-                &mut rewritten,
-                eb,
-            )
-        })
-    }?;
+    crate::guard::call_host(|eb| {
+        pg::sift_two_pg_replace(
+            n.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()),
+            (t as *mut CTwoPlan).cast(),
+            &mut rewritten,
+            eb,
+        )
+    })?;
     Ok(rewritten.cast())
 }
 fn add_arm(t: &mut CTwoPlan, rel: &mut sift_abi::HostRelOptInfo, vars: Option<&PgList>) -> Result<bool, SiftError> {

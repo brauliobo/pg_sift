@@ -3,7 +3,7 @@ POOL_LIB = postgres/rt/session.c core/par/radix.c core/par/topk.c
 HOST         = $(B)/agg/par/host.o
 GROUP_LIB    = agg/par/group.c agg/par/group_key.c core/nan_fold.c agg/group/cmp.c agg/distinct/u64.c
 DISTINCT_LIB = agg/par/distinct.c agg/par/distinct_p2.c agg/par/keytab.c agg/distinct/u64.c
-SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) postgres/exec/agg/topn.c agg/pipe_payload.c agg/join/series.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/star/row.c agg/gather.c
+SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) agg/pipe_payload.c agg/join/series.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/star/row.c agg/gather.c
 WINDOW_LIB   = agg/win/datebin.c
 
 TESTS += core/par/arena core/par/pool core/par/ring agg/inset agg/gather agg/pct agg/jsonb_order agg/par/rows agg/par/radix agg/par/distinct \

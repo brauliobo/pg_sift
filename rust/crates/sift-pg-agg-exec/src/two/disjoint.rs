@@ -23,9 +23,7 @@ const SIFT_OPEN_F2_PART_OPS: f64 = 1000.0;
 const SIFT_SCOPE_PAGE_OPS: f64 = 200.0;
 pub fn two_row_id(sub: &sift_abi::HostPlannerInfo) -> Result<*mut c_void, SiftError> {
     let mut row_id = core::ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|eb| pg::sift_two_pg_groups(ptr::from_ref(sub).cast_mut().cast(), &mut row_id, eb))
-    }?;
+    crate::guard::call_host(|eb| pg::sift_two_pg_groups(ptr::from_ref(sub).cast_mut().cast(), &mut row_id, eb))?;
     Ok(row_id.cast())
 }
 fn spine_key_in_common_inputs(

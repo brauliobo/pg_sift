@@ -144,65 +144,62 @@ struct JoinStep {
 }
 fn decompose_join(t: &CTwoPlan, p: &sift_pg_base::sys::pg::Path, steps: &mut Vec<JoinStep>) -> Result<bool, SiftError> {
     let mut p = ptr::from_ref(p);
-    unsafe {
-        for _ in 0..256 {
-            let mut in_outer = false;
-            let mut in_inner = false;
-            let mut path_kind = 0;
-            let mut outer = core::ptr::null_mut();
-            let mut inner = core::ptr::null_mut();
-            let mut restrictlist = core::ptr::null_mut();
-            let mut join_type = 0;
+    for _ in 0..256 {
+        let mut in_outer = false;
+        let mut in_inner = false;
+        let mut path_kind = 0;
+        let mut outer = core::ptr::null_mut();
+        let mut inner = core::ptr::null_mut();
+        let mut restrictlist = core::ptr::null_mut();
+        let mut join_type = 0;
 
-            crate::guard::call_host(|_| {
-                pg::sift_two_pg_path(
-                    &mut in_outer,
-                    &mut in_inner,
-                    &mut path_kind,
-                    p.cast_mut(),
-                    t.rel.cast(),
-                    &mut outer,
-                    &mut inner,
-                    &mut restrictlist,
-                    &mut join_type,
-                )
-            })?;
-            if path_kind == 1 {
-                return Ok(true); // reached t->rel
-            }
-            if path_kind != 2 {
-                return Ok(false);
-            }
-            let jtag = join_type as u8;
-            if in_outer == in_inner {
-                return Ok(false);
-            }
-            let arms_child = if in_outer { outer } else { inner };
-            let dim_child = if in_outer { inner } else { outer };
-            let mut unique_dimension = false;
-            let mut projected = false;
-            let mut dimension_rel = core::ptr::null_mut();
-
-            crate::guard::call_host(|_| {
-                pg::sift_two_pg_unique(
-                    &mut unique_dimension,
-                    &mut projected,
-                    dim_child.cast(),
-                    arms_child.cast(),
-                    t.rel.cast(),
-                    &mut dimension_rel,
-                )
-            })?;
-            let k =
-                sift_agg_two::plan_cost::classify_join_dim_kind(jtag, in_outer, in_inner, unique_dimension, projected);
-            if k < 0 {
-                return Ok(false);
-            }
-            steps.push(JoinStep { restrictlist: restrictlist.cast(), dim: dimension_rel.cast(), kind: k });
-            p = arms_child.cast();
+        crate::guard::call_host(|_| {
+            pg::sift_two_pg_path(
+                &mut in_outer,
+                &mut in_inner,
+                &mut path_kind,
+                p.cast_mut(),
+                t.rel.cast(),
+                &mut outer,
+                &mut inner,
+                &mut restrictlist,
+                &mut join_type,
+            )
+        })?;
+        if path_kind == 1 {
+            return Ok(true); // reached t->rel
         }
-        Ok(false)
+        if path_kind != 2 {
+            return Ok(false);
+        }
+        let jtag = join_type as u8;
+        if in_outer == in_inner {
+            return Ok(false);
+        }
+        let arms_child = if in_outer { outer } else { inner };
+        let dim_child = if in_outer { inner } else { outer };
+        let mut unique_dimension = false;
+        let mut projected = false;
+        let mut dimension_rel = core::ptr::null_mut();
+
+        crate::guard::call_host(|_| {
+            pg::sift_two_pg_unique(
+                &mut unique_dimension,
+                &mut projected,
+                dim_child.cast(),
+                arms_child.cast(),
+                t.rel.cast(),
+                &mut dimension_rel,
+            )
+        })?;
+        let k = sift_agg_two::plan_cost::classify_join_dim_kind(jtag, in_outer, in_inner, unique_dimension, projected);
+        if k < 0 {
+            return Ok(false);
+        }
+        steps.push(JoinStep { restrictlist: restrictlist.cast(), dim: dimension_rel.cast(), kind: k });
+        p = arms_child.cast();
     }
+    Ok(false)
 }
 fn dim_join(t: &mut CTwoPlan, dim_idx: c_int, restrictlist: Option<&PgList>) -> Result<bool, SiftError> {
     let restrictlist = restrictlist.map_or(ptr::null(), ptr::from_ref);

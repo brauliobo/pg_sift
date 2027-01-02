@@ -607,3 +607,21 @@ pub(crate) fn sift_progress_test_state() -> ProgressTestState {
         }
     })
 }
+
+/// Enters the `agg_topn_f2_expand` progress phase with `limit_rows = limit` and `offset_rows = 0`.
+pub fn sift_pwt_progress_enter(rel: Option<&sift_abi::HostRel>, limit: u64) {
+    const SIFT_PHASE_AGG_TOPN_F2_EXPAND: i32 = 11;
+    const LIMIT_ROWS_IDX: usize = 19;
+    const OFFSET_ROWS_IDX: usize = 21;
+    let mut inputs = [0u64; 128];
+    if unsafe { crate::crt::host::pg::sift_crt_pg_phase_inputs(inputs.as_mut_ptr().cast()) }.is_err() {
+        return;
+    }
+    inputs[LIMIT_ROWS_IDX * 2] = limit;
+    inputs[LIMIT_ROWS_IDX * 2 + 1] = 1;
+    inputs[OFFSET_ROWS_IDX * 2] = 0;
+    inputs[OFFSET_ROWS_IDX * 2 + 1] = 1;
+    sift_progress_enter(rel, SIFT_PHASE_AGG_TOPN_F2_EXPAND, unsafe {
+        inputs.as_ptr().cast::<sift_abi::handles::SiftPhaseInputs>().as_ref()
+    });
+}

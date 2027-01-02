@@ -81,7 +81,7 @@ unsafe extern "C" fn compare_fixed_row_cb(
 }
 fn bytes_datum(bytes: &[u8]) -> Result<u64, SiftError> {
     // SAFETY: `bytes` is a valid readable slice of `bytes.len()` bytes.
-    unsafe { c_try(|| sift_pwt_bytes(bytes.as_ptr(), bytes.len())) }
+    c_try(|| sift_pwt_bytes(bytes.as_ptr(), bytes.len()))
 }
 fn key_datum(t: u32, scale: i16, cell: &[u8]) -> Result<u64, SiftError> {
     unsafe {

@@ -96,10 +96,6 @@ postgres/exec/scan/delta.c	allocate*2	sift_cd_pg_restore_open_try sift_f2_bare_d
 postgres/exec/scan/delta.c	allocate*3 loop*3	sift_store_shred
 postgres/exec/scan/delta.c	loop	relation_invalidated sift_f2_invalidator_register sift_store_index_att sift_store_join_stats sift_store_windows
 postgres/exec/scan/scope.c	loop*4	sift_parallel_pg_worker
-postgres/exec/agg/topn.c	allocate	sift_pwt_bytes
-postgres/exec/agg/topn.c	loop	sift_two_pg_path tgv_expr_nn tgv_row_col
-postgres/exec/agg/topn.c	loop*2	sift_two_pg_unique tgv_dim_vars_m tgv_qual_nn
-postgres/exec/agg/topn.c	loop*6	sift_two_pg_groups
 postgres/exec/scan/column.c		f2e_stream_note sift_f2as_pg_phase
 postgres/exec/scan/column.c	allocate	sift_col_plan_memo_htab
 postgres/exec/scan/column.c	allocate*2	f2e_parallel_spans

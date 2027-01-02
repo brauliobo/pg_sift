@@ -77,3 +77,25 @@ pub fn pg_log(elevel: core::ffi::c_int, msg: &str) {
         }
     }
 }
+
+/// Raises a PostgreSQL ERROR with SQLSTATE, message, optional detail, and optional hint.
+#[cfg(feature = "host-pg")]
+pub fn pg_ereport_full(sqlstate: sift_host::SqlState, msg: &str, detail: Option<&str>, hint: Option<&str>) {
+    use sift_pg_sys::pg;
+    let cmsg = crate::cstr::cstring_lossy(msg);
+    let cdetail = detail.map(crate::cstr::cstring_lossy);
+    let chint = hint.map(crate::cstr::cstring_lossy);
+    unsafe {
+        if pg::errstart(pg::ERROR, core::ptr::null()) {
+            let _ = pg::errcode(sqlstate.0 as core::ffi::c_int);
+            let _ = pg::errmsg_internal(c"%s".as_ptr(), cmsg.as_ptr());
+            if let Some(d) = &cdetail {
+                let _ = pg::errdetail(c"%s".as_ptr(), d.as_ptr());
+            }
+            if let Some(h) = &chint {
+                let _ = pg::errhint(c"%s".as_ptr(), h.as_ptr());
+            }
+            pg::errfinish(core::ptr::null(), 0, core::ptr::null());
+        }
+    }
+}

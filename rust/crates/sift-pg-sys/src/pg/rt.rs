@@ -304,6 +304,7 @@ unsafe extern "C-unwind" {
     pub fn tbm_create(maxbytes: i64, dsa: *mut core::ffi::c_void) -> *mut super::TIDBitmap;
     pub fn SearchSysCacheCopy(cacheId: c_int, key1: Datum, key2: Datum, key3: Datum, key4: Datum) -> HeapTuple;
     pub fn CatalogCacheFlushCatalog(catId: Oid);
+    pub fn HeapTupleSatisfiesVisibility(tup: HeapTuple, snapshot: Snapshot, buffer: Buffer) -> bool;
 }
 
 /// # Safety
