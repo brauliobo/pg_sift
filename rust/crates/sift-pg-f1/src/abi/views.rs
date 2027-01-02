@@ -74,20 +74,17 @@ impl<'a> F1BatchView<'a> {
     #[inline]
     pub fn from_ref(raw: &'a SiftColBatchC) -> Self {
         let nrows = raw.nrows as usize;
-        // SAFETY: Caller guarantees all non-null batch buffers are valid for `'a`.
-        let schema = unsafe { raw.schema.as_ref() }.map(F1SchemaView::from_ref);
-        let ncols = schema.map_or(0, |s| s.ncols());
-        // SAFETY: Caller guarantees `raw.keys` has `nrows` elements if non-null.
-        let tids = unsafe { opt_slice(raw.keys, nrows) };
-        // SAFETY: Caller guarantees `raw.col` has `ncols` elements if non-null.
-        let cols = unsafe { opt_slice(raw.col, ncols) };
-        // SAFETY: Caller guarantees `raw.dict` has `ncols` elements if non-null.
-        let dicts = unsafe { opt_slice(raw.dict, ncols) };
-        // SAFETY: Caller guarantees `raw.xmin` has `nrows` elements if non-null.
-        let xmin = unsafe { opt_slice(raw.xmin, nrows) };
-        // SAFETY: Caller guarantees `raw.cmin` has `nrows` elements if non-null.
-        let cmin = unsafe { opt_slice(raw.cmin, nrows) };
-        Self { raw, schema, tids, cols, dicts, xmin, cmin }
+        // SAFETY: Caller guarantees all non-null batch buffers are valid for their lengths for `'a`.
+        unsafe {
+            let schema = raw.schema.as_ref().map(F1SchemaView::from_ref);
+            let ncols = schema.map_or(0, |s| s.ncols());
+            let tids = opt_slice(raw.keys, nrows);
+            let cols = opt_slice(raw.col, ncols);
+            let dicts = opt_slice(raw.dict, ncols);
+            let xmin = opt_slice(raw.xmin, nrows);
+            let cmin = opt_slice(raw.cmin, nrows);
+            Self { raw, schema, tids, cols, dicts, xmin, cmin }
+        }
     }
 
     #[inline]

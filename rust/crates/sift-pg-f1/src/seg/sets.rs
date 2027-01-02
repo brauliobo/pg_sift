@@ -72,7 +72,7 @@ pub(crate) const SKETCHES: LeafPart = LeafPart {
     leaf_ok: |_, d| unsafe { sift_hll_leaf_ok(d) },
     kept: |state| &state.sketches,
 };
-pub(super) fn cache_memory<'s>(seg: Segment<'s>, name: &'static CStr) -> Result<McxtRef<'s>, SiftError> {
+pub(super) fn cache_memory<'a>(seg: Segment<'_>, name: &'static CStr) -> Result<McxtRef<'a>, SiftError> {
     let child = PgMemCtx::small(seg.memory(), name)?;
     // SAFETY: the parent owns the child until a cache pin takes over for the life of the segment.
     Ok(unsafe { McxtRef::from_raw(child.into_raw()) })

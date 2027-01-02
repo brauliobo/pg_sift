@@ -1,6 +1,6 @@
 use crate::lane::lane::{blocks_to_extents, lane_block_list};
 use crate::store::host::StoreCallback;
-use crate::store::ops::{Directory, try_dir_reload};
+use crate::store::ops::{CSiftDirSnapshot, Directory, try_dir_reload};
 use crate::store::shims::{sift_f1tw_lock_try, sift_f1tw_unlock};
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
@@ -13,7 +13,6 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_maint::tomb::{SIFT_TOMB_CAP, tomb_chan_same};
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg_leaf;
 /// C-ABI `SiftTombChan` matching `src/core/f1/tomb/tomb.h` (16 bytes).
 #[repr(C)]
@@ -29,21 +28,32 @@ pub(crate) fn sift_rs_f1_tomb_chan_same(old: &CSiftTombChan, new: &CSiftTombChan
 }
 pub(crate) type TombKeepFn = unsafe extern "C" fn(*mut CSiftTomb, *mut c_void) -> bool;
 pub(crate) type TombKeepDvFn = unsafe extern "C" fn(*mut CSiftTomb, u32, *mut c_void) -> bool;
+fn reload_tomb_dir<'a>(
+    rel: &sift_abi::HostRel,
+    t: &CSiftTombLog,
+    exclusive: bool,
+) -> Result<(crate::store::types::CSiftSegEntry, Option<&'a CSiftDirSnapshot>), SiftError> {
+    let dir_slot = t.directory_slot()?.get();
+    // SAFETY: `dir_slot` is owned by the relation handle outside `t` and stays live across reloads.
+    let dir = unsafe {
+        try_dir_reload(rel, &mut *dir_slot, t.context()?)?;
+        (*dir_slot).as_ref().map(Directory::header)
+    };
+    let Some(&seg) = tomb_segment(dir) else {
+        sift_f1tw_unlock(rel, exclusive);
+        crate::tomb::ops::tomb_corrupt_rs(rel, "There is no tombstone segment.")?;
+        return Err(SiftError::corrupt_index("There is no tombstone segment."));
+    };
+    Ok((seg, dir))
+}
 fn rewrite_dv_inner(
     rel: &sift_abi::HostRel,
     t: &mut CSiftTombLog,
     mut keep: impl FnMut(&mut [CSiftTomb]) -> Result<bool, SiftError>,
 ) -> Result<u64, SiftError> {
-    let dir_slot = t.directory_slot()?.get();
     loop {
         sift_f1tw_lock_try(rel, false)?;
-        unsafe { try_dir_reload(rel, &mut *dir_slot, t.context()?) }?;
-        let dir = unsafe { &*dir_slot }.as_ref().map(Directory::header);
-        let Some(&old) = tomb_segment(dir) else {
-            sift_f1tw_unlock(rel, false);
-            crate::tomb::ops::tomb_corrupt_rs(rel, "There is no tombstone segment.")?;
-            return Err(SiftError::corrupt_index("There is no tombstone segment."));
-        };
+        let (old, dir) = reload_tomb_dir(rel, t, false)?;
         let old_gen = old.generation;
         tomb_reset(t, None);
         sift_rs_f1_tomb_sync(rel, t, dir, true)?;
@@ -78,13 +88,7 @@ fn rewrite_dv_inner(
         let built = blocks_to_extents(blocks, old.header_blk);
         sift_f1tw_unlock(rel, false);
         sift_f1tw_lock_try(rel, true)?;
-        unsafe { try_dir_reload(rel, &mut *dir_slot, t.context()?) }?;
-        let dir = unsafe { &*dir_slot }.as_ref().map(Directory::header);
-        let Some(&old2) = tomb_segment(dir) else {
-            sift_f1tw_unlock(rel, true);
-            crate::tomb::ops::tomb_corrupt_rs(rel, "There is no tombstone segment.")?;
-            return Err(SiftError::corrupt_index("There is no tombstone segment."));
-        };
+        let (old2, _) = reload_tomb_dir(rel, t, true)?;
         if old2.generation != old_gen {
             sift_f1tw_unlock(rel, true);
             continue;
@@ -100,19 +104,19 @@ pub extern "C" fn sift_tomb_rewrite_dv(
     arg: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) -> u64 {
     let arg = arg.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
-    unsafe {
-        pg_result_out(rel.as_ptr(), 0, |out| {
-            *out = rewrite_dv_inner(rel, t, |record| {
-                let a = pg_leaf!(StoreCallback;
+    crate::common::rel_result_out(Some(rel), 0, |out| {
+        *out = rewrite_dv_inner(rel, t, |record| {
+            let a = unsafe {
+                pg_leaf!(StoreCallback;
                     n0: 8, n1: record.len() as u32, p0: keep as *mut u8,
                     p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut u8), p2: record.as_mut_ptr(), p3: arg
                 )
-                .try_run()?;
-                Ok(a.b0)
-            })?;
-            Ok(())
-        })
-    }
+                .try_run()?
+            };
+            Ok(a.b0)
+        })?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_tomb_rewrite(
     rel: &sift_abi::HostRel,

@@ -54,24 +54,24 @@ pub(crate) fn gord_leaf<'s>(seg: Segment<'s>, col: c_int) -> Result<Option<&'s R
         return Ok(Some(g));
     }
     if head_cached() {
-        // SAFETY: `seg` is an open segment.
-        if let Some(kept) = unsafe { sift_cseg_gordh_find(seg.record(), col) } {
-            let kr = kept.get();
-            gr.hdr = kr.hdr;
-            gr.gat = kr.gat;
-            gr.mark_dir();
-            if !kr.ents.is_null() {
-                let len = (kr.hdr.chunks as usize) * SIFT_CGORD_DIRENT as usize;
-                // SAFETY: `kr.ents` holds `len` bytes in the pinned cache context.
-                gr.set_ents(unsafe { opt_slice(kr.ents, len) });
+        // SAFETY: `seg` is an open segment; `kr.ents` holds `len` bytes in the pinned cache context.
+        unsafe {
+            if let Some(kept) = sift_cseg_gordh_find(seg.record(), col) {
+                let kr = kept.get();
+                gr.hdr = kr.hdr;
+                gr.gat = kr.gat;
+                gr.mark_dir();
+                if !kr.ents.is_null() {
+                    let len = (kr.hdr.chunks as usize) * SIFT_CGORD_DIRENT as usize;
+                    gr.set_ents(opt_slice(kr.ents, len));
+                }
+                gr.set_head(Some(kept));
+                return Ok(Some(g));
             }
-            gr.set_head(Some(kept));
-            return Ok(Some(g));
         }
     }
-    // SAFETY: `seg.mcxt` is live; `cx` owns `raw` and `hd`.
-    let cx = unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(seg.mcxt, c"sift cache segment order head")? };
-    let memory = unsafe { McxtRef::from_raw(cx) };
+    let memory = crate::seg::sets::cache_memory(seg, c"sift cache segment order head")?;
+    let cx = memory.as_ptr();
     let raw = memory.alloc_zeroed_slice::<u8>(SIFT_CGORD_HDR as usize)?;
     sift_r3_sr_point(seg);
     seg.read(gr.at, raw)?;
@@ -232,12 +232,9 @@ pub(crate) fn leaf_str<'a, 's>(
                 let p = sift_cdict_str(sdict.as_ptr(), code, &mut len_out);
                 return Ok(sift_pg_base::guard::opt_slice(p.cast(), len_out as usize));
             }
-        }
-        let (sblk, _, _) = gr.ensure_sblk_pos(seg.memory(), SIFT_CGORD_STR_MAX)?;
-        // SAFETY: `seg` is an open segment.
-        unsafe {
             sift_cseg_dict_spent(seg.record(), col, DICT_ZSTD_COST + DICT_READ_COST);
         }
+        let (sblk, _, _) = gr.ensure_sblk_pos(seg.memory(), SIFT_CGORD_STR_MAX)?;
         return dict_get(seg, col, code, &mut sblk[..SIFT_CGORD_STR_MAX]);
     }
     let b = r / SIFT_CGORD_STR_BLK;

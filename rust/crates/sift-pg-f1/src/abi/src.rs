@@ -653,24 +653,30 @@ impl SiftColSourceC {
             1 => &mut self.gcx,
             _ => &mut self.gxcx,
         };
-        if slot.is_null() {
-            *slot = crate::common::allocset_create(unsafe { parent.as_ref() }, name)?.into_raw();
-        } else if reset {
-            unsafe { crate::abi::ws::sift_r3_mcxt_reset(*slot) };
+        unsafe {
+            if slot.is_null() {
+                *slot = crate::common::allocset_create(parent.as_ref(), name)?.into_raw();
+            } else if reset {
+                crate::abi::ws::sift_r3_mcxt_reset(*slot);
+            }
+            Ok(McxtRef::from_raw(*slot))
         }
-        Ok(unsafe { McxtRef::from_raw(*slot) })
+    }
+    fn sub_cx_ref(&self, which: u8) -> Option<McxtRef<'_>> {
+        let cx = if which == 0 { self.sigcx } else { self.gcx };
+        (!cx.is_null()).then(|| unsafe { McxtRef::from_raw(cx) })
     }
     pub(crate) fn ensure_sigcx(&mut self) -> Result<McxtRef<'_>, SiftError> {
         self.ensure_sub_cx(0, c"sift column keep cache", true)
     }
     pub(crate) fn sigcx_ref(&self) -> Option<McxtRef<'_>> {
-        (!self.sigcx.is_null()).then(|| unsafe { McxtRef::from_raw(self.sigcx) })
+        self.sub_cx_ref(0)
     }
     pub(crate) fn ensure_gcx(&mut self) -> Result<McxtRef<'_>, SiftError> {
         self.ensure_sub_cx(1, c"sift col global order", false)
     }
     pub(crate) fn gcx_ref(&self) -> Option<McxtRef<'_>> {
-        (!self.gcx.is_null()).then(|| unsafe { McxtRef::from_raw(self.gcx) })
+        self.sub_cx_ref(1)
     }
     pub(crate) fn ensure_gxcx(&mut self) -> Result<McxtRef<'_>, SiftError> {
         self.ensure_sub_cx(2, c"sift col unit exactness", false)

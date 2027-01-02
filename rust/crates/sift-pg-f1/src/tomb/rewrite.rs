@@ -168,14 +168,14 @@ pub(crate) fn tomb_append_seg_rs(
     while !entries.is_empty() {
         let mut ap = tomb_prep_rs(rel, log.as_deref_mut(), e, tail, entries)?;
         let res = unsafe {
-            pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: ptr::from_mut(&mut ap), p2: entries.as_ptr().cast_mut(), n0: 10)
-                .try_call()
-        };
-        tail = buf_page_info(ap.tail).blk;
-        unsafe {
+            let res =
+                pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: ptr::from_mut(&mut ap), p2: entries.as_ptr().cast_mut(), n0: 10)
+                    .try_call();
+            tail = buf_page_info(ap.tail).blk;
             UnlockReleaseBuffer(ap.head);
             UnlockReleaseBuffer(ap.tail);
-        }
+            res
+        };
         res?;
         entries = &entries[ap.count as usize..];
     }

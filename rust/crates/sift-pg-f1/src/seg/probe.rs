@@ -37,8 +37,7 @@ pub(crate) fn probe_ok(seg: Segment<'_>, g: &mut GOrdLeafC<'_>, col: c_int) -> R
     if d.attno < 1 || !unsafe { sift_cgord_leaf_ok(d) } {
         return Ok(false);
     }
-    // SAFETY: `seg.index` is open.
-    let (hatt, hrel, ok) = unsafe { sift_r3_probe_check_heap(&*seg.index, d.attno, d.col_type)? };
+    let (hatt, hrel, ok) = sift_r3_probe_check_heap(seg.index(), d.attno, d.col_type)?;
     if hatt > 0 {
         g.hatt = hatt;
         g.hrel = hrel;

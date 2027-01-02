@@ -11,7 +11,6 @@ use sift_abi::bits::mask_words;
 
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::{McxtOps, McxtRef};
 fn mark_dead_and_check(seg: Segment<'_>, r: &super::SiftColSBRefC, dead: &[u64]) -> Result<(), SiftError> {
     let sbidx = r.id - seg.header().sb_lo;
     sift_r3_mark_dirty_clear(seg, sbidx, dead)?;
@@ -125,45 +124,42 @@ pub(crate) fn bulkdelete(
     mut is_dead: impl FnMut(u64) -> Result<bool, SiftError>,
     stats: &mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
 ) -> Result<i64, SiftError> {
-    unsafe {
-        let scope = (seg.entry.flags & SIFT_SEG_SCOPE) != 0;
-        let sbdir = seg.units();
-        let max_rows = sbdir.iter().map(|r| r.nrows).max().unwrap_or(0).min(SIFT_COL_UNIT_MAX_ROWS) as usize;
-        let live_words = mask_words((max_rows as u32) as usize);
-        let total = 2 * max_rows + live_words;
-        let memory = McxtRef::from_raw(core::ptr::null_mut());
-        let mut scratch = memory.zeroed_slice::<u64>(total)?;
-        let (dead, rest) = scratch.split_at_mut(max_rows);
-        let (keys, live) = rest.split_at_mut(max_rows);
-        let (mut removed, mut kept_tuples) = (0i64, 0i64);
-        for (u_idx, r) in sbdir.iter().enumerate() {
-            let u = u_idx as u32;
-            crate::seg::core_exports::unit_keys(seg, u, keys)?;
-            cseg_live(seg, u, live)?;
-            let mut nd = 0usize;
-            for i in 0..r.nrows {
-                if ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
-                    continue;
-                }
-                if is_dead(keys[i as usize])? {
-                    dead[nd] = r.rank_base + u64::from(i);
-                    nd += 1;
-                } else if !scope {
-                    kept_tuples += 1;
-                }
-            }
-            if nd == 0 {
+    let scope = (seg.entry.flags & SIFT_SEG_SCOPE) != 0;
+    let sbdir = seg.units();
+    let max_rows = sbdir.iter().map(|r| r.nrows).max().unwrap_or(0).min(SIFT_COL_UNIT_MAX_ROWS) as usize;
+    let live_words = mask_words((max_rows as u32) as usize);
+    let total = 2 * max_rows + live_words;
+    let mut scratch = vec![0u64; total];
+    let (dead, rest) = scratch.split_at_mut(max_rows);
+    let (keys, live) = rest.split_at_mut(max_rows);
+    let (mut removed, mut kept_tuples) = (0i64, 0i64);
+    for (u_idx, r) in sbdir.iter().enumerate() {
+        let u = u_idx as u32;
+        crate::seg::core_exports::unit_keys(seg, u, keys)?;
+        cseg_live(seg, u, live)?;
+        let mut nd = 0usize;
+        for i in 0..r.nrows {
+            if ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
                 continue;
             }
-            mark_dead_and_check(seg, r, &dead[..nd])?;
-            removed += nd as i64;
+            if is_dead(keys[i as usize])? {
+                dead[nd] = r.rank_base + u64::from(i);
+                nd += 1;
+            } else if !scope {
+                kept_tuples += 1;
+            }
         }
-        stats.num_index_tuples += kept_tuples as f64;
-        if !scope {
-            stats.tuples_removed += removed as f64;
+        if nd == 0 {
+            continue;
         }
-        Ok(removed)
+        mark_dead_and_check(seg, r, &dead[..nd])?;
+        removed += nd as i64;
     }
+    stats.num_index_tuples += kept_tuples as f64;
+    if !scope {
+        stats.tuples_removed += removed as f64;
+    }
+    Ok(removed)
 }
 pub(crate) fn clear_rows(seg: Segment<'_>, u: u32, rows: &[u32]) -> Result<i64, SiftError> {
     let r = &seg.units()[u as usize];

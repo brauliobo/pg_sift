@@ -9,11 +9,10 @@ use crate::seg::{
 use crate::table::col::ktab::sift_ktab_decode;
 use crate::table::col::runs::{SiftCRunC, sift_crun_head_counts, sift_crun_total};
 use crate::table::col::setsum_query::sift_cset_members;
-use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtOps;
+use sift_pg_base::pg::mem::alloc_slice_current;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::hll::sift_hll_check;
 /// Which keys leaf `col` has in unit `u`: words that are good until the next set is read, or a list of keys.
@@ -25,14 +24,8 @@ pub(crate) fn unit_presence(seg: Segment<'_>, col: c_int, u: u32) -> Result<Opti
     let set = open_set(&blob, col, u)?;
     Ok(match set.kind {
         SIFT_CSET_PLIST_K | SIFT_CSET_RUNS_K => {
-            // SAFETY: the list has room for all members of the set, whose bytes are in `blob`.
-            let keys = unsafe {
-                let keys: *mut i64 = host_alloc(ptr::null_mut(), (set.n as usize).max(1) * 8, 8, false).cast();
-                for (i, key) in sift_cset_members(&set).enumerate() {
-                    keys.add(i).write(key);
-                }
-                keys
-            };
+            let members: Vec<i64> = sift_cset_members(&set).collect();
+            let keys = alloc_slice_current(&members)?;
             Some(SiftCPresenceC { nkeys: set.n, keys, ..Default::default() })
         }
         SIFT_CSET_PRES_K => Some(SiftCPresenceC {

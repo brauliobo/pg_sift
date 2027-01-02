@@ -27,9 +27,11 @@ pub(crate) fn parsed_dictionary(d: &SiftCDictC) -> Dictionary<'_> {
     Dictionary { offsets: d.off, bytes: d.bytes }
 }
 pub(crate) fn column_dictionary(d: &crate::table::col::dict::SiftColDictC) -> Dictionary<'_> {
-    let offsets = unsafe { opt_slice(d.off, d.n as usize + 1) };
-    let bytes = unsafe { opt_slice(d.bytes.cast(), offsets.last().copied().unwrap_or(0) as usize) };
-    Dictionary { offsets, bytes }
+    unsafe {
+        let offsets = opt_slice(d.off, d.n as usize + 1);
+        let bytes = opt_slice(d.bytes.cast(), offsets.last().copied().unwrap_or(0) as usize);
+        Dictionary { offsets, bytes }
+    }
 }
 pub const DICT_REF: u32 = 5;
 pub(crate) use crate::table::col::dict_ser::{
@@ -135,10 +137,9 @@ pub(crate) fn dict_load<'cx>(
     seg.read(at, &mut data)?;
     let mut used = 0usize;
     let mut eb = SiftErrBuf::default();
-    // SAFETY: `mcxt` is live and `data` has `len` bytes.
-    let d = unsafe { sift_rs_cdict_parse(mcxt.as_ptr(), data.as_ptr().cast(), data.len(), &mut used, &mut eb) };
-    // SAFETY: the parser returns a fresh dictionary in mcxt or null.
-    unsafe { d.as_mut() }.ok_or_else(|| seg_corrupt(format!("The dictionary of leaf {col} is malformed.")))
+    // SAFETY: `mcxt` is live and `data` has `len` bytes; parser returns a fresh dictionary in `mcxt` or null.
+    unsafe { sift_rs_cdict_parse(mcxt.as_ptr(), data.as_ptr().cast(), data.len(), &mut used, &mut eb).as_mut() }
+        .ok_or_else(|| seg_corrupt(format!("The dictionary of leaf {col} is malformed.")))
 }
 pub(super) fn loaded_dict<'s>(seg: Segment<'s>, col: c_int) -> Result<Option<&'s Cell<SiftCDictC>>, SiftError> {
     let leaf = seg.leaf(col);

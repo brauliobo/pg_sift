@@ -39,58 +39,63 @@ fn with_locked_tomb_hdr(
         res
     });
 }
+fn edit_tomb_hdr_bytes<T: Copy>(
+    rel: &sift_abi::HostRel,
+    hb: i32,
+    off: usize,
+    val: &T,
+    len: usize,
+) -> Result<(), SiftError> {
+    debug_assert!(len <= size_of::<T>());
+    // SAFETY: `val` is a `Copy` C-ABI record of at least `len` initialized bytes.
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(ptr::from_ref(val).cast(), len) };
+    try_edit_page_bytes(rel, hb, off, bytes)
+}
 pub extern "C" fn sift_tomb_set_chan(rel: &sift_abi::HostRel, t: &mut CSiftTombLog, c: &CSiftTombChan) {
     let chan = *c;
-    unsafe {
-        with_locked_tomb_hdr(rel, t, |t, head| {
-            let hb = head.buf;
-            let used = buf_page_info(hb).used as usize;
-            let cur_hdr = tomb_header(head);
-            let trim = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE
-                && cur_hdr.keys.lineage != 0
-                && !sift_rs_f1_tomb_chan_same(&cur_hdr.chan, &chan);
-            #[repr(C)]
-            struct ChanKeys {
-                chan: CSiftTombChan,
-                keys: CSiftTombKeys,
-            }
-            let mut ck = ChanKeys { chan, keys: cur_hdr.keys };
-            if trim {
-                ck.keys.trim = read_next_xid();
-            }
-            try_edit_page_bytes(
-                rel,
-                hb,
-                SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 16,
-                sift_pg_base::guard::opt_slice(ptr::from_ref(&ck).cast(), if trim { 32 } else { 16 }),
-            )?;
-            if trim {
-                t.keys.trim = ck.keys.trim;
-            }
-            t.chan = chan;
-            Ok(())
-        });
-    }
+    with_locked_tomb_hdr(rel, t, |t, head| {
+        let hb = head.buf;
+        let used = buf_page_info(hb).used as usize;
+        let cur_hdr = tomb_header(head);
+        let trim = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE
+            && cur_hdr.keys.lineage != 0
+            && !sift_rs_f1_tomb_chan_same(&cur_hdr.chan, &chan);
+        #[repr(C)]
+        #[derive(Copy, Clone)]
+        struct ChanKeys {
+            chan: CSiftTombChan,
+            keys: CSiftTombKeys,
+        }
+        let mut ck = ChanKeys { chan, keys: cur_hdr.keys };
+        if trim {
+            ck.keys.trim = read_next_xid();
+        }
+        edit_tomb_hdr_bytes(rel, hb, SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 16, &ck, if trim { 32 } else { 16 })?;
+        if trim {
+            t.keys.trim = ck.keys.trim;
+        }
+        t.chan = chan;
+        Ok(())
+    });
 }
 pub extern "C" fn sift_tomb_set_keys(rel: &sift_abi::HostRel, t: &mut CSiftTombLog, k: &CSiftTombKeys) {
     let keys = *k;
-    unsafe {
-        with_locked_tomb_hdr(rel, t, |t, head| {
-            let hb = head.buf;
-            if (buf_page_info(hb).used as usize) < SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE {
-                return tomb_corrupt_rs(rel, "The tombstone header does not hold a key journal record.");
-            }
-            try_edit_page_bytes(
-                rel,
-                hb,
-                SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 32,
-                sift_pg_base::guard::opt_slice(ptr::from_ref(&keys).cast(), size_of::<CSiftTombKeys>()),
-            )?;
-            t.keys = keys;
-            t.keys_cover = true;
-            Ok(())
-        });
-    }
+    with_locked_tomb_hdr(rel, t, |t, head| {
+        let hb = head.buf;
+        if (buf_page_info(hb).used as usize) < SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE {
+            return tomb_corrupt_rs(rel, "The tombstone header does not hold a key journal record.");
+        }
+        edit_tomb_hdr_bytes(
+            rel,
+            hb,
+            SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 32,
+            &keys,
+            size_of::<CSiftTombKeys>(),
+        )?;
+        t.keys = keys;
+        t.keys_cover = true;
+        Ok(())
+    });
 }
 pub(crate) fn tomb_set_format_rs(rel: &sift_abi::HostRel, fmt: u8) -> Result<(), SiftError> {
     let is_tomb = |s: &CSiftSegEntry| s.kind == SiftSegKind::Tomb as u8 || (s.flags & SIFT_TBL_SEG_TOMB) != 0;
@@ -191,25 +196,27 @@ pub extern "C" fn sift_tomb_release_update(rel: &sift_abi::HostRel, a: &CSiftTom
         unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
     }
 }
+fn tomb_append_slice(rel: &sift_abi::HostRel, tl: &mut CSiftTombLog, entries: &[CSiftTomb]) {
+    crate::common::rel_result(Some(rel), || {
+        let seg = tomb_lock_seg_rs(rel, tl)?;
+        let hint = if tl.append_gen == seg.generation { tl.append_tail } else { INVALID_BLOCK_NUMBER };
+        let res = tomb_append_seg_rs(rel, Some(tl), &seg, hint, entries);
+        unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
+        tl.append_tail = res?;
+        tl.append_gen = seg.generation;
+        tl.written += entries.len() as u64;
+        Ok(())
+    });
+}
 pub extern "C" fn sift_tomb_append_many(
     rel: &sift_abi::HostRel,
     tl: &mut CSiftTombLog,
     ents: Option<PgRef<'_, CSiftTomb>>,
     n: c_int,
 ) {
-    unsafe {
-        pg_result(rel.as_ptr(), || {
-            let seg = tomb_lock_seg_rs(rel, tl)?;
-            let hint = if tl.append_gen == seg.generation { tl.append_tail } else { INVALID_BLOCK_NUMBER };
-            let entries = crate::guard::opt_slice(ents.map_or(ptr::null_mut(), PgRef::as_ptr).cast_const(), n as usize);
-            let res = tomb_append_seg_rs(rel, Some(tl), &seg, hint, entries);
-            unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
-            tl.append_tail = res?;
-            tl.append_gen = seg.generation;
-            tl.written += n as u64;
-            Ok(())
-        });
-    }
+    let entries =
+        unsafe { crate::guard::opt_slice(ents.map_or(ptr::null_mut(), PgRef::as_ptr).cast_const(), n as usize) };
+    tomb_append_slice(rel, tl, entries);
 }
 pub extern "C" fn sift_tomb_append(
     rel: &sift_abi::HostRel,
@@ -222,5 +229,5 @@ pub extern "C" fn sift_tomb_append(
     succ: u64,
 ) {
     let e = CSiftTomb { key, succ, xid, cid, kind: kind as u16, flags, seq: 0 };
-    sift_tomb_append_many(rel, t, unsafe { PgRef::from_raw(&e) }, 1);
+    tomb_append_slice(rel, t, core::slice::from_ref(&e));
 }

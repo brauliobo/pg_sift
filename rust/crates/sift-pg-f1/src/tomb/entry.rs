@@ -1,6 +1,8 @@
+use crate::common::{global_result_out, rel_result, rel_result_out};
 use crate::lane::lane::{blocks_to_extents, lane_block_list};
 use crate::lane::write::{OpenLanes, SealRule, f1lt_lane_refresh_rs, f1lt_seal_open_rs};
 use crate::store::host::StoreCallback;
+use crate::store::ops::CSiftDirSnapshot;
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
@@ -11,18 +13,17 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::mem::alloc_slice_current;
 use sift_pg_base::pg::pg_entry;
 use sift_pg_base::pg_leaf;
 /* ---- F1 Lane entrypoints ---- */
 pub fn sift_lane_flag_sealed(index: &sift_abi::HostRel, entry: &CSiftSegEntry, whole: bool) {
-    crate::common::rel_result(Some(index), || crate::lane::ops::f1lt_flag_chains_rs(index, entry, whole));
+    rel_result(Some(index), || crate::lane::ops::f1lt_flag_chains_rs(index, entry, whole));
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lane_seal(
-    index: *mut sift_abi::HostRel,
+pub extern "C" fn sift_lane_seal(
+    index: &sift_abi::HostRel,
     force: bool,
     hdrsize: usize,
     format: u16,
@@ -30,18 +31,18 @@ pub unsafe extern "C" fn sift_lane_seal(
     limit: u32,
     has_records: unsafe extern "C" fn(*mut HostRel, *const CSiftSegEntry) -> bool,
 ) -> u64 {
-    unsafe {
-        pg_result_out(index, 0u64, |generation| {
-            let has_records = |act: &CSiftSegEntry| {
-                let call = has_records as *const () as *mut core::ffi::c_void;
-                let mut entry = *act;
-                let ask = pg_leaf!(StoreCallback; n0: 5, p0: call, p1: index, p2: ptr::from_mut(&mut entry)).try_run();
-                ask.map(|answer| answer.b0)
+    rel_result_out(Some(index), 0u64, |generation| {
+        let has_records = |act: &CSiftSegEntry| {
+            let call = has_records as *const () as *mut core::ffi::c_void;
+            let mut entry = *act;
+            let ask = unsafe {
+                pg_leaf!(StoreCallback; n0: 5, p0: call, p1: index.as_ptr(), p2: ptr::from_mut(&mut entry)).try_run()
             };
-            *generation = sift_lane_seal_ex(&*index, force, hdrsize, format, flags, limit, &has_records)?.generation;
-            Ok(())
-        })
-    }
+            ask.map(|answer| answer.b0)
+        };
+        *generation = sift_lane_seal_ex(index, force, hdrsize, format, flags, limit, &has_records)?.generation;
+        Ok(())
+    })
 }
 pub fn sift_lane_seal_ex(
     index: &HostRel,
@@ -82,14 +83,12 @@ pub fn sift_lane_refresh(
     Ok(open)
 }
 pub extern "C" fn sift_lane_blocks(index: &sift_abi::HostRel, entry: &CSiftSegEntry, n: &mut c_int) -> *mut u32 {
-    unsafe {
-        pg_result_out(index.as_ptr(), ptr::null_mut(), |out| {
-            let blocks = lane_block_list(index, entry)?;
-            *n = blocks.len() as c_int;
-            *out = alloc_slice_current(&blocks)?;
-            Ok(())
-        })
-    }
+    rel_result_out(Some(index), ptr::null_mut(), |out| {
+        let blocks = lane_block_list(index, entry)?;
+        *n = blocks.len() as c_int;
+        *out = alloc_slice_current(&blocks)?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_lane_extents(
     index: *mut sift_abi::HostRel,
@@ -107,33 +106,27 @@ pub unsafe extern "C" fn sift_lane_extents(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tomb_hot_pred(t: &CSiftTombLog, key: u64, pred: &mut u64) -> bool {
-    unsafe {
-        pg_global::result_out(false, |found| {
-            if let Some(older) = t.hot_pred(key)? {
-                (*pred, *found) = (older, true);
-            }
-            Ok(())
-        })
-    }
+    global_result_out(false, |found| {
+        if let Some(older) = t.hot_pred(key)? {
+            (*pred, *found) = (older, true);
+        }
+        Ok(())
+    })
 }
 /// The walk of the test function that lists deletion records.
 pub(crate) extern "C" fn sift_tomb_walk_begin<'a>(t: Option<&'a mut CSiftTombLog>) -> *mut TombWalk<'a> {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = Box::into_raw(Box::new(TombWalk::new(t)?));
-            Ok(())
-        })
-    }
+    global_result_out(ptr::null_mut(), |out| {
+        *out = Box::into_raw(Box::new(TombWalk::new(t)?));
+        Ok(())
+    })
 }
 pub(crate) extern "C" fn sift_tomb_walk_next_rec(w: &mut TombWalk<'_>, n: &mut u32) -> *mut CSiftTomb {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            let record = w.next_record()?;
-            *n = record.len() as u32;
-            *out = record.as_mut_ptr();
-            Ok(())
-        })
-    }
+    global_result_out(ptr::null_mut(), |out| {
+        let record = w.next_record()?;
+        *n = record.len() as u32;
+        *out = record.as_mut_ptr();
+        Ok(())
+    })
 }
 pub(crate) extern "C" fn sift_tomb_walk_end(w: Option<sift_pg_base::pg::borrow::PgRef<'_, TombWalk<'_>>>) {
     unsafe {
@@ -141,32 +134,27 @@ pub(crate) extern "C" fn sift_tomb_walk_end(w: Option<sift_pg_base::pg::borrow::
     };
 }
 
+fn with_tomb_dir(
+    rel: &HostRel,
+    t: &mut CSiftTombLog,
+    f: impl FnOnce(&HostRel, &mut CSiftTombLog, Option<&CSiftDirSnapshot>) -> Result<(), SiftError>,
+) {
+    rel_result(Some(rel), || {
+        // SAFETY: the directory slot outlives the tombstone log borrow.
+        let dir = unsafe { &*t.directory_slot()?.get() };
+        f(rel, t, dir.as_ref().map(crate::store::ops::Directory::header))
+    });
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tomb_sync(rel: &sift_abi::HostRel, t: &mut CSiftTombLog) {
-    unsafe {
-        pg_result(rel.as_ptr(), || {
-            let dir = &*t.directory_slot()?.get();
-            sift_rs_f1_tomb_sync(rel, t, dir.as_ref().map(crate::store::ops::Directory::header), false)
-        })
-    };
+    with_tomb_dir(rel, t, |rel, t, dir| sift_rs_f1_tomb_sync(rel, t, dir, false));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tomb_sync_header(rel: &sift_abi::HostRel, t: &mut CSiftTombLog) {
-    unsafe {
-        pg_result(rel.as_ptr(), || {
-            let dir = &*t.directory_slot()?.get();
-            tomb_sync_hdr_inner(rel, t, dir.as_ref().map(crate::store::ops::Directory::header)).map(|_| ())
-        })
-    };
+    with_tomb_dir(rel, t, |rel, t, dir| tomb_sync_hdr_inner(rel, t, dir).map(|_| ()));
 }
 pub fn sift_tomb_sync_all(rel: &sift_abi::HostRel, t: &mut CSiftTombLog) {
-    // SAFETY: caller passes valid relation and tomb log.
-    unsafe {
-        pg_result(rel.as_ptr(), || {
-            let dir = &*t.directory_slot()?.get();
-            sift_rs_f1_tomb_sync(rel, t, dir.as_ref().map(crate::store::ops::Directory::header), true)
-        })
-    };
+    with_tomb_dir(rel, t, |rel, t, dir| sift_rs_f1_tomb_sync(rel, t, dir, true));
 }
 #[pg_entry]
 pub fn sift_xid_state(xid: u32) -> Result<u32, SiftError> {

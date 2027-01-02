@@ -68,16 +68,18 @@ pub(crate) fn seg_read_stream<'a, const OPEN: bool>(
     crate::table::leaf::sift_f2_pg_point(c"sift-f1-seg-read")?;
     // SAFETY: `seg` is an open segment, and `dst` is valid for `dst.len()` bytes.
     sift_r3_sr_get_copy(seg, off, dst)?;
-    // SAFETY: successful stream reads initialize the entire destination.
-    let dst = unsafe { opt_slice_mut::<u8>(dst.as_mut_ptr().cast(), dst.len()) };
-    #[cfg(feature = "testing")]
-    // SAFETY: test fault-injection globals on backend thread.
-    unsafe {
-        let corrupt_at = sift_test_seg_flip_at;
-        if corrupt_at != u64::MAX && corrupt_at >= off && (corrupt_at - off) < (dst.len() as u64) {
-            dst[(corrupt_at - off) as usize] ^= sift_test_seg_flip_mask;
+    // SAFETY: successful stream reads initialize the entire destination; test globals live on backend thread.
+    let dst = unsafe {
+        let dst = opt_slice_mut::<u8>(dst.as_mut_ptr().cast(), dst.len());
+        #[cfg(feature = "testing")]
+        {
+            let corrupt_at = sift_test_seg_flip_at;
+            if corrupt_at != u64::MAX && corrupt_at >= off && (corrupt_at - off) < (dst.len() as u64) {
+                dst[(corrupt_at - off) as usize] ^= sift_test_seg_flip_mask;
+            }
         }
-    }
+        dst
+    };
     Ok(dst)
 }
 pub(crate) fn seg_read<const OPEN: bool>(

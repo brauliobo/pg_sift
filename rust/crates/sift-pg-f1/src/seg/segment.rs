@@ -88,6 +88,11 @@ impl<'s, const OPEN: bool> SegmentReader<'s, OPEN> {
         unsafe { McxtRef::from_raw(self.seg.mcxt) }
     }
     #[inline]
+    pub(crate) const fn index(self) -> &'s sift_abi::HostRel {
+        // SAFETY: an open segment holds a valid relation handle for `'s`.
+        unsafe { &*self.seg.index }
+    }
+    #[inline]
     pub(crate) const fn header(self) -> &'s SiftSegHeaderDataC {
         // SAFETY: an open segment has its header.
         unsafe { &*self.seg.hdr }

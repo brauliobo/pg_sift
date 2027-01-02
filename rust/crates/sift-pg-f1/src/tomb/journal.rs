@@ -62,8 +62,7 @@ impl CSiftTombLog {
         let pages = match self.journal_pages {
             Some(pages) => pages,
             None => {
-                // SAFETY: the cache lives in its log's context.
-                let cx = unsafe { McxtRef::from_raw(self.context()?.as_ptr()) };
+                let cx = self.context()?;
                 let mut pages = cx.zeroed::<JournalPages>()?;
                 pages.directory.get_mut().dir_blk = INVALID_BLOCK_NUMBER;
                 *self.journal_pages.insert(pages.leak().into())

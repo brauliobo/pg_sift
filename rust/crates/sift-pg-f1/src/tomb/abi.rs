@@ -98,7 +98,7 @@ pub struct CTombHdrInfo {
     pub keys_cover: bool,
 }
 impl CSiftTombLog {
-    pub(super) fn context(&self) -> Result<&sift_abi::HostMemCtx, sift_host::SiftError> {
+    pub(super) fn context<'a>(&self) -> Result<&'a sift_abi::HostMemCtx, sift_host::SiftError> {
         self.cxt
             .map(|p| unsafe { p.as_ref() })
             .ok_or_else(|| sift_host::SiftError::invariant("missing tombstone context"))

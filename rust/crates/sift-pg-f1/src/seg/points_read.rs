@@ -13,9 +13,8 @@ use crate::seg::{GOrdLeafC, PointLeafC, SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS, head
 use crate::table::col::gorder::read::SiftCGOrdHdrC;
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_pk_bytes};
 use core::cell::RefCell;
-use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgVec};
+use sift_pg_base::pg::{McxtOps, PgVec};
 use sift_pg_base::zero::FromZeros;
 #[derive(Debug)]
 pub struct CachedPoints {
@@ -85,11 +84,8 @@ fn keep_points(seg: Segment<'_>, points: &[PointLeafC], orders: &[GOrdLeafC<'_>]
         return Ok(());
     }
     let state = seg.state();
-    // SAFETY: `seg.mcxt` is the open segment's memory context; `kept` owns the cache entry.
-    let cx: *mut HostMemCtx =
-        unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(seg.mcxt, c"sift cache segment points")? };
-    // SAFETY: `cx` is a fresh context handed to `sift_cseg_pts_keep`, which owns all slices in it.
-    let kept: McxtRef<'static> = unsafe { McxtRef::from_raw(cx) };
+    let kept = crate::seg::sets::cache_memory(seg, c"sift cache segment points")?;
+    let cx = kept.as_ptr();
     let mut go = PgVec::with_capacity_in(kept, orders.len())?;
     for order in orders {
         go.push(order.clone_empty())?;

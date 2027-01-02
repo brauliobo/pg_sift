@@ -28,7 +28,7 @@ use sift_maint::tomb_alg::{
 };
 use sift_pg_base::guard::free_opt;
 use sift_pg_base::guard::write_slice;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, PgVec, context, mcxt_current};
+use sift_pg_base::pg::{McxtRef, PgMemCtx, PgVec, context, mcxt_current};
 use sift_pg_base::pg_leaf;
 pub(crate) fn tomb_corrupt(rel: &HostRel, detail: &str) -> SiftError {
     if let Err(e) = crate::tomb::ops::tomb_corrupt_rs(rel, detail) {
@@ -132,15 +132,15 @@ impl TombArray {
 }
 pub(crate) fn tomb_flatten_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     if t.recent.len != 0 {
-        t.ents.merge(unsafe { McxtRef::from_raw(t.context()?.as_ptr()) }, t.recent.entries())?;
+        let cx = t.context()?;
+        t.ents.merge(cx, t.recent.entries())?;
         t.recent.len = 0;
     }
     Ok(())
 }
 fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     tomb_flatten_inner(t)?;
-    // SAFETY: the runs stay in the context of the log.
-    let cx = unsafe { McxtRef::from_raw(t.context()?.as_ptr()) };
+    let cx = t.context()?;
     let runs = t.runs.make(cx)?;
     runs.entries.add(t.ents.entries())?;
     t.ents.release();
@@ -151,35 +151,33 @@ fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     Ok(())
 }
 fn tomb_add_inner(t: &mut CSiftTombLog, batch: &mut [CSiftTomb], limit: u64) -> Result<(), SiftError> {
-    unsafe {
-        let mut hot_err: Option<SiftError> = None;
-        let (dvecs, dv_oldest) = scan_tomb_batch(as_tomb_slice(batch), t.dv_oldest, |succ, pred| {
-            if hot_err.is_none()
-                && let Err(e) = t.enter_hot(succ, pred)
-            {
-                hot_err = Some(e);
-            }
-        });
-        if let Some(e) = hot_err {
-            return Err(e);
+    let mut hot_err: Option<SiftError> = None;
+    let (dvecs, dv_oldest) = scan_tomb_batch(as_tomb_slice(batch), t.dv_oldest, |succ, pred| {
+        if hot_err.is_none()
+            && let Err(e) = t.enter_hot(succ, pred)
+        {
+            hot_err = Some(e);
         }
-        t.dvecs = t.dvecs.saturating_add(dvecs);
-        t.dv_oldest = dv_oldest;
-        tomb_radix_sort(as_tomb_slice_mut(batch));
-        let n = drop_spent_locks(as_tomb_slice_mut(batch));
-        let kept = &batch[..n];
-        let plan = plan_tomb_merge(t.ents.len, t.recent.len, n as u32, t.spill, limit);
-        let cx = McxtRef::from_raw(t.context()?.as_ptr());
-        let target = if plan.into_main { &mut t.ents } else { &mut t.recent };
-        target.merge(cx, kept)?;
-        if plan.flatten_after {
-            tomb_flatten_inner(t)?;
-        }
-        if plan.spill_after {
-            tomb_spill_inner(t)?;
-        }
-        Ok(())
+    });
+    if let Some(e) = hot_err {
+        return Err(e);
     }
+    t.dvecs = t.dvecs.saturating_add(dvecs);
+    t.dv_oldest = dv_oldest;
+    tomb_radix_sort(as_tomb_slice_mut(batch));
+    let n = drop_spent_locks(as_tomb_slice_mut(batch));
+    let kept = &batch[..n];
+    let plan = plan_tomb_merge(t.ents.len, t.recent.len, n as u32, t.spill, limit);
+    let cx = t.context()?;
+    let target = if plan.into_main { &mut t.ents } else { &mut t.recent };
+    target.merge(cx, kept)?;
+    if plan.flatten_after {
+        tomb_flatten_inner(t)?;
+    }
+    if plan.spill_after {
+        tomb_spill_inner(t)?;
+    }
+    Ok(())
 }
 pub(crate) fn tomb_sync_hdr_inner<'a>(
     rel: &HostRel,

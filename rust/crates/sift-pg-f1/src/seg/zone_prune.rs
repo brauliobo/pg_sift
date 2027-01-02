@@ -173,8 +173,7 @@ fn zone_block(block: &[i64], n: usize) -> Zones<'_> {
     let (sum, rest) = rest.split_at(n);
     let (counts, sets) = rest.split_at((3 * n).div_ceil(2));
     // SAFETY: both ranges start on an eight-byte boundary. The counts may have one trailing padding word.
-    let (_, counts, _) = unsafe { counts.align_to::<u32>() };
-    let (_, set, _) = unsafe { sets.align_to::<[u64; 4]>() };
+    let (counts, set) = unsafe { (counts.align_to::<u32>().1, sets.align_to::<[u64; 4]>().1) };
     let (nnull, counts) = counts.split_at(n);
     let (nvals, flags) = counts.split_at(n);
     let flags = &flags[..n];
