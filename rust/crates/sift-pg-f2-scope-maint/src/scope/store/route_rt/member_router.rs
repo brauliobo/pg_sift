@@ -51,38 +51,26 @@ pub(super) fn build_router_with(
 ) -> *mut CScopeRouter {
     let mut out: *mut CScopeRouter = ptr::null_mut();
     unsafe {
-        with_scope_meta(
-            storage_ptr,
-            ord,
-            snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            mcxt.as_ptr(),
-            c"sift scope router",
-            |st, store, plan, slot, meta| {
-                let mut mask = SiftScopeReadMaskC::default();
-                if mask_fn(st, store, plan, slot, meta, &mut mask) {
-                    let bytes = (u64::from(mask.n).div_ceil(64).max(1) as usize) * 8;
-                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(mcxt);
-                    let mut cp: *mut u64 = ptr::null_mut();
-                    pg_rs_call((*st).base.cast(), |eb| {
-                        cp = crate::f2::scope::store::common::host_alloc_cur(bytes, false, eb).cast();
-                        if cp.is_null() {
-                            return SiftStatus::ErrOom;
-                        }
-                        if !mask.want.is_null() {
-                            sift_pg_base::guard::copy_opt(mask.want.cast::<u8>(), cp.cast(), bytes);
-                        }
-                        SiftStatus::Ok
-                    });
-                    mask.want = cp;
-                    out = router_of(
-                        sift_pg_base::pg::held((*st).base.cast::<sift_abi::HostRel>()),
-                        &*meta,
-                        &mask,
-                        &*plan,
-                    );
-                }
-            },
-        );
+        with_scope_meta(storage_ptr, ord, snap, mcxt.as_ptr(), c"sift scope router", |st, store, plan, slot, meta| {
+            let mut mask = SiftScopeReadMaskC::default();
+            if mask_fn(st, store, plan, slot, meta, &mut mask) {
+                let bytes = (u64::from(mask.n).div_ceil(64).max(1) as usize) * 8;
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(mcxt);
+                let mut cp: *mut u64 = ptr::null_mut();
+                pg_rs_call((*st).base.cast(), |eb| {
+                    cp = crate::f2::scope::store::common::host_alloc_cur(bytes, false, eb).cast();
+                    if cp.is_null() {
+                        return SiftStatus::ErrOom;
+                    }
+                    if !mask.want.is_null() {
+                        sift_pg_base::guard::copy_opt(mask.want.cast::<u8>(), cp.cast(), bytes);
+                    }
+                    SiftStatus::Ok
+                });
+                mask.want = cp;
+                out = router_of(sift_pg_base::pg::held((*st).base.cast::<sift_abi::HostRel>()), &*meta, &mask, &*plan);
+            }
+        });
     }
     out
 }
@@ -258,7 +246,7 @@ crate::scope::store::pg::pg_safe_fns! {
             with_scope_meta(
                 &*storage_ptr,
                 ord,
-                snap,
+                snap.as_ref(),
                 cur_cx,
                 c"sift scope probe members",
                 |st, store, plan, slot, m| {

@@ -170,25 +170,26 @@ sift_pg_base::pg_backend_local! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) layout_par(par: &CF2ScopePar, sh: &mut ScopeBuildShared) -> usize => { let mut at = maxalign(size_of::<ScopeBuildShared>()); sh.pairs_off = at; at += maxalign({ pair_bytes(&*par.pm) }); sh.dict_lens_off = if sh.dict_n > 0 { at } else { 0 }; sh.dict_data_off = at; if sh.dict_n > 0 { at += maxalign(size_of::<u32>() * sh.dict_n as usize); sh.dict_data_off = at; at += maxalign(sh.dict_bytes); } sh.handoff_off = at; let np = (par.nworkers + 1).max(1) as usize; sh.handoff_slot = maxalign_down((par.handoff_bytes as usize) / np) as u64; at += (sh.handoff_slot as usize) * np; sh.merge_handoff_off = at; sh.merge_handoff_bytes = maxalign_down(par.merge_handoff_bytes as usize) as u64; at + sh.merge_handoff_bytes as usize };
 }
-pub(crate) unsafe fn sift_f2s_par_begin(
-    storage_ptr: &CScopeStorageFull,
+pub(crate) fn sift_f2s_par_begin(
+    storage: &CScopeStorageFull,
     heap: &sift_abi::HostRel,
-    cfg_ptr: &CScopeCfgFull,
-    pm: *const SiftScopePairMapC,
-    input: *mut CScopeInput,
+    cfg: &CScopeCfgFull,
+    pm: Option<&SiftScopePairMapC>,
+    input: &mut CScopeInput,
     snap: &sift_abi::HostSnap,
     sort_bytes: usize,
 ) -> *mut CF2ScopePar {
+    let Some(pm) = pm else { return ptr::null_mut() };
+    // SAFETY: `storage`, `heap`, `cfg`, `pm`, `input`, and `snap` are live for the parallel build.
     unsafe {
-        let (storage, cfg, inp) = (storage_ptr, cfg_ptr, &*input);
         Phase::ParBegin.visit();
-        if inp.nparts() == 0
-            || inp.sums.granules == 0
+        if input.nparts() == 0
+            || input.sums.granules == 0
             || cfg.run.is_null()
-            || !((*pm).base).is_null()
-            || { sift_pg_w6b_rel_uses_local_bufs(storage.base.cast()) }
+            || !pm.base.is_null()
+            || sift_pg_w6b_rel_uses_local_bufs(storage.base.cast())
             || sift_pg_w6b_is_in_parallel_mode()
-            || { sift_pg_w6b_temp_file_limit() } == 0
+            || sift_pg_w6b_temp_file_limit() == 0
         {
             return ptr::null_mut();
         }
@@ -210,7 +211,7 @@ pub(crate) unsafe fn sift_f2s_par_begin(
             pool: ptr::null_mut(),
         };
         let mut header: ScopeBuildShared = FromZeros::new_zeroed();
-        let max_p = (((*cfg.run.cast::<CF2ScopeRun>()).workers + 1) as u32).min(inp.sums.granules);
+        let max_p = (((*cfg.run.cast::<CF2ScopeRun>()).workers + 1) as u32).min(input.sums.granules);
         let fixed_layout = layout_par(&par, &mut header);
         let key_bytes = sift_scope_build_key_bytes(cfg.shape, cfg.time_leaf >= 0);
         let Some(sol) = solve_par_build_budget(
@@ -484,10 +485,10 @@ pub(super) unsafe fn participate(
             (*pcb).build = b;
             {
                 sift_f2s_dims_seed(&mut *b, &dim_plan)?;
-                scan.scan(b, (*sh).excl_leaf, &dim_plan, qfirst, qend, &mut *mem.cast())?;
+                scan.scan(&mut *b, (*sh).excl_leaf, &dim_plan, qfirst, qend, &mut *mem.cast())?;
                 super::list::cube::sift_rs_f2b_list_cube_attach(
-                    (&raw mut scan).cast(),
-                    b,
+                    &mut scan,
+                    &mut *b,
                     spec.legacy_f2,
                     (*sh).excl_leaf,
                     qfirst,

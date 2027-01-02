@@ -50,24 +50,26 @@ impl SlcLookupState {
     /// declares `list_lookup` on one of the detected list-cube groups, open a
     /// lookup cache and append a mapped group (`complete = 1 | SLC_GRP_LIST_LOOKUP`)
     /// to `groups`.
-    pub(crate) unsafe fn try_open(
-        scope_rel: *mut sift_abi::HostRel,
-        base_rel: *mut sift_abi::HostRel,
-        store: *const sift_pg_table::types::CSiftF2Store,
-        snap: *mut sift_abi::HostSnap,
+    pub(crate) fn try_open(
+        scope_rel: Option<&sift_abi::HostRel>,
+        base_rel: Option<&sift_abi::HostRel>,
+        store: Option<&CF2Store>,
+        snap: Option<&sift_abi::HostSnap>,
         cx: *mut sift_abi::HostMemCtx,
         groups: &mut [CSiftScopeListCubeGroup; SIFT_SLC_MAX_GROUPS],
         ng: &mut u16,
     ) -> Option<Self> {
+        let (Some(base_rel_r), Some(st)) = (base_rel, store) else {
+            return None;
+        };
+        if usize::from(*ng) >= SIFT_SLC_MAX_GROUPS {
+            return None;
+        }
+        let base_rel = base_rel_r.as_ptr();
+        let snap = snap.map_or(ptr::null_mut(), |s| s.as_ptr());
+        // SAFETY: `scope_rel`, `base_rel`, `store`, and `snap` are live for the open lookup cache.
         unsafe {
-            if base_rel.is_null() || store.is_null() || usize::from(*ng) >= SIFT_SLC_MAX_GROUPS {
-                return None;
-            }
-            let st = &*store.cast::<CF2Store>();
-            let scope_opt = scope_list_lookup_opt(
-                scope_rel.cast::<sift_abi::HostRel>().as_ref(),
-                base_rel.cast::<sift_abi::HostRel>().as_ref(),
-            );
+            let scope_opt = scope_list_lookup_opt(scope_rel, Some(base_rel_r));
             let from_scope = !scope_opt.is_null();
             let source = if from_scope {
                 let decl =
@@ -76,7 +78,7 @@ impl SlcLookupState {
                     return None;
                 }
                 CListLookupSource {
-                    index: scope_rel,
+                    index: scope_rel.map_or(ptr::null_mut(), |r| r.as_ptr()),
                     base: base_rel.cast(),
                     schema: st.schema.cast::<CColSchema>(),
                     decl: decl.cast(),

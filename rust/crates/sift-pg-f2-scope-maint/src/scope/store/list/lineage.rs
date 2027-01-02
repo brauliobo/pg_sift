@@ -1,7 +1,6 @@
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::state::opt_slice;
-use core::ffi::{c_char, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use core::ffi::c_char;
 use sift_f2_scope_store::fuse_plan::fuse_clustering_decide;
 use sift_f2_scope_store::list_meas::{LIST_ENUM_MAX, MEAS_ASIDE, fold_list_row_range};
 #[inline]
@@ -197,24 +196,18 @@ pub(crate) fn sift_rs_f2b_list_slab_row(
 /* ---- 2. lineage_handoff.c V3 pure run replay ---- */
 /* ---- 3. sibling_preagg.c validation & map-granule assembly ---- */
 /* ---- 4. build_fused.c clustering ---- */
-pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
+pub fn sift_rs_f2b_fuse_clustering(
     want_flags: u32,
     member_leads_key: bool,
     nmembers: u32,
     nkeys: u32,
     total_rows: u64,
     gran_rows: u64,
-    first_key_cb: unsafe fn(*const c_void, u32, *mut i64, *mut SiftErrBuf) -> SiftStatus,
-    cb_arg: *const c_void,
+    mut first_key_cb: impl FnMut(u32) -> Result<Option<u32>, sift_host::SiftError>,
     flags_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let flags = fuse_clustering_decide(want_flags, member_leads_key, nmembers, nkeys, total_rows, gran_rows, |i| {
-        let mut v = -1i64;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { first_key_cb(cb_arg, i, &mut v, &mut eb) };
-        crate::scope::store::status_to_err(st, &eb)?;
-        Ok::<_, sift_host::SiftError>(if v < 0 { None } else { Some(v as u32) })
+    *flags_out = fuse_clustering_decide(want_flags, member_leads_key, nmembers, nkeys, total_rows, gran_rows, |i| {
+        first_key_cb(i)
     })?;
-    *flags_out = flags;
     Ok(())
 }

@@ -83,7 +83,7 @@ pub extern "C" fn sift_scope_relocate_tail(
     let mut ret_val = false;
     unsafe {
         crate::pg_try_fn(index.as_ptr(), || {
-            sift_rs_f2b_relocate_tail(index, previous, ptr::from_mut(guard), skip_gen_from, &mut ret_val)
+            sift_rs_f2b_relocate_tail(index, previous, guard, skip_gen_from, &mut ret_val)
         });
     }
     ret_val

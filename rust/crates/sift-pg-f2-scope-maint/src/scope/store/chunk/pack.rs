@@ -117,16 +117,7 @@ crate::scope::store::pg::pg_safe_fns! {
         let mut transposed = false;
         let zsrc: &[u8] = if !spans.is_empty() {
             work.resize(rlen_u, 0);
-            l1_delta = sift_scope_l1_exact_delta(
-                work.as_mut_ptr(),
-                raw.as_ptr(),
-                start,
-                rlen,
-                cold_end,
-                &spans,
-                spans.len() as u32,
-                true,
-            );
+            l1_delta = sift_scope_l1_exact_delta(&mut work, Some(&raw), start, cold_end, &spans, true);
             let src_for_planes: &[u8] = if l1_delta { &work } else { &raw };
             planes.resize(rlen_u, 0);
             transposed = chunk_planes(&mut planes, src_for_planes, start, rlen, spans, true);

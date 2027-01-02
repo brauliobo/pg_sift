@@ -37,26 +37,30 @@ const _: () = {
     assert!(size_of::<CScopeNewPart>() == 32);
 };
 /// The leading parts of the input that fit in `cap` bytes, null when all of them do.
-pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
+pub(crate) fn sift_f2b_hook_input_slice_budget_run(
     rel: Option<&HostRel>,
-    full: *const CScopeInput,
-    mr: *const CManifestRead,
+    full: Option<&CScopeInput>,
+    mr: Option<&CManifestRead>,
     cap: u64,
     partial_out: &mut bool,
     total_out: &mut u32,
 ) -> Result<*mut CScopeInput, sift_host::SiftError> {
+    (*partial_out, *total_out) = (false, 0);
+    if cap == 0 {
+        return Ok(ptr::null_mut());
+    }
+    // SAFETY: `full` and `mr` are valid when present; `rel` is open if present.
     unsafe {
-        (*partial_out, *total_out) = (false, 0);
-        if cap == 0 {
-            return Ok(ptr::null_mut());
-        }
-        let mut src = full;
-        if src.is_null() && !mr.is_null() && (*mr.cast::<CManifestRead>()).n > 0 {
+        let mut src = full.map_or(ptr::null(), ptr::from_ref);
+        if src.is_null()
+            && let Some(mr) = mr
+            && mr.n > 0
+        {
             let cx = create_temp_mcxt(c"sift scope slice capture".as_ptr())?;
             let mut tmp: CScopeCursor = sift_pg_base::zero::FromZeros::new_zeroed();
             tmp.rel = rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr());
             tmp.cx = cx;
-            let rs = tmp.capture(&*mr, 0);
+            let rs = tmp.capture(mr, 0);
             sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
             rs?;
             src = tmp.input;
@@ -130,7 +134,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 return Ok(Tier::Urgent);
             }
             Phase::DiffParts.visit();
-            let diff = diff_parts(rel.as_ptr(), &m, &mr, true);
+            let diff = diff_parts(Some(rel), &m, &mr, true);
             let mut edits = 0u32;
             let counted = diff.and_then(|d| {
                 snap.map_or(Ok(()), |snap| sift_pg_pair_edits_count(rel, s, &m, &*snap.as_ptr(), &mut edits))?;
@@ -147,12 +151,13 @@ crate::scope::store::pg::pg_safe_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) part_shape(rel: Option<&HostRel>, d: &CSiftPartDesc, part_id: u32,) -> Result<(u32, u64), sift_host::SiftError> => { if d.ngranules != 0 || d.nrows == 0 { return Ok((d.ngranules, d.nrows)); } { let (sc, old) = enter_temp_mcxt(c"sift scope part shape".as_ptr())?; let shape = sift_pg_part_open_desc(rel, d, part_id).map(|p| { let h = p.as_ref().hdr(); (h.ngranules, h.nrows) }); drop(old); sift_pg_base::pg::mcxt::pg_mcxt_delete(sc.cast()); shape } };
 }
-pub(crate) unsafe fn diff_parts(
-    rel: *mut HostRel,
+pub(crate) fn diff_parts(
+    rel: Option<&HostRel>,
     old: &SiftScopeMetaC,
     mr: &CManifestRead,
     allow_v3_skip: bool,
 ) -> Result<CSiftF2PartDiff, sift_host::SiftError> {
+    // SAFETY: `old` and `mr` are valid; `rel` is open if present.
     unsafe {
         let mut d = CSiftF2PartDiff { no_v3_skip: !allow_v3_skip, ..Default::default() };
         let scan = v3_scan(old, mr, allow_v3_skip, &[])?;
@@ -174,7 +179,7 @@ pub(crate) unsafe fn diff_parts(
         Phase::DiffPartsWithMode.visit();
         if av_on {
             sift_rs_f2a_scope_absorbed_read((*(&raw const old.absorbed)).get(), &mut av_rows)?;
-            sift_pg_horizon_u64(rel.cast::<sift_abi::HostRel>().as_ref(), &mut av_hz)?;
+            sift_pg_horizon_u64(rel, &mut av_hz)?;
         }
         if let Some(scan) = &scan {
             named = CGenMap::new(nold)?;
@@ -203,7 +208,7 @@ pub(crate) unsafe fn diff_parts(
                 continue;
             }
             let pid = e.part_id;
-            let parts = sift_pg_manifest_read_parts(rel.cast::<sift_abi::HostRel>().as_ref(), e)?;
+            let parts = sift_pg_manifest_read_parts(rel, e)?;
             Phase::DiffPartitionParts.visit();
             #[cfg(feature = "testing")]
             {
@@ -218,7 +223,7 @@ pub(crate) unsafe fn diff_parts(
                     d.unmerged_rows += pd.nrows.saturating_sub(pd.ndead);
                     continue;
                 }
-                let (ng, nr) = part_shape(rel.as_ref(), pd, pid as u32)?;
+                let (ng, nr) = part_shape(rel, pd, pid as u32)?;
                 if ng == 0 {
                     continue;
                 }
@@ -271,7 +276,7 @@ pub(crate) unsafe fn diff_parts(
         d.nabsorbing = sort_dedup(sift_pg_base::guard::opt_slice_mut(d.absorbing, d.nabsorbing as usize)) as u32;
         if d.nretired > 0 {
             if let Some((covered, bu_rows)) = crate::scope::store::bridge_rt::bridge_coverage(
-                &*rel,
+                rel.ok_or_else(|| sift_host::SiftError::invariant("missing relation for bridge coverage"))?,
                 sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize),
                 &live,
                 named.generations(),

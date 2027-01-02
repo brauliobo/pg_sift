@@ -214,9 +214,9 @@ impl CScopeCursor {
     crate::scope::store::pg::pg_safe_methods! {
         pub(crate) find(&mut self, g: u32) -> Result<u32, sift_host::SiftError> => { let s = self; Phase::CursorFind.visit(); let (mut lo, mut hi) = (0u32, (*s.input).nparts()); while lo + 1 < hi { let mid = lo + (hi - lo) / 2; let part = s.input_at(mid)?; if part.base <= g { lo = mid; } else { hi = mid; } } Ok(lo) };
     }
-    pub(crate) unsafe fn scan(
+    pub(crate) fn scan(
         &mut self,
-        b: *mut crate::cube::abi::RustScopeBuild,
+        b: &mut crate::cube::abi::RustScopeBuild,
         excl_leaf: i32,
         dims: &super::abi::CScopeDimPlan,
         first: u32,

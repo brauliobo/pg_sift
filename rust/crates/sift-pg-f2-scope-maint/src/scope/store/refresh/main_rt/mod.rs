@@ -76,7 +76,7 @@ unsafe extern "C" fn rebuild_smaller(arg: *mut c_void, keys: *const i64, nkeys: 
         scope_rebuild_cost(reread, live, dc, u32::from(r.nkey_chunks))
     }
 }
-pub(crate) unsafe fn refresh_object(
+pub(crate) fn refresh_object(
     old: &SiftScopeMetaC,
     spec: &mut CScopeBuildSpec,
     pm: *mut SiftScopePairMapC,
@@ -84,6 +84,7 @@ pub(crate) unsafe fn refresh_object(
     changed: &SiftConnKeysC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
 ) -> *mut bool {
+    // SAFETY: `old`, `spec`, `diff`, `changed`, and `src` are live; `pm` is valid for this rewrite.
     unsafe {
         let caller_cx = sift_pg_base::pg::mcxt_current();
         let (cx, caller) = crate::f2::scope::store::common::mcxt_create_switch(None, c"scope refresh rewrite", false);
@@ -365,8 +366,8 @@ impl RefreshInput<'_> {
                     crate::scope::store::absorb::sift_rs_f2b_absorb(
                         parts,
                         &*rel.cast::<sift_abi::HostRel>(),
-                        core::ptr::from_ref(diff).cast(),
-                        (&raw mut held).cast(),
+                        diff,
+                        &mut *(&raw mut held).cast(),
                         &mut abs,
                     )
                 });
@@ -410,8 +411,8 @@ impl RefreshInput<'_> {
             let sp = sift_f2s_sibling_preagg_open(
                 heap.cast::<sift_abi::HostRel>().as_ref(),
                 rel.cast::<sift_abi::HostRel>().as_ref(),
-                store,
-                &cfg,
+                Some(store),
+                Some(&cfg),
                 parts.excl_leaf,
             );
             let mm_n = i32::from(

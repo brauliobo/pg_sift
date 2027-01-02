@@ -316,19 +316,21 @@ unsafe extern "C" fn finish_ranges_cb(job: *const SiftScopeMergeJobC, arg: *mut 
         sift_pg_w6b_progress_build_phase(c"summaries".as_ptr(), u64::from((*sh).merge_plan.active_items));
     }
 }
-pub(crate) unsafe fn sift_f2s_par_build(
-    par_ptr: *mut CF2ScopePar,
-    cfg_ptr: &CScopeCfgFull,
+pub(crate) fn sift_f2s_par_build(
+    par: &mut CF2ScopePar,
+    cfg: &CScopeCfgFull,
     excl_leaf: i32,
     spec: &CScopeBuildSpec,
-    dim_plan: *const CScopeDimPlan,
+    dim_plan: Option<&CScopeDimPlan>,
 ) -> bool {
+    // SAFETY: `par`, `cfg`, `spec`, and `dim_plan` are live; `par.pool` and `ldr.shared` are initialized by `launch`.
     unsafe {
-        let (par, cfg) = (&mut *par_ptr, cfg_ptr);
         let mut hdr = make_header(par, cfg, MODE_BUILD);
-        if !dim_plan.is_null() && (*dim_plan).ndict > 0 {
-            hdr.dict_n = (*dim_plan).ndict;
-            hdr.dict_bytes = dim_plan_bytes(dim_plan.as_ref());
+        if let Some(dp) = dim_plan
+            && dp.ndict > 0
+        {
+            hdr.dict_n = dp.ndict;
+            hdr.dict_bytes = dim_plan_bytes(Some(dp));
         }
         if par.nworkers == 0 || (par.pool.is_null() && !launch(par, &hdr)) {
             return false;
@@ -364,21 +366,23 @@ pub(crate) unsafe fn sift_f2s_par_build(
         sh.spec.pool_budget = ptr::null_mut();
         sh.spec.mem_budget = par.share as u64;
         sh.spec.pool_limit = sift_f2s_obj_limit().min(par.share as u64 / 8);
-        if !dim_plan.is_null() && (*dim_plan).ndict > 0 {
-            let dbytes = dim_plan_bytes(dim_plan.as_ref());
-            if sh.dict_lens_off != 0 && (*dim_plan).ndict <= sh.dict_n && dbytes <= sh.dict_bytes {
+        if let Some(dim_plan) = dim_plan
+            && dim_plan.ndict > 0
+        {
+            let dbytes = dim_plan_bytes(Some(dim_plan));
+            if sh.dict_lens_off != 0 && dim_plan.ndict <= sh.dict_n && dbytes <= sh.dict_bytes {
                 sift_f2s_dim_plan_pack(
-                    &*dim_plan,
+                    dim_plan,
                     (sh as *mut ScopeBuildShared).byte_add(sh.dict_lens_off).cast(),
                     (sh as *mut ScopeBuildShared).byte_add(sh.dict_data_off).cast(),
                 );
             } else {
                 crate::pg_result(par.storage.summaries.cast(), || {
-                    sift_pg_dim_plan_write_fs(sh.files(), super::DIM_PLAN, &*dim_plan)
+                    sift_pg_dim_plan_write_fs(sh.files(), super::DIM_PLAN, dim_plan)
                 });
                 sh.dict_lens_off = 0;
             }
-            sh.dict_n = (*dim_plan).ndict;
+            sh.dict_n = dim_plan.ndict;
             sh.dict_bytes = dbytes;
         }
         sh.mode = MODE_BUILD;

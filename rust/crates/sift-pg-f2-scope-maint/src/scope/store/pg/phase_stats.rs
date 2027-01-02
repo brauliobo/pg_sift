@@ -165,7 +165,7 @@ crate::scope::store::pg::pg_safe_fns! {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))] pub(crate) sift_pg_scan_pair_fold(pm: Option<&crate::f2::cube::abi::SiftScopePairMapC>, begin: bool) => { let p = pm.map_or(ptr::null(), |m| ptr::from_ref(m).cast()); let _ = { reads::sift_f2s_pg_f2s_pair_fold(p, u64::from(begin)) }; };
 }
 macro_rules! test_records {
-    (safe $($name:ident($($arg:ident: $ty:ty),*) $record:block)*) => {$(
+    ($($name:ident($($arg:ident: $ty:ty),*) $record:block)*) => {$(
         #[inline]
         pub(crate) fn $name($($arg: $ty),*) {
             #[cfg(feature = "testing")]
@@ -174,18 +174,8 @@ macro_rules! test_records {
             let _ = ($($arg,)*);
         }
     )*};
-    ($($name:ident($($arg:ident: $ty:ty),*) $record:block)*) => {$(
-        #[inline]
-        pub(crate) unsafe fn $name($($arg: $ty),*) {
-            #[cfg(feature = "testing")]
-            $record
-            #[cfg(not(feature = "testing"))]
-            let _ = ($($arg,)*);
-        }
-    )*};
 }
 test_records! {
-    safe
     record_dirty_members(a_val: u64, b_val: u64) { sift_f2_scope_note_dirty(a_val as u32 as u64, b_val as u32 as u64) }
     record_rebuilt_partitions(a_val: u64) { sift_f2_scope_note_rebuilt_partitions(a_val) }
     record_folded_rows(a_val: u64) { sift_f2_scope_note_folded_rows(a_val) }
@@ -193,12 +183,10 @@ test_records! {
     record_parallel_workers(a_val: u64) { sift_f2_scope_note_par_workers(a_val as i32) }
     clear_rebuild_reason() { unsafe { (*test_sql::SIFT_F2_SCOPE_LAST_BUILD.as_ptr()).internal_rebuild_reason = ptr::null() } }
     record_lineage_replay(a_val: u64) { sift_f2_scope_note_lineage_replay(a_val) }
-}
-test_records! {
-    record_scope_build(a_val: u64, s: *const c_char) { test_sql::sift_rs_f2b_scope_note(unsafe { s.as_ref() }, a_val != 0) }
-    record_fallback_reason(s: *const c_char) { sift_f2_scope_note_fallback_reason(unsafe { sift_pg_base::guard::opt_cstr(s) }) }
-    record_full_build(a_val: u64, s: *const c_char) {
-        sift_f2_scope_note_full_build(unsafe { sift_pg_base::guard::opt_cstr(s) });
+    record_scope_build(a_val: u64, s: &core::ffi::CStr) { test_sql::sift_rs_f2b_scope_note(unsafe { s.as_ptr().as_ref() }, a_val != 0) }
+    record_fallback_reason(s: &core::ffi::CStr) { sift_f2_scope_note_fallback_reason(s.to_str().ok()) }
+    record_full_build(a_val: u64, s: &core::ffi::CStr) {
+        sift_f2_scope_note_full_build(s.to_str().ok());
         let n = if a_val > 0 { a_val } else { sift_f2_scope_decoded_partition_count() };
         sift_f2_scope_note_rebuilt_partitions(n);
     }
@@ -356,13 +344,13 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_part_header_blk(part: *const types::CSiftPart) -> u32 => (*part).header_blk;
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_part_set_read_page_if_unset(part: *mut types::CSiftPart, rp: *mut c_void, mask: u8) {
+pub(crate) fn sift_pg_part_set_read_page_if_unset(part: &mut types::CSiftPart, rp: &mut c_void, mask: u8) {
     unsafe {
         let mut a_p2 = core::ptr::null_mut();
         let mut a_u2: u64 = 0;
         let _ = reads::sift_f2s_pg_part_set_read_page_part_set_read_page_if_unset(
             part,
-            rp.cast(),
+            core::ptr::from_mut(rp).cast(),
             u64::from(mask),
             &raw mut a_p2,
             &raw mut a_u2,

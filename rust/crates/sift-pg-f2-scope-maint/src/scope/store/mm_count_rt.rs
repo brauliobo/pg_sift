@@ -58,7 +58,7 @@ pub(crate) fn sift_f2b_hook_mm_count(
                 }
             }
             let mut d_ptr = ptr::null();
-            sift_pg_part_dict_load(p.base_relation(), part_ptr, k, &mut d_ptr)?;
+            sift_pg_part_dict_load(p.base_relation(), &mut *part_ptr, k, &mut d_ptr)?;
             if d_ptr.is_null() {
                 let mut ok = !inex;
                 if ok {
@@ -363,7 +363,7 @@ crate::scope::store::pg::pg_safe_fns! {
             }
         }
         let p = p_ptr;
-        let part = s.open_part(p_ptr)?.as_ptr();
+        let part = s.open_part(p_ptr)?.as_mut();
         let mut d_ptr = ptr::null();
         sift_pg_part_dict_load(p.base_relation(), part, k, &mut d_ptr)?;
         if !d_ptr.is_null() {

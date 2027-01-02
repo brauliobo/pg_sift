@@ -78,25 +78,25 @@ sift_pg_base::pg_plain_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_spool_read_row<R>(spool: &mut c_void, row: &mut R) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| { access::sift_f2s_pg_spool_read( ptr::from_mut(spool).cast(), ptr::from_mut(row).cast(), core::mem::size_of::<R>() as u64, err, ) });
 }
-pub(crate) unsafe fn sift_pg_part_write_one(
+pub(crate) fn sift_pg_part_write_one(
     rel: &HostRel,
     part_gen: u64,
     tag: u16,
     flags: u16,
-    data: *const c_void,
+    data: Option<&[u8]>,
     len: u64,
     fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
     fill_arg: *mut c_void,
-    desc_out: *mut c_void,
+    desc_out: &mut CSiftPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         access::sift_f2s_pg_xid_to_fxid(
             -1,
             rel.as_ptr().cast(),
-            data.cast(),
+            data.map_or(ptr::null(), |b| b.as_ptr()).cast(),
             fill.map_or(ptr::null_mut(), |g| ((g as *const c_void).cast_mut()).cast()),
             fill_arg,
-            desc_out.cast(),
+            core::ptr::from_mut(desc_out).cast(),
             part_gen,
             u64::from(tag),
             u64::from(flags),

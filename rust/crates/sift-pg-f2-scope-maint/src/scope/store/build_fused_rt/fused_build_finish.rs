@@ -257,18 +257,18 @@ impl crate::scope::store::build_rt::ShapeSource for PartShapes<'_> {
         };
     }
 }
-pub(crate) unsafe fn sift_f2s_fuse_holds(
-    fz_ptr: &mut CF2ScopeFuse,
+pub(crate) fn sift_f2s_fuse_holds(
+    fz: &mut CF2ScopeFuse,
     store: &mut CF2Store,
     s: i32,
-    p_ptr: *mut CScopeParts,
+    p: &mut CScopeParts,
     pm: &mut SiftScopePairMapC,
 ) -> bool {
+    // SAFETY: `fz`, `store`, `p`, and `pm` are exclusively borrowed and initialized for this scope.
     unsafe {
-        let fz = &mut *fz_ptr;
         let fs = &*fuse_scope_ptr(&mut *fz.h, s);
         let fcl = fs.spec.flags & SIFT_SMETA_CLUSTERED;
-        if (*p_ptr).n.get() == 0 || (fcl != 0 && fcl != sift_spm_cluster_auto(pm)) {
+        if p.n.get() == 0 || (fcl != 0 && fcl != sift_spm_cluster_auto(pm)) {
             return false;
         }
         let mut cfg = CScopeCfgFull::default();
@@ -290,9 +290,9 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
             &mut spec,
         );
         spec.flags |= SIFT_SMETA_L2_ONLY;
-        let shapes = PartShapes { p: &*p_ptr, store };
+        let shapes = PartShapes { p: &*p, store };
         let excl = sift_f2s_decide(&shapes, &mut cfg, store, fcl, &mut spec);
-        (*p_ptr).excl_leaf = i32::from(excl);
+        p.excl_leaf = i32::from(excl);
         if use_l1_meas_only(&*fz.index, &fs.spec.shape) {
             spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
         }
@@ -309,14 +309,14 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
             fs_dset_filter_meas: fs.spec.dset_filter_meas,
             spec_extra_leaf: spec.extra_leaf,
             fs_extra_leaf: fs.spec.extra_leaf,
-            dims_hold: crate::pg_result_val((*p_ptr).base_relation(), || dims_hold(&*p_ptr, &cfg, &fs.spec)),
-            parts_rows: sift_f2s_parts_rows(&*p_ptr),
+            dims_hold: crate::pg_result_val(p.base_relation(), || dims_hold(p, &cfg, &fs.spec)),
+            parts_rows: sift_f2s_parts_rows(p),
             fs_nrows: fs.spec.nrows,
         };
         if !fuse_spec_holds(&chk) {
             return false;
         }
-        parts_covered(fz, s, &*p_ptr)
+        parts_covered(fz, s, p)
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
@@ -351,7 +351,7 @@ crate::scope::store::pg::pg_safe_fns! {
             let mut pm = SiftScopePairMapC::default();
             if mr.n > 0 {
                 let p = manifest_parts(fz, &mut *store.cast(), &mr, s, flags, &mut cfg, &mut pm);
-                if sift_f2s_fuse_holds(fz, &mut *store.cast(), s, p, &mut pm) {
+                if sift_f2s_fuse_holds(fz, &mut *store.cast(), s, &mut *p, &mut pm) {
                     held |= 1u32 << s;
                 }
                 close_probe(&pm);

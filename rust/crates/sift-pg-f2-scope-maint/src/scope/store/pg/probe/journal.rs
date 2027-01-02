@@ -16,13 +16,10 @@ struct JournalRows<'r, 's, 'm> {
     visits: u64,
 }
 impl JournalRows<'_, '_, '_> {
-    /// # Safety
-    /// The slot has a row of the relation of the probe.
-    unsafe fn put(&mut self, slot: *mut HostSlot) -> Result<(), SiftError> {
+    fn put(&mut self, slot: &mut HostSlot) -> Result<(), SiftError> {
         unsafe {
             let (code, key) = self.columns;
             let mut kept = 0;
-            // SAFETY: the predicate has started, and the caller answers for the slot.
             call_host(|err| {
                 storage::sift_f2s_pg_conn_pred_test((&raw mut self.predicate).cast(), slot, &raw mut kept, err)
             })?;
@@ -31,7 +28,6 @@ impl JournalRows<'_, '_, '_> {
             }
             let (mut a, mut b, mut nulls, mut a_type, mut b_type) = (0, 0, 0, 0, 0);
             let (a_att, b_att) = (i64::from(code.attnum()), i64::from(key.attnum()));
-            // SAFETY: as above.
             call_host(|err| {
                 storage::sift_f2s_pg_slot_getattr(
                     a_att,
@@ -48,8 +44,7 @@ impl JournalRows<'_, '_, '_> {
             if nulls != 0 {
                 return Ok(());
             }
-            // SAFETY: the values are those of the two columns.
-            let (a, b) = { (code.code(a)?, key.code(b)?) };
+            let (a, b) = (code.code(a)?, key.code(b)?);
             self.visits += 1;
             self.out.put(a, b)
         }

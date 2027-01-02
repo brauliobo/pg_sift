@@ -141,8 +141,8 @@ crate::scope::store::pg::pg_safe_fns! {
         }
         r.part = match part {
             SummaryPart::Opened(p) => {
-                if want_cache {
-                    sift_pg_part_set_read_page_if_unset(p, r.cow_read_page, 15);
+                if want_cache && let Some(rp) = r.cow_read_page.as_mut() {
+                    sift_pg_part_set_read_page_if_unset(&mut *p, rp, 15);
                 }
                 p
             }

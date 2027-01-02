@@ -58,8 +58,8 @@ pub(crate) unsafe fn sift_handoff_delete_file(
     let (files, name) = unsafe { in_file_set(files, sift_pg_base::cstr::c_str(name)) }?;
     files.delete(name)
 }
-unsafe fn log<F: core::borrow::Borrow<SpillFile>>(step: &str, name: *const c_char, lz4: &Spill<F>) {
-    let (name, block, blocks) = (unsafe { sift_pg_base::cstr::cstr_lossy(name) }, lz4.block(), lz4.blocks());
+fn log<F: core::borrow::Borrow<SpillFile>>(step: &str, name: &CStr, lz4: &Spill<F>) {
+    let (name, block, blocks) = (name.to_string_lossy(), lz4.block(), lz4.blocks());
     debug1_str(&format!("scope handoff {step} {name} block {block} blocks {blocks} capacity {DIRECTORY_PAGE}"));
 }
 crate::scope::store::pg::pg_safe_fns! {
@@ -107,7 +107,7 @@ impl ScopeOut for CSiftHandoffWriter {
 }
 impl CSiftHandoffWriter {
     crate::scope::store::pg::pg_safe_methods! {
-        pub(super) finish(&mut self) -> Result<CSiftHandoffLen, SiftError> => { let w = self; let mut res = CSiftHandoffLen { shm_len: w.shm_len, raw_len: w.raw_len, disk_len: 0 }; let mut file = None; if w.lz4.is_open() { if cfg!(feature = "testing") { log("write", w.name, &w.lz4); } (res.disk_len, file) = w.lz4.finish()?; crate::scope::store::types::gate_scope_handoff_end()?; } if !w.budget.is_null() && w.budget_held > 0 { let b = &mut *w.budget; b.used -= b.used.min(w.budget_held); w.budget_held = 0; } if let Some(file) = file { file.finish()?; } Ok(res) };
+        pub(super) finish(&mut self) -> Result<CSiftHandoffLen, SiftError> => { let w = self; let mut res = CSiftHandoffLen { shm_len: w.shm_len, raw_len: w.raw_len, disk_len: 0 }; let mut file = None; if w.lz4.is_open() { if cfg!(feature = "testing") { log("write", sift_pg_base::cstr::c_str(w.name), &w.lz4); } (res.disk_len, file) = w.lz4.finish()?; crate::scope::store::types::gate_scope_handoff_end()?; } if !w.budget.is_null() && w.budget_held > 0 { let b = &mut *w.budget; b.used -= b.used.min(w.budget_held); w.budget_held = 0; } if let Some(file) = file { file.finish()?; } Ok(res) };
     }
 }
 impl CSiftHandoffReader {
@@ -136,7 +136,7 @@ impl CSiftHandoffReader {
                 let bytes = name.to_bytes();
                 let n = bytes.len().min(r.name.len() - 1);
                 sift_pg_base::guard::copy_opt(bytes.as_ptr(), r.name.as_mut_ptr().cast::<u8>(), n);
-                log("read", name.as_ptr(), &r.lz4);
+                log("read", name, &r.lz4);
             }
             let got_raw = r.lz4.raw_len();
             if got_raw != len.raw_len {

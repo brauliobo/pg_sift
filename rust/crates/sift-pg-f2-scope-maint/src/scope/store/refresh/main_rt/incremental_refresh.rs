@@ -72,7 +72,9 @@ impl ScopeBuild<'_> {
         }
     }
 }
-pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, mode: Mode) -> i32 {
+pub(crate) fn refresh_scopes(rel: &sift_abi::HostRel, mode: Mode) -> i32 {
+    let rel = rel.as_ptr();
+    // SAFETY: `rel` is a valid open relation handle.
     unsafe {
         let mut store = ptr::null_mut();
         crate::pg_result(rel, || sift_pg_f2_store_open(rel.cast::<sift_abi::HostRel>().as_ref(), &mut store));
@@ -194,11 +196,11 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, mode: Mode) -> 
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub sift_f2_scope_refresh(rel: &sift_abi::HostRel) -> i32 => { refresh_scopes(rel.as_ptr(), Mode::Due) };
+    pub sift_f2_scope_refresh(rel: &sift_abi::HostRel) -> i32 => { refresh_scopes(rel, Mode::Due) };
 }
 pub unsafe fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32 {
-    unsafe { refresh_scopes(rel, Mode::Merged) }
+    unsafe { refresh_scopes(&*rel, Mode::Merged) }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    #[cfg(feature = "testing")] pub(crate) sift_f2_scope_refresh_stale(rel: &sift_abi::HostRel) -> i32 => { refresh_scopes(rel.as_ptr(), Mode::Forced) };
+    #[cfg(feature = "testing")] pub(crate) sift_f2_scope_refresh_stale(rel: &sift_abi::HostRel) -> i32 => { refresh_scopes(rel, Mode::Forced) };
 }

@@ -186,18 +186,18 @@ crate::scope::store::pg::pg_safe_fns! {
         Ok(true)
     };
 }
-pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
+pub(crate) fn sift_f2s_sibling_preagg_open(
     heap: Option<&HostRel>,
     base: Option<&sift_abi::HostRel>,
-    store_ptr: *const CF2Store,
-    sc_ptr: *const CScopeCfgFull,
+    store: Option<&CF2Store>,
+    sc: Option<&CScopeCfgFull>,
     excl_leaf: i32,
 ) -> *mut CSiblingPreagg {
+    let (Some(_heap), Some(_base), Some(store), Some(sc)) = (heap, base, store, sc) else {
+        return ptr::null_mut();
+    };
+    // SAFETY: `store` and `sc` are initialized for the active scope build/refresh.
     unsafe {
-        if heap.is_none() || base.is_none() || store_ptr.is_null() || sc_ptr.is_null() {
-            return ptr::null_mut();
-        }
-        let (store, sc) = (&*store_ptr, &*sc_ptr);
         let nmaps = if !sc.map_meas.is_null() { (*sc.map_meas).n } else { 0 };
         let mut dim_kinds = [0u8; SIFT_SCOPE_DIMS_CAP];
         for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {

@@ -222,7 +222,7 @@ impl ListInferHost for CursorListInferHost<'_> {
                     ec.exact = false;
                 }
                 let mut dict = ptr::null();
-                sift_pg_part_dict_load(p.base_relation(), part, ephys, &mut dict)?;
+                sift_pg_part_dict_load(p.base_relation(), &mut *part, ephys, &mut dict)?;
                 if !dict.is_null() {
                     let d = &*dict;
                     if d.n > SIFT_PAG_ENUM_SLOTS {

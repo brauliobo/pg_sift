@@ -371,10 +371,10 @@ fn with_slot_pck2_cache(
         }
     }
 }
-pub(super) unsafe fn with_scope_meta(
-    storage_ptr: &CSiftScopeStorage,
+pub(super) fn with_scope_meta(
+    storage: &CSiftScopeStorage,
     ord: i32,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     mcxt: *mut sift_abi::HostMemCtx,
     ctx_name: &'static core::ffi::CStr,
     cb: impl FnOnce(
@@ -385,16 +385,16 @@ pub(super) unsafe fn with_scope_meta(
         *const SiftScopeMetaC,
     ),
 ) {
+    // SAFETY: `storage` is open for this query and `snap`/`mcxt` are live if non-null.
     unsafe {
-        let storage = storage_ptr;
         let (rel, summary) = (storage.base, storage.summaries);
         let mut store_raw = ptr::null_mut();
         crate::pg_result(rel.cast(), || {
             sift_pg_f2_store_open(rel.cast::<sift_abi::HostRel>().as_ref(), &mut store_raw)
         });
         let store = store_raw.cast::<CF2Store>();
-        if { sift_f2s_readiness(rel.cast::<sift_abi::HostRel>().as_ref(), snap.as_ref()) } != 0
-            || (summary == rel.cast() && !{ sift_f2s_supported(&*store, ord) })
+        if sift_f2s_readiness(rel.cast::<sift_abi::HostRel>().as_ref(), snap) != 0
+            || (summary == rel.cast() && !sift_f2s_supported(&*store, ord))
         {
             return;
         }
@@ -429,7 +429,7 @@ pub(super) unsafe fn with_scope_meta(
                 });
             }
             if !slot.is_null() && sift_f2s_schema_matches(&*store, &(*slot).meta) {
-                cb(storage_ptr, store, plan_raw.cast(), slot, &(*slot).meta);
+                cb(storage, store, plan_raw.cast(), slot, &(*slot).meta);
             }
             route_meta_release(slot.as_mut(), pin.as_mut());
             if summary != rel.cast() {

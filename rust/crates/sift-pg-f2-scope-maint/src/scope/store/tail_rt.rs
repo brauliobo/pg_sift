@@ -56,16 +56,16 @@ crate::scope::store::pg::pg_safe_fns! {
     collect_chunk(p_ptr: &sift_pg_col::host::types::CSiftPart, sg: u64, hw: u32, cut: &mut u32, ch: &mut Vec<CMove>,) -> bool => { let p = &*p_ptr; if p.is_packed || !p.remote.is_null() || (sg != 0 && p.hdr().part_gen >= sg) { return raise_cut(p_ptr, hw, cut); } if { sift_pg_derived_part_touches_tail(p_ptr, *cut, ptr::null_mut()) } { ch.push(CMove { gen_id: p.hdr().part_gen, nh: p.header_blk, p: p_ptr, mv: CSiftPartMove::default() }); } true };
 }
 
-pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
+pub(crate) fn sift_f2b_hook_relocate_tail_run(
     ix: &sift_abi::HostRel,
-    prev_ptr: &SiftDerivedLedger,
-    guard: *mut sift_abi::HostBuildGuard,
+    prev: &SiftDerivedLedger,
+    guard: &mut sift_abi::HostBuildGuard,
     sg: u64,
     moved_out: &mut bool,
 ) -> Result<(), SiftError> {
+    // SAFETY: `ix`, `prev`, `guard`, and `moved_out` are live for the duration of tail relocation.
     unsafe {
         *moved_out = false;
-        let prev = &*core::ptr::from_ref(prev_ptr).cast::<SiftDerivedLedger>();
         let mut has_cow = false;
         for i in 0..prev.n {
             let mut r = SiftDerivedRecord::default();
@@ -79,7 +79,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
             }
         }
         if !has_cow {
-            return sift_pg_derived_move_idle_tail(ix, prev, &mut *guard, sg, moved_out);
+            return sift_pg_derived_move_idle_tail(ix, prev, guard, sg, moved_out);
         }
         let hw = sift_pg_col_meta_high_water(ix.as_ptr().cast());
         let dm = prev.blocks.len().max(1) as u32;

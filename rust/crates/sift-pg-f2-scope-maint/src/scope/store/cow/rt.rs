@@ -51,7 +51,7 @@ const fn payload_pages(len: u64) -> u64 {
 
 crate::scope::store::pg::pg_safe_fns! {
     cow_payload_sec(rel: &HostRel, part: &sift_pg_col::host::types::CSiftPart, span: &CScopeCowSpan,) -> Result<*const CSiftSecDirEntry, SiftError> => { let sec = sift_pg_part_section(part, span.tag); let len = if span.part_len > 0 { u64::from(span.part_len) } else { span.len }; if sec.is_null() { sift_pg_seg_corrupt(rel.as_ptr(), span.part_gen, c"Invalid scope chunk payload.".as_ptr())?; return Err(sift_host::SiftError::corrupt_index("Invalid scope chunk payload.")); } let sec_len = (*sec).len; if sec_len != len || !range_within(u64::from(span.part_off), span.len, len) { sift_pg_seg_corrupt(rel.as_ptr(), span.part_gen, c"Invalid scope chunk payload.".as_ptr())?; return Err(sift_host::SiftError::corrupt_index("Invalid scope chunk payload.")); } Ok(sec) };
-    cow_span_part(r: &mut CScopeChunkReader, s: &CScopeCowSpan,) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> => { let slot = &mut opt_slice_mut(r.cow_parts, s.part_slot as usize + 1)[s.part_slot as usize]; if slot.is_null() { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx); let opened = sift_pg_part_open( r.rel .cast::<sift_abi::HostRel>() .as_ref() .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?, s.header_blk, s.part_gen, )? .as_ptr(); if !r.verify && !r.cow_read_page.is_null() { sift_pg_part_set_read_page_if_unset(opened, r.cow_read_page, 15); } *slot = opened; } Ok(*slot) };
+    cow_span_part(r: &mut CScopeChunkReader, s: &CScopeCowSpan,) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> => { let slot = &mut opt_slice_mut(r.cow_parts, s.part_slot as usize + 1)[s.part_slot as usize]; if slot.is_null() { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx); let opened = sift_pg_part_open( r.rel .cast::<sift_abi::HostRel>() .as_ref() .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?, s.header_blk, s.part_gen, )? .as_ptr(); if !r.verify && let Some(rp) = r.cow_read_page.as_mut() { sift_pg_part_set_read_page_if_unset(&mut *opened, rp, 15); } *slot = opened; } Ok(*slot) };
 }
 
 crate::scope::store::pg::pg_safe_fns! {
@@ -187,13 +187,13 @@ pub(crate) fn sift_f2b_hook_cow_flush_batch(
         };
         let room = (SIFT_PAGE_PAYLOAD as u64) - maxalign((SIFT_PART_HDR_SIZE + size_of::<CSiftSecDirEntry>()) as u64);
         let mut inline_buf: Vec<u8> = Vec::new();
-        let (data_ptr, fill_fn): (*const c_void, Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>) =
+        let (data, fill_fn): (Option<&[u8]>, Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>) =
             if maxalign(len) <= room {
                 inline_buf.resize(len as usize, 0);
                 read_batch_into(&mut input, 0, &mut inline_buf)?;
-                (inline_buf.as_ptr().cast(), None)
+                (Some(&inline_buf), None)
             } else {
-                (ptr::null(), Some(cow_read_batch_cb))
+                (None, Some(cow_read_batch_cb))
             };
         let mut desc: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_part_write_one(
@@ -201,11 +201,11 @@ pub(crate) fn sift_f2b_hook_cow_flush_batch(
             part_gen,
             tag,
             SIFT_SEC_FLAG_REQUIRED,
-            data_ptr.cast(),
+            data,
             len,
             fill_fn,
             (&raw mut input).cast(),
-            (&raw mut desc).cast(),
+            &mut desc,
         )?;
         build.guard.track_part(&*(&raw const desc).cast(), 0)?;
         sift_pg_maint_objects(desc.nbytes);

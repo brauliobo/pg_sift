@@ -20,7 +20,7 @@ pub(crate) fn sift_pg_scan_granule_done(
     })
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_pg_scan_sibling_preagg_open(heap: &HostRel, rel: &HostRel, store: &mut sift_pg_table::types::CSiftF2Store, cfg: &crate::scope::store::cfg::structs::CScopeCfgFull, excl_leaf: i32, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => { *out = ptr::null_mut(); crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_open(Some(heap), Some(rel), ptr::from_mut(store).cast(), ptr::from_ref(cfg).cast(), excl_leaf).cast() }) };
+    pub(crate) sift_pg_scan_sibling_preagg_open(heap: &HostRel, rel: &HostRel, store: &mut sift_pg_table::types::CSiftF2Store, cfg: &crate::scope::store::cfg::structs::CScopeCfgFull, excl_leaf: i32, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => { *out = ptr::null_mut(); crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_open(Some(heap), Some(rel), ptr::from_mut(store).cast::<crate::scope::store::cfg::structs::CF2Store>().as_ref(), Some(cfg), excl_leaf).cast() }) };
 }
 #[inline]
 pub(crate) fn sift_pg_scan_build_try_preagg(

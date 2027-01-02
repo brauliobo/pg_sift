@@ -56,16 +56,14 @@ pub(crate) fn sift_pg_dim_plan_write_fs(
         file.finish()
     }
 }
-/// # Safety
-/// `plan` can be written.
-pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
+pub(crate) fn sift_pg_dim_plan_read_fs(
     files: FileSetRef<'_>,
     name: &CStr,
     n: u32,
     dbytes: usize,
-    plan: *mut CScopeDimPlan,
+    plan: &mut CScopeDimPlan,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: the caller answers for the arguments.
+    // SAFETY: `lens` and `data` are freshly allocated with `n` and `dbytes` elements.
     unsafe {
         let file = SpillFile::open_in(files, name)?;
         let lens = crate::scope::store::pg::pg_alloc_raw::<u32>(n as usize, true)?;
@@ -73,7 +71,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
         file.read(record_bytes_mut(guard::opt_slice_mut(lens, n as usize)))?;
         file.read(guard::opt_slice_mut(data.cast(), dbytes))?;
         drop(file);
-        let result = unpack_plan(guard::opt_slice(lens, n as usize), data, &mut *plan);
+        let result = unpack_plan(guard::opt_slice(lens, n as usize), data, plan);
         sift_host_free(lens);
         result
     }

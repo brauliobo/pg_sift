@@ -143,7 +143,7 @@ crate::scope::store::pg::pg_safe_fns! {
             out.live = if write {
                 super::pair_pages_rt::build_pairs(heap, owner, cfg, &*snap.as_ptr())?
             } else {
-                let km = super::pairs_rt::key_map(heap.as_ptr(), owner.as_ptr(), &*cfg.spec, false)?;
+                let km = super::pairs_rt::key_map(heap, owner, &*cfg.spec, false)?;
                 super::twohop_rt::load_pairs(heap, owner, cfg, &*snap.as_ptr(), km.as_mut(), false)?
             };
             sift_pg_pck2_iter_diff_live(

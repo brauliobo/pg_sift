@@ -69,13 +69,11 @@ pub(crate) fn sift_pg_w6b_maint_stage(phase: i32, s: i32, n: i32) {
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_scope_note(mode: &CStr, built: bool) {
-    // SAFETY: a string, read during the call.
-    unsafe { record_scope_build(u64::from(built), mode.as_ptr()) };
+    record_scope_build(u64::from(built), mode);
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_note_fallback_reason(reason: &CStr) {
-    // SAFETY: a string, read during the call.
-    unsafe { record_fallback_reason(reason.as_ptr()) };
+    record_fallback_reason(reason);
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_note_dirty(nkeys: u32, nmembers: u32) {
@@ -104,7 +102,7 @@ pub(crate) fn sift_pg_w6b_clear_internal_rebuild_reason() {
     clear_rebuild_reason();
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_pg_w6a_note_full_build(kind: &CStr, rebuilt_parts: u64) => { { record_full_build(rebuilt_parts, kind.as_ptr()) }; };
+    pub(crate) sift_pg_w6a_note_full_build(kind: &CStr, rebuilt_parts: u64) => { record_full_build(rebuilt_parts, kind); };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) spm_free(pm: *mut SiftScopePairMapC) -> () => { if !pm.is_null() { { pg_global::result(|| sift_rs_f2a_spm_free(pm)) }; } };

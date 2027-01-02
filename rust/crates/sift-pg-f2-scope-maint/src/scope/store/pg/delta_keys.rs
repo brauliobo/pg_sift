@@ -89,30 +89,30 @@ sift_pg_base::pg_plain_fns! {
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mpost_build_layout(part_id: u64, np: *const crate::f2::cube::abi::SiftScopePartMapEntryC, pids: *const u64, nparts: u32, gen_hash_out: &mut u64, base_out: &mut u32,) -> Result<u32, sift_host::SiftError> => { let mut ngran = 0; { crate::scope::store::pg::pg_try_copy(|| { let mut pl: crate::f2::cube::abi::SiftMpostLayoutC = sift_pg_base::zero::FromZeros::new_zeroed(); crate::f2::cube::mpost::sift_mpost_build_layout(part_id, np.cast(), pids, nparts, &mut pl); *gen_hash_out = pl.gen_hash; *base_out = if pl.nspans > 0 && !pl.spans.is_null() { (*pl.spans).global_base } else { 0 }; ngran = pl.ngranules; if !pl.spans.is_null() { crate::c::sift_host_free(pl.spans); } }) }?; Ok(ngran) };
 }
-pub(crate) unsafe fn sift_pg_fuse_par_merge_plan<J>(
-    job: *const J,
+pub(crate) fn sift_pg_fuse_par_merge_plan(
+    job: &crate::cube::abi::SiftScopeMergeJobC,
     npart: i32,
-    plan_out: *mut c_void,
+    plan_out: &mut crate::cube::abi::SiftScopeParMergePlanC,
     active_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *active_out = false;
-        crate::scope::store::pg::pg_try_copy(|| {
-            *active_out = crate::f2::cube::api_build::sift_scope_par_merge_plan(job.cast(), npart, plan_out.cast())
-        })
-    }
+    *active_out = false;
+    crate::scope::store::pg::pg_try_copy(|| {
+        // SAFETY: `job` and `plan_out` are live, exclusively borrowed where mutated.
+        *active_out = unsafe { crate::f2::cube::api_build::sift_scope_par_merge_plan(job, npart, plan_out) };
+    })
 }
-pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
-    job: *const J,
-    plan: *mut sift_pg_sys::pg::Plan,
-    sfs: *mut sift_abi::PgSharedFileSet,
-    pfx: *const c_char,
+pub(crate) fn sift_pg_fuse_par_merge_worker(
+    job: &crate::cube::abi::SiftScopeMergeJobC,
+    plan: &mut crate::cube::abi::SiftScopeParMergePlanC,
+    sfs: &mut sift_abi::PgSharedFileSet,
+    pfx: &core::ffi::CStr,
     scx: &sift_abi::HostMemCtx,
     mem_budget: u64,
     pk_io: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
+    let mut mem: crate::scope::store::abi::CMemTracker = sift_pg_base::zero::FromZeros::new_zeroed();
+    // SAFETY: `mem`, `scx`, `job`, `plan`, `sfs`, and `pfx` are live for the duration of the call.
     unsafe {
-        let mut mem: crate::scope::store::abi::CMemTracker = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_base::guard::call_host(|err| {
             crate::scope::store::pg::access::sift_f2s_pg_mem_init_sub(
                 (&raw mut mem).cast(),
@@ -123,13 +123,7 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
             )
         })?;
         let res = crate::scope::store::pg::pg_try_copy(|| {
-            crate::f2::cube::api_build::sift_scope_par_merge_worker(
-                &*job.cast(),
-                plan.cast(),
-                sfs,
-                pfx,
-                ptr::null_mut(),
-            );
+            crate::f2::cube::api_build::sift_scope_par_merge_worker(job, plan, sfs, pfx.as_ptr(), ptr::null_mut());
         });
         let mut ma_u1: u64 = 0;
         let used_res = sift_pg_base::guard::call_host(|err| {

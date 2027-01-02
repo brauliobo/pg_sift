@@ -49,7 +49,7 @@ pub extern "C" fn sift_rs_f2b_am_build(
             base: base.rel.cast(),
             summaries: index.cast(),
             summary_gen: 0,
-            build: build_ptr.cast(),
+            build: core::ptr::from_mut(build).cast(),
             publication_cost: build.publication_cost,
         };
         let mut parts: CManifestRead = FromZeros::new_zeroed();
@@ -160,8 +160,8 @@ pub extern "C" fn sift_rs_f2b_am_build(
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(slice_cx);
                     crate::scope::store::refresh::rt::sift_f2b_hook_input_slice_budget_run(
                         base.rel.cast::<sift_abi::HostRel>().as_ref(),
-                        saved_state.cast(),
-                        (&raw const parts).cast(),
+                        saved_state.cast::<crate::scope::store::types::CScopeInput>().as_ref(),
+                        Some(&*(&raw const parts).cast()),
                         avail,
                         &mut partial_build,
                         &mut total_parts,
@@ -241,15 +241,15 @@ pub extern "C" fn sift_rs_f2b_am_build(
         }
     }
 }
-pub(crate) unsafe fn sift_scope_am_replay_lineage(
+pub(crate) fn sift_scope_am_replay_lineage(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    base_ptr: &CDerivedBase,
-    build_ptr: *mut SiftDerivedBuild<'_>,
+    base: &CDerivedBase,
+    build: &mut SiftDerivedBuild<'_>,
     superseded: &mut SiftPartDesc,
 ) -> bool {
+    // SAFETY: `heap`, `index`, `base`, `build`, and `superseded` are live for the duration of replay.
     unsafe {
-        let (base, build) = (base_ptr, &mut *build_ptr);
         let Some(base_rel) = base.rel.as_ref() else { return false };
         let Some(mut root) = build.ledger.records.first().copied() else {
             return false;
@@ -273,7 +273,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
             base: base.rel.cast(),
             summaries: index.as_ptr().cast(),
             summary_gen: 0,
-            build: build_ptr.cast(),
+            build: core::ptr::from_mut(build).cast(),
             publication_cost: build.publication_cost,
         };
         let Some(snap) = crate::pg_result_val(Some(index), || Ok(RegisteredSnap::fresh()?)) else {

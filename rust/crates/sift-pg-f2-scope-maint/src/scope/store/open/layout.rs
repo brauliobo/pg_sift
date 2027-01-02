@@ -141,7 +141,7 @@ pub fn sift_f2s_pair_types(member: u32, key: u32) -> bool {
     sift_pg_w4_pair_types(member, key)
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2_scope_keymap(rel: *mut HostRel, ord: i32) -> *mut CSiftKeyMap => { let rel = sift_pg_base::pg::held(rel); let fact = crate::pg_result_val(Some(rel), || FactTable::of(rel)); crate::pg_result_val(Some(rel), || { super::super::pairs_rt::key_map(fact.as_ptr(), rel.as_ptr(), &*sift_pg_scope_spec_at(rel, ord), false) }) };
+    pub sift_f2_scope_keymap(rel: *mut HostRel, ord: i32) -> *mut CSiftKeyMap => { let rel = sift_pg_base::pg::held(rel); let fact = crate::pg_result_val(Some(rel), || FactTable::of(rel)); crate::pg_result_val(Some(rel), || { super::super::pairs_rt::key_map(&*fact, rel, &*sift_pg_scope_spec_at(rel, ord), false) }) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_ready(rel: &HostRel, store: &CF2Store, ord: i32) -> bool => { sift_f2s_supported(store, ord) && (!sift_pg_store_is_table(ptr::from_ref(store).cast()) || crate::pg_result_val(Some(rel), || sift_pg_w4_scope_ready_check(rel, ord))) };

@@ -34,28 +34,27 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w6a_part_read_tids(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, dir: *const c_void, g: u32, out: &mut *mut u64) -> Result<(), sift_host::SiftError> => part_read_gran_ptr(crate::scope::store::pg::storage::sift_f2s_pg_part_read_tids, rel.as_ref(), &mut *part, dir.cast::<CSiftGranuleDesc>().as_ref(), g, out,);
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_part_dict_load(
+pub(crate) fn sift_pg_part_dict_load(
     rel: Option<&HostRel>,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    part: &mut sift_pg_col::host::types::CSiftPart,
     leaf: i32,
     out: &mut *const CPartDict,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p2 = core::ptr::null_mut();
-            unsafe {
-                let st = crate::scope::store::pg::storage::sift_f2s_pg_part_dict_load(
-                    i64::from(leaf),
-                    rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                    part,
-                    &raw mut a_p2,
-                    err,
-                );
-                *out = a_p2.cast();
-                st
-            }
-        })
-    }
+    sift_pg_base::guard::call_host(|err| {
+        let mut a_p2 = core::ptr::null_mut();
+        // SAFETY: `part` is exclusively borrowed and `rel` is live if present.
+        unsafe {
+            let st = crate::scope::store::pg::storage::sift_f2s_pg_part_dict_load(
+                i64::from(leaf),
+                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                part,
+                &raw mut a_p2,
+                err,
+            );
+            *out = a_p2.cast();
+            st
+        }
+    })
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_tier_host_prime(rel: *mut HostRel, parts: *const *const CSiftPartDesc, n: i32) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::storage::sift_f2s_pg_tier_host_prime(i64::from(n), rel, parts.cast(), err,));
@@ -84,24 +83,17 @@ crate::scope::store::pg::pg_safe_fns! {
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w4_decode_keyp(v: *const CGranuleView, phys: i32, nr: u32, out: *mut *mut bool) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_f2_decode_keyp(&*v.cast(), phys, nr as i32).as_mut_ptr() });
 }
-pub(crate) unsafe fn sift_pg_w4_path_granule_exact<E>(
+pub(crate) fn sift_pg_w4_path_granule_exact(
     rel: &HostRel,
-    part: *mut sift_abi::handles::SiftPart,
-    gdir: *const c_void,
-    exc: *const E,
+    part: &sift_pg_col::host::types::CSiftPart,
+    gdir: &[CSiftGranuleDesc],
+    exc: &crate::shared::CVariantExcSummary,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            let part = &*part.cast::<sift_pg_col::host::types::CSiftPart>();
-            *ok_out = crate::host::sift_f2_path_granule_exact(
-                rel,
-                part,
-                sift_pg_base::guard::opt_slice(gdir.cast(), part.hdr().ngranules as usize),
-                &*exc.cast(),
-            )
-        })
-    }
+    crate::scope::store::pg::pg_try_copy(|| {
+        // SAFETY: `CVariantExcSummary` matches `sift_f2_part::SiftVariantExcSummary` layout.
+        *ok_out = unsafe { crate::host::sift_f2_path_granule_exact(rel, part, gdir, &*ptr::from_ref(exc).cast()) };
+    })
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_tstride_build(time: *const i64, time_null: *const u8, n: u32, st_out: *mut CTimeStride, n_out: &mut i32) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *n_out = crate::host::sift_tstride_build(opt_slice(time, n as usize),sift_pg_base::guard::some_slice(time_null,n as usize),sift_pg_base::guard::opt_slice_mut(st_out.cast(),crate::f2::consts::SIFT_GRANULE_STRIDES)) as i32 });

@@ -175,7 +175,7 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn slc_scan_grp(
+fn slc_scan_grp(
     cubes: &mut ListCubeBuilders,
     gi: u8,
     g: &CSiftScopeListCubeGroup,
@@ -188,7 +188,7 @@ unsafe fn slc_scan_grp(
     mn: &[bool],
     tm: &[i64],
     tn: &[bool],
-    ex: *const u8,
+    ex_s: &[u8],
     ksid: u32,
     ksn: u32,
     day_bucketed: bool,
@@ -252,7 +252,7 @@ unsafe fn slc_scan_grp(
         let mut elem_strs: Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]> = Vec::new();
         let mut elem_vals: Vec<[Option<f64>; SIFT_SLC_MAX_VAL]> = Vec::new();
         let mut mapped_arena: Vec<Vec<u8>> = Vec::new();
-        let ex_s = sift_pg_base::guard::opt_slice(ex, nr);
+        let _ = nr;
         for r in 0..nr {
             let (e0, e1) = (eoff[r] as usize, eoff[r + 1] as usize);
             if e0 == e1 || mn[r] || tn[r] || (!ex_s.is_empty() && ex_s[r] != 0) {
@@ -322,23 +322,19 @@ unsafe fn slc_scan_grp(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
-    scan_ptr: *mut CScopeCursor,
-    b: *mut crate::cube::abi::RustScopeBuild,
+pub(crate) fn sift_f2b_hook_list_cube_attach_run(
+    scan: &mut CScopeCursor,
+    b: &mut crate::cube::abi::RustScopeBuild,
     excl_leaf: i32,
     first: u32,
     end: u32,
     ksid: u32,
     ksn: u32,
 ) -> Result<(), sift_host::SiftError> {
+    if first >= end || scan.pm.is_null() {
+        return Ok(());
+    }
     unsafe {
-        if scan_ptr.is_null() || first >= end {
-            return Ok(());
-        }
-        let scan = &mut *scan_ptr;
-        if scan.pm.is_null() {
-            return Ok(());
-        }
         let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
         let mut ng = sift_f2b_hook_list_cube_detect(&*scan.store.cast::<CF2Store>(), &*scan.cfg, &mut groups);
         if ng == 0 {
@@ -347,10 +343,10 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         let cfg_init = &*scan.cfg;
         let parent_cx = sift_host_current_mcxt();
         let lookup = SlcLookupState::try_open(
-            cfg_init.owner.cast(),
-            scan.rel,
-            scan.store,
-            scan.snap,
+            cfg_init.owner.cast::<sift_abi::HostRel>().as_ref(),
+            scan.rel.as_ref(),
+            scan.store.cast::<CF2Store>().as_ref(),
+            scan.snap.as_ref(),
             parent_cx.cast(),
             &mut groups,
             &mut ng,
@@ -495,7 +491,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                             &mn,
                                             &tm,
                                             &tn,
-                                            rows.excluded,
+                                            sift_pg_base::guard::opt_slice(rows.excluded, nr),
                                             ksid,
                                             ksn,
                                             has_list_meas,
@@ -522,7 +518,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         res?;
         closed?;
         let (keys, members) = cubes.finish()?;
-        if (keys.is_none() && members.is_none()) || b.is_null() {
+        if keys.is_none() && members.is_none() {
             return Ok(());
         }
         let bufs = (keys.unwrap_or_default(), members.unwrap_or_default());

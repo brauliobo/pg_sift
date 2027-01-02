@@ -159,7 +159,7 @@ impl RefreshHost for Refresh<'_> {
         pg_try_copy(|| bind_summary(cfg, store, old))
     }
     crate::scope::store::pg::pg_safe_methods! {
-        diff_parts(&mut self) -> Result<(), SiftError> => { let (rel, input, old) = (self.rel(), &self.input, &*self.old); if input.skip_parts { crate::scope::store::Phase::DiffParts.visit(); } { self.diff = pg_try_copy(|| crate::scope::store::refresh::rt::diff_parts(rel, old, input.mr, input.skip_parts))??; crate::scope::store::absorb_delta_rt::diff_deltas(input, &self.cfg, old, &mut self.diff)?; self.held = self.diff.hold_after(input.frontier); } Ok(()) };
+        diff_parts(&mut self) -> Result<(), SiftError> => { let (rel, input, old) = (self.rel(), &self.input, &*self.old); if input.skip_parts { crate::scope::store::Phase::DiffParts.visit(); } { self.diff = pg_try_copy(|| crate::scope::store::refresh::rt::diff_parts(rel.as_ref(), old, input.mr, input.skip_parts))??; crate::scope::store::absorb_delta_rt::diff_deltas(input, &self.cfg, old, &mut self.diff)?; self.held = self.diff.hold_after(input.frontier); } Ok(()) };
     }
     fn parts(&self) -> PartsDiff {
         self.diff.counts()

@@ -387,21 +387,16 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 
-pub(crate) unsafe fn key_map(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+pub(crate) fn key_map(
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     spec: &super::cfg::structs::CScopeKeyDecl,
     write: bool,
 ) -> Result<*mut sift_pg_base::abi::engine::CSiftKeyMap, sift_host::SiftError> {
     let mut keys = ptr::null_mut();
+    // SAFETY: `heap`, `index`, and `spec` are live open handles.
     unsafe {
-        super::pg::sift_pg_key_map_open_rel(
-            &*heap,
-            &*index.cast(),
-            Some(&*core::ptr::from_ref(spec).cast()),
-            write,
-            &mut keys,
-        )?
+        super::pg::sift_pg_key_map_open_rel(heap, index, Some(&*core::ptr::from_ref(spec).cast()), write, &mut keys)?
     };
     Ok(keys)
 }

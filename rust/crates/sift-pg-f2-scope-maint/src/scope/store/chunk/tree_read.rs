@@ -22,7 +22,6 @@ use sift_f2_scope_store::chunk_wire::{
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 use sift_pg_base::colz;
-use sift_pg_base::guard::opt_slice;
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) part_gen_of(r: &CScopeChunkReader) -> u64 => { (*r.part).hdr().part_gen };
     pub(crate) seg_corrupt(r: &CScopeChunkReader, msg: &CStr) -> Result<(), SiftError> => { sift_f2b_hook_cow_seg_corrupt(r.rel, part_gen_of(r), msg.as_ptr()) };
@@ -235,13 +234,11 @@ crate::scope::store::pg::pg_safe_fns! {
             }
             if l1_delta {
                 let ok = sift_scope_l1_exact_delta(
-                    raw.as_mut_ptr(),
-                    raw.as_ptr(),
+                    &mut raw,
+                    None,
                     plane_off,
-                    raw_len,
                     r.cold_end,
-                    opt_slice(r.spans.as_ptr(), r.nspans as usize),
-                    r.nspans,
+                    &r.spans[..r.nspans as usize],
                     false,
                 );
                 if !ok {

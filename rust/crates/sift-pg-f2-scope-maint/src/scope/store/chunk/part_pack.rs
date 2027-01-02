@@ -30,102 +30,109 @@ pub struct CScopeOptSubEntry {
 pub(crate) use crate::scope::store::pg_leaf::sift_f2b_hook_ctree_route_opt_info;
 use crate::scope::store::pg_leaf::sift_pg_stringinfo_init_set as sift_f2b_hook_stringinfo_init_set;
 sift_pg_f2_storage::records! { CScopeOptSubEntry { raw_off, blob_off, raw_len, comp_len, crc, pad } }
-pub unsafe fn sift_scope_l1_exact_delta(
-    to: *mut u8,
-    from: *const u8,
+pub fn sift_scope_l1_exact_delta(
+    data: &mut [u8],
+    src: Option<&[u8]>,
     off: u64,
-    len: u32,
     cold_end: u64,
-    spans_ptr: &[ScopePlaneSpan],
-    nspans: u32,
+    spans: &[ScopePlaneSpan],
     put: bool,
 ) -> bool {
-    unsafe {
-        if to.is_null() || from.is_null() || spans_ptr.is_empty() || nspans == 0 {
-            return false;
-        }
-        let spans = spans_ptr;
-        let Some(l1_span) = spans.iter().find(|s| s.width == L1_NODE_SIZE && u64::from(s.off) < cold_end) else {
-            return false;
-        };
-        if l1_span.nrec == 0 {
-            return false;
-        }
-        let span_off = u64::from(l1_span.off);
-        let footer_off = span_off + u64::from(l1_span.nrec) * (L1_NODE_SIZE as u64);
-        if span_off < off || footer_off + 16 > off + u64::from(len) {
-            return false;
-        }
-        let fpos = (footer_off - off) as usize;
-        let read_u32 = |pos: usize| u32::from_le_bytes(ptr::read_unaligned(from.add(pos).cast()));
-        let read_u64 = |pos: usize| u64::from_le_bytes(ptr::read_unaligned(from.add(pos).cast()));
-        let footer_nrec = read_u32(fpos);
-        let footer_flags = read_u32(fpos + 4);
-        let pool_len = read_u64(fpos + 8);
-        let padded_pool = (pool_len + 7) & !7;
-        if footer_nrec != l1_span.nrec || (footer_flags & SIFT_SEC_FOOTER_OFF64) != 0 {
-            return false;
-        }
-        let Some(l1_off) = span_off.checked_sub(padded_pool) else {
-            return false;
-        };
-        if pool_len > span_off || l1_off < off {
-            return false;
-        }
-        let mut moved = false;
-        let mut tmp: Vec<u64> = Vec::new();
-        for r in 0..l1_span.nrec {
-            let nd_pos = (span_off - off) as usize + (r as usize) * L1_NODE_SIZE as usize;
-            let nd_flags = read_u32(nd_pos + 12);
-            let bloom_off = read_u32(nd_pos + 64);
-            let bloom_len = read_u32(nd_pos + 68);
-            if bloom_len == 0 || (nd_flags & SIFT_L1_HAS_BLOOM) != 0 || (bloom_len & 7) != 0 {
-                continue;
-            }
-            let nm = (bloom_len / 8) as usize;
-            if nm <= 1 || u64::from(bloom_off) + u64::from(bloom_len) > pool_len {
-                continue;
-            }
-            if !moved {
-                if !ptr::eq(to, from) {
-                    sift_pg_base::guard::copy_opt(from, to, len as usize);
-                }
-                moved = true;
-            }
-            let at = (l1_off + u64::from(bloom_off) - off) as usize;
-            let to_s = sift_pg_base::guard::opt_slice_mut(to, len as usize);
-            let from_s = sift_pg_base::guard::opt_slice(from, len as usize);
-            tmp.clear();
-            tmp.resize(nm, 0);
-            if put {
-                let mut prev = 0u64;
-                for (j, slot) in tmp.iter_mut().enumerate() {
-                    let v = u64::from_le_bytes(from_s[at + j * 8..at + j * 8 + 8].try_into().unwrap_or([0; 8]));
-                    *slot = v.wrapping_sub(prev);
-                    prev = v;
-                }
-                for (j, &val) in tmp.iter().enumerate() {
-                    for (b, &byte) in val.to_le_bytes().iter().enumerate() {
-                        to_s[at + b * nm + j] = byte;
-                    }
-                }
-            } else {
-                for (j, slot) in tmp.iter_mut().enumerate() {
-                    let mut bytes = [0u8; 8];
-                    for (b, dst) in bytes.iter_mut().enumerate() {
-                        *dst = from_s[at + b * nm + j];
-                    }
-                    *slot = u64::from_le_bytes(bytes);
-                }
-                let mut acc = 0u64;
-                for (j, &delta) in tmp.iter().enumerate() {
-                    acc = acc.wrapping_add(delta);
-                    to_s[at + j * 8..at + j * 8 + 8].copy_from_slice(&acc.to_le_bytes());
-                }
-            }
-        }
-        moved
+    let len = data.len();
+    if spans.is_empty() || src.is_some_and(|s| s.len() != len) {
+        return false;
     }
+    let Some(l1_span) = spans.iter().find(|s| s.width == L1_NODE_SIZE && u64::from(s.off) < cold_end) else {
+        return false;
+    };
+    if l1_span.nrec == 0 {
+        return false;
+    }
+    let span_off = u64::from(l1_span.off);
+    let footer_off = span_off + u64::from(l1_span.nrec) * (L1_NODE_SIZE as u64);
+    if span_off < off || footer_off + 16 > off + len as u64 {
+        return false;
+    }
+    let fpos = (footer_off - off) as usize;
+    let (read_u32, read_u64) = {
+        let initial = src.unwrap_or(data);
+        (
+            u32::from_le_bytes(initial[fpos..fpos + 4].try_into().unwrap()),
+            u64::from_le_bytes(initial[fpos + 8..fpos + 16].try_into().unwrap()),
+        )
+    };
+    let footer_nrec = read_u32;
+    let footer_flags = {
+        let initial = src.unwrap_or(data);
+        u32::from_le_bytes(initial[fpos + 4..fpos + 8].try_into().unwrap())
+    };
+    let pool_len = read_u64;
+    let padded_pool = (pool_len + 7) & !7;
+    if footer_nrec != l1_span.nrec || (footer_flags & SIFT_SEC_FOOTER_OFF64) != 0 {
+        return false;
+    }
+    let Some(l1_off) = span_off.checked_sub(padded_pool) else {
+        return false;
+    };
+    if pool_len > span_off || l1_off < off {
+        return false;
+    }
+    let mut moved = false;
+    let mut tmp: Vec<u64> = Vec::new();
+    for r in 0..l1_span.nrec {
+        let nd_pos = (span_off - off) as usize + (r as usize) * L1_NODE_SIZE as usize;
+        let (nd_flags, bloom_off, bloom_len) = {
+            let initial = src.unwrap_or(data);
+            (
+                u32::from_le_bytes(initial[nd_pos + 12..nd_pos + 16].try_into().unwrap()),
+                u32::from_le_bytes(initial[nd_pos + 64..nd_pos + 68].try_into().unwrap()),
+                u32::from_le_bytes(initial[nd_pos + 68..nd_pos + 72].try_into().unwrap()),
+            )
+        };
+        if bloom_len == 0 || (nd_flags & SIFT_L1_HAS_BLOOM) != 0 || (bloom_len & 7) != 0 {
+            continue;
+        }
+        let nm = (bloom_len / 8) as usize;
+        if nm <= 1 || u64::from(bloom_off) + u64::from(bloom_len) > pool_len {
+            continue;
+        }
+        if !moved {
+            if let Some(s) = src {
+                data.copy_from_slice(s);
+            }
+            moved = true;
+        }
+        let at = (l1_off + u64::from(bloom_off) - off) as usize;
+        tmp.clear();
+        tmp.resize(nm, 0);
+        if put {
+            let mut prev = 0u64;
+            for (j, slot) in tmp.iter_mut().enumerate() {
+                let v = u64::from_le_bytes(data[at + j * 8..at + j * 8 + 8].try_into().unwrap_or([0; 8]));
+                *slot = v.wrapping_sub(prev);
+                prev = v;
+            }
+            for (j, &val) in tmp.iter().enumerate() {
+                for (b, &byte) in val.to_le_bytes().iter().enumerate() {
+                    data[at + b * nm + j] = byte;
+                }
+            }
+        } else {
+            for (j, slot) in tmp.iter_mut().enumerate() {
+                let mut bytes = [0u8; 8];
+                for (b, dst) in bytes.iter_mut().enumerate() {
+                    *dst = data[at + b * nm + j];
+                }
+                *slot = u64::from_le_bytes(bytes);
+            }
+            let mut acc = 0u64;
+            for (j, &delta) in tmp.iter().enumerate() {
+                acc = acc.wrapping_add(delta);
+                data[at + j * 8..at + j * 8 + 8].copy_from_slice(&acc.to_le_bytes());
+            }
+        }
+    }
+    moved
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_rs_f2b_lz4_pack(raw: &[u8], out: &mut crate::cube::abi::StringInfoDataC) -> Result<(), SiftError> => { if raw.len() >= MAX_ALLOC_SIZE { return Err(SiftError::limit( "scope summary hot header exceeds size limit", "Use fewer keys per member or cluster the scope.", )); } let mut packed = Vec::new(); let mut src = raw; if !raw.is_empty() && colz::available(SIFT_CC_ALG_LZ4) { let cap = colz::bound(SIFT_CC_ALG_LZ4, raw.len()); if cap > 0 && cap <= MAX_ALLOC_SIZE { packed.resize(cap, 0); if let Ok(n) = colz::compress(SIFT_CC_ALG_LZ4, 9, raw, &mut packed) && n > 0 && n < raw.len() { src = &packed[..n]; } } } { sift_f2b_hook_stringinfo_init_set(ptr::from_mut(out).cast(), src.as_ptr(), src.len() as i32) } };

@@ -155,18 +155,16 @@ pub(crate) fn sift_rs_f2b_pack_small_run(
                     ptr::null_mut()
                 };
                 let l1_ptr = if delta {
-                    let lp = slab[off_b..].as_mut_ptr();
+                    let dst = &mut slab[off_b..off_b + rlen as usize];
                     if sift_scope_l1_exact_delta(
-                        lp,
-                        raw_ptr,
+                        dst,
+                        Some(opt_slice(raw_ptr, rlen as usize)),
                         p.off,
-                        rlen,
                         cold_end,
                         opt_slice(spans_ptr, nspans as usize),
-                        nspans,
                         true,
                     ) {
-                        lp
+                        dst.as_mut_ptr()
                     } else {
                         ptr::null_mut()
                     }

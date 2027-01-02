@@ -38,7 +38,9 @@ impl InputLocks {
             let fact = fact as u32;
             let mut tables = vec![fact];
             for rel in [Some(&spec.rel), spec.joined.as_ref(), spec.via.as_ref()].into_iter().flatten() {
-                tables.extend(relation_oid(fact, rel.schema, rel.name)?);
+                let schema = (!rel.schema.is_null()).then(|| core::ffi::CStr::from_ptr(rel.schema));
+                let name = (!rel.name.is_null()).then(|| core::ffi::CStr::from_ptr(rel.name));
+                tables.extend(relation_oid(fact, schema, name)?);
             }
             Self::of(tables, Vec::new())
         }
@@ -66,6 +68,8 @@ impl InputLocks {
             let mut tables = Vec::new();
             if let Some(lookup) = lookup.cast::<LookupListNames>().as_ref() {
                 for (&schema, &name) in lookup.schema.iter().zip(&lookup.relation) {
+                    let schema = (!schema.is_null()).then(|| core::ffi::CStr::from_ptr(schema));
+                    let name = (!name.is_null()).then(|| core::ffi::CStr::from_ptr(name));
                     tables.extend(relation_oid(fact, schema, name)?);
                 }
             }
@@ -122,13 +126,21 @@ impl Drop for InputLocks {
         }
     }
 }
-/// # Safety
-/// Both names are strings, or null.
-unsafe fn relation_oid(fact: u32, schema: *const c_char, name: *const c_char) -> Result<Option<u32>, SiftError> {
+fn relation_oid(
+    fact: u32,
+    schema: Option<&core::ffi::CStr>,
+    name: Option<&core::ffi::CStr>,
+) -> Result<Option<u32>, SiftError> {
     let mut oid = 0;
-    // SAFETY: the caller answers for the names.
+    // SAFETY: both names are valid NUL-terminated strings or null.
     call_host(|err| unsafe {
-        storage::sift_f2s_pg_conn_relation_oid(schema.cast(), name.cast(), u64::from(fact), &raw mut oid, err)
+        storage::sift_f2s_pg_conn_relation_oid(
+            schema.map_or(ptr::null(), core::ffi::CStr::as_ptr).cast(),
+            name.map_or(ptr::null(), core::ffi::CStr::as_ptr).cast(),
+            u64::from(fact),
+            &raw mut oid,
+            err,
+        )
     })?;
     Ok((oid != 0).then_some(oid as u32))
 }

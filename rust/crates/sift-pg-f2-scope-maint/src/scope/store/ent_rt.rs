@@ -115,26 +115,25 @@ struct RowSel<'a> {
     n: u32,
 }
 impl RowSel<'_> {
-    unsafe fn decode<T>(
+    fn decode<T>(
         self,
-        f: impl FnOnce(*mut T, *mut bool) -> Result<(), sift_host::SiftError>,
+        f: impl FnOnce(&mut [T], &mut [bool]) -> Result<(), sift_host::SiftError>,
     ) -> (*const T, *const u8) {
         use crate::f2::scope::store::common::host_palloc;
         let cap = self.n.max(1) as usize;
-        {
-            crate::pg_result_val(None, || {
-                let values = host_palloc(cap * size_of::<T>(), false)?.cast::<T>();
-                let nulls = host_palloc(cap, false)?.cast::<bool>();
-                f(values, nulls)?;
-                Ok((values.cast_const(), nulls.cast_const().cast()))
-            })
-        }
+        crate::pg_result_val(None, || {
+            let values = host_palloc(cap * size_of::<T>(), false)?.cast::<T>();
+            let nulls = host_palloc(cap, false)?.cast::<bool>();
+            // SAFETY: `values` and `nulls` are freshly allocated for `cap` elements.
+            unsafe { f(opt_slice_mut(values, cap), opt_slice_mut(nulls, cap))? };
+            Ok((values.cast_const(), nulls.cast_const().cast()))
+        })
     }
     crate::scope::store::pg::pg_safe_methods! {
-        ints(self, v: &CGranuleView, leaf: i32) -> (*const i64, *const u8) => { self.decode(|o, nl| match self.rows { Some(rows) => sift_pg_w5a_granule_point_ints(v, leaf, rows.as_ptr(), rows.len() as u16, o, nl), None => sift_pg_granule_ints(v, leaf, o, nl), }) };
+        ints(self, v: &CGranuleView, leaf: i32) -> (*const i64, *const u8) => { self.decode(|o, nl| match self.rows { Some(rows) => sift_pg_w5a_granule_point_ints(v, leaf, rows.as_ptr(), rows.len() as u16, o.as_mut_ptr(), nl.as_mut_ptr()), None => sift_pg_granule_ints(v, leaf, o.as_mut_ptr(), nl.as_mut_ptr()), }) };
     }
     crate::scope::store::pg::pg_safe_methods! {
-        measure(self, v: &CGranuleView, leaf: i32, float: bool) -> (*const i64, *const u8) => { if !float { return self.ints(v, leaf); } let (values, nulls) = self.decode::<f64>(|o, nl| match self.rows { Some(rows) => sift_pg_w5a_granule_point_f8(v, leaf, rows.as_ptr(), rows.len() as u16, o, nl), None => sift_pg_granule_f8(v, leaf, o, nl), }); (values.cast(), nulls) };
+        measure(self, v: &CGranuleView, leaf: i32, float: bool) -> (*const i64, *const u8) => { if !float { return self.ints(v, leaf); } let (values, nulls) = self.decode::<f64>(|o, nl| match self.rows { Some(rows) => sift_pg_w5a_granule_point_f8(v, leaf, rows.as_ptr(), rows.len() as u16, o.as_mut_ptr(), nl.as_mut_ptr()), None => sift_pg_granule_f8(v, leaf, o.as_mut_ptr(), nl.as_mut_ptr()), }); (values.cast(), nulls) };
     }
     crate::scope::store::pg::pg_safe_methods! {
         scaled(self, v: &CGranuleView, leaf: i32, unit: i64) -> (*const i64, *const u8) => { let (t, nulls) = self.ints(v, leaf); sift_rs_f2b_scale_i64_inplace(opt_slice_mut(t.cast_mut(), self.n as usize), self.n, unit); (t, nulls) };

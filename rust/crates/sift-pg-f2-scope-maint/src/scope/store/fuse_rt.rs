@@ -180,17 +180,15 @@ fn fuse_run_scopes(h: &mut CFuseHdr, sfs: &mut PgSharedFileSet, dsa: *mut c_void
                         range_arg: ptr::null_mut(),
                     };
                     let pfx = sift_pg_base::cstr::cstring_lossy(format!("fmshard.{}", fs.ord));
-                    status = {
-                        sift_pg_fuse_par_merge_worker(
-                            &job,
-                            (&raw mut fs.merge_plan).cast(),
-                            sfs,
-                            pfx.as_ptr(),
-                            sift_pg_base::pg::context(scx),
-                            h.mem_budget,
-                            &mut pk,
-                        )
-                    };
+                    status = sift_pg_fuse_par_merge_worker(
+                        &job,
+                        &mut fs.merge_plan,
+                        sfs,
+                        &pfx,
+                        sift_pg_base::pg::context(scx),
+                        h.mem_budget,
+                        &mut pk,
+                    );
                     crate::scope::store::rt::close_probe(&pm);
                     if status.is_ok() {
                         fs.merge_peak_bytes.fetch_max(pk, core::sync::atomic::Ordering::SeqCst);
@@ -254,20 +252,17 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                 let (mut npl, mut held) = (0u32, 0u32);
                 for s in 0..h.nscopes {
                     let mut one_held = false;
-                    {
-                        sift_pg_fuse_scope_check(
-                            fz_ptr,
-                            store,
-                            s,
-                            ranges.cast(),
-                            rout.cast(),
-                            nranges,
-                            conc,
-                            &mut one_held,
-                            &mut pl,
-                            &mut npl,
-                        )
-                    }?;
+                    sift_pg_fuse_scope_check(
+                        fz,
+                        &mut *store,
+                        s,
+                        sift_pg_base::guard::opt_slice(ranges.cast(), nranges.max(0) as usize),
+                        sift_pg_base::guard::opt_slice(rout.cast(), nranges.max(0) as usize),
+                        conc,
+                        &mut one_held,
+                        &mut pl,
+                        &mut npl,
+                    )?;
                     if one_held {
                         held |= 1u32 << s;
                     }
@@ -327,14 +322,12 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                                 await_ranges: ptr::null(),
                                 range_arg: ptr::null_mut(),
                             };
-                            let plan_res = {
-                                sift_pg_fuse_par_merge_plan(
-                                    &job,
-                                    h.nparticipants,
-                                    (&raw mut fs.merge_plan).cast(),
-                                    &mut fs.merge_active,
-                                )
-                            };
+                            let plan_res = sift_pg_fuse_par_merge_plan(
+                                &job,
+                                h.nparticipants,
+                                &mut fs.merge_plan,
+                                &mut fs.merge_active,
+                            );
                             crate::scope::store::rt::close_probe(&pm);
                             plan_res?;
                             if fs.merge_active {

@@ -487,7 +487,7 @@ pub(super) fn build_serial(scan: &mut CScopeCursor, excl_leaf: i32, spec: &CScop
         let b = sift_scope_build_begin(&*core::ptr::from_ref(spec).cast(), scan.pm.cast());
         let granules = (*scan.input).sums.granules;
         crate::pg_result(scan.rel, || sift_f2s_dims_seed(&mut *b, dim_plan));
-        crate::pg_result(scan.rel, || scan.scan(b, excl_leaf, dim_plan, 0, granules, &mut mem));
+        crate::pg_result(scan.rel, || scan.scan(&mut *b, excl_leaf, dim_plan, 0, granules, &mut mem));
         #[cfg(feature = "testing")]
         sift_pg_w6b_note_granule_visits(scan.granule_visits);
         if sift_pg_w6a_maint_step_lock_waiter() {
@@ -495,8 +495,8 @@ pub(super) fn build_serial(scan: &mut CScopeCursor, excl_leaf: i32, spec: &CScop
         } else {
             crate::pg_result(scan.rel, || {
                 super::list::cube::sift_rs_f2b_list_cube_attach(
-                    core::ptr::from_mut(scan).cast(),
-                    b,
+                    scan,
+                    &mut *b,
                     spec.legacy_f2,
                     excl_leaf,
                     0,

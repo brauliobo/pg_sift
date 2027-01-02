@@ -30,13 +30,12 @@ sift_pg_base::pg_plain_fns! {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))] pub(crate) sift_pg_fast_flip_verify_crc(rel: *mut HostRel, blk: u32, part_gen: u64, expect_len: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_mem_allocset_create(rel.cast(), u64::from(blk), part_gen, expect_len, err,));
 }
 /* ---- Fused Scope Check / Pck2 Diff / Pair-Pages FileSet ---- */
-pub(crate) unsafe fn sift_pg_fuse_scope_check(
-    fz_raw: *mut CF2ScopeFuse,
-    store: *mut sift_pg_table::types::CSiftF2Store,
+pub(crate) fn sift_pg_fuse_scope_check(
+    fz: &mut CF2ScopeFuse,
+    store: &mut sift_pg_table::types::CSiftF2Store,
     s_idx: i32,
-    ranges_raw: *const BuildRange,
-    rout_raw: *const BuildRangeOut,
-    nranges: i32,
+    ranges: &[BuildRange],
+    rout: &[BuildRangeOut],
     conc: bool,
     held_out: &mut bool,
     pl_io: &mut *mut CSiftScopePartMapEntry,
@@ -44,7 +43,6 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *held_out = false;
-        let fz = &*fz_raw;
         let h = fz.h;
         let fs = h.add(1).cast::<CFuseScope>().add(s_idx as usize);
         let plcx = crate::scope::store::pg::pg_cur_mcxt();
@@ -56,24 +54,22 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             crate::scope::store::pg::pg_try_copy(|| {
                 crate::scope::store::build_fused_rt::sift_f2s_fuse_cfg(
                     sift_pg_base::pg::held(fz.index),
-                    &*store.cast(),
+                    &*core::ptr::from_mut(store).cast(),
                     &*fs,
                     &(*fs).maps,
                     &mut cfg,
                 );
             })?;
             pm.from_btree &= !conc;
-            let ranges = ranges_raw;
-            let rout = rout_raw;
             let mut nest = 0i32;
-            for ro in sift_pg_base::guard::opt_slice(rout, nranges.max(0) as usize) {
+            for ro in rout {
                 if ro.has_part {
                     nest += if ro.nparts > 0 { ro.nparts } else { 1 };
                 }
             }
             let p_ptr = crate::scope::store::structs::CScopeParts::allocate(
                 sift_pg_base::pg::held(fz.index),
-                &mut *store,
+                store,
                 sift_pg_base::pg::held(fz.heap),
                 &cfg,
                 sift_pg_base::pg::held(fz.snap),
@@ -81,7 +77,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                 nest,
             )?;
             let mut bs = 0u32;
-            for (r, ro) in sift_pg_base::guard::opt_slice(rout, nranges.max(0) as usize).iter().enumerate() {
+            for (r, ro) in rout.iter().enumerate() {
                 if !ro.has_part {
                     continue;
                 }
@@ -92,7 +88,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                     &raw const ro.desc
                 };
                 let ds_s = sift_pg_base::guard::opt_slice(ds, np as usize);
-                let rid = sift_pg_base::guard::opt_slice(ranges, r + 1)[r].id;
+                let rid = ranges[r].id;
                 for desc in ds_s {
                     let pt = sift_pg_part_open_desc(fz.index.as_ref(), &*core::ptr::from_ref(desc).cast(), rid as u32)?
                         .as_ptr();
@@ -106,10 +102,10 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             }
             crate::scope::store::pg::pg_try_copy(|| {
                 *held_out = crate::scope::store::build_fused_rt::sift_f2s_fuse_holds(
-                    &mut *fz_raw,
-                    &mut *store.cast(),
+                    fz,
+                    &mut *core::ptr::from_mut(store).cast(),
                     s_idx,
-                    p_ptr,
+                    &mut *p_ptr,
                     &mut pm,
                 );
                 crate::scope::store::rt::close_probe(&pm);

@@ -26,8 +26,8 @@ use crate::scope::store::rt::*;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::fuse_plan::{compute_flush_order, fuse_header_layout, plan_dim_pack_layout};
 use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -242,9 +242,6 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
     }
     out
 }
-sift_pg_base::pg_plain_fns! {
-    pub(super) fuse_first_key_cb(arg: *const c_void, i: u32, ord_out: *mut i64, _err: *mut SiftErrBuf,) -> SiftStatus => { let pm = arg.cast::<SiftScopePairMapC>(); let span = sift_spm_member_at(&*pm, i); *ord_out = if span.first < span.end { i64::from(sift_spm_ordinal_at(&*pm, span.first)) } else { -1 }; SiftStatus::Ok };
-}
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) decide_one(
     fz: &mut CF2ScopeFuse,
@@ -286,8 +283,10 @@ crate::scope::store::pg::pg_safe_fns! {
                 pm.nkeys,
                 codecs.total_rows,
                 sift_pg_w6b_limit_granule_rows(),
-                fuse_first_key_cb,
-                (&raw const pm).cast(),
+                |i| {
+                    let span = sift_spm_member_at(&pm, i);
+                    Ok((span.first < span.end).then(|| sift_spm_ordinal_at(&pm, span.first)))
+                },
                 &mut cl_flags,
             )
         });
