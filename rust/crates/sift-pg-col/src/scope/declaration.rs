@@ -222,33 +222,36 @@ pub(super) fn open_table_and_cols(
         Ok((rel, a, b))
     }
 }
+fn scope_col(rel: &HostRel, att: i16) -> Result<ffi::ScopeColumn, SiftError> {
+    let mut col = ffi::ScopeColumn::default();
+    // SAFETY: `rel` is an open relation and `col` is a writable output struct.
+    unsafe { host_result!(ffi::sift_sc_column(rel.as_ptr(), att, &mut col))? };
+    Ok(col)
+}
 pub(super) fn check_select(spec: &SiftScopeSpec, rel: &HostRel, att: i16) -> Result<(), SiftError> {
-    unsafe {
-        let mut rc = ffi::ScopeColumn::default();
-        host_result!(ffi::sift_sc_column(rel.as_ptr(), att, &mut rc))?;
-        if rc.selectable {
-            return Ok(());
-        }
-        let sv = read_spec(spec, 0);
-        let mut uc = ffi::ScopeColumn::default();
-        host_result!(ffi::sift_sc_column(rel.as_ptr(), 0, &mut uc))?;
-        let oid = rel.oid();
-        let col = sift_cpg_get_attname(oid, att)?;
-        let qcol = sift_r3_proj_quote_ident(&col)?;
-        let qrole = sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(uc.label))?;
-        let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(oid)?;
-        let (kn, rname, cs, qcs) =
-            (sv.key_name.to_string_lossy(), rel.name(), col.to_string_lossy(), qcol.to_string_lossy());
-        let (qts, qrs) = (qtbl, qrole.to_string_lossy());
-        raise_err(
-            17,
-            &format!("scope \"{kn}\": permission denied for column \"{cs}\" of table \"{rname}\""),
-            Some(&format!(
-                "A scope index reads the pairs of \"{rname}\" when it is built (CREATE INDEX, REINDEX): the role that builds it needs SELECT on the columns the scope reads."
-            )),
-            Some(&format!("GRANT SELECT ({qcs}) ON {qts} TO {qrs}.")),
-        )
+    let rc = scope_col(rel, att)?;
+    if rc.selectable {
+        return Ok(());
     }
+    let sv = read_spec(spec, 0);
+    let uc = scope_col(rel, 0)?;
+    let oid = rel.oid();
+    let col = sift_cpg_get_attname(oid, att)?;
+    let qcol = sift_r3_proj_quote_ident(&col)?;
+    let role = if uc.label.is_null() { c"" } else { unsafe { core::ffi::CStr::from_ptr(uc.label) } };
+    let qrole = sift_r3_proj_quote_ident(role)?;
+    let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(oid)?;
+    let (kn, rname, cs, qcs) =
+        (sv.key_name.to_string_lossy(), rel.name(), col.to_string_lossy(), qcol.to_string_lossy());
+    let (qts, qrs) = (qtbl, qrole.to_string_lossy());
+    raise_err(
+        17,
+        &format!("scope \"{kn}\": permission denied for column \"{cs}\" of table \"{rname}\""),
+        Some(&format!(
+            "A scope index reads the pairs of \"{rname}\" when it is built (CREATE INDEX, REINDEX): the role that builds it needs SELECT on the columns the scope reads."
+        )),
+        Some(&format!("GRANT SELECT ({qcs}) ON {qts} TO {qrs}.")),
+    )
 }
 pub(super) fn check_same_type(
     spec: &SiftScopeSpec,
@@ -258,27 +261,24 @@ pub(super) fn check_same_type(
     y: &HostRel,
     ya: i16,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (mut xc, mut yc) = (ffi::ScopeColumn::default(), ffi::ScopeColumn::default());
-        host_result!(ffi::sift_sc_column(x.as_ptr().cast(), xa, &mut xc))?;
-        host_result!(ffi::sift_sc_column(y.as_ptr().cast(), ya, &mut yc))?;
-        if xc.typid == yc.typid {
-            return Ok(());
-        }
-        let sv = read_spec(spec, 0);
-        let xan = sift_cpg_get_attname(x.oid(), xa)?;
-        let yan = sift_cpg_get_attname(y.oid(), ya)?;
-        let (kn, xs, xn, xt) = (sv.key_name.to_string_lossy(), xan.to_string_lossy(), x.name(), cstr_lossy(xc.label));
-        let (ys, yn, yt) = (yan.to_string_lossy(), y.name(), cstr_lossy(yc.label));
-        raise_err(
-            14,
-            &format!(
-                "scope \"{kn}\": the {role} columns \"{xs}\" of \"{xn}\" ({xt}) and \"{ys}\" of \"{yn}\" ({yt}) differ in type"
-            ),
-            None,
-            Some("The columns a scope joins are of one type: change a column or the declaration."),
-        )
+    let (xc, yc) = (scope_col(x, xa)?, scope_col(y, ya)?);
+    if xc.typid == yc.typid {
+        return Ok(());
     }
+    let sv = read_spec(spec, 0);
+    let xan = sift_cpg_get_attname(x.oid(), xa)?;
+    let yan = sift_cpg_get_attname(y.oid(), ya)?;
+    let (kn, xs, xn, xt) =
+        (sv.key_name.to_string_lossy(), xan.to_string_lossy(), x.name(), unsafe { cstr_lossy(xc.label) });
+    let (ys, yn, yt) = (yan.to_string_lossy(), y.name(), unsafe { cstr_lossy(yc.label) });
+    raise_err(
+        14,
+        &format!(
+            "scope \"{kn}\": the {role} columns \"{xs}\" of \"{xn}\" ({xt}) and \"{ys}\" of \"{yn}\" ({yt}) differ in type"
+        ),
+        None,
+        Some("The columns a scope joins are of one type: change a column or the declaration."),
+    )
 }
 pub fn scope_relation_rs(
     heap: &HostRel,

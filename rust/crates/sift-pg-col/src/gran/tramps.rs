@@ -45,7 +45,7 @@ sift_pg_base::pg_extern! {
     fn sift_gran_raise(rel: *mut HostRel, frame: *mut SiftFfiFrame, st: SiftStatus, eb: *const SiftErrBuf) -> !;
 }
 #[inline]
-pub unsafe fn gran_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: Option<&HostRel>, f: F) {
+pub fn gran_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: Option<&HostRel>, f: F) {
     unsafe {
         let rel = rel.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut());
         let scoped = sift_gran_is_scoped();
@@ -62,9 +62,9 @@ pub unsafe fn gran_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: Option<&H
     }
 }
 #[inline]
-pub unsafe fn gran_ret<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus>(rel: Option<&HostRel>, init: T, f: F) -> T {
+pub fn gran_ret<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus>(rel: Option<&HostRel>, init: T, f: F) -> T {
     let mut out = init;
-    unsafe { gran_call(rel, |eb| f(&mut out, eb)) };
+    gran_call(rel, |eb| f(&mut out, eb));
     out
 }
 #[inline]
@@ -230,7 +230,7 @@ macro_rules! gran_tramps {
 pub(super) use gran_tramps;
 #[inline]
 pub fn gran_result(rel: Option<&HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
-    unsafe { gran_call(rel, |eb| crate::guard::run_ffi(eb, f)) }
+    gran_call(rel, |eb| unsafe { crate::guard::run_ffi(eb, f) })
 }
 gran_tramps! {
     pub unsafe extern "C" fn sift_chunk_f8_sel(c: *const SiftChunk, idx: *const u32, m: c_int, o: *mut f64) => result(None, sift_r3_chunk_f8_sel(&*c.cast(), sift_pg_base::view::slice_i32(idx, m), sift_pg_base::view::counted_mut(o, m)));

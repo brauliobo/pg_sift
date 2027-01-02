@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_col_sketch_columns(sketches: *const c_char, cols: 
         })
     }
 }
-pub unsafe fn sift_col_alter_check(index: &HostRel, before: usize) {
+pub fn sift_col_alter_check(index: &HostRel, before: usize) {
     if !unsafe { sift_col_is_index(index.as_ptr()) } {
         return;
     }

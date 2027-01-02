@@ -82,22 +82,19 @@ pub unsafe fn sift_flip7_types_numeric_fits(scale: c_int, value: usize) -> Resul
     host_out(false, |o, eb| unsafe { values::sift_cm_types_numeric_fits(value as u64, i64::from(scale), o, eb) })
 }
 
-pub unsafe fn sift_flip7_types_numeric_is_nan(value: usize) -> Result<bool, SiftError> {
+pub fn sift_flip7_types_numeric_is_nan(value: usize) -> Result<bool, SiftError> {
     // SAFETY: caller guarantees `value` is a valid PostgreSQL `Numeric` datum.
     host_out(false, |o, eb| unsafe { values::sift_cm_types_numeric_is_nan(value as u64, o, eb) })
 }
 
-pub unsafe fn sift_flip7_types_numeric_is_special_or_scale(
-    value: usize,
-    expected_scale: c_int,
-) -> Result<bool, SiftError> {
+pub fn sift_flip7_types_numeric_is_special_or_scale(value: usize, expected_scale: c_int) -> Result<bool, SiftError> {
     // SAFETY: caller guarantees `value` is a valid PostgreSQL `Numeric` datum.
     host_out(false, |o, eb| unsafe {
         values::sift_cm_types_numeric_is_special_or_scale(value as u64, i64::from(expected_scale), o, eb)
     })
 }
 
-pub unsafe fn sift_flip7_types_numeric_key_slow(scale: c_int, value: usize, round: c_int) -> Result<i64, SiftError> {
+pub fn sift_flip7_types_numeric_key_slow(scale: c_int, value: usize, round: c_int) -> Result<i64, SiftError> {
     // SAFETY: caller guarantees `value` is a valid PostgreSQL `Numeric` datum.
     host_out(0i64, |o, eb| unsafe {
         values::sift_cm_types_numeric_key_slow(value as u64, i64::from(scale), i64::from(round), o, eb)
@@ -110,7 +107,7 @@ pub fn sift_flip7_types_key_numeric(scale: c_int, key: i64) -> Result<usize, Sif
         .map(|d| d as usize)
 }
 
-pub unsafe fn sift_flip7_types_numeric_wide_key(
+pub fn sift_flip7_types_numeric_wide_key(
     scale: c_int,
     value: usize,
     round: c_int,
@@ -154,7 +151,7 @@ pub fn sift_flip7_types_w128_numeric(hi: i64, lo: i64, scale: c_int) -> Result<u
     }
 }
 
-pub unsafe fn sift_flip7_types_numeric_image(value: usize, cx: McxtRef<'_>) -> Result<(&mut [u8], i32), SiftError> {
+pub fn sift_flip7_types_numeric_image(value: usize, cx: McxtRef<'_>) -> Result<(&mut [u8], i32), SiftError> {
     // SAFETY: the caller supplies a valid Numeric datum.
     unsafe {
         let mut c_p0 = ptr::null_mut();
@@ -187,7 +184,7 @@ pub fn sift_flip7_types_numeric_datum_detoast(d: &sift_abi::handles::Varlena) ->
     }
 }
 
-pub unsafe fn sift_flip7_types_numeric_wide_datum(
+pub fn sift_flip7_types_numeric_wide_datum(
     d: usize,
     scale: c_int,
     hi: &mut i64,
@@ -291,7 +288,7 @@ pub fn sift_flip7_types_lanes_to_interval([hi, lo, md]: [i64; 3]) -> PgInterval 
     PgInterval { time: time as i64, day, month }
 }
 
-pub unsafe fn sift_flip7_types_datum_to_values(
+pub fn sift_flip7_types_datum_to_values(
     def: &SiftColDef,
     attlen: i16,
     attbyval: bool,

@@ -45,26 +45,26 @@ impl<T: Copy> ShredBuffer<T> {
     }
 
     /// The caller has initialized the first n slots.
-    pub(super) unsafe fn slice(&self, n: usize) -> &[T] {
+    pub(super) fn slice(&self, n: usize) -> &[T] {
         unsafe { opt_slice(self.0, n) }
     }
 
-    pub(super) unsafe fn slice_mut(&mut self, n: usize) -> &mut [T] {
+    pub(super) fn slice_mut(&mut self, n: usize) -> &mut [T] {
         unsafe { opt_slice_mut(self.0, n) }
     }
 
     /// The caller has reserved slot i, which may still be uninitialized.
-    pub(super) unsafe fn write(&mut self, i: usize, value: T) {
+    pub(super) fn write(&mut self, i: usize, value: T) {
         unsafe { self.0.add(i).write(value) }
     }
 
-    pub(super) unsafe fn copy_at(&mut self, offset: usize, values: &[T]) {
+    pub(super) fn copy_at(&mut self, offset: usize, values: &[T]) {
         unsafe { write_slice(self.0.add(offset), values) }
     }
 }
 
 impl ShredBuffer<u32> {
-    pub(super) unsafe fn clear_slots(&mut self, count: usize) {
+    pub(super) fn clear_slots(&mut self, count: usize) {
         unsafe { self.0.write_bytes(0, count) }
     }
 }

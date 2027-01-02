@@ -129,7 +129,7 @@ pub fn sift_col_rel_file_view(idx: &HostRel, loc: &sift_abi::ffi::CRelFileLocato
         })
     }
 }
-pub unsafe fn sift_col_rel_file_view_close(v: &sift_abi::HostRel) {
+pub fn sift_col_rel_file_view_close(v: &sift_abi::HostRel) {
     unsafe { pg_global::call(|eb| access::sift_cm_free_view(v.as_ptr().cast(), eb)) };
 }
 pub extern "C" fn sift_col_rel_rowcxt(r_ptr: Option<&mut CSiftColRel>) -> *mut HostMemCtx {

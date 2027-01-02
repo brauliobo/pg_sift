@@ -316,7 +316,7 @@ pub unsafe fn sift_flip7_shape_inet_info(
     Ok(())
 }
 
-pub unsafe fn sift_flip7_shape_elem_key(typid: u32, operand: usize) -> Result<i64, SiftError> {
+pub fn sift_flip7_shape_elem_key(typid: u32, operand: usize) -> Result<i64, SiftError> {
     // SAFETY: caller guarantees `operand` is a valid datum for `typid`.
     host_out(0i64, |o, eb| unsafe { values::sift_cm_shape_elem_key(u64::from(typid), operand as u64, o, eb) })
 }
@@ -331,7 +331,7 @@ pub fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: McxtRef<'_>) -> Result<PgRef<
     }
 }
 
-pub unsafe fn sift_flip7_shape_decide(
+pub fn sift_flip7_shape_decide(
     unit: &SiftColUnit,
     col: c_int,
     fn_info: PgRef<'_, FmgrInfo>,

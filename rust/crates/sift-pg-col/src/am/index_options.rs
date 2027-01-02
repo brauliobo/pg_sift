@@ -266,7 +266,7 @@ pub fn sift_r3_opt_read_fields(o: &mut SiftColOptions) -> (c_int, f64, c_int, *c
     let fields = unsafe { access::sift_cm_option_fields(ptr::from_mut(o).cast()) };
     (fields.threshold as i32, fields.scale, fields.superunit as i32, fields.order.cast(), fields.changes.cast())
 }
-pub unsafe fn sift_r3_opt_untransform_try(datum: usize) -> Result<(*mut CDefPair, c_int), SiftError> {
+pub fn sift_r3_opt_untransform_try(datum: usize) -> Result<(*mut CDefPair, c_int), SiftError> {
     let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
     unsafe {
         host_result!(access::sift_cm_option_pairs(datum as u64, &mut c_p0, &mut c_i1))?;

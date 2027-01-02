@@ -382,7 +382,7 @@ impl CSiftShredDoc {
     }
 
     /// The caller must pass a group from this document's spec.
-    pub(super) unsafe fn parent_ends(&self, group: usize) -> &[u32] {
+    pub(super) fn parent_ends(&self, group: usize) -> &[u32] {
         unsafe {
             let Some(gr) = opt_slice(self.grp, group + 1).get(group) else {
                 return &[];
@@ -403,39 +403,33 @@ impl CSiftShredDoc {
     }
 
     fn pay_ht_insert(&mut self, idx: u32) {
-        // SAFETY: `pay_ht` is a power-of-two array of `pay_ht_cap` entries; `idx < npay`.
-        unsafe {
-            let pays = self.pay.slice_mut(self.npay as usize);
-            let ht = self.pay_ht.slice_mut(self.pay_ht_cap as usize);
-            let (pkey, pslot) = (pays[idx as usize].key, pays[idx as usize].slot);
-            let mask = self.pay_ht_cap - 1;
-            let mut at = pay_hash(pkey, pslot) & mask;
-            while ht[at as usize] != 0 {
-                let q = &pays[(ht[at as usize] - 1) as usize];
-                if q.key == pkey && q.slot == pslot {
-                    break;
-                }
-                at = (at + 1) & mask;
+        let pays = self.pay.slice_mut(self.npay as usize);
+        let ht = self.pay_ht.slice_mut(self.pay_ht_cap as usize);
+        let (pkey, pslot) = (pays[idx as usize].key, pays[idx as usize].slot);
+        let mask = self.pay_ht_cap - 1;
+        let mut at = pay_hash(pkey, pslot) & mask;
+        while ht[at as usize] != 0 {
+            let q = &pays[(ht[at as usize] - 1) as usize];
+            if q.key == pkey && q.slot == pslot {
+                break;
             }
-            ht[at as usize] = idx + 1;
-            pays[idx as usize].hslot = at;
+            at = (at + 1) & mask;
         }
+        ht[at as usize] = idx + 1;
+        pays[idx as usize].hslot = at;
     }
 
     fn pay_ht_reset(&mut self) {
         if self.pay_ht.is_null() {
             return;
         }
-        // SAFETY: `pay_ht` was allocated via `regrow` and `pay[i].hslot < pay_ht_cap`.
-        unsafe {
-            if self.pay_ht_cap > SIFT_SHRED_RETAIN {
-                self.pay_ht.release();
-                self.pay_ht_cap = 0;
-            } else {
-                let ht = self.pay_ht.slice_mut(self.pay_ht_cap as usize);
-                for p in self.pay.slice(self.npay as usize) {
-                    ht[p.hslot as usize] = 0;
-                }
+        if self.pay_ht_cap > SIFT_SHRED_RETAIN {
+            self.pay_ht.release();
+            self.pay_ht_cap = 0;
+        } else {
+            let ht = self.pay_ht.slice_mut(self.pay_ht_cap as usize);
+            for p in self.pay.slice(self.npay as usize) {
+                ht[p.hslot as usize] = 0;
             }
         }
     }
@@ -495,8 +489,7 @@ impl CSiftShred {
     }
     #[inline]
     pub fn text_bytes(&self) -> &[u8] {
-        // SAFETY: `self.doc.text` has `self.doc.ntext` initialized bytes.
-        unsafe { self.doc.text.slice(self.doc.ntext as usize) }
+        self.doc.text.slice(self.doc.ntext as usize)
     }
     #[inline]
     pub fn text_slice(&self, s: CSiftShredStr) -> &[u8] {
@@ -534,8 +527,7 @@ impl CSiftShred {
 
     #[inline]
     pub fn doc_pays(&self) -> &[CSiftShredPay] {
-        // SAFETY: `self.doc.pay` has `self.doc.npay` entries.
-        unsafe { self.doc.pay.slice(self.doc.npay as usize) }
+        self.doc.pay.slice(self.doc.npay as usize)
     }
 
     pub fn dict_key(&self, id: u32) -> Option<&[u8]> {
@@ -696,8 +688,7 @@ impl CSiftShred {
         }
         let off = self.doc.ntext;
         if ulen > 0 {
-            // SAFETY: `self.doc.text` has capacity `self.doc.textcap >= off + ulen`.
-            unsafe { self.doc.text.copy_at(off as usize, bytes) };
+            self.doc.text.copy_at(off as usize, bytes);
         }
         self.doc.ntext += ulen;
         Ok(CSiftShredStr { off, len: ulen })
@@ -845,10 +836,8 @@ impl CSiftShred {
         let base = 64u32.max(self.doc.pay_ht_cap);
         let need = self.doc.npay.saturating_mul(2);
         let cap = if need <= base { base } else { base.saturating_mul(need.div_ceil(base).next_power_of_two()) };
-        unsafe {
-            self.doc.pay_ht.grow(&self.mcxt, cap as usize)?;
-            self.doc.pay_ht.clear_slots(cap as usize);
-        }
+        self.doc.pay_ht.grow(&self.mcxt, cap as usize)?;
+        self.doc.pay_ht.clear_slots(cap as usize);
         self.doc.pay_ht_cap = cap;
         for i in 0..self.doc.npay {
             self.doc.pay_ht_insert(i);
@@ -898,16 +887,13 @@ impl CSiftShred {
                 self.doc.paytext.grow(&self.mcxt, cap)?;
                 self.doc.paytextcap = cap as u32;
             }
-            // SAFETY: `paytext` has room for `need_text` and `pay` has room for `npay + 1`.
-            unsafe {
-                if len > 0 {
-                    self.doc.paytext.copy_at(self.doc.npaytext as usize, &bytes);
-                }
-                self.doc.pay.write(
-                    self.doc.npay as usize,
-                    CSiftShredPay { key, slot, off: self.doc.npaytext, len, tag, hslot: 0, ptr: ptr::null() },
-                );
+            if len > 0 {
+                self.doc.paytext.copy_at(self.doc.npaytext as usize, &bytes);
             }
+            self.doc.pay.write(
+                self.doc.npay as usize,
+                CSiftShredPay { key, slot, off: self.doc.npaytext, len, tag, hslot: 0, ptr: ptr::null() },
+            );
             self.doc.npay += 1;
             self.doc.npaytext += len;
         }

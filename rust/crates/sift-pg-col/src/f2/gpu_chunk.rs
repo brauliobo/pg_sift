@@ -114,7 +114,7 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 ///
 /// # Safety
 /// The view is loaded with this column, and its memory stays for `'a`.
-unsafe fn stored<'a>(view: &CGranuleView, column: usize) -> Option<(CChunkRef, &'a [u8])> {
+fn stored<'a>(view: &CGranuleView, column: usize) -> Option<(CChunkRef, &'a [u8])> {
     // SAFETY: a chunk reference for each column follows the header, and each names its bytes in the record or on its own.
     unsafe {
         if column >= usize::from((*view.hdr).nchunks) {
@@ -126,18 +126,14 @@ unsafe fn stored<'a>(view: &CGranuleView, column: usize) -> Option<(CChunkRef, &
     }
 }
 /// Reads the column `phys`, or says why the device does not take it.
-///
-/// # Safety
-/// The view is loaded with this column, and its memory stays for `'a`.
-pub(crate) unsafe fn read_chunk<'a>(
+pub(crate) fn read_chunk<'a>(
     view: &CGranuleView,
     key: SiftVkKey,
     phys: u32,
     kind: u32,
     zone: &CZone,
 ) -> Result<StoredChunk<'a>, &'static str> {
-    // SAFETY: the caller upholds the same contract. The first column of a granule is not one of the relation.
-    let (chunk, bytes) = unsafe { stored(view, phys as usize + 1) }.ok_or("the column is not in the granule")?;
+    let (chunk, bytes) = stored(view, phys as usize + 1).ok_or("the column is not in the granule")?;
     // SAFETY: as above.
     let nrows = u32::from(unsafe { (*view.hdr).nrows });
     let (enc, is_text) = (u32::from(chunk.enc & SIFT_ENC_MASK), kind == SIFT_CELL_STR);

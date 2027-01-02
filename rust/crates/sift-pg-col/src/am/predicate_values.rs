@@ -18,7 +18,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::sys::pg::{IndexPath, OpExpr, ScanKeyData};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColValue, SiftColWTest};
-pub unsafe fn sift_r3_pred_key_value_try(argtype: u32, typmod: i32, d: usize) -> Result<SiftColValue, SiftError> {
+pub fn sift_r3_pred_key_value_try(argtype: u32, typmod: i32, d: usize) -> Result<SiftColValue, SiftError> {
     let mut v: SiftColValue = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
         match argtype {
@@ -70,7 +70,7 @@ pub unsafe fn sift_r3_pred_key_value_try(argtype: u32, typmod: i32, d: usize) ->
 pub unsafe fn sift_r3_pred_numeric_fits_try(scale: c_int, val: usize) -> Result<bool, SiftError> {
     host_out(false, |o, eb| unsafe { values::sift_cm_types_numeric_fits(val as u64, i64::from(scale), o, eb) })
 }
-pub unsafe fn sift_r3_pred_numeric_key_try(scale: c_int, val: usize, round: c_int) -> Result<i64, SiftError> {
+pub fn sift_r3_pred_numeric_key_try(scale: c_int, val: usize, round: c_int) -> Result<i64, SiftError> {
     unsafe {
         let exact = (round == 0).then(|| crate::host::sys::sift_col_numeric_key_exact(scale, val)).flatten();
         if let Some(key) = exact {
@@ -81,7 +81,7 @@ pub unsafe fn sift_r3_pred_numeric_key_try(scale: c_int, val: usize, round: c_in
         })
     }
 }
-pub unsafe fn sift_r3_pred_shape_test_try(
+pub fn sift_r3_pred_shape_test_try(
     def: &SiftColDef,
     coltype: u32,
     op: c_int,
@@ -94,7 +94,7 @@ pub unsafe fn sift_r3_pred_shape_test_try(
         Ok(buf.cast())
     }
 }
-pub unsafe fn sift_r3_pred_text_datum_bytes_try(d: usize) -> Result<(*const c_char, c_int), SiftError> {
+pub fn sift_r3_pred_text_datum_bytes_try(d: usize) -> Result<(*const c_char, c_int), SiftError> {
     let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
     unsafe { host_result!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1))? };
     Ok((c_p0.cast(), c_i1 as c_int))
