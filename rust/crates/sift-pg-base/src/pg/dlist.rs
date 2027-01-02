@@ -19,23 +19,20 @@ pub unsafe fn first(list: *const dlist_head) -> *mut dlist_node {
     }
 }
 
-/// Links `node` between the neighbours `prev` and `next` of `list`.
-unsafe fn link(prev: *mut dlist_node, node: *mut dlist_node, next: *mut dlist_node) {
-    // SAFETY: the callers pass a live node and two neighbours of a live list.
+/// Links `node` at the front (`!last`) or back (`last`) of `list`, initializing a zeroed head in place
+/// via raw pointers so existing intrusive links to `list.head` keep their provenance.
+unsafe fn push(list: *mut dlist_head, node: *mut dlist_node, last: bool) {
+    // SAFETY: the callers pass a live list and an unlinked live node.
     unsafe {
+        let end = &raw mut (*list).head;
+        if (*end).next.is_null() {
+            *end = dlist_node { prev: end, next: end };
+        }
+        let (prev, next) = if last { ((*end).prev, end) } else { (end, (*end).next) };
         *node = dlist_node { prev, next };
         (*prev).next = node;
         (*next).prev = node;
     }
-}
-
-/// The end of the list, which is linked to itself first when the head is still zeros.
-fn end(list: &mut dlist_head) -> *mut dlist_node {
-    let end = &raw mut list.head;
-    if list.head.next.is_null() {
-        list.head = dlist_node { prev: end, next: end };
-    }
-    end
 }
 
 /// # Safety
@@ -43,10 +40,7 @@ fn end(list: &mut dlist_head) -> *mut dlist_node {
 #[inline]
 pub unsafe fn push_first(list: *mut dlist_head, node: *mut dlist_node) {
     // SAFETY: the caller upholds the contract.
-    unsafe {
-        let end = end(&mut *list);
-        link(end, node, (*end).next);
-    }
+    unsafe { push(list, node, false) };
 }
 
 /// # Safety
@@ -54,10 +48,7 @@ pub unsafe fn push_first(list: *mut dlist_head, node: *mut dlist_node) {
 #[inline]
 pub unsafe fn push_last(list: *mut dlist_head, node: *mut dlist_node) {
     // SAFETY: the caller upholds the contract.
-    unsafe {
-        let end = end(&mut *list);
-        link((*end).prev, node, end);
-    }
+    unsafe { push(list, node, true) };
 }
 
 /// # Safety
