@@ -7925,7 +7925,6 @@ unsafe extern "C-unwind" {
         len: ::core::ffi::c_int,
         limit: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
-    pub fn pg_database_encoding_max_length() -> ::core::ffi::c_int;
     pub safe fn GetDatabaseEncoding() -> ::core::ffi::c_int;
     pub fn GetDatabaseEncodingName() -> *const ::core::ffi::c_char;
     pub fn pg_verifymbstr(mbstr: *const ::core::ffi::c_char, len: ::core::ffi::c_int, noError: bool) -> bool;
@@ -7983,7 +7982,6 @@ unsafe extern "C-unwind" {
         resname: *mut ::core::ffi::c_char,
         resjunk: bool,
     ) -> *mut TargetEntry;
-    pub fn flatCopyTargetEntry(src_tle: *mut TargetEntry) -> *mut TargetEntry;
     pub fn makeConst(
         consttype: Oid,
         consttypmod: int32,
@@ -8165,6 +8163,48 @@ unsafe extern "C-unwind" {
     pub fn eval_const_expressions(root: *mut PlannerInfo, node: *mut Node) -> *mut Node;
     pub fn estimate_expression_value(root: *mut PlannerInfo, node: *mut Node) -> *mut Node;
     pub fn evaluate_expr(expr: *mut Expr, result_type: Oid, result_typmod: int32, result_collation: Oid) -> *mut Expr;
+    pub static mut effective_cache_size: ::core::ffi::c_int;
+    pub fn pg_database_encoding_max_length() -> ::core::ffi::c_int;
+    pub fn list_difference_ptr(list1: *const List, list2: *const List) -> *mut List;
+    pub fn list_sort(
+        list: *mut List,
+        cmp: ::core::option::Option<
+            unsafe extern "C-unwind" fn(a: *const ListCell, b: *const ListCell) -> ::core::ffi::c_int,
+        >,
+    );
+    pub fn predicate_refuted_by(predicate_list: *mut List, clause_list: *mut List, weak: bool) -> bool;
+    pub fn CombineRangeTables(
+        dst_rtable: *mut *mut List,
+        dst_perminfos: *mut *mut List,
+        src_rtable: *mut List,
+        src_perminfos: *mut List,
+    );
+    pub fn get_relids_in_jointree(jtnode: *mut Node, include_outer_joins: bool, include_inner_joins: bool) -> Relids;
+    pub fn add_nulling_relids(
+        node: *mut Node,
+        target_relids: *const Bitmapset,
+        added_relids: *const Bitmapset,
+    ) -> *mut Node;
+    pub fn makeAlias(aliasname: *const ::core::ffi::c_char, colnames: *mut List) -> *mut Alias;
+    pub fn makeGroupingSet(
+        kind: ::core::ffi::c_uint,
+        content: *mut List,
+        location: ::core::ffi::c_int,
+    ) -> *mut ::core::ffi::c_void;
+    pub fn flatCopyTargetEntry(src_tle: *mut TargetEntry) -> *mut TargetEntry;
+    pub fn bpchartruelen(s: *mut ::core::ffi::c_char, len: ::core::ffi::c_int) -> ::core::ffi::c_int;
+    pub fn numeric_send(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn set_baserel_size_estimates(root: *mut PlannerInfo, rel: *mut RelOptInfo);
+    pub fn check_index_predicates(root: *mut PlannerInfo, rel: *mut RelOptInfo);
+    pub fn expandRTE(
+        rte: *mut RangeTblEntry,
+        rtindex: ::core::ffi::c_int,
+        sublevels_up: ::core::ffi::c_int,
+        location: ::core::ffi::c_int,
+        include_dropped: bool,
+        colnames: *mut *mut List,
+        colvars: *mut *mut List,
+    );
     pub fn predicate_implied_by(predicate_list: *mut List, clause_list: *mut List, weak: bool) -> bool;
     pub fn get_sortgroupclause_tle(sgClause: *mut SortGroupClause, targetList: *mut List) -> *mut TargetEntry;
     pub fn get_sortgroupclause_expr(sgClause: *mut SortGroupClause, targetList: *mut List) -> *mut Node;

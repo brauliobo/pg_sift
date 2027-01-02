@@ -6,6 +6,7 @@ postgres/am/col/names.c
 postgres/am/col/segments.c
 postgres/am/table/catalog.c
 postgres/am/table/keystore.c
+postgres/ast/node.c
 postgres/exec/agg/derived.c
 postgres/exec/agg/fast.c
 postgres/exec/agg/unnest.c

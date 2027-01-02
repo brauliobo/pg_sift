@@ -19,10 +19,7 @@ ScanKeyEntryInitialize
 SplitIdentifierString
 SysCacheGetAttr
 construct_array
-contain_agg_clause
-contain_leaked_vars
 contain_var_clause
-contain_window_function
 cstring_to_text_with_len
 datumCopy
 dsa_get_address
@@ -57,10 +54,6 @@ sift_agg_pipe_gated
 sift_agg_scan_run_ext
 sift_agg_test_checkpoint
 sift_agg_vet_end
-sift_ap_plan_methods
-sift_ap_planner_settings
-sift_ap_scan_settings
-sift_ap_store_settings
 sift_cb_raise_ed
 sift_cd_pg_xid_status
 sift_cm_alter_base
@@ -128,9 +121,6 @@ sift_crt_pg_deterministic
 sift_crt_pg_limits_check
 sift_crt_pg_session_check
 sift_cte_scan_memo_table
-sift_distinct_decimal
-sift_distinct_varlena
-sift_distinct_wire
 sift_explain_aggregates
 sift_explain_group_stats
 sift_explain_member

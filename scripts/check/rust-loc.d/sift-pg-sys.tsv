@@ -1,4 +1,4 @@
-4356
+4415
 +1	build fix: the position of a versioned datum is compared with the headers that have it
 +4	the archive names the PostgreSQL major it was built for
 +13	planner: check CTE query and subplan types before accessing their fields
@@ -24,3 +24,4 @@
 +31	col: am: port predicates.c to sift-pg-col and delete predicates.c
 +772	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build
 +73	postgres: am/table: port and delete dml.c into Rust
++59	postgres: ast: port node.c to Rust and delete node.c
