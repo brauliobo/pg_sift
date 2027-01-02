@@ -534,6 +534,34 @@ impl ListCubeBuilder {
         self.add_fact_with_dims(group_idx, scope_key, member_id, day, elem_strs, elem_vals, &[]);
     }
 
+    fn add_elem_cell(
+        &mut self,
+        (group_idx, scope_key, month): (u8, i64, i32),
+        (nstr, nval, note_pf_null): (usize, usize, bool),
+        strs: &[Option<&[u8]>],
+        vals: &[Option<f64>],
+    ) -> Option<[i32; SIFT_SLC_MAX_STR]> {
+        let g_idx = usize::from(group_idx);
+        let str_id = self.intern_str_tuple(g_idx, nstr, strs)?;
+        let key = SlcCellKey { scope_key, group_idx, month, str_id };
+        let entry = self.cells.entry(key).or_default();
+        entry.elem_count += 1;
+        for v in 0..nval.min(SIFT_SLC_MAX_VAL) {
+            let Some(val) = vals.get(v).copied().flatten() else {
+                if note_pf_null {
+                    self.pf.note_val_null(group_idx, v);
+                }
+                continue;
+            };
+            if !val.is_finite() {
+                self.groups[g_idx].invalidate();
+                return None;
+            }
+            add_single_val(entry, v, val);
+        }
+        Some(str_id)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn add_fact_with_dims(
         &mut self,
@@ -553,23 +581,9 @@ impl ListCubeBuilder {
         let nval = usize::from(self.groups[g_idx].nval);
         let mut sids = Vec::with_capacity(elem_strs.len());
         for (strs, vals) in elem_strs.iter().zip(elem_vals.iter()) {
-            let Some(str_id) = self.intern_str_tuple(g_idx, nstr, strs) else {
+            let Some(str_id) = self.add_elem_cell((group_idx, scope_key, day), (nstr, nval, true), strs, vals) else {
                 return;
             };
-            let key = SlcCellKey { scope_key, group_idx, month: day, str_id };
-            let entry = self.cells.entry(key).or_default();
-            entry.elem_count += 1;
-            for (v, val_opt) in vals.iter().copied().enumerate().take(nval.min(SIFT_SLC_MAX_VAL)) {
-                let Some(val) = val_opt else {
-                    self.pf.note_val_null(group_idx, v);
-                    continue;
-                };
-                if !val.is_finite() {
-                    self.groups[g_idx].invalidate();
-                    return;
-                }
-                add_single_val(entry, v, val);
-            }
             sids.push(str_id);
         }
         self.maybe_spill_slc();
@@ -604,23 +618,9 @@ impl ListCubeBuilder {
         }
         let nstr = usize::from(self.groups[g_idx].nstr);
         let nval = usize::from(self.groups[g_idx].nval);
-        let Some(str_id) = self.intern_str_tuple(g_idx, nstr, strs) else {
-            return;
-        };
-        let key = SlcCellKey { scope_key, group_idx, month, str_id };
-        let entry = self.cells.entry(key).or_default();
-        entry.elem_count += 1;
-        for v in 0..nval.min(SIFT_SLC_MAX_VAL) {
-            let Some(Some(val)) = vals.get(v).copied() else {
-                continue;
-            };
-            if !val.is_finite() {
-                self.groups[g_idx].invalidate();
-                return;
-            }
-            add_single_val(entry, v, val);
+        if self.add_elem_cell((group_idx, scope_key, month), (nstr, nval, false), strs, vals).is_some() {
+            self.maybe_spill_slc();
         }
-        self.maybe_spill_slc();
     }
 
     fn build_unified_dict(&self) -> (Vec<Vec<u8>>, Vec<Vec<i32>>) {

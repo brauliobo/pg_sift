@@ -114,17 +114,28 @@ pub(crate) fn bms_to_set<H: PgAstRead + ?Sized>(h: &H, bms: Node<H>) -> BTreeSet
     h.bms_members(bms).into_iter().collect()
 }
 
-/// Runs `sift_cte_union_all`.
-pub fn run_cte_union_all<H: PgAstRead + ?Sized>(host: &mut H, n: Node<H>) -> Predicate<H> {
+pub(crate) fn join_tree_all<H: PgAstRead + ?Sized>(
+    host: &mut H,
+    n: Node<H>,
+    want_kind: u8,
+    want_jtype: impl Fn(u8) -> bool + Copy,
+) -> Predicate<H> {
     host.check_stack_and_int()?;
     let ji = host.join_info(n);
     if ji.kind == PG_NODE_RANGE_TBL_REF {
         return Ok(true);
     }
-    if ji.kind == PG_NODE_SETOP && ji.jtype != 0 {
-        return Ok(run_cte_union_all(host, ji.a)? && run_cte_union_all(host, ji.b)?);
+    if ji.kind == want_kind && want_jtype(ji.jtype) {
+        return Ok(
+            join_tree_all(host, ji.a, want_kind, want_jtype)? && join_tree_all(host, ji.b, want_kind, want_jtype)?
+        );
     }
     Ok(false)
+}
+
+/// Runs `sift_cte_union_all`.
+pub fn run_cte_union_all<H: PgAstRead + ?Sized>(host: &mut H, n: Node<H>) -> Predicate<H> {
+    join_tree_all(host, n, PG_NODE_SETOP, |jt| jt != 0)
 }
 
 fn from_any_full_join<H: CteReadEvalHost>(

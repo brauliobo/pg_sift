@@ -154,16 +154,22 @@ pub(crate) fn is_typeof_match<H: PgAstHost>(
     let Some(raw_doc) = h.list_single(fi.args)? else {
         return Ok(false);
     };
-    let doc = h.strip_relabel(raw_doc)?;
-    if doc == 0 || h.expr_type(doc)? != OID_JSONB {
+    let Some((vi, cpath)) = jsonb_doc_var(h, raw_doc)? else {
         return Ok(false);
+    };
+    Ok(vi.varno == 1 && vi.varlevelsup == 0 && vi.varattno == attno && h.equal_nodes(cpath, path)?)
+}
+
+fn jsonb_doc_var<H: PgAstHost>(h: &mut H, raw: PgPtr) -> Result<Option<(crate::ast::VarInfo, PgPtr)>, H::Err> {
+    let doc = h.strip_relabel(raw)?;
+    if doc == 0 || h.expr_type(doc)? != OID_JSONB {
+        return Ok(None);
     }
     let (v, cpath) = h.doc_chain(doc)?;
     if v == 0 {
-        return Ok(false);
+        return Ok(None);
     }
-    let vi = h.var_info(v)?;
-    Ok(vi.varno == 1 && vi.varlevelsup == 0 && vi.varattno == attno && h.equal_nodes(cpath, path)?)
+    Ok(Some((h.var_info(v)?, cpath)))
 }
 
 /// Checks `doc [-> prefix] IS NULL` (`is_null_prefix`).
@@ -176,15 +182,9 @@ pub(crate) fn is_null_prefix<H: PgAstHost>(h: &mut H, n: PgPtr, attno: i16, path
     if !is_null || argisrow {
         return Ok(false);
     }
-    let arg = h.strip_relabel(raw_arg)?;
-    if arg == 0 || h.expr_type(arg)? != OID_JSONB {
+    let Some((vi, cpath)) = jsonb_doc_var(h, raw_arg)? else {
         return Ok(false);
-    }
-    let (v, cpath) = h.doc_chain(arg)?;
-    if v == 0 {
-        return Ok(false);
-    }
-    let vi = h.var_info(v)?;
+    };
     let citems = h.list_items(cpath)?;
     let pitems = h.list_items(path)?;
     if vi.varno != 1 || vi.varlevelsup != 0 || vi.varattno != attno || citems.len() > pitems.len() {
@@ -276,15 +276,9 @@ pub fn expr_typeof_checked<H: JsonbCheckHost>(
     expr: PgPtr,
     want_type: &str,
 ) -> Result<bool, H::Err> {
-    let stripped = h.strip_relabel(expr)?;
-    if stripped == 0 || h.expr_type(stripped)? != OID_JSONB {
+    let Some((vi, path)) = jsonb_doc_var(h, expr)? else {
         return Ok(false);
-    }
-    let (doc, path) = h.doc_chain(stripped)?;
-    if doc == 0 {
-        return Ok(false);
-    }
-    let vi = h.var_info(doc)?;
+    };
     if vi.varno != fact_varno || vi.varlevelsup != 0 || vi.varattno <= 0 {
         return Ok(false);
     }

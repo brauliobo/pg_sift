@@ -586,15 +586,7 @@ fn projection_query<H: CteProjectionHost>(
 }
 
 fn inner_join_tree<H: CteProjectionHost>(h: &mut H, n: Node<H>) -> Predicate<H> {
-    h.check_stack_and_int()?;
-    let ji = h.join_info(n);
-    if ji.kind == PG_NODE_RANGE_TBL_REF {
-        return Ok(true);
-    }
-    if ji.kind != PG_NODE_JOIN_EXPR {
-        return Ok(false);
-    }
-    Ok(ji.jtype == PG_JOIN_INNER && inner_join_tree(h, ji.a)? && inner_join_tree(h, ji.b)?)
+    super::read_eval_driver::join_tree_all(h, n, PG_NODE_JOIN_EXPR, |jt| jt == PG_JOIN_INNER)
 }
 
 /// Public entry for `sift_cte_projects_after_join`.

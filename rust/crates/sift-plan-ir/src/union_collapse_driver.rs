@@ -2,10 +2,10 @@
 //! (`src/agg/plan/union_collapse.c`).
 
 use crate::pg_ast::{
-    AstResult, Node, Nodes, PG_JOIN_INNER, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_Q_HAS_AGGS,
-    PG_Q_HAS_CTES, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT,
-    PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_PERMINFOS, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SORT,
-    PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FOREIGN_TABLE, PG_RTE_RELATION,
+    AstResult, Node, Nodes, PG_JOIN_INNER, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_Q_HAS_AGGS, PG_Q_HAS_CTES,
+    PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE,
+    PG_Q_HAS_OFFSET, PG_Q_HAS_PERMINFOS, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SORT, PG_Q_HAS_SRFS,
+    PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FOREIGN_TABLE, PG_RTE_RELATION,
     PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PgAstRead, Predicate,
     collect_child_queries,
 };
@@ -120,15 +120,7 @@ struct WalkState<N> {
 }
 
 fn inner_sources<H: UnionCollapseHost>(host: &mut H, n: Node<H>) -> Predicate<H> {
-    host.check_stack_and_int()?;
-    match host.node_kind(n) {
-        PG_NODE_RANGE_TBL_REF => Ok(true),
-        PG_NODE_JOIN_EXPR => {
-            let ji = host.join_info(n);
-            Ok(ji.jtype == PG_JOIN_INNER && inner_sources(host, ji.a)? && inner_sources(host, ji.b)?)
-        }
-        _ => Ok(false),
-    }
+    crate::cte::read_eval_driver::join_tree_all(host, n, PG_NODE_JOIN_EXPR, |jt| jt == PG_JOIN_INNER)
 }
 
 fn all_from_inner_sources<H: UnionCollapseHost>(host: &mut H, jointree: Node<H>) -> Predicate<H> {
