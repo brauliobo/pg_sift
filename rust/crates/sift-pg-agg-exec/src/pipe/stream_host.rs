@@ -404,12 +404,12 @@ pub(super) fn stream_source_cost(
                     break;
                 }
                 ok = crate::host::sift_agg_vexpr_compile(
-                    cur_cx,
-                    (*spec.filter.add(i)).cast(),
+                    PgRef::from_raw(cur_cx),
+                    PgRef::from_raw((*spec.filter.add(i)).cast()),
                     spec.rti,
-                    ptr::null_mut(),
-                    ptr::from_mut(in_data).cast(),
-                    fl.add(i).cast(),
+                    None,
+                    Some(&mut *ptr::from_mut(in_data).cast()),
+                    Some(&mut *fl.add(i).cast()),
                 );
             }
             let rel_r = &*rel.as_ptr().cast::<pg::RelOptInfo>();
@@ -431,11 +431,11 @@ pub(super) fn stream_source_cost(
             exs = pg::lappend(exs, ex_r.havingQual.cast());
             exs = pg::lappend(exs, tlist.as_ptr().cast());
             costs[3] = crate::host::sift_agg_card_groups(
-                root.as_ptr(),
-                rel.as_ptr(),
-                src.ix.cast(),
-                view.map_or(ptr::null_mut(), PgRef::as_ptr),
-                keys.as_ptr().cast(),
+                Some(root),
+                Some(rel),
+                PgRef::from_raw(src.ix.cast()),
+                view.and_then(|v| PgRef::from_raw(v.as_ptr().cast())),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(keys.as_ptr().cast()),
                 rel_r.rows,
             );
             if costs[3] < 0.0 {
@@ -454,8 +454,7 @@ pub(super) fn stream_source_cost(
             let mut open_spec = crate::abi::spec::CSiftAggSpec::new_zeroed();
             open_spec.is_table = src.is_table;
             open_spec.vqual = quals.as_ptr().cast();
-            costs[2] =
-                crate::host::sift_agg_open_cost(root.as_ptr(), rel.as_ptr(), &open_spec, src.reloid, src.is_table);
+            costs[2] = crate::host::sift_agg_open_cost(Some(root), Some(rel), &open_spec, src.reloid, src.is_table);
             costs[4] = pg::cpu_operator_cost;
             costs[5] = pg::cpu_tuple_cost;
             let root_r = &*root.as_ptr().cast::<pg::PlannerInfo>();
@@ -554,7 +553,7 @@ pub(super) fn stream_begin_fifo(cs: StreamNode<'_>, rs: &mut StreamStateRs, ctx:
     unsafe {
         c_try(|| {
             (*cs.as_ptr().cast::<FirstWrapState>()).rs = rs_ptr;
-            crate::host::sift_agg_fifo_open(fifo_ptr, ctx.as_ptr().cast());
+            crate::host::sift_agg_fifo_open(PgRef::from_raw(fifo_ptr), PgRef::from_raw(ctx.as_ptr().cast()));
         })
     }
 }
@@ -597,12 +596,12 @@ pub(super) fn stream_open_source<'a>(
             let params = (*estate.as_ptr().cast::<pg::EState>()).es_param_list_info;
             for i in 0..nfilters {
                 if !crate::host::sift_agg_vexpr_compile(
-                    cx.as_ptr().cast(),
-                    (*sp.filter.add(i)).cast(),
+                    PgRef::from_raw(cx.as_ptr().cast()),
+                    PgRef::from_raw((*sp.filter.add(i)).cast()),
                     sp.rti,
-                    params,
-                    ptr::from_mut(input),
-                    fl.add(i).cast(),
+                    PgRef::from_raw(params),
+                    Some(input),
+                    Some(&mut *fl.add(i).cast()),
                 ) {
                     return Err(SiftError::invariant(format!(
                         "the stream of groups of relation {} is not compiled",
@@ -683,9 +682,9 @@ pub(super) fn stream_fifo_next<'a>(
     unsafe {
         let slot = c_try(|| {
             let scan_slot = (*cs.as_ptr().cast::<FirstWrapState>()).css.ss.ss_ScanTupleSlot;
-            crate::host::sift_agg_fifo_get(ptr::from_mut(fifo), scan_slot.cast())
+            crate::host::sift_agg_fifo_get(PgRef::from_raw(ptr::from_mut(fifo)), PgRef::from_raw(scan_slot.cast()))
         })?;
-        Ok(PgRef::from_raw(slot.cast()))
+        Ok(slot.and_then(|p| PgRef::from_raw(p.as_ptr().cast())))
     }
 }
 
@@ -701,8 +700,8 @@ pub(super) fn stream_rescan_fifo(cs: StreamNode<'_>, fifo: &mut CSiftAggFifo) ->
     // SAFETY: `cs` is a live `CustomScanState` and `fifo` is initialized.
     unsafe {
         c_try(|| {
-            crate::host::sift_agg_fifo_clear(ptr::from_mut(fifo));
-            crate::host::sift_agg_rescan_propagate(cs.as_ptr().cast());
+            crate::host::sift_agg_fifo_clear(PgRef::from_raw(ptr::from_mut(fifo)));
+            crate::host::sift_agg_rescan_propagate(PgRef::from_raw(cs.as_ptr().cast()));
             pg::ExecScanReScan(&raw mut (*cs.as_ptr().cast::<pg::CustomScanState>()).ss);
         })
     }
@@ -722,7 +721,11 @@ pub(super) fn stream_explain(
             let oid = crate::abi::pg_leaves::list_nth_i32(l0.as_ref(), 0) as u32;
             let is_tbl = crate::abi::pg_leaves::list_nth_i32(l0.as_ref(), 2) != 0;
             crate::host::sift_agg_explain_index(es.as_ptr(), oid, is_tbl);
-            crate::host::sift_agg_explain_stream_keys(l0.cast(), list_nth_ptr(l.as_ref(), 2).cast(), es.as_ptr());
+            crate::host::sift_agg_explain_stream_keys(
+                PgRef::from_raw(l0.cast()),
+                PgRef::from_raw(list_nth_ptr(l.as_ref(), 2).cast()),
+                Some(es),
+            );
             if analyze {
                 crate::host::sift_agg_explain_count(es.as_ptr(), c"Groups".as_ptr(), groups as i64);
             }
@@ -767,10 +770,10 @@ pub(super) fn stream_put_row(
             if emit {
                 let desc = (*(*cs.as_ptr().cast::<FirstWrapState>()).css.ss.ss_ScanTupleSlot).tts_tupleDescriptor;
                 crate::host::sift_agg_fifo_put(
-                    ptr::from_mut(fifo),
-                    desc.cast(),
-                    values.as_ptr().cast(),
-                    nulls.as_ptr(),
+                    PgRef::from_raw(ptr::from_mut(fifo)),
+                    PgRef::from_raw(desc.cast()),
+                    PgRef::from_raw(values.as_ptr().cast_mut().cast()),
+                    PgRef::from_raw(nulls.as_ptr().cast_mut()),
                 );
             }
         })

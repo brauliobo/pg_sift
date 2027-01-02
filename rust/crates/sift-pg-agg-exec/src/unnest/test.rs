@@ -5,7 +5,6 @@ use crate::scan::gather::gather_rows;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::ops::cmp_to_simd_op;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::agg::SVEC_F64;
 use sift_abi::ffi::CSiftArrayLayout;
 
@@ -22,30 +21,33 @@ pub struct CSiftAggStreamIn {
     pub doc_valid: *const u64,
     pub ev: *const CSiftVec,
 }
-unsafe fn eval_cmp_rows(
+fn eval_cmp_rows(
     buf: &mut RowTestsScratch,
     cmp: &CSiftAggXCmp,
-    e: *const CSiftVec,
-    outer: *const CSiftVec,
-    idx: *const u32,
+    ev: &CSiftVec,
+    outer: Option<&CSiftVec>,
+    idx: Option<&[u32]>,
     lo: u32,
     hi: u32,
     out: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ev = &*e;
         let op = cmp_to_simd_op(cmp.op);
         for at in (lo - (lo % 64)..hi).step_by(VEC_LEN) {
             let cnt = (VEC_LEN as u32).min(hi - at);
             let a = ev.data_mut_ptr().cast::<u8>().add((at as usize) * 8);
             let mut g = CSiftVec::default();
-            let idx_ptr = if idx.is_null() { buf.zero.as_ptr() } else { idx.add(at as usize) };
+            let gl = crate::scan::gather::gather_len(cnt)?;
+            let idx_s = match idx {
+                Some(s) => &s[at as usize..(at as usize + gl).min(s.len())],
+                None => &buf.zero[..gl.min(buf.zero.len())],
+            };
             gather_rows(
                 (&raw mut g).cast::<core::mem::MaybeUninit<_>>().as_mut(),
                 buf.gvalid.as_mut_ptr().cast::<[_; _]>().as_mut(),
                 sift_pg_base::pg::borrow::PgRef::from_raw(buf.gdata.as_mut_ptr().cast()),
-                outer.as_ref(),
-                opt_slice(idx_ptr, crate::scan::gather::gather_len(cnt)?),
+                outer,
+                idx_s,
                 cnt,
             )?;
             let mut bits = [0u64; VEC_WORDS];
@@ -86,7 +88,6 @@ pub unsafe fn eval_keep_cmps(
     unsafe {
         let xt = &x.test[k];
         let ncmps = xt.ncmps.max(0) as usize;
-        let par_ptr = if use_par { buf.par.as_ptr() } else { ptr::null() };
         let apply_cmp_group =
             |buf: &mut RowTestsScratch, target_group: c_int, into_any: bool| -> Result<(), sift_host::SiftError> {
                 for (c, &outer_c) in outer_cols.iter().enumerate().take(ncmps) {
@@ -95,7 +96,21 @@ pub unsafe fn eval_keep_cmps(
                         continue;
                     }
                     let mut arm = core::mem::take(&mut buf.arm);
-                    eval_cmp_rows(buf, &cmp, ev.add(cmp.elem as usize), outer_c, par_ptr, lo, hi, &mut arm)?;
+                    let par = use_par.then(|| core::mem::take(&mut buf.par));
+                    let res = eval_cmp_rows(
+                        buf,
+                        &cmp,
+                        &*ev.add(cmp.elem as usize),
+                        outer_c.as_ref(),
+                        par.as_deref(),
+                        lo,
+                        hi,
+                        &mut arm,
+                    );
+                    if let Some(p) = par {
+                        buf.par = p;
+                    }
+                    res?;
                     if into_any {
                         bitset_or_range(&mut buf.any, &arm, lo, hi);
                     } else {

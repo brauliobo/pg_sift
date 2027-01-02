@@ -73,12 +73,10 @@ impl SiftAggSweep {
 fn par_ref_at(plan: &CSiftParPlan, r: u32) -> *const CSiftParPartHdr {
     unsafe { plan.refs.byte_add(r as usize * plan.ref_bytes).cast() }
 }
-unsafe fn merge_accumulators(group: *mut CSiftAggGroup, dst: *mut Acc, src: *const Acc) -> Result<(), SiftError> {
-    unsafe {
-        let calls = &(&*(*group).spec).calls[..];
-        for (j, call) in calls.iter().enumerate() {
-            c_try(|| group_merge_acc(&mut *group, &*call, &mut *dst.add(j), &*src.add(j)))?;
-        }
+fn merge_accumulators(group: &mut CSiftAggGroup, dst: &mut [Acc], src: &[Acc]) -> Result<(), SiftError> {
+    let calls = unsafe { &(&*group.spec).calls[..] };
+    for ((call, d), s) in calls.iter().zip(dst).zip(src) {
+        c_try(|| group_merge_acc(group, call, d, s))?;
     }
     Ok(())
 }
@@ -106,7 +104,8 @@ fn rec_absorb_table(
                 let slot = group_slot_of(into, layout, ht, key.as_ptr(), str_in.as_ptr().cast(), nulls)?;
                 ht.state_ptr(slot).cast()
             };
-            merge_accumulators(into, dst_ptr, acc_ptr)?;
+            let naggs = (&*into.spec).calls.len();
+            merge_accumulators(into, opt_slice_mut(dst_ptr, naggs), opt_slice(acc_ptr, naggs))?;
         }
     }
     Ok(())
@@ -121,7 +120,7 @@ fn compact_absorb_local(into_r: &mut CAggSet, from_r: &CAggSet) -> Result<(), Si
             let out_s = compact_upsert(&mut *g, into_r, c, slot)?;
             let dst = into_r.ht.state_ptr(out_s).cast::<Acc>();
             compact_states(c, aggs, slot, &mut acc);
-            merge_accumulators(g, dst, acc.as_ptr())?;
+            merge_accumulators(&mut *g, opt_slice_mut(dst, naggs), &acc)?;
         }
     }
     Ok(())
@@ -134,7 +133,8 @@ fn agg_group_absorb_local(into: &mut CSiftAggGroup, from: &mut CSiftAggGroup) ->
         into.dist_done = true;
         let res = (|| -> Result<(), SiftError> {
             if (*fs_ptr).nk == 0 {
-                merge_accumulators(into, (*is_ptr).plain, (*fs_ptr).plain)?;
+                let naggs = (&*into.spec).calls.len();
+                merge_accumulators(into, opt_slice_mut((*is_ptr).plain, naggs), opt_slice((*fs_ptr).plain, naggs))?;
                 (*is_ptr).plain_row |= (*fs_ptr).plain_row;
             } else {
                 crate::group::cells::sift_rs_group_table_only(into, crate::spill::group::SetIndex::at(0))?;

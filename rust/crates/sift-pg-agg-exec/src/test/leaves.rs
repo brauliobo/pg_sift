@@ -234,8 +234,7 @@ pub(super) fn check_mcxt_delete(ctx: McxtRef<'_>) -> TestResult<()> {
     unsafe { host_mcxt_delete(ctx.as_ptr()) }
 }
 pub(super) fn check_zone() -> TestResult<*mut ZoneOff> {
-    // SAFETY: allocates a `ZoneOff` in `CurrentMemoryContext` for `session_timezone`.
-    unsafe { pg_try_call(|| crate::host::zone_open_session().map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr)) }
+    pg_try_call(|| crate::host::zone_open_session().map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr))
 }
 pub(super) fn check_explain(
     verbose: bool,

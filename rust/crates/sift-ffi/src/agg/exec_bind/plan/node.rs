@@ -1,6 +1,4 @@
 use sift_pg_agg_exec::host::PlanNodeHooks;
-#[cfg(feature = "host-pg")]
-use sift_pg_base::pg::borrow::PgRef;
 pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     arm_state: crate::agg::plan::node::arm_state,
@@ -15,14 +13,7 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     exec_agg_bind_params: crate::agg::plan::node::callbacks::exec_agg_bind_params,
     #[cfg(feature = "host-pg")]
-    sift_rs_col_scan_opfamily_clause: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::node::col_scan::sift_rs_col_scan_opfamily_clause(
-            PgRef::from_raw(a0),
-            PgRef::from_raw(a1),
-            PgRef::from_raw(a2.cast()),
-            a3,
-        )
-    },
+    sift_rs_col_scan_opfamily_clause: crate::agg::plan::node::col_scan::sift_rs_col_scan_opfamily_clause,
     #[cfg(feature = "host-pg")]
     sift_agg_key_generic: crate::agg::plan::node::datum::sift_agg_key_generic,
     #[cfg(feature = "host-pg")]
@@ -54,65 +45,41 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_fifo_close: crate::agg::plan::node::misc::sift_agg_fifo_close,
     #[cfg(feature = "host-pg")]
-    sift_agg_fifo_open: |f, cx| unsafe {
-        crate::agg::plan::node::misc::sift_agg_fifo_open(PgRef::from_raw(f), PgRef::from_raw(cx));
-    },
+    sift_agg_fifo_open: crate::agg::plan::node::misc::sift_agg_fifo_open,
     #[cfg(feature = "host-pg")]
-    sift_agg_fifo_put: |f, desc, values, isnull| unsafe {
-        crate::agg::plan::node::misc::sift_agg_fifo_put(
-            PgRef::from_raw(f),
-            PgRef::from_raw(desc),
-            PgRef::from_raw(values.cast_mut()),
-            PgRef::from_raw(isnull.cast_mut()),
-        );
-    },
+    sift_agg_fifo_put: crate::agg::plan::node::misc::sift_agg_fifo_put,
     #[cfg(feature = "host-pg")]
-    sift_agg_fifo_get: |f, slot| unsafe {
-        crate::agg::plan::node::misc::sift_agg_fifo_get(PgRef::from_raw(f), PgRef::from_raw(slot))
-            .map_or(core::ptr::null_mut(), PgRef::as_ptr)
-    },
+    sift_agg_fifo_get: crate::agg::plan::node::misc::sift_agg_fifo_get,
     #[cfg(feature = "host-pg")]
-    sift_agg_fifo_clear: |f| unsafe {
-        crate::agg::plan::node::misc::sift_agg_fifo_clear(PgRef::from_raw(f));
-    },
+    sift_agg_fifo_clear: crate::agg::plan::node::misc::sift_agg_fifo_clear,
     #[cfg(feature = "host-pg")]
-    sift_agg_explain_stream_keys: |ints, keys, es| unsafe {
-        crate::agg::plan::node::explain::sift_agg_explain_stream_keys(
-            PgRef::from_raw(ints),
-            PgRef::from_raw(keys),
-            PgRef::from_raw(es),
-        );
-    },
+    sift_agg_explain_stream_keys: crate::agg::plan::node::explain::sift_agg_explain_stream_keys,
     #[cfg(feature = "host-pg")]
-    sift_agg_rescan_propagate: |node| unsafe {
-        sift_pg_agg_plan::ile::keys_src::sift_agg_rescan_propagate(PgRef::from_raw(node.cast()));
-    },
+    sift_agg_rescan_propagate: sift_pg_agg_plan::ile::keys_src::sift_agg_rescan_propagate,
     #[cfg(feature = "host-pg")]
     sift_agg_vexpr_compile: |cxt, e, relid, params, inp, out| unsafe {
         crate::agg::plan::expr::lower::sift_agg_vexpr_compile(
-            PgRef::from_raw(cxt),
-            PgRef::from_raw(e.cast_mut()),
+            cxt,
+            e,
             relid,
-            PgRef::from_raw(params),
-            inp.as_mut(),
-            if out.is_null() { None } else { Some(&mut *out.cast()) },
+            params,
+            inp,
+            out.map(|o| &mut *core::ptr::from_mut(o).cast()),
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_agg_card_groups: |r, l, ix, v, g, rw| unsafe {
+    sift_agg_card_groups: |r, l, ix, v, g, rw| {
         crate::agg::plan::pb::exports::sift_agg_card_groups(
-            PgRef::from_raw(r),
-            PgRef::from_raw(l),
-            PgRef::from_raw(ix),
-            PgRef::from_raw(v.cast()),
-            sift_pg_base::pg::borrow::PgListRef::from_raw(g.cast()),
+            r,
+            l,
+            ix,
+            v.and_then(|p| unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p.as_ptr().cast()) }),
+            g,
             rw,
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_agg_open_cost: |r, l, s, ri, tb| unsafe {
-        crate::agg::plan::pb::exports::card::sift_agg_open_cost(PgRef::from_raw(r), PgRef::from_raw(l), s, ri, tb)
-    },
+    sift_agg_open_cost: crate::agg::plan::pb::exports::card::sift_agg_open_cost,
     #[cfg(feature = "host-pg")]
     gen_agg_transfn_offset: crate::agg::plan::s1::exec::gen_agg_transfn_offset,
     #[cfg(feature = "host-pg")]
