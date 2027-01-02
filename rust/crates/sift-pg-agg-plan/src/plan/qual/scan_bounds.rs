@@ -230,17 +230,16 @@ pub fn time_bound_of(
     }
     tb_peel_to_var(lhs, relid, params, &mut ti)
 }
-pub unsafe extern "C" fn sift_agg_time_bound_of(
-    clause: *const c_void,
+pub extern "C" fn sift_agg_time_bound_of(
+    clause: Option<PgRef<'_, pg_sys::Node>>,
     relid: u32,
-    params: *const c_void,
-    out: *mut CSiftTimeBound,
+    params: Option<PgRef<'_, PgNode>>,
+    out: Option<&mut CSiftTimeBound>,
 ) -> bool {
+    let (Some(cl), Some(out)) = (clause, out) else { return false };
     let mut found = false;
-    crate::plan::bridge::support::pg_call(|| unsafe {
-        if let Some(cl) = PgRef::<pg_sys::Node>::from_raw(clause.cast())
-            && let Some(tb) = time_bound_of(cl, relid, PgRef::from_raw(params.cast()))?
-        {
+    crate::plan::bridge::support::pg_call(|| {
+        if let Some(tb) = time_bound_of(cl, relid, params)? {
             *out = tb;
             found = true;
         }

@@ -505,9 +505,10 @@ pub struct KeyedSup<'a> {
     pub cols: PgListRef<'a, Node>,
     pub fl_low: i32,
 }
-pub unsafe extern "C" fn dim_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *mut PgNode {
+pub extern "C" fn dim_sup_cb(attrs: Option<PgRef<'_, sift_abi::PgBitmapset>>, c: Option<&DimSup<'_>>) -> *mut PgNode {
+    let Some(c) = c else { return ptr::null_mut() };
+    let attrs = crate::plan::join::pg::ref_as_set(attrs);
     ile_pg_entry!(ptr::null_mut(), {
-        let (c, attrs) = unsafe { (&*arg.cast::<DimSup<'_>>(), PgSet::from_raw(attrs.cast())) };
         let Some(dq) = dimension_query(attrs, c.sub, c.t, c.unique, c.ix, c.fl_low)? else {
             return Ok(ptr::null_mut());
         };
@@ -516,10 +517,13 @@ pub unsafe extern "C" fn dim_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *
         Ok(if !r.up1 && !r.up2 && !r.deeper { dq.as_ptr().cast() } else { ptr::null_mut() })
     })
 }
-pub unsafe extern "C" fn keyed_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *mut PgNode {
+pub extern "C" fn keyed_sup_cb(
+    attrs: Option<PgRef<'_, sift_abi::PgBitmapset>>,
+    c: Option<&KeyedSup<'_>>,
+) -> *mut PgNode {
+    let Some(c) = c else { return ptr::null_mut() };
+    let attrs = crate::plan::join::pg::ref_as_set(attrs);
     ile_pg_entry!(ptr::null_mut(), {
-        // SAFETY: `keyed_sup_cb` is invoked with `&KeyedSup` holding a live `cols` PG list.
-        let (c, attrs) = unsafe { (&*arg.cast::<KeyedSup<'_>>(), PgSet::from_raw(attrs.cast())) };
         let Some(sub) = ungated_sub(c.sub, c.t, attrs, c.map, c.fl_low)? else {
             return Ok(ptr::null_mut());
         };

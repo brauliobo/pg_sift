@@ -143,7 +143,9 @@ fn push_begin(
             PgRef::from_raw(param_info.cast()),
         )?
         .as_ptr();
-        sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_exec_begin(spec.cast(), node.cast()))?;
+        sift_pg_base::pg::pg_try_call(|| {
+            join_host::ext::sift_agg_exec_begin(spec.as_mut(), PgRef::from_raw(node.cast()))
+        })?;
         let join = client::list_node(cpriv.cast(), 1).cast::<PgNode>();
         let key = client::list_node(join.cast(), 0).cast::<PgNode>();
         let resno = crate::plan::host::inspect::integer_value(planner_node(&(client::list_node(join.cast(), 1)).cast()))

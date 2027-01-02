@@ -217,7 +217,7 @@ pub fn fuse_gates_fit_rs(c: NodeOpt<'_>) -> Result<bool, SiftError> {
         let shared = QualSet::build(common)?;
         for i in 0..narms {
             let own = own_quals_from_sets(&qsets[i], &shared)?;
-            let spec_n = unsafe { PgRef::from_raw(specs[i].as_ptr().cast()) };
+            let spec_n = crate::plan::join::pg::opt_ref_cast(specs[i]);
             if crate::plan::host::exec::bridge::make_clause(cx, planner_list(&own.as_ptr().cast()), spec_n)? == 0 {
                 return Ok(false);
             }

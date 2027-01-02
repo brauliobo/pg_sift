@@ -357,12 +357,12 @@ fn canon_scan(
     }
     Ok(true)
 }
-pub unsafe extern "C" fn sift_dimcache_keyed_identity(scan: *const PlanState, params: *const PgList) -> *mut c_char {
+pub extern "C" fn sift_dimcache_keyed_identity(
+    scan: Option<PgRef<'_, PlanState>>,
+    prms_list: PgListRef<'_, sys::Node>,
+) -> *mut c_char {
     pg_call_ret(ptr::null_mut(), || {
-        let ps = scan.cast_mut();
-        let prms = params.cast_mut();
-        let ps82_ptr = ps.cast();
-        let ps82 = join_host::structs::tail::plan_state(planner_node(&ps82_ptr))?;
+        let ps82 = join_host::structs::tail::plan_state(scan)?;
         let p = ps82.1.as_ptr();
         let estate = ps82.2.as_ptr();
         let p78 = join_host::structs::tail::plan(planner_node(&p))?;
@@ -371,9 +371,7 @@ pub unsafe extern "C" fn sift_dimcache_keyed_identity(scan: *const PlanState, pa
         let uid = join_host::complex::transaction_info(0)?.1 as u32;
         let mut buf = String::new();
         let _ = write!(buf, "keyed:{uid}:{raw_tag}");
-        let (p_r, estate_r, prms_list) = unsafe {
-            (PgRef::from_raw(p.cast()), PgRef::from_raw(estate.cast()), PgListRef::<sys::Node>::from_raw(prms.cast()))
-        };
+        let (p_r, estate_r) = unsafe { (PgRef::from_raw(p.cast()), PgRef::from_raw(estate.cast())) };
         let (Some(p_r), Some(estate_r)) = (p_r, estate_r) else {
             return Ok(ptr::null_mut());
         };
@@ -798,7 +796,7 @@ pub fn sift_agg_shared_dim_open<'pg>(
                 SharedDimOpenResult::NotShareable => {}
                 SharedDimOpenResult::Hit { id, pay_of } => {
                     if let Some(src_dim) = store.get_dim(id) {
-                        sift_star_dim_view(dim_out, src_dim, sh, pay_of.as_ptr());
+                        sift_star_dim_view(Some(dim_out), Some(src_dim), Some(sh), pay_of.as_ptr());
                         is_hit = true;
                     }
                 }

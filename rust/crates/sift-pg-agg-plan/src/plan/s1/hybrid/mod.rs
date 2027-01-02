@@ -320,8 +320,7 @@ pub fn pushdown_estimate(
 ) -> Result<(), SiftError> {
     let s = if let Some(relid) = table {
         let ld = crate::ile::keys_src::table_lead_impl(a3 as u32)?;
-        // SAFETY: the caller passes the planner state and a list of restrictions.
-        let (root, clauses) = unsafe { (PgRef::from_raw(a0.as_ptr().cast()), PgListRef::from_raw(a2.as_ptr().cast())) };
+        let (root, clauses) = (crate::plan::join::pg::opt_ref_cast(a0), crate::plan::join::pg::ref_as_list(a2));
         crate::plan::pb::price::table_prune_rs(root, relid, clauses, ld)?.to_bits()
     } else {
         unsafe {

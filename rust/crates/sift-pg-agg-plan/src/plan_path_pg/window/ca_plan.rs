@@ -591,7 +591,8 @@ pub(crate) fn custom_op<'a>(
                     let css_p = ptr::from_ref(css).cast::<sys::CustomScanState>();
                     let cs = (*css_p).ss.ps.plan.cast::<sys::CustomScan>();
                     let tlist = (*cs).custom_scan_tlist;
-                    let rewritten = crate::plan::s1::exports::sift_vn_rewrite_aggs_opts(tlist.cast(), true);
+                    let rewritten =
+                        crate::plan::s1::exports::sift_vn_rewrite_aggs_opts(PgRef::from_raw(tlist.cast()), true);
                     (
                         false,
                         PgRef::from_raw(rewritten.cast()),

@@ -165,32 +165,25 @@ pub fn sift_agg_materialize_inner(
 ) {
     plan_join(super::paths::JoinSearch::materialize, root, [joinrel, outerrel, innerrel], jointype, extra);
 }
-pub unsafe extern "C" fn sift_agg_join_path_info(
-    cp: *const c_void,
-    jointype: *mut c_int,
-    restrictlist: *mut *mut c_void,
+pub extern "C" fn sift_agg_join_path_info(
+    cp: Option<PgRef<'_, sys::Node>>,
+    jointype: Option<&mut c_int>,
+    restrictlist: Option<&mut *mut c_void>,
 ) -> bool {
-    unsafe {
-        pg_call_ret(false, || {
-            let (mask, path) = join_host::ext::tail::custom_path(sift_pg_base::pg::planner::live(cp)?)?;
-            if mask & 4 == 0 || path.custom_paths().is_empty() {
-                return Ok(false);
-            }
-            let Some(list) = path.custom_private().and_then(|n| n.list()) else { return Ok(false) };
-            if list.len() < 7 {
-                return Ok(false);
-            }
-            let list = list.as_ptr();
-            let jt_node = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 5).unwrap_or(ptr::null_mut());
-            let jt =
-                crate::plan::host::inspect::integer_value(crate::pg::planner_node(&jt_node.cast())) as i64 as c_int;
-            let rl = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 6).unwrap_or(ptr::null_mut());
-            *jointype = jt;
-            *restrictlist = rl;
-
-            Ok(true)
-        })
-    }
+    let (Some(cp), Some(jointype), Some(restrictlist)) = (cp, jointype, restrictlist) else {
+        return false;
+    };
+    pg_call_ret(false, || {
+        let (mask, path) = join_host::ext::tail::custom_path(cp)?;
+        if mask & 4 == 0 || path.custom_paths().is_empty() {
+            return Ok(false);
+        }
+        let Some(list) = path.custom_private().and_then(|n| n.list()) else { return Ok(false) };
+        let (Some(jt_node), Some(rl_node)) = (list.get(5), list.get(6)) else { return Ok(false) };
+        *jointype = crate::plan::host::inspect::integer_value(jt_node.cast()) as i64 as c_int;
+        *restrictlist = rl_node.as_ptr().cast();
+        Ok(true)
+    })
 }
 pub fn sift_agg_join_paths(
     root: PgRef<'_, sys::PlannerInfo>,

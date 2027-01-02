@@ -257,8 +257,8 @@ pub(super) unsafe fn sift_ca_runtime(
                 src.spec = sp.cast();
                 *flag2 = pg_call(|| {
                     sift_agg_qual_specialize_optional(
-                        src.spec.cast_mut().cast(),
-                        src.index.cast(),
+                        src.spec.cast_mut().as_mut(),
+                        PgRef::from_raw(src.index.cast()),
                         src.spec == tail.spec.cast_const(),
                     )
                 })?;
@@ -584,11 +584,11 @@ pub(super) fn sift_ca_star(
             };
             let star = pg_call(|| {
                 sift_agg_star_begin(
-                    (*tail.spec).ext.cast(),
+                    (*tail.spec).ext.as_ref(),
                     arg2.cast(),
-                    ptr::from_mut(css).cast(),
-                    first,
-                    estate.es_query_cxt.cast(),
+                    PgRef::from_raw(ptr::from_mut(css).cast()),
+                    PgRef::from_raw(first),
+                    PgRef::from_raw(estate.es_query_cxt.cast()),
                 )
             })?;
             tail.star = star.cast();
@@ -643,12 +643,12 @@ pub(super) fn sift_ca_batch(
             }
             pg_call(|| {
                 sift_batch_register(
-                    arg1.as_ptr(),
-                    (&raw mut css.ss.ps).cast(),
+                    PgRef::from_raw(arg1.as_ptr()),
+                    PgRef::from_raw((&raw mut css.ss.ps).cast()),
                     c"SiftAgg".as_ptr(),
                     sift_pg_agg_exec::abi::pg_leaves::fn_ptr(sift_ca_agg_batch_next as *const () as *const u8),
                     None,
-                    arg0.as_ptr().cast(),
+                    PgRef::from_raw(arg0.as_ptr().cast()),
                 );
             })?;
         }

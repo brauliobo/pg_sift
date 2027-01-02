@@ -259,17 +259,15 @@ impl JsonOrderHost for OrderBridge<'_> {
         Ok(out)
     }
     fn coalesce_first(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err> {
-        Ok(unsafe {
-            let args = pg::pg_coalesce_args(n as *const _);
-            pg::pg_list_nth_ptr::<PgNode>(args, 0).map_or(0, |p| u64_p(p))
-        })
+        let node = crate::plan::join::pg::u64_node::<sift_pg_sys::pg::CoalesceExpr>(n);
+        Ok(node.and_then(|c| c.args().get(0)).map_or(0, |p| u64_p(p.as_ptr())))
     }
     fn rowcompare_firsts(&mut self, n: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err> {
-        Ok(unsafe {
-            let l = pg::pg_list_nth_ptr::<PgNode>(pg::pg_rowcmp_largs(n as *const _), 0).map_or(0, |p| u64_p(p));
-            let r = pg::pg_list_nth_ptr::<PgNode>(pg::pg_rowcmp_rargs(n as *const _), 0).map_or(0, |p| u64_p(p));
-            (l, r)
-        })
+        let node = crate::plan::join::pg::u64_node::<sift_pg_sys::pg::RowCompareExpr>(n);
+        Ok((
+            node.and_then(|rc| rc.largs().get(0)).map_or(0, |p| u64_p(p.as_ptr())),
+            node.and_then(|rc| rc.rargs().get(0)).map_or(0, |p| u64_p(p.as_ptr())),
+        ))
     }
     fn expr_direct_children(&mut self, n: PgPtr) -> Result<sift_host::StackVec<PgPtr, 16>, Self::Err> {
         if n == 0 {

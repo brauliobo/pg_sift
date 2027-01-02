@@ -231,13 +231,14 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_expand_all(
         let mut cur: sift_pg_agg_plan::plan::abi::star::CSiftStarCursor = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut fi = [0u16; sift_abi::agg::SIFT_VEC_LEN];
         let mut mr = [0u32; sift_abi::agg::SIFT_VEC_LEN];
-        sift_pg_agg_plan::plan::star::probe_batch::sift_star_cursor_init(dim.cast(), &raw mut cur);
+        let dim_ref = dim.cast::<sift_pg_agg_abi::plan_star::CSiftStarDim>().as_ref();
+        sift_pg_agg_plan::plan::star::probe_batch::sift_star_cursor_init(dim_ref, Some(&mut cur));
         loop {
             let nm = sift_pg_agg_plan::plan::star::probe_batch::sift_star_expand(
-                dim.cast(),
-                &raw const pr,
+                dim_ref,
+                Some(&pr),
                 ptr::null(),
-                &raw mut cur,
+                Some(&mut cur),
                 fi.as_mut_ptr(),
                 mr.as_mut_ptr(),
                 sift_abi::agg::SIFT_VEC_LEN as u32,
@@ -247,6 +248,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_expand_all(
             }
             cb(cb_arg, nm, fi.as_ptr(), mr.as_ptr());
         }
-        sift_pg_agg_plan::plan::star::probe_batch::sift_star_cursor_free(&raw mut cur);
+        sift_pg_agg_plan::plan::star::probe_batch::sift_star_cursor_free(Some(&mut cur));
     }
 }

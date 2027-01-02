@@ -167,18 +167,15 @@ pub fn sift_agg_deparse_planning(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_explain_reads(
-    spec_ptr: Option<PgRef<'_, CSiftAggSpec>>,
-    heap: Option<PgRef<'_, sift_abi::HostRel>>,
-    index: Option<PgRef<'_, sift_abi::HostRel>>,
-    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
+    spec: Option<&CSiftAggSpec>,
+    heap: Option<&sift_abi::HostRel>,
+    index: Option<&sift_abi::HostRel>,
+    es: Option<&sift_abi::PgExplainState>,
 ) {
-    let (Some(spec_ptr), Some(heap), Some(es)) = (spec_ptr, heap, es) else { return };
-    let es = es.as_ptr();
+    let (Some(spec), Some(heap), Some(es)) = (spec, heap, es) else { return };
     unsafe {
         rs_void(|| {
-            let spec = &*spec_ptr.as_ptr();
-            let (es_ref, heap_ref, idx_ref) = (&*es, &*heap.as_ptr(), index.map(|i| &*i.as_ptr()));
-            let dpctx = ca::context(DeparseContext::Relation(es_ref, heap_ref))?;
+            let dpctx = ca::context(DeparseContext::Relation(es, heap))?;
             let mqual = if spec.marker.is_null() {
                 ptr::null_mut()
             } else {
@@ -206,15 +203,20 @@ pub extern "C" fn sift_agg_explain_reads(
                     if !buf.is_empty() {
                         buf.push_str(" AND ");
                     }
-                    let out = ca::rewrite(false, true, false, false, q_ref, dpctx, RewriteSrc::Index(idx_ref), 1, 0)?;
+                    let out = ca::rewrite(false, true, false, false, q_ref, dpctx, RewriteSrc::Index(index), 1, 0)?;
                     buf.push_str(&sift_pg_base::cstr::cstr_lossy(out.cast::<c_char>()));
                     buf.push_str(&step_txt);
                 }
             }
             if !buf.is_empty() {
-                Explain(&*es).text("Pushed Filter", &buf)?;
+                Explain(es).text("Pushed Filter", &buf)?;
             }
-            super::direct::explain_marker(spec.marker.cast(), spec.route.cast(), es.cast(), spec.relid)?;
+            super::direct::explain_marker(
+                spec.marker.cast(),
+                spec.route.cast(),
+                ptr::from_ref(es).cast_mut().cast(),
+                spec.relid,
+            )?;
             if spec.text_indexoid != 0 {
                 let ra = ca::column_op(1, spec.text_indexoid, 0, 0, 0, 0)?;
                 let idx = sift_pg_base::cstr::cstr_lossy(ra.arg0.cast::<c_char>()).into_owned();
@@ -243,7 +245,7 @@ pub extern "C" fn sift_agg_explain_reads(
                         sb.push(')');
                     }
                 }
-                Explain(&*es).text("Search Condition", &sb)?;
+                Explain(es).text("Search Condition", &sb)?;
             }
             Ok(())
         });
@@ -283,55 +285,51 @@ pub(crate) fn explain_join_names(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_explain_lookup_joins(
-    css: Option<PgRef<'_, c_void>>,
-    ext_ptr: Option<PgRef<'_, CSiftAggExt>>,
+    css: Option<&PgCustomScanState>,
+    ext: Option<&CSiftAggExt>,
     rows_shared: u64,
-    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
+    es: Option<&sift_abi::PgExplainState>,
 ) {
-    let (Some(css), Some(ext_ptr), Some(es)) = (css, ext_ptr, es) else { return };
-    let es = es.as_ptr();
-    unsafe {
-        rs_void(|| {
-            let (ext, es_ref) = (&*ext_ptr.as_ptr(), &*es);
-            let (_, _, custom_ps) = snapshot::custom_scan(&*css.as_ptr().cast())?;
-            let cps = PgListRef::<PlanState>::from_raw(custom_ps.cast());
-            let ndims = (ext.ndims.max(0) as usize).min(ext.dim.len());
-            let (mut names, mut first_rows) = (Vec::new(), 0i64);
+    let (Some(css), Some(ext), Some(es)) = (css, ext, es) else { return };
+    rs_void(|| {
+        let (_, _, custom_ps) = snapshot::custom_scan(css)?;
+        let cps = unsafe { PgListRef::<PlanState>::from_raw(custom_ps.cast()) };
+        let ndims = (ext.ndims.max(0) as usize).min(ext.dim.len());
+        let (mut names, mut first_rows) = (Vec::new(), 0i64);
+        for (dim, child) in ext.dim.iter().take(ndims).zip(cps.iter().flatten()) {
+            dimension_names(child, dim.mode, es, &mut names)?;
+            if dim.first_row {
+                first_rows += 1;
+            }
+        }
+        Explain(es).labels(c"Lookup Joins", names)?;
+        let (is_text, verbose, analyze, _) = explain_meta(es)?;
+        if analyze {
+            let (mut read, mut loaded, mut index_scans, mut probes) = (0u64, 0u64, 0u64, 0u64);
             for (dim, child) in ext.dim.iter().take(ndims).zip(cps.iter().flatten()) {
-                dimension_names(child, dim.mode, es_ref, &mut names)?;
-                if dim.first_row {
-                    first_rows += 1;
+                let (r, l, ix, pr) = ca::lookup_reads(child)?;
+                read += r;
+                loaded += l;
+                index_scans += ix;
+                probes += pr;
+                if dim.probed {
+                    probes += ca::walk(child, 1)?.1;
                 }
             }
-            Explain(&*es).labels(c"Lookup Joins", names)?;
-            let (is_text, verbose, analyze, _) = explain_meta(es_ref)?;
-            if analyze {
-                let (mut read, mut loaded, mut index_scans, mut probes) = (0u64, 0u64, 0u64, 0u64);
-                for (dim, child) in ext.dim.iter().take(ndims).zip(cps.iter().flatten()) {
-                    let (r, l, ix, pr) = ca::lookup_reads(child)?;
-                    read += r;
-                    loaded += l;
-                    index_scans += ix;
-                    probes += pr;
-                    if dim.probed {
-                        probes += ca::walk(child, 1)?.1;
-                    }
-                }
-                let ops = build_lookup_reads_ops(BuildLookupReadsOpsArgs {
-                    is_text,
-                    verbose,
-                    read: read as i64,
-                    loaded: loaded as i64,
-                    index_scans: index_scans as i64,
-                    rows_shared: rows_shared as i64,
-                    first_rows,
-                    probes: probes as i64,
-                });
-                Explain(es_ref).emit(&ops)?;
-            }
-            Ok(())
-        });
-    }
+            let ops = build_lookup_reads_ops(BuildLookupReadsOpsArgs {
+                is_text,
+                verbose,
+                read: read as i64,
+                loaded: loaded as i64,
+                index_scans: index_scans as i64,
+                rows_shared: rows_shared as i64,
+                first_rows,
+                probes: probes as i64,
+            });
+            Explain(es).emit(&ops)?;
+        }
+        Ok(())
+    });
 }
 pub fn explain_grouping_res<K: AsRef<CStr>>(
     spec: &CSiftAggSpec,
@@ -356,20 +354,17 @@ pub fn explain_grouping_res<K: AsRef<CStr>>(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_explain_group_keys(
-    css: Option<PgRef<'_, c_void>>,
-    ancestors: Option<PgRef<'_, c_void>>,
-    spec_ptr: Option<PgRef<'_, CSiftAggSpec>>,
-    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
+    css: Option<&PgCustomScanState>,
+    ancestors: PgListRef<'_, Node>,
+    spec: Option<&CSiftAggSpec>,
+    es: Option<&sift_abi::PgExplainState>,
 ) {
-    let (Some(css), Some(spec_ptr), Some(es)) = (css, spec_ptr, es) else { return };
-    let es = es.as_ptr();
+    let (Some(css), Some(spec), Some(es)) = (css, spec, es) else { return };
     unsafe {
         rs_void(|| {
-            let (spec, es_ref, css_ref) = (&*spec_ptr.as_ptr(), &*es, &*css.as_ptr().cast::<PgCustomScanState>());
-            let (_, tlist, _) = snapshot::custom_scan(css_ref)?;
-            let dpctx =
-                ca::context(DeparseContext::Plan(es_ref, css_ref, PgListRef::from_raw(ancestors.as_ptr().cast())))?;
-            Explain(&*es).text("Strategy", if spec.keys.is_empty() { "Plain" } else { "Hashed" })?;
+            let (_, tlist, _) = snapshot::custom_scan(css)?;
+            let dpctx = ca::context(DeparseContext::Plan(es, css, ancestors))?;
+            Explain(es).text("Strategy", if spec.keys.is_empty() { "Plain" } else { "Hashed" })?;
             if spec.affine || pg_list_len(planner_node(&tlist.cast()))? < spec.keys.len() {
                 return Ok(());
             }
@@ -402,29 +397,19 @@ pub extern "C" fn sift_agg_explain_group_keys(
                     return Ok(());
                 }
             }
-            explain_grouping_res(spec, &keys, es_ref)
+            explain_grouping_res(spec, &keys, es)
         });
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_explain_sets(
-    spec: Option<PgRef<'_, CSiftAggSpec>>,
-    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
-) {
+pub extern "C" fn sift_agg_explain_sets(spec: Option<&CSiftAggSpec>, es: Option<&sift_abi::PgExplainState>) {
     let (Some(spec), Some(es)) = (spec, es) else { return };
-    unsafe {
-        rs_void(|| {
-            let (spec, es_ref) = (&*spec.as_ptr(), &*es.as_ptr());
-            if explain_meta(es_ref)?.2 && sift_agg_spec_fold_set(spec) >= 0 {
-                Explain(es_ref).int(
-                    c"Grouping Sets Derived From Finer Groups",
-                    None,
-                    i64::from(spec.sets.count() - 1),
-                )?;
-            }
-            Ok(())
-        });
-    }
+    rs_void(|| {
+        if explain_meta(es)?.2 && sift_agg_spec_fold_set(spec) >= 0 {
+            Explain(es).int(c"Grouping Sets Derived From Finer Groups", None, i64::from(spec.sets.count() - 1))?;
+        }
+        Ok(())
+    });
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_explain_rows_counted(

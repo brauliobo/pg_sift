@@ -322,15 +322,15 @@ where
 raw_enum!(JoinScan { Hash = 0, Asof = 1, Aggregate = 2, Push = 3 });
 raw_enum!(JoinScanStep { Begin = 1, Next = 2, End = 3, Rescan = 4, Explain = 5, EstimateParallel = 6, InitParallel = 7, ReinitParallel = 8, AttachWorker = 9, Shutdown = 10 });
 raw_enum!(JoinCallback { BuildParallel = 4, WalkExpression = 16, WalkLookupReads = 17 });
-pub unsafe extern "C" fn sift_rs_join_cscan_plan(
+pub extern "C" fn sift_rs_join_cscan_plan(
     kind: u32,
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut PgList,
-    clauses: *mut PgList,
-    custom_plans: *mut PgList,
-    out: *mut *mut c_void,
+    root: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    rel: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    best: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    tlist: PgListRef<'_, sift_pg_sys::pg::Node>,
+    clauses: PgListRef<'_, sift_pg_sys::pg::Node>,
+    custom_plans: PgListRef<'_, sift_pg_sys::pg::Node>,
+    out: Option<&mut *mut c_void>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -350,41 +350,35 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                 Some(JoinScan::Push) => Some(push::exec::push_plan_path),
                 _ => None,
             };
-            let plan = match (f, PgRef::from_raw(root.cast()), PgRef::from_raw(best.cast())) {
-                (Some(f), Some(rr), Some(br)) => f(
-                    rr,
-                    PgRef::from_raw(rel.cast()),
-                    br,
-                    PgListRef::from_raw(tlist.cast()),
-                    PgListRef::from_raw(clauses.cast()),
-                    PgListRef::from_raw(custom_plans.cast()),
-                )?,
+            let plan = match (f, root, best) {
+                (Some(f), Some(rr), Some(br)) => f(rr, rel, br, tlist, clauses, custom_plans)?,
                 _ => None,
             };
-            if !out.is_null() {
+            if let Some(out) = out {
                 *out = plan.as_ptr().cast();
             }
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_join_cscan_exec(
+pub extern "C" fn sift_rs_join_cscan_exec(
     kind: u32,
     op: u32,
-    node: *mut c_void,
-    a: *mut c_void,
-    b: *mut c_void,
+    node: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    pa: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    pb: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
     flags: c_int,
-    out: *mut *mut c_void,
+    out: Option<&mut *mut c_void>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let Some(nr) = PgRef::from_raw(node.cast()) else {
-                sift_pg_base::guard::write_opt(out, ptr::null_mut());
+            let Some(nr) = node else {
+                if let Some(out) = out {
+                    *out = ptr::null_mut();
+                }
                 return Ok(());
             };
-            let (pa, pb) = (PgRef::from_raw(a.cast()), PgRef::from_raw(b.cast()));
             let Some(op) = JoinScanStep::from_raw(op) else {
                 return Err(SiftError::invariant(format!("unknown join scan step {op}")));
             };
@@ -395,14 +389,13 @@ pub unsafe extern "C" fn sift_rs_join_cscan_exec(
                 Some(JoinScan::Push) => push::exec::push_cscan_exec(op, nr, pa, pb, flags)?,
                 _ => ScanOutput::Done,
             };
-            sift_pg_base::guard::write_opt(
-                out,
-                match val {
+            if let Some(out) = out {
+                *out = match val {
                     ScanOutput::Done => ptr::null_mut(),
                     ScanOutput::Tuple(p) => p.as_ptr().cast(),
                     ScanOutput::ParallelBytes(bytes) => ptr::without_provenance_mut(bytes),
-                },
-            );
+                };
+            }
             Ok(())
         })
     }

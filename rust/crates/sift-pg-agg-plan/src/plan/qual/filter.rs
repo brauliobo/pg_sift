@@ -244,15 +244,10 @@ pub(crate) fn guarded_qual_impl<'pg>(
     Ok(u64_node(u64_p(q)))
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_guarded_qual(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
-    ri: *const c_void,
+pub extern "C" fn sift_agg_guarded_qual(
+    root: Option<PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
+    rel: Option<PgRef<'_, sift_pg_sys::pg::RelOptInfo>>,
+    ri: Option<PgRef<'_, sift_pg_sys::pg::RestrictInfo>>,
 ) -> *mut c_void {
-    unsafe {
-        run_pg(ptr::null_mut(), || {
-            guarded_qual_impl(PgRef::from_raw(root.cast()), PgRef::from_raw(rel.cast()), PgRef::from_raw(ri.cast()))
-                .map(|p| p.as_ptr().cast())
-        })
-    }
+    run_pg(ptr::null_mut(), || guarded_qual_impl(root, rel, ri).map(|p| p.as_ptr().cast()))
 }

@@ -53,7 +53,7 @@ fn update_bs_count(bs: &mut CSiftBatchSel) -> u16 {
 struct Expansion(CSiftStarCursor);
 impl Drop for Expansion {
     fn drop(&mut self) {
-        unsafe { sift_star_cursor_free(&mut self.0) };
+        sift_star_cursor_free(Some(&mut self.0));
     }
 }
 #[derive(Debug)]
@@ -331,7 +331,7 @@ impl<'a> PipeHost for PipeBridge<'a> {
     }
     fn expand_begin(&mut self, d: usize) -> Expansion {
         let mut cur = Expansion(sift_pg_base::zero::FromZeros::new_zeroed());
-        unsafe { sift_star_cursor_init(self.p().dim[d], &mut cur.0) };
+        sift_star_cursor_init(unsafe { self.p().dim[d].as_ref() }, Some(&mut cur.0));
         cur
     }
     fn expand_next(
@@ -349,7 +349,15 @@ impl<'a> PipeHost for PipeBridge<'a> {
             let p = &*pipe_ptr;
             let pr_n = self.probes[d].n;
             while !sift_star_cursor_done(&cur.0, pr_n) {
-                let m = sift_star_expand(dim, pr_ptr, ptr::null(), &mut cur.0, p.fact_idx, p.dim_row, VEC_LEN as u32);
+                let m = sift_star_expand(
+                    dim.as_ref(),
+                    pr_ptr.as_ref(),
+                    ptr::null(),
+                    Some(&mut cur.0),
+                    p.fact_idx,
+                    p.dim_row,
+                    VEC_LEN as u32,
+                );
                 if m == 0 {
                     return Ok(None);
                 }

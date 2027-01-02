@@ -385,7 +385,7 @@ pub(super) fn price_with_stats(p: &ScopePlan<'_>, stats: Option<ScopeKeyStats>) 
         && !p.spec.topk
         && let Some(index) = index
     {
-        unsafe { crate::plan::pb::exports::card::sift_agg_index_parts(PgRef::from_raw(index.as_ptr().cast()))? }
+        crate::plan::pb::exports::card::sift_agg_index_parts(crate::plan::join::pg::ref_cast(index))?
     } else {
         0.0
     };

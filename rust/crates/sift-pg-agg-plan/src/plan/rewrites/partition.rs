@@ -498,34 +498,23 @@ pub fn add_rows_partition_paths_impl(
     rows_add_impl((root, out), &mut first, k, input.rows() / div, fed, scan, PgListRef::NIL, 0.0, 0.0)
 }
 
-pub unsafe extern "C" fn sift_agg_top_attno_of(
-    root: *mut sift_abi::HostPlannerInfo,
-    leaf: *const PgNode,
+pub extern "C" fn sift_agg_top_attno_of(
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    leaf: Option<PgRef<'_, sys::RelOptInfo>>,
     top: u32,
     attno: i16,
 ) -> i16 {
-    unsafe {
-        run_pg(0, || {
-            top_attno_of_impl(PgRef::from_raw(root.cast()), PgRef::from_raw(leaf.cast_mut().cast()), top, attno)
-        })
-    }
+    run_pg(0, || top_attno_of_impl(root, leaf, top, attno))
 }
 
-pub unsafe extern "C" fn sift_agg_leaf_attno_of(
-    root: *mut sift_abi::HostPlannerInfo,
-    leaf: *const PgNode,
+pub extern "C" fn sift_agg_leaf_attno_of(
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    leaf: Option<PgRef<'_, sys::RelOptInfo>>,
     top: u32,
     attno: i16,
 ) -> i16 {
-    unsafe {
-        run_pg(0, || {
-            let (Some(root), Some(leaf)) = (PgRef::from_raw(root.cast()), PgRef::from_raw(leaf.cast_mut().cast()))
-            else {
-                return Ok(0);
-            };
-            part::leaf_attno_of(&QueryPartitions { root }, leaf, top, attno)
-        })
-    }
+    let (Some(root), Some(leaf)) = (root, leaf) else { return 0 };
+    run_pg(0, || part::leaf_attno_of(&QueryPartitions { root }, leaf, top, attno))
 }
 
 /// `index` of a partition with the columns of its parent `top`, or `None` when a column is missing there.

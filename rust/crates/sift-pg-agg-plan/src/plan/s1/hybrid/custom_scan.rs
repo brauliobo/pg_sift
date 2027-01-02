@@ -25,7 +25,7 @@ pub fn target_member(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError>
 }
 pub fn copy<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
     super::super::switch_live!(memory, {
-        let mut list = unsafe { PgListRef::from_raw(a0.as_ptr().cast()) };
+        let mut list = crate::plan::join::pg::ref_as_list(a0);
         crate::plan::host::inlines::sift_agg_tlist_add(&mut list, crate::plan::pb::pg_copy_ref(a1)?)?;
         Ok(list.as_ptr().cast())
     })

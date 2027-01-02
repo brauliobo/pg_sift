@@ -589,24 +589,23 @@ pub fn sift_rs_star_dim_finish(d: &mut CSiftStarDim) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_star_dim_view(
-    view_ptr: *mut CSiftStarDim,
-    table_ptr: *const CSiftStarDim,
-    sh_ptr: *const CSiftStarShape,
+pub extern "C" fn sift_star_dim_view(
+    view: Option<&mut CSiftStarDim>,
+    table: Option<&CSiftStarDim>,
+    sh: Option<&CSiftStarShape>,
     pay_of: *const c_int,
 ) {
-    unsafe {
-        let (view, table, sh) = (&mut *view_ptr, &*table_ptr, &*sh_ptr);
-        *view = *table;
-        view.shape = *sh;
-        let nkeys = sh.nkeys as usize;
-        for (c, &pay) in opt_slice(pay_of, sh.npay as usize).iter().enumerate() {
-            let (p, from) = (pay as usize, nkeys + pay as usize);
-            (view.col[nkeys + c], view.len[nkeys + c], view.null[nkeys + c]) =
-                (table.col[from], table.len[from], table.null[from]);
-            (view.shape.pwidth[c], view.dpay[c], view.dnull[c], view.dlen[c]) =
-                (table.shape.pwidth[p], table.dpay[p], table.dnull[p], table.dlen[p]);
-        }
+    let (Some(view), Some(table), Some(sh)) = (view, table, sh) else { return };
+    *view = *table;
+    view.shape = *sh;
+    let nkeys = sh.nkeys as usize;
+    let pays = unsafe { opt_slice(pay_of, sh.npay as usize) };
+    for (c, &pay) in pays.iter().enumerate() {
+        let (p, from) = (pay as usize, nkeys + pay as usize);
+        (view.col[nkeys + c], view.len[nkeys + c], view.null[nkeys + c]) =
+            (table.col[from], table.len[from], table.null[from]);
+        (view.shape.pwidth[c], view.dpay[c], view.dnull[c], view.dlen[c]) =
+            (table.shape.pwidth[p], table.dpay[p], table.dnull[p], table.dlen[p]);
     }
 }
 pub fn sift_rs_star_dim_free_buffers(d: &mut CSiftStarDim) {

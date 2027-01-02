@@ -87,23 +87,18 @@ fn next_match(d: &CSiftStarDim, chain: u32, cur: &mut CSiftStarCursor) -> u32 {
     }
     if d.dense || d.unique_keys { 0 } else { StarDimView::new(d).next()[(chain - 1) as usize] }
 }
-pub unsafe extern "C" fn sift_star_cursor_init(d_ptr: *const CSiftStarDim, cur_ptr: *mut CSiftStarCursor) {
-    unsafe {
-        let d = &*d_ptr;
-        *cur_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
-        let cur = &mut *cur_ptr;
-        if d.nrng > 0 {
-            cur.hit_cap = if d.rng_disjoint { 1 } else { d.nrng };
-            cur.hit = host_alloc_in(ptr::null_mut(), (cur.hit_cap as usize) * 4, 8, false).cast();
-        }
+pub extern "C" fn sift_star_cursor_init(d: Option<&CSiftStarDim>, cur: Option<&mut CSiftStarCursor>) {
+    let (Some(d), Some(cur)) = (d, cur) else { return };
+    *cur = sift_pg_base::zero::FromZeros::new_zeroed();
+    if d.nrng > 0 {
+        cur.hit_cap = if d.rng_disjoint { 1 } else { d.nrng };
+        cur.hit = unsafe { host_alloc_in(ptr::null_mut(), (cur.hit_cap as usize) * 4, 8, false).cast() };
     }
 }
-pub unsafe extern "C" fn sift_star_cursor_free(cur_ptr: *mut CSiftStarCursor) {
-    unsafe {
-        let cur = &mut *cur_ptr;
-        crate::c::sift_host_free(cur.hit);
-        cur.hit = ptr::null_mut();
-    }
+pub extern "C" fn sift_star_cursor_free(cur: Option<&mut CSiftStarCursor>) {
+    let Some(cur) = cur else { return };
+    unsafe { crate::c::sift_host_free(cur.hit) };
+    cur.hit = ptr::null_mut();
 }
 fn probe_hashed<const N: usize>(
     d: &CSiftStarDim,
@@ -629,17 +624,17 @@ pub fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: &mut 
         hits
     }
 }
-pub unsafe extern "C" fn sift_star_expand(
-    d_ptr: *const CSiftStarDim,
-    p_ptr: *const CSiftStarProbe,
+pub extern "C" fn sift_star_expand(
+    d: Option<&CSiftStarDim>,
+    p: Option<&CSiftStarProbe>,
     gate: *const u64,
-    cur_ptr: *mut CSiftStarCursor,
+    cur: Option<&mut CSiftStarCursor>,
     fact_idx: *mut u16,
     dim_row: *mut u32,
     cap: u32,
 ) -> u32 {
+    let (Some(d), Some(p), Some(cur)) = (d, p, cur) else { return 0 };
     unsafe {
-        let (d, p, cur) = (&*d_ptr, &*p_ptr, &mut *cur_ptr);
         let (fidx, drow) = (opt_slice_mut(fact_idx, cap as usize), opt_slice_mut(dim_row, cap as usize));
         let (n, mut out) = (u32::from(p.n), 0u32);
         while cur.row < n && out < cap {

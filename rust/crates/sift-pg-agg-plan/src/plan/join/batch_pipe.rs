@@ -157,27 +157,18 @@ fn batch_register(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_batch_register(
-    estate: *mut sift_abi::PgExecutorState,
-    ps: *mut c_void,
+pub extern "C" fn sift_batch_register(
+    estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
+    ps: Option<PgRef<'_, sys::Node>>,
     kind: *const c_char,
     next: BatchNext,
     reset: Option<BatchReset>,
-    ctx: *mut c_void,
+    ctx: Option<PgRef<'_, sys::Node>>,
 ) {
+    let (Some(estate_r), Some(ps_r)) = (estate, ps) else { return };
     pg_call(|| {
-        let (estate_r, ps_r, kind_r, ctx_r) = unsafe {
-            (
-                PgRef::from_raw(estate),
-                PgRef::from_raw(ps.cast()),
-                (!kind.is_null()).then(|| CStr::from_ptr(kind)),
-                PgRef::from_raw(ctx.cast()),
-            )
-        };
-        if let (Some(estate_r), Some(ps_r)) = (estate_r, ps_r) {
-            batch_register(estate_r, ps_r, kind_r, Producer::External { next, reset }, ctx_r)?;
-        }
-        Ok(())
+        let kind_r = (!kind.is_null()).then(|| unsafe { CStr::from_ptr(kind) });
+        batch_register(estate_r, ps_r, kind_r, Producer::External { next, reset }, ctx)
     });
 }
 pub fn sift_batch_unregister(estate: Option<PgRef<'_, sift_abi::PgExecutorState>>, ps: Option<PgRef<'_, sys::Node>>) {
@@ -357,13 +348,9 @@ pub fn pipe_batch_append_slot(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_pipe_batch_append_slot(b: *mut CSiftPipeBatch, slot: *mut sift_abi::HostSlot) {
-    pg_call(|| {
-        if let (Some(br), Some(sr)) = unsafe { (b.as_mut(), PgRef::from_raw(slot.cast())) } {
-            pipe_batch_append_slot(br, sr)?;
-        }
-        Ok(())
-    });
+pub extern "C" fn sift_pipe_batch_append_slot(b: Option<&mut CSiftPipeBatch>, slot: Option<PgRef<'_, sys::Node>>) {
+    let (Some(br), Some(sr)) = (b, slot) else { return };
+    pg_call(|| pipe_batch_append_slot(br, sr));
 }
 fn slot_col(b: &CSiftPipeBatch, row: u16, c: usize) -> Result<(usize, bool), SiftError> {
     let d = join_host::complex::tail::vec_datum_res(

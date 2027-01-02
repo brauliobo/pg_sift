@@ -218,10 +218,11 @@ pub fn exec_begin_res(spec: &mut CSiftAggSpec, ps: PgRef<'_, PlanState>) -> Resu
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_exec_begin(spec: *mut CSiftAggSpec, ps: *mut c_void) {
-    rs_void(|| unsafe {
-        let ps = PgRef::from_raw(ps.cast()).ok_or_else(|| SiftError::invariant("missing plan state"))?;
-        exec_begin_res(&mut *spec, ps)
+pub extern "C" fn sift_agg_exec_begin(spec: Option<&mut CSiftAggSpec>, ps: Option<PgRef<'_, PlanState>>) {
+    let Some(spec) = spec else { return };
+    rs_void(|| {
+        let ps = ps.ok_or_else(|| SiftError::invariant("missing plan state"))?;
+        exec_begin_res(spec, ps)
     });
 }
 

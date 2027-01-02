@@ -99,8 +99,8 @@ impl ScopePlan<'_> {
             } else {
                 i32::from(crate::plan::host::invoke::caught!(
                     crate::plan::rewrites::partition::sift_agg_leaf_attno_of,
-                    self.root.as_ptr().cast(),
-                    self.leaf.as_ptr().cast(),
+                    Some(self.root),
+                    self.leaf,
                     self.fact.relid(),
                     att,
                 )?)

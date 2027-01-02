@@ -52,17 +52,15 @@ pub fn sift_hybrid_key_of_tid(tid: CItemPointerData) -> u64 {
     (u64::from(tid.bi_hi) << 32) | (u64::from(tid.bi_lo) << 16) | u64::from(tid.ip_posid)
 }
 
-pub unsafe extern "C" fn sift_match_page_next(pm: *mut CSiftPageMatch, word: *mut c_int, key: *mut u64) -> bool {
-    // SAFETY: C callers pass valid mutable pointers for `pm`, `word`, and `key`.
-    unsafe {
-        let (pm_ref, w_ref) = (&mut *pm, &mut *word);
-        if let Some(k) = hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, w_ref) {
-            *key = k;
-            true
-        } else {
-            false
-        }
-    }
+pub extern "C" fn sift_match_page_next(
+    pm: Option<&mut CSiftPageMatch>,
+    word: Option<&mut c_int>,
+    key: Option<&mut u64>,
+) -> bool {
+    let (Some(pm_ref), Some(w_ref), Some(key)) = (pm, word, key) else { return false };
+    let Some(k) = hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, w_ref) else { return false };
+    *key = k;
+    true
 }
 
 pub fn match_pages_next_impl(mk: &mut CSiftMatchKeys) -> Result<Option<(u32, [u64; SIFT_OFFMASK_WORDS])>, SiftError> {

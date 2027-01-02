@@ -334,7 +334,9 @@ pub(super) unsafe fn sift_ca_rescan_node<'a>(
                 *arg2 = slot.cast::<HostSlot>().as_ref();
             } else {
                 let slot = arg2.map_or(ptr::null_mut(), |s| s.as_ptr());
-                pg_call(|| sift_pipe_batch_append_slot(arg1.cast::<CSiftPipeBatch>(), slot))?;
+                pg_call(|| {
+                    sift_pipe_batch_append_slot(arg1.cast::<CSiftPipeBatch>().as_mut(), PgRef::from_raw(slot.cast()))
+                })?;
             }
         }
         Ok(())

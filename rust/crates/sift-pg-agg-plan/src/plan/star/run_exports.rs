@@ -23,36 +23,32 @@ use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::star_run_plan::{StarPassDim, star_next_dim_pass, star_scan_end_masks};
-pub unsafe extern "C" fn sift_agg_star_begin(
-    x: *const CSiftAggExt,
+pub extern "C" fn sift_agg_star_begin(
+    x: Option<&CSiftAggExt>,
     ch: *const *mut c_void,
-    css: *mut c_void,
-    first: *mut c_void,
-    cx: *mut c_void,
+    css: Option<PgRef<'_, sift_abi::PgCustomScanState>>,
+    first: Option<PgRef<'_, PgNode>>,
+    cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
 ) -> *mut CSiftAggStarRun {
+    let Some(x) = x else { return ptr::null_mut() };
     unsafe {
         pg_call_ret(ptr::null_mut(), || {
-            let r_u64 = crate::plan::host::pg::context_zero(cx.cast(), size_of::<CSiftAggStarRun>() as u64)?;
+            let r_u64 = crate::plan::host::pg::context_zero(cx.as_ptr().cast(), size_of::<CSiftAggStarRun>() as u64)?;
             let r = &mut *r_u64.cast::<CSiftAggStarRun>();
             let star_cx =
-                crate::plan::host::pg::create_context(cx.cast(), c"sift agg star dimensions".as_ptr().cast())?.cast();
-            let rowcx = crate::plan::host::pg::create_context(cx.cast(), c"sift agg star row".as_ptr().cast())?.cast();
-            r.init_ptrs(
-                &*x,
-                PgRef::from_raw(css.cast()),
-                PgRef::from_raw(first.cast()),
-                PgRef::from_raw(cx.cast()),
-                &*star_cx,
-                &*rowcx,
-            );
+                crate::plan::host::pg::create_context(cx.as_ptr().cast(), c"sift agg star dimensions".as_ptr().cast())?
+                    .cast();
+            let rowcx =
+                crate::plan::host::pg::create_context(cx.as_ptr().cast(), c"sift agg star row".as_ptr().cast())?.cast();
+            r.init_ptrs(x, css, first, cx, &*star_cx, &*rowcx);
             r.deferred = -1;
             crate::hooks::mem_init((&raw mut r.mt).cast(), c"agg_lookup".as_ptr(), r.cx().cast(), false, 1, 1, 2)?;
-            let ndims = (*x).ndims;
+            let ndims = x.ndims;
             r.budget = (star_leaves::hash_limit()? / 2).max(4096 * (ndims.max(1) as u64));
             r.passes = 1;
             for (d, &ps) in sift_pg_base::guard::opt_slice(ch, ndims as usize).iter().enumerate() {
-                let lv = if (*x).dim[d].prow_ref == 0 && !ps.is_null() {
-                    dim_leaves_open(PgRef::from_raw(ps.cast()), PgRef::from_raw(cx.cast()))?
+                let lv = if x.dim[d].prow_ref == 0 && !ps.is_null() {
+                    dim_leaves_open(PgRef::from_raw(ps.cast()), crate::pg::opt_abi(cx))?
                 } else {
                     None
                 };
@@ -116,13 +112,11 @@ pub extern "C" fn sift_agg_star_found_col(
     col: Option<&mut sift_pg_base::abi::agg_types::CSiftAggCol>,
 ) -> bool {
     let (Some(r), Some(col)) = (r, col) else { return false };
-    unsafe {
-        pg_call_ret(false, || {
-            let Some(f) = r.found(d as usize) else { return Ok(false) };
-            *col = crate::plan::join::lookup_found::sift_agg_found_col(f);
-            Ok(true)
-        })
-    }
+    pg_call_ret(false, || {
+        let Some(f) = r.found(d as usize) else { return Ok(false) };
+        *col = crate::plan::join::lookup_found::sift_agg_found_col(Some(f));
+        Ok(true)
+    })
 }
 pub fn sift_agg_star_found_stats(r: &CSiftAggStarRun) -> &CSiftAggFoundStats {
     &r.fstats

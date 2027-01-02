@@ -62,8 +62,11 @@ fn bind_param_node_res<'a>(
     Ok(unsafe { PgRef::from_raw(node) })
 }
 
-pub unsafe extern "C" fn sift_agg_bind_param_node(n: *mut c_void, params: *mut c_void) -> *mut c_void {
-    rs_out(|| unsafe { bind_param_node_res(PgRef::from_raw(n.cast()), PgRef::from_raw(params.cast())) }).as_ptr().cast()
+pub extern "C" fn sift_agg_bind_param_node(
+    n: Option<PgRef<'_, Node>>,
+    params: Option<PgRef<'_, ParamListInfoData>>,
+) -> *mut c_void {
+    rs_out(|| bind_param_node_res(n, params)).as_ptr().cast()
 }
 
 pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, params: *mut ParamListInfoData) {
@@ -312,28 +315,20 @@ fn bounds_of_res(
     Ok(())
 }
 
-pub unsafe extern "C" fn sift_agg_bounds_of(
-    clause: *const c_void,
+pub extern "C" fn sift_agg_bounds_of(
+    clause: Option<PgRef<'_, Node>>,
     relid: u32,
-    params: *mut c_void,
-    input: *mut c_void,
-    n: *mut c_int,
+    params: Option<PgRef<'_, ParamListInfoData>>,
+    input: Option<&SiftAggInput>,
+    n: Option<&mut c_int>,
     bound: *mut CSiftAggBound,
 ) {
-    unsafe {
-        rs_void(|| {
-            let Some(cl) = PgRef::from_raw(clause.cast()) else {
-                return Ok(());
-            };
-            let c = BoundCtx {
-                relid,
-                params: PgRef::from_raw(params.cast()),
-                input: input.cast::<SiftAggInput>().as_ref(),
-            };
-            let bslice = sift_pg_base::guard::opt_slice_mut(bound, SIFT_AGG_MAX_BOUNDS);
-            bounds_of_res(&c, cl, bslice, &mut *n)
-        });
-    }
+    let (Some(cl), Some(n)) = (clause, n) else { return };
+    rs_void(|| {
+        let c = BoundCtx { relid, params, input };
+        let bslice = unsafe { sift_pg_base::guard::opt_slice_mut(bound, SIFT_AGG_MAX_BOUNDS) };
+        bounds_of_res(&c, cl, bslice, n)
+    });
 }
 
 fn range_add(out: &mut CSiftAggRangeSet, r: &CSiftAggRange) -> bool {
@@ -459,71 +454,45 @@ fn range_entry(
     rs_out(|| range_set_of(keep, cl, null_test, c.relid, c.params, c.input, out))
 }
 
-macro_rules! range_entry_ffi {
-    ($keep:expr, $clause:expr, $null_test:expr, $relid:expr, $params:expr, $input:expr, $out:expr) => {
-        unsafe {
-            range_entry(
-                McxtRef::from_raw($keep.cast()),
-                PgRef::from_raw($clause.cast()),
-                $null_test,
-                BoundCtx {
-                    relid: $relid,
-                    params: PgRef::from_raw($params.cast()),
-                    input: $input.cast::<SiftAggInput>().as_ref(),
-                },
-                $out.as_mut(),
-            )
-        }
-    };
+pub extern "C" fn sift_agg_or_ranges_of(
+    keep: McxtRef<'_>,
+    clause: Option<PgRef<'_, Node>>,
+    relid: u32,
+    params: Option<PgRef<'_, ParamListInfoData>>,
+    input: Option<&SiftAggInput>,
+    out: Option<&mut CSiftAggRangeSet>,
+) -> bool {
+    range_entry(keep, clause, false, BoundCtx { relid, params, input }, out)
 }
 
-pub unsafe extern "C" fn sift_agg_or_ranges_of(
-    keep: *mut c_void,
-    clause: *const c_void,
+pub extern "C" fn sift_agg_null_range_of(
+    keep: McxtRef<'_>,
+    clause: Option<PgRef<'_, Node>>,
     relid: u32,
-    params: *mut c_void,
-    input: *mut c_void,
-    out: *mut CSiftAggRangeSet,
+    params: Option<PgRef<'_, ParamListInfoData>>,
+    input: Option<&SiftAggInput>,
+    out: Option<&mut CSiftAggRangeSet>,
 ) -> bool {
-    range_entry_ffi!(keep, clause, false, relid, params, input, out)
+    range_entry(keep, clause, true, BoundCtx { relid, params, input }, out)
 }
 
-pub unsafe extern "C" fn sift_agg_null_range_of(
-    keep: *mut c_void,
-    clause: *const c_void,
+pub extern "C" fn sift_agg_ranges_of(
+    keep: McxtRef<'_>,
+    clause: Option<PgRef<'_, Node>>,
     relid: u32,
-    params: *mut c_void,
-    input: *mut c_void,
-    out: *mut CSiftAggRangeSet,
+    params: Option<PgRef<'_, ParamListInfoData>>,
+    input: Option<&SiftAggInput>,
+    out: Option<&mut CSiftAggRangeSet>,
 ) -> bool {
-    range_entry_ffi!(keep, clause, true, relid, params, input, out)
-}
-
-pub unsafe extern "C" fn sift_agg_ranges_of(
-    keep: *mut c_void,
-    clause: *const c_void,
-    relid: u32,
-    params: *mut c_void,
-    input: *mut c_void,
-    out: *mut CSiftAggRangeSet,
-) -> bool {
-    rs_out(|| unsafe {
-        let Some(cl_raw) = PgRef::from_raw(clause.cast()) else {
-            return Ok(false);
-        };
-        let (keep_cx, params_ref, input_ref, out_ref) = (
-            McxtRef::from_raw(keep.cast()),
-            PgRef::from_raw(params.cast()),
-            input.cast::<SiftAggInput>().as_ref(),
-            &mut *out,
-        );
+    let (Some(cl_raw), Some(out)) = (clause, out) else { return false };
+    rs_out(|| {
         let cl = unwrap_rinfo(cl_raw);
-        if range_set_of(keep_cx, cl, false, relid, params_ref, input_ref, out_ref)? {
+        if range_set_of(keep, cl, false, relid, params, input, out)? {
             return Ok(true);
         }
-        let Some(input_ref) = input_ref else {
+        let Some(input) = input else {
             return Ok(false);
         };
-        ca::ranges(keep_cx, cl, relid, params_ref, input_ref, out_ref)
+        ca::ranges(keep, cl, relid, params, input, out)
     })
 }

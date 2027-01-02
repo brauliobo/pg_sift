@@ -321,12 +321,8 @@ pub fn json_check_safe_impl(p: &CAggPlan, col: &CSiftAggCol) -> Result<bool, Sif
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_json_check_safe(p: *const c_void, c: *const CSiftAggCol) -> bool {
-    // SAFETY: C caller provides null or a live `CSiftAggCol`.
-    ile_pg_entry!(false, {
-        unsafe { p.cast::<CAggPlan>().as_ref().zip(c.as_ref()) }
-            .map_or(Ok(false), |(plan, col)| json_check_safe_impl(plan, col))
-    })
+pub extern "C" fn sift_agg_json_check_safe(p: Option<&CAggPlan>, c: Option<&CSiftAggCol>) -> bool {
+    ile_pg_entry!(false, { p.zip(c).map_or(Ok(false), |(plan, col)| json_check_safe_impl(plan, col)) })
 }
 fn json_check_vatt_safe_impl(p: &CAggPlan, attno: i32) -> Result<bool, SiftError> {
     let mut c = CSiftAggCol::default();

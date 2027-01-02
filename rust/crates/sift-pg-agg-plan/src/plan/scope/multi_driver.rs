@@ -206,7 +206,7 @@ pub fn sift_agg_scope_map_each_agg(
             }
             return Ok(true);
         }
-        let Some(count) = (unsafe { PgRef::from_raw(a.as_ptr().cast()) }) else { return Ok(false) };
+        let Some(count) = crate::plan::join::pg::opt_ref_cast(a) else { return Ok(false) };
         if let Some(distinct) = distinct_count(plan, count)? {
             *call = distinct;
             if call.fclause != 0 {

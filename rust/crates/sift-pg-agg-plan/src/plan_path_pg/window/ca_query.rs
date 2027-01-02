@@ -103,7 +103,9 @@ pub(crate) fn query_limit(q: PgRef<'_, sys::Query>) -> Result<u64, SiftError> {
                 0
             };
             sh.limitCount = ptr::null_mut();
-            if !(1..=32).contains(&k) || !crate::plan::rewrites::flat::sift_agg_one_table(&raw const sh) {
+            if !(1..=32).contains(&k)
+                || !crate::plan::rewrites::flat::sift_agg_one_table(PgRef::from_raw(&raw const sh))
+            {
                 return 0;
             }
             let first_rte = PgListRef::<sys::RangeTblEntry>::from_raw(s.rtable).get(0);

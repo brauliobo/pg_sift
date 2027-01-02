@@ -361,14 +361,12 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_plan_rel(p: *const CAggPlan) -> CSiftAggRel {
-    unsafe {
-        let z = CSiftAggRel::default();
-        p.as_ref().map_or(z, |ap| run_pg(z, || plan_rel_impl(ap)))
-    }
+pub extern "C" fn sift_agg_plan_rel(p: Option<&CAggPlan>) -> CSiftAggRel {
+    let z = CSiftAggRel::default();
+    p.map_or(z, |ap| run_pg(z, || plan_rel_impl(ap)))
 }
-pub unsafe extern "C" fn sift_agg_index_owned(ix: *const sys::IndexOptInfo) -> bool {
-    unsafe { run_pg(false, || index_owned_impl(PgRef::from_raw(ix.cast_mut()))) }
+pub extern "C" fn sift_agg_index_owned(ix: Option<PgRef<'_, sys::IndexOptInfo>>) -> bool {
+    run_pg(false, || index_owned_impl(ix))
 }
 pub extern "C" fn sift_agg_group_methods() -> *const c_void {
     snapshot::plan_methods().group

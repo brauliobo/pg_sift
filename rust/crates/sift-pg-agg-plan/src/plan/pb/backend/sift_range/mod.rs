@@ -302,13 +302,10 @@ pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Re
             let inn_null_test = crate::pg::planner_node::<pg_type::NullTest>(&inn);
             let air = u64::from(inn_null_test.map(|v| v.argisrow()).unwrap_or_default());
             let ntt = inn_null_test.map(|v| v.nulltesttype().0).unwrap_or_default() as u64;
-            let arg = inn_null_test.and_then(|v| Child::node_opt(v.arg())).as_ptr();
+            let arg = inn_null_test.and_then(|v| Child::node_opt(v.arg()));
             if air == 0 && ntt == 1 {
                 let (mut v, mut k) = (ptr::null::<PgNode>(), ptr::null::<core::ffi::c_char>());
-                if pg_try_call(|| {
-                    u64::from(sift_agg_json_member(arg.cast(), true, (&raw mut v).cast(), (&raw mut k).cast()))
-                })? != 0
-                {
+                if pg_try_call(|| u64::from(sift_agg_json_member(arg, true, Some(&mut v), Some(&mut k))))? != 0 {
                     dc = pg::ast_strip_relabel(v.cast_mut());
                     ky = k as *mut PgNode;
                 }

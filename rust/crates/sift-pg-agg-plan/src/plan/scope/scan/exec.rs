@@ -103,8 +103,8 @@ impl SourcePlan {
             let scan =
                 crate::ile::host_spec::unpack_spec(PgListRef::from_raw(crate::pg::node_ptr(scan).cast()), params)?
                     .as_ptr();
-            let scan = NonNull::new(scan).ok_or_else(missing)?;
-            pg_try_call(|| sift_agg_exec_begin(scan.as_ptr(), state.cast()))?;
+            let mut scan = NonNull::new(scan).ok_or_else(missing)?;
+            pg_try_call(|| sift_agg_exec_begin(Some(scan.as_mut()), plan))?;
             let ops = crate::plan::host::pg::store_ops(spec.relid.into(), spec.is_table)?;
             let ops = ops.cast::<CSiftStoreOps>().as_ref().ok_or_else(missing)?;
             (scan, ops)
@@ -179,7 +179,7 @@ impl ScopeScanSource {
         let expressions = node.expressions()?;
         crate::ile::keys_src::source_enter_impl(self.relation(), is_table, snapshot(node)?)?;
         if is_table {
-            store::bind_quals(&self.scan, unsafe { PgRef::from_raw(expressions.as_ptr().cast()) })?;
+            store::bind_quals(&self.scan, crate::plan::join::pg::ref_as_node(expressions))?;
         } else if self.scan.nrt > 0 {
             crate::plan::host::pg::runtime_keys(
                 expressions.as_ptr().cast(),

@@ -35,7 +35,7 @@ const fn vatt_raises(attno: c_int) -> bool {
 }
 
 pg_plain!(jcol_read(p: &CAggPlan, c: &CSiftAggCol) -> c_int => {
-    if sift_agg_json_check_safe(ptr::from_ref(p).cast(), c) {
+    if sift_agg_json_check_safe(Some(p), Some(c)) {
         return -1;
     }
     if c.jmember > 0 {
@@ -139,7 +139,7 @@ pg_direct!(pub(crate) order_qual(p: &CAggPlan, ri: Option<PgRef<'_, RestrictInfo
     };
     let pseudo = ri.pseudoconstant();
     let clause = u64_p(ri.clause().as_ptr());
-    let guarded = u64_p(sift_agg_guarded_qual(p.root, p.rel.cast(), ri.as_ptr().cast()));
+    let guarded = u64_p(sift_agg_guarded_qual(PgRef::from_raw(p.root.cast()), PgRef::from_raw(p.rel.cast()), Some(ri)));
     let batch = list_member_ptr(p.batch_quals.cast(), ri.as_ptr().cast());
     let unnest = sift_agg_unnest_test_ri(Some(p), Some(ri));
     (pseudo, clause, guarded, batch, unnest)

@@ -430,29 +430,20 @@ pub fn sift_agg_derive_of(
         Derivation::None => None,
     })
 }
-pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut PgList, s: *const CSiftAggSpec) -> *mut PgList {
-    unsafe {
-        run_pg(ints, || {
-            let Some(sp) = s.as_ref() else {
-                return Ok(ints);
-            };
-            let encoded = derive_pack_rs(sp)?;
-            let mut l = PgIntList::from_raw(ints.cast());
-            for v in encoded {
-                l = lappend_int(l, v)?;
-            }
-            Ok(l.as_ptr().cast())
-        })
-    }
+pub extern "C" fn sift_agg_derive_pack(ints: PgIntList<'_>, s: Option<&CSiftAggSpec>) -> *mut PgList {
+    let Some(sp) = s else { return ints.as_ptr().cast() };
+    run_pg(ints.as_ptr().cast(), || {
+        let mut l = ints;
+        for v in derive_pack_rs(sp)? {
+            l = lappend_int(l, v)?;
+        }
+        Ok(l.as_ptr().cast())
+    })
 }
-pub unsafe extern "C" fn sift_agg_derive_unpack(s: *mut CSiftAggSpec, ints: *const PgList, at: c_int) {
-    unsafe {
-        run_pg((), || {
-            let Some(sp) = s.as_mut() else {
-                return Ok(());
-            };
-            let buf: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).skip(at.max(0) as usize).collect();
-            derive_unpack_rs(sp, &buf)
-        });
-    }
+pub extern "C" fn sift_agg_derive_unpack(s: Option<&mut CSiftAggSpec>, ints: PgIntList<'_>, at: c_int) {
+    let Some(sp) = s else { return };
+    run_pg((), || {
+        let buf: Vec<i32> = ints.iter().skip(at.max(0) as usize).collect();
+        derive_unpack_rs(sp, &buf)
+    });
 }

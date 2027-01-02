@@ -151,8 +151,7 @@ impl<'a> Evaluation<'a> {
         self.eval_result_mask(&[1], r)
     }
     fn eval_for_cache(&mut self, r: u16) -> Result<(u64, bool, usize), SiftError> {
-        // SAFETY: the cache context is live for the lifetime of `self.x`.
-        let cx = self.cache().and_then(|c| unsafe { PgRef::from_raw(c.context().as_ptr()) });
+        let cx = self.cache().and_then(|c| crate::plan::join::pg::ref_as_node(c.context()));
         self.eval_mask(&[1], r, cx)?;
         let (val, isnull) = (self.eval_row_val(r), self.eval_row_is_null(r));
         let bytes = if self.x.eval_byval || isnull { 0 } else { executor::datum_size(val, 0, self.typlen())? as usize };

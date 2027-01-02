@@ -182,7 +182,7 @@ pub fn stats_kind(stats: Expr<'_>) -> u64 {
     stats.map_or(0, |s| unsafe { (*s.as_ptr().cast::<super::super::abi::StatisticExtInfo>()).kind.into() })
 }
 pub fn aggregate_infos(p0: PlanRootOpt<'_>) -> PgListRef<'_, PgNode> {
-    unsafe { PgListRef::from_raw(sys_ref(p0).map(|r| r.agginfos()).unwrap_or_default().as_ptr()) }
+    crate::plan::join::pg::list_cast(sys_ref(p0).map(|r| r.agginfos()).unwrap_or_default())
 }
 pub fn opfamily(p0: Option<PgRef<'_, sys::IndexOptInfo>>, i0: i64) -> u64 {
     let p0 = p0.as_ptr().cast::<PgNode>();

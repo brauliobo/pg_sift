@@ -564,29 +564,17 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(exprs: *const PgList, relid: u32, e
     }
 }
 
-pub unsafe extern "C" fn sift_agg_postgres_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut HostRelOptInfo,
-    out: *mut HostRelOptInfo,
-    target: *mut sys::PathTarget,
-    having: *mut PgNode,
+pub extern "C" fn sift_agg_postgres_path(
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    input_rel: Option<PgRef<'_, sys::RelOptInfo>>,
+    out: Option<PgRef<'_, sys::RelOptInfo>>,
+    target: Option<PgRef<'_, sys::PathTarget>>,
+    having: Option<PgRef<'_, sys::Node>>,
     groups: f64,
 ) -> *mut sys::Path {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(ptr::null_mut(), || {
-            (postgres_path_for(
-                PgRef::from_raw(root.cast()),
-                PgRef::from_raw(input_rel.cast()),
-                PgRef::from_raw(out.cast()),
-                PgRef::from_raw(target),
-                PgRef::from_raw(having.cast()),
-                groups,
-                false,
-            ))
-            .map(|p| p.as_ptr().cast())
-        })
-    }
+    run_pg(ptr::null_mut(), || {
+        postgres_path_for(root, input_rel, out, target, having, groups, false).map(|p| p.as_ptr().cast())
+    })
 }
 
 pub fn sift_agg_postgres_serial_path<'pg>(

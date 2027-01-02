@@ -395,7 +395,7 @@ pub(super) fn sift_ca_reads(
         // SAFETY: `arg0` is a live `PlanState`.
         unsafe {
             let mut r = CSiftLookupReads::default();
-            pg_call(|| sift_lookup_reads(arg0.as_ptr().cast(), &raw mut r))?;
+            pg_call(|| sift_lookup_reads(PgRef::from_raw(arg0.as_ptr().cast()), Some(&mut r)))?;
             *value0 = r.read as u64;
             *value1 = r.loaded as u64;
             *value2 = r.index_scans as u64;
@@ -723,7 +723,8 @@ pub(super) unsafe fn sift_ca_children(
             };
             *arg4 = bis_q.cast();
             *arg5 = if !input_p6.is_null() {
-                pg_call(|| sift_dimcache_keyed_identity(ps_p, input_p6.cast()))?.cast()
+                pg_call(|| sift_dimcache_keyed_identity(PgRef::from_raw(ps_p), PgListRef::from_raw(input_p6.cast())))?
+                    .cast()
             } else {
                 ptr::null_mut()
             };

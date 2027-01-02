@@ -369,10 +369,11 @@ pub fn cb_lookup_reads_walk(
     }
     join_host::walk_lookup_reads(ps_r, r).map(u64::from)
 }
-pub unsafe extern "C" fn sift_lookup_reads(ps: *mut c_void, r: *mut CSiftLookupReads) -> bool {
-    let (Some(ps_r), Some(r)) = (unsafe { (PgRef::from_raw(ps.cast()), r.as_mut()) }) else {
-        return false;
-    };
+pub extern "C" fn sift_lookup_reads(
+    ps: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    r: Option<&mut CSiftLookupReads>,
+) -> bool {
+    let (Some(ps_r), Some(r)) = (ps, r) else { return false };
     pg_call_ret(false, || Ok(cb_lookup_reads_walk(r, ps_r)? != 0))
 }
 pub fn explain_lookup_reads(
@@ -589,18 +590,17 @@ pub fn sift_agg_found_open<'pg>(
         Ok(PgRef::from_raw(found))
     }
 }
-pub unsafe extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAggCol {
-    let conn = unsafe { (*f).conn };
+pub extern "C" fn sift_agg_found_col(f: Option<&CSiftAggFound>) -> CSiftAggCol {
+    let conn = f.map_or(0, |f| f.conn);
     CSiftAggCol { attno: -2 - conn, typid: OID_BOOL, src: 0, ..FromZeros::new_zeroed() }
 }
-pub unsafe extern "C" fn sift_agg_found_explain(s: *const CSiftAggFoundStats, es: *mut sift_abi::PgExplainState) {
+pub extern "C" fn sift_agg_found_explain(
+    s: Option<&CSiftAggFoundStats>,
+    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
+) {
+    let Some(st) = s else { return };
     pg_call(|| {
-        let (Some(st), es, why) = (unsafe {
-            let st = s.as_ref();
-            (st, PgRef::from_raw(es), st.and_then(|st| PgRef::from_raw(st.why.cast())))
-        }) else {
-            return Ok(());
-        };
+        let why = unsafe { PgRef::from_raw(st.why.cast()) };
         if st.proofs > 0 {
             join_host::explain_count(es, c"Lookup Existence Proofs", i64::from(st.proofs) as u64)?;
             join_host::explain_count(es, c"Lookup Keys Requiring Verification", st.keys)?;
