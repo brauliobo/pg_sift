@@ -16,12 +16,16 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 pub(crate) use sift_pg_sys::pg::{HASHACTION, hash_search};
-fn hash_enter<T>(tab: *mut PgNode, key: *const PgNode) -> Result<(*mut T, bool), SiftError> {
+fn hash_enter<'pg, T, K>(tab: Option<PgRef<'pg, sys::HTAB>>, key: &K) -> Result<(PgRef<'pg, T>, bool), SiftError> {
     let mut found = false;
     let ptr = unsafe {
-        pg_try_call(|| hash_search(tab.cast(), key.cast(), HASHACTION::HASH_ENTER, &raw mut found).cast::<T>())
+        pg_try_call(|| {
+            hash_search(tab.as_ptr().cast(), ptr::from_ref(key).cast(), HASHACTION::HASH_ENTER, &raw mut found)
+                .cast::<T>()
+        })
     }?;
-    Ok((ptr, found))
+    // SAFETY: `HASH_ENTER` returns a live entry or raises out-of-memory.
+    Ok((unsafe { sift_pg_base::pg::planner::live(ptr)? }, found))
 }
 #[cfg(feature = "host-pg")]
 pub mod params_and_results;
@@ -79,12 +83,14 @@ pub fn att_align_nom(len: usize, align: u8) -> usize {
     };
     (len + a - 1) & !(a - 1)
 }
-pub fn cstr_to_text(p: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    if p.is_none() {
-        return Ok(core::ptr::null_mut());
-    }
-    let len = unsafe { CStr::from_ptr(p.as_ptr().cast()) }.to_bytes().len() as u64;
-    unsafe { pg_try_call(|| (cstring_to_text_with_len(p.as_ptr().cast(), (len) as i32)).cast::<PgNode>()) }
+pub(crate) fn cstr_to_text<'pg>(p: Option<&CStr>) -> Result<NodeOpt<'pg>, SiftError> {
+    let Some(s) = p else {
+        return Ok(None);
+    };
+    let len = s.to_bytes().len() as i32;
+    let raw = unsafe { pg_try_call(|| cstring_to_text_with_len(s.as_ptr(), len).cast::<PgNode>()) }?;
+    // SAFETY: `cstring_to_text_with_len` allocates a live `text` datum in the current context.
+    Ok(unsafe { PgRef::from_raw(raw) })
 }
 fn copy_cte_name(owner: NodeOpt<'_>, name: &CStr) -> CteName {
     let mut k = CteName { owner: owner.as_ptr().cast(), name: [0; 64] };
@@ -145,15 +151,15 @@ pub(crate) fn missing_column<'pg>(rid: u32, attno: i16) -> Result<Option<PgRef<'
     pg::duplicate(msg.as_ptr().cast()).map(|p| unsafe { PgRef::from_raw(p.cast()) })
 }
 pub(crate) fn rel_scannable_memo(memo: NodeOpt<'_>, relid: u32) -> Result<bool, SiftError> {
-    let rels = unsafe { (*memo.as_ptr().cast::<CScanMemo>()).rels };
-    let (entry, found) = hash_enter::<RelRead>(rels, (&raw const relid).cast())?;
+    let rels = unsafe { PgRef::from_raw((*memo.as_ptr().cast::<CScanMemo>()).rels.cast()) };
+    let (entry, found) = hash_enter::<RelRead, _>(rels, &relid)?;
     if found {
         // SAFETY: a found entry of the memo was filled when it was entered.
-        return Ok(unsafe { (*entry).scannable });
+        return Ok(unsafe { (*entry.as_ptr()).scannable });
     }
     let scannable = keys_src::rel_scannable_impl(relid)?;
     // SAFETY: `entry` is the writable slot entered for `relid`.
-    unsafe { (*entry).scannable = scannable };
+    unsafe { (*entry.as_ptr()).scannable = scannable };
     Ok(scannable)
 }
 pub(crate) fn register_cte_name(
@@ -216,14 +222,14 @@ pub(crate) fn add_cte_copies(body_read: NodeOpt<'_>, target: NodeOpt<'_>, copies
         .cast::<PgNode>();
         body.body_copy_index = index.cast();
     }
-    let (entry, found) = hash_enter::<CteCopies>(index, (&raw const target).cast())?;
+    let (entry, found) = hash_enter::<CteCopies, _>(unsafe { PgRef::from_raw(index.cast()) }, &target)?;
     if !found {
         // SAFETY: `entry` is the writable slot entered for `target`.
-        unsafe { (*entry).copies = 0 };
-        body.body_copies = pg::append(body.body_copies, entry.cast())?;
+        unsafe { (*entry.as_ptr()).copies = 0 };
+        body.body_copies = pg::append(body.body_copies, entry.as_ptr().cast())?;
     }
     // SAFETY: `entry` is a live entry of the copy index.
-    unsafe { (*entry).copies = ((*entry).copies + copies as c_int).min(9) };
+    unsafe { (*entry.as_ptr()).copies = ((*entry.as_ptr()).copies + copies as c_int).min(9) };
     Ok(())
 }
 /// The value type of `expr` derived as a column of `plan`, or `None` when it has none.

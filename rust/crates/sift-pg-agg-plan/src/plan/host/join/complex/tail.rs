@@ -215,6 +215,9 @@ pub fn vec_datum_res(a: *const PgNode, b: u64, value0: u64, value1: u64) -> Resu
         Ok((datum, u64::from(null)))
     }
 }
+fn store_conn(ops: NodeOpt<'_>) -> Option<&'_ PgNode> {
+    invoke::live!(ops.as_ptr().cast::<CSiftStoreOps>()).and_then(|o| invoke::live!(o.conn.cast::<PgNode>()))
+}
 /// The connection of the parent key and the OID of the parent's index.
 pub fn dimension_cache_open(
     ops: NodeOpt<'_>,
@@ -225,10 +228,8 @@ pub fn dimension_cache_open(
     key_col: u64,
 ) -> Result<(i32, u64), SiftError> {
     let mut parent_index = 0u32;
-    let connect =
-        invoke::live!(ops.as_ptr().cast::<CSiftStoreOps>()).map_or(ptr::null_mut(), |o| o.conn.cast_mut().cast());
     let conn = crate::plan::host::pg::connection(
-        connect,
+        store_conn(ops).map_or(ptr::null_mut(), |c| ptr::from_ref(c).cast_mut()),
         heap.as_ptr().cast::<PgNode>(),
         index.as_ptr().cast::<PgNode>(),
         fact_att as i16,
@@ -246,10 +247,8 @@ pub fn dimension_cache_find(
     stamp: &mut CSiftConnStamp,
 ) -> Result<(*const c_char, bool), SiftError> {
     let mut clean = false;
-    let proof =
-        invoke::live!(ops.as_ptr().cast::<CSiftStoreOps>()).map_or(ptr::null_mut(), |o| o.conn.cast_mut().cast());
     let why = crate::plan::host::pg::connection_proof(
-        proof,
+        store_conn(ops).map_or(ptr::null_mut(), |c| ptr::from_ref(c).cast_mut()),
         index.as_ptr(),
         conn as i32,
         ptr::from_mut(stamp).cast(),

@@ -15,14 +15,8 @@ use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftWinFrameSpec {
-    range: bool,
-    rows_frame: bool,
-    frame_start: i32,
-    frame_end: i32,
-}
+pub use sift_agg_exec::win_datebin_wire_types::CSiftNumAvg as SiftNumAvg;
+pub use sift_agg_exec::win_topn_abi_types::CSiftWinFrameSpec as SiftWinFrameSpec;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftScopeMembers {
@@ -60,14 +54,6 @@ pub struct SiftAggJsonValue {
     tlen: u32,
     pub(in crate::plan) value: u64,
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftNumAvg {
-    ok: bool,
-    neg: bool,
-    mag: [u64; 2],
-    scale: i32,
-}
 #[inline]
 pub fn text_in_fn(ty: u32) -> crate::plan::host::pg::InputFunction {
     match ty {
@@ -79,25 +65,28 @@ pub fn text_in_fn(ty: u32) -> crate::plan::host::pg::InputFunction {
         _ => boolin,
     }
 }
-fn jb_exc_text(payload: &[u8]) -> Result<*mut PgNode, SiftError> {
+fn jb_exc_text<'pg>(payload: &[u8]) -> Result<Option<PgRef<'pg, core::ffi::c_char>>, SiftError> {
     let scalar = pg::json_scalar(payload, true)?;
-    if !scalar.scalar {
-        return Ok(scalar.data);
-    }
-    match scalar.kind {
-        1 => Ok((caught!(pnstrdup, (scalar.data).cast(), scalar.length as usize)?).cast::<PgNode>()),
-        2 => Ok(u2p(pg::direct_function(numeric_out, scalar.data as usize as u64)?)),
-        3 => {
-            let s = if scalar.boolean { c"true".as_ptr() } else { c"false".as_ptr() };
-            Ok(caught!(
-                sift_pg_base::pg::externs::MemoryContextStrdup,
-                sift_pg_base::pg::externs::CurrentMemoryContext,
-                s.cast_mut(),
-            )?
-            .cast::<PgNode>())
+    let raw = if !scalar.scalar {
+        scalar.data
+    } else {
+        match scalar.kind {
+            1 => (caught!(pnstrdup, (scalar.data).cast(), scalar.length as usize)?).cast::<PgNode>(),
+            2 => u2p(pg::direct_function(numeric_out, scalar.data as usize as u64)?),
+            3 => {
+                let s = if scalar.boolean { c"true".as_ptr() } else { c"false".as_ptr() };
+                caught!(
+                    sift_pg_base::pg::externs::MemoryContextStrdup,
+                    sift_pg_base::pg::externs::CurrentMemoryContext,
+                    s.cast_mut(),
+                )?
+                .cast::<PgNode>()
+            }
+            _ => ptr::null_mut(),
         }
-        _ => Ok(ptr::null_mut()),
-    }
+    };
+    // SAFETY: PostgreSQL allocates a NUL-terminated string in the current context, or returns null.
+    Ok(unsafe { PgRef::from_raw(raw.cast()) })
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -188,7 +177,7 @@ pub fn extract_json(payload: &[u8], ty: u32, jc: bool) -> Result<(u32, SiftAggJs
         };
         (sp, bad)
     } else {
-        (jb_exc_text(payload)?, false)
+        (jb_exc_text(payload)?.as_ptr().cast(), false)
     };
     let mut res = if rz {
         2
@@ -224,9 +213,8 @@ pub fn check_json_cast(payload: &[u8], ty: u32, json_cast: bool) -> Result<(), S
         };
         pg::direct_function(f, jb as usize as u64)?;
     } else {
-        let s = jb_exc_text(payload)?;
-        if !s.is_null() {
-            pg::direct_function(text_in_fn(ty), s as usize as u64)?;
+        if let Some(s) = jb_exc_text(payload)? {
+            pg::direct_function(text_in_fn(ty), s.as_ptr() as usize as u64)?;
         }
     }
     Ok(())
@@ -349,8 +337,13 @@ pub fn set_arm_gate(
     Ok(())
 }
 pub fn set_frame(frame: NodeOpt<'_>, range: i64, start: i64, end: i64, rows: u64) -> Result<(), SiftError> {
-    let wf =
-        SiftWinFrameSpec { range: range != 0, rows_frame: rows != 0, frame_start: start as i32, frame_end: end as i32 };
+    let wf = SiftWinFrameSpec {
+        range: range != 0,
+        rows_frame: rows != 0,
+        _pad: [0; 2],
+        frame_start: start as i32,
+        frame_end: end as i32,
+    };
     unsafe { *frame.as_ptr().cast::<SiftWinFrameSpec>() = wf };
     Ok(())
 }

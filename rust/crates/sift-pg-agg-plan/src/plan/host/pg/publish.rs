@@ -4,8 +4,8 @@ use crate::plan::fields::set_fields;
 pg_action!(@emit pub(self), add_path, sift_ap_add_path, (rel:Ptr, path:Ptr));
 pg_action!(@emit pub(self), add_partial_path, sift_ap_add_partial_path, (rel:Ptr, path:Ptr));
 
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_sys::pg::{Node, Path, RelOptInfo};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_sys::pg::{Node, Path, PlannerInfo, RangeTblEntry, RelOptInfo};
 
 pub(crate) struct RelationPaths<'p> {
     rel: PgRef<'p, RelOptInfo>,
@@ -117,18 +117,18 @@ impl<'a> PathCandidate<'a> {
     }
 }
 
-pub unsafe extern "C" fn sift_agg_sip_rel_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+pub extern "C" fn sift_agg_sip_rel_paths(
+    root: Option<PgRef<'_, PlannerInfo>>,
+    rel: Option<PgRef<'_, RelOptInfo>>,
     _rti: u32,
-    rte: *mut sift_abi::PgNode,
+    rte: Option<PgRef<'_, RangeTblEntry>>,
 ) {
     crate::ile_pg_entry!((), {
         // SAFETY: PostgreSQL owns these inputs throughout the relation hook.
         unsafe {
-            sift_pg_base::pg::planning::planning(root.cast(), |query| {
-                let mut lists = RelationPaths::new(query.required(rel.cast())?);
-                crate::ile::sip_plan::sip_rel_paths_impl(query.root(), &mut lists, query.required(rte.cast())?)
+            sift_pg_base::pg::planning::planning(root.as_ptr(), |query| {
+                let mut lists = RelationPaths::new(query.required(rel.as_ptr())?);
+                crate::ile::sip_plan::sip_rel_paths_impl(query.root(), &mut lists, query.required(rte.as_ptr())?)
             })
         }
     })

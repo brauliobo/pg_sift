@@ -165,22 +165,30 @@ pub fn query_flags(a: u64) -> Result<[u64; 4], SiftError> {
         jt,
     ])
 }
-fn query_fields<T>(a: u64, fields: [fn(Option<PgRef<'_, sys::Query>>) -> *mut T; 4]) -> [u64; 4] {
+fn query_nodes(a: u64, pick: impl FnOnce(PgRef<'_, sys::Query>) -> [NodeOpt<'_>; 4]) -> [u64; 4] {
     let p = u2p(a);
-    let query = planner_node(&p);
-    fields.map(|field| crate::plan::join::pg::u64_p(field(query)))
+    let Some(q) = planner_node::<sys::Query>(&p) else { return [0; 4] };
+    pick(q).map(|n| n.as_ptr() as u64)
 }
 pub fn query_clauses(a: u64) -> Result<[u64; 4], SiftError> {
-    Ok(query_fields(
-        a,
-        [read::query_sort_clause, read::query_group_clause, read::query_distinct_clause, read::query_grouping_sets],
-    ))
+    Ok(query_nodes(a, |q| {
+        [
+            q.sort_clause().node_opt(),
+            q.group_clause().node_opt(),
+            q.distinct_clause().node_opt(),
+            q.grouping_sets().node_opt(),
+        ]
+    }))
 }
 pub fn query_limits(a: u64) -> Result<[u64; 4], SiftError> {
-    Ok(query_fields(
-        a,
-        [read::query_having_qual, read::query_limit_count, read::query_limit_offset, read::query_set_operations],
-    ))
+    Ok(query_nodes(a, |q| {
+        [
+            q.having_qual().node_opt(),
+            q.limit_count().node_opt(),
+            q.limit_offset().node_opt(),
+            q.set_operations().node_opt(),
+        ]
+    }))
 }
 pub fn query_tree(a: Option<PgRef<'_, sys::Query>>) -> [NodeOpt<'_>; 4] {
     let tree = a.and_then(|q| q.jointree());

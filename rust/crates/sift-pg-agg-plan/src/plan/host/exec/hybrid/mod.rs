@@ -454,7 +454,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                     ptr::null_mut(),
                     snap.cast(),
                 )?;
-                fd_set_ptr(eng.cast(), FD_SIFTAGGPARENGINE_SCAN_MORSEL, s1_cb(27));
+                fd_set_ptr(eng.cast(), FD_SIFTAGGPARENGINE_SCAN_MORSEL, s1_cb(27).as_ptr());
                 fd_set(eng.cast(), FD_SIFTAGGPARENGINE_SCAN_UNMATCHED, 0);
                 run = crate::plan::host::invoke::caught!(sift_agg_par_run_new, p1.cast(), eng.cast(), ptr::null_mut())?
                     .cast();
@@ -499,8 +499,9 @@ fn hybrid_context<'pg>(name: &core::ffi::CStr) -> Result<Option<PgRef<'pg, sift_
         )
     })
 }
-pub fn s1_cb(idx: u32) -> *mut PgNode {
-    unsafe { sift_ap_s1_cb(idx) }
+pub(super) fn s1_cb<'pg>(idx: u32) -> crate::pg::NodeOpt<'pg> {
+    // SAFETY: `sift_ap_s1_cb` returns a static callback/method pointer for `idx`.
+    unsafe { PgRef::from_raw(sift_ap_s1_cb(idx)) }
 }
 pub fn typealign(al: usize, len: usize) -> usize {
     (len + al - 1) & !(al - 1)

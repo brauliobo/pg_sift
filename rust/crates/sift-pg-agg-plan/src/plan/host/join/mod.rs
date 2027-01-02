@@ -281,15 +281,6 @@ pub fn relabeltype_arg(a: Option<PgRef<'_, sys::RelabelType>>) -> Result<u64, Si
 pub fn sqlvaluefunction_op(a: Option<PgRef<'_, sys::SQLValueFunction>>) -> Result<u64, SiftError> {
     Ok(u64::from(field!(opt_abi(a), SQLValueFunction, op.0) as u64 == 2))
 }
-pub fn subplan_plan_id(a: Option<PgRef<'_, sys::SubPlan>>) -> Result<u64, SiftError> {
-    Ok(field!(opt_abi(a), SubPlan, plan_id) as u64)
-}
-pub fn coerceviaio_arg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(child!(&a.as_ptr(), CoerceViaIO, arg).as_ptr() as u64)
-}
-pub fn booleantest_arg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(child!(&a.as_ptr(), BooleanTest, arg).as_ptr() as u64)
-}
 pub fn rangetblref_rtindex(a: Option<PgRef<'_, sys::RangeTblRef>>) -> Result<u64, SiftError> {
     Ok(field!(opt_abi(a), RangeTblRef, rtindex) as u64)
 }

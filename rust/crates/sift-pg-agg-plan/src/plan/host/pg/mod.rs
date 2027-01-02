@@ -98,13 +98,15 @@ pub(crate) fn stack_ok() -> bool {
 }
 
 #[inline]
-fn resolve_mcxt(context: Ptr) -> *mut sift_abi::HostMemCtx {
-    if context.is_null() {
+fn resolve_mcxt<'pg>(context: NodeOpt<'pg>) -> sift_pg_base::pg::McxtRef<'pg> {
+    use sift_pg_base::pg::McxtOps;
+    let raw = match context {
+        Some(c) => c.as_ptr().cast(),
         // SAFETY: `CurrentMemoryContext` is always initialized on a PG backend thread.
-        unsafe { externs::CurrentMemoryContext }
-    } else {
-        context.cast()
-    }
+        None => unsafe { externs::CurrentMemoryContext },
+    };
+    // SAFETY: `raw` is a live PostgreSQL memory context.
+    unsafe { sift_pg_base::pg::McxtRef::from_raw(raw) }
 }
 
 pg_direct!(pub append(list: Ptr, item: Ptr) -> Ptr => server::lappend(list.cast(), item.cast()).cast());
@@ -211,7 +213,7 @@ pub(crate) fn duplicate_n(value: ConstPtr, bytes: u64) -> Result<Ptr, SiftError>
     }
     Ok(cp.cast())
 }
-pg_direct!(pub(crate) aligned(context: Ptr, bytes: u64, align: u64, flags: i64) -> Ptr => server::MemoryContextAllocAligned(resolve_mcxt(context), bytes as usize, align as usize, flags as c_int).cast());
+pg_direct!(pub(crate) aligned(context: Ptr, bytes: u64, align: u64, flags: i64) -> Ptr => server::MemoryContextAllocAligned(resolve_mcxt(sift_pg_base::pg::borrow::PgRef::from_raw(context)).as_ptr(), bytes as usize, align as usize, flags as c_int).cast());
 pg_direct!(pub delete_context(context: Ptr) -> Ptr => { externs::MemoryContextDelete(context.cast()); context });
 pg_direct!(pub reset_context(context: Ptr) -> Ptr => { externs::MemoryContextReset(context.cast()); context });
 pg_call!(create_context, sift_ap_create_context, (context: Ptr, label: ConstPtr), Ptr);
@@ -220,9 +222,9 @@ pg_call!(pub own, sift_ap_own, (context: Ptr, value: Ptr, dropper: ConstPtr), Pt
 pg_nothrow!(pub(crate) drop_owned(owned: Ptr) -> Ptr => { externs::sift_rs_owned_drop(owned.cast()); owned });
 pg_direct!(pub(crate) fuse_union(arm: Ptr) -> () => sift_ap_fuse_union(arm));
 pg_call!(on_reset, sift_ap_on_reset, (context: Ptr, callback: Ptr, arg: Ptr), Ptr);
-pg_direct!(pub(crate) huge_zero(context: NodeOpt<'_>, bytes: u64) -> Ptr => externs::MemoryContextAllocExtended(resolve_mcxt(context.as_ptr()), bytes as usize, MCXT_ALLOC_HUGE | 0x04).cast());
-pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryContextMemAllocated(resolve_mcxt(context), recurse != 0) as u64);
-pg_direct!(pub small_context(context: Ptr, label: ConstPtr) -> Ptr => sift_pg_sys::pg::AllocSetContextCreateInternal(resolve_mcxt(context).cast(), label.cast(), 0, 1024, 8 * 1024).cast());
+pg_direct!(pub(crate) huge_zero(context: NodeOpt<'_>, bytes: u64) -> Ptr => externs::MemoryContextAllocExtended(resolve_mcxt(context).as_ptr(), bytes as usize, MCXT_ALLOC_HUGE | 0x04).cast());
+pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryContextMemAllocated(resolve_mcxt(sift_pg_base::pg::borrow::PgRef::from_raw(context)).as_ptr(), recurse != 0) as u64);
+pg_direct!(pub small_context(context: Ptr, label: ConstPtr) -> Ptr => sift_pg_sys::pg::AllocSetContextCreateInternal(resolve_mcxt(sift_pg_base::pg::borrow::PgRef::from_raw(context)).as_ptr().cast(), label.cast(), 0, 1024, 8 * 1024).cast());
 pub(crate) fn chunk_context(p: Ptr) -> Ptr {
     // SAFETY: p is a live PostgreSQL memory chunk.
     unsafe { sift_pg_sys::pg::GetMemoryChunkContext(p.cast()).cast() }

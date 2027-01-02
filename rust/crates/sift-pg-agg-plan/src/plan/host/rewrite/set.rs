@@ -7,9 +7,6 @@ use crate::plan::host::fields::*;
 use crate::plan::host::rewrite::throwing as ops;
 use crate::plan::join::pg::u64_p;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt};
-fn fields<const N: usize>(node: *mut sift_abi::PgNode, values: [(u16, u64); N]) {
-    fd_set_batch(node, values);
-}
 pub(crate) fn query_quals(node: PgRef<'_, sys::Query>, value: u64) {
     if let Some(tree) = node.jointree() {
         write_fields!(tree, quals = node_ptr(value).cast());
@@ -30,7 +27,7 @@ type Entry<'a> = PgRef<'a, RangeTblEntry>;
 type Nodes<'a> = PgListRef<'a, Node>;
 
 pub(crate) fn group_exprs(entry: Entry<'_>, expressions: u64) {
-    field(entry.as_ptr().cast(), FD_RANGETBLENTRY_GROUPEXPRS, expressions)
+    fd_set(entry.as_ptr().cast(), FD_RANGETBLENTRY_GROUPEXPRS, expressions)
 }
 pub(crate) fn rte_kind(entry: Entry<'_>, kind: RTEKind) {
     write_fields!(entry, rtekind = kind);
@@ -55,7 +52,7 @@ pub(crate) fn join_alias_vars(entry: Entry<'_>, vars: Nodes<'_>, right: Option<P
     }
 }
 pub(crate) fn sublink_type(node: u64, value: u64) {
-    field(
+    fd_set(
         node_ptr(node),
         FD_SUBLINK_SUBLINKTYPE,
         match value {
@@ -150,10 +147,10 @@ pub(crate) fn add_relation(root: PgRef<'_, sys::PlannerInfo>, oid: u32) -> Resul
 }
 
 pub(crate) fn has_group_rte(node: PgRef<'_, sys::Query>, value: u64) {
-    field(node.as_ptr().cast(), FD_QUERY_HASGROUPRTE, u64::from(value != 0))
+    fd_set(node.as_ptr().cast(), FD_QUERY_HASGROUPRTE, u64::from(value != 0))
 }
 pub(crate) fn behavior_expr(node: PgRef<'_, sys::JsonBehavior>, value: u64) {
-    field(node.as_ptr().cast(), FD_JSONBEHAVIOR_EXPR, value)
+    fd_set(node.as_ptr().cast(), FD_JSONBEHAVIOR_EXPR, value)
 }
 macro_rules! set_fields {
     ($value:ident: $kind:ty; $($name:ident: $ty:ident => $member:ident = $expr:expr;)*) => { $(
@@ -205,25 +202,22 @@ set_fields!(value: *mut sift_abi::PgNode;
     operator_name: SubLink => operName = value.cast();
 );
 pub(crate) fn having(node: u64, value: u64) {
-    field(node_ptr(node), FD_QUERY_HAVINGQUAL, value)
+    fd_set(node_ptr(node), FD_QUERY_HAVINGQUAL, value)
 }
 pub(crate) fn sublink_location(node: u64, value: u64) {
-    field(node_ptr(node), FD_SUBLINK_LOCATION, value)
+    fd_set(node_ptr(node), FD_SUBLINK_LOCATION, value)
 }
 pub(crate) fn var_source(node: u64, value: u64, extra: u64) {
-    fields(node_ptr(node), [(FD_VAR_VARNO, value), (FD_VAR_VARATTNO, extra)])
+    fd_set_batch(node_ptr(node), [(FD_VAR_VARNO, value), (FD_VAR_VARATTNO, extra)])
 }
 pub(crate) fn var_syntax(node: u64, value: u64, extra: u64) {
-    fields(node_ptr(node), [(FD_VAR_VARNOSYN, value), (FD_VAR_VARATTNOSYN, extra)])
+    fd_set_batch(node_ptr(node), [(FD_VAR_VARNOSYN, value), (FD_VAR_VARATTNOSYN, extra)])
 }
 pub(crate) fn target_position(node: u64, value: u64, extra: u64) {
-    fields(node_ptr(node), [(FD_TARGETENTRY_RESNO, value), (FD_TARGETENTRY_RESSORTGROUPREF, extra)])
+    fd_set_batch(node_ptr(node), [(FD_TARGETENTRY_RESNO, value), (FD_TARGETENTRY_RESSORTGROUPREF, extra)])
 }
 pub(crate) fn operator_function(node: u64, value: u64) {
-    field(node_ptr(node), FD_OPEXPR_OPFUNCID, value)
-}
-fn field(node: *mut sift_abi::PgNode, id: u16, value: u64) {
-    fd_set(node, id, value);
+    fd_set(node_ptr(node), FD_OPEXPR_OPFUNCID, value)
 }
 pub(crate) fn cte_list(node: PgRef<'_, sys::Query>, value: Nodes<'_>) {
     write_fields!(node, cteList = value.as_ptr())
@@ -298,7 +292,7 @@ pub(crate) fn var_type(node: PgRef<'_, sys::Var>, value: u64, extra: u64) {
     write_fields!(node, vartype = value as _, vartypmod = extra as _, varcollid = (extra >> 32) as _)
 }
 pub(crate) fn from_items(node: NodeOpt<'_>, value: NodeOpt<'_>) {
-    field(node.as_ptr(), FD_FROMEXPR_FROMLIST, u64_p(value.as_ptr()))
+    fd_set(node.as_ptr(), FD_FROMEXPR_FROMLIST, u64_p(value.as_ptr()))
 }
 pub(crate) fn join_args(node: PgRef<'_, sys::JoinExpr>, value: u64, extra: u64) {
     write_fields!(node, larg = node_ptr(value).cast(), rarg = node_ptr(extra).cast())
@@ -353,10 +347,10 @@ pub(crate) fn coalesce_type(node: PgRef<'_, sys::CoalesceExpr>, value: u64, extr
     write_fields!(node, coalescetype = value as _, coalescecollid = extra as _, location = -1)
 }
 pub(crate) fn index_expressions(node: NodeOpt<'_>, value: u64, extra: u64) {
-    fields(node.as_ptr(), [(FD_INDEXOPTINFO_INDPRED, value), (FD_INDEXOPTINFO_INDEXPRS, extra)])
+    fd_set_batch(node.as_ptr(), [(FD_INDEXOPTINFO_INDPRED, value), (FD_INDEXOPTINFO_INDEXPRS, extra)])
 }
 pub(crate) fn index_keys(node: NodeOpt<'_>, value: NodeOpt<'_>) {
-    field(node.as_ptr(), FD_INDEXOPTINFO_INDEXKEYS, u64_p(value.as_ptr()))
+    fd_set(node.as_ptr(), FD_INDEXOPTINFO_INDEXKEYS, u64_p(value.as_ptr()))
 }
 pub(crate) fn path_cost(node: PgRef<'_, sys::Path>, value: u64, extra: u64) {
     write_fields!(node, startup_cost = f64::from_bits(value), total_cost = f64::from_bits(extra))
@@ -381,7 +375,7 @@ impl<'p> ScanPlan<'p> {
         use sift_pg_base::pg::McxtOps;
         let node = plan.memory().switch(|| crate::plan::host::pg::make_or_copy(22, core::ptr::null_mut()))?;
         let scan = unsafe { plan.required(node.cast())? };
-        fields(
+        fd_set_batch(
             node,
             [(FD_SCAN_SCANRELID, 0), (FD_CUSTOMSCAN_FLAGS, flags), (FD_PLAN_PARALLEL_SAFE, u64::from(parallel_safe))],
         );

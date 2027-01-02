@@ -13,6 +13,7 @@ use sift_abi::agg::{SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_NUM128, SVEC_STRVIEW
 use sift_host::SiftError;
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::{AclResult, GetUserId, NullableDatum, get_func_name, resolve_aggregate_transtype};
 #[repr(C)]
@@ -133,20 +134,20 @@ fn fc_set_arg(fc: FunctionCallInfo, idx: usize, val: u64, isnull: bool) {
 }
 fn gen_init_fn(
     fnid: u64,
-    expr: *mut PgNode,
+    expr: crate::pg::NodeOpt<'_>,
     fi: &mut FmgrInfo,
     nargs: i64,
     coll: u64,
-    as_p: *mut PgNode,
+    as_p: crate::pg::NodeOpt<'_>,
 ) -> Result<FunctionCallInfo, SiftError> {
     let mut ra = crate::plan::host::operations::ApStarBuild {
         action: 7,
         final_fn: fnid,
         combine_fn: coll,
         kind: nargs,
-        aggregate: expr.cast(),
+        aggregate: expr.as_ptr().cast(),
         context: ptr::from_mut(fi).cast(),
-        input: as_p.cast(),
+        input: as_p.as_ptr().cast(),
         ..Default::default()
     };
     operations::pg_star_build(&mut ra)?;
@@ -266,7 +267,8 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 &raw mut e,
                 ptr::null_mut(),
             )?;
-            let tfc = gen_init_fn(tfn_id, e, &mut f.transfn, 1 + ntrans, icoll, gas)?;
+            let gas_ref = unsafe { PgRef::from_raw(gas) };
+            let tfc = gen_init_fn(tfn_id, unsafe { PgRef::from_raw(e) }, &mut f.transfn, 1 + ntrans, icoll, gas_ref)?;
             f.tfc = tfc;
             f.strict = f.transfn.fn_strict;
             f.initnull = init_null;
@@ -283,21 +285,21 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     (ffn) as u32,
                     &raw mut e,
                 )?;
-                let ffc = gen_init_fn(ffn, e, &mut f.finalfn, nfinal, icoll, gas)?;
+                let ffc = gen_init_fn(ffn, unsafe { PgRef::from_raw(e) }, &mut f.finalfn, nfinal, icoll, gas_ref)?;
                 f.has_final = true;
                 f.nfinal = nfinal as i32;
                 f.ffc = ffc;
             }
             if cfn != 0 {
-                let cfc = gen_init_fn(cfn, ptr::null_mut(), &mut f.combinefn, 2, icoll, gas)?;
+                let cfc = gen_init_fn(cfn, None, &mut f.combinefn, 2, icoll, gas_ref)?;
                 f.has_combine = true;
                 f.cfc = cfc;
             }
             if sfn != 0 {
                 invoke::caught!(build_aggregate_serialfn_expr, (sfn) as u32, &raw mut e)?;
-                let sfc = gen_init_fn(sfn, e, &mut f.serialfn, 1, 0, gas)?;
+                let sfc = gen_init_fn(sfn, unsafe { PgRef::from_raw(e) }, &mut f.serialfn, 1, 0, gas_ref)?;
                 invoke::caught!(build_aggregate_deserialfn_expr, (dfn) as u32, &raw mut e)?;
-                let dfc = gen_init_fn(dfn, e, &mut f.deserialfn, 2, 0, gas)?;
+                let dfc = gen_init_fn(dfn, unsafe { PgRef::from_raw(e) }, &mut f.deserialfn, 2, 0, gas_ref)?;
                 f.sfc = sfc;
                 f.dfc = dfc;
             }

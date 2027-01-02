@@ -377,10 +377,6 @@ pub fn hash_join_keys(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
 pub fn materialpath_subpath(a: Option<PgRef<'_, sys::MaterialPath>>) -> Result<NodeOpt<'_>, SiftError> {
     Ok(a.and_then(|v| Child::node_opt(v.subpath())))
 }
-pub fn limitpath_limitoffset_fields(a: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
-    let path = crate::plan::fields::required::<sys::LimitPath>(a)?;
-    Ok((path.limit_offset().as_ptr() as u64, path.limit_count().as_ptr() as u64, path.subpath().as_ptr() as u64))
-}
 const APPEND_STATE_FIELDS: [u16; 4] =
     [FD_APPENDSTATE_AS_NPLANS, FD_APPENDSTATE_AS_SYNCDONE, FD_APPENDSTATE_AS_PSTATE, FD_APPENDSTATE_APPENDPLANS];
 pub fn element_plan(plan: &CAggPlan) -> ElementPlan {

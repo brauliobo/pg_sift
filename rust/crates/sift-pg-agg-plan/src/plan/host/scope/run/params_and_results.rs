@@ -164,7 +164,8 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 let nn = u64::from(int_val(planner_list(&q.cast()), 4) as u32);
                 (33u64, ((leaf as u64) << 36) | ((st & 0xF) << 32) | nn)
             } else if kind == 1 {
-                (30u64, (cstr_to_text(unsafe { PgRef::from_raw(key.cast()) })?) as usize as u64)
+                let text = cstr_to_text(Some(unsafe { core::ffi::CStr::from_ptr(key.cast()) }))?;
+                (30u64, text.as_ptr() as usize as u64)
             } else {
                 let mask = int_val(planner_list(&q.cast()), 3) as u32 as u64;
                 (32u64, ((leaf as u64) << 16) | mask)

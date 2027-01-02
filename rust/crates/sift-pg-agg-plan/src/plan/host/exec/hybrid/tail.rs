@@ -595,8 +595,8 @@ fn handle_state_flags_low(a: &mut crate::plan::host::operations::ApStarExec) -> 
             store.hot_chains = a.size == 0;
             store.exact_quals = a.limit != 0;
             store.arg = p0.cast();
-            fd_set_ptr(st.cast(), FD_SIFTHYBRIDSTORE_SCAN_QUALS, s1_cb(24));
-            fd_set_ptr(st.cast(), FD_SIFTHYBRIDSTORE_SCAN_BRIDGE, s1_cb(25));
+            fd_set_ptr(st.cast(), FD_SIFTHYBRIDSTORE_SCAN_QUALS, s1_cb(24).as_ptr());
+            fd_set_ptr(st.cast(), FD_SIFTHYBRIDSTORE_SCAN_BRIDGE, s1_cb(25).as_ptr());
         }
     }
     Ok(true)

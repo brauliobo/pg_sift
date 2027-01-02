@@ -15,14 +15,7 @@ use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 
 pub(crate) fn type_class(node: u64) -> Result<u64, SiftError> {
-    Ok(match node as u32 {
-        21 | 23 | 1082 => 1,
-        20 | 1114 | 1184 | 1700 => 2,
-        700 | 701 => 3,
-        16 => 4,
-        25 | 1043 => 5,
-        _ => 0,
-    })
+    Ok(crate::plan::host::inlines::sift_agg_class(node))
 }
 
 pub(crate) fn query_expr_raises(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
