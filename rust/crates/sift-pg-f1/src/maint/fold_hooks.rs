@@ -367,12 +367,10 @@ pub extern "C" fn sift_col_dv_settled(
     let slots_ptr = slots.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast();
     let (index, segments, rec) = decode_dv(st, unsafe { opt_slice(slots_ptr, n as usize) });
     aborted(rec.xid)
-        || !unsafe {
-            sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), false, |live| {
-                *live = segments.any_live(rec)?;
-                Ok(())
-            })
-        }
+        || !crate::common::rel_result_out(Some(index), false, |live| {
+            *live = segments.any_live(rec)?;
+            Ok(())
+        })
 }
 pub extern "C" fn sift_col_dv_record_keys(
     st: &mut DvSettleC<'_>,

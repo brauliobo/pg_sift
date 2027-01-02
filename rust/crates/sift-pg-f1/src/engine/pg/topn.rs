@@ -209,11 +209,9 @@ unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
     }
 }
 unsafe extern "C" fn topn_unused_tramp(_src: *mut c_void, _t: *mut c_void, _tok: *const c_void) {
-    unsafe {
-        pg_global::result(|| {
-            Err(SiftError::invariant("the Top-N source of a Format 1 index has one unit, which is read"))
-        });
-    }
+    crate::common::global_result(|| {
+        Err(SiftError::invariant("the Top-N source of a Format 1 index has one unit, which is read"))
+    });
 }
 unsafe extern "C" fn topn_fetches_tramp(src: *mut c_void) -> u64 {
     unsafe { (&*src.cast::<TopNSrc<'_>>()).fetched }

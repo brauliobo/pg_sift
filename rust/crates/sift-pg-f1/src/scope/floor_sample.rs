@@ -134,41 +134,39 @@ pub(crate) fn with_switched_mcxt<T>(
     }
 }
 pub fn sift_rs_scope_floor_after_build(index: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        with_switched_mcxt(c"sift_col scope floor", |cx| {
-            let dir = crate::store::ops::Directory::read(index)?;
-            let mut fs = SiftScopeStampsC::default();
-            fs.n = sift_r3_scope_carry_info(index, &mut fs.nj)?;
-            let segs = dir.columns();
-            if !has_entities(segs) {
-                let f = sift_rs_scope_fill_begin(Some(index), cx, 0)?
-                    .ok_or_else(|| SiftError::invariant("missing scope state"))?;
-                sift_scope_fill_stamps(ScopeFillState::borrow(f), &mut fs);
-                sift_rs_scope_fill_end(Some(f));
+    with_switched_mcxt(c"sift_col scope floor", |cx| {
+        let dir = crate::store::ops::Directory::read(index)?;
+        let mut fs = SiftScopeStampsC::default();
+        fs.n = sift_r3_scope_carry_info(index, &mut fs.nj)?;
+        let segs = dir.columns();
+        if !has_entities(segs) {
+            let f = sift_rs_scope_fill_begin(Some(index), cx, 0)?
+                .ok_or_else(|| SiftError::invariant("missing scope state"))?;
+            sift_scope_fill_stamps(ScopeFillState::borrow(f), &mut fs);
+            sift_rs_scope_fill_end(Some(f));
+        }
+        let mut first = true;
+        for e in segs {
+            if e.kind != SIFT_SEG_IMMUTABLE {
+                continue;
             }
-            let mut first = true;
-            for e in segs {
-                if e.kind != SIFT_SEG_IMMUTABLE {
-                    continue;
+            let seg = cseg_open_impl(index, e, cx)?;
+            let sr = &*seg;
+            for s in 0..(fs.n as usize) {
+                for j in 0..(fs.nj[s] as usize) {
+                    let st = if (s as c_int) < sr.nscope && sr.scope_journals[s] == fs.nj[s] {
+                        sr.scope[s][j]
+                    } else {
+                        SiftConnStampC::default()
+                    };
+                    fs.stamp[s][j] = if first { st } else { sift_scope_stamp_older(fs.stamp[s][j], st) };
                 }
-                let seg = cseg_open_impl(index, e, cx)?;
-                let sr = &*seg;
-                for s in 0..(fs.n as usize) {
-                    for j in 0..(fs.nj[s] as usize) {
-                        let st = if (s as c_int) < sr.nscope && sr.scope_journals[s] == fs.nj[s] {
-                            sr.scope[s][j]
-                        } else {
-                            SiftConnStampC::default()
-                        };
-                        fs.stamp[s][j] = if first { st } else { sift_scope_stamp_older(fs.stamp[s][j], st) };
-                    }
-                }
-                first = false;
-                cseg_close_impl(seg)?;
             }
-            sift_r3_scope_dir_update_put(index, &fs)
-        })
-    }
+            first = false;
+            cseg_close_impl(seg)?;
+        }
+        sift_r3_scope_dir_update_put(index, &fs)
+    })
 }
 pub fn sift_rs_scope_precheck(heap: Option<&HostRel>, index: Option<&HostRel>) -> Result<(), SiftError> {
     unsafe {

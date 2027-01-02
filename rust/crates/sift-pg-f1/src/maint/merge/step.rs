@@ -22,7 +22,7 @@ use sift_pg_sys::pg::GetCurrentTimestamp;
 fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_int, SiftError> {
     loop {
         let step = merge::allocate_context(c"sift col maint step")?;
-        let _step_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(step.mcxt().as_ptr()) };
+        let _step_guard = crate::common::switch_mcxt(step.mcxt());
         let (again, res) = {
             sift_rs_col_adopt_partitions(index)?;
             let env = read_env(index)?;

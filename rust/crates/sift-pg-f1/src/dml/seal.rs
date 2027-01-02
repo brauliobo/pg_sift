@@ -81,7 +81,7 @@ impl RowShredder {
         each: impl FnOnce(&mut super::datum_io::ShreddedRow<'_>) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
         // SAFETY: the context lives as long as its parent, which outlives this value.
-        let _cx = unsafe { PgMcxtGuard::switch(self.cx.mcxt().as_ptr()) };
+        let _cx = crate::common::switch_mcxt(self.cx.mcxt());
         let stored = match source {
             RowSource::Stored { pages, rec, generation, key } => Some(rec_tuple(pages, &rec, generation, key)?),
             _ => None,
@@ -182,7 +182,7 @@ impl<'a> Sealer<'a> {
         spec: SealSpec,
     ) -> Result<Self, SiftError> {
         // SAFETY: the sealer keeps the context alive until all its fields are dropped.
-        let _cx = unsafe { PgMcxtGuard::switch(cx.mcxt().as_ptr()) };
+        let _cx = crate::common::switch_mcxt(cx.mcxt());
         let view = layout.get().view();
         let rows = RowShredder::new(layout.get())?;
         let policy = layout_policy_rs(rel, &view)?;
@@ -200,7 +200,7 @@ impl<'a> Sealer<'a> {
     /// Makes the memory of the writer current until the guard goes.
     pub(crate) fn enter(&self) -> impl Drop + '_ {
         // SAFETY: the context goes with this value or its parent, after every guard of a caller.
-        unsafe { PgMcxtGuard::switch(self.cx.mcxt().as_ptr()) }
+        crate::common::switch_mcxt(self.cx.mcxt())
     }
     pub(crate) const fn is_open(&self) -> bool {
         self.open.is_some()
@@ -238,7 +238,7 @@ impl<'a> Sealer<'a> {
             return Ok(());
         }
         // SAFETY: only the writer changes during the switch, the context remains owned by self.
-        let _cx = unsafe { PgMcxtGuard::switch(self.cx.mcxt().as_ptr()) };
+        let _cx = crate::common::switch_mcxt(self.cx.mcxt());
         if self.open.is_none() {
             self.open = Some(self.open_segment(rel)?);
         }

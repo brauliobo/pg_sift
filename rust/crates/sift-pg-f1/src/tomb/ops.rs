@@ -35,7 +35,7 @@ pub(crate) mod prelude {
     pub(crate) use sift_maint::pjdir::Pjdir;
     pub(crate) use sift_maint::sort_runs::HotLink;
     pub(crate) use sift_maint::tomb::{PairJournalSummary, SIFT_TOMB_CAP};
-    pub(crate) use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+    pub(crate) use sift_pg_base::pg::frame::pg_result;
 }
 use self::prelude::*;
 pub(crate) use crate::consts::SIFT_TBL_SEG_TOMB;

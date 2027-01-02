@@ -36,7 +36,7 @@ use sift_col_api::ConnWhy;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg_leaf;
 enum JournalSource<'a> {
     Key(TombKeyWalk<'a>),
@@ -158,12 +158,10 @@ pub(crate) fn sift_r3_conn_stamp_inserted_since(st: &SiftConnStampC, horizon: u3
 }
 /* ---- Public C connection entrypoints ---- */
 pub extern "C" fn sift_conn_inserted_rows(_heap: Option<&HostRel>, index: &HostRel, stamp: &SiftConnStampC) -> u64 {
-    unsafe {
-        pg_result_out(index.as_ptr(), 0u64, |out| {
-            *out = sift_rs_conn_inserted_rows(index, stamp)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0u64, |out| {
+        *out = sift_rs_conn_inserted_rows(index, stamp)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_conn_leaves(
     index: &HostRel,
@@ -191,7 +189,7 @@ pub extern "C" fn sift_conn_leaves(
 }
 pub extern "C" fn sift_conn_auto(heap: Option<&HostRel>, index: Option<&HostRel>) {
     let (Some(heap), Some(index)) = (heap, index) else { return };
-    unsafe { pg_result(index.as_ptr(), || sift_rs_conn_auto(heap, index)) };
+    crate::common::rel_result(Some(index), || sift_rs_conn_auto(heap, index));
 }
 pub extern "C" fn sift_conn_enable(
     heap: Option<&HostRel>,
@@ -200,21 +198,17 @@ pub extern "C" fn sift_conn_enable(
     tag_att: i16,
 ) -> u64 {
     let (Some(heap), Some(index)) = (heap, index) else { return 0 };
-    unsafe {
-        pg_result_out(index.as_ptr(), 0u64, |out| {
-            *out = sift_rs_conn_enable(heap, index, read_after, tag_att)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0u64, |out| {
+        *out = sift_rs_conn_enable(heap, index, read_after, tag_att)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_conn_horizon(index: Option<&HostRel>) -> u32 {
     let Some(index) = index else { return 0 };
-    unsafe {
-        pg_result_out(index.as_ptr(), 0u32, |out| {
-            *out = insert_horizon(index)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0u32, |out| {
+        *out = insert_horizon(index)?;
+        Ok(())
+    })
 }
 pub fn conn_tags(att: i16, keys: &[i64], km: Option<&SiftKeyMap>) -> Result<Option<SiftConnTagsC>, SiftError> {
     if keys.len() > CONN_TAGS_MAX_KEYS as usize {
@@ -269,12 +263,10 @@ pub extern "C" fn sift_conn_vouches(
     snap: Option<&sift_abi::HostSnap>,
 ) -> c_int {
     let (Some(heap), Some(index), Some(stamp)) = (heap, index, stamp) else { return 0 };
-    unsafe {
-        pg_result_out(index.as_ptr(), 0, |out| {
-            *out = conn_vouch_impl(heap, index, stamp, snap)?.why;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0, |out| {
+        *out = conn_vouch_impl(heap, index, stamp, snap)?.why;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_conn_changed_by(
     heap: Option<&HostRel>,
@@ -336,11 +328,11 @@ pub extern "C" fn sift_rs_f1_jops_state(
 }
 pub extern "C" fn sift_rs_f1_jops_alter(_heap: Option<&HostRel>, index: Option<&HostRel>) {
     let Some(index) = index else { return };
-    unsafe { pg_result(index.as_ptr(), || crate::conn::driver::alter_connections(index)) };
+    crate::common::rel_result(Some(index), || crate::conn::driver::alter_connections(index));
 }
 pub extern "C" fn sift_rs_f1_jops_fill(index: Option<&HostRel>, fcinfo: Option<&sift_abi::HostCallInfo>) -> usize {
     if let (Some(index), Some(fcinfo)) = (index, fcinfo) {
-        unsafe { pg_result(index.as_ptr(), || sift_rs_conn_fill_srf(index, fcinfo)) };
+        crate::common::rel_result(Some(index), || sift_rs_conn_fill_srf(index, fcinfo));
     }
     0
 }

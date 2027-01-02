@@ -36,7 +36,6 @@ use sift_pg_base::abi::consts::ERRCODE_NULL_NOT_ALLOWED;
 use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
 fn oid_is_int(t: u32) -> bool {
@@ -143,12 +142,12 @@ fn unit_preaggs(fcinfo: &sift_abi::HostCallInfo, hist: bool) -> Result<(), SiftE
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: &sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result(|| unit_preaggs(fcinfo, false)) };
+    crate::common::global_result(|| unit_preaggs(fcinfo, false));
     0
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1a2_col_unit_hists_sql(fcinfo: &sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result(|| unit_preaggs(fcinfo, true)) };
+    crate::common::global_result(|| unit_preaggs(fcinfo, true));
     0
 }
 /* ---- RangeCount unit sink ---- */
@@ -179,7 +178,7 @@ fn rc_offer_impl(c: &mut RangeCount<'_>, reader: &UnitReader<'_>) -> Result<bool
         if !c.group.takes_cells()? {
             return next_call(c);
         }
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(c.cx.as_ptr()) };
+        let _old_mcxt = crate::common::switch_mcxt(c.cx);
         let mut rrc = ParallelPlanner {
             i32s_3: c.leaf,
             p3: ptr::from_ref(&c.range).cast_mut().cast(),
@@ -329,7 +328,7 @@ fn bind_range_count<'a>(
     if !caps.b3 {
         return Ok(None);
     }
-    let _in_cx = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
+    let _in_cx = crate::common::switch_mcxt(cx);
     let lay = super::cube::layout_of(a)?;
     let mut rc = RangeCount {
         next: None,

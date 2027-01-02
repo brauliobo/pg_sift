@@ -269,13 +269,11 @@ pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -
     }
 }
 pub fn sift_dir_version(index: &sift_abi::HostRel) -> u32 {
-    unsafe {
-        pg_result_out(index.as_ptr(), 0u32, |v| {
-            let b = try_lock_dir_alone(index, PG_BUF_SHARE as i32)?;
-            *v = sift_abi::bytes::u32_at(b.bytes(), SIFT_PAGE_DATA_OFFSET);
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0u32, |v| {
+        let b = try_lock_dir_alone(index, PG_BUF_SHARE as i32)?;
+        *v = sift_abi::bytes::u32_at(b.bytes(), SIFT_PAGE_DATA_OFFSET);
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
@@ -301,12 +299,10 @@ pub extern "C" fn sift_dir_read_range(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_dir_read_segs(index: &sift_abi::HostRel) -> *mut CSiftDirSnapshot {
-    unsafe {
-        pg_result_out(index.as_ptr(), ptr::null_mut(), |s| {
-            *s = core::mem::ManuallyDrop::new(dir_read_segs_rs(index)?).0.as_ptr();
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), ptr::null_mut(), |s| {
+        *s = core::mem::ManuallyDrop::new(dir_read_segs_rs(index)?).0.as_ptr();
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn store_update(
     index: *mut sift_abi::HostRel,

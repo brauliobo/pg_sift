@@ -261,7 +261,7 @@ fn aminsert_impl(
     }
 }
 pub extern "C" fn sift_col_f1_flush_held() {
-    unsafe { pg_global::result(|| flush_held_impl()) };
+    crate::common::global_result(|| flush_held_impl());
 }
 pub extern "C" fn sift_col_stmt_loaded() {
     unsafe {
@@ -306,21 +306,17 @@ pub extern "C" fn sift_col_stmt_finish(qd: Option<PgRef<'_, sift_pg_base::sys::p
 }
 pub fn sift_col_stmt_cid() -> u32 {
     let mut cid = 0u32;
-    unsafe {
-        pg_global::result(|| {
-            cid = stmt_cid_impl()?;
-            Ok(())
-        });
-    }
+    crate::common::global_result(|| {
+        cid = stmt_cid_impl()?;
+        Ok(())
+    });
     cid
 }
 pub fn sift_col_ends_rows(heapoid: u32) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = ends_rows_impl(heapoid)?;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(false, |out| {
+        *out = ends_rows_impl(heapoid)?;
+        Ok(())
+    })
 }
 pub fn sift_col_writing() -> bool {
     let b = unsafe { &*BATCH.as_ptr() };
@@ -339,12 +335,10 @@ pub extern "C" fn sift_col_aminsert(
     _index_unchanged: bool,
     _index_info: Option<&sift_abi::PgIndexInfo>,
 ) -> bool {
-    unsafe {
-        pg_global::result(|| {
-            let values = values.ok_or_else(|| SiftError::invariant("missing aminsert values"))?;
-            let isnull = isnull.ok_or_else(|| SiftError::invariant("missing aminsert isnull"))?;
-            aminsert_impl(index, values, isnull, heap_tid, heap)
-        });
-    }
+    crate::common::global_result(|| {
+        let values = values.ok_or_else(|| SiftError::invariant("missing aminsert values"))?;
+        let isnull = isnull.ok_or_else(|| SiftError::invariant("missing aminsert isnull"))?;
+        aminsert_impl(index, values, isnull, heap_tid, heap)
+    });
     false
 }

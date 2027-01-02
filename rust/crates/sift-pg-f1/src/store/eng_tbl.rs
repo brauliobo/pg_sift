@@ -105,12 +105,10 @@ fn with_open_card_idx<T>(
     init: T,
     f: impl FnOnce(&sift_abi::HostRel) -> Result<T, sift_host::SiftError>,
 ) -> T {
-    unsafe {
-        pg_global::result_out(init, |out| {
-            *out = crate::store::host::with_index(relid, true, STORE_ACCESS_SHARE_LOCK, f)?;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(init, |out| {
+        *out = crate::store::host::with_index(relid, true, STORE_ACCESS_SHARE_LOCK, f)?;
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_card_leaf(relid: u32, col: c_int) -> c_int {

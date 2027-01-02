@@ -104,7 +104,7 @@ pub(crate) fn group_bulkdelete_rs(
         }
         let cx_ref = segcx.mcxt();
         // SAFETY: `segcx` is our dedicated window memory context.
-        let _in_seg = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
+        let _in_seg = crate::common::switch_mcxt(cx_ref);
         with_cseg_in(rel, &e, cx_ref, |seg| {
             crate::dml::stor_direct::cseg_bulkdelete(seg, batch, &mut stats)?;
             Ok(())
@@ -128,7 +128,7 @@ pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Res
         let cx = default_mcxt()?;
         let cx_ref = cx.mcxt();
         // SAFETY: `cx` is a fresh context dropped after `_old_mcxt`.
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
+        let _old_mcxt = crate::common::switch_mcxt(cx_ref);
         let fin = with_cseg_in(rel, e, cx_ref, |seg| {
             let (_, high) = crate::dml::stor_direct::version_range(seg)?;
             let mut fin = xid_precedes(high, oldest);
@@ -194,7 +194,7 @@ pub(crate) fn aborted_runs_rs(
     let cx = default_mcxt()?;
     let cx_ref = cx.mcxt();
     // SAFETY: `cx` is a fresh context dropped after `_old_mcxt`.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
+    let _old_mcxt = crate::common::switch_mcxt(cx_ref);
     let segs = st.dir_segs_copy();
     let mut xm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS];
     let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS];
@@ -256,7 +256,7 @@ pub(crate) fn group_live_rows_rs(rel: &HostRel, st: &F1TblRel) -> Result<f64, Si
             let cx = default_mcxt()?;
             let cx_ref = cx.mcxt();
             // SAFETY: `cx` is a fresh context dropped after `_old_mcxt`.
-            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
+            let _old_mcxt = crate::common::switch_mcxt(cx_ref);
             with_cseg_in(rel, &e, cx_ref, |seg| {
                 for u in 0..seg.units().len() as u32 {
                     let rows = seg.units()[u as usize].nrows as usize;

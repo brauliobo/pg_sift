@@ -172,7 +172,7 @@ fn ensure_window_rs(g: &mut GscanState<'_>, pos: u32, col: usize) -> Result<u32,
             )?;
         } else {
             // SAFETY: `g.unitcxt` is owned by `g` and outlives this call.
-            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.unitcxt.mcxt().as_ptr()) };
+            let _old_mcxt = crate::common::switch_mcxt(g.unitcxt.mcxt());
             let r = crate::dml::stor_direct::col_read(col as i64, &g.unit, &mut rd);
             drop(_old_mcxt);
             r?;
@@ -216,7 +216,7 @@ pub(crate) fn row_tuple_rs(
     tid: CItemPointerData,
 ) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
     // SAFETY: `g.rowcxt` is owned by `g`.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.rowcxt.mcxt().as_ptr()) };
+    let _old_mcxt = crate::common::switch_mcxt(g.rowcxt.mcxt());
     let fill_res = (|| -> Result<(), SiftError> {
         for a in 1..=g.natts {
             let (val, isn) = fill_attr_rs(g, pos, a)?;
@@ -243,7 +243,7 @@ fn cache_sb_rs(g: &mut GscanState<'_>, sb: u32) -> Result<(), SiftError> {
     g.cu.clear();
     g.cache_sb = u32::MAX;
     // SAFETY: `g.cxt` is owned by `g`.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.cxt.as_ptr()) };
+    let _old_mcxt = crate::common::switch_mcxt(g.cxt);
     let res = (|| -> Result<(), SiftError> {
         for s in 0..g.sources.len() {
             let src = &g.sources[s].src;
@@ -667,7 +667,7 @@ impl GscanState<'_> {
     }
     fn select_unit(&mut self) -> Result<u32, SiftError> {
         // SAFETY: `self.unitcxt` is owned by `self`.
-        let _cxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.unitcxt.mcxt().as_ptr()) };
+        let _cxt = crate::common::switch_mcxt(self.unitcxt.mcxt());
         let mut sel = crate::abi::ws::SiftColSelC::default();
         crate::dml::stor_direct::col_sel_all(&self.unit, &mut sel)?;
         self.tids.resize(sel.count.max(1) as usize, CItemPointerData::new(0, 0));

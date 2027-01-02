@@ -386,7 +386,7 @@ need / 1_048_576.0
     let storage = if let Some(plan) = plan {
         SpillStorage::Chunks { plan, chunks: vec![None; gn] }
     } else {
-        let _current = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) };
+        let _current = crate::common::switch_mcxt(cxt);
         let mut files = Vec::with_capacity(gn);
         for _ in 0..gn {
             let file = PackedRowFile::in_context(

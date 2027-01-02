@@ -409,7 +409,7 @@ pub(crate) fn colb_begin<'i>(
     }
 }
 pub(crate) fn colb_scan(b: &mut ColBuild<'_>, heap: &HostRel, info: &sift_abi::PgIndexInfo) -> Result<f64, SiftError> {
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.cxt.mcxt().as_ptr()) };
+    let _old_mcxt = crate::common::switch_mcxt(b.cxt.mcxt());
     let res = (|| -> Result<f64, SiftError> {
         if b.btree != 0 {
             let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
@@ -439,7 +439,7 @@ pub(crate) fn colb_scan_sb(
     sb: u32,
     nblocks: u32,
 ) -> Result<f64, SiftError> {
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.cxt.mcxt().as_ptr()) };
+    let _old_mcxt = crate::common::switch_mcxt(b.cxt.mcxt());
     let st = sb << SIFT_SB_SHIFT;
     let cnt = SIFT_SB_PAGES.min(nblocks - st);
     let res = (|| -> Result<f64, SiftError> {

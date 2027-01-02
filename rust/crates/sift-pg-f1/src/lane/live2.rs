@@ -31,7 +31,7 @@ pub(crate) fn live_bits(live: LivePages<'_>, rank: u64, n: u32, out: &mut [u64])
 }
 /// # Safety
 /// The index of the bridge stays open.
-pub unsafe fn sift_live_copy(l: &CSiftLiveBridge, b: u64, out: &mut [u8]) {
+pub fn sift_live_copy(l: &CSiftLiveBridge, b: u64, out: &mut [u8]) {
     unsafe {
         let mut l = LivePages::open(l);
         pg_result(l.index.as_ptr(), || l.read(b, out));
@@ -39,7 +39,7 @@ pub unsafe fn sift_live_copy(l: &CSiftLiveBridge, b: u64, out: &mut [u8]) {
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live_dirty(l: &CSiftLiveBridge, out: &mut [u8]) {
+pub fn sift_live_dirty(l: &CSiftLiveBridge, out: &mut [u8]) {
     unsafe {
         let l = LivePages::open(l);
         pg_result(l.index.as_ptr(), || ranks(l).dirty(out));
@@ -47,7 +47,7 @@ pub unsafe fn sift_live_dirty(l: &CSiftLiveBridge, out: &mut [u8]) {
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live_ndead(l: &CSiftLiveBridge) -> u32 {
+pub fn sift_live_ndead(l: &CSiftLiveBridge) -> u32 {
     unsafe {
         let l = LivePages::open(l);
         pg_result_out(l.index.as_ptr(), 0u32, |out| {
@@ -58,7 +58,7 @@ pub unsafe fn sift_live_ndead(l: &CSiftLiveBridge) -> u32 {
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live_clear(l: &CSiftLiveBridge, sbidx: u32, dead: &[u64]) {
+pub fn sift_live_clear(l: &CSiftLiveBridge, sbidx: u32, dead: &[u64]) {
     unsafe {
         let l = LivePages::open(l);
         pg_result(l.index.as_ptr(), || {
@@ -163,7 +163,7 @@ pub unsafe fn sift_live2_write(
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_header(l: &CSiftLiveBridge) -> SiftLive2HeaderDataC {
+pub fn sift_live2_header(l: &CSiftLiveBridge) -> SiftLive2HeaderDataC {
     unsafe {
         let l = LivePages::open(l);
         pg_result_out(l.index.as_ptr(), SiftLive2HeaderDataC::default(), |out| {
@@ -174,7 +174,7 @@ pub unsafe fn sift_live2_header(l: &CSiftLiveBridge) -> SiftLive2HeaderDataC {
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_dirty(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, out: &mut [u8]) {
+pub fn sift_live2_dirty(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, out: &mut [u8]) {
     unsafe {
         let l = LivePages::open(l);
         pg_result(l.index.as_ptr(), || regions(l, h).dirty(out));
@@ -184,7 +184,7 @@ pub unsafe fn sift_live2_dirty(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, ou
 ///
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_region(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, sbidx: u32) -> Range<u64> {
+pub fn sift_live2_region(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, sbidx: u32) -> Range<u64> {
     unsafe {
         let l = LivePages::open(l);
         pg_result_out(l.index.as_ptr(), 0..0, |out| {
@@ -195,7 +195,7 @@ pub unsafe fn sift_live2_region(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, s
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_dead_fields(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC) -> Option<[u64; SIFT_MAX_FIELDS]> {
+pub fn sift_live2_dead_fields(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC) -> Option<[u64; SIFT_MAX_FIELDS]> {
     unsafe {
         let l = LivePages::open(l);
         pg_result_out(l.index.as_ptr(), None, |out| {
@@ -206,7 +206,7 @@ pub unsafe fn sift_live2_dead_fields(l: &CSiftLiveBridge, h: &SiftLive2HeaderDat
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_clear(
+pub fn sift_live2_clear(
     l: &CSiftLiveBridge,
     h: &SiftLive2HeaderDataC,
     sbidx: u32,
@@ -222,7 +222,7 @@ pub unsafe fn sift_live2_clear(
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_dead(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, slot: u32) -> u32 {
+pub fn sift_live2_dead(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, slot: u32) -> u32 {
     unsafe {
         let l = LivePages::open(l);
         pg_result_out(l.index.as_ptr(), 0u32, |out| {
@@ -233,7 +233,7 @@ pub unsafe fn sift_live2_dead(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, slo
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_dead_all(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, out: &mut [u32]) {
+pub fn sift_live2_dead_all(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, out: &mut [u32]) {
     unsafe {
         let l = LivePages::open(l);
         pg_result(l.index.as_ptr(), || regions(l, h).slots_dead(out));
@@ -243,7 +243,7 @@ pub unsafe fn sift_live2_dead_all(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC,
 ///
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_set_dead(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, slot: u32, dead: &[u32]) {
+pub fn sift_live2_set_dead(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC, slot: u32, dead: &[u32]) {
     unsafe {
         let l = LivePages::open(l);
         let nslots = dead.len() as u32;
@@ -297,7 +297,7 @@ pub unsafe fn sift_live2_set_dead(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC,
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_bounds_header(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC) -> Option<SiftLive2BoundsHdrC> {
+pub fn sift_live2_bounds_header(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC) -> Option<SiftLive2BoundsHdrC> {
     unsafe {
         let l = LivePages::open(l);
         pg_result_out(l.index.as_ptr(), None, |out| {
@@ -310,10 +310,7 @@ pub unsafe fn sift_live2_bounds_header(l: &CSiftLiveBridge, h: &SiftLive2HeaderD
 ///
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_bounds_read(
-    l: &CSiftLiveBridge,
-    h: &SiftLive2HeaderDataC,
-) -> Vec<[u8; SIFT_LIVE2_BOUND_ENTRY_SIZE]> {
+pub fn sift_live2_bounds_read(l: &CSiftLiveBridge, h: &SiftLive2HeaderDataC) -> Vec<[u8; SIFT_LIVE2_BOUND_ENTRY_SIZE]> {
     unsafe {
         let l = LivePages::open(l);
         pg_result_out(l.index.as_ptr(), Vec::new(), |out| {
@@ -329,7 +326,7 @@ fn live2_write_bhdr(l: &LivePages<'_>, off: u64, bytes: &[u8]) -> Result<(), Sif
 }
 /// # Safety
 /// As [`sift_live_copy`].
-pub unsafe fn sift_live2_set_bounds(
+pub fn sift_live2_set_bounds(
     l: &CSiftLiveBridge,
     h: &SiftLive2HeaderDataC,
     entries: &[[u8; SIFT_LIVE2_BOUND_ENTRY_SIZE]],

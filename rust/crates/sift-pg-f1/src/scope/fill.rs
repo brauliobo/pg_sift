@@ -384,7 +384,7 @@ pub fn sift_scope_fill_stamps(st: &ScopeFillState, o: &mut SiftScopeStampsC) {
         o.stamp[s][..m.njournals].copy_from_slice(&m.stamp[..m.njournals]);
     }
 }
-pub unsafe fn sift_rs_scope_fill_end(f: Option<&mut SiftScopeFillHeadC>) {
+pub fn sift_rs_scope_fill_end(f: Option<&mut SiftScopeFillHeadC>) {
     if let Some(head) = f {
         let st = { ScopeFillState::borrow_mut(head) };
         drop(st.snap.take().map(ManuallyDrop::into_inner));
@@ -395,12 +395,10 @@ pub fn sift_scope_fill_fk_leaf(st: &ScopeFillState, scope: c_int) -> c_int {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_scope_hook_journals(f: &SiftScopeFillHeadC, scope: c_int) -> c_int {
-    unsafe {
-        pg_global::result_out(0, |count| {
-            *count = ScopeFillState::borrow(f).scope_map(scope)?.njournals as i32;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(0, |count| {
+        *count = ScopeFillState::borrow(f).scope_map(scope)?.njournals as i32;
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_scope_hook_stamp(f: &SiftScopeFillHeadC, scope: c_int, journal: c_int) -> SiftConnStampC {

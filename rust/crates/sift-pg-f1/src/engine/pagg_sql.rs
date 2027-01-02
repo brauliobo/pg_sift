@@ -31,7 +31,7 @@ pub(crate) const ACCESS_SHARE_I: c_int = 1;
 use crate::common::put_row;
 use crate::engine::pg::pagg_rc::{key_text, preagg_schema, sift_cpg_pagg_attname, w128_numeric};
 fn next_unit(src: &mut crate::abi::src::SiftColSourceC, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
-    unsafe { sift_rs_col_next(src, unit) }
+    sift_rs_col_next(src, unit)
 }
 pub fn sift_rs_col_unit_aggs_sql(
     rsi: Rows<'_>,

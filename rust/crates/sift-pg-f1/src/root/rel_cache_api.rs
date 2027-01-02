@@ -11,7 +11,6 @@ use core::ptr;
 use core::ptr::NonNull;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) fn col_gorder_chunks_impl(
     index: &HostRel,
     leaf: c_int,
@@ -143,11 +142,9 @@ pub fn col_leaf_fold_check_impl(index: &HostRel) -> Result<(c_int, c_int, bool),
 }
 fn cache_value<T: Default>(read: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = T::default();
-    unsafe {
-        pg_global::result(|| {
-            out = read()?;
-            Ok(())
-        });
-    }
+    crate::common::global_result(|| {
+        out = read()?;
+        Ok(())
+    });
     out
 }

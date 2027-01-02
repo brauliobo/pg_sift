@@ -72,7 +72,7 @@ impl<'a> F1BatchView<'a> {
     /// # Safety
     /// The non-null `schema`, `keys`, `col`, `dict`, `xmin` and `cmin` pointers of `raw` must be valid for their lengths for `'a`.
     #[inline]
-    pub unsafe fn from_ref(raw: &'a SiftColBatchC) -> Self {
+    pub fn from_ref(raw: &'a SiftColBatchC) -> Self {
         let nrows = raw.nrows as usize;
         // SAFETY: Caller guarantees all non-null batch buffers are valid for `'a`.
         let schema = unsafe { raw.schema.as_ref() }.map(F1SchemaView::from_ref);

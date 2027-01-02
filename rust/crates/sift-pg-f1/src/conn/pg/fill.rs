@@ -13,7 +13,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr::{self, NonNull};
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::{IndexRel, LockMode, McxtOps, OpenRel, RegisteredSnap, SnapFields, TableRel, guard};
 use sift_pg_sys::pg::{GetActiveSnapshot, GetTransactionSnapshot, IsInParallelMode};
 #[derive(Default)]
@@ -50,7 +49,7 @@ fn fill_rows(connections: &mut [Connection<'_>], view: &mut SiftColBatchC) -> Re
     let nrows = view.nrows as usize;
     let mut answers = vec![false; nrows];
     for fc in connections {
-        let batch = unsafe { crate::abi::views::F1BatchView::from_ref(view) };
+        let batch = crate::abi::views::F1BatchView::from_ref(view);
         let nulls = &batch.cols()[fc.fk_leaf].nulls;
         match &mut fc.lookup {
             Lookup::Unavailable => answers.fill(false),
@@ -223,18 +222,16 @@ pub extern "C" fn sift_conn_slot_word(slot: &mut sift_abi::HostSlot, att: i16, w
         })
     }
 }
-pub unsafe fn sift_conn_probe_begin<'a>(
+pub fn sift_conn_probe_begin<'a>(
     cx: &'a HostMemCtx,
     parent: &HostRel,
     key: i16,
     snap: &HostSnap,
 ) -> Option<&'a mut SiftConnProbeC> {
-    unsafe {
-        pg_result_out(parent.as_ptr(), None, |out| {
-            *out = Some(conn_probe_begin_on_rs(cx, parent, conn_probe_oid(key, parent)?, key, snap)?);
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(parent), None, |out| {
+        *out = Some(conn_probe_begin_on_rs(cx, parent, conn_probe_oid(key, parent)?, key, snap)?);
+        Ok(())
+    })
 }
 pub extern "C" fn sift_conn_probe_begin_on(
     cx: &HostMemCtx,
@@ -243,12 +240,10 @@ pub extern "C" fn sift_conn_probe_begin_on(
     key: i16,
     snap: &HostSnap,
 ) -> *mut SiftConnProbeC {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(parent.as_ptr(), ptr::null_mut(), |out| {
-            *out = conn_probe_begin_on_rs(cx, parent, btree, key, snap)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(parent), ptr::null_mut(), |out| {
+        *out = conn_probe_begin_on_rs(cx, parent, btree, key, snap)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_conn_probe_reads(p: Option<&mut SiftConnProbeC>, a: i16, b: i16) {
     if let Some(p) = p {
@@ -288,11 +283,11 @@ pub extern "C" fn sift_conn_probe_key(
 }
 pub extern "C" fn sift_conn_probe_close(s: Option<&mut SiftConnProbeScanC>) {
     if let Some(s) = s {
-        unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || conn_probe_close_rs(s)) };
+        crate::common::rel_result(None, || conn_probe_close_rs(s));
     }
 }
-pub unsafe fn sift_conn_probe_batch(p: &mut SiftConnProbeC, keys: &[i64], nulls: &[u64], one: &mut [bool]) {
-    unsafe { pg_result(ptr::null_mut(), || probe_batch(p, keys, nulls, one)) }
+pub fn sift_conn_probe_batch(p: &mut SiftConnProbeC, keys: &[i64], nulls: &[u64], one: &mut [bool]) {
+    crate::common::rel_result(None, || probe_batch(p, keys, nulls, one))
 }
 pub extern "C" fn sift_conn_rows_of(rel: Option<&HostRel>) -> f64 {
     let Some(rel) = rel else { return 0.0 };

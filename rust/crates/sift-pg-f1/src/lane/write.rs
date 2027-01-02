@@ -354,21 +354,17 @@ pub(crate) fn lane_link_rs(index: &sift_abi::HostRel, at: LaneGrow, fill: LaneFi
 }
 /* ---- Direct C-ABI exports (via `pg_result`) ---- */
 pub extern "C" fn sift_lane_read_locked(index: &sift_abi::HostRel, blk: u32, mode: c_int) -> i32 {
-    unsafe {
-        pg_result_out(index.as_ptr(), INVALID_BUFFER, |out| {
-            *out = lane_read_locked(index, blk, mode)?.into_buffer();
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), INVALID_BUFFER, |out| {
+        *out = lane_read_locked(index, blk, mode)?.into_buffer();
+        Ok(())
+    })
 }
 pub extern "C" fn sift_lane_read_header(index: &sift_abi::HostRel, e: &CSiftSegEntry, hdr: &mut CSiftWbufHeaderData) {
     let seg = *e;
-    *hdr = unsafe {
-        pg_result_out(index.as_ptr(), CSiftWbufHeaderData::default(), |out| {
-            *out = lane_read_header_rs(index, &seg)?;
-            Ok(())
-        })
-    };
+    *hdr = crate::common::rel_result_out(Some(index), CSiftWbufHeaderData::default(), |out| {
+        *out = lane_read_header_rs(index, &seg)?;
+        Ok(())
+    });
 }
 pub unsafe extern "C" fn sift_lane_alter_refuse(index: *mut sift_abi::HostRel, what: *const c_char) {
     unsafe {

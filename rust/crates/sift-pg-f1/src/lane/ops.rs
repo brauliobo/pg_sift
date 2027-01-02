@@ -148,7 +148,7 @@ pub(crate) fn f1lt_read_next_blk_rs(index: &sift_abi::HostRel, blk: u32, generat
 ///
 /// # Safety
 /// The callback of the dead rows can be called with its state.
-pub unsafe fn sift_lane_bulkdelete(
+pub fn sift_lane_bulkdelete(
     index: &sift_abi::HostRel,
     entry: &CSiftSegEntry,
     hdrsize: usize,

@@ -295,13 +295,11 @@ fn vec_to_oid_list(oids: &[u32]) -> Result<sift_pg_base::pg::borrow::PgOidList<'
 }
 pub extern "C" fn sift_conn_children(parent_index: u32) -> *mut sift_abi::PgList {
     let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            let v = conn_children_vec(parent_index)?;
-            out = vec_to_oid_list(&v)?.as_ptr();
-            Ok(())
-        });
-    }
+    crate::common::global_result(|| {
+        let v = conn_children_vec(parent_index)?;
+        out = vec_to_oid_list(&v)?.as_ptr();
+        Ok(())
+    });
     out.cast()
 }
 pub unsafe extern "C" fn sift_conn_build_children(
@@ -401,11 +399,9 @@ pub(super) fn has_sift_index(table: &HostRel) -> Result<bool, SiftError> {
     Ok(found)
 }
 pub extern "C" fn sift_conn_record(index: &HostRel, keytype: u32, key: usize, flags: u16, rec: &mut SiftTombC) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            Ok(*out = journal_record(index, keytype, key, false, SIFT_TOMB_KEYCHG as u16, flags, rec)?)
-        })
-    }
+    crate::common::global_result_out(false, |out| {
+        Ok(*out = journal_record(index, keytype, key, false, SIFT_TOMB_KEYCHG as u16, flags, rec)?)
+    })
 }
 pub extern "C" fn sift_conn_ended_row(
     index_r: &HostRel,
@@ -487,12 +483,10 @@ pub fn journal_tagatt(index: &HostRel) -> Result<i16, SiftError> {
 pub extern "C" fn sift_conn_specs(child_index: Option<&sift_abi::HostRel>) -> *mut SiftConnSpecsC {
     let Some(child_index) = child_index else { return ptr::null_mut() };
     let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            out = conn_specs(child_index)?.map_or(ptr::null_mut(), |s| s.into_record());
-            Ok(())
-        });
-    }
+    crate::common::global_result(|| {
+        out = conn_specs(child_index)?.map_or(ptr::null_mut(), |s| s.into_record());
+        Ok(())
+    });
     out
 }
 pub extern "C" fn sift_conn_parent_key(child_index: Option<&sift_abi::HostRel>, parent: u32) -> i16 {
@@ -525,12 +519,10 @@ pub extern "C" fn sift_conn_parent_key(child_index: Option<&sift_abi::HostRel>, 
 pub extern "C" fn sift_conn_index_column(index: Option<&HostRel>, heap_att: i16) -> i16 {
     let Some(index) = index else { return 0 };
     let mut out = 0i16;
-    unsafe {
-        pg_global::result(|| {
-            out = conn_index_column_impl(index, heap_att)?;
-            Ok(())
-        });
-    }
+    crate::common::global_result(|| {
+        out = conn_index_column_impl(index, heap_att)?;
+        Ok(())
+    });
     out
 }
 pub extern "C" fn sift_conn_is_consumer_edge(e: Option<&SiftDependEdgeC>, parent_heap: u32) -> bool {
@@ -538,13 +530,11 @@ pub extern "C" fn sift_conn_is_consumer_edge(e: Option<&SiftDependEdgeC>, parent
 }
 pub extern "C" fn sift_conn_depend(child_index: Option<&sift_abi::HostRel>, parent_index: Option<&sift_abi::HostRel>) {
     let (Some(child_index), Some(parent_index)) = (child_index, parent_index) else { return };
-    unsafe {
-        pg_global::result(|| {
-            let cm = rel_meta_info(child_index)?;
-            let pm = rel_meta_info(parent_index)?;
-            conn_depend_impl(cm.oid, pm.oid)
-        });
-    }
+    crate::common::global_result(|| {
+        let cm = rel_meta_info(child_index)?;
+        let pm = rel_meta_info(parent_index)?;
+        conn_depend_impl(cm.oid, pm.oid)
+    });
 }
 pub(crate) fn peek_keys(index: &HostRel) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
     let dir = crate::store::ops::Directory::read(index)?;

@@ -472,7 +472,7 @@ pub(crate) fn key_matches(t: &SiftCTestC, k: i64) -> bool {
 #[cfg(feature = "host-pg")]
 /// # Safety
 /// The test's set and lookup table must cover their declared lengths.
-pub unsafe fn sift_ctest_key(test: &sift_pg_col::host::types::CCTest, key: i64) -> bool {
+pub fn sift_ctest_key(test: &sift_pg_col::host::types::CCTest, key: i64) -> bool {
     use sift_pg_col::host::types::CCTest;
     const { assert!(size_of::<CCTest>() == size_of::<SiftCTestC>() && align_of::<CCTest>() == align_of::<SiftCTestC>()) };
     // Both repr(C) mirrors have the same field offsets. CCTest spells out the padding.

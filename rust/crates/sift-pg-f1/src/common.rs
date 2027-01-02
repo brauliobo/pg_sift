@@ -15,6 +15,42 @@ use sift_host::SiftError;
 
 #[cfg(feature = "host-pg")]
 #[inline]
+pub(crate) fn global_result(f: impl FnOnce() -> Result<(), SiftError>) {
+    unsafe { sift_pg_base::pg::frame::global::result(f) }
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn global_result_out<T>(default: T, f: impl FnOnce(&mut T) -> Result<(), SiftError>) -> T {
+    unsafe { sift_pg_base::pg::frame::global::result_out(default, f) }
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn rel_result(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<(), SiftError>) {
+    unsafe { sift_pg_base::pg::frame::pg_result(rel.map_or(ptr::null_mut(), sift_abi::HostRel::as_ptr), f) }
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn rel_result_out<T>(
+    rel: Option<&sift_abi::HostRel>,
+    default: T,
+    f: impl FnOnce(&mut T) -> Result<(), SiftError>,
+) -> T {
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(rel.map_or(ptr::null_mut(), sift_abi::HostRel::as_ptr), default, f)
+    }
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn switch_mcxt(cx: &HostMemCtx) -> sift_pg_base::pg::PgMcxtGuard {
+    unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) }
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
 pub(crate) fn append_bitmap(dst: &mut [u64], at: u32, src: &[u64], bits: u32) {
     let shift = at % 64;
     let tail = bits % 64;

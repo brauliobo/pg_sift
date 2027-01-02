@@ -29,7 +29,7 @@ use sift_pg_base::pg::borrow::PgRef;
 
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, PgSlice};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::SiftColVecC;
 use sift_table_f1::read_plan::{WideDict, exact_share};
@@ -62,7 +62,7 @@ fn rdr_wide_read_rs(
     let mut has_null = false;
     let (nd, off, bytes) = {
         // SAFETY: `t.wcxt[leaf]` is owned by `t`.
-        let _mcxt = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
+        let _mcxt = crate::common::switch_mcxt(cx);
         for i in 0..n {
             let isnull = if let Some(col) = v { col.flags(i as u32)?.0 } else { dnull };
             b_data_sl[i] = 0;

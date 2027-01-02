@@ -220,7 +220,7 @@ fn refresh_dir_slot(index: &HostRel, cxt: &HostMemCtx, dir_slot: PgRef<'_, c_voi
         return Ok(());
     }
     *slot = None;
-    let _guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) };
+    let _guard = crate::common::switch_mcxt(cxt);
     *slot = Some(crate::store::ops::Directory::read_segments(index)?);
     Ok(())
 }
@@ -479,12 +479,10 @@ pub fn sift_rs_col_log_cache_stats() -> (i64, i64) {
 /* ---- Direct PostgreSQL C-ABI entrypoints ---- */
 pub extern "C" fn sift_col_log_appender(index: &HostRel) -> *mut SiftTombLog {
     let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            out = col_log_appender_impl(index)?.as_ptr();
-            Ok(())
-        });
-    }
+    crate::common::global_result(|| {
+        out = col_log_appender_impl(index)?.as_ptr();
+        Ok(())
+    });
     out.cast()
 }
 pub extern "C" fn maint_bulkdelete_tomb(

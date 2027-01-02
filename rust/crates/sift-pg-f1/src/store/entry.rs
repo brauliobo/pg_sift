@@ -40,12 +40,10 @@ pub fn alloc_blocks_below(
     Ok(block)
 }
 pub fn sift_alloc_page(index: &HostRel, ptype: u32, generation: u64) -> i32 {
-    unsafe {
-        pg_result_out(index.as_ptr(), INVALID_BUFFER, |b| {
-            *b = try_alloc_page(index, ptype as u16, generation)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), INVALID_BUFFER, |b| {
+        *b = try_alloc_page(index, ptype as u16, generation)?;
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_recycle(index: *mut HostRel) -> c_int {
@@ -109,7 +107,7 @@ pub fn sift_store_check_page(index: &HostRel, buf: i32, ptype: u32, generation: 
     sift_rs_f1_store_check_page(index, buf, ptype as u16, generation)
 }
 pub fn sift_dir_reload(index: &HostRel, slot: &mut Option<crate::store::ops::Directory>, cxt: &HostMemCtx) {
-    unsafe { pg_result(index.as_ptr(), || crate::store::ops::try_dir_reload(index, slot, cxt)) };
+    crate::common::rel_result(Some(index), || crate::store::ops::try_dir_reload(index, slot, cxt));
 }
 #[pg_entry(abi = "C", relation = index)]
 pub fn sift_store_meta_peek(index: &HostRel, hash: &mut u32, flags: &mut u32) -> Result<bool, SiftError> {

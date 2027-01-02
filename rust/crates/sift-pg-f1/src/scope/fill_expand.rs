@@ -144,7 +144,7 @@ pub(super) fn expand_scope_count(
 ) -> Result<u32, SiftError> {
     for_each_scope_entry(st, scope, fk, nulls, |_, _| Ok(()))
 }
-pub unsafe fn sift_rs_scope_fill_expand(
+pub fn sift_rs_scope_fill_expand(
     SiftRsScopeFillExpandArgs { st, scope, fk, nulls, nrows, row_out, key_out, cap_io, out_n }: SiftRsScopeFillExpandArgs<'_>,
 ) -> Result<(), SiftError> {
     // SAFETY: caller passes a live `SiftScopeFillHeadC`, `nrows` keys (and optional null bitmap), and valid out params.

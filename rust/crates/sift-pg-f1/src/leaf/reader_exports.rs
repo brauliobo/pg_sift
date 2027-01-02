@@ -20,7 +20,7 @@ use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::{McxtOps, McxtRef};
-pub unsafe fn sift_colw_sel_copy<'a>(unit: &'a SiftColUnitC, base: &SiftColSelC) -> &'a mut SiftColSelC {
+pub fn sift_colw_sel_copy<'a>(unit: &'a SiftColUnitC, base: &SiftColSelC) -> &'a mut SiftColSelC {
     unsafe {
         &mut *pg_global::result_out(ptr::null_mut(), |out| {
             let sel = sift_rs_colw_sel_copy(unit, base)?;
@@ -29,9 +29,9 @@ pub unsafe fn sift_colw_sel_copy<'a>(unit: &'a SiftColUnitC, base: &SiftColSelC)
         })
     }
 }
-pub unsafe fn sift_colw_ovf_rows(unit: &SiftColUnitC, col: c_int, sel: &SiftColSelC, out: &mut [u64]) {
+pub fn sift_colw_ovf_rows(unit: &SiftColUnitC, col: c_int, sel: &SiftColSelC, out: &mut [u64]) {
     out.fill(0);
-    unsafe { pg_global::result(|| colw_ovf_rows_impl(unit, col, sel, out)) }
+    crate::common::global_result(|| colw_ovf_rows_impl(unit, col, sel, out))
 }
 pub extern "C" fn sift_f1_idx_scope_stats(
     index: Option<&HostRel>,
@@ -120,17 +120,15 @@ pub unsafe extern "C" fn sift_col_read(u: *const SiftColUnitC, c: c_int, s: *con
         })
     };
 }
-pub unsafe fn sift_col_filter(u: &SiftColUnitC, p: &[SiftColPredC], s: &mut SiftColSelC) -> bool {
-    unsafe { pg_global::result_out(false, |o| sift_rs_col_filter(u, p, s).map(|keep| *o = keep)) }
+pub fn sift_col_filter(u: &SiftColUnitC, p: &[SiftColPredC], s: &mut SiftColSelC) -> bool {
+    crate::common::global_result_out(false, |o| sift_rs_col_filter(u, p, s).map(|keep| *o = keep))
 }
 pub extern "C" fn sift_col_rescan(s: Option<&mut crate::abi::src::SiftColSourceC>) -> bool {
     let Some(s) = s else { return false };
-    unsafe {
-        pg_global::result_out(false, |o| {
-            *o = sift_rs_col_rescan(s)?;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(false, |o| {
+        *o = sift_rs_col_rescan(s)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_f1_source_range(
     base: Option<PgRef<'_, sift_abi::handles::SiftAggSource>>,

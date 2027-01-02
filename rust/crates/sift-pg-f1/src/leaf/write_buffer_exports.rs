@@ -68,12 +68,10 @@ pub extern "C" fn sift_cwbuf_pending(index: Option<&mut u32>) -> bool {
 }
 pub extern "C" fn sift_cwbuf_flush(index: Option<&HostRel>) -> bool {
     let Some(index) = index else { return false };
-    unsafe {
-        pg_result_out(index.as_ptr(), false, |o| {
-            *o = sift_rs_cwbuf_flush(index)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), false, |o| {
+        *o = sift_rs_cwbuf_flush(index)?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_cwbuf_pend(
     index: *mut HostRel,
@@ -101,33 +99,27 @@ pub unsafe extern "C" fn sift_cwbuf_pend(
 }
 pub extern "C" fn sift_cwbuf_seal(index: Option<&HostRel>, force: bool) -> u64 {
     let Some(index) = index else { return 0 };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0u64, |o| {
-            *o = sift_rs_cwbuf_seal(index, force)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0u64, |o| {
+        *o = sift_rs_cwbuf_seal(index, force)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_cwbuf_rotate(index: Option<&HostRel>) -> u64 {
     let Some(index) = index else { return 0 };
-    unsafe {
-        pg_result_out(index.as_ptr(), 0u64, |o| {
-            *o = sift_rs_cwbuf_rotate(index)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0u64, |o| {
+        *o = sift_rs_cwbuf_rotate(index)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_cwbuf_seal_vacuum(index: Option<&HostRel>) -> u64 {
     let Some(index) = index else { return 0 };
-    unsafe {
-        pg_result_out(index.as_ptr(), 0u64, |o| {
-            *o = sift_rs_cwbuf_seal_vacuum(index)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0u64, |o| {
+        *o = sift_rs_cwbuf_seal_vacuum(index)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_cwbuf_arena_gc() {
-    unsafe { pg_global::result(|| sift_rs_cwbuf_arena_gc()) };
+    crate::common::global_result(|| sift_rs_cwbuf_arena_gc());
 }
 use crate::abi::ws::{SiftParPlanC, SiftUnitZoneC};
 use crate::leaf::reader_vtables::{

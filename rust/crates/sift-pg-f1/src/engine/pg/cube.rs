@@ -404,13 +404,11 @@ pub extern "C" fn sift_f1_sinks_begin(
 }
 pub extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -> bool {
     let mut out = false;
-    unsafe {
-        pg_global::result(|| {
-            let pa = with_f1_rel(relid, is_table, |rel| preagg_info(rel, is_table))?;
-            out = pa.aggs && pa.ndims > 0;
-            Ok(())
-        });
-    }
+    crate::common::global_result(|| {
+        let pa = with_f1_rel(relid, is_table, |rel| preagg_info(rel, is_table))?;
+        out = pa.aggs && pa.ndims > 0;
+        Ok(())
+    });
     out
 }
 pub extern "C" fn sift_rs_f1_pa_answered(

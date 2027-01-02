@@ -427,7 +427,7 @@ pub extern "C" fn sift_rs_b3_arena_status_sql(
     })
 }
 pub extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
-    unsafe { pg_global::result(|| sift_rs_col_rollup_worker_main()) };
+    crate::common::global_result(|| sift_rs_col_rollup_worker_main());
 }
 pub(crate) fn rollup_done(index: u32, seg_gen: u64, hash: u32) -> Result<bool, SiftError> {
     rollup_locked(|sh| {
@@ -442,9 +442,9 @@ pub extern "C" fn sift_col_caps(
     ctx: Option<PgRef<'_, c_void>>,
 ) {
     let ctx = ctx.map_or(ptr::null_mut(), PgRef::as_ptr);
-    unsafe {
-        pg_result(index.as_ptr(), || sift_rs_col_caps_entry(index, |id, val| add(ctx, id.as_ptr(), val.as_ptr())));
-    }
+    crate::common::rel_result(Some(index), || {
+        sift_rs_col_caps_entry(index, |id, val| unsafe { add(ctx, id.as_ptr(), val.as_ptr()) })
+    });
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_f1_refresh(fcinfo: &HostCallInfo) -> usize {

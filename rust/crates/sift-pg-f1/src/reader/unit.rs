@@ -75,20 +75,18 @@ fn unit_exact(unit: &SiftColUnitC) -> Result<bool, SiftError> {
     crate::scan::unit::sift_rs_col_unit_allvisible(unit)
 }
 pub(crate) fn f1_unit_rows_impl(unit: &SiftColUnitC) -> Result<c_int, SiftError> {
-    unsafe {
-        let uref = unit;
-        if uref.nsu > 0 {
-            return Ok(uref.nrows as i32);
-        }
-
-        if sift_col_unit_stored(unit).is_none() {
-            return Ok(-1);
-        }
-        if unit_exact(unit)? {
-            return Ok(uref.nrows as i32);
-        }
-        Ok(unit_net_rows(unit)?)
+    let uref = unit;
+    if uref.nsu > 0 {
+        return Ok(uref.nrows as i32);
     }
+
+    if sift_col_unit_stored(unit).is_none() {
+        return Ok(-1);
+    }
+    if unit_exact(unit)? {
+        return Ok(uref.nrows as i32);
+    }
+    Ok(unit_net_rows(unit)?)
 }
 pub(crate) fn f1_unit_head_impl(
     unit: &SiftColUnitC,
@@ -96,32 +94,30 @@ pub(crate) fn f1_unit_head_impl(
     desc: bool,
     out: &mut [MaybeUninit<SiftCHeadEntC>],
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if unit.nsu > 0 {
-            return Ok(false);
-        }
-
-        let Some((seg, u)) = sift_col_unit_stored(unit) else { return Ok(false) };
-        if !unit_exact(unit)? {
-            return Ok(false);
-        }
-        let Some((r, at)) = cseg_run_try(seg, col, u)? else {
-            return Ok(false);
-        };
-        let (mut nlo, mut nhi) = (0u32, 0u32);
-        if !crun_head_info(&r, &mut nlo, &mut nhi) {
-            return Ok(false);
-        }
-        let avail = if desc { nhi } else { nlo };
-        if (avail as usize) < out.len() {
-            return Ok(false);
-        }
-        let mut e = [SiftCHeadEntC { key: 0, addr: 0 }; 2 * SIFT_CRUN_HEAD_MAX as usize];
-        cseg_run_heads_try(seg, at, &r, &mut e)?;
-        let start = if desc { nlo as usize } else { 0 };
-        out.write_copy_of_slice(&e[start..start + out.len()]);
-        Ok(true)
+    if unit.nsu > 0 {
+        return Ok(false);
     }
+
+    let Some((seg, u)) = sift_col_unit_stored(unit) else { return Ok(false) };
+    if !unit_exact(unit)? {
+        return Ok(false);
+    }
+    let Some((r, at)) = cseg_run_try(seg, col, u)? else {
+        return Ok(false);
+    };
+    let (mut nlo, mut nhi) = (0u32, 0u32);
+    if !crun_head_info(&r, &mut nlo, &mut nhi) {
+        return Ok(false);
+    }
+    let avail = if desc { nhi } else { nlo };
+    if (avail as usize) < out.len() {
+        return Ok(false);
+    }
+    let mut e = [SiftCHeadEntC { key: 0, addr: 0 }; 2 * SIFT_CRUN_HEAD_MAX as usize];
+    cseg_run_heads_try(seg, at, &r, &mut e)?;
+    let start = if desc { nlo as usize } else { 0 };
+    out.write_copy_of_slice(&e[start..start + out.len()]);
+    Ok(true)
 }
 pub(crate) fn f1_unit_agg_impl(
     unit: &SiftColUnitC,

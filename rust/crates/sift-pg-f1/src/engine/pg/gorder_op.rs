@@ -320,7 +320,7 @@ pub(crate) fn prepare_rows<'a, 'k>(
 ) -> Result<(WalkShape<'a>, Option<&'k mut SiftF1GOrdKeepC>), SiftError> {
     let mut sh = rows_shape(spec)?;
     {
-        let _in_cx = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
+        let _in_cx = crate::common::switch_mcxt(cx);
         let quals = key_clauses(index, keys)?;
         sh.clauses = unsafe {
             PgListRef::from_raw(

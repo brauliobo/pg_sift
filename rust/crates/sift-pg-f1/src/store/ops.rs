@@ -341,7 +341,7 @@ pub(crate) fn try_dir_reload(
             return Ok(());
         }
     }
-    let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) };
+    let guard = crate::common::switch_mcxt(cxt);
     let mut fresh = Directory::read(index)?;
     drop(guard);
     unsafe {

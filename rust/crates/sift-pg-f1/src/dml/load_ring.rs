@@ -430,7 +430,7 @@ pub(crate) fn ring_start(
         return Ok(None);
     }
     // SAFETY: `cxt` is the owning load memory context.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.mcxt().as_ptr()) };
+    let _old_mcxt = crate::common::switch_mcxt(cxt.mcxt());
     let start_res = (|| -> Result<Option<LoadRingLeader>, SiftError> {
         let mapping =
             LoadMapping::<CLoadRing, u64>::setup(c"sift_tbl_load_ring_worker", head + ns as usize * cap, 1, nw)?;

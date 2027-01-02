@@ -84,7 +84,7 @@ pub(crate) fn add_batch(src: &mut SiftColSourceC, batch: &SiftColBatchC) -> Resu
 pub fn sift_col_set_bound(src: &mut SiftColSourceC, col: c_int, bound: &SiftF2BoundC) {
     src.bound = Some((col, core::ptr::NonNull::from(bound)));
 }
-pub unsafe fn sift_rs_col_begin_zones(
+pub fn sift_rs_col_begin_zones(
     src: &mut SiftColSourceC,
     preds: &[SiftColPredC],
     zones: &[SiftColPruneC],
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_col_begin_zones(
         })
     }
 }
-pub unsafe fn sift_rs_col_next(src: &mut SiftColSourceC, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
+pub fn sift_rs_col_next(src: &mut SiftColSourceC, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
     unsafe {
         let arena = src.unit.arena().as_ptr();
         sift_r3_mcxt_reset(arena);

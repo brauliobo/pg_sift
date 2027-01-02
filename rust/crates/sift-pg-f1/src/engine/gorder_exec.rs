@@ -15,7 +15,7 @@ pub(crate) fn sift_rs_f1_gwalk_exec(
     snap: Option<&HostSnap>,
     keep: Option<&mut SiftF1GOrdKeepC>,
 ) -> Result<(bool, Winners), SiftError> {
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
+    let _old_mcxt = crate::common::switch_mcxt(cx);
     gorder_op::run_walk(sh, heap, index, snap, keep)
 }
 pub(crate) fn sift_rs_f1_order_scan_rows(

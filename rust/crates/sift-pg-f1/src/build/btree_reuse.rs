@@ -235,7 +235,7 @@ pub(crate) fn begin_rebuild(
         let lim = f1_limit_get(c"eset_rows", SIFT_ESET_ROWS as i64) as u64;
         let mut ords = 0;
         sp_leaves = if rows > lim { sift_colw_entry_leaves(cr.preagg(), cr.ncols, &mut ords) } else { 0 };
-        guard = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx.mcxt().as_ptr()) });
+        guard = Some(crate::common::switch_mcxt(pcx.mcxt()));
     }
     Ok(RebuildInit {
         pcx,

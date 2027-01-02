@@ -251,12 +251,10 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
 }
 pub extern "C" fn sift_rs_b2_mops_promote_next(index: Option<&HostRel>, _prop: bool, _busy: Option<&mut u64>) -> c_int {
     let Some(index) = index else { return 0 };
-    unsafe {
-        pg_result_out(index.as_ptr(), 0, |o| {
-            *o = crate::maint::ops::sift_rs_maint_promote_next(index)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0, |o| {
+        *o = crate::maint::ops::sift_rs_maint_promote_next(index)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_rs_b2_mops_merge_next(
     index: Option<&HostRel>,
@@ -266,30 +264,22 @@ pub extern "C" fn sift_rs_b2_mops_merge_next(
     _busy: Option<&mut u64>,
 ) -> c_int {
     let Some(index) = index else { return 0 };
-    unsafe {
-        pg_result_out(index.as_ptr(), 0, |o| {
-            *o = crate::maint::merge::step::sift_rs_maint_merge_next(index, force, goal)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0, |o| {
+        *o = crate::maint::merge::step::sift_rs_maint_merge_next(index, force, goal)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_rs_b2_mops_net(index: Option<&HostRel>) {
     let Some(index) = index else { return };
-    unsafe {
-        pg_result(index.as_ptr(), || crate::maint::ops::sift_rs_maint_net_refresh(index));
-    }
+    crate::common::rel_result(Some(index), || crate::maint::ops::sift_rs_maint_net_refresh(index));
 }
 pub extern "C" fn sift_rs_b2_mops_roots(index: Option<&HostRel>, heap: Option<&HostRel>) {
     let (Some(index), Some(heap)) = (index, heap) else { return };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || crate::maint::sql_worker::roots_verify_impl(index, heap));
-    }
+    crate::common::rel_result(Some(index), || crate::maint::sql_worker::roots_verify_impl(index, heap));
 }
 pub extern "C" fn sift_rs_b2_mops_reap(index: Option<&HostRel>, heap: Option<&HostRel>) {
     let (Some(index), Some(heap)) = (index, heap) else { return };
-    unsafe {
-        pg_result(index.as_ptr(), || crate::maint::ops::sift_rs_maint_reap_overflow(index, heap));
-    }
+    crate::common::rel_result(Some(index), || crate::maint::ops::sift_rs_maint_reap_overflow(index, heap));
 }
 pub extern "C" fn sift_rs_b2_mops_switching(index: Option<&HostRel>, old: Option<PgRef<'_, u64>>, nold: c_int) {
     let Some(index) = index else { return };
@@ -302,19 +292,15 @@ pub extern "C" fn sift_rs_b2_mops_switching(index: Option<&HostRel>, old: Option
 }
 pub extern "C" fn sift_rs_b2_mops_relocated(index: Option<&HostRel>, g1: u64, g2: u64, recut: u64) {
     let Some(index) = index else { return };
-    unsafe {
-        pg_result(index.as_ptr(), || crate::maint::ops::sift_rs_maint_relocated(index, g1, g2, recut));
-    }
+    crate::common::rel_result(Some(index), || crate::maint::ops::sift_rs_maint_relocated(index, g1, g2, recut));
 }
 pub extern "C" fn sift_rs_b2_mops_rewrite_due(index: Option<&HostRel>) -> *const c_char {
     let Some(index) = index else { return ptr::null() };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), ptr::null(), |o| {
-            *o = crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx(index)?
-                .map_or(ptr::null(), core::ffi::CStr::as_ptr);
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), ptr::null(), |o| {
+        *o = crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx(index)?
+            .map_or(ptr::null(), core::ffi::CStr::as_ptr);
+        Ok(())
+    })
 }
 pub extern "C" fn sift_rs_b2_mops_rewrite_all(why: Option<PgRef<'_, c_char>>) -> bool {
     unsafe {
@@ -325,7 +311,7 @@ pub extern "C" fn sift_rs_b2_mops_rewrite_all(why: Option<PgRef<'_, c_char>>) ->
 }
 pub extern "C" fn sift_rs_b2_mops_vac_done(index: Option<&HostRel>) {
     let Some(index) = index else { return };
-    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || maint_buffer_request_rs(index)) };
+    crate::common::rel_result(Some(index), || maint_buffer_request_rs(index));
 }
 pub(crate) fn seg_xstamp_get(e: &SiftSegEntry) -> Option<u32> {
     if (e.flags & SIFT_SEG_XSTAMP) != 0 { Some(e.reserved) } else { None }

@@ -17,7 +17,7 @@ use sift_pg_base::pg::RelFields;
 pub(crate) fn sift_col_point_tids(src: &SiftColSourceC) -> &[u64] {
     &src.ptid
 }
-pub unsafe fn sift_col_wbuf_lookup_ok(d: &SiftColDef, op: u32, nvals: i32) -> bool {
+pub fn sift_col_wbuf_lookup_ok(d: &SiftColDef, op: u32, nvals: i32) -> bool {
     unsafe {
         if (op != SIFT_COL_CMP_EQ && op != SIFT_COL_CMP_IN) || !(1..=SIFT_CWBUF_LOOKUP_MAX).contains(&nvals) {
             return false;

@@ -221,10 +221,10 @@ pub fn sift_conn_why_name(why: c_int) -> &'static core::ffi::CStr {
     ];
     CONNECTION_REASON_NAMES.get(why as usize).copied().unwrap_or(c"ok")
 }
-pub unsafe fn sift_conn_has(k: &SiftConnKeysC, key: i64) -> bool {
+pub fn sift_conn_has(k: &SiftConnKeysC, key: i64) -> bool {
     unsafe { crate::guard::opt_slice(k.keys, k.n as usize) }.binary_search(&key).is_ok()
 }
-pub unsafe fn sift_conn_keys_free(k: &mut SiftConnKeysC) {
+pub fn sift_conn_keys_free(k: &mut SiftConnKeysC) {
     let keys = core::mem::take(k);
     unsafe {
         host_free(keys.keys);

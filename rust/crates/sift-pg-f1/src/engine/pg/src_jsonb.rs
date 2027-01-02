@@ -142,12 +142,10 @@ fn src_filter_key_impl(s: &mut SiftF1SrcC<'_>, t: &SiftF1TypeTestC, bits: &mut R
 }
 pub fn sift_f1_src_filter_key(s: &mut SiftF1SrcC<'_>, t: &SiftF1TypeTestC, bits: &mut RowMask<'_>) -> bool {
     let mut out = false;
-    unsafe {
-        pg_global::result(|| {
-            out = src_filter_key_impl(s, t, bits)?;
-            Ok(())
-        });
-    }
+    crate::common::global_result(|| {
+        out = src_filter_key_impl(s, t, bits)?;
+        Ok(())
+    });
     out
 }
 pub fn sift_f1_src_read_presence(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(), SiftError> {

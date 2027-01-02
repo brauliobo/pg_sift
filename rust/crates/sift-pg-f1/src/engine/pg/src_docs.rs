@@ -78,7 +78,7 @@ pub(super) fn src_fetch_row_impl(s: &mut SiftF1SrcC<'_>, tag: u64) -> Result<boo
     }
 }
 pub extern "C" fn sift_f1_src_fetch_row(s: &mut SiftF1SrcC<'_>, tag: u64) -> bool {
-    unsafe { pg_global::result_out(false, |out| Ok(*out = src_fetch_row_impl(s, tag)?)) }
+    crate::common::global_result_out(false, |out| Ok(*out = src_fetch_row_impl(s, tag)?))
 }
 pub(super) enum Document {
     Missing,
@@ -121,7 +121,7 @@ pub(super) fn fetch_doc(s: &mut SiftF1SrcC<'_>, tag: u64, att: c_int) -> Result<
         return Ok(Document::Missing);
     }
     if s.doc_estate().is_none() {
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(s.memory().as_ptr()) };
+        let _old_mcxt = crate::common::switch_mcxt(s.memory());
         let res = (|| -> Result<(), SiftError> {
             let re = unsafe { pg::create_executor_state(s.fslot().as_ptr().cast()) }?;
             s.set_doc_estate(unsafe { PgRef::from_raw(re.0.cast()) });
@@ -201,20 +201,18 @@ fn heap_types(s: &mut SiftF1SrcC<'_>, l: &SiftSrcLeafC, bits: &mut [u64], tags: 
 }
 pub fn sift_f1_src_filter_types(s: &mut SiftF1SrcC<'_>, l: &SiftSrcLeafC, types: u32, bits: &mut RowMask<'_>) -> bool {
     let mut out = false;
-    unsafe {
-        pg_global::result(|| {
-            let given = bits.to_vec();
-            if let Some(found) = s.filter_types(l.id, types, bits)? {
-                out = found;
-                return Ok(());
-            }
-            bits.copy_from_slice(&given);
-            let mut tags = vec![0; s.unit.nrow as usize];
-            heap_types(s, l, bits, &mut tags)?;
-            out = sift_rs_eng_filter_json_types(bits, &tags, &SIFT_SRC_JT_MASKS, types);
-            Ok(())
-        });
-    }
+    crate::common::global_result(|| {
+        let given = bits.to_vec();
+        if let Some(found) = s.filter_types(l.id, types, bits)? {
+            out = found;
+            return Ok(());
+        }
+        bits.copy_from_slice(&given);
+        let mut tags = vec![0; s.unit.nrow as usize];
+        heap_types(s, l, bits, &mut tags)?;
+        out = sift_rs_eng_filter_json_types(bits, &tags, &SIFT_SRC_JT_MASKS, types);
+        Ok(())
+    });
     out
 }
 pub fn sift_f1_src_read_types(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(), SiftError> {
@@ -416,7 +414,7 @@ fn raise_column(s: &mut SiftF1SrcC<'_>, c: usize, tag: u64) -> Result<(), SiftEr
 }
 pub fn sift_f1_src_fill_docs(s: Option<&mut SiftF1SrcC<'_>>, b: Option<&SiftAggBatchC>) {
     if let (Some(s), Some(b)) = (s, b) {
-        unsafe { pg_global::result(|| fill_docs_impl(s, b)) };
+        crate::common::global_result(|| fill_docs_impl(s, b));
     }
 }
 pub(crate) fn sift_cpg_src_fill_heap_rows(

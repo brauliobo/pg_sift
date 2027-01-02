@@ -23,7 +23,6 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
-use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::pages::PgPages;
 use sift_pg_col::host::types::SiftColBatchC;
 use sift_table_f1::gcache_engine::F1BulkPlan;
@@ -113,7 +112,7 @@ impl<'r> BulkWriter<'r> {
         let owner = default_mcxt()?;
         let cx = owner.mcxt();
         // SAFETY: the owner outlives the segment, the batch and this guard.
-        let _cx = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
+        let _cx = crate::common::switch_mcxt(cx);
         let seg = OpenSegment::open(old, seg, Some(cx))?;
         let batch: *mut SiftColBatchC =
             host::batch_create(cx.as_ptr(), ptr::from_ref(seg.get().schema()).cast_mut().cast())?.cast();
@@ -122,8 +121,7 @@ impl<'r> BulkWriter<'r> {
         let mut values = RowBuf::default();
         for unit in 0..seg.units().len() as u32 {
             cseg_decode_unit(seg.get(), batch, u64::from(unit))?;
-            // SAFETY: the batch holds the keys, and the versions if there are any, of its rows.
-            let view = unsafe { crate::abi::F1BatchView::from_ref(batch) };
+            let view = crate::abi::F1BatchView::from_ref(batch);
             let (xmin, cmin) = if batch.hasver { (view.xmin(), view.cmin()) } else { (&[][..], &[][..]) };
             for (r, &key) in view.tids().iter().enumerate() {
                 let at = |versions: &[u32]| versions.get(r).copied().unwrap_or(0);

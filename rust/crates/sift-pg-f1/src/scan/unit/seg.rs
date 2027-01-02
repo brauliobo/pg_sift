@@ -249,7 +249,7 @@ pub(crate) fn sift_col_unit_super(unit: &SiftColUnitC) -> Option<(Segment<'_>, u
         Some((seg, cseg_super_of(seg, cu.u, cu.nsu)?))
     }
 }
-pub unsafe fn sift_col_unit_stored(unit: &SiftColUnitC) -> Option<(&crate::seg::SiftColSegmentC, u32)> {
+pub fn sift_col_unit_stored(unit: &SiftColUnitC) -> Option<(&crate::seg::SiftColSegmentC, u32)> {
     {
         let cu = ColUnit::borrow(unit);
         if cu.nsu > 0 {

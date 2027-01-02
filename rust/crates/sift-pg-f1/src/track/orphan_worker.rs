@@ -106,77 +106,55 @@ pub extern "C" fn sift_col_dead_note_row(
     old: Option<&sift_abi::HostSlot>,
     upto: i16,
 ) {
-    unsafe {
-        pg_global::result(|| {
-            let (Some(st), Some(slot)) = (d, old) else {
-                return Ok(());
-            };
-            crate::track::dv::sift_rs_col_dead_note_row(st, slot, upto)
-        });
-    }
+    crate::common::global_result(|| {
+        let (Some(st), Some(slot)) = (d, old) else {
+            return Ok(());
+        };
+        crate::track::dv::sift_rs_col_dead_note_row(st, slot, upto)
+    });
 }
 pub extern "C" fn sift_col_dead_add(d: Option<&mut crate::track::dv::SiftColDeadRs>, key: u64) {
-    unsafe {
-        pg_global::result(|| {
-            let st = d.ok_or_else(|| SiftError::invalid("null SiftColDeadRs"))?;
-            crate::track::dv::sift_rs_col_dead_add(st, key)
-        });
-    }
+    crate::common::global_result(|| {
+        let st = d.ok_or_else(|| SiftError::invalid("null SiftColDeadRs"))?;
+        crate::track::dv::sift_rs_col_dead_add(st, key)
+    });
 }
 pub extern "C" fn sift_col_dead_end(d: Option<Box<crate::track::dv::SiftColDeadRs>>) {
-    unsafe {
-        pg_global::result(|| {
-            let Some(boxed) = d else {
-                return Ok(());
-            };
-            crate::track::dv::sift_rs_col_dead_end(boxed)
-        });
-    }
+    crate::common::global_result(|| {
+        let Some(boxed) = d else {
+            return Ok(());
+        };
+        crate::track::dv::sift_rs_col_dead_end(boxed)
+    });
 }
 pub extern "C" fn sift_col_track_check(heap: Option<&HostRel>, index: Option<&HostRel>) {
-    unsafe {
-        pg_global::result(|| crate::track::track::sift_rs_col_track_check(heap, index));
-    }
+    crate::common::global_result(|| crate::track::track::sift_rs_col_track_check(heap, index));
 }
 pub extern "C" fn sift_col_track_rebaseline(index: Option<&HostRel>, heap: Option<&HostRel>) -> bool {
-    unsafe {
-        pg_global::result_out(false, |r| {
-            let idx = index.ok_or_else(|| SiftError::invalid("null index"))?;
-            let hp = heap.ok_or_else(|| SiftError::invalid("null heap"))?;
-            *r = crate::track::track::sift_rs_col_track_rebaseline(idx, hp)?;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(false, |r| {
+        let idx = index.ok_or_else(|| SiftError::invalid("null index"))?;
+        let hp = heap.ok_or_else(|| SiftError::invalid("null heap"))?;
+        *r = crate::track::track::sift_rs_col_track_rebaseline(idx, hp)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_col_track_delete_trigger(trigger: u32) {
-    unsafe {
-        pg_global::result(|| crate::track::drop::sift_rs_col_track_delete_trigger(trigger));
-    }
+    crate::common::global_result(|| crate::track::drop::sift_rs_col_track_delete_trigger(trigger));
 }
 pub fn sift_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: bool) {
-    unsafe {
-        pg_global::result(|| crate::track::drop::sift_rs_col_track_dropping(indexoid, heapoid, concurrent));
-    }
+    crate::common::global_result(|| crate::track::drop::sift_rs_col_track_dropping(indexoid, heapoid, concurrent));
 }
 pub extern "C" fn sift_col_track_orphan_fired() {
-    unsafe {
-        pg_global::result(crate::track::drop::sift_rs_col_track_orphan_fired);
-    }
+    crate::common::global_result(crate::track::drop::sift_rs_col_track_orphan_fired);
 }
 pub fn sift_col_track_init() {
-    unsafe {
-        pg_global::result(crate::track::drop::sift_rs_col_track_init);
-    }
+    crate::common::global_result(crate::track::drop::sift_rs_col_track_init);
 }
 pub extern "C" fn sift_col_track_orphans_main(main_arg: usize) {
-    unsafe {
-        pg_global::result(|| crate::track::drop::sift_rs_col_track_orphans_main(main_arg as u32));
-    }
+    crate::common::global_result(|| crate::track::drop::sift_rs_col_track_orphans_main(main_arg as u32));
 }
 pub extern "C" fn sift_col_f1_track_reconcile(index: Option<&HostRel>) {
-    unsafe {
-        pg_global::result(|| crate::track::track::sift_rs_col_f1_track_reconcile(index));
-    }
+    crate::common::global_result(|| crate::track::track::sift_rs_col_f1_track_reconcile(index));
 }
 pub use crate::track::track::sift_rs_col_track_own as sift_col_track_own;
 

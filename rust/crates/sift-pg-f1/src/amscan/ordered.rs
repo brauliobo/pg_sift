@@ -340,7 +340,7 @@ impl OrdScan {
         // SAFETY: the context is deleted by `ordered_end_impl`, after the scan that borrows it.
         let cx = unsafe { sift_pg_base::pg::context(cx) };
         // SAFETY: the tuples and the source stay in this context.
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
+        let _old_mcxt = crate::common::switch_mcxt(cx);
         // SAFETY: the context is current.
         let tuples = OrdTuples::form(scan, so.ordpair)?;
         let src = {

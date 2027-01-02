@@ -118,7 +118,7 @@ pub(crate) fn get_string(ks: &mut RsKeyStore, code: u32) -> Result<&[u8], sift_h
         Ok(cdict_slice(ks.current_run(), local))
     }
 }
-pub unsafe fn sift_rs_ks_open_epoch(store: u32, lock: i32, epoch: u64) -> Result<OpenKeyStore, sift_host::SiftError> {
+pub fn sift_rs_ks_open_epoch(store: u32, lock: i32, epoch: u64) -> Result<OpenKeyStore, sift_host::SiftError> {
     unsafe {
         let mut rel = ptr::null_mut();
         let view_cx: *mut HostMemCtx =
@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_ks_open_epoch(store: u32, lock: i32, epoch: u64) -> Result
 fn store(ks: &mut SiftKeyStore) -> &mut RsKeyStore {
     unsafe { &mut *ptr::from_mut(ks).cast() }
 }
-pub unsafe fn sift_rs_ks_close(ks: Option<&mut SiftKeyStore>) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_ks_close(ks: Option<&mut SiftKeyStore>) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(ks) = ks else { return Ok(()) };
         let ks = store(ks);
@@ -154,14 +154,14 @@ pub unsafe fn sift_rs_ks_close(ks: Option<&mut SiftKeyStore>) -> Result<(), sift
         host_result!(sift_ks_close_rel_try(rel, view_cx))
     }
 }
-pub unsafe fn sift_rs_ks_refresh(ks: &mut SiftKeyStore) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_ks_refresh(ks: &mut SiftKeyStore) -> Result<(), sift_host::SiftError> {
     { refresh_view(store(ks)) }?;
     Ok(())
 }
-pub unsafe fn sift_rs_ks_string(ks: &mut SiftKeyStore, code: u32) -> Result<&[u8], sift_host::SiftError> {
+pub fn sift_rs_ks_string(ks: &mut SiftKeyStore, code: u32) -> Result<&[u8], sift_host::SiftError> {
     get_string(store(ks), code)
 }
-pub unsafe fn sift_rs_ks_find_code(ks: &mut SiftKeyStore, key: &[u8]) -> Result<i64, sift_host::SiftError> {
+pub fn sift_rs_ks_find_code(ks: &mut SiftKeyStore, key: &[u8]) -> Result<i64, sift_host::SiftError> {
     unsafe {
         let ks = store(ks);
         if !ks.has_runs {

@@ -277,10 +277,10 @@ pub extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: Option<&mut b
     }
 }
 pub extern "C" fn sift_col_row_key_notnull(heap: &sift_abi::HostRel, att: i16) -> bool {
-    unsafe { pg_global::result_out(false, |ok| Ok(*ok = row_key_notnull_impl(heap, att)?)) }
+    crate::common::global_result_out(false, |ok| Ok(*ok = row_key_notnull_impl(heap, att)?))
 }
 pub extern "C" fn sift_col_row_key_unique(heap: &sift_abi::HostRel, att: i16) -> u32 {
-    unsafe { pg_global::result_out(INVALID_OID, |oid| Ok(*oid = row_key_unique_impl(heap, att)?)) }
+    crate::common::global_result_out(INVALID_OID, |oid| Ok(*oid = row_key_unique_impl(heap, att)?))
 }
 pub extern "C" fn sift_col_primary_key(heap: &sift_abi::HostRel, pk: Option<&mut i16>) -> u32 {
     unsafe {
@@ -380,10 +380,10 @@ pub(crate) fn row_key_prepare_impl(heap: &sift_abi::HostRel, index: &sift_abi::H
     }
 }
 pub extern "C" fn sift_col_index_attno_in(index: &sift_abi::HostRel, att: c_int, rel: &sift_abi::HostRel) -> i16 {
-    unsafe { pg_global::result_out(0i16, |out| Ok(*out = index_attno_in_impl(index, att, rel)?)) }
+    crate::common::global_result_out(0i16, |out| Ok(*out = index_attno_in_impl(index, att, rel)?))
 }
 pub extern "C" fn sift_col_row_key_attno(index: &sift_abi::HostRel, rel: &sift_abi::HostRel) -> i16 {
-    unsafe { pg_global::result_out(0i16, |out| Ok(*out = row_key_attno_impl(index, rel)?)) }
+    crate::common::global_result_out(0i16, |out| Ok(*out = row_key_attno_impl(index, rel)?))
 }
 pub(crate) fn sift_col_track_old_keys(
     index: &sift_abi::HostRel,

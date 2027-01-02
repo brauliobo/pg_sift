@@ -480,22 +480,20 @@ pub extern "C" fn sift_col_amrescan(
     }
 }
 pub extern "C" fn sift_col_amendscan(scan: &HostIndexScan) {
-    unsafe { pg_global::result(|| access::end_scan(scan)) };
+    crate::common::global_result(|| access::end_scan(scan));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_amcanreturn(index: &HostRel, attno: c_int) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = crate::amscan::amcanreturn_pg_try(index, attno)?;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(false, |out| {
+        *out = crate::amscan::amcanreturn_pg_try(index, attno)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_col_ammarkpos(scan: &HostIndexScan) {
-    unsafe { pg_global::result(|| access::position(scan, false)) };
+    crate::common::global_result(|| access::position(scan, false));
 }
 pub extern "C" fn sift_col_amrestrpos(scan: &HostIndexScan) {
-    unsafe { pg_global::result(|| access::position(scan, true)) };
+    crate::common::global_result(|| access::position(scan, true));
 }
 fn scan_with_context<T: Default>(scan: &HostIndexScan, run: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {

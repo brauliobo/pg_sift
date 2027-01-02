@@ -17,8 +17,8 @@ use sift_pg_base::pg::mem::alloc_slice_current;
 use sift_pg_base::pg::pg_entry;
 use sift_pg_base::pg_leaf;
 /* ---- F1 Lane entrypoints ---- */
-pub unsafe fn sift_lane_flag_sealed(index: &sift_abi::HostRel, entry: &CSiftSegEntry, whole: bool) {
-    unsafe { pg_result(index.as_ptr(), || crate::lane::ops::f1lt_flag_chains_rs(index, entry, whole)) };
+pub fn sift_lane_flag_sealed(index: &sift_abi::HostRel, entry: &CSiftSegEntry, whole: bool) {
+    crate::common::rel_result(Some(index), || crate::lane::ops::f1lt_flag_chains_rs(index, entry, whole));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_seal(
@@ -55,12 +55,10 @@ pub fn sift_lane_seal_ex(
     f1lt_seal_open_rs(index, hdrsize, format, flags, SealRule::When { force, limit, has_records })
 }
 pub extern "C" fn sift_lane_rotate(index: &sift_abi::HostRel, hdrsize: usize, format: u16, flags: u16) -> u64 {
-    unsafe {
-        pg_result_out(index.as_ptr(), 0u64, |generation| {
-            *generation = sift_lane_rotate_ex(index, hdrsize, format, flags)?.generation;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), 0u64, |generation| {
+        *generation = sift_lane_rotate_ex(index, hdrsize, format, flags)?.generation;
+        Ok(())
+    })
 }
 pub fn sift_lane_rotate_ex(
     index: &HostRel,

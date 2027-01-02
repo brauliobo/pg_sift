@@ -151,7 +151,7 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
     let (SlotAttrs { desc, mcxt, values: vals_sl, nulls: isn_sl }, ss) = SlotAttrs::borrow(sl);
     let natts = natts_req.min(vals_sl.len() as c_int);
     // SAFETY: the slot remains live until the previous context is restored.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr()) };
+    let _old_mcxt = crate::common::switch_mcxt(mcxt);
     let res: Result<(), SiftError> = (|| {
         let pin = ss.g.as_mut().ok_or_else(|| SiftError::invariant("missing lazy scan"))?;
         if !gscan_fill_rs(pin, ss.token, ss.pos, nvalid, natts, vals_sl, isn_sl)? {
@@ -352,7 +352,7 @@ pub(crate) fn slot_store_tuple_rs(sl: &mut HostSlot, tup: &HeapTupleData) -> Res
     crate::table::f2::pg::clear_slot(sl_ptr.cast())?;
     let (SlotAttrs { desc, mcxt, values, nulls }, ss) = SlotAttrs::borrow(sl);
     // SAFETY: the slot owns the context until the previous context is restored.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr()) };
+    let _old_mcxt = crate::common::switch_mcxt(mcxt);
     let copy_res = crate::table::f2::pg::copy_tuple(ptr::from_ref(tup).cast_mut().cast());
     drop(_old_mcxt);
     let copy = copy_res?;

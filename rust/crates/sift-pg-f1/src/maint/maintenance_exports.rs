@@ -103,21 +103,19 @@ pub fn sift_col_f1_track_step(index: &HostRel) -> c_int {
     }
 }
 pub extern "C" fn sift_col_maint_worker_main(arg: usize) {
-    unsafe { pg_global::result(|| sift_rs_col_maint_worker(arg, 0)) };
+    crate::common::global_result(|| sift_rs_col_maint_worker(arg, 0));
 }
 pub extern "C" fn sift_col_read_promote_worker_main(arg: usize) {
-    unsafe { pg_global::result(|| sift_rs_col_maint_worker(arg, 1)) };
+    crate::common::global_result(|| sift_rs_col_maint_worker(arg, 1));
 }
 pub extern "C" fn sift_col_track_worker_main(arg: usize) {
-    unsafe { pg_global::result(|| sift_rs_col_maint_worker(arg, 2)) };
+    crate::common::global_result(|| sift_rs_col_maint_worker(arg, 2));
 }
 pub extern "C" fn sift_col_dv_fold(index: &HostRel, log: &sift_abi::HostF1Log, hz: u32) -> u64 {
-    unsafe {
-        pg_global::result_out(0u64, |o| {
-            *o = sift_rs_col_dv_fold(index, log, hz)?;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(0u64, |o| {
+        *o = sift_rs_col_dv_fold(index, log, hz)?;
+        Ok(())
+    })
 }
 fn maint_sql_call(w: c_int, fcinfo: &HostCallInfo) -> usize {
     unsafe { pg_global::call_out(0usize, |d, eb| sift_rs_col_maint_sql(w, fcinfo, &mut *d, &mut *eb)) }
@@ -162,7 +160,7 @@ pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut SiftIndexS
     unsafe { pg_global::result(|| crate::maint::sql_worker::col_stats_impl(&*index, &mut *st.cast())) };
 }
 pub extern "C" fn sift_col_scan_note(index: &HostRel, src: &mut crate::abi::src::SiftColSourceC) {
-    unsafe { sift_pg_base::pg::frame::global::result(|| col_scan_note_try(index, src)) };
+    crate::common::global_result(|| col_scan_note_try(index, src));
 }
 pub extern "C" fn sift_col_reads_flush(index: &HostRel) {
     unsafe { pg_result(index.as_ptr(), || pg::reads_flush(index.as_ptr().cast())) };

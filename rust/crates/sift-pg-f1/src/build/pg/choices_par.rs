@@ -461,15 +461,13 @@ pub(crate) fn explain_options_srf(fcinfo: &HostCallInfo) -> Result<ExplainCall<'
 }
 
 pub(crate) fn sift_col_choices_say(index: &HostRel) {
-    unsafe {
-        pg_global::result(|| sift_rs_col_choices_say(None, index, crate::build::SIFT_CHOICE_CAP));
-    }
+    crate::common::global_result(|| sift_rs_col_choices_say(None, index, crate::build::SIFT_CHOICE_CAP));
 }
 
 /// Public PG SQL entrypoint `sift_col_index_choices`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1a2_col_index_choices(fcinfo: &HostCallInfo) -> usize {
-    unsafe { pg_global::result(|| sift_rs_col_index_choices(fcinfo)) };
+    crate::common::global_result(|| sift_rs_col_index_choices(fcinfo));
     // `PG_RETURN_NULL()` sets `fcinfo->isnull = true` and returns 0; materialized SRF ignores return value.
     0
 }
@@ -477,7 +475,7 @@ pub extern "C" fn sift_rs_f1a2_col_index_choices(fcinfo: &HostCallInfo) -> usize
 /// Public PG SQL entrypoint `sift_help`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1a2_help(fcinfo: &HostCallInfo) -> usize {
-    unsafe { pg_global::result(|| sift_rs_help(fcinfo)) };
+    crate::common::global_result(|| sift_rs_help(fcinfo));
     0
 }
 

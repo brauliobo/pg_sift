@@ -349,7 +349,7 @@ impl EntrySet {
     pub(crate) fn add(&mut self, cx: &HostMemCtx, key: i64, code: u64) -> Result<(), SiftError> {
         if self.n == self.buf.len() {
             #[cfg(feature = "host-pg")]
-            let _guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
+            let _guard = crate::common::switch_mcxt(cx);
             if self.n < self.maxrows {
                 let mut next = Entries::new(cx, (2 * self.n).max(1024).min(self.maxrows))?;
                 next[..self.n].copy_from_slice(&self.buf);
@@ -374,7 +374,7 @@ impl EntrySet {
     }
     pub(crate) fn seal(&mut self, cx: &HostMemCtx, map: Option<&[i64]>) -> Result<(), SiftError> {
         #[cfg(feature = "host-pg")]
-        let _guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
+        let _guard = crate::common::switch_mcxt(cx);
         if let Some(raw) = self.raw.take() {
             write(&raw, &self.buf[..self.n])?;
             raw.rewind()?;

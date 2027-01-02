@@ -394,19 +394,10 @@ pub extern "C" fn sift_scope_refuse(
     before: f64,
     added: f64,
 ) {
-    unsafe {
-        pg_global::result(|| {
-            sift_rs_scope_refuse(
-                sift_pg_base::guard::cstr_or_empty(what.map_or(ptr::null(), |p| p.as_ptr().cast_const())),
-                limit,
-                entries,
-                rows,
-                estimated,
-                before,
-                added,
-            )
-        });
-    }
+    crate::common::global_result(|| {
+        let what = unsafe { sift_pg_base::guard::cstr_or_empty(what.map_or(ptr::null(), |p| p.as_ptr().cast_const())) };
+        sift_rs_scope_refuse(what, limit, entries, rows, estimated, before, added)
+    });
 }
 /// What an index build scan reads.
 pub(crate) enum ScanRange {

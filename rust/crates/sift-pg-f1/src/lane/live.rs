@@ -428,17 +428,11 @@ pub(crate) fn live2_write_run_rs(
 ///
 /// # Safety
 /// The caller runs where PostgreSQL may raise.
-pub unsafe fn sift_seg_read_header<'a>(
-    index: &sift_abi::HostRel,
-    entry: &CSiftSegEntry,
-    cx: McxtRef<'a>,
-) -> &'a mut [u8] {
-    unsafe {
-        pg_result_out(index.as_ptr(), Default::default(), |out| {
-            *out = seg_read_header_used_rs(index, entry, cx)?;
-            Ok(())
-        })
-    }
+pub fn sift_seg_read_header<'a>(index: &sift_abi::HostRel, entry: &CSiftSegEntry, cx: McxtRef<'a>) -> &'a mut [u8] {
+    crate::common::rel_result_out(Some(index), Default::default(), |out| {
+        *out = seg_read_header_used_rs(index, entry, cx)?;
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_mark_dirty(index: *mut sift_abi::HostRel, entry: *mut CSiftSegEntry) {

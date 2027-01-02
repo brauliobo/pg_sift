@@ -350,8 +350,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
     if let Some(old) = old_seg {
         #[cfg(feature = "testing")]
         crate::table::f2::pg::test_gate(sift_tbl_seal_gate)?;
-        // SAFETY: `rel` is open and `old` is a valid directory segment entry.
-        unsafe { sift_lane_flag_sealed(&*rel, &old, true) };
+        sift_lane_flag_sealed(rel, &old, true);
     }
     refresh(rel, st)?;
     if old_seg.is_some() && f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_INLINE_PROMOTE) && !settle_async(rel, st)? {

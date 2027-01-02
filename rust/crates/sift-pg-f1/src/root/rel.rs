@@ -222,14 +222,12 @@ pub extern "C" fn sift_f1_init_rel(
     defs: Option<PgRef<'_, SiftColDef>>,
     names: Option<PgRef<'_, Option<PgRef<'_, c_char>>>>,
 ) {
-    unsafe {
-        pg_global::result(|| {
-            let (Some(r), Some(defs), Some(names)) = (r, defs, names) else {
-                return Err(SiftError::invariant("index setup without its buffers"));
-            };
-            f1_init_rel_impl(index, r, defs, names)
-        })
-    };
+    crate::common::global_result(|| {
+        let (Some(r), Some(defs), Some(names)) = (r, defs, names) else {
+            return Err(SiftError::invariant("index setup without its buffers"));
+        };
+        f1_init_rel_impl(index, r, defs, names)
+    });
 }
 pub extern "C" fn sift_f1_stored_layout(index: &HostRel, hash: Option<&mut u32>, flags: Option<&mut u32>) -> bool {
     let mut ok = false;
@@ -302,10 +300,8 @@ pub extern "C" fn sift_f1_rekey_layout(
     ok
 }
 pub extern "C" fn sift_f1_alter_check(index: &HostRel, _before: u64) {
-    unsafe { pg_global::result(|| relops_alter_check_rs(index)) };
+    crate::common::global_result(|| relops_alter_check_rs(index));
 }
 pub extern "C" fn sift_f1_check_build_features(heap: Option<&HostRel>, index: &HostRel) {
-    unsafe {
-        pg_global::result(|| relops_check_build_features_rs(heap, index));
-    }
+    crate::common::global_result(|| relops_check_build_features_rs(heap, index));
 }

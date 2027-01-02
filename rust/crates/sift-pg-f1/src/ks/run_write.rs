@@ -301,7 +301,7 @@ pub fn sift_rs_ks_merge_current_check(segs: &[CSiftSegEntry], old: &[u64]) -> bo
     unsafe { sift_ks_visit(KS_VISIT_MERGE_CURRENT) };
     old.is_empty() || old.len() == segs.iter().map(|s| old.iter().filter(|&&g| g == s.generation).count()).sum()
 }
-pub unsafe fn sift_rs_ks_intern(
+pub fn sift_rs_ks_intern(
     ks: &mut SiftKeyStore,
     batch: &SiftCDict,
     pol: Option<&SiftCcPolicy>,
@@ -340,7 +340,7 @@ pub unsafe fn sift_rs_ks_intern(
         Ok(appended)
     }
 }
-pub unsafe fn sift_rs_ks_collect_old_extents(
+pub fn sift_rs_ks_collect_old_extents(
     rel: &HostRel,
     old: &[CSiftSegEntry],
     ext_out: &mut [CSiftExtent],

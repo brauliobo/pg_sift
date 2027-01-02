@@ -312,7 +312,7 @@ pub fn sift_rs_ks_find(heapoid: u32, attno: i16) -> Result<u32, sift_host::SiftE
 pub fn sift_rs_ks_finish_layout(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { host_result!(sift_ks_rel_finish_layout_try(rel, SIFT_KEYSTORE_META_FLAG)) }
 }
-pub unsafe fn sift_rs_ks_ensure_all(needs: &[CKeystoreNeed], index: &HostRel) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_ks_ensure_all(needs: &[CKeystoreNeed], index: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut list = needs.to_vec();
         sift_host::sort::sort_by(&mut list[..], &mut |a, b| a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno)));
@@ -327,7 +327,7 @@ pub unsafe fn sift_rs_ks_ensure_all(needs: &[CKeystoreNeed], index: &HostRel) ->
         Ok(())
     }
 }
-pub unsafe fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let xid = host_out(0u32, |output, eb| sift_ks_note_drop_xid_try(output, eb))?;
         REL_STATE.with(|cell| {

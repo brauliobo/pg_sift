@@ -8,7 +8,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_entry;
 use sift_pg_base::pg_leaf;
 pub fn sift_dir_publish(index: &sift_abi::HostRel, chg: &CSiftDirChange, wt: Option<&sift_abi::HostWriteTarget>) {
-    unsafe { pg_result(index.as_ptr(), || crate::store::upd_run::try_store_update(index, chg, None, true, wt)) };
+    crate::common::rel_result(Some(index), || crate::store::upd_run::try_store_update(index, chg, None, true, wt));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_update(
@@ -54,19 +54,17 @@ pub fn sift_store_meta_flags(index: &sift_abi::HostRel) -> Result<u32, SiftError
     Ok(sift_abi::bytes::u32_at(b.bytes(), SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_FLAGS))
 }
 pub fn sift_store_meta_has_flag(index: &sift_abi::HostRel, flag: u32) -> bool {
-    unsafe {
-        pg_result_out(index.as_ptr(), false, |out| {
-            if try_rel_nblocks(index)? == 0 {
-                return Ok(());
-            }
-            let guard = try_read_buf(index, SIFT_METAPAGE_BLKNO, 1, PG_BUF_SHARE)?;
-            let m = &guard.bytes()[SIFT_PAGE_DATA_OFFSET..];
-            let magic = sift_abi::bytes::u32_at(m, SIFT_META_OFF_MAGIC);
-            let fl = sift_abi::bytes::u32_at(m, SIFT_META_OFF_FLAGS);
-            *out = magic == SIFT_MAGIC && (fl & flag) != 0;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), false, |out| {
+        if try_rel_nblocks(index)? == 0 {
+            return Ok(());
+        }
+        let guard = try_read_buf(index, SIFT_METAPAGE_BLKNO, 1, PG_BUF_SHARE)?;
+        let m = &guard.bytes()[SIFT_PAGE_DATA_OFFSET..];
+        let magic = sift_abi::bytes::u32_at(m, SIFT_META_OFF_MAGIC);
+        let fl = sift_abi::bytes::u32_at(m, SIFT_META_OFF_FLAGS);
+        *out = magic == SIFT_MAGIC && (fl & flag) != 0;
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_dir_alloc(n: c_int) -> *mut CSiftDirSnapshot {
@@ -177,11 +175,9 @@ pub(crate) fn libc_kill_self() {
 #[cfg(feature = "testing")]
 pub(crate) fn f1c_test_fault_error(after: bool, updates: i32) {
     let msg = format!("sift test: error {} directory update {updates}", if after { "after" } else { "before" });
-    unsafe {
-        pg_global::result(|| {
-            try_raise_ereport(PG_ELEVEL_ERROR, crate::store::host::PG_ERRCODE_OPERATOR_INTERVENTION, &msg, None, None)
-        });
-    }
+    crate::common::global_result(|| {
+        try_raise_ereport(PG_ELEVEL_ERROR, crate::store::host::PG_ERRCODE_OPERATOR_INTERVENTION, &msg, None, None)
+    });
 }
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]

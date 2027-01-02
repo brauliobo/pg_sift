@@ -131,8 +131,7 @@ pub(crate) fn sift_test_batch_column(
     leaf: i32,
     out: &mut [SiftTestBatchColumn],
 ) -> Result<(), SiftError> {
-    // SAFETY: the test holds the batch and its columns for the duration of the call.
-    let view = unsafe { crate::abi::F1BatchView::from_ref(&batch[0]) };
+    let view = crate::abi::F1BatchView::from_ref(&batch[0]);
     let col = &view.cols()[leaf as usize];
     out[0] = SiftTestBatchColumn { n: col.n, key: col.key, eoff: col.eoff };
     Ok(())

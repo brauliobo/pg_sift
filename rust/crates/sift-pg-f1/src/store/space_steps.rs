@@ -5,7 +5,6 @@ use crate::store::space_relocation::{
 };
 use sift_abi::{HostRel, HostWriteTarget};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::GetCurrentTimestamp;
 
@@ -100,7 +99,7 @@ impl Step<'_> {
     }
 }
 pub(super) fn space_step_cb_dispatch(rel: &HostRel, wt: &HostWriteTarget, arg: &mut Step<'_>) {
-    unsafe { pg_result(rel.as_ptr(), || arg.execute(rel, wt)) };
+    crate::common::rel_result(Some(rel), || arg.execute(rel, wt));
 }
 fn publish_change(wt: &HostWriteTarget, chg: &CSiftDirChange) -> Result<(), SiftError> {
     let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt.as_ptr(), p1: ptr::from_ref(chg).cast_mut());

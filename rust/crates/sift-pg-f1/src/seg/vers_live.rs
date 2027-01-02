@@ -180,32 +180,26 @@ pub(crate) fn dict_ref_load<'cx>(
     let mut packed = vec![0u8; (nbytes as usize) + size_of::<u64>()];
     seg.read(at + (size_of::<[u32; 5]>() as u64), &mut packed[..nbytes as usize])?;
     plain_dict(mcxt, col, head[1], |d_off| {
-        // SAFETY: the header identifies the keystore epoch and d_off covers all keys and the end offset.
-        unsafe {
-            let ks = crate::ks::run::sift_rs_ks_open_epoch(
-                head[3],
-                crate::abi::consts::ACCESS_SHARE_LOCK,
-                u64::from(head[4]),
-            )?;
-            let mut all: Vec<u8> = Vec::new();
-            ks.read(|store| {
-                for (i, slot) in d_off.iter_mut().enumerate().take(head[1] as usize) {
-                    let code = ckeyed_get(&packed, i * (head[2] as usize), head[2]);
-                    let key = sift_r3_keystore_string(store, code)?;
-                    if (all.len() as u64) + key.len() as u64 > MAX_ALLOC_SIZE as u64 {
-                        return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
-                    }
-                    *slot = all.len() as u32;
-                    all.extend_from_slice(key);
+        let ks =
+            crate::ks::run::sift_rs_ks_open_epoch(head[3], crate::abi::consts::ACCESS_SHARE_LOCK, u64::from(head[4]))?;
+        let mut all: Vec<u8> = Vec::new();
+        ks.read(|store| {
+            for (i, slot) in d_off.iter_mut().enumerate().take(head[1] as usize) {
+                let code = ckeyed_get(&packed, i * (head[2] as usize), head[2]);
+                let key = sift_r3_keystore_string(store, code)?;
+                if (all.len() as u64) + key.len() as u64 > MAX_ALLOC_SIZE as u64 {
+                    return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
                 }
-                Ok(())
-            })?;
-            d_off[head[1] as usize] = all.len() as u32;
-            Ok((all.len() as u64, move |data: &mut [u8]| {
-                data.copy_from_slice(&all);
-                Ok(())
-            }))
-        }
+                *slot = all.len() as u32;
+                all.extend_from_slice(key);
+            }
+            Ok(())
+        })?;
+        d_off[head[1] as usize] = all.len() as u32;
+        Ok((all.len() as u64, move |data: &mut [u8]| {
+            data.copy_from_slice(&all);
+            Ok(())
+        }))
     })
 }
 fn look_boff<'s>(seg: Segment<'s>, l: &mut DictLookC<'s>, b: u32) -> Result<[u32; 2], SiftError> {

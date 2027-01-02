@@ -69,7 +69,7 @@ impl ParallelBuildParts {
     fn offset(&self, slot: usize) -> usize {
         slot * colp_part_size(self.cap as i32)
     }
-    unsafe fn publish(&self, slot: usize, entries: &[SiftSegEntry]) {
+    fn publish(&self, slot: usize, entries: &[SiftSegEntry]) {
         unsafe {
             let base = self.base.add(self.offset(slot));
             sift_pg_base::guard::copy_opt(
@@ -80,7 +80,7 @@ impl ParallelBuildParts {
             base.cast::<c_int>().write(entries.len() as i32);
         }
     }
-    unsafe fn collect(&self, slots: c_int) -> Result<Vec<SiftSegEntry>, SiftError> {
+    fn collect(&self, slots: c_int) -> Result<Vec<SiftSegEntry>, SiftError> {
         let mut segs = Vec::new();
         for i in 0..slots as usize {
             unsafe {
@@ -105,7 +105,7 @@ impl ParallelBuildParts {
 }
 struct BuildGate<'a>(PgRef<'a, SiftColParGate>);
 impl BuildGate<'_> {
-    unsafe fn from_worker(worker: &ParallelWorker) -> Result<Self, SiftError> {
+    fn from_worker(worker: &ParallelWorker) -> Result<Self, SiftError> {
         unsafe { PgRef::from_raw(worker.p3) }.map(Self).ok_or_else(|| SiftError::invariant("missing worker gate"))
     }
     fn call(&self, op: i32, heap: f64, index: f64) -> Result<(f64, f64), SiftError> {
