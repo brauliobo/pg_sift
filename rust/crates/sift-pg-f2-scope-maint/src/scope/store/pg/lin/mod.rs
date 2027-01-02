@@ -86,7 +86,7 @@ pub(crate) fn sift_pg_transform_to_scope_log(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     *ok_out = false;
-    unsafe { crate::scope::store::pg::pg_try_copy(|| *ok_out = crate::host::sift_transform_to_scope_log(rel, log)) }
+    crate::scope::store::pg::pg_try_copy(|| *ok_out = crate::host::sift_transform_to_scope_log(rel, log))
 }
 #[inline]
 pub(crate) fn sift_pg_transform_find_lineage_ref(
@@ -210,16 +210,14 @@ pub(crate) fn sift_pg_transform_has_folded_check(
     deltas_only: bool,
     rows: Option<&mut u64>,
 ) -> Result<Option<bool>, sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            transform_root_present(rel).then(|| crate::host::sift_transform_has_folded(rel, retired, deltas_only, rows))
-        })
-    }
+    crate::scope::store::pg::pg_try_copy(|| {
+        transform_root_present(rel).then(|| crate::host::sift_transform_has_folded(rel, retired, deltas_only, rows))
+    })
 }
 #[inline]
 pub(crate) fn sift_pg_transform_root_exists(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     let mut exists = false;
-    (unsafe { crate::scope::store::pg::pg_try_copy(|| exists = transform_root_present(rel)) })?;
+    (crate::scope::store::pg::pg_try_copy(|| exists = transform_root_present(rel)))?;
     Ok(exists)
 }
 #[inline]

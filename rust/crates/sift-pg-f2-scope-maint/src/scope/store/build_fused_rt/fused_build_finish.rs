@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
         builders_close(fz, false);
     }
 }
-unsafe fn flush_scope(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError> {
+fn flush_scope(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (cx, old) = enter_temp_mcxt(c"sift scope fused flush".as_ptr())?;
         let who = fz.who;
@@ -168,7 +168,7 @@ unsafe fn flush_scope(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::Si
     }
 }
 /// Writes the summary of scope `s` to `file`, and gives back its length and the file.
-unsafe fn end_build<F: Borrow<SpillFile> + 'static>(
+fn end_build<F: Borrow<SpillFile> + 'static>(
     fz: &mut CF2ScopeFuse,
     s: i32,
     file: F,
@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
     }
 }
 /// Deletes what the participants wrote for scope `s`.
-unsafe fn objs_drop(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError> {
+fn objs_drop(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ord = (*fuse_scope_ptr(fz.h, s)).ord;
         for who in 0..(*fz.h).nparticipants {
@@ -345,7 +345,7 @@ unsafe fn objs_drop(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::Sift
         Ok(())
     }
 }
-pub(super) unsafe fn manifest_parts(
+pub(super) fn manifest_parts(
     fz: &mut CF2ScopeFuse,
     store: &mut CF2Store,
     mr: &CManifestRead,
@@ -373,7 +373,7 @@ pub(super) unsafe fn manifest_parts(
         p
     }
 }
-unsafe fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32, sift_host::SiftError> {
+fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let fz = &mut *fz_ptr;
         sift_f2_scope_fuse_flush(fz);

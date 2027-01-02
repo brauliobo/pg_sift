@@ -63,38 +63,36 @@ fn span_covers(outer: CSiftScopeSpan, inner: CSiftScopeSpan) -> bool {
         || (!inner.all && outer.lo <= inner.lo && (outer.hi_open || (!inner.hi_open && inner.hi <= outer.hi)))
 }
 fn gone_open(p: &crate::scope::store::structs::CScopeParts) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mask = gone_begin(p)?;
-        let (nparts, max_rows) = (p.n.get(), pg_try_copy(|| sift_pg_over_overlay_cap(p))?);
-        let mut grans: Vec<GoneGran> = Vec::new();
-        let mut total = 0u32;
-        let mut ok = true;
-        for i in 0..nparts {
-            if !ok {
+    let mask = gone_begin(p)?;
+    let (nparts, max_rows) = (p.n.get(), pg_try_copy(|| sift_pg_over_overlay_cap(p))?);
+    let mut grans: Vec<GoneGran> = Vec::new();
+    let mut total = 0u32;
+    let mut ok = true;
+    for i in 0..nparts {
+        if !ok {
+            break;
+        }
+        if i % SIFT_TIER_FETCH_BATCH as i32 == 0 {
+            let end = nparts.min(i + SIFT_TIER_FETCH_BATCH as i32);
+            sift_f2b_hook_gone_prime_batch(p, i, end, &mask)?;
+        }
+        let slot_ptr = &p.slots()[i as usize];
+        for g in sift_f2b_hook_gone_slot_granules(p, i, &mask)? {
+            let rows = pg_try_copy(|| sift_f2s_granule_gone(p, slot_ptr, g))?;
+            let n = rows.len() as u32;
+            if n == 0 {
+                continue;
+            }
+            if u64::from(total) + u64::from(n) > max_rows {
+                ok = false;
                 break;
             }
-            if i % SIFT_TIER_FETCH_BATCH as i32 == 0 {
-                let end = nparts.min(i + SIFT_TIER_FETCH_BATCH as i32);
-                sift_f2b_hook_gone_prime_batch(p, i, end, &mask)?;
-            }
-            let slot_ptr = &p.slots()[i as usize];
-            for g in sift_f2b_hook_gone_slot_granules(p, i, &mask)? {
-                let rows = pg_try_copy(|| sift_f2s_granule_gone(p, slot_ptr, g))?;
-                let n = rows.len() as u32;
-                if n == 0 {
-                    continue;
-                }
-                if u64::from(total) + u64::from(n) > max_rows {
-                    ok = false;
-                    break;
-                }
-                let rows = rows.to_vec();
-                total += n;
-                grans.push(GoneGran { slot_idx: i, g, rows });
-            }
+            let rows = rows.to_vec();
+            total += n;
+            grans.push(GoneGran { slot_idx: i, g, rows });
         }
-        materialize_gone(p, total, &grans, ok)
     }
+    materialize_gone(p, total, &grans, ok)
 }
 fn gone_cover(p: &CScopeParts, span: CSiftScopeSpan) -> Result<(), sift_host::SiftError> {
     if p.gone_read.get() && span_covers(p.gone_loaded.get(), span) {

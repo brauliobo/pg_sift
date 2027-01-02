@@ -71,11 +71,11 @@ fn rollup_pair_score(ka: u8, kb: u8) -> i32 {
         100
     }
 }
-pub(crate) unsafe fn sift_f2s_dim_dict_budget(cfg: Option<&CScopeCfgFull>) -> usize {
+pub(crate) fn sift_f2s_dim_dict_budget(cfg: Option<&CScopeCfgFull>) -> usize {
     let Some(cfg) = cfg else {
         return SIFT_F2S_DIM_DICT_MEM_MAX as usize;
     };
-    let bm = unsafe { sift_f2s_build_mem(cfg) };
+    let bm = sift_f2s_build_mem(cfg);
     (bm / 16).clamp(SIFT_F2S_DIM_DICT_MEM_MIN, SIFT_F2S_DIM_DICT_MEM_MAX) as usize
 }
 pub(crate) fn store_dictionary(plan: &mut CScopeDimPlan, strings: &[Vec<u8>]) -> Result<(), sift_host::SiftError> {
@@ -135,104 +135,102 @@ pub(crate) unsafe fn unpack_plan(
         Ok(())
     }
 }
-pub(crate) unsafe fn finalize_dims(
+pub(crate) fn finalize_dims(
     mut raw: Vec<DimCandidate>,
     cfg: &mut CScopeCfgFull,
     spec: &mut CScopeBuildSpec,
     plan: &mut CScopeDimPlan,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let explicit = cfg.explicit_dims;
-        if !explicit && raw.len() > 1 {
-            sift_host::sort::sort_by_key(&mut raw, |c| (c.card, c.desc.kind, c.desc.leaf));
-        }
-        let mut cands: Vec<DimCandidate> = Vec::with_capacity(SIFT_SCOPE_DIMS_CAP);
-        let mut total_cells = 0u32;
-        for c in raw {
-            if cands.len() >= SIFT_SCOPE_DIMS_CAP {
-                break;
-            }
-            if c.desc.wide_dict != 0 || total_cells + c.card <= SIFT_F2S_DIM_CELL_BUDGET {
-                if c.desc.wide_dict == 0 {
-                    total_cells += c.card;
-                }
-                cands.push(c);
-            }
-        }
-        let budget = sift_f2s_dim_dict_budget(Some(cfg));
-        let max_items = (SIFT_SCOPE_DIMS_CAP as u32) * SIFT_SCOPE_DIM_GROUPS;
-        let mut uniq: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
-        let mut all_strs: Vec<Vec<u8>> = Vec::new();
-        let mut used_bytes = 0usize;
-        for c in &cands {
-            let mut add_str = |bs: &[u8]| -> bool {
-                if uniq.contains(bs) {
-                    return true;
-                }
-                if all_strs.len() as u32 >= max_items
-                    || (budget > 0 && used_bytes + bs.len() + 1 > budget)
-                    || (!bs.is_empty() && core::str::from_utf8(bs).is_err())
-                {
-                    return false;
-                }
-                used_bytes += bs.len() + 1;
-                uniq.insert(bs.to_vec());
-                all_strs.push(bs.to_vec());
-                true
-            };
-            for bytes in &c.strings {
-                if bytes.len() > SIFT_F2S_DIM_STR_MAX as usize || !add_str(bytes) {
-                    return Ok(false);
-                }
-            }
-        }
-        all_strs.sort_unstable();
-        if !all_strs.is_empty() {
-            store_dictionary(plan, &all_strs)?;
-        }
-        for c in &mut cands {
-            if c.desc.kind == SIFT_SDIM_ARR_FLAGS {
-                for (b, bytes) in c.strings.iter().enumerate() {
-                    let code = sift_f2s_plan_dict_find(plan, bytes);
-                    if code < 0 {
-                        return sift_f2b_hook_dims_flag_invariant().map(|()| false);
-                    }
-                    c.desc.flag_codes[b] = code as u32;
-                }
-            }
-        }
-        let mut rcands: Vec<(i32, u32, u8, u8, bool)> = Vec::new();
-        for a in 0..cands.len() {
-            for b in (a + 1)..cands.len() {
-                let prod = u64::from(cands[a].card) * u64::from(cands[b].card);
-                let has_wide = cands[a].desc.wide_dict != 0 || cands[b].desc.wide_dict != 0;
-                let explicit_wide = explicit && has_wide;
-                let max_prod = if explicit_wide { SIFT_F2S_EXPLICIT_ROLLUP_MAX_PROD } else { SIFT_F2S_ROLLUP_MAX_PROD };
-                if (!has_wide || explicit) && prod <= max_prod {
-                    rcands.push((
-                        rollup_pair_score(cands[a].desc.kind, cands[b].desc.kind),
-                        prod.min(u64::from(u32::MAX)) as u32,
-                        a as u8,
-                        b as u8,
-                        explicit_wide,
-                    ));
-                }
-            }
-        }
-        sift_host::sort::sort_unstable_by(&mut rcands[..], &mut |x, y| {
-            y.0.cmp(&x.0).then_with(|| x.1.cmp(&y.1)).then_with(|| x.2.cmp(&y.2)).then_with(|| x.3.cmp(&y.3))
-        });
-        let mut rollups: Vec<[u8; 2]> = Vec::new();
-        for &(_, prod, a, b, explicit_wide) in &rcands {
-            if rollups.len() >= SIFT_F2S_AUTO_ROLLUPS_CAP {
-                break;
-            }
-            if explicit_wide || total_cells + prod <= SIFT_F2S_CUBE_CELL_BUDGET {
-                rollups.push([a, b]);
-                total_cells = total_cells.saturating_add(prod);
-            }
-        }
-        sift_f2b_hook_dims_finalize_apply(cfg, spec, &cands, &rollups);
-        Ok(true)
+    let explicit = cfg.explicit_dims;
+    if !explicit && raw.len() > 1 {
+        sift_host::sort::sort_by_key(&mut raw, |c| (c.card, c.desc.kind, c.desc.leaf));
     }
+    let mut cands: Vec<DimCandidate> = Vec::with_capacity(SIFT_SCOPE_DIMS_CAP);
+    let mut total_cells = 0u32;
+    for c in raw {
+        if cands.len() >= SIFT_SCOPE_DIMS_CAP {
+            break;
+        }
+        if c.desc.wide_dict != 0 || total_cells + c.card <= SIFT_F2S_DIM_CELL_BUDGET {
+            if c.desc.wide_dict == 0 {
+                total_cells += c.card;
+            }
+            cands.push(c);
+        }
+    }
+    let budget = sift_f2s_dim_dict_budget(Some(cfg));
+    let max_items = (SIFT_SCOPE_DIMS_CAP as u32) * SIFT_SCOPE_DIM_GROUPS;
+    let mut uniq: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
+    let mut all_strs: Vec<Vec<u8>> = Vec::new();
+    let mut used_bytes = 0usize;
+    for c in &cands {
+        let mut add_str = |bs: &[u8]| -> bool {
+            if uniq.contains(bs) {
+                return true;
+            }
+            if all_strs.len() as u32 >= max_items
+                || (budget > 0 && used_bytes + bs.len() + 1 > budget)
+                || (!bs.is_empty() && core::str::from_utf8(bs).is_err())
+            {
+                return false;
+            }
+            used_bytes += bs.len() + 1;
+            uniq.insert(bs.to_vec());
+            all_strs.push(bs.to_vec());
+            true
+        };
+        for bytes in &c.strings {
+            if bytes.len() > SIFT_F2S_DIM_STR_MAX as usize || !add_str(bytes) {
+                return Ok(false);
+            }
+        }
+    }
+    all_strs.sort_unstable();
+    if !all_strs.is_empty() {
+        store_dictionary(plan, &all_strs)?;
+    }
+    for c in &mut cands {
+        if c.desc.kind == SIFT_SDIM_ARR_FLAGS {
+            for (b, bytes) in c.strings.iter().enumerate() {
+                let code = sift_f2s_plan_dict_find(plan, bytes);
+                if code < 0 {
+                    return sift_f2b_hook_dims_flag_invariant().map(|()| false);
+                }
+                c.desc.flag_codes[b] = code as u32;
+            }
+        }
+    }
+    let mut rcands: Vec<(i32, u32, u8, u8, bool)> = Vec::new();
+    for a in 0..cands.len() {
+        for b in (a + 1)..cands.len() {
+            let prod = u64::from(cands[a].card) * u64::from(cands[b].card);
+            let has_wide = cands[a].desc.wide_dict != 0 || cands[b].desc.wide_dict != 0;
+            let explicit_wide = explicit && has_wide;
+            let max_prod = if explicit_wide { SIFT_F2S_EXPLICIT_ROLLUP_MAX_PROD } else { SIFT_F2S_ROLLUP_MAX_PROD };
+            if (!has_wide || explicit) && prod <= max_prod {
+                rcands.push((
+                    rollup_pair_score(cands[a].desc.kind, cands[b].desc.kind),
+                    prod.min(u64::from(u32::MAX)) as u32,
+                    a as u8,
+                    b as u8,
+                    explicit_wide,
+                ));
+            }
+        }
+    }
+    sift_host::sort::sort_unstable_by(&mut rcands[..], &mut |x, y| {
+        y.0.cmp(&x.0).then_with(|| x.1.cmp(&y.1)).then_with(|| x.2.cmp(&y.2)).then_with(|| x.3.cmp(&y.3))
+    });
+    let mut rollups: Vec<[u8; 2]> = Vec::new();
+    for &(_, prod, a, b, explicit_wide) in &rcands {
+        if rollups.len() >= SIFT_F2S_AUTO_ROLLUPS_CAP {
+            break;
+        }
+        if explicit_wide || total_cells + prod <= SIFT_F2S_CUBE_CELL_BUDGET {
+            rollups.push([a, b]);
+            total_cells = total_cells.saturating_add(prod);
+        }
+    }
+    sift_f2b_hook_dims_finalize_apply(cfg, spec, &cands, &rollups);
+    Ok(true)
 }

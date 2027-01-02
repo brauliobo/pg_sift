@@ -28,7 +28,7 @@ use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_f2_scope_store::list_meas::{check_list_slab_exact, path_tag_exact};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-unsafe fn read_chunk_tags(v: &CGranuleView, phys: i32, n: u32) -> Result<*const u8, sift_host::SiftError> {
+fn read_chunk_tags(v: &CGranuleView, phys: i32, n: u32) -> Result<*const u8, sift_host::SiftError> {
     unsafe {
         let chunks_base = (*v).hdr.add(1).cast::<CChunkRef>();
         let flags = (*chunks_base.add((phys + 1) as usize)).flags;
@@ -40,7 +40,7 @@ unsafe fn read_chunk_tags(v: &CGranuleView, phys: i32, n: u32) -> Result<*const 
         Ok(tags)
     }
 }
-unsafe fn init_list_slot(r: &mut SiftScopeRowsFullC, slot: u16) -> Result<*mut u8, sift_host::SiftError> {
+fn init_list_slot(r: &mut SiftScopeRowsFullC, slot: u16) -> Result<*mut u8, sift_host::SiftError> {
     unsafe {
         let n = r.n.max(1) as usize;
         let nl = crate::scope::store::host_palloc(n, false)?;
@@ -51,7 +51,7 @@ unsafe fn init_list_slot(r: &mut SiftScopeRowsFullC, slot: u16) -> Result<*mut u
         Ok(nl)
     }
 }
-unsafe fn decode_one_list(
+fn decode_one_list(
     p: &CScopeParts,
     s: &CScopeSlot,
     v: &CGranuleView,
@@ -209,7 +209,7 @@ unsafe fn decode_one_list(
         )
     }
 }
-pub(crate) unsafe fn sift_f2s_lists_decode(
+pub(crate) fn sift_f2s_lists_decode(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     v: &CGranuleView,
@@ -217,11 +217,9 @@ pub(crate) unsafe fn sift_f2s_lists_decode(
     list_mask: CSiftMeasMask,
     r: &mut SiftScopeRowsFullC,
 ) {
-    unsafe {
-        for_each_matching_list(p_ptr, list_mask, |m| decode_one_list(p_ptr, s, v, at, list_mask, m, r));
-    }
+    for_each_matching_list(p_ptr, list_mask, |m| decode_one_list(p_ptr, s, v, at, list_mask, m, r));
 }
-pub(crate) unsafe fn sift_f2s_leaf_path_exact(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32) -> bool {
+pub(crate) fn sift_f2s_leaf_path_exact(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32) -> bool {
     let mut res = true;
     unsafe {
         crate::pg_result(p_ptr.relation().as_ptr(), || {
@@ -258,37 +256,37 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(p_ptr: &CScopeParts, s: &CScopeSlo
     }
     res
 }
-pub(crate) unsafe fn sift_f2s_list_part_exact(p_ptr: &CScopeParts, s: &CScopeSlot, list_mask: CSiftMeasMask) -> bool {
+pub(crate) fn sift_f2s_list_part_exact(p_ptr: &CScopeParts, s: &CScopeSlot, list_mask: CSiftMeasMask) -> bool {
     let mut res = true;
-    unsafe {
-        for_each_matching_list(p_ptr, list_mask, |m| {
-            if !res {
-                return Ok(());
-            }
-            let pphys = s.column(p_ptr, i32::from(m.parent_leaf))?.direct_leaf();
-            let pe = s.leaf_exact(p_ptr, pphys)?;
-            if pphys < 0 || !pe || !sift_f2s_leaf_path_exact(p_ptr, s, i32::from(m.val_leaf)) {
+
+    for_each_matching_list(p_ptr, list_mask, |m| {
+        if !res {
+            return Ok(());
+        }
+        let pphys = s.column(p_ptr, i32::from(m.parent_leaf))?.direct_leaf();
+        let pe = s.leaf_exact(p_ptr, pphys)?;
+        if pphys < 0 || !pe || !sift_f2s_leaf_path_exact(p_ptr, s, i32::from(m.val_leaf)) {
+            res = false;
+            return Ok(());
+        }
+        for j in 0..usize::from(m.nenums).min(m.enums.len()) {
+            if list_mask.test(u32::from(m.enums[j].slot))
+                && !sift_f2s_leaf_path_exact(p_ptr, s, i32::from(m.enums[j].leaf))
+            {
                 res = false;
                 return Ok(());
             }
-            for j in 0..usize::from(m.nenums).min(m.enums.len()) {
-                if list_mask.test(u32::from(m.enums[j].slot))
-                    && !sift_f2s_leaf_path_exact(p_ptr, s, i32::from(m.enums[j].leaf))
-                {
-                    res = false;
-                    return Ok(());
-                }
-            }
-            Ok(())
-        });
-    }
+        }
+        Ok(())
+    });
+
     res
 }
 #[inline]
 pub(crate) fn scale_time(v: i64, unit: i64) -> i64 {
     if unit <= 1 { v } else { v.saturating_mul(unit) }
 }
-pub(crate) unsafe fn sift_f2s_lists_slab_exact(
+pub(crate) fn sift_f2s_lists_slab_exact(
     p: &CScopeParts,
     rb_ptr: &CRowBuf,
     want: CSiftMeasMask,

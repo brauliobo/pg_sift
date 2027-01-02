@@ -121,7 +121,7 @@ pub(super) const DIM_PLAN: &CStr = c"pdict";
 impl ScopeBuildShared {
     /// # Safety
     /// The file set started, and this process is attached to it.
-    pub(super) unsafe fn files(&self) -> FileSetRef<'_> {
+    pub(super) fn files(&self) -> FileSetRef<'_> {
         // SAFETY: the caller answers for the set. The `FileSet` is the first field of what `fileset` holds.
         unsafe { FileSetRef::from_raw(NonNull::from(&self.fileset).cast()) }
     }
@@ -167,7 +167,7 @@ sift_pg_base::pg_backend_local! {
     static PAR_WORKER_ACTIVE: Cell<*mut ParWorkerCleanup> = const { Cell::new(ptr::null_mut()) };
     static RANGE_DONE_PGSTAT: Cell<bool> = const { Cell::new(false) };
 }
-pub(super) unsafe fn layout_par(par: &CF2ScopePar, sh: &mut ScopeBuildShared) -> usize {
+pub(super) fn layout_par(par: &CF2ScopePar, sh: &mut ScopeBuildShared) -> usize {
     let mut at = maxalign(size_of::<ScopeBuildShared>());
     sh.pairs_off = at;
     at += maxalign(unsafe { pair_bytes(&*par.pm) });
@@ -279,7 +279,7 @@ pub(super) unsafe fn handoff_slot(sh: *mut ScopeBuildShared, who: i32) -> *mut c
 pub(super) unsafe fn merge_handoff_shm(sh: *mut ScopeBuildShared) -> *mut c_void {
     unsafe { if (*sh).merge_handoff_bytes > 0 { sh.byte_add((*sh).merge_handoff_off).cast() } else { ptr::null_mut() } }
 }
-pub(super) unsafe fn handoff_open(
+pub(super) fn handoff_open(
     sh: &mut ScopeBuildShared,
     who: i32,
     mode: i32,
@@ -606,7 +606,7 @@ pub(super) unsafe fn participate(
         host_mcxt_delete(cx)
     }
 }
-unsafe fn open_merge_readers<'a>(
+fn open_merge_readers<'a>(
     sh: &mut ScopeBuildShared,
     lengths: &[CHandoffLen],
     cx: sift_pg_base::pg::McxtRef<'a>,
@@ -627,7 +627,7 @@ unsafe fn open_merge_readers<'a>(
     }
     Ok(sources)
 }
-unsafe fn close_merge_readers(readers: &mut MergeReaders) {
+fn close_merge_readers(readers: &mut MergeReaders) {
     if let Some(mut inputs) = readers.take() {
         for input in unsafe { inputs.as_mut() } {
             if input.meta.len > 0 {

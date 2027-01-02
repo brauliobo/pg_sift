@@ -33,7 +33,7 @@ const _: () = {
     assert!(offset_of!(CScopeBuildSpec, dim_desc) == 2300);
 };
 /* ---- 1. lineage_remap hooks ---- */
-pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
+pub(crate) fn sift_f2b_hook_lineage_map_holds(
     ev: &CSiftLineageEvent<'_>,
     gm: &CSiftLineageGranMap,
     absorbed_ptr: &SiftScopeAbsorbedC,
@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
     }
 }
 /* ---- 2. dims_p1 hooks ---- */
-pub(crate) unsafe fn sift_f2b_hook_dims_flag_invariant() -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2b_hook_dims_flag_invariant() -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_invariant_fail(c"scope dims: flag string missing from canonical dict".as_ptr()) }
 }
 pub(crate) fn sift_f2b_hook_dims_finalize_apply(
@@ -96,7 +96,7 @@ pub(crate) fn sift_f2b_hook_dims_finalize_apply(
     cfg.shape.dim_bins = any_bin && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
     crate::scope::store::build_rt::spec_copy_shape(spec, cfg);
 }
-pub(crate) unsafe fn dims_from_p1(
+pub(crate) fn dims_from_p1(
     st: &CF2Store,
     cd: &CBuildSharedCodecs,
     cfg: &mut CScopeCfgFull,
@@ -159,7 +159,7 @@ pub(crate) unsafe fn dims_from_p1(
         super::p1::finalize_dims(raw, cfg, spec, plan)
     }
 }
-pub(crate) unsafe fn dims_hold(
+pub(crate) fn dims_hold(
     p_ptr: &CScopeParts,
     cfg: &CScopeCfgFull,
     spec: &CScopeBuildSpec,
@@ -201,7 +201,7 @@ pub(crate) unsafe fn dims_hold(
     }
     Ok(ok)
 }
-pub(crate) unsafe fn dims_layout(
+pub(crate) fn dims_layout(
     st: &CF2Store,
     meta: &SiftScopeMetaC,
     out: &mut CSiftF2ScopeLayout,

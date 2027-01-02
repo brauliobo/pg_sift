@@ -265,62 +265,64 @@ pub(crate) fn sift_f2s_slot_gdesc(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32) -
 }
 /// The window is valid until the next directory load for this slot.
 pub(crate) fn granule_window<'a>(p_ptr: &CScopeParts, s: &'a CScopeSlot, g: u32) -> &'a [CSiftGranuleDesc] {
-    Phase::SlotGdesc.visit();
-    if s.scan.is_null() {
-        return unsafe { opt_slice(sift_f2s_slot_gdir(p_ptr, s).add(g as usize), (s.phys_first + s.ng - g) as usize) };
-    }
-    if g < s.first.get() || g >= s.first.get() + s.count.get() {
-        let part = { slot_part_open(p_ptr, s) };
-        let sec = unsafe { sift_pg_w5a_part_section(&*part, SEC_GRANULE_DIR) };
-        let part_ng = unsafe { (*part).hdr().ngranules };
-        let gsz = size_of::<CSiftGranuleDesc>() as u64;
-        unsafe {
-            let p_ptr = p_ptr;
-            crate::pg_result(p_ptr.relation().as_ptr(), || -> Result<(), sift_host::SiftError> {
-                if sec.is_null()
-                    || part_ng < s.phys_first + s.ng
-                    || (*sec).len != u64::from(part_ng) * gsz
-                    || g >= s.end.get()
-                {
-                    return sift_pg_w5a_seg_corrupt(
-                        p_ptr.relation().as_ptr(),
-                        s.part_gen,
-                        c"The granule directory does not hold granule.".as_ptr(),
-                    );
-                }
-                if s.count.get() != 0 {
-                    sift_pg_w5a_note_window(s.scan.as_mut());
-                }
-                host_mcxt_reset(s.window)?;
-                s.zones.set(ptr::null_mut());
-                s.first.set(g);
-                s.count.set((s.end.get() - g).min(SLOT_BATCH_MAX_GRANS as u32));
-                let bytes = (s.count.get() as usize) * size_of::<CSiftGranuleDesc>();
-                let buf = alloc_typed_in::<CSiftGranuleDesc>(s.window, s.count.get() as usize, false)?;
-                s.gdir.set(buf);
-                sift_pg_part_read_sec_bytes(
-                    p_ptr.base_relation(),
-                    part,
-                    sec,
-                    u64::from(g) * gsz,
-                    bytes as u64,
-                    buf.cast(),
-                )?;
-                #[cfg(feature = "testing")]
-                {
-                    let scan = &mut *s.scan.cast::<crate::scope::store::types::CScopeCursor>();
-                    if scan.windows == 0 || g == 0 {
-                        crate::scope::store::pg::sift_pg_w5a_inc_gdir_loads();
-                    }
-                    scan.windows += 1;
-                    scan.directory_bytes += bytes as u64;
-                    scan.max_window = scan.max_window.max(s.count.get());
-                }
-                Ok(())
-            });
+    unsafe {
+        Phase::SlotGdesc.visit();
+        if s.scan.is_null() {
+            return opt_slice(sift_f2s_slot_gdir(p_ptr, s).add(g as usize), (s.phys_first + s.ng - g) as usize);
         }
+        if g < s.first.get() || g >= s.first.get() + s.count.get() {
+            let part = { slot_part_open(p_ptr, s) };
+            let sec = { sift_pg_w5a_part_section(&*part, SEC_GRANULE_DIR) };
+            let part_ng = { (*part).hdr().ngranules };
+            let gsz = size_of::<CSiftGranuleDesc>() as u64;
+            {
+                let p_ptr = p_ptr;
+                crate::pg_result(p_ptr.relation().as_ptr(), || -> Result<(), sift_host::SiftError> {
+                    if sec.is_null()
+                        || part_ng < s.phys_first + s.ng
+                        || (*sec).len != u64::from(part_ng) * gsz
+                        || g >= s.end.get()
+                    {
+                        return sift_pg_w5a_seg_corrupt(
+                            p_ptr.relation().as_ptr(),
+                            s.part_gen,
+                            c"The granule directory does not hold granule.".as_ptr(),
+                        );
+                    }
+                    if s.count.get() != 0 {
+                        sift_pg_w5a_note_window(s.scan.as_mut());
+                    }
+                    host_mcxt_reset(s.window)?;
+                    s.zones.set(ptr::null_mut());
+                    s.first.set(g);
+                    s.count.set((s.end.get() - g).min(SLOT_BATCH_MAX_GRANS as u32));
+                    let bytes = (s.count.get() as usize) * size_of::<CSiftGranuleDesc>();
+                    let buf = alloc_typed_in::<CSiftGranuleDesc>(s.window, s.count.get() as usize, false)?;
+                    s.gdir.set(buf);
+                    sift_pg_part_read_sec_bytes(
+                        p_ptr.base_relation(),
+                        part,
+                        sec,
+                        u64::from(g) * gsz,
+                        bytes as u64,
+                        buf.cast(),
+                    )?;
+                    #[cfg(feature = "testing")]
+                    {
+                        let scan = &mut *s.scan.cast::<crate::scope::store::types::CScopeCursor>();
+                        if scan.windows == 0 || g == 0 {
+                            crate::scope::store::pg::sift_pg_w5a_inc_gdir_loads();
+                        }
+                        scan.windows += 1;
+                        scan.directory_bytes += bytes as u64;
+                        scan.max_window = scan.max_window.max(s.count.get());
+                    }
+                    Ok(())
+                });
+            }
+        }
+        &opt_slice(s.gdir.get(), s.count.get() as usize)[(g - s.first.get()) as usize..]
     }
-    unsafe { &opt_slice(s.gdir.get(), s.count.get() as usize)[(g - s.first.get()) as usize..] }
 }
 pub(crate) fn sift_f2s_slot_phys(p: &CScopeParts, s: &CScopeSlot, leaf: i32) -> i32 {
     unsafe { crate::pg_result_val(Some(p.relation()), || s.column(p, leaf)).physical }

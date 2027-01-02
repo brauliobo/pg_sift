@@ -36,7 +36,7 @@ pub struct ListCubeDeltaOverlay {
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn add_fact_owned_keys(
+fn add_fact_owned_keys(
     p_ptr: &CScopeParts,
     cube: &mut ListCubeBuilder,
     keys: &[i64],
@@ -88,12 +88,12 @@ unsafe fn extract_and_add_rowbuf(
     if rb_ptr.is_null() || !unsafe { extract_rowbuf_fact(&*rb_ptr, r, grp, elem_strs, elem_vals) } {
         return false;
     }
-    unsafe { add_fact_owned_keys(p_ptr, added, keys, m, tb, elem_strs, elem_vals) };
+    add_fact_owned_keys(p_ptr, added, keys, m, tb, elem_strs, elem_vals);
     true
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn list_cube_overlay(
+pub fn list_cube_overlay(
     sc: &ScopeHandle,
     gi: u8,
     keys: &[i64],

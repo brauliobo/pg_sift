@@ -71,7 +71,7 @@ const _: () = assert!(size_of::<CSiftF2PartDiff>() == 112);
 const _: () = assert!(size_of::<CSiftScopeRefreshBudget>() == 72);
 impl CSiftScopeRefreshBudget {
     /// A budget of `total_budget` bytes for what `root_cx` and its children hold; the context has to outlive it.
-    pub(crate) unsafe fn new(root_cx: *mut HostMemCtx, total_budget: u64) -> Self {
+    pub(crate) fn new(root_cx: *mut HostMemCtx, total_budget: u64) -> Self {
         let soft_total =
             if unlimited_temp_files() { total_budget } else { total_budget.saturating_mul(SIFT_MEM_SOFT_PCT) / 100 };
         let pool_budget = SiftScopePoolBudgetC { limit: soft_total, used: 0, peak: 0, live_cx: root_cx };
@@ -107,7 +107,7 @@ impl CSiftScopeRefreshBudget {
         debug1_str("scope refresh budget bound");
     }
     /// Opens `out` with a pool that counts against the budget.
-    pub(crate) unsafe fn attach(&mut self, out: &mut CScopeObjectOutput) {
+    pub(crate) fn attach(&mut self, out: &mut CScopeObjectOutput) {
         // SAFETY: `out` is a zeroed output, and `self` outlives it.
         unsafe {
             sift_pg_base::pg::frame::global::result(|| {
@@ -137,7 +137,7 @@ fn unlimited_temp_files() -> bool {
     sift_pg_temp_file_limit() == 0
 }
 impl CSiftF2PartDiff {
-    pub(super) unsafe fn cap_added(&mut self, cap: u64) -> bool {
+    pub(super) fn cap_added(&mut self, cap: u64) -> bool {
         unsafe {
             let d = self;
             let min_take = d.min_added.max(1);
@@ -165,7 +165,7 @@ impl CSiftF2PartDiff {
             true
         }
     }
-    pub(super) unsafe fn hold_after(&mut self, frontier: u64) -> bool {
+    pub(super) fn hold_after(&mut self, frontier: u64) -> bool {
         unsafe {
             let d = self;
             if frontier == 0 || d.nretired > 0 {

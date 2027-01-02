@@ -82,7 +82,7 @@ pub(super) fn object_flagged(rel: &HostRel, ord: i32, flag: u8, m: &mut SiftScop
     };
     for r in &refs {
         if i32::from(r.scope_ord) == ord && (r.flags & flag) != 0 {
-            unsafe { sift_f2_scope_open_ref(rel, r, m, open_flags) };
+            sift_f2_scope_open_ref(rel, r, m, open_flags);
             return true;
         }
     }
@@ -167,29 +167,31 @@ pub(crate) fn sift_f2s_read_bloom(
     sc_ptr: &CScopeCfgFull,
     layout: Option<&CScopeLayoutFull>,
 ) -> u64 {
-    let sc = sc_ptr;
-    if !sc.owner.is_null() {
-        let attrs = sift_f2s_index_attrs_rs(rel, store_ptr, sc_ptr);
-        return sift_pg_w5b_bms_to_bloom(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(attrs.cast()) });
-    }
-    let store = store_ptr;
-    let is_tbl = unsafe { sift_pg_store_is_table(core::ptr::from_ref(store_ptr).cast()) };
-    let mut bloom = 0u64;
-    for l in 0..store.ncols {
-        let reads = if is_tbl {
-            l == sc.member_leaf
-                || l == sc.time_leaf
-                || kept(store, unsafe { sc.spec.as_ref() }, l)
-                || { sift_f2s_map_reads(store, sc, l) }
-                || unsafe { sift_f2s_list_reads(store, sc, l) }
-        } else {
-            sift_f2s_reads_leaf(store_ptr, sc, layout, l)
-        };
-        if reads {
-            bloom |= cd_att_bit(unsafe { sift_pg_f2_delta_attnum(core::ptr::from_ref(store_ptr).cast(), l) });
+    unsafe {
+        let sc = sc_ptr;
+        if !sc.owner.is_null() {
+            let attrs = sift_f2s_index_attrs_rs(rel, store_ptr, sc_ptr);
+            return sift_pg_w5b_bms_to_bloom({ sift_pg_base::pg::borrow::PgRef::from_raw(attrs.cast()) });
         }
+        let store = store_ptr;
+        let is_tbl = { sift_pg_store_is_table(core::ptr::from_ref(store_ptr).cast()) };
+        let mut bloom = 0u64;
+        for l in 0..store.ncols {
+            let reads = if is_tbl {
+                l == sc.member_leaf
+                    || l == sc.time_leaf
+                    || kept(store, { sc.spec.as_ref() }, l)
+                    || { sift_f2s_map_reads(store, sc, l) }
+                    || { sift_f2s_list_reads(store, sc, l) }
+            } else {
+                sift_f2s_reads_leaf(store_ptr, sc, layout, l)
+            };
+            if reads {
+                bloom |= cd_att_bit({ sift_pg_f2_delta_attnum(core::ptr::from_ref(store_ptr).cast(), l) });
+            }
+        }
+        bloom
     }
-    bloom
 }
 pub(crate) fn sift_f2s_table_deltas_clear(rel: &HostRel, store: &CF2Store, cfg: &CScopeCfgFull) -> bool {
     unsafe {
@@ -259,48 +261,50 @@ pub(crate) fn sift_f2s_delta_only(
     meta: Option<&SiftScopeMetaC>,
     input: &CPlanSnapshot,
 ) -> bool {
-    Phase::ScopeDeltaOnly.visit();
-    let mut plan = ptr::from_ref(input);
-    let mut store_raw = ptr::null_mut();
-    let snap = unsafe {
-        crate::pg_result_val(Some(base), || {
-            sift_pg_f2_store_open(Some(base), &mut store_raw)?;
-            let snap = RegisteredSnap::fresh()?;
-            sift_pg_w5b_plan_ensure_inputs(base, &mut plan)?;
-            Ok(snap)
-        })
-    };
-    let pl = unsafe { &*plan };
-    let mut deltas = false;
-    for i in 0..pl.npartitions() {
-        deltas |= pl.tails()[i].has_col_delta;
-        let Ok(flow) = pl.visit_parts(base, i, |d| {
-            if d.dv_blk != INVALID_BLOCK_NUMBER {
-                core::ops::ControlFlow::Break(())
-            } else {
-                core::ops::ControlFlow::Continue(())
-            }
-        }) else {
-            return false;
+    unsafe {
+        Phase::ScopeDeltaOnly.visit();
+        let mut plan = ptr::from_ref(input);
+        let mut store_raw = ptr::null_mut();
+        let snap = {
+            crate::pg_result_val(Some(base), || {
+                sift_pg_f2_store_open(Some(base), &mut store_raw)?;
+                let snap = RegisteredSnap::fresh()?;
+                sift_pg_w5b_plan_ensure_inputs(base, &mut plan)?;
+                Ok(snap)
+            })
         };
-        if flow.is_break() {
+        let pl = { &*plan };
+        let mut deltas = false;
+        for i in 0..pl.npartitions() {
+            deltas |= pl.tails()[i].has_col_delta;
+            let Ok(flow) = pl.visit_parts(base, i, |d| {
+                if d.dv_blk != INVALID_BLOCK_NUMBER {
+                    core::ops::ControlFlow::Break(())
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }) else {
+                return false;
+            };
+            if flow.is_break() {
+                return false;
+            }
+        }
+        if !deltas {
             return false;
         }
-    }
-    if !deltas {
-        return false;
-    }
-    let Some(meta) = meta else {
-        return true;
-    };
-    if !snap.is_some_and(|snap| unsafe { parts_match(base, pl, meta, &*snap.as_ptr(), true) }) {
-        return false;
-    }
-    let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe {
-        let storage = CSiftScopeStorage::new(base, index);
-        sift_f2s_storage_cfg(&storage, store_raw.cast(), 0, &mut cfg);
-        sift_f2s_cfg_deltas_clear(Some(base), &*store_raw.cast(), &cfg, None, pl.manifest_version)
+        let Some(meta) = meta else {
+            return true;
+        };
+        if !snap.is_some_and(|snap| parts_match(base, pl, meta, &*snap.as_ptr(), true)) {
+            return false;
+        }
+        let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
+        {
+            let storage = CSiftScopeStorage::new(base, index);
+            sift_f2s_storage_cfg(&storage, store_raw.cast(), 0, &mut cfg);
+            sift_f2s_cfg_deltas_clear(Some(base), &*store_raw.cast(), &cfg, None, pl.manifest_version)
+        }
     }
 }
 #[inline]

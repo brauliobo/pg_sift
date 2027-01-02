@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
     }
 }
 /// Asks for maintenance when a scope summary is due; whether nothing stood in the way.
-pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn sift_f2b_hook_request_refresh_run(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut store = ptr::null_mut();
         sift_pg_f2_store_open(Some(rel), &mut store)?;
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(rel: &HostRel) -> Result<
         }
     }
 }
-unsafe fn with_latest_snapshot<T>(
+fn with_latest_snapshot<T>(
     rel: &HostRel,
     read: impl FnOnce(Option<&HostSnap>) -> Result<T, sift_host::SiftError>,
 ) -> Result<T, sift_host::SiftError> {
@@ -121,7 +121,7 @@ unsafe fn with_latest_snapshot<T>(
     }
 }
 /// How soon the most outdated summary has to be refreshed.
-unsafe fn scopes_tier(
+fn scopes_tier(
     rel: &HostRel,
     store: &mut sift_pg_table::types::CSiftF2Store,
     nscope: i32,
@@ -159,7 +159,7 @@ unsafe fn scopes_tier(
         Ok(due)
     }
 }
-pub(crate) unsafe fn part_shape(
+pub(crate) fn part_shape(
     rel: Option<&HostRel>,
     d: &CSiftPartDesc,
     part_id: u32,

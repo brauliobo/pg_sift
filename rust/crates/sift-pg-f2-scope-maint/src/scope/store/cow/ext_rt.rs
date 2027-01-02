@@ -37,7 +37,7 @@ pub(crate) fn sift_f2s_obj_limit() -> u64 {
     sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_budget_maint(8, 1))
 }
 impl CScopeObjectOutput {
-    pub(crate) unsafe fn init(&mut self, limit: u64) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn init(&mut self, limit: u64) -> Result<(), sift_host::SiftError> {
         self.limit = limit;
         unsafe {
             sift_rs_f2a_scpool_init_blk(
@@ -49,12 +49,12 @@ impl CScopeObjectOutput {
             )
         }
     }
-    pub(crate) unsafe fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         sift_scpool_close(&mut self.pool)
     }
 }
 impl CScopeStorageFull {
-    pub(crate) unsafe fn reserve_publication(&self, started: u64) -> bool {
+    pub(crate) fn reserve_publication(&self, started: u64) -> bool {
         unsafe {
             !sift_pg_maint_step_active()
                 || sift_pg_maint_step_can_reserve_since(
@@ -65,7 +65,7 @@ impl CScopeStorageFull {
         }
     }
 
-    pub(crate) unsafe fn publish_borrowed(
+    pub(crate) fn publish_borrowed(
         &self,
         ord: i32,
         old: &SiftScopeMetaC,
@@ -104,7 +104,7 @@ impl CScopeStorageFull {
         }
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
+pub(crate) fn sift_f2b_hook_cow_extent_open_run(
     rel: &HostRel,
     ex: &CScopeChunkExtent,
 ) -> Result<ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> {
@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
         Ok(part)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
+pub(crate) fn sift_f2b_hook_cow_extent_read_run(
     r: &mut CScopeChunkReader,
     off: u64,
     dst: &mut [u8],
@@ -241,7 +241,7 @@ unsafe extern "C" fn rhw_cb(a: *mut c_void) {
         });
     }
 }
-pub(crate) unsafe fn move_chunk(
+pub(crate) fn move_chunk(
     rel: &HostRel,
     ord: i32,
     sl: u32,
@@ -353,7 +353,7 @@ pub(crate) unsafe fn move_chunk(
         Ok(app)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
+pub(crate) fn sift_f2b_hook_cow_part_blocks_run(
     rel: &HostRel,
     part_ptr: &sift_pg_col::host::types::CSiftPart,
     keep: Option<&sift_pg_col::host::types::CSiftPart>,

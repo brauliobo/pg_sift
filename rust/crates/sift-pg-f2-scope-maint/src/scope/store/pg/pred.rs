@@ -143,7 +143,7 @@ impl ScopePredicate {
     ///
     /// # Safety
     /// The parts have their relation, table, store and configuration.
-    pub(crate) unsafe fn of(p: &CScopeParts) -> Result<*const Self, SiftError> {
+    pub(crate) fn of(p: &CScopeParts) -> Result<*const Self, SiftError> {
         // SAFETY: the caller answers for the parts.
         unsafe {
             let clause = p.cfg().predicate;

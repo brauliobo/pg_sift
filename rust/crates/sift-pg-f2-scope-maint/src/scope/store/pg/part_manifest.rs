@@ -9,7 +9,7 @@ use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 /* ---- Direct `host_try_copy` wrappers around Rust-already `sift-ffi` functions ---- */
 #[inline]
-pub(crate) unsafe fn sift_pg_part_open(
+pub(crate) fn sift_pg_part_open(
     rel: &HostRel,
     blk: u32,
     gen_id: u64,
@@ -18,7 +18,7 @@ pub(crate) unsafe fn sift_pg_part_open(
         unsafe { crate::scope::store::pg::pg_try_copy(|| crate::host::sift_part_open(rel.as_ptr(), blk, gen_id, 0))? };
     ptr::NonNull::new(part).ok_or_else(|| sift_host::SiftError::invariant("scope part open returned null"))
 }
-pub(crate) unsafe fn open_derived_part(
+pub(crate) fn open_derived_part(
     rel: &HostRel,
     desc: &crate::shared::SiftPartDesc,
 ) -> Result<core::ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> {
@@ -35,7 +35,7 @@ pub(crate) unsafe fn open_derived_part(
     unsafe { sift_pg_part_open_desc(Some(rel), &*ptr::from_ref(desc).cast(), 0) }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_part_open_desc(
+pub(crate) fn sift_pg_part_open_desc(
     rel: Option<&HostRel>,
     desc: &sift_pg_base::abi::sift_types::CSiftPartDesc,
     part_id: u32,

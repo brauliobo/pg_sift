@@ -155,7 +155,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_pool_detach_cb(pool_raw: *mut c_void) {
         sift_host_free(pool_raw);
     }
 }
-pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ScopeBuildShared) -> bool {
+pub(super) fn launch(par: &mut CF2ScopePar, hdr: &ScopeBuildShared) -> bool {
     unsafe {
         let mut ldr_raw = ptr::null_mut();
         crate::pg_result(par.storage.summaries.cast(), || {
@@ -259,71 +259,75 @@ pub(crate) unsafe fn sift_f2s_par_end(par: *mut CF2ScopePar) {
     }
 }
 pub(super) fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> ScopeBuildShared {
-    let run = unsafe { &*cfg.run.cast::<CF2ScopeRun>() };
-    let maint_lock = if run.maintenance { ACCESS_SHARE_LOCK } else { NO_LOCK };
-    let mut hdr: ScopeBuildShared = FromZeros::new_zeroed();
-    hdr.common.heaprelid = unsafe { sift_pg_rel_oid(par.heap) };
-    hdr.common.indexrelid = unsafe { sift_pg_rel_oid(par.storage.summaries.cast()) };
-    hdr.common.isconcurrent = run.concurrent;
-    hdr.common.heaplock = maint_lock;
-    hdr.common.indexlock = maint_lock;
-    hdr.base_oid = unsafe { sift_pg_rel_oid(par.storage.base.cast()) };
-    hdr.mode = mode;
-    hdr.ord = cfg.ord;
-    hdr.excl_leaf = -1;
-    hdr.report_progress = cfg.report_progress;
-    hdr
+    unsafe {
+        let run = { &*cfg.run.cast::<CF2ScopeRun>() };
+        let maint_lock = if run.maintenance { ACCESS_SHARE_LOCK } else { NO_LOCK };
+        let mut hdr: ScopeBuildShared = FromZeros::new_zeroed();
+        hdr.common.heaprelid = sift_pg_rel_oid(par.heap);
+        hdr.common.indexrelid = sift_pg_rel_oid(par.storage.summaries.cast());
+        hdr.common.isconcurrent = run.concurrent;
+        hdr.common.heaplock = maint_lock;
+        hdr.common.indexlock = maint_lock;
+        hdr.base_oid = sift_pg_rel_oid(par.storage.base.cast());
+        hdr.mode = mode;
+        hdr.ord = cfg.ord;
+        hdr.excl_leaf = -1;
+        hdr.report_progress = cfg.report_progress;
+        hdr
+    }
 }
-pub(crate) unsafe fn sift_f2s_par_maps(
+pub(crate) fn sift_f2s_par_maps(
     par_ptr: &mut CF2ScopePar,
     store: &CF2Store,
     cfg: &mut CScopeCfgFull,
     maps: &mut CScopeMapMeasures,
 ) -> bool {
-    let par = par_ptr;
-    let mut hdr = make_header(par, cfg, MODE_MAPS);
-    hdr.spec.mem_budget = par.share as u64;
-    if !unsafe { launch(par, &hdr) } {
-        par.nworkers = 0;
-        return false;
-    }
-    let ldr = unsafe { (*par.pool).leader };
-    let sh = unsafe { (*ldr).shared.cast::<ScopeBuildShared>() };
-    let parts = unsafe { (*ldr).parts.cast::<CHandoffLen>() };
     unsafe {
-        crate::pg_result(par.storage.summaries.cast(), || {
-            participate(&par.storage, par.heap, par.snap, sh, parts, 0, ptr::null_mut())
-        });
-        sift_pg_w6b_par_barrier_lead((*par.pool).phase.as_mut_ptr().cast(), sift_pg_w6b_par_barrier_event());
-        let mut sort = ptr::null_mut();
-        crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_maps_sort(&*core::ptr::from_ref(cfg).cast(), &mut sort));
-        for who in 0..(*sh).nparticipants {
-            let mut r: CSiftHandoffReader = FromZeros::new_zeroed();
-            let len = *parts.add(who as usize);
-            crate::pg_result(ptr::null_mut(), || handoff_open(&mut *sh, who, MODE_MAPS, len, &mut r));
-            let step = size_of::<CSiftScopeMapMeasure>() + size_of::<u64>();
-            for off in (0..len.raw_len).step_by(step) {
-                let mut m: CSiftScopeMapMeasure = FromZeros::new_zeroed();
-                let mut count = 0u64;
-                crate::pg_result(ptr::null_mut(), || {
-                    let (measure, tail) = (&raw mut m, size_of::<CSiftScopeMapMeasure>());
-                    r.read_at(off, sift_pg_base::guard::opt_slice_mut(measure.cast(), tail))?;
-                    r.read_at(off + tail as u64, record_bytes_mut(core::slice::from_mut(&mut count)))
-                });
-                crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_maps_sort_put(sort, &m, count));
-            }
-            r.close();
+        let par = par_ptr;
+        let mut hdr = make_header(par, cfg, MODE_MAPS);
+        hdr.spec.mem_budget = par.share as u64;
+        if !{ launch(par, &hdr) } {
+            par.nworkers = 0;
+            return false;
         }
-        crate::pg_try_fn(ptr::null_mut(), || {
-            sift_rs_f2b_maps_pick(
-                sort.cast(),
-                &*core::ptr::from_ref(store).cast(),
-                ptr::from_mut(cfg).cast(),
-                ptr::from_mut(maps).cast(),
-            )
-        });
+        let ldr = { (*par.pool).leader };
+        let sh = { (*ldr).shared.cast::<ScopeBuildShared>() };
+        let parts = { (*ldr).parts.cast::<CHandoffLen>() };
+        {
+            crate::pg_result(par.storage.summaries.cast(), || {
+                participate(&par.storage, par.heap, par.snap, sh, parts, 0, ptr::null_mut())
+            });
+            sift_pg_w6b_par_barrier_lead((*par.pool).phase.as_mut_ptr().cast(), sift_pg_w6b_par_barrier_event());
+            let mut sort = ptr::null_mut();
+            crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_maps_sort(&*core::ptr::from_ref(cfg).cast(), &mut sort));
+            for who in 0..(*sh).nparticipants {
+                let mut r: CSiftHandoffReader = FromZeros::new_zeroed();
+                let len = *parts.add(who as usize);
+                crate::pg_result(ptr::null_mut(), || handoff_open(&mut *sh, who, MODE_MAPS, len, &mut r));
+                let step = size_of::<CSiftScopeMapMeasure>() + size_of::<u64>();
+                for off in (0..len.raw_len).step_by(step) {
+                    let mut m: CSiftScopeMapMeasure = FromZeros::new_zeroed();
+                    let mut count = 0u64;
+                    crate::pg_result(ptr::null_mut(), || {
+                        let (measure, tail) = (&raw mut m, size_of::<CSiftScopeMapMeasure>());
+                        r.read_at(off, sift_pg_base::guard::opt_slice_mut(measure.cast(), tail))?;
+                        r.read_at(off + tail as u64, record_bytes_mut(core::slice::from_mut(&mut count)))
+                    });
+                    crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_maps_sort_put(sort, &m, count));
+                }
+                r.close();
+            }
+            crate::pg_try_fn(ptr::null_mut(), || {
+                sift_rs_f2b_maps_pick(
+                    sort.cast(),
+                    &*core::ptr::from_ref(store).cast(),
+                    ptr::from_mut(cfg).cast(),
+                    ptr::from_mut(maps).cast(),
+                )
+            });
+        }
+        true
     }
-    true
 }
 unsafe extern "C" fn finish_ranges_cb(job: *const SiftScopeMergeJobC, arg: *mut c_void) {
     let ldr = arg.cast::<CParLeader>();

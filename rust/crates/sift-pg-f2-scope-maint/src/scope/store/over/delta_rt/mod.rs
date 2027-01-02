@@ -201,18 +201,17 @@ pub(crate) struct CSlabExact {
     map: CSiftMeasMask,
 }
 pub(crate) fn slab_exact(p_ptr: &CScopeParts, rb_ptr: &CRowBuf, want: CSlabExact, span: &CSiftScopeSpan) -> CSlabExact {
-    let p = p_ptr;
-    let (sc, rb) = (p.cfg(), &*rb_ptr);
-    let tl = sc.time_leaf;
-    let mut x = CSlabExact { path: want.path, dim: 0, _pad: 0, map: CSiftMeasMask::default() };
-    for m in 0..usize::from(sc.shape.nmeas).min(128) {
-        if !want.path.test(m as u32) {
-            continue;
-        }
-        let leaf = sc.meas_leaf[m] as usize;
-        let ok = rb.tag.is_null()
-            || unsafe { (*rb.tag.add(leaf)).is_null() }
-            || unsafe {
+    unsafe {
+        let p = p_ptr;
+        let (sc, rb) = (p.cfg(), &*rb_ptr);
+        let tl = sc.time_leaf;
+        let mut x = CSlabExact { path: want.path, dim: 0, _pad: 0, map: CSiftMeasMask::default() };
+        for m in 0..usize::from(sc.shape.nmeas).min(128) {
+            if !want.path.test(m as u32) {
+                continue;
+            }
+            let leaf = sc.meas_leaf[m] as usize;
+            let ok = rb.tag.is_null() || { (*rb.tag.add(leaf)).is_null() } || {
                 let n = rb.n as usize;
                 let (times, nulls) = if tl < 0 {
                     (ptr::null(), ptr::null())
@@ -227,16 +226,17 @@ pub(crate) fn slab_exact(p_ptr: &CScopeParts, rb_ptr: &CRowBuf, want: CSlabExact
                     (!nulls.is_null()).then(|| opt_slice(nulls, n)),
                 )
             };
-        if !ok {
-            let bit = CSiftMeasMask::bit(m as u32);
-            x.path = x.path.andnot(bit);
+            if !ok {
+                let bit = CSiftMeasMask::bit(m as u32);
+                x.path = x.path.andnot(bit);
+            }
         }
+        x.dim = sift_f2s_dims_slab_exact(p_ptr, rb_ptr, want.dim);
+        let m1 = { sift_f2s_maps_slab_exact(p_ptr, rb_ptr, want.map, span) };
+        let m2 = { sift_f2s_lists_slab_exact(p_ptr, rb_ptr, want.map, span) };
+        x.map = m1.and(m2);
+        x
     }
-    x.dim = unsafe { sift_f2s_dims_slab_exact(p_ptr, rb_ptr, want.dim) };
-    let m1 = { sift_f2s_maps_slab_exact(p_ptr, rb_ptr, want.map, span) };
-    let m2 = unsafe { sift_f2s_lists_slab_exact(p_ptr, rb_ptr, want.map, span) };
-    x.map = m1.and(m2);
-    x
 }
 #[inline]
 pub(super) fn slab_exact_covers(have: CSlabExact, need: CSlabExact) -> bool {

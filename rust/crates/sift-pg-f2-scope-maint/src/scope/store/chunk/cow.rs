@@ -101,10 +101,7 @@ pub(crate) struct ScopeDirectory<'a> {
     pub raw: *const CScopeCowDir,
     pub spans: &'a [CScopeCowSpan],
 }
-pub(crate) unsafe fn open_directory<'a>(
-    rel: &HostRel,
-    root: &'a CSiftPart,
-) -> Result<Option<ScopeDirectory<'a>>, SiftError> {
+pub(crate) fn open_directory<'a>(rel: &HostRel, root: &'a CSiftPart) -> Result<Option<ScopeDirectory<'a>>, SiftError> {
     unsafe {
         let view = PartViewRef::from(sift_pg_col::host::types::OpenPart::borrow(root)?);
         let Some(sec) = view.section(SEC_SCOPE_COW_DIR) else { return Ok(None) };
@@ -175,7 +172,7 @@ pub(crate) unsafe fn open_directory<'a>(
 pub(crate) unsafe fn sift_scope_cow_has_range(dir: *const CScopeCowDir, off: u64, len: u64, tag: u16) -> bool {
     unsafe { dir.as_ref().and_then(|dir| reusable_spans(dir, off, len, tag)).is_some() }
 }
-pub(crate) unsafe fn reusable_spans(dir: &CScopeCowDir, off: u64, len: u64, tag: u16) -> Option<&[CScopeCowSpan]> {
+pub(crate) fn reusable_spans(dir: &CScopeCowDir, off: u64, len: u64, tag: u16) -> Option<&[CScopeCowSpan]> {
     if len == 0 || !range_within(off, len, dir.len) {
         return None;
     }

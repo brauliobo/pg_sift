@@ -366,21 +366,21 @@ pub(crate) unsafe fn sift_f2s_pair_attach(r: &CPairRef, page: *const u8) -> Resu
     }
 }
 pub(crate) unsafe fn sift_f2s_pair_share(pm: &SiftScopePairMapC, page: *mut u8) -> CPairRef {
-    Phase::PairShare.visit();
-    let mut sref: CPairRef = if !pm.probe.is_null() {
-        let arg = unsafe { (*pm.probe.cast::<SiftScopePairProbeC>()).arg };
-        unsafe { (*arg.cast::<PPages>()).sref }
-    } else {
-        let ks = page.cast::<i64>();
-        let ms = unsafe { ks.add(pm.nkeys as usize) };
-        let of = unsafe { ms.add(pm.nmembers as usize).cast::<u64>() };
-        let or = unsafe { of.add(pm.nmembers as usize + 1).cast::<u32>() };
-        let mut r: CPairRef = sift_pg_base::zero::FromZeros::new_zeroed();
-        r.nkeys = pm.nkeys;
-        r.nmembers = pm.nmembers;
-        r.npairs = pm.npairs;
-        r.packed = true;
-        unsafe {
+    unsafe {
+        Phase::PairShare.visit();
+        let mut sref: CPairRef = if !pm.probe.is_null() {
+            let arg = { (*pm.probe.cast::<SiftScopePairProbeC>()).arg };
+            (*arg.cast::<PPages>()).sref
+        } else {
+            let ks = page.cast::<i64>();
+            let ms = { ks.add(pm.nkeys as usize) };
+            let of = { ms.add(pm.nmembers as usize).cast::<u64>() };
+            let or = { of.add(pm.nmembers as usize + 1).cast::<u32>() };
+            let mut r: CPairRef = sift_pg_base::zero::FromZeros::new_zeroed();
+            r.nkeys = pm.nkeys;
+            r.nmembers = pm.nmembers;
+            r.npairs = pm.npairs;
+            r.packed = true;
             if pm.nkeys > 0 {
                 sift_pg_base::guard::copy_opt(pm.scope_keys, ks, pm.nkeys as usize);
             }
@@ -396,11 +396,11 @@ pub(crate) unsafe fn sift_f2s_pair_share(pm: &SiftScopePairMapC, page: *mut u8) 
                 opt_slice(pm.key_ordinals, pm.npairs as usize),
             );
             r.has_multi = sift_spm_first_multi(pm, &mut r.first_multi);
-        }
-        r
-    };
-    sref.from_btree = pm.from_btree;
-    sref
+            r
+        };
+        sref.from_btree = pm.from_btree;
+        sref
+    }
 }
 fn emit_member_span(p: &mut PPages, sp: SiftScopeMemberSpanC) -> Result<(), SiftError> {
     if p.sref.npairs == 0 {

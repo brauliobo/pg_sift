@@ -120,7 +120,7 @@ impl<T> PartsSlice<T> {
     }
     /// # Safety
     /// Both the new slice and any previous slice must stay readable until the scope closes.
-    pub(crate) unsafe fn set(&self, at: *const T, n: u32) {
+    pub(crate) fn set(&self, at: *const T, n: u32) {
         self.0.set(NonNull::new(at.cast_mut()).map(|p| NonNull::slice_from_raw_parts(p, n as usize)));
     }
     pub(crate) fn raw(&self) -> *const T {
@@ -254,13 +254,13 @@ impl CScopeParts {
 
     /// # Safety
     /// `store` and `cfg` stay alive while these parts are used.
-    pub(crate) unsafe fn bind(&mut self, store: &mut CSiftF2Store, cfg: &CScopeCfgFull) {
+    pub(crate) fn bind(&mut self, store: &mut CSiftF2Store, cfg: &CScopeCfgFull) {
         self.store = NonNull::new(store);
         self.cfg = Some(NonNull::from(cfg));
     }
     /// # Safety
     /// `cfg` stays alive and unchanged while these parts use it.
-    pub(crate) unsafe fn bind_cfg(&mut self, cfg: &CScopeCfgFull) {
+    pub(crate) fn bind_cfg(&mut self, cfg: &CScopeCfgFull) {
         self.cfg = Some(NonNull::from(cfg));
     }
     pub(crate) fn is_bound(&self) -> bool {

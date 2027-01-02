@@ -409,24 +409,29 @@ pub(crate) fn sift_scope_am_links_base_rows(index: &sift_abi::HostRel) -> bool {
     (flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS as u32) != 0
 }
 pub unsafe fn sift_scope_am_stored_share(base: *mut u8, summary: *mut sift_abi::HostRel) -> f64 {
-    let mut syn: crate::scope::store::plan_synopsis::CScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
-    let (meta, has_syn) =
-        sift_scope_plan_synopsis_read_meta_rs(unsafe { sift_pg_base::pg::held(summary) }, Some(&mut syn));
-    let bmeta = unsafe { read_col_meta(&*base.cast()) };
-    let ready = if has_syn {
-        syn.hdr.link_hdr.derived_state == SIFT_DERIVED_READY
-    } else {
-        let (header, root) = unsafe {
-            crate::pg_result_val(summary.cast::<sift_abi::HostRel>().as_ref(), || cached_scope_root(&*summary, &meta))
+    unsafe {
+        let mut syn: crate::scope::store::plan_synopsis::CScopePlanSynopsis =
+            sift_pg_base::zero::FromZeros::new_zeroed();
+        let (meta, has_syn) =
+            sift_scope_plan_synopsis_read_meta_rs({ sift_pg_base::pg::held(summary) }, Some(&mut syn));
+        let bmeta = { read_col_meta(&*base.cast()) };
+        let ready = if has_syn {
+            syn.hdr.link_hdr.derived_state == SIFT_DERIVED_READY
+        } else {
+            let (header, root) = {
+                crate::pg_result_val(summary.cast::<sift_abi::HostRel>().as_ref(), || {
+                    cached_scope_root(&*summary, &meta)
+                })
+            };
+            root.is_some() && header.derived_state == SIFT_DERIVED_READY
         };
-        root.is_some() && header.derived_state == SIFT_DERIVED_READY
-    };
-    let covered = if has_syn && unsafe { sift_scope_am_links_base_rows(&*summary) } {
-        syn.hdr.covered_base_rows
-    } else {
-        meta.total_rows
-    };
-    sift_f2_scope_store::cur_bridge_alg::stored_share_ratio(ready, covered, bmeta.total_rows)
+        let covered = if has_syn && { sift_scope_am_links_base_rows(&*summary) } {
+            syn.hdr.covered_base_rows
+        } else {
+            meta.total_rows
+        };
+        sift_f2_scope_store::cur_bridge_alg::stored_share_ratio(ready, covered, bmeta.total_rows)
+    }
 }
 pub(super) fn checkpoint_pairs_changed(
     index: &sift_abi::HostRel,

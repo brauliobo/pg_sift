@@ -532,7 +532,7 @@ pub(crate) fn settled_visible(mv: &HotVis, snap_xmin: u64) -> bool {
     mv.settled && snap_xmin != 0 && (mv.settled_after == 0 || mv.settled_after < snap_xmin)
 }
 #[inline]
-pub(crate) unsafe fn mvcc_matches(mv: &HotVis, snap: Option<&HostSnap>, snap_xmin: u64) -> bool {
+pub(crate) fn mvcc_matches(mv: &HotVis, snap: Option<&HostSnap>, snap_xmin: u64) -> bool {
     settled_visible(mv, snap_xmin)
         || unsafe {
             sift_snap_vis_equal(&raw const mv.vis, snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()))
@@ -559,7 +559,7 @@ pub(crate) fn build_hot_vis(
 ///
 /// # Safety
 /// The selected pool must contain slots of type `S` with a leading cache header.
-pub(crate) unsafe fn hot_claim_adopted<'a, S: SlotKey<K>, K>(
+pub(crate) fn hot_claim_adopted<'a, S: SlotKey<K>, K>(
     st: &'a mut HotState,
     pool: impl FnOnce(&mut HotState) -> &mut SiftPinCache,
     key: &K,
@@ -618,18 +618,18 @@ pub(crate) struct HotCacheHit<T: ?Sized> {
 impl<T: ?Sized> HotCacheHit<T> {
     /// # Safety
     /// The backend pool owns the slot and its value. Pin the hit before any other cache operation.
-    pub(crate) unsafe fn lookup(
+    pub(crate) fn lookup(
         counts: &mut SiftCacheCounts,
         pool: &mut SiftPinCache,
         head: Option<&mut HotHead>,
         value: Option<&T>,
     ) -> Option<Self> {
         let head = counted(counts, head)?;
-        Some(unsafe { Self::from_slot(pool, &mut head.slot, value?) })
+        Some(Self::from_slot(pool, &mut head.slot, value?))
     }
     /// # Safety
     /// The pool owns this live slot and its value until the next cache operation. Pin it first.
-    pub(crate) unsafe fn from_slot(pool: &mut SiftPinCache, slot: &mut SiftCacheSlot, value: &T) -> Self {
+    pub(crate) fn from_slot(pool: &mut SiftPinCache, slot: &mut SiftCacheSlot, value: &T) -> Self {
         Self { pool: NonNull::from(pool), slot: NonNull::from(slot), value: NonNull::from(value) }
     }
     pub(crate) fn pin(self) -> Result<PinnedHotValue<T>, sift_host::SiftError> {
@@ -665,7 +665,7 @@ impl<T: ?Sized> Drop for PinnedHotValue<T> {
         unsafe { sift_pin_cache_unpin(self.pin.as_ptr()) };
     }
 }
-pub(crate) unsafe fn with_hot_sub<T>(key: &CScopeHotSubKey, read: impl FnOnce(&[u8]) -> T) -> Option<T> {
+pub(crate) fn with_hot_sub<T>(key: &CScopeHotSubKey, read: impl FnOnce(&[u8]) -> T) -> Option<T> {
     unsafe {
         with_hot(|st| {
             let idx = sub_find(st, key);
@@ -694,19 +694,17 @@ pub(crate) unsafe fn with_hot_sub<T>(key: &CScopeHotSubKey, read: impl FnOnce(&[
     }
 }
 pub(crate) fn copy_hot_sub(key: &CScopeHotSubKey, off: u32, total: u32, dst: &mut [u8]) -> bool {
-    unsafe {
-        with_hot_sub(key, |bytes| {
-            if bytes.len() != total as usize {
-                return false;
-            }
-            let Some(src) = bytes.get(off as usize..).and_then(|tail| tail.get(..dst.len())) else {
-                return false;
-            };
-            dst.copy_from_slice(src);
-            true
-        })
-        .unwrap_or(false)
-    }
+    with_hot_sub(key, |bytes| {
+        if bytes.len() != total as usize {
+            return false;
+        }
+        let Some(src) = bytes.get(off as usize..).and_then(|tail| tail.get(..dst.len())) else {
+            return false;
+        };
+        dst.copy_from_slice(src);
+        true
+    })
+    .unwrap_or(false)
 }
 pub(crate) fn hot_put(key_ptr: &CScopeHotSubKey, relhash: u32, bytes: &[u8]) -> Result<bool, sift_host::SiftError> {
     let Ok(len) = u32::try_from(bytes.len()) else {

@@ -32,10 +32,7 @@ struct CScopeReloptions {
 }
 const _: () = assert!(core::mem::offset_of!(CScopeReloptions, list_lookup) == 68);
 
-unsafe fn scope_list_lookup_opt(
-    scope_rel: Option<&sift_abi::HostRel>,
-    base_rel: Option<&sift_abi::HostRel>,
-) -> *const c_char {
+fn scope_list_lookup_opt(scope_rel: Option<&sift_abi::HostRel>, base_rel: Option<&sift_abi::HostRel>) -> *const c_char {
     if scope_rel.is_none()
         || scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
             == base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
@@ -196,7 +193,7 @@ impl SlcLookupState {
 
     /// Read per-row FK values (if `fk_leaf != member_leaf`) and per-row bypass
     /// flags for the current granule. Returns `Ok(None)` if tags are not exact.
-    pub(crate) unsafe fn read_granule_meta(
+    pub(crate) fn read_granule_meta(
         &self,
         p_ptr: &CScopeParts,
         s: &crate::scope::store::structs::CScopeSlot,
@@ -238,7 +235,7 @@ impl SlcLookupState {
     /// Map a single fact's elements in place, storing owned mapped strings in
     /// `arena` and returning the mapped `(strs, vals)` vectors (skipping
     /// elements whose mapped `cat` is NULL).
-    pub(crate) unsafe fn map_fact_elems<'a>(
+    pub(crate) fn map_fact_elems<'a>(
         &self,
         fk: i64,
         fk_null: bool,

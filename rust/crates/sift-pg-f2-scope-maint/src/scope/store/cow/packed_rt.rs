@@ -141,7 +141,7 @@ impl ScopeOut for PackedOut<'_> {
     }
     fn mark_reused(&mut self, old_off: u64, len: u64, tag: u16) -> Result<bool, SiftError> {
         let Some(prior) = self.prior.filter(|_| self.marks) else { return Ok(false) };
-        let Some(spans) = (unsafe { reusable_spans(prior, old_off, len, tag) }) else { return Ok(false) };
+        let Some(spans) = reusable_spans(prior, old_off, len, tag) else { return Ok(false) };
         self.spans.reserve(spans.len())?;
         self.borrowed.reserve(spans.len())?;
         let at = self.len();
@@ -193,40 +193,40 @@ pub(crate) fn fits_inl(l: u64) -> bool {
     aligned <= (SIFT_PAGE_PAYLOAD - size_of::<CPartHeaderData>() - size_of::<CSiftSecDirEntry>()) as u64
 }
 #[inline]
-pub(crate) unsafe fn part_cost(rel: &HostRel, l: u64, inl: bool) -> u64 {
+pub(crate) fn part_cost(rel: &HostRel, l: u64, inl: bool) -> u64 {
     let np = if inl { 0 } else { payload_pages(l) };
     let ninline = ((SIFT_PAGE_PAYLOAD - size_of::<CPartHeaderData>() - size_of::<CSiftSecDirEntry>())
         / size_of::<CSiftExtent>()) as u32;
     sift_pg_part_write_cost(rel, np, ninline)
 }
 #[inline]
-unsafe fn ne_cost(rel: &HostRel, off: u64, len: u64) -> u64 {
-    unsafe { if len == 0 || (off & SIFT_SCOPE_EXTENT_BIT) != 0 { 0 } else { part_cost(rel, len, fits_inl(len)) } }
+fn ne_cost(rel: &HostRel, off: u64, len: u64) -> u64 {
+    if len == 0 || (off & SIFT_SCOPE_EXTENT_BIT) != 0 { 0 } else { part_cost(rel, len, fits_inl(len)) }
 }
-pub(crate) unsafe fn enable_meas_only(rel: &HostRel, fl: u32) -> Result<(), sift_host::SiftError> {
-    let mut add = if (fl & SIFT_SMETA_L1_MEAS_ONLY) != 0 { SIFT_F21_L1_MEAS_ONLY } else { 0 };
-    if unsafe { sift_pg_rel_nblocks(rel.as_ptr()) } == 0 || !unsafe { sift_pg_meta_is_f2(rel.as_ptr()) } {
-        return Ok(());
-    }
-    let (mut _is_sc, mut mn, mut _ext, mut _f25) = (false, 0u16, false, false);
-    unsafe { sift_pg_col_meta_caps(rel.as_ptr(), &mut _is_sc, &mut mn, &mut _ext, &mut _f25) };
-    if (fl & SIFT_SMETA_NATIVE_V3) != 0 {
-        add |= SIFT_F23_SCOPE_NATIVE;
-    }
-    if mn >= SIFT_F2_FMT_2_3 || (add & SIFT_F23_SCOPE_NATIVE) != 0 {
-        let nm = if mn >= SIFT_F2_FMT_2_4 { SIFT_F2_FMT_2_4 } else { SIFT_F2_FMT_2_3 };
-        add |= SIFT_F23_PAIR_JOURNAL | if mn >= SIFT_F2_FMT_2_4 { SIFT_F24_SMP2 } else { 0 };
-        if mn < nm || (unsafe { sift_pg_col_meta_compat_flags(rel.as_ptr()) } & add) != add {
-            {
-                sift_pg_col_meta_upgrade_minor(rel, nm, add)?
-            };
+pub(crate) fn enable_meas_only(rel: &HostRel, fl: u32) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut add = if (fl & SIFT_SMETA_L1_MEAS_ONLY) != 0 { SIFT_F21_L1_MEAS_ONLY } else { 0 };
+        if { sift_pg_rel_nblocks(rel.as_ptr()) } == 0 || !{ sift_pg_meta_is_f2(rel.as_ptr()) } {
+            return Ok(());
         }
-    } else if add != 0 && (unsafe { sift_pg_col_meta_compat_flags(rel.as_ptr()) } & add) != add {
+        let (mut _is_sc, mut mn, mut _ext, mut _f25) = (false, 0u16, false, false);
         {
-            sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add)?
+            sift_pg_col_meta_caps(rel.as_ptr(), &mut _is_sc, &mut mn, &mut _ext, &mut _f25)
         };
+        if (fl & SIFT_SMETA_NATIVE_V3) != 0 {
+            add |= SIFT_F23_SCOPE_NATIVE;
+        }
+        if mn >= SIFT_F2_FMT_2_3 || (add & SIFT_F23_SCOPE_NATIVE) != 0 {
+            let nm = if mn >= SIFT_F2_FMT_2_4 { SIFT_F2_FMT_2_4 } else { SIFT_F2_FMT_2_3 };
+            add |= SIFT_F23_PAIR_JOURNAL | if mn >= SIFT_F2_FMT_2_4 { SIFT_F24_SMP2 } else { 0 };
+            if mn < nm || ({ sift_pg_col_meta_compat_flags(rel.as_ptr()) } & add) != add {
+                sift_pg_col_meta_upgrade_minor(rel, nm, add)?;
+            }
+        } else if add != 0 && ({ sift_pg_col_meta_compat_flags(rel.as_ptr()) } & add) != add {
+            sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 pub(crate) struct RootDirectory<'a> {
     pub hdr: RootHdr,
@@ -237,7 +237,7 @@ impl RootDirectory<'_> {
         (size_of::<RootHdr>() + size_of_val(&self.extents[..])) as u32
     }
 }
-pub(crate) unsafe fn read_root_hdr<'a>(
+pub(crate) fn read_root_hdr<'a>(
     rel: Option<&HostRel>,
     part_ptr: &sift_pg_col::host::types::CSiftPart,
     sec: &CSiftSecDirEntry,
@@ -313,7 +313,7 @@ fn note_part_blocks(p: &CSiftPart) {
     }
     count_extent_bytes(b * (BLCKSZ as u64));
 }
-unsafe fn store_extent(
+fn store_extent(
     rel: &HostRel,
     ord: i32,
     gen_base: u64,

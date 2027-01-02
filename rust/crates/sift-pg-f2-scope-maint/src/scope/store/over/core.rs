@@ -152,7 +152,7 @@ impl CSiftF2sSink {
         let day = host_palloc(nd as usize * size_of::<*mut c_void>(), true)?.cast();
         Ok(Self { shape: cfg.shape, bin_cut: cfg.bin_cut.as_ptr(), one: ptr::null_mut(), day, d_lo, nd })
     }
-    pub unsafe fn clear_days(&mut self) {
+    pub fn clear_days(&mut self) {
         for slot in unsafe { crate::guard::opt_slice_mut(self.day, self.nd as usize) } {
             if !slot.is_null() {
                 unsafe {
@@ -163,9 +163,9 @@ impl CSiftF2sSink {
             }
         }
     }
-    pub(crate) unsafe fn reset(&mut self) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn reset(&mut self) -> Result<(), sift_host::SiftError> {
         if self.one.is_null() {
-            unsafe { self.clear_days() };
+            self.clear_days();
             return Ok(());
         }
         unsafe {

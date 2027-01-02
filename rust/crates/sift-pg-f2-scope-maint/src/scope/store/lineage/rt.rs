@@ -239,26 +239,25 @@ pub(crate) fn lineage_has_folded(
     if retired.is_empty() {
         return Ok(false);
     }
-    unsafe {
-        if let Some(found) = sift_pg_transform_has_folded_check(rel, retired, deltas_only, rows.as_deref_mut())? {
-            return Ok(found);
-        }
-        let mut log = CSiftLineageLog::default();
-        if !read_lineage(rel, &mut log)? {
-            return Ok(false);
-        }
-        let mask = if deltas_only {
-            SIFT_LINEAGE_F_FOLDED_DELTA
-        } else {
-            SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW
-        };
-        let (found, folded) = sift_rs_f2b_lineage_eval_folded(retired, log.events(), mask, rows.is_some());
-        if let Some(rows) = rows {
-            *rows += folded;
-        }
-        sift_f2s_lineage_free(&mut log);
-        Ok(found)
+
+    if let Some(found) = sift_pg_transform_has_folded_check(rel, retired, deltas_only, rows.as_deref_mut())? {
+        return Ok(found);
     }
+    let mut log = CSiftLineageLog::default();
+    if !read_lineage(rel, &mut log)? {
+        return Ok(false);
+    }
+    let mask = if deltas_only {
+        SIFT_LINEAGE_F_FOLDED_DELTA
+    } else {
+        SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW
+    };
+    let (found, folded) = sift_rs_f2b_lineage_eval_folded(retired, log.events(), mask, rows.is_some());
+    if let Some(rows) = rows {
+        *rows += folded;
+    }
+    sift_f2s_lineage_free(&mut log);
+    Ok(found)
 }
 pub(crate) fn lineage_retired_lossless(
     rel: &HostRel,

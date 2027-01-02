@@ -140,64 +140,70 @@ pub(crate) fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_void {
     s.px.get()
 }
 pub(crate) fn sift_f2s_unseen_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, rows: &mut [u16], n: u32) -> u32 {
-    if !s.unseen.get() {
-        return n;
-    }
-    let _ = { slot_px(p_ptr, s) };
-    let p = p_ptr;
-    let dir = { sift_f2s_slot_gdir(p_ptr, s) };
-    let part = { slot_part_open(p_ptr, s) };
-    let xmin = unsafe { sift_pg_vis_snap_xmin(p.snap) };
-    let mut tids = ptr::null_mut();
-    let mut vers: *mut [u32; 2] = ptr::null_mut();
-    let px = s.px.get();
     unsafe {
-        crate::pg_try_fn(p.relation().as_ptr(), || {
-            if !px.is_null() {
-                let gm = sift_f2s_slot_gran_map(p_ptr, s, g);
-                let hit = gm.is_some_and(GranuleDeltas::moves_rows)
-                    || sift_rs_f2b_px_may_hit(
-                        p_ptr,
-                        s,
-                        g,
-                        s.tid_index(p_ptr)?
-                            .get(g as usize)
-                            .ok_or_else(|| sift_host::SiftError::invariant("granule outside TID index"))?,
-                    )?;
-                if hit {
-                    let gm = gm.map_or(ptr::null(), |g| g.map());
-                    sift_pg_w5a_cdi_read_tids(p.relation().as_ptr(), part, dir, g, gm, &mut tids)?;
-                }
-            }
-            if !sift_pg_w5a_vis_granule_inserts_settled(&*(&raw const s.d).cast(), &*dir.add(g as usize).cast(), xmin) {
-                return sift_pg_w5a_part_read_vers(p.base_relation(), &mut *part, dir.as_ref(), g, &mut vers);
-            }
-            Ok(())
-        });
-    }
-    if tids.is_null() && vers.is_null() {
-        return n;
-    }
-    let nr = u32::from(unsafe { (*dir.add(g as usize)).nrows });
-    let xc = p_ptr.xc.as_ptr().cast::<c_void>();
-    let mut own = Vec::with_capacity(nr as usize);
-    for r in 0..nr as usize {
-        let hit_del = !tids.is_null() && unsafe { sift_pg_w5a_pdel_idx_has(px, *tids.add(r)) };
-        let unseen_ins = !vers.is_null()
-            && !unsafe {
-                let v = *vers.add(r);
-                sift_pg_w5a_vis_inserted_cached(xc.cast(), v[0], v[1])
-            };
-        if hit_del || unseen_ins {
-            own.push(r as u16);
+        if !s.unseen.get() {
+            return n;
         }
+        let _ = { slot_px(p_ptr, s) };
+        let p = p_ptr;
+        let dir = { sift_f2s_slot_gdir(p_ptr, s) };
+        let part = { slot_part_open(p_ptr, s) };
+        let xmin = { sift_pg_vis_snap_xmin(p.snap) };
+        let mut tids = ptr::null_mut();
+        let mut vers: *mut [u32; 2] = ptr::null_mut();
+        let px = s.px.get();
+        {
+            crate::pg_try_fn(p.relation().as_ptr(), || {
+                if !px.is_null() {
+                    let gm = sift_f2s_slot_gran_map(p_ptr, s, g);
+                    let hit = gm.is_some_and(GranuleDeltas::moves_rows)
+                        || sift_rs_f2b_px_may_hit(
+                            p_ptr,
+                            s,
+                            g,
+                            s.tid_index(p_ptr)?
+                                .get(g as usize)
+                                .ok_or_else(|| sift_host::SiftError::invariant("granule outside TID index"))?,
+                        )?;
+                    if hit {
+                        let gm = gm.map_or(ptr::null(), |g| g.map());
+                        sift_pg_w5a_cdi_read_tids(p.relation().as_ptr(), part, dir, g, gm, &mut tids)?;
+                    }
+                }
+                if !sift_pg_w5a_vis_granule_inserts_settled(
+                    &*(&raw const s.d).cast(),
+                    &*dir.add(g as usize).cast(),
+                    xmin,
+                ) {
+                    return sift_pg_w5a_part_read_vers(p.base_relation(), &mut *part, dir.as_ref(), g, &mut vers);
+                }
+                Ok(())
+            });
+        }
+        if tids.is_null() && vers.is_null() {
+            return n;
+        }
+        let nr = u32::from({ (*dir.add(g as usize)).nrows });
+        let xc = p_ptr.xc.as_ptr().cast::<c_void>();
+        let mut own = Vec::with_capacity(nr as usize);
+        for r in 0..nr as usize {
+            let hit_del = !tids.is_null() && { sift_pg_w5a_pdel_idx_has(px, *tids.add(r)) };
+            let unseen_ins = !vers.is_null()
+                && !{
+                    let v = *vers.add(r);
+                    sift_pg_w5a_vis_inserted_cached(xc.cast(), v[0], v[1])
+                };
+            if hit_del || unseen_ins {
+                own.push(r as u16);
+            }
+        }
+        let gr = SIFT_GRANULE_ROWS;
+        let mut merged = vec![0u16; gr];
+        let existing = &rows[..n as usize];
+        let k = crate::scope::store::common::union_u16(existing, &own, &mut merged) as usize;
+        rows[..k].copy_from_slice(&merged[..k]);
+        k as u32
     }
-    let gr = SIFT_GRANULE_ROWS;
-    let mut merged = vec![0u16; gr];
-    let existing = &rows[..n as usize];
-    let k = crate::scope::store::common::union_u16(existing, &own, &mut merged) as usize;
-    rows[..k].copy_from_slice(&merged[..k]);
-    k as u32
 }
 pub(crate) fn sift_f2s_rowset_room(a_ptr: &mut CScopeRowSet, sc: &CScopeCfgFull, extra: u32) {
     unsafe {
@@ -444,7 +450,7 @@ pub extern "C" fn sift_f2s_overlay_rows(object_rows: u64) -> u64 {
     sift_f2_scope_store::over_exec::overlay_row_cap(object_rows)
 }
 pub(crate) fn sift_f2s_overlay_cap(p: &CScopeParts) -> u64 {
-    sift_f2s_overlay_rows(unsafe { sift_f2s_parts_rows(p) })
+    sift_f2s_overlay_rows(sift_f2s_parts_rows(p))
 }
 pub(crate) fn sift_f2s_prime_slots(
     p: &CScopeParts,
@@ -477,34 +483,37 @@ pub(crate) fn sift_f2s_prime_slots(
     }
 }
 pub(crate) fn slot_paths_exact(p_ptr: &CScopeParts, s: &CScopeSlot) -> Result<bool, sift_host::SiftError> {
-    let p = p_ptr;
-    let sc = p.cfg();
-    let list_meas = p_ptr.list_meas;
-    if p.excl_leaf >= 0 && unsafe { sift_pg_store_is_table(p.store_ptr()) } {
-        let phys = { s.column(p, p.excl_leaf)? }.direct_leaf();
-        if !{ s.leaf_exact(p_ptr, phys)? } {
-            return Ok(false);
-        }
-    }
-    if p.map_meas.any() && !sc.map_meas.is_null() {
-        let mm = unsafe { &*sc.map_meas };
-        for j in 0..usize::from(mm.n).min(128) {
-            if p.map_meas.test(u32::from(mm.entry[j].slot)) && !{ sift_rs_f2b_map_part_exact(p_ptr, s, &mm.entry[j]) }?
-            {
+    unsafe {
+        let p = p_ptr;
+        let sc = p.cfg();
+        let list_meas = p_ptr.list_meas;
+        if p.excl_leaf >= 0 && { sift_pg_store_is_table(p.store_ptr()) } {
+            let phys = { s.column(p, p.excl_leaf)? }.direct_leaf();
+            if !{ s.leaf_exact(p_ptr, phys)? } {
                 return Ok(false);
             }
         }
-    }
-    if list_meas.any() && !unsafe { sift_f2s_list_part_exact(p_ptr, s, list_meas) } {
-        return Ok(false);
-    }
-    if p.need_complete_maps && !{ sift_rs_f2b_maps_slot_complete(p, s) }? {
-        return Ok(false);
-    }
-    for j in 0..usize::from(sc.shape.nmeas).min(128) {
-        if p.path_meas.test(j as u32) && !unsafe { sift_f2s_leaf_path_exact(p_ptr, s, sc.meas_leaf[j]) } {
+        if p.map_meas.any() && !sc.map_meas.is_null() {
+            let mm = { &*sc.map_meas };
+            for j in 0..usize::from(mm.n).min(128) {
+                if p.map_meas.test(u32::from(mm.entry[j].slot))
+                    && !{ sift_rs_f2b_map_part_exact(p_ptr, s, &mm.entry[j]) }?
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        if list_meas.any() && !{ sift_f2s_list_part_exact(p_ptr, s, list_meas) } {
             return Ok(false);
         }
+        if p.need_complete_maps && !{ sift_rs_f2b_maps_slot_complete(p, s) }? {
+            return Ok(false);
+        }
+        for j in 0..usize::from(sc.shape.nmeas).min(128) {
+            if p.path_meas.test(j as u32) && !{ sift_f2s_leaf_path_exact(p_ptr, s, sc.meas_leaf[j]) } {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }

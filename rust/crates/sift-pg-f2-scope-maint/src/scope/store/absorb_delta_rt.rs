@@ -352,69 +352,71 @@ pub(crate) fn sift_f2b_hook_plan_deltas_unread_run(
     min_absorb: u64,
     unread_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    Phase::PlanDeltasUnread.visit();
-    *unread_out = false;
+    unsafe {
+        Phase::PlanDeltasUnread.visit();
+        *unread_out = false;
 
-    let meta = meta_ptr;
-    if !(absorbs_flags(meta.hdr.flags) && sift_pg_f24_ext_write_allowed()) {
-        return Ok(());
-    }
-    let st = CSiftScopeStorage::new(base, index);
-    let mut store = ptr::null_mut();
-    { sift_pg_f2_store_open(Some(base), &mut store) }?;
-    let mut hz = 0u64;
-    { sift_pg_horizon_u64(Some(base), &mut hz) }?;
-    let mut cfg = CScopeCfgFull::default();
-    sift_pg_storage_cfg_build(&st, unsafe { &*store }, 0, &mut cfg)?;
-    let bloom = unsafe { counted_bloom(&*store, &cfg, meta) };
-    let mut a = SiftScopeAbsorbedC::default();
-    let rs = unsafe { sift_rs_f2a_scope_absorbed_read((*(&raw const meta.absorbed)).get(), &mut a) };
-    rs?;
-    let mut unread = false;
-    if bloom != 0 {
-        for i in 0..plan.npartitions() {
-            if unread {
-                break;
-            }
-            let e = &plan.partitions()[i];
-            sift_pg_deltas_unread_part(Some(base), e, plan.manifest_version, a.seen, hz, bloom, &mut unread)?;
+        let meta = meta_ptr;
+        if !(absorbs_flags(meta.hdr.flags) && sift_pg_f24_ext_write_allowed()) {
+            return Ok(());
         }
-    }
-    if !unread && min_absorb > 0 && plan.total_dead > 0 && plan.npartitions() > 0 {
-        let mut named = None;
-        let mut ab = 0u64;
-        for i in 0..plan.npartitions() {
-            if ab >= min_absorb {
-                break;
+        let st = CSiftScopeStorage::new(base, index);
+        let mut store = ptr::null_mut();
+        { sift_pg_f2_store_open(Some(base), &mut store) }?;
+        let mut hz = 0u64;
+        { sift_pg_horizon_u64(Some(base), &mut hz) }?;
+        let mut cfg = CScopeCfgFull::default();
+        sift_pg_storage_cfg_build(&st, &*store, 0, &mut cfg)?;
+        let bloom = { counted_bloom(&*store, &cfg, meta) };
+        let mut a = SiftScopeAbsorbedC::default();
+        let rs = { sift_rs_f2a_scope_absorbed_read((*(&raw const meta.absorbed)).get(), &mut a) };
+        rs?;
+        let mut unread = false;
+        if bloom != 0 {
+            for i in 0..plan.npartitions() {
+                if unread {
+                    break;
+                }
+                let e = &plan.partitions()[i];
+                sift_pg_deltas_unread_part(Some(base), e, plan.manifest_version, a.seen, hz, bloom, &mut unread)?;
             }
-            if plan.partitions()[i].total_dead == 0 {
-                continue;
-            }
-            let _ = plan.try_visit_parts(base, i, |d| {
+        }
+        if !unread && min_absorb > 0 && plan.total_dead > 0 && plan.npartitions() > 0 {
+            let mut named = None;
+            let mut ab = 0u64;
+            for i in 0..plan.npartitions() {
                 if ab >= min_absorb {
-                    return Ok(core::ops::ControlFlow::Break(()));
+                    break;
                 }
-                if !part_at_wm(d, meta.hdr.flags) {
-                    return Ok(core::ops::ControlFlow::Continue(()));
+                if plan.partitions()[i].total_dead == 0 {
+                    continue;
                 }
-                let r = unsafe { sift_f2b_hook_absorbable_rows(&*(d as *const CSiftPartDesc), Some(&a), hz) };
-                if r == 0 {
-                    return Ok(core::ops::ControlFlow::Continue(()));
-                }
-                if named.is_none() {
-                    named = Some(CGenMap::from_summary(meta)?);
-                }
-                if named.as_ref().is_some_and(|map| map.find(d.part_gen).is_some()) {
-                    ab += r;
-                }
-                Ok(core::ops::ControlFlow::Continue(()))
-            })?;
+                let _ = plan.try_visit_parts(base, i, |d| {
+                    if ab >= min_absorb {
+                        return Ok(core::ops::ControlFlow::Break(()));
+                    }
+                    if !part_at_wm(d, meta.hdr.flags) {
+                        return Ok(core::ops::ControlFlow::Continue(()));
+                    }
+                    let r = { sift_f2b_hook_absorbable_rows(&*(d as *const CSiftPartDesc), Some(&a), hz) };
+                    if r == 0 {
+                        return Ok(core::ops::ControlFlow::Continue(()));
+                    }
+                    if named.is_none() {
+                        named = Some(CGenMap::from_summary(meta)?);
+                    }
+                    if named.as_ref().is_some_and(|map| map.find(d.part_gen).is_some()) {
+                        ab += r;
+                    }
+                    Ok(core::ops::ControlFlow::Continue(()))
+                })?;
+            }
+            if let Some(named) = named {
+                named.release()
+            }
+            unread = ab >= min_absorb;
         }
-        if let Some(named) = named {
-            unsafe { named.release() }
-        }
-        unread = ab >= min_absorb;
+        *unread_out = unread;
+        Ok(())
     }
-    *unread_out = unread;
-    Ok(())
 }

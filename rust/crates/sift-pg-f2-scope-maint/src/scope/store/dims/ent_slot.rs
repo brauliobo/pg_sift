@@ -7,7 +7,7 @@ use sift_f2_scope_store::ent_slot_alg::{
     LeafShapeAcc, TailRow, ZoneStep, mark_dead_flags, select_tail_ring_topk, u16_in_sorted,
 };
 use sift_f2_scope_store::over_exec::scale_time;
-pub(crate) unsafe fn decode_flags(
+pub(crate) fn decode_flags(
     offsets: &[u32],
     cells: &[CSiftStrCell],
     flags: &[Option<&[u8]>],

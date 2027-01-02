@@ -135,7 +135,7 @@ fn handoff_pool_open(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2s_lineage_plan_free(p: &mut CScopeHandoffPlan) {
+pub(crate) fn sift_f2s_lineage_plan_free(p: &mut CScopeHandoffPlan) {
     unsafe {
         if p.has_mpost_pool {
             sift_scpool_close(&mut p.mpost_pool);
@@ -313,31 +313,29 @@ pub(crate) fn sift_f2s_lineage_compose_handoff(
     state: &mut CScopeHandoffPlan,
     handed_off: &mut SiftScopeMetaC,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if !sift_f2s_lineage_plan_handoff(rel, old, diff, read_bloom, true, state)? {
-            return Ok(false);
-        }
-        if !apply_meta(old, state, handed_off)? {
-            sift_f2s_lineage_plan_free(state);
-            return Ok(false);
-        }
-        let plan = &state.layout;
-        diff.retired = plan.rem_retired;
-        diff.nretired = plan.nrem_retired;
-        diff.added = plan.extra_added;
-        diff.added_bytes = plan.extra_added_bytes;
-        diff.nadded = plan.nextra_added;
-        diff.min_added = plan.min_extra_added;
-        diff.nbridged = 0;
-        diff.bridged_rows = 0;
-        diff.kept_rows = diff.kept_rows.max(1);
-        #[cfg(feature = "testing")]
-        {
-            super::stats_test::sift_f2_scope_note_metadata_swap();
-            super::stats_test::sift_f2_scope_note_lineage_replay(u64::from(plan.nproduced_added));
-        }
-        Ok(true)
+    if !sift_f2s_lineage_plan_handoff(rel, old, diff, read_bloom, true, state)? {
+        return Ok(false);
     }
+    if !apply_meta(old, state, handed_off)? {
+        sift_f2s_lineage_plan_free(state);
+        return Ok(false);
+    }
+    let plan = &state.layout;
+    diff.retired = plan.rem_retired;
+    diff.nretired = plan.nrem_retired;
+    diff.added = plan.extra_added;
+    diff.added_bytes = plan.extra_added_bytes;
+    diff.nadded = plan.nextra_added;
+    diff.min_added = plan.min_extra_added;
+    diff.nbridged = 0;
+    diff.bridged_rows = 0;
+    diff.kept_rows = diff.kept_rows.max(1);
+    #[cfg(feature = "testing")]
+    {
+        super::stats_test::sift_f2_scope_note_metadata_swap();
+        super::stats_test::sift_f2_scope_note_lineage_replay(u64::from(plan.nproduced_added));
+    }
+    Ok(true)
 }
 pub(crate) fn sift_f2s_lineage_try_handoff(
     storage: &CScopeStorageFull,

@@ -45,7 +45,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_part(
         })
     }
 }
-pub(crate) unsafe fn sift_f2_scope_open_ref(
+pub(crate) fn sift_f2_scope_open_ref(
     rel: &HostRel,
     sref: &CSiftManifestScopeRef,
     m: &mut crate::cube::abi::SiftScopeMetaC,
@@ -55,10 +55,10 @@ pub(crate) unsafe fn sift_f2_scope_open_ref(
 }
 impl SectionRead for CScopeChunkReader {
     fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
-        unsafe { sift_rs_f2b_ctree_read(self, off, dst) }
+        sift_rs_f2b_ctree_read(self, off, dst)
     }
 }
-pub unsafe fn sift_handoff_finish(w: &mut CSiftHandoffWriter) -> CSiftHandoffLen {
+pub fn sift_handoff_finish(w: &mut CSiftHandoffWriter) -> CSiftHandoffLen {
     unsafe { crate::pg_result_val(None, || w.finish()) }
 }
 pub unsafe fn sift_handoff_reader_open(

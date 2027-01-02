@@ -49,12 +49,12 @@ pub(super) struct PartShapes<'a> {
     pub(super) store: &'a CF2Store,
 }
 /// The files of the participants when they are other processes.
-unsafe fn shared_files(fz: &CF2ScopeFuse) -> Option<FileSetRef<'static>> {
+fn shared_files(fz: &CF2ScopeFuse) -> Option<FileSetRef<'static>> {
     // SAFETY: the file set outlives the build that the caller answers for.
     ptr::NonNull::new(fz.fs.cast()).map(|files| unsafe { FileSetRef::from_raw(files) })
 }
 /// The file of participant `who` for scope `s` when there are no other processes.
-unsafe fn local_file(fz: &mut CF2ScopeFuse, s: i32, who: i32) -> &mut Option<SpillFile> {
+fn local_file(fz: &mut CF2ScopeFuse, s: i32, who: i32) -> &mut Option<SpillFile> {
     // SAFETY: a build without a file set has a place for each scope and participant.
     unsafe { &mut *fz.local.cast::<Option<SpillFile>>().add((s * (*fz.h).max_participants + who) as usize) }
 }
@@ -106,7 +106,7 @@ impl crate::scope::store::build_rt::ShapeSource for CodecShapes<'_> {
         }
     }
 }
-pub(super) unsafe fn prepare_scope(
+pub(super) fn prepare_scope(
     heap: &HostRel,
     index: &HostRel,
     store: &mut CF2Store,
@@ -147,7 +147,7 @@ pub(super) unsafe fn prepare_scope(
         true
     }
 }
-unsafe fn fuse_begin_inner(
+fn fuse_begin_inner(
     heap: &HostRel,
     index: &HostRel,
     nranges: i32,
@@ -282,7 +282,7 @@ pub(super) unsafe fn fuse_first_key_cb(
         SiftStatus::Ok
     }
 }
-pub(super) unsafe fn decide_one(
+pub(super) fn decide_one(
     fz: &mut CF2ScopeFuse,
     store: &mut CF2Store,
     shapes: &dyn crate::scope::store::build_rt::ShapeSource,
@@ -351,7 +351,7 @@ pub(super) unsafe fn decide_one(
         true
     }
 }
-unsafe fn fuse_decide_inner(
+fn fuse_decide_inner(
     fz_ptr: &mut CF2ScopeFuse,
     codecs_ptr: &CBuildSharedCodecs,
     nparticipants: i32,
@@ -510,7 +510,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
         fz
     }
 }
-pub(crate) unsafe fn sift_f2s_fuse_cfg(
+pub(crate) fn sift_f2s_fuse_cfg(
     index: &HostRel,
     store: &CF2Store,
     fs_ptr: &CFuseScope,
@@ -539,10 +539,7 @@ pub(crate) unsafe fn sift_f2s_fuse_cfg(
         }
     }
 }
-pub(super) unsafe fn worker_builders_init(
-    fz: &mut CF2ScopeFuse,
-    store: &mut CF2Store,
-) -> Result<(), sift_host::SiftError> {
+pub(super) fn worker_builders_init(fz: &mut CF2ScopeFuse, store: &mut CF2Store) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (nscopes, budget) = ((*fz.h).nscopes, (*fz.h).mem_budget);
         pg_rs_call(fz.index, |eb| {

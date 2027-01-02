@@ -341,7 +341,7 @@ fn opt_dir_read(r: &mut CScopeChunkReader, b: CScopePackedRange, off: u64, dst: 
     }
     Ok(take)
 }
-pub(crate) unsafe fn sift_scope_ctree_opt_blob_valid(
+pub(crate) fn sift_scope_ctree_opt_blob_valid(
     r: &CScopeChunkReader,
     b_ptr: &CScopePackedRange,
     raw_lim: u64,
@@ -392,7 +392,7 @@ fn read_plain_aux(
 ) -> Result<(), SiftError> {
     reader_sub_read(r, stream_id, blob_off, blob_len, raw_len, 0, false, loc, dst)
 }
-pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
+pub(crate) fn sift_rs_f2b_ctree_read_em_dir(
     r: &mut CScopeChunkReader,
     packed_len: u64,
 ) -> Result<bool, sift_host::SiftError> {
@@ -425,7 +425,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
         Ok(cubes == r.route_start - r.em_start && packed == r.em_len - 4 - size)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_ctree_read(
+pub(crate) fn sift_rs_f2b_ctree_read(
     r: &mut CScopeChunkReader,
     mut off: u64,
     mut dst: &mut [u8],

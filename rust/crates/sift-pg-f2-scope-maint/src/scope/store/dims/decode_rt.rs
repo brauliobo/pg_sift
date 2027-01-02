@@ -28,7 +28,7 @@ use sift_f2_scope_store::dims_decode::{
 use sift_f2_scope_store::dims_decode::{match_flag_bits, slab_arr_flags_tags_exact};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
-unsafe fn for_each_selected_dim(
+fn for_each_selected_dim(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     dim_mask: u32,
@@ -50,7 +50,7 @@ unsafe fn for_each_selected_dim(
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_dims_want(p_ptr: &CScopeParts, s: &CScopeSlot, dim_mask: u32, want: &mut [bool]) {
+pub(crate) fn sift_f2s_dims_want(p_ptr: &CScopeParts, s: &CScopeSlot, dim_mask: u32, want: &mut [bool]) {
     unsafe {
         let store = p_ptr.f2_store();
         for_each_selected_dim(p_ptr, s, dim_mask, |_d, desc, phys| {
@@ -74,7 +74,7 @@ pub(crate) unsafe fn sift_f2s_dims_want(p_ptr: &CScopeParts, s: &CScopeSlot, dim
         });
     }
 }
-unsafe fn canon_plan(p: &CScopeParts) -> *const CScopeDimPlan {
+fn canon_plan(p: &CScopeParts) -> *const CScopeDimPlan {
     unsafe {
         if p.dim_plan.get().is_null() && !p.meta.is_null() {
             let cx = p.cx;
@@ -133,13 +133,13 @@ unsafe fn canon_plan(p: &CScopeParts) -> *const CScopeDimPlan {
         p.dim_plan.get()
     }
 }
-pub(crate) unsafe fn sift_f2s_dim_canon_str(p: &CScopeParts, bytes: &[u8]) -> i64 {
+pub(crate) fn sift_f2s_dim_canon_str(p: &CScopeParts, bytes: &[u8]) -> i64 {
     unsafe {
         let plan = canon_plan(p);
         if plan.is_null() { -1 } else { sift_f2s_plan_dict_find(&*plan, bytes) }
     }
 }
-unsafe fn flag_strings<'a>(
+fn flag_strings<'a>(
     p: &'a CScopeParts,
     desc: &crate::scope::store::cfg::structs::CScopeDimDesc,
 ) -> [Option<&'a [u8]>; 3] {
@@ -158,7 +158,7 @@ unsafe fn flag_strings<'a>(
     }
     flags
 }
-pub(crate) unsafe fn sift_f2s_dims_decode(
+pub(crate) fn sift_f2s_dims_decode(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     v: &CGranuleView,
@@ -266,7 +266,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_dim_slab(p: &CScopeParts, rb_ptr: &CRowBuf, row: i32, d: i32) -> i64 {
+pub(crate) fn sift_f2s_dim_slab(p: &CScopeParts, rb_ptr: &CRowBuf, row: i32, d: i32) -> i64 {
     unsafe {
         let sc = p.cfg();
         let desc = &sc.dim_desc[d as usize];
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_f2s_dim_slab(p: &CScopeParts, rb_ptr: &CRowBuf, row: i
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_dims_slab_exact(p: &CScopeParts, rb_ptr: &CRowBuf, want: u32) -> u32 {
+pub(crate) fn sift_f2s_dims_slab_exact(p: &CScopeParts, rb_ptr: &CRowBuf, want: u32) -> u32 {
     unsafe {
         let (sc, store, rb) = (p.cfg(), p.f2_store(), &*rb_ptr);
         let mut exact = want;
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_f2s_dims_slab_exact(p: &CScopeParts, rb_ptr: &CRowBuf,
         exact
     }
 }
-unsafe fn load_granule_str_codes(
+fn load_granule_str_codes(
     v: &CGranuleView,
     phys: i32,
     n: usize,
@@ -392,7 +392,7 @@ unsafe fn load_granule_str_codes(
         Ok((codes, nl, gd, coded))
     }
 }
-unsafe fn map_dict_entries<T>(gd: &CSiftGranuleDict, mut f: impl FnMut(&[u8]) -> T) -> Vec<T> {
+fn map_dict_entries<T>(gd: &CSiftGranuleDict, mut f: impl FnMut(&[u8]) -> T) -> Vec<T> {
     unsafe {
         (0..gd.n as usize)
             .map(|c| {
@@ -402,11 +402,7 @@ unsafe fn map_dict_entries<T>(gd: &CSiftGranuleDict, mut f: impl FnMut(&[u8]) ->
             .collect()
     }
 }
-unsafe fn load_granule_str_cells(
-    v: &CGranuleView,
-    phys: i32,
-    n: usize,
-) -> Result<Vec<CSiftStrCell>, sift_host::SiftError> {
+fn load_granule_str_cells(v: &CGranuleView, phys: i32, n: usize) -> Result<Vec<CSiftStrCell>, sift_host::SiftError> {
     unsafe {
         let mut cells = vec![<CSiftStrCell as FromZeros>::new_zeroed(); n];
         sift_pg_granule_strs(v, phys, cells.as_mut_ptr())?;

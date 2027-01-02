@@ -70,26 +70,28 @@ pub(crate) fn sift_pg_w5a_batch_alloc(
     cx: &HostMemCtx,
     size: usize,
 ) -> Result<*mut c_char, sift_host::SiftError> {
-    let bm = p.batch_mem;
-    if !bm.is_null() {
-        let mut ma_u1: u64 = 0;
-        sift_pg_base::guard::call_host(|err| unsafe {
-            access::sift_f2s_pg_mem_used_fuse_par_merge_worker(bm.cast(), &raw mut ma_u1, err)
-        })?;
-        let used = ma_u1 as usize;
-        let hard = unsafe { (*bm).hard_limit };
-        if size > hard || used > hard - size {
-            return sift_pg_base::guard::call_host(|err| unsafe {
-                access::sift_f2s_pg_error_w5a_batch_alloc(size as u64, err)
-            })
-            .map(|()| core::ptr::null_mut());
+    unsafe {
+        let bm = p.batch_mem;
+        if !bm.is_null() {
+            let mut ma_u1: u64 = 0;
+            sift_pg_base::guard::call_host(|err| {
+                access::sift_f2s_pg_mem_used_fuse_par_merge_worker(bm.cast(), &raw mut ma_u1, err)
+            })?;
+            let used = ma_u1 as usize;
+            let hard = { (*bm).hard_limit };
+            if size > hard || used > hard - size {
+                return sift_pg_base::guard::call_host(|err| {
+                    access::sift_f2s_pg_error_w5a_batch_alloc(size as u64, err)
+                })
+                .map(|()| core::ptr::null_mut());
+            }
         }
+        let mut a_p2 = core::ptr::null_mut();
+        sift_pg_base::guard::call_host(|err| {
+            access::sift_f2s_pg_mem_alloc(bm.cast(), cx.as_ptr(), size as u64, &raw mut a_p2, err)
+        })?;
+        Ok(a_p2.cast())
     }
-    let mut a_p2 = core::ptr::null_mut();
-    sift_pg_base::guard::call_host(|err| unsafe {
-        access::sift_f2s_pg_mem_alloc(bm.cast(), cx.as_ptr(), size as u64, &raw mut a_p2, err)
-    })?;
-    Ok(a_p2.cast())
 }
 pub(crate) fn sift_pg_mem_init_within(
     mem: &mut sift_pg_base::abi::engine::CMemTracker,

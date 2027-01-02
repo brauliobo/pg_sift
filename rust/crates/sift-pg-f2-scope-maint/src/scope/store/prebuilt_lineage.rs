@@ -250,7 +250,7 @@ pub(crate) fn sift_rs_f2b_lineage_parse_bytes(
         Ok(())
     }
 }
-pub unsafe fn sift_f2s_lineage_free(log: &mut CSiftLineageLog<'_>) {
+pub fn sift_f2s_lineage_free(log: &mut CSiftLineageLog<'_>) {
     log.clear();
 }
 pub(crate) use crate::scope::store::lineage::rt::{

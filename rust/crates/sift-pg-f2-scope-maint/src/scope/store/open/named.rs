@@ -74,7 +74,7 @@ fn partitions(plan: PlanSnapshotView<'_>) -> Vec<PlanPartition> {
 }
 impl Resolver<'_> {
     fn bridge(&self) -> BridgeRead {
-        unsafe { BridgeRead::of(self.p) }
+        BridgeRead::of(self.p)
     }
     fn plan_part_gens(&self) -> Result<Vec<u64>, SiftError> {
         let mut gens = Vec::with_capacity(self.plan.total_nparts());

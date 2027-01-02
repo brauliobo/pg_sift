@@ -10,7 +10,7 @@ pub(crate) fn sift_pg_v3_all_pair_edits(
     n_out: &mut u32,
 ) -> Result<bool, sift_host::SiftError> {
     let mut ok = false;
-    unsafe {
+    {
         crate::scope::store::pg::pg_try_copy(|| {
             let mut edits = crate::shared::SiftConnKeysC::default();
             ok = crate::scope::store::cur_rt::sift_f2s_all_pair_edits(p, &mut edits);

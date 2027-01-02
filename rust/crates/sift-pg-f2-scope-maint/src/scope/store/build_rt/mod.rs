@@ -68,7 +68,7 @@ pub(super) use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) const CLUSTER_SAMPLE_GRANULES: u32 = 16;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
 #[inline]
-pub(crate) unsafe fn use_l1_meas_only(rel: &sift_abi::HostRel, shape: &SiftScopeShapeC) -> bool {
+pub(crate) fn use_l1_meas_only(rel: &sift_abi::HostRel, shape: &SiftScopeShapeC) -> bool {
     ({ sift_pg_w6b_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1 as i32 })
         && (shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0)
 }
@@ -78,14 +78,14 @@ pub(crate) fn spec_copy_shape(spec: &mut CScopeBuildSpec, cfg: &CScopeCfgFull) {
     spec.shape.dim_bins = cfg.shape.bin_meas.to_wire().any() && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
     spec.bin_cut = cfg.bin_cut;
 }
-pub(crate) unsafe fn sift_f2s_build_mem(cfg_ptr: &CScopeCfgFull) -> u64 {
+pub(crate) fn sift_f2s_build_mem(cfg_ptr: &CScopeCfgFull) -> u64 {
     unsafe {
         let cfg = cfg_ptr;
         let shift = if !cfg.run.is_null() && (*cfg.run.cast::<CF2ScopeRun>()).sort_resident { 1 } else { 0 };
         sift_pg_w6b_budget_maint_mem() >> shift
     }
 }
-pub(crate) unsafe fn sift_f2s_spec_init(
+pub(crate) fn sift_f2s_spec_init(
     rel: &sift_abi::HostRel,
     store_ptr: &CF2Store,
     sc_ptr: &CScopeCfgFull,
@@ -347,10 +347,7 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) -> R
         scan.close()
     }
 }
-pub(super) unsafe fn f2s_clustering(
-    scan: &mut CScopeCursor,
-    pm: &SiftScopePairMapC,
-) -> Result<u32, sift_host::SiftError> {
+pub(super) fn f2s_clustering(scan: &mut CScopeCursor, pm: &SiftScopePairMapC) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let want = sift_spm_cluster_auto(pm);
         let total = (*scan.input).sums.granules;
@@ -376,7 +373,7 @@ pub(super) unsafe fn f2s_clustering(
         Ok(if homes <= limit { want } else { 0 })
     }
 }
-pub(crate) unsafe fn sift_f2s_prepare_table_build(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) {
+pub(crate) fn sift_f2s_prepare_table_build(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) {
     unsafe {
         let mut store = ptr::null_mut();
         let storage = CScopeStorageFull {
@@ -396,7 +393,7 @@ pub(crate) unsafe fn sift_f2s_prepare_table_build(heap: &sift_abi::HostRel, inde
     }
 }
 impl ScopeBuild<'_> {
-    pub(crate) unsafe fn buildable(self, input: Option<&mut CScopeInput>) -> bool {
+    pub(crate) fn buildable(self, input: Option<&mut CScopeInput>) -> bool {
         unsafe {
             let Self { heap, rel, store, base: cfg, mr, snap } = self;
             Phase::InputBuildable.visit();
@@ -456,7 +453,7 @@ impl ScopeBuild<'_> {
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_parts_rows(p: &CScopeParts) -> u64 {
+pub(crate) fn sift_f2s_parts_rows(p: &CScopeParts) -> u64 {
     unsafe {
         Phase::PartsRows.visit();
         let n = p.n.get().max(0) as usize;
@@ -490,7 +487,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p: &CScopeParts) -> u64 {
         extra + rows
     }
 }
-pub(crate) unsafe fn sift_f2s_granule_done(p: &CScopeParts, slot: &CScopeSlot, g: u32) {
+pub(crate) fn sift_f2s_granule_done(p: &CScopeParts, slot: &CScopeSlot, g: u32) {
     {
         let rows = u32::from(sift_f2s_slot_gdesc(p, slot, g).nrows);
         let report = p.cfg().report_progress;

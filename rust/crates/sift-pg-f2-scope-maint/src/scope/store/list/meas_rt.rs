@@ -43,7 +43,7 @@ const _: () = {
     assert!(offset_of!(CScopeLeafStats, range) == 58);
     assert!(offset_of!(CScopeLeafStats, inexact) == 60);
 };
-unsafe fn build_col_metas(store: &CF2Store, cfg: Option<&CScopeCfgFull>) -> Vec<ListColMetaFfi> {
+fn build_col_metas(store: &CF2Store, cfg: Option<&CScopeCfgFull>) -> Vec<ListColMetaFfi> {
     unsafe {
         let ncols = store.ncols.max(0) as usize;
         let mut cols = vec![ListColMetaFfi::default(); ncols.max(1)];
@@ -76,7 +76,7 @@ unsafe fn build_col_metas(store: &CF2Store, cfg: Option<&CScopeCfgFull>) -> Vec<
 pub(crate) fn mm_from_c(m: SiftMeasMaskC) -> CSiftMeasMask {
     CSiftMeasMask { w: m.w }
 }
-unsafe fn bind_lists(cfg: &mut CScopeCfgFull, lists_ptr: &CSiftScopeListMeasures) {
+fn bind_lists(cfg: &mut CScopeCfgFull, lists_ptr: &CSiftScopeListMeasures) {
     unsafe {
         let lists = &*lists_ptr;
         cfg.list_meas = core::ptr::from_ref(lists_ptr).cast();
@@ -128,7 +128,7 @@ pub unsafe extern "C" fn sift_f2s_lists_possible(store_ptr: *const CF2Store, cfg
         sift_rs_f2b_lists_possible(!store.spec.parent.is_null(), cfg.shape.nmeas, &cols[..store.ncols as usize])
     }
 }
-pub(crate) unsafe fn sift_f2s_list_reads(store_ptr: &CF2Store, cfg_ptr: &CScopeCfgFull, leaf: i32) -> bool {
+pub(crate) fn sift_f2s_list_reads(store_ptr: &CF2Store, cfg_ptr: &CScopeCfgFull, leaf: i32) -> bool {
     unsafe {
         let store = store_ptr;
         let cols = build_col_metas(store, Some(cfg_ptr));
@@ -139,30 +139,24 @@ pub(crate) unsafe fn sift_f2s_list_reads(store_ptr: &CF2Store, cfg_ptr: &CScopeC
         )
     }
 }
-pub(crate) unsafe fn sift_f2s_bind_lists(
-    cfg: &mut CScopeCfgFull,
-    store: &CF2Store,
-    lists: &CSiftScopeListMeasures,
-) -> bool {
-    unsafe {
-        if lists.n == 0 {
-            return true;
-        }
-        let cols = build_col_metas(store, Some(cfg));
-        if !(sift_rs_f2b_lists_validate_bind(&cols[..store.ncols as usize], cfg.shape.nmeas, lists)) {
-            return false;
-        }
-        bind_lists(cfg, &*lists);
-        true
+pub(crate) fn sift_f2s_bind_lists(cfg: &mut CScopeCfgFull, store: &CF2Store, lists: &CSiftScopeListMeasures) -> bool {
+    if lists.n == 0 {
+        return true;
     }
+    let cols = build_col_metas(store, Some(cfg));
+    if !(sift_rs_f2b_lists_validate_bind(&cols[..store.ncols as usize], cfg.shape.nmeas, lists)) {
+        return false;
+    }
+    bind_lists(cfg, &*lists);
+    true
 }
-pub(crate) unsafe fn sift_f2s_lists_buckets_match(
+pub(crate) fn sift_f2s_lists_buckets_match(
     store_ptr: &CF2Store,
     base_ptr: &CScopeCfgFull,
     meta_ptr: &SiftScopeMetaC,
 ) -> bool {
     let (store, base, meta) = (store_ptr, &*base_ptr, meta_ptr);
-    let cols = unsafe { build_col_metas(store, Some(base_ptr)) };
+    let cols = build_col_metas(store, Some(base_ptr));
     let map_n =
         unsafe { (*(&raw const meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>()).n };
     unsafe {
@@ -182,7 +176,7 @@ pub unsafe extern "C" fn sift_f2s_lists_of(
 ) -> bool {
     unsafe { sift_f2s_bind_lists(&mut *cfg, &*store, &*(&raw const (*meta).list_meas).cast()) }
 }
-pub(crate) unsafe fn sift_f2s_lists_from_p1(
+pub(crate) fn sift_f2s_lists_from_p1(
     store: &CF2Store,
     codecs: Option<&CBuildSharedCodecs>,
     cfg_ptr: &mut CScopeCfgFull,
@@ -314,7 +308,7 @@ impl ListInferHost for CursorListInferHost<'_> {
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_lists_infer(
+pub(crate) fn sift_f2s_lists_infer(
     scan_ptr: &mut CScopeCursor,
     cfg_ptr: &mut CScopeCfgFull,
     lists: &mut CSiftScopeListMeasures,
@@ -341,7 +335,7 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
         }
     }
 }
-pub(crate) unsafe fn for_each_matching_list(
+pub(crate) fn for_each_matching_list(
     p_ptr: &CScopeParts,
     list_mask: CSiftMeasMask,
     mut f: impl FnMut(&crate::scope::store::state::CSiftScopeListMeasure) -> Result<(), sift_host::SiftError>,
@@ -364,30 +358,23 @@ pub(crate) unsafe fn for_each_matching_list(
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_lists_want(
-    p_ptr: &CScopeParts,
-    s: &CScopeSlot,
-    list_mask: CSiftMeasMask,
-    want: &mut [bool],
-) {
-    unsafe {
-        for_each_matching_list(p_ptr, list_mask, |m| {
-            let pphys = s.column(p_ptr, i32::from(m.parent_leaf))?.direct_leaf();
-            let vphys = s.column(p_ptr, i32::from(m.val_leaf))?.direct_leaf();
-            if pphys < 0 || vphys < 0 {
-                return Ok(());
-            }
-            want[pphys as usize] = true;
-            want[vphys as usize] = true;
-            for e in 0..usize::from(m.nenums).min(m.enums.len()) {
-                if list_mask.test(u32::from(m.enums[e].slot)) {
-                    let ephys = s.column(p_ptr, i32::from(m.enums[e].leaf))?.direct_leaf();
-                    if ephys >= 0 {
-                        want[ephys as usize] = true;
-                    }
+pub(crate) fn sift_f2s_lists_want(p_ptr: &CScopeParts, s: &CScopeSlot, list_mask: CSiftMeasMask, want: &mut [bool]) {
+    for_each_matching_list(p_ptr, list_mask, |m| {
+        let pphys = s.column(p_ptr, i32::from(m.parent_leaf))?.direct_leaf();
+        let vphys = s.column(p_ptr, i32::from(m.val_leaf))?.direct_leaf();
+        if pphys < 0 || vphys < 0 {
+            return Ok(());
+        }
+        want[pphys as usize] = true;
+        want[vphys as usize] = true;
+        for e in 0..usize::from(m.nenums).min(m.enums.len()) {
+            if list_mask.test(u32::from(m.enums[e].slot)) {
+                let ephys = s.column(p_ptr, i32::from(m.enums[e].leaf))?.direct_leaf();
+                if ephys >= 0 {
+                    want[ephys as usize] = true;
                 }
             }
-            Ok(())
-        });
-    }
+        }
+        Ok(())
+    });
 }

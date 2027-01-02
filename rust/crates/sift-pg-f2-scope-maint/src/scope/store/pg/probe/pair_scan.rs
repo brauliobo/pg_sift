@@ -24,7 +24,7 @@ impl<'m> KeyMapRef<'m> {
 
     /// # Safety
     /// The map is null or stays open for `'m`, and nothing else borrows it meanwhile.
-    pub(crate) unsafe fn from_raw(map: *mut CSiftKeyMap) -> Self {
+    pub(crate) fn from_raw(map: *mut CSiftKeyMap) -> Self {
         Self(NonNull::new(map), PhantomData)
     }
     pub(crate) fn as_ptr(self) -> *mut CSiftKeyMap {

@@ -47,50 +47,48 @@ pub(crate) fn added_part_granule(
     g: u32,
     checked: &mut bool,
 ) -> bool {
-    let gone = sift_f2s_granule_excl(p_ptr, s, g);
-    let live = if !gone.is_empty() {
-        let nrows = unsafe { (*sift_f2s_slot_gdir(p_ptr, s).add(g as usize)).nrows };
-        let rows = sift_f2_scope_store::over_exec::live_granule_rows(u32::from(nrows), gone);
-        if rows.is_empty() {
+    unsafe {
+        let gone = sift_f2s_granule_excl(p_ptr, s, g);
+        let live = if !gone.is_empty() {
+            let nrows = { (*sift_f2s_slot_gdir(p_ptr, s).add(g as usize)).nrows };
+            let rows = sift_f2_scope_store::over_exec::live_granule_rows(u32::from(nrows), gone);
+            if rows.is_empty() {
+                return true;
+            }
+            Some(rows)
+        } else {
+            None
+        };
+        let gcx = { crate::pg_result_val(p_ptr.base_relation(), || p_ptr.granule_cx()) };
+        let _mcxt = { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
+        let mut r: SiftScopeRowsFullC = FromZeros::new_zeroed();
+        decode_sel(p_ptr, s, g, live.as_deref(), SIFT_F2S_NEED_MEMBER, 0, &mut r);
+        let only_keys = !a_ptr.only_keys.is_null();
+        let (mut members, rows) = {
+            crate::pg_result_val(p_ptr.base_relation(), || {
+                sift_f2_scope_store::over_exec::filter_added_granule_members(
+                    opt_slice(r.member, r.n as usize),
+                    opt_slice(r.member_null, r.n as usize),
+                    (!r.excluded.is_null()).then(|| opt_slice(r.excluded, r.n as usize)),
+                    live.as_deref(),
+                    only_keys,
+                    |member| Ok(sift_f2s_owns_any(p_ptr, member)),
+                )
+            })
+        };
+        let n = rows.len() as u32;
+        drop(_mcxt);
+        if n == 0 {
             return true;
         }
-        Some(rows)
-    } else {
-        None
-    };
-    let gcx = unsafe { crate::pg_result_val(p_ptr.base_relation(), || p_ptr.granule_cx()) };
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
-    let mut r: SiftScopeRowsFullC = FromZeros::new_zeroed();
-    {
-        decode_sel(p_ptr, s, g, live.as_deref(), SIFT_F2S_NEED_MEMBER, 0, &mut r);
-    }
-    let only_keys = !a_ptr.only_keys.is_null();
-    let (mut members, rows) = unsafe {
-        crate::pg_result_val(p_ptr.base_relation(), || {
-            sift_f2_scope_store::over_exec::filter_added_granule_members(
-                opt_slice(r.member, r.n as usize),
-                opt_slice(r.member_null, r.n as usize),
-                (!r.excluded.is_null()).then(|| opt_slice(r.excluded, r.n as usize)),
-                live.as_deref(),
-                only_keys,
-                |member| Ok(sift_f2s_owns_any(p_ptr, member)),
-            )
-        })
-    };
-    let n = rows.len() as u32;
-    drop(_mcxt);
-    if n == 0 {
-        return true;
-    }
-    if !*checked && !unsafe { crate::pg_result_val(p_ptr.base_relation(), || slot_paths_exact(p_ptr, s)) } {
-        return false;
-    }
-    *checked = true;
-    let _mcxt2 = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
-    let sc = p_ptr.cfg();
-    let mut selected: SiftScopeRowsFullC = FromZeros::new_zeroed();
-    selected.want_extra = if a_ptr.want_rings && sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
-    unsafe {
+        if !*checked && !{ crate::pg_result_val(p_ptr.base_relation(), || slot_paths_exact(p_ptr, s)) } {
+            return false;
+        }
+        *checked = true;
+        let _mcxt2 = { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
+        let sc = p_ptr.cfg();
+        let mut selected: SiftScopeRowsFullC = FromZeros::new_zeroed();
+        selected.want_extra = if a_ptr.want_rings && sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
         decode_sel(p_ptr, s, g, Some(&rows), SIFT_F2S_NEED_ALL & !SIFT_F2S_NEED_MEMBER, 0, &mut selected);
         selected.member = members.as_mut_ptr();
         selected.member_null = crate::pg_result_val(p_ptr.base_relation(), || {
@@ -106,8 +104,8 @@ pub(crate) fn added_part_granule(
             sc.shape.ndims,
             sc.shape.nmeas,
         );
+        true
     }
-    true
 }
 pub(crate) fn add_unnamed_slot(p_ptr: &mut CScopeParts, d_ref: &CSiftPartDesc, part_id: u64, dead: *const c_void) {
     unsafe {

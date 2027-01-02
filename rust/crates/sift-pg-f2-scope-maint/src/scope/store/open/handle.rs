@@ -34,7 +34,7 @@ impl OpenScope<'_> {
     }
     pub fn close(mut self) -> Result<(), SiftError> {
         // SAFETY: this was the only handle of the scope.
-        unsafe { self.close_reader() }?;
+        self.close_reader()?;
         let (heap, rel, cx) = (self.heap, self.rel, self.cx);
         let summary = self.summary.take();
         // SAFETY: this was the only handle of the scope, and `cx` holds all of it.
@@ -70,7 +70,7 @@ impl DerefMut for OpenScope<'_> {
 impl ScopeHandle {
     /// # Safety
     /// Nothing of the reader is used afterwards, and it is closed once.
-    pub(super) unsafe fn close_reader(&mut self) -> Result<(), SiftError> {
+    pub(super) fn close_reader(&mut self) -> Result<(), SiftError> {
         // SAFETY: the opener stored the pairs and the summary; the caller promises the rest.
         unsafe {
             let pairs = self.parts.as_ref().map_or(ptr::null_mut(), |p| p.pm.get());

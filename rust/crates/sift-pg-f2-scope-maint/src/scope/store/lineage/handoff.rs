@@ -65,46 +65,44 @@ fn build_event_inputs(
     absorbed: &SiftScopeAbsorbedC,
     read_bloom: u64,
 ) -> Vec<HandoffEventInput> {
-    unsafe {
-        let evs = log.events();
-        let mut out = Vec::with_capacity(evs.len());
-        for ev in evs {
-            let old_gens: Vec<u64> = ev.old_parts().iter().map(|p| p.part_gen).collect();
-            let (new_gen, new_ngranules) = ev.new_parts().first().map_or((0, 0), |p| (p.part_gen, p.ngranules));
-            let (gran_maps, maps_hold) = if ev.gran_map().is_empty() {
-                (Vec::new(), false)
-            } else {
-                let mut holds = true;
-                let mut gms = Vec::with_capacity(ev.gran_map().len());
-                for g in ev.gran_map() {
-                    if holds {
-                        Phase::MapsHold.visit();
-                        holds = sift_f2b_hook_lineage_map_holds(ev, g, absorbed, read_bloom);
-                    }
-                    gms.push(HandoffGranMap {
-                        old_gen: g.old_gen,
-                        old_granule: g.old_granule,
-                        ngranules: g.ngranules,
-                        new_granule: g.new_granule,
-                    });
+    let evs = log.events();
+    let mut out = Vec::with_capacity(evs.len());
+    for ev in evs {
+        let old_gens: Vec<u64> = ev.old_parts().iter().map(|p| p.part_gen).collect();
+        let (new_gen, new_ngranules) = ev.new_parts().first().map_or((0, 0), |p| (p.part_gen, p.ngranules));
+        let (gran_maps, maps_hold) = if ev.gran_map().is_empty() {
+            (Vec::new(), false)
+        } else {
+            let mut holds = true;
+            let mut gms = Vec::with_capacity(ev.gran_map().len());
+            for g in ev.gran_map() {
+                if holds {
+                    Phase::MapsHold.visit();
+                    holds = sift_f2b_hook_lineage_map_holds(ev, g, absorbed, read_bloom);
                 }
-                (gms, holds)
-            };
-            out.push(HandoffEventInput {
-                part_id: ev.header().part_id,
-                flags: ev.header().flags,
-                has_folded_bloom: ev.folded_columns().is_some(),
-                folded_att_bloom: ev.folded_columns().unwrap_or(0),
-                nnew: ev.header().nnew,
-                new_gen,
-                new_ngranules,
-                old_gens,
-                gran_maps,
-                maps_hold,
-            });
-        }
-        out
+                gms.push(HandoffGranMap {
+                    old_gen: g.old_gen,
+                    old_granule: g.old_granule,
+                    ngranules: g.ngranules,
+                    new_granule: g.new_granule,
+                });
+            }
+            (gms, holds)
+        };
+        out.push(HandoffEventInput {
+            part_id: ev.header().part_id,
+            flags: ev.header().flags,
+            has_folded_bloom: ev.folded_columns().is_some(),
+            folded_att_bloom: ev.folded_columns().unwrap_or(0),
+            nnew: ev.header().nnew,
+            new_gen,
+            new_ngranules,
+            old_gens,
+            gran_maps,
+            maps_hold,
+        });
     }
+    out
 }
 fn materialize_extra_parts(
     diff: &CSiftF2PartDiff,

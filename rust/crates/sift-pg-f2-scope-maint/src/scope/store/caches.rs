@@ -180,7 +180,7 @@ pub(crate) fn register_local_pool<P: LocalPool>(
     let Some(counts) = counts else { return Ok(()) };
     let register = || register_pin_cache_kind::<LocalPoolKind<P>>(name, Some(counts), invalidate);
     // SAFETY: the closure owns nothing.
-    unsafe { crate::scope::store::pg::pg_try_copy(register) }
+    crate::scope::store::pg::pg_try_copy(register)
 }
 pub(crate) fn commit_or_drop_slot(on_reject: impl FnOnce()) -> Result<(), SiftError> {
     if !{ sift_cache_commit() }? {

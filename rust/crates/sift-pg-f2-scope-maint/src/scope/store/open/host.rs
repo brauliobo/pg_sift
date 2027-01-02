@@ -42,24 +42,23 @@ impl Opener<'_, '_> {
     /// Codes of the edited members, `None` past the edit limit.
     fn translate(&mut self, all_stored: Option<&mut bool>) -> Result<Option<u32>, SiftError> {
         // SAFETY: the configuration is filled and the codes are allocated in `cx`.
-        unsafe {
-            let mut codes = crate::shared::SiftConnKeysC::default();
-            codes.keys = self.sc.changed;
-            codes.n = self.sc.nchanged;
-            let limit = SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
-            let fits = match all_stored {
-                Some(all) => translate_stored(self.cfg, self.edits, &mut codes, limit, all)?,
-                None => translate_transient(self.cfg, self.edits, &mut codes, limit)?,
-            };
-            if !fits {
-                return Ok(None);
-            }
-            self.sc.changed = codes.keys;
-            self.sc.nchanged = codes.n;
-            let p = self.parts()?;
-            p.changed.set(codes.keys, codes.n);
-            Ok(Some(codes.n))
+
+        let mut codes = crate::shared::SiftConnKeysC::default();
+        codes.keys = self.sc.changed;
+        codes.n = self.sc.nchanged;
+        let limit = SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
+        let fits = match all_stored {
+            Some(all) => translate_stored(self.cfg, self.edits, &mut codes, limit, all)?,
+            None => translate_transient(self.cfg, self.edits, &mut codes, limit)?,
+        };
+        if !fits {
+            return Ok(None);
         }
+        self.sc.changed = codes.keys;
+        self.sc.nchanged = codes.n;
+        let p = self.parts()?;
+        p.changed.set(codes.keys, codes.n);
+        Ok(Some(codes.n))
     }
 }
 impl ScopeOpenHost for Opener<'_, '_> {
@@ -74,12 +73,11 @@ impl ScopeOpenHost for Opener<'_, '_> {
         );
         let meta = &mut self.sc.meta;
         // SAFETY: the reference is of the plan and the storage relation is open.
-        unsafe {
-            pg_try_copy(|| {
-                sift_f2_scope_open_ref(owner, sref, meta, SIFT_SMETA_OPEN_LAZY_TOPK);
-            })?;
-            Ok(schema_matches_store(self.store, self.meta()))
-        }
+
+        pg_try_copy(|| {
+            sift_f2_scope_open_ref(owner, sref, meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+        })?;
+        Ok(schema_matches_store(self.store, self.meta()))
     }
     fn configure(&mut self) -> Result<SummaryDsets, SiftError> {
         let hdr = self.meta().hdr;
@@ -130,7 +128,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
     fn maps_match(&mut self) -> Result<bool, SiftError> {
         let (cfg, maps) = (&*self.cfg, self.read.maps.map(|maps| unsafe { &*ptr::from_ref(maps.0).cast() }));
         // SAFETY: `measures` bound the maps of `cfg`.
-        unsafe { pg_try_copy(|| sift_f2s_maps_match(cfg, maps)) }
+        pg_try_copy(|| sift_f2s_maps_match(cfg, maps))
     }
     fn apply_masks(&mut self, masks: &ScopeOpenMasks) {
         let cfg = &mut *self.cfg;
@@ -155,7 +153,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
         let need = SiftScopeNeedMaskC { dim_bins: true, ..Default::default() };
         let (meta, cfg) = (&self.sc.meta, &*self.cfg);
         // SAFETY: `meta` is open and `configure` filled `cfg`.
-        let (shape, base) = unsafe { (pg_try_copy(|| key_cube_shape(meta, key, need))?, base_measures_of(cfg)) };
+        let (shape, base) = (pg_try_copy(|| key_cube_shape(meta, key, need))?, base_measures_of(cfg));
         let base = meas_mask_low_bits(base.max(0) as u32);
         Ok(shape.map(|shape| MeasMask { w: shape.bin_meas.w }.and(base).any()))
     }
@@ -263,9 +261,9 @@ impl ScopeOpenHost for Opener<'_, '_> {
         self.edits = unsafe { sift_pg_base::guard::opt_slice(changed, n as usize) };
         let has_codes = !self.cfg.mem.is_null();
         let parts = self.parts()?;
-        unsafe {
-            parts.changed.set(changed, n);
-        }
+
+        parts.changed.set(changed, n);
+
         Ok(has_codes)
     }
     fn translate_stored(&mut self) -> Result<Option<(u32, bool)>, SiftError> {
@@ -281,7 +279,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
     fn object_pairs(&mut self) -> Result<(), SiftError> {
         let parts = self.parts()?;
         // SAFETY: the parts are open.
-        unsafe { parts.pm.set(pg_try_copy(|| super::super::pairs_rt::object_pairs(parts))??.cast()) };
+        parts.pm.set(pg_try_copy(|| super::super::pairs_rt::object_pairs(parts))??.cast());
         Ok(())
     }
     fn probe_pairs(&mut self) -> Result<(), SiftError> {
@@ -336,7 +334,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
         let (plan, meta) = (self.plan, &self.sc.meta);
         let parts = self.p.as_deref_mut().ok_or_else(unopened)?;
         // SAFETY: `open_parts` made the parts and the plan is live.
-        unsafe { pg_try_copy(|| sift_f2s_overlay_open(parts, plan, meta)) }
+        pg_try_copy(|| sift_f2s_overlay_open(parts, plan, meta))
     }
     fn finish(&mut self) -> Result<(), SiftError> {
         let (plan, live) = (self.plan, self.read.request.live);

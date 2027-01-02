@@ -100,7 +100,7 @@ impl CGenMap {
     pub(crate) fn generations(&self) -> impl Iterator<Item = u64> + '_ {
         unsafe { opt_slice(self.gen_arr, self.mask as usize + 1) }.iter().copied().filter(|g| *g != 0)
     }
-    pub(crate) unsafe fn release(self) {
+    pub(crate) fn release(self) {
         unsafe {
             super::common::host_pfree(self.gen_arr);
             super::common::host_pfree(self.val_arr);

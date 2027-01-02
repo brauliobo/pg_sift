@@ -35,18 +35,17 @@ pub(crate) struct RefreshOutcome {
 ///
 /// # Safety
 /// The relations are open and locked, `old` is open and the store remains open.
-pub(crate) unsafe fn refresh_incremental(
+pub(crate) fn refresh_incremental(
     input: RefreshInput<'_>,
     old: &mut SiftScopeMetaC,
     req: &RefreshRequest,
     out_ref: &mut CSiftManifestScopeRef,
 ) -> Result<RefreshOutcome, SiftError> {
     // SAFETY: by contract.
-    unsafe {
-        let mut host = Refresh::new(input, old, req.cap, out_ref)?;
-        let refreshed = refresh(&mut host, req)?;
-        host.finish(refreshed)
-    }
+
+    let mut host = Refresh::new(input, old, req.cap, out_ref)?;
+    let refreshed = refresh(&mut host, req)?;
+    host.finish(refreshed)
 }
 /// A refresh in progress; what it allocates belongs to the current memory context.
 struct Refresh<'a> {
@@ -72,7 +71,7 @@ struct Refresh<'a> {
     reason: Option<&'static CStr>,
 }
 impl<'a> Refresh<'a> {
-    unsafe fn new(
+    fn new(
         input: RefreshInput<'a>,
         old: &'a mut SiftScopeMetaC,
         cap: u64,
@@ -139,7 +138,7 @@ impl<'a> Refresh<'a> {
         let bytes: Vec<u64> = entries.iter().map(|part| part.total_bytes).collect();
         compute_rebuild_steps(&bytes, self.cap)
     }
-    unsafe fn finish(&mut self, refreshed: Refreshed) -> Result<RefreshOutcome, SiftError> {
+    fn finish(&mut self, refreshed: Refreshed) -> Result<RefreshOutcome, SiftError> {
         // SAFETY: the maps and the plan are ours and nothing reads them afterwards.
         unsafe {
             pg_try_copy(|| {
@@ -157,7 +156,7 @@ impl RefreshHost for Refresh<'_> {
     fn compatible(&mut self) -> Result<bool, SiftError> {
         let (store, cfg, old) = (self.input.store, &mut self.cfg, &*self.old);
         // SAFETY: the store is open, and `old` is a summary of it that outlives the configuration.
-        unsafe { pg_try_copy(|| bind_summary(cfg, store, old)) }
+        pg_try_copy(|| bind_summary(cfg, store, old))
     }
     fn diff_parts(&mut self) -> Result<(), SiftError> {
         let (rel, input, old) = (self.rel(), &self.input, &*self.old);
@@ -247,9 +246,7 @@ impl RefreshHost for Refresh<'_> {
         Ok(if stamps_differ(&self.stamps, &old, n) { Stamps::Moved } else { Stamps::Same })
     }
     fn restamp(&mut self) -> Result<bool, SiftError> {
-        unsafe {
-            pg_try_copy(|| self.input.restamp(self.cfg.ord, self.old, &self.stamps, &mut self.budget, self.out_ref))
-        }
+        pg_try_copy(|| self.input.restamp(self.cfg.ord, self.old, &self.stamps, &mut self.budget, self.out_ref))
     }
     fn hand_off(&mut self, restamped: bool) -> Result<bool, SiftError> {
         let (rel, input) = (self.rel(), &mut self.input);
@@ -350,7 +347,7 @@ impl RefreshHost for Refresh<'_> {
     }
     fn cap_parts(&mut self, cap: u64) -> Result<bool, SiftError> {
         // SAFETY: `diff` holds the sizes of its added parts.
-        unsafe { pg_try_copy(|| self.diff.cap_added(cap)) }
+        pg_try_copy(|| self.diff.cap_added(cap))
     }
     fn write(&mut self, how: Rewrite) -> Result<bool, SiftError> {
         let input = &mut self.input;

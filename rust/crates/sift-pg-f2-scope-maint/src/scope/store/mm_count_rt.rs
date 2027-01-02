@@ -274,27 +274,29 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let sc = unsafe { &mut *sc_ptr };
-    if !unsafe {
-        sift_f2b_hook_mm_possible(
-            &*sc.store.cast::<CF2Store>(),
-            &*c_ptr.cast::<crate::scope::store::cfg::structs::CScopeCfgFull>(),
-        )
-    } {
-        return Ok(());
+    unsafe {
+        let sc = { &mut *sc_ptr };
+        if !{
+            sift_f2b_hook_mm_possible(
+                &*sc.store.cast::<CF2Store>(),
+                &*c_ptr.cast::<crate::scope::store::cfg::structs::CScopeCfgFull>(),
+            )
+        } {
+            return Ok(());
+        }
+        let mut sort = ptr::null_mut();
+        { sift_f2b_hook_mm_sort(&*c_ptr.cast(), &mut sort) }?;
+        let nparts = { (*sc.input).nparts() };
+        for i in 0..nparts {
+            let p_ptr = { sc.part_at(i)? };
+            let slot = { &(&(*p_ptr).slots())[0] };
+            let _mcxt = { sift_pg_base::pg::PgMcxtGuard::switch(sc.cx) };
+            let rs = { sift_f2b_hook_mm_count(&*p_ptr, slot, |m, count| sift_f2b_hook_mm_sort_put(sort, m, count)) };
+            drop(_mcxt);
+            rs?;
+        }
+        sift_f2b_hook_mm_pick(sort, &*sc.store, c_ptr, ms_ptr)
     }
-    let mut sort = ptr::null_mut();
-    unsafe { sift_f2b_hook_mm_sort(&*c_ptr.cast(), &mut sort) }?;
-    let nparts = unsafe { (*sc.input).nparts() };
-    for i in 0..nparts {
-        let p_ptr = { sc.part_at(i)? };
-        let slot = unsafe { &(&(*p_ptr).slots())[0] };
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.cx) };
-        let rs = unsafe { sift_f2b_hook_mm_count(&*p_ptr, slot, |m, count| sift_f2b_hook_mm_sort_put(sort, m, count)) };
-        drop(_mcxt);
-        rs?;
-    }
-    unsafe { sift_f2b_hook_mm_pick(sort, &*sc.store, c_ptr, ms_ptr) }
 }
 pub(crate) fn sift_f2b_hook_mm_want(
     p: &crate::scope::store::structs::CScopeParts,

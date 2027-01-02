@@ -41,7 +41,7 @@ pub(crate) fn host_try_copy<F: FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStat
     unsafe { sift_pg_base::pg::pg_try_eb(err, f) }
 }
 #[inline]
-pub(crate) unsafe fn pg_try_copy<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> {
+pub(crate) fn pg_try_copy<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> {
     const { assert!(!core::mem::needs_drop::<F>()) };
     unsafe { sift_pg_base::pg::pg_try_call(f) }
 }

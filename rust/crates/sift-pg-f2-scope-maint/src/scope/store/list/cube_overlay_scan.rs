@@ -21,7 +21,7 @@ unsafe extern "C" {
 
 pub(super) const SLC_OVERLAY_MAX_ROWS: usize = 4096;
 
-pub(super) unsafe fn mark_leaf(
+pub(super) fn mark_leaf(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     leaf: i32,
@@ -34,7 +34,7 @@ pub(super) unsafe fn mark_leaf(
     Ok(phys)
 }
 
-pub(super) unsafe fn replacement_touches_list_cube(
+pub(super) fn replacement_touches_list_cube(
     p: &CScopeParts,
     cfg: &CScopeCfgFull,
     grp: &CSiftScopeListCubeGroup,
@@ -71,7 +71,7 @@ struct OpenedGranule {
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn open_granule_filtered(
+fn open_granule_filtered(
     p: &CScopeParts,
     cfg: &CScopeCfgFull,
     excl_leaf: i32,
@@ -193,7 +193,7 @@ pub(super) struct GranScanCtx<'a> {
 
 impl<'a> GranScanCtx<'a> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) unsafe fn scan_granule<F>(
+    pub(super) fn scan_granule<F>(
         &mut self,
         s: &CScopeSlot,
         g: u32,
@@ -322,7 +322,7 @@ impl<'a> GranScanCtx<'a> {
         }
     }
 
-    pub(super) unsafe fn collect_live_member_days(
+    pub(super) fn collect_live_member_days(
         &self,
         base_refs: &[u32],
         probe_mems: &[i64],
@@ -383,7 +383,7 @@ impl<'a> GranScanCtx<'a> {
 }
 
 #[inline]
-unsafe fn rowbuf_leaf_tagged(rb: &CRowBuf, leaf: usize, idx: usize) -> bool {
+fn rowbuf_leaf_tagged(rb: &CRowBuf, leaf: usize, idx: usize) -> bool {
     unsafe {
         if rb.tag.is_null() {
             return false;
@@ -394,14 +394,14 @@ unsafe fn rowbuf_leaf_tagged(rb: &CRowBuf, leaf: usize, idx: usize) -> bool {
 }
 
 #[inline]
-unsafe fn rowbuf_leaf_is_null(rb: &CRowBuf, leaf: usize, idx: usize) -> bool {
+fn rowbuf_leaf_is_null(rb: &CRowBuf, leaf: usize, idx: usize) -> bool {
     unsafe {
         let nl = *rb.isnull.add(leaf);
         !nl.is_null() && *nl.add(idx)
     }
 }
 
-pub(super) unsafe fn extract_rowbuf_fact<'a>(
+pub(super) fn extract_rowbuf_fact<'a>(
     rb_ptr: &CRowBuf,
     r: usize,
     grp: &CSiftScopeListCubeGroup,

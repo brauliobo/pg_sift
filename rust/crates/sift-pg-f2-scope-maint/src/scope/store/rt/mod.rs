@@ -213,7 +213,7 @@ pub(crate) fn sift_pg_w6b_mem_used(mem: &mut CMemTracker) -> usize {
     unsafe { sift_mem_used(mem) }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_mem_delete_release(cx: &HostMemCtx) {
+pub(crate) fn sift_pg_w6b_mem_delete_release(cx: &HostMemCtx) {
     unsafe { sift_mem_delete_release(cx.as_ptr()) };
 }
 #[inline]

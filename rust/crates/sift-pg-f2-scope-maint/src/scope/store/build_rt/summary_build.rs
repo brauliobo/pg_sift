@@ -179,7 +179,7 @@ pub(super) unsafe fn build_summary_parts(
     }
 }
 impl ScopeBuild<'_> {
-    unsafe fn build_storage_summary(
+    fn build_storage_summary(
         self,
         storage: &CScopeStorageFull,
         cfg: &mut CScopeCfgFull,
@@ -271,7 +271,7 @@ impl ScopeBuild<'_> {
             built_ref
         }
     }
-    pub(crate) unsafe fn build_separate(
+    pub(crate) fn build_separate(
         self,
         storage: &CScopeStorageFull,
         pairs: Option<&mut SiftScopePairMapC>,
@@ -339,7 +339,7 @@ impl ScopeBuild<'_> {
             self.build_storage_summary(&self.storage(), &mut cfg, None, prebuild, SIFT_SMETA_L2_ONLY, None)
         }
     }
-    pub(crate) unsafe fn run(self, action: SummaryAction) -> CSiftManifestScopeRef {
+    pub(crate) fn run(self, action: SummaryAction) -> CSiftManifestScopeRef {
         unsafe {
             let rel = self.rel;
             let (cx, old) = mcxt_create_switch(rel.cast::<sift_abi::HostRel>().as_ref(), c"sift scope summary", false);
@@ -358,7 +358,7 @@ impl ScopeBuild<'_> {
         }
     }
 }
-pub(super) unsafe fn load_live_ref(rel: &sift_abi::HostRel, ord: i32, out: &mut CSiftManifestScopeRef) -> bool {
+pub(super) fn load_live_ref(rel: &sift_abi::HostRel, ord: i32, out: &mut CSiftManifestScopeRef) -> bool {
     unsafe {
         let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
         let mut tlen = 0;
@@ -387,7 +387,7 @@ pub unsafe extern "C" fn sift_f2_scope_pending(rel: *mut sift_abi::HostRel, done
         false
     }
 }
-unsafe fn build_all_inner(
+fn build_all_inner(
     heap: &sift_abi::HostRel,
     rel: &sift_abi::HostRel,
     action: SummaryAction,
@@ -429,7 +429,7 @@ unsafe fn build_all_inner(
         Ok(replaced)
     }
 }
-pub(super) unsafe fn build_all(
+pub(super) fn build_all(
     heap: &sift_abi::HostRel,
     rel: &sift_abi::HostRel,
     action: SummaryAction,

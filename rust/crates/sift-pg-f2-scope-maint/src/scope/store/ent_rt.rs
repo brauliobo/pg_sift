@@ -66,30 +66,32 @@ impl CScopeParts {
         pm: *mut SiftScopePairMapC,
         nparts: i32,
     ) -> Result<*mut Self, sift_host::SiftError> {
-        use sift_pg_base::pg::alloc_typed;
-        let raw = alloc_typed::<Self>(1, true)?;
-        let p = unsafe { &mut *raw };
-        p.s = alloc_typed::<CScopeSlot>(nparts.max(1) as usize, false)?;
-        p.excl_leaf = -1;
-        let all = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
-        p.gone_span.set(all);
-        p.added_span = all;
-        p.need = crate::f2::cube::delta::need_all_mask();
-        p.cap = nparts;
-        p.cx = unsafe { sift_pg_mcxt_of(raw) };
-        p.bind_relation(rel);
-        p.heap = heap.as_ptr();
-        unsafe { p.bind(store, sc) };
-        p.snap = snap.as_ptr();
-        p.pm.set(pm);
-        for held in &p.xcache {
-            held.set(CScopeExcl { slot: -1, ..held.get() });
-        }
         unsafe {
+            use sift_pg_base::pg::alloc_typed;
+            let raw = alloc_typed::<Self>(1, true)?;
+            let p = { &mut *raw };
+            p.s = alloc_typed::<CScopeSlot>(nparts.max(1) as usize, false)?;
+            p.excl_leaf = -1;
+            let all = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
+            p.gone_span.set(all);
+            p.added_span = all;
+            p.need = crate::f2::cube::delta::need_all_mask();
+            p.cap = nparts;
+            p.cx = sift_pg_mcxt_of(raw);
+            p.bind_relation(rel);
+            p.heap = heap.as_ptr();
+            {
+                p.bind(store, sc)
+            };
+            p.snap = snap.as_ptr();
+            p.pm.set(pm);
+            for held in &p.xcache {
+                held.set(CScopeExcl { slot: -1, ..held.get() });
+            }
             (p.locator, p.rel_hash) = relation_identity(rel);
             p.predicate = ScopePredicate::of(p)?;
+            Ok(raw)
         }
-        Ok(raw)
     }
 }
 pub(crate) unsafe fn parts_new(

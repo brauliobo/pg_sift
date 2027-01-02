@@ -63,7 +63,7 @@ fn gather_col<T: Copy>(src: *const T, ords: &[u16], few: bool, nd: usize) -> Res
     }
     Ok(raw)
 }
-pub(crate) unsafe fn sift_rs_f2b_gather_dead_rows(
+pub(crate) fn sift_rs_f2b_gather_dead_rows(
     all: &SiftScopeRowsFullC,
     ords: &[u16],
     nd: u32,

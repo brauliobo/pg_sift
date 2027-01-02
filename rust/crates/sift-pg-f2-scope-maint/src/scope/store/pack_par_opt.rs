@@ -192,7 +192,7 @@ pub(crate) unsafe fn pack_or_reuse_subs(
     }
 }
 /// Appends the stored bytes of `old_ent` again, read through `copy`, and says whether they are usable.
-pub(crate) unsafe fn copy_old_sub(
+pub(crate) fn copy_old_sub(
     old_ctree: &mut CScopeChunkReader,
     out: &mut dyn ScopeOut,
     ent: &mut CScopeOptSubEntry,

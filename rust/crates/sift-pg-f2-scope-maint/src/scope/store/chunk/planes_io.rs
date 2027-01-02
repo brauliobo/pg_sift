@@ -169,7 +169,7 @@ pub(crate) fn align_chunk_out(out: &mut dyn ScopeOut, len: u32) -> Result<(), Si
     out.append(&vec![0u8; (page - at % page) as usize])
 }
 /// Appends a packed chunk of `old`, by reference when the output can, and returns where the chunk is.
-pub(crate) unsafe fn copy_reused_chunk(
+pub(crate) fn copy_reused_chunk(
     out: &mut dyn ScopeOut,
     old: Option<&mut CScopeChunkReader>,
     old_off: u64,

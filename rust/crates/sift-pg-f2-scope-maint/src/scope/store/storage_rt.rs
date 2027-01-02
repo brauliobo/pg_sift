@@ -30,16 +30,18 @@ pub(crate) fn storage_ref(
     base: Option<&crate::shared::CPlanSnapshot>,
     ord: i32,
 ) -> Result<Option<CSiftManifestScopeRef>, sift_host::SiftError> {
-    if { sift_pg_scope_am_owner(st) } != st.base.cast() {
-        let reference = unsafe { super::am_rt::summary_reference(&*st.base, &*st.summaries)? };
-        return Ok(reference.filter(|r| st.summary_gen == 0 || r.meta_gen == st.summary_gen));
+    unsafe {
+        if { sift_pg_scope_am_owner(st) } != st.base.cast() {
+            let reference = { super::am_rt::summary_reference(&*st.base, &*st.summaries)? };
+            return Ok(reference.filter(|r| st.summary_gen == 0 || r.meta_gen == st.summary_gen));
+        }
+        if let Some(plan) = base.filter(|_| st.base == st.summaries.cast()) {
+            return Ok({ sift_f2_scope_ref(Some(plan), ord) });
+        }
+        let mut p = ptr::null::<crate::shared::CPlanSnapshot>();
+        { sift_pg_plan_cache_get(st.summaries.cast::<sift_abi::HostRel>().as_ref(), &mut p) }?;
+        Ok(sift_f2_scope_ref(p.as_ref(), ord))
     }
-    if let Some(plan) = base.filter(|_| st.base == st.summaries.cast()) {
-        return Ok(unsafe { sift_f2_scope_ref(Some(plan), ord) });
-    }
-    let mut p = ptr::null::<crate::shared::CPlanSnapshot>();
-    unsafe { sift_pg_plan_cache_get(st.summaries.cast::<sift_abi::HostRel>().as_ref(), &mut p) }?;
-    unsafe { Ok(sift_f2_scope_ref(p.as_ref(), ord)) }
 }
 
 pub fn write_sections(

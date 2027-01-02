@@ -131,7 +131,7 @@ pub(crate) fn sift_rs_f2b_lists_buckets_match(
     let ms = lists.map_or_else(Vec::new, to_measure_metas);
     lists_buckets_match(has_parent, &cs, usize::from(base_nmeas), usize::from(map_n), &ms)
 }
-pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
+pub(crate) fn sift_rs_f2b_lists_from_p1(
     has_parent: bool,
     base_nmeas: u16,
     cols: &[ListColMetaFfi],

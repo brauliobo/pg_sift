@@ -51,45 +51,46 @@ pub(crate) fn sift_scope_dv_delta_get(
     snap: Option<&HostSnap>,
     snap_xmin: u64,
 ) -> Result<(Option<PinnedHotValue<CScopeDvDeltaEntry>>, bool), sift_host::SiftError> {
-    let (hit, exact) = with_hot(|st| {
-        let mut pick: Option<usize> = None;
-        let mut prefix: Option<usize> = None;
-        for (idx, e) in st.dv_slots.iter().enumerate() {
-            if !slot_live(&e.h.slot) || !dv_key_base_eq(&e.key, key) || !need_covers(&e.key.need, &key.need) {
-                continue;
+    unsafe {
+        let (hit, exact) = with_hot(|st| {
+            let mut pick: Option<usize> = None;
+            let mut prefix: Option<usize> = None;
+            for (idx, e) in st.dv_slots.iter().enumerate() {
+                if !slot_live(&e.h.slot) || !dv_key_base_eq(&e.key, key) || !need_covers(&e.key.need, &key.need) {
+                    continue;
+                }
+                if dv_stamp_eq(&e.key, key) && { mvcc_matches(&e.mv, snap, snap_xmin) } {
+                    pick = Some(idx);
+                    break;
+                }
+                let nsel = if e.val.is_null() { 0 } else { sift_f2b_hook_dv_entry_nselected({ &*e.val.cast() }) };
+                if nsel > 0
+                    && e.key.dv_pages < key.dv_pages
+                    && settled_visible(&e.mv, snap_xmin)
+                    && prefix.is_none_or(|p| st.dv_slots[p].key.dv_pages < e.key.dv_pages)
+                {
+                    prefix = Some(idx);
+                }
             }
-            if dv_stamp_eq(&e.key, key) && unsafe { mvcc_matches(&e.mv, snap, snap_xmin) } {
-                pick = Some(idx);
-                break;
+            let chosen = pick.or(prefix).map(|idx| &mut st.dv_slots[idx]);
+            let (val_ptr, exact_stamp) = chosen
+                .as_ref()
+                .map_or((ptr::null(), false), |c| (c.val.cast::<CScopeDvDeltaEntry>(), dv_stamp_eq(&c.key, key)));
+            let hit =
+                { HotCacheHit::lookup(&mut st.counts, &mut st.dv_cache, chosen.map(|c| &mut c.h), val_ptr.as_ref()) };
+            let is_exact = hit.is_some() && exact_stamp;
+            if xs_on() {
+                let xs = { &mut *sift_scope_xs.as_ptr() };
+                if is_exact {
+                    xs.dv_delta.hit += 1;
+                } else {
+                    xs.dv_delta.miss += 1;
+                }
             }
-            let nsel = if e.val.is_null() { 0 } else { sift_f2b_hook_dv_entry_nselected(unsafe { &*e.val.cast() }) };
-            if nsel > 0
-                && e.key.dv_pages < key.dv_pages
-                && settled_visible(&e.mv, snap_xmin)
-                && prefix.is_none_or(|p| st.dv_slots[p].key.dv_pages < e.key.dv_pages)
-            {
-                prefix = Some(idx);
-            }
-        }
-        let chosen = pick.or(prefix).map(|idx| &mut st.dv_slots[idx]);
-        let (val_ptr, exact_stamp) = chosen
-            .as_ref()
-            .map_or((ptr::null(), false), |c| (c.val.cast::<CScopeDvDeltaEntry>(), dv_stamp_eq(&c.key, key)));
-        let hit = unsafe {
-            HotCacheHit::lookup(&mut st.counts, &mut st.dv_cache, chosen.map(|c| &mut c.h), val_ptr.as_ref())
-        };
-        let is_exact = hit.is_some() && exact_stamp;
-        if xs_on() {
-            let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
-            if is_exact {
-                xs.dv_delta.hit += 1;
-            } else {
-                xs.dv_delta.miss += 1;
-            }
-        }
-        (hit, is_exact)
-    });
-    Ok((hit.map(HotCacheHit::pin).transpose()?, exact))
+            (hit, is_exact)
+        });
+        Ok((hit.map(HotCacheHit::pin).transpose()?, exact))
+    }
 }
 
 trait MvccPutSlot: Sized {
@@ -134,7 +135,7 @@ impl MvccPutSlot for DvSlot {
         settled: bool,
         cx: &HostMemCtx,
     ) -> Option<(&'a mut SiftPinCache, &'a mut Self)> {
-        unsafe { hot_claim_adopted(st, Self::pool, &DvProbe { key, settled }, Some(cx)) }
+        hot_claim_adopted(st, Self::pool, &DvProbe { key, settled }, Some(cx))
     }
 }
 
@@ -169,7 +170,7 @@ impl MvccPutSlot for SlabSlot {
         _settled: bool,
         cx: &HostMemCtx,
     ) -> Option<(&'a mut SiftPinCache, &'a mut Self)> {
-        unsafe { hot_claim_adopted(st, Self::pool, key, Some(cx)) }
+        hot_claim_adopted(st, Self::pool, key, Some(cx))
     }
 }
 
@@ -204,7 +205,7 @@ impl MvccPutSlot for LiveCubeSlot {
         _settled: bool,
         cx: &HostMemCtx,
     ) -> Option<(&'a mut SiftPinCache, &'a mut Self)> {
-        unsafe { hot_claim_adopted(st, Self::pool, key, Some(cx)) }
+        hot_claim_adopted(st, Self::pool, key, Some(cx))
     }
 }
 
@@ -300,9 +301,10 @@ pub(crate) fn sift_scope_slab_cache_get(
     snap_xmin: u64,
 ) -> Result<Option<PinnedHotValue<CScopeSlabCacheEntry>>, sift_host::SiftError> {
     with_hot(|st| {
-        let hit = st.slab_slots.iter_mut().find(|e| {
-            slot_live(&e.h.slot) && slab_key_eq(&e.key, key) && unsafe { mvcc_matches(&e.mv, snap, snap_xmin) }
-        });
+        let hit = st
+            .slab_slots
+            .iter_mut()
+            .find(|e| slot_live(&e.h.slot) && slab_key_eq(&e.key, key) && mvcc_matches(&e.mv, snap, snap_xmin));
         if xs_on() {
             let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
             if hit.is_some() {
@@ -347,39 +349,40 @@ pub(crate) fn sift_scope_live_cube_get(
     snap_xmin: u64,
     out: &mut SiftScopeCubeAccC,
 ) -> Result<Option<bool>, sift_host::SiftError> {
-    let cube_opt: Option<Option<HotCacheHit<SiftScopeCubeAccC>>> = with_hot(|st| {
-        let hit = st.live_slots.iter_mut().find(|e| {
-            slot_live(&e.h.slot)
-                && live_key_base_eq(&e.key, key)
-                && need_covers(&e.key.need, &key.need)
-                && unsafe { mvcc_matches(&e.mv, snap, snap_xmin) }
-        });
-        if xs_on() {
-            let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
-            if hit.is_some() {
-                xs.live_cube.hit += 1;
-            } else {
-                xs.live_cube.miss += 1;
+    unsafe {
+        let cube_opt: Option<Option<HotCacheHit<SiftScopeCubeAccC>>> = with_hot(|st| {
+            let hit = st.live_slots.iter_mut().find(|e| {
+                slot_live(&e.h.slot) && live_key_base_eq(&e.key, key) && need_covers(&e.key.need, &key.need) && {
+                    mvcc_matches(&e.mv, snap, snap_xmin)
+                }
+            });
+            if xs_on() {
+                let xs = { &mut *sift_scope_xs.as_ptr() };
+                if hit.is_some() {
+                    xs.live_cube.hit += 1;
+                } else {
+                    xs.live_cube.miss += 1;
+                }
             }
-        }
-        let Some(hit) = hit else {
-            hit_touched(&mut st.counts, &mut st.live_cache, None);
-            return None;
-        };
-        let cube_ptr = hit.cube.cast::<SiftScopeCubeAccC>();
-        if cube_ptr.is_null() {
-            hit_touched(&mut st.counts, &mut st.live_cache, Some(&mut hit.h));
-            return Some(None);
-        }
-        Some(unsafe { HotCacheHit::lookup(&mut st.counts, &mut st.live_cache, Some(&mut hit.h), cube_ptr.as_ref()) })
-    });
-    match cube_opt {
-        None => Ok(None),
-        Some(None) => Ok(Some(false)),
-        Some(Some(hit)) => {
-            let cube = hit.pin()?;
-            *out = unsafe { crate::cube::cube::sift_scube_copy(&cube)? };
-            Ok(Some(true))
+            let Some(hit) = hit else {
+                hit_touched(&mut st.counts, &mut st.live_cache, None);
+                return None;
+            };
+            let cube_ptr = hit.cube.cast::<SiftScopeCubeAccC>();
+            if cube_ptr.is_null() {
+                hit_touched(&mut st.counts, &mut st.live_cache, Some(&mut hit.h));
+                return Some(None);
+            }
+            Some({ HotCacheHit::lookup(&mut st.counts, &mut st.live_cache, Some(&mut hit.h), cube_ptr.as_ref()) })
+        });
+        match cube_opt {
+            None => Ok(None),
+            Some(None) => Ok(Some(false)),
+            Some(Some(hit)) => {
+                let cube = hit.pin()?;
+                *out = crate::cube::cube::sift_scube_copy(&cube)?;
+                Ok(Some(true))
+            }
         }
     }
 }
@@ -447,8 +450,7 @@ pub(crate) fn sift_scope_exact_cache_put(locator: &CRelFileLocator, part_gen: u6
     let loc = *locator;
     ensure_hot_registered();
     with_hot(|st| {
-        let Some((_, slot)) =
-            (unsafe { hot_claim_adopted::<ExactSlot, _>(st, |st| &mut st.exact_cache, &(loc, part_gen), None) })
+        let Some((_, slot)) = hot_claim_adopted::<ExactSlot, _>(st, |st| &mut st.exact_cache, &(loc, part_gen), None)
         else {
             return;
         };

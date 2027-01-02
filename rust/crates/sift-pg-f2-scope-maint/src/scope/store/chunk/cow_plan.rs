@@ -179,10 +179,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
         Ok(())
     }
 }
-pub(crate) unsafe fn cow_dir_write_cost_rs(
-    rel: &HostRel,
-    dir: &CScopeCowDir,
-) -> Result<(bool, u64), sift_host::SiftError> {
+pub(crate) fn cow_dir_write_cost_rs(rel: &HostRel, dir: &CScopeCowDir) -> Result<(bool, u64), sift_host::SiftError> {
     unsafe {
         let spans = cow_spans(dir);
         if spans.is_empty() {

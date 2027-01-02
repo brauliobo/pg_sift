@@ -16,7 +16,7 @@ pub(crate) fn cap_maint_reader_lru(m: &mut SiftScopeMetaC) {
     }
 }
 impl ScopeBuild<'_> {
-    pub(crate) unsafe fn refresh_separate(
+    pub(crate) fn refresh_separate(
         self,
         storage: &CScopeStorageFull,
         summary: &mut SiftPartDesc,
@@ -103,7 +103,7 @@ impl ScopeBuild<'_> {
             res
         }
     }
-    pub(crate) unsafe fn refresh(self, mode: Mode) -> CSiftManifestScopeRef {
+    pub(crate) fn refresh(self, mode: Mode) -> CSiftManifestScopeRef {
         unsafe {
             let storage = self.storage();
             let (heap, rel, base, mr, snap) = (self.heap, self.rel, self.base, self.mr, self.snap);
@@ -283,13 +283,13 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, mode: Mode) -> 
         nnews
     }
 }
-pub unsafe fn sift_f2_scope_refresh(rel: &sift_abi::HostRel) -> i32 {
+pub fn sift_f2_scope_refresh(rel: &sift_abi::HostRel) -> i32 {
     unsafe { refresh_scopes(rel.as_ptr(), Mode::Due) }
 }
 pub unsafe fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32 {
     unsafe { refresh_scopes(rel, Mode::Merged) }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2_scope_refresh_stale(rel: &sift_abi::HostRel) -> i32 {
+pub(crate) fn sift_f2_scope_refresh_stale(rel: &sift_abi::HostRel) -> i32 {
     unsafe { refresh_scopes(rel.as_ptr(), Mode::Forced) }
 }

@@ -280,7 +280,7 @@ pub(crate) fn sift_rs_f2b_partition_stream_ex(
     *nsegs_out = nsegs;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
+pub(crate) fn sift_rs_f2b_preserve_stream(
     obj: Section<'_>,
     old: &super::tree_types::CScopeChunkReader,
     hot: bool,
@@ -288,104 +288,102 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
     nsegs: u16,
     nsegs_out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if nsegs == 0 || !sift_f2b_hook_preserve_check(obj, old, hot) {
-            *nsegs_out = nsegs;
-            return Ok(());
-        }
+    if nsegs == 0 || !sift_f2b_hook_preserve_check(obj, old, hot) {
+        *nsegs_out = nsegs;
+        return Ok(());
+    }
 
-        let mut result = vec![CScopeStreamSeg::default(); SIFT_SCOPE_CTREE_MAX_CHUNKS];
-        let mut selected = [false; SIFT_SCOPE_CTREE_MAX_CHUNKS];
-        let end_limit = segs[usize::from(nsegs - 1)].off + segs[usize::from(nsegs - 1)].len;
-        let mut ref_i = 0u32;
-        let mut chunk_k = u16::MAX;
-        let mut cursor = segs[0].off;
-        let mut n = 0usize;
-        let mut next = 0usize;
-        let nsegs_usize = usize::from(nsegs);
-        loop {
-            let mut k = 0u16;
-            let mut len = 0u64;
-            let mut dst = 0u64;
-            let mut key_first = 0u32;
-            let mut key_count = 0u32;
-            let found = crate::scope::store::chunk::part_pack::sift_scope_chunk_next_reusable_keys(
-                obj,
-                old,
-                hot,
-                &mut ref_i,
-                &mut chunk_k,
-                &selected,
-                cursor,
-                end_limit,
-                false,
-                &mut k,
-                &mut len,
-                &mut dst,
-                &mut key_first,
-                &mut key_count,
-            );
-            if !found {
-                break;
-            }
-            while cursor != dst {
-                let first = segs[next];
-                let seg_end = first.off + first.len;
-                let cap_end = dst.min(cursor + SIFT_SCOPE_CHUNK_MAX_RAW);
-                let stop_at_seg = !first.has_keys || (next + 1 < nsegs_usize && !segs[next + 1].has_keys);
-                let end = if stop_at_seg && seg_end > cursor { cap_end.min(seg_end) } else { cap_end };
-                if n == SIFT_SCOPE_CTREE_MAX_CHUNKS {
-                    *nsegs_out = nsegs;
-                    return Ok(());
-                }
-                result[n] = CScopeStreamSeg {
-                    off: cursor,
-                    len: end - cursor,
-                    k0: first.k0,
-                    k1: first.k1,
-                    has_keys: first.has_keys,
-                    pad0: 0,
-                    reused: 0,
-                    pad1: 0,
-                };
-                n += 1;
-                cursor = end;
-                next += segs[next..nsegs_usize].iter().take_while(|s| s.off + s.len <= cursor).count();
-            }
+    let mut result = vec![CScopeStreamSeg::default(); SIFT_SCOPE_CTREE_MAX_CHUNKS];
+    let mut selected = [false; SIFT_SCOPE_CTREE_MAX_CHUNKS];
+    let end_limit = segs[usize::from(nsegs - 1)].off + segs[usize::from(nsegs - 1)].len;
+    let mut ref_i = 0u32;
+    let mut chunk_k = u16::MAX;
+    let mut cursor = segs[0].off;
+    let mut n = 0usize;
+    let mut next = 0usize;
+    let nsegs_usize = usize::from(nsegs);
+    loop {
+        let mut k = 0u16;
+        let mut len = 0u64;
+        let mut dst = 0u64;
+        let mut key_first = 0u32;
+        let mut key_count = 0u32;
+        let found = crate::scope::store::chunk::part_pack::sift_scope_chunk_next_reusable_keys(
+            obj,
+            old,
+            hot,
+            &mut ref_i,
+            &mut chunk_k,
+            &selected,
+            cursor,
+            end_limit,
+            false,
+            &mut k,
+            &mut len,
+            &mut dst,
+            &mut key_first,
+            &mut key_count,
+        );
+        if !found {
+            break;
+        }
+        while cursor != dst {
+            let first = segs[next];
+            let seg_end = first.off + first.len;
+            let cap_end = dst.min(cursor + SIFT_SCOPE_CHUNK_MAX_RAW);
+            let stop_at_seg = !first.has_keys || (next + 1 < nsegs_usize && !segs[next + 1].has_keys);
+            let end = if stop_at_seg && seg_end > cursor { cap_end.min(seg_end) } else { cap_end };
             if n == SIFT_SCOPE_CTREE_MAX_CHUNKS {
                 *nsegs_out = nsegs;
                 return Ok(());
             }
             result[n] = CScopeStreamSeg {
-                off: dst,
-                len,
-                k0: key_first,
-                k1: key_first + key_count,
-                has_keys: key_count > 0,
+                off: cursor,
+                len: end - cursor,
+                k0: first.k0,
+                k1: first.k1,
+                has_keys: first.has_keys,
                 pad0: 0,
-                reused: k + 1,
+                reused: 0,
                 pad1: 0,
             };
             n += 1;
-            selected[usize::from(k)] = true;
-            cursor = dst + len;
+            cursor = end;
             next += segs[next..nsegs_usize].iter().take_while(|s| s.off + s.len <= cursor).count();
         }
-        if n == 0 || n + (nsegs_usize - next) > SIFT_SCOPE_CTREE_MAX_CHUNKS {
+        if n == SIFT_SCOPE_CTREE_MAX_CHUNKS {
             *nsegs_out = nsegs;
             return Ok(());
         }
-        for &(mut tail) in &segs[next..nsegs_usize] {
-            let end = tail.off + tail.len;
-            tail.off = tail.off.max(cursor);
-            tail.len = end - tail.off;
-            result[n] = tail;
-            n += 1;
-        }
-        segs[..n].copy_from_slice(&result[..n]);
-        *nsegs_out = n as u16;
-        Ok(())
+        result[n] = CScopeStreamSeg {
+            off: dst,
+            len,
+            k0: key_first,
+            k1: key_first + key_count,
+            has_keys: key_count > 0,
+            pad0: 0,
+            reused: k + 1,
+            pad1: 0,
+        };
+        n += 1;
+        selected[usize::from(k)] = true;
+        cursor = dst + len;
+        next += segs[next..nsegs_usize].iter().take_while(|s| s.off + s.len <= cursor).count();
     }
+    if n == 0 || n + (nsegs_usize - next) > SIFT_SCOPE_CTREE_MAX_CHUNKS {
+        *nsegs_out = nsegs;
+        return Ok(());
+    }
+    for &(mut tail) in &segs[next..nsegs_usize] {
+        let end = tail.off + tail.len;
+        tail.off = tail.off.max(cursor);
+        tail.len = end - tail.off;
+        result[n] = tail;
+        n += 1;
+    }
+    segs[..n].copy_from_slice(&result[..n]);
+    *nsegs_out = n as u16;
+    Ok(())
 }
 pub(crate) fn sift_rs_f2b_chunk_key_bound(
     kl_ptr: &CScopeKeyLayout<'_>,

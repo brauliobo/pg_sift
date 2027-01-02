@@ -62,7 +62,7 @@ unsafe fn log<F: core::borrow::Borrow<SpillFile>>(step: &str, name: *const c_cha
     let (name, block, blocks) = (unsafe { sift_pg_base::cstr::cstr_lossy(name) }, lz4.block(), lz4.blocks());
     debug1_str(&format!("scope handoff {step} {name} block {block} blocks {blocks} capacity {DIRECTORY_PAGE}"));
 }
-pub(crate) unsafe fn sift_handoff_writer_init(
+pub(crate) fn sift_handoff_writer_init(
     w: *mut CSiftHandoffWriter,
     shm: *mut u8,
     cap: u64,

@@ -33,10 +33,7 @@ use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 
 use crate::scope::store::common::mcxt_create_child;
-unsafe fn with_directory_context<T>(
-    name: &core::ffi::CStr,
-    f: impl FnOnce() -> Result<T, SiftError>,
-) -> Result<T, SiftError> {
+fn with_directory_context<T>(name: &core::ffi::CStr, f: impl FnOnce() -> Result<T, SiftError>) -> Result<T, SiftError> {
     unsafe {
         let cx = mcxt_create_child(name, false)?;
         let prev = sift_pg_base::pg::PgMcxtGuard::switch(cx);
@@ -52,7 +49,7 @@ const fn payload_pages(len: u64) -> u64 {
     if len == 0 { 0 } else { len.div_ceil(p) }
 }
 
-unsafe fn cow_payload_sec(
+fn cow_payload_sec(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     span: &CScopeCowSpan,
@@ -73,7 +70,7 @@ unsafe fn cow_payload_sec(
     }
 }
 
-unsafe fn cow_span_part(
+fn cow_span_part(
     r: &mut CScopeChunkReader,
     s: &CScopeCowSpan,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
@@ -99,7 +96,7 @@ unsafe fn cow_span_part(
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
+pub(crate) fn sift_f2b_hook_cow_reader_read(
     r: &mut CScopeChunkReader,
     mut off: u64,
     dst: &mut [u8],
@@ -170,7 +167,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
+pub(crate) fn sift_f2b_hook_cow_same_payload(
     old_ptr: &mut CScopeChunkReader,
     s_ptr: &CScopeCowSpan,
     packed: Section<'_>,
@@ -204,7 +201,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_batch_cost(rel: &HostRel, len: u64) -> u64 {
+pub(crate) fn sift_f2b_hook_cow_batch_cost(rel: &HostRel, len: u64) -> u64 {
     let room = (SIFT_PAGE_PAYLOAD as u64) - maxalign((SIFT_PART_HDR_SIZE + size_of::<CSiftSecDirEntry>()) as u64);
     let npages = if maxalign(len) <= room { 0 } else { payload_pages(len) };
     let ninline = (room / (size_of::<CSiftExtent>() as u64)) as u32;
@@ -444,64 +441,66 @@ pub(crate) unsafe fn repack(
         })
     }
 }
-pub(crate) unsafe fn link(
+pub(crate) fn link(
     rel: &HostRel,
     root: &crate::shared::SiftPartDesc,
     staging: Option<&crate::shared::SiftPartDesc>,
     build: &mut SiftDerivedBuild<'_>,
 ) -> Result<(), SiftError> {
-    let mut p1 = unsafe { open_derived_part(rel, root) }?.as_ptr();
-    let frozen = sift_pg_frozen_fxid();
-    if let Some(dj) = journal_header(rel, unsafe { &*p1 })? {
-        let mut base_rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
-        base_rec.link.src_gen = dj.base_part_gen + 1;
-        base_rec.link.derived_gen = dj.base_part_gen;
-        base_rec.part.part_gen = dj.base_part_gen;
-        base_rec.part.header_blk = dj.base_header_blk;
-        base_rec.part.nbytes = u64::from(dj.base_nbytes);
-        base_rec.part.flags = SIFT_PART_FLAG_SCOPE as u16;
-        base_rec.part.dv_blk = INVALID_BLOCK_NUMBER;
-        base_rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
-        base_rec.part.min_xid = frozen;
-        base_rec.part.max_xid = frozen;
-        build.append(&base_rec, false)?;
-        p1 = unsafe { sift_pg_part_open(rel, dj.base_header_blk, dj.base_part_gen) }?.as_ptr();
-    }
-    let mut all_spans = Vec::new();
     unsafe {
-        if let Some(dir) = open_directory(rel, &*p1)? {
-            all_spans.extend_from_slice(dir.spans);
+        let mut p1 = { open_derived_part(rel, root) }?.as_ptr();
+        let frozen = sift_pg_frozen_fxid();
+        if let Some(dj) = journal_header(rel, &*p1)? {
+            let mut base_rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
+            base_rec.link.src_gen = dj.base_part_gen + 1;
+            base_rec.link.derived_gen = dj.base_part_gen;
+            base_rec.part.part_gen = dj.base_part_gen;
+            base_rec.part.header_blk = dj.base_header_blk;
+            base_rec.part.nbytes = u64::from(dj.base_nbytes);
+            base_rec.part.flags = SIFT_PART_FLAG_SCOPE as u16;
+            base_rec.part.dv_blk = INVALID_BLOCK_NUMBER;
+            base_rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
+            base_rec.part.min_xid = frozen;
+            base_rec.part.max_xid = frozen;
+            build.append(&base_rec, false)?;
+            p1 = { sift_pg_part_open(rel, dj.base_header_blk, dj.base_part_gen) }?.as_ptr();
         }
-        if let Some(stage) = staging {
-            let p2 = open_derived_part(rel, stage)?.as_ptr();
-            if let Some(dir) = open_directory(rel, &*p2)? {
+        let mut all_spans = Vec::new();
+        {
+            if let Some(dir) = open_directory(rel, &*p1)? {
                 all_spans.extend_from_slice(dir.spans);
             }
-        }
-        sift_host::sort::sort_unstable_by_key(&mut all_spans[..], |s| s.part_gen);
-        let mut last_gen = 0u64;
-        for s in &all_spans {
-            if s.part_gen == last_gen {
-                continue;
+            if let Some(stage) = staging {
+                let p2 = open_derived_part(rel, stage)?.as_ptr();
+                if let Some(dir) = open_directory(rel, &*p2)? {
+                    all_spans.extend_from_slice(dir.spans);
+                }
             }
-            last_gen = s.part_gen;
-            let mut rec = SiftDerivedRecord::default();
-            rec.link.src_gen = s.part_gen + 1;
-            rec.link.derived_gen = s.part_gen;
-            rec.part.part_gen = s.part_gen;
-            rec.part.header_blk = s.header_blk;
-            rec.part.nbytes = s.part_bytes;
-            rec.part.dv_blk = INVALID_BLOCK_NUMBER;
-            rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
-            rec.part.min_xid = frozen;
-            rec.part.max_xid = frozen;
-            build.append(&rec, false)?;
+            sift_host::sort::sort_unstable_by_key(&mut all_spans[..], |s| s.part_gen);
+            let mut last_gen = 0u64;
+            for s in &all_spans {
+                if s.part_gen == last_gen {
+                    continue;
+                }
+                last_gen = s.part_gen;
+                let mut rec = SiftDerivedRecord::default();
+                rec.link.src_gen = s.part_gen + 1;
+                rec.link.derived_gen = s.part_gen;
+                rec.part.part_gen = s.part_gen;
+                rec.part.header_blk = s.header_blk;
+                rec.part.nbytes = s.part_bytes;
+                rec.part.dv_blk = INVALID_BLOCK_NUMBER;
+                rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
+                rec.part.min_xid = frozen;
+                rec.part.max_xid = frozen;
+                build.append(&rec, false)?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
-pub(crate) unsafe fn inspect_directory<T>(
+pub(crate) fn inspect_directory<T>(
     rel: &HostRel,
     root: &crate::shared::SiftPartDesc,
     inspect: impl FnOnce(&[CScopeCowSpan]) -> T,

@@ -67,7 +67,7 @@ pub(super) struct ListElements {
     nulls: [Vec<bool>; SIFT_SLC_MAX_VAL],
 }
 impl ListElements {
-    pub(super) unsafe fn read(
+    pub(super) fn read(
         v: &CGranuleView,
         g: &CSiftScopeListCubeGroup,
         sp: &[i32],
@@ -100,7 +100,7 @@ impl ListElements {
         }
         Ok(Some(cols))
     }
-    pub(super) unsafe fn rows<'a>(
+    pub(super) fn rows<'a>(
         &'a self,
         range: core::ops::Range<usize>,
         strings: &mut Vec<[Option<&'a [u8]>; SIFT_SLC_MAX_STR]>,
@@ -132,7 +132,7 @@ impl ListElements {
     }
 }
 /* ---- 2. list_cube hooks ---- */
-pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
+pub(crate) fn sift_f2b_hook_list_cube_detect(
     st_ptr: &CF2Store,
     cfg_ptr: &CScopeCfgFull,
     groups: &mut [CSiftScopeListCubeGroup],
@@ -565,7 +565,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         sift_pg_build_set_list_cube(b, start(keys), keys.len() as u64, start(members), members.len() as u64)
     }
 }
-pub unsafe fn list_cube_clean(sc: &ScopeHandle) -> bool {
+pub fn list_cube_clean(sc: &ScopeHandle) -> bool {
     unsafe {
         let p_ptr = sc.source.parts();
         if sc.meta.list_cube.len() == 0 || sc.nchanged > 0 || p_ptr.is_null() {

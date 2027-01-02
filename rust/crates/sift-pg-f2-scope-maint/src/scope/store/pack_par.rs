@@ -68,7 +68,7 @@ impl PackQueue {
     /// Non-fatal PostgreSQL interrupts (e.g. sinval catchup from concurrent DDL)
     /// set `InterruptPending` without failing `check_interrupts()`; resuming from
     /// `next` guarantees no sub-chunk is emitted unpacked with zeroed CRC/metadata.
-    pub(crate) unsafe fn run<F: Fn(i32, u32)>(&self, total: u32, nthreads: i32, work: F) -> Result<(), SiftError> {
+    pub(crate) fn run<F: Fn(i32, u32)>(&self, total: u32, nthreads: i32, work: F) -> Result<(), SiftError> {
         struct PackQueueRunCtx<'a, F> {
             queue: &'a PackQueue,
             total: u32,
@@ -187,7 +187,7 @@ pub(crate) fn pack_slots(count: u32, cap: usize, planes: bool) -> u32 {
     (count as usize).min((budget / slot).max(1)) as u32
 }
 pub(crate) fn run_pack_window(w: &PackWindow, nthreads: i32) -> Result<(), SiftError> {
-    unsafe { w.queue.run(w.nsub, nthreads, |thread, i| pack_one(w, thread, i)) }
+    w.queue.run(w.nsub, nthreads, |thread, i| pack_one(w, thread, i))
 }
 /// Appends one packed unit that a later summary can refer to.
 pub(crate) fn append_unit(out: &mut dyn ScopeOut, bytes: &[u8]) -> Result<(), SiftError> {
@@ -199,7 +199,7 @@ pub(crate) fn append_unit(out: &mut dyn ScopeOut, bytes: &[u8]) -> Result<(), Si
     out.mark(off, bytes.len() as u64, SEC_SCOPE_COW_CHUNK)
 }
 /// Refers to the unit of `old_ctree` at `old_off`, or copies it through `copy`.
-pub(crate) unsafe fn reuse_unit(
+pub(crate) fn reuse_unit(
     out: &mut dyn ScopeOut,
     old_ctree: &mut CScopeChunkReader,
     old_off: u64,

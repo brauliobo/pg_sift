@@ -15,11 +15,9 @@ pub(crate) fn sift_pg_scan_granule_done(
     s: &CScopeSlot,
     gi: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::build_rt::sift_f2s_granule_done(p, s, gi);
-        })
-    }
+    crate::scope::store::pg::pg_try_copy(|| {
+        crate::scope::store::build_rt::sift_f2s_granule_done(p, s, gi);
+    })
 }
 #[inline]
 pub(crate) fn sift_pg_scan_sibling_preagg_open(
@@ -132,8 +130,6 @@ pub(crate) fn sift_pg_v3_prebuilt_open(
     old: &mut crate::cube::abi::SiftScopeMetaC,
 ) -> Result<bool, sift_host::SiftError> {
     let mut found = false;
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| found = crate::scope::store::cur_rt::sift_f2s_prebuilt(rel, ord, old))
-    }?;
+    crate::scope::store::pg::pg_try_copy(|| found = crate::scope::store::cur_rt::sift_f2s_prebuilt(rel, ord, old))?;
     Ok(found)
 }

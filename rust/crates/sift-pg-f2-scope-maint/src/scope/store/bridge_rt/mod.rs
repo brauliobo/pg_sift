@@ -450,104 +450,112 @@ pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     bridge_prune(unsafe { &*rel }, true);
 }
 pub(super) fn bridge_prune(host: &HostRel, prune_lineage: bool) {
-    let rel = host.as_ptr();
-    let s = bridge_get(false);
-    if s.is_null() {
-        if prune_lineage {
-            unsafe { sift_f2s_lineage_prune(&*rel) };
-        }
-        return;
-    }
-    let loc = host.locator();
-    let si = unsafe { sift_pg_w6a_bridge_stripe(&loc) };
-    let mut inputs = [BridgeInputs::default(); SIFT_BRIDGE_STRIPE_SLOTS];
-    let mut have = false;
     unsafe {
-        sift_pg_w6a_bridge_lock(si, false, false);
-        let st = &(*s).stripe[si as usize];
-        let min_build = bridge_min_build_serial(st, loc);
-        for i in 0..SIFT_BRIDGE_STRIPE_SLOTS {
-            let e = &st.entries[i];
-            if !e.in_use || !e.ready || !loc_eq(e.locator, loc) {
-                continue;
+        let rel = host.as_ptr();
+        let s = bridge_get(false);
+        if s.is_null() {
+            if prune_lineage {
+                {
+                    sift_f2s_lineage_prune(&*rel)
+                };
             }
-            inputs[i].serial = e.serial;
-            inputs[i].n = e.nold;
-            inputs[i].nnew = e.nnew;
-            inputs[i].named = e.serial > min_build;
-            for j in 0..e.nnew as usize {
-                inputs[i].new_gens[j] = e.new_gens[j];
-            }
-            for j in 0..e.nold as usize {
-                inputs[i].gens[j] = e.old_parts[j].part_gen;
-            }
-            have |= !inputs[i].named;
+            return;
         }
-        sift_pg_w6a_bridge_unlock(si, false);
-    }
-    if !have {
-        if prune_lineage {
-            unsafe { sift_f2s_lineage_prune(&*rel) };
-        }
-        return;
-    }
-    if sift_f2s_lineage_has_consumers(host) {
-        return;
-    }
-    let (cx, old) = unsafe {
-        crate::f2::scope::store::common::mcxt_create_switch(
-            rel.cast::<sift_abi::HostRel>().as_ref(),
-            c"sift scope bridge refs",
-            false,
-        )
-    };
-    unsafe { crate::pg_result(rel, || sift_pg_horizon_vac_begin(rel)) };
-    let all_read = sift_f2s_foreach_summary(unsafe { &*rel }, |summary| unsafe {
-        let old = sift_pg_base::pg::PgMcxtGuard::switch(summary.owner);
-        let gens = crate::pg_result_val(rel.as_ref(), || CGenMap::from_summary(summary));
-        for inp in inputs.iter_mut() {
-            for j in 0..inp.n as usize {
-                if inp.named {
-                    break;
-                }
-                inp.named = gens.find(inp.gens[j]).is_some();
-            }
-        }
-        drop(old);
-    });
-    if all_read {
-        let mut named = inputs.each_ref().map(|input| input.named);
-        let old: Vec<&[u64]> = inputs.iter().map(|input| &input.gens[..input.n as usize]).collect();
-        let new: Vec<&[u64]> = inputs.iter().map(|input| &input.new_gens[..input.nnew as usize]).collect();
-        propagate_bridge_named(&old, &new, &mut named, SIFT_BRIDGE_MAX_HOPS as usize);
-        for (input, named) in inputs.iter_mut().zip(named) {
-            input.named = named;
-        }
-    }
-    unsafe {
-        crate::scope::store::types::sift_pg_horizon_vac_end(rel);
-        drop(old);
-        crate::pg_result(rel, || host_mcxt_delete(cx.cast()));
-    }
-    if all_read {
-        unsafe {
-            sift_pg_w6a_bridge_lock(si, true, false);
-            let st = &mut (*s).stripe[si as usize];
-            bridge_reap_dead_builds(st);
+        let loc = host.locator();
+        let si = { sift_pg_w6a_bridge_stripe(&loc) };
+        let mut inputs = [BridgeInputs::default(); SIFT_BRIDGE_STRIPE_SLOTS];
+        let mut have = false;
+        {
+            sift_pg_w6a_bridge_lock(si, false, false);
+            let st = &(*s).stripe[si as usize];
             let min_build = bridge_min_build_serial(st, loc);
             for i in 0..SIFT_BRIDGE_STRIPE_SLOTS {
-                if inputs[i].n > 0
-                    && !inputs[i].named
-                    && inputs[i].serial <= min_build
-                    && st.entries[i].serial == inputs[i].serial
-                {
-                    st.entries[i].in_use = false;
+                let e = &st.entries[i];
+                if !e.in_use || !e.ready || !loc_eq(e.locator, loc) {
+                    continue;
                 }
+                inputs[i].serial = e.serial;
+                inputs[i].n = e.nold;
+                inputs[i].nnew = e.nnew;
+                inputs[i].named = e.serial > min_build;
+                for j in 0..e.nnew as usize {
+                    inputs[i].new_gens[j] = e.new_gens[j];
+                }
+                for j in 0..e.nold as usize {
+                    inputs[i].gens[j] = e.old_parts[j].part_gen;
+                }
+                have |= !inputs[i].named;
             }
             sift_pg_w6a_bridge_unlock(si, false);
         }
-    }
-    if prune_lineage {
-        unsafe { sift_f2s_lineage_prune(&*rel) };
+        if !have {
+            if prune_lineage {
+                {
+                    sift_f2s_lineage_prune(&*rel)
+                };
+            }
+            return;
+        }
+        if sift_f2s_lineage_has_consumers(host) {
+            return;
+        }
+        let (cx, old) = {
+            crate::f2::scope::store::common::mcxt_create_switch(
+                rel.cast::<sift_abi::HostRel>().as_ref(),
+                c"sift scope bridge refs",
+                false,
+            )
+        };
+        {
+            crate::pg_result(rel, || sift_pg_horizon_vac_begin(rel))
+        };
+        let all_read = sift_f2s_foreach_summary(&*rel, |summary| {
+            let old = sift_pg_base::pg::PgMcxtGuard::switch(summary.owner);
+            let gens = crate::pg_result_val(rel.as_ref(), || CGenMap::from_summary(summary));
+            for inp in inputs.iter_mut() {
+                for j in 0..inp.n as usize {
+                    if inp.named {
+                        break;
+                    }
+                    inp.named = gens.find(inp.gens[j]).is_some();
+                }
+            }
+            drop(old);
+        });
+        if all_read {
+            let mut named = inputs.each_ref().map(|input| input.named);
+            let old: Vec<&[u64]> = inputs.iter().map(|input| &input.gens[..input.n as usize]).collect();
+            let new: Vec<&[u64]> = inputs.iter().map(|input| &input.new_gens[..input.nnew as usize]).collect();
+            propagate_bridge_named(&old, &new, &mut named, SIFT_BRIDGE_MAX_HOPS as usize);
+            for (input, named) in inputs.iter_mut().zip(named) {
+                input.named = named;
+            }
+        }
+        crate::scope::store::types::sift_pg_horizon_vac_end(rel);
+        drop(old);
+        crate::pg_result(rel, || host_mcxt_delete(cx.cast()));
+        if all_read {
+            {
+                sift_pg_w6a_bridge_lock(si, true, false);
+                let st = &mut (*s).stripe[si as usize];
+                bridge_reap_dead_builds(st);
+                let min_build = bridge_min_build_serial(st, loc);
+                for i in 0..SIFT_BRIDGE_STRIPE_SLOTS {
+                    if inputs[i].n > 0
+                        && !inputs[i].named
+                        && inputs[i].serial <= min_build
+                        && st.entries[i].serial == inputs[i].serial
+                    {
+                        st.entries[i].in_use = false;
+                    }
+                }
+                sift_pg_w6a_bridge_unlock(si, false);
+            }
+        }
+        if prune_lineage {
+            {
+                sift_f2s_lineage_prune(&*rel)
+            };
+        }
     }
 }

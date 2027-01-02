@@ -104,7 +104,7 @@ pub(crate) fn open_part_then<T>(
     gen_id: u64,
     opener: impl FnOnce(SummaryPart<'_>) -> Result<T, sift_host::SiftError>,
 ) -> Result<T, sift_host::SiftError> {
-    let mut part = unsafe { sift_pg_part_open(rel, blk, gen_id) }?;
+    let mut part = sift_pg_part_open(rel, blk, gen_id)?;
     opener(SummaryPart::Opened(unsafe { part.as_mut() }))
 }
 pub(crate) fn open_summary_ref(

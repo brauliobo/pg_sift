@@ -144,7 +144,7 @@ impl ScopeHandle {
         let mut sink =
             CSiftF2sSink { shape, bin_cut, one: ptr::from_mut(out).cast(), day: ptr::null_mut(), d_lo: 0, nd: 0 };
         // SAFETY: `rows` is null or a row set of an open scope, and the sink writes into `out`.
-        unsafe { pg_try_copy(|| sift_f2s_rowset_member_sink(rows, member, span, &mut sink)) }
+        pg_try_copy(|| sift_f2s_rowset_member_sink(rows, member, span, &mut sink))
     }
     /// A sink of the days `first..first + ndays`.
     pub fn day_sink(&self, first: i32, ndays: u32) -> Result<CSiftF2sSink, SiftError> {

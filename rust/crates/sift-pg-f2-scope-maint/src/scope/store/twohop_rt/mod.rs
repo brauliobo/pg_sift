@@ -103,7 +103,7 @@ impl<'a> PairReader<'a> {
         keys: *mut CSiftKeyMap,
     ) -> Self {
         // SAFETY: the caller answers for the maps.
-        let (members, keys) = unsafe { (KeyMapRef::from_raw(members), KeyMapRef::from_raw(keys)) };
+        let (members, keys) = (KeyMapRef::from_raw(members), KeyMapRef::from_raw(keys));
         Self { heap, index, spec, snap, members, keys }
     }
     pub(super) fn is_joined(&self) -> bool {

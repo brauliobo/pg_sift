@@ -201,7 +201,7 @@ pub(crate) fn note_scope_build_ledger(
     build.ledger.scope_absorbed =
         !spec.absorbed.is_null() && unsafe { (*spec.absorbed).nentries > 0 || (*spec.absorbed).seen != 0 };
 }
-pub(super) unsafe fn scope_meta_packed_bytes(old: &SiftScopeMetaC) -> u64 {
+pub(super) fn scope_meta_packed_bytes(old: &SiftScopeMetaC) -> u64 {
     let mut bytes = old.len;
     if !old.chunk_reader.is_null() {
         let cr = old.chunk_reader.cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>();
@@ -215,12 +215,12 @@ pub(super) unsafe fn scope_meta_packed_bytes(old: &SiftScopeMetaC) -> u64 {
     }
     bytes
 }
-pub(super) unsafe fn scope_rebuild_fits_step(rel: &sift_abi::HostRel, old_packed: u64, started: u64) -> bool {
+pub(super) fn scope_rebuild_fits_step(rel: &sift_abi::HostRel, old_packed: u64, started: u64) -> bool {
     if !crate::scope::store::types::sift_pg_maint_step_active() || started == 0 || old_packed == 0 {
         return true;
     }
     // SAFETY: `rel` is a valid open relation handle.
-    let est_cost = unsafe { crate::scope::store::cow::packed_rt::part_cost(rel, old_packed, false) };
+    let est_cost = crate::scope::store::cow::packed_rt::part_cost(rel, old_packed, false);
     crate::scope::store::pg_leaf::sift_pg_maint_can_write_since(est_cost, true, started)
 }
 impl RefreshInput<'_> {
@@ -512,41 +512,41 @@ impl RefreshInput<'_> {
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_par_maint_ok(storage: &CScopeStorageFull, heap: &sift_abi::HostRel) -> bool {
+pub(crate) fn sift_f2s_par_maint_ok(storage: &CScopeStorageFull, heap: &sift_abi::HostRel) -> bool {
     unsafe { sift_f2s_par_bg_workers(core::ptr::from_ref(storage).cast(), heap) > 0 }
 }
 impl ScopeBuild<'_> {
-    pub(super) unsafe fn rebuild_full(self) -> CSiftManifestScopeRef {
-        let storage = self.storage();
-        let (heap, mr) = (self.heap, self.mr);
-        #[cfg(feature = "testing")]
-        let rel = self.rel;
-        let par_run = CF2ScopeRun {
-            workers: sift_pg_w6b_max_par_maint_workers(),
-            concurrent: true,
-            sort_resident: false,
-            maintenance: true,
-            _pad: 0,
-        };
-        let mut cfg: CScopeCfgFull = unsafe { ptr::read(self.base) };
-        if cfg.run.is_null() && unsafe { sift_f2s_par_maint_ok(&storage, sift_pg_base::pg::held(heap)) } {
-            cfg.run = (&raw const par_run).cast();
-        }
-        let built_ref = unsafe { ScopeBuild { base: &cfg, ..self }.build(false) };
-        #[cfg(feature = "testing")]
+    pub(super) fn rebuild_full(self) -> CSiftManifestScopeRef {
         unsafe {
-            let name = sift_pg_base::cstr::cstr_lossy(crate::scope::store::pg::sift_pg_rel_name(rel));
-            crate::scope::store::pg_leaf::debug1_str(&format!(
-                "sift test: rebuilt scope {} in index \"{name}\"",
-                cfg.ord
-            ));
-        }
-        with_refreshes(|r| r.full += 1);
-        {
+            let storage = self.storage();
+            let (heap, mr) = (self.heap, self.mr);
+            #[cfg(feature = "testing")]
+            let rel = self.rel;
+            let par_run = CF2ScopeRun {
+                workers: sift_pg_w6b_max_par_maint_workers(),
+                concurrent: true,
+                sort_resident: false,
+                maintenance: true,
+                _pad: 0,
+            };
+            let mut cfg: CScopeCfgFull = { ptr::read(self.base) };
+            if cfg.run.is_null() && { sift_f2s_par_maint_ok(&storage, sift_pg_base::pg::held(heap)) } {
+                cfg.run = (&raw const par_run).cast();
+            }
+            let built_ref = { ScopeBuild { base: &cfg, ..self }.build(false) };
+            #[cfg(feature = "testing")]
+            {
+                let name = sift_pg_base::cstr::cstr_lossy(crate::scope::store::pg::sift_pg_rel_name(rel));
+                crate::scope::store::pg_leaf::debug1_str(&format!(
+                    "sift test: rebuilt scope {} in index \"{name}\"",
+                    cfg.ord
+                ));
+            }
+            with_refreshes(|r| r.full += 1);
             sift_pg_w6b_scope_note(c"full", false);
             sift_pg_w6a_note_full_build(c"full", mr.n.max(0) as u64);
+            built_ref
         }
-        built_ref
     }
 }
 pub(crate) fn handoff_cleanup(composed: bool, hplan: &mut CScopeHandoffPlan, handed_off: &mut SiftScopeMetaC) {
@@ -556,10 +556,10 @@ pub(crate) fn handoff_cleanup(composed: bool, hplan: &mut CScopeHandoffPlan, han
     if hplan.has_remapped_meta {
         unsafe { sift_scope_meta_close(handed_off) };
     }
-    unsafe { sift_f2s_lineage_plan_free(hplan) };
+    sift_f2s_lineage_plan_free(hplan);
 }
 impl RefreshInput<'_> {
-    unsafe fn restamp(
+    fn restamp(
         &mut self,
         ord: i32,
         old: &SiftScopeMetaC,

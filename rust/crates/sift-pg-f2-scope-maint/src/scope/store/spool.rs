@@ -386,7 +386,7 @@ impl CollectedCodes {
     ///
     /// # Safety
     /// A negative code is a number that the map gave out while it collected.
-    unsafe fn settled(&self, code: i64) -> i64 {
+    fn settled(&self, code: i64) -> i64 {
         // SAFETY: the caller answers for the number.
         if !self.0.is_null() && code < 0 { i64::from(unsafe { *self.0.add((-1 - code) as usize) }) } else { code }
     }
@@ -408,7 +408,7 @@ pub(crate) fn settle_codes<'m>(
     keys: &CollectedCodes,
 ) -> Result<ScopeSpool<'m>, SiftError> {
     // SAFETY: the caller answers for the codes.
-    let settled = |a, b| unsafe { (members.settled(a), keys.settled(b)) };
+    let settled = |a, b| (members.settled(a), keys.settled(b));
     if !pairs.spilled() {
         for row in pairs.rows_mut() {
             crate::pg::check_interrupts()?;
