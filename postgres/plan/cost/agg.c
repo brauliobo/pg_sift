@@ -88,14 +88,9 @@ SiftStatus sift_pg_f2agg_pg_detoast_datum_packed(void **p_0, uint64 *u_0, uint32
 		return SIFT_STATUS_OK;
 	}
 	SIFT_LEAF_TRY(struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer((Datum) (*u_0)));
-				  ({
-					  void *result_p0 = VARDATA_ANY(t);
-					  uint32 result_w0 = (uint32) VARSIZE_ANY_EXHDR(t);
-					  (*p_0) = result_p0;
-					  (*u_0) = 0;
-					  (*w_0) = result_w0;
-					  (void) 0;
-				  });
+				  	*p_0 = VARDATA_ANY(t);
+	*w_0 = (uint32) VARSIZE_ANY_EXHDR(t);
+	*u_0 = 0;
 	); }
 SiftStatus sift_pg_f2agg_agg_json_text_unambiguous(void **p_0, uint64 *u_0, uint32 *w_0, bool *b_0, bool *b_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(struct varlena *t = (struct varlena *) DatumGetTextPP((Datum) (*u_0));
@@ -115,28 +110,16 @@ SiftStatus sift_pg_f2agg_agg_json_text_unambiguous(void **p_0, uint64 *u_0, uint
 	); }
 SiftStatus sift_pg_f2agg_datum_get_interval_p(int64 *i_0, uint64 *u_0, int32 *s_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
 	const Interval *iv = DatumGetIntervalP((Datum) (*u_0));
-	({
-		int64 result_i0 = iv->time;
-		int32 result_s0 = iv->month;
-		int32 result_s1 = iv->day;
-		bool result_b0 = !INTERVAL_NOT_FINITE(iv);
-		(*b_0) = result_b0;
-		(*i_0) = result_i0;
-		(*s_0) = result_s0;
-		(*s_1) = result_s1;
-		(*u_0) = 0;
-		(void) 0;
-	});
+		*i_0 = iv->time;
+	*s_0 = iv->month;
+	*s_1 = iv->day;
+	*b_0 = !INTERVAL_NOT_FINITE(iv);
+	*u_0 = 0;
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_pg_f2agg_datum_get_jsonb_p(void **p_0, uint64 *u_0, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY(Jsonb *jb = DatumGetJsonbP((Datum) (*u_0)); ({
-					  void *result_p0 = jb;
-					  uint32 result_w0 = (uint32) VARSIZE(jb);
-					  (*p_0) = result_p0;
-					  (*u_0) = 0;
-					  (*w_0) = result_w0;
-					  (void) 0;
-				  });
+SiftStatus sift_pg_f2agg_datum_get_jsonb_p(void **p_0, uint64 *u_0, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY(Jsonb *jb = DatumGetJsonbP((Datum) (*u_0)); 	*p_0 = jb;
+	*w_0 = (uint32) VARSIZE(jb);
+	*u_0 = 0;
 	); }
 SiftStatus sift_pg_f2agg_datum_get_array_type_p(void **p_0, void **p_1, uint64 u_0, uint32 *w_0, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ArrayType  *ar = DatumGetArrayTypeP((Datum) u_0);

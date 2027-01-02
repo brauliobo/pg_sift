@@ -335,21 +335,12 @@ SiftStatus sift_pg_f2agg_catalog(void **p_0, void **p_1, void **p_2, bool *b_0, 
 			const SiftPreaggIndexOptions *opts = (r->rd_index && r->rd_rel->relam == sift_catalog()->preagg_am) ? (const SiftPreaggIndexOptions *) r->rd_options : NULL;
 			const char *un = opts ? GET_STRING_RELOPTION(opts, unnest) : NULL;
 			List	   *ip = r->rd_index ? RelationGetIndexPredicate(r) : NIL;
-			({
-				void *result_p0 = r;
-				void *result_p1 = ip;
-				void *result_p2 = (void *) un;
-				bool result_b0 = ip != NIL;
-				bool result_b1 = opts && GET_STRING_RELOPTION(opts, list_lookup) != NULL;
-				bool result_b2 = un && pg_strcasecmp(un, "none") != 0;
-				(*b_0) = result_b0;
-				(*b_1) = result_b1;
-				(*b_2) = result_b2;
-				(*p_0) = result_p0;
-				(*p_1) = result_p1;
-				(*p_2) = result_p2;
-				(void) 0;
-			});
+				*p_0 = r;
+	*p_1 = ip;
+	*p_2 = (void *) un;
+	*b_0 = ip != NIL;
+	*b_1 = opts && GET_STRING_RELOPTION(opts, list_lookup) != NULL;
+	*b_2 = un && pg_strcasecmp(un, "none") != 0;
 		}
 	); }
 SiftStatus sift_pg_f2agg_relation_get_descr_21_2(void *p_0, int32 s_0, int32 *s_1, SiftErrBuf *err) {
@@ -386,64 +377,35 @@ SiftStatus sift_pg_f2agg_f2_store_open(void **p_0, void **p_1, void **p_2, void 
 		Relation	r = (Relation) (*p_0);
 		if ((*b_0)) {
 			SiftF2Store *st = sift_f2_store_open(r);
-			({
-				void *result_p0 = r;
-				void *result_p1 = (void *) st->schema;
-				void *result_p2 = (void *) st->att_first;
-				void *result_p3 = st;
-				void *result_p4 = (void *) sift_f2_path_key_leaves(st);
-				uint32 result_w0 = st->schema->hash;
-				int32 result_s0 = st->ncols;
-				bool result_b0 = true;
-				bool result_b1 = st->spec.time_cols[0] > 0;
-				bool result_b2 = st->headerless;
-				(*b_0) = result_b0;
-				(*b_1) = result_b1;
-				(*b_2) = result_b2;
-				(*p_0) = result_p0;
-				(*p_1) = result_p1;
-				(*p_2) = result_p2;
-				(*p_3) = result_p3;
-				(*p_4) = result_p4;
-				(*p_5) = 0;
-				(*p_6) = 0;
-				(*s_0) = result_s0;
-				(*s_1) = 0;
-				(*w_0) = result_w0;
-				(void) 0;
-			});
+				*p_0 = r;
+	*p_1 = (void *) st->schema;
+	*p_2 = (void *) st->att_first;
+	*p_3 = st;
+	*p_4 = (void *) sift_f2_path_key_leaves(st);
+	*w_0 = st->schema->hash;
+	*s_0 = st->ncols;
+	*b_0 = true;
+	*b_1 = st->spec.time_cols[0] > 0;
+	*b_2 = st->headerless;
+	*p_5 = 0;
+	*p_6 = 0;
+	*s_1 = 0;
 		} else {
 			const SiftColRel *cr = (*b_1) ? sift_col_rel_private(r, CurrentMemoryContext) : sift_col_rel(r);
 			const SiftF2Rel *fr = sift_f2_rel(r);
-			({
-				void *result_p0 = r;
-				void *result_p1 = (void *) cr->schema;
-				void *result_p2 = (void *) cr->first;
-				void *result_p3 = (void *) fr;
-				void *result_p4 = (void *) fr->key_leaf;
-				void *result_p5 = (void *) fr->key_cols;
-				void *result_p6 = (void *) cr;
-				uint32 result_w0 = cr->schema->hash;
-				int32 result_s0 = fr->ncols;
-				int32 result_s1 = (int) fr->nkey;
-				bool result_b0 = false;
-				bool result_b1 = fr->spec.time_cols[0] > 0;
-				bool result_b2 = cr->stale;
-				(*b_0) = result_b0;
-				(*b_1) = result_b1;
-				(*b_2) = result_b2;
-				(*p_0) = result_p0;
-				(*p_1) = result_p1;
-				(*p_2) = result_p2;
-				(*p_3) = result_p3;
-				(*p_4) = result_p4;
-				(*p_5) = result_p5;
-				(*p_6) = result_p6;
-				(*s_0) = result_s0;
-				(*s_1) = result_s1;
-				(*w_0) = result_w0;
-				(void) 0;
-			});
+				*p_0 = r;
+	*p_1 = (void *) cr->schema;
+	*p_2 = (void *) cr->first;
+	*p_3 = (void *) fr;
+	*p_4 = (void *) fr->key_leaf;
+	*p_5 = (void *) fr->key_cols;
+	*p_6 = (void *) cr;
+	*w_0 = cr->schema->hash;
+	*s_0 = fr->ncols;
+	*s_1 = (int) fr->nkey;
+	*b_0 = false;
+	*b_1 = fr->spec.time_cols[0] > 0;
+	*b_2 = cr->stale;
 		}
 	); }
 SiftStatus sift_pg_f2agg_f2_rel_has_embedded_preagg(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
@@ -562,32 +524,20 @@ SiftStatus sift_pg_f2agg_lookup_type_cache(void **p_0, void **p_1, uint32 *w_0, 
 		Oid			o0 = (Oid) (*w_1);
 		{
 			TypeCacheEntry *tc = lookup_type_cache(o0, (TYPECACHE_EQ_OPR_FINFO | TYPECACHE_HASH_PROC_FINFO | TYPECACHE_EQ_OPR));
-			({
-				void *result_p0 = &tc->eq_opr_finfo;
-				void *result_p1 = &tc->hash_proc_finfo;
-				uint32 result_w0 = tc->eq_opr;
-				bool result_b0 = OidIsValid(tc->eq_opr_finfo.fn_oid) && OidIsValid(tc->hash_proc_finfo.fn_oid);
-				(*b_0) = result_b0;
-				(*p_0) = result_p0;
-				(*p_1) = result_p1;
-				(*w_0) = result_w0;
-				(*w_1) = 0;
-				(void) 0;
-			});
+				*p_0 = &tc->eq_opr_finfo;
+	*p_1 = &tc->hash_proc_finfo;
+	*w_0 = tc->eq_opr;
+	*b_0 = OidIsValid(tc->eq_opr_finfo.fn_oid) && OidIsValid(tc->hash_proc_finfo.fn_oid);
+	*w_1 = 0;
 		}
 	); }
 SiftStatus sift_pg_f2agg_lookup_type_cache_30_6(void **p_0, uint32 *w_0, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid			o0 = (Oid) (*w_1);
 		{
 			TypeCacheEntry *tc = lookup_type_cache(o0, (TYPECACHE_CMP_PROC_FINFO | TYPECACHE_LT_OPR));
-			({
-				void *result_p0 = &tc->cmp_proc_finfo;
-				uint32 result_w0 = tc->lt_opr;
-				(*p_0) = result_p0;
-				(*w_0) = result_w0;
-				(*w_1) = 0;
-				(void) 0;
-			});
+				*p_0 = &tc->cmp_proc_finfo;
+	*w_0 = tc->lt_opr;
+	*w_1 = 0;
 		}
 	); }
 SiftStatus sift_pg_f2agg_default_btree_opfamily(uint32 *w_0, uint32 w_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(

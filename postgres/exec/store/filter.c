@@ -480,18 +480,12 @@ SiftStatus sift_pg_f2store_preagg_summary_open(void **p_0, void *p_1, SiftErrBuf
 SiftStatus sift_pg_f2store_preagg_part_cube_stats(void *p_0, void **p_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (*(SiftPreaggCubeStats *) (*p_1) = sift_preagg_part_cube_stats((const SiftPreaggPart *) p_0, s_1))); }
 SiftStatus sift_pg_f2store_preagg_sample_soa_cube(void **p_0, void **p_1, uint32 *w_0, uint32 *w_1, int32 *s_1, double *f_0, SiftErrBuf *err) { SIFT_LEAF_TRY(const SiftPreaggSoaSample sm = sift_preagg_sample_soa_cube(
 					  (Relation) (*p_0), (const SiftPreaggPart *) (*p_1), (*s_1), (*f_0));
-				  ({
-					  uint32 result_w0 = sm.blocks;
-					  uint32 result_w1 = sm.lead_keys;
-					  double result_f0 = sm.cells;
-					  (*f_0) = result_f0;
-					  (*p_0) = 0;
-					  (*p_1) = 0;
-					  (*s_1) = 0;
-					  (*w_0) = result_w0;
-					  (*w_1) = result_w1;
-					  (void) 0;
-				  });
+				  	*w_0 = sm.blocks;
+	*w_1 = sm.lead_keys;
+	*f_0 = sm.cells;
+	*p_0 = 0;
+	*p_1 = 0;
+	*s_1 = 0;
 	); }
 SiftStatus sift_pg_f2store_preagg_family_meta_read(void *p_0, void *p_1, void *p_2, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_preagg_family_meta_read((Relation) p_0, (const SiftPart *) p_1,
 																(SiftPreaggFamilyMeta *) p_2)));
