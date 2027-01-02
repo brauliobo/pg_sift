@@ -140,7 +140,7 @@ pub fn write_datum(
     }
 }
 
-pub unsafe fn deserialize_datum(at: PgRef<'_, u8>) -> Result<(usize, u64), SiftError> {
+pub fn deserialize_datum(at: PgRef<'_, u8>) -> Result<(usize, u64), SiftError> {
     let (mut arg0, mut val, mut op) = (at.as_ptr().cast(), 0u64, 1u32);
     unsafe {
         host_result!(sift_ca_serialize(false, &mut arg0, 0, &mut val, &mut op))?;

@@ -187,7 +187,7 @@ pub struct AggregateKindResult {
     pub matched: u64,
     pub kind: u64,
 }
-pub unsafe fn aggregate_kind(name: NodeOpt<'_>, type_id: u64) -> Result<AggregateKindResult, SiftError> {
+pub fn aggregate_kind(name: NodeOpt<'_>, type_id: u64) -> Result<AggregateKindResult, SiftError> {
     let mut k = 0u32;
     let matched = u64::from(unsafe { sift_agg_ext_kind(name.as_ptr().cast(), type_id as u32, (&raw mut k).cast()) });
     let kind = u64::from(k);

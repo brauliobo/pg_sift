@@ -11,15 +11,12 @@ use sift_agg_vexpr::explain::{ExplainFlags, VET_NWHY, build_heap_checks_ops, for
 use sift_pg_agg_abi::agg::{CSiftAggExplainStats, CSiftAggSpec};
 use sift_pg_base::{require_ref, slice_i32};
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_topn_groups(
-    spec_ptr: *const CSiftAggSpec,
-    es: *mut sift_abi::PgExplainState,
-) {
-    // SAFETY: C entry point called from `postgres/exec/agg/pipe.c` with valid `spec_ptr` and `ExplainState`.
+pub extern "C" fn sift_agg_explain_topn_groups(spec_ptr: Option<&CSiftAggSpec>, es: Option<&sift_abi::PgExplainState>) {
+    let (Some(spec), Some(es)) = (spec_ptr, es) else { return };
+    // SAFETY: C entry point called from `postgres/exec/agg/pipe.c` with valid `spec` and `ExplainState`.
     unsafe {
         rs_void(|| {
-            let spec = require_ref(spec_ptr, "spec")?;
-            let (_, _, analyze, _) = explain_meta(&*es)?;
+            let (_, _, analyze, _) = explain_meta(es)?;
             let k = if spec.topk_count.is_null() || analyze {
                 i64::from(spec.topk)
             } else {
@@ -33,9 +30,9 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
                 .number0
             };
             if k < 0 {
-                Explain(&*es).text("Group Bound", "runtime")?;
+                Explain(es).text("Group Bound", "runtime")?;
             } else {
-                Explain(&*es).uint("Group Bound", None, k as u64)?;
+                Explain(es).uint("Group Bound", None, k as u64)?;
             }
             let ntopk = spec.ntopk.max(0) as usize;
             let Some(topk_items) = spec.topk_item.get(..ntopk) else {
@@ -65,24 +62,22 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
                 let label = format_topn_key_label(&qname, coll.as_deref(), oa.flag0, item.nulls_first);
                 labels.push(label);
             }
-            Explain(&*es).labels(c"Sort Key", labels)
+            Explain(es).labels(c"Sort Key", labels)
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_explain_heap_checks(
-    es: *mut sift_abi::PgExplainState,
+pub extern "C" fn sift_agg_explain_heap_checks(
+    es: Option<&sift_abi::PgExplainState>,
     blocks: u64,
     dead: u64,
-    why: *const u64,
+    why: Option<&[u64; VET_NWHY]>,
 ) {
-    rs_void(|| unsafe {
-        let (is_text, _, _, _) = explain_meta(&*es)?;
-        let mut w = [0u64; VET_NWHY];
-        if !why.is_null() {
-            w.copy_from_slice(opt_slice(why, VET_NWHY));
-        }
+    let Some(es) = es else { return };
+    rs_void(|| {
+        let (is_text, _, _, _) = explain_meta(es)?;
+        let w = why.copied().unwrap_or([0u64; VET_NWHY]);
         let ops = build_heap_checks_ops(is_text, blocks, dead, &w);
-        Explain(&*es).emit(&ops)
+        Explain(es).emit(&ops)
     });
 }
 pub unsafe extern "C" fn sift_agg_explain(

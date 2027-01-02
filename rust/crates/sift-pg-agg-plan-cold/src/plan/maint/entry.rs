@@ -42,21 +42,17 @@ pub unsafe extern "C" fn sift_maint_inputs(
         mi
     }
 }
-pub unsafe extern "C" fn promote_locked(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
+pub extern "C" fn promote_locked(
+    ops: Option<&sift_abi::HostMaintOps>,
+    index: Option<&sift_abi::HostRel>,
     seal_active: bool,
     propagate: bool,
 ) -> c_int {
-    let mut n = 0;
-    // SAFETY: `ops` and `index` are valid references for this entry call.
-    unsafe {
-        pg_result(index, || {
-            n = sift_rs_mops_promote_locked(&*ops, &*index, seal_active, propagate)?;
-            Ok(())
-        });
-    }
-    n
+    let (Some(ops), Some(index)) = (ops, index) else { return 0 };
+    on_index(index, 0, |n| {
+        *n = sift_rs_mops_promote_locked(ops, index, seal_active, propagate)?;
+        Ok(())
+    })
 }
 #[pg_entry(relation = index)]
 pub fn sift_mops_promote(ops: &HostMaintOps, index: &HostRel, wait: bool, limit: c_int) -> Result<c_int, SiftError> {
@@ -155,13 +151,12 @@ pub unsafe extern "C" fn sift_quarantine_skips(index: *mut sift_abi::HostRel, ki
     true
 }
 pub unsafe extern "C" fn sift_quarantine_run(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     kind: u32,
     fn_cb: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: C passes an open relation.
-    let index = unsafe { &*index };
+    let Some(index) = index else { return false };
     let skip = on_index(index, false, |skip| {
         *skip = sift_rs_quar_orch_should_skip_run(index, kind)?;
         Ok(())

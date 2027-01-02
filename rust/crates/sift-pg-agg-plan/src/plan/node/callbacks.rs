@@ -18,7 +18,7 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg::{ParallelContext, ScanState};
 
 /* ---- Public & CustomExec callbacks ---- */
-pub unsafe fn exec_agg_bind_params(st: NodeOpt<'_>) {
+pub fn exec_agg_bind_params(st: NodeOpt<'_>) {
     rs_void(|| exec_bind_params_run(unsafe { &*st.as_ptr().cast::<SiftAggState>() }));
 }
 

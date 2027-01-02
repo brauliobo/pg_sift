@@ -84,53 +84,49 @@ pub extern "C" fn sift_agg_cold_share(pages: f64) -> f64 {
     let p = snapshot_cost_params();
     sift_rs_agg_cold_share(pages, &p)
 }
-pub unsafe extern "C" fn sift_agg_estimate_cost(
-    in_ptr: *const SiftCostInputs,
+pub extern "C" fn sift_agg_estimate_cost(
+    in_ptr: Option<&SiftCostInputs>,
     selectivity: f64,
     is_preagg: bool,
     is_streaming: bool,
     fixed_cost: f64,
     n_workers: c_int,
-    startup_out: *mut f64,
-    total_out: *mut f64,
+    startup_out: Option<&mut f64>,
+    total_out: Option<&mut f64>,
 ) {
     let p = snapshot_cost_params();
-    unsafe {
-        evaluate_cost(
-            Workers::Fixed(n_workers),
-            in_ptr.as_ref(),
-            &p,
-            selectivity,
-            is_preagg,
-            is_streaming,
-            fixed_cost,
-            (startup_out.as_mut(), total_out.as_mut()),
-        );
-    }
+    evaluate_cost(
+        Workers::Fixed(n_workers),
+        in_ptr,
+        &p,
+        selectivity,
+        is_preagg,
+        is_streaming,
+        fixed_cost,
+        (startup_out, total_out),
+    );
 }
-pub unsafe extern "C" fn sift_agg_choose_workers(
-    in_ptr: *const SiftCostInputs,
+pub extern "C" fn sift_agg_choose_workers(
+    in_ptr: Option<&SiftCostInputs>,
     selectivity: f64,
     is_preagg: bool,
     is_streaming: bool,
     fixed_cost: f64,
     max_workers: c_int,
-    startup_out: *mut f64,
-    total_out: *mut f64,
+    startup_out: Option<&mut f64>,
+    total_out: Option<&mut f64>,
 ) -> c_int {
     let p = snapshot_cost_params();
-    unsafe {
-        evaluate_cost(
-            Workers::ChooseUpTo(max_workers),
-            in_ptr.as_ref(),
-            &p,
-            selectivity,
-            is_preagg,
-            is_streaming,
-            fixed_cost,
-            (startup_out.as_mut(), total_out.as_mut()),
-        )
-    }
+    evaluate_cost(
+        Workers::ChooseUpTo(max_workers),
+        in_ptr,
+        &p,
+        selectivity,
+        is_preagg,
+        is_streaming,
+        fixed_cost,
+        (startup_out, total_out),
+    )
 }
 pub(crate) fn card_ensure_query_cols(
     sv: CardStatsView<'_>,
@@ -211,8 +207,8 @@ pub(super) fn card_sample_kept_buf(
 pub(crate) fn freg_create_rs(cx: McxtRef<'_>) -> Result<&mut SiftRsFilterReg, SiftError> {
     cx.hold(sift_rs_freg_create(query::pivot_filters() as u32))
 }
-pub unsafe extern "C" fn sift_freg_add(r: *mut SiftRsFilterReg, canon: *const c_void, len: u32) -> c_int {
-    unsafe { sift_rs_freg_add(r.as_mut(), crate::guard::opt_slice(canon.cast(), len as usize)) }
+pub extern "C" fn sift_freg_add(r: Option<&mut SiftRsFilterReg>, canon: Option<PgRef<'_, c_void>>, len: u32) -> c_int {
+    sift_rs_freg_add(r, unsafe { crate::guard::opt_slice(canon.as_ptr().cast(), len as usize) })
 }
 pub fn plan_query_ok_rs(root: PlanRootOpt<'_>, output_rel: PlanRelOpt<'_>) -> Result<bool, SiftError> {
     let g = query::guc_flags();

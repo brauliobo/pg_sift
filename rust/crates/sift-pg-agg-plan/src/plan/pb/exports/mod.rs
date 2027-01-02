@@ -31,18 +31,18 @@ pub(crate) fn planner_entry<T: Default>(f: impl FnOnce() -> Result<T, SiftError>
         })
     }
 }
-pub unsafe extern "C" fn sift_card_estimate(
-    sp: *const SiftCardStatsView,
+pub extern "C" fn sift_card_estimate(
+    sp: Option<PgRef<'_, SiftCardStatsView>>,
     qp: Option<&SiftCardQuery>,
-    o: *mut SiftCardEst,
+    o: Option<&mut SiftCardEst>,
 ) {
     planner_entry(|| unsafe {
-        if let (Some(sv), Some(qv)) = (crate::plan::pb::core::CardStatsView::from_raw(sp), qp) {
+        if let (Some(sv), Some(qv)) = (sp, qp) {
             let preds = guard::opt_slice(qv.preds, (qv.npreds as usize).min(sift_cost::card_stats::CARD_MAX_PREDS));
             let payload = guard::opt_slice(qv.payload_cols, qv.npayload.max(0) as usize);
             crate::plan::pb::core::card_ensure_query_cols(sv, preds, payload, qv.lead_col)?;
         }
-        if let (Some(s), Some(q), Some(out)) = (sp.as_ref(), qp, o.as_mut()) {
+        if let (Some(s), Some(q), Some(out)) = (sp.as_ptr().as_ref(), qp, o) {
             crate::plan::cost::model::sift_rs_card_estimate(s, q, out);
         }
         Ok(())
@@ -60,21 +60,23 @@ pub unsafe extern "C" fn sift_agg_plan_base_relids(r: *mut HostPlannerInfo, l: *
     let (r, l) = unsafe { (PgRef::from_raw(r), PgRef::from_raw(l)) };
     planner_entry(|| Ok(crate::plan::pb::core::plan_base_relids_rs(r, l)?.as_ptr())).cast()
 }
-pub unsafe fn sift_agg_plan_shape(r: PlanRootOpt<'_>, i: PlanRelOpt<'_>, o: PlanRelOpt<'_>) -> bool {
+pub fn sift_agg_plan_shape(r: PlanRootOpt<'_>, i: PlanRelOpt<'_>, o: PlanRelOpt<'_>) -> bool {
     planner_entry(|| crate::plan::pb::core::plan_shape_rs(r, i, o))
 }
-pub unsafe extern "C" fn sift_scope_parse(t: *const c_char, e: *mut *const c_char) -> *mut SiftScopeSpecs {
+pub extern "C" fn sift_scope_parse(t: Option<PgRef<'_, c_char>>, e: Option<&mut *const c_char>) -> *mut SiftScopeSpecs {
     planner_entry(|| {
-        if t.is_null() {
+        let Some(t) = t else {
             return Ok(ptr::null_mut());
-        }
+        };
         match crate::plan::pb::core::scope_parse_rs(unsafe { sift_pg_base::pg::context(ptr::null_mut()) }, unsafe {
-            core::ffi::CStr::from_ptr(t)
+            core::ffi::CStr::from_ptr(t.as_ptr())
         })? {
             Ok(specs) => Ok(specs.as_ptr()),
             Err(msg) => {
                 let msg = sift_pg_base::pg::gateway::pstrdup_checked(msg.to_str().unwrap_or("invalid scope option"))?;
-                unsafe { guard::write_opt(e, msg) };
+                if let Some(e) = e {
+                    *e = msg;
+                }
                 Ok(ptr::null_mut())
             }
         }
@@ -133,9 +135,9 @@ pub unsafe extern "C" fn sift_agg_arm_used(lv: c_int, ar: *mut core::ffi::c_char
 pub extern "C" fn sift_agg_arms_save() -> *mut c_void {
     core::ptr::without_provenance_mut(planner_entry(|| Ok(refuse::arms_save_rs())))
 }
-pub unsafe extern "C" fn sift_agg_arms_restore(sv: *mut c_void, ca: *const c_char, pm: u32, sc: f64, nm: f64) {
+pub extern "C" fn sift_agg_arms_restore(sv: *mut c_void, ca: Option<PgRef<'_, c_char>>, pm: u32, sc: f64, nm: f64) {
     // SAFETY: the caller passes a C string or NULL.
-    let cost_arm = unsafe { cstr_opt(ca.cast()) };
+    let cost_arm = unsafe { cstr_opt(ca.as_ptr().cast()) };
     planner_entry(|| refuse::arms_restore_rs(sv.addr(), cost_arm, pm, sc, nm))
 }
 pub fn sift_agg_refuse_init() {
@@ -264,7 +266,7 @@ pub unsafe extern "C" fn sift_agg_group_spill_cost(
         Ok(cost)
     })
 }
-pub unsafe fn sift_agg_arm_priced_spill(
+pub fn sift_agg_arm_priced_spill(
     ar: NodeOpt<'_>,
     rw: f64,
     sc: f64,
@@ -281,7 +283,7 @@ pub unsafe fn sift_agg_arm_refused_rows(ar: NodeOpt<'_>, w: u32, dt: NodeOpt<'_>
     let (arm, detail) = unsafe { (cstr_opt(ar.as_ptr().cast()), cstr_opt(dt.as_ptr().cast())) };
     refuse::arm_refused_rs(arm.unwrap_or(""), w, detail, false, rw)
 }
-pub unsafe fn sift_hybrid_par_can_parallel(
+pub fn sift_hybrid_par_can_parallel(
     r: NodeOpt<'_>,
     l: PlanRelOpt<'_>,
     dj: bool,
@@ -304,19 +306,19 @@ pub unsafe fn sift_hybrid_par_can_parallel(
         super::node_list(cl),
     )
 }
-pub unsafe fn sift_agg_arm_plan_note(ar: NodeOpt<'_>, p: NodeOpt<'_>, sc: f64, jr: f64) -> Result<(), SiftError> {
+pub fn sift_agg_arm_plan_note(ar: NodeOpt<'_>, p: NodeOpt<'_>, sc: f64, jr: f64) -> Result<(), SiftError> {
     // SAFETY: the caller passes the name of the arm or nothing.
     let arm = ar.map(|ar| unsafe { core::ffi::CStr::from_ptr(ar.as_ptr().cast()) });
     crate::plan::pb::rules::arm_plan_note_rs(arm, p, sc, jr)
 }
 pub use rules::tid_qual_rs as sift_agg_tid_qual;
-pub unsafe fn sift_agg_float_factor_sum(a: NodeOpt<'_>) -> Result<bool, SiftError> {
+pub fn sift_agg_float_factor_sum(a: NodeOpt<'_>) -> Result<bool, SiftError> {
     rules::float_factor_sum_rs(a)
 }
 pub use crate::plan::pb::rules::agg_kind_with_const_rs as sift_agg_agg_kind_with_constant;
 pub use crate::plan::pb::rules_cte::const_key_groupings_rs as sift_agg_const_key_groupings;
 pub use crate::plan::pb::rules_cte::const_keys_as_written_rs as sift_agg_const_keys_as_written;
-pub unsafe fn sift_agg_lookup_keys_guess(r: NodeOpt<'_>, l: PlanRelOpt<'_>, a: i16, lk: PlanRelOpt<'_>) -> f64 {
+pub fn sift_agg_lookup_keys_guess(r: NodeOpt<'_>, l: PlanRelOpt<'_>, a: i16, lk: PlanRelOpt<'_>) -> f64 {
     let root = crate::plan::pb::planner_root(r);
     planner_entry(|| crate::plan::pb::cost::lookup_keys_guess_rs(root, l, a, lk))
 }

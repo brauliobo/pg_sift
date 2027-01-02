@@ -66,10 +66,7 @@ fn is_out_of_service(index: &HostRel) -> Result<bool, SiftError> {
     Ok(quar_local_confirmed(key) || quar_table()?.is_some_and(|table| table.is_out_of_service(key, sift_quar_entries)))
 }
 /// Lets a worker write the mark into the index when the transaction has ended.
-///
-/// # Safety
-/// PostgreSQL can raise an error.
-pub(crate) unsafe fn ask_persist(index: &HostRel) {
+pub(crate) fn ask_persist(index: &HostRel) {
     let (info, session) = (rel_info(index), session());
     if !can_ask_persist(session.in_recovery, session.under_postmaster, session.is_parallel, info.is_temp) {
         return;
@@ -124,8 +121,7 @@ fn planned(index: &HostRel) {
         if let Some(table) = quar_table()?.filter(|table| !table.counters.is_empty())
             && table.read().needs_mark(rel_info(index).key, i64::MAX, sift_quar_entries())
         {
-            // SAFETY: a server error inside leaves no state of this frame half done.
-            unsafe { ask_persist(index) };
+            ask_persist(index);
         }
         Ok(())
     });
@@ -223,8 +219,7 @@ pub fn sift_rs_quar_orch_skip(index: &HostRel, kind: u32, do_warn: bool) -> Resu
         let (_, code) = entry_pg_quarantine_info(index, &mut reason)?;
         quar_describe_local(key, code, reason);
         if !persisted && !shared_entry(key)?.is_some_and(|entry| entry.persisted) {
-            // SAFETY: a server error inside leaves no state of this frame half done.
-            unsafe { ask_persist(index) };
+            ask_persist(index);
         }
     }
     sift_rs_quar_unpublished_set(true);

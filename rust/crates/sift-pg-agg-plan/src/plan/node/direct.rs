@@ -201,7 +201,7 @@ pub(crate) fn rec_merge_state(dst: Ptr, src: Ptr) -> Result<Ptr, SiftError> {
 }
 
 #[inline]
-unsafe fn radix_call<R>(
+fn radix_call<R>(
     shape: Ptr,
     slot: impl FnOnce(&CSiftRadixShape) -> *const core::ffi::c_void,
     default: R,
@@ -219,12 +219,12 @@ unsafe fn radix_call<R>(
 
 #[inline]
 pub(crate) fn radix_part_begin(shape: Ptr) -> Result<(), SiftError> {
-    unsafe { radix_call(shape, |sh| sh.part_begin.cast(), ()) }
+    radix_call(shape, |sh| sh.part_begin.cast(), ())
 }
 
 #[inline]
 pub(crate) fn radix_held(shape: Ptr) -> Result<u64, SiftError> {
-    unsafe { radix_call(shape, |sh| sh.held.cast(), 0) }
+    radix_call(shape, |sh| sh.held.cast(), 0)
 }
 
 #[inline]

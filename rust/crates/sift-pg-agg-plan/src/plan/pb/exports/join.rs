@@ -110,50 +110,44 @@ pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -
 pub extern "C" fn sift_agg_json_float_int_raise(ty: u32, f: f64) {
     planner_entry(|| crate::plan::host::exec::bridge::check_numeric_cast(ty.into(), f))
 }
-pub unsafe extern "C" fn sift_agg_range_join_periods(
-    r: *mut sift_abi::HostPlannerInfo,
-    l: *mut sift_abi::HostRelOptInfo,
+pub extern "C" fn sift_agg_range_join_periods(
+    r: PlanRootOpt<'_>,
+    l: PlanRelOpt<'_>,
     s: Option<&CSiftAggSpec>,
-    ao: *mut i16,
+    ao: Option<&mut i16>,
     cb: crate::plan::pb::range_win::PeriodCost,
-    cx: *mut sift_abi::HostMemCtx,
-    wd: *mut f64,
-    cs: *mut f64,
+    cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
+    wd: Option<&mut f64>,
+    cs: Option<&mut f64>,
 ) -> bool {
     planner_entry(|| {
-        // SAFETY: the C caller passes the planner state, one of its relations, a spec or NULL and a callback.
-        let (root, rel, spec, cx) = unsafe { (PgRef::from_raw(r), PgRef::from_raw(l), s, PgRef::from_raw(cx.cast())) };
-        let Some(spec) = spec else {
+        let Some(spec) = s else {
             return Ok(false);
         };
-        let Some(periods) = crate::plan::pb::range_win::range_join_periods_rs(root, rel, spec, cb, cx)? else {
+        let Some(periods) = crate::plan::pb::range_win::range_join_periods_rs(r, l, spec, cb, opt_abi(cx))? else {
             return Ok(false);
         };
-        // SAFETY: each out-parameter is NULL or points to a value of its type.
-        unsafe {
-            if !ao.is_null() {
-                core::ptr::write_unaligned(ao, periods.att);
-            }
-            if !wd.is_null() {
-                core::ptr::write_unaligned(wd, periods.window_days);
-            }
-            if !cs.is_null() {
-                core::ptr::write_unaligned(cs, periods.cost);
-            }
+        if let Some(ao) = ao {
+            *ao = periods.att;
+        }
+        if let Some(wd) = wd {
+            *wd = periods.window_days;
+        }
+        if let Some(cs) = cs {
+            *cs = periods.cost;
         }
         Ok(true)
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scope_spec_unpack(pk: *mut PgList) -> *mut sift_abi::handles::ScopeSpec {
+pub extern "C" fn sift_agg_scope_spec_unpack(pk: PgListRef<'_, sys::Node>) -> *mut sift_abi::handles::ScopeSpec {
     planner_entry(|| {
-        let packed = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(pk.cast()) };
-        let spec = crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?;
+        let spec = crate::plan::pb::range_win::scope_spec_unpack_rs(pk)?;
         sift_pg_base::pg::mem::alloc_slice_current(&[spec])
     })
     .cast()
 }
-pub unsafe extern "C" fn sift_datebin_raise(s: u32) {
+pub extern "C" fn sift_datebin_raise(s: u32) {
     planner_entry(|| crate::plan::pb::range_win::export_datebin_raise(s))
 }
 pub extern "C" fn sift_agg_marker_pack(
@@ -186,22 +180,22 @@ pub extern "C" fn sift_agg_marker_begin(
         )
     });
 }
-pub unsafe fn sift_agg_utc_zone(e: NodeOpt<'_>) -> bool {
+pub fn sift_agg_utc_zone(e: NodeOpt<'_>) -> bool {
     planner_entry(|| qual_fuse::utc_zone_rs(crate::plan::pb::typed(e)))
 }
-pub unsafe fn sift_agg_win_rolling_frame(wc: Option<PgRef<'_, sys::WindowClause>>, o: NodeOpt<'_>) -> bool {
+pub fn sift_agg_win_rolling_frame(wc: Option<PgRef<'_, sys::WindowClause>>, o: NodeOpt<'_>) -> bool {
     planner_entry(|| crate::plan::pb::range_win::win_rolling_frame_rs(wc, o))
 }
-pub unsafe fn sift_agg_window_alloc(sp: NodeOpt<'_>, np: c_int, no: c_int, nf: c_int) {
+pub fn sift_agg_window_alloc(sp: NodeOpt<'_>, np: c_int, no: c_int, nf: c_int) {
     planner_entry(|| crate::plan::host::exec::bridge::allocate_window(sp, i64::from(np), i64::from(no), i64::from(nf)));
 }
-pub unsafe fn sift_agg_window_datum(s: NodeOpt<'_>, f: c_int, v: NodeOpt<'_>) -> u64 {
+pub fn sift_agg_window_datum(s: NodeOpt<'_>, f: c_int, v: NodeOpt<'_>) -> u64 {
     planner_entry(|| crate::plan::pb::range_win::win_datum_rs(s, f, v))
 }
-pub unsafe fn sift_agg_window_step(r: NodeOpt<'_>) -> bool {
+pub fn sift_agg_window_step(r: NodeOpt<'_>) -> bool {
     planner_entry(|| crate::plan::host::exec::bridge::window_step(r)) != 0
 }
-pub unsafe fn sift_numavg_datum(a: NodeOpt<'_>) -> u64 {
+pub fn sift_numavg_datum(a: NodeOpt<'_>) -> u64 {
     planner_entry(|| crate::plan::pb::range_win::export_numavg_datum(a))
 }
 pub unsafe fn sift_agg_scope_union_key_col(u: NodeOpt<'_>, lg: NodeOpt<'_>) -> Result<i16, SiftError> {

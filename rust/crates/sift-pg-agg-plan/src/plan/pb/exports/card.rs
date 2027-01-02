@@ -14,7 +14,7 @@ use sift_pg_agg_abi::{
 };
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
-pub unsafe fn sift_agg_join_key_share(
+pub fn sift_agg_join_key_share(
     r: NodeOpt<'_>,
     f: PlanRelOpt<'_>,
     ld: i16,
@@ -48,24 +48,22 @@ pub extern "C" fn sift_agg_table_prune(r: PlanRootOpt<'_>, ri: u32, cl: PgListRe
 pub extern "C" fn sift_agg_in_lists_cost(ix: PlanIndexOpt<'_>, cl: PgListRef<'_, sys::Node>) -> f64 {
     planner_entry(|| crate::plan::pb::price_bytes::export_in_lists_cost(ix, cl))
 }
-pub unsafe extern "C" fn sift_agg_scan_price(
+pub extern "C" fn sift_agg_scan_price(
     r: PlanRootOpt<'_>,
     l: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
     k: i16,
     vq: PgListRef<'_, sys::Node>,
-    op: *mut f64,
-    tt: *mut f64,
+    op: Option<&mut f64>,
+    tt: Option<&mut f64>,
 ) {
     planner_entry(|| {
         let (open, total) = crate::plan::pb::price_bytes::scan_price_rs(r, l, ix, k, vq.node())?;
-        unsafe {
-            if !op.is_null() {
-                op.write_unaligned(open);
-            }
-            if !tt.is_null() {
-                tt.write_unaligned(total);
-            }
+        if let Some(op) = op {
+            *op = open;
+        }
+        if let Some(tt) = tt {
+            *tt = total;
         }
         Ok(())
     })
@@ -153,7 +151,7 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
         .map(|n| n.as_ptr())
     })
 }
-pub unsafe fn sift_agg_series_quals(sh: NodeOpt<'_>) -> Result<bool, SiftError> {
+pub fn sift_agg_series_quals(sh: NodeOpt<'_>) -> Result<bool, SiftError> {
     jstar_fuse::join_inputs::element_column(sh)
 }
 pub fn sift_agg_semi_paths(
@@ -169,7 +167,7 @@ pub fn sift_agg_semi_paths(
         crate::plan::pb::join_star::semi_paths_rs(root, &mut paths, outer, inner, kind as u64, opt_abi(extra))
     })
 }
-pub unsafe fn sift_agg_card_group_estimate(
+pub fn sift_agg_card_group_estimate(
     r: NodeOpt<'_>,
     l: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
@@ -178,14 +176,14 @@ pub unsafe fn sift_agg_card_group_estimate(
 ) -> Result<f64, SiftError> {
     crate::plan::pb::cost::card_group_estimate_rs(planner_root(r), l, ix, node_list(g), rw)
 }
-pub unsafe fn sift_agg_key_skew(r: NodeOpt<'_>, l: PlanRelOpt<'_>, at: i16) -> f64 {
+pub fn sift_agg_key_skew(r: NodeOpt<'_>, l: PlanRelOpt<'_>, at: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::key_skew_or_excess(planner_root(r), l, at, None))
 }
 pub use crate::plan::pb::price::reported_groups_rs as sift_agg_reported_groups;
 pub fn sift_agg_lead_heap_att(ix: PlanIndexOpt<'_>) -> Result<i16, SiftError> {
     crate::plan::pb::price::lead_heap_att_rs(ix)
 }
-pub unsafe fn sift_agg_index_prune(
+pub fn sift_agg_index_prune(
     r: NodeOpt<'_>,
     l: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
@@ -206,12 +204,12 @@ pub unsafe fn sift_agg_scope_index_advice(p: NodeOpt<'_>, d: NodeOpt<'_>, f: i16
     crate::plan::pb::gsets::scope_index_advice_rs(p, typed(d), f, m)
 }
 pub use crate::plan::pb::backend::cte_gsets::gsets::score_column as sift_agg_score_col;
-pub unsafe fn sift_agg_reads_other_score(r: NodeOpt<'_>, ri: u32) -> Result<bool, SiftError> {
+pub fn sift_agg_reads_other_score(r: NodeOpt<'_>, ri: u32) -> Result<bool, SiftError> {
     crate::plan::pb::gsets::reads_other_score_rs(typed(r), ri)
 }
 pub use crate::plan::pb::gsets::source_group_path_rs as sift_agg_source_group_path;
 pub use crate::plan::pb::gsets::{compile_text_rs as sift_agg_compile_text, text_qual_rs as sift_agg_text_qual};
-pub unsafe fn sift_agg_series_rte(
+pub fn sift_agg_series_rte(
     r: NodeOpt<'_>,
     f: PlanRelOpt<'_>,
     l: PlanRelOpt<'_>,

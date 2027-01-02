@@ -13,8 +13,10 @@ use crate::plan::quarantine::orch::{
 use crate::plan::quarantine::pg_entry::{
     CFlagForget, CFlagMemo, ERRCODE_FEATURE_NOT_SUPP, ERRCODE_SERIALIZATION_FAIL, LocalExecuteInvalidationMessage,
     QUAR_XACT_HOOKED, RelationClose, RelationIdGetRelation, SIFT_META_QUARANTINED, current_timestamp,
-    entry_pg_meta_format, entry_pg_quarantine_mark, entry_pg_quarantine_worker, flags_lru_ptr, in_recovery,
-    my_database_id, pg_try, quar_host_on_corruption, rel_fields, sift_quar_is_sift_index, unpack_sql_state,
+    entry_pg_meta_format, entry_pg_quarantine_mark, flags_lru_ptr, in_recovery, my_database_id, pg_try,
+    quar_host_on_corruption, rel_fields, sift_quar_is_sift_index, unpack_sql_state, worker_bgw_abort,
+    worker_bgw_connect, worker_bgw_finish, worker_bgw_open, worker_close_listed, worker_copy_errdata,
+    worker_enqueue_ask, worker_hook_xact, worker_index_ident, worker_open_listed, worker_register_flag_forget,
 };
 use crate::plan::quarantine::sql::quar_collect_and_reap;
 use core::ffi::{CStr, c_char, c_int};
@@ -61,7 +63,7 @@ pub fn quar_host_meta_flagged_try(index: &HostRel, live_now: bool) -> Result<boo
             forget.cb.arg = f.cast();
             forget.cb.next = ptr::null_mut();
             forget.index = relid;
-            entry_pg_quarantine_worker(3, 0, cx.cast(), f.cast(), 0)?;
+            worker_register_flag_forget(sift_pg_base::pg::borrow::PgRef::from_raw(cx), forget)?;
         }
     }
     Ok(flagged)
@@ -95,10 +97,7 @@ pub fn quarantine_xact_rs() {
         for ask in sift_rs_quar_drain_asks() {
             if sift_rs_quar_ask_due_locked(&ask.file)? {
                 let subject = sift_pg_base::cstr::cstring_lossy(ask.subject);
-                // SAFETY: the subject lives until the worker has its copy.
-                unsafe {
-                    entry_pg_quarantine_worker(1, ask.index_oid, subject.as_ptr().cast_mut().cast(), ptr::null_mut(), 0)
-                }?;
+                worker_enqueue_ask(ask.index_oid, &subject)?;
             }
         }
         Ok(())
@@ -107,18 +106,14 @@ pub fn quarantine_xact_rs() {
 pub fn quar_host_hook_xact() {
     sift_xact_touch();
     if !QUAR_XACT_HOOKED.get() {
-        // SAFETY: op 0 registers the static C transaction callback with PG.
-        let _ = pg_try(|| unsafe { entry_pg_quarantine_worker(0, 0, ptr::null_mut(), ptr::null_mut(), 0) });
+        let _ = pg_try(worker_hook_xact);
         QUAR_XACT_HOOKED.set(true);
     }
 }
-fn index_ident_str(index: &HostRel) -> String {
-    // SAFETY: `index` is an open relation; op 2 returns a NUL-terminated palloc'd identifier or null.
-    unsafe {
-        let p1 = entry_pg_quarantine_worker(2, 0, index.as_ptr().cast(), ptr::null_mut(), 0)
-            .map_or(ptr::null_mut(), |r| r.p1);
-        if p1.is_null() { String::new() } else { CStr::from_ptr(p1.cast()).to_string_lossy().into_owned() }
-    }
+fn index_ident_str(index: &HostRel) -> Result<String, SiftError> {
+    let p1 = worker_index_ident(index)?;
+    // SAFETY: `p1` is null or a NUL-terminated palloc'd identifier.
+    Ok(if p1.is_null() { String::new() } else { unsafe { CStr::from_ptr(p1).to_string_lossy().into_owned() } })
 }
 fn quar_ereport_idx(level: i32, msg_s: String, hint_s: String) -> Result<(), SiftError> {
     let msg = CString::new(msg_s).unwrap_or_default();
@@ -128,7 +123,7 @@ fn quar_ereport_idx(level: i32, msg_s: String, hint_s: String) -> Result<(), Sif
 }
 pub fn quar_host_warn_skip_try(rel: &HostRel, kind: u32, is_error: bool) -> Result<(), SiftError> {
     let nm = rel.name();
-    let ident = index_ident_str(rel);
+    let ident = index_ident_str(rel)?;
     if is_error {
         quar_ereport_idx(
             PG_ERROR,
@@ -196,12 +191,10 @@ pub fn meta_quarantined_rs(indexoid: u32) -> bool {
     struct ListedRel(NonNull<HostRel>);
     impl Drop for ListedRel {
         fn drop(&mut self) {
-            // SAFETY: closes the `AccessShareLock` relation opened by op 5.
-            let _ = pg_try(|| unsafe { entry_pg_quarantine_worker(6, 0, self.0.as_ptr().cast(), ptr::null_mut(), 0) });
+            let _ = pg_try(|| worker_close_listed(unsafe { self.0.as_ref() }));
         }
     }
-    // SAFETY: op 5 opens a listed relation with `AccessShareLock` or returns null.
-    let raw = pg_try(|| unsafe { entry_pg_quarantine_worker(5, indexoid, ptr::null_mut(), ptr::null_mut(), 0) }).p1;
+    let raw = pg_try(|| worker_open_listed(indexoid));
     let Some(rel) = NonNull::new(raw.cast()).map(ListedRel) else {
         return false;
     };
@@ -227,16 +220,15 @@ pub unsafe fn test_quarantine_active_rs(fcinfo: *mut HostCallInfo) -> u64 {
     // SAFETY: `fcinfo` is a valid PG FunctionCallInfo for a 2-column tuple result.
     unsafe { crate::plan::quarantine::pg_entry::sift_result_row(fcinfo, vals.as_mut_ptr(), nulls.as_mut_ptr()) }
 }
-pub unsafe fn quarantine_main_rs(main_arg: u64) {
+pub fn quarantine_main_rs(main_arg: u64) {
     // SAFETY: background worker entry point connecting to PG and flagging one quarantined index.
     unsafe {
         let mut errctx = [0u64; 8];
-        let indexoid =
-            pg_try(|| entry_pg_quarantine_worker(7, 0, errctx.as_mut_ptr().cast(), ptr::null_mut(), main_arg)).u32_val;
+        let indexoid = pg_try(|| worker_bgw_connect(&mut errctx, main_arg));
         sift_rs_quar_persisting_set(true);
-        let index = pg_try(|| entry_pg_quarantine_worker(8, indexoid, ptr::null_mut(), ptr::null_mut(), 0)).p0;
+        let index = pg_try(|| worker_bgw_open(indexoid));
         let mut unflaggable = false;
-        if let Some(rel) = index.cast::<HostRel>().as_ref() {
+        if let Some(rel) = index.as_ref() {
             if sift_quar_is_sift_index(rel) && (known_out(rel) || pg_try(|| sift_quar_is_spilled(rel))) {
                 let rf = rel_fields(rel);
                 let file = QuarKey { db: rf.db, spc: rf.spc, rel: rf.rel };
@@ -246,13 +238,13 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                 name_buf[..name_len].copy_from_slice(&name_bytes[..name_len]);
                 if let Err(e) = flag_index_core(rel) {
                     if !sift_rs_quar_consume_damage(e.sqlstate().0) {
-                        pg_result(index.cast(), || Err(e));
+                        pg_result(index, || Err(e));
                         return;
                     }
                     let mut eb = sift_abi::SiftErrBuf::default();
                     e.write_text_to_buf(&mut eb);
                     drop(e);
-                    let _ = pg_try(|| entry_pg_quarantine_worker(10, 0, ptr::null_mut(), ptr::null_mut(), 0));
+                    let _ = pg_try(worker_bgw_abort);
                     pg_try(|| sift_rs_quar_mark_unflaggable_locked(&file));
                     let log_unflaggable = || {
                         let name = String::from_utf8_lossy(&name_buf[..name_len]);
@@ -275,15 +267,15 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                 }
             }
             if !unflaggable {
-                let _ = pg_try(|| entry_pg_quarantine_worker(9, 0, index, ptr::null_mut(), 0));
+                let _ = pg_try(|| worker_bgw_finish(Some(rel)));
             }
         } else {
-            let _ = pg_try(|| entry_pg_quarantine_worker(9, 0, ptr::null_mut(), ptr::null_mut(), 0));
+            let _ = pg_try(|| worker_bgw_finish(None));
         }
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
+pub extern "C" fn sift_damage_report(index: Option<&HostRel>) -> c_int {
     struct CloseRel(NonNull<HostRel>);
     impl Drop for CloseRel {
         fn drop(&mut self) {
@@ -300,7 +292,7 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
             return 0;
         }
         let _owned;
-        let rel = if let Some(r) = index.as_ref() {
+        let rel = if let Some(r) = index {
             r
         } else {
             if !scoped || !sift_pg_sys::pg::IsTransactionState() {
@@ -322,16 +314,7 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
                 detections: 1,
                 ..Default::default()
             };
-            rec.sqlerrcode = pg_try(|| {
-                entry_pg_quarantine_worker(
-                    4,
-                    0,
-                    rec.reason.as_mut_ptr().cast(),
-                    ptr::null_mut(),
-                    rec.reason.len() as u64,
-                )
-            })
-            .i32_val;
+            rec.sqlerrcode = pg_try(|| worker_copy_errdata(&mut rec.reason));
             if rec.sqlerrcode != ERRCODE_FEATURE_NOT_SUPP && rec.sqlerrcode != ERRCODE_OBJECT_NOT_IN_PREREQ {
                 sift_rs_quar_note_damage(rec.sqlerrcode);
                 if !sift_rs_quar_persisting_get() {
@@ -373,7 +356,7 @@ pub fn sift_quarantine_require(index: &HostRel, what: &CStr) {
         pg_global::result(|| {
             let nm = index.name();
             let wh = what.to_string_lossy();
-            let ident = index_ident_str(index);
+            let ident = index_ident_str(index)?;
             quar_ereport_idx(
                 PG_ERROR,
                 format!("sift index \"{nm}\" is quarantined; {wh} has no result without it"),
@@ -398,7 +381,7 @@ pub unsafe extern "C" fn sift_quarantine_net(index: *mut HostRel, meta_flags: u3
         LocalExecuteInvalidationMessage((&raw mut msg).cast());
         pg_global::result(|| {
             let nm = rel.name();
-            let ident = index_ident_str(rel);
+            let ident = index_ident_str(rel)?;
             let msg_s =
                 CString::new(format!("sift index \"{nm}\" is out of service; the statement must be planned again"))
                     .unwrap_or_default();

@@ -39,9 +39,11 @@ pub fn cut_of_rs(a: NodeOpt<'_>) -> CSiftCut {
     let (kind, n) = cut_decode(ai.location as i32);
     CSiftCut { kind, n }
 }
-pub extern "C" fn sift_agg_cut_mark(a: *mut Aggref, cut: CSiftCut) {
-    // SAFETY: the caller gives its own aggregate node.
-    unsafe { (*a).location = cut_encode(cut.kind, cut.n) };
+pub extern "C" fn sift_agg_cut_mark(a: Option<PgRef<'_, Aggref>>, cut: CSiftCut) {
+    if let Some(a) = a {
+        // SAFETY: the caller gives its own aggregate node.
+        unsafe { (*a.as_ptr()).location = cut_encode(cut.kind, cut.n) };
+    }
 }
 fn cuttable(a: PgRef<'_, Aggref>) -> bool {
     u64::from(a.aggfnoid()) == F_ARRAY_AGG_ANYNONARRAY

@@ -50,11 +50,9 @@ pub extern "C" fn sift_agg_price_cost(
     total: Option<&mut f64>,
 ) {
     let (Some(pr), Some(startup), Some(total)) = (price, startup, total) else { return };
-    unsafe {
-        let mut inp = pr.inp;
-        inp.n_groups = groups.max(1.0);
-        sift_agg_choose_workers(&raw const inp, pr.selectivity, false, false, pr.open, 0, startup, total);
-    }
+    let mut inp = pr.inp;
+    inp.n_groups = groups.max(1.0);
+    sift_agg_choose_workers(Some(&inp), pr.selectivity, false, false, pr.open, 0, Some(startup), Some(total));
 }
 fn index_leaf(ix: PlanIndexOpt<'_>, col: i32) -> Result<i32, SiftError> {
     if col > 0 && col < SIFT_AGG_ELEM_VATT { card_leaf_rs(ix, col - 1) } else { Ok(-1) }
@@ -592,18 +590,16 @@ pub(crate) fn scan_price_rs(
         let open =
             parts_open_cost_exact(SIFT_OPEN_OPS * cpu_op, stats_parts(b.view) - 1.0, b.table_rows, gran_rows, cpu_op);
         let (mut startup, mut total) = (0.0, 0.0);
-        unsafe {
-            sift_agg_choose_workers(
-                &raw const inp,
-                (b.surv / (inp.g_eff * gran_rows)).min(1.0),
-                false,
-                false,
-                open,
-                0,
-                &raw mut startup,
-                &raw mut total,
-            );
-        }
+        sift_agg_choose_workers(
+            Some(&inp),
+            (b.surv / (inp.g_eff * gran_rows)).min(1.0),
+            false,
+            false,
+            open,
+            0,
+            Some(&mut startup),
+            Some(&mut total),
+        );
         Ok((open, total))
     })
 }

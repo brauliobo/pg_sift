@@ -217,20 +217,45 @@ pub(crate) fn entry_pg_quarantine_mark(index: &HostRel, code: i32, reason: &CStr
     // SAFETY: `index` is an open relation; the server only reads `reason`.
     unsafe { host_result!(sift_entry_pg_quarantine_mark(index.as_ptr(), code, reason.as_ptr())) }
 }
-/// # Safety
-/// The arguments fit the operation `op` of the C entry.
-pub(crate) unsafe fn entry_pg_quarantine_worker(
-    op: i32,
-    u32_val: u32,
-    p0: *mut sift_abi::PgNode,
-    p1: *mut sift_abi::PgNode,
-    u64_val: u64,
-) -> Result<QuarantineWorkerRes, SiftError> {
+enum QuarantineWorkerOp<'a> {
+    HookXact,
+    EnqueueAsk(u32, &'a CStr),
+    IndexIdent(&'a HostRel),
+    RegisterFlagForget(Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::HostMemCtx>>, &'a mut CFlagForget),
+    CopyErrdata(&'a mut [u8]),
+    OpenListed(u32),
+    CloseListed(&'a HostRel),
+    BgwConnect(&'a mut [u64; 8], u64),
+    BgwOpen(u32),
+    BgwFinish(Option<&'a HostRel>),
+    BgwAbort,
+}
+/// Dispatches one typed quarantine worker C-entry op.
+fn call_quarantine_worker(op: QuarantineWorkerOp<'_>) -> Result<QuarantineWorkerRes, SiftError> {
+    let (code, u32_val, p0, p1, u64_val) = match op {
+        QuarantineWorkerOp::HookXact => (0, 0, ptr::null_mut(), ptr::null_mut(), 0),
+        QuarantineWorkerOp::EnqueueAsk(oid, subj) => (1, oid, subj.as_ptr().cast_mut().cast(), ptr::null_mut(), 0),
+        QuarantineWorkerOp::IndexIdent(index) => (2, 0, index.as_ptr().cast(), ptr::null_mut(), 0),
+        QuarantineWorkerOp::RegisterFlagForget(cx, forget) => {
+            (3, 0, sift_pg_base::pg::borrow::PgRefOpt::as_ptr(cx).cast(), ptr::from_mut(forget).cast(), 0)
+        }
+        QuarantineWorkerOp::CopyErrdata(reason) => {
+            (4, 0, reason.as_mut_ptr().cast(), ptr::null_mut(), reason.len() as u64)
+        }
+        QuarantineWorkerOp::OpenListed(oid) => (5, oid, ptr::null_mut(), ptr::null_mut(), 0),
+        QuarantineWorkerOp::CloseListed(rel) => (6, 0, rel.as_ptr().cast(), ptr::null_mut(), 0),
+        QuarantineWorkerOp::BgwConnect(errctx, arg) => (7, 0, errctx.as_mut_ptr().cast(), ptr::null_mut(), arg),
+        QuarantineWorkerOp::BgwOpen(oid) => (8, oid, ptr::null_mut(), ptr::null_mut(), 0),
+        QuarantineWorkerOp::BgwFinish(rel) => {
+            (9, 0, rel.map_or(ptr::null_mut(), |r| r.as_ptr().cast()), ptr::null_mut(), 0)
+        }
+        QuarantineWorkerOp::BgwAbort => (10, 0, ptr::null_mut(), ptr::null_mut(), 0),
+    };
     let mut res = QuarantineWorkerRes { u32_val, p0, p1, b0: false, i32_val: 0 };
-    // SAFETY: as the caller's contract.
+    // SAFETY: each `QuarantineWorkerOp` variant constructs valid pointers/lengths for its op code.
     unsafe {
         host_result!(sift_entry_pg_quarantine_worker(
-            op,
+            code,
             &mut res.u32_val,
             &mut res.p0,
             &mut res.p1,
@@ -240,6 +265,42 @@ pub(crate) unsafe fn entry_pg_quarantine_worker(
         ))
     }?;
     Ok(res)
+}
+pub(crate) fn worker_hook_xact() -> Result<(), SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::HookXact).map(|_| ())
+}
+pub(crate) fn worker_enqueue_ask(index_oid: u32, subject: &CStr) -> Result<(), SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::EnqueueAsk(index_oid, subject)).map(|_| ())
+}
+pub(crate) fn worker_index_ident(index: &HostRel) -> Result<*mut c_char, SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::IndexIdent(index)).map(|r| r.p1.cast())
+}
+pub(crate) fn worker_register_flag_forget(
+    cx: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>>,
+    forget: &mut CFlagForget,
+) -> Result<(), SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::RegisterFlagForget(cx, forget)).map(|_| ())
+}
+pub(crate) fn worker_copy_errdata(reason: &mut [u8]) -> Result<i32, SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::CopyErrdata(reason)).map(|r| r.i32_val)
+}
+pub(crate) fn worker_open_listed(indexoid: u32) -> Result<*mut HostRel, SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::OpenListed(indexoid)).map(|r| r.p1.cast())
+}
+pub(crate) fn worker_close_listed(rel: &HostRel) -> Result<(), SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::CloseListed(rel)).map(|_| ())
+}
+pub(crate) fn worker_bgw_connect(errctx: &mut [u64; 8], main_arg: u64) -> Result<u32, SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::BgwConnect(errctx, main_arg)).map(|r| r.u32_val)
+}
+pub(crate) fn worker_bgw_open(indexoid: u32) -> Result<*mut HostRel, SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::BgwOpen(indexoid)).map(|r| r.p0.cast())
+}
+pub(crate) fn worker_bgw_finish(rel: Option<&HostRel>) -> Result<(), SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::BgwFinish(rel)).map(|_| ())
+}
+pub(crate) fn worker_bgw_abort() -> Result<(), SiftError> {
+    call_quarantine_worker(QuarantineWorkerOp::BgwAbort).map(|_| ())
 }
 /* ---- Quarantine host helpers & public APIs (replaces core_quarantine_pg.c) ---- */
 /// The shared table of damaged indexes, or `None` when the server has no room for it.

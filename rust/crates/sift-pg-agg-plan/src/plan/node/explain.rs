@@ -450,32 +450,30 @@ pub extern "C" fn sift_agg_explain_sets(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_rows_counted(
-    spec_ptr: *const CSiftAggSpec,
-    es: *mut sift_abi::PgExplainState,
+pub extern "C" fn sift_agg_explain_rows_counted(
+    spec_ptr: Option<&CSiftAggSpec>,
+    es: Option<&sift_abi::PgExplainState>,
 ) {
-    unsafe {
-        rs_void(|| {
-            let spec = &*spec_ptr;
-            let oid0 = spec.source_relid(0);
-            let tbl0 = spec.source_is_table(0);
-            let mut names = Vec::new();
-            for agg in &*spec.calls {
-                if agg.kind == SAGG_COUNT_ROWS {
-                    if let Some(name) = explain_col_name(oid0, tbl0, &agg.arg, false)? {
-                        names.push(name);
-                    }
+    let (Some(spec), Some(es)) = (spec_ptr, es) else { return };
+    rs_void(|| {
+        let oid0 = spec.source_relid(0);
+        let tbl0 = spec.source_is_table(0);
+        let mut names = Vec::new();
+        for agg in &*spec.calls {
+            if agg.kind == SAGG_COUNT_ROWS {
+                if let Some(name) = explain_col_name(oid0, tbl0, &agg.arg, false)? {
+                    names.push(name);
                 }
             }
-            if !names.is_empty() {
-                let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                if let Some(txt) = format_rows_counted(&refs) {
-                    Explain(&*es).text("Distinct Row Key", &txt)?;
-                }
+        }
+        if !names.is_empty() {
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            if let Some(txt) = format_rows_counted(&refs) {
+                Explain(es).text("Distinct Row Key", &txt)?;
             }
-            Ok(())
-        });
-    }
+        }
+        Ok(())
+    });
 }
 pub extern "C" fn sift_agg_explain_stream_keys(
     ints: Option<PgRef<'_, c_void>>,

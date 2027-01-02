@@ -55,9 +55,8 @@ impl Drop for ProgressGuard {
         sift_maint_host_progress_end(self.0);
     }
 }
-pub unsafe extern "C" fn sift_mops_register(ops: *const HostMaintOps) {
-    // SAFETY: C AM init registers static `SiftMaintOps` tables that live for the process lifetime.
-    let Some(ops) = (unsafe { ops.as_ref() }) else {
+pub extern "C" fn sift_mops_register(ops: Option<&'static HostMaintOps>) {
+    let Some(ops) = ops else {
         return;
     };
     MOPS_REG.with(|r| {
