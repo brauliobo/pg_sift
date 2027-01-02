@@ -2,7 +2,7 @@ class PgSift < Formula
   desc "Columnar analytics, column tables, and BM25 full-text search for PostgreSQL"
   homepage "https://github.com/brauliobo/pg_sift"
   url "https://github.com/brauliobo/pg_sift/archive/refs/tags/v5.1.0.tar.gz"
-  sha256 "a11dea7fe63fb20d3c31819699551fe3f9d8c8dc397031e4c3208919de8cf132"
+  sha256 "854011a388b9456feeb189191eeae9b11c7e61c466515853baf2359a854cbeb9"
   license "PostgreSQL"
   head "https://github.com/brauliobo/pg_sift.git", branch: "main"
 
