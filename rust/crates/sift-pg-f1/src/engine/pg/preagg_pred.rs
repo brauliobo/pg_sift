@@ -6,7 +6,7 @@ use crate::abi::pg_req::{
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::ws::SiftF1ScanC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::engine::pg::cal_key::{CalendarTest, SiftSrcFoldArgsC, leaf_int, leaf_plain};
+use crate::engine::pg::cal_key::{CalendarTest, FoldArgs, leaf_int, leaf_plain};
 use crate::engine::pred::Pred;
 use crate::engine::{
     F1P_AND, F1P_ANY, F1P_CAL, F1P_NOTNULL, F1P_NULL, F1P_OR, JSON_LEAF_ATTR_BASE, SAGG_COUNT_STAR, SCV_CODE, SF1O_EQ,
@@ -246,14 +246,15 @@ pub(crate) fn sift_f1_sum_acc(is_float: bool, n: i64, isum: i128, fsum: f64, o: 
         o.v1 = (isum >> 64) as i64;
     }
 }
-pub(super) unsafe fn count_only_reader(a: &SiftSrcFoldArgsC, scan: Option<&SiftF1ScanC>) -> Option<F1Reader> {
+pub(super) fn count_only_reader(a: FoldArgs<'_>, scan: Option<&SiftF1ScanC>) -> Option<F1Reader> {
+    let raw = a.raw();
+    let spec = a.spec();
     unsafe {
-        let spec = a.spec.as_ref();
-        if a.is_table
-            || a.emit.is_some()
-            || a.star.is_some()
-            || a.gate.is_some()
-            || a.stats.is_none()
+        if a.is_table()
+            || raw.emit.is_some()
+            || raw.star.is_some()
+            || raw.gate.is_some()
+            || raw.stats.is_none()
             || !sift_agg_spec_cubeable(spec)
             || spec.keys.count() != 0
             || spec.constant_groups
@@ -271,15 +272,13 @@ pub(super) unsafe fn count_only_reader(a: &SiftSrcFoldArgsC, scan: Option<&SiftF
                 return None;
             }
         }
-        Some(reader_for(a.is_table))
+        Some(reader_for(a.is_table()))
     }
 }
-pub(super) unsafe fn count_clauses(a: &SiftSrcFoldArgsC) -> impl Iterator<Item = Option<PgRef<'_, Node>>> {
+pub(super) fn count_clauses(a: FoldArgs<'_>) -> impl Iterator<Item = Option<PgRef<'_, Node>>> {
     unsafe {
-        let spec = a.spec.as_ref();
-        PgListRef::from_raw(spec.vqual.cast())
-            .iter()
-            .chain(PgListRef::from_raw(a.quals.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast())))
+        let spec = a.spec();
+        PgListRef::from_raw(spec.vqual.cast()).iter().chain(PgListRef::from_raw(a.quals_ptr().cast()))
     }
 }
 pub(crate) fn binary_args(args: PgListRef<'_, Node>) -> (pg::NodeInfo<'_>, pg::NodeInfo<'_>) {

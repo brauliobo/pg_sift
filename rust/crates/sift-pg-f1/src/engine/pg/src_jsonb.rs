@@ -333,12 +333,7 @@ pub unsafe fn sift_f1_src_text_pass(s: &mut SiftF1SrcC<'_>) -> bool {
 fn typed_leaf(t: u32) -> bool {
     matches!(t, BOOLOID | INT2OID | INT4OID | INT8OID | FLOAT4OID | FLOAT8OID | NUMERICOID | TEXTOID)
 }
-unsafe fn jsonb_key_leaf_impl(
-    relid: u32,
-    is_table: bool,
-    att: c_int,
-    path: PgListRef<'_, Node>,
-) -> Result<c_int, SiftError> {
+fn jsonb_key_leaf_impl(relid: u32, is_table: bool, att: c_int, path: PgListRef<'_, Node>) -> Result<c_int, SiftError> {
     unsafe {
         if !is_table {
             let rk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: relid).try_run()?;

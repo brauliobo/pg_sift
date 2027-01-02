@@ -337,10 +337,8 @@ fn needed_measures(aggs: &[CubeAggregate], key_leaf: c_int) -> Option<SiftSrcRol
     }
     Some(need)
 }
-/// # Safety
-/// `a` and `scan` are the live arguments of a scan, and `cx` lives as long as the sink is used.
-pub(crate) unsafe fn sift_rs_f1_cube_begin<'a>(
-    a: &crate::engine::pg::cal_key::SiftSrcFoldArgsC,
+pub(crate) fn sift_rs_f1_cube_begin<'a>(
+    a: crate::engine::pg::cal_key::FoldArgs<'_>,
     scan: Option<&crate::abi::ws::SiftF1ScanC>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<Option<&'a mut SiftF1UnitSink>, SiftError> {

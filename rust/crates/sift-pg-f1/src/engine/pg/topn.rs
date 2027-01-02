@@ -41,7 +41,7 @@ fn pinned_leaf(lay: &SiftSrcLayoutC, q: PgRef<'_, Node>) -> Result<c_int, SiftEr
     }
     Ok(indexed_leaf(lay, i0.8, false).map_or(-1, |(idx, _)| idx))
 }
-unsafe fn gwalk_rows_impl(
+fn gwalk_rows_impl(
     sh: &WalkShape<'_>,
     index: &HostRel,
     indexqual: PgListRef<'_, Node>,

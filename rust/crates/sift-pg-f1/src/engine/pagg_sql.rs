@@ -187,7 +187,7 @@ fn find_leaf_rs(index: &HostRel, sc: &SiftColSchema, name_p: &[u8], scalar: bool
         return Err(SiftError::invalid(format!("index \"{iname}\" has no leaf \"{nstr}\"")));
     }
 }
-pub unsafe fn sift_rs_col_unit_pagg_sql(fcinfo: &sift_abi::HostCallInfo, is_hist: bool) -> Result<(), SiftError> {
+pub fn sift_rs_col_unit_pagg_sql(fcinfo: &sift_abi::HostCallInfo, is_hist: bool) -> Result<(), SiftError> {
     unsafe {
         let rsi = init_srf(fcinfo)?;
         let index = host_out(ptr::null_mut(), |output, err| {

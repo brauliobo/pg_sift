@@ -119,7 +119,7 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
+pub(crate) fn sift_cpg_test_f1_topn_exec(
     fcinfo: &sift_abi::HostCallInfo,
     relid: u32,
     is_table: bool,
@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
         })
     }
 }
-pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
+pub(crate) fn sift_cpg_test_f1_unnest_exec(
     fcinfo: &sift_abi::HostCallInfo,
     relid: u32,
     is_table: bool,
@@ -362,7 +362,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
         })
     }
 }
-pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
+pub(crate) fn sift_cpg_test_f1_match_scan(
     fcinfo: &sift_abi::HostCallInfo,
     rsi: &mut ReturnSetInfo,
     relid: u32,
@@ -458,7 +458,7 @@ pub unsafe extern "C" fn sift_rs_test_f1_unnest(fcinfo: *mut sift_abi::HostCallI
 pub unsafe extern "C" fn sift_rs_test_f1_match(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(3, &*fcinfo, out)) }
 }
-unsafe fn heap_attribute(rel: &HostRel, is_table: bool, att: c_int) -> Result<i16, SiftError> {
+fn heap_attribute(rel: &HostRel, is_table: bool, att: c_int) -> Result<i16, SiftError> {
     let rm = rel_meta_info(rel)?;
     let heap_att = if is_table {
         att as i16

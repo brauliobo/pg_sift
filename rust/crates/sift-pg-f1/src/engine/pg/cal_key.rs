@@ -38,6 +38,41 @@ pub struct SiftSrcFoldArgsC {
     pub quals: Option<NonNull<sift_abi::PgList>>,
     pub estate: Option<NonNull<sift_abi::PgExecutorState>>,
 }
+/// Checked borrowed view of a live `SiftSrcFoldArgsC`.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct FoldArgs<'a>(&'a SiftSrcFoldArgsC);
+impl<'a> FoldArgs<'a> {
+    /// # Safety
+    /// All non-null pointers inside `raw` must be valid for `'a`.
+    #[inline]
+    pub(crate) const unsafe fn from_raw(raw: &'a SiftSrcFoldArgsC) -> Self {
+        Self(raw)
+    }
+    #[inline]
+    pub(crate) const fn raw(self) -> &'a SiftSrcFoldArgsC {
+        self.0
+    }
+    #[inline]
+    pub(crate) fn spec(self) -> &'a CSiftAggSpec {
+        unsafe { self.0.spec.as_ref() }
+    }
+    #[inline]
+    pub(crate) fn host(self) -> &'a sift_abi::HostRel {
+        unsafe { self.0.host.as_ref() }
+    }
+    #[inline]
+    pub(crate) const fn is_table(self) -> bool {
+        self.0.is_table
+    }
+    #[inline]
+    pub(crate) fn group(self) -> Option<&'a sift_abi::handles::SiftAggGroup> {
+        self.0.group.map(|p| unsafe { p.as_ref() })
+    }
+    #[inline]
+    pub(crate) fn quals_ptr(self) -> *mut sift_abi::PgList {
+        self.0.quals.map_or(ptr::null_mut(), NonNull::as_ptr)
+    }
+}
 #[repr(C)]
 #[derive(Debug)]
 struct SiftVxOutC {
@@ -87,7 +122,7 @@ fn cal_group_value(typid: u32, h: &Groups<'_>, group: usize) -> i64 {
     if h.grain == 0 || typid == DATEOID { k } else { k.wrapping_mul(USECS_PER_DAY) }
 }
 impl CalendarKey {
-    pub(crate) unsafe fn open(
+    pub(crate) fn open(
         cx: McxtRef<'_>,
         spec: &CSiftAggSpec,
         lay: &SiftSrcLayoutC,

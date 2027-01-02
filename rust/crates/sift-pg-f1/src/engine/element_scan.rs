@@ -143,10 +143,7 @@ impl ElementScan {
 }
 
 /// Whether the relation stores the elements that `spec` asks for.
-///
-/// # Safety
-/// `rel` is an open Format 1 relation.
-pub unsafe fn elements_stored(rel: &HostRel, is_table: bool, spec: &SiftF1ElemSpecC) -> Result<bool, SiftError> {
+pub fn elements_stored(rel: &HostRel, is_table: bool, spec: &SiftF1ElemSpecC) -> Result<bool, SiftError> {
     // SAFETY: the layout of an open relation lives as long as the relation.
     unsafe { Ok(elements_in_layout(&*rd_layout_try(reader_for(is_table), rel)?.as_ptr(), spec)) }
 }

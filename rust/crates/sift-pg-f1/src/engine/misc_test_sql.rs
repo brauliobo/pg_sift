@@ -20,7 +20,7 @@ use crate::engine::pg::test_sql::{
     sift_cpg_test_f1_match_scan, sift_cpg_test_f1_ops_info, sift_cpg_test_f1_topn_exec, sift_cpg_test_f1_unnest_exec,
 };
 /* ---- SIFT_TESTING SQL harnesses (sift_test_f1_{ops,topn,unnest,match}) ---- */
-pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
+pub(crate) fn sift_rs_f1_ext_test_sql(
     which: c_int,
     fcinfo: &sift_abi::HostCallInfo,
     out_d: &mut usize,

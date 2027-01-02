@@ -8,7 +8,7 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::engine::cube_abi::{CUBE_KEYS, with_f1_rel};
 use crate::engine::cube_orch::sift_rs_f1_cube_begin;
 use crate::engine::cube_sinks::{rollup_coverage, sift_rs_f1_dict_count_begin, sift_rs_f1_ktab_begin};
-use crate::engine::pg::cal_key::{CalendarKey, SiftSrcFoldArgsC, leaf_int, leaf_plain};
+use crate::engine::pg::cal_key::{CalendarKey, FoldArgs, SiftSrcFoldArgsC, leaf_int, leaf_plain};
 use crate::engine::pg::preagg_pred::{count_clauses, count_only_reader, heap_att_leaf_impl, preds_of};
 use crate::engine::preagg_orch::CubeAggregate;
 use crate::engine::pred::Pred;
@@ -74,25 +74,24 @@ fn cube_leaf_measure(l: &SiftSrcLeafC, a: &CSiftAggCall) -> bool {
 const fn rows_as_stored(scan: &SiftF1ScanC) -> bool {
     scan.keep.is_null() && scan.bridge.is_null() && scan.ntypes <= 0 && !scan.tid_range
 }
-pub(super) unsafe fn layout_of(a: &SiftSrcFoldArgsC) -> Result<&SiftSrcLayoutC, SiftError> {
-    let request = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host.as_ptr(), b0: a.is_table);
-    Ok(unsafe { &*request.try_run()?.p3.cast() })
+pub(super) fn layout_of<'a>(a: FoldArgs<'a>) -> Result<&'a SiftSrcLayoutC, SiftError> {
+    let request = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host().as_ptr(), b0: a.is_table());
+    unsafe { request.try_run()?.p3.cast::<SiftSrcLayoutC>().as_ref() }
+        .ok_or_else(|| SiftError::invariant("sift_f1: missing source layout"))
 }
 /// Binds a query to stored groups, or none when it needs the rows.
-///
-/// # Safety
-/// `a` and `scan` are the live arguments of a scan, and `cx` lives as long as the binding is used.
-pub(crate) unsafe fn bind_cube(
-    a: &SiftSrcFoldArgsC,
+pub(crate) fn bind_cube(
+    a: FoldArgs<'_>,
     scan: Option<&SiftF1ScanC>,
     cx: McxtRef<'_>,
 ) -> Result<Option<CubeBinding>, SiftError> {
     unsafe {
-        let spec = a.spec.as_ref();
-        if a.emit.is_some()
-            || a.star.is_some()
-            || a.gate.is_some()
-            || a.stats.is_none()
+        let raw = a.raw();
+        let spec = a.spec();
+        if raw.emit.is_some()
+            || raw.star.is_some()
+            || raw.gate.is_some()
+            || raw.stats.is_none()
             || spec.keys.len() > CUBE_KEYS
             || !sift_agg_spec_cube_aggs(spec, true)
             || !scan.is_none_or(rows_as_stored)
@@ -100,10 +99,10 @@ pub(crate) unsafe fn bind_cube(
             return Ok(None);
         }
         let lay = layout_of(a)?;
-        let rd = sift_f1_reader_of(a.is_table);
+        let rd = sift_f1_reader_of(a.is_table());
         let caps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut())
             .try_run()?;
-        let stored = if caps.b4 { preagg_info(a.host.as_ref(), a.is_table)? } else { FromZeros::new_zeroed() };
+        let stored = if caps.b4 { preagg_info(a.host(), a.is_table())? } else { FromZeros::new_zeroed() };
         let (mut key_leaf, mut key_text, mut cal_key) = ([-1; CUBE_KEYS], [false; CUBE_KEYS], None);
         if spec.keys.len() == 1 && !sift_agg_key_cubeable(spec, 0) {
             let Some((key, leaf)) = CalendarKey::open(cx, spec, lay)? else { return Ok(None) };
@@ -124,7 +123,7 @@ pub(crate) unsafe fn bind_cube(
         }
         let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
         let binder =
-            AggregateBinder { a, spec, lay, stored: &stored, key_leaf: key_leaf[0], calendar: cal_key.is_some() };
+            AggregateBinder { a: raw, spec, lay, stored: &stored, key_leaf: key_leaf[0], calendar: cal_key.is_some() };
         let (mut aggs, mut distinct) = (Vec::with_capacity(spec.calls.len()), None::<GlobalDistinct>);
         for (j, call) in spec.calls.iter().enumerate() {
             let Some(aggregate) = binder.bind(call)? else { return Ok(None) };
@@ -137,11 +136,9 @@ pub(crate) unsafe fn bind_cube(
             }
             aggs.push(aggregate);
         }
-        let host_ref = a.host.as_ref();
+        let host_ref = a.host();
 
-        let Some(mut preds) =
-            preds_of(host_ref, lay, PgListRef::from_raw(a.quals.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast())))?
-        else {
+        let Some(mut preds) = preds_of(host_ref, lay, PgListRef::from_raw(a.quals_ptr().cast()))? else {
             return Ok(None);
         };
         let nprune = preds.len() + spec.vqual_prune_n.max(0) as usize;
@@ -153,8 +150,8 @@ pub(crate) unsafe fn bind_cube(
             return Ok(None);
         }
         let (group, stats) = (
-            GroupTable::new(a.group.map(|p| p.as_ref())),
-            ScanStats::new(a.stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut()),
+            GroupTable::new(a.group()),
+            ScanStats::new(raw.stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut()),
         );
         Ok(Some(CubeBinding { group, stats, cal_key, key_leaf, key_text, distinct, aggs, preds, nprune }))
     }
@@ -238,14 +235,14 @@ impl AggregateBinder<'_> {
     }
 }
 /// The type of a leaf, 0 for a calendar leaf, and whether it is stored as texts.
-///
-/// # Safety
-/// `a` are the live arguments of a scan whose layout has `leaf`.
-pub(crate) unsafe fn leaf_type(a: &SiftSrcFoldArgsC, leaf: c_int) -> Result<(u32, bool), SiftError> {
-    unsafe {
-        let l = &*(*layout_of(a)?).leaf.add(leaf as usize);
-        Ok((if leaf < SIFT_SRC_CAL { l.typid } else { 0 }, l.vtype == SCV_CODE))
-    }
+pub(crate) fn leaf_type(a: FoldArgs<'_>, leaf: c_int) -> Result<(u32, bool), SiftError> {
+    let lay = layout_of(a)?;
+    let leaves = unsafe { opt_slice(lay.leaf, lay.nleaves.max(0) as usize) };
+    let l = usize::try_from(leaf)
+        .ok()
+        .and_then(|i| leaves.get(i))
+        .ok_or_else(|| SiftError::invariant("sift_f1: leaf index out of layout bounds"))?;
+    Ok((if leaf < SIFT_SRC_CAL { l.typid } else { 0 }, l.vtype == SCV_CODE))
 }
 /// A comparison of a text column with a constant.
 #[derive(Debug)]
@@ -320,11 +317,8 @@ unsafe fn text_test_of(
     }
 }
 /// Binds a count of the rows that one text test lets through, or none when the query asks for more.
-///
-/// # Safety
-/// `a` and `scan` are the live arguments of a scan, and `cx` lives as long as the binding is used.
-pub(crate) unsafe fn bind_dict_count(
-    a: &SiftSrcFoldArgsC,
+pub(crate) fn bind_dict_count(
+    a: FoldArgs<'_>,
     scan: Option<&SiftF1ScanC>,
     cx: McxtRef<'_>,
 ) -> Result<Option<DictCountBinding>, SiftError> {
@@ -340,18 +334,20 @@ pub(crate) unsafe fn bind_dict_count(
         let mut clauses = count_clauses(a);
         let Some(Some(first)) = clauses.next() else { return Ok(None) };
         let lay = layout_of(a)?;
-        let Some(test) = text_test_of(a.host.as_ref(), lay, first)? else { return Ok(None) };
+        let Some(test) = text_test_of(a.host(), lay, first)? else { return Ok(None) };
         for clause in clauses {
             let Some(clause) = clause else { return Ok(None) };
-            let implied = text_test_of(a.host.as_ref(), lay, clause)?
+            let implied = text_test_of(a.host(), lay, clause)?
                 .is_some_and(|o| dict_count_implies(test.leaf, test.op, &test.text, o.leaf, o.op, &o.text));
             if !implied {
                 return Ok(None);
             }
         }
         let (group, stats) = (
-            GroupTable::new(a.group.map(|p| p.as_ref())),
-            ScanStats::new(a.stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut()),
+            GroupTable::new(a.group()),
+            ScanStats::new(
+                a.raw().stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut(),
+            ),
         );
         Ok(Some(DictCountBinding { group, stats, test }))
     }
@@ -365,7 +361,8 @@ pub unsafe extern "C" fn sift_f1_cube_begin(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            out = sift_rs_f1_cube_begin(&*a, scan.as_ref(), cx.as_ref())?.map_or(ptr::null_mut(), ptr::from_mut);
+            out = sift_rs_f1_cube_begin(FoldArgs::from_raw(&*a), scan.as_ref(), cx.as_ref())?
+                .map_or(ptr::null_mut(), ptr::from_mut);
             Ok(())
         });
     }
@@ -384,25 +381,26 @@ pub unsafe extern "C" fn sift_f1_sinks_begin(
     cx: *mut HostMemCtx,
 ) -> *mut SiftF1UnitSink {
     unsafe {
-        let (a, scan, cx) = (&*a, scan.as_ref(), &*cx);
+        let (a_raw, scan, cx) = (&*a, scan.as_ref(), &*cx);
+        let args = FoldArgs::from_raw(a_raw);
         pg_global::result_out(ptr::null_mut(), |out| {
-            let mut next = sift_rs_f1_cube_begin(a, scan, Some(cx))?;
+            let mut next = sift_rs_f1_cube_begin(args, scan, Some(cx))?;
             if let Some(cube) = next {
-                let rd = sift_f1_reader_of(a.is_table);
+                let rd = sift_f1_reader_of(a_raw.is_table);
                 let caps =
                     pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut())
                         .try_run()?;
                 next = Some(sift_rs_f1_ktab_begin(
                     ScanStats::new(
-                        a.stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut(),
+                        a_raw.stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut(),
                     ),
                     cx,
                     cube,
                     caps.b1,
                 )?);
             }
-            let next = sift_rs_f1_dict_count_begin(a, scan, cx, next)?;
-            *out = super::pagg_rc::range_count_begin(a, scan, cx, next)?.map_or(ptr::null_mut(), ptr::from_mut);
+            let next = sift_rs_f1_dict_count_begin(args, scan, cx, next)?;
+            *out = super::pagg_rc::range_count_begin(args, scan, cx, next)?.map_or(ptr::null_mut(), ptr::from_mut);
             Ok(())
         })
     }
@@ -446,8 +444,11 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                     quals: NonNull::new(quals),
                     estate: None,
                 };
-                let sink =
-                    sift_rs_f1_cube_begin(&a, None, crate::pg::mcxt_current().cast::<sift_abi::HostMemCtx>().as_ref())?;
+                let sink = sift_rs_f1_cube_begin(
+                    FoldArgs::from_raw(&a),
+                    None,
+                    crate::pg::mcxt_current().cast::<sift_abi::HostMemCtx>().as_ref(),
+                )?;
                 let cov = match sink.and_then(|sink| sink::from_handle(sink).cube()) {
                     Some(cube) => rollup_coverage(cube, &preagg_info(rel, is_table)?, rel)?,
                     None => 0.0,

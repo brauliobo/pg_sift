@@ -6,7 +6,7 @@ use crate::abi::pg_req::{ParallelBuild, ParallelPlanner, RootDescriptor, RootOpt
 use crate::abi::ws::SiftF1ScanC;
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::pagg_sql::sift_rs_col_unit_pagg_sql;
-use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
+use crate::engine::pg::cal_key::FoldArgs;
 use crate::engine::pg::preagg_pred::{count_clauses, count_only_reader, heap_att_leaf_impl};
 use crate::engine::preagg_eval::sift_rs_eng_range_narrow_int;
 use crate::engine::sink::{self, SinkRef, UnitSink};
@@ -43,31 +43,39 @@ use sift_pg_sys::pg::Node;
 fn oid_is_int(t: u32) -> bool {
     t == INT2OID || t == INT4OID || t == INT8OID
 }
-pub(crate) unsafe fn index_preagg(index: &HostRel) -> Result<SiftCPaggSpecC, SiftError> {
+pub(crate) fn index_preagg(index: &HostRel) -> Result<SiftCPaggSpecC, SiftError> {
     unsafe {
         let r = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()?;
-        let mut spec = *r.p4.cast::<SiftCPaggSpecC>();
-        sift_ktab_spec(&*r.p3.cast::<SiftColSchema>(), &mut *ptr::from_mut(&mut spec).cast());
+        let Some(mut spec) = r.p4.cast::<SiftCPaggSpecC>().as_ref().copied() else {
+            return Err(SiftError::invariant("sift_col: missing preagg spec"));
+        };
+        let Some(schema) = r.p3.cast::<SiftColSchema>().as_ref() else {
+            return Err(SiftError::invariant("sift_col: missing preagg schema"));
+        };
+        sift_ktab_spec(schema, &mut *ptr::from_mut(&mut spec).cast());
         Ok(spec)
     }
 }
-pub(crate) unsafe fn preagg_schema(index: &HostRel) -> Result<Option<&SiftColSchema>, SiftError> {
+pub(crate) fn preagg_schema(index: &HostRel) -> Result<Option<&SiftColSchema>, SiftError> {
     unsafe {
         let format = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index.as_ptr()).try_run()?;
         if format.u32s_0 as u16 == 2 {
             return Ok(None);
         }
         let options = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()?;
-        Ok(Some(&*options.p3.cast()))
+        Ok(options.p3.cast::<SiftColSchema>().as_ref())
     }
 }
-pub(crate) unsafe fn sift_cpg_pagg_attname(index: &HostRel, attno: i16) -> Result<Option<&CStr>, SiftError> {
+pub(crate) fn sift_cpg_pagg_attname(index: &HostRel, attno: i16) -> Result<Option<&CStr>, SiftError> {
+    if attno < 1 {
+        return Ok(None);
+    }
     unsafe {
         let r = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index.as_ptr()).try_run()?;
         Ok((!r.p1.is_null()).then(|| CStr::from_ptr(r.p1.cast())))
     }
 }
-pub(crate) unsafe fn key_text(index: &HostRel, def: &SiftColDef, key: i64) -> Result<usize, SiftError> {
+pub(crate) fn key_text(index: &HostRel, def: &SiftColDef, key: i64) -> Result<usize, SiftError> {
     unsafe {
         if def.lane > 0 || def.lanes > 1 {
             let s = cstr_of(&format!("{key}"));
@@ -120,7 +128,7 @@ pub(crate) fn w128_numeric(value: crate::core::wide::SiftW128C, scale: c_int) ->
     };
     Ok(r.u64s_0 as usize)
 }
-unsafe fn unit_preaggs(fcinfo: &sift_abi::HostCallInfo, hist: bool) -> Result<(), SiftError> {
+fn unit_preaggs(fcinfo: &sift_abi::HostCallInfo, hist: bool) -> Result<(), SiftError> {
     let (func, column) = if hist { ("sift.col_unit_hist", "dim") } else { ("sift.col_unit_agg", "leaf") };
     for (argno, name) in [(0, "index"), (1, column)] {
         if fcinfo.args().is_null(argno) {
@@ -132,7 +140,7 @@ unsafe fn unit_preaggs(fcinfo: &sift_abi::HostCallInfo, hist: bool) -> Result<()
             );
         }
     }
-    unsafe { sift_rs_col_unit_pagg_sql(fcinfo, hist) }
+    sift_rs_col_unit_pagg_sql(fcinfo, hist)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
@@ -218,7 +226,7 @@ fn rc_str_side(range: &mut SiftColRangeC, upper: bool, bytes: &[u8], exclusive: 
         Ok(true)
     }
 }
-unsafe fn rc_bind(
+fn rc_bind(
     c: &mut RangeCount<'_>,
     host: &HostRel,
     lay: &SiftSrcLayoutC,
@@ -310,12 +318,12 @@ unsafe fn rc_bind(
         Ok(true)
     }
 }
-unsafe fn bind_range_count<'a>(
-    a: &SiftSrcFoldArgsC,
+fn bind_range_count<'a>(
+    a: FoldArgs<'_>,
     scan: Option<&SiftF1ScanC>,
     cx: McxtRef<'a>,
 ) -> Result<Option<RangeCount<'a>>, SiftError> {
-    let Some(rd) = (unsafe { count_only_reader(a, scan) }) else { return Ok(None) };
+    let Some(rd) = count_only_reader(a, scan) else { return Ok(None) };
     let caps = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: ptr::from_ref(rd.ops()).cast_mut()).try_run()?
     };
@@ -323,12 +331,14 @@ unsafe fn bind_range_count<'a>(
         return Ok(None);
     }
     let _in_cx = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
-    let lay = unsafe { super::cube::layout_of(a)? };
+    let lay = super::cube::layout_of(a)?;
     let mut rc = RangeCount {
         next: None,
-        group: unsafe { GroupTable::new(a.group.map(|p| p.as_ref())) },
+        group: unsafe { GroupTable::new(a.group()) },
         stats: unsafe {
-            ScanStats::new(a.stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut())
+            ScanStats::new(
+                a.raw().stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut(),
+            )
         },
         cx,
         leaf: -1,
@@ -346,16 +356,16 @@ unsafe fn bind_range_count<'a>(
         },
         segs: Vec::new(),
     };
-    for clause in unsafe { count_clauses(a) } {
+    for clause in count_clauses(a) {
         let Some(clause) = clause else { return Ok(None) };
-        if !unsafe { rc_bind(&mut rc, a.host.as_ref(), lay, clause)? } {
+        if !rc_bind(&mut rc, a.host(), lay, clause)? {
             return Ok(None);
         }
     }
     Ok((rc.leaf >= 0).then_some(rc))
 }
-pub(super) unsafe fn range_count_begin<'a>(
-    a: &SiftSrcFoldArgsC,
+pub(super) fn range_count_begin<'a>(
+    a: FoldArgs<'_>,
     scan: Option<&SiftF1ScanC>,
     cx: McxtRef<'a>,
     next: Option<&'a mut SiftF1UnitSink>,

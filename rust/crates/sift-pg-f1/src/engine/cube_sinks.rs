@@ -1,6 +1,6 @@
 use crate::engine::cube_abi::*;
 use crate::engine::cube_orch::CubeState;
-use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
+use crate::engine::pg::cal_key::FoldArgs;
 use crate::engine::pg::cube::bind_dict_count;
 use crate::engine::preagg_orch::GroupFold;
 use crate::engine::pred::{Pred, rollup_passes};
@@ -254,10 +254,8 @@ impl UnitSink for DictCountState<'_> {
         seg.offer(unit, || unit.segment_count(*leaf, *op, text))
     }
 }
-/// # Safety
-/// `a` and `scan` are the live arguments of a scan; `cx` and `next` live as long as the sink is used.
-pub(crate) unsafe fn sift_rs_f1_dict_count_begin<'a>(
-    a: &SiftSrcFoldArgsC,
+pub(crate) fn sift_rs_f1_dict_count_begin<'a>(
+    a: FoldArgs<'_>,
     scan: Option<&crate::abi::ws::SiftF1ScanC>,
     cx: &'a HostMemCtx,
     next: Option<&'a mut SiftF1UnitSink>,
@@ -277,14 +275,7 @@ pub(crate) unsafe fn sift_rs_f1_dict_count_begin<'a>(
     }
 }
 /// The share of the units that the rollups of an index answer for this cube.
-///
-/// # Safety
-/// `index` is an open Format 1 index.
-pub(crate) unsafe fn rollup_coverage(
-    cube: &CubeState,
-    stored: &SiftSrcPreaggC,
-    index: &HostRel,
-) -> Result<f64, SiftError> {
+pub(crate) fn rollup_coverage(cube: &CubeState, stored: &SiftSrcPreaggC, index: &HostRel) -> Result<f64, SiftError> {
     let needs_rollup = cube.nkeys > 1 || cube.preds.iter().any(|p| p.leaf != cube.hist_leaf);
     if !needs_rollup || cube.rollup.is_none() {
         return Ok(0.0);
