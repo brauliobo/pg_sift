@@ -119,16 +119,18 @@ fn compact_kept<E: Copy, V: Copy>(
     }
     Ok((w, vw))
 }
-unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
-    let new_n = (*n + 1) as usize;
+unsafe fn insert_entry_slot<E: Copy>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
+    let old_n = *n as usize;
+    let new_n = old_n + 1;
+    let at_u = at as usize;
+    // SAFETY: `arr` is null or allocated with `palloc`/`regrow_in` for `old_n` elements.
     unsafe {
         *arr = crate::cube::common::regrow_in(core::ptr::null_mut(), arr.cast(), new_n * size_of::<E>()).cast::<E>();
-        let move_n = (*n - at) as usize;
-        if move_n > 0 {
-            let arr_ref = &*arr;
-            ptr::copy(arr_ref.add(at as usize), arr_ref.add(at as usize + 1), move_n);
+        let sl = sift_pg_base::guard::opt_slice_mut(*arr, new_n);
+        if at_u < old_n {
+            sl.copy_within(at_u..old_n, at_u + 1);
         }
-        arr.add(at as usize).write(val);
+        sl[at_u] = val;
         *n += 1;
     }
 }
@@ -216,7 +218,8 @@ pub(crate) unsafe fn sift_scope_absorbed_rows(
             return ptr::null();
         }
         *n_out = entries[i].n;
-        ar.rows.add(entries[i].off as usize)
+        let all_rows = opt_slice(ar.rows, ar.nrows as usize);
+        all_rows[entries[i].off as usize..].as_ptr()
     }
 }
 pub(crate) unsafe fn sift_scope_absorbed_span_rows(
@@ -262,26 +265,23 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
         } else {
             (0, ar.nrows)
         };
-        let old_rows = opt_slice(ar.rows.add(at as usize), had as usize);
-        let add_rows = rows;
-        let merged = merge_sorted_u16_rows(old_rows, add_rows);
-        let new_nrows = ar.nrows + u64::from(n);
-        ar.rows = crate::cube::common::regrow_in(
-            core::ptr::null_mut(),
-            ar.rows.cast(),
-            (new_nrows as usize) * size_of::<u16>(),
-        )
-        .cast::<u16>();
-        let tail = (ar.nrows - at - u64::from(had)) as usize;
-        if tail > 0 {
-            ptr::copy(
-                ar.rows.add(at as usize + had as usize),
-                ar.rows.add(at as usize + had as usize + n as usize),
-                tail,
-            );
+        let old_nrows = ar.nrows as usize;
+        let at_u = at as usize;
+        let had_u = had as usize;
+        let n_u = n as usize;
+        let all_rows = opt_slice(ar.rows, old_nrows);
+        let old_rows = &all_rows[at_u..at_u + had_u];
+        let merged = merge_sorted_u16_rows(old_rows, rows);
+        let new_nrows = old_nrows + n_u;
+        ar.rows = crate::cube::common::regrow_in(core::ptr::null_mut(), ar.rows.cast(), new_nrows * size_of::<u16>())
+            .cast::<u16>();
+        let rows_mut = sift_pg_base::guard::opt_slice_mut(ar.rows, new_nrows);
+        let tail_start = at_u + had_u;
+        if tail_start < old_nrows {
+            rows_mut.copy_within(tail_start..old_nrows, tail_start + n_u);
         }
-        sift_pg_base::guard::write_slice(ar.rows.add(at as usize), merged.as_ref());
-        ar.nrows = new_nrows;
+        rows_mut[at_u..at_u + merged.len()].copy_from_slice(&merged);
+        ar.nrows = new_nrows as u64;
         if !have {
             insert_entry_slot(
                 &mut ar.ent,
@@ -336,7 +336,7 @@ pub unsafe fn sift_scope_absorbed_delta(a: *const SiftScopeAbsorbedC, part_gen: 
         let ar = &*a;
         let deltas = ar.deltas();
         let i = delta_lower_bound(deltas, part_gen);
-        if i < deltas.len() && deltas[i].part_gen == part_gen { ar.deltas.add(i) } else { ptr::null() }
+        if i < deltas.len() && deltas[i].part_gen == part_gen { &raw const deltas[i] } else { ptr::null() }
     }
 }
 pub(crate) fn sift_scope_absorbed_set_cells(
@@ -363,29 +363,33 @@ pub(crate) fn sift_scope_absorbed_set_cells(
             (0, ar.ncells)
         };
         let digest = absorbed_cells_digest(cells);
+        let old_ncells = ar.ncells as usize;
+        let at_u = at as usize;
+        let had_u = had as usize;
+        let n_u = n as usize;
+        let new_ncells = old_ncells - had_u + n_u;
+        let cap_cells = old_ncells.max(new_ncells);
         if n > had {
-            let new_cap = (ar.ncells + n - had) as usize;
             ar.cells = crate::cube::common::regrow_in(
                 core::ptr::null_mut(),
                 ar.cells.cast(),
-                new_cap * size_of::<SiftScopeAbsorbedCellC>(),
+                new_ncells * size_of::<SiftScopeAbsorbedCellC>(),
             )
             .cast::<SiftScopeAbsorbedCellC>();
         }
-        let tail = (ar.ncells - at - had) as usize;
-        if tail > 0 && n != had {
-            ptr::copy(ar.cells.add((at + had) as usize), ar.cells.add((at + n) as usize), tail);
+        let cells_mut = sift_pg_base::guard::opt_slice_mut(ar.cells, cap_cells);
+        let tail_start = at_u + had_u;
+        if tail_start < old_ncells && n_u != had_u {
+            cells_mut.copy_within(tail_start..old_ncells, at_u + n_u);
         }
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(cells.as_ptr(), ar.cells.add(at as usize), n as usize);
+        if n_u > 0 {
+            cells_mut[at_u..at_u + n_u].copy_from_slice(cells);
         }
-        ar.ncells = ar.ncells - had + n;
+        ar.ncells = new_ncells as u64;
         if have && n == 0 {
+            let dm = sift_pg_base::guard::opt_slice_mut(ar.deltas, ar.ndeltas as usize);
+            dm.copy_within(i + 1.., i);
             ar.ndeltas -= 1;
-            let move_n = (ar.ndeltas as usize) - i;
-            if move_n > 0 {
-                ptr::copy(ar.deltas.add(i + 1), ar.deltas.add(i), move_n);
-            }
         } else if !have && n > 0 {
             insert_entry_slot(
                 &mut ar.deltas,
@@ -422,9 +426,11 @@ pub(crate) unsafe fn sift_scope_absorbed_cells(
             return ptr::null();
         }
         let (ar, d) = (&*a, &*d_ptr);
-        let part_cells = opt_slice(ar.cells.add(d.off as usize), d.n as usize);
+        let all_cells = opt_slice(ar.cells, ar.ncells as usize);
+        let off = d.off as usize;
+        let part_cells = &all_cells[off..off + d.n as usize];
         let (lo, end) = absorbed_granule_cell_range(part_cells, granule);
         *n_out = (end - lo) as u32;
-        ar.cells.add((d.off as usize) + lo)
+        if lo == end { ptr::null() } else { part_cells[lo..].as_ptr() }
     }
 }

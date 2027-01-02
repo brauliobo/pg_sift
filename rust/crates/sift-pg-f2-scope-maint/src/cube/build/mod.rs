@@ -191,9 +191,11 @@ pub fn sift_rs_f2a_scope_build_add_part_owned(
             b.cap_parts = cap as u32;
         }
         let idx = b.nparts as usize;
-        b.parts.add(idx).write(SiftScopePartMapEntryC { part_gen, base_granule_idx: base, ngranules });
-        b.part_phys_first.add(idx).write(0);
-        b.part_ids.add(idx).write(part_id);
+        let cap_u = b.cap_parts as usize;
+        sift_pg_base::guard::opt_slice_mut(b.parts, cap_u)[idx] =
+            SiftScopePartMapEntryC { part_gen, base_granule_idx: base, ngranules };
+        sift_pg_base::guard::opt_slice_mut(b.part_phys_first, cap_u)[idx] = 0;
+        sift_pg_base::guard::opt_slice_mut(b.part_ids, cap_u)[idx] = part_id;
         b.nparts += 1;
         if part_id != 0 {
             b.has_part_ids = true;
@@ -299,9 +301,10 @@ fn key_takes(v: &crate::cube::abi::RustScopeBuild, sp: &SiftBuildSpecSnapC, ord:
         if gidx >= mr.all_lo && gidx < mr.all_hi {
             return true;
         }
-        let offsets = sift_pg_base::guard::opt_slice(mr.off.add(ord as usize), 2);
+        let ord_u = ord as usize;
+        let offsets = &sift_pg_base::guard::opt_slice(mr.off, ord_u + 2)[ord_u..ord_u + 2];
         let (lo, hi) = (offsets[0] as usize, offsets[1] as usize);
-        sift_pg_base::guard::opt_slice(mr.gidx.add(lo), hi.saturating_sub(lo)).binary_search(&gidx).is_ok()
+        sift_pg_base::guard::opt_slice(mr.gidx, hi)[lo..hi].binary_search(&gidx).is_ok()
     }
 }
 pub fn sift_rs_f2a_sbld_member_note(k: &mut KeyAccC, member: i64, coded: bool) -> Result<(), sift_host::SiftError> {
@@ -349,7 +352,7 @@ pub fn sift_rs_f2a_sbld_member_note(k: &mut KeyAccC, member: i64, coded: bool) -
                         crate::cube::common::regrow_in(core::ptr::null_mut(), k.members.cast(), bytes).cast::<i64>();
                 }
             }
-            k.members.add(k.nmembers as usize).write(member);
+            sift_pg_base::guard::opt_slice_mut(k.members, k.capmembers as usize)[k.nmembers as usize] = member;
             k.nmembers += 1;
         }
         Ok(())

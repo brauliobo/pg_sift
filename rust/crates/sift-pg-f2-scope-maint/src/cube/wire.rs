@@ -482,15 +482,14 @@ pub fn get_dim_ext_counts_nnc(c: &mut WireCursor<'_>, a: &SiftScopeCubeAccC, d: 
         let e_off = (nk as usize + 1) * size_of::<i64>()
             + usize::from(a.shape.nmeas) * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>()
             + mi * size_of::<crate::f2::cube::abi::SiftScopeGroupExtC>();
-        let mut rec = d.groups;
         let mut k = 0usize;
-        for _ in 0..d.ngroups {
+        let bytes = sift_pg_base::guard::opt_slice_mut(d.groups.cast::<u8>(), (d.ngroups as usize) * gs);
+        for rec in bytes.chunks_exact_mut(gs) {
             if c.bad {
                 break;
             }
-            let nn = (&*rec.byte_add(m_off).cast::<crate::f2::cube::abi::SiftScopeGroupMC>()).nn;
-            let ext = &mut *rec.add(e_off).cast::<crate::f2::cube::abi::SiftScopeGroupExtC>();
-            rec = rec.add(gs);
+            let nn = (*rec[m_off..].as_ptr().cast::<crate::f2::cube::abi::SiftScopeGroupMC>()).nn;
+            let ext = &mut *rec[e_off..].as_mut_ptr().cast::<crate::f2::cube::abi::SiftScopeGroupExtC>();
             if nn == 0 || ext.min == ext.max || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
                 continue;
             }
@@ -559,11 +558,11 @@ pub fn put_dim_ext_top2(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScopeD
             put_var(out, 0);
             return;
         }
-        let (nk, mut n) = (u32::from(d.nk), 0u32);
+        let (nk, mut n, nmeas, mi) = (u32::from(d.nk), 0u32, usize::from(a.shape.nmeas), m as usize);
         for g in 0..d.ngroups {
             let rec = dim_rec(&a.shape, d, g);
-            let nn = (*rec_m_mut(rec, nk).add(m as usize)).nn;
-            let ext = *rec_ext_mut(&a.shape, rec, nk).add(m as usize);
+            let nn = sift_pg_base::guard::opt_slice(rec_m_mut(rec, nk), nmeas)[mi].nn;
+            let ext = sift_pg_base::guard::opt_slice(rec_ext_mut(&a.shape, rec, nk), nmeas)[mi];
             if nn < u64::from(top2_min) || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
                 continue;
             }
@@ -580,8 +579,8 @@ pub fn put_dim_ext_top2(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScopeD
         let mut prev_g = 0u32;
         for g in 0..d.ngroups {
             let rec = dim_rec(&a.shape, d, g);
-            let nn = (*rec_m_mut(rec, nk).add(m as usize)).nn;
-            let ext = *rec_ext_mut(&a.shape, rec, nk).add(m as usize);
+            let nn = sift_pg_base::guard::opt_slice(rec_m_mut(rec, nk), nmeas)[mi].nn;
+            let ext = sift_pg_base::guard::opt_slice(rec_ext_mut(&a.shape, rec, nk), nmeas)[mi];
             if nn < u64::from(top2_min) || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
                 continue;
             }
@@ -621,9 +620,11 @@ pub fn get_dim_ext_top2(c: &mut WireCursor<'_>, a: &SiftScopeCubeAccC, d: &SiftS
                 c.bad = true;
                 return;
             }
+            let nmeas = usize::from(a.shape.nmeas);
+            let mi = m as usize;
             let rec = dim_rec(&a.shape, d, g as u32);
-            let (nn, ext) =
-                ((*rec_m_mut(rec, nk).add(m as usize)).nn, &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize));
+            let nn = sift_pg_base::guard::opt_slice(rec_m_mut(rec, nk), nmeas)[mi].nn;
+            let ext = &mut sift_pg_base::guard::opt_slice_mut(rec_ext_mut(&a.shape, rec, nk), nmeas)[mi];
             if (sb & 1) != 0 {
                 get_top2_pack(c, nn.saturating_sub(u64::from(ext.min_cnt)), &mut ext.min2_pack);
             }

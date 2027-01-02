@@ -63,13 +63,12 @@ pub(in crate::cube) fn sift_opt_get_dim_head<'a>(
         }
         if nk == 1 {
             let gs = rec_size(sh, 1);
-            let mut rec = dref.groups;
+            let bytes = sift_pg_base::guard::opt_slice_mut(dref.groups.cast::<u8>(), (ng as usize) * gs);
             let mut prev = 0i64;
-            for g in 0..(ng as u32) {
+            for (g, rec) in bytes.chunks_exact_mut(gs).enumerate() {
                 let key = if g == 0 { wire_unzig(cr.get_var()) } else { prev.wrapping_add(cr.get_var() as i64) };
-                ptr::write_unaligned(rec.cast::<i64>(), key);
+                rec[..size_of::<i64>()].copy_from_slice(&key.to_ne_bytes());
                 prev = key;
-                rec = rec.add(gs);
             }
         } else {
             let mut previous: &[i64] = &[];
@@ -230,10 +229,6 @@ pub fn sift_opt_skip_dim_sparse(
     }
     skip_dim_measures_sparse(cr, ar, ng as u32, wire_dim_bins, float_bits, ext_mode);
 }
-#[inline]
-unsafe fn rec_group_nn(rec: *mut c_char, m_off: usize) -> u64 {
-    unsafe { (*rec.add(m_off).cast::<crate::f2::cube::abi::SiftScopeGroupMC>()).nn }
-}
 pub(in crate::cube) fn sift_opt_get_dim_meas_tail(
     cr: &mut WireCursor<'_>,
     ar: &SiftScopeCubeAccC,
@@ -243,20 +238,21 @@ pub(in crate::cube) fn sift_opt_get_dim_meas_tail(
     float_bits: bool,
     ext_mode: u8,
 ) {
+    use crate::f2::cube::abi::{SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC};
     unsafe {
         let (nk, mi) = (u32::from(dr.nk), m as usize);
         let is_flt = mm_test(ar.shape.float_meas, m);
         let gs = rec_size(&ar.shape, nk);
+        let ng_u = dr.ngroups as usize;
         let base_off = (nk as usize + 1) * size_of::<i64>();
-        let m_off = base_off + mi * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>();
+        let m_off = base_off + mi * size_of::<SiftScopeGroupMC>();
+        let bytes = sift_pg_base::guard::opt_slice_mut(dr.groups.cast::<u8>(), ng_u * gs);
         let mut nn_cnt = 0u64;
-        let mut rec = dr.groups;
-        for _ in 0..dr.ngroups {
+        for rec in bytes.chunks_exact_mut(gs) {
             if cr.bad {
                 break;
             }
-            let gm = &mut *rec.add(m_off).cast::<crate::f2::cube::abi::SiftScopeGroupMC>();
-            rec = rec.add(gs);
+            let gm = &mut *rec[m_off..].as_mut_ptr().cast::<SiftScopeGroupMC>();
             if gm.nn == 0 {
                 continue;
             }
@@ -271,22 +267,20 @@ pub(in crate::cube) fn sift_opt_get_dim_meas_tail(
         }
         if ar.shape.minmax {
             let e_off = base_off
-                + usize::from(ar.shape.nmeas) * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>()
-                + mi * size_of::<crate::f2::cube::abi::SiftScopeGroupExtC>();
+                + usize::from(ar.shape.nmeas) * size_of::<SiftScopeGroupMC>()
+                + mi * size_of::<SiftScopeGroupExtC>();
             let want_counts = (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0;
             let flt_wire = float_bits && is_flt;
             let mut nnc = 0u32;
-            let mut rec = dr.groups;
-            for _ in 0..dr.ngroups {
+            for rec in bytes.chunks_exact_mut(gs) {
                 if cr.bad {
                     break;
                 }
-                let nn = rec_group_nn(rec, m_off);
-                let ext = &mut *rec.add(e_off).cast::<crate::f2::cube::abi::SiftScopeGroupExtC>();
-                rec = rec.add(gs);
+                let nn = (*rec[m_off..].as_ptr().cast::<SiftScopeGroupMC>()).nn;
                 if nn == 0 {
                     continue;
                 }
+                let ext = &mut *rec[e_off..].as_mut_ptr().cast::<SiftScopeGroupExtC>();
                 sift_opt_get_extrema(cr, &mut ext.min, &mut ext.max, flt_wire);
                 if want_counts {
                     if ext.min == ext.max || meas_cmp_shape(&ar.shape, m, ext.min, ext.max) == 0 {
@@ -310,20 +304,16 @@ pub(in crate::cube) fn sift_opt_get_dim_meas_tail(
                 cr.skip_vars(nn_cnt.saturating_mul(5));
             } else {
                 let lay = crate::f2::cube::cubewire::fold::DimRecLayout::new(&ar.shape, nk);
-                let b_off = lay.b_base
-                    + (shape_bin_ord(&ar.shape, m) as usize) * size_of::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
+                let b_off = lay.b_base + (shape_bin_ord(&ar.shape, m) as usize) * size_of::<SiftScopeGroupBinsC>();
                 for b in 0..5 {
                     if cr.bad {
                         break;
                     }
-                    let mut rec = dr.groups;
-                    for _ in 0..dr.ngroups {
+                    for rec in bytes.chunks_exact_mut(gs) {
                         if cr.bad {
                             break;
                         }
-                        let nn = rec_group_nn(rec, m_off);
-                        let bp = rec.add(b_off).cast::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
-                        rec = rec.add(gs);
+                        let nn = (*rec[m_off..].as_ptr().cast::<SiftScopeGroupMC>()).nn;
                         if nn == 0 {
                             continue;
                         }
@@ -331,7 +321,7 @@ pub(in crate::cube) fn sift_opt_get_dim_meas_tail(
                         if v > nn {
                             cr.bad = true;
                         }
-                        (*bp).bin_n[b] = v;
+                        (*rec[b_off..].as_mut_ptr().cast::<SiftScopeGroupBinsC>()).bin_n[b] = v;
                     }
                 }
             }
@@ -421,30 +411,19 @@ pub(in crate::cube) fn sift_opt_get_dim_sparse(
                 let mi = m as usize;
                 let is_flt = mm_test(ar.shape.float_meas, m);
                 let m_off = m_base + mi * size_of::<SiftScopeGroupMC>();
-                let mut rec = base;
-                if is_flt {
-                    for &nn in nns.iter() {
-                        if nn != 0 {
-                            if nn > *rec_cnt_mut(rec, nk) {
-                                cr.bad = true;
-                            }
-                            let gm = &mut *rec.add(m_off).cast::<SiftScopeGroupMC>();
-                            gm.nn = nn;
-                            gm.val.sum_f = fast_get_f64(cr);
+                let groups_bytes = sift_pg_base::guard::opt_slice_mut(base.cast::<u8>(), ng_u * gs);
+                for (rec, &nn) in groups_bytes.chunks_exact_mut(gs).zip(nns.iter()) {
+                    if nn != 0 {
+                        if nn > *rec_cnt_mut(rec.as_mut_ptr().cast(), nk) {
+                            cr.bad = true;
                         }
-                        rec = rec.add(gs);
-                    }
-                } else {
-                    for &nn in nns.iter() {
-                        if nn != 0 {
-                            if nn > *rec_cnt_mut(rec, nk) {
-                                cr.bad = true;
-                            }
-                            let gm = &mut *rec.add(m_off).cast::<SiftScopeGroupMC>();
-                            gm.nn = nn;
+                        let gm = &mut *rec[m_off..].as_mut_ptr().cast::<SiftScopeGroupMC>();
+                        gm.nn = nn;
+                        if is_flt {
+                            gm.val.sum_f = fast_get_f64(cr);
+                        } else {
                             gm.val.sum = i128_to_a8(wire_unzig128(cr.get_var128()));
                         }
-                        rec = rec.add(gs);
                     }
                 }
                 if cr.bad {
@@ -454,21 +433,19 @@ pub(in crate::cube) fn sift_opt_get_dim_sparse(
                     let e_off = e_base + mi * size_of::<SiftScopeGroupExtC>();
                     let flt_wire = float_bits && is_flt;
                     let mut nnc = 0usize;
-                    let mut rec = base;
-                    for (g, &nn) in nns.iter().enumerate() {
+                    for (g, (rec, &nn)) in groups_bytes.chunks_exact_mut(gs).zip(nns.iter()).enumerate() {
                         if nn != 0 {
                             let (mn, mx) = fast_get_extrema(cr, flt_wire);
-                            let ext = &mut *rec.add(e_off).cast::<SiftScopeGroupExtC>();
+                            let ext = &mut *rec[e_off..].as_mut_ptr().cast::<SiftScopeGroupExtC>();
                             init_ext_entry(&ar.shape, m, g, nn, mn, mx, want_counts, ext, diff_g, &mut nnc);
                         }
-                        rec = rec.add(gs);
                     }
                     if cr.bad {
                         return;
                     }
                     if want_counts
                         && !read_ext_counts_for_diff(cr, nns, &diff_g[..nnc], |g, lo, hi| {
-                            let ext = &mut *base.add(g * gs + e_off).cast::<SiftScopeGroupExtC>();
+                            let ext = &mut *groups_bytes[g * gs + e_off..].as_mut_ptr().cast::<SiftScopeGroupExtC>();
                             ext.min_cnt = lo;
                             ext.max_cnt = hi;
                         })
@@ -486,17 +463,15 @@ pub(in crate::cube) fn sift_opt_get_dim_sparse(
                         let ord = shape_bin_ord(&ar.shape, m) as usize;
                         let b_off = b_base + ord * size_of::<SiftScopeGroupBinsC>();
                         for b in 0..5 {
-                            let mut rec = base;
-                            for &nn in nns.iter() {
+                            for (rec, &nn) in groups_bytes.chunks_exact_mut(gs).zip(nns.iter()) {
                                 if mode == 1 || nn != 0 {
                                     let v = cr.get_var();
                                     if cr.bad || v > nn {
                                         cr.bad = true;
                                         return;
                                     }
-                                    (*rec.add(b_off).cast::<SiftScopeGroupBinsC>()).bin_n[b] = v;
+                                    (*rec[b_off..].as_mut_ptr().cast::<SiftScopeGroupBinsC>()).bin_n[b] = v;
                                 }
-                                rec = rec.add(gs);
                             }
                         }
                     }

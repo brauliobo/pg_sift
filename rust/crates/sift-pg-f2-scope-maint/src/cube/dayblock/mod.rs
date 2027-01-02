@@ -60,7 +60,9 @@ impl SiftScopeDayTableC {
         if nm == 0 || slot >= self.cap {
             return &[];
         }
-        unsafe { opt_slice(self.meas.add((slot as usize) * nm), nm) }
+        let start = (slot as usize) * nm;
+        // SAFETY: `self.meas` holds `self.cap * nm` elements.
+        unsafe { &opt_slice(self.meas, (self.cap as usize) * nm)[start..start + nm] }
     }
     #[inline]
     pub fn leaf_slice_mut(&mut self, slot: u32) -> &mut [SiftScopeLeafAggC] {
@@ -68,12 +70,19 @@ impl SiftScopeDayTableC {
         if nm == 0 || slot >= self.cap {
             return &mut [];
         }
-        unsafe { opt_slice_mut(self.meas.add((slot as usize) * nm), nm) }
+        let start = (slot as usize) * nm;
+        // SAFETY: `self.meas` holds `self.cap * nm` elements.
+        unsafe { &mut opt_slice_mut(self.meas, (self.cap as usize) * nm)[start..start + nm] }
     }
     #[inline]
     pub(crate) fn leaf_ptr_mut(&self, slot: u32) -> *mut SiftScopeLeafAggC {
         let nm = usize::from(self.shape.nmeas);
-        if nm > 0 && slot < self.cap { unsafe { self.meas.add((slot as usize) * nm) } } else { ptr::null_mut() }
+        if nm == 0 || slot >= self.cap {
+            return ptr::null_mut();
+        }
+        let start = (slot as usize) * nm;
+        // SAFETY: `self.meas` holds `self.cap * nm` elements.
+        unsafe { opt_slice_mut(self.meas, (self.cap as usize) * nm)[start..].as_mut_ptr() }
     }
     #[inline]
     pub fn meas_all(&self) -> &[SiftScopeLeafAggC] {
@@ -92,7 +101,8 @@ impl SiftScopeDayTableC {
             let leaves = if nm == 0 || de.slot >= self.cap {
                 &mut []
             } else {
-                opt_slice_mut(self.meas.add((de.slot as usize) * nm), nm)
+                let start = (de.slot as usize) * nm;
+                &mut opt_slice_mut(self.meas, (self.cap as usize) * nm)[start..start + nm]
             };
             (de, leaves)
         }
@@ -165,17 +175,28 @@ impl SiftScopeDayTableC {
                 crate::f2::cube::extrema::mm_and(to.bin_meas, grown),
             );
             {
-                for i in 0..(self.n as usize) {
-                    let entry = &*self.e.add(i);
-                    let leaf = meas.add((entry.slot as usize) * new_nmeas);
-                    if from > 0 && !self.meas.is_null() {
-                        sift_pg_base::guard::copy_opt(
-                            self.meas.add((entry.slot as usize) * (from as usize)),
-                            leaf,
-                            from as usize,
-                        );
+                let entries = opt_slice(self.e, self.n as usize);
+                let old_all = if from > 0 && !self.meas.is_null() {
+                    opt_slice(self.meas, (self.cap as usize) * (from as usize))
+                } else {
+                    &[]
+                };
+                let new_all = opt_slice_mut(
+                    meas.cast::<core::mem::MaybeUninit<SiftScopeLeafAggC>>(),
+                    (self.cap as usize) * new_nmeas,
+                );
+                for entry in entries {
+                    let s = entry.slot as usize;
+                    let leaf = &mut new_all[s * new_nmeas..(s + 1) * new_nmeas];
+                    if !old_all.is_empty() {
+                        let old_start = s * (from as usize);
+                        for (dst, &src) in
+                            leaf[..from as usize].iter_mut().zip(&old_all[old_start..old_start + from as usize])
+                        {
+                            dst.write(src);
+                        }
                     }
-                    sift_sday_null_leaves(&self.shape, opt_slice_mut(leaf.cast(), new_nmeas), from, entry.row_count);
+                    sift_sday_null_leaves(&self.shape, leaf, from, entry.row_count);
                 }
                 pfree(self.meas);
             }
@@ -301,16 +322,14 @@ fn sday_slot(tr: &mut SiftScopeDayTableC, day_id: i32, shape: SiftScopeShapeC) -
         let slot = tr.n;
         tr.idix().prepare_insert(&mut at, SDAY_SORTED_MAX)?;
         tr.n += 1;
-        let de = tr.e.add(at as usize);
-        *de = SiftScopeDayEntryC { day_id, slot, ..SiftScopeDayEntryC::default() };
+        opt_slice_mut(tr.e, tr.cap as usize)[at as usize] =
+            SiftScopeDayEntryC { day_id, slot, ..SiftScopeDayEntryC::default() };
         if tr.shape.nmeas > 0 {
             let nm = usize::from(tr.shape.nmeas);
-            let leaf = tr.meas.add((slot as usize) * nm);
-            sift_pg_base::zero::zero_slice(leaf, nm);
-            let leaves = opt_slice_mut(leaf, nm);
+            let start = (slot as usize) * nm;
+            let leaves = &mut opt_slice_mut(tr.meas, (tr.cap as usize) * nm)[start..start + nm];
             for (idx, leaf) in leaves.iter_mut().enumerate() {
-                let m = idx as u32;
-                leaf.zflags = leaf_flags(&tr.shape, m);
+                *leaf = SiftScopeLeafAggC { zflags: leaf_flags(&tr.shape, idx as u32), ..SiftScopeLeafAggC::default() };
             }
         }
         tr.idix().after_insert(at)?;

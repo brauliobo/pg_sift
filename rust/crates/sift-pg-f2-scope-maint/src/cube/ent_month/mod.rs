@@ -133,10 +133,16 @@ fn em_too_sparse(a: &SiftEntityMonthAccC) -> bool {
         || (!a.drop_part_id && sift_em_hll_estimate(&a.global_hll[..EM_HLL_M]) > lim)
 }
 pub(in crate::cube) fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> &EmSlotHdrC {
-    unsafe { &*a.slots.add(idx as usize * a.slot_size).cast() }
+    let off = idx as usize * a.slot_size;
+    // SAFETY: `a.slots` holds `a.cap` slots of `a.slot_size` bytes aligned for `EmSlotHdrC`.
+    unsafe { &*sift_pg_base::guard::opt_slice(a.slots, (a.cap as usize) * a.slot_size)[off..].as_ptr().cast() }
 }
 pub(in crate::cube) fn em_slot_header_mut(a: &mut SiftEntityMonthAccC, idx: u32) -> &mut EmSlotHdrC {
-    unsafe { &mut *a.slots.add(idx as usize * a.slot_size).cast() }
+    let off = idx as usize * a.slot_size;
+    // SAFETY: `a.slots` holds `a.cap` slots of `a.slot_size` bytes aligned for `EmSlotHdrC`.
+    unsafe {
+        &mut *sift_pg_base::guard::opt_slice_mut(a.slots, (a.cap as usize) * a.slot_size)[off..].as_mut_ptr().cast()
+    }
 }
 struct EntityMonthSlot<'a> {
     hdr: &'a mut EmSlotHdrC,
@@ -148,42 +154,48 @@ struct EntityMonthSlot<'a> {
 }
 impl EntityMonthSlot<'_> {
     fn at(a: &mut SiftEntityMonthAccC, idx: u32) -> EntityMonthSlot<'_> {
+        let ssz = a.slot_size;
+        let off = idx as usize * ssz;
+        let n = usize::from(a.shape.nmeas);
+        let nbins = usize::from(a.nbins);
+        let hdr_sz = size_of::<EmSlotHdrC>();
+        let leaves_sz = n * size_of::<EmLeafC>();
+        let days_slots = (n + 1) & !1;
+        let days_sz = days_slots * size_of::<u32>();
+        // SAFETY: `a.slots` holds `a.cap` aligned slots with layout `EmSlotHdrC | [EmLeafC; n] | [u32; (n+1)&!1] | [[u64; 5]; nbins]`.
         unsafe {
-            let p = a.slots.add(idx as usize * a.slot_size);
-            let n = usize::from(a.shape.nmeas);
-            let leaves = p.add(size_of::<EmSlotHdrC>()).cast::<EmLeafC>();
-            let days = leaves.add(n).cast::<u32>();
-            let bins = days.add((n + 1) & !1).cast::<[u64; 5]>();
+            let slot = &mut sift_pg_base::guard::opt_slice_mut(a.slots, (a.cap as usize) * ssz)[off..off + ssz];
+            let (hdr_b, rest) = slot.split_at_mut(hdr_sz);
+            let (leaves_b, rest) = rest.split_at_mut(leaves_sz);
+            let (days_b, bins_b) = rest.split_at_mut(days_sz);
             EntityMonthSlot {
-                hdr: &mut *p.cast(),
+                hdr: &mut *hdr_b.as_mut_ptr().cast(),
                 bin_slots: &a.bin_slot,
                 cut: &a.bin_cut,
-                leaves: sift_pg_base::guard::opt_slice_mut(leaves, n),
-                days: sift_pg_base::guard::opt_slice_mut(days, n),
-                bins: sift_pg_base::guard::opt_slice_mut(bins, usize::from(a.nbins)),
+                leaves: sift_pg_base::guard::opt_slice_mut(leaves_b.as_mut_ptr().cast(), n),
+                days: sift_pg_base::guard::opt_slice_mut(days_b.as_mut_ptr().cast(), n),
+                bins: sift_pg_base::guard::opt_slice_mut(bins_b.as_mut_ptr().cast(), nbins),
             }
         }
     }
 }
 fn em_slot_dims(a: &mut SiftEntityMonthAccC, idx: u32) -> &mut [SiftScopeDimC] {
     let n = a.ndim_all as usize;
-    unsafe { sift_pg_base::guard::opt_slice_mut(a.slot_dims.add(idx as usize * n), n) }
+    let start = idx as usize * n;
+    // SAFETY: `a.slot_dims` holds `a.cap * n` `SiftScopeDimC` entries.
+    unsafe { &mut sift_pg_base::guard::opt_slice_mut(a.slot_dims, (a.cap as usize) * n)[start..start + n] }
 }
 fn em_release_dims(a: &mut SiftEntityMonthAccC, free_arr: bool) {
     unsafe {
         if !a.slot_dims.is_null() {
             let total = (a.n as usize) * (a.ndim_all as usize);
-            for i in 0..total {
-                {
-                    sift_sdim_release(&mut *a.slot_dims.add(i))
-                };
+            for dim in sift_pg_base::guard::opt_slice_mut(a.slot_dims, total) {
+                sift_sdim_release(dim);
             }
         }
         a.dim_bytes = 0;
         if free_arr && !a.slot_dims.is_null() {
-            {
-                pfree(a.slot_dims)
-            };
+            pfree(a.slot_dims);
             a.slot_dims = ptr::null_mut();
         }
     }
@@ -352,7 +364,8 @@ pub(in crate::cube) fn sift_rs_f2a_em_slot_add_row(
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
             let mut dim_bytes = ar.dim_bytes;
             let n = ar.ndim_all as usize;
-            let dims = sift_pg_base::guard::opt_slice_mut(ar.slot_dims.add(dim as usize * n), n);
+            let start = dim as usize * n;
+            let dims = &mut sift_pg_base::guard::opt_slice_mut(ar.slot_dims, (ar.cap as usize) * n)[start..start + n];
             let st = sift_rs_f2a_scube_dim_add_row(
                 &sh,
                 dims,

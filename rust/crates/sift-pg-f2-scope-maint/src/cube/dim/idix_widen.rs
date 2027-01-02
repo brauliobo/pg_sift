@@ -8,55 +8,54 @@ pub unsafe fn sift_scube_shape_dim_note(
     valid: &[bool],
     bin_cut: &[[f64; 2]],
 ) {
-    unsafe {
-        let gm = rec_m_mut(rec, nk);
-        let ge = if sr.minmax { rec_ext_mut(sr, rec, nk) } else { ptr::null_mut() };
-        let gb = if sr.dim_bins && mm_any(sr.bin_meas) && !bin_cut.is_empty() {
-            rec_bins_mut(sr, rec, nk)
-        } else {
-            ptr::null_mut()
-        };
+    let nmeas = usize::from(sr.nmeas);
+    let nbins = shape_nbins(sr) as usize;
+    let has_bins = sr.dim_bins && mm_any(sr.bin_meas) && !bin_cut.is_empty();
+    // SAFETY: `rec` is a live group record for shape `sr` and `rr.meas[mi]` holds `rr.n` rows.
+    let (gm, ge, gb) = unsafe {
         let cnt = rec_cnt_mut(rec, nk);
         *cnt = u64::wrapping_add(*cnt, 1);
-        for m in 0..u32::from(sr.nmeas) {
-            let mi = m as usize;
-            if !sift_pg_base::guard::opt_slice(valid.as_ptr(), sr.nmeas as usize)[mi] {
-                continue;
-            }
-            let (v, g) = (
-                sift_pg_base::guard::opt_slice(rr.meas[mi], rr.n as usize)[row as usize],
-                &mut sift_pg_base::guard::opt_slice_mut(gm, sr.nmeas as usize)[mi],
+        let gm = opt_slice_mut(rec_m_mut(rec, nk), nmeas);
+        let ge = if sr.minmax { opt_slice_mut(rec_ext_mut(sr, rec, nk), nmeas) } else { &mut [] };
+        let gb = if has_bins { opt_slice_mut(rec_bins_mut(sr, rec, nk), nbins) } else { &mut [] };
+        (gm, ge, gb)
+    };
+    for m in 0..u32::from(sr.nmeas) {
+        let mi = m as usize;
+        if !valid[mi] {
+            continue;
+        }
+        // SAFETY: `rr.meas[mi]` has at least `rr.n` elements and `row < rr.n`.
+        let v = unsafe { opt_slice(rr.meas[mi], rr.n as usize)[row as usize] };
+        let g = &mut gm[mi];
+        let first = g.nn == 0;
+        g.nn += 1;
+        if mm_test(sr.float_meas, m) {
+            // SAFETY: `float_meas` selects the `sum_f` variant of `g.val`.
+            unsafe { g.val.sum_f += f64::from_bits(v as u64) };
+        } else {
+            // SAFETY: `!float_meas` selects the `sum` variant of `g.val`.
+            let sum = i128_from_a8(unsafe { g.val.sum }).wrapping_add(i128::from(v));
+            g.val.sum = i128_to_a8(sum);
+        }
+        if !ge.is_empty() {
+            let e = &mut ge[mi];
+            ext_add_one2_raw(
+                mm_test(sr.float_meas, m),
+                first,
+                v,
+                &mut e.min,
+                &mut e.max,
+                &mut e.min_cnt,
+                &mut e.max_cnt,
+                &mut e.min2_pack,
+                &mut e.max2_pack,
             );
-            let first = g.nn == 0;
-            g.nn += 1;
-            if mm_test(sr.float_meas, m) {
-                g.val.sum_f += f64::from_bits(v as u64);
-            } else {
-                {
-                    let sum = i128_from_a8(g.val.sum).wrapping_add(i128::from(v));
-                    g.val.sum = i128_to_a8(sum);
-                }
-            }
-            if !ge.is_null() {
-                let e = &mut sift_pg_base::guard::opt_slice_mut(ge, sr.nmeas as usize)[mi];
-                ext_add_one2_raw(
-                    mm_test(sr.float_meas, m),
-                    first,
-                    v,
-                    &mut e.min,
-                    &mut e.max,
-                    &mut e.min_cnt,
-                    &mut e.max_cnt,
-                    &mut e.min2_pack,
-                    &mut e.max2_pack,
-                );
-            }
-            if !gb.is_null() && mm_test(sr.bin_meas, m) {
-                let bi = shape_bin_ord(sr, m) as usize;
-                let bidx = bin_idx(sr, bin_cut, m, v);
-                sift_pg_base::guard::opt_slice_mut(gb, crate::cube::extrema::shape_nbins(sr) as usize)[bi].bin_n
-                    [bidx] += 1;
-            }
+        }
+        if !gb.is_empty() && mm_test(sr.bin_meas, m) {
+            let bi = shape_bin_ord(sr, m) as usize;
+            let bidx = bin_idx(sr, bin_cut, m, v);
+            gb[bi].bin_n[bidx] += 1;
         }
     }
 }
@@ -120,13 +119,12 @@ pub(in crate::cube) fn sift_scube_drop_dim_bins(ar: &mut SiftScopeCubeAccC) -> R
             let old_rsz = rec_size(&old_sh, u32::from(d.nk));
             let new_rsz = rec_size(&new_sh, u32::from(d.nk));
             if old_rsz != new_rsz && d.ngroups > 0 && !d.groups.is_null() {
-                let ng = palloc_checked((d.ngroups as usize) * new_rsz)?.cast::<c_char>();
-                for g in 0..(d.ngroups as usize) {
-                    sift_pg_base::guard::copy_opt(
-                        d.groups.add(g * old_rsz).cast::<u8>(),
-                        ng.add(g * new_rsz).cast::<u8>(),
-                        new_rsz,
-                    );
+                let n = d.ngroups as usize;
+                let ng = palloc_checked(n * new_rsz)?.cast::<c_char>();
+                let src = opt_slice(d.groups.cast::<u8>(), n * old_rsz);
+                let dst = opt_slice_mut(ng.cast::<u8>(), n * new_rsz);
+                for (s, t) in src.chunks_exact(old_rsz).zip(dst.chunks_exact_mut(new_rsz)) {
+                    t.copy_from_slice(&s[..new_rsz]);
                 }
                 pfree(d.groups);
                 d.groups = ng;
@@ -137,31 +135,23 @@ pub(in crate::cube) fn sift_scube_drop_dim_bins(ar: &mut SiftScopeCubeAccC) -> R
         Ok(())
     }
 }
-unsafe fn widen_record(from: &SiftScopeShapeC, to: &SiftScopeShapeC, src: *const c_char, dst: *mut c_char, nk: u32) {
-    unsafe {
-        let head = (nk as usize + 1) * size_of::<i64>();
-        let to_sz = rec_size(to, nk);
-        sift_pg_base::guard::opt_slice_mut(dst.cast::<u8>(), to_sz).fill(0);
-        sift_pg_base::guard::copy_opt(
-            src.cast::<u8>(),
-            dst.cast::<u8>(),
-            head + usize::from(from.nmeas) * size_of::<SiftScopeGroupMC>(),
-        );
-        if from.minmax {
-            sift_pg_base::guard::copy_opt(
-                rec_ext_mut(from, src.cast_mut(), nk).cast::<u8>(),
-                rec_ext_mut(to, dst, nk).cast::<u8>(),
-                usize::from(from.nmeas) * size_of::<SiftScopeGroupExtC>(),
-            );
-        }
-        let fbins = shape_nbins(from) as usize;
-        if fbins > 0 {
-            sift_pg_base::guard::copy_opt(
-                rec_bins_mut(from, src.cast_mut(), nk).cast::<u8>(),
-                rec_bins_mut(to, dst, nk).cast::<u8>(),
-                fbins * size_of::<SiftScopeGroupBinsC>(),
-            );
-        }
+fn widen_record(from: &SiftScopeShapeC, to: &SiftScopeShapeC, src: &[u8], dst: &mut [u8], nk: u32) {
+    let head = (nk as usize + 1) * size_of::<i64>();
+    let from_m = usize::from(from.nmeas) * size_of::<SiftScopeGroupMC>();
+    let to_m = usize::from(to.nmeas) * size_of::<SiftScopeGroupMC>();
+    dst.fill(0);
+    dst[..head + from_m].copy_from_slice(&src[..head + from_m]);
+    if from.minmax {
+        let len = usize::from(from.nmeas) * size_of::<SiftScopeGroupExtC>();
+        dst[head + to_m..head + to_m + len].copy_from_slice(&src[head + from_m..head + from_m + len]);
+    }
+    let fbins = shape_nbins(from) as usize;
+    if fbins > 0 {
+        let ext_sz = if from.minmax { size_of::<SiftScopeGroupExtC>() } else { 0 };
+        let s_off = head + usize::from(from.nmeas) * (size_of::<SiftScopeGroupMC>() + ext_sz);
+        let d_off = head + usize::from(to.nmeas) * (size_of::<SiftScopeGroupMC>() + ext_sz);
+        let len = fbins * size_of::<SiftScopeGroupBinsC>();
+        dst[d_off..d_off + len].copy_from_slice(&src[s_off..s_off + len]);
     }
 }
 pub(in crate::cube) fn scube_widen_inner(
@@ -185,11 +175,15 @@ pub(in crate::cube) fn scube_widen_inner(
             if d.groups.is_null() || d.cap == 0 {
                 continue;
             }
-            let old_rsz = rec_size(&from, u32::from(d.nk));
-            let new_rsz = rec_size(&wide, u32::from(d.nk));
+            let nk = u32::from(d.nk);
+            let old_rsz = rec_size(&from, nk);
+            let new_rsz = rec_size(&wide, nk);
             let groups = sift_pg_base::pg::palloc_checked((d.cap as usize) * new_rsz)?.cast::<c_char>();
-            for g in 0..(d.ngroups as usize) {
-                widen_record(&from, &wide, d.groups.add(g * old_rsz), groups.add(g * new_rsz), u32::from(d.nk));
+            let n = d.ngroups as usize;
+            let src = opt_slice(d.groups.cast::<u8>(), n * old_rsz);
+            let dst = opt_slice_mut(groups.cast::<u8>(), n * new_rsz);
+            for (s, t) in src.chunks_exact(old_rsz).zip(dst.chunks_exact_mut(new_rsz)) {
+                widen_record(&from, &wide, s, t, nk);
             }
             pfree(d.groups);
             d.groups = groups;
@@ -197,12 +191,13 @@ pub(in crate::cube) fn scube_widen_inner(
         if !a.leaf.is_null() && !mm_any(a.null_leaves) {
             let new_bytes = usize::from(wide.nmeas) * size_of::<SiftScopeLeafAggC>();
             a.leaf = sift_pg_base::pg::repalloc_checked(a.leaf.cast(), new_bytes)?.cast::<SiftScopeLeafAggC>();
+            let leaves = opt_slice_mut(a.leaf, usize::from(wide.nmeas));
             for m in u32::from(from.nmeas)..u32::from(wide.nmeas) {
-                a.leaf.add(m as usize).write(SiftScopeLeafAggC {
+                leaves[m as usize] = SiftScopeLeafAggC {
                     zflags: leaf_flags(&wide, m),
                     nnull: a.row_count,
                     ..SiftScopeLeafAggC::default()
-                });
+                };
             }
         } else {
             a.null_leaves = mm_or(a.null_leaves, grown);
@@ -242,9 +237,7 @@ pub(in crate::cube) fn sift_rs_f2a_scube_dim_merge_dims(
                 for g in 0..sdr.ngroups {
                     let srec = dim_rec(&srcr.shape, sdr, g);
                     let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
-                    for j in 0..nk {
-                        key[j as usize] = *rec_key(srec).add(j as usize);
-                    }
+                    key[..nk as usize].copy_from_slice(opt_slice(rec_key(srec), nk as usize));
                     let Some(at) = sift_sdim_group_for(s, ddr, &key)? else { break };
                     let drec = dim_rec(s, ddr, at);
                     scube_group_merge_inner(sr, drec, srec, nk);

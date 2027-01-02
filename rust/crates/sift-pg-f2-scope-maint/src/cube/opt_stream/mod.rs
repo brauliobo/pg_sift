@@ -25,9 +25,7 @@ use crate::f2::cube::wire::{
     put_dim_ext_top2, put_mm, put_pod, put_u8, put_var, put_var128, skip_dim_ext_counts, skip_dim_ext_top2, wire_unzig,
     wire_unzig128, wire_zig, wire_zig128,
 };
-use core::ffi::c_char;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_cube::opt_dir::{OptDirHeader, OptFrames};
 pub(crate) mod frames;

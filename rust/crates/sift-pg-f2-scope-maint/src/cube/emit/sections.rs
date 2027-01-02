@@ -162,7 +162,8 @@ fn l0_read_batch(
         let take = (L0_EMIT_BATCH as u32).min(em.l0_nentries - pos);
         *take_out = take;
         if !em.l0_entries.is_null() {
-            sift_pg_base::guard::copy_opt(em.l0_entries.add(pos as usize), buf.as_mut_ptr(), take as usize);
+            let src = sift_pg_base::guard::opt_slice(em.l0_entries, em.l0_nentries as usize);
+            buf[..take as usize].copy_from_slice(&src[pos as usize..(pos + take) as usize]);
             return Ok(());
         }
         let ebytes = scope_l0_entry_bytes(em.l0_entries_untimed);
@@ -180,12 +181,11 @@ fn l0_expand_entry(
 ) -> SiftScopeL0SliceEntryC {
     if em.l0_entries_untimed {
         let esz = size_of::<SiftScopeL0SliceEntryC>();
-        unsafe {
-            let entry = batch.as_mut_ptr().add(i as usize).cast::<u8>();
-            let src = batch.as_ptr().add(take as usize).cast::<u8>().sub(((take - i) as usize) * L0_UNTIMED_BYTES);
-            ptr::copy(src, entry, L0_UNTIMED_BYTES);
-            sift_pg_base::guard::opt_slice_mut(entry.add(L0_UNTIMED_BYTES), esz - L0_UNTIMED_BYTES).fill(0);
-        }
+        let bytes = record_bytes_mut(&mut batch[..take as usize]);
+        let dst = (i as usize) * esz;
+        let src = (take as usize) * esz - ((take - i) as usize) * L0_UNTIMED_BYTES;
+        bytes.copy_within(src..src + L0_UNTIMED_BYTES, dst);
+        bytes[dst + L0_UNTIMED_BYTES..dst + esz].fill(0);
     }
     batch[i as usize]
 }
@@ -196,80 +196,69 @@ pub fn sift_rs_f2a_emit_l0_section(
     em: &SiftEmitC,
     off64: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let emr = &*em;
-        let use64 = emr.l0.len() > u64::from(u32::MAX);
-        dir.as_mut_ptr().add(*nsec as usize).write(SiftScopeSecEntryC {
-            tag: SEC_SCOPE_L0_SLICE,
-            flags: 0,
-            pad: 0,
-            off: 0,
-            len: 0,
-        });
-        if out.len() == 0 {
-            sift_rs_f2a_scope_stream_range(out, emr.l0.get(), 0, emr.l0.len())?;
-        } else if emr.l0.get().memory().is_some_and(|b| !b.is_empty())
-            || emr.l0.get().is_stream()
-            || out.len() != emr.l0.len()
-        {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope object: unexpected bytes before slice directory",
-            ));
+    let emr = em;
+    let use64 = emr.l0.len() > u64::from(u32::MAX);
+    dir[*nsec as usize] = SiftScopeSecEntryC { tag: SEC_SCOPE_L0_SLICE, flags: 0, pad: 0, off: 0, len: 0 };
+    if out.len() == 0 {
+        sift_rs_f2a_scope_stream_range(out, emr.l0.get(), 0, emr.l0.len())?;
+    } else if emr.l0.get().memory().is_some_and(|b| !b.is_empty())
+        || emr.l0.get().is_stream()
+        || out.len() != emr.l0.len()
+    {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope object: unexpected bytes before slice directory"));
+    }
+    out.pad()?;
+    let mut cur = 0u64;
+    #[cfg(feature = "testing")]
+    let mut visits = crate::cube::fanout::Visits::default();
+    for pos in (0..emr.l0_nentries).step_by(L0_EMIT_BATCH) {
+        let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
+        let take = l0_read_checked_batch(emr, pos, &mut batch)?;
+        for i in 0..take {
+            let entry = l0_expand_entry(emr, &mut batch, take, i);
+            if entry.cube_len == 0 {
+                continue;
+            }
+            let off = if use64 {
+                cur + u64::from(entry.cube_off.wrapping_sub(cur as u32))
+            } else {
+                u64::from(entry.cube_off)
+            };
+            if !bytes_fit(emr.l0.get(), off, u64::from(entry.cube_len)) {
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "scope object: level-0 slice outside pool"));
+            }
+            cur = off + u64::from(entry.cube_len);
+            #[cfg(feature = "testing")]
+            visits.note(&entry);
         }
-        out.pad()?;
-        let mut cur = 0u64;
-        #[cfg(feature = "testing")]
-        let mut visits = crate::cube::fanout::Visits::default();
+        out.put_all(&batch[..take as usize])?;
+    }
+    #[cfg(feature = "testing")]
+    if emr.l0_entries.is_null() && emr.l0_nentries > 0 {
+        visits.report(emr, size_of::<[SiftScopeL0SliceEntryC; L0_EMIT_BATCH]>());
+    }
+    if use64 {
+        cur = 0;
         for pos in (0..emr.l0_nentries).step_by(L0_EMIT_BATCH) {
             let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
+            let mut hi = [0u32; L0_EMIT_BATCH];
             let take = l0_read_checked_batch(emr, pos, &mut batch)?;
             for i in 0..take {
                 let entry = l0_expand_entry(emr, &mut batch, take, i);
-                if entry.cube_len == 0 {
-                    continue;
-                }
-                let off = if use64 {
-                    cur + u64::from(entry.cube_off.wrapping_sub(cur as u32))
-                } else {
-                    u64::from(entry.cube_off)
-                };
-                if !bytes_fit(emr.l0.get(), off, u64::from(entry.cube_len)) {
-                    return Err(crate::err_of(SiftStatus::ErrInvariant, "scope object: level-0 slice outside pool"));
-                }
+                let off =
+                    if entry.cube_len > 0 { cur + u64::from(entry.cube_off.wrapping_sub(cur as u32)) } else { cur };
+                hi[i as usize] = (off >> 32) as u32;
                 cur = off + u64::from(entry.cube_len);
-                #[cfg(feature = "testing")]
-                visits.note(&entry);
             }
-            out.put_all(&batch[..take as usize])?;
+            out.put_all(&hi[..take as usize])?;
         }
-        #[cfg(feature = "testing")]
-        if emr.l0_entries.is_null() && emr.l0_nentries > 0 {
-            visits.report(emr, size_of::<[SiftScopeL0SliceEntryC; L0_EMIT_BATCH]>());
-        }
-        if use64 {
-            cur = 0;
-            for pos in (0..emr.l0_nentries).step_by(L0_EMIT_BATCH) {
-                let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
-                let mut hi = [0u32; L0_EMIT_BATCH];
-                let take = l0_read_checked_batch(emr, pos, &mut batch)?;
-                for i in 0..take {
-                    let entry = l0_expand_entry(emr, &mut batch, take, i);
-                    let off =
-                        if entry.cube_len > 0 { cur + u64::from(entry.cube_off.wrapping_sub(cur as u32)) } else { cur };
-                    hi[i as usize] = (off >> 32) as u32;
-                    cur = off + u64::from(entry.cube_len);
-                }
-                out.put_all(&hi[..take as usize])?;
-            }
-            *off64 = true;
-        }
-        let f: [u32; 2] = [emr.l0_nentries, if use64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }];
-        out.put(&f)?;
-        out.put(&emr.l0.len())?;
-        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, 0);
-        Ok(())
+        *off64 = true;
     }
+    let f: [u32; 2] = [emr.l0_nentries, if use64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }];
+    out.put(&f)?;
+    out.put(&emr.l0.len())?;
+    sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, 0);
+    Ok(())
 }
 pub(in crate::cube) fn sift_emit_parts(
     em: &mut SiftEmitC,

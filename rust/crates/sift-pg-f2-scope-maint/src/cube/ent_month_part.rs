@@ -276,14 +276,16 @@ pub fn sift_rs_f2a_em_collapse_parts(ar: &mut SiftEntityMonthAccC) -> Result<boo
                     sift_rs_f2a_em_merge_slot(ar, (out - 1) as u32, i as u32)?;
                 } else {
                     if out != i {
-                        sift_pg_base::guard::copy_opt(ar.slots.add(i * ssz), ar.slots.add(out * ssz), ssz);
+                        let slots = sift_pg_base::guard::opt_slice_mut(ar.slots, n * ssz);
+                        slots.copy_within(i * ssz..(i + 1) * ssz, out * ssz);
                     }
                     out += 1;
                 }
             }
             if !ar.slot_dims.is_null() {
                 let ndim = ar.ndim_all as usize;
-                let mut owner = vec![0u32; ar.cap as usize];
+                let cap_u = ar.cap as usize;
+                let mut owner = vec![0u32; cap_u];
                 for j in 0..out {
                     let ds = slot_dim_slot(em_slot_at(ar, j as u32));
                     owner[ds as usize] = (j + 1) as u32;
@@ -296,18 +298,16 @@ pub fn sift_rs_f2a_em_collapse_parts(ar: &mut SiftEntityMonthAccC) -> Result<boo
                     }
                     if owner[j] != 0 {
                         let k = (owner[j] - 1) as usize;
-
+                        let all_dims = sift_pg_base::guard::opt_slice_mut(ar.slot_dims, cap_u * ndim);
                         for d in 0..ndim {
-                            let pj = ar.slot_dims.add(j * ndim + d);
-                            let ps = ar.slot_dims.add(src * ndim + d);
-                            ptr::swap(pj, ps);
+                            all_dims.swap(j * ndim + d, src * ndim + d);
                         }
                         set_slot_dim_slot(em_slot_header_mut(ar, k as u32), src as u32);
                         owner[src] = (k + 1) as u32;
                     } else {
+                        let all_dims = sift_pg_base::guard::opt_slice_mut(ar.slot_dims, cap_u * ndim);
                         for d in 0..ndim {
-                            core::ptr::copy(ar.slot_dims.add(src * ndim + d), ar.slot_dims.add(j * ndim + d), 1);
-                            ar.slot_dims.add(src * ndim + d).write(SiftScopeDimC::default());
+                            all_dims[j * ndim + d] = core::mem::take(&mut all_dims[src * ndim + d]);
                         }
                         owner[src] = 0;
                     }
@@ -401,9 +401,10 @@ pub fn sift_rs_f2a_em_drain_parts(ar: &mut SiftEntityMonthAccC) -> Result<(), si
                 for part in &mut ar.parts[..ar.nparts as usize] {
                     sift_rs_f2a_em_flush_frame(part_file(&part.f)?, PgBytes::from_mut((&raw mut part.frame).cast()))?;
                 }
+                let pend = sift_pg_base::guard::opt_slice_mut(ar.pend, ar.pend_cap as usize);
                 for part in &mut ar.parts[..ar.nparts as usize] {
                     pfree(core::mem::take(&mut part.frame).data.cast::<u8>());
-                    ar.pend.add(ar.npend as usize).write(core::mem::take(part));
+                    pend[ar.npend as usize] = core::mem::take(part);
                     ar.npend += 1;
                 }
                 ar.parted = false;
@@ -412,7 +413,9 @@ pub fn sift_rs_f2a_em_drain_parts(ar: &mut SiftEntityMonthAccC) -> Result<(), si
                 break;
             }
             ar.npend -= 1;
-            let part = ar.pend.add(ar.npend as usize).replace(EmPartFileC::default());
+            let part = core::mem::take(
+                &mut sift_pg_base::guard::opt_slice_mut(ar.pend, ar.pend_cap as usize)[ar.npend as usize],
+            );
             if part.n > u64::from(ar.cap - ar.n) {
                 sift_rs_f2a_em_spill(ar)?;
             }

@@ -287,8 +287,8 @@ pub(crate) fn put_dim_sparse_vec(
         sift_sdim_sort(&shape, d);
         let (nk, ng) = (u32::from(d.nk), d.ngroups);
         let stride = rec_size(&shape, nk);
-        let groups = d.groups;
-        let records = (0..ng as usize).map(move |g| groups.add(g * stride));
+        let groups_bytes = sift_pg_base::guard::opt_slice(d.groups.cast::<u8>(), (ng as usize) * stride);
+        let records = groups_bytes.chunks_exact(stride);
         let mask_bytes = (ng as usize).div_ceil(8);
         let mut nn_bits = vec![0u8; mask_bytes];
         if i >= ndims {
@@ -301,7 +301,7 @@ pub(crate) fn put_dim_sparse_vec(
         out.put_vars(records.len() * nk as usize, |w| {
             let mut previous: &[i64] = &[];
             for (g, rec) in records.clone().enumerate() {
-                let keys = sift_pg_base::guard::opt_slice(rec_key(rec), nk as usize);
+                let keys = sift_pg_base::guard::opt_slice(rec_key(rec.as_ptr().cast()), nk as usize);
                 if g == 0 {
                     for &key in keys {
                         w.put(wire_zig(key));
@@ -317,13 +317,17 @@ pub(crate) fn put_dim_sparse_vec(
         });
         out.put_vars(records.len(), |w| {
             for rec in records.clone() {
-                w.put(*rec_cnt_mut(rec, nk));
+                w.put(*rec_cnt_mut(rec.as_ptr().cast_mut().cast(), nk));
             }
         });
+        let nmeas = usize::from(shape.nmeas);
+        let nbins = crate::f2::cube::extrema::shape_nbins(&shape) as usize;
         for m in 0..u32::from(shape.nmeas) {
             let mi = m as usize;
-            let measure = move |rec| &*rec_m_mut(rec, nk).add(mi);
-            let present = records.clone().filter(move |&rec| measure(rec).nn > 0);
+            let measure = move |rec: &[u8]| {
+                &sift_pg_base::guard::opt_slice(rec_m_mut(rec.as_ptr().cast_mut().cast(), nk), nmeas)[mi]
+            };
+            let present = records.clone().filter(move |rec| measure(rec).nn > 0);
             let mut nn_cnt = 0usize;
             nn_bits.fill(0);
             for (g, rec) in records.clone().enumerate() {
@@ -358,7 +362,9 @@ pub(crate) fn put_dim_sparse_vec(
                 }
             }
             if shape.minmax {
-                let extrema = present.clone().map(|rec| &*rec_ext_mut(&shape, rec, nk).add(mi));
+                let extrema = present.clone().map(|rec| {
+                    &sift_pg_base::guard::opt_slice(rec_ext_mut(&shape, rec.as_ptr().cast_mut().cast(), nk), nmeas)[mi]
+                });
                 if float_bits && is_flt {
                     for ext in extrema.clone() {
                         out.extend_from_slice(&ext.min.to_ne_bytes());
@@ -387,7 +393,13 @@ pub(crate) fn put_dim_sparse_vec(
                 for b in 0..5 {
                     out.put_vars(nn_cnt, |w| {
                         for rec in present.clone() {
-                            w.put((*rec_bins_mut(&shape, rec, nk).add(ord)).bin_n[b]);
+                            w.put(
+                                sift_pg_base::guard::opt_slice(
+                                    rec_bins_mut(&shape, rec.as_ptr().cast_mut().cast(), nk),
+                                    nbins,
+                                )[ord]
+                                    .bin_n[b],
+                            );
                         }
                     });
                 }

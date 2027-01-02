@@ -36,7 +36,6 @@ impl SiftMaxHeapC {
         }
         let bytes = cap as usize * size_of::<u32>();
         let old = self.cap as usize;
-        let extra = cap as usize - old;
         unsafe {
             self.ord = try_regrow_in(sift_pg_base::pg::context(ptr::null_mut()), self.ord.cast(), bytes, false)?
                 .as_ptr()
@@ -44,8 +43,8 @@ impl SiftMaxHeapC {
             self.pos = try_regrow_in(sift_pg_base::pg::context(ptr::null_mut()), self.pos.cast(), bytes, false)?
                 .as_ptr()
                 .cast();
-            sift_pg_base::zero::zero_slice(self.ord.add(old), extra);
-            sift_pg_base::zero::fill_bytes(self.pos.add(old), 0xff, extra);
+            sift_pg_base::guard::opt_slice_mut(self.ord, cap as usize)[old..].fill(0);
+            sift_pg_base::guard::opt_slice_mut(self.pos, cap as usize)[old..].fill(u32::MAX);
         }
         self.cap = cap;
         Ok(())
@@ -107,8 +106,9 @@ pub fn sift_rs_f2a_topk_order_add(
             or.rank = regrow_in(cx.as_ptr(), or.rank.cast::<u8>(), bytes).cast::<u32>();
         }
         let idx = or.nparts as usize;
-        or.base.add(idx).write(base);
-        or.rank.add(idx).write(rank);
+        let cap_u = or.cap as usize;
+        sift_pg_base::guard::opt_slice_mut(or.base, cap_u)[idx] = base;
+        sift_pg_base::guard::opt_slice_mut(or.rank, cap_u)[idx] = rank;
         or.nparts += 1;
     }
     Ok(())

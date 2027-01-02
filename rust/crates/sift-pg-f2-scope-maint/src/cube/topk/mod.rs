@@ -252,9 +252,12 @@ impl<T: TimeEntry> IdixTable<'_, T> {
                 *self.unsorted = true;
                 *lo = self.n;
             } else {
+                let n = self.n as usize;
+                let lo_u = *lo as usize;
+                // SAFETY: caller ensured `self.entries` has capacity for at least `self.n + 1` elements.
                 unsafe {
-                    let p = self.entries.add(*lo as usize);
-                    ptr::copy(p, p.add(1), (self.n - *lo) as usize);
+                    let bytes = sift_pg_base::guard::opt_slice_mut(self.entries.cast::<u8>(), (n + 1) * size_of::<T>());
+                    bytes.copy_within(lo_u * size_of::<T>()..n * size_of::<T>(), (lo_u + 1) * size_of::<T>());
                 }
             }
         }
@@ -265,10 +268,11 @@ impl<T: TimeEntry> IdixTable<'_, T> {
             if self.n * 2 > *self.ht_cap {
                 return self.rebuild();
             }
+            // SAFETY: `self.ht` has `*self.ht_cap` slots and `self.entries` has `self.n` entries (`lo < self.n`).
             unsafe {
                 note(
                     sift_pg_base::guard::opt_slice_mut(*self.ht, *self.ht_cap as usize),
-                    (*self.entries.add(lo as usize)).id(),
+                    sift_pg_base::guard::opt_slice(self.entries, self.n as usize)[lo as usize].id(),
                     lo,
                 );
             }
@@ -376,7 +380,7 @@ pub fn sift_rs_f2a_mmap_add(
             }
             IdixTable::from_map(ar).prepare_insert(&mut lo, MMAP_SORTED_MAX)?;
             ar.n += 1;
-            ar.e.add(lo as usize).write(SiftMonthMapEntryC { month_id, n: 0, cap: 0, pad: 0, ord: ptr::null_mut() });
+            ar.entries_mut()[lo as usize] = SiftMonthMapEntryC { month_id, n: 0, cap: 0, pad: 0, ord: ptr::null_mut() };
             IdixTable::from_map(ar).after_insert(lo)?;
         }
         ar.last = lo;
@@ -395,7 +399,7 @@ pub fn sift_rs_f2a_mmap_add(
             )
             .cast::<u32>();
         }
-        e.ord.add(e.n as usize).write(ordinal);
+        sift_pg_base::guard::opt_slice_mut(e.ord, e.cap as usize)[e.n as usize] = ordinal;
         e.n += 1;
         Ok(())
     }

@@ -289,13 +289,14 @@ fn fold_dim_sparse(
             }
             return Ok(());
         }
-        let base = dim.groups;
+        let groups_bytes = sift_pg_base::guard::opt_slice_mut(dim.groups.cast::<u8>(), (dim.ngroups as usize) * gs);
         for &di in didx.iter() {
             if cr.bad {
                 return Ok(());
             }
             let cnt = cr.get_var();
-            *rec_cnt_mut(base.add((di as usize) * gs), nk) += cnt;
+            let rec = &mut groups_bytes[(di as usize) * gs..];
+            *rec_cnt_mut(rec.as_mut_ptr().cast(), nk) += cnt;
         }
         let lay = DimRecLayout::new(&ar.shape, nk);
         let (m_base, e_base, b_base) = (lay.m_base, lay.e_base, lay.b_base);
@@ -379,7 +380,8 @@ fn fold_dim_sparse(
                 let src = &cr.remaining()[..need_bytes];
                 cr.skip_bytes(need_bytes);
                 for g in 0..ng_u {
-                    let gm = &mut *base.add((didx[g] as usize) * gs + m_off).cast::<SiftScopeGroupMC>();
+                    let gm =
+                        &mut *groups_bytes[(didx[g] as usize) * gs + m_off..].as_mut_ptr().cast::<SiftScopeGroupMC>();
                     had_old[g] = gm.nn > 0;
                     gm.nn += nns[g];
                     let off = g * 8;
@@ -400,7 +402,8 @@ fn fold_dim_sparse(
                     if nn == 0 {
                         continue;
                     }
-                    let gm = &mut *base.add((didx[g] as usize) * gs + m_off).cast::<SiftScopeGroupMC>();
+                    let gm =
+                        &mut *groups_bytes[(didx[g] as usize) * gs + m_off..].as_mut_ptr().cast::<SiftScopeGroupMC>();
                     had_old[g] = gm.nn > 0;
                     gm.nn += nn;
                     if is_flt {
@@ -455,7 +458,8 @@ fn fold_dim_sparse(
                     if nns[g] == 0 {
                         continue;
                     }
-                    let dex = &mut *base.add((didx[g] as usize) * gs + e_off).cast::<SiftScopeGroupExtC>();
+                    let dex =
+                        &mut *groups_bytes[(didx[g] as usize) * gs + e_off..].as_mut_ptr().cast::<SiftScopeGroupExtC>();
                     crate::f2::cube::cube::ops::ext_merge_group_fast(sh, m, is_flt, had_old[g], dex, &s_ext[g]);
                 }
             }
@@ -475,7 +479,10 @@ fn fold_dim_sparse(
                                 cr.bad = true;
                                 return Ok(());
                             }
-                            (*base.add((didx[g] as usize) * gs + b_off).cast::<SiftScopeGroupBinsC>()).bin_n[b] += v;
+                            (*groups_bytes[(didx[g] as usize) * gs + b_off..]
+                                .as_mut_ptr()
+                                .cast::<SiftScopeGroupBinsC>())
+                            .bin_n[b] += v;
                         }
                     }
                 }
@@ -665,8 +672,9 @@ fn scube_fold_bytes_with_scratch(
             return Ok(None);
         }
         let dst_rows = dr.row_count;
-        for mi in 0..nmeas {
-            leaf_merge(&dr.shape, mi as u32, &mut *dr.leaf.add(mi), dst_rows, &tmp_leaves[mi], h.row_count);
+        let dst_leaves = sift_pg_base::guard::opt_slice_mut(dr.leaf, nmeas);
+        for (mi, dst_leaf) in dst_leaves.iter_mut().enumerate() {
+            leaf_merge(&dr.shape, mi as u32, dst_leaf, dst_rows, &tmp_leaves[mi], h.row_count);
         }
         crate::f2::cube::cube::ops::scube_merge_time(dr, &tmp_acc);
         dr.row_count += h.row_count;

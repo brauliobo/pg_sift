@@ -240,7 +240,7 @@ pub fn sift_rs_f2a_smonth_get(
         let mut at = match tr.locate(month_id) {
             Ok(slot) => {
                 tr.last = slot as u32;
-                return Ok(&mut (*tr.e.add(slot)).cube);
+                return Ok(&mut tr.entries_mut()[slot].cube);
             }
             Err(slot) => slot as u32,
         };
@@ -254,10 +254,9 @@ pub fn sift_rs_f2a_smonth_get(
         }
         crate::f2::cube::topk::IdixTable::from_months(tr).prepare_insert(&mut at, SMONTH_SORTED_MAX)?;
         tr.n += 1;
-        sift_pg_base::zero::zero_slice(tr.e.add(at as usize), 1);
         let added = {
             let ent = &mut tr.entries_mut()[at as usize];
-            ent.month_id = month_id;
+            *ent = SiftScopeMonthEntryC { month_id, cube: SiftScopeCubeAccC::default() };
             scube_init_inner(&mut ent.cube, shape)?;
             sift_scube_bytes(&ent.cube) - size_of::<SiftScopeCubeAccC>()
         };
@@ -280,12 +279,12 @@ impl SiftScopeMonthTableC {
     }
     pub(crate) fn find_mut(&mut self, month: i32) -> Option<&mut SiftScopeCubeAccC> {
         let at = self.locate(month).ok()?;
-        Some(unsafe { &mut (*self.e.add(at)).cube })
+        Some(&mut self.entries_mut()[at].cube)
     }
 }
 pub fn sift_smonth_find(t: &SiftScopeMonthTableC, month_id: i32) -> Option<&SiftScopeCubeAccC> {
     let at = t.locate(month_id).ok()?;
-    Some(unsafe { &(*t.e.add(at)).cube })
+    Some(&t.entries()[at].cube)
 }
 
 pub fn sift_rs_f2a_smonth_add_rows(

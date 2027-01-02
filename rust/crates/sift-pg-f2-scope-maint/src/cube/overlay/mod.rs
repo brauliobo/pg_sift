@@ -128,28 +128,32 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
             };
             &mut *out
         };
-        for i in 0..n {
-            if !kept.is_null() {
-                if sift_pg_base::guard::opt_slice(kept, n as usize)[i as usize] {
-                    continue;
-                }
+        let n_u = n as usize;
+        let kept_sl = if kept.is_null() { &[] } else { sift_pg_base::guard::opt_slice(kept, n_u) };
+        let changed_in = sift_pg_base::guard::opt_slice(changed, n_u);
+        let changed_out = sift_pg_base::guard::opt_slice_mut(or.changed, n_u);
+        let own_out = sift_pg_base::guard::opt_slice_mut(or.own, n_u);
+        let added_out = sift_pg_base::guard::opt_slice_mut(or.added, n_u);
+        let removed_out = sift_pg_base::guard::opt_slice_mut(or.removed, n_u);
+        for (i, &mem) in changed_in.iter().enumerate() {
+            if !kept_sl.is_empty() && kept_sl[i] {
+                continue;
             }
-            let mem = sift_pg_base::guard::opt_slice(changed, n as usize)[i as usize];
             let own = e.owns(mem, key)?;
             let was = old_member(m, r, e, key, mem)?;
-            or.changed.add(or.nchanged as usize).write(mem);
+            changed_out[or.nchanged as usize] = mem;
             or.nchanged += 1;
             if own {
-                or.own.add(or.nown as usize).write(mem);
+                own_out[or.nown as usize] = mem;
                 or.nown += 1;
             }
             if was == OldMember::Maybe {
                 or.exact = false;
             } else if was == OldMember::No && own {
-                or.added.add(or.nadded as usize).write(mem);
+                added_out[or.nadded as usize] = mem;
                 or.nadded += 1;
             } else if was == OldMember::Yes && !own {
-                or.removed.add(or.nremoved as usize).write(mem);
+                removed_out[or.nremoved as usize] = mem;
                 or.nremoved += 1;
             }
         }

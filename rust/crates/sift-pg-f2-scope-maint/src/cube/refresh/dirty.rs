@@ -30,12 +30,12 @@ pub(super) fn pass_list(
         }
         let count: u32 = bits.iter().map(|w| w.count_ones()).sum();
         let all = (palloc((count as usize).max(1) * 4, false)).cast::<u32>();
+        let all_sl = sift_pg_base::guard::opt_slice_mut(all, count as usize);
         let mut n = 0usize;
         for (w, &v_init) in bits.iter().enumerate() {
             let mut v = v_init;
             while v != 0 {
-                let g = (w as u32) * 64 + v.trailing_zeros();
-                all.add(n).write(g);
+                all_sl[n] = (w as u32) * 64 + v.trailing_zeros();
                 n += 1;
                 v &= v - 1;
             }
@@ -96,11 +96,12 @@ pub(in crate::cube) fn sift_rs_f2a_scope_refresh_dirty(
 
         let mut keys = Vec::with_capacity(ndirty as usize);
         if status.is_ok() {
+            let plans_sl = sift_pg_base::guard::opt_slice_mut(plans, ndirty as usize);
             for (k, hit_k) in hits.iter_mut().enumerate().take(ndirty as usize) {
                 let dk = &dirty[k];
-                keys.push((&*dk).key);
+                keys.push((*dk).key);
                 let hk = held_granules_hit(held, dk, oldr.hdr.total_granules as u32, hit_k);
-                status = plan_dirty_key(old, spec, pm, dk, src, hit_k, &hk, &mut *plans.add(k), job);
+                status = plan_dirty_key(old, spec, pm, dk, src, hit_k, &hk, &mut plans_sl[k], job);
                 if !status.is_ok() {
                     break;
                 }
@@ -238,11 +239,8 @@ pub(super) fn prepare_part_swap(
         let is_pa = (oldr.hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0;
         let part_ids = if is_pa { palloc(cap_p * 8, true).cast::<u64>() } else { ptr::null_mut() };
         let part_phys_first = if is_pa { palloc(cap_p * 4, true).cast::<u32>() } else { ptr::null_mut() };
-        let dirty_part_ids = if is_pa {
-            palloc(((oldr.hdr.nparts + swr.nadded) as usize).max(1) * 8, false).cast::<u64>()
-        } else {
-            ptr::null_mut()
-        };
+        let dirty_cap = ((oldr.hdr.nparts + swr.nadded) as usize).max(1);
+        let dirty_part_ids = if is_pa { palloc(dirty_cap * 8, false).cast::<u64>() } else { ptr::null_mut() };
         let mut ndirty_part_ids = 0u32;
         sift_rs_f2a_v3_copy_parts(
             old,
@@ -252,18 +250,21 @@ pub(super) fn prepare_part_swap(
                 .then(|| sift_pg_base::guard::opt_slice_mut(part_phys_first, oldr.hdr.nparts as usize)),
         )?;
         retire_parts(swr, sift_pg_base::guard::opt_slice_mut(parts, oldr.hdr.nparts as usize))?;
-        let parts_s = sift_pg_base::guard::opt_slice(parts, (oldr.hdr.nparts) as usize);
+        let parts_mut = sift_pg_base::guard::opt_slice_mut(parts, cap_p);
+        let part_ids_mut = if is_pa { sift_pg_base::guard::opt_slice_mut(part_ids, cap_p) } else { &mut [] };
+        let part_phys_mut = if is_pa { sift_pg_base::guard::opt_slice_mut(part_phys_first, cap_p) } else { &mut [] };
+        let dirty_ids_mut = if is_pa { sift_pg_base::guard::opt_slice_mut(dirty_part_ids, dirty_cap) } else { &mut [] };
         for p in 0..oldr.hdr.nparts {
-            let pe = &parts_s[p as usize];
+            let pe = &parts_mut[p as usize];
             if pe.part_gen == 0 {
                 let old_pe = part_at(old, p)?;
                 if old_pe.part_gen != 0 {
                     retired_out
                         .push(SiftScopeGranRangeC { lo: pe.base_granule_idx, hi: pe.base_granule_idx + pe.ngranules });
-                    if !part_ids.is_null() {
-                        let pid = sift_pg_base::guard::opt_slice(part_ids, oldr.hdr.nparts as usize)[p as usize];
+                    if !part_ids_mut.is_empty() {
+                        let pid = part_ids_mut[p as usize];
                         if pid != 0 {
-                            dirty_part_ids.add(ndirty_part_ids as usize).write(pid);
+                            dirty_ids_mut[ndirty_part_ids as usize] = pid;
                             ndirty_part_ids += 1;
                         }
                     }
@@ -274,21 +275,21 @@ pub(super) fn prepare_part_swap(
         let (mut nparts, mut max_part_gen) = (oldr.hdr.nparts, oldr.hdr.max_part_gen);
         let mut total64 = oldr.hdr.total_granules;
         for add in opt_slice(swr.added, swr.nadded as usize) {
-            if !part_ids.is_null() {
-                part_ids.add(nparts as usize).write(add.part_id);
+            if !part_ids_mut.is_empty() {
+                part_ids_mut[nparts as usize] = add.part_id;
                 if add.part_id != 0 {
-                    dirty_part_ids.add(ndirty_part_ids as usize).write(add.part_id);
+                    dirty_ids_mut[ndirty_part_ids as usize] = add.part_id;
                     ndirty_part_ids += 1;
                 }
             }
-            if !part_phys_first.is_null() {
-                part_phys_first.add(nparts as usize).write(add.phys_first);
+            if !part_phys_mut.is_empty() {
+                part_phys_mut[nparts as usize] = add.phys_first;
             }
-            parts.add(nparts as usize).write(SiftScopePartMapEntryC {
+            parts_mut[nparts as usize] = SiftScopePartMapEntryC {
                 part_gen: add.part_gen,
                 base_granule_idx: total64 as u32,
                 ngranules: add.ngranules,
-            });
+            };
             nparts += 1;
             total64 += u64::from(add.ngranules);
             if add.part_gen > max_part_gen {

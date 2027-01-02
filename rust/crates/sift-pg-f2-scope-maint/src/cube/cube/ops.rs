@@ -30,10 +30,10 @@ pub fn sift_scube_copy(src: &SiftScopeCubeAccC) -> Result<SiftScopeCubeAccC, Sif
 }
 fn copy_tables(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeCubeAccC) -> Result<(), SiftError> {
     unsafe {
-        dr.leaf =
-            sift_pg_base::pg::palloc_checked(usize::from(sr.shape.nmeas) * size_of::<SiftScopeLeafAggC>())?.cast();
-        for m in 0..u32::from(sr.shape.nmeas) {
-            dr.leaf.add(m as usize).write(leaf_at(sr, m));
+        let nmeas = usize::from(sr.shape.nmeas);
+        dr.leaf = sift_pg_base::pg::palloc_checked(nmeas * size_of::<SiftScopeLeafAggC>())?.cast();
+        for (m, dst) in sift_pg_base::guard::opt_slice_mut(dr.leaf, nmeas).iter_mut().enumerate() {
+            *dst = leaf_at(sr, m as u32);
         }
         for (sd, dd) in sr.dim.iter().zip(&mut dr.dim).chain(sr.rollup.iter().zip(&mut dr.rollup)) {
             *dd = SiftScopeDimC { ngroups: sd.ngroups, nk: sd.nk, overflow: sd.overflow, ..Default::default() };
@@ -332,29 +332,15 @@ pub(crate) fn ext_merge_group_fast(
 
 pub(crate) unsafe fn scube_group_merge_inner(shape: &SiftScopeShapeC, drec: *mut c_char, srec: *const c_char, nk: u32) {
     unsafe {
-        let m_base = (nk as usize + 1) * size_of::<i64>();
         let nmeas = u32::from(shape.nmeas);
         let nmeas_usize = usize::from(shape.nmeas);
         *rec_cnt_mut(drec, nk) += *rec_cnt_mut(srec.cast_mut(), nk);
-        let dm = sift_pg_base::guard::opt_slice_mut(
-            drec.add(m_base).cast::<crate::f2::cube::abi::SiftScopeGroupMC>(),
-            nmeas_usize,
-        );
-        let sm = sift_pg_base::guard::opt_slice(
-            srec.add(m_base).cast::<crate::f2::cube::abi::SiftScopeGroupMC>(),
-            nmeas_usize,
-        );
-        let e_base = m_base + nmeas_usize * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>();
+        let dm = sift_pg_base::guard::opt_slice_mut(rec_m_mut(drec, nk), nmeas_usize);
+        let sm = sift_pg_base::guard::opt_slice(rec_m_mut(srec.cast_mut(), nk), nmeas_usize);
         let flt_w = shape.float_meas.w;
         if shape.minmax {
-            let de = sift_pg_base::guard::opt_slice_mut(
-                drec.add(e_base).cast::<crate::f2::cube::abi::SiftScopeGroupExtC>(),
-                nmeas_usize,
-            );
-            let se = sift_pg_base::guard::opt_slice(
-                srec.add(e_base).cast::<crate::f2::cube::abi::SiftScopeGroupExtC>(),
-                nmeas_usize,
-            );
+            let de = sift_pg_base::guard::opt_slice_mut(rec_ext_mut(shape, drec, nk), nmeas_usize);
+            let se = sift_pg_base::guard::opt_slice(rec_ext_mut(shape, srec.cast_mut(), nk), nmeas_usize);
             for m in 0..nmeas {
                 let mi = m as usize;
                 let sg = &sm[mi];
@@ -389,17 +375,9 @@ pub(crate) unsafe fn scube_group_merge_inner(shape: &SiftScopeShapeC, drec: *mut
             }
         }
         if shape.dim_bins && mm_any(shape.bin_meas) {
-            let ext_sz = if shape.minmax { size_of::<crate::f2::cube::abi::SiftScopeGroupExtC>() } else { 0 };
-            let b_base = e_base + nmeas_usize * ext_sz;
             let nbins = crate::f2::cube::extrema::shape_nbins(shape) as usize;
-            let d_bins = sift_pg_base::guard::opt_slice_mut(
-                drec.add(b_base).cast::<crate::f2::cube::abi::SiftScopeGroupBinsC>(),
-                nbins,
-            );
-            let s_bins = sift_pg_base::guard::opt_slice(
-                srec.add(b_base).cast::<crate::f2::cube::abi::SiftScopeGroupBinsC>(),
-                nbins,
-            );
+            let d_bins = sift_pg_base::guard::opt_slice_mut(rec_bins_mut(shape, drec, nk), nbins);
+            let s_bins = sift_pg_base::guard::opt_slice(rec_bins_mut(shape, srec.cast_mut(), nk), nbins);
             for (dbin, sbin) in d_bins.iter_mut().zip(s_bins) {
                 for b in 0..5 {
                     dbin.bin_n[b] += sbin.bin_n[b];
