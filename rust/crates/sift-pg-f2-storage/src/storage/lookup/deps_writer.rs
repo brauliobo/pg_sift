@@ -395,12 +395,14 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
         }
     }
 }
-pub unsafe fn sift_deps_writer_has_rdep(w: Option<&SiftLookupDepsWriter>) -> bool {
+pub fn sift_deps_writer_has_rdep(w: Option<&SiftLookupDepsWriter>) -> bool {
+    // SAFETY: `w.rs` is null or owned by `w.own` until `sift_deps_writer_close`.
     w.and_then(|w| unsafe { w.rs.as_ref() }).is_some_and(|rs| rs.has_rdep)
 }
-pub unsafe fn sift_deps_writer_close(w: Option<&mut SiftLookupDepsWriter>) {
+pub fn sift_deps_writer_close(w: Option<&mut SiftLookupDepsWriter>) {
+    let Some(wr) = w else { return };
+    // SAFETY: `wr.own` and `wr.spool` are owned by `wr` and cleared before freeing.
     unsafe {
-        let Some(wr) = w else { return };
         if !wr.own.is_null() {
             let own = wr.own;
             wr.own = ptr::null_mut();

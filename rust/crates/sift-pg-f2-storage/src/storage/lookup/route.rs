@@ -147,11 +147,12 @@ fn route_records(ledger: &SiftDerivedLedger) -> Result<Range<usize>, SiftError> 
     }
     Ok(first..end)
 }
-unsafe fn open_route_leaf(
+fn open_route_leaf(
     index: &sift_abi::HostRel,
     rr: &SiftDerivedRecord,
     id: &RouteHdrIdentity,
 ) -> Option<RouteLeafData> {
+    // SAFETY: `index` is open and `rr.part` is a valid derived part descriptor.
     unsafe {
         if rr.link.derived_gen == 0 {
             return None;
@@ -180,7 +181,7 @@ unsafe fn open_route_leaf(
 pub(super) struct LookupRoutes(core::cell::RefCell<RouteViewEngine>);
 
 impl LookupRoutes {
-    pub(super) unsafe fn open(
+    pub(super) fn open(
         index: &sift_abi::HostRel,
         ledger: &SiftDerivedLedger,
         view: LookupView<'_>,
@@ -195,7 +196,7 @@ impl LookupRoutes {
         let mut engine = RouteViewEngine::default();
         for at in routes {
             let rec = ledger.record(at)?;
-            let Some(leaf) = scratch.mcxt().guarded(|| unsafe { open_route_leaf(index, &rec, &id) })? else {
+            let Some(leaf) = scratch.mcxt().guarded(|| open_route_leaf(index, &rec, &id))? else {
                 return Ok(None);
             };
             engine.push_leaf(leaf);
@@ -203,7 +204,7 @@ impl LookupRoutes {
         Ok(Some(Self(engine.into())))
     }
 
-    pub(super) unsafe fn affected(&self, dirty: &SiftLookupDirtyView) -> Result<bool, SiftError> {
+    pub(super) fn affected(&self, dirty: &SiftLookupDirtyView) -> Result<bool, SiftError> {
         let (eids, mhs) = unsafe {
             (
                 opt_slice(dirty.entity_ids.keys, dirty.entity_ids.n as usize),
@@ -228,7 +229,7 @@ impl LookupRoutes {
     }
 }
 
-unsafe fn load_fresh_rdep<'a>(
+fn load_fresh_rdep<'a>(
     cx: McxtRef<'a>,
     index: &'a sift_abi::HostRel,
     part_desc: &SiftPartDesc,
@@ -264,7 +265,7 @@ fn publish_leaves(
     Ok(())
 }
 
-unsafe fn write_leaf(
+fn write_leaf(
     index: &sift_abi::HostRel,
     build: &mut SiftDerivedBuild<'_>,
     bytes: &[u8],
@@ -294,7 +295,7 @@ unsafe fn write_leaf(
     Ok(fresh)
 }
 
-pub unsafe fn lookup_route_finish(
+pub fn lookup_route_finish(
     index: &sift_abi::HostRel,
     previous: Option<&SiftDerivedLedger>,
     build: &mut SiftDerivedBuild<'_>,
@@ -338,7 +339,7 @@ pub unsafe fn lookup_route_finish(
     if let Some(previous) = previous {
         for at in route_records(previous)? {
             let record = previous.record(at)?;
-            if let Some(leaf) = cx.guarded(|| unsafe { open_route_leaf(index, &record, &id) })? {
+            if let Some(leaf) = cx.guarded(|| open_route_leaf(index, &record, &id))? {
                 prior.push(record);
                 leaves.push(leaf);
             }
@@ -353,7 +354,7 @@ pub unsafe fn lookup_route_finish(
         for (i, &owner) in plan.owner.iter().enumerate() {
             if owner < 0 {
                 let r = current.record(plan.live_rec_idx[i] as usize)?;
-                let dep = unsafe { load_fresh_rdep(cx, index, &r.part, id.spec64) }?;
+                let dep = load_fresh_rdep(cx, index, &r.part, id.spec64)?;
                 deps.push((plan.ordinal[i] as u32, dep));
             }
         }
@@ -365,7 +366,7 @@ pub unsafe fn lookup_route_finish(
         };
         if let Some(bytes) = build_route_leaf_section_with_version(id, &plan, &leaves, &deps, budget, version, shards)?
         {
-            fresh = Some(cx.switch(|| unsafe { write_leaf(index, build, &bytes) })?);
+            fresh = Some(cx.switch(|| write_leaf(index, build, &bytes))?);
         } else {
             plan.prior_fold.fill(false);
         }

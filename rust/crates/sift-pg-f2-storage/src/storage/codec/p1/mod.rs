@@ -214,11 +214,12 @@ const _: () = assert!(core::mem::size_of::<CBuildSharedCodecs>() == 13616);
 const _: () = assert!(core::mem::size_of::<CF2Rel>() == 312);
 pub use crate::f2::storage::build::core::pg::build::{sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in};
 #[inline]
-pub(super) unsafe fn sift_r3_p1_zstd_train_dict(
+pub(super) fn sift_r3_p1_zstd_train_dict(
     dict: &mut [core::mem::MaybeUninit<u8>],
     samples: &[u8],
     sizes: &[usize],
 ) -> usize {
+    // SAFETY: `dict`, `samples`, and `sizes` are valid slices for the call.
     unsafe {
         crate::host::sift_colz_zstd_train_dict(
             dict.as_mut_ptr().cast(),
@@ -230,11 +231,12 @@ pub(super) unsafe fn sift_r3_p1_zstd_train_dict(
     }
 }
 #[inline]
-pub(super) unsafe fn sift_r3_p1_zstd_compress_zdict(
+pub(super) fn sift_r3_p1_zstd_compress_zdict(
     cdict: &sift_abi::handles::ZstdCDict,
     src: &[u8],
     dst: &mut [u8],
 ) -> usize {
+    // SAFETY: `cdict` is live and `src`/`dst` are valid slices for the call.
     unsafe {
         crate::host::sift_colz_compress_zdict(
             cdict.as_ptr(),

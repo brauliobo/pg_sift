@@ -167,12 +167,13 @@ unsafe extern "C" {
 pub use crate::pg::externs::sift_pg_raise_status;
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn sift_granule_open_part(
+pub(crate) fn sift_granule_open_part(
     rel: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     rec: &[u8],
     desc: &CGranuleDesc,
 ) -> CSiftGranuleView {
+    // SAFETY: `rel`, `part`, `rec`, and `desc` are live references for the call.
     unsafe {
         crate::host::sift_granule_open_part(
             rel.as_ptr(),

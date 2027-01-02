@@ -136,11 +136,10 @@ pub extern "C" fn sift_cfilt_stat_add(id: u32, delta: u64) {
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_cfilt_stat_read_local(out: *mut u64, reset: bool) {
-    if out.is_null() {
+pub extern "C" fn sift_cfilt_stat_read_local(out: Option<&mut [u64; SIFT_CFSTAT_COUNT]>, reset: bool) {
+    let Some(dst) = out else {
         return;
-    }
-    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, SIFT_CFSTAT_COUNT) };
+    };
     for (slot, stat) in dst.iter_mut().zip(CFILT_LOCAL_STATS.iter()) {
         *slot = if reset { stat.swap(0, Ordering::Relaxed) } else { stat.load(Ordering::Relaxed) };
     }

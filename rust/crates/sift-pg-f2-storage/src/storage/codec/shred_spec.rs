@@ -119,9 +119,6 @@ impl ShredArena {
         self.materialize(&parsed)
     }
 }
-pub unsafe extern "C" fn sift_shred_spec_deparse(spec: *const CSiftShredSpec) -> *const c_char {
-    if spec.is_null() {
-        return ptr::null();
-    }
-    unsafe { &*spec }.canonical
+pub extern "C" fn sift_shred_spec_deparse(spec: Option<&CSiftShredSpec>) -> *const c_char {
+    spec.map_or(ptr::null(), |s| s.canonical)
 }

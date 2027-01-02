@@ -73,23 +73,24 @@ pub(crate) struct LookupImages<'a> {
     pub wires: [&'a [u8]; 2],
     pub ranks: [&'a [u32]; 2],
 }
-pub(crate) unsafe fn finish_lookup_dicts<'a>(
-    cx: McxtRef<'a>,
-    dicts: [Option<&LookupDictBuilder>; 2],
-) -> LookupImages<'a> {
-    unsafe {
-        pg_global::result_out(LookupImages::default(), |images| {
-            for (i, dict) in dicts.into_iter().enumerate() {
-                if let Some(dict) = dict {
-                    let (wire, rank) = dict.finish_wire();
-                    images.wires[i] = cx.alloc_slice(&wire)?;
-                    images.ranks[i] = cx.alloc_slice(&rank)?;
+    pub(crate) fn finish_lookup_dicts<'a>(
+        cx: McxtRef<'a>,
+        dicts: [Option<&LookupDictBuilder>; 2],
+    ) -> LookupImages<'a> {
+        // SAFETY: `cx` is a live memory context; `LookupImages` holds only slices in `cx`.
+        unsafe {
+            pg_global::result_out(LookupImages::default(), |images| {
+                for (i, dict) in dicts.into_iter().enumerate() {
+                    if let Some(dict) = dict {
+                        let (wire, rank) = dict.finish_wire();
+                        images.wires[i] = cx.alloc_slice(&wire)?;
+                        images.ranks[i] = cx.alloc_slice(&rank)?;
+                    }
                 }
-            }
-            Ok(())
-        })
+                Ok(())
+            })
+        }
     }
-}
 /// C-ABI mirror of `SiftLookupRawHdr` (`src/col/f2/journal.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

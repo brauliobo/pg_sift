@@ -115,12 +115,13 @@ fn apply_lookup_cert(
         apply_pair(&record.lookup_stamp, !ledger.lookup_certified);
     }
 }
-unsafe fn verify_first_payload_identity(
+fn verify_first_payload_identity(
     index: &sift_abi::HostRel,
     ledger: &SiftDerivedLedger,
     view: LookupView<'_>,
     budget: Option<&PlanBudget>,
 ) -> bool {
+    // SAFETY: `index` is open and `view` is a live lookup view.
     unsafe {
         for i in 0..ledger.len() {
             let r = pg_global::result_out(SiftDerivedRecord::default(), |r| {
@@ -215,7 +216,7 @@ pub unsafe fn sift_lookup_plan_ctx_init(
     }
 }
 
-unsafe fn base_part_pruned(
+fn base_part_pruned(
     base: &crate::host::CDerivedBase,
     spec: Option<PgRef<'_, sift_abi::handles::SiftAggSpec>>,
     source: &SiftDerivedSourcePart,
@@ -282,7 +283,7 @@ fn charge(budget: Option<&PlanBudget>, bytes: u64) {
 mod range;
 use range::plan_payload_range;
 
-unsafe fn route_range_pruned(
+fn route_range_pruned(
     index: &sift_abi::HostRel,
     lctx: &LookupPlan,
     ledger: &SiftDerivedLedger,
@@ -330,7 +331,7 @@ unsafe fn route_range_pruned(
     }
     false
 }
-pub unsafe fn sift_lookup_route_record_pruned(
+pub fn sift_lookup_route_record_pruned(
     index: &sift_abi::HostRel,
     lctx: &LookupPlan,
     ledger: &SiftDerivedLedger,
@@ -340,20 +341,10 @@ pub unsafe fn sift_lookup_route_record_pruned(
     stamps_matched: &mut bool,
 ) -> bool {
     *stamps_matched = false;
-    unsafe {
-        let range = rec.payload_range();
-        route_range_pruned(
-            index,
-            lctx,
-            ledger,
-            rec,
-            &range,
-            spec,
-            view,
-            PgRef::from_raw(ledger.verdict.cast()),
-            stamps_matched,
-        )
-    }
+    let range = rec.payload_range();
+    // SAFETY: `ledger.verdict` is null or a live `SiftJournalVerdict`.
+    let verdict = unsafe { PgRef::from_raw(ledger.verdict.cast()) };
+    route_range_pruned(index, lctx, ledger, rec, &range, spec, view, verdict, stamps_matched)
 }
 #[derive(Debug)]
 pub struct SiftLookupPlanPartArgs<'a> {
