@@ -53,7 +53,7 @@ pub(crate) struct FoundColumns {
 }
 #[cfg(feature = "host-pg")]
 impl FoundColumns {
-    pub(crate) unsafe fn new(
+    pub(crate) fn new(
         cx: &sift_abi::HostMemCtx,
         schema: &crate::table::col::api::SiftColSchema,
     ) -> Result<Option<Self>, sift_host::SiftError> {
@@ -65,14 +65,10 @@ impl FoundColumns {
             .map(|(i, _)| i);
         let Some(first) = found.next() else { return Ok(None) };
         let end = found.next_back().unwrap_or(first) + 1;
-        let batch = unsafe { crate::leaf::arena_sort::cbatch_create_try(cx, schema)? };
+        let batch = { crate::leaf::arena_sort::cbatch_create_try(cx, schema)? };
         Ok(Some(Self { range: first..end, batch: batch.into() }))
     }
-    pub(crate) unsafe fn with_view<R>(
-        &mut self,
-        src: &SiftColBatchC,
-        apply: impl FnOnce(&mut SiftColBatchC) -> R,
-    ) -> R {
+    pub(crate) fn with_view<R>(&mut self, src: &SiftColBatchC, apply: impl FnOnce(&mut SiftColBatchC) -> R) -> R {
         unsafe {
             let own = self.batch.as_mut();
             let ncols = (*src.schema).ncols();

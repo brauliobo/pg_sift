@@ -71,10 +71,10 @@ fn hist_of(d: &SiftCHistDimC, leaf_of_col: Option<&[c_int]>, h: &mut SiftSrcHist
     }
     true
 }
-unsafe fn unit_exact(unit: &SiftColUnitC) -> Result<bool, SiftError> {
-    unsafe { crate::scan::unit::sift_rs_col_unit_allvisible(unit) }
+fn unit_exact(unit: &SiftColUnitC) -> Result<bool, SiftError> {
+    crate::scan::unit::sift_rs_col_unit_allvisible(unit)
 }
-pub(crate) unsafe fn f1_unit_rows_impl(unit: &SiftColUnitC) -> Result<c_int, SiftError> {
+pub(crate) fn f1_unit_rows_impl(unit: &SiftColUnitC) -> Result<c_int, SiftError> {
     unsafe {
         let uref = unit;
         if uref.nsu > 0 {
@@ -90,7 +90,7 @@ pub(crate) unsafe fn f1_unit_rows_impl(unit: &SiftColUnitC) -> Result<c_int, Sif
         Ok(unit_net_rows(unit)?)
     }
 }
-pub(crate) unsafe fn f1_unit_head_impl(
+pub(crate) fn f1_unit_head_impl(
     unit: &SiftColUnitC,
     col: c_int,
     desc: bool,
@@ -123,13 +123,13 @@ pub(crate) unsafe fn f1_unit_head_impl(
         Ok(true)
     }
 }
-pub(crate) unsafe fn f1_unit_agg_impl(
+pub(crate) fn f1_unit_agg_impl(
     unit: &SiftColUnitC,
     col: c_int,
     def: &SiftColDef,
     agg: &mut MaybeUninit<SiftSrcUnitAggC>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let (mut a, mut ok) = (SiftCAggC::default(), false);
         sift_rs_col_unit_agg(&*unit, col, &mut a, &mut ok)?;
         if !ok {
@@ -161,7 +161,7 @@ pub(crate) unsafe fn f1_unit_agg_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn f1_unit_hist_impl(
+pub(crate) fn f1_unit_hist_impl(
     unit: &SiftColUnitC,
     col: c_int,
     def: &SiftColDef,
@@ -172,7 +172,7 @@ pub(crate) unsafe fn f1_unit_hist_impl(
     hdict: &mut SiftSrcDictC,
     h: &mut MaybeUninit<SiftSrcHistC>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let mut cn = SiftCRollupNeedC::default();
         cube_need(need, col_of_leaf, false, &mut cn);
         let mut d: SiftCHistDimC = FromZeros::new_zeroed();
@@ -194,7 +194,7 @@ pub(crate) unsafe fn f1_unit_hist_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn f1_unit_rollup_impl(
+pub(crate) fn f1_unit_rollup_impl(
     unit: &SiftColUnitC,
     list: c_int,
     mcxt: &HostMemCtx,
@@ -261,23 +261,23 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
         Ok(true)
     }
 }
-pub(crate) unsafe fn f1_unit_presence_impl(
+pub(crate) fn f1_unit_presence_impl(
     unit: &SiftColUnitC,
     col: c_int,
     mcxt: &HostMemCtx,
     p: &mut MaybeUninit<SiftSrcPresenceC>,
 ) -> Result<bool, SiftError> {
     let mut has = false;
-    unsafe { col_unit_src_presence(unit, col, mcxt, p.write(SiftSrcPresenceC::default()), &mut has) }?;
+    { col_unit_src_presence(unit, col, mcxt, p.write(SiftSrcPresenceC::default()), &mut has) }?;
     Ok(has)
 }
-pub(crate) unsafe fn f1_seg_hist_impl(
+pub(crate) fn f1_seg_hist_impl(
     unit: &SiftColUnitC,
     col: c_int,
     leaf_of_col: Option<&[c_int]>,
     h: &mut MaybeUninit<SiftSrcHistC>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let Some(d) = sift_rs_col_unit_seg_ktab(unit, col)? else { return Ok(false) };
         Ok(hist_of(d, leaf_of_col, h.write(FromZeros::new_zeroed())))
     }

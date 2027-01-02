@@ -101,7 +101,7 @@ pub(crate) fn sift_r3_sr_get_copy<const OPEN: bool>(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_sr_init(s: &SiftColSegmentC) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_sr_init(s: &SiftColSegmentC) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid segment with initialized header.
     unsafe {
         let hdr = s.hdr;
@@ -125,7 +125,7 @@ pub(crate) fn sift_r3_format_error(index: &HostRel, fmt: c_int) -> Result<(), si
     // SAFETY: caller passes valid index relation.
     unsafe { pg::segment_error(index, i64::from(fmt)) }
 }
-pub(crate) unsafe fn sift_r3_set_unit_view_fill(v: &mut SiftCUnitViewC, seg: Segment<'_>, u: u32) {
+pub(crate) fn sift_r3_set_unit_view_fill(v: &mut SiftCUnitViewC, seg: Segment<'_>, u: u32) {
     // SAFETY: caller passes valid unit view and segment pointers.
     unsafe { pg::fill_u(ptr::from_mut(v).cast(), core::ptr::from_ref(seg.record()).cast_mut().cast(), u64::from(u)) };
 }

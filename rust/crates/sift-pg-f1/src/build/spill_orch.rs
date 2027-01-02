@@ -291,7 +291,9 @@ pub(crate) fn sift_rs_colb_spill_start_run(
                             break 'outer;
                         }
                         let row = rows.read(r, &mut values);
-                        unsafe { crate::core::batch_copy::batch_add_row(x, row.raw(), [0, 0])? };
+                        {
+                            crate::core::batch_copy::batch_add_row(x, row.raw(), [0, 0])?
+                        };
                     }
                 }
                 ocx.allocated() as f64 * f64::from(urows) / f64::from(x.nrows.max(1))
@@ -404,7 +406,9 @@ need / 1_048_576.0
         if matches!(spill.storage, SpillStorage::Chunks { .. }) {
             unsafe { host_result!(sift_cpg_mem_assert(c"col_build_spool".as_ptr(), &*spill.cx.mcxt().as_ptr(), b1)) }?;
         }
-        unsafe { sift_cbatch_release(Some(ba))? };
+        {
+            sift_cbatch_release(Some(ba))?
+        };
     }
     heldcxt.reset()?;
     #[cfg(feature = "testing")]

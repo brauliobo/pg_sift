@@ -70,12 +70,8 @@ pub(super) fn pairs_distinct(v: &mut Vec<SiftScopePairC>) {
     sift_host::sort::sort_unstable(v);
     v.dedup();
 }
-unsafe fn list_load(
-    src: &ScopeSrcC,
-    snap: &HostSnap,
-    budget: &mut usize,
-) -> Result<Option<Vec<SiftScopePairC>>, SiftError> {
-    unsafe {
+fn list_load(src: &ScopeSrcC, snap: &HostSnap, budget: &mut usize) -> Result<Option<Vec<SiftScopePairC>>, SiftError> {
+    {
         let mut n = 0u64;
         let mut count = |_, _| {
             n += 1;
@@ -138,12 +134,8 @@ fn join_via_append(v: &[SiftScopePairC], g: &[SiftScopePairC], out: &mut Vec<Sif
         }
     });
 }
-unsafe fn pairs_load(
-    srcs: &[ScopeSrcC],
-    snap: &HostSnap,
-    limit: usize,
-) -> Result<Option<Vec<SiftScopePairC>>, SiftError> {
-    unsafe {
+fn pairs_load(srcs: &[ScopeSrcC], snap: &HostSnap, limit: usize) -> Result<Option<Vec<SiftScopePairC>>, SiftError> {
+    {
         let mut budget = limit;
         let Some(mut d) = list_load(&srcs[0], snap, &mut budget)? else {
             return Ok(None);
@@ -168,14 +160,14 @@ unsafe fn pairs_load(
         Ok(Some(d))
     }
 }
-unsafe fn probe_begin(
+fn probe_begin(
     cx: &HostMemCtx,
     src: &ScopeSrcC,
     by: i16,
     out_att: i16,
     snap: &HostSnap,
 ) -> Result<ScopeProbe, SiftError> {
-    let probe = unsafe { sift_r3_scope_probe_begin(cx, src, by, out_att, snap)? };
+    let probe = { sift_r3_scope_probe_begin(cx, src, by, out_att, snap)? };
     let km = if out_att == src.b {
         src.km
     } else if out_att == src.a {
@@ -185,7 +177,7 @@ unsafe fn probe_begin(
     };
     Ok(ScopeProbe { probe, out_att, km, seen: HashMap::with_capacity(1024), pool: Vec::new() })
 }
-unsafe fn map_begin(
+fn map_begin(
     cx: &HostMemCtx,
     srcs: &[ScopeSrcC],
     snap: &HostSnap,
@@ -241,7 +233,7 @@ pub(super) fn run_trim(p: &mut ScopeProbe) {
         p.pool.clear();
     }
 }
-pub(super) unsafe fn run_answer(
+pub(super) fn run_answer(
     p: &mut ScopeProbe,
     run: &mut SiftConnProbeScanC,
     val: i64,
@@ -262,7 +254,7 @@ pub(super) unsafe fn run_answer(
     Ok((start, cnt))
 }
 /* ---------- FFI entrypoints ---------- */
-pub unsafe fn sift_scope_cut(r: &sift_abi::handles::SiftColRel, scope: c_int, cut: &mut [c_int]) -> c_int {
+pub fn sift_scope_cut(r: &sift_abi::handles::SiftColRel, scope: c_int, cut: &mut [c_int]) -> c_int {
     let (mut s_leaf, mut t_leaf) = (0, -1);
     sift_r3_scope_cut_info(r, scope, &mut s_leaf, &mut t_leaf);
     cut[0] = s_leaf;
@@ -378,10 +370,10 @@ impl ScopeFillState {
         self.maps.get(scope as usize).ok_or_else(|| SiftError::invariant("unknown fill scope"))
     }
 
-    pub unsafe fn borrow(head: &SiftScopeFillHeadC) -> &Self {
+    pub fn borrow(head: &SiftScopeFillHeadC) -> &Self {
         unsafe { &*head.state.cast::<Self>() }
     }
-    pub unsafe fn borrow_mut(head: &mut SiftScopeFillHeadC) -> &mut Self {
+    pub fn borrow_mut(head: &mut SiftScopeFillHeadC) -> &mut Self {
         unsafe { &mut *head.state.cast::<Self>() }
     }
 }
@@ -394,7 +386,7 @@ pub fn sift_scope_fill_stamps(st: &ScopeFillState, o: &mut SiftScopeStampsC) {
 }
 pub unsafe fn sift_rs_scope_fill_end(f: Option<&mut SiftScopeFillHeadC>) {
     if let Some(head) = f {
-        let st = unsafe { ScopeFillState::borrow_mut(head) };
+        let st = { ScopeFillState::borrow_mut(head) };
         drop(st.snap.take().map(ManuallyDrop::into_inner));
     }
 }
@@ -436,7 +428,7 @@ pub fn sift_scope_fill_hook<'a>(
     f.nconn = nconn;
     &mut f.hook
 }
-pub unsafe fn sift_rs_scope_fill_member(
+pub fn sift_rs_scope_fill_member(
     st: &ScopeFillState,
     scope: c_int,
     ty: u32,
@@ -446,7 +438,7 @@ pub unsafe fn sift_rs_scope_fill_member(
     // SAFETY: caller passes a live `SiftScopeFillHeadC` and valid `scope` index.
     unsafe { sift_r3_scope_fill_member_pg(PgRef::from_raw(st.maps[scope as usize].kma), ty, datum, out) }
 }
-pub unsafe fn sift_rs_scope_fill_members<'a>(
+pub fn sift_rs_scope_fill_members<'a>(
     st: &'a mut ScopeFillState,
     scope: c_int,
     b: &'a SiftColBatchC,

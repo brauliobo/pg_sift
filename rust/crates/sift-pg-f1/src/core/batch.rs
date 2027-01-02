@@ -148,7 +148,7 @@ fn cvals_shrink(v: &mut SiftCValsC, cap: u32, vcap: u32) -> Result<(), SiftError
     v.cap = cap;
     Ok(())
 }
-pub unsafe fn sift_cbatch_release(batch: Option<&mut SiftColBatchC>) -> Result<(), SiftError> {
+pub fn sift_cbatch_release(batch: Option<&mut SiftColBatchC>) -> Result<(), SiftError> {
     unsafe {
         let Some(br) = batch else {
             return Ok(());
@@ -169,7 +169,7 @@ pub unsafe fn sift_cbatch_release(batch: Option<&mut SiftColBatchC>) -> Result<(
     }
     Ok(())
 }
-pub unsafe fn sift_cbatch_bytes(batch: Option<&SiftColBatchC>) -> usize {
+pub fn sift_cbatch_bytes(batch: Option<&SiftColBatchC>) -> usize {
     unsafe {
         let Some(br) = batch else {
             return 0;
@@ -187,7 +187,7 @@ pub unsafe fn sift_cbatch_bytes(batch: Option<&SiftColBatchC>) -> usize {
         m
     }
 }
-pub unsafe fn sift_cbatch_trim(batch: Option<&mut SiftColBatchC>) -> Result<(), SiftError> {
+pub fn sift_cbatch_trim(batch: Option<&mut SiftColBatchC>) -> Result<(), SiftError> {
     unsafe {
         let Some(br) = batch else {
             return Ok(());
@@ -437,7 +437,7 @@ pub(crate) fn batch_row_begin_inner(b: &mut SiftColBatchC, key: u64) -> Result<(
         Ok(())
     }
 }
-pub unsafe fn sift_cbatch_set_ver(br: &mut SiftColBatchC, r: u32, xmin: u32, cmin: u32) {
+pub fn sift_cbatch_set_ver(br: &mut SiftColBatchC, r: u32, xmin: u32, cmin: u32) {
     unsafe {
         let rc = br.rowcap as usize;
         if !br.hasver {

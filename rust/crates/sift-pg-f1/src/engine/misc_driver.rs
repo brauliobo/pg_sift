@@ -77,7 +77,7 @@ impl ViewBuf {
                 (self.texts, self.lengths) = texts
                     .iter()
                     .map(|v| {
-                        let bytes = unsafe { text_bytes(v) };
+                        let bytes = { text_bytes(v) };
                         (NonNull::new(bytes.as_ptr().cast_mut().cast()), v.len)
                     })
                     .unzip();
@@ -144,7 +144,7 @@ impl HybridViews {
 }
 /// # Safety
 /// `s` is a live hybrid scan, and `sink` takes its batches.
-pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
+pub(crate) fn sift_rs_f1_hybrid_scan(
     s: &sift_pg_agg_exec::abi::spec::CSiftHybridScan,
     mut sink: impl FnMut(&SiftHybridBatchC) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
@@ -212,7 +212,7 @@ impl FoldColumn {
     ///
     /// # Safety
     /// The pointers of `view` that its kind uses have at least `off + n` rows.
-    unsafe fn fill(&mut self, view: &ColViewC, off: usize, n: usize) -> Result<SiftVecC, SiftError> {
+    fn fill(&mut self, view: &ColViewC, off: usize, n: usize) -> Result<SiftVecC, SiftError> {
         unsafe {
             let (ints, isnull) = (
                 view.i.map_or(&[][..], |p| opt_slice(p.as_ptr().add(off), n)),
@@ -262,7 +262,7 @@ pub(crate) struct HybFoldState<'a> {
 /// # Safety
 /// The pointers are those of a live aggregate over `heap` or `index`, and outlive the state.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin<'a>(
+pub(crate) fn sift_rs_f1_hyb_fold_begin<'a>(
     parent: McxtRef<'a>,
     spec: &sift_pg_agg_exec::abi::spec::CSiftAggSpec,
     g: &mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
@@ -305,7 +305,7 @@ impl HybFoldState<'_> {
     pub(crate) fn leaves(&self) -> usize {
         self.columns.iter().map(|column| column.leaf + 1).max().unwrap_or(0).max(0) as usize
     }
-    pub(crate) unsafe fn batch(
+    pub(crate) fn batch(
         &mut self,
         tags: &[u64],
         live: &[u64],
@@ -316,7 +316,7 @@ impl HybFoldState<'_> {
         let total = tags.len();
         let st = self;
         let mut vectors = Vec::with_capacity(st.columns.len());
-        unsafe {
+        {
             for off in (0..total).step_by(SIFT_VEC_LEN) {
                 let n = SIFT_VEC_LEN.min(total - off);
 
@@ -344,7 +344,7 @@ impl HybFoldState<'_> {
 /// # Safety
 /// The relations are open, `snap` is a live snapshot, `keys` has `nkeys` values, and `out` and `router` have a slot for each group.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_f1_scope_key_members(
+pub fn sift_rs_f1_scope_key_members(
     heap: &HostRel,
     rel: &HostRel,
     ord: c_int,

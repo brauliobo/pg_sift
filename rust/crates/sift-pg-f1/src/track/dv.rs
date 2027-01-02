@@ -172,7 +172,7 @@ impl SiftColDeadRs {
                 }
                 SIFT_COL_DEAD_SEGMENTS.fetch_add(1, Ordering::Relaxed);
                 found.seg_gen = s.seg_gen;
-                crate::seg::with_open_seg(self.index(), s, &tmp_mcxt, |seg| unsafe {
+                crate::seg::with_open_seg(self.index(), s, &tmp_mcxt, |seg| {
                     find_live(seg, keys, addr_idx.as_ref(), |u, rows, at| record_found_unit(&mut found, u, rows, at))
                 })?;
             }

@@ -120,7 +120,7 @@ fn sel_assign(dst: &mut SiftColSelC, src: &SiftColSelC) {
         sift_col_sel_count(dst);
     }
 }
-pub(crate) unsafe fn colw_ovf_rows_impl(
+pub(crate) fn colw_ovf_rows_impl(
     unit: &SiftColUnitC,
     col: c_int,
     sel: &SiftColSelC,
@@ -305,7 +305,7 @@ pub(crate) fn sift_rs_colw_prune(seg: Segment<'_>, p: &SiftColPredC, keep: &mut 
     }
 }
 fn exact_key(def: &SiftColDef, d: usize, v: &mut SiftColValueC) -> Result<bool, SiftError> {
-    unsafe {
+    {
         *v = FromZeros::new_zeroed();
         if def_is_image(def) {
             let mut lanes: [SiftColValueC; SIFT_COL_MAX_LANES as usize] = FromZeros::new_zeroed();

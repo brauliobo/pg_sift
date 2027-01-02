@@ -323,7 +323,7 @@ fn sample_overflow(seg: Segment<'_>, col: c_int, z: &Zones<'_>, acc: &mut SiftCo
         }
         cseg_unit_fill(seg, u, coff, clen)?;
         // SAFETY: the requested chunk of this parsed unit has been filled.
-        if let Some(chunk) = unsafe { unit_chunk(&v, col as usize)? } {
+        if let Some(chunk) = { unit_chunk(&v, col as usize)? } {
             acc.ovf_vals += f64::from(chunk.n);
             acc.ovf_slots += chunk.ovf.count() as f64;
         }

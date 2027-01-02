@@ -250,7 +250,7 @@ pub(crate) fn unit_chunk_span(view: &UnitView<'_>, col: usize) -> Result<(u32, u
 ///
 /// # Safety
 /// The view is parsed, and its record is alive for `'u` and holds the bytes of the chunk.
-pub(crate) unsafe fn unit_chunk<'u>(view: &SiftCUnitViewC, col: usize) -> Result<Option<Chunk<'u>>, SiftError> {
+pub(crate) fn unit_chunk<'u>(view: &SiftCUnitViewC, col: usize) -> Result<Option<Chunk<'u>>, SiftError> {
     // SAFETY: a parsed view has the offset and the length of each leaf, inside its record.
     let raw = unsafe {
         let (at, len) = unit_chunk_span(UnitView::from_raw(view), col)?;
@@ -506,7 +506,7 @@ pub fn sift_cunit_find_rows(v: &SiftCUnitViewC, sb: u32, keys: &[u64], n: u32, r
     find_rows_plain(vr, sb, ks, rs, None)
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_cunit_find_hits(
+pub(crate) fn sift_rs_cunit_find_hits(
     v: &mut SiftCUnitViewC,
     sb: u32,
     keys: &[u64],
@@ -517,7 +517,7 @@ pub(crate) unsafe fn sift_rs_cunit_find_hits(
         return Ok(0);
     }
     if v.keyed {
-        find_keyed_inner(unsafe { UnitView::from_raw_mut(v) }, keys, rows, at)
+        find_keyed_inner({ UnitView::from_raw_mut(v) }, keys, rows, at)
     } else {
         Ok(find_rows_plain(v, sb, keys, rows, Some(at)))
     }
@@ -541,13 +541,13 @@ fn sparse_offset(bm: &[u8], mut i: u32) -> u32 {
         i -= 1;
     }
 }
-pub(crate) unsafe fn sift_rs_cunit_row_keys(
+pub(crate) fn sift_rs_cunit_row_keys(
     vr: &mut SiftCUnitViewC,
     sb: u32,
     oslice: &[u32],
     dst: &mut [u64],
 ) -> Result<(), SiftError> {
-    unit_row_keys(unsafe { UnitView::from_raw_mut(vr) }, sb, oslice, dst)
+    unit_row_keys({ UnitView::from_raw_mut(vr) }, sb, oslice, dst)
 }
 pub(crate) fn unit_row_keys(
     view: &mut UnitView<'_>,

@@ -21,7 +21,7 @@ pub(crate) struct Dict<'a> {
     raw: SiftSrcDictC,
 }
 impl<'a> Dict<'a> {
-    unsafe fn of(raw: Option<&SiftSrcDictC>) -> Option<Self> {
+    fn of(raw: Option<&SiftSrcDictC>) -> Option<Self> {
         unsafe {
             let raw = *raw?;
             let offsets = opt_slice(raw.off, raw.n as usize + 1);
@@ -72,7 +72,7 @@ pub(crate) enum Value<'a> {
     Text(&'a [u8]),
 }
 impl<'a> Groups<'a> {
-    unsafe fn of(h: &SiftSrcHistC) -> Self {
+    fn of(h: &SiftSrcHistC) -> Self {
         let n = h.ngroups as usize;
         unsafe {
             let measures = (0..h.nmeas.max(0) as usize).map(|m| Measure {
@@ -130,7 +130,7 @@ pub(crate) struct Rollup<'a> {
     pub(crate) measures: Vec<Measure<'a>>,
 }
 impl<'a> Rollup<'a> {
-    unsafe fn of(r: &SiftSrcRollupC) -> Self {
+    fn of(r: &SiftSrcRollupC) -> Self {
         let n = r.ntuples as usize;
         unsafe {
             let dims = (0..r.ndims.max(0) as usize).map(|j| GroupDim {
@@ -199,14 +199,14 @@ impl<'a> UnitReader<'a> {
         self
     }
     pub(crate) fn groups(&self, leaf: c_int, need: &SiftSrcRollupNeedC) -> Result<Option<Groups<'a>>, SiftError> {
-        Ok(self.histogram(leaf, Some(need))?.map(|h| unsafe { Groups::of(&h) }))
+        Ok(self.histogram(leaf, Some(need))?.map(|h| Groups::of(&h)))
     }
     pub(crate) fn rollup(
         &self,
         list: c_int,
         need: Option<&SiftSrcRollupNeedC>,
     ) -> Result<Option<Rollup<'a>>, SiftError> {
-        Ok(self.rollup_record(list, need)?.map(|r| unsafe { Rollup::of(&r) }))
+        Ok(self.rollup_record(list, need)?.map(|r| Rollup::of(&r)))
     }
     pub(crate) fn presence(&self, leaf: c_int) -> Result<Option<Presence<'a>>, SiftError> {
         Ok(self.presence_record(leaf)?.map(|p| unsafe {
@@ -218,7 +218,7 @@ impl<'a> UnitReader<'a> {
         }))
     }
     pub(crate) fn segment_groups(&self, leaf: c_int) -> Result<Option<Groups<'a>>, SiftError> {
-        Ok(self.histogram(leaf, None)?.map(|h| unsafe { Groups::of(&h) }))
+        Ok(self.histogram(leaf, None)?.map(|h| Groups::of(&h)))
     }
 }
 
@@ -228,7 +228,7 @@ pub(crate) struct Scratch(NonNull<HostMemCtx>);
 impl Scratch {
     /// # Safety
     /// `parent` is a live context that outlives the value.
-    pub(crate) unsafe fn new(parent: Option<&HostMemCtx>, name: &'static core::ffi::CStr) -> Result<Self, SiftError> {
+    pub(crate) fn new(parent: Option<&HostMemCtx>, name: &'static core::ffi::CStr) -> Result<Self, SiftError> {
         let cx = crate::common::allocset_create(parent, name)?;
         let scratch = Self(NonNull::from(cx.mcxt()));
         cx.into_raw();
@@ -248,7 +248,7 @@ pub(crate) struct ScanStats(NonNull<CSiftAggScanStats>);
 impl ScanStats {
     /// # Safety
     /// `stats` points to counters that outlive the value and that nobody else holds a reference to during `add`.
-    pub(crate) unsafe fn new(stats: &mut CSiftAggScanStats) -> Self {
+    pub(crate) fn new(stats: &mut CSiftAggScanStats) -> Self {
         Self(NonNull::from(stats))
     }
     pub(crate) fn add(self, count: impl FnOnce(&mut CSiftAggScanStats)) {
@@ -262,7 +262,7 @@ pub(crate) struct GroupTable(Option<NonNull<sift_abi::handles::SiftAggGroup>>);
 impl GroupTable {
     /// # Safety
     /// `group` is the group table of an aggregate and outlives every use of the value.
-    pub(crate) unsafe fn new(group: Option<&sift_abi::handles::SiftAggGroup>) -> Self {
+    pub(crate) fn new(group: Option<&sift_abi::handles::SiftAggGroup>) -> Self {
         Self(group.map(NonNull::from))
     }
     pub(crate) fn handle(&self) -> Option<&sift_abi::handles::SiftAggGroup> {

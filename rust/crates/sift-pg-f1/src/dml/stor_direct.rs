@@ -147,7 +147,6 @@ stor_fns! {
     ) -> ptr::NonNull<ColSegWriter> => {
         sift_rs_colw_begin(wt.as_ref(), seg_gen, schema, Some(pol), format as c_int, parent, budget).map(ptr::NonNull::from)
     };
-    pub(super) colw_add(w: &mut ColSegWriter, b: &SiftColBatchC) -> () => sift_rs_colw_add(w, b);
     pub(super) colw_finish(w: &mut ColSegWriter, entry: &mut CSiftSegEntry) -> () =>
         sift_rs_colw_finish(w, &mut *ptr::from_mut(entry).cast());
     pub(super) cseg_open(
@@ -175,12 +174,6 @@ stor_fns! {
     pub(super) col_close(src: &F1Source<'_> => src.raw.as_ptr()) -> () => call_host(|eb| sift_rs_col_close(src.cast(), eb));
     pub(super) col_next(src: &F1Source<'_> => src.raw.as_ptr(), unit: &mut SiftColUnitC) -> bool =>
         sift_rs_col_next(&mut *src.cast(), unit);
-    pub(super) col_unit_filter_inline_text(
-        col: i64, unit: &SiftColUnitC, c: &SiftColValueC,
-        bits: &mut [u64] => checked_words(bits, unit.nrows)?, op: u64, negate: u64,
-    ) -> bool => {
-        sift_rs_col_unit_filter_inline_text(unit,col as c_int,op as c_int,c,negate!=0,bits)
-    };
     pub(super) begin_filtered_zones(
         src: &F1Source<'_> => src.raw.as_ptr(), preds: &[crate::core::ctest::SiftColPredC],
         zones: &[crate::core::src_zone::SiftColPruneC], sb_lo: u32, sb_hi: u32,
@@ -189,6 +182,28 @@ stor_fns! {
     };
     pub(super) col_add_batches(src: &F1Source<'_> => src.raw.as_ptr(), batch: &SiftColBatchC) -> () =>
         add_batch(&mut *src,batch);
+    pub(super) f1_unit_head(
+        col: i64, unit: &SiftColUnitC, ent: &mut [crate::abi::ws::SiftCHeadEntC], desc: bool,
+    ) -> bool => {
+        f1_unit_head_impl(unit, col as c_int, desc, crate::guard::opt_slice_mut(ent.as_mut_ptr().cast(), ent.len()))
+    };
+    pub(super) col_drop_batches(src: &F1Source<'_> => src.raw.as_ptr(), sb_lo: u64, sb_hi: u64) -> () => {
+        sift_col_drop_batches(&mut *src, sb_lo as u32, sb_hi as u32);
+        Ok(())
+    };
+    pub(super) cbatch_reset(b: &mut SiftColBatchC, sb: u64) -> () => {
+        sift_cbatch_reset(b, sb as u32);
+        Ok(())
+    };
+}
+safe_stor_fns! {
+    pub(super) colw_add(w: &mut ColSegWriter, b: &SiftColBatchC) -> () => sift_rs_colw_add(w, b);
+    pub(super) col_unit_filter_inline_text(
+        col: i64, unit: &SiftColUnitC, c: &SiftColValueC,
+        bits: &mut [u64] => checked_words(bits, unit.nrows)?, op: u64, negate: u64,
+    ) -> bool => {
+        sift_rs_col_unit_filter_inline_text(unit,col as c_int,op as c_int,c,negate!=0,bits)
+    };
     pub(super) col_row_tids(
         unit: &SiftColUnitC, a: &SiftSrcSelC<'_>, rows: &[u32], tids: &mut [CItemPointerData],
     ) -> () => {
@@ -203,11 +218,6 @@ stor_fns! {
         bits: &mut [u64] => selection_words(bits, a, cu)?, typid: u64, astext: u64, types: u64,
     ) -> bool => {
         srcsel_filter_types_impl(a, cu, col as c_int, typid as u32, astext != 0, types as u32, bits)
-    };
-    pub(super) f1_unit_head(
-        col: i64, unit: &SiftColUnitC, ent: &mut [crate::abi::ws::SiftCHeadEntC], desc: bool,
-    ) -> bool => {
-        f1_unit_head_impl(unit, col as c_int, desc, crate::guard::opt_slice_mut(ent.as_mut_ptr().cast(), ent.len()))
     };
     pub(super) unit_hist(
         part: &mut TblPartRs<'_>, dim: c_int, def: &SiftColDef, cx: &HostMemCtx,
@@ -238,20 +248,10 @@ stor_fns! {
     };
     pub(super) srcsel_vet_needed(cu: &SiftColUnitC) -> bool =>
         srcsel_vet_needed_impl(cu);
-    pub(super) cbatch_reset(b: &mut SiftColBatchC, sb: u64) -> () => {
-        sift_cbatch_reset(b, sb as u32);
-        Ok(())
-    };
-    pub(super) col_drop_batches(src: &F1Source<'_> => src.raw.as_ptr(), sb_lo: u64, sb_hi: u64) -> () => {
-        sift_col_drop_batches(&mut *src, sb_lo as u32, sb_hi as u32);
-        Ok(())
-    };
     pub(super) f1_unit_rows(unit: &mut SiftColUnitC) -> u64 => {
         f1_unit_rows_impl(unit)
             .map(|out| i64::from(out) as u64)
     };
-}
-safe_stor_fns! {
     pub(super) col_sel_all(unit: &SiftColUnitC, sel: &mut SiftColSelC) -> () =>
         sift_rs_col_sel_all(unit, sel);
     pub(super) col_tids(unit: &SiftColUnitC, sel: &SiftColSelC, tids: &mut [CItemPointerData]) -> () =>

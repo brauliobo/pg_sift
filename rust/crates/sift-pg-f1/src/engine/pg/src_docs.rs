@@ -162,7 +162,7 @@ pub(super) fn fetch_doc(s: &mut SiftF1SrcC<'_>, tag: u64, att: c_int) -> Result<
     };
     Ok(if rev.b0 { Document::Null } else { Document::Value(rev.u64s_0 as usize) })
 }
-unsafe fn doc_type(doc: usize, leaf: &SiftSrcLeafC) -> Result<u8, SiftError> {
+fn doc_type(doc: usize, leaf: &SiftSrcLeafC) -> Result<u8, SiftError> {
     let r = unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: leaf.path).try_run()? };
     Ok(r.i32s_2 as u8)
 }
@@ -173,7 +173,7 @@ fn fetch_types(
     bits: &mut [u64],
     tags: &mut [u8],
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         if rows.is_empty() {
             return Ok(());
         }
@@ -206,12 +206,7 @@ fn heap_types(s: &mut SiftF1SrcC<'_>, l: &SiftSrcLeafC, bits: &mut [u64], tags: 
         fetch_types(s, l, &rows[..k], bits, tags)
     }
 }
-pub unsafe fn sift_f1_src_filter_types(
-    s: &mut SiftF1SrcC<'_>,
-    l: &SiftSrcLeafC,
-    types: u32,
-    bits: &mut RowMask<'_>,
-) -> bool {
+pub fn sift_f1_src_filter_types(s: &mut SiftF1SrcC<'_>, l: &SiftSrcLeafC, types: u32, bits: &mut RowMask<'_>) -> bool {
     let mut out = false;
     unsafe {
         pg_global::result(|| {
@@ -426,7 +421,7 @@ fn raise_column(s: &mut SiftF1SrcC<'_>, c: usize, tag: u64) -> Result<(), SiftEr
         Err(SiftError::invariant(format!("row {tag} of relation {} has a value whose cast raises", s.r#in.indexoid)))
     }
 }
-pub unsafe fn sift_f1_src_fill_docs(s: Option<&mut SiftF1SrcC<'_>>, b: Option<&SiftAggBatchC>) {
+pub fn sift_f1_src_fill_docs(s: Option<&mut SiftF1SrcC<'_>>, b: Option<&SiftAggBatchC>) {
     if let (Some(s), Some(b)) = (s, b) {
         unsafe { pg_global::result(|| fill_docs_impl(s, b)) };
     }

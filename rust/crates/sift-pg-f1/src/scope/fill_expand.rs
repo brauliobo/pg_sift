@@ -76,16 +76,16 @@ pub(super) fn expand_scope_pairs(
                 run_trim(pg);
                 own.clear();
                 // SAFETY: `run_d` was opened on `pd.probe`.
-                let (ds, dn) = unsafe { run_answer(pd, &mut run_d, member)? };
+                let (ds, dn) = { run_answer(pd, &mut run_d, member)? };
                 for p in &pd.pool[ds..ds + dn] {
                     own.push(SiftScopePairC { member, key: p.key });
                 }
                 // SAFETY: `run_v` was opened on `pv.probe`.
-                let (vs, vn) = unsafe { run_answer(pv, run_v, member)? };
+                let (vs, vn) = { run_answer(pv, run_v, member)? };
                 let vias: Vec<i64> = pv.pool[vs..vs + vn].iter().map(|p| p.key).collect();
                 for via in vias {
                     // SAFETY: `run_g` was opened on `pg.probe`.
-                    let (gs, gn) = unsafe { run_answer(pg, run_g, via)? };
+                    let (gs, gn) = { run_answer(pg, run_g, via)? };
                     for p in &pg.pool[gs..gs + gn] {
                         own.push(SiftScopePairC { member, key: p.key });
                     }
@@ -96,7 +96,7 @@ pub(super) fn expand_scope_pairs(
                 }
             } else {
                 // SAFETY: `run_d` was opened on `pd.probe`.
-                let (ds, dn) = unsafe { run_answer(pd, &mut run_d, member)? };
+                let (ds, dn) = { run_answer(pd, &mut run_d, member)? };
                 let keys: Vec<i64> = pd.pool[ds..ds + dn].iter().map(|p| p.key).collect();
                 for k in keys {
                     push_pair(r as u32, k)?;

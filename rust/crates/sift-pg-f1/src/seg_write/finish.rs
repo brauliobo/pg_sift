@@ -152,7 +152,7 @@ fn segw_scope_journals(w: &ColSegWriter, s: c_int) -> Result<c_int, SiftError> {
     if fill.scope_journals.is_none() {
         return Ok(1);
     }
-    let out = unsafe { sift_r3_fill_scope_journals(fill, s) }?;
+    let out = { sift_r3_fill_scope_journals(fill, s) }?;
     Ok(out)
 }
 fn segw_scope_multi(w: &ColSegWriter) -> Result<bool, SiftError> {
@@ -224,7 +224,7 @@ fn segw_put_cut(w: &ColSegWriter, schema_buf: &mut Vec<u8>) {
     schema_buf.extend_from_slice(&(w.ncut as u32).to_ne_bytes());
     schema_buf.extend_from_slice(&SEG_CUT_MAGIC.to_ne_bytes());
 }
-pub unsafe fn sift_rs_colw_finish(w: &mut ColSegWriter, entry: &mut SiftSegEntry) -> Result<(), SiftError> {
+pub fn sift_rs_colw_finish(w: &mut ColSegWriter, entry: &mut SiftSegEntry) -> Result<(), SiftError> {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.mcxt.as_ptr());
         if w.nsb == 0 {

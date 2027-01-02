@@ -20,7 +20,7 @@ use sift_codec::f8_from_key;
 use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-pub unsafe fn sift_cbatch_kinds_exact(batch: Option<&SiftColBatchC>) -> bool {
+pub fn sift_cbatch_kinds_exact(batch: Option<&SiftColBatchC>) -> bool {
     unsafe {
         let Some(br) = batch else {
             return true;
@@ -39,7 +39,7 @@ pub unsafe fn sift_cbatch_kinds_exact(batch: Option<&SiftColBatchC>) -> bool {
 }
 /// # Safety
 /// `row` has a value for each leaf of `batch`, with the elements of its arrays and the bytes that they point to.
-pub(crate) unsafe fn batch_add_row(
+pub(crate) fn batch_add_row(
     batch: &mut SiftColBatchC,
     row: &SiftColRowC,
     [xmin, cmin]: [u32; 2],

@@ -187,7 +187,7 @@ pub(crate) fn parallel_merge(
     total: i64,
     cut: bool,
 ) -> Result<ParallelMergeResult, SiftError> {
-    unsafe {
+    {
         let recorded = sift_rs_colk_recorded(index, selection)?;
         let merged = if recorded {
             crate::build::pg::par_build::sift_colp_merge(

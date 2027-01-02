@@ -95,7 +95,7 @@ fn live_read_byte_at(l: &LivePages<'_>, b: u64, blk: u32, buf: i32) -> Result<u8
         let msg = format!("Liveness byte {b} lies past the written bytes of block {blk}.");
         try_raise_seg_corrupt(l.index, l.generation, &msg)?;
     }
-    Ok(unsafe { info.pinned_bytes()[SIFT_PAGE_DATA_OFFSET + off] })
+    Ok({ info.pinned_bytes()[SIFT_PAGE_DATA_OFFSET + off] })
 }
 fn live_ensure_buf(l: &LivePages<'_>, b: u64, slot: &mut i32, lock_share: bool) -> Result<u32, SiftError> {
     let blk = live_blk_for_byte(l, b)?;
@@ -149,7 +149,7 @@ impl<'a> crate::seg::segment::Segment<'a> {
 impl<'a> LivePages<'a> {
     /// # Safety
     /// The segment's index stays open for the duration of the bridge borrow.
-    pub(crate) unsafe fn open(l: &'a CSiftLiveBridge) -> Self {
+    pub(crate) fn open(l: &'a CSiftLiveBridge) -> Self {
         Self::from_index(unsafe { &*l.index }, l)
     }
     pub fn from_index(index: &'a sift_abi::HostRel, l: &CSiftLiveBridge) -> Self {
@@ -192,7 +192,7 @@ fn live_page_read(l: &LivePages<'_>, b: u64, dst: &mut [u8]) -> Result<(), SiftE
         let msg = format!("Liveness bytes {b}..{end} lie past the written bytes of block {blk}.");
         return try_raise_seg_corrupt(l.index, l.generation, &msg);
     }
-    unsafe {
+    {
         dst.copy_from_slice(&info.pinned_bytes()[SIFT_PAGE_DATA_OFFSET + off..][..dst.len()]);
     }
     Ok(())

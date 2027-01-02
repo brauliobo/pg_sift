@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_col_next(src: &mut SiftColSourceC, unit: &mut SiftColUnitC
 pub fn sift_col_super(src: &mut SiftColSourceC, on: bool) {
     src.super_flag = on && (src.flags & COLO_TABLE) == 0;
 }
-pub unsafe fn sift_col_unit_split(src: &mut SiftColSourceC, unit: &SiftColUnitC) {
+pub fn sift_col_unit_split(src: &mut SiftColSourceC, unit: &SiftColUnitC) {
     {
         let cu = ColUnit::borrow(unit);
         for cursor in &mut src.cursors {

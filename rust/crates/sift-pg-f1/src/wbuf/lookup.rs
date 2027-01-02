@@ -321,7 +321,7 @@ pub(crate) fn sift_rs_cwbuf_bulkdelete(
 ) -> Result<i64, SiftError> {
     wbuf_flush_for_read_impl(index)?;
     let hs = wbuf_hs(u16::from(entry.format));
-    unsafe { lane_bulkdelete_try(index, entry, hs, dead, stats.map(core::ptr::NonNull::from)) }
+    lane_bulkdelete_try(index, entry, hs, dead, stats.map(core::ptr::NonNull::from))
 }
 pub(crate) fn sift_rs_cwbuf_pages(
     index: &HostRel,

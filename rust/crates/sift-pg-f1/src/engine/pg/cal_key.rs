@@ -234,7 +234,7 @@ fn cal_test_at(t: &CalendarTest, v: i64, isnull: bool) -> Result<bool, SiftError
 impl CalendarTest {
     /// # Safety
     /// `expression` is a compiled test of one value of type `typid`, in a context that outlives the value.
-    pub(crate) unsafe fn new(expression: &SiftAggPgExpr, typid: u32, cells: c_int) -> Self {
+    pub(crate) fn new(expression: &SiftAggPgExpr, typid: u32, cells: c_int) -> Self {
         Self { expression: NonNull::from(expression), typid, cells }
     }
     pub(crate) fn passes(&self, h: &Groups<'_>, group: usize) -> Result<bool, SiftError> {

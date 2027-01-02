@@ -71,7 +71,7 @@ impl Drop for OwnedSortRec {
 }
 /// # Safety
 /// The schema and its column definitions must outlive the batch.
-pub(crate) unsafe fn cbatch_create_try<'a>(
+pub(crate) fn cbatch_create_try<'a>(
     cx: sift_pg_base::pg::McxtRef<'a>,
     schema: &SiftColSchema,
 ) -> Result<&'a mut SiftColBatchC, SiftError> {
@@ -79,15 +79,15 @@ pub(crate) unsafe fn cbatch_create_try<'a>(
     unsafe { raw.cast::<SiftColBatchC>().as_mut() }
         .ok_or_else(|| SiftError::invariant("no memory for the rows of a batch"))
 }
-pub(crate) unsafe fn cbatch_reset_try(b: &mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
+pub(crate) fn cbatch_reset_try(b: &mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch pointer.
     unsafe { pg::cbatch_reset(ptr::from_mut(b).cast(), u64::from(sb)) }
 }
-pub(crate) unsafe fn cbatch_add_try(b: &mut SiftColBatchC, row: &SiftColRowC) -> Result<(), SiftError> {
+pub(crate) fn cbatch_add_try(b: &mut SiftColBatchC, row: &SiftColRowC) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch and row pointers.
     unsafe { pg::cbatch_add(ptr::from_mut(b).cast(), ptr::from_ref(row).cast()) }
 }
-pub(crate) unsafe fn cbatch_mark_dead_try(b: &mut SiftColBatchC, keys: &[u64]) -> Result<(), SiftError> {
+pub(crate) fn cbatch_mark_dead_try(b: &mut SiftColBatchC, keys: &[u64]) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch and `n` keys.
     unsafe { pg::cbatch_mark_dead(ptr::from_mut(b).cast(), keys.as_ptr().cast(), keys.len() as i64) }
 }
@@ -122,7 +122,7 @@ pub(crate) fn mcxt_mem_allocated(cx: &HostMemCtx) -> i64 {
 }
 /// # Safety
 /// The arguments of [`sift_lane_bulkdelete`], and `entry` is valid.
-pub(crate) unsafe fn lane_bulkdelete_try(
+pub(crate) fn lane_bulkdelete_try(
     index: &HostRel,
     entry: &SiftSegEntryC,
     hs: usize,

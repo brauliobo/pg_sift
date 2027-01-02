@@ -192,10 +192,10 @@ pub(crate) fn run_walk<'a>(
         uquals: true,
         quals: None,
         econtext: None,
-        stored: unsafe { HeapRowSlot::for_values(heap)? },
-        confirmed: unsafe { HeapRowSlot::for_table(heap)? },
-        exact: unsafe { HeapRowSlot::for_table(heap)? },
-        reader: unsafe { RowReader::open(heap, snap)? },
+        stored: { HeapRowSlot::for_values(heap)? },
+        confirmed: { HeapRowSlot::for_table(heap)? },
+        exact: { HeapRowSlot::for_table(heap)? },
+        reader: { RowReader::open(heap, snap)? },
         nblocks,
     });
     for (i, k) in sh.keys.iter().enumerate() {
@@ -406,7 +406,7 @@ pub(crate) fn finish_order(
             true,
         ),
         OrderSource::Index(index, keys) => (
-            unsafe { f1_key_scan_impl(index, keys, Some(spec), star)? },
+            { f1_key_scan_impl(index, keys, Some(spec), star)? },
             index,
             key_clauses(index, keys)?.as_ptr().cast(),
             ptr::null_mut(),
@@ -429,9 +429,8 @@ pub(crate) fn finish_order(
         quals: NonNull::new(q_list.cast()),
         estate: NonNull::new(estate),
     };
-    let fold = unsafe {
-        crate::engine::pg::hyb_scope::create_fold(cx, c"sift f1 rows fold", &mut a)?.as_ptr().cast::<c_void>()
-    };
+    let fold =
+        { crate::engine::pg::hyb_scope::create_fold(cx, c"sift f1 rows fold", &mut a)?.as_ptr().cast::<c_void>() };
     emit.fold.set(NonNull::new(fold.cast()));
     let spec_keys = &*spec.keys;
     let k0 = &spec_keys[spec.topk_item[0].pos as usize];
@@ -453,7 +452,7 @@ pub(crate) fn finish_order(
             if let Some((leaf, _)) = indexed_leaf(unsafe { &*lay }, k0.attno, false) {
                 let sink = head.insert(HeldSink::new(HeadSink {
                     rows: NonNull::from(emit.rows),
-                    stats: unsafe { crate::engine::stored::ScanStats::new(&mut *stats) },
+                    stats: { crate::engine::stored::ScanStats::new(&mut *stats) },
                     leaf,
                     desc: sort_desc(&spec.topk_item[0])?,
                     want: spec.topk,

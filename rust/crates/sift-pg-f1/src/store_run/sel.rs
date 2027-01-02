@@ -208,12 +208,12 @@ fn srcsel_stored(
         Ok(())
     }
 }
-pub(crate) unsafe fn srcsel_vet_needed_impl(cu: &SiftColUnitC) -> Result<bool, SiftError> {
-    let av = unsafe { sift_rs_col_unit_allvisible(cu) }?;
+pub(crate) fn srcsel_vet_needed_impl(cu: &SiftColUnitC) -> Result<bool, SiftError> {
+    let av = { sift_rs_col_unit_allvisible(cu) }?;
     Ok(!av)
 }
 pub(crate) fn srcsel_vet_impl(a: &SiftSrcSelC<'_>, cu: &SiftColUnitC, bits: &mut [u64]) -> Result<(), SiftError> {
-    unsafe {
+    {
         if srcsel_vet_needed_impl(cu)? {
             srcsel_stored(a, cu, bits, |vs| crate::scan::filter::sift_rs_col_vet(cu, vs).map(|_| ()))?;
         }
@@ -378,7 +378,7 @@ const fn stored_tag(typid: u32) -> u8 {
         SIFT_COLTAG_NUMBER
     }
 }
-pub(crate) unsafe fn srcsel_filter_types_impl(
+pub(crate) fn srcsel_filter_types_impl(
     a: &SiftSrcSelC<'_>,
     cu: &SiftColUnitC,
     col: c_int,

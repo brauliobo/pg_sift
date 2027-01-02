@@ -59,7 +59,7 @@ struct PruneView<'a> {
 impl<'a> PruneView<'a> {
     /// # Safety
     /// `z`'s non-null `vals`/`kids`/`strs` pointers must cover `nvals`/`nkids`/`nvals` entries for `'a`.
-    unsafe fn from_raw(z: &'a SiftSrcPruneC) -> Self {
+    fn from_raw(z: &'a SiftSrcPruneC) -> Self {
         unsafe {
             let nvals = z.nvals.max(0) as usize;
             let strs = (!z.strs.is_null()).then(|| opt_slice(z.strs, nvals));
@@ -201,7 +201,7 @@ fn zone_tree(
     };
     for sk_raw in z.kids {
         // SAFETY: `z.kids` comes from a valid `SiftSrcPruneC` tree passed to `sift_srczone_preds`.
-        let sk = unsafe { PruneView::from_raw(sk_raw) };
+        let sk = { PruneView::from_raw(sk_raw) };
         let mut child = SiftColPruneC::default();
         match zone_tree(cxt, col, absent, &sk, &mut child) {
             ZoneTree::Test => {

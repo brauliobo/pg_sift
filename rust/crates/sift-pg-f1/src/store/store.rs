@@ -192,7 +192,7 @@ pub(crate) fn sift_rs_f1_store_check_page(
     generation: u64,
 ) -> Result<(), SiftError> {
     let info = buf_page_info(buf);
-    let (blkno, page) = (info.blk, unsafe { info.pinned_bytes() });
+    let (blkno, page) = (info.blk, { info.pinned_bytes() });
     let layout_ok = page_layout_ok(page);
     let [pd_lower, pd_upper, pd_special] = [12, 14, 16].map(|at| u16_at(page, at));
     let SiftPageOpaque { page_type: f_type, flags: f_flags, part_id: f_part, generation: f_gen } =

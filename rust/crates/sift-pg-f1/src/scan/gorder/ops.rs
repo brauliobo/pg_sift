@@ -51,7 +51,7 @@ fn gorder_clean_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<bool,
     }
 }
 /// Whether every row of source `i` is visible and exact.
-pub(crate) unsafe fn sift_rs_col_gorder_clean(src: &mut SiftColSourceC, i: c_int) -> Result<bool, SiftError> {
+pub(crate) fn sift_rs_col_gorder_clean(src: &mut SiftColSourceC, i: c_int) -> Result<bool, SiftError> {
     unsafe {
         if i >= src.cursors.len() as c_int || (src.flags & COLO_TABLE) != 0 {
             return Ok(false);
@@ -67,11 +67,7 @@ pub(crate) unsafe fn sift_rs_col_gorder_clean(src: &mut SiftColSourceC, i: c_int
     }
 }
 /// Whether the row `tid` of source `i` is visible and exact: 1 yes, 0 not known, -1 dead, -2 not known at all.
-pub(crate) unsafe fn sift_rs_col_gorder_exact(
-    src: &mut SiftColSourceC,
-    i: c_int,
-    tid: u64,
-) -> Result<c_int, SiftError> {
+pub(crate) fn sift_rs_col_gorder_exact(src: &mut SiftColSourceC, i: c_int, tid: u64) -> Result<c_int, SiftError> {
     unsafe {
         if i >= src.cursors.len() as c_int || (src.flags & COLO_TABLE) != 0 {
             return Ok(-2);

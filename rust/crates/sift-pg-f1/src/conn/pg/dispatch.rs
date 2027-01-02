@@ -183,7 +183,7 @@ pub(crate) fn sift_r3_scope_maint_work_mem_kb() -> usize {
 pub(crate) fn sift_r3_scope_refuse_entries(max_entries: u32) -> Result<(), sift_host::SiftError> {
     unsafe { pg::scope_limit_error(u64::from(max_entries), core::ptr::null_mut()) }
 }
-pub(crate) unsafe fn sift_r3_scope_scan_pairs(
+pub(crate) fn sift_r3_scope_scan_pairs(
     s: &ScopeSrcC,
     snap: &HostSnap,
     each: PairFn<'_>,
@@ -209,7 +209,7 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_scope_probe_begin<'a>(
+pub(crate) fn sift_r3_scope_probe_begin<'a>(
     cx: &'a HostMemCtx,
     s: &ScopeSrcC,
     by: i16,
@@ -269,7 +269,7 @@ pub(crate) fn sift_r3_scope_probe_close_run(
         released.and(conn_probe_close_rs(&mut run))
     }
 }
-pub(crate) unsafe fn sift_r3_scope_fill_member_pg(
+pub(crate) fn sift_r3_scope_fill_member_pg(
     kma: Option<PgRef<'_, CSiftKeyMap>>,
     ty: u32,
     datum: usize,

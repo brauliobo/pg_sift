@@ -529,7 +529,9 @@ pub(crate) fn cseg_unit_view(seg: Segment<'_>, u: u32, v: &mut SiftCUnitViewC) -
         return Ok(false);
     }
     // SAFETY: `v` and `seg` are valid for the unit view lifetime.
-    unsafe { sift_r3_set_unit_view_fill(v, seg, u) };
+    {
+        sift_r3_set_unit_view_fill(v, seg, u)
+    };
     Ok(true)
 }
 pub(crate) fn unit_stored_dirty(seg: Segment<'_>, u: u32) -> Result<bool, SiftError> {

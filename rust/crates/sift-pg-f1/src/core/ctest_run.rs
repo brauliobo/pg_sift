@@ -208,7 +208,7 @@ fn clear_rows(bits: &mut [u64], rows: Bitmap<'_>) {
 ///
 /// # Safety
 /// The set, the table, the predicate and its constants that `test` points to are alive.
-pub(crate) unsafe fn ctest_run(test: &SiftCTestC, chunk: &Chunk<'_>, bits: &mut [u64]) -> Result<(), SiftError> {
+pub(crate) fn ctest_run(test: &SiftCTestC, chunk: &Chunk<'_>, bits: &mut [u64]) -> Result<(), SiftError> {
     let bits = &mut bits[..mask_words(chunk.n as usize)];
     match test.kind {
         COL_TEST_NONE => bits.fill(0),
@@ -222,7 +222,7 @@ pub(crate) unsafe fn ctest_run(test: &SiftCTestC, chunk: &Chunk<'_>, bits: &mut 
                 run_on_rows(test, chunk, left as usize, bits)?;
             } else {
                 // SAFETY: as for this function.
-                unsafe { run_on_all(test, chunk, bits) }?;
+                { run_on_all(test, chunk, bits) }?;
             }
             clear_rows(bits, chunk.nulls);
         }
@@ -250,7 +250,7 @@ fn run_on_rows(test: &SiftCTestC, chunk: &Chunk<'_>, left: usize, bits: &mut [u6
 }
 /// # Safety
 /// As for `ctest_run`.
-unsafe fn run_on_all(test: &SiftCTestC, chunk: &Chunk<'_>, bits: &mut [u64]) -> Result<(), SiftError> {
+fn run_on_all(test: &SiftCTestC, chunk: &Chunk<'_>, bits: &mut [u64]) -> Result<(), SiftError> {
     let mut hits = vec![0; bits.len()];
     let mut negate = matches!(test.kind, COL_TEST_NOT_RANGE | COL_TEST_NOT_SET);
     match test.kind {

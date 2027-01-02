@@ -78,7 +78,7 @@ impl<'r> LeafRow<'r> {
     /// # Safety
     /// `raw` holds a value for each leaf of `columns`, and the elements of each array. They live for `'r`, with
     /// the bytes that they point to.
-    pub(crate) unsafe fn of(raw: SiftColRowC, columns: Columns<'r>) -> Self {
+    pub(crate) fn of(raw: SiftColRowC, columns: Columns<'r>) -> Self {
         // SAFETY: as promised, `raw.val` holds one value per leaf of `columns` for `'r`.
         let values = unsafe { opt_slice(raw.val, columns.leaves().len()) };
         let arrays = if raw.elem.is_null() { &[] } else { unsafe { opt_slice(raw.elem, values.len()) } };
@@ -150,13 +150,13 @@ impl RowBuf {
 
     /// # Safety
     /// The values and elements fit `columns`, and the bytes that they point to live for `'r`.
-    pub(super) unsafe fn row<'r>(&'r mut self, tid: CItemPointerData, columns: Columns<'r>) -> LeafRow<'r> {
+    pub(super) fn row<'r>(&'r mut self, tid: CItemPointerData, columns: Columns<'r>) -> LeafRow<'r> {
         let elements = self.elements.as_mut_ptr();
         self.starts.clear();
         self.starts.extend(self.first.iter().map(|at| at.map_or(ptr::null_mut(), |at| elements.wrapping_add(at))));
         let (val, elem) = (self.values.as_mut_ptr(), self.starts.as_mut_ptr());
         // SAFETY: as promised, and the lists have an entry for each leaf.
-        unsafe { LeafRow::of(SiftColRowC { tid, ncols: self.values.len() as i32, val, elem }, columns) }
+        LeafRow::of(SiftColRowC { tid, ncols: self.values.len() as i32, val, elem }, columns)
     }
 }
 
@@ -257,7 +257,7 @@ impl RowBatch {
             }
         }
         // SAFETY: the values come from this batch, which holds the bytes that they point to.
-        unsafe { buf.row(tid, columns) }
+        buf.row(tid, columns)
     }
 }
 
@@ -278,7 +278,7 @@ pub(crate) struct BatchMut<'a>(&'a mut RowBatch);
 impl<'a> BatchMut<'a> {
     /// # Safety
     /// The batch and its buffers must remain live and exclusively borrowed.
-    pub(crate) unsafe fn of(raw: Option<&'a mut SiftColBatchC>) -> Result<Self, SiftError> {
+    pub(crate) fn of(raw: Option<&'a mut SiftColBatchC>) -> Result<Self, SiftError> {
         let raw = raw.ok_or_else(|| SiftError::invariant("no memory for the rows of a batch"))?;
         Ok(Self(unsafe { &mut *ptr::from_mut(raw).cast() }))
     }
@@ -296,7 +296,7 @@ impl<'a> BatchMut<'a> {
     pub(crate) fn add(&mut self, row: &LeafRow<'_>, version: [u32; 2]) -> Result<(), SiftError> {
         self.columns().check(row)?;
         // SAFETY: only this value uses the batch, and the row has a value for each of its leaves.
-        unsafe { batch_add_row(&mut self.0.0, row.raw(), version) }
+        batch_add_row(&mut self.0.0, row.raw(), version)
     }
 }
 

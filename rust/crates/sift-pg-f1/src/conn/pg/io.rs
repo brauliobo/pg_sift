@@ -555,7 +555,7 @@ pub extern "C" fn sift_conn_depend(child_index: Option<&sift_abi::HostRel>, pare
 }
 pub(crate) fn peek_keys(index: &HostRel) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
     let dir = crate::store::ops::Directory::read(index)?;
-    unsafe { tomb_peek_keys_rs(index, Some(dir.header())) }
+    tomb_peek_keys_rs(index, Some(dir.header()))
 }
 impl SiftDependScanC {
     pub(super) fn each(

@@ -101,7 +101,7 @@ mod keyed {
             Ok(found as u32)
         }
     }
-    pub(crate) unsafe fn sift_rs_cunit_find_addrs(
+    pub(crate) fn sift_rs_cunit_find_addrs(
         vr: &mut SiftCUnitViewC,
         ir: &AddrIndex<'_>,
         rslice: &mut [u32],

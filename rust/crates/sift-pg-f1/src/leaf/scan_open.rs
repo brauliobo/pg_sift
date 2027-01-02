@@ -29,7 +29,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 
 use std::ffi::CString;
-pub(crate) unsafe fn cdict_match_try(
+pub(crate) fn cdict_match_try(
     d: sift_pg_base::pg::borrow::PgRef<'_, SiftCDictC>,
     op: c_int,
     c_val: &SiftColValueC,
@@ -43,7 +43,7 @@ pub(crate) unsafe fn cdict_match_try(
         })
     }
 }
-pub(crate) unsafe fn cseg_decode_unit_leaves_try(
+pub(crate) fn cseg_decode_unit_leaves_try(
     seg: Segment<'_>,
     u: u32,
     want: &[bool],
@@ -227,7 +227,7 @@ unsafe extern "C" fn next_block<T: BlockStream>(stream: *mut c_void) -> u32 {
 ///
 /// # Safety
 /// `ahead` must stay where it is until the read-ahead is stopped.
-pub(crate) unsafe fn vis_stream_try<T: BlockStream>(
+pub(crate) fn vis_stream_try<T: BlockStream>(
     v: &SiftColVisibilityC,
     ahead: Option<&mut T>,
     whole: bool,
@@ -245,7 +245,7 @@ pub(crate) fn vis_counters_call(v: &SiftColVisibilityC) -> i64 {
     pages
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn open_table_pg_try(
+pub(crate) fn open_table_pg_try(
     rel: &HostRel,
     schema: &SiftColSchema,
     dir: &crate::store::ops::CSiftDirSnapshot,
@@ -374,7 +374,7 @@ pub fn sift_rs_col_open<'cx>(
         Ok(src)
     }
 }
-pub(crate) unsafe fn close_pg_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn close_pg_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             for cur in &src.cursors {
@@ -392,7 +392,7 @@ pub(crate) unsafe fn close_pg_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn paranoid_report(src: &mut SiftColSourceC, cu: &crate::scan::ColUnit<'_>, blk: u32, off: u16) {
+pub(crate) fn paranoid_report(src: &mut SiftColSourceC, cu: &crate::scan::ColUnit<'_>, blk: u32, off: u16) {
     let mut eb = SiftErrBuf::default();
     // SAFETY: the source and its unit are open.
     unsafe {

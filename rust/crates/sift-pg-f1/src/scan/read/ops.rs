@@ -69,7 +69,7 @@ pub fn sift_rs_col_unit_dict_match<'a>(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_col_unit_filter_inline_text(
+pub fn sift_rs_col_unit_filter_inline_text(
     unit: &SiftColUnitC,
     col: c_int,
     op: c_int,
@@ -270,7 +270,7 @@ pub(crate) fn sift_col_unit_ref(unit: &SiftColUnitC) -> Option<(Segment<'_>, u32
         Some((cu.seg?, cu.u))
     }
 }
-pub(crate) unsafe fn sift_rs_col_row_tids(
+pub(crate) fn sift_rs_col_row_tids(
     unit: &SiftColUnitC,
     ords: &[u32],
 ) -> Result<impl Iterator<Item = CItemPointerData> + use<>, SiftError> {

@@ -46,10 +46,7 @@ pub struct CellSinkSpec<'a> {
 ///
 /// # Safety
 /// The pointers of `run` are live and `host` is an open Format 1 relation that stores `run.elems`.
-pub unsafe fn cell_sink<'a>(
-    cx: McxtRef<'a>,
-    run: &mut CellSinkSpec<'_>,
-) -> Result<Option<&'a mut SiftF1UnitSink>, SiftError> {
+pub fn cell_sink<'a>(cx: McxtRef<'a>, run: &mut CellSinkSpec<'_>) -> Result<Option<&'a mut SiftF1UnitSink>, SiftError> {
     unsafe {
         let spec = &*run.emitter.spec.cast::<CSiftAggSpec>();
         let ext = &*spec.ext;
@@ -62,7 +59,7 @@ pub unsafe fn cell_sink<'a>(
         Ok(Some(register_count(cx, cells, &*pipe.cast(), run.stats, pred)?))
     }
 }
-unsafe fn cube_sink<'a>(
+fn cube_sink<'a>(
     cx: McxtRef<'a>,
     run: &mut CellSinkSpec<'_>,
     spec: &CSiftAggSpec,
@@ -99,7 +96,7 @@ unsafe fn cube_sink<'a>(
         sink::hold(cx, state).map(Some)
     }
 }
-unsafe fn counted_element<'a>(
+fn counted_element<'a>(
     cx: McxtRef<'a>,
     spec: &CSiftAggSpec,
     ext: &CSiftAggExt,
@@ -149,7 +146,7 @@ unsafe fn counted_element<'a>(
     }
 }
 /// The element values that a row must have, and whether the query calls a function on every element.
-unsafe fn required_elements<'a>(cx: McxtRef<'a>, ext: &CSiftAggExt) -> Result<(&'a [SiftColPredC], bool), SiftError> {
+fn required_elements<'a>(cx: McxtRef<'a>, ext: &CSiftAggExt) -> Result<(&'a [SiftColPredC], bool), SiftError> {
     unsafe {
         let mut calls = false;
         let clauses = sift_agg_ext_required_elems(ext, &mut calls);
@@ -167,11 +164,8 @@ unsafe fn required_elements<'a>(cx: McxtRef<'a>, ext: &CSiftAggExt) -> Result<(&
 ///
 /// # Safety
 /// `ext` points to the live unnest extension of an aggregate.
-pub unsafe fn required_element_test<'a>(
-    cx: McxtRef<'a>,
-    ext: &CSiftAggExt,
-) -> Result<Option<&'a SiftColPruneC>, SiftError> {
-    let (preds, calls) = unsafe { required_elements(cx, ext)? };
+pub fn required_element_test<'a>(cx: McxtRef<'a>, ext: &CSiftAggExt) -> Result<Option<&'a SiftColPruneC>, SiftError> {
+    let (preds, calls) = { required_elements(cx, ext)? };
     if preds.is_empty() {
         return Ok(None);
     }
@@ -210,7 +204,7 @@ pub(crate) struct ElementEmitter {
 impl ElementEmitter {
     /// # Safety
     /// `emitter` is an emitter, and `tests` null or the tests of its elements; both outlive the value.
-    pub(crate) unsafe fn new(emitter: &mut CSiftUnEmit, tests: Option<&SiftAggElemEval>) -> Self {
+    pub(crate) fn new(emitter: &mut CSiftUnEmit, tests: Option<&SiftAggElemEval>) -> Self {
         Self { emitter: emitter.into(), tests: tests.map(core::ptr::NonNull::from), keep: [0; SIFT_VEC_WORDS + 1] }
     }
     pub(crate) fn pipe(&self) -> &CSiftAggPipe {
@@ -230,7 +224,7 @@ impl ElementEmitter {
     }
 }
 impl UnitReader<'_> {
-    pub(crate) unsafe fn segment_elements(&self, pred: &SiftColPredC) -> Result<Option<u64>, SiftError> {
+    pub(crate) fn segment_elements(&self, pred: &SiftColPredC) -> Result<Option<u64>, SiftError> {
         let r = unsafe { ParallelPlanner { p3: ptr::from_ref(pred).cast_mut().cast(), ..self.request(12) }.try_run()? };
         Ok(r.b0.then_some(r.u64s_0))
     }

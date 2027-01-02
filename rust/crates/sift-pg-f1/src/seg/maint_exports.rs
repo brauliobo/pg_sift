@@ -17,7 +17,7 @@ fn mark_dead_and_check(seg: Segment<'_>, r: &super::SiftColSBRefC, dead: &[u64])
     sift_r3_mark_dirty_clear(seg, sbidx, dead)?;
     crate::pg::error::check_interrupts()
 }
-pub(crate) unsafe fn find_live(
+pub(crate) fn find_live(
     seg: Segment<'_>,
     keys: &[u64],
     idx: Option<&crate::core::unit_find::AddrIndex<'_>>,
@@ -189,7 +189,7 @@ pub(crate) fn row_keys(seg: Segment<'_>, u: u32, rows: &[u32], out: &mut [u64]) 
     }
     let sb = if v.keyed { 0 } else { id };
     // SAFETY: `v` is parsed and `rows`/`out` have matching lengths.
-    unsafe { sift_r3_cunit_row_keys(&mut v, sb, rows, out) }
+    sift_r3_cunit_row_keys(&mut v, sb, rows, out)
 }
 pub(crate) fn clear_keys(seg: Segment<'_>, keys: &[u64]) -> Result<i64, SiftError> {
     let cap = (keys.len().min(SIFT_COL_UNIT_MAX_ROWS as usize)).max(1);
@@ -197,7 +197,7 @@ pub(crate) fn clear_keys(seg: Segment<'_>, keys: &[u64]) -> Result<i64, SiftErro
     let mut removed = 0i64;
     let sbdir = seg.units();
     // SAFETY: `idx` is null, so `find_live` uses the safe slice path.
-    unsafe {
+    {
         find_live(seg, keys, None, |u, rows, _at| {
             let r = &sbdir[u as usize];
             for (i, &row) in rows.iter().enumerate() {

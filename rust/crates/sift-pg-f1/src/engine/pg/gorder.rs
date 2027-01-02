@@ -83,7 +83,7 @@ pub(crate) struct HeapRowSlot(NonNull<HostSlot>);
 impl HeapRowSlot {
     /// # Safety
     /// `heap` is open and stays so, like the current context, until the slot is dropped.
-    pub(crate) unsafe fn for_table(heap: &HostRel) -> Result<Self, SiftError> {
+    pub(crate) fn for_table(heap: &HostRel) -> Result<Self, SiftError> {
         let slot = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run() }?;
         Ok(Self(NonNull::new(slot.p1.cast()).ok_or_else(|| SiftError::invariant("missing heap row slot"))?))
     }
@@ -91,7 +91,7 @@ impl HeapRowSlot {
     ///
     /// # Safety
     /// As for `for_table`.
-    pub(crate) unsafe fn for_values(heap: &HostRel) -> Result<Self, SiftError> {
+    pub(crate) fn for_values(heap: &HostRel) -> Result<Self, SiftError> {
         let slot = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: heap.as_ptr(), b0: true).try_run() }?;
         Ok(Self(NonNull::new(slot.p1.cast()).ok_or_else(|| SiftError::invariant("missing heap row slot"))?))
     }
@@ -128,7 +128,7 @@ pub(crate) struct RowReader<'a> {
 impl<'a> RowReader<'a> {
     /// # Safety
     /// `heap` is open and `snapshot` live, like the current context, until the reader is dropped.
-    pub(crate) unsafe fn open(heap: &HostRel, snapshot: Option<&'a sift_abi::HostSnap>) -> Result<Self, SiftError> {
+    pub(crate) fn open(heap: &HostRel, snapshot: Option<&'a sift_abi::HostSnap>) -> Result<Self, SiftError> {
         let fetch = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr()).try_run() }?;
         Ok(Self {
             fetch: NonNull::new(fetch.p1.cast()).ok_or_else(|| SiftError::invariant("missing heap row reader"))?,

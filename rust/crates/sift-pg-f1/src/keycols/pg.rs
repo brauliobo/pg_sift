@@ -29,7 +29,7 @@ use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, JSONBOID, TIMESTAMPOID, TIMEST
 pub(crate) fn sift_r3_kc_leaf_name(index: &sift_abi::HostRel, attno: i16) -> &str {
     unsafe { cstr_or_empty(pg::attname(index, attno).as_ptr()) }
 }
-pub(crate) unsafe fn sift_r3_kc_heap_attno(index: &sift_abi::HostRel, d: &SiftColDef) -> i16 {
+pub(crate) fn sift_r3_kc_heap_attno(index: &sift_abi::HostRel, d: &SiftColDef) -> i16 {
     unsafe { pg::attno(ptr::from_ref(d).cast(), index) as i64 as i16 }
 }
 pub(crate) fn sift_r3_kc_attr_type(index: &sift_abi::HostRel, attno: i16) -> u32 {
@@ -213,7 +213,7 @@ impl Deref for KcHeap {
         &self.rel
     }
 }
-pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
+pub(crate) fn sift_r3_kc_auto_paths_jsonb(
     heap: &HostRel,
     index: &HostRel,
     sample: Option<&CSiftColSample>,
@@ -271,7 +271,7 @@ pub(crate) fn sift_r3_kc_arrlen_has_array(index: &HostRel) -> Result<bool, SiftE
     }
 }
 /// The first two columns of a valid B-tree index that is not unique. Only under a guard.
-unsafe fn two_key_btree(oid: u32) -> Option<(i16, i16)> {
+fn two_key_btree(oid: u32) -> Option<(i16, i16)> {
     unsafe {
         let tuple = SearchSysCache1(SysCacheIdentifier::INDEXRELID, ObjectIdGetDatum(oid));
         if tuple.is_null() {

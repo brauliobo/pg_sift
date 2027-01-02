@@ -67,7 +67,7 @@ fn add_bitmap(
     }
     Ok(kept as i64)
 }
-unsafe fn keep_unit(
+fn keep_unit(
     so: &AmScan,
     snap: &sift_abi::HostSnap,
     unit: &SiftColUnitC,

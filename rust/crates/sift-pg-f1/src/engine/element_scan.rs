@@ -77,7 +77,7 @@ pub struct ElementScan {
 impl ElementScan {
     /// # Safety
     /// `snap` and the pointers of `spec` are live until the scan is closed.
-    pub unsafe fn open(snap: Option<&HostSnap>, spec: &ElementScanSpec<'_>) -> Result<Self, SiftError> {
+    pub fn open(snap: Option<&HostSnap>, spec: &ElementScanSpec<'_>) -> Result<Self, SiftError> {
         let mut scan: SiftF1ScanC = FromZeros::new_zeroed();
         scan.range = spec.range.map_or(ptr::null(), ptr::from_ref);
         scan.elem = spec.elems.as_ptr();

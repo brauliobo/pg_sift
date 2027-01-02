@@ -280,7 +280,7 @@ fn add_sets(w: &mut ColSegWriter, cols: &[PaggColumn<'_>], unit_bytes: usize) ->
         Ok(())
     }
 }
-unsafe fn add_runs(
+fn add_runs(
     w: &mut ColSegWriter,
     cols: &[PaggColumn<'_>],
     addr: Option<&[u64]>,
@@ -321,7 +321,7 @@ unsafe fn add_runs(
 }
 /// # Safety
 /// The column and optional dictionary must own readable arrays of their advertised lengths.
-pub(crate) unsafe fn unit_hll(
+pub(crate) fn unit_hll(
     def: &crate::table::col::api::SiftColDef,
     col: &PaggColumn<'_>,
     dict: Option<&crate::table::col::dict::SiftCDictC>,

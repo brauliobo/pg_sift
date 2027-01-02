@@ -115,7 +115,7 @@ pub(crate) fn tomb_set_format_rs(rel: &sift_abi::HostRel, fmt: u8) -> Result<(),
 pub fn sift_tomb_set_format(rel: &sift_abi::HostRel, fmt: u8) {
     unsafe { pg_result(rel.as_ptr(), || tomb_set_format_rs(rel, fmt)) };
 }
-pub(crate) unsafe fn tomb_peek_keys_rs(
+pub(crate) fn tomb_peek_keys_rs(
     rel: &sift_abi::HostRel,
     dir: Option<&CSiftDirSnapshot>,
 ) -> Result<(CSiftTombKeys, u64, bool), SiftError> {

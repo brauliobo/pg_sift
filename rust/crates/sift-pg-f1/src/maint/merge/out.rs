@@ -318,7 +318,7 @@ impl TidInputs for TidMergeRs<'_, '_> {
         }
     }
     fn emit(&mut self, sb: u32) -> Result<(), SiftError> {
-        unsafe {
+        {
             crate::maint::merge::hooks::check_memory(Some(self.inputs_mt), Some(self.window_mt))?;
             if let Some((rows, peak)) = self.win.rows(sb)? {
                 sift_rs_colw_add(self.o.next_writer(false)?, rows)?;

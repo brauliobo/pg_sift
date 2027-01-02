@@ -106,7 +106,7 @@ pub(crate) fn sift_test_chunk_select(
     let (stored, codes) = (parse(raw)?, codes.map(stored_codes));
     let chunk = codes.as_deref().map_or(stored, |codes| stored.with_codes(codes));
     // SAFETY: the C test keeps what `test` points to for the call.
-    test.iter().try_for_each(|test| unsafe { ctest_run(test, &chunk, bits) })
+    test.iter().try_for_each(|test| ctest_run(test, &chunk, bits))
 }
 
 /// Whether the unit has a chunk of the leaf `col`. A chunk that breaks the format is an error.
@@ -114,7 +114,7 @@ pub(crate) fn sift_test_chunk_select(
 #[unsafe(no_mangle)]
 pub(crate) fn sift_test_unit_chunk(view: &[SiftCUnitViewC], col: i32) -> Result<bool, SiftError> {
     // SAFETY: the C test passes a parsed view of a whole record.
-    Ok(unsafe { unit_chunk(&view[0], col as usize) }?.is_some())
+    Ok({ unit_chunk(&view[0], col as usize) }?.is_some())
 }
 
 #[repr(C)]

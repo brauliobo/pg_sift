@@ -47,7 +47,7 @@ fn unit_agg_of(z: &SiftCZoneC, la: Option<&SiftCLeafAggC>) -> SiftCAggC {
     }
     a
 }
-unsafe fn extend_pod<T>(out: &mut Vec<u8>, items: &[T]) {
+fn extend_pod<T>(out: &mut Vec<u8>, items: &[T]) {
     out.extend_from_slice(unsafe { crate::guard::opt_slice(items.as_ptr().cast::<u8>(), size_of_val(items)) });
 }
 fn append_super_leaf_aggs(
@@ -59,7 +59,7 @@ fn append_super_leaf_aggs(
     out: &mut Vec<u8>,
     mut group_span: impl FnMut(usize) -> (usize, usize),
 ) {
-    unsafe {
+    {
         let schema = w.schema;
         let scols = schema.cols();
         let zones = &w.zones[..(w.nsb as usize) * ncols];
@@ -87,7 +87,7 @@ fn append_super_leaf_aggs(
         }
     }
 }
-unsafe fn write_dir_and_si(
+fn write_dir_and_si(
     sw: &mut CStreamWriter,
     dir: &[u64],
     si: &StringInfoDataC,
@@ -248,7 +248,7 @@ fn layout_blobs(w: &ColSegWriter, acc_sl: &[SetAcc], at_io: &mut usize) -> (Vec<
     *at_io = aligned;
     (sl, start, (aligned as u64) - start)
 }
-unsafe fn write_blobs(
+fn write_blobs(
     w: &mut ColSegWriter,
     acc: fn(&ColSegWriter) -> &[SetAcc],
     magic: u32,

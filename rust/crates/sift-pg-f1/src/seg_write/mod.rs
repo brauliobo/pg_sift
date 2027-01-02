@@ -215,7 +215,7 @@ fn count_rows(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> 
         Ok(())
     }
 }
-unsafe fn grow_units(w: &mut ColSegWriter) -> Result<(), SiftError> {
+fn grow_units(w: &mut ColSegWriter) -> Result<(), SiftError> {
     unsafe {
         let cap = (2 * w.sbdir.len()).max(64);
         let cx = w.mcxt.as_ref();
@@ -438,7 +438,7 @@ pub fn sift_rs_colw_set_arrival(w: &mut ColSegWriter) -> Result<(), SiftError> {
     w.arrival = true;
     Ok(())
 }
-pub unsafe fn sift_rs_colw_set_fill(w: &mut ColSegWriter, fill: Option<&mut SiftColFillC>) -> Result<(), SiftError> {
+pub fn sift_rs_colw_set_fill(w: &mut ColSegWriter, fill: Option<&mut SiftColFillC>) -> Result<(), SiftError> {
     let fill = fill.map(ptr::NonNull::from);
     let scoped = w.schema.scoped;
     if fill.is_some() && w.found.is_none() && !scoped {
@@ -447,7 +447,7 @@ pub unsafe fn sift_rs_colw_set_fill(w: &mut ColSegWriter, fill: Option<&mut Sift
     w.fill = fill;
     Ok(())
 }
-pub unsafe fn sift_rs_colw_add(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
+pub fn sift_rs_colw_add(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.mcxt.as_ptr());
         let Some(fill) = w.fill else { return colw_add_inner(w, b) };
@@ -460,7 +460,7 @@ pub unsafe fn sift_rs_colw_add(w: &mut ColSegWriter, b: &SiftColBatchC) -> Resul
         res
     }
 }
-pub(super) unsafe fn init_si_array(cx: &sift_abi::HostMemCtx, sis: &mut [StringInfoDataC]) -> Result<(), SiftError> {
+pub(super) fn init_si_array(cx: &sift_abi::HostMemCtx, sis: &mut [StringInfoDataC]) -> Result<(), SiftError> {
     for si in sis {
         sift_r3_si_init(cx, si)?;
     }

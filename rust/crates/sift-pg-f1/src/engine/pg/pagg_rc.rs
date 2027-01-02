@@ -333,7 +333,7 @@ fn bind_range_count<'a>(
     let lay = super::cube::layout_of(a)?;
     let mut rc = RangeCount {
         next: None,
-        group: unsafe { GroupTable::new(a.group()) },
+        group: { GroupTable::new(a.group()) },
         stats: unsafe {
             ScanStats::new(
                 a.raw().stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut(),
@@ -369,7 +369,7 @@ pub(super) fn range_count_begin<'a>(
     cx: McxtRef<'a>,
     next: Option<&'a mut SiftF1UnitSink>,
 ) -> Result<Option<&'a mut SiftF1UnitSink>, SiftError> {
-    unsafe {
+    {
         let Some(mut rc) = bind_range_count(a, scan, cx)? else { return Ok(next) };
         rc.next = next.map(|next| sink::from_handle(next));
         Ok(Some(sink::hold(cx, rc)?))

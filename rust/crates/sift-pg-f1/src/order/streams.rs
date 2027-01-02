@@ -184,7 +184,7 @@ pub(crate) fn sift_rs_colk_streams(
     }
     Ok(sorted)
 }
-pub unsafe fn sift_rs_colk_recorded(index: &HostRel, selection: &[SiftSegEntry]) -> Result<bool, SiftError> {
+pub fn sift_rs_colk_recorded(index: &HostRel, selection: &[SiftSegEntry]) -> Result<bool, SiftError> {
     unsafe {
         let mut cut = [0; SIFT_COL_CUT_MAX];
         let ncut = sift_r3_ord_index_cut(index, &mut cut)?;

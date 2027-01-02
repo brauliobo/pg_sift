@@ -84,7 +84,7 @@ pub fn auto_point_impl(heap: &HostRel, index: &HostRel) -> Result<(), SiftError>
 }
 /* ---------- FFI entrypoints ---------- */
 pub fn sift_rs_col_group_reason(heap: &HostRel, index: &HostRel, target: &str) -> Result<String, SiftError> {
-    unsafe {
+    {
         let rel = crate::keycols::key_columns(index)?;
         let key_schema = rel.schema;
         let ncols = key_schema.ncols();

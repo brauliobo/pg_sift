@@ -46,12 +46,14 @@ impl<'a> MergeWindowRs<'a> {
             .ok_or_else(|| SiftError::invariant("missing merge batch"))
     }
     pub(super) fn give(&mut self, b: &'a mut SiftColBatchC) -> Result<(), SiftError> {
-        unsafe { sift_cbatch_release(Some(b))? };
+        {
+            sift_cbatch_release(Some(b))?
+        };
         self.idle.push(b);
         Ok(())
     }
     fn bytes(&self) -> usize {
-        self.used.iter().map(|b| unsafe { sift_cbatch_bytes(Some(b)) }).sum()
+        self.used.iter().map(|b| sift_cbatch_bytes(Some(b))).sum()
     }
     fn fold(&mut self, sb: u32) -> Result<(), SiftError> {
         let done = self.take()?;
@@ -67,7 +69,7 @@ impl<'a> MergeWindowRs<'a> {
         Ok(())
     }
     pub(super) fn add(&mut self, b: &'a mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
-        if self.used.len() >= 2 && self.bytes() + unsafe { sift_cbatch_bytes(Some(b)) } > self.budget {
+        if self.used.len() >= 2 && self.bytes() + { sift_cbatch_bytes(Some(b)) } > self.budget {
             self.fold(sb)?;
         }
         self.used.push(b);

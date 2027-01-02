@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_cunit_head_need(rec: *const u8, avail: u32, len: u
 }
 /// # Safety
 /// The current host context must remain live for the decoded directory's lifetime.
-unsafe fn directory_array<'a, T: FromZeros>(count: usize) -> Option<&'a mut [T]> {
+fn directory_array<'a, T: FromZeros>(count: usize) -> Option<&'a mut [T]> {
     let count = count.max(1);
     let raw = unsafe {
         crate::table::host_helpers::host_alloc(ptr::null_mut(), count * size_of::<T>(), align_of::<T>(), true)
@@ -435,7 +435,7 @@ pub(crate) fn keyed_get(p: &[u8], bitpos: u64, bits: u32) -> u32 {
     word[..take].copy_from_slice(&tail[..take]);
     ((u64::from_le_bytes(word) >> (bitpos & 7)) & ((1u64 << bits) - 1)) as u32
 }
-pub(crate) unsafe fn keyed_walk_batch(
+pub(crate) fn keyed_walk_batch(
     wr: &mut SiftCKeyedWalkC,
     blk_sl: &mut [u32],
     row_sl: &mut [u32],

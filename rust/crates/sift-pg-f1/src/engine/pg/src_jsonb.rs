@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC<'_>) -> *con
     }
     out.cast()
 }
-pub unsafe fn sift_f1_src_tid_narrow(s: &mut SiftF1SrcC<'_>, b: &mut SiftAggBatchC) -> bool {
+pub fn sift_f1_src_tid_narrow(s: &mut SiftF1SrcC<'_>, b: &mut SiftAggBatchC) -> bool {
     unsafe {
         if b.mask != s.mask.as_ptr() {
             let words = (b.n as usize).div_ceil(64);
@@ -143,7 +143,7 @@ fn src_filter_key_impl(s: &mut SiftF1SrcC<'_>, t: &SiftF1TypeTestC, bits: &mut R
         res
     }
 }
-pub unsafe fn sift_f1_src_filter_key(s: &mut SiftF1SrcC<'_>, t: &SiftF1TypeTestC, bits: &mut RowMask<'_>) -> bool {
+pub fn sift_f1_src_filter_key(s: &mut SiftF1SrcC<'_>, t: &SiftF1TypeTestC, bits: &mut RowMask<'_>) -> bool {
     let mut out = false;
     unsafe {
         pg_global::result(|| {

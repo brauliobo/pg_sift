@@ -43,7 +43,7 @@ pub(crate) fn sift_rs_f1_idx_read(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
+pub(crate) fn sift_rs_f1_idx_filter_text(
     r: &SiftF1IdxC<'_>,
     unit: &SiftSrcUnitC,
     leaf: c_int,
@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
     bits: &mut [u64],
     left: &mut core::mem::MaybeUninit<bool>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let handled = sift_rs_col_unit_filter_inline_text(&r.unit, leaf, op, c, negate, bits)?;
         if !handled {
             return Ok(false);
@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
+pub(crate) fn sift_rs_f1_idx_filter_types(
     r: &SiftF1IdxC<'_>,
     unit: &SiftSrcUnitC,
     leaf: c_int,
@@ -70,21 +70,21 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
     bits: &mut [u64],
     known: &mut core::mem::MaybeUninit<bool>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let l = r.leaf(leaf as usize);
         known.write(srcsel_filter_types_impl(&r.sel, &r.unit, leaf, l.typid, l.astext, types, bits)?);
         Ok(sift_srcsel_rows_left(&bits[..(unit.nrow as usize).div_ceil(64)]))
     }
 }
 pub(crate) fn sift_rs_f1_idx_unit_rows(r: &mut SiftF1IdxC<'_>) -> Result<c_int, SiftError> {
-    unsafe { if r.sel.compact { Ok(-1) } else { f1_unit_rows_impl(&mut r.unit) } }
+    if r.sel.compact { Ok(-1) } else { f1_unit_rows_impl(&mut r.unit) }
 }
 pub(crate) fn sift_rs_f1_idx_zone(
     r: &SiftF1IdxC<'_>,
     leaf: c_int,
     z: &mut MaybeUninit<SiftSrcZoneC>,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let cz = sift_rs_col_zone(&r.unit, leaf)?;
         z.write(SiftSrcZoneC {
             min: cz.min,
@@ -102,7 +102,7 @@ pub(crate) fn sift_rs_f1_idx_unit_head(
     desc: bool,
     ent: &mut [core::mem::MaybeUninit<SiftCHeadEntC>],
 ) -> Result<bool, SiftError> {
-    unsafe { if r.sel.compact { Ok(false) } else { f1_unit_head_impl(&r.unit, leaf, desc, ent) } }
+    if r.sel.compact { Ok(false) } else { f1_unit_head_impl(&r.unit, leaf, desc, ent) }
 }
 pub(crate) fn sift_rs_f1_idx_unit_agg(
     r: &mut SiftF1IdxC<'_>,
@@ -132,52 +132,54 @@ pub(crate) fn sift_rs_f1_idx_unit_rollup(
     need: Option<&SiftSrcRollupNeedC>,
     rollup: &mut MaybeUninit<SiftSrcRollupC>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let (hcx, _, unit, _, rdict) = r.hist_cx_parts()?;
         f1_unit_rollup_impl(unit, list, hcx, None, None, need, rdict, rollup)
     }
 }
 pub(crate) fn sift_rs_f1_idx_split(r: &mut SiftF1IdxC<'_>) -> Result<(), SiftError> {
     let unit = r.unit;
-    unsafe { crate::scan::source::ops::sift_col_unit_split(r.cs_mut(), &unit) };
+    {
+        crate::scan::source::ops::sift_col_unit_split(r.cs_mut(), &unit)
+    };
     Ok(())
 }
 pub(crate) fn sift_rs_f1_idx_unit_except(r: &mut SiftF1IdxC<'_>, leaf: c_int) -> Result<bool, SiftError> {
-    unsafe { sift_rs_col_unit_except(&mut r.unit, leaf) }
+    sift_rs_col_unit_except(&mut r.unit, leaf)
 }
 pub(crate) fn sift_rs_f1_idx_unit_keeps_except(r: &SiftF1IdxC<'_>, leaf: c_int) -> Result<bool, SiftError> {
-    unsafe { sift_rs_col_unit_keeps_except(&r.unit, leaf) }
+    sift_rs_col_unit_keeps_except(&r.unit, leaf)
 }
 pub(crate) fn sift_rs_f1_idx_unit_presence(
     r: &mut SiftF1IdxC<'_>,
     leaf: c_int,
     p: &mut core::mem::MaybeUninit<SiftSrcPresenceC>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let (hcx, _, unit, _, _) = r.hist_cx_parts()?;
         f1_unit_presence_impl(unit, leaf, hcx, p)
     }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
+pub(crate) fn sift_rs_f1_idx_seg_count(
     r: &SiftF1IdxC<'_>,
     leaf: c_int,
     op: c_int,
     c: &SiftColValueC,
     rows: &mut core::mem::MaybeUninit<u64>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         if r.sel.compact {
             return Ok(false);
         }
         Ok(sift_rs_col_unit_seg_count(&r.unit, leaf, op, c)?.map(|n| rows.write(n)).is_some())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
+pub(crate) fn sift_rs_f1_idx_seg_elem_count(
     r: &SiftF1IdxC<'_>,
     p: &SiftColPredC,
     rows: &mut core::mem::MaybeUninit<u64>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         if r.sel.compact {
             return Ok(false);
         }
@@ -189,5 +191,5 @@ pub(crate) fn sift_rs_f1_idx_seg_hist(
     dim: c_int,
     h: &mut MaybeUninit<SiftSrcHistC>,
 ) -> Result<bool, SiftError> {
-    unsafe { if r.sel.compact { Ok(false) } else { f1_seg_hist_impl(&r.unit, dim, None, h) } }
+    if r.sel.compact { Ok(false) } else { f1_seg_hist_impl(&r.unit, dim, None, h) }
 }

@@ -46,7 +46,7 @@ unsafe extern "C" fn fill_batch(hook: *mut SiftColFillC, batch: *mut SiftColBatc
         });
     }
 }
-unsafe fn fill_rows(connections: &mut [Connection<'_>], view: &mut SiftColBatchC) -> Result<(), SiftError> {
+fn fill_rows(connections: &mut [Connection<'_>], view: &mut SiftColBatchC) -> Result<(), SiftError> {
     let nrows = view.nrows as usize;
     let mut answers = vec![false; nrows];
     for fc in connections {
@@ -85,7 +85,7 @@ unsafe fn fill_rows(connections: &mut [Connection<'_>], view: &mut SiftColBatchC
 /// # Safety
 /// `probe` is live, and `keys` and `nulls`, when it is not null, have a value for each row.
 fn probe_batch(probe: &mut SiftConnProbeC, keys: &[i64], nulls: &[u64], one: &mut [bool]) -> Result<(), SiftError> {
-    unsafe {
+    {
         conn_probe_reads_rs(&mut *probe, 0, 0);
         let mut scan = conn_probe_open_rs(&*probe)?;
         let probed = crate::conn::keys_probe::probe_rows(probe, &mut scan, keys, nulls, one);
@@ -301,7 +301,7 @@ pub extern "C" fn sift_conn_rows_of(rel: Option<&HostRel>) -> f64 {
         })
     }
 }
-pub unsafe fn sift_conn_fill_end(fill: Option<&mut SiftColFillC>) {
+pub fn sift_conn_fill_end(fill: Option<&mut SiftColFillC>) {
     if let Some(fill) = fill
         && let Some(end) = fill.end
     {

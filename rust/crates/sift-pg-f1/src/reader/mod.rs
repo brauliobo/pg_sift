@@ -115,7 +115,7 @@ pub fn sift_rs_f1_idx_close(mut r: sift_pg_base::pg::PgBox<'_, SiftF1IdxC<'_>>) 
         col_maint_tick_try(indexoid, dirty_rows as i64)
     }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_begin(
+pub(crate) fn sift_rs_f1_idx_begin(
     r: &mut SiftF1IdxC<'_>,
     sb_lo: u32,
     sb_hi: u32,
@@ -163,7 +163,7 @@ pub(crate) fn sift_rs_f1_idx_next(
     }
 }
 pub(crate) fn sift_rs_f1_idx_vet_needed(r: &SiftF1IdxC<'_>, out: &mut bool) -> Result<(), SiftError> {
-    let need = unsafe { srcsel_vet_needed_impl(&r.unit)? };
+    let need = { srcsel_vet_needed_impl(&r.unit)? };
     *out = need;
     Ok(())
 }
@@ -179,7 +179,7 @@ pub(crate) fn sift_rs_f1_idx_tids(
     } else {
         rows
     };
-    for (dst, tid) in tids.iter_mut().zip(unsafe { sift_rs_col_row_tids(&r.unit, rows)? }) {
+    for (dst, tid) in tids.iter_mut().zip({ sift_rs_col_row_tids(&r.unit, rows)? }) {
         dst.write(tid);
     }
     Ok(())

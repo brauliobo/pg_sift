@@ -126,7 +126,7 @@ pub(crate) fn col_super_take_impl(
         Ok(false)
     }
 }
-pub(crate) unsafe fn sift_rs_col_zone(unit: &SiftColUnitC, col: c_int) -> Result<SiftColZoneC, SiftError> {
+pub(crate) fn sift_rs_col_zone(unit: &SiftColUnitC, col: c_int) -> Result<SiftColZoneC, SiftError> {
     let cu = ColUnit::borrow(unit);
     let z = match cu.seg {
         None => cu.zones[col as usize],
@@ -148,11 +148,11 @@ pub(crate) unsafe fn sift_rs_col_zone(unit: &SiftColUnitC, col: c_int) -> Result
         pad_45: [0; 3],
     })
 }
-pub unsafe fn sift_rs_col_unit_allvisible(unit: &SiftColUnitC) -> Result<bool, SiftError> {
+pub fn sift_rs_col_unit_allvisible(unit: &SiftColUnitC) -> Result<bool, SiftError> {
     let mut r = ScanUnit::from_unit(unit);
     Ok(r.is_clean()? && r.pages_allvisible()?)
 }
-pub unsafe fn sift_rs_col_unit_seg_count(
+pub fn sift_rs_col_unit_seg_count(
     unit: &SiftColUnitC,
     col: c_int,
     op: c_int,
@@ -166,10 +166,7 @@ pub unsafe fn sift_rs_col_unit_seg_count(
     }
     seg_checked(seg, |s| crate::seg::dict_search_exports::dict_count(s, col, op, c))
 }
-pub(crate) unsafe fn sift_rs_col_unit_seg_elems(
-    unit: &SiftColUnitC,
-    p: &SiftColPredC,
-) -> Result<Option<u64>, SiftError> {
+pub(crate) fn sift_rs_col_unit_seg_elems(unit: &SiftColUnitC, p: &SiftColPredC) -> Result<Option<u64>, SiftError> {
     let mut r = ScanUnit::from_unit(unit);
     let (src, cu) = r.parts_mut();
     let Some(seg) = cu.seg.filter(|_| src.flags & COLO_TABLE == 0) else { return Ok(None) };
@@ -180,7 +177,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_elems(
     let Some(n) = scan_point_count_impl(src, seg, p)? else { return Ok(None) };
     Ok(seg_exact_impl(src, seg)?.then_some(n))
 }
-pub unsafe fn sift_rs_col_unit_seg_ktab(unit: &SiftColUnitC, col: c_int) -> Result<Option<&SiftCHistDimC>, SiftError> {
+pub fn sift_rs_col_unit_seg_ktab(unit: &SiftColUnitC, col: c_int) -> Result<Option<&SiftCHistDimC>, SiftError> {
     let mut r = ScanUnit::from_unit(unit);
     let (src, cu) = r.parts_mut();
     let Some(seg) = cu.seg else { return Ok(None) };
@@ -193,7 +190,7 @@ pub(crate) fn sift_rs_col_unit_seg_range(
     r: &SiftColRangeC,
     mut read: impl FnMut(u32) -> Result<(), SiftError>,
 ) -> Result<Option<u64>, SiftError> {
-    unsafe {
+    {
         let mut ur = ScanUnit::from_unit(unit);
         let (src, cu) = ur.parts_mut();
         let Some(seg) = cu.seg.filter(|_| src.flags & COLO_TABLE == 0) else { return Ok(None) };

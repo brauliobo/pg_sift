@@ -194,7 +194,7 @@ fn array_columns(index: &HostRel) -> Result<Vec<ArrayColumn>, SiftError> {
     Ok(columns)
 }
 /// Measures the array columns of an index over the rows of `sample`, or over the stretches without one.
-pub(crate) unsafe fn array_sample(
+pub(crate) fn array_sample(
     heap: &HostRel,
     index: &HostRel,
     stretches: &[Range<u32>],

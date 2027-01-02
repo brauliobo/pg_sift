@@ -127,7 +127,7 @@ impl MergeHead {
     }
     fn exact(&mut self, i: c_int, key: u64) -> Result<c_int, SiftError> {
         // SAFETY: the source is open.
-        unsafe { sift_rs_col_gorder_exact(self.src_mut(), i, key) }
+        sift_rs_col_gorder_exact(self.src_mut(), i, key)
     }
 }
 struct OrderString([u8; SIFT_CGORD_STR_MAX]);
@@ -430,7 +430,7 @@ impl<'cx> OrdMerge<'cx> {
     ///
     /// # Safety
     /// `src` outlives the merge, and nothing holds a borrow of it while a method of the merge runs.
-    pub(crate) unsafe fn open(
+    pub(crate) fn open(
         mut prev: Option<&mut OrdMerge<'_>>,
         src: &mut SiftColSourceC,
         spec: &OrdSpec,
@@ -452,7 +452,7 @@ impl<'cx> OrdMerge<'cx> {
         let npin = b.map_or(0, |b| b.npin.max(0) as usize);
         let pins = b.map_or((&[][..], &[][..]), |b| (&b.pinleaf[..npin], &b.pinval[..npin]));
         // SAFETY: the source is open.
-        let opened = unsafe { sift_rs_col_gorder_open(src, leaf, rows, pins, collid, Some(&want))? };
+        let opened = { sift_rs_col_gorder_open(src, leaf, rows, pins, collid, Some(&want))? };
         let Some((n, grouped)) = opened else { return Ok(None) };
         let in_arr: &[i64] = match b {
             // SAFETY: the bound holds `nin` values.
@@ -599,7 +599,7 @@ impl<'cx> OrdMerge<'cx> {
         let c = &mut self.cur[at];
         if c.clean == 0 {
             // SAFETY: the source is open.
-            let clean = unsafe { sift_rs_col_gorder_clean(self.h.src_mut(), c.src)? };
+            let clean = { sift_rs_col_gorder_clean(self.h.src_mut(), c.src)? };
             c.clean = if clean { 1 } else { 2 };
         }
         if c.clean == 1 {

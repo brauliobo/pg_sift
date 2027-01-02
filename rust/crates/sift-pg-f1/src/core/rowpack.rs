@@ -33,7 +33,7 @@ const fn has_bit(bits: &[u8], bit: usize) -> bool {
 
 /// # Safety
 /// `value` is one of a row whose leaf is `leaf`.
-unsafe fn put_value(out: &mut Vec<u8>, leaf: &SiftColDef, value: &SiftColValueC, with_control: bool) {
+fn put_value(out: &mut Vec<u8>, leaf: &SiftColDef, value: &SiftColValueC, with_control: bool) {
     if with_control {
         out.push(control(value));
     }
@@ -138,7 +138,9 @@ impl<'c> RowCodec<'c> {
                 set(out, bit);
             }
             // SAFETY: the value is that of this leaf.
-            unsafe { put_value(out, leaf, value, irregular) };
+            {
+                put_value(out, leaf, value, irregular)
+            };
         }
         for (child, (at, leaf)) in leaves.iter().enumerate().filter(|(_, leaf)| leaf.parent >= 0).enumerate() {
             let Some(elements) = row.elements(at) else { continue };
@@ -149,7 +151,9 @@ impl<'c> RowCodec<'c> {
             }
             for element in elements {
                 // SAFETY: the element is of this leaf.
-                unsafe { put_value(out, leaf, element, irregular) };
+                {
+                    put_value(out, leaf, element, irregular)
+                };
             }
         }
         Ok(())
@@ -166,7 +170,7 @@ impl<'c> RowCodec<'c> {
             .ok_or_else(|| SiftError::invariant("a row of a temporary file has an unknown form"))?;
         let used = bytes.len() - packed.0.len();
         // SAFETY: each value was read for its leaf, and its bytes are in `bytes`.
-        Ok((unsafe { buf.row(tid, self.columns) }, used))
+        Ok(({ buf.row(tid, self.columns) }, used))
     }
 
     fn read(&self, packed: &mut Packed<'_>, buf: &mut RowBuf) -> Option<CItemPointerData> {

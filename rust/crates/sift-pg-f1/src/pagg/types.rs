@@ -81,7 +81,7 @@ pub struct DecodedRollup<'a> {
     pub minf: [Option<&'a mut [f64]>; SIFT_PAGG_MAX_MEAS],
     pub maxf: [Option<&'a mut [f64]>; SIFT_PAGG_MAX_MEAS],
 }
-pub(crate) unsafe fn decode_array<T: Copy>(
+pub(crate) fn decode_array<T: Copy>(
     mcxt: &sift_abi::HostMemCtx,
     n: usize,
     mut read: impl FnMut(usize) -> T,
@@ -189,13 +189,13 @@ impl<'a> Rd<'a> {
         let u = self.get_u128();
         ((u >> 1) as i128) ^ -((u & 1) as i128)
     }
-    pub(crate) unsafe fn read_nn_array<'ctx>(
+    pub(crate) fn read_nn_array<'ctx>(
         &mut self,
         mcxt: &'ctx sift_abi::HostMemCtx,
         n: usize,
     ) -> Option<(&'ctx mut [u32], u32)> {
         let mut nnz = 0;
-        let values = unsafe {
+        let values = {
             decode_array(mcxt, n, |_| {
                 let v = self.get_u() as u32;
                 nnz += u32::from(v != 0);
@@ -370,7 +370,7 @@ pub fn sift_cdsets_ordinal(s: Option<F1SchemaView<'_>>, leaf: c_int) -> c_int {
 pub fn sift_cdsets_leaf_ok(s: Option<F1SchemaView<'_>>, leaf: c_int) -> bool {
     sift_cdsets_ordinal(s, leaf) >= 0
 }
-pub unsafe fn sift_cdsets_build(
+pub fn sift_cdsets_build(
     s: Option<F1SchemaView<'_>>,
     cslice: &[PaggColumn<'_>],
     nrows: u32,

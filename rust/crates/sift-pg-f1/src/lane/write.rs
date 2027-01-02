@@ -169,7 +169,7 @@ pub(crate) fn open_tail_page(buf: i32, generation: u64) -> bool {
         return false;
     }
     // SAFETY: a buffer that is not new holds a page.
-    let page: &PageBytes = unsafe { info.pinned_bytes() };
+    let page: &PageBytes = { info.pinned_bytes() };
     let opaque = &page[SIFT_BLCKSZ - 16..];
     let ptype = u16::from_ne_bytes([opaque[0], opaque[1]]);
     let pgen = u64::from_ne_bytes(opaque[8..16].try_into().unwrap_or([0; 8]));
@@ -180,7 +180,7 @@ pub(crate) fn open_tail_page(buf: i32, generation: u64) -> bool {
 fn next_of(buf: i32) -> u32 {
     // SAFETY: the caller holds the pin and the lock of the page.
     let info = buf_page_info(buf);
-    lane_head(unsafe { info.pinned_bytes() }).next
+    lane_head({ info.pinned_bytes() }).next
 }
 /// Pins and locks the open tail page of one of the lanes `tails`, and returns its buffer and lane.
 pub(crate) fn lane_lock_tail_rs(

@@ -40,7 +40,7 @@ pub(crate) fn hold<'a>(cx: McxtRef<'a>, sink: impl UnitSink + 'a) -> Result<&'a 
 
 /// # Safety
 /// `handle` came from [`HeldSink::handle`] or [`hold`], and its sink is used by nobody else during `'a`.
-pub(crate) unsafe fn from_handle<'a>(handle: &'a mut SiftF1UnitSink) -> SinkRef<'a> {
+pub(crate) fn from_handle<'a>(handle: &'a mut SiftF1UnitSink) -> SinkRef<'a> {
     unsafe { &mut *(*ptr::from_mut(handle).cast::<HeldSink<'a>>()).0 }
 }
 

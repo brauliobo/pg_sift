@@ -94,7 +94,7 @@ pub(crate) fn is_entity_impl(heap: &HostRel, hatt: i16, name: &str) -> Result<bo
     let fk = sift_r3_kc_is_fk(heap, hatt)?;
     Ok(fk || (name.len() > 3 && name.ends_with("_id")))
 }
-pub(crate) unsafe fn point_key_impl(
+pub(crate) fn point_key_impl(
     heap: &HostRel,
     index: &HostRel,
     schema: &SiftColSchema,
@@ -139,7 +139,7 @@ pub(super) fn kc_opt_flags(index: &HostRel) -> KcOptFlags {
     let (scope, ko_auto, kc_auto, dl_auto, rk_on, arrlen) = unsafe { crate::leaf::pg::index_options(index) };
     KcOptFlags { ko_auto, kc_auto, dl_auto, rk_on, arrlen: arrlen as c_int, has_scope: scope != 0 }
 }
-pub(crate) unsafe fn key_attr_impl(
+pub(crate) fn key_attr_impl(
     heap: &HostRel,
     hatt: i16,
     schema: &SiftColSchema,
@@ -157,13 +157,13 @@ pub(crate) unsafe fn key_attr_impl(
         Ok(!uniq)
     }
 }
-pub(crate) unsafe fn key_shaped_impl(
+pub(crate) fn key_shaped_impl(
     heap: &HostRel,
     index: &HostRel,
     schema: &SiftColSchema,
     d: &SiftColDef,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let hatt = sift_r3_kc_heap_attno(index, d);
         if hatt == 0 {
             return Ok(false);
@@ -233,7 +233,7 @@ pub(crate) fn scope_key_impl(heap: &HostRel, index: &HostRel, build: bool) -> Re
         if other { Ok(Some(sift_r3_kc_leaf_name(index, ld.attno).to_owned())) } else { Ok(None) }
     }
 }
-unsafe fn unique_needs_list(
+fn unique_needs_list(
     heap: &HostRel,
     index: &HostRel,
     rel: &KeyColumnLayout<'_>,

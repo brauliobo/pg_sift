@@ -239,7 +239,7 @@ fn promote_write_impl(
     p: &mut PromoteState<'_>,
     imm: &[SiftSegEntry],
 ) -> Result<(u64, c_int, u64), SiftError> {
-    unsafe {
+    {
         use crate::consts::SIFT_COL_FORMAT_TAGS;
         let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
         let nbr = sift_cwbuf_stream_rows(&*p.st);

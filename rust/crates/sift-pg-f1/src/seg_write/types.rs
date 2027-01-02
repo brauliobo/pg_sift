@@ -63,7 +63,7 @@ impl<T> core::ops::DerefMut for WriterArray<T> {
     }
 }
 impl<T: Copy + Default> WriterArray<T> {
-    pub(super) unsafe fn grow(&mut self, cx: &HostMemCtx, len: usize) -> Result<(), SiftError> {
+    pub(super) fn grow(&mut self, cx: &HostMemCtx, len: usize) -> Result<(), SiftError> {
         let old = self.len();
         if len <= old {
             return Ok(());
@@ -290,7 +290,7 @@ pub fn sift_colw_bytes(w: &ColSegWriter) -> u64 {
     // SAFETY: a writer holds its stream writer until it ends.
     unsafe { w.sw.as_ref().pos }
 }
-pub unsafe fn sift_colw_held(w: &mut ColSegWriter) -> usize {
+pub fn sift_colw_held(w: &mut ColSegWriter) -> usize {
     unsafe { crate::host::sift_mem_used(&mut w.tracker) }
 }
 pub fn sift_colw_full(w: &mut ColSegWriter) -> bool {

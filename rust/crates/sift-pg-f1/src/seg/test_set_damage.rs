@@ -29,7 +29,7 @@ fn parse_seg_unit_view(seg: Segment<'_>, u: u32) -> Result<(UnitRecord<'_>, Sift
 }
 fn decode_unit_chunk_keys(view: &SiftCUnitViewC, c: usize) -> Result<(Chunk<'_>, Vec<i64>), SiftError> {
     // SAFETY: the caller holds the segment whose unit the view parsed.
-    let chunk = unsafe { unit_chunk(view, c) }?.ok_or_else(|| SiftError::invariant("unit has no chunk"))?;
+    let chunk = { unit_chunk(view, c) }?.ok_or_else(|| SiftError::invariant("unit has no chunk"))?;
     let mut keys = vec![0; chunk.n as usize + SIFT_COL_PAD / 8];
     chunk.keys_into(&CAbiHost, &mut keys)?;
     Ok((chunk, keys))

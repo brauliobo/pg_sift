@@ -69,7 +69,7 @@ macro_rules! append_str {
         crate::leaf::pg::lappend($list, true, $s.as_ptr().cast(), $s.len() as u64).map(|list| list.cast())
     };
 }
-unsafe fn path_below(path: &[u8], att: &[u8], leaf: &mut SiftSrcLeafC) -> Result<(), SiftError> {
+fn path_below(path: &[u8], att: &[u8], leaf: &mut SiftSrcLeafC) -> Result<(), SiftError> {
     if path.is_empty() {
         leaf.path = ptr::null_mut();
         return Ok(());
@@ -116,7 +116,7 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     }
     haystack.windows(needle.len()).position(|w| w == needle)
 }
-pub(crate) unsafe fn src_def_leaf_impl(
+pub(crate) fn src_def_leaf_impl(
     cols: &[SiftColDef],
     i: usize,
     desc: &sift_abi::PgTupleDesc,

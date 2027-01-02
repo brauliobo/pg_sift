@@ -39,7 +39,7 @@ pub(crate) struct OpenUnit {
 impl OpenUnit {
     /// # Safety
     /// The parent must own the scan source and remain live for all unit reads.
-    pub(crate) unsafe fn new(parent: McxtRef<'_>) -> Result<Self, SiftError> {
+    pub(crate) fn new(parent: McxtRef<'_>) -> Result<Self, SiftError> {
         let arena = sift_pg_base::pg::PgMemCtx::growing(parent, c"sift_col arena")?;
         let ptr = core::ptr::NonNull::from(arena.mcxt());
         arena.into_raw();

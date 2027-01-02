@@ -268,7 +268,7 @@ pub(crate) fn conn_probe_keys_rs(
     }
     scan_probe_keys(p, s, eq, each, 0, &mut vals)
 }
-pub(crate) unsafe fn conn_probe_close_rs(s: &mut SiftConnProbeScanC) -> Result<(), SiftError> {
+pub(crate) fn conn_probe_close_rs(s: &mut SiftConnProbeScanC) -> Result<(), SiftError> {
     unsafe {
         let _heap = OpenRel::from_open(s.heap.as_ptr());
         let _index = OpenRel::from_open(s.idx.as_ptr());

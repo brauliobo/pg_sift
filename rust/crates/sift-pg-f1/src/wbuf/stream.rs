@@ -217,7 +217,7 @@ pub(crate) fn sift_rs_cwbuf_stream_collect<'a>(
     sref: &mut SiftCWbufStreamC,
     mcxt: &'a HostMemCtx,
 ) -> Result<Vec<&'a SiftColBatchC>, SiftError> {
-    unsafe {
+    {
         let nb = sref.nbatches.max(0) as usize;
         let mut arr = Vec::with_capacity(nb);
         for _ in 0..nb {

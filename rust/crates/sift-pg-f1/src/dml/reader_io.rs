@@ -412,9 +412,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_agg(
 ) -> bool {
     let (reader, agg) =
         unsafe { (&*reader.cast::<Reader<'_>>(), &mut *agg.cast::<core::mem::MaybeUninit<SiftSrcUnitAggC>>()) };
-    with_active_col(reader, leaf, |p, col| unsafe {
-        crate::reader::unit::f1_unit_agg_impl(&p.unit, col, column_def(p, col), agg)
-    })
+    with_active_col(reader, leaf, |p, col| crate::reader::unit::f1_unit_agg_impl(&p.unit, col, column_def(p, col), agg))
 }
 fn scratch_context<'s, 'a>(
     parent: &'a HostMemCtx,
@@ -494,7 +492,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_presence(
 ) -> bool {
     let (t, pr) =
         unsafe { (&mut *t.cast::<Reader<'_>>(), &mut *pr.cast::<core::mem::MaybeUninit<SiftSrcPresenceC>>()) };
-    with_scratch_part(t, Some(leaf), |p, col, hcx, _, _| unsafe {
+    with_scratch_part(t, Some(leaf), |p, col, hcx, _, _| {
         crate::reader::unit::f1_unit_presence_impl(&p.unit, col, hcx, pr)
     })
 }
@@ -517,9 +515,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_seg_hist(
 ) -> bool {
     let (reader, h) =
         unsafe { (&*reader.cast::<Reader<'_>>(), &mut *h.cast::<core::mem::MaybeUninit<SiftSrcHistC>>()) };
-    with_active_col(reader, dim, |p, col| unsafe {
-        crate::reader::unit::f1_seg_hist_impl(&p.unit, col, Some(&p.leaf_of_col), h)
-    })
+    with_active_col(reader, dim, |p, col| crate::reader::unit::f1_seg_hist_impl(&p.unit, col, Some(&p.leaf_of_col), h))
 }
 pub(crate) unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut HostRel, pa: *mut c_void) {
     // SAFETY: caller passes an open relation and writable `SiftSrcPreagg`.

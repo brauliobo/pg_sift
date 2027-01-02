@@ -100,7 +100,7 @@ fn row_order(ctx: &OrderCtxC, b: crate::abi::F1BatchView<'_>, x: u32, y: u32) ->
         }
     }
 }
-pub unsafe fn sift_colk_batch_bound(
+pub fn sift_colk_batch_bound(
     ctx: &OrderCtxC,
     b: Option<&SiftColBatchC>,
     last: bool,
@@ -146,7 +146,7 @@ pub unsafe fn sift_colk_batch_bound(
         true
     }
 }
-pub unsafe fn sift_colk_bound_cmp(cr: &OrderCtxC, br: &SiftColBatchC, r: u32, bkr: &BoundKeyC) -> c_int {
+pub fn sift_colk_bound_cmp(cr: &OrderCtxC, br: &SiftColBatchC, r: u32, bkr: &BoundKeyC) -> c_int {
     unsafe {
         let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
         let sc = &*cr.schema;

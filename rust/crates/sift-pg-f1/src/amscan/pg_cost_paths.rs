@@ -98,7 +98,7 @@ pub(super) fn node_inspect<'a>(
 ///
 /// # Safety
 /// The values are not used past planning.
-unsafe fn sorted_keys<'p>(const_datum: u64, et: u32) -> Result<&'p [i64], SiftError> {
+fn sorted_keys<'p>(const_datum: u64, et: u32) -> Result<&'p [i64], SiftError> {
     unsafe {
         let (mut plan, mut cx) = (0u64, ptr::null_mut());
         let mut eb = SiftErrBuf::default();
@@ -230,7 +230,7 @@ fn clause_range<'p>(
     if strat != BT_EQUAL || !matches!(et, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID) {
         return Ok(None);
     }
-    range.set = Some(unsafe { sorted_keys(cval, et)? });
+    range.set = Some({ sorted_keys(cval, et)? });
     Ok(Some(range))
 }
 fn prefix_clause(args: PgListRef<'_, Node>, strategy: i32) -> Result<bool, SiftError> {

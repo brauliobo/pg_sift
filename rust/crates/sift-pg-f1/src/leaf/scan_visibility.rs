@@ -70,7 +70,7 @@ pub(crate) fn vis_reset_pages(src: &mut SiftColSourceC) {
 pub(crate) fn test_no_roots() -> bool {
     unsafe { sift_test_no_roots }
 }
-pub(crate) unsafe fn bits_count(sel: &crate::abi::ws::SiftColSelC) -> u32 {
+pub(crate) fn bits_count(sel: &crate::abi::ws::SiftColSelC) -> u32 {
     sift_simd::bits::bits_count(unsafe { opt_slice(sel.bits, sel.nwords as usize) }) as u32
 }
 pub(crate) fn gkept_stat_bump(idx: usize) {
@@ -211,7 +211,7 @@ pub(crate) fn tomb_deleted_in_try(
     let (log, snap, memo) = tomb_state(src)?;
     log.deleted_in(snap, (sb * sb_pages(), sb_pages()), lacking, Some(memo))
 }
-pub(crate) unsafe fn cseg_gorder_strkeys_try(
+pub(crate) fn cseg_gorder_strkeys_try(
     seg: Segment<'_>,
     col: c_int,
     rr: &SiftColRangeC,

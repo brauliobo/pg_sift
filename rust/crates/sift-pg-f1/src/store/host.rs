@@ -153,7 +153,7 @@ pub struct BufPageInfo {
     pub is_new: bool,
 }
 impl BufPageInfo {
-    pub(crate) unsafe fn pinned_bytes(&self) -> &PageBytes {
+    pub(crate) fn pinned_bytes(&self) -> &PageBytes {
         unsafe { self.page.as_ref() }
     }
 }
@@ -244,7 +244,7 @@ pub(crate) fn with_buffer_unlocked<T>(buf: i32, inspect: impl FnOnce() -> T) -> 
 }
 pub(crate) fn sift_f1c_buf_copy_page(buf: i32, dst: &mut [u8; crate::consts::SIFT_BLCKSZ]) {
     let info = buf_page_info(buf);
-    dst.copy_from_slice(unsafe { info.pinned_bytes() });
+    dst.copy_from_slice({ info.pinned_bytes() });
 }
 pub(crate) fn sift_f1c_dirchain_cache_register() {
     let mut a = InspectCache { n0: 0 };

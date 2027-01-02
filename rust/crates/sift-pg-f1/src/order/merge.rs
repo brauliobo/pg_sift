@@ -84,7 +84,7 @@ impl MergeSrc<'_> {
         self.chunks.push(MergeChunk { b, pins: 0, held: false, on_free: false });
         idx
     }
-    unsafe fn load_chunk(&mut self, idx: usize) -> Result<(), SiftError> {
+    fn load_chunk(&mut self, idx: usize) -> Result<(), SiftError> {
         unsafe {
             loop {
                 let prev = self.inputs_vec[idx].chunk;
@@ -202,14 +202,14 @@ impl MergeSrc<'_> {
             }
         }
     }
-    unsafe fn in_window(&self, b: &SiftColBatchC, r: u32) -> bool {
+    fn in_window(&self, b: &SiftColBatchC, r: u32) -> bool {
         let lo_ok = match self.lo {
             None => true,
-            Some(ref lo) => (unsafe { sift_r3_ord_bound_cmp(&self.ctx, b, r, lo) }) >= 0,
+            Some(ref lo) => ({ sift_r3_ord_bound_cmp(&self.ctx, b, r, lo) }) >= 0,
         };
         let hi_ok = match self.hi {
             None => true,
-            Some(ref hi) => (unsafe { sift_r3_ord_bound_cmp(&self.ctx, b, r, hi) }) < 0,
+            Some(ref hi) => ({ sift_r3_ord_bound_cmp(&self.ctx, b, r, hi) }) < 0,
         };
         lo_ok && hi_ok
     }
@@ -257,7 +257,7 @@ impl MergeSrc<'_> {
     }
     fn in_before_of(inputs: &[MergeIn], ctx: &OrderCtxC, a: usize, b: usize) -> bool {
         let (ia, ib) = (&inputs[a], &inputs[b]);
-        match unsafe { ref_cmp(&ia.ord[ia.pos], &ib.ord[ib.pos], ctx) } {
+        match { ref_cmp(&ia.ord[ia.pos], &ib.ord[ib.pos], ctx) } {
             Ordering::Less => true,
             Ordering::Equal => a < b,
             Ordering::Greater => false,
@@ -402,7 +402,7 @@ impl MergeSrc<'_> {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn colk_merge_rs(
+pub(crate) fn colk_merge_rs(
     sink: crate::order::UnitSink<'_>,
     seg: &[Segment<'_>],
     freeze: crate::seg::maint::Freeze<'_>,

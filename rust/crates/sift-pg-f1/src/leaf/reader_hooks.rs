@@ -31,10 +31,10 @@ pub(crate) fn dict_full_cb() -> DictFull {
     }
 }
 /// The stored form of the numeric that the text `txt` writes, into `out`.
-pub(crate) unsafe fn text_numeric_try(txt: &core::ffi::CStr, out: &mut [u8]) -> Result<u32, sift_host::SiftError> {
+pub(crate) fn text_numeric_try(txt: &core::ffi::CStr, out: &mut [u8]) -> Result<u32, sift_host::SiftError> {
     Ok(unsafe { pg::numeric_input(txt.as_ptr(), out.as_mut_ptr().cast()) }? as u32)
 }
-pub(crate) unsafe fn ctest_make_try(
+pub(crate) fn ctest_make_try(
     def: &SiftColDef,
     dict: Option<sift_pg_base::pg::borrow::PgRef<'_, crate::table::col::dict::SiftCDictC>>,
     p: &SiftColPredC,
@@ -56,7 +56,7 @@ pub(crate) unsafe fn ctest_make_try(
 ///
 /// # Safety
 /// `test` is made by the shape operator and its predicates live for `'t`.
-pub(crate) unsafe fn shape_alternatives<'t>(test: &'t SiftColWTestC) -> Result<Vec<&'t [SiftColPredC]>, SiftError> {
+pub(crate) fn shape_alternatives<'t>(test: &'t SiftColWTestC) -> Result<Vec<&'t [SiftColPredC]>, SiftError> {
     let (mut lists, mut lens) = ([ptr::null::<SiftColPredC>(); 2], [0; 2]);
     // SAFETY: both arrays have room for the two alternatives that a test has at most.
     unsafe {
@@ -85,7 +85,7 @@ pub(crate) fn numeric_wide_key_try(
     }?;
     Ok((c as i64 as c_int, hi, lo))
 }
-pub(crate) unsafe fn datum_values_try(
+pub(crate) fn datum_values_try(
     def: &SiftColDef,
     d: usize,
     lanes: &mut [SiftColValueC],
@@ -93,19 +93,19 @@ pub(crate) unsafe fn datum_values_try(
     assert!(lanes.len() >= usize::from(def.lanes));
     unsafe { pg::col_datum_values(ptr::from_ref(def).cast(), d as u64, lanes.as_mut_ptr().cast()) }
 }
-pub(crate) unsafe fn interval_lanes_try(d: usize) -> Result<[i64; 3], sift_host::SiftError> {
+pub(crate) fn interval_lanes_try(d: usize) -> Result<[i64; 3], sift_host::SiftError> {
     let mut lanes = [0i64; 3];
     let [l0, l1, l2] = lanes.each_mut().map(ptr::from_mut);
     unsafe { pg::col_interval_lanes(d as u64, l0.cast(), l1.cast(), l2.cast()) };
     Ok(lanes)
 }
 /// The address, length and display scale of the image of a numeric datum.
-pub(crate) unsafe fn numeric_image_try(d: usize) -> Result<(usize, u32, i32), sift_host::SiftError> {
+pub(crate) fn numeric_image_try(d: usize) -> Result<(usize, u32, i32), sift_host::SiftError> {
     let (mut len, mut dscale) = (0u32, 0i32);
     let image = unsafe { pg::col_numeric_image(d as u64, (&raw mut len).cast(), (&raw mut dscale).cast()) }?;
     Ok((image as usize, len, dscale))
 }
-pub(crate) unsafe fn shape_test_try(
+pub(crate) fn shape_test_try(
     def: &SiftColDef,
     typid: u32,
     op: c_int,
@@ -119,7 +119,7 @@ pub(crate) unsafe fn shape_test_try(
         pg::raw::col_shape_test(def, typid, op, d as u64, mcxt, t, err)
     })
 }
-pub(crate) unsafe fn shape_apply_try(
+pub(crate) fn shape_apply_try(
     unit: &SiftColUnitC,
     t: &SiftColWTestC,
     sel: &mut crate::abi::ws::SiftColSelC,
@@ -183,10 +183,7 @@ pub(crate) fn col_att_expr_try(
 pub(crate) fn inval_counter() -> u64 {
     unsafe { pg::a_inval_counter() }
 }
-pub(crate) unsafe fn col_scan_note_try(
-    index: &HostRel,
-    cs: &mut crate::abi::src::SiftColSourceC,
-) -> Result<(), SiftError> {
+pub(crate) fn col_scan_note_try(index: &HostRel, cs: &mut crate::abi::src::SiftColSourceC) -> Result<(), SiftError> {
     let settings = unsafe { pg::maintenance_settings(index.as_ptr().cast(), 0, 0) };
     if settings.8 && settings.9 {
         unsafe { pg::scans_note(index, core::ptr::from_mut(cs).cast()) }?;
@@ -196,7 +193,7 @@ pub(crate) unsafe fn col_scan_note_try(
 pub(crate) fn col_maint_tick_try(indexoid: u32, dirty_rows: i64) -> Result<(), sift_host::SiftError> {
     unsafe { pg::col_maint_tick(u64::from(indexoid), dirty_rows) }
 }
-pub(crate) unsafe fn srczone_preds_try(
+pub(crate) fn srczone_preds_try(
     zones: &mut SiftSrcZoneTestsC,
     mcxt: &HostMemCtx,
     prune: &[SiftSrcPruneC],

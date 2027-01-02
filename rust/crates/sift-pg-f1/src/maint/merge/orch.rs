@@ -77,7 +77,7 @@ pub(crate) fn maint_out_full(
     live: u64,
     open: bool,
 ) -> bool {
-    let (r, w_held) = (sift_colw_rows(w), unsafe { sift_colw_held(w) as u64 });
+    let (r, w_held) = (sift_colw_rows(w), { sift_colw_held(w) as u64 });
     if r >= SIFT_CPOINT_BUILD_ROWS {
         return true;
     }

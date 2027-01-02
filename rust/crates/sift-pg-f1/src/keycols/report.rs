@@ -84,7 +84,7 @@ pub fn sift_rs_col_auto_keys_merge(index: &HostRel, in_segs: &[SiftSegEntry]) ->
         Ok(added)
     }
 }
-pub unsafe fn sift_rs_col_pagg_rewrite(
+pub fn sift_rs_col_pagg_rewrite(
     index: &HostRel,
     in_segs: &[SiftSegEntry],
     sr: &mut SiftCPaggSpecC,

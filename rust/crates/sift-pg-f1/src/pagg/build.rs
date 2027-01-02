@@ -470,7 +470,7 @@ pub(crate) fn build_cube_vecs(
     }
     (cube_out, elem_out)
 }
-pub unsafe fn sift_cpagg_cube(
+pub fn sift_cpagg_cube(
     s: Option<F1SchemaView<'_>>,
     sp: &SiftCPaggSpecC,
     cslice: &[PaggColumn<'_>],
@@ -602,7 +602,7 @@ pub(crate) fn build_excepts_vecs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_cpagg_excepts(
+pub fn sift_cpagg_excepts(
     s: Option<F1SchemaView<'_>>,
     sp: &SiftCPaggSpecC,
     cslice: &[PaggColumn<'_>],

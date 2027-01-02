@@ -147,7 +147,7 @@ pub(in crate::scan) fn scan_prune_segment_impl(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_zone_rows(
+pub fn sift_rs_col_zone_rows(
     src: &SiftColSourceC,
     tests_sl: &[SiftColZoneTestC],
     col: c_int,

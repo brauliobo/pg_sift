@@ -134,7 +134,7 @@ pub unsafe fn pg_alloc_aligned<'a>(
 /// `ptr_in` must be a valid pointer previously returned by PostgreSQL `palloc`/`MemoryContextAlloc`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn pg_realloc<'a, T>(
+pub fn pg_realloc<'a, T>(
     ptr_in: PgSlice<'a, MaybeUninit<T>>,
     new_bytes: usize,
 ) -> Result<PgSlice<'a, MaybeUninit<u8>>, SiftError> {
@@ -152,7 +152,7 @@ pub unsafe fn pg_realloc<'a, T>(
 /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn alloc_huge_in<'a>(
+pub fn alloc_huge_in<'a>(
     cx: Option<&'a HostMemCtx>,
     bytes: usize,
     zero: bool,
@@ -178,14 +178,14 @@ pub unsafe fn alloc_huge_in<'a>(
 /// `cx` must be null or valid `MemoryContext`; `cur` must be null or a live PG allocation.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn regrow_huge_in<'a, T>(
+pub fn regrow_huge_in<'a, T>(
     cx: Option<&'a HostMemCtx>,
     cur: Option<PgSlice<'a, T>>,
     bytes: usize,
 ) -> Result<PgSlice<'a, MaybeUninit<u8>>, SiftError> {
     let Some(cur) = cur else {
         // SAFETY: forwarded from caller.
-        return unsafe { alloc_huge_in(cx, bytes, false) };
+        return alloc_huge_in(cx, bytes, false);
     };
     let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_realloc_huge` wraps `repalloc_huge` in `SIFT_HOST_TRY`.

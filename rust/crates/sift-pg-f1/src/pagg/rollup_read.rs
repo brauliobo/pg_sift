@@ -190,14 +190,14 @@ fn validate_rollup_owned(s: F1SchemaView<'_>, blob: &[u8]) -> Option<OwnedRollup
     }
     Some(head)
 }
-pub unsafe fn sift_cpagg_rollup_decode_need<'a>(
+pub fn sift_cpagg_rollup_decode_need<'a>(
     s: Option<F1SchemaView<'_>>,
     blob: &[u8],
     mcxt: &'a HostMemCtx,
     need_ref: Option<&SiftCRollupNeedC>,
     rr: &mut DecodedRollup<'a>,
 ) -> bool {
-    unsafe {
+    {
         let Some(sv) = s else {
             return false;
         };
@@ -406,16 +406,16 @@ pub unsafe fn sift_cpagg_rollup_decode_need<'a>(
         true
     }
 }
-pub unsafe fn sift_cpagg_rollup_decode<'a>(
+pub fn sift_cpagg_rollup_decode<'a>(
     s: Option<F1SchemaView<'_>>,
     blob: &[u8],
     mcxt: &'a HostMemCtx,
     r: &mut DecodedRollup<'a>,
 ) -> bool {
-    unsafe { sift_cpagg_rollup_decode_need(s, blob, mcxt, None, r) }
+    sift_cpagg_rollup_decode_need(s, blob, mcxt, None, r)
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn rollup_dim(rr: &DecodedRollup<'_>, leaf: c_int, mcxt: &HostMemCtx, o: &mut SiftCHistDimC) -> bool {
+pub(crate) fn rollup_dim(rr: &DecodedRollup<'_>, leaf: c_int, mcxt: &HostMemCtx, o: &mut SiftCHistDimC) -> bool {
     // SAFETY: `rr`'s column arrays hold `rr.ntuples` elements and `mcxt` is a live memory context.
     unsafe {
         let Some(j) = (0..(rr.ndims as usize)).find(|&i| i32::from(rr.dim[i]) == leaf) else {
@@ -600,7 +600,7 @@ fn spec_of_blobs(s: F1SchemaView<'_>, blob: &[u8], eblob: &[u8], format: i32) ->
     }
     Some(spec)
 }
-unsafe fn read_minmax_pair<'a, T: Copy + Default, F>(
+fn read_minmax_pair<'a, T: Copy + Default, F>(
     rd: &mut Rd<'_>,
     mcxt: &'a HostMemCtx,
     nns: &[u32],
@@ -610,7 +610,7 @@ where
     F: FnMut(&mut Rd<'_>) -> Option<T>,
 {
     let mut read = || {
-        let dst = unsafe { decode_array(mcxt, nns.len(), |_| T::default())? };
+        let dst = { decode_array(mcxt, nns.len(), |_| T::default())? };
         for (value, &nv) in dst.iter_mut().zip(nns) {
             if nv != 0 {
                 *value = read_one(rd)?;
@@ -634,7 +634,7 @@ fn open_check_ctx<'a>(
     Some((sv, cslice, spec))
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_cpagg_cube_like(
+pub fn sift_cpagg_cube_like(
     s: Option<F1SchemaView<'_>>,
     cols: &[PaggColumn<'_>],
     nrows: u32,

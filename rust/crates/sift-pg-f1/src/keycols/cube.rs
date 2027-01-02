@@ -35,7 +35,7 @@ pub struct ArrCandResC {
 use crate::keycols::pg::sift_r3_kc_arrlen_has_array;
 use crate::keycols::pg_sample::{array_sample, cube_sample, heap_stretches, rows_sample};
 fn cube_cands(index: &sift_abi::HostRel, schema: F1SchemaView<'_>) -> Option<Vec<CubeCandC>> {
-    unsafe {
+    {
         let sr = schema.raw();
         if sr.kinds {
             return None;
@@ -65,12 +65,12 @@ fn arr_both_pays(total: f64, c: &ArrCandResC, growth: f64) -> bool {
         && speedup >= 1.05
         && speedup.log2() / 1.05f64.log2() >= growth / 3.0 + growth / 5.0
 }
-pub(crate) unsafe fn auto_array_specs_impl(
+pub(crate) fn auto_array_specs_impl(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     sample: Option<&CSiftColSample>,
 ) -> Result<String, SiftError> {
-    unsafe {
+    {
         let rows = sift_r3_kc_heap_rows(heap)?;
         let stretches = heap_stretches(heap)?;
         if super::kc_opt_flags(index).arrlen != SIFT_COL_ARRLEN_ON || rows < ARR_AUTO_ROWS || stretches.is_empty() {
@@ -264,7 +264,7 @@ pub fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::HostRel
         set_opt(index, c"rollup_columns", Some(&v))
     }
 }
-pub unsafe fn sift_rs_col_auto_paths(
+pub fn sift_rs_col_auto_paths(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     sample: Option<&CSiftColSample>,

@@ -553,7 +553,7 @@ pub(crate) fn end_segment(b: &mut ColBuild<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn finish_writer(b: &mut ColBuild<'_>, w: SegWriter<'_>) -> Result<(), SiftError> {
-    unsafe {
+    {
         colb_segs_room(b, 1)?;
         sift_colb_peak_note();
         let mut entry = SiftSegEntry::default();

@@ -83,7 +83,7 @@ pub(crate) struct HybridBatch<'a> {
 impl<'a> HybridSource<'a> {
     /// # Safety
     /// `s` is a live hybrid scan, and `cx`, the current context, outlives the source.
-    pub(crate) unsafe fn open(s: &'a HybridScan, cx: McxtRef<'a>) -> Result<Self, SiftError> {
+    pub(crate) fn open(s: &'a HybridScan, cx: McxtRef<'a>) -> Result<Self, SiftError> {
         unsafe {
             let is_table = s.index.is_null();
             let host = if is_table { s.heap } else { s.index };
@@ -249,7 +249,7 @@ pub(crate) struct FoldInput {
 ///
 /// # Safety
 /// The pointers are those of a live aggregate over `heap` or `index`, and outlive the fold; `cx` does too.
-pub(crate) unsafe fn open_row_fold(
+pub(crate) fn open_row_fold(
     spec: &sift_pg_agg_exec::abi::spec::CSiftAggSpec,
     g: &mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
     heap: &HostRel,
@@ -543,7 +543,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
         });
     }
 }
-pub(super) unsafe fn create_fold<'a>(
+pub(super) fn create_fold<'a>(
     cx: McxtRef<'a>,
     name: &'static core::ffi::CStr,
     a: &mut SiftSrcFoldArgsC,

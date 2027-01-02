@@ -45,7 +45,7 @@ use crate::abi::consts::SEEK_SET;
 pub(crate) fn blob_len(b: &SiftBlobC) -> u64 {
     (b.head.len as u64) + b.flen + (b.tail.len as u64)
 }
-pub(crate) unsafe fn blob_init(b: &mut SiftBlobC, cxt: &sift_abi::HostMemCtx, mem: usize) -> Result<(), SiftError> {
+pub(crate) fn blob_init(b: &mut SiftBlobC, cxt: &sift_abi::HostMemCtx, mem: usize) -> Result<(), SiftError> {
     {
         *b = FromZeros::new_zeroed();
         b.cxt = cxt.as_ptr();
@@ -435,7 +435,7 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn blob_write(sw: &mut CStreamWriter, b: &SiftBlobC) -> Result<(), SiftError> {
+fn blob_write(sw: &mut CStreamWriter, b: &SiftBlobC) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
     if b.head.len > 0 {
         unsafe { sift_r3_sw_write(sw, crate::guard::opt_slice(b.head.data.cast(), b.head.len as usize)) }?;

@@ -52,7 +52,7 @@ impl RsKeyStore {
     ///
     /// # Safety
     /// `rel` and `view_cx` must be non-null and remain alive for the lifetime of the `RsKeyStore`.
-    pub(super) unsafe fn new(rel: &HostRel, view_cx: &HostMemCtx, epoch: u64) -> Self {
+    pub(super) fn new(rel: &HostRel, view_cx: &HostMemCtx, epoch: u64) -> Self {
         Self {
             rel: rel.as_ptr(),
             view_cx: view_cx.as_ptr(),
@@ -122,7 +122,7 @@ impl RsKeyStore {
         };
         unsafe { &*dict }
     }
-    pub(crate) unsafe fn put_cached(
+    pub(crate) fn put_cached(
         &mut self,
         key: RunKey,
         dict: &SiftCDictC,
@@ -174,7 +174,7 @@ impl RsKeyStore {
         let (words, bits) = RUN_CACHE.with(|cell| cell.borrow_mut().entries.get_mut(&key)?.words.take())?;
         Some((unsafe { PgSlice::from_raw(words.as_ptr()) }?, bits))
     }
-    pub(super) unsafe fn set_pinned_words(&self, words: PgSlice<'_, u32>, bits: i32) {
+    pub(super) fn set_pinned_words(&self, words: PgSlice<'_, u32>, bits: i32) {
         if let Some(key) = self.pin {
             RUN_CACHE.with(|cell| {
                 let mut cache = cell.borrow_mut();

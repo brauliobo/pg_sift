@@ -61,7 +61,7 @@ impl<'cx, T: Copy> OrdBuf<'cx, T> {
             let old = self.slots.take();
             let len = core::mem::take(&mut self.len);
             // SAFETY: the only owner yielded the chunk. On allocation error the context reclaims it.
-            let raw = unsafe { regrow_huge_in(Some(cx), old, bytes)?.into_raw().cast::<u8>() };
+            let raw = { regrow_huge_in(Some(cx), old, bytes)?.into_raw().cast::<u8>() };
             self.len = len;
             let slots = ptr::slice_from_raw_parts_mut(raw.cast(), cap);
             // SAFETY: the allocation holds cap slots, including the initialized prefix.
@@ -318,9 +318,8 @@ impl OrdScan {
             PairKey::Value(v) => Some(v),
         };
         // SAFETY: the source and the context outlive the cursor.
-        let cursor = unsafe {
-            sift_rs_col_gorder_groups_open(self.src.get()?, self.gleaf, self.kleaf, only, self.desc, self.cx)?
-        };
+        let cursor =
+            { sift_rs_col_gorder_groups_open(self.src.get()?, self.gleaf, self.kleaf, only, self.desc, self.cx)? };
         if let Some(cursor) = cursor {
             let arena = || PgMemCtx::growing(self.cx, c"sift_col ordered groups");
             self.groups = Some(OrderedScanGroups { cursor, arenas: [arena()?, arena()?] });
@@ -344,7 +343,7 @@ impl OrdScan {
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
         // SAFETY: the context is current.
         let tuples = OrdTuples::form(scan, so.ordpair)?;
-        let src = unsafe {
+        let src = {
             ColumnScanSource::open(
                 so.heap()?,
                 ord_index_rel(scan),
@@ -388,7 +387,7 @@ impl OrdScan {
         }
         let spec = OrdSpec { leaf: leaf(1), rows: ORD_ROWS, desc, nulls_first: desc, collid: 0 };
         // SAFETY: the source closes after the scan drops its merge.
-        let merge = unsafe { OrdMerge::open(None, o.src.get()?, &spec, None, cx)? };
+        let merge = { OrdMerge::open(None, o.src.get()?, &spec, None, cx)? };
         if let Some(g) = merge
             && g.index_order()?
         {

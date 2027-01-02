@@ -23,11 +23,7 @@ pub(crate) use sift_pg_sys::pg::{maintenance_work_mem, work_mem};
 unsafe extern "C" {
     pub(crate) fn sift_f1b1_seg_corrupt_raise(rel: *mut HostRel, seg_gen: u64, msg: *const c_char) -> !;
 }
-pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
-    rel: Option<&HostRel>,
-    seg_gen: u64,
-    f: F,
-) {
+pub(crate) fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: Option<&HostRel>, seg_gen: u64, f: F) {
     unsafe {
         let mut frame = CSiftFfiFrame::default();
         let mut eb = SiftErrBuf::default();
@@ -199,20 +195,17 @@ pub(crate) fn sift_r3_sw_finish(sw: &mut CStreamWriter) -> Result<&[SiftExtent],
         Ok(sift_pg_base::guard::opt_slice(extents.as_ptr().cast(), extents.len()))
     }
 }
-pub(crate) unsafe fn sift_r3_fill_stamp(
+pub(crate) fn sift_r3_fill_stamp(
     fill: &SiftColFillC,
     idx: c_int,
     out: &mut SiftConnStampC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::stamp(ptr::from_mut(out).cast(), ptr::from_ref(fill).cast(), i64::from(idx)) }.map(|_| ())
 }
-pub(crate) unsafe fn sift_r3_fill_scope_journals(
-    fill: &SiftColFillC,
-    scope: c_int,
-) -> Result<c_int, sift_host::SiftError> {
+pub(crate) fn sift_r3_fill_scope_journals(fill: &SiftColFillC, scope: c_int) -> Result<c_int, sift_host::SiftError> {
     Ok(unsafe { pg::scope_journals(ptr::from_ref(fill).cast(), i64::from(scope)) }? as i64 as c_int)
 }
-pub(crate) unsafe fn sift_r3_fill_scope_stamp(
+pub(crate) fn sift_r3_fill_scope_stamp(
     fill: &SiftColFillC,
     scope: c_int,
     journal: c_int,
@@ -223,7 +216,7 @@ pub(crate) unsafe fn sift_r3_fill_scope_stamp(
     }
     .map(|_| ())
 }
-pub(crate) unsafe fn sift_r3_ord_add_scoped_rows(
+pub(crate) fn sift_r3_ord_add_scoped_rows(
     dst: &mut SiftColBatchC,
     refs: &[crate::order::RowRefC],
     err: &mut SiftErrBuf,
@@ -242,7 +235,7 @@ pub(crate) unsafe fn sift_r3_ord_add_scoped_rows(
     }
 }
 pub(crate) use crate::seg_write::sift_rs_colw_add as sift_r3_ord_colw_add;
-pub(crate) unsafe fn sift_r3_ord_batch_add_from(
+pub(crate) fn sift_r3_ord_batch_add_from(
     dst: &mut SiftColBatchC,
     src: &SiftColBatchC,
     r: u32,
@@ -256,7 +249,7 @@ pub(crate) fn sift_r3_ord_index_cut(
     Ok(unsafe { pg::col_rel(index, cut_out.as_mut_ptr().cast()) }? as c_int)
 }
 pub(crate) use crate::leaf::segment_hooks::*;
-pub(crate) unsafe fn seg_result<'s, T: Default>(
+pub(crate) fn seg_result<'s, T: Default>(
     seg: Segment<'s>,
     f: impl FnOnce(Segment<'s>) -> Result<T, sift_host::SiftError>,
 ) -> T {

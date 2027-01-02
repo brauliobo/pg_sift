@@ -347,7 +347,7 @@ impl SiftColGroupsC {
     }
 }
 /// Opens the groups of `gcol` whose rows have an order of `kcol`, or `None` when the segments cannot give them.
-pub(crate) unsafe fn sift_rs_col_gorder_groups_open<'a>(
+pub(crate) fn sift_rs_col_gorder_groups_open<'a>(
     src: &mut SiftColSourceC,
     gcol: c_int,
     kcol: c_int,

@@ -251,14 +251,18 @@ impl VetCursor<'_, '_> {
                 return Ok(());
             }
             // SAFETY: ahead stays in this frame until the stop call, including on visit errors.
-            unsafe { vis_stream_try(src.visibility_callbacks(), Some(&mut ahead), self.cu.v.keyed())? };
+            {
+                vis_stream_try(src.visibility_callbacks(), Some(&mut ahead), self.cu.v.keyed())?
+            };
             let result = (|| loop {
                 visit(&self, src)?;
                 if !self.next()? {
                     break Ok(());
                 }
             })();
-            unsafe { vis_stream_try::<Self>(src.visibility_callbacks(), None, false)? };
+            {
+                vis_stream_try::<Self>(src.visibility_callbacks(), None, false)?
+            };
             return result;
         }
         while self.next()? {
@@ -376,7 +380,9 @@ impl ScanUnit<'_, '_> {
                     {
                         let bidx = if keyed { p } else { blk & (SIFT_SB_PAGES as u32 - 1) };
                         if unsafe { sift_test_col_paranoid } && vcur.visible(bidx) {
-                            unsafe { paranoid_report(src, cu, blk, off as u16) };
+                            {
+                                paranoid_report(src, cu, blk, off as u16)
+                            };
                             continue;
                         }
                     }

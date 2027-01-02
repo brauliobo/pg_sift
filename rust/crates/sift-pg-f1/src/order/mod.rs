@@ -58,14 +58,14 @@ pub(crate) fn ref_null(x: &RowRefC, leaf: c_int) -> bool {
     }
 }
 #[inline]
-unsafe fn ref_key_at(x: &RowRefC, leaf: usize) -> i64 {
+fn ref_key_at(x: &RowRefC, leaf: usize) -> i64 {
     unsafe {
         let v = &opt_slice((*x.b).col, leaf + 1)[leaf];
         opt_slice(v.key, x.r as usize + 1)[x.r as usize]
     }
 }
 #[inline]
-unsafe fn ref_tid(x: &RowRefC) -> u64 {
+fn ref_tid(x: &RowRefC) -> u64 {
     unsafe { opt_slice((*x.b).keys, x.r as usize + 1)[x.r as usize] }
 }
 pub(crate) fn key_cmp_from(x: &RowRefC, y: &RowRefC, c: &OrderCtxC, from: usize, upto: usize) -> Ordering {
@@ -94,8 +94,8 @@ pub(crate) fn key_cmp_from(x: &RowRefC, y: &RowRefC, c: &OrderCtxC, from: usize,
     }
 }
 #[inline]
-pub unsafe fn ref_cmp(x: &RowRefC, y: &RowRefC, c: &OrderCtxC) -> Ordering {
-    unsafe {
+pub fn ref_cmp(x: &RowRefC, y: &RowRefC, c: &OrderCtxC) -> Ordering {
+    {
         let ord = key_cmp_from(x, y, c, 0, c.nleaf as usize);
         if ord != Ordering::Equal {
             return ord;
@@ -175,7 +175,7 @@ pub(crate) fn sort_refs(refs: &mut [RowRefC], ctx: &OrderCtxC) {
 fn sort_by_tid(refs: &mut [RowRefC], tp: &mut Vec<(u64, u32)>, tmp: &mut Vec<RowRefC>) {
     tp.clear();
     for (i, r) in refs.iter().enumerate() {
-        tp.push((unsafe { ref_tid(r) }, i as u32));
+        tp.push(({ ref_tid(r) }, i as u32));
     }
     sift_host::sort::sort_unstable_by_key(&mut tp[..], |&(tid, _)| tid);
     tmp.clear();
@@ -212,7 +212,7 @@ fn scope_seen(seen: &mut [u64], tid: u64) -> bool {
     false
 }
 fn scope_cut(ctx: &OrderCtxC, refs: &[RowRefC], end: usize, want: usize) -> usize {
-    unsafe {
+    {
         let avail = refs.len();
         let limit = end.min(SIFT_COLK_SCOPE_FLOOR as usize);
         let mut n = key_run(ctx, &refs[..end]);
@@ -305,7 +305,7 @@ enum CutInput<'a, 'c> {
     Rows(&'a mut [RowRefC]),
     Merge(&'a mut merge::MergeSrc<'c>),
 }
-unsafe fn cut_rows(
+fn cut_rows(
     mut sink: UnitSink<'_>,
     mut input: CutInput<'_, '_>,
     schema: &SiftColSchema,
@@ -404,7 +404,7 @@ unsafe fn cut_rows(
         Ok((seq - seq0) as i32)
     }
 }
-pub unsafe fn sift_rs_colk_write<'a>(
+pub fn sift_rs_colk_write<'a>(
     w: &mut SiftColSegWriterC,
     batches: impl Iterator<Item = &'a SiftColBatchC> + Clone,
     schema: &SiftColSchema,
@@ -413,7 +413,7 @@ pub unsafe fn sift_rs_colk_write<'a>(
     cx: McxtRef<'_>,
     unit_base: u32,
 ) -> Result<c_int, SiftError> {
-    unsafe {
+    {
         let ctx = OrderCtxC { schema, leaf: leaf.as_ptr(), nleaf: leaf.len() as i32 };
         let total: usize = batches.clone().map(|b| b.nrows as usize).sum();
         if total == 0 {
@@ -429,7 +429,7 @@ pub unsafe fn sift_rs_colk_write<'a>(
         cut_rows(UnitSink::One(w), CutInput::Rows(&mut refs), schema, &ctx, unit_rows, cx, unit_base)
     }
 }
-unsafe fn sift_colk_row_cmp(
+fn sift_colk_row_cmp(
     schema: &SiftColSchema,
     leaf: &[c_int],
     a: &SiftColBatchC,
@@ -440,7 +440,7 @@ unsafe fn sift_colk_row_cmp(
     let ctx = OrderCtxC { schema, leaf: leaf.as_ptr(), nleaf: leaf.len() as i32 };
     let x = RowRefC { b: a, r: ra, chunk: 0 };
     let y = RowRefC { b, r: rb, chunk: 0 };
-    match unsafe { ref_cmp(&x, &y, &ctx) } {
+    match { ref_cmp(&x, &y, &ctx) } {
         Ordering::Less => -1,
         Ordering::Equal => 0,
         Ordering::Greater => 1,

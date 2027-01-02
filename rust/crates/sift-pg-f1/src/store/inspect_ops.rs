@@ -138,7 +138,7 @@ pub(crate) fn part_emit(row: &mut SegmentPartRow) -> Result<(), SiftError> {
     unsafe { pg_leaf!(StoreColumn; n0: 1, p0: ptr::from_mut(row)).try_call() }
 }
 pub(crate) fn insp_seg_f1_rs(row: &mut SegmentPartRow, e: &CSiftSegEntry, seg: crate::seg::segment::Segment<'_>) {
-    let dead = e.ndocs.saturating_sub(unsafe { sift_cseg_live_rows(seg) });
+    let dead = e.ndocs.saturating_sub({ sift_cseg_live_rows(seg) });
     let mut qa = pg_leaf!(InspectRuntime; n0: 15, p0: ptr::from_ref(seg.record()).cast_mut());
     unsafe { qa.read() };
     part_set(row, PC_PART_GEN, e.generation);
@@ -149,7 +149,7 @@ pub(crate) fn insp_seg_f1_rs(row: &mut SegmentPartRow, e: &CSiftSegEntry, seg: c
     part_set(row, PC_GRANULES, u64::from(qa.n1));
     part_set(row, PC_EXTENTS, qa.i0 as u64);
     part_set(row, PC_HAS_DV, u64::from(dead > 0));
-    part_set(row, PC_PREAGG_BYTES, unsafe { sift_cseg_preagg_bytes(seg) });
+    part_set(row, PC_PREAGG_BYTES, { sift_cseg_preagg_bytes(seg) });
 }
 pub(crate) fn status_put(row: &mut StoreStatusRow, col: usize, d: u64) {
     row.v[col] = d;
@@ -256,7 +256,7 @@ pub(crate) fn insp_space_tbl_rs(r: &InspectRelation<'_>, s: &mut CApiSpace) -> R
         if e.kind != SiftSegKind::Immutable as u8 {
             continue;
         }
-        let live = crate::store::host::with_segment(r.rel, e, |seg| Ok(unsafe { sift_cseg_live_rows(seg) }))?;
+        let live = crate::store::host::with_segment(r.rel, e, |seg| Ok({ sift_cseg_live_rows(seg) }))?;
         s.rows += e.ndocs as i64;
         s.dead_rows += (e.ndocs - live) as i64;
         s.bytes += e.bytes as i64;
@@ -311,7 +311,9 @@ pub(crate) fn insp_parts_tbl_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRe
                 part_set(row, PC_UNFROZEN, u64::from(unf));
                 if unf {
                     let (mut lo, mut hi) = (0u32, 0u32);
-                    unsafe { sift_cseg_ver_range(seg, &mut lo, &mut hi) };
+                    {
+                        sift_cseg_ver_range(seg, &mut lo, &mut hi)
+                    };
                     part_set(row, PC_MIN_XID, u64::from(lo));
                     part_set(row, PC_MAX_XID, u64::from(hi));
                 }

@@ -185,7 +185,7 @@ fn gorder_by_group(src: &SiftColSourceC, col: c_int) -> Result<c_int, SiftError>
 }
 /// Opens the global order of `col`: the number of its sources and the leaf the order is grouped by, or `None` when
 /// the scan cannot have it.
-pub(crate) unsafe fn sift_rs_col_gorder_open(
+pub(crate) fn sift_rs_col_gorder_open(
     src: &mut SiftColSourceC,
     col: c_int,
     rows: u32,

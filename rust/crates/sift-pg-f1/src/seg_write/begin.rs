@@ -18,7 +18,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::zero::FromZeros;
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_colw_begin<'p>(
+pub fn sift_rs_colw_begin<'p>(
     wt: Option<&sift_abi::HostWriteTarget>,
     seg_gen: u64,
     schema: &SiftColSchema,
@@ -173,7 +173,7 @@ impl<'p> SegWriter<'p> {
     /// # Safety
     /// As [`sift_rs_colw_begin`].
     #[allow(clippy::too_many_arguments)]
-    pub(crate) unsafe fn begin(
+    pub(crate) fn begin(
         wt: Option<&sift_abi::HostWriteTarget>,
         seg_gen: u64,
         schema: &SiftColSchema,
@@ -200,8 +200,8 @@ impl<'p> SegWriter<'p> {
     ///
     /// # Safety
     /// As [`sift_rs_colw_finish`].
-    pub(crate) unsafe fn finish(self, entry: &mut SiftSegEntry) -> Result<(), SiftError> {
-        unsafe { sift_rs_colw_finish(self.writer, entry) }
+    pub(crate) fn finish(self, entry: &mut SiftSegEntry) -> Result<(), SiftError> {
+        sift_rs_colw_finish(self.writer, entry)
     }
 }
 

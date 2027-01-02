@@ -210,7 +210,7 @@ fn sample_zone(
 }
 /// # Safety
 /// The layout and zone arrays cover all declared leaves and samples. Keep the context live while reading the view.
-pub unsafe fn sift_rs_f1_card_view<'a>(
+pub fn sift_rs_f1_card_view<'a>(
     cx: &'a sift_abi::HostMemCtx,
     lr: &SiftSrcLayoutC,
     sr: &SiftSrcStatsC,

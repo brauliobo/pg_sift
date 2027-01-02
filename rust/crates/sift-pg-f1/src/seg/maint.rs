@@ -166,9 +166,9 @@ pub(super) fn unit_live_rows(
     let nr = if let Some(idx) = idx
         && v.keyed
     {
-        unsafe { sift_rs_cunit_find_addrs(v, idx, rows, at)? }
+        sift_rs_cunit_find_addrs(v, idx, rows, at)?
     } else {
-        unsafe { sift_rs_cunit_find_hits(v, r.id, &keys[lo..hi], rows, at)? }
+        sift_rs_cunit_find_hits(v, r.id, &keys[lo..hi], rows, at)?
     };
     cseg_live(seg, u, live)?;
     let mut nl = 0usize;

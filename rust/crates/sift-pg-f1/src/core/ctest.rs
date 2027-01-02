@@ -160,7 +160,7 @@ fn ctest_lut_finish(t: &mut SiftCTestC, lut: &[u64], ncodes: u32) {
         t.kind = COL_TEST_NON_NULL;
     }
 }
-unsafe fn cstrset_make(vals: &[SiftColValueC]) -> Option<&SiftCStrSetC> {
+fn cstrset_make(vals: &[SiftColValueC]) -> Option<&SiftCStrSetC> {
     unsafe {
         let n_u = vals.len();
         let s = host_alloc(ptr::null_mut(), size_of::<SiftCStrSetC>(), 8, false).cast::<SiftCStrSetC>();

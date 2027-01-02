@@ -67,7 +67,7 @@ impl TupleSink for ElementSink<'_, '_> {
 impl UnCubeState {
     /// # Safety
     /// The pointers of `run` outlive the value, and so does the current context.
-    pub(crate) unsafe fn new(
+    pub(crate) fn new(
         run: &mut CellSinkSpec<'_>,
         ext: &CSiftAggExt,
         dims: u64,
@@ -75,11 +75,11 @@ impl UnCubeState {
         row_preds: Vec<Pred>,
     ) -> Result<Self, SiftError> {
         let columns = ext.elem.ncols.max(0) as usize;
-        let emitter = unsafe { ElementEmitter::new(run.emitter, run.elem_eval) };
+        let emitter = { ElementEmitter::new(run.emitter, run.elem_eval) };
         Ok(Self {
             group: GroupRef::Pipe(core::ptr::NonNull::from(emitter.pipe())),
             emitter,
-            stats: unsafe { ScanStats::new(&mut *run.stats) },
+            stats: { ScanStats::new(&mut *run.stats) },
             list: run.elems.group_leaf,
             dims,
             leaves: ext.elem.col_leaf[..columns].to_vec(),
@@ -163,19 +163,19 @@ impl UnitSink for UnCubeState {
 impl UnitSink for UnCountState<'_> {
     fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
         let test = self.test;
-        self.seg.offer(unit, || unsafe { unit.segment_elements(test) })
+        self.seg.offer(unit, || unit.segment_elements(test))
     }
 }
 /// # Safety
 /// `pipe` is a pipe and `test` an element test; they and the counters outlive the current context.
-pub(crate) unsafe fn register_count<'a>(
+pub(crate) fn register_count<'a>(
     cx: McxtRef<'a>,
     next: Option<&'a mut SiftF1UnitSink>,
     pipe: &CSiftAggPipe,
     stats: &mut crate::execution_kernels::agg_abi::CSiftAggScanStats,
     test: &'a crate::core::ctest::SiftColPredC,
 ) -> Result<&'a mut SiftF1UnitSink, SiftError> {
-    unsafe {
+    {
         let next = next.map(|next| sink::from_handle(next));
         let stats = ScanStats::new(stats);
         let seg = SegCountState::new(next, GroupRef::Pipe(core::ptr::NonNull::from(pipe)), stats);

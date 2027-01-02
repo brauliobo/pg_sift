@@ -31,7 +31,7 @@ pub(crate) fn cseg_zone(seg: Segment<'_>, col: c_int, u: u32) -> Result<SiftCZon
 }
 /// The sorted run of leaf `col` in unit `u`, and where it is in the stream.
 #[inline]
-pub(crate) unsafe fn cseg_run_try(
+pub(crate) fn cseg_run_try(
     seg: &sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     u: u32,
@@ -40,7 +40,7 @@ pub(crate) unsafe fn cseg_run_try(
 }
 /// Reads the heads of a run to `e`, which has room for all.
 #[inline]
-pub(crate) unsafe fn cseg_run_heads_try(
+pub(crate) fn cseg_run_heads_try(
     seg: &sift_pg_col::host::types::SiftColSegmentC,
     at: u64,
     run: &SiftCRunC,

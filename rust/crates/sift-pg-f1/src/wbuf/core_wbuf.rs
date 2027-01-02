@@ -188,7 +188,7 @@ fn put_piece(page: &mut [u8; BLCKSZ], tid: CItemPointerData, flags: u16, payload
     page_set_used(page, used + size);
 }
 fn wbuf_mask(dir: &SiftDirSnapshotC, bits: impl Fn(&crate::wbuf::SiftSegEntryC) -> u32) -> u32 {
-    let entries = unsafe { dir.segs() };
+    let entries = { dir.segs() };
     entries
         .iter()
         .filter(|e| matches!(e.kind, SIFT_SEG_WBUF_OPEN | SIFT_SEG_WBUF_SEALED))

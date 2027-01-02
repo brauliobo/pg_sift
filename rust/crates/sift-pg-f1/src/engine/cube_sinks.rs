@@ -227,7 +227,7 @@ struct DictCountState<'a> {
 }
 /// # Safety
 /// `cube` is the sink of a cube that lives as long as `cx`, with nobody else holding a reference to it.
-pub(crate) unsafe fn sift_rs_f1_ktab_begin<'a>(
+pub(crate) fn sift_rs_f1_ktab_begin<'a>(
     stats: ScanStats,
     cx: &'a HostMemCtx,
     cube: &'a mut SiftF1UnitSink,

@@ -42,7 +42,7 @@ impl SiftDirSnapshotC {
     /// # Safety
     /// The snapshot is a whole one: its `nsegs` entries follow it.
     #[inline]
-    pub unsafe fn segs(&self) -> &[SiftSegEntryC] {
+    pub fn segs(&self) -> &[SiftSegEntryC] {
         // SAFETY: as the caller promises.
         unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(self).add(1).cast(), self.nsegs.max(0) as usize) }
     }
@@ -360,7 +360,7 @@ impl<'a> SiftF1SrcC<'a> {
         self.jleaf[i] = Some(leaf);
     }
 
-    pub(crate) unsafe fn json_tags(&self, i: usize) -> Result<&[u8], SiftError> {
+    pub(crate) fn json_tags(&self, i: usize) -> Result<&[u8], SiftError> {
         let tags = self.jtag[i].ok_or_else(|| SiftError::invariant("missing JSON tags"))?;
         // SAFETY: read_types and read_presence allocate a tag for every row of the active unit.
         Ok(unsafe { sift_pg_base::guard::opt_slice(tags.as_ptr(), self.unit.nrow as usize) })
@@ -518,7 +518,7 @@ impl SiftColSourceC {
     /// # Safety
     /// The context, schema and both open relations must outlive the source.
     /// A table scan supplies its heap as the storage relation.
-    pub(crate) unsafe fn allocate<'a>(
+    pub(crate) fn allocate<'a>(
         heap: &HostRel,
         index: &HostRel,
         schema: &SiftColSchema,
@@ -531,7 +531,7 @@ impl SiftColSourceC {
             heap: heap.as_ptr(),
             index: index.as_ptr(),
             mcxt: mcxt.as_ptr(),
-            unit: unsafe { crate::scan::unit::OpenUnit::new(parent)? },
+            unit: { crate::scan::unit::OpenUnit::new(parent)? },
             scan: PgMemCtx::growing(parent, c"sift_col scan")?.into_raw(),
             snap: core::ptr::null_mut(),
             flags,
@@ -607,7 +607,7 @@ impl SiftColSourceC {
 
     pub(crate) fn entries(&self) -> &[SiftSegEntryC] {
         // SAFETY: the scan attaches a whole snapshot with trailing entries.
-        unsafe { self.directory().segs() }
+        self.directory().segs()
     }
 
     pub(crate) fn schema(&self) -> &SiftColSchema {

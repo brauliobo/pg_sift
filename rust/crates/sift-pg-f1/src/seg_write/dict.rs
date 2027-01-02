@@ -132,7 +132,7 @@ impl DictSpool {
             Ok(())
         }
     }
-    unsafe fn flush(self, sw: &mut CStreamWriter) -> Result<(), SiftError> {
+    fn flush(self, sw: &mut CStreamWriter) -> Result<(), SiftError> {
         unsafe {
             if let Some(file) = self.file {
                 let st = crate::leaf::pg::sw_write_file(ptr::from_mut(sw).cast(), file.as_ptr(), self.total);

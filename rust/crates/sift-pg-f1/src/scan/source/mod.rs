@@ -233,7 +233,7 @@ struct OpenScanSource {
 impl ColumnScanSource {
     /// # Safety
     /// The relations, snapshot and scan context must remain live until close.
-    pub(crate) unsafe fn open(
+    pub(crate) fn open(
         heap: &sift_abi::HostRel,
         index: &sift_abi::HostRel,
         snap: &sift_abi::HostSnap,

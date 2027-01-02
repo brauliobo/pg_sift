@@ -28,7 +28,7 @@ struct UnitLeaf<'u> {
     tag: Vec<u8>,
     inl: bool,
 }
-pub unsafe fn sift_cbatch_reserve(batch: Option<&mut SiftColBatchC>, rows: u32) -> Result<(), SiftError> {
+pub fn sift_cbatch_reserve(batch: Option<&mut SiftColBatchC>, rows: u32) -> Result<(), SiftError> {
     unsafe {
         let Some(br) = batch else {
             return Ok(());

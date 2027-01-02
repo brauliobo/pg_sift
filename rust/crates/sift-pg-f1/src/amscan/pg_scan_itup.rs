@@ -219,7 +219,7 @@ struct IndexTupleValues<'a> {
     bytes: &'a [u8],
 }
 impl<'a> IndexTupleValues<'a> {
-    unsafe fn read(v: &'a SiftColVecC) -> Self {
+    fn read(v: &'a SiftColVecC) -> Self {
         use sift_pg_base::guard::opt_slice;
         let n = v.n as usize;
         unsafe {
@@ -350,13 +350,13 @@ fn am_fast_init(scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> 
     }
     Ok(())
 }
-pub(crate) unsafe fn fill_batch_itup_pg_try(
+pub(crate) fn fill_batch_itup_pg_try(
     scan: &HostIndexScan,
     so: &mut AmScan,
     unit: &SiftColUnitC,
     sel: &SiftColSelC,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         if so.fast.is_none() {
             am_fast_init(scan, so)?;
         }
@@ -498,7 +498,7 @@ pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut HostIndexScan) {
 pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut HostIndexScan) {
     unsafe { pg_global::result(|| access::position(&*scan, true)) };
 }
-unsafe fn scan_with_context<T: Default>(scan: &HostIndexScan, run: impl FnOnce() -> Result<T, SiftError>) -> T {
+fn scan_with_context<T: Default>(scan: &HostIndexScan, run: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
         let mut relation = pg_leaf!(RootRelation; p0: ord_index_rel(scan).as_ptr());
         let _ = relation.try_call();

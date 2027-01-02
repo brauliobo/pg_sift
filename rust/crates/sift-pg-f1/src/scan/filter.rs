@@ -39,7 +39,7 @@ pub(crate) fn make_test_impl(
     p: &SiftColPredC,
     t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         *tests_made += 1;
         host_result!(ctest_make_try(def, dict, p, t))
     }
@@ -49,7 +49,7 @@ impl ScanUnit<'_, '_> {
         let cu = self.cu();
         match cu.seg {
             // SAFETY: the batch of an open unit is alive.
-            None => unsafe { crate::core::batch_copy::sift_cbatch_kinds_exact(cu.batch) },
+            None => crate::core::batch_copy::sift_cbatch_kinds_exact(cu.batch),
             Some(seg) => u16::from(seg.entry.format) >= SIFT_COL_FORMAT_KINDS,
         }
     }
@@ -243,7 +243,7 @@ fn rows_of_types(c: &Chunk<'_>, mask: u32, default: u8, keep: &mut [u64]) {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_col_filter(
+pub(crate) fn sift_rs_col_filter(
     unit: &SiftColUnitC,
     preds: &[SiftColPredC],
     sel: &mut SiftColSelC,

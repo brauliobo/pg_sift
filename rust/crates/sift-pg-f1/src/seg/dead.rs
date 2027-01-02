@@ -204,7 +204,9 @@ impl<'a> SegmentDeadRows<'a> {
         if !dst.is_empty() {
             let sb = if view.keyed { 0 } else { unit.id };
             // SAFETY: the parsed view covers these ordinals and the output has one slot per key.
-            unsafe { sift_r3_cunit_row_keys(&mut view, sb, &ords, dst)? };
+            {
+                sift_r3_cunit_row_keys(&mut view, sb, &ords, dst)?
+            };
         }
         if !scan_bound {
             dead_put(key, stamp, dst)?;

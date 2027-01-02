@@ -32,7 +32,7 @@ use crate::conn::pg::dispatch::{
 fn has_entities(segs: &[SiftSegEntry]) -> bool {
     segs.iter().any(|e| e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0)
 }
-unsafe fn lowered(
+fn lowered(
     meta: &sift_abi::handles::SiftMetaPageData,
     entities: bool,
     mine: &SiftScopeStampsC,

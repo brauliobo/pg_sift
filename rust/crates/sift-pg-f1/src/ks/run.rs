@@ -143,7 +143,7 @@ pub unsafe fn sift_rs_ks_open_epoch(store: u32, lock: i32, epoch: u64) -> Result
 }
 /// # Safety
 /// `ks` is a handle of [`sift_rs_ks_open_epoch`] that has not been closed.
-unsafe fn store(ks: &mut SiftKeyStore) -> &mut RsKeyStore {
+fn store(ks: &mut SiftKeyStore) -> &mut RsKeyStore {
     unsafe { &mut *ptr::from_mut(ks).cast() }
 }
 pub unsafe fn sift_rs_ks_close(ks: Option<&mut SiftKeyStore>) -> Result<(), sift_host::SiftError> {
@@ -155,11 +155,11 @@ pub unsafe fn sift_rs_ks_close(ks: Option<&mut SiftKeyStore>) -> Result<(), sift
     }
 }
 pub unsafe fn sift_rs_ks_refresh(ks: &mut SiftKeyStore) -> Result<(), sift_host::SiftError> {
-    unsafe { refresh_view(store(ks)) }?;
+    { refresh_view(store(ks)) }?;
     Ok(())
 }
 pub unsafe fn sift_rs_ks_string(ks: &mut SiftKeyStore, code: u32) -> Result<&[u8], sift_host::SiftError> {
-    unsafe { get_string(store(ks), code) }
+    get_string(store(ks), code)
 }
 pub unsafe fn sift_rs_ks_find_code(ks: &mut SiftKeyStore, key: &[u8]) -> Result<i64, sift_host::SiftError> {
     unsafe {

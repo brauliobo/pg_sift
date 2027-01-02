@@ -33,7 +33,7 @@ use crate::engine::pg::pagg_rc::{key_text, preagg_schema, sift_cpg_pagg_attname,
 fn next_unit(src: &mut crate::abi::src::SiftColSourceC, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
     unsafe { sift_rs_col_next(src, unit) }
 }
-pub unsafe fn sift_rs_col_unit_aggs_sql(
+pub fn sift_rs_col_unit_aggs_sql(
     rsi: Rows<'_>,
     index: &HostRel,
     src: &mut crate::abi::src::SiftColSourceC,
@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_unit_hists_sql(
+pub fn sift_rs_col_unit_hists_sql(
     rsi: Rows<'_>,
     index: &HostRel,
     src: &mut crate::abi::src::SiftColSourceC,

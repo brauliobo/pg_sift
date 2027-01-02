@@ -46,7 +46,7 @@ impl<'u> UnitView<'u> {
 
     /// # Safety
     /// `raw` must be a parsed `SiftCUnitViewC` whose backing record stays valid for `'u`.
-    pub(crate) unsafe fn from_raw_mut(raw: &'u mut SiftCUnitViewC) -> &'u mut Self {
+    pub(crate) fn from_raw_mut(raw: &'u mut SiftCUnitViewC) -> &'u mut Self {
         unsafe { &mut *ptr::from_mut(raw).cast() }
     }
 }
@@ -116,7 +116,7 @@ impl<'u> UnitView<'u> {
         }
     }
     pub(crate) fn chunk(&self, col: usize) -> Result<Option<Chunk<'u>>, SiftError> {
-        unsafe { unit_chunk(&self.raw, col) }
+        unit_chunk(&self.raw, col)
     }
     pub(crate) fn load_keyed(&mut self) -> Result<(), SiftError> {
         keyed_load_inner(&mut self.raw)

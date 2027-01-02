@@ -90,7 +90,7 @@ fn pred_str_test(lr: &SiftSrcLeafC, vt: u32, ct: u32, collid: u32, det: bool, op
         && ((op != SF1O_EQ && op != SF1O_NE) || det)
 }
 /// The elements of an array constant that are not null.
-unsafe fn array_elements(array: u64) -> Result<Vec<u64>, SiftError> {
+fn array_elements(array: u64) -> Result<Vec<u64>, SiftError> {
     unsafe {
         let rd = pg::datum_get_array_type_p(array, true)?;
         let n = rd.6.max(0) as usize;
@@ -99,7 +99,7 @@ unsafe fn array_elements(array: u64) -> Result<Vec<u64>, SiftError> {
         Ok(values.iter().zip(nulls).filter(|&(_, &null)| !null).map(|(&value, _)| value).collect())
     }
 }
-unsafe fn text_constant(datum: u64) -> Result<Vec<u8>, SiftError> {
+fn text_constant(datum: u64) -> Result<Vec<u8>, SiftError> {
     unsafe {
         let (data, len) = pg::scan_datum_get_text_pp(datum)?;
         Ok(opt_slice(data.cast::<u8>(), len as usize).to_vec())

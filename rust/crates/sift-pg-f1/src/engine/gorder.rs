@@ -124,7 +124,7 @@ pub(crate) fn sift_rs_f1_gwalk_run(
     let spec = OrdSpec { leaf: sp.leaf, rows: sp.rows, desc: sp.desc, nulls_first: sp.nulls_first, collid: sp.collid };
     let cx = sp.cx;
     let b = has_bound.then_some(bound);
-    let Some(m) = unsafe { OrdMerge::open(None, sp.colsource, &spec, b, cx) }? else {
+    let Some(m) = { OrdMerge::open(None, sp.colsource, &spec, b, cx) }? else {
         return Ok((false, Winners::default()));
     };
     host.prepare_quals(m.grouped())?;
@@ -143,7 +143,7 @@ pub(crate) fn sift_rs_f1_gwalk_run(
     };
     if sp.has_clauses {
         let mut zrows = 0u64;
-        unsafe {
+        {
             sift_rs_col_zone_rows(
                 sp.colsource,
                 &host.zone[..host.nzone.max(0) as usize],

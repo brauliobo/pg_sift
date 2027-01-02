@@ -255,7 +255,7 @@ pub(super) fn dv_init(index: &HostRel, old_rel: &HostRel) -> Result<DvCutInitC, 
     }
 }
 
-pub(super) unsafe fn dv_slot_cut_val(
+pub(super) fn dv_slot_cut_val(
     slot: &HostSlot,
     upto: i16,
     cut_att: i16,

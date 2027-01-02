@@ -9,8 +9,8 @@ use core::ptr;
 use sift_abi::handles::{SiftCZone, SiftColDict};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_result;
-pub(crate) unsafe fn sift_cseg_ver_range(seg: Segment<'_>, xmin_lo: &mut u32, xmin_hi: &mut u32) {
-    unsafe {
+pub(crate) fn sift_cseg_ver_range(seg: Segment<'_>, xmin_lo: &mut u32, xmin_hi: &mut u32) {
+    {
         (*xmin_lo, *xmin_hi) = seg_result(seg, crate::seg::vers_live::version_range);
     }
 }
@@ -36,8 +36,8 @@ pub extern "C" fn sift_cseg_verify_super(seg: Option<&SiftColSegmentC>) {
         unsafe { seg_result(Segment::from_ref(seg), crate::seg::verify_super::verify_super) }
     }
 }
-pub(crate) unsafe fn sift_cseg_preagg_bytes(seg: Segment<'_>) -> u64 {
-    unsafe { seg_result(seg, crate::seg::pagg::pagg_bytes).rest }
+pub(crate) fn sift_cseg_preagg_bytes(seg: Segment<'_>) -> u64 {
+    seg_result(seg, crate::seg::pagg::pagg_bytes).rest
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cseg_open(
@@ -67,8 +67,8 @@ pub extern "C" fn sift_cseg_close(seg: Option<&SiftColSegmentC>) {
 pub extern "C" fn sift_cseg_dirty(seg: Option<&SiftColSegmentC>, u: u32) -> bool {
     seg.is_some_and(|seg| unsafe { seg_result(Segment::from_ref(seg), |s| crate::seg::core::unit_dirty(s, u)) })
 }
-pub(crate) unsafe fn sift_cseg_live_rows(seg: Segment<'_>) -> u64 {
-    unsafe { seg_result(seg, crate::seg::core_exports::live_rows) }
+pub(crate) fn sift_cseg_live_rows(seg: Segment<'_>) -> u64 {
+    seg_result(seg, crate::seg::core_exports::live_rows)
 }
 pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
     seg: *mut SiftColSegmentC,
