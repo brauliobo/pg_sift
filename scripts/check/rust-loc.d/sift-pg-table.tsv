@@ -1,4 +1,4 @@
-52825
+52831
 +176	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +3	bug fix: free the buffers of a scan that a damaged page stops
 +75	bug fix: VACUUM keeps a deleted row until no index has its entry
@@ -12,3 +12,4 @@
 +111	bug fix: load plan part lists within the backend cache budget
 +1	bug fix: a column delta flush clears its bag slots, and an unknown host operation stops instead of doing nothing
 +1	Exercise termination at the granule read in the scan cleanup regression test
++6	check commit/in-progress for crash-cut deletes

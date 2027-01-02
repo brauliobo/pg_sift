@@ -40,7 +40,7 @@ use sift_pg_base::abi::consts_shared::SEC_ROW_PACK;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_sys::pg::TransactionIdDidAbort;
+use sift_pg_sys::pg::{TransactionIdDidCommit, TransactionIdIsInProgress};
 use sift_shm::RelFileLocator;
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -53,7 +53,9 @@ use crate::types::CSiftColDeltaVerdict as CColDeltaVerdict;
 const SIFT_F2_GATE_ROW_STATE: i32 = 35;
 #[inline]
 fn newer_deleter(xmax: u32) -> bool {
-    xmax != 0 && !unsafe { TransactionIdDidAbort(xmax) }
+    // A transaction can commit between the first two lookups; one that a crash cut off has no mark.
+    xmax != 0
+        && unsafe { TransactionIdDidCommit(xmax) || TransactionIdIsInProgress(xmax) || TransactionIdDidCommit(xmax) }
 }
 #[inline]
 fn rel_locator(rel: &HostRel) -> Result<RelFileLocator, SiftError> {

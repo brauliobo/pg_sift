@@ -99,7 +99,10 @@ unsafe fn read_ended_heap(
                 let own = pg::TransactionIdIsCurrentTransactionId(*xmin);
                 *cmin = if own { pg::HeapTupleHeaderGetCmin(first) } else { 0 };
                 let xmax = pg::HeapTupleHeaderGetUpdateXid(last);
-                held = xmax != 0 && !pg::TransactionIdDidAbort(xmax);
+                held = xmax != 0
+                    && (pg::TransactionIdDidCommit(xmax)
+                        || pg::TransactionIdIsInProgress(xmax)
+                        || pg::TransactionIdDidCommit(xmax));
                 let own = pg::TransactionIdIsCurrentTransactionId(xmax);
                 let cmax = if own { pg::HeapTupleHeaderGetCmax(last) } else { 0 };
                 *del = CPendDelRec { tid: at.to_u64(), xmax, cmax };

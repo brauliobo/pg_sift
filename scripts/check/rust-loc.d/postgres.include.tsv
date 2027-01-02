@@ -1,5 +1,6 @@
-26210
+26215
 +2	per-member SLC1 v2 list-cube section flag and field
 +1	bug fix: lost error propagation
 +8	Declare typed hybrid callbacks so the compiler checks their argument and result types
 +2	derived: keep hashed V4 directory roots readable after maintenance
++5	sift_xid_aborted for crash-cut deletes

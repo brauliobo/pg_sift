@@ -144,6 +144,12 @@ sift_xid_foreign_status(TransactionId xid)
 		return SIFT_XSTAT_RUNNING;
 	return TransactionIdDidCommit(xid) ? SIFT_XSTAT_COMMITTED : SIFT_XSTAT_ABORTED;
 }
+/* A crash leaves a transaction that never ended without a mark of its abort. */
+static inline bool
+sift_xid_aborted(TransactionId xid)
+{
+	return !TransactionIdDidCommit(xid) && sift_xid_foreign_status(xid) == SIFT_XSTAT_ABORTED;
+}
 static inline SiftXidStatus
 sift_xid_dirty_status(TransactionId xid)
 {

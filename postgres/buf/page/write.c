@@ -241,7 +241,7 @@ static bool probe_row_ends(Relation heap, uint64 tid, RowEnds *ends) { return si
 SiftStatus sift_f2s3_hp_ended_try(Relation heap, uint64 tid, TransactionId *xmin_out, CommandId *cmin_out, SiftPendDelRec *del_out, bool *ended_out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		RowEnds ends = {0};
 		bool found = probe_row_ends(heap, tid, &ends);
-		*ended_out = found && TransactionIdIsNormal(ends.xmax) && !TransactionIdDidAbort(ends.xmax);
+		*ended_out = found && TransactionIdIsNormal(ends.xmax) && !sift_xid_aborted(ends.xmax);
 		if (*ended_out) {
 			*xmin_out = ends.xmin;
 			*cmin_out = TransactionIdIsCurrentTransactionId(ends.xmin) ? ends.cmin : 0;
@@ -253,12 +253,9 @@ SiftStatus sift_f2s3_hp_row_gone_try(Relation heap, TransactionId oldest, uint64
 		RowEnds ends = {0};
 		bool found = probe_row_ends(heap, tid, &ends);
 		*gone_out = found && TransactionIdIsValid(ends.xmax) &&
-					!TransactionIdIsInProgress(ends.xmax) && !TransactionIdDidAbort(ends.xmax) &&
-					!(TransactionIdIsCurrentTransactionId(ends.xmax) &&
-					  ends.cmax >= GetCurrentCommandId(false));
+					sift_xid_foreign_status(ends.xmax) == SIFT_XSTAT_COMMITTED;
 		if (*gone_out) {
 			bool keep = TransactionIdIsNormal(ends.xmax) &&
-						!TransactionIdIsCurrentTransactionId(ends.xmax) &&
 						!TransactionIdPrecedes(ends.xmax, oldest);
 			*rec_out = (SiftPendDelRec){tid, keep ? ends.xmax : InvalidTransactionId, 0};
 		}
