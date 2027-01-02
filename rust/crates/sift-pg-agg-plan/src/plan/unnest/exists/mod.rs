@@ -1,18 +1,18 @@
 use crate::ile::exists_split::{exists_test_dim_of_impl, test_dim_of_sp_impl};
 use crate::ile::exists_split::{sift_agg_exists_filters_late, sift_agg_exists_split_values};
 use crate::ile::safety::planned_clauses_raise;
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, opt_abi, planner_ints, required_node};
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, opt_abi, planner_ints};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::cte::cols_api::plan_column_rs;
-use crate::plan::fields::child;
+use crate::plan::fields::{Child, child};
 use crate::plan::pb::core::group_exprs_of_rs;
 use crate::plan::qual::filter::guarded_qual_impl;
 use crate::plan::qual::jsonb::eval::json_presence;
 use crate::plan::tail::rows_out::placeholder_unwrap_impl;
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_BOOLEANTEST, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBPLAN, TAG_VAR,
-    get_commutator, get_negator, lappend, list_first, list_len, list_make2, list_member_ptr, list_nodes, list_nth,
-    list_ptrs, make_ands_explicit, make_ands_implicit, node_children, node_inspect, pg_copy, pg_equal,
+    ands_explicit, get_commutator, get_negator, lappend, list_first, list_len, list_make2, list_member_ptr, list_nodes,
+    list_nth, list_ptrs, make_ands_implicit, node_children, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::extra_having;
 use crate::plan::unnest::{NodeList, PlanResult};
@@ -306,14 +306,7 @@ fn member_cands(
     let mut rest = None;
     let members = unnest_path_members_inner(n, &mut rest)?;
     if let Some(members) = members {
-        return filter_cands(
-            root,
-            unsafe { PgRef::from_raw(make_ands_explicit(members.as_ptr().cast())?.cast()) },
-            table,
-            cands,
-            pres_rel,
-            test_dims,
-        );
+        return filter_cands(root, ands_explicit(Some(members))?, table, cands, pres_rel, test_dims);
     }
     for item in list_nodes(node_children(n)?) {
         member_cands(root, item, table, cands, pres_rel, test_dims)?;
@@ -355,13 +348,18 @@ fn exists_unnest(
     raises: &mut bool,
 ) -> PlanResult<bool> {
     let mut neg = false;
-    let n = test_node(root, n_in, false, &mut neg)?.as_ptr();
-    if n.is_null() {
+    let n = test_node(root, n_in, false, &mut neg)?;
+    if n.is_none() {
         return Ok(false);
     }
-    if node_inspect(unsafe { PgRef::from_raw(n.cast()) })?.tag == TAG_SUBPLAN {
-        let td =
-            test_dim_of_sp_impl(unsafe { PgListRef::from_raw(test_dims.as_ptr()) }, required_node(&n.cast())?).as_ptr();
+    if node_inspect(n)?.tag == TAG_SUBPLAN {
+        let td = test_dim_of_sp_impl(
+            unsafe { PgListRef::from_raw(test_dims.as_ptr()) },
+            crate::pg::tagged(n)
+                .and_then(PgRef::cast)
+                .ok_or_else(|| sift_host::SiftError::invariant("unexpected planner node type"))?,
+        )
+        .as_ptr();
         // SAFETY: `td` returned by the dim lookup points to a live `CSiftAggExistsTestDim`.
         if let Some(td_ref) = unsafe { td.as_ref() } {
             *one = td_ref.rte;
@@ -370,7 +368,7 @@ fn exists_unnest(
         }
     }
     // SAFETY: test_node yields a live expression in this planner.
-    let (root, expr) = unsafe { (planner::live(root.as_ptr().cast_const())?, planner::live::<Node, _>(n)?) };
+    let (root, expr) = unsafe { (planner::live(root.as_ptr().cast_const())?, planner::live::<Node, _>(n.as_ptr())?) };
     let Some(sp) = expr.cast::<pg::SubPlan>() else { return Ok(false) };
     let Some(sub) = exists_subplan(root, sp) else { return Ok(false) };
     let Some(rel) = sub_rel(sub) else { return Ok(false) };
@@ -423,13 +421,9 @@ fn filter_exists_ordered(
     exprs: NodeOpt<'_>,
     test_dims: NodeList<'_>,
 ) -> PlanResult<bool> {
-    // SAFETY: `filters` and `exprs` are live planner lists.
-    let late =
-        sift_agg_exists_filters_late(unsafe { PgRef::from_raw(filters.as_ptr().cast()) }, crate::pg::tagged(exprs))?;
+    let late = sift_agg_exists_filters_late(crate::pg::tagged(filters.node_opt()), crate::pg::tagged(exprs))?;
     let mut ordered = !late;
-    for f in list_ptrs(filters.as_ptr().cast()) {
-        // SAFETY: `f` is an element of the live PG list `filters`.
-        let node = unsafe { PgRef::from_raw(f.cast()) };
+    for node in list_nodes(filters.node_opt()) {
         ordered &= !crate::plan::unnest::host::contain_subplans(node)? || test_first(root, node, test_dims)?;
     }
     Ok(ordered)
@@ -449,7 +443,7 @@ pub(super) fn collect_cands(
 ) -> PlanResult<Vec<TestCand>> {
     let mut cands = Vec::new();
     let mut filters = None;
-    let br = crate::plan::unnest::host::rel_paths(unsafe { PgRef::from_raw(rel.as_ptr().cast()) })?.arg3;
+    let br = crate::plan::unnest::host::rel_paths(opt_abi(rel))?.arg3;
     // SAFETY: `root`, `rel`, `out`, `splits`, `test_dims` are live PG planner handles.
     unsafe {
         for ri_ptr in list_ptrs(br.cast()) {
@@ -561,16 +555,14 @@ fn outer_cmp(
     out: &mut CSiftAggXCmp,
 ) -> PlanResult<bool> {
     let sp = node_inspect(node_of(b.cand.sp))?;
-    let mut l = list_first(op_node.child(0))?.as_ptr();
-    let mut r = list_nth(op_node.child(0), 1)?.as_ptr();
+    let mut l = list_first(op_node.child(0))?;
+    let mut r = list_nth(op_node.child(0), 1)?;
     let mut opno = op_node.u32s[0];
-    if node_inspect(unsafe { PgRef::from_raw(l) })?.tag == TAG_PARAM
-        && node_inspect(unsafe { PgRef::from_raw(r) })?.tag == TAG_VAR
-    {
+    if node_inspect(l)?.tag == TAG_PARAM && node_inspect(r)?.tag == TAG_VAR {
         core::mem::swap(&mut l, &mut r);
         opno = get_commutator(opno)?;
     }
-    let (ln, rn) = (node_inspect(unsafe { PgRef::from_raw(l) })?, node_inspect(unsafe { PgRef::from_raw(r) })?);
+    let (ln, rn) = (node_inspect(l)?, node_inspect(r)?);
     let elem_relid = b.elem_rel.map_or(0, |r| r.relid() as i32);
     if opno == 0
         || ln.tag != TAG_VAR
@@ -587,11 +579,8 @@ fn outer_cmp(
         return Ok(false);
     }
     let mut col = CSiftAggCol::default();
-    let value = list_nth(sp.child(2), k)?.as_ptr();
-    if !plan_column_rs(p.as_node_mut(), unsafe { crate::pg::borrow_node(value) }, false, &mut col)?
-        || col.jmember > 0
-        || vatt_is_json(col.attno)
-    {
+    let value = list_nth(sp.child(2), k)?;
+    if !plan_column_rs(p.as_node_mut(), value, false, &mut col)? || col.jmember > 0 || vatt_is_json(col.attno) {
         return Ok(false);
     }
     if !sift_rs_un_exists_outer_cmp_types_ok(ln.u32s[0], col.typid) || !cmp_op_of(opno, &mut out.op)? {

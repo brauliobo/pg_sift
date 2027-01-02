@@ -329,7 +329,7 @@ fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec], max: u
                     let dst = PgRef::from_raw((*f).elem_jbv)
                         .and_then(|values| PgRef::from_raw(values.as_ptr().add(idx as usize).cast()));
                     let nout = jb_iter_next(PgRef::from_raw((*f).jit), dst, true)?;
-                    (*f).jit = nout.iterator;
+                    (*f).jit = nout.iterator.as_ptr();
                     if nout.token != WJB_ELEM {
                         return Err(SiftError::invariant(
                             "direct jsonb_array_elements iterator yields an element".to_owned(),
@@ -343,7 +343,7 @@ fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec], max: u
                         let cont = nout.data;
                         for c in 0..ncols {
                             if c as c_int != ord_slot && types[c] == TEXTOID {
-                                let kout = rv.member(PgRef::from_raw(cont), c)?;
+                                let kout = rv.member(cont, c)?;
                                 let ftype = kout.kind as i32;
                                 if ftype >= 0 && ftype != JBV_NULL {
                                     let v = &mut ev[c];

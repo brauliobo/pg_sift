@@ -10,8 +10,8 @@ use crate::plan::consts::{
 use crate::plan::host::pg;
 use crate::plan::unnest::elements::{array_test_array_inner, array_test_call_inner};
 use crate::plan::unnest::host::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, func_args, get_commutator, get_opcode, jb_iter_init, jb_iter_next, lappend,
-    list_nth, make_const, make_opclause, node_inspect, pg_copy, strip_relabel,
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, func_args, get_commutator, get_opcode, jb_iter_init, jb_iter_next_buf,
+    list_nth, make_const, make_opclause, node_append, node_inspect, node_list_ref, pg_copy, strip_relabel,
 };
 pub use crate::plan::unnest::path_filter::{unnest_cmp_pred_inner, unnest_path_quals_inner};
 use crate::plan::unnest::{NodeList, PlanResult};
@@ -71,13 +71,13 @@ pub fn pattern_scalars<'un>(e: NodeOpt<'un>, want_type: i32) -> PlanResult<NodeL
     if sz as usize > SIFT_AGG_XPARTS {
         return Ok(PgListRef::NIL);
     }
-    let mut it = jb_iter_init(arr.as_ptr())?;
-    it = jb_iter_next(unsafe { PgRef::from_raw(it) }, None, true)?.iterator;
+    let mut it = jb_iter_init(arr)?;
+    it = jb_iter_next_buf(it, None, true)?.iterator;
     let mut seen_str: Vec<Vec<u8>> = Vec::new();
     let mut seen_int: Vec<i64> = Vec::new();
-    let mut out = ptr::null_mut();
+    let mut out = None;
     loop {
-        let step = jb_iter_next(unsafe { PgRef::from_raw(it) }, None, true)?;
+        let step = jb_iter_next_buf(it, None, true)?;
         it = step.iterator;
         if step.token != WJB_ELEM {
             break;
@@ -86,23 +86,25 @@ pub fn pattern_scalars<'un>(e: NodeOpt<'un>, want_type: i32) -> PlanResult<NodeL
             return Ok(PgListRef::NIL);
         }
         if want_type == JBV_STRING {
-            let sl = unsafe { sift_pg_base::guard::opt_slice(step.data.cast::<u8>(), step.len.max(0) as usize) };
+            let sl =
+                unsafe { sift_pg_base::guard::opt_slice(step.data.as_ptr().cast::<u8>(), step.len.max(0) as usize) };
             if seen_str.iter().any(|s| s.as_slice() == sl) {
                 continue;
             }
             seen_str.push(sl.to_vec());
-            out = lappend(out, pg::text_with_len(step.data, step.len.into())?)?;
+            let txt = unsafe { PgRef::from_raw(pg::text_with_len(step.data.as_ptr(), step.len.into())?) };
+            out = node_append(out, txt)?;
         } else {
-            let Some(iv) = numeric_int(unsafe { PgRef::from_raw(step.data) })? else { return Ok(PgListRef::NIL) };
+            let Some(iv) = numeric_int(step.data)? else { return Ok(PgListRef::NIL) };
             if seen_int.contains(&iv) {
                 continue;
             }
             seen_int.push(iv);
-            let mc = make_const(INT8OID, -1, 0, 8, iv as u64, false, true)?.as_ptr();
-            out = lappend(out, mc)?;
+            let mc = make_const(INT8OID, -1, 0, 8, iv as u64, false, true)?;
+            out = node_append(out, mc)?;
         }
     }
-    Ok(unsafe { PgListRef::from_raw(out.cast()) })
+    Ok(node_list_ref(out))
 }
 pub fn unnest_path_fn_inner(e: NodeOpt<'_>) -> PlanResult<u32> {
     if array_test_call_inner(e)? {
@@ -221,10 +223,10 @@ fn member_contains<'un>(
     opno: u32,
     key_ptr: NodeOpt<'un>,
     key_len: i32,
-    val_jbv: NodeOpt<'un>,
+    val_jbv: &[u8],
 ) -> PlanResult<NodeOpt<'un>> {
     let kt = pg::text_with_len(key_ptr.as_ptr(), key_len.into())?;
-    let jb_d = pg::json_datum(val_jbv.as_ptr())?;
+    let jb_d = pg::json_datum(val_jbv.as_ptr().cast_mut().cast())?;
     let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
     make_opclause(opno, BOOLOID, false, json_field(doc, kt as u64)?, rhs, 0, 0, true)
 }
@@ -235,48 +237,42 @@ pub fn unnest_path_members_inner<'un>(clause: NodeOpt<'un>, rest: &mut NodeOpt<'
     let mut st_buf = vec![0u8; bld_sz];
     let mut k_buf = vec![0u8; jbv_sz];
     let mut v_buf = vec![0u8; jbv_sz];
-    let mut it = jb_iter_init(pat_root.as_ptr())?;
-    let o0 = jb_iter_next(unsafe { PgRef::from_raw(it) }, unsafe { PgRef::from_raw(k_buf.as_mut_ptr().cast()) }, true)?;
+    let mut it = jb_iter_init(pat_root)?;
+    let o0 = jb_iter_next_buf(it, Some(&mut k_buf), true)?;
     it = o0.iterator;
     pg::json_push(st_buf.as_mut_ptr().cast(), o0.token.into(), ptr::null_mut())?;
-    let mut tests = ptr::null_mut();
+    let mut tests = None;
     loop {
-        let ok =
-            jb_iter_next(unsafe { PgRef::from_raw(it) }, unsafe { PgRef::from_raw(k_buf.as_mut_ptr().cast()) }, true)?;
+        let ok = jb_iter_next_buf(it, Some(&mut k_buf), true)?;
         it = ok.iterator;
         if ok.token != WJB_KEY {
             break;
         }
-        let ov =
-            jb_iter_next(unsafe { PgRef::from_raw(it) }, unsafe { PgRef::from_raw(v_buf.as_mut_ptr().cast()) }, true)?;
+        let ov = jb_iter_next_buf(it, Some(&mut v_buf), true)?;
         it = ov.iterator;
         let test = if ov.kind == JBV_BINARY && (ov.flags & 2) != 0 {
-            member_contains(doc, opno, unsafe { PgRef::from_raw(ok.data) }, ok.len, unsafe {
-                PgRef::from_raw(v_buf.as_mut_ptr().cast())
-            })?
-            .as_ptr()
+            member_contains(doc, opno, ok.data, ok.len, &v_buf)?
         } else {
-            ptr::null_mut()
+            None
         };
-        if !test.is_null()
-            && (!pattern_scalars(unsafe { PgRef::from_raw(test.cast()) }, JBV_STRING)?.as_ptr().is_null()
-                || !pattern_scalars(unsafe { PgRef::from_raw(test.cast()) }, JBV_NUMERIC)?.as_ptr().is_null())
+        if test.is_some()
+            && (!pattern_scalars(test, JBV_STRING)?.is_empty() || !pattern_scalars(test, JBV_NUMERIC)?.is_empty())
         {
-            tests = lappend(tests, test)?;
+            tests = node_append(tests, test)?;
         } else {
             pg::json_push(st_buf.as_mut_ptr().cast(), WJB_KEY.into(), k_buf.as_mut_ptr().cast())?;
             pg::json_push(st_buf.as_mut_ptr().cast(), WJB_VALUE.into(), v_buf.as_mut_ptr().cast())?;
         }
     }
     let oe = pg::json_push(st_buf.as_mut_ptr().cast(), WJB_END_OBJECT.into(), ptr::null_mut())?;
-    *rest = if tests.is_null() || oe.pairs as i32 == 0 {
+    *rest = if tests.is_none() || oe.pairs as i32 == 0 {
         None
     } else {
         let jb_d = pg::json_datum(oe.value)?;
         let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
         make_opclause(opno, BOOLOID, false, pg_copy(doc)?, rhs, 0, 0, true)?
     };
-    Ok(unsafe { PgRef::from_raw(tests) })
+    Ok(tests)
 }
 pub fn exists_call(fid: u32) -> bool {
     fid == F_JSONB_EXISTS || fid == F_JSONB_EXISTS_ANY || fid == F_JSONB_EXISTS_ALL

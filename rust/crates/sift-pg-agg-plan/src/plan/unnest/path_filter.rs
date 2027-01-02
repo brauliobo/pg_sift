@@ -14,14 +14,15 @@ use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{
     DEFAULT_COLLATION_OID, F_JSONB_EXISTS, F_JSONB_EXISTS_ANY, F_JSONB_PATH_EXISTS, INTEGER_BTREE_FAM_OID,
 };
+use crate::plan::fields::Child;
 use crate::plan::host::pg;
 use crate::plan::qual::exports::sift_agg_json_text_unambiguous;
 use crate::plan::unnest::elements::{array_test_call_inner, array_test_parts_inner};
 use crate::plan::unnest::host::{
     TAG_CONST, TAG_OPEXPR, TAG_VAR, check_stack_and_interrupts, func_args, get_negator, get_typlenbyvalalign,
-    jb_iter_init, jb_iter_next, jb_lit, lappend, list_first, list_len, list_make1, list_member, list_nodes, list_nth,
-    list_ptrs, make_bool_expr, make_const, make_opclause, make_var, mcxt_alloc, node_children, node_inspect,
-    strip_relabel,
+    jb_iter_init, jb_iter_next_buf, jb_lit_buf, lappend, list_first, list_len, list_make1, list_member, list_nodes,
+    list_nth, list_ptrs, make_bool_expr, make_const, make_opclause, make_var, mcxt_alloc, node_append, node_children,
+    node_inspect, node_list_ref, node_list1, strip_relabel,
 };
 use crate::plan::unnest::jsonb::unnest_rte_col_inner;
 use crate::plan::unnest::jsonb_seed::unnest_member_type_inner;
@@ -157,25 +158,23 @@ fn path_atom_spec_zero() -> PathAtomSpec {
     spec.kcol = -1;
     spec
 }
-fn atom_clause<'un>(c: &mut PathCtx<'un>, key: &CStr, op: i32, lit: &CLit, neg: bool) -> PlanResult<NodeList<'un>> {
-    unsafe {
-        let mut spec = path_atom_spec_zero();
-        let mut terms = [PathPredTerm { col: 0, typid: 0, op: 0, arg: 0, is_kind: false, _pad: [0; 3] }; 4];
-        if !(fill_atom_spec(c, key, op, lit, &mut spec)?) {
-            c.ok = false;
-            return Ok(PgListRef::NIL);
-        }
-        let nt = sift_rs_un_path_expand_atom(&spec, 0, neg, &mut terms[..4]);
-        if nt < 0 {
-            c.ok = false;
-            return Ok(PgListRef::NIL);
-        }
-        let mut out = ptr::null_mut();
-        for t in &terms[..nt as usize] {
-            out = lappend(out, term_to_expr(t, slice::from_ref(&spec), slice::from_ref(lit))?.as_ptr())?;
-        }
-        Ok(PgListRef::from_raw(out.cast()))
+fn atom_clause<'un>(c: &mut PathCtx<'_>, key: &CStr, op: i32, lit: &CLit, neg: bool) -> PlanResult<NodeList<'un>> {
+    let mut spec = path_atom_spec_zero();
+    let mut terms = [PathPredTerm { col: 0, typid: 0, op: 0, arg: 0, is_kind: false, _pad: [0; 3] }; 4];
+    if !(fill_atom_spec(c, key, op, lit, &mut spec)?) {
+        c.ok = false;
+        return Ok(PgListRef::NIL);
     }
+    let nt = sift_rs_un_path_expand_atom(&spec, 0, neg, &mut terms[..4]);
+    if nt < 0 {
+        c.ok = false;
+        return Ok(PgListRef::NIL);
+    }
+    let mut out = None;
+    for t in &terms[..nt as usize] {
+        out = node_append(out, term_to_expr(t, slice::from_ref(&spec), slice::from_ref(lit))?)?;
+    }
+    Ok(node_list_ref(out))
 }
 fn parse_filter_ast(
     c: &mut PathCtx<'_>,
@@ -263,7 +262,7 @@ fn parse_filter_ast(
         Ok(idx)
     }
 }
-fn path_clauses<'un>(c: &mut PathCtx<'un>, e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
+fn path_clauses<'un>(c: &mut PathCtx<'_>, e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
     let args = func_args(e);
     let mut silent = true;
     if call_func(e)? == F_JSONB_PATH_EXISTS {
@@ -328,91 +327,80 @@ fn path_clauses<'un>(c: &mut PathCtx<'un>, e: NodeOpt<'un>) -> PlanResult<NodeLi
         c.ok = false;
         return Ok(PgListRef::NIL);
     }
-    let mut out = ptr::null_mut();
+    let mut out = None;
     for ci in 0..nclauses as usize {
-        let mut cl = ptr::null_mut();
+        let mut cl = None;
         for ti in offs[ci] as usize..offs[ci + 1] as usize {
-            cl = lappend(cl, term_to_expr(&terms[ti], &atoms, &lits)?.as_ptr())?;
+            cl = node_append(cl, term_to_expr(&terms[ti], &atoms, &lits)?)?;
         }
-        out = lappend(out, cl)?;
+        out = node_append(out, cl)?;
     }
-    Ok(unsafe { PgListRef::from_raw(out.cast()) })
+    Ok(node_list_ref(out))
 }
-fn object_clauses<'un>(c: &mut PathCtx<'un>, obj: NodeOpt<'un>, jbv_sz: usize) -> PlanResult<NodeOpt<'un>> {
-    let mut it = jb_iter_init(obj.as_ptr())?;
+fn object_clauses<'un>(c: &mut PathCtx<'_>, obj: NodeOpt<'un>, jbv_sz: usize) -> PlanResult<NodeOpt<'un>> {
+    let mut it = jb_iter_init(obj)?;
     let mut k_buf = vec![0u8; jbv_sz];
     let mut v_buf = vec![0u8; jbv_sz];
-    let o0 = jb_iter_next(unsafe { PgRef::from_raw(it) }, unsafe { PgRef::from_raw(v_buf.as_mut_ptr().cast()) }, true)?;
+    let o0 = jb_iter_next_buf(it, Some(&mut v_buf), true)?;
     it = o0.iterator;
     if o0.token != WJB_BEGIN_OBJECT {
         return Ok(None);
     }
-    let mut out = ptr::null_mut();
+    let mut out = None;
     loop {
-        let ok =
-            jb_iter_next(unsafe { PgRef::from_raw(it) }, unsafe { PgRef::from_raw(k_buf.as_mut_ptr().cast()) }, true)?;
+        let ok = jb_iter_next_buf(it, Some(&mut k_buf), true)?;
         it = ok.iterator;
         if ok.token != WJB_KEY {
             break;
         }
-        let ov =
-            jb_iter_next(unsafe { PgRef::from_raw(it) }, unsafe { PgRef::from_raw(v_buf.as_mut_ptr().cast()) }, true)?;
+        let ov = jb_iter_next_buf(it, Some(&mut v_buf), true)?;
         it = ov.iterator;
         if ov.token != WJB_VALUE {
             return Ok(None);
         }
-        let Some(lit) = jb_lit(unsafe { PgRef::from_raw(v_buf.as_ptr().cast()) })? else { return Ok(None) };
-        let key_cstr: *mut c_char = pg::duplicate_n(ok.data, ok.len as u64)?.cast();
+        let Some(lit) = jb_lit_buf(&v_buf)? else { return Ok(None) };
+        let key_cstr: *mut c_char = pg::duplicate_n(ok.data.as_ptr(), ok.len as u64)?.cast();
         if key_cstr.is_null() {
             return Ok(None);
         }
-        let clause: *mut PgList =
-            unsafe { atom_clause(c, CStr::from_ptr(key_cstr), SCMP_EQ, &lit, false)?.as_ptr().cast() };
+        let clause = unsafe { atom_clause(c, CStr::from_ptr(key_cstr), SCMP_EQ, &lit, false)? };
         if !c.ok {
             return Ok(None);
         }
-        out = lappend(out, clause.cast())?;
+        out = node_append(out, clause.node_opt())?;
     }
-    Ok(unsafe { PgRef::from_raw(out) })
+    Ok(out)
 }
-fn contains_parts<'un>(c: &mut PathCtx<'un>, e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
+fn contains_parts<'un>(c: &mut PathCtx<'_>, e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
     let Some((arr, sz)) = pattern_array(e)? else { return Ok(PgListRef::NIL) };
     if sz as usize > SIFT_AGG_XPARTS {
         return Ok(PgListRef::NIL);
     }
     let jbv_sz = { pg::json_sizes()?.value as usize };
-    let mut it = jb_iter_init(arr.as_ptr())?;
-    it = jb_iter_next(unsafe { PgRef::from_raw(it) }, None, true)?.iterator;
-    let mut parts = ptr::null_mut();
+    let mut it = jb_iter_init(arr)?;
+    it = jb_iter_next_buf(it, None, true)?.iterator;
+    let mut parts = None;
     loop {
-        let o = jb_iter_next(unsafe { PgRef::from_raw(it) }, None, true)?;
+        let o = jb_iter_next_buf(it, None, true)?;
         it = o.iterator;
         if o.token != WJB_ELEM {
             break;
         }
-        let part = if o.kind == JBV_BINARY {
-            unsafe { object_clauses(c, PgRef::from_raw(o.data), jbv_sz)?.as_ptr() }
-        } else {
-            ptr::null_mut()
-        };
-        if part.is_null() {
+        let part = if o.kind == JBV_BINARY { object_clauses(c, o.data, jbv_sz)? } else { None };
+        if part.is_none() {
             return Ok(PgListRef::NIL);
         }
-        parts = lappend(parts, part)?;
+        parts = node_append(parts, part)?;
     }
-    Ok(unsafe { PgListRef::from_raw(parts.cast()) })
+    Ok(node_list_ref(parts))
 }
 fn part_quals<'un>(clauses: NodeList<'un>) -> PlanResult<NodeList<'un>> {
-    let mut quals = ptr::null_mut();
-    for clause in list_ptrs(clauses.as_ptr().cast()) {
-        let q = if list_len(unsafe { PgRef::from_raw(clause.cast()) })? == 1 {
-            list_first(unsafe { PgRef::from_raw(clause.cast()) })?.as_ptr()
-        } else {
-            make_bool_expr(OR_EXPR, unsafe { PgRef::from_raw(clause) }, -1)?.as_ptr()
-        };
-        quals = lappend(quals, q)?;
+    let mut quals = None;
+    for clause in list_nodes(clauses.node_opt()) {
+        let q = if list_len(clause)? == 1 { list_first(clause)? } else { make_bool_expr(OR_EXPR, clause, -1)? };
+        quals = node_append(quals, q)?;
     }
-    Ok(unsafe { PgListRef::from_raw(quals.cast()) })
+    Ok(node_list_ref(quals))
 }
 fn exists_keys<'un>(e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
     let args = func_args(e);
@@ -438,56 +426,49 @@ fn exists_keys<'un>(e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
     }
     Ok(unsafe { PgListRef::from_raw(keys.cast()) })
 }
-fn string_parts<'un>(
-    c: &PathCtx<'un>,
-    strings: PgListRef<'un, sift_pg_sys::pg::Node>,
-    any: bool,
-) -> PlanResult<NodeList<'un>> {
+fn string_parts<'un>(c: &PathCtx<'_>, strings: NodeList<'un>, any: bool) -> PlanResult<NodeList<'un>> {
     let mut astext = false;
     let mt = unnest_member_type_inner(c.p, c.rte, None, &mut astext)?;
     let strings_iter = list_ptrs(strings.as_ptr().cast());
     if strings.is_empty() || strings_iter.len() > SIFT_AGG_XPARTS || mt != TEXTOID || astext {
         return Ok(PgListRef::NIL);
     }
-    let mut preds = ptr::null_mut();
+    let mut preds = None;
     for s in strings_iter {
-        preds = lappend(preds, unnest_cmp_pred_inner(0, TEXTOID, SCMP_EQ, (s) as usize as u64)?.as_ptr())?;
+        preds = node_append(preds, unnest_cmp_pred_inner(0, TEXTOID, SCMP_EQ, (s) as usize as u64)?)?;
     }
     if any {
-        return list_make1(list_make1(preds)?).map(|p| unsafe { PgListRef::from_raw(p.cast()) });
+        return Ok(node_list_ref(node_list1(node_list1(preds)?)?));
     }
-    let mut parts = ptr::null_mut();
-    for item in list_ptrs(preds.cast()) {
-        parts = lappend(parts, list_make1(list_make1(item)?)?)?;
+    let mut parts = None;
+    for item in list_nodes(preds) {
+        parts = node_append(parts, node_list1(node_list1(item)?)?)?;
     }
-    Ok(unsafe { PgListRef::from_raw(parts.cast()) })
+    Ok(node_list_ref(parts))
 }
-fn int_parts<'un>(c: &PathCtx<'un>, ints: PgListRef<'un, sift_pg_sys::pg::Node>) -> PlanResult<NodeList<'un>> {
-    unsafe {
-        let mut astext = false;
-        let typ = unnest_member_type_inner(c.p, c.rte, None, &mut astext)?;
-        let ints_iter = list_ptrs(ints.as_ptr().cast());
-        let n = ints_iter.len() as i32;
-        if ints_iter.len() > SIFT_AGG_XPARTS {
-            return Ok(PgListRef::NIL);
-        }
-        let mut raw = [0i64; SIFT_AGG_XPARTS];
-        let mut valid = [0i64; SIFT_AGG_XPARTS];
-        for (i, item) in ints_iter.enumerate() {
-            raw[i] = node_inspect(PgRef::from_raw(item))?.u64s[0] as i64;
-        }
-        let nv = sift_rs_un_path_validate_ints(&raw[..n as usize], typ, &mut valid[..SIFT_AGG_XPARTS]);
-        if nv <= 0 {
-            return Ok(PgListRef::NIL);
-        }
-        let mut parts = ptr::null_mut();
-        for &v in &valid[..nv as usize] {
-            let d = lit_datum(typ, None, v, 0.0)?;
-            let pred = unnest_cmp_pred_inner(0, typ, SCMP_EQ, d)?.as_ptr();
-            parts = lappend(parts, list_make1(list_make1(pred)?)?)?;
-        }
-        Ok(PgListRef::from_raw(parts.cast()))
+fn int_parts<'un>(c: &PathCtx<'_>, ints: NodeList<'un>) -> PlanResult<NodeList<'un>> {
+    let mut astext = false;
+    let typ = unnest_member_type_inner(c.p, c.rte, None, &mut astext)?;
+    let n = ints.len() as i32;
+    if ints.len() > SIFT_AGG_XPARTS {
+        return Ok(PgListRef::NIL);
     }
+    let mut raw = [0i64; SIFT_AGG_XPARTS];
+    let mut valid = [0i64; SIFT_AGG_XPARTS];
+    for (i, item) in list_nodes(ints.node_opt()).enumerate() {
+        raw[i] = node_inspect(item)?.u64s[0] as i64;
+    }
+    let nv = sift_rs_un_path_validate_ints(&raw[..n as usize], typ, &mut valid[..SIFT_AGG_XPARTS]);
+    if nv <= 0 {
+        return Ok(PgListRef::NIL);
+    }
+    let mut parts = None;
+    for &v in &valid[..nv as usize] {
+        let d = lit_datum(typ, None, v, 0.0)?;
+        let pred = unnest_cmp_pred_inner(0, typ, SCMP_EQ, d)?;
+        parts = node_append(parts, node_list1(node_list1(pred)?)?)?;
+    }
+    Ok(node_list_ref(parts))
 }
 pub fn unnest_path_quals_inner<'un>(
     p: &CAggPlan,
@@ -497,39 +478,33 @@ pub fn unnest_path_quals_inner<'un>(
 ) -> PlanResult<bool> {
     let mut c = PathCtx { p, rte, vars: None, strict: false, keyed: false, ok: true };
     let fid = call_func(e)?;
-    let clauses = unsafe {
-        if array_test_call_inner(e)? {
-            array_test_parts_inner(e)?.as_ptr().cast::<PgList>()
-        } else if exists_call(fid) {
-            string_parts(&c, PgListRef::from_raw(exists_keys(e)?.as_ptr().cast()), fid == F_JSONB_EXISTS_ANY)?
-                .as_ptr()
-                .cast()
+    let clauses = if array_test_call_inner(e)? {
+        array_test_parts_inner(e)?
+    } else if exists_call(fid) {
+        string_parts(&c, exists_keys(e)?, fid == F_JSONB_EXISTS_ANY)?.node_opt()
+    } else {
+        let strings = pattern_scalars(e, JBV_STRING)?;
+        if !strings.is_empty() {
+            string_parts(&c, strings, false)?.node_opt()
         } else {
-            let strings: *mut PgList = pattern_scalars(e, JBV_STRING)?.as_ptr().cast();
-            if !strings.is_null() {
-                string_parts(&c, PgListRef::from_raw(strings.cast()), false)?.as_ptr().cast()
+            let ints = pattern_scalars(e, JBV_NUMERIC)?;
+            if !ints.is_empty() {
+                int_parts(&c, ints)?.node_opt()
+            } else if contains_call(fid) {
+                contains_parts(&mut c, e)?.node_opt()
             } else {
-                let ints: *mut PgList = pattern_scalars(e, JBV_NUMERIC)?.as_ptr().cast();
-                if !ints.is_null() {
-                    int_parts(&c, PgListRef::from_raw(ints.cast()))?.as_ptr().cast()
-                } else if contains_call(fid) {
-                    contains_parts(&mut c, e)?.as_ptr().cast()
-                } else {
-                    list_make1(path_clauses(&mut c, e)?.as_ptr().cast())?.cast()
-                }
+                node_list1(path_clauses(&mut c, e)?.node_opt())?
             }
         }
     };
-    if !c.ok || clauses.is_null() || list_member(unsafe { PgRef::from_raw(clauses.cast_const().cast()) }, None)? {
+    if !c.ok || clauses.is_none() || list_member(clauses, None)? {
         return Ok(false);
     }
-    for i_item in crate::plan::host::client::list_ptrs(clauses.cast()) {
-        *parts = unsafe {
-            PgListRef::from_raw(
-                lappend(parts.as_ptr().cast(), part_quals(PgListRef::from_raw(i_item.cast()))?.as_ptr().cast())?.cast(),
-            )
-        };
+    let mut parts_node = (*parts).node_opt();
+    for i_item in list_nodes(clauses) {
+        parts_node = node_append(parts_node, part_quals(node_list_ref(i_item))?.node_opt())?;
     }
+    *parts = node_list_ref(parts_node);
     Ok(true)
 }
 fn collect_path_bound<'un>(expr: NodeOpt<'un>, stream: c_int, bounds: &mut NodeOpt<'un>) -> PlanResult<()> {

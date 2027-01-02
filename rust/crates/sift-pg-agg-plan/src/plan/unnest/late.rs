@@ -14,8 +14,8 @@ use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_COALESCE, TAG_JSONEXPR, TAG_MINMAX, TAG_PARAM, TAG_PHV, TAG_ROWCOMPARE,
     TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, lappend, list_concat, list_concat_copy, list_copy, list_first, list_len,
-    list_make1, list_make2, list_nodes, list_nth, list_ptrs, make_bool_const, mcxt_alloc, node_children, node_inspect,
-    pg_copy, pull_var_clause,
+    list_make1, list_make2, list_nodes, list_nth, list_ptrs, make_bool_const, mcxt_alloc, node_append, node_children,
+    node_inspect, node_list1, node_list2, pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -43,16 +43,17 @@ fn to_exec<'un>(n: NodeOpt<'un>, t: &mut ToExec) -> PlanResult<NodeOpt<'un>> {
     }
     let ni = node_inspect(n)?;
     if ni.tag == TAG_VAR {
-        let v = pg_copy(n)?.as_ptr();
+        let v = pg_copy(n)?;
+        let v_ptr = v.as_ptr();
         let varno = ni.i32s[0] as u32;
         let lv = ni.i32s[2];
         t.foreign |= lv != 0 || (varno != t.fact && varno != t.elem);
         t.elem_read |= varno == t.elem;
         if varno == t.elem {
-            set_var_no(required_node(&v)?, INNER_VAR);
+            set_var_no(required_node(&v_ptr)?, INNER_VAR);
         }
-        clear_var_nulling(required_node(&v)?);
-        return Ok(unsafe { PgRef::from_raw(v) });
+        clear_var_nulling(required_node(&v_ptr)?);
+        return Ok(v);
     }
     t.foreign |= matches!(ni.tag, TAG_PARAM | TAG_SUBPLAN | TAG_SUBLINK | TAG_PHV | TAG_AGGREF);
     crate::plan::unnest::host::mutate_with(n, t, to_exec)
@@ -82,19 +83,16 @@ fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> PlanResult<bool> {
 pub fn late_joined_inner(x: &CSiftAggExt) -> PlanResult<bool> {
     let mut conds = list_concat(list_copy(unsafe { PgRef::from_raw(x.kexpr.cast_const().cast()) })?, unsafe {
         PgRef::from_raw(x.resid.cast_const().cast())
-    })?
-    .as_ptr();
+    })?;
     for d in 0..x.ndims as usize {
-        conds =
-            list_concat(unsafe { PgRef::from_raw(conds) }, unsafe { PgRef::from_raw(x.on[d].cast_const().cast()) })?
-                .as_ptr();
+        conds = list_concat(conds, unsafe { PgRef::from_raw(x.on[d].cast_const().cast()) })?;
         for k in 0..x.dim[d].nkeys {
             if sift_agg_late_key(x, &x.dim[d], k) {
                 return Ok(true);
             }
         }
     }
-    let vars = pull_var_clause(unsafe { PgRef::from_raw(conds) }, PVC_RECURSE_PLACEHOLDERS)?;
+    let vars = pull_var_clause(conds, PVC_RECURSE_PLACEHOLDERS)?;
     for item in list_nodes(vars) {
         let vn = node_inspect(item)?;
         let rc = &x.rcol[(vn.i32s[1] - 1) as usize];
@@ -198,35 +196,31 @@ fn item_of<'un>(
     ok: &mut bool,
 ) -> PlanResult<NodeOpt<'un>> {
     let rf = resolve_placeholders(p, filter)?;
-    let ra = resolve_placeholders(p, args)?.as_ptr();
+    let ra = resolve_placeholders(p, args)?;
     let mut tf = ToExec { fact: fact_id, elem: elem_id, foreign: false, elem_read: false };
     let mut ta = ToExec { fact: fact_id, elem: elem_id, foreign: false, elem_read: false };
-    let f = to_exec(rf, &mut tf)?.as_ptr();
-    let a = to_exec(unsafe { PgRef::from_raw(ra) }, &mut ta)?.as_ptr();
-    let (filter_late, args_late) = (reads_late(rf, p)?, reads_late(unsafe { PgRef::from_raw(ra) }, p)?);
+    let f = to_exec(rf, &mut tf)?;
+    let a = to_exec(ra, &mut ta)?;
+    let (filter_late, args_late) = (reads_late(rf, p)?, reads_late(ra, p)?);
     if !tf.elem_read && !ta.elem_read {
         return Ok(None);
     }
     if !tf.foreign && !ta.foreign {
-        let fnode = if !f.is_null() { f } else { make_bool_const(true, false)?.as_ptr() };
-        return list_make2(fnode, a).map(|p| unsafe { PgRef::from_raw(p) });
+        let fnode = if f.is_some() { f } else { make_bool_const(true, false)? };
+        return node_list2(fnode, a);
     }
     if !filter_late && !args_late {
         return Ok(None);
     }
-    let gates = if ta.foreign && args_late { gates_late(&mut PlanGates(p), ra as u64)? } else { false };
+    let gates = if ta.foreign && args_late { gates_late(&mut PlanGates(p), ra.as_ptr() as u64)? } else { false };
     if tf.foreign || gates {
         *ok = false;
         return Ok(None);
     }
-    if f.is_null() {
-        return list_make1(make_bool_const(true, false)?.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) });
+    if f.is_none() {
+        return node_list1(make_bool_const(true, false)?);
     }
-    if args_late {
-        list_make1(f).map(|p| unsafe { PgRef::from_raw(p) })
-    } else {
-        list_make2(f, ptr::null_mut()).map(|p| unsafe { PgRef::from_raw(p) })
-    }
+    if args_late { node_list1(f) } else { node_list2(f, None) }
 }
 
 fn has_late_column(e: &CSiftAggXElem) -> bool {
@@ -283,19 +277,19 @@ pub fn late_probe_plan_inner<'un>(p: &mut CAggPlan, ok: &mut bool) -> PlanResult
     }
 }
 
-pub fn late_where_plan_inner<'un>(p: &CAggPlan) -> PlanResult<NodeOpt<'un>> {
+pub fn late_where_plan_inner<'un>(p: &'un CAggPlan) -> PlanResult<NodeOpt<'un>> {
     let inputs = p.inputs();
     let fact = inputs.base.ok_or_else(|| SiftError::invariant("missing fact relation"))?.relid();
     let elem = inputs.element.ok_or_else(|| SiftError::invariant("missing element relation"))?;
     let mut t = ToExec { fact, elem: elem.relid(), foreign: false, elem_read: false };
-    let mut wh = ptr::null_mut();
+    let mut wh = None;
     for (_, clause) in quals_in_order_inner(inputs.planner, elem.baserestrictinfo())? {
-        wh = lappend(wh, to_exec(unsafe { PgRef::from_raw(clause.as_ptr().cast()) }, &mut t)?.as_ptr())?;
+        wh = node_append(wh, to_exec(crate::pg::opt_abi(Some(clause)), &mut t)?)?;
     }
     if t.foreign {
         return Err(SiftError::invariant("the quals of the element the scan decides read the element alone"));
     }
-    Ok(unsafe { PgRef::from_raw(wh) })
+    Ok(wh)
 }
 
 #[derive(Debug)]

@@ -43,18 +43,18 @@ fn vqual_atom_ok(atom: NodeOpt<'_>, attno: &mut i32, vartype: &mut u32) -> PlanR
     if an.tag != TAG_OPEXPR || list_len(an.child(0))? != 2 {
         return Ok(false);
     }
-    let lhs = list_first(an.child(0))?.as_ptr();
-    let rhs = list_nth(an.child(0), 1)?.as_ptr();
+    let lhs = list_first(an.child(0))?;
+    let rhs = list_nth(an.child(0), 1)?;
     let mut opno = an.u32s[0];
-    let mut vn_ptr = strip_relabel(unsafe { PgRef::from_raw(lhs.cast()) })?.as_ptr();
-    let mut kn_ptr = rhs;
-    if node_inspect(unsafe { PgRef::from_raw(vn_ptr.cast()) })?.tag != TAG_VAR {
-        vn_ptr = strip_relabel(unsafe { PgRef::from_raw(rhs.cast()) })?.as_ptr();
-        kn_ptr = lhs;
+    let mut vn_node = strip_relabel(lhs)?;
+    let mut kn_node = rhs;
+    if node_inspect(vn_node)?.tag != TAG_VAR {
+        vn_node = strip_relabel(rhs)?;
+        kn_node = lhs;
         opno = get_commutator(opno)?;
     }
-    let v = node_inspect(unsafe { PgRef::from_raw(vn_ptr.cast()) })?;
-    let c = node_inspect(unsafe { PgRef::from_raw(kn_ptr) })?;
+    let v = node_inspect(vn_node)?;
+    let c = node_inspect(kn_node)?;
     if v.tag != TAG_VAR
         || opno == 0
         || c.tag != TAG_CONST

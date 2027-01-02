@@ -68,10 +68,33 @@ pub(crate) use crate::plan::host::client::list_ptrs;
 pub(crate) fn list_nodes<'pg>(l: NodeOpt<'pg>) -> impl Iterator<Item = NodeOpt<'pg>> {
     list_ptrs(l.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
 }
+macro_rules! map_node {
+    ($expr:expr) => {
+        ($expr).map(|p| unsafe { PgRef::from_raw(p) })
+    };
+}
 pub(crate) fn list_ref_nodes<'pg>(
     l: sift_pg_base::pg::borrow::PgListRef<'pg, sift_pg_sys::pg::Node>,
 ) -> impl Iterator<Item = NodeOpt<'pg>> {
     list_ptrs(l.as_ptr().cast()).map(|p| unsafe { PgRef::from_raw(p) })
+}
+pub(crate) fn node_append<'un>(list: NodeOpt<'un>, item: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    map_node!(pg::append(list.as_ptr(), item.as_ptr()))
+}
+pub(crate) fn node_list1<'un>(a: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    map_node!(pg::list1(a.as_ptr()))
+}
+pub(crate) fn node_list2<'un>(a: NodeOpt<'un>, b: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    map_node!(pg::list2(a.as_ptr(), b.as_ptr()))
+}
+pub(crate) fn node_list_ref<'un>(l: NodeOpt<'un>) -> crate::plan::unnest::NodeList<'un> {
+    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(l.as_ptr().cast()) }
+}
+pub(crate) fn pg_list_ref<'un>(l: NodeOpt<'un>) -> sift_pg_base::pg::borrow::PgListRef<'un, sift_pg_sys::Node> {
+    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(l.as_ptr().cast()) }
+}
+pub(crate) fn ands_explicit<'un>(list: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    map_node!(pg::ast_ands_explicit(list.as_ptr()))
 }
 pub(crate) use pg::append as lappend;
 pub(crate) use pg::{list1 as list_make1, list2 as list_make2, list3 as list_make3};
@@ -141,25 +164,41 @@ pub fn cb_finish<T>(
         }
     }
 }
-pub(crate) use crate::plan::host::pg::json_iter as jb_iter_init;
+pub(crate) fn jb_iter_init<'un>(root: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    map_node!(pg::json_iter(root.as_ptr()))
+}
 pub(crate) use crate::plan::host::pg::mutate_expr as mutator_recurse;
-pub(crate) struct JsonStep {
-    pub iterator: *mut PgNode,
-    pub data: *mut PgNode,
+pub(crate) struct JsonStep<'un> {
+    pub iterator: NodeOpt<'un>,
+    pub data: NodeOpt<'un>,
     pub token: i32,
     pub kind: i32,
     pub len: i32,
     pub flags: u32,
 }
-pub(crate) fn jb_iter_next(it: NodeOpt<'_>, out_jbv: NodeOpt<'_>, skip_nested: bool) -> PlanResult<JsonStep> {
+pub(crate) fn jb_iter_next<'un>(
+    it: NodeOpt<'un>,
+    out_jbv: NodeOpt<'_>,
+    skip_nested: bool,
+) -> PlanResult<JsonStep<'un>> {
     let v = pg::json_next(it.as_ptr(), out_jbv.as_ptr(), skip_nested.into())?;
     let (token, kind, len, flags) = (v.token as i32, v.kind as i32, v.len as i32, v.flags as u32);
-    Ok(JsonStep { iterator: v.iterator, data: v.data, token, kind, len, flags })
+    Ok(JsonStep {
+        iterator: unsafe { PgRef::from_raw(v.iterator) },
+        data: unsafe { PgRef::from_raw(v.data) },
+        token,
+        kind,
+        len,
+        flags,
+    })
 }
-macro_rules! map_node {
-    ($expr:expr) => {
-        ($expr).map(|p| unsafe { PgRef::from_raw(p) })
-    };
+pub(crate) fn jb_iter_next_buf<'un>(
+    it: NodeOpt<'un>,
+    out_jbv: Option<&mut [u8]>,
+    skip_nested: bool,
+) -> PlanResult<JsonStep<'un>> {
+    let out_ptr = out_jbv.map_or(ptr::null_mut(), |b| b.as_mut_ptr().cast());
+    jb_iter_next(it, unsafe { PgRef::from_raw(out_ptr) }, skip_nested)
 }
 pub fn mcxt_alloc<'un>(cx: Option<sift_pg_base::pg::McxtRef<'un>>, sz: usize, zero: bool) -> PlanResult<NodeOpt<'un>> {
     let alloc = if zero { pg::context_zero } else { pg::context_alloc };
@@ -205,6 +244,9 @@ pub fn jb_lit(jbv: NodeOpt<'_>) -> PlanResult<Option<CLit>> {
     let mut lit = CLit { kind: 0, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false };
 
     Ok((pg::json_literal(jbv.as_ptr(), (&raw mut lit).cast())? != 0).then_some(lit))
+}
+pub(crate) fn jb_lit_buf(jbv: &[u8]) -> PlanResult<Option<CLit>> {
+    jb_lit(unsafe { PgRef::from_raw(jbv.as_ptr().cast_mut().cast()) })
 }
 pub fn node_inspect(n: NodeOpt<'_>) -> PlanResult<SiftUnPgNode> {
     node_inspect_hint(unsafe { PgRef::from_raw((n.as_ptr().cast_const()).cast()) }, 0)

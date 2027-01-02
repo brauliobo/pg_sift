@@ -7,11 +7,12 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SPO_EQ;
+use crate::plan::fields::Child;
 use crate::plan::unnest::cursor::{CSiftUnnestIn, sift_unnest_any, sift_unnest_elem_mask};
 use crate::plan::unnest::elements_quals::unnest_elem_clause_exec_inner;
 use crate::plan::unnest::host::{
     TAG_CONST, TAG_LIST, TAG_OPEXPR, TAG_VAR, lappend, list_first, list_len, list_make1, list_nth, list_ptrs,
-    make_bool_expr, node_inspect,
+    list_ref_nodes, make_bool_expr, node_inspect,
 };
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pgexpr_open, throw_errdata};
 use crate::plan::unnest::test_dim_exec::{DimTestRes, dim_test_bind_inner, dim_test_eval_inner, dim_test_open_inner};
@@ -154,11 +155,8 @@ pub struct SiftAggRowTests {
 }
 
 pub fn unnest_or_arms_inner<'un>(arms: NodeList<'un>) -> PlanResult<NodeOpt<'un>> {
-    if list_len(unsafe { PgRef::from_raw(arms.as_ptr().cast()) })? == 1 {
-        list_first(unsafe { PgRef::from_raw(arms.as_ptr().cast()) })
-    } else {
-        make_bool_expr(OR_EXPR, unsafe { PgRef::from_raw(arms.as_ptr().cast()) }, -1)
-    }
+    let arms = arms.node_opt();
+    if list_len(arms)? == 1 { list_first(arms) } else { make_bool_expr(OR_EXPR, arms, -1) }
 }
 
 fn elem_eval_open_exec(
@@ -167,11 +165,10 @@ fn elem_eval_open_exec(
     params: Option<PgRef<'_, sift_pg_sys::pg::ParamListInfoData>>,
     estate: Option<PgRef<'_, sift_pg_sys::pg::EState>>,
 ) -> PlanResult<SiftAggElemEval> {
-    let quals_iter = list_ptrs(quals.as_ptr().cast());
-    let mut steps = Vec::with_capacity(quals_iter.len());
+    let mut steps = Vec::with_capacity(quals.len());
     let mut has_pg = false;
-    for q in quals_iter {
-        let qn = node_inspect(unsafe { PgRef::from_raw(q) })?;
+    for q in list_ref_nodes(quals) {
+        let qn = node_inspect(q)?;
         let mut st = ElemStep {
             clause: CSiftClause::new_zeroed(),
             ecol: [0; SIFT_AGG_MAX_FCOLS],
@@ -180,7 +177,7 @@ fn elem_eval_open_exec(
             pcol: [0; SIFT_AGG_MAX_COLS],
         };
         if qn.tag == TAG_LIST {
-            let ints = list_nth(unsafe { PgRef::from_raw(q.cast()) }, 1)?.as_ptr();
+            let ints = list_nth(q, 1)?.as_ptr();
             let raw = ints as *mut PgNode;
             let mut ints_iter = planner_ints(&raw).iter();
             let nin = (ints_iter.len() / 2) as c_int;
@@ -189,13 +186,9 @@ fn elem_eval_open_exec(
                 st.pcol[i] = ints_iter.next().unwrap_or(0);
                 pin[i] = CSiftAggPgIn { typid: ints_iter.next().unwrap_or(0) as u32, scale: 0 };
             }
-            st.pg = pgexpr_open(cx, list_first(unsafe { PgRef::from_raw(q.cast()) })?, &pin[..nin as usize])?
-                .as_ptr()
-                .cast();
+            st.pg = pgexpr_open(cx, list_first(q)?, &pin[..nin as usize])?.as_ptr().cast();
         } else {
-            let Some((clause, cols, nvec)) =
-                unnest_elem_clause_exec_inner(Some(cx), unsafe { PgRef::from_raw(q) }, params, estate, false)?
-            else {
+            let Some((clause, cols, nvec)) = unnest_elem_clause_exec_inner(Some(cx), q, params, estate, false)? else {
                 return Err(SiftError::invariant(
                     "the clause of the element of the aggregate scan of an unnest compiled when it was planned",
                 ));

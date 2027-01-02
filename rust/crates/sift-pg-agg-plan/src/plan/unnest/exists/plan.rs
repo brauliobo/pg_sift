@@ -8,6 +8,7 @@ use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{BOOLEAN_EQUAL_OPERATOR, INDEX_VAR, SAGG_E_RECORDSET, SIFT_AGG_XFLAG_VATT};
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SAGG_E_UNNEST;
+use crate::plan::fields::Child;
 use crate::plan::unnest::elements::{array_test_array_inner, array_test_call_inner, array_test_ops_inner};
 use crate::plan::unnest::exists::inits::exists_inits_cost_inner;
 use crate::plan::unnest::exists::{
@@ -466,14 +467,10 @@ pub(crate) fn unnest_test_qual_impl<'a>(
 }
 
 pub(crate) fn unnest_test_vatt_impl(p: &CAggPlan, e: Option<PgRef<'_, sift_pg_sys::pg::Expr>>) -> PlanResult<c_int> {
-    let e = e.map_or(ptr::null_mut(), PgRef::as_ptr);
     let mut negated = false;
-    let node =
-        test_node(unsafe { PgRef::from_raw(p.root) }, unsafe { PgRef::from_raw(e.cast()) }, p.is_table, &mut negated)?
-            .as_ptr();
-    // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
-    let k = if !node.is_null() && !negated && node == e.cast() {
-        test_flag(p.tests_slice()?, unsafe { PgRef::from_raw(node.cast()) })?
+    let node = test_node(unsafe { PgRef::from_raw(p.root) }, opt_abi(e), p.is_table, &mut negated)?;
+    let k = if node.is_some() && !negated && node.as_ptr() == e.as_ptr().cast() {
+        test_flag(p.tests_slice()?, node)?
     } else {
         -1
     };
@@ -637,8 +634,8 @@ pub(crate) fn unnest_exists_paths_impl(
     group_exprs: NodeList<'_>,
 ) -> PlanResult<()> {
     let subplans = root_info(root)?.arg2;
-    let rel_i = crate::plan::unnest::host::rel_paths(unsafe { PgRef::from_raw(rel.as_ptr().cast()) })?;
-    let out_exprs = crate::plan::unnest::host::rel_paths(unsafe { PgRef::from_raw(out.as_ptr().cast()) })?.arg5;
+    let rel_i = crate::plan::unnest::host::rel_paths(opt_abi(rel))?;
+    let out_exprs = crate::plan::unnest::host::rel_paths(opt_abi(out))?.arg5;
     let having = extra_having(extra)?;
     if subplans.is_null()
         && !unnest_cand_hint_walk(unsafe { PgRef::from_raw(rel_i.arg3.cast()) })?
@@ -647,12 +644,12 @@ pub(crate) fn unnest_exists_paths_impl(
     {
         return Ok(());
     }
-    if !fact_ok(root, unsafe { PgRef::from_raw(rel.as_ptr().cast()) })? {
+    if !fact_ok(root, opt_abi(rel))? {
         return Ok(());
     }
     for_each_source_plan(
         root,
-        unsafe { PgRef::from_raw(rel.as_ptr().cast()) },
+        opt_abi(rel),
         None,
         opt_abi(out),
         |s_i| {
@@ -660,15 +657,11 @@ pub(crate) fn unnest_exists_paths_impl(
             Ok(!collect_cands(root, rel, out, extra, true, is_table, PgListRef::NIL, None, PgListRef::NIL)?.is_empty())
         },
         |p, _s_i, _source| {
-            // SAFETY: `p` is a live `CAggPlan` created by `for_each_source_plan`.
-            unsafe {
-                p.check_path_avg = p.has_float8_paths_bounded();
-                if unnest_exists_seed_inner(p, extra)?
-                    && unnest_exists_compile_inner(p, extra, PgRef::from_raw(group_exprs.as_ptr().cast()))?
-                {
-                    let cost = unnest_exists_cost_inner(p)?;
-                    plan_add_path(p, PgRef::from_raw(group_exprs.as_ptr().cast()), having, 0.0, cost, rel_i.f64s[0])?;
-                }
+            p.check_path_avg = p.has_float8_paths_bounded();
+            let gexprs = group_exprs.node_opt();
+            if unnest_exists_seed_inner(p, extra)? && unnest_exists_compile_inner(p, extra, gexprs)? {
+                let cost = unnest_exists_cost_inner(p)?;
+                plan_add_path(p, gexprs, having, 0.0, cost, rel_i.f64s[0])?;
             }
             Ok(true)
         },

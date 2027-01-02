@@ -5,6 +5,7 @@ use crate::plan::abi::unnest::{
     JOIN_INNER, LIMIT_OPTION_COUNT, OUTER_VAR, PARAM_EXEC, PARAM_EXTERN, SIFT_AGG_ELEM_VATT, SIFT_STAR_MAX_PAY,
 };
 use crate::plan::common::pg_call;
+use crate::plan::fields::Child;
 use crate::plan::fuse::exec_safety::lookup_skip_unsafe;
 use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::pb::card::const_array_len_rs;
@@ -12,7 +13,7 @@ use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
     SiftUnPgNode, TAG_ALTSUBPLAN, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP,
     TAG_SUBPLAN, TAG_VAR, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member, list_nodes,
-    list_nth, list_ptrs, node_children, node_inspect, pg_copy, strip_relabel, text_bytes_equal,
+    list_nth, node_children, node_inspect, node_list_ref, pg_copy, strip_relabel, text_bytes_equal,
 };
 use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::c_int;
@@ -22,11 +23,11 @@ use sift_abi::handles::SiftAggScanSrc;
 use sift_abi::pg::{BPCHAROID, BTEQUAL_STRATEGY_NUMBER, INT8OID, TEXTOID, VARCHAROID};
 use sift_agg_exec::unnest::dead::{BindDeadLookupAttnumsArgs, bind_dead_lookup_attnums, jexpr_injective_col_ok};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_KEYS};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg::PlanState;
 
 fn target_var(tlist: NodeList<'_>, slot: i32) -> PlanResult<Option<SiftUnPgNode>> {
-    let te = get_tle_by_resno(unsafe { PgRef::from_raw(tlist.as_ptr().cast()) }, slot)?;
+    let te = get_tle_by_resno(tlist.node_opt(), slot)?;
     if te.is_none() {
         return Ok(None);
     }
@@ -39,7 +40,7 @@ fn target_var(tlist: NodeList<'_>, slot: i32) -> PlanResult<Option<SiftUnPgNode>
 fn lookup_var(path: &[SiftUnPgNode], mut slot: i32) -> PlanResult<Option<SiftUnPgNode>> {
     let Some((target, ancestors)) = path.split_last() else { return Ok(None) };
     for plan in ancestors {
-        let Some(v) = target_var(unsafe { PgListRef::from_raw(plan.ptrs[0].cast()) }, slot)? else { return Ok(None) };
+        let Some(v) = target_var(node_list_ref(plan.child(0)), slot)? else { return Ok(None) };
         let expected = match plan.i32s[0] {
             8 => plan.i32s[1],
             10 => INDEX_VAR,
@@ -50,12 +51,12 @@ fn lookup_var(path: &[SiftUnPgNode], mut slot: i32) -> PlanResult<Option<SiftUnP
         }
         slot = v.i32s[1];
     }
-    let var = target_var(unsafe { PgListRef::from_raw(target.ptrs[0].cast()) }, slot)?;
+    let var = target_var(node_list_ref(target.child(0)), slot)?;
     if target.i32s[0] == 3
         && let Some(v) = &var
         && v.i32s[0] == INDEX_VAR
     {
-        return target_var(unsafe { PgListRef::from_raw(target.ptrs[3].cast()) }, v.i32s[1]);
+        return target_var(node_list_ref(target.child(3)), v.i32s[1]);
     }
     Ok(var)
 }
@@ -68,7 +69,7 @@ fn resolve_ios_vars_node<'un>(node: NodeOpt<'un>, ctx: NodeOpt<'un>) -> PlanResu
         if ni.i32s[0] == INDEX_VAR && ni.i32s[2] == 0 {
             let te = get_tle_by_resno(ctx, ni.i32s[1])?;
             if te.is_some() {
-                return pg_copy(unsafe { PgRef::from_raw(node_inspect(te)?.ptrs[0].cast()) });
+                return pg_copy(node_inspect(te)?.child(0));
             }
         }
         return pg_copy(node);
@@ -136,15 +137,11 @@ fn collect_key_qual(
         return Ok(false);
     }
     let Some(join) = path.last() else { return Ok(false) };
-    let nest_params = join.ptrs[2];
-    let root_tlist = path[0].ptrs[0];
+    let nest_params = join.child(2);
     let (left, right) = crate::plan::unnest::host::list_pair(op.child(0))?;
     for (a, b) in [(left, right), (right, left)] {
-        let v = node_inspect(strip_relabel(unsafe { PgRef::from_raw(a.as_ptr().cast()) })?)?;
-        let Some(nlp) = key_param(unsafe { PgRef::from_raw(nest_params.cast_const().cast()) }, unsafe {
-            PgRef::from_raw(b.as_ptr().cast())
-        })?
-        else {
+        let v = node_inspect(strip_relabel(a)?)?;
+        let Some(nlp) = key_param(nest_params, b)? else {
             continue;
         };
         let pval = node_inspect(nlp.child(0))?;
@@ -158,8 +155,8 @@ fn collect_key_qual(
         {
             continue;
         }
-        for item in list_ptrs(root_tlist.cast()) {
-            let te = node_inspect(unsafe { PgRef::from_raw(item) })?;
+        for item in path[0].child_list(0) {
+            let te = node_inspect(item)?;
             let Some(key) = lookup_var(path, te.i32s[0])? else {
                 continue;
             };
@@ -199,9 +196,9 @@ fn inspect_dead_dim_plan(
     let mut path = Vec::new();
     let mut join = None;
     let mut distinct = None;
-    let mut inner = dim_ps.as_ptr();
+    let mut inner = opt_abi(Some(dim_ps));
     let (ips, pl) = loop {
-        let ips = node_inspect_hint(unsafe { PgRef::from_raw(inner.cast()) }, 2)?;
+        let ips = node_inspect_hint(inner, 2)?;
         let pl = node_inspect_hint(ips.child(0), 1)?;
         path.push(pl);
         if matches!(pl.i32s[0], 1..=4) {
@@ -215,8 +212,8 @@ fn inspect_dead_dim_plan(
                 return Ok(false);
             }
             join = Some(path.len());
-            inner = ips.ptrs[2].cast();
-            if inner.is_null() {
+            inner = ips.child(2);
+            if inner.is_none() {
                 return Ok(false);
             }
             continue;
@@ -247,8 +244,8 @@ fn inspect_dead_dim_plan(
         } else if pl.i32s[0] != 8 && !(pl.i32s[0] == 9 && !out.has_limit_one) {
             return Ok(false);
         }
-        inner = ips.ptrs[if matches!(ips.i32s[0], 1 | 2) { 3 } else { 1 }].cast();
-        if inner.is_null() {
+        inner = ips.child(if matches!(ips.i32s[0], 1 | 2) { 3 } else { 1 });
+        if inner.is_none() {
             return Ok(false);
         }
     };
@@ -259,11 +256,11 @@ fn inspect_dead_dim_plan(
     let (index_quals, index_pred) = match pl.i32s[0] {
         2 | 3 => (pl.ptrs[2], crate::plan::host::pg::index_predicate(ips.ptrs[5].cast())?),
         4 => {
-            let outer_ps = ips.ptrs[1];
-            if outer_ps.is_null() {
+            let outer_ps = ips.child(1);
+            if outer_ps.is_none() {
                 return Ok(false);
             }
-            let ops = node_inspect_hint(unsafe { PgRef::from_raw(outer_ps.cast_const().cast()) }, 2)?;
+            let ops = node_inspect_hint(outer_ps, 2)?;
             if ops.i32s[0] != 5 {
                 return Ok(false);
             }

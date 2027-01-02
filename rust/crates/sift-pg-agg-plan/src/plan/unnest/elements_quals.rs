@@ -44,14 +44,14 @@ fn each_jnull_qual(
     if (fn_id != F_JSONB_EQ && fn_id != F_JSONB_NE) || list_len(op_node.child(0))? != 2 {
         return Ok(None);
     }
-    let l = list_first(op_node.child(0))?.as_ptr();
-    let r = list_nth(op_node.child(0), 1)?.as_ptr();
-    let ln = node_inspect(unsafe { PgRef::from_raw(l) })?;
-    let (cn, other) = if ln.tag == TAG_CONST { (ln, r) } else { (node_inspect(unsafe { PgRef::from_raw(r) })?, l) };
+    let l = list_first(op_node.child(0))?;
+    let r = list_nth(op_node.child(0), 1)?;
+    let ln = node_inspect(l)?;
+    let (cn, other) = if ln.tag == TAG_CONST { (ln, r) } else { (node_inspect(r)?, l) };
     if cn.tag != TAG_CONST || cn.i32s[2] != 0 || json_type_inner(cn.u64s[0])? != JBV_NULL {
         return Ok(None);
     }
-    let k = each_kind_slot_inner(p, unsafe { PgRef::from_raw(other) })?;
+    let k = each_kind_slot_inner(p, other)?;
     if k < 0 {
         return Ok(None);
     }
@@ -61,47 +61,42 @@ fn each_numeric_qual(
     p: &mut CAggPlan,
     op_node: &crate::plan::unnest::host::SiftUnPgNode,
 ) -> PlanResult<Option<(c_int, u32, i32, u64)>> {
-    unsafe {
-        let Some(elem_relid) = p.inputs().element.map(|r| r.relid() as i32) else { return Ok(None) };
-        if p.is_table || p.seed().is_none() || list_len(op_node.child(0))? != 2 {
-            return Ok(None);
-        }
-        let stream = p.elem_stream;
-        let el = ext_stream_mut(p.seed_mut()?, stream);
-        if el.r#fn != SAGG_E_EACH
-            || el.col_type[1] != FLOAT8OID
-            || (el.vread != SAGG_V_NONE && el.vread != SAGG_V_NUMERIC)
-        {
-            return Ok(None);
-        }
-        let l = list_first(op_node.child(0))?.as_ptr();
-        let r = list_nth(op_node.child(0), 1)?.as_ptr();
-        let ln = node_inspect(PgRef::from_raw(l))?;
-        let rn = node_inspect(PgRef::from_raw(r))?;
-        let swapped = ln.tag == TAG_CONST && rn.tag != TAG_CONST;
-        let (lhs, cn) = if swapped { (r, ln) } else { (l, rn) };
-        let mut cmp = 0u32;
-        if cn.tag != TAG_CONST
-            || cn.i32s[2] != 0
-            || cn.u32s[0] != NUMERICOID
-            || !sift_rs_un_numeric_cmp_op(get_opcode(op_node.u32s[0])?, swapped, &mut cmp)
-        {
-            return Ok(None);
-        }
-        let fe = node_inspect(PgRef::from_raw(lhs))?;
-        if fe.tag != TAG_FUNCEXPR || fe.u32s[0] != F_NUMERIC_JSONB || list_len(fe.child(0))? != 1 {
-            return Ok(None);
-        }
-        let vn = node_inspect(list_first(fe.child(0))?)?;
-        if vn.tag != TAG_VAR || vn.i32s[0] != elem_relid || vn.i32s[2] != 0 || vn.i32s[1] != 2 || vn.u32s[0] != JSONBOID
-        {
-            return Ok(None);
-        }
-        let exact = sift_col_numeric_key_exact(0, cn.u64s[0] as usize);
-        let Some(ival) = exact.filter(|&key| key > -(1i64 << 52) && key < (1i64 << 52)) else { return Ok(None) };
-        el.vread = SAGG_V_NUMERIC;
-        Ok(Some((1, FLOAT8OID, cmp as i32, (ival as f64).to_bits())))
+    let Some(elem_relid) = p.inputs().element.map(|r| r.relid() as i32) else { return Ok(None) };
+    if p.is_table || p.seed().is_none() || list_len(op_node.child(0))? != 2 {
+        return Ok(None);
     }
+    let stream = p.elem_stream;
+    let el = ext_stream_mut(p.seed_mut()?, stream);
+    if el.r#fn != SAGG_E_EACH || el.col_type[1] != FLOAT8OID || (el.vread != SAGG_V_NONE && el.vread != SAGG_V_NUMERIC)
+    {
+        return Ok(None);
+    }
+    let l = list_first(op_node.child(0))?;
+    let r = list_nth(op_node.child(0), 1)?;
+    let ln = node_inspect(l)?;
+    let rn = node_inspect(r)?;
+    let swapped = ln.tag == TAG_CONST && rn.tag != TAG_CONST;
+    let (lhs, cn) = if swapped { (r, ln) } else { (l, rn) };
+    let mut cmp = 0u32;
+    if cn.tag != TAG_CONST
+        || cn.i32s[2] != 0
+        || cn.u32s[0] != NUMERICOID
+        || !sift_rs_un_numeric_cmp_op(get_opcode(op_node.u32s[0])?, swapped, &mut cmp)
+    {
+        return Ok(None);
+    }
+    let fe = node_inspect(lhs)?;
+    if fe.tag != TAG_FUNCEXPR || fe.u32s[0] != F_NUMERIC_JSONB || list_len(fe.child(0))? != 1 {
+        return Ok(None);
+    }
+    let vn = node_inspect(list_first(fe.child(0))?)?;
+    if vn.tag != TAG_VAR || vn.i32s[0] != elem_relid || vn.i32s[2] != 0 || vn.i32s[1] != 2 || vn.u32s[0] != JSONBOID {
+        return Ok(None);
+    }
+    let exact = sift_col_numeric_key_exact(0, cn.u64s[0] as usize);
+    let Some(ival) = exact.filter(|&key| key > -(1i64 << 52) && key < (1i64 << 52)) else { return Ok(None) };
+    el.vread = SAGG_V_NUMERIC;
+    Ok(Some((1, FLOAT8OID, cmp as i32, (ival as f64).to_bits())))
 }
 pub fn elem_qual_inner<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>, allow_param: bool) -> PlanResult<NodeOpt<'un>> {
     let cn = node_inspect(clause)?;

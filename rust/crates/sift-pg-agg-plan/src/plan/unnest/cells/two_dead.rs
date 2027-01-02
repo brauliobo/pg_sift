@@ -17,8 +17,8 @@ use crate::plan::unnest::PlanResult;
 pub use crate::plan::unnest::cells::two_bind::{elem_single_eq_slot_inner, jexpr_injective_dim_pay_inner};
 use crate::plan::unnest::host::{
     TAG_BOOLEANTEST, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_SAOP, TAG_VAR,
-    contain_volatile, expr_collation, get_opcode, lappend, list_first, list_len, list_nth, list_ptrs, make_var,
-    mcxt_alloc, node_inspect, pg_copy, strip_relabel,
+    contain_volatile, expr_collation, get_opcode, lappend, list_first, list_len, list_nodes, list_nth, list_ptrs,
+    make_var, mcxt_alloc, node_inspect, pg_copy, strip_relabel,
 };
 use crate::plan::unnest::host_plan::agg_node_may_raise;
 use core::ffi::c_int;
@@ -33,16 +33,16 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 fn strip_bool_is_true<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    let mut cur = strip_relabel(n)?.as_ptr();
-    while !cur.is_null() {
-        let ni = node_inspect(unsafe { PgRef::from_raw(cur.cast()) })?;
+    let mut cur = strip_relabel(n)?;
+    while cur.is_some() {
+        let ni = node_inspect(cur)?;
         if ni.tag == TAG_BOOLEANTEST && ni.i32s[0] == IS_TRUE {
-            cur = strip_relabel(ni.child(0))?.as_ptr();
+            cur = strip_relabel(ni.child(0))?;
         } else {
             break;
         }
     }
-    Ok(unsafe { PgRef::from_raw(cur.cast()) })
+    Ok(cur)
 }
 fn expr_true_when_mapped(n: NodeOpt<'_>, x: &CSiftAggExt, mapped_rcol_io: &mut c_int) -> PlanResult<bool> {
     let s = strip_bool_is_true(n)?;
@@ -141,29 +141,29 @@ fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> PlanRe
     if xd.mode != SAGG_J_LEFT_EQUI || xd.nkeys < 1 {
         return Ok(false);
     }
-    if agg_node_may_raise(planner_node(&x.on[d].cast()))?
-        || contain_volatile(unsafe { PgRef::from_raw(x.on[d].cast_const().cast()) })?
-    {
+    let on_d = unsafe { PgRef::from_raw(x.on[d].cast_const().cast()) };
+    if agg_node_may_raise(crate::pg::tagged(on_d))? || contain_volatile(on_d)? {
         return Ok(false);
     }
-    let klen = list_len(unsafe { PgRef::from_raw(x.kexpr.cast()) })?;
+    let kexpr = unsafe { PgRef::from_raw(x.kexpr.cast()) };
+    let klen = list_len(kexpr)?;
     for k in 0..xd.nkeys as usize {
         if xd.kx[k] > 0 && xd.kx[k] <= klen {
-            let ke = list_nth(unsafe { PgRef::from_raw(x.kexpr.cast()) }, xd.kx[k] - 1)?.as_ptr();
-            if agg_node_may_raise(planner_node(&ke.cast()))? || contain_volatile(unsafe { PgRef::from_raw(ke) })? {
+            let ke = list_nth(kexpr, xd.kx[k] - 1)?;
+            if agg_node_may_raise(crate::pg::tagged(ke))? || contain_volatile(ke)? {
                 return Ok(false);
             }
         }
     }
-    for item in list_ptrs(x.on[d].cast()) {
-        if unsafe { expr_false_when_mapped(PgRef::from_raw(item.cast()), x, mapped_rcol_io, false)? } {
+    for item in list_nodes(on_d) {
+        if expr_false_when_mapped(item, x, mapped_rcol_io, false)? {
             return Ok(true);
         }
     }
     for k in 0..xd.nkeys as usize {
         if ((xd.null_safe >> k) & 1) == 0 && xd.kx[k] > 0 && xd.kx[k] <= klen {
-            let ke = list_nth(unsafe { PgRef::from_raw(x.kexpr.cast()) }, xd.kx[k] - 1)?.as_ptr();
-            if !unsafe { gated_key(PgRef::from_raw(ke.cast()), x, mapped_rcol_io, false)?.as_ptr() }.is_null() {
+            let ke = list_nth(kexpr, xd.kx[k] - 1)?;
+            if gated_key(ke, x, mapped_rcol_io, false)?.is_some() {
                 return Ok(true);
             }
         }
@@ -197,14 +197,10 @@ pub extern "C" fn sift_two_unused_left_dim(x_ptr: Option<&CSiftAggExt>, states: 
         let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
         let mut elig = 0u32;
         let mut guards = [0u32; SIFT_STAR_MAX_DIMS];
-        for (d, state) in list_ptrs(states.as_ptr().cast()).take(nd).enumerate() {
+        for (d, state) in list_nodes(crate::pg::opt_abi(states)).take(nd).enumerate() {
             let xd = &x.dim[d];
             guards[d] = xd.guard_dims;
-            if xd.at_most_one
-                && xd.npay == 0
-                && x.on[d].is_null()
-                && !lookup_skip_unsafe(unsafe { crate::pg::borrow_node(state) }, xd.probed, None)?
-            {
+            if xd.at_most_one && xd.npay == 0 && x.on[d].is_null() && !lookup_skip_unsafe(state, xd.probed, None)? {
                 elig |= 1u32 << (d as u32);
             }
         }
