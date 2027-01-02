@@ -74,7 +74,7 @@ pub(super) enum AskedKeys {
 impl AskedKeys {
     /// # Safety
     /// `value` is a readable value of `typid`.
-    unsafe fn of(typid: u32, value: Option<usize>) -> Result<Self, SiftError> {
+    fn of(typid: u32, value: Option<usize>) -> Result<Self, SiftError> {
         let elem = two_base_type_ex(typid, 1)?;
         if ![INT2OID, INT4OID, INT8OID].contains(if elem == 0 { &typid } else { &elem }) {
             return Ok(Self::NotInteger);
@@ -83,7 +83,7 @@ impl AskedKeys {
         if elem == 0 {
             return Ok(Self::One(int_key_of(typid, value)));
         }
-        unsafe {
+        {
             with_array(value, |_, array| {
                 let mut keys = array.flatten().map(|v| int_key_of(elem, v));
                 Ok(match keys.next() {
@@ -111,7 +111,7 @@ impl<'p> Inner<'p> {
     ///
     /// # Safety
     /// `s` is a planned aggregate that nothing changes for `'p`.
-    pub(super) unsafe fn new(s: &'p CSiftAggSpec) -> Option<Self> {
+    pub(super) fn new(s: &'p CSiftAggSpec) -> Option<Self> {
         let route = unsafe { s.route.cast::<CSiftAggScopeRoute>().as_ref() }?;
         let x = unsafe { s.ext.as_ref() }?;
         let key_expr = unsafe { route.keys.cast::<PgNode>().as_ref() }?;
@@ -267,7 +267,7 @@ impl<'p> Query<'p> {
     }
     pub(super) fn asked_keys(&self, state: Option<&mut PlanState>) -> Result<AskedKeys, SiftError> {
         // SAFETY: the expression belongs to the plan of `state`.
-        unsafe {
+        {
             let (value, null, typid) = init_and_eval_expr(state, self.inner.key_expr, None)?;
             AskedKeys::of(typid, (!null).then_some(value))
         }
@@ -311,7 +311,7 @@ impl<'p> Query<'p> {
             let expr = unsafe { list_nth(self.ext.outer_inputs.as_ref(), *i).as_ptr().cast::<PgNode>().as_ref() };
             (expr, *typid)
         };
-        unsafe { Spine::new(hash, arm, keys.iter().map(input), cx) }.map(Some)
+        { Spine::new(hash, arm, keys.iter().map(input), cx) }.map(Some)
     }
     /// The text that filter `i` of the outer calls compares with; `None` when it is another condition.
     pub(super) fn filter_text(&self, i: c_int) -> Result<Option<Vec<u8>>, SiftError> {
@@ -387,7 +387,7 @@ impl<'p> Query<'p> {
         }
     }
     /// The dates that the conditions on vectors allow; `None` when they allow all.
-    unsafe fn vector_days(&self, schema: &CSiftColSchema) -> Result<Option<(i32, Vec<DaySpan>)>, Refusal> {
+    fn vector_days(&self, schema: &CSiftColSchema) -> Result<Option<(i32, Vec<DaySpan>)>, Refusal> {
         let spec = self.inner.spec;
         if spec.vqual.is_null() {
             return Ok(None);

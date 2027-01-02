@@ -24,7 +24,7 @@ const fn hash(part: u64, granule: u32) -> u32 {
 impl<'a> StreamCoverage<'a> {
     /// # Safety
     /// The entries and the hash table of the coverage have the lengths that it states.
-    pub(crate) const unsafe fn new(coverage: &'a CUnnestCoverage) -> Self {
+    pub(crate) const fn new(coverage: &'a CUnnestCoverage) -> Self {
         Self(coverage)
     }
 
@@ -94,7 +94,7 @@ unsafe extern "C" fn skip_granule(coverage: *mut c_void, offer: *const SiftF2Gra
 ///
 /// # Safety
 /// The run belongs to the scan that delivered the batch.
-pub(crate) unsafe fn leave_out_covered(run: &mut CUnRun, batch: &CSiftF2ExtBatch, words: usize) -> bool {
+pub(crate) fn leave_out_covered(run: &mut CUnRun, batch: &CSiftF2ExtBatch, words: usize) -> bool {
     let (Some(coverage), Some(part)) = (unsafe { run.two_cov.as_ref() }, unsafe { batch.part.as_ref() }) else {
         return true;
     };

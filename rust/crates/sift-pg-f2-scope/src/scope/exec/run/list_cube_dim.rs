@@ -659,7 +659,7 @@ pub fn prepare_lc_dim_target<S: SlcRangeSource>(
     }))
 }
 
-pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
+pub(super) fn fold_dim_key<S: SlcRangeSource>(
     st: &mut ListScan<'_>,
     reader: &ListCubeReader<S>,
     env: &LcDimFoldEnv<'_>,
@@ -667,7 +667,7 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
     tables: &mut Vec<ListCubeExecTable>,
     sk: i64,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let stride = env.base.setup.aggs.len().max(1);
         let mut to_text = |s: &[u8]| cstring_to_text(s);
         let derived = || st.derived.ok_or_else(|| SiftError::invariant("missing list cube derived dimension"));
@@ -761,7 +761,7 @@ pub(super) struct LcDimEmitCtx<'a> {
     pub(super) lookup_nulls: &'a [bool],
 }
 
-pub(super) unsafe fn emit_dim_tables(
+pub(super) fn emit_dim_tables(
     st_ref: &mut sift_abi::PgCustomScanState,
     tables: &[ListCubeExecTable],
     mapper: &DimValMapper<'_>,
@@ -776,7 +776,7 @@ pub(super) unsafe fn emit_dim_tables(
         let dim_out = mapper.emit_datum(eval_id, &mut to_text)?;
         for (i, gk) in tab.keys.iter().enumerate() {
             let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
-            unsafe {
+            {
                 lc_emit_group(
                     st_ref,
                     gk,
@@ -815,7 +815,7 @@ pub(super) fn lc_check_and_emit_dim_tables(
     seen_buckets: &mut Vec<i32>,
 ) -> Result<bool, SiftError> {
     let sp = st.sp;
-    unsafe {
+    {
         for tab in tables {
             if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| bucket_ok(sp, st.read.time_grain, b))? {
                 st.read.inexact = true;
@@ -836,7 +836,7 @@ pub(super) fn lc_emit_empty_tail(
     dims: LcEmitDims<'_>,
 ) -> Result<bool, SiftError> {
     let sp = st.sp;
-    let ok = unsafe {
+    let ok = {
         emit_empty_lc_if_needed(
             ctx,
             seen_buckets,

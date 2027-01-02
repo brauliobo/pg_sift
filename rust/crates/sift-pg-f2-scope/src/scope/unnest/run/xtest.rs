@@ -361,7 +361,7 @@ pub(crate) fn xtest_eval_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch, in_arr: &[CS
         handled
     }
 }
-pub(crate) unsafe fn xtest_materialize_rem(
+pub(crate) fn xtest_materialize_rem(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     ev: &mut [[CSiftVec; UN_XELEM_COLS]; UN_XSTREAMS],
@@ -399,7 +399,7 @@ pub(crate) unsafe fn xtest_materialize_rem(
         Ok(())
     }
 }
-pub(crate) unsafe fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), sift_host::SiftError> {
+pub(crate) fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), sift_host::SiftError> {
     unsafe {
         let words = (b.n as usize).div_ceil(64);
         MemoryContextReset(u.bcx);

@@ -69,7 +69,7 @@ pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
 pub(crate) use super::member::{
     grow_pg_array, json_column, json_raise_col, member_col, member_column, member_heap_col,
 };
-pub(crate) unsafe fn grow_cols(u: &mut CUnRun) -> Result<(), SiftError> {
+pub(crate) fn grow_cols(u: &mut CUnRun) -> Result<(), SiftError> {
     if u.ncols < u.cols_cap {
         return Ok(());
     }
@@ -99,12 +99,7 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
         first
     }
 }
-pub(crate) unsafe fn col_index(
-    u: &mut CUnRun,
-    r: &CUnLeaves,
-    c: &CSiftAggCol,
-    month: bool,
-) -> Result<c_int, SiftError> {
+pub(crate) fn col_index(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: bool) -> Result<c_int, SiftError> {
     unsafe {
         if !u.format1.is_null() {
             return column_index(u, c, month);
@@ -221,20 +216,14 @@ unsafe extern "C" fn test_col_cb(arg: *mut c_void, c: *const CSiftAggCol) -> c_i
         }
     }
 }
-unsafe fn add_col(
-    u: &mut CUnRun,
-    r: &CUnLeaves,
-    c: &CSiftAggCol,
-    month: bool,
-    takes_nan: bool,
-) -> Result<(), SiftError> {
+fn add_col(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: bool, takes_nan: bool) -> Result<(), SiftError> {
     unsafe {
         let idx = col_index(u, r, c, month)?;
         (*u.cols.add(idx as usize)).nan_refused |= !takes_nan;
         Ok(())
     }
 }
-pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
+pub(crate) fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
     unsafe {
         let (spec, x) = (&*u.spec, &*u.x);
         for (i, k) in spec.keys.iter().enumerate() {

@@ -42,7 +42,7 @@ struct TopkFetchDim {
     nulls: Vec<bool>,
 }
 
-pub unsafe fn topk_run(
+pub fn topk_run(
     css: &mut sift_abi::PgCustomScanState,
     sp_in: &CScopeSpec,
     scan_spec: &CSiftAggSpec,

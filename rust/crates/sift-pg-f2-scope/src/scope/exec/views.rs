@@ -90,7 +90,7 @@ impl<'a> ExecScopeSpecView<'a> {
         self.raw.topk_dims()
     }
 
-    pub(crate) unsafe fn lists(&self) -> SpecLists<'a> {
+    pub(crate) fn lists(&self) -> SpecLists<'a> {
         let s = self.raw;
         let list = |ptr: *mut PgList| unsafe { ptr.as_ref() };
         SpecLists {

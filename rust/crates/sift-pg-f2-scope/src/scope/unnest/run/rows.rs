@@ -20,7 +20,7 @@ use sift_pg_agg_plan::plan::scope::scan::MemberWeights;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-pub(crate) unsafe fn vet_rows(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<u16, SiftError> {
+pub(crate) fn vet_rows(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<u16, SiftError> {
     unsafe {
         let mut visible = b.visible;
         sift_agg_vis_part(u.vis.as_mut_ptr().cast(), b.part.cast());
@@ -92,7 +92,7 @@ fn pre_vet_add_isnull(u: &mut CUnRun, r: &CUnLeaves, leaf: c_int) {
         u.pre_vet.npred += 1;
     }
 }
-pub(crate) unsafe fn pre_vet_add(
+pub(crate) fn pre_vet_add(
     u: &mut CUnRun,
     r: &CUnLeaves,
     key: &ScanKeyData,
@@ -272,7 +272,7 @@ fn fact_keys(
         true
     }
 }
-unsafe fn star_probe_into(
+fn star_probe_into(
     u: &mut CUnRun,
     d: usize,
     b: &CSiftF2ExtBatch,
@@ -304,7 +304,7 @@ unsafe fn star_probe_into(
         Ok(true)
     }
 }
-pub(crate) unsafe fn star_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch, keep_out: &mut bool) -> Result<(), SiftError> {
+pub(crate) fn star_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch, keep_out: &mut bool) -> Result<(), SiftError> {
     unsafe {
         let nd = {
             let (p, x) = (&*u.pipe, &*u.x);
@@ -333,7 +333,7 @@ pub(crate) unsafe fn star_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch, keep_out: 
         Ok(())
     }
 }
-pub(crate) unsafe fn star_parent_left(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
+pub(crate) fn star_parent_left(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
     unsafe {
         if u.bs.n_active == 0 {
             return Ok(());
@@ -353,7 +353,7 @@ pub(crate) unsafe fn star_parent_left(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Re
         Ok(())
     }
 }
-pub(crate) unsafe fn restrict_quals(
+pub(crate) fn restrict_quals(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     active_out: &mut u16,
@@ -430,7 +430,7 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
         }
     })
 }
-pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
+pub(crate) fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
     unsafe {
         if (&*u.spec).vqual.is_null() {
             return Ok(());
@@ -443,7 +443,7 @@ pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftE
         Ok(())
     }
 }
-pub(crate) unsafe fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<bool, SiftError> {
+pub(crate) fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<bool, SiftError> {
     unsafe {
         let weights = &*(*u.spec).scope_weights;
         let member = &opt_slice(b.col, u.scope_col as usize + 1)[u.scope_col as usize];

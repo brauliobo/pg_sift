@@ -198,7 +198,7 @@ pub struct DerivedDimCache(pub *mut CSiftScopeDerivedDim);
 impl CScopeStateTail {
     /// # Safety
     /// The scan owns the buffers and the source cube is separate from them.
-    pub(super) unsafe fn push_pending(
+    pub(super) fn push_pending(
         &mut self,
         cube: &SiftScopeCubeAccC,
         key: i64,
@@ -250,7 +250,7 @@ pub use sift_pg_f2_storage::host::{CScopeMemberArrays, CSiftScopeStorage};
 pub fn flat_need(q: &crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds) -> bool {
     q.has_need && q.need.dim_mask == 0 && !q.distinct
 }
-pub unsafe fn scope_input_layout(
+pub fn scope_input_layout(
     sp: &CScopeSpec,
     n_ps: i32,
     n_exprs: i32,
@@ -271,11 +271,11 @@ pub unsafe fn scope_input_layout(
             }
         }
         // SAFETY: `join_filter_refs` is a valid PG list on `CScopeSpec` when non-null.
-        if let Some(jfr) = unsafe { spec.lists() }.join_filters {
+        if let Some(jfr) = { spec.lists() }.join_filters {
             let njfr = unsafe { crate::scope::exec::run::pg::list_len(Some(jfr)) };
             for r in 0..njfr {
                 // SAFETY: `r < njfr`.
-                let (jk, _) = unsafe { crate::scope::exec::run::pg::list_int_pair(jfr, r) };
+                let (jk, _) = { crate::scope::exec::run::pg::list_int_pair(jfr, r) };
                 if let Ok(jk_u) = usize::try_from(jk)
                     && dim_joins.get(jk_u).is_some_and(|dj| dj.left && dj.nfilters > 0)
                 {

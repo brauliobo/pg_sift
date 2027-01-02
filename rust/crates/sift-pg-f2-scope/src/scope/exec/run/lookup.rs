@@ -69,12 +69,12 @@ pub(crate) struct LookupInputs<'a> {
 impl LookupHost {
     /// # Safety
     /// The scan and plan are live during preparation. The current memory context outlives the host.
-    pub(crate) unsafe fn new<'a>(
+    pub(crate) fn new<'a>(
         css: &'a mut sift_abi::PgCustomScanState,
         spec: &'a CScopeSpec,
     ) -> Result<(Self, LookupInputs<'a>), SiftError> {
-        let meta = unsafe { css_meta(css) };
-        let layout = unsafe { super::abi::scope_input_layout(spec, meta.nps, meta.nexprs) };
+        let meta = { css_meta(css) };
+        let layout = { super::abi::scope_input_layout(spec, meta.nps, meta.nexprs) };
         let (text, _, _) = type_ops(TEXTOID)?;
         let memory = unsafe { PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift agg scope lookup")? };
         let budget = unsafe { crate::c::sift_host_mem_budget_bytes(0, 1, 2) };
@@ -110,7 +110,7 @@ impl LookupHost {
         k: usize,
     ) -> Result<Option<LookupSource<'a>>, SiftError> {
         // SAFETY: the scope has a plan and a description for each of its lookup relations.
-        unsafe {
+        {
             let lk = &SpecView::new(inputs.spec).lookup_plan().joins[k];
             let plan = inputs
                 .meta
@@ -134,7 +134,7 @@ impl LookupHost {
 
     fn copy(&self, value: Datum, byval: bool, len: i16, used: &mut usize) -> Result<Option<Datum>, SiftError> {
         // SAFETY: the callers pass a value of a column with this layout.
-        let (copied, bytes) = unsafe { datum_copy(value, byval, len)? };
+        let (copied, bytes) = { datum_copy(value, byval, len)? };
         let bytes = if byval { 0 } else { bytes };
         if *used + bytes > self.budget {
             return Ok(None);
@@ -222,30 +222,30 @@ impl LookupHost {
 
     /// # Safety
     /// `v` is a text.
-    pub(crate) unsafe fn text_hash(&self, coll: Oid, v: Datum) -> Result<u32, SiftError> {
+    pub(crate) fn text_hash(&self, coll: Oid, v: Datum) -> Result<u32, SiftError> {
         // SAFETY: the function hashes texts.
-        unsafe { self.text_ops()?.hash(coll, v) }
+        self.text_ops()?.hash(coll, v)
     }
 
     /// # Safety
     /// `a` and `b` are texts.
-    pub(crate) unsafe fn text_eq(&self, coll: Oid, a: Datum, b: Datum) -> Result<bool, SiftError> {
+    pub(crate) fn text_eq(&self, coll: Oid, a: Datum, b: Datum) -> Result<bool, SiftError> {
         // SAFETY: the function compares texts.
-        unsafe { self.text_ops()?.equal(coll, a, b) }
+        self.text_ops()?.equal(coll, a, b)
     }
 
     /// # Safety
     /// `v` is a value of the type of group `s`.
-    pub(crate) unsafe fn group_hash(&self, s: usize, v: Datum) -> Result<u32, SiftError> {
+    pub(crate) fn group_hash(&self, s: usize, v: Datum) -> Result<u32, SiftError> {
         // SAFETY: the function hashes values of this type.
-        unsafe { self.group_ops(s)?.hash(self.groups[s].coll, v) }
+        self.group_ops(s)?.hash(self.groups[s].coll, v)
     }
 
     /// # Safety
     /// `a` and `b` are values of the type of group `s`.
-    pub(crate) unsafe fn group_eq(&self, s: usize, a: Datum, b: Datum) -> Result<bool, SiftError> {
+    pub(crate) fn group_eq(&self, s: usize, a: Datum, b: Datum) -> Result<bool, SiftError> {
         // SAFETY: the function compares values of this type.
-        unsafe { self.group_ops(s)?.equal(self.groups[s].coll, a, b) }
+        self.group_ops(s)?.equal(self.groups[s].coll, a, b)
     }
 }
 
@@ -253,15 +253,15 @@ pub(crate) fn pg_lookup_dict_text(sc: &ScopeHandle, code: u32) -> Result<Option<
     scope_dict_text(sc.meta(), code)
 }
 
-pub(crate) unsafe fn pg_lookup_emit_zero(
+pub(crate) fn pg_lookup_emit_zero(
     sp: &CScopeSpec,
     key: Datum,
     arg: &mut sift_abi::PgCustomScanState,
 ) -> Result<(), SiftError> {
-    unsafe { emit_zero_row(arg, sp, key, false) }
+    emit_zero_row(arg, sp, key, false)
 }
 
-pub(crate) unsafe fn pg_lookup_emit_bucket(
+pub(crate) fn pg_lookup_emit_bucket(
     sp: &CScopeSpec,
     ext: Option<&CSiftScopeDimExt>,
     key: Datum,
@@ -277,7 +277,5 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
     aggs: &[ScopeAggAccC],
     arg: &mut sift_abi::PgCustomScanState,
 ) -> Result<(), SiftError> {
-    unsafe {
-        emit_lookup_bucket(arg, sp, ext, key, grain, float_meas, grp_rep, bucket, member_id, dv, dn, lv, ln, aggs)
-    }
+    emit_lookup_bucket(arg, sp, ext, key, grain, float_meas, grp_rep, bucket, member_id, dv, dn, lv, ln, aggs)
 }

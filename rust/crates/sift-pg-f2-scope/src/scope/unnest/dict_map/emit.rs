@@ -19,7 +19,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-pub(crate) unsafe fn dict_begin_batch(
+pub(crate) fn dict_begin_batch(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     _ev: &mut [CSiftVec; UN_XELEM_COLS],
@@ -44,7 +44,7 @@ pub(crate) unsafe fn dict_begin_batch(
         Ok(())
     }
 }
-pub(crate) unsafe fn dict_elem_keep(
+pub(crate) fn dict_elem_keep(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     _ev: &[CSiftVec; UN_XELEM_COLS],

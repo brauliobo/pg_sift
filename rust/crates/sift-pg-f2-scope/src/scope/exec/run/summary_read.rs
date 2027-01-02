@@ -70,7 +70,7 @@ pub(super) struct LcEmitDims<'a> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn lc_emit_group(
+pub(super) fn lc_emit_group(
     st_ref: &mut sift_abi::PgCustomScanState,
     gk: &LcGroupKeyC,
     aggs: &[LcAggAccC],
@@ -164,10 +164,10 @@ pub(super) unsafe fn lc_emit_group(
         res
     }
 }
-pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[u8]]) -> Vec<LcFilterDescC> {
+pub(super) fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[u8]]) -> Vec<LcFilterDescC> {
     let spec = SpecView::new(sp);
     let lc_filters = spec.lc_filters();
-    let values = unsafe { spec.lists() }.filter_values;
+    let values = { spec.lists() }.filter_values;
     let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(lc_filters.len());
     for &lf in lc_filters {
         if lf.op == SLC_FLT_ROLLUP_ARM {
@@ -176,7 +176,7 @@ pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[
         let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
             values
                 .and_then(|list| {
-                    let value = unsafe { list_str(list, i32::from(lf.val_idx)) };
+                    let value = { list_str(list, i32::from(lf.val_idx)) };
                     dict.iter().position(|&entry| entry == value)
                 })
                 .map_or(-2, |idx| idx as i32)
@@ -205,23 +205,23 @@ impl core::fmt::Debug for ListScan<'_> {
     }
 }
 
-pub unsafe fn list_cube_run(
+pub fn list_cube_run(
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &crate::shared::CScopeSpec,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     keys: &[i64],
 ) -> Result<bool, SiftError> {
-    let tail = unsafe { state_tail(st_ref) };
+    let tail = { state_tail(st_ref) };
     let ext = tail.dim_ext;
     let derived = if matches!(SpecView::new(sp).dimensions().groups, [dg] if dg.join == -2) {
-        unsafe { super::execution::DimInputs::new(sp, Some(&ext)) }.derived(0)
+        { super::execution::DimInputs::new(sp, Some(&ext)) }.derived(0)
     } else {
         None
     };
     let mut scan = ListScan { sp, derived, read: ReadProgress::begin(tail) };
     let result = scan_list_cube(&mut scan, st_ref, sc, w, keys);
-    scan.read.finish(unsafe { state_tail(st_ref) });
+    scan.read.finish({ state_tail(st_ref) });
     result
 }
 
@@ -342,7 +342,7 @@ fn scan_list_cube(
     }
 }
 
-pub unsafe fn read_summary(
+pub fn read_summary(
     sp: &crate::shared::CScopeSpec,
     st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,

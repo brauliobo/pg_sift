@@ -57,7 +57,7 @@ pub fn planned_key_map(rel: &HostRel, summary: u32, ord: i32) -> Result<*mut CSi
 
 /// # Safety
 /// The array and its PostgreSQL allocation context must remain live throughout the callback.
-pub(crate) unsafe fn with_array<T>(
+pub(crate) fn with_array<T>(
     arr: Datum,
     read: impl FnOnce(u32, &mut dyn ExactSizeIterator<Item = Option<Datum>>) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
@@ -73,7 +73,7 @@ pub(crate) unsafe fn with_array<T>(
 }
 
 #[inline]
-pub unsafe fn push_row_raw(st: &mut PgCustomScanState, v: &mut [Datum], n: &mut [bool]) -> Result<(), SiftError> {
+pub fn push_row_raw(st: &mut PgCustomScanState, v: &mut [Datum], n: &mut [bool]) -> Result<(), SiftError> {
     unsafe { store_result_row(st, v.as_mut_ptr(), n.as_mut_ptr()) }
 }
 
@@ -85,7 +85,7 @@ pub struct BtreeCursor {
 }
 
 impl BtreeCursor {
-    pub unsafe fn open(
+    pub fn open(
         oid: u32,
         is_table: bool,
         snap: Option<&HostSnap>,
@@ -103,31 +103,28 @@ impl BtreeCursor {
     }
 
     #[inline]
-    pub unsafe fn probe(&mut self, kdat: Datum) -> Result<Option<&HostSlot>, SiftError> {
+    pub fn probe(&mut self, kdat: Datum) -> Result<Option<&HostSlot>, SiftError> {
         let (slot, hit) = unsafe { btree_cursor_probe(self.raw.as_ref(), kdat) }?;
         Ok(hit.then_some(slot))
     }
 
     #[inline]
-    pub unsafe fn eval(
-        &mut self,
-        use_slot: bool,
-        ec: &PgExprContext,
-        es: &mut ExprState,
-    ) -> Result<(Datum, bool), SiftError> {
+    pub fn eval(&mut self, use_slot: bool, ec: &PgExprContext, es: &mut ExprState) -> Result<(Datum, bool), SiftError> {
         unsafe { btree_cursor_eval(self.raw.as_ref(), use_slot, ec.as_ptr().cast(), ptr::from_mut(es).cast()) }
     }
 }
 
 impl Drop for BtreeCursor {
     fn drop(&mut self) {
-        unsafe { btree_cursor_close(self.raw) };
+        {
+            btree_cursor_close(self.raw)
+        };
     }
 }
 
 #[inline]
-pub unsafe fn btree_eq_col(cd: Datum, slot: &HostSlot, att: i32) -> Result<bool, SiftError> {
-    unsafe { btree_cursor_matches(cd, slot, att) }
+pub fn btree_eq_col(cd: Datum, slot: &HostSlot, att: i32) -> Result<bool, SiftError> {
+    btree_cursor_matches(cd, slot, att)
 }
 
 #[inline]
@@ -144,7 +141,7 @@ pub fn two_base_type(oid: u32) -> Result<u32, SiftError> {
 ///
 /// # Safety
 /// `sp` is a planned scope of `base`.
-pub unsafe fn scope_open_summary<'a>(
+pub fn scope_open_summary<'a>(
     base: &'a HostRel,
     sp: &CScopeSpec,
     key_map: Option<KeyCodes<'a>>,

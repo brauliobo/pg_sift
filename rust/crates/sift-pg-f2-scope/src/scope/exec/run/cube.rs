@@ -37,7 +37,7 @@ impl OwnedCube {
     ///
     /// # Safety
     /// What the reader leaves is an initialized cube that shares no table with another one.
-    pub(crate) unsafe fn raw_mut(&mut self) -> &mut SiftScopeCubeAccC {
+    pub(crate) fn raw_mut(&mut self) -> &mut SiftScopeCubeAccC {
         &mut self.0
     }
 
@@ -49,7 +49,7 @@ impl OwnedCube {
 
     pub(crate) fn merge(&mut self, other: &Self) -> Result<(), SiftError> {
         // SAFETY: both cubes are initialized, and they are distinct.
-        unsafe { scube_merge(&mut self.0, &other.0) }
+        scube_merge(&mut self.0, &other.0)
     }
 }
 
@@ -63,29 +63,31 @@ impl core::ops::Deref for OwnedCube {
 impl Drop for OwnedCube {
     fn drop(&mut self) {
         // SAFETY: the cube is empty or owns its tables.
-        unsafe { scube_free(&mut self.0) };
+        {
+            scube_free(&mut self.0)
+        };
     }
 }
 
 #[inline]
-pub unsafe fn scube_init(dst: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
+pub fn scube_init(dst: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
     unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_init(dst, *&raw const shape) }
 }
 
 #[inline]
-pub unsafe fn scube_free(c: &mut SiftScopeCubeAccC) {
+pub fn scube_free(c: &mut SiftScopeCubeAccC) {
     unsafe { crate::f2::cube::cube::sift_scube_free(c) };
 }
 
 pub(crate) use crate::f2::cube::cube::sift_scube_copy as scube_copy;
 
 #[inline]
-pub unsafe fn scube_merge(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -> Result<(), SiftError> {
+pub fn scube_merge(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -> Result<(), SiftError> {
     unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst, src) }
 }
 
 #[inline]
-pub unsafe fn scube_flatten_leaves(c: &mut SiftScopeCubeAccC) {
+pub fn scube_flatten_leaves(c: &mut SiftScopeCubeAccC) {
     unsafe { crate::f2::cube::dayblock::sift_scube_flatten_leaves(c) };
 }
 
@@ -93,7 +95,7 @@ pub(crate) use crate::f2::cube::cube::sift_scube_distinct as scube_distinct;
 pub(crate) use crate::f2::cube::cube::sift_scube_dset_ids as scube_dset_ids;
 pub(crate) use crate::f2::cube::cube::sift_scube_none as scube_none;
 
-pub unsafe fn scube_take_out(
+pub fn scube_take_out(
     acc: &mut SiftScopeCubeAccC,
     sub: &SiftScopeCubeAccC,
     q: &CSiftScopeQueryNeeds,
@@ -103,7 +105,7 @@ pub unsafe fn scube_take_out(
     Ok(tok)
 }
 
-pub unsafe fn smonth_add_row(
+pub fn smonth_add_row(
     mt: &mut SiftScopeMonthTableC,
     mo: i32,
     sh: SiftScopeShapeC,
@@ -118,7 +120,7 @@ pub unsafe fn smonth_add_row(
     }
 }
 
-pub unsafe fn scube_add_row_checked(
+pub fn scube_add_row_checked(
     dst: &mut SiftScopeCubeAccC,
     rows: &SiftScopeRowsC,
     idx: u32,

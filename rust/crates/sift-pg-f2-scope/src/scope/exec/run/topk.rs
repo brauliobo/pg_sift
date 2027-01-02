@@ -51,7 +51,7 @@ pub(super) unsafe fn rel_schema_first(
     }
 }
 
-pub unsafe fn cell_datum(scale: i32, typid: Oid, c: &CSiftF2ScopeCell) -> Result<Datum, SiftError> {
+pub fn cell_datum(scale: i32, typid: Oid, c: &CSiftF2ScopeCell) -> Result<Datum, SiftError> {
     unsafe {
         match agg_class_of_oid(typid) {
             SAGG_C_I32 => Ok(sift_abi::datum::from_i32(c.i as i32)),
@@ -95,7 +95,7 @@ pub(super) fn convert_int_fk(from_type: Oid, d: Datum, to_type: Oid) -> Option<D
     Some(sift_abi::datum::from_int(to_type, v))
 }
 
-unsafe fn excl_time_never_null(sc: &ScopeHandle, root: Option<&SiftScopeL2RootC>) -> Result<bool, SiftError> {
+fn excl_time_never_null(sc: &ScopeHandle, root: Option<&SiftScopeL2RootC>) -> Result<bool, SiftError> {
     unsafe {
         let key_ord = scope_root_ordinal_checked(sc.meta(), root)?;
         if key_ord == u32::MAX {
@@ -151,13 +151,8 @@ unsafe fn excl_time_never_null(sc: &ScopeHandle, root: Option<&SiftScopeL2RootC>
     }
 }
 
-pub unsafe fn known_timed(
-    sc: &ScopeHandle,
-    root: Option<&SiftScopeL2RootC>,
-    key: i64,
-    excl: bool,
-) -> Result<bool, SiftError> {
-    unsafe {
+pub fn known_timed(sc: &ScopeHandle, root: Option<&SiftScopeL2RootC>, key: i64, excl: bool) -> Result<bool, SiftError> {
+    {
         let Some(root_ref) = root else {
             return Ok(false);
         };
@@ -179,7 +174,7 @@ pub unsafe fn known_timed(
     }
 }
 
-unsafe fn time_never_null(
+fn time_never_null(
     sc: &ScopeHandle,
     root: Option<&SiftScopeL2RootC>,
     key: i64,
@@ -256,7 +251,7 @@ unsafe fn time_never_null(
     }
 }
 
-unsafe fn topn_collect_key(
+fn topn_collect_key(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
     w: &ScopeMonthWindowC,
@@ -492,7 +487,7 @@ unsafe fn topn_collect_key(
     }
 }
 
-pub(super) unsafe fn topn_multi(
+pub(super) fn topn_multi(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
     w: &ScopeMonthWindowC,
@@ -502,7 +497,7 @@ pub(super) unsafe fn topn_multi(
     leaves: &[i32],
     why: &mut Option<&'static core::ffi::CStr>,
 ) -> Result<Option<(Vec<CSiftF2ScopeCell>, Vec<i64>)>, SiftError> {
-    unsafe {
+    {
         let Some(ring) = ring.filter(|ring| *ring >= 0) else {
             *why = Some(c"the summary keeps no ring of the order column");
             return Ok(None);

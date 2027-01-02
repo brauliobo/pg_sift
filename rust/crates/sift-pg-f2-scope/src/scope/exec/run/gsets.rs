@@ -28,7 +28,9 @@ struct GrandGsetAcc {
 impl Drop for GrandGsetAcc {
     fn drop(&mut self) {
         if self.has_cube {
-            unsafe { scube_free(&mut self.cube) };
+            {
+                scube_free(&mut self.cube)
+            };
             self.has_cube = false;
         }
     }
@@ -101,7 +103,7 @@ pub(crate) fn grand_record_member(eid: i64) {
     });
 }
 
-pub(crate) unsafe fn grand_record_cube(c: &SiftScopeCubeAccC) -> Result<(), SiftError> {
+pub(crate) fn grand_record_cube(c: &SiftScopeCubeAccC) -> Result<(), SiftError> {
     GRAND_GSET.with(|cell| {
         let mut guard = cell.borrow_mut();
         let Some(acc) = guard.as_mut() else {
@@ -109,7 +111,7 @@ pub(crate) unsafe fn grand_record_cube(c: &SiftScopeCubeAccC) -> Result<(), Sift
         };
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(acc.alloc_cx) };
         if acc.has_cube {
-            unsafe { scube_merge(&mut acc.cube, c) }
+            scube_merge(&mut acc.cube, c)
         } else {
             acc.cube = unsafe { scube_copy(c) }?;
             acc.has_cube = true;
@@ -127,7 +129,7 @@ pub(crate) fn bin_band_total_mask(sp: &CScopeSpec, map_slot_rep: i32) -> u8 {
     total
 }
 
-pub(crate) unsafe fn emit_grand_total(
+pub(crate) fn emit_grand_total(
     st_ref: &mut PgCustomScanState,
     sp: &CScopeSpec,
     sc: Option<&ScopeHandle>,
@@ -135,7 +137,7 @@ pub(crate) unsafe fn emit_grand_total(
     if (sp.gset_flags & SCOPE_GSET_GRAND_TOTAL) == 0 {
         return Ok(());
     }
-    let st = unsafe { state_tail(st_ref) };
+    let st = { state_tail(st_ref) };
     let saved_period = st.period;
     let saved_sc = st.sc;
     st.period = -1;
@@ -150,25 +152,25 @@ pub(crate) unsafe fn emit_grand_total(
         if sp.nbin_bands > 0 {
             if sp.nperiods == 0 {
                 if !acc.emitted_any {
-                    unsafe { bin_band_emit_total_row(st_ref, sp, None, 0) }?;
+                    { bin_band_emit_total_row(st_ref, sp, None, 0) }?;
                 }
             } else {
                 let leaf_opt = acc.has_band_leaf.then_some(&acc.band_leaf);
-                unsafe { bin_band_emit_total_row(st_ref, sp, leaf_opt, acc.members.len() as u64) }?;
+                { bin_band_emit_total_row(st_ref, sp, leaf_opt, acc.members.len() as u64) }?;
             }
         } else if sp.nperiods > 0 {
             let cube = if acc.has_cube { &acc.cube } else { scube_none() };
-            unsafe { emit_row(st_ref, 0, 0, cube) }?;
+            { emit_row(st_ref, 0, 0, cube) }?;
         }
         Ok(())
     });
-    let st = unsafe { state_tail(st_ref) };
+    let st = { state_tail(st_ref) };
     st.period = saved_period;
     st.sc = saved_sc;
     res
 }
 
-pub(crate) unsafe fn read_bin_band_distinct(
+pub(crate) fn read_bin_band_distinct(
     st_ref: &mut PgCustomScanState,
     sp: &CScopeSpec,
     sc: &ScopeHandle,
@@ -178,7 +180,7 @@ pub(crate) unsafe fn read_bin_band_distinct(
     if keys.is_empty() {
         return Ok(true);
     }
-    let st = unsafe { state_tail(st_ref) };
+    let st = { state_tail(st_ref) };
     let nbb = (sp.nbin_bands.max(0) as usize).min(SCOPE_MAX_BIN_BANDS_C);
     let total_bm = bin_band_total_mask(sp, -1);
     let meas_idx = sp.bin_band_meas as usize;
@@ -218,7 +220,7 @@ pub(crate) unsafe fn read_bin_band_distinct(
             Ok(())
         };
         let mut read = crate::scope::exec::read::ReadProgress::begin(st);
-        let ok = unsafe { read_member(sc, sp, &mut read, w, keys[0], None, None, None, &mut cb)? };
+        let ok = { read_member(sc, sp, &mut read, w, keys[0], None, None, None, &mut cb)? };
         read.finish(st);
         ok
     };
@@ -230,7 +232,7 @@ pub(crate) unsafe fn read_bin_band_distinct(
     }
     if bin_band_rows(&period_leaf.bin_n, period_leaf.nnull, total_bm) > 0 {
         let grain = st.time_grain;
-        let _ = unsafe {
+        let _ = {
             bin_band_emit_leaf(
                 st_ref,
                 sp,

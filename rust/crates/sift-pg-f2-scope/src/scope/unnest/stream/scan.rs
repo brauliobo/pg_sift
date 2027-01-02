@@ -102,7 +102,7 @@ fn stable_keys(table: &SpineTable, outputs: &[Vec<ArmOutput>], codes: Codes<'_>)
 
 /// # Safety
 /// The buffers of the vector hold `rows` rows.
-unsafe fn column(vec: &CSiftVec, rows: usize) -> Result<ColVec<'_>, SiftError> {
+fn column(vec: &CSiftVec, rows: usize) -> Result<ColVec<'_>, SiftError> {
     let data = unsafe {
         match vec.ty() {
             SVEC_BOOL => ColData::Bool(opt_slice(vec.data_mut_ptr(), rows)),
@@ -112,12 +112,12 @@ unsafe fn column(vec: &CSiftVec, rows: usize) -> Result<ColVec<'_>, SiftError> {
             other => return Err(SiftError::invariant(format!("a stream cannot read vectors of type {other}"))),
         }
     };
-    ColVec::new(data, unsafe { validity(vec, rows) }, rows)
+    ColVec::new(data, { validity(vec, rows) }, rows)
 }
 
 /// # Safety
 /// The bitmap of the vector holds `rows` rows.
-unsafe fn validity(vec: &CSiftVec, rows: usize) -> Validity<'_> {
+fn validity(vec: &CSiftVec, rows: usize) -> Validity<'_> {
     if vec.all_valid || vec.valid_mut_ptr().is_null() {
         Validity::AllValid
     } else {
@@ -161,11 +161,11 @@ impl Sink<'_> {
             let Some(arg) = (unsafe { arg.as_ref() }) else {
                 continue;
             };
-            if let Validity::Bitmap(valid) = unsafe { validity(arg, len) } {
+            if let Validity::Bitmap(valid) = { validity(arg, len) } {
                 takes.iter_mut().zip(valid).for_each(|(takes, valid)| *takes &= valid);
             }
             if self.shape.folding.is_average(agg) {
-                let ColData::F64(values) = *unsafe { column(arg, len) }?.data() else {
+                let ColData::F64(values) = *{ column(arg, len) }?.data() else {
                     return Err(SiftError::invariant("a stream averages only float8").into());
                 };
                 scores[agg] = values;
@@ -331,7 +331,7 @@ impl<'a> StreamScan<'a> {
         }
     }
 
-    unsafe fn batches(&self, run: &mut CUnRun, shared: &ScanShared<'_>) -> Result<(), SiftError> {
+    fn batches(&self, run: &mut CUnRun, shared: &ScanShared<'_>) -> Result<(), SiftError> {
         while !shared.rejected.get() && shared.sink.borrow().is_some() {
             let batch = unsafe { sift_r3_rs_pull_next(run.pull) }?;
             let Some(batch) = (unsafe { batch.as_ref() }) else {
@@ -348,7 +348,7 @@ impl<'a> StreamScan<'a> {
                     break;
                 }
             }
-            unsafe { unnest_batch_inner(run, batch) }?;
+            { unnest_batch_inner(run, batch) }?;
         }
         Ok(())
     }

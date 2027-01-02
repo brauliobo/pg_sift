@@ -45,13 +45,13 @@ pub(super) fn hash_group_datums(
     idx_bias: u64,
 ) -> Result<u32, sift_host::SiftError> {
     let mut hash = 0u32;
-    let groups = unsafe { dimension_groups(ext, ngroup_key_dims) };
+    let groups = { dimension_groups(ext, ngroup_key_dims) };
     for i in 0..ngroup_key_dims {
         let h = if nulls[i] {
             0x9e37_79b9u32
         } else {
             let group = groups.get(i).ok_or_else(|| sift_host::SiftError::invalid("missing dim ext"))?;
-            unsafe { group.hash_value(vals[i]) }?
+            { group.hash_value(vals[i]) }?
         };
         hash = mix_hash_component(hash, h, (i as u64 + idx_bias).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     }
@@ -65,14 +65,14 @@ pub(super) fn group_datums_eq(
     b_vals: &[Datum],
     b_nulls: &[bool],
 ) -> Result<bool, sift_host::SiftError> {
-    let groups = unsafe { dimension_groups(ext, ngroup_key_dims) };
+    let groups = { dimension_groups(ext, ngroup_key_dims) };
     for i in 0..ngroup_key_dims {
         if a_nulls[i] != b_nulls[i] {
             return Ok(false);
         }
         if !b_nulls[i] {
             let group = groups.get(i).ok_or_else(|| sift_host::SiftError::invalid("missing dim ext"))?;
-            if !unsafe { group.equal(a_vals[i], b_vals[i]) }? {
+            if !{ group.equal(a_vals[i], b_vals[i]) }? {
                 return Ok(false);
             }
         }
@@ -226,7 +226,9 @@ struct ScopedCubes(Vec<SiftScopeCubeAccC>);
 impl Drop for ScopedCubes {
     fn drop(&mut self) {
         for c in &mut self.0 {
-            unsafe { crate::f2::scope::exec::run::pg::scube_free(c) };
+            {
+                crate::f2::scope::exec::run::pg::scube_free(c)
+            };
         }
     }
 }
@@ -260,7 +262,7 @@ pub(super) fn for_each_ent_month_cube(
                 break;
             }
             let mut ec = ScopedCubes(vec![SiftScopeCubeAccC::default()]);
-            if let Err(e) = unsafe {
+            if let Err(e) = {
                 read_ent_cube_with_reader(
                     &mut reader,
                     sc,
@@ -306,7 +308,7 @@ pub(super) fn for_each_ent_month_cube(
             let mut have = [false; SIFT_SCOPE_MEMBERS_BATCH];
             if prep.dp.has_whole {
                 for (i, &id) in batch.iter().enumerate() {
-                    match unsafe {
+                    match {
                         reader.read_cube(
                             sc,
                             id,
@@ -347,7 +349,7 @@ pub(super) fn for_each_ent_month_cube(
                     }
                     if have[i] {
                         if let Err(err) =
-                            unsafe { crate::f2::scope::exec::run::pg::scube_merge(&mut accs.0[i], &edge_cubes.0[i]) }
+                            { crate::f2::scope::exec::run::pg::scube_merge(&mut accs.0[i], &edge_cubes.0[i]) }
                         {
                             ret_err = Some(err);
                         }
@@ -675,7 +677,7 @@ fn count_dim_distinct(
         )
     })
 }
-pub unsafe fn sift_rs_scope_map_dim_emit(
+pub fn sift_rs_scope_map_dim_emit(
     sp_ref: &CScopeSpec,
     sc: &ScopeHandle,
     dx_ref: Option<&CSiftScopeDimExec>,
@@ -687,7 +689,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
     arg: &mut PgCustomScanState,
     inexact: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         pg_scope_phase_visit_map_dim();
         let info = SpecView::new(sp_ref).spec_info(Some(sc));
         if info.nmap_active == 0 || c.row_count == 0 {

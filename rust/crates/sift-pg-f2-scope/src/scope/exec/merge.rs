@@ -182,7 +182,7 @@ impl ScopeMerge {
     ///
     /// # Safety
     /// `key` is a value of the key type of the scope, and `cube` an initialized cube that was read for `spec`.
-    pub(crate) unsafe fn add(
+    pub(crate) fn add(
         &mut self,
         key: Datum,
         month: i32,
@@ -194,7 +194,7 @@ impl ScopeMerge {
             return Ok(());
         }
         // SAFETY: the caller's promises are passed on; the keys of `rows` are copies that live until they are dropped.
-        unsafe {
+        {
             let dsets = self.dsets_of(cube, dset_filter_meas);
             let mut row = MergeRow { key, month, count: cube.row_count, dsets, leaf: self.leaves_from(cube, spec) };
             if self.host.is_sorting() {
@@ -223,7 +223,7 @@ impl ScopeMerge {
                 return Ordering::Equal;
             }
             // SAFETY: both keys were added as values of the key type.
-            let order = unsafe { host.compare(a.key, b.key) }.unwrap_or_else(|e| {
+            let order = { host.compare(a.key, b.key) }.unwrap_or_else(|e| {
                 failed = Some(e);
                 0
             });
@@ -253,7 +253,7 @@ impl ScopeMerge {
             // SAFETY: the key of the group is a copy that lives until the group ends, and the key of the row lives until the next row.
             if let (Some(g), Some(r)) = (&mut group, &row)
                 && g.month == r.month
-                && unsafe { self.host.compare(g.key, r.key)? } == 0
+                && { self.host.compare(g.key, r.key)? } == 0
             {
                 g.nkeys += 1;
                 g.cube.merge(&r.cube(self.shape)?)?;
@@ -265,7 +265,7 @@ impl ScopeMerge {
             }
             let Some(r) = row else { return Ok(()) };
             // SAFETY: the key was added as a value of the key type.
-            let key = unsafe { self.host.keep_group_key(r.key)? };
+            let key = { self.host.keep_group_key(r.key)? };
             group = Some(MergeGroup { key, month: r.month, nkeys: 1, cube: r.cube(self.shape)? });
         }
     }

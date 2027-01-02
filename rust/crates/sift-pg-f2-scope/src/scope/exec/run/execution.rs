@@ -31,7 +31,7 @@ pub(crate) struct DimInputs<'a> {
 impl<'a> DimInputs<'a> {
     /// # Safety
     /// The arrays prepared for this plan must remain live and unchanged during emission.
-    pub(crate) unsafe fn new(sp: &CScopeSpec, ext: Option<&'a CSiftScopeDimExt>) -> Self {
+    pub(crate) fn new(sp: &CScopeSpec, ext: Option<&'a CSiftScopeDimExt>) -> Self {
         let Some(ex) = ext else { return Self::default() };
         let naggs = sp.naggs.max(0) as usize;
         let ngroups = sp.ngroup_dims.max(0) as usize;
@@ -55,7 +55,7 @@ impl<'a> DimInputs<'a> {
         let is_dict = sc.meta().dim_desc[dg.dim as usize].kind == 1;
         let left_join = dg.join >= 0 && dims.joins[dg.join as usize].left;
         let (null_val, null_isnull) = self.groups.get(index).map_or((0, true), |g| (g.null_val, g.null_isnull));
-        let table = self.joins.get(dg.join as usize).and_then(|join| unsafe { PkTableView::from_join(join) });
+        let table = self.joins.get(dg.join as usize).and_then(|join| PkTableView::from_join(join));
 
         DimGroupMeta { table, dim: dg.dim, join: dg.join, attr: dg.attr, left_join, is_dict, null_val, null_isnull }
     }
@@ -65,7 +65,7 @@ impl<'a> DimInputs<'a> {
     }
 }
 
-pub(crate) unsafe fn pg_scope_join_filter_match(
+pub(crate) fn pg_scope_join_filter_match(
     sp: &CScopeSpec,
     dx: &CSiftScopeDimExec,
     inputs: &DimInputs<'_>,
@@ -76,8 +76,8 @@ pub(crate) unsafe fn pg_scope_join_filter_match(
         return false;
     }
     let spec = SpecView::new(sp);
-    let Some(refs) = (unsafe { spec.lists() }).join_filters else { return false };
-    let (jk, slot) = unsafe { list_int_pair(refs, idx) };
+    let Some(refs) = ({ spec.lists() }).join_filters else { return false };
+    let (jk, slot) = { list_int_pair(refs, idx) };
     let (j, slot) = (jk as usize, slot as usize);
     let joins = spec.dimensions().joins;
     let keys = unsafe { opt_slice(dx.joins, joins.len()) };
@@ -122,12 +122,12 @@ pub(crate) fn pg_scope_ext_lookup_ptr(ext: Option<&CSiftScopeDimExt>) -> Option<
 
 #[inline]
 pub(crate) fn pg_scope_bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool, SiftError> {
-    unsafe { bucket_ok(sp, grain, bucket) }
+    bucket_ok(sp, grain, bucket)
 }
 
 #[inline]
 pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> Result<bool, SiftError> {
-    unsafe { date_utc_bucket_safe(grain, bucket) }
+    date_utc_bucket_safe(grain, bucket)
 }
 
 pub(crate) fn pg_scope_dim_group_datum(
@@ -140,16 +140,16 @@ pub(crate) fn pg_scope_dim_group_datum(
     dim_input_datum(sc, dg.dim, dg.r#type, gkey)
 }
 
-pub(crate) unsafe fn dimension_groups(ext: Option<&CSiftScopeDimExt>, n: usize) -> &[CSiftScopeDimGroupExec] {
+pub(crate) fn dimension_groups(ext: Option<&CSiftScopeDimExt>, n: usize) -> &[CSiftScopeDimGroupExec] {
     ext.map_or(&[], |ex| unsafe { opt_slice(ex.groups, n) })
 }
 
 impl CSiftScopeDimGroupExec {
-    pub(crate) unsafe fn hash_value(&self, value: Datum) -> Result<u32, SiftError> {
+    pub(crate) fn hash_value(&self, value: Datum) -> Result<u32, SiftError> {
         unsafe { hash1_coll(&mut *self.hash, self.coll, value) }
     }
 
-    pub(crate) unsafe fn equal(&self, a: Datum, b: Datum) -> Result<bool, SiftError> {
+    pub(crate) fn equal(&self, a: Datum, b: Datum) -> Result<bool, SiftError> {
         unsafe { eq2_coll(&mut *self.eq, self.coll, a, b) }
     }
 }
@@ -178,7 +178,7 @@ impl<'a> DerivedDim<'a> {
         unsafe { slot.store_values(&row)? };
         let (mut result, null) = unsafe { eval_expr(&mut *dd.state, &*dd.ectx)? };
         if !null && !self.group.typbyval {
-            result = unsafe { datum_copy(result, false, self.group.typlen)?.0 };
+            result = datum_copy(result, false, self.group.typlen)?.0;
         }
         unsafe { reset_expression_context(dd.ectx.cast()) };
         Ok((result, null))

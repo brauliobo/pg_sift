@@ -75,7 +75,7 @@ pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
     false
 }
 
-unsafe fn prepare_one_dim_join(
+fn prepare_one_dim_join(
     dps: &mut sift_pg_sys::pg::PlanState,
     sp: &CScopeSpec,
     jk: &mut CSiftScopeJoinKeys,
@@ -204,7 +204,7 @@ unsafe fn prepare_one_dim_join(
     }
 }
 
-pub unsafe fn dim_prepare_common(
+pub fn dim_prepare_common(
     css: &mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     sc: &ScopeHandle,
@@ -376,7 +376,7 @@ pub unsafe fn dim_prepare_common(
     }
 }
 
-pub unsafe fn collect_active_fks(
+pub fn collect_active_fks(
     sp: &CScopeSpec,
     cubes: &[SiftScopeCubeAccC],
     ext: &mut CSiftScopeDimExt,
@@ -519,7 +519,7 @@ pub fn scope_acc_datum(
     Ok((num_op(5, 0.0, lo, hi, a.arg.scale, acc.cnt as i64)?, false))
 }
 
-pub unsafe fn scope_agg_datum(a: &CSiftAggCall, c: &SiftScopeCubeAccC) -> Result<(Datum, bool), SiftError> {
+pub fn scope_agg_datum(a: &CSiftAggCall, c: &SiftScopeCubeAccC) -> Result<(Datum, bool), SiftError> {
     unsafe {
         if a.kind == SAGG_COUNT_DISTINCT {
             let d = if a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL && c.shape.ndsets >= 2 { 1 } else { 0 };
@@ -567,7 +567,7 @@ pub fn dim_input_datum(sc: &ScopeHandle, dim: i32, typid: Oid, gkey: i64) -> Res
     Ok((d, false))
 }
 
-pub unsafe fn scope_col_check(
+pub fn scope_col_check(
     sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
     w: Option<&ScopeMonthWindowC>,
@@ -630,7 +630,7 @@ pub fn window_month_cube(
 ///
 /// # Safety
 /// `root` is null or the root of `key`.
-pub(crate) unsafe fn read_cube(
+pub(crate) fn read_cube(
     sc: &ScopeHandle,
     root: Option<&SiftScopeL2RootC>,
     key: i64,
@@ -643,7 +643,7 @@ pub(crate) unsafe fn read_cube(
         return Ok(None);
     }
     // SAFETY: each reader fills an empty cube, and `root` is the caller's promise.
-    unsafe {
+    {
         let (mut cube, mut served) = (OwnedCube::default(), false);
         let has = range_cube(sc, key, &q, w.ranged, w.has_lo, w.hi_max, w.lo, w.hi, cube.raw_mut(), &mut served)?;
         if served {

@@ -441,7 +441,7 @@ unsafe fn agg_or_zone_test_impl(
     }
 }
 
-pub unsafe fn sift_rs_agg_or_zone_test(
+pub fn sift_rs_agg_or_zone_test(
     SiftRsAggOrZoneTestArgs { host, store, schema, first, estate, or_expr, out, ok_out, err }: SiftRsAggOrZoneTestArgs<
         '_,
         '_,

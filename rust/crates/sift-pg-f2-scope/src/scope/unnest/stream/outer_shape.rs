@@ -41,7 +41,7 @@ pub(crate) enum ArmOutput {
 impl StreamArm {
     /// # Safety
     /// The state and the constants of the arm are alive.
-    pub(crate) unsafe fn outputs(&self) -> Vec<ArmOutput> {
+    pub(crate) fn outputs(&self) -> Vec<ArmOutput> {
         let nkeys = unsafe { (*(*self.state).spec).keys.count() };
         let output = |out: &StreamOutput| {
             if !out.constant.is_null() {
@@ -86,7 +86,7 @@ pub(crate) struct Literals {
 impl Literals {
     /// # Safety
     /// The datum is a value of the type.
-    unsafe fn word(&mut self, typid: u32, datum: usize) -> Result<i64, SiftError> {
+    fn word(&mut self, typid: u32, datum: usize) -> Result<i64, SiftError> {
         if is_outer_fixed_type(typid) {
             return Ok(datum_word(typid, datum));
         }
@@ -238,7 +238,7 @@ impl<'a> OuterBuilder<'a> {
             return Ok(has_spine.then_some(()));
         }
         if let Some(constant) = input.constant() {
-            let word = constant.map(|datum| unsafe { self.literals.word(typid, datum) }).transpose()?;
+            let word = constant.map(|datum| self.literals.word(typid, datum)).transpose()?;
             self.arms.iter_mut().for_each(|arm| arm.keys.push(Source::Constant(word)));
             return Ok(Some(()));
         }
@@ -254,7 +254,7 @@ impl<'a> OuterBuilder<'a> {
                         return Ok(None);
                     }
                     literal = true;
-                    Source::Constant(Some(unsafe { self.literals.word(of, datum) }?))
+                    Source::Constant(Some({ self.literals.word(of, datum) }?))
                 }
                 ArmOutput::Key(key) => {
                     if from.is_some_and(|from| from != key) || self.base_key(key).typid != typid {
@@ -364,7 +364,7 @@ impl<'a> OuterBuilder<'a> {
     fn join_word(&mut self, coded: Option<u8>, typid: u32, datum: usize) -> Result<i64, SiftError> {
         match coded {
             Some(key) => self.codes.intern(usize::from(key), datum),
-            None => unsafe { self.literals.word(typid, datum) },
+            None => self.literals.word(typid, datum),
         }
     }
 
@@ -375,7 +375,7 @@ impl<'a> OuterBuilder<'a> {
             let inputs = self.inputs.as_ptr();
             sift_rs_two_fold_eval_spine(&mut *self.fold, inputs, column.attno - 1, slot, &mut datum, &mut valid, err)
         })?;
-        valid.then(|| unsafe { self.literals.word(column.typid, datum) }).transpose()
+        valid.then(|| self.literals.word(column.typid, datum)).transpose()
     }
 
     fn aggs(&mut self, facts: bool) -> Option<Vec<OuterAgg>> {

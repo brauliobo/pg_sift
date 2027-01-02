@@ -71,14 +71,14 @@ impl Drop for MemberDeltaBuf {
     }
 }
 
-unsafe fn init_delta_vecs(
+fn init_delta_vecs(
     all_v: &mut Vec<SiftScopeCubeAccC>,
     months_v: &mut Vec<SiftScopeMonthTableC>,
     nm: usize,
     by_month: bool,
     sh: SiftScopeShapeC,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         all_v.resize_with(nm, SiftScopeCubeAccC::default);
         for c in all_v.iter_mut() {
             scube_init(c, sh)?;
@@ -90,7 +90,7 @@ unsafe fn init_delta_vecs(
     }
 }
 
-unsafe fn fold_member_row(
+fn fold_member_row(
     by_month: bool,
     is_added: bool,
     w: &ScopeMonthWindowC,
@@ -139,7 +139,7 @@ unsafe fn fold_member_row(
     }
 }
 
-unsafe fn load_member_cube_with_delta(
+fn load_member_cube_with_delta(
     reader: &mut EmCubeReader<'_>,
     sc: &ScopeHandle,
     eid: i64,
@@ -151,7 +151,7 @@ unsafe fn load_member_cube_with_delta(
     acc: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let (mo_lo, mo_hi) = months;
         let (gone_c, added_c) = deltas;
         let has = reader.read_cube(sc, eid, mo_lo, mo_hi, incl_excl, None, acc, inexact)?;
@@ -195,7 +195,7 @@ pub(super) fn check_month_utc_safe(
     fallback: &mut Option<&'static core::ffi::CStr>,
     inexact: &mut bool,
 ) -> Result<bool, SiftError> {
-    if sp.time_type == DATEOID && sp.month_utc && !unsafe { date_utc_bucket_safe(GRAIN_MONTH, mo) }? {
+    if sp.time_type == DATEOID && sp.month_utc && !{ date_utc_bucket_safe(GRAIN_MONTH, mo) }? {
         *fallback = Some(c"the months of the summary are those of UTC, not of the session time zone");
         *inexact = true;
         return Ok(false);
@@ -208,7 +208,7 @@ fn smonth_find_at(tables: &[SiftScopeMonthTableC], mi: usize, mo: i32) -> Option
     if tables.is_empty() { None } else { unsafe { crate::f2::cube::cube::sift_smonth_find(&tables[mi], mo) } }
 }
 
-pub(crate) unsafe fn read_member<F>(
+pub(crate) fn read_member<F>(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
     read: &mut crate::scope::exec::read::ReadProgress,
@@ -597,7 +597,7 @@ fn scube_dims_overflowed(c: &SiftScopeCubeAccC) -> bool {
     c.dim[..usize::from(c.shape.ndims)].iter().any(|d| d.overflow)
         || c.rollup[..usize::from(c.shape.nrollups)].iter().any(|r| r.overflow)
 }
-unsafe fn apply_ent_live_delta(
+fn apply_ent_live_delta(
     sc: &ScopeHandle,
     id: i64,
     span: ScopeSpanC,
@@ -649,7 +649,7 @@ const ALL_SCOPE_NEED: SiftScopeNeedMaskC = SiftScopeNeedMaskC {
     dim_bins: true,
 };
 
-pub(crate) unsafe fn read_ent_cube_with_reader(
+pub(crate) fn read_ent_cube_with_reader(
     reader: &mut EmCubeReader<'_>,
     sc: &ScopeHandle,
     sp: &CScopeSpec,
@@ -661,7 +661,7 @@ pub(crate) unsafe fn read_ent_cube_with_reader(
     ec: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         if !reader.read_cube(sc, id, mo_lo, mo_hi, sp.excl_col == 0, Some(span), ec, inexact)? {
             if *inexact || !sc.has_added() {
                 return Ok(());

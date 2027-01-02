@@ -88,13 +88,13 @@ pub(crate) struct SummaryReader<'a> {
 }
 
 impl SummaryReader<'_> {
-    pub(crate) unsafe fn read_key(
+    pub(crate) fn read_key(
         &self,
         st_ref: &mut PgCustomScanState,
         root: Option<&SiftScopeL2RootC>,
         key: i64,
     ) -> Result<(), SiftError> {
-        unsafe {
+        {
             let st = state_tail(st_ref);
             st.keys_read += 1;
             if let Some(cube) = read_cube(self.sc, root, key, *self.q, self.w, &mut st.inexact)? {
@@ -111,14 +111,14 @@ impl SummaryReader<'_> {
     ///
     /// # Safety
     /// `st_ref` is the running scan over `sc`, and `root` is `None` or the root of `key`.
-    pub(crate) unsafe fn read_months(
+    pub(crate) fn read_months(
         &self,
         st_ref: &mut PgCustomScanState,
         root: Option<&SiftScopeL2RootC>,
         key: i64,
     ) -> Result<bool, SiftError> {
         // SAFETY: the caller's promises are passed on.
-        unsafe {
+        {
             let mut read = ReadProgress::begin(state_tail(st_ref));
             read.inexact = false;
             let done = self.w.empty || self.read_periods(st_ref, root, key, &mut read)?;
@@ -128,7 +128,7 @@ impl SummaryReader<'_> {
         }
     }
 
-    unsafe fn read_periods(
+    fn read_periods(
         &self,
         st_ref: &mut PgCustomScanState,
         root: Option<&SiftScopeL2RootC>,
@@ -136,7 +136,7 @@ impl SummaryReader<'_> {
         read: &mut ReadProgress,
     ) -> Result<bool, SiftError> {
         // SAFETY: the caller's promises are passed on; each reader fills an empty cube.
-        unsafe {
+        {
             state_tail(st_ref).keys_read += 1;
             let Self { sp, sc, q, w } = *self;
             let grain = read.time_grain;
@@ -182,13 +182,9 @@ impl SummaryReader<'_> {
     ///
     /// # Safety
     /// `st_ref` is the running scan over `sc`.
-    pub(crate) unsafe fn read_merged(
-        &self,
-        st_ref: &mut PgCustomScanState,
-        keys: Option<&[i64]>,
-    ) -> Result<bool, SiftError> {
+    pub(crate) fn read_merged(&self, st_ref: &mut PgCustomScanState, keys: Option<&[i64]>) -> Result<bool, SiftError> {
         // SAFETY: the caller's promise is passed on, and each root belongs to its key.
-        unsafe {
+        {
             let Self { sc, q, w, .. } = *self;
             let flat = flat_need(q);
             let (mut keys_read, mut merged_keys, mut inexact) = (0, 0, false);

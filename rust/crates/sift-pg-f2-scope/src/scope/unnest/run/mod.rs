@@ -64,7 +64,7 @@ pub(super) fn elem_col_in_distinct(spec: &CSiftAggSpec, c: c_int) -> bool {
     }
     false
 }
-pub(crate) unsafe fn elem_vecs(
+pub(crate) fn elem_vecs(
     u: &mut CUnRun,
     s: usize,
     es: &CSiftF2ElemStream,
@@ -129,7 +129,7 @@ pub(crate) unsafe fn elem_vecs(
         Ok(())
     }
 }
-pub(crate) unsafe fn unnest_materialize_dict_inner(
+pub(crate) fn unnest_materialize_dict_inner(
     u: &mut CUnRun,
     s: c_int,
     c: c_int,
@@ -317,7 +317,7 @@ pub(super) unsafe fn fold_heap_fallback(
         Ok(())
     }
 }
-pub(crate) unsafe fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), sift_host::SiftError> {
+pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = b.n;
         let words = (n as usize).div_ceil(64);
@@ -608,7 +608,7 @@ unsafe fn open_run_with_router(
         Ok(true)
     }
 }
-unsafe fn scan_batches(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
+fn scan_batches(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
     // SAFETY: the caller opened the run, and a batch lives until the source reads again.
     unsafe {
         u.begin_source(None)?;

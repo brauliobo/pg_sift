@@ -40,13 +40,13 @@ const fn scope_span_months(m0: i32, m1: i32) -> ScopeSpanC {
 }
 
 #[inline]
-pub(super) unsafe fn take_cube(
+pub(super) fn take_cube(
     acc: &mut SiftScopeCubeAccC,
     have: &mut bool,
     c: &mut SiftScopeCubeAccC,
     flatten: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         if flatten {
             scube_flatten_leaves(c);
         }
@@ -71,21 +71,23 @@ impl AccGuard {
     fn new() -> Self {
         Self { acc: FromZeros::new_zeroed(), have: false }
     }
-    unsafe fn take(&mut self, c: &mut SiftScopeCubeAccC, flatten: bool) -> Result<(), SiftError> {
-        unsafe { take_cube(&mut self.acc, &mut self.have, c, flatten) }
+    fn take(&mut self, c: &mut SiftScopeCubeAccC, flatten: bool) -> Result<(), SiftError> {
+        take_cube(&mut self.acc, &mut self.have, c, flatten)
     }
 }
 
 impl Drop for AccGuard {
     fn drop(&mut self) {
         if self.have {
-            unsafe { scube_free(&mut self.acc) };
+            {
+                scube_free(&mut self.acc)
+            };
             self.have = false;
         }
     }
 }
 
-pub unsafe fn key_months(
+pub fn key_months(
     sc: &ScopeHandle,
     root: Option<&SiftScopeL2RootC>,
     key: i64,
@@ -179,7 +181,7 @@ pub unsafe fn key_months(
     }
 }
 
-pub unsafe fn read_non_month_grain<F>(
+pub fn read_non_month_grain<F>(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
     grain: u32,
@@ -193,7 +195,7 @@ pub unsafe fn read_non_month_grain<F>(
 where
     F: FnMut(&SiftScopeCubeAccC, i64, i32) -> Result<(), SiftError>,
 {
-    unsafe {
+    {
         if grain == GRAIN_YEAR || grain == GRAIN_QUARTER {
             read_month_rollup(sc, sp, root, key, q, w, grain, inexact, emit)
         } else {
@@ -202,7 +204,7 @@ where
     }
 }
 
-unsafe fn read_year_stored_into(
+fn read_year_stored_into(
     meta: &crate::f2::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     bk: i32,
@@ -229,7 +231,7 @@ unsafe fn read_year_stored_into(
     }
 }
 
-unsafe fn read_month_rollup<F>(
+fn read_month_rollup<F>(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
     root: Option<&SiftScopeL2RootC>,
@@ -243,7 +245,7 @@ unsafe fn read_month_rollup<F>(
 where
     F: FnMut(&SiftScopeCubeAccC, i64, i32) -> Result<(), SiftError>,
 {
-    unsafe {
+    {
         if w.empty {
             return Ok(true);
         }

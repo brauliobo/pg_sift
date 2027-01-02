@@ -294,7 +294,7 @@ fn lookup_bucket_hash(
             0x517c_c1b7u32
         } else {
             // SAFETY: a bucket holds values of its groups.
-            unsafe { ls.host.group_hash(i, lvals[i]) }?
+            { ls.host.group_hash(i, lvals[i]) }?
         };
         hash = mix_hash_component(hash, h, ((i + 17) as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9));
     }
@@ -344,7 +344,7 @@ pub(crate) fn find_or_add_bucket(
                     break;
                 }
                 // SAFETY: a bucket holds values of its groups.
-                if !lnulls[i] && !unsafe { ls.host.group_eq(i, b.lvals[i], lvals[i]) }? {
+                if !lnulls[i] && !{ ls.host.group_eq(i, b.lvals[i], lvals[i]) }? {
                     same = false;
                     break;
                 }

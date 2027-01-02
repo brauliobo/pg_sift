@@ -103,7 +103,7 @@ pub(crate) fn table_tuple_hash(
             fmix64(ik[j] as u64) as u32
         } else {
             // SAFETY: a key that is no number is a text.
-            unsafe { host.text_hash(tbl.key_coll[j], tk[j]) }?
+            { host.text_hash(tbl.key_coll[j], tk[j]) }?
         };
         hash = mix_hash_component(hash, h, ((j + 1) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     }
@@ -123,7 +123,7 @@ pub(crate) fn table_tuple_eq(
                 return Ok(false);
             }
         // SAFETY: a key that is no number is a text.
-        } else if !unsafe { host.text_eq(tbl.key_coll[j], tbl.tkeys[base + j], tk[j]) }? {
+        } else if !{ host.text_eq(tbl.key_coll[j], tbl.tkeys[base + j], tk[j]) }? {
             return Ok(false);
         }
     }
@@ -249,14 +249,14 @@ impl LookupState {
     ///
     /// # Safety
     /// `css` is the running scan and `sp` its scope; both and the current memory context outlive the result.
-    pub(crate) unsafe fn prepare(
+    pub(crate) fn prepare(
         css: &mut sift_abi::PgCustomScanState,
         sp: &crate::shared::CScopeSpec,
     ) -> Result<Option<Self>, sift_host::SiftError> {
         let spec = super::views::SpecView::new(sp);
         let info = spec.spec_info(None);
         // SAFETY: the caller's promise about both is passed on.
-        let (mut host, mut inputs) = unsafe { LookupHost::new(css, sp)? };
+        let (mut host, mut inputs) = { LookupHost::new(css, sp)? };
         let join = |k: usize| spec.lookup_join_spec(k).unwrap_or_default();
         let nlookups = info.nlookups.max(0) as usize;
         let nlg = info.nlookup_groups.max(0) as usize;

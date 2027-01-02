@@ -69,7 +69,7 @@ pub(crate) unsafe fn btree_cursor_open(
     }
     Ok((ptr::NonNull::new(m), eq.oid0))
 }
-pub(crate) unsafe fn btree_cursor_probe(r: &F2sBtreeCtx, d0: Datum) -> Result<(&HostSlot, bool), SiftError> {
+pub(crate) fn btree_cursor_probe(r: &F2sBtreeCtx, d0: Datum) -> Result<(&HostSlot, bool), SiftError> {
     let a = call_host_init(
         leaf::custom_scan::ScanKeyInit::new(r.eq, d0 as u64, r.scan.cast(), r.slot.cast()),
         |req, e| unsafe { req.call(e) },
@@ -98,14 +98,14 @@ pub(crate) unsafe fn btree_cursor_eval(
     let ev = res?;
     Ok((ev.value0 as usize, ev.flag0))
 }
-pub(crate) unsafe fn btree_cursor_matches(d0: Datum, slot: &HostSlot, att: i32) -> Result<bool, SiftError> {
+pub(crate) fn btree_cursor_matches(d0: Datum, slot: &HostSlot, att: i32) -> Result<bool, SiftError> {
     let index = att as usize - 1;
     let Some(value) = slot.value(index)? else { return Ok(false) };
     let at = slot_column(slot, index)?;
     let request = leaf::primitives::DatumImageEq::new(at.size.into(), value as u64, d0 as u64, at.by_value);
     call_host_init(request, |req, e| unsafe { req.call(e) }).map(|eq| eq.flag0)
 }
-pub(crate) unsafe fn btree_cursor_close(bc: ptr::NonNull<F2sBtreeCtx>) {
+pub(crate) fn btree_cursor_close(bc: ptr::NonNull<F2sBtreeCtx>) {
     {
         let r = unsafe { bc.as_ref() };
         unsafe {

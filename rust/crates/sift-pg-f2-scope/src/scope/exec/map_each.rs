@@ -87,7 +87,7 @@ pub fn sift_f2_scope_build_slot_groups(
     for i in 0..info.nmap_active {
         let mut found = -1i32;
         for (at, &rep) in grp_rep[..ng as usize].iter().enumerate() {
-            let eq = info.nmap_groups == 0 || unsafe { pg_scope_map_slot_lists_equal(sp, i, rep) }?;
+            let eq = info.nmap_groups == 0 || { pg_scope_map_slot_lists_equal(sp, i, rep) }?;
             if eq {
                 found = at as i32;
                 break;
@@ -274,22 +274,22 @@ pub(crate) fn resolve_dist_member_ids<'a>(
     if !sp_ref.key_given || sp_ref.key_rel {
         return Ok(None);
     }
-    let (st, cm) = unsafe { scan_parts(arg) };
+    let (st, cm) = { scan_parts(arg) };
     let Some(expr) = (unsafe { st.key.cast::<sift_pg_sys::pg::ExprState>().as_mut() }) else {
         return Ok(None);
     };
     let codes = unsafe { KeyCodes::from_raw(st.km.cast()) };
     let mut km = unsafe { st.km.cast::<CSiftKeyMap>().as_mut() };
     if !sp_ref.key_array {
-        let (kd, isnull) = unsafe { eval_expr(expr, cm.context()?) }?;
+        let (kd, isnull) = { eval_expr(expr, cm.context()?) }?;
         if isnull {
             return Ok(None);
         }
-        let key = unsafe { scope_key_code(st.key_type, km.as_deref_mut(), kd) }?;
+        let key = { scope_key_code(st.key_type, km.as_deref_mut(), kd) }?;
         let live = fetch_scope_live_members(sc, sp_ref, key, codes)?;
         return Ok(live.filter(|ids| ids.len() <= max_members as usize).map(DistMemberIds::Owned));
     }
-    let Some(list) = (unsafe {
+    let Some(list) = ({
         crate::scope::exec::run::core::scope_key_list(Some(expr), st.key_type, true, None, km.as_deref_mut(), cm.ec, 0)
     })?
     else {
@@ -448,7 +448,7 @@ impl<'a> EmCubeReader<'a> {
         let hdr = crate::f2::cube::ent_month_read::em_header(meta)?;
         Ok(Self { meta, hdr, need, last_eid: 0, last_at: 0, has_cursor: false })
     }
-    pub(crate) unsafe fn read_cube(
+    pub(crate) fn read_cube(
         &mut self,
         sc: &ScopeHandle,
         eid: i64,
@@ -730,7 +730,7 @@ fn compute_map_each_dist(
         inexact,
     )
 }
-pub unsafe fn sift_rs_scope_map_each_emit(
+pub fn sift_rs_scope_map_each_emit(
     sc: Option<&ScopeHandle>,
     sp_ref: &CScopeSpec,
     w: Option<&ScopeMonthWindowC>,

@@ -61,25 +61,25 @@ pub fn sort_dedup_key_idx(keys: &[i64]) -> (Vec<i64>, Vec<u32>) {
     (out_k, out_i)
 }
 
-pub unsafe fn scope_key_code(typid: Oid, km: Option<&mut CSiftKeyMap>, d: Datum) -> Result<i64, SiftError> {
+pub fn scope_key_code(typid: Oid, km: Option<&mut CSiftKeyMap>, d: Datum) -> Result<i64, SiftError> {
     let km_p = km.map_or(ptr::null_mut(), |k| ptr::from_mut(k).cast());
     Ok(guard(|| unsafe { sift_scope_key_code(typid, km_p, d) })?)
 }
 
-pub unsafe fn scope_key_datum(typid: Oid, km: Option<&mut CSiftKeyMap>, code: i64) -> Result<Datum, SiftError> {
+pub fn scope_key_datum(typid: Oid, km: Option<&mut CSiftKeyMap>, code: i64) -> Result<Datum, SiftError> {
     let km_p = km.map_or(ptr::null_mut(), |k| ptr::from_mut(k).cast());
     Ok(guard(|| unsafe { sift_scope_key_datum(typid, km_p, code) })?)
 }
 
 /// # Safety
 /// The non-null varlena must remain live while its bytes are read.
-pub(crate) unsafe fn with_varlena<T>(datum: Datum, read: impl FnOnce(&[u8]) -> T) -> T {
+pub(crate) fn with_varlena<T>(datum: Datum, read: impl FnOnce(&[u8]) -> T) -> T {
     let mut len = 0;
     let ptr = unsafe { super::pg::sift_f2e_pg_varlena_bytes(datum as *const _, &mut len) };
     read(unsafe { crate::guard::opt_slice(ptr.cast(), len as usize) })
 }
 
-unsafe fn prepare_set(
+fn prepare_set(
     arr: Datum,
     isnull: bool,
     sc: &ScopeHandle,
@@ -103,7 +103,7 @@ unsafe fn prepare_set(
                         INT4OID => vals.push(i64::from(d as i32)),
                         INT8OID => vals.push(d as i64),
                         _ => {
-                            let v = unsafe { with_varlena(d, |bytes| scope_dict_find(sc.meta(), bytes)) }?;
+                            let v = { with_varlena(d, |bytes| scope_dict_find(sc.meta(), bytes)) }?;
                             if v >= 0 {
                                 vals.push(v);
                             } else {
@@ -126,7 +126,7 @@ unsafe fn prepare_set(
         let mut targets: Vec<Vec<u8>> = Vec::with_capacity(n);
         for elem in elems {
             if let Some(d) = elem {
-                targets.push(unsafe { with_varlena(d, <[u8]>::to_vec) });
+                targets.push({ with_varlena(d, <[u8]>::to_vec) });
             } else {
                 set.has_null = true;
             }
@@ -163,21 +163,23 @@ unsafe fn prepare_set(
         set.n = matched.len() as i32;
         Ok(())
     };
-    unsafe { with_array(arr, read) }
+    with_array(arr, read)
 }
 
-pub unsafe fn dim_sets_prepare(
+pub fn dim_sets_prepare(
     cm: &mut super::pg::CssMeta<'_>,
     sp: &CScopeSpec,
     sc: &ScopeHandle,
     filters: &mut [CSiftScopeFilterExec],
 ) -> Result<(), SiftError> {
-    let layout = unsafe { crate::scope::exec::run::abi::scope_input_layout(sp, -1, cm.nexprs) };
+    let layout = { crate::scope::exec::run::abi::scope_input_layout(sp, -1, cm.nexprs) };
     for (fe, flt) in filters.iter_mut().zip(SpecView::new(sp).dimensions().filters) {
         if flt.op == SDFLT_IN_SET {
             let idx = flt.ival as i32;
-            let (arr, isnull, _) = unsafe { cm.eval(layout.expr_dim_sets.0 + idx) }?;
-            unsafe { prepare_set(arr, isnull, sc, flt.funcid, flt.collid, &mut fe.set)? };
+            let (arr, isnull, _) = { cm.eval(layout.expr_dim_sets.0 + idx) }?;
+            {
+                prepare_set(arr, isnull, sc, flt.funcid, flt.collid, &mut fe.set)?
+            };
         }
     }
     Ok(())
@@ -238,7 +240,9 @@ pub fn meta_topk_in_reach_impl(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, wan
                 mc.time_min,
                 mc.time_max,
             ));
-            unsafe { scube_free(&mut mc) };
+            {
+                scube_free(&mut mc)
+            };
         }
         if rows_above.saturating_add(want.max(1) as u64) > u64::from(max_req) {
             return Ok(false);
@@ -302,7 +306,7 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
     }
 }
 
-pub unsafe fn verify_member_cover(
+pub fn verify_member_cover(
     cm: &mut super::pg::CssMeta<'_>,
     sp: &CScopeSpec,
     sc: &ScopeHandle,

@@ -71,7 +71,7 @@ pub struct SiftRsXtestAddConjArgs {
     pub str_len: u32,
     pub i64_val: i64,
 }
-pub unsafe fn sift_rs_xtest_add_conj(
+pub fn sift_rs_xtest_add_conj(
     SiftRsXtestAddConjArgs {
         ptr,
         k,

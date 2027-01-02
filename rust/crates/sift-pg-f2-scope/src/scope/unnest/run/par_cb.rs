@@ -15,7 +15,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 
 /// The next batch with a row to unnest, and in `mask` the rows whose elements the workers read.
-pub(crate) unsafe fn par_next_batch(
+pub(crate) fn par_next_batch(
     u: &mut CUnRun,
     mask: &mut [u64; VEC_WORDS],
 ) -> Result<Option<NonNull<CSiftF2ExtBatch>>, SiftError> {
@@ -110,7 +110,7 @@ pub(crate) unsafe fn par_elem_keep(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Resul
     }
 }
 
-pub(crate) unsafe fn par_fold_slot(u: &mut CUnRun, sl: &UnParSlotFull) -> Result<(), SiftError> {
+pub(crate) fn par_fold_slot(u: &mut CUnRun, sl: &UnParSlotFull) -> Result<(), SiftError> {
     unsafe {
         let lay = sift_abi::ffi::CSiftArrayLayout {
             n_parents: sl.base.n,
@@ -133,7 +133,7 @@ pub(crate) unsafe fn par_fold_slot(u: &mut CUnRun, sl: &UnParSlotFull) -> Result
     }
 }
 
-pub(crate) unsafe fn par_redo(u: &mut CUnRun) -> Result<(), SiftError> {
+pub(crate) fn par_redo(u: &mut CUnRun) -> Result<(), SiftError> {
     unsafe {
         sift_r3_rs_pull_end(u.pull)?;
         dict_reset_inner(u);

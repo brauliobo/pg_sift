@@ -52,12 +52,7 @@ fn json_held(u: &CUnRun, i: usize) -> bool {
     let c = &cols[i];
     c.cls == UN_CLS_I64 && !c.jint
 }
-pub(crate) unsafe fn json_column(
-    u: &mut CUnRun,
-    i: usize,
-    b: &CSiftF2ExtBatch,
-    bs: &CSiftBatchSel,
-) -> Result<(), SiftError> {
+pub(crate) fn json_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch, bs: &CSiftBatchSel) -> Result<(), SiftError> {
     unsafe {
         let ncols = u.ncols.max(0) as usize;
         let bcols = opt_slice(b.col, ncols);
@@ -135,7 +130,7 @@ pub(crate) unsafe fn json_column(
         Ok(())
     }
 }
-pub(crate) unsafe fn json_raise_col(u: &mut CUnRun, i: usize, r: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) fn json_raise_col(u: &mut CUnRun, i: usize, r: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ncols = u.ncols.max(0) as usize;
         let c = &opt_slice(u.cols, ncols)[i];
@@ -181,7 +176,7 @@ pub(crate) unsafe fn json_raise_col(u: &mut CUnRun, i: usize, r: u32) -> Result<
         Ok(())
     }
 }
-pub(crate) unsafe fn member_col(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol) -> Result<c_int, SiftError> {
+pub(crate) fn member_col(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol) -> Result<c_int, SiftError> {
     unsafe {
         let sch = &*r.schema;
         let sch_cols = sch.cols();
@@ -341,7 +336,7 @@ unsafe fn put_member_val(
         Ok(true)
     }
 }
-unsafe fn doc_member(
+fn doc_member(
     u: &mut CUnRun,
     i: usize,
     r: u32,
@@ -397,21 +392,21 @@ unsafe fn doc_member(
         Ok(ok)
     }
 }
-unsafe fn heap_member(u: &mut CUnRun, i: usize, tid: u64, r: u32) -> Result<(), sift_host::SiftError> {
-    let ok = unsafe { doc_member(u, i, r, tid, false, false) }?;
+fn heap_member(u: &mut CUnRun, i: usize, tid: u64, r: u32) -> Result<(), sift_host::SiftError> {
+    let ok = { doc_member(u, i, r, tid, false, false) }?;
     if !ok {
         u.raised[(r >> 6) as usize] |= 1u64 << (r & 63);
     }
     Ok(())
 }
-unsafe fn number_member(u: &mut CUnRun, i: usize, tid: u64, r: u32, f: f64) -> Result<(), sift_host::SiftError> {
+fn number_member(u: &mut CUnRun, i: usize, tid: u64, r: u32, f: f64) -> Result<(), sift_host::SiftError> {
     let c = unsafe { opt_slice(u.cols, u.ncols.max(0) as usize)[i] };
     if !c.numeric_match.is_null() {
         let mut ni = CUNodeInfo::default();
         unsafe { u_pg_node_unpack(c.numeric_match.cast(), false, &mut ni) };
         let wanted = ni.val as i64;
         if f == (wanted as f64) && !f8_exact_int(f) {
-            return unsafe { heap_member(u, i, tid, r) };
+            return heap_member(u, i, tid, r);
         }
         put_match(u, i, r, f == (wanted as f64));
         return Ok(());
@@ -437,7 +432,7 @@ unsafe fn number_member(u: &mut CUnRun, i: usize, tid: u64, r: u32, f: f64) -> R
             need_heap = res == UN_JX_INEXACT;
         }
         if need_heap {
-            return unsafe { heap_member(u, i, tid, r) };
+            return heap_member(u, i, tid, r);
         }
     }
     let ok = unsafe { put_member_val(u, i, r, true, f, ptr::null(), 0) }?;
@@ -446,7 +441,7 @@ unsafe fn number_member(u: &mut CUnRun, i: usize, tid: u64, r: u32, f: f64) -> R
     }
     Ok(())
 }
-pub(crate) unsafe fn member_column(
+pub(crate) fn member_column(
     u: &mut CUnRun,
     i: usize,
     b: &CSiftF2ExtBatch,
@@ -577,11 +572,11 @@ pub(crate) unsafe fn member_column(
         Ok(())
     }
 }
-pub(crate) unsafe fn member_heap_col(u: &mut CUnRun, i: usize, r: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) fn member_heap_col(u: &mut CUnRun, i: usize, r: u32) -> Result<(), sift_host::SiftError> {
     if !unsafe { opt_slice(u.cols, u.ncols.max(0) as usize)[i].member } {
         return Ok(());
     }
-    let _ = unsafe { doc_member(u, i, r, 0, true, true) }?;
+    let _ = { doc_member(u, i, r, 0, true, true) }?;
     Ok(())
 }
 

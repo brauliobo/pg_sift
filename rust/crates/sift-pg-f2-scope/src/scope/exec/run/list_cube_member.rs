@@ -33,13 +33,13 @@ struct DimColOps {
     ops: super::pg::GroupOps,
 }
 
-unsafe fn collect_member_groups(
+fn collect_member_groups(
     st: &mut ListScan<'_>,
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &crate::shared::CScopeSpec,
     ndim_cols: usize,
 ) -> Result<Option<Vec<DimGroup>>, SiftError> {
-    unsafe {
+    {
         let mut cm = css_meta(st_ref);
         let layout = crate::scope::exec::run::abi::scope_input_layout(sp, cm.nps, -1);
         let Some(ps) = cm.child(layout.ps_member_rel) else {

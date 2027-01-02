@@ -25,7 +25,7 @@ pub(super) fn datum_type(typid: u32) -> Result<DatumType, SiftError> {
 
 /// # Safety
 /// `datum` is a text; it and the current context stay readable for `'a`.
-unsafe fn detoasted<'a>(datum: usize) -> Result<&'a [u8], SiftError> {
+fn detoasted<'a>(datum: usize) -> Result<&'a [u8], SiftError> {
     let (mut data, mut len) = (core::ptr::null(), 0);
     // SAFETY: the caller's promise; the call gives the bytes of the text and their count.
     unsafe {
@@ -50,12 +50,12 @@ impl KeyType {
     }
     /// # Safety
     /// `datum` is a value of this type; it and the current context stay readable for `'a`.
-    pub(super) unsafe fn value<'a>(self, datum: usize) -> Result<CellValue<'a>, SiftError> {
+    pub(super) fn value<'a>(self, datum: usize) -> Result<CellValue<'a>, SiftError> {
         Ok(match (self.cells, self.base) {
             // SAFETY: the caller's promise.
-            (CellType::Text, _) => CellValue::Text(unsafe { detoasted(datum)? }.into()),
+            (CellType::Text, _) => CellValue::Text({ detoasted(datum)? }.into()),
             // SAFETY: the caller's promise, for the type looked up.
-            (CellType::Datum(typ), _) => CellValue::Datum(unsafe { TypedDatum::new(typ, datum) }),
+            (CellType::Datum(typ), _) => CellValue::Datum({ TypedDatum::new(typ, datum) }),
             (_, INT2OID) => CellValue::Bits(i64::from(datum as i16)),
             (_, INT4OID | DATEOID) => CellValue::Bits(i64::from(datum as i32)),
             (_, BOOLOID) => CellValue::Bits(i64::from(datum as u8 != 0)),
@@ -102,7 +102,7 @@ impl<'h> Spine<'h> {
     /// # Safety
     /// `hash` is finished and nothing else reads it for `'h`; `arm` describes the rows it is asked for; each of
     /// `keys` is an expression over the outer rows with its type, and lives for `'h`.
-    pub(super) unsafe fn new(
+    pub(super) fn new(
         hash: &'h mut CTwoHash,
         arm: &'h PgTupleDesc,
         keys: impl Iterator<Item = (Option<&'h PgNode>, u32)>,
@@ -186,6 +186,6 @@ fn slot_datum(typid: u32, value: &CellValue<'_>) -> Result<Option<usize>, SiftEr
         // SAFETY: the text is borrowed for the call.
         CellValue::Text(text) => Some(cstring_to_text(text)?),
         // SAFETY: a value of the type it is held with.
-        CellValue::Datum(v) => Some(unsafe { datum_copy(v.datum(), v.typ().byval, v.typ().len)?.0 }),
+        CellValue::Datum(v) => Some({ datum_copy(v.datum(), v.typ().byval, v.typ().len)?.0 }),
     })
 }

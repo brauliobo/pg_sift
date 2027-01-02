@@ -383,7 +383,7 @@ impl LookupAccum {
     ) -> Result<(), sift_host::SiftError> {
         if self.buckets.is_empty() {
             if SpecView::new(sp).is_scalar() {
-                return unsafe { pg_lookup_emit_zero(sp, self.key, arg) };
+                return pg_lookup_emit_zero(sp, self.key, arg);
             }
             return Ok(());
         }
@@ -391,7 +391,7 @@ impl LookupAccum {
             if !b.has_rows {
                 continue;
             }
-            unsafe {
+            {
                 pg_lookup_emit_bucket(
                     sp,
                     ext,
@@ -510,7 +510,7 @@ pub(crate) fn sift_rs_scope_lookup_read_member(
             }
             acc.add_cube(sp_ref, &info, sc, dx_ref, ext_ref, cube, eid, bucket, true, &mut cb_inex)
         };
-        let read_ok = unsafe {
+        let read_ok = {
             super::run::time_member::read_member(
                 sc,
                 sp_ref,

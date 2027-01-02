@@ -369,12 +369,12 @@ pub(crate) fn u_pg_get_opcode(opno: u32) -> u32 {
 pub(crate) unsafe fn u_pg_key_value_text(rv: usize, val: *mut SiftColValue) -> Result<(), sift_host::SiftError> {
     unsafe { host_run!(leaf::custom_scan::KeyValue::new(rv as u64, val.cast())) }
 }
-pub(crate) unsafe fn u_pg_array_len(datum: usize) -> Result<usize, sift_host::SiftError> {
+pub(crate) fn u_pg_array_len(datum: usize) -> Result<usize, sift_host::SiftError> {
     let mut req = leaf::primitives::ArrayGetNitems::default();
     req.value0 = datum as u64;
     Ok(call_host_init(req, |r, e| unsafe { r.call(e) })?.index0 as usize)
 }
-pub(crate) unsafe fn u_pg_array_values(datum: usize) -> Result<(u32, Vec<usize>), sift_host::SiftError> {
+pub(crate) fn u_pg_array_values(datum: usize) -> Result<(u32, Vec<usize>), sift_host::SiftError> {
     let mut req = leaf::primitives::DatumGetArrayTypeP::default();
     req.value0 = datum as u64;
     let a = call_host_init(req, |r, e| unsafe { r.call(e) })?;
@@ -386,10 +386,7 @@ pub(crate) unsafe fn u_pg_array_values(datum: usize) -> Result<(u32, Vec<usize>)
     let values = elems.iter().zip(nulls).filter_map(|(&v, &null)| (!null).then_some(v)).collect();
     Ok((a.oid0, values))
 }
-pub(crate) unsafe fn u_pg_make_array(
-    elemtype: u32,
-    vals: &mut [usize],
-) -> Result<Option<(u32, usize)>, sift_host::SiftError> {
+pub(crate) fn u_pg_make_array(elemtype: u32, vals: &mut [usize]) -> Result<Option<(u32, usize)>, sift_host::SiftError> {
     let req = leaf::primitives::GetArrayType::new(2, elemtype);
     let at = call_host_init(req, |r, e| unsafe { r.call(e) })?.oid0;
     if at == 0 {

@@ -30,20 +30,20 @@ pub(crate) const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
 }
 
 #[inline]
-unsafe fn nested_const(list: Option<&sift_abi::PgList>, row: i32, col: i32) -> (Datum, bool) {
+fn nested_const(list: Option<&sift_abi::PgList>, row: i32, col: i32) -> (Datum, bool) {
     let Some(list) = list.filter(|_| row >= 0) else { return (0, true) };
     let inner = unsafe { list_nth(Some(list), row).as_ptr() };
     let Some(values) = (unsafe { inner.cast::<sift_abi::PgList>().as_ref() }) else { return (0, true) };
-    unsafe { list_const(values, col) }
+    list_const(values, col)
 }
 
-pub unsafe fn dim_push_row(
+pub fn dim_push_row(
     sp: &CScopeSpec,
     st_ref: &mut sift_abi::PgCustomScanState,
     v: &mut [Datum],
     n: &mut [bool],
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let st = state_tail(st_ref);
         let (period, member_key) = (st.period, st.member_key_datum);
         let spec = SpecView::new(sp);
@@ -65,13 +65,13 @@ pub unsafe fn dim_push_row(
     }
 }
 
-pub unsafe fn emit_zero_row(
+pub fn emit_zero_row(
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     key: Datum,
     include_keys_col: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let spec = SpecView::new(sp);
         let (cols, sp_aggs) = spec.output();
         let mut v = vec![0usize; cols.len().max(1)];
@@ -93,7 +93,7 @@ pub unsafe fn emit_zero_row(
     }
 }
 
-unsafe fn current_key_group<'a>(ext: Option<&'a CSiftScopeDimExt>, sp: &CScopeSpec) -> Option<super::core::KrRow<'a>> {
+fn current_key_group<'a>(ext: Option<&'a CSiftScopeDimExt>, sp: &CScopeSpec) -> Option<super::core::KrRow<'a>> {
     let ex = ext?;
     let count = sp.nkey_rel_groups.max(0) as usize;
     if count == 0 || ex.cur_kr_vals.is_null() {
@@ -126,12 +126,12 @@ struct BucketEmitRow<'a> {
     aggs: &'a [ScopeAggAccC],
 }
 
-unsafe fn emit_bucket_row(
+fn emit_bucket_row(
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     r: BucketEmitRow<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let spec = SpecView::new(sp);
         let lists = spec.lists();
         let (cols, sp_aggs) = spec.output();
@@ -207,7 +207,7 @@ unsafe fn emit_bucket_row(
     }
 }
 
-pub unsafe fn emit_row_ext(
+pub fn emit_row_ext(
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     sc: &ScopeHandle,
@@ -222,7 +222,7 @@ pub unsafe fn emit_row_ext(
     has_rows: bool,
     aggs: &[ScopeAggAccC],
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         emit_bucket_row(
             st_ref,
             sp,
@@ -245,7 +245,7 @@ pub unsafe fn emit_row_ext(
     }
 }
 
-pub unsafe fn emit_map_dim_bucket(
+pub fn emit_map_dim_bucket(
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     ext: Option<&CSiftScopeDimExt>,
@@ -258,7 +258,7 @@ pub unsafe fn emit_map_dim_bucket(
     on: &[bool],
     aggs: &[ScopeAggAccC],
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         emit_bucket_row(
             st_ref,
             sp,
@@ -280,7 +280,7 @@ pub unsafe fn emit_map_dim_bucket(
     }
 }
 
-pub unsafe fn emit_lookup_bucket(
+pub fn emit_lookup_bucket(
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     ext: Option<&CSiftScopeDimExt>,
@@ -296,7 +296,7 @@ pub unsafe fn emit_lookup_bucket(
     ln: &[bool],
     aggs: &[ScopeAggAccC],
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         emit_bucket_row(
             st_ref,
             sp,
@@ -322,7 +322,7 @@ pub unsafe fn emit_lookup_bucket(
     }
 }
 
-unsafe fn fill_common_col(
+fn fill_common_col(
     sp: &CScopeSpec,
     grain: u32,
     key: Datum,
@@ -336,20 +336,20 @@ unsafe fn fill_common_col(
     } else if ci == SCOPE_COL_MEMBER {
         *v = key;
     } else if ci == SCOPE_COL_MONTH {
-        *v = unsafe { bucket_datum(sp, grain, month)? };
+        *v = bucket_datum(sp, grain, month)?;
     } else {
         return Ok(false);
     }
     Ok(true)
 }
 
-pub unsafe fn bin_band_emit_total_row(
+pub fn bin_band_emit_total_row(
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     l_opt: Option<&SiftScopeLeafAggC>,
     total_dist: u64,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let spec = SpecView::new(sp);
         let (cols, sp_aggs) = spec.output();
         let total_bm = crate::scope::exec::run::gsets::bin_band_total_mask(sp, -1);
@@ -378,7 +378,7 @@ pub unsafe fn bin_band_emit_total_row(
     }
 }
 
-pub unsafe fn bin_band_emit_leaf(
+pub fn bin_band_emit_leaf(
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     grain: u32,
@@ -391,7 +391,7 @@ pub unsafe fn bin_band_emit_leaf(
     member_key_datum: Datum,
     band_dist: Option<(&[u64], u64)>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let mut emitted = false;
         let spec = SpecView::new(sp);
         let lists = spec.lists();
@@ -453,7 +453,7 @@ pub unsafe fn bin_band_emit_leaf(
     }
 }
 
-pub unsafe fn emit_map_each_group(
+pub fn emit_map_each_group(
     st_ref: &mut sift_abi::PgCustomScanState,
     sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
@@ -571,7 +571,7 @@ fn row_keys(st: &crate::scope::exec::run::abi::CScopeStateTail, sp: &CScopeSpec,
     }
 }
 
-pub unsafe fn emit_row(
+pub fn emit_row(
     st_ref: &mut sift_abi::PgCustomScanState,
     key: Datum,
     month: i32,
@@ -698,7 +698,7 @@ pub unsafe fn emit_row(
     }
 }
 
-pub unsafe fn add_row(
+pub fn add_row(
     st_ref: &mut sift_abi::PgCustomScanState,
     c: &SiftScopeCubeAccC,
     key: i64,

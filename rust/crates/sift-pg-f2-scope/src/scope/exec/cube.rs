@@ -150,7 +150,7 @@ impl<'s> OpenKey<'s> {
     pub(crate) fn months(&self, needs: &CSiftScopeQueryNeeds) -> Result<Option<Vec<i32>>, SiftError> {
         let mut inexact = false;
         // SAFETY: the root is null or that of the key in the open scope.
-        let months = unsafe { key_months(self.scope, self.root.as_ref(), self.key, needs, None, &mut inexact)? };
+        let months = { key_months(self.scope, self.root.as_ref(), self.key, needs, None, &mut inexact)? };
         Ok((!inexact).then_some(months))
     }
     /// The rows of the key in `window`.
@@ -162,8 +162,7 @@ impl<'s> OpenKey<'s> {
     ) -> Result<KeyCube<'m>, SiftError> {
         let mut inexact = false;
         // SAFETY: the root is null or that of the key in the open scope.
-        let cube =
-            cx.switch(|| unsafe { read_cube(self.scope, self.root.as_ref(), self.key, *needs, window, &mut inexact) })?;
+        let cube = cx.switch(|| read_cube(self.scope, self.root.as_ref(), self.key, *needs, window, &mut inexact))?;
         Ok(match cube {
             _ if inexact => KeyCube::Inexact,
             Some(raw) => KeyCube::Cube(ScopeCube { raw, cx }),
@@ -200,7 +199,7 @@ impl<'s> OpenKey<'s> {
         check_interrupts_rs()?;
         let mut raw = OwnedCube::default();
         // SAFETY: the summary is that of the open scope, and the reader fills an empty cube.
-        let found = cx.switch(|| unsafe {
+        let found = cx.switch(|| {
             scope_entity_month_cube(self.scope.meta(), member, first, last, true, excluded, *shape, raw.raw_mut())
         })?;
         Ok(found.then_some(ScopeCube { raw, cx }))

@@ -35,7 +35,7 @@ pub(crate) struct PkTableView<'a> {
 impl<'a> PkTableView<'a> {
     /// # Safety
     /// Non-null pointers in `v` must be valid for `(pk_mask + 1)` (or `* n_out`) entries for `'a`.
-    pub(crate) unsafe fn from_join(v: &'a crate::scope::exec::run::abi::CSiftScopeJoinExt) -> Option<Self> {
+    pub(crate) fn from_join(v: &'a crate::scope::exec::run::abi::CSiftScopeJoinExt) -> Option<Self> {
         if v.pk_used.is_null() || v.pk_keys.is_null() || v.pk_vals.is_null() || v.pk_nulls.is_null() || v.n_out <= 0 {
             return None;
         }
@@ -94,7 +94,7 @@ impl<'a> PreparedDimEmit<'a> {
         for f in 0..nf {
             filters.push(spec_v.dim_filter_desc(sc, dx_ref, f).unwrap_or_default());
         }
-        let inputs = unsafe { DimInputs::new(sp, ext) };
+        let inputs = { DimInputs::new(sp, ext) };
         let ngd = info.ngroup_dims.max(0) as usize;
         let gmetas = (0..ngd).map(|s| inputs.group_meta(sp, sc, s)).collect();
         Self { info, dim_slot, filters, inputs, gmetas }
@@ -185,7 +185,7 @@ fn eval_fclause_with_info(
     fc_missing: bool,
     inexact: &mut bool,
 ) -> bool {
-    match eval_dim_fclause_cell(fc, inputs.present, key_sl, ds, dim_kinds, fc_code, fc_missing, |idx, v| unsafe {
+    match eval_dim_fclause_cell(fc, inputs.present, key_sl, ds, dim_kinds, fc_code, fc_missing, |idx, v| {
         dx.is_some_and(|dx| pg_scope_join_filter_match(sp, dx, inputs, idx as i32, v))
     }) {
         None => {
@@ -235,7 +235,7 @@ pub fn sift_f2_scope_ext_filter_matches(
     let info = SpecView::new(sp).spec_info(Some(sc));
     let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
     ds.copy_from_slice(&dim_slot[..SIFT_SCOPE_DIMS_CAP]);
-    let inputs = unsafe { DimInputs::new(sp, ext) };
+    let inputs = { DimInputs::new(sp, ext) };
     let (fc_code, fc_missing) = inputs.clause(j as usize);
     eval_fclause_with_info(sp, dx, &inputs, fc, keys, &ds, &info.dim_kinds, fc_code, fc_missing, inexact)
 }
@@ -324,7 +324,7 @@ pub fn sift_rs_scope_resolve_dim_out(
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     let info = SpecView::new(sp).spec_info(Some(sc));
-    let inputs = unsafe { DimInputs::new(sp, ext) };
+    let inputs = { DimInputs::new(sp, ext) };
     for s in 0..info.ngroup_dims {
         let gm = inputs.group_meta(sp, sc, s as usize);
         if !resolve_one_dim_group(sp, sc, s, &gm, &inputs, keys, dim_slot, rvals, rnulls, inexact)? {
@@ -429,7 +429,7 @@ fn find_or_insert_ext(
         )?
         .unwrap_or(0))
 }
-pub unsafe fn sift_rs_scope_dim_emit_common(
+pub fn sift_rs_scope_dim_emit_common(
     sp_ref: &CScopeSpec,
     sc: &ScopeHandle,
     dx_in: Option<&CSiftScopeDimExec>,
@@ -441,7 +441,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
     arg: &mut sift_abi::PgCustomScanState,
     inexact: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         let info = SpecView::new(sp_ref).spec_info(Some(sc));
         if info.map_each {
             return crate::f2::scope::exec::map_dim::sift_rs_scope_map_dim_emit(

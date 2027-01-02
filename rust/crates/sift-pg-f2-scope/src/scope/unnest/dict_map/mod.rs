@@ -192,7 +192,7 @@ fn dict_dim_keys(u: &CUnRun, d: usize) -> Option<(c_int, c_int)> {
     }
     None
 }
-pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
+pub(crate) fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (x, spec, p) = (&*u.x, &*u.spec, &*u.pipe);
         let fn_id = x.elem.r#fn;
@@ -613,7 +613,7 @@ pub(super) fn dim_key_parts(
         }
     }
 }
-pub(super) unsafe fn build_dim_key_vec(
+pub(super) fn build_dim_key_vec(
     dd: &UnDictDim,
     dict_sv_s: &[CSiftStrView],
     kexpr_valid_s: &[u64],
@@ -704,7 +704,7 @@ pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d:
         }
     }
 }
-pub(crate) unsafe fn resolve_todo_all(
+pub(crate) fn resolve_todo_all(
     u: &mut CUnRun,
     dm: &mut UnDictMapState,
     ntodo: u32,

@@ -10,7 +10,7 @@ impl CUnRun {
     /// Opens the source for `shared`, the columns of several runs, or for this run alone.
     /// # Safety
     /// The run is open, and `shared` lives until the source ends.
-    pub(crate) unsafe fn begin_source(&mut self, shared: Option<&CSiftF2PullSpec>) -> Result<(), SiftError> {
+    pub(crate) fn begin_source(&mut self, shared: Option<&CSiftF2PullSpec>) -> Result<(), SiftError> {
         // SAFETY: the caller keeps `shared` alive, and the run owns its source, its spec and its snapshot.
         unsafe {
             if let Some(source) = self.format1.as_mut() {

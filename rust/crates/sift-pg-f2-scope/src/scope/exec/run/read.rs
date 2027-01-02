@@ -9,8 +9,8 @@ use core::ptr;
 use sift_abi::PgCustomScanState;
 use sift_host::SiftError;
 
-pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i32) -> Result<bool, SiftError> {
-    unsafe { SpecView::new(sp).lists().map_slots.map_or(Ok(false), |slots| const_lists_equal(slots, i, j)) }
+pub(crate) fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i32) -> Result<bool, SiftError> {
+    SpecView::new(sp).lists().map_slots.map_or(Ok(false), |slots| const_lists_equal(slots, i, j))
 }
 
 pub(crate) fn pg_scope_ent_month_info(sc: &ScopeHandle) -> EntMonthInfo {
@@ -90,8 +90,8 @@ pub(crate) fn pg_scope_em_month_presence(
     }
 }
 
-pub(crate) unsafe fn emit_empty_map(sp: &CScopeSpec, key: Datum, arg: &mut PgCustomScanState) -> Result<(), SiftError> {
-    if SpecView::new(sp).is_scalar() { unsafe { emit_zero_row(arg, sp, key, true) } } else { Ok(()) }
+pub(crate) fn emit_empty_map(sp: &CScopeSpec, key: Datum, arg: &mut PgCustomScanState) -> Result<(), SiftError> {
+    if SpecView::new(sp).is_scalar() { emit_zero_row(arg, sp, key, true) } else { Ok(()) }
 }
 
 pub(crate) fn pg_scope_dim_filter_and_group_dims(sp: &CScopeSpec, fdims: &mut [i32], gdims: &mut [i32]) {
@@ -105,7 +105,7 @@ pub(crate) fn pg_scope_dim_filter_and_group_dims(sp: &CScopeSpec, fdims: &mut [i
     }
 }
 
-pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
+pub(crate) fn pg_scope_emit_map_dim_bucket(
     sp: &CScopeSpec,
     ext: Option<&CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
@@ -118,5 +118,5 @@ pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
     aggs: &[ScopeAggAccC],
     arg: &mut PgCustomScanState,
 ) -> Result<(), SiftError> {
-    unsafe { emit_map_dim_bucket(arg, sp, ext, shape, key, bucket, grain, grp_rep, ov, on, aggs) }
+    emit_map_dim_bucket(arg, sp, ext, shape, key, bucket, grain, grp_rep, ov, on, aggs)
 }

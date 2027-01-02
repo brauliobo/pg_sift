@@ -244,7 +244,7 @@ unsafe extern "C" fn end(scan: *mut SiftAggScan) {
 }
 
 impl UnnestParticipant {
-    unsafe fn plan(&mut self, to: &PlanRequest) -> Result<(), SiftError> {
+    fn plan(&mut self, to: &PlanRequest) -> Result<(), SiftError> {
         // SAFETY: the run is open, `out` is null or a plan to fill, and the plan types of the formats have one layout.
         unsafe {
             if !self.u.format1.is_null() {
@@ -289,7 +289,7 @@ impl UnnestParticipant {
         }
     }
     /// Reads the granules `first..first + n` of a part of Format 2.
-    unsafe fn read_part(&mut self, part: &CSiftParPartHdr, first: u32, n: u32) -> Result<(), SiftError> {
+    fn read_part(&mut self, part: &CSiftParPartHdr, first: u32, n: u32) -> Result<(), SiftError> {
         // SAFETY: `begin_pull` opened the pull, and `part` is a part of the plan.
         unsafe {
             let since = *sift_f2_pull_stats(self.u.pull).cast::<CUnPullStats>();

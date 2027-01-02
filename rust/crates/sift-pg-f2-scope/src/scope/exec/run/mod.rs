@@ -69,7 +69,7 @@ impl SavedSource {
 
 impl abi::CScopeStateTail {
     // The open source keeps the selected row alive through emission.
-    unsafe fn set_key_row(&mut self, row: Option<window::KrRow<'_>>) {
+    fn set_key_row(&mut self, row: Option<window::KrRow<'_>>) {
         self.cur_kr_vals = row.map_or(ptr::null_mut(), |r| r.vals.as_ptr().cast_mut());
         self.cur_kr_nulls = row.map_or(ptr::null_mut(), |r| r.nulls.as_ptr().cast_mut());
         self.dim_ext.cur_kr_vals = self.cur_kr_vals;
@@ -105,7 +105,7 @@ impl Default for OpenSource<'_> {
     }
 }
 
-unsafe fn open_nth_source<'a>(
+fn open_nth_source<'a>(
     st_ref: &mut PgCustomScanState,
     estate: &'a PgExecutorState,
     saved: SavedSource,
@@ -194,24 +194,24 @@ unsafe fn open_nth_source<'a>(
     }
 }
 
-unsafe fn prepare_dimensions(
+fn prepare_dimensions(
     scan: &mut PgCustomScanState,
     spec: &CScopeSpec,
     scope: &ScopeHandle,
     use_ext: bool,
     retry: bool,
 ) -> Result<i32, SiftError> {
-    let st = unsafe { state_tail(scan) };
+    let st = { state_tail(scan) };
     let (mut dx, mut ext, mut derived) = (st.dx, st.dim_ext, st.derived);
     let cx = unsafe { st.query_cx.cast::<HostMemCtx>().as_ref() };
     let result =
-        unsafe { dim_prepare_common(scan, spec, scope, &mut dx, use_ext.then_some(&mut ext), retry, cx, &mut derived) };
-    let st = unsafe { state_tail(scan) };
+        { dim_prepare_common(scan, spec, scope, &mut dx, use_ext.then_some(&mut ext), retry, cx, &mut derived) };
+    let st = { state_tail(scan) };
     (st.dx, st.dim_ext, st.derived) = (dx, ext, derived);
     result
 }
 
-unsafe fn read_one_source(
+fn read_one_source(
     st_ref: &mut PgCustomScanState,
     w: &ScopeMonthWindowC,
     os: &mut OpenSource<'_>,
@@ -348,13 +348,13 @@ unsafe fn read_one_source(
     }
 }
 
-unsafe fn read_open_sources(
+fn read_open_sources(
     st_ref: &mut PgCustomScanState,
     spec: &CScopeSpec,
     opened: &mut [OpenSource<'_>],
     w: &ScopeMonthWindowC,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let st = state_tail(st_ref);
         let saved = SavedSource { spec: st.spec, rel: st.rel, km: st.km };
         let mut merge = if opened.len() == 1 { None } else { Some(ScopeMerge::new(Some(spec))?) };
@@ -393,7 +393,7 @@ unsafe fn read_open_sources(
     }
 }
 
-unsafe fn close_sources(
+fn close_sources(
     st_ref: &mut PgCustomScanState,
     saved: SavedSource,
     opened: &mut [OpenSource<'_>],
@@ -423,7 +423,7 @@ unsafe fn close_sources(
     }
 }
 
-unsafe fn finish_run(
+fn finish_run(
     st_ref: &mut PgCustomScanState,
     from_summary: bool,
     fallback: Option<&'static ::core::ffi::CStr>,
@@ -454,7 +454,7 @@ unsafe fn finish_run(
     }
 }
 
-unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &PgExecutorState) -> Result<(), SiftError> {
+fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &PgExecutorState) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ref);
         let spec_p = st.spec;

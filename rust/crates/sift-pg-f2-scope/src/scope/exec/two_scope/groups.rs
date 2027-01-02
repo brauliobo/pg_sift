@@ -59,7 +59,7 @@ pub(super) struct TypedDatum<'a> {
 impl TypedDatum<'_> {
     /// # Safety
     /// `datum` is a value of `typ`, which is as in the catalog, and what it points to does not change for the lifetime.
-    pub(super) const unsafe fn new(typ: DatumType, datum: usize) -> Self {
+    pub(super) const fn new(typ: DatumType, datum: usize) -> Self {
         Self { typ, datum, held: PhantomData }
     }
     pub(super) const fn typ(&self) -> DatumType {
@@ -162,7 +162,7 @@ pub(super) struct CellGroups<'g> {
 impl<'g> CellGroups<'g> {
     /// # Safety
     /// `group` is an open aggregate that nothing else uses for the lifetime.
-    pub(super) unsafe fn new(
+    pub(super) fn new(
         group: &'g mut CSiftAggGroup,
         keys: impl IntoIterator<Item = CellType>,
     ) -> Result<Self, SiftError> {

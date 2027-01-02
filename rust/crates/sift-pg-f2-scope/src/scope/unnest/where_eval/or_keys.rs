@@ -80,7 +80,7 @@ pub(super) unsafe fn where_key(
     k.sk_argument = rv;
     k.sk_flags = (if saop { UN_SK_SEARCHARRAY } else { 0 }) | (if rn { UN_SK_ISNULL } else { 0 });
     if bq && (k.sk_flags & UN_SK_SEARCHARRAY) != 0 && (k.sk_flags & UN_SK_ISNULL) == 0 {
-        let nitems = unsafe { u_pg_array_len(rv) }?;
+        let nitems = { u_pg_array_len(rv) }?;
         let (mut wm_kb, mut hm, mut ef) = (0, 0, false);
         u_pg_globals(&mut wm_kb, &mut hm, &mut ef);
         let pv_lim = unsafe { crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES) } as usize;

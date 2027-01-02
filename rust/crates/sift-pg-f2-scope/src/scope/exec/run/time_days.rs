@@ -45,7 +45,7 @@ impl Drop for SinkGuard {
     }
 }
 
-unsafe fn read_days_cubes_pair(
+fn read_days_cubes_pair(
     meta: &crate::f2::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     is_v3_pl: bool,
@@ -104,7 +104,7 @@ unsafe fn read_days_cubes_pair(
     Ok(ok)
 }
 
-pub(super) unsafe fn read_days_or_weeks<F>(
+pub(super) fn read_days_or_weeks<F>(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
     root: Option<&SiftScopeL2RootC>,
@@ -387,7 +387,7 @@ where
     }
 }
 
-pub unsafe fn dist_check(
+pub fn dist_check(
     sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
     w: Option<&ScopeMonthWindowC>,

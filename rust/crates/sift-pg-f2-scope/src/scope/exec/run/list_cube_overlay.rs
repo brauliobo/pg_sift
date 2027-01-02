@@ -11,7 +11,7 @@ use sift_f2_cube::list_cube::{ListCubeReader, SlcRangeSource};
 use sift_host::SiftError;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
+pub(super) fn run_list_cube_overlay<S: SlcRangeSource>(
     st: &mut ListScan<'_>,
     st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,

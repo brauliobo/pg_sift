@@ -118,7 +118,7 @@ fn level(
             member_calls: calls.members,
             join: keys.join,
             spine: query.spine(hash, &keys.of_row, cx)?,
-            groups: unsafe { CellGroups::new(group, keys.cells) }?,
+            groups: { CellGroups::new(group, keys.cells) }?,
         };
         Ok(emitter.emit(stage)?)
     })();

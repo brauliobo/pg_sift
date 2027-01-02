@@ -247,7 +247,7 @@ unsafe fn in_isect(ds: &[*const CSiftStarDim], s: *const CSiftStarDim, r: u32) -
     }
     true
 }
-unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<(), sift_host::SiftError> {
+fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
         let is_base = arm_idx == plan.base_idx;
@@ -455,10 +455,7 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
         Ok(())
     }
 }
-pub(crate) unsafe fn two_stream_bind_inner(
-    plan: &mut StreamPlan,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn two_stream_bind_inner(plan: &mut StreamPlan, ok_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
         let (bi, mut b_ok) = (plan.base_idx, false);

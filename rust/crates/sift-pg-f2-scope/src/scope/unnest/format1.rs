@@ -117,7 +117,7 @@ impl Format1Source {
     fn stores_all(&self) -> bool {
         self.elems.len() == self.slots.len()
     }
-    pub(crate) unsafe fn begin(&mut self, range: Option<&SiftF1RangeC>) -> Result<(), SiftError> {
+    pub(crate) fn begin(&mut self, range: Option<&SiftF1RangeC>) -> Result<(), SiftError> {
         self.stats = CUnPullStats::default();
         let spec = ElementScanSpec {
             input: &self.input,
@@ -234,7 +234,7 @@ fn leave_unread(stream: &mut CSiftF2ElemStream, n_parents: u32, zeros: &[u64]) {
 }
 
 /// The column of the run that reads `col`, added when no column does.
-pub(crate) unsafe fn column_index(u: &mut CUnRun, col: &CSiftAggCol, month: bool) -> Result<c_int, SiftError> {
+pub(crate) fn column_index(u: &mut CUnRun, col: &CSiftAggCol, month: bool) -> Result<c_int, SiftError> {
     let input = element_scan_column(col)?;
     // SAFETY: the run owns its source and its `ncols` columns.
     unsafe {
@@ -273,7 +273,7 @@ pub(crate) struct ScanKeys {
 }
 
 /// Restricts the source of a run that shares its scan with no other run.
-pub(crate) unsafe fn restrict_source(u: &mut CUnRun, keys: ScanKeys, counts: bool) -> Result<(), SiftError> {
+pub(crate) fn restrict_source(u: &mut CUnRun, keys: ScanKeys, counts: bool) -> Result<(), SiftError> {
     // SAFETY: the run is open, and owns its source.
     unsafe {
         let source = &mut *u.format1;

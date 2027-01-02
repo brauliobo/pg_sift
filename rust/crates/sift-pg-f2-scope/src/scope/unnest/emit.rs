@@ -78,7 +78,7 @@ unsafe fn pair_buf_op_empty(
 pub(crate) unsafe fn heap_flush_inner(u: &mut CUnRun, fact: *const CSiftVec) -> Result<(), sift_host::SiftError> {
     unsafe { pair_buf_op_empty(u, fact, 0, 0, 0) }
 }
-unsafe fn heap_row_kept(u: &mut CUnRun, tid: u64, kept_out: &mut bool) -> Result<(), sift_host::SiftError> {
+fn heap_row_kept(u: &mut CUnRun, tid: u64, kept_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut found = false;
         sift_pg_base::guard::call_host(|err| {
@@ -134,7 +134,7 @@ unsafe fn held_row_reads(
     *any_out = any;
     Ok(())
 }
-unsafe fn heap_next_chunk(
+fn heap_next_chunk(
     u: &mut CUnRun,
     h: &mut CUHeapIter,
     ev: &mut [CSiftVec; UN_XELEM_COLS],
@@ -395,7 +395,7 @@ fn need_met(xt: &crate::shared::CSiftAggXTest, yes: bool, known: bool) -> bool {
             !yes
         }
 }
-unsafe fn heap_flags(
+fn heap_flags(
     u: &mut CUnRun,
     row: u32,
     is_where: bool,
@@ -543,7 +543,7 @@ unsafe fn heap_flags(
         Ok(false)
     }
 }
-pub(crate) unsafe fn emit_test_heap_row_inner(u: &mut CUnRun, tid: u64, row: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) fn emit_test_heap_row_inner(u: &mut CUnRun, tid: u64, row: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rmt_root = un_rmt_root_cx(u);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rmt_root);

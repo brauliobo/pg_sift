@@ -55,7 +55,7 @@ impl ScopeKeyListOut {
     }
 }
 
-pub unsafe fn scope_key_list(
+pub fn scope_key_list(
     key_es: Option<&mut ExprState>,
     key_type: Oid,
     array: bool,
@@ -64,7 +64,7 @@ pub unsafe fn scope_key_list(
     ec: Option<&PgExprContext>,
     n_group_cols: i32,
 ) -> Result<Option<ScopeKeyListOut>, SiftError> {
-    unsafe {
+    {
         let mut named: Vec<i64> = Vec::new();
         let has_key = key_es.is_some();
         if let Some(es) = key_es {
@@ -134,8 +134,8 @@ pub struct KrGroup<'a> {
     pub keys: Vec<i64>,
 }
 
-pub unsafe fn scope_group_kr<'a>(sp: &CScopeSpec, rows: &'a ScopeKeyListOut) -> Result<Vec<KrGroup<'a>>, SiftError> {
-    unsafe {
+pub fn scope_group_kr<'a>(sp: &CScopeSpec, rows: &'a ScopeKeyListOut) -> Result<Vec<KrGroup<'a>>, SiftError> {
+    {
         let keys = &rows.keys;
         if keys.is_empty() {
             return Ok(Vec::new());
@@ -223,7 +223,7 @@ fn finish_conv_bound(t: i64, ovf: i32, strat: i32, upper: bool, out: &mut i64, h
     finish_dst_bound(v, val, clr, out, hi_max)
 }
 
-unsafe fn eval_bound(
+fn eval_bound(
     ec: &PgExprContext,
     coltype: Oid,
     e: &mut ExprState,
@@ -325,7 +325,7 @@ unsafe fn eval_bound(
     }
 }
 
-pub unsafe fn bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool, SiftError> {
+pub fn bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool, SiftError> {
     let start = bucket_start(grain, bucket);
     if sp.time_type == DATEOID && start >= END_TIMESTAMP {
         return Ok(false);
@@ -338,7 +338,7 @@ pub unsafe fn bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool
     }))
 }
 
-pub unsafe fn bucket_datum(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<Datum, SiftError> {
+pub fn bucket_datum(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<Datum, SiftError> {
     unsafe {
         let start = bucket_start(grain, bucket);
         if sp.month_shifted {
@@ -382,7 +382,7 @@ pub unsafe fn bucket_datum(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<D
     }
 }
 
-pub unsafe fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, SiftError> {
+pub fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, SiftError> {
     unsafe {
         if tz_is_utc() {
             return Ok(true);
@@ -413,7 +413,7 @@ pub unsafe fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, Sift
     }
 }
 
-pub unsafe fn month_window(
+pub fn month_window(
     ec: Option<&PgExprContext>,
     spec: &CScopeSpec,
     st: &super::abi::CScopeStateTail,
@@ -479,7 +479,7 @@ pub unsafe fn month_window(
     }
 }
 
-pub unsafe fn apply_period_shift(scopes: Option<&PgList>, spec0: &mut CScopeSpec, period: i32) {
+pub fn apply_period_shift(scopes: Option<&PgList>, spec0: &mut CScopeSpec, period: i32) {
     let scopes_p = scopes.map_or(ptr::null(), ptr::from_ref);
     let scopes_it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CScopeSpec>(scopes_p.cast()) };
     for spec in core::iter::once(ptr::from_mut(spec0)).chain(scopes_it) {

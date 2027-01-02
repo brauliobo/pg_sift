@@ -157,7 +157,7 @@ pub(crate) unsafe fn t_pg_tle_expr(tl: *const c_void, att: c_int) -> *const c_vo
         a.arg0.cast()
     }
 }
-pub(crate) unsafe fn t_pg_unique_id(
+pub(crate) fn t_pg_unique_id(
     sr: &CSiftAggScanSrc,
     attno: c_int,
     typid: u32,

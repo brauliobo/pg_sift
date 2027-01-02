@@ -29,7 +29,7 @@ pub(crate) fn joined_edge_cubes(
     }
     Ok(())
 }
-pub(super) unsafe fn read_member_partial<F>(
+pub(super) fn read_member_partial<F>(
     sc: &ScopeHandle,
     meta: &crate::f2::cube::abi::SiftScopeMetaC,
     sp: &CScopeSpec,

@@ -75,30 +75,30 @@ impl MergeHost {
         self.sort.is_some()
     }
 
-    unsafe fn copy_key(&self, cx: McxtRef<'_>, key: Datum) -> Result<(Datum, usize), SiftError> {
+    fn copy_key(&self, cx: McxtRef<'_>, key: Datum) -> Result<(Datum, usize), SiftError> {
         if self.key_byval {
             return Ok((key, 0));
         }
         // SAFETY: the caller passes a key of this type.
-        cx.switch(|| unsafe { datum_copy(key, false, self.key_len) })
+        cx.switch(|| datum_copy(key, false, self.key_len))
     }
 
     /// A copy of `key` that lives until [`Self::start_sort`], and its size.
     ///
     /// # Safety
     /// `key` is a value of the key type.
-    pub(crate) unsafe fn keep_row_key(&self, key: Datum) -> Result<(Datum, usize), SiftError> {
+    pub(crate) fn keep_row_key(&self, key: Datum) -> Result<(Datum, usize), SiftError> {
         // SAFETY: the caller's promise about `key` is passed on.
-        unsafe { self.copy_key(self.row_keys.mcxt(), key) }
+        self.copy_key(self.row_keys.mcxt(), key)
     }
 
     /// A copy of `key` that lives until [`Self::end_group`].
     ///
     /// # Safety
     /// `key` is a value of the key type.
-    pub(crate) unsafe fn keep_group_key(&self, key: Datum) -> Result<Datum, SiftError> {
+    pub(crate) fn keep_group_key(&self, key: Datum) -> Result<Datum, SiftError> {
         // SAFETY: the caller's promise about `key` is passed on.
-        unsafe { self.copy_key(self.group_key.mcxt(), key) }.map(|(key, _)| key)
+        { self.copy_key(self.group_key.mcxt(), key) }.map(|(key, _)| key)
     }
 
     pub(crate) fn end_group(&mut self) -> Result<(), SiftError> {
@@ -109,12 +109,12 @@ impl MergeHost {
     ///
     /// # Safety
     /// `a` and `b` are values of the key type.
-    pub(crate) unsafe fn compare(&self, a: Datum, b: Datum) -> Result<i32, SiftError> {
+    pub(crate) fn compare(&self, a: Datum, b: Datum) -> Result<i32, SiftError> {
         let Some(key_cmp) = (unsafe { self.key_cmp.cast::<sift_pg_sys::pg::FmgrInfo>().as_mut() }) else {
             return Ok(0);
         };
         // SAFETY: the function compares keys of this type.
-        unsafe { cmp2_c_coll(key_cmp, a, b) }
+        cmp2_c_coll(key_cmp, a, b)
     }
 
     /// Starts the sort that takes rows from now on.
@@ -167,7 +167,7 @@ impl MergeHost {
     ///
     /// # Safety
     /// `key` is a value of the key type.
-    pub(crate) unsafe fn put(&self, key: Datum, month: i32, payload: &[u8]) -> Result<(), SiftError> {
+    pub(crate) fn put(&self, key: Datum, month: i32, payload: &[u8]) -> Result<(), SiftError> {
         let (sort, bytes) = (self.sort()?, 4 + payload.len());
         // SAFETY: the varlena is allocated with its header, and the slot has a column for each value.
         unsafe {

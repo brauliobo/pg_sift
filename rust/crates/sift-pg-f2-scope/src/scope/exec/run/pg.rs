@@ -39,7 +39,7 @@ pub const PV_TWO_TARGET: u32 = 9;
 pub use crate::pg::externs::{sift_f2agg_mcxt_create, sift_f2e_pg_collation_deterministic, sift_f2e_pg_varlena_bytes};
 
 #[inline]
-pub unsafe fn state_tail(st: &mut PgCustomScanState) -> &mut CScopeStateTail {
+pub fn state_tail(st: &mut PgCustomScanState) -> &mut CScopeStateTail {
     unsafe { &mut *f2s_pg_state_tail(st) }
 }
 
@@ -80,17 +80,17 @@ pub use crate::host::pg_list_nth as list_nth;
 use crate::host::pg_list_nth_int;
 use leaf::primitives as primitive;
 
-pub unsafe fn list_const(l: &PgList, idx: i32) -> (Datum, bool) {
+pub fn list_const(l: &PgList, idx: i32) -> (Datum, bool) {
     let node = unsafe { node_view(list_nth(Some(l), idx).as_ptr().cast::<sift_abi::PgNode>().as_ref(), false) };
     (node.value as Datum, node.is_null)
 }
 
-pub unsafe fn list_str<'a>(l: &'a PgList, idx: i32) -> &'a [u8] {
+pub fn list_str<'a>(l: &'a PgList, idx: i32) -> &'a [u8] {
     let text = unsafe { primitive::StrVal::new(list_nth(Some(l), idx).as_ptr().cast()).query().arg0.cast::<c_char>() };
     unsafe { sift_pg_base::cstr::cstr_bytes(text) }
 }
 
-pub unsafe fn list_int_pair(l: &PgList, idx: i32) -> (i32, i32) {
+pub fn list_int_pair(l: &PgList, idx: i32) -> (i32, i32) {
     unsafe {
         let pair = list_nth(Some(l), idx).as_ptr();
         if node_view(pair.cast::<sift_abi::PgNode>().as_ref(), false).kind != 8 {
@@ -107,14 +107,14 @@ pub unsafe fn list_int_pair(l: &PgList, idx: i32) -> (i32, i32) {
     }
 }
 
-pub unsafe fn const_lists_equal(l: &PgList, i: i32, j: i32) -> Result<bool, SiftError> {
+pub fn const_lists_equal(l: &PgList, i: i32, j: i32) -> Result<bool, SiftError> {
     use sift_pg_base::pg::{borrow::PgListRef, exprs};
     // SAFETY: the caller passes a list of lists of constants.
     let values = |n| unsafe { PgListRef::<sift_pg_sys::pg::Node>::from_raw(list_nth(Some(l), n).as_ptr().cast()) };
     exprs::same_values(values(i), values(j))
 }
 
-pub unsafe fn tlist_varattno(tlist: &PgList, idx: i32) -> i32 {
+pub fn tlist_varattno(tlist: &PgList, idx: i32) -> i32 {
     let expr = unsafe { *list_nth(Some(tlist), idx).as_ptr().cast::<*mut c_void>().add(1) };
     unsafe { node_view(expr.cast::<sift_abi::PgNode>().as_ref(), false).attno }
 }
@@ -136,7 +136,7 @@ impl CssMeta<'_> {
         self.ec.ok_or_else(|| SiftError::invariant("missing scope expression context"))
     }
 
-    pub unsafe fn child(&mut self, idx: i32) -> Option<&mut PlanState> {
+    pub fn child(&mut self, idx: i32) -> Option<&mut PlanState> {
         if !(0..self.nps).contains(&idx) {
             return None;
         }
@@ -145,7 +145,7 @@ impl CssMeta<'_> {
         unsafe { child.cast::<PlanState>().as_mut() }
     }
 
-    pub unsafe fn eval(&mut self, idx: i32) -> Result<(Datum, bool, u32), SiftError> {
+    pub fn eval(&mut self, idx: i32) -> Result<(Datum, bool, u32), SiftError> {
         let list = self
             .expr_list
             .filter(|_| (0..self.nexprs).contains(&idx))
@@ -158,11 +158,11 @@ impl CssMeta<'_> {
 }
 
 #[inline]
-pub unsafe fn css_meta(css: &mut PgCustomScanState) -> CssMeta<'_> {
-    unsafe { scan_parts(css) }.1
+pub fn css_meta(css: &mut PgCustomScanState) -> CssMeta<'_> {
+    { scan_parts(css) }.1
 }
 
-pub unsafe fn scan_parts(css: &mut PgCustomScanState) -> (&mut CScopeStateTail, CssMeta<'_>) {
+pub fn scan_parts(css: &mut PgCustomScanState) -> (&mut CScopeStateTail, CssMeta<'_>) {
     let meta = unsafe { leaf::custom_scan::Spec::new(css.as_ptr().cast()).query() };
     let tail = unsafe { &mut *meta.arg0.cast::<CScopeStateTail>() };
     let leaf::custom_scan::Spec { arg1: ps_list, arg2: expr_list, arg3: tlist, arg6: ps, .. } = meta;
@@ -180,7 +180,7 @@ pub unsafe fn scan_parts(css: &mut PgCustomScanState) -> (&mut CScopeStateTail, 
     (tail, inputs)
 }
 
-unsafe fn child_run(child: &mut PlanState, rescan: bool) -> Result<Option<&mut HostSlot>, SiftError> {
+fn child_run(child: &mut PlanState, rescan: bool) -> Result<Option<&mut HostSlot>, SiftError> {
     let child_p = ptr::from_mut(child).cast::<c_void>();
     unsafe {
         let estate = *child_p.cast::<*mut c_void>().add(2);
@@ -197,15 +197,15 @@ unsafe fn child_run(child: &mut PlanState, rescan: bool) -> Result<Option<&mut H
     }
 }
 
-pub unsafe fn child_next(child: &mut PlanState) -> Result<Option<&mut HostSlot>, SiftError> {
-    unsafe { child_run(child, false) }
+pub fn child_next(child: &mut PlanState) -> Result<Option<&mut HostSlot>, SiftError> {
+    child_run(child, false)
 }
 
-pub unsafe fn child_rescan(child: &mut PlanState) -> Result<(), SiftError> {
-    unsafe { child_run(child, true) }.map(drop)
+pub fn child_rescan(child: &mut PlanState) -> Result<(), SiftError> {
+    { child_run(child, true) }.map(drop)
 }
 
-pub(super) unsafe fn output_attrs(
+pub(super) fn output_attrs(
     plan: &mut PlanState,
     skip: i32,
     lengths: &mut [i16],
@@ -234,7 +234,7 @@ pub fn copy_column(slot: &HostSlot, index: usize) -> Result<Option<Datum>, SiftE
     let Some(value) = slot.value(index)? else { return Ok(None) };
     let column = slot_column(slot, index)?;
     // SAFETY: the value is of the type of its column.
-    unsafe { datum_copy(value, column.by_value, column.size) }.map(|copy| Some(copy.0))
+    { datum_copy(value, column.by_value, column.size) }.map(|copy| Some(copy.0))
 }
 
 /// Column `index` of the row in `slot`, counted from 0.
@@ -242,7 +242,7 @@ pub fn slot_column(slot: &HostSlot, index: usize) -> Result<SlotColumn, SiftErro
     slot.column(index).ok_or_else(|| SiftError::invariant("a slot has no column at this position"))
 }
 
-unsafe fn eval_in_plan(
+fn eval_in_plan(
     es: &mut ExprState,
     ec: Option<&PgExprContext>,
     ps: Option<&mut PlanState>,
@@ -259,8 +259,8 @@ unsafe fn eval_in_plan(
     Ok((value.value0 as Datum, value.flag0))
 }
 
-pub unsafe fn eval_expr(es: &mut ExprState, ec: &PgExprContext) -> Result<(Datum, bool), SiftError> {
-    unsafe { eval_in_plan(es, Some(ec), None) }
+pub fn eval_expr(es: &mut ExprState, ec: &PgExprContext) -> Result<(Datum, bool), SiftError> {
+    eval_in_plan(es, Some(ec), None)
 }
 
 pub unsafe fn init_expr(ps: Option<&mut PlanState>, expr: &sift_abi::PgNode) -> Result<(*mut c_void, u32), SiftError> {
@@ -272,7 +272,7 @@ pub unsafe fn init_expr(ps: Option<&mut PlanState>, expr: &sift_abi::PgNode) -> 
     Ok((state.arg0.cast(), typ.oid0))
 }
 
-pub unsafe fn init_and_eval_expr(
+pub fn init_and_eval_expr(
     mut ps: Option<&mut PlanState>,
     expr: &sift_abi::PgNode,
     ec: Option<&PgExprContext>,
@@ -280,7 +280,7 @@ pub unsafe fn init_and_eval_expr(
     let (es, oid) = unsafe { init_expr(ps.as_deref_mut(), expr) }?;
     let state =
         unsafe { es.cast::<ExprState>().as_mut() }.ok_or_else(|| SiftError::invariant("missing expression state"))?;
-    let (value, null) = unsafe { eval_in_plan(state, ec, ps) }?;
+    let (value, null) = { eval_in_plan(state, ec, ps) }?;
     Ok((value, null, oid))
 }
 
@@ -292,11 +292,11 @@ pub(crate) struct GroupOps {
 }
 
 impl GroupOps {
-    pub(crate) unsafe fn hash(&self, coll: u32, value: Datum) -> Result<u32, SiftError> {
+    pub(crate) fn hash(&self, coll: u32, value: Datum) -> Result<u32, SiftError> {
         unsafe { hash1_coll(&mut *self.hash.as_ptr(), coll, value) }
     }
 
-    pub(crate) unsafe fn equal(&self, coll: u32, a: Datum, b: Datum) -> Result<bool, SiftError> {
+    pub(crate) fn equal(&self, coll: u32, a: Datum, b: Datum) -> Result<bool, SiftError> {
         unsafe { eq2_coll(&mut *self.eq.as_ptr(), coll, a, b) }
     }
 
@@ -316,28 +316,28 @@ pub(crate) fn type_ops(typid: u32) -> Result<(Option<GroupOps>, i16, bool), Sift
     Ok((pair, ty.index0 as i16, ty.flag0))
 }
 
-pub unsafe fn hash1_coll(fmgr: &mut FmgrInfo, coll: u32, val: Datum) -> Result<u32, SiftError> {
+pub fn hash1_coll(fmgr: &mut FmgrInfo, coll: u32, val: Datum) -> Result<u32, SiftError> {
     call_host_init(primitive::DatumGetUint32::new(coll, ptr::from_mut(fmgr).cast(), val as u64), |r, err| unsafe {
         r.call(err)
     })
     .map(|hash| hash.oid0)
 }
 
-pub unsafe fn eq2_coll(fmgr: &mut FmgrInfo, coll: u32, a: Datum, b: Datum) -> Result<bool, SiftError> {
+pub fn eq2_coll(fmgr: &mut FmgrInfo, coll: u32, a: Datum, b: Datum) -> Result<bool, SiftError> {
     call_host_init(primitive::EqualDatums::new(ptr::from_mut(fmgr).cast(), coll, a as u64, b as u64), |r, err| unsafe {
         r.call(err)
     })
     .map(|equal| equal.equal)
 }
 
-pub unsafe fn cmp2_c_coll(fmgr: &mut FmgrInfo, a: Datum, b: Datum) -> Result<i32, SiftError> {
+pub fn cmp2_c_coll(fmgr: &mut FmgrInfo, a: Datum, b: Datum) -> Result<i32, SiftError> {
     call_host_init(primitive::DatumGetInt32::new(0, ptr::from_mut(fmgr).cast(), a as u64, b as u64), |r, err| unsafe {
         r.call(err)
     })
     .map(|cmp| cmp.index0)
 }
 
-pub unsafe fn datum_copy(d: Datum, byval: bool, len: i16) -> Result<(Datum, usize), SiftError> {
+pub fn datum_copy(d: Datum, byval: bool, len: i16) -> Result<(Datum, usize), SiftError> {
     let copy =
         call_host_init(primitive::DatumGetSize::new(d as u64, byval, i32::from(len)), |r, err| unsafe { r.call(err) })?;
     Ok((copy.value0 as Datum, copy.value1 as usize))
@@ -357,7 +357,7 @@ pub fn tz_is_utc() -> bool {
     unsafe { primitive::Catalog231::new(1).query().flag0 }
 }
 
-pub unsafe fn list_first_int(l: &PgList, idx: i32) -> i32 {
+pub fn list_first_int(l: &PgList, idx: i32) -> i32 {
     unsafe {
         let pair = list_nth(Some(l), idx).as_ptr();
         if node_view(pair.cast::<sift_abi::PgNode>().as_ref(), false).kind != 8 {
