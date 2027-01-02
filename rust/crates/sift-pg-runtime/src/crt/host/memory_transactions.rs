@@ -210,7 +210,7 @@ pub(crate) fn sift_r3_host_test_disk_full(nblocks: u32) -> Result<(), SiftError>
     Ok(())
 }
 pub(crate) fn sift_r3_host_catalog_prime() -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_init_catalog() }
+    pg::sift_crt_pg_init_catalog()
 }
 #[inline]
 pub(crate) fn sift_r3_host_dir_test_unlocked() {

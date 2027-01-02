@@ -56,9 +56,9 @@ pub(crate) fn fsm_reuse_log(rel: &HostRel, extents: &[wire::SiftFsmExtent]) -> R
         return Ok(());
     }
     let mut info = [0u32; 5];
+    pg::sift_crt_pg_locator(rel, &mut info);
     // SAFETY: the relation is open, and the records are writable and live through the calls.
     unsafe {
-        pg::sift_crt_pg_locator(rel.as_ptr().cast(), info.as_mut_ptr().cast());
         let mut rec = CSiftXlStructReuse {
             locator: pg_types::CRelFileLocator { spc_oid: info[1], db_oid: info[2], rel_number: info[3] },
             blocks: [0; 64],
@@ -270,7 +270,7 @@ pub(crate) fn check_dispatch_rel(mut ck: Option<&mut CCheck>, relid: u32, heapal
         let am = queries::relid_relam(relid);
         let cat = &*sift_catalog();
         if am == cat.tbl_am {
-            pg::sift_crt_pg_check_table(a_p0.cast(), a_u0)?;
+            pg::sift_crt_pg_check_table(ck.as_deref().map(|c| &*ptr::from_ref(c).cast()), a_u0)?;
             if !heapall {
                 return Ok(());
             }
@@ -300,9 +300,9 @@ pub(crate) fn check_dispatch_rel(mut ck: Option<&mut CCheck>, relid: u32, heapal
         } else if crate::crt::host::pg_syms::sift_am_oid_is_derived(am) {
             pg::sift_crt_pg_check_derived(a_p0.cast(), a_u0)
         } else if am == cat.col_am {
-            pg::sift_crt_pg_check_col(a_p0.cast(), a_u0, a_u1)
+            pg::sift_crt_pg_check_col(ck.as_deref_mut().map(|c| &mut *ptr::from_mut(c).cast()), a_u0, a_u1)
         } else {
-            pg::sift_crt_pg_check_bm25(a_p0.cast(), a_u0, a_u1)
+            pg::sift_crt_pg_check_bm25(ck.as_deref().map(|c| &*ptr::from_ref(c).cast()), a_u0, a_u1)
         }
     }
 }

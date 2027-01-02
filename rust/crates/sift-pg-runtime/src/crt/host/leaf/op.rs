@@ -70,24 +70,20 @@ pub(crate) fn prog_res_bound(
     unsafe { pg::sift_crt_pg_resource_bound(inputs, ptr::from_mut(bound).cast(), resource) }
 }
 pub(crate) fn explain_index_stats(stats: &mut CSiftIndexStats, a_u0: u64) -> Result<bool, SiftError> {
-    unsafe {
-        let a_p0 = ptr::from_mut(stats).cast::<u8>();
-        let open = open_index_lock(a_u0 as u32, LockMode::ACCESS_SHARE)?;
-        let idx = open.as_ptr().cast::<u8>();
-        let am = crate::crt::host::leaf::q_sql::sql_rel_am(&open);
-        let cat = &*sift_catalog();
-        let res = if am == cat.am {
-            pg::sift_crt_pg_bm25_stats(idx.cast(), a_p0.cast())
-        } else if am == cat.col_am {
-            if crate::crt::host::io_meta::sift_meta_is_f2(idx.cast()) {
-                pg::sift_crt_pg_f2_stats(idx.cast(), a_p0.cast())
-            } else {
-                pg::sift_crt_pg_col_stats(idx.cast(), a_p0.cast())
-            }
+    let open = open_index_lock(a_u0 as u32, LockMode::ACCESS_SHARE)?;
+    let am = crate::crt::host::leaf::q_sql::sql_rel_am(&open);
+    let cat = unsafe { &*sift_catalog() };
+    let st = unsafe { &mut *ptr::from_mut(stats).cast() };
+    if am == cat.am {
+        pg::sift_crt_pg_bm25_stats(&open, st)?;
+    } else if am == cat.col_am {
+        if unsafe { crate::crt::host::io_meta::sift_meta_is_f2(open.as_ptr()) } {
+            pg::sift_crt_pg_f2_stats(&open, st)?;
         } else {
-            return Ok(false);
-        };
-        res?;
-        Ok(true)
+            pg::sift_crt_pg_col_stats(&open, st)?;
+        }
+    } else {
+        return Ok(false);
     }
+    Ok(true)
 }

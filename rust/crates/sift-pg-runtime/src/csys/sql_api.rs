@@ -154,8 +154,7 @@ fn recovery_in_progress() -> bool {
 /// How a relation uses its file.
 pub(crate) fn space_of(r: &CApiRel) -> Result<CApiSpace, SiftError> {
     let mut space = CApiSpace::default();
-    // SAFETY: the relation is open.
-    space.relation_blocks = i64::from(unsafe { pg::sift_crt_pg_nblocks(r.relation().as_ptr().cast()) }?);
+    space.relation_blocks = i64::from(pg::sift_crt_pg_nblocks(r.relation())?);
     if r.peek.status == SIFT_FMT_EMPTY {
         space.busy_known = true;
         space.has_vblocks = r.am == SIFT_API_TABLE;
@@ -302,8 +301,7 @@ pub(crate) fn sift_rs_maintain_exec(relid: u32) -> Result<CMaintainResult, SiftE
         });
     }
     if pace.is_some() {
-        // SAFETY: waits on the backend thread.
-        unsafe { pg::sift_crt_pg_pace_pay() }?;
+        pg::sift_crt_pg_pace_pay()?;
     }
     Ok(done)
 }

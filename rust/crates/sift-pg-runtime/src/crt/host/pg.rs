@@ -96,13 +96,13 @@ macro_rules! pg_ptr_queries {
 }
 pg_actions! { safe;
     sift_crt_pg_rescan_one(oid: u32);
+    sift_crt_pg_rescan(p0: &HostRel);
+    sift_crt_pg_derived_request(p0: &HostRel);
 }
 pg_actions! {
     sift_crt_pg_phase_total(p0: *mut sift_abi::HostRel, p1: *mut core::ffi::c_char, p2: *mut SiftBoundValue);
     sift_crt_pg_read_page(index: *mut HostRel, dst: *mut u8, block: u32, gen_id: u64, kind: i32, used: *mut u32);
     sift_crt_pg_peek_meta(index: *mut HostRel, held: i32, dst: *mut u8, is_new: *mut bool, valid: *mut bool, kind: *mut u16, used: *mut u32);
-    sift_crt_pg_rescan(p0: *mut sift_abi::HostRel);
-    sift_crt_pg_derived_request(p0: *mut sift_abi::HostRel);
     sift_crt_pg_restart_derived(index: *mut HostRel, restart: *mut bool);
     sift_crt_pg_derived_wants_restart(index: *mut HostRel, restart: *mut bool);
     sift_crt_pg_run_step(step: CCheckStepFn, arg: *mut u8, cx: *mut sift_abi::HostMemCtx, error: *mut *mut PgErrorData, code: *mut i32);
@@ -171,10 +171,10 @@ pg_queries! { safe;
     sift_crt_pg_limit_count();
     sift_crt_pg_shm_wait();
     sift_crt_pg_shm_wait_done();
+    sift_crt_pg_memo_valid(p0: &u64);
+    sift_crt_pg_explain_state(p0: &PgExplainState);
 }
 pg_queries! {
-    sift_crt_pg_memo_valid(p0: *const u64);
-    sift_crt_pg_explain_state(p0: *const PgExplainState);
     sift_crt_pg_release_view(index: *mut sift_abi::HostRel, snap: *mut SiftDirSnapshot);
 }
 pg_ptr_queries! { safe;

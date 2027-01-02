@@ -77,7 +77,7 @@ pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError
             ));
         };
         let mut o = [0u32; 5];
-        pg::sift_crt_pg_locator(rel.cast(), o.as_mut_ptr().cast());
+        pg::sift_crt_pg_locator(&*rel.cast::<HostRel>(), &mut o);
         if (o[4] & 0xFF) as u8 == b'i' {
             crate::crt::host::sql_inspect::inspect_require_ready_inner(&*rel.cast::<HostRel>())?;
         }
@@ -129,7 +129,7 @@ pub(crate) fn sql_status_peek_ops<'a>(r: &mut CApiRel, _open: &'a HostRel) -> St
     // SAFETY: the relation is open, and the texts are null or C strings of its access method.
     unsafe {
         let mut o = [0u32; 5];
-        pg::sift_crt_pg_locator(r.rel.cast(), o.as_mut_ptr().cast());
+        pg::sift_crt_pg_locator(&*r.rel, &mut o);
         let is_idx = (o[4] & 0xFF) as u8 == b'i';
         let peek = crate::crt::host::io_meta::sift_meta_peek_format(r.rel);
         r.peek = to_c_meta_peek(peek);
@@ -312,11 +312,8 @@ pub(crate) fn sql_status_emit(rows: &mut SetRows<'_>, row: &CStatusResult, with_
 }
 pub(crate) fn sql_maint_tbl_acl(rel: &HostRel) -> Result<(), SiftError> {
     let relid = u64::from(rel.oid());
-    // SAFETY: checks by object ids of the rights of the current user.
-    unsafe {
-        if !pg::sift_crt_pg_acl_check(u64::from(sift_pg_sys::pg::GetUserId()), relid, 1 << 14)? {
-            pg::sift_crt_pg_access_denied(relid)?;
-        }
+    if !pg::sift_crt_pg_acl_check(u64::from(sift_pg_sys::pg::GetUserId()), relid, 1 << 14)? {
+        pg::sift_crt_pg_access_denied(relid)?;
     }
     Ok(())
 }
