@@ -107,7 +107,7 @@ pub extern "C" fn sift_rs_f2b_delta_overlap_cb(
     let mut ok = false;
     unsafe {
         frame::pg_rs_call(rel.as_ptr(), |eb| {
-            host_try_copy(eb, || {
+            host_try_copy(&mut *eb, || {
                 let mut prune: crate::shared::CSiftColDeltaPrune = FromZeros::new_zeroed();
                 prune.attnum_bloom = bloom;
                 ok = crate::host::sift_col_delta_read_captured_chain(

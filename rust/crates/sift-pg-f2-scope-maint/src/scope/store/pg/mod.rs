@@ -36,7 +36,7 @@ unsafe extern "C" {
 }
 pub(crate) use crate::host::sift_col_meta_read;
 #[inline]
-pub(crate) unsafe fn host_try_copy<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
+pub(crate) fn host_try_copy<F: FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
     const { assert!(!core::mem::needs_drop::<F>()) };
     unsafe { sift_pg_base::pg::pg_try_eb(err, f) }
 }

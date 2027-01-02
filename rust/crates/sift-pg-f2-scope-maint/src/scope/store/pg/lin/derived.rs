@@ -128,7 +128,7 @@ pub extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: Option<&mut c_void>) {
         let mut l: crate::f2::preagg::derived::abi::SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
-                host_try_copy(eb, || {
+                host_try_copy(&mut *eb, || {
                     im = sift_col_meta_read(ix);
                     crate::f2::preagg::derived_ledger_api::epochs::sift_derived_ledger_read(
                         ix,

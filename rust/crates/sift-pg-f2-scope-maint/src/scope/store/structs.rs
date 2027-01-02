@@ -239,7 +239,7 @@ impl CScopeSlot {
     }
 }
 impl CScopeParts {
-    pub(crate) unsafe fn bind_relation(&mut self, rel: &sift_abi::HostRel) {
+    pub(crate) fn bind_relation(&mut self, rel: &sift_abi::HostRel) {
         self.rel = Some(NonNull::from(rel));
     }
     pub(crate) fn owner(&self) -> &sift_abi::HostRel {

@@ -275,7 +275,7 @@ pub(crate) fn sift_pg_uncommitted_track_extents(
 fn host_try_bool(out: &mut bool, f: impl FnOnce() -> bool) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
         *out = false;
-        unsafe { host_try_copy(err, || *out = f()) }
+        host_try_copy(err, || *out = f())
     })
 }
 pub(crate) fn sift_pg_derived_move_idle_tail<L>(

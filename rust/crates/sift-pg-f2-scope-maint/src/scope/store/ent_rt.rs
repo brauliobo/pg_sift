@@ -77,7 +77,7 @@ impl CScopeParts {
         p.need = crate::f2::cube::delta::need_all_mask();
         p.cap = nparts;
         p.cx = unsafe { sift_pg_mcxt_of(raw) };
-        unsafe { p.bind_relation(rel) };
+        p.bind_relation(rel);
         p.heap = heap.as_ptr();
         unsafe { p.bind(store, sc) };
         p.snap = snap.as_ptr();

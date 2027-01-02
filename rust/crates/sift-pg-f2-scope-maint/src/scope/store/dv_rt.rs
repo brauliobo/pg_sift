@@ -52,7 +52,7 @@ pub(crate) fn sift_f2b_hook_dv_entry_rows(e_ptr: &CScopeDvDeltaEntry, out_ptr: &
         ptr::write(out_ptr, r);
     }
 }
-pub(crate) unsafe fn copy_dims_meas_row(
+pub(crate) fn copy_dims_meas_row(
     dst_dim: &[*mut i64],
     dst_meas: &[*mut i64],
     dst_meas_null: &[*mut u8],

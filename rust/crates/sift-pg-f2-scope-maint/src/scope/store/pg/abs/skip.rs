@@ -1,11 +1,21 @@
 use crate::scope::store::members_scan_rt::CColVal;
 use crate::scope::store::pg::abs::*;
 use crate::scope::store::pg::part_manifest::sift_pg_part_dict_load;
+use crate::scope::store::pg::{pg_try_copy, storage};
 use crate::scope::store::slot_abi::CSiftZone;
-use crate::shared::CColPred;
+use crate::shared::{CColPred, CSiftPredSet};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::guard::call_host;
+fn in_pred(col: i32, vals: &[CColVal]) -> CColPred {
+    CColPred { col, op: COL_CMP_IN, nvals: vals.len() as i32, vals: vals.as_ptr().cast(), ..Default::default() }
+}
+fn pred_set(cx: &HostMemCtx) -> CSiftPredSet {
+    let mut ps: CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();
+    ps.cx = cx.as_ptr();
+    ps
+}
 pub(crate) fn sift_pg_mc_gran_spans(
     rel: &HostRel,
     part: &mut sift_pg_col::host::types::CSiftPart,
@@ -18,7 +28,7 @@ pub(crate) fn sift_pg_mc_gran_spans(
     let mut nspans = 0;
     let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
     unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
+        pg_try_copy(|| {
             nspans = crate::host::sift_f2_granule_spans(
                 rel,
                 part,
@@ -46,26 +56,17 @@ pub(crate) fn sift_pg_mc_skip_open<D>(
     skip_all_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *sk_out = ptr::null_mut();
-        *q_out = ptr::null_mut();
-        *skip_all_out = false;
-        let pr = CColPred {
-            col: lf,
-            op: COL_CMP_IN,
-            nvals: vals.len() as i32,
-            vals: vals.as_ptr().cast(),
-            ..Default::default()
-        };
+        (*sk_out, *q_out, *skip_all_out) = (ptr::null_mut(), ptr::null_mut(), false);
+        let pr = in_pred(lf, vals);
         let mut dt = ptr::null();
         if has_mem {
             sift_pg_part_dict_load(Some(rel), part, lf, &mut dt)?;
         }
         let mut dc: *mut c_void = ptr::null_mut();
         if !dt.is_null() {
-            let mut da_p2 = core::ptr::null_mut();
-            let mut da_u1: u64 = 0;
-            sift_pg_base::guard::call_host(|err| {
-                crate::scope::store::pg::storage::sift_f2s_pg_dict_pred_prepare(
+            let (mut da_p2, mut da_u1) = (ptr::null_mut(), 0u64);
+            call_host(|err| {
+                storage::sift_f2s_pg_dict_pred_prepare(
                     (&raw const pr).cast(),
                     dt.cast(),
                     &raw mut da_p2,
@@ -79,9 +80,8 @@ pub(crate) fn sift_pg_mc_skip_open<D>(
                 return Ok(());
             }
         }
-        crate::scope::store::pg::pg_try_copy(|| {
-            let mut ps: crate::shared::CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();
-            ps.cx = ps_cx.as_ptr();
+        pg_try_copy(|| {
+            let mut ps = pred_set(ps_cx);
             let sk = crate::host::sift_skip_open(rel, part);
             *sk_out = sk.cast();
             *q_out = crate::host::sift_skip_query(sk, ptr::from_ref(def).cast(), &pr, dc.cast(), (&raw mut ps).cast())
@@ -98,10 +98,10 @@ pub(crate) fn sift_pg_mc_skip_probe(
     prune_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
+        pg_try_copy(|| {
             *prune_out =
                 crate::host::sift_skip_probe(rel, part, ptr::from_mut(sk).cast(), ptr::from_mut(q).cast(), g, false)
-                    == 0; // SIFT_SKIP_PRUNE
+                    == 0;
         })
     }
 }
@@ -114,17 +114,10 @@ pub(crate) fn sift_pg_mc_zone_verdict<D>(
     ps_cx: &HostMemCtx,
 ) -> Result<bool, sift_host::SiftError> {
     let mut none = false;
-    let pr = CColPred {
-        col: lf,
-        op: COL_CMP_IN,
-        nvals: vals.len() as i32,
-        vals: vals.as_ptr().cast(),
-        ..Default::default()
-    };
+    let pr = in_pred(lf, vals);
     unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            let mut ps: crate::shared::CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();
-            ps.cx = ps_cx.as_ptr();
+        pg_try_copy(|| {
+            let mut ps = pred_set(ps_cx);
             none = matches!(
                 crate::host::sift_f2_zone_verdict(
                     ptr::from_ref(def).cast(),
@@ -132,7 +125,7 @@ pub(crate) fn sift_pg_mc_zone_verdict<D>(
                     ptr::from_ref(mz).cast(),
                     u32::from(nrows),
                     false,
-                    (&raw mut ps).cast(),
+                    (&raw mut ps).cast()
                 ),
                 crate::shared::ZoneVerdict::ZNone
             );

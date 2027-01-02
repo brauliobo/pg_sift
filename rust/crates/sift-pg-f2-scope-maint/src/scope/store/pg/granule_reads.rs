@@ -459,7 +459,7 @@ pub(crate) fn sift_pg_w6a_dv_stream_len(
                 *len_out = 0;
                 return SiftStatus::Ok;
             }
-            host_try_copy(err, || *len_out = crate::host::sift_dv_stream_len(&*rel.as_ptr(), dv_blk))
+            host_try_copy(&mut *err, || *len_out = crate::host::sift_dv_stream_len(&*rel.as_ptr(), dv_blk))
         })
     }
 }
