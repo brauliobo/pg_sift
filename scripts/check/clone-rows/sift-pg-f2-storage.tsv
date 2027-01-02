@@ -5,7 +5,6 @@
 15	block	sift_derived_list_begin_on_view
 17	block	sift_f2s3_chk_key_val_try
 8	block	sift_prefix_format
-12	block	sift_r3_lazy_granule_load
 12	block	unpack_planned_soa_into
 1	const	BATCH_XMIN_OFF
 1	const	BUDGET_PERCENT
@@ -225,7 +224,6 @@
 5	fn	cell_kind_of
 8	fn	check_comp_hdr
 2	fn	chunk_cc_open_impl
-4	fn	chunk_row_valid
 5	fn	col_f8_key
 9	fn	col_op_of
 9	fn	cost_clamp
@@ -302,7 +300,7 @@
 2	fn	pin
 18	fn	pin_predicates
 3	fn	plannable
-8	fn	point_decode_scalar
+7	fn	point_decode_scalar
 6	fn	policy_row_by_id
 3	fn	pred_nleaves
 6	fn	pred_row
@@ -329,7 +327,6 @@
 5	fn	remove_entry
 3	fn	root_mut
 14	fn	route_view_fields_of
-7	fn	row_is_typed
 3	fn	runnable
 9	fn	rust_dir_to_c
 3	fn	rust_out_to_c
@@ -382,9 +379,6 @@
 9	fn	sift_f2s3_jrnl_subxact_cb_rs
 43	fn	sift_f2s3_meta_validate_rs
 7	fn	sift_fmix64
-19	fn	sift_granule_f8_a
-22	fn	sift_granule_point_f8_a
-22	fn	sift_granule_point_ints_a
 20	fn	sift_granule_point_strs_a
 14	fn	sift_l0_slab_flush_at
 8	fn	sift_l0_slab_rows
@@ -412,8 +406,7 @@
 4	fn	sift_r3_wide_note_disk
 6	fn	sift_rs_col_delta_part_map_context
 9	fn	sift_rs_f2_pull_prune_pred_all
-10	fn	sift_rs_frames_ints_sel
-15	fn	sift_rs_granule_f8
+13	fn	sift_rs_granule_f8
 10	fn	sift_rs_granule_point_f8
 25	fn	sift_rs_lineage_build_from_inputs
 14	fn	sift_rs_plan_cache_retire

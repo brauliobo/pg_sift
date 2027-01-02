@@ -5,7 +5,6 @@
 1	const	AND_EXPR
 1	const	ANY_SUBLINK
 1	const	BAD
-7	const	BAD
 1	const	BT_EQ
 1	const	BT_EQUAL
 1	const	BT_GE
@@ -235,7 +234,6 @@
 8	fn	refusal_cat_name
 4	fn	reset
 6	fn	run_cte_union_all
-17	fn	run_query_mat_barrier
 15	fn	run_rel_unnullable_in_from
 8	fn	scope_body_shape
 18	fn	scope_cte_refs_sublink
@@ -268,13 +266,11 @@
 7	struct	ApTypeLayout
 7	struct	ApVariableRange
 15	struct	AsofShape
-5	struct	CSiftAggPathBound
 9	struct	CSiftGraceStats
 24	struct	CSiftHybridStats
 6	struct	CSiftLookupReads
 7	struct	CSiftTwoKeyPlan
 5	struct	CSiftUnArith
-5	struct	CSiftUnColumn
 9	struct	DateBinShape
 9	struct	JoinShape
 6	struct	SiftWinShapeFunc

@@ -1,4 +1,4 @@
-34484
+34462
 +179	temporary: the stored header of a segment, replaces its copies in the text index and the C of the embedded hosts when they read and write segments through this crate
 +1492	temporary: the reader of stored segments, beside the old one of sift-pg-bm25 (segment, posting, dictionary, liveness, livestream). The old one goes when its last host reads through this crate: SQLite with the move of search and merge to sift-sqlite, MariaDB with the move of its search, PostgreSQL with the move of its text index
 +1802	one segment writer for three hosts; the old writers go when PostgreSQL and SQLite use it

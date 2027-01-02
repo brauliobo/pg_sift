@@ -19,12 +19,12 @@
 4	fn	begin_batch
 6	fn	check_dup_hop_err
 12	fn	check_select
-2	fn	col_mode
+4	fn	col_mode
 3	fn	default
 22	fn	default
 4	fn	dictionary
+5	fn	doc_parts_mut
 2	fn	entry_word
-2	fn	fill_col_modes
 2	fn	fmt
 2	fn	hist_fences
 12	fn	next
@@ -33,9 +33,7 @@
 3	fn	pg_hash_combine
 3	fn	pg_hash_combine64
 5	fn	push_unique
-10	fn	reserve_elems
 10	fn	scope_users_vec
-5	fn	set_list_slot
 8	fn	sift_col_key_preds
 10	fn	sift_conn_parents
 6	fn	sift_f2_kll_type_ok
@@ -49,7 +47,6 @@
 3	fn	sift_shred_key
 7	fn	sift_srcfold_heap_quals
 11	fn	sift_srcfold_scankey_quals
-2	fn	step_err
 6	fn	string
 9	fn	to_cr3
 1	sql	CREATE INDEX CONCURRENTLY a new index like this one, then DR
