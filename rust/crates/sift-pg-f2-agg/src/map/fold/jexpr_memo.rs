@@ -171,7 +171,7 @@ pub(super) fn eval_jexpr_memo_rs(mr: &mut CMapPreagg<'_>, bs: &CSiftBatchSel) ->
                     true
                 });
             if !can_memo {
-                sift_pg_map_eval_jexpr(mj.pg, ins.as_ptr(), bs, ptr::addr_of_mut!(mj.out_vec).cast::<u8>())?;
+                sift_pg_map_eval_jexpr(&mut *mj.pg, &ins, bs, &mut mj.out_vec)?;
             } else {
                 let cap = (n_active * 2).next_power_of_two().clamp(16, 4096);
                 let mask = cap - 1;
@@ -232,12 +232,7 @@ pub(super) fn eval_jexpr_memo_rs(mr: &mut CMapPreagg<'_>, bs: &CSiftBatchSel) ->
                 }
                 uniq_bs.n_active = uniq_count;
                 uniq_bs.all_active = uniq_count == bsr.n_raw;
-                sift_pg_map_eval_jexpr(
-                    mj.pg,
-                    ins.as_ptr(),
-                    ptr::addr_of!(uniq_bs),
-                    ptr::addr_of_mut!(mj.out_vec).cast::<u8>(),
-                )?;
+                sift_pg_map_eval_jexpr(&mut *mj.pg, &ins, &uniq_bs, &mut mj.out_vec)?;
                 if has_dups {
                     scatter_out_vec(&mut mj.out_vec, bsr, dup_src)?;
                 }

@@ -93,7 +93,7 @@ pub(crate) unsafe fn open_rcol_expr(
         let nin = vars_iter.len();
         opened.nin = nin as c_int;
         for (c, v) in vars_iter.enumerate() {
-            let ridx = (sift_pg_map_var_attno(v) - 1) as usize;
+            let ridx = (sift_pg_map_var_attno(v.cast::<sift_abi::PgNode>().as_ref()) - 1) as usize;
             let Some(bound) = bind_rcol(mr, &rcol[ridx], rslot[ridx]) else {
                 sift_pg_map_list_free(vars);
                 return Ok(None);
@@ -132,7 +132,7 @@ pub(super) fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::Sif
             }
             let mut vars = ptr::null_mut();
             if mr.dim_ctx.njexpr >= SIFT_AGG_MAX_KEYS as c_int
-                || !sift_pg_map_pgexpr_vars(je.cast(), &mut vars)?
+                || !sift_pg_map_pgexpr_vars(je.cast::<sift_abi::PgNode>().as_ref(), &mut vars)?
                 || vars.is_null()
             {
                 return Ok(false);

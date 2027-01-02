@@ -85,10 +85,10 @@ pub(crate) fn map_preopen_budget_rejects_rs(
         let Some((need_live, slot)) = preopen_prep_rs(mr, or, stored, cer, rec)? else { return Ok(false) };
         let has_dist = mr.run.aggs().iter().any(|a| a.kind == SAGG_COUNT_DISTINCT);
         let base_rows = or.nrows();
-        let vpb = if !mr.pb.eb.vq.is_null() { ptr::addr_of!(mr.pb) } else { ptr::null() };
-        let (time_frac, time_covers_gran) = map_time_frac_impl(mr, vpb, or, true)?;
-        let match_frac = map_match_frac_impl(mr, vpb, or)?;
-        let row_elems = crate::map::contract::map_row_elems_for_cache_rs(mr, cer, -1)?;
+        let vpb = (!mr.pb.eb.vq.is_null()).then_some(mr.pb);
+        let (time_frac, time_covers_gran) = map_time_frac_impl(mr, vpb.as_ref(), or, true)?;
+        let match_frac = map_match_frac_impl(mr, vpb.as_ref(), or)?;
+        let row_elems = crate::map::contract::map_row_elems_for_cache_rs(mr, Some(cer), -1)?;
         let budget = elem_raw_budget(base_rows, match_frac, row_elems);
         if budget <= 0.0 {
             return Ok(false);
@@ -99,7 +99,7 @@ pub(crate) fn map_preopen_budget_rejects_rs(
         let exact_opt = exact_keys(&*mr.run.pipe(), &mr.dim_ctx);
         let mut key_eq_leaf = -1i32;
         if want_kind == SIFT_PCUBE_ELEMENTS && !mr.eev.is_null() && (*mr.run.spec().ext).elem.ncols > 0 {
-            if sift_pg_map_where_eq_str(mr.eev, 0)?.is_some() {
+            if sift_pg_map_where_eq_str(mr.eev.as_ref(), 0)?.is_some() {
                 key_eq_leaf = (*mr.run.spec().ext).elem.col_leaf[0];
             }
         }
@@ -113,7 +113,7 @@ pub(crate) fn map_preopen_budget_rejects_rs(
                 continue;
             }
             let mut gc = CPreaggGranCount { ncells: 0, min_block_cells: 0, prunable_dim_mask: 0 };
-            if !sift_pg_map_cell_count_get(cer.counts, k as i32, slot, &mut gc) || gc.ncells == 0 {
+            if !sift_pg_map_cell_count_get(&*cer.counts, k as i32, slot, &mut gc) || gc.ncells == 0 {
                 continue;
             }
             let info = cube_info(cd);
@@ -337,10 +337,10 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
             {
                 return Ok(rej);
             }
-            let cur_tf = if rej_all_blocks { 1.0 } else { map_time_frac_impl(mr, ptr::null(), or, true)?.0 };
+            let cur_tf = if rej_all_blocks { 1.0 } else { map_time_frac_impl(mr, None, or, true)?.0 };
             let base_rows = or.nrows();
-            let mf = map_match_frac_impl(mr, ptr::addr_of!((*ce).pb), or)?;
-            let row_elems = crate::map::contract::map_row_elems_for_cache_rs(mr, ce.cast_mut(), rej_cube)?;
+            let mf = map_match_frac_impl(mr, Some(&(*ce).pb), or)?;
+            let row_elems = crate::map::contract::map_row_elems_for_cache_rs(mr, ce.cast_mut().as_mut(), rej_cube)?;
             let budget = elem_raw_budget(base_rows, mf, row_elems);
             rej = map_budget_rec_rejects(
                 has_rej,

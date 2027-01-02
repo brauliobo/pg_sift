@@ -275,9 +275,7 @@ fn stored_can_open_inner<'index>(
         if b.rel.is_null() {
             return Ok(None);
         }
-        let sp: *const CSiftPreaggIndexSpec =
-            pp_preagg_index_prepare(heap.as_ptr().cast(), derived.as_ptr().cast(), ptr::from_mut(&mut b).cast())?
-                .cast();
+        let sp: *const CSiftPreaggIndexSpec = pp_preagg_index_prepare(heap, derived, &mut b)?.cast();
         let Some(sp) = sp.as_ref() else { return Ok(None) };
         if group_leaf >= 0 && sp.group_leaf != group_leaf {
             return Ok(None);
@@ -323,7 +321,7 @@ pub(crate) fn stored_open_inner(
             else {
                 return Ok(false);
             };
-            let gran = pp_preagg_index_granularity(derived.cast())?;
+            let gran = pp_preagg_index_granularity(&*derived)?;
             let ri = rel_info(derived.cast::<sift_abi::HostRel>().as_ref(), true)?;
             stored.index = derived.cast();
             stored.heap = heap.as_ptr();

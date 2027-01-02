@@ -75,18 +75,11 @@ fn pre_checks_rs(
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let pb = &mut mr.pb;
-        if !pb.derived.is_null() {
-            let gok = sift_pg_map_derived_list_gran_ok(pb.derived, ptr::addr_of!(pb.pbind).cast(), o)?;
-            if !gok {
+        if let Some(derived) = pb.derived.as_ref() {
+            if !sift_pg_map_derived_list_gran_ok(derived, &pb.pbind, o)? {
                 return Ok(1);
             }
-            let cur = sift_pg_map_derived_list_granule_current(
-                ptr::addr_of_mut!(mr.list_bind).cast(),
-                pb.derived,
-                o,
-                pb.record.cast(),
-            )?;
-            if !cur {
+            if !sift_pg_map_derived_list_granule_current(&mut mr.list_bind, derived, o, pb.record.as_ref())? {
                 return Ok(2);
             }
         }
@@ -105,11 +98,7 @@ fn pre_checks_rs(
                 return Ok(3);
             }
         }
-        let rk = sift_pg_map_rows_known(
-            (&raw mut (*mr.run.raw()).vet.heap).cast(),
-            (*mr.run.raw()).vis.as_mut_ptr().cast(),
-            o,
-        )?;
+        let rk = sift_pg_map_rows_known(Some(&mut (*mr.run.raw()).vet.heap), Some(&mut (*mr.run.raw()).vis), o)?;
         if !rk {
             return Ok(4);
         }
@@ -137,7 +126,7 @@ fn pre_checks_rs(
                 return Ok(5);
             }
         }
-        let absence = sift_pg_map_vqual_absence(pb.eb.vq.cast(), o)?;
+        let absence = sift_pg_map_vqual_absence(pb.eb.vq.as_ref(), o)?;
         let mut pruned = absence == ZoneVerdict::ZNone;
         let mut rc = 0;
         if absence == ZoneVerdict::ZMaybe {
@@ -190,7 +179,7 @@ fn read_gran_rs(
             return Ok(1);
         }
         if !sp_mode {
-            sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
+            sift_pg_map_mcxt_reset(mr.gcx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
         }
         let guard = sift_pg_base::pg::PgMcxtGuard::switch(mr.gcx.cast());
         if !need_live && (*mr.pb.pp).wire_layout == SIFT_PAG_WIRE_SOA {

@@ -123,19 +123,22 @@ pub(crate) fn sift_f2e_pg_syn_read_inline_only(rel: &HostRel) -> Result<(*mut c_
     Ok((entries, count, meta))
 }
 
-pub(crate) fn sift_f2e_pg_syn_plan_info(plan: &sift_pg_sys::pg::Plan) -> CSynPlanInfo {
-    let a = unsafe { leaf::preaggregate::Partitions::new(crate::common::host_arg(plan)).query() };
-    let nparts = a.index0;
-    let pls: *const CSiftPlanPartList = a.arg1.cast();
-    let total: u32 = unsafe { opt_slice(pls, nparts.max(0) as usize) }.iter().map(|p| p.nparts as u32).sum();
-    CSynPlanInfo {
-        manifest_version: a.value0,
-        total_rows: a.value1,
-        total_dead: a.value2,
-        total_bytes: a.value3,
-        npartitions: nparts,
-        total_parts: total,
-        partitions: a.arg0,
+pub(crate) fn sift_f2e_pg_syn_plan_info(plan: Option<&sift_pg_sys::pg::Plan>) -> CSynPlanInfo {
+    unsafe {
+        let a =
+            leaf::preaggregate::Partitions::new(plan.map_or(ptr::null_mut(), |p| crate::common::host_arg(p))).query();
+        let nparts = a.index0;
+        let pls: *const CSiftPlanPartList = a.arg1.cast();
+        let total: u32 = (opt_slice(pls, nparts.max(0) as usize)).iter().map(|p| p.nparts as u32).sum();
+        CSynPlanInfo {
+            manifest_version: a.value0,
+            total_rows: a.value1,
+            total_dead: a.value2,
+            total_bytes: a.value3,
+            npartitions: nparts,
+            total_parts: total,
+            partitions: a.arg0,
+        }
     }
 }
 

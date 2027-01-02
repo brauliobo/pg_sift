@@ -31,29 +31,31 @@ impl PlanPredQuery<'_> {
 
     /// Whether the zone maps may still decide filter `k`, which no dimension of the cube holds.
     fn zones_decide(&self, o: &GranuleOffer<'_>, k: usize, def: &SiftColDef) -> bool {
-        if !self.is_offered(o, k) {
-            return o.gd().is_some();
-        }
-        if o.is_decided(k) {
-            return true;
-        }
-        let (Some(gd), zone) = (o.gd(), o.zones().get(k)) else {
-            return false;
-        };
-        let excepted = o.exceptions().get(k).copied().unwrap_or(false);
-        let pset = if self.psets.is_null() {
-            unsafe { o.pred_set(k) }.map_or(core::ptr::null_mut(), core::ptr::from_mut)
-        } else {
-            self.psets.wrapping_add(k)
-        };
-        match zone {
-            None => true,
-            Some(None) => false,
-            // SAFETY: the set is null or that of filter `k`.
-            Some(Some(z)) => unsafe {
-                sift_f2_zone_verdict(def, &self.preds[k], *z, u32::from(gd.nrows), excepted, pset.cast())
-                    == ZoneVerdict::ZAll
-            },
+        unsafe {
+            if !self.is_offered(o, k) {
+                return o.gd().is_some();
+            }
+            if o.is_decided(k) {
+                return true;
+            }
+            let (Some(gd), zone) = (o.gd(), o.zones().get(k)) else {
+                return false;
+            };
+            let excepted = o.exceptions().get(k).copied().unwrap_or(false);
+            let pset = if self.psets.is_null() {
+                (o.pred_set(k)).map_or(core::ptr::null_mut(), core::ptr::from_mut)
+            } else {
+                self.psets.wrapping_add(k)
+            };
+            match zone {
+                None => true,
+                Some(None) => false,
+                // SAFETY: the set is null or that of filter `k`.
+                Some(Some(z)) => {
+                    sift_f2_zone_verdict(def, &self.preds[k], *z, u32::from(gd.nrows), excepted, pset.cast())
+                        == ZoneVerdict::ZAll
+                }
+            }
         }
     }
 

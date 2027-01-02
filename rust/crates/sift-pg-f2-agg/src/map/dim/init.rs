@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
 pub(crate) fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {
     unsafe {
         let x = &*sr.ext;
-        let col = sift_pg_map_notnull_elem_var(x.elem_where.cast());
+        let col = sift_pg_map_notnull_elem_var(x.elem_where.cast::<sift_abi::PgList>().as_ref());
         if col < 0 || col >= x.elem.ncols || x.elem.col_leaf[col as usize] < 0 {
             return -1;
         }
@@ -154,7 +154,11 @@ fn dim_ok(
         let dim_p = p.dim[d];
         let xd = &ux.dim[d];
         let slot = p.fslot[d][0];
-        if dim_p.is_null() || !p.found[d].is_null() || p.nparts[d] > 1 || !sift_pg_map_on_const_true(ux.on[d].cast()) {
+        if dim_p.is_null()
+            || !p.found[d].is_null()
+            || p.nparts[d] > 1
+            || !sift_pg_map_on_const_true(ux.on[d].cast::<sift_abi::PgList>().as_ref())
+        {
             return Ok(false);
         }
         let dim = &*dim_p.cast::<CSiftStarDim>();
@@ -382,7 +386,7 @@ pub(crate) fn map_dim_init_rs(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host
                     &mut mr.dim_ctx.month_unit,
                     &mut date_rcol,
                     &mut iv_pay,
-                    (&raw mut const_iv).cast(),
+                    &mut const_iv,
                 )?;
                 if matched {
                     let dslot = pipe.rslot[date_rcol as usize];
@@ -487,7 +491,7 @@ pub(crate) fn map_dim_init_rs(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host
             }
         } else if !u.host().is_null() {
             let mut first_dummy = ptr::null();
-            let schema = sift_pg_map_host_schema(u.host().cast(), u.table(), false, &mut first_dummy)?;
+            let schema = sift_pg_map_host_schema(&*u.host(), u.table(), false, &mut first_dummy)?;
             if let Some(schema) = schema.as_ref().map(ColSchemaRef::from_ref)
                 && map_select_in_pred_rs(mr, schema.cols()) >= 0
             {
@@ -518,13 +522,13 @@ pub(crate) fn map_dim_close_rs(mr: &mut CMapPreagg<'_>) {
         let dc = &mut mr.dim_ctx;
         for j in 0..(dc.njexpr.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize) {
             if dc.jexpr[j].owned && !dc.jexpr[j].pg.is_null() {
-                sift_pg_map_close_owned_pgexpr(dc.jexpr[j].pg.cast());
+                sift_pg_map_close_owned_pgexpr(&mut *dc.jexpr[j].pg.cast());
                 dc.jexpr[j].pg = ptr::null_mut();
             }
         }
         for j in 0..(dc.nresid.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize) {
             if dc.resid[j].owned && !dc.resid[j].pg.is_null() {
-                sift_pg_map_close_owned_pgexpr(dc.resid[j].pg.cast());
+                sift_pg_map_close_owned_pgexpr(&mut *dc.resid[j].pg.cast());
                 dc.resid[j].pg = ptr::null_mut();
             }
         }

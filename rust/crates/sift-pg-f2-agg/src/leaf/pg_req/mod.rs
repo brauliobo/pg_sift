@@ -223,8 +223,10 @@ pub(crate) unsafe fn try_pg_in_mcxt<T, F: FnOnce() -> T>(
     err: *mut SiftErrBuf,
     f: F,
 ) -> (SiftStatus, Option<T>) {
-    let _mcxt = (!cx.is_null()).then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
-    unsafe { try_pg_err(err, f) }
+    unsafe {
+        let _mcxt = (!cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(cx));
+        try_pg_err(err, f)
+    }
 }
 #[inline]
 fn target_mcxt(cx: Option<&HostMemCtx>) -> *mut HostMemCtx {
@@ -391,16 +393,18 @@ pub(crate) unsafe fn f2_open_relation_with<T>(
     open: unsafe fn(*mut sift_abi::HostRel, *mut *mut T, *mut SiftErrBuf) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> Option<(*mut c_void, *mut c_void)> {
-    let rel = unsafe { f2_rel_open(0, oid, 1, err) };
-    if rel.is_null() {
-        return None;
+    unsafe {
+        let rel = f2_rel_open(0, oid, 1, err);
+        if rel.is_null() {
+            return None;
+        }
+        let mut result = ptr::null_mut();
+        let st = open(rel.cast(), &mut result, err);
+        if st != SiftStatus::Ok {
+            return None;
+        }
+        Some((rel.cast(), result.cast()))
     }
-    let mut result = ptr::null_mut();
-    let st = unsafe { open(rel.cast(), &mut result, err) };
-    if st != SiftStatus::Ok {
-        return None;
-    }
-    Some((rel.cast(), result.cast()))
 }
 #[inline]
 pub(crate) unsafe fn f2_err_msg(code: i32, msg: &std::ffi::CStr, err: *mut SiftErrBuf) -> SiftStatus {

@@ -18,8 +18,8 @@ use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
-use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_current};
+use sift_pg_f2_storage::storage::leaf::{preaggregate, primitives};
 use sift_pg_table::col::api::SiftColSchema;
 
 pub(crate) fn sift_f2e_pg_fcols_alloc_init(
@@ -28,8 +28,7 @@ pub(crate) fn sift_f2e_pg_fcols_alloc_init(
 ) -> Result<(), SiftError> {
     unsafe {
         let spec_m = ptr::from_ref(spec).cast_mut();
-        let mut a9 =
-            leaf::preaggregate::AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut::<u8>().cast(), spec_m.cast());
+        let mut a9 = preaggregate::AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut::<u8>().cast(), spec_m.cast());
         pg_try(|eb| a9.call(eb))?;
         let nfcols = a9.index0;
         let nflt = a9.index1 as usize;
@@ -62,7 +61,7 @@ pub(crate) fn sift_f2e_pg_fcols_alloc_init(
         for (k, (ok_slot, flt_expr)) in
             clause_ok.iter_mut().zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(filter_list.cast())).enumerate()
         {
-            let mut ba = leaf::preaggregate::AggClauseBind::new(
+            let mut ba = preaggregate::AggClauseBind::new(
                 flt_expr.cast(),
                 spec_m.cast(),
                 cl_p.cast::<u8>().add(k * clause_sz).cast(),
@@ -83,7 +82,7 @@ pub(crate) unsafe fn schema_defs<'a>(schema: *const SiftColSchema) -> &'a [SiftC
 }
 
 pub(crate) fn sift_f2e_pg_col_def_flags(d: &SiftColDef, is_wide_out: &mut bool, has_path_out: &mut bool) {
-    let a = unsafe { leaf::preaggregate::ColDefIsWide::new(host_arg(d)).query() };
+    let a = unsafe { preaggregate::ColDefIsWide::new(host_arg(d)).query() };
     *is_wide_out = a.flag0;
     *has_path_out = a.flag1;
 }
@@ -97,7 +96,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
     is_count_star: bool,
     out_agg_bind: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let mut a = leaf::preaggregate::PreaggCondParseExpr::new(
+    let mut a = preaggregate::PreaggCondParseExpr::new(
         fclause,
         leaf_idx,
         is_count_star,
@@ -119,7 +118,7 @@ pub(crate) fn sift_f2e_pg_residual_part_zone_check(
 ) -> Result<bool, SiftError> {
     unsafe {
         let o_m = core::ptr::from_ref(o.record()).cast_mut();
-        let mut oa = leaf::preaggregate::Rel1064::new(4, o_m.cast());
+        let mut oa = preaggregate::Rel1064::new(4, o_m.cast());
         pg_try(|eb| oa.call(eb))?;
         *nrows_out = oa.oid1;
         *bloom_out = oa.value0;
@@ -127,15 +126,15 @@ pub(crate) fn sift_f2e_pg_residual_part_zone_check(
         if phys_leaf < 0 || (phys_leaf as u32) >= part_ncols {
             return Ok(false);
         }
-        let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, oa.arg1.cast());
+        let mut sa = preaggregate::PartSection::new(SEC_ZONES as u32, oa.arg1.cast());
         pg_try(|eb| sa.call(eb))?;
         if sa.arg0.is_null() {
             return Ok(false);
         }
-        let mut za = leaf::preaggregate::Unconstify::new(4, o_m.cast());
+        let mut za = preaggregate::Unconstify::new(4, o_m.cast());
         pg_try(|eb| za.call(eb))?;
         let ng = za.oid1;
-        let mut rd = leaf::preaggregate::PartReadSectionBytes::new(
+        let mut rd = preaggregate::PartReadSectionBytes::new(
             oa.arg0.cast(),
             oa.arg1,
             sa.arg0.cast(),
@@ -165,7 +164,7 @@ pub(crate) fn sift_f2e_pg_residual_sample_frac(
         let heap = heap.as_ptr();
         let base = base.as_ptr();
         let old = pg_mcxt_current();
-        let mut ca = leaf::primitives::AllocSetContextCreateInternal::new(
+        let mut ca = primitives::AllocSetContextCreateInternal::new(
             old.cast(),
             c"sift preagg residual sample".as_ptr().cast_mut(),
         );
@@ -174,21 +173,21 @@ pub(crate) fn sift_f2e_pg_residual_sample_frac(
         let _mcxt = PgMcxtGuard::switch(scratch);
         let counts = (|| -> Result<(u64, u64), SiftError> {
             let (mut sampled, mut residual) = (0u64, 0u64);
-            let mut pa = leaf::preaggregate::PlanCacheGet::new(base.cast(), scratch.cast());
+            let mut pa = preaggregate::PlanCacheGet::new(base.cast(), scratch.cast());
             pg_try(|eb| pa.call(eb))?;
             let mut plan_ptr = pa.arg0;
             if heap == base.cast() && !plan_ptr.is_null() {
-                let mut st_a = leaf::primitives::F2StoreOpen223::new(base.cast());
+                let mut st_a = primitives::F2StoreOpen223::new(base.cast());
                 pg_try(|eb| st_a.call(eb))?;
                 let mut sv =
-                    leaf::preaggregate::F2SlabView::new(base.cast(), st_a.arg0.cast(), plan_ptr.cast(), scratch.cast());
+                    preaggregate::F2SlabView::new(base.cast(), st_a.arg0.cast(), plan_ptr.cast(), scratch.cast());
                 pg_try(|eb| sv.call(eb))?;
                 plan_ptr = sv.arg0;
             }
             if let Some(plan) = crate::views::PlanView::from_optional(
                 plan_ptr.cast::<crate::preagg::core::abi::CSiftPlanSnapshot>().as_ref(),
             ) {
-                let mut sm = leaf::primitives::F2StoreOpen { flag0: true, arg0: base.cast(), ..Default::default() };
+                let mut sm = primitives::F2StoreOpen { flag0: true, arg0: base.cast(), ..Default::default() };
                 pg_try(|eb| sm.call(eb))?;
                 let defs = schema_defs(sm.arg1.cast());
                 let store_m = ptr::from_ref(store).cast_mut();
@@ -205,7 +204,7 @@ pub(crate) fn sift_f2e_pg_residual_sample_frac(
                             return Ok(core::ops::ControlFlow::Continue(()));
                         }
                         let mut desc_copy = *desc;
-                        let mut po = leaf::preaggregate::F2ViewPartOpen::new(
+                        let mut po = preaggregate::F2ViewPartOpen::new(
                             part_id as i32,
                             base.cast(),
                             store_m.cast(),
@@ -222,7 +221,7 @@ pub(crate) fn sift_f2e_pg_residual_sample_frac(
                         .and_then(crate::abi_readers::zone_section) else {
                             return Ok(core::ops::ControlFlow::Continue(()));
                         };
-                        let mut gd = leaf::preaggregate::PartGranuleDir::new(base.cast(), part.cast());
+                        let mut gd = preaggregate::PartGranuleDir::new(base.cast(), part.cast());
                         pg_try(|eb| gd.call(eb))?;
                         if gd.arg0.is_null() {
                             return Ok(core::ops::ControlFlow::Continue(()));
@@ -275,7 +274,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     agg_mode: *const u8,
 ) -> Result<(), SiftError> {
     let mut bs = super::elem_soa::all_rows_sel(n);
-    let mut a = leaf::preaggregate::AggGroupUpdateCellsProv::new(
+    let mut a = preaggregate::AggGroupUpdateCellsProv::new(
         eval_mask,
         g.cast(),
         (&raw mut bs).cast(),
@@ -297,23 +296,25 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
     argvec: *mut *mut CSiftVec,
     eval_mask: u64,
 ) -> Result<(), SiftError> {
-    if eval_mask == 0 {
-        let mut a = leaf::preaggregate::AggGroupMergeDist::new(agg, u32::from(n), g.cast(), host_arg(keys), v.cast());
-        return pg_try(|eb| unsafe { a.call(eb) });
-    }
-    let mut bs = super::elem_soa::all_rows_sel(n);
     unsafe {
-        *argvec.add(agg as usize) = v;
-        let mut a = leaf::preaggregate::AggGroupUpdateDistCellsProv::new(
-            agg,
-            eval_mask,
-            g.cast(),
-            (&raw mut bs).cast(),
-            host_arg(keys),
-            argvec.cast(),
-        );
-        let res = pg_try(|eb| a.call(eb));
-        *argvec.add(agg as usize) = ptr::null_mut();
-        res
+        if eval_mask == 0 {
+            let mut a = preaggregate::AggGroupMergeDist::new(agg, u32::from(n), g.cast(), host_arg(keys), v.cast());
+            return pg_try(|eb| a.call(eb));
+        }
+        let mut bs = super::elem_soa::all_rows_sel(n);
+        {
+            *argvec.add(agg as usize) = v;
+            let mut a = preaggregate::AggGroupUpdateDistCellsProv::new(
+                agg,
+                eval_mask,
+                g.cast(),
+                (&raw mut bs).cast(),
+                host_arg(keys),
+                argvec.cast(),
+            );
+            let res = pg_try(|eb| a.call(eb));
+            *argvec.add(agg as usize) = ptr::null_mut();
+            res
+        }
     }
 }

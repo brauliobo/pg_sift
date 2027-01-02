@@ -237,7 +237,7 @@ pub(crate) fn preagg_bind_part_inner(
             if let Some(rr) = record
                 && (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0
             {
-                pb.cd = pp_preagg_cd_read(par.stored.index.cast(), ptr::from_ref(rr).cast(), pb.part.cast())?.cast();
+                pb.cd = pp_preagg_cd_read(&*par.stored.index, rr, &*pb.part)?.cast();
             }
             pb.pp = sift_preagg_record_open(
                 Some(&par.stored),
@@ -248,16 +248,12 @@ pub(crate) fn preagg_bind_part_inner(
             )
             .cast();
             if !pb.pp.is_null() {
-                pb.cond = pp_preagg_cond_open(pb.rel.cast(), pb.part.cast())?.cast();
+                pb.cond = pp_preagg_cond_open(&*pb.rel, &*pb.part)?.cast();
                 if let Some(cond_ref) = pb.cond.as_ref() {
                     pb.cond_streams = cond_ref.streams;
                     pb.ncond_streams = c_int::from(cond_ref.nstreams);
                 }
-                let fm_ok = pp_preagg_family_meta_read(
-                    pb.rel.cast(),
-                    pb.part.cast(),
-                    ptr::addr_of_mut!(pb.family_meta).cast(),
-                )?;
+                let fm_ok = pp_preagg_family_meta_read(&*pb.rel, &*pb.part, &mut pb.family_meta)?;
                 if !fm_ok {
                     sift_preagg_family_meta_synth(pb.pp.cast(), 0, 0, 0, &mut pb.family_meta);
                 }
@@ -416,10 +412,10 @@ fn correct_cells(
         }
         let view = pp_agg_correction_view(offer, sift_pg_base::guard::opt_slice(want, ncols as usize))?;
         pp_preagg_v2_subtract(
-            ptr::from_ref(cd).cast(),
-            ptr::from_mut(gran.raw()).cast(),
-            ptr::from_ref(&view).cast(),
-            excl.as_ptr().cast(),
+            cd,
+            gran.raw(),
+            &view,
+            &*excl.as_ptr(),
             excl.len() as u64,
             ptr::addr_of!(pb.reads) as usize as u64,
         )
@@ -428,7 +424,11 @@ fn correct_cells(
 pub(crate) fn preagg_granule_visible_inner(pa: &CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         if o.vis() == SIFT_GVIS_HEAP as u32 {
-            return pp_preagg_rows_known(pa.vet.cast(), pa.vis.cast(), core::ptr::from_ref(o.record()).cast());
+            return pp_preagg_rows_known(
+                pa.vet.cast::<sift_abi::handles::SiftAggVet>().as_mut(),
+                pa.vis.cast::<sift_abi::handles::AggVisMap>().as_mut(),
+                o,
+            );
         }
         if o.vis() == SIFT_GVIS_SETTLED {
             return Ok(true);
@@ -439,7 +439,7 @@ pub(crate) fn preagg_granule_visible_inner(pa: &CSiftAggPreagg, o: &GranuleOffer
         if !pg_env().serializable {
             return Ok(true);
         }
-        let conflict = pp_serializable_conflict_out_needed(o.record().rel.cast(), o.record().snap.cast())?;
+        let conflict = pp_serializable_conflict_out_needed(&*o.record().rel, o.snap())?;
         Ok(!conflict)
     }
 }

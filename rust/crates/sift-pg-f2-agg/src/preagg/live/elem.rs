@@ -369,10 +369,10 @@ pub(crate) fn elem_live_subtract_rs(
             gr.span = ptr::null_mut();
             if n > 0 {
                 let ok_sub = pp_preagg_v2_subtract(
-                    core::ptr::from_ref(cd).cast(),
-                    ptr::from_mut(gr).cast(),
-                    ptr::from_ref(view.raw()).cast(),
-                    rows.as_mut_ptr().cast(),
+                    cd,
+                    gr,
+                    view.raw(),
+                    &rows[0],
                     u64::from(n),
                     ptr::from_ref(&reads) as usize as u64,
                 )?;

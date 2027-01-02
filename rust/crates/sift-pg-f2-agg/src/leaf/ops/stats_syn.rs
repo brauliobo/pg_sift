@@ -7,11 +7,11 @@ use sift_host::SiftError;
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
+use sift_pg_f2_storage::storage::leaf::{preaggregate, primitives};
 
 pub(crate) fn sift_f2e_pg_card_shm_attach(rel: &HostRel, bytes: usize) -> Result<(*mut c_void, bool), SiftError> {
-    let mut a = leaf::preaggregate::DsmAttach::new(rel.as_ptr().cast(), bytes as u64);
+    let mut a = preaggregate::DsmAttach::new(rel.as_ptr().cast(), bytes as u64);
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok((a.arg0.cast(), a.flag0))
 }
@@ -35,9 +35,8 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     tparts: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ra = leaf::primitives::RelationGetDescr::new(rel.cast()).query();
-        let ca = leaf::preaggregate::AggCardLeaf { oid0: 15, flag0: true, arg0: cr.cast_mut(), ..Default::default() }
-            .query();
+        let ra = primitives::RelationGetDescr::new(rel.cast()).query();
+        let ca = preaggregate::AggCardLeaf { oid0: 15, flag0: true, arg0: cr.cast_mut(), ..Default::default() }.query();
         let plan_ref = &*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>();
         let mut fg = 0u64;
         let mut fb = sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -74,11 +73,13 @@ pub(super) fn alloc_card_view(
     rel: &HostRel,
     card_cx: Option<&sift_abi::HostMemCtx>,
 ) -> Result<*mut c_void, SiftError> {
-    let cx = sift_pg_base::pg::mem::context_ptr(card_cx);
-    let mut al = leaf::preaggregate::F2CardViewAlloc::new(ncols, nparts, n_sample, rel.as_ptr().cast(), cx.cast());
-    let _old_mcxt = unsafe { PgMcxtGuard::switch(cx) };
-    pg_try(|eb| unsafe { al.call(eb) })?;
-    Ok(al.arg0.cast())
+    unsafe {
+        let cx = sift_pg_base::pg::mem::context_ptr(card_cx);
+        let mut al = preaggregate::F2CardViewAlloc::new(ncols, nparts, n_sample, rel.as_ptr().cast(), cx.cast());
+        let _old_mcxt = PgMcxtGuard::switch(cx);
+        pg_try(|eb| al.call(eb))?;
+        Ok(al.arg0.cast())
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -106,7 +107,7 @@ pub(crate) fn sift_f2e_pg_card_shm_alloc_view(
             return Ok(CCardShmViewImport::default());
         }
         let kr = key;
-        let mut wr = leaf::preaggregate::View {
+        let mut wr = preaggregate::View {
             oid0: 8,
             oid1: ncols,
             oid2: nparts,
@@ -129,7 +130,7 @@ pub(crate) fn sift_f2e_pg_card_shm_alloc_view(
             ..Default::default()
         };
         pg_try(|eb| wr.call(eb))?;
-        let mut rd = leaf::preaggregate::View::new(8, true, fv.cast());
+        let mut rd = preaggregate::View::new(8, true, fv.cast());
         pg_try(|eb| rd.call(eb))?;
         Ok(CCardShmViewImport {
             view: rd.arg0,
@@ -158,8 +159,9 @@ pub(crate) fn sift_f2e_pg_card_shm_alloc_zones(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(fv: *const c_void, out: &mut CCardShmViewExport) {
-    let rd = unsafe { leaf::preaggregate::View::new(8, true, fv.cast_mut()).query() };
     unsafe {
+        let rd = preaggregate::View::new(8, true, fv.cast_mut()).query();
+
         *out = CCardShmViewExport {
             total_live_rows: rd.value0,
             total_granules: rd.value1,
@@ -197,7 +199,7 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
     isnull: *const bool,
     n: u16,
 ) -> Result<bool, SiftError> {
-    let mut a = leaf::preaggregate::AggCorrectionView {
+    let mut a = preaggregate::AggCorrectionView {
         oid1: u32::from(n),
         index1: m,
         arg0: crate::common::host_arg(cd),

@@ -26,15 +26,17 @@ impl<'r> OutCols<'r> {
     /// `em` is set up and stays so for `'r`. Nobody else uses its vectors, their buffers or its batch while a method of
     /// this value runs.
     pub(super) fn new(em: &'r CSiftUnEmit) -> Self {
-        let view = UnnestPipeView::new(em);
-        let n = view.nslots();
-        let (data, valid) = (view.out_data(n), view.out_valid(n));
-        // SAFETY: the emitter has a vector for each slot, and this thread alone replaces them.
-        let vecs = unsafe { opt_slice(em.out.cast::<Cell<*mut CSiftVec>>(), n) };
-        // SAFETY: the pipe has a type for each slot.
-        let types = view.pipe().map_or(&[][..], |pipe| unsafe { opt_slice(pipe.r#type, n) });
-        let first_elem = em.ncols.max(0) as usize;
-        Self { vecs, data, valid, types, elem_used: view.eused(), first_elem, batch: em.obs }
+        unsafe {
+            let view = UnnestPipeView::new(em);
+            let n = view.nslots();
+            let (data, valid) = (view.out_data(n), view.out_valid(n));
+            // SAFETY: the emitter has a vector for each slot, and this thread alone replaces them.
+            let vecs = opt_slice(em.out.cast::<Cell<*mut CSiftVec>>(), n);
+            // SAFETY: the pipe has a type for each slot.
+            let types = view.pipe().map_or(&[][..], |pipe| opt_slice(pipe.r#type, n));
+            let first_elem = em.ncols.max(0) as usize;
+            Self { vecs, data, valid, types, elem_used: view.eused(), first_elem, batch: em.obs }
+        }
     }
     pub(crate) fn vec(&self, slot: c_int) -> *mut CSiftVec {
         self.vecs[slot as usize].get()

@@ -69,7 +69,7 @@ pub fn sift_agg_preagg_elem_where_passes(
     cdim: &[c_int],
     dict: &[CSiftKeyDict],
     ev: &[CSiftVec],
-    eev: ptr::NonNull<sift_abi::handles::SiftAggElemEval>,
+    mut eev: ptr::NonNull<sift_abi::handles::SiftAggElemEval>,
     eev_cols: u64,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -105,7 +105,7 @@ pub fn sift_agg_preagg_elem_where_passes(
                 valid1[c] = 1;
             }
         }
-        sift_f2e_pg_elem_eval_one(eev.as_ptr(), ev1.as_ptr(), &mut keep)?;
+        sift_f2e_pg_elem_eval_one(eev.as_mut(), &ev1[0], &mut keep)?;
         Ok((keep[0] & 1) != 0)
     }
 }

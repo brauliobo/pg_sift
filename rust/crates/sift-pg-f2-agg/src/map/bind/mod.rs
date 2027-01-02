@@ -104,7 +104,7 @@ pub(crate) fn bind_aggs_rs(
         let e = &u.ext().elem;
         pb.has_dist = false;
         for (j, (agg, a)) in aggs.iter_mut().zip(u.aggs()).enumerate() {
-            let c = if a.kind == SAGG_COUNT { stored::lookup_elem_slot(mr.list_ext, &a.arg) } else { -1 };
+            let c = if a.kind == SAGG_COUNT { stored::lookup_elem_slot(mr.list_ext.as_ref(), &a.arg) } else { -1 };
             let d = if c >= 0 { col_dim_rs(mr, o, cd, pb, c) } else { -1 };
             (agg.dist, agg.nn_meas) = (DistSource::None, -1);
             agg.meas = if a.kind == SAGG_COUNT_STAR {
@@ -300,7 +300,7 @@ pub(crate) fn bind_bins_rs(
             && ((sift_agg_elem_eval_cols(sift_pg_base::pg::borrow::PgRef::from_raw(mr.eev)) >> (pbr.bcol as u32)) & 1)
                 != 0
         {
-            if !sift_pg_map_where_bin_mask(mr.eev, pbr.bcol, bin_pred_mask_cb, cdr, &mut where_mask)? {
+            if !sift_pg_map_where_bin_mask(mr.eev.as_ref(), pbr.bcol, bin_pred_mask_cb, cdr, &mut where_mask)? {
                 return Ok(false);
             }
             for (agg, a) in aggs.iter().zip(mr.run.aggs()) {
@@ -321,7 +321,7 @@ pub(crate) fn bind_bins_rs(
         let mut pure_bin = spec.nfilters > 0 && spec.nfilters <= 64;
         let mut cl: CSiftClause = FromZeros::new_zeroed();
         for (f, slot) in clause_mask.iter_mut().enumerate().take(spec.nfilters.max(0) as usize) {
-            sift_pg_map_bind_filter_clause(ptr::from_ref(mr.run.spec()).cast(), f as i32, &mut cl)?;
+            sift_pg_map_bind_filter_clause(mr.run.spec(), f as i32, &mut cl)?;
             let mut cmask = 0x3Fu8;
             let np = cl.npred.max(0) as usize;
             for group in cl.pred[..np].chunk_by(|a, b| a.group != 0 && a.group == b.group) {

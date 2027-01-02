@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_f2pg_two_drop_slot_cx(
     pg: *mut CSiftAggPgExpr,
 ) -> Result<(), SiftError> {
     unsafe {
-        if !pg.is_null() {
+        if let Some(pg) = pg.as_mut() {
             super::map_candidates::sift_pg_map_close_owned_pgexpr(pg);
         }
         let mut res = Ok(());
@@ -453,24 +453,24 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
     }
 }
 pub(crate) fn sift_f2pg_two_bind_filter_clause(ctx: &mut CTwoPreaggCtx, j: c_int) -> Result<bool, SiftError> {
-    let cr = &mut *ctx;
-    let fc = unsafe { (&*cr.ext).agg_fclause[j as usize] };
-    let Some(pi) = (unsafe {
-        sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
+    unsafe {
+        let cr = &mut *ctx;
+        let fc = (&*cr.ext).agg_fclause[j as usize];
+        let Some(pi) = (sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
             &*cr.inner_spec.cast::<sift_abi::handles::SiftAggSpec>(),
             fc - 1,
-        )
-    })?
-    else {
-        return Ok(false);
-    };
-    let is_str = pi.oid1 == 2; // SPK_STR
-    let ju = j as usize;
-    cr.sp.filter_is_str[ju] = is_str;
-    cr.sp.filter_str[ju] = if is_str { pi.arg1.cast() } else { ptr::null() };
-    cr.sp.filter_len[ju] = if is_str { pi.oid3 } else { 0 };
-    cr.sp.filter_int[ju] = if is_str { 0 } else { pi.number0 };
-    Ok(true)
+        ))?
+        else {
+            return Ok(false);
+        };
+        let is_str = pi.oid1 == 2; // SPK_STR
+        let ju = j as usize;
+        cr.sp.filter_is_str[ju] = is_str;
+        cr.sp.filter_str[ju] = if is_str { pi.arg1.cast() } else { ptr::null() };
+        cr.sp.filter_len[ju] = if is_str { pi.oid3 } else { 0 };
+        cr.sp.filter_int[ju] = if is_str { 0 } else { pi.number0 };
+        Ok(true)
+    }
 }
 pub(crate) unsafe fn sift_f2pg_two_eval_expr(
     ctx: *mut CTwoPreaggCtx,
@@ -573,15 +573,17 @@ pub(crate) unsafe fn two_slot_set_const(ctx: &CTwoPreaggCtx, att: c_int, node: *
 }
 
 pub(crate) fn two_slot_set_datum(ctx: &CTwoPreaggCtx, att: c_int, val: u64, isnull: bool) -> Result<(), SiftError> {
-    let slot = ctx.sp.probe_slot;
-    let mut sl = leaf::custom_scan::TtsValues::new(21, slot.cast());
-    pg_try(|eb| unsafe { sl.call(eb) })?;
-    let idx = (att - 1) as usize;
     unsafe {
+        let slot = ctx.sp.probe_slot;
+        let mut sl = leaf::custom_scan::TtsValues::new(21, slot.cast());
+        pg_try(|eb| sl.call(eb))?;
+        let idx = (att - 1) as usize;
+
         opt_slice_mut(sl.arg1.cast::<bool>(), idx + 1)[idx] = isnull;
         ptr::write_unaligned(sl.arg0.cast::<usize>().add(idx), val as usize);
+
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) unsafe fn two_slot_set_str(

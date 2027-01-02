@@ -153,20 +153,22 @@ pub(crate) unsafe fn src_fetch_tid_attrs(
 }
 
 pub(crate) fn sift_pg_topn_phase_and_cap(which: c_int) -> u32 {
-    if which == 0 || which == 4 {
-        let mut cap = 6;
-        unsafe {
+    unsafe {
+        if which == 0 || which == 4 {
+            let mut cap = 6;
+
             if which == 0 {
                 leaf::primitives::phase_inputs(&mut cap, ptr::null_mut());
             } else {
                 leaf::primitives::value(&mut cap, ptr::null_mut());
             }
+
+            return cap;
         }
-        return cap;
+        if (1..=3).contains(&which) {
+            let mut a = leaf::primitives::LeafAPhaseVisit { index0: 64 + which };
+            a.invoke(None);
+        }
+        0
     }
-    if (1..=3).contains(&which) {
-        let mut a = leaf::primitives::LeafAPhaseVisit { index0: 64 + which };
-        unsafe { a.invoke(None) };
-    }
-    0
 }

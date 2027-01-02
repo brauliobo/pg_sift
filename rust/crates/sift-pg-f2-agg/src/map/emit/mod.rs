@@ -148,7 +148,7 @@ pub(crate) fn map_dim_eval_jexpr_rs(mr: &mut CMapPreagg<'_>, bs: &CSiftBatchSel)
                         _ => ptr::addr_of!(mr.ev[0]),
                     };
                 }
-                sift_pg_map_eval_jexpr(mj.pg, ins.as_ptr(), bs, ptr::addr_of_mut!(mj.out_vec).cast::<u8>())?;
+                sift_pg_map_eval_jexpr(&mut *mj.pg, &ins, &*bs, &mut mj.out_vec)?;
                 if !mj.is_jexpr {
                     run.out().replace_derived(mj.idx as usize, ptr::addr_of_mut!(mj.out_vec));
                 }
@@ -190,14 +190,14 @@ fn apply_time_spans_impl(
         }
     }
 }
-pub(crate) unsafe fn map_time_frac_impl(
+pub(crate) fn map_time_frac_impl(
     mr: &mut CMapPreagg<'_>,
-    pb: *const CMapBind,
+    pb: Option<&CMapBind>,
     o: &GranuleOffer<'_>,
     use_gran_zone: bool,
 ) -> Result<(f64, bool), sift_host::SiftError> {
     unsafe {
-        let pbr = pb.as_ref();
+        let pbr = pb;
         let vq = pbr.map_or(ptr::null(), |b| b.eb.vq);
         let mut slo = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
         let mut shi = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
@@ -248,9 +248,9 @@ pub(crate) unsafe fn map_time_frac_impl(
         ))
     }
 }
-pub(crate) unsafe fn map_match_frac_impl(
+pub(crate) fn map_match_frac_impl(
     mr: &mut CMapPreagg<'_>,
-    pb: *const CMapBind,
+    pb: Option<&CMapBind>,
     o: &GranuleOffer<'_>,
 ) -> Result<f64, sift_host::SiftError> {
     unsafe {
@@ -280,19 +280,15 @@ pub(crate) unsafe fn map_match_frac_impl(
         ))
     }
 }
-pub(crate) unsafe fn map_build_read_spec_rs(
+pub(crate) fn map_build_read_spec_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,
-    spec: *mut SiftPreaggReadSpec,
+    sp: &mut SiftPreaggReadSpec,
 ) -> Result<(), sift_host::SiftError> {
     {
         {
-            if spec.is_null() {
-                return Ok(());
-            }
             unsafe {
-                let sp = &mut *spec;
                 *sp = FromZeros::new_zeroed();
                 let u = mr.run;
                 let nel = u.nel().max(0) as usize;
@@ -410,7 +406,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     };
                     sift_agg_preagg_tighten_bound(sp, kd, true, true, true, lo, true, hi);
                 } else if (0..16).contains(&kd) && cdr.dim_kind[kd as usize] == SIFT_PDIM_DICT32 && !mr.eev.is_null() {
-                    let text = sift_pg_map_where_eq_str(mr.eev, 0)?;
+                    let text = sift_pg_map_where_eq_str(mr.eev.as_ref(), 0)?;
                     let codes = text.and_then(|text| map_key_eq_dict_bound_for_dim(mr, &cdr.dim_kind, kd, text));
                     if let Some((lo, hi)) = codes {
                         sift_agg_preagg_tighten_bound(sp, kd, true, true, true, lo, true, hi);
@@ -441,7 +437,8 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                 }
                 if !sift_pg_map_force_agg() && (mr.dim_ctx.has_mem_filter || sp.bound_mask != 0) {
                     let base_rows = or.nrows();
-                    let mf = if mr.dim_ctx.has_mem_filter { map_match_frac_impl(mr, &mr.pb, or)? } else { 0.0 };
+                    let pb = mr.pb;
+                    let mf = if mr.dim_ctx.has_mem_filter { map_match_frac_impl(mr, Some(&pb), or)? } else { 0.0 };
                     let row_elems = crate::map::contract::map_row_elems_rs(mr)?;
                     sp.max_stored_work = elem_raw_budget(base_rows, mf, row_elems);
                     sp.cell_work = elem_cube_per_cell_masked(

@@ -80,12 +80,14 @@ pub(crate) unsafe fn sift_pg_f2scan_index_beginscan(
     i32_1: i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match sift_pg_agg_plan::plan::host::inlines::sift_index_beginscan(p_0.cast(), p_1.cast(), p_2, i32_1 as i64) {
-        Ok(v) => {
-            // SAFETY: Caller provides a valid output pointer.
-            unsafe { *p_3 = v.cast() };
-            SiftStatus::Ok
+    unsafe {
+        match sift_pg_agg_plan::plan::host::inlines::sift_index_beginscan(p_0.cast(), p_1.cast(), p_2, i32_1 as i64) {
+            Ok(v) => {
+                // SAFETY: Caller provides a valid output pointer.
+                *p_3 = v.cast();
+                SiftStatus::Ok
+            }
+            Err(e) => sift_pg_base::guard::write_error(err, &e),
         }
-        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
     }
 }

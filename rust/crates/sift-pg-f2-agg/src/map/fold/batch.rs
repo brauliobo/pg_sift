@@ -74,17 +74,17 @@ pub(crate) fn prep_batch_rs(mr: &mut CMapPreagg<'_>, n: u32, eval_derives: bool)
         if !eval_derives {
             return Ok(());
         }
-        let em_ptr = ptr::addr_of!((*mr.run.raw()).em).cast();
+        let em_ptr = ptr::addr_of!((*mr.run.raw()).em);
         if mr.dim_ctx.has_ldim_derive {
             let nderive = mr.run.spec().nderive.max(0) as usize;
             for k in 0..nderive {
                 if mr.dim_ctx.derive_on[k] {
                     let is_pg = mr.run.spec().derive[k].kind == SVD_PG_EXPR;
-                    sift_pg_map_un_emit_derive(em_ptr, k as i32, is_pg, n)?;
+                    sift_pg_map_un_emit_derive(&*em_ptr, k as i32, is_pg, n)?;
                 }
             }
         } else {
-            sift_pg_map_un_emit_derive_all(em_ptr, n)?;
+            sift_pg_map_un_emit_derive_all(&*em_ptr, n)?;
         }
         if (*bs).n_active == 0 {
             return Ok(());
@@ -108,10 +108,17 @@ pub(super) fn emit_group_rs(mr: &mut CMapPreagg<'_>, ndist: c_int, n: u32) -> Re
             for i in 0..(ndist as usize) {
                 *mr.argvec.add(*mr.dist_aggs.add(i) as usize) = ptr::addr_of_mut!(mr.dv);
             }
-            sift_pg_map_group_update_dist(p.group, mr.dist_aggs, ndist, bs, mr.keyvec, mr.argvec, apply_filter)?;
+            sift_pg_map_group_update_dist(
+                &mut *p.group,
+                sift_pg_base::guard::opt_slice(mr.dist_aggs, ndist as usize),
+                &*bs,
+                mr.keyvec.as_ref(),
+                mr.argvec.as_ref(),
+                apply_filter,
+            )?;
         } else {
-            let argvec = if mr.pb.bin_direct || mr.pb.enum_direct { ptr::null() } else { mr.argvec.cast_const() };
-            sift_pg_map_group_update_cells(p.group, bs, mr.keyvec, argvec, mr.acc.cast())?;
+            let argvec = if mr.pb.bin_direct || mr.pb.enum_direct { None } else { mr.argvec.as_ref() };
+            sift_pg_map_group_update_cells(&mut *p.group, &*bs, mr.keyvec.as_ref(), argvec, &*mr.acc)?;
         })
     }
 }
@@ -123,7 +130,8 @@ pub(super) unsafe fn dist_values_buf_rs(
     cap: u32,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        let nv = sift_pg_map_dist_values(rref, bytes, dvals, cap)?;
+        let nv =
+            sift_pg_map_dist_values(&*rref, bytes.as_ref(), sift_pg_base::guard::opt_slice_mut(dvals, cap as usize))?;
         if nv > cap {
             return Err(sift_host::SiftError::corrupt_data(CORRUPT_DIST_MSG));
         }

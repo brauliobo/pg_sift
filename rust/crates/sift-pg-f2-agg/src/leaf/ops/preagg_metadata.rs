@@ -11,25 +11,24 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_col::am::host_b::sift_r3_pred_key_value_try;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{node_view, pg_mcxt_alloc, pg_pfree};
+use sift_pg_f2_storage::storage::leaf::{self, node_view, pg_mcxt_alloc, pg_pfree, preaggregate, primitives};
 
 pub(crate) fn sift_pg_pp_note_stat(which: c_int) {
     unsafe {
         if (100..111).contains(&which) {
-            leaf::primitives::LeafAPhaseVisit { index0: which - 70 }.invoke(None);
+            primitives::LeafAPhaseVisit { index0: which - 70 }.invoke(None);
         } else if which == 6 {
-            leaf::primitives::Lengthof { index0: 18, value0: 1 }.invoke(None);
+            primitives::Lengthof { index0: 18, value0: 1 }.invoke(None);
         } else if which == 0 {
-            leaf::primitives::pg_pp_note_stat_impl(which, ptr::null_mut());
+            primitives::pg_pp_note_stat_impl(which, ptr::null_mut());
         } else if (1..=5).contains(&which) {
-            leaf::primitives::pg_pp_note_stat_impl_24_7(which, ptr::null_mut());
+            primitives::pg_pp_note_stat_impl_24_7(which, ptr::null_mut());
         }
     }
 }
 
 pub(crate) fn sift_pg_pp_env(o: &mut CPgEnvState) {
-    let a = unsafe { leaf::primitives::Catalog230::default().query() };
+    let a = unsafe { primitives::Catalog230::default().query() };
     *o = CPgEnvState {
         inval: a.value0,
         cid: a.oid0,
@@ -48,7 +47,7 @@ pub(crate) fn sift_pg_pp_env(o: &mut CPgEnvState) {
 
 pub(crate) unsafe fn copy_relname(name: *const c_char) -> Result<*mut c_char, SiftError> {
     let mut copy = name.cast_mut();
-    pg_try(|eb| unsafe { leaf::primitives::pstrdup(&mut copy, eb) })?;
+    pg_try(|eb| unsafe { primitives::pstrdup(&mut copy, eb) })?;
     Ok(copy.cast())
 }
 
@@ -58,16 +57,14 @@ pub(crate) unsafe fn copy_predicate(pred: *mut c_void) -> Result<*mut c_void, Si
 
 pub(crate) unsafe fn veto_append(veto: *mut c_void, oid: u32, reason: *const c_char) -> Result<*mut c_void, SiftError> {
     let mut result = veto;
-    pg_try(|eb| unsafe {
-        leaf::preaggregate::preagg_veto_append((&raw mut result).cast(), reason.cast_mut(), oid, eb)
-    })?;
+    pg_try(|eb| unsafe { preaggregate::preagg_veto_append((&raw mut result).cast(), reason.cast_mut(), oid, eb) })?;
     Ok(result)
 }
 
 pub(crate) fn sift_preagg_stored_oid_allowed(oid: u32, veto: Option<&sift_abi::PgList>) -> bool {
     let mut allowed = false;
     let veto_p = veto.map_or(ptr::null_mut(), |v| ptr::from_ref(v).cast_mut());
-    unsafe { leaf::preaggregate::preagg_stored_oid_allowed(veto_p, oid, &mut allowed, ptr::null_mut()) };
+    unsafe { preaggregate::preagg_stored_oid_allowed(veto_p, oid, &mut allowed, ptr::null_mut()) };
     allowed
 }
 
@@ -80,9 +77,9 @@ pub(crate) fn sift_pg_pp_rel_info(
         opt_slice_mut((&raw mut *o).cast::<u8>(), size_of::<CPgRelInfo>()).fill(0);
         let Some(rel) = rel else { return Ok(()) };
         let rel = rel.as_ptr();
-        let mut r0 = leaf::primitives::RelationGetDescr { arg0: rel.cast(), flag0: read_nblocks, ..Default::default() };
+        let mut r0 = primitives::RelationGetDescr { arg0: rel.cast(), flag0: read_nblocks, ..Default::default() };
         pg_try(|eb| r0.call(eb))?;
-        let mut r1 = leaf::primitives::Catalog::new(rel.cast());
+        let mut r1 = primitives::Catalog::new(rel.cast());
         pg_try(|eb| r1.call(eb))?;
         *o = CPgRelInfo {
             oid: r0.oid0,
@@ -106,36 +103,36 @@ pub(crate) fn sift_pg_pp_rel_info(
 }
 
 pub(crate) fn pp_table_open(oid: u32, lockmode: c_int) -> Result<*mut HostRel, SiftError> {
-    let mut request = leaf::primitives::TableOpen::new(oid, lockmode);
+    let mut request = primitives::TableOpen::new(oid, lockmode);
     pg_try(|eb| unsafe { request.call(eb) })?;
     Ok(request.arg0.cast())
 }
 
 pub(crate) fn pp_index_open(oid: u32, lockmode: c_int) -> Result<*mut HostRel, SiftError> {
-    let mut request = leaf::primitives::IndexOpen::new(oid, lockmode);
+    let mut request = primitives::IndexOpen::new(oid, lockmode);
     pg_try(|eb| unsafe { request.call(eb) })?;
     Ok(request.arg0.cast())
 }
 
 pub(crate) fn pp_try_index_open_nowait(oid: u32, lockmode: c_int) -> Result<*mut HostRel, SiftError> {
     let mut relation = ptr::null_mut();
-    pg_try(|eb| unsafe { leaf::primitives::try_index_open_nowait(&mut relation, oid, lockmode, &mut false, eb) })?;
+    pg_try(|eb| unsafe { primitives::try_index_open_nowait(&mut relation, oid, lockmode, &mut false, eb) })?;
     Ok(relation.cast())
 }
 
 pub(crate) fn pp_index_close(rel: &HostRel, lockmode: c_int) -> Result<(), SiftError> {
-    pg_try(|eb| unsafe { leaf::primitives::index_close(rel.as_ptr().cast(), lockmode, eb) })
+    pg_try(|eb| unsafe { primitives::index_close(rel.as_ptr().cast(), lockmode, eb) })
 }
 
 pub(crate) fn pp_table_close(rel: &HostRel, lockmode: c_int) -> Result<(), SiftError> {
-    pg_try(|eb| unsafe { leaf::primitives::table_close(rel.as_ptr().cast(), lockmode, eb) })
+    pg_try(|eb| unsafe { primitives::table_close(rel.as_ptr().cast(), lockmode, eb) })
 }
 
 pub(crate) fn pp_rel_index_list(rel: &HostRel, preferred: u32) -> Result<*mut sift_abi::PgList, SiftError> {
     unsafe {
-        let mut a = leaf::primitives::RelationGetIndexList { arg0: rel.as_ptr().cast(), ..Default::default() };
+        let mut a = primitives::RelationGetIndexList { arg0: rel.as_ptr().cast(), ..Default::default() };
         pg_try(|eb| a.call(eb))?;
-        let mut l = leaf::primitives::OidIsValid::new(preferred, a.arg0.cast());
+        let mut l = primitives::OidIsValid::new(preferred, a.arg0.cast());
         pg_try(|eb| l.call(eb))?;
         Ok(l.arg0)
     }
@@ -143,50 +140,46 @@ pub(crate) fn pp_rel_index_list(rel: &HostRel, preferred: u32) -> Result<*mut si
 
 pub(crate) fn pp_relid_relam(oid: u32) -> Result<u32, SiftError> {
     let mut method = 5;
-    pg_try(|eb| unsafe { leaf::primitives::relid_relam(&mut method, oid, eb) })?;
+    pg_try(|eb| unsafe { primitives::relid_relam(&mut method, oid, eb) })?;
     Ok(method)
 }
 
 pub(crate) fn pp_get_rel_name(oid: u32) -> Result<*mut c_char, SiftError> {
-    let mut request = leaf::primitives::GetRelName::new(oid);
+    let mut request = primitives::GetRelName::new(oid);
     pg_try(|eb| unsafe { request.call(eb) })?;
     Ok(request.arg0.cast())
 }
 
-pub(crate) unsafe fn pp_rel_attno(rel: *mut HostRel, attno: c_int) -> Result<c_int, SiftError> {
-    let mut a = leaf::primitives::RelationGetDescr212::new(attno, rel.cast());
+pub(crate) fn pp_rel_attno(rel: &HostRel, attno: c_int) -> Result<c_int, SiftError> {
+    let mut a = primitives::RelationGetDescr212::new(attno, rel.as_ptr().cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.index1)
 }
 
 pub(crate) unsafe fn pp_lookup_relid(schema: *const c_char, relname: *const c_char) -> Result<u32, SiftError> {
-    let mut a = leaf::primitives::OidIsValid216::new(6, schema.cast_mut(), relname.cast_mut());
+    let mut a = primitives::OidIsValid216::new(6, schema.cast_mut(), relname.cast_mut());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.oid0)
 }
 
-pub(crate) unsafe fn pp_index_advice(relid: u32, spec: *mut c_void) -> Result<(*mut c_void, u32), SiftError> {
+pub(crate) fn pp_index_advice<S>(relid: u32, spec: &S) -> Result<(*mut c_void, u32), SiftError> {
     unsafe {
-        let mut a = leaf::primitives::RelationOpen {
-            oid1: relid,
-            index0: 0, // NoLock
-            ..Default::default()
-        };
+        let mut a = primitives::RelationOpen { oid1: relid, index0: 0, ..Default::default() };
         pg_try(|eb| a.call(eb))?;
         let b = a.arg0;
-        let mut rm = leaf::primitives::RelationGetDescr::new(b.cast());
+        let mut rm = primitives::RelationGetDescr::new(b.cast());
         let rm_res = pg_try(|eb| rm.call(eb));
-        let mut adv = leaf::preaggregate::AggIndexAdvice::new(b.cast(), spec);
+        let mut adv = preaggregate::AggIndexAdvice::new(b.cast(), ptr::from_ref(spec).cast_mut().cast());
         let res = pg_try(|eb| adv.call(eb));
-        let mut close = leaf::primitives::RelationClose::new(b.cast());
+        let mut close = primitives::RelationClose::new(b.cast());
         let close_res = pg_try(|eb| close.call(eb));
         rm_res.and(res).and(close_res)?;
         Ok((adv.arg0.cast(), if rm.flag1 { rm.oid2 } else { relid }))
     }
 }
 
-pub(crate) unsafe fn pp_f2_store_open(rel: *mut HostRel) -> Result<([*const c_void; 3], [c_int; 2]), SiftError> {
-    let mut a = leaf::primitives::F2StoreOpen { arg0: rel.cast(), ..Default::default() };
+pub(crate) fn pp_f2_store_open(rel: &HostRel) -> Result<([*const c_void; 3], [c_int; 2]), SiftError> {
+    let mut a = primitives::F2StoreOpen { arg0: rel.as_ptr().cast(), ..Default::default() };
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(([a.arg1.cast(), a.arg2.cast(), a.arg5.cast()], [a.index1, i32::from(a.flag2)]))
 }
@@ -231,13 +224,13 @@ pub(crate) unsafe fn sift_pg_pp_node_view(n: *const c_void, strip_relabel: bool,
 pub use sift_pg_f2_scope::shared::CSiftPreaggDictPred;
 
 pub(crate) fn pp_expr_commutator(opno: u32) -> Result<u32, SiftError> {
-    let mut r = leaf::primitives::GetCommutator { oid0: 8, oid1: opno, ..Default::default() };
+    let mut r = primitives::GetCommutator { oid0: 8, oid1: opno, ..Default::default() };
     pg_try(|eb| unsafe { r.call(eb) })?;
     Ok(r.oid0)
 }
 
 pub(crate) fn pp_expr_element_type(typid: u32) -> Result<u32, SiftError> {
-    let mut r = leaf::primitives::GetElementType { oid0: 1, oid1: typid, ..Default::default() };
+    let mut r = primitives::GetElementType { oid0: 1, oid1: typid, ..Default::default() };
     pg_try(|eb| unsafe { r.call(eb) })?;
     Ok(r.oid0)
 }
@@ -249,14 +242,14 @@ pub(crate) fn pp_expr_btree_strategy(
     use_or: bool,
 ) -> Result<Option<c_int>, SiftError> {
     unsafe {
-        let mut a = leaf::primitives::DefaultBtreeOpfamily::new(7, typid, is_opexpr);
+        let mut a = primitives::DefaultBtreeOpfamily::new(7, typid, is_opexpr);
         pg_try(|eb| a.call(eb))?;
         if a.oid0 == 0 {
             return Ok(None);
         }
         let fam = a.oid0;
         if !is_opexpr && !use_or {
-            let mut pr = leaf::primitives::AggQualPrivateStrategy {
+            let mut pr = primitives::AggQualPrivateStrategy {
                 oid0: 10,
                 oid1: fam,
                 oid2: opno,
@@ -267,14 +260,14 @@ pub(crate) fn pp_expr_btree_strategy(
             pg_try(|eb| pr.call(eb))?;
             return Ok(Some(pr.index0));
         }
-        let mut st_a = leaf::primitives::AggQualPrivateStrategy::new(10, fam, opno, is_opexpr || !use_or);
+        let mut st_a = primitives::AggQualPrivateStrategy::new(10, fam, opno, is_opexpr || !use_or);
         pg_try(|eb| st_a.call(eb))?;
         Ok(Some(st_a.index0))
     }
 }
 
-pub(crate) unsafe fn pp_expr_pred_key_value(typid: u32, val: u64, out: *mut SiftColValue) -> Result<(), SiftError> {
-    unsafe { out.write(sift_r3_pred_key_value_try(typid, -1, val as usize)?) };
+pub(crate) fn pp_expr_pred_key_value(typid: u32, val: u64, out: &mut SiftColValue) -> Result<(), SiftError> {
+    *out = sift_r3_pred_key_value_try(typid, -1, val as usize)?;
     Ok(())
 }
 
@@ -285,13 +278,13 @@ pub(crate) fn pp_expr_array_values(
 ) -> Result<Option<(*mut SiftColValue, c_int)>, SiftError> {
     unsafe {
         if lim > 0 {
-            let mut ni = leaf::primitives::ArrayGetNitems::new(val);
+            let mut ni = primitives::ArrayGetNitems::new(val);
             pg_try(|eb| ni.call(eb))?;
             if ni.index0 > (lim as c_int) || ni.flag0 {
                 return Ok(None);
             }
         }
-        let mut da = leaf::primitives::StoreDeconstructArray::new(elem_type, val);
+        let mut da = primitives::StoreDeconstructArray::new(elem_type, val);
         pg_try(|eb| da.call(eb))?;
         let n = da.index0.max(0) as usize;
         let els_p: *const usize = da.arg0.cast();
@@ -336,32 +329,35 @@ pub(crate) fn pp_expr_array_values(
     }
 }
 
-pub(crate) unsafe fn pp_expr_vqual_dict_pred(clause: *mut c_void) -> Result<Option<CSiftPreaggDictPred>, SiftError> {
-    let mut a = leaf::preaggregate::AggCellsVqualDictVar { arg0: clause.cast(), ..Default::default() };
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    if a.arg0.is_null() {
-        return Ok(None);
+pub(crate) fn pp_expr_vqual_dict_pred(clause: &sift_abi::PgNode) -> Result<Option<CSiftPreaggDictPred>, SiftError> {
+    unsafe {
+        let mut a =
+            preaggregate::AggCellsVqualDictVar { arg0: ptr::from_ref(clause).cast_mut().cast(), ..Default::default() };
+        pg_try(|eb| a.call(eb))?;
+        if a.arg0.is_null() {
+            return Ok(None);
+        }
+        let vu = node_view(a.arg0.cast::<sift_abi::PgNode>().as_ref(), false);
+        Ok(Some(CSiftPreaggDictPred {
+            node: ptr::from_ref(clause).cast_mut().cast(),
+            attno: vu.attno as i16,
+            typid: vu.type_id,
+            typmod: -1,
+            collid: vu.collation,
+            leaf: -1,
+        }))
     }
-    let vu = unsafe { node_view(a.arg0.cast::<sift_abi::PgNode>().as_ref(), false) };
-    Ok(Some(CSiftPreaggDictPred {
-        node: clause.cast(),
-        attno: vu.attno as i16,
-        typid: vu.type_id,
-        typmod: -1,
-        collid: vu.collation,
-        leaf: -1,
-    }))
 }
 
-pub(crate) unsafe fn pp_expr_vqual_absent_leaf(clause: *mut c_void) -> Result<c_int, SiftError> {
-    let mut r = leaf::preaggregate::AggCellsVqualAbsentLeaf::new(clause.cast());
+pub(crate) fn pp_expr_vqual_absent_leaf(clause: &sift_abi::PgNode) -> Result<c_int, SiftError> {
+    let mut r = preaggregate::AggCellsVqualAbsentLeaf::new(ptr::from_ref(clause).cast_mut().cast());
     pg_try(|eb| unsafe { r.call(eb) })?;
     Ok(r.index1)
 }
 
-pub(crate) unsafe fn pp_expr_replace_rhs_placeholder(clause: *mut c_void) -> Result<Option<*mut c_void>, SiftError> {
+pub(crate) fn pp_expr_replace_rhs_placeholder(clause: &sift_abi::PgNode) -> Result<Option<*mut c_void>, SiftError> {
     unsafe {
-        let node = copy_predicate(clause)?;
+        let node = copy_predicate(ptr::from_ref(clause).cast_mut().cast())?;
         if node.is_null() {
             return Ok(None);
         }
@@ -382,14 +378,14 @@ pub(crate) unsafe fn pp_expr_replace_rhs_placeholder(clause: *mut c_void) -> Res
         if !ph_ok {
             return Ok(None);
         }
-        let mut ti = leaf::primitives::GetTyplenbyvalalign::new(ptype);
+        let mut ti = primitives::GetTyplenbyvalalign::new(ptype);
         pg_try(|eb| ti.call(eb))?;
         let mut mc =
-            leaf::primitives::MakeConst::new(ptype, pcoll, if sa { -1 } else { ptypmod }, ti.index0, ph_val, ti.flag0);
+            primitives::MakeConst::new(ptype, pcoll, if sa { -1 } else { ptypmod }, ti.index0, ph_val, ti.flag0);
         pg_try(|eb| mc.call(eb))?;
         let raw_u = node_view(rhs.cast::<sift_abi::PgNode>().as_ref(), false);
         let replacement = if raw_u.kind != 9 {
-            let mut rl = leaf::primitives::MakeRelabelType::new(mc.arg0.cast(), rhs.cast());
+            let mut rl = primitives::MakeRelabelType::new(mc.arg0.cast(), rhs.cast());
             pg_try(|eb| rl.call(eb))?;
             rl.arg0
         } else {
@@ -403,12 +399,16 @@ pub(crate) unsafe fn pp_expr_replace_rhs_placeholder(clause: *mut c_void) -> Res
     }
 }
 
-pub(crate) unsafe fn pp_expr_predicate_implied_by(
+pub(crate) fn pp_expr_predicate_implied_by(
     single_clause: bool,
-    pred: *mut c_void,
-    clauses: *mut sift_abi::PgList,
+    pred: Option<&sift_abi::PgNode>,
+    clauses: Option<&sift_abi::PgList>,
 ) -> Result<bool, SiftError> {
-    let mut a = leaf::primitives::PredicateImpliedBy::new(single_clause, pred.cast(), clauses);
+    let mut a = primitives::PredicateImpliedBy::new(
+        single_clause,
+        pred.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast(),
+        clauses.map_or(ptr::null_mut(), |c| ptr::from_ref(c).cast_mut()),
+    );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
 }

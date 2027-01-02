@@ -402,7 +402,7 @@ fn lookup_expr_match(
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(expr) = expr else { return Ok(want_all) };
-        let (ok_vars, vars) = pp_agg_pgexpr_vars(ptr::from_ref(expr).cast())?;
+        let (ok_vars, vars) = pp_agg_pgexpr_vars(expr)?;
         if !ok_vars {
             return Ok(want_all);
         }
@@ -616,7 +616,7 @@ pub(super) fn plan_cand_get<'a>(
             entry.is_list_lookup = ri.has_list_lookup;
             entry.has_unnest = ri.has_unnest;
             if elem_unnest || (!entry.is_list_lookup && !entry.has_unnest) || env.arms_noted {
-                let rbase = pp_derived_plan_base_oid(heap.as_ptr().cast(), ix_oid)?;
+                let rbase = pp_derived_plan_base_oid(heap, ix_oid)?;
                 entry.resolved_base_oid = rbase;
                 entry.base_resolved = true;
                 if rbase == base_oid {

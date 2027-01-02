@@ -39,7 +39,7 @@ pub(crate) fn sift_agg_preagg_count(pa: &CSiftAggPreagg, o: &GranuleOffer<'_>) -
             }
         }
         if count > 0 || !plan.constant_groups {
-            sift_f2e_pg_group_merge_count(pa.group, count)?;
+            sift_f2e_pg_group_merge_count(&mut *pa.group, count)?;
         }
         Ok(true)
     }

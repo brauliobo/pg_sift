@@ -281,12 +281,11 @@ fn load_synopsis_tail(
     schema_hash: u32,
     ncols: u32,
 ) -> Result<Option<(Box<CSiftColPlanSynopsis>, CSynMetaInfo, CSynPlanInfo, u64)>, SiftError> {
-    let plan = plan.map_or(ptr::null(), ptr::from_ref).cast();
     unsafe {
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
         let (tlen, mi) = sift_f2e_pg_syn_read_tail(rel, &mut raw)?;
-        let pi = sift_f2e_pg_syn_plan_info(&*plan);
+        let pi = sift_f2e_pg_syn_plan_info(plan.map(|p| &*ptr::from_ref(p).cast::<sift_pg_sys::pg::Plan>()));
         let live = pi.total_rows.saturating_sub(pi.total_dead);
         let decoded =
             tlen > 0 && tlen <= raw.len() && decode_with_meta(&mi, &raw[..tlen], schema_hash, ncols, &mut *syn);

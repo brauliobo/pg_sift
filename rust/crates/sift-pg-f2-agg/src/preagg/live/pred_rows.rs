@@ -74,16 +74,14 @@ fn eval_pred_row_once(
     kinds: &[u32],
     cells: &mut [CSiftCell],
 ) -> Result<Option<bool>, SiftError> {
-    unsafe {
-        for k in 0..atts.len() {
-            let kind = kinds.get(k).copied().unwrap_or(SIFT_CELL_INT);
-            if !live_cell_from(pmap, view, leaves[k], row, kind, &mut cells[k])? {
-                return Ok(None);
-            }
+    for k in 0..atts.len() {
+        let kind = kinds.get(k).copied().unwrap_or(SIFT_CELL_INT);
+        if !live_cell_from(pmap, view, leaves[k], row, kind, &mut cells[k])? {
+            return Ok(None);
         }
-        let pass = pp_pred_ctx_eval(pred, base.raw(), cells.as_ptr().cast(), atts, leaves)?;
-        Ok(Some(pass))
     }
+    let pass = pp_pred_ctx_eval(pred, base.raw(), cells, atts, leaves)?;
+    Ok(Some(pass))
 }
 fn eval_predicate_rows(
     par: &crate::views::ParView<'_>,
@@ -103,7 +101,7 @@ fn eval_predicate_rows(
         let ri = rel_info(par.stored().index.as_ref(), false)?;
         let heap = par.vet().map_or(par.stored().heap, |vet| vet.heap);
         let mut pred = CSiftDerivedPredicate::default();
-        pp_pred_ctx_begin(heap, ri.indpred, &mut pred)?;
+        pp_pred_ctx_begin(&*heap, ri.indpred.cast::<sift_abi::PgList>().as_ref(), &mut pred)?;
         let res = (|| -> Result<bool, SiftError> {
             let Some((mut atts, mut leaves, kinds)) = collect_pred_attrs(pred.attrs.as_ref(), base) else {
                 return Ok(false);
@@ -292,10 +290,10 @@ pub(crate) fn agg_preagg_live_inner(
                 let all_cells = target.ncells;
                 target.ncells = base_cells;
                 let ok = pp_preagg_v2_subtract(
-                    ptr::from_ref(cd).cast(),
-                    ptr::from_mut(target.raw()).cast(),
-                    ptr::from_ref(view.raw()).cast(),
-                    remove_ptr.cast(),
+                    cd,
+                    target.raw(),
+                    view.raw(),
+                    &*remove_ptr,
                     nr as u64,
                     ptr::from_ref(&reads) as usize as u64,
                 )?;
@@ -426,7 +424,7 @@ pub(super) fn live_filter_pred_dead(
         }
         let base = sr.binding();
         let mut pred = CSiftDerivedPredicate::default();
-        pp_pred_ctx_begin(sr.heap, ri.indpred, &mut pred)?;
+        pp_pred_ctx_begin(&*sr.heap, ri.indpred.cast::<sift_abi::PgList>().as_ref(), &mut pred)?;
         let res = (|| -> Result<Option<u16>, SiftError> {
             let (ncols, _) = part_hdr_dims(&*o.record().part.cast());
             let want = pg_alloc_cur(ncols as usize, true)?.cast::<bool>();

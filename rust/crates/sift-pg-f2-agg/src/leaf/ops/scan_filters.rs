@@ -279,10 +279,13 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
 }
 
 pub(crate) unsafe fn mem_jb_test_key(jb: *mut c_void, c: &CAggCol) -> Result<bool, SiftError> {
-    let mem = unsafe { &*c.member };
-    let mut a = leaf::primitives::DatumGetBool337 { arg0: jb.cast(), arg1: mem.key_datum.cast(), ..Default::default() };
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
+    unsafe {
+        let mem = &*c.member;
+        let mut a =
+            leaf::primitives::DatumGetBool337 { arg0: jb.cast(), arg1: mem.key_datum.cast(), ..Default::default() };
+        pg_try(|eb| a.call(eb))?;
+        Ok(a.flag0)
+    }
 }
 
 pub(crate) unsafe fn mem_jb_numeric_int(jb: *mut c_void, c: &CAggCol) -> Result<Option<i64>, SiftError> {
@@ -348,13 +351,15 @@ pub(crate) unsafe fn mem_jb_not_array_payload(
     is_obj: bool,
     cx: *mut HostMemCtx,
 ) -> Result<(*const c_char, u32), SiftError> {
-    let mut a = leaf::primitives::DatumGetJsonbP337 { oid0: 7, flag0: is_obj, ..Default::default() };
-    let res = {
-        let _old_mcxt = unsafe { PgMcxtGuard::switch(cx) };
-        pg_try(|eb| unsafe { a.call(eb) })
-    };
-    res?;
-    Ok((a.arg0.cast(), a.oid0))
+    unsafe {
+        let mut a = leaf::primitives::DatumGetJsonbP337 { oid0: 7, flag0: is_obj, ..Default::default() };
+        let res = {
+            let _old_mcxt = PgMcxtGuard::switch(cx);
+            pg_try(|eb| a.call(eb))
+        };
+        res?;
+        Ok((a.arg0.cast(), a.oid0))
+    }
 }
 
 pub(crate) unsafe fn mem_jb_make_array_length_expr(
@@ -385,8 +390,10 @@ pub(crate) unsafe fn mem_jb_make_array_length_expr(
 }
 
 pub(crate) fn mem_jb_numeric_match_val(c: &CAggCol) -> i64 {
-    let nm = unsafe { (*c.member).numeric_match };
-    unsafe { node_view(nm.cast::<sift_abi::PgNode>().as_ref(), false) }.value as i64
+    unsafe {
+        let nm = (*c.member).numeric_match;
+        (node_view(nm.cast::<sift_abi::PgNode>().as_ref(), false)).value as i64
+    }
 }
 
 pub(crate) unsafe fn mem_jb_array_layout_from_lengths(
@@ -396,15 +403,17 @@ pub(crate) unsafe fn mem_jb_array_layout_from_lengths(
     isnull: *const c_char,
     lay_out: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut a = leaf::preaggregate::ArrayLayoutFromLengths {
-        oid1: gran_n,
-        arg0: crate::common::host_arg(lengths),
-        arg1: crate::common::host_arg(isnull),
-        arg2: lay_out.cast(),
-        ..Default::default()
-    };
-    let _old_mcxt = unsafe { PgMcxtGuard::switch(cx) };
-    pg_try(|eb| unsafe { a.call(eb) })
+    unsafe {
+        let mut a = leaf::preaggregate::ArrayLayoutFromLengths {
+            oid1: gran_n,
+            arg0: crate::common::host_arg(lengths),
+            arg1: crate::common::host_arg(isnull),
+            arg2: lay_out.cast(),
+            ..Default::default()
+        };
+        let _old_mcxt = PgMcxtGuard::switch(cx);
+        pg_try(|eb| a.call(eb))
+    }
 }
 
 pub(crate) unsafe fn sflt_late_jexpr_raise(

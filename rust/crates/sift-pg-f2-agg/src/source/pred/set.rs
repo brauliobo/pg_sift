@@ -17,23 +17,25 @@ pub unsafe extern "C" fn sift_f2_pred_sets_new(cx: *mut HostMemCtx, n: c_int) ->
     unsafe { sift_f2_pred_sets_alloc(cx.as_ref(), n, sift_f2e_pg_pred_budget_default()) }
 }
 pub extern "C" fn sift_f2_pred_sets_alloc(cx: Option<&HostMemCtx>, n: c_int, budget: usize) -> *mut CSiftPredSet {
-    let cx_ptr = sift_pg_base::pg::mem::context_ptr(cx);
-    let result = (|| -> Result<*mut CSiftPredSet, sift_host::SiftError> {
-        Ok(unsafe {
-            pred_phase_visit(13);
-            let count = n.max(1) as usize;
-            let ps = alloc_typed_in::<CSiftPredSet>(cx_ptr, count, true)?;
-            let remaining = alloc_typed_in::<usize>(cx_ptr, 1, false)?;
+    unsafe {
+        let cx_ptr = sift_pg_base::pg::mem::context_ptr(cx);
+        let result = (|| -> Result<*mut CSiftPredSet, sift_host::SiftError> {
+            Ok({
+                pred_phase_visit(13);
+                let count = n.max(1) as usize;
+                let ps = alloc_typed_in::<CSiftPredSet>(cx_ptr, count, true)?;
+                let remaining = alloc_typed_in::<usize>(cx_ptr, 1, false)?;
 
-            *remaining = budget;
-            for k in 0..n.max(0) as usize {
-                (*ps.add(k)).cx = cx_ptr;
-                (*ps.add(k)).remaining = remaining;
-            }
-            ps
-        })
-    })();
-    unsafe { sift_pg_base::pg::error::callback_result(result) }
+                *remaining = budget;
+                for k in 0..n.max(0) as usize {
+                    (*ps.add(k)).cx = cx_ptr;
+                    (*ps.add(k)).remaining = remaining;
+                }
+                ps
+            })
+        })();
+        sift_pg_base::pg::error::callback_result(result)
+    }
 }
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum ValKind {
@@ -145,71 +147,73 @@ fn unique_ints(vals: &mut [i64]) -> usize {
     n
 }
 pub unsafe extern "C" fn sift_f2_pred_i64_set(ps: *mut CSiftPredSet, p: *const SiftColPred, n: *mut u32) -> *const i64 {
-    let result = (|| -> Result<*const i64, sift_host::SiftError> {
-        Ok(unsafe {
-            pred_phase_visit(12);
-            if ps.is_null() || p.is_null() || n.is_null() {
-                sift_pg_base::guard::write_opt(n, 0);
-                return Ok(ptr::null());
-            }
-            let (psr, pr) = (&mut *ps, &*p);
-            if !psr.sorted {
-                psr.sorted = true;
-                let cap = if psr.remaining.is_null() {
-                    0
-                } else {
-                    let rem = *psr.remaining;
-                    let limit = rem.min(PG_MAX_ALLOC_SIZE) / size_of::<i64>();
-                    (pr.nvals.max(1) as usize).min(limit)
-                };
-                if cap > 0 && !pr.vals.is_null() && pr.nvals > 0 {
-                    psr.ivals = alloc_typed_in::<i64>(psr.cx, cap, false)?;
+    unsafe {
+        let result = (|| -> Result<*const i64, sift_host::SiftError> {
+            Ok({
+                pred_phase_visit(12);
+                if ps.is_null() || p.is_null() || n.is_null() {
+                    sift_pg_base::guard::write_opt(n, 0);
+                    return Ok(ptr::null());
+                }
+                let (psr, pr) = (&mut *ps, &*p);
+                if !psr.sorted {
+                    psr.sorted = true;
+                    let cap = if psr.remaining.is_null() {
+                        0
+                    } else {
+                        let rem = *psr.remaining;
+                        let limit = rem.min(PG_MAX_ALLOC_SIZE) / size_of::<i64>();
+                        (pr.nvals.max(1) as usize).min(limit)
+                    };
+                    if cap > 0 && !pr.vals.is_null() && pr.nvals > 0 {
+                        psr.ivals = alloc_typed_in::<i64>(psr.cx, cap, false)?;
 
-                    let vals = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize);
-                    let (mut count, mut sorted) = (0usize, 0usize);
-                    for vj in vals {
-                        if vj.isnull {
-                            continue;
-                        }
-                        let v = vj.v.i;
-                        if count == cap && count != sorted {
-                            let sl = sift_pg_base::guard::opt_slice_mut(psr.ivals, count);
-                            let u = unique_ints(sl);
-                            sorted = u;
-                            count = u;
-                        }
-                        if sorted > 0 {
-                            let sorted_sl = sift_pg_base::guard::opt_slice(psr.ivals, sorted);
-                            if set_meets_i64(sorted_sl, v, v) {
+                        let vals = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize);
+                        let (mut count, mut sorted) = (0usize, 0usize);
+                        for vj in vals {
+                            if vj.isnull {
                                 continue;
                             }
+                            let v = vj.v.i;
+                            if count == cap && count != sorted {
+                                let sl = sift_pg_base::guard::opt_slice_mut(psr.ivals, count);
+                                let u = unique_ints(sl);
+                                sorted = u;
+                                count = u;
+                            }
+                            if sorted > 0 {
+                                let sorted_sl = sift_pg_base::guard::opt_slice(psr.ivals, sorted);
+                                if set_meets_i64(sorted_sl, v, v) {
+                                    continue;
+                                }
+                            }
+                            if count == cap {
+                                host_free_ptr(psr.ivals);
+                                psr.ivals = ptr::null_mut();
+                                break;
+                            }
+                            *psr.ivals.add(count) = v;
+                            count += 1;
                         }
-                        if count == cap {
-                            host_free_ptr(psr.ivals);
-                            psr.ivals = ptr::null_mut();
-                            break;
+                        if !psr.ivals.is_null() {
+                            let sl = sift_pg_base::guard::opt_slice_mut(psr.ivals, count);
+                            let uniq = unique_ints(sl);
+                            psr.nivals = uniq as u32;
+                            let bytes = uniq.max(1) * size_of::<i64>();
+                            let shrunk = repalloc_checked(psr.ivals.cast(), bytes)?.cast::<i64>();
+
+                            psr.ivals = shrunk;
+
+                            *psr.remaining = (*psr.remaining).saturating_sub(bytes);
                         }
-                        *psr.ivals.add(count) = v;
-                        count += 1;
-                    }
-                    if !psr.ivals.is_null() {
-                        let sl = sift_pg_base::guard::opt_slice_mut(psr.ivals, count);
-                        let uniq = unique_ints(sl);
-                        psr.nivals = uniq as u32;
-                        let bytes = uniq.max(1) * size_of::<i64>();
-                        let shrunk = repalloc_checked(psr.ivals.cast(), bytes)?.cast::<i64>();
-
-                        psr.ivals = shrunk;
-
-                        *psr.remaining = (*psr.remaining).saturating_sub(bytes);
                     }
                 }
-            }
-            *n = psr.nivals;
-            psr.ivals
-        })
-    })();
-    unsafe { sift_pg_base::pg::error::callback_result(result) }
+                *n = psr.nivals;
+                psr.ivals
+            })
+        })();
+        sift_pg_base::pg::error::callback_result(result)
+    }
 }
 use crate::preagg::core::views::{PredSetView, PredView};
 #[inline(always)]

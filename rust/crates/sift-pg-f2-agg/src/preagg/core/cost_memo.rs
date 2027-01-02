@@ -189,7 +189,7 @@ fn plan_scan_quals(quals: Option<&sift_abi::PgList>) -> Result<Option<ScanQuals>
                 .kind
                     != 6
             {
-                let Some(copy) = pp_expr_replace_rhs_placeholder(q)? else {
+                let Some(copy) = pp_expr_replace_rhs_placeholder(&*q.cast::<sift_abi::PgNode>())? else {
                     return Ok(None);
                 };
                 let lhs = nv(
@@ -247,12 +247,7 @@ pub(super) fn bindable_quals(
         let (mut opt_iq, mut opt_vq): (*mut c_void, *mut c_void) = (ptr::null_mut(), ptr::null_mut());
         let sr0 = &*spec;
         if !sr0.is_table && !sr0.derived_quals_implied {
-            let (matched, opt_prune) = pp_agg_qual_plan_optional(
-                ptr::from_ref(spec).cast(),
-                base.as_ptr().cast(),
-                ptr::addr_of_mut!(opt_iq).cast(),
-                ptr::addr_of_mut!(opt_vq).cast(),
-            )?;
+            let (matched, opt_prune) = pp_agg_qual_plan_optional(spec, &mut *base.as_ptr(), &mut opt_iq, &mut opt_vq)?;
             if matched {
                 opt_spec = *sr0;
                 opt_spec.indexqual = opt_iq;
@@ -366,29 +361,16 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             let mut header = SiftDerivedLinkHeader::default();
             let mut stats = CPreaggCubeStatsCache::default();
             let read_res = (|| -> Result<(), SiftError> {
-                has_syn = pp_preagg_cost_synopsis_read_meta(
-                    ctx.index.as_ptr().cast(),
-                    ptr::from_mut(&mut syn).cast(),
-                    ptr::addr_of_mut!(meta).cast(),
-                )?;
+                has_syn = pp_preagg_cost_synopsis_read_meta(ctx.index, &mut syn, &mut meta)?;
                 sift_pg_pp_note_stat(0);
                 sift_rs_agg_preagg_cached_header(ctx.index, &meta, has_syn.then_some(&syn), &mut header, &mut stats)
             })();
             (crate::host().sift_horizon_read_unguard)(ctx.index.as_ptr(), guarded);
             read_res?;
             let mut binding = CSiftDerivedBase::default();
-            pp_derived_bound(
-                ctx.heap.as_ptr().cast(),
-                ctx.index.as_ptr().cast(),
-                ctx.base.as_ptr().cast(),
-                ptr::from_mut(&mut binding).cast(),
-            )?;
+            pp_derived_bound(ctx.heap, ctx.index, ctx.base, &mut binding)?;
             let mut identity = SiftDerivedLinkHeader::default();
-            pp_derived_identity(
-                ptr::from_mut(&mut binding).cast(),
-                ctx.index.as_ptr().cast(),
-                ptr::from_mut(&mut identity).cast(),
-            )?;
+            pp_derived_identity(&mut binding, ctx.index, &mut identity)?;
             facts.ready = !binding.rel.is_null()
                 && header.derived_state == SIFT_DERIVED_READY
                 && header.total_linked_rows != 0
@@ -402,7 +384,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             facts.cube_stats = stats;
             if facts.ready {
                 let mut base_meta: CSiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-                pp_preagg_cost_synopsis_read_meta_2(ctx.base.as_ptr().cast(), ptr::addr_of_mut!(base_meta).cast())?;
+                pp_preagg_cost_synopsis_read_meta_2(ctx.base, &mut base_meta)?;
                 let bp = plan_cache_get(ctx.base, None, true, false)?;
                 let mut bg = 0u32;
                 if let Some(plan_view) = crate::views::PlanView::from_optional(bp.map(|p| p.as_ref())) {
@@ -426,12 +408,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 let def_p: *const CSiftPreaggIndexSpec = if let Some(def) = ctx.cached_def {
                     def
                 } else {
-                    pp_preagg_index_prepare(
-                        ctx.heap.as_ptr().cast(),
-                        ctx.index.as_ptr().cast(),
-                        ptr::from_mut(&mut binding).cast(),
-                    )?
-                    .cast()
+                    pp_preagg_index_prepare(ctx.heap, ctx.index, &mut binding)?.cast()
                 };
                 facts.definition = def_p;
                 facts.has_family_meta = false;
@@ -447,11 +424,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                     )?;
                 }
             } else {
-                pp_derived_note_unusable(
-                    ctx.index.as_ptr().cast(),
-                    ptr::from_mut(&mut binding).cast(),
-                    ptr::from_mut(&mut header).cast(),
-                )?;
+                pp_derived_note_unusable(ctx.index, &mut binding, &mut header)?;
             }
             Ok(())
         });
@@ -509,12 +482,7 @@ pub(super) fn catalog_definition<'plan>(
                     return Ok(None);
                 }
             }
-            let def_p: *const CSiftPreaggIndexSpec = pp_preagg_index_prepare(
-                heap.as_ptr().cast(),
-                index.as_ptr().cast(),
-                ptr::from_mut(&mut binding).cast(),
-            )?
-            .cast();
+            let def_p: *const CSiftPreaggIndexSpec = pp_preagg_index_prepare(heap, index, &mut binding)?.cast();
             Ok(Some(def_p.as_ref()))
         });
         let Some(def) = prep_res? else { return Ok((None, false)) };

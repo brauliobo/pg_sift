@@ -145,11 +145,13 @@ impl<'r> MapRun<'r> {
         sets.iter().fold(!0, |common, set| common & set)
     }
     pub(crate) fn dim(&self, d: c_int) -> StarDimView<'r> {
-        // SAFETY: `new` promises an open pipe.
-        let dim = unsafe { (&(*self.pipe).dim)[d as usize] }.cast::<CSiftStarDim>();
-        assert!(!dim.is_null(), "a dimension that the run does not have");
-        // SAFETY: `new` promises that a dimension of the pipe is null or valid.
-        unsafe { StarDimView::new(&*dim) }
+        unsafe {
+            // SAFETY: `new` promises an open pipe.
+            let dim = ((&(*self.pipe).dim)[d as usize]).cast::<CSiftStarDim>();
+            assert!(!dim.is_null(), "a dimension that the run does not have");
+            // SAFETY: `new` promises that a dimension of the pipe is null or valid.
+            StarDimView::new(&*dim)
+        }
     }
     pub(crate) fn reserve(&self, bytes: u64) -> bool {
         // SAFETY: the budget of an open run is null or valid.

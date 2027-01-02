@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 let single_key_gl = if !elem_unnest {
                     let sc = rel_schema(heap.as_ref(), &*base.cast())?.schema;
                     if let Some(sc) = sc {
-                        crate::map::contract::plan::detect_single_key_map_spec(sr, &*ptr::from_ref(sc).cast())?
+                        crate::map::contract::plan::detect_single_key_map_spec(Some(sr), &*ptr::from_ref(sc).cast())?
                             .map_or(-1, |sk| sk.group_leaf)
                     } else {
                         -1

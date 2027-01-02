@@ -44,18 +44,20 @@ pub(crate) unsafe fn sift_f2pg_two_list_lappend(
     elem: *mut c_void,
     uniq: bool,
 ) -> Result<*mut PgList, SiftError> {
-    let _mcxt = (!cx.is_null()).then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
-    let mut result = list.cast();
-    pg_try(|eb| unsafe {
-        if uniq {
-            leaf::primitives::list_append_unique_ptr(&mut result, elem.cast(), eb)
-        } else {
-            let (status, appended) = leaf::primitives::Lappend::new(result, elem).with_status(eb);
-            result = appended.arg0;
-            status
-        }
-    })?;
-    Ok(result.cast())
+    unsafe {
+        let _mcxt = (!cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(cx));
+        let mut result = list.cast();
+        pg_try(|eb| {
+            if uniq {
+                leaf::primitives::list_append_unique_ptr(&mut result, elem.cast(), eb)
+            } else {
+                let (status, appended) = leaf::primitives::Lappend::new(result, elem).with_status(eb);
+                result = appended.arg0;
+                status
+            }
+        })?;
+        Ok(result.cast())
+    }
 }
 pub(crate) fn sift_f2pg_two_list_expr_type(list: Option<&sift_abi::PgList>, idx: c_int) -> u32 {
     unsafe { leaf::primitives::ExprType::new(3, pg_list_nth(list, idx).as_ptr().cast()).query() }.oid0
@@ -126,15 +128,17 @@ pub(crate) fn sift_f2pg_two_type_info(
     typlen_out: &mut i16,
     typbyval_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut b = leaf::primitives::GetBaseType::new(typid);
-    pg_try(|eb| unsafe { b.call(eb) })?;
-    let bt = b.oid0;
-    let mut ti = leaf::primitives::GetTyplenbyval::new(bt);
-    pg_try(|eb| unsafe { ti.call(eb) })?;
-    *base_out = bt;
-    *typlen_out = ti.index0 as i16;
-    *typbyval_out = ti.flag0;
-    Ok(())
+    unsafe {
+        let mut b = leaf::primitives::GetBaseType::new(typid);
+        pg_try(|eb| b.call(eb))?;
+        let bt = b.oid0;
+        let mut ti = leaf::primitives::GetTyplenbyval::new(bt);
+        pg_try(|eb| ti.call(eb))?;
+        *base_out = bt;
+        *typlen_out = ti.index0 as i16;
+        *typbyval_out = ti.flag0;
+        Ok(())
+    }
 }
 pub(crate) fn sift_f2pg_two_agg_par_meta(
     a_call: &CSiftAggCall,

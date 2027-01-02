@@ -186,7 +186,7 @@ pub(crate) fn map_dense_rejects_rs(
             ce.counts = cnts;
         }
         let mut gc = CPreaggGranCount { ncells: 0, min_block_cells: 0, prunable_dim_mask: 0 };
-        if !sift_pg_map_cell_count_get(ce.counts, pb.cube, map_stored_slot(pb.record.as_ref(), or.g()), &mut gc) {
+        if !sift_pg_map_cell_count_get(&*ce.counts, pb.cube, map_stored_slot(pb.record.as_ref(), or.g()), &mut gc) {
             return Ok(false);
         }
         let row_elems = map_row_elems_rs(mr)?;
@@ -275,29 +275,27 @@ pub(crate) fn bind_enum_filters(
     pb: &mut CMapBind,
     aggs: &mut [BoundAgg],
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let spec = mr.run.spec();
-        let enum_leaf = c_int::from(cd.enum_leaf);
-        let Some(need_nn) = enum_needs_measure(mr, o, cd, pb).filter(|_| (1..=64).contains(&spec.nfilters)) else {
+    let spec = mr.run.spec();
+    let enum_leaf = c_int::from(cd.enum_leaf);
+    let Some(need_nn) = enum_needs_measure(mr, o, cd, pb).filter(|_| (1..=64).contains(&spec.nfilters)) else {
+        return Ok(false);
+    };
+    let Some((offs, bytes, _)) = load_enum_dict(o, enum_leaf)? else {
+        return Ok(false);
+    };
+    let mut clause_hash = [0u64; 64];
+    for (f, slot) in clause_hash.iter_mut().enumerate().take(spec.nfilters as usize) {
+        let text = sift_pg_map_filter_eq_str(spec, o, f as i32, enum_leaf)?;
+        let Some(hash) = text.and_then(|text| enum_hash_collision_free(offs, bytes, text)) else {
             return Ok(false);
         };
-        let Some((offs, bytes, _)) = load_enum_dict(o, enum_leaf)? else {
-            return Ok(false);
-        };
-        let mut clause_hash = [0u64; 64];
-        for (f, slot) in clause_hash.iter_mut().enumerate().take(spec.nfilters as usize) {
-            let text = sift_pg_map_filter_eq_str(spec, o, f as i32, enum_leaf)?;
-            let Some(hash) = text.and_then(|text| enum_hash_collision_free(offs, bytes, text)) else {
-                return Ok(false);
-            };
-            *slot = hash;
-        }
-        for (agg, a) in aggs.iter_mut().zip(mr.run.aggs()) {
-            agg.enum_hash = if (1..=64).contains(&a.fclause) { clause_hash[(a.fclause - 1) as usize] } else { 0 };
-        }
-        (pb.enum_direct, pb.enum_nn) = (true, need_nn);
-        Ok(true)
+        *slot = hash;
     }
+    for (agg, a) in aggs.iter_mut().zip(mr.run.aggs()) {
+        agg.enum_hash = if (1..=64).contains(&a.fclause) { clause_hash[(a.fclause - 1) as usize] } else { 0 };
+    }
+    (pb.enum_direct, pb.enum_nn) = (true, need_nn);
+    Ok(true)
 }
 /// Answers `WHERE value = 'text'` from the few values that the cells count.
 pub(crate) fn bind_enum_where(
@@ -314,7 +312,7 @@ pub(crate) fn bind_enum_where(
         if !reads_enum_leaf(mr, o, cd, col) {
             return Ok(false);
         }
-        let Some(text) = sift_pg_map_where_eq_str(mr.eev, col)? else {
+        let Some(text) = sift_pg_map_where_eq_str(mr.eev.as_ref(), col)? else {
             return Ok(false);
         };
         let Some((offs, bytes, _)) = load_enum_dict(o, c_int::from(cd.enum_leaf))? else {
@@ -422,18 +420,18 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             return Ok(ptr::null());
         }
         let mut first = ptr::null();
-        let schema = crate::map::dim::init::sift_pg_map_host_schema(index.cast(), false, false, &mut first)?;
+        let schema = crate::map::dim::init::sift_pg_map_host_schema(&*index, false, false, &mut first)?;
         let Some(schema) = schema.as_ref() else {
             return Ok(ptr::null());
         };
-        let Some(sk) = detect_single_key_map_spec(spec, schema)? else {
+        let Some(sk) = detect_single_key_map_spec(spec.as_ref(), schema)? else {
             return Ok(ptr::null());
         };
         if !crate::map::bind::map_preagg_oid_matches_group_leaf(
             &*heap,
             &*index,
             sr.derived_preagg,
-            sr.fact_quals,
+            sr.fact_quals.cast::<sift_abi::PgList>().as_ref(),
             schema,
             sk.group_leaf,
         )? {
@@ -599,8 +597,8 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             ns.filter = filter.as_ptr().cast();
         }
 
-        let eev = sift_pg_map_elem_eval_open(ne.elem_where.cast())?;
-        if eev.is_null() || !map_preagg_spec_ok_rs(&*new_spec, eev, &mut 0)? {
+        let eev = sift_pg_map_elem_eval_open(ne.elem_where.cast::<sift_abi::PgList>().as_mut())?;
+        if eev.is_null() || !map_preagg_spec_ok_rs(&*new_spec, eev.as_ref(), None)? {
             return Ok(ptr::null());
         }
         Ok(new_spec)

@@ -393,9 +393,7 @@ pub(crate) fn live_parts_inner(
             // A sift_table writes deletes directly into its own deletion vectors
             // (base == heap, rd_index == NULL); only a sift_col index needs
             // delete-tracking readiness on its heap.
-            let del_heard = vis == SPV_LIVE_DV
-                && (is_table
-                    || pp_f2_deletes_heard(base.as_ptr().cast(), heap.as_ptr().cast(), filter.record().snap.cast())?);
+            let del_heard = vis == SPV_LIVE_DV && (is_table || pp_f2_deletes_heard(base, heap, filter.snap())?);
             let meets_pend =
                 !stored.live && sift_proj_part_meets_pend(&*d.cast(), (!px.is_null()).then(|| &*px.cast()));
             let tail_ref = plan_view.tail(seg);

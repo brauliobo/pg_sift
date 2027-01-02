@@ -85,8 +85,7 @@ fn types_compat(vtype: u32, ctype: u32) -> bool {
         || (agg_class_for_oid(vtype) == SAGG_C_TEXT && agg_class_for_oid(ctype) == SAGG_C_TEXT)
 }
 fn two_args(list: Option<&sift_abi::PgList>) -> Option<(*mut c_void, *mut c_void)> {
-    (unsafe { pg_list_len(list) } == 2)
-        .then(|| unsafe { (pg_list_nth(list, 0).as_ptr(), pg_list_nth(list, 1).as_ptr()) })
+    unsafe { (pg_list_len(list) == 2).then(|| (pg_list_nth(list, 0).as_ptr(), pg_list_nth(list, 1).as_ptr())) }
 }
 fn set_qual_pred(q: &mut CSiftPreaggQual, v: &CPgNodeView, attno: c_int, is_jint: bool, pred: SiftColPred) {
     q.r#type = v.typid;
@@ -118,7 +117,7 @@ fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual) -> Result<bool, SiftE
         if strat <= 0 || (strat as usize) >= OPS.len() {
             return Ok(false);
         }
-        pp_expr_pred_key_value(kv.typid, kv.constval, ptr::addr_of_mut!(q.val))?;
+        pp_expr_pred_key_value(kv.typid, kv.constval, &mut q.val)?;
         let pred = SiftColPred {
             col: 0,
             op: OPS[strat as usize],
@@ -283,7 +282,7 @@ pub(crate) fn sift_agg_preagg_qual_col(
             let col = qr.pred.col;
             return Ok(if col >= 0 && col < ncols { col } else { -1 });
         }
-        let attno = pp_rel_attno(or.record().rel, qr.attno)?;
+        let attno = pp_rel_attno(&*or.record().rel, qr.attno)?;
         if attno < 0 {
             return Ok(-1);
         }

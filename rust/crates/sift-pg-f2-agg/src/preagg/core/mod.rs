@@ -226,7 +226,7 @@ pub(super) fn preagg_begin_inner(
         for i in 0..sr.keys.len() {
             let sz = SIFT_VEC_LEN * vec_cell_size(par.key_type[i]) + SIFT_VEC_PAD;
             kb.data[i] = alloc_aligned_rs(sz, SIFT_VEC_ALIGN)?.as_ptr().cast();
-            let bin = pp_agg_key_bin(spec.cast(), i as u64)?;
+            let bin = pp_agg_key_bin(sr, i as u64)?;
             if !bin.is_null() {
                 par.bin_out[i] =
                     alloc_aligned_rs(SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN)?.as_ptr().cast();
@@ -287,7 +287,7 @@ fn report_and_advise(par: &CSiftAggPreagg) -> Result<(), SiftError> {
                 && let Some(slug) = sift_pg_base::guard::opt_cstr(miss.slug.as_ptr())
                 && sift_rs_stats_rollup_needs_advice(rel, slug)
             {
-                let (adv, tbl) = pp_index_advice(rel, crate::common::host_arg(par.spec))?;
+                let (adv, tbl) = pp_index_advice(rel, &*par.spec)?;
                 if let Some(advice) = sift_pg_base::guard::opt_cstr(adv.cast()) {
                     sift_rs_stats_rollup_advice(rel, slug, tbl, advice);
                 }
@@ -386,7 +386,7 @@ pub(crate) fn bind_cube(
             let leaf = or.leaf(kl);
             let mut kd = find_cube_dim(&cd.dim_leaf[..ndims], &cd.dim_kind[..ndims], leaf, kind);
             if kd < 0 {
-                let b = pp_agg_key_bin(par.spec.cast(), i as u64)?;
+                let b = pp_agg_key_bin(&*par.spec, i as u64)?;
                 if !b.is_null() {
                     let status = *b.add(28).cast::<c_int>();
                     if status == 0 {

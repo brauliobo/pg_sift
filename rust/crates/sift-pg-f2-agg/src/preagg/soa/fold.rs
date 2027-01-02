@@ -82,7 +82,7 @@ fn soa_cell_acc_rs(
                     let meas_ptr: *const CSiftPreaggMeasure = soa.meas[info.idx as usize].cast();
                     let pm = &opt_slice(meas_ptr, r + 1)[r];
                     if info.linear {
-                        if !sift_f2e_pg_cells_line_acc(pb.as_ptr(), j as i32, pm, dst) {
+                        if !sift_f2e_pg_cells_line_acc(pb, j as i32, pm, dst) {
                             return false;
                         }
                     } else {
@@ -412,13 +412,12 @@ pub(crate) fn sift_agg_preagg_fold_soa(
     soar: &CSiftPreaggSoaGran,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let pa = state.as_ptr().cast();
         let pb = block.as_ptr();
         let bind = &*pb.cast::<CPartBind>();
         let mut cells = ptr::null_mut();
         let mut fold_acc = ptr::null_mut();
         crate::preagg::cells::sift_f2e_pg_cells_ensure_fold_bufs(
-            pa,
+            state,
             VEC_LEN as u32,
             fv.naggs,
             &mut cells,
@@ -433,13 +432,13 @@ pub(crate) fn sift_agg_preagg_fold_soa(
         let mut agg_info_vec: Vec<CCellsAggInfo> = Vec::new();
         let agg_infos: &[CCellsAggInfo] = if naggs <= 64 {
             for (j, slot) in agg_info_buf[..naggs].iter_mut().enumerate() {
-                sift_f2e_pg_cells_agg_info(pa, pb, j as i32, slot);
+                sift_f2e_pg_cells_agg_info(state, block, j as i32, slot);
             }
             &agg_info_buf[..naggs]
         } else {
             agg_info_vec.resize(naggs, CCellsAggInfo::default());
             for (j, slot) in agg_info_vec.iter_mut().enumerate() {
-                sift_f2e_pg_cells_agg_info(pa, pb, j as i32, slot);
+                sift_f2e_pg_cells_agg_info(state, block, j as i32, slot);
             }
             &agg_info_vec
         };
@@ -574,7 +573,7 @@ pub(crate) fn sift_agg_preagg_fold_soa(
             }
             for i in 0..nkeys {
                 if dims[i] >= 0 && !fv.bin_out[i].is_null() {
-                    crate::preagg::cells::sift_f2e_pg_cells_kb_bin_key(pa, pb, i as i32, fv.kb_vec.add(i))?;
+                    crate::preagg::cells::sift_f2e_pg_cells_kb_bin_key(state, block, i as i32, &mut *fv.kb_vec.add(i))?;
                 }
             }
             if used_dict32 {

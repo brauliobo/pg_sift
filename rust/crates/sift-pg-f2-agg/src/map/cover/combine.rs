@@ -149,11 +149,11 @@ fn lazy_open_stored_rs(
 
         let u = m.run;
         let opened = sift_pg_map_stored_open(
-            st,
-            u.heap().cast(),
-            u.host().cast(),
+            &mut *st,
+            &*u.heap(),
+            &*u.host(),
             cand.oid,
-            m.run.spec().fact_quals,
+            m.run.spec().fact_quals.cast::<sift_abi::PgList>().as_ref(),
             u.ext().elem.group_leaf,
         )?;
         if !opened {
@@ -183,7 +183,7 @@ pub(super) fn fold_raw_span_rs(
         sub_preds[lo_idx as usize].vals = ptr::addr_of!(tmp_lo);
         sub_preds[hi_idx as usize].op = sift_f2_agg::preagg_pred::SIFT_COL_CMP_LE;
         sub_preds[hi_idx as usize].vals = ptr::addr_of!(tmp_hi);
-        sift_pg_map_pull_only_granule(mr.run.raw(), o, sub_preds.as_ptr())?;
+        sift_pg_map_pull_only_granule(&mut *mr.run.raw(), o, sub_preds.first())?;
         Ok(())
     }
 }
@@ -265,8 +265,8 @@ pub(super) fn open_month_day_recs_rs(
         *month_idx = mi;
         *day_stored = ds;
         *day_idx = di;
-        let mr_rec = sift_pg_map_stored_elem_record(ms, o)?;
-        let dr_rec = sift_pg_map_stored_elem_record(ds, o)?;
+        let mr_rec = sift_pg_map_stored_elem_record(&mut *ms, o)?;
+        let dr_rec = sift_pg_map_stored_elem_record(&mut *ds, o)?;
         *month_rec = mr_rec;
         *day_rec = dr_rec;
         if mr_rec.is_null() || dr_rec.is_null() {
@@ -375,7 +375,7 @@ fn try_combine_range_month_day_rs(
         };
         build_sub(&int_spans[..nint], &mut sub_month, &mut m_ord, &mut m_lo, &mut m_hi, &mut m_max);
         build_sub(&bnd_spans[..nbnd], &mut sub_day, &mut d_ord, &mut d_lo, &mut d_hi, &mut d_max);
-        sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
+        sift_pg_map_mcxt_reset(mr.gcx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
         let (orig_vq, orig_mc) = (mr.use_vq_cells, mr.use_month_cells);
         let (orig_hcm, orig_cm) = (mr.has_const_month, mr.const_month);
         let mut saved: [CMapCombineSpan; 2] = FromZeros::new_zeroed();
@@ -435,7 +435,7 @@ fn try_combine_range_month_day_rs(
         }
         if raw_day {
             *rdim_slot = ptr::addr_of!(sub_day).cast();
-            let pulled = sift_pg_map_pull_only_granule(mr.run.raw(), o, ptr::null());
+            let pulled = sift_pg_map_pull_only_granule(&mut *mr.run.raw(), o, None);
             *rdim_slot = orig_rdim;
             pulled?;
         } else {

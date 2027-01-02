@@ -201,14 +201,7 @@ fn fold_star_stage(
         let mut mode = 0u32;
         let mut nkeys: c_int = 0;
         let mut key_dims = [0i32; SIFT_STAR_MAX_KEYS];
-        sift_f2e_pg_cells_star_dim_info(
-            ctx.pa.as_ptr().cast(),
-            ctx.pb.as_ptr(),
-            dim_idx as i32,
-            &mut mode,
-            &mut nkeys,
-            &mut key_dims,
-        );
+        sift_f2e_pg_cells_star_dim_info(ctx.pa, ctx.pb, dim_idx as i32, &mut mode, &mut nkeys, &mut key_dims);
         if mode == SAGG_J_RANGE_SMALL && nkeys == 1 && ctx.cd.dim_kind[key_dims[0] as usize] == SIFT_PDIM_DATE_MONTH {
             let d = key_dims[0];
             let sd = ctx.dims[dim_idx];
@@ -323,7 +316,6 @@ pub(crate) fn sift_agg_preagg_fold_cells(
     unsafe {
         let bind = &*pb.as_ptr().cast::<crate::preagg::core::abi::CPartBind>();
         let v = CellFold::new(state, bind);
-        let pa = state.as_ptr().cast();
         if let Some(soa) = gran.soa.cast::<crate::preagg::soa::CSiftPreaggSoaGran>().as_ref() {
             return sift_agg_preagg_fold_soa(state, pb, &v, o, soa);
         }
@@ -332,8 +324,8 @@ pub(crate) fn sift_agg_preagg_fold_cells(
         let need = (gran.ncells + u32::from(bind.map_dim == 0)).max(1);
         let mut cells = ptr::null_mut();
         let mut acc = ptr::null_mut();
-        sift_f2e_pg_cells_ensure_fold_bufs(pa, need, naggs, &mut cells, &mut acc)?;
-        let pa_t: *mut SiftAggPreagg = pa.cast();
+        sift_f2e_pg_cells_ensure_fold_bufs(state, need, naggs, &mut cells, &mut acc)?;
+        let pa_t: *mut SiftAggPreagg = state.as_ptr();
         let stored = PreaggCells::new(gran, cd);
         let cells_mu: *mut MaybeUninit<c_int> = cells.cast();
         let cells_sl = opt_slice_mut(cells_mu, need as usize);
@@ -369,7 +361,7 @@ pub(crate) fn sift_agg_preagg_fold_cells(
             }
             let mut mult = 1u32;
             if v.scope_mode != SIFT_PSCOPE_NONE {
-                let ok = sift_f2e_pg_cells_scope_mult_scale(pa, pb.as_ptr(), v.cd, grp, &mut mult);
+                let ok = sift_f2e_pg_cells_scope_mult_scale(state, pb, v.cd, grp, &mut mult);
                 if !ok || mult == 0 {
                     continue;
                 }
@@ -378,7 +370,7 @@ pub(crate) fn sift_agg_preagg_fold_cells(
             if !cell_acc(state, pb, stored, gran.granule, c, cell, opt_slice_mut(dst_acc.cast(), naggs as usize))? {
                 return Ok(false);
             }
-            if v.scope_mode != SIFT_PSCOPE_NONE && !sift_f2e_pg_cells_scope_scale(pa, pb.as_ptr(), dst_acc, mult) {
+            if v.scope_mode != SIFT_PSCOPE_NONE && !sift_f2e_pg_cells_scope_scale(state, pb, &mut *dst_acc, mult) {
                 return Ok(false);
             }
             cells_sl[ncells as usize].write(c as i32);
@@ -410,7 +402,7 @@ pub(crate) fn sift_agg_preagg_fold_cells(
             agg_meta.reserve(naggs.max(0) as usize);
             for j in 0..naggs {
                 let mut ai = CCellsAggInfo::default();
-                sift_f2e_pg_cells_agg_info(pa, pb.as_ptr(), j, &mut ai);
+                sift_f2e_pg_cells_agg_info(state, pb, j, &mut ai);
                 agg_meta.push((ai.src, ai.idx, ai.dist_kind));
             }
             for j in 0..(naggs as usize) {
@@ -437,7 +429,7 @@ pub(crate) fn sift_agg_preagg_fold_cells(
         if v.has_ext {
             let mut dims = [ptr::null(); SIFT_STAR_MAX_DIMS];
             let mut ndims: c_int = 0;
-            if !sift_f2e_pg_cells_star_open(pa, dims.as_mut_ptr(), &mut ndims) {
+            if !sift_f2e_pg_cells_star_open(state, &mut dims, &mut ndims) {
                 return Ok(false);
             }
             if ncells == 0 {

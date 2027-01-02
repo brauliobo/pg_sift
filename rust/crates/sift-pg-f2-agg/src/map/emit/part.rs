@@ -31,43 +31,37 @@ unsafe extern "C" {
     pub(crate) fn MemoryContextDeleteChildren(cx: *mut sift_abi::HostMemCtx);
 }
 pub(crate) use crate::common::sift_f2agg_mcxt_create;
-pub(crate) use crate::leaf::pg_context::bms_free;
+pub(crate) use crate::leaf::pg_context::bms_free as sift_pg_map_bms_free;
 pub(crate) use sift_pg_base::pg::externs::{MemoryContextDelete, MemoryContextReset};
 #[inline]
-pub(crate) unsafe fn sift_derived_list_unlock(derived: *mut SiftDerivedListPart) {
-    unsafe { sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_unlock(derived.cast_const().cast()) };
+pub(crate) fn sift_derived_list_unlock(derived: &mut SiftDerivedListPart) {
+    unsafe { sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_unlock(ptr::from_mut(derived).cast()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_derived_list_close(derived: *mut SiftDerivedListPart) {
-    unsafe { sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_close(derived.cast()) };
+pub(crate) fn sift_derived_list_close(derived: &mut SiftDerivedListPart) {
+    unsafe { sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_close(ptr::from_mut(derived).cast()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_map_mcxt_reset(cx: *mut sift_abi::HostMemCtx, delete_children: bool) {
+pub(crate) fn sift_pg_map_mcxt_reset(cx: Option<&mut sift_abi::HostMemCtx>, delete_children: bool) {
+    let Some(cx) = cx else { return };
     unsafe {
         if delete_children {
-            MemoryContextDeleteChildren(cx);
+            MemoryContextDeleteChildren(ptr::from_mut(cx));
         }
-        MemoryContextReset(cx);
+        MemoryContextReset(ptr::from_mut(cx));
     }
 }
 #[inline]
 pub(crate) fn sift_pg_map_derived_list_release(derived_ptr: &mut *mut SiftDerivedListPart) {
-    unsafe {
-        let d = *derived_ptr;
-        if !d.is_null() {
-            sift_derived_list_unlock(d);
-            sift_derived_list_close(d);
-            *derived_ptr = ptr::null_mut();
-        }
+    if let Some(d) = unsafe { (*derived_ptr).as_mut() } {
+        sift_derived_list_unlock(d);
+        sift_derived_list_close(d);
+        *derived_ptr = ptr::null_mut();
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_map_bms_free(bms: *mut sift_abi::PgBitmapset) {
-    unsafe { bms_free(bms) };
-}
-#[inline]
-pub(crate) unsafe fn part_cache_drop_derived_rs(ce: *mut CMapStoredPartCache) {
-    unsafe { sift_pg_map_derived_list_release(&mut (*ce).derived) };
+pub(crate) fn part_cache_drop_derived_rs(ce: &mut CMapStoredPartCache) {
+    sift_pg_map_derived_list_release(&mut ce.derived);
 }
 pub(super) fn preopen_prep_rs(
     mr: &mut CMapPreagg<'_>,
@@ -96,7 +90,7 @@ pub(super) fn preopen_prep_rs(
         }
         if cer.part_gen_cached != dgen {
             part_cache_drop_derived_rs(cer);
-            sift_pg_map_mcxt_reset(cer.cx.cast(), false);
+            sift_pg_map_mcxt_reset(cer.cx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cer.cx.cast());
             let part =
                 sift_pg_map_part_open_desc(&*stored.index, &*ptr::addr_of!(rec.part).cast::<sift_abi::PgTupleDesc>())?;
@@ -144,41 +138,40 @@ pub(crate) fn map_plan_calendar_ok_rs(
         Ok(match_periods(or, cx.as_ref(), rdim, mr.range_leaf, cd, rmd, pb, distinct, rows)?.is_some())
     }
 }
-pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
+pub(crate) fn map_plan_layout_preds_ok_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
-    layout: *const crate::map::abi::CSiftPreaggBindLayout,
-    implied: *const sift_abi::PgBitmapset,
+    layout: Option<&crate::map::abi::CSiftPreaggBindLayout>,
+    implied: Option<&sift_abi::PgBitmapset>,
     want_kind: c_int,
     reject_all_uncovered_without_zones: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let Some(lay) = layout.as_ref() else {
-            return Ok(false);
-        };
-        if lay.ncubes <= 0 {
-            return Ok(false);
-        }
-        let preds = mr.run.preds();
-        let q = PlanPredQuery {
-            offer: Some(o),
-            columns: &[],
-            preds,
-            implied,
-            psets: mr.psets.cast(),
-            want_kind: u8::try_from(want_kind).ok(),
-            reject_all_uncovered_without_zones,
-        };
-        for cd in crate::map_helpers::layout_cubes(lay) {
-            if !map_plan_calendar_ok_rs(mr, o, cd)? {
-                continue;
-            }
-            if q.answers(cd) {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+    let implied = implied.map_or(ptr::null(), ptr::from_ref);
+    let Some(lay) = layout else {
+        return Ok(false);
+    };
+    if lay.ncubes <= 0 {
+        return Ok(false);
     }
+    let preds = mr.run.preds();
+    let q = PlanPredQuery {
+        offer: Some(o),
+        columns: &[],
+        preds,
+        implied,
+        psets: mr.psets.cast(),
+        want_kind: u8::try_from(want_kind).ok(),
+        reject_all_uncovered_without_zones,
+    };
+    for cd in crate::map_helpers::layout_cubes(lay) {
+        if !map_plan_calendar_ok_rs(mr, o, cd)? {
+            continue;
+        }
+        if q.answers(cd) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 pub(crate) fn map_stored_plan_preds_ok_rs(
     mr: &mut CMapPreagg<'_>,
@@ -194,18 +187,13 @@ pub(crate) fn map_stored_plan_preds_ok_rs(
         } else {
             c_int::from(SIFT_PCUBE_KIND)
         };
-        let (npred, preds) = (mr.run.npred(), mr.run.preds().as_ptr());
+        let npred = mr.run.npred();
         let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
         if npred > 0 && !or.rows_pass() && sift_pg_map_index_has_pred(&*stored.index) {
-            implied = sift_pg_map_stored_implied_preds(
-                stored,
-                or.record().rel,
-                or.record().schema.cast(),
-                preds.cast(),
-                npred,
-            )?;
+            implied =
+                sift_pg_map_stored_implied_preds(stored, &*or.record().rel, &*or.record().schema, mr.run.preds())?;
         }
-        let ok = map_plan_layout_preds_ok_rs(mr, or, &stored.plan_layout, implied, want_kind, false)?;
+        let ok = map_plan_layout_preds_ok_rs(mr, or, Some(&stored.plan_layout), implied.as_ref(), want_kind, false)?;
         if !implied.is_null() {
             sift_pg_map_bms_free(implied);
         }
@@ -232,8 +220,8 @@ pub(crate) fn map_part_cache_at_rs(
             drop(_old_mcxt);
         } else if cer.stored != stored {
             let cx = cer.cx;
-            part_cache_drop_derived_rs(ce);
-            sift_pg_map_mcxt_reset(cx.cast(), false);
+            part_cache_drop_derived_rs(&mut *ce);
+            sift_pg_map_mcxt_reset(cx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
             sift_pg_base::guard::opt_slice_mut(ce.cast::<u8>(), size_of::<CMapStoredPartCache>()).fill(0);
             let cer = &mut *ce;
             cer.cx = cx;
@@ -243,10 +231,10 @@ pub(crate) fn map_part_cache_at_rs(
         Ok(ce)
     }
 }
-pub(crate) unsafe fn map_sort_stored_rs(
+pub(crate) fn map_sort_stored_rs(
     mr: &mut CMapPreagg<'_>,
     heap: &HostRel,
-    base: *mut u8,
+    base: Option<&HostRel>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut req_leaves = [0i32; SIFT_AGG_MAX_KEYS * 2 + 2];
@@ -285,7 +273,7 @@ pub(crate) unsafe fn map_sort_stored_rs(
             mr.stored.cast::<sift_abi::PgList>().as_mut(),
             map_preagg_preferred(mr.run.spec()),
             Some(heap),
-            base.cast::<sift_abi::HostRel>().as_ref(),
+            base,
             &req,
         )
     }
@@ -294,8 +282,8 @@ pub(crate) fn map_bind_part_rs(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) ->
     unsafe {
         let nstored = sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
             + sift_pg_map_list_len(mr.lazy_stored.cast::<sift_abi::PgList>().as_ref());
-        sift_pg_map_mcxt_reset(mr.pcx.cast(), true);
-        sift_pg_map_mcxt_reset(mr.bcx.cast(), false);
+        sift_pg_map_mcxt_reset(mr.pcx.cast::<sift_abi::HostMemCtx>().as_mut(), true);
+        sift_pg_map_mcxt_reset(mr.bcx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
         if nstored > 0 {
             let bytes = (nstored as usize) * core::mem::size_of::<CMapStoredPartCache>();
             mr.part_cache = palloc_aligned_in_checked(mr.pcx.cast(), bytes, 8, true)?.cast::<CMapStoredPartCache>();
@@ -330,7 +318,10 @@ pub(crate) fn map_note_miss_rs(mr: &mut CMapPreagg<'_>, or: &GranuleOffer<'_>, m
         let no_stored = mr.stored.is_null() && mr.lazy_stored.is_null();
         let miss = miss.unwrap_or_else(|| {
             let veto = spec.derived_list_veto;
-            let slug = if no_stored && !veto.is_null() && sift_pg_map_veto_has_cost_exceeds(veto.cast()) {
+            let slug = if no_stored
+                && !veto.is_null()
+                && sift_pg_map_veto_has_cost_exceeds(veto.cast::<sift_abi::PgList>().as_ref())
+            {
                 SLUG_COST_EXCEEDS
             } else if patched {
                 SLUG_COL_DELTA

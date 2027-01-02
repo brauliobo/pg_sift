@@ -113,8 +113,7 @@ pub(crate) unsafe fn cd_mark_quals_and_filter(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut attnos = [0i32; 256];
-        let natt =
-            sift_pg_map_pull_quals_attnos(index.as_ptr(), fact_quals.cast(), attnos.as_mut_ptr(), attnos.len() as i32)?;
+        let natt = sift_pg_map_pull_quals_attnos(index, fact_quals.cast::<sift_abi::PgList>().as_ref(), &mut attnos)?;
         if natt < 0 {
             return Ok(());
         }
@@ -133,7 +132,7 @@ pub(crate) unsafe fn cd_mark_quals_and_filter(
             }
         }
         let mut new_bloom = stored_att_bloom;
-        let filtered = sift_pg_map_filter_inputs_bms(stored_inputs, store, used, &mut new_bloom)?;
+        let filtered = sift_pg_map_filter_inputs_bms(&*stored_inputs, store, used, &mut new_bloom)?;
         *att_bloom_out = new_bloom;
         *inputs_out = filtered;
         Ok(())

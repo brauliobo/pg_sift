@@ -64,7 +64,7 @@ fn stored_rec_and_budget_rs(
     ce_out: &mut *mut CMapStoredPartCache,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
-        let rec = sift_pg_map_stored_elem_record(st.as_ptr(), o)?;
+        let rec = sift_pg_map_stored_elem_record(st.as_mut(), o)?;
         *rec_out = rec;
         if rec.is_null() {
             return Ok(0);
@@ -203,7 +203,7 @@ pub(crate) fn try_combine_month_day_rs(
         let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
         let preds = mr.run.preds().as_ptr().cast_mut();
         let mut bounds = DateBounds::install(preds, [lo_idx, hi_idx], [&raw mut tmp_lo, &raw mut tmp_hi]);
-        sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
+        sift_pg_map_mcxt_reset(mr.gcx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
         let mut prepared = Ok(true);
         for s in 0..nspans {
             let (st, st_idx, rec) =
@@ -446,7 +446,9 @@ fn try_granule(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<bool, si
             && ((ext_flags & SIFT_PART_EXT_PREAGG) == 0 || o.gd().is_none() || (gflags & SIFT_GDESC_HAS_PREAGG) == 0)
         {
             if !mr.run.spec().derived_list_veto.is_null()
-                && sift_pg_map_veto_has_cost_exceeds(mr.run.spec().derived_list_veto)
+                && sift_pg_map_veto_has_cost_exceeds(
+                    mr.run.spec().derived_list_veto.cast::<sift_abi::PgList>().as_ref(),
+                )
             {
                 mr.run.note_reason(SLUG_COST_EXCEEDS);
             }

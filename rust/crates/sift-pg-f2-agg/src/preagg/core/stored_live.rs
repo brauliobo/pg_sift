@@ -158,8 +158,7 @@ pub(crate) fn prior_cd_for_offer_stored(
         if o.record().rel.is_null() || o.record().snap.is_null() {
             return Ok(None);
         }
-        let plan_ptr: *const CSiftPlanSnapshot =
-            pp_plan_cache_get(o.record().rel.cast(), ptr::null_mut(), false, false)?.cast();
+        let plan_ptr: *const CSiftPlanSnapshot = pp_plan_cache_get::<u8>(&*o.record().rel, None, false, false)?.cast();
         let Some(plan) = crate::views::PlanView::from_optional(plan_ptr.as_ref()) else {
             return Ok(None);
         };
@@ -183,9 +182,9 @@ pub(crate) fn prior_cd_for_offer_stored(
                     ];
                     let u1 = (u64::from(desc.ngranules) << 32) | u64::from(o.g());
                     let p = pp_preagg_cd_prior_granule(
-                        o.record().rel.cast(),
-                        ptr::from_ref(stored.raw()).cast(),
-                        dg.as_ptr().cast(),
+                        &*o.record().rel,
+                        stored.raw(),
+                        &dg,
                         ptr::from_ref(tail).cast::<c_void>() as usize as u64,
                         u1,
                     )?;
@@ -220,7 +219,7 @@ fn adjust_part(
         }
         let mut record = *filter.record();
         let part_id = ptr::read_unaligned(p.entry.cast::<u32>());
-        let (pin_p, part_p, gdir_p) = pp_f2_pin_hold(record.rel.cast(), p.desc.cast(), part_id)?;
+        let (pin_p, part_p, gdir_p) = pp_f2_pin_hold(&*record.rel, &*p.desc, part_id)?;
         let pin: *mut c_void = pin_p.cast();
         let part: *const c_void = part_p.cast();
         let gdir: *const sift_abi::ffi::CSiftGranuleDesc = gdir_p.cast();
@@ -235,10 +234,10 @@ fn adjust_part(
                 (crate::host().sift_xid_cache_init)(xc.as_mut_ptr().cast(), record.snap);
                 reader[1] = xc.as_mut_ptr().cast();
                 pp_delta_open(
-                    reader.as_mut_ptr().cast(),
-                    record.rel.cast(),
-                    crate::common::host_arg(p.entry),
-                    crate::common::host_arg(p.tail),
+                    &mut reader,
+                    &*record.rel,
+                    &mut *p.entry.cast_mut(),
+                    &mut *p.tail.cast_mut(),
                     p.version,
                     part as usize as u64,
                 )?;
@@ -268,11 +267,11 @@ fn adjust_part(
                 pg_try(|eb| sift_host_check_interrupts(eb))?;
                 record.g = g;
                 record.gd = gdir.add(g as usize).cast();
-                record.patch = pp_delta_changes(reader.as_mut_ptr().cast(), u64::from(g))?.cast();
+                record.patch = pp_delta_changes(&mut reader, u64::from(g))?.cast();
                 let (pend_hit, dead_p) = pp_f2_pin_dv_granule(
-                    record.rel.cast(),
-                    pin.cast(),
-                    crate::common::host_arg(record.px),
+                    &*record.rel,
+                    &mut *pin,
+                    record.px.cast_mut().as_mut(),
                     u64::from(g),
                     u64::from(!record.patch.is_null()),
                 )?;
@@ -302,9 +301,9 @@ fn adjust_part(
                             ];
                             let u1 = (u64::from(desc.ngranules) << 32) | u64::from(g);
                             prior_cd = pp_preagg_cd_prior_granule(
-                                o.record().rel.cast(),
-                                ptr::addr_of!(par.stored).cast(),
-                                dg.as_ptr().cast(),
+                                &*o.record().rel,
+                                &par.stored,
+                                &dg,
                                 p.tail as usize as u64,
                                 u1,
                             )?
@@ -344,7 +343,7 @@ fn adjust_part(
             }
             Ok(reason)
         })();
-        let body = closed(body, pp_delta_close(reader.as_mut_ptr().cast()));
+        let body = closed(body, pp_delta_close(&mut reader));
         sift_f2_pin_unhold(pin.cast());
         body
     }

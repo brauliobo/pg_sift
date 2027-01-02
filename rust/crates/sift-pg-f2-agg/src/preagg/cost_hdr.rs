@@ -187,13 +187,15 @@ struct CostHdrKey {
     link_gen: u64,
 }
 fn read_cost_hdr_key(index: &HostRel, meta: &CSiftColMetaPageData) -> CostHdrKey {
-    let rel = unsafe { leaf::primitives::RelationGetDescr::new(index.as_ptr().cast()).query() };
-    let link = unsafe { leaf::preaggregate::LinkInfo::new(core::ptr::from_ref(meta).cast_mut().cast()).query() };
-    CostHdrKey {
-        loc: CRelFileLocator { spc_oid: rel.oid3, db_oid: rel.oid4, rel_number: rel.oid5 },
-        link_blk: link.block,
-        nlinks: link.links,
-        link_gen: link.generation,
+    unsafe {
+        let rel = leaf::primitives::RelationGetDescr::new(index.as_ptr().cast()).query();
+        let link = leaf::preaggregate::LinkInfo::new(core::ptr::from_ref(meta).cast_mut().cast()).query();
+        CostHdrKey {
+            loc: CRelFileLocator { spc_oid: rel.oid3, db_oid: rel.oid4, rel_number: rel.oid5 },
+            link_blk: link.block,
+            nlinks: link.links,
+            link_gen: link.generation,
+        }
     }
 }
 fn find_matching_entry(key: &CostHdrKey, promote_hot: bool, read: impl FnOnce(&CacheEntry) -> bool) -> bool {

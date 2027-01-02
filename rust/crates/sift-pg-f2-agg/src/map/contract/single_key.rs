@@ -50,22 +50,22 @@ pub(super) fn jmember_single_key(spec: &CSiftAggSpec, jmember: c_int) -> Option<
 }
 
 fn find_map_key_leaf(schema: &CSiftColSchema, parent: c_int) -> c_int {
-    let ncols = schema.ncols();
-    let cols = unsafe {
-        {
+    unsafe {
+        let ncols = schema.ncols();
+        let cols = {
             let ptr: *const SiftColDef = schema.cols_ptr().cast();
             sift_pg_base::guard::opt_slice(ptr, ncols)
-        }
-    };
-    for (c, d) in cols.iter().enumerate() {
-        if i32::from(d.parent) == parent {
-            let bytes = unsafe { d.path_bytes() };
-            if bytes.len() > 4 && bytes.ends_with(b"#key") {
-                return c as c_int;
+        };
+        for (c, d) in cols.iter().enumerate() {
+            if i32::from(d.parent) == parent {
+                let bytes = d.path_bytes();
+                if bytes.len() > 4 && bytes.ends_with(b"#key") {
+                    return c as c_int;
+                }
             }
         }
+        -1
     }
-    -1
 }
 
 pub(super) fn clause_implies_val_notnull(
@@ -74,49 +74,46 @@ pub(super) fn clause_implies_val_notnull(
     val_jleaf: c_int,
     target_jmember: c_int,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let sr = spec;
-        if fidx < 0 || fidx >= sr.nfilters {
-            return Ok(false);
-        }
-        let mut cl: CSiftClause = FromZeros::new_zeroed();
-        crate::leaf::ops::sift_pg_map_bind_filter_clause(core::ptr::from_ref(spec).cast(), fidx, &mut cl)?;
-        let np = cl.npred.max(0) as usize;
-        let nfcols = sr.nfcols.max(0) as usize;
-        for group in cl.pred[..np].chunk_by(|a, b| a.group != 0 && a.group == b.group) {
-            let group_implies = group.iter().all(|pred| {
-                let v = pred.vec as usize;
-                if v < nfcols {
-                    let fc = &sr.fcol[v];
-                    let is_val = fc.src == SAGG_SRC_ATTR
-                        && fc.derive == 0
-                        && !fc.jtype
-                        && fc.jleaf == val_jleaf
-                        && fc.jmember == target_jmember;
-                    is_val && pred.op != SPO_IS_NULL && pred.op <= SPO_NOT_NULL
-                } else {
-                    false
-                }
-            });
-            if group_implies {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+    let sr = spec;
+    if fidx < 0 || fidx >= sr.nfilters {
+        return Ok(false);
     }
+    let mut cl: CSiftClause = FromZeros::new_zeroed();
+    crate::leaf::ops::sift_pg_map_bind_filter_clause(spec, fidx, &mut cl)?;
+    let np = cl.npred.max(0) as usize;
+    let nfcols = sr.nfcols.max(0) as usize;
+    for group in cl.pred[..np].chunk_by(|a, b| a.group != 0 && a.group == b.group) {
+        let group_implies = group.iter().all(|pred| {
+            let v = pred.vec as usize;
+            if v < nfcols {
+                let fc = &sr.fcol[v];
+                let is_val = fc.src == SAGG_SRC_ATTR
+                    && fc.derive == 0
+                    && !fc.jtype
+                    && fc.jleaf == val_jleaf
+                    && fc.jmember == target_jmember;
+                is_val && pred.op != SPO_IS_NULL && pred.op <= SPO_NOT_NULL
+            } else {
+                false
+            }
+        });
+        if group_implies {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Detects whether a non-unnest `CSiftAggSpec` extracts a single JSONB map key (e.g.
 /// `ratings ->> 'overall'`) soundly eligible for a matching `unnest = 'ratings.*'` preagg.
-pub(crate) unsafe fn detect_single_key_map_spec(
-    spec: *const CSiftAggSpec,
+pub(crate) fn detect_single_key_map_spec(
+    spec: Option<&CSiftAggSpec>,
     sch: &CSiftColSchema,
 ) -> Result<Option<SingleKeyMapSpec>, sift_host::SiftError> {
-    if spec.is_null() {
+    let Some(sr) = spec else {
         return Ok(None);
-    }
+    };
     unsafe {
-        let sr = &*spec;
         if sr.jmembers.is_null() || sr.calls.count() <= 0 || (!sr.ext.is_null() && (*sr.ext).unnest) {
             return Ok(None);
         }

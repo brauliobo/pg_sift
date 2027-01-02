@@ -303,11 +303,13 @@ pub unsafe fn sift_f2as_pg_ord_check_interrupts(err: *mut SiftErrBuf) {
     let _ = unsafe { sift_f2as_interrupts(err) };
 }
 pub unsafe fn sift_f2as_pg_ord_native_order_matches(scan: *mut sift_abi::HostIndexScan, err: *mut SiftErrBuf) -> bool {
-    let mut r = expr::F2AsOrderMatches {
-        scan: unsafe { (*scan.cast::<IndexScanDescData>()).indexRelation.cast() },
-        ..Default::default()
-    };
-    unsafe { sift_f2as_order_matches(&mut r, err) == SiftStatus::Ok && r.matches }
+    unsafe {
+        let mut r = expr::F2AsOrderMatches {
+            scan: (*scan.cast::<IndexScanDescData>()).indexRelation.cast(),
+            ..Default::default()
+        };
+        sift_f2as_order_matches(&mut r, err) == SiftStatus::Ok && r.matches
+    }
 }
 pub(crate) unsafe fn sift_f2as_pg_ord_sort_begin(s: *mut c_void, os: *const OrderedScan, err: *mut SiftErrBuf) {
     unsafe {
@@ -326,11 +328,12 @@ pub unsafe fn sift_f2as_pg_view_datum_idx(
     att_idx: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut ar = expr::F2AsAttrInfo { index: att_idx, descriptor: host_arg(tupdesc), ..Default::default() };
-    if unsafe { sift_f2as_attr_info(&mut ar, err) } != SiftStatus::Ok {
-        return false;
-    }
     unsafe {
+        let mut ar = expr::F2AsAttrInfo { index: att_idx, descriptor: host_arg(tupdesc), ..Default::default() };
+        if sift_f2as_attr_info(&mut ar, err) != SiftStatus::Ok {
+            return false;
+        }
+
         crate::preagg::ord::f2_view_datum_err(d.cast(), cv, r, val.cast(), ar.by_value, ar.length as i16)
             .unwrap_or_else(|e| {
                 sift_pg_base::guard::write_error(err, &e);

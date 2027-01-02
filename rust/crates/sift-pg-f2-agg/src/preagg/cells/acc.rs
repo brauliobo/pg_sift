@@ -46,21 +46,18 @@ fn float_sum_lost(agg_kind: u32, is_float: bool, pm: &CSiftPreaggMeasure) -> boo
 }
 #[inline]
 fn write_meas_result(res: MeasAccResult, out: &mut Acc) -> bool {
-    unsafe {
-        match res {
-            MeasAccResult::Direct { n, v0, v1 } => {
-                let o = out;
-                o.n = n;
-                o.v0 = v0;
-                o.v1 = v1;
-                true
-            }
-            MeasAccResult::FloatSum { hi, lo, n } => {
-                sift_f2e_pg_cells_f64_sum_acc(hi, lo, n, out);
-                true
-            }
-            MeasAccResult::Overflow => false,
+    match res {
+        MeasAccResult::Direct { n, v0, v1 } => {
+            out.n = n;
+            out.v0 = v0;
+            out.v1 = v1;
+            true
         }
+        MeasAccResult::FloatSum { hi, lo, n } => {
+            sift_f2e_pg_cells_f64_sum_acc(hi, lo, n, out);
+            true
+        }
+        MeasAccResult::Overflow => false,
     }
 }
 pub(crate) fn try_meas_acc_inner(kind: u32, is_float: bool, pm: &CSiftPreaggMeasure, out: &mut Acc) -> bool {
@@ -113,7 +110,7 @@ pub(super) fn cell_acc(
         for (ju, slot) in out_sl.iter_mut().enumerate() {
             let j = ju as c_int;
             let mut ai = CCellsAggInfo::default();
-            sift_f2e_pg_cells_agg_info(pa.as_ptr().cast(), pb.as_ptr(), j, &mut ai);
+            sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
             let dst = slot.write(Acc::default());
             let is_float = ai.arg_class == SAGG_C_F64;
             match ai.src {
@@ -133,7 +130,7 @@ pub(super) fn cell_acc(
                 ASRC_MEAS => {
                     let pm = gr.measure(ai.idx);
                     let ok = if ai.linear {
-                        sift_f2e_pg_cells_line_acc(pb.as_ptr(), j, pm, dst)
+                        sift_f2e_pg_cells_line_acc(pb, j, pm, dst)
                     } else {
                         !float_sum_lost(ai.agg_kind, is_float, pm) && try_meas_acc_inner(ai.agg_kind, is_float, pm, dst)
                     };
@@ -164,8 +161,7 @@ pub(super) fn cell_acc(
                         scale_or_special: 0,
                         u: CSiftPreaggMeasureU { i: CSiftPreaggMeasI::default() },
                     };
-                    if sift_f2e_pg_cells_cond_lookup(pb.as_ptr(), granule, cell_idx, ai.idx as u16, &mut rc, &mut meas)
-                    {
+                    if sift_f2e_pg_cells_cond_lookup(pb, granule, cell_idx, ai.idx as u16, &mut rc, &mut meas) {
                         if ai.agg_kind == SAGG_COUNT_STAR {
                             dst.n = rc as i64;
                         } else if float_sum_lost(ai.agg_kind, is_float, &meas)
@@ -303,7 +299,7 @@ fn kb_finish(pa: &SiftAggPreagg, pb: &HostPreaggBlock, v: &CellFold<'_>) -> Resu
                 ..vp.parts()
             })?;
             if !v.bin_out[i].is_null() {
-                sift_f2e_pg_cells_kb_bin_key(pa.as_ptr().cast(), pb.as_ptr(), i as i32, vp)?;
+                sift_f2e_pg_cells_kb_bin_key(pa, pb, i as i32, &mut *vp)?;
             }
         }
     }
@@ -363,7 +359,7 @@ pub(super) fn read_dist(
 ) -> Result<Option<DistSetVec>, SiftError> {
     unsafe {
         let mut ai = CCellsAggInfo::default();
-        sift_f2e_pg_cells_agg_info(pa.as_ptr().cast(), pb.as_ptr(), j, &mut ai);
+        sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
         let nc = cells.len();
         let cells_sl = cells;
         let mut vals = Vec::with_capacity(nc);
@@ -462,7 +458,7 @@ pub(super) fn prepare_dist_merge<'a>(
 ) -> Result<(CCellsAggInfo, &'a CSiftKeyDict), SiftError> {
     unsafe {
         let mut ai = CCellsAggInfo::default();
-        sift_f2e_pg_cells_agg_info(pa.as_ptr().cast(), pb.as_ptr(), j, &mut ai);
+        sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
         let kd = v.distinct_dict(&ai, j);
         let dtype = if ai.arg_typid == UUIDOID {
             SVEC_UUID

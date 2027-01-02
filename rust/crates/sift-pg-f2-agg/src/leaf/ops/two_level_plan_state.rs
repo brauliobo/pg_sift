@@ -9,14 +9,17 @@ use sift_pg_f2_storage::storage::abi::consts::BTEQUAL_STRATEGY;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 fn two_bt_eq(op: u32, vt: u32) -> Result<bool, SiftError> {
-    let mut bf = leaf::primitives::DefaultBtreeOpfamily::new(7, vt, true);
-    pg_try(|eb| unsafe { bf.call(eb) })?;
-    if bf.oid0 == 0 {
-        return Ok(false);
+    unsafe {
+        let mut bf = leaf::primitives::DefaultBtreeOpfamily::new(7, vt, true);
+        pg_try(|eb| bf.call(eb))?;
+        if bf.oid0 == 0 {
+            return Ok(false);
+        }
+        let mut st =
+            leaf::primitives::AggQualPrivateStrategy { oid0: 10, oid1: bf.oid0, oid2: op, ..Default::default() };
+        pg_try(|eb| st.call(eb))?;
+        Ok(st.index0 == BTEQUAL_STRATEGY)
     }
-    let mut st = leaf::primitives::AggQualPrivateStrategy { oid0: 10, oid1: bf.oid0, oid2: op, ..Default::default() };
-    pg_try(|eb| unsafe { st.call(eb) })?;
-    Ok(st.index0 == BTEQUAL_STRATEGY)
 }
 #[derive(Copy, Clone)]
 struct BVar {
@@ -25,20 +28,22 @@ struct BVar {
     vartype: u32,
 }
 fn two_bvar(tl: Option<&sift_abi::PgList>, slot: i16) -> Result<Option<BVar>, SiftError> {
-    let mut te = leaf::primitives::GetTleByResno::new(
-        i32::from(slot),
-        tl.map_or(ptr::null_mut(), sift_abi::PgList::as_ptr).cast(),
-    );
-    pg_try(|eb| unsafe { te.call(eb) })?;
-    if te.arg0.is_null() {
-        return Ok(None);
+    unsafe {
+        let mut te = leaf::primitives::GetTleByResno::new(
+            i32::from(slot),
+            tl.map_or(ptr::null_mut(), sift_abi::PgList::as_ptr).cast(),
+        );
+        pg_try(|eb| te.call(eb))?;
+        if te.arg0.is_null() {
+            return Ok(None);
+        }
+        let nu = node_view(te.arg0.cast::<sift_abi::PgNode>().as_ref(), false);
+        Ok(if nu.kind == 1 && nu.levels_up == 0 && nu.unextended {
+            Some(BVar { varno: nu.varno, attno: nu.attno as i16, vartype: nu.type_id })
+        } else {
+            None
+        })
     }
-    let nu = unsafe { node_view(te.arg0.cast::<sift_abi::PgNode>().as_ref(), false) };
-    Ok(if nu.kind == 1 && nu.levels_up == 0 && nu.unextended {
-        Some(BVar { varno: nu.varno, attno: nu.attno as i16, vartype: nu.type_id })
-    } else {
-        None
-    })
 }
 fn two_op_pk(
     opno: u32,

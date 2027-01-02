@@ -36,7 +36,7 @@
 13	fn	sift_f2_scope_meta_topk_in_reach
 8	fn	source_stats
 4	fn	spec_key_bin
-10	fn	t_pg_arm_unwrap
+8	fn	t_pg_arm_unwrap
 4	fn	t_pg_node_natts
 3	fn	text
 8	fn	to_cube_need

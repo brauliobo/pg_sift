@@ -51,15 +51,8 @@ unsafe fn bind_cubes_rs(
         let mr_spec = mr.run.spec();
         let spec = if let Some(st) = stored.as_ref() { stored_residual_inner(st, mr_spec)? } else { mr_spec };
         let rdim = if mr.range_dim >= 0 { ptr::from_ref(u.dim(mr.range_dim).as_raw()).cast() } else { ptr::null() };
-        let implied = if !stored.is_null() {
-            let imp = sift_pg_map_stored_implied_preds(
-                stored,
-                or.record().rel,
-                or.record().schema.cast(),
-                u.preds().as_ptr().cast(),
-                u.npred(),
-            )?;
-            imp
+        let implied = if let Some(st) = stored.as_ref() {
+            sift_pg_map_stored_implied_preds(st, &*or.record().rel, &*or.record().schema, u.preds())?
         } else {
             ptr::null_mut()
         };
@@ -87,7 +80,7 @@ unsafe fn bind_cubes_rs(
         for (k, cube) in part_cubes(cr).iter().enumerate() {
             let cd = cube;
             let mut st = CMapPreaggCubeStats::default();
-            sift_pg_map_part_cube_stats(cubes.cast(), k as i32, &mut st);
+            sift_pg_map_part_cube_stats(&*cubes, k as i32, &mut st);
             if st.bytes == 0 {
                 continue;
             }
@@ -230,7 +223,7 @@ fn resolve_key_eq_rs(mr: &mut CMapPreagg<'_>, pp: &CPreaggPart) -> Result<(), si
         if cd.dim_kind[kd as usize] != SIFT_PDIM_DICT32 {
             return Ok(());
         }
-        let Some(text) = sift_pg_map_where_eq_str(mr.eev, 0)? else {
+        let Some(text) = sift_pg_map_where_eq_str(mr.eev.as_ref(), 0)? else {
             return Ok(());
         };
         Ok(if let Some((lo, hi)) = map_key_eq_dict_bound_for_dim(mr, &cd.dim_kind, kd, text) {
@@ -303,14 +296,14 @@ pub(crate) unsafe fn map_bind_payload_rs(
         {
             _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
             part = cer.part;
-            part_cache_drop_derived_rs(ce);
+            part_cache_drop_derived_rs(&mut *ce);
         } else {
-            if !ce.is_null() {
-                part_cache_drop_derived_rs(ce);
+            if let Some(cer) = ce.as_mut() {
+                part_cache_drop_derived_rs(cer);
             } else {
                 sift_pg_map_derived_list_release(&mut mr.cur_derived);
             }
-            sift_pg_map_mcxt_reset(pay_cx.cast(), false);
+            sift_pg_map_mcxt_reset(pay_cx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
             if let Some(cer) = ce.as_mut() {
                 cer.part = ptr::null();
                 cer.counts = ptr::null_mut();
@@ -337,7 +330,9 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 record_ptr,
             )?;
             derived.as_ref().and_then(|dr| dr.preagg.cast::<CPreaggPart>().as_ref())
-        } else if record.is_none() || sift_pg_map_record_covers_offer(&*stored, &*record_ptr, or) {
+        } else if record.is_none()
+            || stored.as_ref().zip(record).is_some_and(|(st, rec)| sift_pg_map_record_covers_offer(st, rec, or))
+        {
             sift_pg_map_record_open::<CPreaggPart>(stored, rel, part.cast(), record_ptr, or)?.as_ref()
         } else {
             None
@@ -356,7 +351,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             || !map_bind_same_layout(&mr.layout, pp);
         if need_rebind {
             if ce.is_null() {
-                sift_pg_map_mcxt_reset(mr.bcx.cast(), false);
+                sift_pg_map_mcxt_reset(mr.bcx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
                 mr.match_rows = MatchRows::EMPTY;
                 mr.pb.aggs = BoundAggs::EMPTY;
             }

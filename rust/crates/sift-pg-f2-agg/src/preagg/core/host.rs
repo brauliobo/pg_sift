@@ -170,7 +170,7 @@ pub(super) fn rel_schema<'a>(heap: Option<&HostRel>, base: &'a HostRel) -> Resul
                 stale: false,
             })
         } else {
-            let (ptrs, ints) = pp_f2_store_open(base.as_ptr().cast())?;
+            let (ptrs, ints) = pp_f2_store_open(base)?;
             Ok(RelSchema {
                 schema: ptrs[0].cast::<SiftColSchema>().as_ref(),
                 first: ptr::NonNull::new(ptrs[1].cast_mut().cast()),
@@ -191,20 +191,14 @@ pub(crate) fn plan_cache_get(
     plan_only: bool,
     slab_view: bool,
 ) -> Result<Option<ptr::NonNull<super::abi::CSiftPlanSnapshot>>, SiftError> {
-    let snap = snap.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+    let mut snap = snap;
     Ok(ptr::NonNull::new(
-        unsafe { pp_plan_cache_get(rel.as_ptr().cast(), snap.cast(), plan_only, slab_view) }?.cast_mut().cast(),
+        pp_plan_cache_get(rel, snap.as_mut().map(|s| unsafe { s.as_mut() }), plan_only, slab_view)?.cast_mut().cast(),
     ))
 }
 #[inline]
 pub(crate) fn pred_implied(pred: Option<&PgList>, clauses: Option<&PgList>) -> Result<bool, SiftError> {
-    unsafe {
-        pp_expr_predicate_implied_by(
-            false,
-            pred.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast()),
-            clauses.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()),
-        )
-    }
+    pp_expr_predicate_implied_by(false, pred.map(|p| unsafe { &*ptr::from_ref(p).cast() }), clauses)
 }
 #[inline]
 pub(crate) fn rel_base_ok_rs(heap: &HostRel, base: &HostRel) -> Result<bool, SiftError> {
@@ -276,15 +270,7 @@ pub(crate) fn derived_base_of_store(
     store: Option<super::views::StoreView<'_>>,
 ) -> Result<CSiftDerivedBase, SiftError> {
     let mut b = CSiftDerivedBase::default();
-    unsafe {
-        pp_derived_base_of(
-            heap.as_ptr().cast(),
-            index.as_ptr().cast(),
-            base.as_ptr().cast(),
-            (&raw mut b).cast(),
-            store.map_or(0, |s| ptr::from_ref(s.raw()) as usize as u64),
-        )
-    }?;
+    pp_derived_base_of(heap, index, base, &mut b, store.map_or(0, |s| ptr::from_ref(s.raw()) as usize as u64))?;
     Ok(b)
 }
 #[inline]

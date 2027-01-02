@@ -551,7 +551,7 @@ pub(crate) fn preagg_cover_inner(
             return Ok(None);
         }
         if !pg_env().in_recovery && sift_stage_has_pending(base.as_ptr().cast()) {
-            pp_stage_flush(base.as_ptr().cast())?;
+            pp_stage_flush(base)?;
         }
         let Some(store) = store_open(base)? else { return Ok(None) };
         let plan = plan_cache_get(base, Some(store), false, ptr::eq(heap, base))?;

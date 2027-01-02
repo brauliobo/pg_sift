@@ -235,38 +235,40 @@ pub(crate) fn set_period(
     vecs: &mut [CSiftVec],
     lanes: Range<usize>,
 ) -> Result<(), SiftError> {
-    for (i, &pay) in pays.iter().enumerate() {
-        let Ok(pay) = usize::try_from(pay) else {
-            continue;
-        };
-        let v = &mut vecs[i];
-        // SAFETY: the caller promises the room.
-        let set = match unsafe { SvecMut::from_raw(v.ty(), v.data_mut_ptr(), lanes.end)? } {
-            SvecMut::StrView(xs) => {
-                let value = pay_str(dim, pay, row);
-                xs[lanes.clone()].fill(MaybeUninit::new(value.unwrap_or_else(CSiftStrView::empty)));
-                value.is_some()
+    unsafe {
+        for (i, &pay) in pays.iter().enumerate() {
+            let Ok(pay) = usize::try_from(pay) else {
+                continue;
+            };
+            let v = &mut vecs[i];
+            // SAFETY: the caller promises the room.
+            let set = match SvecMut::from_raw(v.ty(), v.data_mut_ptr(), lanes.end)? {
+                SvecMut::StrView(xs) => {
+                    let value = pay_str(dim, pay, row);
+                    xs[lanes.clone()].fill(MaybeUninit::new(value.unwrap_or_else(CSiftStrView::empty)));
+                    value.is_some()
+                }
+                SvecMut::I64(xs) => {
+                    let value = dim.value(pay, row);
+                    xs[lanes.clone()].fill(MaybeUninit::new(value.unwrap_or_default() as i64));
+                    value.is_some()
+                }
+                SvecMut::F64(xs) => {
+                    let value = dim.value(pay, row);
+                    xs[lanes.clone()].fill(MaybeUninit::new(value.unwrap_or_default()));
+                    value.is_some()
+                }
+                _ => return Err(SiftError::invariant("invalid period vector")),
+            };
+            // SAFETY: as above.
+            let words = opt_slice_mut(v.valid_mut_ptr(), lanes.end.div_ceil(64));
+            if lanes.len() == VEC_LEN {
+                v.all_valid = set;
+                words.fill(if set { u64::MAX } else { 0 });
+            } else if set {
+                lanes.clone().for_each(|lane| words[lane >> 6] |= 1u64 << (lane & 63));
             }
-            SvecMut::I64(xs) => {
-                let value = dim.value(pay, row);
-                xs[lanes.clone()].fill(MaybeUninit::new(value.unwrap_or_default() as i64));
-                value.is_some()
-            }
-            SvecMut::F64(xs) => {
-                let value = dim.value(pay, row);
-                xs[lanes.clone()].fill(MaybeUninit::new(value.unwrap_or_default()));
-                value.is_some()
-            }
-            _ => return Err(SiftError::invariant("invalid period vector")),
-        };
-        // SAFETY: as above.
-        let words = unsafe { opt_slice_mut(v.valid_mut_ptr(), lanes.end.div_ceil(64)) };
-        if lanes.len() == VEC_LEN {
-            v.all_valid = set;
-            words.fill(if set { u64::MAX } else { 0 });
-        } else if set {
-            lanes.clone().for_each(|lane| words[lane >> 6] |= 1u64 << (lane & 63));
         }
+        Ok(())
     }
-    Ok(())
 }

@@ -117,13 +117,14 @@ pub(crate) unsafe fn sift_pg_f2scan_col_rel_private(
     b_0: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !b_0 {
-        // SAFETY: Caller passes valid relation and output slot.
-        unsafe { *p_1 = sift_pg_col::am::index_api::sift_col_rel(p_0).cast() };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: Caller passes valid relation, context, and output slot.
     unsafe {
+        if !b_0 {
+            // SAFETY: Caller passes valid relation and output slot.
+            *p_1 = sift_pg_col::am::index_api::sift_col_rel(p_0).cast();
+            return SiftStatus::Ok;
+        }
+        // SAFETY: Caller passes valid relation, context, and output slot.
+
         sift_pg_base::pg::pg_try_eb(err, || {
             *p_1 = sift_pg_col::am::index_api::sift_col_rel_private(p_0, p_2).cast();
         })

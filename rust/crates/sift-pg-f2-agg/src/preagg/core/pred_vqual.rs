@@ -77,7 +77,7 @@ fn vq_find_leaf(o: &GranuleOffer<'_>, attno: c_int, col_out: Option<&mut c_int>)
         if let Some(rel) = o.rel()
             && rel_info(Some(rel), false)?.is_index
         {
-            let found = pp_rel_attno(o.record().rel, attno)?;
+            let found = pp_rel_attno(&*o.record().rel, attno)?;
             if found < 0 {
                 return Ok(-1);
             }
@@ -172,7 +172,7 @@ pub fn sift_agg_preagg_vqual_compile(
             return Ok(Some(ptr::NonNull::from(vq)));
         }
         let absent = if sr.calls.count() == 0 && vq_len == 1 {
-            pp_expr_vqual_absent_leaf(pg_list_nth(sr.vqual.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr())?
+            pp_expr_vqual_absent_leaf(&*pg_list_nth(sr.vqual.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast())?
         } else {
             -1
         };
@@ -210,7 +210,7 @@ pub fn sift_agg_preagg_vqual_compile(
                 vq.nexcl += 1;
                 continue;
             }
-            if let Some(mut dp) = pp_expr_vqual_dict_pred(clause)? {
+            if let Some(mut dp) = pp_expr_vqual_dict_pred(&*clause.cast())? {
                 dp.node = clause.cast();
                 let mut col = -1;
                 if vq.ndpred as usize >= SIFT_PREAGG_VQUAL_MAX_SPANS
@@ -280,7 +280,7 @@ pub extern "C" fn sift_agg_preagg_map_vqual_bind(
             let mut skipped = false;
             let exact_ptr = vqual_exact.map_or(ptr::null(), ptr::from_ref);
             for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()) {
-                let logical = if sr.calls.count() == 0 { pp_expr_vqual_absent_leaf(clause)? } else { -1 };
+                let logical = if sr.calls.count() == 0 { pp_expr_vqual_absent_leaf(&*clause.cast())? } else { -1 };
                 if sift_pg_base::pg::ast::list_iter_ptr::<c_void>(exact_ptr.cast()).any(|exact| exact == clause) {
                     skipped = true;
                 } else if logical < 0 {

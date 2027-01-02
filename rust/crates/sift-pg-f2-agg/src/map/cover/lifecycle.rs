@@ -41,7 +41,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
         let sr = run.spec();
         let pipe = &*ur.pipe;
         if ur.where_empty
-            || (!pipe.sink.is_null() && !sift_pg_map_sink_is_scope(pipe.sink))
+            || (!pipe.sink.is_null() && !sift_pg_map_sink_is_scope(pipe.sink.as_ref()))
             || !pipe.rows.is_null()
             || (!run.ext().r#where.is_null() && !ur.where_preds)
         {
@@ -52,8 +52,8 @@ pub unsafe fn sift_rs_map_preagg_begin(
         let mut list_ext: CSiftTwoExtPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut is_list_lookup = false;
         let mut dims = 0u64;
-        if !map_preagg_spec_ok_rs(sr, eev, &mut dims)? {
-            if !map_list_lookup_init_rs(u, sr, eev, &mut dims, &mut list_ext)? {
+        if !map_preagg_spec_ok_rs(sr, eev.as_ref(), Some(&mut dims))? {
+            if !map_list_lookup_init_rs(&mut *u, sr, eev.as_ref(), &mut dims, &mut list_ext)? {
                 return Ok(ptr::null_mut());
             }
             is_list_lookup = true;
@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
         (&raw mut (*m).misses).write(Misses::default());
         let mr = &mut *m;
         mr.dims = dims;
-        mr.fonly = if is_list_lookup { 0 } else { sift_pg_map_elem_filter_only(sr, eev) };
+        mr.fonly = if is_list_lookup { 0 } else { sift_pg_map_elem_filter_only(sr, eev.as_ref()) };
         mr.eev = eev;
         mr.nn_col = nn_col;
         mr.range_dim = -1;
@@ -79,10 +79,11 @@ pub unsafe fn sift_rs_map_preagg_begin(
             *le = list_ext;
             mr.list_ext = le;
             if !(*le).mapped_elem_quals.is_null() {
-                mr.mapped_eev = sift_pg_map_elem_eval_open((*le).mapped_elem_quals.cast())?;
+                mr.mapped_eev =
+                    sift_pg_map_elem_eval_open((*le).mapped_elem_quals.cast::<sift_abi::PgList>().as_mut())?;
                 mr.mapped_eev_cols = sift_agg_elem_eval_cols(sift_pg_base::pg::borrow::PgRef::from_raw(mr.mapped_eev));
             }
-            sift_pg_map_mem_init_validation(&raw mut mr.validation_mem)?;
+            sift_pg_map_mem_init_validation(&mut mr.validation_mem)?;
             mr.list_bind.u = u.cast();
             mr.list_bind.ext = le.cast();
             mr.list_bind.cache_cx = crate::leaf::ops::sift_pg_map_chunk_cx(ptr::from_mut(mr).cast());
