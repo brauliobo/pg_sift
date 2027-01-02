@@ -166,7 +166,7 @@ pub(super) fn with_route_cache<R>(f: impl FnOnce(&mut RouteCacheState) -> R) -> 
         })
     }
 }
-pub(super) unsafe fn route_bind(slot: &mut RouteMetaSlot, rel: Option<&HostRel>) {
+pub(super) fn route_bind(slot: &mut RouteMetaSlot, rel: Option<&HostRel>) {
     if !slot.reader.is_null() {
         unsafe { sift_rs_f2b_route_reader_bind(slot.reader.cast(), rel) };
     }
@@ -194,7 +194,7 @@ pub(super) unsafe fn route_meta_acquire(
                 && s.header_blk == sref.header_blk
             {
                 let pin = unsafe { sift_pin_cache_pin(&raw mut *st.pool, &raw mut s.slot, cur_cx) };
-                unsafe {
+                {
                     route_bind(s, Some(rel));
                     *pin_out = pin;
                 }
@@ -311,15 +311,15 @@ pub(super) unsafe fn route_meta_release(slot: *mut RouteMetaSlot, pin: *mut Sift
         }
     }
 }
-unsafe fn member_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
-    unsafe {
+fn member_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
+    {
         let (s, g) = p.require_granule(gidx);
         let z = sift_f2s_slot_zone(p, s, p.cfg().member_leaf, g);
         Ok(SiftScopeGranHeadC { member: SiftScopeZoneC { nnull: 0, ..zone_of(&z, 1) }, ..Default::default() })
     }
 }
-unsafe fn timed_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
-    unsafe {
+fn timed_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
+    {
         let sc = p.cfg();
         let (s, g) = p.require_granule(gidx);
         let z = sift_f2s_slot_zone(p, s, sc.time_leaf, g);
@@ -334,7 +334,7 @@ const fn zones_only(
 }
 pub(super) static MEMBER_ZONES: SourceOps = zones_only(member_head);
 static TIMED_ZONES: SourceOps = zones_only(timed_head);
-pub(crate) unsafe fn sift_f2s_read_mask(
+pub(crate) fn sift_f2s_read_mask(
     p: &CScopeParts,
     m: &SiftScopeMetaC,
     keys: &[i64],

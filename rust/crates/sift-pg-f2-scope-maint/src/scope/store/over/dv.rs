@@ -27,7 +27,7 @@ use crate::scope::store::query_rt::{
     sift_pg_over_overlay_cap, sift_pg_over_prime_slots as sift_f2b_hook_gone_prime_batch,
 };
 /* ---- 1. over_dv_delta.c ---- */
-pub(crate) unsafe fn sift_rs_f2b_decode_dv_granules(
+pub(crate) fn sift_rs_f2b_decode_dv_granules(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     dv: &CScopeDv,
@@ -141,7 +141,7 @@ fn cache_covers_exclusions(
     p: &crate::scope::store::structs::CScopeParts,
     span: CSiftScopeSpan,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+    {
         if !sift_f2b_hook_gone_cacheable(p) {
             return Ok(false);
         }
@@ -181,7 +181,7 @@ impl ScopeHandle {
         prepare_gone(p, span)
     }
 }
-pub unsafe fn sift_rs_f2b_gone_sink(
+pub fn sift_rs_f2b_gone_sink(
     p: &crate::scope::store::structs::CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,

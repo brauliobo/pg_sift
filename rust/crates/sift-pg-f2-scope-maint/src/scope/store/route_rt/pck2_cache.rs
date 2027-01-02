@@ -141,8 +141,8 @@ pub struct Pck2Cache {
 }
 
 impl Pck2Cache {
-    pub(super) unsafe fn open(s: Section<'_>) -> Result<Option<Self>, SiftError> {
-        unsafe {
+    pub(super) fn open(s: Section<'_>) -> Result<Option<Self>, SiftError> {
+        {
             if s.is_empty() {
                 return Ok(None);
             }

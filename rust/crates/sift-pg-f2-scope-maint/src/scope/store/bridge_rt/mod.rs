@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_lineage_consumer_begin(base: Option<&sift_abi::HostRel>, index_oid: u32) -> i32 {
+pub(crate) fn sift_f2s_lineage_consumer_begin(base: Option<&sift_abi::HostRel>, index_oid: u32) -> i32 {
     let s = bridge_get(true);
     if s.is_null() {
         return -1;
@@ -425,7 +425,7 @@ pub(crate) fn sift_f2s_lineage_consumer_set_version(slot: i32, snap_version: u64
 pub(crate) fn sift_f2s_lineage_consumer_end(slot: i32) {
     consumer_slot_update(slot, false, 0);
 }
-pub unsafe fn sift_f2s_lineage_has_consumers(base: &HostRel) -> bool {
+pub fn sift_f2s_lineage_has_consumers(base: &HostRel) -> bool {
     unsafe {
         let s = bridge_get(false);
         if s.is_null() {
@@ -490,7 +490,7 @@ pub(super) fn bridge_prune(host: &HostRel, prune_lineage: bool) {
         }
         return;
     }
-    if unsafe { sift_f2s_lineage_has_consumers(host) } {
+    if sift_f2s_lineage_has_consumers(host) {
         return;
     }
     let (cx, old) = unsafe {

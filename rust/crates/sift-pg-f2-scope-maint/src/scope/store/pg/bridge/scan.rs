@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftGranuleDesc;
 #[inline]
-pub(crate) unsafe fn sift_pg_scan_granule_done(
+pub(crate) fn sift_pg_scan_granule_done(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     gi: u32,

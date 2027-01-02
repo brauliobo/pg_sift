@@ -163,7 +163,7 @@ impl NamedPartsHost for Resolver<'_> {
     }
     fn lookup(&mut self, part_gen: u64) -> Result<Option<BridgeRecord>, SiftError> {
         // SAFETY: `p` holds the open relation.
-        let found = unsafe { sift_f2s_bridge_lookup(self.p.relation(), part_gen) }?;
+        let found = { sift_f2s_bridge_lookup(self.p.relation(), part_gen) }?;
         Ok(found.map(|part| {
             let record = BridgeRecord {
                 handle: self.retired.len() as u32,

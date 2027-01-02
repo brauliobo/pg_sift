@@ -49,7 +49,7 @@ unsafe fn add_fact_owned_keys(
         return;
     }
     for &sk in keys {
-        if unsafe { sift_f2s_owns(p_ptr, m, sk) } {
+        if sift_f2s_owns(p_ptr, m, sk) {
             cube.add_fact(0, sk, m, tb, es, ev);
         }
     }

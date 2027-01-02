@@ -148,7 +148,7 @@ pub(crate) fn union_u16(mut a: &[u16], mut b: &[u16], out: &mut [u16]) -> u32 {
     }
     k as u32
 }
-pub(crate) unsafe fn horizon_begin_pair(rel: &HostRel, summary: &sift_abi::HostRel) {
+pub(crate) fn horizon_begin_pair(rel: &HostRel, summary: &sift_abi::HostRel) {
     if summary.as_ptr() != rel.as_ptr().cast() {
         unsafe {
             crate::pg_try_fn(rel.as_ptr(), || {

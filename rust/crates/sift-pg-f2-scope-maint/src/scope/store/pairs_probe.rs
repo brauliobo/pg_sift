@@ -35,7 +35,7 @@ impl<'a> FuseParts<'a> {
         }
         Ok(Self { parts, index })
     }
-    pub(crate) unsafe fn build_source(
+    pub(crate) fn build_source(
         &self,
         m: &SiftScopeMetaC,
         out: &mut SiftScopeMergeSrcC,

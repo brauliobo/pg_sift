@@ -69,8 +69,8 @@ impl<K: Copy + PartialEq, T: Copy> GranuleCache<K, T> {
 #[derive(Copy, Clone)]
 pub(crate) struct CubeRows(SiftScopeRowsFullC);
 impl CubeRows {
-    pub(crate) unsafe fn decode(p: &CScopeParts, slot: &CScopeSlot, g: u32) -> Self {
-        unsafe {
+    pub(crate) fn decode(p: &CScopeParts, slot: &CScopeSlot, g: u32) -> Self {
+        {
             let rings = p.cfg().nrings;
             let mut rows: SiftScopeRowsFullC = sift_pg_base::zero::FromZeros::new_zeroed();
             rows.want_extra = if rings > 1 { ((1u32 << (rings - 1)) - 1) as u8 } else { 0 };

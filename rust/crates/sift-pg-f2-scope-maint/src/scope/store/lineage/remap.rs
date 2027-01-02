@@ -52,7 +52,7 @@ fn push_gap_part(
 const _: () = assert!(size_of::<CSiftLineageGranMap>() == 32);
 const _: () = assert!(size_of::<ScopeGenerationRunV3C>() == 24);
 const _: () = assert!(size_of::<CSiftScopeGenSwap>() == 16);
-pub(super) unsafe fn plan_remap(
+pub(super) fn plan_remap(
     old: &SiftScopeMetaC,
     d: &CSiftF2PartDiff,
     log: &CSiftLineageLog<'_>,

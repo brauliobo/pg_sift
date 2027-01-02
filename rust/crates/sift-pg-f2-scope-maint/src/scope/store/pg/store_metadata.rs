@@ -297,13 +297,13 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_lineage_lock_try(rel: *mut HostRel) -> bool => sift_pg_base::pg::externs::ConditionalLockPage(rel, 0xFFFF_F805, sift_pg_base::abi::consts::EXCLUSIVE_LOCK,);
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_lineage_unlock(rel: &HostRel) {
+pub(crate) fn sift_pg_lineage_unlock(rel: &HostRel) {
     unsafe {
         sift_pg_base::pg::externs::UnlockPage(rel.as_ptr(), 0xFFFF_F805, sift_pg_base::abi::consts::EXCLUSIVE_LOCK);
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6a_unlock_heap(heap_oid: u32, heap: Option<&HostRel>, locked: bool) {
+pub(crate) fn sift_pg_w6a_unlock_heap(heap_oid: u32, heap: Option<&HostRel>, locked: bool) {
     unsafe {
         if !heap.is_none() {
             sift_pg_base::pg::externs::relation_close(
@@ -324,7 +324,7 @@ pub(crate) fn sift_pg_w6b_granule_progress(rows: u32, blocks: u64, report: bool)
         crate::scope::store::pg::reads::sift_f2s_pg_progress_build_rows(u64::from(rows), blocks, u64::from(report))
     };
 }
-pub(crate) unsafe fn sift_pg_w6b_progress_incr_part_done(heap: &HostRel) {
+pub(crate) fn sift_pg_w6b_progress_incr_part_done(heap: &HostRel) {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_pgstat_progress_incr_param(heap.as_ptr()) };
 }
 pub(crate) fn sift_pg_w6b_progress_par_incr_part() {

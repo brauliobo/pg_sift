@@ -55,7 +55,7 @@ unsafe fn slot_preagg(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const CPreaggPart
         s.preagg.get()
     }
 }
-unsafe fn nonnull_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, out: &mut [u16]) -> u32 {
+fn nonnull_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, out: &mut [u16]) -> u32 {
     unsafe {
         if !sift_f2s_slot_excl(p_ptr, s) {
             return 0;
@@ -155,7 +155,7 @@ pub(crate) unsafe fn sift_f2s_granule_excl<'a>(p: &'a CScopeParts, s: &CScopeSlo
 pub(crate) unsafe fn sift_f2s_granule_gone<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32) -> &'a [u16] {
     unsafe { granule_excl_mode(p, s, g, true) }
 }
-pub(crate) unsafe fn sift_f2s_preagg_single_day(
+pub(crate) fn sift_f2s_preagg_single_day(
     p: &CScopeParts,
     s: &CScopeSlot,
     g: u32,
@@ -333,7 +333,7 @@ pub(crate) unsafe fn granule_window<'a>(p_ptr: &CScopeParts, s: &'a CScopeSlot, 
     }
     unsafe { &opt_slice(s.gdir.get(), s.count.get() as usize)[(g - s.first.get()) as usize..] }
 }
-pub(crate) unsafe fn sift_f2s_slot_phys(p: &CScopeParts, s: &CScopeSlot, leaf: i32) -> i32 {
+pub(crate) fn sift_f2s_slot_phys(p: &CScopeParts, s: &CScopeSlot, leaf: i32) -> i32 {
     unsafe { crate::pg_result_val(Some(p.relation()), || s.column(p, leaf)).physical }
 }
 pub(crate) struct MappedScopeLeaf {
@@ -347,7 +347,7 @@ impl MappedScopeLeaf {
     }
 }
 impl CScopeSlot {
-    pub(crate) unsafe fn column(&self, p: &CScopeParts, leaf: i32) -> Result<MappedScopeLeaf, sift_host::SiftError> {
+    pub(crate) fn column(&self, p: &CScopeParts, leaf: i32) -> Result<MappedScopeLeaf, sift_host::SiftError> {
         if !self.map_read.get() {
             unsafe {
                 let part = self.open_part(p)?;
@@ -422,7 +422,7 @@ unsafe fn slot_col_zones(p_ptr: &CScopeParts, s: &CScopeSlot, phys: i32) -> *mut
         *s.zones.get().add(phys as usize)
     }
 }
-unsafe fn missing_zone(p_ptr: &CScopeParts, s: &CScopeSlot, mn: bool, g: u32) -> CSiftZone {
+fn missing_zone(p_ptr: &CScopeParts, s: &CScopeSlot, mn: bool, g: u32) -> CSiftZone {
     unsafe {
         CSiftZone {
             lo_bits: 0,
@@ -432,7 +432,7 @@ unsafe fn missing_zone(p_ptr: &CScopeParts, s: &CScopeSlot, mn: bool, g: u32) ->
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_slot_zone(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32, g: u32) -> CSiftZone {
+pub(crate) fn sift_f2s_slot_zone(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32, g: u32) -> CSiftZone {
     unsafe {
         let sc = p_ptr.cfg();
         if !sc.mem.is_null() && leaf == sc.member_leaf {
@@ -451,7 +451,7 @@ pub(crate) unsafe fn sift_f2s_slot_zone(p_ptr: &CScopeParts, s: &CScopeSlot, lea
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_slot_excl(p: &CScopeParts, s: &CScopeSlot) -> bool {
+pub(crate) fn sift_f2s_slot_excl(p: &CScopeParts, s: &CScopeSlot) -> bool {
     unsafe {
         if p.excl_leaf < 0 {
             return false;
@@ -492,7 +492,7 @@ pub(crate) unsafe fn sift_f2s_slot_excl(p: &CScopeParts, s: &CScopeSlot) -> bool
         !s.excl_all_null.get()
     }
 }
-pub(crate) unsafe fn sift_f2s_parts_visibility_begin(p_ptr: &mut CScopeParts, plan_ptr: &CPlanSnapshot) {
+pub(crate) fn sift_f2s_parts_visibility_begin(p_ptr: &mut CScopeParts, plan_ptr: &CPlanSnapshot) {
     unsafe {
         let plan = &*plan_ptr;
         (*p_ptr).mr = CManifestRead {
@@ -517,7 +517,7 @@ pub(crate) unsafe fn sift_f2s_parts_visibility_begin(p_ptr: &mut CScopeParts, pl
         sift_pg_w5a_xid_cache_init((*p_ptr).xc.as_ptr().cast(), (*p_ptr).snap);
     }
 }
-pub(crate) unsafe fn sift_f2s_stored_visibility(p: &mut CScopeParts, plan_ptr: &CPlanSnapshot) {
+pub(crate) fn sift_f2s_stored_visibility(p: &mut CScopeParts, plan_ptr: &CPlanSnapshot) {
     unsafe {
         let xmin = sift_pg_vis_snap_xmin((*p).snap);
         sift_f2s_parts_visibility_begin(p, plan_ptr);
@@ -598,7 +598,7 @@ pub(crate) unsafe fn sift_f2s_slot_dv(p_ptr: &CScopeParts, s: &CScopeSlot, g: u3
         sift_pg_w5a_dv_granule(s.dv.get(), g)
     }
 }
-pub(crate) unsafe fn sift_f2s_parts_of_manifest(p: &CScopeParts, mr_ptr: &CManifestRead, flags: u32) {
+pub(crate) fn sift_f2s_parts_of_manifest(p: &CScopeParts, mr_ptr: &CManifestRead, flags: u32) {
     unsafe {
         let mr = mr_ptr;
         let mut base = 0u32;

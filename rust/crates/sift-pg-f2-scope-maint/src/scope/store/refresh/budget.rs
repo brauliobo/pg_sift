@@ -134,7 +134,7 @@ impl CSiftScopeRefreshBudget {
 }
 fn unlimited_temp_files() -> bool {
     // SAFETY: reads a setting.
-    unsafe { sift_pg_temp_file_limit() == 0 }
+    sift_pg_temp_file_limit() == 0
 }
 impl CSiftF2PartDiff {
     pub(super) unsafe fn cap_added(&mut self, cap: u64) -> bool {

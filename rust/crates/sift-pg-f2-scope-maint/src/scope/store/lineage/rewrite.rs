@@ -29,7 +29,7 @@ fn read_vec<T: Record + Default>(sec: Section<'_>, off: u64, n: usize) -> Result
     sec.read_slice(off, &mut v)?;
     Ok(v)
 }
-pub(crate) unsafe fn rewrite_ent_route(
+pub(crate) fn rewrite_ent_route(
     out: &mut dyn ScopeOut,
     old_sec: Section<'_>,
     plan: &HandoffLayout,

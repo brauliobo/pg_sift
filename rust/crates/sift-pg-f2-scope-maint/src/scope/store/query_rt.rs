@@ -24,10 +24,7 @@ use sift_pg_base::hash::hash_bytes;
 
 use std::ffi::CString;
 #[inline]
-pub(crate) unsafe fn sift_pg_vis_part_inserts_settled(
-    d: &sift_pg_base::abi::sift_types::CSiftPartDesc,
-    xmin: u64,
-) -> bool {
+pub(crate) fn sift_pg_vis_part_inserts_settled(d: &sift_pg_base::abi::sift_types::CSiftPartDesc, xmin: u64) -> bool {
     unsafe { crate::host::sift_vis_part_inserts_settled(&*ptr::from_ref(d).cast(), xmin) }
 }
 pub(crate) use crate::scope::store::over::delta_rt::sift_f2s_snap_cacheable as sift_pg_over_snap_cacheable;
@@ -56,7 +53,7 @@ pub(crate) fn rmask_want_span(m: &SiftScopeReadMaskC, first: u32, ng: u32) -> bo
     false
 }
 /* ---- Direct f2a_cube_ffi & pure-Rust struct accessors ---- */
-pub(crate) unsafe fn sift_f2b_hook_sink_day_invariant(at: i64, nd: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2b_hook_sink_day_invariant(at: i64, nd: u32) -> Result<(), sift_host::SiftError> {
     let msg = format!("scope overlay: a row of day {at} of {nd}");
     let cmsg = CString::new(msg).unwrap_or_default();
     unsafe { sift_pg_invariant_fail(cmsg.as_ptr()) }
@@ -64,10 +61,10 @@ pub(crate) unsafe fn sift_f2b_hook_sink_day_invariant(at: i64, nd: u32) -> Resul
 pub(crate) fn string_bucket(key: &[u8]) -> usize {
     (hash_bytes(key) % (2 * (SIFT_SCOPE_MEAS_CAP as u32))) as usize
 }
-pub(crate) unsafe fn sift_f2b_hook_gone_cacheable(p: &crate::scope::store::structs::CScopeParts) -> bool {
-    unsafe { p.pair_gen != 0 && p.changed.is_empty() && sift_pg_over_snap_cacheable(p) }
+pub(crate) fn sift_f2b_hook_gone_cacheable(p: &crate::scope::store::structs::CScopeParts) -> bool {
+    p.pair_gen != 0 && p.changed.is_empty() && sift_pg_over_snap_cacheable(p)
 }
-pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(p: &CScopeParts, mr: &super::types::CManifestRead) -> bool {
+pub(crate) fn sift_f2b_hook_pend_need_mask(p: &CScopeParts, mr: &super::types::CManifestRead) -> bool {
     unsafe {
         let xmin = sift_pg_vis_snap_xmin(p.snap);
         let mr_n = mr.n;
@@ -113,7 +110,7 @@ impl CScopeParts {
     }
 }
 impl CScopeParts {
-    unsafe fn dispatch<'a>(
+    fn dispatch<'a>(
         &'a self,
         slot: &'a Cell<Option<NonNull<CMapDispatch>>>,
         init: impl FnOnce(&CMapDispatch),
@@ -126,8 +123,8 @@ impl CScopeParts {
         slot.set(Some(NonNull::from(&*dispatch)));
         Ok(dispatch)
     }
-    pub(super) unsafe fn map_strings(&self) -> Result<&CMapDispatch, sift_host::SiftError> {
-        unsafe {
+    pub(super) fn map_strings(&self) -> Result<&CMapDispatch, sift_host::SiftError> {
+        {
             self.dispatch(&self.map_strings, |dispatch| {
                 for m in super::maps_rt::map_measures(self.cfg()) {
                     let len = m.key.iter().position(|&b| b == 0).unwrap_or(m.key.len());
@@ -137,7 +134,7 @@ impl CScopeParts {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_map_part_code(
+pub(crate) fn sift_rs_f2b_map_part_code(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     m_ptr: &CSiftScopeMapMeasure,
@@ -146,14 +143,14 @@ pub(crate) unsafe fn sift_rs_f2b_map_part_code(
     if s.map_code_known.get().test(u32::from(m_ptr.slot)) {
         return Ok(s.map_code[usize::from(m_ptr.slot)].get());
     }
-    let part = unsafe { s.open_part(p_ptr)? }.as_ptr();
+    let part = { s.open_part(p_ptr)? }.as_ptr();
     let (rel, m) = (p_ptr.relation().as_ptr(), &*m_ptr);
     let mut code = -1i32;
     unsafe { sift_pg_part_dict_code(sift_pg_base::pg::held(rel), part, key_leaf, m.key.as_ptr().cast(), &mut code)? };
     let slot_u = usize::from(m.slot);
     s.map_code[slot_u].set(code);
     if code >= 0 {
-        let dispatch = unsafe { p_ptr.dispatch(&s.map_codes, |_| {})? };
+        let dispatch = { p_ptr.dispatch(&s.map_codes, |_| {})? };
         dispatch.add(code as usize % (2 * SIFT_SCOPE_MEAS_CAP), u32::from(m.slot));
     }
     let mut known = s.map_code_known.get();

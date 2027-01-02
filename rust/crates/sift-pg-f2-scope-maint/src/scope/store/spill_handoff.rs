@@ -129,7 +129,7 @@ impl ScopeOut for CSiftHandoffWriter {
     }
 }
 impl CSiftHandoffWriter {
-    pub(super) unsafe fn finish(&mut self) -> Result<CSiftHandoffLen, SiftError> {
+    pub(super) fn finish(&mut self) -> Result<CSiftHandoffLen, SiftError> {
         unsafe {
             let w = self;
             let mut res = CSiftHandoffLen { shm_len: w.shm_len, raw_len: w.raw_len, disk_len: 0 };

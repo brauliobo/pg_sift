@@ -66,7 +66,7 @@ pub(crate) struct BridgeDeletes {
     pub cap: u32,
 }
 /// The replacements of retired part `old_gen`, waiting for a compaction that is being published.
-pub(crate) unsafe fn sift_f2s_bridge_lookup(rel: &HostRel, old_gen: u64) -> Result<Option<BridgedPart>, SiftError> {
+pub(crate) fn sift_f2s_bridge_lookup(rel: &HostRel, old_gen: u64) -> Result<Option<BridgedPart>, SiftError> {
     unsafe {
         let s = crate::scope::store::pg::pg_try_copy(|| bridge_get(false))?;
         if s.is_null() || lineage_has_folded(rel, &[old_gen], true, None)? {
@@ -103,9 +103,9 @@ pub(crate) unsafe fn sift_f2s_bridge_lookup(rel: &HostRel, old_gen: u64) -> Resu
         })
     }
 }
-unsafe fn bridge_coverage_record(rel: &HostRel, generation: u64) -> Result<Option<BridgeLookupRec>, SiftError> {
+fn bridge_coverage_record(rel: &HostRel, generation: u64) -> Result<Option<BridgeLookupRec>, SiftError> {
     // SAFETY: the relation is open; the record found is a copy.
-    let found = unsafe { sift_f2s_bridge_lookup(rel, generation)? };
+    let found = { sift_f2s_bridge_lookup(rel, generation)? };
     if found.is_some() {
         unsafe { crate::scope::store::pg::pg_try_copy(|| crate::scope::store::rt::record_lineage_replay(1))? };
     }
@@ -124,7 +124,7 @@ pub(crate) fn bridge_coverage(
     live: &std::collections::HashSet<u64>,
     named: impl Iterator<Item = u64>,
 ) -> Result<Option<(std::collections::HashSet<u64>, u64)>, SiftError> {
-    let result = walk_bridge_coverage(retired, live, &named.collect(), SIFT_BRIDGE_MAX_HOPS, |generation| unsafe {
+    let result = walk_bridge_coverage(retired, live, &named.collect(), SIFT_BRIDGE_MAX_HOPS, |generation| {
         bridge_coverage_record(rel, generation)
     })?;
     Ok(result.map(|(gens, rows)| (gens.into_iter().collect(), rows)))
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_subxact_cb(is_abort: bool, my_subid:
         bridge_build_release_slot(slot);
     }
 }
-pub(crate) unsafe fn sift_f2s_bridge_build_begin(rel: &HostRel) -> i32 {
+pub(crate) fn sift_f2s_bridge_build_begin(rel: &HostRel) -> i32 {
     unsafe {
         Phase::BuildBegin.visit();
         let s = bridge_get(true);

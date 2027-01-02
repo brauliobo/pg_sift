@@ -17,7 +17,7 @@ pub struct CF2bFlipSpan {
     pub src: u64,
     pub len: u64,
 }
-pub(crate) unsafe fn populate_reader(
+pub(crate) fn populate_reader(
     reader: &mut CScopeChunkReader,
     buf: &[u8],
     nspans: u32,
@@ -75,7 +75,7 @@ pub(crate) unsafe fn populate_reader(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
+pub(crate) fn sift_rs_f2b_fast_flip_inplace_check(
     r: &CScopeChunkReader,
     sec_off: u64,
     sec_len: u64,

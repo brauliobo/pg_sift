@@ -18,7 +18,7 @@ pub(crate) fn journal_header(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
 ) -> Result<Option<ScopeDeltaJournalHeader>, SiftError> {
-    unsafe {
+    {
         let Some(len) = journal_len(part).filter(|&len| len >= SIFT_SCOPE_DJ_HDR_LEN as u64) else {
             return Ok(None);
         };
@@ -27,7 +27,7 @@ pub(crate) fn journal_header(
         Ok(ScopeDeltaJournalHeader::decode(&bytes, len).filter(|h| h.raw_len as usize <= MAX_ALLOC_SIZE))
     }
 }
-unsafe fn journal_payload<'a>(
+fn journal_payload<'a>(
     cx: McxtRef<'a>,
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
@@ -59,7 +59,7 @@ unsafe fn journal_payload<'a>(
         Ok((crc32c(&raw) == hdr.crc32c).then_some(raw))
     }
 }
-pub(crate) unsafe fn open_journal(
+pub(crate) fn open_journal(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     meta: &mut SiftScopeMetaC,
@@ -69,9 +69,9 @@ pub(crate) unsafe fn open_journal(
     let Some(raw) = (unsafe { journal_payload(McxtRef::from_raw(ptr::null_mut()), rel, part, &hdr)? }) else {
         return Ok(false);
     };
-    unsafe { attach_journal(rel, &hdr, raw, meta, flags) }
+    attach_journal(rel, &hdr, raw, meta, flags)
 }
-pub(crate) unsafe fn verify_journal(
+pub(crate) fn verify_journal(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
@@ -93,7 +93,7 @@ pub(crate) unsafe fn verify_journal(
         sift_f2b_hook_dj_verify_finish(rel, part.hdr().part_gen, &hdr, raw)
     }
 }
-pub(crate) unsafe fn write_journal(
+pub(crate) fn write_journal(
     storage: &crate::scope::store::types::CScopeStorageFull,
     ord: i32,
     old: &crate::cube::abi::SiftScopeMetaC,
@@ -103,7 +103,7 @@ pub(crate) unsafe fn write_journal(
     summary: Option<&mut sift_pg_base::abi::sift_types::CSiftPartDesc>,
     started: u64,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         if raw.is_empty() || raw.len() as u64 > SIFT_SCOPE_DJ_MAX_RAW_BYTES {
             return Ok(false);
         }

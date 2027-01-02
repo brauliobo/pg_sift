@@ -36,7 +36,7 @@ sift_pg_base::from_zeros!(CColVal);
 const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
 const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
 use crate::cube::api_io::{sift_scube_add_row, sift_scube_init};
-pub(crate) unsafe fn member_mask_probe_rust(
+pub(crate) fn member_mask_probe_rust(
     p_ptr: &CScopeParts,
     part: &mut sift_pg_col::host::types::CSiftPart,
     leaf: i32,
@@ -339,7 +339,7 @@ unsafe fn members_cubes_scan_inner(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2s_members_cubes(
+pub(crate) fn sift_f2s_members_cubes(
     p: &CScopeParts,
     members: &[i64],
     span: CSiftScopeSpan,

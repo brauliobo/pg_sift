@@ -34,11 +34,7 @@ pub struct CScopeBuildStatsIn {
     pub internal_rebuild_reason: *const c_char,
 }
 sift_pg_base::from_zeros!(CScopeBuildStatsIn);
-pub(crate) unsafe fn sift_rs_f2b_telemetry_note(
-    mode: Option<&str>,
-    built: bool,
-    l: &CScopeBuildStatsIn,
-) -> (i32, i32, i32) {
+pub(crate) fn sift_rs_f2b_telemetry_note(mode: Option<&str>, built: bool, l: &CScopeBuildStatsIn) -> (i32, i32, i32) {
     let mode_s = mode.unwrap_or("none");
     let snap = BuildStatsSnapshot {
         granules: l.granules,

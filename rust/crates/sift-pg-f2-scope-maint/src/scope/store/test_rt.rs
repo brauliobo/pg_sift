@@ -223,7 +223,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
         crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out));
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(sc: &ScopeHandle, out: &mut StringInfoDataC) {
+pub(crate) fn sift_rs_f2b_test_info_fmt(sc: &ScopeHandle, out: &mut StringInfoDataC) {
     let m = &sc.meta;
     let mut chunks_packed = 0u64;
     if !m.chunk_reader.is_null() {
@@ -493,7 +493,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
     }
 }
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
-pub(crate) unsafe fn sift_rs_f2b_test_v3_info(m_ptr: &SiftScopeMetaC, out_i64: &mut [i64], is_v3_out: &mut bool) {
+pub(crate) fn sift_rs_f2b_test_v3_info(m_ptr: &SiftScopeMetaC, out_i64: &mut [i64], is_v3_out: &mut bool) {
     let meta = &*m_ptr;
     let is_v3 = (meta.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
     if is_v3 && meta.hdr.nparts > 0 {
@@ -507,7 +507,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(m_ptr: &SiftScopeMetaC, out_i64: &
     }
     let mut part_local = 0u64;
     for k in 0..meta.hdr.nkeys {
-        if (unsafe { scope_root_at(m_ptr, k) }.flags & SIFT_L2_PART_LOCAL) != 0 {
+        if ({ scope_root_at(m_ptr, k) }.flags & SIFT_L2_PART_LOCAL) != 0 {
             part_local += 1;
         }
     }
@@ -526,7 +526,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(m_ptr: &SiftScopeMetaC, out_i64: &
         o[9] = meta.len as i64;
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
+pub(crate) fn sift_rs_f2b_test_meta_linear(
     cx: &sift_abi::HostMemCtx,
     snap: &sift_abi::HostSnap,
     nparts: i32,
@@ -536,11 +536,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
         *ok_out = crate::pg_result_val(None, || meta_linear(cx, snap, nparts.max(0) as usize));
     }
 }
-unsafe fn meta_linear(
-    cx: &sift_abi::HostMemCtx,
-    snap: &sift_abi::HostSnap,
-    n: usize,
-) -> Result<bool, sift_host::SiftError> {
+fn meta_linear(cx: &sift_abi::HostMemCtx, snap: &sift_abi::HostSnap, n: usize) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let _cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
         let chunk = super::common::host_palloc(size_of::<CScopeParts>(), true)?;

@@ -275,7 +275,7 @@ pub(crate) fn sift_pg_f24_ext_write_allowed() -> bool {
 pub(crate) fn sift_pg_w6b_opt_stream_v2_allowed() -> bool {
     unsafe { reads::sift_f2s_pg_f25_write_allowed() != 0 }
 }
-pub(crate) unsafe fn sift_pg_temp_file_limit() -> i32 {
+pub(crate) fn sift_pg_temp_file_limit() -> i32 {
     unsafe { crate::cube::abi::pg::temp_file_limit }
 }
 pub(crate) fn sift_pg_limit_or_refresh_members(val: u64) -> u64 {
@@ -371,7 +371,7 @@ pub(crate) unsafe fn sift_pg_w6b_mcxt_set_parent(cx: &sift_abi::HostMemCtx, pare
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_snap_unregister(snap: &sift_abi::HostSnap) {
+pub(crate) fn sift_pg_snap_unregister(snap: &sift_abi::HostSnap) {
     unsafe {
         sift_pg_base::pg::externs::UnregisterSnapshot(snap.as_ptr());
     }
@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_pg_scope_spec_at(rel: &HostRel, ord: i32) -> *const CS
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(rel: &HostRel, slot_out: &mut i32, unit_out: &mut i64) -> bool {
+pub(crate) fn sift_pg_w5b_f2_rel_time_info(rel: &HostRel, slot_out: &mut i32, unit_out: &mut i64) -> bool {
     {
         let mut a_i0: i64 = 0;
         let mut a_i1: i64 = 0;

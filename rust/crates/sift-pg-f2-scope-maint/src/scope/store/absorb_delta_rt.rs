@@ -31,7 +31,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::col_delta::view::GranuleDeltas;
-pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
+pub(crate) fn sift_f2b_hook_absorbed_verify_run(
     index: &HostRel,
     base: &sift_abi::HostRel,
     m_ptr: &SiftScopeMetaC,
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
         *np = r.meas_null[m as usize].cast_mut();
     }
 }
-pub(crate) unsafe fn granule_counted(p_ptr: &CScopeParts, s: &CScopeSlot, changed: GranuleDeltas<'_>) -> bool {
+pub(crate) fn granule_counted(p_ptr: &CScopeParts, s: &CScopeSlot, changed: GranuleDeltas<'_>) -> bool {
     Phase::GranCounted.visit();
     let mut n = 0u32;
     let counted = unsafe {
@@ -162,7 +162,7 @@ fn is_plain_meas(sc: &CScopeCfgFull, excl: i32, leaf: i32) -> bool {
         &sc.dim_leaf[..usize::from(sc.shape.ndims)],
     )
 }
-unsafe fn counted_bloom(store: &sift_pg_table::types::CSiftF2Store, sc: &CScopeCfgFull, meta: &SiftScopeMetaC) -> u64 {
+fn counted_bloom(store: &sift_pg_table::types::CSiftF2Store, sc: &CScopeCfgFull, meta: &SiftScopeMetaC) -> u64 {
     let excl = if (meta.hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 {
         meta.hdr.reserved[1] as i32
     } else {
@@ -181,7 +181,7 @@ unsafe fn counted_bloom(store: &sift_pg_table::types::CSiftF2Store, sc: &CScopeC
     }
     bloom
 }
-pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
+pub(crate) fn sift_f2b_hook_absorb_deltas_run(
     p: &crate::scope::store::structs::CScopeParts,
     a_ptr: &mut SiftScopeAbsorbedC,
     horizon_u64: u64,
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
         res
     }
 }
-pub(crate) unsafe fn diff_deltas(
+pub(crate) fn diff_deltas(
     input: &crate::scope::store::refresh::main_rt::RefreshInput<'_>,
     sc: &CScopeCfgFull,
     old: &SiftScopeMetaC,
@@ -351,7 +351,7 @@ pub(crate) unsafe fn diff_deltas(
     }
 }
 pub(crate) use sift_pg_table::types::CSiftPlanSnapshot as PlanSnapAbsPrefix;
-pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
+pub(crate) fn sift_f2b_hook_plan_deltas_unread_run(
     base: &HostRel,
     index: &HostRel,
     meta_ptr: &crate::cube::abi::SiftScopeMetaC,
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     let mut store = ptr::null_mut();
     unsafe { sift_pg_f2_store_open(Some(base), &mut store) }?;
     let mut hz = 0u64;
-    unsafe { sift_pg_horizon_u64(Some(base), &mut hz) }?;
+    { sift_pg_horizon_u64(Some(base), &mut hz) }?;
     let mut cfg = CScopeCfgFull::default();
     unsafe { sift_pg_storage_cfg_build(&st, store, 0, (&raw mut cfg).cast()) }?;
     let bloom = unsafe { counted_bloom(&*store, &cfg, meta) };

@@ -135,7 +135,7 @@ impl<'a> Refresh<'a> {
     fn rebuild_steps(&self) -> u64 {
         let mr = self.input.mr;
         // SAFETY: the manifest holds `n` entries.
-        let entries = unsafe { mr.entries() };
+        let entries = { mr.entries() };
         let bytes: Vec<u64> = entries.iter().map(|part| part.total_bytes).collect();
         compute_rebuild_steps(&bytes, self.cap)
     }

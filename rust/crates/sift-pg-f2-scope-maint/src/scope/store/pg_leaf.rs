@@ -101,7 +101,7 @@ pub fn debug2_enabled() -> bool {
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::sift_pg_usage_snap as usage_snap;
 /* ---- Pure-Rust replacements for SiftScopeSection / SiftScopeWrite / CScopeChunkReader / SiftScopeSpill ---- */
-pub(crate) unsafe fn ctree_packed_read(
+pub(crate) fn ctree_packed_read(
     r: &mut CScopeChunkReader,
     off: u64,
     dst: &mut [u8],

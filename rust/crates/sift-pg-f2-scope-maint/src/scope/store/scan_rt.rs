@@ -26,7 +26,7 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 const SIFT_SOURCE_CURSOR_BYTES: usize = 2824;
 /* ---- 2. Build-scan cursor hooks (replaces f2_scope_pg_storage.c part 1) ---- */
 use crate::f2::scope::store::absorb_rt::part_at_wm as part_at_watermark;
-unsafe fn input_add(
+fn input_add(
     scan: &CScopeCursor,
     out: &mut InputWriter<'_>,
     d: &CSiftPartDesc,
@@ -57,7 +57,7 @@ unsafe fn input_add(
     }
     out.put(d, part_id)
 }
-unsafe fn capture_entry(
+fn capture_entry(
     scan: &mut CScopeCursor,
     out: &mut InputWriter<'_>,
     entry: &CSiftPartitionEntry,
@@ -111,7 +111,7 @@ unsafe extern "C" fn capture_part_cb(
     }
 }
 impl CScopeCursor {
-    unsafe fn input_at(&mut self, i: u32) -> Result<CScopeInputPart, sift_host::SiftError> {
+    fn input_at(&mut self, i: u32) -> Result<CScopeInputPart, sift_host::SiftError> {
         Phase::InputAt.visit();
         unsafe { &*self.input }.part_at(i, &mut self.file, &mut self.next)
     }
@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_f2b_hook_snapshot_run(
     }
 }
 impl CScopeCursor {
-    pub(crate) unsafe fn capture(&mut self, mr: &CManifestRead, flags: u32) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn capture(&mut self, mr: &CManifestRead, flags: u32) -> Result<(), sift_host::SiftError> {
         unsafe {
             Phase::Capture.visit();
             let scan = self;
@@ -210,7 +210,7 @@ impl CScopeCursor {
             Ok(())
         }
     }
-    pub(crate) unsafe fn begin_pass(&mut self) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn begin_pass(&mut self) -> Result<(), sift_host::SiftError> {
         unsafe { self.close()? };
         self.opened = 0;
         self.windows = 0;
@@ -255,7 +255,7 @@ impl CScopeCursor {
             Ok(part)
         }
     }
-    pub(crate) unsafe fn find(&mut self, g: u32) -> Result<u32, sift_host::SiftError> {
+    pub(crate) fn find(&mut self, g: u32) -> Result<u32, sift_host::SiftError> {
         unsafe {
             let s = self;
             Phase::CursorFind.visit();
@@ -283,10 +283,10 @@ impl CScopeCursor {
     ) -> Result<(), sift_host::SiftError> {
         let scan = self;
         Phase::Scan.visit();
-        unsafe { scan.begin_pass() }?;
+        { scan.begin_pass() }?;
         let mut i = 0u32;
         if first != 0 {
-            i = unsafe { scan.find(first)? };
+            i = scan.find(first)?;
         }
         let mut sp = ptr::null_mut();
         unsafe {

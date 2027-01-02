@@ -162,7 +162,7 @@ impl ScopeHandle {
     /// Feeds the deleted rows of `key` to `sink`; false when they are too many.
     pub fn sink_gone(&self, key: i64, span: CSiftScopeSpan, sink: &mut CSiftF2sSink) -> Result<bool, SiftError> {
         // SAFETY: the parts are those of an open scope.
-        Ok(unsafe { sift_rs_f2b_gone_sink(self.parts(), key, span, sink) }? != SIFT_GONE_ABORT as i32)
+        Ok({ sift_rs_f2b_gone_sink(self.parts(), key, span, sink) }? != SIFT_GONE_ABORT as i32)
     }
     /// Reads the rows deleted in `span`; false when they are too many.
     pub fn prepare_gone(&self, span: CSiftScopeSpan) -> Result<bool, SiftError> {

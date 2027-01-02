@@ -18,7 +18,7 @@ pub(crate) struct ExtraDsets {
 }
 
 impl ExtraDsets {
-    pub(crate) unsafe fn collect_from(&mut self, cube: &SiftScopeCubeAccC) {
+    pub(crate) fn collect_from(&mut self, cube: &SiftScopeCubeAccC) {
         unsafe {
             let c = &*cube;
             let nd = usize::from(c.shape.ndsets).min(2);
@@ -36,7 +36,7 @@ impl ExtraDsets {
         }
     }
 
-    pub(crate) unsafe fn apply_to(
+    pub(crate) fn apply_to(
         &self,
         sc: &ScopeHandle,
         out_ptr: &mut SiftScopeCubeAccC,
@@ -58,7 +58,7 @@ impl ExtraDsets {
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
+pub(crate) fn sift_f2b_hook_delta_range_classify_edits(
     sc: &ScopeHandle,
     key: i64,
     found_root: bool,
@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
+pub(crate) fn sift_f2b_hook_delta_range_patch_edits(
     sc: &ScopeHandle,
     ed: &SiftScopeEditC,
     q_ptr: &CSiftScopeQueryNeeds,

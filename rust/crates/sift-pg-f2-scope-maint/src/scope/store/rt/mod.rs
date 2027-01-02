@@ -56,11 +56,11 @@ pub(crate) unsafe fn sift_pg_w5b_part_l0_head(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_meta_resolve_minor(rel: &HostRel) -> i32 {
+pub(crate) fn sift_pg_w6b_meta_resolve_minor(rel: &HostRel) -> i32 {
     i32::from(unsafe { sift_meta_resolve_minor(rel.as_ptr()) })
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_mem_init_maint(mem: &mut CMemTracker, name: &CStr, cx: &HostMemCtx) {
+pub(crate) fn sift_pg_w6b_mem_init_maint(mem: &mut CMemTracker, name: &CStr, cx: &HostMemCtx) {
     unsafe { sift_mem_init(core::ptr::from_mut(mem).cast(), name.as_ptr(), cx.as_ptr(), false, 2, 1, 1) };
 }
 #[inline]
@@ -116,7 +116,7 @@ pub(crate) fn sift_pg_w6b_clear_internal_rebuild_reason() {
     unsafe { clear_rebuild_reason() };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6a_note_full_build(kind: &CStr, rebuilt_parts: u64) {
+pub(crate) fn sift_pg_w6a_note_full_build(kind: &CStr, rebuilt_parts: u64) {
     unsafe { record_full_build(rebuilt_parts, kind.as_ptr()) };
 }
 #[inline]
@@ -126,15 +126,15 @@ pub(crate) unsafe fn spm_free(pm: *mut SiftScopePairMapC) {
     }
 }
 #[inline]
-pub(crate) unsafe fn scope_root_at(m: &SiftScopeMetaC, idx: u32) -> SiftScopeL2RootC {
+pub(crate) fn scope_root_at(m: &SiftScopeMetaC, idx: u32) -> SiftScopeL2RootC {
     unsafe { pg_global::result_out(SiftScopeL2RootC::default(), |out| root_at(m, idx).map(|root| *out = root)) }
 }
 #[inline]
-pub(crate) unsafe fn scope_part_at(m: &SiftScopeMetaC, idx: u32) -> SiftScopePartMapEntryC {
+pub(crate) fn scope_part_at(m: &SiftScopeMetaC, idx: u32) -> SiftScopePartMapEntryC {
     unsafe { pg_global::result_out(SiftScopePartMapEntryC::default(), |out| part_at(m, idx).map(|part| *out = part)) }
 }
 #[inline]
-pub(crate) unsafe fn scope_bytes_read(s: crate::cube::abi::Section<'_>, off: u64, dst: &mut [u8]) {
+pub(crate) fn scope_bytes_read(s: crate::cube::abi::Section<'_>, off: u64, dst: &mut [u8]) {
     unsafe { crate::pg_try_fn(core::ptr::null_mut(), || s.read_into(off, dst)) };
 }
 #[inline]
@@ -172,7 +172,7 @@ pub(crate) fn close_probe(pm: &SiftScopePairMapC) {
 }
 /* ---- Direct Rust wrappers replacing redundant C trampolines ---- */
 #[inline]
-pub(crate) unsafe fn sift_pg_w6a_derived_same_base(a: &SiftDerivedLinkHeader, b: &SiftDerivedLinkHeader) -> bool {
+pub(crate) fn sift_pg_w6a_derived_same_base(a: &SiftDerivedLinkHeader, b: &SiftDerivedLinkHeader) -> bool {
     unsafe {
         crate::f2::preagg::derived::demand::sift_derived_same_base(
             core::ptr::from_ref(a).cast(),
@@ -189,7 +189,7 @@ pub(crate) fn sift_pg_w6b_budget_maint_mem() -> u64 {
     sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 1) as u64
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_progress_build(rel: &HostRel, phase: &CStr) {
+pub(crate) fn sift_pg_w6b_progress_build(rel: &HostRel, phase: &CStr) {
     unsafe { sift_progress_build(rel.as_ptr(), rel.as_ptr(), phase.as_ptr()) };
 }
 pub(crate) use crate::f2::cube::abi::externs::refresh::sift_f2a_bld_progress_phase as sift_pg_w6b_progress_build_phase;
@@ -201,15 +201,15 @@ pub(crate) fn sift_pg_w6b_progress_unit() {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_mem_init_sub(mem: &mut CMemTracker, name: &CStr, cx: &HostMemCtx, budget: u64) {
+pub(crate) fn sift_pg_w6b_mem_init_sub(mem: &mut CMemTracker, name: &CStr, cx: &HostMemCtx, budget: u64) {
     unsafe { sift_mem_init_sub(mem, name.as_ptr(), cx.as_ptr(), false, budget as usize) };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_mem_end(mem: &mut CMemTracker) {
+pub(crate) fn sift_pg_w6b_mem_end(mem: &mut CMemTracker) {
     unsafe { sift_mem_end(mem) };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_mem_used(mem: &mut CMemTracker) -> usize {
+pub(crate) fn sift_pg_w6b_mem_used(mem: &mut CMemTracker) -> usize {
     unsafe { sift_mem_used(mem) }
 }
 #[inline]
@@ -226,12 +226,14 @@ pub(crate) use crate::host::{
 };
 pub(crate) use crate::scope::store::pg_leaf::sift_pg_manifest_new_gen as sift_pg_w6b_manifest_new_gen;
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_si_init_w6b(d: &mut StringInfoDataC) {
+pub(crate) fn sift_pg_w6b_si_init_w6b(d: &mut StringInfoDataC) {
     unsafe { pg_global::result(|| sift_pg_stringinfo_init(core::ptr::from_mut(d).cast())) };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5b_unregister_snapshot(snap: &sift_abi::HostSnap) {
-    unsafe { sift_pg_snap_unregister(snap) };
+pub(crate) fn sift_pg_w5b_unregister_snapshot(snap: &sift_abi::HostSnap) {
+    {
+        sift_pg_snap_unregister(snap)
+    };
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_mem_pool_cap(budget: u64, div: i32) -> usize {

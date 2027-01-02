@@ -25,7 +25,7 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 use sift_pg_base::pg::guard;
 /* ---- 3. Storage / commit / readiness hooks (replaces f2_scope_pg_storage.c part 2) ---- */
-pub(crate) unsafe fn storage_ref(
+pub(crate) fn storage_ref(
     st: &CSiftScopeStorage,
     base: Option<&crate::shared::CPlanSnapshot>,
     ord: i32,
@@ -42,7 +42,7 @@ pub(crate) unsafe fn storage_ref(
     unsafe { Ok(sift_f2_scope_ref(p.as_ref(), ord)) }
 }
 
-pub unsafe fn write_sections(
+pub fn write_sections(
     rel: &HostRel,
     ord: i32,
     sections: &[CSecInput],
@@ -73,7 +73,7 @@ pub unsafe fn write_sections(
     }
 }
 pub(crate) use crate::scope::store::types::sift_pg_manifest_read_scopes as sift_f2b_hook_read_manifest_scopes;
-unsafe fn refs_extents(
+fn refs_extents(
     rel: &HostRel,
     refs: &[CSiftManifestScopeRef],
     keep: Option<&[CSiftManifestScopeRef]>,
@@ -92,7 +92,7 @@ unsafe fn refs_extents(
     }
 }
 unsafe fn release_made_inner(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         let made = refs_extents(rel, refs, None)?;
         for r in refs.iter_mut() {
             r.flags = 0;
@@ -121,7 +121,7 @@ fn to_ref_ids(refs: &[CSiftManifestScopeRef]) -> Vec<F2bScopeRefIdC> {
         })
         .collect()
 }
-pub(crate) unsafe fn commit_scopes(
+pub(crate) fn commit_scopes(
     rel: &HostRel,
     refs: &mut [CSiftManifestScopeRef],
     committed: Option<&mut bool>,
@@ -150,7 +150,7 @@ pub(crate) unsafe fn commit_scopes(
         Ok(!release.is_empty())
     }
 }
-pub(crate) unsafe fn commit_scopes_cas(
+pub(crate) fn commit_scopes_cas(
     rel: &HostRel,
     refs: &mut [CSiftManifestScopeRef],
     expect: &[CSiftManifestScopeRef],
@@ -174,7 +174,7 @@ pub(crate) unsafe fn commit_scopes_cas(
         Ok(applied)
     }
 }
-unsafe fn commit_scopes_cas_inner(
+fn commit_scopes_cas_inner(
     rel: &HostRel,
     refs: &mut [CSiftManifestScopeRef],
     expect: &[CSiftManifestScopeRef],

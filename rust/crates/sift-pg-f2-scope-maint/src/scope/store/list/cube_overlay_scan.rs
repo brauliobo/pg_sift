@@ -27,7 +27,7 @@ pub(super) unsafe fn mark_leaf(
     leaf: i32,
     want: &mut [bool],
 ) -> Result<i32, sift_host::SiftError> {
-    let phys = unsafe { s.column(p_ptr, leaf)? }.physical;
+    let phys = { s.column(p_ptr, leaf)? }.physical;
     if phys >= 0 && (phys as usize) < want.len() {
         want[phys as usize] = true;
     }

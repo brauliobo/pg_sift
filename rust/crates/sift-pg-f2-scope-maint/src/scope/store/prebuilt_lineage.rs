@@ -101,7 +101,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_stats_get(reset: bool, out: *mut i64)
 }
 pub(crate) use super::prebuilt_refresh::sift_f2b_hook_prebuildable_run as sift_rs_f2b_prebuildable;
 /* ---- 2. lineage.c ---- */
-pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
+pub(crate) fn sift_rs_f2b_lineage_fold_add(
     buf: Option<&mut CSiftLineageFoldBuf>,
     old_gen: u64,
     tid: u64,
@@ -274,6 +274,6 @@ pub(crate) use crate::scope::store::lineage::rt::{
     sift_f2b_hook_foreach_summary_run as sift_rs_f2b_foreach_summary,
     sift_f2b_hook_scope_dependents_run as sift_rs_f2b_scope_dependents,
 };
-pub(crate) unsafe fn sift_rs_f2b_lineage_prune(rel: &HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2b_hook_lineage_prune_run(rel) }
+pub(crate) fn sift_rs_f2b_lineage_prune(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+    sift_f2b_hook_lineage_prune_run(rel)
 }

@@ -102,7 +102,7 @@ pub(crate) fn sift_rs_f2b_mm_rank_finalize(
     *out_n = entries.len() as u16;
     *out_built_n = built_n;
 }
-pub(crate) unsafe fn sift_rs_f2b_mm_raw_add_granule(
+pub(crate) fn sift_rs_f2b_mm_raw_add_granule(
     keys: &mut [[u8; SIFT_SCOPE_MAP_KEY_BYTES]],
     lens: &mut [u32],
     cnts: &mut [u64],
@@ -170,7 +170,7 @@ pub(crate) fn sift_rs_f2b_handoff_remap_l0_slices(entries: &mut [u8], remap: &[u
     let (ent_sl, rm_sl) = (entries, remap);
     handoff_remap_l0_slices_bytes(ent_sl, rm_sl);
 }
-pub(crate) unsafe fn select_dimensions(
+pub(crate) fn select_dimensions(
     cols: &[DimColMetaFfi],
     p1_sl: &[CSiftP1ScopeCol],
     nn_sl: &[u64],

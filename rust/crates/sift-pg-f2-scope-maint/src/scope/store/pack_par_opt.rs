@@ -208,7 +208,7 @@ pub(crate) unsafe fn copy_old_sub(
     copy.resize(copy.len().max(clen as usize), 0);
     let copy = &mut copy[..clen as usize];
     let off = old_blob_off + old_ent.blob_off;
-    unsafe { super::pg_leaf::ctree_packed_read(old_ctree, off, copy) }?;
+    { super::pg_leaf::ctree_packed_read(old_ctree, off, copy) }?;
     out.append(copy)?;
     ent.comp_len = old_ent.comp_len;
     Ok(true)

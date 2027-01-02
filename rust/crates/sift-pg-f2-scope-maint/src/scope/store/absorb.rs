@@ -28,16 +28,16 @@ pub(crate) fn sift_f2s_absorbs(smeta_flags: u32) -> bool {
 }
 pub(crate) use super::absorb_rt::sift_f2b_hook_absorb_run as sift_rs_f2b_absorb;
 pub(crate) use super::absorb_rt::sift_f2b_hook_moved_run as sift_rs_f2b_moved;
-pub(crate) unsafe fn sift_f2s_view_counts_cells(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot) -> bool {
-    unsafe { sift_f2b_hook_view_counts_cells(p, s) }
+pub(crate) fn sift_f2s_view_counts_cells(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot) -> bool {
+    sift_f2b_hook_view_counts_cells(p, s)
 }
-pub(crate) unsafe fn sift_f2s_without_absorbed(
+pub(crate) fn sift_f2s_without_absorbed(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,
     rows: &mut [u16],
 ) -> u32 {
-    unsafe {
+    {
         super::Phase::WithoutAbsorbed.visit();
         let mut w = 0;
         let mut a_rest = absorbed_rows(p, s, g);
@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_f2s_without_absorbed(
 fn has_u16(rows: &[u16], target: u32) -> bool {
     u16::try_from(target).is_ok_and(|row| rows.binary_search(&row).is_ok())
 }
-pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
+pub(crate) fn sift_rs_f2b_exclude_absorbed(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,
@@ -92,16 +92,12 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2s_absorbed_count(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: &CScopeSlot,
-    g: u32,
-) -> u32 {
-    unsafe { absorbed_rows(p, s, g).len() as u32 }
+pub(crate) fn sift_f2s_absorbed_count(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, g: u32) -> u32 {
+    absorbed_rows(p, s, g).len() as u32
 }
 pub(crate) use super::absorb_delta_rt::sift_f2b_hook_absorbed_verify_run as sift_rs_f2b_absorbed_verify;
 /* ---- 2. absorb_delta.c ---- */
-pub(crate) unsafe fn sift_f2s_patch_counted(
+pub(crate) fn sift_f2s_patch_counted(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,

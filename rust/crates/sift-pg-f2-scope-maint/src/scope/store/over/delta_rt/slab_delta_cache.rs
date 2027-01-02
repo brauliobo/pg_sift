@@ -31,7 +31,7 @@ use sift_pg_base::guard::opt_slice;
 
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashSet;
-pub(crate) unsafe fn cached_slab_cells(
+pub(crate) fn cached_slab_cells(
     p: &CScopeParts,
     slab: usize,
     mut batch: crate::scope::store::map_cells::CellBatch<'_>,
@@ -67,7 +67,7 @@ pub(crate) unsafe fn cached_slab_cells(
         Ok(())
     }
 }
-pub(crate) unsafe fn fold_dv_entry(
+pub(crate) fn fold_dv_entry(
     p: &CScopeParts,
     e_ptr: &CScopeDvDeltaEntry,
     scope_key: i64,
@@ -99,14 +99,14 @@ pub(crate) unsafe fn fold_dv_entry(
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_dv_delta_sink(
+pub(crate) fn sift_f2s_dv_delta_sink(
     p_ptr: &CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,
     k: &mut crate::scope::store::over::core::CSiftF2sSink,
 ) -> bool {
     let p = p_ptr;
-    if p.need_summary_excl || !unsafe { sift_f2s_snap_cacheable(p_ptr) } {
+    if p.need_summary_excl || !{ sift_f2s_snap_cacheable(p_ptr) } {
         return false;
     }
     let sc = p.cfg();
@@ -267,7 +267,7 @@ fn mix_sig_u64(h: u64, v: u64) -> u64 {
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
 }
-pub(crate) unsafe fn ensure_live_sig(p: &CScopeParts) -> bool {
+pub(crate) fn ensure_live_sig(p: &CScopeParts) -> bool {
     unsafe {
         if !p.changed.is_empty() || p.need_summary_excl {
             note_bypass(if !p.changed.is_empty() { c"changed_pairs" } else { c"null_filter" });
@@ -369,7 +369,7 @@ pub(crate) unsafe fn ensure_live_sig(p: &CScopeParts) -> bool {
         })
     }
 }
-pub(crate) unsafe fn live_key(
+pub(crate) fn live_key(
     p_ptr: &CScopeParts,
     scope_key: i64,
     month: i32,
@@ -398,7 +398,7 @@ pub(crate) unsafe fn live_key(
         need: unsafe { *(&raw const p.need).cast() },
     }
 }
-pub(crate) unsafe fn sift_f2s_live_cube_lookup(
+pub(crate) fn sift_f2s_live_cube_lookup(
     p_ptr: &CScopeParts,
     scope_key: i64,
     month: i32,
@@ -423,7 +423,7 @@ pub(crate) unsafe fn sift_f2s_live_cube_lookup(
         true
     }
 }
-pub(crate) unsafe fn sift_f2s_live_cube_store(
+pub(crate) fn sift_f2s_live_cube_store(
     p_ptr: &CScopeParts,
     scope_key: i64,
     month: i32,

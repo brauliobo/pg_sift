@@ -69,7 +69,7 @@ pub(crate) struct CSiftF2ScopeLayout {
     pub pad1: u8,
     pub list_cubes: [CScopeLayoutListCube; 4],
 }
-pub(crate) unsafe fn ctree_verify_part(
+pub(crate) fn ctree_verify_part(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
@@ -123,7 +123,7 @@ pub(crate) unsafe fn ctree_verify_part(
         sift_rs_f2a_scope_meta_close(&mut m)
     }
 }
-pub(crate) unsafe fn syn_collect(
+pub(crate) fn syn_collect(
     index: Option<&HostRel>,
     ledger: Option<&SiftDerivedLedger>,
     raw: &mut CPlanSynopsisBuildRaw,
@@ -280,7 +280,7 @@ pub(crate) unsafe fn syn_collect(
         del_res
     }
 }
-pub(crate) unsafe fn syn_apply(
+pub(crate) fn syn_apply(
     page: &mut [u8; sift_f2_wire::page::BLCKSZ],
     syn: &CScopePlanSynopsis,
     syn_bytes: usize,

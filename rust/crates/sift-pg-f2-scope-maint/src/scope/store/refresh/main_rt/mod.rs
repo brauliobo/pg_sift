@@ -542,7 +542,7 @@ impl ScopeBuild<'_> {
             ));
         }
         with_refreshes(|r| r.full += 1);
-        unsafe {
+        {
             sift_pg_w6b_scope_note(c"full", false);
             sift_pg_w6a_note_full_build(c"full", mr.n.max(0) as u64);
         }

@@ -60,7 +60,7 @@ use crate::cube::abi::{SiftScopeAbsorbedC, SiftScopeMetaC};
 use crate::f2::cube::native_v3::{sift_rs_f2a_v3_part_dir_find_at, sift_v3_part_dir_crc};
 use crate::scope::store::Phase;
 use crate::scope::store::dims::lin_rt::sift_f2b_hook_lineage_map_holds;
-unsafe fn build_event_inputs(
+fn build_event_inputs(
     log: &CSiftLineageLog<'_>,
     absorbed: &SiftScopeAbsorbedC,
     read_bloom: u64,
@@ -155,7 +155,7 @@ impl V3HandoffHost for PgV3Host<'_, '_> {
         aff: &[V3AffPart],
         _runs: &[ScopeGenerationRunV3C],
     ) -> Result<Option<V3RemapFallback>, SiftError> {
-        let result = unsafe { plan_remap(self.old, self.diff, self.log, self.absorbed, aff, self.read_bloom)? };
+        let result = { plan_remap(self.old, self.diff, self.log, self.absorbed, aff, self.read_bloom)? };
         Ok(result.map(|(runs, changes)| {
             self.remap_out = Some(changes);
             runs
@@ -168,7 +168,7 @@ impl V3HandoffHost for PgV3Host<'_, '_> {
         unsafe { sift_v3_part_dir_crc(buf.as_ptr().cast(), buf.len() as u64) }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
+pub(crate) fn sift_rs_f2b_lineage_plan_v3_exec(
     old: &SiftScopeMetaC,
     root_v3: &CScopeRootV3,
     old_nparts: u32,
@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
+pub(crate) fn sift_rs_f2b_lineage_plan_map_exec(
     partmap: Section<'_>,
     part_owner: Section<'_>,
     old_nparts: u32,

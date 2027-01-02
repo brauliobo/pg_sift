@@ -54,7 +54,7 @@ pub(crate) const OVERLAY_DIRTY_TIME0: u32 = sift_pg_base::abi::consts_shared::SI
 pub(crate) const OVERLAY_DIRTY_TIME1: u32 = sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME1 as u32;
 use crate::scope::store::build_rt::sift_f2s_parts_rows;
 impl CScopeSlot {
-    unsafe fn tid_index<'a>(
+    fn tid_index<'a>(
         &'a self,
         p: &'a CScopeParts,
     ) -> Result<&'a [sift_abi::ffi::CSiftTidIndexEntry], sift_host::SiftError> {
@@ -96,7 +96,7 @@ pub(crate) unsafe fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_vo
     let p = p_ptr;
     let px_part = p_ptr.px_part;
     let px_built = p_ptr.px_built;
-    for (k, entry) in unsafe { p.mr.entries() }.iter().enumerate() {
+    for (k, entry) in { p.mr.entries() }.iter().enumerate() {
         if entry.part_id != s.part_id {
             continue;
         }
@@ -135,13 +135,7 @@ pub(crate) unsafe fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_vo
     s.px_lazy.set(false);
     s.px.get()
 }
-pub(crate) unsafe fn sift_f2s_unseen_rows(
-    p_ptr: &CScopeParts,
-    s: &CScopeSlot,
-    g: u32,
-    rows: &mut [u16],
-    n: u32,
-) -> u32 {
+pub(crate) fn sift_f2s_unseen_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, rows: &mut [u16], n: u32) -> u32 {
     if !s.unseen.get() {
         return n;
     }
@@ -262,7 +256,7 @@ pub(crate) unsafe fn sift_f2s_rowset_append(
         );
     }
 }
-pub(crate) unsafe fn sift_f2s_added_rows(
+pub(crate) fn sift_f2s_added_rows(
     a: &mut CScopeRowSet,
     p_ptr: &CScopeParts,
     rb: &CRowBuf,
@@ -414,7 +408,7 @@ pub(crate) unsafe fn sift_f2s_rowset_member_sink(
         }
     }
 }
-pub(crate) unsafe fn key_runs(p: &CScopeParts, a: &CScopeRowSet, key: i64) -> Result<Vec<u32>, sift_host::SiftError> {
+pub(crate) fn key_runs(p: &CScopeParts, a: &CScopeRowSet, key: i64) -> Result<Vec<u32>, sift_host::SiftError> {
     unsafe {
         let nkr = if a.nkeys > 0 && !a.key_off.is_null() { *a.key_off.add(a.nkeys as usize) } else { 0 };
         select_key_runs(
@@ -429,7 +423,7 @@ pub(crate) unsafe fn key_runs(p: &CScopeParts, a: &CScopeRowSet, key: i64) -> Re
         )
     }
 }
-pub(crate) unsafe fn sift_f2s_added_cube(
+pub(crate) fn sift_f2s_added_cube(
     p: &CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,
@@ -450,7 +444,7 @@ pub(crate) unsafe fn sift_f2s_added_cube(
 pub extern "C" fn sift_f2s_overlay_rows(object_rows: u64) -> u64 {
     sift_f2_scope_store::over_exec::overlay_row_cap(object_rows)
 }
-pub(crate) unsafe fn sift_f2s_overlay_cap(p: &CScopeParts) -> u64 {
+pub(crate) fn sift_f2s_overlay_cap(p: &CScopeParts) -> u64 {
     sift_f2s_overlay_rows(unsafe { sift_f2s_parts_rows(p) })
 }
 pub(crate) unsafe fn sift_f2s_prime_slots(
@@ -483,21 +477,20 @@ pub(crate) unsafe fn sift_f2s_prime_slots(
         }
     }
 }
-pub(crate) unsafe fn slot_paths_exact(p_ptr: &CScopeParts, s: &CScopeSlot) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn slot_paths_exact(p_ptr: &CScopeParts, s: &CScopeSlot) -> Result<bool, sift_host::SiftError> {
     let p = p_ptr;
     let sc = p.cfg();
     let list_meas = p_ptr.list_meas;
     if p.excl_leaf >= 0 && unsafe { sift_pg_store_is_table(p.store_ptr()) } {
-        let phys = unsafe { s.column(p, p.excl_leaf)? }.direct_leaf();
-        if !unsafe { s.leaf_exact(p_ptr, phys)? } {
+        let phys = { s.column(p, p.excl_leaf)? }.direct_leaf();
+        if !{ s.leaf_exact(p_ptr, phys)? } {
             return Ok(false);
         }
     }
     if p.map_meas.any() && !sc.map_meas.is_null() {
         let mm = unsafe { &*sc.map_meas };
         for j in 0..usize::from(mm.n).min(128) {
-            if p.map_meas.test(u32::from(mm.entry[j].slot))
-                && !unsafe { sift_rs_f2b_map_part_exact(p_ptr, s, &mm.entry[j]) }?
+            if p.map_meas.test(u32::from(mm.entry[j].slot)) && !{ sift_rs_f2b_map_part_exact(p_ptr, s, &mm.entry[j]) }?
             {
                 return Ok(false);
             }
@@ -506,7 +499,7 @@ pub(crate) unsafe fn slot_paths_exact(p_ptr: &CScopeParts, s: &CScopeSlot) -> Re
     if list_meas.any() && !unsafe { sift_f2s_list_part_exact(p_ptr, s, list_meas) } {
         return Ok(false);
     }
-    if p.need_complete_maps && !unsafe { sift_rs_f2b_maps_slot_complete(p, s) }? {
+    if p.need_complete_maps && !{ sift_rs_f2b_maps_slot_complete(p, s) }? {
         return Ok(false);
     }
     for j in 0..usize::from(sc.shape.nmeas).min(128) {

@@ -34,7 +34,7 @@ pub(crate) fn packed_read(r: &mut CScopeChunkReader, off: u64, dst: &mut [u8]) -
     if dst.is_empty() {
         return Ok(());
     }
-    unsafe { crate::scope::store::pg_leaf::ctree_packed_read(r, off, dst) }
+    crate::scope::store::pg_leaf::ctree_packed_read(r, off, dst)
 }
 pub(crate) fn cx_alloc(cx: &HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();

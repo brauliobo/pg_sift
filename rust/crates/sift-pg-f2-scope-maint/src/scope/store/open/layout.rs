@@ -371,7 +371,7 @@ impl LayoutReader<'_> {
         }
     }
     fn bind_maps(&mut self) {
-        unsafe {
+        {
             if sift_f2s_maps_possible(self.store, &self.cfg) {
                 sift_f2s_bind_maps(&mut self.cfg, self.store, &self.maps);
             }

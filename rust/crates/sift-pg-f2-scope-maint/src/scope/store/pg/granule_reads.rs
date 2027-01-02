@@ -246,7 +246,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w4_granule_tags(v: *const CGranuleView, phys: i32, tags: *mut u8) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_granule_tags(i64::from(phys), v.cast(), tags, err,) });
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_build_col_map(
+pub(crate) fn sift_pg_w5a_build_col_map(
     store: &sift_pg_table::types::CSiftF2Store,
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6a_dv_stream_len(
+pub(crate) fn sift_pg_w6a_dv_stream_len(
     rel: &HostRel,
     dv_blk: u32,
     len_out: &mut u32,

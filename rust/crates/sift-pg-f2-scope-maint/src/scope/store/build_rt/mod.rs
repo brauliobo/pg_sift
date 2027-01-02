@@ -69,7 +69,7 @@ pub(super) const CLUSTER_SAMPLE_GRANULES: u32 = 16;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
 #[inline]
 pub(crate) unsafe fn use_l1_meas_only(rel: &sift_abi::HostRel, shape: &SiftScopeShapeC) -> bool {
-    (unsafe { sift_pg_w6b_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1 as i32 })
+    ({ sift_pg_w6b_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1 as i32 })
         && (shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0)
 }
 #[inline]

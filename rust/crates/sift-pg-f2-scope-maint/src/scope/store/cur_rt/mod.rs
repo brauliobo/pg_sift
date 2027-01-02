@@ -63,7 +63,7 @@ pub(super) fn sift_pg_w5b_maint_mem_cap() -> u32 {
         as u32
 }
 #[inline]
-pub(super) unsafe fn sift_pg_w5b_scope_take(
+pub(super) fn sift_pg_w5b_scope_take(
     rel: &HostRel,
     ord: i32,
     snap: &sift_abi::HostSnap,
@@ -76,13 +76,7 @@ use super::pack_open::sift_f2_scope_ref as sift_pg_w4_scope_ref;
 use crate::f2::cube::api_io::sift_scope_dirty_fast;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 use sift_pg_plan_ensure_inputs as sift_pg_w5b_plan_ensure_inputs;
-pub(super) unsafe fn object_flagged(
-    rel: &HostRel,
-    ord: i32,
-    flag: u8,
-    m: &mut SiftScopeMetaC,
-    open_flags: u32,
-) -> bool {
+pub(super) fn object_flagged(rel: &HostRel, ord: i32, flag: u8, m: &mut SiftScopeMetaC, open_flags: u32) -> bool {
     let refs = unsafe {
         crate::pg_result_val(Some(rel), || crate::scope::store::types::sift_pg_manifest_read_scopes(rel, None))
     };
@@ -94,13 +88,13 @@ pub(super) unsafe fn object_flagged(
     }
     false
 }
-pub(crate) unsafe fn sift_f2s_object(rel: &HostRel, ord: i32, m: &mut SiftScopeMetaC, open_flags: u32) -> bool {
-    unsafe { object_flagged(rel, ord, SIFT_SCOPEREF_ACTIVE, m, open_flags) }
+pub(crate) fn sift_f2s_object(rel: &HostRel, ord: i32, m: &mut SiftScopeMetaC, open_flags: u32) -> bool {
+    object_flagged(rel, ord, SIFT_SCOPEREF_ACTIVE, m, open_flags)
 }
-pub(crate) unsafe fn sift_f2s_prebuilt(rel: &HostRel, ord: i32, m: &mut SiftScopeMetaC) -> bool {
-    unsafe { object_flagged(rel, ord, SIFT_SCOPEREF_PREBUILT, m, 0) }
+pub(crate) fn sift_f2s_prebuilt(rel: &HostRel, ord: i32, m: &mut SiftScopeMetaC) -> bool {
+    object_flagged(rel, ord, SIFT_SCOPEREF_PREBUILT, m, 0)
 }
-pub(super) unsafe fn parts_match(
+pub(super) fn parts_match(
     rel: &HostRel,
     plan: &CPlanSnapshot,
     m: &SiftScopeMetaC,
@@ -145,7 +139,7 @@ pub(super) unsafe fn parts_match(
         found == named
     }
 }
-pub(crate) unsafe fn sift_f2s_named_rows(rel: &HostRel, plan_ptr: &CPlanSnapshot, m: &SiftScopeMetaC) -> u64 {
+pub(crate) fn sift_f2s_named_rows(rel: &HostRel, plan_ptr: &CPlanSnapshot, m: &SiftScopeMetaC) -> u64 {
     unsafe {
         let plan = plan_ptr;
         let gm = crate::pg_result_val(Some(rel), || CGenMap::from_summary(m));
@@ -167,7 +161,7 @@ pub(crate) unsafe fn sift_f2s_named_rows(rel: &HostRel, plan_ptr: &CPlanSnapshot
 pub(super) fn cd_att_bit(att: i16) -> u64 {
     if att <= 0 { 0 } else { 1u64 << ((att as u32) & 63) }
 }
-pub(crate) unsafe fn sift_f2s_read_bloom(
+pub(crate) fn sift_f2s_read_bloom(
     rel: Option<&HostRel>,
     store_ptr: &CF2Store,
     sc_ptr: &CScopeCfgFull,
@@ -186,7 +180,7 @@ pub(crate) unsafe fn sift_f2s_read_bloom(
             l == sc.member_leaf
                 || l == sc.time_leaf
                 || kept(store, unsafe { sc.spec.as_ref() }, l)
-                || unsafe { sift_f2s_map_reads(store, sc, l) }
+                || { sift_f2s_map_reads(store, sc, l) }
                 || unsafe { sift_f2s_list_reads(store, sc, l) }
         } else {
             sift_f2s_reads_leaf(store_ptr, sc, layout, l)
@@ -197,7 +191,7 @@ pub(crate) unsafe fn sift_f2s_read_bloom(
     }
     bloom
 }
-pub(crate) unsafe fn sift_f2s_table_deltas_clear(rel: &HostRel, store: &CF2Store, cfg: &CScopeCfgFull) -> bool {
+pub(crate) fn sift_f2s_table_deltas_clear(rel: &HostRel, store: &CF2Store, cfg: &CScopeCfgFull) -> bool {
     unsafe {
         let bloom = sift_f2s_read_bloom(Some(rel), store, cfg, None);
         let mut clear = false;
@@ -205,7 +199,7 @@ pub(crate) unsafe fn sift_f2s_table_deltas_clear(rel: &HostRel, store: &CF2Store
         clear
     }
 }
-pub(crate) unsafe fn sift_f2s_cfg_deltas_clear(
+pub(crate) fn sift_f2s_cfg_deltas_clear(
     rel: Option<&HostRel>,
     store: &CF2Store,
     cfg: &CScopeCfgFull,
@@ -221,7 +215,7 @@ pub(crate) unsafe fn sift_f2s_cfg_deltas_clear(
         clear
     }
 }
-pub(crate) unsafe fn sift_f2s_deltas_clear(rel: &HostRel, store: &CF2Store, ord: i32, version: u64) -> bool {
+pub(crate) fn sift_f2s_deltas_clear(rel: &HostRel, store: &CF2Store, ord: i32, version: u64) -> bool {
     unsafe {
         let mut plan = ptr::null::<CPlanSnapshot>();
         crate::pg_result(rel.as_ptr(), || sift_pg_w4_plan_cache_get(Some(rel), &mut plan));
@@ -236,7 +230,7 @@ pub(crate) unsafe fn sift_f2s_deltas_clear(rel: &HostRel, store: &CF2Store, ord:
         sift_f2s_cfg_deltas_clear(Some(rel), store, &sc, layout, version)
     }
 }
-pub(crate) unsafe fn sift_f2s_route_deltas_clear(
+pub(crate) fn sift_f2s_route_deltas_clear(
     rel: &HostRel,
     store: &CF2Store,
     cfg: &CScopeCfgFull,
@@ -259,7 +253,7 @@ pub(crate) unsafe fn sift_f2s_route_deltas_clear(
         clear
     }
 }
-pub(crate) unsafe fn sift_f2s_delta_only(
+pub(crate) fn sift_f2s_delta_only(
     base: &HostRel,
     index: &HostRel,
     meta: Option<&SiftScopeMetaC>,
@@ -310,7 +304,7 @@ pub(crate) unsafe fn sift_f2s_delta_only(
     }
 }
 #[inline]
-pub(super) unsafe fn meta_part_gen(m: &SiftScopeMetaC) -> u64 {
+pub(super) fn meta_part_gen(m: &SiftScopeMetaC) -> u64 {
     unsafe {
         let reader = m.chunk_reader.cast::<CScopeChunkReader>();
         if reader.is_null() { 0 } else { (*(*reader).part).hdr().part_gen }
@@ -331,14 +325,12 @@ pub(crate) struct PairJournal<'a> {
 
 impl<'a> PairJournal<'a> {
     /// The open metadata and ordinal must belong to this relation for the entire read.
-    pub(crate) unsafe fn new(rel: &'a HostRel, ord: i32, meta: &'a SiftScopeMetaC, snap: &'a HostSnap) -> Self {
+    pub(crate) fn new(rel: &'a HostRel, ord: i32, meta: &'a SiftScopeMetaC, snap: &'a HostSnap) -> Self {
         Self { rel, ord, meta, snap }
     }
     fn stamps(&self) -> JournalStamps {
         let loc = self.rel.locator();
-        unsafe {
-            resolve_stamps(loc, meta_part_gen(self.meta), &self.meta.hdr.stamps[..journal_count(self.rel, self.ord)])
-        }
+        { resolve_stamps(loc, meta_part_gen(self.meta), &self.meta.hdr.stamps[..journal_count(self.rel, self.ord)]) }
     }
     fn changes(
         &self,
@@ -370,7 +362,7 @@ impl<'a> PairJournal<'a> {
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_all_pair_edits(p: &CScopeParts, ch: &mut SiftConnKeysC) -> bool {
+pub(crate) fn sift_f2s_all_pair_edits(p: &CScopeParts, ch: &mut SiftConnKeysC) -> bool {
     unsafe {
         let sc = p.cfg();
         let journal = PairJournal::new(p.owner(), sc.ord, &*p.meta, &*p.snap);
@@ -390,7 +382,7 @@ pub struct SiftF2sPairEditsArgs {
     pub out: *mut *mut i64,
     pub nout: *mut u32,
 }
-pub unsafe fn sift_f2s_pair_edits(
+pub fn sift_f2s_pair_edits(
     SiftF2sPairEditsArgs { rel, ord, m, snap, keys, nkeys, km, out, nout }: SiftF2sPairEditsArgs,
 ) -> bool {
     unsafe {

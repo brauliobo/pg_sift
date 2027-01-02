@@ -186,7 +186,7 @@ pub(crate) unsafe fn copy_reused_chunk(
         return Ok(start);
     }
     count_reused_payload(u64::from(old_len));
-    let mut read_packed = |off: u64, dst: &mut [u8]| unsafe { ctree_packed_read(old, off, dst) };
+    let mut read_packed = |off: u64, dst: &mut [u8]| ctree_packed_read(old, off, dst);
     let off = if align_page && old_len as usize <= SIFT_PAGE_PAYLOAD {
         let mut buf = vec![0u8; old_len as usize];
         read_packed(old_off, &mut buf)?;

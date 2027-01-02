@@ -74,13 +74,13 @@ pub struct CProbeEnv {
     pub is_serializable: bool,
 }
 #[inline]
-pub unsafe fn sift_cache_room(bytes: usize) -> Result<bool, SiftError> {
+pub fn sift_cache_room(bytes: usize) -> Result<bool, SiftError> {
     let mut ok = false;
     unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_room(bytes, &mut ok)) }?;
     Ok(ok)
 }
 #[inline]
-pub unsafe fn sift_cache_commit() -> Result<bool, SiftError> {
+pub fn sift_cache_commit() -> Result<bool, SiftError> {
     let mut ok = false;
     unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_commit(&mut ok)) }?;
     Ok(ok)
@@ -183,7 +183,7 @@ pub(crate) fn register_local_pool<P: LocalPool>(
     unsafe { crate::scope::store::pg::pg_try_copy(register) }
 }
 pub(crate) fn commit_or_drop_slot(on_reject: impl FnOnce()) -> Result<(), SiftError> {
-    if !unsafe { sift_cache_commit() }? {
+    if !{ sift_cache_commit() }? {
         on_reject();
     }
     Ok(())
@@ -210,7 +210,7 @@ fn memo_ensure_registered() -> Result<(), sift_host::SiftError> {
         Some(memo_invalidate_cb),
     )
 }
-pub(crate) unsafe fn tid_granules(
+pub(crate) fn tid_granules(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     mut tids: Vec<u64>,
@@ -310,7 +310,7 @@ pub(crate) unsafe fn tid_granules(
 
 sift_pg_base::from_zeros!(CGonePartsKey);
 
-unsafe fn store_memo(
+fn store_memo(
     locator: CRelFileLocator,
     part_gen: u64,
     had_pairs: &[MemoPair],

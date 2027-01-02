@@ -52,7 +52,7 @@ pub struct SiftF2sLineageAttachRunArgs {
     pub rel_ext: *mut *mut c_void,
     pub nrel: *mut i32,
 }
-pub unsafe fn sift_f2s_lineage_attach_run(
+pub fn sift_f2s_lineage_attach_run(
     SiftF2sLineageAttachRunArgs {
         rel,
         part_id,
@@ -131,6 +131,6 @@ pub unsafe fn sift_f2s_commit_lineage_cas(
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_lineage_prune(rel: &sift_abi::HostRel) {
+pub(crate) fn sift_f2s_lineage_prune(rel: &sift_abi::HostRel) {
     unsafe { crate::pg_result(rel.as_ptr(), || sift_rs_f2b_lineage_prune(rel)) };
 }

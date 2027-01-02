@@ -12,7 +12,7 @@ use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::refresh::rt::part_shape;
 use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_limit_exceeded_err};
 use core::ptr;
-unsafe fn attach_lazy(
+fn attach_lazy(
     p: &mut CScopeParts,
     old: &SiftScopeMetaC,
     mr: &CManifestRead,
@@ -34,7 +34,7 @@ unsafe fn attach_lazy(
         Ok(())
     }
 }
-pub(crate) unsafe fn refresh_parts<'a>(
+pub(crate) fn refresh_parts<'a>(
     input: &'a crate::scope::store::refresh::main_rt::RefreshInput<'_>,
     cfg: &CScopeCfgFull,
     pm: &mut SiftScopePairMapC,

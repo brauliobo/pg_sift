@@ -22,7 +22,7 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32};
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-pub(crate) unsafe fn sift_f2b_hook_mm_count(
+pub(crate) fn sift_f2b_hook_mm_count(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     mut sink: impl FnMut(&CSiftScopeMapMeasure, u64) -> Result<(), sift_host::SiftError>,
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
     }
     unsafe { sift_f2b_hook_mm_pick(sort, &*sc.store, c_ptr, ms_ptr) }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_want(
+pub(crate) fn sift_f2b_hook_mm_want(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     mm: CSiftMeasMask,
@@ -309,12 +309,12 @@ pub(crate) unsafe fn sift_f2b_hook_mm_want(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_part_exact(
+pub(crate) fn sift_f2b_hook_mm_part_exact(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     m_ptr: &CSiftScopeMapMeasure,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+    {
         let Some((pr, k, v)) = map_phys_of(p_ptr, s, m_ptr)? else {
             return Ok(false);
         };
@@ -390,7 +390,7 @@ impl MapKeys<'_> {
         }
     }
 }
-unsafe fn map_leaf_complete(
+fn map_leaf_complete(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     keys: &mut MapKeys<'_>,
@@ -432,7 +432,7 @@ unsafe fn map_leaf_complete(
         })
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_slot_complete(
+pub(crate) fn sift_f2b_hook_mm_slot_complete(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
 ) -> Result<bool, sift_host::SiftError> {
@@ -465,7 +465,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_slot_complete(
         Ok(ok)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_append(
+pub(crate) fn sift_f2b_hook_mm_append(
     p: &crate::scope::store::structs::CScopeParts,
     ms: &mut CScopeMapMeasures,
 ) -> Result<bool, sift_host::SiftError> {

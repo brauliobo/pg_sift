@@ -39,10 +39,10 @@ use sift_pg_base::pg::PgSlice;
 use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 /* ---- delta_journal pure-Rust hooks ---- */
-pub(crate) unsafe fn journal_len(part: &sift_pg_col::host::types::CSiftPart) -> Option<u64> {
+pub(crate) fn journal_len(part: &sift_pg_col::host::types::CSiftPart) -> Option<u64> {
     unsafe { sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).as_ref().map(|sec| sec.len) }
 }
-pub(crate) unsafe fn read_journal_bytes(
+pub(crate) fn read_journal_bytes(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     off: u64,
@@ -53,7 +53,7 @@ pub(crate) unsafe fn read_journal_bytes(
         sift_pg_part_read_sec_bytes(Some(rel), part, sec, off, dst.len() as u64, dst.as_mut_ptr())
     }
 }
-pub(crate) unsafe fn attach_journal(
+pub(crate) fn attach_journal(
     rel: &HostRel,
     hdr: &ScopeDeltaJournalHeader,
     raw: PgSlice<'_, u8>,
@@ -119,7 +119,7 @@ pub(crate) unsafe fn attach_journal(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
+pub(crate) fn sift_f2b_hook_dj_verify_finish(
     rel: &HostRel,
     pgen: u64,
     hdr: &ScopeDeltaJournalHeader,
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
         sift_pg_base::guard::call_host(|err| sift_rs_f2b_ctree_verify(rel.as_ptr(), base_part, err))
     }
 }
-pub(crate) unsafe fn journal_base(old: &SiftScopeMetaC) -> Option<(u64, u32, u64)> {
+pub(crate) fn journal_base(old: &SiftScopeMetaC) -> Option<(u64, u32, u64)> {
     unsafe {
         let ocr = old.chunk_reader.cast::<CScopeChunkReader>().as_ref()?;
         let part = ocr.part.as_ref()?;
@@ -156,7 +156,7 @@ pub(crate) unsafe fn journal_base(old: &SiftScopeMetaC) -> Option<(u64, u32, u64
         })
     }
 }
-pub(crate) unsafe fn commit_journal(
+pub(crate) fn commit_journal(
     storage: &CScopeStorageFull,
     ord: i32,
     buf: &[u8],
@@ -211,12 +211,12 @@ pub(crate) unsafe fn commit_journal(
     }
 }
 /* ---- unnamed / chunk_part / route_members / ocr pure-Rust hooks ---- */
-pub(crate) unsafe fn sift_f2b_hook_unnamed_invariant(count: i32) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2b_hook_unnamed_invariant(count: i32) -> Result<(), sift_host::SiftError> {
     let msg = format!("scope: summaries of {count} relations unnamed at once");
     let cmsg = CString::new(msg).unwrap_or_default();
     unsafe { sift_pg_invariant_fail(cmsg.as_ptr()) }
 }
-pub(crate) unsafe fn sift_f2b_hook_preserve_check(obj: Section<'_>, old: &CScopeChunkReader, hot: bool) -> bool {
+pub(crate) fn sift_f2b_hook_preserve_check(obj: Section<'_>, old: &CScopeChunkReader, hot: bool) -> bool {
     let cr = old;
     let start = if hot { cr.hot_start } else { cr.cold_start };
     if start.is_null() {
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_f2b_hook_preserve_check(obj: Section<'_>, old: &CScope
         .map(core::cell::UnsafeCell::get)
         .is_some_and(|pool| unsafe { (*pool).borrow_source } == core::ptr::from_ref(old).cast())
 }
-pub(crate) unsafe fn sift_f2b_hook_pck2_read_hdr(
+pub(crate) fn sift_f2b_hook_pck2_read_hdr(
     s: Section<'_>,
     h_out: &mut CSiftPairCkptV2Hdr,
     ok_out: &mut bool,
@@ -248,21 +248,21 @@ pub(crate) fn sift_f2b_hook_ocr_key_chunks(
     *max_hi_out = ocr.key_chunk_max_hi;
     *chunks_out = ocr.chunks;
 }
-pub(crate) unsafe fn open_active_ref_lazy(
+pub(crate) fn open_active_ref_lazy(
     index: &HostRel,
     header_blk: u32,
     meta_gen: u64,
     meta: &mut SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {
     let sref = CSiftManifestScopeRef { scope_ord: 0, flags: 1, pad: 0, header_blk, meta_gen };
-    unsafe { super::ctree_open_rt::open_summary_ref(index, &sref, meta, 1) }
+    super::ctree_open_rt::open_summary_ref(index, &sref, meta, 1)
 }
-pub(crate) unsafe fn open_desc_lazy(
+pub(crate) fn open_desc_lazy(
     index: &HostRel,
     header_blk: u32,
     meta_gen: u64,
 ) -> Result<SiftScopeMetaC, sift_host::SiftError> {
-    unsafe {
+    {
         let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
         open_active_ref_lazy(index, header_blk, meta_gen, &mut meta)?;
         Ok(meta)

@@ -50,7 +50,7 @@ pub(crate) fn max_fxid(a: u64, b: u64) -> u64 {
         a.max(b)
     }
 }
-pub(crate) unsafe fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
+pub(crate) fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
     unsafe {
         let sc = p.cfg();
         let why = if !sift_pg_w5a_snap_is_mvcc(p.snap) {
@@ -68,7 +68,7 @@ pub(crate) unsafe fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
         why.is_none()
     }
 }
-pub(crate) unsafe fn slot_dv_stamp(p_ptr: &CScopeParts, s: &CScopeSlot) -> CChainStamp {
+pub(crate) fn slot_dv_stamp(p_ptr: &CScopeParts, s: &CScopeSlot) -> CChainStamp {
     if !s.dv_stamp_read.get() {
         if s.d.dv_blk == INVALID_BLOCK_NUMBER {
             s.dv_stamp.set(CChainStamp::default());
@@ -88,7 +88,7 @@ pub(crate) unsafe fn slot_dv_stamp(p_ptr: &CScopeParts, s: &CScopeSlot) -> CChai
     }
     s.dv_stamp.get()
 }
-pub(crate) unsafe fn sift_f2s_added_part_cached(
+pub(crate) fn sift_f2s_added_part_cached(
     a_ptr: &mut CScopeRowSet,
     p: &CScopeParts,
     slot: i32,
@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
         true
     }
 }
-pub(crate) unsafe fn sift_f2s_cache_added_part(
+pub(crate) fn sift_f2s_cache_added_part(
     a: &CScopeRowSet,
     p: &CScopeParts,
     s: &CScopeSlot,
@@ -200,12 +200,7 @@ pub(crate) struct CSlabExact {
     _pad: u32,
     map: CSiftMeasMask,
 }
-pub(crate) unsafe fn slab_exact(
-    p_ptr: &CScopeParts,
-    rb_ptr: &CRowBuf,
-    want: CSlabExact,
-    span: &CSiftScopeSpan,
-) -> CSlabExact {
+pub(crate) fn slab_exact(p_ptr: &CScopeParts, rb_ptr: &CRowBuf, want: CSlabExact, span: &CSiftScopeSpan) -> CSlabExact {
     let p = p_ptr;
     let (sc, rb) = (p.cfg(), &*rb_ptr);
     let tl = sc.time_leaf;
@@ -238,7 +233,7 @@ pub(crate) unsafe fn slab_exact(
         }
     }
     x.dim = unsafe { sift_f2s_dims_slab_exact(p_ptr, rb_ptr, want.dim) };
-    let m1 = unsafe { sift_f2s_maps_slab_exact(p_ptr, rb_ptr, want.map, span) };
+    let m1 = { sift_f2s_maps_slab_exact(p_ptr, rb_ptr, want.map, span) };
     let m2 = unsafe { sift_f2s_lists_slab_exact(p_ptr, rb_ptr, want.map, span) };
     x.map = m1.and(m2);
     x
@@ -255,14 +250,14 @@ pub(crate) fn query_exact_need(p_ptr: &CScopeParts) -> CSlabExact {
     let list_meas = p_ptr.list_meas;
     CSlabExact { path: p.path_meas, dim: p.need.dim_mask, _pad: 0, map: p.map_meas.or(list_meas) }
 }
-pub(crate) unsafe fn sift_f2s_rows_exact(p: &CScopeParts, rb: &CRowBuf) -> bool {
-    unsafe {
+pub(crate) fn sift_f2s_rows_exact(p: &CScopeParts, rb: &CRowBuf) -> bool {
+    {
         let need = query_exact_need(p);
         slab_exact_covers(slab_exact(p, rb, need, &p.added_span), need)
             && (!(p.need_complete_maps) || { sift_f2s_maps_slab_complete(p, rb, &p.added_span) })
     }
 }
-pub(crate) unsafe fn sift_f2s_slab_meas_null(rb: &CRowBuf, leaf: i32, r: i32) -> u8 {
+pub(crate) fn sift_f2s_slab_meas_null(rb: &CRowBuf, leaf: i32, r: i32) -> u8 {
     unsafe {
         let (lu, ru) = (leaf as usize, r as usize);
         let has_tag = !rb.tag.is_null() && !(*rb.tag.add(lu)).is_null();

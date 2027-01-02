@@ -180,7 +180,7 @@ pub(super) fn checkpoint_diff(
         Ok(Some(out))
     }
 }
-pub(crate) unsafe fn checkpoint_pairs(
+pub(crate) fn checkpoint_pairs(
     owner: &sift_abi::HostRel,
     heap: &sift_abi::HostRel,
     store: Option<&sift_pg_table::types::CSiftF2Store>,
@@ -213,7 +213,7 @@ pub(crate) unsafe fn checkpoint_pairs(
         result
     }
 }
-unsafe fn reconcile(
+fn reconcile(
     d: &CCkptDiff,
     owner: &sift_abi::HostRel,
     cfg: &CScopeCfgFull,

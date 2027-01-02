@@ -55,7 +55,7 @@ pub(super) const COL_F2: sift_pg_col::host::f2::F2Host = sift_pg_col::host::f2::
                                          keys_out,
                                          kept_out,
                                          added_out,
-                                         n_out| unsafe {
+                                         n_out| {
         crate::f2::scope::store::sibling::sift_rs_f2b_journal_merge_two_path(
             crate::f2::scope::store::sibling::SiftRsF2bJournalMergeTwoPathArgs {
                 k0_keys,

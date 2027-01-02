@@ -316,7 +316,7 @@ pub(crate) fn pair_bytes(pm: &SiftScopePairMapC) -> usize {
     (pm.nkeys as usize) * 8 + (pm.nmembers as usize) * 8 + (pm.nmembers as usize + 1) * 8 + (pm.npairs as usize) * 4
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2b_hook_pair_fold_run(pm: &SiftScopePairMapC, begin: bool) {
+pub(crate) fn sift_f2b_hook_pair_fold_run(pm: &SiftScopePairMapC, begin: bool) {
     unsafe {
         let Some(probe) = crate::f2::cube::abi::probe_of(pm) else { return };
         let p = &mut *probe.arg.cast::<PPages>();

@@ -129,7 +129,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_index(
 }
 /* ---- 2. over_days.c ---- */
 impl CSiftF2sSink {
-    pub(crate) unsafe fn single(
+    pub(crate) fn single(
         out: &mut crate::cube::abi::SiftScopeCubeAccC,
         cfg: &crate::scope::store::cfg::structs::CScopeCfgFull,
     ) -> Result<Self, sift_host::SiftError> {
@@ -174,7 +174,7 @@ impl CSiftF2sSink {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_sink_add(
+pub(crate) fn sift_rs_f2b_sink_add(
     sink: &mut CSiftF2sSink,
     r: &SiftScopeRowsFullC,
     i: u32,
@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_rs_f2b_slot_pending(
         Ok(dst as *const CSiftPendDelIndex)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_px_may_hit(
+pub(crate) fn sift_rs_f2b_px_may_hit(
     p: &crate::scope::store::structs::CScopeParts,
     s: &crate::scope::store::structs::CScopeSlot,
     g: u32,

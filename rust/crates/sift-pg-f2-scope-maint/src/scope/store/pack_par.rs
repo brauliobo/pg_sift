@@ -208,7 +208,7 @@ pub(crate) unsafe fn reuse_unit(
     if copy.is_empty() || out.mark_reused(old_off, copy.len() as u64, SEC_SCOPE_COW_CHUNK)? {
         return Ok(());
     }
-    unsafe { super::pg_leaf::ctree_packed_read(old_ctree, old_off, copy) }?;
+    { super::pg_leaf::ctree_packed_read(old_ctree, old_off, copy) }?;
     append_unit(out, copy)
 }
 /// Where a packed stream starts and ends, and the index to write once the output is complete.

@@ -80,10 +80,7 @@ unsafe fn validate_compat(
         if ok { crate::f2::cube::route::sift_rs_f2a_scope_member_pairmap(old, then_out) } else { Ok(()) }
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
-    rel: &HostRel,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2b_hook_prebuildable_run(rel: &HostRel, ok_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut st_ptr = ptr::null_mut();
         super::absorb_rt::sift_pg_f2_store_open(Some(rel), &mut st_ptr)?;
@@ -216,7 +213,7 @@ unsafe fn fast_flip_inplace(
         Ok(true)
     }
 }
-unsafe fn fast_flip_write(
+fn fast_flip_write(
     rel: &HostRel,
     ord: i32,
     old: &SiftScopeMetaC,
@@ -360,7 +357,7 @@ unsafe fn fast_flip_write(
     }
 }
 impl super::build_rt::ScopeBuild<'_> {
-    pub(crate) unsafe fn validate(self) -> Result<CSiftManifestScopeRef, sift_host::SiftError> {
+    pub(crate) fn validate(self) -> Result<CSiftManifestScopeRef, sift_host::SiftError> {
         unsafe {
             let Self { heap, rel, store, base, mr, snap } = self;
             let mut cfg: CScopeCfgFull = ptr::read(base);

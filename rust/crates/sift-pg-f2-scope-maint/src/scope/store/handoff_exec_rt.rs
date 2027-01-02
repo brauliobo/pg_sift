@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_free(p: &mut CScopeHandoffPlan) {
         *p = FromZeros::new_zeroed();
     }
 }
-pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
+pub(crate) fn sift_f2s_lineage_plan_handoff(
     rel: &HostRel,
     old: &SiftScopeMetaC,
     diff: &CSiftF2PartDiff,
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
         Ok(ok)
     }
 }
-unsafe fn apply_meta(
+fn apply_meta(
     old: &SiftScopeMetaC,
     state: &mut CScopeHandoffPlan,
     out: &mut SiftScopeMetaC,
@@ -307,7 +307,7 @@ unsafe fn rewrite_handoff_section(
         Ok(sift_scpool_section(pool))
     }
 }
-pub(crate) unsafe fn sift_f2s_lineage_compose_handoff(
+pub(crate) fn sift_f2s_lineage_compose_handoff(
     rel: &HostRel,
     old: &SiftScopeMetaC,
     diff: &mut CSiftF2PartDiff,
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_f2s_lineage_compose_handoff(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_f2s_lineage_try_handoff(
+pub(crate) fn sift_f2s_lineage_try_handoff(
     storage: &CScopeStorageFull,
     rel: &HostRel,
     old: &SiftScopeMetaC,

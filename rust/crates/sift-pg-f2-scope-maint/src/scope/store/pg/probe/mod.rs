@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     unsafe { crate::host::sift_col_delta_chain_free(&raw mut chain) };
     overlaps
 }
-pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
+pub(crate) fn sift_pg_w5b_deltas_clear_ex(
     rel: Option<&HostRel>,
     version: u64,
     mut bloom: u64,

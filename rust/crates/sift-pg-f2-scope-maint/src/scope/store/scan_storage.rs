@@ -37,7 +37,7 @@ use sift_host::SiftError;
 /* ---- 1. build_scan.c ---- */
 pub(crate) use super::storage_rt::sift_f2b_hook_snapshot_run as sift_rs_f2b_snapshot;
 /* ---- 2. storage.c ---- */
-pub(crate) unsafe fn storage_open(
+pub(crate) fn storage_open(
     storage: &CSiftScopeStorage,
     ord: i32,
     meta: &mut crate::cube::abi::SiftScopeMetaC,
@@ -58,10 +58,7 @@ pub(crate) unsafe fn storage_open(
         Ok(true)
     }
 }
-pub(crate) unsafe fn expected_refs(
-    rel: &HostRel,
-    refs: &mut [CSiftManifestScopeRef],
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn expected_refs(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) -> Result<(), sift_host::SiftError> {
     let old = sift_f2b_hook_read_manifest_scopes(rel, None)?;
     for (ord, entry) in refs.iter_mut().enumerate() {
         *entry = CSiftManifestScopeRef { scope_ord: ord as u16, ..Default::default() };

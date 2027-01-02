@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
         st
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut CGonePartsKey) {
+pub(crate) fn sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut CGonePartsKey) {
     let p = p_ptr;
     let sc = p.cfg();
     unsafe {

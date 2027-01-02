@@ -10,14 +10,16 @@ sift_pg_base::pg_backend_local! {
     static STEP_NOTED_FULL_BUILD: Cell<bool> = const { Cell::new(false) };
 }
 #[inline]
-pub(super) unsafe fn note_scope_full_build(kind: &core::ffi::CStr, rebuilt_parts: u64, count_full: bool) {
+pub(super) fn note_scope_full_build(kind: &core::ffi::CStr, rebuilt_parts: u64, count_full: bool) {
     STEP_NOTED_FULL_BUILD.with(|f| f.set(true));
-    unsafe { sift_pg_w6a_note_full_build(kind, rebuilt_parts) };
+    {
+        sift_pg_w6a_note_full_build(kind, rebuilt_parts)
+    };
     if count_full {
         with_refreshes(|r| r.full += 1);
     }
 }
-pub(super) unsafe fn track_scope_record(
+pub(super) fn track_scope_record(
     index: &sift_abi::HostRel,
     build: &mut SiftDerivedBuild<'_>,
     rec: &mut SiftDerivedRecord,
@@ -31,7 +33,7 @@ pub(super) unsafe fn track_scope_record(
         }
     }
 }
-pub(super) unsafe fn link_covered_rows(
+pub(super) fn link_covered_rows(
     index: &sift_abi::HostRel,
     base: &sift_abi::HostRel,
     root: &SiftDerivedRecord,
@@ -344,7 +346,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         true
     }
 }
-unsafe fn append_and_link_record(
+fn append_and_link_record(
     index: &sift_abi::HostRel,
     base_rel: &sift_abi::HostRel,
     build: &mut SiftDerivedBuild<'_>,
@@ -356,7 +358,7 @@ unsafe fn append_and_link_record(
         link_covered_rows(index, base_rel, rec, build);
     }
 }
-unsafe fn superseded_blocks(
+fn superseded_blocks(
     index: &sift_abi::HostRel,
     old_root: &SiftPartDesc,
     new_root: &SiftPartDesc,

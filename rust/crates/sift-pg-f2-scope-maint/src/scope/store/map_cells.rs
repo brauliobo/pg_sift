@@ -51,7 +51,7 @@ pub(crate) use super::query_rt::sift_rs_f2b_map_part_code;
 use super::structs::{CScopeParts, CScopeSlot};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMcxtGuard;
-pub(super) unsafe fn sift_f2s_map_local_codes(
+pub(super) fn sift_f2s_map_local_codes(
     md: &CMapDispatch,
     gd: &CSiftGranuleDict,
     proj: &mut [MapProjection<'_>],
@@ -100,7 +100,7 @@ pub(crate) struct CellBatch<'a> {
     pub cells: &'a mut [CSiftF2ScopeCell],
     pub out: &'a HostMemCtx,
 }
-pub(crate) unsafe fn read_cells<K: Ord + Copy>(
+pub(crate) fn read_cells<K: Ord + Copy>(
     name: &core::ffi::CStr,
     rows: impl Iterator<Item = (K, u32)>,
     leaves: &[i32],
@@ -126,7 +126,7 @@ pub(crate) unsafe fn read_cells<K: Ord + Copy>(
     }
 }
 impl CellBatch<'_> {
-    pub(crate) unsafe fn granule(self, p: &CScopeParts, s: &CScopeSlot, g: u32) -> Result<(), SiftError> {
+    pub(crate) fn granule(self, p: &CScopeParts, s: &CScopeSlot, g: u32) -> Result<(), SiftError> {
         let Self { rows, leaves, cells, out } = self;
         unsafe {
             let part = s.open_part(p)?.as_ptr();
@@ -178,7 +178,7 @@ impl CellBatch<'_> {
         }
     }
 }
-pub unsafe fn sift_rs_f2b_scope_cells(
+pub fn sift_rs_f2b_scope_cells(
     sc: &ScopeHandle,
     rows: &[CSiftScopeNewest],
     leaves: &[i32],

@@ -74,7 +74,7 @@ pub(crate) fn changed_members(sc: &ScopeHandle, key: i64) -> &[i64] {
         sift_pg_base::guard::opt_slice(edits[i].members, edits[i].nmembers as usize)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
+pub(crate) fn sift_f2b_hook_delta_key_cube_unchanged(
     sc: &ScopeHandle,
     root: Option<&SiftScopeL2RootC>,
     key: i64,
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     *have = hv;
     Ok(())
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
+pub(crate) fn sift_f2b_hook_delta_key_cube_changed(
     sc: &ScopeHandle,
     root: Option<&SiftScopeL2RootC>,
     key: i64,
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
+pub(crate) fn sift_f2b_hook_delta_slice_cube(
     sc: &ScopeHandle,
     key: i64,
     q_ptr: &CSiftScopeQueryNeeds,
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
         sift_rs_f2a_scope_months_live(&sc.meta, &root, sc.entity(), ms, nm)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_range_meta_info(
+pub(crate) fn sift_f2b_hook_delta_range_meta_info(
     sc: &ScopeHandle,
     ue: &mut bool,
     tl: &mut i32,
@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_meta_info(
     *hex = m.excl.len() > 0;
     *ha = sc.has_added();
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
+pub(crate) fn sift_f2b_hook_delta_read_period_cube(
     sc: &ScopeHandle,
     kind: i32,
     rb: &SiftScopeL2RootC,
@@ -410,7 +410,7 @@ pub(crate) struct EmDayMemoKey {
     pub ue: bool,
     pub meas_mask: [u64; 2],
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_em_scope_key(
+pub(crate) fn sift_f2b_hook_delta_em_scope_key(
     sc: &ScopeHandle,
     d0: i32,
     d1: i32,
@@ -451,7 +451,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_em_scope_key(
         )
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_em_day_presence(
+pub(crate) fn sift_f2b_hook_delta_em_day_presence(
     sc: &ScopeHandle,
     eid: i64,
     d0: i32,

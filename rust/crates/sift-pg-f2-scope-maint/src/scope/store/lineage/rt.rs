@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_f2b_hook_fold_buf_grow(
         SiftStatus::Ok
     })
 }
-pub unsafe fn read_lineage(rel: &HostRel, log: &mut CSiftLineageLog<'_>) -> Result<bool, sift_host::SiftError> {
+pub fn read_lineage(rel: &HostRel, log: &mut CSiftLineageLog<'_>) -> Result<bool, sift_host::SiftError> {
     unsafe {
         *log = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut found = false;
@@ -218,13 +218,13 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_attach_run(
         attach_prepared_to_edit(pr.cast(), &mut *core::ptr::from_mut(ed).cast(), re, &mut *(nr))
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_lineage_abort_run(
+pub(crate) fn sift_f2b_hook_lineage_abort_run(
     rel: &HostRel,
     pr: &mut crate::scope::store::pg::lin::ScopeLineagePrepared,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_transform_abort(rel, core::ptr::from_mut(pr).cast()) }
 }
-pub(crate) unsafe fn lineage_has_folded(
+pub(crate) fn lineage_has_folded(
     rel: &HostRel,
     retired: &[u64],
     deltas_only: bool,
@@ -254,7 +254,7 @@ pub(crate) unsafe fn lineage_has_folded(
         Ok(found)
     }
 }
-pub(crate) unsafe fn lineage_retired_lossless(
+pub(crate) fn lineage_retired_lossless(
     rel: &HostRel,
     d: &CSiftF2PartDiff,
     pts: &crate::scope::store::structs::CScopeParts,
@@ -353,7 +353,7 @@ pub(crate) fn sift_f2b_hook_foreach_summary_run(
         Ok(ok)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_commit_lineage_cas_run(
+pub(crate) fn sift_f2b_hook_commit_lineage_cas_run(
     rel: &HostRel,
     nr: &mut CSiftManifestScopeRef,
     or: &CSiftManifestScopeRef,
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_f2b_hook_commit_lineage_cas_run(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2b_hook_lineage_prune_run(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         if sift_f2s_lineage_has_consumers(rel) {
             return Ok(());
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(rel: &HostRel) -> Result<()
         status
     }
 }
-unsafe fn lineage_prune_in_cx(
+fn lineage_prune_in_cx(
     rel: &HostRel,
     oref: &CSiftManifestScopeRef,
     locked: &mut bool,

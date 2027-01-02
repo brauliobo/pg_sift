@@ -75,7 +75,7 @@ unsafe fn maps_have_key(maps: &CScopeMapMeasures, val_leaf: u16, s: *const c_cha
     }
 }
 /* ---- 1. map_rows hooks ---- */
-pub(super) unsafe fn map_measures(config: &CScopeCfgFull) -> &[CSiftScopeMapMeasure] {
+pub(super) fn map_measures(config: &CScopeCfgFull) -> &[CSiftScopeMapMeasure] {
     unsafe {
         let Some(maps) = config.map_meas.as_ref() else {
             return &[];
@@ -91,7 +91,7 @@ pub(super) struct MapColumns {
     pub part_dict: bool,
 }
 
-pub(super) unsafe fn map_parent(p: &CScopeParts, m: &CSiftScopeMapMeasure) -> i32 {
+pub(super) fn map_parent(p: &CScopeParts, m: &CSiftScopeMapMeasure) -> i32 {
     unsafe {
         let store = p.f2_store();
         let schema = &*store.schema;
@@ -100,7 +100,7 @@ pub(super) unsafe fn map_parent(p: &CScopeParts, m: &CSiftScopeMapMeasure) -> i3
     }
 }
 
-pub(super) unsafe fn map_columns(
+pub(super) fn map_columns(
     p: &CScopeParts,
     slot: &CScopeSlot,
     measure: &CSiftScopeMapMeasure,
@@ -129,7 +129,7 @@ pub(super) struct MapGroup<'a> {
     pub keys: MapKeys<'a>,
 }
 
-pub(super) unsafe fn decode_map_group(
+pub(super) fn decode_map_group(
     view: &CGranuleView,
     parent: i32,
     key: i32,
@@ -165,7 +165,7 @@ pub(super) unsafe fn decode_map_group(
         Ok(Some(MapGroup { offsets, elements, keys }))
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_map_decode_val_col(
+pub(crate) fn sift_f2b_hook_map_decode_val_col(
     v: &CGranuleView,
     vc: i32,
     flt: bool,
@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_val_col(
     }
     Ok((values, nulls))
 }
-pub(crate) unsafe fn sift_f2b_hook_map_slab_check_exact(
+pub(crate) fn sift_f2b_hook_map_slab_check_exact(
     p: &CScopeParts,
     rb_ptr: &CRowBuf,
     m_ptr: &CSiftScopeMapMeasure,
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_check_exact(
         true
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_map_slab_check_complete(
+pub(crate) fn sift_f2b_hook_map_slab_check_complete(
     p: &CScopeParts,
     rb_ptr: &CRowBuf,
     span_ptr: &CSiftScopeSpan,
@@ -274,12 +274,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_check_complete(
         true
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
-    p: &CScopeParts,
-    rb_ptr: &CRowBuf,
-    row: i32,
-    m_slot: i32,
-) -> Option<i64> {
+pub(crate) fn sift_f2b_hook_map_slab_eval(p: &CScopeParts, rb_ptr: &CRowBuf, row: i32, m_slot: i32) -> Option<i64> {
     unsafe {
         let (st, sc, rb) = (p.f2_store(), p.cfg(), &*rb_ptr);
         let idx = (m_slot - base_measures_of(sc)) as usize;
@@ -318,7 +313,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
     }
 }
 /* ---- 3. ent_batch hooks ---- */
-pub(crate) unsafe fn sift_f2s_member_mask(
+pub(crate) fn sift_f2s_member_mask(
     p: &crate::scope::store::structs::CScopeParts,
     members: &[i64],
     granules: core::ops::Range<u32>,
@@ -341,7 +336,7 @@ pub(crate) unsafe fn sift_f2s_member_mask(
         rs
     }
 }
-unsafe fn route_want_slots(
+fn route_want_slots(
     p: &crate::scope::store::structs::CScopeParts,
     members: &[i64],
 ) -> Result<Option<Vec<bool>>, sift_host::SiftError> {
@@ -414,7 +409,7 @@ unsafe fn route_want_slots(
         Ok(Some(want))
     }
 }
-pub(crate) unsafe fn members_cubes_try_em_or_route(
+pub(crate) fn members_cubes_try_em_or_route(
     p: &crate::scope::store::structs::CScopeParts,
     mems: &[i64],
     span: CSiftScopeSpan,

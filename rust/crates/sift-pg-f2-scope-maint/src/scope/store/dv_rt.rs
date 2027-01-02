@@ -32,7 +32,7 @@ impl CScopeParts {
 }
 
 /* ---- DV entry / slot_dirty / gone orchestration ---- */
-pub(crate) unsafe fn sift_f2b_hook_dv_entry_rows(e_ptr: &CScopeDvDeltaEntry, out_ptr: &mut SiftScopeRowsFullC) {
+pub(crate) fn sift_f2b_hook_dv_entry_rows(e_ptr: &CScopeDvDeltaEntry, out_ptr: &mut SiftScopeRowsFullC) {
     unsafe {
         let e = &*e_ptr;
         let mut r = SiftScopeRowsFullC {
@@ -101,7 +101,7 @@ fn copy_dv_row(out: &mut CScopeDvDeltaEntry, rows: &SiftScopeRowsFullC, i: usize
         );
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
+pub(crate) fn sift_f2b_hook_dv_apply_granule(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
         Ok(())
     }
 }
-pub(crate) unsafe fn slot_dirty(
+pub(crate) fn slot_dirty(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
 ) -> Result<bool, sift_host::SiftError> {
@@ -187,7 +187,7 @@ pub(crate) fn gone_begin(p: &CScopeParts) -> Result<SiftScopeReadMaskC, sift_hos
         Ok(SiftScopeReadMaskC::default())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
+pub(crate) fn sift_f2b_hook_gone_slot_granules(
     p: &crate::scope::store::structs::CScopeParts,
     idx: i32,
     mask: &SiftScopeReadMaskC,
@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
         Ok(out)
     }
 }
-pub(crate) unsafe fn materialize_gone(
+pub(crate) fn materialize_gone(
     p: &CScopeParts,
     total: u32,
     grans: &[super::over::dv::GoneGran],
@@ -296,7 +296,7 @@ pub(crate) unsafe fn materialize_gone(
         Ok(())
     }
 }
-unsafe fn note_gone(p: &CScopeParts, ok: bool, ngran: u32) {
+fn note_gone(p: &CScopeParts, ok: bool, ngran: u32) {
     unsafe {
         if !ok {
             p.gone_many.set(true);
@@ -307,7 +307,7 @@ unsafe fn note_gone(p: &CScopeParts, ok: bool, ngran: u32) {
         p.gone_read.set(true);
     }
 }
-pub(crate) unsafe fn gone_months(
+pub(crate) fn gone_months(
     meta: &crate::cube::abi::SiftScopeMetaC,
     key: i64,
 ) -> Result<Option<Vec<SiftScopeMonthBucketC>>, sift_host::SiftError> {
@@ -322,7 +322,7 @@ pub(crate) unsafe fn gone_months(
         Ok(Some(buckets))
     }
 }
-pub(crate) unsafe fn gone_keys(p: &CScopeParts) -> Result<Option<std::borrow::Cow<'_, [i64]>>, sift_host::SiftError> {
+pub(crate) fn gone_keys(p: &CScopeParts) -> Result<Option<std::borrow::Cow<'_, [i64]>>, sift_host::SiftError> {
     if !p.keys.is_empty() {
         return Ok(Some(std::borrow::Cow::Borrowed(&p.keys)));
     }

@@ -77,7 +77,7 @@ impl core::ops::Deref for SummaryPart<'_> {
         }
     }
 }
-pub(crate) unsafe fn open_summary_part(
+pub(crate) fn open_summary_part(
     rel: &HostRel,
     part: SummaryPart<'_>,
     m: &mut SiftScopeMetaC,
@@ -101,7 +101,7 @@ pub(crate) unsafe fn open_summary_part(
         Ok(ok)
     }
 }
-pub(crate) unsafe fn open_part_then<T>(
+pub(crate) fn open_part_then<T>(
     rel: &HostRel,
     blk: u32,
     gen_id: u64,
@@ -110,7 +110,7 @@ pub(crate) unsafe fn open_part_then<T>(
     let mut part = unsafe { sift_pg_part_open(rel, blk, gen_id) }?;
     opener(SummaryPart::Opened(unsafe { part.as_mut() }))
 }
-pub(crate) unsafe fn open_summary_ref(
+pub(crate) fn open_summary_ref(
     rel: &HostRel,
     sref: &CSiftManifestScopeRef,
     m: &mut SiftScopeMetaC,
@@ -126,7 +126,7 @@ pub(crate) unsafe fn open_summary_ref(
         Ok(())
     }
 }
-pub(crate) unsafe fn open_tree(
+pub(crate) fn open_tree(
     rel: &HostRel,
     part: SummaryPart<'_>,
     m_ptr: &mut SiftScopeMetaC,

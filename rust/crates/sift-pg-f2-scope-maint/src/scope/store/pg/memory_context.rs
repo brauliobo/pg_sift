@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_set_read_page(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_manifest_new_gen(rel: *mut HostRel, count: u64, out: &mut u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_manifest_new_gen(rel.cast(), count, out, err) });
 }
-pub(crate) unsafe fn sift_pg_manifest_read_parts<'a>(
+pub(crate) fn sift_pg_manifest_read_parts<'a>(
     rel: Option<&HostRel>,
     entry: &'a CSiftPartitionEntry,
 ) -> Result<Option<sift_pg_base::pg::PgSlice<'a, CSiftPartDesc>>, sift_host::SiftError> {
@@ -302,7 +302,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_tail_write_preferred(rel: *mut HostRel, to: *const CSiftExtent, nto: i32, cb: unsafe extern "C" fn(*mut c_void), arg: *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_tail_write_preferred(i64::from(nto), rel.cast(), to.cast(), (cb as *const c_void).cast_mut(), arg, err,) });
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_horizon_u64(rel: Option<&HostRel>, hz_out: &mut u64) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_horizon_u64(rel: Option<&HostRel>, hz_out: &mut u64) -> Result<(), sift_host::SiftError> {
     {
         sift_pg_base::guard::call_host(|err| {
             let mut a_u1: u64 = 0;

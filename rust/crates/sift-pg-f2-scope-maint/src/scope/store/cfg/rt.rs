@@ -526,7 +526,7 @@ pub(crate) fn sift_f2b_hook_cfg_attrs_run(
                 } else {
                     unsafe { sift_f2s_dim_reads(st, c, l) }
                 }
-                || unsafe { sift_f2b_hook_mm_reads(st, c, l) }
+                || { sift_f2b_hook_mm_reads(st, c, l) }
                 || unsafe { sift_f2s_list_reads(st, c, l) };
             if !rd {
                 for m in 0..bm.max(0) as usize {

@@ -135,7 +135,7 @@ pub struct SiftRsF2bJournalMergeTwoPathArgs {
     pub added_out: *mut *mut bool,
     pub n_out: *mut u32,
 }
-pub unsafe fn sift_rs_f2b_journal_merge_two_path(
+pub fn sift_rs_f2b_journal_merge_two_path(
     SiftRsF2bJournalMergeTwoPathArgs {
         k0_keys,
         k0_kept,

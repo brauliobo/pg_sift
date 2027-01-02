@@ -102,7 +102,7 @@ pub fn key_cube(
     out: &mut SiftScopeCubeAccC,
     exact_out: &mut bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let root = crate::cube::object::sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)?.map(|(_, root)| root);
         let changed = changed_members(sc, key);
         let mut qq = *q;
@@ -129,7 +129,7 @@ pub(crate) fn slice_cube(
     {
         let mut __ho_val = false;
         let output = &mut __ho_val;
-        (unsafe { sift_f2b_hook_delta_slice_cube(sc, key, q, lo, hi, out, output) }).map(|()| __ho_val)
+        ({ sift_f2b_hook_delta_slice_cube(sc, key, q, lo, hi, out, output) }).map(|()| __ho_val)
     }
 }
 fn month_less_rest(

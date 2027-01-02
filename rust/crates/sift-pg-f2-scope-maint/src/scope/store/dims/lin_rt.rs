@@ -180,19 +180,19 @@ pub(crate) unsafe fn dims_hold(
         }
         let col = unsafe { &*cols.add(lf as usize) };
         let rs = match desc.kind {
-            SIFT_SDIM_INT => unsafe { sift_pg_dims_hold_leaf(p_ptr, lf, 0, &mut ok) },
+            SIFT_SDIM_INT => sift_pg_dims_hold_leaf(p_ptr, lf, 0, &mut ok),
             SIFT_SDIM_DICT => {
                 let kind = if col.path.is_null() || unsafe { *col.path == 0 } { 0 } else { 1 };
-                unsafe { sift_pg_dims_hold_leaf(p_ptr, lf, kind, &mut ok) }
+                sift_pg_dims_hold_leaf(p_ptr, lf, kind, &mut ok)
             }
-            SIFT_SDIM_KEY_EXISTS => unsafe { sift_pg_dims_hold_leaf(p_ptr, lf, 2, &mut ok) },
+            SIFT_SDIM_KEY_EXISTS => sift_pg_dims_hold_leaf(p_ptr, lf, 2, &mut ok),
             SIFT_SDIM_ARR_FLAGS => {
                 if col.parent < 0 {
                     ok = false;
                     Ok(())
                 } else {
-                    let s1 = unsafe { sift_pg_dims_hold_leaf(p_ptr, i32::from(col.parent), 1, &mut ok) };
-                    if s1.is_ok() && ok { unsafe { sift_pg_dims_hold_leaf(p_ptr, lf, 1, &mut ok) } } else { s1 }
+                    let s1 = { sift_pg_dims_hold_leaf(p_ptr, i32::from(col.parent), 1, &mut ok) };
+                    if s1.is_ok() && ok { sift_pg_dims_hold_leaf(p_ptr, lf, 1, &mut ok) } else { s1 }
                 }
             }
             _ => Ok(()),

@@ -40,7 +40,7 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 impl Opener<'_, '_> {
     /// Codes of the edited members, `None` past the edit limit.
-    unsafe fn translate(&mut self, all_stored: Option<&mut bool>) -> Result<Option<u32>, SiftError> {
+    fn translate(&mut self, all_stored: Option<&mut bool>) -> Result<Option<u32>, SiftError> {
         // SAFETY: the configuration is filled and the codes are allocated in `cx`.
         unsafe {
             let mut codes = crate::shared::SiftConnKeysC::default();
@@ -240,7 +240,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
     }
     fn pair_edits(&mut self) -> Result<Option<u32>, SiftError> {
         let sc = &mut *self.sc;
-        let journal = unsafe { PairJournal::new(self.read.summaries(), self.read.ord, &sc.meta, self.read.snap) };
+        let journal = { PairJournal::new(self.read.summaries(), self.read.ord, &sc.meta, self.read.snap) };
         let edits = unsafe { pg_try_copy(|| journal.edits(self.read.keys, self.read.key_map().as_mut()))? };
         (sc.changed, sc.nchanged) = edits.unwrap_or_default();
         Ok(edits.map(|(_, n)| n))
@@ -271,12 +271,12 @@ impl ScopeOpenHost for Opener<'_, '_> {
     fn translate_stored(&mut self) -> Result<Option<(u32, bool)>, SiftError> {
         let mut all_stored = false;
         // SAFETY: as for `translate`.
-        let n = unsafe { self.translate(Some(&mut all_stored)) }?;
+        let n = { self.translate(Some(&mut all_stored)) }?;
         Ok(n.map(|n| (n, all_stored)))
     }
     fn translate_transient(&mut self) -> Result<Option<u32>, SiftError> {
         // SAFETY: as for `translate`.
-        unsafe { self.translate(None) }
+        self.translate(None)
     }
     fn object_pairs(&mut self) -> Result<(), SiftError> {
         let parts = self.parts()?;
@@ -374,7 +374,7 @@ impl Opener<'_, '_> {
         }
         Ok(())
     }
-    unsafe fn fill_handle(&mut self) -> Result<(), SiftError> {
+    fn fill_handle(&mut self) -> Result<(), SiftError> {
         // SAFETY: the handle, `cfg`, the parts and the store schema are live.
         unsafe {
             let (sc, cfg) = (&mut *self.sc, &*self.cfg);

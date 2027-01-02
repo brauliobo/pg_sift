@@ -217,10 +217,14 @@ pub(crate) unsafe fn enable_meas_only(rel: &HostRel, fl: u32) -> Result<(), sift
         let nm = if mn >= SIFT_F2_FMT_2_4 { SIFT_F2_FMT_2_4 } else { SIFT_F2_FMT_2_3 };
         add |= SIFT_F23_PAIR_JOURNAL | if mn >= SIFT_F2_FMT_2_4 { SIFT_F24_SMP2 } else { 0 };
         if mn < nm || (unsafe { sift_pg_col_meta_compat_flags(rel.as_ptr()) } & add) != add {
-            unsafe { sift_pg_col_meta_upgrade_minor(rel, nm, add)? };
+            {
+                sift_pg_col_meta_upgrade_minor(rel, nm, add)?
+            };
         }
     } else if add != 0 && (unsafe { sift_pg_col_meta_compat_flags(rel.as_ptr()) } & add) != add {
-        unsafe { sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add)? };
+        {
+            sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add)?
+        };
     }
     Ok(())
 }

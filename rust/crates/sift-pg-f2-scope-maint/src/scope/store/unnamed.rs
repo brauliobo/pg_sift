@@ -61,7 +61,7 @@ pub(crate) fn mark_unpublished(rel: &HostRel) -> Result<(), sift_host::SiftError
     sift_pg_unnamed_xact_touch();
     let (loc, subid) = (rel.locator(), current_subxact());
     if let Err(count) = update_summaries(|state| state.written(loc, subid)) {
-        return unsafe { sift_f2b_hook_unnamed_invariant(count as i32) };
+        return sift_f2b_hook_unnamed_invariant(count as i32);
     }
     Ok(())
 }
@@ -198,7 +198,7 @@ fn emit_cache_structured(
     es.unsigned(c"Misses", c.miss)?;
     Ok(es.close_group(name, Some(name), true)?)
 }
-pub(crate) unsafe fn sift_rs_f2b_xs_explain(
+pub(crate) fn sift_rs_f2b_xs_explain(
     xs: &CSiftScopeExecStats,
     es: &sift_abi::PgExplainState,
 ) -> Result<(), sift_host::SiftError> {

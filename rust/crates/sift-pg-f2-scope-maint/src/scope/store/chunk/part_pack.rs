@@ -234,11 +234,15 @@ pub(crate) unsafe fn load_old_opt_ents(
         return Ok(Vec::new());
     };
     let mut word = [0; 4];
-    unsafe { ctree_packed_read(reader, off, &mut word)? };
+    {
+        ctree_packed_read(reader, off, &mut word)?
+    };
     if u32::from_le_bytes(word) != SIFT_SCOPE_OPT_VAR_BIT {
         return Ok(Vec::new());
     }
-    unsafe { ctree_packed_read(reader, off + len - 4, &mut word)? };
+    {
+        ctree_packed_read(reader, off + len - 4, &mut word)?
+    };
     let count = u32::from_le_bytes(word) as usize;
     let bytes = count * size_of::<CScopeOptSubEntry>();
     if count == 0 || bytes as u64 + 8 > len {

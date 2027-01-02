@@ -23,7 +23,7 @@ use super::pg::{sift_pg_f2_key_set_bounds, sift_pg_f2_rel_key_info};
 use super::query_rt::sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys;
 use crate::scope::store::delta::rt::{sift_f2b_hook_added_keyset_member_apply, sift_f2b_hook_added_keyset_member_pm};
 /* ---- 1. added_keys.c ---- */
-pub(crate) unsafe fn sift_rs_f2b_added_keyset(
+pub(crate) fn sift_rs_f2b_added_keyset(
     p: &crate::scope::store::structs::CScopeParts,
     mr: &super::types::CManifestRead,
     f: &[u64; 39],
@@ -172,7 +172,7 @@ pub fn added_keys(sc: &ScopeHandle) -> Vec<i64> {
     keys.dedup();
     keys
 }
-pub unsafe fn sift_rs_f2b_added_top_ring(
+pub fn sift_rs_f2b_added_top_ring(
     sc: &ScopeHandle,
     key: i64,
     ring: i32,
@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         Ok(Some(picked))
     }
 }
-pub unsafe fn sift_rs_f2b_added_cells(
+pub fn sift_rs_f2b_added_cells(
     sc: &ScopeHandle,
     rows: &[CSiftF2ScopeAdded],
     leaves: &[i32],

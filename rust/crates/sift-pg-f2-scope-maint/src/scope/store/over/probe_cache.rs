@@ -166,7 +166,7 @@ fn gone_slot_matches(c: &GoneCacheSlot, pk: &CGonePartsKey, exact_need: bool) ->
     let need_ok = if exact_need { gone_need_eq(&c.need, &pk.need) } else { gone_need_covers(&c.need, &pk.need) };
     need_ok && unsafe { sift_snap_vis_equal(&raw const c.vis, pk.snap) }
 }
-pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
+pub(crate) fn sift_rs_f2b_gone_cache_put(
     p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2s_gone_cache_has(
+pub(crate) fn sift_f2s_gone_cache_has(
     p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_f2s_gone_cache_has(
         })
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
+pub(crate) fn sift_rs_f2b_gone_cache_get(
     p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,

@@ -34,7 +34,7 @@ pub(super) const SCOPE_HOST: ScopeHost =
         sift_f2_scope_fuse_par_cleanup: crate::f2::scope::store::storage_api::sift_f2_scope_fuse_par_cleanup,
         sift_rs_f2b_ctree_verify: crate::f2::scope::store::chunk::planes_io::sift_rs_f2b_ctree_verify,
         sift_f2s_fresh_snapshot: crate::f2::scope::store::cur_rt::sift_f2s_fresh_snapshot,
-        sift_f2s_pair_edits: |rel, ord, m, snap, keys, nkeys, km, out, nout| unsafe {
+        sift_f2s_pair_edits: |rel, ord, m, snap, keys, nkeys, km, out, nout| {
             crate::f2::scope::store::cur_rt::sift_f2s_pair_edits(
                 crate::f2::scope::store::cur_rt::SiftF2sPairEditsArgs { rel, ord, m, snap, keys, nkeys, km, out, nout },
             )
@@ -61,7 +61,7 @@ pub(super) const SCOPE_HOST: ScopeHost =
                                       prep,
                                       edit,
                                       rel_ext,
-                                      nrel| unsafe {
+                                      nrel| {
             crate::f2::scope::store::lineage::api::sift_f2s_lineage_attach_run(
                 crate::f2::scope::store::lineage::api::SiftF2sLineageAttachRunArgs {
                     rel,
@@ -97,7 +97,7 @@ pub(super) const SCOPE_HOST: ScopeHost =
         sift_f2_scope_refresh_merged: crate::f2::scope::store::refresh::main_rt::sift_f2_scope_refresh_merged,
         sift_f2_scope_build_member_router_storage:
             crate::f2::scope::store::route_rt::sift_f2_scope_build_member_router_storage,
-        sift_f2_scope_build_router: |rel, ord, snap, keys, nkeys, km, span, mcxt| unsafe {
+        sift_f2_scope_build_router: |rel, ord, snap, keys, nkeys, km, span, mcxt| {
             crate::f2::scope::store::route_rt::sift_f2_scope_build_router(
                 crate::f2::scope::store::route_rt::SiftF2ScopeBuildRouterArgs {
                     rel,
@@ -111,7 +111,7 @@ pub(super) const SCOPE_HOST: ScopeHost =
                 },
             )
         },
-        sift_f2_scope_build_router_storage: |storage_ptr, ord, snap, keys, nkeys, km, span_ptr, mcxt| unsafe {
+        sift_f2_scope_build_router_storage: |storage_ptr, ord, snap, keys, nkeys, km, span_ptr, mcxt| {
             crate::f2::scope::store::route_rt::sift_f2_scope_build_router_storage(
                 crate::f2::scope::store::route_rt::SiftF2ScopeBuildRouterStorageArgs {
                     storage_ptr,
@@ -125,7 +125,7 @@ pub(super) const SCOPE_HOST: ScopeHost =
                 },
             )
         },
-        sift_f2_scope_probe_members: |storage_ptr, ord, snap, keys, nkeys, members, nmembers, keep| unsafe {
+        sift_f2_scope_probe_members: |storage_ptr, ord, snap, keys, nkeys, members, nmembers, keep| {
             crate::f2::scope::store::route_rt::sift_f2_scope_probe_members(
                 crate::f2::scope::store::route_rt::SiftF2ScopeProbeMembersArgs {
                     storage_ptr,

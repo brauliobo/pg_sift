@@ -217,7 +217,7 @@ impl<'r, 'cx> Opener<'r, 'cx> {
             Ok(Self { read, heap, store, cx, plan, sref, sc, cfg, p: None, edits: &[] })
         }
     }
-    unsafe fn run(&mut self) -> Result<Opened, SiftError> {
+    fn run(&mut self) -> Result<Opened, SiftError> {
         // SAFETY: `new` created `cx`.
         unsafe {
             let _cx = PgMcxtGuard::switch(self.cx.as_ptr());
@@ -230,7 +230,7 @@ impl<'r, 'cx> Opener<'r, 'cx> {
     fn parts(&mut self) -> Result<&mut CScopeParts, SiftError> {
         self.p.as_deref_mut().ok_or_else(unopened)
     }
-    unsafe fn abandon(self) -> Result<(), SiftError> {
+    fn abandon(self) -> Result<(), SiftError> {
         // SAFETY: `new` allocated the handle; nothing of `cx` is used afterwards.
         unsafe {
             self.sc.close_reader()?;

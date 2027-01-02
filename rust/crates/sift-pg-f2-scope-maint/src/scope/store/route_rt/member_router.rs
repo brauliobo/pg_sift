@@ -159,7 +159,7 @@ pub struct SiftF2ScopeBuildRouterStorageArgs {
     pub span_ptr: *const CSiftScopeSpan,
     pub mcxt: *mut sift_abi::HostMemCtx,
 }
-pub unsafe fn sift_f2_scope_build_router_storage(
+pub fn sift_f2_scope_build_router_storage(
     SiftF2ScopeBuildRouterStorageArgs {
         storage_ptr,
         ord,
@@ -262,7 +262,7 @@ pub struct SiftF2ScopeBuildRouterArgs {
     pub span: *const CSiftScopeSpan,
     pub mcxt: *mut sift_abi::HostMemCtx,
 }
-pub unsafe fn sift_f2_scope_build_router(
+pub fn sift_f2_scope_build_router(
     SiftF2ScopeBuildRouterArgs { rel, ord, snap, keys, nkeys, km, span, mcxt }: SiftF2ScopeBuildRouterArgs,
 ) -> *mut CScopeRouter {
     unsafe {
@@ -279,7 +279,7 @@ pub unsafe fn sift_f2_scope_build_router(
         })
     }
 }
-unsafe fn edited_owns(edits: Option<&SiftScopePairMapC>, mem: i64, keys: &[i64]) -> Result<bool, sift_host::SiftError> {
+fn edited_owns(edits: Option<&SiftScopePairMapC>, mem: i64, keys: &[i64]) -> Result<bool, sift_host::SiftError> {
     let edits = edits.ok_or_else(|| sift_host::SiftError::invariant("changed member without pair edits"))?;
     let mut it = SiftScopeOwnersC::default();
     unsafe {
@@ -307,7 +307,7 @@ pub struct SiftF2ScopeProbeMembersArgs {
     pub nmembers: u32,
     pub keep: *mut bool,
 }
-pub unsafe fn sift_f2_scope_probe_members(
+pub fn sift_f2_scope_probe_members(
     SiftF2ScopeProbeMembersArgs {
         storage_ptr,
         ord,

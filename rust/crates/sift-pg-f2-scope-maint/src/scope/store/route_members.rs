@@ -192,7 +192,7 @@ impl<'a> CheckpointCursor<'a> {
         let mut cur = Self { s, bidx: u64::MAX, ..Self::default() };
         if !s.is_empty() {
             let mut ok = false;
-            unsafe {
+            {
                 sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, &mut ok)?;
             }
             cur.valid = ok && cur.h.nblocks > 0;
@@ -396,14 +396,14 @@ pub(super) fn route_members_keys(
     }
     finish_route_members_keys(&mut keys_vec, &keyless_vec, &multi_offs, &multi_cnts, &multi_keys)
 }
-unsafe fn fetch_rmask_one(m: &crate::cube::abi::SiftScopeMetaC, key: i64) -> Result<SiftScopeReadMaskC, SiftError> {
+fn fetch_rmask_one(m: &crate::cube::abi::SiftScopeMetaC, key: i64) -> Result<SiftScopeReadMaskC, SiftError> {
     let mut mask = SiftScopeReadMaskC::default();
     unsafe {
         sift_rs_f2a_scope_rmask_members(m, &[key], None, &mut mask)?;
     }
     Ok(mask)
 }
-pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
+pub(crate) fn sift_rs_f2b_member_mask_multi(
     m: &crate::cube::abi::SiftScopeMetaC,
     keys: &[i64],
     multi: &CSiftScopeMultiKeyList,

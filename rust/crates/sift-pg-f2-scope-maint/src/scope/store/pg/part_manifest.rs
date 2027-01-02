@@ -74,7 +74,7 @@ pub(crate) unsafe fn sift_pg_part_read_sec_bytes(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_part_blocks(
+pub(crate) fn sift_pg_part_blocks(
     part: &sift_pg_col::host::types::CSiftPart,
 ) -> Result<Vec<CSiftExtent>, sift_host::SiftError> {
     let view = unsafe {
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_pg_col_meta_read_tail(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_col_meta_upgrade_minor(
+pub(crate) fn sift_pg_col_meta_upgrade_minor(
     rel: &HostRel,
     minor: u16,
     compat: u64,
@@ -129,7 +129,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5b_col_meta_manifest_ver(rel: *mut HostRel, ver_out: &mut u64) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *ver_out = crate::scope::store::pg::phase_stats::sift_pg_col_meta_manifest_version(rel) });
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6a_col_meta_ro_compat(index: &HostRel) -> Result<u32, sift_host::SiftError> {
+pub(crate) fn sift_pg_w6a_col_meta_ro_compat(index: &HostRel) -> Result<u32, sift_host::SiftError> {
     let mut flags = 0;
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
@@ -164,7 +164,7 @@ pub(crate) fn sift_pg_manifest_read_scopes(
         })
         .collect())
 }
-pub(crate) unsafe fn sift_pg_manifest_commit_scopes(
+pub(crate) fn sift_pg_manifest_commit_scopes(
     rel: &HostRel,
     updates: &mut [CSiftManifestScopeRef],
     expected: Option<&[CSiftManifestScopeRef]>,
@@ -237,15 +237,11 @@ pub(crate) unsafe fn sift_pg_fsm_alloc_below(
     Ok(sift_pg_f2_storage::manifest::fsm::rt::alloc_below(rel, want, cut, false, out)? as i32)
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_fsm_move_meta_below(
-    rel: &HostRel,
-    cut: u32,
-    nmeta: u32,
-) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn sift_pg_fsm_move_meta_below(rel: &HostRel, cut: u32, nmeta: u32) -> Result<bool, sift_host::SiftError> {
     sift_pg_f2_storage::manifest::fsm::rehome_coalesce::move_meta_below(unsafe { &*rel.as_ptr() }, cut, nmeta)
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_fsm_reclaim(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_w6b_fsm_reclaim(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     sift_pg_f2_storage::manifest::fsm::rt_release::reclaim_rel(unsafe { &*rel.as_ptr() }, false, false).map(|_| ())
 }
 #[inline]
@@ -293,7 +289,7 @@ pub(crate) unsafe fn sift_pg_derived_move_idle_tail<L>(
         )
     })
 }
-pub(crate) unsafe fn sift_pg_derived_tail_cut(
+pub(crate) fn sift_pg_derived_tail_cut(
     ix: &sift_abi::HostRel,
     hw: u32,
     cut_out: &mut u32,

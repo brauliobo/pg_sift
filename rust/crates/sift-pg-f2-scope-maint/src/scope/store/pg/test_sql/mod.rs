@@ -274,7 +274,7 @@ unsafe fn open_test_scope<'a>(rel: &HostRel, ord: i32) -> OpenScope<'a> {
         crate::pg_result_val(Some(rel), || read.open()).unwrap_or_else(|| err_no_summary(rel, ord))
     }
 }
-pub(crate) unsafe fn err_no_summary(rel: &HostRel, ord: i32) -> ! {
+pub(crate) fn err_no_summary(rel: &HostRel, ord: i32) -> ! {
     unsafe {
         let rname = sift_pg_base::guard::opt_cstr(sift_pg_rel_name(rel.as_ptr())).unwrap_or("?");
         let mut buf = [0u8; 256];

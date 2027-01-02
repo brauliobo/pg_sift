@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         res
     }
 }
-pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
+pub(crate) fn sift_pg_pck2_iter_diff_live(
     old: &SiftScopeMetaC,
     live: &SiftScopePairMapC,
     resumed: bool,

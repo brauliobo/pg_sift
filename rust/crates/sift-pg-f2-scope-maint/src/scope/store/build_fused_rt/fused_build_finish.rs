@@ -255,7 +255,7 @@ pub(super) fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> b
 }
 impl crate::scope::store::build_rt::ShapeSource for PartShapes<'_> {
     fn direct(&self, leaf: i32) -> bool {
-        unsafe { sift_f2s_leaf_direct(self.p, leaf) }
+        sift_f2s_leaf_direct(self.p, leaf)
     }
     fn shape(&self, leaf: i32) -> CScopeLeafShape {
         unsafe {

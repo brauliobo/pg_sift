@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
+pub(crate) fn sift_pg_w6a_bridge_rel_flags(
     rel: &HostRel,
     is_col_or_tbl_out: &mut bool,
     is_scoped_out: &mut bool,
@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents(
+pub(crate) fn sift_pg_w6a_bridge_part_extents(
     rel: &HostRel,
     part_id: u64,
     desc: &crate::shared::SiftPartDesc,

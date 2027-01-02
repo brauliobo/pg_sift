@@ -34,12 +34,8 @@ pub(crate) use sift_scope_pairs_multiset as sift_pg_pairs_multiset;
 pub(super) fn is_native_v3(m: &SiftScopeMetaC) -> bool {
     (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && m.part_dir.len() > 0
 }
-pub(super) unsafe fn v3_can_skip(
-    old: &SiftScopeMetaC,
-    mr: &CManifestRead,
-    ask: bool,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+pub(super) fn v3_can_skip(old: &SiftScopeMetaC, mr: &CManifestRead, ask: bool) -> Result<bool, sift_host::SiftError> {
+    {
         if !ask || !is_native_v3(old) || old.hdr.max_part_gen == 0 || old.root_v3.npartitions == 0 {
             return Ok(false);
         }
@@ -59,7 +55,7 @@ fn run_buffer(len: u32) -> Result<Vec<ScopeGenerationRunV3C>, SiftError> {
     runs.resize(len as usize, ScopeGenerationRunV3C::default());
     Ok(runs)
 }
-pub(super) unsafe fn v3_scan(
+pub(super) fn v3_scan(
     old: &SiftScopeMetaC,
     mr: &CManifestRead,
     allow_skip: bool,
@@ -105,7 +101,7 @@ pub(super) fn read_v3_run_at(
 ) -> Result<ScopeGenerationRunV3C, sift_host::SiftError> {
     m.part_dir.get().read_nth(runs_off, idx)
 }
-pub(crate) unsafe fn load_partition(
+pub(crate) fn load_partition(
     p: &crate::scope::store::structs::CScopeParts,
     gidx: u32,
 ) -> Result<(), sift_host::SiftError> {

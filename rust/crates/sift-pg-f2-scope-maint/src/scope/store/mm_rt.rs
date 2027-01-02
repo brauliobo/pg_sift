@@ -26,7 +26,7 @@ use sift_abi::col::{
 };
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::cube::core::{SiftScopeListMeasuresC, SiftScopeMapMeasuresC};
-pub(crate) unsafe fn phys_direct_triple(
+pub(crate) fn phys_direct_triple(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     a: i32,
@@ -35,11 +35,11 @@ pub(crate) unsafe fn phys_direct_triple(
 ) -> Result<(i32, i32, i32), sift_host::SiftError> {
     let (mut pa, mut pb, mut pc) = (-1i32, -1i32, -1i32);
     for (lf, dst) in [(a, &mut pa), (b, &mut pb), (c, &mut pc)] {
-        *dst = unsafe { s.column(p_ptr, lf)? }.direct_leaf();
+        *dst = { s.column(p_ptr, lf)? }.direct_leaf();
     }
     Ok((pa, pb, pc))
 }
-pub(crate) unsafe fn map_phys_of(
+pub(crate) fn map_phys_of(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     m: &CSiftScopeMapMeasure,
@@ -51,7 +51,7 @@ pub(crate) unsafe fn map_phys_of(
         Ok(if pr >= 0 && k >= 0 && v >= 0 { Some((pr, k, v)) } else { None })
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_key_leaf(st_ptr: &CF2Store, v: i32) -> i32 {
+pub(crate) fn sift_f2b_hook_mm_key_leaf(st_ptr: &CF2Store, v: i32) -> i32 {
     unsafe {
         let st = st_ptr;
         let cols = (*st.schema).cols;
@@ -76,26 +76,26 @@ pub(crate) unsafe fn sift_f2b_hook_mm_key_leaf(st_ptr: &CF2Store, v: i32) -> i32
         -1
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_possible(st_ptr: &CF2Store, c_ptr: &CScopeCfgFull) -> bool {
+pub(crate) fn sift_f2b_hook_mm_possible(st_ptr: &CF2Store, c_ptr: &CScopeCfgFull) -> bool {
     let (st, c) = (st_ptr, c_ptr);
     if st.spec.parent.is_null() || usize::from(c.shape.nmeas) == SIFT_SCOPE_MEAS_CAP {
         return false;
     }
     for v in 0..st.ncols {
-        if unsafe { sift_f2b_hook_mm_key_leaf(st, v) >= 0 && sift_f2b_hook_cfg_map_selected(st, c, v) } {
+        if sift_f2b_hook_mm_key_leaf(st, v) >= 0 && sift_f2b_hook_cfg_map_selected(st, c, v) {
             return true;
         }
     }
     false
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_reads(st_ptr: &CF2Store, c_ptr: &CScopeCfgFull, lf: i32) -> bool {
+pub(crate) fn sift_f2b_hook_mm_reads(st_ptr: &CF2Store, c_ptr: &CScopeCfgFull, lf: i32) -> bool {
     let (st, c) = (st_ptr, c_ptr);
     if st.spec.parent.is_null() || usize::from(c.shape.nmeas) == SIFT_SCOPE_MEAS_CAP {
         return false;
     }
     let cols = unsafe { (*st.schema).cols };
     for v in 0..st.ncols {
-        let k = unsafe { sift_f2b_hook_mm_key_leaf(st, v) };
+        let k = { sift_f2b_hook_mm_key_leaf(st, v) };
         if k >= 0
             && (lf == v || lf == k || lf == i32::from(unsafe { (*cols.add(v as usize)).parent }))
             && sift_f2b_hook_cfg_map_selected(st, c, v)
@@ -137,7 +137,7 @@ unsafe fn bind_maps_inner(c: &mut CScopeCfgFull, st: &CF2Store, ms_ptr: &CScopeM
         c.shape.ndsets = 2;
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_bind(c: &mut CScopeCfgFull, st: &CF2Store, ms: &CScopeMapMeasures) -> bool {
+pub(crate) fn sift_f2b_hook_mm_bind(c: &mut CScopeCfgFull, st: &CF2Store, ms: &CScopeMapMeasures) -> bool {
     if ms.n == 0 {
         return true;
     }
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_bind(c: &mut CScopeCfgFull, st: &CF2Store,
         let m = &ms.entry[i];
         let vl = i32::from(m.val_leaf);
         if vl >= st.ncols
-            || unsafe { sift_f2b_hook_mm_key_leaf(st, vl) } != i32::from(m.key_leaf)
+            || { sift_f2b_hook_mm_key_leaf(st, vl) } != i32::from(m.key_leaf)
             || !sift_f2b_hook_cfg_kept(st, unsafe { c.spec.as_ref() }, vl)
         {
             return false;
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_bind(c: &mut CScopeCfgFull, st: &CF2Store,
     unsafe { bind_maps_inner(c, st, ms) };
     true
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_cuts_match(c: &CScopeCfgFull, ms: &CScopeMapMeasures) -> bool {
+pub(crate) fn sift_f2b_hook_mm_cuts_match(c: &CScopeCfgFull, ms: &CScopeMapMeasures) -> bool {
     for i in 0..usize::from(ms.n) {
         let m = &ms.entry[i];
         let ct = sift_f2b_hook_cfg_measure_cuts(c, i32::from(m.val_leaf));
@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_cuts_match(c: &CScopeCfgFull, ms: &CScopeM
     }
     true
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_of(c: &mut CScopeCfgFull, st: &CF2Store, meta: &SiftScopeMetaC) -> bool {
+pub(crate) fn sift_f2b_hook_mm_of(c: &mut CScopeCfgFull, st: &CF2Store, meta: &SiftScopeMetaC) -> bool {
     unsafe { sift_f2b_hook_mm_bind(c, st, &*(&raw const meta.map_meas).cast()) }
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_match(c_ptr: &CScopeCfgFull, ms_list: *const c_void) -> bool {
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_sort(
         sift_pg_mm_sort_begin(kb, out)
     }
 }
-pub(crate) unsafe fn finalize_pick(
+pub(crate) fn finalize_pick(
     im: &[CSiftScopeMapMeasure],
     ic: &[u64],
     pre_inex: &[u16],
@@ -288,7 +288,7 @@ pub(crate) unsafe fn for_each_map_granule(
         Ok(ok)
     }
 }
-pub(crate) unsafe fn scan_map_granules(
+pub(crate) fn scan_map_granules(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     part_ptr: &mut sift_pg_col::host::types::CSiftPart,

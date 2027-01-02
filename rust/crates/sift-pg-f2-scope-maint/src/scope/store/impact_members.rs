@@ -205,7 +205,7 @@ fn member_key_at(keys: &[i64], i: usize) -> i64 {
     keys[i]
 }
 /// The place of a key among the sorted keys of the read.
-pub(crate) unsafe fn sift_f2s_selected_key(r: &CSiftF2MemberRead, key: i64) -> Option<u32> {
+pub(crate) fn sift_f2s_selected_key(r: &CSiftF2MemberRead, key: i64) -> Option<u32> {
     unsafe {
         let (keys_ptr, nkeys) = (r.keys, r.nkeys as usize);
         if keys_ptr.is_null() || nkeys == 0 {
@@ -222,7 +222,7 @@ pub(crate) unsafe fn sift_f2s_selected_key(r: &CSiftF2MemberRead, key: i64) -> O
         (member_key_at(keys, lo) == key).then_some(lo as u32)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_member_add(
+pub(crate) fn sift_rs_f2b_member_add(
     r: &mut CSiftF2MemberRead,
     member: i64,
     key: u32,

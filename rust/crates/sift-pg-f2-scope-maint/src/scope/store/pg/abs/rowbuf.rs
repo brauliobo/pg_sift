@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
     }
 }
 impl crate::scope::store::map_cells::CellBatch<'_> {
-    pub(crate) unsafe fn copy_row(&mut self, rb: &CRowBuf, row: u32, index: usize) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn copy_row(&mut self, rb: &CRowBuf, row: u32, index: usize) -> Result<(), sift_host::SiftError> {
         let start = index * self.leaves.len();
         let dst = &mut self.cells[start..start + self.leaves.len()];
         unsafe {

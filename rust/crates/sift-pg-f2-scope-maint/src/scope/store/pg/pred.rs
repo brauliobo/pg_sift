@@ -134,7 +134,7 @@ impl CScopeParts {
     /// The slot is one of these parts.
     unsafe fn stored_column(&self, slot: &CScopeSlot, leaf: i32) -> Result<i32, SiftError> {
         // SAFETY: the caller answers for the slot.
-        unsafe {
+        {
             let column = slot.column(self, leaf)?.direct_leaf();
             if column < 0 { Err(self.refused("column", leaf)) } else { Ok(column) }
         }

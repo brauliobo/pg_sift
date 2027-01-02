@@ -91,7 +91,7 @@ pub(super) fn copy_stream_bytes(
     }
     Ok(())
 }
-pub(crate) unsafe fn rewrite_mpost(
+pub(crate) fn rewrite_mpost(
     out: &mut dyn ScopeOut,
     old: &SiftScopeMetaC,
     plan: &HandoffLayout,
@@ -151,7 +151,7 @@ unsafe fn gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool {
     let p = unsafe { &*arg.cast::<HandoffLayout>() };
     unsafe { sift_rs_f2b_handoff_gen_stays(opt_slice(p.gen_swaps, p.ngen_swaps as usize), gen_id) }
 }
-pub(crate) unsafe fn build_handoff_object(
+pub(crate) fn build_handoff_object(
     old: &SiftScopeMetaC,
     plan: &HandoffLayout,
     summary: Option<&CSiftPartDesc>,
@@ -281,7 +281,7 @@ pub(crate) unsafe fn build_handoff_object(
         Ok((nh, nr))
     }
 }
-unsafe fn rewrite_l1_section(
+fn rewrite_l1_section(
     old: &SiftScopeMetaC,
     plan: &HandoffLayout,
     sw: &mut dyn ScopeOut,
@@ -363,7 +363,7 @@ unsafe fn rewrite_l1_section(
         sw.put(&pl)
     }
 }
-unsafe fn rewrite_topk_section(
+fn rewrite_topk_section(
     old: &SiftScopeMetaC,
     plan: &HandoffLayout,
     sw: &mut dyn ScopeOut,

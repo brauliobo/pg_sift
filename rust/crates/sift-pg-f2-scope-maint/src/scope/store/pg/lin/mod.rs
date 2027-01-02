@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_pg_transform_abort(
     }
 }
 #[inline]
-unsafe fn transform_root_present(rel: &HostRel) -> bool {
+fn transform_root_present(rel: &HostRel) -> bool {
     unsafe {
         let mut rv: shared::CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
         if crate::host::sift_transform_read_root(rel.as_ptr(), &mut rv) {
@@ -211,7 +211,7 @@ unsafe fn transform_root_present(rel: &HostRel) -> bool {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_transform_has_folded_check(
+pub(crate) fn sift_pg_transform_has_folded_check(
     rel: &HostRel,
     retired: &[u64],
     deltas_only: bool,
@@ -224,13 +224,13 @@ pub(crate) unsafe fn sift_pg_transform_has_folded_check(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_transform_root_exists(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn sift_pg_transform_root_exists(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     let mut exists = false;
     (unsafe { crate::scope::store::pg::pg_try_copy(|| exists = transform_root_present(rel)) })?;
     Ok(exists)
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
+pub(crate) fn sift_pg_w6b_transform_repoint(
     rel: &HostRel,
     cur: &CSiftManifestScopeRef,
     upd: &CSiftManifestScopeRef,
@@ -241,7 +241,7 @@ pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
         })
     }
 }
-pub(crate) unsafe fn collect_derived_vec(rel: &HostRel, preagg: bool) -> Result<Vec<u32>, sift_host::SiftError> {
+pub(crate) fn collect_derived_vec(rel: &HostRel, preagg: bool) -> Result<Vec<u32>, sift_host::SiftError> {
     unsafe {
         let (scope_am, preagg_am) = crate::scope::store::pg::pg_catalog_ams()?;
         let am = if preagg { preagg_am } else { scope_am };

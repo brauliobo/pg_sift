@@ -40,7 +40,7 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn added_part_granule(
+pub(crate) fn added_part_granule(
     a_ptr: &mut CScopeRowSet,
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
@@ -61,7 +61,7 @@ pub(crate) unsafe fn added_part_granule(
     let gcx = unsafe { crate::pg_result_val(p_ptr.base_relation(), || p_ptr.granule_cx()) };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
     let mut r: SiftScopeRowsFullC = FromZeros::new_zeroed();
-    unsafe {
+    {
         decode_sel(p_ptr, s, g, live.as_deref(), SIFT_F2S_NEED_MEMBER, 0, &mut r);
     }
     let only_keys = !a_ptr.only_keys.is_null();
@@ -150,7 +150,7 @@ pub(crate) unsafe fn add_unnamed_slot(
         p.nadd += 1;
     }
 }
-unsafe fn overlay_open_inner(
+fn overlay_open_inner(
     p_ptr: &mut CScopeParts,
     plan_ptr: &CPlanSnapshot,
     m_ptr: &SiftScopeMetaC,
@@ -492,11 +492,7 @@ unsafe fn overlay_open_inner(
         Ok(aok)
     }
 }
-pub(crate) unsafe fn sift_f2s_overlay_open(
-    p_ptr: &mut CScopeParts,
-    plan_ptr: &CPlanSnapshot,
-    m_ptr: &SiftScopeMetaC,
-) -> bool {
+pub(crate) fn sift_f2s_overlay_open(p_ptr: &mut CScopeParts, plan_ptr: &CPlanSnapshot, m_ptr: &SiftScopeMetaC) -> bool {
     let mut aok = false;
     unsafe {
         let rel = (*p_ptr).relation().as_ptr();

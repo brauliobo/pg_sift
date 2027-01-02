@@ -157,7 +157,7 @@ pub unsafe fn sift_scope_plan_synopsis_may_have_key(syn: *const CScopePlanSynops
         scope_synopsis_bloom_test(&hdr.key_bloom, scope_key)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
+pub(crate) fn sift_rs_f2b_plan_synopsis_build(
     index: Option<&HostRel>,
     ledger: Option<&SiftDerivedLedger>,
     out: &mut CScopePlanSynopsis,
@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_apply(
+pub(crate) fn sift_rs_f2b_plan_synopsis_apply(
     page: &mut [u8; sift_f2_wire::page::BLCKSZ],
     syn: &CScopePlanSynopsis,
     has_syn: bool,

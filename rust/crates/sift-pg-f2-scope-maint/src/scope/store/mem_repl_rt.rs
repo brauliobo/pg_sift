@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_mem_init(
 ) {
     unsafe { crate::host::sift_mem_init(t.cast(), name, cx, own, cls, np, no) }
 }
-pub(crate) unsafe fn sift_f2b_hook_mem_leaf(d: &CColDef) -> bool {
+pub(crate) fn sift_f2b_hook_mem_leaf(d: &CColDef) -> bool {
     let m = col_meta(d, false, false);
     sift_rs_f2b_cfg_is_mem_leaf(&m)
 }
@@ -47,10 +47,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_bytes_run(
     let m = &*m_ptr;
     unsafe { sift_pg_mem_bytes_raw(m.map, m.store.cast(), code, len, ptr_out) }
 }
-pub(crate) unsafe fn sift_f2b_hook_mem_code_lookup(
-    m: &CSiftF2Mem,
-    bytes: &[u8],
-) -> Result<(bool, i64), sift_host::SiftError> {
+pub(crate) fn sift_f2b_hook_mem_code_lookup(m: &CSiftF2Mem, bytes: &[u8]) -> Result<(bool, i64), sift_host::SiftError> {
     let mut code = 0;
     let mut found = false;
     unsafe {
@@ -129,7 +126,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
 use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_MEM_HARD};
 use crate::f2::consts::SIFT_F2S_SRC_PART;
 use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
-unsafe fn replace_rows_inner(
+fn replace_rows_inner(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     changed: GranuleDeltas<'_>,
@@ -189,7 +186,7 @@ unsafe fn replace_rows_inner(
         Ok(true)
     }
 }
-unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result<bool, sift_host::SiftError> {
+fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let limit = sift_f2_scope_store::hooks_exec2::replacement_row_limit(cap, eligible);
         let mut rem = limit;
@@ -381,7 +378,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
         Ok(ok)
     }
 }
-pub(crate) unsafe fn sift_f2s_replacements(p_ptr: &CScopeParts, cap: u64, eligible: u64) -> bool {
+pub(crate) fn sift_f2s_replacements(p_ptr: &CScopeParts, cap: u64, eligible: u64) -> bool {
     let mut ok = false;
     unsafe {
         let rel = p_ptr.relation().as_ptr();

@@ -177,7 +177,7 @@ impl RowSel<'_> {
         }
     }
 }
-unsafe fn phys_cfg(p_ptr: &CScopeParts, s: &CScopeSlot) -> CScopeCfgFull {
+fn phys_cfg(p_ptr: &CScopeParts, s: &CScopeSlot) -> CScopeCfgFull {
     unsafe {
         let mut c: CScopeCfgFull = ptr::read(p_ptr.cfg());
         c.member_leaf = sift_f2s_slot_phys(p_ptr, s, c.member_leaf);
@@ -196,7 +196,7 @@ unsafe fn phys_cfg(p_ptr: &CScopeParts, s: &CScopeSlot) -> CScopeCfgFull {
         c
     }
 }
-pub(crate) unsafe fn sift_f2s_project_want(
+pub(crate) fn sift_f2s_project_want(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     sc: &CScopeCfgFull,
@@ -283,7 +283,7 @@ unsafe fn decode_member_col(
         }
     }
 }
-pub(crate) unsafe fn decode_sel(
+pub(crate) fn decode_sel(
     p: &CScopeParts,
     s: &CScopeSlot,
     g: u32,
@@ -475,7 +475,7 @@ pub(crate) unsafe fn sift_f2s_leaf_shape(p_ptr: &CScopeParts, leaf: i32, sh: *mu
         *sh = [acc.nrows, acc.nnull, acc.nzones, acc.nrise];
     }
 }
-pub(crate) unsafe fn sift_f2s_leaf_direct(p: &CScopeParts, leaf: i32) -> bool {
+pub(crate) fn sift_f2s_leaf_direct(p: &CScopeParts, leaf: i32) -> bool {
     unsafe {
         if !sift_pg_store_is_table(p.store_ptr()) {
             return true;
@@ -490,8 +490,8 @@ pub(crate) unsafe fn sift_f2s_leaf_direct(p: &CScopeParts, leaf: i32) -> bool {
         true
     }
 }
-pub(crate) unsafe fn sift_f2s_parts_exact(p_ptr: &CScopeParts) -> bool {
-    unsafe {
+pub(crate) fn sift_f2s_parts_exact(p_ptr: &CScopeParts) -> bool {
+    {
         let sc = p_ptr.cfg();
         if !sift_f2s_leaf_direct(p_ptr, sc.member_leaf)
             || (sc.time_leaf >= 0 && !sift_f2s_leaf_direct(p_ptr, sc.time_leaf))
@@ -511,7 +511,7 @@ pub(crate) unsafe fn sift_f2s_parts_exact(p_ptr: &CScopeParts) -> bool {
         true
     }
 }
-pub(crate) unsafe fn sift_f2s_owns(p: &CScopeParts, member: i64, key: i64) -> bool {
+pub(crate) fn sift_f2s_owns(p: &CScopeParts, member: i64, key: i64) -> bool {
     unsafe {
         let pm = parts_pairs(p);
         let mut owns = false;
@@ -520,7 +520,7 @@ pub(crate) unsafe fn sift_f2s_owns(p: &CScopeParts, member: i64, key: i64) -> bo
     }
 }
 /// Whether `member` belongs to one of the keys read.
-pub(crate) unsafe fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {
+pub(crate) fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {
     // SAFETY: the parts are those of an open scope, and each array of the pairs has the length it says.
     unsafe {
         let (keys, pm_ptr) = (&p.keys[..], parts_pairs(p));
@@ -562,7 +562,7 @@ pub(crate) unsafe fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {
         })
     }
 }
-unsafe fn mark_all_excluded(rel: &HostRel, n: usize, r: &mut SiftScopeRowsFullC) {
+fn mark_all_excluded(rel: &HostRel, n: usize, r: &mut SiftScopeRowsFullC) {
     unsafe {
         pg_rs_call(rel.as_ptr(), |eb| {
             let ex = super::common::host_alloc_cur(n.max(1), false, eb).cast::<u8>();

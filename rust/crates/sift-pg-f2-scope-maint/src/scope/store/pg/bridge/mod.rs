@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_pg_scope_object_open(
         })
     }
 }
-pub(crate) unsafe fn sift_pg_view_open_project(
+pub(crate) fn sift_pg_view_open_project(
     gv: &mut CGranViewWrap,
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_pg_view_open_project(
         })?
     }
 }
-pub(crate) unsafe fn sift_pg_dims_hold_leaf(
+pub(crate) fn sift_pg_dims_hold_leaf(
     p: &crate::scope::store::structs::CScopeParts,
     leaf: i32,
     kind: i32,
@@ -149,7 +149,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_over_pairs_get(p: &crate::scope::store::structs::CScopeParts, out: &mut *mut SiftScopePairMapC) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::ent_rt::parts_pairs(p) });
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_read_mask(
+pub(crate) fn sift_pg_w5a_read_mask(
     p: &CScopeParts,
     keys: &[i64],
     span: &CSiftScopeSpan,
@@ -166,7 +166,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_over_slot_gdir(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, out: &mut *const CSiftGranuleDesc) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::slot_meta_rt::sift_f2s_slot_gdir(p, s) });
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_over_slot_dv(
+pub(crate) fn sift_pg_over_slot_dv(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
 ) -> Result<(), sift_host::SiftError> {

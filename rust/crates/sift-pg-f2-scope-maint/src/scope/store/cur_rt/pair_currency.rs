@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_f2s_readiness(rel: *mut HostRel, snap: *mut sift_a
 }
 impl PairJournal<'_> {
     fn watermark_ahead(&self) -> bool {
-        unsafe {
+        {
             let loc = self.rel.locator();
             let mg = meta_part_gen(self.meta);
             if mg == 0 {

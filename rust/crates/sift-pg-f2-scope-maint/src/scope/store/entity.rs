@@ -95,9 +95,9 @@ impl GranuleSearch<'_> {
         Ok(found.len() as u32)
     }
 }
-unsafe fn stride_rows(p: &CScopeParts, s: &CScopeSlot, g: u32) -> Result<SiftScopeRowsFullC, SiftError> {
+fn stride_rows(p: &CScopeParts, s: &CScopeSlot, g: u32) -> Result<SiftScopeRowsFullC, SiftError> {
     // SAFETY: `s` is a slot of `p` and holds granule `g`.
-    unsafe {
+    {
         let slot = p.slot_index(s);
         p.stride_rows.get(p, c"sift scope stride granule", (slot, g), || {
             let mut r: SiftScopeRowsFullC = FromZeros::new_zeroed();
@@ -128,7 +128,7 @@ unsafe fn read_strides(p: &CScopeParts, gidx: u32) -> Result<(*mut CTimeStride, 
     }
 }
 /// The deleted rows of a granule, kept with the parts.
-unsafe fn read_dead_rows(p: &CScopeParts, gidx: u32) -> Result<SiftScopeRowsFullC, SiftError> {
+fn read_dead_rows(p: &CScopeParts, gidx: u32) -> Result<SiftScopeRowsFullC, SiftError> {
     // SAFETY: the parts are those of an open scope, and `dead_rows` has an entry per granule.
     unsafe {
         let (s, g) = p.require_granule(gidx);
@@ -195,7 +195,7 @@ unsafe fn read_granule(
     }?;
     Ok((rows, dead))
 }
-unsafe fn read_granule_cube(p: &CScopeParts, gidx: u32, month: i32) -> Result<Option<SiftScopeCubeAccC>, SiftError> {
+fn read_granule_cube(p: &CScopeParts, gidx: u32, month: i32) -> Result<Option<SiftScopeCubeAccC>, SiftError> {
     // SAFETY: the parts are those of an open scope, and the decode fills columns of `n` rows.
     unsafe {
         let sc = p.cfg();
@@ -243,11 +243,9 @@ impl<'a> ScopeEntity<'a> {
     }
     pub fn part_dirty(self, part_gen: u64) -> Result<bool, SiftError> {
         // SAFETY: `new` ties the parts to an open scope, here and below.
-        self.read(|p| unsafe {
-            match p.slot_of_gen(part_gen)? {
-                Some(slot) => slot_dirty(p, slot),
-                None => Ok(false),
-            }
+        self.read(|p| match p.slot_of_gen(part_gen)? {
+            Some(slot) => slot_dirty(p, slot),
+            None => Ok(false),
         })
     }
     /// Whether row `row` of the granule still counts.
@@ -259,7 +257,7 @@ impl<'a> ScopeEntity<'a> {
     }
     /// Whether `member` belongs to `key` now.
     pub fn owns(self, member: i64, key: i64) -> Result<bool, SiftError> {
-        self.call(|p| unsafe { sift_f2s_owns(p, member, key) })
+        self.call(|p| sift_f2s_owns(p, member, key))
     }
     /// Whether `member` belonged to `key` in the summary; none when the pairs do not tell.
     pub fn old_owns(self, member: i64, key: i64) -> Result<Option<bool>, SiftError> {
@@ -284,7 +282,7 @@ impl<'a> ScopeEntity<'a> {
     }
     /// The rows of a granule deleted since the summary; they live as long as the scope.
     pub fn dead_rows(self, gidx: u32) -> Result<SiftScopeRowsFullC, SiftError> {
-        self.read(|p| unsafe { read_dead_rows(p, gidx) })
+        self.read(|p| read_dead_rows(p, gidx))
     }
     /// The rows of a granule, and a flag per row that is set for the dead ones, or null when none is.
     /// The next read of a granule frees both.
@@ -312,7 +310,7 @@ impl<'a> ScopeEntity<'a> {
     /// The added runs that hold rows of `key`.
     pub fn added_runs(self, key: i64) -> Result<Vec<u32>, SiftError> {
         let Some(added) = (unsafe { self.parts.added.get().as_ref() }) else { return Ok(Vec::new()) };
-        unsafe { key_runs(self.parts, added, key) }
+        key_runs(self.parts, added, key)
     }
     /// The months of the rows added to `key`.
     pub fn added_months(self, key: i64) -> Result<Vec<i32>, SiftError> {
@@ -341,7 +339,7 @@ impl<'a> ScopeEntity<'a> {
         let n = members.len();
         let (out, has) = (&mut out[..n], &mut has[..n]);
         has.fill(false);
-        self.call(|p| unsafe { sift_f2s_members_cubes(p, members, span, out, has) })
+        self.call(|p| sift_f2s_members_cubes(p, members, span, out, has))
     }
     /// The time strides of a granule.
     pub fn strides(self, gidx: u32) -> Result<Vec<CTimeStride>, SiftError> {
@@ -375,7 +373,7 @@ impl<'a> ScopeEntity<'a> {
     }
     /// The least and the greatest value of a ring in a granule, when the granule keeps them.
     pub fn ring_zone(self, gidx: u32, ring: u32) -> Result<Option<(i64, i64)>, SiftError> {
-        self.call(|p| unsafe {
+        self.call(|p| {
             let (sc, at) = (p.cfg(), (ring - 1) as usize);
             let (s, g) = p.require_granule(gidx);
             let (zone, unit) = (sift_f2s_slot_zone(p, s, sc.ring_leaf[at], g), sc.ring_unit[at]);

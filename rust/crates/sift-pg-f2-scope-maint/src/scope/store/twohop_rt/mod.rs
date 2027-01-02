@@ -37,7 +37,7 @@ pub(crate) fn sift_f2s_pairs_array(n: u64, width: usize) -> *mut c_void {
     out
 }
 #[cfg(feature = "testing")]
-unsafe fn map_bytes(pm: &mut SiftScopePairMapC) -> usize {
+fn map_bytes(pm: &mut SiftScopePairMapC) -> usize {
     use super::pg_leaf::sift_pg_mcxt_allocated;
     use crate::cube::abi::SiftScopePairProbeC;
     use crate::scope::store::delta::rt::sift_pg_mcxt_of;

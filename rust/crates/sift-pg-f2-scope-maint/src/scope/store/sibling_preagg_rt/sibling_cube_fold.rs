@@ -17,12 +17,8 @@ use sift_abi::HostRel;
 use sift_f2_scope_store::sibling_preagg_exec::step_preagg_gran_record;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
-pub(super) unsafe fn leaf_direct_exact(
-    p: &CScopeParts,
-    s: &CScopeSlot,
-    leaf: i32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+pub(super) fn leaf_direct_exact(p: &CScopeParts, s: &CScopeSlot, leaf: i32) -> Result<bool, sift_host::SiftError> {
+    {
         let ph = s.column(p, leaf)?.physical;
         if ph != leaf {
             return Ok(false);
@@ -30,12 +26,12 @@ pub(super) unsafe fn leaf_direct_exact(
         s.leaf_exact(p, leaf)
     }
 }
-pub(super) unsafe fn slot_leaves_direct_exact(
+pub(super) fn slot_leaves_direct_exact(
     p: &CScopeParts,
     s: &CScopeSlot,
     sp: &CSiblingPreagg,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+    {
         let sc = p.cfg();
         if !leaf_direct_exact(p, s, sc.member_leaf)? {
             return Ok(false);
@@ -141,7 +137,7 @@ pub(super) struct PreaggRecSpan {
     phys_g0: u32,
     ngrans: u32,
 }
-pub(super) unsafe fn collect_part_records(
+pub(super) fn collect_part_records(
     stored: &mut CSiftPreaggStored,
     desc: &CSiftPartDesc,
     phys_lo: u32,
@@ -215,7 +211,7 @@ pub(super) unsafe fn collect_part_records(
         Ok(!recs.is_empty())
     }
 }
-pub(crate) unsafe fn sift_f2s_part_preagg(
+pub(crate) fn sift_f2s_part_preagg(
     p: &CScopeParts,
     granules: core::ops::Range<u32>,
     visit: crate::cube::gran_source::CellVisitor<'_>,

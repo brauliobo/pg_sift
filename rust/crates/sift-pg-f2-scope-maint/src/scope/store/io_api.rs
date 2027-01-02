@@ -20,7 +20,7 @@ pub(crate) fn sift_scope_plan_synopsis_build(
 ) -> bool {
     unsafe { crate::pg_result_val(index, || sift_rs_f2b_plan_synopsis_build(index, ledger, out)) }
 }
-pub(crate) unsafe fn sift_scope_plan_synopsis_apply(
+pub(crate) fn sift_scope_plan_synopsis_apply(
     page: &mut [u8; sift_f2_wire::page::BLCKSZ],
     syn: &CScopePlanSynopsis,
     has_syn: bool,

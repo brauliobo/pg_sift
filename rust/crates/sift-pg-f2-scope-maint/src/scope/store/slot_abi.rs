@@ -80,7 +80,7 @@ pub(crate) use crate::host::{
 pub(crate) use sift_f2_rel_hash as sift_pg_w5a_f2_rel_hash;
 pub(crate) use sift_scope_build_em_live as sift_pg_w5a_scope_build_em_live;
 impl CScopeSlot {
-    pub(crate) unsafe fn open_part(
+    pub(crate) fn open_part(
         &self,
         p: &CScopeParts,
     ) -> Result<core::ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> {

@@ -21,7 +21,7 @@ pub(crate) unsafe fn sift_pg_collect_derived_list(
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     *out = ptr::null_mut();
-    let v = unsafe { collect_derived_vec(rel, preagg)? };
+    let v = { collect_derived_vec(rel, preagg)? };
     let mut list: *mut c_void = core::ptr::null_mut();
     for o in v {
         sift_pg_base::guard::call_host(|err| unsafe {
@@ -39,7 +39,7 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
     let mut n = 0;
     *oids_out = ptr::null_mut();
 
-    let v = unsafe { collect_derived_vec(rel, preagg)? };
+    let v = { collect_derived_vec(rel, preagg)? };
     let mut nu = 0u32;
     unsafe { crate::scope::store::pg::pg_copy_slice_out(&v, oids_out, &mut nu)? };
     if !v.is_empty() {
@@ -90,13 +90,13 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
         }
     }
 }
-pub(crate) unsafe fn sift_pg_visit_derived_summary(
+pub(crate) fn sift_pg_visit_derived_summary(
     base: &HostRel,
     oid: u32,
     visit: &mut dyn FnMut(&SiftScopeMetaC),
 ) -> Result<bool, sift_host::SiftError> {
     let mut ctx = LinVisitCtx { base: base.as_ptr().cast(), oid, visit, ok: false };
-    let warned = unsafe { run_lineage_subxact(&mut ctx, base, false, oid)? };
+    let warned = { run_lineage_subxact(&mut ctx, base, false, oid)? };
     Ok(!warned && ctx.ok)
 }
 pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
         c.ok = true;
     }
 }
-pub(crate) unsafe fn sift_pg_probe_preagg_floor(
+pub(crate) fn sift_pg_probe_preagg_floor(
     base: &sift_abi::HostRel,
     oid: u32,
     sv_out: &mut u64,
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_pg_probe_preagg_floor(
     *ok_out = false;
     *err_warn_out = false;
     let mut ctx = PreaggFloorCtx { oid, sv: 0, ack: 0, hl: false, q: false, ok: false };
-    *err_warn_out = unsafe { run_lineage_subxact(&mut ctx, base, true, oid)? };
+    *err_warn_out = run_lineage_subxact(&mut ctx, base, true, oid)?;
     if !*err_warn_out {
         *sv_out = ctx.sv;
         *ack_out = ctx.ack;
@@ -395,7 +395,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_pg_w4_scope_ready_check(rel: &HostRel, ord: i32) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn sift_pg_w4_scope_ready_check(rel: &HostRel, ord: i32) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let spec = crate::scope::store::pg::phase_stats::sift_pg_scope_spec_at(rel, ord);
         let Some(pairs) = crate::scope::store::pg::probe::PairRel::find(&*rel.as_ptr(), &*rel.as_ptr(), spec, 0)?
@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(rel: &HostRel, ord: i32) -> Re
     }
 }
 #[inline]
-unsafe fn run_lineage_subxact<T>(
+fn run_lineage_subxact<T>(
     ctx: &mut T,
     base: &sift_abi::HostRel,
     floor: bool,

@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
     }
 }
 
-pub(crate) unsafe fn translate_stored(
+pub(crate) fn translate_stored(
     sc: &CScopeCfgFull,
     words: &[i64],
     changed: &mut SiftConnKeysC,
@@ -284,7 +284,7 @@ pub(crate) unsafe fn translate_stored(
     }
 }
 
-pub(crate) unsafe fn translate_transient(
+pub(crate) fn translate_transient(
     sc: &CScopeCfgFull,
     words: &[i64],
     changed: &mut SiftConnKeysC,
@@ -371,7 +371,7 @@ pub(crate) unsafe fn translate_transient(
     }
 }
 
-pub(crate) unsafe fn translate(sc: &CScopeCfgFull, changed: &mut SiftConnKeysC, limit: u32) -> Result<bool, SiftError> {
+pub(crate) fn translate(sc: &CScopeCfgFull, changed: &mut SiftConnKeysC, limit: u32) -> Result<bool, SiftError> {
     if sc.mem.is_null() || changed.n == 0 {
         return Ok(true);
     }
@@ -390,7 +390,7 @@ pub(crate) unsafe fn translate(sc: &CScopeCfgFull, changed: &mut SiftConnKeysC, 
 }
 
 /// Replaces `sift_f2s_mem_slab` (`src/col/f2/scope/mem.c`).
-pub(crate) unsafe fn sift_rs_f2b_mem_slab(
+pub(crate) fn sift_rs_f2b_mem_slab(
     sc: &CScopeCfgFull,
     rb: &crate::shared::CRowBuf,
     r: i32,
@@ -422,7 +422,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
 }
 
 /// Whether the member of `cell` has `key`.
-pub unsafe fn owns_cell(sc: &ScopeHandle, cell: &CSiftF2ScopeCell, key: i64) -> Result<bool, SiftError> {
+pub fn owns_cell(sc: &ScopeHandle, cell: &CSiftF2ScopeCell, key: i64) -> Result<bool, SiftError> {
     let mut code = cell.i;
     let mut known = !cell.isnull;
     let mem: *mut CSiftF2Mem = sc.cfg().mem.cast();

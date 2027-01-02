@@ -42,7 +42,7 @@ pub(super) fn zone_of(z: &CSiftZone, unit: i64) -> SiftScopeZoneC {
         pad1: [0; 3],
     }
 }
-unsafe fn src_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, SiftError> {
+fn src_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, SiftError> {
     unsafe {
         let sc = p.cfg();
         let (s, g) = p.require_granule(gidx);
@@ -65,7 +65,7 @@ unsafe fn src_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, Sif
         Ok(h)
     }
 }
-unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, SiftError> {
+fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, SiftError> {
     unsafe {
         let sc = p.cfg();
         let (s, g) = p.require_granule(gidx);
@@ -120,7 +120,7 @@ unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, Sif
         Ok(SiftScopeGranCubeC { all: all_p, months: months_p, days: days_p })
     }
 }
-unsafe fn src_rows(p: &CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Result<(), SiftError> {
+fn src_rows(p: &CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Result<(), SiftError> {
     unsafe {
         let (s, g) = p.require_granule(gidx);
         let flags = DEC_BATCH | DEC_REUSE_MEMBER | DEC_MEMBER_FIRST;
@@ -130,7 +130,7 @@ unsafe fn src_rows(p: &CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Re
         Ok(())
     }
 }
-unsafe fn src_tail_ring(p: &CScopeParts, gidx: u32, ring: u32, out: &mut [SiftScopeTailC]) -> Result<u32, SiftError> {
+fn src_tail_ring(p: &CScopeParts, gidx: u32, ring: u32, out: &mut [SiftScopeTailC]) -> Result<u32, SiftError> {
     unsafe {
         let (s, g) = p.require_granule(gidx);
         Ok(with_reset_gcx(p, || {
@@ -155,7 +155,7 @@ unsafe fn src_tail_ring(p: &CScopeParts, gidx: u32, ring: u32, out: &mut [SiftSc
         }))
     }
 }
-unsafe fn src_runs(p: &CScopeParts, gidx: u32, out: &mut [SiftEntHomeC]) -> Result<u32, SiftError> {
+fn src_runs(p: &CScopeParts, gidx: u32, out: &mut [SiftEntHomeC]) -> Result<u32, SiftError> {
     unsafe {
         let sc = p.cfg();
         let (s, g) = p.require_granule(gidx);
@@ -214,20 +214,20 @@ fn in_view<T>(p: &CScopeParts, view: i32, read: impl FnOnce() -> T) -> T {
     p.view.set(previous);
     out
 }
-unsafe fn view_head<const VIEW: i32>(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, SiftError> {
-    unsafe { in_view(p, VIEW, || src_head(p, gidx)) }
+fn view_head<const VIEW: i32>(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, SiftError> {
+    in_view(p, VIEW, || src_head(p, gidx))
 }
-unsafe fn view_rows<const VIEW: i32>(p: &CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Result<(), SiftError> {
-    unsafe { in_view(p, VIEW, || src_rows(p, gidx, r)) }
+fn view_rows<const VIEW: i32>(p: &CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Result<(), SiftError> {
+    in_view(p, VIEW, || src_rows(p, gidx, r))
 }
-unsafe fn view_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, SiftError> {
-    unsafe { in_view(p, SIFT_F2S_VIEW_OLD, || src_cube(p, gidx)) }
+fn view_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, SiftError> {
+    in_view(p, SIFT_F2S_VIEW_OLD, || src_cube(p, gidx))
 }
-pub(crate) unsafe fn sift_f2s_source(p: &CScopeParts) -> SiftScopeGranSourceC {
+pub(crate) fn sift_f2s_source(p: &CScopeParts) -> SiftScopeGranSourceC {
     unsafe { SiftScopeGranSourceC::new(p, &PARTS_OPS) }
 }
 /// The rows the old object counts, and those of them the parts no longer count.
-pub(crate) unsafe fn changed_sources(p: &CScopeParts) -> (SiftScopeGranSourceC, SiftScopeGranSourceC) {
+pub(crate) fn changed_sources(p: &CScopeParts) -> (SiftScopeGranSourceC, SiftScopeGranSourceC) {
     let source = |ops| unsafe { SiftScopeGranSourceC::new(p, ops) };
     (source(&OLD_OPS), source(&TAKEN_OPS))
 }
