@@ -325,10 +325,12 @@ pub fn append_op(op: AppendOp<'_>) -> Result<(bool, bool, bool, u32), SiftError>
         }
     };
     let (mut idx0, mut oid0, mut oid2, in_a0) = (0i32, 5u32, 0u32, a0);
-    let (pf0, pf1, pf2) = (&raw mut f0, &raw mut f1, &raw mut f2);
-    let (pa0, pa1, pa2) = (&raw mut a0, &raw mut a1, &raw mut a2);
-    let (pi0, po0, po1, po2) = (&raw mut idx0, &raw mut oid0, &raw mut oid1, &raw mut oid2);
-    unsafe { host_result!(sift_ca_append(pf0, pf1, pf2, pa0, pa1, pa2, pi0, po0, po1, po2, in_a0, NULL))? };
+    sift_pg_base::guard::call_host(|err| {
+        sift_ca_append(
+            &mut f0, &mut f1, &mut f2, &mut a0, &mut a1, &mut a2, &mut idx0, &mut oid0, &mut oid1, &mut oid2, in_a0,
+            NULL, err,
+        )
+    })?;
     Ok((f0, f1, f2, oid2))
 }
 pub fn register_dim(
@@ -351,17 +353,11 @@ pub fn aggref<'a>(
     oid3: u32,
     oid4: u32,
 ) -> Result<PgRef<'a, Node>, SiftError> {
-    let (f, a, t, o, mut out) = (
-        filter.map_or(NULL, |x| x.as_ptr().cast()),
-        args.as_ptr().cast(),
-        argtypes.as_ptr().cast(),
-        order.as_ptr().cast(),
-        NULL,
-    );
-    unsafe {
-        host_result!(sift_ca_aggref(flag0, f, a, t, o, &mut out, index0, oid1, oid2, oid3, oid4))?;
-        sift_pg_base::pg::planner::live(out)
-    }
+    let mut out = None;
+    sift_pg_base::guard::call_host(|err| {
+        sift_ca_aggref(flag0, filter, args, argtypes, order, &mut out, index0, oid1, oid2, oid3, oid4, err)
+    })?;
+    out.ok_or_else(|| SiftError::invariant("missing aggref"))
 }
 pub fn custom_op<'a>(
     op: CustomOp<'a>,
@@ -375,25 +371,22 @@ pub fn custom_op<'a>(
         }
         CustomOp::Inspect(css) => (false, false, false, false, css.as_ptr().cast(), NULL),
     };
-    let (mut f2, mut targets, mut children, in_state) = (false, NULL, NULL, state);
-    let (ps, pr, pt, pc) = (&raw mut state, &raw mut rewritten, &raw mut targets, &raw mut children);
-    unsafe {
-        host_result!(sift_ca_custom(f0, f1, &mut f2, f3, f4, ps, pr, pt, pc, in_state))?;
-        Ok((f2, PgRef::from_raw(rewritten.cast()), PgRef::from_raw(targets.cast()), PgRef::from_raw(children.cast())))
-    }
+    let (mut f2, mut targets, mut children, in_state) = (false, None, None, state);
+    sift_pg_base::guard::call_host(|err| {
+        sift_ca_custom(f0, f1, &mut f2, f3, f4, &mut state, &mut rewritten, &mut targets, &mut children, in_state, err)
+    })?;
+    Ok((f2, unsafe { PgRef::from_raw(rewritten.cast()) }, targets, children))
 }
 pub fn change_var<'a>(key: NRef<'a>, varno: i32) -> Result<PgRef<'a, Node>, SiftError> {
-    let mut out = NULL;
-    unsafe {
-        host_result!(sift_ca_change_var(key.as_ptr().cast(), &mut out, varno))?;
-        sift_pg_base::pg::planner::live(out)
-    }
+    let mut out = None;
+    sift_pg_base::guard::call_host(|err| sift_ca_change_var(key, &mut out, varno, err))?;
+    out.ok_or_else(|| SiftError::invariant("missing rewritten var"))
 }
 pub fn quals<'a>(
     init_heap: bool,
-    spec: &CSiftAggSpec,
-    ps: PgRef<'a, PlanState>,
-    cx: Option<McxtRef<'a>>,
+    mut spec: &CSiftAggSpec,
+    mut ps: PgRef<'a, PlanState>,
+    mut cx: Option<McxtRef<'a>>,
 ) -> Result<
     (
         Option<PgRef<'a, sift_abi::PgNode>>,
@@ -403,20 +396,11 @@ pub fn quals<'a>(
     ),
     SiftError,
 > {
-    let (mut a0, mut a1, mut a2) =
-        (ptr::from_ref(spec).cast_mut().cast(), ps.as_ptr().cast(), cx.map_or(NULL, |c| c.as_ptr().cast()));
-    let (mut a3, mut a4, mut a5, mut a6) = (NULL, NULL, NULL, NULL);
-    let (p0, p1, p2, p3, p4, p5, p6) =
-        (&raw mut a0, &raw mut a1, &raw mut a2, &raw mut a3, &raw mut a4, &raw mut a5, &raw mut a6);
-    unsafe {
-        host_result!(sift_ca_quals(p0, p1, p2, p3, p4, p5, p6, init_heap))?;
-        Ok((
-            PgRef::from_raw(a3.cast()),
-            PgRef::from_raw(a4.cast()),
-            PgRef::from_raw(a5.cast()),
-            PgRef::from_raw(a6.cast()),
-        ))
-    }
+    let (mut a3, mut a4, mut a5, mut a6) = (None, None, None, None);
+    sift_pg_base::guard::call_host(|err| {
+        sift_ca_quals(&mut spec, &mut ps, &mut cx, &mut a3, &mut a4, &mut a5, &mut a6, init_heap, err)
+    })?;
+    Ok((a3, a4, a5, a6))
 }
 pub fn expression<'a>(
     spec: &CSiftAggSpec,
@@ -424,11 +408,9 @@ pub fn expression<'a>(
     ps: PgRef<'a, PlanState>,
     idx: i32,
 ) -> Result<PgRef<'a, sift_abi::handles::SiftAggPgExpr>, SiftError> {
-    let (s, c, p, mut out) = (ptr::from_ref(spec).cast_mut().cast(), cx.as_ptr().cast(), ps.as_ptr().cast(), NULL);
-    unsafe {
-        host_result!(sift_ca_expression(s, c, p, &mut out, idx))?;
-        sift_pg_base::pg::planner::live(out)
-    }
+    let mut out = None;
+    sift_pg_base::guard::call_host(|err| sift_ca_expression(spec, cx, ps, &mut out, idx, err))?;
+    out.ok_or_else(|| SiftError::invariant("missing pgexpr"))
 }
 pub fn eval<'a>(op: EvalOp<'a>) -> Result<(bool, Option<PgRef<'a, sift_abi::PgNode>>), SiftError> {
     let (mut flag0, a0, a1, a2, a3, idx) = match op {
@@ -460,7 +442,7 @@ pub fn gen_info(op: GenInfoOp<'_>) -> Result<GenInfo, SiftError> {
     };
     let mut g = GenInfo { arg1, oid5, ..Default::default() };
     let (mut oid0, in_a0) = (8u32, arg0);
-    crate::guard::call_host(|_err| unsafe {
+    crate::guard::call_host(|_err| {
         sift_ca_gen_info(
             &mut g.flag0,
             flag1,
@@ -482,5 +464,5 @@ pub fn gen_info(op: GenInfoOp<'_>) -> Result<GenInfo, SiftError> {
     Ok(g)
 }
 pub fn keep(agen: &AggGen, ga: &AggGenAgg, acc: &mut Acc, val: u64) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_keep(agen.as_ptr(), ga.as_ptr(), ptr::from_mut(acc), val)) }
+    sift_pg_base::guard::call_host(|err| sift_ca_keep(agen, ga, acc, val, err))
 }

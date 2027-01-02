@@ -1,11 +1,11 @@
 use super::*;
 use sift_abi::handles::{
-    AggGen, AggGenAgg, AggSet, SiftAggFirstKeys, SiftAggFuseCohort, SiftAggGroup, SiftAggScanArm, SiftAggSpec,
-    SiftAggStarRun, SiftAggState, SiftBlockSort, SiftVec,
+    AggGen, AggGenAgg, AggSet, SiftAggFirstKeys, SiftAggFuseCohort, SiftAggGroup, SiftAggStarRun, SiftAggState,
+    SiftBlockSort,
 };
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_pg_sys::pg::{
-    CustomPath, Expr, ExprState, GatherPath, ParallelContext, Path, PathTarget, Plan, PlanState, Query, RangeTblEntry,
+    CustomPath, ExprState, GatherPath, ParallelContext, Path, PathTarget, Plan, PlanState, Query, RangeTblEntry,
     RowExpr, ScanState, SortGroupClause, String, SubscriptingRef, TargetEntry,
 };
 #[rustfmt::skip]
@@ -41,38 +41,38 @@ unsafe extern "C" {
     pub(super) safe fn sift_ca_order(flag0: &mut bool, flag1: bool, flag2: bool, arg0: &SiftAggState, arg1: &sift_abi::HostSlot, err: &mut SiftErrBuf) -> SiftStatus;
     pub(super) safe fn sift_ca_end(flag0: bool, flag1: bool, arg0: &SiftAggState, err: &mut SiftErrBuf) -> SiftStatus;
     pub(super) safe fn sift_ca_fuse_params(flag0: &mut bool, arg0: &SiftAggState, arg1: &sift_abi::PgExecutorState, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_explain_info<'a>(flag0: &mut bool, flag1: &mut bool, flag2: &mut bool, flag3: &mut bool, arg0: &mut &'a SiftAggState, arg1: &mut Option<&'a sift_pg_agg_abi::agg::CSiftAggSpec>, index0: &mut i32, index1: &mut i32) -> SiftStatus;
+    pub(super) safe fn sift_ca_init<'a>(arg0: &'a SiftAggState, arg1: &sift_abi::PgExecutorState, arg2: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_agg_abi::agg::CSiftAggSpec>>, arg3: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, ExprState>>, index0: i32, value0: u64, value1: u64, value2: u64, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_child<'a>(flag0: bool, arg1: &sift_abi::PgExecutorState, arg2: sift_pg_base::pg::borrow::PgRef<'a, Plan>, arg3: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, PlanState>>, index0: i32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_lead<'a>(arg0: &'a SiftAggState, arg1: &sift_abi::PgExecutorState, arg2: &mut Option<&'a SiftAggFuseCohort>, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_fallback<'a>(arg0: &'a SiftAggState, arg2: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::HostSlot>>, arg3: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::HostSlot>>, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_first_plan<'a>(arg0: sift_pg_base::pg::borrow::PgRef<'a, CustomPath>, arg1: sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, arg2: sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, arg3: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, Plan>>, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_row<'a>(arg1: sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, arg2: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, RowExpr>>, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_subscript<'a>(arg1: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>, arg2: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, SubscriptingRef>>, index1: i32, oid1: u32, oid2: u32, oid3: u32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_build_group_subquery<'a>(arg0: sift_pg_base::pg::borrow::PgRef<'a, Query>, arg1: sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, arg2: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>, arg3: sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, arg4: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, Query>>, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_build_unnest_projection<'a>(s: sift_pg_base::pg::borrow::PgRef<'a, Query>, flag0: bool, arg1: sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, arg2: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>, arg3: sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, arg4: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>, arg5: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, Query>>, index1: i32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_keep(arg0: &AggGen, arg1: &AggGenAgg, arg2: &mut sift_abi::acc::Acc, value0: u64, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_first_path<'a>(flag0: bool, cost0: f64, cost1: f64, arg0: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::PlannerInfo>, arg1: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::RelOptInfo>, arg2: sift_pg_base::pg::borrow::PgRef<'a, Path>, arg3: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, CustomPath>>, arg4: sift_pg_base::pg::borrow::PgIntList<'a>, index1: i32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_gather<'a>(flag0: bool, cost0: &mut f64, arg0: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::PlannerInfo>, arg1: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::RelOptInfo>, arg2: sift_pg_base::pg::borrow::PgRef<'a, Path>, arg3: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, GatherPath>>, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_scan<'a>(flag0: bool, arg0: *mut ScanState, arg1: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::HostSlot>>, index0: i32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_rescan<'a>(flag0: &mut bool, num0: i64, arg0: *mut sift_abi::PgCustomScanState, arg1: *mut sift_abi::PgTupleDesc, arg2: *mut SiftAggFirstKeys, arg3: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, SiftBlockSort>>, index0: i32, value0: u64, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_window_clause<'a>(flag0: bool, flag1: bool, arg0: Option<sift_pg_base::pg::borrow::PgRef<'a, Query>>, arg1: *mut TargetEntry, arg2: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>, oid1: u32, oid2: &mut u32, oid3: u32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_unique(flag0: &mut bool, arg1: *const sift_pg_base::abi::CSiftAggKey, index0: i32, oid1: u32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_entry<'a>(flag0: bool, flag1: bool, flag2: bool, arg1: Option<sift_pg_base::pg::borrow::PgRef<'a, TargetEntry>>, arg2: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>, arg3: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>, arg4: *mut core::ffi::c_char, arg5: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, TargetEntry>>, index1: i32, index2: i32, index3: i32, oid1: u32, oid2: u32, oid3: u32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_fold(arg0: &SiftAggGroup, arg1: &mut sift_abi::acc::Acc, arg2: *const Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_agg_abi::vector::CSiftVec>>, arg3: *const u64, index0: i32, oid1: u32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_scan_arms(arg0: &SiftAggState, arg1: &sift_abi::PgExecutorState, arg2: &SiftAggFuseCohort, arg3: *mut sift_pg_agg_abi::CSiftAggScanArm, index0: i32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_unnest(arg0: &SiftAggState, arg1: &sift_abi::PgExecutorState, arg2: &SiftAggFuseCohort, arg3: *mut sift_pg_agg_abi::CSiftAggScanArm, arg4: *mut bool, index0: i32, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_star(flag0: bool, arg0: &SiftAggState, arg1: &sift_abi::PgExecutorState, arg2: *mut Option<sift_pg_base::pg::borrow::PgRef<'_, PlanState>>, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_retain(flag0: &mut bool, flag1: bool, arg0: &SiftAggState, arg1: *mut SiftAggFuseCohort, arg2: *mut sift_abi::PgBitmapset, err: &mut SiftErrBuf) -> SiftStatus;
+    pub(super) safe fn sift_ca_rescan_node<'a>(flag0: bool, flag1: bool, flag2: bool, arg0: Option<&'a SiftAggState>, arg1: *mut PlanState, arg2: &mut Option<&'a sift_abi::HostSlot>, err: &mut SiftErrBuf) -> SiftStatus;
 }
 sift_pg_base::pg_extern! {
     pub(super) fn sift_ca_paths(arg0: *mut *mut HostPlannerInfo, arg1: *mut *mut Query, arg2: *mut *mut Path, arg3: &mut *mut PgNode, arg4: *mut *mut HostRelOptInfo, arg5: *mut *mut Path, arg6: *mut *mut PgNode, arg7: *mut *mut PgNode, index0: &mut i32) -> SiftStatus;
     pub(super) fn sift_ca_state(flag0: &mut bool, arg0: *mut *mut SiftAggState, arg1: *mut *mut Plan, arg2: *mut *mut sift_abi::PgExecutorState, arg3: *mut *mut sift_abi::HostSlot, arg4: *mut *mut sift_abi::PgExprContext, arg5: *mut *mut PgList, arg6: *mut *mut ExprState) -> SiftStatus;
-    pub(super) fn sift_ca_explain_info(flag0: &mut bool, flag1: &mut bool, flag2: &mut bool, flag3: &mut bool, arg0: &mut *mut SiftAggState, arg1: &mut *mut SiftAggSpec, index0: &mut i32, index1: &mut i32) -> SiftStatus;
 }
 sift_pg_base::pg_status! {
-    pub(super) fn sift_ca_keep(arg0: *mut AggGen, arg1: *mut AggGenAgg, arg2: *mut sift_abi::acc::Acc, value0: u64);
     pub(super) fn sift_ca_path_target(flag0: &mut bool, flag1: &mut bool, cost0: &mut f64, cost1: &mut f64, num0: &mut i64, arg0: *mut *mut Path, arg1: *mut *mut PathTarget, arg2: *mut *mut PgList, index0: &mut i32, index1: &mut i32, input_p3: *mut PgNode, input_p4: *mut PgNode);
-    pub(super) fn sift_ca_first_path(flag0: bool, cost0: f64, cost1: f64, arg0: *mut HostPlannerInfo, arg1: *mut HostRelOptInfo, arg2: *mut Path, arg3: &mut *mut CustomPath, arg4: *mut PgNode, index1: i32);
-    pub(super) fn sift_ca_first_plan(arg0: *mut CustomPath, arg1: *mut PgList, arg2: *mut PgList, arg3: &mut *mut Plan);
-    pub(super) fn sift_ca_gather(flag0: bool, cost0: &mut f64, arg0: *mut HostPlannerInfo, arg1: *mut HostRelOptInfo, arg2: *mut Path, arg3: &mut *mut GatherPath);
-    pub(super) fn sift_ca_scan(flag0: bool, arg0: *mut ScanState, arg1: &mut *mut sift_abi::HostSlot, index0: i32);
-    pub(super) fn sift_ca_rescan(flag0: &mut bool, num0: i64, arg0: *mut sift_abi::PgCustomScanState, arg1: *mut sift_abi::PgTupleDesc, arg2: *mut SiftAggFirstKeys, arg3: &mut *mut SiftBlockSort, index0: i32, value0: u64);
-    pub(super) fn sift_ca_window_clause(flag0: bool, flag1: bool, arg0: *mut Query, arg1: *mut TargetEntry, arg2: &mut *mut PgNode, oid1: u32, oid2: &mut u32, oid3: u32);
-    pub(super) fn sift_ca_unique(flag0: &mut bool, arg1: *mut sift_pg_base::abi::CSiftAggKey, index0: i32, oid1: u32);
-    pub(super) fn sift_ca_row(arg1: *mut PgList, arg2: &mut *mut RowExpr);
-    pub(super) fn sift_ca_subscript(arg1: *mut Expr, arg2: &mut *mut SubscriptingRef, index1: i32, oid1: u32, oid2: u32, oid3: u32);
-    pub(super) fn sift_ca_entry(flag0: bool, flag1: bool, flag2: bool, arg1: *mut TargetEntry, arg2: *mut Expr, arg3: *mut *mut PgNode, arg4: *mut core::ffi::c_char, arg5: *mut *mut TargetEntry, index1: i32, index2: i32, index3: i32, oid1: u32, oid2: u32, oid3: u32);
-    pub(super) fn sift_ca_build_group_subquery(arg0: *mut Query, arg1: *mut PgList, arg2: *mut Expr, arg3: *mut PgList, arg4: &mut *mut Query);
-    pub(super) fn sift_ca_build_unnest_projection(s: *mut Query, flag0: bool, arg1: *mut PgList, arg2: *mut Expr, arg3: *mut PgList, arg4: *mut PgNode, arg5: &mut *mut Query, index1: i32);
     pub(super) fn sift_ca_group_target(flag0: bool, flag1: bool, flag2: bool, arg0: *mut *mut Query, arg1: *mut *mut PgNode, arg2: *mut *mut SortGroupClause, arg3: *mut *mut PgNode, arg4: *mut *mut String, index1: i32, oid1: u32, input_b2: bool);
-    pub(super) fn sift_ca_fold(arg0: *mut SiftAggGroup, arg1: *mut sift_abi::acc::Acc, arg2: *mut SiftVec, arg3: *mut u64, index0: i32, oid1: u32);
-    pub(super) fn sift_ca_init(arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, arg2: &mut *mut SiftAggSpec, arg3: &mut *mut ExprState, index0: i32, value0: u64, value1: u64, value2: u64);
-    pub(super) fn sift_ca_child(flag0: bool, arg1: *mut sift_abi::PgExecutorState, arg2: *mut Plan, arg3: &mut *mut PlanState, index0: i32);
-    pub(super) fn sift_ca_runtime(flag0: bool, flag1: bool, flag2: &mut bool, flag3: bool, arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, index0: i32);
-    pub(super) fn sift_ca_scan_arms(arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, arg2: *mut SiftAggFuseCohort, arg3: *mut SiftAggScanArm, index0: i32);
-    pub(super) fn sift_ca_unnest(arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, arg2: *mut SiftAggFuseCohort, arg3: *mut SiftAggScanArm, arg4: *mut bool, index0: i32);
     pub(super) fn sift_ca_exact(flag0: &mut bool, arg0: *mut SiftAggState, arg1: *mut sift_abi::PgBitmapset, index0: i32);
-    pub(super) fn sift_ca_star(flag0: bool, arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, arg2: *mut PlanState);
-    pub(super) fn sift_ca_retain(flag0: &mut bool, flag1: bool, arg0: *mut SiftAggState, arg1: *mut SiftAggFuseCohort, arg2: *mut sift_abi::PgBitmapset);
-    pub(super) fn sift_ca_lead(arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, arg2: &mut *mut SiftAggFuseCohort);
-    pub(super) fn sift_ca_fallback(arg0: *mut SiftAggState, arg2: &mut *mut sift_abi::HostSlot, arg3: &mut *mut sift_abi::HostSlot);
-    pub(super) fn sift_ca_rescan_node(flag0: bool, flag1: bool, flag2: bool, arg0: *mut SiftAggState, arg1: *mut PlanState, arg2: &mut *mut sift_abi::HostSlot);
+    pub(super) fn sift_ca_runtime(flag0: bool, flag1: bool, flag2: &mut bool, flag3: bool, arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, index0: i32);
 }
