@@ -7,10 +7,6 @@ use sift_pg_base::sys::pg;
 
 const FRAMEOPTION_DEFAULTS: c_int = 0x0422;
 
-unsafe extern "C" {
-    fn sift_pg_node_tag_code(n: *const PgNode) -> c_int;
-}
-
 #[inline]
 fn try_pg<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
     pg_try_call(f)
@@ -152,7 +148,7 @@ ast_try_fn! {
 
 ast_read_node! {
     strip(n) => ast::strip_relabel(n.cast_mut().cast()).addr() as u64;
-    tag(n) => sift_pg_node_tag_code(n) as u64;
+    tag(n) => if n.is_null() { 0 } else { sift_pg_base::sys::pg_tag_code((*n.cast::<pg::Node>()).type_.0 as usize) };
     var_info(n) => {
         let v = &*n.cast::<pg::Var>();
         let empty = v.varnullingrels.is_null() || (*v.varnullingrels).nwords == 0;

@@ -140,89 +140,532 @@ pub unsafe fn ExecMaterializeSlot(slot: *mut TupleTableSlot) {
     unsafe { (*(*slot).tts_ops).materialize.unwrap_unchecked()(slot) }
 }
 
+pub use super::apply_sort_comparator as ApplySortComparator;
+
+#[inline(always)]
+pub(crate) unsafe fn pgstat_should_count_relation(rel: Relation) -> bool {
+    // SAFETY: caller passes an open relation.
+    unsafe {
+        if !(*rel).pgstat_info.is_null() {
+            true
+        } else if (*rel).pgstat_enabled {
+            super::pgstat_assoc_relation(rel);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// # Safety
+/// `index` must be open. Can raise an error.
+#[inline(always)]
+pub unsafe fn pgstat_count_index_tuples(index: Relation, delta: i64) {
+    // SAFETY: caller passes an open relation.
+    unsafe {
+        if pgstat_should_count_relation(index) {
+            (*(*index).pgstat_info).counts.tuples_returned += delta;
+        }
+    }
+}
+
+/// # Safety
+/// `table` must be open. Can raise an error.
+#[inline(always)]
+pub unsafe fn table_index_fetch_begin(table: Relation) -> *mut IndexFetchTableData {
+    // SAFETY: caller passes an open relation whose table AM provides `index_fetch_begin`.
+    unsafe {
+        #[cfg(feature = "pg19")]
+        {
+            call!(table, index_fetch_begin(table, 0))
+        }
+        #[cfg(not(feature = "pg19"))]
+        {
+            call!(table, index_fetch_begin(table))
+        }
+    }
+}
+
+/// # Safety
+/// `fetch` must be an open index fetch descriptor. Can raise an error.
+#[inline(always)]
+pub unsafe fn table_index_fetch_end(fetch: *mut IndexFetchTableData) {
+    // SAFETY: caller passes an open index fetch descriptor.
+    unsafe { call!((*fetch).rel, index_fetch_end(fetch)) }
+}
+
+/// # Safety
+/// `fetch` must be open, `tid`, `again` and `all_dead` valid, `snapshot` live, and `slot` matching. Can raise an error.
+#[inline(always)]
+pub unsafe fn table_index_fetch_tuple(
+    fetch: *mut IndexFetchTableData,
+    tid: ItemPointer,
+    snapshot: Snapshot,
+    slot: *mut TupleTableSlot,
+    again: *mut bool,
+    all_dead: *mut bool,
+) -> bool {
+    // SAFETY: caller passes an open fetch descriptor, live snapshot, and matching slot/pointers.
+    unsafe {
+        refuse_logical_decoding();
+        call!((*fetch).rel, index_fetch_tuple(fetch, tid, snapshot, slot, again, all_dead))
+    }
+}
+
+/// # Safety
+/// `rel` must be open, `tid` valid, `snap` live, and `slot` matching. Can raise an error.
+#[inline(always)]
+pub unsafe fn table_tuple_fetch_row_version(
+    rel: Relation,
+    tid: ItemPointer,
+    snap: Snapshot,
+    slot: *mut TupleTableSlot,
+) -> bool {
+    // SAFETY: caller passes an open relation, live snapshot, and matching slot.
+    unsafe {
+        refuse_logical_decoding();
+        call!(rel, tuple_fetch_row_version(rel, tid, snap, slot))
+    }
+}
+
+const TIDRANGE_SCAN_FLAGS: ScanOptions =
+    ScanOptions(ScanOptions::SO_TYPE_TIDRANGESCAN.0 | ScanOptions::SO_ALLOW_PAGEMODE.0);
+
+/// # Safety
+/// `rel` must be open, `snapshot` live, and `low`/`high` valid item pointers. Can raise an error.
+#[inline]
+pub unsafe fn table_beginscan_tidrange(
+    rel: Relation,
+    snapshot: Snapshot,
+    low: ItemPointer,
+    high: ItemPointer,
+) -> TableScanDesc {
+    // SAFETY: caller passes an open relation, live snapshot, and valid bounds.
+    unsafe {
+        let scan = call!(rel, scan_begin(rel, snapshot, 0, null_mut(), null_mut(), TIDRANGE_SCAN_FLAGS.0));
+        call!((*scan.cast::<TableScanDescData>()).rs_rd, scan_set_tidrange(scan, low, high));
+        scan
+    }
+}
+
+/// # Safety
+/// `scan` must be an open TID-range scan and `low`/`high` valid item pointers. Can raise an error.
+#[inline]
+pub unsafe fn table_rescan_tidrange(scan: TableScanDesc, low: ItemPointer, high: ItemPointer) {
+    // SAFETY: caller passes an open TID-range scan and valid bounds.
+    unsafe {
+        let rel = (*scan.cast::<TableScanDescData>()).rs_rd;
+        call!(rel, scan_rescan(scan, null_mut(), false, false, false, false));
+        call!(rel, scan_set_tidrange(scan, low, high));
+    }
+}
+
+/// # Safety
+/// `scan` must be an open TID-range scan and `slot` a matching slot. Can raise an error.
+#[inline(always)]
+pub unsafe fn table_scan_getnextslot_tidrange(
+    scan: TableScanDesc,
+    direction: ScanDirection,
+    slot: *mut TupleTableSlot,
+) -> bool {
+    // SAFETY: caller passes an open TID-range scan and matching slot.
+    unsafe { call!((*scan.cast::<TableScanDescData>()).rs_rd, scan_getnextslot_tidrange(scan, direction, slot)) }
+}
+
+/// # Safety
+/// `table` and `index` must be open, `info` live, and `scan` null or open. Can raise an error.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn table_index_build_scan_ex(
+    table: Relation,
+    index: Relation,
+    info: *mut super::IndexInfo,
+    allow_sync: bool,
+    progress: bool,
+    callback: super::IndexBuildCallback,
+    state: *mut ::core::ffi::c_void,
+    scan: TableScanDesc,
+) -> f64 {
+    // SAFETY: caller passes open relations and valid build state.
+    unsafe {
+        call!(
+            table,
+            index_build_range_scan(
+                table,
+                index,
+                info,
+                allow_sync,
+                false,
+                progress,
+                0,
+                super::InvalidBlockNumber,
+                callback,
+                state,
+                scan
+            )
+        )
+    }
+}
+
+/// # Safety
+/// As [`table_index_build_scan_ex`] with `allow_sync = true`.
+#[inline]
+pub unsafe fn table_index_build_scan(
+    table: Relation,
+    index: Relation,
+    info: *mut super::IndexInfo,
+    progress: bool,
+    callback: super::IndexBuildCallback,
+    state: *mut ::core::ffi::c_void,
+    scan: TableScanDesc,
+) -> f64 {
+    // SAFETY: caller passes open relations and valid build state.
+    unsafe { table_index_build_scan_ex(table, index, info, true, progress, callback, state, scan) }
+}
+
+/// # Safety
+/// `rel` must be open and output pointers writable. Can raise an error.
+#[inline(always)]
+pub unsafe fn table_relation_estimate_size(
+    rel: Relation,
+    pages: *mut super::BlockNumber,
+    tuples: *mut f64,
+    visible: *mut f64,
+) {
+    // SAFETY: caller passes an open relation and writable output pointers.
+    unsafe { call!(rel, relation_estimate_size(rel, null_mut(), pages, tuples, visible)) }
+}
+
+/// # Safety
+/// `toast` must be open, `length` bytes from `offset` must be inside the `size` bytes of `value`, and `slice` must
+/// have room for a header and for them. Can raise an error.
+#[inline]
+pub unsafe fn table_relation_fetch_toast_slice(
+    toast: Relation,
+    value: Oid,
+    size: i32,
+    offset: i32,
+    length: i32,
+    slice: *mut varlena,
+) {
+    // SAFETY: caller passes an open toast relation and valid slice buffer.
+    unsafe {
+        if size < 0 || offset < 0 || length < 0 {
+            super::raise(|| {
+                _ = super::errmsg_internal(
+                    c"invalid toast slice: offset %d, length %d, value size %d".as_ptr(),
+                    offset,
+                    length,
+                    size,
+                )
+            });
+        }
+        if length > size - offset {
+            super::raise(|| _ = super::errmsg_internal(c"slice length is too big".as_ptr()));
+        }
+        call!(toast, relation_fetch_toast_slice(toast, value, size, offset, length, slice))
+    }
+}
+
+/// # Safety
+/// `slot` must be live. Can raise an error.
+#[inline(always)]
+pub unsafe fn ExecClearTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot {
+    // SAFETY: caller passes a live slot whose ops table provides `clear`.
+    unsafe {
+        (*(*slot).tts_ops).clear.unwrap_unchecked()(slot);
+        slot
+    }
+}
+
+/// # Safety
+/// `to` and `from` must be distinct live slots with matching descriptors, and `from` non-empty. Can raise an error.
+#[inline(always)]
+pub unsafe fn ExecCopySlot(to: *mut TupleTableSlot, from: *mut TupleTableSlot) -> *mut TupleTableSlot {
+    // SAFETY: caller passes live slots with matching descriptors.
+    unsafe {
+        (*(*to).tts_ops).copyslot.unwrap_unchecked()(to, from);
+        to
+    }
+}
+
+/// # Safety
+/// `slot` must be live. Can raise an error.
+#[inline(always)]
+pub unsafe fn ExecCopySlotMinimalTuple(slot: *mut TupleTableSlot) -> MinimalTuple {
+    // SAFETY: caller passes a live slot whose ops table provides `copy_minimal_tuple`.
+    unsafe {
+        #[cfg(feature = "pg17")]
+        {
+            (*(*slot).tts_ops).copy_minimal_tuple.unwrap_unchecked()(slot)
+        }
+        #[cfg(not(feature = "pg17"))]
+        {
+            (*(*slot).tts_ops).copy_minimal_tuple.unwrap_unchecked()(slot, 0)
+        }
+    }
+}
+
+/// # Safety
+/// `state` and `context` must be live and `is_null` writable. Can raise an error.
+#[inline(always)]
+pub unsafe fn ExecEvalExpr(state: *mut ExprState, context: *mut ExprContext, is_null: *mut bool) -> Datum {
+    // SAFETY: caller passes live state, context, and writable null flag.
+    unsafe { (*state).evalfunc.unwrap_unchecked()(state, context, is_null) }
+}
+
+/// # Safety
+/// `state` and `context` must be live and `is_null` writable. Can raise an error.
+#[inline(always)]
+pub unsafe fn ExecEvalExprSwitchContext(state: *mut ExprState, context: *mut ExprContext, is_null: *mut bool) -> Datum {
+    // SAFETY: matches PG's ExecEvalExprSwitchContext; PG error handling resets CurrentMemoryContext on longjmp.
+    unsafe {
+        let old = super::CurrentMemoryContext;
+        super::CurrentMemoryContext = (*context).ecxt_per_tuple_memory;
+        let ret = ExecEvalExpr(state, context, is_null);
+        super::CurrentMemoryContext = old;
+        ret
+    }
+}
+
+/// # Safety
+/// `qual` must be null or a live qual `ExprState` and `context` live. Can raise an error.
+#[inline(always)]
+pub unsafe fn ExecQual(qual: *mut ExprState, context: *mut ExprContext) -> bool {
+    if qual.is_null() {
+        return true;
+    }
+    let mut is_null = false;
+    // SAFETY: caller passes a live qual ExprState and ExprContext.
+    unsafe { ExecEvalExprSwitchContext(qual, context, &raw mut is_null) != 0 }
+}
+
+/// # Safety
+/// `proj` must be a live `ProjectionInfo`. Can raise an error.
+#[inline(always)]
+pub unsafe fn ExecProject(proj: *mut super::ProjectionInfo) -> *mut TupleTableSlot {
+    // SAFETY: matches PG's ExecProject inline helper.
+    unsafe {
+        let econtext = (*proj).pi_exprContext;
+        let state = &raw mut (*proj).pi_state;
+        let slot = (*state).resultslot;
+        ExecClearTuple(slot);
+        let mut is_null = false;
+        let _ = ExecEvalExprSwitchContext(state, econtext, &raw mut is_null);
+        (*slot).tts_flags &= !(super::TTS_FLAG_EMPTY as u16);
+        (*slot).tts_nvalid = (*(*slot).tts_tupleDescriptor).natts as i16;
+        slot
+    }
+}
+
+/// # Safety
+/// `slot` must be live, `attnum < 0`, and `is_null` writable. Can raise an error.
+#[inline(always)]
+pub unsafe fn slot_getsysattr(slot: *mut TupleTableSlot, attnum: c_int, is_null: *mut bool) -> Datum {
+    // SAFETY: TableOidAttributeNumber = -6, SelfItemPointerAttributeNumber = -1 (sysattr.h).
+    unsafe {
+        if attnum == -6 {
+            *is_null = false;
+            return (*slot).tts_tableOid as Datum;
+        }
+        if attnum == -1 {
+            *is_null = false;
+            return (&raw mut (*slot).tts_tid).addr();
+        }
+        (*(*slot).tts_ops).getsysattr.unwrap_unchecked()(slot, attnum, is_null)
+    }
+}
+
+/// # Safety
+/// Must be called in a backend. Can raise an error if an interrupt is pending.
+#[inline(always)]
+pub unsafe fn CHECK_FOR_INTERRUPTS() {
+    // SAFETY: backend owns InterruptPending; ProcessInterrupts handles cancellation/termination.
+    unsafe {
+        if super::InterruptPending != 0 {
+            super::ProcessInterrupts();
+        }
+    }
+}
+
+/// # Safety
+/// `tuple` must point to a live `HeapTupleHeaderData`.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetRawXmin(tuple: *mut super::HeapTupleHeaderData) -> super::TransactionId {
+    // SAFETY: caller passes a live heap tuple header.
+    unsafe { (*tuple).t_choice.t_heap.t_xmin }
+}
+
+/// # Safety
+/// `tuple` must point to a live `HeapTupleHeaderData`.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderXminFrozen(tuple: *mut super::HeapTupleHeaderData) -> bool {
+    const XMIN_FROZEN: u16 = 0x0100 | 0x0200;
+    // SAFETY: caller passes a live heap tuple header.
+    unsafe { ((*tuple).t_infomask & XMIN_FROZEN) == XMIN_FROZEN }
+}
+
+/// # Safety
+/// `tuple` must point to a live `HeapTupleHeaderData`.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetXmin(tuple: *mut super::HeapTupleHeaderData) -> super::TransactionId {
+    // SAFETY: caller passes a live heap tuple header.
+    unsafe {
+        if HeapTupleHeaderXminFrozen(tuple) { super::FrozenTransactionId } else { HeapTupleHeaderGetRawXmin(tuple) }
+    }
+}
+
+const HEAP_XMAX_KEYSHR_LOCK: u16 = 0x0010;
+const HEAP_XMAX_EXCL_LOCK: u16 = 0x0040;
+const HEAP_XMAX_LOCK_ONLY: u16 = 0x0080;
+const HEAP_XMAX_IS_MULTI: u16 = 0x1000;
+const HEAP_XMAX_LOCK_MASK: u16 = HEAP_XMAX_KEYSHR_LOCK | HEAP_XMAX_EXCL_LOCK;
+
+/// # Safety
+/// `tuple` must point to a live `HeapTupleHeaderData`. Can raise an error when resolving multixacts.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetUpdateXid(tuple: *mut super::HeapTupleHeaderData) -> super::TransactionId {
+    // SAFETY: caller passes a live heap tuple header.
+    unsafe {
+        let infomask = (*tuple).t_infomask;
+        if (infomask & super::HEAP_XMAX_INVALID as u16) == 0
+            && (infomask & HEAP_XMAX_IS_MULTI) != 0
+            && (infomask & HEAP_XMAX_LOCK_ONLY) == 0
+        {
+            HeapTupleGetUpdateXid(tuple)
+        } else {
+            (*tuple).t_choice.t_heap.t_xmax
+        }
+    }
+}
+
+/// # Safety
+/// `infomask` is a heap tuple header `t_infomask` value.
+#[inline(always)]
+pub const unsafe fn HEAP_XMAX_IS_LOCKED_ONLY(infomask: u16) -> bool {
+    (infomask & HEAP_XMAX_LOCK_ONLY) != 0
+        || (infomask & (HEAP_XMAX_IS_MULTI | HEAP_XMAX_LOCK_MASK)) == HEAP_XMAX_EXCL_LOCK
+}
+
+/// # Safety
+/// `tuple` must point to a live `HeapTupleData` with a valid `t_data`.
+#[inline(always)]
+pub unsafe fn HeapTupleIsHeapOnly(tuple: super::HeapTuple) -> bool {
+    // SAFETY: caller passes a live heap tuple with initialized t_data.
+    unsafe { ((*(*tuple).t_data).t_infomask2 & super::HEAP_ONLY_TUPLE) != 0 }
+}
+
+/// # Safety
+/// `es` must be a live `EState` and `grp` a 1-based parameter slot index.
+#[inline(always)]
+pub unsafe fn exec_param_slot(es: *mut super::EState, grp: c_int) -> *mut Datum {
+    // SAFETY: caller passes a valid 1-based index into es_param_exec_vals.
+    unsafe { &raw mut (*(*es).es_param_exec_vals.add((grp - 1) as usize)).value }
+}
+
+/// # Safety
+/// `estate` must be a live `EState`. Can raise an error when allocating the context.
+#[inline(always)]
+pub unsafe fn GetPerTupleExprContext(estate: *mut super::EState) -> *mut super::ExprContext {
+    // SAFETY: caller passes a live EState.
+    unsafe {
+        let ec = (*estate).es_per_tuple_exprcontext;
+        if !ec.is_null() { ec } else { super::MakePerTupleExprContext(estate) }
+    }
+}
+
+/// # Safety
+/// `ec` must be a live `ExprContext`. Can raise an error.
+#[inline(always)]
+pub unsafe fn ResetExprContext(ec: *mut ExprContext) {
+    // SAFETY: caller passes a live ExprContext.
+    unsafe { super::MemoryContextReset((*ec).ecxt_per_tuple_memory) }
+}
+
+/// # Safety
+/// `es` must be a live `EState`. Can raise an error.
+#[inline(always)]
+pub unsafe fn ResetPerTupleExprContext(es: *mut super::EState) {
+    // SAFETY: caller passes a live EState.
+    unsafe {
+        let ec = (*es).es_per_tuple_exprcontext;
+        if !ec.is_null() {
+            ResetExprContext(ec);
+        }
+    }
+}
+
+/// # Safety
+/// `vd` must point to a live `VariableStatData`. Can raise an error.
+#[inline(always)]
+pub unsafe fn ReleaseVariableStats(vd: *mut super::VariableStatData) {
+    // SAFETY: caller passes a live VariableStatData.
+    unsafe {
+        let tup = (*vd).statsTuple;
+        if !tup.is_null()
+            && let Some(free) = (*vd).freefunc
+        {
+            free(tup);
+        }
+    }
+}
+
+/// # Safety
+/// Reads PostgreSQL backend global `XactIsoLevel`.
+#[inline(always)]
+pub unsafe fn IsolationIsSerializable() -> bool {
+    // SAFETY: backend owns XactIsoLevel.
+    unsafe { super::XactIsoLevel == super::XACT_SERIALIZABLE }
+}
+
+/// # Safety
+/// Reads PostgreSQL backend global `ParallelWorkerNumber`.
+#[inline(always)]
+pub unsafe fn IsParallelWorker() -> bool {
+    // SAFETY: backend owns ParallelWorkerNumber.
+    unsafe { super::ParallelWorkerNumber >= 0 }
+}
+
+/// # Safety
+/// Pure computation over a `FullTransactionId` and `TransactionId`.
+#[inline(always)]
+pub const unsafe fn full_xid_allowable(next_fxid: super::FullTransactionId, xid: super::TransactionId) -> u64 {
+    if xid < super::FirstNormalTransactionId {
+        xid as u64
+    } else {
+        super::full_xid_from_allowable_at(next_fxid.value, xid)
+    }
+}
+
+/// # Safety
+/// `tag` must point to writable `LOCKTAG` storage.
+#[inline(always)]
+pub unsafe fn set_locktag_relation(tag: *mut super::LOCKTAG, dbid: Oid, relid: Oid) {
+    // SAFETY: caller passes writable LOCKTAG storage.
+    unsafe {
+        *tag = super::LOCKTAG {
+            locktag_field1: dbid,
+            locktag_field2: relid,
+            locktag_field3: 0,
+            locktag_field4: 0,
+            locktag_type: super::LOCKTAG_RELATION as u8,
+            locktag_lockmethodid: super::DEFAULT_LOCKMETHOD as u8,
+        };
+    }
+}
+
+/// # Safety
+/// `proc_number` must identify a valid `PGPROC` slot.
+#[inline(always)]
+pub unsafe fn proc_xid(proc_number: c_int) -> super::TransactionId {
+    // SAFETY: caller passes a valid proc number in ProcGlobal->allProcs.
+    unsafe { (*ProcNumberGetProc(proc_number)).xid }
+}
+
 // SAFETY: every pointer must address a live object of its type. All of them can raise an error.
 unsafe extern "C-unwind" {
-    #[link_name = "sift_shim_index_fetch_begin"]
-    pub fn table_index_fetch_begin(table: Relation) -> *mut IndexFetchTableData;
-    #[link_name = "sift_shim_index_fetch_end"]
-    pub fn table_index_fetch_end(fetch: *mut IndexFetchTableData);
-    #[link_name = "sift_shim_index_fetch_tuple"]
-    pub fn table_index_fetch_tuple(
-        fetch: *mut IndexFetchTableData,
-        tid: ItemPointer,
-        snapshot: Snapshot,
-        slot: *mut TupleTableSlot,
-        again: *mut bool,
-        all_dead: *mut bool,
-    ) -> bool;
-    #[link_name = "sift_shim_clear_slot"]
-    pub fn ExecClearTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot;
-    #[link_name = "sift_shim_copy_slot"]
-    pub fn ExecCopySlot(to: *mut TupleTableSlot, from: *mut TupleTableSlot) -> *mut TupleTableSlot;
-    #[link_name = "sift_shim_copy_minimal"]
-    pub fn ExecCopySlotMinimalTuple(slot: *mut TupleTableSlot) -> MinimalTuple;
-    #[link_name = "sift_shim_qual"]
-    pub fn ExecQual(qual: *mut ExprState, context: *mut ExprContext) -> bool;
-    #[link_name = "sift_shim_eval_expr"]
-    pub fn ExecEvalExprSwitchContext(state: *mut ExprState, context: *mut ExprContext, is_null: *mut bool) -> Datum;
-    #[link_name = "sift_shim_check_interrupts"]
-    pub fn CHECK_FOR_INTERRUPTS();
-    /// # Safety
-    /// `toast` must be open, `length` bytes from `offset` must be inside the `size` bytes of `value`, and `slice` must
-    /// have room for a header and for them. Can raise an error.
-    #[link_name = "sift_shim_table_relation_fetch_toast_slice"]
-    pub fn table_relation_fetch_toast_slice(
-        toast: Relation,
-        value: Oid,
-        size: i32,
-        offset: i32,
-        length: i32,
-        slice: *mut varlena,
-    );
-    #[link_name = "sift_shim_tuple_xmin"]
-    pub fn HeapTupleHeaderGetXmin(tuple: *mut super::HeapTupleHeaderData) -> super::TransactionId;
-    #[link_name = "sift_shim_tuple_update_xid"]
-    pub fn HeapTupleHeaderGetUpdateXid(tuple: *mut super::HeapTupleHeaderData) -> super::TransactionId;
-    #[link_name = "sift_shim_xmax_is_locked_only"]
-    pub fn HEAP_XMAX_IS_LOCKED_ONLY(infomask: u16) -> bool;
-    #[link_name = "sift_shim_index_build_scan"]
-    pub fn table_index_build_scan(
-        table: Relation,
-        index: Relation,
-        info: *mut super::IndexInfo,
-        progress: bool,
-        callback: super::IndexBuildCallback,
-        state: *mut ::core::ffi::c_void,
-        scan: TableScanDesc,
-    ) -> f64;
-    #[link_name = "sift_shim_relation_estimate_size"]
-    pub fn table_relation_estimate_size(
-        rel: Relation,
-        pages: *mut super::BlockNumber,
-        tuples: *mut f64,
-        visible: *mut f64,
-    );
-    #[link_name = "sift_shim_tuple_raw_xmin"]
-    pub fn HeapTupleHeaderGetRawXmin(tuple: *mut super::HeapTupleHeaderData) -> super::TransactionId;
-    #[link_name = "sift_shim_tuple_xmin_frozen"]
-    pub fn HeapTupleHeaderXminFrozen(tuple: *mut super::HeapTupleHeaderData) -> bool;
-    #[link_name = "sift_shim_tuple_is_heap_only"]
-    pub fn HeapTupleIsHeapOnly(tuple: super::HeapTuple) -> bool;
-    #[link_name = "sift_shim_beginscan_tidrange"]
-    pub fn table_beginscan_tidrange(
-        rel: Relation,
-        snapshot: Snapshot,
-        low: ItemPointer,
-        high: ItemPointer,
-    ) -> TableScanDesc;
-    #[link_name = "sift_shim_rescan_tidrange"]
-    pub fn table_rescan_tidrange(scan: TableScanDesc, low: ItemPointer, high: ItemPointer);
-    #[link_name = "sift_shim_getnextslot_tidrange"]
-    pub fn table_scan_getnextslot_tidrange(
-        scan: TableScanDesc,
-        direction: super::ScanDirection,
-        slot: *mut TupleTableSlot,
-    ) -> bool;
+    fn HeapTupleGetUpdateXid(tuple: *const super::HeapTupleHeaderData) -> super::TransactionId;
+    fn ProcNumberGetProc(proc_number: c_int) -> *mut super::PGPROC;
     #[link_name = "sift_shim_file_read"]
     pub fn FileRead(
         file: super::File,
@@ -241,35 +684,10 @@ unsafe extern "C-unwind" {
     ) -> isize;
     #[link_name = "sift_shim_parallel_workers"]
     pub fn RelationGetParallelWorkers(rel: Relation, fallback: ::core::ffi::c_int) -> ::core::ffi::c_int;
-    #[link_name = "sift_shim_per_tuple_context"]
-    pub fn GetPerTupleExprContext(estate: *mut super::EState) -> *mut super::ExprContext;
-    #[link_name = "sift_shim_count_index_tuples"]
-    pub fn pgstat_count_index_tuples(index: Relation, delta: i64);
-    #[link_name = "sift_shim_project"]
-    pub fn ExecProject(proj: *mut super::ProjectionInfo) -> *mut TupleTableSlot;
-    #[link_name = "sift_shim_eval_expr_direct"]
-    pub fn ExecEvalExpr(state: *mut ExprState, context: *mut ExprContext, is_null: *mut bool) -> Datum;
-    #[link_name = "sift_shim_slot_getsysattr"]
-    pub fn slot_getsysattr(slot: *mut TupleTableSlot, attnum: c_int, is_null: *mut bool) -> Datum;
-    #[link_name = "sift_shim_apply_sort_comparator"]
-    pub fn ApplySortComparator(a: Datum, a_null: bool, b: Datum, b_null: bool, ssup: super::SortSupport) -> c_int;
-    #[link_name = "sift_shim_fetch_row_version"]
-    pub fn table_tuple_fetch_row_version(
-        rel: Relation,
-        tid: ItemPointer,
-        snap: Snapshot,
-        slot: *mut TupleTableSlot,
-    ) -> bool;
     #[link_name = "sift_shim_epq_has_sub"]
     pub fn epq_has_sub(epq: *mut super::EPQState, rti: super::Index) -> bool;
     #[link_name = "sift_shim_epq_take_done"]
     pub fn epq_take_done(epq: *mut super::EPQState, rti: super::Index, test_out: *mut *mut TupleTableSlot) -> bool;
-    #[link_name = "sift_shim_exec_param_slot"]
-    pub fn exec_param_slot(es: *mut super::EState, grp: c_int) -> *mut Datum;
-    #[link_name = "sift_shim_reset_per_tuple_ecxt"]
-    pub fn ResetPerTupleExprContext(es: *mut super::EState);
-    #[link_name = "sift_shim_reset_ecxt"]
-    pub fn ResetExprContext(ec: *mut ExprContext);
     #[link_name = "sift_shim_fill_ts_lexeme"]
     pub fn fill_ts_lexeme(buf: *mut core::ffi::c_void, lexeme: *mut core::ffi::c_char, filter: bool);
     #[link_name = "sift_shim_ts_lexeme_size"]
@@ -280,25 +698,6 @@ unsafe extern "C-unwind" {
     pub fn SpinLockAcquire(lock: *mut super::slock_t);
     #[link_name = "sift_shim_spin_release"]
     pub fn SpinLockRelease(lock: *mut super::slock_t);
-    #[link_name = "sift_shim_isolation_serializable"]
-    pub fn IsolationIsSerializable() -> bool;
-    #[link_name = "sift_shim_is_parallel_worker"]
-    pub fn IsParallelWorker() -> bool;
-    #[link_name = "sift_shim_full_xid_allowable"]
-    pub fn full_xid_allowable(next_fxid: super::FullTransactionId, xid: super::TransactionId) -> u64;
-    #[link_name = "sift_shim_release_variable_stats"]
-    pub fn ReleaseVariableStats(vd: *mut super::VariableStatData);
-    #[link_name = "sift_shim_index_build_scan_ex"]
-    pub fn table_index_build_scan_ex(
-        table: Relation,
-        index: Relation,
-        info: *mut super::IndexInfo,
-        allow_sync: bool,
-        progress: bool,
-        callback: super::IndexBuildCallback,
-        state: *mut ::core::ffi::c_void,
-        scan: TableScanDesc,
-    ) -> f64;
     #[cfg(not(feature = "pg17"))]
     #[link_name = "ProcessParallelMessages"]
     pub fn read_parallel_messages();
@@ -332,10 +731,6 @@ unsafe extern "C-unwind" {
         str_out: *mut *mut ::core::ffi::c_char,
         flags_out: *mut u16,
     ) -> c_int;
-    #[link_name = "sift_shim_set_locktag_relation"]
-    pub fn set_locktag_relation(tag: *mut super::LOCKTAG, dbid: Oid, relid: Oid);
-    #[link_name = "sift_shim_proc_xid"]
-    pub fn proc_xid(proc_number: c_int) -> super::TransactionId;
     #[link_name = "sift_shim_support_kind"]
     pub fn support_kind(req: *const super::Node) -> c_int;
     #[link_name = "sift_shim_support_simplify"]

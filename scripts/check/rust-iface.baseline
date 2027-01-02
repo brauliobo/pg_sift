@@ -92,7 +92,7 @@ sift-pg-col rust_raw 65
 sift-pg-core extern_c 194
 sift-pg-core many_args 2
 sift-pg-core out_param 23
-sift-pg-core raw_ptr 204
+sift-pg-core raw_ptr 203
 sift-pg-core rust_raw 37
 sift-pg-f1 extern_c 545
 sift-pg-f1 many_args 91

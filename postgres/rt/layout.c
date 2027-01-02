@@ -168,10 +168,3 @@ const uint8 sift_pg_rewrite_codes[1024] = {
 	[T_SampleScan] = 82, [T_IndexScan] = 83, [T_IndexOnlyScan] = 84, [T_BitmapHeapScan] = 85,
 	[T_TidScan] = 86, [T_TidRangeScan] = 87, [T_ForeignScan] = 88,
 };
-int sift_pg_node_tag_code(const Node *n) {
-	unsigned int tag;
-	if (n == NULL)
-		return 0;
-	tag = nodeTag(n);
-	return tag < lengthof(sift_pg_tag_codes) && sift_pg_tag_codes[tag] ? sift_pg_tag_codes[tag] : 99;
-}

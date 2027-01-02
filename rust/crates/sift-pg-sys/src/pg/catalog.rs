@@ -10,11 +10,19 @@ of_live! {
     RelationGetNumberOfAttributes(relation: Relation) -> i16 => (*(*relation).rd_rel).relnatts;
 }
 
+/// # Safety
+/// `index` must be open. Can raise an error.
+#[inline(always)]
+pub unsafe fn pgstat_count_index_scan(index: Relation) {
+    // SAFETY: caller passes an open relation.
+    unsafe {
+        if super::table::pgstat_should_count_relation(index) {
+            (*(*index).pgstat_info).counts.numscans += 1;
+        }
+    }
+}
+
 unsafe extern "C-unwind" {
-    /// # Safety
-    /// `index` must be open. Can raise an error.
-    #[link_name = "sift_shim_count_index_scan"]
-    pub fn pgstat_count_index_scan(index: Relation);
     pub fn list_delete_first(list: *mut List) -> *mut List;
     pub fn makeFromExpr(fromlist: *mut List, quals: *mut Node) -> *mut super::FromExpr;
     pub fn makeVarFromTargetEntry(varno: c_int, tle: *mut super::TargetEntry) -> *mut super::Var;
