@@ -469,11 +469,6 @@ pub unsafe extern "C" fn sift_colz_compress(
         0
     }
 }
-#[cfg(feature = "host-pg")]
-unsafe fn decode_zstd(dctx: *mut sift_abi::handles::ZstdDCtx, src: &[u8], dst: *mut u8, rawlen: usize) -> bool {
-    // SAFETY: the context and both buffers are live for the call.
-    unsafe { ZSTD_decompressDCtx(dctx, dst, rawlen, src.as_ptr(), src.len()) == rawlen }
-}
 pub unsafe extern "C" fn sift_colz_decompress(
     alg: c_int,
     src: *const u8,
@@ -497,7 +492,7 @@ pub unsafe extern "C" fn sift_colz_decompress(
                     return ZSTD_decompress(dst.cast(), rawlen, src.cast(), clen) == rawlen;
                 }
                 let bytes = crate::guard::opt_slice(src.cast::<u8>(), clen);
-                return decode_zstd(dctx, bytes, dst.cast(), rawlen);
+                return ZSTD_decompressDCtx(dctx, dst.cast(), rawlen, bytes.as_ptr(), bytes.len()) == rawlen;
             }
         }
         false

@@ -16,20 +16,18 @@ static NREBINDS: AtomicI32 = AtomicI32::new(0);
 fn cpu_ptr() -> *const CSiftCpu {
     (&raw const sift_cpu).cast::<CSiftCpu>()
 }
-unsafe fn invoke_rebind(raw: *mut u8) {
-    unsafe {
-        if raw.is_null() {
-            return;
-        }
-        let fn_ptr: unsafe extern "C" fn(*const CSiftCpu) =
-            { *(&raw const raw).cast::<unsafe extern "C" fn(*const CSiftCpu)>() };
-        fn_ptr(cpu_ptr());
-    }
-}
 pub fn run_rebinds() {
     let n = (NREBINDS.load(Ordering::Acquire).max(0) as usize).min(SIFT_MAX_REBINDS);
     for slot in &REBINDS[..n] {
-        unsafe { invoke_rebind(slot.load(Ordering::Acquire).cast()) };
+        let raw = slot.load(Ordering::Acquire);
+        if !raw.is_null() {
+            // SAFETY: every non-null slot was stored by `sift_cpu_register` from a valid callback.
+            unsafe {
+                let fn_ptr: unsafe extern "C" fn(*const CSiftCpu) =
+                    *(&raw const raw).cast::<unsafe extern "C" fn(*const CSiftCpu)>();
+                fn_ptr(cpu_ptr());
+            }
+        }
     }
 }
 #[unsafe(no_mangle)]

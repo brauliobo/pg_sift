@@ -164,7 +164,7 @@ pub unsafe fn try_in_frame<T, E, F: FnOnce() -> T>(
     unsafe {
         let mut st = enter(try_tramp::<T, F>, (&raw mut call).cast(), err);
         if !st.is_ok() || call.out.is_none() || kept::any() {
-            st = settle_try(st, err, call.func.is_none(), call.out.is_some());
+            st = settle_try(st, err.as_mut(), call.func.is_none(), call.out.is_some());
             if !st.is_ok() {
                 return Err(fail(st));
             }
@@ -173,20 +173,16 @@ pub unsafe fn try_in_frame<T, E, F: FnOnce() -> T>(
     }
 }
 
-/// # Safety
-/// `err` must be null or a valid, writable `SiftErrBuf`.
 #[cold]
 #[inline(never)]
-unsafe fn settle_try(st: SiftStatus, err: *mut SiftErrBuf, called: bool, returned: bool) -> SiftStatus {
-    // SAFETY: the caller upholds the same contract.
-    unsafe {
-        match kept::settle(st, err.as_mut()) {
-            SiftStatus::Ok if !called => {
-                write_error(err, &SiftError::invariant("a try frame returned without calling its function"))
-            }
-            SiftStatus::Ok if !returned => report_last_panic(err.as_mut()),
-            st => st,
+fn settle_try(st: SiftStatus, mut err: Option<&mut SiftErrBuf>, called: bool, returned: bool) -> SiftStatus {
+    match kept::settle(st, err.as_deref_mut()) {
+        SiftStatus::Ok if !called => {
+            let e = SiftError::invariant("a try frame returned without calling its function");
+            err.map_or_else(|| e.status(), |eb| write_to(eb, &e))
         }
+        SiftStatus::Ok if !returned => report_last_panic(err),
+        st => st,
     }
 }
 
