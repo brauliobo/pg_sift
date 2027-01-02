@@ -190,7 +190,7 @@ pub(crate) fn put_image(v: &mut CSiftVec, dict: &CSiftGranuleDict, code: u32, ro
         let i = code as usize;
         let offsets = opt_slice(dict.off, i + 2);
         let (start, end) = (offsets[i], offsets[i + 1]);
-        let bytes = opt_slice(dict.bytes.add(start as usize).cast::<u8>(), (end - start) as usize);
+        let bytes = &opt_slice(dict.bytes.cast::<u8>(), end as usize)[start as usize..end as usize];
         match dst {
             SvecMut::Uuid(_) => {
                 dst.write_key(row, uuid_be_words(bytes))?;

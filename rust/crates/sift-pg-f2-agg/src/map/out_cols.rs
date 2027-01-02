@@ -6,7 +6,7 @@ use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_exec::unnest::plan::CSiftUnEmit;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::views::UnnestPipeView;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -105,7 +105,10 @@ impl<'r> OutCols<'r> {
     pub(crate) fn put_i64(&self, slot: c_int, row: usize, value: i64) {
         assert!(row < VEC_LEN && sift_gather_width(self.vtype(slot)) >= size_of::<i64>(), "a value outside its slot");
         // SAFETY: by `new`, the buffer of a slot holds `VEC_LEN` values of its type, and nobody else uses it now.
-        unsafe { self.data[slot as usize].as_ptr().cast::<u8>().cast::<i64>().add(row).write_unaligned(value) }
+        unsafe {
+            opt_slice_mut(self.data[slot as usize].as_ptr().cast::<u8>(), (row + 1) * 8)[row * 8..row * 8 + 8]
+                .copy_from_slice(&value.to_ne_bytes())
+        }
         self.mark_valid(slot, row);
     }
 }

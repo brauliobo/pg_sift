@@ -229,7 +229,7 @@ pub(crate) fn map_time_frac_impl(
             && let Some(b) = pbr
             && !b.eb.vq_zones.is_null()
         {
-            let vz = &*b.eb.vq_zones.add(o.g() as usize);
+            let vz = &sift_pg_base::guard::opt_slice(b.eb.vq_zones, o.g() as usize + 1)[o.g() as usize];
             if zone_has_int_range(vz) {
                 zone = Some(*vz);
             }

@@ -25,14 +25,14 @@ pub(crate) unsafe fn sift_f2pg_two_list_copy(list: *const PgList, is_oid: bool, 
             let iter = sift_pg_base::pg::ast::list_iter_oid(list.cast());
             let n = iter.len() as c_int;
             for (i, oid) in iter.take(max_take).enumerate() {
-                ptr::write_unaligned(out.add(i), oid);
+                sift_pg_base::guard::opt_slice_mut(out, i + 1)[i] = oid;
             }
             n
         } else {
             let iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(list.cast());
             let n = iter.len() as c_int;
             for (i, elem) in iter.take(max_take).enumerate() {
-                ptr::write_unaligned(out.cast::<*mut c_void>().add(i), elem);
+                sift_pg_base::guard::opt_slice_mut(out.cast::<*mut c_void>(), i + 1)[i] = elem;
             }
             n
         }

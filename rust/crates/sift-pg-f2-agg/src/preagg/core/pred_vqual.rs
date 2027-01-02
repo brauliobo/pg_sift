@@ -17,12 +17,13 @@ use sift_abi::handles::SiftStarDim;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_f2_agg::map_preagg::contract_emit::{SAGG_C_TEXT, agg_class_for_oid};
 use sift_f2_agg::preagg_pred::{
-    SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PREAGG_VQUAL_MAX_SPANS, VqSpan, Z_ALL, Z_MAYBE, Z_NONE,
-    vq_eval_zone, vq_intersect_spans, vq_interval_verdict, vq_merge_spans, vq_ranges_implied, vq_span_apply_op,
+    SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PREAGG_VQUAL_MAX_SPANS, VqSpan, Z_ALL, Z_NONE, vq_eval_zone,
+    vq_intersect_spans, vq_interval_verdict, vq_merge_spans, vq_ranges_implied, vq_span_apply_op,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
@@ -31,7 +32,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftZone, ZoneVerdict};
 fn vq_arm_span(arm: super::views::QualRef<'_>, attno: &mut c_int, vartype: &mut u32) -> Option<VqSpan> {
     unsafe {
         let kids = if arm.kind == PQ_AND {
-            sift_pg_base::guard::opt_slice(arm.kids, arm.nkids.max(0) as usize)
+            opt_slice(arm.kids, arm.nkids.max(0) as usize)
         } else {
             core::slice::from_ref(&*arm)
         };
@@ -118,8 +119,8 @@ fn vq_compile_span_clause(
         }
         let mut sp = [VqSpan { lo: 0, hi: 0 }; SIFT_PREAGG_VQUAL_MAX_SPANS];
         let mut nsp = 0usize;
-        for i in 0..narms {
-            let Some(s) = vq_arm_span(super::views::QualRef::new(&*arms.add(i)), &mut vq.attno, &mut vq.vartype) else {
+        for arm in opt_slice(arms, narms) {
+            let Some(s) = vq_arm_span(super::views::QualRef::new(arm), &mut vq.attno, &mut vq.vartype) else {
                 return Ok(false);
             };
             if s.lo <= s.hi && nsp < SIFT_PREAGG_VQUAL_MAX_SPANS {
@@ -322,32 +323,24 @@ const fn u32_to_zv(v: u32) -> ZoneVerdict {
 }
 pub extern "C" fn sift_agg_preagg_vqual_absence(vq: Option<&CSiftPreaggVqual>, o: &GranuleOffer<'_>) -> ZoneVerdict {
     let Some(vqr) = vq else { return ZoneVerdict::ZAll };
+    if o.gd().is_none() {
+        return if !vqr.absent_zones.is_null() { ZoneVerdict::ZMaybe } else { ZoneVerdict::ZAll };
+    }
+    let gu = o.g() as usize;
+    let mut verdict = ZoneVerdict::ZAll;
     unsafe {
-        let or = o;
-        if or.gd().is_none() {
-            return if !vqr.absent_zones.is_null() { ZoneVerdict::ZMaybe } else { ZoneVerdict::ZAll };
-        }
-        let mut verdict = ZoneVerdict::ZAll;
         for zones in sift_pg_base::pg::ast::list_iter_ptr::<SiftZone>(vqr.absent_zones.cast()) {
-            let (has, flags) = if !zones.is_null() { (true, (*zones.add(or.g() as usize)).flags) } else { (false, 0) };
-            let zv = u32_to_zv(if !has || (flags & sift_abi::format::SIFT_ZONE_KEY_EXACT) == 0 {
-                Z_MAYBE
-            } else if (flags & sift_abi::format::SIFT_ZONE_KEY_ALL_ABSENT) != 0 {
-                Z_ALL
+            let flags = if zones.is_null() { 0 } else { opt_slice(zones, gu + 1)[gu].flags };
+            if zones.is_null() || (flags & sift_abi::format::SIFT_ZONE_KEY_EXACT) == 0 {
+                verdict = ZoneVerdict::ZMaybe;
             } else if (flags & sift_abi::format::SIFT_ZONE_KEY_ALL_PRESENT) != 0 {
-                Z_NONE
-            } else {
-                Z_MAYBE
-            });
-            if zv == ZoneVerdict::ZNone {
                 return ZoneVerdict::ZNone;
-            }
-            if zv == ZoneVerdict::ZMaybe {
+            } else if (flags & sift_abi::format::SIFT_ZONE_KEY_ALL_ABSENT) == 0 {
                 verdict = ZoneVerdict::ZMaybe;
             }
         }
-        verdict
     }
+    verdict
 }
 pub(crate) fn sift_agg_preagg_vqual_zone(vqr: &CSiftPreaggVqual, z: Option<&SiftZone>, exc: bool) -> ZoneVerdict {
     let nsp = vqr.nspans.max(0) as usize;

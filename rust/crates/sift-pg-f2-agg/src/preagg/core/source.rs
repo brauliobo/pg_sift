@@ -396,7 +396,10 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                 for oid in oids {
                     let allowed = nvetos <= 0
                         || (0..(nvetos.max(0) as usize)).any(|i| {
-                            sift_preagg_stored_oid_allowed(oid, (*vetos.add(i)).cast::<sift_abi::PgList>().as_ref())
+                            sift_preagg_stored_oid_allowed(
+                                oid,
+                                opt_slice(vetos, i + 1)[i].cast::<sift_abi::PgList>().as_ref(),
+                            )
                         });
                     if allowed {
                         let stored = pg_alloc_cur(size_of::<CSiftPreaggStored>(), true)?.cast::<CSiftPreaggStored>();

@@ -45,7 +45,7 @@ fn attribute(store: StoreView<'_>, att: c_int) -> Option<StoreAttributeLeaves<'_
         return None;
     }
     unsafe {
-        let first = *store.att_first.add(att as usize);
+        let first = sift_pg_base::guard::opt_slice(store.att_first, att as usize + 1)[att as usize];
         let leaves = sift_pg_base::guard::opt_slice(store.leaf_attno, store.ncols.max(0) as usize);
         let count = store_attr_leaves(first, leaves, att as i16) as c_int;
         if count == 0 {

@@ -191,7 +191,7 @@ pub(crate) fn sift_agg_map_narrow_range_preds(
         let mut orig_preds: *mut SiftColPred = ptr::null_mut();
         let mut rewrote = false;
         for k in 0..npred as usize {
-            let p = &mut *preds.add(k);
+            let p = &mut sift_pg_base::guard::opt_slice_mut(preds, k + 1)[k];
             if p.col != range_leaf || p.nvals != 1 || p.vals.is_null() || !pred_is_bound(p.op) {
                 continue;
             }

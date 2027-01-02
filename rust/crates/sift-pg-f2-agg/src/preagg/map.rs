@@ -34,7 +34,7 @@ pub(crate) fn sift_agg_preagg_bind_map(
                 continue;
             }
             let Some(col) = o.columns().get(leaves[j] as usize) else { return Ok(false) };
-            let agg = &mut *pb.agg.add(j);
+            let agg = &mut sift_pg_base::guard::opt_slice_mut(pb.agg, j + 1)[j];
             if ac.arg.jmember == 0
                 || agg.src != ASRC_MEAS
                 || i32::from(col.parent) < 0
@@ -102,7 +102,7 @@ pub(crate) fn map_cell(
         let key = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize);
         let mut matched = false;
         for (j, (call, slot)) in spec.calls.iter().zip(out).enumerate() {
-            let agg = &*pb.agg.add(j);
+            let agg = &sift_pg_base::guard::opt_slice(pb.agg, j + 1)[j];
             if agg.member.is_null() || CStr::from_ptr(agg.member).to_bytes() != key {
                 continue;
             }

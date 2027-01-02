@@ -252,7 +252,7 @@ pub(crate) fn sift_r3_rs_store_prefetch_window(p: Option<&mut CSiftStorePart>, c
             if taken >= win {
                 break;
             }
-            let item = *spans_items.add(cur_span as usize);
+            let item = opt_slice(spans_items, cur_span as usize + 1)[cur_span as usize];
             let mut lo = (if cur_span == span { pf_g.max(cur_g) } else { pf_g }).max(item[0]);
             let hi = item[1];
             let take = (hi.saturating_sub(lo) as usize).min(win.saturating_sub(taken)) as u32;
@@ -266,7 +266,11 @@ pub(crate) fn sift_r3_rs_store_prefetch_window(p: Option<&mut CSiftStorePart>, c
             pf_g = lo;
             if pf_g >= hi {
                 pf_span = cur_span + 1;
-                pf_g = if pf_span < nspans { (*spans_items.add(pf_span as usize))[0] } else { 0 };
+                pf_g = if pf_span < nspans {
+                    opt_slice(spans_items, pf_span as usize + 1)[pf_span as usize][0]
+                } else {
+                    0
+                };
             }
         }
         (*p.r).pf_span = pf_span;

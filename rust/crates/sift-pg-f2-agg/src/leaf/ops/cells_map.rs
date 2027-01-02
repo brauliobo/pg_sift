@@ -41,7 +41,7 @@ pub(crate) fn sift_f2e_pg_cells_line_acc(
         if pm.count_nonnull == 0 {
             return true;
         }
-        let lin = &(*pb.agg.add(j as usize)).lin;
+        let lin = &opt_slice(pb.agg, j as usize + 1)[j as usize].lin;
         let i_u = pm.u.i;
         if !sift_pg_agg_exec::group::cube_approx::sift_agg_linear_fits(ptr::from_ref(lin).cast(), i_u.min_i, i_u.max_i)
         {
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_expand_all(
         pr.n = n;
         pr.active = active;
         for k in 0..(nkeys.max(0) as usize) {
-            pr.key[k] = kvecs.add(k).cast();
+            pr.key[k] = core::ptr::from_ref(&opt_slice(kvecs, k + 1)[k]).cast();
         }
         let mut cur: sift_pg_agg_plan::plan::abi::star::CSiftStarCursor = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut fi = [0u16; sift_abi::agg::SIFT_VEC_LEN];

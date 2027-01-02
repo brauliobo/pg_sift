@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
             if dicts.is_null() {
                 return 0;
             }
-            let d = &(*dicts.add(sd)).d;
+            let d = &sift_pg_base::guard::opt_slice(dicts, sd + 1)[sd].d;
             let key = gr.keys[sd];
             if key < 0 || (key as u64) >= u64::from(d.n) || d.off.is_null() || d.bytes.is_null() {
                 return 0;
@@ -119,7 +119,8 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
     unsafe {
         let calls = &(*ptr::from_ref(spec).cast::<CSiftAggSpec>()).calls;
         calls.iter().enumerate().all(|(j, call)| {
-            call.kind == sift_abi::agg::SAGG_COUNT_DISTINCT || sift_agg_scope_scale_acc(call, &mut *acc.add(j), mult)
+            call.kind == sift_abi::agg::SAGG_COUNT_DISTINCT
+                || sift_agg_scope_scale_acc(call, &mut sift_pg_base::guard::opt_slice_mut(acc, j + 1)[j], mult)
         })
     }
 }

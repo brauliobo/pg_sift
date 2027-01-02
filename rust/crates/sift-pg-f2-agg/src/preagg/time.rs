@@ -81,7 +81,7 @@ pub(crate) fn sift_agg_preagg_time_bound_qual(
             let l1 = *nl + 1;
             *nl += 2;
             init_bound_pred(&mut *kids, l0, &tb, SIFT_COL_CMP_GE, tb.lo, 1);
-            init_bound_pred(&mut *kids.add(1), l1, &tb, SIFT_COL_CMP_LT, tb.hi, 1);
+            init_bound_pred(&mut sift_pg_base::guard::opt_slice_mut(kids, 2)[1], l1, &tb, SIFT_COL_CMP_LT, tb.hi, 1);
             return Ok(true);
         }
         if tb.has_lo || tb.has_hi {

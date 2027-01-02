@@ -41,7 +41,8 @@ fn str_verdict_in(ps: Option<PredSetView<'_>>, pr: PredView<'_>, bytes: &[u8]) -
     Ok(unsafe {
         match pr.op {
             SIFT_COL_CMP_IPREFIX | SIFT_COL_CMP_IEQ => {
-                let (v0, v1) = (&*pr.vals, &*pr.vals.add(1));
+                let vs = opt_slice(pr.vals, 2);
+                let (v0, v1) = (&vs[0], &vs[1]);
                 let pat = opt_slice(v0.v.s.cast::<u8>(), v0.len as usize);
                 sift_f2_iprefix_test(bytes, pat, pr.op == SIFT_COL_CMP_IEQ, v1.v.i != 0)
             }
@@ -168,17 +169,8 @@ pub unsafe fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> 
         {
             return true;
         }
-        if pr.op == SIFT_COL_CMP_ICONTAINS {
-            if run_pg_res(false, || icontains_undecided(pr)) {
-                return true;
-            }
-        }
-        if dr.store == SIFT_COLS_STR {
-            if sift_f2_collation_undecided(p) {
-                return true;
-            }
-        }
-        false
+        (pr.op == SIFT_COL_CMP_ICONTAINS && run_pg_res(false, || icontains_undecided(pr)))
+            || (dr.store == SIFT_COLS_STR && sift_f2_collation_undecided(p))
     }
 }
 fn lane_row(pr: PredView<'_>, cv: ColViewRef<'_>, r: usize) -> u32 {
@@ -364,11 +356,11 @@ pub unsafe extern "C" fn sift_f2_net_lane_preds(defs: *const SiftColDef, preds: 
         }
         let mut out = n;
         for i in 0..n as usize {
-            let pi = &*preds.add(i);
+            let pi = &opt_slice(preds, n as usize)[i];
             if pi.op != SIFT_COL_CMP_SHAPE {
                 continue;
             }
-            let def = &*defs.add(pi.col as usize);
+            let def = &opt_slice(defs, pi.col as usize + 1)[pi.col as usize];
             if def.shape() != SIFT_COL_SHAPE_INET {
                 continue;
             }
@@ -380,7 +372,7 @@ pub unsafe extern "C" fn sift_f2_net_lane_preds(defs: *const SiftColDef, preds: 
             }
             let add = npred[0].max(0) as usize;
             if add > 0 && !alt[0].is_null() {
-                sift_pg_base::guard::copy_opt(alt[0], preds.add(out as usize), add);
+                opt_slice_mut(preds, out as usize + add)[out as usize..].copy_from_slice(opt_slice(alt[0], add));
                 out += add as i32;
             }
         }

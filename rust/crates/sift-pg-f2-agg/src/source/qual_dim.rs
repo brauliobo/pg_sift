@@ -35,7 +35,7 @@ pub(crate) fn sift_r3_rs_map_dim_eval_resid(
             for (c, v) in inv.iter_mut().enumerate().take(mr.nin.max(0) as usize) {
                 let p = mr.pay[c] as usize;
                 *v = match mr.src_kind[c] {
-                    MJ_SRC_ATTR => *em_out.add(p),
+                    MJ_SRC_ATTR => sift_pg_base::guard::opt_slice(em_out, p + 1)[p],
                     MJ_SRC_LDIM => &raw const (*dc).lvec[p],
                     MJ_SRC_KDIM => &raw const (*dc).kvec[p],
                     _ => &raw const state.ev[0],

@@ -4,6 +4,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
@@ -82,7 +83,7 @@ pub fn sift_agg_filter_pred_zone_match(
                     };
                     n
                 ];
-                for (dst, src) in vals.iter_mut().zip(sift_pg_base::guard::opt_slice(pi.set.values, n)) {
+                for (dst, src) in vals.iter_mut().zip(opt_slice(pi.set.values, n)) {
                     dst.v =
                         if pi.kind == SPK_INT { SiftColValUnion { i: src.i } } else { SiftColValUnion { f: src.f } };
                 }
@@ -162,7 +163,8 @@ fn clause_empty(
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(preds) = f.clause(idx) else { return Ok(false) };
-        let first = |att: i32| pa.first.as_ref().map(|_| *pa.first.offset(att as isize));
+        let first =
+            |att: i32| (!pa.first.is_null() && att >= 0).then(|| opt_slice(pa.first, att as usize + 1)[att as usize]);
         any_group(preds, |p| {
             let Some(leaf) = filter_pred_leaf(&*f.spec, first, defs, p) else { return Ok(false) };
             let Some((z, nrows)) = zone(leaf)? else { return Ok(false) };

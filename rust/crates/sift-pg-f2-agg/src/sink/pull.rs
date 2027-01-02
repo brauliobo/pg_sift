@@ -489,7 +489,7 @@ impl Pull {
             }
             if cs.vec_type == SVEC_STRVIEW && !cs.jtype && !kinds.is_null() && cs.leaf >= 0 {
                 // SAFETY: `kinds` has one entry per leaf of the relation.
-                let k = unsafe { *kinds.add(cs.leaf as usize) };
+                let k = unsafe { opt_slice(kinds, cs.leaf as usize + 1)[cs.leaf as usize] };
                 if k == SIFT_CELL_INT {
                     let bools = SinkCells::alloc(&cx, VEC_LEN, size_of::<i64>(), false)?;
                     col.bools = bools.as_ptr().cast();

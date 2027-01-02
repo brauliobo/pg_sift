@@ -266,7 +266,7 @@ fn adjust_part(
                 }
                 pg_try(|eb| sift_host_check_interrupts(eb))?;
                 record.g = g;
-                record.gd = gdir.add(g as usize).cast();
+                record.gd = ptr::from_ref(&sift_pg_base::guard::opt_slice(gdir, g as usize + 1)[g as usize]).cast();
                 record.patch = pp_delta_changes(&mut reader, u64::from(g))?.cast();
                 let (pend_hit, dead_p) = pp_f2_pin_dv_granule(
                     &*record.rel,

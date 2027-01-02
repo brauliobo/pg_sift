@@ -284,7 +284,8 @@ pub(crate) fn map_dim_gran_ok_rs(
                 if zp.is_null() || sift_f2_exc_has(exc.cast(), nexc, or.g(), phys) {
                     return Ok(ok);
                 }
-                let z = &*zp.add(or.g() as usize);
+                let gu = or.g() as usize;
+                let z = &sift_pg_base::guard::opt_slice(zp, gu + 1)[gu];
                 let gd_nrows = u32::from(gd.nrows);
                 if z.nnull == gd_nrows {
                     if i as i32 == mr.dim_ctx.ldim_req {

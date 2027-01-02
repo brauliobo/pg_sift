@@ -100,7 +100,7 @@ pub extern "C" fn sift_agg_preagg_attach(pa: Option<&mut CSiftAggPreagg>, heap: 
                         {
                             match compile_qual_inner(
                                 vq.cast::<sift_abi::PgNode>().as_ref(),
-                                &mut *sq.add(i),
+                                &mut sift_pg_base::guard::opt_slice_mut(sq, i + 1)[i],
                                 &mut nleaves,
                             ) {
                                 Ok(true) => {}

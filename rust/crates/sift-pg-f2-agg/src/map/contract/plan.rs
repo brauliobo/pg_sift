@@ -34,6 +34,7 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::unnest::leaf::CPgInterval;
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_base::abi::{SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::write_opt;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::zero::FromZeros;
@@ -127,7 +128,7 @@ fn attno_leaf(schema: &CSiftColSchema, first: Option<&c_int>, attno: c_int) -> c
         return map_vatt_leaf(attno);
     }
     if let Some(first) = first.filter(|_| attno > 0) {
-        let leaf = unsafe { *ptr::from_ref(first).add(attno as usize) };
+        let leaf = unsafe { opt_slice(ptr::from_ref(first), attno as usize + 1)[attno as usize] };
         if leaf >= 0 && leaf < schema.ncols_raw() {
             return leaf;
         }
@@ -497,7 +498,7 @@ pub(super) fn plan_cube_score_rs(c: &PlanAstCtx<'_>, k: usize, cd: &CSiftPreaggC
     unsafe {
         let grain = map_cube_time_grain(cd, c.schema);
         let cost = if !c.cube_stats.is_null() {
-            let cs = &*c.cube_stats.add(k);
+            let cs = &opt_slice(c.cube_stats, k + 1)[k];
             map_physical_cost(cs.bytes as f64, cs.est_cells, 0.0, 0.0, cs.cell_size, cs.ndims)
         } else {
             f64::from(cd.ndims)

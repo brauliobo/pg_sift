@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_map_preagg_end(
         let mut res = mr.misses.report();
         sift_pg_map_derived_list_release(&mut mr.cur_derived);
         for i in 0..(mr.part_cache_n.max(0) as usize) {
-            let ce = &mut *mr.part_cache.add(i);
+            let ce = &mut sift_pg_base::guard::opt_slice_mut(mr.part_cache, i + 1)[i];
             sift_pg_map_derived_list_release(&mut ce.derived);
         }
         if !mr.list_ext.is_null() {

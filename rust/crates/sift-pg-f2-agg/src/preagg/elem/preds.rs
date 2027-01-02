@@ -78,7 +78,7 @@ pub(crate) fn sift_agg_preagg_pred_on_dim(dr: &SiftColDef, pr: PredView<'_>, kin
                 && matches!(pr.op, SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN)
             {
                 if pr.nvals > 0 && !pr.vals.is_null() {
-                    let vals = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize);
+                    let vals = opt_slice(pr.vals, pr.nvals as usize);
                     if vals.iter().any(|v| v.isnull || v.overflow) {
                         return false;
                     }
@@ -92,7 +92,7 @@ pub(crate) fn sift_agg_preagg_pred_on_dim(dr: &SiftColDef, pr: PredView<'_>, kin
             return !v0.isnull && !v0.overflow && trunc_boundary_aligned(kind, pr.op, v0.v.i);
         }
         if pr.nvals > 0 && !pr.vals.is_null() {
-            let vals = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize);
+            let vals = opt_slice(pr.vals, pr.nvals as usize);
             if vals.iter().any(|v| v.isnull || v.overflow) {
                 return false;
             }
@@ -186,7 +186,7 @@ pub(crate) fn dim_passes_inner(
         let Some((sptr, slen)) = crate::common::dict_lookup_str(dict, gr.keys[dim]) else {
             return Ok(false);
         };
-        return str_pred_in_inner(ps, Some(p), unsafe { sift_pg_base::guard::opt_slice(sptr.cast(), slen as usize) });
+        return str_pred_in_inner(ps, Some(p), unsafe { opt_slice(sptr.cast(), slen as usize) });
     }
     Ok(false)
 }
@@ -290,7 +290,8 @@ fn classify_pred(
         let zs = pred_zones[k];
         if !zs.is_null() {
             let nrows = o.granule_rows();
-            let (d, zg) = (&o.columns()[p.col as usize], zs.add(o.g() as usize));
+            let gu = o.g() as usize;
+            let (d, zg) = (&o.columns()[p.col as usize], ptr::from_ref(&opt_slice(zs, gu + 1)[gu]));
             if sift_f2_zone_verdict(d, p, zg, nrows, exc, ps.cast()) == ZoneVerdict::ZAll {
                 return Ok(SIFT_PPRED_ZONE);
             }
@@ -466,7 +467,7 @@ pub fn sift_agg_preagg_preds_unusable_in_part(
             for g in 0..ng {
                 let nrows = sift_f2e_pg_part_gran_nrows(&*or.record().rel, &*or.record().part.cast(), &mut dir, g)?;
                 let exc = if phys >= 0 { sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, g, phys) } else { false };
-                let zg = kz.add(g as usize);
+                let zg = ptr::from_ref(&opt_slice(kz, g as usize + 1)[g as usize]);
                 let v = sift_f2_zone_verdict(
                     def,
                     p,

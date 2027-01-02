@@ -12,7 +12,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::views::StarDimView;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
@@ -108,7 +108,7 @@ pub fn sift_agg_preagg_partial_months(
         for m in z_mlo..=z_mhi {
             let (mut m_empty, mut boundary) = (false, false);
             for k in 0..preds.len() {
-                let cls = if pred_class.is_null() { SIFT_PPRED_UNRESOLVED } else { *pred_class.add(k) };
+                let cls = if pred_class.is_null() { SIFT_PPRED_UNRESOLVED } else { opt_slice(pred_class, k + 1)[k] };
                 let has_pdim = pred_dim.get(k).is_some_and(|&d| d >= 0);
                 if cls != SIFT_PPRED_UNRESOLVED || has_pdim {
                     continue;
@@ -149,7 +149,7 @@ pub fn sift_agg_preagg_partial_months(
                 let cap = ((z_mhi - z_mlo + 1) as usize) * size_of::<i32>();
                 months = palloc_aligned_in_checked(pcx.as_ptr(), cap, 4, false)?.cast::<i32>();
             }
-            *months.add(nmonths as usize) = m;
+            opt_slice_mut(months, nmonths as usize + 1)[nmonths as usize] = m;
             nmonths += 1;
         }
         if nmonths == 0 {

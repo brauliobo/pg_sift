@@ -245,13 +245,15 @@ pub(crate) fn inputs_att_bloom(inputs: Option<&PgBitmapset>, store: &sift_pg_tab
     unsafe {
         let is_table = (*store.host).host_kind == SIFT_F2_HOST_TABLE as i32;
         let att_bit = |attnum: i16| -> u64 { if attnum > 0 { 1u64 << ((attnum as u32) & 63) } else { 0 } };
-        let delta_att = |leaf: usize| -> i16 { if is_table { *store.leaf_attno.add(leaf) } else { (leaf + 1) as i16 } };
+        let delta_att = |leaf: usize| -> i16 {
+            if is_table { sift_pg_base::guard::opt_slice(store.leaf_attno, leaf + 1)[leaf] } else { (leaf + 1) as i16 }
+        };
         let mut bloom = 0u64;
         for leaf in bms_iter(ptr::from_ref(inputs).cast()) {
             let lu = leaf as usize;
             bloom |= att_bit(delta_att(lu));
-            let attno = *store.leaf_attno.add(lu) as usize;
-            let first = *store.att_first.add(attno) as usize;
+            let attno = sift_pg_base::guard::opt_slice(store.leaf_attno, lu + 1)[lu] as usize;
+            let first = sift_pg_base::guard::opt_slice(store.att_first, attno + 1)[attno] as usize;
             bloom |= att_bit(delta_att(first));
         }
         bloom

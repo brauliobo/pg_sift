@@ -211,7 +211,7 @@ pub(crate) fn map_part_cache_at_rs(
         if mr.part_cache.is_null() || idx < 0 || idx >= mr.part_cache_n {
             return Ok(ptr::null_mut());
         }
-        let ce = mr.part_cache.add(idx as usize);
+        let ce = ptr::from_mut(&mut sift_pg_base::guard::opt_slice_mut(mr.part_cache, idx as usize + 1)[idx as usize]);
         let cer = &mut *ce;
         if cer.cx.is_null() {
             let _old_mcxt = PgMcxtGuard::switch(mr.pcx.cast());

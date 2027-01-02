@@ -145,11 +145,11 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
         sift_pg_base::guard::opt_slice_mut((&raw mut *out).cast::<u8>(), core::mem::size_of::<CTwoPsStep>()).fill(0);
 
         let ov = &mut *out;
-        let hb = h_ptr.cast::<u8>();
+        let h = sift_pg_base::guard::opt_slice(h_ptr.cast::<u8>(), 124);
         let (entity_relid, entity_pk_attnum, entity_attr_attnum) = (
-            ptr::read_unaligned(hb.add(8).cast::<u32>()),
-            ptr::read_unaligned(hb.add(120).cast::<i16>()),
-            ptr::read_unaligned(hb.add(122).cast::<i16>()),
+            u32::from_ne_bytes(h[8..12].try_into().unwrap()),
+            i16::from_ne_bytes(h[120..122].try_into().unwrap()),
+            i16::from_ne_bytes(h[122..124].try_into().unwrap()),
         );
         let mut pi = leaf::custom_scan::OuterPlanState::new(1, ps.cast());
         pg_try(|eb| pi.call(eb))?;

@@ -266,7 +266,7 @@ pub(crate) fn f2as_hybrid_sink_rs(a: &mut F2AsHybridArg, b: &CF2Batch) {
             let any = sift_pg_base::pg::mem::alloc_typed::<u64>(words, false)?;
             let (live_sl, maybe_sl) = (opt_slice(b.live, words), opt_slice(b.maybe, words));
             for w in 0..words {
-                any.add(w).write(live_sl[w] | maybe_sl[w]);
+                sift_pg_base::guard::opt_slice_mut(any, w + 1)[w] = live_sl[w] | maybe_sl[w];
             }
             hb.live = any;
             hb.maybe = b.maybe;
