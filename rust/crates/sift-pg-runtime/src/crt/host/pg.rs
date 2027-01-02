@@ -109,9 +109,6 @@ pg_actions! { safe;
     sift_crt_pg_rescan_one(oid: u32);
     sift_crt_pg_wait_latch(u0: u64, i0: i64);
     sift_crt_pg_invalid_reuse(u0: u64);
-    sift_crt_pg_postwal_fault();
-    sift_crt_pg_instr_start();
-    sift_crt_pg_start_tx();
 }
 pg_actions! {
     sift_crt_pg_evict_all(p0: *mut SiftCacheKind);
@@ -162,8 +159,6 @@ pg_ret_actions! { safe;
     sift_crt_pg_check_maintain(u0: u64, u1: u64);
     sift_crt_pg_may_inspect(u0: u64, u1: u64);
     sift_crt_pg_exit_parallel();
-    sift_crt_pg_enter_parallel();
-    sift_crt_pg_backend_count();
     sift_crt_pg_key_fits(u0: u64, u1: u64, i1: i64);
 }
 pg_ret_actions! {
@@ -175,14 +170,10 @@ pg_ret_actions! {
     sift_crt_pg_maint_step(p0: *mut sift_abi::HostRel, p1: *mut SiftMaintClaim);
     sift_crt_pg_log_reuse(p0: *mut sift_abi::HostRel, u0: u64, u1: u64);
     sift_crt_pg_depend_next(p0: *mut SiftDependScan, p1: *mut SiftDependEdge);
-    sift_crt_pg_first_attr(u0: u64, out_u1: *mut u64);
     sift_crt_pg_register_worker(p0: *mut core::ffi::c_char, p1: *mut core::ffi::c_char, p2: *mut u8, u0: u64, u1: u64);
-    sift_crt_pg_invalidations(out_p0: *mut *mut u32);
-    sift_crt_pg_retired_indexes(heap: u32, xid: u32, out_p0: *mut *mut u32);
     sift_crt_pg_class_info(u0: u64, u3: u64, out_p0: *mut *mut ArrayType, out_u1: *mut u64, out_u2: *mut u64);
     sift_crt_pg_index_list(p0: *mut sift_abi::HostRel, out_p0: *mut *mut u32);
     sift_crt_pg_index_options(p0: *mut sift_abi::HostRel, p2: *mut u8, out_p1: *mut *mut u8, out_p2: *mut *mut u8, out_u0: *mut u64);
-    sift_crt_pg_inspect_target(u0: u64, out_p0: *mut *mut core::ffi::c_char, out_p1: *mut *mut core::ffi::c_char, out_u0: *mut u64, out_u1: *mut u64);
     sift_crt_pg_check_trigger(p0: *mut sift_abi::HostCallInfo, p1: *mut core::ffi::c_char);
     sift_crt_pg_json_calls(p0: *mut sift_abi::PgNode);
     sift_crt_pg_tbm_next(p0: *mut TBMPrivateIterator, p1: *mut u32, p2: *mut bool, p3: *mut u16, p4: *mut i32);
@@ -204,8 +195,6 @@ pg_ret_actions! {
 pg_ptr_actions! { safe;
     sift_crt_pg_create_cache_root() -> *mut HostMemCtx;
     sift_crt_pg_alloc_local() -> *mut u8;
-    sift_crt_pg_worker_snapshot(u0: u64) -> *mut sift_abi::HostSnap;
-    sift_crt_pg_lock_status() -> *mut u8;
 }
 pg_ptr_actions! {
     sift_crt_pg_create_generation(p0: *mut HostMemCtx, p1: *mut core::ffi::c_char) -> *mut HostMemCtx;
@@ -242,6 +231,8 @@ pg_queries! { safe;
     sift_crt_pg_test_plan();
     #[cfg(feature = "testing")]
     sift_crt_pg_limit_count();
+    sift_crt_pg_shm_wait();
+    sift_crt_pg_shm_wait_done();
 }
 pg_queries! {
     sift_crt_pg_log_server(p0: *const core::ffi::c_char);
@@ -252,9 +243,6 @@ pg_queries! {
     sift_crt_pg_explain_state(p0: *const PgExplainState);
     sift_crt_pg_take_refusals(p0: *const SiftRefusalNote);
     sift_crt_pg_plan_index(p0: *const PlanState);
-    sift_crt_pg_combiner_layout(p0: *const u8);
-    sift_crt_pg_barrier(p0: *const SiftParBarrier, p1: *const u8);
-    sift_crt_pg_worker_context(p0: *const core::ffi::c_char);
     sift_crt_pg_spin_init(p0: *const u8);
     sift_crt_pg_release_view(index: *mut sift_abi::HostRel, snap: *mut SiftDirSnapshot);
     sift_crt_pg_opfamily(schema: *const SiftStoreSchema, att: i16);

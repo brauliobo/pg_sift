@@ -15,7 +15,6 @@ use super::{McxtOps, McxtRef};
 pub static sift_test_fail_on_reset: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 
 unsafe extern "C-unwind" {
-    fn sift_pg_backend_context() -> *mut HostMemCtx;
     #[link_name = "sift_ffi_top"]
     safe static FFI_TOP: AtomicPtr<CSiftFfiFrame>;
     #[link_name = "sift_in_destructor"]
@@ -56,7 +55,7 @@ unsafe extern "C-unwind" fn release_on_reset(arg: *mut c_void) {
     unsafe {
         let mut frame = CSiftFfiFrame {
             prev: FFI_TOP.load(Ordering::Relaxed),
-            caller_cx: sift_pg_backend_context(),
+            caller_cx: pg::TopMemoryContext.cast(),
             rel: ptr::null_mut(),
         };
         let mut err = SiftErrBuf::default();

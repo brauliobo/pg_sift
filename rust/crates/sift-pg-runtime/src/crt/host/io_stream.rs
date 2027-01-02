@@ -158,7 +158,9 @@ pub unsafe extern "C" fn sift_wt_write_page(wt: *mut HostWriteTarget, page: *mut
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_finish(wt: *mut HostWriteTarget) {
-    unsafe { on_target(&mut *wt, CSiftWriteTarget::finish) }
+    if let Some(wt) = unsafe { wt.as_mut() } {
+        on_target(wt, CSiftWriteTarget::finish);
+    }
 }
 pub unsafe extern "C" fn sift_wt_release(wt: *mut HostWriteTarget, ext: *mut CExtent, n: c_int) {
     unsafe { on_target(&mut *wt, |wt| wt.release(opt_slice(ext, n.max(0) as usize))) }

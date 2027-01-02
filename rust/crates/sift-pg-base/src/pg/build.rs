@@ -51,11 +51,13 @@ impl<'a, C: PgCell> PgListBuf<'a, C> {
                 })
             })
         });
-        match grown {
-            Ok(list) => self.list = unsafe { PgCells::from_raw(list) },
-            // SAFETY: the list has at least the items that it had, and only this value refers to it.
-            Err(_) if before > 0 => unsafe { (*list).length = before as i32 },
-            Err(_) => {}
+        // SAFETY: `list` is live and uniquely owned here; on error it still has at least `before` items.
+        unsafe {
+            match grown {
+                Ok(list) => self.list = PgCells::from_raw(list),
+                Err(_) if before > 0 => (*list).length = before as i32,
+                Err(_) => {}
+            }
         }
         grown.map(drop)
     }

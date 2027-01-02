@@ -3392,3 +3392,10 @@ src/host_pg/table_f2_pg_vacuum.c
 src/table/f2/lock/ffi.h
 src/table/f2/row/pack.h
 src/table/ffi.h
+postgres/rt/inval.c
+postgres/rt/standby.c
+postgres/rt/reset.c
+postgres/plan/rescan.c
+postgres/plan/path/table.c
+postgres/plan/maint/worker.c
+postgres/plan/qual/prune.c

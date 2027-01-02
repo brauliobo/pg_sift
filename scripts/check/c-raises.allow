@@ -3,14 +3,11 @@ BarrierArriveAndWait
 BufFileCreateFileSet
 BufFileOpenFileSet
 BuildIndexInfo
-ConditionalLockRelation
 CreateExecutorState
 CreateStandaloneExprContext
-DestroyParallelContext
 DirectFunctionCall2Coll
 ExecDropSingleTupleTableSlot
 ExecInitExpr
-ExitParallelMode
 ExplainPropertyText
 FreeExecutorState
 FreeExprContext
@@ -18,9 +15,7 @@ FunctionCall2Coll
 GenerationContextCreate
 GetLatestSnapshot
 GetTransactionSnapshot
-InitMaterializedSRF
 LZ4_compressBound
-LockPage
 MakeSingleTupleTableSlot
 MemoryContextAlloc
 MemoryContextDelete
@@ -32,12 +27,10 @@ RelationGetIndexExpressions
 RelationGetIndexList
 RelationGetIndexPredicate
 ScanKeyEntryInitialize
-SearchSysCache2
 SharedFileSetAttach
 SharedFileSetInit
 SplitIdentifierString
 SysCacheGetAttr
-WaitLatch
 attribute_info
 bm25_budget_check
 bm25_pg_start_xact_cmd
@@ -50,7 +43,6 @@ bm25a_csc_verify_kept
 bm25a_rel_must_exist
 bm25a_relid_is_sift_table
 bm25a_ts_register_hooks
-build_reloptions
 cm_rel_info
 construct_array
 construct_array_builtin
@@ -62,7 +54,6 @@ cstring_to_text
 cstring_to_text_with_len
 datumCopy
 dsa_get_address
-dsm_detach
 f1_sql
 f2e_probe_close
 f2e_skip_caps
@@ -78,7 +69,6 @@ f2t_record_result
 f2t_srf_begin
 f2t_srf_put
 fix_opfuncids
-fork
 getBaseType
 get_opcode
 get_sortgroupclause_expr
@@ -106,7 +96,6 @@ rs_drop_handle_now
 rs_register_drop
 rs_register_drop_handle
 scope_options
-shm_toc_lookup
 sift_add_path
 sift_agg_cte_init
 sift_agg_define_test_gucs
@@ -561,8 +550,6 @@ sift_r3_mcxt_delete
 sift_r3_mcxt_reset
 sift_r3_pg_explain_init
 sift_result_row
-sift_rs_own
-sift_rs_owned_drop
 sift_sc_memo_valid
 sift_sc_register_groups
 sift_scan_pg_add
@@ -646,7 +633,6 @@ sift_vector_cast
 sift_vector_run
 sift_vis_nblocks
 sift_vm_xlog_init
-smgr_bulk_get_buf
 st_proj_options
 table_open
 tuplesort_begin_heap

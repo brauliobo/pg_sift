@@ -348,103 +348,105 @@ fn run_mem_admission(fc: &HostCallInfo) -> CtResult<()> {
         srf_put(fc, &[text_datum(name)?, bytes, cap], &[false; 3])
     };
     let mut slots = [[[0u64; 14]; 2]; 3];
-    for c in 0..3 {
-        for i in 0..2 {
-            let mut a = tracker_args(0);
-            a.p0 = slots[c][i].as_mut_ptr().cast();
-            a.p1 = crate::ffi_ptr(CLASS_NAMES[c].as_ptr());
-            a.n2 = c as u32;
-            a.i0 = 2;
-            a.i1 = 2;
-            unsafe { a.try_call()? };
-            let tr = unsafe { &*(slots[c][i].as_ptr().cast::<CMemTracker>()) };
-            meas(CLASS_NAMES[c].to_str().unwrap_or(""), tr.budget as u64, BUDGETS[c] / 4)?;
-            let live = mcxt_info(unsafe { tr.root_cx.as_ref() }, true).map_or(0, |x| x.4);
-            let pname = if tr.parent.is_null() {
-                "none".to_owned()
-            } else {
-                unsafe { sift_pg_base::cstr::cstr_lossy((*tr.parent).name) }.into_owned()
-            };
-            let msg = format!(
-                "ADMIT {} {} slot owner={} id={i} class={} parent={pname} request={} grant={} live={live}",
-                phase_gate_val(),
-                my_pid(),
-                CLASS_NAMES[c].to_str().unwrap_or(""),
-                tr.cls,
-                BUDGETS[c] / 4,
-                tr.budget
-            );
-            let _ = ct_ereport(PG_ELEVEL_LOG, 0, &msg, None, None);
-        }
-    }
-    unsafe { pg_leaf!(TestMaintenance; n1: 1, n0: 7, i0: SIFT_TEST_PHASE_MEM_SLOTS).try_call()? };
-    for c in 0..3 {
-        for i in 0..2 {
-            unsafe { sift_mem_end(slots[c][i].as_mut_ptr().cast()) };
-        }
-        let b = BUDGETS[c];
-        let demand = [0, b - 1, b, b + 1];
-        for (i, &d) in demand.iter().enumerate() {
-            let mut sh = [0u8; 128];
-            let mut a = tracker_args(4);
-            a.p0 = sh.as_mut_ptr().cast();
-            a.u0 = b;
-            a.u1 = d;
-            unsafe { a.try_call()? };
-            let nm = CLASS_NAMES[c].to_str().unwrap_or("");
-            meas(
-                &format!("{nm}.shared{i}"),
-                a.u2,
-                if i == 0 && b / 4 >= SIFT_PAR_BUDGET_MIN_SLICE { b / 4 } else { 0 },
-            )?;
-            meas(&format!("{nm}.reserved{i}"), a.u3, if d > b { 0 } else { d })?;
-        }
-    }
-    let mut t = [0u64; 14];
-    let mut ia = tracker_args(0);
-    ia.p0 = t.as_mut_ptr().cast();
-    ia.p1 = crate::ffi_ptr(c"resize".as_ptr());
-    ia.n2 = 0;
-    ia.i0 = 1;
-    ia.i1 = 1;
-    unsafe { ia.try_call()? };
-    let b = BUDGETS[0];
-    let old = b * 3 / 4;
-    let mut aa = tracker_args(1);
-    aa.p0 = t.as_mut_ptr().cast();
-    aa.u0 = old;
-    unsafe { aa.try_call()? };
-    let val_p = aa.p1.cast::<u8>();
-    let root_cx = unsafe { (*t.as_ptr().cast::<CMemTracker>()).root_cx.as_ref() };
-    let t_ptr: *mut c_void = t.as_mut_ptr().cast();
-    let admitted = sift_shm_mem_admitted() as u64;
-    let live = mcxt_info(root_cx, true)?.4;
+    // SAFETY: test-only helper calling PG memory tracker FFI on stack-allocated tracker structs.
     unsafe {
+        for c in 0..3 {
+            for i in 0..2 {
+                let mut a = tracker_args(0);
+                a.p0 = slots[c][i].as_mut_ptr().cast();
+                a.p1 = crate::ffi_ptr(CLASS_NAMES[c].as_ptr());
+                a.n2 = c as u32;
+                a.i0 = 2;
+                a.i1 = 2;
+                a.try_call()?;
+                let tr = &*(slots[c][i].as_ptr().cast::<CMemTracker>());
+                meas(CLASS_NAMES[c].to_str().unwrap_or(""), tr.budget as u64, BUDGETS[c] / 4)?;
+                let live = mcxt_info(tr.root_cx.as_ref(), true).map_or(0, |x| x.4);
+                let pname = if tr.parent.is_null() {
+                    "none".to_owned()
+                } else {
+                    sift_pg_base::cstr::cstr_lossy((*tr.parent).name).into_owned()
+                };
+                let msg = format!(
+                    "ADMIT {} {} slot owner={} id={i} class={} parent={pname} request={} grant={} live={live}",
+                    phase_gate_val(),
+                    my_pid(),
+                    CLASS_NAMES[c].to_str().unwrap_or(""),
+                    tr.cls,
+                    BUDGETS[c] / 4,
+                    tr.budget
+                );
+                let _ = ct_ereport(PG_ELEVEL_LOG, 0, &msg, None, None);
+            }
+        }
+        pg_leaf!(TestMaintenance; n1: 1, n0: 7, i0: SIFT_TEST_PHASE_MEM_SLOTS).try_call()?;
+        for c in 0..3 {
+            for i in 0..2 {
+                sift_mem_end(slots[c][i].as_mut_ptr().cast());
+            }
+            let b = BUDGETS[c];
+            let demand = [0, b - 1, b, b + 1];
+            for (i, &d) in demand.iter().enumerate() {
+                let mut sh = [0u8; 128];
+                let mut a = tracker_args(4);
+                a.p0 = sh.as_mut_ptr().cast();
+                a.u0 = b;
+                a.u1 = d;
+                a.try_call()?;
+                let nm = CLASS_NAMES[c].to_str().unwrap_or("");
+                meas(
+                    &format!("{nm}.shared{i}"),
+                    a.u2,
+                    if i == 0 && b / 4 >= SIFT_PAR_BUDGET_MIN_SLICE { b / 4 } else { 0 },
+                )?;
+                meas(&format!("{nm}.reserved{i}"), a.u3, if d > b { 0 } else { d })?;
+            }
+        }
+        let mut t = [0u64; 14];
+        let mut ia = tracker_args(0);
+        ia.p0 = t.as_mut_ptr().cast();
+        ia.p1 = crate::ffi_ptr(c"resize".as_ptr());
+        ia.n2 = 0;
+        ia.i0 = 1;
+        ia.i1 = 1;
+        ia.try_call()?;
+        let b = BUDGETS[0];
+        let old = b * 3 / 4;
+        let mut aa = tracker_args(1);
+        aa.p0 = t.as_mut_ptr().cast();
+        aa.u0 = old;
+        aa.try_call()?;
+        let val_p = aa.p1.cast::<u8>();
+        let root_cx = (*t.as_ptr().cast::<CMemTracker>()).root_cx.as_ref();
+        let t_ptr: *mut c_void = t.as_mut_ptr().cast();
+        let admitted = sift_shm_mem_admitted() as u64;
+        let live = mcxt_info(root_cx, true)?.4;
         *val_p = 42;
         *val_p.add(old as usize - 1) = 42;
+        let try_alloc = |sz: u64| -> CtResult<bool> {
+            let mut ta = tracker_args(2);
+            ta.p0 = t_ptr;
+            ta.u0 = sz;
+            ta.try_call()?;
+            Ok(ta.b0)
+        };
+        meas("oversize", u64::from(try_alloc(b + 1)?), 0)?;
+        let live2 = mcxt_info(root_cx, true)?.4;
+        let unchanged = sift_shm_mem_admitted() as u64 != admitted
+            || live2 != live
+            || *val_p != 42
+            || *val_p.add(old as usize - 1) != 42;
+        meas("unchanged", u64::from(unchanged), 0)?;
+        let mut pa = tracker_args(3);
+        pa.p0 = t_ptr;
+        pa.u0 = b / 2;
+        pa.try_call()?;
+        meas("preflight", u64::from(!pa.b0), 0)?;
+        meas("resize", old + if try_alloc(b / 2)? { b / 2 } else { 0 }, b)?;
+        meas("original", u64::from(*val_p != 42 || *val_p.add(old as usize - 1) != 42), 0)?;
+        meas("context", mcxt_info(root_cx, true)?.4, live)?;
+        meas("ledger", sift_shm_mem_admitted() as u64, admitted)?;
+        sift_mem_end(t_ptr.cast());
+        meas("release", sift_shm_mem_admitted() as u64, 0)
     }
-    let try_alloc = |sz: u64| -> CtResult<bool> {
-        let mut ta = tracker_args(2);
-        ta.p0 = t_ptr;
-        ta.u0 = sz;
-        unsafe { ta.try_call()? };
-        Ok(ta.b0)
-    };
-    meas("oversize", u64::from(try_alloc(b + 1)?), 0)?;
-    let live2 = mcxt_info(root_cx, true)?.4;
-    let unchanged = sift_shm_mem_admitted() as u64 != admitted
-        || live2 != live
-        || unsafe { *val_p != 42 || *val_p.add(old as usize - 1) != 42 };
-    meas("unchanged", u64::from(unchanged), 0)?;
-    let mut pa = tracker_args(3);
-    pa.p0 = t_ptr;
-    pa.u0 = b / 2;
-    unsafe { pa.try_call()? };
-    meas("preflight", u64::from(!pa.b0), 0)?;
-    meas("resize", old + if try_alloc(b / 2)? { b / 2 } else { 0 }, b)?;
-    meas("original", u64::from(unsafe { *val_p != 42 || *val_p.add(old as usize - 1) != 42 }), 0)?;
-    meas("context", mcxt_info(root_cx, true)?.4, live)?;
-    meas("ledger", sift_shm_mem_admitted() as u64, admitted)?;
-    unsafe { sift_mem_end(t_ptr.cast()) };
-    meas("release", sift_shm_mem_admitted() as u64, 0)
 }

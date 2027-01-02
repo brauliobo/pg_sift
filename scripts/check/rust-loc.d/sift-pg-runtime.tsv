@@ -1,4 +1,4 @@
-34090
+34491
 +19	bug fix: a panic in a callback that yields rows fails the query
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
 +4	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -10,3 +10,4 @@
 +6	a plain statement no longer enters the error guards of the hooks (CI failure of the lookup cost test)
 +36	col: dictcache: release pin or roll back insert when reset callback registration fails
 +4	dropped-errors-3: raise cluster row SRF errors via pg_result
++401	ported postgres/rt C files and sql.c helpers to Rust

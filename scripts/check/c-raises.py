@@ -134,7 +134,7 @@ def our_calls(root, wanted):
             if hidden:
                 calls[name].update(hidden.intersection(words))
         for wname, head_words, direct, words in wrap_recs:
-            if wname == "AP_PG_CALL":
+            if wname in ("AP_PG_CALL", "SIFT_PG_LEAF"):
                 head_words = head_words[:1]
             elif wname == "F2_LEAF":
                 head_words = head_words[1:2]

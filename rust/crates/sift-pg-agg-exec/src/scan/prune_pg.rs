@@ -90,7 +90,8 @@ pub(super) fn prune_paths<'a>(
                 subpaths = pg::lappend(subpaths, path.cast());
             }
             let ordered =
-                sift_agg_quals_in_order(root.as_ptr().cast(), (*parent.as_ptr()).baserestrictinfo.cast()).cast();
+                sift_agg_quals_in_order(Some(root), PgListRef::from_raw((*parent.as_ptr()).baserestrictinfo.cast()))
+                    .map_or(ptr::null_mut(), |p| p.as_ptr().cast());
             Some((
                 PgListRef::from_raw(quals.cast()),
                 PgListRef::from_raw(subpaths.cast()),
