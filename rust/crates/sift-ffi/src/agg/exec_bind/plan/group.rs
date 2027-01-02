@@ -1,9 +1,8 @@
 #[cfg(feature = "host-pg")]
+use crate::agg::plan::common::c_slice;
+#[cfg(feature = "host-pg")]
 use crate::agg::plan::group::root;
-use crate::agg::plan::{
-    common::c_slice,
-    group::{distinct_tiered as tiered, distinct_u64 as distinct, du64_grouped as grouped},
-};
+use crate::agg::plan::group::{distinct_tiered as tiered, distinct_u64 as distinct, du64_grouped as grouped};
 #[cfg(feature = "host-pg")]
 use crate::agg::plan::{
     group::driver,
@@ -12,6 +11,7 @@ use crate::agg::plan::{
 use sift_pg_agg_exec::host::PlanGroupHooks;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::borrow::PgRef;
+#[cfg_attr(not(feature = "host-pg"), allow(unused_unsafe))]
 pub const PLAN_GROUP: PlanGroupHooks = unsafe {
     PlanGroupHooks {
         sift_rs_tiered_add_slow: tiered::add_slow,

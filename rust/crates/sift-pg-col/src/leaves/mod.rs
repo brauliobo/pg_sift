@@ -146,6 +146,7 @@ pub(crate) mod safe {
         pub(crate) fn present_attrs(index: &HostRel, which: c_int) -> u32 => plain crate::host::sys::sift_col_present_attrs(index.as_ptr().cast(), which);
         pub(crate) fn require_stats_reader(what: &CStr) -> Result<(), SiftError> => status crate::am::relation_access::sift_r3_require_stats_reader(what.as_ptr());
         pub(crate) fn unlock_page(rel: &HostRel, blkno: u32, mode: c_int) -> () => plain sift_pg_base::pg::externs::UnlockPage(rel.as_ptr(), blkno, mode);
+        #[cfg(feature = "testing")]
         pub(crate) fn lock_page(rel: &HostRel, blkno: u32, mode: c_int) -> Result<(), SiftError> => plain sift_pg_base::pg::guard(|| sift_pg_sys::pg::LockPage(rel.as_ptr().cast(), blkno, mode)).map_err(Into::into);
         pub(crate) fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftError> => plain {
             let mut s = sift_pg_core::abi::CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
