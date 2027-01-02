@@ -475,14 +475,10 @@ pg_call!(format_string, sift_ap_format_string, (fmt: Ptr, value: Ptr), Ptr);
 pg_action!(report_error, sift_ap_report_error, (code: i32, msg: Ptr));
 pg_call!(mutate_expr_buffer, sift_ap_mutate_expr_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool), u64);
 pub(crate) fn walk_expr_children(node: Ptr) -> Result<Ptr, SiftError> {
-    let Some(node) = (unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()) }) else {
+    let Some(node) = (unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(node.cast::<sys::Node>()) }) else {
         return Ok(ptr::null_mut());
     };
-    let mut items = Vec::new();
-    sift_pg_base::pg::tree::any_child(node, |child| {
-        items.push(Some(child));
-        Ok(false)
-    })?;
+    let items: Vec<_> = sift_pg_base::pg::tree::expression_children(node)?.into_iter().map(Some).collect();
     if items.is_empty() {
         return Ok(ptr::null_mut());
     }

@@ -111,6 +111,23 @@ pub fn any_child<'a>(node: Expr<'a>, mut found: impl FnMut(Expr<'a>) -> Found) -
     any_part(parts, found)
 }
 
+/// Direct children as PostgreSQL's `expression_tree_walker` visits them (preserving list wrappers
+/// for `CaseExpr`, `FromExpr`, `Aggref`, and `WindowFunc` so callers never receive bare `CaseWhen`).
+pub fn expression_children<'a>(node: Expr<'a>) -> Result<Vec<Expr<'a>>, SiftError> {
+    if matches!(node.tag(), NodeTag::T_CaseExpr | NodeTag::T_FromExpr | NodeTag::T_Aggref | NodeTag::T_WindowFunc) {
+        // SAFETY: the callback gets the vector of `walked`, and the node is live.
+        return walked(|parts| unsafe {
+            sys::expression_tree_walker_impl(node.as_ptr().cast(), Some(add_part), parts)
+        });
+    }
+    let mut items = Vec::new();
+    any_child(node, |child| {
+        items.push(child);
+        Ok(false)
+    })?;
+    Ok(items)
+}
+
 fn any_part<'a>(parts: Vec<Expr<'a>>, mut found: impl FnMut(Expr<'a>) -> Found) -> Found {
     for part in parts {
         if found(part)? {
