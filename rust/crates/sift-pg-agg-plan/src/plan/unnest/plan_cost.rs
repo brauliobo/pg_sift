@@ -52,7 +52,7 @@ fn quals_of<'un>(quals: NodeOpt<'un>, params: bool) -> PlanResult<NodeOpt<'un>> 
 pub(crate) struct UnnestStats<'a>(&'a CAggPlan);
 impl<'a> UnnestStats<'a> {
     /// The plan's relations, seed and leaf schema must remain live during estimation.
-    pub(crate) unsafe fn new(plan: &'a CAggPlan) -> Self {
+    pub(crate) fn new(plan: &'a CAggPlan) -> Self {
         Self(plan)
     }
     fn lengths_leaf(&self) -> PlanResult<c_int> {
@@ -164,7 +164,7 @@ impl<'a> UnnestStats<'a> {
         }
     }
 }
-pub unsafe fn unnest_read_share_inner(p: &mut CAggPlan, join_rows: f64) -> PlanResult<f64> {
+pub fn unnest_read_share_inner(p: &mut CAggPlan, join_rows: f64) -> PlanResult<f64> {
     let tuples = p.inputs().base.ok_or_else(|| SiftError::invariant("missing unnest relation"))?.tuples();
     let scan = plan_bound_scan(p)?.map_or(ptr::null(), |price| price.as_ptr().cast_const());
     let mut pg_rows = 0.0;
@@ -172,7 +172,7 @@ pub unsafe fn unnest_read_share_inner(p: &mut CAggPlan, join_rows: f64) -> PlanR
     let rows = unsafe { read_rows(p.root, p.rel.cast(), &p.spec, scan, &mut pg_rows, false) }?;
     Ok((rows / tuples.max(1.0)).min(1.0).min(plan_read_share(p, join_rows)))
 }
-pub unsafe fn unnest_pairs_cost_inner(p: &mut CAggPlan, in_rows: f64) -> PlanResult<f64> {
+pub fn unnest_pairs_cost_inner(p: &mut CAggPlan, in_rows: f64) -> PlanResult<f64> {
     unsafe {
         let rel_i = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.rel.cast()))?;
 
@@ -187,7 +187,7 @@ pub unsafe fn unnest_pairs_cost_inner(p: &mut CAggPlan, in_rows: f64) -> PlanRes
         let read = unnest_read_share_inner(p, in_rows)?;
         let mut res_qual = 0.0f64;
         for ri_ptr in list_ptrs(rel_i.arg3) {
-            if !list_member_ptr(PgRef::from_raw(p.key_quals.cast()), PgRef::from_raw(ri_ptr))? {
+            if !list_member_ptr(PgRef::from_raw(p.inputs().key_quals.as_ptr().cast()), PgRef::from_raw(ri_ptr))? {
                 let cl = node_inspect(PgRef::from_raw(ri_ptr))?.ptrs[0];
                 let cn = node_inspect(PgRef::from_raw(cl.cast_const().cast()))?;
                 if cn.tag == TAG_SAOP && cn.i32s[0] == 0 {
@@ -256,7 +256,7 @@ pub unsafe fn unnest_pairs_cost_inner(p: &mut CAggPlan, in_rows: f64) -> PlanRes
         }))
     }
 }
-pub(crate) unsafe fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) -> PlanResult<bool> {
+pub(crate) fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) -> PlanResult<bool> {
     // SAFETY: caller provides a live `CAggPlan` with valid PG planner handles.
     unsafe {
         let map = p.xseed.as_ref().is_some_and(|x| matches!(x.elem.r#fn, SAGG_E_EACH | SAGG_E_EACH_TEXT));
@@ -384,13 +384,10 @@ pub fn sift_agg_unnest_apply_rel(
             None,
             |_| Ok(true),
             |p, _s_i, _srel| {
-                // SAFETY: the source plan and its seed live throughout this callback.
-                let per_row = unsafe {
-                    if unnest_seed_inner(p, crate::pg::opt_abi(Some(relation)), &erte, false)? {
-                        UnnestStats::new(p).elems_per_row()?
-                    } else {
-                        -1.0
-                    }
+                let per_row = if unnest_seed_inner(p, crate::pg::opt_abi(Some(relation)), &erte, false)? {
+                    UnnestStats::new(p).elems_per_row()?
+                } else {
+                    -1.0
                 };
                 if per_row > 0.0 && per_row < relation.rows() {
                     let clamped = crate::plan::host::pg::clamp_rows(per_row)?;

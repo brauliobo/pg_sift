@@ -5,7 +5,7 @@ use crate::hooks::{
 use crate::ile::host_spec::xdim_key_col_impl as xdim_key_col;
 use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::safety::{planned_expr_may_raise_after_impl, planned_virtual_opt_impl};
-use crate::pg::{NodeOpt, opt_abi, planner_node, required_node};
+use crate::pg::{NodeOpt, opt_abi, planner_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
     AGG_REFUSE_NONE, CSiftAggInCol, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ATTR, SVD_PG_EXPR, col_class, col_is_flag,
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_agg_quals_in_order(
         Ok(sift_pg_base::pg::exprs::list_of(&nodes)?.as_ptr().cast())
     })
 }
-unsafe fn table_rows_ok(p: &CAggPlan) -> PlanResult<bool> {
+fn table_rows_ok(p: &CAggPlan) -> PlanResult<bool> {
     unsafe {
         let s = &p.spec;
         if s.nbins > 0 && !p.jb_exact_values() {
@@ -97,7 +97,7 @@ unsafe fn table_rows_ok(p: &CAggPlan) -> PlanResult<bool> {
         Ok(true)
     }
 }
-unsafe fn any_col(p: &CAggPlan, test: fn(&CAggPlan, &CSiftAggCol) -> bool) -> PlanResult<bool> {
+fn any_col(p: &CAggPlan, test: fn(&CAggPlan, &CSiftAggCol) -> bool) -> PlanResult<bool> {
     let read_passes = |c: &CSiftAggCol| c.derive == 0 && test(p, c);
     unsafe {
         let s = &p.spec;
@@ -195,8 +195,8 @@ fn is_untyped(p: &CAggPlan, col: &CSiftAggCol) -> bool {
     let ex = p.jb_unnest_keys() && p.jb_exact_values();
     sift_rs_un_col_pred(2, &c, col_class(&c), ex)
 }
-unsafe fn store_reads_cols(p: &CAggPlan) -> PlanResult<bool> {
-    unsafe { Ok(p.has_jsonb() && !any_col(p, is_non_native)? && (p.jb_exact_values() || !any_col(p, is_untyped)?)) }
+fn store_reads_cols(p: &CAggPlan) -> PlanResult<bool> {
+    Ok(p.has_jsonb() && !any_col(p, is_non_native)? && (p.jb_exact_values() || !any_col(p, is_untyped)?))
 }
 fn agg_refuse_where(p: &mut CAggPlan) -> PlanResult<bool> {
     if p.why == AGG_REFUSE_NONE {
@@ -206,32 +206,31 @@ fn agg_refuse_where(p: &mut CAggPlan) -> PlanResult<bool> {
     }
     Ok(false)
 }
-pub unsafe fn where_order_unsafe_inner(p: &mut CAggPlan, rinfos: PgListRef<'_, pg::Node>) -> PlanResult<bool> {
+pub fn where_order_unsafe_inner(p: &mut CAggPlan, rinfos: PgListRef<'_, pg::Node>) -> PlanResult<bool> {
     let raise_rows = p.jb_unnest_raise_rows();
     let mut where_test = false;
     let mut nontest_raises = false;
     let mut late_nontest = false;
-    unsafe {
-        if !p.tests.is_null() {
-            for (ri, clause) in quals_in_order_inner(p.inputs().planner, rinfos)? {
-                if ri.pseudoconstant() {
-                    continue;
-                }
-                if unnest_test_ri_inner(p, opt_abi(Some(ri)))? {
-                    where_test = true;
-                } else {
-                    let stripped = strip_safe_json_casts(Some(p), Some(clause))?;
-                    if planned_expr_may_raise_after_impl(required_node(&p.root.cast())?, stripped, None)? {
-                        nontest_raises = true;
-                        late_nontest |= where_test;
-                    }
+    if p.has_tests() {
+        for (ri, clause) in quals_in_order_inner(p.inputs().planner, rinfos)? {
+            if ri.pseudoconstant() {
+                continue;
+            }
+            if unnest_test_ri_inner(p, opt_abi(Some(ri)))? {
+                where_test = true;
+            } else {
+                let stripped = strip_safe_json_casts(Some(p), Some(clause))?;
+                let root = p.inputs().planner.ok_or_else(|| SiftError::invariant("missing planner root"))?;
+                if planned_expr_may_raise_after_impl(root, stripped, None)? {
+                    nontest_raises = true;
+                    late_nontest |= where_test;
                 }
             }
         }
     }
     Ok(where_test && if raise_rows { late_nontest } else { nontest_raises })
 }
-pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> PlanResult<bool> {
+pub fn unnest_where_inner(p: &mut CAggPlan) -> PlanResult<bool> {
     unsafe {
         let ext = p.spec.ext;
         if p.heap_rows {
@@ -254,7 +253,7 @@ pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> PlanResult<bool> {
         if !late_ok {
             return agg_refuse_where(p);
         }
-        let test_dims_vqual_raises = !p.test_dims.is_null()
+        let test_dims_vqual_raises = !p.inputs().test_dims.is_empty()
             && !p.spec.vqual.is_null()
             && planned_virtual_opt_impl(planner_node(&p.root.cast()), planner_node(&p.spec.vqual.cast()), false)?;
         if p.spec.indexqual.is_null() {
@@ -281,7 +280,7 @@ pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> PlanResult<bool> {
         Ok(true)
     }
 }
-unsafe fn vquals_native(p: &CAggPlan) -> PlanResult<bool> {
+fn vquals_native(p: &CAggPlan) -> PlanResult<bool> {
     unsafe {
         let vars = pull_var_clause(PgRef::from_raw(p.spec.vqual.cast()), PVC_RECURSE_PLACEHOLDERS)?;
         let mut ok = true;
@@ -319,7 +318,7 @@ unsafe fn vquals_native(p: &CAggPlan) -> PlanResult<bool> {
 pub(crate) fn unnest_match_type_impl(typid: u32) -> PlanResult<bool> {
     Ok(sift_rs_un_match_type(typid, get_base_type(typid)?))
 }
-pub unsafe fn unnest_matches_native_inner(p: &CAggPlan) -> PlanResult<bool> {
+pub fn unnest_matches_native_inner(p: &CAggPlan) -> PlanResult<bool> {
     unsafe {
         let x = &*p.spec.ext;
         let mut br = [0u32; SIFT_AGG_RESID_COLS];
@@ -339,28 +338,24 @@ pub unsafe fn unnest_matches_native_inner(p: &CAggPlan) -> PlanResult<bool> {
         Ok(sift_rs_un_matches_native(x, &br, &bd))
     }
 }
-unsafe fn unnest_computes(p: &CAggPlan) -> PlanResult<bool> {
-    unsafe {
-        Ok((!p.is_table || table_rows_ok(p)?)
-            && sift_rs_un_computes_only_months(&p.spec)
-            && p.spec.jsonqual.is_null()
-            && store_reads_cols(p)?
-            && vquals_native(p)?)
-    }
+fn unnest_computes(p: &CAggPlan) -> PlanResult<bool> {
+    Ok((!p.is_table || table_rows_ok(p)?)
+        && sift_rs_un_computes_only_months(&p.spec)
+        && p.spec.jsonqual.is_null()
+        && store_reads_cols(p)?
+        && vquals_native(p)?)
 }
-pub unsafe fn unnest_compile_inner(p: &mut CAggPlan, extra: NodeOpt<'_>, group_exprs: NodeOpt<'_>) -> PlanResult<bool> {
-    Ok(compile_on(p, extra, group_exprs)? && unsafe { unnest_computes(p)? })
+pub fn unnest_compile_inner(p: &mut CAggPlan, extra: NodeOpt<'_>, group_exprs: NodeOpt<'_>) -> PlanResult<bool> {
+    Ok(compile_on(p, extra, group_exprs)? && unnest_computes(p)?)
 }
-pub unsafe fn unnest_ready_inner(p: &mut CAggPlan) -> PlanResult<bool> {
-    unsafe {
-        Ok(unnest_computes(p)?
-            && !any_col(p, is_type_tag)?
-            && unnest_elem_quals_inner(p)?
-            && unnest_where_inner(p)?
-            && unnest_matches_native_inner(p)?)
-    }
+pub fn unnest_ready_inner(p: &mut CAggPlan) -> PlanResult<bool> {
+    Ok(unnest_computes(p)?
+        && !any_col(p, is_type_tag)?
+        && unnest_elem_quals_inner(p)?
+        && unnest_where_inner(p)?
+        && unnest_matches_native_inner(p)?)
 }
-pub(crate) unsafe fn unnest_filter_as_case_impl<'un>(
+pub(crate) fn unnest_filter_as_case_impl<'un>(
     p: &CAggPlan,
     a: NodeOpt<'un>,
 ) -> PlanResult<Option<PgRef<'un, sift_pg_sys::pg::Aggref>>> {

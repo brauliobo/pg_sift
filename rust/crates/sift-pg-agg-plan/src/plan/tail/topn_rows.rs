@@ -142,13 +142,13 @@ fn rows_served(ap: &CAggPlan) -> Result<bool, SiftError> {
 fn rows_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     let seeded = ap.seed().is_none()
         && rows_tests_ok(ap)
-        && unsafe { crate::plan::unnest::exists::plan::unnest_exists_seed_inner(ap, None) }?;
+        && crate::plan::unnest::exists::plan::unnest_exists_seed_inner(ap, None)?;
     if seeded {
         ap.use_seed();
     }
     let mut ok = compile_quals_impl(ap)?;
     if ok && seeded {
-        ok = unsafe { crate::plan::unnest::plan::unnest_ready_inner(ap) }?;
+        ok = crate::plan::unnest::plan::unnest_ready_inner(ap)?;
     }
     if !ok {
         cols_api::single_refused_rs(ap.as_node_mut())?;

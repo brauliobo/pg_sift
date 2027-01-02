@@ -90,7 +90,7 @@ fn cte_semi_key(query: PgRef<'_, pg::Query>) -> PlanResult<Option<u32>> {
     }
     Ok(None)
 }
-unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> PlanResult<bool> {
+fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> PlanResult<bool> {
     unsafe {
         let x = &*p.xseed;
         let dims = PgListRef::<pg::RelOptInfo>::from_raw(p.dim_rels.cast());
@@ -192,7 +192,7 @@ unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> PlanResult<bool> {
         Ok(nk > 0 && agg_key_unique_on(brel, &keys[..nk])?)
     }
 }
-unsafe fn res_col(c: &mut TestResCtx<'_>, n: NodeOpt<'_>) -> PlanResult<c_int> {
+fn res_col(c: &mut TestResCtx<'_>, n: NodeOpt<'_>) -> PlanResult<c_int> {
     for i in 0..c.ncols {
         if pg_equal(unsafe { PgRef::from_raw(c.src[i]) }, n)? {
             return Ok(i as c_int);
@@ -260,7 +260,7 @@ unsafe fn res_col(c: &mut TestResCtx<'_>, n: NodeOpt<'_>) -> PlanResult<c_int> {
         Ok(idx as c_int)
     }
 }
-unsafe fn run_res_mutator<'un>(mut n: NodeOpt<'un>, c: &mut TestResCtx<'un>) -> PlanResult<NodeOpt<'un>> {
+fn run_res_mutator<'un>(mut n: NodeOpt<'un>, c: &mut TestResCtx<'un>) -> PlanResult<NodeOpt<'un>> {
     unsafe {
         if n.is_none() || !c.ok {
             return Ok(n);
@@ -326,7 +326,7 @@ unsafe extern "C" fn res_mutator_cb(
         )
     }
 }
-pub(crate) unsafe fn unnest_test_elem_col_impl(
+pub(crate) fn unnest_test_elem_col_impl(
     p: &mut CAggPlan,
     dim: c_int,
     v: PgRef<'_, sift_pg_sys::pg::Var>,
@@ -343,7 +343,7 @@ pub(crate) unsafe fn unnest_test_elem_col_impl(
     p.elem_stream = own_stream;
     res
 }
-unsafe fn test_dim_keys_ok(p: &CAggPlan, td: &CSiftAggExistsTestDim) -> PlanResult<bool> {
+fn test_dim_keys_ok(p: &CAggPlan, td: &CSiftAggExistsTestDim) -> PlanResult<bool> {
     unsafe {
         let x = &*p.xseed;
         let klen = list_len(PgRef::from_raw(x.kexpr.cast()))?;
@@ -390,7 +390,7 @@ unsafe fn test_dim_keys_ok(p: &CAggPlan, td: &CSiftAggExistsTestDim) -> PlanResu
         Ok(true)
     }
 }
-unsafe fn compile_test_clauses<'un>(
+fn compile_test_clauses<'un>(
     p: &mut CAggPlan,
     td: &CSiftAggExistsTestDim,
     rinfos: PgListRef<'un, sift_pg_sys::pg::Node>,
@@ -434,7 +434,7 @@ unsafe fn compile_test_clauses<'un>(
         list_make2(expr.cast(), ccols).map(|p| unsafe { PgListRef::from_raw(p.cast()) })
     }
 }
-pub(crate) unsafe fn unnest_seed_test_dims_impl(
+pub(crate) fn unnest_seed_test_dims_impl(
     p: &mut CAggPlan,
     sh: Option<PgRef<'_, CSiftAggJoinShape>>,
 ) -> PlanResult<bool> {
