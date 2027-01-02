@@ -365,17 +365,26 @@ impl_array_seq_field!(
     i64 => 0,
     f32 => 0.0,
     f64 => 0.0,
+    [f64; 2] => [0.0; 2],
 );
 
-impl WireSeqField for crate::caps::SiftMetaCommon {
-    #[inline]
-    fn read_seq(r: &mut WireReader<'_>) -> Result<Self, SiftError> {
-        Self::decode(r.slice(Self::WIRE_SIZE))
-    }
-    #[inline]
-    fn write_seq(&self, w: &mut WireWriter<'_>) -> Result<(), SiftError> {
-        self.encode(w.slice_mut(Self::WIRE_SIZE))
-    }
+macro_rules! impl_codec_seq_field {
+    ($($ty:ty),* $(,)?) => {
+        $(
+            impl WireSeqField for $ty {
+                #[inline]
+                fn read_seq(r: &mut WireReader<'_>) -> Result<Self, SiftError> {
+                    Self::decode(r.slice(Self::WIRE_SIZE))
+                }
+                #[inline]
+                fn write_seq(&self, w: &mut WireWriter<'_>) -> Result<(), SiftError> {
+                    self.encode(w.slice_mut(Self::WIRE_SIZE))
+                }
+            }
+        )*
+    };
 }
+
+impl_codec_seq_field!(crate::caps::SiftMetaCommon, crate::caps::SiftDerivedLinkHeader);
 
 pub use crate::impl_seq_wire_codec as impl_wire_codec;

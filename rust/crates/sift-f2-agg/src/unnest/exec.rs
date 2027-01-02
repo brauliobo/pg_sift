@@ -9,6 +9,17 @@ use sift_vec::{ELEM_KIND_JNULL, VEC_WORDS};
 pub const SIFT_ELEM_KIND_JNULL: i64 = ELEM_KIND_JNULL;
 pub(crate) const SIFT_GATHER_NONE: u32 = u32::MAX;
 
+#[inline]
+fn update_mask_and_count(bs_mask: &mut [u64], n: usize, mut step: impl FnMut(usize, &mut u64)) -> u16 {
+    let words = n.div_ceil(64);
+    let mut active = 0u16;
+    for (w, slot) in bs_mask.iter_mut().take(words).enumerate() {
+        step(w, slot);
+        active += slot.count_ones() as u16;
+    }
+    active
+}
+
 /// Evaluates `sift_f2_unnest_drop_failed` bitmask logic over `n` rows (`unnest/rows.c`).
 /// Returns the updated active row count.
 pub fn drop_failed_mask(
@@ -19,26 +30,17 @@ pub fn drop_failed_mask(
     heap: &mut [u64],
     n: usize,
 ) -> u16 {
-    let words = n.div_ceil(64);
-    let mut active = 0u16;
-    for w in 0..words {
+    update_mask_and_count(bs_mask, n, |w, bm| {
         held[w] &= !raised[w];
-        bs_mask[w] &= !(failed[w] & !raised[w]);
-        heap[w] |= bs_mask[w] & !held[w];
-        active += bs_mask[w].count_ones() as u16;
-    }
-    active
+        *bm &= !(failed[w] & !raised[w]);
+        heap[w] |= *bm & !held[w];
+    })
 }
 
 /// Counts active bits in `mask` over `n` rows (`count_mask_bits` / `count_active`).
 #[inline]
 pub fn count_active_bits(mask: &[u64], n: usize) -> u16 {
-    let words = n.div_ceil(64);
-    let mut active = 0u16;
-    for &w in mask.iter().take(words) {
-        active += w.count_ones() as u16;
-    }
-    active
+    mask.iter().take(n.div_ceil(64)).map(|&w| w.count_ones() as u16).sum()
 }
 
 /// Applies `dst[w] &= keep[w]` over `words` and returns `true` if any bit remains set.
@@ -55,27 +57,17 @@ pub fn mask_and_any(dst: &mut [u64], keep: &[u64], words: usize) -> bool {
 /// Splits `heap` rows out of `bs_mask` before batch-qual filtering (`sift_f2_unnest_restrict_quals`).
 #[inline]
 pub fn split_heap_mask(bs_mask: &mut [u64], heap_in: &[u64], heap_dst: &mut [u64], n: usize) -> u16 {
-    let words = n.div_ceil(64);
-    let mut active = 0u16;
-    for w in 0..words {
-        let h = bs_mask[w] & heap_in[w];
+    update_mask_and_count(bs_mask, n, |w, bm| {
+        let h = *bm & heap_in[w];
         heap_dst[w] = h;
-        bs_mask[w] &= !h;
-        active += bs_mask[w].count_ones() as u16;
-    }
-    active
+        *bm &= !h;
+    })
 }
 
 /// Merges `heap_in` back into `bs_mask` after batch-qual filtering and returns active count.
 #[inline]
 pub fn merge_heap_mask(bs_mask: &mut [u64], heap_in: &[u64], n: usize) -> u16 {
-    let words = n.div_ceil(64);
-    let mut active = 0u16;
-    for w in 0..words {
-        bs_mask[w] |= heap_in[w];
-        active += bs_mask[w].count_ones() as u16;
-    }
-    active
+    update_mask_and_count(bs_mask, n, |w, bm| *bm |= heap_in[w])
 }
 
 /// Computes `date_range_safe` `[lo, hi]` day bounds for `two_stream_dates.c`.

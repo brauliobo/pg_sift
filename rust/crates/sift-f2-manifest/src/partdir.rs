@@ -131,15 +131,12 @@ pub fn build_initial_partdir_root(img: &mut [u8; BLCKSZ], tail_backed: bool) -> 
     Ok(entry)
 }
 
-/// Reads and validates a single `PDIR` page at `blk` expecting `expected_level` (`sift_mf_read_dir`).
-pub(crate) fn read_partdir_page<H: Host>(
-    host: &H,
-    rel: RelHandle,
+fn decode_validated_partdir_page(
+    page: &[u8; BLCKSZ],
     blk: BlockNo,
     expected_level: u16,
 ) -> Result<PartDirPage, SiftError> {
-    let page = read_checked_page(host, rel, blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0)?;
-    let reader = PageReader::open(&page)?;
+    let reader = PageReader::open(page)?;
     let payload = reader.payload();
     let hdr = SiftPartDirPageData::decode(payload)?;
     let cap = if expected_level == 0 { SIFT_PARTDIR_LEAF_CAP } else { SIFT_PARTDIR_INT_CAP };
@@ -153,7 +150,6 @@ pub(crate) fn read_partdir_page<H: Host>(
             hdr.nentries
         )));
     }
-
     if expected_level == 0 {
         let entries =
             decode_fixed_entries(payload, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTENTRY_SIZE, n, SiftPartitionEntry::decode)?;
@@ -165,6 +161,17 @@ pub(crate) fn read_partdir_page<H: Host>(
         check_partdir_pack_count(blk, hdr.pack_count, sum_int_pack_count(&keys))?;
         Ok(PartDirPage::Interior { hdr, keys })
     }
+}
+
+/// Reads and validates a single `PDIR` page at `blk` expecting `expected_level` (`sift_mf_read_dir`).
+pub(crate) fn read_partdir_page<H: Host>(
+    host: &H,
+    rel: RelHandle,
+    blk: BlockNo,
+    expected_level: u16,
+) -> Result<PartDirPage, SiftError> {
+    let page = read_checked_page(host, rel, blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0)?;
+    decode_validated_partdir_page(&page, blk, expected_level)
 }
 
 fn check_partdir_pack_count(blk: BlockNo, hdr_pack: u32, sum: u32) -> Result<(), SiftError> {
@@ -314,34 +321,7 @@ pub fn dir_pack_count_from_page(page: &[u8; BLCKSZ]) -> Result<u32, SiftError> {
 
 /// Validates an already-checksummed 8 KiB `PDIR` page buffer (`sift_mf_read_dir` in `tree_io.c`).
 pub fn validate_partdir_page_buf(page: &[u8; BLCKSZ], blk: BlockNo, level: u16) -> Result<(), SiftError> {
-    let reader = PageReader::open(page)?;
-    let payload = reader.payload();
-    let hdr = SiftPartDirPageData::decode(payload)?;
-    let cap = if level == 0 { SIFT_PARTDIR_LEAF_CAP } else { SIFT_PARTDIR_INT_CAP };
-    let entry_size = if level == 0 { SIFT_PARTENTRY_SIZE } else { SIFT_PARTDIR_KEY_SIZE };
-    if hdr.level != level
-        || hdr.nentries == 0
-        || usize::from(hdr.nentries) > cap
-        || payload.len() != SIFT_PARTDIR_HDR_SIZE + usize::from(hdr.nentries) * entry_size
-    {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {}: a partition directory page of level {} holds {} entries, expected level {}.",
-            blk.as_u32(),
-            hdr.level,
-            hdr.nentries,
-            level
-        )));
-    }
-    if hdr.pack_count != 0 {
-        let sum = dir_pack_count_from_page(page)?;
-        if hdr.pack_count != sum.saturating_add(1) {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {}: the packing candidate count of the partition directory page does not match its entries.",
-                blk.as_u32()
-            )));
-        }
-    }
-    Ok(())
+    decode_validated_partdir_page(page, blk, level).map(|_| ())
 }
 
 /// Sorts and deduplicates dirty leaf indices in-place, returning the distinct count

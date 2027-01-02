@@ -3,7 +3,7 @@
 use sift_host::SiftError;
 
 use crate::caps::{SIFT_F25_SCOPE_SYNOPSIS, SiftDerivedLinkHeader};
-use crate::le;
+use crate::le::{self, WireReader, WireSeqField, WireWriter};
 use crate::page::crc32c;
 
 // ===========================================================================
@@ -40,12 +40,50 @@ pub struct SiftScopeStampImage {
     pub raw: [u8; 24],
 }
 
+impl WireSeqField for [SiftScopeStampImage; 3] {
+    #[inline]
+    fn read_seq(r: &mut WireReader<'_>) -> Result<Self, SiftError> {
+        Ok([
+            SiftScopeStampImage { raw: r.read()? },
+            SiftScopeStampImage { raw: r.read()? },
+            SiftScopeStampImage { raw: r.read()? },
+        ])
+    }
+    #[inline]
+    fn write_seq(&self, w: &mut WireWriter<'_>) -> Result<(), SiftError> {
+        for st in self {
+            w.write(&st.raw)?;
+        }
+        Ok(())
+    }
+}
+
 /// 4-byte rollup descriptor mirroring `SiftScopeLayoutRollup` in `src/core/store/ops.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftScopeLayoutRollup {
     pub nd: u8,
     pub dim: [u8; 3],
+}
+
+impl WireSeqField for [SiftScopeLayoutRollup; SIFT_SCOPE_LAYOUT_ROLLUPS] {
+    #[inline]
+    fn read_seq(r: &mut WireReader<'_>) -> Result<Self, SiftError> {
+        let mut out = [SiftScopeLayoutRollup::default(); SIFT_SCOPE_LAYOUT_ROLLUPS];
+        for slot in &mut out {
+            slot.nd = r.read()?;
+            slot.dim = r.read()?;
+        }
+        Ok(out)
+    }
+    #[inline]
+    fn write_seq(&self, w: &mut WireWriter<'_>) -> Result<(), SiftError> {
+        for r in self {
+            w.write(&r.nd)?;
+            w.write(&r.dim)?;
+        }
+        Ok(())
+    }
 }
 
 /// 496-byte header mirroring `SiftScopePlanSynopsisHdr` in `src/col/skip/skip.h`.
@@ -92,142 +130,53 @@ pub struct SiftScopePlanSynopsisHdr {
 
 impl SiftScopePlanSynopsisHdr {
     pub const WIRE_SIZE: usize = 496;
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        if bytes.len() < Self::WIRE_SIZE {
-            return Err(SiftError::corrupt_index("SiftScopePlanSynopsisHdr truncated").with_detail(format!(
-                "need {} bytes, got {}",
-                Self::WIRE_SIZE,
-                bytes.len()
-            )));
-        }
-        let mut stamps = [SiftScopeStampImage::default(); 3];
-        for (i, st) in stamps.iter_mut().enumerate() {
-            st.raw.copy_from_slice(&bytes[168 + i * 24..168 + (i + 1) * 24]);
-        }
-        let mut key_bloom = [0u64; 8];
-        for (i, w) in key_bloom.iter_mut().enumerate() {
-            *w = le::u64_at(bytes, 240 + i * 8);
-        }
-        let ring_leaf = [le::i16_at(bytes, 312), le::i16_at(bytes, 314), le::i16_at(bytes, 316)];
-        let mut dim_leaf = [0i16; SIFT_SCOPE_LAYOUT_DIMS];
-        for (i, d) in dim_leaf.iter_mut().enumerate() {
-            *d = le::i16_at(bytes, 320 + i * 2);
-        }
-        let mut dim_kind = [0u8; SIFT_SCOPE_LAYOUT_DIMS];
-        dim_kind.copy_from_slice(&bytes[336..344]);
-        let mut rollups = [SiftScopeLayoutRollup::default(); SIFT_SCOPE_LAYOUT_ROLLUPS];
-        for (i, r) in rollups.iter_mut().enumerate() {
-            let base = 344 + i * 4;
-            r.nd = bytes[base];
-            r.dim.copy_from_slice(&bytes[base + 1..base + 4]);
-        }
-        let mut base_bin_cut = [[0.0f64; 2]; SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS];
-        for (i, pair) in base_bin_cut.iter_mut().enumerate() {
-            let base = 368 + i * 16;
-            pair[0] = le::f64_at(bytes, base);
-            pair[1] = le::f64_at(bytes, base + 8);
-        }
-
-        Ok(Self {
-            magic: le::u32_at(bytes, 0),
-            version: le::u16_at(bytes, 4),
-            ntop_keys: le::u16_at(bytes, 6),
-            flags: le::u32_at(bytes, 8),
-            crc32c: le::u32_at(bytes, 12),
-            derived_link_gen: le::u64_at(bytes, 16),
-            derived_link_blk: le::u32_at(bytes, 24),
-            nderived_links: le::u32_at(bytes, 28),
-            link_hdr: SiftDerivedLinkHeader::decode(&bytes[32..80])?,
-            summary_gen: le::u64_at(bytes, 80),
-            covered_base_rows: le::u64_at(bytes, 88),
-            schema_hash: le::u64_at(bytes, 96),
-            total_granules: le::u64_at(bytes, 104),
-            total_keys: le::u64_at(bytes, 112),
-            median_key_rows: le::u64_at(bytes, 120),
-            p90_key_rows: le::u64_at(bytes, 128),
-            key_min: le::i64_at(bytes, 136),
-            key_max: le::i64_at(bytes, 144),
-            day_min: le::i64_at(bytes, 152),
-            day_max: le::i64_at(bytes, 160),
-            stamps,
-            key_bloom,
-            ndims: bytes[304],
-            nrollups: bytes[305],
-            nrings: bytes[306],
-            njournals: bytes[307],
-            topk: le::u16_at(bytes, 308),
-            time_leaf: le::i16_at(bytes, 310),
-            ring_leaf,
-            pad0: le::u16_at(bytes, 318),
-            dim_leaf,
-            dim_kind,
-            rollups,
-            base_bin_meas: le::u32_at(bytes, 360),
-            pad1: le::u32_at(bytes, 364),
-            base_bin_cut,
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
-        if dst.len() < Self::WIRE_SIZE {
-            return Err(SiftError::invalid("SiftScopePlanSynopsisHdr output buffer too short"));
-        }
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.version);
-        le::put_u16_at(dst, 6, self.ntop_keys);
-        le::put_u32_at(dst, 8, self.flags);
-        le::put_u32_at(dst, 12, self.crc32c);
-        le::put_u64_at(dst, 16, self.derived_link_gen);
-        le::put_u32_at(dst, 24, self.derived_link_blk);
-        le::put_u32_at(dst, 28, self.nderived_links);
-        self.link_hdr.encode(&mut dst[32..80])?;
-        le::put_u64_at(dst, 80, self.summary_gen);
-        le::put_u64_at(dst, 88, self.covered_base_rows);
-        le::put_u64_at(dst, 96, self.schema_hash);
-        le::put_u64_at(dst, 104, self.total_granules);
-        le::put_u64_at(dst, 112, self.total_keys);
-        le::put_u64_at(dst, 120, self.median_key_rows);
-        le::put_u64_at(dst, 128, self.p90_key_rows);
-        le::put_i64_at(dst, 136, self.key_min);
-        le::put_i64_at(dst, 144, self.key_max);
-        le::put_i64_at(dst, 152, self.day_min);
-        le::put_i64_at(dst, 160, self.day_max);
-        for (i, st) in self.stamps.iter().enumerate() {
-            dst[168 + i * 24..168 + (i + 1) * 24].copy_from_slice(&st.raw);
-        }
-        for (i, &w) in self.key_bloom.iter().enumerate() {
-            le::put_u64_at(dst, 240 + i * 8, w);
-        }
-        dst[304] = self.ndims;
-        dst[305] = self.nrollups;
-        dst[306] = self.nrings;
-        dst[307] = self.njournals;
-        le::put_u16_at(dst, 308, self.topk);
-        le::put_i16_at(dst, 310, self.time_leaf);
-        le::put_i16_at(dst, 312, self.ring_leaf[0]);
-        le::put_i16_at(dst, 314, self.ring_leaf[1]);
-        le::put_i16_at(dst, 316, self.ring_leaf[2]);
-        le::put_u16_at(dst, 318, self.pad0);
-        for (i, &d) in self.dim_leaf.iter().enumerate() {
-            le::put_i16_at(dst, 320 + i * 2, d);
-        }
-        dst[336..344].copy_from_slice(&self.dim_kind);
-        for (i, r) in self.rollups.iter().enumerate() {
-            let base = 344 + i * 4;
-            dst[base] = r.nd;
-            dst[base + 1..base + 4].copy_from_slice(&r.dim);
-        }
-        le::put_u32_at(dst, 360, self.base_bin_meas);
-        le::put_u32_at(dst, 364, self.pad1);
-        for (i, pair) in self.base_bin_cut.iter().enumerate() {
-            let base = 368 + i * 16;
-            le::put_f64_at(dst, base, pair[0]);
-            le::put_f64_at(dst, base + 8, pair[1]);
-        }
-        Ok(())
-    }
 }
+
+crate::impl_seq_wire_codec!(
+    custom SiftScopePlanSynopsisHdr,
+    size = SiftScopePlanSynopsisHdr::WIRE_SIZE,
+    trunc = "SiftScopePlanSynopsisHdr truncated",
+    detail = true,
+    short = "SiftScopePlanSynopsisHdr output buffer too short",
+    {
+        magic,
+        version,
+        ntop_keys,
+        flags,
+        crc32c,
+        derived_link_gen,
+        derived_link_blk,
+        nderived_links,
+        link_hdr,
+        summary_gen,
+        covered_base_rows,
+        schema_hash,
+        total_granules,
+        total_keys,
+        median_key_rows,
+        p90_key_rows,
+        key_min,
+        key_max,
+        day_min,
+        day_max,
+        stamps,
+        key_bloom,
+        ndims,
+        nrollups,
+        nrings,
+        njournals,
+        topk,
+        time_leaf,
+        ring_leaf,
+        pad0,
+        dim_leaf,
+        dim_kind,
+        rollups,
+        base_bin_meas,
+        pad1,
+        base_bin_cut,
+    }
+);
 
 /// 24-byte top-key record mirroring `SiftScopePlanSynopsisKey`.
 #[repr(C)]
