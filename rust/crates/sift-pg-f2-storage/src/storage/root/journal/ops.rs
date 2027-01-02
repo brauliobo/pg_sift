@@ -194,8 +194,8 @@ pub unsafe extern "C" fn sift_f2_journal_unaffected(
     snap: *mut HostSnap,
     attrs: u64,
 ) -> bool {
-    let index = unsafe { &*index };
-    jrnl_call(index, false, || unsafe { unaffected_impl(&*heap, index, &*stamp, &*snap, attrs) })
+    let (heap, index, stamp, snap) = unsafe { (&*heap, &*index, &*stamp, &*snap) };
+    jrnl_call(index, false, || unaffected_impl(heap, index, stamp, snap, attrs))
 }
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_take(
     heap: *mut HostRel,
@@ -211,9 +211,9 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
     stamp: *const CConnStamp,
     snap: *mut HostSnap,
 ) -> c_int {
-    let index = unsafe { &*index };
+    let (heap, index, stamp, snap) = unsafe { (&*heap, &*index, &*stamp, &*snap) };
     jrnl_call(index, SIFT_CONN_NO_JOURNAL, || {
-        Ok(match unsafe { vouch(&*heap, index, &*stamp, &*snap)? } {
+        Ok(match vouch(heap, index, stamp, snap)? {
             Err(why) => why,
             Ok((h, from)) if is_trimmed(journal_trim_xid(index, &h)?, from) => JOURNAL_TRIMMED,
             Ok(_) => SIFT_CONN_OK,
@@ -237,10 +237,10 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_inserted_rows(
     index: *mut HostRel,
     stamp: *const CConnStamp,
 ) -> u64 {
-    let index = unsafe { &*index };
+    let (index, stamp) = unsafe { (&*index, &*stamp) };
     jrnl_call(index, 0u64, || {
         Ok(with_flushed_header(index, |h, j| match j {
-            Some(j) => read::inserted_rows(j, h.lineage, unsafe { (*stamp).xmin }),
+            Some(j) => read::inserted_rows(j, h.lineage, stamp.xmin),
             None => Ok(0),
         })?
         .unwrap_or(0))
@@ -255,10 +255,10 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_changed(
     heap_rows: bool,
     out: *mut CConnKeys,
 ) -> c_int {
-    let index = unsafe { &*index };
-    unsafe { *out = CConnKeys::default() };
+    let (heap, index, stamp, snap, out) = unsafe { (&*heap, &*index, &*stamp, &*snap, &mut *out) };
+    *out = CConnKeys::default();
     jrnl_call(index, SIFT_CONN_NO_JOURNAL, || {
-        let (h, from) = match unsafe { vouch(&*heap, index, &*stamp, &*snap)? } {
+        let (h, from) = match vouch(heap, index, stamp, snap)? {
             Ok(range) => range,
             Err(why) => return Ok(why),
         };
@@ -291,21 +291,19 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_unchanged(
     stamp: *const CConnStamp,
     snap: *mut HostSnap,
 ) -> bool {
-    let index = unsafe { &*index };
-    jrnl_call(index, false, || unsafe { check_unaffected(&*heap, index, &*stamp, &*snap, None) })
+    let (heap, index, stamp, snap) = unsafe { (&*heap, &*index, &*stamp, &*snap) };
+    jrnl_call(index, false, || check_unaffected(heap, index, stamp, snap, None))
 }
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_state(index: *mut HostRel, lineage: *mut u64, records: *mut u64) -> bool {
-    let index = unsafe { &*index };
+    let (index, lineage, records) = unsafe { (&*index, &mut *lineage, &mut *records) };
     jrnl_call(index, false, || {
         Ok(with_flushed_header(index, |h, j| {
             let count = match j {
                 Some(j) => read::count_records(j, h.lineage)?,
                 None => 0,
             };
-            unsafe {
-                *lineage = h.lineage;
-                *records = count;
-            }
+            *lineage = h.lineage;
+            *records = count;
             Ok(())
         })?
         .is_some())
@@ -384,8 +382,8 @@ pub(crate) fn journal_enable_inner(heap: &HostRel, index: &HostRel, referenced_k
     sent
 }
 pub unsafe extern "C" fn sift_f2_journal_ready(heap: *mut HostRel, index: *mut HostRel) -> bool {
-    let index = unsafe { &*index };
-    jrnl_call(index, false, || unsafe { journal_ready_inner(&*heap, index) })
+    let (heap, index) = unsafe { (&*heap, &*index) };
+    jrnl_call(index, false, || journal_ready_inner(heap, index))
 }
 pub fn sift_f2_journal_enable(heap: &HostRel, index: &HostRel, referenced_key: i16) {
     jrnl_call(index, (), || journal_enable_inner(heap, index, referenced_key));

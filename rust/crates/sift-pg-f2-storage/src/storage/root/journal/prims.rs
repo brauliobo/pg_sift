@@ -74,11 +74,8 @@ pub const fn age_horizon_from(next_xid: u32) -> u32 {
 pub fn rel_or_att_name(rel: &HostRel, att: i16) -> Result<String, SiftError> {
     let mut buf = [0u8; 128];
     // SAFETY: `rel` is a valid open relation and `buf` has capacity `buf.len()`.
-    unsafe {
-        sift_jrnl_attname(rel.as_ptr(), att, buf.as_mut_ptr().cast(), buf.len());
-        // SAFETY: NUL-terminated by `strlcpy`.
-        Ok(CStr::from_ptr(buf.as_ptr().cast::<c_char>()).to_string_lossy().into_owned())
-    }
+    unsafe { sift_jrnl_attname(rel.as_ptr(), att, buf.as_mut_ptr().cast(), buf.len()) };
+    Ok(CStr::from_bytes_until_nul(&buf).unwrap_or(c"").to_string_lossy().into_owned())
 }
 #[inline]
 pub(crate) fn jrnl_visit(tag: c_int, count: u32) {
@@ -91,34 +88,24 @@ pub(crate) fn jrnl_xid_info(need_cur: bool, need_top: bool, need_latest: bool) -
     unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_xid_info_try(need_cur, need_top, need_latest, &mut info)) }?;
     Ok(info)
 }
+fn jrnl_rel_meta(heap: Option<&HostRel>, index: Option<&HostRel>, need_minor: bool) -> Result<CJrnlRelMeta, SiftError> {
+    let (h, i) =
+        (heap.map_or(core::ptr::null_mut(), HostRel::as_ptr), index.map_or(core::ptr::null_mut(), HostRel::as_ptr));
+    sift_pg_base::guard::host_out(CJrnlRelMeta::default(), |out, eb| unsafe {
+        sift_f2s3_jrnl_rel_meta_try(h, i, need_minor, out, eb)
+    })
+}
 #[inline]
 pub(crate) fn jrnl_heap_meta(heap: &HostRel) -> Result<CJrnlRelMeta, SiftError> {
-    let mut meta = CJrnlRelMeta::default();
-    unsafe {
-        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap.as_ptr(), core::ptr::null_mut(), false, &mut meta))
-    }?;
-    Ok(meta)
+    jrnl_rel_meta(Some(heap), None, false)
 }
 #[inline]
 pub(crate) fn jrnl_index_meta(index: &HostRel, need_minor: bool) -> Result<CJrnlRelMeta, SiftError> {
-    let mut meta = CJrnlRelMeta::default();
-    unsafe {
-        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(
-            core::ptr::null_mut(),
-            index.as_ptr(),
-            need_minor,
-            &mut meta
-        ))
-    }?;
-    Ok(meta)
+    jrnl_rel_meta(None, Some(index), need_minor)
 }
 #[inline]
 pub(crate) fn jrnl_pair_meta(heap: &HostRel, index: &HostRel) -> Result<CJrnlRelMeta, SiftError> {
-    let mut meta = CJrnlRelMeta::default();
-    unsafe {
-        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap.as_ptr(), index.as_ptr(), false, &mut meta))
-    }?;
-    Ok(meta)
+    jrnl_rel_meta(Some(heap), Some(index), false)
 }
 #[inline]
 pub(crate) fn jrnl_col_rel_get(index: &HostRel, built_only: bool) -> Result<(bool, CJrnlColRelCache), SiftError> {
@@ -150,51 +137,41 @@ crate::pg_safe_fns! {
     #[inline]
     pub(crate) jrnl_memo_valid(map_specs: bool, generation: u64) -> bool => sift_jrnl_memo_valid(map_specs, generation);
 }
-#[inline]
-pub(crate) fn jrnl_hear_deaf(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
-    let mut deaf = true;
+fn jrnl_hear_check(
+    heap: &HostRel,
+    index: &HostRel,
+    deaf: Option<&mut bool>,
+    ok: Option<&mut [bool; 2]>,
+    witness: Option<&mut [u32; 2]>,
+    swap_ok: Option<&mut bool>,
+) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
             heap.as_ptr(),
             index.as_ptr(),
-            &mut deaf,
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
+            deaf.map_or(core::ptr::null_mut(), core::ptr::from_mut),
+            ok.map_or(core::ptr::null_mut(), |a| a.as_mut_ptr()),
+            witness.map_or(core::ptr::null_mut(), |a| a.as_mut_ptr()),
+            swap_ok.map_or(core::ptr::null_mut(), core::ptr::from_mut),
         ))
-    }?;
+    }
+}
+#[inline]
+pub(crate) fn jrnl_hear_deaf(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
+    let mut deaf = true;
+    jrnl_hear_check(heap, index, Some(&mut deaf), None, None, None)?;
     Ok(deaf)
 }
 #[inline]
 pub(crate) fn jrnl_hear_witnesses(heap: &HostRel, index: &HostRel) -> Result<([bool; 2], [u32; 2]), SiftError> {
-    let mut ok = [false; 2];
-    let mut witness = [0u32; 2];
-    unsafe {
-        sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
-            heap.as_ptr(),
-            index.as_ptr(),
-            core::ptr::null_mut(),
-            ok.as_mut_ptr(),
-            witness.as_mut_ptr(),
-            core::ptr::null_mut(),
-        ))
-    }?;
+    let (mut ok, mut witness) = ([false; 2], [0u32; 2]);
+    jrnl_hear_check(heap, index, None, Some(&mut ok), Some(&mut witness), None)?;
     Ok((ok, witness))
 }
 #[inline]
 pub(crate) fn jrnl_hear_swap_witness(heap: &HostRel, index: &HostRel) -> Result<([u32; 2], bool), SiftError> {
-    let mut witness = [0u32; 2];
-    let mut swap_ok = false;
-    unsafe {
-        sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
-            heap.as_ptr(),
-            index.as_ptr(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            witness.as_mut_ptr(),
-            &mut swap_ok,
-        ))
-    }?;
+    let (mut witness, mut swap_ok) = ([0u32; 2], false);
+    jrnl_hear_check(heap, index, None, None, Some(&mut witness), Some(&mut swap_ok))?;
     Ok((witness, swap_ok))
 }
 crate::pg_safe_fns! {
@@ -245,7 +222,9 @@ fn jrnl_slot_valid(page: &[u8; sift_f2_wire::page::BLCKSZ], used: usize) -> bool
         SIFT_KJ_SUMMARY_SIZE, SIFT_KJ_VER_MASK, SIFT_KJ_VERSION_LEGACY, SIFT_KJ_VERSION_V2, SiftKeyJrnlPageHdr,
     };
     let payload = &page[sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET..];
-    let jp = unsafe { payload.as_ptr().cast::<SiftKeyJrnlPageHdr>().read_unaligned() };
+    let Ok(jp) = SiftKeyJrnlPageHdr::decode(payload) else {
+        return false;
+    };
     let ver = jp.version & SIFT_KJ_VER_MASK;
     let has = (jp.version & SIFT_KJ_SUMMARY) != 0;
     let rsz = if ver == SIFT_KJ_VERSION_V2 { SIFT_KJ_EDIT_SIZE } else { SIFT_KJ_REC_SIZE };

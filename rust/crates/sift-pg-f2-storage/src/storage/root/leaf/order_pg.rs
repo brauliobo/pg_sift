@@ -178,10 +178,12 @@ impl sift_pg_sys::version::RelInfoCallback for OrdRelInfoHook {
         PREV_REL_INFO.with(Cell::get)
     }
     fn on_rel(root: Option<&PlannerInfo>, rel: Option<&RelOptInfo>) {
-        f2r_plain!(run(r: *const PlannerInfo, rl: *const RelOptInfo) => {
-            sift_f2s3_ord_withhold_rs(PgRef::from_raw(r.cast_mut().cast()), PgRef::from_raw(rl.cast_mut().cast()));
-        });
-        run(root.map_or(ptr::null(), ptr::from_ref), rel.map_or(ptr::null(), ptr::from_ref));
+        unsafe {
+            sift_f2s3_ord_withhold_rs(
+                root.and_then(|r| PgRef::from_raw(ptr::from_ref(r).cast())),
+                rel.and_then(|rl| PgRef::from_raw(ptr::from_ref(rl).cast())),
+            );
+        }
     }
 }
 
@@ -194,14 +196,13 @@ f2r_plain!(install_f2_ord_plan() => {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_col_clustering(fcinfo: *mut HostCallInfo) -> usize {
-    f2r_plain!(call_cluster(fc: *mut HostCallInfo) -> usize => {
-        let f = fc.cast::<pg::FunctionCallInfoBaseData>();
+    unsafe {
+        let f = fcinfo.cast::<pg::FunctionCallInfoBaseData>();
         let relid = pg::PG_GETARG_DATUM(f, 0) as u32;
         let width = f64::from_bits(pg::PG_GETARG_DATUM(f, 1) as u64) / 100.0;
-        let Some(fc_ref) = PgRef::from_raw(fc) else { return 0 };
+        let Some(fc_ref) = PgRef::from_raw(fcinfo) else { return 0 };
         sift_f2s3_col_clustering_sql_rs(fc_ref, relid, width)
-    });
-    call_cluster(fcinfo)
+    }
 }
 
 f2r_plain!(sift_f2_index_choices(fcinfo: *mut HostCallInfo) -> usize => {
@@ -800,26 +801,27 @@ struct SampleCopy {
 }
 
 unsafe extern "C" fn ord_copy_cb(slot: *mut core::ffi::c_void, range: c_int, arg: *mut core::ffi::c_void) -> bool {
-    f2r_plain!(step(slot: *mut HostSlot, range: c_int, copy: *mut SampleCopy) -> bool => {
+    unsafe {
+        let copy = &mut *arg.cast::<SampleCopy>();
         let mut free_tuple = false;
-        let tuple = pg::ExecFetchSlotHeapTuple(slot.cast(), false, &raw mut free_tuple);
+        let tuple = pg::ExecFetchSlotHeapTuple(slot.cast(), false, &mut free_tuple);
         let bytes = size_of::<pg::HeapTupleData>() + (*tuple).t_len as usize;
-        if (*copy).range != range {
-            ((*copy).range, (*copy).bytes) = (range, 0);
+        if copy.range != range {
+            (copy.range, copy.bytes) = (range, 0);
         }
-        if (*copy).bytes + bytes <= (*copy).limit {
-            (*copy).bytes += bytes;
-            let idx = (*(*copy).sample).nrows as usize;
-            (*(*copy).sample).nrows += 1;
-            let rows = &mut *ptr::slice_from_raw_parts_mut((*copy).rows, (*(*copy).sample).capacity as usize);
+        if copy.bytes + bytes <= copy.limit {
+            copy.bytes += bytes;
+            let sample = &mut *copy.sample;
+            let idx = sample.nrows as usize;
+            sample.nrows += 1;
+            let rows = &mut *ptr::slice_from_raw_parts_mut(copy.rows, sample.capacity as usize);
             rows[idx] = CSiftColSampleRow { tuple: pg::heap_copytuple(tuple).cast(), range };
         }
         if free_tuple {
             pg::heap_freetuple(tuple);
         }
         true
-    });
-    step(slot.cast(), range, arg.cast())
+    }
 }
 
 f2r_try!(f2r_copy_sample(rel: *mut HostRel, s: *mut CSiftColSample, budget: usize) => {

@@ -54,42 +54,34 @@ pub(super) fn connect_each_parent(heap: &HostRel, index: &HostRel, pass_kind: c_
                 leaf::f2r_open_parent(tbls[i], idxs[i], output, eb)
             })?;
             let (parent, pindex, track_on) = (oc.parent, oc.idx, oc.tracking);
+            let (parent_ref, pindex_ref) = (&*parent, &*pindex);
             let wanted_res = if pass_kind == 2 {
                 Ok(!track_on)
             } else {
-                crate::f2::storage::root::journal::ops::journal_ready_inner(
-                    &*parent.cast::<sift_abi::HostRel>(),
-                    &*pindex.cast::<sift_abi::HostRel>(),
-                )
-                .map(|r| !r)
+                crate::f2::storage::root::journal::ops::journal_ready_inner(parent_ref, pindex_ref).map(|r| !r)
             };
             let wanted = match wanted_res {
                 Ok(w) => w,
                 Err(e) => {
-                    leaf::f2r_close_parent(parent.cast(), pindex.cast(), true);
+                    leaf::f2r_close_parent(parent, pindex, true);
                     return Err(e);
                 }
             };
             if pass_kind == 1 && wanted {
-                let pname =
-                    crate::f2::storage::root::journal::prims::rel_or_att_name(&*pindex.cast::<sift_abi::HostRel>(), 0)?;
-                leaf::f2r_close_parent(parent.cast(), pindex.cast(), true);
+                let pname = crate::f2::storage::root::journal::prims::rel_or_att_name(pindex_ref, 0)?;
+                leaf::f2r_close_parent(parent, pindex, true);
                 return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                     *b"55000",
                     format!("parent index \"{pname}\" has no current key journal"),
                     "Repair the parent journal before reindexing the connected index concurrently.",
                 ));
             }
-            leaf::f2r_close_parent(core::ptr::null_mut(), pindex.cast(), true);
+            leaf::f2r_close_parent(core::ptr::null_mut(), pindex, true);
             let step_res: Result<(), SiftError> = (|| {
                 if wanted && (pass_kind == 0 || pass_kind == 3) {
-                    let lk =
-                        host_out(false, |output, eb| leaf::f2r_lock_parent(parent.cast(), pass_kind == 3, output, eb))?;
+                    let lk = host_out(false, |output, eb| leaf::f2r_lock_parent(parent, pass_kind == 3, output, eb))?;
                     if !lk {
-                        let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(
-                            &*parent.cast::<sift_abi::HostRel>(),
-                            0,
-                        )?;
+                        let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(parent_ref, 0)?;
                         return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                             *b"55P03",
                             format!("could not lock table \"{tname}\" to make the key journal of its index"),
@@ -99,28 +91,21 @@ pub(super) fn connect_each_parent(heap: &HostRel, index: &HostRel, pass_kind: c_
                 }
                 if wanted && (pass_kind == 2 || pass_kind == 3) {
                     let pi = host_out(core::ptr::null_mut(), |output, eb| {
-                        leaf::f2r_parent_index(parent.cast(), idxs[i], atts[i], pass_kind == 2, output, eb)
+                        leaf::f2r_parent_index(parent, idxs[i], atts[i], pass_kind == 2, output, eb)
                     })?;
                     if pass_kind == 3 {
+                        let pi_ref = &*pi;
                         let r = (|| {
-                            crate::f2::storage::root::dml::track_prims::trk_install(
-                                &*parent.cast::<sift_abi::HostRel>(),
-                                &*pi.cast::<sift_abi::HostRel>(),
-                                false,
-                            )?;
-                            crate::f2::storage::root::journal::ops::journal_enable_inner(
-                                &*parent.cast::<sift_abi::HostRel>(),
-                                &*pi.cast::<sift_abi::HostRel>(),
-                                atts[i],
-                            )
+                            crate::f2::storage::root::dml::track_prims::trk_install(parent_ref, pi_ref, false)?;
+                            crate::f2::storage::root::journal::ops::journal_enable_inner(parent_ref, pi_ref, atts[i])
                         })();
-                        leaf::f2r_close_parent(core::ptr::null_mut(), pi.cast(), false);
+                        leaf::f2r_close_parent(core::ptr::null_mut(), pi, false);
                         r?;
                     }
                 }
                 Ok(())
             })();
-            leaf::f2r_close_parent(parent.cast(), core::ptr::null_mut(), false);
+            leaf::f2r_close_parent(parent, core::ptr::null_mut(), false);
             step_res?;
         }
         Ok(())
@@ -154,10 +139,9 @@ pub(super) fn connect_build_journal(heap: &HostRel, index: &HostRel) -> Result<b
             if origin != c.index_oid {
                 let oc =
                     host_out(core::ptr::null_mut(), |output, eb| leaf::f2r_try_index_open(origin, true, output, eb))?;
-                if !oc.is_null() {
-                    let r =
-                        crate::f2::storage::root::journal::identity::peek_bound_att(&*oc.cast::<sift_abi::HostRel>());
-                    leaf::f2r_index_close(oc.cast(), true);
+                if let Some(oc_ref) = oc.as_ref() {
+                    let r = crate::f2::storage::root::journal::identity::peek_bound_att(oc_ref);
+                    leaf::f2r_index_close(oc, true);
                     bound = r?;
                 }
             }

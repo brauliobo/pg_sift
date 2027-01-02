@@ -101,18 +101,21 @@ fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError
         res
     }
 }
-pub(super) fn par_stream_ref_rs(stream: &mut CPlanStream, r: &CSiftParPartRef) -> Result<(), SiftError> {
-    let page = CSiftParPlan {
-        refs: ptr::from_ref(r).cast_mut().cast(),
+const fn empty_plan() -> CSiftParPlan {
+    CSiftParPlan {
+        refs: ptr::null_mut(),
         ref_bytes: size_of::<CSiftParPartRef>(),
-        nrefs: 1,
+        nrefs: 0,
         _pad0: 0,
         staged_dead: ptr::null_mut(),
         nstaged: 0,
         _pad1: 0,
         cdview: ptr::null_mut(),
         cdview_bytes: 0,
-    };
+    }
+}
+pub(super) fn par_stream_ref_rs(stream: &mut CPlanStream, r: &CSiftParPartRef) -> Result<(), SiftError> {
+    let page = CSiftParPlan { refs: ptr::from_ref(r).cast_mut().cast(), nrefs: 1, ..empty_plan() };
     par_emit_rs(stream, &page)
 }
 struct ParMcxtGuard {
@@ -189,17 +192,7 @@ where
             sift_r3_stage_flush(rel)?;
         }
         sift_r3_stage_stream_dead(rel, snap, |ids| {
-            let page = CSiftParPlan {
-                refs: ptr::null_mut(),
-                ref_bytes: size_of::<CSiftParPartRef>(),
-                nrefs: 0,
-                _pad0: 0,
-                staged_dead: ids.as_mut_ptr(),
-                nstaged: ids.len() as u32,
-                _pad1: 0,
-                cdview: ptr::null_mut(),
-                cdview_bytes: 0,
-            };
+            let page = CSiftParPlan { staged_dead: ids.as_mut_ptr(), nstaged: ids.len() as u32, ..empty_plan() };
             par_emit_rs(&mut stream, &page)
         })?;
         let sr = StructReadGuard::begin(rel)?;
@@ -231,17 +224,7 @@ where
                 if clen > 0 && !cdata.is_null() {
                     stream.cd_view_off = stream.cdview_len;
                     stream.cdview_len = stream.cdview_len.wrapping_add(clen);
-                    let page = CSiftParPlan {
-                        refs: ptr::null_mut(),
-                        ref_bytes: size_of::<CSiftParPartRef>(),
-                        nrefs: 0,
-                        _pad0: 0,
-                        staged_dead: ptr::null_mut(),
-                        nstaged: 0,
-                        _pad1: 0,
-                        cdview: cdata.cast(),
-                        cdview_bytes: clen,
-                    };
+                    let page = CSiftParPlan { cdview: cdata.cast(), cdview_bytes: clen, ..empty_plan() };
                     let er = par_emit_rs(&mut stream, &page);
                     pg_free(cdata);
                     er?;
@@ -374,60 +357,37 @@ impl PreparedScan {
 impl ParPlanAcc {
     fn add(&mut self, r: &CSiftParPartRef) -> Result<(), SiftError> {
         if !self.stream.is_null() {
-            let page = CSiftParPlan {
-                refs: ptr::from_ref(r).cast_mut().cast(),
-                ref_bytes: size_of::<CSiftParPartRef>(),
-                nrefs: 1,
-                _pad0: 0,
-                staged_dead: ptr::null_mut(),
-                nstaged: 0,
-                _pad1: 0,
-                cdview: ptr::null_mut(),
-                cdview_bytes: 0,
-            };
-            return unsafe { par_emit_rs(&mut *self.stream, &page) };
+            return unsafe { par_stream_ref_rs(&mut *self.stream, r) };
         }
         self.refs.push(*r);
         Ok(())
     }
     fn add_span(&mut self, r: &mut CSiftParPartRef, mut first: u32, end: u32) -> Result<(), SiftError> {
-        unsafe {
-            while end > first {
-                if !self.router.is_null()
-                    && !{
-                        sift_scope_router_wants(
-                            self.router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
-                            r.desc.part_gen,
-                            first,
-                        )
-                    }
-                {
-                    first += 1;
-                    continue;
-                }
-                let next = if self.router.is_null() {
-                    end
-                } else {
+        let router = unsafe { self.router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref() };
+        while end > first {
+            if let Some(rt) = router
+                && !sift_scope_router_wants(Some(rt), r.desc.part_gen, first)
+            {
+                first += 1;
+                continue;
+            }
+            let next = match router {
+                None => end,
+                Some(rt) => {
                     first
                         + 1
                         + ((first + 1)..end)
-                            .take_while(|&g| {
-                                sift_scope_router_wants(
-                                    self.router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
-                                    r.desc.part_gen,
-                                    g,
-                                )
-                            })
+                            .take_while(|&g| sift_scope_router_wants(Some(rt), r.desc.part_gen, g))
                             .count() as u32
-                };
-                r.g_base = first;
-                r.hdr.ngranules = next - first;
-                r.hdr.est_work = par_est_work(&r.desc, r.hdr.ngranules);
-                self.add(r)?;
-                first = next;
-            }
-            Ok(())
+                }
+            };
+            r.g_base = first;
+            r.hdr.ngranules = next - first;
+            r.hdr.est_work = par_est_work(&r.desc, r.hdr.ngranules);
+            self.add(r)?;
+            first = next;
         }
+        Ok(())
     }
     fn plan_unit(
         &mut self,
@@ -520,17 +480,7 @@ unsafe extern "C" fn collect_unit_cb(_s: *mut c_void, _rel: *mut c_void, u: *con
 }
 pub(super) fn par_plan_build_rs(scan: &sift_abi::HostIndexScan, out: &mut CSiftParPlan) -> Result<(), SiftError> {
     unsafe {
-        *out = CSiftParPlan {
-            refs: pg_alloc_cur(16 * size_of::<CSiftParPartRef>(), false)?.cast(),
-            ref_bytes: size_of::<CSiftParPartRef>(),
-            nrefs: 0,
-            _pad0: 0,
-            staged_dead: ptr::null_mut(),
-            nstaged: 0,
-            _pad1: 0,
-            cdview: ptr::null_mut(),
-            cdview_bytes: 0,
-        };
+        *out = CSiftParPlan { refs: pg_alloc_cur(16 * size_of::<CSiftParPartRef>(), false)?.cast(), ..empty_plan() };
         let prepared = PreparedScan::prepare(scan)?;
         let PreparedScan { irel, snap, scan_s, possible, recovery, .. } = prepared;
         if !possible {
@@ -606,12 +556,6 @@ pub(super) fn par_plan_stream_rs(
                 ))
             }),
             |stream, e, tv, ver, d| {
-                if !crate::storage::part::prune::entry_meets_keys(
-                    ptr::from_ref(e).cast::<crate::storage::abi::structs::CSiftPartitionEntry>().as_ref(),
-                    keys.cast::<crate::storage::part::prune::CF2KeySet>().as_ref(),
-                ) {
-                    return Ok(());
-                }
                 let cd_fl = if tv.has_col_delta { tv.col_delta.flags } else { 0 };
                 let win = sift_f2_time_window_clean_flags(cd_fl, &*time.cast());
                 if let Some(desc) = d {

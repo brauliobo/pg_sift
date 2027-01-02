@@ -154,7 +154,7 @@ pub(crate) fn jrnl_call<T: Copy>(index: &HostRel, fallback: T, body: impl FnOnce
 pub(crate) fn read_header(index: &HostRel) -> Result<Option<SiftKeyJrnlHeader>, SiftError> {
     let mut hdr = zero_jrnl_header();
     let mut present = false;
-    sift_rs_journal_read_header(unsafe { &*index.as_ptr() }, &mut hdr, &mut present)?;
+    sift_rs_journal_read_header(index, &mut hdr, &mut present)?;
     Ok(present.then_some(hdr))
 }
 pub(crate) fn track_state(

@@ -427,6 +427,7 @@ pub(super) fn sift_f2s3_jrnl_tuple_map_hash_try(
         let mut detoast = [ptr::null_mut(); 3];
         let mut ok = true;
         let mut covered = true;
+        let mut res = Ok(None);
         for i in 0..3 {
             if atts[i] == 0 {
                 continue;
@@ -443,32 +444,26 @@ pub(super) fn sift_f2s3_jrnl_tuple_map_hash_try(
                 &mut detoast[i],
                 &mut covered,
             )) {
-                for p in detoast {
-                    if !p.is_null() {
-                        pg_free(p);
-                    }
-                }
-                return Err(err);
+                res = Err(err);
+                break;
             }
             if ptrs[i].is_null() {
                 ok = false;
                 break;
             }
         }
-        let hash = if ok {
+        if res.is_ok() && ok {
             sift_f2s3_jrnl_test_add(2, 1);
-            Some((crate::host::bindings().preagg.sift_map_key_hash)(
+            res = Ok(Some((crate::host::bindings().preagg.sift_map_key_hash)(
                 spec.sig, ptrs[0], lens[0], ptrs[1], lens[1], ptrs[2], lens[2],
-            ) as i64)
-        } else {
-            None
-        };
+            ) as i64));
+        }
         for p in detoast {
             if !p.is_null() {
                 pg_free(p);
             }
         }
-        Ok((hash, covered))
+        res.map(|hash| (hash, covered))
     }
 }
 

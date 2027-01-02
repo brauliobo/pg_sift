@@ -324,7 +324,7 @@ pub unsafe extern "C" fn sift_pin_win_take(
                 let dec_sl = (!decided.is_null() && npreds > 0).then(|| opt_slice(decided, npreds as usize));
                 if !list_granule(
                     wr,
-                    &*rel,
+                    rel_ref,
                     &*schema,
                     &mut *pin,
                     GranulePredicates { part, preds, count: npreds, tids_unneeded, host: ptr::null() },
