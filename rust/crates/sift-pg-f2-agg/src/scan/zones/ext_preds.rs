@@ -467,7 +467,7 @@ crate::scan::pg_safe_fns! {
         for clause in
             sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(spec.vqual.cast()).take(prune_n as usize)
         {
-            let ci = sift_pg_zones_unpack_clause(clause.cast())?;
+            let ci = sift_pg_zones_unpack_clause(clause.cast::<sift_abi::PgNode>().as_ref())?;
             let extracted = if ci.lower_side != 0 {
                 extract_iin_pred(spec, &schema, in_p, natts, &ci)?
             } else if let Some(pred) = extract_column_pred(spec, &schema, in_p, &meta, natts, &ci)? {

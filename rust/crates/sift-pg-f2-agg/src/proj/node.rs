@@ -353,7 +353,7 @@ impl CustomNode for ProjectionScan {
                 (open(spec.index), open(spec.derived))
             })?;
             let owner = if index.is_null() { table_of(node)? } else { index };
-            let store = pp_f2_store_open_owner(owner.cast())?.cast();
+            let store = pp_f2_store_open_owner(&*owner.cast())?.cast();
             (index, derived, store)
         };
         Ok(Self { spec, index, derived, store, run: None })

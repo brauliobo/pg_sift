@@ -9,43 +9,43 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 
-pub(crate) unsafe fn scan_tid_mask(
-    vet: *mut c_void,
+pub(crate) fn scan_tid_mask<V, B>(
+    vet: &mut V,
     tid_lo: u64,
     tid_hi: u64,
-    tid: *const u64,
+    tid: &[u64],
     off: c_int,
     n: c_int,
-    bs: *mut c_void,
+    bs: &mut B,
 ) -> Result<u16, SiftError> {
     let mut a = leaf::preaggregate::AggTidMask {
-        arg0: vet.cast(),
+        arg0: core::ptr::from_mut(vet).cast(),
         value0: tid_lo,
         value1: tid_hi,
-        arg1: tid.cast_mut(),
+        arg1: tid.as_ptr().cast_mut(),
         index1: off,
         index2: n,
-        arg2: bs.cast(),
+        arg2: core::ptr::from_mut(bs).cast(),
         ..Default::default()
     };
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.value0 as u16)
 }
 
-pub(crate) unsafe fn sift_pg_scan_prefetch_open(
+pub(crate) fn sift_pg_scan_prefetch_open(
     s: &mut CAggScan<'_>,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut HostSnap,
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    snap: Option<&HostSnap>,
     nkeys: c_int,
 ) -> Result<(*const c_void, *mut c_void), SiftError> {
     let mut a = leaf::preaggregate::StageHasPending::new(
         nkeys,
         (&raw mut s.vis).cast(),
         (&raw mut s.vet).cast(),
-        heap.cast(),
-        index.cast(),
-        snap.cast(),
+        heap.map_or(core::ptr::null_mut(), HostRel::as_ptr).cast(),
+        index.map_or(core::ptr::null_mut(), HostRel::as_ptr).cast(),
+        snap.map_or(core::ptr::null_mut(), HostSnap::as_ptr).cast(),
     );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok((a.arg4.cast(), a.arg5.cast()))
@@ -62,14 +62,14 @@ fn fill_zvar(n: Option<&PgNode>, out: &mut CF2ZoneClauseInfo, idx: usize) {
     }
 }
 
-pub(crate) unsafe fn sift_pg_zones_unpack_clause(clause: *const PgNode) -> Result<CF2ZoneClauseInfo, SiftError> {
+pub(crate) fn sift_pg_zones_unpack_clause(clause: Option<&PgNode>) -> Result<CF2ZoneClauseInfo, SiftError> {
     unsafe {
         let mut out = CF2ZoneClauseInfo::default();
-        if clause.is_null() {
+        if clause.is_none() {
             return Ok(out);
         }
         let ov = &mut out;
-        let a = node_view(clause.as_ref(), false);
+        let a = node_view(clause, false);
         if a.kind == 3 || a.kind == 7 {
             let arr = a.kind == 7;
             if a.count == 2 {
@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(clause: *const PgNode) -> Resul
             ov.kind = 4;
             fill_zvar(a.first.cast::<PgNode>().as_ref(), ov, 0);
         } else {
-            fill_zvar(clause.as_ref(), ov, 0);
+            fill_zvar(clause, ov, 0);
             if ov.v_is[0] {
                 ov.kind = 5;
             }

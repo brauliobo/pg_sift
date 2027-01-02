@@ -352,7 +352,7 @@ fn build_col_synopsis(
     unsafe {
         let mut out = Box::new(CSiftColPlanSynopsis::default());
         let mut bv = CSynBuiltView::default();
-        let guard = sift_f2e_pg_syn_build_view(rel.as_ptr(), is_table, single_part, &mut bv)?;
+        let guard = sift_f2e_pg_syn_build_view(rel, is_table, single_part, &mut bv)?;
         let mut target_version = None;
         if bv.ok && bv.ncols > 0 && (bv.ncols as usize) <= SIFT_COL_SYNOPSIS_MAX_COLS {
             out.hdr.magic = SIFT_COL_SYNOPSIS_MAGIC;
@@ -388,20 +388,20 @@ fn build_col_synopsis(
             }
             target_version = Some(bv.manifest_version);
         }
-        if !bv.scratch.is_null() {
-            sift_f2e_pg_syn_finish_build(bv.scratch.cast(), guard);
-        }
+        sift_f2e_pg_syn_finish_build(bv.scratch.cast::<sift_abi::HostMemCtx>().as_mut(), guard);
         Ok(target_version.map(|v| (out, v)))
     }
 }
 pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(rel: *mut HostRel, is_table: bool, local_only: bool) {
     unsafe {
         crate::preagg::core::host::run_pg_res((), || {
-            let can_refresh = !rel.is_null() && sift_f2e_pg_syn_can_refresh(rel)?;
-            if !can_refresh {
+            let Some(rel_ref) = rel.as_ref() else {
+                return Ok(());
+            };
+            if !sift_f2e_pg_syn_can_refresh(rel_ref)? {
                 return Ok(());
             }
-            let (ents, nents, mi) = sift_f2e_pg_syn_read_inline_only(&*rel)?;
+            let (ents, nents, mi) = sift_f2e_pg_syn_read_inline_only(rel_ref)?;
             if mi.format_minor < SIFT_F2_FMT_2_4
                 || mi.nscopes != 0
                 || mi.total_rows <= mi.total_dead
@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(rel: *mut HostRel, is_ta
                 );
             }
             sift_f2e_pg_syn_publish_wire(
-                rel,
+                rel_ref,
                 target_version,
                 &mut wire,
                 syn_bytes,

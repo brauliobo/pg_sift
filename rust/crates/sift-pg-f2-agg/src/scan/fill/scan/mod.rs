@@ -129,22 +129,12 @@ impl CAggScan<'_> {
         self.vis.turn_to(batch.part())?;
         copy_vet_slice_mask(batch.live(), off as usize, n as usize, &mut self.bs.mask);
         let spec = self.spec;
-        unsafe {
-            if spec.tid_range
-                && scan_tid_mask(
-                    (&raw mut self.vet).cast(),
-                    spec.tid_lo,
-                    spec.tid_hi,
-                    batch.raw.tid,
-                    off,
-                    n,
-                    (&raw mut self.bs).cast(),
-                )? == 0
-            {
-                return Ok(0);
-            }
-            sift_rs_agg_vet_mask(&mut self.vet, batch.tids(), off, why, n, &mut self.bs)
+        if spec.tid_range
+            && scan_tid_mask(&mut self.vet, spec.tid_lo, spec.tid_hi, batch.tids(), off, n, &mut self.bs)? == 0
+        {
+            return Ok(0);
         }
+        sift_rs_agg_vet_mask(&mut self.vet, batch.tids(), off, why, n, &mut self.bs)
     }
     pub(crate) fn batch_visible(&self, batch: &ScanBatchView<'_>) -> bool {
         if self.vet.heap.is_null() {

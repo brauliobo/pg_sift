@@ -359,18 +359,17 @@ pub fn sift_agg_preagg_granule_cells(
     g_rows: f64,
 ) -> Result<f64, sift_host::SiftError> {
     unsafe {
-        let (mut total_live, mut spec_nkeys) = (0u64, 0i32);
-        let mut leaves = [0u16; SIFT_CARD_MAX_PREDS];
-        let mut ndvs = [0.0f64; SIFT_CARD_MAX_PREDS];
-        let (mut nk, mut joints, mut njoints) = (0i32, core::ptr::null(), 0u32);
+        let (mut total_live, mut spec_nkeys, mut nk, mut joints, mut njoints) =
+            (0u64, 0i32, 0i32, core::ptr::null(), 0u32);
+        let (mut leaves, mut ndvs) = ([0u16; SIFT_CARD_MAX_PREDS], [0.0f64; SIFT_CARD_MAX_PREDS]);
         sift_f2e_pg_granule_cell_inputs(
-            view.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
-            ix.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
-            core::ptr::from_ref(spec).cast(),
+            view.map(|h| &*h.as_ptr().cast()),
+            ix,
+            Some(&*core::ptr::from_ref(spec).cast()),
             &mut total_live,
             &mut spec_nkeys,
-            &mut leaves[..SIFT_CARD_MAX_PREDS],
-            &mut ndvs[..SIFT_CARD_MAX_PREDS],
+            &mut leaves,
+            &mut ndvs,
             &mut nk,
             &mut joints,
             &mut njoints,

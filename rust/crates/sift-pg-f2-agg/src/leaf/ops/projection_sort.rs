@@ -18,13 +18,18 @@ pub(crate) struct PsOrderKey {
     pub opf_ok: bool,
 }
 
-pub(crate) unsafe fn sift_pg_ps_shape(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut HostRel,
-    rte: *mut sift_abi::PgNode,
+pub(crate) fn sift_pg_ps_shape(
+    root: &sift_abi::HostPlannerInfo,
+    rel: &HostRel,
+    rte: Option<&sift_abi::PgNode>,
 ) -> CPgSortShape {
     unsafe {
-        let a = leaf::custom_scan::LimitOr::new(root.cast(), rel.cast(), rte.cast()).query();
+        let a = leaf::custom_scan::LimitOr::new(
+            root.as_ptr().cast(),
+            rel.as_ptr().cast(),
+            rte.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut()).cast(),
+        )
+        .query();
         CPgSortShape {
             base_ok: a.oid4 != 0,
             has_pkeys: a.flag0,
@@ -52,14 +57,19 @@ pub(crate) unsafe fn sift_pg_ps_shape(
     }
 }
 
-pub(crate) unsafe fn sift_pg_ps_order_key(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut HostRel,
-    heap: *mut HostRel,
-    pk: *const c_void,
+pub(crate) fn sift_pg_ps_order_key(
+    root: &sift_abi::HostPlannerInfo,
+    rel: &HostRel,
+    heap: &HostRel,
+    pk: &sift_abi::PgNode,
 ) -> Result<Option<PsOrderKey>, SiftError> {
     unsafe {
-        let mut a = leaf::custom_scan::PathkeySortop::new(1, root.cast(), rel.cast(), crate::common::host_arg(pk));
+        let mut a = leaf::custom_scan::PathkeySortop::new(
+            1,
+            root.as_ptr().cast(),
+            rel.as_ptr().cast(),
+            crate::common::host_arg(ptr::from_ref(pk)),
+        );
         pg_try(|eb| a.call(eb))?;
         if !a.flag0 {
             return Ok(None);
@@ -68,7 +78,7 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
         if nu.kind != 1 || nu.varno != a.index0 || nu.levels_up != 0 || nu.attno <= 0 {
             return Ok(None);
         }
-        let mut rm = leaf::primitives::RelationGetDescr::new(heap.cast());
+        let mut rm = leaf::primitives::RelationGetDescr::new(heap.as_ptr().cast());
         pg_try(|eb| rm.call(eb))?;
         let mut at = leaf::primitives::TupleDescAttr::new(9, nu.attno, rm.arg1.cast());
         pg_try(|eb| at.call(eb))?;
@@ -87,18 +97,23 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
     }
 }
 
-pub(crate) unsafe fn ps_pred_implied_by(
-    derived: *mut c_void,
-    ix: *mut c_void,
-    ri: *mut c_void,
+pub(crate) fn ps_pred_implied_by(
+    derived: Option<&HostRel>,
+    ix: Option<&sift_abi::HostIndexOptInfo>,
+    ri: &sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let pred = if !derived.is_null() {
-            let mut r = leaf::primitives::Catalog { arg0: derived.cast(), ..Default::default() };
+        let pred = if let Some(d) = derived {
+            let mut r = leaf::primitives::Catalog { arg0: d.as_ptr().cast(), ..Default::default() };
             pg_try(|eb| r.call(eb))?;
             r.arg1.cast()
-        } else if !ix.is_null() {
-            let mut r = leaf::custom_scan::PlannerRtFetch { oid0: 7, flag0: true, arg2: ix, ..Default::default() };
+        } else if let Some(ix) = ix {
+            let mut r = leaf::custom_scan::PlannerRtFetch {
+                oid0: 7,
+                flag0: true,
+                arg2: ptr::from_ref(ix).cast_mut().cast(),
+                ..Default::default()
+            };
             pg_try(|eb| r.call(eb))?;
             r.arg0
         } else {
@@ -107,7 +122,7 @@ pub(crate) unsafe fn ps_pred_implied_by(
         if pred.is_null() {
             return Ok(false);
         }
-        let mut rc = leaf::custom_scan::ContainVolatileFunctions::new(ri);
+        let mut rc = leaf::custom_scan::ContainVolatileFunctions::new(ptr::from_ref(ri).cast_mut().cast());
         pg_try(|eb| rc.call(eb))?;
         let mut imp = leaf::primitives::PredicateImpliedBy::new(true, rc.arg0.cast(), pred.cast());
         pg_try(|eb| imp.call(eb))?;
@@ -115,12 +130,12 @@ pub(crate) unsafe fn ps_pred_implied_by(
     }
 }
 
-pub(crate) unsafe fn ps_collect_varattnos(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut HostRel,
+pub(crate) fn ps_collect_varattnos(
+    root: &sift_abi::HostPlannerInfo,
+    rel: &HostRel,
 ) -> Result<(*mut sift_abi::PgBitmapset, u32), SiftError> {
     unsafe {
-        let mut sh = leaf::custom_scan::PlannerRtFetch::new(7, root.cast(), rel.cast());
+        let mut sh = leaf::custom_scan::PlannerRtFetch::new(7, root.as_ptr().cast(), rel.as_ptr().cast());
         pg_try(|eb| sh.call(eb))?;
         let relid = sh.index0 as u32;
         let mut p0 = leaf::primitives::PullVarattnos::new(relid, ptr::null_mut(), sh.arg2.cast());
@@ -137,12 +152,9 @@ pub(crate) unsafe fn ps_collect_varattnos(
     }
 }
 
-pub(crate) unsafe fn ps_expr_type_check(
-    expr: *const c_void,
-    check_placeholder: bool,
-) -> Result<Option<u32>, SiftError> {
+pub(crate) fn ps_expr_type_check(expr: &sift_abi::PgNode, check_placeholder: bool) -> Result<Option<u32>, SiftError> {
     unsafe {
-        let mut et = leaf::primitives::ExprType::new(3, crate::common::host_arg(expr));
+        let mut et = leaf::primitives::ExprType::new(3, crate::common::host_arg(ptr::from_ref(expr)));
         pg_try(|eb| et.call(eb))?;
         if check_placeholder {
             let mut pok = true;

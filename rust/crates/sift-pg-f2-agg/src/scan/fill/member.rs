@@ -469,7 +469,11 @@ pub(super) fn put_cell(cx: &HostMemCtx, c: &mut CAggCol, i: usize, m: &Cell) -> 
     unsafe {
         if c.member_ref().is_some_and(|(mem, _)| mem.length) && m.kind != CellKind::Null {
             let nval = if m.kind == CellKind::Jsonb {
-                let Some(n) = sf_json_array_length(m.pay, m.plen, cx.as_ptr())? else { return Ok(false) };
+                let Some(n) =
+                    sf_json_array_length(sift_pg_base::guard::opt_slice(m.pay.cast(), m.plen as usize), Some(cx))?
+                else {
+                    return Ok(false);
+                };
                 n
             } else {
                 m.i
@@ -505,9 +509,8 @@ pub(super) fn put_cell(cx: &HostMemCtx, c: &mut CAggCol, i: usize, m: &Cell) -> 
                     c.typid,
                     c.jsonb_cast,
                     c.cls,
-                    m.pay,
-                    m.plen,
-                    cx.as_ptr(),
+                    sift_pg_base::guard::opt_slice(m.pay.cast(), m.plen as usize),
+                    Some(cx),
                     &mut iv,
                     &mut fv,
                     &mut sv,

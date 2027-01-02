@@ -87,8 +87,8 @@ fn table_range_admits(
         let mut rmin = [0i64; 2];
         let mut rmax = [0i64; 2];
         if !sift_f2e_pg_pin_range_zone(
-            src.rel.as_ptr(),
-            pin.as_ptr().cast(),
+            src.rel,
+            pin.as_ref(),
             g,
             leaf,
             z.range_type,
@@ -131,7 +131,7 @@ fn read_zone(src: &ZoneSrc<'_>, leaf: c_int, g: u32, out: &mut SiftZone) -> Resu
             return Ok(false);
         }
         if let Some(pin) = src.pin {
-            let zones = sift_f2e_pg_pin_zones(src.rel.as_ptr(), pin.as_ptr().cast(), leaf)?;
+            let zones = sift_f2e_pg_pin_zones(src.rel, pin.as_ref(), leaf)?;
             let Some(&z) = opt_slice(zones, g as usize + 1).get(g as usize) else {
                 return Ok(false);
             };

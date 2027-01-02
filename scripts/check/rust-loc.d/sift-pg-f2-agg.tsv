@@ -1,4 +1,4 @@
-91225
+91237
 +4	bug fix: collation errors reach the caller as errors
 +22	bug fix: count days once when stored months and days are combined
 +187	col: vec: encapsulate CSiftVec buffer, length, and type fields behind from_parts
@@ -15,3 +15,4 @@
 +827	postgres: exec/store: port filter.c leaves to Rust and delete C file
 +579	postgres: exec: port and delete postgres/exec/agg/gpu.c
 +7	sift-pg-f2-agg: replace 46 more raw pointer ops with bounded slices across 30 files
++12	sift-pg-f2-agg: type 26 leaf/ops helpers to safe refs/slices across proj, scan, and stats

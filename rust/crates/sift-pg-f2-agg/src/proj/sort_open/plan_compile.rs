@@ -25,7 +25,7 @@ use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_f2_storage::storage::leaf;
 crate::scan::pg_safe_fns! {
     pub(super) rel_descr(rel: &HostRel) -> Result<*const c_void, SiftError> => {
-    Ok({ pp_relation_get_descr(rel.as_ptr().cast()) }?.cast())
+    Ok(pp_relation_get_descr(rel)?.cast())
     };
 }
 crate::scan::pg_safe_fns! {
@@ -127,7 +127,7 @@ fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: &mut sift_abi::PgNode, att_first: &[c_
         let r_typid = if synth_bool {
             BOOLOID
         } else {
-            let Some(ty) = ps_expr_type_check(r, !is_const)? else {
+            let Some(ty) = ps_expr_type_check(&*r.cast(), !is_const)? else {
                 return Ok(QualKey::Residual);
             };
             ty
@@ -188,7 +188,11 @@ impl SortPlanCtx<'_> {
                     }
                 }
                 if !accepted {
-                    if !ps_pred_implied_by(self.derived, self.ix, ri.cast())? {
+                    if !ps_pred_implied_by(
+                        self.derived.cast::<sift_abi::HostRel>().as_ref(),
+                        self.ix.cast::<sift_abi::HostIndexOptInfo>().as_ref(),
+                        &*ri.cast(),
+                    )? {
                         residual = pg_lappend(residual.cast(), ri.cast())?.cast();
                     }
                 }
@@ -228,7 +232,7 @@ impl SortPlanCtx<'_> {
             return Ok(None);
         }
         unsafe {
-            let (need, rid) = ps_collect_varattnos(self.root.as_ptr().cast(), self.rel)?;
+            let (need, rid) = ps_collect_varattnos(&*self.root.as_ptr().cast(), &*self.rel)?;
             let (_, att_first, _, schema) = store_fields(&*self.store);
             let cols = (*schema).cols_ptr();
             let mut stored = Vec::new();

@@ -56,14 +56,20 @@ pub(crate) fn sift_f2e_pg_colstat_cache_commit() -> bool {
     a.flag0
 }
 
-pub(crate) unsafe fn sift_f2e_pg_colstat_combine_acc(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    group: *mut c_void,
+pub(crate) fn sift_f2e_pg_colstat_combine_acc<G>(
+    spec: &sift_abi::handles::SiftAggSpec,
+    group: &mut G,
     j: c_int,
-    acc: *const Acc,
+    acc: &Acc,
 ) {
     let _a = unsafe {
-        crate::leaf::preaggregate::AggAccCombine::new(j, spec.cast_mut(), group.cast(), acc.cast_mut()).query()
+        crate::leaf::preaggregate::AggAccCombine::new(
+            j,
+            ptr::from_ref(spec).cast_mut(),
+            ptr::from_mut(group).cast(),
+            ptr::from_ref(acc).cast_mut(),
+        )
+        .query()
     };
 }
 
@@ -182,25 +188,26 @@ pub(crate) fn sift_f2e_pg_syn_alloc_view(
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_can_refresh(rel: *mut HostRel) -> Result<bool, SiftError> {
-    let mut a = crate::leaf::preaggregate::F24ExtWriteAllowed::new(rel.cast());
+pub(crate) fn sift_f2e_pg_syn_can_refresh(rel: &HostRel) -> Result<bool, SiftError> {
+    let mut a = crate::leaf::preaggregate::F24ExtWriteAllowed::new(rel.as_ptr().cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_finish_build(scratch: *mut HostMemCtx, guard: Option<PgMcxtGuard>) {
+pub(crate) fn sift_f2e_pg_syn_finish_build(scratch: Option<&mut HostMemCtx>, guard: Option<PgMcxtGuard>) {
     drop(guard);
-    unsafe {
-        pg_mcxt_delete(scratch.cast());
+    if let Some(cx) = scratch {
+        unsafe { pg_mcxt_delete(cx.as_ptr().cast()) };
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
-    rel: *mut HostRel,
+pub(crate) fn sift_f2e_pg_syn_build_view(
+    rel: &HostRel,
     is_table: bool,
     single_part: bool,
     out: &mut CSynBuiltView,
 ) -> Result<Option<PgMcxtGuard>, SiftError> {
+    let rel = rel.as_ptr();
     unsafe {
         opt_slice_mut((&raw mut *out).cast::<u8>(), core::mem::size_of::<CSynBuiltView>()).fill(0);
 
@@ -262,8 +269,8 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_publish_wire(
-    rel: *mut HostRel,
+pub(crate) fn sift_f2e_pg_syn_publish_wire(
+    rel: &HostRel,
     target_ver: u64,
     wire: &mut [u8],
     syn_bytes: usize,
@@ -271,7 +278,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_publish_wire(
     crc_from: usize,
 ) -> Result<(), SiftError> {
     let mut a = crate::leaf::preaggregate::ManifestPublishLock::new(
-        rel.cast(),
+        rel.as_ptr().cast(),
         wire.as_mut_ptr().cast(),
         target_ver,
         syn_bytes as u64,

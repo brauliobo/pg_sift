@@ -158,9 +158,8 @@ fn fill_exceptions_impl(
                 cr.typid,
                 cr.jsonb_cast,
                 cr.cls,
-                xpays[i],
-                xplens[i],
-                batch_cx,
+                opt_slice(xpays[i].cast(), xplens[i] as usize),
+                batch_cx.as_ref(),
                 &mut iv,
                 &mut fv,
                 &mut sv,
@@ -195,7 +194,12 @@ crate::scan::pg_safe_fns! {
         let ru = r as usize;
         let xpay = opt_slice(v.xpay, ru + 1).last().copied().unwrap_or(ptr::null());
         let xplen = opt_slice(v.xplen, ru + 1).last().copied().unwrap_or(0);
-        sf_json_exception_raise(cr.typid, cr.jsonb_cast, xpay, xplen, sift_pg_base::pg::mem::context_ptr(s.batch_cx()))
+        sf_json_exception_raise(
+            cr.typid,
+            cr.jsonb_cast,
+            opt_slice(xpay.cast(), xplen as usize),
+            s.batch_cx(),
+        )
     };
 }
 fn fill_col_impl(

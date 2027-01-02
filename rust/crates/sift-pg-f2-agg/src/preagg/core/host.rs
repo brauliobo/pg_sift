@@ -179,7 +179,7 @@ pub(super) fn rel_schema<'a>(heap: Option<&HostRel>, base: &'a HostRel) -> Resul
 }
 #[inline]
 pub(crate) fn store_open(rel: &HostRel) -> Result<Option<ptr::NonNull<sift_pg_table::types::CSiftF2Store>>, SiftError> {
-    Ok(ptr::NonNull::new(unsafe { pp_f2_store_open_owner(rel.as_ptr().cast()) }?.cast()))
+    Ok(ptr::NonNull::new(pp_f2_store_open_owner(rel)?.cast()))
 }
 #[inline]
 pub(crate) fn plan_cache_get(

@@ -207,7 +207,7 @@ crate::scan::pg_safe_fns! {
             });
             let (n, v0, v1) = ColTotalsAcc::to_acc_fields(t_opt, kinds[j], nrows);
             let acc = Acc { n, v0, v1, aux: 0 };
-            sift_f2e_pg_colstat_combine_acc(cs.spec.cast(), cs.group, j as c_int, &acc);
+            sift_f2e_pg_colstat_combine_acc(&*cs.spec.cast(), &mut *cs.group.cast::<u8>(), j as c_int, &acc);
         }
     }
     };

@@ -162,7 +162,7 @@ crate::scan::pg_safe_fns! {
     shape_ok(root: PgRef<'_, PlannerInfo>, rel: &sift_abi::HostRel, rte: Option<&mut sift_abi::PgNode>,) -> Result<Option<CPgSortShape>, SiftError> => {
     let rte = rte.map_or(ptr::null_mut(), ptr::from_mut);
     {
-        let sh = sift_pg_ps_shape(root.as_ptr().cast(), rel.as_ptr(), rte);
+        let sh = sift_pg_ps_shape(&*root.as_ptr().cast(), &*rel.as_ptr(), rte.as_ref());
         if !sh.base_ok {
             return Ok(None);
         }
@@ -209,9 +209,7 @@ impl SortPlanCtx<'_> {
     }
     fn add_order(&mut self, pk: &sift_abi::PgNode) -> Result<bool, SiftError> {
         unsafe {
-            let Some(ok) =
-                sift_pg_ps_order_key(self.root.as_ptr().cast(), self.rel.cast(), self.heap, ptr::from_ref(pk).cast())?
-            else {
+            let Some(ok) = sift_pg_ps_order_key(&*self.root.as_ptr().cast(), &*self.rel, &*self.heap, pk)? else {
                 return Ok(false);
             };
             let att = self.store_att(ok.att);
@@ -250,7 +248,7 @@ impl SortPlanCtx<'_> {
             if lookup && self.sh.rows > SORT_LOOKUP_MAX_ROWS {
                 return Ok(false);
             }
-            self.store = pp_f2_store_open_owner(self.owner.cast())?.cast();
+            self.store = pp_f2_store_open_owner(&*self.owner.cast())?.cast();
             if self.store.is_null() {
                 return Ok(false);
             }
@@ -417,7 +415,7 @@ fn add_projection_paths(
             indexes = sift_r3_pg_proj_am_indexes(&*rel.cast())?;
         }
         let shape = match shape {
-            Some(_) if pp_rel_unique_bound(root.cast(), rel.cast())? => None,
+            Some(_) if pp_rel_unique_bound(&*root.cast(), &*rel.cast())? => None,
             shape => shape,
         };
         let Some(sh) = shape else {
@@ -483,7 +481,7 @@ fn add_projection_paths(
                     break;
                 }
                 let iter_res = (|| -> Result<(), SiftError> {
-                    pp_derived_bind(heap.cast(), ctx.derived.cast(), ptr::addr_of_mut!(ctx.binding).cast())?;
+                    pp_derived_bind(&*heap, &*ctx.derived.cast(), &mut ctx.binding)?;
                     ctx.owner = ctx.binding.rel.cast();
                     ctx.ix = ptr::null_mut();
                     ctx.ix_oid = 0;
@@ -539,7 +537,7 @@ fn add_projection_paths(
                     }
                     Ok(())
                 })();
-                let base = pp_derived_base_close(ptr::addr_of_mut!(ctx.binding).cast(), heap.cast());
+                let base = pp_derived_base_close(&mut ctx.binding, &*heap);
                 let iter_res = closed(closed(iter_res, base), pp_index_close(&*ctx.derived.cast::<HostRel>(), NO_LOCK));
                 if let Err(e) = iter_res {
                     loop_res = Err(e);

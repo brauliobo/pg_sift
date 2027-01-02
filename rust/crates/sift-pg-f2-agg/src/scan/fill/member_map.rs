@@ -364,11 +364,11 @@ crate::scan::pg_safe_fns! {
         let cr = &s.cols[col_idx];
         let cx = sift_pg_base::pg::mem::context_ptr(s.batch_cx());
         if (*cr.member).length {
-            sf_json_array_length_raise(m.pay, m.plen, cx)
+            sf_json_array_length_raise(sift_pg_base::guard::opt_slice(m.pay.cast(), m.plen as usize), cx.as_ref())
         } else if m.kind == CellKind::Float {
             sf_json_float_int_raise(cr.typid, m.f)
         } else {
-            sf_json_exception_raise(cr.typid, cr.jsonb_cast, m.pay, m.plen, cx)
+            sf_json_exception_raise(cr.typid, cr.jsonb_cast, sift_pg_base::guard::opt_slice(m.pay.cast(), m.plen as usize), cx.as_ref())
         }
     };
 }

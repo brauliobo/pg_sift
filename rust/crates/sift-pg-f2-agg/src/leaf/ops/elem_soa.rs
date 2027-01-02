@@ -105,9 +105,9 @@ pub(crate) fn sift_f2e_pg_group_merge_count<G>(group: &mut G, count: u32) -> Res
         })
     }
 }
-pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
-    rel: *mut HostRel,
-    pin: *mut c_void,
+pub(crate) fn sift_f2e_pg_pin_range_zone<P>(
+    rel: &HostRel,
+    pin: &P,
     g: u32,
     leaf: c_int,
     range_type: u32,
@@ -115,28 +115,25 @@ pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
     min_out: &mut [i64],
     max_out: &mut [i64],
 ) -> Result<bool, SiftError> {
-    let mut a = preaggregate::F2PinRangeZone::new(7, g, range_type, leaf, rel.cast(), pin.cast());
+    let mut a = preaggregate::F2PinRangeZone::new(
+        7,
+        g,
+        range_type,
+        leaf,
+        rel.as_ptr().cast(),
+        ptr::from_ref(pin).cast_mut().cast(),
+    );
     pg_try(|eb| unsafe { a.call(eb) })?;
     if !a.flag0 {
         return Ok(false);
     }
     *nvalues_out = a.oid0;
-    {
-        let min_sl = &mut *min_out;
-        min_sl[0] = a.number0;
-        min_sl[1] = a.number1;
-        let max_sl = &mut *max_out;
-        max_sl[0] = a.number2;
-        max_sl[1] = a.number3;
-    }
+    let (min_out_0, min_out_1) = (a.number0, a.number1);
+    (min_out[0], min_out[1], max_out[0], max_out[1]) = (min_out_0, min_out_1, a.number2, a.number3);
     Ok(true)
 }
-pub(crate) unsafe fn sift_f2e_pg_pin_zones(
-    rel: *mut HostRel,
-    pin: *mut c_void,
-    leaf: c_int,
-) -> Result<*const SiftZone, SiftError> {
-    let mut a = preaggregate::F2PinZones::new(leaf, rel.cast(), pin.cast());
+pub(crate) fn sift_f2e_pg_pin_zones<P>(rel: &HostRel, pin: &P, leaf: c_int) -> Result<*const SiftZone, SiftError> {
+    let mut a = preaggregate::F2PinZones::new(leaf, rel.as_ptr().cast(), ptr::from_ref(pin).cast_mut().cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())
 }
@@ -197,10 +194,10 @@ pub(crate) struct CSiftCardStatsViewPrefix {
     joints: *const CSiftCardJoint,
     n_joints: u32,
 }
-pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
-    view_p: *const CSiftCardStatsViewPrefix,
-    ix_p: *const c_void,
-    spec_p: *const CSiftAggSpec,
+pub(crate) fn sift_f2e_pg_granule_cell_inputs<I>(
+    view: Option<&CSiftCardStatsViewPrefix>,
+    ix: Option<&I>,
+    spec: Option<&CSiftAggSpec>,
     total_live_out: &mut u64,
     nkeys_out: &mut c_int,
     leaves_out: &mut [u16],
@@ -210,21 +207,16 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
     njoints_out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let view = if view_p.is_null() { None } else { Some(&*view_p.cast::<CSiftCardStatsViewPrefix>()) };
-        let spec = if spec_p.is_null() { None } else { Some(&*spec_p.cast::<CSiftAggSpec>()) };
         *total_live_out = view.map_or(0, |v| v.total_live_rows);
         *nkeys_out = spec.map_or(0, |s| s.keys.count());
         *n_out = 0;
         *joints_out = view.map_or(ptr::null(), |v| v.joints);
         *njoints_out = view.map_or(0, |v| v.n_joints);
-        let (Some(v), Some(sp)) = (view, spec) else {
-            return Ok(());
-        };
-        if sp.keys.count() == 0 || ix_p.is_null() || v.total_live_rows == 0 {
+        let (Some(v), Some(sp), Some(ix)) = (view, spec, ix) else { return Ok(()) };
+        if sp.keys.count() == 0 || v.total_live_rows == 0 {
             return Ok(());
         }
-        let ix_m = ix_p.cast_mut();
-        let view_m = view_p.cast_mut();
+        let (ix_m, view_m) = (ptr::from_ref(ix).cast_mut(), ptr::from_ref(v).cast_mut());
         let leaves_sl = &mut *leaves_out;
         let ndvs_sl = &mut *ndvs_out;
         let keys_sp = &*sp.keys;

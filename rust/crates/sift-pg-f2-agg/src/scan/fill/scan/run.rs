@@ -250,7 +250,7 @@ pub(crate) fn scan_run<'a>(
         let cur_cx = mcxt_cur();
         sr.vis = VisMap::new(cur_cx.cast::<sift_abi::HostMemCtx>().as_ref());
         if reads && chunks.is_none() && nkeys == 0 && spec.derived_preagg == 0 {
-            let (pp, po) = sift_pg_scan_prefetch_open(sr, heap.as_ptr(), index.as_ptr(), snapshot, nkeys)?;
+            let (pp, po) = sift_pg_scan_prefetch_open(sr, Some(heap), Some(index), snap, nkeys)?;
             prefetched_plan = pp;
             preopened = po;
         } else {

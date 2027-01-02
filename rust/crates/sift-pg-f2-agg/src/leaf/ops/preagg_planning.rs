@@ -176,8 +176,8 @@ pub(crate) fn pp_preagg_packed_dv<R, P, I>(
     .map(|p| p.cast_const())
 }
 
-pub(crate) unsafe fn pp_f2_store_open_owner(rel: *mut u8) -> Result<*mut u8, SiftError> {
-    let mut a = primitives::F2StoreOpen223::new(rel.cast());
+pub(crate) fn pp_f2_store_open_owner(rel: &HostRel) -> Result<*mut u8, SiftError> {
+    let mut a = primitives::F2StoreOpen223::new(rel.as_ptr().cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())
 }
@@ -505,20 +505,26 @@ pub(crate) fn pp_derived_note_unusable<B, H>(index: &HostRel, b_io: &mut B, hdr_
     })
 }
 
-pub(crate) unsafe fn pp_rel_unique_bound(root: *mut u8, rel: *mut u8) -> Result<bool, SiftError> {
-    flag_ok(|m, eb| unsafe { preaggregate::rel_unique_bound(root.cast(), rel.cast(), m, eb) })
+pub(crate) fn pp_rel_unique_bound(
+    root: &sift_abi::HostPlannerInfo,
+    rel: &sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
+    flag_ok(|m, eb| unsafe { preaggregate::rel_unique_bound(root.as_ptr().cast(), rel.as_ptr().cast(), m, eb) })
 }
 
-pub(crate) unsafe fn pp_derived_bind(heap: *mut u8, derived: *mut u8, mut binding: *mut u8) -> Result<(), SiftError> {
-    pg_try(|eb| unsafe { preaggregate::derived_bind(heap.cast(), derived.cast(), (&raw mut binding).cast(), eb) })
+pub(crate) fn pp_derived_bind<B>(heap: &HostRel, derived: &HostRel, binding: &mut B) -> Result<(), SiftError> {
+    let mut b = ptr::from_mut(binding);
+    pg_try(|eb| unsafe {
+        preaggregate::derived_bind(heap.as_ptr().cast(), derived.as_ptr().cast(), (&raw mut b).cast(), eb)
+    })
 }
 
-pub(crate) unsafe fn pp_derived_base_close(derived: *mut u8, heap: *mut u8) -> Result<(), SiftError> {
-    pg_try(|eb| unsafe { preaggregate::derived_base_close(derived.cast(), heap.cast(), eb) })
+pub(crate) fn pp_derived_base_close<B>(derived: &mut B, heap: &HostRel) -> Result<(), SiftError> {
+    pg_try(|eb| unsafe { preaggregate::derived_base_close(ptr::from_mut(derived).cast(), heap.as_ptr().cast(), eb) })
 }
 
-pub(crate) unsafe fn pp_relation_get_descr(rel: *mut u8) -> Result<*const u8, SiftError> {
-    let mut a = primitives::RelationGetDescr { arg0: rel.cast(), ..Default::default() };
+pub(crate) fn pp_relation_get_descr(rel: &HostRel) -> Result<*const u8, SiftError> {
+    let mut a = primitives::RelationGetDescr { arg0: rel.as_ptr().cast(), ..Default::default() };
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg1.cast())
 }
