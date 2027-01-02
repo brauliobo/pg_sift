@@ -408,21 +408,23 @@ fn stream_recordset_exact(p: &CAggPlan, host: PgRef<'_, HostRel>, el: &CSiftAggX
 fn ext_stream(x: &CSiftAggExt, s: i32) -> &CSiftAggXElem {
     if s == 0 { &x.elem } else { &x.streams[(s - 1) as usize] }
 }
-pub fn sift_agg_unnest_tests_exact_safe(p: &CAggPlan) -> Result<bool, SiftError> {
+fn check_unnest_tests_exact(p: &CAggPlan, require_p1_3: bool, check_quals: bool) -> Result<bool, SiftError> {
     let pw = native::json_raw(0, ptr::from_ref(p), 0, 0, 0, 0, 0)?;
     let p1 = native::json_raw(1, ptr::from_ref(p), 0, 0, 0, 0, 0)?;
     let xp = u64_ptr::<CSiftAggExt>(p1[2]);
-    if xp.is_null() || pw[7] == 0 || (pw[6] & 4) == 0 {
+    if xp.is_null() || (require_p1_3 && p1[3] == 0) || pw[7] == 0 || (pw[6] & 4) == 0 {
         return Ok(false);
     }
     let x = unsafe { &*xp };
     if !x.unnest || x.ntests == 0 {
         return Ok(false);
     }
-    for tq in crate::plan::host::client::list_ptrs(x.test_quals.cast()) {
-        for part in crate::plan::host::client::list_ptrs(tq.cast()).take(3) {
-            if planned_expression_raises(required_node(&u64_ptr(pw[0]))?, planner_node(&part))? {
-                return Ok(false);
+    if check_quals {
+        for tq in crate::plan::host::client::list_ptrs(x.test_quals.cast()) {
+            for part in crate::plan::host::client::list_ptrs(tq.cast()).take(3) {
+                if planned_expression_raises(required_node(&u64_ptr(pw[0]))?, planner_node(&part))? {
+                    return Ok(false);
+                }
             }
         }
     }
@@ -430,11 +432,12 @@ pub fn sift_agg_unnest_tests_exact_safe(p: &CAggPlan) -> Result<bool, SiftError>
     let mut ok = true;
     for t in 0..(x.ntests.max(0) as usize) {
         let xt = &x.test[t];
-        ok = !xt.joined
-            && xt.doc_leaf < 0
-            && xt.stream >= 0
-            && xt.stream <= x.nstreams
-            && stream_recordset_exact(p, host, ext_stream(x, xt.stream))?;
+        let valid_stream = xt.doc_leaf < 0 && xt.stream >= 0 && xt.stream <= x.nstreams;
+        if check_quals {
+            ok = !xt.joined && valid_stream && stream_recordset_exact(p, host, ext_stream(x, xt.stream))?;
+        } else if xt.dim >= x.nmain && valid_stream {
+            ok = stream_recordset_exact(p, host, ext_stream(x, xt.stream))?;
+        }
         if !ok {
             break;
         }
@@ -442,30 +445,11 @@ pub fn sift_agg_unnest_tests_exact_safe(p: &CAggPlan) -> Result<bool, SiftError>
     leaf::unlock_relation(host.as_ptr().cast(), NO_LOCK as u64)?;
     Ok(ok)
 }
+pub fn sift_agg_unnest_tests_exact_safe(p: &CAggPlan) -> Result<bool, SiftError> {
+    check_unnest_tests_exact(p, false, true)
+}
 pub fn sift_agg_test_dim_keys_exact_safe(p: &CAggPlan) -> Result<bool, SiftError> {
-    let pw = native::json_raw(0, ptr::from_ref(p), 0, 0, 0, 0, 0)?;
-    let p1 = native::json_raw(1, ptr::from_ref(p), 0, 0, 0, 0, 0)?;
-    let xp = u64_ptr::<CSiftAggExt>(p1[2]);
-    if xp.is_null() || p1[3] == 0 || pw[7] == 0 || (pw[6] & 4) == 0 {
-        return Ok(false);
-    }
-    let x = unsafe { &*xp };
-    if !x.unnest || x.ntests == 0 {
-        return Ok(false);
-    }
-    let Some(host) = open_exact_host(p)? else { return Ok(false) };
-    let mut ok = true;
-    for t in 0..(x.ntests.max(0) as usize) {
-        let xt = &x.test[t];
-        if xt.dim >= x.nmain && xt.doc_leaf < 0 && xt.stream >= 0 && xt.stream <= x.nstreams {
-            ok = stream_recordset_exact(p, host, ext_stream(x, xt.stream))?;
-            if !ok {
-                break;
-            }
-        }
-    }
-    leaf::unlock_relation(host.as_ptr().cast(), NO_LOCK as u64)?;
-    Ok(ok)
+    check_unnest_tests_exact(p, true, false)
 }
 /* ---- IleExactBridge + sift_exact_expr_walker ---- */
 fn first_union_arm(sub: u64) -> Result<u64, SiftError> {

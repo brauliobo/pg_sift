@@ -2,7 +2,6 @@
 9	block	constant_array
 8	block	handle_dg_ext
 10	block	has_extern_param
-17	block	lazy_persist_bind
 8	block	match_arr_flag_call
 9	block	sift_un_late_row_gate
 10	block	try_two_level_list_cube_direct
@@ -176,7 +175,6 @@
 4	fn	dlen
 15	fn	elem_cols_mut_cb
 5	fn	emit_chunk
-10	fn	empty_par_state
 6	fn	equivalence_class
 2	fn	eval_rows_mask
 4	fn	evaluate
@@ -285,7 +283,6 @@
 9	fn	radix_held
 3	fn	rank_begin
 8	fn	rank_next
-9	fn	rank_restore
 3	fn	read_of_rs
 5	fn	recheck_row
 2	fn	rel_loc_eq
@@ -299,7 +296,6 @@
 15	fn	resolve_const
 7	fn	resolve_ios_vars_node
 10	fn	result_vec_type_of
-5	fn	rinfos_may_raise_impl
 6	fn	route_exact_cache_get_rs
 8	fn	route_exact_cache_put_rs
 2	fn	rows_k_of_impl
@@ -344,7 +340,6 @@
 5	fn	sift_agg_group_next
 12	fn	sift_agg_guarded_qual
 5	fn	sift_agg_having_filter_push
-7	fn	sift_agg_index_addr_frac
 5	fn	sift_agg_invert_parents
 10	fn	sift_agg_join_paths
 13	fn	sift_agg_make_path
@@ -360,8 +355,6 @@
 2	fn	sift_agg_refuse_enter_level
 2	fn	sift_agg_refuse_leave_level
 14	fn	sift_agg_star_elem_pushes
-14	fn	sift_agg_star_open_raw
-16	fn	sift_agg_test_dim_keys_exact_safe
 27	fn	sift_agg_vexpr_quals
 6	fn	sift_batch_unregister
 3	fn	sift_f2_tid
@@ -374,7 +367,6 @@
 5	fn	sift_scope_key_datum
 6	fn	sift_star_chunks
 4	fn	sift_star_dense_shape
-8	fn	sift_star_gather_bits
 5	fn	sift_star_int_width
 3	fn	sift_star_min_hash_bytes
 3	fn	sift_star_table_est

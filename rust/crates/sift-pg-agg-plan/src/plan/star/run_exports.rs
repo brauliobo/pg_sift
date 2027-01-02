@@ -64,17 +64,16 @@ pub unsafe extern "C" fn sift_agg_star_begin(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_star_fact(
-    r: *mut CSiftAggStarRun,
-    spec: *const CSiftAggSpec,
-    fact: *const CSiftAggFoundFact,
-    src: *const c_void,
+pub extern "C" fn sift_agg_star_fact(
+    r: Option<&mut CSiftAggStarRun>,
+    spec: Option<&CSiftAggSpec>,
+    fact: Option<&CSiftAggFoundFact>,
+    src: crate::pg::NodeOpt<'_>,
 ) {
+    let (Some(r), Some(sp), Some(f)) = (r, spec, fact) else { return };
     unsafe {
         s1_pg_call((), || {
-            let r = &mut *r;
-            r.set_fact_src(PgRef::from_raw(src.cast()));
-            let (sp, f) = (&*spec, &*fact);
+            r.set_fact_src(src);
             if crate::plan::join::lookup_found::sift_agg_found_serves(sp, f)? {
                 r.fact = *f;
             }
@@ -157,46 +156,41 @@ pub fn sift_agg_star_open_deferred(r: &mut CSiftAggStarRun, scans: u32, d: c_int
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_star_open_raw(r: *mut CSiftAggStarRun) {
+fn star_build_deferred_dim(r: &mut CSiftAggStarRun, d: usize) -> Result<(), SiftError> {
+    if star_guards_ok_impl(r, d) {
+        let p = u32::from(r.pass[d].nparts > 1 || r.pass[d].chunk > 0);
+        star_build_dim(r, d, p)?;
+    } else {
+        star_skip_dim(r, d)?;
+    }
+    r.pass[d].dirty = false;
+    star_record_and_pair(r)?;
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_mem_used((&raw mut r.mt).cast())) }?;
+    Ok(())
+}
+pub extern "C" fn sift_agg_star_open_raw(r: Option<&mut CSiftAggStarRun>) {
+    let Some(r) = r else { return };
     unsafe {
         s1_pg_call((), || {
-            let r = &mut *r;
             let d = r.deferred;
             if d < 0 || !r.pass[d as usize].dirty {
                 return Ok(());
             }
-            if star_guards_ok_impl(r, d as usize) {
-                let p = u32::from(r.pass[d as usize].nparts > 1 || r.pass[d as usize].chunk > 0);
-                star_build_dim(r, d as usize, p)?;
-            } else {
-                star_skip_dim(r, d as usize)?;
-            }
-            r.pass[d as usize].dirty = false;
-            star_record_and_pair(r)?;
-            sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_mem_used((&raw mut r.mt).cast()))?;
-            Ok(())
+            star_build_deferred_dim(r, d as usize)
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_star_next_raw(r: *mut CSiftAggStarRun) -> bool {
+pub extern "C" fn sift_agg_star_next_raw(r: Option<&mut CSiftAggStarRun>) -> bool {
+    let Some(rr) = r else { return false };
     unsafe {
         s1_pg_call(false, || {
-            let rr = &mut *r;
             if rr.deferred < 0 || !star_dim_split(rr, rr.deferred as usize) {
                 return Ok(false);
             }
             let d = rr.deferred as usize;
             let ok = star_next_dim_pass(&mut rr.pass[d]);
             if ok {
-                if star_guards_ok_impl(rr, d) {
-                    let p = u32::from(rr.pass[d].nparts > 1 || rr.pass[d].chunk > 0);
-                    star_build_dim(rr, d, p)?;
-                } else {
-                    star_skip_dim(rr, d)?;
-                }
-                rr.pass[d].dirty = false;
-                star_record_and_pair(rr)?;
-                sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_mem_used((&raw mut rr.mt).cast()))?;
+                star_build_deferred_dim(rr, d)?;
             }
             Ok(ok)
         })

@@ -137,19 +137,18 @@ pub(crate) fn rel_card_leaf_impl(indexoid: u32, col: i32) -> Result<i32, SiftErr
     }
     Ok(native::store_stats(3, ops, u64::from(indexoid), col as i64 as u64, 0, 0, 0)? as i64 as i32)
 }
-pub(crate) fn rel_row_frac_impl(relid: u32) -> Result<f64, SiftError> {
-    let ops = crate::hooks::store_ops_for_oid(relid, true)?.cast_mut().cast::<PgNode>();
+fn store_frac_stat(oid: u32, is_table: bool, a0: u64, a1: u64) -> Result<f64, SiftError> {
+    let ops = crate::hooks::store_ops_for_oid(oid, is_table)?.cast_mut().cast::<PgNode>();
     if ops.is_null() {
         return Ok(0.0);
     }
-    native::store_stats_f64(4, ops, u64::from(relid), 1, 0, 0, 0)
+    native::store_stats_f64(4, ops, u64::from(oid), a0, a1, 0, 0)
+}
+pub(crate) fn rel_row_frac_impl(relid: u32) -> Result<f64, SiftError> {
+    store_frac_stat(relid, true, 1, 0)
 }
 pub fn sift_agg_index_addr_frac(indexoid: u32) -> Result<f64, sift_host::SiftError> {
-    let ops = crate::hooks::store_ops_for_oid(indexoid, false)?.cast_mut().cast::<PgNode>();
-    if ops.is_null() {
-        return Ok(0.0);
-    }
-    native::store_stats_f64(4, ops, u64::from(indexoid), 0, 1, 0, 0)
+    store_frac_stat(indexoid, false, 0, 1)
 }
 pub(crate) fn rel_open_impl<'a>(
     estate: PgRef<'a, sift_abi::PgExecutorState>,

@@ -27,6 +27,38 @@ use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const LAZY_PERSIST_MAX: usize = 8;
 #[allow(clippy::too_many_arguments)]
+fn alloc_lazy_shared(
+    cx: NodeOpt<'_>,
+    lz_snap: Option<PgRef<'_, sift_abi::HostSnap>>,
+    lz_spec: &SiftRsLazySpecPrefix,
+    lz_att: &[i16],
+    lz_cls: &[u8],
+    budget: u64,
+) -> Result<(*mut CLazyShared, [i8; STAR_MAX_PAY]), SiftError> {
+    let npay = lz_att.len();
+    unsafe {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast());
+        let sh_u64 = crate::plan::host::pg::context_zero(cx.as_ptr(), size_of::<CLazyShared>() as u64)?;
+        let sh = &mut *sh_u64.cast::<CLazyShared>();
+        sh.cx = cx.as_ptr().cast();
+        sh.snapshot = lz_snap.as_ptr();
+        sh.spec = *lz_spec;
+        sh.spec.qual_nodes = node_ptr(native_ast::copy(sh.spec.qual_nodes as *const _)?).cast();
+        sh.npay = npay as c_int;
+        sh.pay_attnum[..npay].copy_from_slice(lz_att);
+        sh.pay_cls[..npay].copy_from_slice(lz_cls);
+        sh.cap = 64;
+        sh.ht = (crate::plan::host::pg::context_zero(cx.as_ptr(), (64 * size_of::<lazy_probe::CLazySharedEnt>()) as u64)?).cast();
+        sh.arena_cap = 1024;
+        sh.arena = crate::plan::host::pg::context_alloc(cx.as_ptr(), 1024)?.cast();
+        sh.budget = budget;
+        let mut pay_map = [0i8; STAR_MAX_PAY];
+        for (p, slot) in pay_map.iter_mut().take(npay).enumerate() {
+            *slot = p as i8;
+        }
+        Ok((sh_u64.cast(), pay_map))
+    }
+}
 fn lazy_persist_bind<'pg>(
     heap: NodeOpt<'pg>,
     lz_snap: Option<PgRef<'pg, sift_abi::HostSnap>>,
@@ -136,32 +168,11 @@ fn lazy_persist_bind<'pg>(
         let pcx = pg_mcxt_create(5, cache_cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift lazy persist")?.as_ptr();
         let (mask, eff0) = lazy_shared_init_meta(npay, budget);
         let eff = eff0.min((limit as u64 / 4).max(65_536));
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx.cast());
-        let sh_u64 = crate::plan::host::pg::context_zero(pcx.cast(), size_of::<CLazyShared>() as u64)?;
-        let sh = &mut *sh_u64.cast::<CLazyShared>();
-        sh.cx = pcx.cast();
-        sh.snapshot = lz_snap.as_ptr();
-        sh.spec = *lz_spec;
-        sh.spec.qual_nodes = node_ptr(native_ast::copy(sh.spec.qual_nodes as *const _)?).cast();
-        sh.npay = npay as c_int;
-        sh.pay_attnum[..npay].copy_from_slice(lz_att);
-        sh.pay_cls[..npay].copy_from_slice(lz_cls);
-        sh.cap = 64;
-        sh.ht =
-            (crate::plan::host::pg::context_zero(pcx.cast(), (64 * size_of::<lazy_probe::CLazySharedEnt>()) as u64)?)
-                .cast();
-        sh.arena_cap = 1024;
-        sh.arena = crate::plan::host::pg::context_alloc(pcx.cast(), 1024)?.cast();
-        sh.budget = eff;
-        drop(_mcxt);
-        let mut pay_map = [0i8; STAR_MAX_PAY];
-        for (p, slot) in pay_map.iter_mut().take(npay).enumerate() {
-            *slot = p as i8;
-        }
+        let (sh, pay_map) = alloc_lazy_shared(PgRef::from_raw(pcx.cast()), lz_snap, lz_spec, lz_att, lz_cls, eff)?;
         LAZY_PERSIST_REGS.with(|cell| {
             cell.borrow_mut().push(PersistLazyEnt {
                 cx: pcx,
-                sh: sh_u64.cast(),
+                sh,
                 userid,
                 rel_hash,
                 index_hash,
@@ -273,31 +284,10 @@ pub fn lazy_shared_bind(lz: NodeOpt<'_>, estate: NodeOpt<'_>, heap: NodeOpt<'_>,
         }
         if chosen == 0 {
             let (mask, eff) = lazy_shared_init_meta(npay, budget);
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.as_ptr().cast());
-            let sh_u64 = crate::plan::host::pg::context_zero(qcx.as_ptr(), size_of::<CLazyShared>() as u64)?;
-            let sh = &mut *sh_u64.cast::<CLazyShared>();
-            sh.cx = qcx.as_ptr().cast();
-            sh.snapshot = lz_snap;
-            sh.spec = *lz_spec;
-            sh.spec.qual_nodes = node_ptr(native_ast::copy(sh.spec.qual_nodes as *const _)?).cast();
-            sh.npay = npay as c_int;
-            sh.pay_attnum[..npay].copy_from_slice(&lz_att[..npay]);
-            sh.pay_cls[..npay].copy_from_slice(&lz_cls[..npay]);
-            sh.cap = 64;
-            sh.ht = (crate::plan::host::pg::context_zero(
-                qcx.as_ptr(),
-                (64 * size_of::<lazy_probe::CLazySharedEnt>()) as u64,
-            )?)
-            .cast();
-            sh.arena_cap = 1024;
-            sh.arena = crate::plan::host::pg::context_alloc(qcx.as_ptr(), 1024)?.cast();
-            sh.budget = eff;
-            drop(_mcxt);
-            for (p, slot) in pay_map.iter_mut().take(npay).enumerate() {
-                *slot = p as i8;
-            }
+            let (sh, init_map) = alloc_lazy_shared(qcx, PgRef::from_raw(lz_snap), lz_spec, &lz_att[..npay], &lz_cls[..npay], eff)?;
+            pay_map = init_map;
             pay_mask = mask;
-            chosen = (sh_u64) as usize as u64;
+            chosen = sh as usize as u64;
             LAZY_SHARED_REGS.with(|cell| {
                 let mut regs = cell.borrow_mut();
                 if let Some((_, list)) = regs.iter_mut().find(|(k, _)| *k == key) {

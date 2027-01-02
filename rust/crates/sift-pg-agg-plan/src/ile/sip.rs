@@ -49,14 +49,8 @@ struct CSipParDsm {
 
 #[inline]
 fn empty_par_state() -> CSiftSourceParState {
-    CSiftSourceParState {
-        refs: ptr::null(),
-        nrefs: 0,
-        ref_bytes: 0,
-        staged_dead: ptr::null(),
-        nstaged: 0,
-        next_unit: ptr::null_mut(),
-    }
+    // SAFETY: `CSiftSourceParState` is a plain C struct of pointers and integers.
+    unsafe { core::mem::zeroed() }
 }
 
 struct RsSipState {

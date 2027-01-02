@@ -206,24 +206,23 @@ fn rank_rescan(ex: &mut RankState<'_>, can_reuse: bool) -> Result<bool, SiftErro
     Ok(false)
 }
 
-fn rank_mark(ex: &mut RankState<'_>) {
+fn rank_mark_restore(ex: &mut RankState<'_>, restore: bool) {
     if let Some(ts) = ex.ts.as_mut()
         && let Ok(s) = ts.get_mut()
     {
-        s.mark();
+        if restore { s.restore() } else { s.mark() }
     }
-    ex.mark = ex.current;
-    ex.mark_eof = ex.eof;
+    if restore {
+        (ex.current, ex.eof) = (ex.mark, ex.mark_eof);
+    } else {
+        (ex.mark, ex.mark_eof) = (ex.current, ex.eof);
+    }
 }
-
+fn rank_mark(ex: &mut RankState<'_>) {
+    rank_mark_restore(ex, false);
+}
 fn rank_restore(ex: &mut RankState<'_>) {
-    if let Some(ts) = ex.ts.as_mut()
-        && let Ok(s) = ts.get_mut()
-    {
-        s.restore();
-    }
-    ex.current = ex.mark;
-    ex.eof = ex.mark_eof;
+    rank_mark_restore(ex, true);
 }
 
 #[derive(Copy, Clone, Debug)]

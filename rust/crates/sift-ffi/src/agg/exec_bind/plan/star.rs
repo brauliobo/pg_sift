@@ -32,13 +32,13 @@ pub const PLAN_STAR: PlanStarHooks = {
                 )
             },
             sift_agg_star_immutable: |r| run_exports::sift_agg_star_immutable(&*r.as_ptr().cast()),
-            sift_agg_star_next_raw: |r| run_exports::sift_agg_star_next_raw(r.as_ptr().cast()),
+            sift_agg_star_next_raw: |r| run_exports::sift_agg_star_next_raw(r.as_ptr().cast::<crate::agg::plan::star::run::CSiftAggStarRun>().as_mut()),
             sift_agg_star_one_pass: |r| run_exports::sift_agg_star_one_pass(r.as_ptr().cast()),
             sift_agg_star_open: |r, pass, scans| run_exports::sift_agg_star_open(r.as_ptr().cast(), pass, scans),
             sift_agg_star_open_deferred: |r, scans, d| {
                 run_exports::sift_agg_star_open_deferred(&mut *r.as_ptr().cast(), scans, d)
             },
-            sift_agg_star_open_raw: |r| run_exports::sift_agg_star_open_raw(r.as_ptr().cast()),
+            sift_agg_star_open_raw: |r| run_exports::sift_agg_star_open_raw(r.as_ptr().cast::<crate::agg::plan::star::run::CSiftAggStarRun>().as_mut()),
             sift_agg_star_reusable: |r| run_exports::sift_agg_star_reusable(&*r.as_ptr().cast()),
             sift_agg_star_flat_bytes: |r| run_par::sift_agg_star_flat_bytes(&*r.as_ptr().cast()),
             sift_agg_star_flat_write: |r, dst| run_par::sift_agg_star_flat_write(&*r.as_ptr().cast(), dst),

@@ -269,13 +269,16 @@ pub(crate) fn node_quiet_impl(node: Expr<'_>) -> Found {
 pub unsafe extern "C" fn agg_node_quiet(node: *mut PgNode) -> bool {
     ile_pg_entry!(false, { node_quiet_impl(crate::pg::planner_node(&node.cast())) })
 }
-pub fn rinfos_may_raise_impl(clauses: PgListRef<'_, Node>) -> Found {
+fn clauses_raise_with(walk: RaiseWalk<'_>, clauses: PgListRef<'_, Node>) -> Found {
     for clause in clauses.of::<sys::RestrictInfo>().filter(|clause| !clause.pseudoconstant()) {
-        if RaiseWalk::default().answer(clause.clause())? {
+        if walk.clone().answer(clause.clause())? {
             return Ok(true);
         }
     }
     Ok(false)
+}
+pub fn rinfos_may_raise_impl(clauses: PgListRef<'_, Node>) -> Found {
+    clauses_raise_with(RaiseWalk::default(), clauses)
 }
 
 pub fn query_qual_may_raise_impl(of: Query<'_>, node: Expr<'_>) -> Found {
@@ -356,13 +359,7 @@ pub unsafe extern "C" fn agg_planned_expr_may_raise(root: *mut HostPlannerInfo, 
     })
 }
 pub(crate) fn planned_clauses_raise(planner: Root<'_>, clauses: PgListRef<'_, Node>) -> Found {
-    let walk = RaiseWalk { base_queries: 1, ..RaiseWalk::planned(planner) };
-    for clause in clauses.of::<sys::RestrictInfo>().filter(|clause| !clause.pseudoconstant()) {
-        if walk.clone().answer(clause.clause())? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    clauses_raise_with(RaiseWalk { base_queries: 1, ..RaiseWalk::planned(planner) }, clauses)
 }
 pub unsafe extern "C" fn agg_planned_rinfos_may_raise(root: *mut HostPlannerInfo, clauses: *const PgList) -> bool {
     ile_pg_entry!(true, {

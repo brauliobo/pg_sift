@@ -631,6 +631,23 @@ fn gather<T: Copy>(
     }
     valid.iter_mut().skip(rows.len().div_ceil(64)).for_each(|word| *word = 0);
 }
+fn gather_pay_u64(
+    d: &CSiftStarDim,
+    pay: c_int,
+    rows: &[u32],
+    dst: &mut [MaybeUninit<u64>],
+    valid: &mut [u64],
+    as_datum: bool,
+) {
+    let view = StarDimView::new(d);
+    let pay = pay as usize;
+    gather(rows, dst, valid, 0, |row| {
+        (!view.pay_null(pay, row)).then(|| {
+            let bits = view.pay_bits(pay, row);
+            if as_datum { d.arena.wrapping_add(bits as usize) as u64 } else { bits }
+        })
+    });
+}
 pub fn sift_star_gather_bits(
     d: &CSiftStarDim,
     pay: c_int,
@@ -638,9 +655,7 @@ pub fn sift_star_gather_bits(
     dst: &mut [MaybeUninit<u64>],
     valid: &mut [u64],
 ) {
-    let view = StarDimView::new(d);
-    let pay = pay as usize;
-    gather(rows, dst, valid, 0, |row| (!view.pay_null(pay, row)).then(|| view.pay_bits(pay, row)));
+    gather_pay_u64(d, pay, rows, dst, valid, false);
 }
 pub fn sift_star_gather_datum(
     d: &CSiftStarDim,
@@ -649,11 +664,7 @@ pub fn sift_star_gather_datum(
     dst: &mut [MaybeUninit<u64>],
     valid: &mut [u64],
 ) {
-    let view = StarDimView::new(d);
-    let pay = pay as usize;
-    gather(rows, dst, valid, 0, |row| {
-        (!view.pay_null(pay, row)).then(|| d.arena.wrapping_add(view.pay_bits(pay, row) as usize) as u64)
-    });
+    gather_pay_u64(d, pay, rows, dst, valid, true);
 }
 pub fn sift_star_gather_str(
     d: &CSiftStarDim,
