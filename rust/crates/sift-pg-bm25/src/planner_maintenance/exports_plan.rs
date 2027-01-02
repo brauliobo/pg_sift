@@ -14,7 +14,6 @@ use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, plan_live};
 use crate::planner_maintenance::plan::{build, path};
 use crate::text_index::TextIndex;
 use core::ffi::c_int;
-#[cfg(feature = "testing")]
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_host::SiftError;

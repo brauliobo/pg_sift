@@ -28,6 +28,7 @@ pub mod types;
 pub mod views;
 pub use ffi_exports as compat;
 mod host_callbacks;
+#[cfg(feature = "host-pg")]
 macro_rules! pg_safe_fns {
     ($($(#[$meta:meta])* $vis:vis $name:ident$(<$($lt:lifetime),* $(,)? $($g:ident $(: $b:path)?),* $(,)?>)?($($params:tt)*) $(-> $ret:ty)? => $body:expr;)*) => {$(
         $(#[$meta])*
@@ -38,4 +39,5 @@ macro_rules! pg_safe_fns {
         }
     )*};
 }
+#[cfg(feature = "host-pg")]
 pub(crate) use pg_safe_fns;

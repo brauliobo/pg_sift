@@ -194,23 +194,23 @@ sift_pg_base::pg_extern! {
 pub(crate) fn pg_mcxt_reset(cx: Option<&HostMemCtx>) {
     let Some(cx) = cx else { return };
     let cx = cx.as_ptr();
+    #[cfg(feature = "host-pg")]
     unsafe {
-        #[cfg(feature = "host-pg")]
         sift_pg_base::pg::mcxt::mcxt_reset(cx);
-        #[cfg(not(feature = "host-pg"))]
-        unwrap_or_raise(ContextReset { cx }.try_call());
     }
+    #[cfg(not(feature = "host-pg"))]
+    unwrap_or_raise(ContextReset { cx }.try_call());
 }
 #[inline]
 pub(crate) fn pg_mcxt_delete(cx: Option<&HostMemCtx>) {
     let Some(cx) = cx else { return };
     let cx = cx.as_ptr();
+    #[cfg(feature = "host-pg")]
     unsafe {
-        #[cfg(feature = "host-pg")]
         sift_pg_base::pg::mcxt::mcxt_delete(cx);
-        #[cfg(not(feature = "host-pg"))]
-        unwrap_or_raise(ContextDelete { cx }.try_call());
     }
+    #[cfg(not(feature = "host-pg"))]
+    unwrap_or_raise(ContextDelete { cx }.try_call());
 }
 #[inline]
 pub(crate) fn pg_chunk_mcxt<T>(value: &T) -> Option<&HostMemCtx> {
@@ -248,16 +248,13 @@ pub(crate) fn pg_mem_chunk_space<T>(value: &T) -> usize {
         let _ = ptr;
         0
     }
-    #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
     unsafe {
-        #[cfg(all(feature = "host-pg", feature = "testing"))]
-        {
-            sift_pg_sys::pg::GetMemoryChunkSpace(ptr.cast())
-        }
-        #[cfg(not(feature = "host-pg"))]
-        {
-            unwrap_or_raise(ChunkSpace { ptr: ptr.cast(), ..Default::default() }.try_run()).bytes
-        }
+        sift_pg_sys::pg::GetMemoryChunkSpace(ptr.cast())
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        unwrap_or_raise(ChunkSpace { ptr: ptr.cast(), ..Default::default() }.try_run()).bytes
     }
 }
 #[inline]

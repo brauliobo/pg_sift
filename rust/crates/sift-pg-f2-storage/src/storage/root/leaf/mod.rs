@@ -1,5 +1,7 @@
 use core::ffi::c_void;
-use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSlot, HostSnap, PgExecutorState, SiftErrBuf, SiftStatus};
+#[cfg(feature = "testing")]
+use sift_abi::HostCallInfo;
+use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap, PgExecutorState, SiftErrBuf, SiftStatus};
 mod order_pg;
 pub(crate) use order_pg::sift_f2_index_choices;
 pub(super) use order_pg::{

@@ -5,9 +5,9 @@
 mod requests_fb;
 mod requests_scan;
 
-use crate::bm25::{
-    sift_errctx_pop, sift_errctx_push, sift_mem_assert_within, sift_mem_budget_bytes, sift_mem_init_sub,
-};
+use crate::bm25::{sift_errctx_pop, sift_errctx_push};
+#[cfg(feature = "testing")]
+use crate::bm25::{sift_mem_assert_within, sift_mem_budget_bytes, sift_mem_init_sub};
 use crate::index_access::custom_scan::{
     cscan_begin_call, cscan_dsm_call, cscan_end_call, cscan_exec_call, cscan_explain_call, cscan_rescan_call,
 };
@@ -489,12 +489,15 @@ bm25_c_exports! {
         *sl_out = slot.cast();
         if idxoid != 0 {
             sift_errctx_pop(ctx.as_mut_ptr());
+            #[cfg(feature = "testing")]
             if slot.is_null() || ((*slot).tts_flags & pg::TTS_FLAG_EMPTY as u16) != 0 {
                 let mut tr = [0usize; 32];
                 let bud = sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::WORK_MEM.as_raw(), 1, 1);
                 sift_mem_init_sub(tr.as_mut_ptr().cast(), c"bm25_search".as_ptr(), h.hd.cxt, false, bud);
                 sift_mem_assert_within(tr.as_mut_ptr().cast());
             }
+            #[cfg(not(feature = "testing"))]
+            let _ = h;
         }
     });
 }
