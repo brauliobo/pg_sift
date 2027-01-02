@@ -641,9 +641,7 @@ SiftStatus sift_two_pg_exec(TwoState *arg0, void **arg1, SiftErrBuf *err) { SIFT
 #include "postgres/callbacks/exec.h"
 SiftStatus sift_pg_rw_fifo(void *ptr0, void *ptr1, void *ptr2, void *ptr3, void *ptr4, void **ptr5, uint64 value0, uint64 *value1, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		if (value0 == 0) {
 			SiftAggGroup *g = ptr0;
 			SiftAggFifo *h = ptr2;
@@ -684,10 +682,8 @@ SiftStatus sift_pg_rw_fifo(void *ptr0, void *ptr1, void *ptr2, void *ptr3, void 
 				}
 			}
 		}
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_vet_fetch(void *ptr0, uint64 value0, uint64 value1, uint64 *value2, uint64 *value3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		SiftAggVet *v = ptr0;

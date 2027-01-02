@@ -185,13 +185,7 @@ static pg_attribute_always_inline bool vis_row_ok(SiftVis *v, Buffer buf, Page p
 	ItemPointerSet(&tid, blk, off);
 	return heap_hot_search_buffer(&tid, v->heap, buf, v->snapshot, &tup, &all_dead, true);
 }
-#define CORE_TRY(err, ...) \
-	do { \
-		SiftStatus status; \
-		SIFT_HOST_TRY((err), status) { __VA_ARGS__; } \
-		SIFT_HOST_CATCH(); \
-		return status; \
-	} while (0)
+#define CORE_TRY(err, ...) SIFT_LEAF_TRY_ERR((err), __VA_ARGS__)
 SiftStatus sift_register_prefix(const char *prefix, SiftErrBuf *err) { CORE_TRY(err, MarkGUCPrefixReserved(prefix)); }
 SiftStatus sift_register_relopt_bool(uint32 kind, const char *name, const char *description, bool def, int lock, SiftErrBuf *err) { CORE_TRY(err, add_bool_reloption((relopt_kind) kind, name, description, def, lock)); }
 SiftStatus sift_register_relopt_int(uint32 kind, const char *name, const char *description, int def, int min, int max, int lock, SiftErrBuf *err) {

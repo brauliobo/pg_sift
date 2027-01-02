@@ -509,9 +509,7 @@ static bool th_spine_eq_raw(const R3TwoHash *h, const R3HashRow *r0, const R3Has
 }
 SiftStatus sift_pg_th_init(void *ptr0, void *ptr1, void *ptr2, void *ptr3, void *ptr4, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		List *dim = ptr0, *ck = lsecond(dim), *sk = lthird(dim), *ol = lfourth(dim), *ops = linitial(ol),
 			 *colls = lsecond(ol), *ns = lthird(ol);
 		R3TwoHash *h = ptr4;
@@ -576,16 +574,12 @@ SiftStatus sift_pg_th_init(void *ptr0, void *ptr1, void *ptr2, void *ptr3, void 
 			h->has_match = (pg->match != NULL);
 			h->slot = MakeSingleTupleTableSlot(ExecGetResultType(ptr1), &TTSOpsMinimalTuple);
 		}
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_th_eval_spine(void *ptr0, void *ptr1, void **ptr2, uint64 *value0, uint64 *value1, uint64 *value2, uint64 *value3, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		R3TwoHash *h = ptr0;
 		TupleTableSlot *s = ptr1;
 		{
@@ -608,10 +602,8 @@ SiftStatus sift_pg_th_eval_spine(void *ptr0, void *ptr1, void **ptr2, uint64 *va
 				(*value2) = (uint64)b;
 			}
 		}
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_th_eq_probe(void *ptr0, void *ptr1, uint64 *value1, SiftErrBuf *err)
 {
@@ -634,9 +626,7 @@ static void th_prepare_probe(R3TwoHash *h, TupleTableSlot *slot) {
 }
 SiftStatus sift_pg_th_probe_eval(void *ptr0, void *ptr1, uint64 *value0, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		R3TwoHash *h = ptr0;
 		th_prepare_probe(h, ptr1);
 		for (int k = 0; k < h->nkeys; k++)
@@ -646,10 +636,8 @@ SiftStatus sift_pg_th_probe_eval(void *ptr0, void *ptr1, uint64 *value0, SiftErr
 			(*value0) = th_can_match(h, h->probe_null);
 			ResetExprContext(h->pg_keys->econtext);
 		}
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_th_spill_row(void *ptr0, void *ptr1, SiftErrBuf *err)
 {
@@ -672,9 +660,7 @@ SiftStatus sift_pg_th_spill_row(void *ptr0, void *ptr1, SiftErrBuf *err)
 		SIFT_RS_CALL(NULL, sift_rs_two_hash_spill(h, false, r->hash, h->record, sz, &_sift_eb));
 	); }
 SiftStatus sift_pg_th_put_cell(void *ptr0, void *ptr1, SiftErrBuf *err) {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		R3TwoHash *h = ptr0;
 		th_prepare_probe(h, ptr1);
 		if (th_can_match(h, h->probe_null)) {
@@ -685,16 +671,12 @@ SiftStatus sift_pg_th_put_cell(void *ptr0, void *ptr1, SiftErrBuf *err) {
 				pfree(mt);
 		}
 		ResetExprContext(h->pg_keys->econtext);
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_th_save_row(void *ptr0, void *ptr1, void *ptr2, uint64 value0, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		R3TwoHash *h = ptr0;
 		R3HashRow *dst = ptr2;
 		Size tlen = (Size)value0;
@@ -708,16 +690,12 @@ SiftStatus sift_pg_th_save_row(void *ptr0, void *ptr1, void *ptr2, uint64 value0
 		memcpy(dst->isnull, h->key_nulls, h->nkeys * sizeof(bool));
 		for (int k = 0; k < h->nkeys; k++)
 			dst->key[k] = h->key_nulls[k] ? (Datum)0 : datumCopy(h->keys[k], h->key_byval[k], h->key_len[k]);
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_th_restore_row(void *ptr0, void *ptr1, const uint8 *record, uint64 value0, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		R3TwoHash *h = ptr0;
 		R3HashRow *dst = ptr1;
 		uint32 tlen;
@@ -737,10 +715,8 @@ SiftStatus sift_pg_th_restore_row(void *ptr0, void *ptr1, const uint8 *record, u
 		}
 		for (int k = 0; k < h->nkeys; k++)
 			dst->key[k] = datumRestore(&at, &dst->isnull[k]);
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_th_eq_spine(void *ptr0, void *ptr1, void *ptr2, uint64 *value1, SiftErrBuf *err) { SIFT_LEAF_TRY((*value1) = th_spine_eq_raw(ptr0, ptr1, ptr2)); }
 SiftStatus sift_pg_th_eq_match(void *ptr0, void *ptr1, uint64 *value1, SiftErrBuf *err) { SIFT_LEAF_TRY(

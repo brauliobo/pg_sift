@@ -135,9 +135,7 @@ static bool r3_simd_key0_op(Oid base, Oid op, bool *desc)
 }
 SiftStatus sift_pg_first_init(void *ptr0, TupleDesc ptr1, void *ptr2, void **ptr3, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		const SiftAggFirstKeys *k = ptr2;
 		TupleDesc td = ptr1;
 		FirstPgState *ps;
@@ -177,16 +175,12 @@ SiftStatus sift_pg_first_init(void *ptr0, TupleDesc ptr1, void *ptr2, void **ptr
 			ps->row_cx = sift_mem_allocset_create(ptr0, "sift agg first row");
 			(*ptr3) = ps;
 		}
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_first_pass_new(void *ptr0, void *ptr1, void *ptr2, void **ptr3, void **ptr4, uint64 value0, uint64 value1, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		FirstPgState *ps = ptr1;
 		const SiftAggFirstKeys *k = ptr2;
 		MemoryContext cx = sift_mem_allocset_create(ptr0, "sift agg first pass");
@@ -219,16 +213,12 @@ SiftStatus sift_pg_first_pass_new(void *ptr0, void *ptr1, void *ptr2, void **ptr
 			(*ptr3) = cx;
 			(*ptr4) = sort;
 		}
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_first_row_hash(int64 num0, void *ptr0, void *ptr1, void *ptr2, uint64 *value0, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		FirstPgState *ps = ptr0;
 		const SiftAggFirstKeys *k = ptr1;
 		uint32 h = murmurhash32((uint32)num0 + 1);
@@ -240,16 +230,12 @@ SiftStatus sift_pg_first_row_hash(int64 num0, void *ptr0, void *ptr1, void *ptr2
 									: DatumGetUInt32(FunctionCall1Coll(&ps->hashfn[i], k->key_coll[i], d)));
 		}
 		(*value0) = murmurhash32(h);
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_first_before_held(void *ptr0, void *ptr1, void *ptr2, uint64 *value0, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		FirstPgState *ps = ptr0;
 		const SiftAggFirstKeys *k = ptr1;
 		bool bef = false;
@@ -264,15 +250,11 @@ SiftStatus sift_pg_first_before_held(void *ptr0, void *ptr1, void *ptr2, uint64 
 			}
 		}
 		(*value0) = bef;
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_first_sort_offer(int64 num0, void *ptr0, void *ptr1, void *ptr2, SiftErrBuf *err) {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		FirstPgState *ps = ptr0;
 		TupleTableSlot *sl = ptr2;
 		const int na = sl->tts_tupleDescriptor->natts;
@@ -289,10 +271,8 @@ SiftStatus sift_pg_first_sort_offer(int64 num0, void *ptr0, void *ptr1, void *pt
 			ExecStoreVirtualTuple(ps->sput);
 			sift_bsort_put_slot(ptr1, ps->sput);
 		}
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_first_sort_next(void *ptr0, void *ptr1, void *ptr2, void *ptr3, void *ptr4, void *ptr5, uint64 value0, uint64 *value1, SiftErrBuf *err)
 {
@@ -394,9 +374,7 @@ SiftStatus sift_pg_gtopk_row(TupleDesc ptr0, void *ptr1, void *ptr2, void *ptr3,
 	); }
 SiftStatus sift_pg_gtopk_sort_init(int64 num0, void *ptr0, void *ptr1, void *ptr2, void **ptr3, void **ptr4, void **ptr5, uint64 value1, uint64 value2, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		const SiftAggTopKItem *it = ptr2;
 		const uint32 k = (uint32)value1;
 		const bool ties = value2 != 0;
@@ -420,16 +398,12 @@ SiftStatus sift_pg_gtopk_sort_init(int64 num0, void *ptr0, void *ptr1, void *ptr
 			(*ptr4) = MakeSingleTupleTableSlot(ptr1, &TTSOpsVirtual);
 			(*ptr5) = MakeSingleTupleTableSlot(ptr1, &TTSOpsMinimalTuple);
 		}
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_rows_init(void *ptr0, void *ptr1, void *ptr2, void **ptr3, void **ptr4, void **ptr5, void **ptr6, void **ptr7, uint64 value0, uint64 value1, uint64 *value2, uint64 *value3, uint64 *value4, SiftErrBuf *err)
 {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		const SiftAggSpec *sp = ptr1;
 		Oid *bt = ptr2;
 		TupleDesc d;
@@ -482,10 +456,8 @@ SiftStatus sift_pg_rows_init(void *ptr0, void *ptr1, void *ptr2, void **ptr3, vo
 				(*ptr6) = MakeSingleTupleTableSlot(d, &TTSOpsMinimalTuple);
 			}
 		}
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_ps_init_datum_col(int64 *num0, void *ptr0, void **ptr1, uint64 value0, uint64 *value1, SiftErrBuf *err)
 {
@@ -509,16 +481,12 @@ SiftStatus sift_pg_gtopk_cmp(int64 num0, int64 *num1, void *ptr0, void *ptr1, vo
 								: ApplySortComparator(av, an, (Datum)value1, value2 != 0, ptr2);
 	); }
 SiftStatus sift_pg_first_same_held(void *ptr0, void *ptr1, void *ptr2, void *ptr3, uint64 *value0, SiftErrBuf *err) {
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY_MCXT(
 		MemoryContextSwitchTo(((FirstPgState *)ptr0)->row_cx);
 		ExecStoreMinimalTuple(ptr3, ((FirstPgState *)ptr0)->held, false);
 		(*value0) = first_same_group(ptr0, ptr1, ptr2, ((FirstPgState *)ptr0)->held);
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
+	
+	);
 }
 SiftStatus sift_pg_first_tstore_get(void *ptr0, void *ptr1, void **ptr2, uint64 *value0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*value0) = tuplestore_gettupleslot(ptr1, true, false, ((FirstPgState *)ptr0)->spilled);

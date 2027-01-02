@@ -271,13 +271,7 @@ typedef struct SiftTblScan {
 #include "core/sift.h"
 #include "core/scan_types.h"
 #include "postgres/ffi.h"
-#define CF_TRY(err, ...) \
-	do { \
-		SiftStatus _cf_st = SIFT_STATUS_OK; \
-		SIFT_HOST_TRY((err), _cf_st) { __VA_ARGS__; } \
-		SIFT_HOST_CATCH(); \
-		return _cf_st; \
-	} while (0)
+#define CF_TRY(err, ...) SIFT_LEAF_TRY_ERR((err), __VA_ARGS__)
 #define CF_CALL(rel, expr) SIFT_RS_CALL((rel), (expr))
 #define CF_RET(rel, ty, init, expr) \
 	do { \
