@@ -462,7 +462,6 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_unit_rollup(
     need: Option<&SiftSrcRollupNeedC>,
     r: &mut SiftSrcRollupC,
 ) -> bool {
-    let Some(need) = need else { return false };
     let (t, r) = unsafe {
         (&mut *t.as_ptr().cast::<Reader<'_>>(), &mut *ptr::from_mut(r).cast::<MaybeUninit<SiftSrcRollupC>>())
     };

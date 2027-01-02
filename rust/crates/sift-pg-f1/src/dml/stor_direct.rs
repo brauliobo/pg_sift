@@ -226,11 +226,11 @@ safe_stor_fns! {
         f1_unit_hist_impl(&part.unit, dim, def, cx, Some(&part.col), Some(&part.leaf_of_col), need, dict, hist)
     };
     pub(super) unit_rollup(
-        part: &mut TblPartRs<'_>, col: c_int, cx: &HostMemCtx, need: &SiftSrcRollupNeedC,
+        part: &mut TblPartRs<'_>, col: c_int, cx: &HostMemCtx, need: Option<&SiftSrcRollupNeedC>,
         dict: &mut [SiftSrcDictC; super::leaf::SIFT_SRC_MAX_RDIMS],
         rollup: &mut core::mem::MaybeUninit<crate::abi::ws::SiftSrcRollupC>,
     ) -> bool => {
-        f1_unit_rollup_impl(&part.unit, col, cx, Some(&part.col), Some(&part.leaf_of_col), Some(need), dict, rollup)
+        f1_unit_rollup_impl(&part.unit, col, cx, Some(&part.col), Some(&part.leaf_of_col), need, dict, rollup)
     };
     pub(super) col_key_attr(
         heap: &HostRel, attno: i16, schema: &SiftColSchema,
