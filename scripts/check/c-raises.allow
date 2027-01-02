@@ -220,7 +220,6 @@ sift_util_scope_longjmp
 sift_vector_arithmetic
 sift_vector_cast
 sift_vector_run
-sift_vis_nblocks
 st_proj_options
 table_open
 tuplesort_begin_heap

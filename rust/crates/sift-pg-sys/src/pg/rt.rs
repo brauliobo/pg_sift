@@ -364,6 +364,14 @@ unsafe extern "C-unwind" {
     pub fn MarkGUCPrefixReserved(className: *const c_char);
     pub fn ShmemInitStruct(name: *const c_char, size: Size, foundPtr: *mut bool) -> *mut core::ffi::c_void;
     pub fn ResourceOwnerCreate(parent: ResourceOwner, name: *const c_char) -> ResourceOwner;
+    pub fn dsm_pin_mapping(seg: *mut dsm_segment);
+    pub fn dsm_pin_segment(seg: *mut dsm_segment);
+    pub fn on_dsm_detach(
+        seg: *mut dsm_segment,
+        function: Option<unsafe extern "C-unwind" fn(*mut dsm_segment, Datum)>,
+        arg: Datum,
+    );
+    pub fn dsa_attach(handle: u32) -> *mut core::ffi::c_void;
     pub fn dsa_unpin(area: *mut core::ffi::c_void);
     pub fn IncrTupleDescRefCount(tupdesc: TupleDesc);
     pub fn dsm_create(size: Size, flags: c_int) -> *mut dsm_segment;
@@ -453,6 +461,24 @@ unsafe extern "C-unwind" {
         arbiterIndexes: *mut List,
         onlySummarizing: bool,
     ) -> *mut List;
+}
+
+/// # Safety
+/// `init` must be a valid PostgreSQL DSM init callback and `addr` the mapped segment address.
+#[inline]
+pub unsafe fn dsm_init_call(init: *mut c_void, addr: *mut c_void) {
+    #[cfg(feature = "pg19")]
+    // SAFETY: PG 19 `GetNamedDSMSegment` init callbacks take `(void *ptr, void *arg)`.
+    unsafe {
+        let f: unsafe extern "C-unwind" fn(*mut c_void, *mut c_void) = core::mem::transmute(init);
+        f(addr, core::ptr::null_mut());
+    }
+    #[cfg(not(feature = "pg19"))]
+    // SAFETY: PG 17/18 `GetNamedDSMSegment` init callbacks take `(void *ptr)`.
+    unsafe {
+        let f: unsafe extern "C-unwind" fn(*mut c_void) = core::mem::transmute(init);
+        f(addr);
+    }
 }
 
 /// # Safety

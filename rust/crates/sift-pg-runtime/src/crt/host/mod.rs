@@ -31,6 +31,8 @@ pub mod sql_functions;
 pub mod sql_inspect;
 pub mod store;
 pub mod target;
+#[cfg(feature = "host-pg")]
+pub(crate) mod vis_pg;
 pub use memory_transactions as runtime_ext;
 pub mod worker_par;
 pub(crate) use crate::abi::consts::{

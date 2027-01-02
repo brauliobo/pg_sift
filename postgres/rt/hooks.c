@@ -97,11 +97,9 @@ bool		sift_test_release_gate, sift_test_export_gate, sift_test_drop_gate, sift_t
 bool		sift_test_repair_gate, sift_test_check_gate, sift_test_par_gate, sift_test_rebuild_gate, sift_test_intern_gate;
 char	   *sift_test_dsm_fail = NULL, sift_dsm_test_build[SIFT_DSM_CODE_ID_BYTES];
 SiftDsmDeferred sift_dsm_deferred[SIFT_DSM_DEFERRED_MAX];
-static int	test_masks = 0;
 #endif
 StaticAssertDecl(BLCKSZ - MAXALIGN(SizeOfPageHeaderData) == 8168 && SIFT_OFFMASK_WORDS == 8 && offsetof(SiftVis, heap_pages) + sizeof(int64) == sizeof(SiftVis), "SiftVis ABI");
 extern Datum sift_rs_core_cb(uint32 id, void *a, uint64 b);
-#define sift_rs_vis_stream_next ((SiftStatus (*)(SiftVis *v, BlockNumber *out_blk, uint64 *out_seq, SiftErrBuf *err)) sift_vtbl_runtime_host_pg[72])
 static const relopt_parse_elt sift_relopt_tab[] = {
 	SIFT_MAINT_RELOPTS,
 	{"k1", RELOPT_TYPE_REAL, offsetof(SiftOptions, k1)}, {"b", RELOPT_TYPE_REAL, offsetof(SiftOptions, b)},
@@ -115,7 +113,6 @@ static const relopt_parse_elt sift_relopt_tab[] = {
 };
 extern uint32 sift_relopt_kind;
 static void dir_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(2, ptr, 0); }
-static void release_users(dsm_segment *s pg_attribute_unused(), Datum u) { pg_atomic_fetch_sub_u32((pg_atomic_uint32 *) DatumGetPointer(u), 1); }
 static void flag_forget_cb(void *arg) { sift_rs_core_cb(5, arg, 0); }
 static void quarantine_xact_cb(XactEvent ev, void *arg) {
 	if (sift_xact_is_end(ev))
@@ -142,14 +139,6 @@ static void adjust_indexes(PlannerInfo *root pg_attribute_unused(), Oid relid pg
 	}
 }
 SIFT_REL_INFO_HOOK(quarantine, adjust_indexes)
-static BlockNumber stream_next_cb(ReadStream *st pg_attribute_unused(), void *arg, void *pb) {
-	BlockNumber blk = InvalidBlockNumber;
-	uint64		seq = 0;
-	SIFT_RS_CALL(NULL, sift_rs_vis_stream_next((SiftVis *) arg, &blk, &seq, &_sift_eb));
-	if (blk != InvalidBlockNumber)
-		*(uint64 *) pb = seq;
-	return blk;
-}
 static Datum nan_call2(PGFunction fn, Datum a, Datum b) {
 	LOCAL_FCINFO(fc, 2);
 	InitFunctionCallInfoData(*fc, NULL, 2, InvalidOid, NULL, NULL);
@@ -157,107 +146,6 @@ static Datum nan_call2(PGFunction fn, Datum a, Datum b) {
 	fc->args[1] = (NullableDatum) {.value = b};
 	return fn(fc);
 }
-static pg_attribute_always_inline bool vis_row_ok(SiftVis *v, Buffer buf, Page page, OffsetNumber maxoff, bool quick, BlockNumber blk, OffsetNumber off) {
-	ItemPointerData tid;
-	HeapTupleData tup;
-	bool		all_dead;
-	ItemId		lp = quick && off >= FirstOffsetNumber && off <= maxoff ? PageGetItemId(page, off) : NULL;
-	HeapTupleHeader th = lp != NULL && ItemIdIsNormal(lp) ? (HeapTupleHeader) PageGetItem(page, lp) : NULL;
-	if (th != NULL && (th->t_infomask & HEAP_XMAX_INVALID) && (th->t_infomask & HEAP_XMIN_COMMITTED) != 0 && (HeapTupleHeaderXminFrozen(th) || (int32) (HeapTupleHeaderGetRawXmin(th) - v->snapshot->xmin) < 0))
-		return true;
-	ItemPointerSet(&tid, blk, off);
-	return heap_hot_search_buffer(&tid, v->heap, buf, v->snapshot, &tup, &all_dead, true);
-}
-#define CORE_TRY(err, ...) SIFT_LEAF_TRY_ERR((err), __VA_ARGS__)
-static uint32 vis_vm_blocks(Relation heap) { return smgrexists(RelationGetSmgr(heap), VISIBILITYMAP_FORKNUM) ? smgrnblocks(RelationGetSmgr(heap), VISIBILITYMAP_FORKNUM) : 0; }
-uint32 sift_vis_host_relid(void *heap) { return RelationGetRelid((Relation) heap); }
-SiftStatus sift_vis_host_nblocks(void *heap, uint32 *out, SiftErrBuf *err) { CORE_TRY(err, *out = sift_vis_nblocks(heap)); }
-SiftStatus sift_vis_host_vm_nblocks(void *heap, uint32 *out, SiftErrBuf *err) { CORE_TRY(err, *out = vis_vm_blocks(heap)); }
-SiftStatus sift_vis_host_read_vm_buf(void *heap, uint32 mapblk, int32 *out_buf, const uint8 **out_contents, SiftErrBuf *err)
-{
-	*out_buf = 0;
-	*out_contents = NULL;
-	CORE_TRY(err, {
-		Buffer buf = ReadBufferExtended(heap, VISIBILITYMAP_FORKNUM, mapblk, RBM_ZERO_ON_ERROR, NULL);
-		*out_contents = (const uint8 *) PageGetContents(BufferGetPage(buf));
-		*out_buf = buf;
-	});
-}
-const uint8 * sift_vis_host_buf_contents(int32 buf) { return (const uint8 *) PageGetContents(BufferGetPage(buf)); }
-SiftStatus sift_vis_host_begin(void *heap, void *snapshot, bool *out_use_vm, void **out_mcxt, void **out_fetch, uint32 *out_heap_nblocks, uint32 *out_vm_nblocks, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		#ifdef SIFT_TESTING
-		test_masks = 0;
-		#endif
-		*out_use_vm = IsMVCCSnapshot((Snapshot) snapshot);
-		*out_mcxt = CurrentMemoryContext;
-		*out_fetch = sift_table_index_fetch_begin(heap);
-		*out_heap_nblocks = sift_vis_nblocks(heap);
-		*out_vm_nblocks = vis_vm_blocks(heap);
-	); }
-SiftStatus sift_vis_host_dir_check(void *index, int32 *dirbuf_inout, uint32 dir_version, bool *out_moved, SiftErrBuf *err) {
-	CORE_TRY(err, {
-		Buffer buf = BufferIsValid(*dirbuf_inout) ? *dirbuf_inout : sift_dir_pin(index);
-		*out_moved = sift_dir_version_peek(buf) != dir_version;
-		*dirbuf_inout = buf;
-	});
-}
-SiftStatus sift_vis_host_stream_begin(SiftVis *v, void **out_stream, SiftErrBuf *err) {
-	CORE_TRY(err, *out_stream = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, v->heap, MAIN_FORKNUM, stream_next_cb, v, sizeof(uint64)));
-}
-SiftStatus sift_vis_host_stream_next_buf(void *stream, int32 *out_buf, uint64 *out_seq, SiftErrBuf *err)
-{
-	*out_buf = 0;
-	*out_seq = 0;
-	CORE_TRY(err, {
-		void *seqp = NULL;
-		Buffer buf = read_stream_next_buffer(stream, &seqp);
-		*out_buf = buf;
-		*out_seq = BufferIsValid(buf) && seqp != NULL ? *(uint64 *) seqp : 0;
-	});
-}
-SiftStatus sift_vis_host_table_filter_page(void *fetch, void *snapshot, uint32 blk, uint64 *offmask, int *out_left, SiftErrBuf *err) {
-	CORE_TRY(err, *out_left = ((SiftTblFetchHeader *) fetch)->ops->filter_page(fetch, snapshot, blk, offmask));
-}
-SiftStatus sift_vis_host_heap_filter_page(SiftVis *v, uint32 blk, int32 buf_in, bool full_scan, uint64 *out_vis_words, uint64 *offmask, int *out_left, SiftErrBuf *err)
-{
-	*out_left = 0;
-	SIFT_LEAF_TRY(
-		Buffer		buf = BufferIsValid(buf_in) ? buf_in : ReadBuffer(v->heap, blk);
-		Page		page;
-		OffsetNumber maxoff;
-		bool		quick = IsMVCCSnapshot(v->snapshot) && !IsolationIsSerializable();
-		int			left = 0;
-		SIFT_INVARIANT(BufferGetBlockNumber(buf) == blk, "sift: the heap page stream is out of step (block %u, expected %u)", BufferGetBlockNumber(buf), blk);
-		LockBuffer(buf, BUFFER_LOCK_SHARE);
-		page = BufferGetPage(buf);
-		maxoff = PageGetMaxOffsetNumber(page);
-		v->heap_pages++;
-		if (full_scan) {
-			memset(out_vis_words, 0, SIFT_OFFMASK_WORDS * sizeof(uint64));
-			for (OffsetNumber off = FirstOffsetNumber; off <= maxoff && off <= SIFT_OFFMASK_WORDS * 64; off++)
-				if (vis_row_ok(v, buf, page, maxoff, quick, blk, off))
-					out_vis_words[(off - 1) / 64] |= UINT64CONST(1) << ((off - 1) % 64);
-		} else
-			for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
-				for (uint64 m = offmask[wd]; m; m &= m - 1)
-					if (vis_row_ok(v, buf, page, maxoff, quick, blk, wd * 64 + __builtin_ctzll(m) + 1))
-						left++;
-					else
-						offmask[wd] &= ~(m & -m);
-		UnlockReleaseBuffer(buf);
-		*out_left = left;
-	
-	);
-}
-SiftStatus sift_vis_host_fetch_tuple(void *fetch, void *tid, void *snapshot, void *slot, bool *out_ok, SiftErrBuf *err) {
-	CORE_TRY(err, {
-		bool again = false, dead;
-		*out_ok = table_index_fetch_tuple(fetch, tid, snapshot, slot, &again, &dead);
-	});
-}
-SiftStatus sift_vis_host_call_next(SiftVisNext next, void *arg, uint32 *out_blk, SiftErrBuf *err) { CORE_TRY(err, *out_blk = next(arg)); }
-SiftStatus sift_vis_host_fetch_reset(void *fetch, SiftErrBuf *err) { CORE_TRY(err, table_index_fetch_reset(fetch)); }
-SiftStatus sift_vis_host_fetch_end(void *fetch, SiftErrBuf *err) { CORE_TRY(err, table_index_fetch_end(fetch)); }
 SIFT_PG_LEAF(sift_entry_pg_reloptions, (void **arg_p0, uint64 arg_u640, bool arg_b0, void **arg_p1, int32 *arg_i320, SiftErrBuf *err)) {
 	(*arg_p0) = build_reloptions((Datum) arg_u640, arg_b0, (relopt_kind) sift_relopt_kind, sizeof(SiftOptions), sift_relopt_tab, lengthof(sift_relopt_tab));
 	(*arg_p1) = (*arg_p0) ? untransformRelOptions((Datum) arg_u640) : NIL;
@@ -322,29 +210,6 @@ SiftStatus sift_entry_pg_hash(int32 arg_i320, void *arg_p0, void **arg_p1, int64
 	}
 	return SIFT_STATUS_OK;
 }
-SIFT_PG_LEAF(sift_entry_pg_visibility_gate, (SiftErrBuf *err)) {
-#ifdef SIFT_TESTING
-	if (sift_test_vis_pause > 0 && ++test_masks == sift_test_vis_pause)
-		sift_test_wait(1);
-	if (sift_test_vis_jitter_us > 0)
-		pg_usleep(pg_prng_uint64_range(&pg_global_prng_state, 0, sift_test_vis_jitter_us));
-#endif
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_tablespace, (uint32 arg_u321, bool *arg_b0, uint32 arg_u322, SiftErrBuf *err)) {
-	Oid			spc = arg_u321 == MyDatabaseTableSpace ? InvalidOid : arg_u321;
-	(*arg_b0) = OidIsValid(RelidByRelfilenumber(spc, arg_u322));
-	if (!(*arg_b0)) {
-		Relation	pc = table_open(RelationRelationId, AccessShareLock);
-		ScanKeyData sk[2];
-		SysScanDesc sc;
-		ScanKeyInit(&sk[0], Anum_pg_class_reltablespace, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(spc));
-		ScanKeyInit(&sk[1], Anum_pg_class_relfilenode, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(arg_u322));
-		sc = systable_beginscan(pc, ClassTblspcRelfilenodeIndexId, true, NULL, 2, sk);
-		(*arg_b0) = HeapTupleIsValid(systable_getnext(sc));
-		systable_endscan(sc);
-		table_close(pc, AccessShareLock);
-	}
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_meta_format, (void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, bool *arg_b0, bool arg_b1, uint32 *arg_u322, SiftErrBuf *err)) {
 	SiftMetaPeek pk = sift_meta_peek_format(arg_p0);
 	const SiftInspectOps *ops = pk.status == SIFT_FMT_KNOWN ? sift_meta_quarantine_ops(pk) : NULL;
@@ -409,49 +274,6 @@ SIFT_PG_LEAF(sift_entry_pg_quarantine_worker, (int32 arg_i320, uint32 *arg_u320,
 SIFT_PG_LEAF(sift_entry_pg_named_segment, (void **arg_p2, void *arg_p0, uint64 arg_u640, void *arg_p1, bool *arg_b0, SiftErrBuf *err)) {
 	(*arg_p2) = sift_get_named_dsm_segment(arg_p0, (Size) arg_u640, arg_p1 ? (SiftDsmInit) arg_p1 : dir_init_cb, &(*arg_b0));
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_segment_open, (bool arg_b0, int32 arg_i320, uint32 arg_u320, void *arg_p0, uint64 arg_u640, void **arg_p4, SiftErrBuf *err)) {
-	MemoryContext volatile old = CurrentMemoryContext;
-	PG_TRY();
-	{
-		dsm_segment *seg;
-		if (arg_b0)
-			MemoryContextSwitchTo(sift_pg_backend_context());
-		if (arg_i320 == 0) {
-			seg = dsm_attach(arg_u320);
-			SIFT_INVARIANT(seg != NULL, "sift: the pinned shared table %s is gone", (const char *) arg_p0);
-		} else
-			seg = dsm_create((Size) arg_u640, 0);
-		dsm_pin_mapping(seg);
-		(*arg_p4) = seg;
-	}
-	PG_FINALLY();
-	{
-		if (arg_b0)
-			MemoryContextSwitchTo(old);
-	}
-	PG_END_TRY();
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_segment_pin, (bool arg_b0, void *arg_p4, void *arg_p1, void *arg_p2, bool arg_b1, SiftErrBuf *err)) {
-	MemoryContext old = arg_b0 ? MemoryContextSwitchTo(sift_pg_backend_context()) : CurrentMemoryContext;
-	dsm_segment *seg = arg_p4;
-	if (arg_p1 != NULL)
-		SIFT_DSM_INIT_CALL((SiftDsmInit) arg_p1, dsm_segment_address(seg));
-	else {
-		on_dsm_detach(seg, release_users, PointerGetDatum(arg_p2));
-		dsm_pin_mapping(seg);
-		pg_atomic_fetch_add_u32((pg_atomic_uint32 *) arg_p2, 1);
-		if (arg_b1)
-			dsm_pin_segment(seg);
-	}
-	if (arg_b0)
-		MemoryContextSwitchTo(old);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_area_attach, (uint32 arg_u320, void **arg_p0, SiftErrBuf *err)) {
-	dsm_segment *seg = dsm_attach(arg_u320);
-	dsa_handle	ah = *(dsa_handle *) TYPEALIGN(PG_CACHE_LINE_SIZE, dsm_segment_address(seg));
-	dsm_detach(seg);
-	(*arg_p0) = ah == DSA_HANDLE_INVALID ? NULL : dsa_attach(ah);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_init_lock, (int32 arg_i320, bool arg_b0, int32 *arg_i321, void *arg_p0, void *arg_p1, SiftErrBuf *err)) {
 	if (arg_i320 == 0)
 		LWLockAcquire(AddinShmemInitLock, arg_b0 ? LW_EXCLUSIVE : LW_SHARED);
@@ -473,7 +295,6 @@ Datum sift_meta_quarantined(PG_FUNCTION_ARGS) { PG_RETURN_BOOL(sift_rs_core_cb(1
 void sift_quarantine_plan_init(void) { quarantine_install(); }
 void sift_quarantine_main(Datum main_arg) { sift_rs_core_cb(12, NULL, (uint64) main_arg); }
 const char *sift_library_build(void) { return SIFT_CODE_ID; }
-BlockNumber sift_vis_nblocks(Relation heap) { return sift_tbl_is_table(heap) ? (BlockNumber) sift_tbl_ops(heap)->nvblocks(heap) : RelationGetNumberOfBlocks(heap); }
 #ifdef SIFT_TESTING
 Datum sift_test_reloptions(PG_FUNCTION_ARGS) { return sift_rs_core_cb(13, fcinfo, 0); }
 Datum sift_test_quarantine_active(PG_FUNCTION_ARGS) { PG_RETURN_DATUM(sift_rs_core_cb(14, fcinfo, 0)); }
@@ -502,18 +323,4 @@ static void run_step_tramp(void *arg) {
 BM25_TRY(bm25_pg_run_subxact, (Relation index, SiftWriteTarget *writer, void *callback, void *arg, void **result, SiftErrBuf *err)) {
 	void *step[] = {index, writer, callback, arg};
 	*result = sift_run_in_subxact(run_step_tramp, step, NULL, NULL, SIFT_SUBXACT_CATCH_CANCEL);
-} BM25_END
-BM25_TRY(bm25_pg_warn_failure, (const char *kind, const char *name, Relation index, ErrorData *error, bool damaged, SiftErrBuf *err)) {
-	if (damaged)
-		ereport(WARNING, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("%s index \"%s\" is quarantined; maintenance stopped", kind, name), index ? errhint("Queries and maintenance run without it. Rebuild online: REINDEX INDEX CONCURRENTLY %s;", sift_index_ident(index)) : 0));
-	else
-		ereport(WARNING, (errcode(error->sqlerrcode), errmsg("%s index \"%s\": maintenance failed: %s", kind, name, error->message), errdetail("It is retried later, after a growing delay."), index ? errhint("Inspect SELECT * FROM sift.health(%s); or retry with SELECT sift.merge(%s);", quote_literal_cstr(sift_index_ident(index)), quote_literal_cstr(sift_index_ident(index))) : 0));
-} BM25_END
-BM25_TRY(bm25_pg_warn_exhausted, (Relation index, uint64 bytes, int64 count, int64 total, SiftErrBuf *err)) {
-	ereport(
-		WARNING,
-		(errmsg("sift index \"%s\" merge exhausted: %d/%d segments irreducible under the merge size cap (%llu B)",
-				RelationGetRelationName(index), (int) count, (int) total, (unsigned long long) bytes),
-		 errdetail("Remaining directory entries exceed the merge pressure threshold, but no pair fits within the merge size cap."),
-		 errhint("Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index.")));
 } BM25_END
