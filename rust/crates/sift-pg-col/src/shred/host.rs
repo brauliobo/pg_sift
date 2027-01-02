@@ -28,8 +28,14 @@ use sift_pg_sys::pg::{
     JsonbValue__bindgen_ty_1__bindgen_ty_4 as PgJbvBin, jbvType,
 };
 use sift_shred::jsonb::{advance_offset, cmp_jsonb_key};
-unsafe extern "C" {
-    pub fn sift_shred_pay_jsonb(ev: *const c_void, len: *mut u32) -> *const c_char;
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_shred_pay_jsonb(ev: *const c_void, len: *mut u32) -> *const c_char {
+    // SAFETY: `ev` is a valid `JsonbValue *` and `len` is writable.
+    unsafe {
+        let jb = sift_pg_sys::pg::JsonbValueToJsonb(ev.cast_mut().cast());
+        *len = sift_pg_sys::pg::VARSIZE(jb.cast()) as u32;
+        jb.cast()
+    }
 }
 
 /// Drops a `palloc`'d host buffer when it leaves scope.
@@ -408,6 +414,18 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_r3_numeric_float8(num: *const NumericData, out: *mut f64) => *out = f64::from_bits(sift_pg_sys::pg::DirectFunctionCall1Coll(Some(sift_pg_sys::pg::numeric_float8_no_overflow), 0, sift_pg_sys::pg::PointerGetDatum(num)) as u64);
     pub sift_r3_numeric_out(num: *const NumericData, out: *mut *mut c_char) => *out = sift_pg_sys::pg::DatumGetPointer(sift_pg_sys::pg::DirectFunctionCall1Coll(Some(sift_pg_sys::pg::numeric_out), 0, sift_pg_sys::pg::PointerGetDatum(num)));
 }
-unsafe extern "C" {
-    pub fn sift_r3_shred_limit(which: c_int, def: u32) -> u32;
+sift_pg_base::pg_plain_fns! {
+    pub sift_r3_shred_limit(which: c_int, def: u32) -> u32 => {
+        let name = match which {
+            0 => c"shred_elems",
+            1 => c"shred_keys",
+            3 => c"shred_spec_bytes",
+            4 => c"shred_leaves",
+            5 => c"shred_groups",
+            6 => c"shred_steps",
+            7 => c"shred_text",
+            _ => c"shred_key_bytes",
+        };
+        sift_pg_base::c::sift_host_limit_get(name.as_ptr(), i64::from(def)) as u32
+    };
 }

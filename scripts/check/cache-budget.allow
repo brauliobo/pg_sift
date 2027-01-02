@@ -1,3 +1,2 @@
 # FILE:FUNCTION of a site that does not follow scripts/check/cache-budget.sh yet: fix the site, then drop its line
-postgres/am/col/granule.c:fold_op_body
 postgres/am/col/predicates.c:cm_a_ops_2

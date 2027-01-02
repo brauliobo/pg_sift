@@ -1,13 +1,16 @@
 use super::{ErrorBuf, Handle, Status};
 use crate::fold_driver::SiftSrcOpen;
+#[cfg(feature = "testing")]
+pub use crate::gran::pg_port::sift_cm_filter_counts;
+pub use crate::gran::pg_port::{
+    sift_cm_gp_phase_visit, sift_cm_gp_visit_read_ranges, sift_cm_gpw_col_stats_finish, sift_cm_gpw_mstats_finish,
+    sift_cm_gpw_phase_visit, sift_cm_gpw_preagg_add, sift_cm_gpw_put_str_dict_chunk, sift_cm_gran_part_buf_pad8,
+    sift_cm_gran_part_buf_zero, sift_cm_gran_xid_to_fxid,
+};
 use crate::host::types::agg::{CSiftBatchSel, CSiftVec};
 use sift_abi::handles::{
     SiftAggFuseCohort, SiftAggScanArm, SiftAggSource, SiftSrcFold, SiftSrcFoldArgs, SiftSrcFoldState, SiftSrcOpenArg,
 };
-unsafe extern "C" {
-    #[cfg(feature = "testing")]
-    pub fn sift_cm_filter_counts(p0: Handle, b0: bool);
-}
 sift_pg_base::pg_plain_fns! {
     pub sift_cm_range_attribute(p0: Handle, i1: i64) -> CmRangeAttribute => {
         let rel = p0.cast::<sift_pg_sys::pg::RelationData>();
@@ -17,7 +20,6 @@ sift_pg_base::pg_plain_fns! {
     };
 }
 sift_pg_base::pg_extern! {
-    pub fn sift_cm_alloc_aligned(bytes: u64, u1: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_arm(arms: *const SiftAggScanArm, i0: i64, common: *const SiftSrcFoldArgs, open_fn: SiftSrcOpen, open_arg: *mut SiftSrcOpenArg, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_arm_count(cohort: *mut SiftAggFuseCohort) -> i64;
     pub fn sift_cm_fold_batch(p0: *mut SiftSrcFold, p1: *const sift_abi::handles::SiftAggBatch) -> CmFoldBatch;
@@ -47,21 +49,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_fold_uncast(p0: *mut SiftSrcFold, p1: *mut CSiftBatchSel, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_update_stats(p0: *mut SiftSrcFold, p1: *const u64);
     pub fn sift_cm_fold_vectors(p0: *mut SiftSrcFold, old_cx: *mut sift_abi::HostMemCtx, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gp_phase_visit(i0: i64);
-    pub fn sift_cm_gp_visit_read_ranges(rel: Handle, part: Handle, reqs: Handle, nreqs: u64, slices: Handle, dst_base: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gpw_col_stats_finish(p0: Handle, i0: i64, p1: *const Option<&sift_abi::handles::SiftDictEnc>, i1: i64, out_p2: *mut Handle, out_u0: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gpw_join_fill_fn() -> Handle;
-    pub fn sift_cm_gpw_meta_minor(b0: bool, rel: Handle, out_b1: *mut bool, out_u0: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gpw_mstats_finish(p0: Handle, ng: u64, nrows: u64, out_p2: *mut Handle, out_u2: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gpw_phase_visit(i0: i64);
-    pub fn sift_cm_gpw_preagg_add(p0: Handle, i0: i64, p1: Handle, i1: i64, p2: Handle, gran_len: u64, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gpw_put_str_dict_chunk(raw: Handle, off: Handle, bytes: Handle, cnt: u64, pol: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gran_cc_decode_strs_dict(blob: *const u8, len: u64, cnt: i64, off: *mut *mut u32, bytes: *mut *mut core::ffi::c_char, ddict: *const sift_abi::handles::ZstdDDict, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gran_part_buf_pad8(p0: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gran_part_buf_zero(p0: Handle, len: u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gran_part_dict_load_fn() -> Handle;
-    pub fn sift_cm_gran_xid_to_fxid(b0: bool, u0: u64) -> u64;
-    pub fn sift_cm_part_buf_append(p0: Handle, p1: Handle, len: u64, eb: ErrorBuf) -> Status;
 }
 #[repr(C)]
 pub struct CmFoldBatch {

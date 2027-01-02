@@ -5,7 +5,6 @@
 include/col/f1/portable.h	postgres/am/col/jitter.c
 postgres/include/col/f1/ffi.h	postgres/am/col/jitter.c
 postgres/rt/text_host.c	rust/crates/sift-pg-bm25/src/pg_am/mod.rs
-postgres/am/col/granule.c	postgres/am/col/jitter.c
 postgres/am/scope/memo.c	postgres/am/col/jitter.c
 postgres/rt/session.c	-
 postgres/am/col/jitter.c	postgres/am/col/jitter.c

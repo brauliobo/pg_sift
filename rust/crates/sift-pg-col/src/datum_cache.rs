@@ -347,10 +347,27 @@ sift_pg_base::pg_plain_fns! {
         let d = &*ptr::from_ref(d).cast::<crate::host::types::SiftCDictC>();
         (*n_out, *needs_built_cb) = (d.n, d.slots.is_null() || d.sorted.is_null());
     };
-}
-sift_pg_base::pg_extern! {
-    pub fn sift_flip7_dc_note_hit(hit: bool);
-    pub fn sift_flip7_dc_seg_key(seg: &SiftColSegment, col: c_int, unit: u32, out: &mut DictKey, seg_mcxt_out: &mut *mut HostMemCtx);
-    pub fn sift_flip7_dc_backend_cache_kb() -> c_int;
-    pub fn sift_flip7_dc_head_matches(hd: &SegHead, h: &SiftSegHeaderData) -> bool;
+    pub sift_flip7_dc_note_hit(hit: bool) -> () => values::dc_note_hit(hit);
+    pub sift_flip7_dc_seg_key(seg: &SiftColSegment, col: c_int, unit: u32, out: &mut DictKey, seg_mcxt_out: &mut *mut HostMemCtx) -> () => {
+        let segment = &*ptr::from_ref(seg).cast::<crate::host::types::SiftColSegmentC>();
+        let loc = (*segment.index.cast::<sift_pg_sys::pg::RelationData>()).rd_locator;
+        *out = DictKey {
+            spc_oid: loc.spcOid,
+            db_oid: loc.dbOid,
+            rel_number: loc.relNumber,
+            header_blk: segment.entry.header_blk,
+            gen_id: segment.entry.seg_gen,
+            ndocs: segment.entry.ndocs,
+            col,
+            unit,
+        };
+        *seg_mcxt_out = segment.mcxt;
+    };
+    pub sift_flip7_dc_backend_cache_kb() -> c_int => values::sift_backend_cache_kb;
+    pub sift_flip7_dc_head_matches(hd: &SegHead, h: &SiftSegHeaderData) -> bool => {
+        let hd = &*ptr::from_ref(hd).cast::<crate::host::types::SegHeadC>();
+        let h_ptr = ptr::from_ref(h).cast::<crate::host::types::SiftSegHeaderDataC>();
+        let hdrlen = 132 + ((*h_ptr).nextents as usize) * 8;
+        hd.hdrlen == hdrlen && opt_slice(hd.hdr.cast::<u8>(), hd.hdrlen) == opt_slice(h_ptr.cast::<u8>(), hd.hdrlen)
+    };
 }

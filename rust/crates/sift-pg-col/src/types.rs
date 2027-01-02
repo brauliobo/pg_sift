@@ -304,9 +304,18 @@ sift_pg_base::pg_plain_fns! {
         let e = sift_pg_sys::pg::get_element_type(typid);
         e != 0 && sift_pg_sys::pg::get_array_type(e) == typid
     };
-}
-unsafe extern "C" {
-    pub fn sift_flip7_types_classify_extra(typid: u32) -> u8;
+    pub sift_flip7_types_classify_extra(typid: u32) -> u8 => {
+        if sift_pg_sys::pg::type_is_enum(typid) {
+            sift_abi::col::SIFT_COLT_ENUM
+        } else if sift_pg_sys::pg::get_element_type(typid) != 0
+            || sift_pg_sys::pg::type_is_range(typid)
+            || sift_pg_sys::pg::type_is_multirange(typid)
+        {
+            SIFT_COLT_VARLENA
+        } else {
+            SIFT_COLT_OTHER
+        }
+    };
 }
 
 #[test]

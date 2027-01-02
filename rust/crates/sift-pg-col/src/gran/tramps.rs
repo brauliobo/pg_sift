@@ -1,3 +1,4 @@
+use super::pg_port::{sift_gran_is_scoped, sift_gran_raise};
 use crate::host::f2_part::{
     sift_exc_reader_close, sift_r3_cfilt_compile, sift_r3_cfstr_bits_live, sift_r3_cfstr_bits_live_in,
     sift_r3_chunk_dict, sift_r3_chunk_exc_mask, sift_r3_chunk_f8, sift_r3_chunk_f8_sel, sift_r3_chunk_nonnull_rows,
@@ -14,15 +15,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::handles::{
-    SiftCfiltPred, SiftChunk, SiftChunkOpts, SiftColIn, SiftColPred, SiftDictEnc, SiftDictPredCache, SiftFfiFrame,
-    SiftFsstChunk, SiftGranVecCursor, SiftGranuleView, SiftLazyGranule, SiftPart, SiftStrMemo, SiftVariantExcStream,
-    SiftVec,
+    SiftCfiltPred, SiftChunk, SiftChunkOpts, SiftColIn, SiftColPred, SiftDictEnc, SiftDictPredCache, SiftFsstChunk,
+    SiftGranVecCursor, SiftGranuleView, SiftLazyGranule, SiftPart, SiftStrMemo, SiftVariantExcStream, SiftVec,
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-sift_pg_base::pg_extern! {
-    fn sift_gran_is_scoped() -> bool;
-    fn sift_gran_raise(rel: *mut HostRel, frame: *mut SiftFfiFrame, st: SiftStatus, eb: *const SiftErrBuf) -> !;
-}
 #[inline]
 pub fn gran_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: Option<&HostRel>, f: F) {
     unsafe {

@@ -7,7 +7,7 @@ use sift_pg_base::host_result;
 
 use sift_pg_sys::pg::ScanKeyData;
 const SIFT_DSM_NAME_LEN: usize = 40;
-const NOTES_MAX: usize = 24;
+pub(crate) const NOTES_MAX: usize = 24;
 const NOTE_REASON_LEN: usize = 200;
 const SIFT_IXSCAN_ATTS: usize = 2;
 const SIFT_IXSCAN_ROW: c_int = -1;

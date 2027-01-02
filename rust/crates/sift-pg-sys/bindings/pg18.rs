@@ -9111,6 +9111,26 @@ unsafe extern "C-unwind" {
     pub fn get_typtype(typid: Oid) -> ::core::ffi::c_char;
     pub fn type_is_rowtype(typid: Oid) -> bool;
     pub fn type_is_range(typid: Oid) -> bool;
+    pub fn InputFunctionCallSafe(
+        flinfo: *mut FmgrInfo,
+        str_: *mut ::core::ffi::c_char,
+        typioparam: Oid,
+        typmod: int32,
+        escontext: *mut Node,
+        result: *mut Datum,
+    ) -> bool;
+    pub fn double_to_shortest_decimal_bufn(f: f64, result: *mut ::core::ffi::c_char) -> ::core::ffi::c_int;
+    pub fn errsave_start(context: *mut Node, domain: *const ::core::ffi::c_char) -> bool;
+    pub fn errsave_finish(
+        context: *mut Node,
+        filename: *const ::core::ffi::c_char,
+        lineno: ::core::ffi::c_int,
+        funcname: *const ::core::ffi::c_char,
+    );
+    pub fn int8out(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn numeric_ceil(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn numeric_floor(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn type_is_enum(typid: Oid) -> bool;
     pub fn type_is_multirange(typid: Oid) -> bool;
     pub fn get_element_type(typid: Oid) -> Oid;
     pub fn get_array_type(typid: Oid) -> Oid;
@@ -9380,6 +9400,24 @@ pub const F_PERCENTILE_CONT_FLOAT8_FLOAT8: Oid = 3974;
 pub const F_PERCENTILE_DISC_FLOAT8_ANYELEMENT: Oid = 3972;
 pub const F_RANGE_CONTAINED_BY: Oid = 3861;
 pub const F_RANGE_CONTAINS: Oid = 3859;
+pub const F_ISEMPTY_ANYRANGE: Oid = 3850;
+pub const F_LOWER_INC_ANYRANGE: Oid = 3851;
+pub const F_LOWER_INF_ANYRANGE: Oid = 3853;
+pub const F_NETWORK_EQ: Oid = 920;
+pub const F_NETWORK_OVERLAP: Oid = 3551;
+pub const F_NETWORK_SUB: Oid = 927;
+pub const F_NETWORK_SUBEQ: Oid = 928;
+pub const F_NETWORK_SUP: Oid = 929;
+pub const F_NETWORK_SUPEQ: Oid = 930;
+pub const F_RANGE_ADJACENT: Oid = 3862;
+pub const F_RANGE_AFTER: Oid = 3864;
+pub const F_RANGE_BEFORE: Oid = 3863;
+pub const F_RANGE_EQ: Oid = 3855;
+pub const F_RANGE_OVERLEFT: Oid = 3865;
+pub const F_RANGE_OVERRIGHT: Oid = 3866;
+pub const F_UPPER_INC_ANYRANGE: Oid = 3852;
+pub const F_UPPER_INF_ANYRANGE: Oid = 3854;
+pub const PGSQL_AF_INET: u32 = 2;
 pub const F_RANGE_CONTAINS_ELEM: Oid = 3858;
 pub const F_RANGE_OVERLAPS: Oid = 3857;
 pub const F_ROW_NUMBER: Oid = 3100;
@@ -9562,6 +9600,7 @@ pub const TYPECACHE_EQ_OPR: i32 = 1;
 pub const TYPECACHE_EQ_OPR_FINFO: i32 = 32;
 pub const TYPECACHE_GT_OPR: i32 = 4;
 pub const TYPECACHE_HASH_EXTENDED_PROC_FINFO: i32 = 32768;
+pub const TYPECACHE_CMP_PROC: i32 = 8;
 pub const TYPECACHE_HASH_PROC: i32 = 16;
 pub const TYPECACHE_HASH_PROC_FINFO: i32 = 128;
 pub const TYPECACHE_LT_OPR: i32 = 2;

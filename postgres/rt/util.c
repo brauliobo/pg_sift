@@ -36,6 +36,50 @@ extern void __attribute__((noreturn)) sift_util_raise(Relation rel, SiftStatus s
 _Thread_local SiftScope *sift_scope;
 SiftScope * sift_util_scope_get(void) { return sift_scope; }
 void sift_util_scope_longjmp(SiftScope *sc) { _longjmp(*sc->jmp, 1); }
+static SiftStatus util_gran_capture_err(const SiftErr *gerr, SiftErrBuf *eb) {
+	static const SiftStatus map[] = {
+		[SIFT_ERR_CORRUPT] = SIFT_STATUS_ERR_CORRUPT_DATA, [SIFT_ERR_UNSUPPORTED] = SIFT_STATUS_ERR_UNSUPPORTED,
+		[SIFT_ERR_RANGE] = SIFT_STATUS_ERR_RANGE, [SIFT_ERR_INVALID_PARAM] = SIFT_STATUS_ERR_INVALID_PARAM,
+		[SIFT_ERR_LIMIT] = SIFT_STATUS_ERR_LIMIT, [SIFT_ERR_ARENA_FULL] = SIFT_STATUS_ERR_ARENA_FULL,
+		[SIFT_ERR_SERIAL] = SIFT_STATUS_ERR_SERIAL_FALLBACK, [SIFT_ERR_WORK_MEM] = SIFT_STATUS_ERR_WORK_MEM,
+	};
+	SiftStatus st = (size_t) gerr->code < lengthof(map) && map[gerr->code] ? map[gerr->code] : SIFT_STATUS_ERR_CORRUPT_DATA;
+	size_t mlen = Min(strnlen(gerr->msg, sizeof(gerr->msg)), sizeof(eb->msg) - 1);
+	eb->report = NULL;
+	eb->status = st;
+	eb->arg0 = gerr->arg0;
+	eb->arg1 = gerr->arg1;
+	if (gerr->code == SIFT_ERR_ARENA_FULL && sift_arena_scoped() && (gerr->arg0 || gerr->arg1)) {
+		sift_scope->err->arg0 = gerr->arg0;
+		sift_scope->err->arg1 = gerr->arg1;
+	}
+	memcpy(eb->msg, gerr->msg, mlen);
+	eb->msg[mlen] = '\0';
+	eb->msg_len = (uint32_t) mlen;
+	return st;
+}
+SiftStatus sift_gran_try_call(void (*fn)(void *), void *arg, SiftErrBuf *err) {
+	SiftStatus st = SIFT_STATUS_OK;
+	if (sift_arena_scoped()) {
+		SiftErr gerr = {0};
+		SiftScope gsc;
+		jmp_buf gjmp;
+		sift_scope_enter(&gsc, sift_scope->arena, &gerr, &gjmp);
+		if (_setjmp(gjmp) == 0) {
+			fn(arg);
+			sift_scope_leave(&gsc);
+		} else {
+			sift_scope_leave(&gsc);
+			st = util_gran_capture_err(&gerr, err);
+		}
+		return st;
+	}
+	UTIL_TRY(err, st) {
+		fn(arg);
+	}
+	UTIL_CATCH();
+	return st;
+}
 void sift_throw(SiftErrCode code, const char *hint, const char *fmt, ...) {
 	SiftScope  *sc = sift_scope;
 	va_list		ap;

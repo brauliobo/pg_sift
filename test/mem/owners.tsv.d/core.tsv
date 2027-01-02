@@ -18,9 +18,6 @@ core/span.h	loop	sift_span_try_read_varint
 core/span.h	loop	sift_tidbridge_intersect_pages
 postgres/am/col/predicates.c	allocate	sift_cm_option_pairs sift_cm_register_reset
 postgres/am/col/predicates.c	loop	sift_r3_th_swap_pre_commit_one
-postgres/am/col/granule.c		sift_cm_gp_phase_visit sift_cm_gpw_phase_visit
-postgres/am/col/granule.c	allocate	sift_cm_dc_pin_register sift_cm_jsonb_shred_ensure sift_cm_shape_fmgr_init
-postgres/am/col/granule.c	allocate loop	sift_r3_recheck_init_fmgr
 postgres/am/table/upgrade.c	callback	sift_tbl_f2_relation_copy_for_cluster
 postgres/am/col/rel.c		sift_root_pg_limit
 postgres/am/col/rel.c	allocate	sift_root_pg_callbacks sift_root_pg_verify

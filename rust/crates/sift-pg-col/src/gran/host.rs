@@ -1,26 +1,12 @@
+pub use super::pg_port::{sift_f2d_scope_alloc, sift_f2d_scope_alloc_huge, sift_f2d_scope_free};
 use crate::host::types::CLoadDictFn;
 use crate::leaves::granules;
-use crate::{
-    host::types::CArena, host::types::CArenaErr, host::types::CArenaScope, host::types::CCTest, host::types::CR3ColDef,
-    host::types::CStrMemo,
-};
-use crate::{
-    host::types::CChunk, host::types::CChunkOpts, host::types::CGranulePartDict, host::types::CGranuleView,
-    host::types::CPartDicts, host::types::CPromoPrefix,
-};
 use crate::{host::types::CColIn, host::types::CColPred, host::types::CPartBuf};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{SiftCc, SiftFsst, SiftPart};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::shred::SiftLikeNeedle;
-use sift_pg_core::{abi::CStringInfoData, abi::SiftChunkRef as CChunkRef};
 use sift_pg_sys::pg::pfree;
-unsafe extern "C" {
-    pub fn sift_f2d_scope_alloc(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut c_void;
-    pub fn sift_f2d_scope_alloc_huge(bytes: usize, err: *mut SiftErrBuf) -> *mut c_void;
-    pub fn sift_f2d_scope_free(ptr: *mut c_void);
-}
 #[inline]
 pub fn sift_f2d_gran_part_buf_reset(b: Option<&mut CPartBuf>) {
     if let Some(b) = b {
@@ -38,10 +24,7 @@ pub fn sift_f2d_gran_part_buf_pad8(b: &mut CPartBuf, err: &mut SiftErrBuf) -> Si
 pub use sift_r3_cc_decode_strs_dict_try as sift_f2d_gran_cc_decode_strs_dict_try;
 #[inline]
 pub fn sift_f2d_gran_part_dict_load_fn() -> CLoadDictFn {
-    unsafe {
-        let c_res = granules::sift_cm_gran_part_dict_load_fn();
-        if c_res.is_null() { None } else { Some(*(&raw const c_res).cast()) }
-    }
+    super::pg_port::part_dict_load_fn()
 }
 #[inline]
 pub fn sift_f2d_gran_xid_to_fxid(xid: u32) -> u64 {
@@ -93,23 +76,11 @@ pub fn part_buf_append<T>(buf: &mut CPartBuf, data: &[T]) -> Result<(), sift_hos
 }
 /// The buffer owns its storage. The input is a disjoint sequence of wire records.
 pub fn sift_r3_part_buf_append<T>(b: &mut CPartBuf, data: &[T], err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        granules::sift_cm_part_buf_append(
-            ptr::from_mut(b).cast(),
-            data.as_ptr().cast_mut().cast(),
-            size_of_val(data) as u64,
-            err,
-        )
-    }
+    super::pg_port::part_buf_append_bytes(b, data.as_ptr().cast(), size_of_val(data) as u64, err)
 }
 #[inline]
 pub fn sift_r3_alloc_aligned(bytes: usize, align: usize, err: &mut SiftErrBuf) -> *mut c_void {
-    let mut c_res = ptr::null_mut();
-    if unsafe { granules::sift_cm_alloc_aligned(bytes as u64, align as u64, &mut c_res, err) } == SiftStatus::Ok {
-        c_res
-    } else {
-        ptr::null_mut()
-    }
+    super::pg_port::alloc_aligned_or_null(bytes, align, err)
 }
 #[inline]
 pub fn sift_r3_cc_decode_strs_dict_try(
@@ -117,16 +88,8 @@ pub fn sift_r3_cc_decode_strs_dict_try(
     count: i64,
     dict: Option<&sift_abi::handles::ZstdDDict>,
 ) -> Result<(*mut u32, *mut c_char), sift_host::SiftError> {
-    crate::guard::host_out((ptr::null_mut(), ptr::null_mut()), |(off, bytes), err| unsafe {
-        granules::sift_cm_gran_cc_decode_strs_dict(
-            blob.as_ptr(),
-            blob.len() as u64,
-            count,
-            off,
-            bytes,
-            dict.map_or(ptr::null(), ptr::from_ref),
-            err,
-        )
+    crate::guard::host_out((ptr::null_mut(), ptr::null_mut()), |(off, bytes), err| {
+        super::pg_port::cc_decode_strs_dict(blob, count, off, bytes, dict, err)
     })
 }
 #[inline]
@@ -149,45 +112,16 @@ pub fn sift_r3_f2_str_pred_try(p: &CColPred, row: &[u8]) -> bool {
     crate::leaves::safe::f2_str_pred(p, row)
 }
 const _: fn(*const CColIn) = |_| {};
-unsafe extern "C" {
-    pub fn sift_f2d_gran_cc_min_max(cc: *const SiftCc, min_out: *mut i64, max_out: *mut i64);
-    pub fn sift_f2d_gran_dict_stat_code_u32();
-    pub fn sift_f2d_gran_cfilt_framed_begin();
-    pub fn sift_f2d_gran_cfilt_framed_end();
-    pub fn sift_f2d_gran_cfilt_blocks_skipped();
-    pub fn sift_r3_arena_enter(sc: *mut CArenaScope, a: *mut CArena, err: *mut CArenaErr);
-    pub fn sift_r3_arena_leave(sc: *mut CArenaScope);
-    pub fn sift_r3_cfilt_stat_add(id: c_int, delta: u64);
-    pub fn sift_r3_cfilt_shm_ensure();
-}
-sift_pg_base::pg_status! {
-    pub fn sift_f2d_gran_sb_init(s: *mut CStringInfoData);
-    pub fn sift_f2d_gran_sb_append(s: *mut CStringInfoData, data: *const u8, len: usize);
-    pub fn sift_f2d_gran_sb_spaces(s: *mut CStringInfoData, n: c_int);
-    pub fn sift_f2d_gran_sb_pad8(s: *mut CStringInfoData);
-    pub fn sift_f2d_gran_chunk_tids_head_try(ck: *const CChunk, nrows: c_int, w: c_int, out: *mut u64);
-    pub fn sift_f2d_gran_chunk_put_tids_try(body: *mut CStringInfoData, tids: *const u64, n: c_int, ref_: *mut CChunkRef, opt: *const CChunkOpts);
-    pub fn sift_f2d_gran_cc_decode_try(cc: *const SiftCc, out: *mut i64);
-    pub fn sift_f2d_gran_cc_decode_u32_try(cc: *const SiftCc, out: *mut u32);
-    pub fn sift_f2d_gran_cc_decode_range_try(cc: *const SiftCc, from: u32, cnt: u32, out: *mut i64);
-    pub fn sift_f2d_gran_cc_decode_sel_try(cc: *const SiftCc, idx: *const u32, m: u32, out: *mut i64);
-    pub fn sift_f2d_gran_cc_strs_bytes_try(blob: *const u8, len: u32, cnt: c_int, out_bytes: *mut u64);
-    pub fn sift_f2d_gran_cc_decode_strs_into_try(blob: *const u8, len: u32, cnt: c_int, off: *mut u32, dst: *mut c_char, cap: u64);
-    pub fn sift_f2d_gran_prefix_put_head_try(s: *mut CStringInfoData, px: *const CPromoPrefix);
-    pub fn sift_r3_sb_char(s: *mut CStringInfoData, ch: c_char);
-    pub fn sift_r3_cc_open_rows_try(blob: *const u8, len: usize, nrows: u32, out_cc: *mut *mut SiftCc);
-    pub fn sift_r3_granule_part_dict_try(v: *const CGranuleView, col: c_int, kind: c_int, out_pd: *mut *const CGranulePartDict);
-    pub fn sift_r3_ctype_is_c(collid: u32, out: *mut bool);
-    pub fn sift_r3_f2_iin_dict_try(p: *const CColPred, n: u32, off: *const u32, bytes: *const u8, bits: *mut u64, maybe_bits: *mut u64);
-    pub fn sift_r3_ctest_make_try(def: *const CR3ColDef, p: *const CColPred, out: *mut CCTest);
-    pub fn sift_r3_fsst_put_table_try(s: *mut CStringInfoData, t: *const SiftFsst);
-}
-sift_pg_base::pg_extern! {
-    pub fn sift_f2d_gran_part_desc_crc(rec: *const u8, hdrlen: usize) -> u32;
-    pub fn sift_f2d_gran_double_shortest(v: f64, out: *mut c_char) -> c_int;
-    pub fn sift_f2d_gran_prefix_get_head_try(b: *const c_char, end: *const c_char, px: *mut CPromoPrefix, consumed: *mut usize, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_f2d_gran_part_dicts_of(part: *const SiftPart) -> *const CPartDicts;
-    pub fn sift_r3_arena_scoped() -> bool;
-    pub fn sift_r3_arena_fill_err(err: *mut CArenaErr, st: SiftStatus, eb: *const SiftErrBuf);
-    pub fn sift_r3_memo_owns(m: *const CStrMemo, p: *const c_void) -> bool;
-}
+pub use super::pg_port::{
+    sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_sel_try, sift_f2d_gran_cc_decode_strs_into_try,
+    sift_f2d_gran_cc_decode_try, sift_f2d_gran_cc_decode_u32_try, sift_f2d_gran_cc_min_max,
+    sift_f2d_gran_cc_strs_bytes_try, sift_f2d_gran_cfilt_blocks_skipped, sift_f2d_gran_cfilt_framed_begin,
+    sift_f2d_gran_cfilt_framed_end, sift_f2d_gran_chunk_put_tids_try, sift_f2d_gran_chunk_tids_head_try,
+    sift_f2d_gran_dict_stat_code_u32, sift_f2d_gran_double_shortest, sift_f2d_gran_part_desc_crc,
+    sift_f2d_gran_part_dicts_of, sift_f2d_gran_prefix_get_head_try, sift_f2d_gran_prefix_put_head_try,
+    sift_f2d_gran_sb_append, sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces,
+    sift_r3_arena_enter, sift_r3_arena_fill_err, sift_r3_arena_leave, sift_r3_arena_scoped, sift_r3_cc_open_rows_try,
+    sift_r3_cfilt_shm_ensure, sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c,
+    sift_r3_f2_iin_dict_try, sift_r3_fsst_put_table_try, sift_r3_granule_part_dict_try, sift_r3_memo_owns,
+    sift_r3_sb_char,
+};

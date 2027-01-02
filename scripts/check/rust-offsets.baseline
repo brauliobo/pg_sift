@@ -6,7 +6,6 @@
 1	include/core/span.h	SiftTidBridgeSB	123e526358ff	C mirror
 1	include/core/span.h	SiftTidRowLoc	317fdcd3ba64	C mirror
 1	mariadb/bridge.c	Search	629652b44c53	C mirror
-1	postgres/am/col/granule.c	CR3JsonbVal	e0d1fa1c8614	C mirror
 1	postgres/am/col/f1_maint.c	TrackTriggerEventC	8f2dd5f66416	C mirror
 1	postgres/am/col/predicates.c	CScanKeyView	563f22aa4d9b	C mirror
 1	postgres/am/col/predicates.c	CmIndexFlags	53eae393323f	C mirror

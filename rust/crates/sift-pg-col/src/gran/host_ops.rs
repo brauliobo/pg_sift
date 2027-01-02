@@ -1,11 +1,9 @@
 pub use crate::gran::write_stream::*;
-use crate::host::types::CZone;
 use crate::host::types::OpenPart;
+use crate::host::types::{CCcPolicy, CPartBuf};
 use crate::host::types::{CSiftPart, part::SIFT_IOS_FULL_SEQ};
 use crate::leaves::granules;
 use crate::{host::f2_part::sift_part_slice_ranges, host::f2_part::sift_r3_part_read_ranges};
-use crate::{host::types::CAuxBudget, host::types::CCcPolicy, host::types::CColPromo};
-use crate::{host::types::CColIn, host::types::CPartBuf};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CByteRange;
@@ -110,10 +108,7 @@ pub fn sift_r3_gpw_phase_visit(which: c_int) {
 }
 #[inline]
 pub fn sift_r3_gpw_join_fill_fn() -> unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char) {
-    unsafe {
-        let c_res = granules::sift_cm_gpw_join_fill_fn();
-        *(&raw const c_res).cast()
-    }
+    super::pg_port::r3_join_fill_cb
 }
 pub use super::host::{
     sift_f2d_gran_part_buf_pad8 as sift_r3_gpw_buf_pad8_try, sift_f2d_gran_part_buf_zero as sift_r3_gpw_buf_zero_try,
@@ -193,30 +188,18 @@ pub fn sift_r3_gpw_col_stats_finish_try<'cx>(
         Ok(sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast(), len as usize)))
     }
 }
-unsafe extern "C" {
-    pub fn sift_r3_gp_count_gdir_load();
-    pub fn sift_r3_gp_cache_stats_dict(hit: bool);
-}
-sift_pg_base::pg_status! {
-    pub fn sift_r3_gp_zstd_create_ddict_try(cx: *mut sift_abi::HostMemCtx, bytes: *const c_char, len: u64, out: *mut *mut sift_abi::handles::ZstdDDict);
-    pub fn sift_r3_gpw_buf_reserve_try(b: *mut CPartBuf, cap: u64);
-    pub fn sift_r3_gpw_promo_infer_try(col: *const CColIn, nrows: c_int, dict: *const SiftDictEnc, out: *mut CColPromo, matched: *mut bool);
-    pub fn sift_r3_gpw_promo_zone_try(promo: *const CColPromo, col: *const CColIn, cnt: c_int, z: *mut CZone);
-    pub fn sift_r3_gpw_col_stats_begin_try(nc: u16, out: *mut *mut SiftColStatsBuilder);
-    pub fn sift_r3_gpw_col_stats_granule_try(cs: *mut SiftColStatsBuilder, col_idx: c_int, col: *const CColIn, nv: c_int, nnull: u32, cref: *const sift_pg_base::abi::SiftChunkRef, dict: *const SiftDictEnc);
-}
+pub use super::pg_port::{
+    sift_r3_gp_cache_stats_dict, sift_r3_gp_count_gdir_load, sift_r3_gp_zstd_create_ddict_try,
+    sift_r3_gpw_aux_kll_explicit_k, sift_r3_gpw_buf_reserve_try, sift_r3_gpw_col_stats_begin_try,
+    sift_r3_gpw_col_stats_granule_try, sift_r3_gpw_f2_granule_rows, sift_r3_gpw_granule_tid_end,
+    sift_r3_gpw_part_zones_time_bounds, sift_r3_gpw_promo_infer_try, sift_r3_gpw_promo_zone_try,
+    sift_r3_gpw_tstride_check,
+};
 sift_pg_base::pg_plain_fns! {
     pub sift_r3_gpw_indexed_table(rel: *mut sift_abi::HostRel, ncol_ids: c_int) -> bool => {
         let r = &*(*rel.cast::<sift_pg_sys::pg::RelationData>()).rd_rel;
         ncol_ids > 0 && r.relkind != b'i' as c_char && r.relhasindex
     };
-}
-sift_pg_base::pg_extern! {
-    pub fn sift_r3_gpw_f2_granule_rows() -> c_int;
-    pub fn sift_r3_gpw_granule_tid_end(rec: *const c_char) -> u32;
-    pub fn sift_r3_gpw_part_zones_time_bounds(zones: *const CZone, ng: c_int, stride: c_int, step: c_int, time_cols: *const c_int, tmin: *mut i64, tmax: *mut i64) -> u32;
-    pub fn sift_r3_gpw_aux_kll_explicit_k(aux: *const CAuxBudget, k: u16) -> u16;
-    pub fn sift_r3_gpw_tstride_check(pts: *const c_char, len: u64, ng: u32) -> *const c_char;
 }
 
 #[test]

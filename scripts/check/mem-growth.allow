@@ -1,5 +1,4 @@
 # RULE	FILE	THE LINE	WHAT BOUNDS IT -- 'bounded:' was read at the site, 'open:' is a growth that nothing bounds by a setting (the 5.0.1 memory audit lists it).
-lifetime	postgres/am/col/granule.c	MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);	bounded: the type cache of the extension own types, a fixed set
 double	postgres/am/col/predicates.c	refs->locs = refs->locs ? repalloc_array(refs->locs, int, (refs->cap *= 2)) : palloc_array(int, (refs->cap = 16));	bounded: column reference locations in a single index expression AST
 lifetime	postgres/rt/hooks.c	MemoryContextSwitchTo(sift_pg_backend_context());	bounded: one record per attached dynamic shared memory segment, with its settings
 lifetime	postgres/rt/hooks.c	MemoryContext old = arg_b0 ? MemoryContextSwitchTo(sift_pg_backend_context()) : CurrentMemoryContext;	bounded: one record per attached dynamic shared memory segment, with its settings

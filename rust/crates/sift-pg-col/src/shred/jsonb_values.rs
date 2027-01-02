@@ -17,8 +17,8 @@ use crate::shred::recheck::CSiftShredRecheck;
 use crate::views::ShredSpecView;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::pg::JSONBOID;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgRef;
@@ -296,16 +296,6 @@ pub unsafe extern "C" fn sift_col_shred_row(
     // SAFETY: C caller guarantees all pointers are valid for this call.
     unsafe { sift_col_shred_row_rc(a, values, isnull, row, first, mcxt, ptr::null_mut()) };
 }
-unsafe extern "C" {
-    #[cfg(feature = "testing")]
-    pub fn sift_r3_recheck_init_fmgr(
-        mcxt: *mut HostMemCtx,
-        spec: *const CSiftShredSpec,
-        err_cx_out: *mut *mut HostMemCtx,
-        in_fns_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 sift_pg_base::pg_plain_fns! {
     pub sift_r3_arr_iter_end(it: *mut c_void) -> () => {
         if !it.is_null() { sift_pg_sys::pg::array_free_iterator(it.cast()); }
@@ -316,8 +306,26 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_r3_arr_iter_begin(arr: *const c_void, elem_oid_out: *mut u32, it_out: *mut *mut c_void) => {
         let a = arr.cast_mut().cast::<sift_pg_sys::pg::ArrayType>();
         let elem = (*a).elemtype;
-        let mut meta = core::mem::MaybeUninit::<sift_pg_sys::pg::ArrayMetaState>::zeroed().assume_init();
-        meta.element_type = elem;
+        let mut meta = sift_pg_sys::pg::ArrayMetaState {
+            element_type: elem,
+            typlen: 0,
+            typbyval: false,
+            typalign: 0,
+            typdelim: 0,
+            typioparam: 0,
+            typiofunc: 0,
+            proc_: sift_pg_sys::pg::FmgrInfo {
+                fn_addr: None,
+                fn_oid: 0,
+                fn_nargs: 0,
+                fn_strict: false,
+                fn_retset: false,
+                fn_stats: 0,
+                fn_extra: ptr::null_mut(),
+                fn_mcxt: ptr::null_mut(),
+                fn_expr: ptr::null_mut(),
+            },
+        };
         sift_pg_core::sys::crt::shred::sift_rs_shred_arr_elem_meta(elem, true, Some(&mut meta.typlen), Some(&mut meta.typbyval), Some(&mut meta.typalign));
         *elem_oid_out = elem;
         *it_out = sift_pg_sys::pg::array_create_iterator(a, 0, &mut meta).cast();
@@ -338,10 +346,86 @@ sift_pg_base::pg_try_status_fns! {
             *out = CR3ArrElem { isnull: nl, is_int, ival, str_ptr, str_len, str_free_ptr };
         }
     };
+    pub sift_r3_int8_out(v: i64, out: *mut *mut c_char) => *out = sift_pg_sys::pg::DatumGetPointer(sift_pg_sys::pg::DirectFunctionCall1Coll(Some(sift_pg_sys::pg::int8out), 0, v as usize));
     pub sift_r3_recheck_format_type(typid: u32, out: *mut *mut c_char) => *out = sift_pg_sys::pg::format_type_be(typid);
-}
-sift_pg_base::pg_status! {
-    pub fn sift_r3_int8_out(v: i64, out: *mut *mut c_char);
-    pub fn sift_r3_recheck_save_error(err_cx: *mut HostMemCtx, code_tag: c_int, msg: *const c_char, edata_out: *mut *mut sift_abi::PgErrorData);
-    pub fn sift_r3_recheck_input_call_safe(in_fns: *mut c_void, col: c_int, shred_ty: c_int, err_cx: *mut HostMemCtx, text: *mut c_char, ok_out: *mut bool, ival_out: *mut i64, fval_out: *mut f64, edata_out: *mut *mut sift_abi::PgErrorData);
+    #[cfg(feature = "testing")]
+    pub sift_r3_recheck_init_fmgr(mcxt: *mut HostMemCtx, spec: *const CSiftShredSpec, err_cx_out: *mut *mut HostMemCtx, in_fns_out: *mut *mut c_void) => {
+        McxtRef::from_raw(mcxt).switch(|| {
+            let sp = &*spec;
+            let ncols = sp.ncols.max(0) as usize;
+            let fns = sift_pg_sys::pg::palloc0(ncols.max(1) * size_of::<sift_pg_sys::pg::FmgrInfo>()).cast::<sift_pg_sys::pg::FmgrInfo>();
+            *err_cx_out = sift_pg_sys::pg::AllocSetContextCreateInternal(
+                mcxt.cast(),
+                c"sift shred recheck errors".as_ptr(),
+                sift_pg_sys::pg::ALLOCSET_SMALL_MINSIZE as usize,
+                sift_pg_sys::pg::ALLOCSET_SMALL_INITSIZE as usize,
+                sift_pg_sys::pg::ALLOCSET_SMALL_MAXSIZE as usize,
+            ).cast();
+            for i in 0..ncols {
+                let fn_oid = sift_pg_core::sys::crt::shred::sift_rs_shred_recheck_input_fn(c_int::from((*sp.cols.add(i)).ty));
+                if fn_oid != 0 {
+                    sift_pg_sys::pg::fmgr_info(fn_oid, fns.add(i));
+                }
+            }
+            *in_fns_out = fns.cast();
+        });
+    };
+    pub sift_r3_recheck_input_call_safe(
+        in_fns: *mut c_void,
+        col: c_int,
+        shred_ty: c_int,
+        err_cx: *mut HostMemCtx,
+        text: *mut c_char,
+        ok_out: *mut bool,
+        ival_out: *mut i64,
+        fval_out: *mut f64,
+        edata_out: *mut *mut sift_abi::PgErrorData,
+    ) => {
+        let mut esc = sift_pg_sys::pg::ErrorSaveContext {
+            type_: sift_pg_sys::pg::NodeTag::T_ErrorSaveContext,
+            error_occurred: false,
+            details_wanted: true,
+            error_data: ptr::null_mut(),
+        };
+        let mut d = 0usize;
+        let ok = McxtRef::from_raw(err_cx).switch(|| {
+            sift_pg_sys::pg::InputFunctionCallSafe(
+                in_fns.cast::<sift_pg_sys::pg::FmgrInfo>().add(col as usize),
+                text,
+                0,
+                -1,
+                (&raw mut esc).cast(),
+                &mut d,
+            )
+        });
+        sift_pg_sys::pg::pfree(text.cast());
+        *ok_out = ok;
+        *edata_out = if ok { ptr::null_mut() } else { esc.error_data.cast() };
+        if ok {
+            match shred_ty {
+                crate::shred::abi::SIFT_SHRED_FLOAT4 => *fval_out = f64::from(f32::from_bits(d as u32)),
+                crate::shred::abi::SIFT_SHRED_FLOAT8 => *fval_out = f64::from_bits(d as u64),
+                crate::shred::abi::SIFT_SHRED_BOOL => *ival_out = i64::from(d != 0),
+                crate::shred::abi::SIFT_SHRED_INT2 => *ival_out = i64::from(d as i16),
+                crate::shred::abi::SIFT_SHRED_INT4 => *ival_out = i64::from(d as i32),
+                _ => *ival_out = d as i64,
+            }
+        }
+    };
+    pub sift_r3_recheck_save_error(err_cx: *mut HostMemCtx, code_tag: c_int, msg: *const c_char, edata_out: *mut *mut sift_abi::PgErrorData) => {
+        let mut esc = sift_pg_sys::pg::ErrorSaveContext {
+            type_: sift_pg_sys::pg::NodeTag::T_ErrorSaveContext,
+            error_occurred: false,
+            details_wanted: true,
+            error_data: ptr::null_mut(),
+        };
+        McxtRef::from_raw(err_cx).switch(|| {
+            if sift_pg_sys::pg::errsave_start((&raw mut esc).cast(), ptr::null()) {
+                sift_pg_sys::pg::errcode(sift_pg_core::sys::crt::shred::sift_rs_shred_save_sqlstate(code_tag));
+                sift_pg_sys::pg::errmsg_internal(c"%s".as_ptr(), msg);
+                sift_pg_sys::pg::errsave_finish((&raw mut esc).cast(), c"jsonb_values.rs".as_ptr(), 0, c"sift_r3_recheck_save_error".as_ptr());
+            }
+        });
+        *edata_out = esc.error_data.cast();
+    };
 }

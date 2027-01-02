@@ -869,3 +869,21 @@ ST_OP_WRAP(sift_pg_f2_stor_op3_io, PartitionTier, st_op_part_tier(30, r))
 ST_OP_WRAP(sift_pg_f2_stor_op3, PartitionTier, st_op_part_tier(3, r))
 ST_OP_WRAP(sift_pg_f2_stor_op4, PartitionTier, st_op_part_tier(4, r))
 ST_OP_WRAP(sift_pg_f2_stor_op5, PartitionTier, st_op_part_tier(5, r))
+
+_Thread_local SiftCfCcStats sift_cf_cc_stats;
+void sift_cf_cc_stats_note(uint8 tag, bool handled) {
+	if (!handled)
+		sift_cf_cc_stats.declined++;
+	else if (tag < lengthof(sift_cf_cc_stats.node))
+		sift_cf_cc_stats.node[tag]++;
+}
+#ifdef SIFT_TESTING
+uint64 sift_cf_cc_stats_take(bool reset) {
+	uint64 total = 0;
+	for (int i = 0; i < 10; i++)
+		total += sift_cf_cc_stats.node[i];
+	if (reset)
+		memset(&sift_cf_cc_stats, 0, sizeof(sift_cf_cc_stats));
+	return total;
+}
+#endif
