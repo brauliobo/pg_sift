@@ -326,9 +326,7 @@ fn build_dead_lookup(x: &CSiftAggExt, d: c_int, mut mapped_rcol: c_int, ext: &mu
             let expr = list_nth(PgRef::from_raw(x.kexpr.cast()), dim.kx[k] - 1)?.as_ptr();
             let mut mr = mapped_rcol;
             let key = gated_key(PgRef::from_raw(expr.cast()), x, &mut mr, true)?.as_ptr();
-            if let Some(col) =
-                direct_col(x, { PgRef::from_raw(if !key.is_null() { key.cast() } else { expr.cast() }) })?
-            {
+            if let Some(col) = direct_col(x, PgRef::from_raw(if !key.is_null() { key.cast() } else { expr.cast() }))? {
                 out.key[k] = *col;
                 out.key_mask |= 1u32 << (k as u32);
             }

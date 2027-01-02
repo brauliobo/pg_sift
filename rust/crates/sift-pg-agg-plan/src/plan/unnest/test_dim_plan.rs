@@ -498,7 +498,7 @@ pub(crate) unsafe fn unnest_seed_test_dims_impl(
                 }
                 crate::plan::host::client::list_replace(quals, info.index.into(), tests);
             }
-            Ok(ok && seeded == list_len({ PgRef::from_raw(p.test_dims.cast()) })?)
+            Ok(ok && seeded == list_len(PgRef::from_raw(p.test_dims.cast()))?)
         })()
     };
     p.elem_rel = own;

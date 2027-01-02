@@ -258,7 +258,7 @@ fn inspect_dead_dim_plan(
             if !pl.ptrs[2].is_null() {
                 return Ok(false);
             }
-        } else if let Some(info) = crate::plan::order::first_path::distinct_on_res({ ips.child(0) })? {
+        } else if let Some(info) = crate::plan::order::first_path::distinct_on_res(ips.child(0))? {
             if distinct.is_some() {
                 return Ok(false);
             }

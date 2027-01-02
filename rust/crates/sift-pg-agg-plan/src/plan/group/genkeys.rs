@@ -547,7 +547,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_typid(g: *const RsAggGenKeys, k: c_int
 }
 /// # Safety
 /// The output buffer and its allocation context must be live for the append.
-pub unsafe fn sift_agg_genkeys_put(g: &RsAggGenKeys, k: c_int, code: i64, out: &mut CSiftHugeBytes) {
+pub fn sift_agg_genkeys_put(g: &RsAggGenKeys, k: c_int, code: i64, out: &mut CSiftHugeBytes) {
     rs_void(|| {
         let ki = k as usize;
         let d = g.key(ki)?.table().datum(code as u32);

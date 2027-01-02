@@ -297,7 +297,7 @@ pub(crate) unsafe fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) ->
 fn path_total_cost(path: Option<PgRef<'_, sys::Path>>) -> f64 {
     path.map_or(0.0, |path| path.total_cost())
 }
-unsafe fn try_fact(
+fn try_fact(
     planner: PgRef<'_, sys::PlannerInfo>,
     input_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     output_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
@@ -406,7 +406,7 @@ pub fn sift_agg_unnest_apply_rel(
         )
     });
 }
-pub(crate) unsafe fn unnest_upper_paths_impl(
+pub(crate) fn unnest_upper_paths_impl(
     root: PlanRootOpt<'_>,
     input_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     output_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
@@ -424,7 +424,7 @@ pub(crate) unsafe fn unnest_upper_paths_impl(
     // SAFETY: the group expressions and both relations belong to the current hook.
     let expressions = unsafe { PgRef::from_raw(group_exprs.as_ptr().cast()) };
     for (fact, elem) in [(left, right), (right, left)] {
-        unsafe { try_fact(planner, input_rel, output_rel, fact, elem, extra, expressions)? };
+        try_fact(planner, input_rel, output_rel, fact, elem, extra, expressions)?;
     }
     Ok(())
 }

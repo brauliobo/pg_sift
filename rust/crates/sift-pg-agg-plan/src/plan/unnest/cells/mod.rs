@@ -32,11 +32,8 @@ use sift_agg_exec::unnest::plan_exec::cells_f2_input_ok;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-pub unsafe fn sift_agg_raw_elem_cols(
-    spec: &CSiftAggSpec,
-    eev: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>,
-) -> u64 {
-    pg_call_ret(0, || unsafe {
+pub fn sift_agg_raw_elem_cols(spec: &CSiftAggSpec, eev: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>) -> u64 {
+    pg_call_ret(0, || {
         let init = elem_eval_cols_inner(eev)?;
         Ok(sift_rs_un_raw_elem_cols(spec, init))
     })

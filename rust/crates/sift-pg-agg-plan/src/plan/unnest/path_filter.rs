@@ -96,7 +96,7 @@ pub fn unnest_cmp_pred_inner<'un>(col: c_int, typid: u32, op: i32, value: u64) -
 struct PathCtx<'a> {
     p: &'a CAggPlan,
     rte: &'a mut CSiftAggElemRte,
-    vars: *const PgNode,
+    vars: NodeOpt<'a>,
     strict: bool,
     keyed: bool,
     ok: bool,
@@ -244,8 +244,8 @@ fn parse_filter_ast(
         }
         let mut lit = CLit { kind: 0, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false };
         let get_key = |buf: &mut [u8]| -> PlanResult<*mut c_char> { Ok(pg::path_key(buf.as_mut_ptr().cast())?.cast()) };
-        let get_lit = |buf: &mut [u8], vars: *const PgNode, out: &mut CLit| -> PlanResult<bool> {
-            Ok(pg::path_literal(buf.as_mut_ptr().cast(), vars.cast_mut(), ptr::from_mut(out).cast())? != 0)
+        let get_lit = |buf: &mut [u8], vars: NodeOpt<'_>, out: &mut CLit| -> PlanResult<bool> {
+            Ok(pg::path_literal(buf.as_mut_ptr().cast(), vars.as_ptr(), ptr::from_mut(out).cast())? != 0)
         };
         let lk = get_key(&mut l_buf)?;
         let key = if !lk.is_null() && get_lit(&mut r_buf, c.vars, &mut lit)? {
@@ -290,7 +290,7 @@ fn path_clauses<'un>(c: &mut PathCtx<'un>, e: NodeOpt<'un>) -> PlanResult<NodeLi
         }
         silent = arg.u64s[0] != 0;
         let vo = pg::path_vars(args.get(2).as_ptr().cast())?;
-        c.vars = vo.vars;
+        c.vars = unsafe { PgRef::from_raw(vo.vars.cast()) };
         c.ok = vo.ok != 0;
     }
     let Some((jp, hdr)) = call_path(e)? else { return Ok(PgListRef::NIL) };
@@ -509,7 +509,7 @@ pub unsafe fn unnest_path_quals_inner<'un>(
     e: NodeOpt<'un>,
     parts: &mut NodeList<'un>,
 ) -> PlanResult<bool> {
-    let mut c = PathCtx { p, rte, vars: ptr::null(), strict: false, keyed: false, ok: true };
+    let mut c = PathCtx { p, rte, vars: None, strict: false, keyed: false, ok: true };
     let fid = call_func(e)?;
     let clauses = unsafe {
         if array_test_call_inner(e)? {
@@ -540,8 +540,7 @@ pub unsafe fn unnest_path_quals_inner<'un>(
     for i_item in crate::plan::host::client::list_ptrs(clauses.cast()) {
         *parts = unsafe {
             PgListRef::from_raw(
-                lappend(parts.as_ptr().cast(), part_quals({ PgListRef::from_raw(i_item.cast()) })?.as_ptr().cast())?
-                    .cast(),
+                lappend(parts.as_ptr().cast(), part_quals(PgListRef::from_raw(i_item.cast()))?.as_ptr().cast())?.cast(),
             )
         };
     }

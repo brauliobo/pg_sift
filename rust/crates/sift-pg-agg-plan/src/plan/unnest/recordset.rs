@@ -74,11 +74,17 @@ impl<'pg> Record<'pg> {
     pub(super) fn ncols(self) -> usize {
         unsafe { (*self.0.as_ptr()).ncols as usize }
     }
-    unsafe fn member(self, cont: NodeOpt<'_>, c: usize) -> PlanResult<pg::ApJsonKey> {
+    fn member(self, cont: NodeOpt<'_>, c: usize) -> PlanResult<pg::ApJsonKey> {
         let f = self.0.as_ptr();
-        unsafe { pg::json_key(cont.as_ptr(), (*f).mkey[c].cast_mut().cast(), (*f).mkeylen[c].into()) }
+        let (key, len) = unsafe {
+            let r = &*f;
+            let key = *r.mkey.get(c).ok_or_else(|| SiftError::invariant("record member column out of range"))?;
+            let len = r.mkeylen[c];
+            (key, len)
+        };
+        pg::json_key(cont.as_ptr(), key.cast_mut().cast(), len.into())
     }
-    unsafe fn json_cast_error(self, d: u64, cx: McxtRef<'_>) -> PlanResult<NodeOpt<'pg>> {
+    fn json_cast_error(self, d: u64, cx: McxtRef<'_>) -> PlanResult<NodeOpt<'pg>> {
         unsafe {
             Ok(PgRef::from_raw(pg::record_check(
                 PgRef::from_raw(self.0.as_ptr().cast()),
@@ -240,7 +246,7 @@ unsafe fn put_cell(cx: McxtRef<'_>, v: &mut CSiftVec, typid: u32, k: u32, d: u64
 pub fn json_type_inner(d: u64) -> PlanResult<i32> {
     Ok(pg::json_root(d, None)?.kind as i32)
 }
-unsafe fn recfn_open_inner(rv: Record<'_>, doc: u64, cx: McxtRef<'_>, err: Option<&mut NodeOpt<'_>>) -> PlanResult<()> {
+fn recfn_open_inner(rv: Record<'_>, doc: u64, cx: McxtRef<'_>, err: Option<&mut NodeOpt<'_>>) -> PlanResult<()> {
     unsafe {
         (*rv.0.as_ptr()).ord = 0;
         rv.reset_json();
@@ -340,7 +346,7 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec],
                         let cont = nout.data;
                         for c in 0..ncols {
                             if c as c_int != ord_slot && types[c] == TEXTOID {
-                                let kout = rv.member({ PgRef::from_raw(cont) }, c)?;
+                                let kout = rv.member(PgRef::from_raw(cont), c)?;
                                 let ftype = kout.kind as i32;
                                 if ftype >= 0 && ftype != JBV_NULL {
                                     let v = &mut ev[c];
@@ -538,7 +544,7 @@ unsafe fn member_casts<'un>(
                     if c as c_int == ord_slot || (*f).r#type[c] == TEXTOID {
                         continue;
                     }
-                    let kout = rv.member({ PgRef::from_raw(cont) }, c)?;
+                    let kout = rv.member(PgRef::from_raw(cont), c)?;
                     let ftype = kout.kind as i32;
                     if ftype < 0 || ftype == JBV_NULL {
                         continue;

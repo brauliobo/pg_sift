@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_agg_elem_eval_open(
     })
 }
 
-pub unsafe fn elem_eval_cols_inner(ee_ptr: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>) -> PlanResult<u64> {
+pub fn elem_eval_cols_inner(ee_ptr: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>) -> PlanResult<u64> {
     if ee_ptr.as_ptr().is_null() {
         return Ok(0);
     }
@@ -806,7 +806,7 @@ pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
     })
 }
 
-pub unsafe fn sift_agg_elem_eval_pg(ee: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>) -> bool {
+pub fn sift_agg_elem_eval_pg(ee: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>) -> bool {
     if ee.as_ptr().is_null() {
         return false;
     }
@@ -817,6 +817,6 @@ pub unsafe fn sift_agg_elem_eval_pg(ee: Option<PgRef<'_, sift_abi::handles::Sift
         .unwrap_or(false)
 }
 
-pub unsafe fn sift_agg_elem_eval_cols(ee: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>) -> u64 {
-    pg_call_ret(0, || unsafe { elem_eval_cols_inner(ee) })
+pub fn sift_agg_elem_eval_cols(ee: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>) -> u64 {
+    pg_call_ret(0, || elem_eval_cols_inner(ee))
 }

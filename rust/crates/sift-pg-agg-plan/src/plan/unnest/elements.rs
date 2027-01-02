@@ -361,7 +361,7 @@ pub fn elem_null_cast_raises_inner(e: &CSiftAggXElem, c: c_int) -> PlanResult<bo
     let (_, _, _, _, null_cast_raises) = pg_globals()?;
     Ok(sift_rs_un_elem_null_cast_raises(null_cast_raises, e.r#fn, c, e.vread))
 }
-pub unsafe fn sift_agg_elem_null_cast_raises(e: &CSiftAggXElem, c: c_int) -> bool {
+pub fn sift_agg_elem_null_cast_raises(e: &CSiftAggXElem, c: c_int) -> bool {
     pg_call_ret(false, || elem_null_cast_raises_inner(e, c))
 }
 pub unsafe fn col_late(p: &CAggPlan, slot: c_int) -> PlanResult<bool> {
