@@ -189,11 +189,8 @@ fn rank_candidate(
 ) -> Result<(), SiftError> {
     unsafe {
         let p = &mut *r.plan;
-        let heap = if seg == -1 {
-            p.recheck || p.wbuf_heap
-        } else {
-            seg >= 0 && p.nphr > 0 && sift_pg_base::guard::opt_slice(p.segheap, p.segments.len())[seg as usize]
-        };
+        let heap =
+            if seg == -1 { p.recheck || p.wbuf_heap } else { seg >= 0 && p.nphr > 0 && p.segheap()[seg as usize] };
         let min_key = (key & !0xFFFFu64) | 1;
         if !topk_admits(&stg.tk, score, min_key) && !tie_hit(r, &stg.tk, score) {
             return Ok(());
@@ -408,7 +405,7 @@ pub(super) fn rank_unit_stg(r: &mut Ranker<'_>, u: &CUnit, stg: &mut TopKStorage
             let pleafs = sift_pg_base::guard::opt_slice(p_ref.pleaf, p_ref.npleaf.max(0) as usize);
             for &pl in pleafs {
                 let pl = pl as usize;
-                let nt = *(*p_ref.leaves.add(pl)).nterms.add(s) as usize;
+                let nt = p_ref.leaves()[pl].nterms_at(s);
                 let first = r.seg[s].first[pl];
                 for j in 0..nt {
                     if r.seg[s].term[first + j].live && !r.seg[s].term[first + j].sought {
@@ -440,8 +437,8 @@ pub(super) fn rank_unit_stg(r: &mut Ranker<'_>, u: &CUnit, stg: &mut TopKStorage
                     continue;
                 }
                 for i in 0..(p_c.nleaves as usize) {
-                    let lf = &*p_c.leaves.add(i);
-                    let (scoring, nt) = (lf.scoring, *lf.nterms.add(s) as usize);
+                    let lf = &p_c.leaves()[i];
+                    let (scoring, nt) = (lf.scoring, lf.nterms_at(s));
                     if !scoring {
                         continue;
                     }

@@ -25,7 +25,7 @@ fn attr_dir_ref<'a>(seg: &mut CSiftSegment, dm: &'a mut CDocMap, i: i64, col: us
     let off = dm.dir_off + u64::from(dm.nsb) * (size_of::<CSiftDocSBRef>() as u64);
     unsafe {
         if !dm.adir.is_null() {
-            return Ok(opt_slice(dm.adir.add(pos), stride));
+            return Ok(&opt_slice(dm.adir, bytes)[pos..pos + stride]);
         }
         if seg.uncached
             || (bytes > ATTR_POINT_MIN
@@ -44,7 +44,7 @@ fn attr_dir_ref<'a>(seg: &mut CSiftSegment, dm: &'a mut CDocMap, i: i64, col: us
             }
         }
         dm.adir = dir.cast();
-        Ok(opt_slice(dm.adir.add(pos), stride))
+        Ok(&opt_slice(dm.adir, bytes)[pos..pos + stride])
     }
 }
 crate::pg_safe_fns! {
@@ -229,7 +229,7 @@ pub(crate) fn attr_excludes(s: &mut CSiftSegment, sb: u32, tests: &[CSiftAttrTes
             }
             let h = if (*dm).azones {
                 let p = attr_dir_ref(s, &mut *dm, i, t.col as usize)?;
-                ptr::read_unaligned(p.as_ptr().add(size_of::<CSiftAttrRef>()).cast::<CSiftAttrColHdr>())
+                ptr::read_unaligned(p[size_of::<CSiftAttrRef>()..].as_ptr().cast::<CSiftAttrColHdr>())
             } else {
                 let a = attr_ref(s, &mut *dm, i, t.col as usize)?;
                 let mut hdr = CSiftAttrColHdr::default();
@@ -271,10 +271,11 @@ pub(crate) fn block_attr(
         ab.width = c_int::from(h.width);
         ab.norows = (h.flags & SIFT_ATTR_NOROWS) != 0;
         let ix = &*(*dm).ix;
+        let arow = if ab.norows { &[][..] } else { opt_slice((*dm).arow[col as usize], SIFT_SB_PAGES) };
         for pg in 0..SIFT_BLK_PAGES {
             let page = (block as usize) * SIFT_BLK_PAGES + pg;
             ab.row[pg] = if !ab.norows && ((want >> pg) & 1) != 0 && !ix.rows[page].is_null() {
-                (*dm).arec[col as usize].add(*(*dm).arow[col as usize].add(page) as usize)
+                (*dm).arec[col as usize].add(arow[page] as usize)
             } else {
                 ptr::null()
             };

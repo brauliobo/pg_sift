@@ -86,8 +86,9 @@ pub(crate) fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<Option<Si
             let grown = host_ensure_aligned_buf(seg.context(), old, need, 4096, SIFT_SIMD_ALIGN)?;
             l2.rbuf = grown.as_mut_ptr().cast();
             l2.rcap = grown.len();
-            seg_live_copy(&l, l2.rstart, opt_slice_mut(l2.rbuf.add(24), len as usize))?;
-            let r = &*l2.rbuf.add(24).cast::<CSiftLive2RegionData>();
+            let rbuf = opt_slice_mut(l2.rbuf, need);
+            seg_live_copy(&l, l2.rstart, &mut rbuf[24..])?;
+            let r = &*rbuf[24..].as_ptr().cast::<CSiftLive2RegionData>();
             let mut pc_pages = 0u32;
             for w in &r.pages {
                 pc_pages += pc64(*w);
@@ -106,7 +107,7 @@ pub(crate) fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<Option<Si
                 gid: sb,
                 w: r.w,
                 pages: GroupPages::default(),
-                off: l2.rbuf.add(24 + size_of::<CSiftLive2RegionData>()),
+                off: rbuf[24 + size_of::<CSiftLive2RegionData>()..].as_ptr(),
                 base: 0,
                 n: 0,
             };
@@ -177,8 +178,9 @@ fn live_sb_bits<'a>(seg: &mut CSiftSegment, dm: &'a mut CDocMap, dc: &CSiftDocCh
             let grown = host_ensure_aligned_buf(seg.context(), old, len + pad, 1024, SIFT_SIMD_ALIGN)?;
             dm.live_bits = grown.as_mut_ptr().cast();
             dm.live_cap = grown.len();
-            seg_live_copy(&l, first, opt_slice_mut(dm.live_bits, len))?;
-            sift_pg_base::guard::opt_slice_mut(dm.live_bits.add(len), pad).fill(0);
+            let lb = opt_slice_mut(dm.live_bits, len + pad);
+            seg_live_copy(&l, first, &mut lb[..len])?;
+            lb[len..].fill(0);
             dm.live_sb = dc.sb;
             dm.live_ok = true;
         }
@@ -229,14 +231,16 @@ fn live_sb_offsets<'a>(
                     .as_mut_ptr()
                     .cast::<u64>();
         }
-        let (nw, np, rows) = (dm.nwmax as usize, dm.np as usize, dm.live_om);
+        let (nw, np) = (dm.nwmax as usize, dm.np as usize);
+        let om = opt_slice(dm.om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS);
+        let rows = opt_slice_mut(dm.live_om, np * nw);
         for k in 0..np {
-            sift_pg_base::guard::copy_opt(dm.om.add(k * SIFT_OFFMASK_WORDS), rows.add(k * nw), nw);
+            rows[k * nw..][..nw].copy_from_slice(&om[k * SIFT_OFFMASK_WORDS..][..nw]);
         }
         let expand = (*sift_kern.load(Ordering::Acquire)).expand;
-        expand(rows, rows, rows, bits, (dc.rank_base % 8) as u32, (np * nw) as i32);
+        expand(rows.as_mut_ptr(), rows.as_ptr(), rows.as_ptr(), bits, (dc.rank_base % 8) as u32, (np * nw) as i32);
         dm.live_om_ok = true;
-        Ok(opt_slice(rows, np * nw))
+        Ok(rows)
     }
 pub(crate) fn seg_live_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<Option<SiftGrp>, SiftError> {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {

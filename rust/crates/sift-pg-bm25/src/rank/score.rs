@@ -120,30 +120,28 @@ fn tighten_dirty_block(
     b: usize,
     wk: &mut RankWork,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let seg = p.segments.get_mut(rs.s);
-        let leaves = opt_slice(p.leaves, p.nleaves.max(0) as usize);
-        for (l, &first) in leaves.iter().zip(&rs.first) {
-            if !l.scoring {
+    let seg = p.segments.get_mut(rs.s);
+    let leaves = unsafe { opt_slice(p.leaves, p.nleaves.max(0) as usize) };
+    for (l, &first) in leaves.iter().zip(&rs.first) {
+        if !l.scoring {
+            continue;
+        }
+        let nt = l.nterms_at(rs.s);
+        for t in &mut rs.term[first..first + nt] {
+            if !t.act || t.post_off == u64::MAX || !t.present || t.eff_bb[b] == 0 {
                 continue;
             }
-            let nt = l.nterms_at(rs.s);
-            for t in &mut rs.term[first..first + nt] {
-                if !t.act || t.post_off == u64::MAX || !t.present || t.eff_bb[b] == 0 {
-                    continue;
-                }
-                let Some(g) = term_group(t, b).copied() else { continue };
-                if !term_mask(&g, b, &mut wk.tm) {
-                    continue;
-                }
-                let Some(pages) = deadkeys_live_block(seg, dc, b, &wk.tm, &mut wk.tmc)? else { continue };
-                let (post_off, bound) = (t.post_off, t.eff_bb[b]);
-                let tf = if pages == 0 { None } else { term_block_tf(t, &g, b, &mut wk.blk_tf)? };
-                t.eff_bb[b] = deadkeys_tighten_bound(
-                    seg, dc, b as i32, post_off, &p.bm, l.field, bound, &wk.tm, &wk.tmc, pages, tf, &wk.zero,
-                )?;
-                rs.has_live_bounds = true;
+            let Some(g) = term_group(t, b).copied() else { continue };
+            if !term_mask(&g, b, &mut wk.tm) {
+                continue;
             }
+            let Some(pages) = deadkeys_live_block(seg, dc, b, &wk.tm, &mut wk.tmc)? else { continue };
+            let (post_off, bound) = (t.post_off, t.eff_bb[b]);
+            let tf = if pages == 0 { None } else { term_block_tf(t, &g, b, &mut wk.blk_tf)? };
+            t.eff_bb[b] = deadkeys_tighten_bound(
+                seg, dc, b as i32, post_off, &p.bm, l.field, bound, &wk.tm, &wk.tmc, pages, tf, &wk.zero,
+            )?;
+            rs.has_live_bounds = true;
         }
     }
     Ok(())
@@ -178,7 +176,7 @@ crate::pg_safe_fns! {
 fn score_mask_and_select(
     p: &CSiftPlan,
     rs: &mut RankSeg<'_>,
-    nl: usize,
+    _nl: usize,
     b: usize,
     theta: f32,
     use_cand: bool,
@@ -186,8 +184,7 @@ fn score_mask_and_select(
 ) -> Result<c_int, SiftError> {
         let kern = &*sift_kern.load(AtomOrd::Acquire);
         zero_rows(&mut wk.scores, if use_cand { &wk.cand } else { &wk.res });
-        let leaves = opt_slice(p.leaves, nl);
-        for (i, l) in leaves.iter().enumerate() {
+        for (i, l) in p.leaves().iter().enumerate() {
             if l.scoring {
                 if (i & 63) == 0 {
                     check_interrupts_err()?;
@@ -279,7 +276,7 @@ pub(crate) fn score_block_rs(
         if p.nattrs > 0 {
             let ncols = attr_ncols(seg)?;
             let mut want_a = res_pages(&wk.res);
-            let attrs = sift_pg_base::guard::opt_slice(p.attrs, p.nattrs as usize);
+            let attrs = opt_slice(p.attrs, p.nattrs.max(0) as usize);
             for at in attrs {
                 if want_a == 0 || ncols == 0 {
                     break;
@@ -447,14 +444,14 @@ pub(crate) fn rank_seek_unit_pages_rs(
             r.leaf_has.fill(false);
             for (i, has) in r.leaf_has.iter_mut().enumerate() {
                 r.leafub[i] = 0.0;
-                let l = &*p.leaves.add(i);
+                let l = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[i];
                 if !l.scoring {
                     continue;
                 }
                 if !rs.leaf_kid[i] {
                     all_kid = false;
                 }
-                let nt = *l.nterms.add(s) as usize;
+                let nt = l.nterms_at(s);
                 let first = rs.first[i];
                 for j in 0..nt {
                     let t = &mut rs.term[first + j];

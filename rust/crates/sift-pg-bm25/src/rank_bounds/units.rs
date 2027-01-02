@@ -152,7 +152,7 @@ pub(crate) fn leaf_bound_at_rs(
     ub.fill(0.0);
     unsafe {
         let first = rs.first[leaf];
-        let lf = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[leaf];
+        let lf = &p.leaves()[leaf];
         let nt = opt_slice(lf.nterms, rs.s + 1)[rs.s] as usize;
         let seg = p.segments.get_mut(rs.s);
         let mut any = false;
@@ -170,7 +170,7 @@ crate::pg_safe_fns! {
 fn tree_present(p: &CSiftPlan, node: &CEvalNode, ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>]) -> bool {
         match node.kind {
             EN_LEAF => {
-                !opt_slice(p.leaves, p.nleaves.max(0) as usize)[node.leaf as usize].scoring
+                !p.leaves()[node.leaf as usize].scoring
                     || ubp[node.leaf as usize].is_some()
             }
             EN_AND => {
@@ -250,7 +250,7 @@ fn leaf_bounds_list(
     leaf: usize,
 ) -> Result<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>, SiftError> {
     unsafe {
-        let l = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[leaf];
+        let l = &p.leaves()[leaf];
         let nt = opt_slice(l.nterms, rs.s + 1)[rs.s] as usize;
         if nt == 0 {
             return Ok(Vec::new());
@@ -346,7 +346,7 @@ pub(crate) fn rank_make_units(r: &mut Ranker<'_>) -> Result<Vec<CUnit>, SiftErro
                     }
                     steps = steps.wrapping_add(1);
                     for (l, slot) in ubp.iter_mut().enumerate() {
-                        if (*p.leaves.add(l)).scoring {
+                        if p.leaves()[l].scoring {
                             let mut buf = [0.0f32; SIFT_BLKS_PER_SB];
                             *slot = if leaf_bound_at_rs(p, &r.seg[s], l, gid, &mut buf) { Some(buf) } else { None };
                         } else {
@@ -360,7 +360,7 @@ pub(crate) fn rank_make_units(r: &mut Ranker<'_>) -> Result<Vec<CUnit>, SiftErro
             } else {
                 let mut lubs: Vec<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>> = Vec::with_capacity(nl);
                 for l in 0..nl {
-                    if (*p.leaves.add(l)).scoring {
+                    if p.leaves()[l].scoring {
                         check_interrupts_err()?;
                         lubs.push(leaf_bounds_list(p, &r.seg[s], l)?);
                     } else {

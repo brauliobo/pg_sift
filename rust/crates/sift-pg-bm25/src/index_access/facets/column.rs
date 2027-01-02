@@ -146,16 +146,17 @@ impl<'a> Matches<'a> {
 impl<'b> FacetBatch<'b> {
     fn value(&self, at: usize) -> Value<'b> {
         let row = self.rows[at];
+        let n = self.rows.len();
         let column = self.column;
-        // SAFETY: each array that is there has an entry for `at`, and the values live as long as the batch.
+        // SAFETY: each non-null array has `n` entries, and the values live as long as the batch.
         unsafe {
-            if column.tag.as_ref().is_some_and(|_| *column.tag.add(at) != 0) {
+            if opt_slice(column.tag, n).get(at).is_some_and(|&t| t != 0) {
                 return Value::OutOfLine(row);
             }
-            if column.isnull.as_ref().is_some_and(|_| *column.isnull.add(at)) {
+            if opt_slice(column.isnull, n).get(at).copied().unwrap_or(false) {
                 return Value::Null;
             }
-            Value::Stored(opt_slice((*column.s.add(at)).cast(), *column.slen.add(at) as usize))
+            Value::Stored(opt_slice(opt_slice(column.s, n)[at].cast(), opt_slice(column.slen, n)[at] as usize))
         }
     }
 }

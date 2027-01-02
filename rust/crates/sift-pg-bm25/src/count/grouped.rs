@@ -163,7 +163,7 @@ fn count_group_grouped(
         let plan = &*cc.plan;
         let seg_flags = seg.entry.flags;
         let dirty = (seg_flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(seg, g.gid)?;
-        let attrs_sl = opt_slice(plan.attrs, plan.nattrs.max(0) as usize);
+        let attrs_sl = plan.attrs();
         let seg_ncols = attr_ncols(seg)?;
         if plan.nattrs > 0 && seg_ncols > 0 {
             if attr_excludes(seg, g.gid, attrs_sl)? {

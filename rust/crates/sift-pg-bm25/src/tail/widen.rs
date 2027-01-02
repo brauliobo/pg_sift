@@ -251,32 +251,30 @@ fn leaf_ub_max(p: &mut CSiftPlan, l: &CEvalLeaf, s: usize) -> f32 {
 }
 pub(super) fn seg_ub_sums(p: &mut CSiftPlan) -> Result<Vec<f64>, SiftError> {
     let ns = p.segments.len();
+    let nl = p.nleaves.max(0) as usize;
     let mut sum = vec![0.0f64; ns];
-    unsafe {
-        for (s, slot) in sum.iter_mut().enumerate() {
-            check_interrupts_err()?;
-            for lf in opt_slice(p.leaves, p.nleaves.max(0) as usize) {
-                if lf.scoring {
-                    *slot += f64::from(leaf_ub_max(p, lf, s));
-                }
+    for (s, slot) in sum.iter_mut().enumerate() {
+        check_interrupts_err()?;
+        for i in 0..nl {
+            let lf = p.leaves()[i];
+            if lf.scoring {
+                *slot += f64::from(leaf_ub_max(p, &lf, s));
             }
         }
     }
     Ok(sum)
 }
-crate::pg_safe_fns! {
 pub(super) fn seg_settled(p: &mut CSiftPlan, i: usize, s: usize, theta: f32, sum: &[f64]) -> bool {
-        let lf = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[i];
-        let mb = opt_slice(lf.tail_mb, s + 1)[s];
-        if mb == 0 {
-            return true;
-        }
-        let own = if lf.scoring { f64::from(leaf_ub_max(p, lf, s)) } else { 0.0 };
-        let others = sum[s] - own;
-        let ubw = eval_leaf_ub_weight(p, &*lf, s as i32, lf.wide_w);
-        let bound = f64::from(ubw) * f64::from(mb) + others;
-        bound * sum_ub_slack(p.nleaves) <= f64::from(theta)
+    let lf = p.leaves()[i];
+    let mb = unsafe { opt_slice(lf.tail_mb, s + 1)[s] };
+    if mb == 0 {
+        return true;
     }
+    let own = if lf.scoring { f64::from(leaf_ub_max(p, &lf, s)) } else { 0.0 };
+    let others = sum[s] - own;
+    let ubw = eval_leaf_ub_weight(p, &lf, s as i32, lf.wide_w);
+    let bound = f64::from(ubw) * f64::from(mb) + others;
+    bound * sum_ub_slack(p.nleaves) <= f64::from(theta)
 }
 pub(super) fn widen_seg(
     p: &mut CSiftPlan,

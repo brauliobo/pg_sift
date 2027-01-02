@@ -219,7 +219,7 @@ fn count_by_df(plan: &mut CSiftPlan) -> Result<i64, SiftError> {
         if root.kind != EN_LEAF || !plan.filter.is_null() {
             return Ok(-1);
         }
-        let l = &opt_slice(plan.leaves, plan.nleaves.max(0) as usize)[root.leaf as usize];
+        let l = &plan.leaves()[root.leaf as usize];
         if !l.m.is_null() || !l.phrase.is_null() {
             return Ok(-1);
         }

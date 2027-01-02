@@ -20,7 +20,7 @@ fn leaf_cursor_rs<'a>(
     ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<Option<PostingCursorRef<'a>>, SiftError> {
-        let l = &opt_slice(p.leaves, p.nleaves as usize)[leaf_idx];
+        let l = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[leaf_idx];
         let lv = crate::views::EvalLeafView::from_ref(l, p.segments.len());
         let terms_slice = lv.seg_terms(s);
         let nt = terms_slice.len();

@@ -22,11 +22,12 @@ pub(crate) fn tail_wbuf_terms_rs(
         for (idx, e) in tab.values().enumerate() {
             let raw_t = alloc_typed::<CLeafTerm>(None, 1, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
             let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
-            let raw_s = pg_alloc_res(None, tlen + 1, false, false)?.as_mut_ptr().cast::<u8>();
-            sift_pg_base::guard::copy_opt(e.term.as_ptr(), raw_s, tlen);
-            *raw_s.add(tlen) = 0;
+            let raw_s = pg_alloc_res(None, tlen + 1, false, false)?;
+            let buf = sift_pg_base::guard::opt_slice_mut(raw_s.as_mut_ptr().cast::<u8>(), tlen + 1);
+            buf[..tlen].copy_from_slice(&e.term[..tlen]);
+            buf[tlen] = 0;
             let lt = &mut *raw_t;
-            lt.term = raw_s.cast();
+            lt.term = buf.as_mut_ptr().cast();
             lt.len = tlen as i32;
             lt.info.df = e.df;
             lt.info.ldf = e.df;

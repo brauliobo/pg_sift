@@ -106,7 +106,8 @@ pub(crate) fn io_put_rs(io: &mut CRunIO, mut src: &[u8]) -> Result<(), SiftError
             return Ok(());
         }
         let n = src.len().min((io.cap - io.len) as usize);
-        unsafe { crate::guard::opt_slice_mut(io.buf.add(io.len as usize), n) }.copy_from_slice(&src[..n]);
+        let len = io.len as usize;
+        unsafe { &mut crate::guard::opt_slice_mut(io.buf, io.cap as usize)[len..len + n] }.copy_from_slice(&src[..n]);
         io.len += n as i32;
         src = &src[n..];
     }
@@ -116,7 +117,8 @@ pub(crate) fn io_varint_rs(io: &mut CRunIO, v: u64) -> Result<(), SiftError> {
     if io.len > io.cap - 10 {
         io_flush_rs(io)?;
     }
-    let dst = unsafe { crate::guard::opt_slice_mut(io.buf.add(io.len as usize), 10) };
+    let len = io.len as usize;
+    let dst = unsafe { &mut crate::guard::opt_slice_mut(io.buf, io.cap as usize)[len..len + 10] };
     io.len += sift_abi::varint::write_varint(dst, v) as i32;
     Ok(())
 }
@@ -183,7 +185,7 @@ pub(super) fn io_byte_rs(io: &mut InputIo<'_>) -> Result<u8, SiftError> {
         if io.pos == io.len {
             return io_refill_rs(io);
         }
-        let b = *io.buf.add(io.pos as usize);
+        let b = crate::guard::opt_slice(io.buf, io.len as usize)[io.pos as usize];
         io.pos += 1;
         Ok(b)
     }

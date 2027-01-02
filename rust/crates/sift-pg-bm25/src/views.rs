@@ -264,21 +264,18 @@ impl<'a> Bm25PlanView<'a> {
     /// All slice pointers on `plan` must be null or valid for their declared counts for `'a`.
     #[inline]
     pub fn from_ref(plan: &'a CSiftPlan) -> Self {
-        let nsegs = plan.segments.len();
-        let nleaves = plan.nleaves.max(0) as usize;
-        let nmhit = plan.nmhit.max(0) as usize;
         unsafe {
             Self {
                 raw: plan,
-                leaves: opt_slice(plan.leaves, nleaves),
+                leaves: plan.leaves(),
                 wbufno: &plan.wbufno,
-                mhit: opt_slice(plan.mhit, nmhit),
+                mhit: plan.mhits(),
                 queries: opt_slice(plan.queries, plan.nqueries.max(0) as usize),
-                phr: opt_slice(plan.phr, plan.nphr.max(0) as usize),
-                pleaf: opt_slice(plan.pleaf, plan.npleaf.max(0) as usize),
+                phr: plan.phrases(),
+                pleaf: plan.pleafs(),
                 phok: opt_slice(plan.phok, plan.nphr.max(0) as usize),
-                segheap: opt_slice(plan.segheap, nsegs),
-                attrs: opt_slice(plan.attrs, plan.nattrs.max(0) as usize),
+                segheap: plan.segheap(),
+                attrs: plan.attrs(),
                 root: plan.root.as_ref(),
                 sure: plan.sure.as_ref(),
                 filter: FilterView::from_raw(plan.filter.as_ref()),

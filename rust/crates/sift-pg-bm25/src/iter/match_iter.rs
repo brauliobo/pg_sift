@@ -115,7 +115,7 @@ fn iter_merge(
         if pos {
             let ic = &opt_slice(it.curs, ns)[s];
             let leafpc = opt_slice(ic.leafpc, p.nleaves.max(1) as usize);
-            for &lf in opt_slice(p.pleaf, p.npleaf as usize) {
+            for &lf in opt_slice(p.pleaf, p.npleaf.max(0) as usize) {
                 crate::phrase_api::bind_leaf(&mut *it.pos, lf, &mut *(*leafpc[lf as usize]).cast(), g.gid)?;
             }
         }
@@ -211,12 +211,9 @@ fn iter_merge(
 }
 pub(crate) fn iter_start_at(it: &mut CSiftMatchIter<'_>, sb: u32) {
     it.next_sb = sb;
-    unsafe {
-        let p = &*it.plan;
-        let mhits = opt_slice(p.mhit, p.nmhit.max(0) as usize);
-        while (it.mpos as usize) < mhits.len() && sift_block_sb(sift_key_block(mhits[it.mpos as usize].key)) < sb {
-            it.mpos += 1;
-        }
+    let mhits = unsafe { &*it.plan }.mhits();
+    while (it.mpos as usize) < mhits.len() && sift_block_sb(sift_key_block(mhits[it.mpos as usize].key)) < sb {
+        it.mpos += 1;
     }
 }
 crate::pg_safe_fns! {
@@ -276,7 +273,7 @@ pub(crate) fn iter_find_sb_rs(it: &mut CSiftMatchIter<'_>, sbp: &mut u32) -> Res
                     sb = sb.min(g.gid);
                 }
             }
-            let mhits = opt_slice(p.mhit, p.nmhit.max(0) as usize);
+            let mhits = p.mhits();
             if (it.mpos as usize) < mhits.len() {
                 sb = sb.min(sift_block_sb(sift_key_block(mhits[it.mpos as usize].key)));
             }
@@ -428,7 +425,7 @@ pub(crate) fn iter_next_rs(it: &mut CSiftMatchIter<'_>, out: &mut CSiftPageMatch
                     }
                 }
                 let p = &mut *it.plan;
-                let mhits = opt_slice(p.mhit, p.nmhit.max(0) as usize);
+                let mhits = p.mhits();
                 let om_sl = opt_slice_mut(it.om, SIFT_SB_PAGES);
                 while (it.mpos as usize) < mhits.len() {
                     let h = &mhits[it.mpos as usize];
@@ -469,15 +466,15 @@ pub(crate) fn iter_next_rs(it: &mut CSiftMatchIter<'_>, out: &mut CSiftPageMatch
             page = iter_next_page(it);
         }
         out.blk = (it.sb << SIFT_SB_SHIFT) | (page as u32);
-        out.offmask = *it.om.add(page);
+        out.offmask = opt_slice(it.om, SIFT_SB_PAGES)[page];
         out.sure = OffsetMask::default();
         out.attr_sure = OffsetMask::default();
         if ((it.apages[page / 64] >> (page & 63)) & 1) != 0 {
-            out.attr_sure = *it.aom.add(page);
+            out.attr_sure = opt_slice(it.aom, SIFT_SB_PAGES)[page];
         }
         out.recheck = ((it.heap[page / 64] >> (page & 63)) & 1) != 0;
         if out.recheck && ((it.spages[page / 64] >> (page & 63)) & 1) != 0 {
-            out.sure = *it.som.add(page);
+            out.sure = opt_slice(it.som, SIFT_SB_PAGES)[page];
             let mut undecided = 0u64;
             for k in 0..SIFT_OFFMASK_WORDS {
                 undecided |= out.offmask[k] & !out.sure[k];

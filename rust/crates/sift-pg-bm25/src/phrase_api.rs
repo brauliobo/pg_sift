@@ -152,7 +152,7 @@ fn phrase_group(pc: &mut PhraseCur<'_>, g: &SiftGrp) -> bool {
         let ic = &*pc.ic;
         let ctx = &mut *ic.pos;
         let plan = &*ctx.plan;
-        let ph = &opt_slice(plan.phr, plan.nphr.max(0) as usize)[pc.ph as usize];
+        let ph = &plan.phrases()[pc.ph as usize];
         let leafpc = opt_slice(ic.leafpc, plan.nleaves.max(1) as usize);
         for &leaf in opt_slice(ph.leaf, ph.nterms.max(0) as usize) {
             unwrap_or_raise(bind_leaf(ctx, leaf, &mut *(*leafpc[leaf as usize]).cast(), g.gid));
@@ -214,7 +214,7 @@ pub(crate) fn phrase_cursor<'a>(
         let kid = kid?;
         let phok = opt_slice(p.phok, ((s + 1).max(0) * p.nphr.max(0)) as usize)[(s * p.nphr + ph) as usize];
         let Some(ic) = ic.filter(|_| phok) else {
-            return if opt_slice(p.phr, p.nphr.max(0) as usize)[ph as usize].exclude { None } else { Some(kid) };
+            return if p.phrases()[ph as usize].exclude { None } else { Some(kid) };
         };
         let pc_ptr = host_alloc_arr_checked::<PhraseCur<'a>>(cx, 1, true, false).as_mut_ptr().cast::<PhraseCur<'a>>();
         let pc = &mut *pc_ptr;
@@ -273,7 +273,7 @@ fn doc_score(p: &CSiftPlan, d: &mut RsDoc) -> f32 {
         let ntok = sift_doc_ntokens(Some(&*d)).min(c_int::from(SIFT_MAX_DL)).max(0) as u16;
         let kn = kern_knorm1(&p.bm, ntok);
         let mut score = 0.0f32;
-        for l in opt_slice(p.leaves, p.nleaves.max(0) as usize) {
+        for l in p.leaves() {
             if l.scoring && (l.phrase.is_null() || sift_doc_match(d, &*l.phrase.cast::<SiftQNode>())) {
                 let lkn = if l.field != 0 && p.fscored {
                     let fdl = sift_doc_field_dl(Some(&mut *d), c_int::from(l.field)).max(0) as u16;

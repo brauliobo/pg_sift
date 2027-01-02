@@ -233,11 +233,9 @@ pub fn sift_rs_r3_segw_finish(w: &mut CSiftSegmentWriter<'_>, entry: &mut SiftSe
         w.hdr.sum_dl = w.sum_dl;
         w.hdr.avgdl_ref = w.rf.avgdl;
         w.hdr.nextents = n as u32;
-        let mut blocks = 1u64 + u64::from(w.hdr.live_npages);
-        for i in 0..(n.max(0) as usize) {
-            blocks += u64::from((*ext.add(i)).nblocks);
-        }
-        let hdr_blk = seg_wt_write_seghdr(&*w.wt, &w.hdr, crate::guard::opt_slice(ext, n as usize))?;
+        let ext_sl = crate::guard::opt_slice(ext, n.max(0) as usize);
+        let blocks = 1u64 + u64::from(w.hdr.live_npages) + ext_sl.iter().map(|e| u64::from(e.nblocks)).sum::<u64>();
+        let hdr_blk = seg_wt_write_seghdr(&*w.wt, &w.hdr, ext_sl)?;
         *entry = SiftSegEntry {
             seg_gen: w.seg_gen,
             kind: SIFT_SEG_IMMUTABLE,

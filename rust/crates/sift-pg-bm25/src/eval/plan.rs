@@ -409,26 +409,24 @@ pub(crate) fn bind_plan<'a>(
         Ok(p)
     }
 }
-crate::pg_safe_fns! {
 pub(crate) fn prefetch_blobs(p: &CSiftPlan) -> Result<(), SiftError> {
-        let mut ranges = Vec::new();
-        let nsegs = p.segments.len();
-        for l in opt_slice(p.leaves, p.nleaves.max(0) as usize) {
-            let leaf = EvalLeafView::from_ref(l, nsegs);
-            for (s, seg) in p.segments.iter().enumerate() {
-                let sr = &seg.sr;
-                for t in leaf.seg_terms(s) {
-                    if !t.resident()
-                        && let Some((off, len)) = crate::posting_api::uncached_blob_range(sr, &t.info)
-                    {
-                        ranges.push(crate::dispatch::eval::EvalMultiRange { sr, off, len });
-                    }
+    let mut ranges = Vec::new();
+    let nsegs = p.segments.len();
+    for l in p.leaves() {
+        let leaf = EvalLeafView::from_ref(l, nsegs);
+        for (s, seg) in p.segments.iter().enumerate() {
+            let sr = &seg.sr;
+            for t in leaf.seg_terms(s) {
+                if !t.resident()
+                    && let Some((off, len)) = crate::posting_api::uncached_blob_range(sr, &t.info)
+                {
+                    ranges.push(crate::dispatch::eval::EvalMultiRange { sr, off, len });
                 }
             }
         }
-        if ranges.len() > 1 {
-            eval_sr_prefetch_multi(&ranges)?;
-        }
-        Ok(())
     }
+    if ranges.len() > 1 {
+        eval_sr_prefetch_multi(&ranges)?;
+    }
+    Ok(())
 }

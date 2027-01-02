@@ -33,7 +33,7 @@ fn rank_open_seg(r: &mut Ranker<'_>, s: usize) -> Result<(), SiftError> {
         rs.cs.leafpc =
             alloc_typed::<*mut *mut c_void>(mcxt_ref, nl.max(1), true, false)?.as_mut_ptr().cast::<*mut *mut c_void>();
         rs.cs.leafor = alloc_typed::<*mut c_void>(mcxt_ref, nl.max(1), true, false)?.as_mut_ptr().cast::<*mut c_void>();
-        let ic = if p.nphr > 0 && !opt_slice(p.segheap, ns)[s] {
+        let ic = if p.nphr > 0 && !p.segheap()[s] {
             let ic_p = alloc_typed::<CIterCurs<'_>>(mcxt_ref, 1, false, false)?.as_mut_ptr().cast::<CIterCurs<'_>>();
             *ic_p = CIterCurs { leafpc: rs.cs.leafpc, pos: r.phrpos };
             ic_p.cast_const()

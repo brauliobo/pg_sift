@@ -249,24 +249,22 @@ impl PlanSegments {
             let entries = crate::dispatch::live::pg_dir_segs(&*st.dir);
             let n = entries.len().max(1);
             let cx = st.mcxt.as_ref();
-            let slots = crate::host::alloc_typed::<PlanSegmentSlot>(cx, n, false, false)?
-                .as_mut_ptr()
-                .cast::<PlanSegmentSlot>();
-            let buffers = crate::host::alloc_typed::<i32>(cx, n, false, false)?.as_mut_ptr().cast::<i32>();
+            let slots = crate::host::alloc_typed::<PlanSegmentSlot>(cx, n, false, false)?;
+            let buffers = crate::host::alloc_typed::<i32>(cx, n, false, false)?;
             let mut len = 0;
             let mut nw = 0;
             for (i, entry) in entries.iter().enumerate() {
                 if entry.kind == sift_abi::format::SIFT_SEG_IMMUTABLE {
-                    slots.add(len).write(PlanSegmentSlot(NonNull::from(crate::eval::relax::state_segment(st, i)?)));
+                    slots[len].write(PlanSegmentSlot(NonNull::from(crate::eval::relax::state_segment(st, i)?)));
                     len += 1;
                 } else {
-                    buffers.add(nw).write(i as i32);
+                    buffers[nw].write(i as i32);
                     nw += 1;
                 }
             }
             Ok((
-                Self(Some(NonNull::from(crate::guard::opt_slice_mut(slots, len)))),
-                crate::host::CxSlice::bind(crate::guard::opt_slice(buffers, nw)),
+                Self(Some(NonNull::from(crate::guard::opt_slice_mut(slots.as_mut_ptr().cast(), len)))),
+                crate::host::CxSlice::bind(crate::guard::opt_slice(buffers.as_ptr().cast(), nw)),
             ))
         }
     }
@@ -327,6 +325,18 @@ pub struct CSiftPlan {
 }
 impl CSiftPlan {
     crate::pg_safe_methods! {
+    #[inline]
+    pub(crate) fn leaves(&self) -> &[CEvalLeaf] { sift_pg_base::guard::opt_slice(self.leaves, self.nleaves.max(0) as usize) }
+    #[inline]
+    pub(crate) fn mhits(&self) -> &[CWbufHit] { sift_pg_base::guard::opt_slice(self.mhit, self.nmhit.max(0) as usize) }
+    #[inline]
+    pub(crate) fn attrs(&self) -> &[CSiftAttrTest] { sift_pg_base::guard::opt_slice(self.attrs, self.nattrs.max(0) as usize) }
+    #[inline]
+    pub(crate) fn phrases(&self) -> &[CPhraseCheck] { sift_pg_base::guard::opt_slice(self.phr, self.nphr.max(0) as usize) }
+    #[inline]
+    pub(crate) fn pleafs(&self) -> &[c_int] { sift_pg_base::guard::opt_slice(self.pleaf, self.npleaf.max(0) as usize) }
+    #[inline]
+    pub(crate) fn segheap(&self) -> &[bool] { sift_pg_base::guard::opt_slice(self.segheap, self.segments.len()) }
     #[inline]
     pub(crate) fn leaves_mut(&mut self) -> &mut [CEvalLeaf] { sift_pg_base::guard::opt_slice_mut(self.leaves, self.nleaves.max(0) as usize) }
     #[inline]

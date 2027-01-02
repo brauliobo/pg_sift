@@ -116,8 +116,9 @@ fn rwrite_terms(
             Err(SiftError::invariant(format!("range {i} of {}", rinfo.nranges)))?
         }
         let BuildStorage { cut_ptr: cuts, seg_ptr, .. } = sh.storage();
-        let lo = if i > 0 { cuts.add((i - 1) as usize) } else { ptr::null() };
-        let hi = if i < rinfo.nranges - 1 { cuts.add(i as usize) } else { ptr::null() };
+        let cuts_sl = opt_slice(cuts, (rinfo.nranges - 1).max(0) as usize);
+        let lo = (i > 0).then(|| &cuts_sl[(i - 1) as usize]);
+        let hi = (i < rinfo.nranges - 1).then(|| &cuts_sl[i as usize]);
         count_visit(VISIT_WRITE_TERMS);
         if rinfo.nsegs == 0 {
             let starts_ref = sh.run_starts()?;
@@ -141,7 +142,7 @@ fn rwrite_terms(
                 run.storage = file.storage;
                 rs.push(run);
             }
-            sift_runs_write_range(&mut rs, budget, opt_slice(st_raw, nruns), lo.as_ref(), hi.as_ref(), rw)?;
+            sift_runs_write_range(&mut rs, budget, opt_slice(st_raw, nruns), lo, hi, rw)?;
             return Ok(());
         }
         let seg_entries = seg_ptr;
@@ -150,7 +151,7 @@ fn rwrite_terms(
         for entry in opt_slice(seg_entries, rinfo.nsegs as usize) {
             segs.push(open_segment(idx, entry, &*cxt, true)?);
         }
-        let result = sift_segs_write_range(&mut segs, budget, lo.as_ref(), hi.as_ref(), rw);
+        let result = sift_segs_write_range(&mut segs, budget, lo, hi, rw);
         for seg in segs {
             sift_seg_close(seg);
         }
@@ -264,8 +265,8 @@ pub(crate) fn ranges_stitch_plan_fits_rs(sh: &BuildShare) -> Result<bool, SiftEr
         let BuildStorage { seg_ptr, budget, .. } = sh.storage();
         let mut plan = CSegReadPlan::default();
         let cand = budget.saturating_sub(2 * SIFT_MEM_MIN_MAINT_BYTES);
-        for i in 0..(rinfo.nsegs as usize) {
-            sift_seg_read_plan_add(&mut plan, &*seg_ptr.add(i));
+        for entry in opt_slice(seg_ptr, rinfo.nsegs.max(0) as usize) {
+            sift_seg_read_plan_add(&mut plan, entry);
         }
         Ok(sift_seg_read_plan_fits(&plan, cand))
     }

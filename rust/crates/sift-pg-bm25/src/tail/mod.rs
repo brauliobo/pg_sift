@@ -76,15 +76,15 @@ crate::pg_safe_fns! {
 pub(crate) fn warm_begin(plan: &mut CSiftPlan, k: i64) -> Result<bool, SiftError> {
         let mut sum: Option<Vec<f64>> = None;
         let mut widened = false;
-        for i in 0..(plan.nleaves as usize) {
-            let l_ptr = plan.leaves.add(i);
-            if !(*l_ptr).warm {
+        let nleaves = plan.nleaves.max(0) as usize;
+        for i in 0..nleaves {
+            if !plan.leaves()[i].warm {
                 continue;
             }
-            if k <= 0 || k > (*l_ptr).warm_k {
-                for j in 0..(plan.nleaves as usize) {
-                    let lj = &mut *plan.leaves.add(j);
-                    if lj.warm {
+            if k <= 0 || k > plan.leaves()[i].warm_k {
+                for j in 0..nleaves {
+                    if plan.leaves()[j].warm {
+                        let lj = &mut *plan.leaves.add(j);
                         let mut tt = CTopTerms { e: 0, n: 0, t: ptr::null_mut() };
                         tail_weigh_top_rs(plan, lj, &mut tt, None)?;
                         tail_top_install_rs(plan, lj, &mut tt, lj.wide_w)?;
@@ -92,8 +92,9 @@ pub(crate) fn warm_begin(plan: &mut CSiftPlan, k: i64) -> Result<bool, SiftError
                     }
                 }
             } else {
-                (*l_ptr).warm = false;
-                let warm_theta = (*l_ptr).warm_theta;
+                let l = &mut plan.leaves_mut()[i];
+                l.warm = false;
+                let warm_theta = l.warm_theta;
                 if sum.is_none() {
                     sum = Some(seg_ub_sums(plan)?);
                 }

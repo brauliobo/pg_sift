@@ -323,8 +323,8 @@ pub(crate) fn rank_seed_units_rs(r: &mut Ranker<'_>) -> Vec<CUnit> {
     while top.len() < 3 {
         let mut best: Option<usize> = None;
         let mut bestv = -1.0f32;
-        for i in 0..nl {
-            if !unsafe { (*p.leaves.add(i)).scoring } || top.contains(&i) {
+        for (i, l) in p.leaves().iter().enumerate() {
+            if !l.scoring || top.contains(&i) {
                 continue;
             }
             let mut v = -1.0f32;
@@ -450,10 +450,11 @@ pub(crate) fn rank_seed_units_rs(r: &mut Ranker<'_>) -> Vec<CUnit> {
                 continue;
             }
         }
+        let leaves = unsafe { sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize) };
         let seg = p.segments.get_mut(s);
         let hlb = r.seg[s].has_live_bounds;
         for &leaf in &top {
-            let nt = unsafe { *(*p.leaves.add(leaf)).nterms.add(s) } as usize;
+            let nt = leaves[leaf].nterms_at(s);
             let first = r.seg[s].first[leaf];
             for j in 0..nt {
                 let ti = first + j;

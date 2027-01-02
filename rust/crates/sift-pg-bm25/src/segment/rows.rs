@@ -13,12 +13,13 @@ pub(crate) fn sb_search_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, sb: u32) ->
     unsafe {
         if seg.uncached && dm.dir_first < dm.nsb {
             let end = (dm.dir_first + SIFT_DOCDIR_WINDOW).min(dm.nsb);
-            let last_sb = (*dm.dir.add((end - dm.dir_first - 1) as usize)).sb;
+            let dir = crate::guard::opt_slice(dm.dir, (end - dm.dir_first) as usize);
+            let last_sb = dir[(end - dm.dir_first - 1) as usize].sb;
             if sb > last_sb {
                 lo = i64::from(end);
             } else {
                 hi = i64::from(dm.dir_first);
-                if sb >= (*dm.dir).sb {
+                if sb >= dir[0].sb {
                     lo = hi;
                     hi = i64::from(end);
                 }
@@ -64,9 +65,9 @@ fn expand_row_rs(dm: &mut CDocMap, page: usize) -> Result<(), SiftError> {
             dm.xcap = need;
         }
         let ix = &*dm.ix;
-        let n = ix.rowlen[page] as usize;
+        let (n, xoff) = (ix.rowlen[page] as usize, ix.xoff[page] as usize);
         expand_dl_scalar(
-            crate::guard::opt_slice_mut(dm.xdl.add(ix.xoff[page] as usize), n),
+            &mut crate::guard::opt_slice_mut(dm.xdl, dm.xcap)[xoff..xoff + n],
             crate::guard::opt_slice(ix.rows[page], dl_row_bytes(dm.dlcode, n)),
             dm.dlcode,
         );
@@ -77,15 +78,14 @@ fn expand_row_rs(dm: &mut CDocMap, page: usize) -> Result<(), SiftError> {
 crate::pg_safe_fns! {
 pub(crate) fn dl_row_rs(dm: &mut CDocMap, page: usize) -> Result<&[u16], SiftError> {
         let ix = &*dm.ix;
-        let row = if dm.dlcode == 0 {
-            ix.rows[page].cast()
-        } else {
-            if ((dm.xdone[page / 64] >> (page % 64)) & 1) == 0 {
-                expand_row_rs(dm, page)?;
-            }
-            dm.xdl.add(ix.xoff[page] as usize).cast_const()
-        };
-        Ok(crate::guard::opt_slice(row, usize::from(ix.rowlen[page])))
+        let len = usize::from(ix.rowlen[page]);
+        if dm.dlcode == 0 {
+            return Ok(crate::guard::opt_slice(ix.rows[page].cast(), len));
+        }
+        if ((dm.xdone[page / 64] >> (page % 64)) & 1) == 0 {
+            expand_row_rs(dm, page)?;
+        }
+        Ok(&crate::guard::opt_slice(dm.xdl, dm.xcap)[ix.xoff[page] as usize..][..len])
     }
 pub(crate) fn seg_docs_next_rs(seg: &mut CSiftSegment, sb: u32, dc: &mut CSiftDocChunk) -> Result<bool, SiftError> {
         let dm = core::ptr::from_mut(docmap_rs(seg)?);
@@ -129,8 +129,7 @@ pub(crate) fn seg_page_rs<'a>(
         }
         if let Some(present) = present {
             let idx = usize::from((*(*dm).ix).maskidx[page]);
-            present
-                .copy_from_slice(crate::guard::opt_slice((*dm).om.add(idx * SIFT_OFFMASK_WORDS), SIFT_OFFMASK_WORDS));
+            present.copy_from_slice(&crate::guard::opt_slice((*dm).om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS)[idx * SIFT_OFFMASK_WORDS..][..SIFT_OFFMASK_WORDS]);
         }
         Ok(Some(dl_row_rs(&mut *dm, page)?))
     }
@@ -185,7 +184,8 @@ fn field_rows_rs<'a>(seg: &'a mut CSiftSegment, dm: &mut CDocMap, f: usize) -> R
         if fref.len != 0 && u64::from(fref.len) != bytes {
             return Err(seg_corrupt_err(seg, c"Field length record byte size mismatch."));
         }
-        crate::guard::opt_slice_mut(dm.fxdl[f], need).fill(0);
+        let fxdl = crate::guard::opt_slice_mut(dm.fxdl[f], need);
+        fxdl.fill(0);
         if fref.len > 0 {
             let fneed = (fref.len as usize) + 32;
             if fneed > dm.freccap {
@@ -194,21 +194,19 @@ fn field_rows_rs<'a>(seg: &'a mut CSiftSegment, dm: &mut CDocMap, f: usize) -> R
                 dm.frec = window_grow::<u8>(seg.context(), old, cap, 0)?.as_mut_ptr().cast();
                 dm.freccap = cap;
             }
-            seg_read_rs(seg, fref.off, fref.len as usize, crate::guard::opt_slice_mut(dm.frec, fref.len as usize))?;
-            crate::guard::opt_slice_mut(dm.frec.add(fref.len as usize), 32).fill(0);
-            let mut row = dm.frec.cast_const();
+            let flen = fref.len as usize;
+            let frec = crate::guard::opt_slice_mut(dm.frec, fneed);
+            seg_read_rs(seg, fref.off, flen, &mut frec[..flen])?;
+            frec[flen..].fill(0);
+            let mut row = &frec[..flen];
             for p in 0..SIFT_SB_PAGES {
                 if ix.rows[p].is_null() {
                     continue;
                 }
-                let rlen = ix.rowlen[p] as usize;
-                let dst = crate::guard::opt_slice_mut(dm.fxdl[f].add(ix.xoff[p] as usize), rlen);
-                expand_dl_scalar(
-                    dst,
-                    crate::guard::opt_slice(row, dl_row_bytes(c_int::from(fref.dlcode), rlen)),
-                    c_int::from(fref.dlcode),
-                );
-                row = row.add(dl_row_bytes(c_int::from(fref.dlcode), rlen));
+                let (rlen, xoff) = (ix.rowlen[p] as usize, ix.xoff[p] as usize);
+                let (src, rest) = row.split_at(dl_row_bytes(c_int::from(fref.dlcode), rlen));
+                expand_dl_scalar(&mut fxdl[xoff..xoff + rlen], src, c_int::from(fref.dlcode));
+                row = rest;
             }
         }
         dm.fxsb[f] = dm.cur;
@@ -237,13 +235,17 @@ pub(crate) fn seg_block_dl_rs<'a>(
         }
         let mut rows = [None; SIFT_BLK_PAGES];
         let ix = &*dm.ix;
+        let xdl = if dm.dlcode == 0 { &[][..] } else { crate::guard::opt_slice(dm.xdl, dm.xcap) };
         let mut left = hits;
         while left != 0 {
             let pg = left.trailing_zeros() as usize;
             let page = first + pg;
-            let row =
-                if dm.dlcode == 0 { ix.rows[page].cast() } else { dm.xdl.add(ix.xoff[page] as usize).cast_const() };
-            rows[pg] = Some(crate::guard::opt_slice(row, usize::from(ix.rowlen[page])));
+            let len = usize::from(ix.rowlen[page]);
+            rows[pg] = Some(if dm.dlcode == 0 {
+                crate::guard::opt_slice(ix.rows[page].cast(), len)
+            } else {
+                &xdl[ix.xoff[page] as usize..][..len]
+            });
             left &= left - 1;
         }
         Ok(rows)

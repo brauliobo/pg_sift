@@ -23,6 +23,11 @@ pub(crate) fn import_wbuf_rs(p: &mut CSiftPlan, h: &CSharedBind) -> Result<(), S
     }
     unsafe {
         let mut at = (h as *const CSharedBind).add(1).cast::<u8>().add(h.dir_len);
+        let mut take = |n: usize| {
+            let p = at;
+            at = at.add(n);
+            p
+        };
         p.wbuf_ndocs = h.wbuf_ndocs;
         p.wbuf_sum_dl = h.wbuf_sum_dl;
         p.wbuf_fdocs = h.wbuf_fdocs;
@@ -32,18 +37,16 @@ pub(crate) fn import_wbuf_rs(p: &mut CSiftPlan, h: &CSharedBind) -> Result<(), S
             .as_mut_ptr()
             .cast::<CWbufHit>();
         for slot in opt_slice_mut(p.mhit, h.nmhit.max(0) as usize) {
-            let sh = ptr::read_unaligned(at.cast::<CSharedHit>());
-            at = at.add(size_of::<CSharedHit>());
+            let sh = ptr::read_unaligned(take(size_of::<CSharedHit>()).cast::<CSharedHit>());
             *slot = CWbufHit { key: sh.key, score: sh.score, needs_heap: sh.needs_heap, tfs: ptr::null_mut() };
             p.wbuf_heap |= sh.needs_heap;
         }
-        for lf in opt_slice_mut(p.leaves, p.nleaves.max(0) as usize) {
-            let n = ptr::read_unaligned(at.cast::<i32>());
-            at = at.add(size_of::<i32>());
+        let mcxt = p.mcxt.as_ref();
+        for lf in p.leaves_mut() {
+            let n = ptr::read_unaligned(take(size_of::<i32>()).cast::<i32>());
             for _ in 0..n {
-                let ent = ptr::read_unaligned(at.cast::<CWbufTermEnt>());
-                at = at.add(size_of::<CWbufTermEnt>());
-                lf.wbuf_term(p.mcxt.as_ref(), ent.term)?.df = ent.df;
+                let ent = ptr::read_unaligned(take(size_of::<CWbufTermEnt>()).cast::<CWbufTermEnt>());
+                lf.wbuf_term(mcxt, ent.term)?.df = ent.df;
             }
         }
         bind_stats(p, h.wbuf_ndocs, h.wbuf_sum_dl);
