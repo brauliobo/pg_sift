@@ -1,14 +1,14 @@
 pub(crate) use super::pg_direct::*;
 pub(crate) use super::pg_rt::*;
+pub(crate) use super::session_pg::*;
 use crate::crt::errctx_extlock::CCheckStepFn;
 use core::ffi::c_char;
 use sift_abi::handles::{
     MaintainResult, SiftBoundValue, SiftCheck, SiftCrtDsaAttachReq, SiftDirSnapshot, SiftExtentList, SiftMaintClaim,
-    SiftMetaReads, SiftPhaseInputs, SiftResource, SiftStoreSchema, StatusRow, TBMPrivateIterator,
+    SiftPhaseInputs, SiftResource, StatusRow, TBMPrivateIterator,
 };
 use sift_pg_sys::pg::{Query, TIDBitmap, XLogReaderState};
 sift_pg_base::pg_extern! {
-    pub(super) fn sift_crt_pg_ctype_c(collid: u32) -> bool;
     pub(super) fn sift_crt_pg_deterministic(collid: u32) -> bool;
     pub(super) fn sift_crt_pg_backoff(tries: i32);
 }
@@ -95,10 +95,7 @@ macro_rules! pg_ptr_queries {
     ($($body:tt)*) => { pg_ptr_queries!(@emit raw_const_queries unsafe with_exposed_provenance $($body)*); };
 }
 pg_actions! { safe;
-    sift_crt_pg_test_wait(i1: i64);
-    sift_crt_pg_gate_verify();
     sift_crt_pg_rescan_one(oid: u32);
-    sift_crt_pg_wait_latch(u0: u64, i0: i64);
 }
 pg_actions! {
     sift_crt_pg_phase_total(p0: *mut sift_abi::HostRel, p1: *mut core::ffi::c_char, p2: *mut SiftBoundValue);
@@ -114,12 +111,9 @@ pg_actions! {
     sift_crt_pg_page_data(index: *mut HostRel, gen_id: u64, lock: bool, buf: i32, end: usize, data: *mut *const u8);
     sift_crt_pg_log_pages(p0: *mut sift_abi::HostRel, p1: *mut i32, p2: *mut core::ffi::c_char, i0: i64);
     sift_crt_pg_rethrow(p0: *mut PgErrorData);
-    sift_crt_pg_worker_ok(index: *mut sift_abi::HostRel, job: i32, start: i64);
-    sift_crt_pg_update_reads(p0: *mut sift_abi::HostRel, p1: *mut u8, p2: *mut SiftMetaReads, i0: i64);
     sift_crt_pg_check_derived(p0: *mut SiftCheck, u0: u64);
     sift_crt_pg_json_swap(p0: *mut Query);
     sift_crt_pg_tbm_end(p0: *mut TBMPrivateIterator);
-    sift_crt_pg_filter_build(p0: *mut core::ffi::c_char);
     sift_crt_pg_record_reuse(p0: *mut sift_abi::HostRel, p1: *mut core::ffi::c_char, u0: u64);
     sift_crt_pg_phase_inputs(p0: *mut SiftPhaseInputs);
     sift_crt_pg_resource_bound(p0: *mut SiftPhaseInputs, p1: *mut SiftBoundValue, i1: i64);
@@ -131,26 +125,21 @@ pg_actions! {
 pg_ret_actions! { safe;
     sift_crt_pg_numeric_uint(u0: u64);
     sift_crt_pg_numeric_sub(u0: u64, u1: u64);
-    sift_crt_pg_key_fits(u0: u64, u1: u64, i1: i64);
 }
 pg_ret_actions! {
     sift_crt_pg_text_csv(p0: *mut core::ffi::c_char);
-    sift_crt_pg_numeric_in(p0: *mut core::ffi::c_char);
     sift_crt_pg_walk_freelist(p0: *mut sift_abi::HostRel, p1: *mut u8, p2: *mut u8);
     sift_crt_pg_maint_step(p0: *mut sift_abi::HostRel, p1: *mut SiftMaintClaim);
     sift_crt_pg_log_reuse(p0: *mut sift_abi::HostRel, u0: u64, u1: u64);
-    sift_crt_pg_register_worker(p0: *mut core::ffi::c_char, p1: *mut core::ffi::c_char, p2: *mut u8, u0: u64, u1: u64);
     sift_crt_pg_index_options(p0: *mut sift_abi::HostRel, p2: *mut u8, out_p1: *mut *mut u8, out_p2: *mut *mut u8, out_u0: *mut u64);
     sift_crt_pg_check_trigger(p0: *mut sift_abi::HostCallInfo, p1: *mut core::ffi::c_char);
     sift_crt_pg_json_calls(p0: *mut sift_abi::PgNode);
     sift_crt_pg_tbm_next(p0: *mut TBMPrivateIterator, p1: *mut u32, p2: *mut bool, p3: *mut u16, p4: *mut i32);
     sift_crt_pg_reuse_data(p0: *mut XLogReaderState, out_p1: *mut *mut core::ffi::c_char, out_u0: *mut u64);
-    sift_crt_pg_epoch_hold(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostMemCtx);
     sift_crt_pg_limit_defaults(p0: *mut SiftResource, p1: *mut SiftPhaseInputs);
     sift_crt_pg_reserve_below(p0: *mut sift_abi::HostRel, u0: u64, u1: u64, u2: u64, i1: i64, out_u3: *mut u64);
     sift_crt_pg_new_locked(p0: *mut sift_abi::HostRel, u0: u64);
     sift_crt_pg_derived_base(p0: *mut sift_abi::HostRel, u0: u64);
-    sift_crt_pg_unapplied(p0: *mut sift_abi::HostRel, u0: u64);
 }
 pg_ptr_actions! {
     sift_crt_pg_create_slab(u0: u64, out_u1: *mut u64) -> *mut HostMemCtx;
@@ -168,7 +157,6 @@ pg_queries! { safe;
     sift_crt_pg_agg_resource();
     sift_crt_pg_progress_mutant();
     sift_crt_pg_memo_slot();
-    sift_crt_pg_meta_size();
     sift_crt_pg_memo_begin();
     sift_crt_pg_opclass_slot();
     #[cfg(not(feature = "testing"))]
@@ -185,24 +173,17 @@ pg_queries! { safe;
     sift_crt_pg_shm_wait_done();
 }
 pg_queries! {
-    sift_crt_pg_dir_info(p0: *const SiftDirSnapshot, p1: *const u8);
     sift_crt_pg_memo_valid(p0: *const u64);
     sift_crt_pg_explain_state(p0: *const PgExplainState);
-    sift_crt_pg_spin_init(p0: *const u8);
     sift_crt_pg_release_view(index: *mut sift_abi::HostRel, snap: *mut SiftDirSnapshot);
-    sift_crt_pg_opfamily(schema: *const SiftStoreSchema, att: i16);
 }
 pg_ptr_queries! { safe;
     sift_crt_pg_bounds_digest() -> *const c_char;
     sift_crt_pg_labels() -> *const u8;
-    sift_crt_pg_module_version() -> *const c_char;
     #[cfg(feature = "testing")]
     sift_crt_pg_limit_rows() -> *const u8;
     #[cfg(feature = "testing")]
     sift_crt_pg_defaults() -> *const i64;
-}
-pg_ptr_queries! {
-    sift_crt_pg_schema_column(schema: *const SiftStoreSchema, att: i16) -> *const u8;
 }
 pg_ptr_queries! { safe_mut;
     #[cfg(feature = "testing")]

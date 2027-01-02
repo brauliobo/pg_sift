@@ -133,7 +133,6 @@ postgres/plan/maint/catalog.c	allocate	sift_ks_needs
 postgres/plan/maint/catalog.c	allocate loop	sift_cm_dep_scan sift_ile_record_types
 postgres/plan/maint/catalog.c	loop	ile_rte_check_conjs
 postgres/plan/maint/catalog.c	loop*3	ile_family_of_user
-postgres/rt/session.c	allocate	sift_crt_pg_epoch_hold
 postgres/rt/session.c	callback	crt_entry_rel_info crt_entry_simple_rel crt_per_node_hook crt_per_plan_hook
 postgres/rt/session.c	loop	sift_crt_pg_limit_defaults sift_crt_pg_reserve_blocks
 postgres/rt/session.c	loop*3 write*2	sift_crt_pg_log_pages

@@ -177,7 +177,6 @@ sift_col_test_inval
 sift_cpg_xid_state
 sift_crt_pg_backoff
 sift_crt_pg_cache_check
-sift_crt_pg_ctype_c
 sift_crt_pg_deterministic
 sift_crt_pg_limits_check
 sift_crt_pg_session_check
@@ -268,7 +267,6 @@ sift_preagg_test_reloptions
 sift_proj_test_reloptions
 sift_quarantine_main
 sift_quarantine_plan_init
-sift_r3_host_read_next_fxid
 sift_r3_pg_explain_init
 sift_result_row
 sift_scan_pg_attrs

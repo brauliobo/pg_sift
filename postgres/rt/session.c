@@ -118,18 +118,6 @@ static const R3ResLabels crt_res_labels[SIFT_RESOURCE_COUNT] = {
 #define sift_crt_census_stmt_end ((void (*)(const char *)) sift_vtbl_runtime_host_pg[12])
 #define sift_crt_rescan_relation ((SiftStatus (*)(Oid, bool *, SiftErrBuf *)) sift_vtbl_runtime_host_pg[15])
 #define sift_crt_status_candidate ((SiftStatus (*)(void *, void *, bool *, SiftErrBuf *)) sift_vtbl_runtime_host_pg[17])
-#define sift_crt_reads_apply_meta ((bool (*)(SiftMetaReads *, const void *, int, SiftMetaReads *)) sift_vtbl_runtime_host_pg[14])
-CRT_QUERY(const char *sift_r3_host_rel_name(Relation r), return RelationGetRelationName(r);)
-CRT_QUERY(Oid sift_r3_host_rel_oid(Relation r), return RelationGetRelid(r);)
-CRT_QUERY(int64 sift_r3_host_now_us(void), return GetCurrentTimestamp();)
-CRT_ACTION(SiftStatus sift_r3_host_check_interrupts(SiftErrBuf *err), CHECK_FOR_INTERRUPTS();)
-CRT_ACTION(SiftStatus sift_r3_host_alloc_exact_cx(MemoryContext p, const char *n, MemoryContext *o, SiftErrBuf *err), *o = AllocSetContextCreateInternal(p, n, 0, SIFT_MEM_EXACT_BLOCK, SIFT_MEM_EXACT_BLOCK);)
-CRT_ACTION(SiftStatus sift_r3_host_cache_create_child(MemoryContext p, const char *n, MemoryContext *o, SiftErrBuf *err), *o = AllocSetContextCreateInternal(p, n, ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, CACHE_BLOCK_MAX);)
-CRT_QUERY(Size sift_r3_host_mcxt_allocated(MemoryContext cx, bool rec), return MemoryContextMemAllocated(cx, rec);)
-CRT_QUERY(MemoryContext sift_r3_host_mcxt_chunk_ctx(void *ptr), return GetMemoryChunkContext(ptr);)
-CRT_QUERY(uint64 sift_r3_host_read_next_fxid(void), return U64FromFullTransactionId(ReadNextFullTransactionId());)
-CRT_QUERY(bool sift_r3_host_recovery_in_progress(void), return RecoveryInProgress();)
-CRT_QUERY(void sift_par_host_pfree(void *p), if (p) pfree(p);)
 #ifndef SIFT_TEST_CHECK_H
 CRT_QUERY(MemoryContext sift_shm_create_context(const char *name), return AllocSetContextCreateInternal(sift_pg_backend_context(), name, ALLOCSET_SMALL_SIZES);)
 #endif
@@ -307,23 +295,6 @@ PGDLLEXPORT void sift_worker_main(Datum main_arg) {
 	SIFT_INVARIANT(fn != NULL, "sift: no main for worker");
 	fn(main_arg);
 }
-typedef struct SiftWorkerSuccess {
-	TimestampTz at;
-	uint32		ms;
-	uint16		job;
-} SiftWorkerSuccess;
-static bool stamp_worker_success(SiftMetaPageData *meta, void *arg) {
-	const SiftWorkerSuccess *note = arg;
-	meta->maint_ok_at = note->at;
-	meta->maint_ok_ms = note->ms;
-	meta->maint_ok_job = note->job;
-	return true;
-}
-CRT_BEGIN(SiftStatus sift_crt_pg_worker_ok(Relation index, int32 job, int64 start, SiftErrBuf *err))
-	TimestampTz now = GetCurrentTimestamp();
-	SiftWorkerSuccess note = {now, (uint32) Min((now - start) / 1000, PG_UINT32_MAX), job};
-	sift_meta_update(index, stamp_worker_success, &note);
-CRT_END
 static bool crt_fl_visit(BlockNumber blk, const SiftFreeListData *fl, void *arg) {
 	return ((bool (*)(BlockNumber, const SiftFreeExtent *, uint32, void *)) ((void **) arg)[0])(blk, fl->ext, fl->n, ((void **) arg)[1]);
 }
@@ -350,15 +321,6 @@ static void status_candidate(void *arg) {
     if (status != SIFT_STATUS_OK)
         sift_pg_raise_status(NULL, status, &err);
 }
-typedef struct {
-	const void *items;
-	int count;
-	SiftMetaReads *scans;
-} CrtReads;
-static bool apply_reads(SiftMetaPageData *m, void *arg) {
-    CrtReads *s = arg;
-    return sift_crt_reads_apply_meta(m->reads, s->items, s->count, s->scans);
-}
 CRT_BEGIN(SiftStatus sift_crt_pg_create_slab(uint64 u0, uint64 *out_u1, uint64 *out_ret, SiftErrBuf *err))
 	MemoryContextCounters st = {0};
 	MemoryContext cx = SlabContextCreate(sift_pg_backend_context(), "SiftCacheBudgetTrack", 2048, u0);
@@ -379,18 +341,9 @@ CRT_ACTION(SiftStatus sift_crt_pg_numeric_uint(uint64 u0, uint64 *out_ret, SiftE
 														   ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1))));)
 CRT_ACTION(SiftStatus sift_crt_pg_text_csv(const char *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (DirectFunctionCall2Coll(text_to_array, C_COLLATION_OID, CStringGetTextDatum(p0), CStringGetTextDatum(",")));)
 CRT_ACTION(SiftStatus sift_crt_pg_numeric_sub(uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (DirectFunctionCall2(numeric_sub, (Datum) u0, (Datum) u1));)
-CRT_ACTION(SiftStatus sift_crt_pg_numeric_in(const char *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (DirectFunctionCall3(numeric_in, CStringGetDatum(p0), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1)));)
 CRT_BEGIN(SiftStatus sift_crt_pg_phase_total(Relation p0, const char *p1, SiftBoundValue *p2, SiftErrBuf *err))
 	const SiftInspectOps *ops = sift_meta_inspect_ops(sift_meta_peek_format(p0), false);
 	*p2 = ops ? sift_bound_value(ops->progress_total(p0, strcmp(p1, "promote") == 0)) : sift_bound_unknown();
-CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_test_wait(int64 i1, SiftErrBuf *err))
-#ifdef SIFT_TESTING
-	sift_test_wait((int) i1);
-#endif
-CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_gate_verify(SiftErrBuf *err))
-#ifdef SIFT_TESTING
-	SIFT_TEST_GATE(sift_test_check_gate, 19);
-#endif
 CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_walk_freelist(Relation p0, void *p1, void *p2, uint64 *out_ret, SiftErrBuf *err))
 	Buffer mb = lock_meta(p0, SIFT_BUF_LOCK_SHARE);
@@ -482,11 +435,6 @@ SiftStatus sift_crt_pg_page_data(Relation index, uint64 gen, bool lock, Buffer b
 	}
 	return status;
 }
-CRT_BEGIN(SiftStatus sift_crt_pg_wait_latch(uint64 u0, int64 i0, SiftErrBuf *err))
-	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (long) i0, (uint32) u0);
-	ResetLatch(MyLatch);
-	CHECK_FOR_INTERRUPTS();
-CRT_END
 SiftStatus sift_crt_pg_log_reuse(void *p0, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY Relation idx = p0;
@@ -531,34 +479,13 @@ SiftStatus sift_crt_pg_log_pages(void *p0, void *p1, void *p2, int64 i0, SiftErr
 		sift_progress_build_pages(n); CRT_FINISH
 }
 CRT_ACTION(SiftStatus sift_crt_pg_rethrow(ErrorData *p0, SiftErrBuf *err), sift_error_rethrow(p0);)
-CRT_BEGIN(SiftStatus sift_crt_pg_update_reads(Relation p0, void *p1, void *p2, int64 i0, SiftErrBuf *err))
-	CrtReads st = {p1, (int) i0, p2};
-	sift_meta_update(p0, apply_reads, &st);
-CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_check_derived(SiftCheck *p0, uint64 u0, SiftErrBuf *err), sift_derived_check(p0, (Oid) u0);)
-CRT_BEGIN(SiftStatus sift_crt_pg_register_worker(const char *p0, const char *p1, void *p2, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err))
-BackgroundWorker bw = {.bgw_flags =
-						   BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION | SIFT_BGW_INTERRUPTIBLE,
-					   .bgw_start_time = BgWorkerStart_RecoveryFinished,
-					   .bgw_restart_time = BGW_NEVER_RESTART,
-					   .bgw_library_name = "pg_sift",
-					   .bgw_function_name = "sift_worker_main",
-					   .bgw_main_arg = (Datum) u0};
-BackgroundWorkerHandle *h;
-snprintf(bw.bgw_name, BGW_MAXLEN, "sift %s %s", p0, p1);
-snprintf(bw.bgw_type, BGW_MAXLEN, "sift %s", p0);
-if (u1 > 0 && p2 != NULL)
-	memcpy(bw.bgw_extra, p2, Min((size_t) u1, (size_t) BGW_EXTRALEN));
-sift_bgw_stamp_build(&bw);
-*out_ret = RegisterDynamicBackgroundWorker(&bw, &h);
-CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_index_options(void *p0, void *p2, void **out_p1, void **out_p2, uint64 *out_u0, uint64 *out_ret, SiftErrBuf *err))
 	Relation idx = p0;
 	*out_ret = (*out_p1 = p2 ? (void *) idx->rd_indam->amoptions(PointerGetDatum(p2), false) : NULL, *out_p2 = idx->rd_options, *out_u0 = idx->rd_rel->relam, (uint64) sift_maint_options(idx)->enabled);
 CRT_END
 CRT_QUERY(uint64 sift_crt_pg_track_lookup(void), return (SIFT_STEP(TRACKED_CONTEXT_LOOKUP), (uint64) 0);)
 CRT_QUERY(uint64 sift_crt_pg_notices(void), return (sift_progress_notices && message_level_is_interesting(NOTICE));)
-CRT_QUERY(bool sift_crt_pg_ctype_c(Oid collid), return sift_ctype_is_c(collid);)
 CRT_QUERY(bool sift_crt_pg_deterministic(Oid collid), return (GetDatabaseEncoding() == PG_UTF8 && (pg_newlocale_from_collation(collid))->deterministic);)
 CRT_QUERY(uint64 sift_crt_pg_phase_count(void), return SIFT_PHASE_COUNT;)
 CRT_QUERY(uint64 sift_crt_pg_resource_count(void), return SIFT_RESOURCE_COUNT;)
@@ -580,14 +507,7 @@ CRT_READ(uint64 sift_crt_pg_release_view(Relation index, SiftDirSnapshot *snap))
 	UnlockPage(index, SIFT_MAINT_LOCK_BLKNO, ShareLock);
 	return 0;
 }
-CRT_READ(uint64 sift_crt_pg_dir_info(const void *p0, const void *p1))
-	const SiftDirSnapshot *s = p0;
-	uint64 o[5] = {(uint64) (uintptr_t) s->segs, ((uint64) (uint32) s->nchain << 32) | (uint32) s->nsegs, (uint64) (uintptr_t) s->chain, ((uint64) s->meta.high_water << 32) | s->version, s->meta.next_gen};
-	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 0);
-}
 CRT_QUERY(uint64 sift_crt_pg_memo_slot(void), return (uint64) SIFT_RING_SLOT(major_memo_ring, 16);)
-CRT_QUERY(uint64 sift_crt_pg_meta_size(void), return (uint32) SIFT_META_BASE_SIZE;)
-CRT_QUERY(uint64 sift_crt_pg_module_version(void), return (uint64) (uintptr_t) SIFT_MODULE_VERSION;)
 CRT_QUERY(uint64 sift_crt_pg_memo_begin(void), return sift_catmemo_begin(&opclass_memo_ring);)
 CRT_QUERY(uint64 sift_crt_pg_opclass_slot(void), return (uint64) SIFT_CATMEMO_SLOT(opclass_memo_ring, 8);)
 CRT_QUERY(uint64 sift_crt_pg_memo_valid(const uint64 *p0), return (uint64) sift_catmemo_valid(&opclass_memo_ring, *p0);)
@@ -608,10 +528,6 @@ CRT_QUERY(uint64 sift_crt_pg_test_plan(void), return (uint64) (uintptr_t) crt_te
 CRT_QUERY(uint64 sift_crt_pg_census_run(void), return (uint64) (uintptr_t) crt_census_run;)
 CRT_QUERY(uint64 sift_crt_pg_census_util(void), return (uint64) (uintptr_t) crt_census_util;)
 #endif
-typedef struct R3EpochHold {
-	MemoryContextCallback cb;
-	RelFileLocator loc;
-} R3EpochHold;
 /* ---- Globals ---- */
 int			sift_shared_cache_kb = 0;
 int			sift_max_server_memory_usage = 0;
@@ -640,11 +556,8 @@ int64_t		sift_limit_eff[SIFT_LIM_COUNT] = {
 };
 R3_G0(char *sift_r3_test_limits_val);
 #endif
-#define sift_crt_struct_epoch_release_hold ((void (*)(const RelFileLocator *)) sift_vtbl_runtime_host_pg[18])
 #define sift_crt_limits_parse ((bool (*)(const char *, const void *, const int64 *, size_t, int64 *, char *, size_t, char *, size_t)) sift_vtbl_runtime_host_pg_testing[1])
 /* ---- Preserved SHM/DSA/FC/Quota cross-module C leaves ---- */
-CRT_QUERY(void sift_shm_host_spin_lock(void *l), SpinLockAcquire((slock_t *) l);)
-CRT_QUERY(void sift_shm_host_spin_unlock(void *l), SpinLockRelease((slock_t *) l);)
 CRT_QUERY(void sift_shm_host_backoff_no_cfi(uint32 *s), sift_spin_backoff_no_cfi(s);)
 #if PG_VERSION_NUM >= 180000
 int			sift_r3_explain_ext_id;
@@ -778,8 +691,6 @@ crt_jb_calls(Node *n, void *ctx) {
 	SIFT_SKIP_CONST_LIST(n, false);
 	return IsA(n, Query) ? query_tree_walker((Query *) n, crt_jb_calls, ctx, 0) : ((IsA(n, FuncExpr) && ((FuncExpr *) n)->funcid == F_JSON_BUILD_OBJECT_ANY) || expression_tree_walker(n, crt_jb_calls, ctx));
 }
-#define R3_CB(sig, body) static void sig { body; }
-R3_CB(crt_epoch_hold_cb(void *arg), sift_crt_struct_epoch_release_hold(&((R3EpochHold *) arg)->loc))
 typedef struct SiftCrtDsaAttachReq {
 	SiftShmDsa *shared;
 	int			tranche;
@@ -811,7 +722,6 @@ CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_tbm_begin(TIDBitmap *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) sift_tbm_begin(p0);)
 CRT_ACTION(SiftStatus sift_crt_pg_tbm_next(SiftTbmIter *p0, BlockNumber *p1, bool *p2, OffsetNumber *p3, int *p4, uint64 *out_ret, SiftErrBuf *err), *out_ret = sift_tbm_next(p0, p1, p2, p3, p4);)
 CRT_ACTION(SiftStatus sift_crt_pg_tbm_end(SiftTbmIter *p0, SiftErrBuf *err), sift_tbm_end(p0);)
-CRT_ACTION(SiftStatus sift_crt_pg_filter_build(const char *p0, SiftErrBuf *err), SIFT_DAMAGE_DATA(NULL, errmsg("%s", p0));)
 SiftStatus sift_crt_pg_record_reuse(Relation p0, void *p1, uint64 u0, SiftErrBuf *err)
 {
 	CRT_TRY Relation	rel = p0;
@@ -826,22 +736,6 @@ CRT_READ(SiftStatus sift_crt_pg_reuse_data(XLogReaderState *p0, void **out_p1, u
 	*out_u0 = XLogRecGetDataLen(r);
 	*out_ret = InHotStandby ? 1 : 0;
 	return SIFT_STATUS_OK; }
-SiftStatus sift_crt_pg_epoch_hold(Relation p0, MemoryContext p1, uint64 *out_ret, SiftErrBuf *err)
-{
-	CRT_TRY R3EpochHold *h = MemoryContextAlloc(p1, sizeof(R3EpochHold));
-		if (!sift_struct_epoch_enter(p0)) {
-			pfree(h);
-			{
-				*out_ret = 0;
-				goto done;
-			}
-		}
-		h->loc = p0->rd_locator;
-		h->cb = (MemoryContextCallback) {crt_epoch_hold_cb, h, NULL};
-		MemoryContextRegisterResetCallback(p1, &h->cb);
-		*out_ret = 1;
-done: ;  CRT_FINISH
-}
 SiftStatus sift_crt_pg_limit_defaults(const SiftResource *p0, void *p1, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY const SiftPhaseInputs *d = p1;
@@ -894,15 +788,6 @@ CRT_ACTION(SiftStatus sift_crt_pg_new_locked(Relation p0, uint64 u0, uint64 *out
 CRT_ACTION(SiftStatus sift_crt_pg_derived_maintain(MaintainResult *p1, uint64 u0, SiftErrBuf *err), sift_derived_maintain((Oid) u0, p1);)
 CRT_ACTION(SiftStatus sift_crt_pg_derived_base(Relation p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = sift_derived_base_oid(p0, (Oid) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_derived_status(StatusRow *p0, Relation p1, Relation p2, Relation p3, SiftErrBuf *err), sift_derived_status(p0, p1, p2, p3);)
-CRT_ACTION(SiftStatus sift_crt_pg_unapplied(Relation p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (sift_tbl_ops_of_major((uint16) u0)->options_unapplied != NULL && sift_tbl_ops_of_major((uint16) u0)->options_unapplied(p0));)
-CRT_ACTION(SiftStatus sift_crt_pg_key_fits(uint64 u0, uint64 u1, int64 i1, uint64 *out_ret, SiftErrBuf *err),
-		   *out_ret = (sift_col_numeric_key_fits((int) i1, (Datum) u0) &&
-					   (!u1 || sift_col_numeric_key((int) i1, (Datum) u0, SIFT_COL_ROUND_DOWN) ==
-								   sift_col_numeric_key((int) i1, (Datum) u0, SIFT_COL_ROUND_UP)));)
-CRT_READ(uint64 sift_crt_pg_spin_init(slock_t *p0))
-	SpinLockInit(p0);
-	return 0;
-}
 
 CRT_QUERY(uint64 sift_crt_pg_epoch_stats(void), return (uint64) (uintptr_t) &sift_struct_epoch_stats;)
 CRT_READ(uint64 sift_crt_pg_attach_dsa(const void *p0))
@@ -913,8 +798,6 @@ CRT_READ(uint64 sift_crt_pg_attach_dsa(const void *p0))
 CRT_QUERY(uint64 sift_crt_pg_shm_wait(void), return (sift_shm_wait(), (uint64) 0);)
 CRT_QUERY(uint64 sift_crt_pg_shm_wait_done(void), return (sift_shm_wait_done(), (uint64) 0);)
 CRT_QUERY(void sift_crt_pg_backoff(int tries), sift_shm_backoff(tries);)
-CRT_QUERY(uint64 sift_crt_pg_schema_column(const SiftStoreSchema *p0, int16 att), return ((att > 0 && att <= p0->natts && p0->att_first[att] >= 0) ? (uint64) (uintptr_t) &p0->leaves->cols[p0->att_first[att]] : 0);)
-CRT_QUERY(uint64 sift_crt_pg_opfamily(const SiftStoreSchema *p0, int16 att), return p0->att_opfamily[att];)
 #ifdef SIFT_TESTING
 CRT_QUERY(uint64 sift_crt_pg_limit_rows(void), return (uint64) (uintptr_t) &crt_limit_rows;)
 #endif

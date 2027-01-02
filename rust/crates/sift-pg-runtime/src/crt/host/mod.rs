@@ -20,6 +20,7 @@ pub(crate) mod prog_sql;
 pub mod prog_sql_emit;
 pub(crate) mod prog_sql_rows;
 pub mod runtime;
+pub(crate) mod session_pg;
 pub mod shm;
 pub mod shm_budget;
 pub mod sql;
