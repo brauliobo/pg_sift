@@ -9,7 +9,7 @@ use crate::shred::core::ShredTarget;
 use crate::shred::host::sift_r3_recheck_init_fmgr;
 use crate::shred::host::{
     HostFree, JbNumeric, JbVal, sift_r3_recheck_format_type, sift_r3_recheck_input_call_safe,
-    sift_r3_recheck_json_null_cast_raises, sift_r3_recheck_numeric_int8, sift_r3_recheck_save_error,
+    sift_r3_recheck_numeric_int8, sift_r3_recheck_save_error,
 };
 use crate::views::ShredSpecView;
 use core::ffi::{c_int, c_void};
@@ -229,7 +229,7 @@ impl CSiftShredRecheck {
                 return self.cast_number(sh, col, num, to);
             }
             // SAFETY: reads PG version constant `SIFT_JSON_NULL_CAST_RAISES`.
-            let null_raises = unsafe { sift_r3_recheck_json_null_cast_raises() };
+            let null_raises = crate::leaves::safe::recheck_json_null_cast_raises();
             let is_null = matches!(v, JbVal::Null);
             if !is_null || null_raises {
                 self.cast_error(v, to)?;

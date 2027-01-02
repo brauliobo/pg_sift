@@ -1,6 +1,5 @@
 pub(super) use crate::am::index_options::SIFT_COL_PRESENT_NULLABLE;
 use crate::host::sys::sift_col_numeric_key_exact;
-use crate::leaves::values;
 use crate::shred::abi::CSiftShred;
 pub(super) use crate::shred::abi::{SIFT_SHRED_MAP, SIFT_SHRED_SKIP};
 #[cfg(feature = "testing")]
@@ -80,10 +79,7 @@ impl<'a> JbNumeric<'a> {
                 return Ok(i32::from(hdr & 0x3FFF));
             }
         }
-        // SAFETY: `self.0` was sliced from a validated detoasted PostgreSQL JSONB container.
-        let res =
-            host_out(0i64, |o, eb| unsafe { values::sift_cm_numeric_scale(self.as_ptr().cast_mut().cast(), o, eb) })?;
-        Ok(res as c_int)
+        Ok(crate::leaves::safe::numeric_scale(self)? as c_int)
     }
 
     #[inline]
@@ -92,8 +88,7 @@ impl<'a> JbNumeric<'a> {
     }
 
     pub(crate) fn to_f64(self) -> Result<f64, SiftError> {
-        // SAFETY: `self.0` is a valid detoasted PostgreSQL Numeric varlena.
-        host_out(0.0f64, |o, eb| unsafe { sift_r3_numeric_float8(self.as_ptr(), o, eb) })
+        crate::leaves::safe::numeric_float8(self)
     }
 
     pub(crate) fn with_text<R>(self, f: impl FnOnce(&[u8]) -> R) -> Result<R, SiftError> {
@@ -408,8 +403,7 @@ impl Drop for EventGuard<'_> {
 }
 #[inline]
 pub fn sift_r3_check_stack_depth() -> Result<(), SiftError> {
-    // SAFETY: `check_stack_depth` is safe to invoke on the backend thread inside a PG guard.
-    sift_pg_base::pg::guard(|| unsafe { sift_pg_sys::pg::check_stack_depth() }).map_err(Into::into)
+    crate::leaves::safe::check_stack_depth()
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_numeric_float8(num: *const NumericData, out: *mut f64);

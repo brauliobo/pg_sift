@@ -6,13 +6,11 @@ use crate::{
     track::hear::heard_whole, track::hear::lock_all_other, track::hear::lock_briefly_impl, track::hear::lock_to_arm,
     track::hear::out_of_service, track::hear::ric_origin_oid, track::hear::sift_r3_th_cci,
     track::hear::sift_r3_th_create_trigger, track::hear::sift_r3_th_enable_trigger,
-    track::hear::sift_r3_th_is_binary_upgrade, track::hear::sift_r3_th_open_copy_origin,
-    track::hear::sift_r3_th_register_swap_xact, track::hear::sift_r3_th_subscribed,
-    track::hear::sift_r3_th_swap_pre_commit_one, track::hear::sift_r3_th_track_function,
-    track::hear::sift_r3_th_unregister_swap_xact, track::hear::sift_rs_col_hear_find,
-    track::hear::sift_rs_col_hear_read, track::hear::th_depend_index, track::hear::th_lock_not_avail,
-    track::hear::th_may_make_heap_check, track::hear::th_ric_find_origin, track::hear::track_ctid,
-    track::hear::tracks_addresses,
+    track::hear::sift_r3_th_open_copy_origin, track::hear::sift_r3_th_register_swap_xact,
+    track::hear::sift_r3_th_swap_pre_commit_one, track::hear::sift_r3_th_unregister_swap_xact,
+    track::hear::sift_rs_col_hear_find, track::hear::sift_rs_col_hear_read, track::hear::th_depend_index,
+    track::hear::th_lock_not_avail, track::hear::th_may_make_heap_check, track::hear::th_ric_find_origin,
+    track::hear::track_ctid, track::hear::tracks_addresses,
 };
 use core::ffi::CStr;
 use core::ptr;
@@ -146,21 +144,21 @@ pub extern "C" fn sift_rs_col_hear_swap_xact(
     }
 }
 pub fn sift_rs_col_track_function(missing_ok: bool) -> Result<u32, SiftError> {
-    sift_pg_base::guard::host_out(INVALID_OID, |o, eb| unsafe { sift_r3_th_track_function(missing_ok, o, eb) })
+    crate::leaves::safe::th_track_function(missing_ok)
 }
 pub fn sift_rs_col_track_deaf(heap: &HostRel) -> Result<Option<&'static CStr>, SiftError> {
     if sift_rs_col_track_function(true)? == INVALID_OID {
         return Ok(Some(c"the extension is not updated to the release that has sift.col_track_old_rows(): run ALTER EXTENSION pg_sift UPDATE"));
     }
     for tbl in collect_hear_tables(heap.oid(), false)? {
-        if sift_pg_base::guard::host_out(false, |o, eb| unsafe { sift_r3_th_subscribed(tbl, o, eb) })? {
+        if crate::leaves::safe::th_subscribed(tbl)? {
             return Ok(Some(c"the table is the target of a logical replication subscription, or its parent is, and the apply worker fires no statement trigger"));
         }
     }
     Ok(None)
 }
 pub fn sift_rs_col_track_awaits_update() -> Result<bool, SiftError> {
-    Ok(unsafe { sift_r3_th_is_binary_upgrade() } && sift_rs_col_track_function(true)? == INVALID_OID)
+    Ok(crate::leaves::safe::th_is_binary_upgrade() && sift_rs_col_track_function(true)? == INVALID_OID)
 }
 pub fn sift_rs_col_track_trigger_index(trigger: u32) -> Result<u32, SiftError> {
     let idx = th_depend_index(trigger, false)?;

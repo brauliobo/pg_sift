@@ -263,7 +263,7 @@ pub fn sift_r3_opt_key_order_parse_try(
     })
 }
 pub fn sift_r3_opt_read_fields(o: &mut SiftColOptions) -> (c_int, f64, c_int, *const c_char, *mut c_char) {
-    let fields = unsafe { access::sift_cm_option_fields(ptr::from_mut(o).cast()) };
+    let fields = crate::leaves::safe::option_fields(o);
     (fields.threshold as i32, fields.scale, fields.superunit as i32, fields.order.cast(), fields.changes.cast())
 }
 pub fn sift_r3_opt_untransform_try(datum: usize) -> Result<(*mut CDefPair, c_int), SiftError> {
@@ -274,28 +274,20 @@ pub fn sift_r3_opt_untransform_try(datum: usize) -> Result<(*mut CDefPair, c_int
     Ok((c_p0.cast(), c_i1 as c_int))
 }
 pub fn sift_r3_opt_rel_stored_relopts_try(index: &HostRel) -> Result<(usize, bool), SiftError> {
-    let (mut isnull, mut datum) = (false, 0u64);
-    unsafe {
-        host_result!(access::sift_cm_relation_options(index.as_ptr().cast(), &mut isnull, &mut datum))?;
-    }
+    let (isnull, datum) = crate::leaves::safe::relation_options(index)?;
     Ok((datum as usize, isnull))
 }
 pub fn sift_r3_opt_is_build_fresh_try(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
-    unsafe {
-        if access::sift_cm_reindexing(index.as_ptr().cast()) {
-            return Ok(false);
-        }
-        let orig = sift_rs_col_swap_origin(heap, index, false)?;
-        Ok(orig == 0)
+    if crate::leaves::safe::reindexing(index) {
+        return Ok(false);
     }
+    Ok(sift_rs_col_swap_origin(heap, index, false)? == 0)
 }
 pub fn sift_r3_opt_alias_notice_try(old_name: &CStr, new_name: &CStr) -> Result<(), SiftError> {
-    // SAFETY: the notice reads both names during this call.
-    unsafe { host_result!(access::sift_cm_option_notice(new_name.as_ptr(), old_name.as_ptr())) }
+    crate::leaves::safe::option_notice(Some(new_name), old_name)
 }
 pub fn sift_r3_opt_removed_notice_try(name: &CStr) -> Result<(), SiftError> {
-    // SAFETY: no replacement name means a removal notice.
-    unsafe { host_result!(access::sift_cm_option_notice(ptr::null_mut(), name.as_ptr())) }
+    crate::leaves::safe::option_notice(None, name)
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_opt_check_alter_gate_try(validate: bool);

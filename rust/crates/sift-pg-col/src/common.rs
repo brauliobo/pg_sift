@@ -134,18 +134,7 @@ pub fn resolve_scope_rel(
     lockmode: c_int,
     missing_ok: bool,
 ) -> Result<u32, SiftError> {
-    let oid = host_out(0u64, |out, eb| unsafe {
-        access::sift_cm_relation_oid(
-            u64::from(hoid),
-            schema.map_or(ptr::null(), |s| s.as_ptr()),
-            name.as_ptr().cast(),
-            i64::from(lockmode),
-            missing_ok,
-            out,
-            eb,
-        )
-    })?;
-    Ok(oid as u32)
+    Ok(crate::leaves::safe::resolve_scope_rel(hoid, schema, name, lockmode, missing_ok)? as u32)
 }
 
 #[cfg(feature = "host-pg")]
@@ -199,15 +188,7 @@ pub fn arg_i32_or_zero(fcinfo: &sift_abi::HostCallInfo, argno: c_int) -> i64 {
 pub fn raise_err_with_hint(code: c_int, msg: &str, hint: &str) -> Result<(), SiftError> {
     let msg = sift_pg_base::cstr::cstring_lossy(msg);
     let hint = sift_pg_base::cstr::cstring_lossy(hint);
-    // SAFETY: `sift_r3_raise_err_try` runs inside `SIFT_HOST_TRY`.
-    unsafe {
-        sift_pg_base::host_result!(crate::host::table::sift_r3_raise_err_try(
-            code,
-            msg.as_ptr(),
-            ptr::null(),
-            hint.as_ptr(),
-        ))
-    }
+    crate::leaves::safe::raise_err_cstr(code, &msg, None, Some(&hint))
 }
 
 /// Raises a PostgreSQL error with SQLSTATE `tag` and `msg` via `sift_r3_raise_err_try`.
@@ -215,15 +196,7 @@ pub fn raise_err_with_hint(code: c_int, msg: &str, hint: &str) -> Result<(), Sif
 pub fn raise_col_err(tag: c_int, msg: &str) -> Result<(), SiftError> {
     let c_msg =
         std::ffi::CString::new(msg).unwrap_or_else(|_| std::ffi::CString::new("sift error").unwrap_or_default());
-    // SAFETY: `sift_r3_raise_err_try` runs inside `SIFT_HOST_TRY`.
-    unsafe {
-        sift_pg_base::host_result!(crate::host::table::sift_r3_raise_err_try(
-            tag,
-            c_msg.as_ptr(),
-            ptr::null(),
-            ptr::null()
-        ))
-    }
+    crate::leaves::safe::raise_err_cstr(tag, &c_msg, None, None)
 }
 
 #[cfg(feature = "host-pg")]

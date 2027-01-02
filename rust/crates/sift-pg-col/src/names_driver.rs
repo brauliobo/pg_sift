@@ -9,7 +9,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::{host_out, opt_slice};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields};
 use sift_pg_sys::pg::get_attnum;
@@ -88,45 +88,19 @@ fn spi_oids(sql: &CStr, err_msg: &CStr) -> Result<Vec<u32>, SiftError> {
 }
 
 fn catalog_exists(name: &CStr) -> Result<bool, SiftError> {
-    // SAFETY: `name` is a static C string.
-    host_out(false, |c_res, eb| unsafe {
-        access::sift_cm_names_catalog_exists(name.as_ptr().cast_mut().cast(), c_res, eb)
-    })
+    crate::leaves::safe::names_catalog_exists(name)
 }
 
 fn update_oid_text_text(sql: &CStr, relid: u32, a: &CStr, b: &CStr) -> Result<(), SiftError> {
-    // SAFETY: `sql`, `a`, and `b` are valid NUL-terminated C strings.
-    unsafe {
-        host_result!(access::sift_cm_names_update_oid_text_text(
-            u64::from(relid),
-            a.as_ptr().cast_mut().cast(),
-            b.as_ptr().cast_mut().cast(),
-            sql.as_ptr().cast_mut().cast()
-        ))
-    }
+    crate::leaves::safe::names_update_oid_text_text(relid, a, b, sql)
 }
 
 fn update_text_oid_text(sql: &CStr, a: &CStr, relid: u32, b: &CStr) -> Result<(), SiftError> {
-    // SAFETY: `sql`, `a`, and `b` are valid NUL-terminated C strings.
-    unsafe {
-        host_result!(access::sift_cm_names_update_text_oid_text(
-            a.as_ptr().cast_mut().cast(),
-            u64::from(relid),
-            b.as_ptr().cast_mut().cast(),
-            sql.as_ptr().cast_mut().cast()
-        ))
-    }
+    crate::leaves::safe::names_update_text_oid_text(a, relid, b, sql)
 }
 
 fn update_text_text(sql: &CStr, a: &CStr, b: &CStr) -> Result<(), SiftError> {
-    // SAFETY: `sql`, `a`, and `b` are valid NUL-terminated C strings.
-    unsafe {
-        host_result!(access::sift_cm_names_update_text_text(
-            a.as_ptr().cast_mut().cast(),
-            b.as_ptr().cast_mut().cast(),
-            sql.as_ptr().cast_mut().cast()
-        ))
-    }
+    crate::leaves::safe::names_update_text_text(a, b, sql)
 }
 
 fn cci() -> Result<(), SiftError> {
@@ -134,37 +108,16 @@ fn cci() -> Result<(), SiftError> {
 }
 
 fn capture_derived(heap: &HostRel, index: &HostRel) -> Result<Option<(u32, u32)>, SiftError> {
-    let (mut found, mut bhash, mut shash) = (false, 0u64, 0u64);
-    // SAFETY: `heap` and `index` are open relations.
-    unsafe {
-        host_result!(access::sift_cm_names_capture_identity(
-            heap.as_ptr().cast(),
-            index.as_ptr().cast(),
-            &mut found,
-            &mut bhash,
-            &mut shash
-        ))?;
-    }
+    let (found, bhash, shash) = crate::leaves::safe::names_capture_identity(heap, index)?;
     Ok(found.then_some((bhash as u32, shash as u32)))
 }
 
 fn rekey_derived(heap: &HostRel, index: &HostRel, bhash: u32, shash: u32) -> Result<(), SiftError> {
-    // SAFETY: `heap` and `index` are open relations.
-    unsafe {
-        host_result!(access::sift_cm_names_rekey(
-            heap.as_ptr().cast(),
-            index.as_ptr().cast(),
-            u64::from(bhash),
-            u64::from(shash)
-        ))
-    }
+    crate::leaves::safe::names_rekey(heap, index, bhash, shash)
 }
 
 fn derived_am(oid: u32) -> Result<(u64, bool), SiftError> {
-    let (mut am, mut derived) = (0u64, false);
-    // SAFETY: `oid` is a plain relation OID.
-    unsafe { host_result!(access::sift_cm_derived_am(u64::from(oid), &mut am, &mut derived))? };
-    Ok((am, derived))
+    crate::leaves::safe::derived_am(oid)
 }
 
 fn follow_attribute(indexoid: u32, pos: i32, ch: &NameChange) -> Result<(), SiftError> {

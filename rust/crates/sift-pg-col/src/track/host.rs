@@ -52,10 +52,10 @@ pub fn th_may_make_heap_check(heap: &HostRel, index: &HostRel, concurrent: bool)
     }
 }
 pub fn sift_r3_th_register_swap_xact() {
-    unsafe { access::sift_cm_th_register_swap_xact(true) };
+    crate::leaves::safe::register_swap_xact(true);
 }
 pub fn sift_r3_th_unregister_swap_xact() {
-    unsafe { access::sift_cm_th_register_swap_xact(false) };
+    crate::leaves::safe::register_swap_xact(false);
 }
 pub fn th_depend_index(trigger: u32, legacy: bool) -> Result<u32, SiftError> {
     unsafe {
@@ -146,7 +146,7 @@ pub fn th_out_of_service(rel: &HostRel) -> Result<bool, SiftError> {
     }
 }
 pub fn th_lock_not_avail(msg: &CStr, detail: &CStr, hint: &CStr) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_r3_raise_err_try(4, msg.as_ptr(), detail.as_ptr(), hint.as_ptr())) }
+    crate::leaves::safe::raise_err_cstr(4, msg, Some(detail), Some(hint))
 }
 pub extern "C" fn sift_col_hear_find(index: Option<&HostRel>, row: bool) -> *mut PgList {
     let Some(index) = index else { return ptr::null_mut() };
@@ -280,7 +280,7 @@ pub extern "C" fn sift_col_swap_origin(heap: Option<&HostRel>, index: Option<&Ho
 }
 #[inline]
 pub fn sift_r3_th_usleep(usec: i64) {
-    unsafe { sift_pg_base::pg::externs::pg_usleep(usec as core::ffi::c_long) }
+    crate::leaves::safe::pg_usleep(usec);
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_th_drop_trigger(index: *mut HostRel, trig_oid: u32);

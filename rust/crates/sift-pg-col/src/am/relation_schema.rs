@@ -359,7 +359,7 @@ pub fn sift_r3_rel_create_cache_memo_try() -> Result<*mut HostMemCtx, SiftError>
     .map(|p| p.cast())
 }
 pub fn sift_r3_rel_cache_snap_state() -> access::CmSnapshot {
-    unsafe { access::sift_cm_snapshot(ptr::null_mut()) }
+    crate::leaves::safe::snapshot(None)
 }
 /// # Safety
 /// The open index must use the column access method.

@@ -171,9 +171,7 @@ fn journal_step() -> Result<(), SiftError> {
     Ok(())
 }
 pub(super) fn catmemo_begin(which: i32) -> Result<u64, SiftError> {
-    sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::ffi::sift_sc_memo_begin(which, output, eb)
-    })
+    crate::leaves::safe::sc_memo_begin(which)
 }
 pub(super) fn journals_open(j_out: &mut ScopeJournals<'_>) -> Result<bool, SiftError> {
     let index = j_out.index;
@@ -226,7 +224,7 @@ pub(super) fn journals_open(j_out: &mut ScopeJournals<'_>) -> Result<bool, SiftE
     if !opened {
         return Ok(false);
     }
-    if unsafe { super::ffi::sift_sc_memo_valid(0, gen_val) } {
+    if crate::leaves::safe::sc_memo_valid(0, gen_val) {
         let mut entry = JournalMemoEntry {
             index: idx_oid,
             scope,
@@ -290,7 +288,7 @@ struct GroupTagsCtx<'a> {
     changed: &'a [i64],
 }
 fn groups_memo_usable(g: &GroupTagsCtx<'_>) -> bool {
-    !unsafe { crate::ks::sift_ks_top_xid_valid() }
+    !crate::leaves::safe::ks_top_xid_valid()
         && g.keys.len() <= GROUPS_MEMO_KEYS
         && (g.km.is_none() || g.keys.iter().all(|&key| key >= 0))
 }

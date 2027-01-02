@@ -26,10 +26,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef, pg_try};
 
 pub(crate) fn sift_r3_recheck_numeric_int8(num: JbNumeric<'_>) -> (i64, bool) {
-    let (mut out, mut err_flag) = (0i64, false);
-    // SAFETY: `num` is a validated detoasted PG `Numeric`.
-    unsafe { values::sift_cm_recheck_numeric_int8(num.as_ptr().cast_mut().cast(), &mut out, &mut err_flag) };
-    (out, err_flag)
+    crate::leaves::safe::recheck_numeric_int8(num)
 }
 
 pub fn sift_flip7_jsonb_desc_attr_info(desc: &sift_abi::PgTupleDesc, attno: c_int) -> Option<(&CStr, bool)> {

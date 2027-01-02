@@ -63,7 +63,7 @@ pub fn sift_rs_scope_journal_managed(index: u32) -> Result<bool, SiftError> {
     Ok(managed)
 }
 fn journal_cand_rank(ioid: u32, open: Option<&IndexRel>, scope_key: i16) -> Result<c_int, SiftError> {
-    if unsafe { crate::ks::sift_ks_binary_upgrade() } {
+    if crate::leaves::safe::ks_binary_upgrade() {
         return Ok(if sift_rs_scope_journal_managed(ioid)? { 2 } else { 0 });
     }
     let owned;

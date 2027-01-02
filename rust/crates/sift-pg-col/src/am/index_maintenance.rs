@@ -54,8 +54,7 @@ pub(super) extern "C" fn route_amcostestimate(
     }
 }
 pub fn sift_r3_col_ops_first_build_phase(ops: &sift_abi::handles::SiftColFormatOps) -> i64 {
-    let format_flags = unsafe { access::sift_cm_format_flags(ptr::from_ref(ops).cast_mut().cast()) };
-    format_flags.phase
+    crate::leaves::safe::format_flags(ops).phase
 }
 #[derive(Debug)]
 pub struct ColIndexStmt<'a> {
@@ -98,11 +97,10 @@ pub fn sift_r3_lock_build_ops_info_try() -> Result<(bool, bool, *const c_void), 
     }
 }
 pub fn sift_r3_lock_is_plain_heap_am_try(oid: u32) -> Result<bool, SiftError> {
-    let am = host_out(0u64, |out, eb| unsafe { access::sift_cm_relation_am(u64::from(oid), out, eb) })?;
-    Ok(am == 2) // HEAP_TABLE_AM_OID = 2
+    Ok(crate::leaves::safe::relation_am(oid)? == 2) // HEAP_TABLE_AM_OID = 2
 }
 pub fn sift_r3_lock_held_by_me(oid: u32, mode: c_int) -> bool {
-    unsafe { access::sift_cm_lock_held(oid, mode) }
+    crate::leaves::safe::lock_held(oid, mode)
 }
 pub fn sift_r3_lock_collect_auto_parents_try(
     child: u32,
@@ -215,15 +213,12 @@ pub fn sift_r3_lock_get_conflicts_try(relid: u32, mode: c_int) -> Result<Vec<CVx
     }
 }
 pub fn sift_r3_lock_evtrig_parsetree(fcinfo: &sift_abi::HostCallInfo, out_ok: &mut bool) -> *mut c_void {
-    unsafe {
-        let trigger_info = access::sift_cm_trigger_info(fcinfo.as_ptr().cast());
-        *out_ok = trigger_info.event_trigger;
-        trigger_info.statement
-    }
+    let trigger_info = crate::leaves::safe::trigger_info(fcinfo);
+    *out_ok = trigger_info.event_trigger;
+    trigger_info.statement
 }
 pub fn cm_peek_format(idx: &HostRel) -> Result<(u64, u16, u64), SiftError> {
-    let (mut c_u0, mut c_u1, mut c_u2) = (0u64, 0u64, 0u64);
-    unsafe { host_result!(access::sift_cm_peek_format(idx.as_ptr().cast(), &mut c_u0, &mut c_u1, &mut c_u2))? };
+    let (c_u0, c_u1, c_u2) = crate::leaves::safe::peek_format(idx)?;
     Ok((c_u0, c_u1 as u16, c_u2))
 }
 sift_pg_base::pg_status! {
@@ -247,7 +242,7 @@ sift_pg_base::pg_status! {
 
 #[inline]
 pub fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::UnlockRelationOid(oid, mode)) }
+    crate::leaves::safe::unlock_oid(oid, mode)
 }
 
 #[inline]

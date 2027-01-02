@@ -69,10 +69,7 @@ pub fn sift_rs_scope_stale_begin<'a>(
             vouches = why == SIFT_CONN_OK;
             let mut rsum = 0.0f64;
             for idx in if j.n > 1 { &[0usize, 2][..] } else { &[0usize][..] } {
-                let table = j.table(*idx)?;
-                rsum += sift_pg_base::guard::host_out(0.0f64, |output, eb| unsafe {
-                    super::ffi::sift_sc_rows(table.as_ptr(), output, eb)
-                })?;
+                rsum += crate::leaves::safe::sc_rows(j.table(*idx)?)?;
             }
             members = rsum.max(1.0);
         }

@@ -19,7 +19,6 @@ use sift_col_am::dictcache::DictKey;
 use sift_host::SiftError;
 use sift_pg_base::guard::{call_host, copy_opt, host_out, opt_slice};
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 use sift_pg_base::pg::mcxt::pg_alloc_in;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use sift_pg_core::abi::SiftColDef;
@@ -112,8 +111,7 @@ pub unsafe fn sift_flip7_dc_register(
 }
 
 pub fn sift_flip7_dc_mem_allocated(cx: McxtRef<'_>) -> usize {
-    // SAFETY: the borrow keeps the context live for the measurement.
-    unsafe { MemoryContextMemAllocated(cx.as_ptr(), true) }
+    crate::leaves::safe::mcxt_mem_allocated(cx)
 }
 
 pub unsafe fn sift_flip7_dc_pin_register(
@@ -128,9 +126,7 @@ pub unsafe fn sift_flip7_dc_pin_register(
 }
 
 pub fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool {
-    // SAFETY: `spc_oid` and `rel_number` are plain OIDs.
-    host_out(true, |o, eb| unsafe { values::sift_cm_dc_rel_exists(u64::from(spc_oid), u64::from(rel_number), o, eb) })
-        .unwrap_or(true)
+    crate::leaves::safe::dc_rel_exists(spc_oid, rel_number).unwrap_or(true)
 }
 
 pub fn sift_flip7_dc_retire_ring_slot() -> u32 {
@@ -268,9 +264,7 @@ pub fn sift_flip7_col_emit_cluster_row(
 }
 
 pub fn sift_flip7_shape_range_elem_oid(typid: u32) -> Result<u32, SiftError> {
-    // SAFETY: `typid` is a plain OID.
-    host_out(0u64, |o, eb| unsafe { values::sift_cm_shape_range_elem_oid(u64::from(typid), o, eb) })
-        .map(|oid| oid as u32)
+    crate::leaves::safe::shape_range_elem_oid(typid).map(|oid| oid as u32)
 }
 
 #[derive(Debug)]

@@ -18,8 +18,7 @@ use sift_pg_sys::pg::pfree;
 /* ---- granule_part_ffi::mod wrappers ---- */
 #[inline]
 pub fn sift_r3_gp_phase_visit(which: c_int) {
-    // SAFETY: `sift_cm_gp_phase_visit` takes a plain integer flag.
-    unsafe { granules::sift_cm_gp_phase_visit(i64::from(which != 0)) };
+    crate::leaves::safe::gp_phase_visit(which != 0);
 }
 #[inline]
 pub fn sift_r3_gp_fsst_read_table<'a>(
@@ -99,8 +98,7 @@ pub fn sift_r3_gp_visit_read_ranges_try(
 }
 #[inline]
 pub fn sift_r3_gpw_xid_to_fxid(xid: u32) -> u64 {
-    let c_res = unsafe { granules::sift_cm_gran_xid_to_fxid(true, u64::from(xid)) };
-    c_res
+    crate::leaves::safe::gran_xid_to_fxid_opt(true, xid)
 }
 #[inline]
 pub fn sift_r3_gpw_fsst_nsym(fsst: &SiftFsst) -> u32 {
@@ -108,7 +106,7 @@ pub fn sift_r3_gpw_fsst_nsym(fsst: &SiftFsst) -> u32 {
 }
 #[inline]
 pub fn sift_r3_gpw_phase_visit(which: c_int) {
-    unsafe { granules::sift_cm_gpw_phase_visit(i64::from(which != 0)) };
+    crate::leaves::safe::gpw_phase_visit(which != 0);
 }
 #[inline]
 pub fn sift_r3_gpw_join_fill_fn() -> unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char) {

@@ -111,10 +111,8 @@ pub fn cm_pstrdup(s: &core::ffi::CStr) -> Result<*mut c_char, SiftError> {
     Ok(dst.cast())
 }
 pub fn sift_r3_cache_stats_init(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
-    unsafe {
-        crate::pg_prim::init_srf(fcinfo)?;
-        host_result!(access::sift_cm_cache_stats_init(fcinfo.as_ptr().cast()))
-    }
+    crate::pg_prim::init_srf(fcinfo)?;
+    crate::leaves::safe::cache_stats_init(fcinfo)
 }
 pub fn put_backend_cache_stats(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     unsafe {
@@ -214,10 +212,7 @@ pub fn sift_r3_ix_att_pos_pg(ix: &sift_abi::HostRel, att: i16) -> Result<c_int, 
     let Some(shape) = ix.index() else { return Ok(0) };
     for i in 0..shape.columns {
         if ix.index_attno(i) == Some(att) {
-            let ok = host_out(false, |o, eb| unsafe {
-                access::sift_cm_ix_att_pos_pg(ix.as_ptr().cast(), (i + 1) as i64, o, eb)
-            })?;
-            return Ok(if ok { (i + 1) as c_int } else { 0 });
+            return Ok(if crate::leaves::safe::ix_att_pos_pg(ix, (i + 1) as i64)? { (i + 1) as c_int } else { 0 });
         }
     }
     Ok(0)
@@ -232,10 +227,10 @@ pub fn sift_r3_col_format1_only_try(index: &HostRel) -> Result<bool, SiftError> 
     }
 }
 pub fn sift_r3_col_reset_test_workers() {
-    unsafe { crate::am::relation_access::sift_cm_reset_workers() };
+    crate::leaves::safe::reset_workers();
 }
 pub fn sift_r3_col_quarantine_skips_try(index: &HostRel, skip_kind: c_int, out_skip: &mut bool) {
-    unsafe { *out_skip = crate::host::agg::sift_quarantine_skips(index.as_ptr(), skip_kind as u32) };
+    *out_skip = crate::leaves::safe::quarantine_skips(index, skip_kind as u32);
 }
 unsafe extern "C" {
     pub(crate) fn sift_cm_reset_workers();

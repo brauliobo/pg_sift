@@ -28,8 +28,7 @@ use sift_pg_base::pg::server::index_open;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
 pub extern "C" fn sift_col_am_oid() -> u32 {
-    let c_res = unsafe { access::sift_cm_am_oid() };
-    c_res as u32
+    crate::leaves::safe::am_oid()
 }
 pub unsafe extern "C" fn sift_col_is_index(idx: *mut HostRel) -> bool {
     let info = unsafe { cm_rel_info(idx) };
@@ -130,7 +129,7 @@ pub fn sift_col_rel_file_view(idx: &HostRel, loc: &sift_abi::ffi::CRelFileLocato
     }
 }
 pub fn sift_col_rel_file_view_close(v: &sift_abi::HostRel) {
-    unsafe { pg_global::call(|eb| access::sift_cm_free_view(v.as_ptr().cast(), eb)) };
+    crate::common::global_entry(|| crate::leaves::safe::free_view(v));
 }
 pub extern "C" fn sift_col_rel_rowcxt(r_ptr: Option<&mut CSiftColRel>) -> *mut HostMemCtx {
     let Some(r) = r_ptr else { return ptr::null_mut() };
@@ -176,8 +175,9 @@ pub extern "C" fn sift_col_peer_open(oid: u32) -> *mut sift_abi::HostRel {
     }
 }
 pub extern "C" fn sift_col_peer_close(p: Option<&HostRel>) {
-    let Some(p) = p else { return };
-    unsafe { pg_global::call(|eb| access::sift_cm_close_relation(p.as_ptr().cast(), eb)) };
+    if let Some(p) = p {
+        crate::common::global_entry(|| crate::leaves::safe::close_relation(p));
+    }
 }
 pub unsafe extern "C" fn sift_col_index_defs(idx: *mut HostRel) -> *const CSiftColIndexMeta {
     unsafe {

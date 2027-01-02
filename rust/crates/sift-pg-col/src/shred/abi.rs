@@ -237,9 +237,6 @@ impl Drop for OwnedShred<'_> {
     }
 }
 
-#[cfg(feature = "host-pg")]
-use crate::shred::host::sift_r3_shred_limit;
-
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
     fn AllocSetContextCreate(
@@ -309,9 +306,8 @@ impl Drop for ShredContext {
 
 fn shred_limit_u32(which: c_int, def: u32) -> u32 {
     #[cfg(feature = "host-pg")]
-    // SAFETY: reads `sift.test_limits` for shredder limits.
     {
-        unsafe { sift_r3_shred_limit(which, def) }
+        crate::leaves::safe::shred_limit(which, def)
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -470,9 +466,26 @@ impl CSiftShred {
     }
 
     #[inline]
+    fn doc_parts(&self) -> (ShredSpecView<'_>, &[CSiftShredGroup], &[CSiftShredCol]) {
+        // SAFETY: `self.spec` stays valid for `self`; `doc.grp` and `doc.col` have `ngroups`/`ncols` entries.
+        unsafe {
+            let sp = ShredSpecView::from_ref(&*self.spec);
+            (sp, opt_slice(self.doc.grp, sp.groups().len()), opt_slice(self.doc.col, sp.cols.len()))
+        }
+    }
+
+    #[inline]
+    fn doc_parts_mut(&mut self) -> (ShredSpecView<'_>, &mut [CSiftShredGroup], &mut [CSiftShredCol], &ShredContext) {
+        // SAFETY: `self.spec` stays valid for `self`; `doc.grp` and `doc.col` are disjoint allocations of `ngroups`/`ncols` entries.
+        unsafe {
+            let sp = ShredSpecView::from_ref(&*self.spec);
+            (sp, opt_slice_mut(self.doc.grp, sp.groups().len()), opt_slice_mut(self.doc.col, sp.cols.len()), &self.mcxt)
+        }
+    }
+
+    #[inline]
     pub fn spec(&self) -> ShredSpecView<'_> {
-        // SAFETY: `self.spec` stays valid for the lifetime of `self`.
-        unsafe { ShredSpecView::from_ref(&*self.spec) }
+        self.doc_parts().0
     }
     #[inline]
     pub const fn doc(&self) -> &CSiftShredDoc {
@@ -498,31 +511,26 @@ impl CSiftShred {
 
     #[inline]
     pub fn group(&self, grp: usize) -> ShredGroupView<'_> {
-        // SAFETY: `self.doc.grp` has `ngroups` entries and each buffer matches `n`/`pn`.
-        unsafe {
-            let Some(g) = opt_slice(self.doc.grp, self.spec().groups().len()).get(grp) else {
-                return ShredGroupView { n: 0, ends: &[], lstate: &[], ltag: &[], keyids: &[] };
-            };
-            ShredGroupView {
-                n: g.n,
-                ends: g.end.slice(g.pn as usize),
-                lstate: g.lstate.slice(g.pn as usize),
-                ltag: g.ltag.slice(g.pn as usize),
-                keyids: g.keyid.slice(g.n as usize),
-            }
+        let Some(g) = self.doc_parts().1.get(grp) else {
+            return ShredGroupView { n: 0, ends: &[], lstate: &[], ltag: &[], keyids: &[] };
+        };
+        ShredGroupView {
+            n: g.n,
+            ends: g.end.slice(g.pn as usize),
+            lstate: g.lstate.slice(g.pn as usize),
+            ltag: g.ltag.slice(g.pn as usize),
+            keyids: g.keyid.slice(g.n as usize),
         }
     }
 
     pub fn col(&self, col: usize, n: usize) -> ShredColView<'_> {
-        // SAFETY: `self.doc.col` has `ncols` entries and buffers have at least `n` slots.
-        unsafe {
-            let Some(c) = opt_slice(self.doc.col, self.spec().cols.len()).get(col) else {
-                return ShredColView { state: &[], tag: &[], val: &[], ovf: 0 };
-            };
-            let group = self.spec().cols[col].group as usize;
-            let n = n.min(opt_slice(self.doc.grp, self.spec().groups().len())[group].n as usize);
-            ShredColView { state: c.state.slice(n), tag: c.tag.slice(n), val: c.val.slice(n), ovf: c.ovf }
-        }
+        let (sp, grps, cols) = self.doc_parts();
+        let Some(c) = cols.get(col) else {
+            return ShredColView { state: &[], tag: &[], val: &[], ovf: 0 };
+        };
+        let group = sp.cols[col].group as usize;
+        let n = n.min(grps[group].n as usize);
+        ShredColView { state: c.state.slice(n), tag: c.tag.slice(n), val: c.val.slice(n), ovf: c.ovf }
     }
 
     #[inline]
@@ -606,21 +614,24 @@ impl CSiftShred {
         if self.nframes <= 0 {
             return;
         }
+        let Some((kind, pgroup, group)) = self
+            .frames_slice()
+            .last()
+            .and_then(CSiftShredFrame::node_view)
+            .map(|node| (node.raw.kind, node.raw.pgroup as usize, node.raw.group as usize))
+        else {
+            self.nframes -= 1;
+            return;
+        };
         self.nframes -= 1;
-        let idx = self.nframes as usize;
-        let ngroups = self.spec().groups().len();
-        // SAFETY: `idx < maxframes`, `node` comes from `self.spec`, and `gr.end` has `gr.pcap >= p + 1`.
-        unsafe {
-            let node = &*opt_slice(self.frames, idx + 1)[idx].node;
-            if node.kind != N_OBJ {
-                let grps = opt_slice_mut(self.doc.grp, ngroups);
-                if let Some(pg) = grps.get(node.pgroup as usize) {
-                    let p = (pg.n - 1) as usize;
-                    if let Some(gr) = grps.get_mut(node.group as usize)
-                        && let Some(end_slot) = gr.end.slice_mut(p + 1).get_mut(p)
-                    {
-                        *end_slot = gr.n;
-                    }
+        if kind != N_OBJ {
+            let (_, grps, _, _) = self.doc_parts_mut();
+            if let Some(pg) = grps.get(pgroup) {
+                let p = (pg.n - 1) as usize;
+                if let Some(gr) = grps.get_mut(group)
+                    && let Some(end_slot) = gr.end.slice_mut(p + 1).get_mut(p)
+                {
+                    *end_slot = gr.n;
                 }
             }
         }
@@ -635,43 +646,29 @@ impl CSiftShred {
         reason: u32,
         tag: u8,
     ) {
-        let (ncols, ngroups) = {
-            let sp = self.spec();
-            (sp.cols.len(), sp.groups().len())
-        };
-        // SAFETY: `col < ncols`, `group < ngroups`, and `gr.n >= 1` after `open_element`.
-        unsafe {
-            let cols = opt_slice_mut(self.doc.col, ncols);
-            let grps = opt_slice(self.doc.grp, ngroups);
-            let c = &mut cols[col];
-            let i = (grps[group].n - 1) as usize;
-            if let Some(v) = val {
-                c.val.write(i, v);
-            }
-            c.state.write(i, st);
-            c.tag.write(i, tag);
-            c.ovf |= reason;
+        let (_, grps, cols, _) = self.doc_parts_mut();
+        let c = &mut cols[col];
+        let i = (grps[group].n - 1) as usize;
+        if let Some(v) = val {
+            c.val.write(i, v);
         }
+        c.state.write(i, st);
+        c.tag.write(i, tag);
+        c.ovf |= reason;
     }
 
     pub(super) fn set_list_slot(&mut self, pgroup: usize, group: usize, st: u8, tag: u8) -> u32 {
-        let ngroups = self.spec().groups().len();
-        // SAFETY: `pgroup < ngroups`, `group < ngroups`, and `gr.pcap >= p + 1`.
-        unsafe {
-            let grps = opt_slice_mut(self.doc.grp, ngroups);
-            let p = grps[pgroup].n - 1;
-            let pu = p as usize;
-            let gr = &mut grps[group];
-            gr.lstate.write(pu, st);
-            gr.ltag.write(pu, tag);
-            p
-        }
+        let (_, grps, _, _) = self.doc_parts_mut();
+        let p = grps[pgroup].n - 1;
+        let pu = p as usize;
+        let gr = &mut grps[group];
+        gr.lstate.write(pu, st);
+        gr.ltag.write(pu, tag);
+        p
     }
 
     pub(super) fn col_ovf_or(&mut self, col: usize, reason: u32) {
-        let ncols = self.spec().cols.len();
-        // SAFETY: `col < ncols` from `self.spec`.
-        unsafe { opt_slice_mut(self.doc.col, ncols)[col].ovf |= reason };
+        self.doc_parts_mut().2[col].ovf |= reason;
     }
 
     pub(super) fn append_text(&mut self, bytes: &[u8]) -> Result<CSiftShredStr, SiftError> {
@@ -720,108 +717,91 @@ impl CSiftShred {
     }
 
     fn reserve_elems(&mut self, g: usize, need: u32) -> Result<(), SiftError> {
-        let spec_ptr = self.spec;
-        // SAFETY: `spec_ptr` is immutable for the lifetime of `self`; `g < ngroups`.
-        unsafe {
-            let sp = ShredSpecView::from_ref(&*spec_ptr);
-            let gr_cap = opt_slice(self.doc.grp, sp.groups().len())[g].cap;
-            if need <= gr_cap {
-                return Ok(());
-            }
-            let cap = grown_cap(gr_cap, need);
-            let cap_sz = cap as usize;
-            let doc_cols = opt_slice_mut(self.doc.col, sp.cols.len());
-            for &ci in sp.group_cols(g) {
-                let col = &mut doc_cols[ci as usize];
-                col.state.grow(&self.mcxt, cap_sz)?;
-                col.tag.grow(&self.mcxt, cap_sz)?;
-                col.val.grow(&self.mcxt, cap_sz)?;
-            }
-            let gr = &mut opt_slice_mut(self.doc.grp, sp.groups().len())[g];
-            if sp.groups()[g].kind == SIFT_SHRED_MAP {
-                gr.keyid.grow(&self.mcxt, cap_sz)?;
-            }
-            gr.cap = cap;
+        let (sp, grps, doc_cols, mcxt) = self.doc_parts_mut();
+        let gr_cap = grps[g].cap;
+        if need <= gr_cap {
+            return Ok(());
         }
+        let cap = grown_cap(gr_cap, need);
+        let cap_sz = cap as usize;
+        for &ci in sp.group_cols(g) {
+            let col = &mut doc_cols[ci as usize];
+            col.state.grow(mcxt, cap_sz)?;
+            col.tag.grow(mcxt, cap_sz)?;
+            col.val.grow(mcxt, cap_sz)?;
+        }
+        let gr = &mut grps[g];
+        if sp.groups()[g].kind == SIFT_SHRED_MAP {
+            gr.keyid.grow(mcxt, cap_sz)?;
+        }
+        gr.cap = cap;
         Ok(())
     }
 
     fn reserve_parents(&mut self, g: usize, need: u32) -> Result<(), SiftError> {
-        let ngroups = self.spec().groups().len();
-        // SAFETY: `g < ngroups`.
-        unsafe {
-            let gr = &mut opt_slice_mut(self.doc.grp, ngroups)[g];
-            if need <= gr.pcap {
-                return Ok(());
-            }
-            let cap = grown_cap(gr.pcap, need);
-            let cap_sz = cap as usize;
-            gr.end.grow(&self.mcxt, cap_sz)?;
-            gr.lstate.grow(&self.mcxt, cap_sz)?;
-            gr.ltag.grow(&self.mcxt, cap_sz)?;
-            gr.pcap = cap;
+        let (_, grps, _, mcxt) = self.doc_parts_mut();
+        let gr = &mut grps[g];
+        if need <= gr.pcap {
+            return Ok(());
         }
+        let cap = grown_cap(gr.pcap, need);
+        let cap_sz = cap as usize;
+        gr.end.grow(mcxt, cap_sz)?;
+        gr.lstate.grow(mcxt, cap_sz)?;
+        gr.ltag.grow(mcxt, cap_sz)?;
+        gr.pcap = cap;
         Ok(())
     }
 
     pub(super) fn open_element(&mut self, g: usize, keyid: u32) -> Result<(), SiftError> {
-        let spec_ptr = self.spec;
-        // SAFETY: `spec_ptr` is immutable for the lifetime of `self`; `g < ngroups`.
-        unsafe {
-            let sp = ShredSpecView::from_ref(&*spec_ptr);
-            let (ngroups, ncols) = (sp.groups().len(), sp.cols.len());
-            let i = opt_slice(self.doc.grp, ngroups)[g].n;
-            self.reserve_elems(g, i + 1)?;
-            let idx = i as usize;
-            let cols = opt_slice_mut(self.doc.col, ncols);
+        let i = self.doc_parts().1[g].n;
+        self.reserve_elems(g, i + 1)?;
+        let idx = i as usize;
+        let children_len = {
+            let (sp, grps, cols, _) = self.doc_parts_mut();
             for &ci in sp.group_cols(g) {
                 let col = &mut cols[ci as usize];
                 col.state.write(idx, SIFT_SHRED_ABSENT);
                 col.tag.write(idx, SIFT_COLTAG_UNKNOWN);
                 col.val.write(idx, CSiftShredVal { i: 0 });
             }
-            let gr = &mut opt_slice_mut(self.doc.grp, ngroups)[g];
+            let gr = &mut grps[g];
             if sp.groups()[g].kind == SIFT_SHRED_MAP {
                 gr.keyid.write(idx, keyid);
             }
             gr.n = i + 1;
-            for &ch_i32 in sp.group_children(g) {
-                let ch_idx = ch_i32 as usize;
-                self.reserve_parents(ch_idx, i + 1)?;
-                let ch = &mut opt_slice_mut(self.doc.grp, ngroups)[ch_idx];
-                ch.end.write(idx, ch.n);
-                ch.lstate.write(idx, SIFT_SHRED_ABSENT);
-                ch.ltag.write(idx, SIFT_COLTAG_UNKNOWN);
-                ch.pn = i + 1;
-            }
+            sp.group_children(g).len()
+        };
+        for ci in 0..children_len {
+            let ch_idx = self.spec().group_children(g)[ci] as usize;
+            self.reserve_parents(ch_idx, i + 1)?;
+            let ch = &mut self.doc_parts_mut().1[ch_idx];
+            ch.end.write(idx, ch.n);
+            ch.lstate.write(idx, SIFT_SHRED_ABSENT);
+            ch.ltag.write(idx, SIFT_COLTAG_UNKNOWN);
+            ch.pn = i + 1;
         }
         Ok(())
     }
 
     fn release_large(&mut self) {
-        let spec_ptr = self.spec;
-        // SAFETY: `spec_ptr` is immutable; `self.doc` buffers were allocated in `self.mcxt`.
-        unsafe {
-            let sp = ShredSpecView::from_ref(&*spec_ptr);
-            let doc_grps = opt_slice_mut(self.doc.grp, sp.groups().len());
-            let doc_cols = opt_slice_mut(self.doc.col, sp.cols.len());
-            for (g, gr) in doc_grps.iter_mut().enumerate() {
-                if gr.cap > SIFT_SHRED_RETAIN {
-                    for &ci in sp.group_cols(g) {
-                        let col = &mut doc_cols[ci as usize];
-                        col.state.release();
-                        col.tag.release();
-                        col.val.release();
-                    }
-                    gr.keyid.release();
-                    gr.cap = 0;
+        let (sp, doc_grps, doc_cols, _) = self.doc_parts_mut();
+        for (g, gr) in doc_grps.iter_mut().enumerate() {
+            if gr.cap > SIFT_SHRED_RETAIN {
+                for &ci in sp.group_cols(g) {
+                    let col = &mut doc_cols[ci as usize];
+                    col.state.release();
+                    col.tag.release();
+                    col.val.release();
                 }
-                if gr.pcap > SIFT_SHRED_RETAIN {
-                    gr.end.release();
-                    gr.lstate.release();
-                    gr.ltag.release();
-                    gr.pcap = 0;
-                }
+                gr.keyid.release();
+                gr.cap = 0;
+            }
+            if gr.pcap > SIFT_SHRED_RETAIN {
+                gr.end.release();
+                gr.lstate.release();
+                gr.ltag.release();
+                gr.pcap = 0;
             }
         }
         self.doc.text.release_large(&mut self.doc.textcap, SIFT_SHRED_RETAIN * 16);

@@ -18,7 +18,6 @@ use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::externs::UnlockPage;
 use sift_pg_base::pg::{RelFields, guard};
-use sift_pg_sys::pg::CreateComments;
 use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_pg_sys::pg::pfree;
 
@@ -93,39 +92,32 @@ sift_pg_base::pg_extern! {
 
 #[inline]
 pub fn sift_ks_advance_command() -> Result<(), SiftError> {
-    // SAFETY: `CommandCounterIncrement` is safe on the backend thread inside a PG guard.
-    guard(|| unsafe { sift_pg_sys::pg::CommandCounterIncrement() }).map_err(Into::into)
+    crate::leaves::safe::command_counter_increment()
 }
 
 #[inline]
 pub(super) fn ks_comment(oid: u32, text: &CStr) -> Result<(), SiftError> {
-    // SAFETY: `text` is a valid NUL-terminated C string; called inside a PG guard.
-    guard(|| unsafe { CreateComments(oid, sift_pg_base::abi::consts::RELATION_RELATION_ID, 0, text.as_ptr()) })
-        .map_err(Into::into)
+    crate::leaves::safe::create_rel_comment(oid, text)
 }
 
 #[inline]
 pub(crate) fn ks_lock_catalog(oid: u32) -> Result<(), SiftError> {
-    // SAFETY: `oid` is a plain relation OID.
-    unsafe { host_result!(sift_ks_lock_catalog(oid)) }
+    crate::leaves::safe::ks_lock_catalog(oid)
 }
 
 #[inline]
 pub(crate) fn ks_depend(oid: u32, parent: u32, kind: u8) -> Result<(), SiftError> {
-    // SAFETY: `oid`, `parent`, and `kind` are plain values.
-    unsafe { host_result!(sift_ks_depend(oid, parent, kind)) }
+    crate::leaves::safe::ks_depend(oid, parent, kind)
 }
 
 #[inline]
 pub(crate) fn ks_drop_relation(oid: u32) -> Result<(), SiftError> {
-    // SAFETY: `oid` is a plain relation OID.
-    unsafe { host_result!(sift_ks_drop_relation(oid)) }
+    crate::leaves::safe::ks_drop_relation(oid)
 }
 
 #[inline]
 pub(crate) fn ks_change_owner(oid: u32, owner: u32) -> Result<(), SiftError> {
-    // SAFETY: `oid` and `owner` are plain OIDs.
-    unsafe { host_result!(sift_ks_change_owner(oid, owner)) }
+    crate::leaves::safe::ks_change_owner(oid, owner)
 }
 
 pub(super) extern "C" fn vs_noop_6(_a: *mut c_void, _b: *mut c_void, _c: bool, _d: bool, _e: bool, _f: bool) {}

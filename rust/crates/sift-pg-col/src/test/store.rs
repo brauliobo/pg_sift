@@ -606,10 +606,8 @@ pub(super) fn fold_result(
     groups: i32,
     rows: i64,
 ) -> Result<usize, SiftError> {
-    let s = format!("{}\0", tot);
-    let nc_res = unsafe {
-        host_out(Default::default(), |nc_res, eb| testing::sift_cm_test_numeric_input(s.as_ptr() as *mut _, nc_res, eb))
-    }?;
+    let s = sift_pg_base::cstr::cstring_lossy(format!("{tot}"));
+    let nc_res = crate::leaves::safe::test_numeric_input(&s)?;
     let vals = [units as usize, accepted as usize, groups as u32 as usize, rows as usize, nc_res as usize];
     res_row(fcinfo, &vals, &[false; 5])
 }

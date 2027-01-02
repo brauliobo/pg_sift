@@ -82,7 +82,7 @@ pub fn sift_r3_conn_jrnl_covers_info_try(heap: &HostRel, index: &HostRel) -> Res
 
 /// `None` stands for the active snapshot.
 pub fn sift_r3_conn_snap_xmin(snap: Option<&HostSnap>) -> u32 {
-    unsafe { access::sift_cm_snapshot(snap.map_or(ptr::null_mut(), HostSnap::as_ptr).cast()).xmin as u32 }
+    crate::leaves::safe::snapshot(snap).xmin as u32
 }
 
 pub fn sift_r3_conn_rel_is_f1_index_try(rel: &HostRel) -> Result<bool, SiftError> {

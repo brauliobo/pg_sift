@@ -223,10 +223,7 @@ pub(super) fn open_table_and_cols(
     }
 }
 fn scope_col(rel: &HostRel, att: i16) -> Result<ffi::ScopeColumn, SiftError> {
-    let mut col = ffi::ScopeColumn::default();
-    // SAFETY: `rel` is an open relation and `col` is a writable output struct.
-    unsafe { host_result!(ffi::sift_sc_column(rel.as_ptr(), att, &mut col))? };
-    Ok(col)
+    crate::leaves::safe::sc_column(rel, att)
 }
 pub(super) fn check_select(spec: &SiftScopeSpec, rel: &HostRel, att: i16) -> Result<(), SiftError> {
     let rc = scope_col(rel, att)?;

@@ -137,7 +137,7 @@ pub(super) fn memo_hit() {
 pub(super) fn step_err(arg_steps: i64) -> Result<(), SiftError> {
     let msg = sift_pg_base::cstr::cstring_lossy(format!("injected error before open {arg_steps} of the journals"));
     let hint = c"Raised by sift._test_scope_journals_open, which asks for it.";
-    unsafe { host_result!(sift_r3_raise_err_try(11, msg.as_ptr(), ptr::null(), hint.as_ptr())) }
+    crate::leaves::safe::raise_err_cstr(11, &msg, None, Some(hint))
 }
 pub(super) fn refresh_price(arg_rows: u64, arg_entries: u64, arg_columns: f64) -> f64 {
     let (rows, entries, ecol) = (arg_rows as f64, arg_entries as f64, arg_columns);
@@ -150,9 +150,7 @@ pub(super) fn scope_refresh_pct() -> f64 {
     f64::from(unsafe { sift_col_scope_refresh_pct })
 }
 pub(super) fn journal_managed_precheck(arg_index: u64) -> Result<bool, SiftError> {
-    let mut flags = access::CmIndexFlags::default();
-    unsafe { host_result!(access::sift_cm_index_flags(arg_index as u32, 0, &mut flags))? };
-    Ok(flags.pair)
+    Ok(crate::leaves::safe::index_flags(arg_index as u32, 0)?.pair)
 }
 pub(super) fn journal_make_lock_check(
     kn: &str,

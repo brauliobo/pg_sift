@@ -153,7 +153,7 @@ pub(super) fn record_limits(idx: &sift_abi::HostRel) -> Result<(), SiftError> {
     }
 }
 pub(super) fn alter_check_major(arg_index: &sift_abi::HostRel) -> Result<(), SiftError> {
-    let major = host_out(0u64, |o, eb| unsafe { access::sift_cm_major(arg_index.as_ptr().cast(), o, eb) })?;
+    let major = crate::leaves::safe::rel_major(arg_index)?;
     if major as u16 != COL_FORMAT2_MAJOR {
         raise_err(
             2,

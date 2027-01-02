@@ -330,12 +330,14 @@ pub unsafe extern "C" fn sift_srcfold_run(f: *mut SiftSrcFold, open: SiftSrcOpen
     }
 }
 pub extern "C" fn sift_srcfold_finish(f: Option<&SiftSrcFold>) {
-    let Some(f) = f else { return };
-    unsafe { pg_global::call(|eb| granules::sift_cm_fold_scan_end(ptr::from_ref(f).cast_mut(), eb)) }
+    if let Some(f) = f {
+        crate::common::global_entry(|| crate::leaves::safe::fold_scan_end(f));
+    }
 }
 pub extern "C" fn sift_srcfold_unmatched(f: Option<&SiftSrcFold>) {
-    let Some(f) = f else { return };
-    unsafe { pg_global::call(|eb| granules::sift_cm_fold_finish(ptr::from_ref(f).cast_mut(), eb)) }
+    if let Some(f) = f {
+        crate::common::global_entry(|| crate::leaves::safe::fold_finish(f));
+    }
 }
 pub unsafe extern "C" fn sift_srcfold_arms(
     cohort: *mut sift_abi::handles::SiftAggFuseCohort,
@@ -358,7 +360,7 @@ pub extern "C" fn sift_srcfold_count_chunk(
     bridge: Option<&sift_abi::handles::SiftTidBridge>,
 ) {
     let (Some(stats), Some(bridge)) = (stats, bridge) else { return };
-    unsafe { granules::sift_cm_fold_chunk(ptr::from_mut(stats), ptr::from_ref(bridge)) };
+    crate::leaves::safe::fold_chunk(stats, bridge);
 }
 pub unsafe extern "C" fn sift_srcfold_scankey_quals(
     index: *mut HostRel,

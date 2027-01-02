@@ -29,11 +29,11 @@ pub fn sift_f2d_gran_part_buf_reset(b: Option<&mut CPartBuf>) {
 }
 #[inline]
 pub fn sift_f2d_gran_part_buf_zero(b: &mut CPartBuf, n: u64, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { granules::sift_cm_gran_part_buf_zero(ptr::from_mut(b).cast(), n, err) }
+    crate::leaves::safe::gran_part_buf_zero(b, n, err)
 }
 #[inline]
 pub fn sift_f2d_gran_part_buf_pad8(b: &mut CPartBuf, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { granules::sift_cm_gran_part_buf_pad8(ptr::from_mut(b).cast(), err) }
+    crate::leaves::safe::gran_part_buf_pad8(b, err)
 }
 pub use sift_r3_cc_decode_strs_dict_try as sift_f2d_gran_cc_decode_strs_dict_try;
 #[inline]
@@ -45,9 +45,7 @@ pub fn sift_f2d_gran_part_dict_load_fn() -> CLoadDictFn {
 }
 #[inline]
 pub fn sift_f2d_gran_xid_to_fxid(xid: u32) -> u64 {
-    let c_b0: bool = false;
-    let c_res = unsafe { granules::sift_cm_gran_xid_to_fxid(c_b0, u64::from(xid)) };
-    c_res
+    crate::leaves::safe::gran_xid_to_fxid(xid)
 }
 pub fn sift_f2d_gran_range_zone_types(
     rel: &sift_abi::HostRel,
@@ -86,8 +84,7 @@ pub fn sift_f2d_gran_range_zone_types(
 }
 #[inline]
 pub fn sift_f2d_gran_col_range_span(image: &[u64; 4]) -> Option<(i64, i64)> {
-    let (mut lo, mut hi) = (0, 0);
-    unsafe { crate::host::sys::sift_col_range_span(image.as_ptr() as usize, &mut lo, &mut hi) }.then_some((lo, hi))
+    crate::leaves::safe::col_range_span(image)
 }
 #[inline]
 pub fn part_buf_append<T>(buf: &mut CPartBuf, data: &[T]) -> Result<(), sift_host::SiftError> {
@@ -139,20 +136,16 @@ pub fn sift_r3_f2_icontains_utf8_try(
     out: &mut bool,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *out = crate::host::f2::sift_f2_icontains_utf8(collid, nd.as_abi(), row.as_ptr().cast(), row.len() as u32)
-    };
+    *out = crate::leaves::safe::f2_icontains_utf8(collid, nd, row);
     SiftStatus::Ok
 }
 #[inline]
 pub fn sift_r3_f2_str_verdict_try(p: &CColPred, row: &[u8]) -> c_int {
-    unsafe {
-        crate::host::f2::sift_f2_str_verdict(ptr::from_ref(p).cast(), row.as_ptr().cast(), row.len() as u32) as i32
-    }
+    crate::leaves::safe::f2_str_verdict(p, row)
 }
 #[inline]
 pub fn sift_r3_f2_str_pred_try(p: &CColPred, row: &[u8]) -> bool {
-    unsafe { crate::host::f2::sift_f2_str_pred(ptr::from_ref(p).cast(), row.as_ptr().cast(), row.len() as u32) }
+    crate::leaves::safe::f2_str_pred(p, row)
 }
 const _: fn(*const CColIn) = |_| {};
 unsafe extern "C" {

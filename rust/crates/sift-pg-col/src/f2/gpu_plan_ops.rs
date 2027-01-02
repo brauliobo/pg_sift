@@ -236,7 +236,7 @@ impl GpuPlan {
     }
 }
 pub fn sift_r3_gpu_stage_has_pending(rel: &HostRel, out: &mut bool) {
-    unsafe { *out = crate::host::f2_store::sift_stage_has_pending(rel.as_ptr()) };
+    *out = crate::leaves::safe::stage_has_pending(rel);
 }
 pub fn sift_r3_gpu_dv_mask(
     rel: &HostRel,

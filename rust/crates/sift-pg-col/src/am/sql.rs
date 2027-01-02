@@ -42,23 +42,17 @@ const COL_SQL_CLUSTERING: c_int = 15;
 const COL_SQL_CHOICES: c_int = 16;
 
 fn sql_table_major(relid: u32) -> Result<u16, SiftError> {
-    unsafe {
-        let Some(rel) = OpenRel::<sift_abi::HostRel>::existing(relid, LockMode::ACCESS_SHARE)? else {
-            return Ok(0);
-        };
-        if rel.kind() != b'i' && host_out(false, |out, eb| access::sift_cm_is_table(rel.as_ptr().cast(), out, eb))? {
-            return Ok(host_out(0u64, |out, eb| access::sift_cm_major(rel.as_ptr().cast(), out, eb))? as u16);
-        }
-        Ok(0)
+    let Some(rel) = OpenRel::<sift_abi::HostRel>::existing(relid, LockMode::ACCESS_SHARE)? else {
+        return Ok(0);
+    };
+    if rel.kind() != b'i' && crate::leaves::safe::is_table(&rel)? {
+        return Ok(crate::leaves::safe::rel_major(&rel)? as u16);
     }
+    Ok(0)
 }
 
 fn sql_derived_am(relid: u32) -> Result<bool, SiftError> {
-    let (mut u1, mut derived) = (0u64, false);
-    unsafe {
-        host_result!(access::sift_cm_derived_am(u64::from(relid), &mut u1, &mut derived))?;
-    }
-    Ok(derived)
+    Ok(crate::leaves::safe::derived_am(relid)?.1)
 }
 
 fn sql_resolve_major(indexoid: u32) -> Result<u16, SiftError> {
@@ -80,31 +74,18 @@ fn sql_resolve_major(indexoid: u32) -> Result<u16, SiftError> {
 }
 
 fn sql_require_acl(relid: u32, sql_fn: c_int) -> Result<(), SiftError> {
-    unsafe { host_result!(access::sift_cm_check_acl(u64::from(relid), sift_rs_col_sql_requires_maintain(sql_fn))) }
+    crate::leaves::safe::check_acl(relid, sift_rs_col_sql_requires_maintain(sql_fn))
 }
 
 fn sql_dispatch(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
-    unsafe {
-        let relid = fcinfo.args().value::<u32>(0);
-        sql_require_acl(relid, sql_fn)?;
-        let major = if sql_fn == COL_SQL_SECTIONS && sql_derived_am(relid)? {
-            COL_FORMAT2_MAJOR
-        } else {
-            sql_resolve_major(relid)?
-        };
-        let res = host_out(0u64, |out, eb| {
-            access::sift_cm_sql_callback(
-                false,
-                u64::from(relid),
-                u64::from(major),
-                i64::from(sql_fn),
-                fcinfo.as_ptr().cast(),
-                out,
-                eb,
-            )
-        })?;
-        Ok(res as usize)
-    }
+    let relid = fcinfo.args().value::<u32>(0);
+    sql_require_acl(relid, sql_fn)?;
+    let major = if sql_fn == COL_SQL_SECTIONS && sql_derived_am(relid)? {
+        COL_FORMAT2_MAJOR
+    } else {
+        sql_resolve_major(relid)?
+    };
+    Ok(crate::leaves::safe::sql_callback(false, relid, major, sql_fn, fcinfo)? as usize)
 }
 
 fn sql_dispatch_stored(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<Option<usize>, SiftError> {

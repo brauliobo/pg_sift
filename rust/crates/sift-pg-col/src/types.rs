@@ -104,9 +104,7 @@ pub fn sift_flip7_types_numeric_key_slow(scale: c_int, value: usize, round: c_in
 }
 
 pub fn sift_flip7_types_key_numeric(scale: c_int, key: i64) -> Result<usize, SiftError> {
-    // SAFETY: `scale` and `key` are plain integers.
-    host_out(0u64, |o, eb| unsafe { values::sift_cm_types_key_numeric(key, i64::from(scale), o, eb) })
-        .map(|d| d as usize)
+    crate::leaves::safe::types_key_numeric(key, scale).map(|d| d as usize)
 }
 
 pub fn sift_flip7_types_numeric_wide_key(
@@ -169,9 +167,7 @@ pub fn sift_flip7_types_numeric_image(value: usize, cx: McxtRef<'_>) -> Result<(
 }
 
 pub fn sift_flip7_types_nan_numeric() -> Result<usize, SiftError> {
-    // SAFETY: `"NaN"` is a static NUL-terminated C string.
-    host_out(0u64, |o, eb| unsafe { values::sift_cm_types_w128_numeric(c"NaN".as_ptr().cast_mut().cast(), o, eb) })
-        .map(|d| d as usize)
+    crate::leaves::safe::types_w128_numeric(c"NaN").map(|d| d as usize)
 }
 
 /// The input and the current detoast context must stay live for the borrow.

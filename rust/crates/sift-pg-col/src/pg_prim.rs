@@ -71,9 +71,7 @@ pub fn sift_cpg_get_attname(relid: u32, att: i16) -> Result<CString, SiftError> 
 
 #[inline]
 pub fn text_datum_bytes(bytes: &[u8]) -> Result<usize, SiftError> {
-    let len = c_int::try_from(bytes.len()).map_err(|_| SiftError::invalid("text is too long"))?;
-    // SAFETY: `len` bytes of the slice are copied.
-    Ok(guard(|| unsafe { pg_server::cstring_to_text_with_len(bytes.as_ptr().cast(), len) })? as usize)
+    crate::leaves::safe::text_datum_bytes(bytes)
 }
 
 #[cfg(feature = "testing")]
@@ -194,8 +192,7 @@ unsafe extern "C" {
 pub use crate::pg::externs::{sift_host_buffile_read_exact, sift_host_buffile_write};
 pub type Rows<'a> = sift_pg_base::pg::borrow::PgRef<'a, sift_pg_base::sys::pg::ReturnSetInfo>;
 pub fn rel_must_exist(oid: u32) -> Result<u32, SiftError> {
-    // SAFETY: `oid` is a plain PostgreSQL OID.
-    sift_pg_base::guard::host_out(0u32, |o, eb| unsafe { sift_cpg_rel_must_exist(oid, o, eb) })
+    crate::leaves::safe::rel_must_exist(oid)
 }
 pub fn srf_put(rsi: Rows<'_>, vals: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
     // SAFETY: `Rows` borrows a live `ReturnSetInfo` for the duration of the SQL call.

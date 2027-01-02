@@ -65,10 +65,7 @@ pub fn ks_dep_scan(oid: u32, rev: bool, deptype: u8, zsub: bool, zrsub: bool) ->
 }
 
 fn ks_relation_info(oid: u32) -> Result<KsRelation, SiftError> {
-    let mut cq = KsRelation::default();
-    // SAFETY: `cq` is a valid out-struct.
-    unsafe { host_result!(crate::ks::sift_ks_relation(oid, &mut cq))? };
-    Ok(cq)
+    crate::leaves::safe::ks_relation(oid)
 }
 
 fn ks_is_store(oid: u32) -> Result<bool, SiftError> {
@@ -294,10 +291,10 @@ pub fn sift_ks_collect_all_drop_heaps_try(heaps: &mut Vec<u32>, err: &mut SiftEr
 }
 
 pub extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
-    let mut c = KsRelation::default();
-    // SAFETY: C entry point with no Rust `Drop` frames on the stack.
-    unsafe { pg_global::call(|eb| crate::ks::sift_ks_relation(relid, &mut c, eb)) };
-    c.found && c.is_store
+    crate::common::global_entry_out(false, || {
+        let c = crate::leaves::safe::ks_relation(relid)?;
+        Ok(c.found && c.is_store)
+    })
 }
 
 #[derive(Debug)]
