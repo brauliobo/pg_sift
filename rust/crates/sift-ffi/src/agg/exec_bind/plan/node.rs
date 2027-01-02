@@ -61,4 +61,27 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     sift_agg_vec_col: crate::agg::plan::node::pipe::exports::sift_agg_vec_col,
     #[cfg(feature = "host-pg")]
     sift_agg_vec_fclause: crate::agg::plan::node::pipe::exports::sift_agg_vec_fclause,
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
+    sift_agg_choose_workers_test: |input, sel, is_preagg, is_streaming, fixed, max_w, startup, total| unsafe {
+        crate::agg::plan::pb::core::sift_agg_choose_workers(
+            Some(&*core::ptr::from_ref(input).cast()),
+            sel,
+            is_preagg,
+            is_streaming,
+            fixed,
+            max_w,
+            Some(startup),
+            Some(total),
+        )
+    },
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
+    zone_open_session: || unsafe {
+        core::ptr::NonNull::new(
+            crate::sys::root::zoneoff::zone_open(
+                sift_pg_base::pg::externs::CurrentMemoryContext,
+                sift_pg_base::sys::pg::session_timezone.cast(),
+            )
+            .cast(),
+        )
+    },
 };

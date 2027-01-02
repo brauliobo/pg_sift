@@ -2,7 +2,7 @@ use crate::abi::vec::{CSiftAggSlot64, CSiftRadixShape, CSiftSaltedHT};
 use crate::hash::dist::DistSet;
 use crate::hash::table::sift_ht_destroy;
 use crate::test::leaves::{
-    check_finish, check_groups_out, check_launch, check_rows_scanned, sift_check_attach, sift_check_detach,
+    check_attach, check_detach, check_finish, check_groups_out, check_launch, check_rows_scanned,
 };
 use crate::test::pg::{TestResult, fc_i32, fc_i64, form_tuple};
 use crate::vexpr::host::sift_ht_init_ex;
@@ -268,8 +268,7 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
 ) -> sift_abi::SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let (mut coord, mut data, mut mqh) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            crate::guard::call_host(|err| sift_check_attach(seg, toc, &mut coord, &mut data, &mut mqh, err))?;
+            let (coord, data, mqh) = check_attach(&*seg, &*toc)?;
             let c = ParCoord::from_raw(coord.cast());
             let p = *data.cast::<RadixParams>();
             let sh = make_radix_shape(p.mode);
@@ -281,7 +280,7 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
             radix_merge_parts(c, &sh, &p, sink)?;
             sift_radix_sink_finish(sink);
             radix_leave(c)?;
-            crate::guard::call_host(|err| sift_check_detach(mqh, err))
+            check_detach(&mut *mqh)
         })
     }
 }

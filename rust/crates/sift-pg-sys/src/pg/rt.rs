@@ -1,8 +1,9 @@
 use super::{
-    AclMode, AclResult, AttrNumber, BackendState, BlockNumber, Buffer, BufferUsage, BulkWriteBuffer, BulkWriteState,
-    Datum, ForkNumber, HeapTuple, HeapTupleHeader, LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell, LockData, NodeTag,
-    Oid, PGPROC, ParallelTableScanDesc, ReadBufferMode, RelFileLocator, Relation, ScanDirection, ScanKeyData,
-    SharedInvalidationMessage, Sharedsort, Size, Snapshot, TableScanDesc, Trigger, WalUsage, dsm_segment,
+    AclMode, AclResult, ArrayType, AttrNumber, BackendState, BlockNumber, Buffer, BufferUsage, BulkWriteBuffer,
+    BulkWriteState, Datum, ExplainState, ForkNumber, HeapTuple, HeapTupleHeader, LOCKMODE, LOCKTAG, LWLockPadded, List,
+    ListCell, LockData, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ReadBufferMode, RelFileLocator, Relation,
+    ScanDirection, ScanKeyData, SharedInvalidationMessage, Sharedsort, Size, Snapshot, TableScanDesc, Trigger,
+    WalUsage, dsm_segment,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int};
@@ -134,4 +135,20 @@ unsafe extern "C-unwind" {
     pub fn table_beginscan_parallel(relation: Relation, pscan: ParallelTableScanDesc) -> TableScanDesc;
     #[cfg(feature = "pg19")]
     pub fn table_beginscan_parallel(relation: Relation, pscan: ParallelTableScanDesc, flags: u32) -> TableScanDesc;
+    pub fn CacheRegisterRelcacheCallback(func: Option<unsafe extern "C-unwind" fn(Datum, Oid)>, arg: Datum);
+    pub fn int64_div_fast_to_numeric(val1: i64, log10val2: c_int) -> Numeric;
+    pub fn NewExplainState() -> *mut ExplainState;
+    pub fn ExplainBeginOutput(es: *mut ExplainState);
+    pub fn ExplainEndOutput(es: *mut ExplainState);
+    pub fn construct_md_array(
+        elems: *mut Datum,
+        nulls: *mut bool,
+        ndims: c_int,
+        dims: *mut c_int,
+        lbs: *mut c_int,
+        elmtype: Oid,
+        elmlen: c_int,
+        elmbyval: bool,
+        elmalign: c_char,
+    ) -> *mut ArrayType;
 }

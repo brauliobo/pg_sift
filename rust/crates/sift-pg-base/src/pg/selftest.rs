@@ -35,7 +35,6 @@ unsafe extern "C-unwind" {
     static TopTransactionResourceOwner: *mut u8;
     static mut CurrentResourceOwner: *mut u8;
     static mut CurrentMemoryContext: *mut HostMemCtx;
-    fn sift_test_clean_up_in_a_report(err: *mut SiftErrBuf) -> SiftStatus;
 }
 
 /// The arguments of `sift._test_guard`: a function to call, its argument, and one that raises.
@@ -653,8 +652,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         45 => fields_kept(calls),
         46 => i64::from(built_values(calls)?),
         47 => {
-            // SAFETY: the buffer outlives the call.
-            crate::guard::call_host(|err| unsafe { sift_test_clean_up_in_a_report(err) })?;
+            clean_up_in_a_report()?;
             0
         }
         48 => kinds(calls.arg as u32)?,
@@ -788,4 +786,26 @@ pub fn sift_test_shared_spill(call: SqlCall<'_>) -> Result<i64, SiftError> {
         _ => return Err(SiftError::invalid("unknown case")),
     }
     Ok(key)
+}
+
+/// Nested `ereport(NOTICE)` that creates and deletes a context with a reset callback inside the inner report.
+fn clean_up_in_a_report() -> Result<(), SiftError> {
+    // SAFETY: backend thread; mirrors `ereport(NOTICE, (errdetail(...), errmsg(..., report_and_clean_up())))`.
+    guard(|| unsafe {
+        if pg::errstart(pg::NOTICE as i32, ptr::null()) {
+            pg::errdetail(c"%s".as_ptr(), c"The outer detail.".as_ptr());
+            if pg::errstart(pg::NOTICE as i32, ptr::null()) {
+                pg::errdetail(c"%s".as_ptr(), c"The inner detail.".as_ptr());
+                let cx = super::mcxt::mcxt_create_small_here(c"sift cleanup in a report")?;
+                let _ = super::McxtRef::from_raw(cx).own(())?;
+                super::mcxt::host_mcxt_delete(cx)?;
+                pg::errmsg_internal(c"inner message %s".as_ptr(), c"after a cleanup".as_ptr());
+                pg::errfinish(c"selftest.rs".as_ptr(), line!() as i32, c"clean_up_in_a_report".as_ptr());
+            }
+            pg::errmsg_internal(c"outer message %s".as_ptr(), c"after the inner one".as_ptr());
+            pg::errfinish(c"selftest.rs".as_ptr(), line!() as i32, c"clean_up_in_a_report".as_ptr());
+        }
+        Ok::<(), SiftError>(())
+    })??;
+    Ok(())
 }

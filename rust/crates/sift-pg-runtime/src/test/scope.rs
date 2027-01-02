@@ -181,8 +181,10 @@ pub fn sift_test_f2_filter_pages(call: SqlCall<'_>) -> Result<i64, PgError> {
             })?;
             Ok(growth)
         })();
-        let _ = guard(|| relation_close(rel.cast(), ACCESS_SHARE_LOCK));
-        res
+        let close = guard(|| relation_close(rel.cast(), ACCESS_SHARE_LOCK));
+        let out = res?;
+        close?;
+        Ok(out)
     }
 }
 
@@ -232,8 +234,9 @@ pub fn sift_test_maint_budgeted_vm(call: SqlCall<'_>) -> Result<Row, PgError> {
         });
         crate::maint::runtime_loops::sift_maint_step_end();
         pg_sys::pgWalUsage.wal_bytes -= seed;
-        let _ = guard(|| relation_close(rel.cast(), NO_LOCK));
+        let close = guard(|| relation_close(rel.cast(), NO_LOCK));
         body_res?;
+        close?;
         Ok(call.row([u64::from(inc), removed as u64], [false, false])?)
     }
 }
@@ -296,8 +299,9 @@ pub fn sift_test_plan_pages(call: SqlCall<'_>) -> Result<SqlText, PgError> {
                     eb,
                 )
             });
-            let _ = guard(|| table_close(rel.cast(), ACCESS_SHARE_LOCK));
+            let close = guard(|| table_close(rel.cast(), ACCESS_SHARE_LOCK));
             res?;
+            close?;
         }
     }
     cstr_buf_to_text(&buf)

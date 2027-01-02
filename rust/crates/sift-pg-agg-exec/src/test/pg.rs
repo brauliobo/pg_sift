@@ -1,8 +1,7 @@
 use crate::guard::call_host;
 use crate::test::leaves::{
-    sift_check_arg, sift_check_array, sift_check_cstring, sift_check_error, sift_check_exists, sift_check_float,
-    sift_check_interrupt, sift_check_numeric, sift_check_output, sift_check_put, sift_check_record, sift_check_srf,
-    sift_check_timestamp, sift_check_timestamptz, sift_check_unpack,
+    check_arg, check_array, check_cstring, check_datum_fmt, check_error, check_exists, check_put, check_record,
+    check_srf, check_unpack, sift_check_interrupt,
 };
 use crate::test::radix::run_radix_par;
 use crate::test::store::{
@@ -16,7 +15,6 @@ use crate::test::suites_topn::{run_agg_explain, run_f64_order, run_topn, run_top
 use crate::test::vexpr::{run_gpu_kernel, run_vexpr, run_vexpr_compiles};
 use crate::test::win::{run_window, run_window_stats};
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::pg_try_call;
@@ -30,9 +28,7 @@ pub type TestResult<T> = Result<T, sift_host::SiftError>;
 pub struct SrfOut(core::ptr::NonNull<ReturnSetInfo>);
 
 pub fn fc_arg(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<(u64, bool, i32)> {
-    let (mut val, mut isnull, mut count) = (0u64, false, 0i32);
-    call_host(|_| unsafe { sift_check_arg(fcinfo.as_ptr(), idx, &mut count, &mut isnull, &mut val) })?;
-    Ok((val, isnull, count))
+    Ok(check_arg(fcinfo, idx))
 }
 pub fn fc_i64(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<i64> {
     Ok(fc_arg(fcinfo, idx)?.0 as i64)
@@ -50,9 +46,7 @@ pub fn fc_f64(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<f64> {
     Ok(f64::from_bits(fc_arg(fcinfo, idx)?.0))
 }
 pub fn datum_to_string(datum: u64) -> TestResult<String> {
-    let mut p = ptr::null_mut();
-    call_host(|err| unsafe { sift_check_cstring(datum, &mut p, err) })?;
-    Ok(unsafe { sift_pg_base::cstr::cstr_lossy(p).into_owned() })
+    check_cstring(datum)
 }
 pub fn fc_string(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<String> {
     let (d, isnull, _) = fc_arg(fcinfo, idx)?;
@@ -72,10 +66,8 @@ pub fn str_to_text_datum(s: &str) -> TestResult<u64> {
         })
     }
 }
-pub fn deconstruct_arr(arr_datum: u64, oid: u32) -> TestResult<(*const u64, *const bool, usize)> {
-    let (mut vals, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0i32);
-    call_host(|err| unsafe { sift_check_unpack(arr_datum, oid as i32, &mut vals, &mut nulls, &mut count, err) })?;
-    Ok((vals.cast_const(), nulls.cast_const(), count.max(0) as usize))
+pub fn deconstruct_arr(arr_datum: u64, oid: u32) -> TestResult<(Vec<u64>, Vec<bool>)> {
+    check_unpack(arr_datum, oid)
 }
 fn read_arr<T: Default>(
     fcinfo: &sift_abi::HostCallInfo,
@@ -83,20 +75,16 @@ fn read_arr<T: Default>(
     oid: u32,
     conv: impl Fn(u64) -> TestResult<T>,
 ) -> TestResult<(Vec<T>, Vec<bool>)> {
-    unsafe {
-        let (d, isnull, _) = fc_arg(fcinfo, idx)?;
-        if isnull {
-            return Ok((Vec::new(), Vec::new()));
-        }
-        let (dp, np, n) = deconstruct_arr(d, oid)?;
-        let datums = sift_pg_base::guard::opt_slice(dp, n);
-        let nulls = sift_pg_base::guard::opt_slice(np, n);
-        let mut vals = Vec::with_capacity(n);
-        for (&datum, &null) in datums.iter().zip(nulls) {
-            vals.push(if null { T::default() } else { conv(datum)? });
-        }
-        Ok((vals, nulls.to_vec()))
+    let (d, isnull, _) = fc_arg(fcinfo, idx)?;
+    if isnull {
+        return Ok((Vec::new(), Vec::new()));
     }
+    let (datums, nulls) = deconstruct_arr(d, oid)?;
+    let mut vals = Vec::with_capacity(datums.len());
+    for (&datum, &null) in datums.iter().zip(&nulls) {
+        vals.push(if null { T::default() } else { conv(datum)? });
+    }
+    Ok((vals, nulls))
 }
 pub fn read_i64_arr(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<i64>, Vec<bool>)> {
     read_arr(fcinfo, idx, INT8OID, |v| Ok(v as i64))
@@ -118,25 +106,19 @@ pub fn read_raw_arr(fcinfo: &sift_abi::HostCallInfo, idx: i32, oid: u32) -> Test
     if isnull {
         return Ok((Vec::new(), Vec::new()));
     }
-    let (dp, np, n) = deconstruct_arr(d, oid)?;
-    unsafe { Ok((sift_pg_base::guard::opt_slice(dp, n).to_vec(), sift_pg_base::guard::opt_slice(np, n).to_vec())) }
+    deconstruct_arr(d, oid)
 }
 pub fn init_srf(fcinfo: &sift_abi::HostCallInfo) -> TestResult<SrfOut> {
-    let mut rsi = ptr::null_mut();
-    call_host(|err| unsafe { sift_check_srf(fcinfo.as_ptr(), &mut rsi, err) })?;
-    core::ptr::NonNull::new(rsi)
+    check_srf(fcinfo)?
         .map(SrfOut)
         .ok_or_else(|| sift_host::SiftError::invariant("sift_check_srf returned null ReturnSetInfo"))
 }
 pub fn srf_put(rsi: SrfOut, vals: &[u64], nulls: &[bool]) -> TestResult<()> {
-    call_host(|err| unsafe { sift_check_put(rsi.0.as_ptr(), vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut(), err) })
+    // SAFETY: `rsi` was initialized by `init_srf` and lives for this SQL call.
+    check_put(unsafe { &mut *rsi.0.as_ptr() }, vals, nulls)
 }
 pub fn form_tuple(fcinfo: &sift_abi::HostCallInfo, vals: &[u64], nulls: &[bool]) -> TestResult<u64> {
-    let mut out = 0u64;
-    call_host(|err| unsafe {
-        sift_check_record(fcinfo.as_ptr(), vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut(), &mut out, err)
-    })?;
-    Ok(out)
+    check_record(fcinfo, vals, nulls)
 }
 pub fn make_text_array(strs: &[Option<String>]) -> TestResult<u64> {
     let mut datums = Vec::with_capacity(strs.len());
@@ -153,25 +135,13 @@ pub fn make_text_array(strs: &[Option<String>]) -> TestResult<u64> {
             }
         }
     }
-    let mut out = 0u64;
-    call_host(|err| unsafe {
-        sift_check_array(datums.as_mut_ptr(), nulls.as_mut_ptr(), datums.len() as i32, TEXTOID as i32, &mut out, err)
-    })?;
-    Ok(out)
+    check_array(&datums, Some(&nulls), TEXTOID)
 }
 pub fn make_i64_array(vals: &[u64]) -> TestResult<u64> {
-    let mut out = 0u64;
-    call_host(|err| unsafe {
-        sift_check_array(vals.as_ptr().cast_mut(), ptr::null_mut(), vals.len() as i32, INT8OID as i32, &mut out, err)
-    })?;
-    Ok(out)
+    check_array(vals, None, INT8OID)
 }
 pub fn pg_raise(errcode: i32, msg: &str) -> sift_host::SiftError {
-    let cs = CString::new(msg).unwrap_or_else(|_| CString::new("error").unwrap_or_default());
-    match call_host(|err| unsafe { sift_check_error(errcode, cs.as_ptr().cast_mut(), err) }) {
-        Err(e) => e,
-        Ok(()) => sift_host::SiftError::invariant(msg.to_owned()),
-    }
+    check_error(errcode, msg)
 }
 pub fn pg_check_interrupts() -> TestResult<()> {
     call_host(|err| unsafe { sift_check_interrupt(err) })
@@ -196,23 +166,11 @@ pub fn pg_cur_mcxt() -> TestResult<*mut sift_abi::HostMemCtx> {
     Ok(unsafe { sift_pg_base::pg::mcxt_current() }.cast())
 }
 pub fn pg_datum_fmt(sub: i32, datum: u64, f0: f64, n1: i32) -> TestResult<String> {
-    let mut p = ptr::null_mut();
-    call_host(|err| unsafe {
-        match sub {
-            0 => sift_check_numeric(datum, &mut p, err),
-            1 => sift_check_timestamp(datum, &mut p, err),
-            2 => sift_check_timestamptz(datum, &mut p, err),
-            3 => sift_check_float(f0, &mut p, err),
-            _ => sift_check_output(n1, datum, &mut p, err),
-        }
-    })?;
-    Ok(unsafe { sift_pg_base::cstr::cstr_lossy(p).into_owned() })
+    check_datum_fmt(sub, datum, f0, n1)
 }
 pub fn pg_jsonb_exists(datum: u64, key: &str) -> TestResult<bool> {
     let cs = CString::new(key).unwrap_or_else(|_| CString::new("").unwrap_or_default());
-    let mut exists = false;
-    call_host(|err| unsafe { sift_check_exists(datum, cs.as_ptr().cast_mut(), &mut exists, err) })?;
-    Ok(exists)
+    check_exists(datum, &cs)
 }
 pub fn pg_numeric_is_nan(datum: u64) -> TestResult<bool> {
     unsafe { pg_try_call(|| crate::abi::pg_sys::numeric_is_nan(crate::abi::pg_leaves::u64_p(datum))) }

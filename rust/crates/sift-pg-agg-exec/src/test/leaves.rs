@@ -1,7 +1,12 @@
+use crate::abi::par::{CSiftParCoord, SIFT_PAR_SHM_ALIGN};
+use crate::abi::spec::CSiftAggSpec;
 use crate::guard::call_host;
+use crate::par::radix::{sift_par_coord_init, sift_par_leader_queues, sift_par_worker_attach};
 use crate::test::pg::TestResult;
-use core::ffi::{CStr, c_char, c_void};
+use crate::vexpr::dkey::{sift_vexpr_ctx_free, sift_vexpr_ctx_new, sift_vexpr_eval};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use core::sync::atomic::Ordering;
 use sift_abi::handles::{
     SiftAggExplainStats, SiftAggGroup, SiftAggInput, SiftAggSpec, SiftAggVexpr, SiftCostInputs, SiftParCoord,
     SiftStoreOps, SiftVexprCtx, SiftVexprIn, SiftVexprOut, SiftVexprProg, ZoneOff,
@@ -13,41 +18,11 @@ use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::pg_try_call;
-use sift_pg_base::sys::pg::{HeapTupleData, ParallelContext, RangeTblEntry, ReturnSetInfo};
+use sift_pg_base::sys::pg::{self as pg_sys, HeapTupleData, ParallelContext, RangeTblEntry, ReturnSetInfo};
 
-sift_pg_base::pg_extern! {
-    pub(super) fn sift_check_arg(fc: *mut HostCallInfo, index: i32, count: *mut i32, isnull: *mut bool, value: *mut u64) -> SiftStatus;
-    fn sift_check_rows_scanned(coord: *mut SiftParCoord, count: u64) -> SiftStatus;
-    fn sift_check_groups_out(coord: *mut SiftParCoord, count: u64) -> SiftStatus;
-}
 sift_pg_base::pg_status! {
-    pub(super) fn sift_check_cstring(value: u64, result: *mut *mut c_char);
-    pub(super) fn sift_check_unpack(value: u64, element: i32, values: *mut *mut u64, nulls: *mut *mut bool, count: *mut i32);
-    pub(super) fn sift_check_srf(fc: *mut HostCallInfo, result: *mut *mut ReturnSetInfo);
-    pub(super) fn sift_check_put(set: *mut ReturnSetInfo, values: *mut u64, nulls: *mut bool);
-    pub(super) fn sift_check_record(fc: *mut HostCallInfo, values: *mut u64, nulls: *mut bool, result: *mut u64);
-    pub(super) fn sift_check_array(values: *mut u64, nulls: *mut bool, count: i32, oid: i32, result: *mut u64);
-    pub(super) fn sift_check_numeric(value: u64, result: *mut *mut c_char);
-    pub(super) fn sift_check_timestamp(value: u64, result: *mut *mut c_char);
-    pub(super) fn sift_check_timestamptz(value: u64, result: *mut *mut c_char);
-    pub(super) fn sift_check_float(value: f64, result: *mut *mut c_char);
-    pub(super) fn sift_check_output(oid: i32, value: u64, result: *mut *mut c_char);
-    pub(super) fn sift_check_exists(value: u64, str: *mut c_char, result: *mut bool);
-    fn sift_check_divide(value: i64, scale: i32, result: *mut u64);
-    fn sift_check_output_info(oid: i32, result: *mut u64);
     #[link_name = "sift_pg_check_interrupts"]
     pub(super) fn sift_check_interrupt();
-    pub(super) fn sift_check_error(code: i32, message: *mut c_char);
-    fn sift_check_zone(result: *mut *mut ZoneOff);
-    fn sift_check_explain(verbose: bool, json: bool, stats: *mut SiftAggExplainStats, count: i32, result: *mut *mut c_char);
-    fn sift_check_workers(input: *mut SiftCostInputs, rows: f64, parallel: bool, force: bool, max_workers: i32, workers: *mut i32, startup: *mut f64, total: *mut f64);
-    fn sift_check_group(spec: *mut SiftAggSpec, result: *mut *mut SiftAggGroup);
-    fn sift_check_eval(prog: *mut SiftVexprProg, input: *mut SiftVexprIn, mask: *mut u64, count: i32, out: *mut SiftVexprOut, result: *mut *mut SiftVexprCtx);
-    fn sift_check_free(ctx: *mut SiftVexprCtx);
-    fn sift_check_launch(workers: i32, coord_size: u64, bytes: u64, chunks: u64, parts: i64, batch: i64, data: *mut u8, context: *mut *mut ParallelContext, shared: *mut *mut c_void, queues: *mut *mut c_void, launched: *mut i32);
-    fn sift_check_finish(ctx: *mut ParallelContext, coord: *mut SiftParCoord, rows: *mut u64, groups: *mut u64, chunks: *mut u64, parts: *mut i64, spills: *mut i64);
-    pub(super) fn sift_check_attach(seg: *mut c_void, toc: *mut c_void, coord: *mut *mut SiftParCoord, data: *mut *mut c_void, queue: *mut *mut sift_abi::handles::ShmMqHandle);
-    pub(super) fn sift_check_detach(queue: *mut sift_abi::handles::ShmMqHandle);
     fn sift_check_store(oid: u64, table: bool, result: *mut *mut SiftStoreOps);
     fn sift_check_input(oid: u64, table: bool, input: *mut SiftAggInput);
     fn sift_check_estate(result: *mut *mut PgExecutorState, old: *mut *mut HostMemCtx);
@@ -68,26 +43,197 @@ sift_pg_base::pg_status! {
     fn sift_check_guards(result: *mut i32);
 }
 
+const PAR_KEY_COORD: u64 = 0x5200_0000_0000_0001;
+const PAR_KEY_DATA: u64 = 0x5200_0000_0000_0002;
+
+#[inline]
+const fn buffer_align(sz: usize) -> usize {
+    (sz + 31) & !31
+}
+
+pub(super) fn check_arg(fcinfo: &HostCallInfo, idx: i32) -> (u64, bool, i32) {
+    // SAFETY: `fcinfo` is the active PostgreSQL `FunctionCallInfoBaseData`.
+    unsafe {
+        let fc = &*fcinfo.as_ptr().cast::<pg_sys::FunctionCallInfoBaseData>();
+        let count = i32::from(fc.nargs);
+        if idx < 0 || idx >= count {
+            return (0, true, count);
+        }
+        let arg = &*(&raw const fc.args).cast::<pg_sys::NullableDatum>().add(idx as usize);
+        if arg.isnull { (0, true, count) } else { (arg.value as u64, false, count) }
+    }
+}
+pub(super) fn check_cstring(datum: u64) -> TestResult<String> {
+    // SAFETY: `datum` is a PostgreSQL `text` datum.
+    unsafe {
+        pg_try_call(|| {
+            let t = pg_sys::pg_detoast_datum_packed(datum as usize as *mut pg_sys::varlena).cast();
+            let p = pg_sys::text_to_cstring(t);
+            sift_pg_base::cstr::cstr_lossy(p).into_owned()
+        })
+    }
+}
+pub(super) fn check_unpack(arr_datum: u64, oid: u32) -> TestResult<(Vec<u64>, Vec<bool>)> {
+    // SAFETY: `arr_datum` is a PostgreSQL array of element type `oid`.
+    unsafe {
+        pg_try_call(|| {
+            let len: i16 = if oid == pg_sys::INT4OID || oid == pg_sys::DATEOID {
+                4
+            } else if oid == pg_sys::BOOLOID {
+                1
+            } else if oid == pg_sys::TEXTOID || oid == pg_sys::JSONBOID || oid == pg_sys::NUMERICOID {
+                -1
+            } else {
+                8
+            };
+            let align: c_char = (if len == 8 {
+                b'd'
+            } else if len == 1 {
+                b'c'
+            } else {
+                b'i'
+            }) as c_char;
+            let arr = pg_sys::pg_detoast_datum(arr_datum as usize as *mut pg_sys::varlena).cast::<pg_sys::ArrayType>();
+            let (mut vals, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0i32);
+            pg_sys::deconstruct_array(arr, oid, c_int::from(len), len > 0, align, &mut vals, &mut nulls, &mut count);
+            let n = count.max(0) as usize;
+            (
+                sift_pg_base::guard::opt_slice(vals.cast::<u64>().cast_const(), n).to_vec(),
+                sift_pg_base::guard::opt_slice(nulls.cast_const(), n).to_vec(),
+            )
+        })
+    }
+}
+pub(super) fn check_srf(fcinfo: &HostCallInfo) -> TestResult<Option<core::ptr::NonNull<ReturnSetInfo>>> {
+    // SAFETY: `fcinfo` is a live SRF call.
+    unsafe {
+        pg_try_call(|| {
+            let fc = fcinfo.as_ptr().cast::<pg_sys::FunctionCallInfoBaseData>();
+            sift_pg_base::pg::server::InitMaterializedSRF(fc.cast(), 0);
+            core::ptr::NonNull::new((*fc).resultinfo.cast::<ReturnSetInfo>())
+        })
+    }
+}
+pub(super) fn check_put(set: &mut ReturnSetInfo, vals: &[u64], nulls: &[bool]) -> TestResult<()> {
+    // SAFETY: `set` was initialized by `InitMaterializedSRF` and `vals`/`nulls` match its `setDesc`.
+    unsafe {
+        pg_try_call(|| {
+            pg_sys::tuplestore_putvalues(set.setResult, set.setDesc, vals.as_ptr().cast::<usize>(), nulls.as_ptr());
+        })
+    }
+}
+pub(super) fn check_record(fcinfo: &HostCallInfo, vals: &[u64], nulls: &[bool]) -> TestResult<u64> {
+    // SAFETY: `fcinfo` is declared to return a composite row matching `vals`/`nulls`.
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_base::pg::server::sift_result_row(
+                fcinfo.as_ptr(),
+                vals.as_ptr().cast_mut(),
+                nulls.as_ptr().cast_mut(),
+            )
+        })
+    }
+}
+pub(super) fn check_array(vals: &[u64], nulls: Option<&[bool]>, oid: u32) -> TestResult<u64> {
+    // SAFETY: `vals` (and optional `nulls`) have `vals.len()` entries of type `oid`.
+    unsafe {
+        pg_try_call(|| {
+            let count = vals.len() as c_int;
+            let ptr = if oid == pg_sys::INT8OID {
+                sift_pg_base::pg::externs::construct_array_builtin(
+                    vals.as_ptr().cast::<usize>().cast_mut(),
+                    count,
+                    pg_sys::INT8OID,
+                )
+                .cast::<c_void>()
+            } else {
+                let mut dims = [count];
+                let mut lbs = [1i32];
+                pg_sys::construct_md_array(
+                    vals.as_ptr().cast::<usize>().cast_mut(),
+                    nulls.map_or(ptr::null_mut(), |n| n.as_ptr().cast_mut()),
+                    1,
+                    dims.as_mut_ptr(),
+                    lbs.as_mut_ptr(),
+                    pg_sys::TEXTOID,
+                    -1,
+                    false,
+                    b'i' as c_char,
+                )
+                .cast::<c_void>()
+            };
+            crate::abi::pg_leaves::p_u64(ptr)
+        })
+    }
+}
+pub(super) fn check_datum_fmt(sub: i32, datum: u64, f0: f64, n1: i32) -> TestResult<String> {
+    // SAFETY: calls PostgreSQL output functions on valid datums inside `pg_try_call`.
+    unsafe {
+        pg_try_call(|| {
+            let p = match sub {
+                0 => pg_sys::DirectFunctionCall1Coll(Some(pg_sys::numeric_out), 0, datum as usize) as *mut c_char,
+                1 => pg_sys::OidOutputFunctionCall(pg_sys::TIMESTAMPOID, datum as usize),
+                2 => pg_sys::OidOutputFunctionCall(pg_sys::TIMESTAMPTZOID, datum as usize),
+                3 => pg_sys::float8out_internal(f0),
+                _ => pg_sys::OidOutputFunctionCall(n1 as u32, datum as usize),
+            };
+            sift_pg_base::cstr::cstr_lossy(p).into_owned()
+        })
+    }
+}
+pub(super) fn check_exists(datum: u64, key: &CStr) -> TestResult<bool> {
+    // SAFETY: `datum` is a `jsonb` datum and `key` is NUL-terminated.
+    unsafe {
+        pg_try_call(|| {
+            let txt = sift_pg_base::pg::server::cstring_to_text_with_len(key.as_ptr(), key.to_bytes().len() as c_int);
+            pg_sys::DirectFunctionCall2Coll(Some(pg_sys::jsonb_exists), 0, datum as usize, txt as usize) != 0
+        })
+    }
+}
 pub(super) fn check_divide(value: i64, scale: i32) -> TestResult<u64> {
-    let mut out = 0u64;
-    call_host(|err| unsafe { sift_check_divide(value, scale, &mut out, err) })?;
-    Ok(out)
+    // SAFETY: `int64_div_fast_to_numeric` returns a palloc'd `Numeric` in the current context.
+    unsafe {
+        pg_try_call(|| crate::abi::pg_leaves::p_u64(pg_sys::int64_div_fast_to_numeric(value, scale).cast::<c_void>()))
+    }
 }
 pub(super) fn check_output_info(oid: i32) -> TestResult<u32> {
-    let mut out = 0u64;
-    call_host(|err| unsafe { sift_check_output_info(oid, &mut out, err) })?;
-    Ok(out as u32)
+    // SAFETY: looks up the PG output function OID for type `oid`.
+    unsafe {
+        pg_try_call(|| {
+            let mut output = 0u32;
+            let mut varlena = false;
+            pg_sys::getTypeOutputInfo(oid as u32, &mut output, &mut varlena);
+            output
+        })
+    }
+}
+pub(super) fn check_error(code: i32, msg: &str) -> sift_host::SiftError {
+    let cs = std::ffi::CString::new(msg).unwrap_or_else(|_| std::ffi::CString::new("error").unwrap_or_default());
+    // SAFETY: raises a PostgreSQL ERROR inside `pg_try_call` and converts it to `SiftError`.
+    let res = unsafe {
+        pg_try_call(|| {
+            if pg_sys::errstart(pg_sys::ERROR as c_int, ptr::null()) {
+                pg_sys::errcode(if code != 0 { code } else { pg_sys::ERRCODE_INTERNAL_ERROR as c_int });
+                pg_sys::errmsg_internal(c"%s".as_ptr(), cs.as_ptr());
+                pg_sys::errfinish(c"leaves.rs".as_ptr(), line!() as c_int, c"check_error".as_ptr());
+            }
+        })
+    };
+    match res {
+        Err(e) => e,
+        Ok(()) => SiftError::invariant(msg.to_owned()),
+    }
 }
 pub(super) fn check_mcxt_create() -> TestResult<*mut HostMemCtx> {
     sift_pg_base::pg::mcxt::mcxt_create_small_here(c"sift test ctx")
 }
 pub(super) fn check_mcxt_delete(ctx: McxtRef<'_>) -> TestResult<()> {
+    // SAFETY: caller owns `ctx` and drops no references after deletion.
     unsafe { host_mcxt_delete(ctx.as_ptr()) }
 }
 pub(super) fn check_zone() -> TestResult<*mut ZoneOff> {
-    let mut out = ptr::null_mut();
-    call_host(|err| unsafe { sift_check_zone(&mut out, err) })?;
-    Ok(out)
+    // SAFETY: allocates a `ZoneOff` in `CurrentMemoryContext` for `session_timezone`.
+    unsafe { pg_try_call(|| crate::host::zone_open_session().map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr)) }
 }
 pub(super) fn check_explain(
     verbose: bool,
@@ -95,9 +241,20 @@ pub(super) fn check_explain(
     stats: &mut SiftAggExplainStats,
     workers: i32,
 ) -> TestResult<String> {
-    let mut out = ptr::null_mut();
-    call_host(|err| unsafe { sift_check_explain(verbose, json, stats.as_ptr(), workers, &mut out, err) })?;
-    Ok(unsafe { sift_pg_base::cstr::cstr_lossy(out).into_owned() })
+    // SAFETY: `NewExplainState` returns a palloc'd `ExplainState`; `sift_agg_explain` writes into `es.str_`.
+    unsafe {
+        pg_try_call(|| {
+            let es = pg_sys::NewExplainState();
+            (*es).analyze = true;
+            (*es).verbose = verbose;
+            (*es).format = if json { pg_sys::ExplainFormat(2) } else { pg_sys::ExplainFormat::EXPLAIN_FORMAT_TEXT };
+            (*es).indent = 1;
+            pg_sys::ExplainBeginOutput(es);
+            crate::host::sift_agg_explain(es.cast(), stats.as_ptr().cast(), c"avx512".as_ptr(), workers, workers);
+            pg_sys::ExplainEndOutput(es);
+            sift_pg_base::cstr::cstr_lossy((*(*es).str_).data).into_owned()
+        })
+    }
 }
 pub(super) fn check_workers(
     input: &mut SiftCostInputs,
@@ -106,26 +263,41 @@ pub(super) fn check_workers(
     force: bool,
     max_workers: i32,
 ) -> TestResult<(i32, f64, f64)> {
-    let (mut workers, mut startup, mut total) = (0i32, 0.0f64, 0.0f64);
-    call_host(|err| unsafe {
-        sift_check_workers(
-            input.as_ptr(),
-            rows,
-            parallel,
-            force,
-            max_workers,
-            &mut workers,
-            &mut startup,
-            &mut total,
-            err,
-        )
-    })?;
+    let (mut startup, mut total) = (0.0f64, 0.0f64);
+    let workers = crate::host::sift_agg_choose_workers_test(
+        input,
+        rows,
+        parallel,
+        force,
+        0.0,
+        max_workers,
+        &mut startup,
+        &mut total,
+    );
     Ok((workers, startup, total))
 }
 pub(super) fn check_group(spec: &mut SiftAggSpec) -> TestResult<*mut SiftAggGroup> {
-    let mut out = ptr::null_mut();
-    call_host(|err| unsafe { sift_check_group(spec.as_ptr(), &mut out, err) })?;
-    Ok(out)
+    // SAFETY: `spec` is a valid `CSiftAggSpec`; descriptor and group live in `CurrentMemoryContext`.
+    unsafe {
+        pg_try_call(|| {
+            let cs = &*spec.as_ptr().cast::<CSiftAggSpec>();
+            let (nkeys, naggs) = (cs.keys.count(), cs.calls.count());
+            let td = pg_sys::tuple_desc(nkeys + naggs, |td| {
+                if nkeys > 0 {
+                    pg_sys::TupleDescInitEntry(td, 1, c"k".as_ptr(), pg_sys::INT4OID, -1, 0);
+                }
+                for j in 0..naggs {
+                    pg_sys::TupleDescInitEntry(td, (nkeys + 1 + j) as i16, c"n".as_ptr(), pg_sys::INT8OID, -1, 0);
+                }
+            });
+            crate::host::sift_agg_group_new(
+                spec.as_ptr().cast(),
+                sift_pg_base::pg::externs::CurrentMemoryContext,
+                pg_sys::BlessTupleDesc(td).cast(),
+            )
+            .cast()
+        })
+    }
 }
 pub(super) fn check_eval(
     prog: &mut SiftVexprProg,
@@ -137,14 +309,25 @@ pub(super) fn check_eval(
     if count < 0 || (count as usize).div_ceil(64) > mask.len() {
         return Err(SiftError::invariant("eval mask shorter than row count").into());
     }
-    let mut ctx = ptr::null_mut();
-    call_host(|err| unsafe {
-        sift_check_eval(prog.as_ptr(), input.as_ptr(), mask.as_mut_ptr(), count, out.as_ptr(), &mut ctx, err)
-    })?;
-    Ok(ctx)
+    // SAFETY: `prog`, `input`, `mask`, and `out` are valid for `count` rows.
+    unsafe {
+        pg_try_call(|| {
+            let ctx = sift_vexpr_ctx_new(sift_pg_base::pg::externs::CurrentMemoryContext);
+            sift_vexpr_eval(
+                ctx.as_mut(),
+                prog.as_ptr().cast::<sift_pg_base::abi::agg_types::CSiftVexprProg>().as_ref(),
+                input.as_ptr().cast(),
+                mask.as_ptr(),
+                count as u16,
+                out.as_ptr().cast::<crate::vexpr_eval::CSiftVexprOut>().as_mut(),
+            );
+            ctx.cast()
+        })
+    }
 }
 pub(super) fn check_free(ctx: &mut SiftVexprCtx) -> TestResult<()> {
-    call_host(|err| unsafe { sift_check_free(ctx.as_ptr(), err) })
+    // SAFETY: `ctx` was allocated by `check_eval`.
+    unsafe { pg_try_call(|| sift_vexpr_ctx_free(ctx.as_ptr().cast())) }
 }
 pub(super) fn check_launch(
     workers: i32,
@@ -154,40 +337,87 @@ pub(super) fn check_launch(
     batch: i64,
     data: &[u8],
 ) -> TestResult<(*mut ParallelContext, *mut SiftParCoord, *mut c_void, i32)> {
-    let (mut ctx, mut shared, mut queues, mut launched) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0i32);
-    call_host(|err| unsafe {
-        sift_check_launch(
-            workers,
-            coord_size,
-            data.len() as u64,
-            chunks,
-            parts,
-            batch,
-            data.as_ptr().cast_mut(),
-            &mut ctx,
-            &mut shared,
-            &mut queues,
-            &mut launched,
-            err,
-        )
-    })?;
-    Ok((ctx, shared.cast(), queues, launched))
+    // SAFETY: launches a PostgreSQL parallel context with `sift_radix_test_worker` and two DSM chunks.
+    unsafe {
+        pg_try_call(|| {
+            pg_sys::EnterParallelMode();
+            let pcxt = pg_sys::CreateParallelContext(c"pg_sift".as_ptr(), c"sift_radix_test_worker".as_ptr(), workers);
+            let bytes = data.len();
+            (*pcxt).estimator.space_for_chunks += buffer_align(coord_size as usize);
+            (*pcxt).estimator.space_for_chunks += buffer_align(bytes + SIFT_PAR_SHM_ALIGN);
+            (*pcxt).estimator.number_of_keys += 2;
+            pg_sys::InitializeParallelDSM(pcxt);
+            if (*pcxt).seg.is_null() {
+                return Err(SiftError::oom("no shared memory for the parallel test", ""));
+            }
+            let raw_sh = pg_sys::shm_toc_allocate((*pcxt).toc, bytes + SIFT_PAR_SHM_ALIGN);
+            let sh_p = raw_sh.map_addr(|a| (a + (SIFT_PAR_SHM_ALIGN - 1)) & !(SIFT_PAR_SHM_ALIGN - 1));
+            if bytes > 0 {
+                sift_pg_base::guard::copy_opt(data.as_ptr(), sh_p.cast::<u8>(), bytes);
+            }
+            let coord_raw = pg_sys::shm_toc_allocate((*pcxt).toc, coord_size as usize);
+            let coord =
+                sift_par_coord_init(coord_raw, (*pcxt).seg.cast(), chunks as u32, workers, parts as u32, batch as u32);
+            pg_sys::shm_toc_insert((*pcxt).toc, PAR_KEY_COORD, coord.cast());
+            pg_sys::shm_toc_insert((*pcxt).toc, PAR_KEY_DATA, sh_p);
+            pg_sys::LaunchParallelWorkers(pcxt);
+            let queues = sift_par_leader_queues(coord, (*pcxt).seg.cast(), pcxt.cast()).cast::<c_void>();
+            Ok((pcxt, coord.cast::<SiftParCoord>(), queues, (*pcxt).nworkers_launched))
+        })?
+    }
 }
 pub(super) fn check_finish(
     ctx: &mut ParallelContext,
     coord: &mut SiftParCoord,
 ) -> TestResult<(u64, u64, u64, i64, i64)> {
-    let (mut rows, mut groups, mut chunks, mut parts, mut spills) = (0, 0, 0, 0, 0);
-    call_host(|err| unsafe {
-        sift_check_finish(ctx, coord.as_ptr(), &mut rows, &mut groups, &mut chunks, &mut parts, &mut spills, err)
-    })?;
-    Ok((rows, groups, chunks, parts, spills))
+    // SAFETY: `ctx` and `coord` were created by `check_launch`.
+    unsafe {
+        pg_try_call(|| {
+            pg_sys::WaitForParallelWorkersToFinish(ctx);
+            let c = &*coord.as_ptr().cast::<CSiftParCoord>();
+            let mut spilled = 0i64;
+            for i in 0..(c.n_parts as usize) {
+                spilled += i64::from(c.parts[i].spilled.load(Ordering::Relaxed));
+            }
+            let rows = c.total_rows_scanned.load(Ordering::Relaxed);
+            let groups = c.total_groups_out.load(Ordering::Relaxed);
+            let chunks = u64::from(c.next_free_chunk.load(Ordering::Relaxed).min(c.max_chunks));
+            let parts = i64::from(c.n_parts);
+            pg_sys::DestroyParallelContext(ctx);
+            pg_sys::ExitParallelMode();
+            (rows, groups, chunks, parts, spilled)
+        })
+    }
+}
+pub(super) fn check_attach(
+    seg: &c_void,
+    toc: &c_void,
+) -> TestResult<(*mut SiftParCoord, *mut c_void, *mut sift_abi::handles::ShmMqHandle)> {
+    // SAFETY: `seg` and `toc` are the parallel worker's DSM segment and TOC.
+    unsafe {
+        pg_try_call(|| {
+            let coord = pg_sys::shm_toc_lookup(ptr::from_ref(toc).cast_mut().cast(), PAR_KEY_COORD, false);
+            let data = pg_sys::shm_toc_lookup(ptr::from_ref(toc).cast_mut().cast(), PAR_KEY_DATA, false);
+            let queue = sift_par_worker_attach(coord.cast(), ptr::from_ref(seg).cast_mut());
+            (coord.cast::<SiftParCoord>(), data, queue.cast())
+        })
+    }
+}
+pub(super) fn check_detach(queue: &mut sift_abi::handles::ShmMqHandle) -> TestResult<()> {
+    // SAFETY: `queue` was attached by `check_attach`.
+    unsafe { pg_try_call(|| pg_sys::shm_mq_detach(ptr::from_mut(queue).cast())) }
 }
 pub(super) fn check_rows_scanned(coord: &SiftParCoord, count: u64) {
-    let _ = unsafe { sift_check_rows_scanned(coord.as_ptr(), count) };
+    // SAFETY: `coord` is a live shared `CSiftParCoord`.
+    unsafe {
+        (*coord.as_ptr().cast::<CSiftParCoord>()).total_rows_scanned.fetch_add(count, Ordering::Relaxed);
+    }
 }
 pub(super) fn check_groups_out(coord: &SiftParCoord, count: u64) {
-    let _ = unsafe { sift_check_groups_out(coord.as_ptr(), count) };
+    // SAFETY: `coord` is a live shared `CSiftParCoord`.
+    unsafe {
+        (*coord.as_ptr().cast::<CSiftParCoord>()).total_groups_out.fetch_add(count, Ordering::Relaxed);
+    }
 }
 pub(super) fn check_store(oid: u32, table: bool) -> TestResult<*mut SiftStoreOps> {
     let mut out = ptr::null_mut();

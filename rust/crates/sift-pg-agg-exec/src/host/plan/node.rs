@@ -33,4 +33,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn pipe_is_pure(p: sift_pg_base::pg::borrow::PgRef<'_, crate::abi::spec::CSiftAggPipe>, no_gate: bool) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_vec_col(spec: *const crate::abi::spec::CSiftAggSpec, v: core::ffi::c_int) -> *const crate::shared::exec_vexpr_expr_str::CSiftAggCol;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_vec_fclause(spec: *const crate::abi::spec::CSiftAggSpec, v: core::ffi::c_int) -> core::ffi::c_int;
+    #[cfg(all(feature = "host-pg", feature = "testing"))] [] safe fn sift_agg_choose_workers_test(input: &sift_abi::handles::SiftCostInputs, selectivity: f64, is_preagg: bool, is_streaming: bool, fixed_cost: f64, max_workers: core::ffi::c_int, startup_out: &mut f64, total_out: &mut f64) -> core::ffi::c_int;
+    #[cfg(all(feature = "host-pg", feature = "testing"))] [unsafe] unsafe fn zone_open_session() -> Option<core::ptr::NonNull<sift_abi::handles::ZoneOff>>;
 }
