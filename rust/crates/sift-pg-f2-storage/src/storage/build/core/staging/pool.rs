@@ -25,7 +25,7 @@ pub struct SharedArea(*mut pg::dsa_area);
 impl SharedArea {
     /// # Safety
     /// `area` must stay attached while this value is in use, and no worker may read a chunk that another one writes.
-    pub const unsafe fn new(area: *mut pg::dsa_area) -> Self {
+    pub const fn new(area: *mut pg::dsa_area) -> Self {
         Self(area)
     }
 
@@ -48,13 +48,11 @@ impl SharedArea {
         if chunk == 0 {
             return Ok(None);
         }
-        // SAFETY: the chunk is new and has as many bytes as the parts.
-        unsafe {
-            let mut to = guard(|| pg::dsa_get_address(self.0, chunk))?.cast::<u8>();
-            for part in parts {
-                to.copy_from_nonoverlapping(part.as_ptr(), part.len());
-                to = to.add(part.len());
-            }
+        let mut to = self.bytes_mut(chunk, bytes)?;
+        for part in parts {
+            let (dst, rest) = to.split_at_mut(part.len());
+            dst.copy_from_slice(part);
+            to = rest;
         }
         Ok(Some(chunk))
     }

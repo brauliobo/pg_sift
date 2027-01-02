@@ -19,6 +19,7 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_EXT_KEY_MARKS;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::key_marks::reader::KeyMarks;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::mem::alloc_typed;
@@ -53,7 +54,7 @@ fn w4b_without_row(bits: &mut *mut u64, all: &[u64], row: u16) -> Result<(), sif
             sift_pg_base::guard::copy_opt(all.as_ptr(), cp, all.len());
             *bits = cp;
         }
-        *(*bits).add(usize::from(row >> 6)) &= !(1u64 << (row & 63));
+        opt_slice_mut(*bits, all.len())[usize::from(row >> 6)] &= !(1u64 << (row & 63));
         Ok(())
     }
 }
@@ -81,12 +82,14 @@ pub fn sift_f2d_compact_dv_walk_bits_try(
             let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller_cx);
             let all_sl = sift_r3_dv_gran_bits(&g).inspect_err(|_| sift_dv_gran_free(&mut g))?.leak();
             let all = all_sl.as_mut_ptr();
-            *dr.all.add(id) = all;
+            opt_slice_mut(dr.all, grows.len())[id] = all;
             if !sealed {
                 let mut settled = all;
                 let mut committed = all;
-                for i in 0..g.ndead as usize {
-                    let x = (*g.xmax.add(i)).xmax;
+                let xmax = opt_slice(g.xmax, g.ndead as usize);
+                let rows = opt_slice(g.rows, g.ndead as usize);
+                for (&xm, &row) in xmax.iter().zip(rows.iter()) {
+                    let x = xm.xmax;
                     if x == 0 {
                         continue;
                     }
@@ -101,14 +104,13 @@ pub fn sift_f2d_compact_dv_walk_bits_try(
                     if hs != SIFT_H_ABORTED {
                         dr.unsettled = true;
                     }
-                    let row = *g.rows.add(i);
                     w4b_without_row(&mut settled, all_sl, row)?;
                     if hs != SIFT_H_COMMITTED_NEW {
                         w4b_without_row(&mut committed, all_sl, row)?;
                     }
                 }
-                *dr.settled.add(id) = settled;
-                *dr.committed.add(id) = committed;
+                opt_slice_mut(dr.settled, grows.len())[id] = settled;
+                opt_slice_mut(dr.committed, grows.len())[id] = committed;
             }
             drop(_caller_mcxt);
             sift_dv_gran_free(&mut g);
@@ -175,11 +177,7 @@ fn load_part_marks(r: &mut CompactRanges<'_>, idx: usize) -> Result<(), sift_hos
                     let ngranules = part.ngranules();
                     if !blob.is_null() {
                         let key = &*(&raw const r.keys).cast();
-                        let marks = HeldKeyMarks::open(
-                            sift_pg_base::guard::opt_slice(blob.cast(), len as usize),
-                            key,
-                            ngranules,
-                        )?;
+                        let marks = HeldKeyMarks::open(opt_slice(blob.cast(), len as usize), key, ngranules)?;
                         if marks.get().is_some_and(|marks| marks.check().is_ok()) {
                             r.range[idx].marks = marks;
                         }

@@ -175,17 +175,14 @@ impl Build<'_> {
     pub(in crate::storage::build::core) fn add(&mut self, row: ScanRow<'_>, is_alive: bool) -> Result<(), SiftError> {
         let mut del = CPendDelRec { tid: 0, xmax: 0, cmax: 0 };
         let (mut xmin, mut cmin) = (FROZEN_TRANSACTION_ID, 0);
-        // SAFETY: the scan hands over a live row.
-        unsafe {
-            if let Some(unique) = self.unique.as_mut().filter(|_| is_alive) {
-                unique.add(row.values, row.isnull)?;
-            }
-            if !is_alive {
-                let mut held = false;
-                sift_r3_bld_read_ended_try(self.heap, *row.tid, &mut xmin, &mut cmin, &mut del, &mut held)?;
-                if !held {
-                    return Ok(());
-                }
+        if let Some(unique) = self.unique.as_mut().filter(|_| is_alive) {
+            unsafe { unique.add(row.values, row.isnull)? };
+        }
+        if !is_alive {
+            let mut held = false;
+            sift_r3_bld_read_ended_try(self.heap, *row.tid, &mut xmin, &mut cmin, &mut del, &mut held)?;
+            if !held {
+                return Ok(());
             }
         }
         let (tid, key) = self.read_row(row)?;
@@ -212,17 +209,15 @@ impl Build<'_> {
 
     /// Reads the heap, `scan` of it when workers share the scan, and stages or writes its rows. Returns how many there
     /// were.
-    ///
-    /// # Safety
-    /// `info` must be that of the index, `scan` and `sort` null or live.
-    pub unsafe fn scan(
+    pub fn scan(
         &mut self,
         info: &mut sift_pg_sys::pg::IndexInfo,
-        mut scan: *mut HostIndexScan,
+        scan: Option<&mut HostIndexScan>,
         is_leader: bool,
         sort: Option<&mut crate::storage::build::core::par::CSortCoordinateData>,
     ) -> Result<f64, SiftError> {
-        // SAFETY: the caller promises it, and nothing uses the build through `self` while the scan hands it rows.
+        let mut scan_ptr = scan.map_or(ptr::null_mut(), |s| s.as_ptr());
+        // SAFETY: the caller hands over the index info, and nothing uses the build through `self` while scanning.
         let count = unsafe {
             let flags = sift_r3_bld_info_flags(info);
             if is_leader && flags.is_concurrent {
@@ -230,17 +225,17 @@ impl Build<'_> {
                 sift_pg_base::host_result!(sift_r3_f2_concurrent_build_scan(
                     self.heap,
                     self.index,
-                    scan.as_ref(),
+                    scan_ptr.as_ref(),
                     &mut out_scan
                 ))?;
-                scan = out_scan.cast();
+                scan_ptr = out_scan.cast();
             }
             let parallel = sort.is_some();
             if parallel || self.needs_unique_sort()? {
                 self.unique = KeySort::new(self.heap, self.index, self.participants, sort)?;
             }
             let (heap, index) = (self.heap, self.index);
-            let count = sift_r3_bld_table_index_scan_try(&*heap, &*index, info, is_leader, self, scan.as_ref())?;
+            let count = sift_r3_bld_table_index_scan_try(&*heap, &*index, info, is_leader, self, scan_ptr.as_ref())?;
             if let Some(unique) = self.unique.take() {
                 unique.finish(parallel)?;
             }

@@ -16,6 +16,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::RelFields as _;
 const VALIDATE_STORE_PAYLOAD_KB: c_int = ((VALIDATE_STORE_KB - 64) / 2) as c_int;
 const VALIDATE_PARTICIPANT_KB: usize = 64 + 64 + 64 + 16;
@@ -50,8 +51,11 @@ fn window_size(plan: &CValidationPlan, start: u32) -> u32 {
     plan.capacity.min(plan.nwords - start)
 }
 #[inline]
-unsafe fn plan_words(plan: *mut CValidationPlan) -> *mut u64 {
-    unsafe { plan.byte_add(core::mem::size_of::<CValidationPlan>()).cast::<u64>() }
+fn plan_words_mut(plan: &mut CValidationPlan, count: usize) -> &mut [u64] {
+    unsafe {
+        let raw = opt_slice_mut(ptr::from_mut(plan).cast::<u8>(), plan_size(count as u32));
+        opt_slice_mut(raw[core::mem::size_of::<CValidationPlan>()..].as_mut_ptr().cast(), count)
+    }
 }
 pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_val_cands_begin_try, sift_r3_val_cands_collect_try, sift_r3_val_cands_insert_end_try,
@@ -81,12 +85,13 @@ fn plan_validation(heap: &HostRel, spill: &mut c_int) -> Result<*mut CValidation
         let loop_res = (|| -> Result<(), SiftError> {
             for start in (0..nwords).step_by(capacity as usize) {
                 let count = window_size(plan, start);
-                let words = crate::guard::opt_slice_mut(plan_words(plan_ptr), count as usize);
+                let words = plan_words_mut(plan, count as usize);
                 sift_pg_base::pg::check_interrupts()?;
-                plan.selected += sift_r3_val_fill_vm_window_try(heap, &mut vm_buf, nblocks, start, words)?;
+                let sel = sift_r3_val_fill_vm_window_try(heap, &mut vm_buf, nblocks, start, words)?;
                 if *spill >= 0 {
                     sift_r3_val_file_write_try(*spill, words, (start as i64) * 8)?;
                 }
+                plan.selected += sel;
             }
             Ok(())
         })();
@@ -112,7 +117,8 @@ fn claim_word(
             sift_r3_par_spin_acquire(&mut (*plan_ptr).lock);
             let pos = (*plan_ptr).next;
             if pos < (*plan_ptr).end {
-                *word_out = *plan_words(plan_ptr).add((pos % (*plan_ptr).capacity) as usize);
+                let cap = (*plan_ptr).capacity as usize;
+                *word_out = plan_words_mut(&mut *plan_ptr, cap)[(pos as usize) % cap];
                 *base_out = pos * VALIDATE_BLOCKS_PER_WORD;
                 (*plan_ptr).next += 1;
                 sift_r3_par_spin_release(&mut (*plan_ptr).lock);
@@ -127,7 +133,7 @@ fn claim_word(
                     waiting = true;
                 } else {
                     let count = (*plan_ptr).capacity.min((*plan_ptr).nwords - pos);
-                    let words = crate::guard::opt_slice_mut(plan_words(plan_ptr), count as usize);
+                    let words = plan_words_mut(&mut *plan_ptr, count as usize);
                     sift_r3_val_file_read_try(spill, words, (pos as i64) * 8)?;
                     sift_r3_par_spin_acquire(&mut (*plan_ptr).lock);
                     (*plan_ptr).end += count;
@@ -245,18 +251,16 @@ fn validate_parallel(
         (*sh_ptr).plan_offset = offset;
         (*sh_ptr).scanned.store(0, Ordering::Relaxed);
         (*sh_ptr).blocks.store(0, Ordering::Relaxed);
-        let build_raw = ptr::from_ref(build).cast::<u8>().add(core::mem::size_of::<CBuildSnapshot>());
-        sift_pg_base::guard::copy_opt(
-            build_raw,
-            sh_ptr.cast::<u8>().add(core::mem::size_of::<CValidationShared>()),
-            build.bytes,
-        );
-        sift_pg_base::guard::copy_opt(
-            ptr::from_ref(plan_ptr).cast::<u8>(),
-            sh_ptr.cast::<u8>().add(offset),
-            plan_size(plan_ptr.end),
-        );
-        sift_r3_val_mq_create_receivers_try((*ldr).parts, workers)?;
+        let build_bytes =
+            opt_slice(ptr::from_ref(build).cast::<u8>(), core::mem::size_of::<CBuildSnapshot>() + build.bytes);
+        let build_raw = &build_bytes[core::mem::size_of::<CBuildSnapshot>()..];
+        let sh_bytes = opt_slice_mut(sh_ptr.cast::<u8>(), offset + plan_size(plan_ptr.capacity));
+        let sh_hdr = core::mem::size_of::<CValidationShared>();
+        sh_bytes[sh_hdr..sh_hdr + build.bytes].copy_from_slice(build_raw);
+        let plan_len = plan_size(plan_ptr.end);
+        sh_bytes[offset..offset + plan_len].copy_from_slice(opt_slice(ptr::from_ref(plan_ptr).cast::<u8>(), plan_len));
+        let parts = opt_slice_mut((*ldr).parts.cast::<u8>(), workers as usize * VALIDATE_QUEUE_BYTES);
+        sift_r3_val_mq_create_receivers_try(parts)?;
         let launched = sift_r3_val_launch_workers_try(&mut *ldr)?;
         if launched == 0 {
             (crate::host::bindings().crt.sift_par_end)(ldr.cast());
@@ -264,7 +268,7 @@ fn validate_parallel(
         }
         let mut c = CCandidateRows { cx: ptr::null_mut(), peak: 0, rows: ptr::null_mut(), desc: ptr::null_mut() };
         let par_res = (|| -> Result<(), SiftError> {
-            let claims = sh_ptr.byte_add(offset).cast::<CValidationPlan>();
+            let claims = sh_bytes[offset..].as_mut_ptr().cast::<CValidationPlan>();
             c.cx = sift_pg_base::pg::mcxt::mcxt_create_small(ptr::null_mut(), c"sift validation candidates")?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(c.cx);
             let cres = sift_r3_val_cands_begin_try(VALIDATE_STORE_PAYLOAD_KB);
@@ -330,18 +334,27 @@ pub unsafe fn sift_r3_f2_validation_capture(
 pub use crate::f2::storage::build::core::pg::par_val::sift_r3_val_heap_blocks as sift_f2_validation_heap_blocks;
 pub unsafe fn sift_rs_f2_validate_worker(p_0: *mut sift_abi::handles::DsmSegment, p_1: *mut c_void) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || sift_r3_f2_validate_worker(p_0.cast(), p_1))
+        sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || {
+            sift_r3_f2_validate_worker(&mut *p_0.cast(), &mut *p_1.cast())
+        })
     };
 }
-pub unsafe fn sift_r3_f2_validate_worker(seg: *mut c_void, toc: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_f2_validate_worker(
+    seg: &mut sift_pg_sys::pg::dsm_segment,
+    toc: &mut sift_pg_sys::pg::shm_toc,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut w = CParWorker::default();
         sift_r3_par_worker_begin_try(&mut w, toc)?;
         let sh_ptr = w.shared.cast::<CValidationShared>();
-        let handle = sift_r3_val_worker_mq_attach_try(w.parts, sift_r3_par_worker_number(), seg)?;
+        let worker_idx = sift_r3_par_worker_number() as usize;
+        let parts = opt_slice_mut(w.parts.cast::<u8>(), (worker_idx + 1) * VALIDATE_QUEUE_BYTES);
+        let handle = sift_r3_val_worker_mq_attach_try(parts, worker_idx, seg)?;
         let blocks = sift_r3_val_heap_blocks(sift_pg_base::pg::held(w.heap))?;
-        let plan = sh_ptr.byte_add((*sh_ptr).plan_offset).cast::<CValidationPlan>();
-        let build_raw = sh_ptr.cast::<u8>().add(core::mem::size_of::<CValidationShared>());
+        let plan_off = (*sh_ptr).plan_offset;
+        let sh_bytes = opt_slice_mut(sh_ptr.cast::<u8>(), plan_off + core::mem::size_of::<CValidationPlan>());
+        let plan = sh_bytes[plan_off..].as_mut_ptr().cast::<CValidationPlan>();
+        let build_raw = &sh_bytes[core::mem::size_of::<CValidationShared>()..plan_off];
         let build_snap = sift_r3_val_restore_snap_try(build_raw)?;
         let sres = scan_candidates(
             sift_pg_base::pg::held(w.heap),
@@ -433,8 +446,9 @@ pub fn sift_r3_f2_validate_concurrent(
             }
             if (*plan_ptr).selected != 0 && workers == 0 {
                 let scanned = AtomicU64::new(0);
-                let build_raw = build.cast::<u8>().add(core::mem::size_of::<CBuildSnapshot>());
-                let build_snap = sift_r3_val_restore_snap_try(build_raw)?;
+                let build_bytes =
+                    opt_slice(build.cast::<u8>(), core::mem::size_of::<CBuildSnapshot>() + (*build).bytes);
+                let build_snap = sift_r3_val_restore_snap_try(&build_bytes[core::mem::size_of::<CBuildSnapshot>()..])?;
                 scan_candidates(
                     sift_pg_base::pg::held(heap),
                     sift_pg_base::pg::held(index),

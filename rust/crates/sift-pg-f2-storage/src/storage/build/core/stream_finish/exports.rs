@@ -1,7 +1,7 @@
 use super::*;
 use crate::f2::storage::root::stor::part_io::sift_r3_pf_abandon_quiet;
 use sift_abi::handles::SiftPartStreamWriter;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 fn append_section(sections: &mut [CSecInput], count: &mut c_int, tag: u16, flags: u16, data: *const u8, len: u64) {
     sections[*count as usize] = CSecInput { tag, flags, data, len, ..CSecInput::default() };
     *count += 1;
@@ -145,7 +145,7 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
             crate::f2::storage::granule::part::write::sift_r3_part_add_tstride_section(
                 &mut secs,
                 &mut nsec,
-                sift_pg_base::guard::opt_slice_mut(w.tstride_off, ng as usize + 1),
+                opt_slice_mut(w.tstride_off, ng as usize + 1),
                 &w.tstride,
             )?;
         }
@@ -182,15 +182,17 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
             });
         let has_marks = marks.is_some();
         if let Some(sh) = sh {
+            let dict_seen = opt_slice(w.dict_seen, nc as usize);
+            let sh_dicts = opt_slice(sh.dicts, nc as usize);
             for c in 0..nc as usize {
-                let seen = *w.dict_seen.add(c);
+                let seen = dict_seen[c];
                 if !seen.is_null() {
-                    let d = &*(*sh.dicts.add(c)).cast::<crate::f2::storage::compact::dict::CDictEnc>();
+                    let d = &*sh_dicts[c].cast::<crate::f2::storage::compact::dict::CDictEnc>();
                     crate::f2::storage::part::marks::sift_f2_col_stats_codes(
                         &mut *w.col_stats.cast(),
                         c as c_int,
                         d,
-                        sift_pg_base::guard::opt_slice(seen, (d.n as usize).div_ceil(64)),
+                        opt_slice(seen, (d.n as usize).div_ceil(64)),
                     );
                 }
             }
@@ -264,7 +266,7 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
             append_section(&mut secs, &mut nsec, SEC_UNIQUE_FILTER, 0, bytes.as_ptr().cast(), bytes.len() as u64);
         }
         w.time_flags = sift_r3_bs_part_zones_time_bounds(
-            sift_pg_base::guard::opt_slice(w.zones, (ng as usize) * (nc as usize)),
+            opt_slice(w.zones, (ng as usize) * (nc as usize)),
             ng,
             1,
             nc,
@@ -291,7 +293,7 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
             let mut pin = make_part_in(w, nc, part_flags, ng, secs.as_ptr(), nsec, fmt21_flags, 0, false);
             let mut req_compat = 0u64;
             let _compressed = crate::storage::part::sec_comp::sift_rs_part_prepare_sections(
-                sift_pg_base::guard::opt_slice_mut(secs.as_mut_ptr().cast(), nsec as usize),
+                opt_slice_mut(secs.as_mut_ptr().cast(), nsec as usize),
                 hdr_ver,
                 &mut pin.fmt21_flags,
                 &mut req_compat,
@@ -333,21 +335,20 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
                 if w.cur_ext_blk == 0 {
                     w.nextents -= 1;
                 } else {
-                    (*w.extents.add((w.nextents - 1) as usize)).nblocks = w.cur_ext_blk;
+                    let exts = opt_slice_mut(w.extents, w.nextents as usize);
+                    exts[(w.nextents - 1) as usize].nblocks = w.cur_ext_blk;
                 }
                 sift_r3_bs_fsm_release_try(&*w.rel, &[unused])?;
             }
             let ninline = (((SIFT_PAGE_PAYLOAD as u32) - fixed - inline_bytes) / 8).min(w.nextents as u32);
             let mut extlist = INVALID_BLOCK_NUMBER;
             if (ninline as c_int) < w.nextents {
+                let exts = opt_slice(w.extents, w.nextents as usize);
                 crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded(
                     &*w.rel,
                     w.part_gen,
                     w.part_id,
-                    sift_pg_base::guard::opt_slice(
-                        w.extents.add(ninline as usize),
-                        (w.nextents - (ninline as c_int)) as usize,
-                    ),
+                    &exts[ninline as usize..],
                     None,
                     &mut extlist,
                 )?;
@@ -364,7 +365,7 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
                 &secs[..nsec as usize],
                 &mut dir[..nsec as usize],
                 w.stream_off,
-                sift_pg_base::guard::opt_slice(w.extents, ninline as usize),
+                opt_slice(w.extents, ninline as usize),
                 w.nextents as u32,
                 extlist,
                 inline_bytes,
@@ -382,7 +383,7 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
             w.hdr_blk = INVALID_BLOCK_NUMBER;
             let tid_bounds = [w.tid_min, w.tid_max];
             let excs = w.excs.len > 0;
-            let exc_bytes = excs.then(|| sift_pg_base::guard::opt_slice(w.excs.data, w.excs.len as usize));
+            let exc_bytes = excs.then(|| opt_slice(w.excs.data, w.excs.len as usize));
             d = crate::f2::storage::part::base::format_exports::sift_part_build_desc(
                 &pin,
                 hdr_blk,
@@ -393,14 +394,14 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
                 exc_bytes,
             );
         }
-        let d_bytes = (&raw mut d).cast::<u8>();
-        *d_bytes.add(9) = (if has_marks { SIFT_PART_EXT_KEY_MARKS } else { 0 })
+        let d_bytes = opt_slice_mut(ptr::from_mut(&mut d).cast::<u8>(), core::mem::size_of::<CPartDesc>());
+        d_bytes[9] = (if has_marks { SIFT_PART_EXT_KEY_MARKS } else { 0 })
             | (if stats_in { SIFT_PART_EXT_COL_STATS } else { 0 })
             | (if pa_sec.is_some() { SIFT_PART_EXT_PREAGG } else { 0 });
-        sift_pg_base::guard::copy_opt(w.kmin.as_ptr(), d_bytes.add(80), SIFT_BOUND_BYTES);
-        sift_pg_base::guard::copy_opt(w.kmax.as_ptr(), d_bytes.add(120), SIFT_BOUND_BYTES);
-        sift_pg_base::guard::copy_opt(w.tmin.as_ptr().cast::<u8>(), d_bytes.add(160), 16);
-        sift_pg_base::guard::copy_opt(w.tmax.as_ptr().cast::<u8>(), d_bytes.add(176), 16);
+        d_bytes[80..80 + SIFT_BOUND_BYTES].copy_from_slice(&w.kmin);
+        d_bytes[120..120 + SIFT_BOUND_BYTES].copy_from_slice(&w.kmax);
+        d_bytes[160..176].copy_from_slice(opt_slice(w.tmin.as_ptr().cast::<u8>(), 16));
+        d_bytes[176..192].copy_from_slice(opt_slice(w.tmax.as_ptr().cast::<u8>(), 16));
         *desc_out = d;
         Ok(opt_slice(ended, nended as usize))
     }
@@ -452,7 +453,7 @@ pub(crate) fn sift_r3_part_stream_abort(w: &mut StreamWriter<'_>) {
                 &*w.rel,
                 w.part_gen,
                 w.part_id,
-                sift_pg_base::guard::opt_slice(w.extents, w.nextents.max(0) as usize),
+                opt_slice(w.extents, w.nextents.max(0) as usize),
                 w.extlist_blk,
                 w.extlist_n,
                 w.hdr_blk,

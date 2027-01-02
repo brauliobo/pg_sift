@@ -1,7 +1,5 @@
 //! `CREATE INDEX` and `REINDEX`: the build of an index from its heap.
 
-use core::ptr;
-
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -65,25 +63,22 @@ impl Build<'_> {
 
     /// Scans the heap and writes the parts, with workers if there are any.
     fn run(&mut self, info: &mut sift_pg_sys::pg::IndexInfo) -> Result<CIndexBuildResult, SiftError> {
-        // SAFETY: the caller promises it, and the relations are open.
-        unsafe {
-            if let Some(counts) = build_parallel(self, info)? {
-                return Ok(counts);
-            }
-            let flags = sift_r3_bld_info_flags(info);
-            self.refresh_budget(1)?;
-            use sift_pg_base::pg::McxtOps;
-            let stats = self.cx.boxed::<[core::sync::atomic::AtomicU64; 15]>(Default::default())?.leak();
-            if self.ranges.len() > 1 || flags.is_unique {
-                let at_once = spills_at_once(self.est_bytes, pool_memory(self.budget));
-                self.begin_stage((at_once, self.est_bytes as usize), None, stats)?;
-            }
-            sift_r3_bld_gate_scan_try()?;
-            let heap_tuples = self.scan(info, ptr::null_mut(), true, None)?;
-            self.merge_alone(flags)?;
-            sift_r3_bld_stats_set(stats, self.ranges.len() as i32, self.parts_written, 0);
-            Ok(CIndexBuildResult { heap_tuples, index_tuples: 0.0 })
+        if let Some(counts) = build_parallel(self, info)? {
+            return Ok(counts);
         }
+        let flags = sift_r3_bld_info_flags(info);
+        self.refresh_budget(1)?;
+        use sift_pg_base::pg::McxtOps;
+        let stats = self.cx.boxed::<[core::sync::atomic::AtomicU64; 15]>(Default::default())?.leak();
+        if self.ranges.len() > 1 || flags.is_unique {
+            let at_once = spills_at_once(self.est_bytes, pool_memory(self.budget));
+            self.begin_stage((at_once, self.est_bytes as usize), None, stats)?;
+        }
+        sift_r3_bld_gate_scan_try()?;
+        let heap_tuples = self.scan(info, None, true, None)?;
+        self.merge_alone(flags)?;
+        sift_r3_bld_stats_set(stats, self.ranges.len() as i32, self.parts_written, 0);
+        Ok(CIndexBuildResult { heap_tuples, index_tuples: 0.0 })
     }
 }
 

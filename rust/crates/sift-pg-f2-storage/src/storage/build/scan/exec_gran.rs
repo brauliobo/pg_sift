@@ -35,6 +35,7 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap};
 use sift_f2_l0::scan_algo::{eq_pass_selectivity, expand_point_cand_spans, price_filter_prior};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::CTidIndexEntry;
@@ -142,7 +143,7 @@ fn probe_skips(
             return Ok(true);
         }
         let np = CScanPgInfo::load(s).npreds.max(0) as usize;
-        for (k, &sqk) in (sift_pg_base::guard::opt_slice(pp.sq, np)).iter().enumerate() {
+        for (k, &sqk) in (opt_slice(pp.sq, np)).iter().enumerate() {
             let Some(sq_ref) = sqk.cast::<CSkipQuery>().as_mut() else {
                 continue;
             };
@@ -150,7 +151,8 @@ fn probe_skips(
                 continue;
             }
             sift_scan_pg_stat(STAT_SKIP_PROBED, 1);
-            let no_nulls = !zones[k].is_null() && (*zones[k].add((g - g0) as usize)).nnull == 0;
+            let gi = (g - g0) as usize;
+            let no_nulls = !zones[k].is_null() && opt_slice(zones[k], gi + 1)[gi].nnull == 0;
             let sv = skip_probe_one(rel, s, part, skip_ref, sq_ref, g, no_nulls)?;
             if sv == SIFT_SKIP_PRUNE {
                 return Ok(false);
@@ -201,7 +203,7 @@ fn granule_ruled_out(
             }
             return Ok(true);
         }
-        let pp_exc = sift_pg_base::guard::opt_slice(pp.exc, pp.nexc.max(0) as usize);
+        let pp_exc = opt_slice(pp.exc, pp.nexc.max(0) as usize);
         let np = info.npreds.max(0) as usize;
         if pp.npatch > 0 || pp.nexc > 0 {
             for (k, p) in info.predicates().iter().enumerate() {
@@ -213,21 +215,23 @@ fn granule_ruled_out(
             }
         }
         let nrows = pin.granules().get(g as usize).map_or(0, |gd| u32::from(gd.nrows));
+        let preds = info.predicates();
+        let psets = opt_slice_mut(info.psets.cast::<crate::host::CSiftPredSet>(), np);
+        let gi = (g - g0) as usize;
         let mut zone_skip = false;
         for k in 0..np {
             if zone_skip || zones[k].is_null() {
                 continue;
             }
-            let (p, z) = (&*info.preds.add(k), &*zones[k].add((g - g0) as usize));
+            let (p, z) = (&preds[k], &opt_slice(zones[k], gi + 1)[gi]);
             let col_def = &schema.cols()[p.col as usize];
-            let pset = info.psets.cast::<crate::host::CSiftPredSet>().add(k);
             let zv = sift_f2_zone_verdict(
                 from_ref(col_def).cast(),
                 from_ref(p).cast(),
                 z,
                 nrows,
                 exceptions[k],
-                pset.cast(),
+                ptr::from_mut(&mut psets[k]).cast(),
             );
             zone_skip = zv == ZoneVerdict::ZNone;
             decided[k] = zv == ZoneVerdict::ZAll;
@@ -306,20 +310,22 @@ fn scan_granules(
         let info = CScanPgInfo::load(s);
         let tix_ptr =
             if scan_needs_tix(s, px) { super::op_dispatch_ops::scan_pin_tidx(rel, pin)? } else { ptr::null() };
-        let tix = (!tix_ptr.is_null()).then(|| sift_pg_base::guard::opt_slice(tix_ptr, ng));
+        let tix = (!tix_ptr.is_null()).then(|| opt_slice(tix_ptr, ng));
         let np = info.npreds.max(1) as usize;
+        let preds = info.predicates();
         let mut zones = vec![ptr::null::<SiftZone>(); np];
-        for k in 0..info.npreds.max(0) as usize {
-            let col = (*info.preds.add(k)).col;
-            let zp = super::op_dispatch_ops::scan_pin_zones(rel, pin, col)?;
-            zones[k] = if zp.is_null() { ptr::null() } else { zp.add(g0 as usize) };
+        for (k, p) in preds.iter().enumerate() {
+            let zp = super::op_dispatch_ops::scan_pin_zones(rel, pin, p.col)?;
+            zones[k] = if zp.is_null() { ptr::null() } else { &opt_slice(zp, ng)[g0 as usize] };
         }
-        let bound_zones = if !info.bound.is_null() {
-            let bcol = *info.sink_leaves.add(info.bound_sink_leaf as usize);
+        let sink_leaves = opt_slice(info.sink_leaves, info.nsink_leaves.max(0) as usize);
+        let bound_zones_ptr = if !info.bound.is_null() {
+            let bcol = sink_leaves[info.bound_sink_leaf as usize];
             super::op_dispatch_ops::scan_pin_zones(rel, pin, bcol)?
         } else {
             ptr::null()
         };
+        let bound_zones = (!bound_zones_ptr.is_null()).then(|| opt_slice(bound_zones_ptr, ng));
         let gcx = ExactCxGuard::new(McxtRef::from_raw(info.cx), c"sift f2 granule")?;
         let mut win_dec = vec![false; SIFT_PF_WINDOW_GRANULES * np];
         let mut win_exc = vec![false; SIFT_PF_WINDOW_GRANULES * np];
@@ -335,7 +341,7 @@ fn scan_granules(
         let mut cand = [0u16; SIFT_GRANULE_ROWS / (SIFT_NULL_SPARSE_MAX_DIV as usize) + 1];
         let mut dec_buf = vec![false; np];
         let mut exc_buf = vec![false; np];
-        let pp_exc = sift_pg_base::guard::opt_slice(pp.exc, pp.nexc.max(0) as usize);
+        let pp_exc = opt_slice(pp.exc, pp.nexc.max(0) as usize);
         let has_rm = info.flag(FLG_HAS_ROW_MASK);
         for g in g0..g1 {
             check_interrupts()?;
@@ -379,7 +385,7 @@ fn scan_granules(
                     snap,
                     px,
                     zones: &zones,
-                    bound_zones: (!bound_zones.is_null()).then(|| sift_pg_base::guard::opt_slice(bound_zones, ng)),
+                    bound_zones,
                     window: &mut win,
                     tix,
                     offer_zones: &mut offer_zones,
@@ -390,10 +396,12 @@ fn scan_granules(
             if win.skipped[wi] {
                 continue;
             }
-            if !info.preloaded.is_null() && !bound_zones.is_null() {
-                let bcol = *info.sink_leaves.add(info.bound_sink_leaf as usize);
+            if !info.preloaded.is_null()
+                && let Some(bz) = bound_zones
+            {
+                let bcol = sink_leaves[info.bound_sink_leaf as usize];
                 let bexc = sift_f2_exc_has(pp.exc, pp.nexc, g, bcol);
-                if f2_bound_excludes(info.bound.as_ref(), bound_zones.add(g as usize).as_ref(), bexc) {
+                if f2_bound_excludes(info.bound.as_ref(), bz.get(g as usize), bexc) {
                     sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
                     continue;
                 }
@@ -425,7 +433,7 @@ fn scan_granules(
                 let _mg = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
                 super::op_dispatch_ops::scan_cfstr_memo_open(gcx.as_mcxt())?;
                 if !info.preloaded.is_null() && !(*info.preloaded).decided.is_null() {
-                    dec_buf.copy_from_slice(sift_pg_base::guard::opt_slice((*info.preloaded).decided, np));
+                    dec_buf.copy_from_slice(opt_slice((*info.preloaded).decided, np));
                 } else {
                     dec_buf.copy_from_slice(&win_dec[wi * np..(wi + 1) * np]);
                 }
@@ -568,9 +576,11 @@ fn price_filter(
         let mut init: Vec<SiftConjunctInit> = order.states().iter().map(SiftConjunctInit::from).collect();
         let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
         let ng = pin.granules().len();
+        let preds = info.predicates();
+        let cfs = opt_slice(pp.cf, np);
         for (k, slot) in init.iter_mut().enumerate().take(np) {
-            let p = &*info.preds.add(k);
-            let dc = (*pp.cf.add(k)).part.cast::<CSiftDictPredCache>().as_ref();
+            let p = &preds[k];
+            let dc = cfs[k].part.cast::<CSiftDictPredCache>().as_ref();
             let (has_dict, n_matches, n_maybe, total_dict) = scan_dict_cache_info(dc);
             let is_int_eq =
                 !has_dict && p.op == COL_CMP_EQ && sv.col(p.col as usize).is_some_and(|c| c.store == SIFT_COLS_INT);
@@ -631,7 +641,7 @@ pub(crate) fn part_open_slot_impl(
             cx.pp.patch = if patch.is_empty() { ptr::null() } else { patch.as_ptr() };
             cx.pp.npatch = patch.len() as i32;
         }
-        let exc_sl = sift_pg_base::guard::opt_slice(cx.pp.exc, cx.pp.nexc.max(0) as usize);
+        let exc_sl = opt_slice(cx.pp.exc, cx.pp.nexc.max(0) as usize);
         let part_ref = &*pin.part_ptr();
         if !(scan_part_preds_impl(rel, s, schema, part_ref, exc_sl, &mut cx.pp)?) {
             sift_scan_pg_stat(STAT_PART_PRUNED, 1);

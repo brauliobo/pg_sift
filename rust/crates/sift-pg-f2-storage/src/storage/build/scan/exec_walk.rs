@@ -252,7 +252,8 @@ pub(crate) fn scan_slab_impl(
         let nwords = rbn.div_ceil(64);
         let (live, maybe) = if has_sink {
             let l = pg_alloc_in(slab_cx.as_ptr(), 2 * (nwords + 1) * size_of::<u64>(), true)?.cast::<u64>();
-            (l, l.add(nwords + 1))
+            let (l_sl, m_sl) = crate::guard::opt_slice_mut(l, 2 * (nwords + 1)).split_at_mut(nwords + 1);
+            (l_sl.as_mut_ptr(), m_sl.as_mut_ptr())
         } else {
             (ptr::null_mut(), ptr::null_mut())
         };
@@ -316,22 +317,18 @@ pub unsafe extern "C" fn scan_slab(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn walk_units_impl(
+pub(crate) fn walk_units_impl(
     rel: &HostRel,
     s: &HostF2Scan,
     plan: &CPlanSnapshotPrefix,
     snap: Option<&HostSnap>,
     staged: &[u64],
     want_px: bool,
-    fn_cb: *const c_void,
-    arg: *mut c_void,
+    mut emit: impl FnMut(&CF2Unit) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
         let info = CScanPgInfo::load(s);
         let mut plan_ptr: *const CPlanSnapshotPrefix = plan;
-        let cb: unsafe extern "C" fn(*mut HostF2Scan, *mut HostRel, *const CF2Unit, *mut c_void) =
-            *(&raw const fn_cb).cast();
-        let mut emit = |unit: &CF2Unit| pg_try(|| cb(s.as_ptr(), rel.as_ptr(), unit, arg));
         if want_px && info.flag(FLG_FRONTIER_READY) {
             return (crate::host::bindings().agg.sift_f2_walk_units_frontier)(rel, s, plan, snap, staged, &mut emit);
         }
@@ -350,11 +347,12 @@ pub(crate) unsafe fn walk_units_impl(
         let key_sig = rel_key_sig(rel);
         let first = sift_f2_first_reaching(plan_ptr, info.keys_lo);
         let nparts_total = (*plan_ptr).npartitions() as c_int;
+        let tails_sl = crate::guard::opt_slice(tails, nparts_total.max(0) as usize);
         for i in first..nparts_total {
             check_interrupts()?;
             let iu = i as usize;
-            let e = &(*plan_ptr).partitions()[i as usize];
-            let tv = tails.add(i as usize);
+            let e = &(*plan_ptr).partitions()[iu];
+            let tv: *const CSiftPartTailView = &tails_sl[iu];
             if !sift_manifest_overlaps(e.key_lo.as_ptr(), e.key_hi.as_ptr(), ptr::null(), info.keys_hi) {
                 break;
             }
@@ -435,70 +433,45 @@ pub unsafe extern "C" fn walk_units(
 ) {
     unsafe {
         let open = sift_pg_base::pg::held(rel);
-
+        let cb: unsafe extern "C" fn(*mut HostF2Scan, *mut HostRel, *const CF2Unit, *mut c_void) =
+            *(&raw const fn_cb).cast();
         run_pg(Some(open), || {
             let st = crate::guard::opt_slice(staged, nstaged.max(0) as usize);
-            walk_units_impl(open, &*s, &*plan, snap.as_ref(), st, want_px, fn_cb, arg)
+            walk_units_impl(open, &*s, &*plan, snap.as_ref(), st, want_px, |u| pg_try(|| cb(s, open.as_ptr(), u, arg)))
         });
     }
 }
-#[repr(C)]
-struct CollectCtx {
-    f: *const CSiftF2Rel,
-    schema: *const CSiftColSchema,
-    snap: *mut HostSnap,
-}
-unsafe extern "C" fn collect_unit_cb(s: *mut HostF2Scan, rel: *mut HostRel, u: *const CF2Unit, arg: *mut c_void) {
+fn collect_unit(
+    rel_ref: &HostRel,
+    s_ref: &HostF2Scan,
+    f_ref: &CSiftF2Rel,
+    schema_ref: &CSiftColSchema,
+    snap: Option<&HostSnap>,
+    ur: &CF2Unit,
+) -> Result<(), SiftError> {
     unsafe {
-        let open = sift_pg_base::pg::held(rel);
-
-        run_pg(Some(open), || {
-            let (s_ref, rel_ref) = (&*s, open);
-            let c = &*arg.cast::<CollectCtx>();
-            let ur = &*u;
-            let (f_ref, schema_ref, e_ref) = (&*c.f, &*c.schema, &*ur.e);
-            if ur.d.is_null() {
-                let l0_head = if ur.tv.is_null() { INVALID_BLK } else { (*ur.tv).l0_head };
-                return scan_slab_impl(
-                    rel_ref,
-                    s_ref,
-                    f_ref,
-                    schema_ref,
-                    e_ref,
-                    l0_head,
-                    ur.px.as_ref(),
-                    c.snap.as_ref(),
-                );
-            }
-            let d_ref = &*ur.d;
-            let tv_opt = ur.tv.as_ref();
-            let patched = tv_opt.is_some_and(|t| t.has_col_delta);
-            scan_pg_set(s_ref, 2, ur.d as usize);
-            scan_pg_set(s_ref, 1, 0);
-            let info = CScanPgInfo::load(s_ref);
-            let mut answered = false;
-            if info.flag(FLG_HAS_PART_SINK) && info.npreds == 0 {
-                let clean = info.flag(FLG_WHOLE_PARTS) && ur.px.is_null() && d_ref.dv_blk == INVALID_BLK && !patched;
-                answered = super::op_dispatch_ops::scan_call_part_sink(s_ref, Some(d_ref), clean)?;
-            }
-            let info2 = CScanPgInfo::load(s_ref);
-            scan_pg_set(s_ref, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
-            if !answered {
-                scan_part(
-                    rel_ref,
-                    s_ref,
-                    f_ref,
-                    schema_ref,
-                    e_ref,
-                    tv_opt,
-                    ur.manifest_ver,
-                    d_ref,
-                    ur.px.as_ref(),
-                    c.snap.as_ref(),
-                )?;
-            }
-            Ok(())
-        });
+        let e_ref = &*ur.e;
+        if ur.d.is_null() {
+            let l0_head = if ur.tv.is_null() { INVALID_BLK } else { (*ur.tv).l0_head };
+            return scan_slab_impl(rel_ref, s_ref, f_ref, schema_ref, e_ref, l0_head, ur.px.as_ref(), snap);
+        }
+        let d_ref = &*ur.d;
+        let tv_opt = ur.tv.as_ref();
+        let patched = tv_opt.is_some_and(|t| t.has_col_delta);
+        scan_pg_set(s_ref, 2, ur.d as usize);
+        scan_pg_set(s_ref, 1, 0);
+        let info = CScanPgInfo::load(s_ref);
+        let mut answered = false;
+        if info.flag(FLG_HAS_PART_SINK) && info.npreds == 0 {
+            let clean = info.flag(FLG_WHOLE_PARTS) && ur.px.is_null() && d_ref.dv_blk == INVALID_BLK && !patched;
+            answered = super::op_dispatch_ops::scan_call_part_sink(s_ref, Some(d_ref), clean)?;
+        }
+        let info2 = CScanPgInfo::load(s_ref);
+        scan_pg_set(s_ref, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
+        if !answered {
+            scan_part(rel_ref, s_ref, f_ref, schema_ref, e_ref, tv_opt, ur.manifest_ver, d_ref, ur.px.as_ref(), snap)?;
+        }
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut sift_abi::HostIndexScan, s: *mut HostF2Scan) {
@@ -540,18 +513,11 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut sift_abi::HostIndexScan
             if info2.pinned_plan.is_null() {
                 scan_pg_set(s_ref, 9, (*plan).manifest_version as usize);
             }
-            let mut ctx = CollectCtx { f: meta.f.cast(), schema: meta.schema, snap: meta.snap };
-            let staged_sl = &staged;
-            walk_units_impl(
-                rel_ref,
-                s_ref,
-                &*plan,
-                meta.snap.as_ref(),
-                staged_sl,
-                true,
-                (collect_unit_cb as *const u8).cast(),
-                (&raw mut ctx).cast(),
-            )?;
+            let f_ref = &*meta.f.cast::<CSiftF2Rel>();
+            let snap_ref = meta.snap.as_ref();
+            walk_units_impl(rel_ref, s_ref, &*plan, snap_ref, &staged, true, |u| {
+                collect_unit(rel_ref, s_ref, f_ref, schema_ref, snap_ref, u)
+            })?;
             super::filters::finish(s_ref)
         });
     }

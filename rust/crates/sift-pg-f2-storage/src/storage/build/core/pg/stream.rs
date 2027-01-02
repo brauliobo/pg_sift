@@ -133,16 +133,19 @@ pub fn sift_r3_bs_preagg_add_granule_try(
         )
     })
 }
-pub unsafe fn sift_r3_bs_derived_begin_try(
+pub fn sift_r3_bs_derived_begin_try(
     rel: &HostRel,
     nc: c_int,
-    preagg_decl: *const c_void,
-    view: *const c_void,
-    int_card: *const c_void,
+    preagg_decl: Option<&c_void>,
+    view: &mut c_void,
+    int_card: Option<&c_void>,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let (rel, decl, view) = (rel.as_ptr(), preagg_decl.cast(), view.cast_mut().cast());
-    let built = guard(|| unsafe { sift_derived_list_begin(rel, nc, decl, view, int_card.cast(), ptr::null()) })?;
+    let decl = preagg_decl.map_or(ptr::null(), ptr::from_ref).cast();
+    let ic = int_card.map_or(ptr::null(), ptr::from_ref).cast();
+    let built = guard(|| unsafe {
+        sift_derived_list_begin(rel.as_ptr(), nc, decl, ptr::from_mut(view).cast(), ic, ptr::null())
+    })?;
     *out = built.cast();
     Ok(())
 }

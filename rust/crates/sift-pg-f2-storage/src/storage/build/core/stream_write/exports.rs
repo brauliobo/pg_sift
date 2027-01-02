@@ -1,5 +1,6 @@
 use super::*;
 use sift_f2_l0::stage::Cursor;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 
 /// Keeps that the heap has deleted row `tid`, but a snapshot may still see it.
@@ -16,7 +17,7 @@ fn note_ended(w: &mut StreamWriter<'_>, ended: CPendDelRec) -> Result<(), SiftEr
             };
             w.ended_cap = cap;
         }
-        *w.ended.add(w.nended as usize) = ended;
+        opt_slice_mut(w.ended, w.ended_cap as usize)[w.nended as usize] = ended;
         w.nended += 1;
         Ok(())
     }
@@ -91,15 +92,15 @@ pub(crate) fn sift_r3_part_stream_begin<'a>(
             scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CChunkRef>(), true)?.leak().as_mut_ptr().cast();
         w.dcodes = scope_alloc((nc as usize) * core::mem::size_of::<CPartBuf>(), true)?.leak().as_mut_ptr().cast();
         w.dict_seen = scope_alloc((nc as usize) * 8, true)?.leak().as_mut_ptr().cast();
-        for c in 0..=(nc as usize) {
-            buf_recycle(&mut *w.chunk_bodies.add(c))?;
+        for b in opt_slice_mut(w.chunk_bodies, nc as usize + 1) {
+            buf_recycle(b)?;
         }
         buf_recycle(&mut w.granule_enc)?;
         w.est_rows = est_rows;
         w.est_pages = payload_pages(estimate.bytes as u64).max(64);
         w.extlist_blk = INVALID_BLOCK_NUMBER;
         w.hdr_blk = INVALID_BLOCK_NUMBER;
-        let ids = sift_pg_base::guard::opt_slice(spec.col_ids.cast(), spec.ncol_ids.max(0) as usize);
+        let ids = opt_slice(spec.col_ids.cast(), spec.ncol_ids.max(0) as usize);
         w.range_types = crate::storage::abi::granule::sift_f2d_gran_range_zone_types(
             sift_pg_base::view::require_ref(w.rel, "build index")?,
             ids,
@@ -136,14 +137,14 @@ pub(crate) fn sift_r3_part_stream_begin<'a>(
                 }
             }
         }
-        let int_card = shared.map_or(ptr::null(), |s| s.int_card.cast_const().cast());
+        let int_card: *const core::ffi::c_void = shared.map_or(ptr::null(), |s| s.int_card.cast_const().cast());
         let mut drv = ptr::null_mut();
         sift_r3_bs_derived_begin_try(
             &*w.rel,
             (*f).ncols,
-            spec.preagg_decl,
-            core::ptr::from_mut(&mut *build.derived).cast(),
-            int_card,
+            spec.preagg_decl.as_ref(),
+            &mut *core::ptr::from_mut(&mut *build.derived).cast(),
+            int_card.as_ref(),
             &mut drv,
         )?;
         w.derived = drv;
@@ -160,12 +161,9 @@ pub(crate) fn sift_r3_part_stream_begin<'a>(
             }
         }
         let mut exp_trigram = false;
-        if !spec.skip_decl.is_null() {
-            for c in 0..(*f).ncols as usize {
-                let d = *spec.skip_decl.add(c);
-                w.has_explicit_skip |= d != 0;
-                exp_trigram |= (d & SIFT_SKIP_DECL_TRIGRAM) != 0;
-            }
+        for &d in opt_slice(spec.skip_decl, (*f).ncols as usize) {
+            w.has_explicit_skip |= d != 0;
+            exp_trigram |= (d & SIFT_SKIP_DECL_TRIGRAM) != 0;
         }
         w.want_skip = w.has_explicit_skip || est_rows >= SIFT_AUX_SKIP_MIN_ROWS as u64;
         if w.want_skip {
@@ -173,7 +171,7 @@ pub(crate) fn sift_r3_part_stream_begin<'a>(
             w.skip_tab_gen = scope_alloc(SKIP_TAB_N * 4, true)?.leak().as_mut_ptr().cast();
             let sidx_bytes = (nc as usize) * (SIFT_SKIP_NKINDS + 1) * 4;
             let sidx = scope_alloc(sidx_bytes, false)?.leak().as_mut_ptr().cast::<u8>();
-            sift_pg_base::guard::opt_slice_mut(sidx, sidx_bytes).fill(0xFF);
+            opt_slice_mut(sidx, sidx_bytes).fill(0xFF);
             w.skip_sidx = sidx.cast();
             if exp_trigram {
                 w.skip_tri_tab = scope_alloc(32768 * 4, true)?.leak().as_mut_ptr().cast();
@@ -188,11 +186,13 @@ pub(crate) fn sift_r3_part_stream_begin<'a>(
                 w.kll_cols.as_mut_ptr().cast::<u8>(),
                 SIFT_KLL_COLS_SIZE,
             );
-            let kn = w.kll_cols[0] as c_int;
-            let kk = w.kll_cols.as_mut_ptr().cast::<u8>().add(516).cast::<u16>();
+            let kn = w.kll_cols[0] as usize;
             let cap_k = if est_rows < SIFT_AUX_KLL_FULL_ROWS as u64 { SIFT_AUX_KLL_SMALL_K as u16 } else { u16::MAX };
-            for s in 0..kn as usize {
-                *kk.add(s) = (*kk.add(s)).min(cap_k);
+            for s in 0..kn {
+                let word = &mut w.kll_cols[129 + s / 2];
+                let shift = (s & 1) * 16;
+                let cur = ((*word >> shift) & 0xFFFF) as u16;
+                *word = (*word & !(0xFFFF << shift)) | (u32::from(cur.min(cap_k)) << shift);
             }
             let kll = crate::host::sift_rs_f2_kll_begin(&*cx, &*w.kll_cols.as_ptr().cast(), w.part_gen)?;
             w.kll = kll.into_raw().cast();

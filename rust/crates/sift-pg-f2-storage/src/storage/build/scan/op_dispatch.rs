@@ -21,6 +21,7 @@ use sift_abi::{HostF2Scan, HostIndexScan, HostPendingIndex, HostRel};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
 use sift_page::{PageAt, PageSource, PinnedPage};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_col::host::types::{CSiftPart, CSiftPartReadPage};
 use sift_pg_sys::pg::UnlockReleaseBuffer;
@@ -114,7 +115,7 @@ pub(super) unsafe fn sift_f2_deferred_load_elems(ctx: *mut c_void, leaf: c_int, 
                     crate::guard::opt_slice(elems, nelems.max(0) as usize),
                 )
             });
-        } else if (*load.views.add(leaf as usize)).isnull.is_null() {
+        } else if opt_slice(load.views, leaf as usize + 1)[leaf as usize].isnull.is_null() {
             super::sparse_run::sift_rs_scan_deferred_load_leaves(ctx, &leaf, 1, ptr::null(), load.n);
         }
     }
@@ -127,20 +128,27 @@ pub(crate) fn scan_pg_gran_stat(s: &HostF2Scan, field: c_int, add: u64) {
             return;
         }
         let info = CScanPgInfo::load(s);
-        if info.grans.is_null() {
+        let Some(g) = info.grans.cast::<sift_pg_table::types::CSiftF2GranCounts>().as_mut() else {
             return;
-        }
-        let off = match field {
-            0..=10 => Some((field as usize) * 8),
-            13 => Some(160),
-            14 => Some(168),
-            15 => Some(176),
-            _ => None,
         };
-        if let Some(byte_off) = off {
-            let ptr = info.grans.byte_add(byte_off).cast::<u64>();
-            *ptr = (*ptr).wrapping_add(add);
-        }
+        let slot = match field {
+            0 => &mut g.scanned,
+            1 => &mut g.pruned_zone,
+            2 => &mut g.pruned_bloom,
+            3 => &mut g.pruned_skip,
+            4 => &mut g.pruned_dict,
+            5 => &mut g.pruned_search,
+            6 => &mut g.pruned_tid,
+            7 => &mut g.pruned_router,
+            8 => &mut g.l0_slabs_read,
+            9 => &mut g.bytes_compressed,
+            10 => &mut g.bytes_decoded,
+            13 => &mut g.point_rows,
+            14 => &mut g.aio_batches,
+            15 => &mut g.aio_blocks,
+            _ => return,
+        };
+        *slot = slot.wrapping_add(add);
     }
 }
 #[inline]
@@ -157,8 +165,8 @@ pub(super) unsafe extern "C" fn scan_part_match_cb(
     e: *const sift_f2_manifest::wire::SiftPartitionEntry,
     arg: *mut HostF2Scan,
 ) -> bool {
-    let info = CScanPgInfo::load(unsafe { &*arg });
     unsafe {
+        let info = CScanPgInfo::load(&*arg);
         crate::storage::part::prune::entry_meets_keys(
             e.cast::<crate::storage::abi::structs::CSiftPartitionEntry>().as_ref(),
             info.keys_ptr.cast::<crate::storage::part::prune::CF2KeySet>().as_ref(),
@@ -224,7 +232,7 @@ impl ScopedSpans {
         &mut self.0
     }
     pub(super) fn items(&self, n: c_int) -> &[[u32; 2]] {
-        unsafe { sift_pg_base::guard::opt_slice(self.0.items, n.max(0) as usize) }
+        unsafe { opt_slice(self.0.items, n.max(0) as usize) }
     }
 }
 impl Drop for ScopedSpans {
@@ -387,7 +395,7 @@ pub(super) fn scan_sparse_preload_zones(
                 part,
                 zs,
                 &*from_ref(schema).cast(),
-                sift_pg_base::guard::opt_slice(info.preds.cast(), info.npreds.max(0) as usize),
+                opt_slice(info.preds.cast(), info.npreds.max(0) as usize),
                 gids,
                 pred_z,
                 has_pred_z,
@@ -403,7 +411,7 @@ pub(super) fn scan_prune_preload_zones(
 ) -> Result<Option<Vec<Option<ptr::NonNull<SiftZone>>>>, SiftError> {
     unsafe {
         let info = CScanPgInfo::load(s);
-        let zones = sift_pg_base::guard::opt_slice(info.zones.cast(), info.nzones.max(0) as usize);
+        let zones = opt_slice(info.zones.cast(), info.nzones.max(0) as usize);
         sift_pg_base::pg::pg_try_call(|| {
             (crate::host::bindings().agg.sift_f2_prune_preload_zones)(rel, zones, part, zs)
         })?
@@ -449,7 +457,7 @@ pub(super) fn scan_read_part_dv(
             let ng = Some(sift_pg_col::host::types::OpenPart::from_non_null(core::ptr::NonNull::from(part)))
                 .map(crate::f2::storage::abi::PartViewRef::from)
                 .map_or(0, |pv| pv.ngranules() as usize);
-            let rows: Vec<u16> = (0..ng).map(|gg| (*all_dir.add(gg)).nrows).collect();
+            let rows: Vec<u16> = opt_slice(all_dir, ng).iter().map(|g| g.nrows).collect();
             let dv = crate::f2::storage::l0::delvec::api::sift_dv_read(rel, &*from_ref(desc).cast(), part_id, &rows)
                 .into_raw();
             crate::c::sift_host_free(all_dir);

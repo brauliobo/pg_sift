@@ -65,31 +65,33 @@ struct RootOffsets {
     offsets: [u16; pg::MaxHeapTuplesPerPage as usize],
 }
 
-unsafe fn next_row(
-    scan: pg::TableScanDesc,
-    slot: *mut pg::TupleTableSlot,
-    build_snapshot: pg::Snapshot,
+fn next_row(
+    scan: &mut pg::TableScanDescData,
+    slot: &mut pg::TupleTableSlot,
+    build_snapshot: &pg::SnapshotData,
     roots: &mut RootOffsets,
 ) -> Result<Option<ScannedRow>, SiftError> {
     let found = guard(|| unsafe {
-        if !pg::table_scan_getnextslot_tidrange(scan, pg::ScanDirection::ForwardScanDirection, slot) {
+        let (scan_p, slot_p, snap_p) =
+            (ptr::from_mut(scan), ptr::from_mut(slot), ptr::from_ref(build_snapshot).cast_mut());
+        if !pg::table_scan_getnextslot_tidrange(scan_p, pg::ScanDirection::ForwardScanDirection, slot_p) {
             return None;
         }
-        let tuple = pg::ExecFetchSlotHeapTuple(slot, false, ptr::null_mut());
+        let tuple = pg::ExecFetchSlotHeapTuple(slot_p, false, ptr::null_mut());
         let mut root = *ptr::from_ref(&(*tuple).t_self).cast::<CItemPointerData>();
         let xmin = pg::HeapTupleHeaderGetRawXmin((*tuple).t_data);
         let is_new = xmin == pg::FrozenTransactionId
             || (!pg::HeapTupleHeaderXminFrozen((*tuple).t_data)
-                && if (*build_snapshot).suboverflowed {
-                    !sift_abi::xid::xid_precedes(xmin, (*build_snapshot).xmin)
+                && if build_snapshot.suboverflowed {
+                    !sift_abi::xid::xid_precedes(xmin, build_snapshot.xmin)
                 } else {
-                    pg::XidInMVCCSnapshot(xmin, build_snapshot)
+                    pg::XidInMVCCSnapshot(xmin, snap_p)
                 });
         let mut rootless = false;
         if is_new && pg::HeapTupleIsHeapOnly(tuple) {
             let block = root.block();
             if roots.block != block {
-                let buffer = (*slot.cast::<pg::BufferHeapTupleTableSlot>()).buffer;
+                let buffer = (*slot_p.cast::<pg::BufferHeapTupleTableSlot>()).buffer;
                 pg::LockBuffer(buffer, pg::BufferLockMode::BUFFER_LOCK_SHARE);
                 pg::heap_get_root_tuples(pg::BufferGetPage(buffer), roots.offsets.as_mut_ptr());
                 pg::LockBuffer(buffer, pg::BufferLockMode::BUFFER_LOCK_UNLOCK);
@@ -105,8 +107,7 @@ unsafe fn next_row(
     })?;
     match found {
         Some((_, true, at)) => {
-            let relation = unsafe { (*scan).rs_rd };
-            let name = unsafe { (*relation.cast::<HostRel>()).name() };
+            let name = unsafe { (*scan.rs_rd.cast::<HostRel>()).name() };
             Err(corrupt_data_err(format!(
                 "heap-only tuple ({},{}) has no root in table \"{name}\"",
                 at.block(),
@@ -184,7 +185,7 @@ pub fn sift_r3_val_scan_tidrange_try(
         })?;
         ctx.scan = scan;
         let mut roots = RootOffsets { block: INVALID_BLOCK_NUMBER, offsets: [0; pg::MaxHeapTuplesPerPage as usize] };
-        while let Some(row) = next_row(scan, ctx.slot, ptr::from_ref(build_snap).cast_mut(), &mut roots)? {
+        while let Some(row) = next_row(&mut *scan, &mut *ctx.slot, build_snap, &mut roots)? {
             check_interrupts()?;
             ctx.scanned += 1;
             if !row.is_new || guard(|| sift_cdi_validation_holds(index.as_ptr(), ctx.moves, row.root))? {
@@ -218,15 +219,13 @@ pub fn sift_r3_val_cands_begin_try(payload_kb: c_int) -> Result<(pg::TupleDesc, 
 
 pub fn sift_r3_val_cands_collect_try(ldr: &CParLeader, c: &mut CCandidateRows) -> Result<(), SiftError> {
     unsafe {
-        let workers = sift_r3_par_pcxt_nworkers(&*ldr.pcxt);
-        for worker in 0..workers {
-            let queue = guard(|| {
-                let parts = ldr.parts.byte_add(worker as usize * VALIDATE_QUEUE_BYTES);
-                let context = ldr.pcxt;
-                let handle = (*(*context).worker.add(worker as usize)).bgwhandle;
-                pg::shm_mq_attach(parts.cast(), (*context).seg, handle)
-            })?;
-            let received = collect_from(queue, c);
+        let workers = sift_r3_par_pcxt_nworkers(&*ldr.pcxt).max(0) as usize;
+        let parts = sift_pg_base::guard::opt_slice_mut(ldr.parts.cast::<u8>(), workers * VALIDATE_QUEUE_BYTES);
+        let context = ldr.pcxt;
+        let bgw = sift_pg_base::guard::opt_slice((*context).worker, workers);
+        for (worker, chunk) in parts.chunks_exact_mut(VALIDATE_QUEUE_BYTES).enumerate() {
+            let queue = guard(|| pg::shm_mq_attach(chunk.as_mut_ptr().cast(), (*context).seg, bgw[worker].bgwhandle))?;
+            let received = collect_from(&mut *queue, c);
             guard(|| pg::shm_mq_detach(queue))?;
             received?;
         }
@@ -234,12 +233,12 @@ pub fn sift_r3_val_cands_collect_try(ldr: &CParLeader, c: &mut CCandidateRows) -
     }
 }
 
-unsafe fn collect_from(queue: *mut pg::shm_mq_handle, candidates: &mut CCandidateRows) -> Result<(), SiftError> {
+fn collect_from(queue: &mut pg::shm_mq_handle, candidates: &mut CCandidateRows) -> Result<(), SiftError> {
     loop {
         let position = guard(|| unsafe {
             let mut length = 0;
             let mut data = ptr::null_mut();
-            let result = pg::shm_mq_receive(queue, &mut length, &mut data, false);
+            let result = pg::shm_mq_receive(ptr::from_mut(queue), &mut length, &mut data, false);
             (result == pg::shm_mq_result::SHM_MQ_SUCCESS).then(|| data.cast::<i64>().read_unaligned())
         })?;
         match position {

@@ -47,10 +47,11 @@ pub fn sift_r3_val_capture_try(
     Ok(guard(|| unsafe {
         let snapshot = (*scan).rs_snapshot;
         let bytes = pg::EstimateSnapshotSpace(snapshot);
-        let copy =
-            pg::MemoryContextAlloc(ctx.as_ptr().cast(), size_of::<CBuildSnapshot>() + bytes).cast::<CBuildSnapshot>();
+        let total = size_of::<CBuildSnapshot>() + bytes;
+        let copy = pg::MemoryContextAlloc(ctx.as_ptr().cast(), total).cast::<CBuildSnapshot>();
         copy.write(CBuildSnapshot { bytes });
-        pg::SerializeSnapshot(snapshot, copy.add(1).cast());
+        let raw = sift_pg_base::guard::opt_slice_mut(copy.cast::<u8>(), total);
+        pg::SerializeSnapshot(snapshot, raw[size_of::<CBuildSnapshot>()..].as_mut_ptr().cast());
         copy
     })?)
 }
@@ -133,8 +134,8 @@ pub fn sift_r3_val_progress_incr_blocks(progress: u32) {
         pg::pgstat_progress_parallel_incr_param(pg::PROGRESS_SCAN_BLOCKS_DONE, i64::from(progress));
     }
 }
-pub unsafe fn sift_r3_val_restore_snap_try(raw: *const u8) -> Result<*mut c_void, SiftError> {
-    Ok(guard(|| unsafe { pg::RestoreSnapshot(raw.cast_mut().cast()) })?.cast())
+pub fn sift_r3_val_restore_snap_try(raw: &[u8]) -> Result<*mut c_void, SiftError> {
+    Ok(guard(|| unsafe { pg::RestoreSnapshot(raw.as_ptr().cast_mut().cast()) })?.cast())
 }
 pub fn sift_r3_val_est_snap_space(snap: &sift_abi::HostSnap) -> usize {
     unsafe { pg::EstimateSnapshotSpace(snap.as_ptr().cast()) }
@@ -186,11 +187,10 @@ pub fn sift_r3_val_setup_par_try(
         )
     })?)
 }
-pub unsafe fn sift_r3_val_mq_create_receivers_try(parts: *mut c_void, workers: c_int) -> Result<(), SiftError> {
+pub fn sift_r3_val_mq_create_receivers_try(parts: &mut [u8]) -> Result<(), SiftError> {
     Ok(guard(|| unsafe {
-        for worker in 0..workers {
-            let at = parts.byte_add(worker as usize * VALIDATE_QUEUE_BYTES);
-            pg::shm_mq_set_receiver(pg::shm_mq_create(at, VALIDATE_QUEUE_BYTES), pg::MyProc);
+        for chunk in parts.chunks_exact_mut(VALIDATE_QUEUE_BYTES) {
+            pg::shm_mq_set_receiver(pg::shm_mq_create(chunk.as_mut_ptr().cast(), VALIDATE_QUEUE_BYTES), pg::MyProc);
         }
     })?)
 }
@@ -199,15 +199,15 @@ pub fn sift_r3_val_launch_workers_try(ldr: &mut CParLeader) -> Result<c_int, Sif
         (crate::host::bindings().crt.sift_par_launch_workers)(ptr::from_mut(ldr).cast())
     })?)
 }
-pub unsafe fn sift_r3_val_worker_mq_attach_try(
-    parts: *mut c_void,
-    worker: c_int,
-    seg: *mut c_void,
+pub fn sift_r3_val_worker_mq_attach_try(
+    parts: &mut [u8],
+    worker: usize,
+    seg: &mut pg::dsm_segment,
 ) -> Result<*mut c_void, SiftError> {
     Ok(guard(|| unsafe {
-        let queue = parts.byte_add(worker as usize * VALIDATE_QUEUE_BYTES).cast::<pg::shm_mq>();
+        let queue = parts[worker * VALIDATE_QUEUE_BYTES..].as_mut_ptr().cast::<pg::shm_mq>();
         pg::shm_mq_set_sender(queue, pg::MyProc);
-        pg::shm_mq_attach(queue, seg.cast(), ptr::null_mut()).cast()
+        pg::shm_mq_attach(queue, ptr::from_mut(seg), ptr::null_mut()).cast()
     })?)
 }
 pub fn sift_r3_val_progress_start_try(index: &HostRel, selected: u32) -> Result<(), SiftError> {

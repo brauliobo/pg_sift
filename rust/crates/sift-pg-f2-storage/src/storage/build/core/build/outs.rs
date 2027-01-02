@@ -80,7 +80,9 @@ impl Outs {
                 return Ok(ranges[range].parts.push(*desc)?);
             }
             // SAFETY: a range is merged by one worker, and the leader reads it once it has waited for that worker.
-            Self::Shared { area, ranges } => (*area, unsafe { &mut *ranges.add(range) }),
+            Self::Shared { area, ranges } => {
+                (*area, unsafe { &mut sift_pg_base::guard::opt_slice_mut(*ranges, range + 1)[range] })
+            }
         };
         // SAFETY: as above.
         {
@@ -106,7 +108,7 @@ impl Outs {
             Self::Own { ranges, .. } => Ok(&ranges[range].parts),
             // SAFETY: the workers have ended, and `record` left the parts there.
             Self::Shared { area, ranges } => unsafe {
-                let out = &*ranges.add(range);
+                let out = &opt_slice(*ranges, range + 1)[range];
                 let count = out.nparts as usize;
                 Ok(match count {
                     0 | 1 => &core::slice::from_ref(&out.desc)[..count],
@@ -122,7 +124,8 @@ impl Outs {
             Self::Own { ranges, .. } => Ok(&ranges[range].ended),
             // SAFETY: as in `parts`.
             Self::Shared { area, ranges } => unsafe {
-                let (at, count) = ((*ranges.add(range)).dels_ref, (*ranges.add(range)).ndels as usize);
+                let out = &opt_slice(*ranges, range + 1)[range];
+                let (at, count) = (out.dels_ref, out.ndels as usize);
                 if count == 0 {
                     return Ok(&[]);
                 }
@@ -140,7 +143,10 @@ impl Outs {
             }
             // SAFETY: the workers have ended, and nothing borrows what `record` left there.
             Self::Shared { area, ranges } => unsafe {
-                let out = core::mem::replace(&mut *ranges.add(range), CBuildRangeOut::new_zeroed());
+                let out = core::mem::replace(
+                    &mut sift_pg_base::guard::opt_slice_mut(*ranges, range + 1)[range],
+                    CBuildRangeOut::new_zeroed(),
+                );
                 for chunk in [out.parts_ref, out.dels_ref] {
                     if chunk != 0 {
                         area.free(chunk)?;

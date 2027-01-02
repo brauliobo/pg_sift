@@ -14,6 +14,7 @@ use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_F2_FMT_2_3;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::SiftColDef;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
 const SIFT_F23_GRANULE_STATE: u64 = 1u64 << 31;
 use crate::abi::consts::SIFT_COL_SHAPE_INET;
@@ -118,7 +119,7 @@ pub fn sift_f2d_part_classify_exc_try(
         )?;
         let v = crate::f2::storage::granule::core::sift_rs_granule_open_part(
             sift_pg_col::host::types::PartReader::borrow(rel, part)?,
-            sift_pg_base::guard::opt_slice(rec.cast::<u8>(), gd.data_len as usize),
+            opt_slice(rec.cast::<u8>(), gd.data_len as usize),
             Some(gd),
         )?;
         crate::f2::storage::granule::core::sift_rs_exc_reader_open(&v, col, &mut er)?;
@@ -127,8 +128,8 @@ pub fn sift_f2d_part_classify_exc_try(
         if er.entries.is_null() || er.n_entries == 0 {
             mask |= 1u16 << SIFT_COLTAG_UNKNOWN;
         } else {
-            for i in 0..er.n_entries as usize {
-                let e = &*er.entries.add(i);
+            let entries = opt_slice(er.entries, er.n_entries as usize + 1);
+            for (i, e) in entries[..er.n_entries as usize].iter().enumerate() {
                 let t = e.reserved;
                 if t == SIFT_COLTAG_WIDE_BLOB {
                     flags |= 1u8 << 1;
@@ -137,7 +138,7 @@ pub fn sift_f2d_part_classify_exc_try(
                 } else {
                     mask |= 1u16 << t;
                     if t == SIFT_COLTAG_STRING {
-                        let next_off = (*er.entries.add(i + 1)).payload_off;
+                        let next_off = entries[i + 1].payload_off;
                         let plen = next_off.wrapping_sub(e.payload_off);
                         if plen > 0 && plen <= SIFT_SHRED_DEFAULT_TEXT {
                             flags |= 1u8 << 2;
@@ -239,14 +240,17 @@ pub fn sift_f2d_dv_cursor_find(c: &mut CDvCursor, row: c_int) -> *const CDvXmaxE
         let Some(g) = c.gran.as_ref() else {
             return ptr::null();
         };
+        let ndead = g.ndead as usize;
+        let rows = opt_slice(g.rows, ndead);
+        let xmax = opt_slice(g.xmax, ndead);
         let r = row as u16;
-        while c.pos < g.ndead && *g.rows.add(c.pos as usize) < r {
+        while (c.pos as usize) < ndead && rows[c.pos as usize] < r {
             c.pos += 1;
         }
-        if c.pos == g.ndead || *g.rows.add(c.pos as usize) != r {
+        if (c.pos as usize) == ndead || rows[c.pos as usize] != r {
             return ptr::null();
         }
-        g.xmax.add(c.pos as usize)
+        &xmax[c.pos as usize]
     }
 }
 /* ---- Point dir & prune Rust hooks (formerly in f2_storage_pg_prune.c) ---- */

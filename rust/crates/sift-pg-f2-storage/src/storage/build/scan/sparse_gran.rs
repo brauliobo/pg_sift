@@ -212,12 +212,13 @@ pub(crate) fn scan_run_granule_impl(
                 }
                 return emit_def(lg, &mut v, views, tids, &sink_live[..nw_s], &sink_maybe[..nw_s]);
             } else if hv != V_NO as i32 {
+                let tids_sl = opt_slice(tids, nu);
                 for (w, &word) in active[..nwords].iter().enumerate() {
                     let mut bits = word;
                     while bits != 0 {
                         let r = w * 64 + bits.trailing_zeros() as usize;
                         bits &= bits - 1;
-                        scan_emit_impl(s, schema, *tids.add(r), hv, Some(views), r as c_int)?;
+                        scan_emit_impl(s, schema, tids_sl[r], hv, Some(views), r as c_int)?;
                     }
                 }
             }

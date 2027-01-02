@@ -2,6 +2,7 @@ use crate::f2::storage::common::raw_slice;
 use crate::storage::build::stream::*;
 use sift_f2_part::point_dir::{point_hash_bytes, point_hash_i64};
 use sift_f2_part::skip_streams::{SectionCaps, SkipStreamRef, encode_section_refs};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 pub(crate) fn sift_r3_stream_skip_finish(
     w: &mut StreamWriter<'_>,
@@ -18,13 +19,13 @@ pub(crate) fn sift_r3_stream_skip_finish(
         let (mut auto, mut explicit) = (0u64, 0u64);
         sift_r3_saux_skip_caps(budget, off_max, &mut auto, &mut explicit);
         let ng = w.ngranules as usize;
-        let raw_streams = sift_pg_base::guard::opt_slice(w.skip_streams, nstreams.max(0) as usize);
+        let raw_streams = opt_slice(w.skip_streams, nstreams.max(0) as usize);
         let mut refs: Vec<SkipStreamRef<'_>> = Vec::with_capacity(raw_streams.len());
         for s in raw_streams {
             let cap = (s.gcap as usize).min(ng);
-            let plen = sift_pg_base::guard::opt_slice(s.plen, cap);
-            let flags = sift_pg_base::guard::opt_slice(s.flags, cap);
-            let data = sift_pg_base::guard::opt_slice(s.data.data.cast::<u8>(), s.data.len as usize);
+            let plen = opt_slice(s.plen, cap);
+            let flags = opt_slice(s.flags, cap);
+            let data = opt_slice(s.data.data.cast::<u8>(), s.data.len as usize);
             let sum: u64 = flags
                 .iter()
                 .zip(plen.iter())
@@ -144,26 +145,24 @@ pub(crate) fn sift_r3_stream_point_add(
         }
         let cx = w.cx;
         let cap_mem = w.pt_mem_cap;
+        let cnt_u = cnt as usize;
         for k in 0..npt as usize {
             let pc = &mut w.pt_cols[k];
             if pc.dropped {
                 continue;
             }
             let c = &gcols[pc.col as usize];
-            if !c.tag.is_null() {
-                for r in 0..cnt as usize {
-                    if *c.tag.add(r) != 0 {
-                        point_stream_free_col(&mut w.pt_mem_used, pc);
-                        pc.dropped = true;
-                        break;
-                    }
-                }
-                if pc.dropped {
-                    continue;
-                }
+            if opt_slice(c.tag, cnt_u).iter().any(|&t| t != 0) {
+                point_stream_free_col(&mut w.pt_mem_used, pc);
+                pc.dropped = true;
+                continue;
             }
-            for r in 0..cnt as usize {
-                if !c.isnull.is_null() && *c.isnull.add(r) {
+            let isnull = opt_slice(c.isnull, cnt_u);
+            let ivals = if c.kind == SIFT_CELL_INT as i32 { opt_slice(c.i, cnt_u) } else { &[] };
+            let strs = if c.kind != SIFT_CELL_INT as i32 { opt_slice(c.s, cnt_u) } else { &[] };
+            let slens = if c.kind != SIFT_CELL_INT as i32 { opt_slice(c.slen, cnt_u) } else { &[] };
+            for r in 0..cnt_u {
+                if isnull.get(r).copied().unwrap_or(false) {
                     continue;
                 }
                 if pc.n == pc.cap {
@@ -205,12 +204,13 @@ pub(crate) fn sift_r3_stream_point_add(
                     w.pt_mem_used += add_bytes;
                 }
                 let h = if c.kind == SIFT_CELL_INT as i32 {
-                    point_hash_i64(*c.i.add(r))
+                    point_hash_i64(ivals[r])
                 } else {
-                    point_hash_bytes(raw_slice((*c.s.add(r)).cast::<u8>(), *c.slen.add(r) as usize))
+                    point_hash_bytes(raw_slice(strs[r].cast::<u8>(), slens[r] as usize))
                 };
-                *pc.hashes.add(pc.n as usize) = h;
-                *pc.refs.add(pc.n as usize) = (g << SIFT_POINT_ROW_BITS) | (r as u32);
+                let idx = pc.n as usize;
+                opt_slice_mut(pc.hashes, pc.cap as usize)[idx] = h;
+                opt_slice_mut(pc.refs, pc.cap as usize)[idx] = (g << SIFT_POINT_ROW_BITS) | (r as u32);
                 pc.n += 1;
             }
         }
@@ -267,14 +267,10 @@ pub(crate) fn sift_r3_stream_point_finish(
             cols[k].leaves = [SIFT_POINT_NO_LEAF; SIFT_POINT_MAX_COMP];
             cols[k].leaves[0] = pc.col;
             let n = pc.n as usize;
-            sift_r3_saux_point_col_put(
-                sift_pg_base::guard::opt_slice(pc.hashes, n),
-                sift_pg_base::guard::opt_slice(pc.refs, n),
-                &mut *out,
-                &mut cols[k],
-            )?;
+            sift_r3_saux_point_col_put(opt_slice(pc.hashes, n), opt_slice(pc.refs, n), &mut *out, &mut cols[k])?;
         }
-        sift_pg_base::guard::copy_opt(cols.as_ptr().cast::<u8>(), out.data.cast::<u8>().add(hsz), nkeep * csz);
+        let dst = opt_slice_mut(out.data.cast::<u8>(), out.len as usize);
+        dst[hsz..hsz + nkeep * csz].copy_from_slice(opt_slice(cols.as_ptr().cast::<u8>(), nkeep * csz));
         Ok(true)
     }
 }

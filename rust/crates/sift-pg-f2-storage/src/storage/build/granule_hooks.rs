@@ -19,6 +19,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::hash::SIFT_FIB64;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx, PgSlice};
 use sift_vec::adapt::{CostClass, cost_class_ns};
 const SIFT_LF_COLD_LEVEL: u8 = 2;
@@ -89,7 +90,7 @@ pub fn sift_f2d_part_key_marks_load_try<'p>(
             let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
             let blob = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
             let marks = HeldKeyMarks::open(
-                sift_pg_base::guard::opt_slice(blob.cast(), len as usize),
+                opt_slice(blob.cast(), len as usize),
                 &*ptr::from_ref(spec).cast(),
                 part.hdr().ngranules,
             )
@@ -189,19 +190,20 @@ pub struct CColInFull {
 fn w5_extract_cell(
     col: &CColInFull,
     r: usize,
+    nrows: usize,
     allow_num_exc: bool,
     out: &mut CColValueFull,
     isnull_out: &mut bool,
 ) -> bool {
     unsafe {
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
-        let tag = if !col.tag.is_null() { *col.tag.add(r) } else { 0 };
+        let tag = opt_slice(col.tag, nrows).get(r).copied().unwrap_or(0);
         if tag != 0 {
             if allow_num_exc && !col.xpay.is_null() && !col.xplen.is_null() {
-                let xplen = *col.xplen.add(r);
+                let xplen = opt_slice(col.xplen, nrows)[r];
                 if xplen > 0 {
                     out.isnull = true;
-                    out.xp = *col.xpay.add(r);
+                    out.xp = opt_slice(col.xpay, nrows)[r];
                     out.xplen = xplen;
                     *isnull_out = false;
                     return true;
@@ -209,17 +211,18 @@ fn w5_extract_cell(
             }
             return false;
         }
+        let isnull = opt_slice(col.isnull, nrows);
         if col.kind == SIFT_CELL_INT as i32 {
-            let nl = !col.isnull.is_null() && *col.isnull.add(r);
+            let nl = isnull.get(r).copied().unwrap_or(false);
             *isnull_out = nl;
             if !nl {
-                out.v_bits = (*col.i.add(r)) as u64;
+                out.v_bits = opt_slice(col.i, nrows)[r] as u64;
             }
             return true;
         }
         if col.kind == SIFT_CELL_STR as i32 {
             if !col.dcode.is_null() && !col.pdict.is_null() {
-                let code = *col.dcode.add(r);
+                let code = opt_slice(col.dcode, nrows)[r];
                 if code == 0 {
                     *isnull_out = true;
                     return true;
@@ -230,17 +233,17 @@ fn w5_extract_cell(
                 }
                 *isnull_out = false;
                 let idx = (code - 1) as usize;
-                out.v_bits = (*pd.p.add(idx)) as usize as u64;
-                out.len = *pd.len.add(idx);
+                out.v_bits = opt_slice(pd.p, pd.n as usize)[idx] as usize as u64;
+                out.len = opt_slice(pd.len, pd.n as usize)[idx];
                 return true;
             }
-            if !col.isnull.is_null() && *col.isnull.add(r) {
+            if isnull.get(r).copied().unwrap_or(false) {
                 *isnull_out = true;
                 return true;
             }
             *isnull_out = false;
-            out.v_bits = (*col.s.add(r)) as usize as u64;
-            out.len = *col.slen.add(r);
+            out.v_bits = opt_slice(col.s, nrows)[r] as usize as u64;
+            out.len = opt_slice(col.slen, nrows)[r];
             return true;
         }
         false
@@ -284,7 +287,8 @@ impl<'a> UniqFilterBuild<'a> {
             let ([], blocks, []) = payload.align_to_mut::<Block>() else {
                 return Err(SiftError::invariant("misaligned unique filter blocks"));
             };
-            for r in 0..nrows as usize {
+            let nrows_u = nrows as usize;
+            for r in 0..nrows_u {
                 let mut fp64 = SIFT_FIB64;
                 let mut has_null = false;
                 let mut ok = true;
@@ -295,14 +299,14 @@ impl<'a> UniqFilterBuild<'a> {
                     let mut nl = false;
                     let mut h64 = 0u64;
                     if c + lanes > cols.len() as i32
-                        || !w5_extract_cell(&cols[c as usize], r, self.info.is_numeric[k], &mut v[0], &mut nl)
+                        || !w5_extract_cell(&cols[c as usize], r, nrows_u, self.info.is_numeric[k], &mut v[0], &mut nl)
                     {
                         ok = false;
                         break;
                     }
                     if !nl && lanes == 2 {
                         let mut l1n = false;
-                        if !w5_extract_cell(&cols[(c + 1) as usize], r, false, &mut v[1], &mut l1n)
+                        if !w5_extract_cell(&cols[(c + 1) as usize], r, nrows_u, false, &mut v[1], &mut l1n)
                             || (l1n && !v[0].isnull)
                         {
                             ok = false;

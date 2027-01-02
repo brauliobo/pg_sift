@@ -28,7 +28,8 @@ pub fn sift_f2d_part_buf_append_try(buf: &mut CPartBuf, src: &[u8]) -> Result<()
     }
     unsafe {
         crate::f2::storage::build::stream::sift_r3_saux_part_buf_reserve(buf, src.len() as u64)?;
-        sift_pg_base::guard::copy_opt(src.as_ptr(), buf.data.add(buf.len as usize), src.len());
+        let start = buf.len as usize;
+        sift_pg_base::guard::opt_slice_mut(buf.data, buf.cap as usize)[start..start + src.len()].copy_from_slice(src);
         buf.len += src.len() as u64;
     }
     Ok(())

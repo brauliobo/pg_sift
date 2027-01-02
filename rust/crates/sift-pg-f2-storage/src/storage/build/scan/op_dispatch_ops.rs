@@ -21,6 +21,7 @@ use sift_abi::{HostF2Scan, HostIndexScan, HostPendingIndex, HostRel, HostSnap};
 use sift_f2_l0::rows::Rows;
 use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::McxtRef;
 use sift_pg_col::host::types::{CColPred, CSiftPart, CTidIndexEntry};
 use sift_pg_table::rows::new_rows;
@@ -74,8 +75,14 @@ pub(super) fn scan_skip_query(
         pg_try(move || {
             let info = CScanPgInfo::load(s);
             let col_def = ColSchemaRef::from_ref(schema).col(col as usize).map_or(ptr::null(), ptr::from_ref);
-            let pset = info.psets.byte_add(pred_idx * 88);
-            trampolines::sift_skip_query(skip_ptr, col_def.cast(), from_ref(pred).cast(), dc_ptr, pset.cast())
+            let psets = opt_slice_mut(info.psets.cast::<crate::host::CSiftPredSet>(), info.npreds.max(0) as usize);
+            trampolines::sift_skip_query(
+                skip_ptr,
+                col_def.cast(),
+                from_ref(pred).cast(),
+                dc_ptr,
+                from_mut(&mut psets[pred_idx]).cast(),
+            )
         })
     }
 }
@@ -203,7 +210,7 @@ pub(super) fn scan_dyn_prune_granule(
             rel,
             Some(ColSchemaRef::from_ref(schema)),
             &mut *pin_ptr,
-            sift_pg_base::guard::opt_slice(info.dyn_preds.cast(), info.ndyn_preds.max(0) as usize),
+            opt_slice(info.dyn_preds.cast(), info.ndyn_preds.max(0) as usize),
             g,
             gm,
             false,
@@ -299,13 +306,10 @@ pub fn decoded_bytes(view: &CColView, n: c_int, rows: Option<&[u16]>) -> u64 {
     if view.slen.is_null() {
         return count;
     }
-    let bytes: u64 = unsafe {
-        match rows {
-            Some(rs) => rs.iter().map(|&r| u64::from(*view.slen.add(usize::from(r)))).sum(),
-            None => {
-                sift_pg_base::guard::opt_slice(view.slen, n.max(0) as usize).iter().map(|&len| u64::from(len)).sum()
-            }
-        }
+    let slens = unsafe { opt_slice(view.slen, n.max(0) as usize) };
+    let bytes: u64 = match rows {
+        Some(rs) => rs.iter().map(|&r| u64::from(slens[usize::from(r)])).sum(),
+        None => slens.iter().map(|&len| u64::from(len)).sum(),
     };
     count * 5 + bytes
 }
@@ -321,7 +325,6 @@ pub(super) fn scan_decode_views(
 ) -> Result<(), SiftError> {
     use super::types::{COL_CMP_KEY_EXISTS, FLG_HAS_SINK};
     use crate::storage::store::op_dispatch::pred_nleaves;
-    use sift_pg_base::guard::opt_slice;
     unsafe {
         let cols = ColSchemaRef::from_ref(schema).cols();
         let mut decode = |leaf: c_int, dict: bool, payload: bool, key: bool| -> Result<(), SiftError> {
@@ -365,8 +368,9 @@ pub(super) fn scan_decode_views(
                     decode(leaf, false, false, false)?;
                 }
             }
+            let sink_dict = opt_slice(info.sink_dict, info.nsink_leaves.max(0) as usize);
             for (j, &leaf) in opt_slice(info.sink_leaves, info.nsink_leaves.max(0) as usize).iter().enumerate() {
-                decode(leaf, !info.sink_dict.is_null() && *info.sink_dict.add(j), true, false)?;
+                decode(leaf, sink_dict.get(j).copied().unwrap_or(false), true, false)?;
             }
         }
     }
@@ -444,7 +448,7 @@ pub(super) fn scan_point_cands_verify(
             let n = crate::f2::storage::part::point_dir::candidates::sift_point_cands_verify(
                 &*info.cands.cast(),
                 gv,
-                sift_pg_base::guard::opt_slice_mut(cand_ptr, ncand.max(0) as usize),
+                opt_slice_mut(cand_ptr, ncand.max(0) as usize),
             );
             (n, (*info.cands).pred_idx)
         })
@@ -777,9 +781,9 @@ pub(super) fn scan_bridge_probe_and_filter(
                 &mut *lg,
                 &*gv,
                 &*pp,
-                crate::guard::opt_slice(exc_ptr, np),
-                sift_pg_base::guard::opt_slice_mut(dec_ptr, np),
-                sift_pg_base::guard::opt_slice_mut(act_ptr, crate::f2::storage::abi::consts::SIFT_CFILT_WORDS),
+                opt_slice(exc_ptr, np),
+                opt_slice_mut(dec_ptr, np),
+                opt_slice_mut(act_ptr, crate::f2::storage::abi::consts::SIFT_CFILT_WORDS),
             )?
         } else {
             0

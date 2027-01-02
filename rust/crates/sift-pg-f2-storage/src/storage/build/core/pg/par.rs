@@ -125,22 +125,25 @@ pub fn sift_r3_par_tranche_register(id: c_int, is_dsa: bool) {
     let name = if is_dsa { c"sift_f2_build_dsa" } else { c"sift_f2_build_commit" };
     unsafe { sift_pg_tranche_register(id, name.as_ptr()) };
 }
-pub unsafe fn sift_r3_par_init_scan_try(
-    heap: &HostRel,
-    pscan: *mut c_void,
-    snap: *mut HostSnap,
+pub fn sift_r3_par_init_scan_try(heap: &HostRel, pscan: &mut c_void, snap: &HostSnap) -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe { sift_bl_par_init_scan(heap.as_ptr(), pscan, snap.as_ptr(), err) })
+}
+pub fn sift_r3_par_tuplesort_init_try(
+    ss: &mut c_void,
+    np: c_int,
+    seg: &mut sift_pg_sys::pg::dsm_segment,
 ) -> Result<(), SiftError> {
-    crate::guard::call_host(|err| unsafe { sift_bl_par_init_scan(heap.as_ptr(), pscan, snap, err) })
+    crate::guard::call_host(|err| unsafe { sift_bl_par_tuplesort_init(ss, np, core::ptr::from_mut(seg).cast(), err) })
 }
-pub unsafe fn sift_r3_par_tuplesort_init_try(ss: *mut c_void, np: c_int, seg: *mut c_void) -> Result<(), SiftError> {
-    crate::guard::call_host(|err| unsafe { sift_bl_par_tuplesort_init(ss, np, seg, err) })
+pub fn sift_r3_par_tuplesort_attach_try(
+    ss: &mut c_void,
+    seg: &mut sift_pg_sys::pg::dsm_segment,
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::call_host(|err| unsafe { sift_bl_par_tuplesort_attach(ss, core::ptr::from_mut(seg).cast(), err) })
 }
-pub unsafe fn sift_r3_par_tuplesort_attach_try(ss: *mut c_void, seg: *mut c_void) -> Result<(), sift_host::SiftError> {
-    crate::guard::call_host(|err| unsafe { sift_bl_par_tuplesort_attach(ss, seg, err) })
-}
-pub unsafe fn sift_r3_par_beginscan_parallel_try(
+pub fn sift_r3_par_beginscan_parallel_try(
     heap: &HostRel,
-    pscan: *mut c_void,
+    pscan: &mut c_void,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     crate::guard::call_host(|err| unsafe { sift_bl_par_beginscan(heap.as_ptr(), pscan, out, err) })
@@ -242,8 +245,13 @@ pub fn sift_r3_par_fuse_par_cleanup_try(area: SharedArea, chunk: u64) -> Result<
     let at = { area.address(chunk)? };
     Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_par_cleanup)(at, area.as_ptr().cast()) })?)
 }
-pub unsafe fn sift_r3_par_worker_begin_try(w: &mut CParWorker, toc: *mut c_void) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_worker_begin)(core::ptr::from_mut(w).cast(), toc) })?)
+pub fn sift_r3_par_worker_begin_try(w: &mut CParWorker, toc: &mut sift_pg_sys::pg::shm_toc) -> Result<(), SiftError> {
+    Ok(guard(|| unsafe {
+        (crate::host::bindings().crt.sift_par_worker_begin)(
+            core::ptr::from_mut(w).cast(),
+            core::ptr::from_mut(toc).cast(),
+        )
+    })?)
 }
 pub fn sift_r3_par_worker_enter_globals(index: &HostRel, file_private: bool, outer_b: &mut u32, outer_bulk: &mut u32) {
     let oid = index.oid();

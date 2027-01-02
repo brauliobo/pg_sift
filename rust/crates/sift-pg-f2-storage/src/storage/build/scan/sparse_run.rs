@@ -204,6 +204,8 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             let info = CScanPgInfo::load(s_ref);
             let mut any_decoded = false;
             let mut decoded_bloom = 0u64;
+            let sink_leaves = opt_slice(info.sink_leaves, info.nsink_leaves.max(0) as usize);
+            let sink_dict = opt_slice(info.sink_dict, sink_leaves.len());
             for &leaf in &leaf_vec {
                 if leaf < 0 {
                     continue;
@@ -211,15 +213,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 let lu = leaf as usize;
                 let (_, _, has_path) = scan_col_flags(schema_ref, leaf, None);
                 if views_sl[lu].isnull.is_null() {
-                    let mut want_dict = false;
-                    if !info.sink_dict.is_null() {
-                        for j in 0..info.nsink_leaves.max(0) as usize {
-                            if *info.sink_leaves.add(j) == leaf && *info.sink_dict.add(j) {
-                                want_dict = true;
-                                break;
-                            }
-                        }
-                    }
+                    let want_dict = sink_leaves.iter().zip(sink_dict.iter()).any(|(&sl, &sd)| sl == leaf && sd);
                     super::op_dispatch_ops::scan_decode_view(
                         schema_ref, gv_ref, views_sl, leaf, d.n, want_dict, has_path, rows_opt,
                     )?;
@@ -257,13 +251,10 @@ pub(crate) fn sift_rs_scan_group_load_leaves(
     unsafe {
         let (rel_ref, schema_ref, lg_ref, gv_ref) = (&*g.rel, &*g.schema, &mut *g.lg, &*g.v);
         let nc = schema_ref.ncols_raw();
+        let loaded = opt_slice(lg_ref.loaded, nc.max(0) as usize + 1);
         let mut chunks = Vec::new();
         for &leaf in ls {
-            if leaf >= 0
-                && leaf < nc
-                && views_sl[leaf as usize].isnull.is_null()
-                && !(*lg_ref.loaded.add((leaf + 1) as usize))
-            {
+            if leaf >= 0 && leaf < nc && views_sl[leaf as usize].isnull.is_null() && !loaded[(leaf + 1) as usize] {
                 chunks.push(leaf + 1);
             }
         }
@@ -302,7 +293,7 @@ pub(crate) fn load_decode_payload(
     let rows_opt = (nrows > 0).then(|| &arows[..nrows as usize]);
     let mut hit = false;
     if defer {
-        if payload_tids && !unsafe { *lg.loaded.add(SIFT_COL_TID_IDX as usize) } {
+        if payload_tids && !unsafe { opt_slice(lg.loaded, SIFT_COL_TID_IDX as usize + 1)[SIFT_COL_TID_IDX as usize] } {
             super::op_dispatch_ops::scan_lazy_granule_load(rel, lg, &[SIFT_COL_TID_IDX])?;
         }
     } else {

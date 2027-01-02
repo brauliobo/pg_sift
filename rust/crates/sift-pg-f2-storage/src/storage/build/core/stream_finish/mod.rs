@@ -36,6 +36,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, page_set_used};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 impl StreamWriter<'_> {
     fn end_run(&mut self) -> Result<(), SiftError> {
         if let Some(mut run) = self.bulk_run {
@@ -106,7 +107,7 @@ fn stream_emit_page_impl(
             w.bulk_run = run.map(|run| ptr::NonNull::from(run.leak()));
             w.cur_ext_blk = 0;
             let idx = w.nextents as usize;
-            *w.extents.add(idx) = w.cur_ext;
+            opt_slice_mut(w.extents, w.ext_cap as usize)[idx] = w.cur_ext;
             w.nextents += 1;
             if w.bulk_run.is_none() {
                 if !w.fallback_open {
@@ -153,23 +154,20 @@ pub(crate) fn stream_write_bytes_impl(
         if !w.streaming_started {
             return Ok(());
         }
-        let mut pos = 0u64;
-        while sb.len - pos >= (SIFT_PAGE_PAYLOAD as u64) {
-            let avail = sb.len - pos;
+        let sb_len = sb.len as usize;
+        let mut pos = 0usize;
+        while sb_len - pos >= SIFT_PAGE_PAYLOAD {
+            let avail = (sb_len - pos) as u64;
             let rem_pages = if finishing { payload_pages(avail) + tail_pages } else { 64 };
-            stream_emit_page_impl(
-                w,
-                crate::guard::opt_slice(sb.data.add(pos as usize).cast(), SIFT_PAGE_PAYLOAD),
-                finishing,
-                rem_pages,
-            )?;
-            pos += SIFT_PAGE_PAYLOAD as u64;
+            let page_src = &opt_slice(sb.data.cast(), sb_len)[pos..pos + SIFT_PAGE_PAYLOAD];
+            stream_emit_page_impl(w, page_src, finishing, rem_pages)?;
+            pos += SIFT_PAGE_PAYLOAD;
         }
-        let rem = sb.len - pos;
+        let rem = sb_len - pos;
         if pos > 0 && rem > 0 {
-            ptr::copy(sb.data.add(pos as usize), sb.data, rem as usize);
+            opt_slice_mut(sb.data, sb_len).copy_within(pos..sb_len, 0);
         }
-        w.stream_buf.len = rem;
+        w.stream_buf.len = rem as u64;
         Ok(())
     }
 }
@@ -181,30 +179,28 @@ fn stream_pad8(w: &mut StreamWriter<'_>, finishing: bool, tail_pages: u64) -> Re
     }
     Ok(())
 }
-unsafe fn grow_huge(p: *mut c_void, old: usize, new: usize) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let q = if !p.is_null() {
-            sift_f2d_repalloc_huge(
-                sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(p.cast(), old))
-                    .ok_or_else(crate::storage::common::oom_err)?,
-                new,
-            )?
-            .into_raw()
-            .cast::<core::ffi::c_void>()
-        } else {
-            scope_alloc_huge(new)?.leak().as_mut_ptr().cast::<core::ffi::c_void>()
-        };
-        if new > old {
-            sift_pg_base::guard::opt_slice_mut(q.cast::<u8>().add(old), new - old).fill(0);
-        }
-        Ok(q)
-    }
-}
 pub(crate) fn ensure_gran_arrays_impl(w: &mut StreamWriter<'_>, g: u32) -> Result<(), SiftError> {
     unsafe {
         if g < w.gcap {
             return Ok(());
         }
+        let grow = |p: *mut c_void, old: usize, new: usize| -> Result<*mut c_void, SiftError> {
+            let q = if !p.is_null() {
+                sift_f2d_repalloc_huge(
+                    sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(p.cast(), old))
+                        .ok_or_else(crate::storage::common::oom_err)?,
+                    new,
+                )?
+                .into_raw()
+                .cast::<c_void>()
+            } else {
+                scope_alloc_huge(new)?.leak().as_mut_ptr().cast::<c_void>()
+            };
+            if new > old {
+                opt_slice_mut(q.cast::<u8>(), new)[old..].fill(0);
+            }
+            Ok(q)
+        };
         let nc = (*w.rel_info).ncols as usize;
         let old_cap = w.gcap;
         let new_cap = ((old_cap as u64) * 2).max(64).max((g as u64) + 1).min(u32::MAX as u64) as u32;
@@ -215,10 +211,10 @@ pub(crate) fn ensure_gran_arrays_impl(w: &mut StreamWriter<'_>, g: u32) -> Resul
             (ptr::from_mut(&mut w.tid_end).cast::<*mut c_void>(), 1, 4),
             (ptr::from_mut(&mut w.zones).cast::<*mut c_void>(), nc, zsz),
         ] {
-            *slot = grow_huge(*slot, mult * (old_cap as usize) * sz, mult * (new_cap as usize) * sz)?;
+            *slot = grow(*slot, mult * (old_cap as usize) * sz, mult * (new_cap as usize) * sz)?;
         }
         let old_ts = if old_cap == 0 { 0 } else { (old_cap as usize + 1) * 4 };
-        w.tstride_off = grow_huge(w.tstride_off.cast(), old_ts, (new_cap as usize + 1) * 4)?.cast();
+        w.tstride_off = grow(w.tstride_off.cast(), old_ts, (new_cap as usize + 1) * 4)?.cast();
         w.gcap = new_cap;
         Ok(())
     }
@@ -226,14 +222,15 @@ pub(crate) fn ensure_gran_arrays_impl(w: &mut StreamWriter<'_>, g: u32) -> Resul
 fn zones_by_column(w: &mut StreamWriter<'_>, nc: usize) -> Result<*mut CZone, SiftError> {
     unsafe {
         let ng = w.ngranules as usize;
-        let out = scope_alloc_huge(nc * ng * core::mem::size_of::<CZone>())?.leak().as_mut_ptr().cast::<CZone>();
-        let src = w.zones;
+        let out_ptr = scope_alloc_huge(nc * ng * core::mem::size_of::<CZone>())?.leak().as_mut_ptr().cast::<CZone>();
+        let out = opt_slice_mut(out_ptr, nc * ng);
+        let src = sift_pg_base::guard::opt_slice(w.zones, nc * ng);
         for g in 0..ng {
             for c in 0..nc {
-                *out.add(c * ng + g) = *src.add(g * nc + c);
+                out[c * ng + g] = src[g * nc + c];
             }
         }
-        Ok(out)
+        Ok(out_ptr)
     }
 }
 pub(crate) fn part_stream_release_parts_impl(rel: &HostRel, part_id: u64, descs: &[CPartDesc]) {

@@ -39,6 +39,7 @@ use crate::f2::storage::granule::part::write_abi::{
 use crate::f2::storage::l0::rows::{cluster, lend};
 use crate::f2::storage::part::base::format_abi::payload_pages;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mcxt::pg_own_box;
 use sift_pg_table::rows::new_rows;
 fn buf_recycle(b: &mut CPartBuf) -> Result<(), SiftError> {
@@ -59,35 +60,38 @@ fn dict_codes(
     cnt: c_int,
 ) -> Result<*mut u32, SiftError> {
     unsafe {
+        let nc = cols.len();
         let col = &cols[c];
-        let nv =
-            if col.group1 > 0 { *cols[col.group1 as usize - 1].eoff.add(cnt as usize) as usize } else { cnt as usize };
-        if (*w.dict_seen.add(c)).is_null() {
-            let nwords = ((**sh.dicts.add(c)).n as usize).div_ceil(64);
-            *w.dict_seen.add(c) = scope_alloc(nwords * 8, true)?.leak().as_mut_ptr().cast::<u64>();
+        let nv = if col.group1 > 0 {
+            opt_slice(cols[col.group1 as usize - 1].eoff, cnt as usize + 1)[cnt as usize] as usize
+        } else {
+            cnt as usize
+        };
+        let dicts = opt_slice(sh.dicts, nc);
+        let nwords = ((*dicts[c]).n as usize).div_ceil(64);
+        let dict_seen = opt_slice_mut(w.dict_seen, nc);
+        if dict_seen[c].is_null() {
+            dict_seen[c] = scope_alloc(nwords * 8, true)?.leak().as_mut_ptr().cast::<u64>();
         }
-        let seen = *w.dict_seen.add(c);
-        let dcbuf = w.dcodes.add(c);
-        sift_f2d_gran_part_buf_reset(dcbuf.as_mut());
-        sift_r3_saux_part_buf_reserve(&mut *dcbuf, (nv.max(1) as u64) * 4)?;
-        let dc = (*dcbuf).data.cast::<u32>();
+        let seen = opt_slice_mut(dict_seen[c], nwords);
+        let dcbuf = &mut opt_slice_mut(w.dcodes, nc)[c];
+        sift_f2d_gran_part_buf_reset(Some(dcbuf));
+        sift_r3_saux_part_buf_reserve(dcbuf, (nv.max(1) as u64) * 4)?;
+        let dc_ptr = dcbuf.data.cast::<u32>();
+        let dc = opt_slice_mut(dc_ptr, nv);
+        let isnull = opt_slice(col.isnull, nv);
+        let strs = opt_slice(col.s, nv);
+        let slens = opt_slice(col.slen, nv);
         for i in 0..nv {
-            let is_null = !col.isnull.is_null() && *col.isnull.add(i);
-            let code = if is_null {
-                0
-            } else {
-                shared_dict_code_impl(
-                    sh,
-                    c,
-                    sift_pg_base::guard::opt_slice((*col.s.add(i)).cast(), *col.slen.add(i) as usize),
-                )?
-            };
-            *dc.add(i) = code;
+            let is_null = isnull.get(i).copied().unwrap_or(false);
+            let code =
+                if is_null { 0 } else { shared_dict_code_impl(sh, c, opt_slice(strs[i].cast(), slens[i] as usize))? };
+            dc[i] = code;
             if !is_null {
-                *seen.add((code >> 6) as usize) |= 1u64 << (code & 63);
+                seen[(code >> 6) as usize] |= 1u64 << (code & 63);
             }
         }
-        Ok(dc)
+        Ok(dc_ptr)
     }
 }
 pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), SiftError> {
@@ -115,19 +119,16 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
             let mut lent = lend(&*rows, spec)?;
             let gcols = lent.cols.as_mut_ptr();
             let sh = w.shared;
+            let promos = sh.map(|s| opt_slice(s.promos, nc as usize));
+            let sh_dicts = sh.map(|s| opt_slice(s.dicts, nc as usize));
             for c in 0..nc as usize {
-                let promo = if let Some(sh) = sh {
-                    let p = sh.promos.add(c).cast_const();
-                    if (*p).kind != SIFT_PROMO_NONE { p } else { ptr::null() }
-                } else {
-                    ptr::null()
-                };
-                crate::storage::granule::part::write_abi::col_set_promo(&mut lent.cols[c], promo.as_ref());
+                let promo = promos.and_then(|ps| (ps[c].kind != SIFT_PROMO_NONE).then_some(&ps[c]));
+                crate::storage::granule::part::write_abi::col_set_promo(&mut lent.cols[c], promo);
                 let col = &lent.cols[c];
                 if let Some(sh) = sh
                     && col.kind == SIFT_CELL_STR as i32
                     && !col.s.is_null()
-                    && !(*sh.dicts.add(c)).is_null()
+                    && sh_dicts.is_some_and(|ds| !ds[c].is_null())
                 {
                     lent.cols[c].dcode = dict_codes(sh, w, &lent.cols, c, cnt)?;
                 }
@@ -199,8 +200,8 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                 let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.granule_cx);
                 let gres = (|| -> Result<(), SiftError> {
                     let nchunks = nc + 1;
-                    let bodies = sift_pg_base::guard::opt_slice_mut(w.chunk_bodies, nchunks as usize);
-                    let refs = sift_pg_base::guard::opt_slice_mut(w.chunk_refs, nchunks as usize);
+                    let bodies = opt_slice_mut(w.chunk_bodies, nchunks as usize);
+                    let refs = opt_slice_mut(w.chunk_refs, nchunks as usize);
                     for c in 0..nchunks as usize {
                         crate::f2::storage::granule::put::sift_rs_granule_chunk_put_buf(
                             &mut bodies[c],
@@ -210,22 +211,24 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                         )?;
                     }
                     sift_f2d_gran_part_buf_reset(Some(&mut w.granule_enc));
-                    *w.dir.add(g as usize) = crate::f2::storage::granule::put::sift_rs_granule_assemble_buf(
-                        &mut w.granule_enc,
-                        &gi,
-                        bodies,
-                        refs,
-                    )?;
+                    opt_slice_mut(w.dir, g as usize + 1)[g as usize] =
+                        crate::f2::storage::granule::put::sift_rs_granule_assemble_buf(
+                            &mut w.granule_enc,
+                            &gi,
+                            bodies,
+                            refs,
+                        )?;
                     Ok(())
                 })();
                 drop(_g_mcxt);
                 gres?;
             }
             let enc = w.granule_enc;
-            let gdesc = w.dir.add(g as usize);
-            (*gdesc).data_off = w.gdata_bytes;
+            let gu = g as usize;
+            let dir_sl = opt_slice_mut(w.dir, gu + 1);
+            dir_sl[gu].data_off = w.gdata_bytes;
             w.gdata_bytes += enc.len;
-            stream_write_bytes_impl(w, crate::guard::opt_slice(enc.data.cast(), enc.len as usize), false, 0)?;
+            stream_write_bytes_impl(w, opt_slice(enc.data.cast(), enc.len as usize), false, 0)?;
             if !w.pa.is_null() {
                 if g >= w.pa_cap {
                     let old_cap = w.pa_cap;
@@ -233,15 +236,16 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                     crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_grow(&mut *w.pa.cast(), new_cap)?;
                     w.pa_cap = new_cap;
                 }
-                let gcols_sl = crate::guard::opt_slice(gcols, cnt.max(0) as usize);
+                let gcols_sl = opt_slice(gcols, cnt.max(0) as usize);
                 let dicts_sl = (!gi.dicts.is_null())
-                    .then(|| crate::guard::opt_slice(gi.dicts.cast::<*const core::ffi::c_void>(), cnt.max(0) as usize));
+                    .then(|| opt_slice(gi.dicts.cast::<*const core::ffi::c_void>(), cnt.max(0) as usize));
                 let added = sift_r3_bs_preagg_add_granule_try(&mut *w.pa.cast(), g, gcols_sl, dicts_sl, enc.len)?;
-                (*gdesc).flags |= SIFT_GDESC_HAS_PREAGG | if added { 0 } else { SIFT_GDESC_PREAGG_SKIP };
+                opt_slice_mut(w.dir, gu + 1)[gu].flags |=
+                    SIFT_GDESC_HAS_PREAGG | if added { 0 } else { SIFT_GDESC_PREAGG_SKIP };
             }
-            let gcols_sl = crate::guard::opt_slice(gcols, cnt.max(0) as usize);
+            let gcols_sl = opt_slice(gcols, cnt.max(0) as usize);
             let dicts_sl = (!gi.dicts.is_null())
-                .then(|| crate::guard::opt_slice(gi.dicts.cast::<*const core::ffi::c_void>(), cnt.max(0) as usize));
+                .then(|| opt_slice(gi.dicts.cast::<*const core::ffi::c_void>(), cnt.max(0) as usize));
             sift_r3_bs_derived_add_try(
                 w.derived.cast::<crate::f2::storage::lookup::build_read::SiftDerivedListBuild>().as_mut(),
                 g,
@@ -249,24 +253,26 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                 dicts_sl,
                 enc.len,
             )?;
-            w.tid_min = if g == 0 { (*gdesc).tid_min } else { w.tid_min.min((*gdesc).tid_min) };
-            w.tid_max = if g == 0 { (*gdesc).tid_max } else { w.tid_max.max((*gdesc).tid_max) };
+            let gdesc = &mut opt_slice_mut(w.dir, gu + 1)[gu];
+            w.tid_min = if g == 0 { gdesc.tid_min } else { w.tid_min.min(gdesc.tid_min) };
+            w.tid_max = if g == 0 { gdesc.tid_max } else { w.tid_max.max(gdesc.tid_max) };
+            let zones_all = opt_slice_mut(w.zones, (gu + 1) * (nc as usize));
             crate::f2::storage::granule::part::write::sift_r3_granule_summarize(
                 g,
                 cnt,
                 &gi,
-                sift_pg_base::guard::opt_slice(gcols, nc as usize),
-                sift_pg_base::guard::opt_slice(enc.data.cast(), enc.len as usize),
-                &mut *gdesc,
-                &mut *w.tix.add(g as usize),
-                &mut *w.tid_end.add(g as usize),
-                sift_pg_base::guard::opt_slice_mut(w.zones.add((g as usize) * (nc as usize)), nc as usize),
-                sift_pg_base::guard::opt_slice(w.range_types, nc as usize),
+                opt_slice(gcols, nc as usize),
+                opt_slice(enc.data.cast(), enc.len as usize),
+                gdesc,
+                &mut opt_slice_mut(w.tix, gu + 1)[gu],
+                &mut opt_slice_mut(w.tid_end, gu + 1)[gu],
+                &mut zones_all[gu * (nc as usize)..],
+                opt_slice(w.range_types, nc as usize),
                 spec.time_col,
-                &mut *w.tstride_off.add(g as usize),
-                sift_pg_base::guard::opt_slice(lent.xmin, cnt as usize),
-                sift_pg_base::guard::opt_slice(lent.cmin, cnt as usize),
-                sift_pg_base::guard::opt_slice(gi.dicts.cast(), nc as usize),
+                &mut opt_slice_mut(w.tstride_off, gu + 1)[gu],
+                opt_slice(lent.xmin, cnt as usize),
+                opt_slice(lent.cmin, cnt as usize),
+                opt_slice(gi.dicts.cast(), nc as usize),
                 &mut sum,
             )?;
             w.pmin = sum.pmin;
@@ -278,28 +284,32 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                 let tc = (spec.time_cols[0] - 1) as usize;
                 crate::f2::storage::meta::daymask::sift_daymask_add_granule(
                     w.daymask.cast(),
-                    gcols.add(tc).cast(),
+                    ptr::from_ref(&lent.cols[tc]).cast(),
                     cnt,
                 );
             }
             sift_r3_stream_skip_add(w, g, &lent.cols, cnt)?;
             sift_r3_stream_point_add(w, g, &lent.cols, cnt)?;
             if w.has_kll {
-                let kn = w.kll_cols[0] as c_int;
-                let kcol = w.kll_cols.as_mut_ptr().cast::<u8>().add(4).cast::<u16>();
-                for s in 0..kn {
-                    let col_i = *kcol.add(s as usize) as usize;
-                    crate::host::sift_f2_kll_add_col(w.kll.cast(), s, gcols.add(col_i).cast(), cnt as u32);
+                for s in 0..w.kll_cols[0] as c_int {
+                    let su = s as usize;
+                    let col_i = ((w.kll_cols[1 + su / 2] >> ((su & 1) * 16)) & 0xFFFF) as usize;
+                    crate::host::sift_f2_kll_add_col(
+                        w.kll.cast(),
+                        s,
+                        ptr::from_ref(&lent.cols[col_i]).cast(),
+                        cnt as u32,
+                    );
                 }
             }
             if let Some(filter) = &mut w.uniq_filter {
-                filter.add_cols(sift_pg_base::guard::opt_slice(gcols.cast(), nc as usize), cnt as u32)?;
+                filter.add_cols(opt_slice(gcols.cast(), nc as usize), cnt as u32)?;
             }
             w.ngranules += 1;
             w.total_rows += cnt as u64;
             pg_mcxt_reset(w.granule_cx);
-            for c in 0..=(nc as usize) {
-                buf_recycle(&mut *w.chunk_bodies.add(c))?;
+            for b in opt_slice_mut(w.chunk_bodies, nc as usize + 1) {
+                buf_recycle(b)?;
             }
             buf_recycle(&mut w.granule_enc)?;
             drop(lent);

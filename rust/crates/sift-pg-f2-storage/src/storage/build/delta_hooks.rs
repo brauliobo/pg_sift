@@ -269,11 +269,10 @@ pub fn sift_f2d_compact_join_scratch_try(
 #[inline]
 pub fn sift_f2d_rowbuf_values(r: &CSiftRowBuf, c: c_int) -> u32 {
     unsafe {
-        if !r.parent.is_null() {
-            let p = *r.parent.add(c as usize);
-            if p >= 0 {
-                return *r.nelem.add(p as usize);
-            }
+        if let Some(&p) = sift_pg_base::guard::opt_slice(r.parent, c as usize + 1).get(c as usize)
+            && p >= 0
+        {
+            return sift_pg_base::guard::opt_slice(r.nelem, p as usize + 1)[p as usize];
         }
         r.n as u32
     }

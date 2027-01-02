@@ -1,4 +1,4 @@
-171607
+171613
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -53,3 +53,4 @@
 +351	postgres: exec/store: port filter.c leaves to Rust and delete C file
 +6	storage-maint: buf_tier_pg: port and delete postgres/buf/tier/compact.c
 +49	postgres: test: port and delete storage.c into Rust
++6	sift-pg-f2-storage/build: eliminate 172 raw ptr arithmetic ops and lift 20 unsafe fns

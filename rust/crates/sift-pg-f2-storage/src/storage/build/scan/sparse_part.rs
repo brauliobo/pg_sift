@@ -42,6 +42,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap};
 use sift_f2_l0::scan_algo::{coalesce_prefetch_pages, sparse_pred_eval_order};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_table::types::CSiftColDeltaPartMap;
@@ -75,7 +76,7 @@ fn point_zone(
             sift_pg_col::host::types::OpenPart::borrow(part)?,
             &*zs,
             off,
-            sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(out).cast(), size_of::<SiftZone>()),
+            opt_slice_mut(core::ptr::from_mut(out).cast(), size_of::<SiftZone>()),
         )?;
     }
     Ok(true)
@@ -101,7 +102,7 @@ fn ensure_exc<'a>(
         let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
         let raw = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
         let nexc = if raw.is_null() { 0 } else { (len as usize / size_of::<CVariantExcSummary>()) as i32 };
-        let entries = sift_pg_base::guard::opt_slice(raw.cast(), nexc as usize);
+        let entries = opt_slice(raw.cast(), nexc as usize);
         *exc = sift_cdi_map_exceptions(s, cd_map, schema, entries)?;
     }
     *exc_loaded = true;
@@ -261,9 +262,11 @@ pub(crate) fn sparse_part_scan_impl(
             None
         };
         let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
-        let ord = sparse_pred_eval_order(info.npreds.max(0) as usize, |k| {
-            let col = (*info.preds.add(k)).col as usize;
-            sv.col(col).is_some_and(|c| c.store == SIFT_COLS_STR)
+        let preds = opt_slice(info.preds, info.npreds.max(0) as usize);
+        let psets = opt_slice_mut(info.psets.cast::<crate::host::CSiftPredSet>(), preds.len());
+        let sink_leaves = opt_slice(info.sink_leaves, info.nsink_leaves.max(0) as usize);
+        let ord = sparse_pred_eval_order(preds.len(), |k| {
+            sv.col(preds[k].col as usize).is_some_and(|c| c.store == SIFT_COLS_STR)
         });
         let has_rm = info.flag(FLG_HAS_ROW_MASK);
         for i in 0..ngu {
@@ -277,7 +280,7 @@ pub(crate) fn sparse_part_scan_impl(
                 continue;
             }
             if info.flag(FLG_BOUND_ACTIVE) {
-                let bcol = *info.sink_leaves.add(info.bound_sink_leaf as usize);
+                let bcol = sink_leaves[info.bound_sink_leaf as usize];
                 let mut bz = SiftZone { min_bits: 0, max_bits: 0, nnull: 0, flags: 0 };
                 if point_zone(rel, part, zs, bcol, g, &mut bz)? {
                     ensure_exc(rel, s, cd_map, schema, part, part_cx, &mut exc_loaded, &mut exc)?;
@@ -317,7 +320,7 @@ pub(crate) fn sparse_part_scan_impl(
                 if skip {
                     break;
                 }
-                let p = &*info.preds.add(k);
+                let p = &preds[k];
                 let col = p.col;
                 if !has_pred_z[i * np + k] {
                     has_pred_z[i * np + k] = point_zone(rel, part, zs, col, g, &mut pred_z[i * np + k])?;
@@ -328,14 +331,13 @@ pub(crate) fn sparse_part_scan_impl(
                 let Some(col_def) = sv.col(col as usize) else {
                     continue;
                 };
-                let pset = info.psets.cast::<crate::host::CSiftPredSet>().add(k);
                 let zv = sift_f2_zone_verdict(
                     from_ref(col_def).cast(),
                     from_ref(p).cast(),
                     &pred_z[i * np + k],
                     u32::from(gds[i].nrows),
                     false,
-                    pset.cast(),
+                    ptr::from_mut(&mut psets[k]).cast(),
                 );
                 if zv == ZoneVerdict::ZNone || zv == ZoneVerdict::ZAll {
                     ensure_exc(rel, s, cd_map, schema, part, part_cx, &mut exc_loaded, &mut exc)?;
@@ -364,10 +366,7 @@ pub(crate) fn sparse_part_scan_impl(
                     sift_pg_col::host::types::OpenPart::borrow(part)?,
                     &*ts,
                     u64::from(g) * size_of::<CTidIndexEntry>() as u64,
-                    sift_pg_base::guard::opt_slice_mut(
-                        (&raw mut tix[i]).cast(),
-                        (size_of::<CTidIndexEntry>()) as usize,
-                    ),
+                    opt_slice_mut((&raw mut tix[i]).cast(), (size_of::<CTidIndexEntry>()) as usize),
                 )?;
                 has_tix[i] = true;
                 let remaps = sift_cdi_map_remaps(cd_map, g);
@@ -452,8 +451,8 @@ pub(crate) fn sparse_part_scan_impl(
                 pp.stride_leaf = stride_leaf;
                 pp.stride_lo = slo;
                 pp.stride_hi = shi;
-                for k in 0..info.npreds as usize {
-                    if (*info.preds.add(k)).col == stride_leaf {
+                for (k, p) in preds.iter().enumerate() {
+                    if p.col == stride_leaf {
                         stride_pred = k as i32;
                     }
                 }
@@ -464,7 +463,7 @@ pub(crate) fn sparse_part_scan_impl(
             for &i in &surv {
                 let g = gids[i];
                 let mut ok = true;
-                for (k, &sqk) in sift_pg_base::guard::opt_slice(pp.sq, info.npreds.max(0) as usize).iter().enumerate() {
+                for (k, &sqk) in opt_slice(pp.sq, info.npreds.max(0) as usize).iter().enumerate() {
                     if let Some(sq_ref) = sqk.cast::<CSkipQuery>().as_mut()
                         && !decided[i * np + k]
                         && !exceptions[i * np + k]
@@ -520,10 +519,9 @@ pub(crate) fn sparse_part_scan_impl(
             }
             let dg = if dv.is_null() { None } else { sift_dv_granule(&*dv.cast(), g) };
             if mask.is_none() && info.flag(FLG_HAS_GRAN_SINK) && info.bridge.is_null() {
-                for k in 0..info.npreds.max(0) as usize {
+                for (k, p) in preds.iter().enumerate() {
                     if !has_pred_z[i * np + k] {
-                        let col = (*info.preds.add(k)).col;
-                        has_pred_z[i * np + k] = point_zone(rel, part, zs, col, g, &mut pred_z[i * np + k])?;
+                        has_pred_z[i * np + k] = point_zone(rel, part, zs, p.col, g, &mut pred_z[i * np + k])?;
                     }
                     oz[k] = if has_pred_z[i * np + k] { &pred_z[i * np + k] } else { ptr::null() };
                     oe[k] = exceptions[i * np + k];

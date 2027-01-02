@@ -18,7 +18,7 @@ use core::ptr;
 use sift_abi::{HostF2Scan, HostIndexScan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_part::store::state::PredChunk;
 use sift_host::SiftError;
-use sift_pg_base::guard::call_host;
+use sift_pg_base::guard::{call_host, opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mcxt::PgMcxtGuard;
 
 /// The bytes of a stored granule before its chunk references.
@@ -75,14 +75,16 @@ pub(super) fn compile(s: &HostF2Scan, schema: &CSiftColSchema) -> Result<(), Sif
         let count = scan.npreds as usize;
         let compiled = sift_pg_base::pg::mem::alloc_typed_in::<CCfiltPred>(scan.cx, count, true)?;
         let valid = sift_pg_base::pg::mem::alloc_typed_in::<bool>(scan.cx, count, true)?;
+        let compiled_sl = opt_slice_mut(compiled, count);
+        let valid_sl = opt_slice_mut(valid, count);
         let mut init = Vec::with_capacity(count.max(1));
         let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
-        for (i, pred) in crate::guard::opt_slice(scan.preds, count).iter().enumerate() {
+        for (i, pred) in opt_slice(scan.preds, count).iter().enumerate() {
             let def = &*ptr::from_ref(
                 sv.col(pred.col as usize).ok_or_else(|| sift_host::SiftError::invariant("missing predicate column"))?,
             )
             .cast::<CR3ColDef>();
-            *valid.add(i) = cfilt_compile_impl(&mut *compiled.add(i), def, pred)?;
+            valid_sl[i] = cfilt_compile_impl(&mut compiled_sl[i], def, pred)?;
             let (shape, pass_prior) = predicate_prior(pred.op);
             let cpu_ns_row = match shape {
                 PredicateShape::IsNull | PredicateShape::NotNull => 0.1,
@@ -119,10 +121,12 @@ impl GranuleConjuncts for ScanConjuncts<'_> {
         let at = chunk_idx as usize;
         // SAFETY: the granule has a flag and a chunk reference, not aligned, for each column and for the row addresses.
         unsafe {
-            if *self.granule.loaded.add(at) {
+            if opt_slice(self.granule.loaded, at + 1)[at] {
                 return None;
             }
-            let chunk = self.granule.rec.add(GRANULE_HDR_LEN).cast::<CChunkRef>().add(at).read_unaligned();
+            let off = GRANULE_HDR_LEN + at * core::mem::size_of::<CChunkRef>();
+            let raw = opt_slice(self.granule.rec, off + core::mem::size_of::<CChunkRef>());
+            let chunk = raw[off..].as_ptr().cast::<CChunkRef>().read_unaligned();
             Some(PredChunk { chunk_idx, off: chunk.off, len: chunk.len })
         }
     }
@@ -172,9 +176,9 @@ pub(super) fn filter_chunks(
             scan: s,
             granule: lg,
             view,
-            preds: crate::guard::opt_slice(info.preds, np),
-            compiled: crate::guard::opt_slice(pp.cf, np),
-            usable: crate::guard::opt_slice(info.cf_ok, np),
+            preds: opt_slice(info.preds, np),
+            compiled: opt_slice(pp.cf, np),
+            usable: opt_slice(info.cf_ok, np),
             exceptions,
             decided,
         };

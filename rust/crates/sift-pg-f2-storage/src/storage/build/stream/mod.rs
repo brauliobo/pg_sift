@@ -24,6 +24,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 pub const SIFT_SKIP_GRAN_NONE: u8 = 2;
 pub const SIFT_SKIP_GRAN_PRESENT: u8 = 0;
 pub const SIFT_SKIP_EXACT_MAX: usize = 16;
@@ -236,7 +237,7 @@ fn km_save_prev(w: &mut StreamWriter<'_>, last: &[CKeyVal; SIFT_KEY_COLS_MAX]) -
                     if !item.isnull && !item.p.is_null() && item.len > 0 {
                         crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(
                             &mut *pbuf,
-                            sift_pg_base::guard::opt_slice(item.p.cast(), item.len as usize),
+                            opt_slice(item.p.cast(), item.len as usize),
                         )?;
                     }
                 }
@@ -246,11 +247,11 @@ fn km_save_prev(w: &mut StreamWriter<'_>, last: &[CKeyVal; SIFT_KEY_COLS_MAX]) -
             res?;
         }
         let prev_km = &mut w.prev_km;
-        let pbuf_data = w.prev_km_buf.data;
+        let pbuf_data = opt_slice(w.prev_km_buf.data, total as usize);
         for k in 0..ncols {
             let mut kv = last[k];
             if !kv.isnull && !kv.p.is_null() {
-                kv.p = if kv.len > 0 { pbuf_data.add(off[k] as usize) } else { &EMPTY_BYTE };
+                kv.p = if kv.len > 0 { &pbuf_data[off[k] as usize] } else { &EMPTY_BYTE };
             }
             prev_km[k] = kv;
         }
@@ -268,40 +269,32 @@ pub(crate) fn sift_r3_stream_km_add(w: &mut StreamWriter<'_>, gcols: &[CColIn], 
         let key_cols = f.key_cols();
         let mut first = [<CKeyVal as FromZeros>::new_zeroed(); SIFT_KEY_COLS_MAX];
         let mut last = [<CKeyVal as FromZeros>::new_zeroed(); SIFT_KEY_COLS_MAX];
+        let cnt_u = cnt as usize;
         for k in 0..ncols {
             let kc = usize::from(key_cols[k]);
             let c = &gcols[kc];
-            for r in 0..cnt as usize {
-                let has_tag = !c.tag.is_null() && *c.tag.add(r) != 0;
-                let has_nan = c.kind == SIFT_CELL_F8 as i32
-                    && (c.isnull.is_null() || !*c.isnull.add(r))
-                    && (*c.f.add(r)).is_nan();
-                if has_tag || has_nan {
-                    w.km_broken = true;
-                    return Ok(());
-                }
+            let has_tag = opt_slice(c.tag, cnt_u).iter().any(|&t| t != 0);
+            let has_nan = c.kind == SIFT_CELL_F8 as i32 && {
+                let isnull = opt_slice(c.isnull, cnt_u);
+                opt_slice(c.f, cnt_u)
+                    .iter()
+                    .enumerate()
+                    .any(|(r, &v)| !isnull.get(r).copied().unwrap_or(false) && v.is_nan())
+            };
+            if has_tag || has_nan {
+                w.km_broken = true;
+                return Ok(());
             }
             first[k] = sift_f2_marks_cell_val(c, 0);
             last[k] = sift_f2_marks_cell_val(c, cnt - 1);
         }
         let spec_p = ptr::from_ref(&w.km_spec).cast();
-        if sift_key_tuple_cmp(
-            &*spec_p,
-            sift_pg_base::guard::opt_slice(first.as_ptr().cast(), usize::from((*spec_p).ncols).min(SIFT_KEY_COLS_MAX)),
-            sift_pg_base::guard::opt_slice(last.as_ptr().cast(), usize::from((*spec_p).ncols).min(SIFT_KEY_COLS_MAX)),
-        ) > 0
-            || (w.has_prev_km
-                && sift_key_tuple_cmp(
-                    &*spec_p,
-                    sift_pg_base::guard::opt_slice(
-                        w.prev_km.as_ptr().cast(),
-                        usize::from((*spec_p).ncols).min(SIFT_KEY_COLS_MAX),
-                    ),
-                    sift_pg_base::guard::opt_slice(
-                        first.as_ptr().cast(),
-                        usize::from((*spec_p).ncols).min(SIFT_KEY_COLS_MAX),
-                    ),
-                ) > 0)
+        let klen = usize::from(w.km_spec.ncols).min(SIFT_KEY_COLS_MAX);
+        let first_sl = opt_slice(first.as_ptr().cast(), klen);
+        let last_sl = opt_slice(last.as_ptr().cast(), klen);
+        let prev_sl = opt_slice(w.prev_km.as_ptr().cast(), klen);
+        if sift_key_tuple_cmp(&*spec_p, first_sl, last_sl) > 0
+            || (w.has_prev_km && sift_key_tuple_cmp(&*spec_p, prev_sl, first_sl) > 0)
         {
             w.km_broken = true;
             return Ok(());
@@ -323,7 +316,7 @@ pub(crate) fn sift_r3_stream_km_add(w: &mut StreamWriter<'_>, gcols: &[CColIn], 
                     &*spec_p.cast(),
                     kslice,
                     tcol,
-                    sift_pg_base::guard::opt_slice(gcols.as_ptr().cast(), width),
+                    opt_slice(gcols.as_ptr().cast(), width),
                     cnt,
                 );
             }

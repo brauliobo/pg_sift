@@ -26,7 +26,7 @@ use crate::f2::storage::codec::p1::sift_r3_shared_codecs_deserialize;
 struct StagingWorker {
     of: CParWorker,
     shared: BuildSegment,
-    segment: *mut c_void,
+    segment: *mut pg::dsm_segment,
     phase: CParMember,
     sort: CSortCoordinateData,
     area: Option<SharedArea>,
@@ -43,7 +43,7 @@ impl StagingWorker {
                 let (files, segment) = (shared.files.get(), self.segment);
                 guard(|| pg::SharedFileSetAttach(files, segment.cast()))?;
                 sift_r3_par_tranche_register(shared.area_tranche, true);
-                let area = shared.attach_area(self.segment)?;
+                let area = shared.attach_area(&mut *self.segment)?;
                 self.area = Some(area);
                 shared.begin_stage(build, area, (self.of.parts.cast(), number))?;
             } else {
@@ -52,7 +52,7 @@ impl StagingWorker {
             }
             if shared.places.sort != 0 {
                 self.sort.sharedsort = shared.at(shared.places.sort);
-                sift_r3_par_tuplesort_attach_try(self.sort.sharedsort, self.segment)?;
+                sift_r3_par_tuplesort_attach_try(&mut *self.sort.sharedsort, &mut *self.segment)?;
             }
             (crate::host::bindings().crt.sift_par_barrier_join)(
                 &mut self.phase,
@@ -64,7 +64,7 @@ impl StagingWorker {
             }
             sift_r3_bld_gate_scan_try()?;
             let scan = shared.begin_scan(&*self.of.heap)?;
-            let heap_rows = build.scan(&mut *self.of.info.cast(), scan, false, self.sort.arg())?;
+            let heap_rows = build.scan(&mut *self.of.info.cast(), scan.as_mut(), false, self.sort.arg())?;
             if let Some(area) = self.area
                 && self.leader_is_ready(build)?
             {
@@ -129,7 +129,7 @@ impl StagingWorker {
     }
 }
 
-unsafe fn build_worker(segment: *mut c_void, toc: *mut c_void) -> Result<(), SiftError> {
+fn build_worker(segment: &mut pg::dsm_segment, toc: &mut pg::shm_toc) -> Result<(), SiftError> {
     let mut of = CParWorker::new_zeroed();
     // SAFETY: PostgreSQL hands over the segment that the leader filled.
     unsafe {
@@ -147,7 +147,8 @@ unsafe fn build_worker(segment: *mut c_void, toc: *mut c_void) -> Result<(), Sif
             }
         }
         let sort = CSortCoordinateData::of_worker(ptr::null_mut());
-        let mut worker = StagingWorker { of, shared, segment, phase: EMPTY_MEMBER, sort, area: None };
+        let mut worker =
+            StagingWorker { of, shared, segment: ptr::from_mut(segment), phase: EMPTY_MEMBER, sort, area: None };
         let done = worker.run(&mut build);
         worker.end(build, done.is_err());
         sift_r3_par_worker_leave_globals(outer, outer_bulk);
@@ -158,5 +159,7 @@ unsafe fn build_worker(segment: *mut c_void, toc: *mut c_void) -> Result<(), Sif
 
 pub unsafe fn sift_rs_f2_build_worker(segment: *mut DsmSegment, toc: *mut c_void) {
     // SAFETY: PostgreSQL calls this in a worker that the leader launched.
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || build_worker(segment.cast(), toc)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || build_worker(&mut *segment.cast(), &mut *toc.cast()))
+    };
 }

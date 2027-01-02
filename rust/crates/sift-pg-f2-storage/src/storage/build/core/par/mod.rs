@@ -168,7 +168,7 @@ impl BuildSegment {
     /// The place `at` bytes behind the start.
     fn at<T>(self, at: usize) -> *mut T {
         // SAFETY: the places lie in the shared memory.
-        unsafe { self.0.byte_add(at).cast() }
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.0.cast::<u8>(), at + 1)[at..].as_mut_ptr().cast() }
     }
 
     fn table_scan(self) -> *mut c_void {
@@ -184,12 +184,10 @@ impl BuildSegment {
         self.at(self.places.outs)
     }
 
-    /// # Safety
-    /// `segment` must be the attached segment of the build.
-    unsafe fn attach_area(self, segment: *mut c_void) -> Result<SharedArea, SiftError> {
+    fn attach_area(self, segment: &mut pg::dsm_segment) -> Result<SharedArea, SiftError> {
         // SAFETY: the leader made the area there, and it is detached after its last use.
         unsafe {
-            let area = guard(|| pg::dsa_attach_in_place(self.at(self.places.area), segment.cast()))?;
+            let area = guard(|| pg::dsa_attach_in_place(self.at(self.places.area), ptr::from_mut(segment)))?;
             Ok(SharedArea::new(area))
         }
     }
@@ -219,7 +217,7 @@ impl BuildSegment {
         // SAFETY: as in `begin_stage`.
         unsafe {
             build.gens = Some(&(*self.0).gens);
-            let at = hands.add(worker);
+            let at = &mut sift_pg_base::guard::opt_slice_mut(hands, worker + 1)[worker];
             build.hand = Some(Hand { at, commit_lock: self.commit_lock.get().cast() });
         }
     }
@@ -242,7 +240,7 @@ impl BuildSegment {
     fn begin_scan(self, heap: &HostRel) -> Result<*mut HostIndexScan, SiftError> {
         let mut scan = ptr::null_mut();
         // SAFETY: the leader set the scan up for this heap.
-        unsafe { sift_r3_par_beginscan_parallel_try(heap, self.table_scan(), &mut scan)? };
+        unsafe { sift_r3_par_beginscan_parallel_try(heap, &mut *self.table_scan(), &mut scan)? };
         Ok(scan.cast())
     }
 }
@@ -306,9 +304,9 @@ impl Leader {
         unsafe { (*self.at).parts.cast() }
     }
 
-    fn segment(&self) -> *mut c_void {
+    fn segment(&self) -> *mut pg::dsm_segment {
         // SAFETY: as above.
-        unsafe { sift_r3_par_pcxt_seg(&*(*self.at).pcxt) }
+        unsafe { sift_r3_par_pcxt_seg(&*(*self.at).pcxt).cast() }
     }
 
     fn run(
@@ -324,7 +322,7 @@ impl Leader {
             };
             let launched = sift_r3_par_pcxt_nworkers(&*(*self.at).pcxt);
             if is_staged {
-                let area = shared.attach_area(self.segment())?;
+                let area = shared.attach_area(&mut *self.segment())?;
                 self.area = Some(area);
                 shared.begin_stage(build, area, (self.parts(), 0))?;
             } else {
@@ -336,7 +334,7 @@ impl Leader {
             }
             sift_r3_par_set_col_workers(launched);
             let scan = shared.begin_scan(build.heap)?;
-            let heap_rows = build.scan(info, scan, true, self.sort.arg())?;
+            let heap_rows = build.scan(info, scan.as_mut(), true, self.sort.arg())?;
             if let Some(area) = self.area {
                 self.merge(build, shared, area, (flags, launched + 1))?;
             }
@@ -481,10 +479,10 @@ impl Leader {
             } else {
                 header.places.probe = 0;
             }
-            sift_r3_par_init_scan_try(build.heap, common.table_scan(), (*self.at).snapshot)?;
+            sift_r3_par_init_scan_try(build.heap, &mut *common.table_scan(), &*(*self.at).snapshot)?;
             if places.sort != 0 {
                 self.sort.sharedsort = common.at(places.sort);
-                sift_r3_par_tuplesort_init_try(self.sort.sharedsort, participants, segment)?;
+                sift_r3_par_tuplesort_init_try(&mut *self.sort.sharedsort, participants, &mut *segment)?;
             }
             Ok(common)
         }

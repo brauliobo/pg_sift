@@ -26,8 +26,9 @@ fn sift_r3_pa_rowbuf_row(
     cells_out: &mut [CSiftCell],
 ) {
     unsafe {
-        *tid_out = *rbuf.tid.add(r as usize);
-        *key_out = *rbuf.keys.add(r as usize);
+        let ru = r as usize;
+        *tid_out = raw_slice(rbuf.tid, ru + 1)[ru];
+        *key_out = raw_slice(rbuf.keys, ru + 1)[ru];
         for (c, slot) in cells_out.iter_mut().enumerate() {
             *slot = crate::f2::storage::l0::rowbuf::sift_rowbuf_cell(rbuf, c as c_int, r);
         }
