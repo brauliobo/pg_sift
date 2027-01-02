@@ -203,12 +203,6 @@ pub(crate) unsafe fn part_cost(rel: &HostRel, l: u64, inl: bool) -> u64 {
 unsafe fn ne_cost(rel: &HostRel, off: u64, len: u64) -> u64 {
     unsafe { if len == 0 || (off & SIFT_SCOPE_EXTENT_BIT) != 0 { 0 } else { part_cost(rel, len, fits_inl(len)) } }
 }
-unsafe fn upgrade_minor(rel: &HostRel, mn: u16, add: u64) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        sift_pg_col_meta_upgrade_minor(rel, mn, add, err);
-        if err.status != SiftStatus::Ok as u32 { SiftStatus::ErrCorruptIndex } else { SiftStatus::Ok }
-    })
-}
 pub(crate) unsafe fn enable_meas_only(rel: &HostRel, fl: u32) -> Result<(), sift_host::SiftError> {
     let mut add = if (fl & SIFT_SMETA_L1_MEAS_ONLY) != 0 { SIFT_F21_L1_MEAS_ONLY } else { 0 };
     if unsafe { sift_pg_rel_nblocks(rel.as_ptr()) } == 0 || !unsafe { sift_pg_meta_is_f2(rel.as_ptr()) } {
@@ -223,10 +217,10 @@ pub(crate) unsafe fn enable_meas_only(rel: &HostRel, fl: u32) -> Result<(), sift
         let nm = if mn >= SIFT_F2_FMT_2_4 { SIFT_F2_FMT_2_4 } else { SIFT_F2_FMT_2_3 };
         add |= SIFT_F23_PAIR_JOURNAL | if mn >= SIFT_F2_FMT_2_4 { SIFT_F24_SMP2 } else { 0 };
         if mn < nm || (unsafe { sift_pg_col_meta_compat_flags(rel.as_ptr()) } & add) != add {
-            unsafe { upgrade_minor(rel, nm, add)? };
+            unsafe { sift_pg_col_meta_upgrade_minor(rel, nm, add)? };
         }
     } else if add != 0 && (unsafe { sift_pg_col_meta_compat_flags(rel.as_ptr()) } & add) != add {
-        unsafe { upgrade_minor(rel, SIFT_F2_FMT_2_1, add)? };
+        unsafe { sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add)? };
     }
     Ok(())
 }
@@ -509,7 +503,7 @@ pub(crate) unsafe fn write_root_object(
         let (mut _is_sc, mut mn, mut _ext, mut f25_ok) = (false, 0u16, false, false);
         sift_pg_col_meta_caps(rel.as_ptr(), &mut _is_sc, &mut mn, &mut _ext, &mut f25_ok);
         if mn >= SIFT_F2_FMT_2_3 && (sift_pg_col_meta_compat_flags(rel.as_ptr()) & SIFT_F23_PAIR_JOURNAL) == 0 {
-            upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_PAIR_JOURNAL)?;
+            sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_PAIR_JOURNAL)?;
         }
         let mut store = |slot: usize, offset: &mut u64, len: u64| {
             store_extent(rel, ord, rt.hdr.first_gen, slot as u32, &mut rt.exts, pk, prior, offset, len)
@@ -534,7 +528,7 @@ pub(crate) unsafe fn write_root_object(
         }
         if tree.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT {
             let tgt = if f25_ok { SIFT_F2_FMT_2_5 } else { SIFT_F2_FMT_2_4 };
-            upgrade_minor(rel, tgt, SIFT_F25_SCOPE_OPT_SPLIT)?;
+            sift_pg_col_meta_upgrade_minor(rel, tgt, SIFT_F25_SCOPE_OPT_SPLIT)?;
         }
         out.borrow_mut().write_at(0, record_bytes(core::slice::from_ref(&tree)))?;
         rt.hdr.crc = root_crc(rt.hdr.owner_gen, rt.hdr.first_gen, &rt.exts);

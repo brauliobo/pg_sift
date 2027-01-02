@@ -31,7 +31,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::{CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
-use sift_abi::{HostRel, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_scope_store::delta_journal::{SIFT_SCOPE_DJ_HDR_LEN, SIFT_SCOPE_DJ_INLINE_CAP, ScopeDeltaJournalHeader};
 use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -181,15 +181,11 @@ pub(crate) unsafe fn commit_journal(
         }
         let (mut _is_am, mut _minor, mut _ext, mut f25_ok) = (false, 0u16, false, false);
         sift_pg_col_meta_caps(rel.cast(), &mut _is_am, &mut _minor, &mut _ext, &mut f25_ok);
-        sift_pg_base::guard::call_host(|err| {
-            sift_pg_col_meta_upgrade_minor(
-                sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
-                if f25_ok { SIFT_F2_FMT_2_5 } else { SIFT_F2_FMT_2_4 },
-                SIFT_F25_SCOPE_OPT_SPLIT,
-                err,
-            );
-            SiftStatus::Ok
-        })?;
+        sift_pg_col_meta_upgrade_minor(
+            sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
+            if f25_ok { SIFT_F2_FMT_2_5 } else { SIFT_F2_FMT_2_4 },
+            SIFT_F25_SCOPE_OPT_SPLIT,
+        )?;
         let mut gen_id = 0;
         sift_pg_manifest_new_gen(rel.cast(), 1, &mut gen_id)?;
         let sec = CSecInput {

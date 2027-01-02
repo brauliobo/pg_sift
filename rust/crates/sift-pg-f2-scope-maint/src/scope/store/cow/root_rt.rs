@@ -29,7 +29,6 @@ use crate::scope::store::{SIFT_PAGE_PAYLOAD, SIFT_SCOPE_CHUNK_BYTES};
 use core::cell::RefCell;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
 use sift_abi::pg::BLCKSZ;
@@ -148,14 +147,7 @@ impl CScopeStorageFull {
                                     | if (fl & SIFT_SMETA_L1_MEAS_ONLY) != 0 { SIFT_F21_L1_MEAS_ONLY } else { 0 }
                                     | if (fl & SIFT_SMETA_NATIVE_V3) != 0 { SIFT_F23_SCOPE_NATIVE } else { 0 };
                                 let tgt = if ov2 && f25_ok { SIFT_F2_FMT_2_5 } else { SIFT_F2_FMT_2_4 };
-                                op_res = sift_pg_base::guard::call_host(|err| {
-                                    sift_pg_col_meta_upgrade_minor(&*rel.cast::<sift_abi::HostRel>(), tgt, cmt, err);
-                                    if err.status != SiftStatus::Ok as u32 {
-                                        SiftStatus::ErrCorruptIndex
-                                    } else {
-                                        SiftStatus::Ok
-                                    }
-                                });
+                                op_res = sift_pg_col_meta_upgrade_minor(&*rel.cast::<sift_abi::HostRel>(), tgt, cmt);
                                 if op_res.is_ok() && gen_id == 0 {
                                     op_res = sift_pg_manifest_new_gen(rel.cast(), 1, &mut gen_id);
                                 }
@@ -232,19 +224,11 @@ impl CScopeStorageFull {
                         op_res = enable_meas_only(&*rel.cast::<sift_abi::HostRel>(), fl);
                         if op_res.is_ok() && tr.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT {
                             let tgt = if f25_ok { SIFT_F2_FMT_2_5 } else { SIFT_F2_FMT_2_4 };
-                            op_res = sift_pg_base::guard::call_host(|err| {
-                                sift_pg_col_meta_upgrade_minor(
-                                    &*rel.cast::<sift_abi::HostRel>(),
-                                    tgt,
-                                    SIFT_F25_SCOPE_OPT_SPLIT,
-                                    err,
-                                );
-                                if err.status != SiftStatus::Ok as u32 {
-                                    SiftStatus::ErrCorruptIndex
-                                } else {
-                                    SiftStatus::Ok
-                                }
-                            });
+                            op_res = sift_pg_col_meta_upgrade_minor(
+                                &*rel.cast::<sift_abi::HostRel>(),
+                                tgt,
+                                SIFT_F25_SCOPE_OPT_SPLIT,
+                            );
                         }
                         if op_res.is_ok() && gen_id == 0 {
                             op_res = sift_pg_manifest_new_gen(rel.cast(), 1, &mut gen_id);
