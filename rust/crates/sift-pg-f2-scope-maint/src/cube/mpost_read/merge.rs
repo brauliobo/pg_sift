@@ -93,7 +93,7 @@ fn inline_budget() -> SiftScopePoolBudgetC {
     SiftScopePoolBudgetC { used: 0, peak: 0, limit: SIFT_SCOPE_POOL_INLINE, live_cx: ptr::null_mut() }
 }
 
-unsafe fn init_inline_mpost_acc(
+fn init_inline_mpost_acc(
     acc: &mut SiftMpostAccC,
     budget: &mut SiftScopePoolBudgetC,
     mcxt: &HostMemCtx,
@@ -244,7 +244,7 @@ pub fn sift_rs_f2a_mpost_merge_sources(
                             }
                         }
                         if ok {
-                            sift_scpool_init(&mut tmp_pool, sift_pg_base::pg::context(mcxt), SIFT_SCOPE_POOL_INLINE)?;
+                            tmp_pool.init(sift_pg_base::pg::context(mcxt), SIFT_SCOPE_POOL_INLINE)?;
                             tmp_pool_open = true;
                             let (f_parts, f_pids) = filter_entries_for_pids(&out_layout, parts, &merge_pids_vec);
                             tmp_sec = sift_rs_f2a_mpost_finish_ver(
@@ -441,7 +441,7 @@ pub(in crate::cube) fn sift_rs_f2a_mpost_refresh_merge(
                         }
                         if ok {
                             let mut tmp_pool = SiftScopePoolC::default();
-                            sift_scpool_init(&mut tmp_pool, sift_pg_base::pg::context(mcxt), SIFT_SCOPE_POOL_INLINE)?;
+                            tmp_pool.init(sift_pg_base::pg::context(mcxt), SIFT_SCOPE_POOL_INLINE)?;
                             let pool_res = (|| -> Result<(), SiftError> {
                                 let (f_parts, f_pids) = filter_entries_for_pids(&out_layout, parts, &[pid]);
                                 let tmp_sec = sift_rs_f2a_mpost_finish(

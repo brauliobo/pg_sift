@@ -41,13 +41,14 @@ pub(super) fn put_ring_as(
             if !rec.from.is_null() {
                 sift_f2a_scope_topk_get_ring(&*rec.from, &rec.root, r, e.as_mut_ptr(), &mut n)?;
             } else {
-                let start = sift_f2a_ring_start(&rec.root, r, rec.topk_wide);
-                crate::f2::cube::topk::sift_topk_read(
-                    rec.topk.add(start as usize),
-                    n,
-                    rec.topk_wide,
-                    &mut e[..n as usize],
-                );
+                let start = sift_f2a_ring_start(&rec.root, r, rec.topk_wide) as usize;
+                let esize = if rec.topk_wide {
+                    size_of::<crate::cube::abi::SiftScopeTopKEntryWideC>()
+                } else {
+                    size_of::<crate::cube::abi::SiftScopeTopKEntryC>()
+                };
+                let bytes = sift_pg_base::guard::opt_slice(rec.topk.add(start).cast::<u8>(), (n as usize) * esize);
+                crate::f2::cube::topk::sift_topk_read(bytes, n, rec.topk_wide, &mut e[..n as usize]);
             }
             let h = SiftTopKHeapC {
                 n,

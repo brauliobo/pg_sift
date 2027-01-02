@@ -79,7 +79,7 @@ pub(in crate::cube) fn pcontrib_fold_blob_inner(
                 return Ok(false);
             }
             let res = scube_merge_inner(&mut ex.all, &ea);
-            sift_scube_free(&mut ea);
+            crate::f2::cube::cube::scube_free_inner(&mut ea);
             res?;
         }
         Ok(true)

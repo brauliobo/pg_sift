@@ -142,7 +142,7 @@ fn finish_part_swap_job(
             job.pass = pass;
             job.npass = npass;
             let mut live = 0u64;
-            for pe in opt_slice(job.parts, job.nparts as usize) {
+            for pe in job.parts() {
                 if pe.part_gen != 0 {
                     live += u64::from(pe.ngranules);
                 }

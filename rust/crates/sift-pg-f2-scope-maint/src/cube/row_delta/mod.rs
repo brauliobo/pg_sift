@@ -10,7 +10,7 @@ use crate::f2::cube::abi::{
     sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_phase_visit_row_delta, sift_f2a_scope_node_part_id,
 };
 use crate::f2::cube::cube::{
-    scube_add_row_inner, scube_init_inner, sift_scube_dset_ids, sift_scube_free, sift_smonth_find, sift_smonth_free,
+    scube_add_row_inner, scube_init_inner, sift_scube_dset_ids, sift_smonth_find, sift_smonth_free,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_write;
 use crate::f2::cube::dayblock::sift_sday_free;
@@ -32,7 +32,7 @@ use crate::host::sift_host_current_mcxt;
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
-pub(super) unsafe fn load_node_refs_and_pid(
+pub(super) fn load_node_refs_and_pid(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     psub: Option<&mut PartSubCtx<'_>>,
@@ -347,14 +347,12 @@ fn swap_slice(
     gref: SiftScopeGranRefC,
     cube: &mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_row_delta(3);
-        let keeps = cube.row_count > 0;
-        let res = if keeps { put_slice_swap(dl, gref.slice_id, gref.global_granule_idx, cube) } else { Ok(()) };
-        sift_scube_free(cube);
-        res?;
-        Ok(keeps)
-    }
+    sift_f2a_phase_visit_row_delta(3);
+    let keeps = cube.row_count > 0;
+    let res = if keeps { put_slice_swap(dl, gref.slice_id, gref.global_granule_idx, cube) } else { Ok(()) };
+    crate::f2::cube::cube::scube_free_inner(cube);
+    res?;
+    Ok(keeps)
 }
 fn keep_moved(dl: &mut Delta<'_>, from: usize) {
     sift_f2a_phase_visit_row_delta(5);
@@ -369,7 +367,7 @@ fn keep_moved(dl: &mut Delta<'_>, from: usize) {
     dl.rows.truncate(w);
     dl.moved.clear();
 }
-unsafe fn take_node(
+fn take_node(
     dl: &mut Delta<'_>,
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
@@ -485,7 +483,7 @@ unsafe fn take_node(
                 status = fold_granule(dl, src, gref, &f);
                 if status.is_err() {
                     if sliced {
-                        sift_scube_free(&mut slice);
+                        crate::f2::cube::cube::scube_free_inner(&mut slice);
                     }
                     break;
                 }

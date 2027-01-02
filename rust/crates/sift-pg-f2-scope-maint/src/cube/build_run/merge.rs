@@ -393,7 +393,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_raw_next(
+pub fn sift_rs_f2a_sbld_raw_next(
     b: &mut RustScopeBuild,
     it: &mut SiftSbldRawIterState,
     l1_sec: Section<'_>,

@@ -12,7 +12,7 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::common::SIFT_COV_DIRECT;
 use crate::f2::cube::cube::{
     CubeGuard, scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, sift_rs_f2a_scube_sub_tracked,
-    sift_scube_copy, sift_scube_free, sift_smonth_find, sift_smonth_free,
+    sift_scube_copy, sift_smonth_find, sift_smonth_free,
 };
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_l1_excl_read, sift_rs_f2a_scube_merge_leaves, sift_scope_month_end, sift_scope_month_start,
@@ -109,7 +109,7 @@ fn fold_gran_cube(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -> Resul
     if dsh.ndims == 0 && dsh.nrollups == 0 && dsh.ndsets == 0 {
         sift_rs_f2a_scube_merge_leaves(dst, src)
     } else {
-        unsafe { scube_merge_inner(dst, src) }
+        scube_merge_inner(dst, src)
     }
 }
 fn rows_cube(
@@ -171,7 +171,7 @@ fn rows_cube(
                     }
                 }
                 let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[idx];
-                if !e.owns(mem, r.scope_key).inspect_err(|_| sift_scube_free(out))? {
+                if !e.owns(mem, r.scope_key).inspect_err(|_| crate::f2::cube::cube::scube_free_inner(out))? {
                     continue;
                 }
             }
@@ -202,41 +202,41 @@ fn granule_gross(
     e: ScopeEntity<'_>,
     shape: SiftScopeShapeC,
 ) -> Result<CubeGuard, sift_host::SiftError> {
-    unsafe {
-        let mut cube = CubeGuard::default();
-        let out = &mut cube.0;
-        let month = q.month;
-        if gref.slice_id == SIFT_SCOPE_PURE_GRANULE {
-            scube_init_inner(out, shape)?;
-            let whole = e.granule_cube(gref.global_granule_idx, month).inspect_err(|_| sift_scube_free(out))?;
-            if let Some(mut c) = whole {
-                let st = fold_gran_cube(out, &c);
-                sift_scube_free(&mut c);
-                if !st.is_ok() {
-                    sift_scube_free(out);
-                    return st.map(|()| cube);
-                }
-            }
-            return Ok(cube);
-        }
-        if month == SIFT_SCOPE_NO_MONTH && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
-            let slice_opt = read_slice_cube_opt(m, gref.slice_id, q)?;
-            if let Some(c) = slice_opt {
-                let csh = c.0.shape;
-                if shape.ndims == 0
-                    && shape.nrollups == 0
-                    && shape.ndsets == 0
-                    && (csh.ndims > 0 || csh.nrollups > 0 || csh.ndsets > 0)
-                {
-                    scube_init_inner(out, shape)?;
-                    sift_rs_f2a_scube_merge_leaves(out, &c.0)?;
-                    return Ok(cube);
-                }
-                return Ok(c);
+    let mut cube = CubeGuard::default();
+    let out = &mut cube.0;
+    let month = q.month;
+    if gref.slice_id == SIFT_SCOPE_PURE_GRANULE {
+        scube_init_inner(out, shape)?;
+        let whole = e
+            .granule_cube(gref.global_granule_idx, month)
+            .inspect_err(|_| crate::f2::cube::cube::scube_free_inner(out))?;
+        if let Some(mut c) = whole {
+            let st = fold_gran_cube(out, &c);
+            crate::f2::cube::cube::scube_free_inner(&mut c);
+            if !st.is_ok() {
+                crate::f2::cube::cube::scube_free_inner(out);
+                return st.map(|()| cube);
             }
         }
-        rows_cube(m, r, gref, q, e, RowMode::All, shape)
+        return Ok(cube);
     }
+    if month == SIFT_SCOPE_NO_MONTH && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
+        let slice_opt = read_slice_cube_opt(m, gref.slice_id, q)?;
+        if let Some(c) = slice_opt {
+            let csh = c.0.shape;
+            if shape.ndims == 0
+                && shape.nrollups == 0
+                && shape.ndsets == 0
+                && (csh.ndims > 0 || csh.nrollups > 0 || csh.ndsets > 0)
+            {
+                scube_init_inner(out, shape)?;
+                sift_rs_f2a_scube_merge_leaves(out, &c.0)?;
+                return Ok(cube);
+            }
+            return Ok(c);
+        }
+    }
+    rows_cube(m, r, gref, q, e, RowMode::All, shape)
 }
 fn replace_granule(
     acc: &mut SiftScopeCubeAccC,
@@ -300,42 +300,40 @@ fn granule_contribution(
     acc: &mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let month = q.month;
-        let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
-        if ndead == 0 && pure {
-            let Some(mut c) = e.granule_cube(gref.global_granule_idx, month)? else { return Ok(()) };
-            let st = fold_gran_cube(acc, &c);
-            sift_scube_free(&mut c);
-            return st;
-        }
-        if ndead == 0 && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
-            let slice_opt = read_slice_cube_opt(m, gref.slice_id, q)?;
-            if let Some(c) = slice_opt {
-                if month == SIFT_SCOPE_NO_MONTH {
-                    return fold_gran_cube(acc, &c.0);
-                }
-                if !c.0.has_time {
-                    return Ok(());
-                }
-                let lo_m = scope_month_of(c.0.time_min);
-                let hi_m = scope_month_of(c.0.time_max);
-                if hi_m < month || lo_m > month {
-                    return Ok(());
-                }
-                if lo_m == month
-                    && hi_m == month
-                    && (r.flags & SIFT_L2_NULL_TIME_KNOWN) != 0
-                    && (r.flags & SIFT_L2_HAS_NULL_TIME) == 0
-                {
-                    return fold_gran_cube(acc, &c.0);
-                }
+    let month = q.month;
+    let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
+    if ndead == 0 && pure {
+        let Some(mut c) = e.granule_cube(gref.global_granule_idx, month)? else { return Ok(()) };
+        let st = fold_gran_cube(acc, &c);
+        crate::f2::cube::cube::scube_free_inner(&mut c);
+        return st;
+    }
+    if ndead == 0 && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
+        let slice_opt = read_slice_cube_opt(m, gref.slice_id, q)?;
+        if let Some(c) = slice_opt {
+            if month == SIFT_SCOPE_NO_MONTH {
+                return fold_gran_cube(acc, &c.0);
+            }
+            if !c.0.has_time {
+                return Ok(());
+            }
+            let lo_m = scope_month_of(c.0.time_min);
+            let hi_m = scope_month_of(c.0.time_max);
+            if hi_m < month || lo_m > month {
+                return Ok(());
+            }
+            if lo_m == month
+                && hi_m == month
+                && (r.flags & SIFT_L2_NULL_TIME_KNOWN) != 0
+                && (r.flags & SIFT_L2_HAS_NULL_TIME) == 0
+            {
+                return fold_gran_cube(acc, &c.0);
             }
         }
-        let c = rows_cube(m, r, gref, q, e, RowMode::Live, shape)?;
-        st_out.granule_scans += 1;
-        scube_merge_inner(acc, &c.0)
     }
+    let c = rows_cube(m, r, gref, q, e, RowMode::Live, shape)?;
+    st_out.granule_scans += 1;
+    scube_merge_inner(acc, &c.0)
 }
 pub(crate) mod live;
 pub(crate) mod patch;

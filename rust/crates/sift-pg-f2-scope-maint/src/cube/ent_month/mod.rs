@@ -6,9 +6,7 @@ use crate::f2::cube::abi::{
     sift_f2a_em_budget_limit, sift_f2a_em_close_parts, sift_f2a_em_gate, sift_f2a_em_test_note_slot_cache_hit,
     sift_f2a_em_test_note_sparse_drop, sift_f2a_phase_visit_em, sift_f2a_temp_file_limit,
 };
-use crate::f2::cube::cube::{
-    scope_month_of, scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_scube_view, sift_scube_free,
-};
+use crate::f2::cube::cube::{scope_month_of, scube_init_inner, sift_rs_f2a_scube_view};
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dim::{
     sift_rs_f2a_scube_dim_add_row, sift_rs_f2a_scube_dim_merge_dims, sift_scube_dim_init_arr, sift_sdim_release,

@@ -165,7 +165,7 @@ pub(super) fn granule_whole(
                         break;
                     }
                 };
-                status = sift_rs_f2a_sbld_fold_gran_cube(b, k, &raw const gc, all_excl);
+                status = sift_rs_f2a_sbld_fold_gran_cube(b, k, &gc, all_excl);
                 if !status.is_ok() {
                     break;
                 }

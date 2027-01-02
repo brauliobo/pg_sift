@@ -12,23 +12,21 @@ pub(in crate::cube) fn dset_fold(
     Ok(())
 }
 pub unsafe fn sift_scube_copy(src: &SiftScopeCubeAccC) -> Result<SiftScopeCubeAccC, SiftError> {
-    unsafe {
-        sift_scube_sort(src);
-        let mut copy = SiftScopeCubeAccC {
-            leaf: ptr::null_mut(),
-            null_leaves: SiftMeasMaskC::default(),
-            dim: [ZERO_DIM; SIFT_SCOPE_DIMS_CAP],
-            rollup: [ZERO_DIM; SIFT_SCOPE_ROLLUPS_CAP],
-            dset: [ptr::null_mut(); SIFT_SCOPE_DSETS_CAP],
-            ..*src
-        };
-        let result = copy_tables(&mut copy, src);
-        if let Err(e) = result {
-            sift_scube_free(&mut copy);
-            return Err(e);
-        }
-        Ok(copy)
+    sift_scube_sort(src);
+    let mut copy = SiftScopeCubeAccC {
+        leaf: ptr::null_mut(),
+        null_leaves: SiftMeasMaskC::default(),
+        dim: [ZERO_DIM; SIFT_SCOPE_DIMS_CAP],
+        rollup: [ZERO_DIM; SIFT_SCOPE_ROLLUPS_CAP],
+        dset: [ptr::null_mut(); SIFT_SCOPE_DSETS_CAP],
+        ..*src
+    };
+    let result = copy_tables(&mut copy, src);
+    if let Err(e) = result {
+        crate::f2::cube::cube::scube_free_inner(&mut copy);
+        return Err(e);
     }
+    Ok(copy)
 }
 fn copy_tables(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeCubeAccC) -> Result<(), SiftError> {
     unsafe {
@@ -80,7 +78,7 @@ pub fn sift_scube_distinct(a: &SiftScopeCubeAccC, d: u32) -> u32 {
     unsafe { sift_scube_dset_ids(a, d) }.len() as u32
 }
 #[inline(always)]
-pub(crate) unsafe fn dim_note_row(
+pub(crate) fn dim_note_row(
     sr: &SiftScopeShapeC,
     dim: &mut SiftScopeDimC,
     dim_idx: u32,
@@ -109,7 +107,7 @@ pub(crate) unsafe fn dim_note_row(
         Ok(())
     }
 }
-pub(crate) unsafe fn scube_add_row_inner(
+pub(crate) fn scube_add_row_inner(
     a: &mut SiftScopeCubeAccC,
     r: &SiftScopeRowsC,
     row: u32,
@@ -194,14 +192,14 @@ pub unsafe fn sift_rs_f2a_scube_add_row(
         scube_add_row_inner(a, r, row, cuts)
     }
 }
-pub unsafe fn sift_rs_f2a_scube_add_rows(
+pub fn sift_rs_f2a_scube_add_rows(
     a: &mut SiftScopeCubeAccC,
     r: &SiftScopeRowsC,
     selected: impl IntoIterator<Item = u32>,
     bin_cut: &[[f64; 2]],
 ) -> Result<(), sift_host::SiftError> {
     for row in selected {
-        unsafe { scube_add_row_inner(&mut *a, &*r, row, bin_cut) }?;
+        scube_add_row_inner(&mut *a, &*r, row, bin_cut)?;
     }
     Ok(())
 }
@@ -214,7 +212,7 @@ impl CubeGuard {
 }
 impl Drop for CubeGuard {
     fn drop(&mut self) {
-        unsafe { sift_scube_free(&mut self.0) };
+        crate::f2::cube::cube::scube_free_inner(&mut self.0);
     }
 }
 
@@ -422,7 +420,7 @@ pub(in crate::cube) fn scube_fold_leaves_and_time(
     dr.row_count += sr.row_count;
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scube_merge(
+pub(crate) fn scube_merge_inner(
     dst: &mut SiftScopeCubeAccC,
     src_in: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
@@ -453,4 +451,9 @@ pub unsafe fn sift_rs_f2a_scube_merge(
     dr.partial |= sr.partial;
     Ok(())
 }
-pub(crate) use self::sift_rs_f2a_scube_merge as scube_merge_inner;
+pub unsafe fn sift_rs_f2a_scube_merge(
+    dst: &mut SiftScopeCubeAccC,
+    src_in: &SiftScopeCubeAccC,
+) -> Result<(), sift_host::SiftError> {
+    scube_merge_inner(dst, src_in)
+}

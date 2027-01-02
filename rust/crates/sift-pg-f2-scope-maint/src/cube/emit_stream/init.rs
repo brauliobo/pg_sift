@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::ring_io::pack_block_vec;
 use crate::cube::ring_io::put_ring_as;
 use sift_pg_base::colz;
-unsafe fn emit_stream_alloc_init(
+fn emit_stream_alloc_init(
     parent: &HostMemCtx,
     wide: bool,
     nrings: u32,
@@ -74,7 +74,7 @@ unsafe fn emit_stream_alloc_init(
         Ok(EmitStream(ptr::NonNull::from(s)))
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
+pub(crate) fn sift_rs_f2a_emit_stream_begin(
     out: &mut (dyn ScopeOut + 'static),
     em: &SiftEmitC,
     pool_limit: u64,
@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         Ok(raw)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
+pub(crate) fn sift_rs_f2a_emit_stream_shard_begin(
     l1_out: &mut (dyn ScopeOut + 'static),
     wide: bool,
     nrings: u32,

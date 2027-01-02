@@ -85,7 +85,7 @@ impl EmCursor {
     fn next(&mut self, ar: &mut SiftEntityMonthAccC) -> Result<(), sift_host::SiftError> {
         unsafe {
             if self.valid && self.owns_cube {
-                sift_scube_free(&mut self.cube);
+                crate::f2::cube::cube::scube_free_inner(&mut self.cube);
             }
             self.valid = false;
             if self.rem == 0 {
@@ -133,7 +133,7 @@ impl EmCursor {
             if dmlen > 0 {
                 let dok = sift_em_dm_decode(&self.in_f.rest()[..usize::from(dmlen)], dm_wide, &mut self.dm);
                 if !dok {
-                    sift_scube_free(&mut self.cube);
+                    crate::f2::cube::cube::scube_free_inner(&mut self.cube);
                     return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: damaged spill day mask"));
                 }
                 self.in_f.skip(usize::from(dmlen));
@@ -228,7 +228,7 @@ pub(super) fn em_merge(
             };
             while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
                 let r = heap[0];
-                status = sift_rs_f2a_scube_merge(&mut acc, &cur[r].cube);
+                status = crate::f2::cube::cube::scube_merge_inner(&mut acc, &cur[r].cube);
                 if status.is_err() {
                     break;
                 }
@@ -260,11 +260,11 @@ pub(super) fn em_merge(
                     }
                 }
             }
-            sift_scube_free(&mut acc);
+            crate::f2::cube::cube::scube_free_inner(&mut acc);
         }
         for c in &mut cur {
             if c.valid && c.owns_cube {
-                sift_scube_free(&mut c.cube);
+                crate::f2::cube::cube::scube_free_inner(&mut c.cube);
             }
             c.close_run();
         }

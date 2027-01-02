@@ -12,7 +12,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::SectionBytes;
-pub unsafe fn sift_sdict_init(d: Option<&mut SiftScopeDictC>, mcxt: &HostMemCtx) {
+pub fn sift_sdict_init(d: Option<&mut SiftScopeDictC>, mcxt: &HostMemCtx) {
     let Some(d) = d else {
         return;
     };

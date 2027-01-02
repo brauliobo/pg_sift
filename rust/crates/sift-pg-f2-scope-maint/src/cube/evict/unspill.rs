@@ -64,22 +64,19 @@ fn spill_l2_months(
     }
     let mut cubes = unsafe { pg_bytes(1024) }?;
     let mut dir = vec![0u32; ntotal * 2];
-    let mut write_months = |entries: *const crate::cube::abi::SiftScopeMonthEntryC,
-                            count: usize,
-                            base: usize|
-     -> Result<(), sift_host::SiftError> {
-        for i in 0..count {
-            let from = cubes.len() as u32;
-            let entry = unsafe { &sift_pg_base::guard::opt_slice(entries, count)[i] };
-            sift_rs_f2a_scube_write(&mut cubes, &entry.cube)?;
-            dir[2 * (base + i)] = entry.month_id as u32;
-            dir[2 * (base + i) + 1] = cubes.len() as u32 - from;
-        }
-        Ok(())
-    };
-    let mut status = write_months(kr.l2_months.e, h.nmonths as usize, 0);
+    let mut write_months =
+        |entries: &[crate::cube::abi::SiftScopeMonthEntryC], base: usize| -> Result<(), sift_host::SiftError> {
+            for (i, entry) in entries.iter().enumerate() {
+                let from = cubes.len() as u32;
+                sift_rs_f2a_scube_write(&mut cubes, &entry.cube)?;
+                dir[2 * (base + i)] = entry.month_id as u32;
+                dir[2 * (base + i) + 1] = cubes.len() as u32 - from;
+            }
+            Ok(())
+        };
+    let mut status = write_months(kr.l2_months.entries(), 0);
     if status.is_ok() && h.nexcl_months > 0 {
-        status = write_months(unsafe { (&*kr.excl).months.e }, h.nexcl_months as usize, h.nmonths as usize);
+        status = write_months(unsafe { (&*kr.excl).months.entries() }, h.nmonths as usize);
     }
     if status.is_ok() {
         h.raw_bytes = cubes.len() as u32;
@@ -173,7 +170,7 @@ pub fn sift_rs_f2a_sbld_drop_l2_run(
         Ok(())
     }
 }
-unsafe fn take_evict_key(
+fn take_evict_key(
     v: &mut crate::cube::abi::RustScopeBuild,
     idx: u32,
     did_out: &mut bool,
@@ -462,17 +459,15 @@ pub(super) fn fold_months_leaves(
     src: &SiftScopeMonthTableC,
     only_oob: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let min_mo = sift_scope_month_of(i64::MIN);
-        let sr = &*src;
-        for entry in sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) {
-            let mo = entry.month_id;
-            let ms = if mo <= min_mo { i64::MIN } else { sift_scope_month_start(mo) };
-            if !only_oob || !sift_day_time_ok(ms) {
-                let slot = sift_rs_f2a_smonth_get(&mut *dst, mo, l1_sh)?;
-                sift_rs_f2a_scube_merge_leaves(&mut *slot, &entry.cube)?;
-            }
+    let min_mo = sift_scope_month_of(i64::MIN);
+    let sr = &*src;
+    for entry in sr.entries() {
+        let mo = entry.month_id;
+        let ms = if mo <= min_mo { i64::MIN } else { sift_scope_month_start(mo) };
+        if !only_oob || !sift_day_time_ok(ms) {
+            let slot = sift_rs_f2a_smonth_get(&mut *dst, mo, l1_sh)?;
+            sift_rs_f2a_scube_merge_leaves(&mut *slot, &entry.cube)?;
         }
-        Ok(())
     }
+    Ok(())
 }

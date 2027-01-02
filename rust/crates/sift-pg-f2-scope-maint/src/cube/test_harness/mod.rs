@@ -16,9 +16,7 @@ use core::ffi::c_char;
 use core::fmt::Write as _;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-unsafe fn sift_f2a_test_probed_pairmap(
-    pairs: &[SiftScopeMemberKeyC],
-) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
+fn sift_f2a_test_probed_pairmap(pairs: &[SiftScopeMemberKeyC]) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let mut cx = ptr::null_mut();
         super::abi::sift_f2a_allocset_exact_create(
@@ -469,9 +467,9 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                 SiftScopeCubeAccC,
             ) = (FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed());
             let ok_init = (|| -> Result<(), sift_host::SiftError> {
-                super::cube::sift_rs_f2a_scube_init(&mut a, shape)?;
-                super::cube::sift_rs_f2a_scube_init(&mut b, shape)?;
-                super::cube::sift_rs_f2a_scube_init(&mut ab, shape)?;
+                super::cube::scube_init_inner(&mut a, shape)?;
+                super::cube::scube_init_inner(&mut b, shape)?;
+                super::cube::scube_init_inner(&mut ab, shape)?;
                 super::cube::ops::sift_rs_f2a_scube_add_rows(&mut a, &r1, 0..n1 as u32, &[])?;
                 super::cube::ops::sift_rs_f2a_scube_add_rows(&mut b, &r2, 0..n2 as u32, &[])?;
                 super::cube::ops::sift_rs_f2a_scube_add_rows(&mut ab, &r1, 0..n1 as u32, &[])?;
@@ -483,7 +481,7 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                 let result = check_entity_month_merge(t, &a, &b, &ab);
                 t.chk(result.is_ok(), "entity-month parallel merge");
             }
-            let ok_merge = super::cube::ops::sift_rs_f2a_scube_merge(&mut a, &b);
+            let ok_merge = super::cube::ops::scube_merge_inner(&mut a, &b);
             t.chk(
                 ok_merge.is_ok() && a.row_count == ab.row_count && a.row_count == (n1 + n2) as u64,
                 "cube merge nrows",
@@ -525,7 +523,7 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
 }
 fn spill_copy_budget(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
     use super::abi::SiftScopePoolC;
-    use super::pool::{sift_scpool_attach_budget, sift_scpool_close, sift_scpool_init};
+    use super::pool::{sift_scpool_attach_budget, sift_scpool_close};
     use super::spill::Spill;
     use crate::scope::store::spill_handoff::CSiftHandoffReader;
 
@@ -539,7 +537,7 @@ fn spill_copy_budget(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
         reader.lz4.create_file()?;
         reader.lz4.append(&bytes)?;
         reader.lz4.seal()?;
-        sift_scpool_init(&mut pool, sift_pg_base::pg::context(cx), 96 << 10)?;
+        pool.init(sift_pg_base::pg::context(cx), 96 << 10)?;
         sift_scpool_attach_budget(&mut pool, &mut budget);
         let section = Section::shared(&mut reader, bytes.len() as u64);
         t.chk(pool.borrow(section, 0, section.len())?, "copy handoff into pool");

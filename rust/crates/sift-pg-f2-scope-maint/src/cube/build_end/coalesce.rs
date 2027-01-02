@@ -6,7 +6,7 @@ use crate::cube::out::ScopeOut;
 use sift_pg_base::pg::PgBytes;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
-unsafe fn coalesce_end_run<'a>(
+fn coalesce_end_run<'a>(
     sp: &SiftBuildSpecSnapC,
     l1_sec: Section<'_>,
     ev_nodes: Section<'_>,
@@ -133,7 +133,7 @@ unsafe fn coalesce_end_run<'a>(
         });
         {
             sbld_excl_free(&mut c_excl);
-            sift_scube_free(&mut c_all);
+            crate::f2::cube::cube::scube_free_inner(&mut c_all);
             sift_smonth_free(&mut c_months);
             sift_sday_free(&mut c_days);
         }
@@ -328,7 +328,7 @@ pub(super) fn emit_key_nodes_coalesced_stream(
         if status.is_ok() {
             status = sift_rs_f2a_scsort_finish(&mut v.end_work.as_mut().ordered).map(|sec| sorted = sec);
         }
-        let coal_sec = if status.is_ok() && have_coal { sift_scpool_section(&coal_pool) } else { Section::EMPTY };
+        let coal_sec = if status.is_ok() && have_coal { coal_pool.section() } else { Section::EMPTY };
         if status.is_ok() {
             let crsz = size_of::<CoalescedRec>() as u64;
             for idx in 0..nout {
@@ -416,11 +416,11 @@ fn settle_tables(
     d: &mut SiftScopeDayTableC,
     sh: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         if (&*c).row_count > 0 {
             sift_scube_sort(c);
         } else {
-            sift_scube_free(c);
+            crate::f2::cube::cube::scube_free_inner(c);
             scube_init_inner(c, sh)?;
         }
         if (&*m).n > 0 {
@@ -458,7 +458,7 @@ pub(super) fn settle_key(sp: &SiftBuildSpecSnapC, k: &mut KeyAccC) -> Result<(),
 pub(super) fn release_key_acc(k: &mut KeyAccC) {
     unsafe {
         sift_sbld_release_open_l1(k);
-        sift_scube_free(&mut k.l2_all);
+        crate::f2::cube::cube::scube_free_inner(&mut k.l2_all);
         sift_smonth_free(&mut k.l2_months);
         sift_sday_free(&mut k.l2_days);
         sbld_excl_free(&mut k.excl);
@@ -494,7 +494,7 @@ pub(super) fn update_stream_room(
         sift_emit_stream_share_room(&mut *st, cap);
     }
 }
-pub(super) unsafe fn end_next_key(
+pub(super) fn end_next_key(
     b: &mut crate::cube::abi::RustScopeBuild,
     mut raw: Option<&mut SiftSbldRawIterState>,
     l1_sec: Section<'_>,

@@ -3,7 +3,6 @@ use crate::cube::abi::Section;
 use crate::cube::join::RefMapper;
 use crate::cube::object::root_at;
 
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 fn merge_slc_sections(
     srcs: &[&SiftScopeMetaC],
@@ -30,16 +29,12 @@ fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
     if jr.spec.is_null() {
         return false;
     }
-    // SAFETY: `jr.spec` is non-null and valid for the lifetime of the merge job.
-    let sp = unsafe { &*jr.spec };
+    let sp = jr.spec();
     if !crate::f2::cube::part_contrib::shape_needs_pcontrib(sp.shape) {
         return false;
     }
     if !jr.part_ids.is_null() {
-        // SAFETY: `jr.part_ids` has `jr.nparts` elements when non-null.
-        return unsafe {
-            crate::f2::cube::abi::part_ids_has_multi(sift_pg_base::guard::opt_slice(jr.part_ids, jr.nparts as usize))
-        };
+        return crate::f2::cube::abi::part_ids_has_multi(jr.part_ids());
     }
     if !sp.source.is_null() {
         let (mut _np, mut _mg, mut src_has_owners) = (0u32, 0u64, false);
@@ -314,7 +309,7 @@ fn merge_entity_months(
             let mcxt = sift_host_current_mcxt();
             crate::cube::pool::sift_scpool_init(pool, sift_pg_base::pg::context(mcxt), pool_limit)?;
             em_merge_sections(&secs, &EmMerge::default(), &mut *pool)?;
-            (*res_out).set(sift_scpool_section(pool));
+            (*res_out).set(pool.section());
         }
         Ok(())
     }
@@ -327,9 +322,9 @@ pub(in crate::cube) fn sift_rs_f2a_scope_merge_with(
     sift_f2a_phase_visit_merge(6);
     let jr = job;
     let nsrc = jr.nsrc as usize;
-    let m0 = unsafe { &*(&*jr.src).meta };
+    let m0 = jr.sources()[0].meta();
     let root_cx = sift_host_current_mcxt();
-    let spec = unsafe { &*jr.spec };
+    let spec = jr.spec();
     let total = sift_f2a_scope_merge_granules(jr);
     let (part_budget, pool_limit) = merge_limits(spec, 1, 8);
     let mut local_budget = crate::cube::new_pool_budget(part_budget, unsafe { sift_pg_base::pg::context(root_cx) });
@@ -341,8 +336,8 @@ pub(in crate::cube) fn sift_rs_f2a_scope_merge_with(
     let mut routes: Vec<SiftScopeSectionC> = Vec::with_capacity(nsrc);
     let mut all_em = true;
     let mut em_day_masks = true;
-    for s in 0..nsrc {
-        let ms = unsafe { &*jr.sources()[s].meta };
+    for (s, src) in jr.sources().iter().enumerate() {
+        let ms = src.meta();
         if ms.ntopk_rings != m0.ntopk_rings || ((ms.hdr.flags ^ m0.hdr.flags) & !LAYOUT_FLAGS) != 0 {
             let msg =
                 format!("scope merge: source {s} has another shape (flags {:x}, {:x})", ms.hdr.flags, m0.hdr.flags);
@@ -369,8 +364,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_merge_with(
         return Err(crate::err_of(SiftStatus::ErrInvariant, "scope merge: the output is not empty"));
     }
     let mut slice_base = vec![0u32; nsrc.max(1)];
-    let l0 =
-        core::cell::RefCell::new(MergeL0 { src: unsafe { opt_slice(jr.src, nsrc) }, source: 0, first: 0, cur_off: 0 });
+    let l0 = core::cell::RefCell::new(MergeL0 { src: jr.sources(), source: 0, first: 0, cur_off: 0 });
     let nslices = merge_slices(jr, dest, &mut slice_base)?;
     let mut em: SiftEmitC = FromZeros::new_zeroed();
     let em = unsafe {
@@ -442,7 +436,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_merge_with(
                 unsafe { sift_scpool_attach_budget(em_pool, pb.as_ptr()) };
                 status = merge_months(&mut *em_pool);
                 if status.is_ok() {
-                    unsafe { em.entity_month.set(sift_scpool_section(em_pool)) };
+                    unsafe { em.entity_month.set(em_pool.section()) };
                 }
             }
         } else if all_em {

@@ -71,7 +71,7 @@ fn em_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
         rollup: s.rollup,
     }
 }
-pub unsafe fn sift_rs_f2a_em_begin(
+pub fn sift_rs_f2a_em_begin(
     mcxt: &HostMemCtx,
     shape: SiftScopeShapeC,
     bin_cut: Option<&[[f64; 2]]>,

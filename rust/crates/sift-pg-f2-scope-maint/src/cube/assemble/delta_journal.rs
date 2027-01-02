@@ -59,7 +59,7 @@ pub(super) fn refresh_try_delta_journal(
         {
             return Ok(false);
         }
-        let plans = sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize);
+        let plans = job.plans();
         for (i, pl) in plans.iter().enumerate() {
             if pl.old.is_null() || pl.from_overlay || pl.old_ord >= oldr.hdr.nkeys {
                 return Ok(false);
@@ -130,11 +130,11 @@ pub(super) fn refresh_try_delta_journal(
                     out_keys += 1;
                     ovi += 1;
                 } else {
-                    let pl = &sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize)[ip as usize];
+                    let pl = job.plans()[ip as usize];
                     let mut fbuf = SiftScopeL2RootC::default();
                     let has_f = seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)?;
                     ip += 1;
-                    let mut kp = *pl;
+                    let mut kp = pl;
                     sift_rs_f2a_refresh_kept_load(job, &mut kp)?;
                     let mut emitted = false;
                     crate::cube::assemble::sift_rs_f2a_refresh_join_key_stream(

@@ -12,7 +12,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
-    scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge, sift_scube_free, sift_smonth_free, sift_smonth_sort,
+    scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge, sift_smonth_free, sift_smonth_sort,
 };
 use crate::f2::cube::dayblock::{sift_rs_f2a_sday_merge, sift_sday_free, sift_sday_sort};
 use crate::f2::cube::native_v3::{sift_rs_f2a_v3_granule_part_id, sift_rs_f2a_v3_part_owner_at};
@@ -25,9 +25,7 @@ use crate::f2::cube::part_contrib_codec::{
 use crate::f2::cube::pool::sort::{
     sift_rs_f2a_scpool_append_section, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scsort_close,
 };
-use crate::f2::cube::pool::{
-    pool_take, sift_scpool_attach_budget, sift_scpool_close, sift_scpool_init, sift_scpool_section,
-};
+use crate::f2::cube::pool::{pool_take, sift_scpool_attach_budget, sift_scpool_close, sift_scpool_init};
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
@@ -247,7 +245,7 @@ fn pcw_push_entry(
         match ost.observe_push(prev, key_ord, part_id) {
             PcontribPushAction::AppendOrdered => {
                 if !ost.dir_inited() {
-                    sift_scpool_init(&mut pools.dir_pool, sift_pg_base::pg::context(wr.own_cx), wr.pool_inline)?;
+                    pools.dir_pool.init(sift_pg_base::pg::context(wr.own_cx), wr.pool_inline)?;
                     sift_scpool_attach_budget(&mut pools.dir_pool, sort_budget);
                     ost.set_dir_inited(true);
                 }
@@ -256,7 +254,7 @@ fn pcw_push_entry(
             PcontribPushAction::SpillToSort => {
                 if ost.dir_inited() {
                     pools.dir_pool.seal()?;
-                    let dir_sec = sift_scpool_section(&pools.dir_pool);
+                    let dir_sec = pools.dir_pool.section();
                     for i in 0..wr.nentries {
                         let old_e: SiftScopePartContribEntryC = dir_sec.read(u64::from(i) * esz)?;
                         sift_rs_f2a_scsort_put(&mut pools.entry_sort, &old_e)?;

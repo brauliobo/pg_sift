@@ -85,7 +85,7 @@ fn update_dim_bytes(total: Option<&mut usize>, s: &SiftScopeShapeC, d: &SiftScop
         }
     }
 }
-pub unsafe fn sift_rs_f2a_scube_dim_add_row(
+pub fn sift_rs_f2a_scube_dim_add_row(
     s: &SiftScopeShapeC,
     dims: &mut [SiftScopeDimC],
     r: &SiftScopeRowsC,
@@ -100,7 +100,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     for i in 0..ndall {
         let d = &mut dims[i as usize];
         let before = if bytes_io.is_some() { dim_bytes_of(sr, d) } else { 0 };
-        unsafe { crate::f2::cube::cube::ops::dim_note_row(s, d, i, &*r, row, valid, bin_cut)? };
+        crate::f2::cube::cube::ops::dim_note_row(s, d, i, &*r, row, valid, bin_cut)?;
         update_dim_bytes(bytes_io.as_deref_mut(), sr, d, before);
     }
     Ok(())

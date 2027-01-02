@@ -198,15 +198,17 @@ pub unsafe fn sift_rs_f2a_scube_view(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { init_view(a, shape, leaf) }
 }
+pub(crate) fn scube_init_inner(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), sift_host::SiftError> {
+    unsafe { init_cube(a, shape) }
+}
 pub unsafe fn sift_rs_f2a_scube_init(
     a: &mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { init_cube(a, shape) }
+    scube_init_inner(a, shape)
 }
 pub(crate) use self::{
-    sift_rs_f2a_scube_init as scube_init_inner, sift_rs_f2a_scube_init_group as scube_init_group_inner,
-    sift_rs_f2a_scube_view as scube_view_inner,
+    sift_rs_f2a_scube_init_group as scube_init_group_inner, sift_rs_f2a_scube_view as scube_view_inner,
 };
 fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) -> Result<(), SiftError> {
     unsafe {
@@ -407,13 +409,16 @@ pub(crate) fn sift_scube_free_tables(a: &mut SiftScopeCubeAccC) {
         ar.dset = [ptr::null_mut(); SIFT_SCOPE_DSETS_CAP];
     }
 }
-pub unsafe fn sift_scube_free(a: &mut SiftScopeCubeAccC) {
+pub(in crate::cube) fn scube_free_inner(a: &mut SiftScopeCubeAccC) {
     unsafe {
         sift_scube_free_tables(&mut *a);
         let a = &mut *a;
         pfree(a.leaf);
         a.leaf = ptr::null_mut();
     }
+}
+pub unsafe fn sift_scube_free(a: &mut SiftScopeCubeAccC) {
+    scube_free_inner(a);
 }
 pub mod ops;
 pub mod sub_month;

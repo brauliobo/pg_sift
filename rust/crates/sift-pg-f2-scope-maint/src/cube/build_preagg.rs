@@ -10,8 +10,8 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
-    scope_month_of, scube_init_inner, sift_rs_f2a_smonth_merge_cube, sift_scube_clear, sift_scube_free,
-    sift_smonth_clear, sift_smonth_free,
+    scope_month_of, scube_init_inner, sift_rs_f2a_smonth_merge_cube, sift_scube_clear, sift_smonth_clear,
+    sift_smonth_free,
 };
 use crate::f2::cube::dayblock::{sift_rs_f2a_sday_merge_cube, sift_scope_day_of, sift_sday_clear, sift_sday_free};
 use crate::f2::cube::dim::sift_sdim_group_for;
@@ -362,7 +362,7 @@ pub fn sift_rs_f2a_scope_build_try_preagg_part(
             };
             let granules = base_gidx..base_gidx + ngranules;
             let found = in_context(caller, || src.part_preagg(granules, &mut |cell| add_preagg_cell(&mut ctx, cell)));
-            sift_scube_free(&mut ctx.cell_cube);
+            crate::f2::cube::cube::scube_free_inner(&mut ctx.cell_cube);
             sift_smonth_free(&mut ctx.cell_months);
             sift_sday_free(&mut ctx.cell_days);
             if !found? {

@@ -8,8 +8,8 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::cube::{
-    scube_merge_inner, sift_rs_f2a_scube_init_group, sift_rs_f2a_smonth_merge, sift_scube_clear, sift_scube_free,
-    sift_smonth_clear, sift_smonth_free, sift_smonth_sort,
+    scube_merge_inner, sift_rs_f2a_scube_init_group, sift_rs_f2a_smonth_merge, sift_scube_clear, sift_smonth_clear,
+    sift_smonth_free, sift_smonth_sort,
 };
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days, sift_sday_clear, sift_sday_free,
@@ -30,7 +30,7 @@ const fn ext_top2_key_min(row_count: u64) -> u32 {
 fn months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
     let mut in_months = 0u64;
     for i in 0..(months.n as usize) {
-        in_months += unsafe { sift_pg_base::guard::opt_slice(months.e, months.n as usize)[i].cube.row_count };
+        in_months += months.entries()[i].cube.row_count;
     }
     in_months == rows
 }
@@ -39,7 +39,7 @@ unsafe fn excl_acc_free(e: &mut *mut crate::f2::cube::abi::KeyExclAccC) {
     if !e.is_null() {
         unsafe {
             let ex = &mut **e;
-            sift_scube_free(&mut ex.all);
+            crate::f2::cube::cube::scube_free_inner(&mut ex.all);
             sift_smonth_free(&mut ex.months);
             sift_sday_free(&mut ex.days);
             pfree(*e);
@@ -135,7 +135,7 @@ pub(in crate::cube) fn sift_rs_f2a_sbld_encode_l1_node<'a>(
 }
 pub fn sift_sbld_release_open_l1(k: &mut KeyAccC) {
     unsafe {
-        sift_scube_free(&mut k.l1_all);
+        crate::f2::cube::cube::scube_free_inner(&mut k.l1_all);
         sift_smonth_free(&mut k.l1_months);
         sift_sday_free(&mut k.l1_days);
         excl_acc_free(&mut k.l1_excl);
@@ -150,7 +150,7 @@ pub fn sift_sbld_release_open_l1(k: &mut KeyAccC) {
 }
 pub fn sift_sbld_release_written(k: &mut KeyAccC) {
     unsafe {
-        sift_scube_free(&mut k.l2_all);
+        crate::f2::cube::cube::scube_free_inner(&mut k.l2_all);
         excl_acc_free(&mut k.excl);
     }
 }

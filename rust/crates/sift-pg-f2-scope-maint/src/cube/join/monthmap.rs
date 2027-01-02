@@ -23,7 +23,7 @@ fn merge_excl_into(
     ed: &SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     let dst = dstp.ensure(shape)?;
-    unsafe { sift_rs_f2a_scube_merge(&mut dst.all, &*ea) }?;
+    crate::f2::cube::cube::scube_merge_inner(&mut dst.all, &*ea)?;
     sift_rs_f2a_smonth_merge(&mut dst.months, shape, &*em)?;
     sift_rs_f2a_sday_merge(&mut dst.days, shape, &*ed)
 }
@@ -43,7 +43,7 @@ pub(super) fn decode_node_block(
     mut c_days: Option<&mut SiftScopeDayTableC>,
     c_excl: Option<&mut crate::cube::KeyExclusion>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         let blk_len = blk.len() as u32;
         let bsec = Section::from(blk);
         let base = if (nd.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nd.ref_off };
@@ -69,10 +69,10 @@ pub(super) fn decode_node_block(
         let mut merge_st: Result<(), sift_host::SiftError> = Ok(());
         for dst in [all, c_all] {
             if let Some(dst) = dst.filter(|_| merge_st.is_ok()) {
-                merge_st = sift_rs_f2a_scube_merge(&mut *dst, &c);
+                merge_st = crate::f2::cube::cube::scube_merge_inner(&mut *dst, &c);
             }
         }
-        sift_scube_free(&mut c);
+        crate::f2::cube::cube::scube_free_inner(&mut c);
         merge_st?;
         if nd.nmonths > 0 && (months.is_some() || c_months.is_some()) {
             let csz = size_of::<SiftScopeMonthCellC>();
@@ -100,7 +100,7 @@ pub(super) fn decode_node_block(
                         mst = sift_rs_f2a_smonth_merge_cube(&mut *dst, sh, cell.month_id, &mc);
                     }
                 }
-                sift_scube_free(&mut mc);
+                crate::f2::cube::cube::scube_free_inner(&mut mc);
                 mst?;
             }
         }
@@ -183,7 +183,7 @@ pub(super) fn decode_node_block(
                 st = merge_excl_into(c_shape, c_excl, &ea, &em, &ed);
             }
             if eok {
-                sift_scube_free(&mut ea);
+                crate::f2::cube::cube::scube_free_inner(&mut ea);
                 sift_smonth_free(&mut em);
                 sift_sday_free(&mut ed);
             }
@@ -422,7 +422,7 @@ pub(super) fn join_monthmap(
             }
         }
         if status.is_ok() && acc.n > 0 && (total > 1 || acc.n > nl2_months) {
-            let e_s = sift_pg_base::guard::opt_slice(acc.e, acc.n as usize);
+            let e_s = acc.entries();
             for i in 0..(acc.n as usize) {
                 let ent = &e_s[i];
                 if ent.n > 1 {

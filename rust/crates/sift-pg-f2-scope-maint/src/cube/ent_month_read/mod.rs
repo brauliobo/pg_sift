@@ -6,7 +6,7 @@ use crate::f2::cube::abi::{
     SiftScopeShapeC, record_bytes, sift_f2a_em_default_pool_limit, sift_f2a_phase_visit_em_read,
     sift_f2a_scope_meta_fit, sift_f2a_scope_stream_range,
 };
-use crate::f2::cube::cube::{sift_rs_f2a_scube_merge, sift_scope_shape_compatible, sift_scube_free};
+use crate::f2::cube::cube::sift_scope_shape_compatible;
 use crate::f2::cube::cubewire::{
     scube_fold_bytes_into, scube_read_slice, sift_rs_f2a_scube_read_leaf_nn, sift_rs_f2a_scube_write,
 };
@@ -283,7 +283,7 @@ fn em_merge_cube(acc: &mut SiftScopeCubeAccC, c: &SiftScopeCubeAccC) -> Result<(
         ));
     }
     {
-        unsafe { sift_rs_f2a_scube_merge(acc, c) }?;
+        crate::f2::cube::cube::scube_merge_inner(acc, c)?;
         em_clear_leaf_top2(acc);
     }
     Ok(())

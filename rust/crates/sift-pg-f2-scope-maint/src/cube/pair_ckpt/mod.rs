@@ -8,8 +8,7 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_stream_range,
 };
 use crate::f2::cube::pairmap::{spm_key_of_res, spm_member_at_res, spm_member_lower_bound_res, spm_ordinal_at_res};
-use crate::f2::cube::pfree;
-use crate::f2::cube::pool::{sift_scpool_close, sift_scpool_init, sift_scpool_section};
+use crate::f2::cube::pool::sift_scpool_close;
 use crate::f2::cube::route::ent_route_view_open_inner;
 use crate::f2::cube::wire::{WireCursor, put_var, wire_unzig, wire_zig};
 use crate::host::sift_host_current_mcxt;
@@ -17,7 +16,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use std::collections::HashSet;
 pub(super) fn pck2_read_hdr_opt(s: Section<'_>) -> Result<Option<SiftPairCkptV2HdrC>, sift_host::SiftError> {
     unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, &mut *ok)) }
@@ -41,28 +39,21 @@ pub(crate) fn pck2_decode_key_mult(cur: &mut WireCursor<'_>, j: u64, has_mult: b
     *key = if j == 0 { wire_unzig(cur.get_var()) } else { (*key as u64).wrapping_add(cur.get_var()) as i64 };
     if has_mult { cur.get_var() + 1 } else { 1 }
 }
-pub(crate) unsafe fn pck2_finish_and_cleanup(
+pub(crate) fn pck2_finish_and_cleanup(
     mut status: Result<(), sift_host::SiftError>,
     out: &mut dyn ScopeOut,
     total_members: u64,
     total_pairs: u64,
     any_mult: bool,
-    blocks: *mut SiftPairBlockV2C,
-    nblocks: u64,
-    stage_keys: *mut i64,
-    stage_mults: *mut u64,
+    blocks: &[SiftPairBlockV2C],
+    _stage: SiftPck2StageC,
     pool: &mut SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if status.is_ok() {
-            status = sift_rs_f2a_pck2_write_assembled(out, total_members, total_pairs, any_mult, blocks, nblocks, pool);
-        }
-        pfree(blocks);
-        pfree(stage_keys);
-        pfree(stage_mults);
-        sift_scpool_close(pool);
-        status
+    if status.is_ok() {
+        status = sift_rs_f2a_pck2_write_assembled(out, total_members, total_pairs, any_mult, blocks, pool);
     }
+    sift_scpool_close(pool);
+    status
 }
 pub(crate) mod iter;
 pub(crate) mod view;
@@ -154,96 +145,78 @@ pub fn sift_rs_f2a_pck2_exact(s: Section<'_>, exact_out: &mut bool) -> Result<()
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
+pub(crate) fn sift_rs_f2a_pck2_stage_flush(
     st: &mut SiftPck2StageC,
     pool: &mut crate::cube::abi::SiftScopePoolC,
-    blocks: &mut *mut SiftPairBlockV2C,
-    nblocks: &mut u64,
-    bcap: &mut u64,
+    blocks: &mut Vec<SiftPairBlockV2C>,
     any_mult: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let str_m = {
-            sift_f2a_phase_visit_pck2(1);
-            &mut *st
-        };
-        if str_m.nmembers == 0 {
-            return Ok(());
-        }
-        let mut bflags = 0u16;
-        if str_m.all_single {
-            bflags |= SIFT_PCK2_BLK_SINGLETON;
-        }
-        if str_m.has_mult {
-            bflags |= SIFT_PCK2_BLK_HAS_MULT;
-            *any_mult = true;
-        }
-        let mut encoded = Vec::with_capacity(1024);
-        for i in 0..(str_m.nmembers as usize) {
-            let r0 = str_m.run_off[i] as usize;
-            let r1 = str_m.run_off[i + 1] as usize;
-            let nd = r1 - r0;
-            if i > 0 {
-                put_var(&mut encoded, (str_m.members[i] as u64).wrapping_sub(str_m.members[i - 1] as u64));
-            }
-            if (bflags & SIFT_PCK2_BLK_SINGLETON) == 0 {
-                put_var(&mut encoded, nd as u64);
-            }
-            for j in 0..nd {
-                let k = sift_pg_base::guard::opt_slice(str_m.keys, str_m.nruns as usize)[r0 + j];
-                if j == 0 {
-                    put_var(&mut encoded, wire_zig(k));
-                } else {
-                    let prev = sift_pg_base::guard::opt_slice(str_m.keys, str_m.nruns as usize)[r0 + j - 1];
-                    put_var(&mut encoded, (k as u64).wrapping_sub(prev as u64));
-                }
-                if (bflags & SIFT_PCK2_BLK_HAS_MULT) != 0 {
-                    let mult = sift_pg_base::guard::opt_slice(str_m.mults, str_m.nruns as usize)[r0 + j];
-                    put_var(&mut encoded, mult - 1);
-                }
-            }
-        }
-        let data_off = (*pool).len;
-        let blk = SiftPairBlockV2C {
-            first_member: str_m.members[0],
-            data_off,
-            data_len: encoded.len() as u32,
-            nmembers: str_m.nmembers,
-            flags: bflags,
-        };
-        if !encoded.is_empty() {
-            (*pool).append(&encoded)?;
-        }
-        if *nblocks == *bcap {
-            *bcap = if *bcap == 0 { 16 } else { *bcap * 2 };
-            *blocks = crate::cube::common::regrow_in(
-                core::ptr::null_mut(),
-                blocks.cast(),
-                (*bcap as usize) * size_of::<SiftPairBlockV2C>(),
-            )
-            .cast::<SiftPairBlockV2C>();
-        }
-        blocks.add(*nblocks as usize).write(blk);
-        *nblocks += 1;
-        str_m.nmembers = 0;
-        str_m.nruns = 0;
-        str_m.run_off[0] = 0;
-        str_m.all_single = true;
-        str_m.has_mult = false;
-        Ok(())
+    sift_f2a_phase_visit_pck2(1);
+    if st.nmembers == 0 {
+        return Ok(());
     }
+    let mut bflags = 0u16;
+    if st.all_single {
+        bflags |= SIFT_PCK2_BLK_SINGLETON;
+    }
+    if st.has_mult {
+        bflags |= SIFT_PCK2_BLK_HAS_MULT;
+        *any_mult = true;
+    }
+    let mut encoded = Vec::with_capacity(1024);
+    for i in 0..(st.nmembers as usize) {
+        let r0 = st.run_off[i] as usize;
+        let r1 = st.run_off[i + 1] as usize;
+        let nd = r1 - r0;
+        if i > 0 {
+            put_var(&mut encoded, (st.members[i] as u64).wrapping_sub(st.members[i - 1] as u64));
+        }
+        if (bflags & SIFT_PCK2_BLK_SINGLETON) == 0 {
+            put_var(&mut encoded, nd as u64);
+        }
+        for j in 0..nd {
+            let k = st.keys[r0 + j];
+            if j == 0 {
+                put_var(&mut encoded, wire_zig(k));
+            } else {
+                let prev = st.keys[r0 + j - 1];
+                put_var(&mut encoded, (k as u64).wrapping_sub(prev as u64));
+            }
+            if (bflags & SIFT_PCK2_BLK_HAS_MULT) != 0 {
+                put_var(&mut encoded, st.mults[r0 + j] - 1);
+            }
+        }
+    }
+    let data_off = pool.len;
+    let blk = SiftPairBlockV2C {
+        first_member: st.members[0],
+        data_off,
+        data_len: encoded.len() as u32,
+        nmembers: st.nmembers,
+        flags: bflags,
+    };
+    if !encoded.is_empty() {
+        pool.append(&encoded)?;
+    }
+    blocks.push(blk);
+    st.nmembers = 0;
+    st.clear_runs();
+    st.run_off[0] = 0;
+    st.all_single = true;
+    st.has_mult = false;
+    Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
+pub(crate) fn sift_rs_f2a_pck2_write_assembled(
     out: &mut dyn ScopeOut,
     nmembers: u64,
     npairs: u64,
     any_mult: bool,
-    blocks: *const SiftPairBlockV2C,
-    nblocks: u64,
+    blocks: &[SiftPairBlockV2C],
     pool: &mut SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
     let hsz = size_of::<SiftPairCkptV2HdrC>() as u64;
     let bsz = size_of::<SiftPairBlockV2C>() as u64;
+    let nblocks = blocks.len() as u64;
     let hdr = SiftPairCkptV2HdrC {
         magic: SIFT_PAIR_CKPT_V2_MAGIC,
         version: SIFT_PAIR_CKPT_V2_VER,
@@ -255,11 +228,11 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
         data_off: hsz + nblocks * bsz,
     };
     out.put(&hdr)?;
-    if nblocks > 0 {
-        unsafe { out.put_all(opt_slice(blocks, nblocks as usize)) }?;
+    if !blocks.is_empty() {
+        out.put_all(blocks)?;
     }
     if pool.len > 0 {
-        let dsec = unsafe { sift_scpool_section(pool) };
+        let dsec = pool.section();
         sift_f2a_scope_stream_range(out, dsec, 0, dsec.len())?;
     }
     out.pad()
@@ -270,113 +243,77 @@ pub(in crate::cube) fn sift_rs_f2a_pck2_write_iter(
     mcxt: &HostMemCtx,
     pool_limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_pck2(2);
-        let mut pool = SiftScopePoolC::default();
-        sift_scpool_init(&mut pool, mcxt, pool_limit)?;
-        let mut stage = SiftPck2StageC::default_empty();
-        let mut blocks: *mut SiftPairBlockV2C = ptr::null_mut();
-        let (mut nblocks, mut bcap, mut total_members) = (0u64, 0u64, 0u64);
-        let (mut total_pairs, mut any_mult, mut have_cur) = (0u64, false, false);
-        let (mut cur_member, mut cur_start) = (0i64, 0u32);
-        let mut status: Result<(), sift_host::SiftError> = Ok(());
-        loop {
-            let run = match it.next() {
-                Ok(Some(r)) => r,
-                Ok(None) => break,
-                Err(e) => {
-                    status = Err(e);
-                    break;
-                }
-            };
-            if have_cur && run.member != cur_member {
-                let nd = stage.nruns - cur_start;
-                if (stage.nmembers as usize) >= SIFT_PAIR_CKPT_V2_BLOCK as usize {
-                    status = Err(crate::err_of(SiftStatus::ErrInvariant, "pair checkpoint block capacity"));
-                    break;
-                }
-                stage.members[stage.nmembers as usize] = cur_member;
-                stage.nmembers += 1;
-                stage.run_off[stage.nmembers as usize] = stage.nruns;
-                let first_mult = sift_pg_base::guard::opt_slice(stage.mults, stage.nruns as usize)[cur_start as usize];
-                if nd != 1 || first_mult != 1 {
-                    stage.all_single = false;
-                }
-                total_members += 1;
-                if u32::from(stage.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || stage.nruns >= PCK2_STAGE_RUNS {
-                    status = crate::cube::pair_ckpt::sift_rs_f2a_pck2_stage_flush(
-                        &mut stage,
-                        &mut pool,
-                        &mut blocks,
-                        &mut nblocks,
-                        &mut bcap,
-                        &mut any_mult,
-                    );
-                    if status.is_err() {
-                        break;
-                    }
-                }
-                cur_start = stage.nruns;
+    sift_f2a_phase_visit_pck2(2);
+    let mut pool = SiftScopePoolC::default();
+    pool.init(mcxt, pool_limit)?;
+    let mut stage = SiftPck2StageC::default_empty();
+    let mut blocks = Vec::new();
+    let (mut total_members, mut total_pairs, mut any_mult, mut have_cur) = (0u64, 0u64, false, false);
+    let (mut cur_member, mut cur_start) = (0i64, 0u32);
+    let mut status: Result<(), sift_host::SiftError> = Ok(());
+    loop {
+        let run = match it.next() {
+            Ok(Some(r)) => r,
+            Ok(None) => break,
+            Err(e) => {
+                status = Err(e);
+                break;
             }
-            if !have_cur || run.member != cur_member {
-                have_cur = true;
-                cur_member = run.member;
-                cur_start = stage.nruns;
-            }
-            if stage.nruns + 1 > stage.rcap {
-                let ncap = (stage.rcap * 2).max(stage.nruns + 1).max(64);
-                stage.keys =
-                    crate::cube::common::regrow_in(core::ptr::null_mut(), stage.keys.cast(), (ncap as usize) * 8)
-                        .cast::<i64>();
-                stage.mults =
-                    crate::cube::common::regrow_in(core::ptr::null_mut(), stage.mults.cast(), (ncap as usize) * 8)
-                        .cast::<u64>();
-                stage.rcap = ncap;
-            }
-            stage.keys.add(stage.nruns as usize).write(run.key);
-            stage.mults.add(stage.nruns as usize).write(run.mult);
-            stage.nruns += 1;
-            if run.mult > 1 {
-                stage.has_mult = true;
-            }
-            total_pairs += run.mult;
-        }
-        if status.is_ok() && have_cur {
-            let nd = stage.nruns - cur_start;
+        };
+        if have_cur && run.member != cur_member {
+            let nd = stage.nruns() - cur_start;
             if (stage.nmembers as usize) >= SIFT_PAIR_CKPT_V2_BLOCK as usize {
                 status = Err(crate::err_of(SiftStatus::ErrInvariant, "pair checkpoint block capacity"));
-            } else {
-                stage.members[stage.nmembers as usize] = cur_member;
-                stage.nmembers += 1;
-                stage.run_off[stage.nmembers as usize] = stage.nruns;
-                let first_mult = sift_pg_base::guard::opt_slice(stage.mults, stage.nruns as usize)[cur_start as usize];
-                if nd != 1 || first_mult != 1 {
-                    stage.all_single = false;
-                }
-                total_members += 1;
-                status = sift_rs_f2a_pck2_stage_flush(
+                break;
+            }
+            stage.members[stage.nmembers as usize] = cur_member;
+            stage.nmembers += 1;
+            stage.run_off[stage.nmembers as usize] = stage.nruns();
+            if nd != 1 || stage.mults[cur_start as usize] != 1 {
+                stage.all_single = false;
+            }
+            total_members += 1;
+            if u32::from(stage.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || stage.nruns() >= PCK2_STAGE_RUNS {
+                status = crate::cube::pair_ckpt::sift_rs_f2a_pck2_stage_flush(
                     &mut stage,
                     &mut pool,
                     &mut blocks,
-                    &mut nblocks,
-                    &mut bcap,
                     &mut any_mult,
                 );
+                if status.is_err() {
+                    break;
+                }
             }
+            cur_start = stage.nruns();
         }
-        pck2_finish_and_cleanup(
-            status,
-            out,
-            total_members,
-            total_pairs,
-            any_mult,
-            blocks,
-            nblocks,
-            stage.keys,
-            stage.mults,
-            &mut pool,
-        )
+        if !have_cur || run.member != cur_member {
+            have_cur = true;
+            cur_member = run.member;
+            cur_start = stage.nruns();
+        }
+        stage.keys.push(run.key);
+        stage.mults.push(run.mult);
+        if run.mult > 1 {
+            stage.has_mult = true;
+        }
+        total_pairs += run.mult;
     }
+    if status.is_ok() && have_cur {
+        let nd = stage.nruns() - cur_start;
+        if (stage.nmembers as usize) >= SIFT_PAIR_CKPT_V2_BLOCK as usize {
+            status = Err(crate::err_of(SiftStatus::ErrInvariant, "pair checkpoint block capacity"));
+        } else {
+            stage.members[stage.nmembers as usize] = cur_member;
+            stage.nmembers += 1;
+            stage.run_off[stage.nmembers as usize] = stage.nruns();
+            if nd != 1 || stage.mults[cur_start as usize] != 1 {
+                stage.all_single = false;
+            }
+            total_members += 1;
+            status = sift_rs_f2a_pck2_stage_flush(&mut stage, &mut pool, &mut blocks, &mut any_mult);
+        }
+    }
+    pck2_finish_and_cleanup(status, out, total_members, total_pairs, any_mult, &blocks, stage, &mut pool)
 }
 pub(in crate::cube) fn sift_rs_f2a_pck2_write_pairs(
     out: &mut dyn ScopeOut,

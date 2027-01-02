@@ -64,10 +64,7 @@ pub(super) fn peek_merge_step(
         }
         let prev_cx = sift_pg_base::pg::PgMcxtGuard::switch(key_cx.as_ptr());
         let res = sift_pg_base::pg::check_interrupts();
-        let take_left = ip >= snap.nplans
-            || (has && {
-                buf.scope_key < sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[ip as usize].key
-            });
+        let take_left = ip >= snap.nplans || (has && { buf.scope_key < snap.plans()[ip as usize].key });
         Ok((has, PeekStep { prev_cx, res, take_left }))
     }
 }
@@ -89,7 +86,7 @@ pub(in crate::cube) fn merge_mpost_checked(
     }
     st
 }
-pub(super) unsafe fn copy_key_and_pcontrib(
+pub(super) fn copy_key_and_pcontrib(
     dst: &mut SiftEmitStreamState,
     (src_meta, src_ord, src_root): (Option<&SiftScopeMetaC>, u32, &SiftScopeL2RootC),
     remap: Option<&RefMapper<'_>>,
@@ -127,7 +124,6 @@ use crate::f2::cube::part_contrib::{
 };
 use crate::f2::cube::pool::{
     pool_take, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_init_entries, sift_scpool_close,
-    sift_scpool_section,
 };
 use crate::f2::cube::repair_plan::sift_rs_f2a_plan_key_repair;
 use crate::f2::cube::row_delta::sift_scope_slice_swaps;
@@ -431,7 +427,7 @@ pub(in crate::cube) fn sift_rs_f2a_refresh_join_key_stream(
 }
 fn em_finish_pool(em: &mut SiftEmitC, pool: &mut SiftScopePoolC, have_pool: bool, keep_dm: bool) {
     if have_pool {
-        unsafe { em.entity_month.set(sift_scpool_section(pool)) };
+        unsafe { em.entity_month.set(pool.section()) };
         if !keep_dm {
             em.hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
         }

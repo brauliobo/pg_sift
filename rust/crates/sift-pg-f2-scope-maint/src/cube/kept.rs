@@ -10,7 +10,7 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::cube::{scube_init_inner, sift_scube_free, sift_smonth_free};
 use crate::f2::cube::dayblock::sift_sday_free;
 use crate::f2::cube::pfree;
-use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close, sift_scpool_init};
+use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
 use core::ptr;
@@ -34,7 +34,7 @@ pub fn sift_rs_f2a_refresh_kept_init(
     unsafe {
         let limit = sift_refresh_pool_inline(spec);
         let mcxt = sift_host_current_mcxt();
-        sift_scpool_init(&mut job.kept, sift_pg_base::pg::context(mcxt), limit)?;
+        job.kept.init(sift_pg_base::pg::context(mcxt), limit)?;
         sift_scpool_attach_budget(&mut job.kept, spec.pool_budget);
         Ok(())
     }
@@ -55,7 +55,7 @@ pub fn sift_plan_free_kept(p: &mut SiftCubeKeyPlanC) {
         free_pg_table(pr.kept_days, sift_sday_free);
         if !pr.kept_excl.is_null() {
             let ex = &mut *pr.kept_excl;
-            sift_scube_free(&mut ex.all);
+            crate::f2::cube::cube::scube_free_inner(&mut ex.all);
             sift_smonth_free(&mut ex.months);
             sift_sday_free(&mut ex.days);
             pfree(pr.kept_excl);

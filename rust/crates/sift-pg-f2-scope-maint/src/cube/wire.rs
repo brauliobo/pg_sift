@@ -438,12 +438,15 @@ pub fn get_leaf_ext_top2(c: &mut WireCursor<'_>, a: &mut SiftScopeCubeAccC) {
     if c.bad {
         return;
     }
+    let row_count = a.row_count;
+    let mut view = crate::cube::views::CubeAccViewMut::new(a);
+    let leaves = view.measures_mut();
     for m in 0..nmeas {
         if c.bad {
             break;
         }
-        let l = unsafe { &mut sift_pg_base::guard::opt_slice_mut(a.leaf, (nmeas) as usize)[m as usize] };
-        let nn = a.row_count.saturating_sub(l.nnull);
+        let l = &mut leaves[m as usize];
+        let nn = row_count.saturating_sub(l.nnull);
         if mm_test(min2_mask, m) {
             get_top2_pack(c, nn.saturating_sub(u64::from(l.min_cnt)), &mut l.min2_pack);
         }

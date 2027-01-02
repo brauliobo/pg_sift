@@ -269,7 +269,7 @@ fn get_payload(
             }
         }
         if c.bad || (!skipped_tail && (!inline_dsets || want_dsets != 0) && !c.is_empty()) {
-            sift_scube_free(ar);
+            crate::f2::cube::cube::scube_free_inner(ar);
             *ar = SiftScopeCubeAccC::default();
             return Ok(false);
         }

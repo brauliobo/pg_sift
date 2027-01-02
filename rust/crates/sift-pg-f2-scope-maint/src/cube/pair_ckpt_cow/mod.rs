@@ -14,9 +14,7 @@ use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_free, sift_rs_f2a_spm_range_hits, sift_spm_has_repeat, spm_key_of_res, spm_member_at_res,
     spm_member_lower_bound_res, spm_ordinal_at_res,
 };
-use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_append_section, sift_scpool_close, sift_scpool_init, sift_scpool_section,
-};
+use crate::f2::cube::pool::{sift_rs_f2a_scpool_append_section, sift_scpool_close};
 use crate::f2::cube::wire::WireCursor;
 use crate::host::sift_host_current_mcxt;
 use core::mem::size_of;
@@ -309,66 +307,51 @@ pub(in crate::cube) fn sift_rs_f2a_cow_scan_range(
         })
     }
 }
-unsafe fn cow_stage_emit_member(
+fn cow_stage_emit_member(
     st: &mut SiftPck2StageC,
     member: i64,
     keys: &[i64],
     mults: &[u64],
     pool: &mut SiftScopePoolC,
-    blocks: &mut *mut SiftPairBlockV2C,
-    nblocks: &mut u64,
-    bcap: &mut u64,
+    blocks: &mut Vec<SiftPairBlockV2C>,
     any_mult: &mut bool,
     new_members: &mut u64,
     new_pairs: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nr = keys.len() as u32;
-        if nr == 0 {
-            return Ok(());
-        }
-        if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || (st.nmembers > 0 && st.nruns + nr > COW_STAGE_RUNS) {
-            sift_rs_f2a_pck2_stage_flush(st, pool, blocks, nblocks, bcap, any_mult)?;
-        }
-        let start = st.nruns;
-        if st.nruns + nr > st.rcap {
-            let ncap = (st.rcap * 2).max(st.nruns + nr).max(64);
-            st.keys = crate::cube::common::regrow_in(core::ptr::null_mut(), st.keys.cast(), (ncap as usize) * 8)
-                .cast::<i64>();
-            st.mults = crate::cube::common::regrow_in(core::ptr::null_mut(), st.mults.cast(), (ncap as usize) * 8)
-                .cast::<u64>();
-            st.rcap = ncap;
-        }
-        for j in 0..(nr as usize) {
-            st.keys.add(st.nruns as usize).write(keys[j]);
-            st.mults.add(st.nruns as usize).write(mults[j]);
-            st.nruns += 1;
-            if mults[j] > 1 {
-                st.has_mult = true;
-            }
-            *new_pairs += mults[j];
-        }
-        st.members[st.nmembers as usize] = member;
-        st.nmembers += 1;
-        st.run_off[st.nmembers as usize] = st.nruns;
-        if nr != 1 || sift_pg_base::guard::opt_slice(st.mults, (st.nruns) as usize)[start as usize] != 1 {
-            st.all_single = false;
-        }
-        *new_members += 1;
-        if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || st.nruns >= COW_STAGE_RUNS {
-            return sift_rs_f2a_pck2_stage_flush(st, pool, blocks, nblocks, bcap, any_mult);
-        }
-        Ok(())
+    let nr = keys.len() as u32;
+    if nr == 0 {
+        return Ok(());
     }
+    if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || (st.nmembers > 0 && st.nruns() + nr > COW_STAGE_RUNS) {
+        sift_rs_f2a_pck2_stage_flush(st, pool, blocks, any_mult)?;
+    }
+    let start = st.nruns();
+    for j in 0..(nr as usize) {
+        st.keys.push(keys[j]);
+        st.mults.push(mults[j]);
+        if mults[j] > 1 {
+            st.has_mult = true;
+        }
+        *new_pairs += mults[j];
+    }
+    st.members[st.nmembers as usize] = member;
+    st.nmembers += 1;
+    st.run_off[st.nmembers as usize] = st.nruns();
+    if nr != 1 || st.mults[start as usize] != 1 {
+        st.all_single = false;
+    }
+    *new_members += 1;
+    if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || st.nruns() >= COW_STAGE_RUNS {
+        return sift_rs_f2a_pck2_stage_flush(st, pool, blocks, any_mult);
+    }
+    Ok(())
 }
-unsafe fn cow_emit_edited_member(
+fn cow_emit_edited_member(
     p: &CowOverlayState,
     member: i64,
     st: &mut SiftPck2StageC,
     pool: &mut crate::cube::abi::SiftScopePoolC,
-    blocks: &mut *mut SiftPairBlockV2C,
-    nblocks: &mut u64,
-    bcap: &mut u64,
+    blocks: &mut Vec<SiftPairBlockV2C>,
     any_mult: &mut bool,
     ek: &mut Vec<i64>,
     em: &mut Vec<u64>,
@@ -392,6 +375,6 @@ unsafe fn cow_emit_edited_member(
             }
             Ok(())
         })?;
-        cow_stage_emit_member(st, member, ek, em, pool, blocks, nblocks, bcap, any_mult, new_members, new_pairs)
+        cow_stage_emit_member(st, member, ek, em, pool, blocks, any_mult, new_members, new_pairs)
     }
 }

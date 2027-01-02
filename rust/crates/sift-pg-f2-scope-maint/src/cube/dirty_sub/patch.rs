@@ -50,7 +50,7 @@ fn recompute_time_bounds(ar: &mut SiftScopeCubeAccC, dr: &SiftScopeDayTableC, mr
             merge_day_time(ar, de);
         }
     } else {
-        for month in unsafe { opt_slice(mr.e, mr.n as usize) } {
+        for month in mr.entries() {
             crate::f2::cube::cube::ops::scube_merge_time(ar, &month.cube);
         }
     }
@@ -64,7 +64,7 @@ fn repair_node_from_days(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let days = dr.entries();
-        let months = opt_slice_mut(mr.e, mr.n as usize);
+        let months = mr.entries_mut();
         let day_leaves = |slot: usize| dr.leaf_slice(slot as u32);
         if sub_loss_any_leaf(loss_mo) {
             let mut unrepaired_mo = false;
@@ -116,7 +116,7 @@ fn repair_node_from_days(
                 } else {
                     unrepaired_mo = true;
                 }
-                sift_scube_free(rep);
+                crate::f2::cube::cube::scube_free_inner(rep);
             }
             if !unrepaired_mo {
                 loss_mo.leaves = mm_zero();

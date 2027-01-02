@@ -77,7 +77,7 @@ unsafe fn box_state<T>(arg: *mut T) -> *mut u8 {
     unsafe { *arg.cast::<*mut u8>() }
 }
 fn pck2_out<T: Default + Copy>(f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>) -> T {
-    unsafe { rs_out(T::default(), f) }
+    rs_out(T::default(), f)
 }
 unsafe extern "C" fn pck2_pr_lb(arg: *mut c_void, member: i64) -> u32 {
     unsafe {

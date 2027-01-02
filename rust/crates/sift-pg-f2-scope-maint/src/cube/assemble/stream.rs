@@ -123,7 +123,7 @@ pub(super) fn refresh_run_stream_assembly(
                     out_ord += 1;
                     ik += 1;
                 } else {
-                    let pl = &sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize)[ip as usize];
+                    let pl = job.plans()[ip as usize];
                     let mut fbuf = SiftScopeL2RootC::default();
                     let has_f = seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)?;
                     let same = has_o && obuf.scope_key == pl.key;
@@ -138,7 +138,7 @@ pub(super) fn refresh_run_stream_assembly(
                     let src_root: *const SiftScopeL2RootC = if pl.from_overlay { pl.old } else { &obuf };
                     let src_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
                     let src_pcur = if pl.from_overlay { &mut ov_pcur } else { &mut old_pcur };
-                    let mut kp = *pl;
+                    let mut kp = pl;
                     if same {
                         ik += 1;
                     }
@@ -266,12 +266,12 @@ pub(super) fn refresh_run_stream_assembly(
                 } else if job.nretired_gens == 0 && fresh_has_em {
                     if fresh.entity_month.len() > 0 && oldr.entity_month.len() > 0 {
                         let em_secs = [oldr.entity_month.get(), fresh.entity_month.get()];
-                        crate::cube::pool::sift_scpool_init(&mut em_pool, cur_cx, pool_inline)?;
+                        em_pool.init(cur_cx, pool_inline)?;
                         let emp = &mut em_pool;
                         emp.borrow_source = sinfo.output.borrow_source();
                         have_em_pool = true;
                         em_merge_sections(&em_secs, &EmMerge::default(), emp)?;
-                        em.entity_month.set(sift_scpool_section(emp));
+                        em.entity_month.set(emp.section());
                         if !(old_dm && fresh_dm) {
                             em.hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
                         }
@@ -308,7 +308,7 @@ pub(super) fn refresh_run_stream_assembly(
                     em.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
                 }
             }
-            crate::cube::pool::sift_scpool_init(&mut mp_pool, cur_cx, pool_inline)?;
+            mp_pool.init(cur_cx, pool_inline)?;
             mp_inited = true;
             merge_mpost_checked(old, fresh, job, &mut mp_pool, &mut em.member_postings)?;
             sift_rs_f2a_emit_stream_finish(st_ptr, em)

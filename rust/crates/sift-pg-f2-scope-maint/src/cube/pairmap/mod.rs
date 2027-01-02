@@ -95,7 +95,7 @@ fn build_pairs(rows: &mut [SiftScopeMemberKeyC], multiset: bool) -> core::ptr::N
         core::ptr::NonNull::from(pm)
     }
 }
-pub unsafe fn sift_rs_f2a_spm_probed_subset(
+pub fn sift_rs_f2a_spm_probed_subset(
     pmr: &SiftScopePairMapC,
     key_slice: &[i64],
 ) -> Result<core::ptr::NonNull<SiftScopePairMapC>, sift_host::SiftError> {
@@ -422,33 +422,31 @@ impl<'a> PairSubset<'a> {
         keys: &[i64],
         multiset: bool,
     ) -> Result<Self, sift_host::SiftError> {
-        unsafe {
-            let map = if pm.probe.is_null() {
-                let view = csr_view(pm);
-                let mut rest = keys;
-                let asked: Vec<_> = view
-                    .scope_keys
-                    .iter()
-                    .map(|key| {
-                        while rest.first().is_some_and(|k| k < key) {
-                            rest = &rest[1..];
-                        }
-                        rest.first() == Some(key)
-                    })
-                    .collect();
-                let mut pairs = Vec::new();
-                for (&member, span) in view.member_ids.iter().zip(view.offsets.windows(2)) {
-                    for &ord in &view.key_ordinals[span[0] as usize..span[1] as usize] {
-                        if asked[ord as usize] {
-                            pairs.push(SiftScopeMemberKeyC { member, key: view.scope_keys[ord as usize] });
-                        }
+        let map = if pm.probe.is_null() {
+            let view = csr_view(pm);
+            let mut rest = keys;
+            let asked: Vec<_> = view
+                .scope_keys
+                .iter()
+                .map(|key| {
+                    while rest.first().is_some_and(|k| k < key) {
+                        rest = &rest[1..];
+                    }
+                    rest.first() == Some(key)
+                })
+                .collect();
+            let mut pairs = Vec::new();
+            for (&member, span) in view.member_ids.iter().zip(view.offsets.windows(2)) {
+                for &ord in &view.key_ordinals[span[0] as usize..span[1] as usize] {
+                    if asked[ord as usize] {
+                        pairs.push(SiftScopeMemberKeyC { member, key: view.scope_keys[ord as usize] });
                     }
                 }
-                build_pairs(&mut pairs, multiset)
-            } else {
-                sift_rs_f2a_spm_probed_subset(pm, keys)?
-            };
-            Ok(Self(map, core::marker::PhantomData))
-        }
+            }
+            build_pairs(&mut pairs, multiset)
+        } else {
+            sift_rs_f2a_spm_probed_subset(pm, keys)?
+        };
+        Ok(Self(map, core::marker::PhantomData))
     }
 }

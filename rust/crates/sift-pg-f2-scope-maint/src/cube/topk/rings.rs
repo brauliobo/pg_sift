@@ -207,59 +207,57 @@ fn latest_ring_raw(
     out: &mut [SiftScopeNewestC],
     from_ring: &mut u32,
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        *from_ring = 0;
-        if n == 0 {
-            return Ok(0);
-        }
-        let present = if ring == 0 { (r.flags & SIFT_L2_HAS_TOPK) != 0 } else { sift_scope_ring_present(m, r, ring) };
-        let (mut set_n, mut last) = (0usize, SiftScopeNewestC::default());
-        let (mut bounded, mut spill) = (false, true);
-        if !filtered && present {
-            let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
-            let mut k = 0u32;
-            scope_topk_get_ring_inner(m, r, ring, slot.as_mut_ptr(), &mut k)?;
-            let mut excl_mask = 0u64;
-            if e.meta_excl_covered() {
-                sift_rs_f2a_scope_ring_excl_mask(m, r, ring, &mut excl_mask)?;
-            }
-            let partial = sift_scope_ring_partial(r, ring);
-            let mut at = 0u32;
-            while set_n < (n as usize) && at < k {
-                let idx = at;
-                at += 1;
-                if ((excl_mask >> idx) & 1) != 0 {
-                    continue;
-                }
-                let row = slot[idx as usize];
-                if e.live(row.gidx, row.row_ord)? {
-                    out[set_n] = row;
-                    set_n += 1;
-                }
-            }
-            if at > 0 {
-                last = slot[(at - 1) as usize];
-            }
-            *from_ring = set_n as u32;
-            bounded = k > 0;
-            spill = set_n < (n as usize) && (k == SIFT_SCOPE_TOPK_CAP as u32 || partial);
-        }
-        if spill {
-            let rest_sl = &mut out[set_n..];
-            let mut rest = NewestSet { e: rest_sl, n: 0 };
-            let b_opt = if bounded { Some(&last) } else { None };
-            if ring == 0 {
-                let ng = monthmap_ngranules_inner(m, r)?;
-                if ng > 0 {
-                    scan_months(m, r, e, b_opt, &mut rest)?;
-                }
-            } else {
-                ring_walk(m, r, ring, e, b_opt, &mut rest)?;
-            }
-            set_n += rest.n;
-        }
-        Ok(set_n as u32)
+    *from_ring = 0;
+    if n == 0 {
+        return Ok(0);
     }
+    let present = if ring == 0 { (r.flags & SIFT_L2_HAS_TOPK) != 0 } else { sift_scope_ring_present(m, r, ring) };
+    let (mut set_n, mut last) = (0usize, SiftScopeNewestC::default());
+    let (mut bounded, mut spill) = (false, true);
+    if !filtered && present {
+        let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
+        let mut k = 0u32;
+        scope_topk_get_ring_inner(m, r, ring, &mut slot, &mut k)?;
+        let mut excl_mask = 0u64;
+        if e.meta_excl_covered() {
+            sift_rs_f2a_scope_ring_excl_mask(m, r, ring, &mut excl_mask)?;
+        }
+        let partial = sift_scope_ring_partial(r, ring);
+        let mut at = 0u32;
+        while set_n < (n as usize) && at < k {
+            let idx = at;
+            at += 1;
+            if ((excl_mask >> idx) & 1) != 0 {
+                continue;
+            }
+            let row = slot[idx as usize];
+            if e.live(row.gidx, row.row_ord)? {
+                out[set_n] = row;
+                set_n += 1;
+            }
+        }
+        if at > 0 {
+            last = slot[(at - 1) as usize];
+        }
+        *from_ring = set_n as u32;
+        bounded = k > 0;
+        spill = set_n < (n as usize) && (k == SIFT_SCOPE_TOPK_CAP as u32 || partial);
+    }
+    if spill {
+        let rest_sl = &mut out[set_n..];
+        let mut rest = NewestSet { e: rest_sl, n: 0 };
+        let b_opt = if bounded { Some(&last) } else { None };
+        if ring == 0 {
+            let ng = monthmap_ngranules_inner(m, r)?;
+            if ng > 0 {
+                scan_months(m, r, e, b_opt, &mut rest)?;
+            }
+        } else {
+            ring_walk(m, r, ring, e, b_opt, &mut rest)?;
+        }
+        set_n += rest.n;
+    }
+    Ok(set_n as u32)
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_rs_f2a_scope_latest(

@@ -1,4 +1,3 @@
-use crate::cube::pool::sort::sift_scpool_section;
 use crate::f2::cube::abi::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP,
     SEC_SCOPE_TOPK, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_PAR_SHARD_L1_OFF64, SIFT_PAR_SHARD_MAGIC,
@@ -174,7 +173,7 @@ impl SiftEmitStreamState {
         }
     }
 }
-unsafe fn init_pool(
+fn init_pool(
     p: &mut SiftScopePoolC,
     flag: &mut bool,
     mcxt: &HostMemCtx,
@@ -190,7 +189,7 @@ pub fn sift_rs_f2a_scpool_stream_and_close(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = if p.nrefs > 0 {
-            sift_rs_f2a_scope_stream_range(out, sift_scpool_section(p), 0, p.len)
+            sift_rs_f2a_scope_stream_range(out, p.section(), 0, p.len)
         } else if !p.spill.is_open() {
             out.append(opt_slice(p.bytes.data.cast(), p.bytes.len as usize))
         } else {

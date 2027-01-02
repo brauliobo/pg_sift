@@ -117,7 +117,7 @@ pub unsafe fn sift_opt_writers_set_budget(
         }
     }
 }
-unsafe fn writer_seed_one(
+fn writer_seed_one(
     w: &mut SiftOptStreamWriterC,
     sec: Section<'_>,
     opt_dir: Section<'_>,
@@ -147,18 +147,16 @@ pub(in crate::cube) fn sift_rs_f2a_opt_writers_seed(
     w: Option<&mut SiftOptWritersC>,
     old: &crate::cube::abi::SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(wr) = w else { return Ok(()) };
-        let opt_dir = old.opt_dir.get();
-        let ok1 = writer_seed_one(&mut wr.dset, old.dset_streams.get(), opt_dir)?;
-        if ok1 {
-            let ok2 = writer_seed_one(&mut wr.group, old.lazy_groups.get(), opt_dir)?;
-            if ok2 {
-                wr.base_src = old;
-            }
+    let Some(wr) = w else { return Ok(()) };
+    let opt_dir = old.opt_dir.get();
+    let ok1 = writer_seed_one(&mut wr.dset, old.dset_streams.get(), opt_dir)?;
+    if ok1 {
+        let ok2 = writer_seed_one(&mut wr.group, old.lazy_groups.get(), opt_dir)?;
+        if ok2 {
+            wr.base_src = old;
         }
-        Ok(())
     }
+    Ok(())
 }
 pub fn sift_rs_f2a_opt_writers_close(wr: &mut SiftOptWritersC) {
     writer_close_one(&mut wr.dset);

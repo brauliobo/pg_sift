@@ -155,13 +155,13 @@ pub fn sift_rs_f2a_scope_sub_state_init(
     s.has_time = has_time;
     s.dual_excl = dual_excl;
     s.null_filt = null_filt;
-    unsafe { scube_init_inner(&mut s.all, shape) }?;
+    scube_init_inner(&mut s.all, shape)?;
     Ok(())
 }
 pub fn sift_scope_sub_state_free(st: &mut SiftKeySubStateC) {
     unsafe {
         let s = &mut *st;
-        sift_scube_free(&mut s.all);
+        crate::f2::cube::cube::scube_free_inner(&mut s.all);
         sift_smonth_free(&mut s.months);
         sift_sday_free(&mut s.days);
         crate::cube::key_excl_free(&mut s.excl);
@@ -184,7 +184,7 @@ pub(super) fn project_cube_to_shape(
     }
     let mut proj = CubeGuard::default();
     {
-        unsafe { scube_init_inner(&mut proj.0, want) }?;
+        scube_init_inner(&mut proj.0, want)?;
         sift_rs_f2a_scube_merge_leaves(&mut proj.0, c)?;
     }
     core::mem::swap(c, &mut proj.0);
@@ -251,7 +251,7 @@ pub(in crate::cube) fn read_node_block(
             }
             if !shape_equal_ref(&ex.all.shape, &shape) {
                 project_cube_to_shape(&mut ex.all, shape)?;
-                for month in sift_pg_base::guard::opt_slice_mut(ex.months.e, ex.months.n as usize) {
+                for month in ex.months.entries_mut() {
                     project_cube_to_shape(&mut month.cube, shape)?;
                 }
             }
@@ -280,7 +280,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_load_l2_state(
             let shape = all.shape;
             let loaded = crate::cube::part_contrib_codec::decode::load_cold_opts(old, r, ord, &[], shape, true);
             let mut all_drop = all;
-            sift_scube_free(&mut all_drop);
+            crate::f2::cube::cube::scube_free_inner(&mut all_drop);
             let Some(mut tables) = loaded? else {
                 return Ok(false);
             };
@@ -301,12 +301,12 @@ pub(in crate::cube) fn sift_rs_f2a_scope_load_l2_state(
         }
         if let Err(e) = sift_rs_f2a_scope_sub_state_init(&mut *l2, all.shape, has_time, dual_excl, null_filt) {
             let mut all_drop = all;
-            sift_scube_free(&mut all_drop);
+            crate::f2::cube::cube::scube_free_inner(&mut all_drop);
             return Err(e);
         }
         let l2r = {
             let lr = &mut *l2;
-            sift_scube_free(&mut lr.all);
+            crate::f2::cube::cube::scube_free_inner(&mut lr.all);
             lr.all = all;
             lr
         };
@@ -331,7 +331,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_load_l2_state(
                     return Ok(false);
                 };
                 let res = sift_rs_f2a_smonth_merge_cube(&mut l2r.months, l2r.shape, cell.month_id, &mc);
-                sift_scube_free(&mut mc);
+                crate::f2::cube::cube::scube_free_inner(&mut mc);
                 res?;
             }
         }

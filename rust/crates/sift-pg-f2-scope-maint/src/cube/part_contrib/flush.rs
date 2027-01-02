@@ -151,11 +151,11 @@ fn pcw_append_dir_and_seal(
     nentries: u32,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     let hdr = SiftScopePartContribHdrC { magic: SIFT_PART_CONTRIB_MAGIC, nentries, dir_off: blob.len };
-    let dir_sec = unsafe { sift_scpool_section(dir) };
+    let dir_sec = dir.section();
     sift_rs_f2a_scpool_append_section(blob, dir_sec, 0, dir_sec.len())?;
     blob.append(record_bytes(core::slice::from_ref(&hdr)))?;
     blob.seal()?;
-    Ok(unsafe { sift_scpool_section(blob) })
+    Ok(unsafe { crate::cube::pool::sift_scpool_section(blob) })
 }
 
 pub fn sift_rs_f2a_pcw_finish(
@@ -187,12 +187,12 @@ pub fn sift_rs_f2a_pcw_finish(
         let used_sorted_dir = plan == sift_f2_cube::pcontrib_order::PcontribFinishPlan::SortedCompact;
         let sorted = if used_sorted_dir {
             old.dir_pool.seal()?;
-            sift_scpool_section(&old.dir_pool)
+            crate::cube::pool::sift_scpool_section(&old.dir_pool)
         } else {
             sift_rs_f2a_scsort_finish(&mut old.entry_sort)?
         };
         let n = (sorted.len() / (size_of::<SiftScopePartContribEntryC>() as u64)) as u32;
-        let pool_sec = sift_scpool_section(&old.blob_pool);
+        let pool_sec = old.blob_pool.section();
         let (mut dst_cx, mut dst_p) = (ptr::null_mut(), ptr::null_mut());
         sift_f2a_pcw_pools_create(
             sift_pg_base::pg::context(wr.cx),
@@ -310,16 +310,16 @@ pub fn sift_rs_f2a_sbld_pcontrib_flush_key(
         let blob = buf.as_slice();
         sift_rs_f2a_pcw_add_bytes(&mut *pcw, k.ord, k.open_part_id, blob)?;
         drop(buf);
-        sift_scube_free(&mut k.l2_all);
+        crate::f2::cube::cube::scube_free_inner(&mut k.l2_all);
         scube_init_inner(&mut k.l2_all, shape)?;
         sift_smonth_free(&mut k.l2_months);
         if !k.excl.is_null() {
             let ex = &mut *k.excl;
-            sift_scube_free(&mut ex.all);
+            crate::f2::cube::cube::scube_free_inner(&mut ex.all);
             scube_init_inner(&mut ex.all, shape)?;
             sift_smonth_free(&mut ex.months);
             if ex.days.n == 0 && k.spill_file < 0 {
-                sift_scube_free(&mut ex.all);
+                crate::f2::cube::cube::scube_free_inner(&mut ex.all);
                 sift_smonth_free(&mut ex.months);
                 sift_sday_free(&mut ex.days);
                 pfree(k.excl);

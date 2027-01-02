@@ -31,7 +31,7 @@ pub fn sift_rs_f2a_refresh_run(
         job.base_order = job.part_map().ordered();
 
         let mut live_granules = 0u64;
-        for pe in sift_pg_base::guard::opt_slice(job.parts, job.nparts as usize) {
+        for pe in job.parts() {
             if pe.part_gen != 0 {
                 live_granules += u64::from(pe.ngranules);
             }
@@ -43,14 +43,14 @@ pub fn sift_rs_f2a_refresh_run(
             scope_slice_at(&*old, i, &mut sl)?;
             dead[i as usize] = sl.cube_len == 0;
         }
-        for pl in sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize) {
+        for pl in job.plans() {
             let dead_slices_s = sift_pg_base::guard::opt_slice(pl.dead_slices, pl.ndead as usize);
             for i in 0..(pl.ndead as usize) {
                 let sid = (dead_slices_s[i]) as usize;
                 dead[sid] = true;
             }
         }
-        let swap = sift_scope_slice_swaps(sift_pg_base::guard::opt_slice(job.plans, (job.nplans) as usize), nl0);
+        let swap = sift_scope_slice_swaps(job.plans(), nl0);
         let mut base = nl0;
         if job.new_l0_slices == 0 {
             while base > 0 && dead[(base - 1) as usize] {
@@ -148,7 +148,7 @@ pub fn sift_rs_f2a_refresh_run(
         let cur_cx = sift_host_current_mcxt();
         let mut pool = SiftScopePoolC::default();
         let mut entries_pool = SiftScopePoolC::default();
-        crate::cube::pool::sift_scpool_init(&mut pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
+        pool.init(sift_pg_base::pg::context(cur_cx), pool_inline)?;
         sift_rs_f2a_scpool_init_entries(&mut entries_pool, sift_pg_base::pg::context(cur_cx))?;
         let (pool, entries_pool) = (&mut pool, &mut entries_pool);
         pool.borrow_source = sinfo.output.borrow_source();
@@ -181,7 +181,7 @@ pub fn sift_rs_f2a_refresh_run(
         pfree(swap);
         if job.new_l0_slices > 0 {
             let mut added: Vec<*const SiftSliceSwapC> = vec![ptr::null(); job.new_l0_slices as usize];
-            for pl in sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize) {
+            for pl in job.plans() {
                 for i in 0..(pl.nslices as usize) {
                     let sw = pl.slices.cast::<SiftSliceSwapC>().add(i);
                     let sid = (&*sw).slice_id;
@@ -234,9 +234,9 @@ pub fn sift_rs_f2a_refresh_run(
             p.parts = job.parts;
             p.part_owners = job.part_ids;
             p.part_phys_first = job.part_phys_first;
-            p.l0.set(sift_scpool_section(pool));
+            p.l0.set(pool.section());
             p.l0_entries = ptr::null();
-            p.l0_entries_sec.set(sift_scpool_section(entries_pool));
+            p.l0_entries_sec.set(entries_pool.section());
             p.l0_nentries = nentries;
             p.dict.set(if fresh.dict.len() == oldr.dict.len() && oldr.dict.len() > 0 {
                 oldr.dict.get()

@@ -23,7 +23,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
         let (rr, qr) = (&*r, &*q);
         let read = e.added_cube(rr.scope_key, store_span(span_month(qr.month))).inspect_err(|_| {
             if have {
-                sift_scube_free(out);
+                crate::f2::cube::cube::scube_free_inner(out);
             }
         })?;
         let Some(mut added) = read else {
@@ -32,9 +32,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
         };
         if have {
             let st = scube_merge_inner(&mut *out, &added);
-            sift_scube_free(&mut added);
+            crate::f2::cube::cube::scube_free_inner(&mut added);
             if !st.is_ok() {
-                sift_scube_free(out);
+                crate::f2::cube::cube::scube_free_inner(out);
                 return st;
             }
         } else {
@@ -135,7 +135,7 @@ fn patch_members(
         }
         for &member in added {
             if let Some(cube) = cube_of(member) {
-                unsafe { scube_merge_inner(acc, cube) }?;
+                scube_merge_inner(acc, cube)?;
             }
         }
     }
@@ -156,7 +156,7 @@ pub(crate) fn fetch_member_cubes(
 pub(crate) fn free_member_cubes(cubes: &mut MemberCubes) {
     for cube in cubes.iter_mut().flatten() {
         // SAFETY: `fetch_member_cubes` filled the cube, which the caller frees once.
-        unsafe { sift_scube_free(cube) };
+        crate::f2::cube::cube::scube_free_inner(cube);
     }
 }
 pub(in crate::cube) fn sift_rs_f2a_inspect_roots_with_ring(

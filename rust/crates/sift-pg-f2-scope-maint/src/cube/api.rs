@@ -3,7 +3,7 @@ use crate::cube::abi::*;
 use crate::cube::route_api::{rs_out, rs_void};
 use core::ptr;
 pub(crate) fn sift_pck2_exact(s: Section<'_>) -> bool {
-    unsafe { rs_out(false, |o| crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(s, &mut *o)) }
+    rs_out(false, |o| crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(s, &mut *o))
 }
 pub(crate) unsafe fn sift_pck2_overlay_pairmap(
     s: Section<'_>,
@@ -26,13 +26,9 @@ pub(crate) fn sift_scope_build_add_part_owned(
     ngranules: u32,
     part_id: u64,
 ) -> u32 {
-    unsafe {
-        rs_out(0u32, |o| {
-            crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
-                &mut *b, part_gen, ngranules, part_id, &mut *o,
-            )
-        })
-    }
+    rs_out(0u32, |o| {
+        crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(&mut *b, part_gen, ngranules, part_id, &mut *o)
+    })
 }
 pub(crate) unsafe fn sift_scope_build_begin(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,

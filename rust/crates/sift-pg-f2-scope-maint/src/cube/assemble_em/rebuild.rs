@@ -159,7 +159,7 @@ fn finish_em_merge_into_pool(
         if have_rebuilt {
             let rlen = rebuilt_pool.len;
             if rlen > 0 {
-                secs.push(sift_scpool_section(rebuilt_pool));
+                secs.push(rebuilt_pool.section());
             }
         }
         if added_grans > 0 && !fresh.entity_month.is_empty() {
@@ -205,7 +205,7 @@ pub(in crate::cube) fn sift_rs_f2a_refresh_part_local_em(
         let nwords = (u64::from(job.all_lo).div_ceil(64) as usize).max(1);
         let mut scan_bits = vec![0u64; nwords];
         let mut any_live_dirty = false;
-        for (p, pe) in sift_pg_base::guard::opt_slice(job.parts, job.nparts as usize).iter().enumerate() {
+        for (p, pe) in job.parts().iter().enumerate() {
             if pe.part_gen == 0 || pe.base_granule_idx >= job.all_lo {
                 continue;
             }

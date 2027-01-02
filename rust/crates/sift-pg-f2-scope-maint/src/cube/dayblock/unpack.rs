@@ -88,7 +88,7 @@ impl<'a> DayDestination<'a> {
                     if !sift_scope_shape_compatible(&slot.shape, &cube.0.shape) {
                         return Ok(false);
                     }
-                    unsafe { scube_merge_inner(slot, &cube.0) }?;
+                    scube_merge_inner(slot, &cube.0)?;
                 } else {
                     *slot = cube.into_inner();
                     filled[i] = true;
@@ -293,33 +293,31 @@ pub(in crate::cube) fn sift_rs_f2a_l1_excl_write(
     days: &mut SiftScopeDayTableC,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if ar.row_count == 0 {
-            return Ok(());
-        }
-        let (mut raw, mut cb) = (Vec::new(), Vec::new());
-        scube_write_ex_vec(&mut cb, ar, None, 2)?;
+    if ar.row_count == 0 {
+        return Ok(());
+    }
+    let (mut raw, mut cb) = (Vec::new(), Vec::new());
+    scube_write_ex_vec(&mut cb, ar, None, 2)?;
+    put_var(&mut raw, cb.len() as u64);
+    raw.extend_from_slice(&cb);
+    sift_smonth_sort(months);
+    let mr = &*months;
+    put_var(&mut raw, u64::from(mr.n));
+    let e_s = mr.entries();
+    for i in 0..mr.n {
+        let me = &e_s[i as usize];
+        cb.clear();
+        scube_write_ex_vec(&mut cb, &me.cube, None, 2)?;
+        put_var(&mut raw, wire_zig(i64::from(me.month_id)));
         put_var(&mut raw, cb.len() as u64);
         raw.extend_from_slice(&cb);
-        sift_smonth_sort(months);
-        let mr = &*months;
-        put_var(&mut raw, u64::from(mr.n));
-        let e_s = sift_pg_base::guard::opt_slice(mr.e, (mr.n) as usize);
-        for i in 0..mr.n {
-            let me = &e_s[i as usize];
-            cb.clear();
-            scube_write_ex_vec(&mut cb, &me.cube, None, 2)?;
-            put_var(&mut raw, wire_zig(i64::from(me.month_id)));
-            put_var(&mut raw, cb.len() as u64);
-            raw.extend_from_slice(&cb);
-        }
-        sift_sday_sort(days);
-        let dr = &*days;
-        write_dense_days_vec(dr, &mut raw, &mut cb)?;
-        let mut wrapped = Vec::new();
-        lz4_wrap_write_alg_vec(&raw, 0, &mut wrapped);
-        out.append(&wrapped)
     }
+    sift_sday_sort(days);
+    let dr = &*days;
+    write_dense_days_vec(dr, &mut raw, &mut cb)?;
+    let mut wrapped = Vec::new();
+    lz4_wrap_write_alg_vec(&raw, 0, &mut wrapped);
+    out.append(&wrapped)
 }
 pub(in crate::cube) fn l1_excl_fold_days_range_inner(
     bytes: &[u8],
@@ -330,87 +328,85 @@ pub(in crate::cube) fn l1_excl_fold_days_range_inner(
     mut months: Option<&mut SiftScopeMonthTableC>,
     days: &mut SiftScopeDayTableC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let Some((raw, _)) = read_day_block(bytes, false)? else {
-            return Ok(false);
-        };
-        let mut c = WireCursor::new(&raw);
-        let alen = c.get_var();
-        if c.bad || alen > c.avail() as u64 {
-            return Ok(false);
+    let Some((raw, _)) = read_day_block(bytes, false)? else {
+        return Ok(false);
+    };
+    let mut c = WireCursor::new(&raw);
+    let alen = c.get_var();
+    if c.bad || alen > c.avail() as u64 {
+        return Ok(false);
+    }
+    if let Some(all) = all.as_deref_mut() {
+        let aslice = &c.remaining()[..alen as usize];
+        match scube_read_slice(aslice, true, true) {
+            Ok(Some(cube)) => *all = cube.into_inner(),
+            Ok(None) => {
+                return Ok(false);
+            }
+            Err(e) => {
+                return Err(e);
+            }
         }
-        if let Some(all) = all.as_deref_mut() {
-            let aslice = &c.remaining()[..alen as usize];
-            match scube_read_slice(aslice, true, true) {
-                Ok(Some(cube)) => *all = cube.into_inner(),
+    }
+    c.skip_bytes(alen as usize);
+    let nm = c.get_var();
+    let mut mshape = SiftScopeShapeC::default();
+    let mut status: Result<(), sift_host::SiftError> = Ok(());
+    for i in 0..nm {
+        if c.bad {
+            break;
+        }
+        let mid = wire_unzig(c.get_var()) as i32;
+        let clen = c.get_var();
+        if c.bad || clen > c.avail() as u64 {
+            c.bad = true;
+            break;
+        }
+        if let Some(months) = months.as_deref_mut() {
+            let mslice = &c.remaining()[..clen as usize];
+            match scube_read_slice(mslice, true, true) {
+                Ok(Some(cube)) => {
+                    let mc = &cube.0;
+                    let compat = i == 0 || sift_scope_shape_compatible(&mc.shape, &mshape);
+                    if !compat {
+                        c.bad = true;
+                    } else {
+                        status = sift_rs_f2a_smonth_merge_cube(&mut *months, mc.shape, mid, mc);
+                    }
+                    mshape = mc.shape;
+
+                    if status.is_err() {
+                        break;
+                    }
+                }
                 Ok(None) => {
-                    return Ok(false);
+                    c.bad = true;
+                    break;
                 }
                 Err(e) => {
-                    return Err(e);
+                    status = Err(e);
+                    break;
                 }
             }
         }
-        c.skip_bytes(alen as usize);
-        let nm = c.get_var();
-        let mut mshape = SiftScopeShapeC::default();
-        let mut status: Result<(), sift_host::SiftError> = Ok(());
-        for i in 0..nm {
-            if c.bad {
-                break;
-            }
-            let mid = wire_unzig(c.get_var()) as i32;
-            let clen = c.get_var();
-            if c.bad || clen > c.avail() as u64 {
-                c.bad = true;
-                break;
-            }
-            if let Some(months) = months.as_deref_mut() {
-                let mslice = &c.remaining()[..clen as usize];
-                match scube_read_slice(mslice, true, true) {
-                    Ok(Some(cube)) => {
-                        let mc = &cube.0;
-                        let compat = i == 0 || sift_scope_shape_compatible(&mc.shape, &mshape);
-                        if !compat {
-                            c.bad = true;
-                        } else {
-                            status = sift_rs_f2a_smonth_merge_cube(&mut *months, mc.shape, mid, mc);
-                        }
-                        mshape = mc.shape;
-
-                        if status.is_err() {
-                            break;
-                        }
-                    }
-                    Ok(None) => {
-                        c.bad = true;
-                        break;
-                    }
-                    Err(e) => {
-                        status = Err(e);
-                        break;
-                    }
-                }
-            }
-            c.skip_bytes(clen as usize);
-        }
-        if status.is_ok() {
-            status = wire_days_merge_range(&mut c, &mut *days, lo_day, hi_day, meas_mask);
-        }
-        if let Err(e) = status {
-            if let Some(all) = all.as_deref_mut() {
-                sift_scube_free(&mut *all);
-            }
-            return Err(e);
-        }
-        if c.bad || !c.is_empty() {
-            if let Some(all) = all.as_deref_mut() {
-                sift_scube_free(&mut *all);
-            }
-            return Ok(false);
-        }
-        Ok(true)
+        c.skip_bytes(clen as usize);
     }
+    if status.is_ok() {
+        status = wire_days_merge_range(&mut c, &mut *days, lo_day, hi_day, meas_mask);
+    }
+    if let Err(e) = status {
+        if let Some(all) = all.as_deref_mut() {
+            crate::f2::cube::cube::scube_free_inner(&mut *all);
+        }
+        return Err(e);
+    }
+    if c.bad || !c.is_empty() {
+        if let Some(all) = all.as_deref_mut() {
+            crate::f2::cube::cube::scube_free_inner(&mut *all);
+        }
+        return Ok(false);
+    }
+    Ok(true)
 }
 pub(in crate::cube) fn l1_excl_fold_inner(
     bytes: &[u8],

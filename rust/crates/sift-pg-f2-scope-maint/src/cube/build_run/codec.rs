@@ -123,29 +123,27 @@ pub(in crate::cube) fn sift_rs_f2a_key_tables_put(
     months: &SiftScopeMonthTableC,
     days: Option<&SiftScopeDayTableC>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        put_cube(out, all)?;
-        let mr = &*months;
-        put_u32(out, mr.n)?;
-        for entry in opt_slice(mr.e, mr.n as usize) {
-            put_u32(out, entry.month_id as u32)?;
-            put_cube(out, &entry.cube)?;
-        }
-        put_sized(out, |out| sday_dump(out, days))
+    put_cube(out, all)?;
+    let mr = &*months;
+    put_u32(out, mr.n)?;
+    for entry in mr.entries() {
+        put_u32(out, entry.month_id as u32)?;
+        put_cube(out, &entry.cube)?;
     }
+    put_sized(out, |out| sday_dump(out, days))
 }
 fn put_rings(out: &mut PgBytes<'_>, ring: &[SiftTopKHeapC]) -> Result<(), SiftError> {
     for rq in ring {
         put_u32(out, rq.n)?;
         out.append(&[u8::from(rq.dropped)])?;
         out.append(&rq.excl_bits.to_ne_bytes())?;
-        out.append(unsafe { raw_bytes(opt_slice(rq.e, rq.n as usize)) })?;
+        out.append(unsafe { raw_bytes(rq.entries()) })?;
     }
     Ok(())
 }
 fn put_mmap(out: &mut PgBytes<'_>, mr: &SiftMonthMapAccC) -> Result<(), SiftError> {
     put_u32(out, mr.n)?;
-    for entry in unsafe { opt_slice(mr.e, mr.n as usize) } {
+    for entry in mr.entries() {
         put_u32(out, entry.month_id as u32)?;
         put_u32(out, entry.n)?;
         out.append(record_bytes(unsafe { opt_slice(entry.ord, entry.n as usize) }))?;
@@ -217,7 +215,9 @@ fn rd_and_merge_cube(
     merge_fn(&c.0)
 }
 fn fold_cube(r: &mut RawRd<'_>, dst: &mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
-    rd_and_merge_cube(r, "scope build: a damaged cube in a run record", |c| unsafe { sift_rs_f2a_scube_merge(dst, c) })
+    rd_and_merge_cube(r, "scope build: a damaged cube in a run record", |c| {
+        crate::f2::cube::cube::scube_merge_inner(dst, c)
+    })
 }
 pub(in crate::cube) fn sift_rs_f2a_key_tables_fold(
     shape: SiftScopeShapeC,

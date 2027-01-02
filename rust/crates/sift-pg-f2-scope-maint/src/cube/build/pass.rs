@@ -50,11 +50,7 @@ pub fn sift_rs_f2a_scope_build_on_granule(
         } else {
             0
         };
-        b.cur_part_gen = if sp.l1_full_shape {
-            part_gen_in(sift_pg_base::guard::opt_slice(b.parts, b.nparts as usize), b.nparts, gidx)
-        } else {
-            0
-        };
+        b.cur_part_gen = if sp.l1_full_shape { part_gen_in(b.parts(), b.nparts, gidx) } else { 0 };
         sift_em_set_part(b.em.as_mut(), b.cur_part_id);
         let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.caller);
         status = src.head(gidx).map(|head| h = head);
@@ -67,11 +63,7 @@ pub fn sift_rs_f2a_scope_build_on_granule(
         if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
             status = sift_rs_f2a_homes_runs(&mut b.homes, src, gidx, &h, sift_pg_base::pg::context(b.caller));
             if status.is_ok() {
-                let pgen = if has_source {
-                    active_gen
-                } else {
-                    part_gen_in(sift_pg_base::guard::opt_slice(b.parts, b.nparts as usize), b.nparts, gidx)
-                };
+                let pgen = if has_source { active_gen } else { part_gen_in(b.parts(), b.nparts, gidx) };
                 status = sift_rs_f2a_homes_keep_part(&mut b.homes, pgen);
             }
         }

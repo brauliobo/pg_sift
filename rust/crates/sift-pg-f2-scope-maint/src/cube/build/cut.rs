@@ -121,74 +121,72 @@ fn offer_run_topk(
         }
     }
 }
-unsafe fn fold_member_cube(
+fn fold_member_cube(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     mf: &mut SiftMemberFoldC,
     excl: bool,
-    thin: *mut SiftScopeCubeAccC,
+    thin: Option<&mut SiftScopeCubeAccC>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mfr = &mut *mf;
-        let gc = SiftScopeGranCubeC {
-            all: if excl { &mfr.excl_all } else { &mfr.all },
-            months: if excl {
-                if mfr.excl_months.n > 0 { &mfr.excl_months } else { ptr::null() }
-            } else if mfr.months.n > 0 {
-                &mfr.months
-            } else {
-                ptr::null()
-            },
-            days: if excl {
-                if mfr.excl_days.n > 0 { &mfr.excl_days } else { ptr::null() }
-            } else if mfr.days.n > 0 {
-                &mfr.days
-            } else {
-                ptr::null()
-            },
-        };
-        if !thin.is_null() {
-            sift_rs_f2a_scube_merge(&mut *thin, &mfr.all)?;
-        }
-        sift_rs_f2a_sbld_fold_gran_cube(b, k, &gc, excl)
+    let mfr = mf;
+    let gc = SiftScopeGranCubeC {
+        all: if excl { &mfr.excl_all } else { &mfr.all },
+        months: if excl {
+            if mfr.excl_months.n > 0 { &mfr.excl_months } else { ptr::null() }
+        } else if mfr.months.n > 0 {
+            &mfr.months
+        } else {
+            ptr::null()
+        },
+        days: if excl {
+            if mfr.excl_days.n > 0 { &mfr.excl_days } else { ptr::null() }
+        } else if mfr.days.n > 0 {
+            &mfr.days
+        } else {
+            ptr::null()
+        },
+    };
+    if let Some(thin) = thin {
+        crate::f2::cube::cube::scube_merge_inner(thin, &mfr.all)?;
     }
+    sift_rs_f2a_sbld_fold_gran_cube(b, k, &gc, excl)
 }
-unsafe fn cut_apply_excl_run(
+fn cut_apply_excl_run(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
     rows: &SiftScopeRowsC,
     gidx: u32,
     rn: &SiftMemberRunC,
-    folds: *mut SiftMemberFoldC,
+    folds: Option<&mut [SiftMemberFoldC]>,
     seen: &mut [u32],
     pgen: u32,
     dual: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let keep_dual = dual && (sp.flags & SIFT_SMETA_NULL_FILTERED) == 0;
-        if !folds.is_null() {
+        if let Some(folds) = folds {
             let uid = usize::from(rn.uid);
             if seen[uid] != pgen {
                 seen[uid] = pgen;
-                let mf = folds.add(uid);
-                fold_member_cube(b, k, &mut *mf, true, ptr::null_mut())?;
+                let mf = &mut folds[uid];
+                fold_member_cube(b, k, mf, true, None)?;
                 if keep_dual {
                     let coded = !k.members_unknown;
-                    sift_rs_f2a_sbld_member_note(k, (&*mf).member, coded)?;
+                    sift_rs_f2a_sbld_member_note(k, mf.member, coded)?;
                 }
             }
             if keep_dual {
-                offer_run_topk(b, sp, k, &*rows, gidx, rn, true);
+                offer_run_topk(b, sp, k, rows, gidx, rn, true);
             }
             return Ok(());
         }
         sift_rs_f2a_sbld_cut_excl_rows(b, k, rows, u32::from(rn.start), u32::from(rn.len))?;
         if keep_dual {
-            let mem = *(&*rows).member.add(usize::from(rn.start));
+            let mem = *rows.member.add(usize::from(rn.start));
             let coded = !k.members_unknown;
             sift_rs_f2a_sbld_member_note(k, mem, coded)?;
-            offer_run_topk(b, sp, k, &*rows, gidx, rn, true);
+            offer_run_topk(b, sp, k, rows, gidx, rn, true);
         }
         Ok(())
     }
@@ -466,7 +464,12 @@ pub(super) fn granule_cut(
                     }
                     for &s in sift_pg_base::guard::opt_slice(sel, nruns as usize) {
                         let rn = sel_run_at(runs, s, 1);
-                        status = cut_apply_excl_run(&mut *b, sp, k, rows, gidx, &rn, folds, seen, pgen, dual);
+                        let folds_opt = if folds.is_null() {
+                            None
+                        } else {
+                            Some(sift_pg_base::guard::opt_slice_mut(folds, mset.nuniq as usize))
+                        };
+                        status = cut_apply_excl_run(&mut *b, sp, k, rows, gidx, &rn, folds_opt, seen, pgen, dual);
                         if !status.is_ok() {
                             break;
                         }
@@ -523,13 +526,7 @@ pub(super) fn granule_cut(
                         if seen[uid] != pgen {
                             seen[uid] = pgen;
                             let mf = folds.add(uid);
-                            status = fold_member_cube(
-                                &mut *b,
-                                k,
-                                &mut *mf,
-                                false,
-                                if stored { (&raw mut thin) } else { ptr::null_mut() },
-                            );
+                            status = fold_member_cube(&mut *b, k, &mut *mf, false, stored.then_some(&mut thin));
                             if !status.is_ok() {
                                 break;
                             }
@@ -595,7 +592,7 @@ pub(super) fn granule_cut(
                 status = close_ref(b, k);
             }
             if stored {
-                sift_scube_free(&mut thin);
+                crate::f2::cube::cube::scube_free_inner(&mut thin);
             }
         }
         if !folds.is_null() {

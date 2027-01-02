@@ -201,17 +201,15 @@ pub unsafe fn sift_scube_group(a: &SiftScopeCubeAccC, dim: u32, key: i64) -> *co
     }
 }
 pub(crate) fn sift_smonth_clear(t: &mut SiftScopeMonthTableC) {
-    unsafe {
-        let tr = &mut *t;
-        let e_s = sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize);
-        for e in e_s {
-            sift_scube_free(&mut e.cube);
-        }
-        tr.n = 0;
-        tr.last = 0;
-        tr.unsorted = false;
-        tr.bytes = (tr.cap as usize) * size_of::<SiftScopeMonthEntryC>();
+    let tr = &mut *t;
+    let e_s = tr.entries_mut();
+    for e in e_s {
+        crate::f2::cube::cube::scube_free_inner(&mut e.cube);
     }
+    tr.n = 0;
+    tr.last = 0;
+    tr.unsorted = false;
+    tr.bytes = (tr.cap as usize) * size_of::<SiftScopeMonthEntryC>();
 }
 pub fn sift_smonth_free(t: &mut SiftScopeMonthTableC) {
     unsafe {
@@ -234,9 +232,9 @@ pub fn sift_rs_f2a_smonth_get(
     unsafe {
         let tr = &mut *t;
         if tr.last < tr.n {
-            let last_ent = &mut sift_pg_base::guard::opt_slice_mut(tr.e, (tr.n) as usize)[tr.last as usize];
-            if last_ent.month_id == month_id {
-                return Ok(&mut last_ent.cube);
+            let last_idx = tr.last as usize;
+            if tr.entries()[last_idx].month_id == month_id {
+                return Ok(&mut tr.entries_mut()[last_idx].cube);
             }
         }
         let esz = size_of::<SiftScopeMonthEntryC>();
@@ -258,13 +256,16 @@ pub fn sift_rs_f2a_smonth_get(
         crate::f2::cube::topk::IdixTable::from_months(tr).prepare_insert(&mut at, SMONTH_SORTED_MAX)?;
         tr.n += 1;
         sift_pg_base::zero::zero_slice(tr.e.add(at as usize), 1);
-        let ent = &mut sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize)[at as usize];
-        ent.month_id = month_id;
-        scube_init_inner(&mut ent.cube, shape)?;
-        tr.bytes += sift_scube_bytes(&ent.cube) - size_of::<SiftScopeCubeAccC>();
+        let added = {
+            let ent = &mut tr.entries_mut()[at as usize];
+            ent.month_id = month_id;
+            scube_init_inner(&mut ent.cube, shape)?;
+            sift_scube_bytes(&ent.cube) - size_of::<SiftScopeCubeAccC>()
+        };
+        tr.bytes += added;
         crate::f2::cube::topk::IdixTable::from_months(tr).after_insert(at)?;
         tr.last = at;
-        Ok(&mut ent.cube)
+        Ok(&mut tr.entries_mut()[at as usize].cube)
     }
 }
 pub(crate) use self::sift_rs_f2a_smonth_get as smonth_get_inner;
@@ -272,13 +273,9 @@ impl SiftScopeMonthTableC {
     fn locate(&self, month: i32) -> Result<usize, usize> {
         if self.unsorted {
             let index = unsafe { sift_pg_base::guard::opt_slice(self.ht, self.ht_cap as usize) };
-            crate::cube::topk::indexed_time(
-                index,
-                unsafe { sift_pg_base::guard::opt_slice(self.e, self.n as usize) },
-                month,
-            )
+            crate::cube::topk::indexed_time(index, self.entries(), month)
         } else {
-            let entries = unsafe { sift_pg_base::guard::opt_slice(self.e, self.n as usize) };
+            let entries = self.entries();
             entries.binary_search_by_key(&month, |e| e.month_id)
         }
     }
@@ -292,7 +289,7 @@ pub unsafe fn sift_smonth_find(t: &SiftScopeMonthTableC, month_id: i32) -> Optio
     Some(unsafe { &(*t.e.add(at)).cube })
 }
 
-pub unsafe fn sift_rs_f2a_smonth_add_rows(
+pub fn sift_rs_f2a_smonth_add_rows(
     t: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     r: &SiftScopeRowsC,
@@ -363,15 +360,13 @@ pub(in crate::cube) fn sift_rs_f2a_smonth_merge(
     shape: SiftScopeShapeC,
     src: &SiftScopeMonthTableC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sr = &*src;
-        let e_s = sift_pg_base::guard::opt_slice(sr.e, (sr.n) as usize);
-        for i in 0..sr.n {
-            let ent = &e_s[i as usize];
-            sift_rs_f2a_smonth_merge_cube(dst, shape, ent.month_id, &ent.cube)?;
-        }
-        Ok(())
+    let sr = &*src;
+    let e_s = sr.entries();
+    for i in 0..sr.n {
+        let ent = &e_s[i as usize];
+        sift_rs_f2a_smonth_merge_cube(dst, shape, ent.month_id, &ent.cube)?;
     }
+    Ok(())
 }
 pub fn sift_smonth_bytes(t: &SiftScopeMonthTableC) -> usize {
     let tr = &*t;

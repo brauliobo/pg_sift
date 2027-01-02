@@ -23,8 +23,8 @@ use crate::f2::cube::build_run::{
 use crate::f2::cube::build_time::{sift_rs_f2a_sbld_time_cut, sift_rs_f2a_sbld_time_emit, sift_scope_build_abort};
 
 use crate::f2::cube::cube::{
-    scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
-    sift_scube_free, sift_scube_sort, sift_smonth_free, sift_smonth_sort,
+    scube_init_inner, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube, sift_scube_sort, sift_smonth_free,
+    sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
@@ -52,7 +52,7 @@ use crate::f2::cube::part_contrib::{
 };
 use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_attach_budget,
-    sift_scpool_close, sift_scpool_section, sift_scsort_close, sift_scsort_init,
+    sift_scpool_close, sift_scsort_close, sift_scsort_init,
 };
 use crate::f2::cube::topk::{sift_mmap_free, sift_rings_excl_masks, sift_rs_f2a_mmap_write, sift_rs_f2a_rings_write};
 use crate::f2::cube::{palloc, pfree};
@@ -192,12 +192,10 @@ fn decode_merge_block_cube(
     msg: &str,
     merge_fn: impl FnOnce(&SiftScopeCubeAccC) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut c = view_read_cube_from_block(block, off, len, msg)?;
-        let res = merge_fn(&c);
-        sift_scube_free(&mut c);
-        res
-    }
+    let mut c = view_read_cube_from_block(block, off, len, msg)?;
+    let res = merge_fn(&c);
+    crate::f2::cube::cube::scube_free_inner(&mut c);
+    res
 }
 unsafe fn decode_end_block(
     sp: &SiftBuildSpecSnapC,
@@ -216,7 +214,7 @@ unsafe fn decode_end_block(
                 nd.all_cube_off,
                 nd.all_cube_len,
                 "scope build: damaged L1 all cube during coalesce",
-                |c| sift_rs_f2a_scube_merge(&mut *c_all, c),
+                |c| crate::f2::cube::cube::scube_merge_inner(&mut *c_all, c),
             )?;
         }
         let mcsz = size_of::<SiftScopeMonthCellC>() as u64;
@@ -297,8 +295,8 @@ unsafe fn decode_end_block(
                 ));
             }
             if c_all.is_some() {
-                let res = sift_rs_f2a_scube_merge(&mut ce.all, &ea);
-                sift_scube_free(&mut ea);
+                let res = crate::f2::cube::cube::scube_merge_inner(&mut ce.all, &ea);
+                crate::f2::cube::cube::scube_free_inner(&mut ea);
                 res?;
             }
         }

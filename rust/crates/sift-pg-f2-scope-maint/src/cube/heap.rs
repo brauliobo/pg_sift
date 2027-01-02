@@ -158,7 +158,7 @@ pub fn sift_topk_release(hr: &mut SiftTopKHeapC) {
     }
 }
 fn heap_entries(h: &SiftTopKHeapC) -> &[SiftScopeNewestC] {
-    unsafe { opt_slice(h.e, h.n as usize) }
+    h.entries()
 }
 pub fn sift_topk_excl_mask(h: &SiftTopKHeapC) -> u64 {
     unsafe { topk_excl_mask(heap_entries(h), h.excl_bits, order_view(h.order.as_ref())) }

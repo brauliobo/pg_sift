@@ -4,9 +4,7 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SiftMeasMaskC, SiftOptWritersC,
     SiftScopeCubeAccC, SiftScopeCubeHeaderC, SiftScopeDimC, SiftScopeLeafAggC, SiftScopeNeedMaskC, SiftScopeShapeC,
 };
-use crate::f2::cube::cube::{
-    scube_init_group_inner, sift_dim_size, sift_scube_dset_ids, sift_scube_free, sift_scube_sort,
-};
+use crate::f2::cube::cube::{scube_init_group_inner, sift_dim_size, sift_scube_dset_ids, sift_scube_sort};
 use crate::f2::cube::dayblock::{SIFT_AGG_USECS_PER_DAY, sift_test_scope_force_dense};
 use crate::f2::cube::extrema::{
     dim_rec, i128_from_a8, i128_to_a8, leaf_at, leaf_flags, mm_andnot, mm_any, mm_low_bits, mm_or, mm_popcount, mm_set,

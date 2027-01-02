@@ -48,7 +48,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
                 return Ok(());
             }
             scube_init_inner(out, shape)?;
-            sift_scube_free(out);
+            crate::f2::cube::cube::scube_free_inner(out);
             *have_out = false;
             return Ok(());
         }
@@ -68,21 +68,23 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
             }
             let added = opt_slice(edr.added, edr.nadded as usize);
             let removed = opt_slice(edr.removed, edr.nremoved as usize);
-            if sift_f2a_scope_cube_patch(&mut *out, qr, e, added, removed).inspect_err(|_| sift_scube_free(out))? {
+            if sift_f2a_scope_cube_patch(&mut *out, qr, e, added, removed)
+                .inspect_err(|_| crate::f2::cube::cube::scube_free_inner(out))?
+            {
                 let has = (&*out).row_count > 0;
                 if !has {
-                    sift_scube_free(out);
+                    crate::f2::cube::cube::scube_free_inner(out);
                 }
                 *have_out = has;
                 return Ok(());
             }
-            sift_scube_free(out);
+            crate::f2::cube::cube::scube_free_inner(out);
         }
         let (meta_flags, slot_cut) = ((*m).hdr.flags, &(*m).map_meas.slot_cut);
         let ex = nodes_cube(m, meta_flags, slot_cut, r.as_ref(), shape, qr, e, edr, out)?;
         let has = (&*out).row_count > 0;
         if !has {
-            sift_scube_free(out);
+            crate::f2::cube::cube::scube_free_inner(out);
         }
         *exact = ex;
         *have_out = has;
@@ -216,7 +218,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
         }
         if let Some(mut added) = e.added_cube(key, store_span(span))? {
             let mres = scube_merge_inner(&mut *acc, &added);
-            sift_scube_free(&mut added);
+            crate::f2::cube::cube::scube_free_inner(&mut added);
             mres?;
         }
         Ok(read)

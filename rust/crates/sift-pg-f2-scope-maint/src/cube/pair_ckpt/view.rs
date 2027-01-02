@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_close(arg: core::ptr::NonNull<Pck2Pr
         sift_pg_base::pg::externs::sift_rs_owned_drop(arg.as_ref().owner);
     }
 }
-pub unsafe fn sift_rs_f2a_pck2_pairmap(
+pub fn sift_rs_f2a_pck2_pairmap(
     s: Section<'_>,
 ) -> Result<Option<core::ptr::NonNull<SiftScopePairMapC>>, sift_host::SiftError> {
     unsafe {

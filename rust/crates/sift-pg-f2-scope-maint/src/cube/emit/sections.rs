@@ -1,17 +1,15 @@
 use super::*;
 use crate::cube::abi::Section;
 use sift_pg_f2_storage::host::record_bytes_mut;
-unsafe fn l0_read_checked_batch(
+fn l0_read_checked_batch(
     emr: &SiftEmitC,
     pos: u32,
     batch: &mut [SiftScopeL0SliceEntryC; L0_EMIT_BATCH],
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let mut take = 0u32;
-        l0_read_batch(emr, pos, batch, &mut take)?;
-        sift_pg_base::pg::check_interrupts()?;
-        Ok(take)
-    }
+    let mut take = 0u32;
+    l0_read_batch(emr, pos, batch, &mut take)?;
+    sift_pg_base::pg::check_interrupts()?;
+    Ok(take)
 }
 pub(crate) fn relocate_l1_node_wide(d: &mut SiftScopeL1NodeC, old_base: u32, new_at: u64, blen: u32) -> (u32, bool) {
     if new_at + u64::from(blen) <= u64::from(u32::MAX) {
@@ -154,7 +152,7 @@ pub fn sift_emit_end_section(out: &mut dyn ScopeOut, dir: &mut [SiftScopeSecEntr
     dir[i].len = out.len() - start;
     *nsec += 1;
 }
-unsafe fn l0_read_batch(
+fn l0_read_batch(
     em: &SiftEmitC,
     pos: u32,
     buf: &mut [SiftScopeL0SliceEntryC; L0_EMIT_BATCH],

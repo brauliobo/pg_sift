@@ -437,6 +437,22 @@ pub struct RustRefreshJob<'a> {
     pub(crate) granules_after_key_expand: u64,
     pub(crate) em_repair_rows: u64,
 }
+impl RustScopeBuild {
+    #[inline]
+    pub(crate) fn parts(&self) -> &[SiftScopePartMapEntryC] {
+        unsafe { sift_pg_base::guard::opt_slice(self.parts, self.nparts as usize) }
+    }
+}
+impl RustRefreshJob<'_> {
+    #[inline]
+    pub(crate) fn plans(&self) -> &[SiftCubeKeyPlanC] {
+        unsafe { sift_pg_base::guard::opt_slice(self.plans, self.nplans as usize) }
+    }
+    #[inline]
+    pub(crate) fn parts(&self) -> &[SiftScopePartMapEntryC] {
+        unsafe { sift_pg_base::guard::opt_slice(self.parts, self.nparts as usize) }
+    }
+}
 #[derive(Debug)]
 pub struct RustPcwPools {
     pub blob_pool: SiftScopePoolC,

@@ -35,11 +35,33 @@ pub struct SiftScopeMergeJobC {
     pub(crate) await_ranges: *const c_void,
     pub(crate) range_arg: *mut c_void,
 }
+impl SiftScopeMergeSrcC {
+    #[inline]
+    pub(crate) fn meta(&self) -> &crate::cube::abi::SiftScopeMetaC {
+        // SAFETY: `meta` is initialized by the merge job owner.
+        unsafe { &*self.meta }
+    }
+}
 impl SiftScopeMergeJobC {
+    #[inline]
+    pub(crate) fn spec(&self) -> &crate::cube::abi::SiftScopeBuildSpecC {
+        // SAFETY: `spec` is initialized by the merge job owner.
+        unsafe { &*self.spec }
+    }
     #[inline]
     pub(crate) fn sources(&self) -> &[SiftScopeMergeSrcC] {
         // SAFETY: `src` and `nsrc` are initialized together by the merge job owner.
         unsafe { sift_pg_base::guard::opt_slice(self.src, self.nsrc as usize) }
+    }
+    #[inline]
+    pub(crate) fn parts(&self) -> &[SiftScopePartMapEntryC] {
+        // SAFETY: `parts` and `nparts` are initialized together by the merge job owner.
+        unsafe { sift_pg_base::guard::opt_slice(self.parts, self.nparts as usize) }
+    }
+    #[inline]
+    pub(crate) fn part_ids(&self) -> &[u64] {
+        // SAFETY: `part_ids` and `nparts` are initialized together by the merge job owner.
+        unsafe { sift_pg_base::guard::opt_slice(self.part_ids, self.nparts as usize) }
     }
 }
 /// C-ABI mirror of `SiftScopeParMergePlan` (15568 bytes).
@@ -252,6 +274,18 @@ pub struct SiftScopeMonthTableC {
     pub e: *mut SiftScopeMonthEntryC,
 }
 sift_pg_base::from_zeros!(SiftScopeMonthTableC);
+impl SiftScopeMonthTableC {
+    #[inline]
+    pub fn entries(&self) -> &[SiftScopeMonthEntryC] {
+        // SAFETY: `e` has at least `n` initialized entries.
+        unsafe { sift_pg_base::guard::opt_slice(self.e, self.n as usize) }
+    }
+    #[inline]
+    pub fn entries_mut(&mut self) -> &mut [SiftScopeMonthEntryC] {
+        // SAFETY: `e` has at least `n` initialized entries.
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.e, self.n as usize) }
+    }
+}
 /// C-ABI mirror of `SiftMaxHeap`.
 #[repr(C)]
 #[derive(Debug, Default)]
@@ -294,6 +328,13 @@ pub struct SiftTopKHeapC {
     pub excl_bits: u64,
     pub e: *mut SiftScopeNewestC,
     pub order: *const SiftTopKOrderC,
+}
+impl SiftTopKHeapC {
+    #[inline]
+    pub(crate) fn entries(&self) -> &[SiftScopeNewestC] {
+        // SAFETY: `e` has at least `n` initialized entries.
+        unsafe { sift_pg_base::guard::opt_slice(self.e, self.n as usize) }
+    }
 }
 /// C-ABI mirror of `SiftScopeDict`.
 #[repr(C)]

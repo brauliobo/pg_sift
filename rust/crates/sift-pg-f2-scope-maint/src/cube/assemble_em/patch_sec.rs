@@ -80,68 +80,66 @@ pub(super) fn patch_desc_section(
     rec_size: u32,
     is_year: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut old_nrec, mut pat_nrec, mut old_roff, mut old_pool) = (0u32, 0u32, 0u64, 0u64);
-        let (mut pat_roff, mut pat_pool, mut ok1, mut ok2) = (0u64, 0u64, false, false);
-        read_sec_footer(old_sec, rec_size, &mut old_nrec, &mut old_roff, &mut old_pool, None, &mut ok1)?;
-        read_sec_footer(pat_sec, rec_size, &mut pat_nrec, &mut pat_roff, &mut pat_pool, None, &mut ok2)?;
-        if !ok1 || !ok2 {
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptOtherData,
-                "corrupt scope object: malformed descriptor section footer",
-            ));
-        }
-        let mut s = 0u64;
-        sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)?;
-        let (mut delta, mut pool) = (0u64, 0u64);
-        emit_concat_pool(out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool)?;
-        let rsz = u64::from(rec_size);
-        let (mut new_nrec, mut cur, mut pi) = (0u32, 0u32, 0u32);
-        let stream_old_recs =
-            |out: &mut dyn ScopeOut, from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
-                if count == 0 {
-                    return Ok(());
-                }
-                sift_rs_f2a_scope_stream_range(out, old_sec, old_roff + u64::from(from) * rsz, u64::from(count) * rsz)?;
-                *out_n += count;
-                Ok(())
-            };
-        let plans_s = sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize);
-        for ip in 0..snap.nplans {
-            let ord = plans_s[ip as usize].old_ord;
-            let lo = sec_key_bound(old_sec, old_roff, cur, old_nrec, rec_size, ord, false)?;
-            let hi = sec_key_bound(old_sec, old_roff, lo, old_nrec, rec_size, ord, true)?;
-            stream_old_recs(&mut *out, cur, lo.saturating_sub(cur), &mut new_nrec)?;
-            for idx in pi..pat_nrec {
-                let ko: u32 = pat_sec.read(pat_roff + u64::from(idx) * rsz)?;
-                if ko < ip {
-                    pi = idx + 1;
-                    continue;
-                }
-                if ko > ip {
-                    break;
-                }
-                if is_year {
-                    patch_copy_rec::<SiftScopeYearCellC>(pat_sec, pat_roff, idx, &mut *out, |c| {
-                        c.key_ord = ord;
-                        c.cube_off += delta;
-                    })?;
-                } else {
-                    patch_copy_rec::<SiftScopeDayBlockEntryC>(pat_sec, pat_roff, idx, &mut *out, |e| {
-                        e.key_ord = ord;
-                        e.off += delta;
-                    })?;
-                }
-                new_nrec += 1;
-                pi = idx + 1;
-            }
-            cur = hi;
-        }
-        stream_old_recs(&mut *out, cur, old_nrec.saturating_sub(cur), &mut new_nrec)?;
-        crate::f2::cube::common::write_sec_footer(out, new_nrec, 0, pool)?;
-        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, s);
-        Ok(())
+    let (mut old_nrec, mut pat_nrec, mut old_roff, mut old_pool) = (0u32, 0u32, 0u64, 0u64);
+    let (mut pat_roff, mut pat_pool, mut ok1, mut ok2) = (0u64, 0u64, false, false);
+    read_sec_footer(old_sec, rec_size, &mut old_nrec, &mut old_roff, &mut old_pool, None, &mut ok1)?;
+    read_sec_footer(pat_sec, rec_size, &mut pat_nrec, &mut pat_roff, &mut pat_pool, None, &mut ok2)?;
+    if !ok1 || !ok2 {
+        return Err(crate::err_of(
+            SiftStatus::ErrCorruptOtherData,
+            "corrupt scope object: malformed descriptor section footer",
+        ));
     }
+    let mut s = 0u64;
+    sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)?;
+    let (mut delta, mut pool) = (0u64, 0u64);
+    emit_concat_pool(out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool)?;
+    let rsz = u64::from(rec_size);
+    let (mut new_nrec, mut cur, mut pi) = (0u32, 0u32, 0u32);
+    let stream_old_recs =
+        |out: &mut dyn ScopeOut, from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
+            if count == 0 {
+                return Ok(());
+            }
+            sift_rs_f2a_scope_stream_range(out, old_sec, old_roff + u64::from(from) * rsz, u64::from(count) * rsz)?;
+            *out_n += count;
+            Ok(())
+        };
+    let plans_s = snap.plans();
+    for ip in 0..snap.nplans {
+        let ord = plans_s[ip as usize].old_ord;
+        let lo = sec_key_bound(old_sec, old_roff, cur, old_nrec, rec_size, ord, false)?;
+        let hi = sec_key_bound(old_sec, old_roff, lo, old_nrec, rec_size, ord, true)?;
+        stream_old_recs(&mut *out, cur, lo.saturating_sub(cur), &mut new_nrec)?;
+        for idx in pi..pat_nrec {
+            let ko: u32 = pat_sec.read(pat_roff + u64::from(idx) * rsz)?;
+            if ko < ip {
+                pi = idx + 1;
+                continue;
+            }
+            if ko > ip {
+                break;
+            }
+            if is_year {
+                patch_copy_rec::<SiftScopeYearCellC>(pat_sec, pat_roff, idx, &mut *out, |c| {
+                    c.key_ord = ord;
+                    c.cube_off += delta;
+                })?;
+            } else {
+                patch_copy_rec::<SiftScopeDayBlockEntryC>(pat_sec, pat_roff, idx, &mut *out, |e| {
+                    e.key_ord = ord;
+                    e.off += delta;
+                })?;
+            }
+            new_nrec += 1;
+            pi = idx + 1;
+        }
+        cur = hi;
+    }
+    stream_old_recs(&mut *out, cur, old_nrec.saturating_sub(cur), &mut new_nrec)?;
+    crate::f2::cube::common::write_sec_footer(out, new_nrec, 0, pool)?;
+    sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, s);
+    Ok(())
 }
 fn patch_copy_rec<T: Record>(
     pat_sec: Section<'_>,
@@ -178,27 +176,23 @@ pub(super) fn build_patched_pcontrib_pool(
     snap: &RustRefreshJob<'_>,
     pc_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
-    unsafe {
-        let oldr = old;
-        let (old_blob_len, old_dir_off, old_nentries) = v3_route_hdr(old)?
-            .filter(|h| h.nentries > 0)
-            .map_or((0, 0, 0), |h| (h.payload_bytes, h.entries_off, h.nentries));
-        let (pat_dir_off, pat_nentries) =
-            pcontrib_hdr(pat_sec)?.filter(|h| h.nentries > 0).map_or((0, 0), |h| (h.dir_off, h.nentries));
-        if old_nentries == 0 && pat_nentries == 0 {
-            return Ok(Section::EMPTY);
-        }
-        pool_take(pc_pool, oldr.part_cubes.get(), 0, old_blob_len)?;
-        let pc_delta = pc_pool.len;
-        pool_take(pc_pool, pat_sec, 0, pat_dir_off)?;
-        let dir_off = pc_pool.len;
-        let esz = size_of::<SiftScopePartContribEntryC>() as u64;
-        let (mut out_n, mut cur, mut pi) = (0u32, 0u32, 0u32);
-        let append_old_entries = |pool: &mut SiftScopePoolC,
-                                  from: u32,
-                                  count: u32,
-                                  out_n: &mut u32|
-         -> Result<(), sift_host::SiftError> {
+    let oldr = old;
+    let (old_blob_len, old_dir_off, old_nentries) = v3_route_hdr(old)?
+        .filter(|h| h.nentries > 0)
+        .map_or((0, 0, 0), |h| (h.payload_bytes, h.entries_off, h.nentries));
+    let (pat_dir_off, pat_nentries) =
+        pcontrib_hdr(pat_sec)?.filter(|h| h.nentries > 0).map_or((0, 0), |h| (h.dir_off, h.nentries));
+    if old_nentries == 0 && pat_nentries == 0 {
+        return Ok(Section::EMPTY);
+    }
+    pool_take(pc_pool, oldr.part_cubes.get(), 0, old_blob_len)?;
+    let pc_delta = pc_pool.len;
+    pool_take(pc_pool, pat_sec, 0, pat_dir_off)?;
+    let dir_off = pc_pool.len;
+    let esz = size_of::<SiftScopePartContribEntryC>() as u64;
+    let (mut out_n, mut cur, mut pi) = (0u32, 0u32, 0u32);
+    let append_old_entries =
+        |pool: &mut SiftScopePoolC, from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
             if count == 0 {
                 return Ok(());
             }
@@ -206,41 +200,38 @@ pub(super) fn build_patched_pcontrib_pool(
             *out_n += count;
             Ok(())
         };
-        let plans_s = sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize);
-        for ip in 0..snap.nplans {
-            let ord = plans_s[ip as usize].old_ord;
-            if old_nentries > 0 {
-                let lo =
-                    sec_key_bound(oldr.key_part_route.get(), old_dir_off, cur, old_nentries, esz as u32, ord, false)?;
-                let hi =
-                    sec_key_bound(oldr.key_part_route.get(), old_dir_off, lo, old_nentries, esz as u32, ord, true)?;
-                append_old_entries(pc_pool, cur, lo.saturating_sub(cur), &mut out_n)?;
-                cur = hi;
-            }
-            for idx in pi..pat_nentries {
-                let mut pe: SiftScopePartContribEntryC = pat_sec.read(pat_dir_off + u64::from(idx) * esz)?;
-                if pe.key_ord < ord {
-                    pi = idx + 1;
-                    continue;
-                }
-                if pe.key_ord > ord {
-                    break;
-                }
-                pe.cube_off += pc_delta;
-                pc_pool.append(record_bytes(core::slice::from_ref(&pe)))?;
-                out_n += 1;
+    let plans_s = snap.plans();
+    for ip in 0..snap.nplans {
+        let ord = plans_s[ip as usize].old_ord;
+        if old_nentries > 0 {
+            let lo = sec_key_bound(oldr.key_part_route.get(), old_dir_off, cur, old_nentries, esz as u32, ord, false)?;
+            let hi = sec_key_bound(oldr.key_part_route.get(), old_dir_off, lo, old_nentries, esz as u32, ord, true)?;
+            append_old_entries(pc_pool, cur, lo.saturating_sub(cur), &mut out_n)?;
+            cur = hi;
+        }
+        for idx in pi..pat_nentries {
+            let mut pe: SiftScopePartContribEntryC = pat_sec.read(pat_dir_off + u64::from(idx) * esz)?;
+            if pe.key_ord < ord {
                 pi = idx + 1;
+                continue;
             }
+            if pe.key_ord > ord {
+                break;
+            }
+            pe.cube_off += pc_delta;
+            pc_pool.append(record_bytes(core::slice::from_ref(&pe)))?;
+            out_n += 1;
+            pi = idx + 1;
         }
-        append_old_entries(pc_pool, cur, old_nentries.saturating_sub(cur), &mut out_n)?;
-        if out_n > 0 {
-            let hdr = SiftScopePartContribHdrC { magic: SIFT_PART_CONTRIB_MAGIC, nentries: out_n, dir_off };
-            pc_pool.append(record_bytes(core::slice::from_ref(&hdr)))?;
-            pc_pool.seal()?;
-            return Ok(sift_scpool_section(pc_pool));
-        }
-        Ok(Section::EMPTY)
     }
+    append_old_entries(pc_pool, cur, old_nentries.saturating_sub(cur), &mut out_n)?;
+    if out_n > 0 {
+        let hdr = SiftScopePartContribHdrC { magic: SIFT_PART_CONTRIB_MAGIC, nentries: out_n, dir_off };
+        pc_pool.append(record_bytes(core::slice::from_ref(&hdr)))?;
+        pc_pool.seal()?;
+        return Ok(unsafe { crate::cube::pool::sift_scpool_section(pc_pool) });
+    }
+    Ok(Section::EMPTY)
 }
 pub(super) fn emit_concat_pool(
     out: &mut dyn ScopeOut,

@@ -12,7 +12,6 @@ use crate::f2::cube::mpost::{
     sift_rs_f2a_mpost_mw_serialize, sift_rs_f2a_mpost_note,
 };
 use crate::f2::cube::pfree;
-use crate::f2::cube::pool::sift_scpool_init;
 use crate::f2::cube::wire::WireCursor;
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;

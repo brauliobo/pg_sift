@@ -12,8 +12,7 @@ use crate::f2::cube::abi::{
     sift_f2a_src_map_gidx,
 };
 use crate::f2::cube::cube::{
-    scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
-    sift_scube_free, sift_smonth_free,
+    scube_init_inner, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube, sift_smonth_free,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext;
 use crate::f2::cube::dayblock::{
@@ -134,15 +133,13 @@ fn rewrite_node_refs_buf(
     src_blk: &[u8],
     refs: &[SiftScopeGranRefC],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let old_len = nr.node.ref_len;
-        let mut blk = encode_refs_si(refs, u32::from(nr.node.nrefs))?;
-        blk.append(&src_blk[old_len as usize..])?;
-        finish_node_refs(nr, blk, old_len)
-    }
+    let old_len = nr.node.ref_len;
+    let mut blk = encode_refs_si(refs, u32::from(nr.node.nrefs))?;
+    blk.append(&src_blk[old_len as usize..])?;
+    finish_node_refs(nr, blk, old_len)
 }
 #[inline]
-unsafe fn encode_refs_si<'a>(refs: &[SiftScopeGranRefC], nrefs: u32) -> Result<PgBytes<'a>, sift_host::SiftError> {
+fn encode_refs_si<'a>(refs: &[SiftScopeGranRefC], nrefs: u32) -> Result<PgBytes<'a>, sift_host::SiftError> {
     unsafe {
         let mut blk = pg_bytes(1024)?;
         sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), nrefs)?;

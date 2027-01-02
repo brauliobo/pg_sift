@@ -83,57 +83,52 @@ pub(in crate::cube) fn sift_rs_f2a_scope_excl_merge_key(
     shape: SiftScopeShapeC,
     dstp: &mut crate::cube::KeyExclusion,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mr = m;
-        let ft_sz = size_of::<SiftScopeExclFooterC>() as u64;
-        if mr.excl.len() < ft_sz {
-            return Ok(());
-        }
-        sift_f2a_phase_visit_join_coal(3);
-        let ft: SiftScopeExclFooterC = mr.excl.get().read(mr.excl.len() - ft_sz)?;
-        if ft.nkeys == 0
-            || ft.keys_off > mr.excl.len()
-            || ft.months_off > mr.excl.len()
-            || ft.dayblocks_off > mr.excl.len()
-        {
-            return Ok(());
-        }
-        let lo = crate::f2::cube::lower_bound_u32(ft.nkeys, |mid| {
-            let ek: SiftScopeExclKeyC = mr.excl.get().read_nth(ft.keys_off, mid)?;
-            Ok::<_, SiftError>(ek.key_ord < key_ord)
-        })?;
-        if lo >= ft.nkeys {
-            return Ok(());
-        }
-        let ek: SiftScopeExclKeyC = mr.excl.get().read_nth(ft.keys_off, lo)?;
-        if ek.key_ord != key_ord {
-            return Ok(());
-        }
-        if dstp.as_ref().is_none() {
-            sift_f2a_phase_visit_join_coal(2);
-        }
-        let dst = dstp.ensure(shape)?;
-        let read_excl_cube = |off: u64, len: u32, msg: &str| {
-            crate::f2::cube::cube::ops::read_cube_checked(m, mr.excl.get(), off, len, need_all_mask(), msg)
-        };
-        let mut c = read_excl_cube(ek.all_off, ek.all_len, "scope excl merge: damaged all cube")?;
-        let res = scube_merge_inner(&mut dst.all, &c);
-        sift_scube_free(&mut c);
-        res?;
-        let mc_sz = size_of::<SiftScopeExclMonthCellC>() as u64;
-        for i in 0..u32::from(ek.nmonths) {
-            let mc: SiftScopeExclMonthCellC =
-                mr.excl.get().read(ft.months_off + u64::from(ek.month_dir_off + i) * mc_sz)?;
-            let mut cm = read_excl_cube(mc.cube_off, mc.cube_len, "scope excl merge: damaged month cube")?;
-            let res = sift_rs_f2a_smonth_merge_cube(&mut dst.months, shape, mc.month_id, &cm);
-            sift_scube_free(&mut cm);
-            res?;
-        }
-        if ft.ndayblocks > 0 {
-            return dayblocks_unpack_sec(mr.excl.get(), ft.dayblocks_off, ft.ndayblocks, key_ord, &mut dst.days);
-        }
-        Ok(())
+    let mr = m;
+    let ft_sz = size_of::<SiftScopeExclFooterC>() as u64;
+    if mr.excl.len() < ft_sz {
+        return Ok(());
     }
+    sift_f2a_phase_visit_join_coal(3);
+    let ft: SiftScopeExclFooterC = mr.excl.get().read(mr.excl.len() - ft_sz)?;
+    if ft.nkeys == 0 || ft.keys_off > mr.excl.len() || ft.months_off > mr.excl.len() || ft.dayblocks_off > mr.excl.len()
+    {
+        return Ok(());
+    }
+    let lo = crate::f2::cube::lower_bound_u32(ft.nkeys, |mid| {
+        let ek: SiftScopeExclKeyC = mr.excl.get().read_nth(ft.keys_off, mid)?;
+        Ok::<_, SiftError>(ek.key_ord < key_ord)
+    })?;
+    if lo >= ft.nkeys {
+        return Ok(());
+    }
+    let ek: SiftScopeExclKeyC = mr.excl.get().read_nth(ft.keys_off, lo)?;
+    if ek.key_ord != key_ord {
+        return Ok(());
+    }
+    if dstp.as_ref().is_none() {
+        sift_f2a_phase_visit_join_coal(2);
+    }
+    let dst = dstp.ensure(shape)?;
+    let read_excl_cube = |off: u64, len: u32, msg: &str| {
+        crate::f2::cube::cube::ops::read_cube_checked(m, mr.excl.get(), off, len, need_all_mask(), msg)
+    };
+    let mut c = read_excl_cube(ek.all_off, ek.all_len, "scope excl merge: damaged all cube")?;
+    let res = scube_merge_inner(&mut dst.all, &c);
+    crate::f2::cube::cube::scube_free_inner(&mut c);
+    res?;
+    let mc_sz = size_of::<SiftScopeExclMonthCellC>() as u64;
+    for i in 0..u32::from(ek.nmonths) {
+        let mc: SiftScopeExclMonthCellC =
+            mr.excl.get().read(ft.months_off + u64::from(ek.month_dir_off + i) * mc_sz)?;
+        let mut cm = read_excl_cube(mc.cube_off, mc.cube_len, "scope excl merge: damaged month cube")?;
+        let res = sift_rs_f2a_smonth_merge_cube(&mut dst.months, shape, mc.month_id, &cm);
+        crate::f2::cube::cube::scube_free_inner(&mut cm);
+        res?;
+    }
+    if ft.ndayblocks > 0 {
+        return dayblocks_unpack_sec(mr.excl.get(), ft.dayblocks_off, ft.ndayblocks, key_ord, &mut dst.days);
+    }
+    Ok(())
 }
 
 fn merge_excl_into(
@@ -145,7 +140,7 @@ fn merge_excl_into(
         sift_f2a_phase_visit_join_coal(2);
     }
     let d = dst.ensure(shape)?;
-    unsafe { scube_merge_inner(&mut d.all, &src.all) }?;
+    scube_merge_inner(&mut d.all, &src.all)?;
     sift_rs_f2a_smonth_merge(&mut d.months, shape, &src.months)?;
     sift_rs_f2a_sday_merge(&mut d.days, shape, &src.days)
 }
@@ -224,7 +219,7 @@ pub(in crate::cube) fn sift_rs_f2a_join_merge_l2_sources(
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join L2 merge: damaged L2 all cube"));
             }
             let res = scube_merge_inner(all, &c);
-            sift_scube_free(&mut c);
+            crate::f2::cube::cube::scube_free_inner(&mut c);
             res?;
             if rr.nmonths > 0 {
                 let dir_off = sift_f2a_l2_month_dir_off(&*sr.root);
@@ -252,7 +247,7 @@ pub(in crate::cube) fn sift_rs_f2a_join_merge_l2_sources(
                         "scope join L2 merge: damaged L2 month cube",
                     )?;
                     let res = sift_rs_f2a_smonth_merge_cube(months, shape, cell.month_id, &mc);
-                    sift_scube_free(&mut mc);
+                    crate::f2::cube::cube::scube_free_inner(&mut mc);
                     res?;
                 }
             }

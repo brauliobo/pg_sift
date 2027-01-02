@@ -44,15 +44,13 @@ fn finish_excl_section(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamState) -> R
         stream_pool_and_pad(out, pool, flag)?;
     }
     out.put(&ft)?;
-    unsafe {
-        sift_emit_end_section(
-            out,
-            sift_pg_base::guard::opt_slice_mut(s.dir.as_mut_ptr(), (*(&mut s.nsec) as usize) + 1),
-            &mut s.nsec,
-            start,
-        )
-    };
+    end_sec(out, s, start);
     Ok(())
+}
+#[inline]
+fn end_sec(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamState, start: u64) {
+    let n = (s.nsec as usize) + 1;
+    sift_emit_end_section(out, &mut s.dir[..n], &mut s.nsec, start);
 }
 fn finish_desc_section(
     out: &mut dyn ScopeOut,
@@ -113,39 +111,18 @@ pub fn sift_rs_f2a_emit_stream_finish(mut st: EmitStream, em: &SiftEmitC) -> Res
         sift_scpool_close(&mut s.l1_hi_pool);
     }
     write_sec_footer(out, s.nnodes, if s.l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }, pool_l1)?;
-    unsafe {
-        sift_emit_end_section(
-            out,
-            sift_pg_base::guard::opt_slice_mut(s.dir.as_mut_ptr(), (*(&mut s.nsec) as usize) + 1),
-            &mut s.nsec,
-            s.l1_start,
-        )
-    };
+    end_sec(out, s, s.l1_start);
     finish_topk_section(out, s)?;
     let start = begin_sec(out, s, SEC_SCOPE_MONTHMAP)?;
     stream_and_close_pool(out, &mut s.mm_pool, &mut s.has_mm_pool)?;
-    unsafe {
-        sift_emit_end_section(
-            out,
-            sift_pg_base::guard::opt_slice_mut(s.dir.as_mut_ptr(), (*(&mut s.nsec) as usize) + 1),
-            &mut s.nsec,
-            start,
-        )
-    };
+    end_sec(out, s, start);
     let start = begin_sec(out, s, SEC_SCOPE_L2)?;
     stream_and_close_pool(out, &mut s.l2_pool, &mut s.has_l2_pool)?;
     let pool_l2 = out.len() - start;
     out.pad()?;
     stream_and_close_pool(out, &mut s.root_pool, &mut s.has_root_pool)?;
     write_sec_footer(out, s.nkeys, 0, pool_l2)?;
-    unsafe {
-        sift_emit_end_section(
-            out,
-            sift_pg_base::guard::opt_slice_mut(s.dir.as_mut_ptr(), (*(&mut s.nsec) as usize) + 1),
-            &mut s.nsec,
-            start,
-        )
-    };
+    end_sec(out, s, start);
     if s.has_time {
         let time_secs: [(u16, &mut SiftScopePoolC, &mut bool, &mut SiftScopePoolC, &mut bool, u32); 2] = [
             (

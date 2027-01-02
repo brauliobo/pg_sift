@@ -17,9 +17,9 @@ use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::build_run::{sift_rs_f2a_sbld_cut_if_full, sift_rs_f2a_sbld_runs_allowed};
 use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
 use crate::f2::cube::cube::{
-    scube_add_row_inner, scube_init_group_inner, scube_init_inner, sift_rs_f2a_scube_add_rows, sift_rs_f2a_scube_merge,
+    scube_add_row_inner, scube_init_group_inner, scube_init_inner, sift_rs_f2a_scube_add_rows,
     sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_get, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
-    sift_scope_month_of, sift_scube_bytes, sift_scube_free, sift_smonth_bytes, sift_smonth_free, sift_smonth_sort,
+    sift_scope_month_of, sift_scube_bytes, sift_smonth_bytes, sift_smonth_free, sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dayblock::{
@@ -157,7 +157,7 @@ fn ring_bytes(v: &crate::cube::abi::RustScopeBuild, k: &KeyAccC) -> usize {
         }
         n += (k.mmap.cap as usize) * size_of::<SiftMonthMapEntryC>() + (k.mmap.ht_cap as usize) * size_of::<u32>();
         for i in 0..(k.mmap.n as usize) {
-            let cap = sift_pg_base::guard::opt_slice(k.mmap.e, k.mmap.n as usize)[i].cap as usize;
+            let cap = k.mmap.entries()[i].cap as usize;
             n += cap * size_of::<u32>();
         }
         n
@@ -328,7 +328,7 @@ fn unspill_months(
                     return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
                 }
                 let res = sift_rs_f2a_smonth_merge_cube(dst, sp.shape, dir[2 * i] as i32, &cube);
-                sift_scube_free(&mut cube);
+                crate::f2::cube::cube::scube_free_inner(&mut cube);
                 res?;
                 off += clen as usize;
             }

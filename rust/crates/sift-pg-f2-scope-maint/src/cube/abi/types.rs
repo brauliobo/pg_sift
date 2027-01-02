@@ -289,10 +289,18 @@ pub struct SiftMonthMapAccC {
     pub(crate) e: *mut SiftMonthMapEntryC,
 }
 sift_pg_base::from_zeros!(SiftMonthMapAccC);
+impl SiftMonthMapAccC {
+    pub(crate) fn entries(&self) -> &[SiftMonthMapEntryC] {
+        unsafe { sift_pg_base::guard::opt_slice(self.e, self.n as usize) }
+    }
+    pub(crate) fn entries_mut(&mut self) -> &mut [SiftMonthMapEntryC] {
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.e, self.n as usize) }
+    }
+}
 
 sift_pg_base::from_zeros!(SiftScopeEditC);
 impl SiftBuildSpecSnapC {
-    pub(crate) unsafe fn bin_cuts(&self) -> &[[f64; 2]] {
+    pub(crate) fn bin_cuts(&self) -> &[[f64; 2]] {
         unsafe { sift_pg_base::guard::opt_slice(self.bin_cut_ptr, self.shape.nmeas as usize) }
     }
 }

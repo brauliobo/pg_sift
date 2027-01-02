@@ -21,7 +21,7 @@ use crate::f2::cube::wire::put_pod;
 use crate::f2::cube::{palloc, pfree};
 use crate::scope::store::entity::ScopeEntity;
 use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -60,39 +60,32 @@ fn root_extra(r: &SiftScopeL2RootC) -> SiftScopeL2ExtraTopKC {
     }
     x
 }
-pub(crate) unsafe fn sift_topk_read(slot: *const c_char, n: u32, wide: bool, out: &mut [SiftScopeNewestC]) {
-    unsafe {
-        let mut prev_time = 0i64;
-        let out_s = &mut *out;
-        for i in 0..n {
-            let mut entry = if wide {
-                let mut e = SiftScopeTopKEntryWideC::default();
-                sift_pg_base::guard::copy_opt(
-                    slot.add((i as usize) * size_of::<SiftScopeTopKEntryWideC>()).cast::<u8>(),
-                    ptr::from_mut(&mut e).cast::<u8>(),
-                    size_of::<SiftScopeTopKEntryWideC>(),
-                );
-                SiftScopeNewestC { time: e.time, gidx: e.gidx, row_ord: u32::from(e.row_ord) }
-            } else {
-                let mut e = SiftScopeTopKEntryC::default();
-                sift_pg_base::guard::copy_opt(
-                    slot.add((i as usize) * size_of::<SiftScopeTopKEntryC>()).cast::<u8>(),
-                    ptr::from_mut(&mut e).cast::<u8>(),
-                    size_of::<SiftScopeTopKEntryC>(),
-                );
-                let loc = e.loc;
-                SiftScopeNewestC {
-                    time: e.time,
-                    gidx: loc >> SIFT_GRANULE_ROW_BITS,
-                    row_ord: loc & SIFT_GRANULE_ROW_MASK,
-                }
-            };
-            if i > 0 {
-                entry.time = (prev_time as u64).wrapping_sub(entry.time as u64) as i64;
+pub(crate) fn sift_topk_read(slot: &[u8], n: u32, wide: bool, out: &mut [SiftScopeNewestC]) {
+    let mut prev_time = 0i64;
+    for i in 0..n {
+        let mut entry = if wide {
+            let sz = size_of::<SiftScopeTopKEntryWideC>();
+            let off = (i as usize) * sz;
+            let mut e = SiftScopeTopKEntryWideC::default();
+            unsafe {
+                sift_pg_base::guard::copy_opt(slot[off..off + sz].as_ptr(), ptr::from_mut(&mut e).cast::<u8>(), sz);
             }
-            prev_time = entry.time;
-            out_s[i as usize] = entry;
+            SiftScopeNewestC { time: e.time, gidx: e.gidx, row_ord: u32::from(e.row_ord) }
+        } else {
+            let sz = size_of::<SiftScopeTopKEntryC>();
+            let off = (i as usize) * sz;
+            let mut e = SiftScopeTopKEntryC::default();
+            unsafe {
+                sift_pg_base::guard::copy_opt(slot[off..off + sz].as_ptr(), ptr::from_mut(&mut e).cast::<u8>(), sz);
+            }
+            let loc = e.loc;
+            SiftScopeNewestC { time: e.time, gidx: loc >> SIFT_GRANULE_ROW_BITS, row_ord: loc & SIFT_GRANULE_ROW_MASK }
+        };
+        if i > 0 {
+            entry.time = (prev_time as u64).wrapping_sub(entry.time as u64) as i64;
         }
+        prev_time = entry.time;
+        out[i as usize] = entry;
     }
 }
 pub(crate) fn sift_hdr_rings(hr: &SiftScopeMetaHeaderC) -> u32 {
@@ -291,54 +284,42 @@ pub(crate) fn sift_scope_ring_partial(rr: &SiftScopeL2RootC, ring: u32) -> bool 
         (root_extra(rr).extra_flags & l2x_partial(ring)) != 0
     }
 }
-pub(crate) unsafe fn scope_topk_get_ring_inner(
+pub(crate) fn scope_topk_get_ring_inner(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
-    out: *mut SiftScopeNewestC,
+    out: &mut [SiftScopeNewestC; SIFT_SCOPE_TOPK_CAP],
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if m.topk_packed.get() {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope rings are read before sift_scope_meta_ensure_topk unpacked them",
-            ));
-        }
-        sift_pg_base::zero::zero_slice(out, SIFT_SCOPE_TOPK_CAP);
-        if !sift_scope_ring_present(m, &*r, ring) {
-            *n_out = 0;
-            return Ok(());
-        }
-        let wide = (m.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
-        let esize = topk_entry_size(wide);
-        let n = sift_ring_count(&*r, ring).min(SIFT_SCOPE_TOPK_CAP as u32);
-        let at = sift_f2a_ring_offset(&*r) + u64::from(sift_ring_start(r, ring, wide));
-        let tsec = m.topk.get();
-        if at + u64::from(n) * u64::from(esize) > tsec.len() {
-            *n_out = 0;
-            return Ok(());
-        }
-        if let Some(ring) = tsec.memory() {
-            sift_topk_read(
-                ring[at as usize..].as_ptr().cast(),
-                n,
-                wide,
-                sift_pg_base::guard::opt_slice_mut(out, n as usize),
-            );
-        } else {
-            let mut bytes = [0u8; SIFT_SCOPE_TOPK_CAP * size_of::<SiftScopeTopKEntryWideC>()];
-            tsec.read_into(at, &mut bytes[..(n * esize) as usize])?;
-            sift_topk_read(
-                bytes.as_ptr().cast::<c_char>(),
-                n,
-                wide,
-                sift_pg_base::guard::opt_slice_mut(out, n as usize),
-            );
-        }
-        *n_out = n;
-        Ok(())
+    if m.topk_packed.get() {
+        return Err(crate::err_of(
+            SiftStatus::ErrInvariant,
+            "scope rings are read before sift_scope_meta_ensure_topk unpacked them",
+        ));
     }
+    out.fill(SiftScopeNewestC::default());
+    if !sift_scope_ring_present(m, r, ring) {
+        *n_out = 0;
+        return Ok(());
+    }
+    let wide = (m.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
+    let esize = topk_entry_size(wide);
+    let n = sift_ring_count(r, ring).min(SIFT_SCOPE_TOPK_CAP as u32);
+    let at = sift_f2a_ring_offset(r) + u64::from(sift_ring_start(r, ring, wide));
+    let tsec = m.topk.get();
+    if at + u64::from(n) * u64::from(esize) > tsec.len() {
+        *n_out = 0;
+        return Ok(());
+    }
+    if let Some(ring_mem) = tsec.memory() {
+        sift_topk_read(&ring_mem[at as usize..], n, wide, &mut out[..n as usize]);
+    } else {
+        let mut bytes = [0u8; SIFT_SCOPE_TOPK_CAP * size_of::<SiftScopeTopKEntryWideC>()];
+        tsec.read_into(at, &mut bytes[..(n * esize) as usize])?;
+        sift_topk_read(&bytes, n, wide, &mut out[..n as usize]);
+    }
+    *n_out = n;
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -347,7 +328,10 @@ pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
     out: *mut SiftScopeNewestC,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { scope_topk_get_ring_inner(m, r, ring, out, &mut *n_out) }
+    let mut buf = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
+    scope_topk_get_ring_inner(m, r, ring, &mut buf, n_out)?;
+    unsafe { sift_pg_base::guard::write_slice(out, &buf) };
+    Ok(())
 }
 pub fn sift_scope_ring_nulls_last(m: &crate::cube::abi::SiftScopeMetaC, ring: u32) -> bool {
     if ring >= m.ntopk_rings {
@@ -373,12 +357,9 @@ pub fn sift_rs_f2a_mmap_add(
     ordinal: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let last_hit = ar.last < ar.n && {
-            sift_pg_base::guard::opt_slice(ar.e, ar.n as usize)[ar.last as usize].month_id == month_id
-        };
+        let last_hit = ar.last < ar.n && { ar.entries()[ar.last as usize].month_id == month_id };
         let mut lo = if last_hit { ar.last } else { IdixTable::from_map(ar).lookup(month_id).1 };
-        let missing =
-            lo == ar.n || { sift_pg_base::guard::opt_slice(ar.e, ar.n as usize)[lo as usize].month_id != month_id };
+        let missing = lo == ar.n || { ar.entries()[lo as usize].month_id != month_id };
         if missing {
             if ar.n == ar.cap {
                 ar.cap = if ar.cap == 0 { 8 } else { ar.cap * 2 };
@@ -395,7 +376,7 @@ pub fn sift_rs_f2a_mmap_add(
             IdixTable::from_map(ar).after_insert(lo)?;
         }
         ar.last = lo;
-        let e = &mut sift_pg_base::guard::opt_slice_mut(ar.e, ar.n as usize)[lo as usize];
+        let e = &mut ar.entries_mut()[lo as usize];
         let dup_last =
             e.n > 0 && { sift_pg_base::guard::opt_slice(e.ord, e.n as usize)[(e.n - 1) as usize] == ordinal };
         if dup_last {
@@ -418,7 +399,7 @@ pub fn sift_rs_f2a_mmap_add(
 pub fn sift_mmap_free(a: &mut SiftMonthMapAccC) {
     unsafe {
         let ar = &mut *a;
-        let e_s = sift_pg_base::guard::opt_slice(ar.e, (ar.n) as usize);
+        let e_s = ar.entries();
         for i in 0..ar.n {
             pfree(e_s[i as usize].ord.cast::<c_void>());
         }

@@ -20,7 +20,7 @@ use crate::f2::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part;
 use crate::f2::cube::build_run::{
     KeyId, sift_rs_f2a_sbld_cut_if_full, sift_rs_f2a_sbld_state_begin, sift_rs_f2a_scope_ring_depth,
 };
-use crate::f2::cube::cube::{scube_init_inner, sift_rs_f2a_scube_add_rows, sift_rs_f2a_scube_merge, sift_scube_free};
+use crate::f2::cube::cube::{scube_init_inner, sift_rs_f2a_scube_add_rows};
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_write_opt;
 use crate::f2::cube::emit::scope_l0_entry_bytes;
 use crate::f2::cube::ent_month::{sift_em_set_part, sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_fold_granule};
@@ -281,7 +281,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_build_seed_dict(
         sift_rs_f2a_scope_build_seed_strs(b, sp.append_dict, sp.append_dict_len, sp.append_dict_n)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_build_set_mask(b: &mut crate::cube::abi::RustScopeBuild, mask: &SiftScopeGranMaskC) {
+pub fn sift_rs_f2a_scope_build_set_mask(b: &mut crate::cube::abi::RustScopeBuild, mask: &SiftScopeGranMaskC) {
     b.mask = mask;
 }
 fn key_takes(v: &crate::cube::abi::RustScopeBuild, sp: &SiftBuildSpecSnapC, ord: u32, gidx: u32) -> bool {

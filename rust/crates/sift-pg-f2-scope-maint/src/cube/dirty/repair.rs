@@ -1,6 +1,5 @@
 use super::*;
 use crate::cube::object::node_at;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) fn sift_scube_set_time(
     d: &mut SiftScopeCubeAccC,
     time_min: i64,
@@ -24,8 +23,9 @@ fn apply_cube_meas_repair(
     fix_time: bool,
 ) {
     let n = nmeas as usize;
-    let (dst, src) = unsafe { (opt_slice_mut(dr.leaf, n), opt_slice(sr.leaf, n)) };
-    repair_leaf_array(dst, src, sr.row_count, loss);
+    let mut dst_view = crate::cube::views::CubeAccViewMut::new(dr);
+    let src_view = crate::cube::views::CubeAccView::new(sr);
+    repair_leaf_array(&mut dst_view.measures_mut()[..n], &src_view.measures()[..n], sr.row_count, loss);
     if fix_time && sr.has_time {
         sift_scube_set_time(dr, sr.time_min, sr.time_max, sr.time_nn, sr.time_min_cnt, sr.time_max_cnt);
     }
@@ -56,7 +56,7 @@ fn apply_month_table_repair(
     loss: &SiftScopeSubLossC,
     fix_time: bool,
 ) {
-    for de in unsafe { opt_slice_mut(dr.e, dr.n as usize) } {
+    for de in dr.entries_mut() {
         if let Some(rm) = unsafe { sift_smonth_find(src, de.month_id) } {
             apply_cube_meas_repair(&mut de.cube, rm, nmeas, loss, fix_time);
         }

@@ -184,7 +184,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_take_rows(
         })
     }
 }
-unsafe fn run_l1_patch_loop(
+fn run_l1_patch_loop(
     exact_hits: &mut u64,
     old: &SiftScopeMetaC,
     p: &mut SiftCubeKeyPlanC,
@@ -265,7 +265,7 @@ unsafe fn run_l1_patch_loop(
         )
     }
 }
-unsafe fn patch_mem_node(
+fn patch_mem_node(
     dl: &mut Delta<'_>,
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
@@ -322,7 +322,7 @@ unsafe fn patch_mem_node(
                 &mut gran_cx,
             );
             if status.is_err() {
-                sift_scube_free(&mut slice);
+                crate::f2::cube::cube::scube_free_inner(&mut slice);
                 sift_scope_sub_state_free(&mut g_st);
                 break;
             }
@@ -331,7 +331,7 @@ unsafe fn patch_mem_node(
             status = in_context(gran_cx, || src.rows(gidx, rows));
             if status.is_err() {
                 sift_f2a_mcxt_delete(gran_cx);
-                sift_scube_free(&mut slice);
+                crate::f2::cube::cube::scube_free_inner(&mut slice);
                 sift_scope_sub_state_free(&mut g_st);
                 break;
             }
@@ -369,7 +369,7 @@ unsafe fn patch_mem_node(
             }
             sift_f2a_mcxt_delete(gran_cx);
             if status.is_err() {
-                sift_scube_free(&mut slice);
+                crate::f2::cube::cube::scube_free_inner(&mut slice);
                 sift_scope_sub_state_free(&mut g_st);
                 break;
             }
@@ -393,7 +393,7 @@ unsafe fn patch_mem_node(
                     ok = false;
                 }
             }
-            sift_scube_free(&mut slice);
+            crate::f2::cube::cube::scube_free_inner(&mut slice);
             if rem_rows > 0 {
                 grans.push(g_st);
             } else {
@@ -434,7 +434,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_patch_membership(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nhits = hits.len() as u32;
-    unsafe {
+    {
         *ok_out = false;
         if nhits == 0 {
             return Ok(());
@@ -524,7 +524,7 @@ pub fn sift_scope_free_taken(p: &mut SiftCubeKeyPlanC) {
         pfree(pr.taken);
     }
 }
-pub unsafe fn sift_scope_slice_swaps(plans: &[SiftCubeKeyPlanC], nl0: u32) -> *mut *const SiftSliceSwapC {
+pub fn sift_scope_slice_swaps(plans: &[SiftCubeKeyPlanC], nl0: u32) -> *mut *const SiftSliceSwapC {
     unsafe {
         sift_f2a_phase_visit_row_delta(10);
         let swap =

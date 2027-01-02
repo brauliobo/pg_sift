@@ -1,6 +1,6 @@
 use super::*;
 use crate::cube::abi::{Section, SiftScopePoolC};
-use crate::f2::cube::pool::{sift_scpool_close, sift_scpool_init, sift_scpool_section};
+use crate::f2::cube::pool::sift_scpool_close;
 use sift_pg_f2_storage::host::record_bytes;
 fn route_merge_parts(
     out: &mut dyn ScopeOut,
@@ -82,10 +82,10 @@ fn route_merge_parts(
         };
         for idx in 0..4u8 {
             let res = match idx {
-                0 => sift_scpool_init(&mut ids_p, sift_pg_base::pg::context(mcxt), plim),
-                1 => sift_scpool_init(&mut refs_p, sift_pg_base::pg::context(mcxt), plim),
-                2 => sift_scpool_init(&mut over_p, sift_pg_base::pg::context(mcxt), plim),
-                _ => sift_scpool_init(&mut tr_p, sift_pg_base::pg::context(mcxt), plim),
+                0 => ids_p.init(sift_pg_base::pg::context(mcxt), plim),
+                1 => refs_p.init(sift_pg_base::pg::context(mcxt), plim),
+                2 => over_p.init(sift_pg_base::pg::context(mcxt), plim),
+                _ => tr_p.init(sift_pg_base::pg::context(mcxt), plim),
             };
             if let Err(e) = res {
                 close_pools(pools_inited, &mut ids_p, &mut refs_p, &mut over_p, &mut tr_p);
@@ -221,15 +221,13 @@ fn stream_and_close_one_pool(
     pool: &mut SiftScopePoolC,
     pad: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sec = sift_scpool_section(pool);
-        let mut st = sift_f2a_scope_stream_range(out, sec, 0, sec.len());
-        sift_scpool_close(pool);
-        if st.is_ok() && pad {
-            st = out.pad();
-        }
-        st
+    let sec = pool.section();
+    let mut st = sift_f2a_scope_stream_range(out, sec, 0, sec.len());
+    sift_scpool_close(pool);
+    if st.is_ok() && pad {
+        st = out.pad();
     }
+    st
 }
 pub fn sift_rs_f2a_ent_route_delta_merge(
     out: &mut dyn ScopeOut,

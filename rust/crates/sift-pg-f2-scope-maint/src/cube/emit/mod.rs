@@ -220,14 +220,12 @@ pub unsafe fn sift_rs_f2a_put_refs(
     }
 }
 pub(in crate::cube) fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
-    unsafe {
-        let (mt, mut in_months) = (months, 0u64);
-        let e_s = opt_slice(mt.e, (mt.n) as usize);
-        for i in 0..mt.n {
-            in_months += e_s[i as usize].cube.row_count;
-        }
-        in_months == rows
+    let (mt, mut in_months) = (months, 0u64);
+    let e_s = mt.entries();
+    for i in 0..mt.n {
+        in_months += e_s[i as usize].cube.row_count;
     }
+    in_months == rows
 }
 pub(in crate::cube) fn sift_rs_f2a_scope_write_months_ex(
     blk: &mut PgBytes<'_>,
@@ -238,28 +236,26 @@ pub(in crate::cube) fn sift_rs_f2a_scope_write_months_ex(
     top2_min_rows: u32,
     dir_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_emit(0);
-        let mt = &*months;
-        let mut cells = Vec::with_capacity(mt.n as usize);
-        let e_s = opt_slice(mt.e, (mt.n) as usize);
-        for i in 0..mt.n {
-            let mut at = blk.len() as u32;
-            let me = &e_s[i as usize];
-            sift_rs_f2a_scube_write_ex(blk, &me.cube, opt.as_deref_mut(), top2_min_rows)?;
-            let len = blk.len() as u32 - at;
-            if opt.is_none() && mt.n == 1 && len == all_len {
-                let bytes = blk.as_slice();
-                if bytes[all_off as usize..][..len as usize] == bytes[at as usize..] {
-                    blk.truncate(at as usize);
-                    at = all_off;
-                }
+    sift_f2a_phase_visit_emit(0);
+    let mt = &*months;
+    let mut cells = Vec::with_capacity(mt.n as usize);
+    let e_s = mt.entries();
+    for i in 0..mt.n {
+        let mut at = blk.len() as u32;
+        let me = &e_s[i as usize];
+        sift_rs_f2a_scube_write_ex(blk, &me.cube, opt.as_deref_mut(), top2_min_rows)?;
+        let len = blk.len() as u32 - at;
+        if opt.is_none() && mt.n == 1 && len == all_len {
+            let bytes = blk.as_slice();
+            if bytes[all_off as usize..][..len as usize] == bytes[at as usize..] {
+                blk.truncate(at as usize);
+                at = all_off;
             }
-            cells.push(SiftScopeMonthCellC { month_id: me.month_id, cube_off: at, cube_len: len });
         }
-        *dir_out = blk.len() as u32;
-        blk.append(record_bytes(&cells))
+        cells.push(SiftScopeMonthCellC { month_id: me.month_id, cube_off: at, cube_len: len });
     }
+    *dir_out = blk.len() as u32;
+    blk.append(record_bytes(&cells))
 }
 fn same_cube_inline(
     a: crate::f2::cube::views::CubeAccView<'_>,

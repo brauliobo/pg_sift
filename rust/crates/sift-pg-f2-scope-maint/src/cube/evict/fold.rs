@@ -11,7 +11,7 @@ fn merge_gran_tables(
     gcr: &SiftScopeGranCubeC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_rs_f2a_scube_merge(dst_all, &*gcr.all)?;
+        crate::f2::cube::cube::scube_merge_inner(dst_all, &*gcr.all)?;
         if ht && !gcr.days.is_null() {
             sift_rs_f2a_sday_merge(&mut *dst_days, sh, &*gcr.days)?;
         }
@@ -40,7 +40,7 @@ pub fn sift_rs_f2a_sbld_fold_gran_l1_meas(
         } else {
             (&mut k.l1_all, &mut k.l1_months, &mut k.l1_days, &mut k.l2_all, &mut k.l2_months)
         };
-        let mut st = sift_rs_f2a_scube_merge(&mut *l2_all, &*gcr.all);
+        let mut st = crate::f2::cube::cube::scube_merge_inner(&mut *l2_all, &*gcr.all);
         if st.is_ok() {
             st = sift_rs_f2a_scube_merge_leaves(&mut *l1_all, &*gcr.all);
         }
@@ -63,14 +63,14 @@ pub fn sift_rs_f2a_sbld_fold_gran_l1_meas(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
+pub fn sift_rs_f2a_sbld_fold_gran_cube(
     b: &crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
-    gc: *const SiftScopeGranCubeC,
+    gc: &SiftScopeGranCubeC,
     all_excl: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (sp, gcr) = (bld_spec(b), &*gc);
+        let (sp, gcr) = (bld_spec(b), gc);
         let sh = sp.shape;
         let ht = sp.time_leaf >= 0;
         let l1_meas = sbld_l1_meas_only(&sp);
@@ -79,7 +79,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
             if all_excl {
                 ensure_l1_excl(b, &sp, k)?;
             }
-            sift_rs_f2a_sbld_fold_gran_l1_meas(b, k, &*gc, all_excl)?;
+            sift_rs_f2a_sbld_fold_gran_l1_meas(b, k, gc, all_excl)?;
         } else if all_excl {
             ensure_l1_excl(b, &sp, k)?;
             let l1e = &mut *k.l1_excl;
@@ -94,7 +94,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
                     if allr.has_time && (!sift_day_time_ok(allr.time_min) || !sift_day_time_ok(allr.time_max)) {
                         let min_mo = sift_scope_month_of(i64::MIN);
                         let ms_tab = &*gcr.months;
-                        for entry in sift_pg_base::guard::opt_slice(ms_tab.e, ms_tab.n as usize) {
+                        for entry in ms_tab.entries() {
                             let mo = entry.month_id;
                             let ms = if mo <= min_mo { i64::MIN } else { sift_scope_month_start(mo) };
                             if !sift_day_time_ok(ms) {
@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
         }
         if ht && !gcr.months.is_null() {
             let (ms_tab, arr) = (&*gcr.months, k.narrivals);
-            let e_s = sift_pg_base::guard::opt_slice(ms_tab.e, ms_tab.n as usize);
+            let e_s = ms_tab.entries();
             for i in 0..(ms_tab.n as usize) {
                 let mo = e_s[i].month_id;
                 sift_rs_f2a_mmap_add(&mut k.mmap, mo, arr)?;
@@ -361,7 +361,7 @@ impl MonthAddCursor {
     }
 }
 #[inline]
-unsafe fn sday_add_row_direct(
+fn sday_add_row_direct(
     t: &SiftScopeDayTableC,
     de: &mut crate::f2::cube::abi::SiftScopeDayEntryC,
     r: &SiftScopeRowsC,

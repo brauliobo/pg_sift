@@ -92,8 +92,6 @@ pub(in crate::cube) fn sift_f2a_sbld_preagg_fold_key(
     member: i64,
     coded: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::evict::fold::sift_rs_f2a_sbld_fold_gran_cube(b, k, gc, false)?;
-        crate::f2::cube::build::sift_rs_f2a_sbld_member_note(k, member, coded)
-    }
+    crate::f2::cube::evict::fold::sift_rs_f2a_sbld_fold_gran_cube(b, k, &*gc, false)?;
+    crate::f2::cube::build::sift_rs_f2a_sbld_member_note(k, member, coded)
 }

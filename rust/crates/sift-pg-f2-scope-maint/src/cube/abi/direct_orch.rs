@@ -12,7 +12,7 @@ use core::ffi::CStr;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_pg_base::pg::xact;
-pub(crate) unsafe fn sift_f2a_rjob_subbuild_spec_init(
+pub(crate) fn sift_f2a_rjob_subbuild_spec_init(
     job_v: &mut crate::cube::abi::RustRefreshJob<'_>,
     slice_base: u32,
     out: &mut SiftScopePoolC,
@@ -178,7 +178,7 @@ pub(in crate::cube) fn sift_f2a_rjob_subbuild(
         crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, job.old)?;
         for &idx in &job.base_order {
             let i = idx as usize;
-            let pe = sift_pg_base::guard::opt_slice(job.parts, job.nparts as usize)[i];
+            let pe = job.parts()[i];
             let mut pb = 0u32;
             add_part_owned_at(
                 &mut *b,

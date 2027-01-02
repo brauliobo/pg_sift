@@ -1,5 +1,5 @@
 use crate::cube::abi::*;
-use crate::cube::cube::{ops::sift_rs_f2a_scube_add_rows, sift_rs_f2a_scube_init, sift_scube_free, sub_month::*};
+use crate::cube::cube::{ops::sift_rs_f2a_scube_add_rows, sub_month::*};
 use crate::cube::dayblock::*;
 use crate::cube::ent_month_read::{EmMerge, em_merge_sections, em_read_header};
 use crate::cube::object::{gidx::*, node_at, root_at};
@@ -51,7 +51,7 @@ fn read_cube(read: impl FnOnce(&mut SiftScopeCubeAccC, &mut bool) -> Result<(), 
     let (mut acc, mut ok) = (SiftScopeCubeAccC::default(), false);
     read(&mut acc, &mut ok)?;
     if ok {
-        unsafe { sift_scube_free(&mut acc) };
+        crate::f2::cube::cube::scube_free_inner(&mut acc);
     }
     Ok(())
 }
@@ -258,11 +258,11 @@ unsafe extern "C" fn sift_test_cube(n: u32, keys: *const i64, values: *const i64
     rows.meas[0] = values;
     unsafe {
         rs_void(|| {
-            sift_rs_f2a_scube_init(&mut cube, one_measure())?;
+            crate::f2::cube::cube::scube_init_inner(&mut cube, one_measure())?;
             sift_rs_f2a_scube_add_rows(&mut cube, &rows, 0..n, &[])
         });
         let found = !sift_scube_group(&cube, 0, i64::from(n) - 1).is_null();
-        sift_scube_free(&mut cube);
+        crate::f2::cube::cube::scube_free_inner(&mut cube);
         found
     }
 }
@@ -321,12 +321,10 @@ unsafe extern "C" fn sift_test_mpost_build(
 }
 
 extern "C" fn sift_test_mpost_check(section: &SiftScopeSectionC) -> bool {
-    unsafe {
-        rs_out(false, |ok| {
-            *ok = crate::cube::mpost_read::sift_rs_f2a_mpost_check(section.get())?;
-            Ok(())
-        })
-    }
+    rs_out(false, |ok| {
+        *ok = crate::cube::mpost_read::sift_rs_f2a_mpost_check(section.get())?;
+        Ok(())
+    })
 }
 
 unsafe extern "C" fn sift_mpost_lookup_parts(
@@ -386,7 +384,7 @@ unsafe extern "C" fn sift_mpost_refresh_merge(
     else {
         return false;
     };
-    unsafe {
+    {
         rs_out(false, |o| {
             crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_refresh_merge(old, fresh, job, out_pool, out_sec, o)
         })

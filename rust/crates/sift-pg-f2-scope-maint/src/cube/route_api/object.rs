@@ -67,11 +67,11 @@ pub(crate) fn sift_scope_key_cube_mask(
     fitted(m, out, |out, found| unsafe { sift_rs_f2a_scope_key_cube_mask_stored(m, r, month, need, out, &mut *found) })
 }
 pub fn sift_scope_key_cube(m: &SiftScopeMetaC, r: &SiftScopeL2RootC, month: i32, out: &mut SiftScopeCubeAccC) -> bool {
-    unsafe { rs_out(false, |o| sift_rs_f2a_scope_key_cube(&*m, r, month, out, &mut *o)) }
+    rs_out(false, |o| sift_rs_f2a_scope_key_cube(&*m, r, month, out, &mut *o))
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn sift_scope_slice_cube(m: &SiftScopeMetaC, slice_id: u32, out: &mut SiftScopeCubeAccC) -> bool {
-    unsafe { rs_out(false, |o| sift_rs_f2a_scope_slice_cube(m, slice_id, out, &mut *o)) }
+    rs_out(false, |o| sift_rs_f2a_scope_slice_cube(m, slice_id, out, &mut *o))
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn sift_scope_key_year_cube(
@@ -81,7 +81,7 @@ pub(crate) fn sift_scope_key_year_cube(
     distinct: bool,
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
-    unsafe { rs_out(false, |o| sift_rs_f2a_scope_key_year_cube(m, key_ord, year, distinct, out, &mut *o)) }
+    rs_out(false, |o| sift_rs_f2a_scope_key_year_cube(m, key_ord, year, distinct, out, &mut *o))
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn sift_scope_key_dayrange_cube(

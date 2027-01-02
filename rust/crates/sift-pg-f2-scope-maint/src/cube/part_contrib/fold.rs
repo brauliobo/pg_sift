@@ -48,14 +48,14 @@ pub(super) fn sbld_pcontrib_info(b: &mut crate::cube::abi::RustScopeBuild) -> Sb
         keys: b.keys,
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
-    b: *mut crate::cube::abi::RustScopeBuild,
+pub fn sift_rs_f2a_sbld_pcontrib_fold_key(
+    b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
-    out_pcw: *mut SiftPartContribWriterC,
+    mut out_pcw: Option<&mut SiftPartContribWriterC>,
     key_ord: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let SbldPcontribInfo { shape, time_leaf, flags, pcw_sec, pcw_hdr, pcw_ready, .. } = sbld_pcontrib_info(&mut *b);
+        let SbldPcontribInfo { shape, time_leaf, flags, pcw_sec, pcw_hdr, pcw_ready, .. } = sbld_pcontrib_info(b);
         if !pcw_ready {
             return Ok(false);
         }
@@ -96,8 +96,10 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
                 sift_rs_f2a_smonth_merge(&mut kex.months, shape, &exr.months)?;
                 sift_rs_f2a_sday_merge(&mut kex.days, shape, &exr.days)?;
             }
-            if !out_pcw.is_null() && nparts >= 2 {
-                sift_rs_f2a_pcw_copy_section(&mut *out_pcw, key_ord, e.part_id, (*pcw_sec).get(), e.off, e.len)?;
+            if let Some(out_pcw) = out_pcw.as_deref_mut()
+                && nparts >= 2
+            {
+                sift_rs_f2a_pcw_copy_section(out_pcw, key_ord, e.part_id, (*pcw_sec).get(), e.off, e.len)?;
             }
         }
 
@@ -107,41 +109,38 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             sift_smonth_sort(&mut (*k.excl).months);
             sift_sday_sort(&mut (*k.excl).days);
         }
-        Ok(!out_pcw.is_null() && nparts >= 2)
+        Ok(out_pcw.is_some() && nparts >= 2)
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_part_switch(
-    b: *mut crate::cube::abi::RustScopeBuild,
+pub fn sift_rs_f2a_sbld_part_switch(
+    b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let SbldPcontribInfo { has_part_ids, l1_full_shape, cur_part_id, cur_part_gen, .. } =
-            sbld_pcontrib_info(&mut *b);
-        if l1_full_shape && cur_part_gen != 0 {
-            if k.open_part_gen != 0 && k.open_part_gen != cur_part_gen {
-                sift_rs_f2a_sbld_flush_l1(&mut *b, k, false)?;
-            }
-            k.open_part_gen = cur_part_gen;
+    let SbldPcontribInfo { has_part_ids, l1_full_shape, cur_part_id, cur_part_gen, .. } = sbld_pcontrib_info(b);
+    if l1_full_shape && cur_part_gen != 0 {
+        if k.open_part_gen != 0 && k.open_part_gen != cur_part_gen {
+            sift_rs_f2a_sbld_flush_l1(b, k, false)?;
         }
-        if !has_part_ids || cur_part_id == 0 {
-            return Ok(());
-        }
-        if k.open_part_id == 0 {
-            k.open_part_id = cur_part_id;
-            return Ok(());
-        }
-        if k.open_part_id == cur_part_id {
-            return Ok(());
-        }
-        sift_f2a_sbld_pcontrib_set_ready(&mut *b, true, false, false);
-        sift_rs_f2a_sbld_flush_l1(&mut *b, k, false)?;
-        sift_rs_f2a_sbld_pcontrib_flush_key(&mut *b, k)?;
-        k.open_part_id = cur_part_id;
-        Ok(())
+        k.open_part_gen = cur_part_gen;
     }
+    if !has_part_ids || cur_part_id == 0 {
+        return Ok(());
+    }
+    if k.open_part_id == 0 {
+        k.open_part_id = cur_part_id;
+        return Ok(());
+    }
+    if k.open_part_id == cur_part_id {
+        return Ok(());
+    }
+    sift_f2a_sbld_pcontrib_set_ready(&mut *b, true, false, false);
+    sift_rs_f2a_sbld_flush_l1(&mut *b, k, false)?;
+    sift_rs_f2a_sbld_pcontrib_flush_key(&mut *b, k)?;
+    k.open_part_id = cur_part_id;
+    Ok(())
 }
-pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
-    b: *mut crate::cube::abi::RustScopeBuild,
+pub fn sift_rs_f2a_sbld_pcontrib_prepare(
+    b: &mut crate::cube::abi::RustScopeBuild,
     out_pcw: &mut SiftPartContribWriterC,
     pool_limit: u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -161,7 +160,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
             nactive,
             keys,
             ..
-        } = sbld_pcontrib_info(&mut *b);
+        } = sbld_pcontrib_info(b);
         if !(&*pcw).inited {
             return Ok(());
         }

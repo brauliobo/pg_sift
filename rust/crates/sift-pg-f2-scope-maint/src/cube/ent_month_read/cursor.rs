@@ -101,7 +101,7 @@ pub fn sift_rs_f2a_scope_entity_month_cube(
         });
         if let Err(e) = res {
             if any {
-                sift_scube_free(out);
+                crate::f2::cube::cube::scube_free_inner(out);
             }
             return Err(e);
         }

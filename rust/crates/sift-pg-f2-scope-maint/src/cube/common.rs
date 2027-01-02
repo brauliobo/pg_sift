@@ -177,7 +177,7 @@ pub(crate) unsafe fn free_excl_tables(
     owner: *mut c_void,
 ) {
     unsafe {
-        cube::sift_scube_free(all);
+        cube::scube_free_inner(all);
         if let Some(y) = years {
             dayblock::sift_syear_free(&mut *y);
         }

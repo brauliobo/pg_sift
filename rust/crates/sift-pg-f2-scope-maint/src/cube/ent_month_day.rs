@@ -238,7 +238,7 @@ pub(in crate::cube) fn sift_em_dm_add_cube(h: &mut EmSlotHdrC, dm: &mut [u32], s
         return;
     }
     if let Some(bit) = em_dm_day_bit(h, sift_scope_day_of(src.time_min)) {
-        let leaves = unsafe { sift_pg_base::guard::opt_slice(src.leaf, dm.len()) };
+        let leaves = &crate::cube::views::CubeAccView::new(src).measures()[..dm.len()];
         for (mask, leaf) in dm.iter_mut().zip(leaves) {
             if src.row_count > leaf.nnull {
                 *mask |= bit;

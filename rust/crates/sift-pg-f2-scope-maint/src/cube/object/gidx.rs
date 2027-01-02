@@ -303,84 +303,80 @@ pub(in crate::cube) fn sift_rs_f2a_scope_node_cube_needs_stored(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mr, nr) = (m, &*n);
-        let l1b =
-            if (nr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { sift_rs_f2a_scope_l1_base(m, nr)? } else { 0 };
-        let base = if (nr.flags & SIFT_L1_REL_OFF) != 0 { l1b } else { 0 };
-        let cbase = if (nr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { l1b } else { 0 };
-        if month == SIFT_SCOPE_NO_MONTH {
-            return sift_rs_f2a_scube_read_ext(
-                Some(m),
-                mr.l1.get(),
-                base + u64::from(nr.all_cube_off),
-                nr.all_cube_len,
-                legacy_need(distinct, dim_bins),
-                out,
-                ok_out,
-            );
-        }
-        if (nr.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 {
-            if nr.day_len == 0 || !bytes_fit(mr.l1.get(), base + u64::from(nr.day_off), u64::from(nr.day_len)) {
-                *ok_out = false;
-                return Ok(());
-            }
-            let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
-            let dbytes = mr
-                .l1
-                .get()
-                .view(base + u64::from(nr.day_off), u64::from(nr.day_len))
-                .inspect_err(|_| sift_sday_free(&mut days))?;
-            let mut ok = false;
-            let st = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
-                &dbytes,
-                i32::MIN,
-                i32::MAX,
-                crate::f2::cube::extrema::mm_all(),
-                &mut days,
-                &mut ok,
-            );
-            drop(dbytes);
-            if !st.is_ok() || !ok {
-                sift_sday_free(&mut days);
-                st?;
-                *ok_out = false;
-                return Ok(());
-            }
-            let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
-            let st = sift_rs_f2a_smonth_from_days(&mut months, days.shape, &days);
-            sift_sday_free(&mut days);
-            if !st.is_ok() {
-                sift_smonth_free(&mut months);
-                return st;
-            }
-            let mut found = false;
-            let e_s = sift_pg_base::guard::opt_slice_mut(months.e, months.n as usize);
-            for i in 0..(months.n as usize) {
-                let ent = &mut e_s[i];
-                if ent.month_id == month {
-                    *out = core::mem::take(&mut ent.cube);
-                    found = true;
-                    break;
-                }
-            }
-            sift_smonth_free(&mut months);
-            *ok_out = found;
+    let (mr, nr) = (m, &*n);
+    let l1b =
+        if (nr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { sift_rs_f2a_scope_l1_base(m, nr)? } else { 0 };
+    let base = if (nr.flags & SIFT_L1_REL_OFF) != 0 { l1b } else { 0 };
+    let cbase = if (nr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { l1b } else { 0 };
+    if month == SIFT_SCOPE_NO_MONTH {
+        return sift_rs_f2a_scube_read_ext(
+            Some(m),
+            mr.l1.get(),
+            base + u64::from(nr.all_cube_off),
+            nr.all_cube_len,
+            legacy_need(distinct, dim_bins),
+            out,
+            ok_out,
+        );
+    }
+    if (nr.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 {
+        if nr.day_len == 0 || !bytes_fit(mr.l1.get(), base + u64::from(nr.day_off), u64::from(nr.day_len)) {
+            *ok_out = false;
             return Ok(());
         }
-        let cube = read_month_cube_from(
-            m,
-            mr.l1.get(),
-            base + u64::from(nr.month_dir_off),
-            u32::from(nr.nmonths),
-            cbase,
-            month,
-            legacy_need(distinct, dim_bins),
-        )?;
-        *ok_out = cube.is_some();
-        if let Some(cube) = cube {
-            *out = cube;
+        let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
+        let dbytes = mr
+            .l1
+            .get()
+            .view(base + u64::from(nr.day_off), u64::from(nr.day_len))
+            .inspect_err(|_| sift_sday_free(&mut days))?;
+        let mut ok = false;
+        let st = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
+            &dbytes,
+            i32::MIN,
+            i32::MAX,
+            crate::f2::cube::extrema::mm_all(),
+            &mut days,
+            &mut ok,
+        );
+        drop(dbytes);
+        if !st.is_ok() || !ok {
+            sift_sday_free(&mut days);
+            st?;
+            *ok_out = false;
+            return Ok(());
         }
-        Ok(())
+        let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
+        let st = sift_rs_f2a_smonth_from_days(&mut months, days.shape, &days);
+        sift_sday_free(&mut days);
+        if !st.is_ok() {
+            sift_smonth_free(&mut months);
+            return st;
+        }
+        let mut found = false;
+        for ent in months.entries_mut() {
+            if ent.month_id == month {
+                *out = core::mem::take(&mut ent.cube);
+                found = true;
+                break;
+            }
+        }
+        sift_smonth_free(&mut months);
+        *ok_out = found;
+        return Ok(());
     }
+    let cube = read_month_cube_from(
+        m,
+        mr.l1.get(),
+        base + u64::from(nr.month_dir_off),
+        u32::from(nr.nmonths),
+        cbase,
+        month,
+        legacy_need(distinct, dim_bins),
+    )?;
+    *ok_out = cube.is_some();
+    if let Some(cube) = cube {
+        *out = cube;
+    }
+    Ok(())
 }

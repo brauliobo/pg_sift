@@ -60,7 +60,7 @@ impl SiftScopePoolC {
         if self.spill.is_open() {
             return self.spill.read_at(off, dst);
         }
-        let owned = unsafe { opt_slice(self.bytes.data.cast::<u8>(), self.bytes.len as usize) };
+        let owned = self.owned_bytes();
         dst.copy_from_slice(&owned[off as usize..][..dst.len()]);
         Ok(())
     }
@@ -99,6 +99,10 @@ pub(crate) unsafe fn sift_scpool_section<'a>(pr: &SiftScopePoolC) -> Section<'a>
     }
 }
 impl SiftScopePoolC {
+    #[inline]
+    pub(crate) fn section(&self) -> Section<'_> {
+        unsafe { sift_scpool_section(self) }
+    }
     pub fn seal(&mut self) -> Result<(), SiftError> {
         if !self.spill.is_open() {
             return Ok(());
@@ -366,7 +370,7 @@ fn merge_runs(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scsort_finish<'a>(sr: &mut SiftScopeSortC) -> Result<Section<'a>, sift_host::SiftError> {
+pub fn sift_rs_f2a_scsort_finish<'a>(sr: &mut SiftScopeSortC) -> Result<Section<'a>, sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_pool(8);
         if sr.n > 0 {

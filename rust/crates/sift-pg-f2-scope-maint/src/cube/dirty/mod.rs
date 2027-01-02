@@ -10,7 +10,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::{
     scube_init_inner, scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
-    sift_scube_free, sift_smonth_find, sift_smonth_free,
+    sift_smonth_find, sift_smonth_free,
 };
 use crate::f2::cube::cubewire::scube_read_slice;
 use crate::f2::cube::dayblock::{

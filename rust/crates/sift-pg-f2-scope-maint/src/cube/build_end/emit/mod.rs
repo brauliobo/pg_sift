@@ -69,11 +69,7 @@ fn build_end_emit(
                 p.hdr.member_leaf = sp.member_leaf;
                 p.hdr.time_leaf = sp.time_leaf;
                 p.hdr.topk = u16::from(sp.topk);
-                sift_emit_parts(
-                    p,
-                    sp.source.cast::<crate::cube::abi::SiftScopePartSourceC>().as_ref(),
-                    sift_pg_base::guard::opt_slice(b.parts, b.nparts as usize),
-                );
+                sift_emit_parts(p, sp.source.cast::<crate::cube::abi::SiftScopePartSourceC>().as_ref(), b.parts());
                 p.hdr.total_granules = u64::from(b.total_granules);
                 p.hdr.schema_hash = sp.schema_hash;
                 p.hdr.meta_epoch = sp.meta_epoch;
@@ -100,10 +96,10 @@ fn build_end_emit(
                     p.hdr.reserved[0] = u64::from_ne_bytes(d);
                 }
                 p.l0.set(match out.len() {
-                    0 => sift_scpool_section(&b.l0pool),
+                    0 => b.l0pool.section(),
                     len => Section::unreadable(len),
                 });
-                p.l0_entries_sec.set(sift_scpool_section(&b.entries_pool));
+                p.l0_entries_sec.set(b.entries_pool.section());
                 p.l0_entries_untimed = !has_time;
                 p.legacy_f2 = sp.legacy_f2;
                 p.opt_stream_v2 = sp.opt_stream_v2;
@@ -154,7 +150,7 @@ fn build_end_emit(
                 b.em = ptr::null_mut();
                 if res_fin? {
                     em_pool.seal()?;
-                    em.entity_month.set(sift_scpool_section(em_pool));
+                    em.entity_month.set(em_pool.section());
                     if em.entity_month.len() > 0 {
                         em.hdr.flags |= SIFT_SMETA_EM_DAY_MASKS;
                     }
@@ -188,7 +184,7 @@ fn build_end_emit(
             if b.spills_open {
                 b.spills.seal()?;
             }
-            let l1_sec = sift_scpool_section(&b.l1pool);
+            let l1_sec = crate::cube::pool::sift_scpool_section(&b.l1pool);
             update_stream_room(&mut *b, &sp, &mut *st);
             let mut key_cx = ptr::null_mut();
             sift_f2a_allocset_exact_create(
@@ -259,7 +255,7 @@ fn build_end_emit(
                         sift_rs_f2a_sbld_fold_l1_to_l2(&mut *b, k)?;
                         sift_sbld_release_open_l1(k);
                     }
-                    let pc_folded = sift_rs_f2a_sbld_pcontrib_fold_key(b, k, &raw mut out_pcw, ki)?;
+                    let pc_folded = sift_rs_f2a_sbld_pcontrib_fold_key(b, k, Some(&mut out_pcw), ki)?;
                     sift_rs_f2a_emit_stream_key_begin(&mut *st)?;
                     let final_bytes = final_blk.as_ref().map_or(&[][..], PgBytes::as_slice);
                     if evictions > 0 && raw_n > 1 {
@@ -474,7 +470,7 @@ fn build_end_emit(
             let mut mp_pool = SiftScopePoolC::default();
             let mp_active = b.mpost.active;
             if mp_active {
-                crate::cube::pool::sift_scpool_init(&mut mp_pool, sift_pg_base::pg::context(b.run_cx), l1_lim)?;
+                mp_pool.init(sift_pg_base::pg::context(b.run_cx), l1_lim)?;
                 sift_scpool_attach_budget(&mut mp_pool, b.pool_budget);
                 let pids = if b.has_part_ids { b.part_ids } else { ptr::null() };
                 sift_rs_f2a_mpost_finish_source(

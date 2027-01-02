@@ -135,7 +135,7 @@ fn coalesce_run(
             });
         }
         {
-            sift_scube_free(&mut c_all);
+            crate::f2::cube::cube::scube_free_inner(&mut c_all);
             sift_smonth_free(&mut c_months);
             sift_sday_free(&mut c_days);
         }
@@ -467,7 +467,7 @@ pub(in crate::cube) fn sift_rs_f2a_join_key_stream(
         }
         sift_key_rec_free(rec, false);
         if all_inited {
-            sift_scube_free(&mut all);
+            crate::f2::cube::cube::scube_free_inner(&mut all);
         }
         sift_smonth_free(&mut months);
         if status.is_ok() {

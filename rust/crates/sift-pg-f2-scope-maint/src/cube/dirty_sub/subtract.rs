@@ -96,7 +96,7 @@ fn repair_l2_from_slices(
                 exact = ok;
                 if exact {
                     sift_scope_fold_repair(&mut repair.0, &cube, &mut l2r.all, loss_all, &mut seen)?;
-                    sift_scube_free(&mut cube);
+                    crate::f2::cube::cube::scube_free_inner(&mut cube);
                 }
             }
         }

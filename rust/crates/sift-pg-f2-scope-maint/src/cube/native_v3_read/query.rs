@@ -89,42 +89,40 @@ pub fn sift_rs_f2a_v3_excl_cube(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::abi::sift_f2a_phase_visit_v3(19);
-        let mut have = false;
-        if month == SIFT_SCOPE_NO_MONTH {
-            let ok = match v3_fold_excl_blobs(m, key_ord, ExclusionTarget::All(&mut *out, &mut have)) {
-                Ok(v) => v,
-                Err(e) => {
-                    if have {
-                        sift_scube_free(out);
-                    }
-                    return Err(e);
+    crate::f2::cube::abi::sift_f2a_phase_visit_v3(19);
+    let mut have = false;
+    if month == SIFT_SCOPE_NO_MONTH {
+        let ok = match v3_fold_excl_blobs(m, key_ord, ExclusionTarget::All(&mut *out, &mut have)) {
+            Ok(v) => v,
+            Err(e) => {
+                if have {
+                    crate::f2::cube::cube::scube_free_inner(out);
                 }
-            };
-            if !ok && have {
-                sift_scube_free(out);
+                return Err(e);
             }
-            *ok_out = ok && have;
-            return Ok(());
+        };
+        if !ok && have {
+            crate::f2::cube::cube::scube_free_inner(out);
         }
-        let ran = with_v3_excl_months(m, key_ord, |months| {
-            let e_s = sift_pg_base::guard::opt_slice(months.e, (months.n) as usize);
-            for i in 0..months.n {
-                let me = &e_s[i as usize];
-                if me.month_id == month && me.cube.row_count > 0 {
-                    v3_merge_cube_acc(out, &mut have, &me.cube)?;
-                    break;
-                }
-            }
-            *ok_out = have;
-            Ok(())
-        })?;
-        if !ran {
-            *ok_out = false;
-        }
-        Ok(())
+        *ok_out = ok && have;
+        return Ok(());
     }
+    let ran = with_v3_excl_months(m, key_ord, |months| {
+        let e_s = months.entries();
+        for i in 0..months.n {
+            let me = &e_s[i as usize];
+            if me.month_id == month && me.cube.row_count > 0 {
+                v3_merge_cube_acc(out, &mut have, &me.cube)?;
+                break;
+            }
+        }
+        *ok_out = have;
+        Ok(())
+    })?;
+    if !ran {
+        *ok_out = false;
+    }
+    Ok(())
 }
 fn with_v3_excl_months(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -155,29 +153,27 @@ fn v3_excl_month_range_inner(
     lo_m: i32,
     hi_m: i32,
 ) -> Result<Option<SiftScopeCubeAccC>, sift_host::SiftError> {
-    unsafe {
-        if lo_m > hi_m {
-            return Ok(None);
-        }
-        let mut have = false;
-        let mut acc = SiftScopeCubeAccC::default();
-        let ran = with_v3_excl_months(m, key_ord, |months| {
-            let e_s = sift_pg_base::guard::opt_slice(months.e, (months.n) as usize);
-            for i in 0..months.n {
-                let me = &e_s[i as usize];
-                if me.month_id >= lo_m && me.month_id <= hi_m && me.cube.row_count > 0 {
-                    if let Err(e) = v3_merge_cube_acc(&mut acc, &mut have, &me.cube) {
-                        if have {
-                            sift_scube_free(&mut acc);
-                        }
-                        return Err(e);
+    if lo_m > hi_m {
+        return Ok(None);
+    }
+    let mut have = false;
+    let mut acc = SiftScopeCubeAccC::default();
+    let ran = with_v3_excl_months(m, key_ord, |months| {
+        let e_s = months.entries();
+        for i in 0..months.n {
+            let me = &e_s[i as usize];
+            if me.month_id >= lo_m && me.month_id <= hi_m && me.cube.row_count > 0 {
+                if let Err(e) = v3_merge_cube_acc(&mut acc, &mut have, &me.cube) {
+                    if have {
+                        crate::f2::cube::cube::scube_free_inner(&mut acc);
                     }
+                    return Err(e);
                 }
             }
-            Ok(())
-        })?;
-        Ok((ran && have).then_some(acc))
-    }
+        }
+        Ok(())
+    })?;
+    Ok((ran && have).then_some(acc))
 }
 pub(in crate::cube) fn sift_rs_f2a_v3_excl_month_range_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -216,7 +212,7 @@ pub fn sift_rs_f2a_v3_excl_year_cube(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_v3_key_months(
+pub fn sift_rs_f2a_v3_key_months(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     months_out: &mut *mut i32,
@@ -263,7 +259,7 @@ pub unsafe fn sift_rs_f2a_v3_key_months(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_v3_excl_months(
+pub fn sift_rs_f2a_v3_excl_months(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     months_out: &mut *mut i32,
@@ -281,7 +277,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_months(
             let n = months.n as usize;
             let out = palloc(n * size_of::<i32>(), false).cast::<i32>();
             let out_s = sift_pg_base::guard::opt_slice_mut(out, n);
-            let e_s = sift_pg_base::guard::opt_slice(months.e, n);
+            let e_s = months.entries();
             for i in 0..n {
                 out_s[i] = e_s[i].month_id;
             }
@@ -302,7 +298,7 @@ fn read_month_range_cells<T: Record + Default>(
     need_c: crate::cube::abi::SiftScopeNeedMaskC,
     cell_info: impl Fn(&T) -> (i32, u64, u32),
 ) -> Result<Option<SiftScopeCubeAccC>, sift_host::SiftError> {
-    unsafe {
+    {
         let csz = size_of::<T>() as u64;
         let mut cell = T::default();
         let lo = crate::cube::common::lower_bound_u32(n, |mid| {
@@ -329,16 +325,16 @@ fn read_month_range_cells<T: Record + Default>(
             );
             if let Err(e) = res {
                 if have {
-                    sift_scube_free(&mut acc);
+                    crate::f2::cube::cube::scube_free_inner(&mut acc);
                 }
                 return Err(e);
             }
             if has_c {
                 if have {
-                    let st = crate::f2::cube::cube::sift_rs_f2a_scube_merge(&mut acc, &c);
-                    sift_scube_free(&mut c);
+                    let st = crate::f2::cube::cube::scube_merge_inner(&mut acc, &c);
+                    crate::f2::cube::cube::scube_free_inner(&mut c);
                     if st.is_err() {
-                        sift_scube_free(&mut acc);
+                        crate::f2::cube::cube::scube_free_inner(&mut acc);
                         return st.map(|()| None);
                     }
                 } else {

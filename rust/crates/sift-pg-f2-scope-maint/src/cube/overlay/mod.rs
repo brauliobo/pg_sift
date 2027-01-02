@@ -8,9 +8,7 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_key_refs, sift_f2a_scope_l1_can_serve, sift_f2a_scope_node_gross_cube,
     sift_f2a_scope_node_has_member, sift_f2a_scope_node_hits_any, sift_f2a_scope_node_refs,
 };
-use crate::f2::cube::cube::{
-    scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, sift_scube_free,
-};
+use crate::f2::cube::cube::{scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner};
 use crate::f2::cube::dayblock::sift_rs_f2a_scube_merge_leaves;
 use crate::f2::cube::{palloc, pfree};
 use crate::scope::store::entity::{RowsAsked, ScopeEntity};
@@ -23,7 +21,7 @@ pub(super) fn merge_and_free_cubes(
     dst: &mut SiftScopeCubeAccC,
     mut cubes: MemberCubes,
 ) -> Result<(), sift_host::SiftError> {
-    let merged = cubes.iter().flatten().try_for_each(|cube| unsafe { scube_merge_inner(dst, cube) });
+    let merged = cubes.iter().flatten().try_for_each(|cube| scube_merge_inner(dst, cube));
     free_member_cubes(&mut cubes);
     merged
 }
@@ -237,7 +235,7 @@ fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: &[u8], month: i32) -> bool 
         scope_month_of(sift_pg_base::guard::opt_slice(rows.time, rows.n as usize)[i]) == month
     }
 }
-unsafe fn scan_node(
+fn scan_node(
     m: &crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: &[[f64; 2]],
@@ -273,7 +271,7 @@ unsafe fn scan_node(
         Ok(())
     }
 }
-unsafe fn nodes_cube(
+fn nodes_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: &[[f64; 2]],
@@ -314,7 +312,7 @@ unsafe fn nodes_cube(
                         } else {
                             scube_merge_inner(&mut *out, &c)
                         };
-                        sift_scube_free(&mut c);
+                        crate::f2::cube::cube::scube_free_inner(&mut c);
                         mres?;
                     }
                 }

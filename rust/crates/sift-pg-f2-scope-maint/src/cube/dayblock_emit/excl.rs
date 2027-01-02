@@ -99,14 +99,12 @@ pub(super) fn emit_year_table_cells(
     dir_mcxt: &HostMemCtx,
     mut opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        for ye in sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) {
-            let (at, clen) = stream_cube_at(&mut *out, base, &ye.cube, opt.as_deref_mut())?;
-            let cell = SiftScopeYearCellC { key_ord, year: ye.year, cube_off: at, cube_len: clen, pad: 0 };
-            cells.push(dir_mcxt, init_cap, cell)?;
-        }
-        Ok(())
+    for ye in yt.entries() {
+        let (at, clen) = stream_cube_at(&mut *out, base, &ye.cube, opt.as_deref_mut())?;
+        let cell = SiftScopeYearCellC { key_ord, year: ye.year, cube_off: at, cube_len: clen, pad: 0 };
+        cells.push(dir_mcxt, init_cap, cell)?;
     }
+    Ok(())
 }
 fn stream_cube_at(
     out: &mut dyn ScopeOut,
@@ -184,7 +182,7 @@ pub fn sift_rs_f2a_emit_excl_key(
         sift_smonth_sort(&mut ex.months);
         ek.month_dir_off = months.len;
         ek.nmonths = ex.months.n as u16;
-        for me in sift_pg_base::guard::opt_slice(ex.months.e, ex.months.n.max(0) as usize) {
+        for me in ex.months.entries() {
             let (at, clen) = stream_cube_at(&mut *out, base, &me.cube, opt.as_deref_mut())?;
             let cell = SiftScopeExclMonthCellC { month_id: me.month_id, cube_len: clen, cube_off: at };
             months.push(dir_mcxt, 64, cell)?;

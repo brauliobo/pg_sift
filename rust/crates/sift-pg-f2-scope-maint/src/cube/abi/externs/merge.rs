@@ -130,7 +130,7 @@ pub fn sift_f2a_scope_merge_granules(job: &SiftScopeMergeJobC) -> u32 {
         if j.nparts == 0 {
             return 0;
         }
-        let last = &sift_pg_base::guard::opt_slice(j.parts, j.nparts as usize)[(j.nparts - 1) as usize];
+        let last = &j.parts()[(j.nparts - 1) as usize];
         last.base_granule_idx + last.ngranules
     }
 }

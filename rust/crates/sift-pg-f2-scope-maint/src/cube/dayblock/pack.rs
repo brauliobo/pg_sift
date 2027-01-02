@@ -56,11 +56,9 @@ pub(in crate::cube) fn sift_rs_f2a_syear_from_months(
         *y = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_smonth_sort(months);
         let (yr_tbl, mr) = (&mut *y, &*months);
-        for me in sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) {
+        for me in mr.entries() {
             let yr = sift_scope_year_of(me.month_id);
-            let need_new = yr_tbl.n == 0 || {
-                sift_pg_base::guard::opt_slice(yr_tbl.e, yr_tbl.n as usize)[yr_tbl.n as usize - 1].year != yr
-            };
+            let need_new = yr_tbl.n == 0 || { yr_tbl.entries()[yr_tbl.n as usize - 1].year != yr };
             if need_new {
                 if yr_tbl.n == yr_tbl.cap {
                     yr_tbl.cap = if yr_tbl.cap == 0 { 4 } else { yr_tbl.cap * 2 };
@@ -74,12 +72,12 @@ pub(in crate::cube) fn sift_rs_f2a_syear_from_months(
                 let idx = yr_tbl.n as usize;
                 sift_pg_base::zero::zero_slice(yr_tbl.e.add(idx), 1);
                 yr_tbl.n += 1;
-                let entry = &mut sift_pg_base::guard::opt_slice_mut(yr_tbl.e, yr_tbl.n as usize)[idx];
+                let entry = &mut yr_tbl.entries_mut()[idx];
                 entry.year = yr;
                 scube_init_inner(&mut entry.cube, shape)?;
             }
-            let dst_cube =
-                &mut sift_pg_base::guard::opt_slice_mut(yr_tbl.e, yr_tbl.n as usize)[yr_tbl.n as usize - 1].cube;
+            let last = yr_tbl.n as usize - 1;
+            let dst_cube = &mut yr_tbl.entries_mut()[last].cube;
             scube_merge_inner(dst_cube, &me.cube)?;
         }
         Ok(())
@@ -88,9 +86,9 @@ pub(in crate::cube) fn sift_rs_f2a_syear_from_months(
 pub fn sift_syear_free(y: &mut SiftScopeYearTableC) {
     unsafe {
         let yr = &mut *y;
-        let e_s = sift_pg_base::guard::opt_slice_mut(yr.e, yr.n as usize);
+        let e_s = yr.entries_mut();
         for e in e_s {
-            sift_scube_free(&mut e.cube);
+            crate::f2::cube::cube::scube_free_inner(&mut e.cube);
         }
         pfree(yr.e);
         *y = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -158,7 +156,7 @@ pub(crate) fn dayblock_pack_month_vec(
     let mstart_day = sift_scope_day_of(sift_scope_month_start(month_id));
     let mut mask = 0u32;
     for i in 0..nentries {
-        let de = unsafe { &sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(start + i) as usize] };
+        let de = &dtr.entries()[(start + i) as usize];
         let d = de.day_id - mstart_day;
         if !(0..31).contains(&d) {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "dayblock: day outside month"));

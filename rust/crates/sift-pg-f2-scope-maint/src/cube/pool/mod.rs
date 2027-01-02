@@ -127,6 +127,12 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
         Ok(())
     }
 }
+impl SiftScopePoolC {
+    #[inline]
+    pub(crate) fn init(&mut self, mcxt: &HostMemCtx, limit: u64) -> Result<(), sift_host::SiftError> {
+        unsafe { sift_scpool_init(self, mcxt, limit) }
+    }
+}
 pub(crate) unsafe fn sift_scpool_init(
     pr: &mut SiftScopePoolC,
     mcxt: &HostMemCtx,
@@ -134,7 +140,7 @@ pub(crate) unsafe fn sift_scpool_init(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_scpool_init_blk(pr, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS) }
 }
-pub unsafe fn sift_rs_f2a_scpool_init_entries(
+pub fn sift_rs_f2a_scpool_init_entries(
     pr: &mut SiftScopePoolC,
     parent: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
@@ -211,9 +217,9 @@ fn copy_blocks(pr: &mut SiftScopePoolC, src: &mut Spill, mut off: u64, mut len: 
     Ok(true)
 }
 fn next_pool_ref(p: &SiftScopePoolC, off: u64) -> u32 {
-    unsafe { sift_pg_base::guard::opt_slice(p.refs, p.nrefs as usize) }.partition_point(|r| r.off + r.len <= off) as u32
+    p.refs().partition_point(|r| r.off + r.len <= off) as u32
 }
-unsafe fn append_ref(p: &mut SiftScopePoolC, source: Section<'_>) -> Result<(), sift_host::SiftError> {
+fn append_ref(p: &mut SiftScopePoolC, source: Section<'_>) -> Result<(), sift_host::SiftError> {
     let len = source.len();
     unsafe {
         if p.nrefs > 0 {
@@ -380,7 +386,7 @@ impl ScopeOut for SiftScopePoolC {
             .map(core::cell::UnsafeCell::get)
             .is_some_and(|r| ptr::eq(r.cast(), self.borrow_source))
         {
-            unsafe { append_ref(self, s.range(off, len)?) }?;
+            append_ref(self, s.range(off, len)?)?;
             return Ok(true);
         }
         let Some(from) = s.reader::<SiftScopePoolC>().map(core::cell::UnsafeCell::get) else {
@@ -394,14 +400,14 @@ impl ScopeOut for SiftScopePoolC {
         s.range(off, len)?;
         off += s.reader_off();
         // SAFETY: `refs` holds `nrefs` references.
-        let refs = unsafe { sift_pg_base::guard::opt_slice(from.refs, from.nrefs as usize) };
+        let refs = from.refs();
         let mut i = next_pool_ref(from, off) as usize;
         while len > 0 {
             let next = refs.get(i);
             let take = match next {
                 Some(r) if off >= r.off => {
                     let take = len.min(r.off + r.len - off);
-                    unsafe { append_ref(self, r.source.get().range(off - r.off, take)?) }?;
+                    append_ref(self, r.source.get().range(off - r.off, take)?)?;
                     i += 1;
                     take
                 }

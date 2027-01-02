@@ -63,6 +63,18 @@ pub struct SiftScopeYearTableC {
     pub e: *mut SiftScopeYearEntryC,
 }
 sift_pg_base::from_zeros!(SiftScopeYearTableC);
+impl SiftScopeYearTableC {
+    #[inline]
+    pub(crate) fn entries(&self) -> &[SiftScopeYearEntryC] {
+        // SAFETY: `e` has at least `n` initialized entries.
+        unsafe { sift_pg_base::guard::opt_slice(self.e, self.n as usize) }
+    }
+    #[inline]
+    pub(crate) fn entries_mut(&mut self) -> &mut [SiftScopeYearEntryC] {
+        // SAFETY: `e` has at least `n` initialized entries.
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.e, self.n as usize) }
+    }
+}
 /// C-ABI mirror of `EmSlotHdr`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -129,19 +141,16 @@ pub struct SiftPairRunC {
     pub mult: u64,
 }
 sift_pg_base::from_zeros!(SiftPairRunC);
-/// C-ABI mirror of `SiftPck2Stage`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+/// Staging buffer for pair-checkpoint v2 block encoding.
+#[derive(Clone, Debug)]
 pub struct SiftPck2StageC {
     pub members: [i64; SIFT_PAIR_CKPT_V2_BLOCK as usize],
     pub run_off: [u32; (SIFT_PAIR_CKPT_V2_BLOCK as usize) + 1],
     pub nmembers: u16,
     pub all_single: bool,
     pub has_mult: bool,
-    pub keys: *mut i64,
-    pub mults: *mut u64,
-    pub nruns: u32,
-    pub rcap: u32,
+    pub keys: Vec<i64>,
+    pub mults: Vec<u64>,
 }
 impl SiftPck2StageC {
     pub const fn default_empty() -> Self {
@@ -151,11 +160,18 @@ impl SiftPck2StageC {
             nmembers: 0,
             all_single: true,
             has_mult: false,
-            keys: core::ptr::null_mut(),
-            mults: core::ptr::null_mut(),
-            nruns: 0,
-            rcap: 0,
+            keys: Vec::new(),
+            mults: Vec::new(),
         }
+    }
+    #[inline]
+    pub fn nruns(&self) -> u32 {
+        self.keys.len() as u32
+    }
+    #[inline]
+    pub fn clear_runs(&mut self) {
+        self.keys.clear();
+        self.mults.clear();
     }
 }
 /// C-ABI mirror of `EmSpillRun`.
@@ -213,6 +229,18 @@ pub struct SiftScopePoolC {
     pub(crate) spill: crate::f2::cube::spill::Spill,
 }
 sift_pg_base::from_zeros!(SiftScopePoolC);
+impl SiftScopePoolC {
+    #[inline]
+    pub(crate) fn refs(&self) -> &[SiftScopePoolRefC] {
+        // SAFETY: `refs` and `nrefs` are managed exclusively by `SiftScopePoolC`.
+        unsafe { sift_pg_base::guard::opt_slice(self.refs, self.nrefs as usize) }
+    }
+    #[inline]
+    pub(crate) fn owned_bytes(&self) -> &[u8] {
+        // SAFETY: `bytes.data` has `bytes.len` initialized bytes.
+        unsafe { sift_pg_base::guard::opt_slice(self.bytes.data.cast::<u8>(), self.bytes.len as usize) }
+    }
+}
 impl Default for SiftScopePoolC {
     fn default() -> Self {
         sift_pg_base::zero::FromZeros::new_zeroed()

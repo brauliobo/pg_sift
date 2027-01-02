@@ -9,7 +9,7 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_write_months_ex, sift_f2a_spec_join_info,
 };
 use crate::f2::cube::cube::{
-    scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube, sift_scube_free,
+    scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_write_ex;
 use crate::f2::cube::dayblock::{
@@ -148,7 +148,7 @@ pub(in crate::cube) fn sift_rs_f2a_l1_encode_full_ex(
                 for de in dyr.entries() {
                     drows += de.row_count;
                 }
-                let e_s = sift_pg_base::guard::opt_slice(mr.e, mr.n as usize);
+                let e_s = mr.entries();
                 for i in 0..(mr.n as usize) {
                     let mc = &e_s[i].cube;
                     if !shape_equal_ref(&dyr.shape, &mc.shape) {

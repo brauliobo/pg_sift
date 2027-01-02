@@ -267,7 +267,7 @@ pub(in crate::cube) fn sift_rs_f2a_em_fold_granule(
         if by_month && !gcr.months.is_null() {
             let mt = &*gcr.months;
             if mt.n > 0 {
-                for me in sift_pg_base::guard::opt_slice(mt.e, mt.n.max(0) as usize) {
+                for me in mt.entries() {
                     sift_rs_f2a_em_add_cube_map(Some(a), entity_id, me.month_id, is_excl, &me.cube)?;
                 }
                 return Ok(false);

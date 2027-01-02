@@ -7,17 +7,13 @@ fn sub_months_dsets_exact(
     part_id: u64,
     dsets: u32,
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let mut rem = 0u32;
-        let e_s = sift_pg_base::guard::opt_slice_mut(months.e, months.n as usize);
-        for i in 0..(months.n as usize) {
-            let mut ml = SiftScopeSubLossC { dsets, ..Default::default() };
-            let me = &mut e_s[i];
-            sub_cube_dsets_exact(&mut me.cube, gone, me.month_id, part_id, &mut ml)?;
-            rem |= ml.dsets;
-        }
-        Ok(rem)
+    let mut rem = 0u32;
+    for me in months.entries_mut() {
+        let mut ml = SiftScopeSubLossC { dsets, ..Default::default() };
+        sub_cube_dsets_exact(&mut me.cube, gone, me.month_id, part_id, &mut ml)?;
+        rem |= ml.dsets;
     }
+    Ok(rem)
 }
 pub fn sift_rs_f2a_scope_sub_dsets_exact(
     st_in: &mut SiftKeySubStateC,
@@ -234,7 +230,7 @@ pub fn sift_rs_f2a_scope_add_gran_into(
     dr: &mut SiftKeySubStateC,
     gr: &SiftKeySubStateC,
 ) -> Result<(), sift_host::SiftError> {
-    let st = unsafe { scube_merge_inner(&mut dr.all, &gr.all) };
+    let st = scube_merge_inner(&mut dr.all, &gr.all);
     if !st.is_ok() || !dr.has_time {
         return st;
     }

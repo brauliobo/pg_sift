@@ -14,23 +14,23 @@ use super::topk::{
 use crate::scope::store::entity::ScopeEntity;
 use core::ptr;
 #[inline]
-pub(crate) unsafe fn rs_void(f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+pub(crate) fn rs_void(f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
     unsafe { pg_global::result(f) };
 }
 #[inline]
 pub(crate) unsafe fn rs_ret<T>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
     let mut out = None;
-    unsafe { rs_void(|| f().map(|v| out = Some(v))) };
+    rs_void(|| f().map(|v| out = Some(v)));
     unsafe { out.unwrap_unchecked() }
 }
 #[inline]
-pub(super) unsafe fn rs_out<T: Copy>(init: T, f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>) -> T {
+pub(super) fn rs_out<T: Copy>(init: T, f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>) -> T {
     let mut out = init;
-    unsafe { rs_void(|| f(&mut out)) };
+    rs_void(|| f(&mut out));
     out
 }
 pub(crate) fn sift_scope_member_keys_exact(m: &SiftScopeMetaC) -> bool {
-    unsafe { rs_out(false, |o| sift_rs_f2a_scope_member_keys_exact(m, &mut *o)) }
+    rs_out(false, |o| sift_rs_f2a_scope_member_keys_exact(m, &mut *o))
 }
 pub(crate) unsafe fn sift_scope_member_pairmap(m: &SiftScopeMetaC) -> *mut SiftScopePairMapC {
     unsafe {
@@ -71,7 +71,7 @@ pub(crate) fn sift_scope_monthmap_nmonths(m: &SiftScopeMetaC, r: &SiftScopeL2Roo
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn sift_scope_monthmap_ngranules(m: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_ngranules(m, r, &mut *o)) }
+    rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_ngranules(m, r, &mut *o))
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn sift_scope_monthmap_buckets(
@@ -90,7 +90,7 @@ pub(crate) fn sift_scope_monthmap_bucket_granules(
     out: &mut [u32],
     max: u32,
 ) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_bucket_granules(m, r, b, &mut out[..max as usize], &mut *o)) }
+    rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_bucket_granules(m, r, b, &mut out[..max as usize], &mut *o))
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_latest(

@@ -16,7 +16,7 @@ use crate::f2::cube::build_l1::{
 };
 use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
 use crate::f2::cube::common::{em_min_rows, try_regrow_in};
-use crate::f2::cube::cube::{scube_init_group_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge_cube};
+use crate::f2::cube::cube::{scube_init_group_inner, sift_rs_f2a_smonth_merge_cube};
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_dump, sift_rs_f2a_scube_undump};
 use crate::f2::cube::ent_month::{sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin};
 use crate::f2::cube::ent_month_part::sift_em_live;
@@ -298,7 +298,7 @@ impl RustScopeBuild {
         }
     }
 }
-unsafe fn new_key(
+fn new_key(
     v: &crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     ord: u32,

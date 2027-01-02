@@ -6,7 +6,7 @@ use crate::f2::cube::abi::{
 pub use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
 use crate::f2::cube::cube::{
     scope_month_of, scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge_cube, sift_scope_month_first,
-    sift_scope_shape_compatible, sift_scube_free, sift_scube_free_tables, sift_smonth_free, sift_smonth_sort,
+    sift_scope_shape_compatible, sift_scube_free_tables, sift_smonth_free, sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::{scube_read_slice, scube_write_ex_vec};
 use crate::f2::cube::dayblock_sparse::{
@@ -315,13 +315,7 @@ fn sday_slot(tr: &mut SiftScopeDayTableC, day_id: i32, shape: SiftScopeShapeC) -
         Ok(at as usize)
     }
 }
-unsafe fn sday_add_leaf_row(
-    t: &mut SiftScopeDayTableC,
-    index: usize,
-    r: &SiftScopeRowsC,
-    row: u32,
-    bin_cut: &[[f64; 2]],
-) {
+fn sday_add_leaf_row(t: &mut SiftScopeDayTableC, index: usize, r: &SiftScopeRowsC, row: u32, bin_cut: &[[f64; 2]]) {
     unsafe {
         let shape = t.shape;
         let (de, leaves) = t.entry_and_leaves_mut(index);
@@ -352,24 +346,22 @@ unsafe fn sday_add_leaf_row(
         de.row_count += 1;
     }
 }
-pub unsafe fn sift_rs_f2a_sday_add_rows(
+pub fn sift_rs_f2a_sday_add_rows(
     t: &mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     r: &SiftScopeRowsC,
     selected: impl IntoIterator<Item = u32>,
     bin_cut: &[[f64; 2]],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let t = &mut *t;
-        crate::f2::cube::for_each_timed_row(r, selected, |row, ts| {
-            if !sift_day_time_ok(ts) {
-                return Ok(());
-            }
-            let de = sday_slot(t, sift_scope_day_of(ts), shape)?;
-            sday_add_leaf_row(t, de, r, row, bin_cut);
-            Ok(())
-        })
-    }
+    let t = &mut *t;
+    crate::f2::cube::for_each_timed_row(r, selected, |row, ts| {
+        if !sift_day_time_ok(ts) {
+            return Ok(());
+        }
+        let de = sday_slot(t, sift_scope_day_of(ts), shape)?;
+        sday_add_leaf_row(t, de, r, row, bin_cut);
+        Ok(())
+    })
 }
 fn sday_merge_leaves(
     t: &mut SiftScopeDayTableC,

@@ -38,7 +38,7 @@ use crate::f2::cube::part_contrib::{
     sift_rs_f2a_pcw_init_budget, sift_rs_f2a_pcw_set_borrow_source, sift_u64_in_sorted,
 };
 use crate::f2::cube::part_contrib_codec::pcontrib_hdr;
-use crate::f2::cube::pool::{pool_take, sift_scpool_close, sift_scpool_section};
+use crate::f2::cube::pool::{pool_take, sift_scpool_close};
 use crate::f2::cube::ring_io::{sift_rs_f2a_scope_topk_append_blocks, sift_rs_f2a_scope_topk_can_append};
 use crate::f2::cube::route::{sift_rs_f2a_scope_ent_route, sift_rs_f2a_scope_member_keys};
 use crate::f2::cube::{palloc, pfree};
@@ -46,7 +46,6 @@ use crate::host::sift_host_current_mcxt;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
-use sift_pg_base::guard::opt_slice;
 const EM_AFFECTED_CAP: usize = 4096;
 const EM_UNMAPPED_SCAN_MAX: u64 = 1024;
 use crate::f2::consts::SIFT_ROUTE_NONE;
@@ -194,7 +193,7 @@ fn em_collect_affected_ents(
                 out.push(eid);
             }
         }
-        let plans_s = sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize);
+        let plans_s = snap.plans();
         for p in 0..(snap.nplans as usize) {
             let pl = &plans_s[p];
             if pl.old.is_null() || pl.dirty_node.is_null() {
@@ -256,7 +255,7 @@ fn em_mark_affected_granules(
     unsafe {
         let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
         let mut live_bits = vec![0u64; nwords];
-        for pe in opt_slice(snap.parts, snap.nparts as usize) {
+        for pe in snap.parts() {
             if pe.part_gen == 0 || pe.base_granule_idx >= snap.all_lo {
                 continue;
             }
