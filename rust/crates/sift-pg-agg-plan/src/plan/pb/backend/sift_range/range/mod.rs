@@ -146,10 +146,7 @@ fn constant_list(value: PgRef<'_, sys::Const>) -> Result<PgListRef<'_, sys::Node
     if value.constisnull() {
         return Ok(PgListRef::NIL);
     }
-    Ok(sift_pg_base::pg::build::PgListBuf::list_in(
-        unsafe { sift_pg_base::pg::context(ptr::null_mut()) },
-        &[Some(value.node())],
-    )?)
+    Ok(sift_pg_base::pg::build::PgListBuf::list_in(crate::plan::pb::current_mcxt(), &[Some(value.node())])?)
 }
 pub(crate) fn range_clause_selec(
     rt: NodeOpt<'_>,
@@ -292,13 +289,12 @@ pub(crate) fn range_clause_selec(
     Ok(())
 }
 unsafe extern "C" {
-    fn sift_ap_card_zone(stats: *const c_void, leaf: u32, column: u32, out: &mut [u64; 4]);
+    safe fn sift_ap_card_zone(stats: CardStatsView<'_>, leaf: u32, column: u32, out: &mut [u64; 4]);
 }
 /// The rows that are null, the flags, and the lowest and highest value of `column` in the sample of `leaf`.
 pub(crate) fn range_stats(stats: CardStatsView<'_>, leaf: u32, column: u32) -> (u64, u64, i64, i64) {
     let mut out = [0u64; 4];
-    // SAFETY: `stats` is the live view of the statistics.
-    unsafe { sift_ap_card_zone(stats.as_ptr().cast(), leaf, column, &mut out) };
+    sift_ap_card_zone(stats, leaf, column, &mut out);
     (out[0], out[1], out[2] as i64, out[3] as i64)
 }
 pub(crate) fn range_bound(

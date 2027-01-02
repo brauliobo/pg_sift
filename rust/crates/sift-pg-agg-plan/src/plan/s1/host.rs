@@ -8,20 +8,6 @@ use crate::plan::s1::ast;
 use core::ptr;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
-#[inline]
-pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
-    let mut out = default;
-    unsafe {
-        pg_global::call(|eb| {
-            run_ffi(eb, || {
-                out = f()?;
-                Ok(())
-            })
-        });
-    }
-    out
-}
 #[inline]
 pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
     static VARS: std::sync::OnceLock<(u32, u32, u32)> = std::sync::OnceLock::new();
@@ -33,7 +19,7 @@ pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
     let _ = VARS.set(v);
     Ok(v)
 }
-pub use sift_pg_agg_exec::shared::plan::s1::{S1Io, handle, s1_enter};
+pub use sift_pg_agg_exec::shared::plan::s1::{S1Io, handle, s1_enter, s1_pg_call};
 pub fn pg_make_zero_const(ty: u32) -> Result<u64, SiftError> {
     if ty == 20 { pg_make_i64_const(0) } else { pg_make_const(1700, 0, -1, -1, false, false, 0, true) }
 }

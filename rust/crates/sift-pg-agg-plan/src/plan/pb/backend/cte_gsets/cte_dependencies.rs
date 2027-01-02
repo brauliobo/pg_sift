@@ -9,7 +9,6 @@ use crate::plan::host::scope::run::hash_search;
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgNode, SiftErrBuf, SiftStatus};
-use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::externs::{hash_seq_init, hash_seq_search};
 use sift_pg_base::pg::pg_try_call;
@@ -19,18 +18,18 @@ use sift_plan_ir::cte::hoist_fences::DeferredFence;
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
 
 unsafe extern "C" {
-    fn sift_ap_adaptive_plan(
-        parse: *mut sys::Query,
+    safe fn sift_ap_adaptive_plan<'a>(
+        parse: NodeOpt<'a>,
         sql: *const core::ffi::c_char,
         cursor_options: c_int,
-        params: sys::ParamListInfo,
-        snapshot: *const sys::Query,
-        plan_cx: sys::MemoryContext,
-        caller_cx: sys::MemoryContext,
-        plain: *const sys::PlannedStmt,
-        rewritten: *const sys::PlannedStmt,
-        out: &mut *mut sys::PlannedStmt,
-        err: *mut SiftErrBuf,
+        params: NodeOpt<'a>,
+        snapshot: NodeOpt<'a>,
+        plan_cx: CxOpt<'a>,
+        caller_cx: CxOpt<'a>,
+        plain: NodeOpt<'a>,
+        rewritten: NodeOpt<'a>,
+        out: &mut NodeOpt<'a>,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus;
 }
 
@@ -162,26 +161,24 @@ pub(crate) fn copy_values<'a>(
     plain: NodeOpt<'a>,
     rewritten: NodeOpt<'a>,
 ) -> Result<NodeOpt<'a>, sift_host::SiftError> {
-    let (parse, bound_params) = (pp.parse.as_ptr(), pp.bound_params.as_ptr());
     let sql = pp.query_string.map_or(ptr::null(), |s| s.as_ptr());
-    let mut plan = ptr::null_mut();
-    // SAFETY: the planner hook gave the query, and the caller the contexts and snapshots.
-    unsafe {
-        host_result!(sift_ap_adaptive_plan(
-            parse.cast(),
+    let mut plan = None;
+    sift_pg_base::guard::call_host(|err| {
+        sift_ap_adaptive_plan(
+            pp.parse,
             sql,
             pp.cursor_options as c_int,
-            bound_params.cast(),
-            alt_snap.as_ptr().cast(),
-            plan_cx.as_ptr().cast(),
-            caller_cx.as_ptr().cast(),
-            plain.as_ptr().cast(),
-            rewritten.as_ptr().cast(),
+            pp.bound_params,
+            alt_snap,
+            plan_cx,
+            caller_cx,
+            plain,
+            rewritten,
             &mut plan,
-        ))
-    }?;
-    // SAFETY: `plan` is null or a live `PlannedStmt`.
-    Ok(unsafe { PgRef::from_raw(plan.cast()) })
+            err,
+        )
+    })?;
+    Ok(plan)
 }
 pub(crate) fn local_walk(
     query: NodeOpt<'_>,

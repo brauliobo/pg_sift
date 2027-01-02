@@ -376,7 +376,7 @@ pub fn score_column(
 }
 fn new_plan<'a>(group: &GroupPlan<'a>, members: bool) -> Result<&'a mut CAggPlan, SiftError> {
     use sift_pg_base::pg::McxtOps;
-    let memory = unsafe { sift_pg_base::pg::context(ptr::null_mut()) };
+    let memory = crate::plan::pb::current_mcxt();
     let plan = &mut memory.alloc_zeroed_slice::<CAggPlan>(1)?[0];
     plan.root = group.root.as_ptr().cast();
     plan.rel = group.input.as_ptr().cast();

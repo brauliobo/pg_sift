@@ -55,6 +55,19 @@ pub fn pg_list_free<T>(list: PgListRef<'_, T>) -> Result<(), SiftError> {
     Ok(())
 }
 #[inline]
+pub(crate) fn current_mcxt<'a>() -> sift_pg_base::pg::McxtRef<'a> {
+    // SAFETY: `CurrentMemoryContext` is always live during planning/execution.
+    unsafe { sift_pg_base::pg::context(::core::ptr::null_mut()) }
+}
+#[inline]
+pub(crate) fn cstr_ref<'a>(p: Option<PgRef<'a, c_char>>) -> Option<&'a str> {
+    p.and_then(|r| unsafe { cstr_opt(r.as_ptr()) })
+}
+#[inline]
+pub(crate) fn cstr_node_ref<'a>(p: NodeOpt<'a>) -> Option<&'a str> {
+    p.and_then(|r| unsafe { cstr_opt(r.as_ptr().cast()) })
+}
+#[inline]
 pub fn pg_mcxt_reset(cx: sift_pg_base::pg::McxtRef<'_>) -> Result<(), SiftError> {
     pg::reset_context(cx.as_ptr().cast()).map(|_| ())
 }

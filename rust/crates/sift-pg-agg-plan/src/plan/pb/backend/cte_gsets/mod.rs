@@ -33,21 +33,20 @@ use crate::plan::tail::key_push::sift_agg_union_buckets_rewrite;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 unsafe extern "C" {
-    fn sift_ap_planner_hook(
-        parse: *mut sys::Query,
+    safe fn sift_ap_planner_hook<'a>(
+        parse: Option<PgRef<'a, PgNode>>,
         sql: *const core::ffi::c_char,
         cursor_options: c_int,
-        params: sys::ParamListInfo,
-        out: &mut *mut sys::PlannedStmt,
-        err: *mut SiftErrBuf,
+        params: Option<PgRef<'a, PgNode>>,
+        out: &mut Option<PgRef<'a, PgNode>>,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_ap_cte_mark_scannable(
-        query: *mut sys::Query,
-        walk: *mut crate::plan::ir::emit::CCteWalk,
-        out: &mut *mut sys::List,
-        err: *mut SiftErrBuf,
+    safe fn sift_ap_cte_mark_scannable<'a>(
+        query: Option<PgRef<'a, PgNode>>,
+        walk: &mut crate::plan::ir::emit::CCteWalk,
+        out: &mut PgListRef<'a, sift_pg_sys::pg::Node>,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn deparse_context_for(alias: *const core::ffi::c_char, relid: u32) -> *mut c_void;
 }
@@ -158,16 +157,12 @@ pub(crate) fn statement_flags(p: Option<PgRef<'_, PgNode>>) -> Result<u64, SiftE
 pub(crate) fn copy_reader<'a>(
     pp: crate::plan::pb::cte::PlannerParams<'a>,
 ) -> Result<Option<PgRef<'a, PgNode>>, SiftError> {
-    let parse = pp.parse.map_or(ptr::null_mut(), PgRef::as_ptr);
     let sql = pp.query_string.map_or(ptr::null(), |s| s.as_ptr());
-    let params = pp.bound_params.map_or(ptr::null_mut(), PgRef::as_ptr);
-    let mut plan = ptr::null_mut();
-    // SAFETY: the planner hook gave the query, its text and its parameters.
-    unsafe {
-        host_result!(sift_ap_planner_hook(parse.cast(), sql, pp.cursor_options as c_int, params.cast(), &mut plan,))
-    }?;
-    // SAFETY: `plan` is null or a live `PlannedStmt`.
-    Ok(unsafe { PgRef::from_raw(plan.cast()) })
+    let mut plan = None;
+    sift_pg_base::guard::call_host(|err| {
+        sift_ap_planner_hook(pp.parse, sql, pp.cursor_options as c_int, pp.bound_params, &mut plan, err)
+    })?;
+    Ok(plan)
 }
 pub(crate) fn move_readers(query: Option<PgRef<'_, PgNode>>) -> Result<(), SiftError> {
     sift_plan_ir::cte::scan_driver::run_move_readers(&mut crate::plan::bridge::pg_ast::PgCteHost::default(), query)
@@ -185,11 +180,9 @@ pub(crate) fn init_walk<'a>(
         pg::free_list(state.keep_materialized)?;
         state.keep_materialized = crate::plan::cte::exports::prepare_filters_impl(query, false)?.as_ptr();
     }
-    let mut out = ptr::null_mut();
-    // SAFETY: the walk was just set up for the query.
-    unsafe { host_result!(sift_ap_cte_mark_scannable(query.as_ptr().cast(), state, &mut out)) }?;
-    // SAFETY: `out` is NIL or a live PG `List` of `Query` nodes.
-    Ok(unsafe { PgListRef::from_raw(out) })
+    let mut out = PgListRef::default();
+    sift_pg_base::guard::call_host(|err| sift_ap_cte_mark_scannable(query, state, &mut out, err))?;
+    Ok(out)
 }
 pub(crate) struct ReadCteResult<'a> {
     pub(crate) bc: Vec<i32>,

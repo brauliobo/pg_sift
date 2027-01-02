@@ -51,7 +51,7 @@ fn member_flags<'a>(
     }
     let mut rest = None;
     let members = unnest_path_members_inner(c, &mut rest)?;
-    let mut flags = PgListBuf::new_in(unsafe { sift_pg_base::pg::context(ptr::null_mut()) });
+    let mut flags = PgListBuf::new_in(crate::plan::pb::current_mcxt());
     for item in crate::plan::pb::node_list(members).iter().map(crate::pg::opt_abi) {
         let Some(q) = (unsafe { unnest_test_qual_impl(&*p.as_ptr().cast(), item)? }) else {
             return Ok((PgListRef::NIL, rest));

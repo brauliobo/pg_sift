@@ -10,7 +10,6 @@ use crate::plan::consts::{
 };
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
-use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
 
@@ -299,7 +298,7 @@ pub fn text_qual_of_rs<'a>(clause: Expr<'a>, relid: u32, q: NodeOpt<'_>) -> Resu
         return Ok((false, left));
     }
     use sift_pg_base::pg::McxtOps as _;
-    let cx = unsafe { sift_pg_base::pg::context(ptr::null_mut()) };
+    let cx = crate::plan::pb::current_mcxt();
     let bytes = backend::run::literal_bytes(cx, text)?;
     if kind == 1 || kind == 2 {
         query::node_fields::write_text_qual(q, bytes, if kind == 2 { 2 } else { 0 }, 0);

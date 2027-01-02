@@ -371,7 +371,7 @@ pub fn unforced_cost(cost: f64) -> Result<f64, SiftError> {
     Ok(sift_agg_unforced(cost))
 }
 pub fn participants(workers: i64) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(unsafe { pg_try_call(|| (sift_agg_par_participants((workers as u64) as i32)).to_bits()) }?))
+    Ok(sift_agg_par_participants(workers as i32))
 }
 pub fn nulled_placeholder(placeholder: NodeOpt<'_>, root: PlanRootOpt<'_>) -> Result<u64, SiftError> {
     sift_agg_nulled_placeholder(placeholder, root).map(u64::from)

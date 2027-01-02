@@ -41,8 +41,7 @@ pub(crate) fn find_indexes(
     second_am: u64,
 ) -> Result<PgOidList<'_>, SiftError> {
     let il = pg::relation_indexes(relation.as_ptr().cast())?;
-    let mut ixs =
-        sift_pg_base::pg::build::PgListBuf::<sys::Oid>::new_in(unsafe { sift_pg_base::pg::context(ptr::null_mut()) });
+    let mut ixs = sift_pg_base::pg::build::PgListBuf::<sys::Oid>::new_in(crate::plan::pb::current_mcxt());
     for ix in crate::pg::planner_oids(&il.cast()).iter() {
         let ix = u64::from(ix);
         let am = pg::relation_am(ix)?;

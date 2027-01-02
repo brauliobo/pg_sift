@@ -16,20 +16,19 @@ use sift_agg_exec::bounds::Range;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::externs::{cstring_to_text_with_len, tuplestore_putvalues};
 use sift_pg_base::guard::call_host;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{exprs, guard, pg_try_call};
 use sift_pg_sys::pg::{PlannedStmt, get_am_name, pnstrdup};
 unsafe extern "C" {
-    fn sift_ap_refusal_notice(
+    safe fn sift_ap_refusal_notice(
         slug: *const core::ffi::c_char,
         reason: *const core::ffi::c_char,
         reason_len: i32,
         arm: *const core::ffi::c_char,
         arm_len: i32,
         action: *const core::ffi::c_char,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus;
     safe fn sift_ap_define_refusal_gucs(err: &mut SiftErrBuf) -> SiftStatus;
     safe fn sift_ap_card_ensure_col(stats: NodeOpt<'_>, column: u32, err: &mut SiftErrBuf) -> SiftStatus;
@@ -197,10 +196,9 @@ pub(crate) struct RefusalNotice {
 impl RefusalNotice {
     pub(crate) fn execute(self) -> Result<(), SiftError> {
         let (reason_len, name_len) = (self.reason_len as i32, self.name_len as i32);
-        // SAFETY: the texts live for the call, and the sized ones hold their lengths.
-        unsafe {
-            host_result!(sift_ap_refusal_notice(self.slug, self.reason, reason_len, self.name, name_len, self.action))
-        }
+        call_host(|err| {
+            sift_ap_refusal_notice(self.slug, self.reason, reason_len, self.name, name_len, self.action, err)
+        })
     }
 }
 /// Checks that the user may read what the statement reads.

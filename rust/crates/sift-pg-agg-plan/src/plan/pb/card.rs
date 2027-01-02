@@ -399,7 +399,7 @@ pub fn fill_c_card_query(
     out_c: &mut core::mem::MaybeUninit<AggCardQuery>,
 ) -> Result<(), SiftError> {
     use sift_pg_base::pg::McxtOps;
-    let memory = unsafe { sift_pg_base::pg::context(ptr::null_mut()) };
+    let memory = crate::plan::pb::current_mcxt();
     let vals = if buf.vals.is_empty() { &mut [][..] } else { memory.alloc_slice(&buf.vals)? };
     let query = out_c.as_mut_ptr();
     let preds = unsafe { &raw mut (*query).preds }.cast();

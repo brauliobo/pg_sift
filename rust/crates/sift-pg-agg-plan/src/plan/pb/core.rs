@@ -429,7 +429,7 @@ pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<Option<PgRef<'_, Sift
     if let Some(cached) = backend::run::memos::cached_specs(index, text_cstr)? {
         return Ok(Some(cached));
     }
-    let cx = backend::run::memos::specs_context(unsafe { sift_pg_base::pg::context(ptr::null_mut()) })?;
+    let cx = backend::run::memos::specs_context(crate::plan::pb::current_mcxt())?;
     let specs = match scope_parse_rs(cx, text_cstr)? {
         Ok(specs) => specs,
         Err(msg) => {

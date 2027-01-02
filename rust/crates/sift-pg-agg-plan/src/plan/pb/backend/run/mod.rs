@@ -60,23 +60,23 @@ unsafe extern "C" {
         sql: &mut *mut c_void,
         err: &mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_ap_explain_prepared(
-        execute: *const c_void,
-        sql: *const c_void,
+    safe fn sift_ap_explain_prepared(
+        execute: PgRef<'_, sys::Node>,
+        sql: *const c_char,
         out: &mut [*mut PgNode; 7],
         nparams: &mut i64,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_ap_replan(
-        raw: *mut c_void,
-        sql: *mut c_void,
-        types: *mut c_void,
+    safe fn sift_ap_replan<'a>(
+        raw: Option<PgRef<'a, sys::RawStmt>>,
+        sql: *const c_char,
+        types: *const u32,
         ntypes: c_int,
-        params: *mut c_void,
-        out: &mut *mut c_void,
-        err: *mut SiftErrBuf,
+        params: Option<PgRef<'a, sys::ParamListInfoData>>,
+        out: &mut Option<PgRef<'a, sys::PlannedStmt>>,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_ap_release_plan(cached: *mut c_void, estate: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    safe fn sift_ap_release_plan(cached: *mut PgNode, estate: *mut PgNode, err: &mut SiftErrBuf) -> SiftStatus;
 }
 fn scope_relation(v: &ScopeRelDecl) -> Result<super::abi::ScopeRelation, SiftError> {
     use sift_pg_base::pg::gateway::pstrdup_checked;
@@ -418,14 +418,9 @@ pub(crate) fn prepared_plan(
     visit: impl FnOnce(ExplainPlan<'_>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let (mut plan, mut nparams) = ([core::ptr::null_mut::<PgNode>(); 7], 0i64);
-    unsafe {
-        host_result!(sift_ap_explain_prepared(
-            input.stmt.as_ptr().cast(),
-            input.query.as_ptr().cast(),
-            &mut plan,
-            &mut nparams
-        ))
-    }?;
+    sift_pg_base::guard::call_host(|err| {
+        sift_ap_explain_prepared(input.stmt, input.query.as_ptr(), &mut plan, &mut nparams, err)
+    })?;
     let [raw, sql, statements, types, params, cached, estate] = plan;
     let result = unsafe {
         visit(ExplainPlan {
@@ -436,22 +431,15 @@ pub(crate) fn prepared_plan(
             params: PgRef::from_raw(params.cast()),
         })
     };
-    result.and(unsafe { host_result!(sift_ap_release_plan(cached.cast(), estate.cast())) })
+    result.and(sift_pg_base::guard::call_host(|err| sift_ap_release_plan(cached, estate, err)))
 }
 pub(crate) fn replan<'a>(input: &ExplainPlan<'a>) -> Result<Option<PgRef<'a, sys::PlannedStmt>>, SiftError> {
-    let sql = input.sql.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
-    let mut plan = ptr::null_mut::<c_void>();
-    unsafe {
-        host_result!(sift_ap_replan(
-            input.raw.as_ptr().cast(),
-            sql.cast(),
-            input.types.as_ptr().cast_mut().cast(),
-            input.types.len() as i32,
-            input.params.as_ptr().cast(),
-            &mut plan
-        ))?;
-        Ok(PgRef::from_raw(plan.cast()))
-    }
+    let sql = input.sql.map_or(ptr::null(), |s| s.as_ptr());
+    let mut plan = None;
+    sift_pg_base::guard::call_host(|err| {
+        sift_ap_replan(input.raw, sql, input.types.as_ptr(), input.types.len() as i32, input.params, &mut plan, err)
+    })?;
+    Ok(plan)
 }
 pub(crate) fn array_count(value: PgRef<'_, sys::Const>) -> Result<u32, SiftError> {
     Ok(pg::array_info(value.constvalue() as u64)?.count.max(0) as u32)

@@ -70,7 +70,8 @@ pub extern "C" fn sift_scope_parse(t: Option<PgRef<'_, c_char>>, e: Option<&mut 
         let Some(t) = t else {
             return Ok(ptr::null_mut());
         };
-        let (cx, text) = unsafe { (sift_pg_base::pg::context(ptr::null_mut()), core::ffi::CStr::from_ptr(t.as_ptr())) };
+        let cx = crate::plan::pb::current_mcxt();
+        let text = unsafe { core::ffi::CStr::from_ptr(t.as_ptr()) };
         match crate::plan::pb::core::scope_parse_rs(cx, text)? {
             Ok(specs) => Ok(specs.as_ptr()),
             Err(msg) => {
@@ -115,7 +116,7 @@ pub extern "C" fn sift_agg_arm_candidate_priced(
     sc: f64,
     nm: f64,
 ) {
-    let arm = unsafe { cstr_opt(ar.as_ptr()) };
+    let arm = super::cstr_ref(ar);
     planner_entry(|| refuse::export_arm_cand_priced(arm.unwrap_or(""), c, sc, nm))
 }
 pub extern "C" fn sift_agg_arm_candidate_refused(
@@ -125,7 +126,7 @@ pub extern "C" fn sift_agg_arm_candidate_refused(
     dt: Option<PgRef<'_, c_char>>,
     os: bool,
 ) {
-    let (arm, detail) = unsafe { (cstr_opt(ar.as_ptr()), cstr_opt(dt.as_ptr())) };
+    let (arm, detail) = (super::cstr_ref(ar), super::cstr_ref(dt));
     planner_entry(|| refuse::export_arm_cand_refused(arm.unwrap_or(""), c, detail, w, os))
 }
 pub unsafe extern "C" fn sift_agg_arm_used(lv: c_int, ar: *mut core::ffi::c_char) {
@@ -137,8 +138,7 @@ pub extern "C" fn sift_agg_arms_save() -> *mut c_void {
     core::ptr::without_provenance_mut(planner_entry(|| Ok(refuse::arms_save_rs())))
 }
 pub extern "C" fn sift_agg_arms_restore(sv: *mut c_void, ca: Option<PgRef<'_, c_char>>, pm: u32, sc: f64, nm: f64) {
-    // SAFETY: the caller passes a C string or NULL.
-    let cost_arm = unsafe { cstr_opt(ca.as_ptr().cast()) };
+    let cost_arm = super::cstr_ref(ca);
     planner_entry(|| refuse::arms_restore_rs(sv.addr(), cost_arm, pm, sc, nm))
 }
 pub fn sift_agg_refuse_init() {
@@ -273,13 +273,11 @@ pub fn sift_agg_arm_priced_spill(
     sp: f64,
     dt: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
-    // SAFETY: both are C strings or NULL.
-    let (arm, detail) = unsafe { (cstr_opt(ar.as_ptr().cast()), cstr_opt(dt.as_ptr().cast())) };
+    let (arm, detail) = (super::cstr_node_ref(ar), super::cstr_node_ref(dt));
     refuse::arm_priced_spill(arm.unwrap_or(""), rw, sc, nm, sp, detail)
 }
 pub unsafe fn sift_agg_arm_refused_rows(ar: NodeOpt<'_>, w: u32, dt: NodeOpt<'_>, rw: f64) -> Result<(), SiftError> {
-    // SAFETY: both are C strings or NULL.
-    let (arm, detail) = unsafe { (cstr_opt(ar.as_ptr().cast()), cstr_opt(dt.as_ptr().cast())) };
+    let (arm, detail) = (super::cstr_node_ref(ar), super::cstr_node_ref(dt));
     refuse::arm_refused_rs(arm.unwrap_or(""), w, detail, false, rw)
 }
 pub fn sift_hybrid_par_can_parallel(
