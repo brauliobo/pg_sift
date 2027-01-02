@@ -120,29 +120,34 @@ pub extern "C" fn sift_scope_extent_open(
         crate::pg_result_val(Some(rel), || sift_rs_f2b_scope_extent_open(rel, ext)).as_ptr()
     })
 }
-pub unsafe extern "C" fn sift_f2_scope_move_chunk(
-    rel: *mut sift_abi::HostRel,
+pub extern "C" fn sift_f2_scope_move_chunk(
+    rel: Option<&sift_abi::HostRel>,
     ord: i32,
     slot: u32,
     gen_id: u64,
     header: u32,
     cut: u32,
-    to: *const sift_abi::ffi::CSiftExtent,
+    to: Option<&sift_abi::ffi::CSiftExtent>,
     nto: i32,
-    root_to: *const sift_abi::ffi::CSiftExtent,
+    root_to: Option<&sift_abi::ffi::CSiftExtent>,
     nroot_to: i32,
 ) -> bool {
+    let Some(rel) = rel else {
+        return false;
+    };
+    let to_p = to.map_or(ptr::null(), ptr::from_ref);
+    let root_to_p = root_to.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        crate::pg_result_val(rel.as_ref(), || {
+        crate::pg_result_val(Some(rel), || {
             super::cow::ext_rt::move_chunk(
-                &*rel,
+                rel,
                 ord,
                 slot,
                 gen_id,
                 header,
                 cut,
-                sift_pg_base::guard::opt_slice(to, nto.max(0) as usize),
-                sift_pg_base::guard::opt_slice(root_to, nroot_to.max(0) as usize),
+                sift_pg_base::guard::opt_slice(to_p, nto.max(0) as usize),
+                sift_pg_base::guard::opt_slice(root_to_p, nroot_to.max(0) as usize),
             )
         })
     }

@@ -36,30 +36,27 @@ use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use std::ffi::CString;
 pub(crate) const OPEN_CHECK_EM: u32 = 4;
 /* ---- pack & chunk_tree_open ---- */
-unsafe extern "C" fn ctree_close_cb(_arg: *mut c_void) {}
-unsafe extern "C" fn ctree_trim_cb(arg: *mut c_void) {
-    unsafe {
-        let r = &mut *arg.cast::<CScopeChunkReader>();
-        if r.lru_clock.wrapping_sub(r.trim_clock) < (SIFT_SCOPE_SUB_LRU_SLOTS as u64) {
-            return;
-        }
-        for slot in &mut r.lru {
-            if !slot.bytes.is_null() && slot.used <= r.trim_clock {
-                sift_host_free(slot.bytes);
-                *slot = CScopeSubLruSlot { stream_id: 0, sub_idx: 0, len: 0, pad: 0, used: 0, bytes: ptr::null_mut() };
-            }
-        }
-        r.trim_clock = r.lru_clock;
+extern "C" fn ctree_close_cb(_arg: Option<&mut CScopeChunkReader>) {}
+extern "C" fn ctree_trim_cb(arg: Option<&mut CScopeChunkReader>) {
+    let Some(r) = arg else {
+        return;
+    };
+    if r.lru_clock.wrapping_sub(r.trim_clock) < (SIFT_SCOPE_SUB_LRU_SLOTS as u64) {
+        return;
     }
+    for slot in &mut r.lru {
+        if !slot.bytes.is_null() && slot.used <= r.trim_clock {
+            unsafe { sift_host_free(slot.bytes) };
+            *slot = CScopeSubLruSlot { stream_id: 0, sub_idx: 0, len: 0, pad: 0, used: 0, bytes: ptr::null_mut() };
+        }
+    }
+    r.trim_clock = r.lru_clock;
 }
-unsafe extern "C" fn ctree_set_rel_cb(arg: *mut c_void, rel: *mut HostRel) {
-    unsafe {
-        if !arg.is_null() {
-            let r = &mut *arg.cast::<CScopeChunkReader>();
-            r.rel = rel;
-            if let Some(rel) = rel.as_ref() {
-                (r.locator, r.relhash) = relation_identity(rel);
-            }
+extern "C" fn ctree_set_rel_cb(arg: Option<&mut CScopeChunkReader>, rel: Option<&HostRel>) {
+    if let Some(r) = arg {
+        r.rel = rel.map_or(ptr::null_mut(), HostRel::as_ptr);
+        if let Some(rel) = rel {
+            (r.locator, r.relhash) = relation_identity(rel);
         }
     }
 }

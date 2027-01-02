@@ -50,19 +50,28 @@ pub(super) fn link_covered_rows(
         sift_scope_meta_close(&mut meta);
     }
 }
-pub unsafe extern "C" fn sift_rs_f2b_am_build(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base_ptr: *const CDerivedBase,
-    previous: *const SiftDerivedLedger,
-    plan: *const CPlanSnapshot,
-    build_ptr: *mut SiftDerivedBuild<'_>,
-    info: *const sift_abi::PgIndexInfo,
+pub extern "C" fn sift_rs_f2b_am_build(
+    heap: Option<&sift_abi::HostRel>,
+    index: Option<&sift_abi::HostRel>,
+    base_ptr: Option<&CDerivedBase>,
+    previous: Option<&SiftDerivedLedger>,
+    plan: Option<&CPlanSnapshot>,
+    build_ptr: Option<&mut SiftDerivedBuild<'_>>,
+    info: Option<&sift_abi::PgIndexInfo>,
     cap: u64,
 ) -> i32 {
+    let (Some(heap), Some(index), Some(base), Some(build)) = (heap, index, base_ptr, build_ptr) else {
+        return 0;
+    };
+    let heap = heap.as_ptr();
+    let index = index.as_ptr();
+    let previous = previous.map_or(ptr::null(), ptr::from_ref);
+    let plan = plan.map_or(ptr::null(), ptr::from_ref);
+    let info = info.map_or(ptr::null(), ptr::from_ref);
+    let build_ptr: *mut SiftDerivedBuild<'_> = build;
     STEP_NOTED_FULL_BUILD.with(|f| f.set(false));
     unsafe {
-        let (base, build) = (&*base_ptr, &mut *build_ptr);
+        let build = &mut *build_ptr;
         let storage = CScopeStorageFull {
             base: base.rel.cast(),
             summaries: index.cast(),

@@ -86,17 +86,20 @@ pub(crate) fn sift_pg_xid_horizon_settled_batch(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
-    base: *mut sift_abi::HostRel,
-    entry: *const CSiftPartitionEntry,
-    arg: *mut c_void,
+pub extern "C" fn sift_rs_f2b_abs_find_cb(
+    base: Option<&sift_abi::HostRel>,
+    entry: Option<&CSiftPartitionEntry>,
+    arg: Option<&c_void>,
 ) -> bool {
+    let (Some(entry), Some(arg)) = (entry, arg) else {
+        return false;
+    };
     unsafe {
-        let c = &*(arg.cast::<AbsFindCtx>());
-        let parts = crate::pg_result_val(base.as_ref(), || sift_pg_manifest_read_parts(base.as_ref(), &*entry));
+        let c = &*(ptr::from_ref(arg).cast::<AbsFindCtx>());
+        let parts = crate::pg_result_val(base, || sift_pg_manifest_read_parts(base, entry));
         {
             sift_f2s_phase_visit(116);
-            let pid = (*entry).part_id as u32;
+            let pid = entry.part_id as u32;
             for &pj in parts.as_deref().unwrap_or_default() {
                 let gens_s = sift_pg_base::guard::opt_slice(c.gens, c.n as usize);
                 let descs_s = sift_pg_base::guard::opt_slice_mut(c.descs, c.n as usize);

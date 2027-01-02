@@ -57,9 +57,11 @@ impl JournalRows<'_, '_, '_> {
 ///
 /// # Safety
 /// `arg` is the [`JournalRows`] of the running probe, and the slot has a row of its relation.
-pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut HostSlot) -> bool {
-    // SAFETY: the caller answers for both.
-    unsafe { pg_global::result(|| (*arg.cast::<JournalRows<'_, '_, '_>>()).put(slot)) };
+pub extern "C" fn sift_rs_f2b_journal_row_cb(arg: Option<&mut c_void>, slot: Option<&mut HostSlot>) -> bool {
+    let (Some(arg), Some(slot)) = (arg, slot) else {
+        return false;
+    };
+    unsafe { pg_global::result(|| (*core::ptr::from_mut(arg).cast::<JournalRows<'_, '_, '_>>()).put(slot)) };
     true
 }
 

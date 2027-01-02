@@ -129,15 +129,15 @@ pub(super) fn test_stale_chunk_move(fcinfo: &HostCallInfo) -> usize {
         let mut moved = false;
         for _ in 0..16 {
             moved |= crate::scope::store::storage_api::sift_f2_scope_move_chunk(
-                index,
+                index.as_ref(),
                 0,
                 u32::MAX,
                 0,
                 crate::scope::store::INVALID_BLOCK_NUMBER,
                 0,
-                ptr::null(),
+                None,
                 0,
-                ptr::null(),
+                None,
                 0,
             );
         }

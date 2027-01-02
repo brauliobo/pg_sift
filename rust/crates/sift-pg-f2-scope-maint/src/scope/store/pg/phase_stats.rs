@@ -191,7 +191,7 @@ macro_rules! test_records {
     )*};
 }
 test_records! {
-    record_scope_build(a_val: u64, s: *const c_char) { unsafe { test_sql::sift_rs_f2b_scope_note(s, a_val != 0) } }
+    record_scope_build(a_val: u64, s: *const c_char) { test_sql::sift_rs_f2b_scope_note(unsafe { s.as_ref() }, a_val != 0) }
     record_fallback_reason(s: *const c_char) { sift_f2_scope_note_fallback_reason(unsafe { sift_pg_base::guard::opt_cstr(s) }) }
     record_dirty_members(a_val: u64, b_val: u64) { sift_f2_scope_note_dirty(a_val as u32 as u64, b_val as u32 as u64) }
     record_rebuilt_partitions(a_val: u64) { sift_f2_scope_note_rebuilt_partitions(a_val) }

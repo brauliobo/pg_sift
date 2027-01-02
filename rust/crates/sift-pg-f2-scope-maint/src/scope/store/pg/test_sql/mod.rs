@@ -85,10 +85,11 @@ pub(crate) fn sift_pg_w6a_md5_hex(data: &[u8], hex_out: &mut [c_char; 33]) -> Re
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool) {
+pub extern "C" fn sift_rs_f2b_scope_note(mode: Option<&c_char>, built: bool) {
+    let mode_p = mode.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let last = SIFT_F2_SCOPE_LAST_BUILD.as_ptr();
-        let (df, dp, dc) = sift_rs_f2b_telemetry_note(sift_pg_base::guard::opt_cstr(mode), built, &*last);
+        let (df, dp, dc) = sift_rs_f2b_telemetry_note(sift_pg_base::guard::opt_cstr(mode_p), built, &*last);
         let r = &mut *SIFT_F2_SCOPE_REFRESHES.as_ptr();
         if df > 0 {
             r.full += df;

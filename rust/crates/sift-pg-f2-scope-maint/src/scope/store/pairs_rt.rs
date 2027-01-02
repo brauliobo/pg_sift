@@ -99,13 +99,14 @@ fn patch_with(
         Ok(pm)
     }
 }
-unsafe fn obj_from_meta(
+fn obj_from_meta(
     p: &CScopeParts,
-    live: *const SiftScopePairMapC,
+    live: Option<&SiftScopePairMapC>,
     probed: bool,
     ch: &[i64],
     exact: &mut bool,
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
+    let live = live.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let sc = p.cfg();
         let ow = p.owner().as_ptr();
@@ -257,7 +258,7 @@ pub(crate) fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, si
             let mut ex = false;
             let pm_live = read_pairs(p, &mut pr)?;
             p.pair_changed.set(p.changed.raw(), p.changed.count());
-            let opm = obj_from_meta(p, pm_live, pr, &p.changed, &mut ex)?;
+            let opm = obj_from_meta(p, pm_live.as_ref(), pr, &p.changed, &mut ex)?;
             p.pm_object.set(opm.cast());
             if ex {
                 p.pair_unknown.clear();
@@ -287,7 +288,7 @@ pub(crate) fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, si
                             let mut rex = false;
                             reb = obj_from_meta(
                                 p,
-                                spm,
+                                spm.as_ref(),
                                 false,
                                 sift_pg_base::guard::opt_slice(ach, nunk as usize),
                                 &mut rex,

@@ -246,7 +246,7 @@ impl<'a> ScopeEntity<'a> {
     }
     /// Whether row `row` of the granule still counts.
     pub fn live(self, gidx: u32, row: u32) -> Result<bool, SiftError> {
-        self.call(|p| unsafe {
+        self.call(|p| {
             let (s, g) = p.require_granule(gidx);
             !sift_rs_f2b_has_u16_row(sift_f2s_granule_gone(p, s, g), row)
         })
@@ -269,7 +269,7 @@ impl<'a> ScopeEntity<'a> {
     }
     /// The rows the summary counts in a granule, and how many of them no longer count.
     pub fn dead_count(self, gidx: u32) -> Result<(u32, u32), SiftError> {
-        self.call(|p| unsafe {
+        self.call(|p| {
             let (s, g) = p.require_granule(gidx);
             let stored = u32::from(sift_f2s_slot_gdesc(p, s, g).nrows);
             let nrows = stored - super::absorb::sift_f2s_absorbed_count(p, s, g);

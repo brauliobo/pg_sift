@@ -25,10 +25,18 @@ pub unsafe fn sift_f2s_lineage_fold_add(
         pg_global::result(|| sift_rs_f2b_lineage_fold_add(buf.as_mut(), old_gen, tid, old_granule, old_row, flags));
     }
 }
-pub unsafe extern "C" fn sift_f2s_lineage_parse_bytes(raw: *mut u8, len: u64, log: *mut CSiftLineageLog<'_>) -> bool {
+pub extern "C" fn sift_f2s_lineage_parse_bytes(
+    raw: Option<&mut u8>,
+    len: u64,
+    log: Option<&mut CSiftLineageLog<'_>>,
+) -> bool {
+    let Some(log) = log else {
+        return false;
+    };
+    let raw_p = raw.map_or(ptr::null_mut(), ptr::from_mut);
     let mut ret_val = false;
     unsafe {
-        pg_global::result(|| sift_rs_f2b_lineage_parse_bytes(raw, len, &mut *log, &mut ret_val));
+        pg_global::result(|| sift_rs_f2b_lineage_parse_bytes(raw_p, len, log, &mut ret_val));
     }
     ret_val
 }

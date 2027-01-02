@@ -277,15 +277,18 @@ fn copy_stamps(meta: &SiftScopeMetaC, stamps: &mut [[u8; 16]]) {
         dst.copy_from_slice(&src[..16]);
     }
 }
-pub unsafe extern "C" fn sift_scope_f2_stamps(
-    user: *mut sift_abi::HostRel,
+pub extern "C" fn sift_scope_f2_stamps(
+    user: Option<&sift_abi::HostRel>,
     scope: i32,
-    stamps: *mut c_void,
+    stamps: Option<&mut c_void>,
     max_stamps: i32,
 ) -> bool {
+    let (Some(user), Some(stamps)) = (user, stamps) else {
+        return false;
+    };
     let st = CScopeStorageFull {
-        base: user.cast(),
-        summaries: user.cast(),
+        base: user.as_ptr().cast(),
+        summaries: user.as_ptr().cast(),
         summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
@@ -297,44 +300,42 @@ pub unsafe extern "C" fn sift_scope_f2_stamps(
         return false;
     }
     unsafe {
-        copy_stamps(&meta, sift_pg_base::guard::opt_slice_mut(stamps.cast(), max_stamps.max(0) as usize));
+        let stamps_p: *mut [u8; 16] = ptr::from_mut(stamps).cast();
+        copy_stamps(&meta, sift_pg_base::guard::opt_slice_mut(stamps_p, max_stamps.max(0) as usize));
         sift_scope_meta_close(&mut meta);
     }
     true
 }
-pub unsafe extern "C" fn sift_scope_am_stamps(
-    summary: *mut sift_abi::HostRel,
-    stamps: *mut c_void,
+pub extern "C" fn sift_scope_am_stamps(
+    summary: Option<&sift_abi::HostRel>,
+    stamps: Option<&mut c_void>,
     max_stamps: i32,
 ) -> bool {
+    let (Some(summary), Some(stamps)) = (summary, stamps) else {
+        return false;
+    };
     let mut col_meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut ok = false;
     unsafe {
-        crate::pg_result(summary.cast(), || sift_pg_w4_horizon_begin(summary.cast()));
-        let res = read_col_meta_eb(&*summary.cast::<sift_abi::HostRel>(), &mut col_meta);
+        crate::pg_result(summary.as_ptr(), || sift_pg_w4_horizon_begin(summary.as_ptr()));
+        let res = read_col_meta_eb(summary, &mut col_meta);
         if res.is_err() {
-            sift_pg_w4_horizon_end(summary.cast());
-            crate::pg_result(summary.cast(), || res);
+            sift_pg_w4_horizon_end(summary.as_ptr());
+            crate::pg_result(summary.as_ptr(), || res);
         }
-        let (header, root) = crate::pg_result_val(summary.cast::<sift_abi::HostRel>().as_ref(), || {
-            cached_scope_root(&*summary, &col_meta)
-        });
+        let (header, root) = crate::pg_result_val(Some(summary), || cached_scope_root(summary, &col_meta));
         if let Some(root) = root
             && header.derived_state == SIFT_DERIVED_READY
         {
             let r = summary_ref(&root);
-            crate::scope::store::cow::api::sift_f2_scope_open_ref(
-                &*summary.cast::<sift_abi::HostRel>(),
-                &r,
-                &mut meta,
-                SIFT_SMETA_OPEN_LAZY_TOPK,
-            );
-            copy_stamps(&meta, sift_pg_base::guard::opt_slice_mut(stamps.cast(), max_stamps.max(0) as usize));
+            crate::scope::store::cow::api::sift_f2_scope_open_ref(summary, &r, &mut meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+            let stamps_p: *mut [u8; 16] = ptr::from_mut(stamps).cast();
+            copy_stamps(&meta, sift_pg_base::guard::opt_slice_mut(stamps_p, max_stamps.max(0) as usize));
             sift_scope_meta_close(&mut meta);
             ok = true;
         }
-        sift_pg_w4_horizon_end(summary.cast());
+        sift_pg_w4_horizon_end(summary.as_ptr());
     }
     ok
 }

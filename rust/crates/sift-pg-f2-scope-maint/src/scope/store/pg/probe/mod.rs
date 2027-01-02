@@ -93,25 +93,27 @@ pub(crate) fn sift_pg_w5b_bms_to_bloom(attrs: Option<sift_pg_base::pg::borrow::P
     p_bms_free(attrs);
     bloom
 }
-pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
-    rel: *mut HostRel,
-    entry: *const CSiftPartitionEntry,
-    tail: *const CSiftPartTailView,
+pub extern "C" fn sift_rs_f2b_delta_overlap_cb(
+    rel: Option<&HostRel>,
+    entry: Option<&CSiftPartitionEntry>,
+    tail: Option<&CSiftPartTailView>,
     version: u64,
-    arg: *mut c_void,
+    arg: Option<&u64>,
 ) -> bool {
-    let bloom = unsafe { core::ptr::read_unaligned(arg.cast::<u64>()) };
+    let (Some(rel), Some(entry), Some(tail), Some(&bloom)) = (rel, entry, tail, arg) else {
+        return false;
+    };
     let mut chain: crate::shared::CSiftColDeltaChain = FromZeros::new_zeroed();
     let mut ok = false;
     unsafe {
-        frame::pg_rs_call(rel, |eb| {
+        frame::pg_rs_call(rel.as_ptr(), |eb| {
             host_try_copy(eb, || {
                 let mut prune: crate::shared::CSiftColDeltaPrune = FromZeros::new_zeroed();
                 prune.attnum_bloom = bloom;
                 ok = crate::host::sift_col_delta_read_captured_chain(
-                    rel.cast(),
-                    entry.cast(),
-                    tail.cast(),
+                    rel.as_ptr().cast(),
+                    ptr::from_ref(entry).cast(),
+                    ptr::from_ref(tail).cast(),
                     version,
                     &prune,
                     &raw mut chain,

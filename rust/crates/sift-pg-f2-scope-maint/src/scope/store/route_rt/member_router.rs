@@ -490,13 +490,20 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scope_member_router(
-    rel: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    preds: *const CColPred,
+pub extern "C" fn sift_f2_scope_member_router(
+    rel: Option<&HostRel>,
+    snap: Option<&sift_abi::HostSnap>,
+    preds: Option<&CColPred>,
     npreds: i32,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
 ) -> *mut CScopeRouter {
+    let (Some(rel), Some(snap), Some(mcxt)) = (rel, snap, mcxt) else {
+        return ptr::null_mut();
+    };
+    let rel = rel.as_ptr();
+    let snap = snap.as_ptr();
+    let preds = preds.map_or(ptr::null(), ptr::from_ref);
+    let mcxt = mcxt.as_ptr();
     if !unsafe { sift_pg_w5b_scope_ops_readable(rel) } {
         return ptr::null_mut();
     }

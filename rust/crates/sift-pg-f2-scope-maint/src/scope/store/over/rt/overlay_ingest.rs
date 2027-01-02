@@ -47,7 +47,7 @@ pub(crate) fn added_part_granule(
     g: u32,
     checked: &mut bool,
 ) -> bool {
-    let gone = unsafe { sift_f2s_granule_excl(p_ptr, s, g) };
+    let gone = sift_f2s_granule_excl(p_ptr, s, g);
     let live = if !gone.is_empty() {
         let nrows = unsafe { (*sift_f2s_slot_gdir(p_ptr, s).add(g as usize)).nrows };
         let rows = sift_f2_scope_store::over_exec::live_granule_rows(u32::from(nrows), gone);
@@ -476,7 +476,7 @@ fn overlay_open_inner(
                 &*p_ptr,
                 &entries_s[k],
                 &tails_s[k],
-                px_part_s[k],
+                px_part_s[k].cast::<crate::shared::CSiftPendDelIndex>().as_ref(),
                 sift_pg_base::pg::context(p_cx),
                 &mut rows,
                 cap,

@@ -400,16 +400,17 @@ pub(crate) fn cache_slab_entry(
 fn partition_array<T>(p: &CScopeParts) -> Result<*mut T, SiftError> {
     crate::scope::store::common::host_palloc(p.mr.n.max(1) as usize * size_of::<T>(), false).map(<*mut u8>::cast)
 }
-pub(crate) unsafe fn sift_f2s_added_slab_cached(
+pub(crate) fn sift_f2s_added_slab_cached(
     a_ptr: &mut *mut CScopeRowSet,
     p: &CScopeParts,
     e: &CSiftPartitionEntry,
     tv: &CSiftPartTailView,
-    px: *const c_void,
+    px: Option<&crate::shared::CSiftPendDelIndex>,
     cx: &sift_abi::HostMemCtx,
     rows: &mut u64,
     max_rows: u64,
 ) -> bool {
+    let px: *const c_void = px.map_or(ptr::null(), |x| ptr::from_ref(x).cast());
     unsafe {
         let (sc, list_meas) = (p.cfg(), p.list_meas);
         let can_cache = sift_f2s_snap_cacheable(p) && !p.map_meas.any() && !list_meas.any();

@@ -84,7 +84,7 @@ fn nonnull_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, out: &mut [u16]) ->
         u32::from(n)
     }
 }
-unsafe fn granule_excl_mode<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32, for_summary: bool) -> &'a [u16] {
+fn granule_excl_mode<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32, for_summary: bool) -> &'a [u16] {
     unsafe {
         Phase::GranuleExclMode.visit();
         let slot = p.slot_index(s);
@@ -139,13 +139,11 @@ unsafe fn granule_excl_mode<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32, for_
 }
 /// # Safety
 /// Finish reading before a lookup can evict this granule from the parts cache.
-pub(crate) unsafe fn sift_f2s_granule_excl<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32) -> &'a [u16] {
-    unsafe { granule_excl_mode(p, s, g, false) }
+pub(crate) fn sift_f2s_granule_excl<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32) -> &'a [u16] {
+    granule_excl_mode(p, s, g, false)
 }
-/// # Safety
-/// Finish reading before a lookup can evict this granule from the parts cache.
-pub(crate) unsafe fn sift_f2s_granule_gone<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32) -> &'a [u16] {
-    unsafe { granule_excl_mode(p, s, g, true) }
+pub(crate) fn sift_f2s_granule_gone<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32) -> &'a [u16] {
+    granule_excl_mode(p, s, g, true)
 }
 pub(crate) fn sift_f2s_preagg_single_day(
     p: &CScopeParts,
@@ -263,11 +261,10 @@ pub(crate) fn sift_f2s_slot_gdir(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const 
     }
 }
 pub(crate) fn sift_f2s_slot_gdesc(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32) -> CSiftGranuleDesc {
-    unsafe { granule_window(p_ptr, s, g)[0] }
+    granule_window(p_ptr, s, g)[0]
 }
-/// # Safety
 /// The window is valid until the next directory load for this slot.
-pub(crate) unsafe fn granule_window<'a>(p_ptr: &CScopeParts, s: &'a CScopeSlot, g: u32) -> &'a [CSiftGranuleDesc] {
+pub(crate) fn granule_window<'a>(p_ptr: &CScopeParts, s: &'a CScopeSlot, g: u32) -> &'a [CSiftGranuleDesc] {
     Phase::SlotGdesc.visit();
     if s.scan.is_null() {
         return unsafe { opt_slice(sift_f2s_slot_gdir(p_ptr, s).add(g as usize), (s.phys_first + s.ng - g) as usize) };
@@ -525,7 +522,7 @@ pub(crate) fn sift_f2s_stored_visibility(p: &mut CScopeParts, plan_ptr: &CPlanSn
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_slot_gran_map<'a>(p: &CScopeParts, s: &CScopeSlot, g: u32) -> Option<GranuleDeltas<'a>> {
+pub(crate) fn sift_f2s_slot_gran_map<'a>(p: &CScopeParts, s: &CScopeSlot, g: u32) -> Option<GranuleDeltas<'a>> {
     unsafe {
         if p.live_overlay.get() {
             return None;

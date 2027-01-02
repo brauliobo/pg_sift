@@ -202,33 +202,32 @@ pub(crate) fn sift_pg_mem_read_strs(
         )
     })
 }
-unsafe fn granule_point_call(
+fn granule_point_call(
     sub: u64,
-    v: *const CGranuleView,
+    v: &CGranuleView,
     leaf: i32,
-    at: *const u16,
-    n: u16,
-    o: *mut c_void,
-    nl: *mut bool,
+    at: &[u16],
+    o: &mut c_void,
+    nl: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         match sub {
             7 => crate::scope::store::pg::storage::sift_f2s_pg_granule_point_ints(
                 i64::from(leaf),
-                v.cast(),
-                at.cast(),
-                o.cast(),
-                nl,
-                u64::from(n),
+                ptr::from_ref(v).cast(),
+                at.as_ptr().cast(),
+                ptr::from_mut(o).cast(),
+                nl.as_mut_ptr(),
+                at.len() as u64,
                 err,
             ),
             8 => crate::scope::store::pg::storage::sift_f2s_pg_granule_point_f8(
                 i64::from(leaf),
-                v.cast(),
-                at.cast(),
-                o.cast(),
-                nl,
-                u64::from(n),
+                ptr::from_ref(v).cast(),
+                at.as_ptr().cast(),
+                ptr::from_mut(o).cast(),
+                nl.as_mut_ptr(),
+                at.len() as u64,
                 err,
             ),
             _ => SiftStatus::ErrInvalidParam,
@@ -236,8 +235,8 @@ unsafe fn granule_point_call(
     })
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w5a_granule_point_ints(v: *const CGranuleView, leaf: i32, at: *const u16, n: u16, o: *mut i64, nl: *mut bool) -> Result<(), sift_host::SiftError> => granule_point_call(7, v, leaf, at, n, o.cast(), nl);
-    pub(crate) sift_pg_w5a_granule_point_f8(v: *const CGranuleView, leaf: i32, at: *const u16, n: u16, o: *mut f64, nl: *mut bool) -> Result<(), sift_host::SiftError> => granule_point_call(8, v, leaf, at, n, o.cast(), nl);
+    pub(crate) sift_pg_w5a_granule_point_ints(v: *const CGranuleView, leaf: i32, at: *const u16, n: u16, o: *mut i64, nl: *mut bool) -> Result<(), sift_host::SiftError> => granule_point_call(7, &*v, leaf, opt_slice(at, usize::from(n)), &mut *o.cast(), sift_pg_base::guard::opt_slice_mut(nl, usize::from(n)));
+    pub(crate) sift_pg_w5a_granule_point_f8(v: *const CGranuleView, leaf: i32, at: *const u16, n: u16, o: *mut f64, nl: *mut bool) -> Result<(), sift_host::SiftError> => granule_point_call(8, &*v, leaf, opt_slice(at, usize::from(n)), &mut *o.cast(), sift_pg_base::guard::opt_slice_mut(nl, usize::from(n)));
     pub(crate) sift_pg_w4_granule_tags(v: *const CGranuleView, phys: i32, tags: *mut u8) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_granule_tags(i64::from(phys), v.cast(), tags, err,) });
 }
 #[inline]
