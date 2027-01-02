@@ -147,8 +147,6 @@ postgres/exec/store/loc.c	loop	sift_f2_agg_strip_relabel_node
 postgres/exec/store/sections.c	allocate	f2e_worker_state
 postgres/exec/store/sections.c	loop	check_partitions f2e_check_relation
 postgres/exec/store/sections.c	sql	sift_col_granules sift_index_size_breakdown sift_shrink_detail
-postgres/exec/sql/spi.c	allocate loop	sift_sql_pg_cost sift_sql_pg_open
-postgres/exec/sql/spi.c	loop	shard_sum
 postgres/rt/text_host.c		BM25_RUNTIME_LEAF
 postgres/rt/text_host.c	allocate	sift_bm25_alloc_aligned
 postgres/rt/text_host.c	allocate*2	sift_bm25_repalloc

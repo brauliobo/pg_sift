@@ -1,4 +1,7 @@
 pub(crate) mod records;
+pub fn gen_agg_transfn_offset() -> usize {
+    records::GenAgg::transfn_offset()
+}
 use crate::hooks::{
     agg_osa_takes, sift_agg_pct_cont_of, sift_agg_pct_disc_of, sift_approx_fold_vec_row, sift_approx_vec_ok,
     sift_mem_release_os, sift_mem_trim_os,

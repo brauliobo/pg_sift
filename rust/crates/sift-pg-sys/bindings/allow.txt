@@ -2144,3 +2144,4 @@ visibilitymap_count
 visibilitymap_get_status
 wal_level
 work_mem
+GroupPathExtraData

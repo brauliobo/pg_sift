@@ -1,19 +1,149 @@
 use crate::abi::pg_leaves::c_try;
 use crate::abi::pg_sys::FunctionCall2Coll;
 use crate::abi::spec::CSiftAggSpec;
+use crate::generic::eval::CAggGenAggHead;
 use crate::shared::externs::InitMaterializedSRF;
-use core::ffi::{CStr, c_int, c_void};
+use core::cell::RefCell;
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
+use core::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use sift_abi::HostCallInfo;
 use sift_abi::handles::AggGenAgg;
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg;
 
 const HLL_ENCODE_CAP: usize = 8 + (1 << 14) * 6 / 8;
+const SIFT_STAT_COUNT: usize = 36;
+const AGG_REFUSE_COUNT: usize = 26;
+const SIFT_LIM_COUNT: usize = 212;
+const STAT_SHARDS: usize = 32;
+
+const STAT_NAMES: [&CStr; SIFT_STAT_COUNT] = [
+    c"scans",
+    c"workers_launched",
+    c"units",
+    c"units_pruned_zone",
+    c"units_pruned_set",
+    c"units_pruned_search",
+    c"units_preagg",
+    c"rows_decoded",
+    c"rows_vetted",
+    c"rows_rechecked",
+    c"units_rechecked",
+    c"rows_dirty_units",
+    c"maintenance_asks",
+    c"units_no_rollup",
+    c"units_rollup_cost",
+    c"lookup_cache_hits",
+    c"lookup_cache_misses",
+    c"verdict_cache_hits",
+    c"verdict_cache_misses",
+    c"verdict_cache_flips",
+    c"verdict_cache_shared_hits",
+    c"leaf_stats_built",
+    c"leaf_stats_shared",
+    c"leaf_stats_checked",
+    c"leaf_stats_dir_read",
+    c"qual_selectivity_estimated",
+    c"dict_shared_hits",
+    c"dict_shared_misses",
+    c"dict_shared_held",
+    c"group_table_spills",
+    c"statements_rerun",
+    c"base_rows_rescanned",
+    c"global_rollup_inputs",
+    c"preagg_dict_merge_values",
+    c"preagg_dict_sort_values",
+    c"checks_incomplete",
+];
+
+#[repr(C, align(128))]
+struct StatsShard {
+    stat: [AtomicU64; SIFT_STAT_COUNT],
+    refused: [AtomicU64; AGG_REFUSE_COUNT],
+    limit: [AtomicU64; SIFT_LIM_COUNT],
+}
+
+#[repr(C)]
+struct SharedStats {
+    shard: [StatsShard; STAT_SHARDS],
+}
+
+#[unsafe(no_mangle)]
+pub static sift_stat_v: [AtomicI64; SIFT_STAT_COUNT] = [const { AtomicI64::new(0) }; SIFT_STAT_COUNT];
+
+struct LocalStatsState {
+    shared: Option<NonNull<SharedStats>>,
+    unavail: bool,
+    why: String,
+}
+
+thread_local! {
+    static STATS_STATE: RefCell<LocalStatsState> = const {
+        RefCell::new(LocalStatsState { shared: None, unavail: false, why: String::new() })
+    };
+}
+
+unsafe extern "C" fn stats_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
+    // SAFETY: DSM allocates `size_of::<SharedStats>()` writable bytes for `SharedStats`.
+    unsafe { ptr.cast::<u8>().write_bytes(0, size_of::<SharedStats>()) };
+}
+
+fn stats_table() -> Result<(Option<NonNull<SharedStats>>, String), SiftError> {
+    if let Some(hit) = STATS_STATE.with(|s| {
+        let st = s.borrow();
+        if st.shared.is_some() {
+            Some((st.shared, st.why.clone()))
+        } else if st.unavail {
+            Some((None, st.why.clone()))
+        } else {
+            None
+        }
+    }) {
+        return Ok(hit);
+    }
+    // SAFETY: `dsm_try` attaches or initializes the shared stats DSM segment on the PG backend.
+    let raw = NonNull::new(
+        unsafe { crate::host::dsm_try(c"sift_stats_3", size_of::<SharedStats>(), stats_dsm_init) }?
+            .cast::<SharedStats>(),
+    );
+    let why = if raw.is_none() {
+        // SAFETY: `sift_dsm_why` returns a static NUL-terminated C string.
+        unsafe { cstr_or_empty(crate::host::sift_dsm_why()) }.to_owned()
+    } else {
+        String::new()
+    };
+    STATS_STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        st.shared = raw;
+        if raw.is_none() {
+            st.unavail = true;
+            st.why.clone_from(&why);
+        }
+    });
+    Ok((raw, why))
+}
+
+fn shard_sum(t: Option<NonNull<SharedStats>>, kind: u8, idx: usize) -> i64 {
+    let Some(t) = t else { return 0 };
+    let mut sum = 0u64;
+    // SAFETY: `t` points to the live DSM `SharedStats` segment.
+    let shards = unsafe { &t.as_ref().shard };
+    for s in shards {
+        let cell = match kind {
+            0 => &s.stat[idx],
+            1 => &s.refused[idx],
+            _ => &s.limit[idx],
+        };
+        sum = sum.wrapping_add(cell.load(Ordering::Relaxed));
+    }
+    sum as i64
+}
 
 #[repr(C)]
 pub(super) struct CApproxHash {
@@ -22,31 +152,11 @@ pub(super) struct CApproxHash {
     fn_info: pg::FmgrInfo,
 }
 
+unsafe extern "C-unwind" {
+    fn sift_approx_trans(fcinfo: pg::FunctionCallInfo) -> pg::Datum;
+}
 unsafe extern "C" {
-    fn sift_sql_pg_share(index: i64, amount: i64);
-    fn sift_sql_pg_refusal(index: i64, limit: i64);
-    fn sift_sql_pg_reset();
-    fn sift_sql_pg_prepare(
-        fcinfo: *mut HostCallInfo,
-        local: bool,
-        allowed: *mut bool,
-        stats: *mut *mut c_void,
-        reason: *mut *mut c_void,
-        count: *mut i64,
-        refused: *mut i64,
-        limits: *mut u64,
-    );
-    fn sift_sql_pg_stat(t: *mut c_void, index: i64, local: bool, name: *mut *mut c_void, value: *mut i64);
-    fn sift_sql_pg_refused(t: *mut c_void, index: i64, value: *mut i64);
-    fn sift_sql_pg_limit(t: *mut c_void, index: i64, local: bool, name: *mut *mut c_void, value: *mut i64);
-    fn sift_sql_pg_reference(
-        refs: *mut c_void,
-        index: i64,
-        count: *mut i64,
-        flags: *mut u64,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    fn sift_sql_pg_vector(agg: *mut c_void, count: *mut i64, typid: *mut u64, flags: *mut u64);
+    fn sift_agg_limit_name(lim: c_int) -> *const c_char;
 }
 
 #[derive(Copy, Clone)]
@@ -271,30 +381,24 @@ impl<'a> PipeSqlCall<'a> {
         }
     }
     pub(super) fn stats_prepare(self, local: bool) -> Result<StatsPrep<'a>, SiftError> {
-        let (mut allowed, mut stats, mut reason, mut count, mut refused, mut limits) =
-            (false, ptr::null_mut(), ptr::null_mut(), 0i64, 0i64, 0u64);
-        let reason_s = unsafe {
+        let (stats, reason) = if local { (None, String::new()) } else { stats_table()? };
+        // SAFETY: `GetUserId`, `has_privs_of_role`, and `InitMaterializedSRF` run under `c_try`.
+        let allowed = unsafe {
             c_try(|| {
-                sift_sql_pg_prepare(
-                    self.0.as_ptr(),
-                    local,
-                    &mut allowed,
-                    &mut stats,
-                    &mut reason,
-                    &mut count,
-                    &mut refused,
-                    &mut limits,
-                )
-            })?;
-            if reason.is_null() { String::new() } else { cstr_or_empty(reason.cast()).to_owned() }
+                let ok = local || pg::has_privs_of_role(pg::GetUserId(), pg::ROLE_PG_READ_ALL_STATS as u32);
+                if ok && (local || stats.is_some()) {
+                    pg::InitMaterializedSRF(self.0.as_ptr().cast(), 0);
+                }
+                ok
+            })?
         };
         Ok(StatsPrep {
             allowed,
-            table: StatsTable { ptr: NonNull::new(stats), _lt: PhantomData },
-            reason: reason_s,
-            n_stats: count.max(0) as usize,
-            n_refuse: refused.max(0) as usize,
-            n_lim: limits as usize,
+            table: StatsTable { ptr: stats.map(NonNull::cast), _lt: PhantomData },
+            reason,
+            n_stats: SIFT_STAT_COUNT,
+            n_refuse: AGG_REFUSE_COUNT,
+            n_lim: SIFT_LIM_COUNT,
         })
     }
 }
@@ -303,36 +407,55 @@ impl<'a> StatsTable<'a> {
         self.ptr.is_none()
     }
     pub(super) fn read_counter(self, idx: usize, local: bool) -> (&'a CStr, i64) {
-        let (mut name, mut value) = (ptr::null_mut(), 0i64);
-        let p = self.ptr.map_or(ptr::null_mut(), NonNull::as_ptr);
-        unsafe {
-            sift_sql_pg_stat(p, idx as i64, local, &mut name, &mut value);
-            (if name.is_null() { c"" } else { CStr::from_ptr(name.cast()) }, value)
-        }
+        let val = if local {
+            sift_stat_v[idx].load(Ordering::Relaxed)
+        } else {
+            shard_sum(self.ptr.map(NonNull::cast), 0, idx)
+        };
+        (STAT_NAMES[idx], val)
     }
     pub(super) fn read_refused(self, idx: usize) -> i64 {
-        let mut value = 0i64;
-        let p = self.ptr.map_or(ptr::null_mut(), NonNull::as_ptr);
-        unsafe { sift_sql_pg_refused(p, idx as i64, &mut value) };
-        value
+        shard_sum(self.ptr.map(NonNull::cast), 1, idx)
     }
     pub(super) fn read_limit(self, idx: usize, local: bool) -> (&'a CStr, i64) {
-        let (mut name, mut value) = (ptr::null_mut(), 0i64);
-        let p = self.ptr.map_or(ptr::null_mut(), NonNull::as_ptr);
-        unsafe {
-            sift_sql_pg_limit(p, idx as i64, local, &mut name, &mut value);
-            (if name.is_null() { c"" } else { CStr::from_ptr(name.cast()) }, value)
-        }
+        let val = if local { 0 } else { shard_sum(self.ptr.map(NonNull::cast), 2, idx) };
+        // SAFETY: `sift_agg_limit_name` returns a static NUL-terminated C string.
+        let name = unsafe {
+            let raw = sift_agg_limit_name(idx as c_int);
+            if raw.is_null() { c"" } else { CStr::from_ptr(raw) }
+        };
+        (name, val)
     }
 }
 pub(super) fn stats_share(index: i64, amount: i64) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_sql_pg_share(index, amount)) }
+    let (t, _) = stats_table()?;
+    if let Some(t) = t {
+        // SAFETY: `MyProcNumber` is a PG backend global; `t` is the live DSM `SharedStats`.
+        unsafe {
+            let shard = (pg::MyProcNumber as usize) & (STAT_SHARDS - 1);
+            t.as_ref().shard[shard].stat[index as usize].fetch_add(amount as u64, Ordering::Relaxed);
+        }
+    }
+    Ok(())
 }
 pub(super) fn stats_refusal(index: i64, limit: i64) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_sql_pg_refusal(index, limit)) }
+    let (t, _) = stats_table()?;
+    if let Some(t) = t {
+        // SAFETY: `MyProcNumber` is a PG backend global; `t` is the live DSM `SharedStats`.
+        unsafe {
+            let shard = &t.as_ref().shard[(pg::MyProcNumber as usize) & (STAT_SHARDS - 1)];
+            shard.refused[index as usize].fetch_add(1, Ordering::Relaxed);
+            if limit >= 0 {
+                shard.limit[limit as usize].fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+    Ok(())
 }
 pub(super) fn stats_reset() -> Result<(), SiftError> {
-    unsafe { sift_sql_pg_reset() };
+    for cell in &sift_stat_v {
+        cell.store(0, Ordering::Relaxed);
+    }
     Ok(())
 }
 pub(super) fn approx_text_hash(datum: u64) -> Result<u64, SiftError> {
@@ -345,14 +468,62 @@ pub(super) fn approx_text_hash(datum: u64) -> Result<u64, SiftError> {
     }
 }
 pub(super) fn sketch_reference(spec: &CSiftAggSpec, index: usize) -> Result<(i32, u64), SiftError> {
-    let (mut count, mut flags) = (0i64, 0u64);
-    crate::guard::call_host(|err| unsafe {
-        sift_sql_pg_reference(spec.genref, index as i64, &mut count, &mut flags, err)
-    })?;
-    Ok((count as i32, flags))
+    // SAFETY: `spec.genref` is a live PostgreSQL `List` of `Aggref` nodes.
+    unsafe {
+        c_try(|| -> Result<(i32, u64), SiftError> {
+            let list = spec.genref.cast::<pg::List>();
+            let aggref = &*(*(*list).elements.add(index)).ptr_value.cast::<pg::Aggref>();
+            let tup = pg::SearchSysCache1(pg::SysCacheIdentifier::AGGFNOID, aggref.aggfnoid as usize);
+            if tup.is_null() {
+                return Err(SiftError::invariant(format!("cache lookup failed for aggregate {}", aggref.aggfnoid)));
+            }
+            let transfn = (*pg::GETSTRUCT::<pg::FormData_pg_aggregate>(tup)).aggtransfn;
+            let mut fi = pg::FmgrInfo::new_zeroed();
+            pg::fmgr_info(transfn, &raw mut fi);
+            pg::ReleaseSysCache(tup);
+            let count = if aggref.args.is_null() { 0 } else { (*aggref.args).length };
+            let first_is_var = count == 1 && {
+                let te = &*(*(*aggref.args).elements).ptr_value.cast::<pg::TargetEntry>();
+                !te.expr.is_null() && (*te.expr.cast::<pg::Node>()).type_ == pg::NodeTag::T_Var
+            };
+            let det = aggref.inputcollid == 0 || pg::get_collation_isdeterministic(aggref.inputcollid);
+            let is_approx = fi.fn_addr.is_some_and(|f| {
+                ptr::fn_addr_eq(f, sift_approx_trans as unsafe extern "C-unwind" fn(pg::FunctionCallInfo) -> pg::Datum)
+            });
+            let flags = u64::from(!aggref.aggdistinct.is_null())
+                | (u64::from(!aggref.aggorder.is_null()) << 1)
+                | (u64::from(first_is_var) << 2)
+                | (u64::from(det) << 3)
+                | (u64::from(is_approx) << 4);
+            Ok((count, flags))
+        })?
+    }
 }
 pub(super) fn approx_vector_info(agg: &AggGenAgg) -> Result<(i32, u32, u64), SiftError> {
-    let (mut count, mut typid, mut flags) = (0i64, 0u64, 0u64);
-    unsafe { c_try(|| sift_sql_pg_vector(ptr::from_ref(agg).cast_mut().cast(), &mut count, &mut typid, &mut flags))? };
-    Ok((count as i32, typid as u32, flags))
+    // SAFETY: `agg` points to a live `AggGenAgg` whose prefix matches `CAggGenAggHead` and `transfn` is at `gen_agg_transfn_offset()`.
+    unsafe {
+        c_try(|| {
+            let base = ptr::from_ref(agg).cast::<u8>();
+            let head = &*base.cast::<CAggGenAggHead>();
+            let transfn = &*base.add(crate::host::gen_agg_transfn_offset()).cast::<pg::FmgrInfo>();
+            let count = head.nargs;
+            let (typid, varies, has_expr) = if count == 1 && !head.arg.is_null() {
+                let a0 = &*head.arg;
+                (head.col[a0.col as usize].typid, a0.varies, !a0.expr.is_null())
+            } else {
+                (0, false, false)
+            };
+            let aggref = &*head.r#ref.cast::<pg::Aggref>();
+            let det = aggref.inputcollid == 0 || pg::get_collation_isdeterministic(aggref.inputcollid);
+            let is_approx = transfn.fn_addr.is_some_and(|f| {
+                ptr::fn_addr_eq(f, sift_approx_trans as unsafe extern "C-unwind" fn(pg::FunctionCallInfo) -> pg::Datum)
+            });
+            let flags = u64::from(is_approx)
+                | (u64::from(head.sorted) << 1)
+                | (u64::from(varies) << 2)
+                | (u64::from(has_expr) << 3)
+                | (u64::from(det) << 4);
+            (count, typid, flags)
+        })
+    }
 }

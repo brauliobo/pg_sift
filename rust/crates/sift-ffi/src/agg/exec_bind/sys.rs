@@ -93,4 +93,8 @@ pub const SYS: SysHooks = SysHooks {
     zone_local_offset: crate::sys::root::zoneoff::zone_local_offset,
     #[cfg(feature = "host-pg")]
     zone_offset_at: crate::sys::root::zoneoff::zone_offset_at,
+    #[cfg(feature = "host-pg")]
+    dsm_try: crate::sys::csys::dsmreg_entry::dsm_try,
+    #[cfg(feature = "host-pg")]
+    sift_dsm_why: crate::sys::csys::shm_dsmreg::sift_dsm_why,
 };

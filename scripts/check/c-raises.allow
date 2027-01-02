@@ -457,17 +457,6 @@ sift_scope_test_reloptions
 sift_shm_first
 sift_shm_host_backoff_no_cfi
 sift_shred_pay_jsonb
-sift_sql_pg_cost
-sift_sql_pg_limit
-sift_sql_pg_open
-sift_sql_pg_prepare
-sift_sql_pg_refusal
-sift_sql_pg_refused
-sift_sql_pg_rescan
-sift_sql_pg_share
-sift_sql_pg_stat
-sift_sql_pg_targets
-sift_sql_pg_vector
 sift_store_att_bloom
 sift_store_build
 sift_store_count_scan
