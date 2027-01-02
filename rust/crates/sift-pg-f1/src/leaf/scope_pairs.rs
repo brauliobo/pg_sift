@@ -146,7 +146,7 @@ pub(crate) fn scope_key_pairs(
     unsafe {
         let spec = specs(idx)?.and_then(|sp| name.and_then(|n| sp.ordinal(n)).and_then(|i| sp.s[i]));
         let Some(spec) = spec else {
-            let rq = pg::index_state(idx.as_ptr().cast());
+            let rq = pg::index_state(idx);
             let rname = sift_pg_base::cstr::cstr_lossy(rq.3.cast());
             let kname = name.unwrap_or(c"").to_string_lossy();
             let msg = CString::new(format!("index \"{rname}\" has no scope \"{kname}\"")).unwrap_or_default();

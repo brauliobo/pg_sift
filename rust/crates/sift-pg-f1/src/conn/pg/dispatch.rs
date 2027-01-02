@@ -175,13 +175,13 @@ pub(crate) fn sift_r3_scope_carry_info(
     Ok(c as c_int)
 }
 pub(crate) fn sift_r3_scope_parent_rows(rel: &HostRel) -> Result<f64, SiftError> {
-    Ok(unsafe { pg::table_relation_estimate_size(rel.as_ptr().cast(), true) }?.2)
+    Ok(pg::table_relation_estimate_size(rel, true)?.2)
 }
 pub(crate) fn sift_r3_scope_maint_work_mem_kb() -> usize {
     unsafe { maintenance_work_mem as usize }
 }
 pub(crate) fn sift_r3_scope_refuse_entries(max_entries: u32) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::scope_limit_error(u64::from(max_entries), core::ptr::null_mut()) }
+    pg::scope_limit_error(u64::from(max_entries), None)
 }
 pub(crate) fn sift_r3_scope_scan_pairs(
     s: &ScopeSrcC,
@@ -369,19 +369,17 @@ pub(crate) fn sift_r3_scope_sample_check_refuse(
     run_blocks: u32,
     nblocks: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg::scope_journal(
-            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-            i64::from(scope),
-            sigmas.to_bits(),
-            rows.to_bits(),
-            ratio,
-            se,
-            i64::from(n),
-            u64::from(run_blocks),
-            u64::from(nblocks),
-        )
-    }
+    pg::scope_journal(
+        index.ok_or_else(|| SiftError::invariant("missing scope journal index"))?,
+        i64::from(scope),
+        sigmas.to_bits(),
+        rows.to_bits(),
+        ratio,
+        se,
+        i64::from(n),
+        u64::from(run_blocks),
+        u64::from(nblocks),
+    )
     .map(|_| ())
 }
 pub(crate) use crate::conn::pg::fill::*;

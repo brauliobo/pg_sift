@@ -126,7 +126,7 @@ pub(crate) fn maint_buffer_request_rs(index: &HostRel) -> Result<(), SiftError> 
         if !due {
             return Ok(());
         }
-        pg::maint_register_worker(index.as_ptr().cast(), 3).map(|_| ())
+        pg::maint_register_worker(index, 3).map(|_| ())
     }
 }
 pub(crate) fn same_leaves(old: &SiftColSchema, cur: &SiftColSchema, index: &HostRel) -> Result<bool, SiftError> {

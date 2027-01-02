@@ -149,19 +149,19 @@ pub fn pg_alloc_aligned<'a>(
 ) -> Result<&'a mut [MaybeUninit<u8>], SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: `cx` is null or valid `MemoryContext`; `eb` is a valid stack `SiftErrBuf`.
-    let p = unsafe {
-        crate::c::sift_host_alloc(
+    unsafe {
+        let p = crate::c::sift_host_alloc(
             cx.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
             ptr::null_mut(),
             bytes.max(1),
             align,
             zero,
             &mut eb,
-        )
-    };
-    unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(p.cast(), bytes.max(1))) }
-        .map(PgSlice::leak)
-        .ok_or_else(|| allocation_error(&eb))
+        );
+        PgSlice::from_raw(ptr::slice_from_raw_parts_mut(p.cast(), bytes.max(1)))
+            .map(PgSlice::leak)
+            .ok_or_else(|| allocation_error(&eb))
+    }
 }
 
 /// Reallocates a PostgreSQL palloc'd block via `sift_host_realloc`.
@@ -176,10 +176,11 @@ pub fn pg_realloc<'a, T>(
 ) -> Result<PgSlice<'a, MaybeUninit<u8>>, SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: `ptr_in` is a valid PG allocation; `eb` is valid stack memory.
-    let p =
-        unsafe { crate::c::sift_host_realloc(ptr_in.into_raw().cast(), ptr::null_mut(), new_bytes.max(1), &mut eb) };
-    unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(p.cast(), new_bytes.max(1))) }
-        .ok_or_else(|| allocation_error(&eb))
+    unsafe {
+        let p = crate::c::sift_host_realloc(ptr_in.into_raw().cast(), ptr::null_mut(), new_bytes.max(1), &mut eb);
+        PgSlice::from_raw(ptr::slice_from_raw_parts_mut(p.cast(), new_bytes.max(1)))
+            .ok_or_else(|| allocation_error(&eb))
+    }
 }
 
 /// Allocates `bytes` in `cx` (or `CurrentMemoryContext` when null) via `sift_host_alloc_huge`.
@@ -195,17 +196,16 @@ pub fn alloc_huge_in<'a>(
 ) -> Result<PgSlice<'a, MaybeUninit<u8>>, SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_alloc_huge` wraps PG allocation in `SIFT_HOST_TRY`.
-    let p = unsafe {
-        sift_pg_agg_exec::sift_host_alloc_huge(
+    unsafe {
+        let p = sift_pg_agg_exec::sift_host_alloc_huge(
             cx.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
             bytes.max(1),
             0,
             zero,
             &mut eb,
-        )
-    };
-    unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(p.cast(), bytes.max(1))) }
-        .ok_or_else(|| allocation_error(&eb))
+        );
+        PgSlice::from_raw(ptr::slice_from_raw_parts_mut(p.cast(), bytes.max(1))).ok_or_else(|| allocation_error(&eb))
+    }
 }
 
 /// Allocates in `cx` when `cur` is null, else grows `cur` via `sift_host_realloc_huge`.
@@ -225,9 +225,10 @@ pub fn regrow_huge_in<'a, T>(
     };
     let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_realloc_huge` wraps `repalloc_huge` in `SIFT_HOST_TRY`.
-    let p = unsafe { sift_pg_agg_exec::sift_host_realloc_huge(cur.into_raw().cast(), bytes.max(1), &mut eb) };
-    unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(p.cast(), bytes.max(1))) }
-        .ok_or_else(|| allocation_error(&eb))
+    unsafe {
+        let p = sift_pg_agg_exec::sift_host_realloc_huge(cur.into_raw().cast(), bytes.max(1), &mut eb);
+        PgSlice::from_raw(ptr::slice_from_raw_parts_mut(p.cast(), bytes.max(1))).ok_or_else(|| allocation_error(&eb))
+    }
 }
 
 /// Creates a child PostgreSQL `AllocSetContext` under `parent` (or current context when null).
@@ -237,11 +238,13 @@ pub fn allocset_create<'p>(
     name: &'static core::ffi::CStr,
 ) -> Result<sift_pg_base::pg::PgMemCtx<'p>, SiftError> {
     // SAFETY: creates a child AllocSet under `SIFT_HOST_TRY`.
-    let cx = host_out(ptr::null_mut(), |output, err| unsafe {
-        crate::col::pg_prim::sift_cpg_mcxt_create(parent, name.as_ptr(), false, output, err)
-    })?;
-    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(cx) }
-        .ok_or_else(|| SiftError::invariant("memory context creation returned null"))
+    unsafe {
+        let cx = host_out(ptr::null_mut(), |output, err| {
+            crate::col::pg_prim::sift_cpg_mcxt_create(parent, name.as_ptr(), false, output, err)
+        })?;
+        sift_pg_base::pg::PgMemCtx::from_owned(cx)
+            .ok_or_else(|| SiftError::invariant("memory context creation returned null"))
+    }
 }
 
 pub use sift_abi::align::align8;

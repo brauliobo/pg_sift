@@ -151,12 +151,9 @@ pub(crate) fn pg_progress_incr(param: i32, delta: i64) -> Result<(), SiftError> 
 }
 pub(crate) use pg::build_heap_total as pg_build_heap_total;
 pub(crate) fn pg_wt_begin(index: &HostRel, mode: i32) -> Result<&sift_abi::HostWriteTarget, SiftError> {
-    unsafe {
-        pg::wt_begin(index.as_ptr().cast(), mode)?
-            .cast::<sift_abi::HostWriteTarget>()
-            .as_ref()
-            .ok_or_else(|| SiftError::invariant("missing build write target"))
-    }
+    let raw = pg::wt_begin(index, mode)?;
+    unsafe { raw.cast::<sift_abi::HostWriteTarget>().as_ref() }
+        .ok_or_else(|| SiftError::invariant("missing build write target"))
 }
 pub(crate) use pg::wt_finish as pg_wt_finish;
 pub(crate) fn pg_mem_budget(parts: i32) -> Result<usize, SiftError> {

@@ -89,7 +89,7 @@ pub(super) fn open_old_index(heap: &HostRel, index: &HostRel, info: &PgIndexInfo
             return Ok(None);
         }
         let im = rel_meta_info(index)?;
-        let rh = pg::get_heapam_table_am_routine(heap.as_ptr());
+        let rh = pg::get_heapam_table_am_routine(heap);
         if !im.indisvalid || !im.is_ready || !rh.2 {
             return Ok(None);
         }
@@ -182,7 +182,7 @@ pub(super) fn colb_old_build(
         }
         let rows = in_arr.iter().map(|e| e.ndocs as f64).sum::<f64>();
         sift_rs_colb_publish(index, &mut out_segs, false)?;
-        let rh = pg::get_heapam_table_am_routine(heap.as_ptr());
+        let rh = pg::get_heapam_table_am_routine(heap);
         let heap_tuples = if rh.3 >= 0.0 { rh.3 } else { rows };
         pg_mem_assert_within(&mut mt)?;
         drop(_mcxt);
@@ -213,7 +213,7 @@ pub(crate) fn begin_rebuild(
         let caller = sift_pg_base::pg::context(crate::pg::mcxt_current());
         let pcx = sift_pg_base::pg::PgMemCtx::small(caller, c"sift_col build choose")?;
         let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
-        let rsp = pg::scan_scope_specs(index.as_ptr())?;
+        let rsp = pg::scan_scope_specs(index)?;
         let par = rii.2 > 0 && rsp.is_null();
         let env = build_env_info();
         let early = force_heap || env.journal_empty;
@@ -221,7 +221,7 @@ pub(crate) fn begin_rebuild(
         let (mut hblks, mut rows, mut sp_leaves) = (0, 0, 0);
         let mut guard = None;
         if !early {
-            let rest = pg::scan_table_relation_estimate_size(heap.as_ptr())?;
+            let rest = pg::scan_table_relation_estimate_size(heap)?;
             rows = rest.1.max(0.0) as u64;
             hblks = pg_rel_nblocks(heap)?;
             let lim = f1_limit_get(c"eset_rows", SIFT_ESET_ROWS as i64) as u64;

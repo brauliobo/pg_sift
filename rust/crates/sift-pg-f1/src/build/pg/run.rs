@@ -212,7 +212,7 @@ impl BuildRows for ColBuild<'_> {
         unsafe {
             // SAFETY: a `CItemPointerData` is an `ItemPointerData`.
             let tid = &*ptr::from_ref(tid).cast::<CItemPointerData>();
-            pg::invalidate(b.index.as_ptr().cast())?;
+            pg::invalidate(b.index)?;
             let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
             if blk != b.page {
                 flush_page(b)?;
@@ -238,7 +238,7 @@ fn heap_tuples_est(heap: &HostRel, pages: u32) -> Result<f64, SiftError> {
     let mut rows = 0u64;
     for i in 0..take {
         let blk = (u64::from(i) * u64::from(pages) / u64::from(take)) as u32;
-        let r = { unsafe { pg::scan_read_buffer(heap.as_ptr(), blk) } }?;
+        let r = { pg::scan_read_buffer(heap, blk) }?;
         rows += r;
     }
     Ok(if take > 0 { rows as f64 * f64::from(pages) / f64::from(take) } else { 0.0 })
@@ -316,7 +316,7 @@ fn colb_alloc<'i>(
                 let tuples = heap_tuples_est(&heap, pages)?;
                 Ok((pages, tuples))
             } else {
-                let re = pg::scan_table_relation_estimate_size(heap.as_ptr())?;
+                let re = pg::scan_table_relation_estimate_size(&heap)?;
                 Ok((re.0, re.1))
             }
         });

@@ -20,7 +20,7 @@ use sift_pg_base::pg::RelFields;
 pub(crate) fn environment(index: &HostRel, workers: i64) -> Result<MrgEnv, SiftError> {
     let index_p = index.as_ptr();
     unsafe {
-        let q = pg::maintenance_settings(index_p.cast(), workers.max(1), 1);
+        let q = pg::maintenance_settings(index_p.cast::<HostRel>().as_ref(), workers.max(1), 1);
         let env = pg::worker_env();
         let (mut cut0, mut nscope) = (0i64, 0i64);
         if q.8 {
@@ -94,7 +94,7 @@ pub(crate) fn directory_parts<'a>(
 ) -> Result<DirectoryPartsResult<'a>, SiftError> {
     unsafe {
         let pc = pg::dir_parts_read(index.as_ptr().cast(), ptr::from_mut(snapshot.header_mut()).cast())?;
-        let pol = pg::merge_policy(index.as_ptr().cast())?;
+        let pol = pg::merge_policy(index)?;
         let parts = sift_pg_base::guard::opt_slice::<SiftDirPartC>(pc.2.cast(), pc.0 as usize);
         let end = parts.iter().map(|p| (p.first + p.n) as usize).max().unwrap_or(0);
         Ok(DirectoryPartsResult {

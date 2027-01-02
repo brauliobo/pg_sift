@@ -158,7 +158,7 @@ fn arena_get() -> Result<Option<ArenaHandle>, SiftError> {
     if let Some(a) = ALOCAL.with_data(|s| s.arena) {
         return Ok(Some(a));
     }
-    let raw = unsafe { pg::arena_open(size_of::<ArenaC>() as u64)? };
+    let raw = pg::arena_open(size_of::<ArenaC>() as u64)?;
     let handle = NonNull::new(raw.cast()).map(ArenaHandle);
     if let Some(a) = handle {
         ALOCAL.with_data(|s| s.arena = Some(a));

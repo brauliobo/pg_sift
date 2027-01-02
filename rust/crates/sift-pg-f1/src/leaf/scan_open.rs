@@ -98,7 +98,7 @@ pub(crate) fn apply_deletions(seg: Segment<'_>, u: u32, live: Option<&mut [u64]>
                             };
                             let v = tomb_verdict(o.snap, &head)?;
                             if v == SIFT_TOMB_UNKNOWN {
-                                let q = pg::index_state(o.index.as_ptr().cast());
+                                let q = pg::index_state(o.index);
                                 let nm = sift_pg_base::cstr::cstr_lossy(q.3.cast());
                                 let msg = CString::new(format!(
                                         "a deletion record of index \"{nm}\" names a transaction that the commit log no longer holds"
@@ -121,7 +121,7 @@ pub(crate) fn apply_deletions(seg: Segment<'_>, u: u32, live: Option<&mut [u64]>
                             continue;
                         }
                         if r.desc.row_lo + r.desc.span > n {
-                            let q = pg::index_state(seg.index.cast());
+                            let q = pg::index_state(&*seg.index.cast());
                             let nm = sift_pg_base::cstr::cstr_lossy(q.3.cast());
                             let msg = CString::new(format!(
                                 "sift_col: a deletion record of index \"{nm}\" names rows past unit {u} of segment {}",

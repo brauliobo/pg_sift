@@ -199,24 +199,25 @@ fn clause_range<'p>(
     }
     let opno = ni.1;
     let (left, right) = list_pair(ni.args());
-    let strat = unsafe { pg::get_op_opfamily_strategy(opno, opfamily) }? as i32;
-    let ri = unsafe {
+    let (strat, ctype, cval, ltype, rtype) = unsafe {
+        let strat = pg::get_op_opfamily_strategy(opno, opfamily)? as i32;
         let right = pg::estimate_expression_value(ptr::from_ref(root).cast_mut(), right.as_ptr().cast())?;
-        node_inspect(PgRef::from_raw(right.cast()))
+        let ri = node_inspect(PgRef::from_raw(right.cast()));
+        if ri.0 != TAG_CONST || ri.4 {
+            return Ok(None);
+        }
+        let (ctype, cval) = (ri.1, ri.6);
+        let ltype = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::exprType(left.as_ptr().cast()))?;
+        let rtype = if tag == TAG_OPER_EXPR { ctype } else { pg::get_element_type(ctype)? };
+        (strat, ctype, cval, ltype, rtype)
     };
-    if ri.0 != TAG_CONST || ri.4 {
-        return Ok(None);
-    }
-    let (ctype, cval) = (ri.1, ri.6);
-    let ltype = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::exprType(left.as_ptr().cast())) }?;
-    let rtype = if tag == TAG_OPER_EXPR { ctype } else { unsafe { pg::get_element_type(ctype) }? };
     let mut range = ClauseRange { lo: i64::MIN, hi: i64::MAX, set: None };
-    let rx = unsafe { pg::xtime_pair(ltype, rtype, false, 0, 0) }?;
+    let rx = pg::xtime_pair(ltype, rtype, false, 0, 0)?;
     if rx.0 {
         if tag != TAG_OPER_EXPR {
             return Ok(None);
         }
-        let rxb = unsafe { pg::xtime_pair(ltype, ctype, true, cval, strat) }?;
+        let rxb = pg::xtime_pair(ltype, ctype, true, cval, strat)?;
         if rxb.1 != 1 {
             return Ok(None);
         }
@@ -233,7 +234,7 @@ fn clause_range<'p>(
         apply_bound(strat, v, &mut range.lo, &mut range.hi);
         return Ok(Some(range));
     }
-    let et = unsafe { pg::datum_get_array_type_p(cval, false) }?.1;
+    let et = pg::datum_get_array_type_p(cval, false)?.1;
     if strat != BT_EQUAL || !matches!(et, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID) {
         return Ok(None);
     }

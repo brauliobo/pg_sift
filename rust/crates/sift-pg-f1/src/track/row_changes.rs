@@ -104,7 +104,7 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
                 for &ioid in &idx_oids[..(ilc as usize)] {
                     let idx_g = trk_index_open(ioid, ROW_EXCLUSIVE_LOCK)?;
                     let idx_r = idx_g.rel();
-                    if !pg::index_state(idx_r.as_ptr().cast()).2 {
+                    if !pg::index_state(idx_r).2 {
                         continue;
                     }
                     let log_opt = trk_log_get(idx_r, false)?;
@@ -337,11 +337,11 @@ pub(super) fn dv_mem_check(mt: &mut SiftMemTrackerC) -> Result<(), SiftError> {
 }
 
 pub(super) fn dv_test_phase_wait() -> Result<(), SiftError> {
-    unsafe { pg::delete_wait() }
+    pg::delete_wait()
 }
 
 pub(super) fn rows_register_hooks() -> Result<(), SiftError> {
-    unsafe { pg::rowmemo_reset() }
+    pg::rowmemo_reset()
 }
 
 pub(super) fn rows_test_no_track() -> bool {
@@ -353,11 +353,9 @@ pub(super) fn rows_test_no_supersede() -> bool {
 }
 
 pub(super) fn rows_trigger_index(tg_oid: u32) -> Result<(u32, [u32; 2], bool), SiftError> {
-    unsafe {
-        let idx = sift_rs_col_track_trigger_index(tg_oid)?;
-        let c = pg::track_hash(u64::from(idx))?;
-        Ok((idx, [c.1 as u32, c.2 as u32], c.0 != 0))
-    }
+    let idx = sift_rs_col_track_trigger_index(tg_oid)?;
+    let c = pg::track_hash(u64::from(idx))?;
+    Ok((idx, [c.1 as u32, c.2 as u32], c.0 != 0))
 }
 
 pub(super) fn rows_orphan_fired() -> Result<(), SiftError> {
@@ -369,7 +367,7 @@ pub(super) fn rows_index_live(indexoid: u32) -> Result<bool, SiftError> {
 }
 
 pub(super) fn rows_quarantine_skips(index: &HostRel) -> bool {
-    unsafe { pg::quarantine_skips(index) != 0 }
+    pg::quarantine_skips(index) != 0
 }
 
 pub(super) fn rows_finish_row_trigger(

@@ -99,14 +99,14 @@ pub(super) fn sift_r3_trk_naptime_ms() -> i32 {
 }
 #[inline]
 pub(super) fn trk_async_maint_ok(index: &HostRel) -> bool {
-    unsafe { pg::is_parallel_worker(index) != 0 }
+    pg::is_parallel_worker(index) != 0
 }
 pub(super) use crate::col::track::swap::sift_rs_col_track_deaf as trk_track_deaf;
 pub(super) fn trk_track_deaf_msg(heap: &HostRel) -> Result<Option<String>, SiftError> {
     Ok(trk_track_deaf(heap)?.map(|s| s.to_string_lossy().into_owned()))
 }
 pub(super) fn trk_check_rowkey_valid(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
-    Ok(unsafe { pg::track_info(index, heap)? } != 0)
+    Ok(pg::track_info(index, heap)? != 0)
 }
 pub(super) fn trk_log_get(
     index: &HostRel,
@@ -275,7 +275,7 @@ pub(super) fn trk_request_rearm(index: &HostRel) -> Result<(), SiftError> {
     if !trk_async_maint_ok(index) {
         return Ok(());
     }
-    unsafe { pg::maint_enqueue_here(index) }
+    pg::maint_enqueue_here(index)
 }
 pub(super) fn trk_rearm_if_missing(index: &HostRel, heap: &HostRel) -> Result<bool, SiftError> {
     if !(trk_index_ready(index) && trk_index_is_valid(index)) {

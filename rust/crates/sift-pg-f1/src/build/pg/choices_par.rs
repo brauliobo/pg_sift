@@ -211,7 +211,7 @@ pub(crate) fn read_choices_init(index: &HostRel) -> Result<(&[SiftMsgRowC], &[Si
 }
 pub(crate) fn invalidate_and_stats(index: &HostRel, leaves: usize) -> Result<Vec<SiftColLeafStatsC>, SiftError> {
     unsafe {
-        pg::invalidate(index.as_ptr())?;
+        pg::invalidate(index)?;
         let (stats, _, _, _) = leaf_cache_entry(index, None)?;
         // SAFETY: the cache entry has one record for each leaf.
         Ok(opt_slice(stats, leaves).to_vec())
@@ -335,7 +335,7 @@ pub(crate) fn run_col_caps(index: &HostRel, mut add: CapAdd<'_>) -> Result<(), S
     .map(drop)
 }
 pub(crate) fn scope_minor_flags(index: &HostRel) -> Result<(bool, bool, bool), SiftError> {
-    let has = !unsafe { pg::scan_scope_specs(index.as_ptr()) }?.is_null();
+    let has = !pg::scan_scope_specs(index)?.is_null();
     let (mut coded, mut two) = (false, false);
     if has {
         coded = sift_rs_scope_coded(index)?;
@@ -346,7 +346,7 @@ pub(crate) fn scope_minor_flags(index: &HostRel) -> Result<(bool, bool, bool), S
     Ok((has, coded, two))
 }
 pub(crate) fn scope_layout_info(index: &HostRel) -> Result<(CString, bool, i32), SiftError> {
-    let has_scope = !unsafe { pg::scan_scope_specs(index.as_ptr()) }?.is_null();
+    let has_scope = !pg::scan_scope_specs(index)?.is_null();
     let name = col_final_name_impl(index)?;
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
     Ok((name, has_scope, minor))

@@ -177,7 +177,7 @@ pub fn sift_rs_scope_precheck(heap: Option<&HostRel>, index: Option<&HostRel>) -
         if crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
             < i32::from(SIFT_COL_FORMAT_PRESENCE)
         {
-            crate::leaf::pg::scope_index_error(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast())?;
+            crate::leaf::pg::scope_index_error(index)?;
         }
         #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
         let mut min_blocks = SCOPE_SAMPLE_MIN_BLOCKS;

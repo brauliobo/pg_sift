@@ -108,7 +108,7 @@ impl<'a> DvWalkState<'a> {
     /// Takes the rows that committed transactions before `horizon` deleted out of the segments. `newest` is the newest of these transactions.
     pub(super) fn fold(index: &'a HostRel, log: &'a HostF1Log, horizon: u32, newest: u32) -> Result<u64, SiftError> {
         unsafe {
-            pg::wal_snapshot_conflict(index.as_ptr().cast(), u64::from(newest))?;
+            pg::wal_snapshot_conflict(index, u64::from(newest))?;
             let mut walk = Self::open(index, log, horizon)?;
             let mut cleared = 0;
             let (walked, closed) = (walk.clear_settled(&mut cleared), walk.end());
@@ -210,7 +210,7 @@ pub fn sift_rs_maint_net_refresh(index: &HostRel) -> Result<(), SiftError> {
 }
 pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        if pg::col_leaf_stats(index.as_ptr().cast())? == 0 {
+        if pg::col_leaf_stats(index)? == 0 {
             return Ok(());
         }
         let dir = Directory::read(index)?;
@@ -288,7 +288,7 @@ pub(crate) fn run_worker_body_rs(
             let start_pass = if mode == 1 { 0 } else { 1 };
             for pass in start_pass..2 {
                 if let Some(idx) = open_rx()? {
-                    let qc = pg::index_state(idx.as_ptr().cast());
+                    let qc = pg::index_state(&idx);
                     save_name(qc.3)?;
                     if qc.1 && pass == 0 {
                         let mut due = sift_rs_maint_wbuf_read_due_idx(&idx)?;
@@ -319,13 +319,13 @@ pub(crate) fn run_worker_body_rs(
         }
         let ws = arg.ok_or_else(|| SiftError::invariant("missing worker step"))?;
         if let Some(idx) = open_rx()? {
-            let qc = pg::index_state(idx.as_ptr().cast());
+            let qc = pg::index_state(&idx);
             if qc.1 {
                 let began = GetCurrentTimestamp();
                 save_name(qc.3)?;
-                let job = if (pg::mops_promote(idx.as_ptr())? as i64) > 0 {
+                let job = if (pg::mops_promote(&idx)? as i64) > 0 {
                     Some(sift_abi::engine::JOB_PROMOTE)
-                } else if pg::mops_merge_step(idx.as_ptr())? != 0 {
+                } else if pg::mops_merge_step(&idx)? != 0 {
                     Some(sift_abi::engine::JOB_MERGE)
                 } else {
                     None

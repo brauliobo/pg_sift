@@ -134,7 +134,7 @@ pub(super) struct KcOptFlags {
     pub has_scope: bool,
 }
 pub(super) fn kc_opt_flags(index: &HostRel) -> KcOptFlags {
-    let (scope, ko_auto, kc_auto, dl_auto, rk_on, arrlen) = unsafe { crate::leaf::pg::index_options(index) };
+    let (scope, ko_auto, kc_auto, dl_auto, rk_on, arrlen) = crate::leaf::pg::index_options(index);
     KcOptFlags { ko_auto, kc_auto, dl_auto, rk_on, arrlen: arrlen as c_int, has_scope: scope != 0 }
 }
 pub(crate) fn key_attr_impl(

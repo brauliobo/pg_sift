@@ -66,11 +66,9 @@ fn sampled_density(heap: &HostRel, nblocks: u32) -> Result<f64, SiftError> {
     }
 }
 pub(crate) fn sift_r3_kc_heap_rows(heap: &HostRel) -> Result<f64, SiftError> {
-    unsafe {
-        let c = pg::table_relation_estimate_size(heap.as_ptr().cast(), false)?;
-        let nblocks = c.0 as u32;
-        Ok(if c.1 { f64::from(nblocks) * sampled_density(heap, nblocks)? } else { c.2 })
-    }
+    let c = pg::table_relation_estimate_size(heap, false)?;
+    let nblocks = c.0 as u32;
+    Ok(if c.1 { f64::from(nblocks) * sampled_density(heap, nblocks)? } else { c.2 })
 }
 fn column_stats(heap: &HostRel, hatt: i16) -> Result<Option<ColumnStats>, SiftError> {
     Ok(unsafe { ColumnStats::read(heap.as_ptr().cast(), hatt) }?)
@@ -257,7 +255,7 @@ pub(crate) fn sift_r3_kc_unique_corr(heap: &HostRel, hatt: i16) -> Result<bool, 
     Ok(column_stats(heap, hatt)?.and_then(|stats| stats.correlation).is_none_or(|value| value >= 0.9))
 }
 pub(crate) fn sift_r3_kc_heap_nblocks(heap: &HostRel) -> Result<u32, SiftError> {
-    Ok(unsafe { pg::table_relation_estimate_size(heap.as_ptr().cast(), false)? }.0 as u32)
+    Ok(pg::table_relation_estimate_size(heap, false)?.0 as u32)
 }
 pub(crate) fn sift_r3_kc_arrlen_has_array(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
@@ -363,6 +361,6 @@ pub(crate) fn sift_r3_kc_point_base_bytes(heap: &HostRel, index: &HostRel) -> Re
     }
 }
 pub(crate) fn sift_r3_kc_heap_tuples_est(heap: &HostRel) -> Result<f64, sift_host::SiftError> {
-    let c = unsafe { pg::table_relation_estimate_size(heap.as_ptr().cast(), true) }?;
+    let c = pg::table_relation_estimate_size(heap, true)?;
     Ok(c.2)
 }

@@ -20,11 +20,11 @@ use sift_pg_base::sys::pg::IndexBulkDeleteResult;
 pub extern "C" fn sift_col_maint_after_seal(index: &HostRel) {
     unsafe {
         pg_result(index.as_ptr(), || {
-            pg::mops_after_seal(index.as_ptr().cast())?;
+            pg::mops_after_seal(index)?;
             let mut asked = false;
             sift_rs_cwbuf_arena_asked_back(index, &mut asked)?;
             if asked {
-                pg::mops_promote(index.as_ptr().cast())?;
+                pg::mops_promote(index)?;
             }
             Ok(())
         });
@@ -47,7 +47,7 @@ fn col_maint_tick_kind(
             if !due_fn(index)? {
                 return Ok(());
             }
-            *out = pg::maint_request_worker(index.as_ptr().cast(), work_kind)? != 0;
+            *out = pg::maint_request_worker(index, work_kind)? != 0;
             Ok(())
         })
     }
@@ -161,7 +161,7 @@ pub extern "C" fn sift_col_scan_note(index: &HostRel, src: &mut crate::abi::src:
     crate::common::global_result(|| col_scan_note_try(index, src));
 }
 pub extern "C" fn sift_col_reads_flush(index: &HostRel) {
-    unsafe { pg_result(index.as_ptr(), || pg::reads_flush(index.as_ptr().cast())) };
+    unsafe { pg_result(index.as_ptr(), || pg::reads_flush(index)) };
 }
 pub extern "C" fn sift_col_promote_tick(index: &HostRel) -> bool {
     col_maint_tick_kind(index, 3, sift_rs_maint_wbuf_read_due_idx)

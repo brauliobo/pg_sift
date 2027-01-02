@@ -54,7 +54,7 @@ impl F1IndexBuild {
         info: &sift_abi::PgIndexInfo,
     ) -> Result<(), SiftError> {
         unsafe {
-            let rh = pg::get_heapam_table_am_routine(heap.as_ptr());
+            let rh = pg::get_heapam_table_am_routine(heap);
             #[cfg(feature = "testing")]
             {
                 self.initial_buffers = rh.0;
@@ -73,7 +73,7 @@ impl F1IndexBuild {
                     Some("Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT."),
                 );
             }
-            pg::list_lookup_format1(index.as_ptr().cast())?;
+            pg::list_lookup_format1(index)?;
             let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
             let is_conc = rii.0;
             sift_rs_conn_auto(heap, index)?;
@@ -95,7 +95,7 @@ impl F1IndexBuild {
             row_key_prepare_impl(heap, index)?;
             sift_rs_col_track_check(Some(heap), Some(index))?;
             sift_rs_col_auto_point(heap, index)?;
-            let rsp = pg::scan_scope_specs(index.as_ptr())?;
+            let rsp = pg::scan_scope_specs(index)?;
             let scoped = !is_conc && !rsp.is_null();
             if scoped {
                 sift_rs_scope_start(index, true)?;
@@ -120,7 +120,7 @@ impl F1IndexBuild {
                 pg::pop_snapshot()?;
             }
             pg_test_phase_wait(SIFT_TEST_PHASE_COL_TAIL)?;
-            let rsp = pg::scan_scope_specs(index.as_ptr())?;
+            let rsp = pg::scan_scope_specs(index)?;
             let has_scopes = !rsp.is_null();
             if self.concurrent && has_scopes {
                 sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY)?;
@@ -143,7 +143,7 @@ impl F1IndexBuild {
             sift_rs_col_choices_say(Some(heap), index, choices)?;
             #[cfg(feature = "testing")]
             {
-                let rh = pg::get_heapam_table_am_routine(heap.as_ptr());
+                let rh = pg::get_heapam_table_am_routine(heap);
                 crate::build::SIFT_TEST_COL_BUILD_TABLE_BUFFERS
                     .store((rh.0 - self.initial_buffers) as i32, Ordering::Relaxed);
             }

@@ -226,11 +226,9 @@ pub(crate) fn maint_set_roots_rs(dir: sift_pg_base::pg::borrow::PgRef<'_, c_void
     }
 }
 pub(crate) fn maint_use_partitions_rs(snap: &sift_pg_base::abi::engine::CSiftDirSnapshot) {
-    unsafe {
-        let segs = crate::store::ops::column_entries(snap);
-        let qc = pg::maintenance_settings(ptr::null_mut(), 1, 1);
-        crate::maint::merge::orch::sift_rs_maint_use_partitions(segs, qc.1, qc.4 as c_int, qc.0 as usize);
-    }
+    let segs = crate::store::ops::column_entries(snap);
+    let qc = pg::maintenance_settings(None, 1, 1);
+    crate::maint::merge::orch::sift_rs_maint_use_partitions(segs, qc.1, qc.4 as c_int, qc.0 as usize);
 }
 pub(crate) fn maint_floor_rows_rs(relation: &HostRel) -> Result<u32, SiftError> {
     let index = relation.as_ptr();
@@ -452,7 +450,7 @@ pub(super) fn rebaseline_step_rs(
                 })?;
                 if !index.is_null() {
                     let _idx_guard = CloseIndexGuard(&*index);
-                    let qc = pg::index_state(index);
+                    let qc = pg::index_state(&*index);
                     let mut eb = SiftErrBuf::default();
                     let (_, dup) = sift_pg_base::pg::pg_try_eb_or(&mut eb, core::ptr::null_mut(), || {
                         sift_pg_base::pg::externs::MemoryContextStrdup(cx.cast(), qc.3)

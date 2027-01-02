@@ -472,7 +472,7 @@ pub(crate) fn sift_r3_ch_scope_report(
     let sl = cr.scope_leaf(s as usize);
     let (stripped, limit) = unsafe {
         let path_s = (cr.schema().cols()[sl as usize]).path().and_then(|p| p.to_str().ok()).unwrap_or("");
-        (path_s.strip_suffix("#scope").unwrap_or(path_s), pg::scope_multiplicity(index.as_ptr().cast(), s)?.1)
+        (path_s.strip_suffix("#scope").unwrap_or(path_s), pg::scope_multiplicity(index, s)?.1)
     };
     scope_report_msg(stripped, limit, rows, entries, before, added)
 }

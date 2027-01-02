@@ -442,7 +442,7 @@ pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
         let start = GetCurrentTimestamp();
         let mut step = 0; // SIFT_MSTEP_DONE
         let in_rec = pg::recovery_in_progress() != 0;
-        let q = pg::index_state(index.cast());
+        let q = pg::index_state(&*index.cast());
         let ready = q.1 && pg::index_ready(index.cast()) != 0 && pg::indisvalid(&*index);
         let heapoid = (*index).indexed_table().unwrap_or_default();
         if !in_rec && ready && heapoid != 0 {
@@ -631,14 +631,12 @@ pub(super) fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::SiftError>
     }
 }
 pub(crate) fn scope_stamp_conc(index: &HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg::fill_wait()?;
-        if !scope_refill_ref(index, true)? {
-            return Ok(());
-        }
-        while sift_rs_maint_scope_merge_step(index, true)? {}
-        Ok(())
+    pg::fill_wait()?;
+    if !scope_refill_ref(index, true)? {
+        return Ok(());
     }
+    while sift_rs_maint_scope_merge_step(index, true)? {}
+    Ok(())
 }
 pub(crate) fn worker_step_tx(indexoid: u32, last: bool, worked: bool) -> Result<c_int, sift_host::SiftError> {
     unsafe {
@@ -658,7 +656,7 @@ pub(crate) fn worker_fail_sweep(indexoid: u32, cut: bool) -> Result<i64, sift_ho
         let mut freed = 0i64;
         sift_pg_base::guard::call_host(|eb| {
             if !idx.is_null() {
-                let q = pg::index_state(idx.cast());
+                let q = pg::index_state(&*idx.cast());
                 if q.1 && pg::recovery_in_progress() == 0 {
                     if cut {
                         let _ = pg::raw::mops_cut_free_end(idx.cast(), eb);

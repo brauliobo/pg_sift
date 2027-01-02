@@ -159,7 +159,7 @@ impl<'a> Fold<'a> {
             }
             table_close(self.heap.as_ptr(), ACCESS_SHARE_LOCK);
             if newest != 0 {
-                pg::wal_snapshot_conflict(self.index.as_ptr().cast(), u64::from(newest))?;
+                pg::wal_snapshot_conflict(self.index, u64::from(newest))?;
             }
         }
         Ok(())

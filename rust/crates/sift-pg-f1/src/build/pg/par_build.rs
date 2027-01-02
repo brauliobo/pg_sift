@@ -300,7 +300,7 @@ pub(crate) fn sift_colp_build_impl(
         let rpw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 4, p0: heap.as_ptr()).try_run()?;
         if rpw.i32s_3 < 0 {
             let limit = f1_limit_get(c"par_build_rows", PAR_BUILD_ROWS);
-            let rest = pg::scan_table_relation_estimate_size(heap.as_ptr())?;
+            let rest = pg::scan_table_relation_estimate_size(heap)?;
             let tuples = rest.1;
             let env = build_env_info();
             if limit != PAR_BUILD_ROWS || env.min_parallel_table_scan_size < 1024 {
@@ -640,6 +640,6 @@ fn launch_build(ldr: &sift_abi::HostParallelLeader, index: &HostRel, nworkers: i
     }
 }
 fn build_result(heap_tuples: f64, index_tuples: f64) -> Result<Option<BuildResult>, SiftError> {
-    let rres = unsafe { pg::build_alloc(heap_tuples, index_tuples) }?;
+    let rres = pg::build_alloc(heap_tuples, index_tuples)?;
     NonNull::new(rres.cast()).map(Some).ok_or_else(|| SiftError::invariant("missing parallel build result"))
 }

@@ -45,7 +45,7 @@ pub(super) fn drop_worker_list_orphans_tx(funcoid: u32) -> Result<Vec<TrackTrigg
 }
 
 pub(super) fn drop_worker_drop_one(trig_oid: u32, relid: u32, funcoid: u32) -> Result<bool, SiftError> {
-    Ok(unsafe { pg::drop_worker_drop_one_inner(u64::from(trig_oid), u64::from(relid), u64::from(funcoid))? } != 0)
+    Ok(pg::drop_worker_drop_one_inner(u64::from(trig_oid), u64::from(relid), u64::from(funcoid))? != 0)
 }
 
 pub(super) fn drop_worker_nap(nap_ms: c_int) -> Result<(), SiftError> {
@@ -53,7 +53,7 @@ pub(super) fn drop_worker_nap(nap_ms: c_int) -> Result<(), SiftError> {
 }
 
 pub(super) fn drop_worker_leave() -> Result<(), SiftError> {
-    unsafe { pg::lock_release().map(|_| ()) }
+    pg::lock_release().map(|_| ())
 }
 
 pub(crate) fn drop_convert_impl() -> Result<c_int, SiftError> {

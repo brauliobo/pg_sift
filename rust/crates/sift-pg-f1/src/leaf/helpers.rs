@@ -12,5 +12,5 @@ pub(crate) fn index_attribute(index: &HostRel, position: i64) -> (u32, pg::Attri
     }
 }
 pub(crate) fn maintenance_index_info(index: &HostRel) -> pg::MaintenanceSettings {
-    unsafe { pg::maintenance_settings(index.as_ptr().cast(), 0, 0) }
+    pg::maintenance_settings(Some(index), 0, 0)
 }

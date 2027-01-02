@@ -86,7 +86,7 @@ impl OrphanSlotHandle {
             sr.worker_pid = 0;
             sr.procno = 0;
             sr.state = 0;
-            unsafe { pg::worker_slot(false, -1) };
+            pg::worker_slot(false, -1);
             done = true;
         }
         Ok((done, rerun))
@@ -119,14 +119,12 @@ pub(crate) fn still_orphan_rs(trigger: u32, funcoid: u32) -> Result<bool, SiftEr
 }
 
 pub(super) fn drop_delete_trigger(trigger: u32) -> Result<(), SiftError> {
-    unsafe { pg::object_address_set(u64::from(trigger)) }
+    pg::object_address_set(u64::from(trigger))
 }
 
 pub(super) fn drop_on_dropping(indexoid: u32, heapoid: u32, concurrent: bool) -> Result<(), SiftError> {
-    unsafe {
-        host_result!(crate::wbuf::arena::sift_rs_cwbuf_arena_forget(indexoid))?;
-        pg::phase_visit(concurrent, u64::from(heapoid))
-    }
+    host_result!(crate::wbuf::arena::sift_rs_cwbuf_arena_forget(indexoid))?;
+    pg::phase_visit(concurrent, u64::from(heapoid))
 }
 
 pub(super) fn drop_ask_orphans(xid: u32) -> Result<(), SiftError> {
@@ -257,7 +255,7 @@ pub(super) fn drop_cond_lock_delete(relid: u32, trig_oid: u32, funcoid: u32) -> 
 }
 
 pub(super) fn drop_cci() -> Result<(), SiftError> {
-    unsafe { pg::command_counter_increment() }
+    pg::command_counter_increment()
 }
 
 pub(super) fn drop_top_xid() -> Result<u32, SiftError> {
@@ -286,7 +284,7 @@ pub(super) fn drop_test_gate_and_mutant() -> Result<bool, SiftError> {
 }
 
 pub(super) fn drop_init_callbacks() -> Result<(bool, i64), SiftError> {
-    let c = unsafe { pg::xact_callback()? };
+    let c = pg::xact_callback()?;
     Ok((c.0 != 0, c.1))
 }
 

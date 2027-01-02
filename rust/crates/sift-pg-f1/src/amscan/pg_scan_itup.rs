@@ -78,7 +78,7 @@ pub(crate) fn scan_begin_pg_try(scan: &HostIndexScan, so: &mut AmScan, lazy: boo
         so.preds.clear();
         so.preds.resize(nkeys as usize, SiftColPredC::default());
         so.open_heap(rm.indrelid)?;
-        pg::invalidate(idx.as_ptr())?;
+        pg::invalidate(idx)?;
         let rp = pg::scan_preds(
             so.defs.as_mut_ptr().cast(),
             ncols,

@@ -219,7 +219,7 @@ pub(crate) fn begin_refresh(
         let Some(index) = OpenRel::from_raw(raw, LockMode::ROW_EXCLUSIVE) else {
             return Ok(None);
         };
-        let state = pg::index_state(index.as_ptr());
+        let state = pg::index_state(&index);
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         if !state.1
             || pg::recovery_in_progress() != 0
@@ -229,7 +229,7 @@ pub(crate) fn begin_refresh(
             return Ok(None);
         }
         let start = GetCurrentTimestamp();
-        let name = pg::index_state(index.as_ptr()).3;
+        let name = pg::index_state(&index).3;
         let sc = sift_pg_base::pg::pg_try_call(|| {
             sift_pg_base::pg::externs::MemoryContextStrdup(rcx.as_ptr().cast(), name)
         })?;

@@ -89,7 +89,7 @@ pub(super) fn form_index_tuple<'a>(
 }
 #[inline]
 fn int_key_pg(typid: u32, datum: usize) -> Result<i64, SiftError> {
-    let r = unsafe { pg::int_key(typid, datum as u64) }?;
+    let r = pg::int_key(typid, datum as u64)?;
     Ok(r)
 }
 fn ord_key_put(otype: u32, dst: &mut [u8], key: i64) {

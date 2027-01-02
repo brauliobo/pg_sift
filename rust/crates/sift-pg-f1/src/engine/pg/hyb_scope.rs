@@ -437,7 +437,7 @@ pub(crate) fn scope_key_pairs<'a>(
     codes: &[i64],
 ) -> Result<&'a [SiftScopePairC], SiftError> {
     unsafe {
-        let specs = &*pg::scan_scope_specs(rel.as_ptr())?.cast::<SiftScopeSpecsHeadC>();
+        let specs = &*pg::scan_scope_specs(rel)?.cast::<SiftScopeSpecsHeadC>();
         let key =
             specs.s[ord as usize].ok_or_else(|| SiftError::invariant("missing scope key"))?.as_ref().key_name.as_ptr();
         let pairs =
@@ -452,7 +452,7 @@ pub extern "C" fn sift_rs_f1_scp_readable(rel: Option<&HostRel>) -> bool {
         pg_result(ptr::null_mut(), || {
             let rm = rel_meta_info(rel)?;
             if rm.relkind as u32 == RELKIND_INDEX {
-                let rsp = pg::scan_scope_specs(rel.as_ptr())?;
+                let rsp = pg::scan_scope_specs(rel)?;
                 out = !rsp.is_null();
             }
             Ok(())
@@ -465,7 +465,7 @@ pub extern "C" fn sift_rs_f1_scp_count(rel: Option<&HostRel>) -> c_int {
     let mut out = 0;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let rsp = pg::scan_scope_specs(rel.as_ptr())?;
+            let rsp = pg::scan_scope_specs(rel)?;
             out = (*rsp.cast::<SiftScopeSpecsHeadC>()).n;
             Ok(())
         });
@@ -481,7 +481,7 @@ pub extern "C" fn f1_scope_layout(rel: Option<&HostRel>, ord: c_int, out: Option
     unsafe {
         pg_result(ptr::null_mut(), || {
             let rm = rel_meta_info(rel)?;
-            let rsp = pg::scan_scope_specs(rel.as_ptr())?;
+            let rsp = pg::scan_scope_specs(rel)?;
             let sp = &*rsp.cast::<SiftScopeSpecsHeadC>();
             let fk_nm =
                 sp.s.get(ord as usize)

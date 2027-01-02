@@ -57,21 +57,20 @@ fn group_equality<'a>(
     gfam: u32,
 ) -> Result<Option<PgRef<'a, Node>>, SiftError> {
     let eq_op = pg::get_opfamily_member(gfam, gvtype, BT_EQUAL)?;
-    for ri in rel.restrictions.iter().flatten() {
-        let (clause, required, pseudo) = unsafe { pg::pseudoconstant(&*ri.as_ptr().cast()) };
-        let clause = unsafe { PgRef::from_raw(clause.map_or(ptr::null_mut(), |n| n.as_ptr()).cast::<Node>()) };
-        let ci = node_inspect(clause);
-        if ci.0 != TAG_OPER_EXPR
-            || pseudo
-            || !unsafe { pg::bms_equal(required.as_ptr().cast(), rel.relids.as_ptr().cast()) }
-        {
-            continue;
-        }
-        if ci.args().len() != 2 || ci.1 != eq_op {
-            continue;
-        }
-        let (a0, a1) = list_pair(ci.args());
-        unsafe {
+    unsafe {
+        for ri in rel.restrictions.iter().flatten() {
+            let (clause, required, pseudo) = pg::pseudoconstant(&*ri.as_ptr().cast());
+            let clause = PgRef::from_raw(clause.map_or(ptr::null_mut(), |n| n.as_ptr()).cast::<Node>());
+            let ci = node_inspect(clause);
+            if ci.0 != TAG_OPER_EXPR
+                || pseudo
+                || !pg::bms_equal(required.as_ptr().cast(), rel.relids.as_ptr().cast())
+                || ci.args().len() != 2
+                || ci.1 != eq_op
+            {
+                continue;
+            }
+            let (a0, a1) = list_pair(ci.args());
             if !sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_base::pg::server::equal(a0.as_ptr().cast(), gvar.as_ptr().cast())
             })? {
@@ -231,8 +230,10 @@ impl Paths<'_> {
 /// The variable an index returns as its `at`-th column and its type, when an ordered scan can order it.
 fn ordered_var<'a>(index: &PlanIndex<'a>, at: usize) -> Option<(PgRef<'a, Node>, u32)> {
     let te = index.targets.get(at)?;
-    let (expr, _) = unsafe { pg::resname(&*te.as_ptr().cast()) };
-    let var = expr.and_then(|n| unsafe { PgRef::from_raw(n.as_ptr().cast::<Node>()) })?;
+    let var = unsafe {
+        let (expr, _) = pg::resname(&*te.as_ptr().cast());
+        expr.and_then(|n| PgRef::from_raw(n.as_ptr().cast::<Node>()))?
+    };
     let info = node_inspect(Some(var));
     (info.0 == TAG_VAR && sift_col_ordered_type(info.1)).then_some((var, info.1))
 }
@@ -256,12 +257,14 @@ fn add_ordered_paths_pg_try(root: &HostPlannerInfo, rel: &HostRel) -> Result<(),
 }
 fn probe_loops(root: &HostPlannerInfo, outer: PgSet<'_>) -> f64 {
     let mut loops = 0.0f64;
-    let rels = unsafe { sift_pg_base::sys::pg_planner_rels(ptr::from_ref(root).cast()).cast::<*mut Node>() };
-    for x in outer.iter() {
-        if let Some(rel) = unsafe { PgRef::from_raw(*rels.add(x as usize)) } {
-            let rel = plan_rel(rel);
-            if rel.kind == RELOPT_BASEREL as i32 {
-                loops = if loops == 0.0 { rel.rows } else { loops.min(rel.rows) };
+    unsafe {
+        let rels = sift_pg_base::sys::pg_planner_rels(ptr::from_ref(root).cast()).cast::<*mut Node>();
+        for x in outer.iter() {
+            if let Some(rel) = PgRef::from_raw(*rels.add(x as usize)) {
+                let rel = plan_rel(rel);
+                if rel.kind == RELOPT_BASEREL as i32 {
+                    loops = if loops == 0.0 { rel.rows } else { loops.min(rel.rows) };
+                }
             }
         }
     }
@@ -272,20 +275,21 @@ fn add_address_paths(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftEr
     let plan = hook_rel(rel);
     let root_ptr = root.as_ptr();
     let mut added = Vec::new();
-    for p in plan.paths.iter().flatten() {
-        if node_inspect(Some(p)).0 != TAG_INDEX_PATH {
-            continue;
-        }
-        let path = unsafe { pg::path_info(&*p.as_ptr().cast()) };
-        if !path.only || path.clauses.is_empty() || !path.order.is_empty() {
-            continue;
-        }
-        if unsafe { pg::index_info(path.index.as_ptr(), false, false) }.8 != env.col_am_oid {
-            continue;
-        }
-        let loops = probe_loops(root, path.outer);
-        let bitmap = unsafe {
-            pg::index_path(
+    unsafe {
+        for p in plan.paths.iter().flatten() {
+            if node_inspect(Some(p)).0 != TAG_INDEX_PATH {
+                continue;
+            }
+            let path = pg::path_info(&*p.as_ptr().cast());
+            if !path.only
+                || path.clauses.is_empty()
+                || !path.order.is_empty()
+                || pg::index_info(path.index.as_ptr(), false, false).8 != env.col_am_oid
+            {
+                continue;
+            }
+            let loops = probe_loops(root, path.outer);
+            let bitmap = pg::index_path(
                 root_ptr,
                 path.index.as_ptr(),
                 path.clauses.as_ptr().cast(),
@@ -296,25 +300,21 @@ fn add_address_paths(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftEr
                 false,
                 path.outer.as_ptr().cast(),
                 loops,
-            )
-        }?;
-        let bitmapped = unsafe { pg::path_info(&*bitmap) };
-        if bitmapped.total >= path.total {
-            continue;
-        }
-        added.push(bitmap.cast::<sift_pg_sys::pg::Path>());
-        let outer = unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
+            )?;
+            let bitmapped = pg::path_info(&*bitmap);
+            if bitmapped.total >= path.total {
+                continue;
+            }
+            added.push(bitmap.cast::<sift_pg_sys::pg::Path>());
+            let outer = sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_base::pg::externs::bms_union(plan.lateral.as_ptr().cast(), bitmapped.outer.as_ptr().cast())
-            })
-        }?;
-        let heap = unsafe { pg::bitmap_heap_path(root_ptr, rel.as_ptr(), bitmap.cast(), outer.cast()) }?;
-        added.push(heap.cast());
-    }
-    for path in added {
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::add_path(rel.as_ptr().cast(), path.cast()))
-        }?;
+            })?;
+            let heap = pg::bitmap_heap_path(root_ptr, rel.as_ptr(), bitmap.cast(), outer.cast())?;
+            added.push(heap.cast());
+        }
+        for path in added {
+            sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::add_path(rel.as_ptr().cast(), path.cast()))?;
+        }
     }
     Ok(())
 }
@@ -343,49 +343,50 @@ fn point_lookup_qual(
         return Ok(false);
     }
     let opno = qi.1;
-    let name = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_agg_exec::abi::pg_sys::get_opname(opno)) }?;
-    if name.is_null() || unsafe { sift_pg_base::guard::cstr_or_empty(name.cast()) } != "=" {
-        return Ok(false);
-    }
-    let (mut l, mut r) = list_pair(qi.args());
-    let kind = |n| node_inspect(n).0;
-    if tag == TAG_OPER_EXPR && kind(r) == TAG_VAR && kind(l) == TAG_CONST {
-        core::mem::swap(&mut l, &mut r);
-    }
-    l = unsafe { PgRef::from_raw(sift_pg_base::pg::ast::strip_relabel(l.as_ptr().cast()).cast()) };
-    let li = node_inspect(l);
-    let ri = node_inspect(r);
-    if li.0 != TAG_VAR || ri.0 != TAG_CONST {
-        return Ok(false);
-    }
-    let (varno, varattno, varlevelsup) = (li.7 as u32, li.8 as i16, li.9);
-    if varno != rel.relid || varlevelsup != 0 || ri.4 {
-        return Ok(false);
-    }
-    let mut keys = 1.0f64;
-    if tag == TAG_SAO_EXPR {
-        keys = f64::from(unsafe { pg::datum_get_array_type_p(ri.6, false) }?.3);
-        if keys > 512.0 {
+    unsafe {
+        let name = sift_pg_base::pg::pg_try_call(|| sift_pg_agg_exec::abi::pg_sys::get_opname(opno))?;
+        if name.is_null() || sift_pg_base::guard::cstr_or_empty(name.cast()) != "=" {
             return Ok(false);
         }
+        let (mut l, mut r) = list_pair(qi.args());
+        let kind = |n| node_inspect(n).0;
+        if tag == TAG_OPER_EXPR && kind(r) == TAG_VAR && kind(l) == TAG_CONST {
+            core::mem::swap(&mut l, &mut r);
+        }
+        l = PgRef::from_raw(sift_pg_base::pg::ast::strip_relabel(l.as_ptr().cast()).cast());
+        let (li, ri) = (node_inspect(l), node_inspect(r));
+        if li.0 != TAG_VAR || ri.0 != TAG_CONST {
+            return Ok(false);
+        }
+        let (varno, varattno, varlevelsup) = (li.7 as u32, li.8 as i16, li.9);
+        if varno != rel.relid || varlevelsup != 0 || ri.4 {
+            return Ok(false);
+        }
+        let mut keys = 1.0f64;
+        if tag == TAG_SAO_EXPR {
+            keys = f64::from(pg::datum_get_array_type_p(ri.6, false)?.3);
+            if keys > 512.0 {
+                return Ok(false);
+            }
+        }
+        let mut column = pg_leaf!(RootFormat; i32s_0: 1, u32s_0: heapid, i32s_2: i32::from(varattno), b0: true);
+        column.try_call()?;
+        let colname = column.p1.cast::<c_char>();
+        if colname.is_null() || !index.keys[..index.nkeys].contains(&i32::from(varattno)) {
+            return Ok(false);
+        }
+        let name = sift_pg_base::guard::cstr_or_empty(colname);
+        if !columns.iter().any(|list| list_has_str(list, name)) {
+            return Ok(false);
+        }
+        let stats = pg_leaf!(RootCatalog; i32s_0: i32::from(varattno), u32s_0: heapid).try_run()?;
+        if !stats.b1 {
+            return Ok(false);
+        }
+        let distinct = stats.f64s_0;
+        let per_key = if distinct < 0.0 { 1.0 / -distinct } else { rel.tuples / distinct.max(1.0) };
+        Ok(per_key <= 16.0 && keys * per_key <= 1024.0)
     }
-    let mut column = pg_leaf!(RootFormat; i32s_0: 1, u32s_0: heapid, i32s_2: i32::from(varattno), b0: true);
-    unsafe { column.try_call()? };
-    let colname = column.p1.cast::<c_char>();
-    if colname.is_null() || !index.keys[..index.nkeys].contains(&i32::from(varattno)) {
-        return Ok(false);
-    }
-    let name = unsafe { sift_pg_base::guard::cstr_or_empty(colname) };
-    if !columns.iter().any(|list| list_has_str(list, name)) {
-        return Ok(false);
-    }
-    let stats = unsafe { pg_leaf!(RootCatalog; i32s_0: i32::from(varattno), u32s_0: heapid).try_run()? };
-    if !stats.b1 {
-        return Ok(false);
-    }
-    let distinct = stats.f64s_0;
-    let per_key = if distinct < 0.0 { 1.0 / -distinct } else { rel.tuples / distinct.max(1.0) };
-    Ok(per_key <= 16.0 && keys * per_key <= 1024.0)
 }
 fn point_lookup_only(
     root: &HostPlannerInfo,
@@ -406,7 +407,7 @@ fn point_lookup_only(
             core::ptr::null_mut(),
             (opt_cstr(&idx, 11).unwrap_or_default()).to_bytes(),
         )?;
-        pg::invalidate(idx.as_ptr().cast())?;
+        pg::invalidate(&idx)?;
         let columns = [tid_cols, ord_cols].map(|p| sift_pg_base::guard::cstr_or_empty(p));
         let whole = query.quals.map_or(ptr::null_mut(), |n| n.as_ptr());
         let info = node_inspect(query.quals);

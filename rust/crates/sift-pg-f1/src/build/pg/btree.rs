@@ -92,7 +92,7 @@ fn probe_read_us(rel: &HostRel, blk: &[u32]) -> Result<f64, SiftError> {
     }
 }
 fn prng_range(lo: u64, hi: u64) -> u64 {
-    let r = unsafe { pg::instr_time_set_current(lo, true, hi) };
+    let r = pg::instr_time_set_current(lo, true, hi);
     r.2
 }
 fn seq_probe_us(rel: &HostRel) -> Result<f64, SiftError> {
@@ -190,7 +190,7 @@ pub(crate) fn colb_btree_best(
                                 if ov >= 0 { ov as u32 } else { cblks }
                             };
                             let mut sim = PickSim::new(cblks);
-                            let rproc = pg::index_getprocinfo(bt.as_ptr().cast())?;
+                            let rproc = pg::index_getprocinfo(&bt)?;
                             let cmp = rproc;
                             let btm = rel_meta_info(&bt)?;
                             let coll0 = btm.indcollation[0];
@@ -367,7 +367,7 @@ pub(crate) fn colb_btree_candidates(
         let plain = (def.path_bytes().is_empty()) && (def.flags & SIFT_COLD_DERIVED) == 0;
         let typid = if attno > 0 {
             let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: heap.as_ptr()).try_run()?;
-            let rbt = pg::scan_get_base_type(core::ptr::null_mut(), rtd.u32s_0, true)?;
+            let rbt = pg::scan_get_base_type(None, rtd.u32s_0, true)?;
             rbt.0
         } else {
             0
@@ -375,14 +375,14 @@ pub(crate) fn colb_btree_candidates(
         if !plain || !sift_rs_bld_key_type_ordered(typid) {
             return Ok(Vec::new());
         }
-        let ropc = pg::scan_get_base_type(core::ptr::null_mut(), typid, true)?;
+        let ropc = pg::scan_get_base_type(None, typid, true)?;
         let opc = ropc.1;
         let opc_fam = if opc != 0 { pg::get_opclass_family(opc)? } else { 0 };
         let ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap.as_ptr()).try_run()?;
         let mut found = Vec::new();
         for oid in sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) {
             let bt = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
-            let rbt = pg::scan_get_base_type(bt.as_ptr().cast(), 0, false)?;
+            let rbt = pg::scan_get_base_type(Some(&bt), 0, false)?;
             #[cfg(feature = "testing")]
             let gate_open = crate::build::sift_test_col_btree_gate_open.load(Ordering::Relaxed);
             #[cfg(not(feature = "testing"))]
