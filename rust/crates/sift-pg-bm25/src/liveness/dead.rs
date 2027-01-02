@@ -183,7 +183,7 @@ pub(crate) fn scan_dead_rs(
                 let np = (*dm).np as usize;
                 let om_all = sift_pg_base::guard::opt_slice((*dm).om, np * SIFT_OFFMASK_WORDS);
                 let mut buf = vec![0u64; np * nw];
-                let r_u64 = rows.off.cast::<u64>();
+                let r_words = crate::seg_abi::grp_offsets(&rows).as_chunks::<8>().0;
                 for k in 0..np {
                     for wd in 0..SIFT_OFFMASK_WORDS {
                         let om = om_all[k * SIFT_OFFMASK_WORDS + wd];
@@ -193,7 +193,7 @@ pub(crate) fn scan_dead_rs(
                             }
                             continue;
                         }
-                        buf[k * nw + wd] = om & !*r_u64.add(k * nw + wd);
+                        buf[k * nw + wd] = om & !u64::from_ne_bytes(r_words[k * nw + wd]);
                     }
                 }
                 let g = SiftGrp { gid: sb, w: rows.w, pages: rows.pages, off: ptr::null(), base: 0, n: 0 };
@@ -275,6 +275,7 @@ pub(crate) fn bulkdelete(
                 dead.clear();
                 if rows_mode {
                     let rows = live_rows_for(s, dc.sb, &dc.pagemask)?;
+                    let (rows_off, rw) = (crate::seg_abi::grp_offsets(&rows), rows.w as usize);
                     let first = ((*live2_rs(s)?).rstart + size_of::<CSiftLive2RegionData>() as u64) * 8;
                     let nfields = crate::segment::seg_nfields_rs(s)?;
                     let mut k = 0usize;
@@ -288,11 +289,9 @@ pub(crate) fn bulkdelete(
                                 sift_host::SiftError::invariant("missing document lengths for present page")
                             })?
                             .as_ptr();
-                        let live = rows.off.add(k * (rows.w as usize)).cast::<u64>();
-                        let nw = (rows.w / 8) as usize;
+                        let live = crate::seg_abi::copy_grp_mask(&rows_off[k * rw..][..rw]);
                         for (wd, &pm) in present.iter().enumerate().take(SIFT_OFFMASK_WORDS) {
-                            let lw = if wd < nw { *live.add(wd) } else { 0 };
-                            let mut m = pm & lw;
+                            let mut m = pm & live[wd];
                             while m != 0 {
                                 let o = wd * 64 + m.trailing_zeros() as usize;
                                 let mut tid =

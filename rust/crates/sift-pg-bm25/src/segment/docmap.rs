@@ -337,7 +337,7 @@ pub(crate) fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Re
         }
         dm.np = np as i32;
         dm.nwmax = (chunk_width(chunk) as i32 + 7) / 8;
-        dm.row0 = dm.rec.add(align4(8 + u64::from(h1)) as usize);
+        dm.row0 = rec_bytes[align4(8 + u64::from(h1)) as usize..].as_ptr();
         dm.reclen = len;
         dm.current = r;
         dm.cur = i;
@@ -352,7 +352,8 @@ pub(crate) fn note_sb_dirty(seg: &mut CSiftSegment, sb: u32) {
             dm.dirty_first = u32::MAX;
         }
         if !seg.live.is_null() {
-            *seg.live.cast::<u8>().add((idx / 8) as usize) |= 1 << (idx % 8);
+            let nbytes = (seg.header().sb_hi - seg.header().sb_lo + 1).div_ceil(8) as usize;
+            opt_slice_mut(seg.live.cast::<u8>(), nbytes)[(idx / 8) as usize] |= 1 << (idx % 8);
         }
     }
 }

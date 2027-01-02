@@ -358,7 +358,7 @@ pub(crate) fn stream_segment(
                                     &mut fdl_vec[n * nf..(n + 1) * nf],
                                 );
                             }
-                            dl[n] = *row.add(o);
+                            dl[n] = crate::guard::opt_slice(row, o + 1)[o];
                             n += 1;
                             if n == 1024 {
                                 flush_docs(sink, s.nf.max(0) as usize, &keys, &dl, &fdl_vec, n)?;

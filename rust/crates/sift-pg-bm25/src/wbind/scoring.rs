@@ -16,7 +16,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
     unsafe {
-        let l_ptr = p.leaves.add(leaf_idx);
+        let l_ptr = &raw mut p.leaves_mut()[leaf_idx];
         let l = &mut *l_ptr;
         let mut tt = CTopTerms { e: 0, n: 0, t: ptr::null_mut() };
         let mut all_ptr: *mut *mut CLeafTerm = ptr::null_mut();

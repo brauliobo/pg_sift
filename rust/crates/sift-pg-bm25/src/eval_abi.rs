@@ -350,7 +350,7 @@ impl CSiftPlan {
 impl CEvalLeaf {
     crate::pg_safe_methods! {
     #[inline]
-    pub(crate) fn nterms_at(&self, s: usize) -> usize { *self.nterms.add(s) as usize }
+    pub(crate) fn nterms_at(&self, s: usize) -> usize { sift_pg_base::guard::opt_slice(self.nterms, s + 1)[s] as usize }
     }
 }
 

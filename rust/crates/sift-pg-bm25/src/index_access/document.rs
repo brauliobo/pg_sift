@@ -92,7 +92,7 @@ impl IndexedColumn {
                 .filter(|entry| (**entry).hash_extended_proc != 0);
             Self {
                 type_id,
-                collation: *(*index).rd_indcollation.add(position),
+                collation: crate::guard::opt_slice((*index).rd_indcollation, position + 1)[position],
                 text: match output {
                     0 | pg::F_TEXTOUT | pg::F_VARCHAROUT => KeyText::Stored,
                     pg::F_JSONB_OUT => KeyText::Jsonb,
@@ -241,18 +241,19 @@ impl<'r> BuildRow<'r> {
             let size = bm25a_varhdrsz() + length;
             let document = pg::MemoryContextAlloc(cx.as_ptr().cast(), size).cast::<varlena>();
             document.cast::<u32>().write((size as u32) << 2);
-            let mut end = pg::VARDATA_ANY(document.cast()).cast_mut().cast::<u8>();
+            let out = crate::guard::opt_slice_mut(pg::VARDATA_ANY(document.cast()).cast_mut().cast::<u8>(), length);
+            let mut pos = 0;
             for (k, (&text, &value)) in texts.iter().zip(self.values).enumerate() {
                 if k > 0 {
-                    end.write(SIFT_FIELD_SEP);
-                    end = end.add(1);
+                    out[pos] = SIFT_FIELD_SEP;
+                    pos += 1;
                 }
                 if text.is_null() {
                     continue;
                 }
-                let length = pg::VARSIZE_ANY_EXHDR(text.cast());
-                end.copy_from_nonoverlapping(pg::VARDATA_ANY(text.cast()).cast(), length);
-                end = end.add(length);
+                let src = crate::index_access::stored::payload(&*text.cast());
+                out[pos..pos + src.len()].copy_from_slice(src);
+                pos += src.len();
                 if text.addr() != value as usize {
                     pg::pfree(text.cast());
                 }

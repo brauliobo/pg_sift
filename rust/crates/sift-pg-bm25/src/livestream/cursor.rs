@@ -141,7 +141,7 @@ impl CSiftSegCursor<'_> {
             if seg.first_live == 0 {
                 seg.first_live = k;
             }
-            let dl = *c.row.add(o);
+            let dl = crate::guard::opt_slice(c.row, o + 1)[o];
             if c.s.nf > 0 {
                 sift_seg_doc_fields(seg, &c.ch, c.page, o as i32, &c.s.legacy, &mut c.fdl[..c.s.nf as usize]);
             }

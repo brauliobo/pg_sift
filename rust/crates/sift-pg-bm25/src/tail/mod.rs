@@ -84,7 +84,7 @@ pub(crate) fn warm_begin(plan: &mut CSiftPlan, k: i64) -> Result<bool, SiftError
             if k <= 0 || k > plan.leaves()[i].warm_k {
                 for j in 0..nleaves {
                     if plan.leaves()[j].warm {
-                        let lj = &mut *plan.leaves.add(j);
+                        let lj = &mut *(&raw mut plan.leaves_mut()[j]);
                         let mut tt = CTopTerms { e: 0, n: 0, t: ptr::null_mut() };
                         tail_weigh_top_rs(plan, lj, &mut tt, None)?;
                         tail_top_install_rs(plan, lj, &mut tt, lj.wide_w)?;

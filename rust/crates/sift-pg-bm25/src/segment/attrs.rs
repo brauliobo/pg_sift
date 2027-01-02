@@ -152,22 +152,21 @@ pub(crate) fn attr_block_get(a: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8,
     if row.is_null() || slot < 0 || slot >= nslots || a.norows {
         return (SIFT_AV_UNKNOWN, 0);
     }
-    unsafe {
-        if a.width == c_int::from(SIFT_ATTR_RAW) {
-            let s = slot as usize;
-            let v = ptr::read_unaligned(row.add(s * 8).cast::<i64>());
-            (*row.add((nslots as usize) * 8 + s), v)
-        } else {
-            let bit_pos = (slot as u64) * (a.width as u64);
-            let raw = ptr::read_unaligned(row.add((bit_pos >> 3) as usize).cast::<u64>());
-            let code = (raw >> (bit_pos & 7)) & ((1u64 << (a.width as u32)) - 1);
-            if code == 0 {
-                (SIFT_AV_NULL, 0)
-            } else if code == a.unk {
-                (SIFT_AV_UNKNOWN, 0)
-            } else {
-                (0, (a.base as u64).wrapping_add(code).wrapping_sub(1) as i64)
-            }
+    let bytes = unsafe { opt_slice(row, attr_row_bytes(nslots as usize, a.width as u8) as usize) };
+    if a.width == c_int::from(SIFT_ATTR_RAW) {
+        let s = slot as usize;
+        let v = i64::from_ne_bytes(bytes[s * 8..s * 8 + 8].try_into().unwrap_or([0; 8]));
+        (bytes[(nslots as usize) * 8 + s], v)
+    } else {
+        let bit_pos = (slot as u64) * (a.width as u64);
+        let byte = (bit_pos >> 3) as usize;
+        let mut tmp = [0u8; 8];
+        let take = 8.min(bytes.len() - byte);
+        tmp[..take].copy_from_slice(&bytes[byte..byte + take]);
+        match (u64::from_ne_bytes(tmp) >> (bit_pos & 7)) & ((1u64 << (a.width as u32)) - 1) {
+            0 => (SIFT_AV_NULL, 0),
+            c if c == a.unk => (SIFT_AV_UNKNOWN, 0),
+            c => (0, (a.base as u64).wrapping_add(c).wrapping_sub(1) as i64),
         }
     }
 }
