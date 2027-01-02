@@ -229,7 +229,7 @@ impl SiftColSourceC {
         mask: &mut crate::seg::pagg_super::PageMask,
     ) -> Result<(), SiftError> {
         // SAFETY: the source retains the visibility callbacks until close.
-        unsafe { crate::scan::vis_sb_mask_try(self.visibility_callbacks(), sb, mask) }
+        crate::scan::vis_sb_mask_try(self.visibility_callbacks(), sb, mask)
     }
 }
 impl VetCursor<'_, '_> {
@@ -368,7 +368,7 @@ impl ScanUnit<'_, '_> {
                 src.cnt.rows_log += n;
                 hf_taken_add(n as i64);
             } else {
-                unsafe { vis_filter_page_try(src.visibility_callbacks(), blk, &mut offmask)? };
+                vis_filter_page_try(src.visibility_callbacks(), blk, &mut offmask)?;
             }
             for (q, off) in selected() {
                 if !sift_abi::bits::bit_test(&offmask, (off - 1) as usize) {
@@ -386,7 +386,7 @@ impl ScanUnit<'_, '_> {
             Ok(())
         })?;
         if !src.visibility.counters.is_null() {
-            let pages = unsafe { vis_counters_call(src.visibility_callbacks()) };
+            let pages = vis_counters_call(src.visibility_callbacks());
             src.cnt.heap_pages += pages as u64;
         }
         for q in clear_rows {

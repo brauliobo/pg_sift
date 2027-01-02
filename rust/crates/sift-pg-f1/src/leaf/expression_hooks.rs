@@ -32,21 +32,21 @@ pub(crate) fn table_relation_size_try(heap: &HostRel) -> Result<u64, sift_host::
     let c = unsafe { pg::table_relation_size(heap) }?;
     Ok(c)
 }
-pub(crate) unsafe fn delta_next_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn delta_next_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::delta_next(ptr::from_mut(s).cast()) }?;
     Ok(c != 0)
 }
 pub(crate) use pg::delta_close as delta_close_try;
-pub(crate) unsafe fn src_text_pass_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn src_text_pass_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_jsonb::sift_f1_src_text_pass(s)) }
 }
-pub(crate) unsafe fn src_read_types_try(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(), sift_host::SiftError> {
+pub(crate) fn src_read_types_try(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_read_types(s, i)) }
 }
-pub(crate) unsafe fn src_read_presence_try(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(), sift_host::SiftError> {
+pub(crate) fn src_read_presence_try(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_jsonb::sift_f1_src_read_presence(s, i)) }
 }
-pub(crate) unsafe fn src_put_num_match_try(
+pub(crate) fn src_put_num_match_try(
     s: &mut SiftF1SrcC<'_>,
     i: c_int,
     r: u32,
@@ -54,7 +54,7 @@ pub(crate) unsafe fn src_put_num_match_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_put_num_match(s, i, r, n))? }
 }
-pub(crate) unsafe fn src_put_f8_int_try(s: &mut SiftF1SrcC<'_>, i: c_int, n: c_int, f: f64) -> Result<(), SiftError> {
+pub(crate) fn src_put_f8_int_try(s: &mut SiftF1SrcC<'_>, i: c_int, n: c_int, f: f64) -> Result<(), SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_put_f8_int(s, i, n, f))? }
 }
 pub(crate) fn numeric_datum_try(scale: c_int, val: i64, is_nan: bool) -> Result<usize, sift_host::SiftError> {
@@ -66,16 +66,19 @@ pub(crate) fn f8_datum(f: f64) -> usize {
     f.to_bits() as usize
 }
 #[inline]
-pub(crate) unsafe fn agg_in_vec_fill(s: &mut SiftF1SrcC<'_>, i: c_int, n: u16) {
+pub(crate) fn agg_in_vec_fill(s: &mut SiftF1SrcC<'_>, i: c_int, n: u16) {
     unsafe { pg::agg_in_vec(ptr::from_mut(s).cast(), i64::from(i), u64::from(n)) };
 }
-pub(crate) unsafe fn src_fetch_row_try(
+pub(crate) fn src_fetch_row_try(
     s: &mut SiftF1SrcC<'_>,
     tag: u64,
     attnos: &[i16],
     values: &mut [usize],
     isnull: &mut [bool],
 ) -> Result<bool, SiftError> {
+    if values.len() < attnos.len() || isnull.len() < attnos.len() {
+        return Err(SiftError::invariant("src_fetch_row_try output buffers shorter than attnos"));
+    }
     let (values, isnull) = (values.as_mut_ptr(), isnull.as_mut_ptr());
     Ok(pg::run(|err| unsafe {
         let (s, n) = (ptr::from_mut(s).cast(), attnos.len() as i64);
@@ -83,18 +86,18 @@ pub(crate) unsafe fn src_fetch_row_try(
     })? != 0)
 }
 pub(crate) use pg::source_close as f1_close_pg_try;
-pub(crate) unsafe fn src_open_mid_try(
+pub(crate) fn src_open_mid_try(
     s: &mut SiftF1SrcC<'_>,
     quals: Option<&sift_pg_agg_exec::abi::agg::CSiftAggVexpr>,
 ) -> Result<(), sift_host::SiftError> {
     let quals = quals.map_or(ptr::null(), ptr::from_ref);
     unsafe { pg::agg_vexpr_dup(ptr::from_mut(s).cast(), quals.cast()) }.map(|_| ())
 }
-pub(crate) unsafe fn src_open_post_try(s: &mut SiftF1SrcC<'_>, scan: &SiftF1ScanC) -> Result<(), sift_host::SiftError> {
+pub(crate) fn src_open_post_try(s: &mut SiftF1SrcC<'_>, scan: &SiftF1ScanC) -> Result<(), sift_host::SiftError> {
     unsafe { pg::source_bind(ptr::from_mut(s).cast(), ptr::from_ref(scan).cast()) }
 }
 #[inline]
-pub(crate) unsafe fn f1_init_source_base(s: &mut SiftF1SrcC<'_>) {
+pub(crate) fn f1_init_source_base(s: &mut SiftF1SrcC<'_>) {
     unsafe { pg::base(ptr::from_mut(s).cast()) };
 }
 #[inline]

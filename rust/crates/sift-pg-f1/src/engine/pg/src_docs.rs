@@ -169,7 +169,7 @@ unsafe fn doc_type(doc: usize, leaf: &SiftSrcLeafC) -> Result<u8, SiftError> {
     let r = unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: leaf.path).try_run()? };
     Ok(r.i32s_2 as u8)
 }
-unsafe fn fetch_types(
+fn fetch_types(
     s: &mut SiftF1SrcC<'_>,
     l: &SiftSrcLeafC,
     rows: &[u32],
@@ -191,13 +191,8 @@ unsafe fn fetch_types(
         Ok(())
     }
 }
-unsafe fn heap_types(
-    s: &mut SiftF1SrcC<'_>,
-    l: &SiftSrcLeafC,
-    bits: &mut [u64],
-    tags: &mut [u8],
-) -> Result<(), SiftError> {
-    unsafe {
+fn heap_types(s: &mut SiftF1SrcC<'_>, l: &SiftSrcLeafC, bits: &mut [u64], tags: &mut [u8]) -> Result<(), SiftError> {
+    {
         let mut rows = [0u32; SIFT_VEC_LEN];
         let (mut k, nrow) = (0usize, s.unit.nrow as usize);
         for r in 0..nrow {
@@ -341,7 +336,7 @@ fn exception_member<'a>(s: &'a mut SiftF1SrcC<'_>, i: usize, tag: u64) -> Result
 fn exception_type(s: &SiftF1SrcC<'_>, i: usize) -> u32 {
     if s.r#in.col[i].r#type == SVEC_STRVIEW as c_int { TEXTOID } else { s.r#in.col[i].typid }
 }
-unsafe fn put_exception(s: &mut SiftF1SrcC<'_>, i: usize, r: usize) -> Result<(), SiftError> {
+fn put_exception(s: &mut SiftF1SrcC<'_>, i: usize, r: usize) -> Result<(), SiftError> {
     unsafe {
         let typid = exception_type(s, i);
         let col = &s.r#in.col[i];
@@ -382,7 +377,7 @@ unsafe fn put_exception(s: &mut SiftF1SrcC<'_>, i: usize, r: usize) -> Result<()
         Ok(())
     }
 }
-pub unsafe fn sift_f1_src_put_num_match(s: &mut SiftF1SrcC<'_>, i: c_int, r: u32, n: c_int) -> Result<(), SiftError> {
+pub fn sift_f1_src_put_num_match(s: &mut SiftF1SrcC<'_>, i: c_int, r: u32, n: c_int) -> Result<(), SiftError> {
     unsafe {
         let idx = i as usize;
         let nu = n as usize;
@@ -407,7 +402,7 @@ pub unsafe fn sift_f1_src_put_num_match(s: &mut SiftF1SrcC<'_>, i: c_int, r: u32
     }
     Ok(())
 }
-pub unsafe fn sift_f1_src_put_f8_int(s: &mut SiftF1SrcC<'_>, i: c_int, n: c_int, f: f64) -> Result<(), SiftError> {
+pub fn sift_f1_src_put_f8_int(s: &mut SiftF1SrcC<'_>, i: c_int, n: c_int, f: f64) -> Result<(), SiftError> {
     unsafe {
         let (idx, nu) = (i as usize, n as usize);
         ptr::write_unaligned(s.column_data(idx)?.as_ptr().cast::<i64>().add(nu), 0);
@@ -445,7 +440,7 @@ pub unsafe fn sift_f1_src_fill_docs(s: Option<&mut SiftF1SrcC<'_>>, b: Option<&S
         unsafe { pg_global::result(|| fill_docs_impl(s, b)) };
     }
 }
-pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
+pub(crate) fn sift_cpg_src_fill_heap_rows(
     s: &mut SiftF1SrcC<'_>,
     b: &mut SiftAggBatchC,
     docs: bool,

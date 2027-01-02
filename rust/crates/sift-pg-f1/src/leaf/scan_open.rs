@@ -204,7 +204,7 @@ pub(crate) unsafe fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBu
         })
     }
 }
-pub(crate) unsafe fn vis_filter_page_try(
+pub(crate) fn vis_filter_page_try(
     v: &SiftColVisibilityC,
     blk: u32,
     offsets: &mut [u64; sift_abi::format::SIFT_OFFMASK_WORDS],
@@ -235,7 +235,7 @@ pub(crate) unsafe fn vis_stream_try<T: BlockStream>(
     });
     unsafe { pg::stream(ptr::from_ref(v).cast(), next, arg, whole) }.map(|_| ())
 }
-pub(crate) unsafe fn vis_counters_call(v: &SiftColVisibilityC) -> i64 {
+pub(crate) fn vis_counters_call(v: &SiftColVisibilityC) -> i64 {
     let mut eb = SiftErrBuf::default();
     let mut pages = 0i64;
     let v = ptr::from_ref(v).cast();
@@ -301,7 +301,7 @@ pub(crate) unsafe fn open_table_pg_try(
         })
     }
 }
-pub unsafe fn sift_rs_col_open<'cx>(
+pub fn sift_rs_col_open<'cx>(
     heap: &HostRel,
     index: &HostRel,
     snapshot: &sift_abi::HostSnap,

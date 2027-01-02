@@ -241,7 +241,7 @@ impl ColumnScanSource {
         flags: u32,
         keys: Option<&SiftKeyRangeC>,
     ) -> Result<Self, SiftError> {
-        let handle = unsafe { sift_rs_col_open(heap, index, snap, cx, flags, None, keys)? };
+        let handle = sift_rs_col_open(heap, index, snap, cx, flags, None, keys)?;
         Ok(Self(Some(OpenScanSource {
             handle: core::ptr::NonNull::from(handle),
             snapshot: core::ptr::NonNull::from(snap),

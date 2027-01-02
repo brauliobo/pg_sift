@@ -40,7 +40,7 @@ impl PairScanRs<'_> {
         self.out.dedup();
     }
 }
-unsafe fn specs(index: &HostRel) -> Result<Option<&SiftScopeSpecsC<'_>>, SiftError> {
+fn specs(index: &HostRel) -> Result<Option<&SiftScopeSpecsC<'_>>, SiftError> {
     unsafe { Ok(pg::scope_specs(index)?.cast::<SiftScopeSpecsC<'_>>().as_ref()) }
 }
 impl SiftScopeSpecsC<'_> {
@@ -58,7 +58,7 @@ fn sc_leads(bt: u32, att: i16) -> Result<bool, SiftError> {
     let (_, kq) = crate::leaf::helpers::index_attribute(&rel, 0);
     Ok(kq.1 as i16 == att)
 }
-unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(), SiftError> {
+fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(), SiftError> {
     unsafe {
         let probe = if let (Some(keys), Some(snap)) = (ps.keys, ps.snap) {
             (sc_leads(ps.btree, ps.skey)? && (keys.len() as f64) * 3500.0 < sift_conn_rows_of(rel.as_ptr()) * 130.0)
@@ -105,7 +105,7 @@ unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(),
         Ok(())
     }
 }
-unsafe fn sc_hop<'a>(
+fn sc_hop<'a>(
     heap: &HostRel,
     idx: &HostRel,
     spec: PgRef<'_, SiftScopeSpec>,
@@ -131,9 +131,9 @@ unsafe fn sc_hop<'a>(
         ps.member = c.3 as i16;
         ps.kma = mm;
     }
-    unsafe { sc_pairs_of_keys(&rel, ps) }
+    sc_pairs_of_keys(&rel, ps)
 }
-pub(crate) unsafe fn scope_key_pairs(
+pub(crate) fn scope_key_pairs(
     heap: &HostRel,
     idx: &HostRel,
     name: Option<&CStr>,
@@ -190,7 +190,7 @@ pub(crate) unsafe fn scope_key_pairs(
     }
 }
 const SCOPE_SPEC_JOINED_OFF: usize = 56;
-pub(crate) unsafe fn scope_columns(index: &HostRel, name: Option<&CStr>) -> Result<(c_int, c_int), SiftError> {
+pub(crate) fn scope_columns(index: &HostRel, name: Option<&CStr>) -> Result<(c_int, c_int), SiftError> {
     unsafe {
         let scope = specs(index)?.and_then(|sp| name.and_then(|n| sp.ordinal(n)));
         let (_, nq) = crate::leaf::helpers::index_attribute(index, 0);
@@ -213,7 +213,7 @@ pub(crate) unsafe fn scope_columns(index: &HostRel, name: Option<&CStr>) -> Resu
         Ok((k, natts))
     }
 }
-pub(crate) unsafe fn scope_groups(
+pub(crate) fn scope_groups(
     heap: &HostRel,
     index: &HostRel,
     ord: c_int,
@@ -221,7 +221,7 @@ pub(crate) unsafe fn scope_groups(
     snap: &HostSnap,
     keys: Option<&[i64]>,
 ) -> Result<Vec<SiftScopePairC>, SiftError> {
-    unsafe {
+    {
         let spec = specs(index)?
             .and_then(|sp| sp.s.get(ord as usize))
             .copied()

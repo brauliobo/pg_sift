@@ -214,7 +214,7 @@ pub(crate) unsafe fn hf_stamped_pg(src: &SiftColSourceC, stamp: u32) -> bool {
         xid_is_normal(stamp) && xid_precedes_or_eq(stamp, xmin)
     }
 }
-pub(crate) unsafe fn vis_sb_mask_try(
+pub(crate) fn vis_sb_mask_try(
     vis: &SiftColVisibilityC,
     sb: u32,
     mask: &mut crate::seg::pagg_super::PageMask,

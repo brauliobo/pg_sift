@@ -95,7 +95,7 @@ pub unsafe fn sift_f1_src_tid_narrow(s: &mut SiftF1SrcC<'_>, b: &mut SiftAggBatc
     }
 }
 /// Lets the rows through whose document has `key`.
-unsafe fn test_documents(
+fn test_documents(
     s: &mut SiftF1SrcC<'_>,
     attno: c_int,
     key: u64,
@@ -114,11 +114,7 @@ unsafe fn test_documents(
         Ok(())
     }
 }
-unsafe fn src_filter_key_impl(
-    s: &mut SiftF1SrcC<'_>,
-    t: &SiftF1TypeTestC,
-    bits: &mut RowMask<'_>,
-) -> Result<bool, SiftError> {
+fn src_filter_key_impl(s: &mut SiftF1SrcC<'_>, t: &SiftF1TypeTestC, bits: &mut RowMask<'_>) -> Result<bool, SiftError> {
     unsafe {
         let l = &*s.layout().leaf.add(t.leaf as usize);
         let nw = nwords(s.unit.nrow);
