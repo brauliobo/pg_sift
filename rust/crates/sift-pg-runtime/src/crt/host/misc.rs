@@ -22,24 +22,25 @@ use sift_host::SiftError;
 use sift_pg_base::pg::SqlCall;
 use sift_pg_base::pg::explain::{Explain, ExplainLine, Property, Show};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
-super::host_fns! {
+pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> {
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        let low = sift_pg_sys::pg::str_tolower(c"ABCDEFGHIJKLMNOPQRSTUVWXYZ".as_ptr(), 26, collid);
+        let ok = sift_pg_base::cstr::cstr_bytes(low) == b"abcdefghijklmnopqrstuvwxyz";
+        sift_pg_sys::pg::pfree(low.cast());
+        ok
+    })?)
+}
+super::host_fns! { safe
     pub(crate) fn sift_r3_host_wait_latch(wait_event: u32, ms: i64) -> Result<(), SiftError> => pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms);
-    pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> => {
-        Ok(sift_pg_base::pg::guard(|| unsafe {
-            let low = sift_pg_sys::pg::str_tolower(c"ABCDEFGHIJKLMNOPQRSTUVWXYZ".as_ptr(), 26, collid);
-            let ok = sift_pg_base::cstr::cstr_bytes(low) == b"abcdefghijklmnopqrstuvwxyz";
-            sift_pg_sys::pg::pfree(low.cast());
-            ok
-        })?)
-    };
-    pub(crate) fn sift_r3_host_get_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> => unsafe { pg::sift_crt_pg_default_class(u64::from(type_oid)) };
-    pub(crate) fn sift_r3_host_coll_ctype_is_c(collid: u32) -> bool => unsafe { pg::sift_crt_pg_ctype_c(collid) };
-    pub(crate) fn sift_r3_host_coll_is_utf8_det(collid: u32) -> bool => unsafe { pg::sift_crt_pg_deterministic(collid) };
+    pub(crate) fn sift_r3_host_get_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> => pg::sift_crt_pg_default_class(u64::from(type_oid));
+    pub(crate) fn sift_r3_host_coll_ctype_is_c(collid: u32) -> bool => pg::sift_crt_pg_ctype_c(collid);
+    pub(crate) fn sift_r3_host_coll_is_utf8_det(collid: u32) -> bool => pg::sift_crt_pg_deterministic(collid);
     pub(crate) fn sift_r3_host_opclass_memo_begin() -> u64 => pg::sift_crt_pg_memo_begin();
-    pub(crate) fn sift_r3_host_opclass_memo_valid(gen_id: u64) -> bool => unsafe { pg::sift_crt_pg_memo_valid((&raw const gen_id).cast()) != 0 };
+    pub(crate) fn sift_r3_host_opclass_memo_valid(gen_id: u64) -> bool => pg::sift_crt_pg_memo_valid((&raw const gen_id).cast()) != 0;
     pub(crate) fn sift_r3_host_opclass_memo_slot() -> usize => pg::sift_crt_pg_opclass_slot() as usize;
-    pub(crate) fn sift_r3_host_get_opclass_family(opclass: u32) -> u32 => unsafe { sift_pg_sys::pg::get_opclass_family(opclass) };
-    pub(crate) fn sift_r3_host_census_kb() -> i32 => unsafe { pg_syms::sift_r3_census_kb_val };
+    pub(crate) fn sift_r3_host_get_opclass_family(opclass: u32) -> u32 => sift_pg_sys::pg::get_opclass_family(opclass);
+    pub(crate) fn sift_r3_host_census_kb() -> i32 => pg_syms::sift_r3_census_kb_val;
+    pub(crate) fn sift_r3_host_wait_event_new(name: &CStr) -> u32 => sift_pg_sys::pg::WaitEventExtensionNew(name.as_ptr());
 }
 fn children(parent: &HostMemCtx) -> impl Iterator<Item = &HostMemCtx> {
     core::iter::successors(cache_prog::first_child(parent), |&cx| cache_prog::next_child(cx))
@@ -124,10 +125,6 @@ pub(crate) fn sift_r3_host_census_collect_sift_ctxs(sums: &mut [CCtxSum], out_ns
     let top = unsafe { pg_syms::TopMemoryContext.cast::<HostMemCtx>().as_ref() };
     *out_total = top.map_or(0, |top| walk_sift_contexts(top, sums, &mut used));
     *out_nsums = used as i32;
-}
-pub(crate) fn sift_r3_host_wait_event_new(name: &CStr) -> u32 {
-    // SAFETY: `name` is NUL-terminated.
-    unsafe { sift_pg_sys::pg::WaitEventExtensionNew(name.as_ptr()) }
 }
 pub(crate) fn sift_r3_host_census_log(line: &CStr) {
     // SAFETY: `line` is NUL-terminated.
@@ -310,26 +307,38 @@ pub unsafe extern "C" fn sift_log_pages(index: *mut HostRel, bufs: *mut c_int, s
         pg_result(index, || pg::sift_crt_pg_log_pages(index.cast(), bufs.cast(), srcs.cast(), i64::from(n)));
     }
 }
-pub unsafe extern "C" fn sift_depend_scan_begin(s: *mut c_void, classid: u32, objid: u32, dep: bool) {
+pub extern "C" fn sift_depend_scan_begin(
+    s: Option<&mut sift_abi::handles::SiftDependScan>,
+    classid: u32,
+    objid: u32,
+    dep: bool,
+) {
+    let Some(s) = s else { return };
     unsafe {
-        pg_global::result(|| pg::sift_crt_pg_depend_begin(&mut *s.cast(), classid, objid, dep));
+        pg_global::result(|| pg::sift_crt_pg_depend_begin(&mut *ptr::from_mut(s).cast(), classid, objid, dep));
     }
 }
-pub unsafe extern "C" fn sift_depend_scan_next(s: *mut c_void, e: *mut c_void) -> bool {
+pub extern "C" fn sift_depend_scan_next(
+    s: Option<&mut sift_abi::handles::SiftDependScan>,
+    e: Option<&mut sift_abi::handles::SiftDependEdge>,
+) -> bool {
+    let (Some(s), Some(e)) = (s, e) else { return false };
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = pg::sift_crt_pg_depend_next(&mut *s.cast(), &mut *e.cast())?;
+            *out = pg::sift_crt_pg_depend_next(&mut *ptr::from_mut(s).cast(), &mut *ptr::from_mut(e).cast())?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_depend_scan_end(s: *mut c_void) {
-    unsafe { pg_global::result(|| pg::sift_crt_pg_depend_end(&mut *s.cast())) };
+pub extern "C" fn sift_depend_scan_end(s: Option<&mut sift_abi::handles::SiftDependScan>) {
+    let Some(s) = s else { return };
+    unsafe { pg_global::result(|| pg::sift_crt_pg_depend_end(&mut *ptr::from_mut(s).cast())) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {
+pub extern "C" fn sift_owner_sql(rel: u32, q: Option<&sift_abi::handles::SiftOwnerSql>) {
+    let Some(q) = q else { return };
     unsafe {
-        pg_global::result(|| pg::sift_crt_pg_owner_sql(&*q.cast(), rel));
+        pg_global::result(|| pg::sift_crt_pg_owner_sql(&*ptr::from_ref(q).cast(), rel));
     }
 }
 pub(crate) fn sift_crt_scope_refresh_as_owner(call: &SqlCall<'_>) -> Result<(), SiftError> {
@@ -356,7 +365,9 @@ pub fn sift_parallel_check_build() {
         }
     }
 }
-pub unsafe extern "C" fn sift_bgw_stamp_build(bw: *mut c_void) {
+pub extern "C" fn sift_bgw_stamp_build(bw: Option<&mut sift_pg_sys::pg::BackgroundWorker>) {
+    let Some(bw) = bw else { return };
+    let bw: *mut c_void = ptr::from_mut(bw).cast();
     unsafe {
         let extra = &mut (*bw.cast::<sift_pg_sys::pg::BackgroundWorker>()).bgw_extra;
         let dst = &mut extra[crate::maint::SIFT_BGW_BUILD_OFFSET..][..pg_syms::SIFT_DSM_CODE_ID_BYTES];

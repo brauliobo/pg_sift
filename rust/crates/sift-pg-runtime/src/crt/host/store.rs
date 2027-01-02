@@ -58,9 +58,13 @@ fn node_of<'a>(address: u64) -> Option<Node<'a>> {
     // SAFETY: the record that PostgreSQL filled holds null or a node of the expression it was asked about.
     unsafe { PgRef::from_raw(ptr::with_exposed_provenance(address as usize)) }
 }
-pub(crate) fn sift_qual_host_node_expr_type(node: Node<'_>) -> Result<u32, SiftError> {
-    // SAFETY: a live expression.
-    unsafe { pg::sift_crt_pg_expr_type(node.as_ptr()) }
+super::host_fns! { safe
+    pub(crate) fn sift_qual_host_node_expr_type(node: Node<'_>) -> Result<u32, SiftError> => pg::sift_crt_pg_expr_type(node.as_ptr());
+    pub(crate) fn sift_qual_host_clause_kind(clause: Node<'_>) -> u32 => pg::sift_crt_pg_clause_kind(clause.as_ptr()) as u32;
+    pub(crate) fn sift_qual_host_opexpr_opno(q: Node<'_>) -> u32 => pg::sift_crt_pg_opno(q.as_ptr()) as u32;
+    pub(crate) fn sift_qual_host_op_strategy(opno: u32, opfamily: u32) -> c_int => get_op_opfamily_strategy(opno, opfamily);
+    pub(crate) fn sift_qual_host_opexpr_strip_lhs(q: Node<'_>, left: Node<'_>) => { pg::sift_crt_pg_strip_lhs(q.as_ptr(), left.as_ptr()); };
+    pub(crate) fn sift_qual_host_elem_type(arr_type: u32) -> u32 => get_element_type(arr_type);
 }
 /// A constant of an expression, when the node is one.
 pub(crate) struct ExprConst {
@@ -83,10 +87,6 @@ pub(crate) fn sift_qual_host_strip_var(node: Node<'_>) -> CStripVarOut {
     // SAFETY: a live expression, and the record is writable.
     unsafe { pg::sift_crt_pg_var_fields(node.as_ptr(), raw.as_mut_ptr().cast()) };
     CStripVarOut { is_var: raw[0] != 0, levelsup: raw[1] as u32, attno: raw[2] as u16 as i16 }
-}
-pub(crate) fn sift_qual_host_clause_kind(clause: Node<'_>) -> u32 {
-    // SAFETY: a live expression.
-    unsafe { pg::sift_crt_pg_clause_kind(clause.as_ptr()) as u32 }
 }
 /// A `Var` or a boolean test written as the comparison it stands for.
 pub(crate) fn sift_qual_host_bool_qual<'a>(clause: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
@@ -119,20 +119,6 @@ pub(crate) fn sift_qual_host_commute_opexpr<'a>(copy: &mut OpCopy<'a>) -> Result
     (copy.left, copy.right) = (left, right);
     Ok(true)
 }
-/// # Safety
-/// `q` is an `OpExpr`.
-pub(crate) fn sift_qual_host_opexpr_opno(q: Node<'_>) -> u32 {
-    unsafe { pg::sift_crt_pg_opno(q.as_ptr()) as u32 }
-}
-pub(crate) fn sift_qual_host_op_strategy(opno: u32, opfamily: u32) -> c_int {
-    // SAFETY: a lookup in the system cache by two object ids.
-    unsafe { get_op_opfamily_strategy(opno, opfamily) }
-}
-/// # Safety
-/// `q` is a copy of an `OpExpr` and `left` its left operand.
-pub(crate) fn sift_qual_host_opexpr_strip_lhs(q: Node<'_>, left: Node<'_>) {
-    unsafe { pg::sift_crt_pg_strip_lhs(q.as_ptr(), left.as_ptr()) };
-}
 /// The parts of `x op ANY (array)`.
 pub(crate) struct SaopParts<'a> {
     pub(crate) l: Option<Node<'a>>,
@@ -146,10 +132,6 @@ pub(crate) fn sift_qual_host_saop_inspect<'a>(sa: Node<'a>) -> SaopParts<'a> {
     let mut raw = [0u64; 4];
     unsafe { pg::sift_crt_pg_array_fields(sa.as_ptr(), raw.as_mut_ptr().cast()) };
     SaopParts { l: node_of(raw[0]), r: node_of(raw[1]), opno: raw[2] as u32, use_or: (raw[2] >> 32) != 0 }
-}
-pub(crate) fn sift_qual_host_elem_type(arr_type: u32) -> u32 {
-    // SAFETY: a lookup in the system cache by an object id.
-    unsafe { get_element_type(arr_type) }
 }
 /// The values, null flags and length that PostgreSQL makes of an array.
 struct Deconstructed {

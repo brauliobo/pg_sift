@@ -17,28 +17,24 @@ super::host_fns! { unsafe
     pub fn sift_shm_host_dsa_detach(area: *mut sift_abi::PgDsaArea) => { super::pg_syms::dsa_detach(area.cast()); };
     pub fn sift_shm_host_mcxt_delete(cx: *mut sift_abi::HostMemCtx) => { super::pg_syms::MemoryContextDelete(cx); };
 }
-super::host_fns! {
-    pub(crate) fn sift_shm_host_my_procno() -> i32 => unsafe { sift_pg_sys::pg::MyProcNumber };
-    pub(crate) fn sift_shm_host_now() -> i64 => unsafe { sift_r3_host_now_us() };
+super::host_fns! { safe
+    pub(crate) fn sift_shm_host_my_procno() -> i32 => sift_pg_sys::pg::MyProcNumber;
+    pub(crate) fn sift_shm_host_now() -> i64 => sift_r3_host_now_us();
     pub(crate) fn sift_shm_host_wake(procno: i32) => {
-        unsafe { sift_pg_sys::pg::SetLatch(&raw mut (*(*sift_pg_sys::pg::ProcGlobal).allProcs.add(procno as usize)).procLatch) };
+        sift_pg_sys::pg::SetLatch(&raw mut (*(*sift_pg_sys::pg::ProcGlobal).allProcs.add(procno as usize)).procLatch);
     };
-    pub(crate) fn sift_shm_host_hold_interrupts() => { unsafe { pg::sift_crt_pg_hold_interrupts() }; };
-    pub(crate) fn sift_shm_host_resume_interrupts() => { unsafe { pg::sift_crt_pg_resume_interrupts() }; };
-    pub(crate) fn sift_shm_host_interrupts_pending() -> bool => unsafe { pg::sift_crt_pg_interrupts() != 0 };
+    pub(crate) fn sift_shm_host_hold_interrupts() => { pg::sift_crt_pg_hold_interrupts(); };
+    pub(crate) fn sift_shm_host_resume_interrupts() => { pg::sift_crt_pg_resume_interrupts(); };
+    pub(crate) fn sift_shm_host_interrupts_pending() -> bool => pg::sift_crt_pg_interrupts() != 0;
     pub(crate) fn sift_shm_host_comb_wait() => { pg::sift_crt_pg_shm_wait(); };
     pub(crate) fn sift_shm_host_comb_wait_done() => { pg::sift_crt_pg_shm_wait_done(); };
-    pub(crate) fn sift_shm_host_comb_backoff(tries: i32) => { unsafe { crate::crt::host::pg::sift_crt_pg_backoff(tries) }; };
-    pub(crate) fn sift_shm_host_usleep_10() => { unsafe { pg_syms::pg_usleep(10) }; };
+    pub(crate) fn sift_shm_host_comb_backoff(tries: i32) => crate::crt::host::pg::sift_crt_pg_backoff(tries);
+    pub(crate) fn sift_shm_host_usleep_10() => pg_syms::pg_usleep(10);
+    pub(crate) fn track_file(loc: &RelFileLocator) => crate::crt::ops_inspect::sift_xact_track_file(ptr::from_ref(loc).cast());
 }
 #[inline]
 pub(crate) fn loc_hash(loc: &RelFileLocator) -> u32 {
     sift_pg_base::hash::locator_hash(loc.spc_oid, loc.db_oid, loc.rel_number)
-}
-/// Remembers a relation file that this transaction may still drop.
-pub(crate) fn track_file(loc: &RelFileLocator) {
-    // SAFETY: both locator types have the same three fields.
-    unsafe { crate::crt::ops_inspect::sift_xact_track_file(ptr::from_ref(loc).cast()) };
 }
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_shm_manifest_test_postwal_fault() {

@@ -361,13 +361,26 @@ fn worker_end(w: &mut CSiftParWorker) {
         }
     }
 }
-super::host_fns! {
+super::host_fns! { safe
     pub(crate) fn sift_r3_host_worker_lease_ms() -> i32 => worker_lease_ms();
-    pub(crate) fn sift_r3_host_worker_max_guc() -> i32 => unsafe { super::pg_syms::sift_max_maint_workers_val };
-    pub(crate) fn sift_r3_host_worker_max_procs() -> i32 => unsafe { sift_pg_sys::pg::max_worker_processes };
-    pub(crate) fn sift_r3_host_worker_bgw_type() -> Option<&'static CStr> => unsafe {
-        sift_pg_sys::pg::MyBgworkerEntry.as_ref().and_then(|e| opt_cstr(e.bgw_type.as_ptr()))
-    };
+    pub(crate) fn sift_r3_host_worker_max_guc() -> i32 => super::pg_syms::sift_max_maint_workers_val;
+    pub(crate) fn sift_r3_host_worker_max_procs() -> i32 => sift_pg_sys::pg::max_worker_processes;
+    pub(crate) fn sift_r3_host_worker_bgw_type() -> Option<&'static CStr> =>
+        sift_pg_sys::pg::MyBgworkerEntry.as_ref().and_then(|e| opt_cstr(e.bgw_type.as_ptr()));
+    pub(crate) fn sift_r3_host_par_leader_participation() -> bool => sift_pg_sys::pg::parallel_leader_participation;
+    pub(crate) fn sift_r3_host_ops_log_min_duration() -> i32 => super::pg_syms::sift_log_min_duration;
+    pub(crate) fn sift_r3_host_worker_register_held_exit() => shm_budget::sift_shm_register_before_exit(worker_exit_cb, 0);
+    pub(crate) fn sift_r3_host_par_register_exit() => shm_budget::sift_shm_register_before_exit(par_members_exit_cb, 0);
+    pub(crate) fn sift_r3_host_par_barrier_attach(b: &SiftParBarrier) => { super::pg_syms::BarrierAttach(ptr::from_ref(b).cast_mut().cast()); };
+    pub(crate) fn sift_r3_host_par_barrier_detach(b: &SiftParBarrier) => { super::pg_syms::BarrierDetach(ptr::from_ref(b).cast_mut().cast()); };
+    pub(crate) fn sift_r3_host_par_cv_broadcast(b: &SiftParBarrier) => ConditionVariableBroadcast(barrier_words(b).2.cast());
+    pub(crate) fn sift_r3_host_par_cv_prepare(b: &SiftParBarrier) => ConditionVariablePrepareToSleep(barrier_words(b).2.cast());
+    pub(crate) fn sift_r3_host_register_syscache_cb(cacheid: i32) => super::pg_syms::CacheRegisterSyscacheCallback(cacheid, syscache_cb, 0);
+    pub(crate) fn sift_r3_host_par_cv_cancel() => { let _ = ConditionVariableCancelSleep(); };
+    pub(crate) fn sift_r3_host_ops_file_in_pending_deletes(file: &CRelFileLocator) -> bool => pg_global::result_out(false, |found| {
+        *found = xact::files_to_delete(false)?.contains(&*ptr::from_ref(file).cast());
+        Ok(())
+    });
 }
 
 pub(crate) fn sift_r3_host_worker_log_refused(
@@ -428,10 +441,6 @@ pub(crate) fn sift_r3_host_worker_queue_enter_io() {
     sift_f2_pace_reset();
     sift_f2_pace_begin();
 }
-pub(crate) fn sift_r3_host_worker_register_held_exit() {
-    // SAFETY: the callback lives as long as the backend.
-    shm_budget::sift_shm_register_before_exit(worker_exit_cb, 0);
-}
 #[inline]
 pub(crate) fn sift_r3_host_worker_nap_io(ms: i64) {
     if ms <= 0 {
@@ -469,14 +478,6 @@ pub unsafe extern "C" fn sift_worker_ok(index: *mut HostRel, job: c_int, start: 
     unsafe { pg_result(index, || pg::sift_crt_pg_worker_ok(index, job, start)) };
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_workers as sift_worker_init;
-#[inline]
-pub(crate) fn sift_r3_host_par_leader_participation() -> bool {
-    unsafe { sift_pg_sys::pg::parallel_leader_participation }
-}
-pub(crate) fn sift_r3_host_par_register_exit() {
-    // SAFETY: the callback lives as long as the backend.
-    shm_budget::sift_shm_register_before_exit(par_members_exit_cb, 0);
-}
 /// The two counters of a barrier of ours, and its condition variable behind the second.
 fn barrier_words(b: &SiftParBarrier) -> (&AtomicU32, &AtomicU32, *mut ConditionVariable) {
     let layout = sift_pg_base::sys::pg_layout();
@@ -491,26 +492,6 @@ fn barrier_words(b: &SiftParBarrier) -> (&AtomicU32, &AtomicU32, *mut ConditionV
 pub(crate) fn sift_r3_host_par_barrier_ptrs(b: &SiftParBarrier) -> (&AtomicU32, &AtomicU32) {
     let (joined, aborted, _) = barrier_words(b);
     (joined, aborted)
-}
-pub(crate) fn sift_r3_host_par_barrier_attach(b: &SiftParBarrier) {
-    // SAFETY: a barrier of ours begins with the one of PostgreSQL, and it is initialised.
-    unsafe { super::pg_syms::BarrierAttach(ptr::from_ref(b).cast_mut().cast()) };
-}
-pub(crate) fn sift_r3_host_par_barrier_detach(b: &SiftParBarrier) {
-    // SAFETY: as above.
-    unsafe { super::pg_syms::BarrierDetach(ptr::from_ref(b).cast_mut().cast()) };
-}
-pub(crate) fn sift_r3_host_par_cv_broadcast(b: &SiftParBarrier) {
-    // SAFETY: the condition variable of an initialised barrier.
-    unsafe { ConditionVariableBroadcast(barrier_words(b).2.cast()) };
-}
-pub(crate) fn sift_r3_host_par_cv_prepare(b: &SiftParBarrier) {
-    // SAFETY: as above.
-    unsafe { ConditionVariablePrepareToSleep(barrier_words(b).2.cast()) };
-}
-pub(crate) fn sift_r3_host_par_cv_cancel() {
-    // SAFETY: it leaves the queue this backend is in, if any.
-    let _ = unsafe { ConditionVariableCancelSleep() };
 }
 /// PostgreSQL's `ParallelWorkerInfo`, which the bindings leave opaque.
 #[repr(C)]
@@ -656,10 +637,6 @@ pub(crate) fn sift_r3_host_stmt_start_ts() -> i64 {
 pub(crate) fn sift_r3_host_is_xact_state() -> bool {
     sift_pg_sys::pg::IsTransactionState()
 }
-pub(crate) fn sift_r3_host_register_syscache_cb(cacheid: i32) {
-    // SAFETY: the callback lives as long as the backend.
-    unsafe { super::pg_syms::CacheRegisterSyscacheCallback(cacheid, syscache_cb, 0) };
-}
 /// Whether a table has nothing of ours; `out_valid` is false when the catalog does not know it.
 pub(crate) fn sift_r3_host_rel_is_plain_slow(relid: u32, out_valid: &mut bool) -> bool {
     let Some((kind, has_subclass, relam, has_index, rel)) = pg::sift_crt_pg_rel_info(relid) else {
@@ -688,10 +665,6 @@ pub(crate) fn sift_r3_host_rel_is_plain_slow(relid: u32, out_valid: &mut bool) -
         plain
     }
 }
-#[inline]
-pub(crate) fn sift_r3_host_ops_log_min_duration() -> i32 {
-    unsafe { super::pg_syms::sift_log_min_duration }
-}
 /// Logs the line in `msg`, which ends with a zero byte.
 pub(crate) fn sift_r3_host_ops_emit_log(msg: &[c_char; 512], hint: Option<&CStr>) {
     // SAFETY: the buffer is zero terminated.
@@ -702,15 +675,6 @@ pub(crate) fn sift_r3_host_ops_can_track_file() -> bool {
     sift_pg_sys::pg::IsTransactionState()
         && !super::pg_syms::sift_catalog_absent()
         && super::pg_syms::sift_db_has_extension()
-}
-pub(crate) fn sift_r3_host_ops_file_in_pending_deletes(file: &CRelFileLocator) -> bool {
-    // SAFETY: no Rust frame above holds anything that the jump of an error would leak.
-    unsafe {
-        pg_global::result_out(false, |found| {
-            *found = xact::files_to_delete(false)?.contains(&*ptr::from_ref(file).cast());
-            Ok(())
-        })
-    }
 }
 pub(crate) fn sift_crt_dispatch_count() -> u64 {
     sift_rs_r3_dispatch_count()

@@ -75,27 +75,17 @@ pub(crate) fn phases_slice() -> &'static [CSiftPhase] {
 pub(crate) fn resources_slice() -> &'static [CSiftResource] {
     sift_pg_base::pg::bounds::resources()
 }
-#[inline]
-fn res_labels_slice() -> &'static [CResLabels] {
-    unsafe {
+super::host_fns! { safe
+    fn res_labels_slice() -> &'static [CResLabels] => {
         let ptr = pg::sift_crt_pg_labels().cast::<CResLabels>();
-        let len = sift_r3_host_prog_resource_count() as usize;
-        sift_pg_base::guard::opt_slice(ptr, len)
-    }
-}
-pub(super) fn datum_cstr(text: &CStr) -> Result<usize, SiftError> {
-    // SAFETY: the text ends with a zero byte.
-    unsafe { pg::sift_crt_pg_cstring_text(text.as_ptr()) }
-}
-pub(super) fn bounds_digest() -> &'static CStr {
-    // SAFETY: the digest is a string literal of C.
-    unsafe { CStr::from_ptr(pg::sift_crt_pg_bounds_digest()) }
+        sift_pg_base::guard::opt_slice(ptr, sift_r3_host_prog_resource_count() as usize)
+    };
+    pub(super) fn datum_cstr(text: &CStr) -> Result<usize, SiftError> => pg::sift_crt_pg_cstring_text(text.as_ptr());
+    pub(super) fn bounds_digest() -> &'static CStr => CStr::from_ptr(pg::sift_crt_pg_bounds_digest());
+    pub(super) fn datum_lim_ids(r: &CSiftResource) -> Result<usize, SiftError> => Ok(pg::sift_crt_pg_text_csv(crate::ffi_ptr(r.limits.as_ptr()))? as usize);
 }
 pub(super) fn datum_num(v: u64) -> Result<usize, SiftError> {
     Ok(pg::sift_crt_pg_numeric_uint(v)? as usize)
-}
-pub(super) fn datum_lim_ids(r: &CSiftResource) -> Result<usize, SiftError> {
-    Ok(unsafe { pg::sift_crt_pg_text_csv(crate::ffi_ptr(r.limits.as_ptr()))? } as usize)
 }
 pub(crate) fn explain_resource(es: &PgExplainState, id: c_int) -> Result<(), SiftError> {
     let res = &resources_slice()[id as usize];
