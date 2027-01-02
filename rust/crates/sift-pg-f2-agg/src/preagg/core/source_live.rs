@@ -27,6 +27,7 @@ use sift_f2_agg::preagg::source_rank::{dv_masks_equal, live_part_eligible};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_has_pending_row;
@@ -387,29 +388,28 @@ pub(crate) fn live_parts_inner(
         let Some(plan) = ptr::NonNull::new(plan.cast_mut()) else { return Ok(None) };
         let pl = plan.as_ref();
         let plan_view = crate::views::PlanView::from_ref(pl);
-        for i in 0..pn {
-            let d = parts.part.add(i);
-            let dr = &*d;
-            let seg = *parts.part_seg.add(i) as usize;
-            let px = *parts.seg_pdel.add(seg);
-            let vis = *parts.vis.add(i);
-            // A sift_table writes deletes directly into its own deletion vectors
-            // (base == heap, rd_index == NULL); only a sift_col index needs
-            // delete-tracking readiness on its heap.
-            let del_heard = vis == SPV_LIVE_DV && (is_table || pp_f2_deletes_heard(base, heap, filter.snap())?);
+        let (parts_sl, segs_sl, vis_sl, cd_sl) = (
+            opt_slice(parts.part, pn),
+            opt_slice(parts.part_seg, pn),
+            opt_slice(parts.vis, pn),
+            opt_slice(parts.cd_bloom, pn),
+        );
+        for (i, dr) in parts_sl.iter().enumerate() {
+            let (d, seg) = (ptr::from_ref(dr), segs_sl[i] as usize);
+            let (px, tail_ref) = (opt_slice(parts.seg_pdel, seg + 1)[seg], plan_view.tail(seg));
+            let del_heard = vis_sl[i] == SPV_LIVE_DV && (is_table || pp_f2_deletes_heard(base, heap, filter.snap())?);
             let meets_pend =
                 !stored.live && sift_proj_part_meets_pend(&*d.cast(), (!px.is_null()).then(|| &*px.cast()));
-            let tail_ref = plan_view.tail(seg);
             let has_pdel_and_cd = !is_table && !px.is_null() && tail_ref.is_some_and(|t| t.has_col_delta);
             if !live_part_eligible(
                 dr.level,
                 dr.nrows as u32,
                 SIFT_GRANULE_ROWS as u32,
                 u32::from(dr.flags),
-                vis,
+                vis_sl[i],
                 stored.live,
                 del_heard,
-                *parts.cd_bloom.add(i),
+                cd_sl[i],
                 stored.att_bloom,
                 meets_pend,
                 has_pdel_and_cd,

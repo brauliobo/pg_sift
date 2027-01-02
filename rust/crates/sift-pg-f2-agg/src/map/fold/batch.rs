@@ -15,6 +15,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::SVEC_I64;
 use sift_pg_agg_exec::CSiftVec;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub(crate) fn prep_batch_rs(mr: &mut CMapPreagg<'_>, n: u32, eval_derives: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -99,14 +100,15 @@ pub(super) fn emit_group_rs(mr: &mut CMapPreagg<'_>, ndist: c_int, n: u32) -> Re
         let run = mr.run;
         let (p, bs) = (&*run.pipe(), run.out().batch());
         for (j, slot) in run.cell_filter_slots() {
-            *mr.argvec.add(j) = if slot < 0 { ptr::null_mut() } else { run.out().vec(slot) };
+            opt_slice_mut(mr.argvec, j + 1)[j] = if slot < 0 { ptr::null_mut() } else { run.out().vec(slot) };
         }
         Ok(if ndist > 0 {
             let d0 = *mr.dist_aggs as usize;
             let apply_filter = !mr.pb.bin_direct && mr.pb.aggs.as_slice()[d0].nn_meas < 0;
             set_batch_rows(&mut mr.dv, n)?;
             for i in 0..(ndist as usize) {
-                *mr.argvec.add(*mr.dist_aggs.add(i) as usize) = ptr::addr_of_mut!(mr.dv);
+                let di = opt_slice(mr.dist_aggs, i + 1)[i] as usize;
+                opt_slice_mut(mr.argvec, di + 1)[di] = ptr::addr_of_mut!(mr.dv);
             }
             sift_pg_map_group_update_dist(
                 &mut *p.group,

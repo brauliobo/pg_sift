@@ -113,13 +113,7 @@ fn gran_tids_impl(ctx: AggCtxRef<'_>, st: &mut CF2AggGranState, head: Option<c_i
         call_eb(|eb| sift_f2as_pg_gran_read(st.v.as_ptr().cast(), 0, op, tids.cast(), ptr::null_mut(), count, eb))?;
         if head.is_none() {
             if let Some(gm) = st.gm.as_ref() {
-                call_eb(|eb| {
-                    sift_f2as_pg_cdi_remap_tids(
-                        gm,
-                        sift_pg_base::guard::opt_slice_mut(tids, st.gran.n.max(0) as usize),
-                        eb,
-                    )
-                })?;
+                call_eb(|eb| sift_f2as_pg_cdi_remap_tids(gm, opt_slice_mut(tids, st.gran.n.max(0) as usize), eb))?;
             }
         }
         Ok(())
@@ -214,7 +208,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
             } else {
                 let tix =
                     call_eb(|eb| sift_f2as_pg_pin_aux(ctx.index, agg_part.pin, 2, 0, eb))?.cast::<CSiftTidIndexEntry>();
-                !tix.is_null() && pdel_may_hit(agg_part.px, tix.add(g as usize))
+                !tix.is_null() && pdel_may_hit(agg_part.px, ptr::from_ref(&opt_slice(tix, g as usize + 1)[g as usize]))
             }
         } else {
             false
@@ -240,7 +234,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
         let words = (nrows.max(0) as usize).div_ceil(64).max(1);
         st.gran.live = alloc_typed::<u64>(words, false)?;
         read_live_rows_impl(
-            sift_pg_base::guard::opt_slice_mut(st.gran.live, (nrows.max(0) as usize).div_ceil(64)),
+            opt_slice_mut(st.gran.live, (nrows.max(0) as usize).div_ceil(64)),
             nrows,
             sift_pg_base::guard::some_slice(
                 if any_dead { dead.as_ptr() } else { ptr::null() },
@@ -284,12 +278,12 @@ pub(crate) fn sift_r3_rs_f2agg_granule_views_rows(
         for &lf in &leaves_vec {
             let lfu = lf as usize;
             let pc = f.parent().get(lfu).copied().map_or(-1, c_int::from);
-            let lv = &*st.gran.views.add(lfu);
+            let lv = &opt_slice(st.gran.views, lfu + 1)[lfu];
             if lv.isnull.is_null() && lv.keyp.is_null() {
                 chunks.push(lf + 1);
             }
             if !st.gm.is_null() && pc >= 0 {
-                let pv = &*st.gran.views.add(pc as usize);
+                let pv = &opt_slice(st.gran.views, pc as usize + 1)[pc as usize];
                 if pv.isnull.is_null() && pv.keyp.is_null() {
                     chunks.push(pc + 1);
                 }
@@ -336,8 +330,8 @@ pub(crate) fn sift_r3_rs_f2agg_granule_views_rows(
                     gm,
                     f.ncols() as c_int,
                     (!f.parent().is_empty()).then(|| f.parent()),
-                    sift_pg_base::guard::opt_slice_mut(st.gran.views, f.ncols()),
-                    sift_pg_base::guard::opt_slice_mut(st.gran.tid, st.gran.n.max(0) as usize),
+                    opt_slice_mut(st.gran.views, f.ncols()),
+                    opt_slice_mut(st.gran.tid, st.gran.n.max(0) as usize),
                     st.gran.n,
                     eb,
                 );

@@ -22,6 +22,7 @@ use sift_pg_agg_plan::plan::pb::exports::card::sift_agg_card_leaf;
 use sift_pg_agg_plan::plan::pb::exports::join::sift_datebin_raise;
 use sift_pg_base::abi::agg_types::CSiftAggSpec;
 use sift_pg_base::abi::sift_types::SiftPlanPartList;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::api::am::sift_preagg_family_meta_read;
@@ -202,7 +203,7 @@ unsafe fn leaf_b_pp_walk_q(q: *const pg::Query, c: *mut PpWalkCtx) {
             let list = &*q.rtable;
             for i in 0..list.length.max(0) as usize {
                 sift_pg_pp_note_stat_impl(1);
-                let rte = &*(*list.elements.add(i)).ptr_value.cast::<pg::RangeTblEntry>();
+                let rte = &*opt_slice(list.elements, i + 1)[i].ptr_value.cast::<pg::RangeTblEntry>();
                 if rte.rtekind == pg::RTEKind::RTE_RELATION && rte.relid != 0 {
                     (c_ref.add_rel)(c_ref.state, c_ref.level, rte.relid);
                 } else if rte.rtekind == pg::RTEKind::RTE_SUBQUERY && !rte.subquery.is_null() {
@@ -214,7 +215,7 @@ unsafe fn leaf_b_pp_walk_q(q: *const pg::Query, c: *mut PpWalkCtx) {
             let list = &*q.cteList;
             for i in 0..list.length.max(0) as usize {
                 sift_pg_pp_note_stat_impl(1);
-                let cte = &*(*list.elements.add(i)).ptr_value.cast::<pg::CommonTableExpr>();
+                let cte = &*opt_slice(list.elements, i + 1)[i].ptr_value.cast::<pg::CommonTableExpr>();
                 if !cte.ctequery.is_null() && (*cte.ctequery).type_ == pg::NodeTag::T_Query {
                     leaf_b_pp_walk_q(cte.ctequery.cast(), c);
                 }
@@ -248,7 +249,7 @@ unsafe extern "C-unwind" fn leaf_b_late_jexpr_mut(n: *mut pg::Node, ctx_raw: *mu
             let ctx = &*ctx_raw.cast::<LateJexprMutCtx>();
             let attno = i32::from((*n.cast::<pg::Var>()).varattno);
             let k = if attno > 0 && attno <= SIFT_AGG_RESID_COLS {
-                (ctx.slot_raising)(ctx.arg, *ctx.rslot.add((attno - 1) as usize))
+                (ctx.slot_raising)(ctx.arg, opt_slice(ctx.rslot, attno as usize)[(attno - 1) as usize])
             } else {
                 -1
             };
@@ -374,8 +375,8 @@ agg_leaf_req!(AggAccCombine(index0, arg0, arg1, arg2), [arg0: *mut sift_abi::han
     let spec = &*r.arg0.cast::<CSiftAggSpec>();
     let group = &mut *r.arg1.cast::<CSiftAggGroup>();
     let idx = r.index0 as usize;
-    let call = &*spec.calls.as_ptr().add(idx);
-    let dst = &mut *group.sets()[0].plain.add(idx);
+    let call = &spec.calls[idx];
+    let dst = &mut opt_slice_mut(group.sets()[0].plain, idx + 1)[idx];
     let _ = sift_agg_acc_combine(group_acc_op(call), sift_agg_nan_op(call), dst, &*r.arg2);
 });
 
@@ -755,7 +756,7 @@ agg_leaf_req!(AggKeyBin(index1, arg0, arg1, arg2), [arg0: *mut sift_abi::handles
     let bin = &*bin_ptr;
     let dim_kind = (*pb.pp).cube[pb.cube as usize].dim_kind[pb.key_dim[k] as usize];
     let truncated = preagg_trunc_stride(dim_kind) != 0;
-    let out_date = (*spec.keys.as_ptr().add(k)).typid == DATEOID;
+    let out_date = spec.keys[k].typid == DATEOID;
     let v = &mut *r.arg2.cast::<CSiftVec>();
     let vlen = v.len();
     let out = pa.bin_out[k];

@@ -29,6 +29,7 @@ use sift_pg_agg_exec::consts::SIFT_AGG_ORD_LEAF;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_base::zero::FromZeros;
@@ -51,7 +52,7 @@ pub(super) fn lookup_elem_slot(ext: Option<&CSiftTwoExtPlan>, arg: &CSiftAggCol)
             && arg.slot < ext.njexpr
             && !ext.jexpr_elem_slot.is_null()
         {
-            return c_int::from(*ext.jexpr_elem_slot.add(arg.slot as usize));
+            return c_int::from(opt_slice(ext.jexpr_elem_slot, arg.slot as usize + 1)[arg.slot as usize]);
         }
     }
     -1
@@ -376,14 +377,14 @@ pub(crate) fn map_list_lookup_init_rs(
             let slots =
                 palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), ext.njexpr as usize, 1, false)?.cast::<i8>();
 
-            sift_pg_base::guard::opt_slice_mut(slots, ext.njexpr as usize).fill(-1);
+            opt_slice_mut(slots, ext.njexpr as usize).fill(-1);
             ext.jexpr_elem_slot = slots;
             for (ji, je) in
                 sift_pg_base::pg::ast::list_iter_ptr::<c_void>(xr.jexpr.cast()).take(ext.njexpr as usize).enumerate()
             {
                 let mut eslot = -1;
                 if sift_agg_two_dead_jexpr_elem(xr, mapped_rcol, PgRef::from_raw(je.cast()), &mut eslot) {
-                    *slots.add(ji) = eslot as i8;
+                    opt_slice_mut(slots, ji + 1)[ji] = eslot as i8;
                     dims |= 1u64 << (eslot as u32);
                 }
             }
@@ -417,7 +418,7 @@ pub(crate) fn map_list_lookup_init_rs(
                 if k.slot < 0
                     || k.slot >= ext.njexpr
                     || ext.jexpr_elem_slot.is_null()
-                    || *ext.jexpr_elem_slot.add(k.slot as usize) < 0
+                    || opt_slice(ext.jexpr_elem_slot, k.slot as usize + 1)[k.slot as usize] < 0
                 {
                     return Ok(false);
                 }

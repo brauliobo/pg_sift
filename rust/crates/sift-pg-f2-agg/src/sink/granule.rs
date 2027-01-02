@@ -115,7 +115,7 @@ impl Pull {
                     self.rel,
                     self.place.part,
                     g,
-                    self.place.dir.add(g as usize),
+                    ptr::from_ref(&opt_slice(self.place.dir, g as usize + 1)[g as usize]),
                     ptr::from_mut(&mut self.granule.lazy),
                     ptr::from_mut(&mut self.granule.view).cast(),
                     eb,
@@ -183,7 +183,9 @@ impl Pull {
             }
             let px = self.place.entry.px;
             let any_pdel = cdi_gran_remaps(gm.as_ref())
-                || (!px.is_null() && !self.place.tix.is_null() && pdel_may_hit(px, self.place.tix.add(g as usize)));
+                || (!px.is_null()
+                    && !self.place.tix.is_null()
+                    && pdel_may_hit(px, ptr::from_ref(&opt_slice(self.place.tix, g as usize + 1)[g as usize])));
             self.granule.tids = tids;
             self.apply_pending_deletes(any_pdel);
             if !live_any(opt_slice(p_live, words), nrows) {
@@ -412,16 +414,14 @@ impl Pull {
                     } else {
                         false
                     };
-                    let pruned = if skipped {
-                        true
-                    } else {
-                        sift_rs_f2_pull_prune_part(
+                    let np = self.place.entry.next_part;
+                    let pruned = skipped
+                        || sift_rs_f2_pull_prune_part(
                             &*ptr::from_ref(&self.prune).cast(),
                             &self.place.entry.head,
-                            &*self.place.entry.parts.add(self.place.entry.next_part).cast(),
+                            &*ptr::from_ref(&opt_slice(self.place.entry.parts, np + 1)[np]).cast(),
                             Some(&mut *ptr::from_mut(&mut self.stats).cast()),
-                        )?
-                    };
+                        )?;
                     if pruned {
                         self.place.entry.next_part += 1;
                         self.stats.parts_skipped += 1;
@@ -433,16 +433,16 @@ impl Pull {
                 let Some((plan_ptr, ent)) = self.advance_entry().map(|(p, e)| (ptr::from_ref(p), e)) else {
                     return Ok(false);
                 };
-                let plan = &*plan_ptr;
-                let parts_arr = plan.partitions().as_ptr().cast::<CSiftPartitionEntry>();
-                let pruned_ent =
-                    sift_rs_f2_pull_prune_entry(&*ptr::from_ref(&self.prune).cast(), &*parts_arr.add(ent))?;
-                if pruned_ent {
+                let parts_arr = (&*plan_ptr).partitions().as_ptr().cast::<CSiftPartitionEntry>();
+                if sift_rs_f2_pull_prune_entry(
+                    &*ptr::from_ref(&self.prune).cast(),
+                    &opt_slice(parts_arr, ent + 1)[ent],
+                )? {
                     self.place.next_entry += 1;
                     self.stats.partitions_skipped += 1;
                     continue;
                 }
-                self.begin_entry(plan, ent)?;
+                self.begin_entry(&*plan_ptr, ent)?;
             }
         }
     }

@@ -13,6 +13,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::plan::abi_star::CSiftStarDim;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_pg_agg_plan::plan::star::push::star_push;
 use sift_pg_agg_plan::plan::views::StarDimView;
@@ -204,7 +205,11 @@ fn elem_cell_vq_passes(
             for k in 0..(nexcl as usize).min(SIFT_PREAGG_VQUAL_MAX_SPANS) {
                 let d = ebr.excl_dim[k];
                 if d >= 0 {
-                    let ps = if ebr.excl_psets.is_null() { ptr::null_mut() } else { ebr.excl_psets.add(k) };
+                    let ps = if ebr.excl_psets.is_null() {
+                        ptr::null_mut()
+                    } else {
+                        &mut opt_slice_mut(ebr.excl_psets, k + 1)[k]
+                    };
                     if !dim_passes_inner(
                         cd,
                         dicts,
@@ -226,7 +231,7 @@ fn elem_cell_vq_passes(
                     continue;
                 }
                 let du = d as usize;
-                let mask = &mut *ebr.dpred_masks.add(k);
+                let mask = &mut opt_slice_mut(ebr.dpred_masks, k + 1)[k];
                 let dict_ptr = &raw const (dicts[du]).d;
                 if mask.dict != dict_ptr {
                     let owner = &*sift_r3_host_mcxt_chunk_ctx(ebr.dpred_masks.cast());
@@ -243,7 +248,7 @@ fn elem_cell_vq_passes(
                         return Ok(false);
                     }
                     let code = key as u32;
-                    let word = *mask.bits.add((code >> 6) as usize);
+                    let word = opt_slice(mask.bits, (code >> 6) as usize + 1)[(code >> 6) as usize];
                     if ((word >> (code & 63)) & 1) == 0 {
                         return Ok(false);
                     }
@@ -283,7 +288,7 @@ impl<'a> CellFilter<'a> {
         Self { preds, dicts, pbind, eb, psets, key_dim: opts.0, is_per_fact: opts.1, use_vq_cells: opts.2 }
     }
     pub(crate) fn mapped(m: &'a crate::map::abi::CMapPreagg<'_>, preds: &'a [SiftColPred]) -> Self {
-        let psets = unsafe { sift_pg_base::guard::opt_slice_mut(m.psets.cast(), preds.len()) };
+        let psets = unsafe { opt_slice_mut(m.psets.cast(), preds.len()) };
         Self::from_parts(
             preds,
             &m.pb.dict,
@@ -294,7 +299,7 @@ impl<'a> CellFilter<'a> {
         )
     }
     pub(crate) fn two(ctx: &'a crate::two::core::abi::CTwoPreaggCtx, preds: &'a [SiftColPred]) -> Self {
-        let psets = unsafe { sift_pg_base::guard::opt_slice_mut(ctx.psets.cast(), preds.len()) };
+        let psets = unsafe { opt_slice_mut(ctx.psets.cast(), preds.len()) };
         Self::from_parts(
             preds,
             &ctx.pb.dict,
@@ -331,7 +336,7 @@ impl<'a> CellFilter<'a> {
                     if fd < 0 || ((gr.dim_null_mask >> (fd as u32)) & 1) != 0 {
                         return Ok(false);
                     }
-                    let fdim = (*ebr.fdims.add(i)).dim;
+                    let fdim = opt_slice(ebr.fdims, i + 1)[i].dim;
                     if !fdim
                         .cast::<sift_pg_agg_abi::plan_star::CSiftStarDim>()
                         .as_ref()
@@ -343,15 +348,7 @@ impl<'a> CellFilter<'a> {
                 }
             }
             if !preds.is_empty()
-                && !cell_preds_pass_inner(
-                    o,
-                    preds,
-                    cd,
-                    dicts,
-                    gr,
-                    sift_pg_base::guard::opt_slice(ebr.pred_dim, preds.len()),
-                    self.psets,
-                )?
+                && !cell_preds_pass_inner(o, preds, cd, dicts, gr, opt_slice(ebr.pred_dim, preds.len()), self.psets)?
             {
                 return Ok(false);
             }

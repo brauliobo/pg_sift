@@ -229,7 +229,7 @@ fn init_dim_vecs(
             let ps =
                 sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_pipe_dim_slot(u.pipe().cast(), dim_idx, p as i32)
                     as usize;
-            let vt = *pipe.r#type.add(ps);
+            let vt = sift_pg_base::guard::opt_slice(pipe.r#type, ps + 1)[ps];
             let width = sift_pg_agg_exec::gather::sift_gather_width(vt);
             valids[p] = palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true)?.cast::<u64>();
             let data = palloc_aligned_in_checked(
@@ -241,8 +241,8 @@ fn init_dim_vecs(
             let mut v = crate::common::make_sift_vec(data.cast(), valids[p], 0, false, true, vt, ptr::null())?;
             if vt == SVEC_DATUM {
                 v.typid = x.dim[dim_idx as usize].ptype[p];
-                v.typlen = *pipe.typlen.add(ps);
-                v.typbyval = *pipe.typbyval.add(ps);
+                v.typlen = sift_pg_base::guard::opt_slice(pipe.typlen, ps + 1)[ps];
+                v.typbyval = sift_pg_base::guard::opt_slice(pipe.typbyval, ps + 1)[ps];
             }
             vecs[p] = v;
         }
@@ -492,7 +492,7 @@ pub(crate) fn map_dim_init_rs(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host
             if let Some(schema) = schema.as_ref().map(ColSchemaRef::from_ref)
                 && map_select_in_pred_rs(mr, schema.cols()) >= 0
             {
-                let p = &*u.preds().as_ptr().add(mr.dim_ctx.mem_in_pred as usize);
+                let p = &u.preds()[mr.dim_ctx.mem_in_pred as usize];
                 sort_in_vals(&mut mr.dim_ctx, p)?;
             }
         }

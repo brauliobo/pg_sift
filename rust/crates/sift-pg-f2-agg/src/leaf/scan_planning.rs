@@ -10,7 +10,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::f2_bridge_stream::sift_f2_tid_range_excludes;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
-use sift_pg_base::guard::copy_opt;
+use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_granule_may_match;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
@@ -142,9 +142,7 @@ pub fn sift_f2as_pg_store_pf_granule_wanted(sp: &mut CSiftStorePart, g: u32, err
         } else {
             ptr::null()
         };
-        if !mask.is_null()
-            && scan_mask_empty_rs(sift_pg_base::guard::opt_slice(mask, usize::from(gd.nrows).div_ceil(64)))
-        {
+        if !mask.is_null() && scan_mask_empty_rs(opt_slice(mask, usize::from(gd.nrows).div_ceil(64))) {
             return false;
         }
         if o.tid_range && sift_f2_tid_range_excludes(o.tid_lo, o.tid_hi, hcd, gd.tid_min, gd.tid_max) {
@@ -156,7 +154,7 @@ pub fn sift_f2as_pg_store_pf_granule_wanted(sp: &mut CSiftStorePart, g: u32, err
             if err.status != 0 {
                 return false;
             }
-            let te = &*tix.cast::<sift_abi::ffi::CSiftTidIndexEntry>().add(g as usize);
+            let te = &opt_slice(tix.cast::<sift_abi::ffi::CSiftTidIndexEntry>(), g as usize + 1)[g as usize];
             if !sift_tidbridge_granule_may_match(bridge.cast(), te.tid_min, te.tid_max, te.blk_bloom) {
                 return false;
             }
@@ -311,15 +309,16 @@ pub unsafe fn sift_f2as_pg_two_fanout_arm(
 ) {
     unsafe {
         let ctxs = ctxs.cast::<crate::two::core::abi::CTwoPreaggCtx>();
-        let ctx_i = &mut *ctxs.add(idx as usize);
+        let ctx_i = &mut opt_slice_mut(ctxs, idx as usize + 1)[idx as usize];
         let u = &mut *ctx_i.u;
-        let u_lead = &*(*ctxs.add(lead_idx as usize)).u;
+        let u_lead = &*opt_slice(ctxs, lead_idx as usize + 1)[lead_idx as usize].u;
         let saved_pcol = u.pcol;
         if let Err(e) = crate::two::fold::par_batch::two_preagg_batch_flush_rs(ctx_i) {
             let _ = crate::common::result_to_status(err, Err(e));
             return;
         }
-        let arm_i = &mut *arms.cast::<crate::two::core::abi::CSiftTwoSharedArm>().add(idx as usize);
+        let arm_i =
+            &mut opt_slice_mut(arms.cast::<crate::two::core::abi::CSiftTwoSharedArm>(), idx as usize + 1)[idx as usize];
         arm_i.has_l0_overlay = true;
         u.pull = u_lead.pull;
         u.pcol = col_idx;

@@ -19,6 +19,7 @@ use sift_abi::pg::{DATEOID, TEXTOID};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub(super) fn add_attr_slot_ex(mr: &mut CMapPreagg<'_>, slot: c_int, typid: u32, month_inv: bool) -> bool {
     let u = mr.run;
@@ -135,7 +136,10 @@ pub(super) fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::Sif
             }
             if !mr.list_ext.is_null() {
                 let le = &*mr.list_ext;
-                if ji < le.njexpr && !le.jexpr_elem_slot.is_null() && *le.jexpr_elem_slot.add(ji as usize) >= 0 {
+                if ji < le.njexpr
+                    && !le.jexpr_elem_slot.is_null()
+                    && opt_slice(le.jexpr_elem_slot, ji as usize + 1)[ji as usize] >= 0
+                {
                     continue;
                 }
             }
@@ -170,7 +174,7 @@ pub(super) fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::Sif
             sift_agg_pgexpr_item(mr.run.spec(), &spec.derive[k], &mut it);
             let aux = spec.derive[k].aux as usize;
             if sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_exec(it.expr.cast())
-                && (ps.is_null() || (*(*exec).item.add(aux)).is_null())
+                && (ps.is_null() || opt_slice((*exec).item, aux + 1)[aux].is_null())
             {
                 return Ok(false);
             }
@@ -187,7 +191,8 @@ pub(super) fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::Sif
                 let minv = sift_pg_map_month_invariant_derive(mr.run.spec(), k as c_int)?;
                 for c in 0..(it.nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize) {
                     if sift_pg_map_cells_attr_input_ok(&it.col[c]) {
-                        let pgslot = *(*(*u.raw()).em.pgslot.add(k)).add(c);
+                        let row = opt_slice((*u.raw()).em.pgslot, k + 1)[k];
+                        let pgslot = opt_slice(row, c + 1)[c];
                         if !add_attr_slot_ex(mr, pgslot, it.col[c].typid, minv && it.col[c].typid == DATEOID) {
                             return Ok(false);
                         }
@@ -203,7 +208,7 @@ pub(super) fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::Sif
             (mj.is_jexpr, mj.idx, mj.nin) = (false, k as c_int, it.nin);
             let mut pin = [CMapAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
             let nin_c = it.nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize;
-            let pgslots = sift_pg_base::guard::opt_slice(*(*u.raw()).em.pgslot.add(k), nin_c);
+            let pgslots = opt_slice(opt_slice((*u.raw()).em.pgslot, k + 1)[k], nin_c);
             for c in 0..nin_c {
                 let Some((kind, pay, input)) = bind_rcol(mr, &it.col[c], pgslots[c]) else {
                     return Ok(false);
@@ -215,7 +220,7 @@ pub(super) fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::Sif
             let m_cx = crate::leaf::ops::sift_pg_map_chunk_cx(ptr::from_mut(mr).cast());
             let mj = &mut mr.dim_ctx.jexpr[slot];
             mj.pg = pg;
-            mj.owned = !(!exec.is_null() && !(*(*exec).item.add(aux)).is_null());
+            mj.owned = !(!exec.is_null() && !opt_slice((*exec).item, aux + 1)[aux].is_null());
             sift_pg_agg_exec::expr_str::sift_vx_out_init(ptr::addr_of_mut!(mj.out_vec).cast(), m_cx);
             mr.dim_ctx.derive_on[k] = false;
             mr.dim_ctx.has_ldim_derive = true;

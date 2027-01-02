@@ -148,7 +148,7 @@ fn f2as_excl_add_part_units(
                     }
                     PlanUnits::Buffered { out, .. } => {
                         let refs = out.refs.cast::<CSiftParPartRef>();
-                        refs.add(out.nrefs as usize).write(rpr);
+                        sift_pg_base::guard::opt_slice_mut(refs, out.nrefs as usize + 1)[out.nrefs as usize] = rpr;
                         out.nrefs += 1;
                     }
                 }
@@ -490,7 +490,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
 
         let mut rt_indices = Vec::<c_int>::new();
         for (i, cl) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()).enumerate() {
-            let sk = keys.add(i);
+            let sk = core::ptr::from_mut(&mut sift_pg_base::guard::opt_slice_mut(keys, i + 1)[i]);
             let mut nr = expr::F2AsNodeInfo { node: cl.cast(), ..Default::default() };
             pg_try(|eb| sift_f2as_node_info(&mut nr, eb))?;
             let opnd = if nr.kind == 7 {
@@ -549,7 +549,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
                 pg_try(|eb| sift_f2as_init_expr(&mut ir, eb))?;
                 pg_try(|eb| sift_f2as_type_oid(&mut tr, eb))?;
                 let key = StoreRuntimeKey { index: k, expr: ir.state.cast(), typ: tr.result };
-                rt_arr.cast::<StoreRuntimeKey>().add(i).write(key);
+                sift_pg_base::guard::opt_slice_mut(rt_arr.cast::<StoreRuntimeKey>(), i + 1)[i] = key;
             }
         }
     }
@@ -587,7 +587,7 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
             let mut ty = expr::F2AsTypeLayout { type_id: typ, ..Default::default() };
             pg_try(|eb| sift_f2as_eval_expr(&mut ev, eb))?;
             pg_try(|eb| sift_f2as_type_layout(&mut ty, eb))?;
-            let sk = &mut *keys.add(kidx as usize);
+            let sk = &mut sift_pg_base::guard::opt_slice_mut(keys, kidx as usize + 1)[kidx as usize];
             let cur_fl: c_int = sk.sk_flags;
             if ev.is_null {
                 sk.sk_argument = 0;

@@ -82,10 +82,8 @@ pub(crate) unsafe extern "C" fn bin_pred_mask_cb(
         }
         unsafe {
             let cd = &*ctx.cast::<CSiftPreaggCubeDesc>();
-            let op = ptr::read_unaligned(pred.cast::<u32>());
-            let kind = ptr::read_unaligned(pred.add(4).cast::<u32>());
-            let pi = ptr::read_unaligned(pred.add(16).cast::<i64>());
-            let pf = ptr::read_unaligned(pred.add(24).cast::<f64>());
+            let pr = &*pred;
+            let (op, kind, pi, pf) = (pr.op, pr.kind, pr.i, pr.f);
             let is_f = cd.bin_meas > 0 && cd.meas_kind[(cd.bin_meas - 1) as usize] >= SIFT_PMEAS_F4;
             if let Some(m) = bin_pred_mask(op, kind, pi, pf, is_f, cd.bin_cut) {
                 *mask_out = m;

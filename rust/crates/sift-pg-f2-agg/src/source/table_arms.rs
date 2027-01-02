@@ -170,7 +170,7 @@ fn scope_table_unit_quals<'a>(
         if qn > 0 {
             copy_opt(quals_out.preds.cast::<CColPred>(), preds, qn);
         }
-        let pred = &mut *preds.add(qn);
+        let pred = &mut opt_slice_mut(preds, qn + 1)[qn];
         pred.col = leaf;
         pred.op = SIFT_COL_CMP_IN as c_int;
         pred.nvals = n as c_int;
@@ -410,7 +410,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
                         store_ref.att_first.as_ref(),
                         star.cast::<sift_abi::handles::SiftAggStarRun>().as_mut(),
                         want_cover,
-                        sift_pg_base::guard::opt_slice(o.preds, o.npreds.max(0) as usize),
+                        opt_slice(o.preds, o.npreds.max(0) as usize),
                         &mut o.skip_gens,
                         &mut o.nskip_gens,
                         &mut plan_p,
@@ -538,7 +538,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin<'a>(
         let schema = if !is_table {
             let cr = call_eb(|eb| sift_f2as_pg_col_rel(index, false, ptr::null_mut(), eb))?;
             let Some(rel) = cr.cast::<CSiftColRel>().as_ref() else { return Ok(ptr::null_mut()) };
-            ScanSchema::new(rel.schema.as_ref(), sift_pg_base::guard::opt_slice(rel.first.add(1), rel.natts as usize))
+            ScanSchema::new(rel.schema.as_ref(), &opt_slice(rel.first, rel.natts as usize + 1)[1..])
         } else {
             let Some(heap_ref) = rows_rel else {
                 return Ok(ptr::null_mut());

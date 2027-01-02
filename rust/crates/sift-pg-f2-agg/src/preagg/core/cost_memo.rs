@@ -30,6 +30,7 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 pub(super) use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 pub(super) use sift_pg_base::abi::{SAGG_J_INNER_EQUI, SAGG_SRC_ATTR};
 use sift_pg_base::backend_cell::StateCell;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
@@ -283,7 +284,7 @@ pub(super) fn bindable_quals(
                     sr.jsonqual.cast(),
                     ptr::addr_of_mut!(keys).cast(),
                 )?;
-                quals = scan_preds_inner(base, sift_pg_base::guard::opt_slice(keys.cast(), nkeys.max(0) as usize))?;
+                quals = scan_preds_inner(base, opt_slice(keys.cast(), nkeys.max(0) as usize))?;
             }
         }
         if !quals.possible || quals.recheck {
@@ -303,17 +304,17 @@ pub(super) fn bindable_quals(
                     ptr::addr_of!(tmp).cast(),
                     base.as_ptr().cast(),
                     (*schema).cols(),
-                    sift_pg_base::guard::opt_slice(preds, npreds as usize),
+                    opt_slice(preds, npreds as usize),
                 )?;
                 if !implied.is_null() {
                     let np = npreds as usize;
                     let kept = pg_alloc_cur(np * size_of::<SiftColPred>(), false)?.cast::<SiftColPred>();
                     let mut nkept = 0usize;
                     let cols = (*schema).cols_ptr();
-                    for (k, &p) in sift_pg_base::guard::opt_slice(preds, np).iter().enumerate() {
-                        let att = c_int::from((*cols.add(p.col as usize)).attno);
+                    for (k, &p) in opt_slice(preds, np).iter().enumerate() {
+                        let att = c_int::from(opt_slice(cols, p.col as usize + 1)[p.col as usize].attno);
                         if !sift_f2e_pg_bms_is_member(k as c_int, implied) || (att > 0 && param_atts.contains(&att)) {
-                            *kept.add(nkept) = p;
+                            opt_slice_mut(kept, nkept + 1)[nkept] = p;
                             nkept += 1;
                         }
                     }
@@ -332,7 +333,7 @@ pub(super) fn bindable_quals(
             definition,
             cube_stats,
             family_meta,
-            sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize),
+            opt_slice(preds, npreds.max(0) as usize),
             sift_f2_agg::preagg::is_per_granule(def_ref.granularity, !def_ref.lookup_decl.is_null()),
             matched,
         )
@@ -478,7 +479,7 @@ pub(super) fn catalog_definition<'plan>(
 
             for bit in bms_iter(binding.required.cast()) {
                 let att = bit + FIRST_LOW_INVALID_HEAP_ATT;
-                if att <= 0 || binding.leaf.is_null() || *binding.leaf.add(att as usize) < 0 {
+                if att <= 0 || binding.leaf.is_null() || opt_slice(binding.leaf, att as usize + 1)[att as usize] < 0 {
                     return Ok(None);
                 }
             }

@@ -118,7 +118,7 @@ pub(super) fn preagg_matches_inner(
                 if !ok && hybrid_range && score > c_int::from(cd.ndims) {
                     let mut all_h = true;
                     for (p, pr) in preds.iter().enumerate() {
-                        if *pb.pred_dim.add(p) < 0 {
+                        if opt_slice(pb.pred_dim, p + 1)[p] < 0 {
                             let ok_p = pr.col >= 0 && pr.col < ncols && pr.nvals == 1 && !pr.vals.is_null() && {
                                 let v0 = &*pr.vals;
                                 hybrid_range_pred_ok(
@@ -127,7 +127,7 @@ pub(super) fn preagg_matches_inner(
                                     v0.isnull,
                                     v0.overflow,
                                     v0.v.f,
-                                    col_def_info(&*cols.add(pr.col as usize)),
+                                    col_def_info(&opt_slice(cols, pr.col as usize + 1)[pr.col as usize]),
                                 )
                             };
                             if !ok_p {
@@ -587,7 +587,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(arg: *mut c_void, o: &Granu
             let mut has_dict = false;
             if nexcl > 0 && pb.has_dist && !pb.agg.is_null() {
                 for j in 0..sr.calls.len() {
-                    let ab = &*pb.agg.add(j);
+                    let ab = &opt_slice(pb.agg, j + 1)[j];
                     if ab.src == ASRC_DIST && preagg_dict_dim(ab.dist_kind) {
                         has_dict = true;
                         break;

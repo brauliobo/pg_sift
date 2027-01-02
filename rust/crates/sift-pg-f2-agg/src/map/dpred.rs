@@ -313,7 +313,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
             }
             let mut att = d.attno;
             if !base_fields.keys.is_null() {
-                att = core::ptr::read_unaligned(base_fields.keys.cast::<i16>().add((att - 1) as usize));
+                att = opt_slice(base_fields.keys.cast::<i16>(), att as usize)[(att - 1) as usize];
             }
             if att <= 0 {
                 continue;
@@ -416,7 +416,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             if !aok {
                                 break;
                             }
-                            aok = f2as_pred_val_datum(d, typ, &*vals.add(j), &mut elems[j])?;
+                            aok = f2as_pred_val_datum(d, typ, &opt_slice(vals, j + 1)[j], &mut elems[j])?;
                         }
                         if aok {
                             let mut car = expr::F2AsArrayMake {

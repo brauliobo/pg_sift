@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
             });
         }
         let bs = super::elem_soa::all_rows_sel(n);
-        *argvec.add(agg as usize) = v;
+        sift_pg_base::guard::opt_slice_mut(argvec, agg as usize + 1)[agg as usize] = v;
         let res = sift_pg_base::pg::pg_try_call(|| {
             sift_pg_agg_exec::abi::entry::sift_agg_group_update_dist_cells_prov(
                 g.cast(),
@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
                 eval_mask,
             );
         });
-        *argvec.add(agg as usize) = ptr::null_mut();
+        sift_pg_base::guard::opt_slice_mut(argvec, agg as usize + 1)[agg as usize] = ptr::null_mut();
         res
     }
 }

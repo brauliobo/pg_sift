@@ -349,8 +349,8 @@ fn load_base_elem_leaves(
             return Ok(false);
         }
         let r = usize::from(row);
-        let start = *layout.offsets.add(r);
-        let end = *layout.offsets.add(r + 1);
+        let offs = sift_pg_base::guard::opt_slice(layout.offsets, r + 2);
+        let (start, end) = (offs[r], offs[r + 1]);
         if end <= start {
             return Ok(true);
         }

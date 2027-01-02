@@ -337,12 +337,10 @@ pub(crate) fn sift_agg_preagg_fold_cells(
             if grp.row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, o, grp)? {
                 continue;
             }
+            let (off, na) = ((ncells as usize) * (naggs as usize), naggs as usize);
             if bind.map_dim >= 0 {
-                let dst = acc.add(ncells as usize * naggs as usize);
-                for j in 0..naggs as usize {
-                    dst.add(j).write(Acc::default());
-                }
-                let output = opt_slice_mut(dst, naggs as usize);
+                let output = &mut opt_slice_mut(acc, off + na)[off..off + na];
+                output.fill(Acc::default());
                 use crate::preagg::map::MapCell;
                 match crate::preagg::map::map_cell(
                     crate::preagg::core::views::AggSpecView::new(v.spec),
@@ -360,32 +358,25 @@ pub(crate) fn sift_agg_preagg_fold_cells(
                 }
             }
             let mut mult = 1u32;
-            if v.scope_mode != SIFT_PSCOPE_NONE {
-                let ok = sift_f2e_pg_cells_scope_mult_scale(state, pb, v.cd, grp, &mut mult);
-                if !ok || mult == 0 {
-                    continue;
-                }
+            if v.scope_mode != SIFT_PSCOPE_NONE
+                && (!sift_f2e_pg_cells_scope_mult_scale(state, pb, v.cd, grp, &mut mult) || mult == 0)
+            {
+                continue;
             }
-            let dst_acc = acc.add((ncells as usize) * (naggs as usize));
-            if !cell_acc(state, pb, stored, gran.granule, c, cell, opt_slice_mut(dst_acc.cast(), naggs as usize))? {
-                return Ok(false);
-            }
-            if v.scope_mode != SIFT_PSCOPE_NONE && !sift_f2e_pg_cells_scope_scale(state, pb, &mut *dst_acc, mult) {
+            let dst_acc = opt_slice_mut(acc, off + na)[off..off + na].as_mut_ptr();
+            if !cell_acc(state, pb, stored, gran.granule, c, cell, opt_slice_mut(dst_acc.cast(), na))?
+                || (v.scope_mode != SIFT_PSCOPE_NONE && !sift_f2e_pg_cells_scope_scale(state, pb, &mut *dst_acc, mult))
+            {
                 return Ok(false);
             }
             cells_sl[ncells as usize].write(c as i32);
             ncells += 1;
         }
         if bind.map_dim == 0 {
-            let out = acc.add(ncells as usize * naggs as usize);
-            for j in 0..naggs as usize {
-                out.add(j).write(Acc::default());
-            }
-            crate::abi_readers::map_counts(
-                v.spec,
-                u64::from(o.granule_rows().saturating_sub(excluded)),
-                opt_slice_mut(out, naggs as usize),
-            );
+            let (off, na) = ((ncells as usize) * (naggs as usize), naggs as usize);
+            let out_sl = &mut opt_slice_mut(acc, off + na)[off..off + na];
+            out_sl.fill(Acc::default());
+            crate::abi_readers::map_counts(v.spec, u64::from(o.granule_rows().saturating_sub(excluded)), out_sl);
             cells_sl[ncells as usize].write(-1);
             ncells += 1;
         }

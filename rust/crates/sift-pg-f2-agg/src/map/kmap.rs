@@ -71,7 +71,7 @@ pub(crate) fn sift_agg_map_dim_kdim_first(mr: &CMapPreagg<'_>, cell: StoredCell<
         let doffs = opt_slice(dict.off, code + 2);
         let (eoff0, eoff1) = (doffs[code] as usize, doffs[code + 1] as usize);
         let elen = eoff1 - eoff0;
-        let ep = if elen == 0 { &[] } else { opt_slice(dict.bytes.cast::<u8>().add(eoff0), elen) };
+        let ep = if elen == 0 { &[] } else { &opt_slice(dict.bytes.cast::<u8>(), eoff0 + elen)[eoff0..] };
         let (mut attr_str, mut attr_i) = (false, 0i64);
         let mut ap: &[u8] = &[];
         if dc.kdim_attr_key >= 0 {
@@ -94,7 +94,7 @@ pub(crate) fn sift_agg_map_dim_kdim_first(mr: &CMapPreagg<'_>, cell: StoredCell<
                     let aoffs = opt_slice(adict.off, acode + 2);
                     let (aoff0, aoff1) = (aoffs[acode] as usize, aoffs[acode + 1] as usize);
                     let alen = aoff1 - aoff0;
-                    ap = if alen == 0 { &[] } else { opt_slice(adict.bytes.cast::<u8>().add(aoff0), alen) };
+                    ap = if alen == 0 { &[] } else { &opt_slice(adict.bytes.cast::<u8>(), aoff0 + alen)[aoff0..] };
                 } else {
                     attr_i = cell.keys[rd];
                 }
@@ -199,11 +199,13 @@ fn inj_check_cell(
                 let svp: *const CSiftStrView = v.data_mut_ptr().cast();
                 KeyPart::Bytes(opt_slice(svp, r + 1)[r].as_bytes())
             } else if v.ty() == SVEC_I32 {
-                KeyPart::Word(i64::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r))) as u64)
+                let b = opt_slice(v.data_mut_ptr(), (r + 1) * 4);
+                KeyPart::Word(i64::from(i32::from_ne_bytes(b[r * 4..r * 4 + 4].try_into().unwrap())) as u64)
             } else if v.ty() == SVEC_BOOL {
                 KeyPart::Word(u64::from(opt_slice(v.data_mut_ptr().cast::<u8>(), r + 1)[r] != 0))
             } else {
-                KeyPart::Word(core::ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r)))
+                let b = opt_slice(v.data_mut_ptr(), (r + 1) * 8);
+                KeyPart::Word(u64::from_ne_bytes(b[r * 8..r * 8 + 8].try_into().unwrap()))
             }
         };
     }

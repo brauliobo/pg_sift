@@ -52,8 +52,8 @@ fn scope_init_bounds(
             let ie = custom_scan::ExecInitExpr::new(e.cast(), ps.cast()).query();
             let et = primitives::ExprType::new(3, e.cast()).query();
 
-            *o_arr.add(i) = ie.arg0.cast();
-            *t_arr.add(i) = et.oid0;
+            sift_pg_base::guard::opt_slice_mut(o_arr, i + 1)[i] = ie.arg0.cast();
+            sift_pg_base::guard::opt_slice_mut(t_arr, i + 1)[i] = et.oid0;
         }
     }
 }
@@ -91,7 +91,7 @@ pub extern "C" fn sift_rs_scope_begin(
         };
         let sp = &*st.spec;
         for i in 0..sp.ncols as usize {
-            if (*sp.col.add(i)) == SCOPE_COL_KEY {
+            if sift_pg_base::guard::opt_slice(sp.col, i + 1)[i] == SCOPE_COL_KEY {
                 st.emit_key = true;
             }
         }
@@ -217,8 +217,9 @@ unsafe extern "C" fn scope_next_cb(ss: *mut c_void) -> *mut c_void {
         let sl = custom_scan::TtsValues::new(21, slot.cast()).query();
         let ncols = (*st.spec).ncols as usize;
 
-        copy_opt(*st.vals.add(st.at as usize), sl.arg0.cast::<Datum>(), ncols);
-        copy_opt(*st.nulls.add(st.at as usize), sl.arg1.cast::<bool>(), ncols);
+        let at = st.at as usize;
+        copy_opt(sift_pg_base::guard::opt_slice(st.vals, at + 1)[at], sl.arg0.cast::<Datum>(), ncols);
+        copy_opt(sift_pg_base::guard::opt_slice(st.nulls, at + 1)[at], sl.arg1.cast::<bool>(), ncols);
 
         st.at += 1;
         let sv = custom_scan::ExecStoreVirtualTuple::new(slot).query();

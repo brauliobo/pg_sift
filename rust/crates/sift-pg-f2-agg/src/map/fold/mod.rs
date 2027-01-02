@@ -207,7 +207,7 @@ fn acc_cell_row(
     let (naggs, acc) = (aggs.len(), mr.acc);
     for (j, agg) in aggs.enumerate() {
         unsafe {
-            let dst = acc.add((n as usize) * naggs + j);
+            let dst = ptr::from_mut(&mut opt_slice_mut(acc, (n as usize + 1) * naggs)[(n as usize) * naggs + j]);
             cell_acc_impl(mr, cell, agg, cnt, nn, whole, &mut *dst)?;
         }
     }
@@ -256,18 +256,18 @@ fn fold_cell_enum_group(
         let ev_data = mr.ev[ec].data_mut_ptr().cast::<CSiftStrView>();
         let ev_valid = mr.ev[ec].valid_mut_ptr();
         let offs = opt_slice(pd.off, nd + 1);
+        let bytes = opt_slice(pd.bytes.cast::<u8>(), offs[nd] as usize);
         for s in 0..4 {
             let cnt = u64::from(counts[s]);
             if values.hash[s] == 0 || cnt == 0 {
                 continue;
             }
             for dc in 0..nd {
-                let o0 = offs[dc] as usize;
-                let o1 = offs[dc + 1] as usize;
-                let ds = opt_slice(pd.bytes.cast::<u8>().add(o0), o1 - o0);
+                let ds = &bytes[offs[dc] as usize..offs[dc + 1] as usize];
                 if pag_enum_hash(ds) == values.hash[s] {
-                    *ev_data.add(n as usize) = make_str_view(ds.as_ptr(), (o1 - o0) as u32);
-                    *ev_valid.add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
+                    let nu = n as usize;
+                    opt_slice_mut(ev_data, nu + 1)[nu] = make_str_view(ds.as_ptr(), ds.len() as u32);
+                    opt_slice_mut(ev_valid, (nu >> 6) + 1)[nu >> 6] |= 1u64 << (nu & 63);
                     n = fold_cell_count_only(mr, cell, n, cnt)?;
                     break;
                 }
@@ -319,7 +319,8 @@ pub(crate) fn fold_cell_one_impl(
                     continue;
                 };
                 for (j, agg) in aggs.clone().enumerate() {
-                    let dst = acc.add((n as usize) * naggs + j);
+                    let dst =
+                        ptr::from_mut(&mut opt_slice_mut(acc, (n as usize + 1) * naggs)[(n as usize) * naggs + j]);
                     if agg.0.fclause > 0 {
                         let cnt = map_bin_mask_sum(&bcnt, agg.1.bin_mask);
                         cell_acc_impl(map, cell, agg, cnt, cnt, false, &mut *dst)?;
@@ -345,7 +346,8 @@ pub(crate) fn fold_cell_one_impl(
                     } else {
                         cell.row_count
                     };
-                    let dst = acc.add((n as usize) * naggs + j);
+                    let dst =
+                        ptr::from_mut(&mut opt_slice_mut(acc, (n as usize + 1) * naggs)[(n as usize) * naggs + j]);
                     cell_acc_impl(
                         map,
                         cell,
