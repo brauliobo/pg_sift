@@ -81,15 +81,138 @@ pub(crate) fn sift_rs_r3_meta_peek_page(
 pub fn sift_meta_inspect_compatible(peek: CMetaPeek, am: i32) -> bool {
     !sift_r3_host_api_am_is_derived(am) || peek.status != SIFT_FMT_KNOWN || peek.major == SIFT_FORMAT2_MAJOR
 }
+#[cfg(feature = "host-pg")]
+#[repr(C)]
+struct F1InspectOps {
+    space: Option<unsafe extern "C-unwind" fn(*const u8, *mut u8)>,
+    parts: Option<unsafe extern "C-unwind" fn(*mut u8, *mut HostRel)>,
+    status: Option<unsafe extern "C-unwind" fn(*mut u8, *const u8, *const u8)>,
+    maintain: Option<unsafe extern "C-unwind" fn(*const u8, *mut u8, bool)>,
+    progress_total: Option<unsafe extern "C-unwind" fn(*mut HostRel, bool) -> i64>,
+    quarantine_mark:
+        Option<unsafe extern "C-unwind" fn(*mut HostRel, bool, core::ffi::c_int, *const core::ffi::c_char)>,
+    quarantine_flags: Option<unsafe extern "C-unwind" fn(*mut HostRel) -> u32>,
+    maintain_with_promote: bool,
+    quarantine_on_write: bool,
+    long_words: Option<unsafe extern "C-unwind" fn(*mut HostRel) -> bool>,
+    l0_backlog_due: Option<unsafe extern "C-unwind" fn(*mut HostRel) -> bool>,
+    format_note: [*const core::ffi::c_char; 6],
+}
+#[cfg(feature = "host-pg")]
+unsafe impl Sync for F1InspectOps {}
+#[cfg(feature = "host-pg")]
+mod f1_inspect_cbs {
+    use core::ffi::{c_char, c_int};
+    use core::ptr;
+    use sift_abi::HostRel;
+    use sift_pg_base::pg::borrow::PgRef;
+    unsafe fn cb(id: u32, p0: *mut u8, p1: *mut u8, p2: *mut u8, f: bool) -> i64 {
+        unsafe {
+            crate::f1::store::inspect_ops::sift_rs_f1_pg_cb(
+                id,
+                PgRef::from_raw(p0.cast()),
+                PgRef::from_raw(p1.cast()),
+                PgRef::from_raw(p2.cast()),
+                0,
+                f,
+            )
+        }
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_sd(r: *const u8, s: *mut u8) {
+        unsafe { cb(4, r.cast_mut(), s, ptr::null_mut(), false) };
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_st(r: *const u8, s: *mut u8) {
+        unsafe { cb(5, r.cast_mut(), s, ptr::null_mut(), false) };
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_pc(row: *mut u8, rel: *mut HostRel) {
+        unsafe { cb(6, row, rel.cast(), ptr::null_mut(), false) };
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_pt(row: *mut u8, rel: *mut HostRel) {
+        unsafe { cb(7, row, rel.cast(), ptr::null_mut(), false) };
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_fl(row: *mut u8, r: *const u8, sp: *const u8) {
+        unsafe { cb(8, row, r.cast_mut(), sp.cast_mut(), false) };
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_md(r: *const u8, res: *mut u8, f: bool) {
+        unsafe { cb(9, r.cast_mut(), res, ptr::null_mut(), f) };
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_mt(r: *const u8, res: *mut u8, f: bool) {
+        unsafe { cb(10, r.cast_mut(), res, ptr::null_mut(), f) };
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_pr(idx: *mut HostRel, p: bool) -> i64 {
+        unsafe { cb(11, idx.cast(), ptr::null_mut(), ptr::null_mut(), p) }
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_qm(rel: *mut HostRel, al: bool, _c: c_int, _rsn: *const c_char) {
+        unsafe { cb(12, rel.cast(), ptr::null_mut(), ptr::null_mut(), al) };
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_qf(rel: *mut HostRel) -> u32 {
+        unsafe { crate::f1::store::directory_exports::sift_store_meta_flags(rel.cast()) }
+    }
+    pub(super) unsafe extern "C-unwind" fn insp_lw(rel: *mut HostRel) -> bool {
+        unsafe { cb(13, rel.cast(), ptr::null_mut(), ptr::null_mut(), false) != 0 }
+    }
+}
+#[cfg(feature = "host-pg")]
+static SIFT_DIRECTORY_INSPECT_OPS: F1InspectOps = F1InspectOps {
+    space: Some(f1_inspect_cbs::insp_sd),
+    parts: Some(f1_inspect_cbs::insp_pc),
+    status: Some(f1_inspect_cbs::insp_fl),
+    maintain: Some(f1_inspect_cbs::insp_md),
+    progress_total: Some(f1_inspect_cbs::insp_pr),
+    quarantine_mark: Some(f1_inspect_cbs::insp_qm),
+    quarantine_flags: Some(f1_inspect_cbs::insp_qf),
+    maintain_with_promote: false,
+    quarantine_on_write: false,
+    long_words: Some(f1_inspect_cbs::insp_lw),
+    l0_backlog_due: None,
+    format_note: [
+        core::ptr::null(),
+        c"Format 1.x (fully supported; optional REINDEX INDEX CONCURRENTLY upgrades to Format 2.0)".as_ptr(),
+        core::ptr::null(),
+        core::ptr::null(),
+        core::ptr::null(),
+        core::ptr::null(),
+    ],
+};
+#[cfg(feature = "host-pg")]
+static SIFT_F1_TABLE_INSPECT_OPS: F1InspectOps = F1InspectOps {
+    space: Some(f1_inspect_cbs::insp_st),
+    parts: Some(f1_inspect_cbs::insp_pt),
+    status: Some(f1_inspect_cbs::insp_fl),
+    maintain: Some(f1_inspect_cbs::insp_mt),
+    progress_total: Some(f1_inspect_cbs::insp_pr),
+    quarantine_mark: None,
+    quarantine_flags: None,
+    maintain_with_promote: false,
+    quarantine_on_write: false,
+    long_words: None,
+    l0_backlog_due: None,
+    format_note: [
+        core::ptr::null(),
+        core::ptr::null(),
+        c"Format 1.x (fully supported; optional SELECT * FROM sift.upgrade_table(...) upgrades to Format 2.0)".as_ptr(),
+        core::ptr::null(),
+        core::ptr::null(),
+        core::ptr::null(),
+    ],
+};
 pub extern "C" fn sift_meta_inspect_ops(peek: CMetaPeek, table: bool) -> *const c_void {
-    use crate::crt::host::pg_syms::{sift_directory_inspect_ops, sift_f1_table_inspect_ops, sift_f2_inspect_ops};
+    use crate::crt::host::pg_syms::sift_f2_inspect_ops;
     if peek.major == SIFT_FORMAT2_MAJOR {
         (&raw const sift_f2_inspect_ops).cast()
     } else if peek.major == SIFT_FORMAT_MAJOR {
-        if table {
-            (&raw const sift_f1_table_inspect_ops).cast()
-        } else {
-            (&raw const sift_directory_inspect_ops).cast()
+        #[cfg(feature = "host-pg")]
+        {
+            if table {
+                (&raw const SIFT_F1_TABLE_INSPECT_OPS).cast()
+            } else {
+                (&raw const SIFT_DIRECTORY_INSPECT_OPS).cast()
+            }
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            let _ = table;
+            core::ptr::null()
         }
     } else {
         core::ptr::null()

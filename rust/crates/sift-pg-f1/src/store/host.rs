@@ -51,29 +51,111 @@ sift_pg_base::pg_leaf!(StoreGate, @host crate::host::store_pg_gate, call(err: *m
 sift_pg_base::pg_leaf!(StoreBitmap, @host crate::host::store_pg_bitmap, call(err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus, in n0: u32, out b0: bool, in p0: *mut c_void, out p2: *mut c_void, in p1: *mut c_void, out i0: i64, out p3: *mut sift_abi::HostMemCtx, in u0: u64);
 sift_pg_base::pg_leaf!(StoreCatalog, @host crate::host::store_pg_catalog, call(err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus, in n0: u32, out n1: u32, out b0: bool, out i0: i64, out i1: i64, out p2: *mut c_void, in p0: *mut c_void, out p1: *mut c_void, out p3: *mut c_void, out u0: u64, out u1: u64, in b1: bool, out n2: u32);
 sift_pg_base::pg_leaf!(StoreColumn, @host crate::host::store_pg_column, call(err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus, in n0: u32, out u0: u64, in p0: *mut c_void, in i0: i64, in i1: i64, in i2: i64, out p2: *mut c_void, out n2: u32, out b0: bool, in p1: *mut c_void, in p3: *mut c_void, in n1: u32, in u1: u64, in u2: u64);
-sift_pg_base::pg_leaf!(InspectRelation, sift_inspect_pg_relation, read() -> (), in p0: *mut sift_abi::HostRel, in p1: *mut core::ffi::c_char, in u0: u64, out n0: u32, out n1: u32, out n2: u32, out n3: u32, out b0: bool, out b1: bool, out b2: bool, out b3: bool, out i0: i64, out i1: i64);
-sift_pg_base::pg_leaf!(InspectPage, sift_inspect_pg_page, read() -> (), in i0: i64, out p0: *mut core::ffi::c_char, out n0: u32, out n1: u32, out b0: bool, out b1: bool);
-sift_pg_base::pg_leaf!(InspectLimits, sift_inspect_pg_limits, read() -> (), out u0: u64, out i0: i64, out i1: i64, out i2: i64, out i3: i64, out n0: u32, out n1: u32, out n2: u32, out b0: bool, out b1: bool, out b2: bool, out b3: bool);
-sift_pg_base::pg_leaf!(InspectCache, sift_inspect_pg_cache, read() -> (), in n0: u32);
-sift_pg_base::pg_leaf!(InspectRuntime, sift_inspect_pg_runtime, read() -> (), in n0: u32, out p0: *mut c_void, out p1: *mut c_void, out i0: i64, out b0: bool, out n1: u32, out u0: u64, out u1: u64, out i1: i64, out b1: bool, out b2: bool, out p2: *mut c_void, out n2: u32, out n3: u32);
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct InspectRelation {
+    pub p0: *mut sift_abi::HostRel,
+    pub p1: *mut core::ffi::c_char,
+    pub u0: u64,
+    pub n0: u32,
+    pub n1: u32,
+    pub n2: u32,
+    pub n3: u32,
+    pub b0: bool,
+    pub b1: bool,
+    pub b2: bool,
+    pub b3: bool,
+    pub i0: i64,
+    pub i1: i64,
+}
+impl InspectRelation {
+    pub(crate) unsafe fn read(&mut self) {
+        crate::store::page_edit::inspect_relation_rs(self);
+    }
+}
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct InspectPage {
+    pub i0: i64,
+    pub p0: *mut core::ffi::c_char,
+    pub n0: u32,
+    pub n1: u32,
+    pub b0: bool,
+    pub b1: bool,
+}
+impl InspectPage {
+    pub(crate) unsafe fn read(&mut self) {
+        crate::store::page_edit::inspect_page_rs(self);
+    }
+}
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct InspectLimits {
+    pub u0: u64,
+    pub i0: i64,
+    pub i1: i64,
+    pub i2: i64,
+    pub i3: i64,
+    pub n0: u32,
+    pub n1: u32,
+    pub n2: u32,
+    pub b0: bool,
+    pub b1: bool,
+    pub b2: bool,
+    pub b3: bool,
+}
+impl InspectLimits {
+    pub(crate) unsafe fn read(&mut self) {
+        crate::store::page_edit::inspect_limits_rs(self);
+    }
+}
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct InspectCache {
+    pub n0: u32,
+}
+impl InspectCache {
+    pub(crate) unsafe fn read(&mut self) {
+        crate::store::page_edit::inspect_cache_rs(self);
+    }
+}
+#[derive(Copy, Clone, Debug, Default)]
+pub struct InspectRuntime {
+    pub n0: u32,
+    pub p0: *mut c_void,
+    pub p1: *mut c_void,
+    pub i0: i64,
+    pub b0: bool,
+    pub n1: u32,
+    pub u0: u64,
+    pub u1: u64,
+    pub i1: i64,
+    pub b1: bool,
+    pub b2: bool,
+    pub p2: *mut c_void,
+    pub n2: u32,
+    pub n3: u32,
+}
+impl InspectRuntime {
+    pub unsafe fn read(&mut self) {
+        crate::store::page_edit::inspect_runtime_rs(self);
+    }
+}
 pub use super::host_syms::*;
 pub(crate) use crate::pg::externs::{ReadNextFullTransactionId, UnlockRelation, UnregisterSnapshot};
 #[cfg(feature = "testing")]
-pub use sift_pg_base::pg::server::sift_page_edit_end;
+pub use crate::store::page_edit::sift_page_edit_end;
+pub use crate::store::page_edit::{sift_page_edit_begin, sift_page_edit_extra};
 pub use sift_pg_table::types::CSiftF1Xlog as CSiftXlog;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PageEdit {
-    buf: i32,
+    pub(crate) buf: i32,
     pub(crate) page: *mut u8,
-    before: *const u8,
-    headlen: usize,
-    lower: u16,
-    extra_off: usize,
-    extra_len: usize,
-    special: sift_page::page::SiftPageOpaque,
-    head: [u8; 96],
-    extra: [u8; 64],
+    pub(crate) before: *const u8,
+    pub(crate) headlen: usize,
+    pub(crate) lower: u16,
+    pub(crate) extra_off: usize,
+    pub(crate) extra_len: usize,
+    pub(crate) special: sift_page::page::SiftPageOpaque,
+    pub(crate) head: [u8; 96],
+    pub(crate) extra: [u8; 64],
 }
 const _: () = {
     assert!(size_of::<CSiftXlog>() == 80);
@@ -86,7 +168,6 @@ const _: () = {
     assert!(core::mem::offset_of!(PageEdit, extra) == 168);
 };
 pub(crate) use crate::host::{sift_cache_limit_bytes, sift_mem_maint_kb};
-pub use sift_pg_base::pg::server::{sift_page_edit_begin, sift_page_edit_extra};
 pub(crate) use sift_pg_core::sys::runtime::spool::{sift_spool_close, sift_spool_len};
 pub use sift_pg_core::sys::runtime::spool::{sift_spool_read, sift_spool_rewind};
 pub(crate) fn inspect_limits(mut op: InspectLimits) -> InspectLimits {

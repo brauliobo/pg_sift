@@ -285,7 +285,7 @@ extern int sift_rs_col_par_participants(double rows, int cols, bool point_dir, i
 extern void sift_rs_col_plan_memo_reset(void *arg);
 extern SiftStatus sift_rs_col_rollup_refresh(Oid index_oid, int *out_n, SiftErrBuf *eb);
 extern void sift_rs_col_rows_memo_inval(bool is_indexrelid, uint32 hashvalue);
-#define sift_rs_f1_set_made_ring_fn ((void (*)(uint32_t (*f)(void))) sift_vtbl_f1_host[34])
+#define sift_rs_f1_set_made_ring_fn ((void (*)(uint32_t (*f)(void))) sift_vtbl_f1_host[33])
 extern SiftStatus sift_rs_f1_test_sql(int32 id, FunctionCallInfo fcinfo, Datum *out, bool *isnull, SiftErrBuf *err);
 #define sift_rs_f2b_btree_memo_inval ((void (*)(uint32 hashvalue)) sift_vtbl_f2_scope_host_pg[91])
 #define sift_rs_ioss_take_for_ps ((void *(*)(void *ps, void *(*get_ps)(const void *))) sift_vtbl_core_host_pg[7])

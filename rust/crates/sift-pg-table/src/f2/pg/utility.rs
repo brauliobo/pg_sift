@@ -38,39 +38,119 @@ pg_call!(read_policies(
     in_arg: *mut c_void
 ) => sift_table_pg_read_policies);
 pg_call!(rebind_policy(in_str: *const core::ffi::c_char, in_oid: u32, in_oid2: u32) => sift_table_pg_rebind_policy);
-pg_call!(config_scan(
+#[derive(Debug, Default)]
+pub struct ConfigNext {
+    pub tuple: *mut HeapTupleData,
+    pub name: *mut core::ffi::c_char,
+    pub value: *mut core::ffi::c_char,
+}
+#[derive(Debug, Default)]
+pub struct SlotAttrs {
+    pub natts: i32,
+    pub values: *mut usize,
+    pub nulls: *mut bool,
+    pub desc: *mut sift_abi::PgTupleDesc,
+}
+#[derive(Debug, Default)]
+pub struct MinimalTuple {
+    pub ok: bool,
+    pub tuple: *mut MinimalTupleData,
+}
+#[inline]
+pub fn config_scan(
     in_relation: *mut sift_abi::HostRel,
     in_oid: u32,
-    in_bool: bool
-) -> *mut SysScanDescData => sift_table_pg_config_scan);
-pg_call!(config_next(
-    in_relation: *mut sift_abi::HostRel,
-    sysscandesc: *mut SysScanDescData
-) -> ConfigNext {
-    tuple: *mut HeapTupleData,
-    name: *mut core::ffi::c_char,
-    value: *mut core::ffi::c_char
-} => sift_table_pg_config_next);
-pg_call!(delete_tuple(in_relation: *mut sift_abi::HostRel, in_tuple: *mut HeapTupleData) => sift_table_pg_delete_tuple);
-pg_call!(insert_option(
-    in_relation: *mut sift_abi::HostRel,
-    in_str: *const core::ffi::c_char,
-    in_str2: *const core::ffi::c_char,
-    in_oid: u32
-) => sift_table_pg_insert_option);
-pg_call!(slot_attrs(
-    in_slot: *mut sift_abi::HostSlot
-) -> SlotAttrs {
-    natts: i32,
-    values: *mut usize,
-    nulls: *mut bool,
-    desc: *mut sift_abi::PgTupleDesc
-} => sift_table_pg_slot_attrs);
-pg_call!(minimal_tuple(
-    in_relation: *mut sift_abi::HostRel,
-    in_slot: *mut sift_abi::HostSlot,
-    in_values: *mut u64
-) -> MinimalTuple { ok: bool, tuple: *mut MinimalTupleData } => sift_table_pg_minimal_tuple);
+    in_bool: bool,
+) -> Result<*mut SysScanDescData, SiftError> {
+    let idx = sift_pg_base::pg::pg_try_call(|| unsafe {
+        let ix = sift_pg_sys::pg::RelationGetIndexList(in_relation.cast());
+        let idx = if ix.is_null() || (*ix).length == 0 { 0 } else { (*(*ix).elements).oid_value };
+        sift_pg_sys::pg::list_free(ix);
+        idx
+    })?;
+    if !in_bool && idx == 0 {
+        return Err(SiftError::invariant("sift.table_option_values has no index"));
+    }
+    sift_pg_base::pg::pg_try_call(|| unsafe {
+        let mut k = core::mem::MaybeUninit::<sift_pg_sys::pg::ScanKeyData>::zeroed();
+        sift_pg_sys::pg::ScanKeyInit(
+            k.as_mut_ptr(),
+            1,
+            sift_pg_sys::pg::BTEqualStrategyNumber as u16,
+            sift_pg_sys::pg::F_OIDEQ,
+            in_oid as usize,
+        );
+        sift_pg_sys::pg::systable_beginscan(in_relation.cast(), idx, idx != 0, core::ptr::null_mut(), 1, k.as_mut_ptr())
+    })
+}
+pg_try! {
+    config_next(in_relation: *mut sift_abi::HostRel, sysscandesc: *mut SysScanDescData) -> ConfigNext => {
+        let tup = sift_pg_sys::pg::systable_getnext(sysscandesc);
+        if tup.is_null() {
+            ConfigNext::default()
+        } else {
+            let d = (*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_att;
+            let mut nl = false;
+            let name = sift_pg_sys::pg::text_to_cstring(sift_pg_sys::pg::pg_detoast_datum_packed(
+                sift_pg_sys::pg::heap_getattr(tup, 2, d, &mut nl) as *mut sift_pg_sys::pg::varlena,
+            ));
+            let value = sift_pg_sys::pg::text_to_cstring(sift_pg_sys::pg::pg_detoast_datum_packed(
+                sift_pg_sys::pg::heap_getattr(tup, 3, d, &mut nl) as *mut sift_pg_sys::pg::varlena,
+            ));
+            ConfigNext { tuple: tup, name, value }
+        }
+    };
+    slot_attrs(in_slot: *mut sift_abi::HostSlot) -> SlotAttrs => {
+        let sl = in_slot.cast::<sift_pg_sys::pg::TupleTableSlot>();
+        let natts = (*(*sl).tts_tupleDescriptor).natts;
+        if i32::from((*sl).tts_nvalid) < natts {
+            sift_pg_sys::pg::slot_getsomeattrs_int(sl, natts);
+        }
+        SlotAttrs {
+            natts,
+            values: (*sl).tts_values,
+            nulls: (*sl).tts_isnull,
+            desc: (*sl).tts_tupleDescriptor.cast(),
+        }
+    };
+    minimal_tuple(in_relation: *mut sift_abi::HostRel, in_slot: *mut sift_abi::HostSlot, in_values: *mut u64) -> MinimalTuple => {
+        let mut sf = false;
+        let sl = in_slot.cast::<sift_pg_sys::pg::TupleTableSlot>();
+        let tuple = if !in_values.is_null() {
+            let d = (*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_att;
+            let ex = sift_pg_sys::pg::MakeSingleTupleTableSlot(d, &raw const sift_pg_sys::pg::TTSOpsVirtual);
+            let n = (*d).natts as usize;
+            sift_pg_base::guard::copy_opt(in_values.cast::<usize>(), (*ex).tts_values, n);
+            sift_pg_base::guard::copy_opt((*sl).tts_isnull, (*ex).tts_isnull, n);
+            let _ = sift_pg_sys::pg::ExecStoreVirtualTuple(ex);
+            let mt = sift_pg_sys::pg::exec_fetch_slot_minimal_tuple(ex, &raw mut sf);
+            sift_pg_sys::pg::ExecDropSingleTupleTableSlot(ex);
+            mt
+        } else {
+            sift_pg_sys::pg::exec_fetch_slot_minimal_tuple(sl, &raw mut sf)
+        };
+        MinimalTuple { ok: sf, tuple }
+    };
+    delete_tuple(in_relation: *mut sift_abi::HostRel, in_tuple: *mut HeapTupleData) => {
+        (crate::host::page().cat_delete)(in_relation, &raw mut (*in_tuple).t_self)
+    };
+    insert_option(
+        in_relation: *mut sift_abi::HostRel,
+        in_str: *const core::ffi::c_char,
+        in_str2: *const core::ffi::c_char,
+        in_oid: u32,
+    ) => {
+        let mut v: [u64; 3] = [
+            u64::from(in_oid),
+            sift_pg_sys::pg::cstring_to_text(in_str) as u64,
+            sift_pg_sys::pg::cstring_to_text(in_str2) as u64,
+        ];
+        let mut nl = [false; 3];
+        let desc = (*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_att;
+        let tup = heap_form_tuple(desc.cast(), v.as_mut_ptr(), nl.as_mut_ptr());
+        (crate::host::page().cat_insert)(in_relation, tup);
+    };
+}
 pg_call!(read_trigger(
     in_fc: *mut sift_abi::HostCallInfo,
     in_bool: bool
@@ -100,21 +180,68 @@ pg_try! {
     text_datum(in_str: *const core::ffi::c_char) -> usize => sift_pg_sys::pg::cstring_to_text(in_str) as usize;
     option_text(in_str: *const core::ffi::c_char) -> *mut c_void => sift_pg_sys::pg::cstring_to_text(in_str).cast();
 }
-pg_call!(parse_integer(
-    in_str: *const core::ffi::c_char,
-    in_number: i32
-) -> ParseInteger { ok: bool, value: i32, hint: *mut core::ffi::c_char } => sift_table_pg_parse_integer);
-pg_call!(primary_key(
-    in_relation: *mut sift_abi::HostRel
-) -> PrimaryKey { attnum: i16, natts: i32 } => sift_table_pg_primary_key);
-pg_call!(option_names(
-    in_fc: *mut sift_abi::HostCallInfo,
-    in_relation: *mut sift_abi::HostRel
-) -> OptionNames { names: *mut u64, count: i32 } => sift_table_pg_option_names);
-pg_call!(option_name(
-    in_values: *mut u64,
-    in_number: i32
-) -> OptionName { datum: usize, name: *mut core::ffi::c_char } => sift_table_pg_option_name);
+#[derive(Debug, Default)]
+pub struct ParseInteger {
+    pub ok: bool,
+    pub value: i32,
+    pub hint: *mut core::ffi::c_char,
+}
+#[derive(Debug, Default)]
+pub struct PrimaryKey {
+    pub attnum: i16,
+    pub natts: i32,
+}
+#[derive(Debug, Default)]
+pub struct OptionNames {
+    pub names: *mut u64,
+    pub count: i32,
+}
+#[derive(Debug, Default)]
+pub struct OptionName {
+    pub datum: usize,
+    pub name: *mut core::ffi::c_char,
+}
+pg_try! {
+    parse_integer(in_str: *const core::ffi::c_char, in_number: i32) -> ParseInteger => {
+        let mut x = 0i32;
+        let mut hm: *const core::ffi::c_char = core::ptr::null();
+        let fl = match in_number {
+            1 => sift_pg_sys::pg::GUC_UNIT_KB as i32,
+            2 => sift_pg_sys::pg::GUC_UNIT_MB as i32,
+            _ => 0,
+        };
+        let ok = sift_pg_sys::pg::parse_int(in_str, &raw mut x, fl, &raw mut hm);
+        ParseInteger { ok, value: x, hint: hm.cast_mut() }
+    };
+    primary_key(in_relation: *mut sift_abi::HostRel) -> PrimaryKey => {
+        let rel = in_relation.cast::<sift_pg_sys::pg::RelationData>();
+        sift_pg_sys::pg::list_free(sift_pg_sys::pg::RelationGetIndexList(rel));
+        let mut attnum = 0i16;
+        if (*rel).rd_pkindex != 0 {
+            let idx = sift_pg_sys::pg::index_open((*rel).rd_pkindex, sift_pg_sys::pg::AccessShareLock as i32);
+            attnum = *(*(*idx).rd_index).indkey.values.as_ptr();
+            sift_pg_sys::pg::index_close(idx, sift_pg_sys::pg::AccessShareLock as i32);
+        }
+        PrimaryKey { attnum, natts: (*(*rel).rd_att).natts }
+    };
+    option_names(in_fc: *mut sift_abi::HostCallInfo, in_relation: *mut sift_abi::HostRel) -> OptionNames => {
+        let mut ns: *mut usize = core::ptr::null_mut();
+        let mut n = 0i32;
+        sift_pg_base::pg::server::InitMaterializedSRF(in_fc, 0);
+        let ops = super::catalog::sift_tbl_ops(in_relation);
+        let arr_datum = if !ops.is_null() && let Some(f) = (*ops).option_names { f() } else { 0 };
+        let arr = sift_pg_sys::pg::pg_detoast_datum(arr_datum as *mut sift_pg_sys::pg::varlena).cast();
+        sift_pg_sys::pg::deconstruct_array_builtin(arr, sift_abi::pg::TEXTOID, &raw mut ns, core::ptr::null_mut(), &raw mut n);
+        OptionNames { names: ns.cast(), count: n }
+    };
+    option_name(in_values: *mut u64, in_number: i32) -> OptionName => {
+        let d = *in_values.add(in_number as usize) as usize;
+        let name = sift_pg_sys::pg::text_to_cstring(sift_pg_sys::pg::pg_detoast_datum_packed(
+            d as *mut sift_pg_sys::pg::varlena,
+        ));
+        OptionName { datum: d, name }
+    };
+}
 pg_call!(removable(globalvisstate: *mut GlobalVisState, in_xid: u32) -> bool => sift_table_pg_removable);
 pg_call!(pack_context() -> *mut sift_abi::HostMemCtx => sift_table_pg_pack_context);
 #[derive(Debug, Default)]

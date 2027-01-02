@@ -1,4 +1,4 @@
-use super::{SiftErrBuf, SiftError, SiftStatus};
+use super::SiftError;
 use sift_pg_base::pg::server as pg_server;
 use sift_pg_base::sys::pg::{Expr, HeapTupleData, MinimalTupleData, TableScanDescData, Var};
 
@@ -58,31 +58,84 @@ pg_try! {
     };
     serializable() -> bool => sift_pg_sys::pg::XactIsoLevel == sift_pg_sys::pg::XACT_SERIALIZABLE;
 }
-pg_call!(virtual_minimal(
-    in_slot: *mut sift_abi::HostSlot,
-    in_number: u32
-) -> *mut MinimalTupleData => sift_table_pg_virtual_minimal);
-pg_call!(relation_get(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_relation_get);
+#[derive(Debug, Default)]
+pub struct ColumnExpr {
+    pub variable: *mut Var,
+    pub expression: *mut Expr,
+}
+#[derive(Debug, Default)]
+pub struct FiniteKey {
+    pub ok: bool,
+    pub key: i64,
+}
+#[derive(Debug, Default)]
+pub struct BitmapNext {
+    pub ok: bool,
+    pub block: u32,
+    pub lossy: bool,
+    pub recheck: bool,
+    pub count: i32,
+}
+
+pg_try! {
+    virtual_minimal(in_slot: *mut sift_abi::HostSlot, in_number: u32) -> *mut MinimalTupleData => sift_pg_sys::pg::copy_virtual_minimal_tuple(in_slot.cast(), in_number);
+    column_expr(in_relation: *mut sift_abi::HostRel, in_number: i32) -> ColumnExpr => {
+        let rel = in_relation.cast::<sift_pg_sys::pg::RelationData>();
+        let att = sift_pg_sys::pg::TupleDescAttr((*rel).rd_att, (in_number - 1) as usize);
+        let variable = if (*att).attisdropped {
+            core::ptr::null_mut()
+        } else {
+            sift_pg_sys::pg::makeVar(1, in_number as i16, (*att).atttypid, (*att).atttypmod, (*att).attcollation, 0)
+        };
+        let expression = if (*att).attgenerated == sift_pg_sys::pg::ATTRIBUTE_GENERATED_STORED as core::ffi::c_char {
+            sift_pg_sys::pg::expression_planner(sift_pg_sys::pg::build_column_default(rel, i32::from((*att).attnum)).cast())
+        } else {
+            core::ptr::null_mut()
+        };
+        ColumnExpr { variable, expression }
+    };
+    wide_type(in_oid: u32) -> bool => {
+        matches!(
+            in_oid,
+            sift_abi::pg::NUMERICOID
+                | sift_abi::pg::INTERVALOID
+                | sift_abi::pg::UUIDOID
+                | sift_abi::pg::BYTEAOID
+                | 869 // INETOID
+                | 650 // CIDROID
+                | 829 // MACADDROID
+                | 774 // MACADDR8OID
+                | sift_abi::pg::TIMETZOID
+                | sift_abi::pg::BITOID
+                | sift_abi::pg::VARBITOID
+        ) || sift_pg_sys::pg::get_element_type(in_oid) != 0
+            || sift_pg_sys::pg::type_is_range(in_oid)
+            || sift_pg_sys::pg::type_is_multirange(in_oid)
+    };
+    finite_key(in_datum: usize, in_number: i32) -> FiniteKey => {
+        let nm = sift_pg_sys::pg::pg_detoast_datum(in_datum as *mut sift_pg_sys::pg::varlena).cast();
+        if sift_pg_sys::pg::numeric_is_nan(nm) || sift_pg_sys::pg::numeric_is_inf(nm) {
+            FiniteKey { ok: false, key: 0 }
+        } else {
+            FiniteKey { ok: true, key: sift_pg_col::types::sift_col_numeric_key(in_number, in_datum, 0) }
+        }
+    };
+    bitmap_next(in_scan: *mut TableScanDescData, offsetnumber: *mut u16) -> BitmapNext => {
+        match sift_pg_sys::pg::tbm_scan_next(in_scan, offsetnumber) {
+            Some((block, lossy, recheck, count)) => BitmapNext { ok: true, block, lossy, recheck, count },
+            None => BitmapNext::default(),
+        }
+    };
+}
+#[inline]
+pub fn relation_get(in_oid: u32) -> Result<*mut sift_abi::HostRel, SiftError> {
+    let rel = sift_pg_base::pg::pg_try_call(|| unsafe { sift_pg_sys::pg::RelationIdGetRelation(in_oid) })?;
+    if rel.is_null() {
+        return Err(SiftError::invalid(format!("relation with OID {in_oid} does not exist")));
+    }
+    Ok(rel.cast())
+}
 #[inline]
 pub fn chunk_context<T>(chunk: &T) -> sift_pg_base::pg::McxtRef<'_> {
     unsafe { &*sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(core::ptr::from_ref(chunk).cast_mut().cast()) }
 }
-pg_call!(column_expr(
-    in_relation: *mut sift_abi::HostRel,
-    in_number: i32
-) -> ColumnExpr { variable: *mut Var, expression: *mut Expr } => sift_table_pg_column_expr);
-pg_call!(wide_type(in_oid: u32) -> bool => sift_table_pg_wide_type);
-pg_call!(finite_key(
-    in_datum: usize,
-    in_number: i32
-) -> FiniteKey { ok: bool, key: i64 } => sift_table_pg_finite_key);
-pg_call!(bitmap_next(
-    in_scan: *mut TableScanDescData,
-    offsetnumber: *mut u16
-) -> BitmapNext {
-    ok: bool,
-    block: u32,
-    lossy: bool,
-    recheck: bool,
-    count: i32
-} => sift_table_pg_bitmap_next);

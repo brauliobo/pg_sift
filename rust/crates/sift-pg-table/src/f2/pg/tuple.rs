@@ -63,43 +63,149 @@ pg_call!(bare_datum(
     in_length: u32,
     in_context: *mut sift_abi::HostMemCtx
 ) -> BareDatum { ok: bool, datum: usize } => sift_table_pg_bare_datum);
-pg_call!(fill_tuple(
-    in_descriptor: *mut sift_abi::PgTupleDesc,
-    in_values: *mut u64,
-    in_nulls: *mut bool,
-    heaptupleheader: *mut HeapTupleHeaderData,
-    in_flags: u8,
-    in_size: usize,
-    in_bool: bool
-) => sift_table_pg_fill_tuple);
-pg_call!(paths_scan(
-    in_relation: *mut sift_abi::HostRel,
-    in_snapshot: *mut sift_abi::HostSnap,
-    in_oid: u32
-) -> *mut SysScanDescData => sift_table_pg_paths_scan);
-pg_call!(paths_next(
-    in_relation: *mut sift_abi::HostRel,
-    sysscandesc: *mut SysScanDescData
-) -> PathsNext {
-    ok: bool,
-    tuple: *mut HeapTupleData,
-    name: *mut core::ffi::c_char,
-    path: *mut core::ffi::c_char
-} => sift_table_pg_paths_next);
-pg_call!(paths_args(
-    in_fc: *mut sift_abi::HostCallInfo
-) -> PathsArgs { relid: u32, column: *mut core::ffi::c_char, path: *mut core::ffi::c_char } => sift_table_pg_paths_args);
-pg_call!(paths_check(
-    in_relation: *mut sift_abi::HostRel,
-    in_str: *mut core::ffi::c_char,
-    attrnumber: i16
-) => sift_table_pg_paths_check);
-pg_call!(hot_attrs(
-    in_relation: *mut sift_abi::HostRel
-) -> HotAttrs { ok: bool, attrs: *mut sift_abi::PgBitmapset } => sift_table_pg_hot_attrs);
-pg_call!(attr_equal(
-    in_relation: *mut sift_abi::HostRel,
-    in_tuple: *mut HeapTupleData,
-    minimaltuple: *mut MinimalTupleData,
-    attrnumber: i16
-) -> bool => sift_table_pg_attr_equal);
+#[derive(Debug, Default)]
+pub struct PathsNext {
+    pub ok: bool,
+    pub tuple: *mut HeapTupleData,
+    pub name: *mut core::ffi::c_char,
+    pub path: *mut core::ffi::c_char,
+}
+#[derive(Debug, Default)]
+pub struct PathsArgs {
+    pub relid: u32,
+    pub column: *mut core::ffi::c_char,
+    pub path: *mut core::ffi::c_char,
+}
+#[derive(Debug, Default)]
+pub struct HotAttrs {
+    pub ok: bool,
+    pub attrs: *mut sift_abi::PgBitmapset,
+}
+pg_try! {
+    fill_tuple(
+        in_descriptor: *mut sift_abi::PgTupleDesc,
+        in_values: *mut u64,
+        in_nulls: *mut bool,
+        heaptupleheader: *mut HeapTupleHeaderData,
+        in_flags: u8,
+        in_size: usize,
+        in_bool: bool,
+    ) => {
+        let d = in_descriptor.cast::<sift_pg_sys::pg::TupleDescData>();
+        (*heaptupleheader).t_infomask2 = ((*heaptupleheader).t_infomask2 & !0x07FF) | (((*d).natts as u16) & 0x07FF);
+        (*heaptupleheader).t_hoff = in_flags;
+        sift_pg_sys::pg::heap_fill_tuple(
+            d,
+            in_values.cast(),
+            in_nulls,
+            heaptupleheader.cast::<u8>().add(usize::from(in_flags)).cast(),
+            in_size,
+            &raw mut (*heaptupleheader).t_infomask,
+            if in_bool { (*heaptupleheader).t_bits.as_mut_ptr() } else { core::ptr::null_mut() },
+        );
+    };
+    paths_scan(
+        in_relation: *mut sift_abi::HostRel,
+        in_snapshot: *mut sift_abi::HostSnap,
+        in_oid: u32,
+    ) -> *mut SysScanDescData => {
+        let mut key = core::mem::MaybeUninit::<sift_pg_sys::pg::ScanKeyData>::zeroed();
+        sift_pg_sys::pg::ScanKeyInit(
+            key.as_mut_ptr(),
+            1,
+            sift_pg_sys::pg::BTEqualStrategyNumber as u16,
+            sift_pg_sys::pg::F_OIDEQ,
+            in_oid as usize,
+        );
+        sift_pg_sys::pg::systable_beginscan(in_relation.cast(), 0, false, in_snapshot.cast(), 1, key.as_mut_ptr())
+    };
+    paths_next(
+        in_relation: *mut sift_abi::HostRel,
+        sysscandesc: *mut SysScanDescData,
+    ) -> PathsNext => {
+        let tup = sift_pg_sys::pg::systable_getnext(sysscandesc);
+        if tup.is_null() {
+            PathsNext::default()
+        } else {
+            let d = (*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_att;
+            let mut nl = false;
+            let name = sift_pg_sys::pg::heap_getattr(tup, 2, d, &mut nl) as *mut core::ffi::c_char;
+            let raw_path = sift_pg_sys::pg::heap_getattr(tup, 3, d, &mut nl);
+            let path = sift_pg_sys::pg::text_to_cstring(sift_pg_sys::pg::pg_detoast_datum_packed(
+                raw_path as *mut sift_pg_sys::pg::varlena,
+            ));
+            PathsNext { ok: true, tuple: tup, name, path }
+        }
+    };
+    paths_check(
+        in_relation: *mut sift_abi::HostRel,
+        in_str: *mut core::ffi::c_char,
+        attrnumber: i16,
+    ) => {
+        let ops = super::catalog::sift_tbl_ops(in_relation);
+        if !ops.is_null()
+            && let Some(f) = (*ops).paths_check
+        {
+            f(in_relation, attrnumber, in_str);
+        }
+    };
+    hot_attrs(in_relation: *mut sift_abi::HostRel) -> HotAttrs => {
+        let attrs = sift_pg_sys::pg::RelationGetIndexAttrBitmap(
+            in_relation.cast(),
+            sift_pg_sys::pg::IndexAttrBitmapKind(3),
+        );
+        let sum = sift_pg_sys::pg::RelationGetIndexAttrBitmap(
+            in_relation.cast(),
+            sift_pg_sys::pg::IndexAttrBitmapKind(4),
+        );
+        HotAttrs { ok: !attrs.is_null() && sum.is_null(), attrs: attrs.cast() }
+    };
+    attr_equal(
+        in_relation: *mut sift_abi::HostRel,
+        in_tuple: *mut HeapTupleData,
+        minimaltuple: *mut MinimalTupleData,
+        attrnumber: i16,
+    ) -> bool => {
+        let desc = (*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_att;
+        let mut nw = HeapTupleData {
+            t_len: (*minimaltuple).t_len + sift_pg_sys::pg::MINIMAL_TUPLE_OFFSET as u32,
+            t_self: sift_pg_sys::pg::ItemPointerData {
+                ip_blkid: sift_pg_sys::pg::BlockIdData { bi_hi: 0, bi_lo: 0 },
+                ip_posid: 0,
+            },
+            t_tableOid: 0,
+            t_data: minimaltuple.cast::<u8>().sub(sift_pg_sys::pg::MINIMAL_TUPLE_OFFSET as usize).cast(),
+        };
+        let (mut on, mut nn) = (false, false);
+        let att = sift_pg_sys::pg::TupleDescAttr(desc, (attrnumber - 1) as usize);
+        let ov = sift_pg_sys::pg::heap_getattr(in_tuple, i32::from(attrnumber), desc, &mut on);
+        let fv = sift_pg_sys::pg::heap_getattr(&raw mut nw, i32::from(attrnumber), desc, &mut nn);
+        on == nn && (on || sift_pg_sys::pg::datumIsEqual(ov, fv, (*att).attbyval, i32::from((*att).attlen)))
+    };
+}
+#[inline]
+pub fn paths_args(in_fc: *mut sift_abi::HostCallInfo) -> Result<PathsArgs, SiftError> {
+    let fc = in_fc.cast::<sift_pg_sys::pg::FunctionCallInfoBaseData>();
+    let args = unsafe { sift_pg_base::guard::opt_slice((*fc).args.as_ptr(), 3) };
+    let (Some(a0), Some(a1), Some(a2)) = (args.first(), args.get(1), args.get(2)) else {
+        return Err(SiftError::invalid("sift.table_paths_check: missing arguments"));
+    };
+    if a0.isnull {
+        return Err(SiftError::invalid("sift.table_paths_check: argument \"tbl\" must not be NULL"));
+    }
+    if a1.isnull {
+        return Err(SiftError::invalid("sift.table_paths_check: argument \"col\" must not be NULL"));
+    }
+    let relid = a0.value as u32;
+    let column = a1.value as *mut core::ffi::c_char;
+    let path = if a2.isnull {
+        core::ptr::null_mut()
+    } else {
+        sift_pg_base::pg::pg_try_call(|| unsafe {
+            sift_pg_sys::pg::text_to_cstring(sift_pg_sys::pg::pg_detoast_datum_packed(
+                a2.value as *mut sift_pg_sys::pg::varlena,
+            ))
+        })?
+    };
+    Ok(PathsArgs { relid, column, path })
+}

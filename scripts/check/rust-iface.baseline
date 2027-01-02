@@ -94,7 +94,7 @@ sift-pg-core many_args 2
 sift-pg-core out_param 23
 sift-pg-core raw_ptr 204
 sift-pg-core rust_raw 37
-sift-pg-f1 extern_c 548
+sift-pg-f1 extern_c 545
 sift-pg-f1 many_args 91
 sift-pg-f1 out_param 174
 sift-pg-f1 raw_ptr 190
@@ -129,7 +129,7 @@ sift-pg-runtime raw_ptr 695
 sift-pg-runtime rust_raw 233
 sift-pg-table extern_c 296
 sift-pg-table many_args 22
-sift-pg-table out_param 120
+sift-pg-table out_param 118
 sift-pg-table raw_ptr 543
 sift-pg-table rust_raw 111
 sift-plan-ir many_args 37

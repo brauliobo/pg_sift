@@ -1,4 +1,3 @@
-#[cfg(not(all(feature = "testing", feature = "host-pg")))]
 use crate::host_helpers::host_limit;
 use crate::host_helpers::host_strdup_bytes;
 use core::ffi::CStr;
@@ -9,20 +8,9 @@ use sift_col_am::dispatch::{SiftColSqlFn, SqlAcl};
 use sift_col_am::options::{SIFT_F2_KLL_MAX_COLS, SIFT_KLL_K_MAX};
 use sift_col_api::ident_take;
 use sift_host::SiftError;
-#[cfg(all(feature = "testing", feature = "host-pg"))]
-unsafe extern "C" {
-    fn sift_r3_f1_limit_get(name: *const core::ffi::c_char, def: i64) -> i64;
-}
 #[inline]
 pub fn opt_limit(name: &core::ffi::CStr, default_val: i64) -> i64 {
-    #[cfg(all(feature = "testing", feature = "host-pg"))]
-    {
-        unsafe { sift_r3_f1_limit_get(name.as_ptr(), default_val) }
-    }
-    #[cfg(not(all(feature = "testing", feature = "host-pg")))]
-    {
-        host_limit(name, default_val)
-    }
+    host_limit(name, default_val)
 }
 pub use sift_pg_col::host::types::CSiftKeyOrderItem;
 const KEY_ORDER_SYNTAX: &core::ffi::CStr =

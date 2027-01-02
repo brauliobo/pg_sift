@@ -84,7 +84,7 @@ impl TombKeep<'_> {
         })
     }
 }
-pub(crate) extern "C" fn vac_tomb_keep(e: &mut CSiftTomb, keep: &mut TombKeep<'_>) -> bool {
+pub(crate) fn vac_tomb_keep(e: &mut CSiftTomb, keep: &mut TombKeep<'_>) -> bool {
     // SAFETY: the log rewrite passes a live entry and the `TombKeep` it was started with.
     {
         crate::dml::common::dml_val(None, || {

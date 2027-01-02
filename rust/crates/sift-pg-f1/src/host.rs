@@ -135,6 +135,14 @@ c_safe fn sift_xact_touch();
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_catalog() -> CSiftCatalog;
 #[cfg(feature = "host-pg")]
+rs_unsafe fn sift_mem_delete_release(cx: *mut HostMemCtx);
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_inspect_lock_busy(tag: *const u8, mode: i32) -> bool;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_in_backoff(meta: *const u8) -> bool;
+#[cfg(feature = "host-pg")]
+rs_safe fn sift_stats_share(s: i32, n: i64);
+#[cfg(feature = "host-pg")]
 rs_unsafe fn sift_errctx_pop(ctx: &mut CErrCtx);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_errctx_push(ctx: &mut CErrCtx, relid: u32);

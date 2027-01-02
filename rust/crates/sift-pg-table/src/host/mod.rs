@@ -57,6 +57,7 @@ mod f2;
 pub use f2::sift_am_oid_is_derived;
 mod l0;
 mod manifest;
+mod page;
 mod root;
 mod shared_state;
 mod storage;
@@ -67,6 +68,7 @@ pub use engine::*;
 pub use f2::*;
 pub use l0::*;
 pub use manifest::*;
+pub use page::*;
 pub use root::*;
 pub use shared_state::*;
 pub use storage::*;
@@ -79,6 +81,7 @@ pub struct TableHost {
     pub l0: &'static L0Host,
     pub manifest: &'static ManifestHost,
     pub manifest_b: &'static ManifestBHost,
+    pub page: &'static PageHost,
     pub root: &'static RootHost,
     pub storage: &'static StorageHost,
     pub sys: &'static SysHost,
@@ -94,4 +97,8 @@ fn host() -> &'static TableHost {
         Some(table) => table,
         None => sift_pg_base::host_unregistered("TableHost"),
     }
+}
+#[inline]
+pub(crate) fn page() -> &'static PageHost {
+    host().page
 }

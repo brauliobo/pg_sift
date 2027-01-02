@@ -1,4 +1,4 @@
-122887
+123778
 +2	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +23	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
 +1	bug fix: a maintenance pass over a segment that shrinks
@@ -19,3 +19,4 @@
 +1	lint: fix CI red lint gates (conflict-markers, limits, locks, capacity, hygiene, dedup, const-dup, exit-borrow, null-ref, ffi-safety, c-raises, pg-own, portable, selftest)
 +1397	table: f1_store: port and delete postgres/am/table/f1_store.c
 +2	sift-pg-bm25: type 85 unsafe fns as safe refs across bm25/agg-plan/ffi/f1/runtime and stream live2 checksum
++891	postgres: am/table: port and delete page.c into Rust

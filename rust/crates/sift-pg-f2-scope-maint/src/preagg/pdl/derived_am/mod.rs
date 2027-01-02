@@ -20,7 +20,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::subxact;
 mod alter;
-mod options;
+pub mod options;
 pub use crate::preagg::pdl::derived_am::alter::*;
 pub use crate::preagg::pdl::derived_am::options::*;
 pub(super) const DERIVED_DEPS_MAX: usize = 16;

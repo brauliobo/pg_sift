@@ -8,8 +8,33 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::entry;
 
-unsafe extern "C" {
-    fn f1_sql(fn_id: c_int, fcinfo: *mut c_void) -> u64;
+unsafe extern "C-unwind" {
+    fn sift_worker_state_dir(fcinfo: *mut c_void) -> u64;
+    fn sift_worker_history_dir(fcinfo: *mut c_void) -> u64;
+}
+
+unsafe extern "C-unwind" fn f1_sql(fn_id: c_int, fcinfo: *mut c_void) -> u64 {
+    let fc = unsafe { &*fcinfo.cast::<sift_abi::HostCallInfo>() };
+    match fn_id {
+        0 => crate::maint::maintenance_exports::sift_col_f1_space(fc) as u64,
+        1 => crate::maint::maintenance_exports::sift_col_f1_extents(fc) as u64,
+        2 => crate::maint::maintenance_exports::sift_col_f1_shrink_history(fc) as u64,
+        3 => crate::maint::maintenance_exports::sift_col_f1_index_info(fc) as u64,
+        4 => crate::maint::maintenance_exports::sift_col_f1_segments(fc) as u64,
+        5 => crate::maint::maintenance_exports::sift_col_f1_leaves(fc) as u64,
+        6 => crate::root::acct::sift_col_f1_sections(fc),
+        7 => crate::root::pg_verify::sift_col_f1_verify(fc),
+        8 => crate::maint::maintenance_exports::sift_col_f1_maintain(fc) as u64,
+        9 => crate::maint::maintenance_exports::sift_col_f1_maintenance_due(fc) as u64,
+        10 => crate::maint::maintenance_exports::sift_col_f1_maintenance_status(fc) as u64,
+        11 => crate::track::orphan_worker::sift_col_f1_tracking(fc) as u64,
+        12 => unsafe { sift_worker_state_dir(fcinfo) },
+        13 => unsafe { sift_worker_history_dir(fcinfo) },
+        14 => crate::leaf::rollup_callbacks::sift_col_f1_refresh(fc) as u64,
+        15 => crate::root::cluster::sift_col_f1_clustering(fc),
+        16 => crate::build::pg::choices_par::sift_rs_f1a2_col_index_choices(fc) as u64,
+        _ => 0,
+    }
 }
 
 unsafe extern "C" fn f1a2_scope_upper_paths(

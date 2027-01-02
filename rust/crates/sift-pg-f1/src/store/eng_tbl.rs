@@ -246,8 +246,7 @@ pub(crate) fn sift_f1_src_bridge_unit(s: &mut SiftF1SrcC<'_>) -> Result<bool, si
     }
     Ok(ok)
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_f1_tbl_cost_cb(id: u32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, flag: bool) -> f64 {
+pub fn sift_rs_f1_tbl_cost_cb(id: u32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, flag: bool) -> f64 {
     match id {
         0 => sift_rs_f1_tbl_window_distinct(a, b, flag),
         1 | 2 => {

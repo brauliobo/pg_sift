@@ -17,6 +17,7 @@ use super::wread::hdr_size;
 use crate::SiftSegEntry;
 #[cfg(feature = "testing")]
 use crate::SiftTermInfo;
+use crate::bm25::sift_page_edit_end;
 use crate::bm25::{
     sift_index_quarantined, sift_lane_init_page, sift_lane_link, sift_lane_lock_tail, sift_lane_refresh,
     sift_lane_seal_ex, sift_quarantine_stopped, sift_store_meta_has_flag, sift_xact_touch,
@@ -35,7 +36,6 @@ use crate::index_access::document::KeyColumns;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::unique::{Prober, release_key};
 use crate::index_access::{pack_tid, with_current};
-use crate::pg::server::sift_page_edit_end;
 use crate::planner_maintenance::exports::{bm25_wbuf_fill_piece_cb, bm25_wbuf_fill_stage_cb};
 use crate::planner_maintenance::pg_syms::{
     GetCurrentSubTransactionId, pg_try, sift_maint_after_seal, sift_maint_make_room, sift_maint_self_promote,

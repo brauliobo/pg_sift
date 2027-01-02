@@ -160,8 +160,6 @@ unsafe extern "C" {
     pub(crate) static mut sift_r3_test_limits_val: *mut c_char;
     pub(crate) static mut sift_catalog_state: c_int;
     pub(crate) static sift_f2_inspect_ops: u8;
-    pub(crate) static sift_f1_table_inspect_ops: u8;
-    pub(crate) static sift_directory_inspect_ops: u8;
     pub(crate) static mut sift_maint_ring: *mut c_void;
     pub(crate) static mut sift_async_maintenance: bool;
     pub(crate) static mut sift_parallel_scan: bool;

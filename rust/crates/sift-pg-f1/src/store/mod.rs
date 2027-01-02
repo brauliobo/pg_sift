@@ -16,6 +16,8 @@ pub mod inspect_maint;
 pub mod inspect_ops;
 pub mod ops;
 #[cfg(feature = "host-pg")]
+pub mod page_edit;
+#[cfg(feature = "host-pg")]
 pub mod pages;
 pub mod relation_hooks;
 pub mod relocate;

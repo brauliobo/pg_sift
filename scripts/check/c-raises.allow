@@ -32,7 +32,6 @@ contain_window_function
 cstring_to_text_with_len
 datumCopy
 dsa_get_address
-f1_sql
 f2e_probe_close
 f2e_vac_release
 fix_opfuncids
@@ -284,9 +283,6 @@ sift_jrnl_explicit
 sift_jrnl_memo_valid
 sift_jrnl_shm
 sift_maint_par_commit_lock
-sift_page_edit_begin
-sift_page_edit_end
-sift_page_edit_extra
 sift_pg_exec_custom_scan
 sift_pg_f2_stor_fast1_sift
 sift_pg_f2_stor_fast2
@@ -322,7 +318,6 @@ sift_pwt_type
 sift_pwt_unpack
 sift_quarantine_main
 sift_quarantine_plan_init
-sift_r3_f1_limit_get
 sift_r3_host_read_next_fxid
 sift_r3_pg_explain_init
 sift_result_row

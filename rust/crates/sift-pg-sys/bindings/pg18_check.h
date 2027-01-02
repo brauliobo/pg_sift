@@ -245,6 +245,11 @@ AT(pg_atomic_uint64, value, 0)
 SIZE(TBMIterator, 16)
 AT(TBMIterator, shared, 0)
 AT(TBMIterator, i, 8)
+SIZE(TBMIterateResult, 16)
+AT(TBMIterateResult, blockno, 0)
+AT(TBMIterateResult, lossy, 4)
+AT(TBMIterateResult, recheck, 5)
+AT(TBMIterateResult, internal_page, 8)
 SIZE(Bitmapset, 8)
 AT(Bitmapset, type, 0)
 AT(Bitmapset, nwords, 4)
@@ -1140,6 +1145,11 @@ AT(IndexStmt, transformed, 111)
 AT(IndexStmt, concurrent, 112)
 AT(IndexStmt, if_not_exists, 113)
 AT(IndexStmt, reset_default_tblspc, 114)
+SIZE(VacuumStmt, 32)
+AT(VacuumStmt, type, 0)
+AT(VacuumStmt, options, 8)
+AT(VacuumStmt, rels, 16)
+AT(VacuumStmt, is_vacuumcmd, 24)
 SIZE(ReindexStmt, 32)
 AT(ReindexStmt, type, 0)
 AT(ReindexStmt, kind, 4)
@@ -3091,6 +3101,39 @@ AT(struct VacuumCutoffs, MultiXactCutoff, 20)
 SIZE(pg_prng_state, 16)
 AT(pg_prng_state, s0, 0)
 AT(pg_prng_state, s1, 8)
+SIZE(PortalData, 224)
+AT(PortalData, name, 0)
+AT(PortalData, prepStmtName, 8)
+AT(PortalData, portalContext, 16)
+AT(PortalData, resowner, 24)
+AT(PortalData, cleanup, 32)
+AT(PortalData, createSubid, 40)
+AT(PortalData, activeSubid, 44)
+AT(PortalData, createLevel, 48)
+AT(PortalData, sourceText, 56)
+AT(PortalData, commandTag, 64)
+AT(PortalData, qc, 72)
+AT(PortalData, stmts, 88)
+AT(PortalData, cplan, 96)
+AT(PortalData, portalParams, 104)
+AT(PortalData, queryEnv, 112)
+AT(PortalData, strategy, 120)
+AT(PortalData, cursorOptions, 124)
+AT(PortalData, status, 128)
+AT(PortalData, portalPinned, 132)
+AT(PortalData, autoHeld, 133)
+AT(PortalData, queryDesc, 136)
+AT(PortalData, tupDesc, 144)
+AT(PortalData, formats, 152)
+AT(PortalData, portalSnapshot, 160)
+AT(PortalData, holdStore, 168)
+AT(PortalData, holdContext, 176)
+AT(PortalData, holdSnapshot, 184)
+AT(PortalData, atStart, 192)
+AT(PortalData, atEnd, 193)
+AT(PortalData, portalPos, 200)
+AT(PortalData, creation_time, 208)
+AT(PortalData, visible, 216)
 SIZE(SPITupleTable, 56)
 AT(SPITupleTable, tupdesc, 0)
 AT(SPITupleTable, vals, 8)
@@ -3141,6 +3184,34 @@ AT(PartitionPruneContext, ppccontext, 48)
 AT(PartitionPruneContext, planstate, 56)
 AT(PartitionPruneContext, exprcontext, 64)
 AT(PartitionPruneContext, exprstates, 72)
+SIZE(PgStat_StatTabEntry, 216)
+AT(PgStat_StatTabEntry, numscans, 0)
+AT(PgStat_StatTabEntry, lastscan, 8)
+AT(PgStat_StatTabEntry, tuples_returned, 16)
+AT(PgStat_StatTabEntry, tuples_fetched, 24)
+AT(PgStat_StatTabEntry, tuples_inserted, 32)
+AT(PgStat_StatTabEntry, tuples_updated, 40)
+AT(PgStat_StatTabEntry, tuples_deleted, 48)
+AT(PgStat_StatTabEntry, tuples_hot_updated, 56)
+AT(PgStat_StatTabEntry, tuples_newpage_updated, 64)
+AT(PgStat_StatTabEntry, live_tuples, 72)
+AT(PgStat_StatTabEntry, dead_tuples, 80)
+AT(PgStat_StatTabEntry, mod_since_analyze, 88)
+AT(PgStat_StatTabEntry, ins_since_vacuum, 96)
+AT(PgStat_StatTabEntry, blocks_fetched, 104)
+AT(PgStat_StatTabEntry, blocks_hit, 112)
+AT(PgStat_StatTabEntry, last_vacuum_time, 120)
+AT(PgStat_StatTabEntry, vacuum_count, 128)
+AT(PgStat_StatTabEntry, last_autovacuum_time, 136)
+AT(PgStat_StatTabEntry, autovacuum_count, 144)
+AT(PgStat_StatTabEntry, last_analyze_time, 152)
+AT(PgStat_StatTabEntry, analyze_count, 160)
+AT(PgStat_StatTabEntry, last_autoanalyze_time, 168)
+AT(PgStat_StatTabEntry, autoanalyze_count, 176)
+AT(PgStat_StatTabEntry, total_vacuum_time, 184)
+AT(PgStat_StatTabEntry, total_autovacuum_time, 192)
+AT(PgStat_StatTabEntry, total_analyze_time, 200)
+AT(PgStat_StatTabEntry, total_autoanalyze_time, 208)
 SIZE(OutputPluginOptions, 8)
 AT(OutputPluginOptions, output_type, 0)
 AT(OutputPluginOptions, receive_rewrites, 4)
@@ -3396,6 +3467,7 @@ VALUE(T_AlterTableStmt, 146)
 VALUE(T_CreateTrigStmt, 181)
 VALUE(T_DropStmt, 197)
 VALUE(T_IndexStmt, 204)
+VALUE(T_VacuumStmt, 239)
 VALUE(T_ReindexStmt, 248)
 VALUE(T_PlannerGlobal, 266)
 VALUE(T_PlannerInfo, 267)
@@ -3512,6 +3584,7 @@ VALUE(T_NestLoopState, 421)
 VALUE(T_LimitState, 437)
 VALUE(T_IndexAmRoutine, 438)
 VALUE(T_TableAmRoutine, 439)
+VALUE(T_EventTriggerData, 441)
 VALUE(T_TupleTableSlot, 443)
 VALUE(T_Bitmapset, 445)
 VALUE(T_ErrorSaveContext, 447)
@@ -3735,6 +3808,9 @@ VALUE(AM, 0)
 #endif
 #ifdef ANYELEMENTOID
 VALUE(ANYELEMENTOID, 2283)
+#endif
+#ifdef ATTRIBUTE_GENERATED_STORED
+VALUE(ATTRIBUTE_GENERATED_STORED, 115)
 #endif
 #ifdef ATTSTATSSLOT_NUMBERS
 VALUE(ATTSTATSSLOT_NUMBERS, 2)
@@ -4143,6 +4219,9 @@ VALUE(F_LENGTH_TEXT, 1317)
 #ifdef F_OCTET_LENGTH_TEXT
 VALUE(F_OCTET_LENGTH_TEXT, 1374)
 #endif
+#ifdef F_OIDEQ
+VALUE(F_OIDEQ, 184)
+#endif
 #ifdef F_PERCENTILE_CONT_FLOAT8_FLOAT8
 VALUE(F_PERCENTILE_CONT_FLOAT8_FLOAT8, 3974)
 #endif
@@ -4395,6 +4474,9 @@ VALUE(MCXT_ALLOC_NO_OOM, 2)
 #ifdef MCXT_ALLOC_ZERO
 VALUE(MCXT_ALLOC_ZERO, 4)
 #endif
+#ifdef MINIMAL_TUPLE_OFFSET
+VALUE(MINIMAL_TUPLE_OFFSET, 8)
+#endif
 #ifdef MaxAllocSize
 VALUE(MaxAllocSize, 1073741823)
 #endif
@@ -4581,6 +4663,9 @@ VALUE(READ_STREAM_USE_BATCHING, 8)
 #ifdef RECORDOID
 VALUE(RECORDOID, 2249)
 #endif
+#ifdef REGBUF_STANDARD
+VALUE(REGBUF_STANDARD, 8)
+#endif
 #ifdef REG_ADVANCED
 VALUE(REG_ADVANCED, 3)
 #endif
@@ -4626,6 +4711,9 @@ VALUE(RELKIND_RELATION, 114)
 #ifdef RELKIND_VIEW
 VALUE(RELKIND_VIEW, 118)
 #endif
+#ifdef RELPERSISTENCE_PERMANENT
+VALUE(RELPERSISTENCE_PERMANENT, 112)
+#endif
 #ifdef RELPERSISTENCE_TEMP
 VALUE(RELPERSISTENCE_TEMP, 116)
 #endif
@@ -4633,6 +4721,7 @@ VALUE(RLS_ENABLED, 2)
 #ifdef RM_EXPERIMENTAL_ID
 VALUE(RM_EXPERIMENTAL_ID, 128)
 #endif
+VALUE(RM_GENERIC_ID, 20)
 #ifdef ROLE_PG_READ_ALL_STATS
 VALUE(ROLE_PG_READ_ALL_STATS, 3375)
 #endif
@@ -4728,6 +4817,9 @@ VALUE(TYPALIGN_INT, 105)
 #endif
 #ifdef TYPALIGN_SHORT
 VALUE(TYPALIGN_SHORT, 115)
+#endif
+#ifdef TYPCATEGORY_STRING
+VALUE(TYPCATEGORY_STRING, 83)
 #endif
 #ifdef TYPECACHE_BTREE_OPFAMILY
 VALUE(TYPECACHE_BTREE_OPFAMILY, 512)

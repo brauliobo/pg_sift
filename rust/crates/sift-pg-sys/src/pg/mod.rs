@@ -108,6 +108,172 @@ pub unsafe fn apply_sort_comparator(
         }
     }
 }
+/// # Safety
+/// `slot` must be a live virtual `TupleTableSlot`. Can raise an error.
+#[inline]
+pub unsafe fn copy_virtual_minimal_tuple(slot: *mut TupleTableSlot, extra: u32) -> MinimalTuple {
+    unsafe {
+        #[cfg(feature = "pg17")]
+        {
+            let _ = extra;
+            bindings::TTSOpsVirtual.copy_minimal_tuple.map_or(core::ptr::null_mut(), |f| f(slot))
+        }
+        #[cfg(not(feature = "pg17"))]
+        {
+            bindings::TTSOpsVirtual.copy_minimal_tuple.map_or(core::ptr::null_mut(), |f| f(slot, extra as usize))
+        }
+    }
+}
+
+/// # Safety
+/// `slot` must be a live `TupleTableSlot` and `should_free` valid. Can raise an error.
+#[inline]
+pub unsafe fn exec_fetch_slot_minimal_tuple(slot: *mut TupleTableSlot, should_free: *mut bool) -> MinimalTuple {
+    unsafe {
+        let ops = (*slot).tts_ops;
+        if let Some(get) = (*ops).get_minimal_tuple {
+            *should_free = false;
+            return get(slot);
+        }
+        *should_free = true;
+        #[cfg(feature = "pg17")]
+        {
+            (*ops).copy_minimal_tuple.map_or(core::ptr::null_mut(), |f| f(slot))
+        }
+        #[cfg(not(feature = "pg17"))]
+        {
+            (*ops).copy_minimal_tuple.map_or(core::ptr::null_mut(), |f| f(slot, 0))
+        }
+    }
+}
+
+/// # Safety
+/// `scan` must be a live bitmap `TableScanDesc` and `offsets` have room for `MaxHeapTuplesPerPage`.
+#[inline]
+pub unsafe fn tbm_scan_next(
+    scan: *mut TableScanDescData,
+    offsets: *mut OffsetNumber,
+) -> Option<(BlockNumber, bool, bool, core::ffi::c_int)> {
+    #[cfg(feature = "pg17")]
+    {
+        let _ = (scan, offsets);
+        None
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        let mut r = core::mem::MaybeUninit::<TBMIterateResult>::zeroed();
+        let rp = r.as_mut_ptr();
+        if !bindings::tbm_iterate(&raw mut (*scan).st.rs_tbmiterator, rp) {
+            return None;
+        }
+        if bindings::InterruptPending != 0 {
+            bindings::ProcessInterrupts();
+        }
+        let count =
+            if (*rp).lossy { -1 } else { bindings::tbm_extract_page_tuple(rp, offsets, MaxHeapTuplesPerPage as u32) };
+        Some(((*rp).blockno, (*rp).lossy, (*rp).recheck, count))
+    }
+}
+
+/// # Safety
+/// Calls PostgreSQL `vacuum_delay_point`. Can raise an error.
+#[inline]
+pub unsafe fn vacuum_delay_point_compat() {
+    unsafe {
+        #[cfg(feature = "pg17")]
+        bindings::vacuum_delay_point();
+        #[cfg(not(feature = "pg17"))]
+        bindings::vacuum_delay_point(false);
+    }
+}
+
+/// # Safety
+/// `rel` must be a live `Relation`. Can raise an error.
+#[inline]
+pub unsafe fn vac_update_relstats_compat(
+    rel: Relation,
+    num_pages: BlockNumber,
+    num_tuples: f64,
+    hasindex: bool,
+    frozenxid: TransactionId,
+    minmulti: MultiXactId,
+) {
+    unsafe {
+        let (mut fz, mut mz) = (false, false);
+        #[cfg(feature = "pg17")]
+        bindings::vac_update_relstats(
+            rel,
+            num_pages,
+            num_tuples,
+            0,
+            hasindex,
+            frozenxid,
+            minmulti,
+            &raw mut fz,
+            &raw mut mz,
+            false,
+        );
+        #[cfg(not(feature = "pg17"))]
+        bindings::vac_update_relstats(
+            rel,
+            num_pages,
+            num_tuples,
+            0,
+            0,
+            hasindex,
+            frozenxid,
+            minmulti,
+            &raw mut fz,
+            &raw mut mz,
+            false,
+        );
+    }
+}
+
+/// # Safety
+/// `rel` must be a live `Relation`. Can raise an error.
+#[inline]
+pub unsafe fn pgstat_report_vacuum_compat(rel: Relation, live: f64, dead: f64, start: TimestampTz) {
+    unsafe {
+        #[cfg(feature = "pg19")]
+        bindings::pgstat_report_vacuum(rel, live as i64, dead as i64, start);
+        #[cfg(not(any(feature = "pg17", feature = "pg19")))]
+        bindings::pgstat_report_vacuum((*rel).rd_id, (*(*rel).rd_rel).relisshared, live as i64, dead as i64, start);
+        #[cfg(feature = "pg17")]
+        {
+            let _ = start;
+            bindings::pgstat_report_vacuum((*rel).rd_id, (*(*rel).rd_rel).relisshared, live as i64, dead as i64);
+        }
+    }
+}
+
+/// # Safety
+/// `root` and `rel` must be live planner structs. Can raise an error.
+#[inline]
+pub unsafe fn create_tidscan_paths_compat(root: *mut PlannerInfo, rel: *mut RelOptInfo) -> bool {
+    unsafe {
+        #[cfg(feature = "pg17")]
+        {
+            bindings::create_tidscan_paths(root, rel);
+            false
+        }
+        #[cfg(not(feature = "pg17"))]
+        {
+            bindings::create_tidscan_paths(root, rel)
+        }
+    }
+}
+
+#[inline]
+pub const fn full_xid_from_allowable_at(next: u64, xid: TransactionId) -> u64 {
+    let mut epoch = (next >> 32) as u32;
+    let next_xid = next as u32;
+    if xid > next_xid {
+        epoch = epoch.wrapping_sub(1);
+    }
+    ((epoch as u64) << 32) | (xid as u64)
+}
+
 pub use catalog::*;
 pub use datum::*;
 pub use exec::*;

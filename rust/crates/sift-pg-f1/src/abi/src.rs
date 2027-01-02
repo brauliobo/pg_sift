@@ -183,6 +183,35 @@ pub struct SiftF1SrcC<'a> {
 }
 
 impl<'a> SiftF1SrcC<'a> {
+    #[cfg(feature = "host-pg")]
+    pub(crate) unsafe fn set_src(&mut self, src: *mut c_void) {
+        self.src = unsafe { PgRef::from_raw(src.cast()) };
+    }
+    #[cfg(feature = "host-pg")]
+    pub(crate) unsafe fn delta_next_unit(&mut self) -> *const c_void {
+        let Some(src) = self.src.and_then(|p| unsafe { PgRef::from_raw(p.as_ptr().cast()) }) else {
+            return core::ptr::null();
+        };
+        if (self.rd.next)(src, &mut self.unit) { (&raw const self.unit).cast() } else { core::ptr::null() }
+    }
+    #[cfg(feature = "host-pg")]
+    pub(crate) unsafe fn delta_live_bits(&self, unit: u32) -> *const c_void {
+        debug_assert_eq!(unit, self.unit.sb);
+        let nwords = (self.unit.nrow as usize).div_ceil(512) * 8;
+        let bytes = nwords.saturating_mul(core::mem::size_of::<u64>());
+        let bits =
+            unsafe { sift_pg_sys::pg::MemoryContextAllocZero(self.unit_cx.as_ptr().cast(), bytes) }.cast::<u64>();
+        if let Some(src) = self.src.and_then(|p| unsafe { PgRef::from_raw(p.as_ptr().cast()) }) {
+            (self.rd.live)(src, &self.unit, unsafe { PgRef::from_raw(bits) });
+        }
+        bits.cast()
+    }
+    #[cfg(feature = "host-pg")]
+    pub(crate) unsafe fn delta_close_reader(&mut self) {
+        if let Some(src) = self.src.and_then(|p| unsafe { PgRef::from_raw(p.as_ptr().cast()) }) {
+            (self.rd.close)(src);
+        }
+    }
     pub(crate) fn elem_batches(&self) -> &[Option<NonNull<SiftF1ElemBatchC>>] {
         &self.elem_batch
     }

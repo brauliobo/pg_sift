@@ -7,7 +7,7 @@ pub static sift_vtbl_f1_wide: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
     crate::core::wide::sift_col_w128_to_decimal as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host: sift_pg_base::FnTable<35> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host: sift_pg_base::FnTable<34> = sift_pg_base::FnTable([
     crate::core::src_zone::sift_srczone_preds as *const (),
     crate::core::batch::sift_cbatch_create as *const (),
     crate::core::batch_dead::sift_cbatch_mark_dead as *const (),
@@ -41,6 +41,5 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<35> = sift_pg_base::FnTable(
     crate::core::unit_read::sift_rs_cunit_page_block as *const (),
     crate::core::unit_read::sift_rs_cunit_page_offmask as *const (),
     crate::core::unit_read::sift_rs_cunit_row_page as *const (),
-    crate::core::dirpart::sift_rs_dirpart_set_cur as *const (),
     crate::core::misc_state::sift_rs_f1_set_made_ring_fn as *const (),
 ]);

@@ -34,8 +34,33 @@ impl SiftDirPartsC {
 sift_pg_base::pg_backend_local! {
     static CUR_PARTS: Cell<*mut SiftDirPartsC> = const { Cell::new(ptr::null_mut()) };
 }
-pub extern "C" fn sift_rs_dirpart_set_cur(e: Option<&mut SiftDirPartsC>) {
+pub fn sift_rs_dirpart_set_cur(e: Option<&mut SiftDirPartsC>) {
     CUR_PARTS.with(|c| c.set(e.map_or(ptr::null_mut(), core::ptr::from_mut)));
+}
+#[cfg(feature = "host-pg")]
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftDirChangeHead {
+    pub func: Option<unsafe extern "C-unwind" fn(*mut u8, *mut u8, *mut u8, *mut u8)>,
+    pub arg: *mut u8,
+}
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn sift_dirpart_mutate(
+    e: Option<&mut SiftDirPartsC>,
+    chg: *const SiftDirChangeHead,
+    meta: *mut u8,
+    dir: *mut u8,
+    extra: *mut u8,
+) {
+    sift_rs_dirpart_set_cur(e);
+    let res = sift_pg_base::pg::guard(|| unsafe {
+        if let Some(func) = (*chg).func {
+            func(meta, dir, extra, (*chg).arg);
+        }
+    });
+    sift_rs_dirpart_set_cur(None);
+    sift_pg_base::pg::error::callback_result(res.map_err(sift_host::SiftError::from));
 }
 fn part_add(e: &mut SiftDirPartsC, generation: u64, lineage: u64, lo: Option<&[u8; SIFT_BOUND_BYTES]>) {
     unsafe {

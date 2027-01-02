@@ -61,8 +61,7 @@ impl CSiftWbufHeaderData {
 pub extern "C" fn sift_lane_npages(hdr: &CSiftWbufHeaderData) -> u32 {
     hdr.npages()
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_f1_edit_regions(
+pub fn sift_rs_f1_edit_regions(
     page: Option<PgRef<'_, u8>>,
     before: Option<PgRef<'_, u8>>,
     headlen: usize,

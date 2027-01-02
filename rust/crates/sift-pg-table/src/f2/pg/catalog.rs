@@ -13,7 +13,7 @@ use sift_pg_sys::pg::{
 
 use sift_pg_sys::pg::{defGetBoolean, defGetInt32, has_subclass as pg_has_subclass};
 unsafe extern "C" {
-    fn sift_tbl_ops(rel: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps;
+    pub(super) fn sift_tbl_ops(rel: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps;
     fn RangeVarGetRelidExtended(
         relation: *const RangeVar,
         lockmode: c_int,
@@ -72,8 +72,38 @@ pg_try! {
     def_int(defelem: *mut DefElem) -> i32 => defGetInt32(defelem);
     has_subclass(in_oid: u32) -> bool => pg_has_subclass(in_oid);
 }
-sift_pg_base::pg_extern! {
-    pub fn sift_table_pg_event_trigger(in_fc: *mut sift_abi::HostCallInfo, out_ok: *mut bool, out_tree: *mut *mut sift_abi::PgNode, out_event: *mut *mut core::ffi::c_char);
+#[derive(Debug, Default)]
+pub struct MaintenanceOption {
+    pub ok: bool,
+    pub name: *mut core::ffi::c_char,
+    pub value: *mut core::ffi::c_char,
+}
+#[derive(Debug, Default)]
+pub struct EventTrigger {
+    pub ok: bool,
+    pub tree: *mut c_void,
+    pub event: *mut c_void,
+}
+#[repr(C)]
+struct EventTriggerDataC {
+    type_: sift_pg_sys::pg::NodeTag,
+    event: *const c_char,
+    parsetree: *mut sift_pg_sys::pg::Node,
+}
+#[inline]
+pub fn event_trigger(in_fc: &sift_abi::HostCallInfo) -> Result<EventTrigger, SiftError> {
+    let fc = core::ptr::from_ref(in_fc).cast::<sift_pg_sys::pg::FunctionCallInfoBaseData>();
+    let ctx = unsafe { (*fc).context };
+    if !ctx.is_null() && unsafe { (*ctx).type_ } == sift_pg_sys::pg::NodeTag::T_EventTriggerData {
+        let ev = ctx.cast::<EventTriggerDataC>();
+        Ok(EventTrigger {
+            ok: true,
+            tree: unsafe { (*ev).parsetree }.cast(),
+            event: unsafe { (*ev).event }.cast_mut().cast(),
+        })
+    } else {
+        Ok(EventTrigger::default())
+    }
 }
 pg_call!(is_sift_table(in_oid: u32) -> bool => sift_table_pg_is_sift_table);
 pg_call!(namespace_oid(in_str: *const core::ffi::c_char) -> u32 => sift_table_pg_namespace_oid);
@@ -95,52 +125,52 @@ pg_call!(lock_index_heap(
     in_mode2: i32
 ) -> u32 => sift_table_pg_lock_index_heap);
 pg_call!(has_extension() -> bool => sift_table_pg_has_extension);
-pg_call!(drop_bases(
-    in_relation: *mut sift_abi::HostRel,
-    in_list: *mut sift_abi::PgList,
-    in_bool: bool
-) -> *mut sift_abi::PgList => sift_table_pg_drop_bases);
-pg_call!(wants_restart(in_relation: *mut sift_abi::HostRel) -> bool => sift_table_pg_wants_restart);
-pg_call!(refresh_index(in_relation: *mut sift_abi::HostRel, in_relation2: *mut sift_abi::HostRel) => sift_table_pg_refresh_index);
-pg_call!(set_options(
-    in_node: *mut sift_abi::PgNode,
-    in_relation: *mut sift_abi::HostRel,
-    in_list: *mut sift_abi::PgList,
-    in_oid: u32
-) -> bool => sift_table_pg_set_options);
-pg_call!(partition_ddl(node: *mut sift_abi::PgNode) => sift_table_pg_partition_ddl);
-pg_call!(maintenance_option(
-    defelem: *mut DefElem
-) -> MaintenanceOption {
-    ok: bool,
-    name: *mut core::ffi::c_char,
-    value: *mut core::ffi::c_char
-} => sift_table_pg_maintenance_option);
-pg_call!(copy_alter(
-    altertablestmt: *mut AlterTableStmt,
-    in_list: *mut sift_abi::PgList
-) -> *mut AlterTableStmt => sift_table_pg_copy_alter);
-#[derive(Debug, Default)]
-pub struct EventTrigger {
-    pub ok: bool,
-    pub tree: *mut c_void,
-    pub event: *mut c_void,
-}
-#[inline]
-pub fn event_trigger(in_fc: &sift_abi::HostCallInfo) -> Result<EventTrigger, SiftError> {
-    let mut output: EventTrigger = Default::default();
-    // SAFETY: `sift_table_pg_event_trigger` populates the out pointers.
-    unsafe {
-        sift_table_pg_event_trigger(
-            core::ptr::from_ref(in_fc).cast_mut(),
-            &mut output.ok,
-            (&raw mut output.tree).cast(),
-            (&raw mut output.event).cast(),
-        )
+pg_try! {
+    drop_bases(in_relation: *mut sift_abi::HostRel, in_list: *mut sift_abi::PgList, in_bool: bool) -> *mut sift_abi::PgList => {
+        let persist = (*(*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_rel).relpersistence;
+        (crate::host::page().derived_drop_bases)(in_relation, in_list, in_bool && persist != sift_pg_sys::pg::RELPERSISTENCE_TEMP as c_char)
     };
-    Ok(output)
+    wants_restart(in_relation: *mut sift_abi::HostRel) -> bool => {
+        (*(*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_index).indisvalid
+            && (crate::host::page().derived_wants_restart)(in_relation)
+    };
+    refresh_index(in_relation: *mut sift_abi::HostRel, in_relation2: *mut sift_abi::HostRel) => {
+        let rel = in_relation.cast::<sift_pg_sys::pg::RelationData>();
+        if (*(*rel).rd_index).indisvalid && (crate::host::page().am_oid_is_derived)((*(*rel).rd_rel).relam) {
+            (crate::host::page().derived_refresh_now)(in_relation2, in_relation);
+        }
+    };
+    set_options(in_node: *mut sift_abi::PgNode, in_relation: *mut sift_abi::HostRel, in_list: *mut sift_abi::PgList, in_oid: u32) -> bool => {
+        sift_pg_sys::pg::check_stack_depth();
+        sift_pg_sys::pg::EventTriggerAlterTableStart(in_node.cast());
+        sift_pg_sys::pg::EventTriggerAlterTableRelid(in_oid);
+        (crate::host::page().derived_set_options)(in_relation, in_list);
+        let list = in_list.cast::<sift_pg_sys::pg::List>();
+        if !list.is_null() {
+            for i in 0..(*list).length as usize {
+                let cmd = (*(*list).elements.add(i)).ptr_value.cast::<sift_pg_sys::pg::Node>();
+                sift_pg_sys::pg::EventTriggerCollectAlterTableSubcmd(cmd, sift_pg_sys::pg::InvalidObjectAddress);
+            }
+        }
+        sift_pg_sys::pg::EventTriggerAlterTableEnd();
+        (*(*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_rel).relkind
+            == sift_pg_sys::pg::RELKIND_PARTITIONED_INDEX as c_char
+    };
+    partition_ddl(node: *mut sift_abi::PgNode) => (crate::host::page().derived_partition_ddl)(node);
+    maintenance_option(defelem: *mut DefElem) -> MaintenanceOption => {
+        let name = (*defelem).defname;
+        let value = if (*defelem).arg.is_null() { ptr::null_mut() } else { sift_pg_sys::pg::defGetString(defelem) };
+        let ok = (crate::host::page().maintenance_option)(name);
+        MaintenanceOption { ok, name, value }
+    };
+    copy_alter(altertablestmt: *mut AlterTableStmt, in_list: *mut sift_abi::PgList) -> *mut AlterTableStmt => {
+        let as_ptr = sift_pg_sys::pg::palloc0(core::mem::size_of::<AlterTableStmt>()).cast::<AlterTableStmt>();
+        sift_pg_base::guard::copy_opt(altertablestmt, as_ptr, 1);
+        (*as_ptr).cmds = in_list.cast();
+        as_ptr
+    };
+    alter_lock(altertablestmt: *mut AlterTableStmt) -> i32 => sift_pg_sys::pg::AlterTableGetLockLevel((*altertablestmt).cmds);
 }
-pg_call!(alter_lock(altertablestmt: *mut AlterTableStmt) -> i32 => sift_table_pg_alter_lock);
 pg_try! {
     option_check(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel, in_str: *const core::ffi::c_char, in_str2: *const core::ffi::c_char, in_char: *mut core::ffi::c_char) -> bool => (*in_ops.cast::<crate::f2::ops_vtable::SiftTableFormatOps>()).option_check_set.is_some_and(|f| f(in_relation, in_str, in_str2, in_char.cast()));
     option_known(in_ops: *mut SiftTableFormatOps, in_str: *const core::ffi::c_char) -> bool => (*in_ops.cast::<crate::f2::ops_vtable::SiftTableFormatOps>()).option_known.is_some_and(|f| f(in_str));
@@ -160,17 +190,36 @@ pub fn option_flags(in_ops: &SiftTableFormatOps) -> Result<u32, SiftError> {
     let ops = unsafe { &*core::ptr::from_ref(in_ops).cast::<crate::f2::ops_vtable::SiftTableFormatOps>() };
     Ok(u32::from(ops.option_known.is_some()) | (u32::from(ops.option_check_set.is_some()) << 1))
 }
-pg_call!(acl_error(in_str: *const core::ffi::c_char, in_oid: u32, in_kind: i8, aclresult: i32) => sift_table_pg_acl_error);
-pg_call!(invalidate_class(in_oid: u32) => sift_table_pg_invalidate_class);
 pg_call!(table_am(in_oid: u32) -> u32 => sift_table_pg_table_am);
 pg_call!(open_verifiable(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_open_verifiable);
-pg_call!(request_base(in_relation: *mut sift_abi::HostRel) => sift_table_pg_request_base);
-pg_call!(request_refresh(in_relation: *mut sift_abi::HostRel) => sift_table_pg_request_refresh);
-pg_call!(alter_options(in_relation: *mut sift_abi::HostRel, in_relation2: *mut sift_abi::HostRel, in_amount: u64) => sift_table_pg_alter_options);
-pg_call!(localize_base(in_relation: *mut sift_abi::HostRel) => sift_table_pg_localize_base);
-pg_call!(sync_parent(in_relation: *mut sift_abi::HostRel) => sift_table_pg_sync_parent);
-pg_call!(renamed_base(in_relation: *mut sift_abi::HostRel, in_oid: u32) => sift_table_pg_renamed_base);
-pg_call!(sync_partitions(in_oid: u32) => sift_table_pg_sync_partitions);
-pg_call!(check_lookup_type(in_str: *const core::ffi::c_char, in_oid: u32) => sift_table_pg_check_lookup_type);
-pg_call!(require_acl(in_oid: u32, in_mask: u32) => sift_table_pg_require_acl);
-pg_call!(require_writable(in_str: *const core::ffi::c_char) => sift_table_pg_require_writable);
+#[inline]
+pub fn acl_error(in_str: *const core::ffi::c_char, in_oid: u32, in_kind: i8, aclresult: i32) -> Result<(), SiftError> {
+    let name = if !in_str.is_null() {
+        in_str
+    } else {
+        let n = sift_pg_base::pg::pg_try_call(|| unsafe { sift_pg_sys::pg::get_rel_name(in_oid) })?;
+        if n.is_null() {
+            return Err(SiftError::invalid(format!("relation with OID {in_oid} does not exist")));
+        }
+        n
+    };
+    let res = sift_pg_sys::pg::AclResult(aclresult as u32);
+    sift_pg_base::pg::pg_try_call(|| unsafe {
+        sift_pg_sys::pg::aclcheck_error(res, sift_pg_sys::pg::get_relkind_objtype(in_kind as c_char), name)
+    })
+}
+pg_try! {
+    invalidate_class(in_oid: u32) => (crate::host::page().store_invalidate)(in_oid);
+    request_base(in_relation: *mut sift_abi::HostRel) => (crate::host::page().derived_request_for_base_part)(in_relation);
+    request_refresh(in_relation: *mut sift_abi::HostRel) => (crate::host::page().derived_request)(in_relation);
+    alter_options(in_relation: *mut sift_abi::HostRel, in_relation2: *mut sift_abi::HostRel, in_amount: u64) => {
+        (crate::host::page().derived_alter_options)(in_relation, in_relation2, (in_amount & 1) != 0, (in_amount & 2) != 0)
+    };
+    localize_base(in_relation: *mut sift_abi::HostRel) => (crate::host::page().derived_localize_base)(in_relation);
+    sync_parent(in_relation: *mut sift_abi::HostRel) => (crate::host::page().derived_sync_parent_depend)(in_relation);
+    renamed_base(in_relation: *mut sift_abi::HostRel, in_oid: u32) => (crate::host::page().derived_renamed_base)(in_relation, in_oid);
+    sync_partitions(in_oid: u32) => (crate::host::page().derived_sync_index_partitions)(in_oid);
+    check_lookup_type(in_str: *const core::ffi::c_char, in_oid: u32) => (crate::host::page().list_lookup_check_type)(in_oid, in_str);
+    require_acl(in_oid: u32, in_mask: u32) => (crate::host::page().require_acl)(in_oid, in_mask);
+    require_writable(in_str: *const core::ffi::c_char) => (crate::host::page().require_writable)(in_str);
+}

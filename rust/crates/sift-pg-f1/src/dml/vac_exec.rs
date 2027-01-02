@@ -234,12 +234,14 @@ fn relation_vacuum_rs(
             }
             drop(walk);
             if changes {
-                crate::table::f2::pg::tomb_rewrite(
-                    rel_ptr,
-                    core::ptr::from_mut(oracle.log()).cast(),
-                    (vac_tomb_keep as *mut u8).cast(),
-                    (&raw mut keep).cast(),
-                )?;
+                unsafe extern "C" fn keep_raw(e: *mut sift_abi::ffi::CSiftTomb, arg: *mut core::ffi::c_void) -> bool {
+                    unsafe { vac_tomb_keep(&mut *e, &mut *arg.cast()) }
+                }
+                sift_pg_base::pg::pg_try_call(|| {
+                    let _ = crate::tomb::write::sift_tomb_rewrite(rel, oracle.log(), keep_raw, unsafe {
+                        sift_pg_base::pg::borrow::PgRef::from_raw((&raw mut keep).cast())
+                    });
+                })?;
                 refresh(rel, st)?;
             }
             let cap = crate::table::f2::leaf_fast::rewrite_cap()?.min(scap);

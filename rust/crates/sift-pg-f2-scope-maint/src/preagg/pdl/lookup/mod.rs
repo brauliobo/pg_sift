@@ -40,7 +40,7 @@ pub(in crate::preagg::pdl) struct ExecFields {
     pub(in crate::preagg::pdl) slot: *mut sift_abi::HostSlot,
     pub(in crate::preagg::pdl) qual_direct: bool,
 }
-mod alter;
+pub mod alter;
 pub use alter::sift_list_lookup_journal_alter;
 pub use entity::sift_derived_cache_open;
 mod entity;

@@ -161,6 +161,12 @@ pg_services! {
     sift_meta_peek_format_major: |rel| sift_pg_runtime::crt::host::io_meta::sift_meta_peek_format(rel).major,
     sift_list_lookup_format1: |idx| if let Some(r) = idx.as_ref() { sift_pg_f2_scope::preagg::pdl::lookup_ddl::predicate::sift_list_lookup_format1(r); },
     sift_catalog: || *catalog_callbacks::sift_catalog(),
+    sift_mem_delete_release: |cx| crate::sys::crt::memtrack::sift_mem_delete_release(cx.cast()),
+    sift_inspect_lock_busy: |tag, mode| crate::sys::crt::host::sql::sift_inspect_lock_busy(tag.cast(), mode),
+    sift_in_backoff: |meta| {
+        crate::sys::maint::core_ops_req::in_backoff(if meta.is_null() { None } else { Some(&*meta.cast()) })
+    },
+    sift_stats_share: |s, n| sift_pg_agg_exec::pipe::sql::sift_stats_share(s, n),
     sift_errctx_pop: |ctx| errctx_extlock::sift_errctx_pop(ctx),
     sift_errctx_push: |ctx, relid| errctx_extlock::sift_errctx_push(ctx, relid),
     sift_errctx_push_diagnostic: |ctx, relid| errctx_extlock::sift_errctx_push_diagnostic(ctx, relid),

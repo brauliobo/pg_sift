@@ -54,15 +54,13 @@ pub(crate) fn page_corrupt(index: &HostRel, ptype: u16, detail: String) -> SiftE
         store_corrupt(index, detail)
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_f1_dir_memo_oldest() -> u64 {
+pub fn sift_rs_f1_dir_memo_oldest() -> u64 {
     DIR_MEMO.with(|cell| {
         let c = cell.borrow();
         c.slots.iter().flatten().map(|s| s.used).min().unwrap_or(u64::MAX)
     })
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_f1_dir_memo_evict() -> bool {
+pub fn sift_rs_f1_dir_memo_evict() -> bool {
     DIR_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
         let oldest = c.slots.iter_mut().filter(|s| s.is_some()).min_by_key(|s| s.as_ref().map(|v| v.used));

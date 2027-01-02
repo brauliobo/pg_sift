@@ -31,6 +31,7 @@ opaque!(
     AttrMissing,
     CTECycleClause,
     CTESearchClause,
+    CachedPlan,
     ClusterStmt,
     ConstrCheck,
     DIR,
@@ -68,9 +69,7 @@ opaque!(
     PartitionDirectoryData,
     PartitionPruneState,
     PgBackendStatus,
-    PgStat_StatTabEntry,
     PgStat_TableStatus,
-    PortalData,
     PublicationDesc,
     ReorderBuffer,
     ReorderBufferChange,
@@ -1106,6 +1105,7 @@ impl NodeTag {
     pub const T_CreateTrigStmt: NodeTag = NodeTag(181);
     pub const T_DropStmt: NodeTag = NodeTag(197);
     pub const T_IndexStmt: NodeTag = NodeTag(204);
+    pub const T_VacuumStmt: NodeTag = NodeTag(239);
     pub const T_ReindexStmt: NodeTag = NodeTag(248);
     pub const T_PlannerGlobal: NodeTag = NodeTag(266);
     pub const T_PlannerInfo: NodeTag = NodeTag(267);
@@ -1222,6 +1222,7 @@ impl NodeTag {
     pub const T_LimitState: NodeTag = NodeTag(437);
     pub const T_IndexAmRoutine: NodeTag = NodeTag(438);
     pub const T_TableAmRoutine: NodeTag = NodeTag(439);
+    pub const T_EventTriggerData: NodeTag = NodeTag(441);
     pub const T_TupleTableSlot: NodeTag = NodeTag(443);
     pub const T_Bitmapset: NodeTag = NodeTag(445);
     pub const T_ErrorSaveContext: NodeTag = NodeTag(447);
@@ -1500,6 +1501,14 @@ pub struct TBMIterator {
 pub union TBMIterator__bindgen_ty_1 {
     pub private_iterator: *mut TBMPrivateIterator,
     pub shared_iterator: *mut TBMSharedIterator,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct TBMIterateResult {
+    pub blockno: BlockNumber,
+    pub lossy: bool,
+    pub recheck: bool,
+    pub internal_page: *mut ::core::ffi::c_void,
 }
 pub type Buffer = ::core::ffi::c_int;
 #[repr(C)]
@@ -3054,6 +3063,14 @@ pub struct IndexStmt {
     pub concurrent: bool,
     pub if_not_exists: bool,
     pub reset_default_tblspc: bool,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct VacuumStmt {
+    pub type_: NodeTag,
+    pub options: *mut List,
+    pub rels: *mut List,
+    pub is_vacuumcmd: bool,
 }
 impl ReindexObjectType {}
 #[repr(transparent)]
@@ -6223,7 +6240,51 @@ pub struct pg_prng_state {
     pub s0: uint64,
     pub s1: uint64,
 }
+impl PortalStrategy {}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct PortalStrategy(pub ::core::ffi::c_uint);
+impl PortalStatus {}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct PortalStatus(pub ::core::ffi::c_uint);
 pub type Portal = *mut PortalData;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct PortalData {
+    pub name: *const ::core::ffi::c_char,
+    pub prepStmtName: *const ::core::ffi::c_char,
+    pub portalContext: MemoryContext,
+    pub resowner: ResourceOwner,
+    pub cleanup: ::core::option::Option<unsafe extern "C-unwind" fn(portal: Portal)>,
+    pub createSubid: SubTransactionId,
+    pub activeSubid: SubTransactionId,
+    pub createLevel: ::core::ffi::c_int,
+    pub sourceText: *const ::core::ffi::c_char,
+    pub commandTag: CommandTag,
+    pub qc: QueryCompletion,
+    pub stmts: *mut List,
+    pub cplan: *mut CachedPlan,
+    pub portalParams: ParamListInfo,
+    pub queryEnv: *mut QueryEnvironment,
+    pub strategy: PortalStrategy,
+    pub cursorOptions: ::core::ffi::c_int,
+    pub status: PortalStatus,
+    pub portalPinned: bool,
+    pub autoHeld: bool,
+    pub queryDesc: *mut QueryDesc,
+    pub tupDesc: TupleDesc,
+    pub formats: *mut int16,
+    pub portalSnapshot: Snapshot,
+    pub holdStore: *mut Tuplestorestate,
+    pub holdContext: MemoryContext,
+    pub holdSnapshot: Snapshot,
+    pub atStart: bool,
+    pub atEnd: bool,
+    pub portalPos: uint64,
+    pub creation_time: TimestampTz,
+    pub visible: bool,
+}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct SPITupleTable {
@@ -6357,6 +6418,7 @@ pub type create_upper_paths_hook_type = ::core::option::Option<
         extra: *mut ::core::ffi::c_void,
     ),
 >;
+pub type TYPCATEGORY = ::core::ffi::c_char;
 pub type Operator = HeapTuple;
 pub type Type = HeapTuple;
 #[repr(C)]
@@ -6398,6 +6460,37 @@ impl BackendState {}
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BackendState(pub ::core::ffi::c_uint);
 pub type PgStat_Counter = int64;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct PgStat_StatTabEntry {
+    pub numscans: PgStat_Counter,
+    pub lastscan: TimestampTz,
+    pub tuples_returned: PgStat_Counter,
+    pub tuples_fetched: PgStat_Counter,
+    pub tuples_inserted: PgStat_Counter,
+    pub tuples_updated: PgStat_Counter,
+    pub tuples_deleted: PgStat_Counter,
+    pub tuples_hot_updated: PgStat_Counter,
+    pub tuples_newpage_updated: PgStat_Counter,
+    pub live_tuples: PgStat_Counter,
+    pub dead_tuples: PgStat_Counter,
+    pub mod_since_analyze: PgStat_Counter,
+    pub ins_since_vacuum: PgStat_Counter,
+    pub blocks_fetched: PgStat_Counter,
+    pub blocks_hit: PgStat_Counter,
+    pub last_vacuum_time: TimestampTz,
+    pub vacuum_count: PgStat_Counter,
+    pub last_autovacuum_time: TimestampTz,
+    pub autovacuum_count: PgStat_Counter,
+    pub last_analyze_time: TimestampTz,
+    pub analyze_count: PgStat_Counter,
+    pub last_autoanalyze_time: TimestampTz,
+    pub autoanalyze_count: PgStat_Counter,
+    pub total_vacuum_time: PgStat_Counter,
+    pub total_autovacuum_time: PgStat_Counter,
+    pub total_analyze_time: PgStat_Counter,
+    pub total_autoanalyze_time: PgStat_Counter,
+}
 impl OutputPluginOutputType {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -7256,6 +7349,15 @@ unsafe extern "C-unwind" {
     pub fn PageInit(page: Page, pageSize: Size, specialSize: Size);
     pub fn PageGetFreeSpace(page: *const PageData) -> Size;
     pub fn heap_compute_data_size(tupleDesc: TupleDesc, values: *const Datum, isnull: *const bool) -> Size;
+    pub fn heap_fill_tuple(
+        tupleDesc: TupleDesc,
+        values: *const Datum,
+        isnull: *const bool,
+        data: *mut ::core::ffi::c_char,
+        data_size: Size,
+        infomask: *mut uint16,
+        bit: *mut bits8,
+    );
     pub fn heap_attisnull(tup: HeapTuple, attnum: ::core::ffi::c_int, tupleDesc: TupleDesc) -> bool;
     pub fn nocachegetattr(tup: HeapTuple, attnum: ::core::ffi::c_int, tupleDesc: TupleDesc) -> Datum;
     pub fn heap_getsysattr(
@@ -7300,7 +7402,13 @@ unsafe extern "C-unwind" {
     pub fn dsa_get_total_size(area: *mut dsa_area) -> usize;
     pub fn tbm_add_tuples(tbm: *mut TIDBitmap, tids: ItemPointer, ntids: ::core::ffi::c_int, recheck: bool);
     pub fn tbm_add_page(tbm: *mut TIDBitmap, pageno: BlockNumber);
+    pub fn tbm_extract_page_tuple(
+        iteritem: *mut TBMIterateResult,
+        offsets: *mut OffsetNumber,
+        max_offsets: uint32,
+    ) -> ::core::ffi::c_int;
     pub fn tbm_calculate_entries(maxbytes: Size) -> ::core::ffi::c_int;
+    pub fn tbm_iterate(iterator: *mut TBMIterator, tbmres: *mut TBMIterateResult) -> bool;
     pub fn bms_copy(a: *const Bitmapset) -> *mut Bitmapset;
     pub fn bms_equal(a: *const Bitmapset, b: *const Bitmapset) -> bool;
     pub fn bms_make_singleton(x: ::core::ffi::c_int) -> *mut Bitmapset;
@@ -7321,6 +7429,7 @@ unsafe extern "C-unwind" {
     pub fn bms_add_range(a: *mut Bitmapset, lower: ::core::ffi::c_int, upper: ::core::ffi::c_int) -> *mut Bitmapset;
     pub fn bms_int_members(a: *mut Bitmapset, b: *const Bitmapset) -> *mut Bitmapset;
     pub fn bms_del_members(a: *mut Bitmapset, b: *const Bitmapset) -> *mut Bitmapset;
+    pub fn bms_prev_member(a: *const Bitmapset, prevbit: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn RelationIdGetRelation(relationId: Oid) -> Relation;
     pub fn RelationClose(relation: Relation);
     pub fn RelationGetFKeyList(relation: Relation) -> *mut List;
@@ -7476,6 +7585,7 @@ unsafe extern "C-unwind" {
     pub static mut session_timezone: *mut pg_tz;
     pub fn pg_tzset(tzname: *const ::core::ffi::c_char) -> *mut pg_tz;
     pub fn pg_tzset_offset(gmtoffset: ::core::ffi::c_long) -> *mut pg_tz;
+    pub static mut XactLastRecEnd: XLogRecPtr;
     pub static mut max_wal_size_mb: ::core::ffi::c_int;
     pub static mut wal_level: ::core::ffi::c_int;
     pub fn RecoveryInProgress() -> bool;
@@ -7483,11 +7593,13 @@ unsafe extern "C-unwind" {
     pub fn XLogBeginInsert();
     pub fn XLogSetRecordFlags(flags: uint8);
     pub fn XLogInsert(rmid: RmgrId, info: uint8) -> XLogRecPtr;
+    pub fn XLogEnsureRecordSpace(max_block_id: ::core::ffi::c_int, ndatas: ::core::ffi::c_int);
     pub fn XLogRegisterData(data: *const ::core::ffi::c_void, len: uint32);
     pub fn XLogRegisterBuffer(block_id: uint8, buffer: Buffer, flags: uint8);
     pub fn XLogRegisterBufData(block_id: uint8, data: *const ::core::ffi::c_void, len: uint32);
     pub fn makeInteger(i: ::core::ffi::c_int) -> *mut Integer;
     pub fn makeString(str_: *mut ::core::ffi::c_char) -> *mut String;
+    pub static InvalidObjectAddress: ObjectAddress;
     pub fn get_relkind_objtype(relkind: ::core::ffi::c_char) -> ObjectType;
     pub fn GenericXLogStart(relation: Relation) -> *mut GenericXLogState;
     pub fn GenericXLogRegisterBuffer(state: *mut GenericXLogState, buffer: Buffer, flags: ::core::ffi::c_int) -> Page;
@@ -7893,6 +8005,10 @@ unsafe extern "C-unwind" {
     pub fn get_am_name(amOid: Oid) -> *mut ::core::ffi::c_char;
     pub fn defGetBoolean(def: *mut DefElem) -> bool;
     pub fn defGetInt32(def: *mut DefElem) -> int32;
+    pub fn EventTriggerAlterTableStart(parsetree: *mut Node);
+    pub fn EventTriggerAlterTableRelid(objectId: Oid);
+    pub fn EventTriggerCollectAlterTableSubcmd(subcmd: *mut Node, address: ObjectAddress);
+    pub fn EventTriggerAlterTableEnd();
     pub fn ExplainPropertyList(qlabel: *const ::core::ffi::c_char, data: *mut List, es: *mut ExplainState);
     pub fn ExplainPropertyListNested(qlabel: *const ::core::ffi::c_char, data: *mut List, es: *mut ExplainState);
     pub fn ExplainPropertyText(
@@ -8022,6 +8138,7 @@ unsafe extern "C-unwind" {
     pub fn ExecGetResultType(planstate: *mut PlanState) -> TupleDesc;
     pub fn ExecGetResultSlotOps(planstate: *mut PlanState, isfixed: *mut bool) -> *const TupleTableSlotOps;
     pub static mut creating_extension: bool;
+    pub fn AlterTableGetLockLevel(cmds: *mut List) -> LOCKMODE;
     pub fn RangeVarCallbackOwnsRelation(
         relation: *const RangeVar,
         relId: Oid,
@@ -8491,6 +8608,7 @@ unsafe extern "C-unwind" {
         exprlist: *mut List,
         oprlist: *mut List,
     ) -> bool;
+    pub fn create_tidscan_paths(root: *mut PlannerInfo, rel: *mut RelOptInfo) -> bool;
     pub fn init_dummy_sjinfo(sjinfo: *mut SpecialJoinInfo, left_relids: Relids, right_relids: Relids);
     pub fn generate_join_implied_equalities(
         root: *mut PlannerInfo,
@@ -8608,6 +8726,7 @@ unsafe extern "C-unwind" {
         finalfnexpr: *mut *mut Expr,
     );
     pub fn IsBinaryCoercible(srctype: Oid, targettype: Oid) -> bool;
+    pub fn TypeCategory(type_: Oid) -> TYPCATEGORY;
     pub fn LookupFuncName(
         funcname: *mut List,
         nargs: ::core::ffi::c_int,
@@ -8665,6 +8784,7 @@ unsafe extern "C-unwind" {
     pub fn pgstat_fetch_stat_tabentry(relid: Oid) -> *mut PgStat_StatTabEntry;
     pub static mut autovacuum_work_mem: ::core::ffi::c_int;
     pub static mut autovacuum_freeze_max_age: ::core::ffi::c_int;
+    pub static mut Log_autovacuum_min_duration: ::core::ffi::c_int;
     pub static mut ConfigReloadPending: sig_atomic_t;
     pub fn SignalHandlerForConfigReload(postgres_signal_arg: ::core::ffi::c_int);
     pub fn pg_regcomp(
@@ -8848,6 +8968,12 @@ unsafe extern "C-unwind" {
         show_hook: GucShowHook,
     );
     pub fn GetConfigOptionResetString(name: *const ::core::ffi::c_char) -> *const ::core::ffi::c_char;
+    pub fn parse_int(
+        value: *const ::core::ffi::c_char,
+        result: *mut ::core::ffi::c_int,
+        flags: ::core::ffi::c_int,
+        hintmsg: *mut *const ::core::ffi::c_char,
+    ) -> bool;
     pub fn set_config_option(
         name: *const ::core::ffi::c_char,
         value: *const ::core::ffi::c_char,
@@ -9259,6 +9385,7 @@ pub const ALLOCSET_SMALL_MAXSIZE: i32 = 8192;
 pub const ALLOCSET_SMALL_MINSIZE: i32 = 0;
 pub const AM: i32 = 0;
 pub const ANYELEMENTOID: Oid = 2283;
+pub const ATTRIBUTE_GENERATED_STORED: ::core::ffi::c_char = 115;
 pub const ATTSTATSSLOT_NUMBERS: i32 = 2;
 pub const ATTSTATSSLOT_VALUES: i32 = 1;
 pub const AccessExclusiveLock: i32 = 8;
@@ -9396,6 +9523,7 @@ pub const F_JSON_BUILD_OBJECT_ANY: Oid = 3200;
 pub const F_LENGTH_BPCHAR: Oid = 1318;
 pub const F_LENGTH_TEXT: Oid = 1317;
 pub const F_OCTET_LENGTH_TEXT: Oid = 1374;
+pub const F_OIDEQ: Oid = 184;
 pub const F_PERCENTILE_CONT_FLOAT8_FLOAT8: Oid = 3974;
 pub const F_PERCENTILE_DISC_FLOAT8_ANYELEMENT: Oid = 3972;
 pub const F_RANGE_CONTAINED_BY: Oid = 3861;
@@ -9482,6 +9610,7 @@ pub const MAX_GENERIC_XLOG_PAGES: i32 = 4;
 pub const MCXT_ALLOC_HUGE: i32 = 1;
 pub const MCXT_ALLOC_NO_OOM: i32 = 2;
 pub const MCXT_ALLOC_ZERO: i32 = 4;
+pub const MINIMAL_TUPLE_OFFSET: u64 = 8;
 pub const MaxAllocSize: u64 = 1073741823;
 pub const MaxHeapTuplesPerPage: i32 = 291;
 pub const NAMEDATALEN: i32 = 64;
@@ -9544,6 +9673,7 @@ pub const READ_STREAM_MAINTENANCE: i32 = 1;
 pub const READ_STREAM_SEQUENTIAL: i32 = 2;
 pub const READ_STREAM_USE_BATCHING: i32 = 8;
 pub const RECORDOID: Oid = 2249;
+pub const REGBUF_STANDARD: i32 = 8;
 pub const REG_ADVANCED: i32 = 3;
 pub const REG_EXACT: i32 = -2;
 pub const REG_NOMATCH: i32 = 1;
@@ -9559,9 +9689,11 @@ pub const RELKIND_PARTITIONED_INDEX: ::core::ffi::c_char = 73;
 pub const RELKIND_PARTITIONED_TABLE: ::core::ffi::c_char = 112;
 pub const RELKIND_RELATION: ::core::ffi::c_char = 114;
 pub const RELKIND_VIEW: ::core::ffi::c_char = 118;
+pub const RELPERSISTENCE_PERMANENT: ::core::ffi::c_char = 112;
 pub const RELPERSISTENCE_TEMP: ::core::ffi::c_char = 116;
 pub const RLS_ENABLED: i32 = 2;
 pub const RM_EXPERIMENTAL_ID: i32 = 128;
+pub const RM_GENERIC_ID: i32 = 20;
 pub const ROLE_PG_READ_ALL_STATS: i32 = 3375;
 pub const RowExclusiveLock: i32 = 3;
 pub const SK_ISNULL: i32 = 1;
@@ -9594,6 +9726,7 @@ pub const TUPLESORT_RANDOMACCESS: i32 = 1;
 pub const TYPALIGN_DOUBLE: ::core::ffi::c_char = 100;
 pub const TYPALIGN_INT: ::core::ffi::c_char = 105;
 pub const TYPALIGN_SHORT: ::core::ffi::c_char = 115;
+pub const TYPCATEGORY_STRING: ::core::ffi::c_char = 83;
 pub const TYPECACHE_BTREE_OPFAMILY: i32 = 512;
 pub const TYPECACHE_CMP_PROC_FINFO: i32 = 64;
 pub const TYPECACHE_EQ_OPR: i32 = 1;
@@ -9679,6 +9812,7 @@ layout!(pg_atomic_uint32, 4, 4, [value 0]);
 layout!(pg_atomic_uint64, 8, 8, [value 0]);
 layout!(TBMIterator__bindgen_ty_1, 8, 8, [private_iterator 0, shared_iterator 0]);
 layout!(TBMIterator, 16, 8, [shared 0, i 8]);
+layout!(TBMIterateResult, 16, 8, [blockno 0, lossy 4, recheck 5, internal_page 8]);
 layout!(Bitmapset, 8, 8, [type_ 0, nwords 4, words 8]);
 layout!(pairingheap_node, 24, 8, [first_child 0, next_sibling 8, prev_or_parent 16]);
 layout!(SnapshotData, 104, 8, [snapshot_type 0, xmin 4, xmax 8, xip 16, xcnt 24, subxip 32, subxcnt 40, suboverflowed 44, takenDuringRecovery 45, copied 46, curcid 48, speculativeToken 52, vistest 56, active_count 64, regd_count 68, ph_node 72, snapXactCompletionCount 96]);
@@ -9768,6 +9902,7 @@ layout!(AlterTableStmt, 32, 8, [type_ 0, relation 8, cmds 16, objtype 24, missin
 layout!(CreateTrigStmt, 88, 8, [type_ 0, replace 4, isconstraint 5, trigname 8, relation 16, funcname 24, args 32, row 40, timing 42, events 44, columns 48, whenClause 56, transitionRels 64, deferrable 72, initdeferred 73, constrrel 80]);
 layout!(DropStmt, 32, 8, [type_ 0, objects 8, removeType 16, behavior 20, missing_ok 24, concurrent 25]);
 layout!(IndexStmt, 120, 8, [type_ 0, idxname 8, relation 16, accessMethod 24, tableSpace 32, indexParams 40, indexIncludingParams 48, options 56, whereClause 64, excludeOpNames 72, idxcomment 80, indexOid 88, oldNumber 92, oldCreateSubid 96, oldFirstRelfilelocatorSubid 100, unique 104, nulls_not_distinct 105, primary 106, isconstraint 107, iswithoutoverlaps 108, deferrable 109, initdeferred 110, transformed 111, concurrent 112, if_not_exists 113, reset_default_tblspc 114]);
+layout!(VacuumStmt, 32, 8, [type_ 0, options 8, rels 16, is_vacuumcmd 24]);
 layout!(ReindexStmt, 32, 8, [type_ 0, kind 4, relation 8, name 16, params 24]);
 layout!(ObjectAddress, 12, 4, [classId 0, objectId 4, objectSubId 8]);
 layout!(dlist_node, 16, 8, [prev 0, next 8]);
@@ -9965,12 +10100,14 @@ layout!(ExplainState, 112, 8, [str_ 0, verbose 8, analyze 9, costs 10, buffers 1
 layout!(VacuumParams, 56, 8, [options 0, freeze_min_age 4, freeze_table_age 8, multixact_freeze_min_age 12, multixact_freeze_table_age 16, is_wraparound 20, log_min_duration 24, index_cleanup 28, truncate 32, toast_parent 36, max_eager_freeze_failure_rate 40, nworkers 48]);
 layout!(VacuumCutoffs, 24, 4, [relfrozenxid 0, relminmxid 4, OldestXmin 8, OldestMxact 12, FreezeLimit 16, MultiXactCutoff 20]);
 layout!(pg_prng_state, 16, 8, [s0 0, s1 8]);
+layout!(PortalData, 224, 8, [name 0, prepStmtName 8, portalContext 16, resowner 24, cleanup 32, createSubid 40, activeSubid 44, createLevel 48, sourceText 56, commandTag 64, qc 72, stmts 88, cplan 96, portalParams 104, queryEnv 112, strategy 120, cursorOptions 124, status 128, portalPinned 132, autoHeld 133, queryDesc 136, tupDesc 144, formats 152, portalSnapshot 160, holdStore 168, holdContext 176, holdSnapshot 184, atStart 192, atEnd 193, portalPos 200, creation_time 208, visible 216]);
 layout!(SPITupleTable, 56, 8, [tupdesc 0, vals 8, numvals 16, alloced 24, tuptabcxt 32, next 40, subid 48]);
 layout!(CustomPathMethods, 24, 8, [CustomName 0, PlanCustomPath 8, ReparameterizeCustomPathByChild 16]);
 layout!(CustomScanMethods, 16, 8, [CustomName 0, CreateCustomScanState 8]);
 layout!(CustomExecMethods, 104, 8, [CustomName 0, BeginCustomScan 8, ExecCustomScan 16, EndCustomScan 24, ReScanCustomScan 32, MarkPosCustomScan 40, RestrPosCustomScan 48, EstimateDSMCustomScan 56, InitializeDSMCustomScan 64, ReInitializeDSMCustomScan 72, InitializeWorkerCustomScan 80, ShutdownCustomScan 88, ExplainCustomScan 96]);
 layout!(PartitionDescData, 48, 8, [nparts 0, detached_exist 4, oids 8, is_leaf 16, boundinfo 24, last_found_datum_index 32, last_found_part_index 36, last_found_count 40]);
 layout!(PartitionPruneContext, 80, 8, [strategy 0, partnatts 4, nparts 8, boundinfo 16, partcollation 24, partsupfunc 32, stepcmpfuncs 40, ppccontext 48, planstate 56, exprcontext 64, exprstates 72]);
+layout!(PgStat_StatTabEntry, 216, 8, [numscans 0, lastscan 8, tuples_returned 16, tuples_fetched 24, tuples_inserted 32, tuples_updated 40, tuples_deleted 48, tuples_hot_updated 56, tuples_newpage_updated 64, live_tuples 72, dead_tuples 80, mod_since_analyze 88, ins_since_vacuum 96, blocks_fetched 104, blocks_hit 112, last_vacuum_time 120, vacuum_count 128, last_autovacuum_time 136, autovacuum_count 144, last_analyze_time 152, analyze_count 160, last_autoanalyze_time 168, autoanalyze_count 176, total_vacuum_time 184, total_autovacuum_time 192, total_analyze_time 200, total_autoanalyze_time 208]);
 layout!(OutputPluginOptions, 8, 4, [output_type 0, receive_rewrites 4]);
 layout!(OutputPluginCallbacks, 168, 8, [startup_cb 0, begin_cb 8, change_cb 16, truncate_cb 24, commit_cb 32, message_cb 40, filter_by_origin_cb 48, shutdown_cb 56, filter_prepare_cb 64, begin_prepare_cb 72, prepare_cb 80, commit_prepared_cb 88, rollback_prepared_cb 96, stream_start_cb 104, stream_stop_cb 112, stream_abort_cb 120, stream_prepare_cb 128, stream_commit_cb 136, stream_change_cb 144, stream_message_cb 152, stream_truncate_cb 160]);
 layout!(LogicalDecodingContext, 304, 8, [context 0, slot 8, reader 16, reorder 24, snapshot_builder 32, fast_forward 40, callbacks 48, options 216, output_plugin_options 224, prepare_write 232, write 240, update_progress 248, out 256, output_plugin_private 264, output_writer_private 272, streaming 280, twophase 281, twophase_opt_given 282, accept_writes 283, prepared_write 284, write_location 288, write_xid 296, end_xact 300, processing_required 301]);
@@ -10009,7 +10146,7 @@ layout!(RangeBound, 16, 8, [val 0, infinite 8, inclusive 9, lower 10]);
 layout!(EstimationInfo, 4, 4, [flags 0]);
 layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vartype 32, atttype 36, atttypmod 40, isunique 44, acl_ok 45]);
 layout!(GenericCosts, 64, 8, [indexStartupCost 0, indexTotalCost 8, indexSelectivity 16, indexCorrelation 24, numIndexPages 32, numIndexTuples 40, spc_random_page_cost 48, num_sa_scans 56]);
-nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, RawStmt T_RawStmt, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, IndexClause T_IndexClause, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, UniquePath T_UniquePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UpperUniquePath T_UpperUniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, PartitionedRelPruneInfo T_PartitionedRelPruneInfo, PartitionPruneStepOp T_PartitionPruneStepOp, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, ProjectionInfo T_ProjectionInfo, EState T_EState, AppendState T_AppendState, MergeAppendState T_MergeAppendState, BitmapAndState T_BitmapAndState, BitmapOrState T_BitmapOrState, ScanState T_ScanState, SampleScanState T_SampleScanState, IndexScanState T_IndexScanState, IndexOnlyScanState T_IndexOnlyScanState, SubqueryScanState T_SubqueryScanState, CteScanState T_CteScanState, CustomScanState T_CustomScanState, JoinState T_JoinState, NestLoopState T_NestLoopState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, ErrorSaveContext T_ErrorSaveContext, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
+nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, RawStmt T_RawStmt, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, VacuumStmt T_VacuumStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, IndexClause T_IndexClause, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, UniquePath T_UniquePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UpperUniquePath T_UpperUniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, PartitionedRelPruneInfo T_PartitionedRelPruneInfo, PartitionPruneStepOp T_PartitionPruneStepOp, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, ProjectionInfo T_ProjectionInfo, EState T_EState, AppendState T_AppendState, MergeAppendState T_MergeAppendState, BitmapAndState T_BitmapAndState, BitmapOrState T_BitmapOrState, ScanState T_ScanState, SampleScanState T_SampleScanState, IndexScanState T_IndexScanState, IndexOnlyScanState T_IndexOnlyScanState, SubqueryScanState T_SubqueryScanState, CteScanState T_CteScanState, CustomScanState T_CustomScanState, JoinState T_JoinState, NestLoopState T_NestLoopState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, ErrorSaveContext T_ErrorSaveContext, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
 #[macro_export]
 macro_rules! node_tags { ($go:ident) => { $go! {
 Expr: 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 45 | 48 | 52 | 53 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 319;
@@ -10081,6 +10218,7 @@ AlterTableStmt: 146;
 CreateTrigStmt: 181;
 DropStmt: 197;
 IndexStmt: 204;
+VacuumStmt: 239;
 ReindexStmt: 248;
 PlannerGlobal: 266;
 PlannerInfo: 267;
@@ -10258,6 +10396,7 @@ AlterTableStmt { node(RangeVar) relation = relation; list cmds = cmds; value($cr
 CreateTrigStmt { value(bool) replace = replace; value(bool) isconstraint = isconstraint; text trigname = trigname; node(RangeVar) relation = relation; list funcname = funcname; list args = args; value(bool) row = row; value($crate::pg::int16) timing = timing; value($crate::pg::int16) events = events; list columns = columns; node(Node) when_clause = whenClause; list transition_rels = transitionRels; value(bool) deferrable = deferrable; value(bool) initdeferred = initdeferred; node(RangeVar) constrrel = constrrel; }
 DropStmt { list objects = objects; value($crate::pg::ObjectType) remove_type = removeType; value($crate::pg::DropBehavior) behavior = behavior; value(bool) missing_ok = missing_ok; value(bool) concurrent = concurrent; }
 IndexStmt { text idxname = idxname; node(RangeVar) relation = relation; text access_method = accessMethod; text table_space = tableSpace; list index_params = indexParams; list index_including_params = indexIncludingParams; list options = options; node(Node) where_clause = whereClause; list exclude_op_names = excludeOpNames; text idxcomment = idxcomment; value($crate::pg::Oid) index_oid = indexOid; value($crate::pg::RelFileNumber) old_number = oldNumber; value($crate::pg::SubTransactionId) old_create_subid = oldCreateSubid; value($crate::pg::SubTransactionId) old_first_relfilelocator_subid = oldFirstRelfilelocatorSubid; value(bool) unique = unique; value(bool) nulls_not_distinct = nulls_not_distinct; value(bool) primary = primary; value(bool) isconstraint = isconstraint; value(bool) iswithoutoverlaps = iswithoutoverlaps; value(bool) deferrable = deferrable; value(bool) initdeferred = initdeferred; value(bool) transformed = transformed; value(bool) concurrent = concurrent; value(bool) if_not_exists = if_not_exists; value(bool) reset_default_tblspc = reset_default_tblspc; }
+VacuumStmt { list options = options; list rels = rels; value(bool) is_vacuumcmd = is_vacuumcmd; }
 ReindexStmt { value($crate::pg::ReindexObjectType) kind = kind; node(RangeVar) relation = relation; text name = name; list params = params; }
 PlannerGlobal { value($crate::pg::ParamListInfo) bound_params = boundParams; list subplans = subplans; list subpaths = subpaths; list subroots = subroots; set rewind_plan_ids = rewindPlanIDs; list finalrtable = finalrtable; set all_relids = allRelids; set prunable_relids = prunableRelids; list finalrteperminfos = finalrteperminfos; list finalrowmarks = finalrowmarks; list result_relations = resultRelations; list append_relations = appendRelations; list part_prune_infos = partPruneInfos; oids relation_oids = relationOids; list inval_items = invalItems; list param_exec_types = paramExecTypes; value($crate::pg::Index) last_phid = lastPHId; value($crate::pg::Index) last_row_mark_id = lastRowMarkId; value(::core::ffi::c_int) last_plan_node_id = lastPlanNodeId; value(bool) transient_plan = transientPlan; value(bool) depends_on_role = dependsOnRole; value(bool) parallel_mode_ok = parallelModeOK; value(bool) parallel_mode_needed = parallelModeNeeded; value(::core::ffi::c_char) max_parallel_hazard = maxParallelHazard; value($crate::pg::PartitionDirectory) partition_directory = partition_directory; }
 PlannerInfo { node(Query) parse = parse; node(PlannerGlobal) glob = glob; value($crate::pg::Index) query_level = query_level; node(PlannerInfo) parent_root = parent_root; list plan_params = plan_params; set outer_params = outer_params; value(*mut *mut $crate::pg::RelOptInfo) simple_rel_array = simple_rel_array; value(::core::ffi::c_int) simple_rel_array_size = simple_rel_array_size; value(*mut *mut $crate::pg::RangeTblEntry) simple_rte_array = simple_rte_array; value(*mut *mut $crate::pg::AppendRelInfo) append_rel_array = append_rel_array; set all_baserels = all_baserels; set outer_join_rels = outer_join_rels; set all_query_rels = all_query_rels; list join_rel_list = join_rel_list; value(*mut $crate::pg::HTAB) join_rel_hash = join_rel_hash; value(*mut *mut $crate::pg::List) join_rel_level = join_rel_level; value(::core::ffi::c_int) join_cur_level = join_cur_level; list init_plans = init_plans; ints cte_plan_ids = cte_plan_ids; list multiexpr_params = multiexpr_params; list join_domains = join_domains; list eq_classes = eq_classes; value(bool) ec_merging_done = ec_merging_done; list canon_pathkeys = canon_pathkeys; list left_join_clauses = left_join_clauses; list right_join_clauses = right_join_clauses; list full_join_clauses = full_join_clauses; list join_info_list = join_info_list; value(::core::ffi::c_int) last_rinfo_serial = last_rinfo_serial; set all_result_relids = all_result_relids; set leaf_result_relids = leaf_result_relids; list append_rel_list = append_rel_list; list row_identity_vars = row_identity_vars; list row_marks = rowMarks; list placeholder_list = placeholder_list; value(*mut *mut $crate::pg::PlaceHolderInfo) placeholder_array = placeholder_array; value(::core::ffi::c_int) placeholder_array_size = placeholder_array_size; list fkey_list = fkey_list; list query_pathkeys = query_pathkeys; list group_pathkeys = group_pathkeys; value(::core::ffi::c_int) num_groupby_pathkeys = num_groupby_pathkeys; list window_pathkeys = window_pathkeys; list distinct_pathkeys = distinct_pathkeys; list sort_pathkeys = sort_pathkeys; list setop_pathkeys = setop_pathkeys; list part_schemes = part_schemes; list initial_rels = initial_rels; value([*mut $crate::pg::List; 8usize]) upper_rels = upper_rels; value([*mut $crate::pg::PathTarget; 8usize]) upper_targets = upper_targets; list processed_group_clause = processed_groupClause; list processed_distinct_clause = processed_distinctClause; list processed_tlist = processed_tlist; list update_colnos = update_colnos; value(*mut $crate::pg::AttrNumber) grouping_map = grouping_map; list minmax_aggs = minmax_aggs; value($crate::pg::MemoryContext) planner_cxt = planner_cxt; value($crate::pg::Cardinality) total_table_pages = total_table_pages; value($crate::pg::Selectivity) tuple_fraction = tuple_fraction; value($crate::pg::Cardinality) limit_tuples = limit_tuples; value($crate::pg::Index) qual_security_level = qual_security_level; value(bool) has_join_rtes = hasJoinRTEs; value(bool) has_lateral_rtes = hasLateralRTEs; value(bool) has_having_qual = hasHavingQual; value(bool) has_pseudo_constant_quals = hasPseudoConstantQuals; value(bool) has_alternative_sub_plans = hasAlternativeSubPlans; value(bool) placeholders_frozen = placeholdersFrozen; value(bool) has_recursion = hasRecursion; value(::core::ffi::c_int) group_rtindex = group_rtindex; list agginfos = agginfos; list aggtransinfos = aggtransinfos; value(::core::ffi::c_int) num_ordered_aggs = numOrderedAggs; value(bool) has_non_partial_aggs = hasNonPartialAggs; value(bool) has_non_serial_aggs = hasNonSerialAggs; value(::core::ffi::c_int) wt_param_id = wt_param_id; node(Path) non_recursive_path = non_recursive_path; set cur_outer_rels = curOuterRels; list cur_outer_params = curOuterParams; value(*mut bool) is_alt_subplan = isAltSubplan; value(*mut bool) is_used_subplan = isUsedSubplan; value(*mut ::core::ffi::c_void) join_search_private = join_search_private; value(bool) part_cols_updated = partColsUpdated; list part_prune_infos = partPruneInfos; }

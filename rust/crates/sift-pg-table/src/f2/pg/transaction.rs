@@ -1,4 +1,4 @@
-use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
+use super::{SiftError, c_void};
 use core::cell::UnsafeCell;
 use sift_abi::handles::{SiftDirSnapshot, SiftMetaPageData, SiftMetaReads, SiftPageEdit, SiftXlog};
 use sift_pg_base::abi::consts::{PGC_S_OVERRIDE, PGC_SUSET};
@@ -28,7 +28,7 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_table_pg_wait_xact(in_relation: *mut sift_abi::HostRel, in_tid: *mut sift_abi::ffi::CItemPointerData, in_xid: u32, xltw_oper: i32) => sift_pg_sys::pg::XactLockTableWait(in_xid, in_relation.cast(), in_tid.cast(), sift_pg_sys::pg::XLTW_Oper(xltw_oper as u32));
 }
 pg_try! {
-    edit_end(in_relation: *mut sift_abi::HostRel, pageedit: *mut SiftPageEdit, in_number: i32) => pg_server::sift_page_edit_end(in_relation, pageedit, in_number);
+    edit_end(in_relation: *mut sift_abi::HostRel, pageedit: *mut SiftPageEdit, in_number: i32) => (crate::host::page().page_edit_end)(in_relation, pageedit, in_number);
     truncate(in_relation: *mut sift_abi::HostRel) => RelationTruncate(in_relation, 0);
     unlock_page(in_relation: *mut sift_abi::HostRel, in_block: u32, in_mode: i32) => pg_externs::UnlockPage(in_relation, in_block, in_mode);
     try_lock_page(in_relation: *mut sift_abi::HostRel, in_block: u32, in_mode: i32) -> bool => pg_externs::ConditionalLockPage(in_relation, in_block, in_mode);
@@ -102,8 +102,8 @@ pub struct CreateStorage {
 const SIFT_TBL_REC_OVERHEAD: usize = 24 + core::mem::size_of::<u16>();
 const SIFT_TBL_USABLE_PAGE: usize = sift_abi::SIFT_RS_BLCKSZ - 24;
 pg_try! {
-    edit_begin(pageedit: *mut SiftPageEdit, in_size: usize, in_buffer: i32) => pg_server::sift_page_edit_begin(pageedit, in_buffer, in_size);
-    edit_extra(pageedit: *mut SiftPageEdit, in_size: usize, in_size2: usize) => pg_server::sift_page_edit_extra(pageedit, in_size, in_size2);
+    edit_begin(pageedit: *mut SiftPageEdit, in_size: usize, in_buffer: i32) => (crate::host::page().page_edit_begin)(pageedit, in_buffer, in_size);
+    edit_extra(pageedit: *mut SiftPageEdit, in_size: usize, in_size2: usize) => (crate::host::page().page_edit_extra)(pageedit, in_size, in_size2);
     xlog_start(in_relation: *mut sift_abi::HostRel, in_xlog: *mut SiftXlog) => {
         let x = in_xlog.cast::<crate::types::CSiftXlog>();
         *x = crate::types::CSiftXlog {
@@ -243,7 +243,9 @@ pub fn cv_broadcast(in_condition: &UnsafeCell<ConditionVariable>) -> Result<(), 
     unsafe { pg_externs::ConditionVariableBroadcast(in_condition.get()) };
     Ok(())
 }
-pg_call!(vacuum_delay() => sift_table_pg_vacuum_delay);
+pg_try! {
+    vacuum_delay() => sift_pg_sys::pg::vacuum_delay_point_compat();
+}
 #[inline]
 pub fn phase_wait(in_number: i32) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
@@ -278,31 +280,59 @@ pub fn missing_relation(in_oid: u32) -> Result<(), SiftError> {
         format!("relation with OID {in_oid} does not exist"),
     ))
 }
-pg_call!(maintenance_lock(
-    in_relation: *mut sift_abi::HostRel,
-    in_bool: bool,
-    in_xid: u32
-) -> MaintenanceLock { ok: bool, horizon: u64 } => sift_table_pg_maintenance_lock);
-pg_call!(snapshot_conflict(in_relation: *mut sift_abi::HostRel, in_amount: u64) => sift_table_pg_snapshot_conflict);
+#[derive(Debug, Default)]
+pub struct MaintenanceLock {
+    pub ok: bool,
+    pub horizon: u64,
+}
+pg_try! {
+    maintenance_lock(in_relation: *mut sift_abi::HostRel, in_bool: bool, in_xid: u32) -> MaintenanceLock => {
+        let next = sift_pg_sys::pg::ReadNextFullTransactionId().value;
+        let horizon = sift_pg_sys::pg::full_xid_from_allowable_at(next, in_xid);
+        let ok = (crate::host::page().maint_lock)(in_relation, in_bool);
+        MaintenanceLock { ok, horizon }
+    };
+    snapshot_conflict(in_relation: *mut sift_abi::HostRel, in_amount: u64) => {
+        let mut h = in_amount;
+        if (h as u32) <= 3 {
+            h = h.wrapping_sub(3);
+        } else {
+            h = h.wrapping_sub(1);
+        }
+        (crate::host::page().wal_snapshot_conflict)(in_relation, h)
+    };
+}
 #[inline]
 pub fn vacuum_costs() -> Result<(), SiftError> {
     // SAFETY: updates PG vacuum cost balance.
     unsafe { sift_pg_sys::pg::VacuumUpdateCosts() };
     Ok(())
 }
+#[derive(Debug, Default)]
+pub struct TupleStats {
+    pub dead: f64,
+    pub tuples: f64,
+}
 pg_try! {
     count_scan(in_relation: *mut sift_abi::HostRel) => sift_pg_sys::pg::pgstat_count_index_scan(in_relation.cast());
-}
-pg_call!(tuple_stats(
-    in_relation: *mut sift_abi::HostRel,
-    in_oid: u32
-) -> TupleStats { dead: f64, tuples: f64 } => sift_table_pg_tuple_stats);
-pg_try! {
+    tuple_stats(in_relation: *mut sift_abi::HostRel, in_oid: u32) -> TupleStats => {
+        let tab = sift_pg_sys::pg::pgstat_fetch_stat_tabentry(in_oid);
+        let dead = if tab.is_null() { 0.0 } else { ((*tab).dead_tuples as f64).max(0.0) };
+        let tuples = f64::from((*(*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_rel).reltuples);
+        TupleStats { dead, tuples }
+    };
     vacuum_deferred(in_amount: u64, in_number: i32) => crate::host::sift_vacuum_say_deferred(in_number, in_amount);
-}
-pg_call!(update_relstats(in_relation: *mut sift_abi::HostRel, in_block: u32, in_count: f64, in_xid: u32, multixactid: u32, in_bool: bool) => sift_table_pg_update_relstats);
-pg_call!(report_vacuum(in_relation: *mut sift_abi::HostRel, in_count: f64, in_count2: f64, timestamptz: i64) => sift_table_pg_report_vacuum);
-pg_try! {
+    update_relstats(
+        in_relation: *mut sift_abi::HostRel,
+        in_block: u32,
+        in_count: f64,
+        in_xid: u32,
+        multixactid: u32,
+        in_bool: bool,
+    ) => sift_pg_sys::pg::vac_update_relstats_compat(in_relation.cast(), in_block, in_count, in_bool, in_xid, multixactid);
+    report_vacuum(in_relation: *mut sift_abi::HostRel, in_count: f64, in_count2: f64, timestamptz: i64) => {
+        sift_pg_sys::pg::pgstat_report_vacuum_compat(in_relation.cast(), in_count, in_count2, timestamptz)
+    };
     worker_nap(in_number: i32) => crate::host::sift_worker_nap(i64::from(in_number));
     flush_reads(in_relation: *mut sift_abi::HostRel, metapagedata: *mut SiftMetaPageData, metareads: *mut SiftMetaReads) => {
         crate::host::sift_scans_note(in_relation, metapagedata.cast());
