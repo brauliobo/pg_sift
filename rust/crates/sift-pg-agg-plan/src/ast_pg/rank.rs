@@ -29,7 +29,8 @@ struct RankPgState {
 }
 
 #[inline]
-unsafe fn list_elems<'a>(l: *mut pg::List, n: usize) -> &'a [pg::ListCell] {
+fn list_elems<'a>(l: *mut pg::List, n: usize) -> &'a [pg::ListCell] {
+    // SAFETY: Caller passes a live PostgreSQL List pointer (or null) with at least `n` elements.
     if l.is_null() { &[] } else { unsafe { crate::guard::opt_slice((*l).elements, n) } }
 }
 

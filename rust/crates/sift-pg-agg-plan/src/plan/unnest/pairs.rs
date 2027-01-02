@@ -472,7 +472,7 @@ struct PairsRaiseCtx<'a> {
     read: &'a [Option<PgRef<'a, sift_abi::PgErrorData>>],
 }
 
-unsafe extern "C" fn pairs_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_int {
+extern "C" fn pairs_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_int {
     crate::plan::host::invoke::raw!({
         let c = &*arg.cast::<PairsRaiseCtx<'_>>();
         slot_raising(c.di, slot, c.read)

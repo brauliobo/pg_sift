@@ -87,28 +87,26 @@ fn fn_seed<'un>(
     att: c_int,
     names: &mut NodeList<'un>,
 ) -> PlanResult<bool> {
-    unsafe {
-        match rte.r#fn {
-            SAGG_E_RECORDSET | SAGG_E_PATH => seed_recordset(p, e, rte, key, att, names),
-            SAGG_E_UNNEST => Ok(sift_rs_un_seed_unnest_array(&p.leaves, e, rte.elem, att, p.is_table)),
-            SAGG_E_ELEMS_TEXT | SAGG_E_ELEMS_INT => {
-                // SAFETY: `p.leaves`, `e` and `key` are live for the seeding.
-                let seeded = pg_try_call(|| sift_agg_elems_seed(&p.leaves, e, key, att))??;
-                if let Some(list) = seeded {
-                    *names = PgListRef::from_raw(list.as_ptr().cast());
-                }
-                Ok(seeded.is_some())
+    match rte.r#fn {
+        SAGG_E_RECORDSET | SAGG_E_PATH => seed_recordset(p, e, rte, key, att, names),
+        SAGG_E_UNNEST => Ok(sift_rs_un_seed_unnest_array(&p.leaves, e, rte.elem, att, p.is_table)),
+        SAGG_E_ELEMS_TEXT | SAGG_E_ELEMS_INT => {
+            let seeded = pg_try_call(|| sift_agg_elems_seed(&p.leaves, e, key, att))??;
+            if let Some(list) = seeded {
+                *names = crate::plan::host::invoke::opt_list!(list.as_ptr());
             }
-            SAGG_E_OBJECT_KEYS => {
-                if !sift_rs_un_seed_object_keys(&p.leaves, e, key, att) {
-                    return Ok(false);
-                }
-                *names = PgListRef::from_raw(list_make1(make_string_cstr(c"jsonb_object_keys")?.as_ptr())?.cast());
-                Ok(true)
-            }
-            SAGG_E_MEMBERS => Ok(members_seed_inner(&p.leaves, e, key, att)),
-            _ => Ok(sift_rs_un_seed_each(&p.leaves, e, key, att)),
+            Ok(seeded.is_some())
         }
+        SAGG_E_OBJECT_KEYS => {
+            if !sift_rs_un_seed_object_keys(&p.leaves, e, key, att) {
+                return Ok(false);
+            }
+            *names =
+                crate::plan::host::invoke::opt_list!(list_make1(make_string_cstr(c"jsonb_object_keys")?.as_ptr())?);
+            Ok(true)
+        }
+        SAGG_E_MEMBERS => Ok(members_seed_inner(&p.leaves, e, key, att)),
+        _ => Ok(sift_rs_un_seed_each(&p.leaves, e, key, att)),
     }
 }
 pub fn unnest_elem_seed_inner<'un>(
@@ -118,29 +116,28 @@ pub fn unnest_elem_seed_inner<'un>(
     e: &mut CSiftAggXElem,
     names: &mut NodeList<'un>,
 ) -> PlanResult<bool> {
-    unsafe {
-        let (att, key) = rte_column(p, rte)?;
-        let mut seed = CSiftAggXElem::zero();
-        seed.r#fn = rte.r#fn;
-        seed.attno = att;
-        seed.r#type = if rte.r#fn == SAGG_E_UNNEST { rte.elem } else { expr_type(PgRef::from_raw(rte.array.cast()))? };
-        seed.key = key.map_or(ptr::null_mut(), |k| k.as_ptr().cast_mut());
-        seed.left = left;
-        *e = seed;
-        *names = PgListRef::NIL;
-        if att <= 0 || (UnnestLeavesView::new(&p.leaves).schema().is_some() && fn_seed(p, rte, e, key, att, names)?) {
-            return Ok(att > 0);
-        }
-        *e = seed;
-        *names = PgListRef::NIL;
-        if !p.is_table {
-            return Ok(false);
-        }
-        let mut list = PgListRef::from_raw(names.as_ptr().cast());
-        let seeded = table_elems_seed(p, e, rte, &mut list)?;
-        *names = PgListRef::from_raw(list.as_ptr().cast());
-        Ok(seeded)
+    let (att, key) = rte_column(p, rte)?;
+    let mut seed = CSiftAggXElem::zero();
+    seed.r#fn = rte.r#fn;
+    seed.attno = att;
+    seed.r#type =
+        if rte.r#fn == SAGG_E_UNNEST { rte.elem } else { expr_type(crate::plan::host::invoke::opt_ref!(rte.array))? };
+    seed.key = key.map_or(ptr::null_mut(), |k| k.as_ptr().cast_mut());
+    seed.left = left;
+    *e = seed;
+    *names = PgListRef::NIL;
+    if att <= 0 || (UnnestLeavesView::new(&p.leaves).schema().is_some() && fn_seed(p, rte, e, key, att, names)?) {
+        return Ok(att > 0);
     }
+    *e = seed;
+    *names = PgListRef::NIL;
+    if !p.is_table {
+        return Ok(false);
+    }
+    let mut list = crate::plan::host::invoke::opt_list!(names.as_ptr());
+    let seeded = table_elems_seed(p, e, rte, &mut list)?;
+    *names = crate::plan::host::invoke::opt_list!(list.as_ptr());
+    Ok(seeded)
 }
 pub fn unnest_seed_inner(
     p: &mut CAggPlan,
@@ -345,101 +342,98 @@ pub fn each_kind_slot_inner(p: &mut CAggPlan, n: NodeOpt<'_>) -> PlanResult<c_in
     Ok(sift_rs_un_each_kind_slot(&mut p.seed_mut()?.elem))
 }
 pub fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<Option<CSiftAggCol>> {
-    unsafe {
-        let (Some(elem_rel), Some(seed)) = (p.inputs().element, p.seed()) else {
-            return Ok(None);
-        };
-        let el = ext_stream(seed, p.elem_stream);
-        let elem_relid = elem_rel.relid() as i32;
-        let en = node_inspect(e)?;
-        if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] == SIFT_AGG_ELEM_PRESENT {
-            return present_column(p);
-        }
-        if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] >= SIFT_AGG_ELEM_VATT {
-            let col = sift_agg_elem_vatt_col(en.i32s[1], en.u32s[0]);
-            return Ok((col.src == SAGG_SRC_ELEM
-                && col.slot < el.ncols
-                && el.col_type[col.slot as usize] == en.u32s[0])
-                .then_some(col));
-        }
-        if p.elem_stream == 0
-            && p.elem_ord_attno > 0
-            && en.tag == TAG_VAR
-            && en.i32s[0] == elem_relid
-            && en.i32s[2] == 0
-            && en.i32s[1] == p.elem_ord_attno
-            && en.u32s[0] == INT8OID
-        {
-            let attno = el.attno;
-            let mut slot = elem_ord_slot(el);
-            if slot < 0 {
-                let seed = &mut *p.xseed;
-                let mut_el = &mut seed.elem;
-                if mut_el.ncols as usize == SIFT_AGG_XELEM_COLS {
-                    return Ok(None);
-                }
-                slot = mut_el.ncols;
-                mut_el.ncols += 1;
-                mut_el.col_leaf[slot as usize] = SIFT_AGG_ORD_LEAF;
-                mut_el.col_type[slot as usize] = INT8OID;
-                mut_el.col_kind[slot as usize] = false;
-                if mut_el.r#fn < SAGG_E_EACH {
-                    seed.elem_names = lappend(seed.elem_names.cast(), make_string_cstr(c"")?.as_ptr())?.cast();
-                }
-            }
-            return Ok(Some(crate::plan::unnest::host::elem_col(attno, INT8OID, slot)));
-        }
-        if el.r#fn == SAGG_E_MEMBERS {
-            return members_column_inner(p, e);
-        }
-        if el.r#fn >= SAGG_E_EACH && (en.tag != TAG_VAR || en.i32s[1] == 2) {
-            let read = value_read(p, el, e)?;
-            if read == SAGG_V_NONE || (el.vread != SAGG_V_NONE && el.vread != read) {
-                return Ok(None);
-            }
-            let typ = expr_type(e)?;
-            if el.vread != SAGG_V_NONE && el.col_type[1] != typ {
-                return Ok(None);
-            }
-            if typ == NUMERICOID && read == SAGG_V_TEXT && p.jb_exact_values() {
-                p.heap_rows = true;
-            } else if read < SAGG_V_INT2 && typ != el.col_type[1] {
-                return Ok(None);
-            }
-            let el = ext_stream_mut(&mut *p.xseed, p.elem_stream);
-            el.vread = read;
-            el.col_type[1] = typ;
-            let mut col = CSiftAggCol { attno: el.attno, typid: typ, ..Default::default() };
-            col.scale = if typ == NUMERICOID { SIFT_AGG_SCALE_DATUM } else { 0 };
-            col.src = SAGG_SRC_ELEM;
-            col.slot = 1;
-            return Ok(Some(col));
-        }
-        if en.tag != TAG_VAR
-            || en.i32s[0] != elem_relid
-            || en.i32s[2] != 0
-            || en.i32s[1] < 1
-            || en.i32s[1] > el.ncols
-            || (el.r#fn >= SAGG_E_EACH && en.i32s[1] != 1)
-        {
-            return Ok(None);
-        }
-        let cls = agg_class_of_oid(en.u32s[0]);
-        if !matches!(cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL | SAGG_C_TEXT | SAGG_C_F64) {
-            return Ok(None);
-        }
-        let slot = if !p.elem_map.is_null() {
-            p.elem_map_slice(el.ncols as usize)[(en.i32s[1] - 1) as usize]
-        } else {
-            en.i32s[1] - 1
-        };
-        if agg_class_of_oid(el.col_type[slot as usize]) != cls
-            || (cls == SAGG_C_I32 && el.col_type[slot as usize] != en.u32s[0])
-        {
-            return Ok(None);
-        }
-        Ok(Some(crate::plan::unnest::host::elem_col(el.attno, en.u32s[0], slot)))
+    let (Some(elem_rel), Some(seed)) = (p.inputs().element, p.seed()) else {
+        return Ok(None);
+    };
+    let el = ext_stream(seed, p.elem_stream);
+    let elem_relid = elem_rel.relid() as i32;
+    let en = node_inspect(e)?;
+    if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] == SIFT_AGG_ELEM_PRESENT {
+        return present_column(p);
     }
+    if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] >= SIFT_AGG_ELEM_VATT {
+        let col = sift_agg_elem_vatt_col(en.i32s[1], en.u32s[0]);
+        return Ok((col.src == SAGG_SRC_ELEM && col.slot < el.ncols && el.col_type[col.slot as usize] == en.u32s[0])
+            .then_some(col));
+    }
+    if p.elem_stream == 0
+        && p.elem_ord_attno > 0
+        && en.tag == TAG_VAR
+        && en.i32s[0] == elem_relid
+        && en.i32s[2] == 0
+        && en.i32s[1] == p.elem_ord_attno
+        && en.u32s[0] == INT8OID
+    {
+        let attno = el.attno;
+        let mut slot = elem_ord_slot(el);
+        if slot < 0 {
+            let seed = p.seed_mut()?;
+            let mut_el = &mut seed.elem;
+            if mut_el.ncols as usize == SIFT_AGG_XELEM_COLS {
+                return Ok(None);
+            }
+            slot = mut_el.ncols;
+            mut_el.ncols += 1;
+            mut_el.col_leaf[slot as usize] = SIFT_AGG_ORD_LEAF;
+            mut_el.col_type[slot as usize] = INT8OID;
+            mut_el.col_kind[slot as usize] = false;
+            if mut_el.r#fn < SAGG_E_EACH {
+                seed.elem_names = lappend(seed.elem_names.cast(), make_string_cstr(c"")?.as_ptr())?.cast();
+            }
+        }
+        return Ok(Some(crate::plan::unnest::host::elem_col(attno, INT8OID, slot)));
+    }
+    if el.r#fn == SAGG_E_MEMBERS {
+        return members_column_inner(p, e);
+    }
+    if el.r#fn >= SAGG_E_EACH && (en.tag != TAG_VAR || en.i32s[1] == 2) {
+        let read = value_read(p, el, e)?;
+        if read == SAGG_V_NONE || (el.vread != SAGG_V_NONE && el.vread != read) {
+            return Ok(None);
+        }
+        let typ = expr_type(e)?;
+        if el.vread != SAGG_V_NONE && el.col_type[1] != typ {
+            return Ok(None);
+        }
+        if typ == NUMERICOID && read == SAGG_V_TEXT && p.jb_exact_values() {
+            p.heap_rows = true;
+        } else if read < SAGG_V_INT2 && typ != el.col_type[1] {
+            return Ok(None);
+        }
+        let stream = p.elem_stream;
+        let el = ext_stream_mut(p.seed_mut()?, stream);
+        el.vread = read;
+        el.col_type[1] = typ;
+        let mut col = CSiftAggCol { attno: el.attno, typid: typ, ..Default::default() };
+        col.scale = if typ == NUMERICOID { SIFT_AGG_SCALE_DATUM } else { 0 };
+        col.src = SAGG_SRC_ELEM;
+        col.slot = 1;
+        return Ok(Some(col));
+    }
+    if en.tag != TAG_VAR
+        || en.i32s[0] != elem_relid
+        || en.i32s[2] != 0
+        || en.i32s[1] < 1
+        || en.i32s[1] > el.ncols
+        || (el.r#fn >= SAGG_E_EACH && en.i32s[1] != 1)
+    {
+        return Ok(None);
+    }
+    let cls = agg_class_of_oid(en.u32s[0]);
+    if !matches!(cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL | SAGG_C_TEXT | SAGG_C_F64) {
+        return Ok(None);
+    }
+    let slot = if !p.elem_map.is_null() {
+        p.elem_map_slice(el.ncols as usize)[(en.i32s[1] - 1) as usize]
+    } else {
+        en.i32s[1] - 1
+    };
+    if agg_class_of_oid(el.col_type[slot as usize]) != cls
+        || (cls == SAGG_C_I32 && el.col_type[slot as usize] != en.u32s[0])
+    {
+        return Ok(None);
+    }
+    Ok(Some(crate::plan::unnest::host::elem_col(el.attno, en.u32s[0], slot)))
 }
 pub extern "C" fn sift_agg_unnest_column(
     p: Option<&mut CAggPlan>,

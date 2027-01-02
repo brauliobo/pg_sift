@@ -32,6 +32,6 @@ pub fn sift_du64g_dedup_bucket(tab_s: &mut [SiftDuPair], p_s: &mut [SiftDuPair])
 pub fn sift_rs_du64_create(budget_bytes: u64) -> Box<SiftRsDistinctU64> {
     Box::new(SiftRsDistinctU64(DistinctU64Core::new(budget_bytes)))
 }
-pub unsafe extern "C" fn sift_rs_du64_drop(d: *mut c_void) {
+pub extern "C" fn sift_rs_du64_drop(d: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(d.cast::<SiftRsDistinctU64>()) };
 }

@@ -165,15 +165,10 @@ fn any_col(p: &CAggPlan, test: fn(&CAggPlan, &CSiftAggCol) -> bool) -> PlanResul
                 let fourth = list_nth(PgRef::from_raw(tq.cast()), 3)?;
                 let ccols = node_inspect(list_nth(fourth, 1)?)?;
                 let det = host_pg::packed_bytes(ccols.u64s[0])?;
-                let bptr = det.data.cast::<u8>();
-                let n = (det.len as u32 as usize) / size_of::<CSiftAggCol>();
-                for i in 0..n {
+                let bytes = crate::guard::opt_slice(det.data.cast::<u8>(), det.len as u32 as usize);
+                for chunk in bytes.chunks_exact(size_of::<CSiftAggCol>()) {
                     let mut col = CSiftAggCol::default();
-                    sift_pg_base::guard::copy_opt(
-                        bptr.add(i * size_of::<CSiftAggCol>()).cast::<CSiftAggCol>(),
-                        &raw mut col,
-                        1,
-                    );
+                    sift_pg_base::guard::copy_opt(chunk.as_ptr().cast::<CSiftAggCol>(), &raw mut col, 1);
                     if read_passes(&col) {
                         return Ok(true);
                     }
@@ -359,42 +354,36 @@ pub(crate) fn unnest_filter_as_case_impl<'un>(
     p: &CAggPlan,
     a: NodeOpt<'un>,
 ) -> PlanResult<Option<PgRef<'un, sift_pg_sys::pg::Aggref>>> {
-    // SAFETY: `p.xseed` (if non-null) and `a` are live PG planner handles.
-    unsafe {
-        if p.elem_rel.is_null() || (!p.xseed.is_null() && (*p.xseed).elem.r#fn >= SAGG_E_EACH) {
-            return Ok(PgRef::from_raw(a.as_ptr().cast()));
-        }
-        let an = node_inspect(a)?;
-        if an.ptrs[1].is_null() || list_len(an.child(0))? != 1 || !an.ptrs[3].is_null() || !an.ptrs[2].is_null() {
-            return Ok(PgRef::from_raw(a.as_ptr().cast()));
-        }
-        let te = node_inspect(list_first(an.child(0))?)?;
-        let expr = te.ptrs[0];
-        let elem_id = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?.i32s[0];
-        if node_inspect(PgRef::from_raw(expr.cast_const().cast()))?.tag == TAG_VAR
-            || expr_type(PgRef::from_raw(expr.cast_const().cast()))? != FLOAT8OID
-            || !planner::varnos(
-                PgRef::from_raw(p.root.cast()),
-                planner::live(list_make2(an.ptrs[1].cast(), expr.cast())?)?,
-            )?
-            .iter()
-            .eq([elem_id as u32])
-        {
-            return Ok(PgRef::from_raw(a.as_ptr().cast()));
-        }
-        let otherwise = make_null_const(FLOAT8OID, -1, 0)?.as_ptr();
-        let case_expr = make_case(
-            planner_node(&(an.ptrs[1]).cast()),
-            planner_node(&expr.cast()),
-            planner_node(&otherwise.cast()),
-            FLOAT8OID,
-        )?
-        .as_ptr()
-        .cast::<PgNode>();
-        let plain = pg_copy(a)?.as_ptr();
-        set_aggregate_filter(sift_pg_base::pg::planner::live(plain)?, None, planner_node(&case_expr.cast()));
-        Ok(PgRef::from_raw(plain.cast()))
+    let as_agg = |n: NodeOpt<'un>| crate::plan::host::invoke::opt_ref!(n.as_ptr());
+    if p.elem_rel.is_null() || p.seed().is_some_and(|x| x.elem.r#fn >= SAGG_E_EACH) {
+        return Ok(as_agg(a));
     }
+    let an = node_inspect(a)?;
+    if an.ptrs[1].is_null() || list_len(an.child(0))? != 1 || !an.ptrs[3].is_null() || !an.ptrs[2].is_null() {
+        return Ok(as_agg(a));
+    }
+    let te = node_inspect(list_first(an.child(0))?)?;
+    let expr = te.child(0);
+    let elem_id = crate::plan::unnest::host::rel_paths(crate::plan::host::invoke::opt_ref!(p.elem_rel))?.i32s[0];
+    let pair = list_make2(an.ptrs[1].cast(), expr.as_ptr())?;
+    if node_inspect(expr)?.tag == TAG_VAR
+        || expr_type(expr)? != FLOAT8OID
+        || !planner::varnos(p.inputs().planner, crate::pg::required_node(&pair)?)?.iter().eq([elem_id as u32])
+    {
+        return Ok(as_agg(a));
+    }
+    let otherwise = make_null_const(FLOAT8OID, -1, 0)?.as_ptr();
+    let case_expr = make_case(
+        planner_node(&(an.ptrs[1]).cast()),
+        planner_node(&expr.as_ptr().cast()),
+        planner_node(&otherwise.cast()),
+        FLOAT8OID,
+    )?
+    .as_ptr()
+    .cast::<PgNode>();
+    let plain = pg_copy(a)?;
+    set_aggregate_filter(crate::pg::required_node(&plain.as_ptr())?, None, planner_node(&case_expr.cast()));
+    Ok(as_agg(plain))
 }
 fn table_datum(c: &CSiftAggCol) -> bool {
     sift_rs_un_col_pred(0, c, col_class(c), false)

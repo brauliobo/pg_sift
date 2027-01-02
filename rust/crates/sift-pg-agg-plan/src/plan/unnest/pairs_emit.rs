@@ -210,7 +210,7 @@ struct GatedPair {
     fact: *const CSiftVec,
     ev: *const CSiftVec,
 }
-unsafe extern "C" fn gated_pair_cb(arg: *mut c_void) {
+extern "C" fn gated_pair_cb(arg: *mut c_void) {
     crate::plan::host::invoke::raw!({
         let gp = &*arg.cast::<GatedPair>();
         sift_un_emit_pairs(gp.em.as_ref(), PgRef::from_raw(gp.fact), PgRef::from_raw(gp.ev), 1);

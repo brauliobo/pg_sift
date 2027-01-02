@@ -382,37 +382,42 @@ fn test_first(root: PlanRootOpt<'_>, f: NodeOpt<'_>, test_dims: NodeList<'_>) ->
     let args = if fn_node.tag == TAG_BOOLEXPR
         && (fn_node.i32s[0] == crate::plan::abi::unnest::AND_EXPR || fn_node.i32s[0] == OR_EXPR)
     {
-        fn_node.ptrs[0]
+        fn_node.child(0)
     } else {
-        ptr::null_mut()
+        None
     };
     let mut first = CSiftAggElemRte::default();
     let mut raises = false;
-    // SAFETY: `root`, `args`, and `test_dims` are live planner handles.
-    unsafe {
-        let unnest = !args.is_null()
-            && exists_unnest(root, list_first(PgRef::from_raw(args.cast()))?, test_dims, &mut first, &mut raises)?;
-        let mut ok = if args.is_null() {
-            let mut neg = false;
-            !test_node(root, f, false, &mut neg)?.as_ptr().is_null()
-        } else {
-            test_first(root, list_first(PgRef::from_raw(args.cast()))?, test_dims)?
-        };
-        for a in list_ptrs(args.cast()).skip(1) {
-            let mut one = CSiftAggElemRte::default();
-            let mut r2 = false;
-            let arm_ok = !crate::plan::unnest::host::contain_subplans(PgRef::from_raw(a.cast()))?
-                || (unnest
-                    && exists_unnest(root, PgRef::from_raw(a.cast()), test_dims, &mut one, &mut r2)?
-                    && !r2
-                    && one.r#fn == first.r#fn
-                    && pg_equal(PgRef::from_raw(one.array.cast()), PgRef::from_raw(first.array.cast()))?
-                    && pg_equal(PgRef::from_raw(one.names.cast()), PgRef::from_raw(first.names.cast()))?
-                    && pg_equal(PgRef::from_raw(one.types.cast()), PgRef::from_raw(first.types.cast()))?);
-            ok &= arm_ok;
-        }
-        Ok(ok)
+    let unnest = args.is_some() && exists_unnest(root, list_first(args)?, test_dims, &mut first, &mut raises)?;
+    let mut ok = if args.is_none() {
+        let mut neg = false;
+        test_node(root, f, false, &mut neg)?.is_some()
+    } else {
+        test_first(root, list_first(args)?, test_dims)?
+    };
+    for a in list_nodes(args).skip(1) {
+        let mut one = CSiftAggElemRte::default();
+        let mut r2 = false;
+        let arm_ok = !crate::plan::unnest::host::contain_subplans(a)?
+            || (unnest
+                && exists_unnest(root, a, test_dims, &mut one, &mut r2)?
+                && !r2
+                && one.r#fn == first.r#fn
+                && pg_equal(
+                    crate::plan::host::invoke::opt_ref!(one.array),
+                    crate::plan::host::invoke::opt_ref!(first.array),
+                )?
+                && pg_equal(
+                    crate::plan::host::invoke::opt_ref!(one.names),
+                    crate::plan::host::invoke::opt_ref!(first.names),
+                )?
+                && pg_equal(
+                    crate::plan::host::invoke::opt_ref!(one.types),
+                    crate::plan::host::invoke::opt_ref!(first.types),
+                )?);
+        ok &= arm_ok;
     }
+    Ok(ok)
 }
 
 fn filter_exists_ordered(
@@ -617,26 +622,21 @@ fn add_or(
 ) -> PlanResult<bool> {
     let group = list_len(b.ors)? + 1;
     let mut arms = ptr::null_mut();
-    // SAFETY: the plan and OR arms are live throughout qualification.
-    unsafe {
-        for arm in or_args.iter().flatten() {
-            let mut q = ptr::null_mut();
-            if !exists_has_subplan_param_inner(Some(arm), inits.params)? && inits.collect(Some(arm))? {
-                q = elem_qual_inner(p, PgRef::from_raw(arm.as_ptr().cast()), true)?.as_ptr();
-            }
-            if q.is_null() && !add_cmp(p, b, PgRef::from_raw(arm.as_ptr().cast()), group)? {
-                return Ok(false);
-            }
-            if !q.is_null() {
-                arms = lappend(arms, q)?;
-            }
+    for arm in or_args.iter().flatten() {
+        let arm_node = opt_abi(Some(arm));
+        let mut q = ptr::null_mut();
+        if !exists_has_subplan_param_inner(Some(arm), inits.params)? && inits.collect(Some(arm))? {
+            q = elem_qual_inner(p, arm_node, true)?.as_ptr();
         }
-        b.ors = PgRef::from_raw(lappend(b.ors.as_ptr(), arms)?);
-        Ok(arms.is_null()
-            || elem_clause_ok(PgRef::from_raw(
-                unnest_or_arms_inner(PgListRef::from_raw(arms.cast()))?.as_ptr().cast(),
-            ))?)
+        if q.is_null() && !add_cmp(p, b, arm_node, group)? {
+            return Ok(false);
+        }
+        if !q.is_null() {
+            arms = lappend(arms, q)?;
+        }
     }
+    b.ors = crate::plan::host::invoke::opt_ref!(lappend(b.ors.as_ptr(), arms)?);
+    Ok(arms.is_null() || elem_clause_ok(opt_abi(unnest_or_arms_inner(crate::plan::host::invoke::opt_list!(arms))?))?)
 }
 
 fn bind_case_node<'un>(n: NodeOpt<'un>, c: &TestCand) -> PlanResult<NodeOpt<'un>> {

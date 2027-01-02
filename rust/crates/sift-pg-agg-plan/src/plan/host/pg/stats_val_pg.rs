@@ -207,7 +207,8 @@ pg_direct!(pub(crate) bytea_const(len: u64, data: NodeOpt<'_>) -> Ptr => {
     let b = pg::palloc(total);
     pg::SET_VARSIZE(b, total);
     if len > 0 {
-        sift_pg_base::guard::copy_opt(data.as_ptr().cast::<u8>(), b.cast::<pg::varlena>().add(1).cast::<u8>(), len as usize);
+        let dst = sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), total);
+        dst[size_of::<pg::varlena>()..].copy_from_slice(sift_pg_base::guard::opt_slice(data.as_ptr().cast::<u8>(), len as usize));
     }
     pg::makeConst(BYTEAOID, -1, 0, -1, pg::PointerGetDatum(b), false, false).cast()
 });

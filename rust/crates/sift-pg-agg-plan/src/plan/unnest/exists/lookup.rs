@@ -38,7 +38,7 @@ pub(super) fn query_has_tablesample(
     let context = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
     Ok(host_pg::walk_query(query.as_ptr().cast(), callback, context, QTW_EXAMINE_RTES_BEFORE)? != 0)
 }
-unsafe extern "C" fn tablesample_walk_cb(
+extern "C" fn tablesample_walk_cb(
     node: *mut c_void,
     root: *mut c_void,
     st: *mut SiftStatus,

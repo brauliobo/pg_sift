@@ -12,9 +12,9 @@ use crate::plan::tail::rows_out::{below_join_strip_mut, placeholder_values_impl}
 use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_COALESCE, TAG_JSONEXPR, TAG_MINMAX, TAG_PARAM, TAG_PHV, TAG_ROWCOMPARE,
-    TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, lappend, list_concat, list_concat_copy, list_copy, list_first, list_len,
-    list_make1, list_make2, list_nodes, list_nth, list_ptrs, make_bool_const, mcxt_alloc, node_append, node_children,
-    node_inspect, node_list1, node_list2, opt_node, pg_copy, pull_var_clause,
+    TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, list_concat, list_concat_copy, list_copy, list_first, list_len, list_make1,
+    list_nodes, list_nth, list_ptrs, make_bool_const, mcxt_alloc, node_append, node_children, node_inspect, node_list1,
+    node_list2, opt_node, pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -29,7 +29,6 @@ use sift_agg_vexpr::late_gates::{GateKind, GateNode, LateGateHost, gates_late};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_abi::vector::CSiftVec;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
@@ -102,49 +101,42 @@ pub fn late_joined_inner(x: &CSiftAggExt) -> PlanResult<bool> {
 
 fn gate_node<'un>(p: &CAggPlan, n: NodeOpt<'un>) -> PlanResult<(GateKind, NodeOpt<'un>)> {
     let ni = node_inspect(n)?;
-    // SAFETY: `p.root` and `ni.ptrs` are valid PG planner nodes.
-    unsafe {
-        if ni.tag == TAG_CASEEXPR {
-            let lateral = sift_agg_is_lateral_arm_case(crate::pg::opt_abi(p.inputs().planner), crate::pg::opt_abi(n))?;
-            let mut kids = ptr::null_mut();
+    if ni.tag == TAG_CASEEXPR {
+        let lateral = sift_agg_is_lateral_arm_case(crate::pg::opt_abi(p.inputs().planner), crate::pg::opt_abi(n))?;
+        let mut kids = None;
+        if !lateral {
+            kids = node_append(kids, ni.child(0))?;
+        }
+        for i_item in list_nodes(ni.child(1)) {
+            let w = node_inspect(i_item)?;
             if !lateral {
-                kids = lappend(kids, ni.ptrs[0].cast())?;
+                kids = node_append(kids, w.child(0))?;
             }
-            for i_item in list_iter_ptr::<PgNode>(ni.ptrs[1].cast()) {
-                let w = node_inspect(PgRef::from_raw(i_item))?;
-                if !lateral {
-                    kids = lappend(kids, w.ptrs[0].cast())?;
-                }
-                kids = lappend(kids, w.ptrs[1].cast())?;
-            }
-            kids = lappend(kids, ni.ptrs[2].cast())?;
-            return Ok((if lateral { GateKind::LateralCase } else { GateKind::Case }, PgRef::from_raw(kids)));
+            kids = node_append(kids, w.child(1))?;
         }
-        if ni.tag == TAG_COALESCE
-            || (ni.tag == TAG_BOOLEXPR
-                && (ni.i32s[0] == crate::plan::abi::unnest::AND_EXPR
-                    || ni.i32s[0] == crate::plan::abi::unnest::OR_EXPR))
-        {
-            return Ok((GateKind::FirstAlways, PgRef::from_raw(ni.ptrs[0].cast())));
-        }
-        if ni.tag == TAG_MINMAX {
-            return Ok((GateKind::Opaque, None));
-        }
-        if ni.tag == TAG_ROWCOMPARE {
-            return Ok((
-                GateKind::RowCompare,
-                list_concat_copy(PgRef::from_raw(ni.ptrs[0].cast()), PgRef::from_raw(ni.ptrs[1].cast()))?,
-            ));
-        }
-        if ni.tag == TAG_JSONEXPR {
-            let mut kids = ptr::null_mut();
-            for j in 0..5 {
-                kids = lappend(kids, ni.ptrs[j].cast())?;
-            }
-            return Ok((GateKind::Json, PgRef::from_raw(kids)));
-        }
-        Ok((GateKind::Other, node_children(n)?))
+        kids = node_append(kids, ni.child(2))?;
+        return Ok((if lateral { GateKind::LateralCase } else { GateKind::Case }, kids));
     }
+    if ni.tag == TAG_COALESCE
+        || (ni.tag == TAG_BOOLEXPR
+            && (ni.i32s[0] == crate::plan::abi::unnest::AND_EXPR || ni.i32s[0] == crate::plan::abi::unnest::OR_EXPR))
+    {
+        return Ok((GateKind::FirstAlways, ni.child(0)));
+    }
+    if ni.tag == TAG_MINMAX {
+        return Ok((GateKind::Opaque, None));
+    }
+    if ni.tag == TAG_ROWCOMPARE {
+        return Ok((GateKind::RowCompare, list_concat_copy(ni.child(0), ni.child(1))?));
+    }
+    if ni.tag == TAG_JSONEXPR {
+        let mut kids = None;
+        for j in 0..5 {
+            kids = node_append(kids, ni.child(j))?;
+        }
+        return Ok((GateKind::Json, kids));
+    }
+    Ok((GateKind::Other, node_children(n)?))
 }
 
 struct PlanGates<'a>(&'a mut CAggPlan);
@@ -224,52 +216,44 @@ fn has_late_column(e: &CSiftAggXElem) -> bool {
 
 pub fn late_probe_plan_inner<'un>(p: &mut CAggPlan, ok: &mut bool) -> PlanResult<NodeOpt<'un>> {
     *ok = true;
-    unsafe {
-        if !p.seed().is_some_and(|x| has_late_column(&x.elem)) {
-            return Ok(None);
-        }
-        let inputs = p.inputs();
-        let Some(elem) = inputs.element else {
-            return list_make1(list_make1(make_bool_const(true, false)?.as_ptr())?).map(|p| PgRef::from_raw(p));
-        };
-        let fact_id = inputs.base.map_or(0, |r| r.relid());
-        let elem_id = elem.relid();
-        let mut items = ptr::null_mut();
-        let gexprs = group_exprs_of_rs(PgRef::from_raw(p.root.cast()))?;
-        for key in gexprs.iter().flatten() {
-            let it =
-                item_of(p, fact_id, elem_id, None, PgRef::from_raw(list_make1(key.as_ptr().cast())?), ok)?.as_ptr();
-            if !it.is_null() {
-                items = lappend(items, it)?;
-            }
-        }
-        let reltarget = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.out.cast()))?.arg4;
-        let exprs = vn_rewrite_target_opts_impl(PgRef::from_raw(reltarget.cast()), true)?;
-        let parse = root_info(PgRef::from_raw(p.root))?.arg0;
-        let having_q = node_inspect(PgRef::from_raw(parse))?.ptrs[3];
-        let having = vn_rewrite_aggs_opts_impl(PgRef::from_raw(having_q.cast()), true)?;
-        let all_nodes = pull_var_clause(
-            PgRef::from_raw(list_make2(exprs.as_ptr(), having.as_ptr())?),
-            PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS,
-        )?
-        .as_ptr();
-        for n in list_ptrs(all_nodes) {
-            let an = node_inspect(PgRef::from_raw(n))?;
-            if an.tag != TAG_AGGREF {
-                continue;
-            }
-            let mut args = ptr::null_mut();
-            for j_item in list_iter_ptr::<PgNode>(an.ptrs[0].cast()) {
-                let te = node_inspect(PgRef::from_raw(j_item))?;
-                args = lappend(args, te.ptrs[0].cast())?;
-            }
-            let it = item_of(p, fact_id, elem_id, an.child(1), PgRef::from_raw(args), ok)?.as_ptr();
-            if !it.is_null() {
-                items = lappend(items, it)?;
-            }
-        }
-        Ok(PgRef::from_raw(items))
+    if !p.seed().is_some_and(|x| has_late_column(&x.elem)) {
+        return Ok(None);
     }
+    let inputs = p.inputs();
+    let Some(elem) = inputs.element else {
+        return node_list1(node_list1(make_bool_const(true, false)?)?);
+    };
+    let fact_id = inputs.base.map_or(0, |r| r.relid());
+    let elem_id = elem.relid();
+    let mut items = None;
+    let gexprs = group_exprs_of_rs(opt_node!(p.root))?;
+    for key in gexprs.iter().flatten() {
+        let it = item_of(p, fact_id, elem_id, None, node_list1(crate::pg::opt_abi(Some(key)))?, ok)?;
+        if it.is_some() {
+            items = node_append(items, it)?;
+        }
+    }
+    let reltarget = crate::plan::unnest::host::rel_paths(opt_node!(p.out))?.arg4;
+    let exprs = vn_rewrite_target_opts_impl(opt_node!(reltarget), true)?;
+    let parse = root_info(opt_node!(p.root))?.arg0;
+    let having_q = node_inspect(opt_node!(parse))?.child(3);
+    let having = vn_rewrite_aggs_opts_impl(having_q, true)?;
+    let all_nodes = pull_var_clause(node_list2(exprs, having)?, PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS)?;
+    for n in list_nodes(all_nodes) {
+        let an = node_inspect(n)?;
+        if an.tag != TAG_AGGREF {
+            continue;
+        }
+        let mut args = None;
+        for j_item in list_nodes(an.child(0)) {
+            args = node_append(args, node_inspect(j_item)?.child(0))?;
+        }
+        let it = item_of(p, fact_id, elem_id, an.child(1), args, ok)?;
+        if it.is_some() {
+            items = node_append(items, it)?;
+        }
+    }
+    Ok(items)
 }
 
 pub fn late_where_plan_inner<'un>(p: &'un CAggPlan) -> PlanResult<NodeOpt<'un>> {

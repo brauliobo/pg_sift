@@ -186,7 +186,7 @@ pub fn dimcache_same_storage(e: &DimEnt, t: &SiftDimTry) -> Result<bool, SiftErr
         Ok(rel_loc_eq(&e.index_loc, &t.index_loc) && ca::desc_equal(ed, td)?)
     }
 }
-pub unsafe extern "C" fn dimcache_pin_release_cb(arg: *mut c_void) {
+pub extern "C" fn dimcache_pin_release_cb(arg: *mut c_void) {
     unsafe {
         if arg.is_null() {
             return;

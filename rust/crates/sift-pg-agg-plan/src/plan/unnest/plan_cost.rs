@@ -39,7 +39,7 @@ use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLT_VARLENA};
 use sift_cost::card_stats::card_mean;
 use sift_host::SiftError;
 use sift_pg_agg_exec::par::path::read_rows;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 fn quals_of<'un>(quals: NodeOpt<'un>, params: bool) -> PlanResult<NodeOpt<'un>> {
     let mut out = None;
@@ -258,42 +258,37 @@ pub fn unnest_pairs_cost_inner(p: &mut CAggPlan, in_rows: f64) -> PlanResult<f64
     }
 }
 pub(crate) fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) -> PlanResult<bool> {
-    // SAFETY: caller provides a live `CAggPlan` with valid PG planner handles.
-    unsafe {
-        let map = p.xseed.as_ref().is_some_and(|x| matches!(x.elem.r#fn, SAGG_E_EACH | SAGG_E_EACH_TEXT));
-        let per_row = if map { UnnestStats::new(p).elems_per_row()? } else { -1.0 };
-        if per_row < 0.0 {
-            return Ok(false);
-        }
-        let all_base = crate::plan::unnest::host::planner_info(PgRef::from_raw(p.root.cast()))?.arg3;
-        if PgSet::from_raw(all_base.cast()).iter().take(3).count() != 2 {
-            return Ok(false);
-        }
-        let rel_i = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.rel.cast()))?;
-        if rel_i.arg6.is_null() {
-            return Ok(false);
-        }
-        if inspect::disabled(crate::pg::required_node(&rel_i.arg6)?) != 0 {
-            return Ok(false);
-        }
-        let open_pages = with_card_view(p.relid, p.is_table, |view| {
-            Ok(1.0 + view.map_or(0.0, |v| (v.get().nfiles as f64).max(1.0)))
-        })?;
-
-        let spc_random = crate::plan::host::pg::page_costs(u64::from(rel_i.u32s[0]))?.random;
-        let native_read = native_read_cost_rs(p.inputs().planner, sift_pg_base::pg::planner::live(p.rel)?)?;
-        let element = p.inputs().element.ok_or_else(|| SiftError::invariant("missing unnest element relation"))?;
-        let elem_total = path_total_cost(element.cheapest_total_path());
-        let (cpu_op, cpu_tup, _, _, _) = pg_globals()?;
-        let cost = sift_rs_un_native_map_cost(native_read, rel_i.f64s[0], elem_total, per_row, cpu_tup, cpu_op);
-        if cost < startup_cost + open_pages * spc_random {
-            let why =
-                "a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan";
-            refuse::agg_refuse_rs("single", AGG_REFUSE_COST, Some(why), 0.0, -1.0)?;
-            return Ok(true);
-        }
-        Ok(false)
+    let map = p.seed().is_some_and(|x| matches!(x.elem.r#fn, SAGG_E_EACH | SAGG_E_EACH_TEXT));
+    let per_row = if map { UnnestStats::new(p).elems_per_row()? } else { -1.0 };
+    if per_row < 0.0 {
+        return Ok(false);
     }
+    let inputs = p.inputs();
+    let Some(planner) = inputs.planner else { return Ok(false) };
+    if planner.all_baserels().iter().take(3).count() != 2 {
+        return Ok(false);
+    }
+    let Some(base) = inputs.base else { return Ok(false) };
+    let Some(path) = base.cheapest_total_path() else { return Ok(false) };
+    if inspect::disabled(path) != 0 {
+        return Ok(false);
+    }
+    let open_pages =
+        with_card_view(p.relid, p.is_table, |view| Ok(1.0 + view.map_or(0.0, |v| (v.get().nfiles as f64).max(1.0))))?;
+    let rel_i = crate::plan::unnest::host::rel_paths(crate::pg::opt_abi(Some(base)))?;
+    let spc_random = crate::plan::host::pg::page_costs(u64::from(rel_i.u32s[0]))?.random;
+    let native_read = native_read_cost_rs(Some(planner), base)?;
+    let element = inputs.element.ok_or_else(|| SiftError::invariant("missing unnest element relation"))?;
+    let elem_total = path_total_cost(element.cheapest_total_path());
+    let (cpu_op, cpu_tup, _, _, _) = pg_globals()?;
+    let cost = sift_rs_un_native_map_cost(native_read, rel_i.f64s[0], elem_total, per_row, cpu_tup, cpu_op);
+    if cost < startup_cost + open_pages * spc_random {
+        let why =
+            "a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan";
+        refuse::agg_refuse_rs("single", AGG_REFUSE_COST, Some(why), 0.0, -1.0)?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 fn path_total_cost(path: Option<PgRef<'_, sys::Path>>) -> f64 {
     path.map_or(0.0, |path| path.total_cost())
@@ -307,39 +302,35 @@ fn try_fact(
     extra: NodeOpt<'_>,
     group_exprs: NodeOpt<'_>,
 ) -> PlanResult<()> {
-    unsafe {
-        let root = crate::plan::pb::host_ref(Some(planner));
-        if !fact_ok(root, crate::pg::opt_abi(Some(fact)))? {
-            return Ok(());
-        }
-        let mut rte = CSiftAggElemRte::default();
-        if !elem.joininfo().is_empty() || !unnest_rte_joined_inner(planner.node(), fact.node(), elem.node(), &mut rte)?
-        {
-            return Ok(());
-        }
-
-        let Some(left) = join_kind(planner, elem.relid()) else { return Ok(()) };
-        let having = extra_having(extra)?;
-        let in_rows = input_rel.rows();
-        for_each_source_plan(
-            root,
-            PgRef::from_raw(fact.as_ptr().cast()),
-            crate::plan::pb::host_ref(Some(input_rel)),
-            crate::pg::opt_abi(Some(output_rel)),
-            |_| Ok(true),
-            |p, _s_i, _rel| {
-                if unnest_seed_inner(p, crate::pg::opt_abi(Some(elem)), &rte, left)? {
-                    p.check_path_avg = p.has_float8_paths_bounded();
-                    unnest_tests_beside_inner(p, &rte, crate::pg::opt_abi(Some(output_rel)), extra, None)?;
-                    if compile_on(p, extra, group_exprs)? && unnest_ready_inner(p)? {
-                        let pc = unnest_pairs_cost_inner(p, in_rows)?;
-                        plan_add_path(p, group_exprs, having, 0.0, pc, in_rows)?;
-                    }
-                }
-                Ok(true)
-            },
-        )
+    let root = crate::plan::pb::host_ref(Some(planner));
+    if !fact_ok(root, crate::pg::opt_abi(Some(fact)))? {
+        return Ok(());
     }
+    let mut rte = CSiftAggElemRte::default();
+    if !elem.joininfo().is_empty() || !unnest_rte_joined_inner(planner.node(), fact.node(), elem.node(), &mut rte)? {
+        return Ok(());
+    }
+    let Some(left) = join_kind(planner, elem.relid()) else { return Ok(()) };
+    let having = extra_having(extra)?;
+    let in_rows = input_rel.rows();
+    for_each_source_plan(
+        root,
+        crate::pg::opt_abi(Some(fact)),
+        crate::plan::pb::host_ref(Some(input_rel)),
+        crate::pg::opt_abi(Some(output_rel)),
+        |_| Ok(true),
+        |p, _s_i, _rel| {
+            if unnest_seed_inner(p, crate::pg::opt_abi(Some(elem)), &rte, left)? {
+                p.check_path_avg = p.has_float8_paths_bounded();
+                unnest_tests_beside_inner(p, &rte, crate::pg::opt_abi(Some(output_rel)), extra, None)?;
+                if compile_on(p, extra, group_exprs)? && unnest_ready_inner(p)? {
+                    let pc = unnest_pairs_cost_inner(p, in_rows)?;
+                    plan_add_path(p, group_exprs, having, 0.0, pc, in_rows)?;
+                }
+            }
+            Ok(true)
+        },
+    )
 }
 pub fn sift_agg_unnest_apply_rel(
     planner: PgRef<'_, sys::PlannerInfo>,

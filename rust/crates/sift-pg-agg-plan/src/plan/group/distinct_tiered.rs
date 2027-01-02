@@ -8,7 +8,7 @@ use sift_planner::distinct_u64::SiftDuStats;
 pub fn sift_rs_tiered_create(budget_bytes: u64) -> Box<SiftRsTieredSet> {
     Box::new(SiftRsTieredSet(TieredSetCore::new(budget_bytes)))
 }
-pub unsafe extern "C" fn sift_rs_tiered_drop(ts: *mut c_void) {
+pub extern "C" fn sift_rs_tiered_drop(ts: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(ts.cast::<SiftRsTieredSet>()) };
 }
 pub fn add_slow(

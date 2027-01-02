@@ -112,24 +112,7 @@ pub(crate) fn elem_col(attno: i32, typid: u32, slot: i32) -> CSiftAggCol {
     CSiftAggCol { attno, typid, src: crate::abi::consts::SAGG_SRC_ELEM, slot, ..Default::default() }
 }
 /* ---- Catalog helpers ---- */
-sift_pg_base::pg_backend_local! {
-    static TYPE_LAYOUT_CACHE: core::cell::RefCell<[(u32, i16, bool, i8); 64]> =
-        const { core::cell::RefCell::new([(0, 0, false, 0); 64]) };
-}
 pub fn get_typlenbyvalalign(oid: u32) -> PlanResult<(i16, bool, i8)> {
-    if oid != 0 && oid < 16384 {
-        let slot = (oid as usize) & 63;
-        if let Some(hit) = TYPE_LAYOUT_CACHE.with_borrow(|tbl| {
-            let e = tbl[slot];
-            (e.0 == oid).then_some((e.1, e.2, e.3))
-        }) {
-            return Ok(hit);
-        }
-        let a = pg::type_layout(oid)?;
-        let val = (a.len as i16, a.byval != 0, a.align as i8);
-        TYPE_LAYOUT_CACHE.with_borrow_mut(|tbl| tbl[slot] = (oid, val.0, val.1, val.2));
-        return Ok(val);
-    }
     let a = pg::type_layout(oid)?;
     Ok((a.len as i16, a.byval != 0, a.align as i8))
 }
@@ -435,7 +418,7 @@ struct MutatorRun<'un, C> {
     step: MutStep<'un, C>,
     fault: &'static str,
 }
-unsafe extern "C" fn mutator_run_cb<C>(
+extern "C" fn mutator_run_cb<C>(
     n: *mut core::ffi::c_void,
     ctx: *mut core::ffi::c_void,
     st: *mut sift_abi::SiftStatus,

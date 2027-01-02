@@ -9,7 +9,7 @@ use sift_planner::distinct_u64::{SiftDuStats, du64_pair_hash};
 pub fn sift_rs_du64g_create(budget_bytes: u64, radix_cap: u64) -> Box<SiftRsDu64G> {
     Box::new(SiftRsDu64G(Du64GCore::new(budget_bytes, radix_cap)))
 }
-pub unsafe extern "C" fn sift_rs_du64g_drop(d: *mut c_void) {
+pub extern "C" fn sift_rs_du64g_drop(d: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(d.cast::<SiftRsDu64G>()) };
 }
 pub fn add_batch(

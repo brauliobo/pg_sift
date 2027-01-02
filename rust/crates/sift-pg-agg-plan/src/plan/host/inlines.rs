@@ -260,7 +260,8 @@ pub fn sift_bytes_put(b: NodeOpt<'_>, p: NodeOpt<'_>, n: u32) -> Result<(), Sift
                     pg::resize(br.buf.cast(), u64::from(ncap))?.cast()
                 };
             }
-            sift_pg_base::guard::copy_opt(p.as_ptr().cast::<u8>(), br.buf.add(br.len as usize), n as usize);
+            let dst = sift_pg_base::guard::opt_slice_mut(br.buf, need as usize);
+            dst[br.len as usize..].copy_from_slice(sift_pg_base::guard::opt_slice(p.as_ptr().cast::<u8>(), n as usize));
         }
         br.len += n;
         Ok(())

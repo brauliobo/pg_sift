@@ -42,10 +42,19 @@ pub unsafe extern "C" fn sift_agg_spec_count_only(spec: *const CSiftAggSpec) -> 
         let Some(s) = spec.as_ref() else {
             return false;
         };
-        let naggs = s.calls.len();
-        let calls = &s.calls[..naggs];
-        let pairs: Vec<(u32, i32)> = calls.iter().map(|c| (c.kind, c.fclause)).collect();
-        spec_count_only(s.keys.count(), s.sets.count(), s.nbins, s.nfilters, &pairs)
+        let calls = &s.calls[..s.calls.len()];
+        let mut stack = [(0u32, 0i32); 64];
+        let mut heap;
+        let pairs: &[(u32, i32)] = if calls.len() <= stack.len() {
+            for (dst, c) in stack.iter_mut().zip(calls) {
+                *dst = (c.kind, c.fclause);
+            }
+            &stack[..calls.len()]
+        } else {
+            heap = calls.iter().map(|c| (c.kind, c.fclause)).collect::<Vec<_>>();
+            &mut heap
+        };
+        spec_count_only(s.keys.count(), s.sets.count(), s.nbins, s.nfilters, pairs)
     }
 }
 pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) {

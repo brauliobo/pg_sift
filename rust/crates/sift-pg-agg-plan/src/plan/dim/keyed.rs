@@ -98,7 +98,7 @@ impl Drop for ScopeLockGuard<'_> {
     }
 }
 
-unsafe extern "C" fn probe_abort_cb(arg: *mut c_void) {
+extern "C" fn probe_abort_cb(arg: *mut c_void) {
     // SAFETY: registered via `pg_mcxt_register` with live `RsKeyedDim` pointer.
     unsafe {
         if arg.is_null() {

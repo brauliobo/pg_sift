@@ -166,15 +166,11 @@ fn open_pred(
     let spec_node = crate::pg::opt_abi(spec.node());
     let ccols = node_inspect(list_nth(spec_node, 1)?)?;
     let detoast = pg::packed_bytes(ccols.u64s[0])?;
-    let bptr = detoast.data.cast::<u8>();
-    let nin = ((detoast.len as u32 as usize) / size_of::<CSiftAggCol>()) as i32;
+    let bytes = crate::plan::host::invoke::slice_opt!(detoast.data.cast::<u8>(), detoast.len as u32 as usize);
+    let nin = bytes.len() / size_of::<CSiftAggCol>();
     let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
-    for i in 0..nin as usize {
-        crate::plan::host::invoke::copy_bytes!(
-            bptr.add(i * size_of::<CSiftAggCol>()).cast::<CSiftAggCol>(),
-            &raw mut pr.col[i],
-            1
-        );
+    for (i, chunk) in bytes.chunks_exact(size_of::<CSiftAggCol>()).enumerate() {
+        crate::plan::host::invoke::copy_bytes!(chunk.as_ptr().cast::<CSiftAggCol>(), &raw mut pr.col[i], 1);
         pr.attr_slot[i] = -1;
         pin[i] = CSiftAggPgIn { typid: pr.col[i].typid, scale: pr.col[i].scale };
         if pr.col[i].src == SAGG_SRC_ATTR {
@@ -191,7 +187,7 @@ fn open_pred(
                     .as_ptr();
         }
     }
-    let pg_node = pgexpr_open(cx, list_first(spec_node)?, &pin[..nin as usize])?;
+    let pg_node = pgexpr_open(cx, list_first(spec_node)?, &pin[..nin])?;
     pr.pg = pg_node.as_ptr();
     if let Some(params) = params {
         let _ = pgexpr_info(pg_node, crate::pg::opt_abi(Some(params)), 0)?;
