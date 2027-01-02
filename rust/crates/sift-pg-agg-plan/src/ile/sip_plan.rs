@@ -499,27 +499,21 @@ fn sip_scan<'a>(
         planner::live(scan)
     }
 }
-pub unsafe extern "C" fn sift_agg_sip_plan_init(
-    rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut PgList,
-    clauses: *mut PgList,
-    methods: *const c_void,
+pub extern "C" fn sift_agg_sip_plan_init(
+    rel: Option<PgRef<'_, sys::RelOptInfo>>,
+    best: Option<PgRef<'_, sys::CustomPath>>,
+    tlist: PgListRef<'_, Node>,
+    clauses: PgListRef<'_, Node>,
+    methods: Option<PgRef<'_, sys::CustomScanMethods>>,
     priv_a: c_int,
     priv_b: c_int,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        unsafe {
-            sip_scan(
-                planner::live(rel)?,
-                planner::live(best)?,
-                PgListRef::from_raw(tlist.cast()),
-                PgListRef::from_raw(clauses.cast()),
-                planner::live(methods)?,
-                [priv_a, priv_b].map(|item| item as usize),
-            )
+        let (Some(rel), Some(best), Some(methods)) = (rel, best, methods) else {
+            return Err(SiftError::invariant("the planner has no such object"));
+        };
+        sip_scan(rel, best, tlist, clauses, methods, [priv_a, priv_b].map(|item| item as usize))
             .map(|scan| scan.as_ptr().cast())
-        }
     })
 }
 #[unsafe(no_mangle)]

@@ -171,14 +171,20 @@ pub unsafe extern "C" fn sift_agg_array_ints(
         }
     })
 }
-pub unsafe extern "C" fn sift_agg_inset_of(
-    keep: *mut sift_abi::HostMemCtx,
-    clause: *const c_void,
+pub extern "C" fn sift_agg_inset_of(
+    keep: McxtRef<'_>,
+    clause: Expr<'_>,
     relid: u32,
-    params: *mut c_void,
-    inp: *mut SiftAggInputC,
-    out: *mut CSiftAggInSet,
+    params: Option<PgRef<'_, sys::ParamListInfoData>>,
+    inp: Option<&mut SiftAggInputC>,
+    out: Option<&mut CSiftAggInSet>,
 ) -> bool {
+    let (Some(inp), Some(out)) = (inp, out) else { return false };
+    let clause = clause.map_or(ptr::null(), |n| n.as_ptr().cast::<c_void>());
+    let keep = keep.as_ptr();
+    let params = params.map_or(ptr::null_mut(), |p| p.as_ptr().cast::<c_void>());
+    let inp: *mut SiftAggInputC = inp;
+    let out: *mut CSiftAggInSet = out;
     unsafe {
         ile_pg_entry!(false, {
             let sa = if node_tag(planner_node(&clause.cast_mut().cast())) == TAG_RESTRICTINFO {

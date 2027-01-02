@@ -114,11 +114,16 @@ pub fn sift_agg_star_reusable(r: &CSiftAggStarRun) -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_star_found_col(r: *const CSiftAggStarRun, d: c_int, col: *mut c_void) -> bool {
+pub extern "C" fn sift_agg_star_found_col(
+    r: Option<&CSiftAggStarRun>,
+    d: c_int,
+    col: Option<&mut sift_pg_base::abi::agg_types::CSiftAggCol>,
+) -> bool {
+    let (Some(r), Some(col)) = (r, col) else { return false };
     unsafe {
         s1_pg_call(false, || {
-            let Some(f) = (&*r).found(d as usize) else { return Ok(false) };
-            *col.cast() = crate::plan::join::lookup_found::sift_agg_found_col(f);
+            let Some(f) = r.found(d as usize) else { return Ok(false) };
+            *col = crate::plan::join::lookup_found::sift_agg_found_col(f);
             Ok(true)
         })
     }
