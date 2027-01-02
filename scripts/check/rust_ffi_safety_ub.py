@@ -167,10 +167,16 @@ CLEANUP_CALLEE = re.compile(
 CRITICAL_DROP_FILES = frozenset({
     "rust/crates/sift-pg-agg-exec/src/abi/host_shims.rs",
     "rust/crates/sift-pg-agg-exec/src/filter/eval.rs",
+    "rust/crates/sift-pg-agg-exec/src/pipe/exec.rs",
+    "rust/crates/sift-pg-agg-plan/src/ile/util.rs",
+    "rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan.rs",
+    "rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan_compile.rs",
+    "rust/crates/sift-pg-agg-plan/src/plan/scope/keys_cube/two_level_mat_cte_arm.rs",
     "rust/crates/sift-pg-col/src/scope/host_a2.rs",
     "rust/crates/sift-pg-col/src/scope/journal_helpers.rs",
     "rust/crates/sift-pg-table/src/leaf/lock/tier1.rs",
     "rust/crates/sift-pg-table/src/leaf/lock_ops.rs",
+    "rust/crates/sift-pg-table/src/leaf/slot_fetch/ops.rs",
     "rust/crates/sift-pg-table/src/lock/row.rs",
     "rust/crates/sift-pg-table/src/lock/tier1.rs",
     "rust/crates/sift-pg-f2-storage/src/manifest/core_f2_wrap_mf.rs",
@@ -256,6 +262,13 @@ def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):
         audit["pg_candidates"].append((rel, crate, line_of(m.start(3)), name, owner))
 
     for m in DROP_SUFFIX.finditer(prod):
+        if m[1] in ("is_ok", "is_err"):
+            recv = re.search(r"\b(\w+)\s*$", prod[max(0, m.start() - 60):m.start()])
+            if recv and re.search(rf"(?:\breturn\s+{recv[1]}\b|\b{recv[1]}\s*\?|\b{recv[1]}\s*\}})", prod[m.end():m.end() + 300]):
+                continue
+        if m[1] == "unwrap_or_else" and m.end() - 1 in pairs:
+            if "write_error(" in prod[m.end():pairs[m.end() - 1]]:
+                continue
         call(m.start(), m[1].startswith("is_"))
     for m in DROP_PREFIX.finditer(prod):
         pos = m.end()
@@ -270,7 +283,7 @@ def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):
             if not re.match(r",\s*Ok\s*\(", prod[pos:]):
                 continue
             arg = prod[m.end():pos].strip()
-            if re.fullmatch(r"\w+", arg) and re.search(rf"\b{arg}\s*\?", prod[pos:pos + 300]):
+            if re.fullmatch(r"\w+", arg) and re.search(rf"(?:\breturn\s+{arg}\b|\b{arg}\s*\?|\b{arg}\.map\()", prod[pos:pos + 300]):
                 continue
         if pos < len(prod) and prod[pos] != "?":
             call(pos)

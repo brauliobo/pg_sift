@@ -717,6 +717,14 @@ def _run_selftest_cases(root):
             "    let _ = host_out(0, |o, eb| r.read(o, eb))?;\n"
             "    let closed = pg_try(|eb| r.close(eb));\n"
             "    closed.and(Ok(r.flag))\n"
+            "}\n"
+            "fn good_prop(r: &mut Req, err: *mut SiftErrBuf) -> Result<(), SiftError> {\n"
+            "    let res = pg_try(|eb| r.call(eb));\n"
+            "    if res.is_ok() { r.note(); }\n"
+            "    let m = pg_try(|eb| r.open(eb));\n"
+            "    if !matches!(m, Ok(())) { return m; }\n"
+            "    let _ = pg_try(|eb| r.check(eb)).unwrap_or_else(|e| { write_error(err, &e); });\n"
+            "    res\n"
             "}\n",
             encoding="utf-8",
         )
