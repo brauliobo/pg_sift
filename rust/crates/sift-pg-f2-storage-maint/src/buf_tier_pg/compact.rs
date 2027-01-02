@@ -396,11 +396,10 @@ pub unsafe extern "C" fn sift_f2c_par_env(
 ) {
     // SAFETY: `rel` and all output pointers are valid.
     unsafe {
-        let mut workers = sift_vacuum_parallel_workers;
         #[cfg(feature = "testing")]
-        {
-            workers = workers.max(sift_test_compact_parallel_workers);
-        }
+        let workers = sift_vacuum_parallel_workers.max(sift_test_compact_parallel_workers);
+        #[cfg(not(feature = "testing"))]
+        let workers = sift_vacuum_parallel_workers;
         *w = workers;
         let rel_d = &*rel.cast::<pg::RelationData>();
         let local_bufs = (*rel_d.rd_rel).relpersistence == pg::RELPERSISTENCE_TEMP as c_char;

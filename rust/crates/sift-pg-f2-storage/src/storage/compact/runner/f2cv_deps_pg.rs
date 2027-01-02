@@ -119,9 +119,10 @@ pub fn sift_f2c_par_read_wide(
 }
 
 pub fn sift_f2c_par_dsm_fail(tag: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
-    let res = unsafe {
-        pg_try_call(|| {
-            #[cfg(feature = "testing")]
+    let res = pg_try_call(|| {
+        #[cfg(feature = "testing")]
+        // SAFETY: `sift_test_dsm_fail` and `tag` are null-checked before reading as C strings.
+        unsafe {
             if !sift_test_dsm_fail.is_null() && !tag.is_null() {
                 let hay = cstr_or_empty(sift_test_dsm_fail);
                 let needle = cstr_or_empty(tag);
@@ -134,9 +135,9 @@ pub fn sift_f2c_par_dsm_fail(tag: *const c_char, err: *mut SiftErrBuf) -> SiftSt
                     );
                 }
             }
-            let _ = tag;
-        })
-    };
+        }
+        let _ = tag;
+    });
     write_err_status(res, err)
 }
 

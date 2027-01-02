@@ -5,7 +5,9 @@ use crate::preagg::pdl::derived_run::sift_derived_scalar_datum;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64};
+use core::sync::atomic::{AtomicBool, AtomicI32};
+#[cfg(feature = "testing")]
+use core::sync::atomic::{AtomicI64, AtomicU64};
 use sift_abi::handles::{SiftParLeader, SiftParMember, SiftSpool, SiftSpoolArena};
 use sift_abi::{HostRel, PgSharedFileSet};
 use sift_host::{SiftError, SqlState};
@@ -627,18 +629,19 @@ pub(super) fn sift_pdl_pg_test_phase_wait(u0: u64) -> Result<(), SiftError> {
 }
 
 pub(super) fn sift_pdl_pg_get_current_timestamp(p0: *mut c_void) -> Result<i64, SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            #[cfg(feature = "testing")]
+    pg_try_call(|| {
+        #[cfg(feature = "testing")]
+        // SAFETY: `p0` is null-checked before dereferencing as `CPdlRefreshIoSnap`.
+        unsafe {
             if !p0.is_null() {
                 let snap = &mut *p0.cast::<CPdlRefreshIoSnap>();
                 snap.io = pge::pgBufferUsage;
                 snap.wal = pge::pgWalUsage;
             }
-            let _ = p0;
-            pg::GetCurrentTimestamp()
-        })
-    }
+        }
+        let _ = p0;
+        pg::GetCurrentTimestamp()
+    })
 }
 
 pub(super) fn sift_pdl_pg_elog(p0: *const c_void, u0: u64) -> Result<(), SiftError> {

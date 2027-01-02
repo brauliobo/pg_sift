@@ -1,6 +1,8 @@
 //! Tiering, TTL, drop-parts, and testing SQL entrypoints ported from `postgres/buf/tier/compact.c`.
 
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
+#[cfg(feature = "testing")]
+use core::ffi::c_int;
 use core::ptr;
 
 #[cfg(feature = "testing")]
