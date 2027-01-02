@@ -1,16 +1,6 @@
 //! Pure-Rust C-ABI value types and constants extracted from `sift-pg-f2-storage` (`#![forbid(unsafe_code)]`).
 
-/// C-ABI mirror of `SiftProjKey` in `src/col/f2/proj/proj.h` (6 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftProjKey {
-    pub leaf: i16,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub notnull: bool,
-}
-
-const _: () = assert!(core::mem::size_of::<SiftProjKey>() == 6);
+pub use sift_host::agg_abi_types::CSiftProjKey as SiftProjKey;
 
 /// C-ABI mirror of `SiftProjVisIn` in `src/col/f2/proj/proj.h` (7 bytes).
 #[repr(C)]

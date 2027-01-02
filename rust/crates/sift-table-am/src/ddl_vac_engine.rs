@@ -26,16 +26,7 @@ pub use sift_abi::format::SIFT_DV_MASK_WORDS;
 // ============================================================================
 
 /// Stored column identity entry (`SiftPartColIdentity`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct PartColId {
-    pub attnum: i16,
-    pub phys_kind: u8,
-    pub phys_hint: u8,
-    pub phys_scale: u8,
-    pub flags: u8,
-    pub path_hash16: u16,
-}
+pub use sift_abi::ffi::CSiftPartColIdentity as PartColId;
 
 /// Current store column metadata used to build `SiftF2ColMap`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

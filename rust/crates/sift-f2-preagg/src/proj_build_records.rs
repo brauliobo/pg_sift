@@ -36,11 +36,4 @@ pub const PROJ_PARTSPEC_OFF_SCALES: usize = 2390;
 
 pub const PROJ_PARTSPEC_OFF_SORT: usize = 2520;
 
-/// C-ABI mirror of `SiftProjLayoutCol` in `src/col/f2/proj/proj.h` (12 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftProjLayoutCol {
-    pub role: u8,
-    pub kind: u32,
-    pub leaf: i16,
-}
+pub use sift_host::agg_abi_types::CSiftProjLayoutCol as SiftProjLayoutCol;

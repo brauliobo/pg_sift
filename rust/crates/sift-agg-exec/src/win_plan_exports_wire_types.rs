@@ -10,13 +10,4 @@ pub struct CSiftWinZone {
     pub all_null: bool,
 }
 
-/// C-ABI mirror of `SiftTournBound` (`src/agg/two/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTournBound {
-    pub known: bool,
-    pub has_null: bool,
-    pub all_null: bool,
-    pub min: i64,
-    pub max: i64,
-}
+pub use sift_abi::ffi::CSiftTournBound;

@@ -14,13 +14,7 @@ pub struct CSiftColCardStats {
     pub _tail: [u8; 472],
 }
 
-/// C-ABI mirror of `SiftTournKey` (`src/agg/two/ffi.h`, size 2).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTournKey {
-    pub desc: bool,
-    pub nulls_first: bool,
-}
+pub use sift_abi::ffi::CSiftTournKey;
 
 /// C-ABI mirror of `SiftTournStats` (`src/agg/two/ffi.h`, size 144).
 #[repr(C)]

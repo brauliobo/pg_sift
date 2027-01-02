@@ -28,19 +28,6 @@ pub struct CColMapEntry {
     pub mode: c_int,
 }
 
-impl From<&CPartColId> for crate::ddl_vac_engine::PartColId {
-    fn from(p: &CPartColId) -> Self {
-        Self {
-            attnum: p.attnum,
-            phys_kind: p.phys_kind,
-            phys_hint: p.phys_hint,
-            phys_scale: p.phys_scale,
-            flags: p.flags,
-            path_hash16: p.path_hash16,
-        }
-    }
-}
-
 impl From<&CCurColSpec> for crate::ddl_vac_engine::CurColSpec {
     fn from(c: &CCurColSpec) -> Self {
         Self {

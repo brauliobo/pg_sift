@@ -16,23 +16,8 @@ pub const STOK_GRANULE: u8 = 3;
 pub const STOK_KEY_FRONTIER: u8 = 4;
 
 /// C-ABI mirror of `SiftTournKey` (`src/agg/two/ffi.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct SiftTournKey {
-    pub desc: bool,
-    pub nulls_first: bool,
-}
-
-/// C-ABI mirror of `SiftTournBound` (`src/agg/two/ffi.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct SiftTournBound {
-    pub known: bool,
-    pub has_null: bool,
-    pub all_null: bool,
-    pub min: i64,
-    pub max: i64,
-}
+/// C-ABI mirror of `SiftTournKey` and `SiftTournBound` (`src/agg/two/ffi.h`).
+pub use sift_abi::ffi::{CSiftTournBound as SiftTournBound, CSiftTournKey as SiftTournKey};
 
 /// C-ABI mirror of `SiftTournSpec` (`src/agg/two/ffi.h`).
 #[repr(C)]

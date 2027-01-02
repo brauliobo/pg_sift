@@ -14,17 +14,7 @@ pub const SIFT_PROJ_OVERLAY_DEAD_DENOM: u64 = 16;
 pub const SIFT_PROJ_SORT_DV_OVERLAY_MAX: u64 = 4096;
 
 /// Projection link tying a base source generation to its sorted projection part (`SiftProjLink`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct ProjLink {
-    pub src_gen: u64,
-    pub proj_gen: u64,
-    pub src_dv_gen: u64,
-    pub src_ndead: u32,
-    pub flags: u32,
-}
-
-const _: () = assert!(core::mem::size_of::<ProjLink>() == 32);
+pub use sift_abi::ffi::CSiftProjLink as ProjLink;
 
 /// Projection column descriptor (`SiftProjColumn`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

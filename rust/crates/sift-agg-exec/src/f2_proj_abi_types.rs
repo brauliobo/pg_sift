@@ -35,18 +35,7 @@ pub struct CSiftAggProjCost {
     pub cpu_index_tuple: f64,
 }
 
-/// C-ABI mirror of `SiftProjLink` (`src/col/f2/proj/proj.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftProjLink {
-    pub src_gen: u64,
-    pub proj_gen: u64,
-    pub src_dv_gen: u64,
-    pub src_ndead: u32,
-    pub flags: u32,
-}
-
-pub use sift_abi::ffi::CSiftProjPartServe;
+pub use sift_abi::ffi::{CSiftProjLink, CSiftProjPartServe};
 
 /// C-ABI mirror of `SiftAggProjChoice` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]

@@ -33,11 +33,4 @@ pub struct CSiftTwoKeyPlan {
     pub attno: i16,
 }
 
-/// C-ABI mirror of `SiftAggPathBound` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggPathBound {
-    pub stream: c_int,
-    pub slot: c_int,
-    pub value: f64,
-}
+pub use sift_abi::ffi::CSiftAggPathBound;

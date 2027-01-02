@@ -1,7 +1,5 @@
 //! Pure-Rust C-ABI wire types and constants extracted from `sift-pg-f1` (`#![forbid(unsafe_code)]`).
 
-use core::ffi::c_int;
-
 pub const ELEM_UNNEST: u32 = 0;
 
 pub const ELEM_PATH: u32 = 2;
@@ -22,13 +20,7 @@ pub const UNNEST_GROUPS: u32 = 2;
 
 pub const DEFAULT_COLLATION: u32 = 100;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct PathBound {
-    pub stream: c_int,
-    pub slot: c_int,
-    pub value: f64,
-}
+pub use sift_abi::ffi::CSiftAggPathBound as PathBound;
 
 #[repr(C)]
 #[derive(Debug)]

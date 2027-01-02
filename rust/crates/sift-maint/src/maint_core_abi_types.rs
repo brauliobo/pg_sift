@@ -1,13 +1,6 @@
 //! Pure-Rust C-ABI value types and constants extracted from `sift-pg-runtime` (`#![forbid(unsafe_code)]`).
 
-/// Exact-layout mirror of `SiftMetaStamp` (`src/core/f1/page.h`, size 16).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMetaStamp {
-    pub lineage: u64,
-    pub xmin: u32,
-    pub reserved: u32,
-}
+pub use sift_abi::ffi::CSiftConnStamp as CMetaStamp;
 
 /// Exact-layout mirror of `SiftMetaPageData` (`src/core/f1/page.h`, size 704).
 #[repr(C)]

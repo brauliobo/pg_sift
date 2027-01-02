@@ -2,16 +2,7 @@
 
 use core::mem::{offset_of, size_of};
 
-/// C-ABI `SiftMetaStamp` matching `include/core/f1/page.h` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF1MetaStamp {
-    pub lineage: u64,
-    pub xmin: u32,
-    pub reserved: u32,
-}
-
-const _: () = assert!(size_of::<CSiftF1MetaStamp>() == 16);
+pub use sift_abi::ffi::CSiftConnStamp as CSiftF1MetaStamp;
 
 /// C-ABI `SiftMetaReads` matching `include/core/f1/page.h` (16 bytes).
 #[repr(C)]

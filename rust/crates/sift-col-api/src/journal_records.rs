@@ -10,14 +10,7 @@ pub const GROUPS_MEMO_KEYS: usize = 64;
 
 pub const GROUPS_MEMO_GROUPS: usize = 4096;
 
-/// C-ABI mirror of `SiftConnStamp` (`src/col/api/meta.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftConnStampC {
-    pub lineage: u64,
-    pub xmin: u32,
-    pub reserved: u32,
-}
+pub use sift_abi::ffi::CSiftConnStamp as SiftConnStampC;
 
 #[derive(Debug, Clone, Default)]
 pub struct GroupsMemoEntry {

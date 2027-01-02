@@ -36,7 +36,7 @@ pub struct CSiftAggTopKItem {
 
 /// C-ABI mirror of `SiftProjKey` (`src/col/f2/proj/proj.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftProjKey {
     pub leaf: i16,
     pub desc: bool,
@@ -46,7 +46,7 @@ pub struct CSiftProjKey {
 
 /// C-ABI mirror of `SiftProjLayoutCol` (`src/col/f2/proj/proj.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftProjLayoutCol {
     pub role: u8,
     pub kind: u32,

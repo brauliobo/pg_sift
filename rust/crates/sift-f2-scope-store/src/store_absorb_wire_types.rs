@@ -13,14 +13,6 @@ pub struct CSiftScopeAbsorbedCell {
     pub val: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeRowHit {
-    pub member: i64,
-    pub granule: u32,
-    pub pad: u32,
-}
-
 const _: () = assert!(size_of::<CSiftScopeAbsorbedCell>() == 24);
 
-const _: () = assert!(size_of::<CSiftScopeRowHit>() == 16);
+pub use sift_f2_cube::abi_types_meta::SiftScopeRowHitC as CSiftScopeRowHit;

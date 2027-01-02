@@ -548,3 +548,53 @@ pub struct CSiftPartColIdentity {
     pub path_hash16: u16,
 }
 no_padding!(CSiftPartColIdentity, 8, align 2: i16, u8, u8, u8, u8, u16);
+
+impl From<&CSiftPartColIdentity> for CSiftPartColIdentity {
+    #[inline]
+    fn from(p: &Self) -> Self {
+        *p
+    }
+}
+
+/// C-ABI mirror of `SiftProjLink` (`src/col/f2/proj/proj.h`, 32 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftProjLink {
+    pub src_gen: u64,
+    pub proj_gen: u64,
+    pub src_dv_gen: u64,
+    pub src_ndead: u32,
+    pub flags: u32,
+}
+no_padding!(CSiftProjLink, 32, align 8: u64, u64, u64, u32, u32);
+
+/// C-ABI mirror of `SiftTournKey` (`src/agg/two/ffi.h`, 2 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftTournKey {
+    pub desc: bool,
+    pub nulls_first: bool,
+}
+no_padding!(CSiftTournKey, 2, align 1: bool, bool);
+
+/// C-ABI mirror of `SiftTournBound` (`src/agg/two/ffi.h`, 24 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftTournBound {
+    pub known: bool,
+    pub has_null: bool,
+    pub all_null: bool,
+    pub min: i64,
+    pub max: i64,
+}
+const _: () = assert!(core::mem::size_of::<CSiftTournBound>() == 24);
+
+/// C-ABI mirror of `SiftAggPathBound` (`src/agg/expr/pg.h`, 16 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftAggPathBound {
+    pub stream: core::ffi::c_int,
+    pub slot: core::ffi::c_int,
+    pub value: f64,
+}
+no_padding!(CSiftAggPathBound, 16, align 8: core::ffi::c_int, core::ffi::c_int, f64);
