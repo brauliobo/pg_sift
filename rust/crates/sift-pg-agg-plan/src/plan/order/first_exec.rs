@@ -14,7 +14,7 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef, pg_try_call};
 use sift_pg_base::pg::{build::PgListBuf, context};
 use sift_pg_sys::pg::{Plan, ScanState};
-unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
+extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
     FIRST_STATES.with(|m| m.borrow_mut().remove(&(arg as usize)));
 }
 /* ---- CustomPath / CustomExec callbacks invoked from agg_exec_pg_core_a.c ---- */
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi
 pub unsafe extern "C" fn sift_ca_first_exec(node: *mut sift_abi::PgCustomScanState) -> *mut sift_abi::HostSlot {
     rs_out(|| ca::scan_slot(ScanSlotOp::ExecFirst(unsafe { &*node }))).as_ptr()
 }
-pub unsafe extern "C" fn sift_ca_first_end(node: *mut sift_abi::PgCustomScanState) {
+pub extern "C" fn sift_ca_first_end(node: *mut sift_abi::PgCustomScanState) {
     rs_void(|| {
         let Some(mut st) = FIRST_STATES.with(|m| m.borrow_mut().remove(&(node as usize))) else {
             return Ok(());

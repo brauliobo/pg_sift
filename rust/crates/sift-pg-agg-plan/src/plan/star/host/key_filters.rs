@@ -180,5 +180,5 @@ pub fn sift_agg_star_add_key_filters(r: &mut CSiftAggStarRun, columns: u32) {
     r.key_filters += columns;
 }
 pub fn sift_agg_star_set_budget(r: &mut CSiftAggStarRun, b: NodeOpt<'_>) {
-    unsafe { r.set_exec_budget(b) };
+    r.set_exec_budget(b);
 }

@@ -577,18 +577,19 @@ pub(super) fn sip_begin_attrs_vec(
     sip_read_attrs_vec(rel, exprs, csw[2] as u32)
 }
 pub unsafe extern "C" fn sift_agg_sip_read_attrs(
-    heap: *mut sift_abi::HostRel,
-    exprs: *const PgList,
+    heap: Option<PgRef<'_, sift_abi::HostRel>>,
+    exprs: PgListRef<'_, Node>,
     relid: u32,
     atts: *mut i16,
 ) -> c_int {
     ile_pg_entry!(0, {
-        // SAFETY: C supplies the open heap, expression list and room for all attributes.
-        unsafe {
-            let out = sip_read_attrs_vec(planner::live(heap)?, PgListRef::from_raw(exprs.cast()), relid)?;
-            guard::opt_slice_mut(atts, out.len()).copy_from_slice(&out);
-            Ok(out.len() as c_int)
-        }
+        let Some(heap) = heap else {
+            return Err(SiftError::invariant("the planner has no such object"));
+        };
+        let out = sip_read_attrs_vec(heap, exprs, relid)?;
+        // SAFETY: C supplies room for all attributes.
+        unsafe { guard::opt_slice_mut(atts, out.len()).copy_from_slice(&out) };
+        Ok(out.len() as c_int)
     })
 }
 pub extern "C" fn sift_agg_sip_begin_attrs(

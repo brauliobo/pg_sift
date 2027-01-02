@@ -179,8 +179,8 @@ fn add_one(t: &mut SiftTDigest, x: f64) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_tdigest_init(td: *mut SiftTDigest, cxt: *mut HostMemCtx, compression: f64) {
-    let Some(t) = (unsafe { td.as_mut() }) else {
+pub extern "C" fn sift_tdigest_init(td: Option<&mut SiftTDigest>, cxt: *mut HostMemCtx, compression: f64) {
+    let Some(t) = td else {
         return;
     };
     *t = SiftTDigest {

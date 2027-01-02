@@ -122,7 +122,7 @@ pub(crate) fn lazy_persist_inval(hash: u32) {
 pub(super) fn lazy_loc_eq(a: &sift_abi::ffi::CRelFileLocator, b: &sift_abi::ffi::CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
-unsafe extern "C" fn lazy_shared_reg_gone(arg: *mut c_void) {
+extern "C" fn lazy_shared_reg_gone(arg: *mut c_void) {
     let key = arg as usize;
     LAZY_SHARED_REGS.with(|cell| cell.borrow_mut().retain(|(k, _)| *k != key));
 }

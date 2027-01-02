@@ -87,7 +87,7 @@ macro_rules! star_ptr_get {
 impl CSiftAggStarRun {
     /// # Safety
     /// All pointers must be valid for the lifetime of this star run.
-    pub(crate) unsafe fn init_ptrs(
+    pub(crate) fn init_ptrs(
         &mut self,
         x: &CSiftAggExt,
         css: Option<PgRef<'_, sift_abi::PgCustomScanState>>,
@@ -121,7 +121,7 @@ impl CSiftAggStarRun {
         unsafe { self.leaves[d].as_mut() }
     }
     #[inline]
-    pub(crate) unsafe fn init_dim(&mut self, d: usize, ps: NodeOpt<'_>, leaves: Option<PgRef<'_, RustDimLeaves>>) {
+    pub(crate) fn init_dim(&mut self, d: usize, ps: NodeOpt<'_>, leaves: Option<PgRef<'_, RustDimLeaves>>) {
         self.ps[d] = ps.as_ptr().cast();
         self.leaves[d] = leaves.as_ptr();
     }
@@ -130,7 +130,7 @@ impl CSiftAggStarRun {
         unsafe { PgRef::from_raw(self.ps[d].cast()) }
     }
     #[inline]
-    pub(crate) unsafe fn set_ps(&mut self, d: usize, p: NodeOpt<'_>) {
+    pub(crate) fn set_ps(&mut self, d: usize, p: NodeOpt<'_>) {
         self.ps[d] = p.as_ptr().cast();
     }
     #[inline]
@@ -138,7 +138,7 @@ impl CSiftAggStarRun {
         unsafe { self.found[d].cast::<CSiftAggFound>().as_ref() }
     }
     #[inline]
-    pub(crate) unsafe fn set_found(&mut self, d: usize, p: Option<PgRef<'_, CSiftAggFound>>) {
+    pub(crate) fn set_found(&mut self, d: usize, p: Option<PgRef<'_, CSiftAggFound>>) {
         self.found[d] = p.as_ptr().cast();
     }
     #[inline]
@@ -150,11 +150,11 @@ impl CSiftAggStarRun {
         self.dc[d] = ptr::null_mut();
     }
     #[inline]
-    pub(crate) unsafe fn set_fact_src(&mut self, p: NodeOpt<'_>) {
+    pub(crate) fn set_fact_src(&mut self, p: NodeOpt<'_>) {
         self.fact_src = p.as_ptr().cast();
     }
     #[inline]
-    pub(crate) unsafe fn set_exec_budget(&mut self, p: NodeOpt<'_>) {
+    pub(crate) fn set_exec_budget(&mut self, p: NodeOpt<'_>) {
         self.exec_budget = p.as_ptr().cast();
     }
     star_ptr_get!(

@@ -236,9 +236,9 @@ fn test_tdigest_ffi_roundtrip() {
     let [mut td1, mut td2, mut td3]: [SiftTDigest; 3] = unsafe { common::zeroed() };
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
     unsafe {
-        sift_tdigest_init(&raw mut td1, ptr::null_mut(), 100.0);
-        sift_tdigest_init(&raw mut td2, ptr::null_mut(), 100.0);
-        sift_tdigest_init(&raw mut td3, ptr::null_mut(), 100.0);
+        sift_tdigest_init(Some(&mut td1), ptr::null_mut(), 100.0);
+        sift_tdigest_init(Some(&mut td2), ptr::null_mut(), 100.0);
+        sift_tdigest_init(Some(&mut td3), ptr::null_mut(), 100.0);
         let td1 = &mut td1;
         let td2 = &mut td2;
         let td3 = &mut td3;

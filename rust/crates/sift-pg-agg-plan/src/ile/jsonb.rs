@@ -370,11 +370,8 @@ const fn vatt_raises(attno: i32) -> bool {
     (attno >= SIFT_AGG_JF8_VATT && attno < SIFT_AGG_JPRES_VATT) || attno >= SIFT_AGG_JINT_VATT
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(p: *mut c_void, node: *mut c_void) -> *mut c_void {
-    ile_pg_entry!(node, {
-        unsafe { strip_safe_json_casts(p.cast::<CAggPlan>().as_ref(), PgRef::from_raw(node.cast())) }
-            .map(|n| n.as_ptr().cast())
-    })
+pub extern "C" fn sift_agg_strip_safe_json_casts<'a>(p: Option<&CAggPlan>, node: Expr<'a>) -> Expr<'a> {
+    ile_pg_entry!(node, { strip_safe_json_casts(p, node) })
 }
 pub(crate) fn strip_safe_json_casts<'a>(p: Option<&CAggPlan>, node: Expr<'a>) -> Result<Expr<'a>, SiftError> {
     // SAFETY: a non-null `p` is the live plan being built.

@@ -37,7 +37,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     if pass == 0 && !r.fact.ops.is_null() && !(x.ntests > 0 && !x.quals_first) && (gm_all & (1u32 << d)) == 0 {
         if let (Some(ps), Some(cx)) = unsafe { (PgRef::from_raw(r.ps[d].cast()), PgRef::from_raw(r.cx.cast())) } {
             let found = sift_agg_found_open(&r.fact, x, d as i32, ps, cx, &mut r.fstats)?;
-            unsafe { r.set_found(d, found) };
+            r.set_found(d, found);
         }
     }
     if !r.found[d].is_null() {
@@ -184,13 +184,14 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         if anynull {
             r.nulls[d] += 1;
             if pres {
-                unsafe { r.radix[d].open(sift_pg_base::pg::McxtRef::from_raw(r.cx.cast())) }?
+                r.radix[d]
+                    .open(unsafe { sift_pg_base::pg::McxtRef::from_raw(r.cx.cast()) })?
                     .put_null(rd_shape, &row)?;
             }
             continue;
         }
         if spilled {
-            unsafe { r.radix[d].open(sift_pg_base::pg::McxtRef::from_raw(r.cx.cast())) }?.put(rd_shape, &row)?;
+            r.radix[d].open(unsafe { sift_pg_base::pg::McxtRef::from_raw(r.cx.cast()) })?.put(rd_shape, &row)?;
             continue;
         }
         let added = if dedup {
@@ -211,7 +212,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
                     .find(|&n| n >= maxp || sift_star_table_est(rd_shape, er / f64::from(n), avs) <= (budget as f64))
                     .unwrap_or(maxp);
             }
-            let radix = unsafe { r.radix[d].open(sift_pg_base::pg::McxtRef::from_raw(r.cx.cast())) }?;
+            let radix = r.radix[d].open(unsafe { sift_pg_base::pg::McxtRef::from_raw(r.cx.cast()) })?;
             radix.spill(&r.dim[d], nparts)?;
             let _ = star_leaves::star_dim_free((&raw mut r.dim[d]).cast())?;
             if let Some(shared) = share.take() {

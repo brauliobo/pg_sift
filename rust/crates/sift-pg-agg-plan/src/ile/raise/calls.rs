@@ -83,7 +83,7 @@ impl<'a> Call<'a> {
 
 /// # Safety
 /// `work` points to a live `F`.
-unsafe extern "C" fn run<F: FnMut() -> Result<(), SiftError>>(work: *mut PgNode) {
+extern "C" fn run<F: FnMut() -> Result<(), SiftError>>(work: *mut PgNode) {
     // SAFETY: the caller gives the closure of `in_subtransaction`.
     ile_pg_entry!((), { unsafe { (*work.cast::<F>())() } })
 }

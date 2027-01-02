@@ -497,7 +497,7 @@ fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub unsafe extern "C" fn sift_ile_sip_begin(
+pub extern "C" fn sift_ile_sip_begin(
     node: *mut sift_abi::PgCustomScanState,
     estate: *mut sift_abi::PgExecutorState,
     _eflags: c_int,
@@ -578,7 +578,7 @@ fn sip_release_reset(st: &mut RsSipState) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub unsafe extern "C" fn sift_ile_sip_end(node: *mut sift_abi::PgCustomScanState) {
+pub extern "C" fn sift_ile_sip_end(node: *mut sift_abi::PgCustomScanState) {
     ile_pg_entry!((), {
         let rsp = u64_ptr::<c_void>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
         if rsp.is_null() {
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_ile_sip_end(node: *mut sift_abi::PgCustomScanState
     })
 }
 
-pub unsafe extern "C" fn sift_ile_sip_rescan(node: *mut sift_abi::PgCustomScanState) {
+pub extern "C" fn sift_ile_sip_rescan(node: *mut sift_abi::PgCustomScanState) {
     let node = node.cast::<c_void>();
     ile_pg_entry!((), {
         let rsp = u64_ptr::<c_void>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
@@ -812,7 +812,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_worker(
     })
 }
 
-pub unsafe extern "C" fn sift_ile_sip_par_shutdown(node: *mut sift_abi::PgCustomScanState) {
+pub extern "C" fn sift_ile_sip_par_shutdown(node: *mut sift_abi::PgCustomScanState) {
     ile_pg_entry!((), {
         let rsp = u64_ptr::<c_void>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
         if rsp.is_null() {

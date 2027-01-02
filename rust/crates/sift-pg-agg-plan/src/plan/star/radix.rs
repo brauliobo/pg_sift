@@ -45,10 +45,7 @@ impl RadixSlot {
             .is_ok_and(|mut store| store.get().is_some_and(|store| store.nulls.is_some()))
     }
     /// The store, made in `cx` when there is none.
-    ///
-    /// # Safety
-    /// `cx` is null or a context that outlives the slot.
-    pub unsafe fn open(&mut self, cx: McxtRef<'_>) -> Result<&mut StarRadix, SiftError> {
+    pub fn open(&mut self, cx: McxtRef<'_>) -> Result<&mut StarRadix, SiftError> {
         if self.0.is_null() {
             self.0 = cx.own(StarRadix::default())?.as_opaque();
         }
