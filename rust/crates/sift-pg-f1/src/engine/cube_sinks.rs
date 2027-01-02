@@ -47,7 +47,7 @@ pub(super) struct SegCountState<'a> {
 impl<'a> SegCountState<'a> {
     /// # Safety
     /// The pipe of `group` is a pipe that outlives the value.
-    pub(super) const unsafe fn new(next: Option<SinkRef<'a>>, group: GroupRef, stats: ScanStats) -> Self {
+    pub(super) const fn new(next: Option<SinkRef<'a>>, group: GroupRef, stats: ScanStats) -> Self {
         Self { next, group, stats, counted: Vec::new(), read: Vec::new() }
     }
     pub(super) fn offer(

@@ -22,10 +22,7 @@ pub(crate) struct PlanRel<'a> {
     pub tuples: f64,
     pub rows: f64,
 }
-/// # Safety
-/// `rel` is a `RelOptInfo` of the planner that lives for `'a`.
-pub(super) unsafe fn plan_rel<'a>(rel: NonNull<Node>) -> PlanRel<'a> {
-    // SAFETY: forwarded from the caller.
+pub(super) fn plan_rel<'a>(rel: PgRef<'a, Node>) -> PlanRel<'a> {
     unsafe {
         let r = pg::scan_relation_info(rel.as_ptr().cast(), false, ptr::null_mut());
         let list = |l: *mut sift_abi::PgList| PgListRef::from_raw(l.cast());
@@ -49,8 +46,7 @@ pub(super) unsafe fn plan_rel<'a>(rel: NonNull<Node>) -> PlanRel<'a> {
 /// # Safety
 /// `rel` stands for a `RelOptInfo` that lives as long as the borrow.
 pub(super) fn hook_rel(rel: &HostRel) -> PlanRel<'_> {
-    // SAFETY: forwarded from the caller.
-    unsafe { plan_rel(NonNull::new_unchecked(rel.as_ptr().cast())) }
+    plan_rel(unsafe { PgRef::from_raw(rel.as_ptr().cast()).unwrap_unchecked() })
 }
 /// One index of a relation being planned.
 #[derive(Copy, Clone)]

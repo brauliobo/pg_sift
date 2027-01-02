@@ -36,16 +36,10 @@ pub(crate) fn delta_next_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::
     let c = unsafe { pg::delta_next(ptr::from_mut(s).cast()) }?;
     Ok(c != 0)
 }
+pub(crate) use crate::engine::pg::src_docs::sift_f1_src_read_types as src_read_types_try;
+pub(crate) use crate::engine::pg::src_jsonb::sift_f1_src_read_presence as src_read_presence_try;
+pub(crate) use crate::engine::pg::src_jsonb::sift_f1_src_text_pass as src_text_pass_try;
 pub(crate) use pg::delta_close as delta_close_try;
-pub(crate) fn src_text_pass_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_jsonb::sift_f1_src_text_pass(s)) }
-}
-pub(crate) fn src_read_types_try(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_read_types(s, i)) }
-}
-pub(crate) fn src_read_presence_try(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_jsonb::sift_f1_src_read_presence(s, i)) }
-}
 pub(crate) fn src_put_num_match_try(
     s: &mut SiftF1SrcC<'_>,
     i: c_int,

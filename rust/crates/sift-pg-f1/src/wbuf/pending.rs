@@ -154,93 +154,91 @@ fn parse_pend_rec(
     Ok(PendRec { tid, flags, stored, len, off: pay_off })
 }
 fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> {
-    unsafe {
-        let mut h: SiftCWbufHintC = FromZeros::new_zeroed();
-        let schema = rel_schema_and_hint(index, &mut h)?;
-        let keyleaf = wbuf_key_leaf_ref(index);
-        let (rows, ovf, jnull, has_ref) = PEND.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let p = &mut st.slots[slot_idx];
-            let res = (core::mem::take(&mut p.buf), p.ovf, p.jnull, p.has_ref);
-            slot_clear(&mut st, slot_idx);
-            res
-        });
-        pend_check_slots_try(index, &rows)?;
-        wbuf_flag_overflow_impl(index, &mut h, ovf, jnull)?;
-        let (mut cur, total, mut crossed) = (0usize, rows.len(), false);
-        let mut next_rec: Option<(u64, PendRec)> = None;
-        let mut batch = Vec::new();
-        loop {
-            if cur >= total {
-                break;
-            }
-            let (lane, tailbuf) = loop {
-                if h.seg_gen == 0 {
-                    wbuf_refresh_impl(index, schema, &mut h)?;
-                }
-                if let Some(got) = lock_lane_tail_ref(index, &mut h, has_ref)? {
-                    break got;
-                }
-            };
-            let first = match next_rec.take() {
-                Some((ng, nr)) if ng == h.seg_gen => nr,
-                _ => parse_pend_rec(index, &h, &rows, cur, &mut crossed)?,
-            };
-            let mut room = pend_page_room(tailbuf) & !3usize;
-            let has_keys = h.format >= SIFT_COL_FORMAT_WBUFKEY as u16;
-            if recsize(first.len) > room {
-                let key = wbuf_payload_key(schema, keyleaf, first.flags, &rows[first.off..first.off + first.stored]);
-                let (wc, tail) = wbuf_write_row_impl(
-                    index,
-                    &h,
-                    &RowWriteSpec {
-                        lane,
-                        cur_buf: tailbuf,
-                        tid: first.tid,
-                        flags: first.flags,
-                        payload: &rows[first.off..first.off + first.len],
-                        key: has_keys.then_some(&key),
-                    },
-                )?;
-                crossed |= wc;
-                h.tail[lane as usize] = tail;
-                cur += PEND_HEAD + first.stored;
-            } else {
-                let mut push_rec = |rec: &PendRec| {
-                    let key = has_keys
-                        .then(|| wbuf_payload_key(schema, keyleaf, rec.flags, &rows[rec.off..rec.off + rec.stored]));
-                    batch.push(WritePiece {
-                        tid: rec.tid,
-                        flags: rec.flags,
-                        payload: &rows[rec.off..rec.off + rec.len],
-                        key,
-                    });
-                };
-                push_rec(&first);
-                room -= recsize(first.len);
-                let mut end = cur + PEND_HEAD + first.stored;
-                loop {
-                    if end >= total {
-                        break;
-                    }
-                    let r = parse_pend_rec(index, &h, &rows, end, &mut crossed)?;
-                    if recsize(r.len) > room {
-                        next_rec = Some((h.seg_gen, r));
-                        break;
-                    }
-                    push_rec(&r);
-                    room -= recsize(r.len);
-                    end += PEND_HEAD + r.stored;
-                }
-                let tail = write_pieces(index, tailbuf, wbuf_hs(h.format), &batch)?;
-                batch.clear();
-                h.tail[lane as usize] = tail;
-                cur = end;
-            }
+    let mut h: SiftCWbufHintC = FromZeros::new_zeroed();
+    let schema = rel_schema_and_hint(index, &mut h)?;
+    let keyleaf = wbuf_key_leaf_ref(index);
+    let (rows, ovf, jnull, has_ref) = PEND.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let p = &mut st.slots[slot_idx];
+        let res = (core::mem::take(&mut p.buf), p.ovf, p.jnull, p.has_ref);
+        slot_clear(&mut st, slot_idx);
+        res
+    });
+    pend_check_slots_try(index, &rows)?;
+    wbuf_flag_overflow_impl(index, &mut h, ovf, jnull)?;
+    let (mut cur, total, mut crossed) = (0usize, rows.len(), false);
+    let mut next_rec: Option<(u64, PendRec)> = None;
+    let mut batch = Vec::new();
+    loop {
+        if cur >= total {
+            break;
         }
-        rel_set_hint(index, &h);
-        Ok(crossed)
+        let (lane, tailbuf) = loop {
+            if h.seg_gen == 0 {
+                wbuf_refresh_impl(index, schema, &mut h)?;
+            }
+            if let Some(got) = lock_lane_tail_ref(index, &mut h, has_ref)? {
+                break got;
+            }
+        };
+        let first = match next_rec.take() {
+            Some((ng, nr)) if ng == h.seg_gen => nr,
+            _ => parse_pend_rec(index, &h, &rows, cur, &mut crossed)?,
+        };
+        let mut room = pend_page_room(tailbuf) & !3usize;
+        let has_keys = h.format >= SIFT_COL_FORMAT_WBUFKEY as u16;
+        if recsize(first.len) > room {
+            let key = wbuf_payload_key(schema, keyleaf, first.flags, &rows[first.off..first.off + first.stored]);
+            let (wc, tail) = wbuf_write_row_impl(
+                index,
+                &h,
+                &RowWriteSpec {
+                    lane,
+                    cur_buf: tailbuf,
+                    tid: first.tid,
+                    flags: first.flags,
+                    payload: &rows[first.off..first.off + first.len],
+                    key: has_keys.then_some(&key),
+                },
+            )?;
+            crossed |= wc;
+            h.tail[lane as usize] = tail;
+            cur += PEND_HEAD + first.stored;
+        } else {
+            let mut push_rec = |rec: &PendRec| {
+                let key = has_keys
+                    .then(|| wbuf_payload_key(schema, keyleaf, rec.flags, &rows[rec.off..rec.off + rec.stored]));
+                batch.push(WritePiece {
+                    tid: rec.tid,
+                    flags: rec.flags,
+                    payload: &rows[rec.off..rec.off + rec.len],
+                    key,
+                });
+            };
+            push_rec(&first);
+            room -= recsize(first.len);
+            let mut end = cur + PEND_HEAD + first.stored;
+            loop {
+                if end >= total {
+                    break;
+                }
+                let r = parse_pend_rec(index, &h, &rows, end, &mut crossed)?;
+                if recsize(r.len) > room {
+                    next_rec = Some((h.seg_gen, r));
+                    break;
+                }
+                push_rec(&r);
+                room -= recsize(r.len);
+                end += PEND_HEAD + r.stored;
+            }
+            let tail = write_pieces(index, tailbuf, wbuf_hs(h.format), &batch)?;
+            batch.clear();
+            h.tail[lane as usize] = tail;
+            cur = end;
+        }
     }
+    rel_set_hint(index, &h);
+    Ok(crossed)
 }
 pub(crate) fn cwbuf_flush_impl(index: &HostRel) -> Result<bool, SiftError> {
     if let Some(slot) = pend_find(index)? {

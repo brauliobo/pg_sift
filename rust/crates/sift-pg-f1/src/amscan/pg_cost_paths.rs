@@ -295,7 +295,8 @@ pub(crate) fn sift_cpg_amcost_extract<'p>(
         let info = pg::path_info(&*path.as_ptr().cast());
         let index_node = PgRef::from_raw(info.index.as_ptr().cast::<Node>());
         let index = plan_index(index_node.ok_or_else(|| SiftError::invariant("a path without its index"))?)?;
-        let rel = plan_rel(index.rel.cast());
+        let rel =
+            plan_rel(PgRef::from_raw(index.rel.as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing rel"))?);
         let root_ptr = ptr::from_ref(root).cast_mut();
         let irel = OpenRel::<IndexRel>::open(index.oid, LockMode::ACCESS_SHARE)?;
         let mut options = pg_leaf!(RootOptions; i32s_0: 2, p0: irel.as_ptr());

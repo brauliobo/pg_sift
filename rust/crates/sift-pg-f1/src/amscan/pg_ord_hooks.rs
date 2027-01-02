@@ -21,7 +21,7 @@ use crate::leaf::pg;
 use crate::root::pg_callbacks::{list_pair, opt_cstr};
 use crate::root::rel_cache::leaf_cache_entry;
 use core::ffi::c_char;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -258,8 +258,8 @@ fn probe_loops(root: &HostPlannerInfo, outer: PgSet<'_>) -> f64 {
     let mut loops = 0.0f64;
     let rels = unsafe { sift_pg_base::sys::pg_planner_rels(ptr::from_ref(root).cast()).cast::<*mut Node>() };
     for x in outer.iter() {
-        if let Some(rel) = NonNull::new(unsafe { *rels.add(x as usize) }) {
-            let rel = unsafe { plan_rel(rel) };
+        if let Some(rel) = unsafe { PgRef::from_raw(*rels.add(x as usize)) } {
+            let rel = plan_rel(rel);
             if rel.kind == RELOPT_BASEREL as i32 {
                 loops = if loops == 0.0 { rel.rows } else { loops.min(rel.rows) };
             }

@@ -232,37 +232,33 @@ pub unsafe fn sift_f1_src_filter_types(
     }
     out
 }
-pub unsafe fn sift_f1_src_read_types(s: &mut SiftF1SrcC<'_>, i: c_int) {
+pub fn sift_f1_src_read_types(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(), SiftError> {
     unsafe {
-        pg_global::result(|| {
-            let nw = nwords(s.unit.nrow);
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx().as_ptr());
-            let jtag_res = palloc_cur(s.unit.nrow.max(1) as usize, true);
-            drop(_old_mcxt);
-            let jtag = core::ptr::NonNull::from(jtag_res?).cast::<u8>();
-            s.set_jtag(i as usize, jtag);
-            let tags = opt_slice_mut(jtag.as_ptr(), s.unit.nrow as usize);
-            let jl = s.json_leaf(i as usize)?;
-            let mut bits = vec![0u64; mask_words(s.unit.nrow as usize)];
-            for (t, &mask) in SIFT_SRC_JT_MASKS.iter().enumerate() {
-                bits[..nw].copy_from_slice(opt_slice(
-                    s.unit_bits().map_or(core::ptr::null(), |p| p.as_ptr().cast_const()),
-                    nw,
-                ));
-                let Some(found) = s.filter_types(jl.id, mask, &mut bits)? else {
-                    return heap_types(
-                        s,
-                        jl,
-                        opt_slice_mut(s.unit_bits().map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr), nw),
-                        tags,
-                    );
-                };
-                if found {
-                    sift_rs_eng_scatter_json_tag(&bits[..nw], tags, t as u8);
-                }
+        let nw = nwords(s.unit.nrow);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx().as_ptr());
+        let jtag_res = palloc_cur(s.unit.nrow.max(1) as usize, true);
+        drop(_old_mcxt);
+        let jtag = core::ptr::NonNull::from(jtag_res?).cast::<u8>();
+        s.set_jtag(i as usize, jtag);
+        let tags = opt_slice_mut(jtag.as_ptr(), s.unit.nrow as usize);
+        let jl = s.json_leaf(i as usize)?;
+        let mut bits = vec![0u64; mask_words(s.unit.nrow as usize)];
+        for (t, &mask) in SIFT_SRC_JT_MASKS.iter().enumerate() {
+            bits[..nw]
+                .copy_from_slice(opt_slice(s.unit_bits().map_or(core::ptr::null(), |p| p.as_ptr().cast_const()), nw));
+            let Some(found) = s.filter_types(jl.id, mask, &mut bits)? else {
+                return heap_types(
+                    s,
+                    jl,
+                    opt_slice_mut(s.unit_bits().map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr), nw),
+                    tags,
+                );
+            };
+            if found {
+                sift_rs_eng_scatter_json_tag(&bits[..nw], tags, t as u8);
             }
-            Ok(())
-        });
+        }
+        Ok(())
     }
 }
 fn fill_docs_impl(s: &mut SiftF1SrcC<'_>, b: &SiftAggBatchC) -> Result<(), SiftError> {

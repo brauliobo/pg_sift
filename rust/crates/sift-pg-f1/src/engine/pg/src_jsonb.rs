@@ -153,33 +153,30 @@ pub unsafe fn sift_f1_src_filter_key(s: &mut SiftF1SrcC<'_>, t: &SiftF1TypeTestC
     }
     out
 }
-pub unsafe fn sift_f1_src_read_presence(s: &mut SiftF1SrcC<'_>, i: c_int) {
+pub fn sift_f1_src_read_presence(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(), SiftError> {
     unsafe {
-        pg_global::result(|| {
-            let idx = i as usize;
-            let nw = nwords(s.unit.nrow);
-            let t = SiftF1TypeTestC {
-                leaf: ptr::from_ref(s.json_leaf(idx)?).offset_from(s.layout().leaf) as c_int,
-                types: SIFT_SRC_JT_PRESENT,
-                key: true,
-                rootless: s.jrootless[idx],
-            };
-            let rows = s.unit.nrow as usize;
-            let mut has = vec![0u64; mask_words(rows)];
-            has[..nw]
-                .copy_from_slice(opt_slice(s.unit_bits().map_or(core::ptr::null(), |p| p.as_ptr().cast_const()), nw));
-            let mut mask = RowMask::new(&mut has, rows).ok_or_else(|| SiftError::invariant("short row mask"))?;
-            let _ = src_filter_key_impl(s, &t, &mut mask)?;
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx().as_ptr());
-            let jt = palloc_cur(s.unit.nrow.max(1) as usize, false);
-            drop(_old_mcxt);
-            let jt = core::ptr::NonNull::from(jt?).cast::<u8>();
-            s.set_jtag(idx, jt);
-            for r in 0..s.unit.nrow as usize {
-                *jt.as_ptr().add(r) = u8::from(src_bit(&has, r));
-            }
-            Ok(())
-        });
+        let idx = i as usize;
+        let nw = nwords(s.unit.nrow);
+        let t = SiftF1TypeTestC {
+            leaf: ptr::from_ref(s.json_leaf(idx)?).offset_from(s.layout().leaf) as c_int,
+            types: SIFT_SRC_JT_PRESENT,
+            key: true,
+            rootless: s.jrootless[idx],
+        };
+        let rows = s.unit.nrow as usize;
+        let mut has = vec![0u64; mask_words(rows)];
+        has[..nw].copy_from_slice(opt_slice(s.unit_bits().map_or(core::ptr::null(), |p| p.as_ptr().cast_const()), nw));
+        let mut mask = RowMask::new(&mut has, rows).ok_or_else(|| SiftError::invariant("short row mask"))?;
+        let _ = src_filter_key_impl(s, &t, &mut mask)?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx().as_ptr());
+        let jt = palloc_cur(s.unit.nrow.max(1) as usize, false);
+        drop(_old_mcxt);
+        let jt = core::ptr::NonNull::from(jt?).cast::<u8>();
+        s.set_jtag(idx, jt);
+        for r in 0..s.unit.nrow as usize {
+            *jt.as_ptr().add(r) = u8::from(src_bit(&has, r));
+        }
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC<'_>, scan_p: *const SiftF1ScanC) {
@@ -233,96 +230,86 @@ fn text_op(q: &SiftTextQualC) -> c_int {
         SIFT_COL_CMP_SUFFIX
     }) as c_int
 }
-pub unsafe fn sift_f1_src_text_pass(s: &mut SiftF1SrcC<'_>) -> bool {
-    let mut out = true;
+pub fn sift_f1_src_text_pass(s: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> {
     unsafe {
-        pg_global::result(|| {
-            for ti in 0..s.ntexts as usize {
-                let t_leaf = s.texts[ti].leaf;
-                let q = &*s.texts[ti].q.cast::<SiftTextQualC>();
-                let op = text_op(q);
-                let unit = crate::engine::stored::UnitReader::new(s.reader(), s.source(), &s.unit);
-                let leaf_request = |action| ParallelPlanner { i32s_3: t_leaf, ..unit.request(action) };
-                let text_request = |action| ParallelPlanner {
-                    i32s_4: op,
-                    p3: q.bytes.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast()),
-                    u32s_0: q.len,
-                    ..leaf_request(action)
-                };
-                let mut rft = ParallelPlanner {
-                    b1: q.negate,
-                    p4: s.unit_bits().map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast(),
-                    ..text_request(18)
-                };
-                rft.try_call()?;
-                if rft.b0 {
-                    if !rft.b2 {
-                        out = false;
-                        return Ok(());
-                    }
-                    continue;
+        for ti in 0..s.ntexts as usize {
+            let t_leaf = s.texts[ti].leaf;
+            let q = &*s.texts[ti].q.cast::<SiftTextQualC>();
+            let op = text_op(q);
+            let unit = crate::engine::stored::UnitReader::new(s.reader(), s.source(), &s.unit);
+            let leaf_request = |action| ParallelPlanner { i32s_3: t_leaf, ..unit.request(action) };
+            let text_request = |action| ParallelPlanner {
+                i32s_4: op,
+                p3: q.bytes.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast()),
+                u32s_0: q.len,
+                ..leaf_request(action)
+            };
+            let mut rft = ParallelPlanner {
+                b1: q.negate,
+                p4: s.unit_bits().map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast(),
+                ..text_request(18)
+            };
+            rft.try_call()?;
+            if rft.b0 {
+                if !rft.b2 {
+                    return Ok(false);
                 }
-                let mut v = SiftSrcVecC::default();
-                let mut rrd = ParallelPlanner { p3: ptr::from_mut(&mut v).cast(), ..leaf_request(17) };
-                rrd.try_call()?;
-                if v.dict.is_null() {
-                    continue;
+                continue;
+            }
+            let mut v = SiftSrcVecC::default();
+            let mut rrd = ParallelPlanner { p3: ptr::from_mut(&mut v).cast(), ..leaf_request(17) };
+            rrd.try_call()?;
+            if v.dict.is_null() {
+                continue;
+            }
+            let d = &*v.dict;
+            if s.texts[ti].dict != d.id {
+                if !s.texts[ti].pass.is_null() {
+                    crate::pg::externs::pfree(s.texts[ti].pass.cast());
+                    s.texts[ti].pass = ptr::null_mut();
                 }
-                let d = &*v.dict;
-                if s.texts[ti].dict != d.id {
-                    if !s.texts[ti].pass.is_null() {
-                        crate::pg::externs::pfree(s.texts[ti].pass.cast());
-                        s.texts[ti].pass = ptr::null_mut();
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.memory().as_ptr());
+                let ps = palloc_cur(d.n.max(1) as usize * size_of::<bool>(), false);
+                drop(_old_mcxt);
+                let pass = ps?.as_mut_ptr().cast::<bool>();
+                s.texts[ti].pass = pass;
+                s.texts[ti].dict = d.id;
+                let mut lut = vec![0u64; ((d.n.max(1) as usize) + 63) / 64 + 8];
+                let mut rdm = ParallelPlanner { p4: lut.as_mut_ptr().cast(), ..text_request(19) };
+                rdm.try_call()?;
+                if rdm.b0 {
+                    codes_from_bits(&lut, q.negate, opt_slice_mut(pass, d.n as usize));
+                } else if q.like && q.shape == SIFT_LIKE_CONTAINS && !d.off.is_null() && !d.bytes.is_null() {
+                    sift_like_dict(
+                        ptr::addr_of!(q.needle).cast(),
+                        d.n,
+                        d.off,
+                        d.bytes.cast(),
+                        lut.as_mut_ptr(),
+                        ptr::null_mut(),
+                    );
+                    codes_from_bits(&lut, q.negate, opt_slice_mut(pass, d.n as usize));
+                } else {
+                    let mut buf = None;
+                    for c in 0..d.n {
+                        let bytes = crate::store_run::batch::srcdict_lookup(d, c, &mut buf)?;
+                        *pass.add(c as usize) = sift_pg_agg_exec::host::sift_text_qual_holds(&*s.texts[ti].q, bytes);
                     }
-                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.memory().as_ptr());
-                    let ps = palloc_cur(d.n.max(1) as usize * size_of::<bool>(), false);
-                    drop(_old_mcxt);
-                    let pass = ps?.as_mut_ptr().cast::<bool>();
-                    s.texts[ti].pass = pass;
-                    s.texts[ti].dict = d.id;
-                    let mut lut = vec![0u64; ((d.n.max(1) as usize) + 63) / 64 + 8];
-                    let mut rdm = ParallelPlanner { p4: lut.as_mut_ptr().cast(), ..text_request(19) };
-                    rdm.try_call()?;
-                    if rdm.b0 {
-                        codes_from_bits(&lut, q.negate, opt_slice_mut(pass, d.n as usize));
-                    } else if q.like && q.shape == SIFT_LIKE_CONTAINS && !d.off.is_null() && !d.bytes.is_null() {
-                        sift_like_dict(
-                            ptr::addr_of!(q.needle).cast(),
-                            d.n,
-                            d.off,
-                            d.bytes.cast(),
-                            lut.as_mut_ptr(),
-                            ptr::null_mut(),
-                        );
-                        codes_from_bits(&lut, q.negate, opt_slice_mut(pass, d.n as usize));
-                    } else {
-                        let mut buf = None;
-                        for c in 0..d.n {
-                            let bytes = crate::store_run::batch::srcdict_lookup(d, c, &mut buf)?;
-                            *pass.add(c as usize) =
-                                sift_pg_agg_exec::host::sift_text_qual_holds(&*s.texts[ti].q, bytes);
-                        }
-                    }
-                }
-                let n = s.unit.nrow as usize;
-                let (rows, overflow) = (
-                    opt_slice_mut(
-                        s.unit_bits().map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr),
-                        n.div_ceil(64),
-                    ),
-                    opt_slice(v.ovf, n.div_ceil(64)),
-                );
-                let pass = opt_slice(s.texts[ti].pass, d.n as usize);
-                let codes: *const u32 = v.data.cast();
-                if !keep_codes(rows, overflow, opt_slice(v.isnull, n), opt_slice(codes, n), pass) {
-                    out = false;
-                    return Ok(());
                 }
             }
-            Ok(())
-        });
+            let n = s.unit.nrow as usize;
+            let (rows, overflow) = (
+                opt_slice_mut(s.unit_bits().map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr), n.div_ceil(64)),
+                opt_slice(v.ovf, n.div_ceil(64)),
+            );
+            let pass = opt_slice(s.texts[ti].pass, d.n as usize);
+            let codes: *const u32 = v.data.cast();
+            if !keep_codes(rows, overflow, opt_slice(v.isnull, n), opt_slice(codes, n), pass) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    out
 }
 /* ---- `f1_jsonb_ops` vtable callbacks ---- */
 #[inline]

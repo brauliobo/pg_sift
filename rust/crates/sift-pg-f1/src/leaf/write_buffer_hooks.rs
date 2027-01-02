@@ -187,7 +187,7 @@ pub(crate) fn wbuf_write_row_impl(
             key: if done == 0 { spec.key.copied() } else { None },
         };
         if n == payload.len() {
-            let tail = unsafe { write_pieces(index, cur_buf, hs, core::slice::from_ref(&piece))? };
+            let tail = write_pieces(index, cur_buf, hs, core::slice::from_ref(&piece))?;
             return Ok((crossed, tail));
         }
         let place = n > 0 && (done > 0 || crate::wbuf::recsize(payload.len()) > wbuf_room(hs));
@@ -215,7 +215,7 @@ pub(crate) fn wbuf_write_row_impl(
 pub(crate) fn pend_page_room(buf: c_int) -> usize {
     unsafe { pg::lane_room(i64::from(buf)) as usize }
 }
-pub(crate) unsafe fn write_pieces(
+pub(crate) fn write_pieces(
     index: &HostRel,
     buf: c_int,
     hs: usize,
