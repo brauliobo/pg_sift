@@ -68,6 +68,15 @@ impl SiftAggSweep {
     fn routing(&self) -> Result<&RsSweepPlan, SiftError> {
         self.rs.as_ref().map(GroupOwned::get).ok_or_else(Self::missing_plan)
     }
+
+    fn bands(&self) -> &[*mut CSiftAggGroup] {
+        unsafe { opt_slice(self.band, self.n as usize) }
+    }
+
+    fn band_slots(&mut self) -> (&mut [*mut CSiftAggGroup], &mut [*mut HostMemCtx]) {
+        let n = self.n as usize;
+        unsafe { (opt_slice_mut(self.band, n), opt_slice_mut(self.bcx, n)) }
+    }
 }
 #[inline]
 fn par_ref_at(plan: &CSiftParPlan, r: u32) -> *const CSiftParPartHdr {
@@ -167,8 +176,7 @@ fn agg_group_absorb_local(into: &mut CSiftAggGroup, from: &mut CSiftAggGroup) ->
 }
 fn sweep_band_group(w: &mut SiftAggSweep, b: u32) -> Result<(&mut CSiftAggGroup, &CSiftBatchSel), SiftError> {
     unsafe {
-        let slot = w.band.add(b as usize);
-        if (*slot).is_null() {
+        if w.bands()[b as usize].is_null() {
             let cur = MemoryContextMemAllocated(w.cx, true) as u64;
             let used = cur.saturating_sub(w.cx_base);
             let avail = w.hash_budget.saturating_sub(used);
@@ -176,11 +184,13 @@ fn sweep_band_group(w: &mut SiftAggSweep, b: u32) -> Result<(&mut CSiftAggGroup,
             let (est_open, groups_est) = w.routing()?.band_meta(b, w.emit, w.groups_est);
             w.band_spec.groups_est = groups_est;
             let bcx = c_try(|| sift_mem_allocset_create(w.cx, c"sift agg sweep band".as_ptr()))?;
-            *w.bcx.add(b as usize) = bcx.cast();
             let bgt = floor.max(avail / est_open.max(1) as u64);
-            *slot = c_try(|| sift_agg_group_new_within(&raw const w.band_spec, bcx.cast(), w.desc.cast(), bgt))?;
+            let grp = c_try(|| sift_agg_group_new_within(&raw const w.band_spec, bcx.cast(), w.desc.cast(), bgt))?;
+            let (bands, bcxs) = w.band_slots();
+            bcxs[b as usize] = bcx.cast();
+            bands[b as usize] = grp;
         }
-        Ok((&mut **slot, &w.sub))
+        Ok((&mut *w.bands()[b as usize], &w.sub))
     }
 }
 unsafe extern "C" fn sweep_route(
@@ -208,7 +218,8 @@ unsafe extern "C" fn sweep_route(
                 w.sub.n_active = w.counts_buf[i];
                 w.sub.all_active = false;
                 w.sub.has_sel = false;
-                sift_pg_base::guard::copy_opt(w.masks_buf.add(i * VEC_WORDS), w.sub.mask.as_mut_ptr(), VEC_WORDS);
+                let masks = opt_slice(w.masks_buf, VEC_LEN * VEC_WORDS);
+                w.sub.mask.copy_from_slice(&masks[i * VEC_WORDS..(i + 1) * VEC_WORDS]);
                 let (g, sub) = sweep_band_group(w, w.bands_buf[i])?;
                 c_try(|| sift_agg_group_update(g, sub, keyvec.cast(), argvec.cast()))?;
             }
@@ -218,15 +229,16 @@ unsafe extern "C" fn sweep_route(
 }
 fn sweep_band_free(w: &mut SiftAggSweep, b: u32) -> Result<(), SiftError> {
     unsafe {
-        let g = *w.band.add(b as usize);
+        let (bands, bcxs) = w.band_slots();
+        let (g, bcx) = (bands[b as usize], bcxs[b as usize]);
         let (mut puts, mut bytes) = (0u64, 0u64);
         sift_agg_group_spill_stats(&*g.cast(), &mut puts, &mut bytes);
         w.spills += puts;
         c_try(|| {
             sift_agg_group_free(g);
-            MemoryContextDelete(*w.bcx.add(b as usize));
+            MemoryContextDelete(bcx);
         })?;
-        *w.band.add(b as usize) = ptr::null_mut();
+        w.band_slots().0[b as usize] = ptr::null_mut();
     }
     Ok(())
 }
@@ -347,7 +359,7 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_next(w_raw: *mut SiftAggSweep) ->
                 while (*w_raw).emit < read_cnt {
                     let b = (*w_raw).emit;
                     (*w_raw).emit += 1;
-                    let g = *(*w_raw).band.add(b as usize);
+                    let g = (*w_raw).bands()[b as usize];
                     if g.is_null() {
                         continue;
                     }
@@ -374,7 +386,7 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_done(w_raw: *mut SiftAggSweep, g:
         pwt_pg_entry(|| {
             let w = &mut *w_raw;
             invariant_check(
-                w.out >= 0 && *w.band.add(w.out as usize) == g,
+                w.out >= 0 && w.bands()[w.out as usize] == g,
                 "the band handed back is the one the sweep gave",
             )?;
             sweep_band_free(w, w.out as u32)?;
@@ -391,7 +403,7 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_end(w_raw: *mut SiftAggSweep) {
         pwt_pg_entry(|| {
             let w = &mut *w_raw;
             for b in 0..w.n {
-                if !(*w.band.add(b as usize)).is_null() {
+                if !w.bands()[b as usize].is_null() {
                     sweep_band_free(w, b)?;
                 }
             }

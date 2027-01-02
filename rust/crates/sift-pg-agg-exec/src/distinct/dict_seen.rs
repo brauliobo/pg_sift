@@ -100,6 +100,6 @@ pub fn sift_dictseen_fits(src: Option<&CSiftDictSrc>) -> bool {
         return false;
     }
     let n = s.n as usize;
-    let total = unsafe { (*s.off.add(n)) as usize };
+    let total = unsafe { crate::guard::opt_slice(s.off, n + 1)[n] as usize };
     n <= DICTSEEN_MAX_CODES && total <= DICTSEEN_MAX_BYTES
 }

@@ -71,11 +71,9 @@ pub fn sift_rs_un_slot_raising(
     read: &[*const c_void],
     slot: c_int,
 ) -> c_int {
-    unsafe {
-        derive_inputs(di, read, |nc, nel, late, inputs, errors| {
-            unnest_slot_raising(nc, nel, late_mask, late, inputs, errors, slot)
-        })
-    }
+    derive_inputs(di, read, |nc, nel, late, inputs, errors| {
+        unnest_slot_raising(nc, nel, late_mask, late, inputs, errors, slot)
+    })
 }
 pub fn sift_rs_un_slot_holds(
     ncols: c_int,
@@ -95,14 +93,12 @@ pub fn sift_rs_un_derive_clear(
     on: &mut [bool],
 ) {
     if !on.is_empty() {
-        unsafe {
-            derive_inputs(di, read, |nc, nel, late, inputs, errors| {
-                unnest_derive_clear(nc, nel, late_mask, late, inputs, errors, on)
-            })
-        }
+        derive_inputs(di, read, |nc, nel, late, inputs, errors| {
+            unnest_derive_clear(nc, nel, late_mask, late, inputs, errors, on)
+        })
     }
 }
-unsafe fn derive_inputs<R>(
+fn derive_inputs<R>(
     di: &super::plan::CSiftUnDeriveIns,
     read: &[*const c_void],
     apply: impl FnOnce(usize, usize, bool, &[&[i32]], &[bool]) -> R,
@@ -178,46 +174,42 @@ pub fn sift_rs_un_pair_buf_push(
     flush: impl FnMut(&[u32], &[u32], &[CSiftVec]) -> Result<(), SiftError>,
     mut copy: impl FnMut(i16, u64) -> Result<u64, SiftError>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if buf.is_full() {
-            sift_rs_un_pair_buf_flush(buf, flush)?;
-        }
-        if k == UNNEST_GATHER_NONE {
-            buf.push_none(row);
-            return Ok(());
-        }
-        let (nel, ku) = (buf.nel, k as usize);
-        let mut col_valid = [false; 16];
-        let mut copied_datums = [[0u8; 8]; 16];
-        let mut copied_mask = 0u32;
-        let mut raw_cells = [&[][..]; 16];
-        let mut str_slices = [&[][..]; 16];
-        for c in 0..nel {
-            let src = &evs[c];
-            let v = src.all_valid
-                || (!src.valid_mut_ptr().is_null() && (((*src.valid_mut_ptr().add(ku >> 6)) >> (ku & 63)) & 1) != 0);
-            if !v {
-                continue;
-            }
-            col_valid[c] = true;
-            if buf.types[c] == UNNEST_VEC_STRVIEW {
-                let sv = &*src.data_mut_ptr().cast::<CSiftStrView>().add(ku);
-                str_slices[c] = sv.as_bytes();
-            } else if buf.types[c] == UNNEST_VEC_DATUM && !buf.typbyval[c] {
-                let orig = core::ptr::read_unaligned(src.data_mut_ptr().cast::<u64>().add(ku));
-                copied_datums[c] = copy(buf.typlen[c], orig)?.to_ne_bytes();
-                copied_mask |= 1u32 << c;
-            } else {
-                let w = buf.widths[c];
-                raw_cells[c] = crate::guard::opt_slice(src.data_mut_ptr().cast::<u8>().add(ku * w), w);
-            }
-        }
-        for c in 0..nel {
-            if ((copied_mask >> c) & 1) != 0 {
-                raw_cells[c] = &copied_datums[c];
-            }
-        }
-        buf.push_row(row, &col_valid[..nel], &raw_cells[..nel], &str_slices[..nel]);
-        Ok(())
+    if buf.is_full() {
+        sift_rs_un_pair_buf_flush(buf, flush)?;
     }
+    if k == UNNEST_GATHER_NONE {
+        buf.push_none(row);
+        return Ok(());
+    }
+    let (nel, ku) = (buf.nel, k as usize);
+    let mut col_valid = [false; 16];
+    let mut copied_datums = [[0u8; 8]; 16];
+    let mut copied_mask = 0u32;
+    let mut raw_cells = [&[][..]; 16];
+    let mut str_slices = [&[][..]; 16];
+    for c in 0..nel {
+        let src = &evs[c];
+        let view = crate::views::VecView::with_len(src, ku + 1);
+        if !view.is_valid(ku) {
+            continue;
+        }
+        col_valid[c] = true;
+        if buf.types[c] == UNNEST_VEC_STRVIEW {
+            str_slices[c] = view.slice::<CSiftStrView>()[ku].as_bytes();
+        } else if buf.types[c] == UNNEST_VEC_DATUM && !buf.typbyval[c] {
+            let orig = view.u64s()[ku];
+            copied_datums[c] = copy(buf.typlen[c], orig)?.to_ne_bytes();
+            copied_mask |= 1u32 << c;
+        } else {
+            let w = buf.widths[c];
+            raw_cells[c] = &crate::views::VecView::with_len(src, (ku + 1) * w).u8s()[ku * w..];
+        }
+    }
+    for c in 0..nel {
+        if ((copied_mask >> c) & 1) != 0 {
+            raw_cells[c] = &copied_datums[c];
+        }
+    }
+    buf.push_row(row, &col_valid[..nel], &raw_cells[..nel], &str_slices[..nel]);
+    Ok(())
 }

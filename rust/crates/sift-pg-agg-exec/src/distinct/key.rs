@@ -84,17 +84,19 @@ pub(crate) fn integer(k: &mut CSiftBytes, v: i64) -> Result<(), SiftError> {
     tmp[1..].copy_from_slice(&v.to_ne_bytes());
     append(k, &tmp)
 }
-pub(crate) unsafe fn bytes(k: &mut CSiftBytes, p: *const c_void, len: u32) -> Result<(), SiftError> {
+pub(crate) fn bytes_slice(k: &mut CSiftBytes, data: &[u8]) -> Result<(), SiftError> {
     let mut hdr = [0u8; 5];
     hdr[0] = 2;
-    hdr[1..].copy_from_slice(&len.to_ne_bytes());
-    unsafe {
-        append(k, &hdr)?;
-        if len > 0 && !p.is_null() {
-            append(k, crate::guard::opt_slice(p.cast(), len as usize))?;
-        }
+    hdr[1..].copy_from_slice(&(data.len() as u32).to_ne_bytes());
+    append(k, &hdr)?;
+    if !data.is_empty() {
+        append(k, data)?;
     }
     Ok(())
+}
+pub(crate) unsafe fn bytes(k: &mut CSiftBytes, p: *const c_void, len: u32) -> Result<(), SiftError> {
+    let data = if len > 0 && !p.is_null() { unsafe { crate::guard::opt_slice(p.cast(), len as usize) } } else { &[] };
+    bytes_slice(k, data)
 }
 pub(crate) fn fixed16(k: &mut CSiftBytes, bytes: &[u8; 16]) -> Result<(), SiftError> {
     let mut tmp = [0u8; 17];
@@ -115,47 +117,44 @@ pub(crate) unsafe fn vector(
     slab: *const c_char,
 ) -> Result<bool, SiftError> {
     let r = row as usize;
-    unsafe {
-        if !v.nan_ptr().is_null() && (*v.nan_ptr().add(r >> 6) >> (r & 63)) & 1 != 0 {
-            append(k, &[3])?;
-        } else if !v.valid_at(r) {
-            append(k, &[0])?;
-        } else {
-            let data = v.data_mut_ptr();
-            match v.ty() {
-                SVEC_I32 => integer(k, i64::from(ptr::read_unaligned(data.cast::<i32>().add(r))))?,
-                SVEC_BOOL => integer(k, i64::from(*data.cast::<u8>().add(r)))?,
-                SVEC_I64 | SVEC_NUM64 => integer(k, ptr::read_unaligned(data.cast::<i64>().add(r)))?,
-                SVEC_F64 => integer(k, canon_f64_bits(ptr::read_unaligned(data.cast::<f64>().add(r))) as i64)?,
-                SVEC_NUM128 => {
-                    let val = *data.cast::<CSiftI128>().add(r);
-                    fixed16_pair(k, val.lo.to_ne_bytes(), val.hi.to_ne_bytes())?;
+    let view = crate::views::VecView::with_len(v, r + 1);
+    if view.is_nan(r) {
+        append(k, &[3])?;
+    } else if !view.is_valid(r) {
+        append(k, &[0])?;
+    } else {
+        match view.ty() {
+            SVEC_I32 => integer(k, i64::from(view.i32s()[r]))?,
+            SVEC_BOOL => integer(k, i64::from(view.u8s()[r]))?,
+            SVEC_I64 | SVEC_NUM64 => integer(k, view.i64s()[r])?,
+            SVEC_F64 => integer(k, canon_f64_bits(view.f64s()[r]) as i64)?,
+            SVEC_NUM128 => {
+                let val = view.slice::<CSiftI128>()[r];
+                fixed16_pair(k, val.lo.to_ne_bytes(), val.hi.to_ne_bytes())?;
+            }
+            SVEC_UUID => {
+                let val = view.slice::<CSiftUuid16>()[r];
+                fixed16_pair(k, val.hi.to_be_bytes(), val.lo.to_be_bytes())?;
+            }
+            SVEC_DICT32 => {
+                let dict = crate::views::DictView::new(unsafe { &*v.dict_ptr().cast::<CSiftGranuleDict>() });
+                let code = view.u32s()[r] as usize;
+                bytes_slice(k, dict.entry(code))?;
+            }
+            SVEC_STRVIEW => {
+                let sv = view.slice::<CSiftStrView>()[r];
+                if sv.len <= 12 {
+                    bytes_slice(k, &sv.prefix[..sv.len as usize])?;
+                } else {
+                    unsafe {
+                        let p = if !slab.is_null() { slab.add(sv.u.offset as usize).cast() } else { sv.u.ptr.cast() };
+                        bytes(k, p, sv.len)?;
+                    }
                 }
-                SVEC_UUID => {
-                    let val = *data.cast::<CSiftUuid16>().add(r);
-                    fixed16_pair(k, val.hi.to_be_bytes(), val.lo.to_be_bytes())?;
-                }
-                SVEC_DICT32 => {
-                    let dict = &*v.dict_ptr().cast::<CSiftGranuleDict>();
-                    let code = ptr::read_unaligned(data.cast::<u32>().add(r)) as usize;
-                    let off = *dict.off.add(code);
-                    bytes(k, dict.bytes.add(off as usize).cast(), *dict.off.add(code + 1) - off)?;
-                }
-                SVEC_STRVIEW => {
-                    let sv = &*data.cast::<CSiftStrView>().add(r);
-                    let p = if sv.len <= 12 {
-                        ptr::addr_of!(sv.prefix).cast()
-                    } else if !slab.is_null() {
-                        slab.add(sv.u.offset as usize).cast()
-                    } else {
-                        sv.u.ptr.cast()
-                    };
-                    bytes(k, p, sv.len)?;
-                }
-                SVEC_DATUM => return Ok(true),
-                _ => {
-                    return Err(SiftError::invariant("count distinct: unsupported vector type in sift_dkey_vec"));
-                }
+            }
+            SVEC_DATUM => return Ok(true),
+            _ => {
+                return Err(SiftError::invariant("count distinct: unsupported vector type in sift_dkey_vec"));
             }
         }
     }

@@ -9,6 +9,8 @@ use sift_host::SiftError;
 use sift_pg_base::hash::hash_bytes_seeded;
 
 const HASH_AT: usize = offset_of!(DistKeyHdr, hash);
+const PLEN_AT: usize = offset_of!(DistKeyHdr, plen);
+const NULLS_AT: usize = offset_of!(DistKeyHdr, nulls);
 
 #[derive(Copy, Clone, Debug)]
 enum Key {
@@ -76,51 +78,54 @@ impl GroupKeys {
         if a == b {
             return Ok(true);
         }
-        unsafe {
-            if self.are_bytes() {
-                return Ok(false);
+        if self.are_bytes() {
+            return Ok(false);
+        }
+        let plen_of =
+            |b: &[u8]| u32::from_ne_bytes([b[PLEN_AT], b[PLEN_AT + 1], b[PLEN_AT + 2], b[PLEN_AT + 3]]) as usize;
+        let nulls_of = |b: &[u8]| u64::from_ne_bytes(b[NULLS_AT..NULLS_AT + 8].try_into().unwrap_or([0; 8]));
+        let (ha_nulls, hb_nulls) = (nulls_of(a), nulls_of(b));
+        if ha_nulls != hb_nulls || a[plen_of(a) + 4..] != b[plen_of(b) + 4..] {
+            return Ok(false);
+        }
+        let (mut sa, mut sb) = (&a[size_of::<DistKeyHdr>()..], &b[size_of::<DistKeyHdr>()..]);
+        for (i, &kind) in self.kinds[..self.len].iter().enumerate() {
+            if ha_nulls & (1 << i) != 0 {
+                continue;
             }
-            let ha = a.as_ptr().cast::<DistKeyHdr>().read_unaligned();
-            let hb = b.as_ptr().cast::<DistKeyHdr>().read_unaligned();
-            if ha.nulls != hb.nulls || a[ha.plen as usize + 4..] != b[hb.plen as usize + 4..] {
-                return Ok(false);
-            }
-            let mut pa = a.as_ptr().add(size_of::<DistKeyHdr>());
-            let mut pb = b.as_ptr().add(size_of::<DistKeyHdr>());
-            for (i, &kind) in self.kinds[..self.len].iter().enumerate() {
-                if ha.nulls & (1 << i) != 0 {
-                    continue;
-                }
-                if let Key::Generic(k) = kind {
-                    if !crate::leaf::direct::try_pg(|| {
-                        let mut pa_c = pa.cast();
-                        let mut pb_c = pb.cast();
-                        let eq =
-                            crate::host::sift_agg_genkeys_equal(&*self.generic, i32::from(k), &mut pa_c, &mut pb_c);
-                        pa = pa_c.cast();
-                        pb = pb_c.cast();
-                        eq
-                    })? {
-                        return Ok(false);
-                    }
-                    continue;
-                }
-                let len = if matches!(kind, Key::Text) {
-                    let len = pa.cast::<u32>().read_unaligned();
-                    if len != pb.cast::<u32>().read_unaligned() {
-                        return Ok(false);
-                    }
-                    4 + len as usize
-                } else {
-                    8
-                };
-                if crate::guard::opt_slice(pa, len) != crate::guard::opt_slice(pb, len) {
+            if let Key::Generic(k) = kind {
+                if !crate::leaf::direct::try_pg(|| {
+                    let mut pa_c = sa.as_ptr().cast();
+                    let mut pb_c = sb.as_ptr().cast();
+                    let eq = crate::host::sift_agg_genkeys_equal(
+                        unsafe { &*self.generic },
+                        i32::from(k),
+                        &mut pa_c,
+                        &mut pb_c,
+                    );
+                    sa = &sa[pa_c.addr() - sa.as_ptr().addr()..];
+                    sb = &sb[pb_c.addr() - sb.as_ptr().addr()..];
+                    eq
+                })? {
                     return Ok(false);
                 }
-                pa = pa.add(len);
-                pb = pb.add(len);
+                continue;
             }
-            Ok(true)
+            let len = if matches!(kind, Key::Text) {
+                let len = u32::from_ne_bytes([sa[0], sa[1], sa[2], sa[3]]);
+                if len != u32::from_ne_bytes([sb[0], sb[1], sb[2], sb[3]]) {
+                    return Ok(false);
+                }
+                4 + len as usize
+            } else {
+                8
+            };
+            if sa[..len] != sb[..len] {
+                return Ok(false);
+            }
+            sa = &sa[len..];
+            sb = &sb[len..];
         }
+        Ok(true)
     }
 }

@@ -293,7 +293,7 @@ fn heap_pairs(u: &mut CUnRun, fact: &[CSiftVec], row: u32, read: &[*mut c_void],
                     return Err(crate::err_of(hr.st, "unnest heap row failed"));
                 }
             }
-            sift_un_derive_clear(&di, read_ptr.cast(), on.as_mut_ptr());
+            sift_un_derive_clear(Some(&di), |i| errors.get(i).is_some_and(Option::is_some), &mut on);
             if !g.raise_groups {
                 let mut g2: crate::shared::CSiftAggPipeGate = FromZeros::new_zeroed();
                 g2.derive_on = on.as_ptr();
