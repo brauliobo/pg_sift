@@ -1,4 +1,4 @@
-54840
+54904
 +176	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +3	bug fix: free the buffers of a scan that a damaged page stops
 +75	bug fix: VACUUM keeps a deleted row until no index has its entry
@@ -25,3 +25,4 @@
 +7	buf/wal: port and delete postgres/buf/wal/redo.c into wal_pg::redo
 +441	postgres: am/table: port and delete page.c into Rust
 +1305	table: leaf: port and delete postgres/am/table/leaf.c
++35	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build

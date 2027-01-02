@@ -1,4 +1,4 @@
-173002
+173335
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -61,3 +61,4 @@
 +426	buf/wal: port L0 append and heap-ref cursor from journal.c into wal_pg::href
 +596	exec: scan: port 33 store, invalidation, lock, scan-count, and col-delta helpers from delta.c to Rust (-287 C LOC)
 +5	sift-pg-f2-storage: eliminate raw pointer arithmetic across l0, granule, part, and lookup (wave 2)
++315	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build

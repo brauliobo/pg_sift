@@ -1,4 +1,4 @@
-32415
+32651
 +614	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +19	bug fix: a parallel fold ends when a worker panics
 +23	empty-month LEFT JOIN emission in list-cube exec
@@ -11,3 +11,4 @@
 +3	guard heap_row_kept when fetch returns false
 +4	postgres: exec/scan: port column.c to Rust and delete C file
 +28	postgres: exec: port and delete postgres/exec/agg/gpu.c
++236	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build

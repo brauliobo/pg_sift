@@ -313,7 +313,7 @@ pub fn sift_test_rowlock_stats(call: SqlCall<'_>) -> Result<Row, PgError> {
     Ok(call.row([t as u64, c as u64, co as u64], [false, false, false])?)
 }
 
-macro_rules! f2s_test_sql_v1 {
+macro_rules! f2s_test_sql_entries {
     ($($name:ident => $id:literal),* $(,)?) => {
         $(
             #[pg_entry(sql)]
@@ -325,7 +325,7 @@ macro_rules! f2s_test_sql_v1 {
 }
 
 // Export the 28 scope test SQL trampolines (`sift_test_scope_storage` = id 14 validates `sift_scope` first).
-f2s_test_sql_v1! {
+f2s_test_sql_entries! {
     sift_test_scope_member_probes => 0,
     sift_test_scope_pack_legacy => 1,
     sift_test_f2_fast_flip_stats => 2,

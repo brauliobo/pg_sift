@@ -69,6 +69,7 @@ for base_dir in (INC, PG_INC, os.path.join(ROOT, 'postgres')):
 
 RUST = os.path.join(ROOT, 'rust')
 rust_defs = {}
+rust_indirect_sites = []
 if os.path.isdir(RUST):
     for dirpath, _, files in os.walk(RUST):
         for fn in sorted(files):
@@ -79,9 +80,12 @@ if os.path.isdir(RUST):
             text = strip_comments(read(path))
             for m in re.finditer(r'^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?const[ \t]+([A-Z][A-Z0-9_]*)[ \t]*:[^=]+=[ \t]*([^;]+);', text, re.M):
                 rust_defs.setdefault(m.group(1), []).append((rel, text.count('\n', 0, m.start()) + 1, m.group(2).strip(), False))
-            for m in re.finditer(r'\b(?:host_limit|opt_limit|f1_limit|f1_limit_get|sift_host_limit_get|sift_r3_f1_limit_get|limit_get|limit_of|test_limit)\(\s*(?:c"(\w+)"|b"(\w+)\\0")', text):
+            for m in re.finditer(r'\b(?:host_limit|opt_limit|f1_limit|f1_limit_get|sift_host_limit_get|sift_r3_f1_limit_get|limit_get|limit_of|limit_or|test_limit)\(\s*(?:c"(\w+)"|b"(\w+)\\0")', text):
                 rid = m.group(1) or m.group(2)
                 sites.append((rel, text.count('\n', 0, m.start()) + 1, rid, '', True))
+            if re.search(r'\b(?:sift_host_limit_get|limit_or)\(', text):
+                for m in re.finditer(r'(?:=>\s*(?:Some\()?|\{\s*)c"([a-z][a-z0-9_]+)"', text):
+                    rust_indirect_sites.append((rel, text.count('\n', 0, m.start()) + 1, m.group(1), '', True))
 
 
 def ev(expr, rel, depth=0):
@@ -153,6 +157,8 @@ while True:
     pos = j
 
 ids = [r['id'] for r in rows]
+id_set = set(ids)
+sites.extend(s for s in rust_indirect_sites if s[2] in id_set)
 for r in rows:
     if ids.count(r['id']) > 1:
         err('limits.h: id %s is twice in the registry' % r['id'])

@@ -10,6 +10,7 @@ pub mod pg;
 pub mod pg;
 #[cfg(feature = "host-pg")]
 pub mod table_compat;
+#[cfg(feature = "host-pg")]
 pub mod version;
 
 #[cfg(feature = "host-pg")]

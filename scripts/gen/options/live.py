@@ -10,11 +10,13 @@ def splice(text, tag, block, errors, path):
 
 RUST_OPTION_MARKERS = (
     'COL_RELOPTS',
+    'COL_RELOPT_TAB',
     'F2_OPTION_NAMES',
     'pg_settings!',
     'ChoiceValue::new(',
     'relopt_bool(',
     'ON_CORRUPTION_OPTS',
+    'DefineCustom',
 )
 
 

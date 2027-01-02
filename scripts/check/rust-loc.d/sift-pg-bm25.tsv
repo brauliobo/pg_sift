@@ -1,4 +1,4 @@
-56274
+56470
 +7	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +4	bug fix: check stack depth on nested query conversion
 +4	bug fix: check stack depth on nested query conversion
@@ -19,3 +19,4 @@
 +1302	postgres: am/text: port build.c to Rust pg_am and delete C file
 +769	postgres: rt: port text_host.c BM25 runtime leaves to Rust and delete text_host.c
 +1065	postgres: am/text: port wbuf.c to Rust pg_am and delete C file
++166	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build

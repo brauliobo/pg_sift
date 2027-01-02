@@ -369,7 +369,7 @@
 	X(zstd_dict_bytes, "SIFT_ZSTD_DICT_MAX_BYTES", "col/ffi.h", SIFT_ZSTD_DICT_MAX_BYTES, "bytes", \
 	  "the dictionary of the zstd compression of a part", \
 	  "a larger dictionary is not written; the part is compressed without it", "-", 1) \
-	X(bsort_run_rows, "-", "postgres/exec/sort/bsort.c", PG_UINT32_MAX, "rows", \
+	X(bsort_run_rows, "-", "rust/crates/sift-pg-agg-plan/src/plan/order/host.rs", PG_UINT32_MAX, "rows", \
 	  "rows in one in-memory block sort run, also bounded by the sort budget", "write the run and start another", "work_mem", 1) \
 	X(bsort_bytes, "-", "rust/crates/sift-pg-agg-plan/src/plan/group/order.rs", 268435455, "bytes", \
 	  "memory for ordering the groups of a scan, at most work_mem", "merge sorted runs on temporary storage", "work_mem", 1) \
@@ -430,9 +430,9 @@
 	  "smallest part of an S3 or R2 multipart upload", "larger parts are used when needed to stay within S3_MAX_PARTS", "-", 1) \
 	X(scope_build_mem_min, "SIFT_SCOPE_BUILD_MEM_MIN", "col/f2/del/pend.h", SIFT_SCOPE_BUILD_MEM_MIN, "bytes", \
 	  "floor of the memory budget for a scope summary build", "larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem", "maintenance_work_mem", 1) \
-	X(scope_refresh_members, "-", "postgres/buf/scope/options.c", 1048576, "members", \
+	X(scope_refresh_members, "-", "rust/crates/sift-pg-f2-scope-maint/src/scope/store/pg/reads.rs", 1048576, "members", \
 	  "changed members a scope refresh reconciles when the journals cannot name them", "the next steps reconcile the members past it", "maintenance_work_mem", 1) \
-	X(scope_em_budget, "-", "postgres/buf/scope/cube.c", 2097152, "bytes", \
+	X(scope_em_budget, "-", "rust/crates/sift-pg-f2-scope-maint/src/cube/abi/externs/build.rs", 2097152, "bytes", \
 	  "test override of the entity-month accumulator budget", "the accumulator spills its sorted slots", "maintenance_work_mem", 1) \
 	X(scope_spill_blk, "SIFT_SCOPE_SPILL_BLK", "col/f2/cube/int.h", SIFT_SCOPE_SPILL_BLK, "bytes", \
 	  "raw block size of a scope summary file", "each block is compressed and read independently", "-", 1) \
@@ -454,7 +454,7 @@
 	  "validation TID batch read from the heap-ordered sort", "a heap page shared by consecutive batches is read once", "maintenance_work_mem", 1) \
 	X(probe_vm_bytes, "-", "postgres/buf/page/write.c", MaxAllocSize, "bytes", \
 	  "validation visibility bitset cache before falling back to per-block VM reads", "VM pages beyond the cached range are checked in heap block order", "maintenance_work_mem", 1) \
-	X(check_heap_tids, "-", "postgres/buf/wal/tail.c", 33554432, "addresses", \
+	X(check_heap_tids, "-", "postgres/buf/wal/redo.c", 33554432, "addresses", \
 	  "live index addresses one pass of sift.check(..., heapallindexed) keeps in memory (half of maintenance_work_mem, 8 bytes each, at least 1 MB and at most 256 MB)", "the heap tuples of the blocks above the kept ones are looked up in the index by address, in batches", "maintenance_work_mem", 1) \
 	X(cte_read_steps, "SIFT_CTE_READ_MAX_STEPS", "agg/expr/pg.h", 4096, "steps", \
 	  "query-level visits while checking whether readers of a shared CTE raise alike", "the CTE stays materialized (normal plan)", "-", 1) \
@@ -523,7 +523,7 @@
 	  "minimum columns in a Format 2.1 L1+ part before switching from compact PAX to wide column-stream layout", "narrower parts stay compact PAX", "-", 1) \
 	X(drop_events, "SIFT_DROP_PAGE_EVENTS", "core/limits.h", SIFT_DROP_PAGE_EVENTS, "count", \
 	  "column index drops sorted together before cleaning up their tables", "larger transactions merge sorted pages in temporary files", "-", 1) \
-	X(check_key_units, "-", "postgres/buf/wal/tail.c", 32768, "units", \
+	X(check_key_units, "-", "postgres/buf/wal/redo.c", 32768, "units", \
 	  "parts and L0 lists in one batch of the key check", "remaining units are checked in later batches", "maintenance_work_mem", 1) \
 	X(derived_payload_levels, "SIFT_DERIVED_MAX_PAYLOAD_LEVELS", "rust/crates/sift-f2-preagg/src/merge_plan.rs", 64, "payloads", \
 	  "distinct payload ids tracked before forcing a repack", "forces a repack", "-", 0)

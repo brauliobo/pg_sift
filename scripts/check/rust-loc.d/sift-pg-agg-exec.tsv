@@ -1,4 +1,4 @@
-85513
+88615
 +28	account for non-deferred star-dimension child path costs in two_arm_cost
 +17	agg: parallel: scatter records through one checked radix writer
 +10	unsafe removal: one declaration of AllocSetContextCreateInternal
@@ -18,3 +18,4 @@
 +155	postgres: exec: port remaining keyed, cohort, fuse, and bsort tuple code to Rust and delete bsort.c
 +350	postgres: exec/agg: port and delete derived.c
 +1	postgres: am/text: port wbuf.c to Rust pg_am and delete C file
++3150	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build

@@ -1,2 +1,1 @@
 # FILE	FUNCTION	RULE	REASON: a site that scripts/check/null.sh flags and that cannot be NULL (or empty). A new site is read, then fixed or listed here with the reason.
-postgres/buf/wal/redo.c	f2r_seal_state	null-result	Rust returns MAINT_STEP_GONE for a missing heap

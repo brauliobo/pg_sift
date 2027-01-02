@@ -19,6 +19,7 @@ ROOT = os.getcwd()
 CONST = {'INT_MAX': 2147483647, 'INT_MIN': -2147483648, 'MAX_KILOBYTES': 2147483647, 'true': 1, 'false': 0}
 KIND_AM = {'maint_relopt_kind': ('sift', 'sift_col', 'sift_proj', 'sift_preagg', 'sift_scope'), 'sift_relopt_kind': 'sift', 'col_relopt_kind': 'sift_col', 'derived_relopt_kind': ('sift_proj', 'sift_preagg', 'sift_scope'), 'proj_relopt_kind': 'sift_proj', 'preagg_relopt_kind': 'sift_preagg', 'scope_relopt_kind': 'sift_scope', 'stub_relopt_kind': None}
 FILE_KIND_AM = {
+    ('postgres/buf/derived/pack.c', 'k'): ('sift_proj', 'sift_preagg', 'sift_scope'),
     ('postgres/buf/derived/rel.c', 'kind'): 'sift_preagg',
     ('postgres/buf/derived/rel.c', 'k'): ('sift_proj', 'sift_preagg', 'sift_scope'),
     ('postgres/buf/scope/options.c', 'kind'): 'sift_scope',
@@ -26,6 +27,10 @@ FILE_KIND_AM = {
     ('core_entry_pg_ops_ext.rs', 'k'): 'sift',
     ('entry_pg_ops_ext.rs', 'k'): 'sift',
     ('catalog_callbacks.rs', 'k'): 'sift',
+}
+FN_KIND_AM = {
+    ('postgres/buf/derived/pack.c', 'pdl_preagg_reloptions', 'kind'): 'sift_preagg',
+    ('postgres/buf/derived/pack.c', 'scope_options', 'kind'): 'sift_scope',
 }
 APPLIES = ['all', 'BM25', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope']
 DIAGNOSTIC = {'sift(build_segments)'}
@@ -155,6 +160,17 @@ def collect(srcs):
                 rows = re.findall(r'PgReloptEnumEltDef\s*\{\s*string_val\s*:\s*c"([^"]*)"\.as_ptr\(\)\s*,\s*symbol_val\s*:\s*([^,}]+?)\s*,?\s*\}', m.group(1))
                 if rows:
                     return [(g[0], g[1].strip(), False) for g in rows]
+            m = re.search(r'\b%s\s*:\s*SyncEnumDefs\s*=\s*SyncEnumDefs\(\[(.*?)\]\);' % re.escape(var), t, re.S)
+            if m:
+                rows = re.findall(r'relopt_enum_elt_def\s*\{\s*string_val\s*:\s*c"([^"]*)"\.as_ptr\(\)\s*,\s*symbol_val\s*:\s*([^,}]+?)\s*,?\s*\}', m.group(1))
+                if rows:
+                    seen_syms = set()
+                    out = []
+                    for label, sym in rows:
+                        sym = sym.strip()
+                        out.append((label, sym, sym in seen_syms))
+                        seen_syms.add(sym)
+                    return out
         return None
 
     opts = []
@@ -200,12 +216,23 @@ def collect(srcs):
                 else:
                     a = dict(zip(RELARGS[t], a))
                 kind_norm = 'rel' if is_rel else 'guc'
+                ctx_raw = a.get('ctx', '').strip()
+                if 'GucContext::' in ctx_raw:
+                    ctx_raw = ctx_raw.rsplit('::', 1)[1]
+                elif 'layout.pgc_' in ctx_raw:
+                    m_ctx = re.search(r'layout\.(pgc_\w+)', ctx_raw)
+                    if m_ctx:
+                        ctx_raw = m_ctx.group(1).upper()
                 o = dict(kind=kind_norm, type=t.lower(), where=where, testing=line in tl or string(a['name']).startswith('sift.test_'),
                          name=string(a['name']), short=norm(string(a['short'])), long=norm(string(a.get('long', 'NULL'))),
-                         unit='', ctx=CTX.get(a.get('ctx', '').strip(), ''), lo=None, hi=None, am=None, members=None, status='active')
+                         unit='', ctx=CTX.get(ctx_raw, ''), lo=None, hi=None, am=None, members=None, status='active')
                 if is_rel:
                     kname = a['kind'].strip()
-                    if (path, kname) in FILE_KIND_AM:
+                    fns = re.findall(r'^[A-Za-z_][\w\s*]*\b(\w+)\s*\([^;{}]*\)\s*\{', text[:start], re.M)
+                    fn = fns[-1] if fns else ''
+                    if (path, fn, kname) in FN_KIND_AM:
+                        ams = FN_KIND_AM[(path, fn, kname)]
+                    elif (path, kname) in FILE_KIND_AM:
                         ams = FILE_KIND_AM[(path, kname)]
                     elif (os.path.basename(path), kname) in FILE_KIND_AM:
                         ams = FILE_KIND_AM[(os.path.basename(path), kname)]
@@ -249,8 +276,14 @@ def collect(srcs):
     col_rs = texts.get(col_rs_path, '')
     if col_rs:
         col_enum_map = {}
-        meta_path = next((p for p in ('postgres/am/col/predicates.c', 'host_pg/col_am_meta.c', 'col/am/meta_pg.c') if p in texts), 'col/am/meta_pg.c')
+        meta_path = next((p for p in ('rust/crates/sift-pg-col/src/am/pg_port.rs', 'postgres/am/col/predicates.c', 'host_pg/col_am_meta.c', 'col/am/meta_pg.c') if p in texts), 'col/am/meta_pg.c')
         meta_c = texts.get(meta_path, '')
+        if meta_path.endswith('pg_port.rs'):
+            m = re.search(r'if\s+i1\s*==\s*(\d+)\s*\{\s*\((\w+)\.[^,]+,\s*(\w+)\)\s*\}\s*else\s*\{\s*\((\w+)\.[^,]+,\s*(\w+)\)\s*\}', meta_c)
+            if m:
+                k = int(m.group(1))
+                col_enum_map[k] = (m.group(2), m.group(3))
+                col_enum_map[k + 1] = (m.group(4), m.group(5))
         for m in re.finditer(r'case\s+(\d+)\s*:\s*add_enum_reloption\(([^;]+)\);', meta_c):
             ea = split_args(m.group(2))
             if len(ea) >= 5:
@@ -329,22 +362,26 @@ def collect(srcs):
                              ctx='table', short=backing['short'] if backing else '', long='', members=None, testing=False, where=TBL_SRC, status=status))
 
     for p, text in texts.items():
-        for m in re.finditer(r'relopt_parse_elt\s+\w*tab\[\]\s*=\s*\{(.*?)\};', text, re.S):
+        for m in re.finditer(r'relopt_parse_elt\s+(\w*tab)\[\]\s*=\s*\{(.*?)\};', text, re.S):
+            tab = m.group(1)
             am = {
+                ('postgres/buf/derived/pack.c', 'pdl_preagg_relopt_tab'): 'sift_preagg',
+                ('postgres/buf/derived/pack.c', 'scope_relopt_tab'): 'sift_scope',
+            }.get((p, tab)) or {
                 'col/am/meta_pg.c': 'sift_col', 'host_pg/col_am_meta.c': 'sift_col', 'postgres/am/col/predicates.c': 'sift_col',
                 'core/handler.c': 'sift', 'postgres/rt/hooks.c': 'sift',
                 'col/f2/proj/am.c': 'sift_proj', 'postgres/buf/tier/gbuf.c': 'sift_proj',
                 'col/f2/preagg/am.c': 'sift_preagg', 'postgres/buf/derived/rel.c': 'sift_preagg',
                 'col/f2/scope/am.c': 'sift_scope', 'postgres/buf/scope/options.c': 'sift_scope',
             }.get(p)
-            for e in re.findall(r'\{\s*"\w+"[^{}]*\}', m.group(1)):
+            for e in re.findall(r'\{\s*"\w+"[^{}]*\}', m.group(2)):
                 if e.count('offsetof(') > 1:
                     errors.append('src/%s: %s has a member after the offset: PG 19 has no isset_offset' % (p, e))
-            parsed = set(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', m.group(1)))
-            if 'SIFT_DERIVED_RELOPTS(' in m.group(1):
+            parsed = set(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', m.group(2)))
+            if 'SIFT_DERIVED_RELOPTS(' in m.group(2):
                 names = re.search(r'#define SIFT_DERIVED_RELOPTS(?:[^\n]*\\\n)*[^\n]*', texts['col/f2/preagg/ffi.h'], re.S)
                 parsed.update(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', names.group(0)))
-            if 'SIFT_MAINT_RELOPTS' in m.group(1) or 'SIFT_DERIVED_RELOPTS(' in m.group(1):
+            if 'SIFT_MAINT_RELOPTS' in m.group(2) or 'SIFT_DERIVED_RELOPTS(' in m.group(2):
                 names = re.search(r'#define SIFT_MAINT_RELOPTS(?:[^\n]*\\\n)*[^\n]*', texts['core/maint/ffi.h'], re.S)
                 parsed.update(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', names.group(0)))
             for n in sorted(parsed ^ {o['name'] for o in opts if o['kind'] == 'rel' and o['am'] == am}) if am else ():

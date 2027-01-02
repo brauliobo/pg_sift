@@ -493,11 +493,11 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
         let nwords = n_raw.div_ceil(64) as i32;
         let k_valid = sift_pg_base::view::slice_i32(k.valid_mut_ptr(), nwords);
         let k_bytes = sift_pg_base::view::slice_i32(k.data_mut_ptr().cast::<u8>(), (n_raw * 8) as i32);
-        let v1_views = a1.as_ref().map(|v1| {
+        let val_views = a1.as_ref().map(|val| {
             (
-                v1,
-                sift_pg_base::view::slice_i32(v1.valid_mut_ptr(), nwords),
-                sift_pg_base::view::slice_i32(v1.data_mut_ptr().cast::<u8>(), (n_raw * 8) as i32),
+                val,
+                sift_pg_base::view::slice_i32(val.valid_mut_ptr(), nwords),
+                sift_pg_base::view::slice_i32(val.data_mut_ptr().cast::<u8>(), (n_raw * 8) as i32),
             )
         });
         let read_i64 = |b: &[u8], r: usize| {
@@ -515,10 +515,10 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
             if let Some(cnt) = p.n.get_mut(slot) {
                 *cnt += 1;
             }
-            if let Some((v1, v1_valid, v1_bytes)) = v1_views {
-                if v1.all_valid || ((v1_valid.get(r >> 6).copied().unwrap_or(0) >> (r & 63)) & 1) != 0 {
+            if let Some((val, val_valid, val_bytes)) = val_views {
+                if val.all_valid || ((val_valid.get(r >> 6).copied().unwrap_or(0) >> (r & 63)) & 1) != 0 {
                     if let Some(sum) = p.sum.get_mut(slot) {
-                        *sum += read_i64(v1_bytes, r);
+                        *sum += read_i64(val_bytes, r);
                     }
                 }
             }
