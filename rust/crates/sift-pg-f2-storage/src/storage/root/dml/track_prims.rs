@@ -19,11 +19,11 @@ use sift_pg_base::host_result;
 const fn xid_is_normal(x: u32) -> bool {
     x >= 3
 }
-pub(super) fn trk_reg_xact_cbs(xact_cb: unsafe extern "C" fn(), subxact_cb: unsafe extern "C" fn(u32)) {
+pub(super) fn trk_reg_xact_cbs(xact_cb: extern "C" fn(), subxact_cb: extern "C" fn(u32)) {
     unsafe { sift_pg_base::pg::frame::global::call(|eb| leaf::f2r_register_track(xact_cb, subxact_cb, eb)) };
 }
 
-pub(super) unsafe fn trk_note_info(index: &HostRel, new_tid: &sift_abi::ffi::CItemPointerData) -> leaf::RootNoteTid {
+pub(super) fn trk_note_info(index: &HostRel, new_tid: &sift_abi::ffi::CItemPointerData) -> leaf::RootNoteTid {
     let mut c = leaf::RootNoteTid::default();
     unsafe {
         crate::f2::storage::common::pg_rs_call(index.as_ptr(), |eb| {
@@ -32,108 +32,90 @@ pub(super) unsafe fn trk_note_info(index: &HostRel, new_tid: &sift_abi::ffi::CIt
     }
     c
 }
-pub(super) unsafe fn trk_take_info(index: &HostRel, new_tid: &sift_abi::ffi::CItemPointerData) -> leaf::RootTakeTid {
+pub(super) fn trk_take_info(index: &HostRel, new_tid: &sift_abi::ffi::CItemPointerData) -> leaf::RootTakeTid {
     let mut c = leaf::RootTakeTid::default();
     unsafe { leaf::f2r_take_tid(index.as_ptr(), core::ptr::from_ref(new_tid).cast(), &mut c) };
     c
 }
 pub(super) use super::track_host::trk_trigger_rust as sift_f2s3_trk_trigger_try;
-unsafe fn hear_whole_info(heap: &HostRel, index: &HostRel) -> Result<(bool, CTrackWitness, bool, bool), SiftError> {
+fn hear_whole_info(heap: &HostRel, index: &HostRel) -> Result<(bool, CTrackWitness, bool, bool), SiftError> {
     let c = host_out(leaf::RootHearInfo::default(), |out, err| unsafe {
         leaf::f2r_hear_info(heap.as_ptr(), index.as_ptr().cast(), out, err)
     })?;
     Ok((c.whole, CTrackWitness { id: c.witness, xmin: c.xmin }, c.deaf, c.tracking))
 }
-pub(crate) unsafe fn trk_install(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<(), SiftError> {
-    unsafe {
-        let sc = host_out(leaf::RootOriginEvidence::default(), |out, err| {
-            leaf::f2r_origin_evidence(heap.as_ptr(), index.as_ptr().cast(), true, concurrent, out, err)
-        })?;
-        if concurrent && sc.found && sc.in_service && sc.whole_address && (!sc.ric || sc.trigger != 0) {
-            if sc.ric && sc.trigger != 0 {
-                return meta_edit_inner(index, MetaEdit::CopyTrigger(sc.trigger)).map(|_| ());
-            }
-            return Ok(());
+pub(crate) fn trk_install(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<(), SiftError> {
+    let sc = host_out(leaf::RootOriginEvidence::default(), |out, err| unsafe {
+        leaf::f2r_origin_evidence(heap.as_ptr(), index.as_ptr().cast(), true, concurrent, out, err)
+    })?;
+    if concurrent && sc.found && sc.in_service && sc.whole_address && (!sc.ric || sc.trigger != 0) {
+        if sc.ric && sc.trigger != 0 {
+            return unsafe { meta_edit_inner(index, MetaEdit::CopyTrigger(sc.trigger)) }.map(|_| ());
         }
-        let locked_out = host_out(false, |out, err| {
-            leaf::f2r_install_hear(heap.as_ptr(), index.as_ptr().cast(), concurrent, out, err)
-        })?;
-        if locked_out {
-            let name = crate::f2::storage::root::journal::prims::rel_or_att_name(index, 0)?;
-            return Err(SiftError::host_sqlstate(
-                sift_col_am::am_orch::make_sqlstate(b'5', b'5', b'P', b'0', b'3') as u32,
-                format!("could not lock a table to make the track_changes triggers of index \"{name}\""),
-            )
-            .with_hint("Run the statement again."));
-        }
-        Ok(())
+        return Ok(());
     }
-}
-pub(super) unsafe fn trk_swap_witness(heap: &HostRel, index: &HostRel) -> Result<(bool, u32, u32), SiftError> {
-    unsafe {
-        let c = host_out(leaf::RootOriginEvidence::default(), |out, err| {
-            leaf::f2r_origin_evidence(heap.as_ptr(), index.as_ptr().cast(), false, false, out, err)
-        })?;
-        if !c.found || !c.in_service {
-            return Ok((false, 0, 0));
-        }
-        let ok = if !c.ok {
-            false
-        } else if !c.ric {
-            true
-        } else if c.trigger == 0 {
-            false
-        } else {
-            meta_copies_trigger_inner(index, c.trigger)?
-        };
-        Ok((ok, c.first, c.second))
+    let locked_out = host_out(false, |out, err| unsafe {
+        leaf::f2r_install_hear(heap.as_ptr(), index.as_ptr().cast(), concurrent, out, err)
+    })?;
+    if locked_out {
+        let name = crate::f2::storage::root::journal::prims::rel_or_att_name(index, 0)?;
+        return Err(SiftError::host_sqlstate(
+            sift_col_am::am_orch::make_sqlstate(b'5', b'5', b'P', b'0', b'3') as u32,
+            format!("could not lock a table to make the track_changes triggers of index \"{name}\""),
+        )
+        .with_hint("Run the statement again."));
     }
+    Ok(())
 }
-pub(crate) unsafe fn trk_trigger_whole(
+pub(super) fn trk_swap_witness(heap: &HostRel, index: &HostRel) -> Result<(bool, u32, u32), SiftError> {
+    let c = host_out(leaf::RootOriginEvidence::default(), |out, err| unsafe {
+        leaf::f2r_origin_evidence(heap.as_ptr(), index.as_ptr().cast(), false, false, out, err)
+    })?;
+    if !c.found || !c.in_service {
+        return Ok((false, 0, 0));
+    }
+    let ok = if !c.ok {
+        false
+    } else if !c.ric {
+        true
+    } else if c.trigger == 0 {
+        false
+    } else {
+        meta_copies_trigger_inner(index, c.trigger)?
+    };
+    Ok((ok, c.first, c.second))
+}
+pub(crate) fn trk_trigger_whole(
     heap: &HostRel,
     index: &HostRel,
     check_on_deaf: bool,
 ) -> Result<(bool, CTrackWitness), SiftError> {
-    let (whole, w, deaf, track_on) = unsafe { hear_whole_info(heap, index) }?;
+    let (whole, w, deaf, track_on) = hear_whole_info(heap, index)?;
     Ok(((!check_on_deaf || (track_on && !deaf)) && whole, w))
 }
-unsafe fn trk_set_heard(
-    index: &HostRel,
-    heard: bool,
-    witness: u32,
-    xid: u32,
-    use_top_xid: bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let txid = if use_top_xid {
-            use crate::f2::storage::root::journal::prims::{CJrnlXactInfo, sift_f2s3_jrnl_xid_info_try};
-            host_out(CJrnlXactInfo::default(), |out, err| sift_f2s3_jrnl_xid_info_try(false, true, false, out, err))?
-                .top_xid
-        } else {
-            xid
-        };
-        let edit = if heard { MetaEdit::Heard { witness, xid: txid } } else { MetaEdit::Clear };
-        meta_edit_inner(index, edit).map(|_| ())
-    }
+fn trk_set_heard(index: &HostRel, heard: bool, witness: u32, xid: u32, use_top_xid: bool) -> Result<(), SiftError> {
+    let txid = if use_top_xid {
+        crate::f2::storage::root::journal::prims::jrnl_xid_info(false, true, false)?.top_xid
+    } else {
+        xid
+    };
+    let edit = if heard { MetaEdit::Heard { witness, xid: txid } } else { MetaEdit::Clear };
+    unsafe { meta_edit_inner(index, edit) }.map(|_| ())
 }
-pub(super) unsafe fn trk_seal(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        let (whole, w, deaf, _) = hear_whole_info(heap, index)?;
-        if whole && !deaf {
-            return trk_set_heard(index, true, w.id, 0, true);
-        }
-        Ok(())
+pub(super) fn trk_seal(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
+    let (whole, w, deaf, _) = hear_whole_info(heap, index)?;
+    if whole && !deaf {
+        return trk_set_heard(index, true, w.id, 0, true);
     }
+    Ok(())
 }
-pub(crate) unsafe fn journal_if_whole(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        if trk_trigger_whole(heap, index, false)?.0 {
-            let _ = crate::f2::storage::root::journal::ops::make_journal_impl(heap, index, false, 0)?;
-        }
-        Ok(())
+pub(crate) fn journal_if_whole(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
+    if trk_trigger_whole(heap, index, false)?.0 {
+        let _ = crate::f2::storage::root::journal::ops::make_journal_impl(heap, index, false, 0)?;
     }
+    Ok(())
 }
-pub(super) unsafe fn trk_seal_step(
+pub(super) fn trk_seal_step(
     index: &HostRel,
     allow_rearm: bool,
     allow_probe: bool,
@@ -220,13 +202,15 @@ pub(super) unsafe fn trk_seal_step(
         res
     }
 }
-pub(super) unsafe fn trk_catmemo_begin(heap: &HostRel, index: &HostRel) -> leaf::RootBeginMemo {
+pub(super) fn trk_catmemo_begin(heap: &HostRel, index: &HostRel) -> leaf::RootBeginMemo {
     let mut c = leaf::RootBeginMemo::default();
     unsafe { leaf::f2r_begin_memo(heap.as_ptr(), index.as_ptr().cast(), &mut c) };
     c
 }
-pub(super) use leaf::f2r_memo_valid;
-pub(super) unsafe fn trk_readiness_info(
+pub(super) fn trk_memo_valid(generation: u64) -> bool {
+    unsafe { leaf::f2r_memo_valid(generation) }
+}
+pub(super) fn trk_readiness_info(
     index: &HostRel,
     heap: &HostRel,
     snap: Option<&sift_abi::HostSnap>,
@@ -268,30 +252,25 @@ pub(super) unsafe fn trk_readiness_info(
         Ok(info)
     }
 }
-pub(super) unsafe fn trk_inline_seal(
+pub(super) fn trk_inline_seal(
     index: &HostRel,
     heap: &HostRel,
     witness: CTrackWitness,
     track_xid: u32,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let removable = host_out(false, |output, eb| leaf::f2r_removable(heap.as_ptr(), witness.xmin, output, eb))?;
-        Ok(removable && meta_edit_inner(index, MetaEdit::TryHeard { witness: witness.id, xid: track_xid })?)
-    }
+    let removable = host_out(false, |output, eb| unsafe { leaf::f2r_removable(heap.as_ptr(), witness.xmin, output, eb) })?;
+    Ok(removable && unsafe { meta_edit_inner(index, MetaEdit::TryHeard { witness: witness.id, xid: track_xid }) }?)
 }
 
-pub(super) unsafe fn trk_seal_eligibility(
-    index: &HostRel,
-    heap: &HostRel,
-) -> Result<leaf::RootSealEligibility, SiftError> {
+pub(super) fn trk_seal_eligibility(index: &HostRel, heap: &HostRel) -> Result<leaf::RootSealEligibility, SiftError> {
     host_out(leaf::RootSealEligibility::default(), |out, err| unsafe {
         leaf::f2r_seal_eligibility(index.as_ptr(), heap.as_ptr(), out, err)
     })
 }
-pub(super) unsafe fn trk_enqueue_seal(index: &HostRel) -> Result<(), SiftError> {
+pub(super) fn trk_enqueue_seal(index: &HostRel) -> Result<(), SiftError> {
     unsafe { host_result!(leaf::f2r_enqueue_seal(index.as_ptr())) }
 }
-pub(super) unsafe fn trk_state<T>(
+pub(super) fn trk_state<T>(
     index: &HostRel,
     inspect: impl FnOnce(&HostRel) -> Result<T, SiftError>,
 ) -> Result<(T, bool, u32, u32), SiftError> {
@@ -303,13 +282,13 @@ pub(super) unsafe fn trk_state<T>(
         Ok((state?, c.valid, m.state_flags, m.track_witness))
     }
 }
-unsafe fn clear_heard_if_set(index: &HostRel, state_flags: u32) -> Result<(), SiftError> {
+fn clear_heard_if_set(index: &HostRel, state_flags: u32) -> Result<(), SiftError> {
     if (state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED)) != 0 {
-        unsafe { trk_set_heard(index, false, 0, 0, false) }?;
+        trk_set_heard(index, false, 0, 0, false)?;
     }
     Ok(())
 }
-pub(super) unsafe fn trk_reconcile(index: &HostRel) -> Result<(), SiftError> {
+pub(super) fn trk_reconcile(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let leaf::RootHearState { init, track_on, has_hear } =
             host_out(leaf::RootHearState::default(), |out, err| leaf::f2r_hear_state(index.as_ptr().cast(), out, err))?;

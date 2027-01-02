@@ -60,32 +60,30 @@ pub(crate) fn sift_f2s3_vac_stat_bump_rs(which: c_int, delta: u64) {
 pub(crate) fn sift_f2s3_write_should_probe_part_rs(has_probe: bool, probe_all: bool, level: u8, flags: u16) -> bool {
     should_probe_part(has_probe, probe_all, level, flags, SIFT_PART_FLAG_BUILT as u16, SIFT_MAX_PART_LEVEL as u8)
 }
-pub(super) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
+pub(super) fn sift_f2s3_write_apply_probe_hits_rs(
     rel: &HostRel,
     spec: &sift_pg_base::abi::CSiftPartSpec,
     stats: super::write_host::VacCounts<'_>,
     slots: &[CSiftPartitionEntry],
     hits: &mut [ProbeDeadHitC],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let len = hits.len();
-        if len == 0 {
-            return Ok(());
-        }
-        let mut recs = vec![PendDelRecC { tid: 0, xmax: 0, cmax: 0 }; len];
-        let runs = sort_and_group_probe_hits(hits, &mut recs);
-        let nsl = slots.len();
-        for run in runs {
-            let pslot = usize::from(run.part_slot);
-            if pslot >= nsl {
-                return Err(SiftError::invariant(format!("sift: probe part_slot {pslot} out of range {nsl}")));
-            }
-            let e = &slots[pslot];
-            let start = usize::try_from(run.start).unwrap_or(0);
-            sift_f2s3_wr_apply_del_bulk_try(rel, spec, stats, e, &recs[start..start + run.count as usize])?;
-        }
-        Ok(())
+    let len = hits.len();
+    if len == 0 {
+        return Ok(());
     }
+    let mut recs = vec![PendDelRecC { tid: 0, xmax: 0, cmax: 0 }; len];
+    let runs = sort_and_group_probe_hits(hits, &mut recs);
+    let nsl = slots.len();
+    for run in runs {
+        let pslot = usize::from(run.part_slot);
+        if pslot >= nsl {
+            return Err(SiftError::invariant(format!("sift: probe part_slot {pslot} out of range {nsl}")));
+        }
+        let e = &slots[pslot];
+        let start = usize::try_from(run.start).unwrap_or(0);
+        sift_f2s3_wr_apply_del_bulk_try(rel, spec, stats, e, &recs[start..start + run.count as usize])?;
+    }
+    Ok(())
 }
 pub(crate) fn sift_f2s3_write_set_cic_scope_rs(validating: bool) -> bool {
     WRITE_ST.with(|c| {
@@ -126,90 +124,72 @@ pub unsafe extern "C" fn sift_f2_aminsert(
         })
     }
 }
-unsafe fn try_settled_manifest_impl(
+fn try_settled_manifest_impl(
     rel: &HostRel,
     spec: &sift_pg_base::abi::CSiftPartSpec,
     budget: u64,
 ) -> Result<Option<CSiftManifestRead>, SiftError> {
-    unsafe {
-        let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel.as_ptr(), ptr::null(), ptr::null(), &mut mr))?;
-        let validating = WRITE_ST.with(|c| c.borrow().cic_scope_validating);
-        let mut defer_slabs = false;
-        let nu = usize::try_from(mr.n).unwrap_or(0);
-        if validating {
-            let mut part_rows = 0u64;
-            let mut slab_rows = 0u64;
-            for i in 0..nu {
-                let e = &*mr.entries.add(i);
-                part_rows += e.total_rows;
-                let (_, _, srows) = match sift_f2s3_wr_part_heads_try(rel, e, true) {
-                    Ok(v) => v,
-                    Err(err) => {
-                        sift_host_free(mr.entries);
-                        return Err(err);
-                    }
-                };
-                slab_rows += srows;
-            }
-            let overlay = sift_f2s3_wr_overlay_rows(part_rows);
-            if cic_should_defer_slabs(slab_rows, overlay) {
-                defer_slabs = true;
-                WRITE_ST.with(|c| c.borrow_mut().cic_scope_deferred_slabs = true);
+    struct EntriesGuard(*mut CSiftPartitionEntry);
+    impl Drop for EntriesGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { sift_host_free(self.0) };
             }
         }
-        let mut changed = false;
-        for i in 0..nu {
+    }
+    let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
+    unsafe { sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel.as_ptr(), ptr::null(), ptr::null(), &mut mr)) }?;
+    let mut guard = EntriesGuard(mr.entries);
+    let validating = WRITE_ST.with(|c| c.borrow().cic_scope_validating);
+    let mut defer_slabs = false;
+    let entries = unsafe { sift_pg_base::guard::opt_slice(mr.entries, usize::try_from(mr.n).unwrap_or(0)) };
+    if validating {
+        let mut part_rows = 0u64;
+        let mut slab_rows = 0u64;
+        for e in entries {
+            part_rows += e.total_rows;
+            let (_, _, srows) = sift_f2s3_wr_part_heads_try(rel, e, true)?;
+            slab_rows += srows;
+        }
+        let overlay = unsafe { sift_f2s3_wr_overlay_rows(part_rows) };
+        if cic_should_defer_slabs(slab_rows, overlay) {
+            defer_slabs = true;
+            WRITE_ST.with(|c| c.borrow_mut().cic_scope_deferred_slabs = true);
+        }
+    }
+    let mut changed = false;
+    for e in entries {
+        if sift_f2s3_wr_step_spent(budget) {
+            break;
+        }
+        let (l0, pd, _) = sift_f2s3_wr_part_heads_try(rel, e, false)?;
+        for (blk, kind) in [(l0, 0), (pd, 1)] {
+            if !defer_slabs && blk != INVALID_BLOCK_NUMBER {
+                changed |= sift_f2s3_wr_settle_entry_try(rel, spec, e, kind)?;
+            }
             if sift_f2s3_wr_step_spent(budget) {
                 break;
             }
-            let e = &*mr.entries.add(i);
-            let (l0, pd, _) = match sift_f2s3_wr_part_heads_try(rel, e, false) {
-                Ok(v) => v,
-                Err(err) => {
-                    sift_host_free(mr.entries);
-                    return Err(err);
-                }
-            };
-            for (blk, kind) in [(l0, 0), (pd, 1)] {
-                if !defer_slabs && blk != INVALID_BLOCK_NUMBER {
-                    let ch = match sift_f2s3_wr_settle_entry_try(rel, spec, e, kind) {
-                        Ok(v) => v,
-                        Err(err) => {
-                            sift_host_free(mr.entries);
-                            return Err(err);
-                        }
-                    };
-                    changed |= ch;
-                }
-                if sift_f2s3_wr_step_spent(budget) {
-                    break;
-                }
-            }
-            if sift_f2s3_wr_step_spent(budget) {
-                break;
-            }
-            let ch = match sift_f2s3_wr_settle_entry_try(rel, spec, e, 2) {
-                Ok(v) => v,
-                Err(err) => {
-                    sift_host_free(mr.entries);
-                    return Err(err);
-                }
-            };
-            changed |= ch;
         }
         if sift_f2s3_wr_step_spent(budget) {
-            sift_host_free(mr.entries);
-            return Ok(None);
+            break;
         }
-        if changed {
-            sift_host_free(mr.entries);
-            sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel.as_ptr(), ptr::null(), ptr::null(), &mut mr))?;
-        }
-        Ok(Some(mr))
+        changed |= sift_f2s3_wr_settle_entry_try(rel, spec, e, 2)?;
     }
+    if sift_f2s3_wr_step_spent(budget) {
+        return Ok(None);
+    }
+    if changed {
+        drop(guard);
+        unsafe {
+            sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel.as_ptr(), ptr::null(), ptr::null(), &mut mr))
+        }?;
+    } else {
+        guard.0 = ptr::null_mut();
+    }
+    Ok(Some(mr))
 }
-pub unsafe fn sift_f2_try_settled_manifest(
+pub fn sift_f2_try_settled_manifest(
     rel: &HostRel,
     spec: &sift_pg_base::abi::CSiftPartSpec,
     budget: u64,
@@ -221,26 +201,22 @@ pub unsafe fn sift_f2_try_settled_manifest(
         })
     }
 }
-pub unsafe fn sift_f2_settled_manifest(rel: &HostRel, spec: &sift_pg_base::abi::CSiftPartSpec) -> CSiftManifestRead {
-    unsafe {
-        sift_f2_try_settled_manifest(rel, spec, u64::MAX).unwrap_or_else(sift_pg_base::zero::FromZeros::new_zeroed)
-    }
+pub fn sift_f2_settled_manifest(rel: &HostRel, spec: &sift_pg_base::abi::CSiftPartSpec) -> CSiftManifestRead {
+    sift_f2_try_settled_manifest(rel, spec, u64::MAX).unwrap_or_else(sift_pg_base::zero::FromZeros::new_zeroed)
 }
 pub(crate) fn track_probe_heap_try(rel: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel.as_ptr()))?;
-        let (mut live, mut removed) = (0.0, 0.0);
-        let res = super::write_host::wr_probe_index_parts_rs(
-            rel,
-            heap,
-            super::write_host::VacCounts::new(&mut live, &mut removed),
-            crate::storage::root::HostCallback::default(),
-            false,
-            true,
-        );
-        (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(rel.as_ptr());
-        res
-    }
+    unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel.as_ptr())) }?;
+    let (mut live, mut removed) = (0.0, 0.0);
+    let res = super::write_host::wr_probe_index_parts_rs(
+        rel,
+        heap,
+        super::write_host::VacCounts::new(&mut live, &mut removed),
+        super::write_host::VacCallback::none(),
+        false,
+        true,
+    );
+    unsafe { (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(rel.as_ptr()) };
+    res
 }
 pub unsafe extern "C" fn sift_f2_ambulkdelete(
     info: *mut sift_pg_sys::pg::IndexVacuumInfo,
@@ -250,11 +226,11 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
 ) -> *mut sift_pg_sys::pg::IndexBulkDeleteResult {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_f2s3_wr_ambulkdelete_try(
-                &mut *info,
-                stats.as_mut(),
-                crate::storage::root::HostCallback { function: callback, argument: callback_state },
-            )?;
+            let cb = super::write_host::VacCallback::from_raw(crate::storage::root::HostCallback {
+                function: callback,
+                argument: callback_state,
+            });
+            *out = sift_f2s3_wr_ambulkdelete_try(&mut *info, stats.as_mut(), cb)?;
             Ok(())
         })
     }

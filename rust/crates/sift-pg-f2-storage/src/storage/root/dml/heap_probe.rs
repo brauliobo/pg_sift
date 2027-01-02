@@ -47,8 +47,8 @@ pub struct HeapVisibilityProbe<'a> {
     pub oldest: u32,
     pub vm_heap_blocks: u32,
     pub vm_nheap_blocks: u32,
-    pub vm_ptr: *mut c_void,
-    pub ordered: *mut c_void,
+    vm_ptr: *mut c_void,
+    ordered: *mut c_void,
     pub packed: Vec<u64>,
     pub max_packed: usize,
     pub entries: Vec<ProbeEntryC>,
@@ -64,12 +64,13 @@ pub struct HeapVisibilityProbe<'a> {
     pub tids_probed: u64,
     pub dead_found: u64,
     pub vm_overflow_skips: u64,
+    ended: bool,
 }
 use crate::storage::root::dml::prims::{
-    sift_f2s3_hp_begin_try, sift_f2s3_hp_build_gate_21_try, sift_f2s3_hp_end, sift_f2s3_hp_ended_try,
-    sift_f2s3_hp_release_buf, sift_f2s3_hp_row_gone_try, sift_f2s3_hp_tuplesort_next_try,
-    sift_f2s3_hp_tuplesort_put_try, sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_tuplesort_sort_try,
-    sift_f2s3_hp_vm_check_try, sift_f2s3_hp_vm_contains,
+    PinnedBuf, sift_f2s3_hp_begin_try, sift_f2s3_hp_build_gate_21_try, sift_f2s3_hp_end, sift_f2s3_hp_ended_try,
+    sift_f2s3_hp_row_gone_try, sift_f2s3_hp_tuplesort_next_try, sift_f2s3_hp_tuplesort_put_try,
+    sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_tuplesort_sort_try, sift_f2s3_hp_vm_check_try,
+    sift_f2s3_hp_vm_contains,
 };
 pub unsafe extern "C" fn sift_f2s3_hp_stream_next_rs(
     entries: *const ProbeEntryC,
@@ -103,7 +104,7 @@ pub unsafe extern "C" fn sift_f2s3_hp_same_tid_end_rs(
     probe_same_tid_end(sl, st, lim) as i32
 }
 impl<'a> HeapVisibilityProbe<'a> {
-    pub(super) unsafe fn new(heap: &'a HostRel, skip_visible: bool, apply: WrApplyCtx<'a>) -> Result<Self, SiftError> {
+    pub(super) fn new(heap: &'a HostRel, skip_visible: bool, apply: WrApplyCtx<'a>) -> Result<Self, SiftError> {
         let mut sift_table = false;
         let mut oldest = 0u32;
         let mut vm_ptr = ptr::null_mut();
@@ -153,33 +154,37 @@ impl<'a> HeapVisibilityProbe<'a> {
             tids_probed: 0,
             dead_found: 0,
             vm_overflow_skips: 0,
+            ended: false,
         })
     }
-    pub unsafe fn add(&mut self, tid: u64, part_slot: u16) -> Result<(), SiftError> {
-        unsafe {
-            let packed = (tid << 16) | u64::from(part_slot);
-            self.tids_offered += 1;
-            if !{ sift_f2s3_hp_vm_contains(&*self.vm_ptr.cast(), (tid >> 16) as u32) } {
-                self.tids_vm_skipped += 1;
-                return Ok(());
-            }
-            self.ordered_pending = true;
-            if !self.ordered.is_null() {
-                let val = (packed ^ (1u64 << 63)) as i64;
-                sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_put_try(self.ordered.cast(), val))?;
-            } else {
-                if self.packed.capacity() < self.max_packed && self.packed.is_empty() {
-                    self.packed.reserve_exact(self.max_packed);
-                }
-                self.packed.push(packed);
-                if self.packed.len() >= self.max_packed {
-                    self.flush()?;
-                }
-            }
-            Ok(())
-        }
+    pub(super) fn dirty_vm(&self) -> Option<&crate::storage::compact::vacuum_vm::CVmDirtySet> {
+        unsafe { self.vm_ptr.cast::<crate::storage::compact::vacuum_vm::CVmDirtySet>().as_ref() }
     }
-    unsafe fn read_sorted_batch(&mut self, boundary: c_int, next_block: u32) -> Result<c_int, SiftError> {
+    pub fn add(&mut self, tid: u64, part_slot: u16) -> Result<(), SiftError> {
+        let packed = (tid << 16) | u64::from(part_slot);
+        self.tids_offered += 1;
+        if let Some(ds) = self.dirty_vm()
+            && !sift_f2s3_hp_vm_contains(ds, (tid >> 16) as u32)
+        {
+            self.tids_vm_skipped += 1;
+            return Ok(());
+        }
+        self.ordered_pending = true;
+        if !self.ordered.is_null() {
+            let val = (packed ^ (1u64 << 63)) as i64;
+            unsafe { sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_put_try(self.ordered.cast(), val)) }?;
+        } else {
+            if self.packed.capacity() < self.max_packed && self.packed.is_empty() {
+                self.packed.reserve_exact(self.max_packed);
+            }
+            self.packed.push(packed);
+            if self.packed.len() >= self.max_packed {
+                self.flush()?;
+            }
+        }
+        Ok(())
+    }
+    fn read_sorted_batch(&mut self, boundary: c_int, next_block: u32) -> Result<c_int, SiftError> {
         if self.sift_table {
             unsafe { sift_pg_base::host_result!(sift_f2s3_hp_build_gate_21_try()) }?;
             let keep = self.entries.len();
@@ -294,96 +299,100 @@ impl<'a> HeapVisibilityProbe<'a> {
         }
         Ok(())
     }
-    pub unsafe fn flush(&mut self) -> Result<(), SiftError> {
-        unsafe {
-            if !self.ordered_pending {
-                return Ok(());
-            }
-            self.batches += 1;
-            if self.entries.capacity() < self.max_entries {
-                self.entries.reserve(self.max_entries - self.entries.capacity());
-            }
-            self.entries.clear();
-            if !self.ordered.is_null() {
-                sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_sort_try(self.ordered.cast()))?;
-            } else {
-                self.packed.sort_unstable();
-            }
-            let mut pos = 0usize;
-            let mut boundary: c_int = 0;
-            let mut vm_buf: c_int = 0;
-            let mut last_block = INVALID_BLOCK_NUMBER;
-            let mut visible = false;
-            let res = (|| -> Result<(), SiftError> {
-                loop {
-                    let packed = if !self.ordered.is_null() {
-                        let mut has = false;
-                        let mut val = 0i64;
+    pub fn flush(&mut self) -> Result<(), SiftError> {
+        if !self.ordered_pending {
+            return Ok(());
+        }
+        self.batches += 1;
+        if self.entries.capacity() < self.max_entries {
+            self.entries.reserve(self.max_entries - self.entries.capacity());
+        }
+        self.entries.clear();
+        if !self.ordered.is_null() {
+            unsafe { sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_sort_try(self.ordered.cast())) }?;
+        } else {
+            self.packed.sort_unstable();
+        }
+        let mut pos = 0usize;
+        let mut boundary = PinnedBuf::invalid();
+        let mut vm_buf = PinnedBuf::invalid();
+        let mut last_block = INVALID_BLOCK_NUMBER;
+        let mut visible = false;
+        let res = (|| -> Result<(), SiftError> {
+            loop {
+                let packed = if !self.ordered.is_null() {
+                    let mut has = false;
+                    let mut val = 0i64;
+                    unsafe {
                         sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_next_try(
                             self.ordered.cast(),
                             &mut has,
                             &mut val
-                        ))?;
-                        if !has {
-                            break;
-                        }
-                        (val as u64) ^ (1u64 << 63)
-                    } else {
-                        if pos >= self.packed.len() {
-                            break;
-                        }
-                        let v = self.packed[pos];
-                        pos += 1;
-                        v
-                    };
-                    sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
-                    let tid = packed >> 16;
-                    let blk = (tid >> 16) as u32;
-                    if blk != last_block {
-                        if blk >= self.vm_nheap_blocks && blk < self.vm_heap_blocks {
+                        ))
+                    }?;
+                    if !has {
+                        break;
+                    }
+                    (val as u64) ^ (1u64 << 63)
+                } else {
+                    if pos >= self.packed.len() {
+                        break;
+                    }
+                    let v = self.packed[pos];
+                    pos += 1;
+                    v
+                };
+                unsafe { sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try()) }?;
+                let tid = packed >> 16;
+                let blk = (tid >> 16) as u32;
+                if blk != last_block {
+                    if blk >= self.vm_nheap_blocks && blk < self.vm_heap_blocks {
+                        unsafe {
                             sift_pg_base::host_result!(sift_f2s3_hp_vm_check_try(
                                 self.heap.as_ptr(),
                                 blk,
-                                &mut vm_buf,
+                                vm_buf.raw_mut(),
                                 &mut visible
-                            ))?;
-                        } else {
-                            visible = false;
-                        }
-                        last_block = blk;
+                            ))
+                        }?;
+                    } else {
+                        visible = false;
                     }
-                    if visible {
-                        self.vm_overflow_skips += 1;
-                        self.tids_vm_skipped += 1;
-                        continue;
-                    }
-                    if self.entries.len() == self.max_entries {
-                        boundary = self.read_sorted_batch(boundary, blk)?;
-                        self.entries.clear();
-                    }
-                    self.entries.push(ProbeEntryC { tid, part_slot: packed as u16, pad: [0; 6] });
+                    last_block = blk;
                 }
-                if !self.entries.is_empty() {
-                    boundary = self.read_sorted_batch(boundary, INVALID_BLOCK_NUMBER)?;
+                if visible {
+                    self.vm_overflow_skips += 1;
+                    self.tids_vm_skipped += 1;
+                    continue;
+                }
+                if self.entries.len() == self.max_entries {
+                    let next_bnd = self.read_sorted_batch(boundary.raw(), blk)?;
+                    boundary.set(next_bnd);
                     self.entries.clear();
                 }
-                Ok(())
-            })();
-            if boundary != 0 {
-                sift_f2s3_hp_release_buf(boundary);
+                self.entries.push(ProbeEntryC { tid, part_slot: packed as u16, pad: [0; 6] });
             }
-            if vm_buf != 0 {
-                sift_f2s3_hp_release_buf(vm_buf);
+            if !self.entries.is_empty() {
+                let next_bnd = self.read_sorted_batch(boundary.raw(), INVALID_BLOCK_NUMBER)?;
+                boundary.set(next_bnd);
+                self.entries.clear();
             }
-            if !self.ordered.is_null() {
-                let _ = sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_reset_try(self.ordered.cast()));
-            }
-            self.packed.clear();
-            self.ordered_pending = false;
-            res
+            Ok(())
+        })();
+        drop(boundary);
+        drop(vm_buf);
+        if !self.ordered.is_null() {
+            let _ = unsafe { sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_reset_try(self.ordered.cast())) };
         }
+        self.packed.clear();
+        self.ordered_pending = false;
+        res
     }
-    pub unsafe fn end(mut self) {
+    fn finish(&mut self) {
+        if self.ended {
+            return;
+        }
+        self.ended = true;
         let freed_extra =
             self.packed.capacity() * size_of::<u64>() + self.entries.capacity() * size_of::<ProbeEntryC>();
         self.packed = Vec::new();
@@ -400,6 +409,8 @@ impl<'a> HeapVisibilityProbe<'a> {
                 &mut vm_pages,
             );
         }
+        self.vm_ptr = ptr::null_mut();
+        self.ordered = ptr::null_mut();
         LAST_PROBE_STATS.with(|c| {
             let mut s = c.borrow_mut();
             s.vm_pages_read += vm_pages;
@@ -412,8 +423,16 @@ impl<'a> HeapVisibilityProbe<'a> {
             s.vm_cache_overflow_skips += self.vm_overflow_skips;
         });
     }
+    pub fn end(mut self) {
+        self.finish();
+    }
 }
-pub unsafe fn sift_heap_probe_ended(
+impl Drop for HeapVisibilityProbe<'_> {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+pub fn sift_heap_probe_ended(
     heap: &HostRel,
     tid: u64,
     xmin: &mut u32,

@@ -11,7 +11,7 @@ use sift_host::SiftError;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use sift_abi::handles::SiftVmDirtySet;
 use sift_pg_sys::pg::{IndexBulkDeleteResult, IndexVacuumInfo, Tuplesortstate};
-pub(super) unsafe fn sift_f2s3_hp_vm_contains(
+pub(super) fn sift_f2s3_hp_vm_contains(
     ds: &crate::f2::storage::compact::vacuum_vm::CVmDirtySet,
     blk: u32,
 ) -> bool {
@@ -22,7 +22,7 @@ pub(super) unsafe fn sift_f2s3_hp_vm_contains(
 pub(super) fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
     (crate::host::bindings().maint.sift_maint_step_spent)(budget)
 }
-pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
+pub(super) fn sift_f2s3_wr_part_heads_try(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     want_rows: bool,
@@ -39,7 +39,7 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
         Ok((l0, pd, rows))
     }
 }
-pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
+pub(super) fn sift_f2s3_wr_settle_entry_try(
     rel: &HostRel,
     spec: &sift_pg_base::abi::CSiftPartSpec,
     e: &CSiftPartitionEntry,
@@ -66,7 +66,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
         }
     }
 }
-pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
+pub(super) fn sift_f2s3_wr_apply_del_bulk_try(
     rel: &HostRel,
     spec: &sift_pg_base::abi::CSiftPartSpec,
     stats: super::write_host::VacCounts<'_>,
@@ -117,10 +117,27 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s3_hp_end(vm_ptr: *mut SiftVmDirtySet, ordered: *mut Tuplesortstate, vm_pages_start: u64, heap_pages: u64, batches: u64, freed_extra: usize, vm_pages_out: *mut u64);
     pub(super) fn sift_f2s3_wr_overlay_rows(part_rows: u64) -> u64;
 }
-#[inline]
-pub(super) unsafe fn sift_f2s3_hp_release_buf(buf: c_int) {
-    if buf != sift_abi::pg::INVALID_BUFFER {
-        unsafe { sift_pg_sys::pg::ReleaseBuffer(buf) };
+pub(super) struct PinnedBuf(c_int);
+impl PinnedBuf {
+    pub(super) const fn invalid() -> Self {
+        Self(sift_abi::pg::INVALID_BUFFER)
+    }
+    pub(super) fn raw(&self) -> c_int {
+        self.0
+    }
+    pub(super) fn raw_mut(&mut self) -> &mut c_int {
+        &mut self.0
+    }
+    pub(super) fn set(&mut self, buf: c_int) {
+        self.0 = buf;
+    }
+}
+impl Drop for PinnedBuf {
+    fn drop(&mut self) {
+        if self.0 != sift_abi::pg::INVALID_BUFFER {
+            unsafe { sift_pg_sys::pg::ReleaseBuffer(self.0) };
+            self.0 = sift_abi::pg::INVALID_BUFFER;
+        }
     }
 }
 sift_pg_base::pg_status! {

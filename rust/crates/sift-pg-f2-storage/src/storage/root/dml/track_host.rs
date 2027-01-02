@@ -20,10 +20,10 @@ pub(crate) fn sift_f2s3_write_cells_take_rs(reset: bool, det_out: &mut u64, lvs_
     *det_out = d;
     *lvs_out = l;
 }
-use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_DELETES_HEARD;
 use crate::f2::storage::l0::ops::CL0Bounds;
 use crate::f2::storage::root::dml::track::sift_f2s3_trk_unchanged_take_rs;
+use crate::f2::storage::root::journal::host::collect_index_oids;
 use crate::f2::storage::root::journal::lookup::journal_ended_inner;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::meta_ops::{meta_copies_trigger_inner, read_meta_inner};
@@ -63,7 +63,7 @@ impl Default for TrackTargetRs {
     }
 }
 impl TrackTargetRs {
-    unsafe fn release_pg(&mut self) {
+    fn release_pg(&mut self) {
         if !self.slot.is_null() || !self.estate.is_null() {
             unsafe {
                 let _ = leaf::f2r_free_track(self.slot, self.estate, &mut SiftErrBuf::default());
@@ -88,18 +88,16 @@ struct TrackCtxRs {
 }
 impl Drop for TrackCtxRs {
     fn drop(&mut self) {
-        unsafe {
-            self.own.release_pg();
-            for cp in &mut self.copies {
-                cp.release_pg();
-            }
+        self.own.release_pg();
+        for cp in &mut self.copies {
+            cp.release_pg();
         }
     }
 }
 unsafe extern "C" fn trk_ctx_release_cb(state: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(state.cast::<TrackCtxRs>()) };
 }
-unsafe fn setup_target(
+fn setup_target(
     cx: Option<&sift_abi::HostMemCtx>,
     idx: &HostRel,
     heap: &HostRel,
@@ -143,7 +141,7 @@ unsafe fn setup_target(
         Ok(())
     }
 }
-unsafe fn extract_leaf_call(
+fn extract_leaf_call(
     t: &TrackTargetRs,
     trigger: &leaf::RootTrigger,
     ip: &sift_abi::ffi::CItemPointerData,
@@ -177,7 +175,7 @@ unsafe fn extract_leaf_call(
     }?;
     Ok((c.held, c.has_bounds))
 }
-unsafe fn stage_for_target(
+fn stage_for_target(
     t: &TrackTargetRs,
     diff_cx: Option<&sift_abi::HostMemCtx>,
     trigger: &leaf::RootTrigger,
@@ -303,7 +301,7 @@ impl Drop for BusyGuard {
         }
     }
 }
-pub(super) unsafe fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
+pub(super) fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = sift_pg_base::guard::host_out(leaf::RootTrigger::default(), |output, eb| {
             leaf::f2r_trigger(fcinfo.as_ptr(), output, eb)
@@ -394,12 +392,7 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result
                 if lc.ready {
                     setup_target(ctx.cx.as_ref(), &*idx.cast(), &*tg_rel.cast(), &mut ctx.own)?;
                 }
-                use crate::f2::storage::root::journal::host::sift_jrnl_index_oids;
-                let mut oids = core::ptr::null_mut();
-                let noids = sift_pg_base::guard::host_out(0, |output, eb| {
-                    sift_jrnl_index_oids(tg_rel.cast(), &mut oids, output, eb)
-                })?;
-                for &cand in sift_pg_base::guard::opt_slice(oids, noids) {
+                for cand in collect_index_oids(&*tg_rel.cast())? {
                     if cand == entry_index {
                         continue;
                     }
@@ -417,9 +410,6 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result
                         ctx.copies.push(ct);
                     }
                     leaf::f2r_close_copy(cr.cast(), copy);
-                }
-                if !oids.is_null() {
-                    pg_free(oids);
                 }
                 ctx.live = ctx.own.index != 0 || !ctx.copies.is_empty();
                 let dc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {

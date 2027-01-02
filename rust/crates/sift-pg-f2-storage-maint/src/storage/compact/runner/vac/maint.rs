@@ -409,7 +409,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
 
     fn track_seal_step(&mut self, is_probe: bool, enqueued_at: i64) -> Result<i32, SiftError> {
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || sift_f2_track_seal_step(rel, true, is_probe, enqueued_at)) }
+        pg_try(move || sift_f2_track_seal_step(rel, true, is_probe, enqueued_at))
     }
 
     fn maint_stage(&mut self, phase: i32, done: i32, total: i32) {

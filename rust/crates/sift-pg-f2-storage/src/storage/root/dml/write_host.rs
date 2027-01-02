@@ -28,6 +28,24 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 #[derive(Debug, Clone, Copy)]
+pub(super) struct VacCallback(crate::storage::root::HostCallback);
+impl VacCallback {
+    pub(super) fn none() -> Self {
+        Self(crate::storage::root::HostCallback::default())
+    }
+    /// # Safety
+    /// If `cb.function` is non-null, it must be a valid PostgreSQL `IndexBulkDeleteCallback` paired with `cb.argument`.
+    pub(super) unsafe fn from_raw(cb: crate::storage::root::HostCallback) -> Self {
+        Self(cb)
+    }
+    pub(super) fn without_function(self) -> Self {
+        Self(crate::storage::root::HostCallback { function: ptr::null(), ..self.0 })
+    }
+    fn is_none(self) -> bool {
+        self.0.function.is_null()
+    }
+}
+#[derive(Debug, Clone, Copy)]
 pub(super) struct VacCounts<'a> {
     live: &'a Cell<f64>,
     removed: &'a Cell<f64>,
@@ -53,9 +71,7 @@ pub(super) struct WrApplyCtx<'a> {
 }
 impl WrApplyCtx<'_> {
     pub(super) fn flush(&self, hits: &mut Vec<ProbeDeadHitC>) -> Result<(), SiftError> {
-        unsafe {
-            sift_f2s3_write_apply_probe_hits_rs(self.rel, self.spec, self.stats, &self.slots, hits)?;
-        }
+        sift_f2s3_write_apply_probe_hits_rs(self.rel, self.spec, self.stats, &self.slots, hits)?;
         hits.clear();
         Ok(())
     }
@@ -73,29 +89,27 @@ struct WrDeadBuf<'a> {
     folded: bool,
 }
 impl WrDeadBuf<'_> {
-    unsafe fn drain_pending(&mut self, probe: Option<&mut HeapVisibilityProbe<'_>>) -> Result<(), SiftError> {
-        unsafe {
-            if let Some(pr) = probe {
-                for tid in self.probe_tids.drain(..) {
-                    pr.add(tid, self.part_slot)?;
-                }
-            } else {
-                self.probe_tids.clear();
+    fn drain_pending(&mut self, probe: Option<&mut HeapVisibilityProbe<'_>>) -> Result<(), SiftError> {
+        if let Some(pr) = probe {
+            for tid in self.probe_tids.drain(..) {
+                pr.add(tid, self.part_slot)?;
             }
-            if self.recs.len() >= self.max {
-                self.flush()?;
-            }
-            Ok(())
+        } else {
+            self.probe_tids.clear();
         }
+        if self.recs.len() >= self.max {
+            self.flush()?;
+        }
+        Ok(())
     }
-    unsafe fn flush(&mut self) -> Result<(), SiftError> {
-        unsafe {
-            if self.recs.is_empty() {
-                return Ok(());
-            }
-            let n = self.recs.len() as c_int;
-            let fold = !self.use_probe;
-            if fold {
+    fn flush(&mut self) -> Result<(), SiftError> {
+        if self.recs.is_empty() {
+            return Ok(());
+        }
+        let n = self.recs.len() as c_int;
+        let fold = !self.use_probe;
+        if fold {
+            unsafe {
                 crate::storage::l0::del::bulk_orch::del_bulk_range_orch(
                     self.rel,
                     self.entry.part_id,
@@ -104,15 +118,15 @@ impl WrDeadBuf<'_> {
                     sift_pg_base::guard::opt_slice(self.recs.as_ptr().cast(), self.recs.len()),
                     true,
                     Some(self.spec),
-                )?;
-                self.stats.remove(n);
-                self.folded = true;
-            } else {
-                sift_f2s3_wr_apply_del_bulk_try(self.rel, self.spec, self.stats, self.entry, &self.recs)?;
-            }
-            self.recs.clear();
-            Ok(())
+                )
+            }?;
+            self.stats.remove(n);
+            self.folded = true;
+        } else {
+            sift_f2s3_wr_apply_del_bulk_try(self.rel, self.spec, self.stats, self.entry, &self.recs)?;
         }
+        self.recs.clear();
+        Ok(())
     }
 }
 unsafe extern "C" fn wr_record_dead_cb(arg: *mut c_void, rec: PendDelRecC) {
@@ -121,8 +135,8 @@ unsafe extern "C" fn wr_record_dead_cb(arg: *mut c_void, rec: PendDelRecC) {
         d.recs.push(rec);
     }
 }
-unsafe fn wr_check_tids_cb(
-    cb: crate::storage::root::HostCallback,
+fn wr_check_tids_cb(
+    cb: VacCallback,
     tids: &[u64],
     dead: &mut WrDeadBuf<'_>,
     probe_part: bool,
@@ -130,7 +144,7 @@ unsafe fn wr_check_tids_cb(
     if tids.is_empty() {
         return Ok(());
     }
-    if cb.function.is_null() {
+    if cb.is_none() {
         if probe_part {
             dead.probe_tids.extend_from_slice(tids);
         }
@@ -138,7 +152,13 @@ unsafe fn wr_check_tids_cb(
     }
     let mut is_dead = vec![0u8; tids.len()];
     unsafe {
-        host_result!(f2e_vac_dead(cb.function.cast_mut(), cb.argument, tids.as_ptr(), is_dead.as_mut_ptr(), tids.len()))
+        host_result!(f2e_vac_dead(
+            cb.0.function.cast_mut(),
+            cb.0.argument,
+            tids.as_ptr(),
+            is_dead.as_mut_ptr(),
+            tids.len()
+        ))
     }?;
     for (&tid, &d) in tids.iter().zip(is_dead.iter()) {
         if d != 0 {
@@ -175,16 +195,16 @@ impl Drop for ProbeEnvGuard<'_> {
         }
     }
 }
-pub(super) unsafe fn wr_probe_index_parts_rs(
+pub(super) fn wr_probe_index_parts_rs(
     rel: &HostRel,
     heap: &HostRel,
     stats: VacCounts<'_>,
-    cb: crate::storage::root::HostCallback,
+    cb: VacCallback,
     validate: bool,
     probe_all: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let use_probe = validate || cb.function.is_null();
+        let use_probe = validate || cb.is_none();
         let mut spec = ptr::null_mut();
         let mut part_cx = ptr::null_mut();
         let mut p_cx = ptr::null_mut();
@@ -197,8 +217,8 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             f2e_vac_prepare(
                 rel.as_ptr(),
                 heap.as_ptr(),
-                cb.function.cast_mut(),
-                cb.argument,
+                cb.0.function.cast_mut(),
+                cb.0.argument,
                 validate,
                 use_probe,
                 &mut spec,
@@ -224,11 +244,10 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 Some(HeapVisibilityProbe::new(heap, !probe_all, WrApplyCtx { rel, spec, stats, slots: Vec::new() })?);
         }
         // use_probe holds whenever there is no callback, so one of the two dirty sets exists.
-        let dirty_vm =
-            if !cb.function.is_null() { vm_ptr } else { env.probe.as_ref().map_or(ptr::null_mut(), |p| p.vm_ptr) }
-                .cast::<CVmDirtySet>()
-                .as_ref()
-                .ok_or_else(|| SiftError::invariant("missing vacuum dirty set"))?;
+        let dirty_vm_ext = if !cb.is_none() { vm_ptr.cast::<CVmDirtySet>().as_ref() } else { None };
+        if dirty_vm_ext.is_none() && env.probe.as_ref().and_then(HeapVisibilityProbe::dirty_vm).is_none() {
+            return Err(SiftError::invariant("missing vacuum dirty set"));
+        }
         let mr = read_range_guarded(rel, None, None, false, false)?.0;
         let mut scanned = 0u64;
         let nents = mr.n.max(0) as usize;
@@ -267,7 +286,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             };
             if l0_head != INVALID_BLOCK_NUMBER {
                 let probe_l0 = use_probe && probe_all;
-                let n = if cb.function.is_null() && !probe_l0 {
+                let n = if cb.is_none() && !probe_l0 {
                     slab_rows(rel, (*e).part_id as u32, l0_head)?
                 } else {
                     let tids = slab_entry_tids(rel, (*e).part_id, l0_head, spec)?;
@@ -275,7 +294,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                     dead.drain_pending(env.probe.as_mut())?;
                     tids.len() as u64
                 };
-                if !cb.function.is_null() || probe_all {
+                if !cb.is_none() || probe_all {
                     sift_f2s3_vac_stat_bump_rs(6, n);
                 }
                 if validate {
@@ -296,7 +315,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                     cb,
                     &mut dead,
                     env.probe.as_mut(),
-                    dirty_vm,
+                    dirty_vm_ext,
                     rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
                     opt_slice(sparse_tids, sparse_ntids.max(0) as usize),
                     use_sparse,
@@ -336,14 +355,14 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
     }
 }
 
-unsafe fn wr_offer_part_rs(
+fn wr_offer_part_rs(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     d: &CSiftPartDesc,
-    cb: crate::storage::root::HostCallback,
+    cb: VacCallback,
     dead: &mut WrDeadBuf<'_>,
     mut probe: Option<&mut HeapVisibilityProbe<'_>>,
-    dirty_vm: &CVmDirtySet,
+    dirty_vm_ext: Option<&CVmDirtySet>,
     rm: Option<&crate::manifest::col_delta_idx::CSiftCdRemapMap>,
     sparse: &[u64],
     use_sparse: bool,
@@ -353,25 +372,30 @@ unsafe fn wr_offer_part_rs(
     unsafe {
         let probe_part = sift_f2s3_write_should_probe_part_rs(dead.use_probe, probe_all, d.level, d.flags);
         host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try())?;
-        let vm_all_dirty = dirty_vm.all_dirty;
         let rm = rm.map_or(ptr::null_mut(), |map| ptr::from_ref(map).cast_mut().cast::<c_void>());
         let sparse_tids = sparse.as_ptr();
         let sparse_ntids = sparse.len() as i32;
-        if d.tid_max != 0
-            && !crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_overlaps(
-                dirty_vm,
-                (d.tid_min >> 16) as u32,
-                (d.tid_max >> 16) as u32,
-            )
-            && !crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_part_in_dirty(
-                rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
-                d.part_gen,
-                dirty_vm,
-            )
-        {
-            sift_f2s3_vac_stat_bump_rs(0, 1);
-            return Ok(d.nrows.saturating_sub(d.ndead));
-        }
+        let vm_all_dirty = {
+            let dirty_vm = dirty_vm_ext
+                .or_else(|| probe.as_deref().and_then(HeapVisibilityProbe::dirty_vm))
+                .ok_or_else(|| SiftError::invariant("missing vacuum dirty set"))?;
+            if d.tid_max != 0
+                && !crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_overlaps(
+                    dirty_vm,
+                    (d.tid_min >> 16) as u32,
+                    (d.tid_max >> 16) as u32,
+                )
+                && !crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_part_in_dirty(
+                    rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
+                    d.part_gen,
+                    dirty_vm,
+                )
+            {
+                sift_f2s3_vac_stat_bump_rs(0, 1);
+                return Ok(d.nrows.saturating_sub(d.ndead));
+            }
+            dirty_vm.all_dirty
+        };
         let mut part: *mut CSiftPart = ptr::null_mut();
         let mut dir: *mut CGranuleDesc = ptr::null_mut();
         let mut masks: *mut c_void = ptr::null_mut();
@@ -468,36 +492,41 @@ unsafe fn wr_offer_part_rs(
         let mut live = 0u64;
         let masks_p = masks.cast::<crate::f2::storage::l0::delvec::CDvMask>();
         let tix_p = tix.cast::<crate::f2::manifest::col_vac_sparse::CSiftTidIndexEntry>();
-        for g in 0..ng {
-            let tg = if tix_p.is_null() { ptr::null() } else { tix_p.add(g) };
-            let clean = !tg.is_null()
-                && !vm_all_dirty
-                && !crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_overlaps_bloom(
-                    dirty_vm,
-                    ((*tg).tid_min >> 16) as u32,
-                    ((*tg).tid_max >> 16) as u32,
-                    (*tg).blk_bloom,
-                )
-                && !crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_granule_in_dirty(
-                    rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
-                    d.part_gen,
-                    g as u32,
-                    dirty_vm,
-                );
-            let sparse_miss = use_sparse
-                && d.tid_max != 0
-                && !crate::f2::manifest::col_vac_sparse::sift_vac_sparse_granule_hits(
-                    rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
-                    Some(dirty_vm),
-                    d.part_gen,
-                    tg.as_ref(),
-                    g as u32,
-                    sift_pg_base::guard::opt_slice(sparse_tids.add(c0 as usize), (c1 - c0) as usize),
-                );
-            if clean || sparse_miss {
-                skip[g] = true;
-                let nd = if masks_p.is_null() { 0 } else { (*masks_p.add(g)).ndead.max(0) as u64 };
-                live += u64::from((*dir.add(g)).nrows).saturating_sub(nd);
+        {
+            let dirty_vm = dirty_vm_ext
+                .or_else(|| probe.as_deref().and_then(HeapVisibilityProbe::dirty_vm))
+                .ok_or_else(|| SiftError::invariant("missing vacuum dirty set"))?;
+            for g in 0..ng {
+                let tg = if tix_p.is_null() { ptr::null() } else { tix_p.add(g) };
+                let clean = !tg.is_null()
+                    && !vm_all_dirty
+                    && !crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_overlaps_bloom(
+                        dirty_vm,
+                        ((*tg).tid_min >> 16) as u32,
+                        ((*tg).tid_max >> 16) as u32,
+                        (*tg).blk_bloom,
+                    )
+                    && !crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_granule_in_dirty(
+                        rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
+                        d.part_gen,
+                        g as u32,
+                        dirty_vm,
+                    );
+                let sparse_miss = use_sparse
+                    && d.tid_max != 0
+                    && !crate::f2::manifest::col_vac_sparse::sift_vac_sparse_granule_hits(
+                        rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
+                        Some(dirty_vm),
+                        d.part_gen,
+                        tg.as_ref(),
+                        g as u32,
+                        sift_pg_base::guard::opt_slice(sparse_tids.add(c0 as usize), (c1 - c0) as usize),
+                    );
+                if clean || sparse_miss {
+                    skip[g] = true;
+                    let nd = if masks_p.is_null() { 0 } else { (*masks_p.add(g)).ndead.max(0) as u64 };
+                    live += u64::from((*dir.add(g)).nrows).saturating_sub(nd);
+                }
             }
         }
         let (runs, skipped) = plan_granule_scan_runs(&skip, batch_granules);

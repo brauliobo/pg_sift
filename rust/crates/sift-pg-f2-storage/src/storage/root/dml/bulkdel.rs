@@ -2,11 +2,9 @@ use crate::f2::storage::compact::runner::vac::maint_api::{SIFT_MK_SLAB_FLUSH, SI
 use crate::f2::storage::compact::runner::vac::req_plan_api::maint_request;
 use crate::f2::storage::root::dml::track_prims::trk_swap_witness;
 use crate::f2::storage::root::dml::write::sift_f2s3_write_set_cic_scope_rs;
-use crate::f2::storage::root::journal::prims::{
-    CJrnlXactInfo, sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_xid_info_try,
-};
+use crate::f2::storage::root::journal::prims::{jrnl_xid_info, sift_f2s3_jrnl_raise_trim_try};
 use crate::f2::storage::root::rel::meta_ops::meta_edit_inner;
-use crate::storage::root::dml::write_host::{IndexBulkDeleteResult, wr_probe_index_parts_rs};
+use crate::storage::root::dml::write_host::{IndexBulkDeleteResult, VacCallback, wr_probe_index_parts_rs};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -48,10 +46,10 @@ impl Drop for BulkDelGuard {
         }
     }
 }
-pub(super) unsafe fn wr_ambulkdelete_rs<'a>(
+pub(super) fn wr_ambulkdelete_rs<'a>(
     info: &'a mut sift_pg_sys::pg::IndexVacuumInfo,
     stats_in: Option<&'a mut sift_pg_sys::pg::IndexBulkDeleteResult>,
-    callback: crate::storage::root::HostCallback,
+    callback: VacCallback,
 ) -> Result<&'a mut sift_pg_sys::pg::IndexBulkDeleteResult, sift_host::SiftError> {
     unsafe {
         let mut irel = ptr::null_mut();
@@ -134,7 +132,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs<'a>(
             &*irel.cast(),
             &*heaprel.cast(),
             super::write_host::VacCounts::new(&mut (*counts).num_index_tuples, &mut (*counts).tuples_removed),
-            if custom { crate::storage::root::HostCallback { function: ptr::null(), ..callback } } else { callback },
+            if custom { callback.without_function() } else { callback },
             report_progress,
             false,
         )?;
@@ -173,15 +171,11 @@ pub(super) unsafe fn wr_ambulkdelete_rs<'a>(
                     );
                 }
                 if seal && origin != 0 {
-                    let xc = sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
-                        sift_f2s3_jrnl_xid_info_try(false, true, false, output, eb)
-                    })?;
+                    let xc = jrnl_xid_info(false, true, false)?;
                     meta_edit_inner(&*irel.cast::<sift_abi::HostRel>(), MetaEdit::Probed { witness, xid: xc.top_xid })?;
                 }
                 if jrnl_on {
-                    let xc = sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
-                        sift_f2s3_jrnl_xid_info_try(false, false, false, output, eb)
-                    })?;
+                    let xc = jrnl_xid_info(false, false, false)?;
                     sift_f2s3_jrnl_raise_trim_try(&*irel.cast::<sift_abi::HostRel>(), xc.next_xid)?;
                 }
             }
