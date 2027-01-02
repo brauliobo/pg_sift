@@ -98,25 +98,37 @@ const FAST_PHASE_SPECS: [(&[u8], &[u8]); 18] = [
     (b"agg.topn.f2.expand", b"frontier.tokens"),
 ];
 
+/// Resolves `(phase_id, resource_id)` pairs to indices in `resources()`.
+pub fn lookup_resource_ids<const N: usize>(specs: [(&[u8], &[u8]); N], default: usize) -> [usize; N] {
+    let (phases, resources) = (phases(), resources());
+    let mut out = [default; N];
+    for (i, res) in resources.iter().enumerate() {
+        let Some(rid) = res.id.get().map(CStr::to_bytes) else { continue };
+        let Some(p) = phases.get(res.phase as usize).and_then(|p| p.id.get()).map(CStr::to_bytes) else {
+            continue;
+        };
+        for (k, &(want_p, want_r)) in specs.iter().enumerate() {
+            if p == want_p && rid == want_r {
+                out[k] = i;
+            }
+        }
+    }
+    out
+}
+
 fn fast_phase_table() -> &'static [u64; 19] {
     static TABLE: OnceLock<[u64; 19]> = OnceLock::new();
     TABLE.get_or_init(|| {
-        let (phases, resources) = (phases(), resources());
         let mut out = [0u64; 19];
-        for (i, phase) in phases.iter().enumerate() {
+        for (i, phase) in phases().iter().enumerate() {
             if phase.id.get().is_some_and(|s| s.to_bytes() == b"agg.topn.f2.expand") {
                 out[18] = i as u64;
                 break;
             }
         }
-        for (i, res) in resources.iter().enumerate() {
-            let Some(rid) = res.id.get().map(CStr::to_bytes) else { continue };
-            let Some(p) = phases.get(res.phase as usize).and_then(|p| p.id.get()).map(CStr::to_bytes) else { continue };
-            for (k, &(want_p, want_r)) in FAST_PHASE_SPECS.iter().enumerate() {
-                if p == want_p && rid == want_r {
-                    out[k] = i as u64;
-                }
-            }
+        let ids = lookup_resource_ids(FAST_PHASE_SPECS, 0);
+        for (dst, src) in out[..18].iter_mut().zip(ids) {
+            *dst = src as u64;
         }
         out
     })

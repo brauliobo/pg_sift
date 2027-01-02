@@ -474,8 +474,74 @@ pub fn end_sort(in_sort: Option<core::ptr::NonNull<Tuplesortstate>>) -> Result<(
     };
     sift_pg_base::pg::tuplesort_end(sort)
 }
-pg_call!(calls_function(in_str: *mut core::ffi::c_char, in_bool: bool) -> bool => sift_table_pg_calls_function);
-pg_call!(index_restrictions(in_oid: u32, in_bool: bool) -> i32 => sift_table_pg_index_restrictions);
+unsafe extern "C-unwind" fn calls_fn_walker(node: *mut sift_pg_sys::pg::Node, ctx: *mut c_void) -> bool {
+    use sift_pg_sys::pg::{self, NodeTag};
+    if node.is_null() {
+        return false;
+    }
+    let par = !ctx.is_null();
+    let tag = unsafe { (*node).type_ };
+    let mut fid: pg::Oid = 0;
+    if tag == NodeTag::T_FuncExpr {
+        fid = unsafe { (*node.cast::<pg::FuncExpr>()).funcid };
+    } else if tag == NodeTag::T_OpExpr || tag == NodeTag::T_DistinctExpr || tag == NodeTag::T_NullIfExpr {
+        unsafe {
+            pg::set_opfuncid(node.cast());
+            fid = (*node.cast::<pg::OpExpr>()).opfuncid;
+        }
+    } else if !par && tag == NodeTag::T_ScalarArrayOpExpr {
+        unsafe {
+            pg::set_sa_opfuncid(node.cast());
+            fid = (*node.cast::<pg::ScalarArrayOpExpr>()).opfuncid;
+        }
+    }
+    if fid != 0
+        && (if par {
+            unsafe { pg::func_parallel(fid) == pg::PROPARALLEL_UNSAFE }
+        } else {
+            fid >= pg::FirstNormalObjectId
+        })
+    {
+        return true;
+    }
+    unsafe { pg::expression_tree_walker_impl(node, Some(calls_fn_walker), ctx) }
+}
+pg_try! {
+    calls_function(in_str: *mut core::ffi::c_char, in_bool: bool) -> bool => {
+        let node = sift_pg_sys::pg::stringToNode(in_str).cast::<sift_pg_sys::pg::Node>();
+        calls_fn_walker(node, if in_bool { core::ptr::without_provenance_mut(1) } else { core::ptr::null_mut() })
+    };
+    index_restrictions(in_oid: u32, in_bool: bool) -> i32 => {
+        use sift_pg_sys::pg::{self, SysCacheIdentifier};
+        if in_bool {
+            let ix = pg::index_open(in_oid, pg::NoLock as i32);
+            let bad = (*(*ix).rd_rel).relam != pg::BTREE_AM_OID
+                || !pg::RelationGetIndexExpressions(ix).is_null()
+                || !pg::RelationGetIndexPredicate(ix).is_null();
+            pg::index_close(ix, pg::NoLock as i32);
+            i32::from(bad)
+        } else {
+            let tup = pg::SearchSysCache1(SysCacheIdentifier::INDEXRELID, pg::ObjectIdGetDatum(in_oid));
+            let code = if !tup.is_null() {
+                let idx = &*pg::GETSTRUCT::<pg::FormData_pg_index>(tup);
+                let c = if idx.indisunique { 2 } else if idx.indisexclusion { 3 } else { 0 };
+                pg::ReleaseSysCache(tup);
+                c
+            } else {
+                0
+            };
+            if code != 0 {
+                code
+            } else {
+                let idx = pg::index_open(in_oid, pg::AccessShareLock as i32);
+                let bad = calls_fn_walker(pg::RelationGetIndexExpressions(idx).cast(), core::ptr::null_mut())
+                    || calls_fn_walker(pg::RelationGetIndexPredicate(idx).cast(), core::ptr::null_mut());
+                pg::index_close(idx, pg::AccessShareLock as i32);
+                if bad { 4 } else { 0 }
+            }
+        }
+    };
+}
 pg_call!(lazy_granule(
     in_relation: *mut sift_abi::HostRel,
     in_granule: *mut c_void,

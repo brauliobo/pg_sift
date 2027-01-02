@@ -6,7 +6,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::handles::SiftPageEdit;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
@@ -86,13 +85,8 @@ const _: () = {
     assert!(core::mem::offset_of!(PageEdit, head) == 72);
     assert!(core::mem::offset_of!(PageEdit, extra) == 168);
 };
-unsafe extern "C" {
-    /* Direct non-throwing PostgreSQL server symbols */
-    /* Direct non-throwing sift C helpers in other shards */
-    pub fn sift_page_edit_begin(e: *mut SiftPageEdit, buf: i32, headlen: usize);
-    pub(crate) fn sift_page_edit_extra(e: *mut SiftPageEdit, off: usize, len: usize);
-}
 pub(crate) use crate::host::{sift_cache_limit_bytes, sift_mem_maint_kb};
+pub use sift_pg_base::pg::server::{sift_page_edit_begin, sift_page_edit_extra};
 pub(crate) use sift_pg_core::sys::runtime::spool::{sift_spool_close, sift_spool_len};
 pub use sift_pg_core::sys::runtime::spool::{sift_spool_read, sift_spool_rewind};
 pub(crate) fn inspect_limits(mut op: InspectLimits) -> InspectLimits {

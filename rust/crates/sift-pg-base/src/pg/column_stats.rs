@@ -9,7 +9,7 @@ use sift_pg_sys::pg::{
 use super::{PgError, guard};
 use crate::zero::FromZeros;
 
-crate::from_zeros!(AttStatsSlot, pg::HeapTupleData);
+crate::from_zeros!(AttStatsSlot, pg::HeapTupleData, crate::abi::engine::CStreamReader);
 
 #[derive(Clone, Copy, Debug)]
 pub struct ColumnStats {

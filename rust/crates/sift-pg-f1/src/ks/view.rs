@@ -1,7 +1,7 @@
-use crate::col::ks::{sift_ks_cache_register, sift_ks_visit};
 pub(crate) use crate::host::sift_cache_adopt;
 use crate::host::sift_cache_delete_context;
 use crate::host::sift_cache_tick;
+use crate::ks::pg_store::{sift_ks_cache_register, sift_ks_visit};
 use crate::store::types::CSiftSegEntry;
 use crate::table::col::dict::SiftCDictC;
 use core::cell::RefCell;
@@ -185,13 +185,13 @@ impl RsKeyStore {
         }
     }
 }
-pub extern "C" fn sift_rs_ks_cache_oldest() -> u64 {
+pub fn sift_rs_ks_cache_oldest() -> u64 {
     RUN_CACHE.with(|cell| {
         let cache = cell.borrow();
         cache.idle.front().and_then(|k| cache.entries.get(k)).map_or(u64::MAX, |e| e.used)
     })
 }
-pub extern "C" fn sift_rs_ks_cache_evict() -> bool {
+pub fn sift_rs_ks_cache_evict() -> bool {
     let victim = RUN_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         while let Some(key) = cache.idle.pop_front() {

@@ -38,7 +38,43 @@ pub(super) static TABLE: SysBHost = SysBHost {
     sift_vacuum_rewrite_budget: crate::sys::maint::vacuum::sift_vacuum_rewrite_budget,
     sift_vacuum_rewrite_cap: crate::sys::maint::vacuum::sift_vacuum_rewrite_cap,
     sift_vacuum_say_deferred: crate::sys::maint::vacuum::sift_vacuum_say_deferred,
+    sift_worker_nap: crate::sys::crt::worker::sift_worker_nap,
     sift_worker_paced: crate::sys::crt::worker::sift_worker_paced,
+    sift_scans_note: |rel, meta| unsafe {
+        crate::sys::crt::reads::sift_scans_note(
+            rel.as_ref(),
+            meta.cast::<sift_abi::handles::SiftMetaPageData>().as_ref(),
+        );
+    },
+    sift_reads_flush_scans: |rel, scans| unsafe {
+        crate::sys::crt::host::runtime::sift_reads_flush(
+            rel.as_ref(),
+            None,
+            None,
+            scans.cast::<core::mem::MaybeUninit<crate::sys::crt::reads::CMetaReads>>().as_mut(),
+        );
+    },
+    sift_tomb_entries: |rel, dir| unsafe {
+        if let Some(r) = rel.as_ref() {
+            sift_pg_f1::tomb::page_access::sift_tomb_entries(
+                r,
+                dir.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>().as_ref(),
+            )
+        } else {
+            0
+        }
+    },
+    sift_dir_copy: |snap| unsafe { sift_pg_f1::store::directory_exports::sift_dir_copy(snap.cast()).cast() },
+    sift_dir_update: |rel, chg| unsafe { sift_pg_f1::store::abi::sift_dir_update(rel, chg.cast()) },
+    sift_maint_unlock: |rel| unsafe { crate::sys::maint::core::sift_maint_unlock(rel.as_ref()) },
+    sift_check_inspect: crate::sys::crt::host::sql_inspect::sift_check_inspect,
+    sift_cbatch_add_ver: |b, row, xmin, cmin, err| unsafe {
+        sift_pg_f1::core::batch_copy::sift_rs_cbatch_add_ver(b.cast(), row.cast(), xmin, cmin, err)
+    },
+    sift_cbatch_create: |mcxt, schema| unsafe {
+        sift_pg_f1::core::batch::sift_cbatch_create(mcxt, schema.cast()).cast()
+    },
+    sift_page_init: crate::sys::crt::host::sql_inspect::sift_page_init,
     sift_xact_callback: crate::sys::crt::dispatch::sift_xact_callback,
     sift_xact_touch: crate::sys::crt::dispatch::sift_xact_touch,
     sift_xact_track_file: crate::sys::crt::ops_inspect::sift_xact_track_file,

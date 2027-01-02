@@ -21,12 +21,14 @@ use sift_pg_base::pg::{McxtOps, PgMemCtx, context};
 pub(crate) use sift_pg_col::host::types::{CDICT_HEADER_U32S, CDictInfo, VRUN_HEAD_SIZE};
 use sift_pg_col::ks_catalog::OpenKeyStore;
 const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
-pub(crate) use crate::col::ks::{KeyDirectory, sift_ks_cdict_info, sift_ks_visit};
-use crate::col::ks::{
-    sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_member_hash_bits, sift_ks_open_rel_try,
-    sift_ks_read_run_try, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
-};
+pub(crate) use crate::col::ks::KeyDirectory;
+use crate::col::ks::{sift_ks_member_hash_bits, sift_ks_repalloc_try};
 use crate::host::sift_member_hash_bytes;
+use crate::ks::pg_store::{
+    empty_key_dir, sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_open_rel_try, sift_ks_read_run_try,
+    sift_ks_rel_uninitialized_try,
+};
+pub(crate) use crate::ks::pg_store::{sift_ks_cdict_info, sift_ks_visit};
 fn rel_key(rel: &HostRel, epoch: u64, generation: u64) -> RunKey {
     RunKey { epoch, generation, store_oid: rel.oid(), rel_file: rel.locator().rel_number }
 }
@@ -47,19 +49,17 @@ pub(crate) fn is_uninitialized(ks: &RsKeyStore) -> Result<bool, sift_host::SiftE
     host_out(false, |output, err| unsafe { sift_ks_rel_uninitialized_try(ks.rel(), output, err) })
 }
 pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<KeyDirectory, sift_host::SiftError> {
-    unsafe {
-        let empty = is_uninitialized(ks)?;
-        let snap = KeyDirectory::read(ks.rel(), empty)?;
-        if !ks.has_runs || ks.version != snap.version {
-            let runs = dir_runs(ks.rel(), snap.segments(), ks.epoch)?;
-            sift_ks_visit(KS_VISIT_REFRESH_RUNS);
-            ks.total = runs.last().map_or(0, |r| r.sum_dl + r.ndocs);
-            ks.runs = runs;
-            ks.has_runs = true;
-            ks.version = snap.version;
-        }
-        Ok(snap)
+    let empty = is_uninitialized(ks)?;
+    let snap = if empty { empty_key_dir()? } else { KeyDirectory::read(ks.rel(), false)? };
+    if !ks.has_runs || ks.version != snap.version {
+        let runs = dir_runs(ks.rel(), snap.segments(), ks.epoch)?;
+        sift_ks_visit(KS_VISIT_REFRESH_RUNS);
+        ks.total = runs.last().map_or(0, |r| r.sum_dl + r.ndocs);
+        ks.runs = runs;
+        ks.has_runs = true;
+        ks.version = snap.version;
     }
+    Ok(snap)
 }
 pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -288,7 +288,7 @@ pub fn sift_rs_ks_word_codes(
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub extern "C" fn sift_rs_ks_run_cache_bytes(cdict_struct_bytes: usize, n_codes: u32, str_bytes: u32) -> usize {
+pub fn sift_rs_ks_run_cache_bytes(cdict_struct_bytes: usize, n_codes: u32, str_bytes: u32) -> usize {
     sift_keystore::run_ops::run_cache_estimate_bytes(cdict_struct_bytes, n_codes, str_bytes)
 }
 pub extern "C" fn sift_rs_ks_is_store_rel(relkind: core::ffi::c_char, relam: u32, ks_am: u32) -> bool {

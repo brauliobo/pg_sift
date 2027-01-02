@@ -90,7 +90,7 @@
 #define sift_pacer_cold_ready ((bool (*)(Oid db, SiftPacerTier tier, Oid rel)) sift_vtbl_runtime_maint[20])
 #define sift_pg_path_less_disabled ((bool (*)(const Path *a, const Path *b)) sift_vtbl_agg_plan_host_pg[333])
 #define sift_pg_path_more_disabled ((bool (*)(const Path *a, const Path *b)) sift_vtbl_agg_plan_host_pg[334])
-#define sift_rs_ks_is_store_rel ((bool (*)(char relkind, Oid relam, Oid ks_am)) sift_vtbl_f1_ks[3])
+#define sift_rs_ks_is_store_rel ((bool (*)(char relkind, Oid relam, Oid ks_am)) sift_vtbl_f1_ks[0])
 #define sift_scope_memo_publish ((bool (*)(SiftScopeMemoSlot *slot, MemoryContext cx)) sift_vtbl_agg_plan_host_pg[369])
 #define sift_scope_memo_register ((void (*)(bool *registered, const SiftCacheKind *kind)) sift_vtbl_agg_plan_host_pg[370])
 #define sift_shm_exit_after_connect ((void (*)(void)) sift_vtbl_runtime_crt_host[49])

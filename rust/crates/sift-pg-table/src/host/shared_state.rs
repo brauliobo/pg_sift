@@ -73,7 +73,24 @@ rs_safe fn sift_tid_dyn_test_disable(disable: bool);
 c_safe fn sift_vacuum_rewrite_budget(aggressive: bool) -> u64;
 c_safe fn sift_vacuum_rewrite_cap() -> u64;
 c_safe fn sift_vacuum_say_deferred(message_level: c_int, written: u64);
+c_safe fn sift_worker_nap(ms: i64);
 c_safe fn sift_worker_paced() -> bool;
+rs_unsafe fn sift_scans_note(index: *mut sift_abi::HostRel, meta: *mut c_void);
+rs_unsafe fn sift_reads_flush_scans(index: *mut sift_abi::HostRel, scans: *mut c_void);
+rs_unsafe fn sift_tomb_entries(rel: *mut sift_abi::HostRel, dir: *const c_void) -> u64;
+rs_unsafe fn sift_dir_copy(snap: *const c_void) -> *mut c_void;
+rs_unsafe fn sift_dir_update(index: *mut sift_abi::HostRel, chg: *const c_void);
+rs_unsafe fn sift_maint_unlock(index: *mut sift_abi::HostRel);
+c_safe fn sift_check_inspect(relid: u32);
+rs_unsafe fn sift_cbatch_add_ver(
+    b: *mut c_void,
+    row: *const c_void,
+    xmin: u32,
+    cmin: u32,
+    err: *mut sift_abi::SiftErrBuf,
+) -> sift_abi::SiftStatus;
+rs_unsafe fn sift_cbatch_create(mcxt: *mut sift_abi::HostMemCtx, schema: *const c_void) -> *mut c_void;
+c_unsafe fn sift_page_init(page: *mut core::ffi::c_char, ptype: c_int, gen_id: u64);
 c_safe fn sift_xact_callback(fn_ptr: CXactCb, arg: *mut c_void) -> i32;
 c_safe fn sift_xact_touch();
 rs_unsafe fn sift_xact_track_file(loc: *const CRelFileLocator);

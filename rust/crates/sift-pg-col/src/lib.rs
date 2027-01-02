@@ -23,6 +23,8 @@ pub mod ks;
 #[cfg(feature = "host-pg")]
 pub mod ks_catalog;
 #[cfg(feature = "host-pg")]
+pub mod ks_tam;
+#[cfg(feature = "host-pg")]
 mod leaves;
 #[cfg(feature = "host-pg")]
 pub mod names;

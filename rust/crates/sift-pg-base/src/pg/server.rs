@@ -154,6 +154,8 @@ unsafe extern "C" {
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    pub fn sift_page_edit_begin(e: *mut SiftPageEdit, buf: c_int, headlen: usize);
+    pub fn sift_page_edit_extra(e: *mut SiftPageEdit, off: usize, len: usize);
     pub fn sift_page_edit_end(index: *mut HostRel, e: *mut SiftPageEdit, n: c_int);
     pub fn sift_vis_nblocks(heap: *mut HostRel) -> u32;
     pub fn table_open(relid: u32, lock: c_int) -> *mut HostRel;

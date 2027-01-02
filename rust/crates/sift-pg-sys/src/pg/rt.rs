@@ -1,10 +1,10 @@
 use super::{
     AclMode, AclResult, ArrayType, AttrNumber, BackendState, BlockNumber, BufFile, Buffer, BufferUsage,
     BulkWriteBuffer, BulkWriteState, Datum, ExplainState, ForkNumber, FunctionCallInfo, HeapTuple, HeapTupleHeader,
-    JsonbContainer, JsonbValue, LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell, LockData, NodeTag, Numeric, Oid,
-    PGPROC, ParallelTableScanDesc, ProcNumber, ReadBufferMode, RelFileLocator, Relation, SMgrRelation, ScanDirection,
-    ScanKeyData, SharedInvalidationMessage, Sharedsort, Size, Snapshot, TableScanDesc, Trigger, TupleDesc, WalUsage,
-    XLogRecPtr, XactCallback, dsm_handle, dsm_segment,
+    ItemPointer, JsonbContainer, JsonbValue, LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell, LockData, NameData, Node,
+    NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ProcNumber, RangeVar, ReadBufferMode, RelFileLocator,
+    Relation, SMgrRelation, ScanDirection, ScanKeyData, SharedInvalidationMessage, Sharedsort, Size, Snapshot,
+    TableScanDesc, TransactionId, Trigger, TupleDesc, WalUsage, XLogRecPtr, XactCallback, dsm_handle, dsm_segment,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int};
@@ -43,9 +43,41 @@ pub const WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN: u32 = 134_217_767;
 pub const TRIGGER_EVENT_UPDATE: u32 = 0x2;
 pub const TRIGGER_EVENT_OPMASK: u32 = 0x3;
 pub const TRIGGER_EVENT_ROW: u32 = 0x4;
+pub const TRIGGER_TYPE_ROW: i16 = 1 << 0;
+pub const TRIGGER_TYPE_BEFORE: i16 = 1 << 1;
+pub const TRIGGER_TYPE_INSERT: i16 = 1 << 2;
 pub const HEAP_ONLY_TUPLE: u16 = 0x8000;
 pub const TYPEFUNC_COMPOSITE: c_int = 1;
 pub const VISIBILITYMAP_FORKNUM: ForkNumber = ForkNumber(2);
+pub const TriggerRelationId: Oid = 2620;
+pub const TriggerRelidNameIndexId: Oid = 2701;
+pub const Anum_pg_trigger_tgrelid: AttrNumber = 2;
+pub const PROPARALLEL_UNSAFE: c_char = b'u' as c_char;
+pub const Int4LessOperator: Oid = 97;
+pub const MAX_FORKNUM: ForkNumber = super::ForkNumber::INIT_FORKNUM;
+pub const RELPERSISTENCE_PERMANENT: c_char = b'p' as c_char;
+pub const RELPERSISTENCE_UNLOGGED: c_char = b'u' as c_char;
+pub const DEPENDENCY_AUTO: c_char = b'a' as c_char;
+pub const T_CopyStmt: NodeTag = NodeTag(if cfg!(feature = "pg17") { 154 } else { 157 });
+
+#[repr(C)]
+pub struct CopyStmt {
+    pub type_: NodeTag,
+    pub relation: *mut RangeVar,
+    pub query: *mut Node,
+    pub attlist: *mut List,
+    pub is_from: bool,
+}
+
+#[repr(C)]
+pub struct FormData_pg_trigger {
+    pub oid: Oid,
+    pub tgrelid: Oid,
+    pub tgparentid: Oid,
+    pub tgname: NameData,
+    pub tgfoid: Oid,
+    pub tgtype: i16,
+}
 
 #[repr(C)]
 pub struct PgStatTabEntryFields {
@@ -137,6 +169,7 @@ unsafe extern "C-unwind" {
     pub fn MakePGDirectory(directoryName: *const c_char) -> c_int;
     pub fn PreventInTransactionBlock(isTopLevel: bool, stmtType: *const c_char);
     pub fn SearchSysCacheExists(cacheId: c_int, key1: Datum, key2: Datum, key3: Datum, key4: Datum) -> bool;
+    pub static mut RecentXmin: TransactionId;
 
     pub fn BackendPidGetProcWithLock(pid: c_int) -> *mut PGPROC;
     pub fn GetUserIdAndSecContext(userid: *mut Oid, sec_context: *mut c_int);
@@ -224,6 +257,38 @@ unsafe extern "C-unwind" {
         resultTupleDesc: *mut TupleDesc,
     ) -> c_int;
     pub fn pg_advisory_xact_lock_int8(fcinfo: super::FunctionCallInfo) -> Datum;
+    pub fn FlushRelationBuffers(rel: Relation);
+    pub fn RelationCreateStorage(
+        rlocator: RelFileLocator,
+        relpersistence: c_char,
+        register_delete: bool,
+    ) -> SMgrRelation;
+    pub fn RelationDropStorage(rel: Relation);
+    pub fn RelationCopyStorage(src: SMgrRelation, dst: SMgrRelation, forkNum: ForkNumber, relpersistence: c_char);
+    pub fn smgrcreate(reln: SMgrRelation, forknum: ForkNumber, isRedo: bool);
+    pub fn smgrclose(reln: SMgrRelation);
+    pub fn log_smgrcreate(rlocator: *const RelFileLocator, forkNum: ForkNumber);
+    pub fn table_block_parallelscan_estimate(rel: Relation) -> Size;
+    pub fn table_block_parallelscan_initialize(rel: Relation, pscan: ParallelTableScanDesc) -> Size;
+    pub fn table_block_parallelscan_reinitialize(rel: Relation, pscan: ParallelTableScanDesc);
+    pub fn table_block_relation_estimate_size(
+        rel: Relation,
+        attr_widths: *mut i32,
+        pages: *mut BlockNumber,
+        tuples: *mut f64,
+        allvisfrac: *mut f64,
+        overhead_bytes_per_tuple: Size,
+        usable_bytes_per_page: Size,
+    );
+    pub fn heap_hot_search_buffer(
+        tid: ItemPointer,
+        relation: Relation,
+        buffer: Buffer,
+        snapshot: Snapshot,
+        heapTuple: HeapTuple,
+        all_dead: *mut bool,
+        first_call: bool,
+    ) -> bool;
 }
 
 /// # Safety

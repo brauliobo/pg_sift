@@ -26,11 +26,13 @@ struct CDirEditArg {
     nold: i32,
 }
 use crate::col::ks::{
-    KeyRun, sift_ks_cdict_create_try, sift_ks_cdict_intern_try, sift_ks_finish_layout_try, sift_ks_limit_codes,
-    sift_ks_limit_dict_entry, sift_ks_lock_extend_try, sift_ks_seg_extents_try, sift_ks_test_intern_gate_try,
-    sift_ks_try_merge_lock_try, sift_ks_unlock_merge_lock,
+    sift_ks_finish_layout_try, sift_ks_test_intern_gate_try, sift_ks_try_merge_lock_try, sift_ks_unlock_merge_lock,
 };
 use crate::host::sift_extension_unlock;
+use crate::ks::pg_store::{
+    KeyRun, sift_ks_cdict_create_try, sift_ks_cdict_intern_try, sift_ks_limit_codes, sift_ks_limit_dict_entry,
+    sift_ks_lock_extend_try, sift_ks_seg_extents_try, write_run as ks_write_run,
+};
 use crate::table::col::dict::{SiftCDictC, cdict_slice};
 use sift_abi::handles::SiftCcPolicy;
 #[inline]
@@ -70,7 +72,7 @@ fn write_one_run(
             let head = VRunHead::new(0, u64::from(lo), n);
             let mut head_bytes = Vec::with_capacity(VRUN_HEAD_SIZE);
             head.encode(&mut head_bytes);
-            crate::col::ks::write_run(KeyRun {
+            ks_write_run(KeyRun {
                 rel: ks.rel(),
                 dict: &mut *t.cast(),
                 pol,
@@ -129,7 +131,7 @@ fn merge_runs(
     pol: Option<&SiftCcPolicy>,
     snap: &KeyDirectory,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+    {
         let segs = snap.segments();
         let runs = dir_runs(ks.rel(), segs, ks.epoch)?;
         sift_ks_visit(KS_VISIT_MERGE_RUNS);
@@ -272,7 +274,7 @@ fn append_missing(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
+pub(crate) unsafe fn sift_rs_ks_dir_edit_apply(
     segs: *mut CSiftSegEntry,
     nsegs_io: *mut i32,
     next_gen_io: *mut u64,
@@ -301,7 +303,7 @@ pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
     }
 }
 pub fn sift_rs_ks_merge_current_check(segs: &[CSiftSegEntry], old: &[u64]) -> bool {
-    unsafe { sift_ks_visit(KS_VISIT_MERGE_CURRENT) };
+    sift_ks_visit(KS_VISIT_MERGE_CURRENT);
     old.is_empty() || old.len() == segs.iter().map(|s| old.iter().filter(|&&g| g == s.generation).count()).sum()
 }
 pub fn sift_rs_ks_intern(

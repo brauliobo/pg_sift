@@ -3418,7 +3418,5 @@ src/table/utility/validate.c
 src/table/wal.c
 src/table/wal_pg.c
 postgres/exec/scan/explain.c
-<<<<<<< HEAD
 postgres/buf/derived/deps.c
-=======
->>>>>>> 6f1190e9ebf (postgres: test: port and delete storage.c into Rust)
+postgres/am/table/f1_store.c

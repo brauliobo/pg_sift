@@ -36,9 +36,6 @@ postgres/am/table/page.c	callback	dc_oldest_cb dm_oldest_cb f1_set_rel_pathlist 
 postgres/am/table/page.c	loop	SIFT_PG_ACCESSOR f1_tbl_vector_price
 postgres/am/table/page.c	loop*5 write*2	sift_page_edit_end
 postgres/am/col/fold.c	loop	sift_cm_fold_scan_quals sift_cm_fold_vectors
-postgres/am/table/f1_store.c	allocate loop	sift_root_pg_query
-postgres/am/table/f1_store.c	allocate*3	sift_root_pg_column
-postgres/am/table/f1_store.c	allocate*3 loop	sift_root_pg_owner
 postgres/ast/node.c		sift_tourn_note_add sift_tourn_note_frontier sift_tourn_note_push sift_tourn_note_tokens sift_tourn_note_winners
 postgres/ast/node.c	loop	sift_ap_method_flags
 postgres/ast/inspect.c		sift_ca_phase

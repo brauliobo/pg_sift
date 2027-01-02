@@ -9,7 +9,7 @@
 //! - [`CommitProof`] can only be minted by a successful [`XlogGuard::commit`].
 
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
-mod validate;
+pub mod validate;
 mod xlog;
 
 use core::fmt;

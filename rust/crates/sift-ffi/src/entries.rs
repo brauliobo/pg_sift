@@ -41,6 +41,10 @@ const TEXT_INDEX: IndexAmRoutine = IndexAmRoutine {
 };
 
 #[pg_entry(sql)]
+pub fn sift_values_handler(_call: SqlCall<'_>) -> Result<u64, PgError> {
+    Ok(sift_pg_col::ks_tam::values_handler_datum() as u64)
+}
+#[pg_entry(sql)]
 pub fn sift_handler(_call: SqlCall<'_>) -> Result<IndexAmHandle, PgError> {
     IndexAmHandle::new(&TEXT_INDEX)
 }

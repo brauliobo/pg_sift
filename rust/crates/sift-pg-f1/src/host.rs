@@ -329,4 +329,51 @@ rs_unsafe fn store_pg_bitmap(a: &mut crate::store::host::StoreBitmap, err: *mut 
 rs_unsafe fn store_pg_catalog(a: &mut crate::store::host::StoreCatalog, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn store_pg_column(a: &mut crate::store::host::StoreColumn, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+c_safe fn sift_cache_commit() -> bool;
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_cache_resync_context(cx: *mut HostMemCtx);
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_cache_create_context_in(parent: *mut HostMemCtx, name: *const core::ffi::c_char) -> *mut HostMemCtx;
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_mem_allocset_create(parent: *mut HostMemCtx, name: *const core::ffi::c_char) -> *mut HostMemCtx;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_extension_lock(rel: *mut HostRel);
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_sr_init(sr: *mut CStreamReader, index: *mut HostRel, extents: *const CSiftExtent, nextents: i32, gen_id: u64);
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_sr_get(sr: *mut CStreamReader, off: u64, len: usize, scratch: *mut c_void) -> *const c_void;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_store_init_meta_ex(wt: *mut HostWriteTarget, k1: f32, b: f32, hash: u32, flags: u32);
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_wt_expect(wt: *mut HostWriteTarget, bytes: u64);
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_sw_begin(wt: *mut HostWriteTarget, gen_id: u64) -> *mut c_void;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_sw_write(sw: *mut c_void, data: *const u8, len: usize);
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_sw_finish(sw: *mut c_void, nextents: *mut i32) -> *mut CSiftExtent;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_wt_write_seghdr(wt: *mut HostWriteTarget, h: *const c_void, ext: *const c_void, n: u32, extra: *const c_void, extralen: u32) -> u32;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_drop_object(obj: *const c_void);
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_depend(depender: *const c_void, referenced: *const c_void, dep_type: i32);
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_undepend(class_id: u32, object_id: u32, dep_type: i32, ref_class_id: u32, ref_object_id: u32);
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_worker_register(kind: i32, subject: *const core::ffi::c_char, main_arg: usize) -> bool;
+#[cfg(feature = "host-pg")]
+c_safe fn sift_worker_subject_db() -> *mut core::ffi::c_char;
+#[cfg(feature = "host-pg")]
+c_safe fn sift_worker_nap(ms: i64);
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_quarantine_skips(index: *mut HostRel, kind: u32) -> bool;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_maint_worker_options(rel: *mut HostRel) -> bool;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_meta_peek_format_major(rel: *mut HostRel) -> u16;
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_vis_count(heap: *mut HostRel, nblocks: u32, visible: *mut u32, clean: *mut u32);
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_list_lookup_format1(index: *mut HostRel);
 }

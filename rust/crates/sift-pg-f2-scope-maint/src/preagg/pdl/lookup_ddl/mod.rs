@@ -6,7 +6,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::subxact;
 use std::ffi::CString;
-mod predicate;
+pub mod predicate;
 mod resolve;
 pub use crate::preagg::pdl::lookup_ddl::predicate::*;
 pub use crate::preagg::pdl::lookup_ddl::resolve::*;

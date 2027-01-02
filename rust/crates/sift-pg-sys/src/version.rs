@@ -847,3 +847,169 @@ pub unsafe fn ctype_is_c(collid: pg::Oid) -> bool {
         pg::lc_ctype_is_c(collid)
     }
 }
+
+/// Opens and pins `rel->rd_smgr` on demand, matching PostgreSQL's `RelationGetSmgr`.
+pub unsafe fn relation_get_smgr(rel: pg::Relation) -> pg::SMgrRelation {
+    unsafe {
+        if (*rel).rd_smgr.is_null() {
+            let smgr = pg::smgropen((*rel).rd_locator, (*rel).rd_backend);
+            pg::smgrpin(smgr);
+            (*rel).rd_smgr = smgr;
+        }
+        (*rel).rd_smgr
+    }
+}
+
+/// Counts the result relations on a `PlannedStmt` across PG 17/18 (`List`) and PG 19 (`Bitmapset`).
+pub unsafe fn planned_stmt_result_rel_count(ps: *const pg::PlannedStmt) -> usize {
+    #[cfg(feature = "pg19")]
+    unsafe {
+        pg::bms_num_members((*ps).resultRelationRelids).max(0) as usize
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        pg::list_length((*ps).resultRelations).max(0) as usize
+    }
+}
+
+/// Patches version-varying callbacks on the scope key-store `TableAmRoutine`.
+pub unsafe fn patch_values_tam(m: *mut pg::TableAmRoutine) {
+    unsafe fn cluster_body(
+        o: pg::Relation,
+        n: pg::Relation,
+        ox: pg::TransactionId,
+        xc: *mut pg::TransactionId,
+        mc: *mut pg::MultiXactId,
+        nt: *mut f64,
+        tv: *mut f64,
+        trd: *mut f64,
+    ) {
+        unsafe {
+            *nt = 0.0;
+            *tv = 0.0;
+            *trd = 0.0;
+            *xc = ox;
+            *mc = pg::GetOldestMultiXactId();
+            pg::FlushRelationBuffers(o);
+            let src = relation_get_smgr(o);
+            let dst = relation_get_smgr(n);
+            pg::RelationCopyStorage(src, dst, pg::ForkNumber::MAIN_FORKNUM, (*(*n).rd_rel).relpersistence);
+        }
+    }
+
+    #[cfg(feature = "pg19")]
+    unsafe extern "C-unwind" fn tramp_cluster(
+        o: pg::Relation,
+        n: pg::Relation,
+        _oi: pg::Relation,
+        _us: bool,
+        ox: pg::TransactionId,
+        _s: pg::Snapshot,
+        xc: *mut pg::TransactionId,
+        mc: *mut pg::MultiXactId,
+        nt: *mut f64,
+        tv: *mut f64,
+        trd: *mut f64,
+    ) {
+        unsafe { cluster_body(o, n, ox, xc, mc, nt, tv, trd) };
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe extern "C-unwind" fn tramp_cluster(
+        o: pg::Relation,
+        n: pg::Relation,
+        _oi: pg::Relation,
+        _us: bool,
+        ox: pg::TransactionId,
+        xc: *mut pg::TransactionId,
+        mc: *mut pg::MultiXactId,
+        nt: *mut f64,
+        tv: *mut f64,
+        trd: *mut f64,
+    ) {
+        unsafe { cluster_body(o, n, ox, xc, mc, nt, tv, trd) };
+    }
+
+    #[cfg(feature = "pg19")]
+    unsafe extern "C-unwind" fn tramp_vacuum(
+        _rel: pg::Relation,
+        _params: *const pg::VacuumParams,
+        _bstrategy: pg::BufferAccessStrategy,
+    ) {
+    }
+
+    #[cfg(not(feature = "pg19"))]
+    unsafe extern "C-unwind" fn tramp_vacuum(
+        _rel: pg::Relation,
+        _params: *mut pg::VacuumParams,
+        _bstrategy: pg::BufferAccessStrategy,
+    ) {
+    }
+
+    #[cfg(feature = "pg17")]
+    unsafe extern "C-unwind" fn tramp_bitmap_block(
+        _scan: pg::TableScanDesc,
+        _tbmres: *mut pg::TBMIterateResult,
+    ) -> bool {
+        false
+    }
+
+    #[cfg(feature = "pg17")]
+    unsafe extern "C-unwind" fn tramp_bitmap_tuple(
+        _scan: pg::TableScanDesc,
+        _tbmres: *mut pg::TBMIterateResult,
+        _slot: *mut pg::TupleTableSlot,
+    ) -> bool {
+        false
+    }
+
+    #[cfg(not(feature = "pg17"))]
+    unsafe extern "C-unwind" fn tramp_bitmap_tuple(
+        _scan: pg::TableScanDesc,
+        _slot: *mut pg::TupleTableSlot,
+        _recheck: *mut bool,
+        _lossy: *mut u64,
+        _exact: *mut u64,
+    ) -> bool {
+        false
+    }
+
+    unsafe {
+        (*m).relation_copy_for_cluster = Some(tramp_cluster);
+        (*m).relation_vacuum = Some(tramp_vacuum);
+        (*m).scan_bitmap_next_tuple = Some(tramp_bitmap_tuple);
+        #[cfg(feature = "pg17")]
+        {
+            (*m).scan_bitmap_next_block = Some(tramp_bitmap_block);
+        }
+    }
+}
+
+/// Collects the result-relation OIDs of a `PlannedStmt` into `out` and returns the count written.
+pub unsafe fn planned_stmt_result_rel_collect(ps: *const pg::PlannedStmt, out: &mut [pg::Oid]) -> usize {
+    let mut n = 0usize;
+    #[cfg(feature = "pg19")]
+    unsafe {
+        let mut rti = -1i32;
+        loop {
+            rti = pg::bms_next_member((*ps).resultRelationRelids, rti);
+            if rti < 0 || n >= out.len() {
+                break;
+            }
+            let rte = (*(*(*ps).rtable).elements.add((rti - 1) as usize)).ptr_value.cast::<pg::RangeTblEntry>();
+            out[n] = (*rte).relid;
+            n += 1;
+        }
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        let list = (*ps).resultRelations;
+        let len = pg::list_length(list).max(0) as usize;
+        for i in 0..len.min(out.len()) {
+            let rti = (*(*list).elements.add(i)).int_value;
+            let rte = (*(*(*ps).rtable).elements.add((rti - 1) as usize)).ptr_value.cast::<pg::RangeTblEntry>();
+            out[n] = (*rte).relid;
+            n += 1;
+        }
+    }
+    n
+}

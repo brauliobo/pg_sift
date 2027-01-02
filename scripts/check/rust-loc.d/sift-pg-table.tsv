@@ -1,4 +1,4 @@
-52847
+53109
 +176	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +3	bug fix: free the buffers of a scan that a damaged page stops
 +75	bug fix: VACUUM keeps a deleted row until no index has its entry
@@ -21,3 +21,4 @@
 +4	sift-pg: propagate dropped PG and corruption errors across preagg, col, table, agg, and runtime
 +36	lint: fix CI red lint gates (conflict-markers, limits, locks, capacity, hygiene, dedup, const-dup, exit-borrow, null-ref, ffi-safety, c-raises, pg-own, portable, selftest)
 +1	postgres: buf/derived: port and delete deps.c into Rust
++262	table: f1_store: port and delete postgres/am/table/f1_store.c

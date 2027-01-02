@@ -13,17 +13,49 @@ pub fn maint_lock(in_relation: &sift_abi::HostRel, in_bool: bool) -> Result<bool
         sift_pg_col::pg_prim::sift_cpg_maint_lock(in_relation, in_bool, &mut *out, eb)
     })
 }
+#[inline]
+pub unsafe fn sift_table_pg_maint_unlock(relation: *mut sift_abi::HostRel) {
+    unsafe { crate::host::sift_maint_unlock(relation) };
+}
 sift_pg_base::pg_extern! {
-    pub fn sift_table_pg_maint_unlock(relation: *mut sift_abi::HostRel);
     pub fn sift_table_pg_err_segment(in_errctx: *mut SiftErrCtx, in_amount: u64);
     pub fn sift_table_pg_unit_sb(colsegment: *mut SiftColSegment, in_number: u32, out_value: *mut u32);
 }
-pg_call!(dir_copy(siftdirsnapshot: *mut SiftDirSnapshot) -> *mut SiftDirSnapshot => sift_table_pg_dir_copy);
-pg_call!(dir_update(in_relation: *mut sift_abi::HostRel, siftdirchange: *mut SiftDirChange) => sift_table_pg_dir_update);
-pg_call!(check_inspect(in_oid: u32) => sift_table_pg_check_inspect);
-pg_call!(batch_add(colbatch: *mut SiftColBatch, siftcolrow: *mut SiftColRow) => sift_table_pg_batch_add);
-pg_call!(batch_version(colbatch: *mut SiftColBatch, siftcolrow: *mut SiftColRow, in_xid: u32, commandid: u32) => sift_table_pg_batch_version);
-pg_call!(batch_create(in_parent: *mut sift_abi::HostMemCtx, siftcolschema: *mut SiftColSchema) -> *mut SiftColBatch => sift_table_pg_batch_create);
+pg_try! {
+    dir_copy(siftdirsnapshot: *mut SiftDirSnapshot) -> *mut SiftDirSnapshot => crate::host::sift_dir_copy(siftdirsnapshot.cast()).cast();
+    dir_update(in_relation: *mut sift_abi::HostRel, siftdirchange: *mut SiftDirChange) => crate::host::sift_dir_update(in_relation, siftdirchange.cast());
+    check_inspect(in_oid: u32) => crate::host::sift_check_inspect(in_oid);
+    batch_create(in_parent: *mut sift_abi::HostMemCtx, siftcolschema: *mut SiftColSchema) -> *mut SiftColBatch => crate::host::sift_cbatch_create(in_parent, siftcolschema.cast()).cast();
+}
+#[inline]
+pub fn batch_add(colbatch: *mut SiftColBatch, siftcolrow: *mut SiftColRow) -> Result<(), SiftError> {
+    batch_version(colbatch, siftcolrow, 0, 0)
+}
+#[inline]
+pub fn batch_version(
+    colbatch: *mut SiftColBatch,
+    siftcolrow: *mut SiftColRow,
+    in_xid: u32,
+    commandid: u32,
+) -> Result<(), SiftError> {
+    unsafe { batch_version_raw(colbatch, siftcolrow, in_xid, commandid) }
+}
+#[inline]
+unsafe fn batch_version_raw(
+    colbatch: *mut SiftColBatch,
+    siftcolrow: *mut SiftColRow,
+    in_xid: u32,
+    commandid: u32,
+) -> Result<(), SiftError> {
+    unsafe {
+        sift_pg_base::host_result!(crate::host::sift_cbatch_add_ver(
+            colbatch.cast(),
+            siftcolrow.cast(),
+            in_xid,
+            commandid
+        ))
+    }
+}
 sift_pg_base::pg_plain_fns! {
     pub safe tomb_append(in_relation: *mut sift_abi::HostRel, tomblog: *mut SiftTombLog, in_amount: u64, in_xid: u32, commandid: u32, in_uint16: u16, in_amount2: u64, tombkind: i32) -> Result<(), SiftError> => sift_pg_base::guard::call_host(|eb| sift_pg_col::pg_prim::sift_cpg_tomb_append(&*in_relation, &mut *tomblog, in_amount, in_xid, commandid, tombkind as u8, in_uint16, in_amount2 as u32, eb));
     pub safe write_begin(in_relation: *mut sift_abi::HostRel, writemode: i32) -> Result<*mut sift_abi::HostWriteTarget, SiftError> => { let mut out = core::ptr::null_mut(); sift_pg_base::guard::call_host(|eb| sift_pg_col::pg_prim::sift_cpg_wt_begin(&*in_relation, writemode, &mut out, eb))?; Ok(out.cast()) };

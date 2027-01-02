@@ -22,8 +22,9 @@ use sift_abi::ffi::CSiftExtent;
 use sift_f2_preagg::wire::{PreaggCubeDesc, WireLayout, detect_wire_layout};
 use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
 pub use sift_pg_base::pg::mcxt_switch as pg_memctx_switch;
-unsafe extern "C" {
-    pub(crate) fn sift_r3_trk_index_ready(index: *mut sift_abi::HostRel) -> bool;
+#[inline]
+pub(crate) unsafe fn sift_r3_trk_index_ready(index: *mut sift_abi::HostRel) -> bool {
+    unsafe { (*(*index.cast::<sift_pg_sys::pg::RelationData>()).rd_index).indisready }
 }
 #[inline]
 pub(crate) fn part_gen_of(part: &sift_pg_col::host::types::CSiftPart) -> u64 {

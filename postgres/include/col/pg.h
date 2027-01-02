@@ -223,7 +223,7 @@ typedef struct SiftShredDec
 } SiftShredDec;
 #define sift_shred_dec_parse ((bool (*)(const char *s, int len, SiftShredDec *d)) sift_vtbl_core_host[93])
 #define sift_shred_dec_float ((bool (*)(const SiftShredDec *d, const char *text, int len, bool is4, double *out)) sift_vtbl_core_host[92])
-#define sift_shred_array_elem_ok ((bool (*)(Oid elem)) sift_vtbl_col_host_pg[74])
+#define sift_shred_array_elem_ok ((bool (*)(Oid elem)) sift_vtbl_col_host_pg[73])
 typedef struct SiftShredRecheck SiftShredRecheck;
 extern const char *sift_shred_pay_jsonb(const void *ev, uint32 *len);
 #include "nodes/pg_list.h"
@@ -344,7 +344,8 @@ typedef struct SiftScopeSpecs
 	SiftScopeSpec *s[SIFT_SCOPE_MAX];
 } SiftScopeSpecs;
 extern const char *sift_scope_am_pairs(Relation index);
-#define sift_scope_relation ((void (*)(Relation heap, Relation index, const SiftScopeSpec *s, Relation *rel, AttrNumber *member, AttrNumber *scope_key)) sift_vtbl_col_host_pg[73])
+#define sift_scope_relation ((void (*)(Relation heap, Relation index, const SiftScopeSpec *s, Relation *rel, AttrNumber *member, AttrNumber *scope_key)) sift_vtbl_col_host_pg[72])
+#define sift_scope_journal_drop_unused ((void (*)(void)) sift_vtbl_col_host_pg[71])
 typedef enum SiftJournalMake
 {
 	SIFT_JOURNAL_PLAIN,
@@ -355,7 +356,6 @@ extern void sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJ
 extern bool sift_col_journal_empty;
 extern bool sift_col_journal_validating;
 #define sift_scope_journal_managed ((bool (*)(Oid index)) sift_vtbl_col_scope[11])
-#define sift_scope_journal_drop_unused ((void (*)(void)) sift_vtbl_col_host_pg[72])
 typedef struct SiftScopeLeg
 {
 	Oid			rel;

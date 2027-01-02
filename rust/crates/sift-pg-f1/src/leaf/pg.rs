@@ -1,4 +1,9 @@
 pub(crate) use super::pg_direct::*;
+pub(crate) use super::pg_store::{
+    index_state, is_parallel_worker, maint_relation_get_index_list, maint_requested_at, maintenance_settings,
+    note_drop, object_address_set, parent, quarantine_skips, report_invariant, shm_wake, spin_acquire, spin_release,
+    trk_naptime_ms, undepend, worker_env, worker_nap, worker_register,
+};
 use crate::scan::SiftColVisibilityC;
 use core::ffi::{c_char, c_void};
 use sift_abi::ffi::{CSiftColDef, CSiftExtent};
@@ -67,6 +72,7 @@ macro_rules! leaves {
         $( $(#[$attr])* leaves!(@$kind $name = $symbol($($arg: $ty),*) -> ($($out: $ret),*));)*
         pub(crate) mod raw {
             pub(crate) use super::super::pg_direct::raw::*;
+            pub(crate) use super::super::pg_store::raw::*;
             use super::*;
             $( $(#[$attr])* leaves!(@raw $kind $name = $symbol($($arg: $ty),*) -> ($($out: $ret),*));)*
         }
@@ -202,21 +208,12 @@ leaves! {
     safe_result track_hash = sift_pg_f1_track_hash(idx: u64) -> (out_result: u64, out_value: u64, out_value2: u64);
     safe_result item_pointer_set = sift_pg_f1_item_pointer_set(ptr: &HostRel, tg_rel: &HostRel, hot: bool, blk: u64, off: u64, trig_is_heap_only: bool, tg_tuple: Option<&HeapTupleData>) -> (out_result: u64);
     safe_result col_row_key_attno = sift_pg_f1_col_row_key_attno(ptr: &HostRel, ptr2: &HostRel, old_rel: &HostRel, updatedcols: Option<&PgBitmapset>, fired_by_update: bool) -> (out_result: u64);
-    status check_for_interrupts = sift_pg_f1_check_for_interrupts(ptr: &HostRel, num: i64, value: u64, offs: *mut u16) -> (out_result: u64, out_num: i64);
-    result maint_relation_get_index_list = sift_pg_f1_maint_relation_get_index_list(flag: bool, heap: *mut HostRel, relid: u64, tbls: *mut u32, num: i64) -> (out_result: u64);
     safe_result rowmemo_reset = sift_pg_f1_rowmemo_reset() -> ();
-    safe_result object_address_set = sift_pg_f1_object_address_set(trigger: u64) -> ();
     safe_result phase_visit = sift_pg_f1_phase_visit(concurrent: bool, heapoid: u64) -> ();
-    safe_result note_drop = sift_pg_f1_note_drop(heapoid: u64) -> ();
     safe_result xact_callback = sift_pg_f1_xact_callback() -> (out_result: u64, out_num: i64);
-    safe_result worker_register = sift_pg_f1_worker_register(xid: u64) -> (out_result: u64);
-    safe_result worker_nap = sift_pg_f1_worker_nap(nap_ms: i64) -> ();
     safe_result shm_register_before_exit = sift_pg_f1_shm_register_before_exit() -> ();
-    safe_result shm_wake = sift_pg_f1_shm_wake(wake_procno: i64) -> ();
     safe_result drop_worker_drop_one_inner = sift_pg_f1_drop_worker_drop_one_inner(trig_oid: u64, relid: u64, funcoid: u64) -> (out_result: u64);
     safe_result host_oid_scan_begin = sift_pg_f1_host_oid_scan_begin(value: u64, heapoid_filter: u64, flag: bool, wcx: Option<&HostMemCtx>) -> (out_result: u64, out_ptr: *mut TrackTriggerC);
-    safe_result undepend = sift_pg_f1_undepend(value: u64, idx: u64) -> ();
-    safe_result report_invariant = sift_pg_f1_report_invariant(value: u64) -> ();
     result dict_get = sift_pg_f1_dict_get(dict: *const SiftSrcDict, code: u64, len: *mut u32, buf: *mut c_char) -> (out_result: *mut c_char);
     result numeric_input = sift_pg_f1_numeric_input(txt: *const c_char, ptr: *mut c_void) -> (out_result: u64);
     result col_lanes_interval = sift_pg_f1_col_lanes_interval(l0: i64, l1: i64, l2: i64, ptr: *mut c_void) -> ();
@@ -389,24 +386,14 @@ queries! {
     query fill_u = sift_pg_f1_fill_u(ptr: *mut SiftCUnitView, seg: *mut c_void, value: u64) -> ();
     safe_query look = sift_pg_f1_look(ptr: &mut DictLook, kind: i64) -> ();
     query dict_count = sift_pg_f1_dict_count(view: *mut c_void, ptr: *mut DictLook) -> (out_result: u64, out_view: *mut SiftColDict);
-    safe_query trk_naptime_ms = sift_pg_f1_trk_naptime_ms() -> (out_result: u64);
-    safe_query is_parallel_worker = sift_pg_f1_is_parallel_worker(ptr: &HostRel) -> (out_result: u64);
     safe_query catmemo_begin = sift_pg_f1_catmemo_begin() -> (out_result: u64);
     safe_query catmemo_valid = sift_pg_f1_catmemo_valid(memo_gen: u64) -> (out_result: u64);
     safe_query catmemo_slot = sift_pg_f1_catmemo_slot() -> (out_result: u64);
-    safe_query quarantine_skips = sift_pg_f1_quarantine_skips(ptr: &HostRel) -> (out_result: u64);
     safe_query orphan_shm_get = sift_pg_f1_orphan_shm_get() -> (out_result: *mut OrphanShm);
-    query spin_acquire = sift_pg_f1_spin_acquire(lock: *mut u8) -> ();
-    query spin_release = sift_pg_f1_spin_release(lock: *mut u8) -> ();
-    safe_query worker_env = sift_pg_f1_worker_env() -> (out_result: u64, out_num: i64, out_num2: i64, out_flag: bool, out_flag2: bool, out_flag3: bool, out_flag4: bool);
     safe_query worker_slot = sift_pg_f1_worker_slot(flag: bool, idx: i64) -> ();
     safe_query worker_context = sift_pg_f1_worker_context(cur_cx: &HostMemCtx) -> ();
     safe_query worker_cleanup = sift_pg_f1_worker_cleanup() -> (out_result: *mut HostMemCtx);
-    safe_query index_state = sift_pg_f1_index_state(ptr: &HostRel) -> (out_result: u64, out_flag: bool, out_flag2: bool, out_ptr2: *mut c_char);
-    safe_query maintenance_settings = sift_pg_f1_maintenance_settings(ptr: Option<&HostRel>, num5: i64, num6: i64) -> (out_result: u64, out_value: u64, out_value2: u64, out_value3: u64, out_num: i64, out_num2: i64, out_num3: i64, out_num4: i64, out_flag: bool, out_flag2: bool);
     safe_query rows_test_no_track = sift_pg_f1_rows_test_no_track() -> (out_result: u64, out_flag: bool, out_flag2: bool, out_flag3: bool, out_flag4: bool);
-    safe_query maint_requested_at = sift_pg_f1_maint_requested_at(snap: &HostSnap) -> (out_result: u64, out_value: u64, out_value2: u64, out_num: i64, out_num2: i64);
-    safe_query parent = sift_pg_f1_parent(m2: &mut HostMemTracker, m1: &mut HostMemTracker) -> ();
     safe_query col_interval_lanes = sift_pg_f1_col_interval_lanes(value: u64, l0: &mut i64, l1: &mut i64, l2: &mut i64) -> ();
     safe_query col_def_typid = sift_pg_f1_col_def_typid(desc: &PgTupleDesc, def: &crate::table::col::api::SiftColDef) -> (out_result: u64);
     safe_query a_dict_full_cb = sift_pg_f1_a_dict_full_cb() -> (out_result: *mut c_void);

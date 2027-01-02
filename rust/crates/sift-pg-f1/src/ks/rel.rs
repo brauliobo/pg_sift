@@ -47,12 +47,14 @@ const REL_VISIT_MERGE_DROPS: i32 = 13;
 const REL_VISIT_CLEAN_HEAPS: i32 = 14;
 const REL_VISIT_NEW_DROPS: i32 = 15;
 use crate::col::ks::{
-    sift_ks_collect_all_drop_heaps_try, sift_ks_drop_file_close, sift_ks_drop_file_open_try,
-    sift_ks_drop_file_read_try, sift_ks_drop_file_write_try, sift_ks_drop_page_events,
-    sift_ks_drop_unused_for_heap_try, sift_ks_ensure_one_try, sift_ks_find_try, sift_ks_finish_drops_begin_try,
-    sift_ks_finish_drops_end_try, sift_ks_follow_names_try, sift_ks_follow_owner_try, sift_ks_init_store_if_exists_try,
-    sift_ks_note_drop_xid_try, sift_ks_register_callbacks, sift_ks_rel_finish_layout_try, sift_ks_visit,
-    sift_ks_xact_is_end, sift_ks_xact_is_pre_end,
+    sift_ks_collect_all_drop_heaps_try, sift_ks_drop_file_close, sift_ks_drop_unused_for_heap_try,
+    sift_ks_ensure_one_try, sift_ks_find_try, sift_ks_finish_drops_end_try, sift_ks_follow_names_try,
+    sift_ks_follow_owner_try, sift_ks_init_store_if_exists_try, sift_ks_rel_finish_layout_try, sift_ks_xact_is_end,
+    sift_ks_xact_is_pre_end,
+};
+use crate::ks::pg_store::{
+    sift_ks_drop_file_open_try, sift_ks_drop_file_read_try, sift_ks_drop_file_write_try, sift_ks_drop_page_events,
+    sift_ks_finish_drops_begin_try, sift_ks_note_drop_xid_try, sift_ks_register_callbacks, sift_ks_visit,
 };
 pub use sift_pg_col::host::types::CKeystoreNeed;
 struct DropSet {
@@ -64,13 +66,11 @@ struct DropSet {
 }
 impl DropSet {
     fn new() -> Self {
-        unsafe {
-            sift_ks_visit(REL_VISIT_NEW_DROPS);
-            let width = (sift_ks_drop_page_events() as usize).clamp(1, SIFT_PURGE_PAGE_EVENTS);
-            let alloc_bytes = (SIFT_PURGE_PAGE_EVENTS * size_of::<u64>() + 32) as u64;
-            sift_drop_stats.peak_bytes.fetch_max(alloc_bytes, Ordering::Relaxed);
-            Self { keys: vec![0u64; SIFT_PURGE_PAGE_EVENTS], n: 0, width, file: -1, written: 0 }
-        }
+        sift_ks_visit(REL_VISIT_NEW_DROPS);
+        let width = (sift_ks_drop_page_events() as usize).clamp(1, SIFT_PURGE_PAGE_EVENTS);
+        let alloc_bytes = (SIFT_PURGE_PAGE_EVENTS * size_of::<u64>() + 32) as u64;
+        sift_drop_stats.peak_bytes.fetch_max(alloc_bytes, Ordering::Relaxed);
+        Self { keys: vec![0u64; SIFT_PURGE_PAGE_EVENTS], n: 0, width, file: -1, written: 0 }
     }
     fn write_page(&mut self) -> Result<(), sift_host::SiftError> {
         unsafe {
@@ -142,7 +142,7 @@ impl DropRun {
     }
 }
 fn merge_pair(set: &mut DropSet, src: i32, start: u64, mid: u64, end: u64) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         sift_ks_visit(REL_VISIT_MERGE_PAIR);
         let width = (set.width / 3).max(1);
         let mut left = DropRun { base_off: width, pos: start, end: mid, at: 0, n: 0 };
@@ -208,7 +208,7 @@ fn merge_drops(set: &mut DropSet) -> Result<(), sift_host::SiftError> {
     }
 }
 fn clean_heaps(set: &mut DropSet) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+    {
         sift_ks_visit(REL_VISIT_CLEAN_HEAPS);
         let mut last: u32 = INVALID_OID;
         let count = set.written + set.n as u64;
@@ -260,7 +260,7 @@ sift_pg_base::pg_backend_local! {
     static REL_STATE: RefCell<RelBackendState> = RefCell::new(RelBackendState::default());
 }
 use crate::abi::consts::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
-pub extern "C" fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
+pub fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
     REL_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.drops.is_none() || sub != st.first_drop {
@@ -276,7 +276,7 @@ pub extern "C" fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
         }
     });
 }
-pub extern "C" fn sift_rs_ks_layout_xact(event: i32, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_rs_ks_layout_xact(event: i32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let is_end = sift_ks_xact_is_end(event);
@@ -302,7 +302,7 @@ pub extern "C" fn sift_rs_ks_layout_xact(event: i32, err: &mut SiftErrBuf) -> Si
     }
 }
 pub fn sift_keystore_init() {
-    unsafe { sift_ks_register_callbacks() };
+    sift_ks_register_callbacks();
 }
 pub fn sift_rs_ks_find(heapoid: u32, attno: i16) -> Result<u32, sift_host::SiftError> {
     let mut out = 0;
@@ -359,7 +359,7 @@ pub fn sift_rs_ks_finish_drops() -> Result<bool, sift_host::SiftError> {
     unsafe { host_result!(sift_ks_finish_drops_end_try()) }?;
     Ok(deleted)
 }
-pub extern "C" fn sift_rs_ks_drop_unused(err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_rs_ks_drop_unused(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let heaps = host_out(Vec::new(), sift_ks_collect_all_drop_heaps_try)?;

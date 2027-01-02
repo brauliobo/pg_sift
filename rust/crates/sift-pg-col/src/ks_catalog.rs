@@ -7,11 +7,10 @@ use crate::host::f1::{
 use crate::host::types::CKeystoreNeed;
 use crate::ks::{
     KsRelation, ks_change_owner, ks_comment, ks_depend, ks_drop_relation, ks_lock_catalog, sift_ks_advance_command,
-    sift_ks_finish_layout_try, vs_false_2, vs_false_3, vs_false_5, vs_noop_3, vs_noop_6, vs_refuse_1, vs_refuse_4,
-    vs_refuse_5, vs_refuse_6, vs_refuse_6i, vs_refuse_ibld,
+    sift_ks_finish_layout_try,
 };
 use crate::pg_prim::sift_cpg_get_attname;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::handles::{SiftCDict, SiftCcPolicy, SiftKeyStore};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -22,27 +21,6 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, RelFields, TableRel};
 use sift_pg_sys::pg::pfree;
 use std::ffi::CString;
-
-const KS_TAM_FNS: [*const c_void; 14] = [
-    (vs_noop_6 as *const u8).cast(),
-    (vs_noop_3 as *const u8).cast(),
-    (vs_false_2 as *const u8).cast(),
-    (vs_false_5 as *const u8).cast(),
-    (vs_false_2 as *const u8).cast(),
-    (vs_false_3 as *const u8).cast(),
-    (vs_false_2 as *const u8).cast(),
-    (vs_false_5 as *const u8).cast(),
-    (vs_refuse_5 as *const u8).cast(),
-    (vs_refuse_6 as *const u8).cast(),
-    (vs_refuse_4 as *const u8).cast(),
-    (vs_refuse_6i as *const u8).cast(),
-    (vs_refuse_1 as *const u8).cast(),
-    (vs_refuse_ibld as *const u8).cast(),
-];
-
-pub extern "C" fn sift_rs_ks_tam_fns(fns: &mut [*const c_void; 14]) {
-    *fns = KS_TAM_FNS;
-}
 
 fn ks_candidate(heap: &HostRel, col: &CStr, pass: i32, nsp: u32) -> Result<(*mut c_char, u32), SiftError> {
     // SAFETY: `heap` is an open relation and `col` is NUL-terminated.
