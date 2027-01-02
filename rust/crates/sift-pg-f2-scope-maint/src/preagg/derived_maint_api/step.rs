@@ -374,7 +374,12 @@ fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
         let full_rebuild = has_build_op || !c.populate;
         let diff = publish_diff(&build.ledger, prev, records_same, cert_changed, full_rebuild);
         c.changed = publish_needed(diff, &ledger_facts(prev));
-        derived_preserve_validated(&mut build.ledger, c.previous, c.same, build.settled, build.nsettled);
+        derived_preserve_validated(
+            &mut build.ledger,
+            c.previous,
+            c.same,
+            sift_pg_base::guard::opt_slice(build.settled, build.nsettled as usize),
+        );
         if c.changed
             && build.publication_cost > 0
             && !build.publication_admitted

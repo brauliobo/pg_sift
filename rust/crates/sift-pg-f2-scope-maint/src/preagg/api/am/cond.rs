@@ -55,10 +55,10 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
                 sift_preagg_cube_desc_unpack(hdr.version, &pag_bytes[off..], &mut cubes[k]);
             }
         }
+        let ns = (cspec.ncond_streams.max(0) as usize).min(cspec.cond_streams.len());
         let cb = sift_preagg_cond_build_begin(
             &cspec.plan,
-            cspec.cond_streams.as_ptr().cast(),
-            cspec.ncond_streams,
+            sift_pg_base::guard::opt_slice(cspec.cond_streams.as_ptr().cast(), ns),
             if by_granule { ng } else { 1 },
         );
         let ncols = cspec.plan.ncols;
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
         let mut len = 0u64;
         let raw = read_optional_sec(
             &*rel,
-            part.cast(),
+            part.as_ref(),
             sift_f2_wire::tags::SiftSectionTag::SecPreaggCondStreams as u16,
             &mut len,
         );

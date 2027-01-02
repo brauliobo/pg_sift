@@ -68,8 +68,7 @@ impl GlobalDeletes {
     }
 
     /// Copies `part` into the context of the refresh.
-    unsafe fn keep(build: &mut SiftDerivedBuild<'_>, base: *mut HostRel, part: &DeadPart) -> Result<(), SiftError> {
-        // SAFETY: the context of a build lives as long as its state, which has its arrays for itself.
+    fn keep(build: &mut SiftDerivedBuild<'_>, base: &HostRel, part: &DeadPart) -> Result<(), SiftError> {
         unsafe {
             let cx = McxtRef::from_raw(build.guard.context().as_ptr());
             let mut granules = part.granules.to_vec();
@@ -78,7 +77,8 @@ impl GlobalDeletes {
             }
             let part = DeadPart { granules: CountedArray::copy_in(cx, &granules)?, ..*part };
             if build.am_state.is_null() {
-                build.am_state = ptr::from_mut(cx.alloc(Self { base, parts: CountedArray::default() })?).cast();
+                build.am_state =
+                    ptr::from_mut(cx.alloc(Self { base: base.as_ptr(), parts: CountedArray::default() })?).cast();
             }
             (*build.am_state.cast::<Self>()).parts.push_sole(cx, part)
         }
@@ -360,7 +360,7 @@ impl<'a> ChangeFold<'a> {
                 left.write_source(index, self.shape(1), &mut record, build)?;
                 build.append(&record, false)?;
                 if record.link.flags & SIFT_DERIVED_GLOBAL_MEMBER != 0 {
-                    GlobalDeletes::keep(build, base.rel, &dead)?;
+                    GlobalDeletes::keep(build, &*base.rel, &dead)?;
                 }
             }
         }

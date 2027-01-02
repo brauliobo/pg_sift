@@ -282,7 +282,7 @@ pub(super) fn visit_derived_deps(
         return Ok(false);
     }
     let mut deps = [0u32; DERIVED_DEPS_MAX];
-    let mut ndeps = unsafe { sift_derived_deps_get(baseoid, gen_v, deps.as_mut_ptr()) };
+    let mut ndeps = sift_derived_deps_get(baseoid, gen_v, &mut deps);
     if ndeps >= 0 {
         #[cfg(feature = "testing")]
         {
@@ -348,7 +348,7 @@ pub(super) fn visit_derived_deps(
     res?;
     let cv = sift_pdl_pg_catmemo_valid(gen_v);
     if !overflow && cv != 0 {
-        unsafe { sift_derived_deps_put(baseoid, gen_v, deps.as_ptr(), ndeps) };
+        sift_derived_deps_put(baseoid, gen_v, &deps[..ndeps.max(0) as usize]);
     }
     Ok(ndeps > 0)
 }

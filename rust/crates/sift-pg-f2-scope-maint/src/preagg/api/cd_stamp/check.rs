@@ -90,7 +90,7 @@ fn record_stale(
             let index = index.as_ptr();
             let part = guard(|| sift_part_open_desc(index, &record.part, SIFT_DERIVED_PART_ID))?;
             Ok::<_, SiftError>(GranuleStates::from_section(sift_pg_base::pg::borrow::PgRef::from_raw(
-                read_stamps(sift_pg_base::pg::held(index), record, part)?.cast(),
+                read_stamps(sift_pg_base::pg::held(index), record, &*part)?.cast(),
             )))
         })?,
         None => None,
@@ -136,12 +136,10 @@ pub(crate) fn part_deletes<'a>(
     read_part_deletes(list, link.src_gen, link.src_dv_gen, granules)
 }
 
-unsafe fn same_dictionary(stored: Option<&SiftPartDictC>, base: *const SiftDictEnc) -> bool {
-    unsafe {
-        match (stored, base.as_ref()) {
-            (Some(stored), Some(base)) => stored.n == base.n && part_dict_strings(stored) == dict_enc_strings(base),
-            (stored, base) => stored.is_none() && base.is_none(),
-        }
+fn same_dictionary(stored: Option<&SiftPartDictC>, base: Option<&SiftDictEnc>) -> bool {
+    match (stored, base) {
+        (Some(stored), Some(base)) => stored.n == base.n && part_dict_strings(stored) == dict_enc_strings(base),
+        (stored, base) => stored.is_none() && base.is_none(),
     }
 }
 
@@ -166,7 +164,7 @@ pub(crate) unsafe fn dicts_match(
         bms_iter(spec.dict_leaves.cast()).filter(|&leaf| !bms_is_member(leaf, local)).all(|leaf| {
             let stored = load_part_dict(index.cast::<sift_abi::HostRel>().as_ref(), &*part, leaf);
             f2c_phase_visit(F2C_PV_CD_SAME_DICT);
-            same_dictionary(stored.as_ref(), dicts[leaf as usize])
+            same_dictionary(stored.as_ref(), dicts[leaf as usize].as_ref())
         })
     })?)
 }
@@ -225,7 +223,7 @@ pub(crate) fn images_cover(
     // SAFETY: as above.
     let stamps = unsafe {
         GranuleStates::from_section(sift_pg_base::pg::borrow::PgRef::from_raw(
-            read_stamps(index, images.record, images.part)?.cast(),
+            read_stamps(index, images.record, &*images.part)?.cast(),
         ))
     };
     let deltas = SourceDeltas { map: input.cd_map.cast_const(), spec, base };

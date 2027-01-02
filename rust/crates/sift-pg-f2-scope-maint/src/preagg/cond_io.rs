@@ -178,10 +178,9 @@ fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) -> Resu
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_preagg_cond_build_begin(
+pub(crate) fn sift_preagg_cond_build_begin(
     plan: &SiftPreaggPlan,
-    streams: *const SiftPreaggCondStreamDesc,
-    nstreams: c_int,
+    streams: &[SiftPreaggCondStreamDesc],
     ngranules: u32,
 ) -> *mut SiftPreaggCondBuild {
     unsafe {
@@ -191,14 +190,11 @@ pub(crate) unsafe fn sift_preagg_cond_build_begin(
         }
         let b = &mut *cb;
         b.ncubes = (*plan).ncubes as u16;
-        b.nstreams = nstreams.max(0) as u16;
+        b.nstreams = streams.len() as u16;
         b.ngranules = ngranules;
         b.cx = sift_f2c_current_mem_ctx();
-        let ns = (nstreams.max(0) as usize).min(SIFT_PREAGG_COND_MAX_STREAMS);
-        if ns > 0 && !streams.is_null() {
-            let src = sift_pg_base::guard::opt_slice(streams, ns);
-            b.streams[..ns].copy_from_slice(src);
-        }
+        let ns = streams.len().min(SIFT_PREAGG_COND_MAX_STREAMS);
+        b.streams[..ns].copy_from_slice(&streams[..ns]);
         cb
     }
 }

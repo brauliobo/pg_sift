@@ -221,7 +221,7 @@ fn derived_dirty_summary(
             binding,
             &full,
             state,
-            spec.cast(),
+            spec.cast::<crate::preagg::api::abi::CPreaggIndexSpec>().as_ref(),
             &mut planner,
             &mut dirty,
         );

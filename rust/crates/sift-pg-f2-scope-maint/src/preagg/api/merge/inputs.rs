@@ -275,8 +275,7 @@ impl<'a> MergeInputs<'a> {
         let grown = || grown.iter().enumerate().filter_map(|(leaf, &grown)| grown.then_some(leaf));
         images.finish(grown(), dicts)?;
         for leaf in grown() {
-            // SAFETY: as above, and the new dictionary is complete.
-            if !unsafe { self.replace_dict(leaf as c_int, dicts[leaf].get()) }? {
+            if !self.replace_dict(leaf as c_int, unsafe { &*dicts[leaf].get() })? {
                 return Ok(false);
             }
         }
@@ -284,12 +283,11 @@ impl<'a> MergeInputs<'a> {
     }
 
     /// Puts a dictionary in the place of one whose strings it all has.
-    unsafe fn replace_dict(&mut self, leaf: c_int, dict: *const SiftDictEnc) -> Result<bool, SiftError> {
+    fn replace_dict(&mut self, leaf: c_int, dict: &SiftDictEnc) -> Result<bool, SiftError> {
         let (cx, index, parts) = (self.cx, self.index.as_ptr(), self.parts);
-        // SAFETY: the caller upholds the same contract. A map has an entry for each string of its part.
         unsafe {
-            let (old, new) = (&*self.dicts[leaf as usize], &*dict);
-            let Some(moved) = build_dict_remap(&dict_enc_strings(old), &dict_enc_strings(new)) else {
+            let old = &*self.dicts[leaf as usize];
+            let Some(moved) = build_dict_remap(&dict_enc_strings(old), &dict_enc_strings(dict)) else {
                 return Ok(false);
             };
             let moved = &*cx.alloc_slice(&moved)?;
@@ -308,7 +306,7 @@ impl<'a> MergeInputs<'a> {
                 *map = cx.alloc_slice(&codes.collect::<Vec<_>>())?.as_ptr();
             }
         }
-        self.dicts[leaf as usize] = dict.cast_mut();
+        self.dicts[leaf as usize] = ptr::from_ref(dict).cast_mut();
         Ok(true)
     }
 

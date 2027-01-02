@@ -333,14 +333,14 @@ impl<'a> CubeBuilder<'a> {
                 lookup_current: false,
                 lookup_stale: ptr::null(),
                 dicts,
-                deletes: self.stored_deletes(record, part),
+                deletes: self.stored_deletes(record, &*part),
                 stamps: None,
                 ngranules: (*part.cast::<CPart>()).hdr().ngranules,
                 own_deletes,
                 can_carry: own_deletes || sift_part_section(part, SiftSectionTag::SecDelvec as u16).is_null(),
             };
             prior.cubes = if self.layout.has_lookup {
-                if !self.open_lookup(record, part, build, &mut prior) {
+                if !self.open_lookup(record, &*part, build, &mut prior) {
                     return Ok(None);
                 }
                 (*prior.lookup).preagg.cast()
@@ -359,7 +359,7 @@ impl<'a> CubeBuilder<'a> {
                 return Ok(None);
             };
             prior.stamps = GranuleStates::from_section(sift_pg_base::pg::borrow::PgRef::from_raw(
-                read_stamps(&*index, record, part)?.cast(),
+                read_stamps(&*index, record, &*part)?.cast(),
             ));
             let section = sift_part_view_section(sift_pg_base::pg::held(index), &*part, cubes.sec_tag);
             prior.section = section.as_ptr().cast::<c_char>().add(cubes.sec_base as usize);
@@ -368,18 +368,17 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// The deletes that the payload of a record was made without.
-    unsafe fn stored_deletes(
+    fn stored_deletes(
         &self,
         record: &SiftDerivedRecord,
-        part: *const sift_pg_col::host::types::CSiftPart,
+        part: &sift_pg_col::host::types::CSiftPart,
     ) -> Option<Deletes<'a>> {
         if record.link.flags & SIFT_DERIVED_BATCH_DV == 0 {
             return self.old_deletes;
         }
         let granules = &self.source.granules[(record.granule - record.slice_offset()) as usize..];
-        // SAFETY: the caller upholds the same contract, and has the part open.
         unsafe {
-            let (index, hdr) = (self.job.index.as_ptr(), (*part.cast::<CPart>()).hdr());
+            let (index, hdr) = (self.job.index.as_ptr(), (*ptr::from_ref(part).cast::<CPart>()).hdr());
             let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv =
                 sift_preagg_packed_dv(index, record, part, hdr.ngranules, hdr.nrows, granules.as_ptr())
                     .cast_const()
@@ -389,10 +388,10 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Opens the list of a stored payload with a lookup, and finds what changed in the tables that it was made with.
-    unsafe fn open_lookup(
+    fn open_lookup(
         &self,
         record: &SiftDerivedRecord,
-        part: *const sift_pg_col::host::types::CSiftPart,
+        part: &sift_pg_col::host::types::CSiftPart,
         build: &SiftDerivedBuild<'_>,
         prior: &mut PriorCubes<'_>,
     ) -> bool {
@@ -400,9 +399,8 @@ impl<'a> CubeBuilder<'a> {
             return false;
         };
         let verdict = previous.verdict;
-        // SAFETY: the caller upholds the same contract.
         unsafe {
-            let list = sift_derived_list_open(self.job.index.as_ptr(), part.cast_mut());
+            let list = sift_derived_list_open(self.job.index.as_ptr(), ptr::from_ref(part).cast_mut());
             if list.is_null() || !sift_derived_list_matches_plan(&*list, &spec.plan, spec.plan.ncols) {
                 return false;
             }
@@ -442,7 +440,7 @@ impl<'a> CubeBuilder<'a> {
         unsafe {
             let part = open_payload(self.job.index, &record.part)?;
             let first = if own_deletes { record.granule - record.slice_offset() } else { 0 };
-            let images = StoredImages { record: &record, part, deletes: self.stored_deletes(&record, part), first };
+            let images = StoredImages { record: &record, part, deletes: self.stored_deletes(&record, &*part), first };
             let covers = images_cover(
                 &*index,
                 images,
@@ -458,7 +456,7 @@ impl<'a> CubeBuilder<'a> {
 }
 
 /// Loads the dictionaries of `leaves` from a stored payload. Returns `false` if it lacks one.
-unsafe fn load_dicts(
+fn load_dicts(
     index: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     leaves: Option<&sift_abi::PgBitmapset>,

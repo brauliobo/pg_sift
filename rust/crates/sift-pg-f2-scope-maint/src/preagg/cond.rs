@@ -116,10 +116,7 @@ fn filter_bm(bm: &mut [u64], mut keep: impl FnMut(usize) -> bool) {
         }
     }
 }
-pub(crate) unsafe fn sift_preagg_cond_canonicalize(pred: *mut SiftPreaggCondPred) {
-    let Some(p) = (unsafe { pred.as_mut() }) else {
-        return;
-    };
+pub(crate) fn sift_preagg_cond_canonicalize(p: &mut SiftPreaggCondPred) {
     let mut safe = pred_to_safe(p);
     safe.canonicalize();
     p.pred_hash = safe.pred_hash;

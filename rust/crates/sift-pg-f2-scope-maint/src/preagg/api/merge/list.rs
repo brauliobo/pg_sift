@@ -221,7 +221,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
         let has_codes_to_map = |(at, stored): (usize, &StoredList<'_>)| {
             // SAFETY: an open list has its summaries.
             inputs.maps_of(at).iter().any(|codes| !codes.is_null())
-                && unsafe { has_dict_distinct(stored.cubes(), spec) }
+                && has_dict_distinct(unsafe { &*stored.cubes() }, spec)
         };
         if self.stored.iter().enumerate().any(has_codes_to_map) {
             return Ok(None);
@@ -413,10 +413,8 @@ unsafe fn finish_list<'s>(
 }
 
 /// Whether some summaries count different values of a column that is stored as codes.
-unsafe fn has_dict_distinct(cubes: *const CPreaggPart, spec: &CPreaggIndexSpec) -> bool {
-    // SAFETY: the caller has the summaries open, and the set belongs to the spec.
+fn has_dict_distinct(cubes: &CPreaggPart, spec: &CPreaggIndexSpec) -> bool {
     unsafe {
-        let cubes = &*cubes;
         cubes.cube[..usize::from(cubes.hdr.ncubes)].iter().any(|cube| {
             let leaves = &cube.dist_leaf[..usize::from(cube.ndistinct)];
             leaves.iter().any(|&leaf| bms_is_member(c_int::from(leaf), spec.dict_leaves.cast()))

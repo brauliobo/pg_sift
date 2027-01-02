@@ -1,4 +1,4 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use crate::preagg::derived::abi::SiftDerivedLinkHeader;
 use core::ffi::c_int;
 pub(crate) use sift_f2_derived::demand::SiftDerivedDemand;
@@ -49,16 +49,16 @@ pub(crate) fn sift_derived_demand_next(after: u32, out: &mut SiftDerivedDemand) 
     }
     found.is_some()
 }
-pub(crate) unsafe fn sift_derived_deps_get(base: u32, generation: u64, out: *mut u32) -> c_int {
+pub(crate) fn sift_derived_deps_get(base: u32, generation: u64, out: &mut [u32]) -> c_int {
     let found = DEPS.with_borrow(|r| r.find(|k| *k == (base, generation)));
     found.map_or(-1, |deps| {
-        let out = unsafe { opt_slice_mut(out, DEPS_MAX) };
-        out[..deps.n].copy_from_slice(&deps.oids[..deps.n]);
-        deps.n as i32
+        let n = deps.n.min(out.len());
+        out[..n].copy_from_slice(&deps.oids[..n]);
+        n as i32
     })
 }
-pub(crate) unsafe fn sift_derived_deps_put(base: u32, generation: u64, oids: *const u32, n: c_int) {
-    let oids = unsafe { opt_slice(oids, (n.max(0) as usize).min(DEPS_MAX)) };
+pub(crate) fn sift_derived_deps_put(base: u32, generation: u64, oids: &[u32]) {
+    let oids = &oids[..oids.len().min(DEPS_MAX)];
     let mut deps = Deps { n: oids.len(), oids: [0; DEPS_MAX] };
     deps.oids[..oids.len()].copy_from_slice(oids);
     DEPS.with_borrow_mut(|r| r.put((base, generation), deps, |_| false));

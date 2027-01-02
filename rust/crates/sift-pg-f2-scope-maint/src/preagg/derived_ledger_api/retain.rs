@@ -2,7 +2,6 @@ use super::{
     SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED, SIFT_FSM_QUEUE_CAP, sift_fsm_release,
 };
 use crate::f2::preagg::common::sift_part_open_desc;
-use crate::guard::opt_slice;
 use crate::host::sift_compact_lineage_source_gens;
 use crate::preagg::derived::abi::{SiftDerivedBuild, SiftDerivedLedger, SiftDerivedSourcePart};
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
@@ -41,41 +40,39 @@ pub(crate) fn derived_epoch_add(
     // SAFETY: the caller upholds the same contract.
     unsafe { l.epochs.push_sole(cx, derived_epoch_of(part_id, part)) }
 }
-pub(crate) unsafe fn derived_preserve_validated(
+pub(crate) fn derived_preserve_validated(
     next: &mut SiftDerivedLedger,
     pr: &SiftDerivedLedger,
     same: bool,
-    settled: *mut SiftDerivedEpoch,
-    nsettled: u32,
+    settled: &[SiftDerivedEpoch],
 ) {
     unsafe {
-        let nr = &mut *next;
-        if nr.header.synced_base_manifest_version != 0 && nr.header.derived_state == SIFT_DERIVED_READY {
+        if next.header.synced_base_manifest_version != 0 && next.header.derived_state == SIFT_DERIVED_READY {
             return;
         }
         if same
-            && nr.header.derived_state == SIFT_DERIVED_READY
+            && next.header.derived_state == SIFT_DERIVED_READY
             && pr.v3
             && pr.validated.version != 0
-            && nr.resume.src_gen != 0
+            && next.resume.src_gen != 0
         {
-            nr.validated = pr.validated;
-            nr.has_dv = pr.has_dv;
-            nr.epochs = pr.epochs;
-            if nsettled > 0 {
+            next.validated = pr.validated;
+            next.has_dv = pr.has_dv;
+            next.epochs = pr.epochs;
+            if !settled.is_empty() {
                 crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MERGE_SETTLED_EPOCHS);
                 pg_global::result(|| {
-                    let (merged, has_dv) = merge_settled_epochs(&pr.epochs, opt_slice(settled, nsettled as usize));
-                    nr.epochs = CountedArray::copy_in(McxtRef::from_raw(ptr::null_mut()), &merged)?;
-                    nr.has_dv |= has_dv;
-                    nr.validated.count = merged.len() as u32;
+                    let (merged, has_dv) = merge_settled_epochs(&pr.epochs, settled);
+                    next.epochs = CountedArray::copy_in(McxtRef::from_raw(ptr::null_mut()), &merged)?;
+                    next.has_dv |= has_dv;
+                    next.validated.count = merged.len() as u32;
                     Ok(())
                 });
             }
         } else {
-            nr.validated = SiftDerivedWatermark::default();
-            nr.epochs = CountedArray::default();
-            nr.has_dv = false;
+            next.validated = SiftDerivedWatermark::default();
+            next.epochs = CountedArray::default();
+            next.has_dv = false;
         }
     }
 }

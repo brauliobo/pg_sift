@@ -301,7 +301,7 @@ pub(crate) fn preagg_cond_parse_raw_rs(
     if !parse_cond_node(unsafe { raw_expr.cast::<sift_abi::PgNode>().as_ref() }, &ctx, out)? || out.nterms == 0 {
         return Ok(false);
     }
-    unsafe { sift_preagg_cond_canonicalize(out) };
+    sift_preagg_cond_canonicalize(out);
     Ok(true)
 }
 /* ---- C-ABI Exports & Rust-internal Bridge Helpers ---- */
@@ -455,7 +455,7 @@ pub unsafe extern "C" fn sift_preagg_cond_parse_expr(
         if ov.nterms == 0 {
             return Ok(false);
         }
-        unsafe { sift_preagg_cond_canonicalize(ov) };
+        sift_preagg_cond_canonicalize(ov);
         Ok(true)
     })
 }

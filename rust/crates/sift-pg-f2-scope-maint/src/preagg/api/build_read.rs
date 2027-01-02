@@ -27,17 +27,15 @@ pub use sift_pg_agg_exec::shared::externs::bms_copy;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::ast::bms_iter;
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
-pub(crate) unsafe fn sift_preagg_want_predicate(input: &CPreaggPartInput, want: *mut bool) {
+pub(crate) fn sift_preagg_want_predicate(input: &CPreaggPartInput, want: &mut [bool]) {
     unsafe {
-        let inp = &*input;
-        let inp = &*inp;
-        let store = (*inp.base).store;
-        for bit in sift_pg_base::pg::ast::bms_iter((*inp.predicate).attrs.cast()) {
-            let first = c_int::from(*(*inp.base).leaf.offset((bit + FIRST_LOW_INVALID_HEAP_ATTNUM) as isize));
+        let store = (*input.base).store;
+        for bit in sift_pg_base::pg::ast::bms_iter((*input.predicate).attrs.cast()) {
+            let first = c_int::from(*(*input.base).leaf.offset((bit + FIRST_LOW_INVALID_HEAP_ATTNUM) as isize));
             let attno = c_int::from(*(*store).leaf_attno.add(first as usize));
             let end = first + sift_f2_store_attr_leaves(store.cast(), attno);
             for leaf in first..end {
-                *want.add(leaf as usize) = true;
+                want[leaf as usize] = true;
             }
         }
     }
@@ -79,7 +77,7 @@ impl ReadColumns {
             let mask = |of_predicate: bool| {
                 let wanted = host_alloc_array::<bool>(ncols, true);
                 if of_predicate {
-                    sift_preagg_want_predicate(input, wanted);
+                    sift_preagg_want_predicate(input, opt_slice_mut(wanted, ncols));
                 } else {
                     bms_iter(spec.input_leaves.cast()).for_each(|leaf| *wanted.add(leaf as usize) = true);
                 }
@@ -150,7 +148,7 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
 ///
 /// # Safety
 /// The part is one of `rel`, and stays open as long as the current context. `remap` is null or that of the part.
-pub(crate) unsafe fn sift_preagg_part_dicts(
+pub(crate) fn sift_preagg_part_dicts(
     rel: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     remap: Option<&super::abi::CSiftColRemap>,

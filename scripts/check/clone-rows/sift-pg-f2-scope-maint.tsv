@@ -95,6 +95,7 @@
 6	fn	create_temp_mcxt
 11	fn	cube_has_ext_top2
 10	fn	days_from_civil
+10	fn	decode_c_aos_cells_into
 9	fn	derived_ledger_should_spool
 4	fn	dim_at_mut
 4	fn	dims
@@ -185,11 +186,11 @@
 7	fn	sift_f2b_hook_dv_delta_copy_in
 10	fn	sift_f2b_hook_dv_entry_rows
 54	fn	sift_f2s_added_rows
+10	fn	sift_f2s_derived_readiness
 11	fn	sift_f2s_lineage_has_consumers
 16	fn	sift_f2s_list_part_exact
 15	fn	sift_f2s_mem_open
 3	fn	sift_f8_quiet
-19	fn	sift_fsm_alloc_below
 3	fn	sift_hdr_rings
 8	fn	sift_list_lookup_source
 8	fn	sift_lookup_bloom_mask

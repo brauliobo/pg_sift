@@ -95,28 +95,25 @@ impl SourceDeltas<'_> {
 ///
 /// # Safety
 /// The index is open, and `part` is the part of `record`.
-pub(super) unsafe fn read_stamps(
+pub(super) fn read_stamps(
     index: &HostRel,
     record: &SiftDerivedRecord,
-    part: *const CSiftPart,
+    part: &CSiftPart,
 ) -> Result<*mut c_void, SiftError> {
     f2c_phase_visit(F2C_PV_CD_READ);
     if record.link.flags & SIFT_DERIVED_BATCH_CD == 0 {
         return Ok(ptr::null_mut());
     }
-    // SAFETY: the caller upholds the same contract.
-    if let Some(section) = unsafe { read_granule_states(index, part.as_ref()) }? {
+    if let Some(section) = unsafe { read_granule_states(index, Some(part)) }? {
         return Ok(section.into_raw().cast());
     }
     let mut len = 0;
-    // SAFETY: as above.
     let old = guard(|| unsafe {
         sift_part_read_section(index.as_ptr(), part, SiftSectionTag::SecPreaggCdStamps as u16, &mut len).cast::<u8>()
     })?;
     if old.is_null() {
         return Ok(ptr::null_mut());
     }
-    // SAFETY: the section was read with its length, and nothing refers to it afterwards.
     let states: Option<Vec<_>> = unsafe {
         let states = legacy_cd_states(opt_slice(old, len as usize)).map(Iterator::collect);
         sift_host_free(old);
@@ -126,9 +123,12 @@ pub(super) unsafe fn read_stamps(
         return Ok(unsafe { write_granule_states(&states, &[], SIFT_GSTATE_HDR_APPLIED)?.leak().as_mut_ptr().cast() });
     }
     let detail = c"The pre-aggregate column delta stamp section is invalid.";
-    // SAFETY: as above.
     Ok(guard(|| unsafe {
-        sift_host_derived_seg_corrupt(index.as_ptr(), (*part.cast::<CPart>()).hdr().part_gen, detail.as_ptr())
+        sift_host_derived_seg_corrupt(
+            index.as_ptr(),
+            (*ptr::from_ref(part).cast::<CPart>()).hdr().part_gen,
+            detail.as_ptr(),
+        )
     })?)
 }
 
@@ -137,9 +137,8 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
     record: *const SiftDerivedRecord,
     part: *const CSiftPart,
 ) -> *mut SiftGranuleStateSec {
-    // SAFETY: the caller passes an open index and a part of the record.
     unsafe {
-        let Some(record) = record.as_ref() else {
+        let (Some(record), Some(part)) = (record.as_ref(), part.as_ref()) else {
             return ptr::null_mut();
         };
         crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || read_stamps(&*index, record, part)).cast()

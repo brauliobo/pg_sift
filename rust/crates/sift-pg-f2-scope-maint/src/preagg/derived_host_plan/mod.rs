@@ -325,19 +325,19 @@ fn plan_is_incremental(parts: &[SiftDerivedPartPlan], dirty_parts: u64) -> bool 
     (!parts.is_empty() && dirty_parts < parts.len() as u64)
         || parts.iter().any(|p| part_is_incremental(p.reuse, p.has_lineage, p.ngranules, p.dirty_granules))
 }
-pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
+pub(crate) fn sift_host_derived_inspect_dirty_exact(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     binding: &CDerivedBase,
     full: &SiftDerivedLedger,
     state: u8,
-    spec_in: *const CPreaggIndexSpec,
+    spec_in: Option<&CPreaggIndexSpec>,
     lp: &mut CLookupPlannerFull,
     dirty: &mut SiftDerivedDirty,
 ) {
     unsafe {
         let ops = sift_derived_ops(Some(index));
-        let mut spec = spec_in;
+        let mut spec: *const CPreaggIndexSpec = spec_in.map_or(ptr::null(), ptr::from_ref);
         let base_rel = binding.rel;
         let base_guarded = sift_horizon_read_guard(base_rel);
         let mut plan = sift_plan_cache_get::<CPlanSnapshot>(base_rel, sift_f2c_current_mem_ctx());

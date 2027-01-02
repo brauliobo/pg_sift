@@ -389,18 +389,22 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_build_sec(hdr_ver: u16, secs: *
         *nsec = n + 1;
     }
 }
-pub(super) unsafe fn read_optional_sec(
+pub(super) fn read_optional_sec(
     rel: &HostRel,
-    part: *const sift_abi::handles::SiftPart,
+    part: Option<&sift_abi::handles::SiftPart>,
     tag: u16,
     len_out: &mut u64,
 ) -> *mut c_void {
+    let Some(part) = part else {
+        *len_out = 0;
+        return ptr::null_mut();
+    };
     unsafe {
-        if part.is_null() || sift_part_section(part.cast(), tag).is_null() {
+        if sift_part_section(ptr::from_ref(part).cast(), tag).is_null() {
             *len_out = 0;
             return ptr::null_mut();
         }
-        sift_part_read_section(rel.as_ptr(), part.cast(), tag, len_out)
+        sift_part_read_section(rel.as_ptr(), ptr::from_ref(part).cast(), tag, len_out)
     }
 }
 #[unsafe(no_mangle)]
@@ -412,7 +416,7 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_read(
         let mut len = 0u64;
         let raw = read_optional_sec(
             &*rel,
-            part.cast(),
+            part.as_ref(),
             sift_f2_wire::tags::SiftSectionTag::SecPreaggCellCounts as u16,
             &mut len,
         );

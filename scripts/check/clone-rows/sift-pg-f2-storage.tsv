@@ -228,7 +228,6 @@
 4	fn	chunk_row_valid
 5	fn	col_f8_key
 9	fn	col_op_of
-12	fn	compact_gran_pack
 9	fn	cost_clamp
 4	fn	cstr_bytes
 3	fn	default
@@ -297,6 +296,7 @@
 2	fn	partentry_disk_tail_blk
 22	fn	pdel_has
 3	fn	pdel_may_hit
+3	fn	pg_list_ptrs
 5	fn	pg_sqlstate_err
 3	fn	pg_synopsis_may_have_key
 2	fn	pin

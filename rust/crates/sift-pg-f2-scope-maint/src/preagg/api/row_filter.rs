@@ -37,10 +37,11 @@ impl RowFilter<'_> {
         let predicate = cx.alloc(guard(|| unsafe { sift_derived_predicate_begin(heap, spec.predicate) })?)?;
         let (dv, cd_map, local_dicts) = (ptr::null(), ptr::null_mut(), ptr::null_mut());
         let input = CPreaggPartInput { base, part, remap, predicate, dv, cd_map, local_dicts };
-        let wanted = cx.alloc_zeroed_slice(spec.plan.ncols.max(1) as usize)?.as_mut_ptr();
+        let wanted_slice = cx.alloc_zeroed_slice(spec.plan.ncols.max(1) as usize)?;
+        let wanted = wanted_slice.as_mut_ptr();
         // SAFETY: `wanted` has an entry for each column.
         let stored = guard(|| unsafe {
-            sift_preagg_want_predicate(&input, wanted);
+            sift_preagg_want_predicate(&input, wanted_slice);
             sift_preagg_physical_columns(ptr::from_ref(&input).cast(), wanted)
         })?;
         Ok(Self { input, columns: (wanted, stored), scratch: cx.child(c"sift predicate of deleted rows")? })

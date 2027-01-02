@@ -124,16 +124,12 @@ pub(super) fn sift_host_derived_meta_info(
         };
     }
 }
-unsafe fn check_legacy_header(
-    rel: Option<&sift_abi::HostRel>,
-    page: *const u8,
-    blk: u32,
-) -> *const CDerivedLinkPageHdr {
+fn check_legacy_header(rel: Option<&sift_abi::HostRel>, page: &[u8; BLCKSZ], blk: u32) -> *const CDerivedLinkPageHdr {
     unsafe {
-        let p = page.add(SIFT_PAGE_DATA_OFFSET).cast::<CDerivedLinkPageHdr>();
+        let p = page.as_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<CDerivedLinkPageHdr>();
         let hdr = &*p;
         let ok = check_legacy_link_page_header(
-            page_used(&*page.cast::<[u8; BLCKSZ]>()),
+            page_used(page),
             LINK_HEADER_SIZE,
             LEGACY_RECORD_BYTES,
             LINK_CAP,
@@ -147,29 +143,27 @@ unsafe fn check_legacy_header(
         p
     }
 }
-pub(super) unsafe fn sift_host_derived_chain_read_first(
+pub(super) fn sift_host_derived_chain_read_first(
     index: Option<&sift_abi::HostRel>,
     meta: &CColMetaPageData,
     header: &mut SiftDerivedLinkHeader,
-    first: *mut SiftDerivedRecord,
+    first: Option<&mut SiftDerivedRecord>,
 ) -> bool {
     unsafe {
-        let m = &*meta;
-        let blk = m.derived_link_blk;
+        let blk = meta.derived_link_blk;
         let mut page_buf = sift_pg_core::sys::common::AlignedPage::zero();
         let mut used = 0u32;
-        sift_host_derived_read_link_page_raw(index, blk, m.derived_link_gen, page_buf.0.as_mut_ptr(), &mut used);
-        let p = check_legacy_header(index, page_buf.0.as_ptr(), blk);
+        sift_host_derived_read_link_page_raw(index, blk, meta.derived_link_gen, page_buf.0.as_mut_ptr(), &mut used);
+        let p = check_legacy_header(index, &page_buf.0, blk);
         *header = (*p).header;
         let found = (*p).n > 0;
-        if found && !first.is_null() {
+        if found && let Some(first) = first {
             *first = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_pg_base::guard::copy_opt(
                 p.cast::<u8>().add(LINK_HEADER_SIZE),
-                first.cast::<u8>(),
+                ptr::from_mut(first).cast::<u8>(),
                 LEGACY_RECORD_BYTES,
             );
-            let first = &*first;
             if first.link.src_gen == 0 || first.link.derived_gen != first.part.part_gen {
                 derived_damage(index, &format!("Block {blk} holds an invalid derived link."));
             }
@@ -189,7 +183,7 @@ unsafe extern "C" fn legacy_read_page(index: *mut sift_abi::HostRel, blk: u32, p
     unsafe {
         let r = &mut *arg.cast::<LegacyLedgerRead<'_>>();
         let l = &mut *r.ledger;
-        let p = check_legacy_header(index.cast::<sift_abi::HostRel>().as_ref(), page, blk);
+        let p = check_legacy_header(index.cast::<sift_abi::HostRel>().as_ref(), &*page.cast::<[u8; BLCKSZ]>(), blk);
         let ph = &*p;
         if l.blocks.is_empty() {
             l.header = ph.header;
@@ -240,16 +234,19 @@ unsafe extern "C" fn legacy_read_page(index: *mut sift_abi::HostRel, blk: u32, p
         ph.next
     }
 }
-pub(super) unsafe fn sift_host_derived_chain_read_full(
-    index: *mut sift_abi::HostRel,
+pub(super) fn sift_host_derived_chain_read_full(
+    index: Option<&sift_abi::HostRel>,
     meta: &CColMetaPageData,
     ledger: &mut SiftDerivedLedger,
 ) {
+    let Some(index) = index else {
+        return;
+    };
     unsafe {
         let m = &*meta;
         let n = m.nderived_links;
         if (n as usize) > PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>() {
-            sift_host_derived_corrupt(index, c"The derived link ledger has too many entries.".as_ptr());
+            sift_host_derived_corrupt(index.as_ptr(), c"The derived link ledger has too many entries.".as_ptr());
         }
         #[cfg(feature = "testing")]
         {
@@ -274,11 +271,11 @@ pub(super) unsafe fn sift_host_derived_chain_read_full(
             on_page: legacy_read_page,
             arg: (&raw mut read_ctx).cast(),
         };
-        crate::host::sift_f2_chain_read(&*index, m.derived_link_blk, &*(&raw const spec).cast());
+        crate::host::sift_f2_chain_read(index, m.derived_link_blk, &*(&raw const spec).cast());
         ledger.gens_valid.set(true);
         if ledger.n != n as i32 {
             sift_host_derived_corrupt(
-                index,
+                index.as_ptr(),
                 c"The derived link ledger entry count disagrees with the metapage.".as_ptr(),
             );
         }

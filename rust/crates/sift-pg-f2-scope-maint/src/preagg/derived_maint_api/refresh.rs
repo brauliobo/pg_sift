@@ -427,23 +427,21 @@ pub(super) fn checked_epochs_cb(
     nlinks: u32,
     check: &mut SiftDerivedLedger,
 ) -> bool {
-    unsafe {
-        if !ledger_facts(previous).epochs_checkable(nlinks) {
-            return false;
-        }
-        let Some(plan) = plan else {
-            return false;
-        };
-        let cd = plan_col_delta_parts(ops, plan);
-        if !cd.parts.is_empty() {
-            return false;
-        }
-        sift_host_derived_capture_epochs_pg(base_rel, plan, check);
-        if ledger_facts(previous).epochs_at(check.validated.version) {
-            return true;
-        }
-        derived_epochs_current(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), previous, check)
+    if !ledger_facts(previous).epochs_checkable(nlinks) {
+        return false;
     }
+    let Some(plan) = plan else {
+        return false;
+    };
+    let cd = plan_col_delta_parts(ops, plan);
+    if !cd.parts.is_empty() {
+        return false;
+    }
+    sift_host_derived_capture_epochs_pg(base_rel, plan, check);
+    if ledger_facts(previous).epochs_at(check.validated.version) {
+        return true;
+    }
+    derived_epochs_current(index, previous, check)
 }
 pub(super) fn unchanged_sources_cb(
     index: &sift_abi::HostRel,

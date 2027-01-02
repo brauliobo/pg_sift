@@ -36,11 +36,14 @@ use sift_f2_derived::host_io::epochs::{read_epoch_chain_io, read_epoch_tree_io};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::spool::RecordSpool;
-pub(crate) unsafe fn derived_epochs_current(
-    index: *mut sift_abi::HostRel,
+pub(crate) fn derived_epochs_current(
+    index: Option<&sift_abi::HostRel>,
     pr: &SiftDerivedLedger,
     cr: &SiftDerivedLedger,
 ) -> bool {
+    let Some(index) = index else {
+        return false;
+    };
     unsafe {
         if pr.validated.count != cr.validated.count || pr.has_dv != cr.has_dv {
             return false;
@@ -53,8 +56,8 @@ pub(crate) unsafe fn derived_epochs_current(
         }
         let check = (!cr.epochs.is_empty()).then_some(&cr.epochs[..]);
         let mut same = true;
-        crate::pg_result(index, || {
-            let pages = &mut DirPages::reading(&*index);
+        crate::pg_result(index.as_ptr(), || {
+            let pages = &mut DirPages::reading(index);
             let pages_read;
             (same, pages_read) = if pr.epoch_levels != 0 {
                 let levels = pr.epoch_levels;
@@ -100,7 +103,7 @@ pub(crate) unsafe fn sift_derived_ledger_first(
             header.write(ledger.header);
             return mi.derived_links > 0;
         }
-        sift_host_derived_chain_read_first(index, &*meta.cast(), &mut *header, first)
+        sift_host_derived_chain_read_first(index, &*meta.cast(), &mut *header, first.as_mut())
     }
 }
 pub(crate) unsafe fn sift_derived_scope_root(
@@ -190,7 +193,7 @@ fn read_ledger(
             }
             return;
         }
-        sift_host_derived_chain_read_full(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), meta, ledger);
+        sift_host_derived_chain_read_full(index, meta, ledger);
     }
 }
 pub unsafe extern "C" fn sift_derived_ledger_read(
