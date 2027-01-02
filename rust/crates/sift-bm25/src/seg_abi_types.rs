@@ -43,18 +43,7 @@ pub struct CSiftFieldDlRef {
     pub pad: [u8; 3],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLive2HeaderData {
-    pub nsb: u32,
-    pub ndead: u32,
-    pub dead_dl: u64,
-    pub nslots: u32,
-    pub tbl_ndead: u32,
-    pub reg_off: u64,
-    pub rows_off: u64,
-    pub tbl_off: u64,
-}
+pub use sift_host::engine_abi_types::SiftLive2HeaderDataC as CSiftLive2HeaderData;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

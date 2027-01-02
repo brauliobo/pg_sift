@@ -15,53 +15,7 @@ pub struct SiftRsPgCaps {
     pub supports_explain_sift: bool,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftRsPgCostParams {
-    pub seq_page_cost: f64,
-    pub random_page_cost: f64,
-    pub cpu_tuple_cost: f64,
-    pub cpu_index_tuple_cost: f64,
-    pub cpu_operator_cost: f64,
-    pub parallel_setup_cost: f64,
-    pub parallel_tuple_cost: f64,
-    pub work_mem_bytes: u64,
-    pub hash_mem_multiplier: f64,
-    pub effective_cache_pages: f64,
-    pub shared_buffers_pages: f64,
-    pub max_parallel_workers_per_gather: i32,
-    pub granule_rows: u32,
-    pub enable_hashagg: bool,
-    pub enable_hashjoin: bool,
-    pub enable_nestloop: bool,
-    pub enable_indexscan: bool,
-    pub enable_seqscan: bool,
-}
-
-impl From<SiftRsPgCostParams> for PgCostParams {
-    fn from(p: SiftRsPgCostParams) -> Self {
-        Self {
-            seq_page_cost: p.seq_page_cost,
-            random_page_cost: p.random_page_cost,
-            cpu_tuple_cost: p.cpu_tuple_cost,
-            cpu_index_tuple_cost: p.cpu_index_tuple_cost,
-            cpu_operator_cost: p.cpu_operator_cost,
-            parallel_setup_cost: p.parallel_setup_cost,
-            parallel_tuple_cost: p.parallel_tuple_cost,
-            work_mem_bytes: p.work_mem_bytes,
-            hash_mem_multiplier: p.hash_mem_multiplier,
-            effective_cache_pages: p.effective_cache_pages,
-            shared_buffers_pages: p.shared_buffers_pages,
-            max_parallel_workers_per_gather: p.max_parallel_workers_per_gather,
-            granule_rows: p.granule_rows,
-            enable_hashagg: p.enable_hashagg,
-            enable_hashjoin: p.enable_hashjoin,
-            enable_nestloop: p.enable_nestloop,
-            enable_indexscan: p.enable_indexscan,
-            enable_seqscan: p.enable_seqscan,
-        }
-    }
-}
+pub use sift_plan_ir::PgCostParams as SiftRsPgCostParams;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

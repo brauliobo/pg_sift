@@ -37,14 +37,7 @@ pub struct SiftCardScopeRoot {
 }
 
 /// C-ABI mirror of `SiftCardZone` (24 bytes).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftCardZone {
-    pub min: i64,
-    pub max: i64,
-    pub nnull: u32,
-    pub flags: u32,
-}
+pub use sift_abi::ffi::CSiftCardZone as SiftCardZone;
 
 /// C-ABI mirror of `SiftSampleGranule`.
 #[repr(C)]

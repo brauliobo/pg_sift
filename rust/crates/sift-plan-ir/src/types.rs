@@ -14,6 +14,7 @@ pub enum JoinType {
 }
 
 /// PostgreSQL planner GUC cost parameters snapshot.
+#[repr(C)]
 #[derive(Copy, Clone, PartialEq, Debug)]
 pub struct PgCostParams {
     pub seq_page_cost: f64,

@@ -4,7 +4,8 @@ pub(crate) const SIFT_KERN_UB_SLACK: f64 = 1.0 / 4096.0;
 pub(crate) const SIFT_KERN_UB_SLACK_TERM: f64 = 1.0 / 1_048_576.0;
 
 /// Per-query BM25 length normalization constants (`SiftBm25`).
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct Bm25Params {
     pub k1: f32,
     pub b: f32,

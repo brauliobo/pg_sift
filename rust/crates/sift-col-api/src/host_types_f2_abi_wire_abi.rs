@@ -34,15 +34,7 @@ pub struct CRowVer {
     pub cmin: u32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSecDirEntry {
-    pub tag: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub off: u64,
-    pub len: u64,
-}
+pub use sift_abi::ffi::CSiftSecDirEntry as CSecDirEntry;
 
 /// C-ABI mirror of `SiftFrameRef` (8 bytes).
 #[repr(C)]

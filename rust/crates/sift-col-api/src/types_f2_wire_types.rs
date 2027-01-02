@@ -85,10 +85,4 @@ pub struct CDictsEntry {
     pub len: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CTidIndexEntry {
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub blk_bloom: u64,
-}
+pub use sift_abi::ffi::CSiftTidIndexEntry as CTidIndexEntry;

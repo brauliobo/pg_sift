@@ -3,15 +3,7 @@
 use core::ffi::c_int;
 
 /// C-ABI mirror of `SiftBm25` in `src/bm25/query/query.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftBm25 {
-    pub k1: f32,
-    pub b: f32,
-    pub avgdl: f32,
-    pub c0: f32,
-    pub c1: f32,
-}
+pub use crate::rank::Bm25Params as SiftBm25;
 
 pub const SIFT_LIST_SLICE: u32 = 16;
 
