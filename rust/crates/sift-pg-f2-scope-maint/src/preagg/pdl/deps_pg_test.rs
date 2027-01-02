@@ -450,8 +450,9 @@ pub(super) fn sift_pdl_pg_test_spec(i1: i64, p0: *mut HostRel) -> Result<(u64, u
 
 pub(super) fn sift_pdl_dependency_stats(p0: *mut u64, p1: *const c_void) -> u64 {
     unsafe {
-        *p0 = PDL_DEPS_SCANS.load(Ordering::Relaxed);
-        *p0.add(1) = PDL_DEPS_HITS.load(Ordering::Relaxed);
+        let out = opt_slice_mut(p0, 2);
+        out[0] = PDL_DEPS_SCANS.load(Ordering::Relaxed);
+        out[1] = PDL_DEPS_HITS.load(Ordering::Relaxed);
     }
     if !p1.is_null() {
         PDL_DEPS_SCANS.store(0, Ordering::Relaxed);
@@ -478,8 +479,9 @@ pub(super) fn sift_pdl_note_reads(p0: usize, p1: usize) -> u64 {
 
 pub(super) fn sift_pdl_read_stats(p0: *mut u64) -> u64 {
     unsafe {
-        *p0 = PDL_PAGES_READ.swap(0, Ordering::Relaxed);
-        *p0.add(1) = PDL_RECORDS_READ.swap(0, Ordering::Relaxed);
+        let out = opt_slice_mut(p0, 2);
+        out[0] = PDL_PAGES_READ.swap(0, Ordering::Relaxed);
+        out[1] = PDL_RECORDS_READ.swap(0, Ordering::Relaxed);
     }
     0
 }
@@ -509,12 +511,12 @@ pub(super) fn sift_pdl_arguments(p0: *const HostCallInfo, p1: *mut u64) -> u64 {
     unsafe {
         let fc = p0.cast::<pg::FunctionCallInfoBaseData>();
         let nargs = (*fc).nargs as usize;
-        *p1 = nargs as u64;
-        let args = (&raw const (*fc).args).cast::<pg::NullableDatum>();
-        for k in 0..nargs.min(8) {
-            let a = &*args.add(k);
-            *p1.add(1 + k) = if a.isnull { 0 } else { a.value as u64 };
-            *p1.add(9 + k) = u64::from(a.isnull);
+        let out = opt_slice_mut(p1, 17);
+        out[0] = nargs as u64;
+        let args = opt_slice((&raw const (*fc).args).cast::<pg::NullableDatum>(), nargs.min(8));
+        for (k, a) in args.iter().enumerate() {
+            out[1 + k] = if a.isnull { 0 } else { a.value as u64 };
+            out[9 + k] = u64::from(a.isnull);
         }
     }
     0
@@ -535,11 +537,12 @@ pub(super) fn sift_pdl_first_key(p0: *const HostRel) -> i32 {
 
 pub(super) fn sift_pdl_compact_globals(p0: *mut u64) -> u64 {
     unsafe {
-        *p0 = (&raw mut sift_compact_dict_remap) as usize as u64;
-        *p0.add(1) = (&raw mut sift_compact_fold) as usize as u64;
-        *p0.add(2) = (&raw mut sift_test_compact_delete) as usize as u64;
-        *p0.add(3) = (&raw mut sift_test_compact_delete_xid) as usize as u64;
-        *p0.add(4) = (&raw mut sift_vacuum_parallel_workers) as usize as u64;
+        let out = opt_slice_mut(p0, 5);
+        out[0] = (&raw mut sift_compact_dict_remap) as usize as u64;
+        out[1] = (&raw mut sift_compact_fold) as usize as u64;
+        out[2] = (&raw mut sift_test_compact_delete) as usize as u64;
+        out[3] = (&raw mut sift_test_compact_delete_xid) as usize as u64;
+        out[4] = (&raw mut sift_vacuum_parallel_workers) as usize as u64;
     }
     0
 }

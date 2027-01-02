@@ -184,10 +184,13 @@ crate::scope::store::pg::pg_safe_fns! {
             })?
             .cast::<CDerivedListCache>();
             if !cache.is_null() {
-                let card = palloc_pg(ncols.max(1) as usize, true)?.cast::<u8>();
+                let nc = ncols.max(0) as usize;
+                let card = palloc_pg(nc.max(1), true)?.cast::<u8>();
+                let card_s = opt_slice_mut(card, nc);
+                let int_card_s = opt_slice(int_card, nc);
                 let indkey = sift_pdl_indkey(index.cast());
                 let (pk, cols) = ((*cache).fact_pk, (*source.schema).cols.cast::<CPdlColDef>());
-                for (c, d) in opt_slice(cols, ncols.max(0) as usize).iter().enumerate() {
+                for (c, d) in opt_slice(cols, nc).iter().enumerate() {
                     let att = i32::from(*indkey.add((d.attno - 1) as usize));
                     let is_wide = d.lanes > 1;
                     let is_der = (d.flags & 96) != 0; // SIFT_COLD_DERIVED
@@ -196,10 +199,10 @@ crate::scope::store::pg::pg_safe_fns! {
                         continue;
                     }
                     if d.col_type == 8 {
-                        *card.add(c) = 1;
+                        card_s[c] = 1;
                     } else if matches!(d.col_type, 1 | 2 | 3 | 4) {
-                        if !int_card.is_null() {
-                            *card.add(c) = *int_card.add(c);
+                        if !int_card_s.is_empty() {
+                            card_s[c] = int_card_s[c];
                         } else if !rows.is_null() {
                             let rnrows = *(rows.cast::<c_int>());
                             let rcols = *(rows.cast::<u8>().add(32).cast::<*const u8>());
@@ -208,7 +211,7 @@ crate::scope::store::pg::pg_safe_fns! {
                                 SIFT_PAG_DERIVED_CARD as i64,
                                 rcols.add(c * 120).cast(),
                             )?;
-                            *card.add(c) = sd as u8;
+                            card_s[c] = sd as u8;
                         }
                     }
                 }
@@ -320,13 +323,13 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx);
             #[cfg(feature = "testing")]
             let mut batches = 0i32;
+            let fks_s = opt_slice(fks, m as usize);
             let mut off = 0usize;
-            while off < (m as usize) {
-                let end = (m as usize).min(off + ENTITY_BATCH_MAX);
+            while off < fks_s.len() {
+                let end = fks_s.len().min(off + ENTITY_BATCH_MAX);
                 let mut vals = [0u64; ENTITY_BATCH_MAX];
                 let mut nv = 0usize;
-                for i in off..end {
-                    let fk = *fks.add(i);
+                for &fk in &fks_s[off..end] {
                     sift_rs_lookup_entity_cache_put(&*c, fk, ENTITY_ATTR_NULL);
                     if let Some(d) = entity_key_datum(pm.ty, fk) {
                         vals[nv] = d;
