@@ -70,12 +70,10 @@ pub(crate) fn sift_host_derived_reclaimable_blocks(
     reusable_out: &mut u64,
     has_pending_out: &mut bool,
 ) -> u64 {
-    unsafe {
-        let space: CF2Free = pod_cast(crate::host::sift_f2_inspect_free(index));
-        *reusable_out = space.reusable_blocks;
-        *has_pending_out = space.quarantine_blocks != 0 || space.struct_pending_blocks != 0;
-        crate::host::sift_f2_reclaimable_blocks(index, hw, top)
-    }
+    let space: CF2Free = pod_cast(crate::host::sift_f2_inspect_free(index));
+    *reusable_out = space.reusable_blocks;
+    *has_pending_out = space.quarantine_blocks != 0 || space.struct_pending_blocks != 0;
+    crate::host::sift_f2_reclaimable_blocks(index, hw, top)
 }
 pub(crate) fn sift_host_derived_tail_coarse(index: &sift_abi::HostRel) -> (CColMetaPageData, u32, CTailCoarse) {
     unsafe {

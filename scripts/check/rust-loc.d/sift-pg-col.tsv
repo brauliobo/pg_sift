@@ -1,4 +1,4 @@
-22377
+22371
 +70	unsafe removal, pass A
 +35	col: shred: replace raw JSONB walker and shredder pointers with safe handles
 +2	test hook for a stop during a unit read

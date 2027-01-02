@@ -212,7 +212,7 @@ pub(crate) fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, si
             } else if p.keys.is_empty() || sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast()) {
                 read_pairs(p, &mut pr)?
             } else if (*sc.spec).joined.is_null() {
-                reread_changed(p, cpm.as_ref())?
+                if let Some(old) = cpm.as_ref() { reread_changed(p, old)? } else { read_pairs(p, &mut pr)? }
             } else {
                 let mut lv = probe_edited(p)?;
                 pr = !lv.is_null();

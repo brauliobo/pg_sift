@@ -104,7 +104,7 @@ pub(super) fn read_stamps(
     if record.link.flags & SIFT_DERIVED_BATCH_CD == 0 {
         return Ok(ptr::null_mut());
     }
-    if let Some(section) = unsafe { read_granule_states(index, Some(part)) }? {
+    if let Some(section) = read_granule_states(index, Some(part))? {
         return Ok(section.into_raw().cast());
     }
     let mut len = 0;

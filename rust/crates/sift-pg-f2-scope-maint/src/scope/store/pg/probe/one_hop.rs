@@ -12,11 +12,7 @@ use sift_host::SiftError;
 ///
 /// # Safety
 /// The parts are open, and `old` is the pair map of their summary.
-pub(crate) fn reread_changed(
-    p: &CScopeParts,
-    old: Option<&SiftScopePairMapC>,
-) -> Result<*mut SiftScopePairMapC, SiftError> {
-    let old = old.map_or(core::ptr::null(), core::ptr::from_ref);
+pub(crate) fn reread_changed(p: &CScopeParts, old: &SiftScopePairMapC) -> Result<*mut SiftScopePairMapC, SiftError> {
     // SAFETY: the parts keep their relations, their configuration, the snapshot and the lists.
     let (heap, owner, sc, snap, changed, wanted) = unsafe {
         let sc = p.cfg();
@@ -61,5 +57,5 @@ pub(crate) fn reread_changed(
     let (members, count) = (changed.as_ptr(), changed.len() as u32);
     let (pairs, npairs) = (now.as_ptr(), now.len() as u32);
     // SAFETY: the lists are live, and the caller answers for the map.
-    unsafe { pg_try_copy(|| crate::f2::cube::api_io::sift_spm_patched(&*old, members, count, pairs, npairs)) }
+    unsafe { pg_try_copy(|| crate::f2::cube::api_io::sift_spm_patched(old, members, count, pairs, npairs)) }
 }
