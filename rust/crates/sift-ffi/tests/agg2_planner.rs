@@ -246,7 +246,7 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
     assert!(keymap_column_refusal(1042, false, false, false).unwrap().to_bytes().starts_with(b"is a char(n)"));
     assert_eq!(member_hash_bytes(b"abc", 0), member_hash_bytes(b"abc", 0));
     // SAFETY: valid slice pointer.
-    let mh = unsafe { sift_member_hash_bytes(b"abc".as_ptr().cast::<c_char>(), 3) };
+    let mh = sift_member_hash_bytes(b"abc");
     assert_eq!(mh, member_hash_bytes(b"abc", 0));
 
     // Time bounds

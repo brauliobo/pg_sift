@@ -1,4 +1,3 @@
-use core::ffi::c_char;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 #[cfg(feature = "testing")]
@@ -10,10 +9,8 @@ pub extern "C" fn sift_keymap_type(typid: u32) -> bool {
 pub extern "C" fn sift_scope_word_type(typid: u32) -> bool {
     scope_word_type(typid)
 }
-pub unsafe extern "C" fn sift_member_hash_bytes(s: *const c_char, len: u32) -> u64 {
-    let bytes =
-        if len == 0 || s.is_null() { &[] } else { unsafe { crate::guard::opt_slice(s.cast::<u8>(), len as usize) } };
-    hash_member(bytes)
+pub fn sift_member_hash_bytes(s: &[u8]) -> u64 {
+    hash_member(s)
 }
 pub(super) fn hash_member(bytes: &[u8]) -> u64 {
     #[cfg(feature = "testing")]

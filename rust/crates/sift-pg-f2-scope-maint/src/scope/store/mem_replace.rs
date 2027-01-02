@@ -165,7 +165,8 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
                 if same_last {
                     hits += 1;
                 } else if use_cache {
-                    let h = sift_member_hash_bytes(cell.p as *const c_char, cell.len);
+                    let h =
+                        sift_member_hash_bytes(sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize));
                     let slot = &mut cache[(h as usize) & MEM_STR_CACHE_MASK];
                     let hit = !slot.p.is_null()
                         && slot.hash == h
@@ -313,7 +314,7 @@ pub(crate) unsafe fn translate_transient(
             let mut len = 0u32;
             let mut s_ptr = ptr::null();
             sift_f2b_hook_keymap_bytes(map, code, &mut len, &mut s_ptr)?;
-            let word = sift_member_hash_bytes(s_ptr, len) as i64;
+            let word = sift_member_hash_bytes(sift_pg_base::guard::opt_slice(s_ptr.cast::<u8>(), len as usize)) as i64;
             if words.binary_search(&word).is_ok() {
                 let cur_added = if heap_hits.is_empty() { n_stack } else { heap_hits.len() };
                 if old_n + cur_added >= limit_usize {
