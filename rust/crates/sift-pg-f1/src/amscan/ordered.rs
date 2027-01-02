@@ -520,7 +520,7 @@ pub(crate) fn ordered_end_impl(so: &mut AmScan) -> Result<(), SiftError> {
     // SAFETY: `open` made the box in `so.cxt`, and `so.ord` no longer holds it.
     let Some(mut o) = (unsafe { PgBox::from_raw(held.as_ptr()) }) else { return Ok(()) };
     if let Some(sort) = o.sort.take() {
-        sort.end();
+        sort.end()?;
     }
     o.merge = None;
     o.groups = None;

@@ -210,8 +210,10 @@ fn serving_index_impl(parent: &HostRel, key: i16, want_major: u16) -> Result<u32
         if !raw.is_null() && n > 0 {
             let slice = sift_pg_base::guard::opt_slice(raw, n.max(0) as usize);
             for c in slice {
-                let Ok(fmt) = FormatMajor::from_u16(c.in_service_major) else {
-                    continue;
+                let fmt = match c.in_service_major {
+                    1 => FormatMajor::F1,
+                    2 => FormatMajor::F2,
+                    _ => continue,
                 };
                 let rk = cstr_str(c.track_changes).to_owned();
                 let auto_or_off = rk == "auto" || rk == "ctid" || rk == "off";

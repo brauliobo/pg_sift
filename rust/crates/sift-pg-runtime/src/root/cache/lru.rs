@@ -147,8 +147,8 @@ pub unsafe extern "C" fn sift_cache_lru_remove(c: *mut SiftCacheLru, entry: *mut
         dlist::unlink(&raw mut (&mut *node_of(c, entry)).lru);
         hash_search(c.htab.cast(), entry, HASHACTION::HASH_REMOVE, ptr::null_mut());
         if dlist::first(&c.lru).is_null() {
-            cache_destroy_hash(c.htab.cast());
-            c.htab = ptr::null_mut();
+            let htab = core::mem::replace(&mut c.htab, ptr::null_mut());
+            sift_pg_base::pg::frame::global::result(|| cache_destroy_hash(htab.cast()));
         }
     }
 }

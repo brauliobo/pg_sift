@@ -169,7 +169,7 @@ pub(crate) fn scan_sort_put_impl(
         let key = (tid << 1) | u64::from(maybe);
         if state.sort.get().is_null()
             && state.nret.get() == 0
-            && sift_pg_agg_exec::f2_bridge_stream::sift_f2_stream_put(state.host().as_ptr().cast(), key)
+            && sift_pg_agg_exec::f2_bridge_stream::sift_f2_stream_put(state.host().as_ptr().cast(), key)?
         {
             return Ok(());
         }

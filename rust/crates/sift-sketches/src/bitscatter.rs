@@ -73,6 +73,15 @@ pub fn scatter_valid(
     if nwords == 0 {
         return Ok(0);
     }
+    Ok(scatter_valid_exact(row_bits, dense_bits, valid_bits, nrows))
+}
+
+/// Scatters dense bits into `row_bits` when slice lengths are already known to cover `nrows`.
+pub fn scatter_valid_exact(row_bits: &mut [u64], dense_bits: &[u64], valid_bits: &[u64], nrows: usize) -> usize {
+    let nwords = words_for(nrows);
+    if nwords == 0 {
+        return 0;
+    }
 
     let last = last_word_mask(nrows);
     let mut k = 0usize;
@@ -99,6 +108,5 @@ pub fn scatter_valid(
         };
         row_bits[w] = row;
     }
-    debug_assert_eq!(k, total_valid);
-    Ok(k)
+    k
 }

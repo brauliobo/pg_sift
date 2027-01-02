@@ -117,7 +117,14 @@ pub struct Kll {
 
 impl Default for Kll {
     fn default() -> Self {
-        let mut rng = KLL_SEED ^ u64::from(KLL_K_DEFAULT);
+        Self::default_with_seed(KLL_SEED)
+    }
+}
+
+impl Kll {
+    /// Creates a sketch with `KLL_K_DEFAULT` and an explicit RNG seed (infallible).
+    pub fn default_with_seed(seed: u64) -> Self {
+        let mut rng = seed ^ u64::from(KLL_K_DEFAULT);
         let parity_bits = splitmix64_next(&mut rng);
         Self {
             k: KLL_K_DEFAULT,

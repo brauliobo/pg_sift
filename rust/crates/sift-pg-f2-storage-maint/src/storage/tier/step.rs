@@ -61,9 +61,9 @@ pub(crate) struct TierRun {
     pub(crate) slot: c_int,
     pub(crate) cutoff: i64,
 }
-pub(crate) fn warn_store(what: &str, err: &SiftTierErrC) {
+pub(crate) fn warn_store(what: &str, err: &SiftTierErrC) -> Result<(), SiftError> {
     let msg = tier_err_msg(err);
-    let _ = pg_ereport(PG_WARNING, 0, &format!("sift: {what}: {msg}"), None);
+    pg_ereport(PG_WARNING, 0, &format!("sift: {what}: {msg}"), None)
 }
 pub(crate) fn my_db_oid() -> u32 {
     crate::f2::storage::tier::policy::pg_info(0).u0 as u32
@@ -454,7 +454,7 @@ fn move_part(
         let st =
             sift_rs_tier_upload_opts(&mut store, &key, &src, t.pol.policy_id, current_ts(), use_v2, rref, &mut err)?;
         if st != SIFT_TIER_OK {
-            warn_store("cannot move a part to object storage", &err);
+            warn_store("cannot move a part to object storage", &err)?;
             return Ok(TierMove::StoreFailed);
         }
         rref.rel_number = rel_num;

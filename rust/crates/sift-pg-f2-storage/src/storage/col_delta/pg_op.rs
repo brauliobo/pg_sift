@@ -37,12 +37,12 @@ pub(super) fn cd_gate(gate: unsafe extern "C" fn()) -> Result<(), sift_host::Sif
     unsafe { sift_pg_base::pg::pg_try_call(move || gate()) }
 }
 pub(super) fn cd_debug(msg: &CStr) {
-    let _ = crate::f2::storage::tier::policy::pg_ereport(
+    crate::storage::common::or_raise(crate::f2::storage::tier::policy::pg_ereport(
         crate::f2::storage::tier::policy::PG_DEBUG1,
         0,
         &msg.to_string_lossy(),
         None,
-    );
+    ));
 }
 use sift_pg_table::common::SyncCacheKind;
 static CD_REMAP_KIND: SyncCacheKind = SyncCacheKind(crate::host::CCacheKind {

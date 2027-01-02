@@ -53,7 +53,7 @@ pub(crate) fn sift_rs_f1_report_fallback(
         (moved / (SIFT_BLCKSZ as u64)) as i64,
         CUT_BUSY_MS.with(Cell::get),
         i64::from(freed),
-    );
+    )?;
     note_shrink(index, SIFT_SHRINK_OPEN, freed > 0)
 }
 pub fn sift_rs_f1_maint_truncate(rel: &HostRel, elevel: i32) -> Result<(), SiftError> {

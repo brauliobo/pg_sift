@@ -205,7 +205,8 @@ fn two_reset(st_ptr: super::abi::TwoState<'_>) {
         st.inner_spill_bytes = 0;
         st.inner_spill_parts = 0;
         st.ran = false;
-        let _ = crate::abi::pg_leaves::c_try(|| crate::abi::pg_leaves::sift_plan_reset(st.fold_cx.cast()));
+        let _ = crate::abi::pg_leaves::c_try(|| crate::abi::pg_leaves::sift_plan_reset(st.fold_cx.cast()))
+            .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
     }
 }
 pub unsafe extern "C" fn sift_tgv_two_begin(node: *mut PgCustomScanState, estate: *mut PgExecutorState, eflags: c_int) {

@@ -353,7 +353,7 @@ pub unsafe fn sift_f2_unnest_close(u_ptr: *mut UnRun) {
         if !u.star.is_null() {
             sift_agg_star_scan_end(u.star.cast(), u.pipe.cast());
         } else if let Some(pipe) = sift_pg_base::pg::borrow::PgRef::from_raw(u.pipe) {
-            let _ = pipe_run_host_finish(pipe);
+            sift_pg_base::pg::frame::global::result(|| pipe_run_host_finish(pipe));
         }
         sift_agg_vet_end((&raw mut u.vet).cast());
         crate::host::sift_agg_vis_free(u.vis.as_mut_ptr().cast());

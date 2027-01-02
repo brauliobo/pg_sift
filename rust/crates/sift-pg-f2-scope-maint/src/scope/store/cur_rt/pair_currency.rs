@@ -112,7 +112,7 @@ impl PairJournal<'_> {
                 let prev = &mut *prev;
                 {
                     if !prev.ckpt.cx.is_null() {
-                        free_checkpoint(&mut prev.ckpt);
+                        crate::pg_result(rel, || free_checkpoint(&mut prev.ckpt));
                     }
                     sift_pg_base::pg::mcxt::pg_mcxt_delete((prev.cx).cast());
                 }
@@ -248,7 +248,7 @@ impl PairJournal<'_> {
                 d.read = read;
             } else {
                 if !read.edits.is_null() {
-                    let _ = sift_rs_f2a_spm_free(read.edits);
+                    crate::pg_result(self.rel.as_ptr(), || sift_rs_f2a_spm_free(read.edits));
                 }
                 sift_conn_keys_free(&mut read.changed);
             }
@@ -265,14 +265,14 @@ impl PairJournal<'_> {
             let changed = diff.as_ref().is_none_or(|diff| diff.n > 0);
             if let Some(d) = d_ptr.as_mut() {
                 if !d.ckpt.cx.is_null() {
-                    free_checkpoint(&mut d.ckpt);
+                    crate::pg_result(self.rel.as_ptr(), || free_checkpoint(&mut d.ckpt));
                 }
                 if let Some(diff) = diff {
                     sift_pg_w5b_mcxt_reparent(sift_pg_base::pg::context(diff.cx), sift_pg_base::pg::context(d.cx));
                     d.ckpt = diff;
                 }
             } else if let Some(mut diff) = diff {
-                free_checkpoint(&mut diff);
+                crate::pg_result(self.rel.as_ptr(), || free_checkpoint(&mut diff));
             }
             changed
         };

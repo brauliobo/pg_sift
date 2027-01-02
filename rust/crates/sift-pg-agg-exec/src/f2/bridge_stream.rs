@@ -92,14 +92,12 @@ pub unsafe fn sift_f2_bridge_probe_rows(
 /* -------------------------------------------------------------------------
  * 2. col/f2/scan/stream.h
  * ------------------------------------------------------------------------- */
-pub unsafe fn sift_f2_stream_put(s_raw: *mut CF2Scan, key: u64) -> bool {
+pub unsafe fn sift_f2_stream_put(s_raw: *mut CF2Scan, key: u64) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let scan = &mut *s_raw.cast::<CF2Scan>();
         let cx = scan.cx;
         if scan.stream.is_null() {
-            let Ok(p) = allocate(cx, size_of::<CSiftF2Stream>(), 8, true) else {
-                return false;
-            };
+            let p = allocate(cx, size_of::<CSiftF2Stream>(), 8, true)?;
             scan.stream = p.cast::<CSiftF2Stream>();
         }
         let st = &mut *scan.stream;
@@ -109,22 +107,20 @@ pub unsafe fn sift_f2_stream_put(s_raw: *mut CF2Scan, key: u64) -> bool {
             let limit = (wm * 1024 / 4).min(PG_MAX_ALLOC_SIZE as u64);
             let bytes = cap.saturating_mul(size_of::<u64>() as u64);
             if bytes > limit {
-                return false;
+                return Ok(false);
             }
             let new_k = if st.key.is_null() {
                 allocate(cx, bytes as usize, 8, false)
             } else {
                 resize(st.key.cast(), bytes as usize)
             };
-            let Ok(ptr_k) = new_k else {
-                return false;
-            };
+            let ptr_k = new_k?;
             st.key = ptr_k.cast::<u64>();
             st.cap = cap;
         }
         *st.key.add(st.n as usize) = key;
         st.n += 1;
-        true
+        Ok(true)
     }
 }
 pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut F2Scan, put: SiftStreamPutFn) {

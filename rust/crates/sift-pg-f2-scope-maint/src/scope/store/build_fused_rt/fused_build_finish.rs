@@ -471,7 +471,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 publication_cost: 0,
             };
             let mut built_ref = {
-                close_sources(&mut srcs);
+                close_sources(&mut srcs)?;
                 objs_drop(fz, s)?;
                 st.write_object(
                     fs.ord,

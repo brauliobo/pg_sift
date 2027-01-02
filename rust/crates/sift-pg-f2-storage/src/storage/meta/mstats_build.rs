@@ -11,12 +11,12 @@ use core::ffi::c_void;
 use core::ptr;
 pub use sift_pg_col::host::types::SiftMStatsBuilder;
 use sift_pg_col::host::types::{MColAcc, MJointAcc, SS_CAP, SS_HT_LEN, SsSlot, ss_add};
-use sift_sketches::kll::{KLL_K_DEFAULT, Kll};
+use sift_sketches::kll::Kll;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mstats_begin(ncols: u16) -> *mut SiftMStatsBuilder {
     let mut cols = Vec::with_capacity(usize::from(ncols));
     for c in 0..usize::from(ncols) {
-        let hist = Kll::with_seed(KLL_K_DEFAULT, c as u64).unwrap_or_default();
+        let hist = Kll::default_with_seed(c as u64);
         cols.push(MColAcc {
             ndv: SiftMStatsNdv::default(),
             ss: [SsSlot::default(); SS_CAP],

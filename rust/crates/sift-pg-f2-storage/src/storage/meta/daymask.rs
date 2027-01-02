@@ -192,9 +192,8 @@ pub fn sift_daymask_overlaps(dm: Option<&SiftDaymaskC>, g: u32, lo_val: i64, hi_
         if d.payload == expected_payload {
             let total = SiftDaymaskHdr::WIRE_SIZE + gbytes + (d.payload_len as usize);
             let blob = sift_pg_base::guard::opt_slice(grans_base.sub(SiftDaymaskHdr::WIRE_SIZE), total);
-            if let Ok(parsed) = Daymask::open(blob, d.ngranules) {
-                return parsed.overlaps(g, lo_val, hi_val);
-            }
+            let parsed = crate::storage::common::or_raise(Daymask::open(blob, d.ngranules));
+            return parsed.overlaps(g, lo_val, hi_val);
         }
         if lo_val > hi_val {
             return false;

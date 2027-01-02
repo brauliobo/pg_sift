@@ -2,7 +2,6 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_sketches::bitscatter::{count_valid, scatter_valid};
 #[cfg(not(feature = "simd-none"))]
 use sift_sketches::sbbf::SBBF_SALT;
 use sift_sketches::sbbf::{SBBF_BLOCK_BYTES, bit_mask, block_of, blocks_for, fpr, hash_bytes, hash_i64, nblocks};
@@ -19,9 +18,12 @@ pub unsafe extern "C" fn sift_bits_scatter_valid(
     let nwords = (nrows as usize).div_ceil(64);
     let (row_slice, valid_slice, dense_slice) = unsafe {
         let (r, v) = (opt_slice_mut(row_bits, nwords), opt_slice(valid_bits, nwords));
-        let Ok(total_valid) = count_valid(v, nrows as usize) else {
-            return;
-        };
+        let last = if (nrows & 63) == 0 { u64::MAX } else { (1u64 << (nrows & 63)) - 1 };
+        let total_valid: usize = v
+            .iter()
+            .enumerate()
+            .map(|(w, &word)| (if w + 1 == nwords { word & last } else { word }).count_ones() as usize)
+            .sum();
         let dw = total_valid.div_ceil(64);
         let d = if dw == 0 {
             &[][..]
@@ -35,7 +37,7 @@ pub unsafe extern "C" fn sift_bits_scatter_valid(
     if sift_simd::cpu_state().use_avx2_bmi2_fast() {
         sift_simd::bits::bitscatter_valid(row_slice, dense_slice, valid_slice, nrows);
     } else {
-        let _ = scatter_valid(row_slice, dense_slice, valid_slice, nrows as usize);
+        sift_sketches::bitscatter::scatter_valid_exact(row_slice, dense_slice, valid_slice, nrows as usize);
     }
 }
 /// C-ABI dispatch table matching `SiftSbbfOps` in `src/core/sbbf.h`.

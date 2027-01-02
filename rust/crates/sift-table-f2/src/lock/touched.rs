@@ -345,11 +345,12 @@ impl<S: TouchedStorage> TouchedCore<S> {
         batch
     }
 
-    pub fn restore_spill_batch(&mut self, batch: Vec<TouchedSpillRec>) {
+    pub fn restore_spill_batch(&mut self, batch: Vec<TouchedSpillRec>) -> Result<(), SiftError> {
         self.reset();
         for rec in batch {
-            let _ = self.insert_unchecked(rec);
+            self.insert_unchecked(rec)?;
         }
+        Ok(())
     }
 
     pub fn next_growth_room(&self) -> usize {

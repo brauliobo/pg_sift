@@ -466,7 +466,13 @@ pub(crate) fn ranges_exec_write_rs(
                     pl.copied + starts_ref.len,
                     pl.peak + cut_starts_sz as usize,
                 );
-                let _ = crate::bm25::raise_ereport(sift_pg_base::abi::engine::PG_ELEVEL_DEBUG1, 0, &msg, None, None);
+                unwrap_or_raise(crate::bm25::raise_ereport(
+                    sift_pg_base::abi::engine::PG_ELEVEL_DEBUG1,
+                    0,
+                    &msg,
+                    None,
+                    None,
+                ));
             }
             let mut nm = [0u8; 48];
             unwrap_or_raise(sh.files().delete(fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'), starts_ref));

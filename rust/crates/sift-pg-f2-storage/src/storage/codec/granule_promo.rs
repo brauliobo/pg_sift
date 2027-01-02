@@ -245,7 +245,7 @@ pub(crate) fn sift_rs_promo_prefix_infer(col: &CSiftColIn, n: c_int, dict: Optio
             ints_size(&codes) + share
         } else {
             let mut sbuf = Vec::new();
-            let _ = encode_strs(&mut sbuf, &offs, &bytes, &cold_pol, None, &CAbiHost);
+            crate::storage::common::or_raise(encode_strs(&mut sbuf, &offs, &bytes, &cold_pol, None, &CAbiHost));
             sbuf.len()
         };
         typed * 100 <= alt * PREFIX_GAIN_PCT

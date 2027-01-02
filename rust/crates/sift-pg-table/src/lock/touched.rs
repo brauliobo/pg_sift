@@ -206,8 +206,8 @@ pub fn sift_rs_touched_add_by(
         if let Some(batch) = batch
             && let Err(err) = cb(&batch)
         {
-            TOUCHED.with(|cell| cell.borrow_mut().restore_spill_batch(batch));
-            return Err(err);
+            let rest = TOUCHED.with(|cell| cell.borrow_mut().restore_spill_batch(batch));
+            return Err::<bool, _>(err).and(rest.map(|()| false));
         }
     }
     if let Some(ops) = host {

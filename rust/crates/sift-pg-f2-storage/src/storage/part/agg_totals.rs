@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
         buf.cast()
     }
 }
-use crate::f2::storage::abi::plain::{Plain, records};
+use crate::f2::storage::abi::plain::Plain;
 // SAFETY: the three repr(C) wire records contain only integers and have no padding.
 unsafe impl Plain for AggTotalsHdr {}
 unsafe impl Plain for AggTotalsCol {}
@@ -235,7 +235,7 @@ pub fn sift_agg_totals_validate<'a>(sec: &'a [u8], ngranules: u32) -> Option<(&'
     f2d_phase_visit(7);
     let hdr_sz = core::mem::size_of::<AggTotalsHdr>();
     let len = sec.len() as u64;
-    let hdr = records::<AggTotalsHdr>(sec.get(..hdr_sz)?).ok()?.first()?;
+    let hdr = crate::storage::abi::plain::records_opt::<AggTotalsHdr>(sec.get(..hdr_sz)?)?.first()?;
     if hdr.magic != SIFT_AGG_TOTALS_MAGIC
         || hdr.version != SIFT_AGG_TOTALS_VERSION
         || hdr.ngranules != ngranules
@@ -244,7 +244,7 @@ pub fn sift_agg_totals_validate<'a>(sec: &'a [u8], ngranules: u32) -> Option<(&'
         return None;
     }
     let hdr_bytes = (hdr_sz as u64) + u64::from(hdr.ncols) * (core::mem::size_of::<AggTotalsCol>() as u64);
-    let cols = records::<AggTotalsCol>(sec.get(hdr_sz..hdr_bytes as usize)?).ok()?;
+    let cols = crate::storage::abi::plain::records_opt::<AggTotalsCol>(sec.get(hdr_sz..hdr_bytes as usize)?)?;
     let col_bytes = u64::from(ngranules) * (core::mem::size_of::<GranSum>() as u64);
     for (k, c) in cols.iter().enumerate() {
         if k > 0 && c.leaf <= cols[k - 1].leaf {
@@ -266,7 +266,7 @@ pub fn sift_agg_totals_col_sums<'a>(sec: &'a [u8], hdr: &AggTotalsHdr, col: &Agg
     if crc32c(bytes) != col.sums_crc {
         return None;
     }
-    records::<GranSum>(bytes).ok()
+    crate::storage::abi::plain::records_opt::<GranSum>(bytes)
 }
 /// What is wrong with the totals section, if anything is.
 pub fn sift_agg_totals_check(bytes: &[u8], ngranules: u32, part_ncols: u16) -> Option<&'static core::ffi::CStr> {

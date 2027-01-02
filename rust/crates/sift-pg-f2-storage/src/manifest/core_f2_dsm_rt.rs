@@ -355,12 +355,12 @@ pub extern "C" fn sift_standby_recycled_attach() {
         return;
     }
     RECYCLED_TRIED.store(true, Ordering::Relaxed);
-    if let Some(region) =
-        pg_call_res(None, || dsm_try(c"sift_standby_recycled", size_of::<RecycledShm>(), recycled_init_cb))
-    {
-        if let Ok(typed) = attach_shm_typed::<RecycledShm>(region) {
-            RECYCLED_SHM.store(ptr::from_ref(typed).cast_mut(), Ordering::Release);
-        }
+    if let Some(typed) = pg_call_res(None, || {
+        dsm_try(c"sift_standby_recycled", size_of::<RecycledShm>(), recycled_init_cb)?
+            .map(attach_shm_typed::<RecycledShm>)
+            .transpose()
+    }) {
+        RECYCLED_SHM.store(ptr::from_ref(typed).cast_mut(), Ordering::Release);
     }
 }
 pub(crate) fn recycled_failed_before(rel: &HostRel, blk: u32, stamp: u64) -> bool {
@@ -527,11 +527,13 @@ pub(crate) fn wide_shm_slot() -> Option<&'static WideIoShmSlot> {
         } else if base.is_null() && !WIDE_SHM_TRIED.load(Ordering::Relaxed) {
             /* MEM[MEM-SHM-27]: DSM wide stream I/O test counters */
             let bytes = (max_slots.max(1) as usize) * core::mem::size_of::<WideIoShmSlot>();
-            let region = pg_call_res(None, || dsm_try(c"sift_wide_io_stats_2", bytes, wide_shm_init_cb));
+            let slots = pg_call_res(None, || {
+                dsm_try(c"sift_wide_io_stats_2", bytes, wide_shm_init_cb)?
+                    .map(|region| attach_shm_slice::<WideIoShmSlot>(region, max_slots.max(1) as usize))
+                    .transpose()
+            });
             WIDE_SHM_TRIED.store(true, Ordering::Relaxed);
-            if let Some(region) = region
-                && let Ok(slots) = attach_shm_slice::<WideIoShmSlot>(region, max_slots.max(1) as usize)
-            {
+            if let Some(slots) = slots {
                 base = slots.as_ptr().cast_mut();
                 WIDE_SHM.store(base, Ordering::Release);
             }

@@ -103,7 +103,7 @@ pub(crate) unsafe fn open_sources(
     Ok(())
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) close_sources(srcs: &mut CFuseParSrcs) => { for i in 0..srcs.nsrc.max(0) as usize { let source = &mut *srcs.src.add(i); sift_host_free(core::mem::replace(&mut source.part_gidx_map, ptr::null()).cast_mut()); if core::mem::take(&mut *srcs.meta_open.add(i)) { let _ = sift_rs_f2a_scope_meta_close(&mut *srcs.metas.add(i)); } (*srcs.readers.add(i)).close(); } srcs.nsrc = 0; };
+    pub(crate) close_sources(srcs: &mut CFuseParSrcs) => { for i in 0..srcs.nsrc.max(0) as usize { let source = &mut *srcs.src.add(i); sift_host_free(core::mem::replace(&mut source.part_gidx_map, ptr::null()).cast_mut()); if core::mem::take(&mut *srcs.meta_open.add(i)) { res = res.and(sift_rs_f2a_scope_meta_close(&mut *srcs.metas.add(i))); } (*srcs.readers.add(i)).close(); } srcs.nsrc = 0; };
     fuse_finish_cx(srcs: &mut CFuseParSrcs, prev: sift_pg_base::pg::PgMcxtGuard, scx: &HostMemCtx, release_os: bool,) -> Result<(), sift_host::SiftError> => { close_sources(srcs); drop(prev); if release_os { sift_pg_mem_delete_release(scx.as_ptr()) } else { host_mcxt_delete(scx.as_ptr()) } };
 }
 unsafe fn fuse_run_scopes(
@@ -350,14 +350,10 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                             Ok(())
                         })();
                         if let Err(e) = one_res {
-                            {
-                                close_sources(&mut srcs)
-                            };
+                            let cl = close_sources(&mut srcs);
                             drop(prev);
-                            {
-                                sift_pg_base::pg::mcxt::pg_mcxt_delete(scx.cast())
-                            };
-                            return Err(e);
+                            sift_pg_base::pg::mcxt::pg_mcxt_delete(scx.cast());
+                            return Err::<(), _>(e).and(cl);
                         }
                         { fuse_finish_cx(&mut srcs, prev, sift_pg_base::pg::context(scx.cast()), false) }?;
                     }

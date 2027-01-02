@@ -25,10 +25,10 @@ unsafe extern "C" fn read_buffer(arg: *mut c_void, off: u64, n: u64, dst: *mut u
 }
 use crate::f2::storage::tier::policy::op_dispatch::CTierSrc;
 use crate::f2::storage::tier::store::Uploaded;
-fn multipart_abort(b: &mut CS3Be, key: &str, query: &str) {
+fn multipart_abort(b: &mut CS3Be, key: &str, query: &str) -> Result<(), SiftError> {
     let mut r = CCurlReq { cleanup: true, ..CCurlReq::default() };
     let mut ignored = SiftTierErrC::default();
-    let _ = s3_request(b, "DELETE", Some(key), query, 0, 0, EMPTY_SHA256_HEX, &mut r, &mut ignored);
+    s3_request(b, "DELETE", Some(key), query, 0, 0, EMPTY_SHA256_HEX, &mut r, &mut ignored).map(|_| ())
 }
 fn multipart_complete(
     b: &mut CS3Be,
@@ -150,13 +150,13 @@ impl CS3Be {
                     if final_rc == SIFT_TIER_OK {
                         up.info.len = total_len;
                     } else {
-                        multipart_abort(self, key, &query);
+                        multipart_abort(self, key, &query)?;
                     }
                     Ok(Uploaded { rc: final_rc, ..up })
                 }
                 Err(e) => {
-                    multipart_abort(self, key, &query);
-                    Err(e)
+                    let ab = multipart_abort(self, key, &query);
+                    Err::<(), _>(e).and(ab).map(|()| Uploaded { rc: SIFT_TIER_OK, ..up })
                 }
             }
         }

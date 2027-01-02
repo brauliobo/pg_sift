@@ -119,7 +119,7 @@ pub(crate) fn rcache_install_or_invalidate(rel: &HostRel, sref: &CSiftManifestSc
     if wire.is_empty() {
         sift_transform_root_cache_invalidate(&rel.locator());
     } else {
-        let _ = rcache_install_try(rel, 0, INVALID_BLOCK_NUMBER, sref, wire, &[], None);
+        crate::storage::common::or_raise(rcache_install_try(rel, 0, INVALID_BLOCK_NUMBER, sref, wire, &[], None));
     }
 }
 pub(super) unsafe extern "C" fn rcache_oldest_cb(_ctx: *mut c_void) -> u64 {

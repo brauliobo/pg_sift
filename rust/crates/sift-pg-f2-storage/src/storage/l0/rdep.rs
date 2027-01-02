@@ -80,10 +80,7 @@ fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     }
     unsafe {
         let old = crate::guard::opt_slice(b.recs, b.nrecs as usize);
-        let Ok(slots) = host_grow_copy(b.cx.as_ref(), old, next as usize) else {
-            b.overflow = true;
-            return false;
-        };
+        let slots = crate::storage::common::or_raise(host_grow_copy(b.cx.as_ref(), old, next as usize));
         sift_pg_base::guard::free_opt(b.recs);
         b.recs = slots.into_raw().cast();
     }
@@ -138,10 +135,7 @@ pub fn sift_rdep_add_composite(
             let next = if builder.keys_cap == 0 { 256u64 } else { builder.keys_cap * 2 };
             let next = (builder.keys_len + need).max(next).next_power_of_two();
             let old = crate::guard::opt_slice(builder.keys, builder.keys_len as usize);
-            let Ok(slots) = host_grow_copy(builder.cx.as_ref(), old, next as usize) else {
-                builder.overflow = true;
-                return;
-            };
+            let slots = crate::storage::common::or_raise(host_grow_copy(builder.cx.as_ref(), old, next as usize));
             sift_pg_base::guard::free_opt(builder.keys);
             builder.keys = slots.into_raw().cast();
             builder.keys_cap = next;

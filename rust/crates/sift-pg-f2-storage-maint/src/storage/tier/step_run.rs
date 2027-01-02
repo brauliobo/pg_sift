@@ -201,7 +201,7 @@ fn tier_step(s: &Step<'_>, t: &mut TierRun) -> Result<bool, SiftError> {
         {
             t.be = backend.as_ptr();
         } else {
-            warn_store("the object store of the tier policy cannot be opened", &err);
+            warn_store("the object store of the tier policy cannot be opened", &err)?;
             return Ok(false);
         }
         let mut sop = CTierPgOp { rel: s.rel.as_ptr(), ..Default::default() };
@@ -306,7 +306,7 @@ pub fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: &CSiftF2Store, hori
                             CTierSweepTally { deleted: 0, marked: 0, waiting: 0, busy: false, _pad: [0; 3] };
                         let mut err = SiftTierErrC::default();
                         if sweep_store(&s, &t, &mut tally, &mut err)? != SIFT_TIER_OK {
-                            warn_store("cannot sweep the object store", &err);
+                            warn_store("cannot sweep the object store", &err)?;
                         } else if tally.deleted > 0 || tally.marked > 0 {
                             pg_ereport(
                                 PG_LOG,

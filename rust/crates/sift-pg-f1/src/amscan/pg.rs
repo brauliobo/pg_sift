@@ -350,14 +350,15 @@ impl OrdSort {
         let r = unsafe { pg::ord_sort_next(self.get.as_ptr().cast(), self.state.as_ptr().cast())? };
         Ok(r.0.then_some(OrdRow { g: r.1, knull: r.2, k: r.3, tid: r.4 }))
     }
-    pub(super) fn end(self) {
+    pub(super) fn end(self) -> Result<(), SiftError> {
         let mut put = pg_leaf!(RootPage; i32s_0: 7, p0: self.put.as_ptr(), b1: true);
         let mut get = pg_leaf!(RootPage; i32s_0: 7, p0: self.get.as_ptr(), b1: true);
         // SAFETY: the sort and its slots end once.
         unsafe {
-            let _ = sift_pg_base::pg::tuplesort_end(self.state.cast());
-            let _ = put.try_call();
-            let _ = get.try_call();
+            let r0 = sift_pg_base::pg::tuplesort_end(self.state.cast());
+            let r1 = put.try_call();
+            let r2 = get.try_call();
+            r0.and(r1).and(r2)
         }
     }
 }

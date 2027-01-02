@@ -357,12 +357,12 @@ pub fn sift_f2v_settle_log_after(
             let written = out_after.wrapping_sub(out_before);
             let wal = bytes.wrapping_sub(wal_before);
             let fpi = images.wrapping_sub(fpi_before);
-            let _ = crate::f2::storage::tier::policy::pg_ereport(
+            crate::storage::common::or_raise(crate::f2::storage::tier::policy::pg_ereport(
                 crate::f2::storage::tier::policy::PG_DEBUG1,
                 0,
                 &format!("sift l0 settle part={} merged={merged} written={written} wal={wal} fpi={fpi}", (*e).part_id),
                 None,
-            );
+            ));
         }
     }
 }

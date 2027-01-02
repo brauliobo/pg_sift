@@ -14,7 +14,7 @@ use crate::wire::{
     SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_PAGE_HDR_SIZE, SIFT_FSM_QUEUE_CAP,
     SIFT_FSM_REUSE_PIECES, SIFT_FSM_SLAB_SIZE, SIFT_FSM_SMALL_CLASS, SIFT_FSM_SMALL_PIECES, SIFT_FSM_STRUCT_OFF,
     SIFT_QUEUE_DIRECTORY_SIZE, SiftFsmExtent, SiftFsmMetaPageData, SiftFsmPageHeader, SiftFsmRootV2, SiftFsmSlab,
-    SiftQueueDirectory, class_blocks, class_ceil, class_floor,
+    SiftQueueDirectory, class_blocks, class_floor,
 };
 
 /// Chooses the best free-list class `>= want_cls` from per-class lowest-extent starts
@@ -47,7 +47,10 @@ pub fn choose_below_extent(
     lowest_starts: &[u32; SIFT_FSM_NCLASSES],
 ) -> Option<(u32, usize)> {
     let want = npages.min(u64::from(SIFT_FSM_MAX_EXTENT)) as u32;
-    let whole = class_ceil(want).ok()?;
+    if want == 0 {
+        return None;
+    }
+    let whole = (0..SIFT_FSM_NCLASSES).find(|&c| want <= class_blocks(c))?;
     let mut start = BlockNo::INVALID.as_u32();
     let mut best: Option<(u32, usize)> = None;
 

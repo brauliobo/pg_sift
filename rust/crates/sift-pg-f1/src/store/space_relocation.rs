@@ -203,7 +203,7 @@ pub(crate) fn cut_say_skipped_rs(
     blocks: i64,
     waited: i32,
     more: i64,
-) -> u16 {
+) -> Result<u16, SiftError> {
     let rname = rel_name_string(rel);
     let ws = what.to_string_lossy();
     let fmt_blk = |b: i64| fmt_bytes_str(b.max(0) as u64 * SIFT_BLCKSZ as u64);
@@ -230,11 +230,11 @@ pub(crate) fn cut_say_skipped_rs(
             SIFT_SHRINK_SNAPSHOT,
             format!("{blocks} free blocks ({}) stay, held by a snapshot that may still read them", fmt_blk(blocks)),
         ),
-        _ => return SHRINK_BLOCKED_BY_LOCK,
+        _ => return Ok(SHRINK_BLOCKED_BY_LOCK),
     };
     let msg = format!("{ws} \"{rname}\": {detail}");
-    let _ = try_raise_ereport(i64::from(elevel), 0, &msg, None, None);
-    code
+    try_raise_ereport(i64::from(elevel), 0, &msg, None, None)?;
+    Ok(code)
 }
 pub(crate) fn f1s_note_shrink_rs(rel: &sift_abi::HostRel, mut why: u16, shrunk: bool) -> Result<(), SiftError> {
     unsafe {

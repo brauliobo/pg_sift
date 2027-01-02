@@ -65,10 +65,19 @@ fn cut_what(rel: &HostRel) -> &'static CStr {
 pub(crate) fn online_cut_wanted(rel: &HostRel) -> bool {
     sift_f1s_online_fallback_possible(rel) && (CUT_FALLBACK.with(Cell::get) || sift_f1s_standby_streams())
 }
-pub(crate) fn cut_skipped(rel: &HostRel, what: &CStr, elevel: i32, why: i32, blocks: i64, waited: i32, more: i64) {
+pub(crate) fn cut_skipped(
+    rel: &HostRel,
+    what: &CStr,
+    elevel: i32,
+    why: i32,
+    blocks: i64,
+    waited: i32,
+    more: i64,
+) -> Result<(), SiftError> {
     let lvl = sift_f1s_skip_level(elevel);
-    let res = sift_f1s_say_skipped(rel, what, lvl, why, blocks, waited, more);
+    let res = sift_f1s_say_skipped(rel, what, lvl, why, blocks, waited, more)?;
     CUT_WHY.with(|c| c.set(res));
+    Ok(())
 }
 pub(crate) fn rel_nblocks(rel: &HostRel) -> Result<u32, SiftError> {
     crate::store::shims::sift_f1c_rel_nblocks_try(rel)
@@ -83,7 +92,7 @@ pub(crate) fn lock_for_cut(rel: &HostRel, what: &CStr, elevel: i32) -> Result<i3
     let (mode, waited, standby) = sift_f1s_lock_for_cut_try(rel, CUT_NOWAIT.with(Cell::get))?;
     if standby {
         let fs = free_stats(rel)?;
-        cut_skipped(rel, what, elevel, SKIP_STANDBY, fs.blocks, 0, 0);
+        cut_skipped(rel, what, elevel, SKIP_STANDBY, fs.blocks, 0, 0)?;
         return Ok(0);
     }
     if mode == 0 {
@@ -93,7 +102,7 @@ pub(crate) fn lock_for_cut(rel: &HostRel, what: &CStr, elevel: i32) -> Result<i3
             CUT_WHY.with(|c| c.set(SHRINK_BLOCKED_BY_LOCK));
         } else {
             let fs = free_stats(rel)?;
-            cut_skipped(rel, what, elevel, SKIP_LOCK, fs.blocks, waited, 0);
+            cut_skipped(rel, what, elevel, SKIP_LOCK, fs.blocks, waited, 0)?;
         }
     }
     Ok(mode)
@@ -114,12 +123,12 @@ pub(crate) fn online_cut(index: &HostRel, elevel: i32) -> Result<u32, SiftError>
                 return Ok(freed);
             }
             let fs = free_stats(index)?;
-            cut_skipped(index, c"index", elevel, SKIP_LOCK, fs.blocks, waited, 0);
+            cut_skipped(index, c"index", elevel, SKIP_LOCK, fs.blocks, waited, 0)?;
             Ok(0)
         } else {
             let fs = free_stats(index)?;
             if worth(fs.blocks - fs.reusable, nb) {
-                cut_skipped(index, c"index", elevel, SKIP_SNAPSHOT, fs.blocks - fs.reusable, 0, 0);
+                cut_skipped(index, c"index", elevel, SKIP_SNAPSHOT, fs.blocks - fs.reusable, 0, 0)?;
             }
             Ok(0)
         }

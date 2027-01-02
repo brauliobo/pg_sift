@@ -536,10 +536,11 @@ pub unsafe fn cache_create_context(name: *const c_char) -> Result<*mut HostMemCt
     unsafe { host_result!(sift_rs_r3_cache_create_context(name, &mut out)) }?;
     Ok(out)
 }
-pub(crate) unsafe fn cache_destroy_hash(htab: *mut u8) {
+pub(crate) unsafe fn cache_destroy_hash(htab: *mut u8) -> Result<(), SiftError> {
     if let Some(htab) = core::ptr::NonNull::new(htab) {
-        let _ = sift_rs_r3_cache_destroy_hash(htab);
+        sift_rs_r3_cache_destroy_hash(htab)?;
     }
+    Ok(())
 }
 pub unsafe fn mcxt_register_cb(
     cx: *mut HostMemCtx,

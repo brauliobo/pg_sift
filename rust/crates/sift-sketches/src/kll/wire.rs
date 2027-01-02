@@ -21,7 +21,7 @@ impl Kll {
     pub fn encode(&self) -> Vec<u8> {
         let len = self.wire_size();
         let mut out = vec![0u8; len];
-        let _ = self.encode_into(&mut out);
+        self.encode_into_exact(&mut out);
         out
     }
 
@@ -31,7 +31,11 @@ impl Kll {
         if out.len() < len {
             return Err(invalid_param("output buffer too small for KLL wire encoding"));
         }
-        let buf = &mut out[..len];
+        self.encode_into_exact(&mut out[..len]);
+        Ok(len)
+    }
+
+    fn encode_into_exact(&self, buf: &mut [u8]) {
         buf.fill(0);
 
         let nlevels = self.levels.len();
@@ -74,7 +78,6 @@ impl Kll {
 
         let crc = crc32c_without_field(buf, 52);
         buf[52..56].copy_from_slice(&crc.to_le_bytes());
-        Ok(len)
     }
 
     /// Strictly validates an untrusted `KLL1` wire blob (exact parity with `sift_kll_check`).

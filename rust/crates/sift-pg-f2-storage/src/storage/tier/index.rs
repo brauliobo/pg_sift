@@ -30,12 +30,12 @@ impl TierIndex {
             return Vec::new();
         }
         let dirs = self.dirs.read();
-        let dir_of = |v: &FcEvictOut| {
+        let dir_name = |v: &FcEvictOut| {
             let d = dirs.get(usize::from(v.dir_id)).filter(|d| d.in_use);
             d.map(|d| String::from_utf8_lossy(d.path.split(|&b| b == 0).next().unwrap_or_default()).into_owned())
         };
         let name = |v: &FcEvictOut| Evicted {
-            dir: dir_of(v).unwrap_or_default(),
+            dir: dir_name(v).unwrap_or_default(),
             key: (v.hash_hi, v.hash_lo, v.idx),
             seg_id: v.seg_id,
         };

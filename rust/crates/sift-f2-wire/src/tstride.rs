@@ -2,7 +2,7 @@
 
 use crate::abi_consts::derived_cube::SIFT_GRANULE_STRIDES;
 use crate::abi_consts::preagg_scope::SIFT_TSTRIDE_ROWS;
-use crate::meas_mask::{get_varint, put_varint_vec};
+use crate::meas_mask::put_varint_vec;
 
 const TSTRIDE_HAS_EMPTY: u8 = 1;
 
@@ -188,7 +188,7 @@ pub fn encode_tstride_section(granule_strides: &[&[TimeStride]]) -> Vec<u8> {
 
 pub fn decode_tstride_block(src: &[u8], out: &mut [TimeStride]) -> Option<u32> {
     let mut off = 0usize;
-    let (n_u64, adv) = get_varint(src).ok()?;
+    let (n_u64, adv) = sift_abi::varint::get_varint_upto(src, 63)?;
     off += adv;
     if off >= src.len() {
         return None;
@@ -213,11 +213,11 @@ pub fn decode_tstride_block(src: &[u8], out: &mut [TimeStride]) -> Option<u32> {
     }
     let (wd, ws) = (u32::from(src[off]), u32::from(src[off + 1]));
     off += 2;
-    let (m0_zig, adv) = get_varint(&src[off..]).ok()?;
+    let (m0_zig, adv) = sift_abi::varint::get_varint_upto(&src[off..], 63)?;
     off += adv;
-    let (base_zig, adv) = get_varint(&src[off..]).ok()?;
+    let (base_zig, adv) = sift_abi::varint::get_varint_upto(&src[off..], 63)?;
     off += adv;
-    let (unit, adv) = get_varint(&src[off..]).ok()?;
+    let (unit, adv) = sift_abi::varint::get_varint_upto(&src[off..], 63)?;
     off += adv;
     let mut cur = unzig64(m0_zig);
     let base = unzig64(base_zig);

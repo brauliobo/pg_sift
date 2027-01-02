@@ -159,11 +159,11 @@ pub struct LineageLists<'a> {
 }
 impl<'a> LineageLists<'a> {
     pub fn read_legacy(hdr: &CSiftLineageEventHdr, bytes: &mut &'a [u8]) -> Option<Self> {
-        use crate::storage::abi::plain::{Plain, records};
+        use crate::storage::abi::plain::{Plain, records_opt};
         fn take<'a, T: Plain>(bytes: &mut &'a [u8], count: usize) -> Option<&'a [T]> {
             let (head, rest) = bytes.split_at_checked(count * size_of::<T>())?;
             *bytes = rest;
-            records(head).ok()
+            records_opt(head)
         }
         let mut input = *bytes;
         let lists = Self {

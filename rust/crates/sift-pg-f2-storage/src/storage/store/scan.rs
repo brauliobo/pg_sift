@@ -314,11 +314,13 @@ fn release_indexes(s: &mut CSiftStoreScan) -> Result<(), SiftError> {
         if !s.pxs.is_null() {
             let pxs = s.pxs;
             s.pxs = ptr::null_mut();
-            let _ = super::op_dispatch_scan::release_indexes(
+            let r1 = super::op_dispatch_scan::release_indexes(
                 pxs.as_ref(),
                 s.staged_px.cast::<super::op_dispatch::CSiftPendDelIndex>().as_ref().map(|x| x),
             );
-            crate::f2::storage::compact::runner::pg_try::pg_try(move || super::op_dispatch_scan::list_free(pxs))?;
+            let r2 =
+                crate::f2::storage::compact::runner::pg_try::pg_try(move || super::op_dispatch_scan::list_free(pxs));
+            r1.and(r2)?;
         }
         Ok(())
     }
