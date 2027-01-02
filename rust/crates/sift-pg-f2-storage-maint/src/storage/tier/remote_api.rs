@@ -195,7 +195,12 @@ pub(crate) fn curl_perform(
         }
     }
 }
-pub unsafe extern "C" fn sift_curl_perform(c: *mut CSiftCurl, r: *mut CSiftCurlReq, err: &mut SiftTierErrC) -> c_int {
+pub extern "C" fn sift_curl_perform(
+    c: Option<&mut CSiftCurl>,
+    r: Option<&mut CSiftCurlReq>,
+    err: &mut SiftTierErrC,
+) -> c_int {
+    let (Some(c), Some(r)) = (c, r) else { return sift_f2_wire::tier_core_wire_types::SIFT_TIER_E_ARG };
     unsafe {
         let mut attempt: c_int = 1;
         loop {
@@ -203,7 +208,7 @@ pub unsafe extern "C" fn sift_curl_perform(c: *mut CSiftCurl, r: *mut CSiftCurlR
             let mut retry_after_s: c_long = 0;
             let mut held = None;
             let rc = pg_global::result_out(SIFT_TIER_OK, |st_out| {
-                let res = sift_rs_curl_perform_once(&*c, &mut *r, err)?;
+                let res = sift_rs_curl_perform_once(c, r, err)?;
                 again = res.again;
                 aborted = res.aborted;
                 retry_after_s = res.retry_after_s;

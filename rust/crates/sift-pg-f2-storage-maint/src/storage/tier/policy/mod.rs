@@ -12,7 +12,7 @@ use crate::f2::storage::tier::io::Backend;
 use crate::f2::storage::tier::io::{CTierBackend, CTierOpen};
 use crate::f2::storage::tier::misc::refs_cache_forget;
 use core::cell::{Cell, RefCell};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 pub(crate) use op_dispatch::dispatch_tier_op as tier_op;
@@ -68,7 +68,7 @@ fn opened_close(or: &mut Opened) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_tier_policies_oldest_cb(_ctx: *mut c_void) -> u64 {
+pub extern "C" fn sift_rs_tier_policies_oldest_cb(_ctx: usize) -> u64 {
     POLICY_SESSION.with(|s| {
         s.borrow()
             .oldest_evictable(|u| (crate::host::bindings().crt.sift_cache_used_in_xact)(u))
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_rs_tier_policies_oldest_cb(_ctx: *mut c_void) -> u
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_tier_policies_evict_one_cb(_ctx: *mut c_void) -> bool {
+pub extern "C" fn sift_rs_tier_policies_evict_one_cb(_ctx: usize) -> bool {
     let victim =
         POLICY_SESSION.with(|s| s.borrow_mut().evict_one(|u| (crate::host::bindings().crt.sift_cache_used_in_xact)(u)));
     if let Some(h) = victim {
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_rs_tier_policies_evict_one_cb(_ctx: *mut c_void) -
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_tier_policies_evict_all_cb(_ctx: *mut c_void) {
+pub extern "C" fn sift_rs_tier_policies_evict_all_cb(_ctx: usize) {
     let handles = POLICY_SESSION.with(|s| s.borrow_mut().evict_all());
     for h in handles {
         unsafe { opened_close(&mut *(h as *mut Opened)) };
@@ -102,7 +102,7 @@ pub unsafe extern "C" fn sift_rs_tier_policies_evict_all_cb(_ctx: *mut c_void) {
         unsafe { pg_mcxt_reset(cx as *mut sift_abi::HostMemCtx) };
     }
 }
-pub unsafe extern "C" fn sift_rs_tier_policies_inval_cb(_hashvalue: u32) {
+pub extern "C" fn sift_rs_tier_policies_inval_cb(_hashvalue: u32) {
     POLICY_SESSION.with(|s| s.borrow_mut().note_invalidation());
 }
 pub(crate) fn pg_info(kind: c_int) -> CTierPgOp {
@@ -233,10 +233,9 @@ pub(crate) fn tier_policy_by_id_impl(policy_id: u32, out: &mut CSiftTierPolicy) 
         })
     }
 }
-pub unsafe extern "C" fn sift_tier_policy_by_id(rel: *mut HostRel, policy_id: u32, out: *mut CSiftTierPolicy) {
-    unsafe {
-        run_pg(rel.as_ref(), || tier_policy_by_id_impl(policy_id, &mut *out));
-    }
+pub extern "C" fn sift_tier_policy_by_id(rel: Option<&HostRel>, policy_id: u32, out: Option<&mut CSiftTierPolicy>) {
+    let Some(out) = out else { return };
+    run_pg(rel, || tier_policy_by_id_impl(policy_id, out));
 }
 pub(crate) fn tier_backend_try_impl<'a>(
     pr: &'a CSiftTierPolicy,
@@ -288,13 +287,11 @@ fn open_or_raise<'a, T>(
     let mut err = SiftTierErrC::default();
     f(&mut err)?.ok_or_else(|| tier_error(err.code, &err, what))
 }
-pub unsafe extern "C" fn sift_tier_backend(p: *const CSiftTierPolicy) -> *mut CTierBackend {
+pub extern "C" fn sift_tier_backend(p: Option<&CSiftTierPolicy>) -> *mut CTierBackend {
+    let Some(p) = p else { return ptr::null_mut() };
     run_pg_out(None, ptr::null_mut(), || {
-        open_or_raise(
-            |err| unsafe { tier_backend_try_impl(&*p, err) },
-            "cannot open the object store of the tier policy",
-        )
-        .map(PgRef::as_ptr)
+        open_or_raise(|err| tier_backend_try_impl(p, err), "cannot open the object store of the tier policy")
+            .map(PgRef::as_ptr)
     })
 }
 pub(crate) fn tier_cache_try_impl<'a>(
@@ -338,14 +335,15 @@ pub(crate) fn tier_cache_try_impl<'a>(
         })
     }
 }
-pub unsafe extern "C" fn sift_tier_cache(p: *const CSiftTierPolicy) -> *mut TierCache {
+pub extern "C" fn sift_tier_cache(p: Option<&CSiftTierPolicy>) -> *mut TierCache {
+    let Some(p) = p else { return ptr::null_mut() };
     run_pg_out(None, ptr::null_mut(), || {
-        open_or_raise(|err| unsafe { tier_cache_try_impl(&*p, err) }, "cannot open the local cache of the tier policy")
+        open_or_raise(|err| tier_cache_try_impl(p, err), "cannot open the local cache of the tier policy")
             .map(PgRef::as_ptr)
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tier_test_revalidate_cycle(setup: bool) -> bool {
+pub extern "C" fn sift_tier_test_revalidate_cycle(setup: bool) -> bool {
     run_pg_out(None, false, || {
         let dummy = 1usize;
         if setup {

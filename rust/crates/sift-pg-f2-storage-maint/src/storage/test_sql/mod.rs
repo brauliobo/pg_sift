@@ -177,44 +177,43 @@ fn dispatch_sql(id: i32, fcinfo: &mut sift_abi::HostCallInfo) -> Result<SqlRet, 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_test_sql(
     id: i32,
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out: *mut u64,
-    isnull: *mut bool,
+    fcinfo: Option<&mut sift_abi::HostCallInfo>,
+    out: Option<&mut u64>,
+    isnull: Option<&mut bool>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let ret = dispatch_sql(id, &mut *fcinfo)?;
-                match ret {
-                    SqlRet::Void => {
-                        *out = 0;
-                        *isnull = false;
-                    }
-                    SqlRet::Null => {
-                        *out = 0;
-                        *isnull = true;
-                    }
-                    SqlRet::Datum(d) => {
-                        *out = d;
-                        *isnull = false;
-                    }
-                }
-                Ok(())
+        sift_pg_base::guard::run_ffi(err, || {
+            let (Some(fcinfo), Some(out), Some(isnull)) = (fcinfo, out, isnull) else {
+                return Err(sift_host::SiftError::invariant("missing test_sql argument"));
             };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            match dispatch_sql(id, fcinfo)? {
+                SqlRet::Void => {
+                    *out = 0;
+                    *isnull = false;
+                }
+                SqlRet::Null => {
+                    *out = 0;
+                    *isnull = true;
+                }
+                SqlRet::Datum(d) => {
+                    *out = d;
+                    *isnull = false;
+                }
+            }
+            Ok(())
+        })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_test_subxact(
     kind: i32,
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     mode: i32,
     check: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_base::guard::run_ffi(err, || decoders::dispatch_subxact(kind, rel.as_ref(), mode, check)) }
+    unsafe { sift_pg_base::guard::run_ffi(err, || decoders::dispatch_subxact(kind, rel, mode, check)) }
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_test_sql: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([

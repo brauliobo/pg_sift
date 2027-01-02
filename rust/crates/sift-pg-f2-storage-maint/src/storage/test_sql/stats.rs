@@ -106,12 +106,12 @@ pub unsafe extern "C" fn sift_f2_build_stats_reset() {
         sift_test_derived_entity_batches = 0;
     }
 }
-pub unsafe extern "C" fn sift_f2_build_stats_monotonic() {
+pub extern "C" fn sift_f2_build_stats_monotonic() {
     lock_build().sample_monotonic = true;
 }
-pub unsafe extern "C" fn sift_f2_build_unique_stats_error(stage: *const sift_abi::handles::SiftF2StageStats) {
+pub extern "C" fn sift_f2_build_unique_stats_error(stage: Option<&sift_abi::handles::SiftF2StageStats>) {
     let mut bs = lock_build();
-    let stage = unsafe { stage.cast::<CStageStats>().as_ref() };
+    let stage = stage.map(|s| unsafe { &*ptr::from_ref(s).cast::<CStageStats>() });
     set_unique_stats_locked(&mut bs, stage, true);
 }
 pub fn sift_f2_build_set_derived_parts(partitions: i32, parts_written: i32) {
@@ -119,7 +119,7 @@ pub fn sift_f2_build_set_derived_parts(partitions: i32, parts_written: i32) {
     bs.partitions = partitions;
     bs.parts_written = parts_written;
 }
-pub unsafe extern "C" fn sift_f2_build_add_derived_temp(bytes: u64) {
+pub extern "C" fn sift_f2_build_add_derived_temp(bytes: u64) {
     let mut bs = lock_build();
     bs.ambuild_temp_bytes += bytes as i64;
     bs.ambuild_temp_files += 1;
@@ -127,14 +127,14 @@ pub unsafe extern "C" fn sift_f2_build_add_derived_temp(bytes: u64) {
 pub fn sift_f2_build_set_derived_workers(workers_launched: i32) {
     lock_build().workers_launched = workers_launched;
 }
-pub unsafe extern "C" fn sift_f2_build_set_stats(
-    stage: *const sift_abi::handles::SiftF2StageStats,
+pub extern "C" fn sift_f2_build_set_stats(
+    stage: Option<&sift_abi::handles::SiftF2StageStats>,
     partitions: i32,
     parts_written: i32,
     workers_launched: i32,
 ) {
     let mut bs = lock_build();
-    let stage = unsafe { stage.cast::<CStageStats>().as_ref() };
+    let stage = stage.map(|s| unsafe { &*ptr::from_ref(s).cast::<CStageStats>() });
     set_unique_stats_locked(&mut bs, stage, false);
     bs.ambuild_temp_bytes = read_stage_stat(stage, 2);
     bs.ambuild_temp_files = read_stage_stat(stage, 3);
@@ -151,16 +151,13 @@ pub unsafe extern "C" fn sift_f2_build_set_stats(
     bs.first_claim = read_stage_stat(stage, 14) as i32;
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_note(res: *const CSiftCompactResult, join_only: bool, done: bool) {
+pub extern "C" fn sift_compact_note(res: Option<&CSiftCompactResult>, join_only: bool, done: bool) {
     let mut t = lock_compact();
     if !done {
         t.deferred += 1;
         return;
     }
-    if res.is_null() {
-        return;
-    }
-    let r = unsafe { &*res };
+    let Some(r) = res else { return };
     t.calls += 1;
     t.join_calls += i64::from(join_only);
     t.rewrite_calls += i64::from(!join_only);
@@ -174,7 +171,7 @@ pub unsafe extern "C" fn sift_compact_note(res: *const CSiftCompactResult, join_
     t.dict_cols_remapped += r.dict_cols_remapped as i64;
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_note_pack(parts: c_int, pages: c_int) {
+pub extern "C" fn sift_compact_note_pack(parts: c_int, pages: c_int) {
     let mut t = lock_compact();
     t.pack_parts_packed += i64::from(parts);
     t.pack_pages_freed += i64::from(pages) - i64::from(parts > 0);

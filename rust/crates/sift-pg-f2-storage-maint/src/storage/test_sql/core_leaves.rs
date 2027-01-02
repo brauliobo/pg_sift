@@ -153,102 +153,101 @@ fn leaves_of_granule(
     let mut len_cols: Vec<Vec<i64>> = vec![Vec::new(); ncols];
     let mut lnull_cols: Vec<Vec<bool>> = vec![Vec::new(); ncols];
     let (kinds, parents, defs) = unsafe { (f.kinds(), f.parent(), sift_pg_base::guard::opt_slice(schema.cols, ncols)) };
-    let run = (|| -> Result<(), SiftError> {
-        for c in 0..ncols {
-            let mut clen: c_int = 0;
-            unsafe { sift_rs_granule_chunk_len(&v, c as c_int, &mut clen) }?;
-            let cn = clen.max(0) as usize;
-            let mut iv = vec![0i64; cn.max(1)];
-            let mut fv = vec![0.0f64; cn.max(1)];
-            let mut sv: Vec<CStrCell> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); cn.max(1)];
-            let mut isnull = vec![false; cn.max(1)];
-            let mut tags = vec![0u8; cn.max(1)];
-            if kinds[c] == SIFT_CELL_INT as i32 {
-                unsafe { sift_rs_granule_ints(&v, c as c_int, &mut iv, &mut isnull) }?;
-            } else if kinds[c] == SIFT_CELL_F8 as i32 {
-                unsafe { sift_rs_granule_f8(&v, c as c_int, &mut fv, &mut isnull) }?;
-            } else {
-                unsafe { sift_rs_granule_strs_range(&v, c as c_int, 0, cn as c_int, true, &mut sv) }?;
-                for k in 0..cn {
-                    isnull[k] = sv[k].isnull;
-                }
-            }
-            unsafe { sift_rs_granule_tags(&v, c as c_int, &mut tags) }?;
-            let def = &defs[c];
-            let label = col_def_label(def);
-            let has_path = col_def_has_path(def);
-            let is_num = def.r#type == F2T_COLT_NUMERIC;
-            let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();
-            let col_res = (|| -> Result<(), SiftError> {
-                let mut emit = |row: usize, elem: i32, k: usize| -> Result<(), SiftError> {
-                    if dead[row] {
-                        return Ok(());
+    let run = unsafe {
+        (|| -> Result<(), SiftError> {
+            for c in 0..ncols {
+                let mut clen: c_int = 0;
+                sift_rs_granule_chunk_len(&v, c as c_int, &mut clen)?;
+                let cn = clen.max(0) as usize;
+                let mut iv = vec![0i64; cn.max(1)];
+                let mut fv = vec![0.0f64; cn.max(1)];
+                let mut sv: Vec<CStrCell> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); cn.max(1)];
+                let mut isnull = vec![false; cn.max(1)];
+                let mut tags = vec![0u8; cn.max(1)];
+                if kinds[c] == SIFT_CELL_INT as i32 {
+                    sift_rs_granule_ints(&v, c as c_int, &mut iv, &mut isnull)?;
+                } else if kinds[c] == SIFT_CELL_F8 as i32 {
+                    sift_rs_granule_f8(&v, c as c_int, &mut fv, &mut isnull)?;
+                } else {
+                    sift_rs_granule_strs_range(&v, c as c_int, 0, cn as c_int, true, &mut sv)?;
+                    for k in 0..cn {
+                        isnull[k] = sv[k].isnull;
                     }
-                    let (mut pay_ptr, mut plen) = (ptr::null::<c_char>(), 0u32);
-                    if tags[k] != 0 {
-                        let found = unsafe { sift_rs_granule_exc_payload_in(&v, c as c_int, k as c_int, &mut er) }?;
-                        if let Some(pay) = found {
+                }
+                sift_rs_granule_tags(&v, c as c_int, &mut tags)?;
+                let def = &defs[c];
+                let (label, has_path, is_num) =
+                    (col_def_label(def), col_def_has_path(def), def.r#type == F2T_COLT_NUMERIC);
+                let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();
+                let col_res = (|| -> Result<(), SiftError> {
+                    let mut emit = |row: usize, elem: i32, k: usize| -> Result<(), SiftError> {
+                        if dead[row] {
+                            return Ok(());
+                        }
+                        let (mut pay_ptr, mut plen) = (ptr::null::<c_char>(), 0u32);
+                        if tags[k] != 0
+                            && let Some(pay) = sift_rs_granule_exc_payload_in(&v, c as c_int, k as c_int, &mut er)?
+                        {
                             (pay_ptr, plen) = (pay.as_ptr().cast(), pay.len() as u32);
                         }
-                    }
-                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(row_cx.cast()) };
-                    let put_res = (|| -> Result<(), SiftError> {
-                        let val_datum = if isnull[k] {
-                            0
-                        } else if kinds[c] == SIFT_CELL_INT as i32 {
-                            datum_text(&format!("{}", iv[k]))?
-                        } else if kinds[c] == SIFT_CELL_F8 as i32 {
-                            datum_text(&fmt_f64_17g(fv[k]))?
-                        } else {
-                            let sb =
-                                unsafe { sift_pg_base::guard::opt_slice(sv[k].p.cast::<u8>(), sv[k].len as usize) };
-                            datum_text(&String::from_utf8_lossy(sb))?
-                        };
-                        let pay_datum = if pay_ptr.is_null() {
-                            0
-                        } else {
-                            let pb = unsafe { sift_pg_base::guard::opt_slice(pay_ptr.cast::<u8>(), plen as usize) };
-                            datum_payload_text(has_path, is_num, pb)?
-                        };
-                        let vals = [
-                            datum_itemptr(tid[row])?,
-                            datum_text(&label)?,
-                            d_i32(elem),
-                            val_datum,
-                            d_i32(i32::from(tags[k])),
-                            pay_datum,
-                        ];
-                        let nulls = [false, false, elem < 0, isnull[k], tags[k] == 0, pay_ptr.is_null()];
-                        srf_put(rsi, &vals, &nulls)
-                    })();
-                    drop(_mcxt);
-                    unsafe { pg_mcxt_reset(row_cx.cast()) };
-                    put_res
-                };
-                if parents[c] < 0 {
-                    for r in 0..nr {
-                        emit(r, -1, r)?;
-                    }
-                    len_cols[c] = iv;
-                    lnull_cols[c] = isnull;
-                } else {
-                    let g1 = parents[c] as usize;
-                    let mut at = 0usize;
-                    for r in 0..nr {
-                        let cnt = if lnull_cols[g1][r] { 0 } else { len_cols[g1][r] as i32 };
-                        for j in 0..cnt {
-                            emit(r, j, at)?;
-                            at += 1;
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx.cast());
+                        let put_res = (|| -> Result<(), SiftError> {
+                            let val_datum = if isnull[k] {
+                                0
+                            } else if kinds[c] == SIFT_CELL_INT as i32 {
+                                datum_text(&format!("{}", iv[k]))?
+                            } else if kinds[c] == SIFT_CELL_F8 as i32 {
+                                datum_text(&fmt_f64_17g(fv[k]))?
+                            } else {
+                                let sb = sift_pg_base::guard::opt_slice(sv[k].p.cast::<u8>(), sv[k].len as usize);
+                                datum_text(&String::from_utf8_lossy(sb))?
+                            };
+                            let pay_datum = if pay_ptr.is_null() {
+                                0
+                            } else {
+                                let pb = sift_pg_base::guard::opt_slice(pay_ptr.cast::<u8>(), plen as usize);
+                                datum_payload_text(has_path, is_num, pb)?
+                            };
+                            let vals = [
+                                datum_itemptr(tid[row])?,
+                                datum_text(&label)?,
+                                d_i32(elem),
+                                val_datum,
+                                d_i32(i32::from(tags[k])),
+                                pay_datum,
+                            ];
+                            let nulls = [false, false, elem < 0, isnull[k], tags[k] == 0, pay_ptr.is_null()];
+                            srf_put(rsi, &vals, &nulls)
+                        })();
+                        drop(_mcxt);
+                        pg_mcxt_reset(row_cx.cast());
+                        put_res
+                    };
+                    if parents[c] < 0 {
+                        for r in 0..nr {
+                            emit(r, -1, r)?;
+                        }
+                        len_cols[c] = iv;
+                        lnull_cols[c] = isnull;
+                    } else {
+                        let g1 = parents[c] as usize;
+                        let mut at = 0usize;
+                        for r in 0..nr {
+                            let cnt = if lnull_cols[g1][r] { 0 } else { len_cols[g1][r] as i32 };
+                            for j in 0..cnt {
+                                emit(r, j, at)?;
+                                at += 1;
+                            }
                         }
                     }
-                }
-                Ok(())
-            })();
-            unsafe { sift_exc_reader_close(&mut er) };
-            col_res?;
-        }
-        Ok(())
-    })();
+                    Ok(())
+                })();
+                sift_exc_reader_close(&mut er);
+                col_res?;
+            }
+            Ok(())
+        })()
+    };
     unsafe { pg_mcxt_delete(row_cx.cast()) };
     run
 }

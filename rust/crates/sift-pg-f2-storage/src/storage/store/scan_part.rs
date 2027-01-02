@@ -31,27 +31,26 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::dlist;
 use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx};
 fn table_row_vis(p: &CSiftStorePart, r: u16) -> Result<bool, SiftError> {
-    unsafe {
-        let pv = p.view();
-        let gb = pv.read.buffer()?;
-        if !super::op_dispatch_scan::visible_row(&mut p.scan_mut().tvis, gb, pv.px, u64::from(r))? {
-            return Ok(false);
-        }
-        let tids = pv.read.view(0, 0, usize::from(gb.nrows)).tids;
-        Ok(!sift_pdel_idx_has(pv.sv.staged_px, tids[usize::from(r)]))
+    let pv = p.view();
+    let gb = pv.read.buffer()?;
+    if !super::op_dispatch_scan::visible_row(&mut p.scan_mut().tvis, gb, pv.px, u64::from(r))? {
+        return Ok(false);
     }
+    let tids = pv.read.view(0, 0, usize::from(gb.nrows)).tids;
+    Ok(!sift_pdel_idx_has(pv.sv.staged_px, tids[usize::from(r)]))
 }
 #[inline]
 fn gran_remaps_tids(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
     if !p.has_col_delta {
         return Ok(false);
     }
-    unsafe {
+    {
         let pv = p.view();
         if pv.sv.delta.is_none() {
             return Ok(true);
         }
-        let pin = p.pin.as_mut().ok_or_else(|| SiftError::invariant(super::types_scan::ERR_MISSING_PART_PIN))?;
+        let pin =
+            unsafe { p.pin.as_mut() }.ok_or_else(|| SiftError::invariant(super::types_scan::ERR_MISSING_PART_PIN))?;
         let gm = pg_col_delta_granule(pv.sv.delta, pv.entry, pin, g)?;
         Ok(gm.as_ref().is_some_and(|gmr| (gmr.attnum_bloom & cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0))
     }
@@ -111,13 +110,11 @@ fn index_granule_vis(p: &CSiftStorePart) {
     }
 }
 fn index_row_vis(p: &CSiftStorePart, r: u16) -> Result<bool, SiftError> {
-    unsafe {
-        let pv = p.view();
-        let ru = usize::from(r);
-        let dead = pv.read.any_dead && ((pv.read.dead[ru >> 6] >> (ru & 63)) & 1) != 0;
-        let pend = pv.read.pend_hit && sift_pdel_idx_has(pv.px, pv.read.view(0, 0, ru + 1).tids[ru]);
-        Ok(!dead && !pend)
-    }
+    let pv = p.view();
+    let ru = usize::from(r);
+    let dead = pv.read.any_dead && ((pv.read.dead[ru >> 6] >> (ru & 63)) & 1) != 0;
+    let pend = pv.read.pend_hit && sift_pdel_idx_has(pv.px, pv.read.view(0, 0, ru + 1).tids[ru]);
+    Ok(!dead && !pend)
 }
 pub(crate) static TABLE_VIS: CRowVis = CRowVis { granule: None, row: table_row_vis };
 pub(crate) static INDEX_VIS: CRowVis = CRowVis { granule: Some(index_granule_vis), row: index_row_vis };
@@ -130,7 +127,7 @@ pub(crate) fn pending_index(
     part_id: u64,
     pd_head: u32,
 ) -> Result<Option<PgRef<'_, sift_abi::HostPendingIndex>>, SiftError> {
-    let sv = unsafe { s.view() };
+    let sv = s.view();
     {
         super::op_dispatch_scan::pending_index(
             sv.rel,
@@ -143,7 +140,7 @@ pub(crate) fn pending_index(
     }
 }
 pub(crate) fn tid_excludes(s: &CSiftStoreScan, has_cd: bool, tid_min: u64, tid_max: u64) -> bool {
-    let o = unsafe { s.view().opts };
+    let o = s.view().opts;
     o.tid_range
         && (crate::host::bindings().agg.sift_f2_tid_range_excludes)(o.tid_lo, o.tid_hi, has_cd, tid_min, tid_max)
 }

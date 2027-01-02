@@ -10,14 +10,15 @@ use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::alloc_typed;
 /* ---- C-ABI exports declared in src/col/f2/journal.h ---- */
-pub unsafe extern "C" fn f2t_spec(preagg: bool) -> CSiftPartSpec {
+pub extern "C" fn f2t_spec(preagg: bool) -> CSiftPartSpec {
     make_test_spec(preagg)
 }
-pub unsafe extern "C" fn f2t_key(v: i64, out: *mut u8) {
-    let k = encode_key(v);
-    unsafe { sift_pg_base::guard::copy_opt(k.as_ptr(), out, SIFT_BOUND_BYTES) };
+pub extern "C" fn f2t_key(v: i64, out: Option<&mut [u8; SIFT_BOUND_BYTES]>) {
+    if let Some(dst) = out {
+        *dst = encode_key(v);
+    }
 }
-pub unsafe extern "C" fn f2t_tid(base: i64, i: c_int) -> u64 {
+pub extern "C" fn f2t_tid(base: i64, i: c_int) -> u64 {
     make_tid(base, i)
 }
 #[unsafe(no_mangle)]
@@ -36,28 +37,38 @@ pub fn f2t_open_col_index(fcinfo: &sift_abi::HostCallInfo, lockmode: c_int) -> R
     RelGuard::open_col_index(fcinfo, lockmode.into(), 0)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn f2t_arg_bound(fcinfo: *mut sift_abi::HostCallInfo, n: c_int, buf: *mut u8) -> *const u8 {
+pub extern "C" fn f2t_arg_bound(
+    fcinfo: Option<&mut sift_abi::HostCallInfo>,
+    n: c_int,
+    buf: Option<&mut [u8; SIFT_BOUND_BYTES]>,
+) -> *const u8 {
+    let (Some(fcinfo), Some(buf)) = (fcinfo, buf) else { return ptr::null() };
+    let buf_ptr = buf.as_ptr();
     unsafe {
-        pg_global::call_out(buf.cast_const(), |out, eb| {
+        pg_global::call_out(buf_ptr, |out, eb| {
             crate::guard::run_ffi(eb, || {
-                let k = arg_bound_rs(&*fcinfo, n)?;
-                sift_pg_base::guard::copy_opt(k.as_ptr(), buf, SIFT_BOUND_BYTES);
-                *out = buf.cast_const();
+                *buf = arg_bound_rs(fcinfo, n)?;
+                *out = buf_ptr;
                 Ok(())
             })
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn f2t_arg_gens(fcinfo: *mut sift_abi::HostCallInfo, argno: c_int, ng: *mut c_int) -> *mut u64 {
+pub extern "C" fn f2t_arg_gens(
+    fcinfo: Option<&mut sift_abi::HostCallInfo>,
+    argno: c_int,
+    ng: Option<&mut c_int>,
+) -> *mut u64 {
+    let (Some(fcinfo), Some(ng)) = (fcinfo, ng) else { return ptr::null_mut() };
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
-                let (_, isnull, _) = arg_raw(&*fcinfo, argno)?;
+                let (_, isnull, _) = arg_raw(fcinfo, argno)?;
                 if isnull {
                     return Err(err_null("sift: generations array must not be null"));
                 }
-                let (vals, has_nulls) = arg_array_copy::<u64>(&*fcinfo, argno)?;
+                let (vals, has_nulls) = arg_array_copy::<u64>(fcinfo, argno)?;
                 if has_nulls {
                     return Err(err_null("sift: generations array must not contain nulls"));
                 }
@@ -73,28 +84,27 @@ pub unsafe extern "C" fn f2t_arg_gens(fcinfo: *mut sift_abi::HostCallInfo, argno
         })
     }
 }
-pub unsafe extern "C" fn f2t_find_parts(
-    rel: *mut sift_abi::HostRel,
-    fcinfo: *mut sift_abi::HostCallInfo,
+pub extern "C" fn f2t_find_parts(
+    rel: Option<&mut sift_abi::HostRel>,
+    fcinfo: Option<&mut sift_abi::HostCallInfo>,
     idarg: c_int,
     loarg: c_int,
-    n: *mut c_int,
-    entry: *mut CSiftPartitionEntry,
+    n: Option<&mut c_int>,
+    entry: Option<&mut CSiftPartitionEntry>,
 ) -> *mut CSiftPartDesc {
+    let (Some(rel), Some(fcinfo), Some(n), Some(entry)) = (rel, fcinfo, n, entry) else { return ptr::null_mut() };
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
+        pg_rs_call_out(rel.as_ptr(), ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
-                let (e, parts) = find_parts_rs(&*rel, &*fcinfo, idarg, loarg)?;
-                *entry = e;
-                let cnt = parts.len();
-                *n = cnt as i32;
-                if cnt == 0 {
-                    *out = ptr::null_mut();
+                let (e, parts) = find_parts_rs(rel, fcinfo, idarg, loarg)?;
+                (*entry, *n) = (e, parts.len() as i32);
+                *out = if parts.is_empty() {
+                    ptr::null_mut()
                 } else {
-                    let mem = callback_result(alloc_typed::<CSiftPartDesc>(cnt, false));
-                    sift_pg_base::guard::copy_opt(parts.as_ptr(), mem, cnt);
-                    *out = mem;
-                }
+                    let mem = callback_result(alloc_typed::<CSiftPartDesc>(parts.len(), false));
+                    sift_pg_base::guard::copy_opt(parts.as_ptr(), mem, parts.len());
+                    mem
+                };
                 Ok(())
             })
         })

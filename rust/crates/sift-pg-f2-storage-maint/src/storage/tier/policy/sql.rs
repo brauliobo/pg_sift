@@ -252,7 +252,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_tier_sql_clear_policy(relid: u32) -> bool {
+pub extern "C" fn sift_rs_tier_sql_clear_policy(relid: u32) -> bool {
     run_pg_out(None, false, || {
         require_superuser("clear a tier policy")?;
         let guard = open_f2_rel(relid, ACL_MAINTAIN, "sift.clear_tier_policy()")?;
@@ -390,7 +390,9 @@ fn may_read_policy(relid: u32) -> bool {
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(6, &mut op) };
     op.b0
 }
-pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut sift_pg_sys::pg::ReturnSetInfo) {
+pub extern "C" fn sift_rs_tier_sql_status(rsi: Option<&mut sift_pg_sys::pg::ReturnSetInfo>) {
+    let Some(rsi) = rsi else { return };
+    let rsi = ptr::from_mut(rsi);
     run_pg(None, || {
         let mut all = CTierPgOp::default();
         tier_op(3, &mut all)?;
@@ -453,7 +455,7 @@ fn open_test_target(relid: u32) -> Result<TierRelCloseGuard, SiftError> {
     tier_op(22, &mut op)?;
     Ok(TierRelCloseGuard { rel: op.rel, lockmode: PG_ACCESS_SHARE_LOCK })
 }
-pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
+pub extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
     unsafe {
         run_pg_out(None, 0, || {
             let g = open_test_target(relid)?;
@@ -465,7 +467,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
 
             let mut policy = CSiftTierPolicy::default();
             tier_policy_by_id_impl(refs[0].policy_id, &mut policy)?;
-            let cache = &mut *sift_tier_cache(&policy);
+            let cache = &mut *sift_tier_cache(Some(&policy));
             for r in refs.iter() {
                 cache.forget(r.object(), 0, r.byte_len);
             }
@@ -473,7 +475,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) -> i64 {
+pub extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) -> i64 {
     unsafe {
         run_pg_out(None, 0, || {
             let g = open_test_target(relid)?;
@@ -484,7 +486,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
             }
             let (r0, mut policy) = (&refs[0], CSiftTierPolicy::default());
             tier_policy_by_id_impl(r0.policy_id, &mut policy)?;
-            let via = CTierVia { be: sift_tier_backend(&policy), cache: sift_tier_cache(&policy) };
+            let via = CTierVia { be: sift_tier_backend(Some(&policy)), cache: sift_tier_cache(Some(&policy)) };
             let mut key: [c_char; 160] = [0; 160];
             sift_tier_ref_key(key.as_mut_ptr(), key.len(), policy.scope_id, r0);
             let (mut remote, mut err) = (ptr::null_mut(), SiftTierErrC::default());
@@ -526,7 +528,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_tier_test_point_pages(relid: u32, part_gen: u64) -> i32 {
+pub extern "C" fn sift_rs_tier_test_point_pages(relid: u32, part_gen: u64) -> i32 {
     run_pg_out(None, 0, || {
         let g = open_test_target(relid)?;
         let mut rref = SiftTierPartRefC::default();
@@ -543,7 +545,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_point_pages(relid: u32, part_gen: u64
         Ok(if fo.b0 { pages } else { -pages })
     })
 }
-pub unsafe extern "C" fn sift_rs_tier_test_ref_info(relid: u32, part_gen: u64) -> *mut c_char {
+pub extern "C" fn sift_rs_tier_test_ref_info(relid: u32, part_gen: u64) -> *mut c_char {
     unsafe {
         run_pg_out(None, ptr::null_mut(), || {
             let g = open_test_target(relid)?;

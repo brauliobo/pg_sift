@@ -50,10 +50,12 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(relid: u32, reset: boo
     });
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_test_f2_policy(rel: *mut HostRel, relid: u32, kind: c_int, rescan: bool) -> c_int {
+pub extern "C" fn sift_rs_test_f2_policy(rel: Option<&HostRel>, relid: u32, kind: c_int, rescan: bool) -> c_int {
+    let Some(rel_ref) = rel else { return 0 };
+    let rel = rel_ref.as_ptr();
     unsafe {
         use crate::f2::consts::SIFT_MK_TAIL_SHRINK;
-        run_pg_out(rel.as_ref(), 0, || {
+        run_pg_out(Some(rel_ref), 0, || {
             pg_try(move || {
                 if kind == SIFT_MK_TAIL_SHRINK {
                     c_int::from(crate::storage::compact::runner::f2cv_op::sift_f2v_tail_tier(rel) >= 0)
@@ -105,16 +107,18 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
-    rel: *mut HostRel,
+pub extern "C" fn sift_rs_test_f2_compact_step(
+    rel: Option<&HostRel>,
     db: u32,
     relid: u32,
     part_id: u64,
     tier: c_int,
 ) -> *const c_char {
+    const STEP_NAMES: [&CStr; 6] = [c"done", c"more", c"busy", c"deferred", c"failed", c"gone"];
+    let Some(rel_ref) = rel else { return c"failed".as_ptr() };
+    let rel = rel_ref.as_ptr();
     unsafe {
-        const STEP_NAMES: [&CStr; 6] = [c"done", c"more", c"busy", c"deferred", c"failed", c"gone"];
-        run_pg_out(rel.as_ref(), c"failed".as_ptr(), || {
+        run_pg_out(Some(rel_ref), c"failed".as_ptr(), || {
             let mut claim = CMaintClaim::default();
             claim.db = db;
             claim.rel = relid;

@@ -465,19 +465,18 @@ pub fn sift_f2_store_cached(relid: u32) -> Option<PgRef<'static, CSiftF2Store>> 
 pub fn sift_f2_store_from_oid(relid: u32) -> PgRef<'static, CSiftF2Store> {
     crate::manifest::pg_io::pg_call_res(None, || store_from_oid_impl(relid))
 }
-pub unsafe extern "C" fn sift_f2_cell_of_datum(
-    store: *const CSiftF2Store,
-    att: *mut c_void,
+pub extern "C" fn sift_f2_cell_of_datum(
+    store: Option<&CSiftF2Store>,
+    att: Option<&sift_abi::handles::FormDataPgAttribute>,
     d: u64,
-    row_cx: *mut sift_abi::HostMemCtx,
+    row_cx: Option<&sift_abi::HostMemCtx>,
     spill: bool,
-    c: *mut CSiftCell,
+    c: Option<&mut CSiftCell>,
 ) {
-    run_store(None, (), || unsafe {
-        use sift_pg_base::view::{require_mut, require_ref};
-        let headerless = require_ref(store, "store")?.headerless;
-        let cell = require_mut(c, "cell")?;
-        let pi = attr_pack_info(None, att.cast::<sift_abi::handles::FormDataPgAttribute>().as_ref(), 0)?;
+    run_store(None, (), || {
+        let headerless = store.ok_or_else(|| SiftError::invariant("missing store"))?.headerless;
+        let cell = c.ok_or_else(|| SiftError::invariant("missing cell"))?;
+        let pi = attr_pack_info(None, att, 0)?;
         let pk = CSiftF2Packer {
             kind: pack_kind_of(headerless, &pi),
             scale: pi.scale,
@@ -486,7 +485,7 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
             attr: 0,
             leaf: 0,
         };
-        pack_cell_raw(&pk, d, row_cx.as_ref(), spill, cell)
+        pack_cell_raw(&pk, d, row_cx, spill, cell)
     });
 }
 #[derive(Debug)]
@@ -581,9 +580,9 @@ pub unsafe fn sift_f2_store_pack_row(
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
+pub extern "C" fn sift_f2_kind_of_attribute(att: Option<&sift_abi::handles::FormDataPgAttribute>) -> c_int {
     run_store(None, SIFT_CELL_STR as i32, || {
-        let pi = unsafe { attr_pack_info(None, att.cast::<sift_abi::handles::FormDataPgAttribute>().as_ref(), 0)? };
+        let pi = attr_pack_info(None, att, 0)?;
         if pi.is_num64 {
             Ok(SIFT_CELL_INT as i32)
         } else if pi.attbyval {

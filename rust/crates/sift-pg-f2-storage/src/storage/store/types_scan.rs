@@ -242,7 +242,7 @@ pub(crate) struct ScanView<'a> {
 
 impl CSiftStoreScan {
     #[inline]
-    pub(crate) unsafe fn view(&self) -> ScanView<'_> {
+    pub(crate) fn view(&self) -> ScanView<'_> {
         unsafe {
             let opts = &*self.o;
             let store = &*self.store;
@@ -269,13 +269,13 @@ impl CSiftStoreScan {
     }
 
     #[inline]
-    pub(crate) unsafe fn pset(&self, pred: usize) -> &[u8] {
+    pub(crate) fn pset(&self, pred: usize) -> &[u8] {
         let bytes = super::types::SIFT_PRED_SET_BYTES;
         unsafe { crate::guard::opt_slice(self.psets.cast::<u8>().add(pred * bytes), bytes) }
     }
 
     #[inline]
-    pub(crate) unsafe fn pset_mut(&self, pred: usize) -> &mut [u8] {
+    pub(crate) fn pset_mut(&self, pred: usize) -> &mut [u8] {
         let bytes = super::types::SIFT_PRED_SET_BYTES;
         unsafe { crate::guard::opt_slice_mut(self.psets.cast::<u8>().add(pred * bytes), bytes) }
     }
@@ -339,18 +339,18 @@ impl CSiftStorePart {
     #[inline]
     pub(crate) fn read_view(&self, np: usize, nc: usize, nrows: usize) -> PartReadView<'_> {
         let pv = self.view();
-        unsafe { pv.read.view(np.min(pv.sv.preds.len()), nc.min(pv.sv.store.ncols.max(0) as usize), nrows) }
+        pv.read.view(np.min(pv.sv.preds.len()), nc.min(pv.sv.store.ncols.max(0) as usize), nrows)
     }
 
     #[inline]
     pub(crate) fn read_view_mut(&mut self, np: usize, nc: usize) -> PartReadMut<'_> {
         let pv = self.view();
         let (np, nc) = (np.min(pv.sv.preds.len()), nc.min(pv.sv.store.ncols.max(0) as usize));
-        unsafe { self.read_mut().view_mut(np, nc) }
+        self.read_mut().view_mut(np, nc)
     }
 
     #[inline]
-    pub(crate) unsafe fn scan_mut(&self) -> &mut CSiftStoreScan {
+    pub(crate) fn scan_mut(&self) -> &mut CSiftStoreScan {
         unsafe { &mut *self.s }
     }
 
@@ -360,7 +360,7 @@ impl CSiftStorePart {
     }
 
     #[inline]
-    pub(crate) unsafe fn pin_mut(&self) -> Result<&mut CSiftF2PartPin, SiftError> {
+    pub(crate) fn pin_mut(&self) -> Result<&mut CSiftF2PartPin, SiftError> {
         unsafe { self.pin.as_mut() }.ok_or_else(|| SiftError::invariant(ERR_MISSING_PART_PIN))
     }
 }
@@ -391,12 +391,12 @@ pub(crate) struct PartReadMut<'a> {
 }
 
 impl CSiftPartRead {
-    pub(crate) unsafe fn buffer(&self) -> Result<&CSiftF2GranuleBuf, sift_host::SiftError> {
+    pub(crate) fn buffer(&self) -> Result<&CSiftF2GranuleBuf, sift_host::SiftError> {
         unsafe { self.gb.as_ref() }.ok_or_else(|| sift_host::SiftError::invariant("missing granule buffer"))
     }
 
     #[inline]
-    pub(crate) unsafe fn view(&self, np: usize, nc: usize, nrows: usize) -> PartReadView<'_> {
+    pub(crate) fn view(&self, np: usize, nc: usize, nrows: usize) -> PartReadView<'_> {
         unsafe {
             PartReadView {
                 gb: self.gb.as_ref(),
@@ -412,7 +412,7 @@ impl CSiftPartRead {
     }
 
     #[inline]
-    pub(crate) unsafe fn view_mut(&mut self, np: usize, nc: usize) -> PartReadMut<'_> {
+    pub(crate) fn view_mut(&mut self, np: usize, nc: usize) -> PartReadMut<'_> {
         unsafe {
             PartReadMut {
                 gb: self.gb.as_mut(),

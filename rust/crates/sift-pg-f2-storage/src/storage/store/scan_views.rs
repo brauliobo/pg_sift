@@ -430,31 +430,29 @@ fn resolve_phys_leaf(p: &CSiftStorePart, ncols: c_int, leaf: c_int) -> c_int {
     }
 }
 fn load_group_leaves(p: &mut CSiftStorePart, ls: &[c_int]) -> Result<(), SiftError> {
-    unsafe {
-        let ncols = p.view().sv.store.ncols;
-        let mut chunks = Vec::with_capacity(ls.len());
-        for &leaf in ls {
-            let phys = resolve_phys_leaf(p, ncols, leaf);
-            if phys >= 0 && p.read_view(0, ncols.max(0) as usize, 0).views[leaf as usize].isnull.is_null() {
-                chunks.push(phys + 1);
-            }
+    let ncols = p.view().sv.store.ncols;
+    let mut chunks = Vec::with_capacity(ls.len());
+    for &leaf in ls {
+        let phys = resolve_phys_leaf(p, ncols, leaf);
+        if phys >= 0 && p.read_view(0, ncols.max(0) as usize, 0).views[leaf as usize].isnull.is_null() {
+            chunks.push(phys + 1);
         }
-        if !chunks.is_empty() {
-            let rel = p.rel();
-            let gb = p.read_mut().view_mut(0, 0).gb.ok_or_else(|| SiftError::invariant("missing granule buffer"))?;
-            let _ = pg_gbuf_ensure_chunks(rel, gb, &chunks)?;
-        }
-        for &leaf in ls {
-            let phys = resolve_phys_leaf(p, ncols, leaf);
-            if phys < 0 || !p.read_view(0, ncols.max(0) as usize, 0).views[leaf as usize].isnull.is_null() {
-                continue;
-            }
-            let lu = leaf as usize;
-            let v = leaf_view_for_phys(p, lu, phys, None, &[])?;
-            p.read_view_mut(0, ncols.max(0) as usize).views[lu] = v;
-        }
-        Ok(())
     }
+    if !chunks.is_empty() {
+        let rel = p.rel();
+        let gb = p.read_mut().view_mut(0, 0).gb.ok_or_else(|| SiftError::invariant("missing granule buffer"))?;
+        let _ = pg_gbuf_ensure_chunks(rel, gb, &chunks)?;
+    }
+    for &leaf in ls {
+        let phys = resolve_phys_leaf(p, ncols, leaf);
+        if phys < 0 || !p.read_view(0, ncols.max(0) as usize, 0).views[leaf as usize].isnull.is_null() {
+            continue;
+        }
+        let lu = leaf as usize;
+        let v = leaf_view_for_phys(p, lu, phys, None, &[])?;
+        p.read_view_mut(0, ncols.max(0) as usize).views[lu] = v;
+    }
+    Ok(())
 }
 fn leaf_view_for_phys(
     p: &mut CSiftStorePart,
@@ -797,8 +795,8 @@ pub(crate) fn store_scan_refuse_unsure(p: &CSiftStorePart) -> Result<(), SiftErr
         return Ok(());
     }
     let nc = pv.sv.store.ncols.max(0) as usize;
-    let rv = unsafe { pv.read.view(0, nc, 0) };
-    let nr = usize::from(unsafe { pv.read.buffer()? }.nrows);
+    let rv = pv.read.view(0, nc, 0);
+    let nr = usize::from(pv.read.buffer()?.nrows);
     let check_cols = unsafe { crate::guard::opt_slice(pv.scan.check_cols, pv.scan.ncheck as usize) };
     let mut slices: Vec<(&[bool], &[u8])> = Vec::new();
     for &col in check_cols {

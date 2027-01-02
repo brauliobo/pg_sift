@@ -43,7 +43,7 @@ struct StoreRowHost<'a> {
 impl PointRows for StoreRowHost<'_> {
     fn point_rows(&mut self) -> Result<Option<usize>, SiftError> {
         // SAFETY: `self.p` holds live point candidates and granule buffer.
-        let op_count = unsafe {
+        let op_count = {
             let pv = self.p.view();
             let gb = pv.read.buffer()?;
             crate::storage::store::filter::candidate_rows(&pv.read.cands, &mut self.point, gb.granule_id)?
@@ -110,78 +110,69 @@ impl RowEval for StoreRowHost<'_> {
         }
     }
     fn refine(&mut self, pred: usize) -> Result<bool, SiftError> {
-        unsafe {
-            let pv = self.p.view();
-            let pr = &pv.sv.preds[pred];
-            let col = pr.col as usize;
-            let cdef = pv.sv.schema.and_then(|sv| sv.col(col));
-            let views = pv.read.view(0, pv.sv.store.ncols.max(0) as usize, 0).views;
-            crate::storage::store::filter::refuse_int(cdef.map(|d| d), pr, &views[col], &mut self.cand, self.n)
-        }
+        let pv = self.p.view();
+        let pr = &pv.sv.preds[pred];
+        let col = pr.col as usize;
+        let cdef = pv.sv.schema.and_then(|sv| sv.col(col));
+        let views = pv.read.view(0, pv.sv.store.ncols.max(0) as usize, 0).views;
+        crate::storage::store::filter::refuse_int(cdef.map(|d| d), pr, &views[col], &mut self.cand, self.n)
     }
     fn eval(&mut self, pred: usize, word: usize, rows: u64) -> Result<RowAnswer, SiftError> {
-        unsafe {
-            let pv = self.p.view();
-            let pr = &pv.sv.preds[pred];
-            let col = pr.col as usize;
-            let cdef = pv.sv.schema.and_then(|sv| sv.col(col));
-            let pset = pv.scan.pset(pred);
-            let views = pv.read.view(0, pv.sv.store.ncols.max(0) as usize, 0).views;
-            let view = &views[col];
-            let mut no = 0u64;
-            let mut maybe = 0u64;
-            let mut bits = rows;
-            while bits != 0 {
-                let bit = bits.trailing_zeros();
-                bits &= bits - 1;
-                let op_verdict = crate::storage::store::filter::pred_row(
-                    cdef.map(|d| d),
-                    pr,
-                    pset,
-                    view,
-                    (word * 64 + bit as usize) as i32,
-                )?;
-                if op_verdict == 0 {
-                    no |= 1u64 << bit;
-                } else if op_verdict == 2 {
-                    maybe |= 1u64 << bit;
-                }
+        let pv = self.p.view();
+        let pr = &pv.sv.preds[pred];
+        let col = pr.col as usize;
+        let cdef = pv.sv.schema.and_then(|sv| sv.col(col));
+        let pset = pv.scan.pset(pred);
+        let views = pv.read.view(0, pv.sv.store.ncols.max(0) as usize, 0).views;
+        let view = &views[col];
+        let mut no = 0u64;
+        let mut maybe = 0u64;
+        let mut bits = rows;
+        while bits != 0 {
+            let bit = bits.trailing_zeros();
+            bits &= bits - 1;
+            let op_verdict = crate::storage::store::filter::pred_row(
+                cdef.map(|d| d),
+                pr,
+                pset,
+                view,
+                (word * 64 + bit as usize) as i32,
+            )?;
+            if op_verdict == 0 {
+                no |= 1u64 << bit;
+            } else if op_verdict == 2 {
+                maybe |= 1u64 << bit;
             }
-            Ok(RowAnswer { no, maybe })
         }
+        Ok(RowAnswer { no, maybe })
     }
 }
 impl PendingDeletes for StoreRowHost<'_> {
     fn may_hit(&mut self) -> Result<bool, SiftError> {
-        unsafe {
-            let pv = self.p.view();
-            if !self.is_table {
-                return Ok(pv.read.pend_hit);
-            }
-            if pv.px.is_none() && pv.sv.staged_px.is_none() {
-                return Ok(false);
-            }
-            let pin_mut = self.p.pin.as_mut().ok_or_else(|| SiftError::invariant("missing store part pin"))?;
-            let tidx_p = pg_pin_tidx(pv.sv.rel, pin_mut)?;
-            let g = pv.read.buffer()?.granule_id as usize;
-            let te = &tidx_p[g];
-            Ok(pv.px.is_some_and(|p| sift_pdel_idx_may_hit_granule(p, te))
-                || pv.sv.staged_px.is_some_and(|p| sift_pdel_idx_may_hit_granule(p, te)))
+        let pv = self.p.view();
+        if !self.is_table {
+            return Ok(pv.read.pend_hit);
         }
+        if pv.px.is_none() && pv.sv.staged_px.is_none() {
+            return Ok(false);
+        }
+        let pin_mut = self.p.pin_mut()?;
+        let tidx_p = pg_pin_tidx(pv.sv.rel, pin_mut)?;
+        let g = pv.read.buffer()?.granule_id as usize;
+        let te = &tidx_p[g];
+        Ok(pv.px.is_some_and(|p| sift_pdel_idx_may_hit_granule(p, te))
+            || pv.sv.staged_px.is_some_and(|p| sift_pdel_idx_may_hit_granule(p, te)))
     }
     fn load_tids(&mut self) -> Result<(), SiftError> {
-        unsafe {
-            store_ensure_want_chunks(self.p, None, true)?;
-            let gb =
-                self.p.read_mut().view_mut(0, 0).gb.ok_or_else(|| SiftError::invariant("missing granule buffer"))?;
-            let tids = pg_gbuf_tids(gb)?.as_ptr();
-            self.p.read_mut().tids = tids;
-        }
+        store_ensure_want_chunks(self.p, None, true)?;
+        let gb = self.p.read_mut().view_mut(0, 0).gb.ok_or_else(|| SiftError::invariant("missing granule buffer"))?;
+        let tids = pg_gbuf_tids(gb)?.as_ptr();
+        self.p.read_mut().tids = tids;
         Ok(())
     }
     fn deleted(&mut self, word: usize, rows: u64) -> Result<u64, SiftError> {
         let pv = self.p.view();
-        let tids = unsafe { pv.read.view(0, 0, self.n.max(0) as usize) }.tids;
+        let tids = pv.read.view(0, 0, self.n.max(0) as usize).tids;
         let mut gone = 0u64;
         let mut bits = rows;
         while bits != 0 {
@@ -307,7 +298,7 @@ fn write_batch(
     deferred: bool,
 ) {
     let pv = p.view();
-    let rv = unsafe { r.view(0, pv.sv.store.ncols.max(0) as usize, n) };
+    let rv = r.view(0, pv.sv.store.ncols.max(0) as usize, n);
     *b = CScanBatchView {
         views: if rv.views.is_empty() { ptr::null_mut() } else { rv.views.as_ptr().cast_mut() },
         tid: if rv.tids.is_empty() { ptr::null() } else { rv.tids.as_ptr() },

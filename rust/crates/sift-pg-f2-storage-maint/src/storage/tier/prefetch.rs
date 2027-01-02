@@ -242,19 +242,13 @@ impl RustTierPrefetch {
             || self.queue[self.qhead..].iter().any(|q| q.stream_off <= at && at < q.stream_off + q.len)
     }
 }
-pub unsafe extern "C" fn sift_tier_pf_open(via: *const CTierVia, r: *mut SiftTierRemote) -> *mut RustTierPrefetch {
+pub extern "C" fn sift_tier_pf_open(via: Option<&CTierVia>, r: Option<&mut SiftTierRemote>) -> *mut RustTierPrefetch {
+    let (Some(&v), Some(r)) = (via, r) else { return ptr::null_mut() };
     unsafe {
-        if via.is_null() || r.is_null() {
+        if v.be.is_null() || (*v.be).is_local {
             return ptr::null_mut();
         }
-        let v = *via;
-        if v.be.is_null() {
-            return ptr::null_mut();
-        }
-        if (*v.be).is_local {
-            return ptr::null_mut();
-        }
-        let mut remote = ptr::NonNull::from(&mut *r.cast::<CTierRemote>());
+        let mut remote = ptr::NonNull::from(&mut *ptr::from_mut(r).cast::<CTierRemote>());
         let part = remote.as_ref();
         if !part.pf.is_null() || part.index_levels > 0 || part.ranges.is_null() {
             return ptr::null_mut();
@@ -342,12 +336,9 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(pf: *mut RustTierPrefetch, raw: *c
         state.dispatch(owner);
     }
 }
-pub unsafe extern "C" fn sift_tier_pf_advance(pf: *mut RustTierPrefetch, cursor_off: u64) {
-    if pf.is_null() {
-        return;
-    }
-    let owner = pf as usize;
-    let state = unsafe { &mut *pf };
+pub extern "C" fn sift_tier_pf_advance(pf: Option<&mut RustTierPrefetch>, cursor_off: u64) {
+    let Some(state) = pf else { return };
+    let owner = ptr::from_mut(state) as usize;
     if cursor_off > state.cursor_off {
         state.cursor_off = cursor_off;
         state.evict_behind(cursor_off);
@@ -455,7 +446,7 @@ pub(crate) fn sift_rs_tier_pf_table_step(
             }
         }
         let dg = gdir_s[g as usize];
-        sift_tier_pf_advance(pf, gs_off + dg.data_off);
+        sift_tier_pf_advance(pf.as_mut(), gs_off + dg.data_off);
         Ok(())
     }
 }

@@ -124,34 +124,25 @@ fn scope_memo_stamp(nkeys: c_int) -> Result<Option<(u64, u64, u32)>, SiftError> 
 fn memo_key(base_oid: u32, summary_oid: u32, ord: c_int, ks: &[i64]) -> ScopeMemoKey {
     ScopeMemoKey { base_oid, summary_oid, ord, keys: ks.to_vec() }
 }
-pub unsafe extern "C" fn sift_rs_scope_readable(rel: *mut sift_abi::HostRel) -> bool {
-    unsafe {
-        let open = sift_pg_base::pg::held(rel);
-
-        run_store(Some(open), false, || super::op_dispatch_meta::scoped(open))
-    }
+pub extern "C" fn sift_rs_scope_readable(rel: Option<&sift_abi::HostRel>) -> bool {
+    let Some(open) = rel else { return false };
+    run_store(Some(open), false, || super::op_dispatch_meta::scoped(open))
 }
-pub unsafe extern "C" fn sift_rs_scope_layout(
-    rel: *mut sift_abi::HostRel,
+pub extern "C" fn sift_rs_scope_layout(
+    rel: Option<&sift_abi::HostRel>,
     ord: c_int,
-    out: *mut SiftScopeLayout,
+    out: Option<&mut SiftScopeLayout>,
 ) -> bool {
-    unsafe {
-        let open = sift_pg_base::pg::held(rel);
-
-        run_store(Some(open), false, || super::op_dispatch_meta::scope_layout(open, open, &mut *out, ord))
-    }
+    let (Some(open), Some(out)) = (rel, out) else { return false };
+    run_store(Some(open), false, || super::op_dispatch_meta::scope_layout(open, open, out, ord))
 }
-pub unsafe extern "C" fn sift_rs_scope_derived_layout(
-    base: *mut sift_abi::HostRel,
-    summary: *mut sift_abi::HostRel,
-    out: *mut SiftScopeLayout,
+pub extern "C" fn sift_rs_scope_derived_layout(
+    base: Option<&sift_abi::HostRel>,
+    summary: Option<&sift_abi::HostRel>,
+    out: Option<&mut SiftScopeLayout>,
 ) -> bool {
-    unsafe {
-        run_store(base.cast::<sift_abi::HostRel>().as_ref(), false, || {
-            super::op_dispatch_meta::scope_layout(&*base, &*summary, &mut *out, 0)
-        })
-    }
+    let (Some(base), Some(summary), Some(out)) = (base, summary, out) else { return false };
+    run_store(Some(base), false, || super::op_dispatch_meta::scope_layout(base, summary, out, 0))
 }
 pub extern "C" fn sift_rs_scope_key_codes(key_type: u32, typid: u32) -> bool {
     sift_keymap_same_kind(key_type, typid) || (sift_scope_word_type(key_type) && typid == key_type)
@@ -225,7 +216,6 @@ pub unsafe extern "C" fn sift_rs_scope_upper_paths(
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) {
-    // SAFETY: PostgreSQL gives the relations of the query that it plans.
     run_store(None, (), || unsafe {
         sift_pg_base::pg::planning::planning(root.cast(), |query| {
             (crate::host::bindings().agg.scope_upper_paths)(
@@ -243,7 +233,6 @@ pub unsafe extern "C" fn sift_rs_scope_topk_paths(
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
-    // SAFETY: PostgreSQL gives the relations of the query that it plans.
     run_store(None, (), || unsafe {
         sift_pg_base::pg::planning::planning(root.cast(), |query| {
             (crate::host::bindings().agg.scope_topk_paths)(
@@ -262,11 +251,11 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
     ix: *mut sift_abi::HostIndexOptInfo,
     fact_att: i16,
     pairs_att: i16,
-    ord: *mut c_int,
-    keys: *mut *mut sift_pg_sys::pg::Expr,
-    summary: *mut u32,
+    ord: Option<&mut c_int>,
+    keys: Option<&mut *mut sift_pg_sys::pg::Expr>,
+    summary: Option<&mut u32>,
 ) -> bool {
-    // SAFETY: the planner gives relations of its query, and where the route goes; `summary` may be null.
+    let (Some(ord), Some(keys)) = (ord, keys) else { return false };
     run_store(None, false, || unsafe {
         let atts = [fact_att, pairs_att];
         let route = sift_pg_base::pg::planning::planning(root.cast(), |query| {
@@ -276,13 +265,15 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
                 [fact, pairs].map(|r| query.given(r.cast())),
                 query.given(ix.cast()),
                 atts,
-                !summary.is_null(),
+                summary.is_some(),
             )?;
             Ok::<_, SiftError>(route.map(|(ord, keys, oid)| (ord, keys.as_ptr().cast(), oid)))
         })?;
         if let Some((found, given, index)) = route {
             (*ord, *keys) = (found, given);
-            sift_pg_base::guard::write_opt(summary, index);
+            if let Some(s) = summary {
+                *s = index;
+            }
         }
         Ok(route.is_some())
     })
@@ -293,10 +284,10 @@ pub unsafe extern "C" fn sift_rs_scope_route_member(
     dim: *mut sift_abi::HostRelOptInfo,
     ix: *mut sift_abi::HostIndexOptInfo,
     fact_att: i16,
-    ord: *mut c_int,
-    summary: *mut u32,
+    ord: Option<&mut c_int>,
+    summary: Option<&mut u32>,
 ) -> bool {
-    // SAFETY: the planner gives relations of its query, and where the route goes.
+    let (Some(ord), Some(summary)) = (ord, summary) else { return false };
     run_store(None, false, || unsafe {
         let route = sift_pg_base::pg::planning::planning(root.cast(), |query| {
             (crate::host::bindings().agg.scope_route_member)(
@@ -612,9 +603,16 @@ pub unsafe extern "C" fn sift_rs_scope_probe_members(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_router_counts(r: *const CSiftScopeRouter, kept: *mut i64, total: *mut i64) {
-    unsafe {
-        kept.write((*r).kept as i64);
-        total.write(i64::from((*r).n));
+pub extern "C" fn sift_rs_scope_router_counts(
+    r: Option<&CSiftScopeRouter>,
+    kept: Option<&mut i64>,
+    total: Option<&mut i64>,
+) {
+    let Some(r) = r else { return };
+    if let Some(k) = kept {
+        *k = r.kept as i64;
+    }
+    if let Some(t) = total {
+        *t = i64::from(r.n);
     }
 }

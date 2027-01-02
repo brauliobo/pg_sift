@@ -41,20 +41,26 @@ use crate::f2::storage::compact::runner::f2cv_op::{
 use crate::host::{DeadRowRule, SettleLimits, VacuumTable, settle};
 use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
 use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_visit;
-pub unsafe extern "C" fn sift_vm_dirty_capture(
-    ds: *mut sift_abi::handles::SiftVmDirtySet,
-    heap: *mut HostRel,
+pub extern "C" fn sift_vm_dirty_capture(
+    ds: Option<&mut sift_abi::handles::SiftVmDirtySet>,
+    heap: Option<&HostRel>,
     vm_flag: u8,
     mut limit: u32,
 ) -> u32 {
+    let Some(ds) = ds else { return 0 };
+    let ds = ptr::from_mut(ds).cast::<CVmDirtySet>();
     unsafe {
         let (mut nblocks, mut nvm) = (0u32, 0u32);
-        if heap.is_null() || !sift_f2v_vm_bounds(heap, &mut nblocks, &mut nvm) || nvm == 0 {
-            ds.cast::<CVmDirtySet>().write(CVmDirtySet { all_dirty: true, ..Default::default() });
+        let Some(heap) = heap else {
+            ds.write(CVmDirtySet { all_dirty: true, ..Default::default() });
+            return 0;
+        };
+        let heap = heap.as_ptr();
+        if !sift_f2v_vm_bounds(heap, &mut nblocks, &mut nvm) || nvm == 0 {
+            ds.write(CVmDirtySet { all_dirty: true, ..Default::default() });
             return 0;
         }
         limit = limit.min(nblocks);
-        let ds = ds.cast::<CVmDirtySet>();
         ds.write(sift_vm_dirty_init(limit));
         let dirty = &mut *ds;
         let nwords = SIFT_VM_MAPSIZE / 8;
@@ -78,10 +84,8 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
         u64::from(nblocks).min(u64::from(nvm) * u64::from(SIFT_VM_BLOCKS_PER_PAGE)) as u32
     }
 }
-pub unsafe extern "C" fn sift_vm_dirty_build(ds: *mut sift_abi::handles::SiftVmDirtySet, heap: *mut HostRel) {
-    unsafe {
-        let _ = sift_vm_dirty_capture(ds, heap, VISIBILITYMAP_ALL_VISIBLE, PG_MAX_BLOCK_NUMBER);
-    }
+pub extern "C" fn sift_vm_dirty_build(ds: Option<&mut sift_abi::handles::SiftVmDirtySet>, heap: Option<&HostRel>) {
+    let _ = sift_vm_dirty_capture(ds, heap, VISIBILITYMAP_ALL_VISIBLE, PG_MAX_BLOCK_NUMBER);
 }
 pub unsafe extern "C" fn sift_maint_par_worker_run(
     heap: *mut HostRel,

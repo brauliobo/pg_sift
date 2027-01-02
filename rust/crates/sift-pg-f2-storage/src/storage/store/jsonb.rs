@@ -444,17 +444,17 @@ fn sealed_paths(
 pub extern "C" fn sift_f2_jsonb_member_leaf(relid: u32, att: c_int, path: Option<&sift_abi::PgList>) -> c_int {
     run_store(None, -1, || unsafe { resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path, 1) })
 }
-pub unsafe extern "C" fn sift_f2_jsonb_path_declared(
+pub extern "C" fn sift_f2_jsonb_path_declared(
     relid: u32,
     is_table: bool,
     att: c_int,
-    path: *const sift_abi::PgList,
+    path: Option<&sift_abi::PgList>,
 ) -> bool {
     if is_table {
         return true;
     }
     run_store(None, false, || unsafe {
-        Ok(resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path.as_ref(), 2)? != 0)
+        Ok(resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path, 2)? != 0)
     })
 }
 pub fn sift_f2_path_granule_exact(
@@ -465,24 +465,22 @@ pub fn sift_f2_path_granule_exact(
 ) -> bool {
     run_store(Some(rel), false, || path_granule_exact_impl(rel, part, dir, exc))
 }
-pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(rel: *mut sift_abi::HostRel, _is_table: bool) -> bool {
-    unsafe {
-        run_store(rel.as_ref(), false, || {
-            let rel = &*rel;
-            let pend_pending = super::op_dispatch::stage_pending(rel)?;
-            if pend_pending {
-                return Ok(false);
-            }
-            let pl_op_plan = super::op_dispatch::cached_plan(rel, false)?;
-            let pl = pl_op_plan;
-            if pl.has_tails() {
-                let tails = pl.tails();
-                return Ok(tails.iter().all(|t| t.l0_head == PG_INVALID_BLOCK));
-            }
-            let parts = pl.partitions();
-            Ok(parts.iter().all(|e| partentry_disk_tail_blk(e) == PG_INVALID_BLOCK))
-        })
-    }
+pub extern "C" fn sift_f2_jsonb_paths_plan_cheap(rel: Option<&sift_abi::HostRel>, _is_table: bool) -> bool {
+    let Some(rel) = rel else { return false };
+    run_store(Some(rel), false, || {
+        let pend_pending = super::op_dispatch::stage_pending(rel)?;
+        if pend_pending {
+            return Ok(false);
+        }
+        let pl_op_plan = super::op_dispatch::cached_plan(rel, false)?;
+        let pl = pl_op_plan;
+        if pl.has_tails() {
+            let tails = pl.tails();
+            return Ok(tails.iter().all(|t| t.l0_head == PG_INVALID_BLOCK));
+        }
+        let parts = pl.partitions();
+        Ok(parts.iter().all(|e| partentry_disk_tail_blk(e) == PG_INVALID_BLOCK))
+    })
 }
 fn run_sealed_paths(
     rel: &sift_abi::HostRel,
@@ -525,16 +523,16 @@ pub extern "C" fn sift_rs_dict_has_dict32(relid: u32, is_table: bool, att: c_int
         super::op_dispatch_meta::leaf_holds(u64::from(relid), is_table, att, super::types::SAGG_C_TEXT as c_int)
     })
 }
-pub unsafe extern "C" fn sift_rs_jsonb_key_leaf(
+pub extern "C" fn sift_rs_jsonb_key_leaf(
     relid: u32,
     _is_table: bool,
     att: c_int,
-    path: *const sift_abi::PgList,
+    path: Option<&sift_abi::PgList>,
 ) -> c_int {
     run_store(None, -1, || unsafe {
-        if sift_pg_base::pg::list_len(path.cast_mut()) > 1 {
-            return resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path.as_ref(), 0);
+        if path.is_some_and(|p| sift_pg_base::pg::list_len(ptr::from_ref(p).cast_mut()) > 1) {
+            return resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path, 0);
         }
-        super::op_dispatch_meta::key_leaf(&*store_from_oid_impl(relid)?.as_ptr(), path.as_ref(), att)
+        super::op_dispatch_meta::key_leaf(&*store_from_oid_impl(relid)?.as_ptr(), path, att)
     })
 }

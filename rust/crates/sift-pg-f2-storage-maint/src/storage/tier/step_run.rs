@@ -163,25 +163,23 @@ fn sweep_store(
     }
 }
 pub(crate) fn tier_reclaim_impl(rel: &sift_abi::HostRel, pol: &CSiftTierPolicy) -> Result<c_int, SiftError> {
-    unsafe {
-        let pr = *pol;
-        if pr.db_oid != my_db_oid() {
-            return Ok(0);
-        }
-        let s = Step { rel, store: ptr::null_mut(), horizon: 0, now: current_ts(), keep_dead: false };
-        let be = sift_tier_backend(&pr);
-        let t = TierRun { pol: pr, be, slot: 0, cutoff: 0 };
-        let mut tally = CTierSweepTally { deleted: 0, marked: 0, waiting: 0, busy: false, _pad: [0; 3] };
-        let mut err = SiftTierErrC::default();
-        let st = sweep_store(&s, &t, &mut tally, &mut err)?;
-        if tally.busy {
-            return Ok(-1);
-        }
-        if st != SIFT_TIER_OK {
-            return Err(tier_error(st, &err, "cannot sweep the object store"));
-        }
-        Ok((tally.marked + tally.waiting) as i32)
+    let pr = *pol;
+    if pr.db_oid != my_db_oid() {
+        return Ok(0);
     }
+    let s = Step { rel, store: ptr::null_mut(), horizon: 0, now: current_ts(), keep_dead: false };
+    let be = sift_tier_backend(Some(&pr));
+    let t = TierRun { pol: pr, be, slot: 0, cutoff: 0 };
+    let mut tally = CTierSweepTally { deleted: 0, marked: 0, waiting: 0, busy: false, _pad: [0; 3] };
+    let mut err = SiftTierErrC::default();
+    let st = sweep_store(&s, &t, &mut tally, &mut err)?;
+    if tally.busy {
+        return Ok(-1);
+    }
+    if st != SIFT_TIER_OK {
+        return Err(tier_error(st, &err, "cannot sweep the object store"));
+    }
+    Ok((tally.marked + tally.waiting) as i32)
 }
 fn tier_step(s: &Step<'_>, t: &mut TierRun) -> Result<bool, SiftError> {
     unsafe {
