@@ -36,7 +36,7 @@ struct Evaluation<'a> {
 impl<'a> Evaluation<'a> {
     /// # Safety
     /// `inputs` points to one live vector for each input of `x`, each with values for every row that is evaluated.
-    unsafe fn new(
+    fn new(
         x: &'a mut CSiftAggPgExpr,
         inputs: &'a [PgRef<'a, CSiftVec>],
         sel: Option<&'a CSiftBatchSel>,
@@ -280,7 +280,7 @@ impl ExprEvalHost for Evaluation<'_> {
             && let Some(out) = self.out.as_deref_mut()
         {
             // SAFETY: the output buffer has room for the widest value of every row of a batch.
-            unsafe { copy_rows(v, take, w, out) };
+            copy_rows(v, take, w, out);
         }
         Ok(())
     }
@@ -412,10 +412,10 @@ impl ExprEvalHost for Evaluation<'_> {
 }
 /// # Safety
 /// `v` and `out` hold a value of their type for each row of word `w` selected by `take`.
-unsafe fn copy_rows(v: &CSiftVec, take: u64, w: u16, out: &mut CSiftVxOut) {
+fn copy_rows(v: &CSiftVec, take: u64, w: u16, out: &mut CSiftVxOut) {
     let first = usize::from(w) * 64;
     let rows = first + 64 - take.leading_zeros() as usize;
-    unsafe fn copy<S: Copy, D>(
+    fn copy<S: Copy, D>(
         v: &CSiftVec,
         out: &mut CSiftVxOut,
         (first, rows, take): (usize, usize, u64),
@@ -476,21 +476,17 @@ pub(super) fn publish_result(
 /// Leaves the value of row `r` in `x`.
 /// # Safety
 /// `inputs` points to one live vector for each input of `x`, each with a value for row `r`.
-pub unsafe fn eval_one(x: &mut CSiftAggPgExpr, inputs: &[PgRef<'_, CSiftVec>], r: u16) -> Result<(), SiftError> {
+pub fn eval_one(x: &mut CSiftAggPgExpr, inputs: &[PgRef<'_, CSiftVec>], r: u16) -> Result<(), SiftError> {
     // SAFETY: passed on to the caller.
-    unsafe { Evaluation::new(x, inputs, None, None, SVEC_DATUM) }.eval_and_store(r)
+    Evaluation::new(x, inputs, None, None, SVEC_DATUM).eval_and_store(r)
 }
 /// Leaves the values of the selected rows in `x`.
 /// # Safety
 /// `inputs` points to one live vector for each input of `x`, each with values for the selected rows.
-pub unsafe fn evaluate(
-    x: &mut CSiftAggPgExpr,
-    inputs: &[PgRef<'_, CSiftVec>],
-    sel: &CSiftBatchSel,
-) -> Result<(), SiftError> {
+pub fn evaluate(x: &mut CSiftAggPgExpr, inputs: &[PgRef<'_, CSiftVec>], sel: &CSiftBatchSel) -> Result<(), SiftError> {
     let vec_type = derived_vector_type(x)?;
     // SAFETY: passed on to the caller.
-    let mut run = unsafe { Evaluation::new(x, inputs, Some(sel), None, vec_type) };
+    let mut run = Evaluation::new(x, inputs, Some(sel), None, vec_type);
     let (args, plan) = (run.coalesce_args(), &run.x.coal);
     let (active, simple) = (plan.active, plan.all_simple);
     run_pgexpr_eval(&mut run, active, simple, &args, &sel.mask, sel.n_raw)
@@ -498,7 +494,7 @@ pub unsafe fn evaluate(
 /// Writes the values of the selected rows to `out`.
 /// # Safety
 /// As for `evaluate`, and the buffer of `out` has room for a result of every row of a batch.
-pub unsafe fn derive(
+pub fn derive(
     x: &mut CSiftAggPgExpr,
     inputs: &[PgRef<'_, CSiftVec>],
     sel: &CSiftBatchSel,
@@ -506,7 +502,7 @@ pub unsafe fn derive(
 ) -> Result<(), SiftError> {
     let vec_type = derived_vector_type(x)?;
     // SAFETY: passed on to the caller.
-    let mut run = unsafe { Evaluation::new(x, inputs, Some(sel), Some(out), vec_type) };
+    let mut run = Evaluation::new(x, inputs, Some(sel), Some(out), vec_type);
     let (args, plan) = (run.coalesce_args(), &run.x.coal);
     let (active, simple) = (plan.active, plan.all_simple);
     run_pgexpr_derive(&mut run, active, simple, &args, &sel.mask, sel.n_raw, sel.all_active)
@@ -514,7 +510,7 @@ pub unsafe fn derive(
 /// Writes the value of row `r` to `out`, and clears `all_valid` when it is null.
 /// # Safety
 /// As for `eval_one`, and the buffer of `out` has room for a result of every row of a batch.
-pub unsafe fn derive_row(
+pub fn derive_row(
     x: &mut CSiftAggPgExpr,
     inputs: &[PgRef<'_, CSiftVec>],
     r: u16,
@@ -523,7 +519,7 @@ pub unsafe fn derive_row(
 ) -> Result<(), SiftError> {
     let vec_type = derived_vector_type(x)?;
     // SAFETY: passed on to the caller.
-    let mut run = unsafe { Evaluation::new(x, inputs, None, Some(out), vec_type) };
+    let mut run = Evaluation::new(x, inputs, None, Some(out), vec_type);
     let (args, plan) = (run.coalesce_args(), &run.x.coal);
     let (active, simple) = (plan.active, plan.all_simple);
     run_derive_row(&mut run, active, simple, &args, r, all_valid)

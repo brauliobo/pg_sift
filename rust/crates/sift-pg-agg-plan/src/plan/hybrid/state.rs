@@ -446,7 +446,7 @@ impl<'pg> HybShell<'pg> {
     /// # Safety
     /// `io.subject` must identify a live PostgreSQL `HybShell` custom scan state for the duration of use.
     #[inline]
-    pub(super) unsafe fn from_callback(io: &'pg crate::plan::s1::host::S1Io) -> Result<Self, SiftError> {
+    pub(super) fn from_callback(io: &'pg crate::plan::s1::host::S1Io) -> Result<Self, SiftError> {
         unsafe { PgRef::from_raw(crate::pg::node_ptr(io.subject)) }
             .map(Self)
             .ok_or_else(|| SiftError::invalid("sift: null hybrid shell"))

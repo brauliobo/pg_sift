@@ -318,7 +318,7 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
     }
     Ok(true)
 }
-pub(crate) unsafe fn dimcache_keyed_open<'a>(
+pub(crate) fn dimcache_keyed_open<'a>(
     ps: Option<PgRef<'a, PlanState>>,
     parent: Option<PgRef<'a, sift_abi::HostMemCtx>>,
 ) -> Result<Option<NonNull<RsKeyedDim<'a>>>, SiftError> {

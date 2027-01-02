@@ -164,7 +164,7 @@ impl FuseDepsCtx {
 unsafe extern "C" {
     fn sift_pg_plan_query_state(qd: *const c_void, plan: *mut *mut c_void) -> *mut sift_abi::PgExecutorState;
 }
-pub unsafe fn fuse_dependencies(qd: NodeOpt<'_>) {
+pub fn fuse_dependencies(qd: NodeOpt<'_>) {
     unsafe {
         let mut plan = ptr::null_mut();
         let estate = sift_pg_plan_query_state(qd.as_ptr().cast_const().cast(), &raw mut plan);

@@ -481,7 +481,7 @@ unsafe extern "C-unwind" fn next_part(node: *mut pg::Node, parts: *mut c_void) -
 ///
 /// # Safety
 /// Raises an error when memory runs out: nothing with a destructor may be live.
-unsafe fn stored(payload: &[u8], length: i16) -> pg::Datum {
+fn stored(payload: &[u8], length: i16) -> pg::Datum {
     let header = if length == -1 { pg::VARHDRSZ as usize } else { 0 };
     let size = header + payload.len();
     // SAFETY: the allocation has room for the header, the payload and a final zero.

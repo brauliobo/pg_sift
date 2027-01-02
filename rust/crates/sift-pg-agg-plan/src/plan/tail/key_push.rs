@@ -820,7 +820,7 @@ pub fn sift_agg_distinct_tests(d: NodeOpt<'_>) -> Result<NodeOpt<'_>, sift_host:
     run_plan_tail_entry(12, &host, &[u64_p(d.as_ptr())], &mut out)?;
     Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(out[0])) })
 }
-pub unsafe fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
+pub fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
     if !crate::plan::bridge::ast_helpers::sift_agg_query_has_or(query) {
         return;
     }

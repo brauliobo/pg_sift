@@ -43,7 +43,7 @@ pub unsafe fn gj_bits_get(b: NodeOpt<'_>, ord: u64) -> Result<bool, SiftError> {
     let mut owned = unsafe { PgOwned::<GjBits>::from_opaque(b.as_ptr().cast()) }?;
     owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?.get(ord)
 }
-pub unsafe fn gj_bits_set(b: NodeOpt<'_>, ord: u64) -> Result<(), SiftError> {
+pub fn gj_bits_set(b: NodeOpt<'_>, ord: u64) -> Result<(), SiftError> {
     // SAFETY: the frame keeps the owner live and serializes access to it.
     let mut owned = unsafe { PgOwned::<GjBits>::from_opaque(b.as_ptr().cast()) }?;
     owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?.set(ord)
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn sift_star_probe(d: *const CSiftStarDim, p: *const CSift
 pub unsafe fn sift_star_intersect_empty(input: &CSiftStarIntersectIn) -> bool {
     unsafe { with_intersect(input, sift_rs_star_intersect_empty) }
 }
-pub unsafe fn sift_star_intersect_pushes(
+pub fn sift_star_intersect_pushes(
     inp: &CSiftStarIntersectIn,
     src: u32,
     fit: bool,

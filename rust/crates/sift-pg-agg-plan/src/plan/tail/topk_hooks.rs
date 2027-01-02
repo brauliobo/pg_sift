@@ -445,16 +445,16 @@ fn pg_hooks_ext(
     }
     Ok(out)
 }
-pub unsafe fn sift_agg_rows_count_of(q: NodeOpt<'_>) -> NodeOpt<'_> {
+pub fn sift_agg_rows_count_of(q: NodeOpt<'_>) -> NodeOpt<'_> {
     unsafe { run_pg(None, || rows_count_of_impl(q)) }
 }
-pub unsafe fn sift_agg_topk_of(q: NodeOpt<'_>) -> u32 {
+pub fn sift_agg_topk_of(q: NodeOpt<'_>) -> u32 {
     unsafe { run_pg(0, || topk_of_impl(q)) }
 }
 pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
     unsafe { run_pg(0, || limit_of_impl(PgRef::from_raw(q.cast()))) }
 }
-pub unsafe fn sift_agg_topk_items(
+pub fn sift_agg_topk_items(
     q: Option<PgRef<'_, sys::Query>>,
     scan_tlist: PgListRef<'_, sys::TargetEntry>,
     s: &mut CSiftAggSpec,

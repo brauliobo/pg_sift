@@ -31,7 +31,7 @@ fn note_fail(f: &mut CVexprFail, row: i32, kind: u8) {
         f.kind = kind;
     }
 }
-pub unsafe fn vx_ext_load_str_col(dst: &mut CSiftVec, s: &CSiftVec, n: u16) {
+pub fn vx_ext_load_str_col(dst: &mut CSiftVec, s: &CSiftVec, n: u16) {
     unsafe {
         let nw = words_for_rows(n);
         let tail = tail_mask_u16(n);
@@ -72,7 +72,7 @@ pub unsafe fn vx_ext_load_str_col(dst: &mut CSiftVec, s: &CSiftVec, n: u16) {
         }
     }
 }
-pub unsafe fn vx_ext_load_str_const(dst: &mut CSiftVec, sv: &CSiftStrView, n: u16) {
+pub fn vx_ext_load_str_const(dst: &mut CSiftVec, sv: &CSiftStrView, n: u16) {
     unsafe {
         let val = *sv;
         dst.clear_valid();
@@ -95,7 +95,7 @@ pub struct VxExtArithI16Args {
     pub n: u16,
     pub f: *mut CVexprFail,
 }
-pub unsafe fn vx_ext_arith_i16(VxExtArithI16Args { o, x, y, c, bk, code, chk, n, f }: VxExtArithI16Args) {
+pub fn vx_ext_arith_i16(VxExtArithI16Args { o, x, y, c, bk, code, chk, n, f }: VxExtArithI16Args) {
     unsafe {
         match code {
             VEXPR_ADD => vx_add_i16(o, x, y, c, bk, chk, n, f),
@@ -120,7 +120,7 @@ pub struct VxExtArithF32Args {
     pub n: u16,
     pub f: *mut CVexprFail,
 }
-pub unsafe fn vx_ext_arith_f32(VxExtArithF32Args { o, x, y, c, bk, code, chk, n, f }: VxExtArithF32Args) {
+pub fn vx_ext_arith_f32(VxExtArithF32Args { o, x, y, c, bk, code, chk, n, f }: VxExtArithF32Args) {
     unsafe {
         match code {
             VEXPR_ADD => vx_add_f32(o, x, y, c, bk, chk, n, f),
@@ -137,7 +137,7 @@ pub fn sift_rs_vx_before_fail<'a>(out: &'a mut [u64], mask: &'a [u64], fail: &CV
     mask_before_fail(out, mask, fail.row);
     out
 }
-pub unsafe fn sift_rs_vx_drop_dead(
+pub fn sift_rs_vx_drop_dead(
     dst: &mut CSiftVec,
     output: CSiftVecParts,
     fail: &CVexprFail,
@@ -165,7 +165,7 @@ pub enum StringOperand<'a> {
     Column(&'a CSiftVec),
     Constant(&'a CSiftStrView),
 }
-pub unsafe fn sift_rs_vx_cmp_str_byte(
+pub fn sift_rs_vx_cmp_str_byte(
     av_v: &CSiftVec,
     rhs: StringOperand<'_>,
     cmp: u32,
@@ -197,7 +197,7 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
         }
     }
 }
-pub unsafe fn sift_rs_vx_str_substr(
+pub fn sift_rs_vx_str_substr(
     d: &mut CSiftVec,
     a: &CSiftVec,
     start: &CSiftVec,
@@ -291,7 +291,7 @@ pub fn sift_rs_vx_like_ascii_ic(shape: u32, c_ctype: bool, has_ik: bool, needle:
     let (nd, sb) = (needle, s);
     like_ascii_ic(shape, c_ctype, has_ik, nd, sb)
 }
-pub unsafe fn sift_rs_vx_concat_valid(dst: &mut CSiftVec, av: &CSiftVec, bv: &CSiftVec, strict: bool, n: u16) {
+pub fn sift_rs_vx_concat_valid(dst: &mut CSiftVec, av: &CSiftVec, bv: &CSiftVec, strict: bool, n: u16) {
     unsafe {
         if strict {
             dst.all_valid = av.all_valid && bv.all_valid;

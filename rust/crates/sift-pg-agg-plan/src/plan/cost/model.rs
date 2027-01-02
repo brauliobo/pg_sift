@@ -93,7 +93,7 @@ struct BorrowedCardStatsView<'a> {
     joints: &'a [SiftCardJoint],
 }
 impl<'a> BorrowedCardStatsView<'a> {
-    unsafe fn from_c(s: &'a SiftCardStatsView) -> Self {
+    fn from_c(s: &'a SiftCardStatsView) -> Self {
         unsafe {
             let ncols = s.ncols as usize;
             let n_sample = s.n_sample as usize;
@@ -128,7 +128,7 @@ impl<'a> BorrowedCardStatsView<'a> {
             }
         }
     }
-    unsafe fn scope_only(s: &'a SiftCardStatsView) -> Self {
+    fn scope_only(s: &'a SiftCardStatsView) -> Self {
         let scope = unsafe { c_slice(s.scope, s.n_scope as usize) };
         Self {
             total_live_rows: s.total_live_rows,
@@ -218,7 +218,7 @@ struct BorrowedCardQuery<'a> {
     has_uncovered: bool,
 }
 impl<'a> BorrowedCardQuery<'a> {
-    unsafe fn from_c(q: &'a SiftCardQuery) -> Self {
+    fn from_c(q: &'a SiftCardQuery) -> Self {
         let preds = unsafe { c_slice(q.preds, q.npreds as usize) };
         let payload_cols = unsafe { c_slice(q.payload_cols, q.npayload as usize) };
         Self {
@@ -278,37 +278,32 @@ impl CardQuerySource for BorrowedCardQuery<'_> {
         self.payload_cols
     }
 }
-pub unsafe fn sift_rs_card_estimate(sv: &SiftCardStatsView, qv: &SiftCardQuery, ov: &mut SiftCardEst) {
-    unsafe {
-        let (view, query) = (BorrowedCardStatsView::from_c(sv), BorrowedCardQuery::from_c(qv));
-        let est = card_estimate_from(&view, &query);
-        *ov = SiftCardEst {
-            total_live_rows: est.total_live_rows,
-            est_rows: est.est_rows,
-            selectivity: est.selectivity,
-            g_eff: est.g_eff,
-            g_total: est.g_total,
-            b_pred_comp: est.b_pred_comp,
-            b_pay_dec: est.b_pay_dec,
-            key_correlation: est.key_correlation,
-            confidence: est.confidence,
-            exact_zero: est.exact_zero,
-            used_scope_l2: est.used_scope_l2,
-            decided: est.decided,
-            shared: est.shared,
-            has_uncovered_quals: est.has_uncovered_quals,
-        };
-    }
+pub fn sift_rs_card_estimate(sv: &SiftCardStatsView, qv: &SiftCardQuery, ov: &mut SiftCardEst) {
+    let (view, query) = (BorrowedCardStatsView::from_c(sv), BorrowedCardQuery::from_c(qv));
+    let est = card_estimate_from(&view, &query);
+    *ov = SiftCardEst {
+        total_live_rows: est.total_live_rows,
+        est_rows: est.est_rows,
+        selectivity: est.selectivity,
+        g_eff: est.g_eff,
+        g_total: est.g_total,
+        b_pred_comp: est.b_pred_comp,
+        b_pay_dec: est.b_pay_dec,
+        key_correlation: est.key_correlation,
+        confidence: est.confidence,
+        exact_zero: est.exact_zero,
+        used_scope_l2: est.used_scope_l2,
+        decided: est.decided,
+        shared: est.shared,
+        has_uncovered_quals: est.has_uncovered_quals,
+    };
 }
-pub unsafe fn sift_rs_card_sample_kept(sv: &SiftCardStatsView, qv: &SiftCardQuery, dst: &mut [bool]) {
-    unsafe {
-        if sv.n_sample == 0 {
-            return;
-        }
-        let (view, query) = (BorrowedCardStatsView::from_c(sv), BorrowedCardQuery::from_c(qv));
-
-        card_sample_kept_into(&view, &query, dst);
+pub fn sift_rs_card_sample_kept(sv: &SiftCardStatsView, qv: &SiftCardQuery, dst: &mut [bool]) {
+    if sv.n_sample == 0 {
+        return;
     }
+    let (view, query) = (BorrowedCardStatsView::from_c(sv), BorrowedCardQuery::from_c(qv));
+    card_sample_kept_into(&view, &query, dst);
 }
 pub unsafe extern "C" fn sift_card_mean(cs: *const SiftColCardStats) -> f64 {
     let Some(c) = (unsafe { cs.as_ref() }) else {
@@ -323,12 +318,12 @@ pub fn sift_card_ndv_multi(d: &[f64], nkeys: c_int, r_out: f64, cells: f64) -> f
     let s = d;
     card_ndv_multi(s, r_out, cells)
 }
-pub unsafe fn sift_card_scope_rows(sv: &SiftCardStatsView, keys: &[u64], exact: &mut bool) -> f64 {
+pub fn sift_card_scope_rows(sv: &SiftCardStatsView, keys: &[u64], exact: &mut bool) -> f64 {
     if keys.is_empty() || sv.n_scope == 0 || sv.scope.is_null() {
         *exact = true;
         return 0.0;
     }
-    let view = unsafe { BorrowedCardStatsView::scope_only(sv) };
+    let view = BorrowedCardStatsView::scope_only(sv);
     let (rows, is_exact) = card_scope_rows(&view, keys);
     *exact = is_exact;
     rows

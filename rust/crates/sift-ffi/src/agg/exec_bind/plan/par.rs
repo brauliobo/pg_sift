@@ -224,7 +224,7 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_total_cost: crate::agg::plan::par::path_cost::sift_rs_par_total_cost,
     #[cfg(feature = "host-pg")]
-    sift_rs_dist_fill_value: |rec, rlen, flags, slot, hash, value, mask, prefix, plen| unsafe {
+    sift_rs_dist_fill_value: |rec, rlen, flags, slot, hash, value, mask, prefix, plen| {
         crate::agg::plan::par::radix::sift_rs_dist_fill_value(crate::agg::plan::par::radix::SiftRsDistFillValueArgs {
             rec,
             rlen,

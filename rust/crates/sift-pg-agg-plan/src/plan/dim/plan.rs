@@ -170,7 +170,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
         RsDimPlanHost::add_stamp(self, heap)
     }
 }
-pub(crate) unsafe fn sift_dimcache_try(
+pub(crate) fn sift_dimcache_try(
     state: PgRef<'_, sift_pg_sys::pg::PlanState>,
     xd: &CSiftAggXDim,
     sh: &CSiftStarShape,
@@ -281,7 +281,7 @@ fn multi_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
     t.stamped = true;
     Ok(true)
 }
-pub unsafe fn sift_dimcache_find(t: &mut SiftDimTry, budget: u64, out: &mut CSiftStarDim) -> Result<bool, SiftError> {
+pub fn sift_dimcache_find(t: &mut SiftDimTry, budget: u64, out: &mut CSiftStarDim) -> Result<bool, SiftError> {
     unsafe {
         let Some(mut found_ptr) = dimcache_ent_find(t) else {
             let _ = if !t.stamps.is_empty() { multi_stamp(t)? } else { dimcache_journal_stamp(t)? };
@@ -393,7 +393,7 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e: &mut DimEnt) -> Result<bool, Sift
         Ok(true)
     }
 }
-pub unsafe fn sift_dimcache_keep(t: &SiftDimTry, dim: &CSiftStarDim) -> Result<bool, SiftError> {
+pub fn sift_dimcache_keep(t: &SiftDimTry, dim: &CSiftStarDim) -> Result<bool, SiftError> {
     // SAFETY: the caller keeps the read and parent contexts live through publication.
     unsafe {
         if !t.stamped {

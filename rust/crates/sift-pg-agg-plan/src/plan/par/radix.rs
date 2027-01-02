@@ -67,7 +67,7 @@ pub struct SiftRsDistFillValueArgs {
     pub prefix: *const u8,
     pub plen: u32,
 }
-pub unsafe fn sift_rs_dist_fill_value(
+pub fn sift_rs_dist_fill_value(
     SiftRsDistFillValueArgs { rec, rlen, flags, slot, hash, value, mask, prefix, plen }: SiftRsDistFillValueArgs,
 ) {
     unsafe {

@@ -56,7 +56,7 @@ fn vec_bits<'a>(v: &'a CSiftVec, words: usize) -> DeriveVecBits<'a> {
         }
     }
 }
-pub unsafe fn sift_rs_vn_derive(
+pub fn sift_rs_vn_derive(
     dr: &CSiftAggDerive,
     cond_ptrs: &[Option<&CSiftVec>],
     pre_ref: Option<&CSiftVec>,
@@ -122,14 +122,14 @@ pub unsafe fn sift_rs_vn_derive(
             ..CSiftVecParts::default()
         })?;
         #[inline]
-        unsafe fn pre_slice<'a, T>(pre: Option<&'a CSiftVec>, n: usize, keep: impl FnOnce(u32) -> bool) -> &'a [T] {
+        fn pre_slice<'a, T>(pre: Option<&'a CSiftVec>, n: usize, keep: impl FnOnce(u32) -> bool) -> &'a [T] {
             pre.filter(|p| keep(p.ty())).map_or(&[], |p| {
                 let ptr: *const T = p.data_mut_ptr().cast();
                 unsafe { opt_slice(ptr, n) }
             })
         }
         #[inline]
-        unsafe fn out_slice<'a, T>(out: &'a mut CSiftVxOut, n: usize) -> &'a mut [T] {
+        fn out_slice<'a, T>(out: &'a mut CSiftVxOut, n: usize) -> &'a mut [T] {
             let ptr: *mut T = out.data.cast();
             unsafe { opt_slice_mut(ptr, n) }
         }

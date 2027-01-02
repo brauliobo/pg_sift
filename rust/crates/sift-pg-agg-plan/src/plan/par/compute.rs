@@ -22,7 +22,7 @@ fn par_thread_hash_bytes(nthreads: c_int) -> u64 {
     (lim / 4) * 3 / (nthreads as u64)
 }
 pub use sift_pg_agg_exec::par::tseries::CSiftParCol;
-pub unsafe fn sift_rs_par_star_slice(
+pub fn sift_rs_par_star_slice(
     facts: &[CSiftParCol],
     vecs: &mut [CSiftVec],
     dsts: &[sift_pg_base::pg::borrow::PgRef<'_, i64>],
@@ -68,7 +68,7 @@ pub fn sift_rs_par_star_sel(b: &mut CSiftBatchSel, act_s: &[u64], a: usize, c: u
 pub fn sift_rs_par_cmp_commute(op: u32) -> u32 {
     par_cmp_commute(op)
 }
-pub unsafe fn par_arena_full(a: &CSiftArena, err: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftErr>>) -> bool {
+pub fn par_arena_full(a: &CSiftArena, err: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftErr>>) -> bool {
     unsafe {
         let rem = a.cap.saturating_sub(a.used) as u32;
         crate::hooks::sift_err_fill(
@@ -81,7 +81,7 @@ pub unsafe fn par_arena_full(a: &CSiftArena, err: Option<sift_pg_base::pg::borro
     }
     false
 }
-pub unsafe fn par_rows_array<'a>(
+pub fn par_rows_array<'a>(
     scratch: &'a mut CSiftArena,
     n: u32,
     size: usize,
@@ -95,7 +95,7 @@ pub unsafe fn par_rows_array<'a>(
         sift_pg_base::pg::borrow::PgRef::from_raw(p.cast())
     }
 }
-pub unsafe fn par_serial(err: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftErr>>, why: &CStr) -> bool {
+pub fn par_serial(err: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftErr>>, why: &CStr) -> bool {
     unsafe { crate::hooks::sift_err_fill(err.as_ptr().cast(), SIFT_ERR_SERIAL, 0, 0, why.as_ptr()) };
     false
 }

@@ -26,7 +26,7 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as pg_sys;
 /* ---- Grace Hash Join shells ---- */
-pub unsafe fn sift_gjoin_create(
+pub fn sift_gjoin_create(
     cx: McxtRef<'_>,
     jtype: u32,
     hash_mem_bytes: u64,
@@ -48,7 +48,7 @@ pub unsafe fn sift_gjoin_create(
     }
     unsafe { sift_pg_base::pg::planner::live(j) }
 }
-pub unsafe fn sift_gjoin_free(j: Option<PgRef<'_, CSiftGraceJoin>>) {
+pub fn sift_gjoin_free(j: Option<PgRef<'_, CSiftGraceJoin>>) {
     let Some(j) = j else { return };
     let j = j.as_ptr();
     unsafe {
@@ -61,7 +61,7 @@ pub unsafe fn sift_gjoin_free(j: Option<PgRef<'_, CSiftGraceJoin>>) {
     }
 }
 /* ---- Star Radix Store shells ---- */
-pub unsafe fn sift_star_radix_stream_nulls(
+pub fn sift_star_radix_stream_nulls(
     nulls: &mut SpillPartitions,
     cx: McxtRef<'_>,
     sh: &CSiftStarShape,
@@ -135,7 +135,7 @@ pub fn sift_agg_elems_rte(
     out.r#fn = SAGG_E_ELEMS_TEXT;
     Ok(v0 as u32 == JSONBOID && n1 == 1)
 }
-pub unsafe fn sift_agg_elems_seed<'a>(
+pub fn sift_agg_elems_seed<'a>(
     leaves: &'a CSiftAggLeaves,
     elem: &mut CSiftAggXElem,
     key: Option<&CStr>,
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(n: *mut c_void, p: *mut c
         out.cast()
     }
 }
-pub unsafe fn sift_agg_unnest_length_vars<'a>(p: &mut CAggPlan, qual: NodeOpt<'a>) -> NodeOpt<'a> {
+pub fn sift_agg_unnest_length_vars<'a>(p: &mut CAggPlan, qual: NodeOpt<'a>) -> NodeOpt<'a> {
     unsafe {
         let pi = agg_plan_seed_fields(p);
         if pi[0] == 0 || (pi[1] as u32) != SAGG_E_UNNEST || (pi[2] as i64) < 0 {

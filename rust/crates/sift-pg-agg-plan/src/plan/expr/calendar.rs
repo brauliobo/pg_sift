@@ -74,7 +74,7 @@ pub struct SiftRsVcalDateTruncArgs {
     pub zone_n: c_int,
     pub chk: *const u64,
 }
-pub unsafe fn sift_rs_vcal_date_trunc(
+pub fn sift_rs_vcal_date_trunc(
     SiftRsVcalDateTruncArgs { d, a, n, unit, zone_from, zone_off, zone_n, chk }: SiftRsVcalDateTruncArgs,
 ) -> c_int {
     unsafe {
@@ -109,7 +109,7 @@ pub struct SiftRsVcalExtractArgs {
     pub chk: *const u64,
     pub special: *mut u64,
 }
-pub unsafe fn sift_rs_vcal_extract(
+pub fn sift_rs_vcal_extract(
     SiftRsVcalExtractArgs {
         out,
         a,

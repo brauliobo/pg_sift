@@ -187,6 +187,6 @@ pub fn err_internal(msg: &str) -> SiftError {
 pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> SiftError {
     SiftError::host_sqlstate(pg_sqlstate(code), msg).with_detail(detail).with_hint(hint)
 }
-pub unsafe fn sift_agg_scope_route_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
+pub fn sift_agg_scope_route_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
     unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.as_ptr().cast(), b.as_ptr().cast()) }
 }

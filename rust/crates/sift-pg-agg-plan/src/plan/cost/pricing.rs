@@ -22,7 +22,7 @@ pub struct SiftRsF6GroupSpillCostArgs {
     pub params: *const SiftRsPgCostParams,
     pub need_bytes_out: *mut f64,
 }
-pub unsafe fn sift_rs_f6_group_spill_cost(
+pub fn sift_rs_f6_group_spill_cost(
     SiftRsF6GroupSpillCostArgs {
         nkeys,
         naggs,
@@ -62,7 +62,7 @@ pub struct SiftRsF6AggScanCostArgs {
     pub startup_out: *mut f64,
     pub total_out: *mut f64,
 }
-pub unsafe fn sift_rs_f6_agg_scan_cost(
+pub fn sift_rs_f6_agg_scan_cost(
     SiftRsF6AggScanCostArgs {
         open,
         qual_row,

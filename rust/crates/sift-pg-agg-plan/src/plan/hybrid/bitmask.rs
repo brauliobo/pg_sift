@@ -98,7 +98,7 @@ pub fn hybrid_usable_output_core(is_table: bool, typid: u32, col_flags: u32, bad
     hybrid_type_usable(typid) || hybrid_array_output_type(typid)
 }
 
-pub unsafe fn hybrid_visible_batch_impl(
+pub fn hybrid_visible_batch_impl(
     vis: Option<core::ptr::NonNull<sift_abi::handles::SiftVis>>,
     tids: &[u64],
     batch: &super::state::CSiftHybridBatch,

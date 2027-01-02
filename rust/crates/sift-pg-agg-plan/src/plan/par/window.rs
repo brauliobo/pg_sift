@@ -18,7 +18,7 @@ pub fn sift_rs_par_win_elem_size(t: u32) -> usize {
 pub fn sift_rs_par_win_col_type(t: u32) -> u32 {
     if t == SVEC_I32 || t == SVEC_F64 { t } else { SVEC_I64 }
 }
-pub unsafe fn sift_rs_par_win_cell_of(col_type: u32, v: i64, is_null: bool, cell_out: &mut i64) -> u8 {
+pub fn sift_rs_par_win_cell_of(col_type: u32, v: i64, is_null: bool, cell_out: &mut i64) -> u8 {
     unsafe {
         *cell_out = 0;
         if is_null {
@@ -53,7 +53,7 @@ pub fn sift_rs_par_win_seal_col(state: &[u8], valid: &mut [u64], nan: &mut [u64]
     }
     has_nan
 }
-pub unsafe fn sift_rs_par_win_vec_cell(vec: &CSiftVec, r: u32, null_out: &mut u8) -> i64 {
+pub fn sift_rs_par_win_vec_cell(vec: &CSiftVec, r: u32, null_out: &mut u8) -> i64 {
     unsafe {
         let is_null = !vec.valid_at(r as usize);
         *null_out = u8::from(is_null);

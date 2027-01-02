@@ -15,12 +15,12 @@ use sift_vec::{STRVIEW_INLINE_MAX, VEC_WORDS};
 
 /// # Safety
 /// `v` holds a string view for `row`.
-unsafe fn view_at(v: &CSiftVec, row: usize) -> CSiftStrView {
+fn view_at(v: &CSiftVec, row: usize) -> CSiftStrView {
     unsafe { *v.data_mut_ptr().cast::<CSiftStrView>().add(row) }
 }
 /// # Safety
 /// `v` has room for a string view at `row`.
-unsafe fn set_view(v: &CSiftVec, row: usize, view: CSiftStrView) {
+fn set_view(v: &CSiftVec, row: usize, view: CSiftStrView) {
     unsafe { *v.data_mut_ptr().cast::<CSiftStrView>().add(row) = view };
 }
 /// A view of the two parts joined and passed through `edit`; bytes that do not fit the view are allocated in `cx`.
@@ -46,7 +46,7 @@ fn join(cx: McxtRef<'_>, [a, b]: [&[u8]; 2], edit: impl FnOnce(&mut [u8])) -> Re
 /// Writes `a || b` to `d`; `at` holds the row in work when an error stops it.
 /// # Safety
 /// `a`, `b` and `d` are vectors of `n` string views, and `active` covers `n` rows.
-pub(super) unsafe fn concat(
+pub(super) fn concat(
     cx: McxtRef<'_>,
     d: &mut CSiftVec,
     [a, b]: [&CSiftVec; 2],
@@ -55,14 +55,13 @@ pub(super) unsafe fn concat(
     n: u16,
     at: &mut c_int,
 ) -> Result<(), SiftError> {
-    unsafe { sift_rs_vx_concat_valid(d, a, b, strict, n) };
+    sift_rs_vx_concat_valid(d, a, b, strict, n);
     for (w, &word) in active.iter().enumerate() {
         let (va, vb) = (sift_rs_vx_vword(a, w as c_int, n), sift_rs_vx_vword(b, w as c_int, n));
         for row in word_rows(w, if strict { word & va & vb } else { word }) {
             *at = row as c_int;
             let bit = 1u64 << (row % 64);
-            // SAFETY: `row` is below `n`; the value of a null row is not read.
-            let view = |v: &CSiftVec, valid: u64| unsafe {
+            let view = |v: &CSiftVec, valid: u64| {
                 if strict || valid & bit != 0 { view_at(v, row) } else { CSiftStrView::empty() }
             };
             let (l, r) = (view(a, va), view(b, vb));
@@ -73,7 +72,7 @@ pub(super) unsafe fn concat(
                 _ => join(cx, unsafe { [l.as_bytes(), r.as_bytes()] }, |_| ())?,
             };
             // SAFETY: `row` is below `n`.
-            unsafe { set_view(d, row, out) };
+            set_view(d, row, out);
         }
     }
     Ok(())
@@ -90,7 +89,7 @@ pub(super) struct CaseRule {
 /// Writes `upper(a)` or `lower(a)` to `d`. Returns the data exception of the row in `at`, or null.
 /// # Safety
 /// `a` and `d` are vectors of `n` string views, which may share their buffer, and `active` covers `n` rows.
-pub(super) unsafe fn fold_case<'pg>(
+pub(super) fn fold_case<'pg>(
     cx: McxtRef<'pg>,
     d: &mut CSiftVec,
     a: &CSiftVec,
@@ -103,7 +102,7 @@ pub(super) unsafe fn fold_case<'pg>(
         for row in word_rows(w, active[w] & valid) {
             *at = row as c_int;
             // SAFETY: `row` is below `n`, and the bytes of a view live as long as the batch.
-            let view = unsafe { view_at(a, row) };
+            let view = view_at(a, row);
             let text = unsafe { view.as_bytes() };
             let out = if text.is_empty() {
                 CSiftStrView::empty()
@@ -132,7 +131,7 @@ pub(super) unsafe fn fold_case<'pg>(
                 make_strview(unsafe { opt_slice(data, len as usize) })
             };
             // SAFETY: `row` is below `n`.
-            unsafe { set_view(d, row, out) };
+            set_view(d, row, out);
         }
     }
     Ok(None)

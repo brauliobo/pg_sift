@@ -55,7 +55,7 @@ fn record_data_exception(fr: &mut CVexprFail, host_err: PgRef<'_, sift_abi::PgEr
     fr.row = fr.at;
     fr.kind = E_HOST;
 }
-pub unsafe fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
+pub fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
     unsafe {
         let mut text = [0u8; 64];
         let w = SiftW128C { lo: v.lo, hi: v.hi };
@@ -66,7 +66,7 @@ pub unsafe fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
     }
 }
 pub unsafe extern "C" fn sift_agg_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
-    unsafe { vx_ext_numeric_from_i128(v, scale) }
+    vx_ext_numeric_from_i128(v, scale)
 }
 pub unsafe extern "C" fn vx_ext_num_arith(
     bcx: *mut HostMemCtx,
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
         });
     }
 }
-unsafe fn like_pg_fb_row(
+fn like_pg_fb_row(
     bcx: McxtRef<'_>,
     pat: &CSiftVexprPat,
     sb: &[u8],
@@ -344,7 +344,7 @@ unsafe fn like_pg_fb_row(
     }
     Ok(Some(hit))
 }
-unsafe fn run_str_match(
+fn run_str_match(
     bcx: McxtRef<'_>,
     a: &CSiftVec,
     op: &CSiftVecOp,
