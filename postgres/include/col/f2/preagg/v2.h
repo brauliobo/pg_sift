@@ -569,7 +569,6 @@ typedef struct SiftPreaggPart
 } SiftPreaggPart;
 #define sift_preagg_part_open ((SiftPreaggPart *(*)(Relation rel, const struct SiftPart *part)) sift_vtbl_f2_scope_host_pg[71])
 #define sift_preagg_part_open_embedded ((SiftPreaggPart *(*)(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual)) sift_vtbl_f2_scope_host_pg[72])
-struct SiftPreaggReadSpec;
 struct SiftPreaggSoaGran;
 typedef struct SiftPreaggGran
 {

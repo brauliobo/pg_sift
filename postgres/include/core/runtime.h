@@ -6,7 +6,6 @@
 #include "datatype/timestamp.h"
 #include "storage/bufmgr.h"
 #include "utils/timestamp.h"
-struct SiftWriteTarget;
 typedef enum SiftPacerTier
 {
 	SIFT_TIER_P0,

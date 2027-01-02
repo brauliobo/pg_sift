@@ -380,7 +380,6 @@ typedef struct SiftFsmPageData
 } SiftFsmPageData;
 StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header is 24 bytes");
 #define SIFT_FSM_PAGE_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftFsmPageData, ext)) / sizeof(SiftFsmExtent))
-struct SiftBulkRun;
 extern BlockNumber sift_fsm_alloc_meta_page(Relation rel);
 extern void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
 extern void sift_fsm_track_alloc(Relation rel);
@@ -498,7 +497,6 @@ struct SiftCdCoverage;
 struct SiftColDeltaDirEntry;
 struct SiftManifestEdit;
 struct SiftPartitionEntry;
-struct SiftPlanSnapshot;
 typedef struct SiftPartTailView
 {
 	BlockNumber			tail_blk;
@@ -782,7 +780,6 @@ typedef struct SiftStructRead
 #define sift_struct_read_begin ((void (*)(Relation rel, SiftStructRead *read)) sift_vtbl_f2_storage_host_pg[272])
 #define sift_struct_read_end ((void (*)(SiftStructRead *read)) sift_vtbl_f2_storage_host_pg[273])
 #define sift_struct_read_meta ((Buffer (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[275])
-struct SiftColMetaPageData;
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
 typedef bool (*SiftManifestMatch)(Relation rel, const SiftPartitionEntry *entry, void *arg);
 extern SiftPartDesc *sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts);

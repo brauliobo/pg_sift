@@ -23,7 +23,6 @@ typedef struct SiftConnTags
 	uint8		map[(SIFT_TOMB_TAG_MAX + 8) / 8];	/* the tags of the keys: bit tag */
 } SiftConnTags;
 extern PGDLLIMPORT int sift_col_connect_refresh_pct;
-struct SiftColFill;
 typedef struct SiftConnKeySet SiftConnKeySet;
 #include "core/sift.h"
 #include "catalog/pg_type_d.h"
@@ -43,9 +42,6 @@ typedef struct SiftConnKeySet SiftConnKeySet;
 #include "agg/planning.h"
 #include "storage/condition_variable.h"
 #include "core/f1/lane.h"
-struct SiftCGOrdBuf;
-struct SiftCGOrdWant;
-struct SiftCGOrdCuts;
 #define SIFT_COLSRC_MAX_LEAVES		128
 typedef struct SiftSrcLeaf SiftSrcLeaf;
 typedef struct SiftSrcLayout
@@ -181,7 +177,6 @@ sift_cset_build_pres(const int64 *keys, uint32 n, Size max_bytes, StringInfo out
 #define sift_cset_open ((bool (*)(const uint8 *blob, uint32 len, SiftCSet *s)) sift_vtbl_table_host[8])
 #define sift_cset_matches ((bool (*)(const SiftCSet *s, const int64 *keys, uint32 nd)) sift_vtbl_table_host[7])
 typedef struct SiftColRange SiftColRange;
-struct RelationData;
 typedef struct SiftCWbufHint
 {
 	uint64		gen;			/* 0: unknown */
@@ -367,8 +362,6 @@ extern Jsonb *sift_f1_json_member(Datum doc, const char *key);
 extern const SiftOrderOps f1_order_ops;
 extern const SiftPreaggOps f1_preagg_ops;
 extern const SiftJsonbOps f1_jsonb_ops;
-struct SiftAggFuseCohort;
-struct SiftAggScanArm;
 extern const SiftHybridOps f1_hybrid_ops;
 extern const SiftScopeOps sift_f1_scope_ops;
 struct SiftStoreQuals

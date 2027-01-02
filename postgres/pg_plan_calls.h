@@ -142,7 +142,6 @@ extern SiftStatus sift_ap_cell_add_row(void *acc, const void *vec, uint16 row, S
 extern SiftStatus sift_ap_cell_combine(void *acc, const void *from, SiftErrBuf *err);
 extern SiftStatus sift_ap_cell_set_i128(void *acc, uint64 lo, int64 hi, SiftErrBuf *err);
 extern SiftStatus sift_ap_cell_narrow_int(const void *vec, uint16 row, int64 *out, SiftErrBuf *err);
-struct SiftAsofHit;
 extern SiftStatus sift_ap_small_side_visit(SiftErrBuf *err);
 extern SiftStatus sift_ap_join_explain(void *es, const void *stats, SiftErrBuf *err);
 extern SiftStatus sift_ap_join_catalog(uint64 *out, SiftErrBuf *err);

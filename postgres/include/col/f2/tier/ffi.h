@@ -64,7 +64,6 @@ sift_f2s_is_table(const SiftF2Store *store)
 #define sift_scope_validate_ring_cols ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[121])
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
 #define sift_f2s_int_type ((bool (*)(Oid type)) sift_vtbl_f2_scope_host_pg[29])
-struct SiftColDeltaGranMap;
 enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4, SIFT_F2S_NEED_MEAS = 8, SIFT_F2S_NEED_ALL = 15 };
 typedef struct SiftScopeMultiKeyList
 {
@@ -100,8 +99,6 @@ typedef struct SiftScopePck2Cursor
 	bool		have_prev_query;
 	int64		prev_query_mem;
 } SiftScopePck2Cursor;
-struct SiftScopeCursor;
-struct SiftBuildSharedCodecs;
 typedef struct MapDispatch
 {
 	SiftMeasMask bucket[2 * SIFT_SCOPE_MEAS_CAP];
@@ -117,9 +114,7 @@ typedef struct SiftMapProjection
 	const int64 *values;
 	const bool *nulls;
 } SiftMapProjection;
-struct SiftPreaggPart;
 typedef struct SiftScopeDimPlan SiftScopeDimPlan;
-struct FileSet;
 #define sift_f2s_dims_of ((void (*)(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta)) sift_vtbl_f2_scope_host_pg[28])
 #include "core/host.h"
 #include "core/f2/meta.h"
@@ -252,7 +247,6 @@ typedef struct SiftCurlReq
 #define sift_curl_perform ((SiftTierStatus (*)(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[44])
 typedef struct SiftTierRawRange SiftTierRawRange;
 #define sift_tier_pf_open ((SiftTierPrefetch *(*)(const SiftTierVia *via, SiftTierRemote *r)) sift_vtbl_f2_storage_host_pg[295])
-struct SiftF2PartPin;
 typedef struct SiftTierPolicy
 {
 	uint32		policy_id;
@@ -287,7 +281,6 @@ extern void sift_tier_define_gucs(void);
 typedef void CURL;
 typedef int CURLcode;
 typedef int64 curl_off_t;
-struct curl_slist;
 #endif
 #define SC_OK						0
 extern void sift_tier_phase_visit(int which);

@@ -260,7 +260,6 @@ typedef struct SiftColDeltaLast
 extern void sift_epq_init(void);
 #define sift_col_delta_merge_records ((uint32 (*)(uint8 *dst, uint32 cap, const uint8 *first, const uint8 *second)) sift_vtbl_f2_storage_host_pg[24])
 #define sift_col_delta_patch_bits ((int64 (*)(const SiftColDeltaPatch *p)) sift_vtbl_table_host_pg[8])
-struct SiftGranuleColDigest;
 #define SIFT_CDENT_FLAG_BATCH			(UINT8_C(1) << 7)	/* the record holds the rows of a run, see above */
 typedef struct SiftColDeltaRecs
 {

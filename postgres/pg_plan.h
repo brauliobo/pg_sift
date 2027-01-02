@@ -185,7 +185,6 @@ typedef struct ApInterval
 	uint64 infinite, month, day, time;
 } ApInterval;
 extern ApInterval sift_ap_interval(const Const *p);
-struct SiftAggRelSource;
 extern uint64 sift_ap_tid(const Const *p);
 extern uint64 sift_ap_group_path(const CustomPath *p);
 extern uint64 sift_ap_agg_path(const CustomPath *p);

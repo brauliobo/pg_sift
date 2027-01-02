@@ -56,8 +56,6 @@ typedef struct SiftLockSet
 } SiftLockSet;
 typedef struct SiftAggOrder SiftAggOrder;
 typedef bool (*SiftAggGroupNext) (void *arg, TupleTableSlot *slot);
-struct SiftAggSweep;
-struct SiftAggScanSrc;
 #define SIFT_TOPK_MAX_K		65536
 typedef Datum (*SiftTopKValue) (void *ctx, int item, bool *isnull);
 typedef int (*SiftTopKCompare) (void *ctx, int item, Datum worst, bool isnull, SortSupport order);

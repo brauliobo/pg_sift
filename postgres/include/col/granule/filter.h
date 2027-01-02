@@ -72,8 +72,6 @@ typedef struct SiftF2DiffEnv
 typedef void (*SiftCdGroupCellFn) (uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx);
 typedef struct SiftCdRemapMap SiftCdRemapMap;
 #ifndef SIFT_S49_STANDALONE
-struct F2Scan;
-struct SiftColSchema;
 typedef struct SiftCdiScan SiftCdiScan;
 typedef struct SiftCdiMapSlot SiftCdiMapSlot;
 typedef struct SiftCdiValidation SiftCdiValidation;
@@ -296,9 +294,6 @@ sift_part_granule_hdrlen(const SiftPart *part)
 {
 	return offsetof(SiftGranuleHeader, chunks) + (part->hdr.ncols + 1) * sizeof(SiftChunkRef);
 }
-struct SiftColStatsBuilder;
-struct SiftMStatsBuilder;
-struct SiftAggTotalsBuilder;
 typedef struct SiftGranuleSummaryState SiftGranuleSummaryState;
 typedef struct SiftVersV2Hdr
 {

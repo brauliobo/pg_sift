@@ -188,7 +188,6 @@ extern void sift_cache_adopt_in(MemoryContext cx, MemoryContext parent);
 #define sift_cache_delete_context ((void (*)(MemoryContext cx)) sift_vtbl_runtime_host_pg[4])
 extern void sift_cache_free(void *ptr);
 #endif
-struct HTAB;
 extern uint64 sift_cache_tick(void);
 extern void sift_cache_register(const SiftCacheKind *kind);
 extern bool sift_cache_room(Size need);

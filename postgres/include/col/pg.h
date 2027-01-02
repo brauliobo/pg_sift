@@ -278,12 +278,10 @@ typedef struct SiftJournalIdentity
 } SiftJournalIdentity;
 #define sift_f2_journal_resolve ((SiftJournalIdentity (*)(Relation heap, Relation index, AttrNumber referenced_key, bool inspect_header)) sift_vtbl_f2_storage_host_pg[82])
 #define sift_check_alter_table_deps ((void (*)(Node *parse, Oid named, LOCKMODE lock)) sift_vtbl_table_host_pg[6])
-struct SiftDependEdge;
 extern void sift_conn_auto(Relation child_heap, Relation child_index);
 extern PGDLLIMPORT bool sift_col_auto_connect;
 typedef struct SiftConnProbe SiftConnProbe;
 typedef struct SiftKeyMap SiftKeyMap;
-struct SiftCDict;
 typedef struct SiftConnPred
 {
 	struct EState *estate;
@@ -376,7 +374,6 @@ typedef struct SiftScopeLeg
 extern List *sift_scope_index_predicate(Oid indexoid);
 extern void sift_scope_floor_get(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out);
 typedef struct SiftScopeStale SiftScopeStale;
-struct SiftColSegment;
 typedef struct SiftScopeStamps SiftScopeStamps;
 #define SIFT_SCOPE_BATCH_MAX_ENTRIES	(UINT64CONST(1) << 31)	/* entries (a row and a key each) that one batch of rows expands to: the counts are 32 bits and the arrays double */
 #define sift_scope_word_type ((bool (*)(Oid typid)) sift_vtbl_agg_plan_host_pg[373])

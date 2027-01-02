@@ -346,7 +346,6 @@ typedef struct SiftDropStats
 extern SiftDropStats sift_drop_stats;
 extern bool sift_keystore_finish_drops(void);
 typedef struct SiftKeyStore SiftKeyStore;
-struct SiftCDict;
 extern bool sift_keystore_word_codes(SiftKeyStore *ks, const int64 *words, uint32 nwords, int64 **out, uint32 *nout, uint32 *cap, bool *all_matched, uint32 limit);
 #include "access/htup_details.h"
 #include "access/relscan.h"
@@ -514,7 +513,6 @@ typedef struct SiftTblTidPool
 	uint32		refill_vblocks;
 	OffsetNumber next_off;
 } SiftTblTidPool;
-struct SiftTblBulkState;
 extern void sift_col_auto_paths(Relation heap, Relation index, const SiftColSample *sample);
 extern bool keycols_col_stats(Relation heap, AttrNumber hatt, double *ndistinct, double *corr, int32 *width);
 #endif /* SIFT_COL_FFI_H */

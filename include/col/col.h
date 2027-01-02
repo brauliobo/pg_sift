@@ -5,9 +5,6 @@ extern void (*const sift_vtbl_f1_host[])(void);
 extern void (*const sift_vtbl_table_host[])(void);
 #include "core/sift.h"
 #include "col/hll.h"
-struct SiftCGOrdBuf;
-struct SiftCGOrdWant;
-struct SiftCGOrdCuts;
 #define SIFT_COL_FORMAT_MIN_READ 3			/* the oldest minor 3.1 reads; 3.0 read only minor 3 (no release wrote 0 to 2) */
 #define SIFT_COL_FORMAT_VERS	4			/* the minor a segment with a version section needs, whatever sift.col_format_minor says */
 #define SIFT_COL_FORMAT_PRESENCE	15		/* 3.3: the segment has the key list or bitmap (every distinct key) of some leaf in some unit; written only for an index whose key_columns keep a key list or bitmap, and then for a schema that has no shredded leaves or whose every kind is known */
@@ -481,7 +478,6 @@ typedef struct SiftColWTest
 } SiftColWTest;
 extern int sift_colw_alts(const SiftColWTest *t, const SiftColPred *alt[2], int npred[2]);
 /* A TID of the bridge may be one of a row of the unit: a unit of one superblock (not key-cut) holds one only when the bridge has a TID in that superblock */
-struct SiftTidBridge;
 /* One entry of the head of a sorted run (col/f1/portable.h): the key of a row and its heap address (block << 16 | offset) */
 typedef struct SiftCHeadEnt
 {

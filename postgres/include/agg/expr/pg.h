@@ -406,7 +406,6 @@ typedef struct AggPlan
 #define sift_agg_resolve_column ((bool (*)(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out)) sift_vtbl_agg_plan_host_pg[206])
 #define SIFT_AGG_BQ_RELID	1
 typedef struct SiftAggBq SiftAggBq;
-struct SiftAggExec;
 typedef const SiftVec *(*SiftAggBqCol) (void *arg, const SiftAggInCol *col);
 typedef struct SiftAggStep
 {
@@ -591,7 +590,6 @@ typedef struct SiftAggRecFn
 #define sift_agg_recfn_free ((void (*)(SiftAggRecFn *f)) sift_vtbl_agg_plan_host_pg[199])
 #define sift_agg_unnest_path_bounds ((List *(*)(const SiftAggExt *x)) sift_vtbl_agg_plan_host_pg[266])
 struct SiftUnnestIn;
-struct SiftAggStarRun;
 struct SiftPred;
 typedef struct SiftAggElemEval SiftAggElemEval;
 #define sift_agg_elem_eval_where_mask ((bool (*)(const SiftAggElemEval *ee, int col, bool (*pred_mask) (const struct SiftPred *p, const void *ctx, uint8 *mask_out), const void *ctx, uint8 *mask_out)) sift_vtbl_agg_plan_host_pg[67])

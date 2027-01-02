@@ -244,7 +244,6 @@ extern PGDLLEXPORT void sift_maint_sched_worker_main(Datum main_arg);
 extern PGDLLEXPORT void sift_maint_sched_launcher_main(Datum main_arg);
 #define sift_maint_relation_step ((SiftMaintStep (*)(Relation rel, const SiftMaintClaim *claim)) sift_vtbl_runtime_maint[41])
 #define sift_pacer_wal_rate_kbps ((int (*)(void)) sift_vtbl_runtime_maint[25])
-struct SiftRssReleaseReport;
 #define sift_maint_step_spent ((bool (*)(uint64 budget)) sift_vtbl_runtime_maint[38])
 #define sift_maint_step_bytes ((uint64 (*)(void)) sift_vtbl_runtime_maint[34])
 #define sift_maint_step_can_write_est ((bool (*)(uint64 budget, uint64 bytes, bool indivisible)) sift_vtbl_runtime_maint[35])

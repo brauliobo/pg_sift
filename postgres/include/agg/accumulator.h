@@ -573,7 +573,6 @@ typedef struct SiftAggFuseRunScope
 	const EState *estate;
 	bool		bounded;
 } SiftAggFuseRunScope;
-struct ExplainState;
 typedef struct SiftAggFuseOps
 {
 	uint16		(*arm_mask) (void *ctx, int arm, const uint64 *live, uint64 *out);
@@ -602,5 +601,4 @@ sift_agg_fuse_virtual_expr_may_raise(PlannerInfo *root, const Node *n)
 {
 	return n != NULL && agg_planned_virtual_expr_may_raise_opt(root, unconstify(Node *, n), false);
 }
-struct SiftAggScanSrc;
 #endif /* SIFT_AGG_ACCUMULATOR_H */

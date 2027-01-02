@@ -566,7 +566,6 @@ extern int	sift_mops_rewrite(const SiftMaintOps *ops, Relation index);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_cut_with_standby;
 #endif
-struct WalSnd;
 typedef struct SiftRefreshPolicy
 {
 	uint64		dirty;

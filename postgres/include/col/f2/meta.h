@@ -7,9 +7,6 @@
 #include "agg/ext.h"
 #include "agg/two/ffi.h"
 #include "core/store/ops.h"
-struct SiftAggStarRun;
-struct SiftScopeRouter;
-struct SiftAggFuseCohort;
 extern bool sift_two_stream_specs(const SiftAggSpec *const *specs, int n);
 #include "core/host.h"
 #include "core/f2/meta.h"

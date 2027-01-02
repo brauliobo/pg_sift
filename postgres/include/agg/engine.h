@@ -560,7 +560,6 @@ typedef struct SiftAggScanArm
 	struct SiftAggStarRun *star;
 } SiftAggScanArm;
 struct PlanState;
-struct SiftAggScanSrc;
 static inline bool
 agg_coll_det(Oid coll)
 {

@@ -19,7 +19,6 @@
 #include "utils/snapshot.h"
 #include "core/ffi.h"
 #include "col/f2/f2.h"
-struct ExplainState;
 typedef struct SiftXsCache
 {
 	uint64		hit;
@@ -49,7 +48,6 @@ typedef struct SiftScopeSpill
 	BufFile    *file;
 	uint64		rust[171];
 } SiftScopeSpill;
-struct SiftPendDelIndex;
 typedef struct SiftScopeStorage
 {
 	Relation	base;
@@ -58,8 +56,6 @@ typedef struct SiftScopeStorage
 	struct SiftDerivedBuild *build;
 	uint64		publication_cost;
 } SiftScopeStorage;
-struct SiftF2ScopeCfg;
-struct SiftF2Store;
 typedef struct SiftScopeOptions
 {
 	AttrNumber	member;
@@ -178,7 +174,6 @@ typedef struct SiftLiveCubeKey
 struct SiftScopeMembers;
 extern void sift_f2s_key_members(Relation heap, Relation index, Relation summary, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, struct SiftScopeMembers *out);
 typedef struct SiftF2ScopeFuse SiftF2ScopeFuse;
-struct SiftBuildSharedCodecs;
 struct FileSet;
 #define sift_f2_scope_fuse_share ((void (*)(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs, struct ParallelContext *pcxt)) sift_vtbl_f2_scope_host_pg[24])
 extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const SiftPartDesc *d);
@@ -315,7 +310,6 @@ typedef struct SiftRefreshJob
 	uint64		exact_posting_hit_granules, granules_after_part_expand, granules_after_key_expand, em_repair_rows;
 #endif
 } SiftRefreshJob;
-struct SiftOptWriters;
 struct SiftScopeDict;
 extern bool sift_test_scope_force_dense;
 #ifdef SIFT_TESTING

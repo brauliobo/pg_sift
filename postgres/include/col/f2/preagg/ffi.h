@@ -90,9 +90,6 @@ typedef struct SiftPreaggMergeDicts
 #define sift_preagg_merge_parts ((void *(*)(const SiftPreaggMergePart *parts, int nparts, SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len)) sift_vtbl_f2_scope_host_pg[69])
 struct SiftDerivedLedger;
 struct SiftDerivedRecord;
-struct SiftCompactLineageGran;
-struct SiftTransformCorrection;
-struct SiftPreaggCostSynopsis;
 struct SiftPreaggFamilyMeta;
 typedef struct SiftPreaggCellCountsHdr
 {
@@ -197,7 +194,6 @@ typedef struct SiftPreaggReads
 } SiftPreaggReads;
 #define sift_preagg_v2_subtract ((bool (*)(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads)) sift_vtbl_f2_scope_host_pg[84])
 #define sift_preagg_v2_repatch ((bool (*)(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, int m, const uint16 *rows, const int64 *values, const bool *isnull, uint16 nrows)) sift_vtbl_f2_scope_host_pg[83])
-struct SiftPreaggBuild;
 #ifdef SIFT_TESTING
 #include "fmgr.h"
 #include "core/scan_types.h"
@@ -289,7 +285,6 @@ typedef struct SiftPreaggFamilyMeta
 #define sift_preagg_family_meta_read ((bool (*)(Relation rel, const SiftPart *part, SiftPreaggFamilyMeta *out)) sift_vtbl_f2_scope_host_pg[58])
 #define sift_preagg_family_meta_accum ((void (*)(SiftPreaggFamilyMeta *dst, const SiftPreaggFamilyMeta *src)) sift_vtbl_f2_scope_preagg[16])
 #define sift_preagg_family_meta_scale ((void (*)(SiftPreaggFamilyMeta *fm, double factor)) sift_vtbl_f2_scope_preagg[17])
-struct SiftPreaggIndexSpec;
 #include "table/f2/ffi.h"
 #include "access/amapi.h"
 #include "access/reloptions.h"

@@ -238,7 +238,6 @@ extern const SiftDerivedOps sift_preagg_derived_ops;
 extern void sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 #define sift_preagg_index_merge ((bool (*)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous, SiftDerivedBuild *build)) sift_vtbl_f2_scope_host_pg[65])
 struct SiftDv;
-struct SiftDvGran;
 struct SiftDerivedListBuildView;
 #define sift_preagg_index_source_current ((bool (*)(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old, struct SiftJournalVerdict *verdict)) sift_vtbl_f2_scope_host_pg[67])
 #define sift_preagg_index_finish ((void (*)(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build)) sift_vtbl_f2_scope_host_pg[62])
@@ -367,8 +366,6 @@ sift_preagg_offer_reads_partials(const SiftPreaggStored *stored, const SiftDeriv
 struct SiftKeyDict;
 struct SiftPreaggReads;
 #define sift_preagg_elem_live_subtract ((bool (*)(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const struct SiftKeyDict *dicts, const struct SiftPreaggReads *reads_in, uint64 rel_att_bloom, const Bitmapset *rel_inputs, SiftPreaggGran *gran)) sift_vtbl_f2_agg_host[46])
-struct SiftScopeRouter;
-struct SiftPredSet;
 #include "col/pg.h"
 #include "col/granule/granule.h"
 #include "postgres.h"
@@ -426,7 +423,6 @@ typedef struct SiftLookupRawHdr
 StaticAssertDecl(sizeof(SiftLookupRawHdr) == 40, "SiftLookupRawHdr must be 40 bytes");
 typedef struct SiftLookupRawCubePart SiftLookupRawCubePart;
 struct SiftDerivedListCache;
-struct SiftLookupDirtyView;
 #define DERIVED_LOOKUP_MAX_KEYS 8
 #define DERIVED_DICT_BYTES (UINT64CONST(32) << 20)
 typedef struct SiftDerivedStr SiftDerivedStr;
@@ -623,11 +619,9 @@ typedef struct SiftTransformOutEntry
 StaticAssertDecl(sizeof(SiftTransformOutEntry) == 16, "SiftTransformOutEntry must be 16 bytes");
 typedef struct SiftTransformRootView SiftTransformRootView;
 struct SiftDerivedLedger;
-struct SiftLineageLog;
 struct SiftColMetaPageData;
 #define sift_transform_find_lineage_ref ((bool (*)(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out)) sift_vtbl_f2_storage_host_pg[304])
 #define sift_transform_move_event ((bool (*)(Relation rel, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)) sift_vtbl_f2_storage_host_pg[305])
-struct SiftPartCodecs;
 struct SiftTransformColDigest;
 #include "access/htup.h"
 #include "utils/rel.h"

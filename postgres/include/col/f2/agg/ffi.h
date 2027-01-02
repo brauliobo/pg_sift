@@ -48,9 +48,6 @@ struct SiftPlanSnapshot;
 struct SiftScopeRouter;
 #define sift_agg_preagg_try_granule ((bool (*)(void *arg, const SiftF2GranOffer *offer)) sift_vtbl_f2_agg_host[10])
 extern bool sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2GranOffer *o);
-struct SiftUnEmit;
-struct SiftAggElemEval;
-struct SiftAggPipe;
 typedef struct SiftPreaggPredBind
 {
 	const Bitmapset *implied;
@@ -180,7 +177,6 @@ struct SiftAggScanStats;
 struct SiftAggSpec;
 struct SiftTwoCellsPlan;
 struct SiftTwoExtPlan;
-struct TwoGranSet;
 struct SiftTwoSharedArm;
 extern bool sift_agg_unnest_two_level(const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group,
 									  const struct SiftTwoCellsPlan *plan, const struct SiftAggSpec *inner_spec,
@@ -208,7 +204,6 @@ extern void sift_agg_scan_run_ext(const SiftAggSpec *spec, SiftAggGroup *g, Rela
 extern void sift_f2_agg_format_init(void);
 #define sift_f2_agg_source_open ((SiftAggSource *(*)(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)) sift_vtbl_f2_agg_host[22])
 typedef struct SiftAggMapPreagg SiftAggMapPreagg;
-struct UnRun;
 extern bool sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *offer);
 typedef enum SiftPreaggScopeMode
 {

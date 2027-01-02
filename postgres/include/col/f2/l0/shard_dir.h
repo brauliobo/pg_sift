@@ -60,7 +60,6 @@ extern SiftF2StageStats *sift_f2_stage_stats_cur;
 #else
 #define SIFT_STAGE_COUNT(field) ((void) 0)
 #endif
-struct SiftF2ScopeFuse;
 typedef struct SiftPartStreamWriter SiftPartStreamWriter;
 typedef struct SkipStreamCol
 {

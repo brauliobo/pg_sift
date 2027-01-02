@@ -45,7 +45,6 @@ typedef struct ScopeLookupGroup
 	bool		is_key;
 	bool		has_map_key;
 } ScopeLookupGroup;
-struct SiftScopeOps;
 #define SCOPE_MAX_BIN_BANDS 6
 #define SCOPE_MAX_LC_FILTERS 16
 typedef struct ScopeListCubeFilter
@@ -235,7 +234,6 @@ typedef struct SiftScopeWeights
 #include "agg/accumulator.h"
 #define sift_agg_scope_fold ((void (*)(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)) sift_vtbl_agg_plan_host_pg[221])
 #define sift_agg_scope_emit ((void (*)(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, SiftAggBatchFn emit, void *arg)) sift_vtbl_agg_plan_host_pg[220])
-struct ArrayType;
 struct SiftAggScanSrc;
 extern Bitmapset *sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags);
 extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
@@ -347,7 +345,6 @@ typedef struct SiftAggMarker
 	int64		members;
 	int64		units_skipped;
 } SiftAggMarker;
-struct AggPlan;
 struct SiftAggStarRun;
 struct SiftScopeRouter;
 typedef struct SiftAggScopeRoute
@@ -435,7 +432,6 @@ extern PlannedStmt *cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, Memo
 #include "utils/sortsupport.h"
 extern bool sift_agg_star_fit_raw_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush push, SiftStarPush *out);
 struct SiftStarDim;
-struct SiftStarProbe;
 typedef struct SiftStarLazy SiftStarLazy;
 extern void sift_star_lazy_close(SiftStarLazy *lz);
 typedef struct StarCell

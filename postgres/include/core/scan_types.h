@@ -139,7 +139,6 @@ typedef struct SiftScanRowMask
 struct MaintainResult;
 struct SiftCheck;
 struct StatusRow;
-struct SiftColMetaPageData;
 struct SiftPartDesc;
 typedef enum SiftBaseChange
 {
@@ -371,7 +370,6 @@ typedef struct SiftParOps
 	void		(*overflow_drain) (void *ctx, const SiftParRange *left, uint32 nleft);
 } SiftParOps;
 #define sift_par_run ((bool (*)(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParArenas *arenas, Relation rel)) sift_vtbl_runtime_host_pg[51])
-struct SiftStrMemo;
 typedef struct SiftPinWin SiftPinWin;
 typedef struct SiftPinSlot SiftPinSlot;
 typedef bool (*SiftPinPartOk) (void *arg, const struct SiftPartDesc *d);
@@ -600,7 +598,6 @@ typedef struct SiftInspectOps
 } SiftInspectOps;
 extern const SiftInspectOps sift_directory_inspect_ops;
 extern const SiftInspectOps sift_f1_table_inspect_ops;
-struct SiftAnalyzerConfig;
 extern Datum sift_result_row(FunctionCallInfo fcinfo, Datum *values, bool *nulls);
 extern PGDLLEXPORT Datum sift_match(PG_FUNCTION_ARGS);			/* (text, text) bool */
 extern PGDLLEXPORT Datum sift_match_idx(PG_FUNCTION_ARGS);		/* (text, text, oid) bool */

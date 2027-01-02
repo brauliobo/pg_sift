@@ -60,13 +60,11 @@ typedef struct SiftDeltaOps
 	const SiftDeltaWriterOps *writer;
 } SiftDeltaOps;
 struct SiftCardStatsView;
-struct SiftClause;
 struct SiftColSchema;
 struct SiftHybridBatch;
 struct SiftScopeRouter;
 struct SiftStoreQuals;
 struct SiftTidBridge;
-struct SiftAggBatch;
 struct SiftAggFoldCol;
 struct SiftAggFuseCohort;
 struct SiftAggGroup;

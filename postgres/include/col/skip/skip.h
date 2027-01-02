@@ -316,7 +316,6 @@ typedef struct SiftScopeImpactPlan
 	uint32		dirty_chunks;
 	uint32		total_chunks;
 } SiftScopeImpactPlan;
-struct SiftDerivedBuild;
 typedef struct ScopeCowSpan
 {
 	uint64		off;
@@ -436,11 +435,6 @@ sift_f2s_note_window(SiftScopeCursor *scan)
 	scan->peak = Max(scan->peak, used);
 }
 #endif
-struct SiftScopeDimPlan;
-struct SiftDerivedLedger;
-struct SiftUncommittedGuard;
-struct SiftF2BuildRange;
-struct SiftF2BuildRangeOut;
 #define SIFT_LINEAGE_MAGIC			0x534C4E47U	/* "SLNG" */
 #define SIFT_LINEAGE_VERSION		1
 #define SIFT_LINEAGE_F_PURE			(UINT32_C(1) << 0)	/* granule-preserving, 0 folded deletes/deltas */

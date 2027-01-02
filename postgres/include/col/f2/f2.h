@@ -346,7 +346,6 @@ typedef struct SiftCompactResult
 	SiftCompactFailReason fail_reason;
 } SiftCompactResult;
 extern PGDLLIMPORT bool sift_compact_dict_remap;
-struct SiftExtVec;
 typedef struct SiftCompactGroup
 {
 	uint64	   *gens;
@@ -475,8 +474,6 @@ typedef struct SiftCompactLineageDict
 	uint32		flags;
 } SiftCompactLineageDict;
 StaticAssertDecl(sizeof(SiftCompactLineageDict) == 16, "SiftCompactLineageDict must be 16 bytes");
-struct SiftGranuleStateSec;
-struct SiftDerivedLedger;
 #include "access/amapi.h"
 #include "access/genam.h"
 #include "access/relscan.h"
@@ -488,7 +485,6 @@ struct SiftDerivedLedger;
 #include "core/maint/ffi.h"
 #include "core/scan_types.h"
 #include "col/col.h"
-struct SiftColRel;
 #define SIFT_F2_KLL_MAX_COLS	SIFT_KLL_COLUMNS_PER_PART
 typedef struct SiftF2KllCols
 {
@@ -555,9 +551,7 @@ typedef struct SiftF2ScanStats
 extern SiftF2ScanStats sift_f2_scan_stats;
 #endif
 #define sift_f2_rel_cut ((SiftCompactCut (*)(const SiftF2Rel *f)) sift_vtbl_f2_storage_host_pg[111])
-struct SiftF2Store;
 extern void sift_tail_write_preferred(Relation rel, const SiftExtent *ext, int n, void (*write_fn)(void *arg), void *arg);
-struct SiftKeyPlan;
 typedef struct SiftF2Spans
 {
 	uint32		(*items)[2];
@@ -570,7 +564,6 @@ sift_f2_spans_release(SiftF2Spans *spans)
 		pfree(spans->items);
 	spans->items = spans->local;
 }
-struct SiftPendDelIndex;
 extern Datum sift_f2_col_clustering(PG_FUNCTION_ARGS);
 #define sift_f2_check_relation ((void (*)(struct SiftCheck *ck, Relation rel)) sift_vtbl_f2_storage_host_pg[66])
 #define sift_f2_check_blocks ((void (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[63])
