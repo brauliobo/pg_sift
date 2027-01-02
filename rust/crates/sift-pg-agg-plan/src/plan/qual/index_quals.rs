@@ -570,12 +570,14 @@ pub fn ql_ext_dispatch(
     let p_ptr = u2p::<CAggPlan>(a);
     let a_p = p_ptr.cast::<PgNode>();
     let b_p = node_ptr(b);
-    let (ap, a_node, b_node) = unsafe { (&mut *p_ptr, borrow_node(a_p), borrow_node(b_p)) };
+    let (a_node, b_node) = (crate::plan::join::pg::u64_node(a), crate::plan::join::pg::u64_node(b));
+    let plan = || unsafe { &mut *p_ptr };
     match op {
         900 => {
             if c == 1 {
                 out[0] = u64::from(cols_api::plan_opfamily_rs(a_node, b as i32));
             } else {
+                let ap = plan();
                 let amsearch = ap.index.is_null() || ((nodes::index(planner_node(&ap.index.cast()))[1] >> 36) & 1) != 0;
                 let is_u = has_unnest_seed(ap);
                 let exact_v = !ap.ops.is_null()
@@ -604,7 +606,7 @@ pub fn ql_ext_dispatch(
             }
             3 => out[0] = u64::from(tag_of(planner_node(&b_p)) == TAG_PARAM),
             _ => {
-                let inf = ap.in_filter;
+                let inf = plan().in_filter;
                 let sb = stable_op_rs(planner_node(&b_p))?;
                 let t = tag_of(planner_node(&b_p));
                 let ok = if t == TAG_PARAM {
@@ -621,7 +623,7 @@ pub fn ql_ext_dispatch(
         },
         902 => {
             let mut col = zero_col();
-            let inf = ap.in_filter;
+            let inf = plan().in_filter;
             let ok = (cols_api::plan_column_rs(a_node, b_node, c != 0, &mut col)? && (col.jmember == 0 || inf))
                 || (inf
                     && expr_type_mod_coll(b_node)?.0 == BOOLOID
@@ -742,9 +744,10 @@ pub fn ql_ext_dispatch(
                 out[0] = q;
             }
         },
-        906 => out[0] = u64::from(doc_pres_of(ap, planner_node(&b_p))?.is_some()),
+        906 => out[0] = u64::from(doc_pres_of(plan(), planner_node(&b_p))?.is_some()),
         907 => {
             if c == -1 {
+                let ap = plan();
                 if let Some((att, leaf)) = doc_pres_of(ap, planner_node(&b_p))? {
                     let q = copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&b_p)))?;
                     let relid = (nodes::relation(ap.inputs().base)[0] & 0xFFFF) as u32;
@@ -771,6 +774,7 @@ pub fn ql_ext_dispatch(
             }
         }
         908 => {
+            let ap = plan();
             let is_u = has_unnest_seed(ap);
             if is_u && !ap.is_table {
                 let rel = plan_rel_impl(ap)?;
@@ -799,10 +803,11 @@ pub fn ql_ext_dispatch(
             }
         }
         912 => {
-            let root = ap.inputs().planner;
+            let root = plan().inputs().planner;
             out[0] = u64::from(unsafe_initplan_walk(planner_node(&node_ptr(nodes::restriction(b)[0])), root)?);
         }
         913 => {
+            let ap = plan();
             let root = ap.root;
             let r0 = nodes::relation(ap.inputs().base);
             let relid = r0[0] & 0xFFFF;
@@ -860,7 +865,7 @@ pub fn ql_ext_dispatch(
                 out[1] = (list_concat(tx.cast(), rs.cast())?) as usize as u64;
             }
         }
-        914..=917 => ql_ext_tail(op, ap, b, c, in_u64, in_i32, &mut out)?,
+        914..=917 => ql_ext_tail(op, plan(), b, c, in_u64, in_i32, &mut out)?,
         _ => {}
     }
     Ok(out)
