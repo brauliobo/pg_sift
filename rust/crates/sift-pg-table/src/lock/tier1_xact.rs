@@ -107,7 +107,9 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
         {
             let mut o = crate::lock::tier1_settle::Outside::new();
             let touched = sift_touched_count() > 0 || sift_rowlock_spill_has_runs();
-            if let Ok(xmin) = sift_r3_t1_xact_xmin() && rowlock_area_mapped() {
+            if let Ok(xmin) = sift_r3_t1_xact_xmin()
+                && rowlock_area_mapped()
+            {
                 for si in 0..SIFT_ROWLOCK_PARTITIONS {
                     let kept = rows.kept_at_end(si, touched, xmin);
                     if kept == 0 {

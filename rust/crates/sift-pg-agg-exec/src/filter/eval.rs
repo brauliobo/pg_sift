@@ -210,7 +210,9 @@ fn fill_in_set_lookup(
             if entry == 0 {
                 break;
             }
-            if let Some(existing) = vals.get((entry - 1) as usize) && cmp(val, existing)? == 0 {
+            if let Some(existing) = vals.get((entry - 1) as usize)
+                && cmp(val, existing)? == 0
+            {
                 break;
             }
             slot = (slot + 1) & mask;

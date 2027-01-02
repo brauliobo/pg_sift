@@ -88,10 +88,7 @@ pub fn part_tail_page_check_inner(
     )?;
     if !page_sum_ok(page) {
         let lsn = PgPageHeader::decode(page).lsn();
-        return tail_checksum_err(
-            &rel_name_str(rel),
-            sift_mf_pg_standby_recycled(rel, blk, lsn, snap_manifest_ver),
-        );
+        return tail_checksum_err(&rel_name_str(rel), sift_mf_pg_standby_recycled(rel, blk, lsn, snap_manifest_ver));
     }
     Ok(tail_payload_error(page))
 }
