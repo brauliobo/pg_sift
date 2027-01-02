@@ -205,9 +205,9 @@ pub fn drain(w: &mut CSiftWindowExec, closing: bool) -> Result<(), SiftError> {
         if !closing {
             return Ok(());
         }
-        unsafe { sift_rs_win_frame_finish(fb)? };
+        sift_rs_win_frame_finish(fb)?;
         while wants_row(w) {
-            if !unsafe { sift_rs_win_frame_next(fb, &mut w.frame_row)? } {
+            if !sift_rs_win_frame_next(fb, &mut w.frame_row)? {
                 break;
             }
             emit_row(w, EmitSrc::Frame)?;

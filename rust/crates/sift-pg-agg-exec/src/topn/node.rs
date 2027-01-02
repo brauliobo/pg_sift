@@ -44,7 +44,7 @@ struct PlanLists<'a> {
 }
 
 impl<'a> PlanLists<'a> {
-    unsafe fn of(private: PgListRef<'a, List>) -> Self {
+    fn of(private: PgListRef<'a, List>) -> Self {
         let nth = |index| private.get(index).map_or(ptr::null_mut(), PgRef::as_ptr);
         unsafe {
             Self {
@@ -61,7 +61,7 @@ impl PlanPath for TopNState {
         // SAFETY: the path has the private data of `topn_add_path`.
         let lists = unsafe { PlanLists::of(PgListRef::from_raw(path.path().custom_private)) };
         // SAFETY: a new copy that only this function uses.
-        let spec = unsafe { sift_agg_topn_spec_unpack(lists.query)? };
+        let spec = sift_agg_topn_spec_unpack(lists.query)?;
         let scan = path.scan(&sift_agg_topn_plan_methods)?;
         scan.custom_scan_tlist = lists.columns.as_ptr();
         path.depends_on(spec.indexoid)?;
@@ -306,7 +306,7 @@ impl CustomNode for TopNState {
         guard(|| unsafe { crate::abi::pg_leaves::sift_agg_test_wait() })?;
         // SAFETY: the plan has the private data of `topn_add_path`.
         let lists = unsafe { PlanLists::of(PgListRef::from_raw(node.plan().custom_private)) };
-        let spec = NonNull::from(unsafe { sift_agg_topn_spec_unpack(lists.query)? });
+        let spec = NonNull::from(sift_agg_topn_spec_unpack(lists.query)?);
         // SAFETY: `node` is a live `CustomScanState`.
         let parent = unsafe { &raw mut (*node.as_ptr().cast::<pg::CustomScanState>()).ss.ps };
         // SAFETY: `spec` is live and `offset` is a planned expression or null.

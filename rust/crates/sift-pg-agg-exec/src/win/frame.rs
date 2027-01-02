@@ -151,7 +151,7 @@ pub unsafe fn sift_win_needs_frame_buf(spec: &CSiftWindowSpec) -> bool {
         )
     }
 }
-pub unsafe fn sift_rs_win_frame_create<'a>(
+pub fn sift_rs_win_frame_create<'a>(
     cxt: McxtRef<'a>,
     sp: &CSiftWindowSpec,
     max_bytes: u64,
@@ -197,7 +197,7 @@ pub fn sift_win_frame_reset(fb: &mut CSiftWinFrameBuf) {
 pub fn sift_win_frame_dict_stats(fb: &CSiftWinFrameBuf) -> (u64, u64) {
     fb.func.iter().fold((0u64, 0u64), |(h, e), ff| (h + ff.dict.hits, e + ff.dict.entries))
 }
-pub unsafe fn sift_win_frame_free(mut fb: sift_pg_base::pg::PgBox<'_, CSiftWinFrameBuf>) {
+pub fn sift_win_frame_free(mut fb: sift_pg_base::pg::PgBox<'_, CSiftWinFrameBuf>) {
     sift_win_frame_reset(&mut fb);
     unsafe {
         sift_r3_mcxt_delete(fb.emit_cx);

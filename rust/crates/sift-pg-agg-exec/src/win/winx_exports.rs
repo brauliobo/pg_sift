@@ -81,7 +81,7 @@ pub(super) enum Step {
     NeedBatch,
     CheckInterrupts,
 }
-pub(super) unsafe fn step(
+pub(super) fn step(
     w: &mut RsWinx,
     batch: &CSiftAggBatch,
     cols: &[CSiftVec],

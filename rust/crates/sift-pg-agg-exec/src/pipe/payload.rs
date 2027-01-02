@@ -37,8 +37,8 @@ pub(super) fn batch_new(p: &CSiftAggPipe, own_from: i32) -> Result<PgBox<'_, CSi
         Ok(b)
     }
 }
-pub unsafe fn sift_rs_agg_pipe_level_of(p: &mut CSiftAggPipe, l: i32) -> Result<&mut CSiftAggPipeBatch, SiftError> {
-    let idx = l as usize;
+pub fn sift_rs_agg_pipe_level_of(p: &mut CSiftAggPipe, l: i32) -> Result<&mut CSiftAggPipeBatch, SiftError> {
+    let idx = usize::try_from(l).ok().filter(|&i| i < p.lvl.len()).ok_or_else(|| SiftError::invariant("invalid pipe level"))?;
     if p.lvl[idx].is_null() {
         let batch = batch_new(p, if l == 0 { p.nfact } else { 0 })?;
         p.lvl[idx] = batch.into_raw();
@@ -51,7 +51,7 @@ pub fn pipe_level(pipe: PgRef<'_, CSiftAggPipe>, level: i32) -> Result<PgRef<'_,
             .ok_or_else(|| SiftError::invariant("missing pipe batch"))
     }
 }
-pub unsafe fn sift_agg_pipe_gather_payload(
+pub fn sift_agg_pipe_gather_payload(
     p: &CSiftAggPipe,
     d: i32,
     dim: &CSiftStarDim,
@@ -115,7 +115,7 @@ pub unsafe fn sift_agg_pipe_gather_payload(
     }
     Ok(())
 }
-pub unsafe fn sift_agg_pipe_null_payload(
+pub fn sift_agg_pipe_null_payload(
     p: &CSiftAggPipe,
     d: i32,
     b: &mut CSiftAggPipeBatch,
@@ -180,7 +180,7 @@ pub(crate) fn sift_agg_pipe_pairs_of(
     }
     Ok(())
 }
-pub unsafe fn sift_agg_pipe_pairs_batch<'a>(
+pub fn sift_agg_pipe_pairs_batch<'a>(
     p: &'a mut CSiftAggPipe,
     d: i32,
     b: &CSiftAggPipeBatch,

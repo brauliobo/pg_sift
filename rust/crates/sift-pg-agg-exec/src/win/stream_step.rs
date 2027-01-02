@@ -413,9 +413,9 @@ pub unsafe fn sift_rs_window_create<'a, S, E>(
         Ok(owner)
     }
 }
-pub unsafe fn sift_window_free(mut w: PgBox<'_, CSiftWindowExec>) {
+pub fn sift_window_free(mut w: PgBox<'_, CSiftWindowExec>) {
     if let Some(fb) = unsafe { PgBox::from_raw(w.fb) } {
-        unsafe { sift_win_frame_free(fb) };
+        sift_win_frame_free(fb);
     }
     w.free_buffers();
 }

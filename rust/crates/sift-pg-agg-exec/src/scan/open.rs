@@ -49,7 +49,7 @@ fn push_derive_cols(bc: &mut BatchColSet, s: &CSiftAggSpec, d: &CSiftAggDerive) 
         push_batch_col(bc, s, it.col[i]);
     }
 }
-pub unsafe fn sift_agg_spec_batch_fits(spec: &CSiftAggSpec, cap: c_int) -> bool {
+pub fn sift_agg_spec_batch_fits(spec: &CSiftAggSpec, cap: c_int) -> bool {
     if cap < 0 {
         return false;
     }
@@ -90,40 +90,38 @@ pub unsafe fn sift_agg_spec_batch_fits(spec: &CSiftAggSpec, cap: c_int) -> bool 
         bc.fits(qcols)
     }
 }
-pub unsafe fn sift_agg_open_scan_ok(spec: &CSiftAggSpec) -> bool {
-    unsafe {
-        if spec.rows
-            || !spec.parts.is_empty()
-            || !spec.ext.is_null()
-            || !spec.indexqual.is_null()
-            || !spec.jsonqual.is_null()
-            || spec.text_indexoid != 0
-            || spec.par_strategy != 0
-            || spec.nderive != 0
-            || spec.nbins != 0
-            || spec.nfilters != 0
-            || spec.nfcols != 0
-            || spec.affine
-            || !spec.genref.is_null()
-        {
+pub fn sift_agg_open_scan_ok(spec: &CSiftAggSpec) -> bool {
+    if spec.rows
+        || !spec.parts.is_empty()
+        || !spec.ext.is_null()
+        || !spec.indexqual.is_null()
+        || !spec.jsonqual.is_null()
+        || spec.text_indexoid != 0
+        || spec.par_strategy != 0
+        || spec.nderive != 0
+        || spec.nbins != 0
+        || spec.nfilters != 0
+        || spec.nfcols != 0
+        || spec.affine
+        || !spec.genref.is_null()
+    {
+        return false;
+    }
+    let keys = &*spec.keys;
+    for k in keys {
+        if !open_scan_col_ok(k.attno, k.src, k.jleaf, k.derive, k.typid) {
             return false;
         }
-        let keys = &*spec.keys;
-        for k in keys {
-            if !open_scan_col_ok(k.attno, k.src, k.jleaf, k.derive, k.typid) {
-                return false;
-            }
-        }
-        let aggs = &*spec.calls;
-        for a in aggs {
-            let arg_ok = open_scan_col_ok(a.arg.attno, a.arg.src, a.arg.jleaf, a.arg.derive, a.arg.typid);
-            let arg2_ok = open_scan_col_ok(a.arg2.attno, a.arg2.src, a.arg2.jleaf, a.arg2.derive, a.arg2.typid);
-            if !open_scan_agg_ok(a.kind, a.fclause, a.nxcols, arg_ok, a.arg2.attno, arg2_ok) {
-                return false;
-            }
-        }
-        sift_agg_spec_batch_fits(spec, SIFT_AGG_MAX_COLS as i32)
     }
+    let aggs = &*spec.calls;
+    for a in aggs {
+        let arg_ok = open_scan_col_ok(a.arg.attno, a.arg.src, a.arg.jleaf, a.arg.derive, a.arg.typid);
+        let arg2_ok = open_scan_col_ok(a.arg2.attno, a.arg2.src, a.arg2.jleaf, a.arg2.derive, a.arg2.typid);
+        if !open_scan_agg_ok(a.kind, a.fclause, a.nxcols, arg_ok, a.arg2.attno, arg2_ok) {
+            return false;
+        }
+    }
+    sift_agg_spec_batch_fits(spec, SIFT_AGG_MAX_COLS as i32)
 }
 pub fn sift_rs_open_scan_slot_of(cols: &mut [CSiftAggInCol], ncols: &mut c_int, want: &CSiftAggInCol) -> c_int {
     let n = (*ncols).max(0) as usize;

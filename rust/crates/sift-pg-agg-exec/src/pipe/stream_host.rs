@@ -415,7 +415,7 @@ pub(super) fn stream_plan_path<'a>(
     }
 }
 
-pub(super) unsafe fn stream_state(node: StreamNode<'_>) -> Option<PgRef<'_, StreamStateRs>> {
+pub(super) fn stream_state(node: StreamNode<'_>) -> Option<PgRef<'_, StreamStateRs>> {
     unsafe { PgRef::from_raw(u64_p(crate::abi::pg_leaves::fast_state(&*node.as_ptr().cast()))) }
 }
 

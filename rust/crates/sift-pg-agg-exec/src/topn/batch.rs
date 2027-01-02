@@ -71,7 +71,7 @@ fn index_operand_ok(n: PgRef<'_, Node>) -> bool {
     n.cast::<Const>().is_some_and(|c| !c.constisnull())
         || n.cast::<Param>().is_some_and(|p| p.paramkind() == ParamKind::PARAM_EXTERN)
 }
-unsafe fn index_var_ok(
+fn index_var_ok(
     v: PgRef<'_, Var>,
     rti: u32,
     schema: &CSiftStoreSchema,
@@ -96,7 +96,7 @@ unsafe fn index_var_ok(
             && vtype != NUMERICOID)
     }
 }
-unsafe fn clause_to_indexqual<'a>(
+fn clause_to_indexqual<'a>(
     clause: PgRef<'a, Node>,
     rti: u32,
     schema: &CSiftStoreSchema,
@@ -185,7 +185,7 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
         });
     }
 }
-unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: &CSiftTournament) -> Result<(), SiftError> {
+fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: &CSiftTournament) -> Result<(), SiftError> {
     unsafe {
         let spec = &s.spec;
         let ops = &*s.ops;
@@ -321,7 +321,7 @@ unsafe extern "C" fn tbl_close_cb(vsrc: *mut c_void) {
         });
     }
 }
-pub(super) unsafe fn sift_agg_topn_table_open(
+pub(super) fn sift_agg_topn_table_open(
     estate: &sift_abi::PgExecutorState,
     sp: &CSiftAggTopNSpec,
     inp: &CSiftAggInput,

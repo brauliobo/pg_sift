@@ -102,7 +102,7 @@ pub struct First {
     st: CSiftAggFirstStats,
 }
 
-unsafe fn pass_new(f: &mut First, level: i32) -> Result<*mut FirstPass, SiftError> {
+fn pass_new(f: &mut First, level: i32) -> Result<*mut FirstPass, SiftError> {
     unsafe {
         let p_ptr = pg_alloc_bytes(f.cx, size_of::<FirstPass>(), 8, true)?.cast::<FirstPass>();
         let p = &mut *p_ptr;
@@ -136,7 +136,7 @@ fn tab_insert(tab: &mut [FirstEntry], e: FirstEntry) {
     tab[i] = e;
 }
 
-unsafe fn tab_grow(p: &mut FirstPass) -> Result<(), SiftError> {
+fn tab_grow(p: &mut FirstPass) -> Result<(), SiftError> {
     let ncap = (p.cap * 2).max(FIRST_MIN_CAP);
     unsafe {
         let n = pg_alloc_bytes(p.cx, (ncap as usize) * size_of::<FirstEntry>(), 8, true)?.cast::<FirstEntry>();
@@ -155,7 +155,7 @@ unsafe fn tab_grow(p: &mut FirstPass) -> Result<(), SiftError> {
     Ok(())
 }
 
-unsafe fn hash_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Result<(), SiftError> {
+fn hash_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Result<(), SiftError> {
     unsafe {
         let hash = sift_r3_first_row_hash(f.pg_state.as_ref(), &f.k, slot, p.level)?;
         let tab = crate::guard::opt_slice_mut(p.tab, p.cap as usize);
@@ -206,7 +206,7 @@ unsafe fn hash_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Resul
     }
 }
 
-unsafe fn pass_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Result<(), SiftError> {
+fn pass_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Result<(), SiftError> {
     unsafe {
         let res = if !p.sort.is_null() {
             let seq = p.seq;
@@ -220,7 +220,7 @@ unsafe fn pass_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Resul
     }
 }
 
-unsafe fn pass_park_partitions(f: &mut First, p: &mut FirstPass) -> Result<(), SiftError> {
+fn pass_park_partitions(f: &mut First, p: &mut FirstPass) -> Result<(), SiftError> {
     unsafe {
         for i in 0..FIRST_PARTS {
             let Some(rows) = ptr::NonNull::new(p.part[i]) else { continue };
@@ -341,7 +341,7 @@ impl First {
         self.st
     }
 
-    pub unsafe fn finish(self) -> CSiftAggFirstStats {
+    pub fn finish(self) -> CSiftAggFirstStats {
         unsafe {
             if !self.cur.is_null() {
                 let p = &mut *self.cur;

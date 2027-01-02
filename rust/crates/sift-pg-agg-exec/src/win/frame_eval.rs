@@ -198,7 +198,7 @@ fn init_ntile(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_win_frame_finish(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
+pub fn sift_rs_win_frame_finish(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
     unsafe {
         if fb.finished {
             return Ok(());
@@ -241,7 +241,7 @@ pub unsafe fn sift_rs_win_frame_finish(fb: &mut CSiftWinFrameBuf) -> Result<(), 
     }
     Ok(())
 }
-pub unsafe fn sift_rs_win_frame_next(fb: &mut CSiftWinFrameBuf, out_row: &mut [u8]) -> Result<bool, SiftError> {
+pub fn sift_rs_win_frame_next(fb: &mut CSiftWinFrameBuf, out_row: &mut [u8]) -> Result<bool, SiftError> {
     unsafe {
         if !fb.finished {
             sift_rs_win_frame_finish(fb)?;

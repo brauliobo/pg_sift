@@ -48,13 +48,22 @@ const fn cal_is_special_ts(v: i64) -> bool {
 const fn is_valid_timestamp(v: i64) -> bool {
     v >= CAL_MIN_TS_US && v < CAL_MAX_TS_US
 }
-fn cal_cover_ts(zone: Option<&mut ZoneOff>, vals: &[i64], chk: &[u64], pad_back: i64, pad_fwd: i64) -> bool {
+fn cal_cover_range(
+    zone: Option<&mut ZoneOff>,
+    chk: &[u64],
+    len: usize,
+    mut to_us: impl FnMut(usize) -> Option<i64>,
+    pad_back: i64,
+    pad_fwd: i64,
+) -> bool {
     let Some(zone) = zone else {
         return false;
     };
     let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-    for (i, &v) in vals.iter().enumerate() {
-        if cal_bit(chk, i) && !cal_is_special_ts(v) {
+    for i in 0..len {
+        if cal_bit(chk, i)
+            && let Some(v) = to_us(i)
+        {
             lo = lo.min(v);
             hi = hi.max(v);
         }
@@ -62,32 +71,29 @@ fn cal_cover_ts(zone: Option<&mut ZoneOff>, vals: &[i64], chk: &[u64], pad_back:
     if lo > hi {
         return false;
     }
-    let qlo = if lo > i64::MIN + pad_back { lo - pad_back } else { i64::MIN + 1 };
-    let qhi = if hi < i64::MAX - pad_fwd { hi + pad_fwd } else { i64::MAX - 1 };
+    let qlo = if pad_back == 0 { lo } else if lo > i64::MIN + pad_back { lo - pad_back } else { i64::MIN + 1 };
+    let qhi = if pad_fwd == 0 { hi } else if hi < i64::MAX - pad_fwd { hi + pad_fwd } else { i64::MAX - 1 };
     unsafe {
         zone_cover(zone, qlo, qhi);
         hi >= zone.reach - 2 * USECS_PER_DAY
     }
 }
+fn cal_cover_ts(zone: Option<&mut ZoneOff>, vals: &[i64], chk: &[u64], pad_back: i64, pad_fwd: i64) -> bool {
+    cal_cover_range(zone, chk, vals.len(), |i| (!cal_is_special_ts(vals[i])).then_some(vals[i]), pad_back, pad_fwd)
+}
 fn cal_cover_dates(zone: Option<&mut ZoneOff>, vals: &[i32], chk: &[u64]) -> bool {
-    let Some(zone) = zone else {
-        return false;
-    };
-    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-    for (i, &v) in vals.iter().enumerate() {
-        if cal_bit(chk, i) && v != i32::MIN && v != i32::MAX && (CAL_DATE_TS_FIRST..CAL_DATE_TS_END).contains(&v) {
-            let local = i64::from(v) * USECS_PER_DAY;
-            lo = lo.min(local);
-            hi = hi.max(local);
-        }
-    }
-    if lo > hi {
-        return false;
-    }
-    unsafe {
-        zone_cover(zone, lo, hi);
-        hi >= zone.reach - 2 * USECS_PER_DAY
-    }
+    cal_cover_range(
+        zone,
+        chk,
+        vals.len(),
+        |i| {
+            let v = vals[i];
+            (v != i32::MIN && v != i32::MAX && (CAL_DATE_TS_FIRST..CAL_DATE_TS_END).contains(&v))
+                .then(|| i64::from(v) * USECS_PER_DAY)
+        },
+        0,
+        0,
+    )
 }
 #[inline]
 fn zone_pieces(zone: Option<&ZoneOff>) -> (&[i64], &[i64]) {
@@ -282,19 +288,19 @@ pub fn sift_du64_create(cx: McxtRef<'_>, budget_bytes: u64) -> Result<PgRef<'_, 
         sift_pg_base::pg::planner::live(alloc_owned_wrapper::<CSiftDistinctU64, _>(cx.as_ptr(), rs, sift_rs_du64_drop)?)
     }
 }
-pub unsafe fn sift_du64_add(d: &mut CSiftDistinctU64, vals: &[u64]) -> u32 {
+pub fn sift_du64_add(d: &mut CSiftDistinctU64, vals: &[u64]) -> u32 {
     unsafe { sift_rs_du64_add(d.rs, vals.as_ptr(), vals.len() as u32) }
 }
-pub unsafe fn sift_du64_count(d: &CSiftDistinctU64) -> u64 {
+pub fn sift_du64_count(d: &CSiftDistinctU64) -> u64 {
     unsafe { sift_rs_du64_count(d.rs) }
 }
-pub unsafe fn sift_du64_bytes(d: &CSiftDistinctU64) -> u64 {
+pub fn sift_du64_bytes(d: &CSiftDistinctU64) -> u64 {
     unsafe { sift_rs_du64_bytes(d.rs) }
 }
-pub unsafe fn sift_du64_bytes_after(d: &CSiftDistinctU64, more: u32) -> u64 {
+pub fn sift_du64_bytes_after(d: &CSiftDistinctU64, more: u32) -> u64 {
     unsafe { sift_rs_du64_bytes_after(d.rs, more) }
 }
-pub unsafe fn sift_du64_each(d: &CSiftDistinctU64, mut emit: impl FnMut(u64)) {
+pub fn sift_du64_each(d: &CSiftDistinctU64, mut emit: impl FnMut(u64)) {
     pg_run_void(|| unsafe {
         let mut cursor = 0u64;
         let mut val = 0u64;
@@ -310,13 +316,13 @@ pub fn sift_du64g_create(cx: McxtRef<'_>, budget_bytes: u64) -> Result<PgRef<'_,
         sift_pg_base::pg::planner::live(alloc_owned_wrapper::<CSiftDu64G, _>(cx.as_ptr(), rs, sift_rs_du64g_drop)?)
     }
 }
-pub unsafe fn sift_du64g_set_budget(d: &mut CSiftDu64G, budget_bytes: u64) {
+pub fn sift_du64g_set_budget(d: &mut CSiftDu64G, budget_bytes: u64) {
     unsafe { sift_rs_du64g_set_budget(d.rs, budget_bytes) };
 }
-pub unsafe fn sift_du64g_bytes(d: &CSiftDu64G) -> u64 {
+pub fn sift_du64g_bytes(d: &CSiftDu64G) -> u64 {
     unsafe { sift_rs_du64g_bytes(d.rs) }
 }
-pub unsafe fn sift_du64g_add_batch(d: &mut CSiftDu64G, gids: &[u32], vals: &[u64]) -> u32 {
+pub fn sift_du64g_add_batch(d: &mut CSiftDu64G, gids: &[u32], vals: &[u64]) -> u32 {
     assert_eq!(gids.len(), vals.len());
     let mut done = 0u32;
     let stats = du_stats_ptr();
@@ -327,7 +333,7 @@ pub unsafe fn sift_du64g_add_batch(d: &mut CSiftDu64G, gids: &[u32], vals: &[u64
     }
     done
 }
-unsafe fn du64g_emit_u32_u64(d: &mut CSiftDu64G, mut emit: impl FnMut(u32, u64), pairs: bool) {
+fn du64g_emit_u32_u64(d: &mut CSiftDu64G, mut emit: impl FnMut(u32, u64), pairs: bool) {
     let lim = host_limit(c"dist_final_scratch", i64::from(u32::MAX)) as u64;
     let stats = du_stats_ptr();
     pg_run_void(|| unsafe {
@@ -351,16 +357,16 @@ unsafe fn du64g_emit_u32_u64(d: &mut CSiftDu64G, mut emit: impl FnMut(u32, u64),
         Ok(())
     });
 }
-pub unsafe fn sift_du64g_groups(d: &mut CSiftDu64G, emit: impl FnMut(u32, u64)) {
-    unsafe { du64g_emit_u32_u64(d, emit, false) };
+pub fn sift_du64g_groups(d: &mut CSiftDu64G, emit: impl FnMut(u32, u64)) {
+    du64g_emit_u32_u64(d, emit, false);
 }
-pub unsafe fn sift_du64g_pairs(d: &mut CSiftDu64G, emit: impl FnMut(u32, u64)) {
-    unsafe { du64g_emit_u32_u64(d, emit, true) };
+pub fn sift_du64g_pairs(d: &mut CSiftDu64G, emit: impl FnMut(u32, u64)) {
+    du64g_emit_u32_u64(d, emit, true);
 }
-pub unsafe fn sift_tiered_bytes(ts: Option<&CSiftTieredSet>) -> u64 {
+pub fn sift_tiered_bytes(ts: Option<&CSiftTieredSet>) -> u64 {
     ts.map_or(0, |ts| unsafe { sift_rs_tiered_bytes(ts.rs) })
 }
-pub unsafe fn sift_tiered_add_slow<'a>(
+pub fn sift_tiered_add_slow<'a>(
     cx: McxtRef<'a>,
     budget: u64,
     tiered: &mut Option<PgRef<'a, CSiftTieredSet>>,
@@ -393,7 +399,7 @@ pub unsafe fn sift_tiered_add_slow<'a>(
         Ok(rc > 0)
     }
 }
-pub unsafe fn sift_tiered_drain_acc(
+pub fn sift_tiered_drain_acc(
     ts: Option<&mut CSiftTieredSet>,
     acc: &mut sift_abi::acc::Acc,
     mut emit: impl FnMut(u64),

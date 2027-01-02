@@ -123,7 +123,7 @@ fn empty_key(kind: SpillKeyKind) -> Result<u64, SiftError> {
     }
 }
 sift_pg_base::from_zeros!(CSiftWinSpill);
-pub unsafe fn sift_win_spill_begin<'a>(
+pub fn sift_win_spill_begin<'a>(
     parent: McxtRef<'a>,
     spec: &CSiftWinPsSpec,
     bytes: u64,
@@ -345,7 +345,7 @@ pub unsafe fn sift_win_spill_put(
         res.and(reset)
     }
 }
-pub unsafe fn sift_win_spill_sort(sp: &mut CSiftWinSpill) {
+pub fn sift_win_spill_sort(sp: &mut CSiftWinSpill) {
     unsafe { pwt_pg_entry(|| c_try(|| sift_bsort_finish(sp.ts.cast()))) };
 }
 struct SpillRowOut<'a> {
@@ -393,7 +393,7 @@ impl<'a> SpillRowOut<'a> {
         Ok(())
     }
 }
-unsafe fn step_peers(
+fn step_peers(
     sp: &CSiftWinSpill,
     row: usize,
     codes: &[i16],
@@ -454,7 +454,7 @@ struct WindowSpillRow<'a> {
     nulls: &'a [bool],
     payload: &'a [u8],
 }
-unsafe fn next_row(sp: &mut CSiftWinSpill) -> Result<Option<WindowSpillRow<'_>>, SiftError> {
+fn next_row(sp: &mut CSiftWinSpill) -> Result<Option<WindowSpillRow<'_>>, SiftError> {
     unsafe {
         let keys = 2 * sp.spec.n_ord as usize;
         let slot = &*sp.slot_out.cast::<sift_abi::HostSlot>();
@@ -510,7 +510,7 @@ pub unsafe fn sift_win_spill_read(sp: &mut CSiftWinSpill, m: u16, out: &CSiftWin
         })
     }
 }
-pub unsafe fn sift_win_spill_end(sp: Option<PgBox<'_, CSiftWinSpill>>) {
+pub fn sift_win_spill_end(sp: Option<PgBox<'_, CSiftWinSpill>>) {
     let Some(sp) = sp else { return };
     unsafe {
         pwt_pg_entry(|| {

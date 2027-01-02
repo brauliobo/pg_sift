@@ -196,11 +196,14 @@ pub fn pipe_free_residuals(pipe: Pipe<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 #[inline]
-pub fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
+pub(crate) fn bind_pipe_vecs<'a>(
+    p: &CSiftAggPipe,
+    mut resolve: impl FnMut(i32) -> Option<PgRef<'a, CSiftVec>>,
+) -> bool {
     unsafe {
         let pv = PipeView::new(p);
         let Some(sp) = pv.spec() else {
-            return;
+            return false;
         };
         let nkeys = sp.keys.len();
         let key_slots = pv.key_slots();
@@ -208,15 +211,20 @@ pub fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
         let arg_slots = pv.arg_slots(nvec);
         let keyvec = opt_slice_mut(p.keyvec, nkeys);
         for (dst, &ks) in keyvec.iter_mut().zip(key_slots) {
-            *dst = b.vec.add(ks as usize);
+            *dst = resolve(ks).map_or(ptr::null_mut(), PgRef::as_ptr);
         }
         let argvec = opt_slice_mut(p.argvec, nvec);
         for (dst, &sl) in argvec.iter_mut().zip(arg_slots) {
-            *dst = if sl < 0 { ptr::null_mut() } else { b.vec.add(sl as usize) };
+            *dst = if sl < 0 { ptr::null_mut() } else { resolve(sl).map_or(ptr::null_mut(), PgRef::as_ptr) };
         }
     }
+    true
 }
-pub unsafe fn pipe_call_sink_rs(pr: &mut CSiftAggPipe, br: &mut CSiftAggPipeBatch) {
+#[inline]
+pub fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
+    bind_pipe_vecs(p, |s| unsafe { PgRef::from_raw(b.vec.add(s as usize)) });
+}
+pub fn pipe_call_sink_rs(pr: &mut CSiftAggPipe, br: &mut CSiftAggPipeBatch) {
     unsafe {
         bind_batch_vecs(pr, br);
         sift_cb_pipe_invoke_sink(pr.sink, pr.sink_arg, br.bs, pr.keyvec, pr.argvec);
@@ -690,7 +698,7 @@ impl<'a> PipeInput<'a> {
         }
     }
 }
-pub(crate) unsafe fn pipe_run_inner(
+pub(crate) fn pipe_run_inner(
     p: &mut CSiftAggPipe,
     fact: &[Option<PgRef<'_, CSiftVec>>],
     bs: &mut CSiftBatchSel,

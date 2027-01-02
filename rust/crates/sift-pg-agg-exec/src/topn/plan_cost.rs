@@ -202,7 +202,7 @@ fn rows_total(p: &TopNPlan<'_>, k: f64, page: f64) -> Result<f64, SiftError> {
         Ok(st + (tot - st) * k.min(rel_rows) / rel_rows + (cpu_tuple_cost + if payload { fetch } else { 0.0 }) * page)
     }
 }
-unsafe fn topn_spec_pack<'a>(sp: &'a CSiftAggTopNSpec) -> Result<PgListRef<'a, Node>, SiftError> {
+fn topn_spec_pack<'a>(sp: &'a CSiftAggTopNSpec) -> Result<PgListRef<'a, Node>, SiftError> {
     unsafe {
         let mut l: *mut u8 = ptr::null_mut();
         for v in [sp.indexoid as i32, sp.rti as i32, sp.nkeys, i32::from(sp.is_table)] {
@@ -238,7 +238,7 @@ unsafe fn topn_spec_pack<'a>(sp: &'a CSiftAggTopNSpec) -> Result<PgListRef<'a, N
         Ok(PgListRef::from_raw(c_try(|| lappend(lappend(ptr::null_mut(), l.cast()), rest.cast()))?.cast()))
     }
 }
-pub(super) unsafe fn sift_agg_topn_spec_unpack(l: PgListRef<'_, Node>) -> Result<&mut CSiftAggTopNSpec, SiftError> {
+pub(super) fn sift_agg_topn_spec_unpack(l: PgListRef<'_, Node>) -> Result<&mut CSiftAggTopNSpec, SiftError> {
     unsafe {
         let ints = PgIntList::from_raw(l.get(0).map_or(ptr::null_mut(), |item| item.as_ptr().cast()));
         let rest =
@@ -328,7 +328,7 @@ fn topn_under(mut path: PgRef<'_, Path>) -> Option<PgRef<'_, Path>> {
         .then_some(path)
     }
 }
-unsafe fn offset_spec<'a>(cp: PgRef<'a, Path>, offset: PgRef<'a, Node>) -> Result<PgListRef<'a, Node>, SiftError> {
+fn offset_spec<'a>(cp: PgRef<'a, Path>, offset: PgRef<'a, Node>) -> Result<PgListRef<'a, Node>, SiftError> {
     unsafe {
         let pe = node_fields::path_data(cp);
         let methods: *const u8 = u64_p(pe[3]);
@@ -347,7 +347,7 @@ unsafe fn offset_spec<'a>(cp: PgRef<'a, Path>, offset: PgRef<'a, Node>) -> Resul
         Ok(PgListRef::from_raw(c_try(|| sift_agg_spec_pack(rows))?.cast()))
     }
 }
-unsafe fn push_offsets(final_rel: PgRef<'_, RelOptInfo>) -> Result<(), SiftError> {
+fn push_offsets(final_rel: PgRef<'_, RelOptInfo>) -> Result<(), SiftError> {
     unsafe {
         let paths = PgListRef::<Path>::from_raw(u64_p(node_fields::rel_target(final_rel)[2]));
         for path in paths.into_iter().flatten() {

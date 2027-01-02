@@ -26,14 +26,15 @@ pub fn sift_datebin_row(ts: i64, origin: i64, stride: i64, dst: &mut i64) -> u32
         Err(st) => st as u32,
     }
 }
-pub unsafe fn sift_datebin_batch_run(
+pub fn sift_datebin_batch_run(
     b_ref: &CSiftDateBin,
     bs_ref: &CSiftBatchSel,
     iv: &CSiftVec,
     dst: &mut [i64],
     err_row: Option<&mut u32>,
 ) -> u32 {
-    let input = unsafe { VecView::with_len(iv, dst.len()) };
+    let n = dst.len().min(usize::from(iv.len()));
+    let input = unsafe { VecView::with_len(iv, n) };
     let (xs, valid) = (input.i64s(), input.valid());
     let stride = b_ref.stride_us;
     let res = if matches!(stride, DATEBIN_MONTH | DATEBIN_WEEK | DATEBIN_QUARTER | DATEBIN_YEAR) {

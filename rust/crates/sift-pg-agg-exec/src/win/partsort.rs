@@ -425,7 +425,7 @@ pub(super) fn arena_copy<'a>(ps: &'a mut CPartSort, bytes: &[u8]) -> Result<&'a 
         Ok(crate::guard::opt_slice(dst, len_u))
     }
 }
-pub(super) unsafe fn free_chunks(mut ch: Option<sift_pg_base::pg::PgBox<'_, PsChunk>>) {
+pub(super) fn free_chunks(mut ch: Option<sift_pg_base::pg::PgBox<'_, PsChunk>>) {
     unsafe {
         while let Some(chunk) = ch {
             ch = sift_pg_base::pg::PgBox::from_raw(chunk.next);

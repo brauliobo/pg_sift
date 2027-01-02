@@ -84,7 +84,7 @@ pub(super) const fn bound_value(typid: u32, d: u64) -> i64 {
 pub const fn one_key(spec: &CSiftAggSpec) -> bool {
     spec.ntopk == 1 && !spec.topk_ties
 }
-unsafe fn by_code(spec: &CSiftAggSpec) -> bool {
+fn by_code(spec: &CSiftAggSpec) -> bool {
     unsafe {
         let tk0 = spec.topk_item[0];
         let key0 = &spec.keys[tk0.pos as usize];
@@ -95,14 +95,12 @@ unsafe fn by_code(spec: &CSiftAggSpec) -> bool {
             && sift_r3_ps_collate_is_c(tk0.collid)
     }
 }
-pub unsafe fn sift_agg_rows_code_key(spec: &CSiftAggSpec, k: i32) -> bool {
-    unsafe {
-        if !spec.rows || !by_code(spec) {
-            return false;
-        }
-        let tk0 = spec.topk_item[0];
-        agg_col_same(&spec.keys[k as usize], &spec.keys[tk0.pos as usize])
+pub fn sift_agg_rows_code_key(spec: &CSiftAggSpec, k: i32) -> bool {
+    if !spec.rows || !by_code(spec) {
+        return false;
     }
+    let tk0 = spec.topk_item[0];
+    agg_col_same(&spec.keys[k as usize], &spec.keys[tk0.pos as usize])
 }
 pub fn sift_agg_rows_bound(rows: Option<PgRef<'_, CSiftAggRows>>) -> Option<PgRef<'_, CSiftF2Bound>> {
     let r = rows?.as_ptr();
@@ -148,7 +146,7 @@ impl CSiftAggRows {
         }
     }
 }
-unsafe fn rows_keep(r: &mut CSiftAggRows) -> Result<(), SiftError> {
+fn rows_keep(r: &mut CSiftAggRows) -> Result<(), SiftError> {
     unsafe {
         if r.sort.is_null() {
             return sift_rs_topk_run_put(&mut *r.run, &r.values, &r.isnull);
@@ -157,10 +155,10 @@ unsafe fn rows_keep(r: &mut CSiftAggRows) -> Result<(), SiftError> {
     }
 }
 #[inline]
-pub unsafe fn rows_worst(r: &CSiftAggRows, item: i32, value: &mut u64, isnull: &mut bool) -> bool {
+pub fn rows_worst(r: &CSiftAggRows, item: i32, value: &mut u64, isnull: &mut bool) -> bool {
     r.sort.is_null() && unsafe { sift_agg_topk_run_worst(&*r.run, item, value, isnull) }
 }
-pub unsafe fn sift_rs_agg_rows_new<'a>(
+pub fn sift_rs_agg_rows_new<'a>(
     cx: &'a HostMemCtx,
     spec_ref: &CSiftAggSpec,
 ) -> Result<PgRef<'a, CSiftAggRows>, SiftError> {
@@ -194,7 +192,7 @@ pub unsafe fn sift_rs_agg_rows_new<'a>(
         sift_pg_base::pg::planner::live(r)
     }
 }
-pub unsafe fn sift_rs_agg_rows_put(
+pub fn sift_rs_agg_rows_put(
     r: &mut CSiftAggRows,
     values: &[u64],
     isnull: &[bool],
@@ -212,7 +210,7 @@ pub unsafe fn sift_rs_agg_rows_put(
         rows_keep(r)
     }
 }
-pub unsafe fn sift_rs_agg_rows_update(
+pub fn sift_rs_agg_rows_update(
     r: &mut CSiftAggRows,
     bs: &CSiftBatchSel,
     columns: &[Option<&CSiftVec>],
@@ -292,7 +290,7 @@ pub unsafe fn sift_rs_agg_rows_update(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_agg_rows_put_raw<'a>(
+pub fn sift_rs_agg_rows_put_raw<'a>(
     r: &mut CSiftAggRows,
     integer: impl Fn(usize) -> i64,
     text: Option<impl Fn(usize) -> &'a [u8]>,
@@ -329,10 +327,10 @@ pub unsafe fn sift_rs_agg_rows_put_raw<'a>(
         res
     }
 }
-pub unsafe fn sift_rs_agg_rows_finish(r: &mut CSiftAggRows) -> Result<(), SiftError> {
+pub fn sift_rs_agg_rows_finish(r: &mut CSiftAggRows) -> Result<(), SiftError> {
     unsafe { if !r.sort.is_null() { sift_r3_rows_sort_finish(r) } else { sift_rs_topk_run_finish(&mut *r.run) } }
 }
-pub unsafe fn sift_agg_rows_end(r: &mut CSiftAggRows) {
+pub fn sift_agg_rows_end(r: &mut CSiftAggRows) {
     unsafe {
         if !r.run.is_null() {
             sift_agg_topk_run_end(&mut *r.run);
@@ -344,7 +342,7 @@ pub unsafe fn sift_agg_rows_end(r: &mut CSiftAggRows) {
         sift_r3_rows_sort_end(r);
     }
 }
-pub unsafe fn sift_rs_agg_rows_next(r: &mut CSiftAggRows) -> Result<Option<(u32, u64)>, SiftError> {
+pub fn sift_rs_agg_rows_next(r: &mut CSiftAggRows) -> Result<Option<(u32, u64)>, SiftError> {
     unsafe {
         let nkeys = (&*r.spec).keys.len();
         if r.sort.is_null() {
@@ -358,7 +356,7 @@ pub unsafe fn sift_rs_agg_rows_next(r: &mut CSiftAggRows) -> Result<Option<(u32,
         Ok(Some(((addr >> SIFT_AGG_ROWS_ADDR_BITS) as u32, addr & ((1u64 << SIFT_AGG_ROWS_ADDR_BITS) - 1))))
     }
 }
-pub unsafe fn sift_rs_agg_rows_skip(r: &mut CSiftAggRows, mut n: i64) -> Result<(), SiftError> {
+pub fn sift_rs_agg_rows_skip(r: &mut CSiftAggRows, mut n: i64) -> Result<(), SiftError> {
     unsafe {
         if !r.sort.is_null() {
             return sift_r3_rows_sort_skip(r, n);

@@ -129,7 +129,7 @@ pub unsafe fn gather_rows(
     }
     Ok(())
 }
-pub unsafe fn sift_vec_gather_nan(
+pub fn sift_vec_gather_nan(
     out: Option<&mut CSiftVec>,
     out_nan: Option<&mut [u64; VEC_WORDS]>,
     src: &CSiftVec,
@@ -141,7 +141,14 @@ pub unsafe fn sift_vec_gather_nan(
     if src.nan_ptr().is_null() {
         return Ok(());
     }
-    let nan = unsafe { opt_slice(src.nan_ptr(), source_len(indices).div_ceil(64)) };
+    if indices.len() > sift_vec::VEC_LEN {
+        return Err(sift_host::SiftError::invariant("gather_nan indices exceed VEC_LEN"));
+    }
+    let src_len = source_len(indices);
+    if src_len > usize::from(src.len()) {
+        return Err(sift_host::SiftError::invariant("gather_nan index exceeds source length"));
+    }
+    let nan = unsafe { opt_slice(src.nan_ptr(), src_len.div_ceil(64)) };
     bits.fill(0);
     for (i, &row) in indices.iter().enumerate() {
         if row != SIFT_GATHER_NONE {

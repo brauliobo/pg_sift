@@ -50,7 +50,7 @@ pub fn sift_agg_vet_fence<T>(vet: &mut CSiftAggVet, trusted: HybridTrusted, arg:
     vet.vm_trusted = trusted;
     vet.vm_arg = arg.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast());
 }
-unsafe fn row_visible(v: &mut CSiftAggVet, addr: u64) -> Result<bool, sift_host::SiftError> {
+fn row_visible(v: &mut CSiftAggVet, addr: u64) -> Result<bool, sift_host::SiftError> {
     let blk = (addr >> 16) as u32;
     if blk != v.vm_blk {
         v.vm_visible = unsafe { sift_r3_vet_vm_all_visible(v, blk)? };
@@ -58,7 +58,7 @@ unsafe fn row_visible(v: &mut CSiftAggVet, addr: u64) -> Result<bool, sift_host:
     }
     Ok(v.vm_visible)
 }
-unsafe fn collect_dirty(
+fn collect_dirty(
     v: &mut CSiftAggVet,
     tid: &[u64],
     off: usize,
@@ -69,33 +69,31 @@ unsafe fn collect_dirty(
     ndirty_out: &mut usize,
     vm_used: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut ndirty = 0usize;
-        for w in 0..words {
-            let mut bits = bs.mask[w];
-            while bits != 0 {
-                let tz = bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                let r = w * 64 + tz;
-                let addr = tid[off + r];
-                let mut skip = false;
-                if vm {
-                    skip = row_visible(v, addr)?;
-                    if skip {
-                        *vm_used = true;
-                    }
-                }
-                if !skip {
-                    dirty[ndirty] = VetRow { blk: (addr >> 16) as u32, off: addr as u16, row: r as u16 };
-                    ndirty += 1;
+    let mut ndirty = 0usize;
+    for w in 0..words {
+        let mut bits = bs.mask[w];
+        while bits != 0 {
+            let tz = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            let r = w * 64 + tz;
+            let addr = tid[off + r];
+            let mut skip = false;
+            if vm {
+                skip = row_visible(v, addr)?;
+                if skip {
+                    *vm_used = true;
                 }
             }
+            if !skip {
+                dirty[ndirty] = VetRow { blk: (addr >> 16) as u32, off: addr as u16, row: r as u16 };
+                ndirty += 1;
+            }
         }
-        *ndirty_out = ndirty;
-        Ok(())
     }
+    *ndirty_out = ndirty;
+    Ok(())
 }
-unsafe fn prefetch_to(
+fn prefetch_to(
     v: &CSiftAggVet,
     dirty: &[VetRow],
     pf: usize,
@@ -119,7 +117,7 @@ fn finish_mask(bs: &mut CSiftBatchSel, n: i32, active: u16) -> u16 {
     bs.has_sel = false;
     active
 }
-pub unsafe fn sift_rs_agg_vet_mask(
+pub fn sift_rs_agg_vet_mask(
     v: &mut CSiftAggVet,
     tid: &[u64],
     off: i32,
@@ -184,7 +182,7 @@ pub unsafe fn sift_rs_agg_vet_mask(
         Ok(finish_mask(bs_ref, n, active))
     }
 }
-pub unsafe fn sift_rs_agg_tid_mask(
+pub fn sift_rs_agg_tid_mask(
     v: &mut CSiftAggVet,
     lo: u64,
     hi: u64,

@@ -383,7 +383,7 @@ impl CSiftStreamExec {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_stream_init(
+pub(crate) fn sift_rs_stream_init(
     se: &mut MaybeUninit<CSiftStreamExec>,
     nkeys: i32,
     nvals: i32,
@@ -413,7 +413,7 @@ pub(crate) unsafe fn sift_rs_stream_init(
     s.output = output;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_stream_add_source(s: &mut CSiftStreamExec, source: StreamSource) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_stream_add_source(s: &mut CSiftStreamExec, source: StreamSource) -> Result<(), SiftError> {
     let bytes = (s.n_parts as usize + 1) * size_of::<CSiftPartCursor>();
     // SAFETY: the first n_parts slots are initialized and the new slot is exclusively writable.
     unsafe {

@@ -15,7 +15,7 @@ fn dict_search(d: DictView<'_>, p: &[u8], len: u32, strict: bool) -> u32 {
         if strict { entry <= needle } else { entry < needle }
     }) as u32
 }
-pub unsafe fn code_range(r: &CSiftAggRows, k0: &VecView<'_>) -> Result<(u32, u32), sift_host::SiftError> {
+pub fn code_range(r: &CSiftAggRows, k0: &VecView<'_>) -> Result<(u32, u32), sift_host::SiftError> {
     let (mut worst, mut worst_null) = (0u64, false);
     unsafe {
         if !rows_worst(r, 0, &mut worst, &mut worst_null) || worst_null {
@@ -35,7 +35,7 @@ pub unsafe fn code_range(r: &CSiftAggRows, k0: &VecView<'_>) -> Result<(u32, u32
         })
     }
 }
-pub unsafe fn simd_filter_key0(
+pub fn simd_filter_key0(
     r: &mut CSiftAggRows,
     bs: &CSiftBatchSel,
     k0: &CSiftVec,

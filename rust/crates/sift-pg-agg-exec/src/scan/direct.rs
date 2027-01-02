@@ -719,7 +719,7 @@ pub(crate) fn open_column_run<'a>(
 pub(crate) fn open_scan_filter(bq: PgRef<'_, SiftAggBq>, bs: &mut CSiftBatchSel) -> Result<(), SiftError> {
     unsafe { c_try(|| crate::host::sift_agg_bq_filter(bq.as_ptr().cast(), ptr::from_mut(bs).cast())) }
 }
-pub(super) unsafe fn column_state(node: PgRef<'_, PgCustomScanState>) -> Option<&mut super::col::ColScanStateRs> {
+pub(super) fn column_state(node: PgRef<'_, PgCustomScanState>) -> Option<&mut super::col::ColScanStateRs> {
     unsafe { u64_p::<super::col::ColScanStateRs>(fast_state(&*node.as_ptr().cast())).as_mut() }
 }
 pub(crate) fn next_column_batch(src: PgRef<'_, CSiftAggSource>, batch: &mut CSiftAggBatch) -> Result<bool, SiftError> {

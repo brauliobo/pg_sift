@@ -82,7 +82,7 @@ struct Cand<'a> {
 type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
 
 impl Cand<'_> {
-    unsafe fn keys(&mut self, want: u32) -> Result<(), SiftError> {
+    fn keys(&mut self, want: u32) -> Result<(), SiftError> {
         unsafe {
             sift_r3_topk_cand_keys(
                 self.groups.group,
@@ -98,7 +98,7 @@ impl Cand<'_> {
         Ok(())
     }
 
-    unsafe fn value(&mut self, pos: usize) -> Result<(u64, bool), SiftError> {
+    fn value(&mut self, pos: usize) -> Result<(u64, bool), SiftError> {
         unsafe {
             let spec = self.groups.spec;
             let nk = spec.keys.len();
@@ -121,13 +121,11 @@ impl Cand<'_> {
         }
     }
 
-    unsafe fn materialize(&mut self) -> Result<(), SiftError> {
-        unsafe {
-            self.keys(!self.keys_done)?;
-            let spec = self.groups.spec;
-            for j in 0..spec.calls.len() {
-                self.value(spec.keys.len() + j)?;
-            }
+    fn materialize(&mut self) -> Result<(), SiftError> {
+        self.keys(!self.keys_done)?;
+        let spec = self.groups.spec;
+        for j in 0..spec.calls.len() {
+            self.value(spec.keys.len() + j)?;
         }
         Ok(())
     }
@@ -167,7 +165,7 @@ struct GroupOffer<'a> {
 }
 
 impl GroupOffer<'_> {
-    unsafe fn whole(&self, r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
+    fn whole(&self, r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
         unsafe {
             if let Some(h) = &self.having
                 && !sift_r3_topk_having(h, &r.values[..r.natts as usize], &r.isnull[..r.natts as usize])?
@@ -184,7 +182,7 @@ impl GroupOffer<'_> {
         Ok(())
     }
 
-    unsafe fn group(
+    fn group(
         &mut self,
         r: &mut CSiftAggTopKRun,
         groups: &OfferedGroups<'_>,
@@ -230,29 +228,27 @@ impl GroupOffer<'_> {
         Ok(())
     }
 
-    unsafe fn compact(
+    fn compact(
         &mut self,
         r: &mut CSiftAggTopKRun,
         groups: &OfferedGroups<'_>,
         acc: &mut [Acc],
     ) -> Result<(), SiftError> {
-        unsafe {
-            let Some(c) = groups.set.compact() else { return Ok(()) };
-            let calls = &groups.spec.calls;
-            for slot in c.table.groups() {
-                check_interrupts()?;
-                if self.bar.set && r.rows_bound && count_loses_n(r, &self.bar, c.table.count_at(slot) as i64) {
-                    r.refused += 1;
-                    continue;
-                }
-                compact_states(c, calls, slot, acc);
-                self.group(r, groups, None, Some(slot), acc)?;
+        let Some(c) = groups.set.compact() else { return Ok(()) };
+        let calls = &groups.spec.calls;
+        for slot in c.table.groups() {
+            check_interrupts()?;
+            if self.bar.set && r.rows_bound && count_loses_n(r, &self.bar, c.table.count_at(slot) as i64) {
+                r.refused += 1;
+                continue;
             }
+            compact_states(c, calls, slot, acc);
+            self.group(r, groups, None, Some(slot), acc)?;
         }
         Ok(())
     }
 
-    unsafe fn run(&mut self, r: &mut CSiftAggTopKRun, g: &mut CSiftAggGroup) -> Result<(), SiftError> {
+    fn run(&mut self, r: &mut CSiftAggTopKRun, g: &mut CSiftAggGroup) -> Result<(), SiftError> {
         unsafe {
             refresh_count_bar(r, &mut self.bar);
             let set = &g.sets()[0];
@@ -296,7 +292,7 @@ impl GroupOffer<'_> {
     }
 }
 
-pub unsafe fn sift_rs_topk_run_new<'a>(
+pub fn sift_rs_topk_run_new<'a>(
     cx: &'a HostMemCtx,
     spec_ref: &CSiftAggSpec,
     desc: &sift_abi::PgTupleDesc,
@@ -343,7 +339,7 @@ pub unsafe fn sift_rs_topk_run_new<'a>(
     }
 }
 
-pub(crate) unsafe fn sift_rs_topk_run_offer_groups(
+pub(crate) fn sift_rs_topk_run_offer_groups(
     r: &mut CSiftAggTopKRun,
     g: &mut CSiftAggGroup,
     having: Option<Having<'_>>,
@@ -357,11 +353,11 @@ pub(crate) unsafe fn sift_rs_topk_run_offer_groups(
     }
 }
 
-pub unsafe fn sift_agg_topk_run_worst(r: &CSiftAggTopKRun, item: i32, value: &mut u64, isnull: &mut bool) -> bool {
+pub fn sift_agg_topk_run_worst(r: &CSiftAggTopKRun, item: i32, value: &mut u64, isnull: &mut bool) -> bool {
     unsafe { sift_gtopk_worst(r.heap.get(), item, value, isnull) }
 }
 
-pub unsafe fn sift_rs_topk_run_next(r: &mut CSiftAggTopKRun) -> Result<Option<(&[u64], &[bool])>, SiftError> {
+pub fn sift_rs_topk_run_next(r: &mut CSiftAggTopKRun) -> Result<Option<(&[u64], &[bool])>, SiftError> {
     unsafe {
         let n = r.natts as usize;
         Ok(sift_rs_gtopk_next(r.heap.get_mut())?
@@ -388,7 +384,7 @@ pub(super) fn sift_rs_topk_run_wants(
     run_wants_with(run, |heap| wants_candidate(heap, |pos| Ok((values[pos], nulls[pos]))))
 }
 
-pub(super) unsafe fn sift_rs_topk_run_wants_compare<T>(
+pub(super) fn sift_rs_topk_run_wants_compare<T>(
     run: &mut CSiftAggTopKRun,
     compare: TopKCompareFn,
     ctx: &mut T,
@@ -396,20 +392,20 @@ pub(super) unsafe fn sift_rs_topk_run_wants_compare<T>(
     unsafe { run_wants_with(run, |h| sift_rs_gtopk_wants_compare(h, compare, ptr::from_mut(ctx).cast())) }
 }
 
-pub unsafe fn sift_rs_topk_run_put(r: &mut CSiftAggTopKRun, values: &[u64], isnull: &[bool]) -> Result<(), SiftError> {
+pub fn sift_rs_topk_run_put(r: &mut CSiftAggTopKRun, values: &[u64], isnull: &[bool]) -> Result<(), SiftError> {
     unsafe { sift_rs_gtopk_put(r.heap.get_mut(), values.as_ptr(), isnull.as_ptr())? };
     r.put += 1;
     Ok(())
 }
 
-pub unsafe fn sift_agg_topk_run_dropped(r: &CSiftAggTopKRun) -> u64 {
+pub fn sift_agg_topk_run_dropped(r: &CSiftAggTopKRun) -> u64 {
     r.refused + r.put - u64::from(unsafe { sift_gtopk_count(r.heap.get()) })
 }
 
-pub unsafe fn sift_rs_topk_run_finish(r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
+pub fn sift_rs_topk_run_finish(r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
     unsafe { sift_rs_gtopk_finish(r.heap.get_mut()) }
 }
 
-pub unsafe fn sift_agg_topk_run_end(r: &mut CSiftAggTopKRun) {
+pub fn sift_agg_topk_run_end(r: &mut CSiftAggTopKRun) {
     unsafe { sift_gtopk_end(r.heap.get_mut()) }
 }

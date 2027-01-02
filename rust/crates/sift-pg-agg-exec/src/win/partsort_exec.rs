@@ -501,7 +501,7 @@ pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
     }
 }
 
-pub(crate) unsafe fn sift_win_partsort_open<'a>(
+pub(crate) fn sift_win_partsort_open<'a>(
     cx: McxtRef<'a>,
     in_src: PgRef<'a, CSiftAggSource>,
     sp: &CSiftWinPsSpec,

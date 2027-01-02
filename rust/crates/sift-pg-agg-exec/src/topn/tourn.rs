@@ -89,12 +89,12 @@ pub unsafe extern "C" fn sift_tourn_offer(t: &CSiftTournament, row: *const SiftT
         Ok(accepted)
     })
 }
-pub unsafe fn sift_tourn_theta(t: &CSiftTournament, key0: &mut i64, null0: &mut bool) -> bool {
+pub fn sift_tourn_theta(t: &CSiftTournament, key0: &mut i64, null0: &mut bool) -> bool {
     let Some(theta) = sift_rs_tourn_theta(unsafe { t.rs.as_ref() }) else { return false };
     (*key0, *null0) = theta;
     true
 }
-pub unsafe fn sift_tourn_rewind(t: &CSiftTournament, skip: u64) {
+pub fn sift_tourn_rewind(t: &CSiftTournament, skip: u64) {
     unsafe { pg_global::result(|| sift_rs_tourn_rewind(&mut *t.rs.as_ptr(), skip)) };
 }
 pub unsafe extern "C" fn sift_tourn_finish(t: &CSiftTournament) {

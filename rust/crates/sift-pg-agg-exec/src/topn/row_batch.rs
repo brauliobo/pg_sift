@@ -148,7 +148,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_end(b: *mut CSiftAggRowBatch) {
     }
 }
 #[inline]
-unsafe fn copy_slot_attr(
+fn copy_slot_attr(
     b: &mut CSiftAggRowBatch,
     p: usize,
     i: usize,
@@ -163,7 +163,7 @@ unsafe fn copy_slot_attr(
     };
     Ok(())
 }
-unsafe fn fill_dim_batch(
+fn fill_dim_batch(
     b: &mut CSiftAggRowBatch,
     d: usize,
     n: usize,
@@ -215,7 +215,7 @@ unsafe fn fill_dim_batch(
         res
     }
 }
-unsafe fn fill_row_batch<'a>(
+fn fill_row_batch<'a>(
     b: &mut CSiftAggRowBatch,
     rows: &mut CSiftAggRows,
     spec: &CSiftAggSpec,

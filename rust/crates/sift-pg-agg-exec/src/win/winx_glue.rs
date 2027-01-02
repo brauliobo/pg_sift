@@ -427,7 +427,7 @@ pub(super) struct WinxRun {
     vctx: *mut CSiftVexprCtx,
 }
 impl WinxRun {
-    pub(super) unsafe fn open(
+    pub(super) fn open(
         cx: McxtRef<'_>,
         w: &CSiftAggWinx,
         ncols: usize,
@@ -445,7 +445,7 @@ impl WinxRun {
         drop(self.engine);
         unsafe { c_try(|| sift_vexpr_ctx_free(self.vctx)) }
     }
-    pub(super) unsafe fn advance(
+    pub(super) fn advance(
         &mut self,
         src: PgRef<'_, CSiftAggSource>,
         spec: &CSiftAggWindowSpec,

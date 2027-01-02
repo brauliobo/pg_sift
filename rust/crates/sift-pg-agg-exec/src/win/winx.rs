@@ -126,7 +126,10 @@ pub struct RsWinx {
 }
 impl RsWinx {
     #[inline]
-    pub(super) unsafe fn vec_i64(v: &CSiftVec, r: usize) -> Option<i64> {
+    pub(super) fn vec_i64(v: &CSiftVec, r: usize) -> Option<i64> {
+        if r >= usize::from(v.len()) {
+            return None;
+        }
         unsafe {
             if !crate::common::vec_is_valid(v, r) {
                 return None;

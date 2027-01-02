@@ -39,7 +39,7 @@ use sift_pg_sys::pg::{PlannerInfo, Query, Var};
 ///
 /// # Safety
 /// `root` is the running planner.
-pub unsafe fn sift_agg_topn_desc<'a>(
+pub fn sift_agg_topn_desc<'a>(
     root: PgRef<'a, PlannerInfo>,
     nkeys: c_int,
 ) -> Result<PgListRef<'a, Node>, SiftError> {
@@ -84,7 +84,7 @@ pub unsafe extern "C" fn sift_agg_topn_bound(limit: *const c_void, offset: *cons
 ///
 /// # Safety
 /// `es` is the running `EXPLAIN`, and `keys` comes from [`sift_agg_topn_desc`].
-pub unsafe fn sift_agg_topn_explain(
+pub fn sift_agg_topn_explain(
     es: &sift_abi::PgExplainState,
     keys: PgListRef<'_, Node>,
     bound: i64,
@@ -159,25 +159,25 @@ fn count_value(params: Option<&ParamListInfoData>, expr: Option<PgRef<'_, Node>>
 }
 
 impl CSiftAggTopNSpec {
-    unsafe fn counts(&self) -> (Option<PgRef<'_, Node>>, Option<PgRef<'_, Node>>) {
+    fn counts(&self) -> (Option<PgRef<'_, Node>>, Option<PgRef<'_, Node>>) {
         unsafe { (PgRef::from_raw(self.limit.cast()), PgRef::from_raw(self.offset.cast())) }
     }
 
-    pub(super) unsafe fn evaluated_counts(
+    pub(super) fn evaluated_counts(
         &self,
         params: Option<&ParamListInfoData>,
     ) -> Result<(Option<i64>, i64), SiftError> {
-        let (limit, offset) = unsafe { self.counts() };
+        let (limit, offset) = self.counts();
         Ok((count_value(params, limit)?, count_value(params, offset)?.unwrap_or(0)))
     }
 
-    pub(super) unsafe fn estimated_counts(&self) -> (f64, f64) {
-        let (limit, offset) = unsafe { self.counts() };
+    pub(super) fn estimated_counts(&self) -> (f64, f64) {
+        let (limit, offset) = self.counts();
         let rows = integer(limit).map_or(SIFT_AGG_PARAM_ROWS, |v| v as f64);
         (rows, rows + integer(offset).unwrap_or(0) as f64)
     }
 }
-unsafe fn outputs_may_raise(root: PgRef<'_, PlannerInfo>, q: PgRef<'_, Query>) -> Result<bool, SiftError> {
+fn outputs_may_raise(root: PgRef<'_, PlannerInfo>, q: PgRef<'_, Query>) -> Result<bool, SiftError> {
     unsafe {
         let qf = node_fields::query_properties(q);
         let tl: *const c_void = u64_p(qf[2]);
@@ -196,7 +196,7 @@ unsafe fn outputs_may_raise(root: PgRef<'_, PlannerInfo>, q: PgRef<'_, Query>) -
         Ok(false)
     }
 }
-pub unsafe fn shape_ok(root: PgRef<'_, PlannerInfo>, spec: &mut CSiftAggTopNSpec) -> Result<bool, SiftError> {
+pub fn shape_ok(root: PgRef<'_, PlannerInfo>, spec: &mut CSiftAggTopNSpec) -> Result<bool, SiftError> {
     unsafe {
         let rtf = node_fields::root(root);
         let q = live(u64_p::<u8>(rtf[0]))?;
@@ -243,7 +243,7 @@ pub struct TopNPlan<'a> {
     pub quals: PgListRef<'a, Node>,
     pub lead: Option<PgRef<'a, sift_pg_sys::pg::Var>>,
 }
-unsafe fn key_col(p: &mut TopNPlan<'_>, v: PgRef<'_, Var>, key: &mut CSiftAggCol) -> Result<bool, SiftError> {
+fn key_col(p: &mut TopNPlan<'_>, v: PgRef<'_, Var>, key: &mut CSiftAggCol) -> Result<bool, SiftError> {
     unsafe {
         let vf = node_fields::var(v);
         let vatt = vf[1] as i64 as i16;
@@ -305,7 +305,7 @@ fn uncast(n: PgRef<'_, Node>) -> Option<PgRef<'_, Node>> {
     }
     uncast(args.get(0)?)
 }
-unsafe fn pg_reads_in_order(out: PgRef<'_, sift_pg_sys::pg::RelOptInfo>) -> Result<bool, SiftError> {
+fn pg_reads_in_order(out: PgRef<'_, sift_pg_sys::pg::RelOptInfo>) -> Result<bool, SiftError> {
     unsafe {
         let plist: *const c_void = u64_p(node_fields::rel_target(out)[2]);
         for path in list_iter_ptr::<u8>(plist.cast()) {
@@ -323,7 +323,7 @@ unsafe fn pg_reads_in_order(out: PgRef<'_, sift_pg_sys::pg::RelOptInfo>) -> Resu
         Ok(false)
     }
 }
-unsafe fn json_key(p: &mut TopNPlan<'_>, sort: PgRef<'_, Node>, k: usize) -> Result<bool, SiftError> {
+fn json_key(p: &mut TopNPlan<'_>, sort: PgRef<'_, Node>, k: usize) -> Result<bool, SiftError> {
     unsafe {
         let relid = node_fields::relation(p.rel)[0] as u32;
         let typid = c_try(|| exprType(sort.as_ptr().cast()))?;
@@ -343,7 +343,7 @@ unsafe fn json_key(p: &mut TopNPlan<'_>, sort: PgRef<'_, Node>, k: usize) -> Res
         Ok(true)
     }
 }
-pub unsafe fn compile_keys(p: &mut TopNPlan<'_>) -> Result<bool, SiftError> {
+pub fn compile_keys(p: &mut TopNPlan<'_>) -> Result<bool, SiftError> {
     unsafe {
         let rtf = node_fields::root(p.root);
         let qf = node_fields::query_properties(live(u64_p::<u8>(rtf[0]))?);
@@ -395,12 +395,12 @@ pub unsafe fn compile_keys(p: &mut TopNPlan<'_>) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-unsafe fn scan_attno(te: Option<PgRef<'_, TargetEntry>>) -> Result<i32, SiftError> {
+fn scan_attno(te: Option<PgRef<'_, TargetEntry>>) -> Result<i32, SiftError> {
     let te = te.ok_or_else(|| SiftError::invariant("missing scan target"))?;
     let e: *const c_void = u64_p(node_fields::target(te)[0]);
     Ok(node_fields::var(unsafe { live(e)? })[1] as i32)
 }
-pub unsafe fn compile_outputs(p: &mut TopNPlan<'_>) -> Result<bool, SiftError> {
+pub fn compile_outputs(p: &mut TopNPlan<'_>) -> Result<bool, SiftError> {
     unsafe {
         let of = node_fields::rel_target(p.out);
         let rf = node_fields::relation(p.rel);
@@ -427,7 +427,7 @@ pub unsafe fn compile_outputs(p: &mut TopNPlan<'_>) -> Result<bool, SiftError> {
         Ok(!p.scan_tlist.is_empty())
     }
 }
-pub unsafe fn compile_quals(p: &mut TopNPlan<'_>) -> Result<bool, SiftError> {
+pub fn compile_quals(p: &mut TopNPlan<'_>) -> Result<bool, SiftError> {
     unsafe {
         let rf = node_fields::relation(p.rel);
         let relid = rf[0] as u32;
