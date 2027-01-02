@@ -496,7 +496,6 @@ pub unsafe extern "C" fn sift_f2_key_plan(
             return;
         }
         let (kr, fr) = (&mut *keys, &*f.cast::<CSiftF2Rel>());
-        let fspec = ptr::from_ref(&fr.spec).cast();
         let scols = fr.spec.sort_cols;
         let hints = fr.hints();
         let pslice = if npreds <= 0 || preds.is_null() {
@@ -556,7 +555,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
         }
         let in_vals_ptr = if kr.n_in_vals > 0 { kr.extra.in_vals } else { ptr::null() };
         sift_f2d_key_plan_build(&spec, kp.as_ptr().cast(), kp.len() as c_int, in_vals_ptr, kr.n_in_vals, plan.cast());
-        let nb = sift_f2d_spec_int_keys(fspec).min(SIFT_BOUND_COMPS as i32);
+        let nb = sift_f2d_spec_int_keys(&fr.spec).min(SIFT_BOUND_COMPS as i32);
         kr.nbound_keys = nb as u8;
         let key_plan = &*plan_p;
         let (pcols, rcol) = (key_plan.prefix_cols, key_plan.range_col);

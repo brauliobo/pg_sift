@@ -265,54 +265,50 @@ pub(super) fn load_chunk_for_cfilt(
     nrows: u32,
     chunk_refs: &[CChunkRef],
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if !lg.has_chunk(ch) {
-            return Ok(false);
+    if !lg.has_chunk(ch) {
+        return Ok(false);
+    }
+    if lg.is_chunk_loaded(ch as usize) {
+        return Ok(true);
+    }
+    let cref = chunk_refs[ch as usize];
+    let base_enc = cref.enc & SIFT_ENC_MASK;
+    let framed_int = (cref.enc & SIFT_ENC_FRAMED) != 0
+        && (cref.flags & SIFT_CHUNK_ALL_VALID) != 0
+        && matches!(base_enc, SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE);
+    if framed_int && nrows > 0 {
+        let nw = (nrows as usize).div_ceil(64);
+        let nframes = nrows.div_ceil(GRANULE_FRAME_ROWS);
+        let rows_s = &rows[..nw.min(rows.len())];
+        let mut freps = [0u16; 256];
+        let mut nf_live = 0usize;
+        for f in 0..nframes.min(256) {
+            let w0 = (f as usize) * 4;
+            let w1 = (w0 + 4).min(nw);
+            if rows_s[w0..w1].iter().any(|&w| w != 0) {
+                freps[nf_live] = (f * GRANULE_FRAME_ROWS) as u16;
+                nf_live += 1;
+            }
         }
-        if lg.is_chunk_loaded(ch as usize) {
+        if nf_live > 0 && (nf_live as u32) * 2 < nframes {
+            let mut bytes = 0u64;
+
+            sift_r3_lazy_granule_load_framed(SiftR3LazyGranuleLoadFramedArgs {
+                rel: index.as_ptr(),
+                lg: ptr::from_mut(lg).cast(),
+                chunks: &ch,
+                n: 1,
+                rows: freps.as_ptr(),
+                nrows: nf_live as c_int,
+                sparse_decodes: ptr::null_mut(),
+                out: &mut bytes,
+            })?;
+
             return Ok(true);
         }
-        let cref = chunk_refs[ch as usize];
-        let base_enc = cref.enc & SIFT_ENC_MASK;
-        let framed_int = (cref.enc & SIFT_ENC_FRAMED) != 0
-            && (cref.flags & SIFT_CHUNK_ALL_VALID) != 0
-            && matches!(base_enc, SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE);
-        if framed_int && nrows > 0 {
-            let nw = (nrows as usize).div_ceil(64);
-            let nframes = nrows.div_ceil(GRANULE_FRAME_ROWS);
-            let rows_s = &rows[..nw.min(rows.len())];
-            let mut freps = [0u16; 256];
-            let mut nf_live = 0usize;
-            for f in 0..nframes.min(256) {
-                let w0 = (f as usize) * 4;
-                let w1 = (w0 + 4).min(nw);
-                if rows_s[w0..w1].iter().any(|&w| w != 0) {
-                    freps[nf_live] = (f * GRANULE_FRAME_ROWS) as u16;
-                    nf_live += 1;
-                }
-            }
-            if nf_live > 0 && (nf_live as u32) * 2 < nframes {
-                let mut bytes = 0u64;
-
-                sift_r3_lazy_granule_load_framed(SiftR3LazyGranuleLoadFramedArgs {
-                    rel: index.as_ptr(),
-                    lg: ptr::from_mut(lg).cast(),
-                    chunks: &ch,
-                    n: 1,
-                    rows: freps.as_ptr(),
-                    nrows: nf_live as c_int,
-                    sparse_decodes: ptr::null_mut(),
-                    out: &mut bytes,
-                })?;
-
-                return Ok(true);
-            }
-        }
-        {
-            sift_f2d_lazy_granule_load_try(index, ptr::from_mut(lg).cast(), &ch, 1)?;
-            Ok(lg.is_chunk_loaded(ch as usize))
-        }
     }
+    sift_f2d_lazy_granule_load_try(index, lg, &[ch])?;
+    Ok(lg.is_chunk_loaded(ch as usize))
 }
 
 #[inline]

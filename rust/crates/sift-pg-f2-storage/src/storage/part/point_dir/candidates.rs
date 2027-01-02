@@ -371,29 +371,11 @@ pub fn sift_point_cands_verify(
             let mut isnull = [false; SIFT_POINT_ROWS_MAX];
             let mut cells = [CStrCell::default(); SIFT_POINT_ROWS_MAX];
             let col = (&*pcr.pred).col;
-            let v_ptr = ptr::from_ref(v).cast();
-            sift_pg_base::guard::call_host(|eb| {
-                if pcr.is_str {
-                    sift_f2d_granule_point_strs_try(
-                        v_ptr,
-                        col,
-                        rows.as_mut_ptr(),
-                        n_us as u16,
-                        cells.as_mut_ptr().cast(),
-                        eb,
-                    )
-                } else {
-                    sift_f2d_granule_point_ints_try(
-                        v_ptr,
-                        col,
-                        rows.as_mut_ptr(),
-                        n_us as u16,
-                        vals.as_mut_ptr(),
-                        isnull.as_mut_ptr(),
-                        eb,
-                    )
-                }
-            })?;
+            if pcr.is_str {
+                sift_f2d_granule_point_strs_try(v, col, &rows[..n_us], &mut cells[..n_us])?;
+            } else {
+                sift_f2d_granule_point_ints_try(v, col, &rows[..n_us], &mut vals[..n_us], &mut isnull[..n_us])?;
+            }
             let sorted_vals = if pcr.nvals <= 0 || pcr.vals.is_null() {
                 &[]
             } else {

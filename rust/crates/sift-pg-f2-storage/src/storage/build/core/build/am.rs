@@ -53,7 +53,7 @@ impl Build<'_> {
         };
         self.fuse_begin()?;
         // SAFETY: the stage keeps the codecs.
-        unsafe { self.fuse_decide(codecs, 1)? };
+        self.fuse_decide(unsafe { codecs.as_ref() }, 1)?;
         show_phase(c"spill_merge", self.ranges.len());
         self.with_stage(|stage, build| stage.merge(build, None))?;
         self.fuse_flush()?;

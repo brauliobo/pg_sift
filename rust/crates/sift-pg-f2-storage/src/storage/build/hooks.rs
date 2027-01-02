@@ -106,8 +106,8 @@ pub unsafe fn sift_f2d_key_plan_build(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_spec_int_keys(spec: *const sift_abi::handles::SiftAggSpec) -> c_int {
-    unsafe { crate::f2::storage::l0::rowbuf::spec_int_keys(&*spec.cast()) }
+pub fn sift_f2d_spec_int_keys(spec: &crate::abi::sift_types::CSiftPartSpec) -> c_int {
+    crate::f2::storage::l0::rowbuf::spec_int_keys(spec)
 }
 #[inline]
 pub fn sift_f2d_ndv_add_bytes(ndv: Option<&mut crate::storage::meta::stats::SiftNdvSketch>, bytes: &[u8]) {

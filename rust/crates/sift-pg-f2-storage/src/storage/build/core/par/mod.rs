@@ -340,7 +340,7 @@ impl Leader {
             if let Some(area) = self.area {
                 self.merge(build, shared, area, (flags, launched + 1))?;
             }
-            sift_r3_par_wait_try(self.at)?;
+            sift_r3_par_wait_try(&mut *self.at)?;
             if !is_staged {
                 self.check_sorted_keys(build, launched + 1)?;
             }
@@ -387,7 +387,14 @@ impl Leader {
             let parts_bytes = slot * participants as usize;
             let places = Places::new(build, &*(*self.at).snapshot, participants, is_staged)?;
             let bytes = places.probe + probe_bytes;
-            sift_r3_par_setup_try(self.at, flags.workers, bytes, parts_bytes, snapshot, &mut self.is_live)?;
+            sift_r3_par_setup_try(
+                &mut *self.at,
+                flags.workers,
+                bytes,
+                parts_bytes,
+                snapshot.as_ref(),
+                &mut self.is_live,
+            )?;
             self.is_entered = self.is_live;
             if !self.is_live {
                 return Ok(None);
@@ -401,7 +408,7 @@ impl Leader {
                 leader.pcxt,
             );
             (self.is_live, self.is_entered) = (false, false);
-            sift_r3_par_launch_try(self.at, build.index, flags.workers, &mut self.phase, &mut self.is_live)?;
+            sift_r3_par_launch_try(&mut *self.at, build.index, flags.workers, &mut self.phase, &mut self.is_live)?;
             self.is_entered = self.is_live;
             Ok(self.is_live.then_some(shared))
         }
@@ -433,7 +440,7 @@ impl Leader {
             header.range_count = build.ranges.len();
             header.is_staged = is_staged;
             header.derived_stamps = derived.stamps;
-            sift_r3_par_barrier_init(header.phase.get_mut().as_mut_ptr().cast());
+            sift_r3_par_barrier_init(header.phase.get_mut());
             if is_staged {
                 let budget = build_budget(participants, if places.sort != 0 { 2 } else { 1 });
                 let pool = shared_pool_memory(budget, participants as usize);
@@ -509,9 +516,8 @@ impl Leader {
                     area,
                     &*build.fuse,
                     &shared.files,
-                    shared.ranges().as_ptr(),
-                    shared.outs(),
-                    shared.range_count as c_int,
+                    shared.ranges(),
+                    opt_slice(shared.outs(), shared.range_count),
                     flags.is_concurrent,
                 )?;
             }
@@ -564,12 +570,12 @@ impl Leader {
         };
         // SAFETY: the stage keeps the codecs, and the leader is live.
         unsafe {
-            build.fuse_decide(codecs, participants)?;
+            build.fuse_decide(codecs.as_ref(), participants)?;
             if !build.fuse.is_null() {
                 let bytes = (crate::host::bindings().scope.sift_f2_scope_fuse_size)(build.fuse.cast());
                 let chunk = area.reserve(bytes)?;
                 shared.fuse.store(chunk, Ordering::Release);
-                sift_r3_par_fuse_share_try(&*build.fuse, area, chunk, &shared.files, (*self.at).pcxt.cast())?;
+                sift_r3_par_fuse_share_try(&*build.fuse, area, chunk, &shared.files, &mut *(*self.at).pcxt.cast())?;
             }
         }
         Ok(())

@@ -233,11 +233,11 @@ unsafe fn validate_parallel(
         let ldr = sift_r3_par_enter_try(false)?;
         let offset = maxalign(core::mem::size_of::<CValidationShared>() + (*build).bytes);
         if !sift_r3_val_setup_par_try(
-            ldr,
+            &mut *ldr,
             workers,
             offset + plan_size((*plan_ptr).capacity),
             (workers as usize) * VALIDATE_QUEUE_BYTES,
-            snapshot,
+            snapshot.as_ref(),
         )? {
             return Ok(0);
         }
@@ -286,7 +286,7 @@ unsafe fn validate_parallel(
                 &(*sh_ptr).scanned,
             )?;
             sift_r3_val_cands_collect_try(&*ldr, &mut c)?;
-            sift_r3_par_wait_try(ldr)?;
+            sift_r3_par_wait_try(&mut *ldr)?;
             (*plan_ptr).windows = (*claims).windows;
             (*plan_ptr).next = (*claims).next;
             (*plan_ptr).completed = (*claims).completed;

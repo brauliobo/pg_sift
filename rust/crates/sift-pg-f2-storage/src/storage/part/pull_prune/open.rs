@@ -137,7 +137,7 @@ pub fn sift_rs_f2_pull_prune_open(
         prr.elem_dict_none = edn;
         let elements = prr.elems();
         for (element, slot) in elements.iter().zip(sift_pg_base::guard::opt_slice_mut(edn, elements.len())) {
-            sift_f2d_elem_dict_none_try(index, part, element, slot)?;
+            sift_f2d_elem_dict_none_try(index, &*part, element, slot)?;
         }
         let mut nspans: c_int = 0;
         if npred == 0 {

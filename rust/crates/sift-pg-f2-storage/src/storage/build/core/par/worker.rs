@@ -88,16 +88,13 @@ impl StagingWorker {
 
     /// Waits until the leader has the codecs. Returns false when it has given up.
     fn leader_is_ready(&mut self, build: &mut Build<'_>) -> Result<bool, SiftError> {
-        // SAFETY: the worker has joined the barrier.
-        unsafe {
-            if !sift_r3_par_barrier_arrive_try(&mut self.phase)? {
-                return Ok(false);
-            }
-            if self.shared.check_staged_keys(build)? && !sift_r3_par_barrier_arrive_try(&mut self.phase)? {
-                return Ok(false);
-            }
-            sift_r3_par_barrier_arrive_try(&mut self.phase)
+        if !sift_r3_par_barrier_arrive_try(&mut self.phase)? {
+            return Ok(false);
         }
+        if self.shared.check_staged_keys(build)? && !sift_r3_par_barrier_arrive_try(&mut self.phase)? {
+            return Ok(false);
+        }
+        sift_r3_par_barrier_arrive_try(&mut self.phase)
     }
 
     fn take_codecs(&self, build: &mut Build<'_>, area: SharedArea, number: usize) -> Result<(), SiftError> {

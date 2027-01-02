@@ -87,8 +87,8 @@ pub fn sift_r3_par_common_init(common: &mut [u8; 44], heap: &HostRel, index: &Ho
         CSiftParCommon { heaprelid: heap.oid(), indexrelid: index.oid(), isconcurrent: concurrent, _rest: [0; 35] };
     unsafe { sift_pg_base::guard::copy_opt(core::ptr::from_ref(&val).cast::<u8>(), common.as_mut_ptr(), 44) };
 }
-pub unsafe fn sift_r3_par_barrier_init(bar: *mut u8) {
-    unsafe { (crate::host::bindings().crt.sift_par_barrier_init)(bar.cast()) };
+pub fn sift_r3_par_barrier_init(bar: &mut [u64; 7]) {
+    unsafe { (crate::host::bindings().crt.sift_par_barrier_init)(bar.as_mut_ptr().cast()) };
 }
 pub fn sift_r3_par_barrier_await_try(member: &mut CParMember, np: c_int) -> Result<(), sift_host::SiftError> {
     Ok(guard(|| unsafe {
@@ -107,9 +107,12 @@ pub fn sift_r3_par_barrier_lead_try(member: &mut CParMember) -> Result<(), sift_
         );
     })?)
 }
-pub unsafe fn sift_r3_par_barrier_arrive_try(member: *mut CParMember) -> Result<bool, SiftError> {
+pub fn sift_r3_par_barrier_arrive_try(member: &mut CParMember) -> Result<bool, SiftError> {
     Ok(guard(|| unsafe {
-        (crate::host::bindings().crt.sift_par_barrier_arrive)(member.cast(), sift_bl_wait_event_par_build())
+        (crate::host::bindings().crt.sift_par_barrier_arrive)(
+            core::ptr::from_mut(member).cast(),
+            sift_bl_wait_event_par_build(),
+        )
     })?)
 }
 pub fn sift_r3_par_stage_dsa_tranche_try() -> Result<c_int, SiftError> {
@@ -145,17 +148,18 @@ pub unsafe fn sift_r3_par_beginscan_parallel_try(
 pub fn sift_r3_par_enter_try(concurrent: bool) -> Result<*mut CParLeader, SiftError> {
     Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_enter)(concurrent) })?.cast())
 }
-pub unsafe fn sift_r3_par_setup_try(
-    ldr: *mut CParLeader,
+pub fn sift_r3_par_setup_try(
+    ldr: &mut CParLeader,
     nworkers: c_int,
     shared_sz: usize,
     parts_sz: usize,
-    snap: *mut HostSnap,
+    snap: Option<&HostSnap>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
+    let snap = snap.map_or(core::ptr::null_mut(), |s| core::ptr::from_ref(s).cast_mut());
     *ok_out = guard(|| unsafe {
         (crate::host::bindings().crt.sift_par_setup)(
-            ldr.cast(),
+            core::ptr::from_mut(ldr).cast(),
             c"sift_f2_build_worker".as_ptr(),
             nworkers,
             shared_sz,
@@ -165,53 +169,51 @@ pub unsafe fn sift_r3_par_setup_try(
     })?;
     Ok(())
 }
-pub unsafe fn sift_r3_par_launch_try(
-    ldr: *mut CParLeader,
+pub fn sift_r3_par_launch_try(
+    ldr: &mut CParLeader,
     index: &HostRel,
     nworkers: c_int,
-    phase: *mut CParMember,
+    phase: &mut CParMember,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     *ok_out = guard(|| unsafe {
         (crate::host::bindings().crt.sift_par_launch)(
-            ldr.cast(),
+            core::ptr::from_mut(ldr).cast(),
             c"sift_col".as_ptr(),
             index.as_ptr(),
             nworkers,
-            phase.cast(),
+            core::ptr::from_mut(phase).cast(),
         )
     })?;
     Ok(())
 }
-pub unsafe fn sift_r3_par_wait_try(ldr: *mut CParLeader) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_wait)(ldr.cast()) })?)
+pub fn sift_r3_par_wait_try(ldr: &mut CParLeader) -> Result<(), SiftError> {
+    Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_wait)(core::ptr::from_mut(ldr).cast()) })?)
 }
 use crate::storage::build::core::staging::SharedArea;
-pub unsafe fn sift_r3_par_fuse_share_try(
+pub fn sift_r3_par_fuse_share_try(
     fz: &sift_abi::handles::SiftF2ScopeFuse,
     area: SharedArea,
     chunk: u64,
     files: &core::cell::UnsafeCell<sift_pg_sys::pg::SharedFileSet>,
-    pcxt: *mut sift_pg_sys::pg::ParallelContext,
+    pcxt: &mut sift_pg_sys::pg::ParallelContext,
 ) -> Result<(), SiftError> {
-    let at = { area.address(chunk)? };
+    let at = area.address(chunk)?;
     Ok(guard(|| unsafe {
         (crate::host::bindings().scope.sift_f2_scope_fuse_share)(
             fz.as_ptr().cast(),
             at,
             &raw mut (*files.get()).fs,
-            pcxt,
+            core::ptr::from_mut(pcxt),
         );
     })?)
 }
-pub unsafe fn sift_r3_par_fuse_par_leader_try(
+pub fn sift_r3_par_fuse_par_leader_try(
     area: SharedArea,
     fz: &sift_abi::handles::SiftF2ScopeFuse,
     files: &core::cell::UnsafeCell<sift_pg_sys::pg::SharedFileSet>,
-
-    splits: *const CBuildRange,
-    rout: *const CBuildRangeOut,
-    nranges: c_int,
+    splits: &[CBuildRange],
+    rout: &[CBuildRangeOut],
     concurrent: bool,
 ) -> Result<(), sift_host::SiftError> {
     Ok(guard(|| unsafe {
@@ -219,9 +221,9 @@ pub unsafe fn sift_r3_par_fuse_par_leader_try(
             fz.as_ptr().cast(),
             files.get().cast(),
             area.as_ptr().cast(),
-            splits.cast(),
-            rout.cast(),
-            nranges,
+            splits.as_ptr().cast(),
+            rout.as_ptr().cast(),
+            splits.len().min(rout.len()) as c_int,
             concurrent,
         );
     })?)

@@ -23,16 +23,16 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_lazy_granule_load_try(
+pub fn sift_f2d_lazy_granule_load_try(
     rel: &HostRel,
-    lg: *mut c_void,
-    chunks: *const c_int,
-    nc: c_int,
+    lg: &mut crate::f2::storage::part::pull_prune::abi::CSiftLazyGranule,
+    chunks: &[c_int],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let chunks = sift_pg_base::guard::opt_slice(chunks, nc.max(0) as usize);
-        crate::f2::storage::granule::part::sift_r3_lazy_granule_load(&*rel, &mut *lg.cast(), chunks)?;
-    }
+    crate::f2::storage::granule::part::sift_r3_lazy_granule_load(
+        rel,
+        unsafe { &mut *core::ptr::from_mut(lg).cast() },
+        chunks,
+    )?;
     Ok(())
 }
 #[inline]

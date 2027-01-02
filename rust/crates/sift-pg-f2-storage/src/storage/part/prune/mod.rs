@@ -146,12 +146,11 @@ fn range_of(r: &LeadRange, flags: u32) -> CF2KeyRange {
 }
 fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
     unsafe {
-        let spec = ptr::from_ref(&fr.spec).cast();
         let nkey = fr.nkey();
         let lead_col = fr.key_cols().first().copied().map_or(0, c_int::from);
         let nan = nkey > 0 && fr.hints().get(lead_col as usize) == Some(&SIFT_CHINT_NUM64);
         let flags = if nkey > 0 { u32::from(fr.spec.sort_flags[0]) } else { 0 };
-        if sift_f2d_spec_int_keys(spec) == 0 {
+        if sift_f2d_spec_int_keys(&fr.spec) == 0 {
             ks.n = 1;
             return true;
         }
@@ -363,7 +362,7 @@ fn key_bounds_overlap(lo: &[u8], hi: &[u8], ks: &CF2KeySet) -> bool {
 }
 pub fn sift_f2_key_range_plan(f: &CSiftF2Rel, range: Option<&CF2KeyRange>, plan: &mut CSiftKeyPlan) -> bool {
     unsafe {
-        let nbound = sift_f2d_spec_int_keys(ptr::from_ref(&f.spec).cast()).min(SIFT_BOUND_COMPS as i32);
+        let nbound = sift_f2d_spec_int_keys(&f.spec).min(SIFT_BOUND_COMPS as i32);
         let Some(rr) = range else {
             return false;
         };

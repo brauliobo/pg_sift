@@ -8,9 +8,6 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_l0::proj_algo::ProjCursorState;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-pub(crate) unsafe fn sift_r3_proj_unown(slot: *mut sift_abi::HostSlot) {
-    unsafe { sift_rs_owned_drop(slot.cast()) };
-}
 pub(crate) unsafe fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
     unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(core::ptr::NonNull::new(rb.cast())) };
 }
@@ -134,19 +131,13 @@ pub unsafe extern "C" fn sift_proj_cursor_on(
     p_2: bool,
 ) -> *mut ProjCursor {
     unsafe {
-        pg_global::result_out(core::ptr::null_mut(), |out| sift_rs_proj_cursor_on(p_0.cast(), p_1.cast(), p_2, out))
+        pg_global::result_out(core::ptr::null_mut(), |out| {
+            let read =
+                ptr::NonNull::new(p_0.cast()).ok_or_else(|| SiftError::invariant("Missing projection reader"))?;
+            *out = create_cursor_impl(ProjSource::Reader(read), p_1.cast(), p_2)?;
+            Ok(())
+        })
     }
-}
-pub unsafe fn sift_rs_proj_cursor_on(
-    read: *mut c_void,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    dead_only: bool,
-    out: *mut *mut ProjCursor,
-) -> Result<(), SiftError> {
-    let read = ptr::NonNull::new(read.cast()).ok_or_else(|| SiftError::invariant("Missing projection reader"))?;
-    let cur = create_cursor_impl(ProjSource::Reader(read), spec, dead_only)?;
-    unsafe { write_opt(out, cur) };
-    Ok(())
 }
 pub unsafe fn sift_rs_proj_cursor_open(
     rel: &HostRel,
@@ -165,26 +156,28 @@ pub unsafe extern "C" fn sift_proj_cursor_seek(
     p_1: *const sift_abi::handles::SiftKeySpec,
     p_2: *const sift_abi::handles::SiftKeyPlan,
 ) -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_proj_cursor_seek(p_0.cast(), p_1.cast(), p_2.cast(), out)) }
-}
-pub unsafe fn sift_rs_proj_cursor_seek(
-    c: *mut ProjCursor,
-    ks: *const c_void,
-    plan: *const sift_pg_sys::pg::Plan,
-    found_out: *mut bool,
-) -> Result<(), SiftError> {
     unsafe {
-        let cur = &mut *c;
-        let result = sift_r3_proj_seek_try(
-            &mut *cur.read.cast(),
-            &*ks.cast(),
-            plan.cast::<crate::storage::meta::key_plan::SiftKeyPlanC>().as_ref(),
-        )?;
-        write_opt(found_out, result.is_some());
-        if let Some((spans, ng)) = result {
-            cur.state.spans.set(&spans, ng);
-        }
-        Ok(())
+        pg_global::result_out(false, |out| {
+            *out = sift_rs_proj_cursor_seek(
+                &mut *p_0,
+                &*p_1.cast(),
+                p_2.cast::<crate::storage::meta::key_plan::SiftKeyPlanC>().as_ref(),
+            )?;
+            Ok(())
+        })
+    }
+}
+fn sift_rs_proj_cursor_seek(
+    cur: &mut ProjCursor,
+    ks: &sift_f2_wire::key_marks::enc::SiftKeySpec,
+    plan: Option<&crate::storage::meta::key_plan::SiftKeyPlanC>,
+) -> Result<bool, SiftError> {
+    let result = unsafe { sift_r3_proj_seek_try(&mut *cur.read.cast(), ks, plan)? };
+    if let Some((spans, ng)) = result {
+        cur.state.spans.set(&spans, ng);
+        Ok(true)
+    } else {
+        Ok(false)
     }
 }
 pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut ProjCursor) {
@@ -288,7 +281,7 @@ pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {
         let owned = (*c).owned;
         let gcx = (*c).gcx;
         if !own_slot.is_null() {
-            sift_r3_proj_unown(own_slot.cast());
+            sift_rs_owned_drop(own_slot.cast());
         }
         if !owned.is_null() {
             crate::f2::storage::common::pg_mcxt_delete(owned);

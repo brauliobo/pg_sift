@@ -44,7 +44,7 @@ fn prune_rows_zone(
                     return Ok(true);
                 }
                 let mut cp_buf: CCfiltPred = sift_pg_base::zero::FromZeros::new_zeroed();
-                if !sift_f2d_cfilt_compile((&raw mut cp_buf).cast(), sc_cols.add(p.col as usize).cast(), p) {
+                if !sift_f2d_cfilt_compile(&mut cp_buf, &*sc_cols.add(p.col as usize).cast(), p) {
                     return Ok(true);
                 }
                 if sat && !subgran::push_fused_cfilt(&mut fused, cp_buf) {

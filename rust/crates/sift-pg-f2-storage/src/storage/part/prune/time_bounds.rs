@@ -142,8 +142,7 @@ pub fn sift_rs_f2_granule_spans(
                 return Ok(());
             }
             let fr = &*f;
-            let spec = ptr::from_ref(&fr.spec).cast();
-            let int_keys = sift_f2d_spec_int_keys(spec);
+            let int_keys = sift_f2d_spec_int_keys(&fr.spec);
             let zok = !zs.is_null() && (&*zs).len == ncols * u64::from(ng) * (core::mem::size_of::<CZone>() as u64);
             if int_keys == 0 || !in_key || !zok {
                 *spans = [0, ng];

@@ -92,7 +92,7 @@ pub(crate) fn sift_r3_part_stream_begin<'a>(
         w.dcodes = scope_alloc((nc as usize) * core::mem::size_of::<CPartBuf>(), true)?.leak().as_mut_ptr().cast();
         w.dict_seen = scope_alloc((nc as usize) * 8, true)?.leak().as_mut_ptr().cast();
         for c in 0..=(nc as usize) {
-            buf_recycle(w.chunk_bodies.add(c))?;
+            buf_recycle(&mut *w.chunk_bodies.add(c))?;
         }
         buf_recycle(&mut w.granule_enc)?;
         w.est_rows = est_rows;

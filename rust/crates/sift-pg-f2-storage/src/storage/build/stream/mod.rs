@@ -181,15 +181,6 @@ pub unsafe fn sift_r3_saux_part_buf_reserve(b: *mut CPartBuf, extra: u64) -> Res
     }
     Ok(())
 }
-#[inline]
-pub unsafe fn sift_r3_saux_part_buf_free(b: *mut CPartBuf) {
-    unsafe {
-        if !(*b).data.is_null() {
-            crate::c::sift_host_free((*b).data);
-        }
-        *b = CPartBuf { data: core::ptr::null_mut(), len: 0, cap: 0 };
-    }
-}
 pub use crate::f2::storage::build::hooks::sift_f2d_aux_skip_budget as sift_r3_saux_skip_budget;
 #[inline]
 pub fn sift_r3_saux_skip_caps(budget: u64, off_max: u64, auto_cap: &mut u64, exp_cap: &mut u64) {

@@ -72,8 +72,7 @@ impl Build<'_> {
             }
         }
         if !edits.is_empty() {
-            // SAFETY: the index is open, and the edits point to live parts.
-            unsafe { sift_r3_bs_manifest_commit_many_try(self.index, edits.as_ptr(), edits.len() as c_int)? };
+            sift_r3_bs_manifest_commit_many_try(self.index, &edits)?;
         }
         let Some(mut outs) = self.outs.take() else {
             return Ok(());
@@ -112,14 +111,10 @@ impl Build<'_> {
     ///
     /// # Safety
     /// `codecs` must be live.
-    pub unsafe fn fuse_decide(
-        &mut self,
-        codecs: *const CBuildSharedCodecs,
-        participants: c_int,
-    ) -> Result<(), SiftError> {
-        // SAFETY: the fuse is live, and the caller promises the rest.
+    pub fn fuse_decide(&mut self, codecs: Option<&CBuildSharedCodecs>, participants: c_int) -> Result<(), SiftError> {
+        // SAFETY: the fuse is live when non-null.
         unsafe {
-            if !self.fuse.is_null() && !sift_r3_bs_fuse_decide_try(&*self.fuse, codecs.as_ref(), participants)? {
+            if !self.fuse.is_null() && !sift_r3_bs_fuse_decide_try(&*self.fuse, codecs, participants)? {
                 self.fuse_end(false)?;
             }
         }

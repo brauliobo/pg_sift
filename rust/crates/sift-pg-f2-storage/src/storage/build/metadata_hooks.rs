@@ -297,46 +297,23 @@ pub fn sift_f2d_limit_point_cols() -> c_int {
     crate::c::limit_of(c"point_cols", 16) as c_int
 }
 #[inline]
-pub unsafe fn sift_f2d_granule_point_ints_try(
-    v: *const c_void,
+pub fn sift_f2d_granule_point_ints_try(
+    v: &crate::f2::storage::abi::granule::CGranuleView,
     col: c_int,
-    rows: *const u16,
-    n: u16,
-    vals: *mut i64,
-    isnull: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::core::sift_rs_granule_point_ints(
-                &*v.cast(),
-                col,
-                sift_pg_base::guard::opt_slice(rows, usize::from(n)),
-                sift_pg_base::guard::opt_slice_mut(vals, usize::from(n)),
-                sift_pg_base::guard::opt_slice_mut(isnull, usize::from(n)),
-            )
-        })
-    }
+    rows: &[u16],
+    vals: &mut [i64],
+    isnull: &mut [bool],
+) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::f2::storage::granule::core::sift_rs_granule_point_ints(v, col, rows, vals, isnull) }
 }
 #[inline]
-pub unsafe fn sift_f2d_granule_point_strs_try(
-    v: *const c_void,
+pub fn sift_f2d_granule_point_strs_try(
+    v: &crate::f2::storage::abi::granule::CGranuleView,
     col: c_int,
-    rows: *const u16,
-    n: u16,
-    cells: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::codes::sift_rs_granule_point_strs(
-                &*v.cast(),
-                col,
-                sift_pg_base::guard::opt_slice(rows, usize::from(n)),
-                sift_pg_base::guard::opt_slice_mut(cells.cast(), usize::from(n)),
-            )
-        })
-    }
+    rows: &[u16],
+    cells: &mut [crate::f2::storage::abi::granule::CStrCell],
+) -> Result<(), sift_host::SiftError> {
+    crate::f2::storage::granule::codes::sift_rs_granule_point_strs(v, col, rows, cells)
 }
 pub fn sift_f2d_pack_prefix(
     v: i64,
@@ -438,32 +415,34 @@ pub fn sift_f2d_key_bound_image(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_cfilt_compile(
-    cf: *mut c_void,
-    col_def: *const c_void,
-    pred: *const crate::f2::storage::abi::base::CColPred,
+pub fn sift_f2d_cfilt_compile(
+    cf: &mut crate::f2::storage::abi::granule_gp::CCfiltPred,
+    col_def: &CColDef,
+    pred: &crate::f2::storage::abi::base::CColPred,
 ) -> bool {
-    unsafe { crate::f2::storage::granule::filter::cfilt_compile_impl(&mut *cf.cast(), &*col_def.cast(), &*pred) }
+    crate::f2::storage::granule::filter::cfilt_compile_impl(cf, unsafe { &*ptr::from_ref(col_def).cast() }, pred)
         .unwrap_or(false)
 }
 pub(crate) use crate::f2::manifest::col_delta_idx::patch::exports::sift_rs_cdi_exceptions;
-pub unsafe fn sift_f2d_elem_dict_none_try(
+pub fn sift_f2d_elem_dict_none_try(
     index: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    pred: *const crate::f2::storage::abi::base::CColPred,
+    part: &sift_pg_col::host::types::CSiftPart,
+    pred: &crate::f2::storage::abi::base::CColPred,
     none_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         use crate::f2::consts::SIFT_DICT_KIND_STR;
         const SIFT_COL_CMP_EXT_MIN: i32 = 100;
         *none_out = false;
-        let p = &*pred;
+        let p = pred;
         let d = crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
             sift_pg_col::host::types::PartReader::borrow(index, part)?,
             p.col,
             SIFT_DICT_KIND_STR,
         )?;
-        if p.op >= SIFT_COL_CMP_EXT_MIN || (crate::host::bindings().agg.sift_f2_collation_undecided)(pred.cast()) {
+        if p.op >= SIFT_COL_CMP_EXT_MIN
+            || (crate::host::bindings().agg.sift_f2_collation_undecided)(ptr::from_ref(pred).cast())
+        {
             return Ok(());
         }
         let Some(dr) = d else { return Ok(()) };

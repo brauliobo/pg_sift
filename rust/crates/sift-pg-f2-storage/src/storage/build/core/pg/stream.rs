@@ -97,20 +97,15 @@ pub fn sift_r3_bs_fuse_end_try(fuse: &sift_abi::handles::SiftF2ScopeFuse, unwind
         }
     })?)
 }
-pub unsafe fn sift_r3_bs_manifest_commit_many_try(
-    index: &HostRel,
-    edits: *const CManifestEdit,
-    nedits: c_int,
-) -> Result<(), SiftError> {
-    commit_many_inner(index, unsafe { sift_pg_base::guard::opt_slice(edits.cast(), nedits.max(0) as usize) })
-        .map(|_| ())
+pub fn sift_r3_bs_manifest_commit_many_try(index: &HostRel, edits: &[CManifestEdit]) -> Result<(), SiftError> {
+    commit_many_inner(index, unsafe { sift_pg_base::guard::opt_slice(edits.as_ptr().cast(), edits.len()) }).map(|_| ())
 }
 pub fn sift_r3_bs_shred_reset_keys_try(index: &HostRel) -> Result<(), SiftError> {
     Ok(guard(|| unsafe { sift_bl_shred_reset_keys(index.as_ptr()) })?)
 }
-pub unsafe fn sift_r3_bs_preagg_begin_try(
+pub fn sift_r3_bs_preagg_begin_try(
     rel: &HostRel,
-    plan: *const SiftPreaggPlan,
+    plan: &SiftPreaggPlan,
     pa_cap: u32,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {

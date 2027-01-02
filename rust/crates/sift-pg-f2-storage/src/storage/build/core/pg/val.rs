@@ -167,16 +167,17 @@ pub fn sift_r3_val_workers_try(heap: &HostRel, selected: u32) -> Result<c_int, S
 pub fn sift_r3_val_debug_query_len() -> usize {
     unsafe { sift_bl_debug_query_len() }
 }
-pub unsafe fn sift_r3_val_setup_par_try(
-    ldr: *mut CParLeader,
+pub fn sift_r3_val_setup_par_try(
+    ldr: &mut CParLeader,
     workers: c_int,
     shared_sz: usize,
     parts_sz: usize,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> Result<bool, SiftError> {
+    let snap = snap.map_or(core::ptr::null_mut(), |s| core::ptr::from_ref(s).cast_mut());
     Ok(sift_pg_base::pg::guard(|| unsafe {
         (crate::host::bindings().crt.sift_par_setup)(
-            ldr.cast(),
+            core::ptr::from_mut(ldr).cast(),
             c"sift_f2_validate_worker".as_ptr(),
             workers,
             shared_sz,

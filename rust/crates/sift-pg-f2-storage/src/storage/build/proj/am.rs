@@ -18,42 +18,31 @@ use sift_host::SiftError;
 fn new_rows(layout: &CSiftPartSpec) -> Result<*mut CRowBuf, SiftError> {
     CRowBuf::create(layout, c"sift f2 rowbuf").map(core::ptr::NonNull::as_ptr)
 }
-unsafe fn sift_r3_pa_rowbuf_row(
-    rb: *const CRowBuf,
+fn sift_r3_pa_rowbuf_row(
+    rbuf: &CRowBuf,
     r: c_int,
-    ncols: c_int,
     tid_out: &mut u64,
-    key_out: *mut u8,
-    cells_out: *mut CSiftCell,
+    key_out: &mut [u8; SIFT_BOUND_BYTES],
+    cells_out: &mut [CSiftCell],
 ) {
-    let rbuf = unsafe { &*rb.cast::<crate::f2::storage::l0::rowbuf::CRowBuf>() };
     unsafe {
         *tid_out = *rbuf.tid.add(r as usize);
-        sift_pg_base::guard::copy_opt((*rbuf.keys.add(r as usize)).as_ptr(), key_out, SIFT_BOUND_BYTES);
-        for c in 0..ncols {
-            *cells_out.add(c as usize) = crate::f2::storage::l0::rowbuf::sift_rowbuf_cell(rbuf, c, r);
+        *key_out = *rbuf.keys.add(r as usize);
+        for (c, slot) in cells_out.iter_mut().enumerate() {
+            *slot = crate::f2::storage::l0::rowbuf::sift_rowbuf_cell(rbuf, c as c_int, r);
         }
     }
 }
-unsafe fn sift_r3_pa_rowbuf_add_try(
+fn sift_r3_pa_rowbuf_add_try(
     rb: &mut CRowBuf,
     tid: u64,
     xmin: u32,
-    key: *const u8,
-    cells: *const CSiftCell,
+    key: &[u8; sift_abi::format::SIFT_BOUND_BYTES],
+    cells: &[CSiftCell],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nc = (*rb).columns();
-        crate::storage::l0::rowbuf::sift_r3_rowbuf_add(
-            rb,
-            tid,
-            xmin,
-            0,
-            0,
-            key.cast::<[u8; sift_abi::format::SIFT_BOUND_BYTES]>().as_ref(),
-            sift_pg_base::guard::opt_slice(cells.cast(), nc),
-            &[],
-        )
+        let nc = rb.columns();
+        crate::storage::l0::rowbuf::sift_r3_rowbuf_add(rb, tid, xmin, 0, 0, Some(key), &cells[..nc], &[])
     }
 }
 fn sift_r3_pa_mem_release(bytes: u64) {
@@ -181,7 +170,7 @@ fn spill_run_impl(
         let mut key = [0u8; SIFT_BOUND_BYTES];
         for r in 0..n {
             let mut tid = 0u64;
-            sift_r3_pa_rowbuf_row((*rows).cast(), r, ncols as c_int, &mut tid, key.as_mut_ptr(), cells.as_mut_ptr());
+            sift_r3_pa_rowbuf_row(&**rows, r, &mut tid, &mut key, &mut cells[..ncols]);
             sp.write(&tid.to_ne_bytes())?;
             sp.write(&key)?;
             for (c, &kind) in kinds.iter().enumerate() {
@@ -244,7 +233,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 if rowbuf.n > 0 && rowbuf.mem_bytes >= scan_budget {
                     spill_run_impl(&mut rows, layout, kinds, budget, &mut runs)?;
                 }
-                sift_r3_pa_rowbuf_add_try(&mut *rows, tid, FROZEN_TRANSACTION_ID, key.as_ptr(), cells.as_ptr())?;
+                sift_r3_pa_rowbuf_add_try(&mut *rows, tid, FROZEN_TRANSACTION_ID, &key, &cells)?;
                 if sift_proj_cursor_at_granule_end(&*cursor) {
                     let rowbuf = &*rows;
                     if rowbuf.n > 0 && rowbuf.mem_bytes >= (scan_budget * 3) / 4 {
@@ -280,13 +269,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                         renew_rows(&mut rows, &*layout.cast(), budget)?;
                     }
 
-                    sift_r3_pa_rowbuf_add_try(
-                        &mut *rows,
-                        run.tid,
-                        FROZEN_TRANSACTION_ID,
-                        run.key.as_ptr(),
-                        run.cells.as_ptr(),
-                    )?;
+                    sift_r3_pa_rowbuf_add_try(&mut *rows, run.tid, FROZEN_TRANSACTION_ID, &run.key, &run.cells)?;
                     if !run_read_row(run, kinds)? {
                         runs.swap_remove(0);
                     }

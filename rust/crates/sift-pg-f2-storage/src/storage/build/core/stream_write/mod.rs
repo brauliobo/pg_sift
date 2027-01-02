@@ -9,7 +9,7 @@ pub(super) fn begin_preagg_with_plan(
     w: &mut StreamWriter<'_>,
     plan: &crate::host::SiftPreaggPlan,
 ) -> Result<(), SiftError> {
-    unsafe { w.pa = sift_r3_bs_preagg_begin_try(&*w.rel, ptr::from_ref(plan).cast(), w.pa_cap)? };
+    w.pa = sift_r3_bs_preagg_begin_try(unsafe { &*w.rel }, plan, w.pa_cap)?;
     Ok(())
 }
 use crate::f2::storage::abi::base::{CColIn, CPartBuf, CPendDelRec};
@@ -41,14 +41,14 @@ use crate::f2::storage::part::base::format_abi::payload_pages;
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::pg_own_box;
 use sift_pg_table::rows::new_rows;
-unsafe fn buf_recycle(b: *mut CPartBuf) -> Result<(), SiftError> {
+fn buf_recycle(b: &mut CPartBuf) -> Result<(), SiftError> {
     unsafe {
-        if (*b).cap > STREAM_KEEP_BUF_BYTES {
-            scope_free((*b).data.cast());
+        if b.cap > STREAM_KEEP_BUF_BYTES {
+            scope_free(b.data.cast());
             *b = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         }
-        sift_f2d_gran_part_buf_reset(b.as_mut());
-        sift_r3_saux_part_buf_reserve(b, 1)
+        sift_f2d_gran_part_buf_reset(Some(b));
+        sift_r3_saux_part_buf_reserve(ptr::from_mut(b), 1)
     }
 }
 fn dict_codes(
@@ -287,7 +287,7 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
             w.total_rows += cnt as u64;
             pg_mcxt_reset(w.granule_cx);
             for c in 0..=(nc as usize) {
-                buf_recycle(w.chunk_bodies.add(c))?;
+                buf_recycle(&mut *w.chunk_bodies.add(c))?;
             }
             buf_recycle(&mut w.granule_enc)?;
             drop(lent);

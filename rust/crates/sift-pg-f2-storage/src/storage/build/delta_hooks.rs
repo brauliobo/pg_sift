@@ -270,9 +270,8 @@ pub fn sift_f2d_compact_join_scratch_try(
 }
 /* ---- Dict / Digest / CorrRow tiny hooks ---- */
 #[inline]
-pub unsafe fn sift_f2d_rowbuf_values(rb: *const CSiftRowBuf, c: c_int) -> u32 {
+pub fn sift_f2d_rowbuf_values(r: &CSiftRowBuf, c: c_int) -> u32 {
     unsafe {
-        let r = &*rb.cast::<CSiftRowBuf>();
         if !r.parent.is_null() {
             let p = *r.parent.add(c as usize);
             if p >= 0 {
