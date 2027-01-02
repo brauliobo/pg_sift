@@ -24,12 +24,14 @@ pub fn type_class(a: u64) -> Result<[u64; 4], SiftError> {
     out[0] = checks::type_class(a)?;
     Ok(out)
 }
-pub fn rel_security_ok(a: Root<'_>, b: Option<PgRef<'_, pg_type::RelOptInfo>>) -> Result<u64, SiftError> {
+fn scope_cat_root(a: Root<'_>, pb: u64, u1: u64, sub: u64) -> Result<u64, SiftError> {
     let a = a.as_ptr().cast::<PgNode>();
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-    let pb = b.as_ptr().cast::<PgNode>();
-    host_op!(ap, scope_catalog, u = [6, u64_p(a), 37], i = [6], p = [a, pb])?;
+    host_op!(ap, scope_catalog, u = [6, u1, sub], i = [6], p = [a, p_u64::<PgNode>(pb)])?;
     Ok(ap.action)
+}
+pub fn rel_security_ok(a: Root<'_>, b: Option<PgRef<'_, pg_type::RelOptInfo>>) -> Result<u64, SiftError> {
+    scope_cat_root(a, u64_p(b.as_ptr()), u64_p(a.as_ptr()), 37)
 }
 pub fn fix_ops(a: u64) -> Result<(), SiftError> {
     let pa = p_u64::<c_void>(a);
@@ -52,21 +54,22 @@ pub fn query_reads_rls(a: Query<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(safety::query_reads_rls_impl(a)?))
 }
 pub fn planned_query_may_raise(a: Root<'_>) -> Result<u64, SiftError> {
-    let a = a.as_ptr().cast::<PgNode>();
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-    let pb = core::ptr::null_mut();
-    host_op!(ap, scope_catalog, u = [6, u64_p(a), 41], i = [6], p = [a, pb])?;
-    Ok(ap.action)
+    scope_cat_root(a, 0, u64_p(a.as_ptr()), 41)
 }
 pub fn planned_rinfos_may_raise(a: NodeOpt<'_>, b: PgListRef<'_, sift_pg_sys::Node>) -> Result<u64, SiftError> {
     Ok(u64::from(safety::planned_clauses_raise(required_node(&a.as_ptr().cast())?, b)?))
 }
 pub fn rel_has_placeholder(a: Root<'_>, b: u64) -> Result<u64, SiftError> {
-    let a = a.as_ptr().cast::<PgNode>();
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-    let pb = p_u64::<c_void>(b);
-    host_op!(ap, scope_catalog, u = [6, b, 54], i = [6], p = [a, pb.cast()])?;
-    Ok(ap.action)
+    scope_cat_root(a, b, b, 54)
+}
+pub fn dim_quals_ok(root: Root<'_>, rinfos: u64) -> Result<bool, SiftError> {
+    for item in pg_leaf::list_ptrs(rinfos) {
+        let ri = restrict_info_fields(item)?;
+        if ri.1 != 0 || node_alone(ri.0)? == 0 || planned_dim_may_raise(root, ri.0)? != 0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 pub fn operator_info(a: u64) -> Result<u64, SiftError> {
     let ap = pg::operator_info(a)?;
@@ -214,16 +217,14 @@ pub fn coerce_via_io_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
     let rc = node.map_or(0, |v| v.resultcollid() as u64);
     Ok((arg, rt, rc))
 }
+#[inline]
+fn pack_call_fields(args: u64, id0: u32, id1: u32, coll: u32, input_coll: u32) -> (u64, u64, u64, u64) {
+    (args, id0.into(), id1.into(), u64::from(coll) | (u64::from(input_coll) << 32))
+}
 pub fn func_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = p_u64::<PgNode>(a);
-    Ok(planner_node::<pg_type::FuncExpr>(&n).map_or((0, 0, 0, 0), |v| {
-        (
-            u64_p(v.args().as_ptr()),
-            v.funcid().into(),
-            v.funcresulttype().into(),
-            u64::from(v.funccollid()) | (u64::from(v.inputcollid()) << 32),
-        )
-    }))
+    Ok(planner_node::<pg_type::FuncExpr>(&n)
+        .map_or((0, 0, 0, 0), |v| pack_call_fields(u64_p(v.args().as_ptr()), v.funcid(), v.funcresulttype(), v.funccollid(), v.inputcollid())))
 }
 pub fn aggref_args_fields(a: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = a.as_ptr();
@@ -272,14 +273,8 @@ pub fn string_value(node: PgRef<'_, sift_abi::PgNode>) -> &str {
 }
 pub fn op_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = p_u64::<PgNode>(a);
-    Ok(planner_operator(&n).map_or((0, 0, 0, 0), |v| {
-        (
-            u64_p(v.args().as_ptr()),
-            v.opno().into(),
-            v.opfuncid().into(),
-            u64::from(v.opcollid()) | (u64::from(v.inputcollid()) << 32),
-        )
-    }))
+    Ok(planner_operator(&n)
+        .map_or((0, 0, 0, 0), |v| pack_call_fields(u64_p(v.args().as_ptr()), v.opno(), v.opfuncid(), v.opcollid(), v.inputcollid())))
 }
 pub fn boolexpr_args_fields(a: u64) -> Result<(u64, u64), SiftError> {
     let n = p_u64::<PgNode>(a);

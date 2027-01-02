@@ -22,7 +22,7 @@ use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     bms_add, bms_copy, bms_is_empty, bms_is_member, bms_is_subset, bms_overlap, copy_obj, expr_eq, lappend, list_first,
-    list_len, list_make1, list_member_oid, strip_relabel, tag, u2p,
+    list_len, list_make1, strip_relabel, tag, u2p,
 };
 use core::ffi::c_char;
 use core::{mem, ptr};

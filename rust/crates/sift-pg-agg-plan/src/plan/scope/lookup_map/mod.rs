@@ -322,14 +322,8 @@ fn add_lookup_rel<'p>(
     {
         return Ok(false);
     }
-    for item in crate::plan::scope::pg_leaf::list_ptrs(l0.1) {
-        let ri = nodes::restrict_info_fields(item)?;
-        if ri.1 != 0
-            || nodes::node_alone(ri.0)? == 0
-            || nodes::planned_dim_may_raise(crate::pg::planner_node(&root.cast()), ri.0)? != 0
-        {
-            return Ok(false);
-        }
+    if !nodes::dim_quals_ok(crate::pg::planner_node(&root.cast()), l0.1)? {
+        return Ok(false);
     }
     let f_id = scope_pg::relation_base(Some(p.fact)).0 as u32;
     let (is_left, ojrelid) = match classify_rel_left_join(pool, l_id, f_id, true, sjs) {

@@ -107,11 +107,7 @@ pub fn match_left_paths<'p>(q: Query<'p>, legs: &[CSiftScopeLeg; 2]) -> Result<O
     Ok(query)
 }
 pub fn member_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
-    let e0 = scope_pg::equivalence(ec, 0)?;
-    let e1 = scope_pg::equivalence(ec, 1)?;
-    let coll = e0[3] as u32;
-    let opf = cat::tail::type_operators(u64::from(typid), 0x200)?.0 as u32;
-    Ok((e0[0] & 1) == 0 && (coll == 0 || nodes::deterministic(u64::from(coll))? != 0) && list_member_oid(e1[0], opf)?)
+    crate::plan::scope::dim_compose::scope_ec_equality(ec, typid)
 }
 pub fn joined_by_member(pl: &ScopePlan<'_>, fk: i16) -> Result<bool, SiftError> {
     let p_relids = scope_pg::relation_shape(pl.pairs).1;

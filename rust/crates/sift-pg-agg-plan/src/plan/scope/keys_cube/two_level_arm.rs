@@ -57,20 +57,6 @@ fn dimension_position(dims: &[u64], expr: Option<PgRef<'_, sift_pg_sys::Node>>) 
     }
     Ok(None)
 }
-fn arm_has_unsupported_features(cand: &ScopePlan<'_>) -> bool {
-    cand.spec.has_dim_usage
-        || cand.spec.ndim_filters > 0
-        || cand.spec.ngroup_dims > 0
-        || cand.spec.ndim_joins > 0
-        || cand.spec.by_member
-        || cand.spec.by_key
-        || cand.spec.nlookups > 0
-        || cand.spec.nbin_bands > 0
-        || cand.spec.nkey_rel_groups > 0
-        || (cand.spec.month_shifted && !cand.spec.by_month)
-        || cand.spec.map_each
-}
-
 fn find_unmapped_entity_rel(
     subroot: PlanRootOpt<'_>,
     rem: u64,
@@ -505,7 +491,7 @@ pub(super) fn compile_arm_body<'p>(
         if !kf_ok || !compile_fact_quals(cand, periods)? || !semi_ok(cand)? {
             return Ok(None);
         }
-        if arm_has_unsupported_features(cand) {
+        if super::two_level::cand_has_unsupported_features(cand, true) {
             return Ok(None);
         }
         let member_meta = member_ctx.map(|(mut m, _, _)| {

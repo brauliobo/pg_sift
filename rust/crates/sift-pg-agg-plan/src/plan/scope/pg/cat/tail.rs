@@ -11,25 +11,20 @@ use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-pub fn aggregate_kind(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
+fn agg_kind_flags(a: NodeOpt<'_>, flags: u64) -> Result<(u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
     ap.action = 6;
     ap.kind = 0;
     ap.object = a.as_ptr().cast();
-    ap.flags = 0;
+    ap.flags = flags;
     operations::scope_catalog(&mut ap)?;
     Ok((ap.action, ap.lookup))
 }
+pub fn aggregate_kind(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
+    agg_kind_flags(a, 0)
+}
 pub fn unfiltered_aggregate_kind(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    ap.action = 6;
-    ap.kind = 0;
-    ap.object = a.as_ptr().cast();
-    ap.flags = 1;
-    operations::scope_catalog(&mut ap)?;
-    Ok((ap.action, ap.lookup))
+    agg_kind_flags(a, 1)
 }
 pub fn type_operators(a: u64, value0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -60,15 +55,33 @@ pub fn attribute_type(a: u64, value0: u64) -> Result<[u64; 4], SiftError> {
     out[0] = ap;
     Ok(out)
 }
-pub fn catalog_state() -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let mut args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+fn scope_cat_a2(snapshot: Option<&sift_abi::HostSnap>, flags: u64) -> Result<operations::ApScopeCatalog, SiftError> {
+    let mut ap = operations::ApScopeCatalog::default();
+    let mut args = [0u64; 9];
     ap.action = 2;
-    ap.object = core::ptr::null_mut();
-    ap.flags = 100;
+    ap.object = snapshot.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast());
+    ap.flags = flags;
     ap.context = args.as_mut_ptr().cast();
     operations::scope_catalog(&mut ap)?;
+    Ok(ap)
+}
+fn scope_cat_a3(kind: i64, u1: u64, mut args: [u64; 9]) -> Result<u64, SiftError> {
+    let mut ap = operations::ApScopeCatalog::default();
+    ap.action = 3;
+    ap.kind = kind;
+    host_op!(ap, scope_catalog, u[1] = [u1], p[2] = [args.as_mut_ptr().cast::<PgNode>()])?;
+    Ok(ap.action)
+}
+fn scope_cat_a6_k5(flags: u64, u1: u64) -> Result<u64, SiftError> {
+    let mut ap = operations::ApScopeCatalog::default();
+    ap.action = 6;
+    ap.kind = 5;
+    ap.flags = flags;
+    host_op!(ap, scope_catalog, u[1] = [u1], p = [u2p(u1)])?;
+    Ok(ap.action)
+}
+pub fn catalog_state() -> Result<(u64, u64, u64, u64), SiftError> {
+    let ap = scope_cat_a2(None, 100)?;
     Ok((ap.action, ap.lookup, ap.flags, ap.type_id))
 }
 pub fn array_is_empty(a: u64) -> Result<u64, SiftError> {
@@ -80,13 +93,7 @@ pub fn widen(a: u64) -> Result<u64, SiftError> {
     Ok(ap.to_bits())
 }
 pub fn compare_values(value0: u64, value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let args = [value0, value1, value2, value3, 0, 0, 0, 0, 0];
-    ap.action = 3;
-    ap.kind = 8;
-    host_op!(ap, scope_catalog, u[1] = [0], p[2] = [args.as_ptr() as *mut PgNode])?;
-    Ok(ap.action)
+    scope_cat_a3(8, 0, [value0, value1, value2, value3, 0, 0, 0, 0, 0])
 }
 pub fn estimate_groups(a: Root<'_>, value0: u64, value1: u64) -> Result<u64, SiftError> {
     let a = a.as_ptr().cast::<PgNode>();
@@ -126,13 +133,7 @@ pub fn relation_shape(rel: &sift_abi::HostRel) -> Result<(u64, u64, u64, u64), S
     Ok((ap.action, ap.lookup, ap.flags, (ap.object) as usize as u64))
 }
 pub fn integer_key(a: u64, value0: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let args = [value0, 0, 0, 0, 0, 0, 0, 0, 0];
-    ap.action = 3;
-    ap.kind = 5;
-    host_op!(ap, scope_catalog, u[1] = [a], p[2] = [args.as_ptr() as *mut PgNode])?;
-    Ok(ap.action)
+    scope_cat_a3(5, a, [value0, 0, 0, 0, 0, 0, 0, 0, 0])
 }
 pub fn copy_interval(a: u64) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -186,13 +187,7 @@ pub fn range_bounds(a: u64, value0: u64) -> Result<(u64, u64, u64), SiftError> {
     }
 }
 pub fn jsonb_equal(value0: u64, value1: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let args = [value0, value1, 0, 0, 0, 0, 0, 0, 0];
-    ap.action = 3;
-    ap.kind = 6;
-    host_op!(ap, scope_catalog, u[1] = [0], p[2] = [args.as_ptr() as *mut PgNode])?;
-    Ok(ap.action)
+    scope_cat_a3(6, 0, [value0, value1, 0, 0, 0, 0, 0, 0, 0])
 }
 pub fn target_list_add(list: &mut PgListRef<'_, sift_pg_sys::pg::TargetEntry>, expr: u64) -> Result<(), SiftError> {
     crate::plan::host::inlines::sift_agg_tlist_add(list, opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(expr))))
@@ -212,28 +207,14 @@ pub fn planner_parse(a: Root<'_>, value1: u64) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn open_relation_name(rel: &sift_abi::HostRel) -> Result<u64, SiftError> {
-    let a = rel.as_ptr().cast::<PgNode>();
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    ap.action = 6;
-    ap.kind = 5;
-    ap.flags = 27;
-    host_op!(ap, scope_catalog, u[1] = [(a) as usize as u64], p = [a])?;
-    Ok(ap.action)
+    scope_cat_a6_k5(27, rel.as_ptr() as usize as u64)
 }
 pub fn plan_memo_state() -> Result<(u64, u64, u64), SiftError> {
     let out = cat_ops::col_plan_memo()?;
     Ok((out[0], out[1], out[2]))
 }
 pub fn watched_snapshot<'a>() -> Result<Option<PgRef<'a, sift_abi::HostSnap>>, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let mut args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-    ap.action = 2;
-    ap.object = core::ptr::null_mut();
-    ap.flags = 101;
-    ap.context = args.as_mut_ptr().cast();
-    operations::scope_catalog(&mut ap)?;
+    let ap = scope_cat_a2(None, 101)?;
     Ok(unsafe { PgRef::from_raw(ap.object.cast()) })
 }
 pub unsafe fn card_scope_rows(a: NodeOpt<'_>, keys: &[i64]) -> f64 {
@@ -278,13 +259,7 @@ pub unsafe fn star_dimension(a: NodeOpt<'_>, dim: i32) -> (bool, u64, u64) {
     (shape.kcls[0] == 0 && plain && !d.exact.is_null(), crate::pg::p2u(d.exact), u64::from(d.nexact))
 }
 pub fn relation_must_exist(a: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    ap.action = 6;
-    ap.kind = 5;
-    ap.flags = 26;
-    host_op!(ap, scope_catalog, u[1] = [a], p = [u2p(a)])?;
-    Ok(ap.action)
+    scope_cat_a6_k5(26, a)
 }
 pub fn relation_name_of(oid: u64) -> Result<String, SiftError> {
     let name = pg::relation_name(oid)?;
@@ -331,22 +306,10 @@ pub fn member_array_bytes(rel: &sift_abi::HostRel, members: &[usize], value2: u6
 }
 
 pub fn hash_value(value0: NodeOpt<'_>, value2: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let mut args = [(value0.as_ptr()) as usize as u64, 950, value2, 0, 0, 0, 0, 0, 0];
-    ap.action = 3;
-    ap.kind = 7;
-    host_op!(ap, scope_catalog, u[1] = [0], p[2] = [args.as_mut_ptr().cast::<PgNode>()])?;
-    Ok(ap.action)
+    scope_cat_a3(7, 0, [value0.as_ptr() as usize as u64, 950, value2, 0, 0, 0, 0, 0, 0])
 }
 pub fn snapshot_is_mvcc(snapshot: Option<&sift_abi::HostSnap>) -> Result<bool, SiftError> {
-    let mut ap = operations::ApScopeCatalog::default();
-    let mut args = [0u64; 9];
-    ap.action = 2;
-    ap.object = snapshot.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast());
-    ap.flags = 102;
-    ap.context = args.as_mut_ptr().cast();
-    operations::scope_catalog(&mut ap)?;
+    let ap = scope_cat_a2(snapshot, 102)?;
     Ok(ap.action != 0)
 }
 pub fn dependent_objects(a: NodeOpt<'_>, b: u64, value0: u64, value1: u64, value2: u64) -> Result<u64, SiftError> {
@@ -369,21 +332,7 @@ pub fn dependent_objects(a: NodeOpt<'_>, b: u64, value0: u64, value1: u64, value
     Ok(out[0])
 }
 pub fn access_method_dependents(a: NodeOpt<'_>, value0: u64) -> Result<u64, SiftError> {
-    let mut out = [0u64; 4];
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let mut args = [value0, 2753, 0, 0, 0, 0, 0, 0, 0];
-    ap.action = 2;
-    ap.object = a.as_ptr().cast();
-    ap.flags = 2601;
-    ap.context = args.as_mut_ptr().cast();
-    operations::scope_catalog(&mut ap)?;
-    if a.is_none() && 2601 != 101 {
-        out = [ap.action, ap.lookup, ap.flags, ap.type_id];
-    } else {
-        out[0] = (ap.object) as usize as u64;
-    }
-    Ok(out[0])
+    dependent_objects(a, 2601, value0, 2753, 0)
 }
 pub fn lookup_class(a: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;

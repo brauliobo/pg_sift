@@ -561,22 +561,34 @@ pub fn sift_agg_genkeys_put(g: &RsAggGenKeys, k: c_int, code: i64, out: &mut CSi
         Ok(())
     });
 }
+impl RsAggGenKeys {
+    #[inline]
+    fn scratch_ctx<'a>(&self) -> McxtRef<'a> {
+        unsafe { &*self.scratch }
+    }
+}
+fn with_scratch<T: Copy + Default>(scratch: McxtRef<'_>, f: impl FnOnce() -> Result<T, SiftError>) -> T {
+    rs_out(|| unsafe {
+        let res = {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.as_ptr());
+            f()
+        };
+        sift_r3_mcxt_reset(scratch.as_ptr());
+        res
+    })
+}
 pub fn sift_agg_genkeys_get<F: FnOnce()>(
     g: &mut RsAggGenKeys,
     k: c_int,
     read: impl FnOnce() -> Result<(usize, F), SiftError>,
 ) -> i64 {
-    rs_out(|| unsafe {
-        let res = {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
-            read().and_then(|(val, advance)| {
-                let code = g.key_mut(k as usize)?.intern(val)?;
-                advance();
-                Ok(i64::from(code))
-            })
-        };
-        sift_r3_mcxt_reset(g.scratch);
-        res
+    let scratch = g.scratch_ctx();
+    with_scratch(scratch, || {
+        read().and_then(|(val, advance)| {
+            let code = g.key_mut(k as usize)?.intern(val)?;
+            advance();
+            Ok(i64::from(code))
+        })
     })
 }
 pub fn sift_agg_genkeys_equal(
@@ -584,14 +596,7 @@ pub fn sift_agg_genkeys_equal(
     k: c_int,
     read: impl FnOnce() -> Result<(usize, usize), SiftError>,
 ) -> bool {
-    rs_out(|| unsafe {
-        let res = {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
-            read().and_then(|(a, b)| g.key(k as usize)?.equal(a, b))
-        };
-        sift_r3_mcxt_reset(g.scratch);
-        res
-    })
+    with_scratch(g.scratch_ctx(), || read().and_then(|(a, b)| g.key(k as usize)?.equal(a, b)))
 }
 pub fn sift_agg_genkeys_reset(g: &mut RsAggGenKeys) {
     g.raw_presize = 0;

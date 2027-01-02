@@ -71,7 +71,7 @@ pub fn scope_route_cache_clear_cx(cx: usize) {
         routes.borrow_mut().retain(|e| e.cx != cx);
     });
 }
-pub unsafe fn scope_route_clear_star_list(head: Option<&mut CSiftAggScopeRoute>) -> bool {
+pub fn scope_route_clear_star_list(head: Option<&mut CSiftAggScopeRoute>) -> bool {
     let Some(head) = head.filter(|r| r.keys.is_null()) else { return false };
     let mut current = Some(head);
     while let Some(route) = current {

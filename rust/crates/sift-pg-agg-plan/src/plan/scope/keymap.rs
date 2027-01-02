@@ -228,7 +228,7 @@ pub extern "C" fn sift_keymap_forget(m: Option<PgRef<'_, CSiftKeyMap>>) {
         }
     }
 }
-pub unsafe fn sift_keymap_transient_n(m: &CSiftKeyMap) -> u32 {
+pub fn sift_keymap_transient_n(m: &CSiftKeyMap) -> u32 {
     unsafe { m.extra.as_ref() }.map_or(0, |dict| dict.n)
 }
 pub extern "C" fn sift_keymap_collation(m: Option<PgRef<'_, CSiftKeyMap>>) -> u32 {

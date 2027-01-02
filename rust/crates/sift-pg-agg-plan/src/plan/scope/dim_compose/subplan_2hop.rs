@@ -136,14 +136,8 @@ fn validate_member_2hop_rel(
     {
         return Ok(None);
     }
-    for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
-        let ri = nodes::restrict_info_fields(item)?;
-        if ri.1 != 0
-            || nodes::node_alone(ri.0)? == 0
-            || nodes::planned_dim_may_raise(crate::plan::pb::typed(root), ri.0)? != 0
-        {
-            return Ok(None);
-        }
+    if !nodes::dim_quals_ok(crate::plan::pb::typed(root), d0.1)? {
+        return Ok(None);
     }
     let RelLeftJoin::Left(ojrelid) = classify_rel_left_join(pool, d_id, p_id, true, sjs) else {
         return Ok(None);

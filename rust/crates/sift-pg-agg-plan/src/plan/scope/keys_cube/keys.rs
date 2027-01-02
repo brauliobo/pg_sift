@@ -32,12 +32,12 @@ fn var_in(eq: &[VarRef], var: VarRef) -> bool {
     eq.contains(&var)
 }
 
-fn resolve_join_var<'p>(query: PgRef<'p, Query>, mut node: Option<Expr<'p>>) -> Option<VarRef> {
+fn resolve_var_at<'p>(query: PgRef<'p, Query>, mut node: Option<Expr<'p>>, mut want_level: u32) -> Option<VarRef> {
     let rtable = query.rtable();
     for _ in 0..8 {
         let var = exprs::unrelabeled(node?)?.cast::<Var>()?;
         let (varno, att) = (var.varno() as i32, var.varattno());
-        if var.varlevelsup() != 0 || att <= 0 || varno < 1 {
+        if var.varlevelsup() != want_level || att <= 0 || varno < 1 {
             return None;
         }
         let rte = rtable.get((varno - 1) as usize)?.cast::<RangeTblEntry>()?;
@@ -48,24 +48,17 @@ fn resolve_join_var<'p>(query: PgRef<'p, Query>, mut node: Option<Expr<'p>>) -> 
             return None;
         }
         node = rte.joinaliasvars().get((att - 1) as usize);
+        want_level = 0;
     }
     None
 }
 
+fn resolve_join_var<'p>(query: PgRef<'p, Query>, node: Option<Expr<'p>>) -> Option<VarRef> {
+    resolve_var_at(query, node, 0)
+}
+
 fn resolve_outer_var<'p>(outer: PgRef<'p, Query>, node: Option<Expr<'p>>) -> Option<VarRef> {
-    let var = exprs::unrelabeled(node?)?.cast::<Var>()?;
-    let (varno, att) = (var.varno() as i32, var.varattno());
-    if var.varlevelsup() != 1 || att <= 0 || varno < 1 {
-        return None;
-    }
-    let rte = outer.rtable().get((varno - 1) as usize)?.cast::<RangeTblEntry>()?;
-    if rte.rtekind() != RTEKind::RTE_JOIN {
-        return Some(VarRef { rti: varno, att });
-    }
-    if rte.jointype() != JoinType::JOIN_INNER {
-        return None;
-    }
-    resolve_join_var(outer, rte.joinaliasvars().get((att - 1) as usize))
+    resolve_var_at(outer, node, 1)
 }
 
 fn is_int_eq(op: PgRef<'_, OpExpr>) -> Result<bool, SiftError> {

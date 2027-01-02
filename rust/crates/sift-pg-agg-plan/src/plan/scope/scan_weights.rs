@@ -74,21 +74,19 @@ pub fn sift_agg_scope_scale_acc(call: &CSiftAggCall, ac: &mut Acc, mult: u32) ->
         Ok(true)
     })
 }
-pub unsafe fn sift_agg_scope_weight_i64(wt: &CSiftScopeWeights, key: i64) -> u32 {
-    unsafe {
-        scope_pg_call(0, || {
-            if !wt.sorted.is_null() {
-                let sl = opt_slice(wt.sorted, wt.nsorted as usize);
-                return Ok(u32::from(sorted_member_contains(sl, key)));
-            }
-            let val: u64 = match wt.col.typid {
-                21 => (key as i16) as i64 as u64,        // INT2OID
-                23 | 1082 => (key as i32) as i64 as u64, // INT4OID | DATEOID
-                _ => key as u64,
-            };
-            WeightTable::borrow(wt).lookup(val)
-        })
-    }
+pub fn sift_agg_scope_weight_i64(wt: &CSiftScopeWeights, key: i64) -> u32 {
+    scope_pg_call(0, || {
+        if !wt.sorted.is_null() {
+            let sl = unsafe { opt_slice(wt.sorted, wt.nsorted as usize) };
+            return Ok(u32::from(sorted_member_contains(sl, key)));
+        }
+        let val: u64 = match wt.col.typid {
+            21 => (key as i16) as i64 as u64,        // INT2OID
+            23 | 1082 => (key as i32) as i64 as u64, // INT4OID | DATEOID
+            _ => key as u64,
+        };
+        WeightTable::borrow(wt).lookup(val)
+    })
 }
 struct WeightedRows {
     weight: [u32; VEC_LEN],

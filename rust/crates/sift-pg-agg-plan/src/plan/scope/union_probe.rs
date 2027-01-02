@@ -62,22 +62,37 @@ pub fn sift_agg_scope_union_probe_close(probe: &mut OpenProbe) {
     (p.leg0_ok, p.leg1_ok) = (false, false);
 }
 
+fn probe_leg(
+    p: &CSiftScopeUnionProbe,
+    leg_idx: usize,
+    val: i64,
+    snapshot: Option<&HostSnap>,
+) -> Result<bool, SiftError> {
+    let (ok, rel, idx, mtype, ktype) = if leg_idx == 0 {
+        (p.leg0_ok, p.leg0_rel, p.leg0_idx, p.l0_mtype, p.l0_ktype)
+    } else {
+        (p.leg1_ok, p.leg1_rel, p.leg1_idx, p.l1_vtype, p.l1_ktype)
+    };
+    if !ok {
+        return Ok(false);
+    }
+    let leg = &p.legs[leg_idx];
+    union_probe_pair(
+        unsafe { &*rel },
+        unsafe { idx.as_ref() },
+        leg.member,
+        val,
+        mtype,
+        leg.key,
+        p.target_key,
+        ktype,
+        snapshot,
+    )
+}
+
 /// Whether `via_key` of the second path belongs to the key of the scope.
 pub fn has_via_key(probe: &OpenProbe, via_key: i64, snapshot: Option<&HostSnap>) -> Result<bool, SiftError> {
-    let p = &probe.0;
-    let (leg, key) = (&p.legs[1], p.target_key);
-    Ok(p.leg1_ok
-        && union_probe_pair(
-            unsafe { &*p.leg1_rel },
-            unsafe { p.leg1_idx.as_ref() },
-            leg.member,
-            via_key,
-            p.l1_vtype,
-            leg.key,
-            key,
-            p.l1_ktype,
-            snapshot,
-        )?)
+    probe_leg(&probe.0, 1, via_key, snapshot)
 }
 
 pub(crate) fn has_member(
@@ -86,19 +101,7 @@ pub(crate) fn has_member(
     expressions: Option<&PgExprContext>,
     snapshot: Option<&HostSnap>,
 ) -> Result<bool, SiftError> {
-    let (leg, key) = (&p.legs[0], p.target_key);
-    let direct = p.leg0_ok
-        && union_probe_pair(
-            unsafe { &*p.leg0_rel },
-            unsafe { p.leg0_idx.as_ref() },
-            leg.member,
-            member,
-            p.l0_mtype,
-            leg.key,
-            key,
-            p.l0_ktype,
-            snapshot,
-        )?;
+    let direct = probe_leg(p, 0, member, snapshot)?;
     Ok(direct || (p.leg1_ok && union_probe_twohop(p, member, expressions, snapshot)?))
 }
 

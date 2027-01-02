@@ -24,9 +24,12 @@ use sift_pg_agg_exec::generic::eval::CAggGen;
 use sift_simd::agg::{minmax_f64, minmax_i32, minmax_i64, sum_i32, sum_i64};
 use sift_simd::bits::mask_and;
 use sift_vec::VEC_WORDS;
-pub unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
+pub fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
     if v.all_valid {
         return true;
+    }
+    if r >= usize::from(v.len()) {
+        return false;
     }
     let nw = (r >> 6) + 1;
     let bits = unsafe { opt_slice(v.valid_mut_ptr(), nw) };

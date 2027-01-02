@@ -161,7 +161,7 @@ pub(super) fn strip_oj_relids(root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>, raw
     Ok(out)
 }
 
-pub(super) fn cand_has_unsupported_features(cand: &ScopePlan<'_>) -> bool {
+pub(super) fn cand_has_unsupported_features(cand: &ScopePlan<'_>, allow_by_month: bool) -> bool {
     cand.spec.has_dim_usage
         || cand.spec.ndim_filters > 0
         || cand.spec.ngroup_dims > 0
@@ -171,7 +171,7 @@ pub(super) fn cand_has_unsupported_features(cand: &ScopePlan<'_>) -> bool {
         || cand.spec.nlookups > 0
         || cand.spec.nbin_bands > 0
         || cand.spec.nkey_rel_groups > 0
-        || cand.spec.month_shifted
+        || (cand.spec.month_shifted && (!allow_by_month || !cand.spec.by_month))
         || cand.spec.map_each
 }
 
@@ -597,7 +597,7 @@ fn try_two_level_pair<'p>(
                 if !key_filter(&mut cand)? || !compile_fact_quals(&mut cand, periods)? || !semi_ok(&mut cand)? {
                     continue;
                 }
-                if cand_has_unsupported_features(&cand) {
+                if cand_has_unsupported_features(&cand, false) {
                     continue;
                 }
 

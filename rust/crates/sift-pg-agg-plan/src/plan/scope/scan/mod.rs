@@ -61,7 +61,7 @@ pub(super) struct WeightTable<'a> {
     cmp: u64,
 }
 impl<'a> WeightTable<'a> {
-    pub(super) unsafe fn borrow(w: &'a CSiftScopeWeights) -> Self {
+    pub(super) fn borrow(w: &'a CSiftScopeWeights) -> Self {
         Self {
             entries: unsafe { guard::opt_slice(w.entries, w.mask as usize + 1) },
             hash: unsafe { PgRef::from_raw(w.hash.cast()) },
@@ -72,15 +72,13 @@ impl<'a> WeightTable<'a> {
         Ok(self.entries[weight_slot(self.hash, self.cmp, self.entries, value)?].count)
     }
 }
-pub unsafe fn sift_agg_scope_weight_str(w: &CSiftScopeWeights, bytes: &[u8]) -> u32 {
-    unsafe {
-        scope_pg_call(0, || {
-            let td = crate::plan::host::pg::text_with_len(bytes.as_ptr().cast_mut().cast(), bytes.len() as i64)?;
-            let count = WeightTable::borrow(w).lookup(td as usize as u64)?;
-            crate::plan::host::pg::free(td)?;
-            Ok(count)
-        })
-    }
+pub fn sift_agg_scope_weight_str(w: &CSiftScopeWeights, bytes: &[u8]) -> u32 {
+    scope_pg_call(0, || {
+        let td = crate::plan::host::pg::text_with_len(bytes.as_ptr().cast_mut().cast(), bytes.len() as i64)?;
+        let count = WeightTable::borrow(w).lookup(td as usize as u64)?;
+        crate::plan::host::pg::free(td)?;
+        Ok(count)
+    })
 }
 #[derive(Debug)]
 enum Lookup<'a> {
@@ -93,11 +91,9 @@ pub struct MemberWeights<'a> {
     lookup: Lookup<'a>,
 }
 impl<'a> MemberWeights<'a> {
-    /// # Safety
-    /// The scan owns the matching column, weight storage and type operators for the entire borrow.
-    pub unsafe fn bind(w: &'a CSiftScopeWeights, member: VecView<'a>) -> Self {
+    pub fn bind(w: &'a CSiftScopeWeights, member: VecView<'a>) -> Self {
         let lookup = if w.sorted.is_null() {
-            Lookup::Table(unsafe { WeightTable::borrow(w) }, w.col.typid, w.byval)
+            Lookup::Table(WeightTable::borrow(w), w.col.typid, w.byval)
         } else {
             Lookup::Sorted(unsafe { guard::opt_slice(w.sorted, w.nsorted as usize) })
         };
