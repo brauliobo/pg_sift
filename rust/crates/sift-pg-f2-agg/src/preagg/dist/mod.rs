@@ -174,7 +174,7 @@ pub fn sift_agg_preagg_row_dim_leaf(o: &GranuleOffer<'_>, part_leaf: u16) -> boo
     false
 }
 pub fn sift_agg_preagg_zone_const_col_ok(o: &GranuleOffer<'_>, raw_leaf: c_int, phys_leaf: c_int) -> bool {
-    unsafe {
+    {
         if raw_leaf < 0 || phys_leaf < 0 {
             return false;
         }

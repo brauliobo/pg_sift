@@ -136,7 +136,7 @@ pub(crate) fn order_layout(
     Ok(Some(OrderChoice { value: out, cost: Some(cost), minor }))
 }
 pub(crate) fn key_overflow(defs: &[SiftColDef], stats: &[SiftColLeafStatsC]) -> Option<String> {
-    unsafe {
+    {
         let mut nm = String::new();
         for (d, stat) in defs.iter().zip(stats) {
             if d.parent < 0 {

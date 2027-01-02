@@ -68,13 +68,13 @@ unsafe fn varatt_is_compressed(datum: *const c_void) -> bool {
 
 unsafe fn col_def_has_kinds(d: &SiftColDef) -> bool {
     // SAFETY: `d.path()` is null or a valid NUL-terminated C string.
-    let bytes = unsafe { d.path_bytes() };
+    let bytes = d.path_bytes();
     d.store != SIFT_COLS_VAR && !bytes.is_empty() && d.lane == 0 && (d.flags & SIFT_COLD_DERIVED) == 0
 }
 
 unsafe fn col_def_is_present(d: &SiftColDef) -> bool {
     // SAFETY: `d.path()` is null or a valid NUL-terminated C string.
-    let bytes = unsafe { d.path_bytes() };
+    let bytes = d.path_bytes();
     bytes.len() > 8 && bytes.ends_with(b"#present")
 }
 
@@ -104,9 +104,9 @@ unsafe fn fill_def_info(rel: *mut HostRel, d: &SiftColDef, out: &mut CColDefInfo
         // SAFETY: `d.path` is null or a valid NUL-terminated C string.
         is_present: unsafe { col_def_is_present(d) },
         // SAFETY: `d.name` is null or a valid NUL-terminated C string.
-        name: unsafe { d.name() }.map_or(ptr::null(), CStr::as_ptr),
+        name: d.name().map_or(ptr::null(), CStr::as_ptr),
         // SAFETY: `d.path` is null or a valid NUL-terminated C string.
-        path: unsafe { d.path() }.map_or(ptr::null(), CStr::as_ptr),
+        path: d.path().map_or(ptr::null(), CStr::as_ptr),
         typid,
     };
 }

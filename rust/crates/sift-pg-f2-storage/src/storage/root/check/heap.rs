@@ -235,7 +235,7 @@ fn holds_different_rows(rows: TableRows<'_>, tid: u64) -> Result<bool, SiftError
         if differ { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
     };
     // SAFETY: `compare` owns nothing.
-    unsafe { rows.scan(None, compare) }?;
+    rows.scan(None, compare)?;
     Ok(differ)
 }
 /// Reads the addresses of the rows as often as memory asks for, and takes each of them once.

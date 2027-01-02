@@ -58,7 +58,7 @@ impl MfCreated {
     }
     pub fn commit_staged(&mut self) {
         if let Some(spool) = self.staged.take() {
-            unsafe { spool.close() }
+            spool.close()
         }
     }
     pub fn discard_staged(&mut self, rel: &HostRel) {

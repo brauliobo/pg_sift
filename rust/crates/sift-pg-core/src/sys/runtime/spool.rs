@@ -660,7 +660,7 @@ impl<T: Copy> RecordSpool<T> {
     }
     /// # Safety
     /// No copy of the spool may be used afterwards.
-    pub unsafe fn close(self) {
+    pub fn close(self) {
         // SAFETY: the caller gives up the spool.
         unsafe { sift_spool_close(self.as_ptr()) };
     }

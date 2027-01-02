@@ -150,5 +150,5 @@ pub unsafe extern "C" fn sift_f2_ambuildempty(index: *mut HostRel) {
 }
 
 pub fn sift_f2_forget_file(rel: &HostRel) {
-    unsafe { pg_global::result(|| sift_r3_bld_forget_file_try(rel)) };
+    pg_global::result(|| sift_r3_bld_forget_file_try(rel));
 }

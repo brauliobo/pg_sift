@@ -316,20 +316,18 @@ impl ScopeMembers {
         self.keys.clear();
         self.nulls.clear();
         // SAFETY: the closure owns no value while it reads the row.
-        unsafe {
-            table.try_scan(Some(blocks), |token, row| {
-                let value = row.value(token, attribute);
-                let bit = self.keys.len() % 64;
-                if bit == 0 {
-                    self.nulls.push(0);
-                }
-                if let (None, Some(word)) = (value, self.nulls.last_mut()) {
-                    *word |= 1 << bit;
-                }
-                self.keys.push(value.map_or(Ok(0), |value| member(value.type_id(), value.datum()))?);
-                Ok(())
-            })
-        }
+        table.try_scan(Some(blocks), |token, row| {
+            let value = row.value(token, attribute);
+            let bit = self.keys.len() % 64;
+            if bit == 0 {
+                self.nulls.push(0);
+            }
+            if let (None, Some(word)) = (value, self.nulls.last_mut()) {
+                *word |= 1 << bit;
+            }
+            self.keys.push(value.map_or(Ok(0), |value| member(value.type_id(), value.datum()))?);
+            Ok(())
+        })
     }
 }
 pub(crate) fn scope_attribute(index: Option<&HostRel>, heap: Option<&HostRel>, scope: c_int) -> Result<i16, SiftError> {

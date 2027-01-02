@@ -324,7 +324,7 @@ pub(crate) fn insp_parts_col_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRe
 pub(crate) fn insp_parts_tbl_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRel) -> Result<(), SiftError> {
     let st_rel = crate::dml::core_orch::tbl_rel(rel)?;
     let dir = crate::store::host::tbl_refresh_dir_op(rel, st_rel, false)?;
-    for e in unsafe { dir.segs_slice() } {
+    for e in dir.segs_slice() {
         if e.kind == SiftSegKind::Immutable as u8 {
             crate::store::host::with_segment(rel, e, |seg| {
                 let unf = sift_tbl_seg_unfrozen(e);

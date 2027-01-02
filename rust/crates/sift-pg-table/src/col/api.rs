@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_rs_ident_take(
 }
 #[inline]
 pub fn def_has_path(d: &SiftColDef) -> bool {
-    !unsafe { d.path_bytes() }.is_empty()
+    !d.path_bytes().is_empty()
 }
 #[inline]
 pub fn def_has_kinds(d: &SiftColDef) -> bool {
@@ -172,7 +172,7 @@ fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
         if d.store == SIFT_COLS_VAR && (d.kind != SIFT_COLK_SCALAR || d.parent != -1) {
             return Some("a variable-length leaf is a top level scalar");
         }
-        let path_len = unsafe { d.path_bytes() }.len();
+        let path_len = d.path_bytes().len();
         if path_len > usize::from(u16::MAX) {
             return Some("leaf path too long");
         }
@@ -228,7 +228,7 @@ fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
     None
 }
 fn push_disk_def(out: &mut Vec<u8>, d: &SiftColDef, with_flags: bool) {
-    let path = unsafe { d.path_bytes() };
+    let path = d.path_bytes();
     let flags = if with_flags { d.flags } else { 0 };
     out.extend_from_slice(&d.id.to_le_bytes());
     out.extend_from_slice(&d.parent.to_le_bytes());

@@ -27,7 +27,7 @@ impl<T> PerWorker<T> {
     }
     /// # Safety
     /// No thread writes an entry while the slice lives.
-    pub unsafe fn sealed(&self) -> &[T] {
+    pub fn sealed(&self) -> &[T] {
         // SAFETY: `from_raw` was promised valid entries, and the caller promises that nobody writes them.
         unsafe { opt_slice(self.entries, self.n) }
     }

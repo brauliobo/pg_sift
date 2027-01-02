@@ -169,7 +169,7 @@
 2	fn	segw_blob_mem
 8	fn	set_release_cb
 4	fn	set_stamp_horizon
-8	fn	sift_col_index_ref
+5	fn	sift_col_index_ref
 3	fn	sift_col_ordered_type
 6	fn	sift_col_zones
 17	fn	sift_conn_changed

@@ -421,7 +421,7 @@ pub(crate) fn sift_crt_resource_usage(rows: &mut SetRows<'_>) -> Result<(), Sift
 }
 pub fn sift_progress_explain(es: &PgExplainState, phase: c_int, row: Option<&CProgressRow>) {
     // SAFETY: the state is that of the running EXPLAIN.
-    unsafe {
+    {
         pg_global::result(|| {
             sift_r3_host_phase_visit(PhaseVisit::ProgressSqlExplain as i32);
             if es.is_text() {
@@ -488,5 +488,5 @@ pub(super) fn progress_legacy_inner(r: &CProgressRow, rows: &mut SetRows<'_>) ->
         v[16] = datum_cstr(&reason_text(r.defer_reasons, true).0)?;
     }
     // SAFETY: each value was made for its column.
-    unsafe { rows.put(&v, &nulls) }
+    rows.put(&v, &nulls)
 }

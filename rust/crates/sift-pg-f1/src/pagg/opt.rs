@@ -22,7 +22,7 @@ pub(crate) fn depth1(s: F1SchemaView<'_>, d: &SiftColDef) -> bool {
     s.is_top_level(d.parent as usize)
 }
 fn is_present_def(d: &SiftColDef) -> bool {
-    let path = unsafe { d.path_bytes() };
+    let path = d.path_bytes();
     path.len() > 8 && &path[path.len() - 8..] == b"#present"
 }
 pub(crate) fn dim_ok_inner(s: F1SchemaView<'_>, d: &SiftColDef) -> bool {

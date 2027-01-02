@@ -45,12 +45,10 @@ fn reserve_test_key(stripe: i32, n: u32, xid: u32) -> bool {
     k.fp64 = u64::from(n);
     let tid = CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 1 };
     // SAFETY: the test calls it from a session, outside of any other call.
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = uniq_shm_reserve(&k, xid, tid)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(false, |out| {
+        *out = uniq_shm_reserve(&k, xid, tid)?;
+        Ok(())
+    })
 }
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_rs_test_uniq_shm_fill(stripe: i32, n: i32, xid: u32) -> i32 {

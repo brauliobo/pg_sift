@@ -41,7 +41,7 @@
 3	fn	emit_each_f8
 2	fn	hor_subxact_cb
 3	fn	ident_char
-5	fn	init_shm_budget
+4	fn	init_shm_budget
 4	fn	insert
 3	fn	is_mvcc_snap
 1	fn	lease_pages_take

@@ -306,7 +306,7 @@ pub fn sift_hll_hash_bytes(bytes: &[u8]) -> u64 {
     hash_bytes(&CAbiHost, bytes)
 }
 pub fn sift_hll_leaf_ok(def: &SiftColDef) -> bool {
-    unsafe {
+    {
         if def.kind != SIFT_COLK_SCALAR || def.parent >= 0 {
             return false;
         }

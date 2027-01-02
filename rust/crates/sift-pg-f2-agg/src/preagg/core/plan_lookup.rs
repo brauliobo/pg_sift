@@ -265,7 +265,7 @@ fn find_lookup_raw(schema: Option<&SiftColSchema>, group_leaf: c_int, name: &str
     if group_leaf < 0 || name.is_empty() || group_leaf >= sc.ncols_raw() {
         return -1;
     }
-    let Some(path) = unsafe { sc.cols()[group_leaf as usize].path() }.filter(|p| !p.is_empty()) else {
+    let Some(path) = sc.cols()[group_leaf as usize].path().filter(|p| !p.is_empty()) else {
         return -1;
     };
     let gpath = path.to_str().unwrap_or("");
@@ -277,7 +277,7 @@ fn find_lookup_raw(schema: Option<&SiftColSchema>, group_leaf: c_int, name: &str
             && col.kind == SIFT_COLK_SCALAR
             && col.lane == 0
             && (col.flags & SIFT_COLD_DERIVED) == 0;
-        let pstr = if ok { unsafe { col.path() }.and_then(|p| p.to_str().ok()).unwrap_or("") } else { "" };
+        let pstr = if ok { col.path().and_then(|p| p.to_str().ok()).unwrap_or("") } else { "" };
         col_tuples.push((c_int::from(col.parent), ok, pstr));
     }
     find_lookup_raw_leaf(gpath, name, &col_tuples)
@@ -338,15 +338,13 @@ fn lookup_attr_leaf_of(schema: Option<&SiftColSchema>, c: &CSiftAggCol) -> c_int
     if c.attno <= 0 {
         return -1;
     }
-    unsafe {
-        for (i, d) in sc.cols().iter().enumerate() {
-            let has_path = !d.path_bytes().is_empty();
-            if c_int::from(d.attno) == c.attno && !has_path {
-                return i as c_int;
-            }
+    for (i, d) in sc.cols().iter().enumerate() {
+        let has_path = !d.path_bytes().is_empty();
+        if c_int::from(d.attno) == c.attno && !has_path {
+            return i as c_int;
         }
-        -1
     }
+    -1
 }
 fn lookup_col_match(
     spec: AggSpecView<'_>,

@@ -16,13 +16,13 @@ use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn global_result(f: impl FnOnce() -> Result<(), SiftError>) {
-    unsafe { sift_pg_base::pg::frame::global::result(f) }
+    sift_pg_base::pg::frame::global::result(f)
 }
 
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn global_result_out<T>(default: T, f: impl FnOnce(&mut T) -> Result<(), SiftError>) -> T {
-    unsafe { sift_pg_base::pg::frame::global::result_out(default, f) }
+    sift_pg_base::pg::frame::global::result_out(default, f)
 }
 
 #[cfg(feature = "host-pg")]

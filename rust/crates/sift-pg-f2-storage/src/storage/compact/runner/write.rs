@@ -93,7 +93,7 @@ impl WriteHost for PgCompact<'_> {
             })
         })?;
         if done {
-            unsafe { released.release_list() }.append(&blocks)?;
+            released.release_list().append(&blocks)?;
             outputs.push(joined);
         }
         Ok(done)

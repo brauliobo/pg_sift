@@ -15,7 +15,7 @@ pub struct SiftExtVec {
 impl SiftExtVec {
     /// # Safety
     /// The vector owns its host allocation, with n initialized elements and cap slots.
-    pub unsafe fn release_list(&mut self) -> ReleaseExtents<'_> {
+    pub fn release_list(&mut self) -> ReleaseExtents<'_> {
         ReleaseExtents { data: &mut self.ext, len: &mut self.n, cap: Some(&mut self.cap) }
     }
 }

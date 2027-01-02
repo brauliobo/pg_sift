@@ -444,19 +444,19 @@ pub(crate) fn sift_cpg_test_f1_match_scan(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_f1_ops(fcinfo: &sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(0, fcinfo, out)) }
+    pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(0, fcinfo, out))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_f1_topn(fcinfo: &sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(1, fcinfo, out)) }
+    pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(1, fcinfo, out))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_f1_unnest(fcinfo: &sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(2, fcinfo, out)) }
+    pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(2, fcinfo, out))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_f1_match(fcinfo: &sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(3, fcinfo, out)) }
+    pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(3, fcinfo, out))
 }
 fn heap_attribute(rel: &HostRel, is_table: bool, att: c_int) -> Result<i16, SiftError> {
     let rm = rel_meta_info(rel)?;

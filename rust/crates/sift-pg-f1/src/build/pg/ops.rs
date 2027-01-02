@@ -382,7 +382,7 @@ pub extern "C" fn sift_col_ambuild(
     info: &sift_abi::PgIndexInfo,
 ) -> *mut IndexBuildResult {
     let mut out = ptr::null_mut();
-    unsafe {
+    {
         let outer = build_env_info().col_building;
         pg_global::result(|| {
             use sift_pg_base::pg::RelFields;

@@ -56,12 +56,10 @@ struct CListLookupItem {
 
 pub fn sift_flip7_quote_identifier(ident: &CStr) -> std::ffi::CString {
     // SAFETY: called on the PostgreSQL backend thread during DDL/name rewrites.
-    unsafe {
-        pg_global::result_out(std::ffi::CString::default(), |out| {
-            *out = sift_r3_proj_quote_ident(ident)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(std::ffi::CString::default(), |out| {
+        *out = sift_r3_proj_quote_ident(ident)?;
+        Ok(())
+    })
 }
 
 pub fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &SiftNameChange) -> Option<String> {

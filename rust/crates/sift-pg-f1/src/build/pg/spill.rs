@@ -470,7 +470,7 @@ pub(crate) fn sift_r3_ch_scope_report(
 ) -> Result<(), SiftError> {
     let cr = col_rel_info(index, None)?;
     let sl = cr.scope_leaf(s as usize);
-    let (stripped, limit) = unsafe {
+    let (stripped, limit) = {
         let path_s = (cr.schema().cols()[sl as usize]).path().and_then(|p| p.to_str().ok()).unwrap_or("");
         (path_s.strip_suffix("#scope").unwrap_or(path_s), pg::scope_multiplicity(index, s)?.1)
     };

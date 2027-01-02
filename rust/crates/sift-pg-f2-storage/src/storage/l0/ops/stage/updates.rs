@@ -52,7 +52,7 @@ fn write_tid(rows: RecordSpool<u64>, tid: u64) -> Result<(), SiftError> {
 /// Ends the queue that is read first.
 fn drop_last(updates: &mut Vec<StageUpdates>) {
     if let Some(rows) = updates.pop().and_then(|queue| queue.spool) {
-        unsafe { rows.close() };
+        rows.close();
     }
 }
 

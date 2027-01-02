@@ -227,26 +227,24 @@ pub fn define_test_settings() {
         (c"sift.test_check_rechecks", c"Testing: heap addresses above the kept set that the heap checks of sift.check of this session found in the index by address (set 0 before).", &raw mut sift_test_check_rechecks, 0, 0, 0, false, false),
     ];
     // SAFETY: called from `_PG_init`; the variables are process globals that only PostgreSQL writes.
-    unsafe {
-        for &(name, text, variable, boot) in bools {
-            Setting::<Bool>::new(name, text, variable, boot, ()).flags(GUC_NOT_IN_SAMPLE).define();
-        }
-        for &(name, text, variable, boot, min, max, kilobytes, reload) in ints {
-            let max = if max == 0 { c_int::MAX } else { max };
-            let unit = if kilobytes { GUC_UNIT_KB } else { 0 };
-            let context = if reload { PGC_SIGHUP } else { PGC_USERSET };
-            Setting::<Int>::new(name, text, variable, boot, (min, max))
-                .context(context)
-                .flags(unit | GUC_NOT_IN_SAMPLE)
-                .define();
-        }
-        pg_settings! {
-            Real(c"sift.test_col_merge_frag", c"Testing: units listed per superblock from which a sift_col index is fragmented.", SIFT_COL_AUTO_MERGE_FRAGMENTATION.as_ptr().cast(), 2.0, 1.0, 1000.0).flags(GUC_NOT_IN_SAMPLE);
-            Real(c"sift.test_col_merge_wal_pct", c"Testing: percent of max_wal_size one pass of the merge of the overlays may write (0 = no share).", SIFT_COL_AUTO_MERGE_WAL_PCT.as_ptr().cast(), 5.0, 0.0, 100.0).flags(GUC_NOT_IN_SAMPLE);
-            Real(c"sift.test_col_merge_buf_pct", c"Testing: percent of its rows the write buffer holds above which it is due.", SIFT_COL_AUTO_MERGE_BUFFER_PCT.as_ptr().cast(), 1.0, 0.0, 100.0).flags(GUC_NOT_IN_SAMPLE);
-            Text(c"sift.test_dsm_fail", c"Testing: the shared tables whose name has one of these parts (comma separated; bgworker: before a part: background workers only) cannot be made, as when /dev/shm is full.", &raw mut sift_test_dsm_fail, c"".as_ptr()).flags(GUC_NOT_IN_SAMPLE);
-            Text(c"sift.test_maint_crash", c"Testing: index relation name whose background maintenance step calls abort() to simulate a server crash.", &raw mut sift_test_maint_crash, c"".as_ptr()).flags(GUC_NOT_IN_SAMPLE);
-            Text(c"sift.test_col_open_stats", c"Testing: what the last sift_col build by open units did.", OPEN_STATS_UNUSED.as_ptr(), c"".as_ptr()).flags(GUC_NOT_IN_SAMPLE).show(Some(show_open_stats));
-        }
+    for &(name, text, variable, boot) in bools {
+        Setting::<Bool>::new(name, text, variable, boot, ()).flags(GUC_NOT_IN_SAMPLE).define();
+    }
+    for &(name, text, variable, boot, min, max, kilobytes, reload) in ints {
+        let max = if max == 0 { c_int::MAX } else { max };
+        let unit = if kilobytes { GUC_UNIT_KB } else { 0 };
+        let context = if reload { PGC_SIGHUP } else { PGC_USERSET };
+        Setting::<Int>::new(name, text, variable, boot, (min, max))
+            .context(context)
+            .flags(unit | GUC_NOT_IN_SAMPLE)
+            .define();
+    }
+    pg_settings! {
+        Real(c"sift.test_col_merge_frag", c"Testing: units listed per superblock from which a sift_col index is fragmented.", SIFT_COL_AUTO_MERGE_FRAGMENTATION.as_ptr().cast(), 2.0, 1.0, 1000.0).flags(GUC_NOT_IN_SAMPLE);
+        Real(c"sift.test_col_merge_wal_pct", c"Testing: percent of max_wal_size one pass of the merge of the overlays may write (0 = no share).", SIFT_COL_AUTO_MERGE_WAL_PCT.as_ptr().cast(), 5.0, 0.0, 100.0).flags(GUC_NOT_IN_SAMPLE);
+        Real(c"sift.test_col_merge_buf_pct", c"Testing: percent of its rows the write buffer holds above which it is due.", SIFT_COL_AUTO_MERGE_BUFFER_PCT.as_ptr().cast(), 1.0, 0.0, 100.0).flags(GUC_NOT_IN_SAMPLE);
+        Text(c"sift.test_dsm_fail", c"Testing: the shared tables whose name has one of these parts (comma separated; bgworker: before a part: background workers only) cannot be made, as when /dev/shm is full.", &raw mut sift_test_dsm_fail, c"".as_ptr()).flags(GUC_NOT_IN_SAMPLE);
+        Text(c"sift.test_maint_crash", c"Testing: index relation name whose background maintenance step calls abort() to simulate a server crash.", &raw mut sift_test_maint_crash, c"".as_ptr()).flags(GUC_NOT_IN_SAMPLE);
+        Text(c"sift.test_col_open_stats", c"Testing: what the last sift_col build by open units did.", OPEN_STATS_UNUSED.as_ptr(), c"".as_ptr()).flags(GUC_NOT_IN_SAMPLE).show(Some(show_open_stats));
     }
 }

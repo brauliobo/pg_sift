@@ -202,7 +202,7 @@ pub(crate) fn amcanreturn_pg_try(index: &HostRel, attno: c_int) -> Result<bool, 
     let a = attno as usize;
     let Some([def]) = info.leaves(a) else { return Ok(false) };
     Ok(!info.name[a]
-        && unsafe { def.path_bytes() }.is_empty()
+        && def.path_bytes().is_empty()
         && def.flags & SIFT_COLD_LOSSY == 0
         && match def.col_type {
             SIFT_COLT_NUMERIC => def.store == SIFT_COLS_INT,

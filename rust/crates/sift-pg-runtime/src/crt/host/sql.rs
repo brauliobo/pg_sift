@@ -98,12 +98,10 @@ pub fn api_open_rel(relid: u32, lock: c_int) -> Result<(usize, bool), SiftError>
     Ok((r.rel.expose_provenance(), r.am == 1))
 }
 pub extern "C" fn sift_api_open(relid: u32, lock: c_int) -> CApiRel {
-    unsafe {
-        pg_global::result_out(CApiRel::default(), |out| {
-            *out = op_sql::sql_api_open(relid, lock)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(CApiRel::default(), |out| {
+        *out = op_sql::sql_api_open(relid, lock)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_api_close(r: Option<&mut CApiRel>, lock: c_int) {
     if let Some(r) = r {
@@ -166,20 +164,16 @@ pub unsafe extern "C" fn sift_api_check_desc(
     }
 }
 pub extern "C" fn sift_api_percent(part: u64, whole: u64) -> usize {
-    unsafe {
-        pg_global::result_out(0usize, |out| {
-            *out = crate::csys::sql_api::percent_datum(part, whole)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(0usize, |out| {
+        *out = crate::csys::sql_api::percent_datum(part, whole)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_api_ratio(num: u64, den: u64) -> usize {
-    unsafe {
-        pg_global::result_out(0usize, |out| {
-            *out = crate::csys::sql_api::ratio_datum(num, den)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(0usize, |out| {
+        *out = crate::csys::sql_api::ratio_datum(num, den)?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int) -> bool {
     unsafe {

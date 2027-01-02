@@ -599,17 +599,15 @@ pub(super) fn run_worker(
     toc: Option<&sift_pg_sys::pg::shm_toc>,
     work: impl FnOnce(&ParallelWorker) -> Result<(), SiftError>,
 ) {
-    unsafe {
-        pg_global::result(|| {
-            let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
-            let mut wbuf = vec![0u8; rsz.u64s_3 as usize];
-            let rwb =
+    pg_global::result(|| {
+        let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
+        let mut wbuf = vec![0u8; rsz.u64s_3 as usize];
+        let rwb =
                 pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), p1:toc.map_or(ptr::null_mut(), |t| ptr::from_ref(t).cast_mut()), b0: true).try_run()?;
-            let result = work(&rwb);
-            let mut rwe = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), b0: false);
-            result.and(rwe.try_call())
-        });
-    }
+        let result = work(&rwb);
+        let mut rwe = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), b0: false);
+        result.and(rwe.try_call())
+    });
 }
 struct ParallelColumnBuild {
     state: NonNull<c_void>,

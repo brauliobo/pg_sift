@@ -46,7 +46,7 @@ fn visit_varint_puts(w: &mut DepsWriterEngine) {
 fn spool_write_vec(spool: &mut CSiftSpool<'_>, bytes: Vec<u8>) {
     let result = spool_write_try(spool, &bytes);
     drop(bytes);
-    unsafe { pg_global::result(|| result) };
+    pg_global::result(|| result);
 }
 fn emit_slot_append(
     w: &mut SiftLookupDepsWriter,

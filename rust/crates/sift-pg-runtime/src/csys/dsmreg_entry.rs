@@ -22,12 +22,10 @@ pub(crate) unsafe fn c_str<'a>(text: *const c_char) -> &'a CStr {
 /// No frame between the caller and the guard of PostgreSQL may need a destructor.
 pub(crate) fn raised<T>(none: T, work: impl FnOnce() -> Result<T, SiftError>) -> T {
     // SAFETY: as the caller promises; the locks of `work` are free when it returns.
-    unsafe {
-        pg_global::result_out(none, |out| {
-            *out = work()?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(none, |out| {
+        *out = work()?;
+        Ok(())
+    })
 }
 
 /// The shared table `name`, or null when the server has no room for it.

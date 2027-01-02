@@ -73,7 +73,7 @@ impl SetRows<'_> {
 
     /// # Safety
     /// Each value whose null flag is false is a datum of the type of its column.
-    pub unsafe fn put(&mut self, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
+    pub fn put(&mut self, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
         let columns = self.column_types().len();
         if values.len() < columns || nulls.len() < columns {
             return Err(SiftError::invariant("a result row is shorter than its columns"));
@@ -252,7 +252,7 @@ impl<'a> SqlCall<'a> {
     /// # Safety
     /// The function is declared to return a row of `N` columns, and each value whose null flag is false is a datum of
     /// the type of its column.
-    pub unsafe fn row<const N: usize>(&self, mut values: [u64; N], mut nulls: [bool; N]) -> Result<Row, SiftError> {
+    pub fn row<const N: usize>(&self, mut values: [u64; N], mut nulls: [bool; N]) -> Result<Row, SiftError> {
         // SAFETY: the caller promises that the arrays fit the declared row.
         let datum = guard(|| unsafe {
             server::sift_result_row(self.as_ptr().cast(), values.as_mut_ptr(), nulls.as_mut_ptr())

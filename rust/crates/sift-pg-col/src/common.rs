@@ -73,7 +73,7 @@ pub(crate) fn rel_entry(rel: Option<&sift_abi::HostRel>, f: impl FnOnce(&sift_ab
 #[inline]
 pub(crate) fn global_entry(f: impl FnOnce() -> Result<(), SiftError>) {
     // SAFETY: caller enters from a PostgreSQL backend with no live `Drop` frames across `ereport`.
-    unsafe { sift_pg_base::pg::frame::global::result(f) };
+    sift_pg_base::pg::frame::global::result(f);
 }
 
 /// Runs a fallible relation-independent entrypoint writing into `out`.
@@ -81,7 +81,7 @@ pub(crate) fn global_entry(f: impl FnOnce() -> Result<(), SiftError>) {
 #[inline]
 pub(crate) fn global_entry_write<T>(default: T, f: impl FnOnce(&mut T) -> Result<(), SiftError>) -> T {
     // SAFETY: caller enters from a PostgreSQL backend with no live `Drop` frames across `ereport`.
-    unsafe { sift_pg_base::pg::frame::global::result_out(default, f) }
+    sift_pg_base::pg::frame::global::result_out(default, f)
 }
 
 /// Runs a fallible relation-independent entrypoint returning `T`.

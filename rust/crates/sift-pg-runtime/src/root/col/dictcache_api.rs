@@ -97,17 +97,15 @@ fn head_key(index: &sift_abi::HostRel, entry: &sift_abi::handles::SiftSegEntry) 
     key
 }
 fn drop_removed_relations() {
-    unsafe {
-        sift_pg_base::pg::frame::global::result(|| {
-            let rels: Vec<RelLoc> = cache().by_rel.keys().copied().collect();
-            for rel in rels {
-                if !sift_flip7_dc_rel_exists(rel.spc_oid, rel.rel_number)? {
-                    drop_rel_unpinned(rel, None);
-                }
+    sift_pg_base::pg::frame::global::result(|| {
+        let rels: Vec<RelLoc> = cache().by_rel.keys().copied().collect();
+        for rel in rels {
+            if !sift_flip7_dc_rel_exists(rel.spc_oid, rel.rel_number)? {
+                drop_rel_unpinned(rel, None);
             }
-            Ok(())
-        });
-    }
+        }
+        Ok(())
+    });
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cdict_retire(

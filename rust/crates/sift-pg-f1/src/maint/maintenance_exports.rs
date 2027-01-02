@@ -31,7 +31,7 @@ pub extern "C" fn sift_col_maint_after_seal(index: &HostRel) {
     }
 }
 pub fn sift_col_maint_init() {
-    unsafe { pg_global::result(|| pg::rs_f1_set_made_ring_fn()) };
+    pg_global::result(|| pg::rs_f1_set_made_ring_fn());
 }
 fn col_maint_tick_kind(
     index: &HostRel,
@@ -116,7 +116,7 @@ pub extern "C" fn sift_col_dv_fold(index: &HostRel, log: &sift_abi::HostF1Log, h
     })
 }
 fn maint_sql_call(w: c_int, fcinfo: &HostCallInfo) -> usize {
-    unsafe { pg_global::call_out(0usize, |d, eb| sift_rs_col_maint_sql(w, fcinfo, &mut *d, &mut *eb)) }
+    pg_global::call_out(0usize, |d, eb| sift_rs_col_maint_sql(w, fcinfo, &mut *d, &mut *eb))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_f1_maintenance_due(fcinfo: &HostCallInfo) -> usize {

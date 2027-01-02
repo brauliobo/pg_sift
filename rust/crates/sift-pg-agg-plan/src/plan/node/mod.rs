@@ -61,17 +61,15 @@ pub fn slot_descriptor(slot: &sift_abi::HostSlot) -> Result<PgRef<'_, sift_abi::
 }
 #[inline]
 pub fn rs_void<F: FnOnce() -> Result<(), SiftError>>(f: F) {
-    unsafe { pg_global::result(f) };
+    pg_global::result(f);
 }
 #[inline]
 pub fn rs_out<T: Copy + Default, F: FnOnce() -> Result<T, SiftError>>(f: F) -> T {
     let mut out = T::default();
-    unsafe {
-        pg_global::result(|| {
-            out = f()?;
-            Ok(())
-        });
-    }
+    pg_global::result(|| {
+        out = f()?;
+        Ok(())
+    });
     out
 }
 pub use sift_pg_base::pg::pstrdup_in_checked as pg_strdup_cx;

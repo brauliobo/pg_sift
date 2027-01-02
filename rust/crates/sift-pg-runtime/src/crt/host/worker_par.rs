@@ -446,9 +446,7 @@ pub(crate) fn sift_r3_host_worker_nap_io(ms: i64) {
     if ms <= 0 {
         return;
     }
-    unsafe {
-        pg_global::result(|| crate::crt::small::sift_rs_r3_wait(0, ms));
-    }
+    pg_global::result(|| crate::crt::small::sift_rs_r3_wait(0, ms));
 }
 pub unsafe fn sift_worker_subject(index: *mut HostRel) -> *mut c_char {
     unsafe {
@@ -462,12 +460,10 @@ pub unsafe fn sift_worker_subject(index: *mut HostRel) -> *mut c_char {
     }
 }
 pub extern "C" fn sift_worker_subject_db() -> *mut c_char {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = subject_database()?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(ptr::null_mut(), |out| {
+        *out = subject_database()?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_worker_register(kind: c_int, subject: *const c_char, main_arg: usize) -> bool {
     unsafe {
@@ -519,12 +515,10 @@ fn terminate_workers(ldr: &mut CSiftParLeader, wait: bool) {
     }
 }
 pub extern "C" fn sift_par_enter(concurrent: bool) -> *mut HostParallelLeader {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = par_enter(concurrent)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(ptr::null_mut(), |out| {
+        *out = par_enter(concurrent)?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_par_setup(
     ldr: *mut HostParallelLeader,
@@ -574,7 +568,7 @@ pub unsafe extern "C" fn sift_par_launch(
 }
 pub unsafe extern "C" fn sift_par_wait(ldr: *mut HostParallelLeader) {
     let Some(ldr) = leader(unsafe { ldr.as_mut() }) else { return };
-    unsafe { pg_global::result(|| par_wait(ldr)) };
+    pg_global::result(|| par_wait(ldr));
 }
 pub unsafe fn sift_par_terminate(ldr: *mut HostParallelLeader) {
     if let Some(ldr) = leader(unsafe { ldr.as_mut() }) {

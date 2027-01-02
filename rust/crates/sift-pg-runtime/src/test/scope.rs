@@ -312,7 +312,7 @@ pub fn sift_test_rowlock_stats(call: SqlCall<'_>) -> Result<Row, PgError> {
     let (mut t, mut c, mut co) = (0i64, 0i64, 0i64);
     sift_pg_table::lock::api::sift_tbl_test_rowlock_stats_run(Some(&mut t), Some(&mut c), Some(&mut co));
     // SAFETY: SQL function returns `(int8, int8, int8)`.
-    Ok(unsafe { call.row([t as u64, c as u64, co as u64], [false, false, false])? })
+    Ok(call.row([t as u64, c as u64, co as u64], [false, false, false])?)
 }
 
 macro_rules! f2s_test_sql_v1 {

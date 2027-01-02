@@ -32,7 +32,7 @@ pub fn sift_dv_settle_part(
     horizon: u64,
     release: &mut sift_pg_core::sys::root::extent::SiftExtVec,
 ) {
-    pg_call_res(Some(rel), || dv_settle_part_impl(rel, part_id, d, horizon, unsafe { release.release_list() }))
+    pg_call_res(Some(rel), || dv_settle_part_impl(rel, part_id, d, horizon, release.release_list()))
 }
 pub fn sift_dv_read_stream<'a>(
     rel: &'a sift_abi::HostRel,

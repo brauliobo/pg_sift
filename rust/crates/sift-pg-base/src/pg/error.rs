@@ -40,9 +40,7 @@ pub fn check_interrupts() -> Result<(), SiftError> {
 pub fn callback_result<T: Copy + Default>(result: Result<T, SiftError>) -> T {
     result.unwrap_or_else(|error| {
         #[cfg(feature = "host-pg")]
-        unsafe {
-            super::frame::global::result(|| Err(error))
-        }
+        super::frame::global::result(|| Err(error));
         #[cfg(not(feature = "host-pg"))]
         crate::kept::keep(error);
         T::default()

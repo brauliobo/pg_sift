@@ -92,12 +92,10 @@ pub(super) fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> {
 pub(super) fn node_inspect<'a>(
     node: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>,
 ) -> pg::NodeInfo<'a> {
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(pg::NodeInfo::default(), |out| {
-            *out = pg::inspect_node(node)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::global::result_out(pg::NodeInfo::default(), |out| {
+        *out = pg::inspect_node(node)?;
+        Ok(())
+    })
 }
 /// The values of an array constant, sorted, kept for the plan that reads them.
 ///

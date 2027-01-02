@@ -102,7 +102,7 @@ fn create_context(
 ) -> *mut HostMemCtx {
     let (parent, name) =
         (parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr), name.map_or(ptr::null(), core::ffi::CStr::as_ptr));
-    unsafe { pg_global::result_out(ptr::null_mut(), |out| Ok(*out = create(parent, name)?)) }
+    pg_global::result_out(ptr::null_mut(), |out| Ok(*out = create(parent, name)?))
 }
 pub(crate) fn crt_put_srf_row(
     rsi: &mut sift_pg_sys::pg::ReturnSetInfo,

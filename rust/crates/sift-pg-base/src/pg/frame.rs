@@ -133,28 +133,28 @@ pub mod global {
     /// # Safety
     /// As [`super::pg_rs_call`].
     #[inline]
-    pub unsafe fn call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
+    pub fn call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
         unsafe { super::pg_rs_call(ptr::null_mut(), f) }
     }
 
     /// # Safety
     /// As [`super::pg_rs_call`].
     #[inline]
-    pub unsafe fn call_out<T>(out: T, f: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus) -> T {
+    pub fn call_out<T>(out: T, f: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus) -> T {
         unsafe { super::pg_rs_call_out(ptr::null_mut(), out, f) }
     }
 
     /// # Safety
     /// As [`super::pg_rs_call`].
     #[inline]
-    pub unsafe fn result(f: impl FnOnce() -> Result<(), SiftError>) {
+    pub fn result(f: impl FnOnce() -> Result<(), SiftError>) {
         unsafe { super::pg_result(ptr::null_mut(), f) }
     }
 
     /// # Safety
     /// As [`super::pg_rs_call`].
     #[inline]
-    pub unsafe fn result_out<T>(out: T, f: impl FnOnce(&mut T) -> Result<(), SiftError>) -> T {
+    pub fn result_out<T>(out: T, f: impl FnOnce(&mut T) -> Result<(), SiftError>) -> T {
         unsafe { super::pg_result_out(ptr::null_mut(), out, f) }
     }
 }

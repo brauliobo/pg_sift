@@ -158,55 +158,49 @@ pub(super) fn define_gucs() {
 }
 fn define_table_settings() {
     // SAFETY: called once from `_PG_init`; the variables are process globals that only PostgreSQL writes.
-    unsafe {
+    #[cfg(feature = "testing")]
+    {
+        sift_col_btree_test_gucs();
+        sift_pg_col::test::gucs::define_test_settings();
+    }
+    pg_settings! {
+        Bool(c"sift.enable_col_scan", c"Lets the planner use a sift_col index with the sift.col_*_ops operator classes as a bitmap index scan.", &raw mut sift_enable_col_scan, true)
+            .long(c"On by default: the planner chooses it by cost against the b-trees and the sequential scan; off keeps the aggregate scans of SiftAgg only, see docs/COL-SCAN.md.");
         #[cfg(feature = "testing")]
-        {
-            sift_col_btree_test_gucs();
-            sift_pg_col::test::gucs::define_test_settings();
-        }
-        pg_settings! {
-            Bool(c"sift.enable_col_scan", c"Lets the planner use a sift_col index with the sift.col_*_ops operator classes as a bitmap index scan.", &raw mut sift_enable_col_scan, true)
-                .long(c"On by default: the planner chooses it by cost against the b-trees and the sequential scan; off keeps the aggregate scans of SiftAgg only, see docs/COL-SCAN.md.");
-            #[cfg(feature = "testing")]
-            Bool(c"sift.agg_scope", c"A scan of an index with the option scope answers the rows of a scope key (a join to its scope relation, or IN, EXISTS over it, by that key) from the scope segments of the index.", &raw mut sift_agg_scope, true)
-                .long(c"Off: the planner does not recognise the scope forms, and a scan that carries one reads the entity path (the join as written).");
-            #[cfg(feature = "testing")]
-            Choice(c"sift.col_build_source", c"Where CREATE INDEX and REINDEX of a sift_col index take their rows from: auto or heap.", crate::f1::build::sift_col_build_source.as_ptr(), SIFT_BUILD_SOURCE_AUTO, &BUILD_SOURCES)
-                .long(c"auto prices the paths and says its choice in a NOTICE; heap always scans the heap.");
-            #[cfg(feature = "testing")]
-            Int(c"sift.table_max_segments", c"Test only: the directory entries a sift_table may use.", wbuf::sift_tbl_max_segments.as_ptr(), SIFT_DIR_POLICY_MAX, 8, SIFT_DIR_POLICY_MAX);
-            #[cfg(feature = "testing")]
-            Int(c"sift.table_vblock_floor", c"Test only: the first virtual block a new write buffer of a sift_table may take.", wbuf::sift_tbl_vblock_floor.as_ptr(), 0, 0, 1 << 30);
-            #[cfg(feature = "testing")]
-            Int(c"sift.table_init_gate", c"Test only: the first write of a sift_table waits for the advisory lock of this number before it creates the tombstone segment (0 = no gate).", wbuf::sift_tbl_init_gate.as_ptr(), 0, 0, c_int::MAX);
-            #[cfg(feature = "testing")]
-            Int(c"sift.table_seal_gate", c"Test only: the writer that closed a write buffer of a sift_table waits for the advisory lock of this number before it flags the pages sealed (0 = no gate).", wbuf::sift_tbl_seal_gate.as_ptr(), 0, 0, c_int::MAX);
-        }
+        Bool(c"sift.agg_scope", c"A scan of an index with the option scope answers the rows of a scope key (a join to its scope relation, or IN, EXISTS over it, by that key) from the scope segments of the index.", &raw mut sift_agg_scope, true)
+            .long(c"Off: the planner does not recognise the scope forms, and a scan that carries one reads the entity path (the join as written).");
+        #[cfg(feature = "testing")]
+        Choice(c"sift.col_build_source", c"Where CREATE INDEX and REINDEX of a sift_col index take their rows from: auto or heap.", crate::f1::build::sift_col_build_source.as_ptr(), SIFT_BUILD_SOURCE_AUTO, &BUILD_SOURCES)
+            .long(c"auto prices the paths and says its choice in a NOTICE; heap always scans the heap.");
+        #[cfg(feature = "testing")]
+        Int(c"sift.table_max_segments", c"Test only: the directory entries a sift_table may use.", wbuf::sift_tbl_max_segments.as_ptr(), SIFT_DIR_POLICY_MAX, 8, SIFT_DIR_POLICY_MAX);
+        #[cfg(feature = "testing")]
+        Int(c"sift.table_vblock_floor", c"Test only: the first virtual block a new write buffer of a sift_table may take.", wbuf::sift_tbl_vblock_floor.as_ptr(), 0, 0, 1 << 30);
+        #[cfg(feature = "testing")]
+        Int(c"sift.table_init_gate", c"Test only: the first write of a sift_table waits for the advisory lock of this number before it creates the tombstone segment (0 = no gate).", wbuf::sift_tbl_init_gate.as_ptr(), 0, 0, c_int::MAX);
+        #[cfg(feature = "testing")]
+        Int(c"sift.table_seal_gate", c"Test only: the writer that closed a write buffer of a sift_table waits for the advisory lock of this number before it flags the pages sealed (0 = no gate).", wbuf::sift_tbl_seal_gate.as_ptr(), 0, 0, c_int::MAX);
     }
 }
 fn define_aggregate_settings() {
     // SAFETY: called once from `_PG_init`; the variables are process globals that only PostgreSQL writes.
-    unsafe {
-        pg_settings! {
-            Bool(c"sift.enable_agg", c"Enables aggregate pushdown into sift_col column indexes (Custom Scan (SiftAgg)).", exec::sift_enable_agg.as_ptr(), true);
-            Bool(c"sift.agg_exact_float", c"Adds float8 values in the order of the rows, in one process, instead of the order of the vector kernels, so that a sum repeats to the last bit.", exec::sift_agg_exact_float.as_ptr(), false);
-            #[cfg(feature = "testing")]
-            Bool(c"sift.enable_dim_cache", c"Caches journal-validated aggregate lookup dimensions across statements.", exec::sift_enable_dim_cache.as_ptr(), true).flags(GUC_NOT_IN_SAMPLE);
-            #[cfg(feature = "testing")]
-            Bool(c"sift.agg_force", c"A diagnostic: takes the aggregate scan wherever one is possible, whatever the plans cost (an arm that is refused for its shape stays refused).", exec::sift_agg_force.as_ptr(), false)
-                .long(c"The scan is priced at a millionth of its cost (the paths with workers and without keep their order) and the inline plan of a shared CTE is kept when it has a scan, to time the plan the cost model refused.").flags(GUC_NOT_IN_SAMPLE);
-        }
+    pg_settings! {
+        Bool(c"sift.enable_agg", c"Enables aggregate pushdown into sift_col column indexes (Custom Scan (SiftAgg)).", exec::sift_enable_agg.as_ptr(), true);
+        Bool(c"sift.agg_exact_float", c"Adds float8 values in the order of the rows, in one process, instead of the order of the vector kernels, so that a sum repeats to the last bit.", exec::sift_agg_exact_float.as_ptr(), false);
+        #[cfg(feature = "testing")]
+        Bool(c"sift.enable_dim_cache", c"Caches journal-validated aggregate lookup dimensions across statements.", exec::sift_enable_dim_cache.as_ptr(), true).flags(GUC_NOT_IN_SAMPLE);
+        #[cfg(feature = "testing")]
+        Bool(c"sift.agg_force", c"A diagnostic: takes the aggregate scan wherever one is possible, whatever the plans cost (an arm that is refused for its shape stays refused).", exec::sift_agg_force.as_ptr(), false)
+            .long(c"The scan is priced at a millionth of its cost (the paths with workers and without keep their order) and the inline plan of a shared CTE is kept when it has a scan, to time the plan the cost model refused.").flags(GUC_NOT_IN_SAMPLE);
     }
 }
 fn define_gpu_settings() {
     // SAFETY: called once from `_PG_init`; the variables are process globals that only PostgreSQL writes.
-    unsafe {
-        pg_settings! {
-            Choice(c"sift.gpu", c"Runs aggregates and top-N scans on a Vulkan device: off, auto (when it is cheaper) or on.", &raw mut sift_gpu_mode, SIFT_GPU_OFF, &GPU_MODES)
-                .long(c"A build without Vulkan (make VULKAN=1) runs on the CPU.").context(PGC_SUSET);
-            Int(c"sift.gpu_min_rows", c"Rows below which sift.gpu = auto runs on the CPU without asking what the device would cost.", &raw mut sift_gpu_min_rows, 1000000, 0, c_int::MAX).context(PGC_SUSET);
-            Text(c"sift.gpu_device", c"The Vulkan device sift.gpu uses: its index, a PCI bus and device (BB:DD), or a part of its name. Empty: the best one.", &raw mut sift_gpu_device, c"".as_ptr()).context(PGC_SUSET);
-            Int(c"sift.gpu_cache_mb", c"Device memory, in MB, for the decoded column chunks that stay on the Vulkan device between queries (shared by the server).", &raw mut sift_gpu_cache_mb, 256, 16, 1 << 20).context(PGC_SUSET).flags(GUC_UNIT_MB);
-        }
+    pg_settings! {
+        Choice(c"sift.gpu", c"Runs aggregates and top-N scans on a Vulkan device: off, auto (when it is cheaper) or on.", &raw mut sift_gpu_mode, SIFT_GPU_OFF, &GPU_MODES)
+            .long(c"A build without Vulkan (make VULKAN=1) runs on the CPU.").context(PGC_SUSET);
+        Int(c"sift.gpu_min_rows", c"Rows below which sift.gpu = auto runs on the CPU without asking what the device would cost.", &raw mut sift_gpu_min_rows, 1000000, 0, c_int::MAX).context(PGC_SUSET);
+        Text(c"sift.gpu_device", c"The Vulkan device sift.gpu uses: its index, a PCI bus and device (BB:DD), or a part of its name. Empty: the best one.", &raw mut sift_gpu_device, c"".as_ptr()).context(PGC_SUSET);
+        Int(c"sift.gpu_cache_mb", c"Device memory, in MB, for the decoded column chunks that stay on the Vulkan device between queries (shared by the server).", &raw mut sift_gpu_cache_mb, 256, 16, 1 << 20).context(PGC_SUSET).flags(GUC_UNIT_MB);
     }
 }

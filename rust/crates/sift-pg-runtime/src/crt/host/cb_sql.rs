@@ -121,15 +121,11 @@ fn is_xact_end(ev: c_int) -> bool {
 }
 pub(crate) extern "C" fn cache_xact_cb(ev: c_int, _arg: *mut c_void) {
     if is_xact_end(ev) {
-        unsafe {
-            pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_xact_end(eb));
-        }
+        pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_xact_end(eb));
     }
 }
 pub(crate) fn cache_reclaim_cb() {
-    unsafe {
-        pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_reclaim_for_admit(eb));
-    }
+    pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_reclaim_for_admit(eb));
 }
 pub(crate) unsafe extern "C-unwind" fn cache_assign_cb(newval: c_int, extra: *mut c_void) {
     unsafe {
@@ -178,7 +174,7 @@ pub(crate) extern "C" fn xact_entry(ev: c_int, _arg: *mut c_void) {
         sift_pg_base::kept::discard();
     } else {
         // SAFETY: PostgreSQL called this function, and it holds only plain values.
-        unsafe { sift_pg_base::pg::frame::global::result(|| Ok(())) };
+        sift_pg_base::pg::frame::global::result(|| Ok(()));
     }
 }
 pub(crate) extern "C" fn subxact_entry(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {

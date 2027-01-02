@@ -214,7 +214,7 @@ pub static sift_par_group_ops: CParOps = CParOps {
     overflow_drain: Some(group_overflow),
 };
 pub fn sift_par_group_records(g: &CSiftParGroup) -> u64 {
-    unsafe {
+    {
         if g.dict_fast.load(Ordering::Acquire) {
             return dict_fast_records(g.folds.sealed());
         }

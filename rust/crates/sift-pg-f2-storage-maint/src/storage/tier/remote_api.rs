@@ -119,12 +119,10 @@ pub(crate) fn sift_curl_multi_submit(
     ud: usize,
     err: &mut SiftTierErrC,
 ) -> Result<u64, c_int> {
-    unsafe {
-        pg_global::result_out(Err(SIFT_TIER_OK), |out| {
-            *out = sift_rs_curl_multi_submit(c, owner, r, ud, err)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(Err(SIFT_TIER_OK), |out| {
+        *out = sift_rs_curl_multi_submit(c, owner, r, ud, err)?;
+        Ok(())
+    })
 }
 pub(crate) fn sift_curl_multi_step(
     c: &CSiftCurl,
@@ -133,15 +131,13 @@ pub(crate) fn sift_curl_multi_step(
     owner_inflight: &mut c_int,
     err: &mut SiftTierErrC,
 ) -> c_int {
-    unsafe {
-        pg_global::result_out(SIFT_TIER_OK, |rc| {
-            *rc = sift_rs_curl_multi_step(c, owner, wait_ms, owner_inflight, err)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(SIFT_TIER_OK, |rc| {
+        *rc = sift_rs_curl_multi_step(c, owner, wait_ms, owner_inflight, err)?;
+        Ok(())
+    })
 }
 pub(crate) fn sift_curl_multi_pop(c: &CSiftCurl, owner: usize, err: &mut SiftTierErrC) -> Option<(usize, c_int)> {
-    unsafe {
+    {
         let mut held = None;
         let found = pg_global::result_out(None, |f_out| {
             if let Some(pop) = sift_rs_curl_multi_pop(c, owner, err)? {
@@ -159,9 +155,7 @@ pub(crate) fn sift_curl_multi_pop(c: &CSiftCurl, owner: usize, err: &mut SiftTie
     }
 }
 pub(crate) fn sift_curl_multi_cancel(c: &CSiftCurl, target: u64) {
-    unsafe {
-        pg_global::result(|| sift_rs_curl_multi_cancel(c, target));
-    }
+    pg_global::result(|| sift_rs_curl_multi_cancel(c, target));
 }
 pub(crate) fn curl_perform_batch(
     c: &CSiftCurl,

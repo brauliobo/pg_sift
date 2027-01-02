@@ -272,12 +272,10 @@ pub fn run_pg_global_out<R, F: FnOnce() -> Result<R, SiftError>>(default: R, f: 
     const {
         assert!(!needs_drop::<R>());
     }
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(default, |out| {
-            *out = f()?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::global::result_out(default, |out| {
+        *out = f()?;
+        Ok(())
+    })
 }
 #[inline]
 pub fn current_mcxt<'a>() -> &'a HostMemCtx {
@@ -325,7 +323,7 @@ impl ReleasedExt for sift_pg_core::sys::root::extent::SiftExtVec {
     #[inline]
     fn release_list_safe(&mut self) -> sift_pg_core::sys::root::extent::ReleaseExtents<'_> {
         // SAFETY: the extent vector is owned by this compaction or vacuum host.
-        unsafe { self.release_list() }
+        self.release_list()
     }
 }
 #[inline]

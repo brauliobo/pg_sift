@@ -226,16 +226,14 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
     callback: *const c_void,
     callback_state: *mut c_void,
 ) -> *mut sift_pg_sys::pg::IndexBulkDeleteResult {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            let cb = super::write_host::VacCallback::from_raw(crate::storage::root::HostCallback {
-                function: callback,
-                argument: callback_state,
-            });
-            *out = sift_f2s3_wr_ambulkdelete_try(info, stats, cb)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(ptr::null_mut(), |out| {
+        let cb = super::write_host::VacCallback::from_raw(crate::storage::root::HostCallback {
+            function: callback,
+            argument: callback_state,
+        });
+        *out = sift_f2s3_wr_ambulkdelete_try(info, stats, cb)?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_f2_amvacuumcleanup(
     info: &mut sift_pg_sys::pg::IndexVacuumInfo,

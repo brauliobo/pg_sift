@@ -95,7 +95,7 @@ use sift_pg_core::sys::root::extent::SiftExtVec;
 fn pending_extents(pages: &[u32], settled: &[u32]) -> Result<SiftExtVec, SiftError> {
     let mut release = SiftExtVec::default();
     let blocks: Vec<_> = pages.iter().chain(settled).map(|&start| CExtent { start, nblocks: 1 }).collect();
-    unsafe { release.release_list() }.append(&blocks)?;
+    release.release_list().append(&blocks)?;
     Ok(release)
 }
 fn stage_fold_pend(

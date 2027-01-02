@@ -90,12 +90,12 @@ pub fn add_scan_var(ap: &mut CAggPlan, e_r: PgRef<'_, sys::Node>) -> Result<(), 
 
 fn push_func(ap: &mut CAggPlan, func: CSiftAggFunc) -> Result<(), SiftError> {
     // SAFETY: as in `push_call`.
-    sift_pg_base::pg::mcxt::with_current(|memory| unsafe { ap.spec.funcs.push(memory, func) })
+    sift_pg_base::pg::mcxt::with_current(|memory| ap.spec.funcs.push(memory, func))
 }
 
 fn push_call(ap: &mut CAggPlan, call: CSiftAggCall) -> Result<(), SiftError> {
     // SAFETY: the calls of a plan are made here alone, in the context of the planner, which outlives the plan.
-    sift_pg_base::pg::mcxt::with_current(|memory| unsafe { ap.spec.calls.push(memory, call) })
+    sift_pg_base::pg::mcxt::with_current(|memory| ap.spec.calls.push(memory, call))
 }
 
 fn compile_distinct_row(ap: &mut CAggPlan, row: PgRef<'_, sys::Node>, g: &mut CSiftAggCall) -> Result<bool, SiftError> {

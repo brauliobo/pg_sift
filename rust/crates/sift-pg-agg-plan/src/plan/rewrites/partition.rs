@@ -372,7 +372,7 @@ impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
             plan.spec.relid = template.reloid;
             plan.spec.is_table = false;
             // SAFETY: both arrays are in `cx`, which lives as long as the plan.
-            unsafe {
+            {
                 plan.spec.parts = CountedArray::copy_in(cx.mcxt(), &parts)?;
                 plan.spec.part_atts = CountedArray::copy_in(cx.mcxt(), attnos)?;
             }

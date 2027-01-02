@@ -469,7 +469,7 @@ pub(crate) fn nan_probe_add(op: c_int, prev_sig: bool, next_sig: bool, want_bits
 pub(crate) unsafe fn pg_snap_read(snap: *const sift_abi::HostSnap, out: &mut crate::root::vis_snapkey::PgSnapFields) {
     let mut r = EntrySnapshot::default();
     r.p0 = crate::ffi_ptr(snap);
-    unsafe { sift_pg_base::pg::frame::global::result(|| r.try_call()) };
+    sift_pg_base::pg::frame::global::result(|| r.try_call());
     out.mvcc = r.b0;
     out.suboverflowed = r.b1;
     out.recovery = r.b2;

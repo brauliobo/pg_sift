@@ -46,7 +46,7 @@ fn retag_holder(t: &CSiftTouched, parent: u32) {
 }
 /// Only an event before the commit may fail the transaction: an error while it ends starts the abort again.
 pub extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut c_void) {
-    let settle = || unsafe {
+    let settle = || {
         let commit = event == XACT_EVENT_COMMIT || event == XACT_EVENT_PARALLEL_COMMIT;
         let rows = rowlock_table();
         if event == XACT_EVENT_PRE_COMMIT

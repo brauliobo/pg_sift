@@ -50,8 +50,8 @@ fn only_the_first_lane_of_a_shaped_column_has_a_shape() {
 fn presence_columns_end_in_present_after_a_member_name() {
     for (path, present) in [(c"a#present", true), (c"#present", false), (c"a", false), (c"a#presents", false)] {
         // SAFETY: `path` is a C string.
-        assert_eq!(unsafe { SiftColDef::default().with_path_cstr(path).is_present() }, present, "{path:?}");
+        assert_eq!(SiftColDef::default().with_path_cstr(path).is_present(), present, "{path:?}");
     }
     // SAFETY: a null path is allowed.
-    assert!(!unsafe { SiftColDef::default().is_present() });
+    assert!(!SiftColDef::default().is_present());
 }

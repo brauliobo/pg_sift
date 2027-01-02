@@ -99,13 +99,11 @@ pub unsafe extern "C" fn sift_mc_commit(
 }
 
 pub extern "C" fn sift_part_stripes() -> *mut c_void {
-    unsafe {
-        pg_global::result_out(ptr::null_mut::<u8>(), |out| {
-            *out = sift_r3_host_part_stripes()?;
-            Ok(())
-        })
-        .cast()
-    }
+    pg_global::result_out(ptr::null_mut::<u8>(), |out| {
+        *out = sift_r3_host_part_stripes()?;
+        Ok(())
+    })
+    .cast()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_append_counter(loc: *const CRelFileLocator, part_id: u32) -> *mut AtomicU64 {

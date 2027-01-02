@@ -142,17 +142,15 @@ pub extern "C" fn sift_col_def_typid(desc: Option<&sift_abi::PgTupleDesc>, def: 
     if (d.flags & SIFT_COLD_DERIVED) != 0 {
         return type_of_tag(d.col_type);
     }
-    let path_empty = unsafe { d.path_bytes() }.is_empty();
+    let path_empty = d.path_bytes().is_empty();
     if d.attno > 0
         && (path_empty || d.lane > 0)
         && let Some(desc) = desc
     {
-        return unsafe {
-            pg_global::result_out(0, |out| {
-                *out = sift_flip7_types_desc_att_base_oid(desc, d.attno as i32)?;
-                Ok(())
-            })
-        };
+        return pg_global::result_out(0, |out| {
+            *out = sift_flip7_types_desc_att_base_oid(desc, d.attno as i32)?;
+            Ok(())
+        });
     }
     type_of_tag(d.col_type)
 }
@@ -355,12 +353,10 @@ pub fn sift_col_numeric_key_exact(scale: c_int, value: usize) -> Option<i64> {
 }
 #[inline]
 fn pg_out<T: Copy>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
-    unsafe {
-        pg_global::result_out(default, |out| {
-            *out = f()?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(default, |out| {
+        *out = f()?;
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_numeric_key_fits(scale: c_int, value: usize) -> bool {

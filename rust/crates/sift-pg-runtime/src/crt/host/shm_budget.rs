@@ -124,7 +124,7 @@ pub(crate) fn before_exit(func: PgOnExitCb, arg: usize) -> Result<(), sift_host:
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize) {
     // SAFETY: as the caller promises.
-    unsafe { pg_global::result(|| before_exit(func, arg)) };
+    pg_global::result(|| before_exit(func, arg));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shm_register_dsa_exit(func: PgOnExitCb, arg: usize) {

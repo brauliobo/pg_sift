@@ -192,7 +192,7 @@ impl<'a> CubeStream<'a> {
             crate::pg_result_val(opener.index.cast::<sift_abi::HostRel>().as_ref(), || read_run(runs, opener, at))
         };
         // SAFETY: as above. Each run is read once for each cube, in the order in which they were written.
-        Ok(self.cx.guarded(|| unsafe {
+        Ok(self.cx.guarded(|| {
             let flags = compute_plan_flags(plan);
             let merged = sift_preagg_merge_inputs(&mut run, nruns, 1, flags, SIFT_PREAGG_PART as i32, Some(&dicts));
             runs.close();

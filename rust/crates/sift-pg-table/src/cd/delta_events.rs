@@ -138,11 +138,9 @@ pub fn sift_tbl_cd_foreign_writers_into(
     let (mut mblk, mut mgen, mut tblk) = (0u32, 0u64, 0u32);
     let mut watch = crate::cd::mapcache::CSiftColDeltaWatch::default();
     let (mut need_meta, mut sorted) = (false, 0);
-    unsafe {
-        sift_pg_base::pg::frame::global::result(|| {
-            cd_foreign_env(Some(rel), &mut loc, &mut primary, &mut tx_xmin, &mut tick)
-        });
-    }
+    sift_pg_base::pg::frame::global::result(|| {
+        cd_foreign_env(Some(rel), &mut loc, &mut primary, &mut tx_xmin, &mut tick)
+    });
     cd_entry_watch_fields(entry, &mut part_id, &mut mblk, &mut mgen, &mut tblk);
     sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {
         loc: &loc,

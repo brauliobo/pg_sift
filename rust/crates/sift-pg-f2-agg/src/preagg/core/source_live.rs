@@ -271,40 +271,38 @@ pub extern "C" fn sift_preagg_elem_granule(
     stored: Option<&mut CSiftPreaggStored>,
     o: &GranuleOffer<'_>,
 ) -> *const SiftDerivedRecord {
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(ptr::null(), |out| {
-            let Some(sr) = stored else { return Ok(()) };
-            let Some(desc) = o.desc() else { return Ok(()) };
-            let rel_patch = (o.patch_attnum_bloom() & sr.att_bloom) != 0;
-            let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
-                pruned: false,
-                has_derived: true,
-                live_enabled: sr.live
-                    && elem_gran_live_ok(sr, o)
-                    && !pg_env().serializable
-                    && pg_snapshot_is_mvcc(o.snap()),
-                has_prior_cd: false,
-                cd_matches: false,
-                prior_cd_ready: false,
-                has_col_delta: rel_patch,
-                has_dv_delta: o.has_dead() || o.pend_hit(),
-                baseline_valid: true,
-                has_rel_edit: false,
-                delta_bounded: true,
-            });
-            let found = if cov == SIFT_COV_CORRECT {
-                let mut dummy: CSiftDeltaStats = FromZeros::new_zeroed();
-                live_record_inner(StoredViewMut::new(sr), desc, o.g(), &mut dummy)?
-            } else {
-                let Some(record) = stored_granule_why_inner(StoredViewMut::new(sr), o)?.0 else { return Ok(()) };
-                stored_record(StoredViewMut::new(sr), record.link.src_gen, record.granule, false, |_, _| true)?
-            };
-            if let Some(record) = found {
-                *out = ptr::from_ref(record);
-            }
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::global::result_out(ptr::null(), |out| {
+        let Some(sr) = stored else { return Ok(()) };
+        let Some(desc) = o.desc() else { return Ok(()) };
+        let rel_patch = (o.patch_attnum_bloom() & sr.att_bloom) != 0;
+        let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
+            pruned: false,
+            has_derived: true,
+            live_enabled: sr.live
+                && elem_gran_live_ok(sr, o)
+                && !pg_env().serializable
+                && pg_snapshot_is_mvcc(o.snap()),
+            has_prior_cd: false,
+            cd_matches: false,
+            prior_cd_ready: false,
+            has_col_delta: rel_patch,
+            has_dv_delta: o.has_dead() || o.pend_hit(),
+            baseline_valid: true,
+            has_rel_edit: false,
+            delta_bounded: true,
+        });
+        let found = if cov == SIFT_COV_CORRECT {
+            let mut dummy: CSiftDeltaStats = FromZeros::new_zeroed();
+            live_record_inner(StoredViewMut::new(sr), desc, o.g(), &mut dummy)?
+        } else {
+            let Some(record) = stored_granule_why_inner(StoredViewMut::new(sr), o)?.0 else { return Ok(()) };
+            stored_record(StoredViewMut::new(sr), record.link.src_gen, record.granule, false, |_, _| true)?
+        };
+        if let Some(record) = found {
+            *out = ptr::from_ref(record);
+        }
+        Ok(())
+    })
 }
 pub(crate) fn stored_scan_inner(sr: &mut CSiftPreaggStored) -> Result<(), SiftError> {
     unsafe {

@@ -66,7 +66,7 @@ fn report_contexts_rs(parent: Option<&HostMemCtx>, parent_name: &str) -> CtResul
     Ok(())
 }
 fn run_pg(f: impl FnOnce() -> CtResult<()>) {
-    unsafe { pg_global::result(f) };
+    pg_global::result(f);
 }
 pub(crate) fn leaked_contexts_exit_cb() {
     run_pg(|| {
@@ -105,12 +105,10 @@ fn phase_gate_val() -> i32 {
     unsafe { sift_core_test_guc_var(84).cast::<i32>().read_unaligned() }
 }
 fn my_pid() -> i32 {
-    unsafe {
-        pg_global::result_out(0, |pid| {
-            *pid = pg_leaf!(TestMaintenance; n0: 6).try_run()?.n2 as i32;
-            Ok(())
-        })
-    }
+    pg_global::result_out(0, |pid| {
+        *pid = pg_leaf!(TestMaintenance; n0: 6).try_run()?.n2 as i32;
+        Ok(())
+    })
 }
 fn serial_tracker(t: &CMemTracker) -> bool {
     if phase_gate_val() == 0 || t.name.is_null() || t.root_cx.is_null() {

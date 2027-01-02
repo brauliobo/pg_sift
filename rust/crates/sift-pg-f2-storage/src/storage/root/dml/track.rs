@@ -112,7 +112,7 @@ pub extern "C" fn sift_f2_track_note_unchanged(index: &HostRel, new_tid: &sift_a
     }
 }
 pub extern "C" fn sift_f2_track_trigger(fcinfo: &sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result(|| sift_f2s3_trk_trigger_try(fcinfo)) };
+    pg_global::result(|| sift_f2s3_trk_trigger_try(fcinfo));
     0
 }
 pub fn sift_f2_track_install(heap: &HostRel, index: &HostRel, concurrent: bool) {

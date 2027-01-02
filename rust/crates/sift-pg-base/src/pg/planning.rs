@@ -80,7 +80,7 @@ impl<'p> Planning<'p> {
     ///
     /// # Safety
     /// `make` gives NULL or a complete new `T` in the current memory context, whose parts live as long as this call.
-    pub unsafe fn create<T>(self, make: impl FnOnce() -> *mut T) -> Result<PgRef<'p, T>, PgError> {
+    pub fn create<T>(self, make: impl FnOnce() -> *mut T) -> Result<PgRef<'p, T>, PgError> {
         let node = self.memory.switch(|| guard(make))?;
         // SAFETY: the node lies in the memory of this call.
         unsafe { PgRef::from_raw(node) }.ok_or_else(|| SiftError::invariant("PostgreSQL made no node").into())

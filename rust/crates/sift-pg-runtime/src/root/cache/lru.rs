@@ -123,7 +123,7 @@ pub unsafe fn enter(c: *mut SiftCacheLru, key: *const c_void) -> Result<*mut c_v
 /// As [`context`].
 pub extern "C" fn sift_cache_lru_context(c: Option<&mut SiftCacheLru>) -> *mut HostMemCtx {
     let Some(c) = c else { return ptr::null_mut() };
-    unsafe { pg_global::result_out(ptr::null_mut(), |out| lru_context(c).map(|cx| *out = cx)) }
+    pg_global::result_out(ptr::null_mut(), |out| lru_context(c).map(|cx| *out = cx))
 }
 /// [`enter`] for C, which gets the error raised.
 ///

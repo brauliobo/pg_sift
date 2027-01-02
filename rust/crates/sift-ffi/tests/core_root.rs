@@ -150,7 +150,7 @@ fn extent_vec_add_append_drain() {
     for i in 0..20u32 {
         let e = SiftExtent { start: i * 10, nblocks: 5 };
         // SAFETY: valid pointers.
-        unsafe { v.release_list() }.append(&[e]).unwrap();
+        v.release_list().append(&[e]).unwrap();
     }
     assert_eq!(v.n, 20);
     assert!(v.cap >= 20);

@@ -35,7 +35,7 @@ fn release_list_preserves_realloc_error_and_extent() {
     let mut extent = SiftExtent { start: 1, nblocks: 2 };
     let mut list = SiftExtVec { ext: &mut extent, n: 1, cap: 1 };
     // SAFETY: the test host rejects growth without touching the single live slot.
-    let result = unsafe { list.release_list() }.append(&[SiftExtent { start: 7, nblocks: 1 }]);
+    let result = list.release_list().append(&[SiftExtent { start: 7, nblocks: 1 }]);
     assert_eq!((list.ext, list.n, list.cap), (&raw mut extent, 1, 1));
     assert_eq!(result, Err(sift_host::SiftError::limit("extent growth refused", "reduce the batch")));
 }
@@ -68,7 +68,7 @@ fn failed_drain_leaves_both_lists_intact() {
     let mut src = SiftExtVec { ext: &mut src_extent, n: 1, cap: 1 };
     let mut dst = SiftExtVec { ext: &mut dst_extent, n: 1, cap: 1 };
     // SAFETY: the two lists own separate live slots and the test host rejects growth.
-    let result = unsafe { dst.release_list().drain(src.release_list()) };
+    let result = dst.release_list().drain(src.release_list());
     assert_eq!(result, Err(sift_host::SiftError::limit("extent growth refused", "reduce the batch")));
     assert_eq!((dst.ext, dst.n, dst.cap), (&raw mut dst_extent, 1, 1));
     assert_eq!((src.ext, src.n, src.cap), (&raw mut src_extent, 1, 1));

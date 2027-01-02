@@ -12,7 +12,7 @@ fn threads_write_their_own_entry_and_then_read_all() {
     });
     let sums: Vec<u64> = std::thread::scope(|s| {
         let shared = &state;
-        let readers: Vec<_> = (0..4).map(|_| s.spawn(move || unsafe { shared.sealed() }.iter().sum())).collect();
+        let readers: Vec<_> = (0..4).map(|_| s.spawn(move || shared.sealed().iter().sum())).collect();
         readers.into_iter().map(|r| r.join().unwrap()).collect()
     });
     assert_eq!(sums, [6000; 4]);

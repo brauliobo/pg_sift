@@ -248,7 +248,7 @@ impl SourceRefresh<'_> {
         {
             derived_retain_superseded(base_rel, previous, build, pending)?;
         }
-        unsafe { pending.close() };
+        pending.close();
         Ok(())
     }
 }

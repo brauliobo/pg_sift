@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_lease_take(
         Ok(())
     };
     // SAFETY: C calls this function, and nothing here needs a destructor when the error is raised.
-    unsafe { pg_global::result_out(0, taken) }
+    pg_global::result_out(0, taken)
 }
 
 /// The next number that will be handed out, or `u64::MAX` when there is no chunk.
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn sift_lease_take_try(kind: u32, loc: *const RelFileLocat
         Ok(())
     };
     // SAFETY: C calls this function, and nothing here needs a destructor when the error is raised.
-    unsafe { pg_global::result_out(false, take) }
+    pg_global::result_out(false, take)
 }
 
 #[cfg(feature = "testing")]
@@ -550,7 +550,7 @@ pub unsafe extern "C" fn sift_lease_page_take(loc: *const RelFileLocator, blks: 
         Ok(())
     };
     // SAFETY: C calls this function, and nothing here needs a destructor when the error is raised.
-    unsafe { pg_global::result_out(false, take) }
+    pg_global::result_out(false, take)
 }
 
 /// Fills `pages` from the pool of `loc`, or takes none.

@@ -93,7 +93,7 @@ pub(crate) fn col_write_minor(s: &SiftColSchema, setting: u8, kinds_exact: bool)
     minor
 }
 pub(crate) fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
-    unsafe {
+    {
         let s = &w.schema;
         let scols = s.cols();
         let d = &scols[c];

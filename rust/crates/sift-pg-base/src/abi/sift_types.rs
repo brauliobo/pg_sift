@@ -19,7 +19,7 @@ impl SiftGranuleDict {
     /// # Safety
     /// The code must index two adjacent offsets into the live dictionary bytes.
     #[inline]
-    pub unsafe fn value(&self, code: u32) -> &[u8] {
+    pub fn value(&self, code: u32) -> &[u8] {
         if self.off.is_null() || self.bytes.is_null() {
             return &[];
         }
@@ -148,24 +148,24 @@ impl SiftColDef {
     }
     /// # Safety
     /// The schema's path storage must remain readable for the borrow.
-    pub unsafe fn path(&self) -> Option<&CStr> {
+    pub fn path(&self) -> Option<&CStr> {
         // SAFETY: a present path is a NUL-terminated string in the schema.
         self.path.map(|p| unsafe { CStr::from_ptr(p.as_ptr()) })
     }
     /// # Safety
     /// The schema's path storage must remain readable for the borrow.
-    pub unsafe fn path_bytes(&self) -> &[u8] {
-        unsafe { self.path() }.map_or(&[], CStr::to_bytes)
+    pub fn path_bytes(&self) -> &[u8] {
+        self.path().map_or(&[], CStr::to_bytes)
     }
     /// # Safety
     /// The schema's name storage must remain readable for the borrow.
-    pub unsafe fn name(&self) -> Option<&CStr> {
+    pub fn name(&self) -> Option<&CStr> {
         self.name.map(|p| unsafe { CStr::from_ptr(p.as_ptr()) })
     }
     /// # Safety
     /// The schema's name storage must remain readable for the borrow.
-    pub unsafe fn name_bytes(&self) -> &[u8] {
-        unsafe { self.name() }.map_or(&[], CStr::to_bytes)
+    pub fn name_bytes(&self) -> &[u8] {
+        self.name().map_or(&[], CStr::to_bytes)
     }
     pub fn take_path(&mut self) -> Option<NonNull<c_char>> {
         self.path.take()
@@ -202,9 +202,9 @@ impl SiftColDef {
     /// # Safety
     /// `path` is null or a valid C string.
     #[inline]
-    pub unsafe fn is_present(&self) -> bool {
+    pub fn is_present(&self) -> bool {
         // SAFETY: caller upholds `path` is null or a valid NUL-terminated C string.
-        unsafe { self.path() }.is_some_and(|p| p.to_bytes().strip_suffix(b"#present").is_some_and(|m| !m.is_empty()))
+        self.path().is_some_and(|p| p.to_bytes().strip_suffix(b"#present").is_some_and(|m| !m.is_empty()))
     }
 }
 /// C-ABI mirror of `SiftAggKey` (`src/agg/ffi.h`).

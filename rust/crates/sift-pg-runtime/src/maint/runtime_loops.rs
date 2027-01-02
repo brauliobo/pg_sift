@@ -304,7 +304,7 @@ pub extern "C" fn sift_rs_maint_serve(db: u32, yielded: Option<&mut bool>) -> c_
         Ok(())
     };
     // SAFETY: C calls this function, and nothing here needs a destructor when the error is raised.
-    unsafe { sift_pg_base::pg::frame::global::result_out(0, run) }
+    sift_pg_base::pg::frame::global::result_out(0, run)
 }
 /// A step raised an error, which C has caught.
 ///

@@ -296,7 +296,7 @@ impl Directory {
         unsafe { self.0.as_ref() }
     }
     pub fn segments(&self) -> &[CSiftSegEntry] {
-        unsafe { self.header().segs_slice() }
+        self.header().segs_slice()
     }
     pub(crate) fn retain_family(&mut self, scope: bool) {
         let n = self.segments().len();

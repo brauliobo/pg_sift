@@ -15,7 +15,7 @@ use crate::scope::store::entity::ScopeEntity;
 use core::ptr;
 #[inline]
 pub(crate) fn rs_void(f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
-    unsafe { pg_global::result(f) };
+    pg_global::result(f);
 }
 #[inline]
 pub(crate) fn rs_ret<T>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {

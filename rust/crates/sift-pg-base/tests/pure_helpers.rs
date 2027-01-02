@@ -166,7 +166,7 @@ fn dictionary_borrows_only_the_selected_bytes() {
     let offsets = [0, 2, 2, 3];
     let dict = SiftGranuleDict { n: 3, off: offsets.as_ptr(), bytes: b"abc".as_ptr().cast(), part: false, gcx_gen: 0 };
     // SAFETY: each code has a pair of offsets into the live byte array.
-    unsafe {
+    {
         assert_eq!(dict.value(0), b"ab");
         assert_eq!(dict.value(1), b"");
         assert_eq!(dict.value(2), b"c");
@@ -191,7 +191,7 @@ fn empty_snapshot_reads_unaligned_metadata_without_a_segment_tail() {
     assert_eq!(snap.meta_u32(1), u32::from_ne_bytes([1, 2, 3, 4]));
     assert_eq!(snap.total_bytes(), size_of::<CSiftDirSnapshot>());
     // SAFETY: a negative count is clamped to zero, so no tail is accessed.
-    unsafe {
+    {
         assert!(snap.segs_slice().is_empty());
         assert_eq!(snap.segs_mut_ptr().cast_const(), snap.segs_ptr());
     }

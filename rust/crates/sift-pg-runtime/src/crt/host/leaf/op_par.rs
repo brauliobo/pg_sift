@@ -30,7 +30,7 @@ extern "C" fn plain_rel_inval(_arg: usize, _cacheid: i32, _hashvalue: u32) {
 }
 
 pub(crate) fn init_cache() {
-    unsafe {
+    {
         sift_xact_callback(Some(cache_xact_cb), ptr::null_mut());
         crate::crt::host::shm_budget::sift_shm_register_cache_reclaim(Some(cache_reclaim_cb));
         sift_pg_base::pg::budget::register_server(crate::crt::host::shm_budget::server_memory);
@@ -84,11 +84,9 @@ pub(crate) fn init_limits() {
     }
 }
 pub(crate) fn init_workers() {
-    unsafe {
-        pg_settings! {
-            Int(c"sift.max_maint_workers", c"The most background workers of sift (promotion, merge, tracking, rollup, table and quarantine workers) that run at once in the server.", &raw mut sift_max_maint_workers_val, 2, 0, SIFT_MAINT_MAX_WORKERS as c_int)
-                .long(c"A request that finds that many running is refused with a LOG line at most once an hour for its job, and its work is left to the inserting sessions, VACUUM and the next request. The server's own max_worker_processes still bounds the sum.").context(PGC_SIGHUP).assign(Some(sift_maint_assign_max_workers));
-        }
+    pg_settings! {
+        Int(c"sift.max_maint_workers", c"The most background workers of sift (promotion, merge, tracking, rollup, table and quarantine workers) that run at once in the server.", &raw mut sift_max_maint_workers_val, 2, 0, SIFT_MAINT_MAX_WORKERS as c_int)
+            .long(c"A request that finds that many running is refused with a LOG line at most once an hour for its job, and its work is left to the inserting sessions, VACUUM and the next request. The server's own max_worker_processes still bounds the sum.").context(PGC_SIGHUP).assign(Some(sift_maint_assign_max_workers));
     }
 }
 pub(crate) fn init_begin_dispatch() {
@@ -193,13 +191,11 @@ pub(crate) fn init_ops() {
     }
 }
 pub(crate) fn init_shm_budget() {
-    unsafe {
-        pg_settings! {
-            Int(c"sift.shared_cache_kb", c"Deprecated no-op (kept for configuration compatibility; pg_sift uses PostgreSQL shared_buffers and backend-local caches).", &raw mut sift_shared_cache_kb, 0, 0, MAX_KILOBYTES).context(PGC_SIGHUP).flags(GUC_UNIT_KB);
-            Int(c"sift.max_server_memory_usage", c"Cluster-wide memory admission cap across per-backend caches and operators (0: unbounded).", &raw mut sift_max_server_memory_usage, 0, 0, MAX_KILOBYTES)
-                .long(c"Triggers spill/backpressure above 80% and refuses new cache growth at 100% before OOM.").context(PGC_SUSET).flags(GUC_UNIT_KB).assign(Some(crate::crt::host::cb_sql::shm_max_mem_assign_cb));
-            #[cfg(feature = "testing")]
-            Bool(c"sift.enable_shared_cache", c"Testing no-op (shared cache tier removed).", &raw mut crate::crt::host::pg_syms::sift_enable_shared_cache_val, false).flags(GUC_NOT_IN_SAMPLE);
-        }
+    pg_settings! {
+        Int(c"sift.shared_cache_kb", c"Deprecated no-op (kept for configuration compatibility; pg_sift uses PostgreSQL shared_buffers and backend-local caches).", &raw mut sift_shared_cache_kb, 0, 0, MAX_KILOBYTES).context(PGC_SIGHUP).flags(GUC_UNIT_KB);
+        Int(c"sift.max_server_memory_usage", c"Cluster-wide memory admission cap across per-backend caches and operators (0: unbounded).", &raw mut sift_max_server_memory_usage, 0, 0, MAX_KILOBYTES)
+            .long(c"Triggers spill/backpressure above 80% and refuses new cache growth at 100% before OOM.").context(PGC_SUSET).flags(GUC_UNIT_KB).assign(Some(crate::crt::host::cb_sql::shm_max_mem_assign_cb));
+        #[cfg(feature = "testing")]
+        Bool(c"sift.enable_shared_cache", c"Testing no-op (shared cache tier removed).", &raw mut crate::crt::host::pg_syms::sift_enable_shared_cache_val, false).flags(GUC_NOT_IN_SAMPLE);
     }
 }

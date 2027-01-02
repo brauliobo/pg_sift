@@ -100,15 +100,15 @@ const _: () = assert!(offset_of!(CSiftDirSnapshot, chain) == 720);
 const _: () = assert!(offset_of!(CSiftDirSnapshot, nchain) == 728);
 impl CSiftDirSnapshot {
     #[inline]
-    pub unsafe fn segs_ptr(&self) -> *const CSiftSegEntry {
+    pub fn segs_ptr(&self) -> *const CSiftSegEntry {
         unsafe { ptr::from_ref(self).byte_add(size_of::<Self>()).cast() }
     }
     #[inline]
-    pub unsafe fn segs_mut_ptr(&mut self) -> *mut CSiftSegEntry {
+    pub fn segs_mut_ptr(&mut self) -> *mut CSiftSegEntry {
         unsafe { ptr::from_mut(self).byte_add(size_of::<Self>()).cast() }
     }
     #[inline]
-    pub unsafe fn segs_slice(&self) -> &[CSiftSegEntry] {
+    pub fn segs_slice(&self) -> &[CSiftSegEntry] {
         let n = self.nsegs.max(0) as usize;
         unsafe { crate::guard::opt_slice(self.segs_ptr(), n) }
     }

@@ -89,5 +89,5 @@ pub fn sift_rs_tbl_blob_release_ref(
 ) -> Result<(), sift_host::SiftError> {
     let (_hdr, exts, _inline) = decode_checked_ref(rel, ref_bytes)?;
     // SAFETY: `release` owns its host allocation.
-    unsafe { release.release_list() }.append(&exts)
+    release.release_list().append(&exts)
 }

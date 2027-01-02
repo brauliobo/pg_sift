@@ -102,7 +102,7 @@ impl SiftDerivedLedger {
     /// The build owns the in-memory records and no reader retains a reference to them.
     pub fn reset_scope_records(&mut self) {
         // SAFETY: the build is the sole owner of the array.
-        unsafe { self.records.free() };
+        self.records.free();
         self.n = 0;
         self.header.total_derived_bytes = 0;
         self.total_slack_bytes = 0;
@@ -150,7 +150,7 @@ impl SiftDerivedBuild<'_> {
             ledger.output.put(record)?;
         } else {
             // SAFETY: the ledger of a build has its records for itself, in the context of the build.
-            unsafe { ledger.records.push_sole(context, *record)? };
+            ledger.records.push_sole(context, *record)?;
         }
         ledger.n += 1;
         ledger.has_diag = true;

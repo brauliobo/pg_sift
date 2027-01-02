@@ -221,7 +221,6 @@
 2	fn	pathtarget_exprs
 7	fn	pattern_array
 5	fn	pay_null
-10	fn	pg_call_ret
 13	fn	pg_call_ret
 7	fn	pg_sqlstate
 7	fn	pgexpr_info
@@ -245,7 +244,6 @@
 6	fn	route_exact_cache_get_rs
 8	fn	route_exact_cache_put_rs
 2	fn	rows_k_of_impl
-10	fn	rs_out
 4	fn	rte_fn_raises
 2	fn	run_cte_out
 6	fn	run_pipe

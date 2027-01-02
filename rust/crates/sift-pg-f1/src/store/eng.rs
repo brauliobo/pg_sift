@@ -448,12 +448,10 @@ impl ReaderRelations {
     }
 }
 pub extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1RelC {
-    unsafe {
-        pg_global::result_out(SiftF1RelC { rel: ptr::null_mut(), heap: ptr::null_mut() }, |r| {
-            *r = ReaderRelations::open(relid, is_table)?.into_raw();
-            Ok(())
-        })
-    }
+    pg_global::result_out(SiftF1RelC { rel: ptr::null_mut(), heap: ptr::null_mut() }, |r| {
+        *r = ReaderRelations::open(relid, is_table)?.into_raw();
+        Ok(())
+    })
 }
 pub extern "C" fn sift_f1_rel_close(r: &SiftF1RelC) {
     unsafe {

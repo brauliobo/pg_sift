@@ -354,7 +354,7 @@ fn counted_array_matches_c_and_leaves_copies_alone() {
         assert_eq!((&*empty, empty.count()), (&[][..], 0));
         let mut grown = empty;
         // SAFETY: nothing reads the arrays after the context ends.
-        unsafe {
+        {
             grown.push(cx, 7).unwrap();
             let shared = grown;
             grown.push(cx, 8).unwrap();
@@ -380,7 +380,7 @@ fn counted_array_matches_c_and_leaves_copies_alone() {
         let borrowed = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&[3u16, 4]).unwrap();
         assert_eq!((&*borrowed, borrowed.count()), (&[3u16, 4][..], 2));
         // SAFETY: `cx` outlives `copied` within `with_context`.
-        let copied = unsafe { CountedArray::copy_in(cx, &[5u16, 6, 7]) }.unwrap();
+        let copied = CountedArray::copy_in(cx, &[5u16, 6, 7]).unwrap();
         assert_eq!((&*copied, copied.count()), (&[5u16, 6, 7][..], 3));
         // SAFETY: both types hold an int and then a pointer.
         let pair = unsafe { &*ptr::from_ref(&grown).cast::<CPair>() };

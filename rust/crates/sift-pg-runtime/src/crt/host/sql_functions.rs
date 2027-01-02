@@ -98,7 +98,7 @@ pub fn sift_test_f2_epoch_leave(call: SqlCall<'_>) -> Result<(), PgError> {
 #[pg_entry(sql)]
 pub fn sift_test_f2_epoch_stats(call: SqlCall<'_>) -> Result<Row, PgError> {
     // SAFETY: the function is declared to return nine `bigint` columns.
-    Ok(unsafe { call.row(shm::sift_crt_test_f2_epoch_stats(), [false; 9]) }?)
+    Ok(call.row(shm::sift_crt_test_f2_epoch_stats(), [false; 9])?)
 }
 
 #[cfg(feature = "testing")]
@@ -149,7 +149,7 @@ pub fn sift_tokenize(call: SqlCall<'_>) -> Result<(), PgError> {
 pub fn sift_index_format(call: SqlCall<'_>) -> Result<Row, PgError> {
     let (values, nulls) = sift_rs_index_format(call.value(0))?;
     // SAFETY: the function is declared to return the four columns of the format.
-    Ok(unsafe { call.row(values.map(|value| value as u64), nulls) }?)
+    Ok(call.row(values.map(|value| value as u64), nulls)?)
 }
 
 /// The rows of a function whose columns are checked against what the library writes.
@@ -177,7 +177,7 @@ pub fn sift_space(call: SqlCall<'_>) -> Result<(), PgError> {
     let (mut values, mut nulls) = ([0; 18], [false; 18]);
     sift_rs_space_exec(call.value(0), &mut values, &mut nulls)?;
     // SAFETY: each value was made for its column.
-    Ok(unsafe { rows.put(&values, &nulls) }?)
+    Ok(rows.put(&values, &nulls)?)
 }
 
 #[pg_entry(sql)]
@@ -198,7 +198,7 @@ pub fn sift_maintain(call: SqlCall<'_>) -> Result<(), PgError> {
         values[6] = text_datum(maintain_status_name(res.step, res.busy))?;
     }
     // SAFETY: each value was made for its column.
-    Ok(unsafe { rows.put(&values, &[false; 7]) }?)
+    Ok(rows.put(&values, &[false; 7])?)
 }
 
 fn status(call: &SqlCall<'_>, with_health: bool) -> Result<(), SiftError> {

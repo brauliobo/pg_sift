@@ -93,20 +93,18 @@ pub unsafe extern "C" fn sift_mem_init(
     np: c_int,
     no: c_int,
 ) {
-    unsafe {
-        pg_global::call(|eb| {
-            sift_rs_r3_mem_init(SiftRsR3MemInitArgs {
-                t,
-                name,
-                parent_cx,
-                create_child,
-                cls,
-                nparticipants: np,
-                noperators: no,
-                err: eb,
-            })
-        });
-    }
+    pg_global::call(|eb| {
+        sift_rs_r3_mem_init(SiftRsR3MemInitArgs {
+            t,
+            name,
+            parent_cx,
+            create_child,
+            cls,
+            nparticipants: np,
+            noperators: no,
+            err: eb,
+        })
+    });
 }
 pub unsafe extern "C" fn sift_mem_commit(grant: *mut CMemGrant, cx: *mut HostMemCtx, bytes: usize) {
     unsafe { pg_global::call(|eb| sift_rs_r3_mem_commit(&mut *grant, cx.as_ref(), bytes, eb)) };
@@ -171,12 +169,10 @@ pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf
     }
 }
 pub extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_rs_r3_errctx_name(relid)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(ptr::null_mut(), |out| {
+        *out = sift_rs_r3_errctx_name(relid)?;
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char {
@@ -192,7 +188,7 @@ pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char 
 }
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_test_check_disk_full(nblocks: u32) {
-    unsafe { pg_global::result(|| sift_r3_host_test_disk_full(nblocks)) };
+    pg_global::result(|| sift_r3_host_test_disk_full(nblocks));
 }
 pub(crate) fn sift_r3_host_test_disk_full(nblocks: u32) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
@@ -319,9 +315,7 @@ pub unsafe extern "C" fn sift_check_step(ck: *mut CCheck, segment: u64, step: CC
     unsafe { pg_global::call_out(false, |out, eb| sift_rs_r3_check_step(ck, segment, step, arg, out, eb)) }
 }
 pub extern "C" fn sift_check_relation(ck: Option<&mut CCheck>, relid: u32, heapallindexed: bool) {
-    unsafe {
-        pg_global::result(|| op_rt::check_dispatch_rel(ck, relid, heapallindexed));
-    }
+    pg_global::result(|| op_rt::check_dispatch_rel(ck, relid, heapallindexed));
 }
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_check_run_subxact(step: CCheckStepFn, arg: *mut u8, err_cx: *mut HostMemCtx) -> Result<(*mut PgErrorData, i32), SiftError> => {

@@ -358,7 +358,7 @@ impl crate::types::TidIndex {
         true
     }
     pub fn visit<F: FnMut(&sift_f2_part::tid_locate::TidSlotC) -> bool>(&self, lo: u64, hi: u64, mut f: F) -> bool {
-        unsafe { sift_pg_base::pg::frame::global::result(|| crate::leaf::sift_f2_pg_phase_visit_tbl(2)) };
+        sift_pg_base::pg::frame::global::result(|| crate::leaf::sift_f2_pg_phase_visit_tbl(2));
         let n = self.slots.len();
         if n > 0 {
             let mut stack = [0usize; 64];

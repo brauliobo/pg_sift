@@ -126,7 +126,7 @@ impl<T: Copy> CountedArray<T> {
     ///
     /// # Safety
     /// `context` must live for as long as the returned `CountedArray` or any copy of it is read.
-    pub unsafe fn copy_in(context: McxtRef<'_>, values: &[T]) -> Result<Self, SiftError> {
+    pub fn copy_in(context: McxtRef<'_>, values: &[T]) -> Result<Self, SiftError> {
         let count = c_int::try_from(values.len()).map_err(|_| SiftError::invariant("array too long for its count"))?;
         let items = if values.is_empty() { ptr::null() } else { context.alloc_slice(values)?.as_ptr() };
         Ok(Self { count, items })
@@ -134,7 +134,7 @@ impl<T: Copy> CountedArray<T> {
 
     /// # Safety
     /// The array must be alone in memory of PostgreSQL, and no copy of `self` may be read afterwards.
-    pub unsafe fn free(&mut self) {
+    pub fn free(&mut self) {
         let items = core::mem::take(self).items;
         // SAFETY: the caller gives up the only array.
         unsafe { crate::guard::free_opt(items.cast_mut()) };
@@ -144,7 +144,7 @@ impl<T: Copy> CountedArray<T> {
 impl<T> CountedArray<T> {
     /// # Safety
     /// The array must be writable, and no copy of `self` may be read while the result lives.
-    pub unsafe fn as_mut_slice(&mut self) -> &mut [T] {
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
         // SAFETY: as in `deref`, and the caller has the only copy.
         unsafe { crate::guard::opt_slice_mut(self.items.cast_mut(), self.count as usize) }
     }
@@ -157,7 +157,7 @@ impl<T: Copy + FromZeros> CountedArray<T> {
     /// # Safety
     /// `self` must be empty or made by `push` alone, only one copy of it may be pushed to, and `context` must live for
     /// as long as `self` or a copy of it is read. Copies keep the items they have.
-    pub unsafe fn push(&mut self, context: McxtRef<'_>, value: T) -> Result<(), SiftError> {
+    pub fn push(&mut self, context: McxtRef<'_>, value: T) -> Result<(), SiftError> {
         let len = self.len();
         let count = c_int::try_from(len + 1).map_err(|_| SiftError::invariant("array too long for its count"))?;
         if len == 0 || len >= 8 && len.is_power_of_two() {
@@ -179,10 +179,10 @@ impl<T: Copy + FromZeros> CountedArray<T> {
     ///
     /// # Safety
     /// As for `push`, and no copy of `self` may be read afterwards.
-    pub unsafe fn push_sole(&mut self, context: McxtRef<'_>, value: T) -> Result<(), SiftError> {
+    pub fn push_sole(&mut self, context: McxtRef<'_>, value: T) -> Result<(), SiftError> {
         let mut before = *self;
         // SAFETY: the caller upholds both contracts, and an array that was replaced has no reader left.
-        unsafe {
+        {
             self.push(context, value)?;
             if !ptr::eq(before.items, self.items) {
                 before.free();

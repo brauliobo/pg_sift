@@ -79,7 +79,7 @@ pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
         let _f = || f();
         unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
     };
-    unsafe { pg_global::call(body) };
+    pg_global::call(body);
 }
 #[inline]
 pub(crate) fn now_ts() -> i64 {

@@ -402,13 +402,11 @@ pub extern "C" fn sift_rs_scope_hook_journals(f: &SiftScopeFillHeadC, scope: c_i
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_scope_hook_stamp(f: &SiftScopeFillHeadC, scope: c_int, journal: c_int) -> SiftConnStampC {
-    unsafe {
-        pg_global::result_out(SiftConnStampC::default(), |stamp| {
-            let map = ScopeFillState::borrow(f).scope_map(scope)?;
-            *stamp = *map.stamp.get(journal as usize).ok_or_else(|| SiftError::invariant("unknown fill journal"))?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(SiftConnStampC::default(), |stamp| {
+        let map = ScopeFillState::borrow(f).scope_map(scope)?;
+        *stamp = *map.stamp.get(journal as usize).ok_or_else(|| SiftError::invariant("unknown fill journal"))?;
+        Ok(())
+    })
 }
 pub fn sift_scope_fill_hook<'a>(
     f: &'a mut SiftScopeFillHeadC,

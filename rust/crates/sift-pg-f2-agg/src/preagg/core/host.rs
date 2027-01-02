@@ -110,12 +110,10 @@ pub(crate) use crate::preagg::elem_month::pag_month_first_day as sift_pag_month_
 pub(crate) use sift_pg_agg_exec::sift_host_current_mcxt;
 #[inline]
 pub(crate) fn run_pg_res<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(default, |out| {
-            *out = f()?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::global::result_out(default, |out| {
+        *out = f()?;
+        Ok(())
+    })
 }
 #[inline]
 pub(crate) fn rel_info(rel: Option<&HostRel>, read_nblocks: bool) -> Result<CPgRelInfo, SiftError> {

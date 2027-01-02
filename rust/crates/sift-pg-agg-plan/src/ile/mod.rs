@@ -30,12 +30,10 @@ pub mod unique_key;
 pub mod util;
 
 pub(crate) fn pg_entry<T: Copy>(default: T, call: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
-    unsafe {
-        pg_global::result_out(default, |out| {
-            *out = call()?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(default, |out| {
+        *out = call()?;
+        Ok(())
+    })
 }
 
 #[macro_export]

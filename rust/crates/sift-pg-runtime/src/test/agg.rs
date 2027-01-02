@@ -935,5 +935,5 @@ pub fn sift_test_card_est(call: SqlCall<'_>) -> Result<Row, PgError> {
         est.ndv_c1.to_bits(),
     ];
     // SAFETY: SQL function returns an 8-column composite row.
-    Ok(unsafe { call.row(vals, [false; 8])? })
+    Ok(call.row(vals, [false; 8])?)
 }

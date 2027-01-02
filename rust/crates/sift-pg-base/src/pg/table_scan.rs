@@ -33,7 +33,7 @@ impl TableRows<'_> {
     ///
     /// # Safety
     /// As [`guard_with`]: `each` holds no value that needs `Drop` while it passes the token on.
-    pub unsafe fn scan(
+    pub fn scan(
         self,
         blocks: Option<Range<u32>>,
         mut each: impl FnMut(Pg<'_>, TableRow<'_>) -> ControlFlow<()>,
@@ -72,14 +72,14 @@ impl TableRows<'_> {
     ///
     /// # Safety
     /// As [`Self::scan`].
-    pub unsafe fn try_scan<E: From<PgError>>(
+    pub fn try_scan<E: From<PgError>>(
         self,
         blocks: Option<Range<u32>>,
         mut each: impl FnMut(Pg<'_>, TableRow<'_>) -> Result<(), E>,
     ) -> Result<(), E> {
         let mut done = Ok(());
         // SAFETY: the caller passes on the contract, and the error is kept outside the guard.
-        unsafe {
+        {
             self.scan(blocks, |token, row| {
                 done = each(token, row);
                 if done.is_ok() { ControlFlow::Continue(()) } else { ControlFlow::Break(()) }
@@ -92,7 +92,7 @@ impl TableRows<'_> {
     ///
     /// # Safety
     /// The tuples must be live rows of the table. For `each` see [`Self::scan`].
-    pub unsafe fn stored(
+    pub fn stored(
         self,
         mut tuples: impl Iterator<Item = HeapTuple>,
         mut each: impl FnMut(Pg<'_>, TableRow<'_>),

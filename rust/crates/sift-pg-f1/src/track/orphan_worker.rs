@@ -90,15 +90,13 @@ pub extern "C" fn sift_col_dead_begin(
     old_rel: Option<&HostRel>,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            let idx = index.ok_or_else(|| SiftError::invalid("null index"))?;
-            let lg = log.ok_or_else(|| SiftError::invalid("null log"))?;
-            let old = old_rel.ok_or_else(|| SiftError::invalid("null old_rel"))?;
-            out = Box::into_raw(crate::track::dv::sift_rs_col_dead_begin(idx, lg, old)?);
-            Ok(())
-        });
-    }
+    pg_global::result(|| {
+        let idx = index.ok_or_else(|| SiftError::invalid("null index"))?;
+        let lg = log.ok_or_else(|| SiftError::invalid("null log"))?;
+        let old = old_rel.ok_or_else(|| SiftError::invalid("null old_rel"))?;
+        out = Box::into_raw(crate::track::dv::sift_rs_col_dead_begin(idx, lg, old)?);
+        Ok(())
+    });
     out.cast()
 }
 pub extern "C" fn sift_col_dead_note_row(

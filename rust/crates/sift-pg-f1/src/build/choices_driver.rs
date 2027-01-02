@@ -96,7 +96,7 @@ fn derive_all(
     index: &HostRel,
     kinds: c_int,
 ) -> Result<(Vec<FoundItem>, c_int, String), SiftError> {
-    unsafe {
+    {
         let (rows, defs) = choices_par::read_choices_init(index)?;
         let mut d = DeriveState {
             index,

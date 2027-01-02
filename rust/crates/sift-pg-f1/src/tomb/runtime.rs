@@ -37,7 +37,7 @@ pub(crate) fn tomb_corrupt(rel: &HostRel, detail: &str) -> SiftError {
     corrupt_other_err(detail)
 }
 pub(crate) fn tomb_segment(dir: Option<&CSiftDirSnapshot>) -> Option<&CSiftSegEntry> {
-    unsafe { dir?.segs_slice() }.iter().find(|seg| sift_tomb_is_seg(seg))
+    dir?.segs_slice().iter().find(|seg| sift_tomb_is_seg(seg))
 }
 pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const SiftDirSnapshot) -> *const CSiftSegEntry {
     unsafe { tomb_segment(dir.cast::<CSiftDirSnapshot>().as_ref()) }.map_or(ptr::null(), ptr::from_ref)

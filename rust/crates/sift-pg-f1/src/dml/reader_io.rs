@@ -517,7 +517,7 @@ pub(crate) fn table_stats<'a>(
     host: &HostRel,
     out_st: &'a mut MaybeUninit<SiftSrcStatsC>,
 ) -> Result<&'a SiftSrcStatsC, SiftError> {
-    unsafe {
+    {
         let tr = tbl_rel(host)?;
         refresh(host, tr)?;
         let l = layout_of_rs(host, tr)?;

@@ -38,7 +38,7 @@ pub(crate) fn loc_hash(loc: &RelFileLocator) -> u32 {
 }
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_shm_manifest_test_postwal_fault() {
-    unsafe { pg_global::result(|| pg::sift_crt_pg_postwal_fault()) };
+    pg_global::result(|| pg::sift_crt_pg_postwal_fault());
 }
 
 pub fn sift_struct_epoch_attach() -> Result<bool, SiftError> {
@@ -78,7 +78,7 @@ pub(crate) fn sift_crt_struct_epoch_leave_loc(loc: &RelFileLocator) {
     let ok = mapped_epoch_table().is_some_and(|table| table.leave(*loc));
     if !ok {
         // SAFETY: nothing above holds what the jump of an error would leak.
-        unsafe { pg_global::result(|| Err(SiftError::invariant("structural read ends on a registered file"))) };
+        pg_global::result(|| Err(SiftError::invariant("structural read ends on a registered file")));
     }
 }
 

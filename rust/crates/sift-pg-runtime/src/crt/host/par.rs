@@ -154,7 +154,7 @@ pub unsafe extern "C" fn sift_par_arenas_create(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_par_pool_wait() {
-    unsafe { pg_global::result(par_pool::wait) };
+    pg_global::result(par_pool::wait);
 }
 pub unsafe extern "C" fn sift_par_run(
     cfg: *const CParCfg,

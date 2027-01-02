@@ -166,7 +166,7 @@ pub fn sift_rs_col_unit_hists_sql(
     }
 }
 fn find_leaf_rs(index: &HostRel, sc: &SiftColSchema, name_p: &[u8], scalar: bool) -> Result<c_int, SiftError> {
-    unsafe {
+    {
         let want = name_p;
         let sv = crate::abi::F1SchemaView::from_ref(sc);
         for (c, def) in sv.cols().iter().enumerate() {

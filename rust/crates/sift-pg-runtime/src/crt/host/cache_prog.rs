@@ -298,7 +298,7 @@ pub(crate) fn sift_r3_host_prog_resource_bound(
 ) -> CBoundValue {
     let mut out = CBoundValue::unknown();
     // SAFETY: nothing above holds what the jump of an error would leak.
-    unsafe {
+    {
         pg_global::result(|| crate::crt::host::leaf::op::prog_res_bound(inputs, &mut out, i64::from(res_id)));
     }
     out
@@ -319,7 +319,7 @@ pub(crate) fn sift_r3_host_prog_gate_check_maint(phase_seq: u64) {
     let is_bgw = vis_dsm::dsm_host_is_bgworker();
     if gate > 0 && gate == phase_seq as i32 && is_bgw {
         sift_rs_r3_progress_set_waiting(true);
-        unsafe { pg_global::result(|| pg::sift_crt_pg_test_wait(12)) };
+        pg_global::result(|| pg::sift_crt_pg_test_wait(12));
         sift_rs_r3_progress_set_waiting(false);
     }
 }
@@ -327,7 +327,7 @@ pub(crate) fn sift_r3_host_prog_gate_check_build(key: i32) {
     let gate = test_setting!(sift_test_progress_gate);
     if gate == 10 {
         sift_rs_r3_progress_set_waiting(true);
-        unsafe { pg_global::result(|| pg::sift_crt_pg_test_wait(i64::from(key))) };
+        pg_global::result(|| pg::sift_crt_pg_test_wait(i64::from(key)));
         sift_rs_r3_progress_set_waiting(false);
     }
 }
@@ -339,12 +339,10 @@ pub unsafe extern "C" fn sift_cache_create_context_in(parent: *mut HostMemCtx, n
     })
 }
 pub fn sift_cache_root_context() -> *mut HostMemCtx {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = root_context()?.as_ptr();
-            Ok(())
-        })
-    }
+    pg_global::result_out(ptr::null_mut(), |out| {
+        *out = root_context()?.as_ptr();
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_create_context(name: *const c_char) -> *mut HostMemCtx {
@@ -368,7 +366,7 @@ pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut HostMemCtx) {
 }
 pub unsafe extern "C" fn sift_cache_free(ptr: *mut c_void) {
     if let Some(p) = core::ptr::NonNull::new(ptr.cast()) {
-        unsafe { pg_global::result(|| sift_rs_r3_cache_free(p)) };
+        pg_global::result(|| sift_rs_r3_cache_free(p));
     }
 }
 #[unsafe(no_mangle)]

@@ -200,15 +200,13 @@ pub extern "C" fn sift_f2_table_datum(
     d: &mut usize,
 ) -> bool {
     let mut ok = false;
-    unsafe {
-        sift_pg_base::pg::frame::global::result(|| {
-            if let Some(value) = f2_table_datum_err(def, typid, typlen, bare, cv, r, cx)? {
-                *d = value;
-                ok = true;
-            }
-            Ok(())
-        });
-    }
+    sift_pg_base::pg::frame::global::result(|| {
+        if let Some(value) = f2_table_datum_err(def, typid, typlen, bare, cv, r, cx)? {
+            *d = value;
+            ok = true;
+        }
+        Ok(())
+    });
     ok
 }
 pub(crate) fn jsonb_datum(c: &CColView, r: c_int) -> Result<Option<usize>, SiftError> {

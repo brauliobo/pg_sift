@@ -201,18 +201,18 @@ impl<'a> RangeSplit<'a> {
 
     fn carry(&mut self, record: SiftDerivedRecord) -> Result<(), SiftError> {
         // SAFETY: only this value has the array, and the context outlives it.
-        unsafe { self.carried.push_sole(self.cx, record) }
+        self.carried.push_sole(self.cx, record)
     }
 
     fn rebuild(&mut self, range: DirtyRange) -> Result<(), SiftError> {
         // SAFETY: as in `carry`.
-        unsafe { self.dirty.push_sole(self.cx, range) }
+        self.dirty.push_sole(self.cx, range)
     }
 
     fn keep_prior(&mut self, record: SiftDerivedRecord) -> Result<c_int, SiftError> {
         let at = self.priors.count();
         // SAFETY: as in `carry`.
-        unsafe { self.priors.push_sole(self.cx, record) }?;
+        self.priors.push_sole(self.cx, record)?;
         Ok(at)
     }
 
@@ -431,7 +431,7 @@ impl<'a> RangeSplit<'a> {
             let most = counts.filter(|&(count, _)| count > 1).max_by_key(|&(count, at)| (count, Reverse(at)));
             let Some((count, at)) = most else { break };
             // SAFETY: only this value has the array.
-            let range = unsafe { &mut self.dirty.as_mut_slice()[at] };
+            let range = &mut self.dirty.as_mut_slice()[at];
             let half = dirty_range_bisect_mid(dirty_of(range.part_idx), range.first, range.end, count);
             let rest = DirtyRange { first: half, ..*range };
             range.end = half;
@@ -442,7 +442,7 @@ impl<'a> RangeSplit<'a> {
 
     pub fn free(mut self) {
         // SAFETY: only this value has the arrays, and it ends here.
-        unsafe {
+        {
             self.carried.free();
             self.dirty.free();
             self.priors.free();

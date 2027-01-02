@@ -99,7 +99,7 @@ impl<K: Kind> Setting<K> {
     }
     /// # Safety
     /// Call from `_PG_init` with no value live that has a destructor: an error leaves through these frames. The variable must stay valid and be written by PostgreSQL alone.
-    pub unsafe fn define(self) {
+    pub fn define(self) {
         K::define(&self)
     }
 }

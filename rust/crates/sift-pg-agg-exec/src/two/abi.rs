@@ -189,12 +189,10 @@ pub fn pg_list_member(l: Option<&PgList>, datum: Option<&sift_abi::PgNode>) -> R
     super::ops::list_contains(l, datum)
 }
 fn pg_bms_call(op: AstBridgeOp, a: u64, b: u64, sub: u64, def: u64) -> u64 {
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(def, |out| {
-            *out = root_call(op as u32, a, b, sub)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::global::result_out(def, |out| {
+        *out = root_call(op as u32, a, b, sub)?;
+        Ok(())
+    })
 }
 pub fn pg_bms_is_member(x: c_int, a: Option<&PgBitmapset>) -> bool {
     let Some(a) = a else {

@@ -183,20 +183,16 @@ impl BlockSort {
 }
 
 pub extern "C" fn sift_bsort_mark(s: crate::pg::NodeOpt<'_>) {
-    unsafe {
-        pg_global::result(|| {
-            bsort_mut(s)?.mark();
-            Ok(())
-        })
-    }
+    pg_global::result(|| {
+        bsort_mut(s)?.mark();
+        Ok(())
+    })
 }
 pub extern "C" fn sift_bsort_restore(s: crate::pg::NodeOpt<'_>) {
-    unsafe {
-        pg_global::result(|| {
-            bsort_mut(s)?.restore();
-            Ok(())
-        })
-    }
+    pg_global::result(|| {
+        bsort_mut(s)?.restore();
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_bsort_begin_raw(
     parent: *mut sift_abi::HostMemCtx,

@@ -102,12 +102,10 @@ unsafe extern "C" fn init_quar_table(at: *mut c_void, _arg: *mut c_void) {
 }
 pub(crate) fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = T::default();
-    unsafe {
-        pg_global::result(|| {
-            out = f()?;
-            Ok(())
-        });
-    }
+    pg_global::result(|| {
+        out = f()?;
+        Ok(())
+    });
     out
 }
 #[rustfmt::skip]

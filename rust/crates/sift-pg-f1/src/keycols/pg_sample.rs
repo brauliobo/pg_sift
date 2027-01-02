@@ -57,7 +57,7 @@ impl HeapSample<'_> {
     ) -> Result<usize, PgError> {
         let mut rows = 0;
         // SAFETY: `each` follows the contract of the token.
-        unsafe {
+        {
             self.table.scan(Some(blocks.clone()), |token, row| {
                 self.row.scratch(token, || each(token, row));
                 rows += 1;

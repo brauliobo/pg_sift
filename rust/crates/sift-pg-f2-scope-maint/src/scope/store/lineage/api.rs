@@ -25,9 +25,7 @@ pub extern "C" fn sift_f2s_lineage_parse_bytes(
         return false;
     };
     let mut ret_val = false;
-    unsafe {
-        pg_global::result(|| sift_rs_f2b_lineage_parse_bytes(raw, len, log, &mut ret_val));
-    }
+    pg_global::result(|| sift_rs_f2b_lineage_parse_bytes(raw, len, log, &mut ret_val));
     ret_val
 }
 #[derive(Debug)]

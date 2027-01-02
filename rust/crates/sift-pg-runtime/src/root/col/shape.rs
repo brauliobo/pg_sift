@@ -124,12 +124,10 @@ pub(crate) fn sift_col_shape_of(typid: u32) -> c_int {
     if typid == INETOID || typid == CIDROID {
         return SIFT_COL_SHAPE_INET;
     }
-    let elem = unsafe {
-        pg_global::result_out(0, |out| {
-            *out = sift_flip7_shape_range_elem_oid(typid)?;
-            Ok(())
-        })
-    };
+    let elem = pg_global::result_out(0, |out| {
+        *out = sift_flip7_shape_range_elem_oid(typid)?;
+        Ok(())
+    });
     match elem {
         INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID => SIFT_COL_SHAPE_RANGE,
         _ => 0,
@@ -163,12 +161,10 @@ fn network(d: usize) -> Result<(bool, i32, u64), SiftError> {
     Ok((is_v4, bits, prefix))
 }
 pub fn sift_col_range_span(d: usize) -> Option<(i64, i64)> {
-    unsafe {
-        pg_global::result_out(None, |out| {
-            *out = range_bounds(d)?.span();
-            Ok(())
-        })
-    }
+    pg_global::result_out(None, |out| {
+        *out = range_bounds(d)?.span();
+        Ok(())
+    })
 }
 /// # Safety
 /// `d` is a datum of the type of `def`.
@@ -193,7 +189,7 @@ fn shape_values(def: &SiftColDef, d: usize, vals: &mut [SiftColValue]) -> Result
 }
 pub extern "C" fn sift_col_shape_values(def: Option<&SiftColDef>, d: usize, v: Option<&mut [SiftColValue; 3]>) {
     let (Some(def), Some(v)) = (def, v) else { return };
-    unsafe { pg_global::result(|| shape_values(def, d, v)) };
+    pg_global::result(|| shape_values(def, d, v));
 }
 fn shape_plan(def: &SiftColDef, typid: u32, op: c_int, operand: usize) -> Result<ShapePlan, SiftError> {
     let col = def.id as i32;
@@ -325,12 +321,10 @@ fn shape_apply(unit: Unit<'_>, wt: &SiftColWTest, sh: &SiftColShape<'_>, rows: &
     }
     let (pass, open) = split_rows(unit, sh, col, rows);
     if recount(open) > 0 {
-        unsafe {
-            pg_global::result(|| {
-                let info = sh.fn_info.ok_or_else(|| SiftError::invariant("missing shape function"))?;
-                sift_flip7_shape_decide(unit.0, col, info, sh.operand, sh.unary, sh.negate, open)
-            })
-        };
+        pg_global::result(|| {
+            let info = sh.fn_info.ok_or_else(|| SiftError::invariant("missing shape function"))?;
+            sift_flip7_shape_decide(unit.0, col, info, sh.operand, sh.unary, sh.negate, open)
+        });
     }
     sel_or_into(pass, open);
     words_mut(rows).copy_from_slice(words(pass));

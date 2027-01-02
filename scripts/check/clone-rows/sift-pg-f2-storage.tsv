@@ -348,10 +348,9 @@
 4	fn	set_tid
 2	fn	sfbs_blk_cache_evict_all_cb
 12	fn	sift_bl_par_beginscan
-7	fn	sift_cdi_schema_parent
 14	fn	sift_cf_cc_filter
 2	fn	sift_cfilt_stat_set_hook
-13	fn	sift_col_delta_chain_read_pruned
+11	fn	sift_col_delta_chain_read_pruned
 6	fn	sift_col_meta_init_fork
 8	fn	sift_compact_plan_cut
 2	fn	sift_deps_writer_has_rdep

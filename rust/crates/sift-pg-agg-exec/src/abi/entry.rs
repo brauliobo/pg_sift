@@ -376,16 +376,14 @@ pub extern "C" fn sift_stream_add_source(
     sr: Option<&mut c_void>,
 ) {
     if let Some(se) = se {
-        unsafe { pg_global::result(|| sift_rs_stream_add_source(se, StreamSource { next: nx, src: opt_mut!(sr) })) };
+        pg_global::result(|| sift_rs_stream_add_source(se, StreamSource { next: nx, src: opt_mut!(sr) }));
     }
 }
 pub fn sift_stream_step(se: &mut CSiftStreamExec) -> bool {
-    unsafe {
-        pg_global::result_out(false, |more| {
-            *more = sift_rs_stream_step(se)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(false, |more| {
+        *more = sift_rs_stream_step(se)?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_agg_vet_mask(
     v: *mut CSiftAggVet,

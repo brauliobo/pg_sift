@@ -370,12 +370,10 @@ pub extern "C" fn sift_f2_agg_zone_tests(
     stats: Option<&mut CSiftAggScanStats>,
 ) -> *const CSiftColPrune {
     let (Some(spec), Some(host), Some(n)) = (spec, host, n) else { return ptr::null() };
-    unsafe {
-        pg_global::result_out(ptr::null(), |out| {
-            let zones = zone_tests_impl(spec, host, star, stats)?;
-            *n = zones.len() as c_int;
-            *out = if zones.is_empty() { ptr::null() } else { zones.as_ptr() };
-            Ok(())
-        })
-    }
+    pg_global::result_out(ptr::null(), |out| {
+        let zones = zone_tests_impl(spec, host, star, stats)?;
+        *n = zones.len() as c_int;
+        *out = if zones.is_empty() { ptr::null() } else { zones.as_ptr() };
+        Ok(())
+    })
 }

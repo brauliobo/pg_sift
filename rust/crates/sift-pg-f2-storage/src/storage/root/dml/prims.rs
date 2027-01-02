@@ -90,19 +90,17 @@ pub(super) use crate::storage::root::dml::write_host::wr_ambulkdelete_rs as sift
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2s3_test_stats_sql_rs(fcinfo: &sift_abi::HostCallInfo, which: c_int, reset: bool) -> usize {
-    unsafe {
-        pg_global::result_out(0usize, |out| {
-            use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
-            if which == 0 {
-                let fields = super::heap_probe::sift_f2s3_probe_stats_rs(reset).map(F2eField::i64);
-                *out = emit_fields(fcinfo, false, &fields)?;
-            } else {
-                let fields = super::write::sift_f2s3_vac_stats_rs(reset).map(F2eField::i64);
-                *out = emit_fields(fcinfo, false, &fields)?;
-            }
-            Ok(())
-        })
-    }
+    pg_global::result_out(0usize, |out| {
+        use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
+        if which == 0 {
+            let fields = super::heap_probe::sift_f2s3_probe_stats_rs(reset).map(F2eField::i64);
+            *out = emit_fields(fcinfo, false, &fields)?;
+        } else {
+            let fields = super::write::sift_f2s3_vac_stats_rs(reset).map(F2eField::i64);
+            *out = emit_fields(fcinfo, false, &fields)?;
+        }
+        Ok(())
+    })
 }
 sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s3_hp_end(vm_ptr: *mut SiftVmDirtySet, ordered: *mut Tuplesortstate, vm_pages_start: u64, heap_pages: u64, batches: u64, freed_extra: usize, vm_pages_out: *mut u64);

@@ -62,7 +62,7 @@ where
     F: FnOnce() -> Result<(), SiftError>,
 {
     let body = |eb: &mut sift_abi::SiftErrBuf| unsafe { crate::guard::run_ffi(eb, || f()) };
-    unsafe { pg_global::call(body) };
+    pg_global::call(body);
 }
 #[cfg(feature = "host-pg")]
 #[inline]

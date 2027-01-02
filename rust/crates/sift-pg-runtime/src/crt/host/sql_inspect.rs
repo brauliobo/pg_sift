@@ -62,12 +62,10 @@ pub unsafe extern "C" fn sift_inspect_require_ready(index: *mut HostRel) {
     unsafe { pg_result(index.as_ptr(), || inspect_require_ready_inner(index)) };
 }
 pub extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = may_inspect_as_inner(user, heap)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(false, |out| {
+        *out = may_inspect_as_inner(user, heap)?;
+        Ok(())
+    })
 }
 /// The table of an index; any other relation stands for itself.
 pub(crate) fn heap_of_rel(relid: u32) -> u32 {
@@ -100,9 +98,7 @@ pub unsafe extern "C" fn sift_require_stats_reader(fn_name: *const c_char) {
     }
 }
 pub extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
-    unsafe {
-        pg_global::result(|| actions::inspect_acl_mask(u64::from(relid), u64::from(any_of)));
-    }
+    pg_global::result(|| actions::inspect_acl_mask(u64::from(relid), u64::from(any_of)));
 }
 pub extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) -> *mut c_void {
     unsafe {
@@ -120,14 +116,12 @@ pub extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) -> *mut
     }
 }
 fn try_open_nowait(kind: TryOpen, relid: u32, lock: c_int) -> (Option<OpenRel<HostRel>>, bool) {
-    unsafe {
-        pg_global::result_out((None, false), |out| {
-            let mut is_busy = false;
-            let rel = actions::inspect_try_open(kind, relid, LockMode::from_raw(lock), Some(&mut is_busy))?;
-            *out = (rel, is_busy);
-            Ok(())
-        })
-    }
+    pg_global::result_out((None, false), |out| {
+        let mut is_busy = false;
+        let rel = actions::inspect_try_open(kind, relid, LockMode::from_raw(lock), Some(&mut is_busy))?;
+        *out = (rel, is_busy);
+        Ok(())
+    })
 }
 pub extern "C" fn sift_try_open_listed(relid: u32, lock: c_int, busy: Option<&mut bool>) -> *mut c_void {
     let (rel, is_busy) = try_open_nowait(TryOpen::Relation, relid, lock);
@@ -157,12 +151,10 @@ pub unsafe extern "C" fn sift_require_writable(fn_name: *const c_char) {
     }
 }
 pub extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = may_inspect_rel_inner(rel)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(false, |out| {
+        *out = may_inspect_rel_inner(rel)?;
+        Ok(())
+    })
 }
 pub(crate) fn rel_priv_denied_err(relid: u32, heap: u32, maintain_only: bool) -> SiftError {
     unsafe {
@@ -190,7 +182,7 @@ pub(crate) fn check_inspect_inner(relid: u32) -> Result<(), SiftError> {
     if may_inspect_inner(heap)? { Ok(()) } else { Err(rel_priv_denied_err(relid, heap, false)) }
 }
 pub extern "C" fn sift_check_inspect(relid: u32) {
-    unsafe { pg_global::result(|| check_inspect_inner(relid)) };
+    pg_global::result(|| check_inspect_inner(relid));
 }
 pub unsafe extern "C" fn sift_refuse_partitioned_index(partitioned: bool, name: *const c_char) {
     unsafe {

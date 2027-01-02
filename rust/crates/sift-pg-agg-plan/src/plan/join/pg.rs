@@ -112,17 +112,15 @@ where
 }
 #[inline]
 pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
-    unsafe { pg_global::result(f) };
+    pg_global::result(f);
 }
 #[inline]
 pub fn pg_call_ret<T: Copy>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut ret = default;
-    unsafe {
-        pg_global::result(|| {
-            ret = f()?;
-            Ok(())
-        });
-    }
+    pg_global::result(|| {
+        ret = f()?;
+        Ok(())
+    });
     ret
 }
 pub use crate::pg::p2u as u64_p;

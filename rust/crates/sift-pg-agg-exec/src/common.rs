@@ -43,12 +43,10 @@ pub struct CSiftOwnedHandle<T> {
 }
 #[inline]
 pub fn pg_run<T: Copy, F: FnOnce() -> Result<T, SiftError>>(default: T, f: F) -> T {
-    unsafe {
-        pg_global::result_out(default, |out| {
-            *out = f()?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(default, |out| {
+        *out = f()?;
+        Ok(())
+    })
 }
 #[inline]
 pub fn pg_run_void<F: FnOnce() -> Result<(), SiftError>>(f: F) {

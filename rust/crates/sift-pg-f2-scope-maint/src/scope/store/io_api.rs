@@ -28,7 +28,7 @@ pub extern "C" fn sift_scope_xs_explain(x: Option<&CSiftScopeExecStats>, es: Opt
     let (Some(x), Some(es)) = (x, es) else {
         return;
     };
-    unsafe { pg_global::result(|| sift_rs_f2b_xs_explain(x, es)) };
+    pg_global::result(|| sift_rs_f2b_xs_explain(x, es));
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_scope_am_plan_impact(heap: &sift_abi::HostRel, base: &sift_abi::HostRel, index: &sift_abi::HostRel, ledger: *const crate::f2::preagg::derived::abi::SiftDerivedLedger, plan: *const sift_pg_sys::pg::Plan, out: *mut CSiftScopeImpactPlan,) -> bool => { let mut ok = false; { crate::pg_result(index.as_ptr(), || { sift_rs_f2b_am_plan_impact(heap, base, index, &*ledger, &*plan, &mut *out, &mut ok) }); } ok };

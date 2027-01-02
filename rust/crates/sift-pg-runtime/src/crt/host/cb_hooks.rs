@@ -164,13 +164,13 @@ fn at_transaction_event(event: c_int) -> Result<(), SiftError> {
 }
 pub(crate) extern "C" fn forget_del_files(event: c_int, _arg: *mut c_void) {
     // SAFETY: PostgreSQL calls this, and no Rust frame is above it.
-    unsafe { pg_global::result(|| at_transaction_event(event)) };
+    pg_global::result(|| at_transaction_event(event));
 }
 pub(crate) extern "C" fn forget_sub_files(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
     if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
         let forget = || worker_par::sift_crt_ops_subxact_files(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
         // SAFETY: PostgreSQL calls this function at the end of a subtransaction.
-        unsafe { pg_global::result(forget) };
+        pg_global::result(forget);
     }
 }
 struct ClassRow {

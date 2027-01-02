@@ -144,15 +144,13 @@ pub(crate) extern "C" fn sift_resource_identity(
     identity: Option<&mut [usize; 4]>,
 ) -> *const CSiftPhase {
     let (Some(schema), Some(identity)) = (schema, identity) else { return ptr::null() };
-    unsafe {
-        pg_global::result_out(ptr::null(), |out| {
-            let (version, named, phase) = resource_identity_inner(id)?;
-            *schema = version;
-            *identity = named;
-            *out = ptr::from_ref(phase);
-            Ok(())
-        })
-    }
+    pg_global::result_out(ptr::null(), |out| {
+        let (version, named, phase) = resource_identity_inner(id)?;
+        *schema = version;
+        *identity = named;
+        *out = ptr::from_ref(phase);
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_explain_resource(es: *mut PgExplainState, id: c_int) {
     unsafe { pg_global::result(|| explain_resource(&*es, id)) };
@@ -268,31 +266,25 @@ pub(crate) fn sift_crt_explain_print_refusals(es: &PgExplainState) -> Result<(),
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_explain as sift_explain_init;
 pub extern "C" fn sift_wait(w: u32, ms: i64) {
-    unsafe { pg_global::result(|| sift_rs_r3_wait(w, ms)) };
+    pg_global::result(|| sift_rs_r3_wait(w, ms));
 }
 pub extern "C" fn sift_collation_ascii_lower(collid: u32) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = sift_rs_r3_collation_ascii_lower(collid)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(false, |out| {
+        *out = sift_rs_r3_collation_ascii_lower(collid)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_default_btree_opclass(type_oid: u32) -> u32 {
-    unsafe {
-        pg_global::result_out(0u32, |out| {
-            *out = sift_rs_r3_default_btree_opclass(type_oid)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(0u32, |out| {
+        *out = sift_rs_r3_default_btree_opclass(type_oid)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_default_btree_opfamily(type_oid: u32) -> u32 {
-    unsafe {
-        pg_global::result_out(0u32, |out| {
-            *out = sift_rs_r3_default_btree_opfamily(type_oid)?;
-            Ok(())
-        })
-    }
+    pg_global::result_out(0u32, |out| {
+        *out = sift_rs_r3_default_btree_opfamily(type_oid)?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_wal_snapshot_conflict(index: *mut HostRel, blk: u32, horizon: u64) -> bool {
     unsafe {

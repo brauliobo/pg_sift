@@ -188,20 +188,18 @@ pub unsafe extern "C" fn sift_preagg_v2_add_selected(
     granule_bytes: u64,
 ) -> bool {
     let mut all = false;
-    unsafe {
-        pg_global::result(|| {
-            sift_rs_preagg_v2_add_selected(SiftRsPreaggV2AddSelectedArgs {
-                b,
-                g,
-                cols,
-                nrows,
-                dicts,
-                selected,
-                granule_bytes,
-                out_all: &mut all,
-            })
-        });
-    }
+    pg_global::result(|| {
+        sift_rs_preagg_v2_add_selected(SiftRsPreaggV2AddSelectedArgs {
+            b,
+            g,
+            cols,
+            nrows,
+            dicts,
+            selected,
+            granule_bytes,
+            out_all: &mut all,
+        })
+    });
     all
 }
 #[unsafe(no_mangle)]

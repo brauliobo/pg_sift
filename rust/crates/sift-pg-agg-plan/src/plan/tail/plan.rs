@@ -36,7 +36,7 @@ pub fn place_date_shift_keys(
         return Ok(None);
     };
     // SAFETY: the caller keeps the current context for as long as the spec.
-    sift_pg_base::pg::mcxt::with_current(|planner| unsafe {
+    sift_pg_base::pg::mcxt::with_current(|planner| {
         if plan.append_base {
             spec.keys.push(planner, *base)?;
         }
@@ -72,7 +72,7 @@ fn commit_spec_key_slot(
     };
     if is_new {
         // SAFETY: the planner's context, current while it plans, outlives the spec.
-        sift_pg_base::pg::mcxt::with_current(|memory| unsafe { sp.keys.push(memory, *c) })?;
+        sift_pg_base::pg::mcxt::with_current(|memory| sp.keys.push(memory, *c))?;
     }
     Ok(idx as i32)
 }

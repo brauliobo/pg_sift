@@ -256,12 +256,10 @@ pub(crate) fn sift_f2_scan_survey(scan: Option<&mut sift_abi::HostF2Scan>) -> u6
         return 0;
     };
     let mut r = 0u64;
-    unsafe {
-        pg_global::result(|| {
-            r = crate::common::call_eb(|eb| crate::leaf::pg::sift_f2as_pg_scan_survey(scan, eb))?;
-            Ok(())
-        });
-    }
+    pg_global::result(|| {
+        r = crate::common::call_eb(|eb| crate::leaf::pg::sift_f2as_pg_scan_survey(scan, eb))?;
+        Ok(())
+    });
     r
 }
 pub unsafe fn sift_store_prefetch_window(p: *mut c_void, cur_g: u32) {

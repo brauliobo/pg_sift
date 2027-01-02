@@ -164,7 +164,7 @@ pub fn cdict_release(dr: &mut SiftCDictC) {
     }
 }
 pub fn sift_cleaf_label(leaf: Option<&SiftColDef>) -> String {
-    unsafe {
+    {
         let Some(lr) = leaf.filter(|l| l.has_name()) else { return "a sift_col column".to_owned() };
         let name = String::from_utf8_lossy(lr.name_bytes());
         let path = String::from_utf8_lossy(lr.path_bytes());

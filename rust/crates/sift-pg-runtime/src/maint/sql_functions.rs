@@ -106,7 +106,7 @@ fn check_row(call: &SqlCall<'_>, types: &[u32]) -> Result<(), SiftError> {
 /// The row of `values`, each made for its column.
 fn row<const N: usize>(call: &SqlCall<'_>, values: [usize; N], nulls: [bool; N]) -> Result<Row, SiftError> {
     // SAFETY: the declared row was checked against these columns.
-    unsafe { call.row(values.map(|value| value as u64), nulls) }
+    call.row(values.map(|value| value as u64), nulls)
 }
 
 fn may_read_stats() -> bool {

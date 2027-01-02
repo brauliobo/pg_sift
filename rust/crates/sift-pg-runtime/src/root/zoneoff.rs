@@ -117,7 +117,7 @@ pub fn zone_day_window(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn zone_cover(z: Option<&mut ZoneOff>, lo: i64, hi: i64) {
-    unsafe { pg_global::result(|| z.map_or(Ok(()), |z| cover(z, lo, hi))) };
+    pg_global::result(|| z.map_or(Ok(()), |z| cover(z, lo, hi)));
 }
 fn offset_at(z: &ZoneOff, t: i64) -> i64 {
     if t >= z.reach {

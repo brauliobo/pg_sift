@@ -466,14 +466,12 @@ extern "C" fn detach_cb(_code: c_int, local: usize) {
 /// No frame between the caller and the guard of PostgreSQL may need a destructor.
 fn raised<T>(none: T, work: impl FnOnce() -> Result<Option<T>, SiftError>) -> T {
     // SAFETY: as the caller promises. `work` has let go of its lock when it returns the error.
-    unsafe {
-        pg_global::result_out(none, |out| {
-            if let Some(value) = work()? {
-                *out = value;
-            }
-            Ok(())
-        })
-    }
+    pg_global::result_out(none, |out| {
+        if let Some(value) = work()? {
+            *out = value;
+        }
+        Ok(())
+    })
 }
 
 /// # Safety

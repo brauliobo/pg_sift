@@ -305,12 +305,12 @@ pub extern "C" fn sift_hybrid_a_bridge(
     plan_recheck: bool,
 ) -> *const SiftTidBridge {
     let Some(run) = run else { return ptr::null() };
-    unsafe { pg_global::result_out(ptr::null(), |out| Ok(*out = hybrid_a_bridge(run, want_rowloc, plan_recheck)?)) }
+    pg_global::result_out(ptr::null(), |out| Ok(*out = hybrid_a_bridge(run, want_rowloc, plan_recheck)?))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_hybrid_a_accept(run: Option<&mut CSiftHybridRun>, key: u64) -> bool {
     let Some(run) = run else { return false };
-    unsafe { pg_global::result_out(false, |out| Ok(*out = hybrid_a_accept(run, key)?)) }
+    pg_global::result_out(false, |out| Ok(*out = hybrid_a_accept(run, key)?))
 }
 fn finish_tidbridge_chunk(r: &mut CSiftHybridRun, count: u64, chunk: &str, unit: &str) -> Result<bool, SiftError> {
     unsafe {
