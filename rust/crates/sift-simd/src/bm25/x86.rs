@@ -260,37 +260,40 @@ pub unsafe fn tf_decode_avx2(run: TfRun) {
     // SAFETY: the caller passes a valid position, pads the streams and leaves room for whole blocks.
     unsafe {
         let at = &mut *position;
+        let total = count as usize;
+        let freqs = core::slice::from_raw_parts_mut(frequencies, total.next_multiple_of(64));
+        let ones = core::slice::from_raw_parts(ones, (at.rank as usize + total).div_ceil(8) + super::tf::TF_PAD);
         let one = _mm_set1_epi8(1);
         let x17 = _mm_set1_epi8(17);
         let mut nibs = [0u8; 64 + 16];
-        for i in (0..count).step_by(64) {
+        for (blk, out) in freqs.chunks_exact_mut(64).enumerate() {
+            let i = (blk * 64) as u32;
             let rank = at.rank as usize + i as usize;
-            let bits = _bzhi_u64(bits_of(&*ones.add(rank / 8).cast(), rank % 8), (count - i).min(64));
+            let word = ones[rank / 8..].first_chunk::<9>().unwrap_or(&[0; 9]);
+            let bits = _bzhi_u64(bits_of(word, rank % 8), (count - i).min(64));
             if bits == 0 {
-                let v1 = _mm256_set1_epi8(1);
-                _mm256_storeu_si256(frequencies.add(i as usize).cast(), v1);
-                _mm256_storeu_si256(frequencies.add(i as usize + 32).cast(), v1);
+                out.fill(1);
                 continue;
             }
             let [low, high] = nibbles64_avx2(&*nibbles.add(at.nibble as usize / 2).cast(), at.nibble % 2 != 0);
-            _mm256_storeu_si256(nibs.as_mut_ptr().cast(), low);
-            _mm256_storeu_si256(nibs.as_mut_ptr().add(32).cast(), high);
+            let (n0, n1) = nibs.split_at_mut(32);
+            if let (Some(a), Some(b)) = (n0.first_chunk_mut::<32>(), n1.first_chunk_mut::<32>()) {
+                store256(a, low);
+                store256(b, high);
+            }
             at.nibble += _popcnt64(bits as i64) as u32;
             let mut k = 0usize;
             for j in (0..64).step_by(8) {
                 let b = ((bits >> j) & 0xFF) as u32;
-                let v = _mm_max_epu8(
-                    _mm_shuffle_epi8(_mm_loadu_si128(nibs.as_ptr().add(k).cast()), load64(&EXPAND[b as usize])),
-                    one,
-                );
-                _mm_storel_epi64(frequencies.add(i as usize + j).cast(), v);
+                let nib_chunk = nibs[k..].first_chunk::<16>().unwrap_or(&[0; 16]);
+                let v = _mm_max_epu8(_mm_shuffle_epi8(load128(nib_chunk), load64(&EXPAND[b as usize])), one);
+                _mm_storel_epi64(out[j..].as_mut_ptr().cast(), v);
                 k += b.count_ones() as usize;
                 let mut em = (_mm_movemask_epi8(_mm_cmpeq_epi8(v, x17)) as u32) & b;
                 while em != 0 {
                     let eidx = at.escape as usize;
                     at.escape += 1;
-                    *frequencies.add(i as usize + j + em.trailing_zeros() as usize) =
-                        (*escapes.add(eidx)).saturating_add(ESCAPE_BASE);
+                    out[j + em.trailing_zeros() as usize] = (*escapes.add(eidx)).saturating_add(ESCAPE_BASE);
                     em &= em - 1;
                 }
             }
@@ -322,13 +325,18 @@ pub unsafe fn tf_decode_avx512(run: TfRun) {
     // SAFETY: the caller passes a valid position, pads the streams and leaves room for whole blocks.
     unsafe {
         let at = &mut *position;
+        let total = count as usize;
+        let freqs = core::slice::from_raw_parts_mut(frequencies, total.next_multiple_of(64));
+        let ones = core::slice::from_raw_parts(ones, (at.rank as usize + total).div_ceil(8) + super::tf::TF_PAD);
         let one = _mm512_set1_epi8(1);
         let two = _mm512_set1_epi8(2);
         let x17 = _mm512_set1_epi8(17);
         let (mut nb, mut e) = (at.nibble, at.escape);
-        for i in (0..count).step_by(64) {
+        for (blk, out) in freqs.chunks_exact_mut(64).enumerate() {
+            let i = (blk * 64) as u32;
             let rank = at.rank as usize + i as usize;
-            let bits = _bzhi_u64(bits_of(&*ones.add(rank / 8).cast(), rank % 8), (count - i).min(64));
+            let word = ones[rank / 8..].first_chunk::<9>().unwrap_or(&[0; 9]);
+            let bits = _bzhi_u64(bits_of(word, rank % 8), (count - i).min(64));
             let mut v = one;
             if bits != 0 {
                 v = _mm512_mask_expand_epi8(
@@ -347,7 +355,7 @@ pub unsafe fn tf_decode_avx512(run: TfRun) {
                     e += _popcnt64(em as i64) as u32;
                 }
             }
-            _mm512_storeu_si512(frequencies.add(i as usize).cast(), v);
+            _mm512_storeu_si512(out.as_mut_ptr().cast(), v);
         }
         at.rank += count;
         at.nibble = nb;

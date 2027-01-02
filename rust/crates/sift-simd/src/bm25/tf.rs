@@ -47,16 +47,17 @@ pub struct TfRun {
 #[inline]
 pub unsafe fn tf_decode_scalar(run: TfRun) {
     let TfRun { frequencies, ones, nibbles, escapes, position, count } = run;
-    // SAFETY: the caller passes a valid position.
-    let at = unsafe { &mut *position };
     let total = count as usize;
-    for done in (0..total).step_by(TF_BLOCK) {
-        // SAFETY: the caller leaves room for whole blocks and pads the streams.
-        unsafe {
-            let out = &mut *frequencies.add(done).cast::<[u8; TF_BLOCK]>();
+    // SAFETY: the caller passes a valid position, leaves room for whole blocks and pads the streams.
+    unsafe {
+        let at = &mut *position;
+        let freqs = core::slice::from_raw_parts_mut(frequencies, total.next_multiple_of(TF_BLOCK));
+        let ones = core::slice::from_raw_parts(ones, (at.rank as usize + total).div_ceil(8) + TF_PAD);
+        for (blk, out) in freqs.chunks_exact_mut(TF_BLOCK).enumerate() {
+            let done = blk * TF_BLOCK;
             let rank = at.rank as usize + done;
-            let mut more = bits_of(&*ones.add(rank / 8).cast(), rank % 8);
-            *out = [1; TF_BLOCK];
+            let mut more = ones[rank / 8..].first_chunk::<9>().map_or(0, |w| bits_of(w, rank % 8));
+            out.fill(1);
             if total - done < TF_BLOCK {
                 more &= (1 << (total - done)) - 1;
             }
@@ -72,8 +73,8 @@ pub unsafe fn tf_decode_scalar(run: TfRun) {
                 more &= more - 1;
             }
         }
+        at.rank += count;
     }
-    at.rank += count;
 }
 
 /// The 64 bits that begin at bit `shift`, which is below 8.

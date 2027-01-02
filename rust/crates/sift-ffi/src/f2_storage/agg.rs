@@ -51,7 +51,8 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_unnest_done: |input, cur| unsafe { cursor::sift_unnest_done(&*input, &*cur) },
     sift_unnest_elem_mask: |input, out, lo, hi| unsafe {
         let lay = &*(*input).lay;
-        let words = lay.n_elems.max(*lay.offsets.add(lay.n_parents as usize)).div_ceil(64) as usize;
+        let offsets = c_slice(lay.offsets, lay.n_parents as usize + 1);
+        let words = lay.n_elems.max(offsets[lay.n_parents as usize]).div_ceil(64) as usize;
         let (count, l, h) = cursor::sift_unnest_elem_mask(&*input, c_slice_mut(out, words));
         *lo = l;
         *hi = h;

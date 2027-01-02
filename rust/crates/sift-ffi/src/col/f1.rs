@@ -314,7 +314,6 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     },
     #[cfg(feature = "host-pg")]
     sift_scope_paid: crate::f1::store::eng::sift_scope_paid,
-    #[cfg(feature = "host-pg")]
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_col_pagg_fold: |src,
                                  sc,

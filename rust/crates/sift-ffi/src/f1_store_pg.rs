@@ -13,8 +13,10 @@ use sift_pg_base::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, SIFT_P
 use sift_pg_base::abi::consts_shared::GENERIC_XLOG_FULL_IMAGE;
 use sift_pg_base::abi::engine::CErrCtx;
 use sift_pg_base::abi::shared_types::SiftSegEntry;
+use sift_pg_base::guard::copy_opt;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg::{self, *};
+use sift_pg_base::{counted_mut, slice_i32};
 use sift_pg_col::host::types::{SiftColBatchC, SiftColSegmentC, StringInfoDataC};
 use sift_pg_f1::abi::src::SiftF1SrcC;
 use sift_pg_f1::store::host::*;
@@ -148,8 +150,7 @@ sift_pg_base::pg_plain_fns! {
         sift_page_edit_begin(ed.cast(), buf, 0);
         (*ed).before = before;
         (*ed).headlen = headlen;
-        let src = (*ed).page;
-        for i in 0..headlen { *before.add(i) = *src.add(i); }
+        copy_opt((*ed).page, before, headlen);
     };
     raise_damage(rel: *mut HostRel, code: c_int, m: *const c_char, d: *const c_char, h: *const c_char) -> () => {
         sift_pg_agg_plan_cold::plan::quarantine::orch::sift_damage_prepare();
@@ -258,14 +259,14 @@ sift_pg_base::pg_try_status_fns! {
                 let mut ed = [MaybeUninit::<PageEditBuf>::zeroed(); 3];
                 let (mut cb, mut hb_b) = ([0u8; BLCKSZ], [0u8; BLCKSZ]);
                 let (cur, nb, hb) = (a.i0 as Buffer, a.i1 as Buffer, a.i2 as Buffer);
-                let hd = BufferGetPage(hb).add(SIFT_PAGE_DATA_OFFSET).cast::<SiftWbufHeaderData>();
+                let hd = (&mut *BufferGetPage(hb).cast::<[u8; BLCKSZ]>())[SIFT_PAGE_DATA_OFFSET..].as_mut_ptr().cast::<SiftWbufHeaderData>();
                 let fill: Option<extern "C-unwind" fn(*mut u8, *mut u8, *mut u8, *mut u8)> = (!a.p1.is_null()).then(|| fn_from_ptr(a.p1.cast()));
                 fn_edit_begin_raw(ed[0].as_mut_ptr(), cur, cb.as_mut_ptr(), (*BufferGetPage(cur).cast::<PageHeaderData>()).pd_lower as usize);
                 sift_page_edit_begin(ed[1].as_mut_ptr().cast(), nb, SIFT_PAGE_DATA_OFFSET);
                 fn_edit_begin_raw(ed[2].as_mut_ptr(), hb, hb_b.as_mut_ptr(), (*BufferGetPage(hb).cast::<PageHeaderData>()).pd_lower as usize);
                 let (e0, e1, e2) = ((*ed[0].as_ptr()).page, (*ed[1].as_ptr()).page, (*ed[2].as_ptr()).page);
                 let nb_blk = BufferGetBlockNumber(nb);
-                for (i, byte) in nb_blk.to_ne_bytes().into_iter().enumerate() { *e0.add(SIFT_PAGE_DATA_OFFSET + i) = byte; }
+                (&mut *e0.cast::<[u8; BLCKSZ]>())[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + 4].copy_from_slice(&nb_blk.to_ne_bytes());
                 sift_pg_f1::lane::lane::sift_lane_init_page(e1, a.u0 as usize);
                 (*hd).lanes[a.n1 as usize].tail = nb_blk;
                 (*hd).lanes[a.n1 as usize].npages += 1;
@@ -278,8 +279,8 @@ sift_pg_base::pg_try_status_fns! {
                 sift_page_edit_begin(ed.as_mut_ptr().cast(), a.i0 as Buffer, SIFT_PAGE_DATA_OFFSET);
                 sift_page_edit_extra(ed.as_mut_ptr().cast(), a.u0 as usize, a.u1 as usize);
                 if a.u1 > 0 && !a.p1.is_null() {
-                    let (src, dst) = (a.p1.cast::<u8>(), (*ed.as_ptr()).page.add(a.u0 as usize));
-                    for i in 0..(a.u1 as usize) { *dst.add(i) = *src.add(i); }
+                    let dst = (&mut *(*ed.as_ptr()).page.cast::<[u8; BLCKSZ]>())[a.u0 as usize..].as_mut_ptr();
+                    copy_opt(a.p1.cast::<u8>(), dst, a.u1 as usize);
                 }
                 sift_page_edit_end(a.p0.cast(), ed.as_mut_ptr().cast(), 1);
             }
@@ -335,12 +336,14 @@ sift_pg_base::pg_try_status_fns! {
             }
             1 => {
                 let (hm, mut sc, mut n) = (a.p0.cast::<HTAB>(), zeroed_hash_seq(), 0u32);
-                let links = palloc((hash_get_num_entries(hm) as usize) * size_of::<HotLink>()).cast::<HotLink>();
+                let cap = hash_get_num_entries(hm) as usize;
+                let links = palloc(cap * size_of::<HotLink>()).cast::<HotLink>();
+                let links_s = counted_mut(links, cap);
                 hash_seq_init(sc.as_mut_ptr(), hm);
                 loop {
                     let l = hash_seq_search(sc.as_mut_ptr()).cast::<HotLink>();
                     if l.is_null() { break; }
-                    *links.add(n as usize) = *l;
+                    links_s[n as usize] = *l;
                     n += 1;
                 }
                 hash_destroy(hm);
@@ -490,9 +493,8 @@ sift_pg_base::pg_try_status_fns! {
             17 => {
                 let meta = sift_pg_col::am::index_api::sift_col_index_defs(a.p0.cast());
                 a.i1 = -1;
-                for i in 0..(*meta).ncols {
-                    let c = &*(*meta).cols.add(i as usize);
-                    if i32::from(c.attno) == (a.i0 as c_int) + 1 && c.parent < 0 { a.i1 = i64::from(i); break; }
+                for (i, c) in slice_i32((*meta).cols, (*meta).ncols).iter().enumerate() {
+                    if i32::from(c.attno) == (a.i0 as c_int) + 1 && c.parent < 0 { a.i1 = i as i64; break; }
                 }
             }
             18 => {
@@ -525,13 +527,13 @@ sift_pg_base::pg_try_status_fns! {
             15 => {
                 let (s, tag) = (&*a.p0.cast::<SiftF1SrcC<'_>>(), a.p1.cast::<u64>());
                 if s.hot_raw().is_null() { a.p2 = tag.cast(); } else {
-                    let (out, hot_ref) = (a.p3.cast::<u64>(), &*s.hot_raw().cast());
-                    for r in 0..(a.i0.max(0) as usize) {
-                        let mut cur = *tag.add(r);
+                    let hot_ref = &*s.hot_raw().cast();
+                    for (dst, &src) in counted_mut(a.p3.cast::<u64>(), a.i0).iter_mut().zip(slice_i32(tag, a.i0 as i32)) {
+                        let mut cur = src;
                         while sift_pg_f1::tomb::entry::sift_tomb_hot_pred(hot_ref, cur, &mut cur) {}
-                        *out.add(r) = cur;
+                        *dst = cur;
                     }
-                    a.p2 = out.cast();
+                    a.p2 = a.p3;
                 }
             }
             16 => { let s = &*a.p0.cast::<SiftF1SrcC<'_>>(); a.b0 = s.bridge_raw().is_null() || s.rd_ops().unit_bridge.is_none_or(|f| f(PgRef::from_raw(s.src_raw().cast()).unwrap_unchecked(), &s.unit, s.bridge_raw().as_ref())); }

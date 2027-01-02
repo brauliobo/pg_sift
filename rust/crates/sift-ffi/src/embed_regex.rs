@@ -11,7 +11,9 @@ use sift_bm25::regex::{REG_EXACT, REG_NOMATCH, REG_PREFIX, error_message};
 use sift_bm25::regex::{REG_OKAY, REG_UBACKREF, RegMatch, Regex, RegexError};
 use sift_pg_base::ffi_catch_or;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::{opt_mut, opt_ref};
+use sift_pg_base::opt_mut;
+#[cfg(feature = "host-embed")]
+use sift_pg_base::opt_ref;
 
 const REMAGIC: c_int = 0xfed7;
 
@@ -27,7 +29,7 @@ pub struct EmbedRegexT {
 /// C-ABI mirror of `RxMatch` (`regmatch_t` equivalent for `pg_regexec`).
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
-struct EmbedRegMatch {
+pub struct EmbedRegMatch {
     rm_so: c_long,
     rm_eo: c_long,
 }
@@ -52,7 +54,7 @@ fn regcomp_safe(re: &mut EmbedRegexT, pat: &[u32], cflags: c_int) -> c_int {
 #[cfg_attr(feature = "host-embed", unsafe(export_name = "pg_regcomp"))]
 #[cfg_attr(all(not(feature = "host-embed"), feature = "testing"), unsafe(export_name = "sift_embed_regcomp"))]
 pub unsafe extern "C" fn embed_regcomp(
-    re: *mut EmbedRegexT,
+    re: Option<&mut EmbedRegexT>,
     pattern: *const u32,
     len: usize,
     cflags: c_int,
@@ -62,11 +64,11 @@ pub unsafe extern "C" fn embed_regcomp(
         if len > 0 && pattern.is_null() {
             return RegexError::InvArg.code();
         }
-        // SAFETY: caller upholds `re` and `pattern[..len]` validity.
-        let (Some(re), pat) = (unsafe { opt_mut(re) }, unsafe { opt_slice(pattern, len) }) else {
+        let Some(re) = re else {
             return RegexError::InvArg.code();
         };
-        regcomp_safe(re, pat, cflags)
+        // SAFETY: caller upholds `pattern[..len]` validity.
+        regcomp_safe(re, unsafe { opt_slice(pattern, len) }, cflags)
     })
 }
 
@@ -102,25 +104,24 @@ fn regexec_safe(rx: &mut Regex, slice: &[u32], search_start: usize, matches: &mu
 #[cfg_attr(feature = "host-embed", unsafe(export_name = "pg_regexec"))]
 #[cfg_attr(all(not(feature = "host-embed"), feature = "testing"), unsafe(export_name = "sift_embed_regexec"))]
 pub unsafe extern "C" fn embed_regexec(
-    re: *mut EmbedRegexT,
+    re: Option<&EmbedRegexT>,
     data: *const u32,
     len: usize,
     search_start: usize,
     _details: *mut c_void,
     nmatch: usize,
-    pmatch: *mut c_void,
+    pmatch: *mut EmbedRegMatch,
     _eflags: c_int,
 ) -> c_int {
     ffi_catch_or!(RegexError::Assert.code(), {
         if len > 0 && data.is_null() {
             return RegexError::InvArg.code();
         }
-        // SAFETY: `re`, `re.posix`, `data[..len]`, and `pmatch[..nmatch]` satisfy the entry contract.
+        let Some(re) = re else { return RegexError::InvArg.code() };
+        // SAFETY: `re.posix`, `data[..len]`, and `pmatch[..nmatch]` satisfy the entry contract.
         unsafe {
-            let Some(re) = opt_ref(re) else { return RegexError::InvArg.code() };
             let Some(rx) = opt_mut(re.posix.cast::<Regex>()) else { return RegexError::InvArg.code() };
             let slice = opt_slice(data, len);
-            let pmatch = pmatch.cast::<EmbedRegMatch>();
             let out = if nmatch == 0 || pmatch.is_null() { &mut [] } else { opt_slice_mut(pmatch, nmatch) };
             regexec_safe(rx, slice, search_start, out)
         }

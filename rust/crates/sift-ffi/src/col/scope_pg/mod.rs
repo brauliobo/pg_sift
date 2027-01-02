@@ -15,8 +15,10 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::BUFFER_LOCK_SHARE;
 use sift_pg_base::abi::shared_types::SyncCacheKind;
 use sift_pg_base::cstr::cstr_lossy;
+use sift_pg_base::guard::copy_opt;
 use sift_pg_base::pg::mcxt::PgMcxtGuard;
 use sift_pg_base::sys::pg::*;
+use sift_pg_base::{counted_mut, slice_i32};
 use sift_pg_col::host::scope_pg::SpecView;
 use sift_pg_col::host::types::{CCacheKind, SiftConnTagsC};
 use sift_pg_f2_storage::host::CSiftParLeader;
@@ -248,12 +250,8 @@ sift_pg_base::pg_plain_fns! {
         let mut text: *mut c_char = ptr::null_mut();
         if !isnull && (owner_am == am || owner_am == scope_am) {
             let opt = if owner_am == scope_am { "pairs" } else { "scope" };
-            let list = untransformRelOptions(opts);
-            if !list.is_null() {
-                for i in 0..((*list).length.max(0) as usize) {
-                    let d = (*(*list).elements.add(i)).ptr_value.cast::<DefElem>();
-                    if !d.is_null() && cstr_lossy((*d).defname) == opt { text = defGetString(d); }
-                }
+            for d in sift_pg_base::pg::ast::list_iter_ptr::<DefElem>(untransformRelOptions(opts)) {
+                if !d.is_null() && cstr_lossy((*d).defname) == opt { text = defGetString(d); }
             }
         }
         ReleaseSysCache(ctup);
@@ -264,11 +262,11 @@ sift_pg_base::pg_plain_fns! {
         pstrdup(s.as_ptr())
     };
     row_desc(heap: Relation, plan: *const JournalScan) -> TupleDesc => {
-        let (nattrs, attrs, hdesc) = ((*plan).nattrs, (&raw const (*plan).attrs).cast::<AttrNumber>(), RelationGetDescr(heap));
-        tuple_desc(nattrs + 1, |desc| {
+        let (attrs, hdesc) = (slice_i32((&raw const (*plan).attrs).cast::<AttrNumber>(), (*plan).nattrs), RelationGetDescr(heap));
+        tuple_desc((*plan).nattrs + 1, |desc| {
             TupleDescInitEntry(desc, 1, ptr::null(), INT8OID, -1, 0);
-            for i in 0..nattrs {
-                let att = TupleDescAttr(hdesc, ((*attrs.add(i as usize)) - 1) as usize);
+            for (i, &attno) in attrs.iter().enumerate() {
+                let att = TupleDescAttr(hdesc, (attno - 1) as usize);
                 TupleDescInitEntry(desc, (i + 2) as AttrNumber, ptr::null(), (*att).atttypid, (*att).atttypmod, c_int::from((*att).attndims));
             }
         })
@@ -279,8 +277,7 @@ sift_pg_base::pg_plain_fns! {
         CHECK_FOR_INTERRUPTS();
         itemptr_decode(&mut tid, slot_getattr(slot, 1, &mut nl) as i64);
         let (page, off) = (tid_block(&tid), tid.ip_posid);
-        for i in 0..((*fill).nindexes as usize) {
-            let j = &mut *(*fill).indexes.add(i);
+        for j in counted_mut((*fill).indexes, (*fill).nindexes) {
             if (*fill).page != page {
                 j.present.fill(false);
                 while j.next != i64::MAX {
@@ -319,7 +316,7 @@ sift_pg_base::pg_plain_fns! {
         let out_slot = MakeSingleTupleTableSlot(row_desc(heap, plan), &raw const TTSOpsVirtual);
         let (desc, mut root_page, mut rows) = ((*out_slot).tts_tupleDescriptor, INVALID_BLOCK_NUMBER, 0u64);
         let mut roots = [0 as OffsetNumber; MaxHeapTuplesPerPage as usize];
-        let (nattrs, attrs) = ((*plan).nattrs as usize, (&raw const (*plan).attrs).cast::<AttrNumber>());
+        let attrs = slice_i32((&raw const (*plan).attrs).cast::<AttrNumber>(), (*plan).nattrs);
         heap_setscanlimits(scan, first, end - first);
         while table_scan_getnextslot(scan, ScanDirection::ForwardScanDirection, in_slot) {
             let tuple = ExecFetchSlotHeapTuple(in_slot, false, ptr::null_mut());
@@ -344,11 +341,12 @@ sift_pg_base::pg_plain_fns! {
                 ItemPointerSet(&mut root, page, root_off);
             }
             ExecClearTuple(out_slot);
-            (*(*out_slot).tts_values.add(0), *(*out_slot).tts_isnull.add(0)) = (itemptr_encode(&root) as Datum, false);
-            for i in 0..nattrs {
+            let (vals, isnulls) = (counted_mut((*out_slot).tts_values, attrs.len() + 1), counted_mut((*out_slot).tts_isnull, attrs.len() + 1));
+            (vals[0], isnulls[0]) = (itemptr_encode(&root) as Datum, false);
+            for (i, &att) in attrs.iter().enumerate() {
                 let mut isnull = false;
-                let v = slot_getattr(in_slot, c_int::from(*attrs.add(i)), &mut isnull);
-                (*(*out_slot).tts_values.add(i + 1), *(*out_slot).tts_isnull.add(i + 1)) = (v, isnull);
+                let v = slot_getattr(in_slot, c_int::from(att), &mut isnull);
+                (vals[i + 1], isnulls[i + 1]) = (v, isnull);
             }
             ExecStoreVirtualTuple(out_slot);
             if !consume(out_slot, arg) { break; }
@@ -370,31 +368,33 @@ sift_pg_base::pg_plain_fns! {
         RestrictSearchPath();
         sift_col_journal_validating.store(true, Ordering::Relaxed);
         let res = sift_pg_base::pg::pg_try_call(|| {
-            let n = if journals.is_null() { 0 } else { (*journals).length };
+            let j_elems = if journals.is_null() { &[] } else { slice_i32((*journals).elements, (*journals).length) };
+            let n = j_elems.len() as c_int;
             let (mut launched, mut nattrs, mut workers, mut work_kb) = (0 as c_int, 0i32, 0i32, 0i32);
-            let indexes = palloc0((n.max(0) as usize) * size_of::<JournalIndex>()).cast::<JournalIndex>();
-            let indkeys = palloc((n.max(1) as usize) * size_of::<[i16; 2]>()).cast::<[i16; 2]>();
-            let lanes = palloc((n.max(1) as usize) * size_of::<[i16; 2]>()).cast::<[i16; 2]>();
-            let attrs = palloc(((n.max(0) as usize * 2).max(1)) * size_of::<i16>()).cast::<i16>();
+            let indexes = palloc0(j_elems.len() * size_of::<JournalIndex>()).cast::<JournalIndex>();
+            let indkeys = palloc(j_elems.len().max(1) * size_of::<[i16; 2]>()).cast::<[i16; 2]>();
+            let lanes = palloc(j_elems.len().max(1) * size_of::<[i16; 2]>()).cast::<[i16; 2]>();
+            let attrs = palloc((j_elems.len() * 2).max(1) * size_of::<i16>()).cast::<i16>();
             let (blocks, mut first, mut rows) = (RelationGetNumberOfBlocks(heap), 0 as BlockNumber, 0u64);
-            for idx in 0..(n.max(0) as usize) {
-                let rel = index_open((*(*journals).elements.add(idx)).oid_value, RowExclusiveLock as c_int);
-                (*indexes.add(idx)).rel = rel;
-                let ik = (*(*rel).rd_index).indkey.values.as_ptr();
-                *indkeys.add(idx) = [*ik.add(0), *ik.add(1)];
+            let (indexes_s, indkeys_s) = (counted_mut(indexes, j_elems.len()), counted_mut(indkeys, j_elems.len().max(1)));
+            for (idx, elem) in j_elems.iter().enumerate() {
+                let rel = index_open(elem.oid_value, RowExclusiveLock as c_int);
+                indexes_s[idx].rel = rel;
+                let ik = (*(*rel).rd_index).indkey.values.as_slice(2);
+                indkeys_s[idx] = [ik[0], ik[1]];
             }
             let can_par = (*(*heap).rd_rel).relpersistence != TEMP_REL_PERSISTENCE && !IsInParallelMode() && !IsSubTransaction();
             crate::f2::scope::store::sibling::sift_rs_f2b_plan_journal_fill(
                 indkeys.as_ref(), n as u32, blocks, can_par, max_parallel_workers, max_parallel_maintenance_workers,
                 sift_pg_runtime::crt::memtrack::sift_mem_maint_kb(), attrs.as_mut(), Some(&mut nattrs), lanes.as_mut(), Some(&mut workers), Some(&mut work_kb),
             );
-            for i in 0..(n.max(0) as usize) {
-                let j = &mut *indexes.add(i);
+            let lanes_s = counted_mut(lanes, j_elems.len().max(1));
+            for (j, &lane) in indexes_s.iter_mut().zip(&lanes_s[..j_elems.len()]) {
                 let mut iv = MaybeUninit::<IndexVacuumInfo>::zeroed();
                 let ivp = iv.as_mut_ptr();
                 ((*ivp).index, (*ivp).heaprel, (*ivp).report_progress, (*ivp).estimated_count, (*ivp).message_level, (*ivp).num_heap_tuples) =
                     (j.rel, heap, true, true, DEBUG2 as c_int, f64::from((*(*heap).rd_rel).reltuples));
-                j.lanes = *lanes.add(i);
+                j.lanes = lane;
                 pgstat_progress_update_param(PROGRESS_CREATEIDX_PHASE, PROGRESS_CREATEIDX_PHASE_VALIDATE_IDXSCAN);
                 j.info = BuildIndexInfo(j.rel);
                 (*j.info).ii_Concurrent = true;
@@ -404,10 +404,9 @@ sift_pg_base::pg_plain_fns! {
             }
             let psz = offset_of!(JournalScan, attrs) + (nattrs.max(0) as usize) * size_of::<AttrNumber>();
             let plan = palloc0(psz).cast::<JournalScan>();
-            ((*plan).common.heaprelid, (*plan).common.indexrelid, (*plan).common.isconcurrent) = (RelationGetRelid(heap), (*(*journals).elements.add(0)).oid_value, true);
+            ((*plan).common.heaprelid, (*plan).common.indexrelid, (*plan).common.isconcurrent) = (RelationGetRelid(heap), j_elems[0].oid_value, true);
             ((*plan).blocks, (*plan).workers, (*plan).nattrs) = (blocks, workers, nattrs);
-            let dst_attrs = (&raw mut (*plan).attrs).cast::<AttrNumber>();
-            for i in 0..(nattrs.max(0) as usize) { *dst_attrs.add(i) = *attrs.add(i); }
+            counted_mut((&raw mut (*plan).attrs).cast::<AttrNumber>(), nattrs).copy_from_slice(slice_i32(attrs, nattrs));
             let mut fill = JournalFill { heap, indexes, nindexes: n, page: INVALID_BLOCK_NUMBER };
             pgstat_progress_update_param(PROGRESS_CREATEIDX_PHASE, PROGRESS_CREATEIDX_PHASE_VALIDATE_TABLESCAN);
             pgstat_progress_update_param(PROGRESS_SCAN_BLOCKS_TOTAL, i64::from(blocks));
@@ -418,19 +417,18 @@ sift_pg_base::pg_plain_fns! {
                 let desc = row_desc(heap, plan);
                 let sl = MakeSingleTupleTableSlot(desc, &raw const TTSOpsMinimalTuple);
                 if sift_pg_runtime::crt::host::worker_par::sift_par_setup(ldr.cast(), c"sift_scope_journal_worker".as_ptr(), workers, psz, (workers as usize) * JOURNAL_QUEUE_BYTES, snap.cast()) {
-                    let (src_b, dst_b) = (plan.cast::<u8>(), (*ldr).shared.cast::<u8>());
-                    for i in 0..psz { *dst_b.add(i) = *src_b.add(i); }
-                    for w in 0..(workers as usize) { shm_mq_set_receiver(shm_mq_create((*ldr).parts.cast::<u8>().add(w * JOURNAL_QUEUE_BYTES).cast(), JOURNAL_QUEUE_BYTES), MyProc); }
+                    copy_opt(plan.cast::<u8>(), (*ldr).shared.cast::<u8>(), psz);
+                    let parts = counted_mut((*ldr).parts.cast::<[u8; JOURNAL_QUEUE_BYTES]>(), workers);
+                    for part in parts.iter_mut() { shm_mq_set_receiver(shm_mq_create(part.as_mut_ptr().cast(), JOURNAL_QUEUE_BYTES), MyProc); }
                     if sift_pg_runtime::crt::host::worker_par::sift_par_launch(ldr.cast(), c"scope journal validation".as_ptr(), (*indexes).rel.cast(), workers, ptr::null_mut()) {
                         let par_res = sift_pg_base::pg::pg_try_call(|| {
                             launched = (*(*ldr).pcxt).nworkers_launched;
-                            for w in 0..(launched.max(0) as usize) {
-                                let q = (*ldr).parts.cast::<u8>().add(w * JOURNAL_QUEUE_BYTES).cast::<shm_mq>();
-                                let h = shm_mq_attach(q, (*(*ldr).pcxt).seg, (*(*(*ldr).pcxt).worker.add(w)).bgwhandle);
+                            for (part, wk) in parts.iter_mut().zip(slice_i32((*(*ldr).pcxt).worker, launched)) {
+                                let h = shm_mq_attach(part.as_mut_ptr().cast(), (*(*ldr).pcxt).seg, wk.bgwhandle);
                                 let (mut nb, mut dt) = (0usize, ptr::null_mut::<RawVoid>());
                                 while shm_mq_receive(h, &raw mut nb, &raw mut dt, false) == shm_mq_result::SHM_MQ_SUCCESS {
-                                    let (copy, src) = (palloc(nb).cast::<u8>(), dt.cast::<u8>());
-                                    for i in 0..nb { *copy.add(i) = *src.add(i); }
+                                    let copy = palloc(nb).cast::<u8>();
+                                    copy_opt(dt.cast::<u8>(), copy, nb);
                                     ExecStoreMinimalTuple(copy.cast(), sl, true);
                                     tuplestore_puttupleslot(ts, sl);
                                     rows += 1;
@@ -456,8 +454,7 @@ sift_pg_base::pg_plain_fns! {
                 errmsg_internal(c"sift scope journal validation: pairs_heap_scans=%d workers_launched=%d rows_examined=%llu journals=%d".as_ptr(), c_int::from(blocks != 0), launched, rows, n);
                 errfinish(c"scope_pg.rs".as_ptr(), line!() as c_int, c"scope_journal_fill".as_ptr());
             }
-            for i in 0..(n.max(0) as usize) {
-                let j = &mut *indexes.add(i);
+            for j in counted_mut(indexes, n) {
                 tuplesort_end(j.tids);
                 index_insert_cleanup(j.rel, j.info);
                 index_close(j.rel, NoLock as c_int);
@@ -484,10 +481,10 @@ sift_pg_base::pg_plain_fns! {
     pub(super) sift_sc_pair(index: *mut HostRel, member: i16, key: i16, unique: *mut bool) -> bool => {
         let idx: Relation = index.cast();
         let i = &*(*idx).rd_index;
-        let ik = i.indkey.values.as_ptr();
+        let ik = i.indkey.values.as_slice(2);
         *unique = i.indisunique;
         (*(*idx).rd_rel).relam == BTREE_AM_OID && i.indimmediate && i.indisvalid && i.indisready && i.indnatts == 2 && i.indnkeyatts == 2
-            && ((*ik.add(0) == member && *ik.add(1) == key) || (*ik.add(0) == key && *ik.add(1) == member))
+            && ((ik[0] == member && ik[1] == key) || (ik[0] == key && ik[1] == member))
     };
     pub(super) sift_sc_count_btree() -> () => {
         #[cfg(feature = "testing")]
@@ -500,7 +497,8 @@ sift_pg_base::pg_plain_fns! {
         sift_pg_runtime::crt::host::worker_par::sift_par_worker_begin(w.as_mut_ptr().cast(), toc.cast());
         let wp = w.as_ptr();
         let plan = (*wp).shared.cast::<JournalScan>();
-        let q = (*wp).parts.cast::<u8>().add((id as usize) * JOURNAL_QUEUE_BYTES).cast::<shm_mq>();
+        let parts = counted_mut((*wp).parts.cast::<[u8; JOURNAL_QUEUE_BYTES]>(), (*plan).workers);
+        let q = parts[id as usize].as_mut_ptr().cast::<shm_mq>();
         shm_mq_set_sender(q, MyProc);
         let h = shm_mq_attach(q, seg, ptr::null_mut());
         let s0 = crate::f2::scope::store::sibling::sift_rs_f2b_journal_range_start((*plan).blocks, (*plan).workers, id);
@@ -549,7 +547,7 @@ sift_pg_base::pg_plain_fns! {
                 let bytes = (buf.space as usize) * size_of::<i64>();
                 buf.m = if buf.m.is_null() { palloc(bytes) } else { repalloc_huge(buf.m.cast(), bytes) }.cast();
             }
-            *buf.m.add(buf.n as usize) = m;
+            counted_mut(buf.m, buf.space)[buf.n as usize] = m;
             buf.n += 1;
         }
         !buf.over

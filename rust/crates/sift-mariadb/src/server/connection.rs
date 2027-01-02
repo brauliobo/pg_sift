@@ -19,15 +19,16 @@ pub struct Connection(NonNull<Mysql>);
 impl Connection {
     pub fn open() -> Result<Self, SiftError> {
         let refused = || SiftError::invalid("sift: could not open a local connection to the server");
-        // SAFETY: a null argument asks for a new handle, which `Self` closes.
-        let handle = Self(NonNull::new(unsafe { (service().init)(core::ptr::null_mut()) }).ok_or_else(refused)?);
-        // SAFETY: the handle is new and not connected.
-        if unsafe { (service().real_connect_local)(handle.0.as_ptr()) }.is_null() {
-            return Err(refused());
+        let svc = service();
+        // SAFETY: a null argument asks for a new handle, which `Self` closes; connect + charset use that handle.
+        unsafe {
+            let handle = Self(NonNull::new((svc.init)(core::ptr::null_mut())).ok_or_else(refused)?);
+            if (svc.real_connect_local)(handle.0.as_ptr()).is_null() {
+                return Err(refused());
+            }
+            (svc.set_character_set)(handle.0.as_ptr(), c"utf8mb4".as_ptr());
+            Ok(handle)
         }
-        // SAFETY: the handle is connected; the name is NUL-terminated.
-        unsafe { (service().set_character_set)(handle.0.as_ptr(), c"utf8mb4".as_ptr()) };
-        Ok(handle)
     }
 
     /// Runs a statement and shows each of its rows as it arrives. The first error, of the statement, of `each` or of the stream, is returned.
@@ -46,15 +47,16 @@ impl Connection {
     }
 
     fn run(&mut self, statement: &str) -> Result<Rows<'_>, SiftError> {
+        let svc = service();
         // SAFETY: the handle is connected and has no open result, because `Rows` borrows it; the statement is as long as it says.
-        let rows = unsafe {
-            let failed =
-                (service().real_query)(self.0.as_ptr(), statement.as_ptr().cast(), statement.len() as c_ulong) != 0;
-            if failed { None } else { NonNull::new((service().use_result)(self.0.as_ptr())) }
+        let (handle, columns) = unsafe {
+            let failed = (svc.real_query)(self.0.as_ptr(), statement.as_ptr().cast(), statement.len() as c_ulong) != 0;
+            let handle = (!failed)
+                .then(|| NonNull::new((svc.use_result)(self.0.as_ptr())))
+                .flatten()
+                .ok_or_else(|| self.failure())?;
+            (handle, (svc.num_fields)(handle.as_ptr()))
         };
-        let handle = rows.ok_or_else(|| self.failure())?;
-        // SAFETY: the result is open.
-        let columns = unsafe { (service().num_fields)(handle.as_ptr()) };
         Ok(Rows { handle, columns, connection: PhantomData })
     }
 

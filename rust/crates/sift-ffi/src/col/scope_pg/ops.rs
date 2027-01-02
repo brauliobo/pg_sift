@@ -63,9 +63,10 @@ sift_pg_base::pg_try_status_fns! {
         let mut atts: *mut Bitmapset = ptr::null_mut();
         *count = 0;
         pull_varattnos(index_predicate(index).cast(), 1, &raw mut atts);
+        let out = counted_mut(attrs, 32usize);
         for x in bms_iter(atts) {
             if *count >= 32 { break; }
-            *attrs.add(*count as usize) = (x + FIRST_LOW_INVALID_HEAP_ATT) as i16;
+            out[*count as usize] = (x + FIRST_LOW_INVALID_HEAP_ATT) as i16;
             *count += 1;
         }
     };
@@ -105,9 +106,9 @@ sift_pg_base::pg_try_status_fns! {
             let mut scan = MaybeUninit::<sift_pg_f1::conn::pg::dispatch::SiftConnProbeScanC>::zeroed();
             sift_pg_f1::conn::pg::fill::sift_conn_probe_reads(p.as_mut(), member, 0);
             sift_pg_f1::conn::pg::fill::sift_conn_probe_open(p.as_ref(), scan.as_mut_ptr().as_mut());
-            for i in 0..((*groups).n as usize) {
+            for &k in slice_i32((*groups).keys, (*groups).n as i32) {
                 if buf.over { break; }
-                sift_pg_f1::conn::pg::fill::sift_conn_probe_key(&*p, &mut *scan.as_mut_ptr(), *(*groups).keys.add(i), member_of_group_cb, PgRef::from_raw((&raw mut buf).cast()));
+                sift_pg_f1::conn::pg::fill::sift_conn_probe_key(&*p, &mut *scan.as_mut_ptr(), k, member_of_group_cb, PgRef::from_raw((&raw mut buf).cast()));
             }
             sift_pg_f1::conn::pg::fill::sift_conn_probe_close(scan.as_mut_ptr().as_mut());
         }
@@ -215,7 +216,7 @@ sift_pg_base::pg_try_status_fns! {
                         let bytes = (cap as usize) * size_of::<Oid>();
                         arr = if arr.is_null() { palloc(bytes) } else { repalloc_huge(arr.cast(), bytes) }.cast();
                     }
-                    *arr.add(n as usize) = (*d).objoid;
+                    counted_mut(arr, cap)[n as usize] = (*d).objoid;
                     n += 1;
                 }
             }
@@ -228,9 +229,10 @@ sift_pg_base::pg_try_status_fns! {
         *used = !sift_pg_f1::conn::pg::io::sift_conn_children(index).is_null() || !sift_pg_col::scope::tramps::sift_scope_users(index).is_null();
     };
     sift_sc_validate_group(heap: u32, xmin: *mut u32, journals: *const u32, count: i32) => {
+        let jlist = slice_i32(journals, count);
         let mut group: *mut List = ptr::null_mut();
-        for i in 0..(count.max(0) as usize) { group = lappend_oid(group, *journals.add(i)); }
-        let mut phase = JournalPhase { what: c"waiting for the writers of the table".as_ptr(), journal: if group.is_null() { INVALID_OID } else { (*(*group).elements.add(0)).oid_value } };
+        for &oid in jlist { group = lappend_oid(group, oid); }
+        let mut phase = JournalPhase { what: c"waiting for the writers of the table".as_ptr(), journal: jlist.first().copied().unwrap_or(INVALID_OID) };
         let mut cb = ErrorContextCallback { previous: error_context_stack, callback: Some(jphase_ctx_cb), arg: (&raw mut phase).cast() };
         error_context_stack = &raw mut cb;
         let res = sift_pg_base::pg::pg_try_call(|| {
@@ -258,8 +260,8 @@ sift_pg_base::pg_try_status_fns! {
         let res = sift_pg_base::pg::pg_try_call(|| WaitForOlderSnapshots(xmin, false));
         error_context_stack = cb.previous;
         if let Err(e) = res { reraise_err(e); }
-        for i in 0..(count.max(0) as usize) {
-            sift_pg_runtime::crt::catalog_callbacks::sift_index_set_state(*journals.add(i), INDEX_CREATE_SET_VALID);
+        for &oid in slice_i32(journals, count) {
+            sift_pg_runtime::crt::catalog_callbacks::sift_index_set_state(oid, INDEX_CREATE_SET_VALID);
             CommandCounterIncrement();
         }
     };

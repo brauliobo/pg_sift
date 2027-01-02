@@ -78,7 +78,7 @@ pub const fn is_amd_slow_pdep(vendor_ebx: u32, vendor_ecx: u32, vendor_edx: u32,
 #[cfg(all(not(feature = "simd-none"), not(miri), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "xsave")]
-unsafe fn xgetbv0_xsave() -> u64 {
+fn xgetbv0_xsave() -> u64 {
     // SAFETY: Caller verified CPUID.1:ECX.OSXSAVE (bit 27) is set before calling.
     unsafe { core::arch::x86_64::_xgetbv(0) }
 }

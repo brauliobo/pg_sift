@@ -1,3 +1,4 @@
-5287
+5297
 +238	moved from the text index of PostgreSQL: the decoders of term frequencies, and their safe entry for the embedded hosts
 +8	the checksum with a hole for its own field, in place of the tables in other crates
++10	unsafe-ffi-small: replace 67 ptr-arith ops with slices/copies, lift 10 unsafe fns, and cut 15 unsafe blocks

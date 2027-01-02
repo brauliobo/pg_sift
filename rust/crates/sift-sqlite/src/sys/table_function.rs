@@ -235,8 +235,9 @@ impl<F> Table<F> {
         // SAFETY: the copy is null or has room for the message and a zero. The message before it is null or such a copy.
         unsafe {
             if !copy.is_null() {
-                copy.copy_from_nonoverlapping(message.as_ptr(), message.len());
-                *copy.add(message.len()) = 0;
+                let dst = slice::from_raw_parts_mut(copy, message.len() + 1);
+                dst[..message.len()].copy_from_slice(message.as_bytes());
+                dst[message.len()] = 0;
             }
             (self.functions.free)(self.base.zErrMsg.replace(copy.cast()).cast());
         }

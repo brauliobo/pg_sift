@@ -73,11 +73,19 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_f2_store_rel: crate::f2::storage::part::marks::sift_f2_store_rel,
     sift_f2_store_scan_close: |s| unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_close(s.cast()) },
     count_store_morsel_rows: |s, refp, first, n| unsafe {
-        let mut rows = 0;
+        let mut rows = 0u64;
         crate::f2::storage::store::scan::sift_f2_store_scan_morsel(&mut *s.cast(), &*refp.cast(), first, n, |batch| {
-            for row in 0..batch.n as usize {
-                if batch.live.is_null() || (*batch.live.add(row / 64) >> (row % 64)) & 1 != 0 {
-                    rows += 1;
+            let nrows = batch.n as usize;
+            if batch.live.is_null() {
+                rows += nrows as u64;
+            } else {
+                let words = sift_pg_base::slice_i32(batch.live, nrows.div_ceil(64) as i32);
+                let (full, rem) = (nrows / 64, nrows % 64);
+                rows += words[..full].iter().map(|w| u64::from(w.count_ones())).sum::<u64>();
+                if rem != 0
+                    && let Some(&tail) = words.get(full)
+                {
+                    rows += u64::from((tail & ((1u64 << rem) - 1)).count_ones());
                 }
             }
             Ok(())

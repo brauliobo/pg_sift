@@ -27,17 +27,16 @@ pub struct Signature {
 
 /// The arguments of one call.
 #[derive(Copy, Clone, Debug)]
-pub struct Args<'a>(&'a UdfArgs);
+pub struct Args<'a> {
+    args: &'a [*mut c_char],
+    lengths: &'a [c_ulong],
+    arg_type: &'a [c_uint],
+}
 
 impl<'a> Args<'a> {
     fn value(self, i: usize, kind: Kind) -> Option<(*const c_char, usize)> {
-        if i >= self.0.arg_count as usize {
-            return None;
-        }
-        // SAFETY: the three arrays have `arg_count` entries.
-        let (at, len, given) =
-            unsafe { (*self.0.args.add(i), *self.0.lengths.add(i) as usize, *self.0.arg_type.add(i)) };
-        (!at.is_null() && given == code(kind)).then_some((at.cast_const(), len))
+        let (&at, &len, &given) = (self.args.get(i)?, self.lengths.get(i)?, self.arg_type.get(i)?);
+        (!at.is_null() && given == code(kind)).then_some((at.cast_const(), len as usize))
     }
 
     /// The bytes of a text argument; `None` when it is NULL or not given.
@@ -117,13 +116,13 @@ pub struct State<S> {
 }
 
 /// The pointers of a call that takes a row or returns a result.
-#[derive(Copy, Clone, Debug)]
-pub struct Call {
-    pub init: *mut UdfInit,
-    pub args: *mut UdfArgs,
-    pub length: *mut c_ulong,
-    pub is_null: *mut c_char,
-    pub error: *mut c_char,
+#[derive(Debug)]
+pub struct Call<'a> {
+    pub init: &'a mut UdfInit,
+    pub args: &'a UdfArgs,
+    pub length: Option<&'a mut c_ulong>,
+    pub is_null: Option<&'a mut c_char>,
+    pub error: &'a mut c_char,
 }
 
 /// Runs a call of the server: an error or a panic becomes an SQL error and `None`.
@@ -140,23 +139,31 @@ fn guarded<T>(error: &mut c_char, body: impl FnOnce() -> Result<T, SiftError>) -
     None
 }
 
-impl Call {
+impl Call<'_> {
     /// # Safety
-    /// The pointers are those of one call of the server, after `init::<S>` of the same function succeeded.
+    /// `init` was set up by `init::<S>` of the same function, and `args` has `arg_count` entries.
     unsafe fn run<S, V: Value>(self, body: impl FnOnce(&mut S, Args<'_>) -> Result<Option<V>, SiftError>) -> V::Raw {
-        // SAFETY: the server gives these for the time of the call and makes one call at a time for a function in a statement.
-        let (state, args, error) =
-            unsafe { (&mut *(*self.init).ptr.cast::<State<S>>(), Args(&*self.args), &mut *self.error) };
-        let value = guarded(error, || body(&mut state.value, args)).flatten();
-        let Some(value) = value else {
-            // SAFETY: null for calls without a result, else a flag of this call.
-            if let Some(is_null) = unsafe { self.is_null.as_mut() } {
+        let n = self.args.arg_count as usize;
+        // SAFETY: `init.ptr` owns `State<S>` for this call, and the three `UdfArgs` arrays have `n` entries.
+        let (state, args) = unsafe {
+            let args = if n == 0 {
+                Args { args: &[], lengths: &[], arg_type: &[] }
+            } else {
+                Args {
+                    args: core::slice::from_raw_parts(self.args.args, n),
+                    lengths: core::slice::from_raw_parts(self.args.lengths, n),
+                    arg_type: core::slice::from_raw_parts(self.args.arg_type, n),
+                }
+            };
+            (&mut *self.init.ptr.cast::<State<S>>(), args)
+        };
+        let Some(value) = guarded(self.error, || body(&mut state.value, args)).flatten() else {
+            if let Some(is_null) = self.is_null {
                 *is_null = 1;
             }
             return V::NULL;
         };
-        // SAFETY: null for calls without a text, else a number of this call.
-        value.give(&mut state.kept, unsafe { self.length.as_mut() })
+        value.give(&mut state.kept, self.length)
     }
 
     /// # Safety
@@ -182,17 +189,12 @@ impl Call {
 }
 
 /// The body of `<name>_init`: 1 with a message when the call does not fit the signature.
-///
-/// # Safety
-/// The pointers are those the server gives to an init function: `message` has room for `MYSQL_ERRMSG_SIZE` bytes.
-pub unsafe fn init<S: Default>(
-    init: *mut UdfInit,
-    args: *mut UdfArgs,
-    message: *mut c_char,
+pub fn init<S: Default>(
+    init: &mut UdfInit,
+    args: &mut UdfArgs,
+    message: &mut [c_char; MYSQL_ERRMSG_SIZE],
     signature: &Signature,
 ) -> c_char {
-    // SAFETY: the server gives both structures for the time of this call.
-    let (init, args) = unsafe { (&mut *init, &mut *args) };
     let given = args.arg_count as usize;
     let refusal = super::process::wrong_series().or_else(|| {
         let fits = (signature.required..=signature.kinds.len()).contains(&given);
@@ -200,15 +202,16 @@ pub unsafe fn init<S: Default>(
     });
     if let Some(text) = refusal {
         let shown = &text.as_bytes()[..text.len().min(MYSQL_ERRMSG_SIZE - 1)];
-        // SAFETY: the server gives a buffer of this size for the time of the call.
-        let message = unsafe { core::slice::from_raw_parts_mut(message.cast::<u8>(), MYSQL_ERRMSG_SIZE) };
-        message[..shown.len()].copy_from_slice(shown);
+        for (slot, &byte) in message.iter_mut().zip(shown) {
+            *slot = byte as c_char;
+        }
         message[shown.len()] = 0;
         return 1;
     }
-    for (i, &kind) in signature.kinds.iter().enumerate().take(given) {
+    if given > 0 && !args.arg_type.is_null() {
         // SAFETY: `arg_type` has `arg_count` entries.
-        unsafe { *args.arg_type.add(i) = code(kind) };
+        let arg_types = unsafe { core::slice::from_raw_parts_mut(args.arg_type, given) };
+        arg_types.iter_mut().zip(signature.kinds).for_each(|(slot, &kind)| *slot = code(kind));
     }
     init.maybe_null = c_char::from(signature.nullable);
     if let Some(longest) = signature.max_length {
@@ -222,16 +225,16 @@ pub unsafe fn init<S: Default>(
 ///
 /// # Safety
 /// `init::<S>` succeeded for this structure, and no call of the function follows.
-pub unsafe fn deinit<S>(init: *mut UdfInit) {
+pub unsafe fn deinit<S>(init: &mut UdfInit) {
     // SAFETY: the box of `init`, given back once.
-    drop(unsafe { Box::from_raw((*init).ptr.cast::<State<S>>()) });
+    drop(unsafe { Box::from_raw(init.ptr.cast::<State<S>>()) });
 }
 
 /// The body of `<name>_clear`: a new group begins.
 ///
 /// # Safety
 /// As `Call::add`.
-pub unsafe fn clear<A: Aggregate>(init: *mut UdfInit) {
+pub unsafe fn clear<A: Aggregate>(init: &mut UdfInit) {
     // SAFETY: the state of this aggregate, which no other call uses now.
-    unsafe { (*(*init).ptr.cast::<State<A>>()).value = A::default() };
+    unsafe { (*init.ptr.cast::<State<A>>()).value = A::default() };
 }

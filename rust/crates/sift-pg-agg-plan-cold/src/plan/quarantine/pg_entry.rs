@@ -22,8 +22,7 @@ use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, QuarKey, QuarShm, QuarS
 use sift_pg_sys::pg::{GetCurrentTimestamp, GetTopTransactionIdIfAny};
 #[inline]
 pub(crate) fn my_database_id() -> u32 {
-    // SAFETY: `MyDatabaseId` is a plain `Oid` backend global initialized at connection startup.
-    unsafe { MyDatabaseId }
+    MyDatabaseId
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -83,10 +82,10 @@ sift_pg_base::pg_backend_local! {
 }
 unsafe extern "C" {
     pub static mut sift_on_corruption: c_int;
-    pub static MyDatabaseId: u32;
-    static MyDatabaseTableSpace: u32;
-    pub static IsUnderPostmaster: bool;
-    static ParallelWorkerNumber: c_int;
+    pub safe static MyDatabaseId: u32;
+    safe static MyDatabaseTableSpace: u32;
+    pub safe static IsUnderPostmaster: bool;
+    safe static ParallelWorkerNumber: c_int;
     pub fn RelationIdGetRelation(relid: u32) -> *mut sift_abi::HostRel;
     pub fn unpack_sql_state(sqlerrcode: c_int) -> *const c_char;
     pub fn LocalExecuteInvalidationMessage(msg: *mut core::ffi::c_char);
@@ -318,8 +317,7 @@ pub(crate) fn in_recovery() -> bool {
     unsafe { RecoveryInProgress() }
 }
 pub(crate) fn under_postmaster() -> bool {
-    // SAFETY: a plain `bool` global of the backend.
-    unsafe { IsUnderPostmaster }
+    IsUnderPostmaster
 }
 pub(crate) fn current_timestamp() -> i64 {
     GetCurrentTimestamp()
@@ -336,13 +334,7 @@ pub fn sift_quar_is_sift_index(rel: &HostRel) -> bool {
 }
 pub fn quar_host_file_current(e: &CQuarEntry) -> Result<bool, SiftError> {
     let (found, rel, spc) = entry_pg_relation_info(e.indexoid)?;
-    Ok(if found {
-        // SAFETY: `MyDatabaseTableSpace` is a plain `Oid` backend global.
-        let my_ts = unsafe { MyDatabaseTableSpace };
-        sift_quarantine::inspection::rel_file_matches(rel, spc, my_ts, e.file.rel, e.file.spc)
-    } else {
-        false
-    })
+    Ok(found && sift_quarantine::inspection::rel_file_matches(rel, spc, MyDatabaseTableSpace, e.file.rel, e.file.spc))
 }
 pub fn quar_host_db_exists(db: u32) -> Result<bool, SiftError> {
     entry_pg_database(db)
@@ -398,8 +390,7 @@ pub fn quar_host_has_top_xid() -> bool {
     GetTopTransactionIdIfAny() != 0
 }
 pub fn is_parallel_worker() -> bool {
-    // SAFETY: `ParallelWorkerNumber` is a plain `c_int` backend global.
-    unsafe { ParallelWorkerNumber >= 0 }
+    ParallelWorkerNumber >= 0
 }
 pub fn sift_quar_entries() -> c_int {
     core_limits()[2] as i32

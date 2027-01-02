@@ -19,9 +19,6 @@ pub const SYS: SysHooks = SysHooks {
         crate::sys::crt::errctx_extlock::sift_errctx_push(core::ptr::from_mut(a0).cast(), a1)
     },
     #[cfg(feature = "host-pg")]
-    #[cfg(feature = "host-pg")]
-    #[cfg(feature = "host-pg")]
-    #[cfg(feature = "host-pg")]
     gensort_begin: crate::sys::crt::gen_sort::gensort_begin,
     #[cfg(feature = "host-pg")]
     gensort_drain: crate::sys::crt::gen_sort::gensort_drain,

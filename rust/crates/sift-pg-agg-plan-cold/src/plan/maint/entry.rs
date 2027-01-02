@@ -12,20 +12,18 @@ use sift_abi::{HostMaintOps, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftSegEntry;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::pg_entry;
 use sift_pg_base::zero::FromZeros;
 /* ---- Maintenance orchestration entrypoints ---- */
 /// Runs `f` for a use of `index`, and raises its error in the server.
-fn on_index<T>(index: &HostRel, out: T, f: impl FnOnce(&mut T) -> Result<(), SiftError>) -> T {
+fn on_index<T>(index: &HostRel, mut out: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     // SAFETY: `index` is open, and a server error leaves no state of this frame half done.
-    unsafe { pg_result_out(index.as_ptr(), out, f) }
+    unsafe { pg_result(index.as_ptr(), || Ok(out = f()?)) };
+    out
 }
 pub fn sift_mops_of(index: &HostRel) -> Option<&'static HostMaintOps> {
-    on_index(index, None, |ops| {
-        *ops = sift_rs_mops_of(index)?;
-        Ok(())
-    })
+    on_index(index, None, || sift_rs_mops_of(index))
 }
 pub unsafe extern "C" fn sift_maint_inputs(
     index: *mut sift_abi::HostRel,
@@ -49,10 +47,7 @@ pub extern "C" fn promote_locked(
     propagate: bool,
 ) -> c_int {
     let (Some(ops), Some(index)) = (ops, index) else { return 0 };
-    on_index(index, 0, |n| {
-        *n = sift_rs_mops_promote_locked(ops, index, seal_active, propagate)?;
-        Ok(())
-    })
+    on_index(index, 0, || sift_rs_mops_promote_locked(ops, index, seal_active, propagate))
 }
 #[pg_entry(relation = index)]
 pub fn sift_mops_promote(ops: &HostMaintOps, index: &HostRel, wait: bool, limit: c_int) -> Result<c_int, SiftError> {
@@ -76,13 +71,12 @@ pub fn sift_mops_self_promote(ops: &HostMaintOps, index: &HostRel) -> Result<(),
 }
 /// Rewrites the index; `promoted` gets the rows of a seal that the rewrite made.
 pub fn sift_mops_rewrite_ex(ops: &HostMaintOps, index: &HostRel, promoted: &mut c_int) -> c_int {
-    on_index(index, -1, |n| {
+    on_index(index, -1, || {
         let (rewritten, sealed) = sift_rs_mops_rewrite_ex(ops, index)?;
         if let Some(val) = sealed {
             *promoted = val;
         }
-        *n = rewritten;
-        Ok(())
+        Ok(rewritten)
     })
 }
 #[pg_entry(relation = index)]
@@ -91,16 +85,10 @@ pub fn sift_mops_rewrite(ops: &HostMaintOps, index: &HostRel) -> Result<c_int, S
 }
 /* ---- Quarantine orchestration entrypoints ---- */
 pub fn sift_quarantine_needs_mark(index: &HostRel) -> bool {
-    on_index(index, false, |out| {
-        *out = sift_rs_quar_orch_needs_mark(index)?;
-        Ok(())
-    })
+    on_index(index, false, || sift_rs_quar_orch_needs_mark(index))
 }
 pub(crate) fn index_quarantined(index: &HostRel) -> bool {
-    on_index(index, false, |out| {
-        *out = sift_rs_quar_orch_is_quarantined(index)?;
-        Ok(())
-    })
+    on_index(index, false, || sift_rs_quar_orch_is_quarantined(index))
 }
 pub unsafe extern "C" fn sift_index_quarantined(index: *mut sift_abi::HostRel) -> bool {
     // SAFETY: C passes an open relation.
@@ -117,11 +105,9 @@ pub unsafe extern "C" fn sift_quarantine_cost(
 ) -> bool {
     // SAFETY: C passes an open relation.
     let index = unsafe { &*index };
-    let estimate = on_index(index, None, |out| {
-        *out = sift_rs_quar_orch_cost(index, index_pages)?;
-        Ok(())
-    });
-    let Some(estimate) = estimate else { return false };
+    let Some(estimate) = on_index(index, None, || sift_rs_quar_orch_cost(index, index_pages)) else {
+        return false;
+    };
     // SAFETY: C passes five writable slots.
     unsafe { (*startup, *total, *selectivity, *correlation, *pages) = estimate };
     true
@@ -129,13 +115,10 @@ pub unsafe extern "C" fn sift_quarantine_cost(
 pub unsafe extern "C" fn sift_quarantine_reason(index: *mut sift_abi::HostRel) -> *mut c_char {
     // SAFETY: C passes an open relation.
     let index = unsafe { &*index };
-    on_index(index, ptr::null_mut(), |out| {
-        *out = sift_rs_quar_orch_reason(index)?;
-        Ok(())
-    })
+    on_index(index, ptr::null_mut(), || sift_rs_quar_orch_reason(index))
 }
 fn stopped(index: &HostRel, kind: u32) {
-    on_index(index, (), |()| sift_rs_quar_orch_skip(index, kind, true));
+    on_index(index, (), || sift_rs_quar_orch_skip(index, kind, true));
 }
 pub unsafe extern "C" fn sift_quarantine_stopped(index: *mut sift_abi::HostRel, kind: u32) {
     // SAFETY: C passes an open relation.
@@ -157,11 +140,7 @@ pub unsafe extern "C" fn sift_quarantine_run(
     arg: *mut c_void,
 ) -> bool {
     let Some(index) = index else { return false };
-    let skip = on_index(index, false, |skip| {
-        *skip = sift_rs_quar_orch_should_skip_run(index, kind)?;
-        Ok(())
-    });
-    if skip {
+    if on_index(index, false, || sift_rs_quar_orch_should_skip_run(index, kind)) {
         stopped(index, kind);
         return false;
     }
@@ -170,8 +149,8 @@ pub unsafe extern "C" fn sift_quarantine_run(
     true
 }
 pub fn sift_quarantine_mark(index: &HostRel) {
-    on_index(index, (), |()| sift_rs_quar_orch_mark(index));
+    on_index(index, (), || sift_rs_quar_orch_mark(index));
 }
 pub fn sift_quarantine_for_crash(index: &HostRel, reason: &CStr) {
-    on_index(index, (), |()| sift_rs_quar_orch_for_crash(index, reason));
+    on_index(index, (), || sift_rs_quar_orch_for_crash(index, reason));
 }

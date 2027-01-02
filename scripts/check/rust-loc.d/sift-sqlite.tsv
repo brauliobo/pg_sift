@@ -1,4 +1,5 @@
-2943
+2944
 +1302	the facet table of SQLite, moved from 543 lines of C, with the page store and the interface of SQLite that the next moved paths use
 +27	bug fix: errors between C and Rust keep whether the database is damaged
 +343	moved SQLite count, unranked cursors and facet queries onto the shared Search reader
++1	unsafe-ffi-small: replace 67 ptr-arith ops with slices/copies, lift 10 unsafe fns, and cut 15 unsafe blocks
