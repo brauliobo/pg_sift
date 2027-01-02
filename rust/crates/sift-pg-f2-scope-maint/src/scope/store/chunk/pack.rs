@@ -393,7 +393,7 @@ pub(crate) fn pack_stream_chunks(
                 (old_off & SIFT_SCOPE_EXTENT_BIT) != 0
             } else {
                 has_mark_reused && old_has_cow && {
-                    sift_scope_cow_has_range(old_cow_ptr, old_off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)
+                    sift_scope_cow_has_range(old_cow_ptr.as_ref(), old_off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)
                 }
             };
             let mut borrowed = false;

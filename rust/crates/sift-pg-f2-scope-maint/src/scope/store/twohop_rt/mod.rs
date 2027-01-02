@@ -317,6 +317,27 @@ pub(super) fn note_visits(_visits: u64) {
     #[cfg(feature = "testing")]
     debug1_str(&format!("scope pair source: visits={_visits}"));
 }
+unsafe fn open_direct_reader<'a>(
+    heap: &'a HostRel,
+    index: &'a HostRel,
+    sc: &'a CScopeCfgFull,
+    snap: *mut HostSnap,
+    keys: *mut CSiftKeyMap,
+) -> Result<(PairReader<'a>, PairRel), SiftError> {
+    unsafe {
+        let reader = PairReader::new(
+            heap,
+            index,
+            &*sc.spec,
+            &*snap,
+            sift_f2s_mem_map(sc.mem.cast::<CSiftF2Mem>().as_ref()),
+            keys,
+        );
+        let direct = reader.direct()?;
+        direct.check_types(reader.spec.key_name)?;
+        Ok((reader, direct))
+    }
+}
 /// All pairs of a scope key. `intern` stores the values that have no code yet.
 ///
 /// # Safety
@@ -329,13 +350,7 @@ pub(crate) unsafe fn load_pairs(
     keys: *mut CSiftKeyMap,
     intern: bool,
 ) -> Result<*mut SiftScopePairMapC, SiftError> {
-    // SAFETY: the caller answers for all of them.
-    let reader = unsafe {
-        PairReader::new(heap, index, &*sc.spec, &*snap, sift_f2s_mem_map(sc.mem.cast::<CSiftF2Mem>().as_ref()), keys)
-    };
-    let direct = reader.direct()?;
-    // SAFETY: the declaration has a name.
-    unsafe { direct.check_types(reader.spec.key_name) }?;
+    let (reader, direct) = unsafe { open_direct_reader(heap, index, sc, snap, keys)? };
     let memory = PairMemory::new(c"scope pairs", if intern { 4 } else { 1 })?;
     let coded = intern && (reader.members.is_some() || reader.keys.is_some());
     let mut pairs = memory.lent().spool(if coded { Spooled::Pairs } else { Spooled::PairsAndKeys })?;
@@ -370,13 +385,7 @@ pub(crate) unsafe fn probe_pairs(
     if keys.is_empty() {
         return Ok(ptr::null_mut());
     }
-    // SAFETY: the caller answers for all of them.
-    let reader = unsafe {
-        PairReader::new(heap, index, &*sc.spec, &*snap, sift_f2s_mem_map(sc.mem.cast::<CSiftF2Mem>().as_ref()), key_map)
-    };
-    let direct = reader.direct()?;
-    // SAFETY: the declaration has a name.
-    unsafe { direct.check_types(reader.spec.key_name) }?;
+    let (reader, direct) = unsafe { open_direct_reader(heap, index, sc, snap, key_map)? };
     let Some(by_key) = key_index(&direct.rel, direct.btree, direct.b, direct.a)? else {
         return Ok(ptr::null_mut());
     };

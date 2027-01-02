@@ -271,13 +271,23 @@ impl ScopeOut for ParOutput {
         unsafe { (*self.writer).raw_len }
     }
 }
-#[inline]
-pub(super) unsafe fn handoff_slot(sh: *mut ScopeBuildShared, who: i32) -> *mut c_void {
-    unsafe { sh.byte_add((*sh).handoff_off + (*sh).handoff_slot as usize * who as usize).cast() }
+#[cfg(feature = "testing")]
+unsafe extern "C" {
+    static mut sift_test_granule_dir_loads: u64;
 }
 #[inline]
-pub(super) unsafe fn merge_handoff_shm(sh: *mut ScopeBuildShared) -> *mut c_void {
-    unsafe { if (*sh).merge_handoff_bytes > 0 { sh.byte_add((*sh).merge_handoff_off).cast() } else { ptr::null_mut() } }
+pub(super) fn handoff_slot(sh: &mut ScopeBuildShared, who: i32) -> *mut c_void {
+    unsafe { ptr::from_mut(sh).byte_add(sh.handoff_off + sh.handoff_slot as usize * who as usize).cast() }
+}
+#[inline]
+pub(super) fn merge_handoff_shm(sh: &mut ScopeBuildShared) -> *mut c_void {
+    unsafe {
+        if sh.merge_handoff_bytes > 0 {
+            ptr::from_mut(sh).byte_add(sh.merge_handoff_off).cast()
+        } else {
+            ptr::null_mut()
+        }
+    }
 }
 pub(super) fn handoff_open(
     sh: &mut ScopeBuildShared,
@@ -344,9 +354,9 @@ pub(super) unsafe fn participate(
     who: i32,
     wc: *mut ParWorkerCleanup,
 ) -> Result<(), SiftError> {
-    let old = sift_host_current_mcxt();
-    let mut cx = ptr::null_mut();
     unsafe {
+        let old = sift_host_current_mcxt();
+        let mut cx = ptr::null_mut();
         pg_rs_call(storage.summaries.cast(), |eb| {
             sift_pg_mcxt_create(
                 sift_pg_base::pg::context(old),
@@ -355,255 +365,243 @@ pub(super) unsafe fn participate(
                 &mut cx,
                 eb,
             )
-        })
-    };
-    if !wc.is_null() {
-        unsafe {
+        });
+        if !wc.is_null() {
             (*wc).cx = cx;
             (*wc).mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
         }
-    }
-    let mut cx_mcxt = wc.is_null().then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
-    let out = host_palloc(size_of::<CSiftHandoffWriter>(), true)?.cast::<CSiftHandoffWriter>();
-    let mem = host_palloc(size_of::<CMemTracker>(), true)?.cast::<CMemTracker>();
-    unsafe {
+        let mut cx_mcxt = wc.is_null().then(|| sift_pg_base::pg::PgMcxtGuard::switch(cx));
+        let out = host_palloc(size_of::<CSiftHandoffWriter>(), true)?.cast::<CSiftHandoffWriter>();
+        let mem = host_palloc(size_of::<CMemTracker>(), true)?.cast::<CMemTracker>();
         sift_pg_w6b_mem_init_sub(&mut *mem, c"scope_par_build", sift_pg_base::pg::context(cx), (*sh).spec.mem_budget);
-    };
-    let pcb = host_palloc(size_of::<ParCleanupCb>(), true)?.cast::<ParCleanupCb>();
-    unsafe {
+        let pcb = host_palloc(size_of::<ParCleanupCb>(), true)?.cast::<ParCleanupCb>();
         (*pcb).func = Some(par_cleanup_cb);
         (*pcb).arg = pcb.cast();
         (*pcb).mem = mem;
         (*pcb).wc = wc;
         sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(cx, pcb.cast());
-    }
-    #[cfg(feature = "testing")]
-    let usage_start = {
-        unsafe extern "C" {
-            static mut sift_test_granule_dir_loads: u64;
-        }
-        unsafe { sift_test_granule_dir_loads = 0 };
-        super::pg_leaf::usage_snap()
-    };
-    let mut store = ptr::null_mut();
-    unsafe {
+        #[cfg(feature = "testing")]
+        let usage_start = {
+            sift_test_granule_dir_loads = 0;
+            super::pg_leaf::usage_snap()
+        };
+        let mut store = ptr::null_mut();
         crate::pg_result(storage.base.cast(), || {
             sift_pg_f2_store_open(storage.base.cast::<sift_abi::HostRel>().as_ref(), &mut store)
-        })
-    };
-    let mut pm = unsafe { sift_f2s_pair_attach(&(*sh).pairs, sh.byte_add((*sh).pairs_off).cast()) }?;
-    let mut cfg = CScopeCfgFull::default();
-    let mut dim_plan = CScopeDimPlan::default();
-    unsafe { sift_f2s_storage_cfg(core::ptr::from_ref(storage).cast(), store.cast(), (*sh).ord, &mut cfg) };
-    if unsafe { (*sh).mode } == MODE_BUILD {
-        let owner = { sift_scope_am_owner(storage) };
-        unsafe {
-            cfg.mem = sift_f2s_mem_open(&*heap, &*owner.cast::<sift_abi::HostRel>(), store, &cfg, false).cast();
-            crate::pg_result(storage.summaries.cast(), || crate::scope::store::types::gate_build_scan());
-            cfg.report_progress = (*sh).report_progress;
-            cfg.nrings = (*sh).nrings;
-            cfg.ring_leaf = (*sh).ring_leaf;
-            cfg.ring_unit = (*sh).ring_unit;
-            let _ = sift_f2s_bind_maps(&mut cfg, &*store.cast(), &*(&raw const (*sh).maps).cast());
-            let _ = sift_f2s_bind_lists(&mut cfg, &*store.cast(), &(*sh).lists);
-            cfg.shape.ndims = (*sh).spec.shape.ndims;
-            cfg.shape.nrollups = (*sh).spec.shape.nrollups;
-            cfg.shape.dim_bins = (*sh).spec.shape.dim_bins;
-            cfg.shape.rollup = (*sh).spec.shape.rollup;
-            for d in 0..usize::from(cfg.shape.ndims).min(8) {
-                cfg.dim_desc[d] = *(&raw const (*sh).spec.dim_desc[d]);
-                cfg.dim_leaf[d] = i32::from((*sh).spec.dim_desc[d].leaf);
-            }
-            if (*sh).dict_n > 0 {
-                if (*sh).dict_lens_off != 0 {
-                    unpack_plan(
-                        sift_pg_base::guard::opt_slice(sh.byte_add((*sh).dict_lens_off).cast(), (*sh).dict_n as usize),
-                        sh.byte_add((*sh).dict_data_off).cast(),
-                        &mut dim_plan,
-                    )?;
-                } else {
-                    sift_pg_dim_plan_read_fs((*sh).files(), DIM_PLAN, (*sh).dict_n, (*sh).dict_bytes, &mut dim_plan)?;
+        });
+        let mut pm = { sift_f2s_pair_attach(&(*sh).pairs, sh.byte_add((*sh).pairs_off).cast()) }?;
+        let mut cfg = CScopeCfgFull::default();
+        let mut dim_plan = CScopeDimPlan::default();
+        sift_f2s_storage_cfg(core::ptr::from_ref(storage).cast(), store.cast(), (*sh).ord, &mut cfg);
+        if { (*sh).mode } == MODE_BUILD {
+            let owner = { sift_scope_am_owner(storage) };
+            {
+                cfg.mem = sift_f2s_mem_open(&*heap, &*owner.cast::<sift_abi::HostRel>(), store, &cfg, false).cast();
+                crate::pg_result(storage.summaries.cast(), || crate::scope::store::types::gate_build_scan());
+                cfg.report_progress = (*sh).report_progress;
+                cfg.nrings = (*sh).nrings;
+                cfg.ring_leaf = (*sh).ring_leaf;
+                cfg.ring_unit = (*sh).ring_unit;
+                let _ = sift_f2s_bind_maps(&mut cfg, &*store.cast(), &*(&raw const (*sh).maps).cast());
+                let _ = sift_f2s_bind_lists(&mut cfg, &*store.cast(), &(*sh).lists);
+                cfg.shape.ndims = (*sh).spec.shape.ndims;
+                cfg.shape.nrollups = (*sh).spec.shape.nrollups;
+                cfg.shape.dim_bins = (*sh).spec.shape.dim_bins;
+                cfg.shape.rollup = (*sh).spec.shape.rollup;
+                for d in 0..usize::from(cfg.shape.ndims).min(8) {
+                    cfg.dim_desc[d] = *(&raw const (*sh).spec.dim_desc[d]);
+                    cfg.dim_leaf[d] = i32::from((*sh).spec.dim_desc[d].leaf);
+                }
+                if (*sh).dict_n > 0 {
+                    if (*sh).dict_lens_off != 0 {
+                        unpack_plan(
+                            sift_pg_base::guard::opt_slice(
+                                sh.byte_add((*sh).dict_lens_off).cast(),
+                                (*sh).dict_n as usize,
+                            ),
+                            sh.byte_add((*sh).dict_data_off).cast(),
+                            &mut dim_plan,
+                        )?;
+                    } else {
+                        sift_pg_dim_plan_read_fs(
+                            (*sh).files(),
+                            DIM_PLAN,
+                            (*sh).dict_n,
+                            (*sh).dict_bytes,
+                            &mut dim_plan,
+                        )?;
+                    }
                 }
             }
         }
-    }
-    let mut scan: CScopeCursor = FromZeros::new_zeroed();
-    scan.rel = storage.base.cast();
-    scan.heap = heap;
-    scan.store = store;
-    scan.cfg = (&raw const cfg).cast();
-    scan.snap = snap;
-    scan.pm = (&raw mut pm).cast();
-    scan.input = unsafe { (&raw mut (*sh).input) };
-    unsafe {
+        let mut scan: CScopeCursor = FromZeros::new_zeroed();
+        scan.rel = storage.base.cast();
+        scan.heap = heap;
+        scan.store = store;
+        scan.cfg = (&raw const cfg).cast();
+        scan.snap = snap;
+        scan.pm = (&raw mut pm).cast();
+        scan.input = (&raw mut (*sh).input);
         pg_rs_call(storage.summaries.cast(), |e| {
             sift_pg_mcxt_create(sift_pg_base::pg::context(cx), c"sift scope scan part".as_ptr(), false, &mut scan.cx, e)
-        })
-    };
-    let mut hpb = SiftScopePoolBudgetC { used: 0, peak: 0, limit: unsafe { (*mem).budget } as u64, live_cx: cx };
-    let name_buf = handoff_name(unsafe { (*sh).mode }, who);
-    unsafe {
+        });
+        let mut hpb = SiftScopePoolBudgetC { used: 0, peak: 0, limit: { (*mem).budget } as u64, live_cx: cx };
+        let name_buf = handoff_name({ (*sh).mode }, who);
         sift_handoff_writer_init(
             out,
-            handoff_slot(sh, who).cast(),
+            handoff_slot(&mut *sh, who).cast(),
             (*sh).handoff_slot,
             &mut *(*sh).fileset.as_mut_ptr().cast(),
             name_buf.as_ptr().cast(),
             sift_pg_base::pg::context(cx),
         );
         (*out).budget = &mut hpb;
-    }
-    if !wc.is_null() {
-        unsafe { (*wc).out = out };
-    }
-    if unsafe { (*sh).mode } == MODE_MAPS {
-        loop {
-            if sift_pg_w6a_maint_step_lock_waiter() {
-                unsafe {
-                    (*sh).next_map_part.store(u64::from((*sh).input.nparts()), core::sync::atomic::Ordering::Relaxed)
-                };
-                break;
-            }
-            let next = unsafe { (*sh).next_map_part.fetch_add(1, core::sync::atomic::Ordering::SeqCst) };
-            if next >= u64::from(unsafe { (*sh).input.nparts() }) {
-                break;
-            }
-            let p = { scan.part_at(next as u32)? };
-            unsafe {
-                let s = &(&(*p).slots())[0];
-                #[cfg(feature = "testing")]
-                super::pg_leaf::span(&format!(
-                    "discover {} {}",
-                    core::ptr::read(&raw const sift_pg_base::pg::externs::MyProcPid),
-                    s.part_gen
-                ));
-                crate::pg_try_fn((*p).relation().as_ptr(), || {
-                    let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan.cx);
-                    sift_rs_f2b_maps_count(&*p, s, |m, count| {
-                        let writer: &mut dyn ScopeOut = &mut *out;
-                        writer.append(sift_pg_base::guard::opt_slice(
-                            ptr::from_ref(m).cast(),
-                            size_of::<CSiftScopeMapMeasure>(),
-                        ))?;
-                        writer.put(&count)
-                    })
-                });
-                let _ = sift_pg_w6b_mem_used(&mut *mem);
-            }
-        }
-        {
-            scan.close()?
-        };
-    } else {
-        {
-            scan.bind_source()
-        };
-        let mut spec = unsafe { (*sh).spec };
-        let mut maps_local: CScopeMapMeasures = FromZeros::new_zeroed();
-        unsafe { sift_pg_base::guard::copy_opt(&(*sh).maps, &mut maps_local, 1) };
-        let lists_local = unsafe { (*sh).lists };
-        let mut sink = ParOutput { writer: out, mem };
-        spec.source = (&raw const scan.source).cast();
-        let mbud = unsafe { (*mem).budget };
-        let held = unsafe { sift_pg_w6b_mem_used(&mut *mem) } + (mbud / 4).max(2 * SIFT_SCOPE_SPILL_BLK as usize);
-        spec.mem_budget = ((mbud - held.min(mbud / 2)) / BUILDER_PART as usize) as u64;
-        spec.pool_limit = sift_f2s_obj_limit().min(spec.mem_budget / 8);
-        spec.envelope = mem.cast();
-        spec.map_meas = &maps_local;
-        spec.list_meas = &lists_local;
-        spec.output = unsafe { OutRef::new(&mut sink) };
-        spec.em_dropped = unsafe { &mut (*sh).em_dropped };
-        spec.em_hll = unsafe { (*sh).em_hll.as_mut_ptr() };
-        spec.partial = true;
-        spec.no_opt_streams = true;
-        let total = unsafe { (*sh).input.sums.granules };
-        let (qfirst, qend) = if unsafe { (*sh).spec.key_shard_n } > 1 {
-            spec.key_shard_id = who as u32;
-            (0, total)
-        } else {
-            sift_pg_w6b_build_span(total, who, unsafe { (*sh).nparticipants })
-        };
-        #[cfg(feature = "testing")]
-        super::pg_leaf::reset_directory_loads();
-        let b = unsafe { sift_scope_build_begin(&*((&raw const spec).cast()), &mut pm) };
-        unsafe { (*pcb).build = b };
-        unsafe {
-            sift_f2s_dims_seed(&mut *b, &dim_plan)?;
-            scan.scan(b, (*sh).excl_leaf, &dim_plan, qfirst, qend, &mut *mem.cast())?;
-            super::list::cube::sift_rs_f2b_list_cube_attach(
-                (&raw mut scan).cast(),
-                b,
-                spec.legacy_f2,
-                (*sh).excl_leaf,
-                qfirst,
-                qend,
-                spec.key_shard_id,
-                spec.key_shard_n,
-            )?;
-            #[cfg(feature = "testing")]
-            let _ = (*sh).granule_visits.fetch_add(scan.granule_visits, core::sync::atomic::Ordering::SeqCst);
-            #[cfg(feature = "testing")]
-            {
-                let mut stats: super::stats_test::CScopeBuildStatsIn = FromZeros::new_zeroed();
-                (*pcb).build = ptr::null_mut();
-                sift_scope_build_end(&mut *b, (&raw mut stats).cast());
-                super::pg_leaf::debug1_str(&format!(
-                    "sift scope participant={who} pre_evict={} runs={} spills={}",
-                    stats.before_evict, stats.runs, stats.l2_spills
-                ));
-            }
-            #[cfg(not(feature = "testing"))]
-            {
-                (*pcb).build = ptr::null_mut();
-                sift_scope_build_end(&mut *b, ptr::null_mut());
-            }
-            let _ = sift_pg_w6b_mem_used(&mut *mem);
-            #[cfg(feature = "testing")]
-            {
-                let pid = sift_pg_base::pg::externs::MyProcPid;
-                super::pg_leaf::report_participant(
-                    &format!("id={who} pid={pid} sift scope"),
-                    u64::from(qend - qfirst),
-                    &*mem,
-                );
-            }
-        }
-    }
-    let finished = unsafe { (*out).finish()? };
-    unsafe {
-        *out_len.add(who as usize) = finished;
-        #[cfg(feature = "testing")]
-        {
-            if (*sh).mode == MODE_BUILD {
-                super::pg_leaf::debug1_str(&format!("scope handoff id={who} spill={}", finished.disk_len));
-            }
-            if super::pg_leaf::debug2_enabled() {
-                let pid = sift_pg_base::pg::externs::MyProcPid;
-                let end = super::pg_leaf::usage_snap();
-                let mode = if (*sh).mode == MODE_MAPS { "maps" } else { "fold" };
-                super::pg_leaf::debug2_str(&format!(
-                    "scope span usage {pid} {mode} {} {} {} {} {} {} {} {} {}",
-                    (*mem).peak_bytes,
-                    (*mem).budget,
-                    end[0] - usage_start[0],
-                    end[1] - usage_start[1],
-                    end[2] - usage_start[2],
-                    end[3] - usage_start[3],
-                    end[4] - usage_start[4],
-                    end[5] - usage_start[5],
-                    end[6] - usage_start[6],
-                ));
-            }
-        }
-        (*pcb).done = true;
         if !wc.is_null() {
-            (*wc).out = ptr::null_mut();
-            (*wc).cx = ptr::null_mut();
-            (*wc).mcxt.take();
+            (*wc).out = out;
         }
-        close_probe(&pm);
-        cx_mcxt.take();
-        host_mcxt_delete(cx)
+        if { (*sh).mode } == MODE_MAPS {
+            loop {
+                if sift_pg_w6a_maint_step_lock_waiter() {
+                    (*sh).next_map_part.store(u64::from((*sh).input.nparts()), core::sync::atomic::Ordering::Relaxed);
+                    break;
+                }
+                let next = { (*sh).next_map_part.fetch_add(1, core::sync::atomic::Ordering::SeqCst) };
+                if next >= u64::from({ (*sh).input.nparts() }) {
+                    break;
+                }
+                let p = { scan.part_at(next as u32)? };
+                {
+                    let s = &(&(*p).slots())[0];
+                    #[cfg(feature = "testing")]
+                    super::pg_leaf::span(&format!(
+                        "discover {} {}",
+                        core::ptr::read(&raw const sift_pg_base::pg::externs::MyProcPid),
+                        s.part_gen
+                    ));
+                    crate::pg_try_fn((*p).relation().as_ptr(), || {
+                        let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan.cx);
+                        sift_rs_f2b_maps_count(&*p, s, |m, count| {
+                            let writer: &mut dyn ScopeOut = &mut *out;
+                            writer.append(sift_pg_base::guard::opt_slice(
+                                ptr::from_ref(m).cast(),
+                                size_of::<CSiftScopeMapMeasure>(),
+                            ))?;
+                            writer.put(&count)
+                        })
+                    });
+                    let _ = sift_pg_w6b_mem_used(&mut *mem);
+                }
+            }
+            scan.close()?;
+        } else {
+            scan.bind_source();
+            let mut spec = { (*sh).spec };
+            let mut maps_local: CScopeMapMeasures = FromZeros::new_zeroed();
+            sift_pg_base::guard::copy_opt(&(*sh).maps, &mut maps_local, 1);
+            let lists_local = { (*sh).lists };
+            let mut sink = ParOutput { writer: out, mem };
+            spec.source = (&raw const scan.source).cast();
+            let mbud = { (*mem).budget };
+            let held = { sift_pg_w6b_mem_used(&mut *mem) } + (mbud / 4).max(2 * SIFT_SCOPE_SPILL_BLK as usize);
+            spec.mem_budget = ((mbud - held.min(mbud / 2)) / BUILDER_PART as usize) as u64;
+            spec.pool_limit = sift_f2s_obj_limit().min(spec.mem_budget / 8);
+            spec.envelope = mem.cast();
+            spec.map_meas = &maps_local;
+            spec.list_meas = &lists_local;
+            spec.output = OutRef::new(&mut sink);
+            spec.em_dropped = &mut (*sh).em_dropped;
+            spec.em_hll = (*sh).em_hll.as_mut_ptr();
+            spec.partial = true;
+            spec.no_opt_streams = true;
+            let total = { (*sh).input.sums.granules };
+            let (qfirst, qend) = if { (*sh).spec.key_shard_n } > 1 {
+                spec.key_shard_id = who as u32;
+                (0, total)
+            } else {
+                sift_pg_w6b_build_span(total, who, { (*sh).nparticipants })
+            };
+            #[cfg(feature = "testing")]
+            super::pg_leaf::reset_directory_loads();
+            let b = { sift_scope_build_begin(&*((&raw const spec).cast()), &mut pm) };
+            (*pcb).build = b;
+            {
+                sift_f2s_dims_seed(&mut *b, &dim_plan)?;
+                scan.scan(b, (*sh).excl_leaf, &dim_plan, qfirst, qend, &mut *mem.cast())?;
+                super::list::cube::sift_rs_f2b_list_cube_attach(
+                    (&raw mut scan).cast(),
+                    b,
+                    spec.legacy_f2,
+                    (*sh).excl_leaf,
+                    qfirst,
+                    qend,
+                    spec.key_shard_id,
+                    spec.key_shard_n,
+                )?;
+                #[cfg(feature = "testing")]
+                let _ = (*sh).granule_visits.fetch_add(scan.granule_visits, core::sync::atomic::Ordering::SeqCst);
+                #[cfg(feature = "testing")]
+                {
+                    let mut stats: super::stats_test::CScopeBuildStatsIn = FromZeros::new_zeroed();
+                    (*pcb).build = ptr::null_mut();
+                    sift_scope_build_end(&mut *b, (&raw mut stats).cast());
+                    super::pg_leaf::debug1_str(&format!(
+                        "sift scope participant={who} pre_evict={} runs={} spills={}",
+                        stats.before_evict, stats.runs, stats.l2_spills
+                    ));
+                }
+                #[cfg(not(feature = "testing"))]
+                {
+                    (*pcb).build = ptr::null_mut();
+                    sift_scope_build_end(&mut *b, ptr::null_mut());
+                }
+                let _ = sift_pg_w6b_mem_used(&mut *mem);
+                #[cfg(feature = "testing")]
+                {
+                    let pid = sift_pg_base::pg::externs::MyProcPid;
+                    super::pg_leaf::report_participant(
+                        &format!("id={who} pid={pid} sift scope"),
+                        u64::from(qend - qfirst),
+                        &*mem,
+                    );
+                }
+            }
+        }
+        let finished = { (*out).finish()? };
+        {
+            *out_len.add(who as usize) = finished;
+            #[cfg(feature = "testing")]
+            {
+                if (*sh).mode == MODE_BUILD {
+                    super::pg_leaf::debug1_str(&format!("scope handoff id={who} spill={}", finished.disk_len));
+                }
+                if super::pg_leaf::debug2_enabled() {
+                    let pid = sift_pg_base::pg::externs::MyProcPid;
+                    let end = super::pg_leaf::usage_snap();
+                    let mode = if (*sh).mode == MODE_MAPS { "maps" } else { "fold" };
+                    super::pg_leaf::debug2_str(&format!(
+                        "scope span usage {pid} {mode} {} {} {} {} {} {} {} {} {}",
+                        (*mem).peak_bytes,
+                        (*mem).budget,
+                        end[0] - usage_start[0],
+                        end[1] - usage_start[1],
+                        end[2] - usage_start[2],
+                        end[3] - usage_start[3],
+                        end[4] - usage_start[4],
+                        end[5] - usage_start[5],
+                        end[6] - usage_start[6],
+                    ));
+                }
+            }
+            (*pcb).done = true;
+            if !wc.is_null() {
+                (*wc).out = ptr::null_mut();
+                (*wc).cx = ptr::null_mut();
+                (*wc).mcxt.take();
+            }
+            close_probe(&pm);
+            cx_mcxt.take();
+            host_mcxt_delete(cx)
+        }
     }
 }
 fn open_merge_readers<'a>(

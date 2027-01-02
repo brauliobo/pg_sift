@@ -59,37 +59,26 @@ fn local_file(fz: &mut CF2ScopeFuse, s: i32, who: i32) -> &mut Option<SpillFile>
     unsafe { &mut *fz.local.cast::<Option<SpillFile>>().add((s * (*fz.h).max_participants + who) as usize) }
 }
 #[inline]
-pub(crate) unsafe fn dim_plan_bytes(plan: *const CScopeDimPlan) -> usize {
-    unsafe {
-        if plan.is_null() {
-            return 0;
-        }
-        let plan = &*plan;
-        let ndict = plan.ndict;
-        if ndict == 0 {
-            return 0;
-        }
-        let lens = plan.dict_len;
-        let mut total = 0usize;
-        let lens_s = sift_pg_base::guard::opt_slice(lens, ndict as usize);
-        for k in 0..ndict as usize {
-            total += (lens_s[k]) as usize;
-        }
-        total
+pub(crate) fn dim_plan_bytes(plan: Option<&CScopeDimPlan>) -> usize {
+    let Some(plan) = plan else { return 0 };
+    if plan.ndict == 0 {
+        return 0;
     }
+    let lens_s = unsafe { sift_pg_base::guard::opt_slice(plan.dict_len, plan.ndict as usize) };
+    lens_s.iter().map(|&x| x as usize).sum()
 }
 #[inline]
-pub(super) unsafe fn fuse_scope_ptr(h: *mut CFuseHdr, s: i32) -> *mut CFuseScope {
-    unsafe { h.byte_add(size_of::<CFuseHdr>()).cast::<CFuseScope>().add(s as usize) }
+pub(super) fn fuse_scope_ptr(h: &mut CFuseHdr, s: i32) -> *mut CFuseScope {
+    unsafe { ptr::from_mut(h).byte_add(size_of::<CFuseHdr>()).cast::<CFuseScope>().add(s as usize) }
 }
 #[inline]
-pub(super) unsafe fn fuse_lens(h: *const CFuseHdr) -> *mut u64 {
-    unsafe { h.byte_add((*h).lens_off).cast::<u64>() as *mut u64 }
+pub(super) fn fuse_lens(h: &CFuseHdr) -> *mut u64 {
+    unsafe { ptr::from_ref(h).byte_add(h.lens_off).cast::<u64>().cast_mut() }
 }
 #[inline]
-pub(super) unsafe fn fuse_pm_view(h: *mut CFuseHdr, fs: &CFuseScope) -> SiftScopePairMapC {
+pub(super) fn fuse_pm_view(h: &mut CFuseHdr, fs: &CFuseScope) -> SiftScopePairMapC {
     unsafe {
-        let p = h.byte_add(fs.pairs_off).cast();
+        let p = ptr::from_mut(h).byte_add(fs.pairs_off).cast();
         crate::pg_result_val(None, || sift_f2s_pair_attach(&fs.pairs, p))
     }
 }
@@ -220,7 +209,7 @@ fn fuse_begin_inner(
         h_ref.lens_off = lens_off;
         h_ref.merge_parts_dp = 0;
         for i in 0..n {
-            let fs = &mut *fuse_scope_ptr(h, i as i32);
+            let fs = &mut *fuse_scope_ptr(&mut *h, i as i32);
             fs.ord = ords[i];
             fs.excl_leaf = -1;
             fs.gen_val = specs[i].meta_epoch;
@@ -312,7 +301,7 @@ pub(super) fn decide_one(
         }
         fs.spec.shape.ndsets = cfg.shape.ndsets;
         fs.spec.dset_filter_meas = cfg.dset_filter_meas as i16;
-        let pm = fuse_pm_view(fz.h, fs);
+        let pm = fuse_pm_view(&mut *fz.h, fs);
         let mut cl_flags = 0u32;
         crate::pg_result(fz.index, || {
             let store = &*store;
@@ -375,13 +364,13 @@ fn fuse_decide_inner(
         let mut plans: Vec<CScopeDimPlan> = vec![FromZeros::new_zeroed(); n0];
         let mut s = 0i32;
         while s < (*fz.h).nscopes {
-            let fs = &mut *fuse_scope_ptr(fz.h, s);
+            let fs = &mut *fuse_scope_ptr(&mut *fz.h, s);
             if decide_one(fz, &mut *store.cast(), &shapes, codecs, fs, &mut plans[s as usize]) {
                 s += 1;
             } else {
                 let rem = (*fz.h).nscopes - s - 1;
                 if rem > 0 {
-                    ptr::copy(fuse_scope_ptr(fz.h, s + 1), fuse_scope_ptr(fz.h, s), rem as usize);
+                    ptr::copy(fuse_scope_ptr(&mut *fz.h, s + 1), fuse_scope_ptr(&mut *fz.h, s), rem as usize);
                 }
                 (*fz.h).nscopes -= 1;
                 with_refreshes(|r| r.fused_declined += 1);
@@ -393,7 +382,7 @@ fn fuse_decide_inner(
             let mut pbytes = [0usize; SIFT_SCOPE_MAX];
             for i in 0..n as usize {
                 ndicts[i] = plans[i].ndict;
-                pbytes[i] = if plans[i].ndict > 0 { dim_plan_bytes(&plans[i]) } else { 0 };
+                pbytes[i] = if plans[i].ndict > 0 { dim_plan_bytes(Some(&plans[i])) } else { 0 };
             }
             let layout = plan_dim_pack_layout(fz.size, &ndicts[..n as usize], &pbytes[..n as usize], MAX_ALLOC_HUGE);
             if let Some((total, offs)) = &layout
@@ -403,7 +392,7 @@ fn fuse_decide_inner(
                 sift_pg_w6b_repalloc_huge(fz.h.cast(), *total, &mut nh)?;
                 fz.h = nh.cast();
                 for (i, (plan, &(lens_off, data_off))) in plans.iter().zip(offs).enumerate() {
-                    let fs = &mut *fuse_scope_ptr(fz.h, i as i32);
+                    let fs = &mut *fuse_scope_ptr(&mut *fz.h, i as i32);
                     fs.dict_n = plan.ndict;
                     if plan.ndict == 0 {
                         continue;
@@ -426,7 +415,7 @@ fn fuse_decide_inner(
         }
         (*fz.h).nparticipants = nparticipants;
         (*fz.h).mem_budget = sift_f2_scope_store::fuse_plan::fuse_builder_budget(
-            (*fuse_scope_ptr(fz.h, 0)).spec.mem_budget,
+            (*fuse_scope_ptr(&mut *fz.h, 0)).spec.mem_budget,
             fz.size,
             nparticipants,
             (*fz.h).nscopes,
@@ -477,7 +466,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_share(
         (*fz.h).merge_nparts = 0;
         (*fz.h).merge_parts_dp = 0;
         for s in 0..(*fz.h).nscopes {
-            let sc = &mut *fuse_scope_ptr(fz.h, s);
+            let sc = &mut *fuse_scope_ptr(&mut *fz.h, s);
             sc.merge_active = false;
             sc.merge_peak_bytes.store(0, core::sync::atomic::Ordering::Relaxed);
         }
@@ -564,9 +553,9 @@ pub(super) fn worker_builders_init(fz: &mut CF2ScopeFuse, store: &mut CF2Store) 
         let mut scope_nkeys = [0u32; SIFT_SCOPE_MAX];
         let wb_s = sift_pg_base::guard::opt_slice_mut(fz.wb, (nscopes) as usize);
         for s in 0..nscopes {
-            let (fs, wb) = (&mut *fuse_scope_ptr(fz.h, s), &mut wb_s[s as usize]);
+            let (fs, wb) = (&mut *fuse_scope_ptr(&mut *fz.h, s), &mut wb_s[s as usize]);
             let mut spec = fs.spec;
-            wb.pm = fuse_pm_view(fz.h, fs);
+            wb.pm = fuse_pm_view(&mut *fz.h, fs);
             scope_nkeys[s as usize] = wb.pm.nkeys;
             sift_pg_base::guard::copy_opt(&fs.maps, &mut wb.maps, 1);
             wb.lists = fs.lists;

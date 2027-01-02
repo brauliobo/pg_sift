@@ -128,7 +128,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut sift_abi::handle
                     &mut (*sh).merge_plan,
                     (*sh).fileset.as_mut_ptr().cast(),
                     c"mshard".as_ptr(),
-                    merge_handoff_shm(sh).cast(),
+                    merge_handoff_shm(&mut *sh).cast(),
                 );
                 let _ = sift_pg_w6b_mem_used(&mut mem);
                 close_probe(&pm);
@@ -339,7 +339,7 @@ unsafe extern "C" fn finish_ranges_cb(job: *const SiftScopeMergeJobC, arg: *mut 
             &mut (*sh).merge_plan,
             (*sh).fileset.as_mut_ptr().cast(),
             c"mshard".as_ptr(),
-            merge_handoff_shm(sh).cast(),
+            merge_handoff_shm(&mut *sh).cast(),
         );
         sift_pg_w6b_par_wait(ldr.cast());
         sift_pg_w6b_progress_build_phase(c"summaries".as_ptr(), u64::from((*sh).merge_plan.active_items));
@@ -357,7 +357,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
         let mut hdr = make_header(par, cfg, MODE_BUILD);
         if !dim_plan.is_null() && (*dim_plan).ndict > 0 {
             hdr.dict_n = (*dim_plan).ndict;
-            hdr.dict_bytes = dim_plan_bytes(dim_plan);
+            hdr.dict_bytes = dim_plan_bytes(dim_plan.as_ref());
         }
         if par.nworkers == 0 || (par.pool.is_null() && !launch(par, &hdr)) {
             return false;
@@ -394,7 +394,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
         sh.spec.mem_budget = par.share as u64;
         sh.spec.pool_limit = sift_f2s_obj_limit().min(par.share as u64 / 8);
         if !dim_plan.is_null() && (*dim_plan).ndict > 0 {
-            let dbytes = dim_plan_bytes(dim_plan);
+            let dbytes = dim_plan_bytes(dim_plan.as_ref());
             if sh.dict_lens_off != 0 && (*dim_plan).ndict <= sh.dict_n && dbytes <= sh.dict_bytes {
                 sift_f2s_dim_plan_pack(
                     &*dim_plan,
@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
                     &mut sh.merge_plan,
                     sh.fileset.as_mut_ptr().cast(),
                     c"mshard".as_ptr(),
-                    merge_handoff_shm(sh).cast(),
+                    merge_handoff_shm(&mut *sh).cast(),
                 );
             } else {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);

@@ -401,37 +401,35 @@ struct RootOut<'a> {
     pk: Section<'a>,
 }
 unsafe extern "C" fn fill_root_cb(a: *mut c_void, mut off: u64, mut len: u64, mut dst: *mut c_char) {
-    let r = unsafe { &*a.cast::<RootOut<'_>>() };
-    let hdr_sz = size_of::<RootHdr>() as u64;
-    let pfx = hdr_sz + u64::from(r.hdr.nextents) * (size_of::<CScopeChunkExtent>() as u64);
-    if off < hdr_sz {
-        let n = len.min(hdr_sz - off);
-        unsafe {
+    unsafe {
+        let r = &*a.cast::<RootOut<'_>>();
+        let hdr_sz = size_of::<RootHdr>() as u64;
+        let pfx = hdr_sz + u64::from(r.hdr.nextents) * (size_of::<CScopeChunkExtent>() as u64);
+        if off < hdr_sz {
+            let n = len.min(hdr_sz - off);
             sift_pg_base::guard::copy_opt(
                 (&raw const r.hdr).cast::<u8>().add(off as usize),
                 dst.cast::<u8>(),
                 n as usize,
             );
             dst = dst.add(n as usize);
+            off += n;
+            len -= n;
         }
-        off += n;
-        len -= n;
-    }
-    if len > 0 && off < pfx {
-        let n = len.min(pfx - off);
-        unsafe {
+        if len > 0 && off < pfx {
+            let n = len.min(pfx - off);
             sift_pg_base::guard::copy_opt(
                 r.exts.as_ptr().cast::<u8>().add((off - hdr_sz) as usize),
                 dst.cast::<u8>(),
                 n as usize,
             );
             dst = dst.add(n as usize);
+            off += n;
+            len -= n;
         }
-        off += n;
-        len -= n;
-    }
-    if len > 0 {
-        unsafe { pg_global::result(|| r.pk.read_into(off - pfx, opt_slice_mut(dst.cast(), len as usize))) };
+        if len > 0 {
+            pg_global::result(|| r.pk.read_into(off - pfx, opt_slice_mut(dst.cast(), len as usize)));
+        }
     }
 }
 pub(crate) unsafe fn write_root_object(

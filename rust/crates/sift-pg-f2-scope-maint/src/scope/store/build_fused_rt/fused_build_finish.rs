@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             }
             sift_pg_w6b_mcxt_set_parent(sift_pg_base::pg::context(cx.cast()), sift_pg_base::pg::context(fz.bcx));
             for s in 0..(*fz.h).nscopes {
-                let (fs, wb) = (&*fuse_scope_ptr(fz.h, s), &mut *fz.wb.add(s as usize));
+                let (fs, wb) = (&*fuse_scope_ptr(&mut *fz.h, s), &mut *fz.wb.add(s as usize));
                 let p_raw = parts_new(
                     &*fz.index,
                     &mut *store,
@@ -150,7 +150,7 @@ fn flush_scope(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError
         let (cx, old) = enter_temp_mcxt(c"sift scope fused flush".as_ptr())?;
         let who = fz.who;
         let disk_len = if let Some(files) = shared_files(fz) {
-            let name = scope_file_name((*fuse_scope_ptr(fz.h, s)).ord, who);
+            let name = scope_file_name((*fuse_scope_ptr(&mut *fz.h, s)).ord, who);
             let (len, file) =
                 end_build(fz, s, SharedSpill::create_in(files, &name)?, sift_pg_base::pg::context(cx.cast()))?;
             file.map_or(Ok(()), SharedSpill::finish)?;
@@ -163,7 +163,7 @@ fn flush_scope(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError
         close_probe(&(*fz.wb.add(s as usize)).pm);
         drop(old);
         sift_pg_w6b_write_barrier();
-        *fuse_lens(fz.h).add((s * (*fz.h).max_participants + who) as usize) = disk_len;
+        *fuse_lens(&*fz.h).add((s * (*fz.h).max_participants + who) as usize) = disk_len;
         host_mcxt_delete(cx.cast())
     }
 }
@@ -199,12 +199,14 @@ fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result
             if !ok {
                 break;
             }
-            let disk_len = *fuse_lens(fz.h).add((s * stride + who) as usize);
+            let disk_len = *fuse_lens(&*fz.h).add((s * stride + who) as usize);
             if disk_len == 0 {
                 continue;
             }
             let file = match shared_files(fz) {
-                Some(files) => Some(SpillFile::open_in(files, &scope_file_name((*fuse_scope_ptr(fz.h, s)).ord, who))?),
+                Some(files) => {
+                    Some(SpillFile::open_in(files, &scope_file_name((*fuse_scope_ptr(&mut *fz.h, s)).ord, who))?)
+                }
                 None => local_file(fz, s, who).take(),
             };
             let file =
@@ -279,7 +281,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
 ) -> bool {
     unsafe {
         let fz = &mut *fz_ptr;
-        let fs = &*fuse_scope_ptr(fz.h, s);
+        let fs = &*fuse_scope_ptr(&mut *fz.h, s);
         let fcl = fs.spec.flags & SIFT_SMETA_CLUSTERED;
         if (*p_ptr).n.get() == 0 || (fcl != 0 && fcl != sift_spm_cluster_auto(pm)) {
             return false;
@@ -335,7 +337,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
 /// Deletes what the participants wrote for scope `s`.
 fn objs_drop(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ord = (*fuse_scope_ptr(fz.h, s)).ord;
+        let ord = (*fuse_scope_ptr(&mut *fz.h, s)).ord;
         for who in 0..(*fz.h).nparticipants {
             match shared_files(fz) {
                 Some(files) => files.delete(&scope_file_name(ord, who))?,
@@ -355,8 +357,8 @@ pub(super) fn manifest_parts(
     pm: &mut SiftScopePairMapC,
 ) -> *mut CScopeParts {
     unsafe {
-        let fs = &*fuse_scope_ptr(fz.h, s);
-        *pm = fuse_pm_view(fz.h, fs);
+        let fs = &*fuse_scope_ptr(&mut *fz.h, s);
+        *pm = fuse_pm_view(&mut *fz.h, fs);
         pm.from_btree &= (flags & SIFT_SCOPEREF_PREBUILT) == 0;
         sift_f2s_fuse_cfg(&*fz.index, store, &*fs, &fs.maps, cfg);
         let n = mr.part_count() as i32;
@@ -441,7 +443,7 @@ fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32, sift_h
             if !refs.is_empty() {
                 crate::scope::store::types::gate_scope_next()?;
             }
-            let (fs, pn) = (&mut *fuse_scope_ptr(fz.h, s), (*p).n.get().max(0) as usize);
+            let (fs, pn) = (&mut *fuse_scope_ptr(&mut *fz.h, s), (*p).n.get().max(0) as usize);
             let mut parts: Vec<SiftScopePartMapEntryC> = Vec::with_capacity(pn.max(1));
             let mut part_ids = Vec::<u64>::with_capacity(pn.max(1));
             for sl in (*p).base_slots() {

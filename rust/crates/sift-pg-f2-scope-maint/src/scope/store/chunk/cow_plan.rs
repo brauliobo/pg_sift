@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
         let n = in_spans.len();
         let prior_ptr =
             if old.is_null() { ptr::null() } else { (*old.cast::<super::tree_types::CScopeChunkReader>()).cow };
-        let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() { &[] } else { cow_spans(prior_ptr) };
+        let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() { &[] } else { cow_spans(&*prior_ptr) };
         let mut slots = vec![0u32; prior_spans.len()];
         let need_prior_index = !prior_spans.is_empty() && in_spans.iter().any(|s| s.part_gen == 0);
         let (mut head, mut next, mut mask) = (Vec::new(), Vec::new(), 0usize);
@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
         dir_ref.len = packed_len;
         dir_ref.n = n as u32;
         dir_ref.version = SIFT_SCOPE_COW_VERSION;
-        let out_spans = cow_spans_mut(dir);
+        let out_spans = cow_spans_mut(&mut *dir);
         let mut at = 0u64;
         for (i, &in_s) in in_spans.iter().enumerate() {
             crate::pg::check_interrupts()?;
@@ -180,23 +180,21 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
     }
 }
 pub(crate) fn cow_dir_write_cost_rs(rel: &HostRel, dir: &CScopeCowDir) -> Result<(bool, u64), sift_host::SiftError> {
-    unsafe {
-        let spans = cow_spans(dir);
-        if spans.is_empty() {
-            return Ok((false, 0));
-        }
-        let mut write = vec![false; spans.len()];
-        let need = cow_dir_select_slice(spans, Some(&mut write));
-        if !need {
-            return Ok((false, 0));
-        }
-        let mut add_cost = 0u64;
-        cow_dir_batches_exec(spans, &write, |_tag, _idxs, blen| {
-            add_cost += sift_f2b_hook_cow_batch_cost(rel, blen);
-            Ok(())
-        })?;
-        Ok((true, add_cost))
+    let spans = cow_spans(dir);
+    if spans.is_empty() {
+        return Ok((false, 0));
     }
+    let mut write = vec![false; spans.len()];
+    let need = cow_dir_select_slice(spans, Some(&mut write));
+    if !need {
+        return Ok((false, 0));
+    }
+    let mut add_cost = 0u64;
+    cow_dir_batches_exec(spans, &write, |_tag, _idxs, blen| {
+        add_cost += sift_f2b_hook_cow_batch_cost(rel, blen);
+        Ok(())
+    })?;
+    Ok((true, add_cost))
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
     rel: &HostRel,
@@ -206,7 +204,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
     dir: *mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let src_spans: Vec<CScopeCowSpan> = cow_spans(src_dir).to_vec();
+        let src_spans: Vec<CScopeCowSpan> = cow_spans(&*src_dir).to_vec();
         if src_spans.is_empty() {
             return Ok(());
         }

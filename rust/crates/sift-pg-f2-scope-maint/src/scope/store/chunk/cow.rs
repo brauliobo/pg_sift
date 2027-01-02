@@ -32,30 +32,20 @@ pub(crate) use crate::scope::store::cow::rt::{
 
 use crate::scope::store::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
 #[inline]
-pub(crate) unsafe fn cow_spans<'a>(dir: *const CScopeCowDir) -> &'a [CScopeCowSpan] {
-    unsafe {
-        let n = (*dir).n as usize;
-        if n == 0 {
-            return &[];
-        }
-        {
-            let ptr: *const CScopeCowSpan = dir.add(1).cast();
-            sift_pg_base::guard::opt_slice(ptr, n)
-        }
+pub(crate) fn cow_spans(dir: &CScopeCowDir) -> &[CScopeCowSpan] {
+    let n = dir.n as usize;
+    if n == 0 {
+        return &[];
     }
+    unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(dir).add(1).cast(), n) }
 }
 #[inline]
-pub(crate) unsafe fn cow_spans_mut<'a>(dir: *mut CScopeCowDir) -> &'a mut [CScopeCowSpan] {
-    unsafe {
-        let n = (*dir).n as usize;
-        if n == 0 {
-            return &mut [];
-        }
-        {
-            let ptr: *mut CScopeCowSpan = dir.add(1).cast();
-            sift_pg_base::guard::opt_slice_mut(ptr, n)
-        }
+pub(crate) fn cow_spans_mut(dir: &mut CScopeCowDir) -> &mut [CScopeCowSpan] {
+    let n = dir.n as usize;
+    if n == 0 {
+        return &mut [];
     }
+    unsafe { sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(dir).add(1).cast(), n) }
 }
 pub(crate) use sift_abi::bytes::range_within;
 #[inline]
@@ -66,8 +56,9 @@ fn span_index(spans: &[CScopeCowSpan], off: u64) -> usize {
 pub extern "C" fn sift_scope_cow_size(n: u32) -> u64 {
     (size_of::<CScopeCowDir>() as u64) + u64::from(n) * (size_of::<CScopeCowSpan>() as u64)
 }
-pub(crate) unsafe fn encode_directory(dir: *const CScopeCowDir) -> Result<(*mut u8, u64), SiftError> {
+pub(crate) fn encode_directory(dir: &CScopeCowDir) -> Result<(*mut u8, u64), SiftError> {
     unsafe {
+        let dir = core::ptr::from_ref(dir);
         let hdr = size_of::<CScopeCowDir>();
         let n = (*dir).n;
         let raw = (sift_scope_cow_size(n) as usize) - hdr;
@@ -139,7 +130,7 @@ pub(crate) fn open_directory<'a>(rel: &HostRel, root: &'a CSiftPart) -> Result<O
             bytes = unpacked;
         }
         let dir = bytes.into_slice().into_raw().cast::<CScopeCowDir>();
-        let spans = cow_spans(dir);
+        let spans = cow_spans(&*dir);
         let (mut end, mut nlocal) = (0u64, total_len);
         for (i, s) in spans.iter().enumerate() {
             let slot = s.part_slot as usize;
@@ -169,14 +160,14 @@ pub(crate) fn open_directory<'a>(rel: &HostRel, root: &'a CSiftPart) -> Result<O
         Ok(Some(ScopeDirectory { data, raw: dir, spans }))
     }
 }
-pub(crate) unsafe fn sift_scope_cow_has_range(dir: *const CScopeCowDir, off: u64, len: u64, tag: u16) -> bool {
-    unsafe { dir.as_ref().and_then(|dir| reusable_spans(dir, off, len, tag)).is_some() }
+pub(crate) fn sift_scope_cow_has_range(dir: Option<&CScopeCowDir>, off: u64, len: u64, tag: u16) -> bool {
+    dir.and_then(|dir| reusable_spans(dir, off, len, tag)).is_some()
 }
 pub(crate) fn reusable_spans(dir: &CScopeCowDir, off: u64, len: u64, tag: u16) -> Option<&[CScopeCowSpan]> {
     if len == 0 || !range_within(off, len, dir.len) {
         return None;
     }
-    let spans = unsafe { cow_spans(dir) };
+    let spans = cow_spans(dir);
     let spans = &spans[span_index(spans, off)..];
     let (end, mut pos) = (off + len, off);
     for (i, s) in spans.iter().enumerate() {
@@ -196,7 +187,7 @@ pub unsafe extern "C" fn sift_scope_cow_key(dir: *const CScopeCowDir, off: u64, 
             return;
         }
         let key = &mut *key;
-        let spans = cow_spans(dir);
+        let spans = cow_spans(&*dir);
         let i = span_index(spans, off);
         if let Some(s) = spans.get(i)
             && s.off == off

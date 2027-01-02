@@ -47,12 +47,12 @@ fn sift_pg_mem_pool_cap_div(budget: u64, div: i32) -> u64 {
     share.min(((super::MAX_ALLOC_SIZE / 2) - 1) as u64).max(sift_abi::pg::BLCKSZ as u64)
 }
 #[inline]
-unsafe fn fuse_scopes_ptr(h: *mut CFuseHdr) -> *mut CFuseScope {
-    unsafe { h.add(1).cast::<CFuseScope>() }
+fn fuse_scopes_ptr(h: &CFuseHdr) -> *mut CFuseScope {
+    unsafe { ptr::from_ref(h).add(1).cast::<CFuseScope>().cast_mut() }
 }
 #[inline]
-unsafe fn fuse_lens_ptr(h: *const CFuseHdr) -> *const u64 {
-    unsafe { h.byte_add((*h).lens_off).cast::<u64>() }
+fn fuse_lens_ptr(h: &CFuseHdr) -> *const u64 {
+    unsafe { ptr::from_ref(h).byte_add(h.lens_off).cast::<u64>() }
 }
 /// The file where participant `who` leaves the summary of scope `ord`.
 pub(super) fn scope_file_name(ord: i32, who: i32) -> std::ffi::CString {
@@ -68,14 +68,14 @@ pub(crate) unsafe fn open_sources(
 ) -> Result<(), sift_host::SiftError> {
     let np = h.nparticipants.max(0) as usize;
     let st_p = h.max_participants as usize;
-    let lens = unsafe { fuse_lens_ptr(h) };
+    let lens = fuse_lens_ptr(h);
     *out = sift_pg_base::zero::FromZeros::new_zeroed();
     out.readers = host_palloc(np * size_of::<Spill>(), true)?.cast();
     out.metas = host_palloc(np * size_of::<SiftScopeMetaC>(), true)?.cast();
     out.src = host_palloc(np * size_of::<SiftScopeMergeSrcC>(), true)?.cast();
     out.meta_open = host_palloc(np, true)?.cast();
     unsafe {
-        let scope_ord = (*fuse_scopes_ptr(ptr::from_ref(h).cast_mut()).add(s as usize)).ord;
+        let scope_ord = (*fuse_scopes_ptr(h).add(s as usize)).ord;
         for w in 0..np {
             let dl = *lens.add((s as usize) * st_p + w);
             if dl == 0 {
@@ -154,7 +154,7 @@ unsafe fn fuse_run_scopes(
                 if status.is_err() {
                     break;
                 }
-                let fs = { &mut *fuse_scopes_ptr(h_ptr).add(s as usize) };
+                let fs = { &mut *fuse_scopes_ptr(&mut *h_ptr).add(s as usize) };
                 if !fs.merge_active {
                     continue;
                 }
@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                     let parts = { FuseParts::new(sift_pg_base::guard::opt_slice(pl.cast(), npl as usize)) }?;
                     let lens = { fuse_lens_ptr(h) };
                     for s in 0..h.nscopes {
-                        let fs = { &mut *fuse_scopes_ptr(fz.h).add(s as usize) };
+                        let fs = { &mut *fuse_scopes_ptr(&mut *fz.h).add(s as usize) };
                         let ne: i32 = (0..h.nparticipants)
                             .filter(|&w| {
                                 ({ *lens.add((s as usize) * (h.max_participants as usize) + (w as usize)) }) > 0

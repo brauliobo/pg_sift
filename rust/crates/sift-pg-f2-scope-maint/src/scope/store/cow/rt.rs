@@ -406,7 +406,7 @@ pub(crate) unsafe fn repack(
             })?;
             sift_pg_base::guard::copy_opt(old_dir.cast::<u8>(), dir.cast::<u8>(), dir_size as usize);
             sift_rs_f2b_cow_write_from(rel, build, Section::EMPTY, old_dir, dir)?;
-            let (enc_ptr, enc_len) = encode_directory(dir)?;
+            let (enc_ptr, enc_len) = encode_directory(&*dir)?;
             let mut new_gen = 0u64;
             sift_pg_manifest_new_gen(rel.as_ptr(), 1, &mut new_gen)?;
             let mut hdr_src = OldHdrSrc { rel: rel.as_ptr(), part: old_part, sec: hdr_sec };

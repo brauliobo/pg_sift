@@ -329,7 +329,7 @@ fn relocate_tail_exec(
             let ds = size_of::<CScopeCowDir>() + core::mem::size_of_val(old.spans);
             let nd = crate::scope::store::common::host_palloc(ds, false)?.cast::<CScopeCowDir>();
             sift_pg_base::guard::copy_opt(old.raw.cast::<u8>(), nd.cast::<u8>(), ds);
-            let nd_spans = cow_spans_mut(nd);
+            let nd_spans = cow_spans_mut(&mut *nd);
             let sgens: Vec<u64> = nd_spans.iter().map(|s| s.part_gen).collect();
             let mut sblks: Vec<u32> = nd_spans.iter().map(|s| s.header_blk).collect();
             let chg = cow_dir_patch_headers(&sgens, &mut sblks, &mvg, &mvb);
@@ -340,7 +340,7 @@ fn relocate_tail_exec(
             }
             if chg || sift_pg_derived_part_touches_tail(rt_ptr, cut, ptr::null_mut()) {
                 let header = old.data.read(ix)?;
-                let (enc_data, enc_len) = encode_directory(nd)?;
+                let (enc_data, enc_len) = encode_directory(&*nd)?;
                 let secs = [
                     CSecInput::from_bytes(SEC_SCOPE_HDR, &header),
                     CSecInput::from_bytes(

@@ -161,7 +161,7 @@ impl CScopeStorageFull {
                                 }
                                 if op_res.is_ok() {
                                     mark_cow_clean(&mut *bld);
-                                    op_res = encode_directory(dir).map(|(ptr, len)| {
+                                    op_res = encode_directory(&*dir).map(|(ptr, len)| {
                                         secs[1].len = len;
                                         secs[1].data = ptr.cast();
                                     });

@@ -192,7 +192,7 @@ pub(crate) fn open_tree(
             r.cow_ends = ce.cast();
             let mut end = 0u64;
             let cow_ends_s = sift_pg_base::guard::opt_slice_mut(r.cow_ends, cn);
-            for (out, span) in cow_ends_s.iter_mut().zip(cow_spans(cow)) {
+            for (out, span) in cow_ends_s.iter_mut().zip(cow_spans(&*cow)) {
                 end += span.len;
                 *out = end;
             }

@@ -504,44 +504,49 @@ pub extern "C" fn sift_f2_scope_member_router(
     let snap = snap.as_ptr();
     let preds = preds.map_or(ptr::null(), ptr::from_ref);
     let mcxt = mcxt.as_ptr();
-    if !unsafe { sift_pg_w5b_scope_ops_readable(rel) } {
-        return ptr::null_mut();
-    }
-    let mut store_raw = ptr::null_mut();
     unsafe {
-        crate::pg_result(rel, || sift_pg_f2_store_open(rel.cast::<sift_abi::HostRel>().as_ref(), &mut store_raw))
-    };
-    let (nscopes, st) = unsafe { (sift_f2s_nscopes(&*store_raw.cast()), CSiftScopeStorage::new(&*rel, &*rel)) };
-    for i in 0..npreds.max(0) as usize {
-        let pred = unsafe { &*preds.add(i) };
-        if pred.op != SIFT_COL_CMP_IN as i32 {
-            continue;
+        if !sift_pg_w5b_scope_ops_readable(rel) {
+            return ptr::null_mut();
         }
-        for ord in 0..nscopes {
-            if !unsafe { sift_f2s_supported(&*store_raw.cast(), ord) } {
+        let mut store_raw = ptr::null_mut();
+        crate::pg_result(rel, || sift_pg_f2_store_open(rel.cast::<sift_abi::HostRel>().as_ref(), &mut store_raw));
+        let (nscopes, st) = (sift_f2s_nscopes(&*store_raw.cast()), CSiftScopeStorage::new(&*rel, &*rel));
+        for i in 0..npreds.max(0) as usize {
+            let pred = &*preds.add(i);
+            if pred.op != SIFT_COL_CMP_IN as i32 {
                 continue;
             }
-            let mut cfg = CScopeCfgFull::default();
-            unsafe { sift_f2s_cfg(&*rel, &*store_raw.cast(), ord, &mut cfg) };
-            if cfg.member_leaf != pred.col {
-                continue;
-            }
-            let nv = pred.nvals.max(0) as usize;
-            let mut members: Vec<i64> = (0..nv)
-                .filter_map(|i| unsafe {
-                    let cell = &*pred.vals.add(i).cast::<CColVal>();
-                    (!cell.isnull).then_some(cell.v as i64)
-                })
-                .collect();
-            members.sort_unstable();
-            members.dedup();
-            let r = unsafe {
-                sift_f2_scope_build_member_router_storage(&st, ord, snap, members.as_ptr(), members.len() as u32, mcxt)
-            };
-            if !r.is_null() {
-                return r;
+            for ord in 0..nscopes {
+                if !sift_f2s_supported(&*store_raw.cast(), ord) {
+                    continue;
+                }
+                let mut cfg = CScopeCfgFull::default();
+                sift_f2s_cfg(&*rel, &*store_raw.cast(), ord, &mut cfg);
+                if cfg.member_leaf != pred.col {
+                    continue;
+                }
+                let nv = pred.nvals.max(0) as usize;
+                let mut members: Vec<i64> = (0..nv)
+                    .filter_map(|i| {
+                        let cell = &*pred.vals.add(i).cast::<CColVal>();
+                        (!cell.isnull).then_some(cell.v as i64)
+                    })
+                    .collect();
+                members.sort_unstable();
+                members.dedup();
+                let r = sift_f2_scope_build_member_router_storage(
+                    &st,
+                    ord,
+                    snap,
+                    members.as_ptr(),
+                    members.len() as u32,
+                    mcxt,
+                );
+                if !r.is_null() {
+                    return r;
+                }
             }
         }
+        ptr::null_mut()
     }
-    ptr::null_mut()
 }

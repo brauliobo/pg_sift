@@ -106,27 +106,23 @@ pub extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: Option<&mut c_void>) {
     let Some(arg) = arg else {
         return;
     };
-    let c = unsafe { &mut *ptr::from_mut(arg).cast::<PreaggFloorCtx>() };
-    let open = || Ok(OpenRel::<sift_pg_base::pg::IndexRel>::existing(c.oid, LockMode::ACCESS_SHARE)?);
-    let Some(index) = (unsafe { crate::pg_result_val(None, open) }) else {
-        return;
-    };
-    let ix = index.as_ptr();
-    if unsafe { crate::scope::store::pg::reads::sift_f2s_pg_index_quarantined(ix.cast()) != 0 } {
-        c.q = true;
-    } else if unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_index_ready_sift_rs_f2b_preagg_floor_cb(ix.cast()) != 0
-    } {
-        let mut ga_u1: u64 = 0;
-        unsafe {
+    unsafe {
+        let c = &mut *ptr::from_mut(arg).cast::<PreaggFloorCtx>();
+        let open = || Ok(OpenRel::<sift_pg_base::pg::IndexRel>::existing(c.oid, LockMode::ACCESS_SHARE)?);
+        let Some(index) = crate::pg_result_val(None, open) else {
+            return;
+        };
+        let ix = index.as_ptr();
+        if crate::scope::store::pg::reads::sift_f2s_pg_index_quarantined(ix.cast()) != 0 {
+            c.q = true;
+        } else if crate::scope::store::pg::reads::sift_f2s_pg_index_ready_sift_rs_f2b_preagg_floor_cb(ix.cast()) != 0 {
+            let mut ga_u1: u64 = 0;
             sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
                 crate::scope::store::pg::access::sift_f2s_pg_horizon_read_guard(ix.cast(), &raw mut ga_u1, eb)
-            })
-        };
-        let g = ga_u1 != 0;
-        let mut im: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut l: crate::f2::preagg::derived::abi::SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
-        unsafe {
+            });
+            let g = ga_u1 != 0;
+            let mut im: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut l: crate::f2::preagg::derived::abi::SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
                 host_try_copy(&mut *eb, || {
                     im = sift_col_meta_read(ix);
@@ -139,11 +135,11 @@ pub extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: Option<&mut c_void>) {
                 })
             });
             let _ = crate::scope::store::pg::reads::sift_f2s_pg_horizon_read_unguard(ix.cast(), u64::from(g));
+            c.sv = l.header.synced_base_manifest_version;
+            c.ack = l.corr_ack_seq;
+            c.hl = (im.common.compat_flags & sift_f2_wire::caps::SIFT_F24_LOGICAL_LINEAGE) != 0;
+            c.ok = true;
         }
-        c.sv = l.header.synced_base_manifest_version;
-        c.ack = l.corr_ack_seq;
-        c.hl = (im.common.compat_flags & sift_f2_wire::caps::SIFT_F24_LOGICAL_LINEAGE) != 0;
-        c.ok = true;
     }
 }
 pub(crate) fn sift_pg_probe_preagg_floor(

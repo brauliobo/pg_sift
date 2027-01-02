@@ -205,7 +205,7 @@ pub(crate) fn sift_scope_chunk_next_reusable_keys(
                     continue;
                 }
                 let cow_ok = !cow_ptr.is_null() && packed_len > 0 && {
-                    sift_scope_cow_has_range(cow_ptr, packed, u64::from(packed_len), SEC_SCOPE_COW_CHUNK)
+                    sift_scope_cow_has_range(cow_ptr.as_ref(), packed, u64::from(packed_len), SEC_SCOPE_COW_CHUNK)
                 };
                 let has_cow = (packed & SIFT_SCOPE_EXTENT_BIT) != 0 || cow_ok;
                 if !has_cow {

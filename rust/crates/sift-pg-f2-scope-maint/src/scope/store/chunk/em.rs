@@ -163,7 +163,7 @@ impl<'a> EmPackCtx<'a> {
     }
     fn stores_old(&self, old_s: &CScopeEmSpan) -> bool {
         let (off, len) = (self.old_em_off + old_s.blob_off, u64::from(old_s.blob_len));
-        unsafe { super::cow::sift_scope_cow_has_range(self.old_cow, off, len, self.tag) }
+        super::cow::sift_scope_cow_has_range(unsafe { self.old_cow.as_ref() }, off, len, self.tag)
     }
     fn encode_em_entry(encoded: &mut Vec<u8>, e: CSiftScopeEntityMonthEntry, member: &mut u64, month: &mut i64) {
         let cur = e.entity_id as u64;
