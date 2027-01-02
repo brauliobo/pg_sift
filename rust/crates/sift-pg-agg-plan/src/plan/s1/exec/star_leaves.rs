@@ -22,8 +22,11 @@ pub fn store_ops_for_oid(a0: u64, a1: u64) -> Result<(u64, u64), SiftError> {
     if ops.is_null() {
         return Ok((0, 0));
     }
-    let nm = unsafe { (*ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()).name };
-    Ok((1, u64::from(!nm.is_null() && unsafe { CStr::from_ptr(nm.cast()) }.to_bytes() == b"f1")))
+    let is_f1 = unsafe {
+        let nm = (*ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()).name;
+        !nm.is_null() && CStr::from_ptr(nm.cast()).to_bytes() == b"f1"
+    };
+    Ok((1, u64::from(is_f1)))
 }
 pub fn planstate_plan_fields(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(child!(child!(a0, PlanState, plan), Plan, qual).as_ptr() as u64)
@@ -199,6 +202,14 @@ pub fn star_run_aggstarrun_ps_fields_2_2(a0: NodeOpt<'_>, a1: u64) -> Result<u64
 pub fn aggstarrun_css_fields<'pg>(a0: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     Ok(child!(star_run(a0).css_node(), CustomScanState, custom_ps))
 }
+fn intersect_pushes_call(a0: NodeOpt<'_>, src: u32, has_a1: bool, args: [NodeOpt<'_>; 5]) -> Result<u64, SiftError> {
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_star_intersect_pushes(&*a0.as_ptr().cast(), src, has_a1, args[0], args[1], args[2], args[3], args[4])
+        })
+    }
+    .map(|v| v as u64)
+}
 pub fn star_intersect_pushes(
     a0: NodeOpt<'_>,
     a2: NodeOpt<'_>,
@@ -206,13 +217,7 @@ pub fn star_intersect_pushes(
     a4: NodeOpt<'_>,
     a5: NodeOpt<'_>,
 ) -> Result<u64, SiftError> {
-    let src = 2u64;
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_star_intersect_pushes(&*a0.as_ptr().cast(), src as u32, false, a2, None, a3, a4, a5)
-        })
-    }
-    .map(|v| v as u64)
+    intersect_pushes_call(a0, 2, false, [a2, None, a3, a4, a5])
 }
 pub fn mem_trim_os(a0: u64, a1: u64) -> Result<(), SiftError> {
     if a0 != 0 {
@@ -232,21 +237,7 @@ pub fn intersect_pushes(
     i2: i64,
 ) -> Result<u64, SiftError> {
     if a1.is_some() {
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                sift_star_intersect_pushes(
-                    &*a0.as_ptr().cast(),
-                    0,
-                    true,
-                    a2,
-                    a3,
-                    a4,
-                    a5,
-                    super::super::ast::node_u64(i2 as u64),
-                )
-            })
-        }
-        .map(|v| v as u64)
+        intersect_pushes_call(a0, 0, true, [a2, a3, a4, a5, super::super::ast::node_u64(i2 as u64)])
     } else {
         star_intersect_pushes(a0, a2, a3, a4, a5)
     }

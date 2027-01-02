@@ -189,6 +189,27 @@ pub fn hybrid_par_can_parallel(
     }
     .map(u64::from)
 }
+fn make_hyb_path<'pg>(
+    rel: NodeOpt<'pg>,
+    cb_id: u32,
+    costs: [f64; 3],
+    pathkeys: NodeOpt<'_>,
+    private: NodeOpt<'_>,
+) -> Result<crate::plan::host::pg::PathCandidate<'pg>, SiftError> {
+    let meth = s1_cb_node(cb_id).as_ptr();
+    unsafe {
+        crate::plan::rewrites::path_build::make_path_impl(
+            PgRef::from_raw(rel.as_ptr().cast()),
+            PgRef::from_raw(meth.cast()),
+            costs[0],
+            costs[1],
+            costs[2],
+            PgListRef::from_raw(pathkeys.as_ptr().cast()),
+            PgListRef::from_raw(private.as_ptr().cast()),
+            PgListRef::from_raw(ptr::null()),
+        )
+    }
+}
 pub fn add_scan_path(
     a1: NodeOpt<'_>,
     a2: NodeOpt<'_>,
@@ -200,24 +221,11 @@ pub fn add_scan_path(
     let [_, _, pk_ptr, _, _] = hyb_scratch_ptrs(a2)?;
     let pk = if (sub & 1) != 0 {
         let p = unsafe { *pk_ptr.as_ptr().cast::<*mut PgNode>() };
-        pg::list1(p)?
+        super::opt_nodes!(pg::list1(p)?)[0]
     } else {
-        ptr::null_mut()
+        None
     };
-    let meth = s1_cb_node(0).as_ptr();
-    let candidate = unsafe {
-        use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-        crate::plan::rewrites::path_build::make_path_impl(
-            PgRef::from_raw(a1.as_ptr().cast()),
-            PgRef::from_raw(meth.cast()),
-            f[0],
-            f[1],
-            f[2],
-            PgListRef::from_raw(pk.cast()),
-            PgListRef::from_raw(a4.as_ptr().cast()),
-            PgListRef::from_raw(ptr::null()),
-        )
-    }?;
+    let candidate = make_hyb_path(a1, 0, [f[0], f[1], f[2]], pk, a4)?;
     let cp = candidate.path().as_ptr().cast::<PgNode>();
     set_fields!(cp, Path, parallel_safe = (sub & 2) != 0);
     let mut lists = RelationPaths::new(candidate.owner());

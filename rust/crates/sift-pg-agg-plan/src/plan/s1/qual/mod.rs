@@ -170,19 +170,17 @@ pub fn op_args(
         let k = unsafe {
             let k = u2p(a3).cast::<pg_type::ScanKeyData>().add(i1 as usize);
             k.write(key);
+            if node_tags(arg.cast(), false).1 == 7 {
+                (*k).sk_argument = read::const_value(planner_node(&arg)) as _;
+                return Ok(0);
+            }
             k
         };
-        if node_tags(arg.cast(), false).1 == 7 {
-            unsafe { (*k).sk_argument = read::const_value(planner_node(&arg)) as _ };
-            Ok(0)
-        } else {
-            let ei = pg::init_expr(arg.cast(), u2p(a0))?;
-            let ti = pg::type_layout(aty.ty as u32)?;
-            let runtime =
-                pg_type::IndexRuntimeKeyInfo { scan_key: k, key_expr: ei.cast(), key_toastable: ti.len == -1 };
-            unsafe { u2p(a4).cast::<pg_type::IndexRuntimeKeyInfo>().add(a5 as usize).write(runtime) };
-            Ok(1)
-        }
+        let ei = pg::init_expr(arg.cast(), u2p(a0))?;
+        let ti = pg::type_layout(aty.ty as u32)?;
+        let runtime = pg_type::IndexRuntimeKeyInfo { scan_key: k, key_expr: ei.cast(), key_toastable: ti.len == -1 };
+        unsafe { u2p(a4).cast::<pg_type::IndexRuntimeKeyInfo>().add(a5 as usize).write(runtime) };
+        Ok(1)
     }
 }
 pub fn relation_info(a0: NodeOpt<'_>) -> Result<u64, SiftError> {

@@ -235,18 +235,12 @@ pub fn string_value<'pg>(
     let ap = pg::json_find(payload.as_ptr().cast_mut().cast(), ks)?;
     Ok((!ap.value.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(ap.value.cast(), ap.size as usize) }))
 }
+fn cstr_len(s: Option<PgRef<'_, core::ffi::c_char>>) -> u64 {
+    s.map_or(0, |p| unsafe { CStr::from_ptr(p.as_ptr()).to_bytes().len() as u64 })
+}
 pub fn jsonb_string_value(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    unsafe {
-        let mut out = [0u64; 4];
-
-        out[0] = {
-            let s = inspect::string_value(planner_node(&a0.as_ptr().cast())).as_ptr().cast::<PgNode>();
-            let len = if s.is_null() { 0 } else { CStr::from_ptr(s.cast()).to_bytes().len() };
-            out[1] = len as u64;
-            (s) as usize as u64
-        };
-        Ok(out[0])
-    }
+    let s = inspect::string_value(planner_node(&a0.as_ptr().cast())).as_ptr().cast::<PgNode>();
+    Ok(s as usize as u64)
 }
 pub fn append_json_scan_key(
     a0: NodeOpt<'_>,
@@ -312,8 +306,7 @@ pub fn text_cstring(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
                     }
                 }
                 let ap = pg::text_to_cstring(cv)?;
-                let len = if ap.is_null() { 0 } else { CStr::from_ptr(ap.cast()).to_bytes().len() };
-                out[1] = len as u64;
+                out[1] = cstr_len(PgRef::from_raw(ap));
                 Ok((ap) as usize as u64)
             } else if ct == 1009 {
                 let ap = pg::array_info(cv)?;
@@ -385,8 +378,7 @@ pub fn const_value(a0: NodeOpt<'_>, i1: i64) -> Result<(u64, u64, u64), SiftErro
             }
             let d = core::ptr::read_unaligned(da.values.cast::<u64>().add(i1 as usize));
             let ta = pg::text_to_cstring(d)?;
-            let len = if ta.is_null() { 0 } else { CStr::from_ptr(ta.cast()).to_bytes().len() };
-            out[1..3].copy_from_slice(&[(ta) as usize as u64, len as u64]);
+            out[1..3].copy_from_slice(&[(ta) as usize as u64, cstr_len(PgRef::from_raw(ta))]);
             1
         };
         Ok((out[0], out[1], out[2]))

@@ -36,7 +36,7 @@ pub fn set_slot_nulls(slot: NodeOpt<'_>) -> Result<(), SiftError> {
 pub struct ExpressionContext(core::ptr::NonNull<sift_abi::PgExprContext>);
 impl ExpressionContext {
     pub fn node(&self) -> crate::pg::NodeOpt<'_> {
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(self.0.as_ptr().cast()) }
+        super::super::opt_nodes!(self.0.as_ptr().cast())[0]
     }
 }
 pub fn expression_context(state: NodeOpt<'_>) -> Result<ExpressionContext, SiftError> {
@@ -78,22 +78,25 @@ pub fn put_result(
     value: u64,
     expression: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
+    use sift_pg_base::pg::{McxtOps, McxtRef};
     let context = unsafe {
         let expr = &*expression.as_ptr().cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>();
-        if expr.result_cx.is_null() {
+        let raw = if expr.result_cx.is_null() {
             (*expr.econtext.cast::<pg_type::ExprContext>()).ecxt_per_tuple_memory.cast()
         } else {
             expr.result_cx
-        }
+        };
+        McxtRef::from_raw(raw.cast())
     };
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
     let width = crate::plan::node::datum::result_width(typid as u32);
-    result_put_res(
-        typid as u32,
-        value as usize,
-        unsafe { crate::guard::opt_slice_mut(vector.as_ptr().cast(), (row as usize + 1) * width) },
-        row as u16,
-    )
+    context.switch(|| {
+        result_put_res(
+            typid as u32,
+            value as usize,
+            unsafe { crate::guard::opt_slice_mut(vector.as_ptr().cast(), (row as usize + 1) * width) },
+            row as u16,
+        )
+    })
 }
 pub fn numeric_nan() -> Result<u64, SiftError> {
     Ok(datum_numeric_nan_res()? as u64)

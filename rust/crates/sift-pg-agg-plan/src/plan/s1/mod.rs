@@ -64,7 +64,7 @@ pub(super) fn star_plan_op_i(
 pub struct ScanRelation(core::ptr::NonNull<sift_abi::HostRel>);
 impl ScanRelation {
     pub fn node(&self) -> crate::pg::NodeOpt<'_> {
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(self.0.as_ptr().cast()) }
+        opt_nodes!(self.0.as_ptr().cast())[0]
     }
     fn open(oid: u64, kind: RelationKind) -> Result<Self, SiftError> {
         use crate::plan::host::pg;
@@ -103,13 +103,11 @@ macro_rules! switch_live {
 }
 #[cfg(feature = "host-pg")]
 pub(super) use switch_live;
-#[cfg(feature = "host-pg")]
 macro_rules! opt_nodes {
     ($($ptr:expr),+ $(,)?) => {
         [$($ptr),+].map(|ptr| unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ptr) })
     };
 }
-#[cfg(feature = "host-pg")]
 pub(super) use opt_nodes;
 #[cfg(feature = "host-pg")]
 pub(crate) fn init_node<'pg, T: sift_pg_base::pg::nodes::PgNodeType>(

@@ -129,21 +129,8 @@ pub fn add_parallel_path(
     priv_ = pg::append(priv_, pk)?;
     priv_ = pg::append(priv_, l(2))?;
     priv_ = pg::append(priv_, l5)?;
-    let meth = s1_cb_node(1).as_ptr();
     let mut gr = f[1];
-    let cp = unsafe {
-        use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-        crate::plan::rewrites::path_build::make_path_impl(
-            PgRef::from_raw(a2.as_ptr().cast()),
-            PgRef::from_raw(meth.cast()),
-            f[0],
-            f[0],
-            gr / f[2],
-            PgListRef::from_raw(ptr::null()),
-            PgListRef::from_raw(priv_.cast()),
-            PgListRef::from_raw(ptr::null()),
-        )
-    }?;
+    let cp = make_hyb_path(a2, 1, [f[0], f[0], gr / f[2]], None, super::super::opt_nodes!(priv_)[0])?;
     crate::plan::host::rewrite::set::parallelism(cp.path(), true, true, (a5 & 0xFFFF) as i32);
     let tgt = child!(a2, RelOptInfo, reltarget).as_ptr();
     let g = unsafe {

@@ -58,7 +58,7 @@ pub fn pg_make_op(
         Some(l),
         ast::node_u64(r),
         u64::from(collid),
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr.cast()) },
+        super::opt_nodes!(nptr.cast())[0],
         i64::from(lt),
         i64::from(rt),
     )?)
