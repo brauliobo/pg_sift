@@ -1,4 +1,4 @@
-13813
+11150
 +13	bug fix: a column delta update allocates before its critical section, so running out of memory keeps the server up
 +4	bug fix: row locks are kept in one place when shared memory is short, and errors of shared tables are reported
 +20	Keep LIKE selectivity iteration outside both PostgreSQL error frames

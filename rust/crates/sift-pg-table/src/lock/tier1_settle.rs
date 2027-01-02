@@ -162,8 +162,7 @@ fn table_idle_slot(stripe: &RowLockStripe<'_>) -> Option<Slot> {
 }
 #[inline]
 pub(super) fn sift_pg_mxid_precedes(a: u32, b: u32) -> bool {
-    // SAFETY: MultiXactIdPrecedes is a pure integer comparison in PostgreSQL.
-    unsafe { sift_pg_sys::pg::MultiXactIdPrecedes(a, b) }
+    sift_abi::xid::mxid_precedes(a, b)
 }
 pub(super) fn reclaimable(entry: &mut RowLockEntry, o: &mut Outside, ask: Option<&mut CSiftXidAsk>) -> bool {
     if (entry.flags & SIFT_ROWLOCK_PREPARE_HELD) != 0 && entry.overflow_mxid != 0 {

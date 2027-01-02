@@ -39,6 +39,7 @@ const SIFT_F2_MAX_COLS: i64 = 1024;
 const COL_OPTS_KO_N_OFF: usize = 184;
 const COL_OPTS_KO_NAME_OFF: usize = 188;
 const COL_OPTS_KO_FLAGS_OFF: usize = 220;
+#[cfg(feature = "testing")]
 const INDEX_KEYS_CAP: usize = pg::INDEX_MAX_KEYS as usize;
 const JBV_STRING: u32 = 1;
 
@@ -611,6 +612,7 @@ pub(crate) unsafe fn f2r_make_row(
             let desc = (*rel.cast::<pg::RelationData>()).rd_att;
             let natts = (*desc).natts as usize;
             let detoasted = pg::palloc(natts.max(1) * size_of::<usize>()).cast::<usize>();
+            #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
             let mut det = 0u64;
             #[cfg(feature = "testing")]
             let key_att = {
