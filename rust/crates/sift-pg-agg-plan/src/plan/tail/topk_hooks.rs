@@ -451,7 +451,7 @@ pub fn sift_agg_rows_count_of(q: NodeOpt<'_>) -> NodeOpt<'_> {
 pub fn sift_agg_topk_of(q: NodeOpt<'_>) -> u32 {
     unsafe { run_pg(0, || topk_of_impl(q)) }
 }
-pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
+pub unsafe extern "C" fn sift_agg_limit_of(q: *mut sys::Query) -> u32 {
     unsafe { run_pg(0, || limit_of_impl(PgRef::from_raw(q.cast()))) }
 }
 pub fn sift_agg_topk_items(

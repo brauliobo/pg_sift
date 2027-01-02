@@ -18,7 +18,7 @@ use crate::plan::scope::scan_shell::{sift_star_cls_of_type, star_shape};
 use crate::plan::star::exec::{sift_star_dense_est, sift_star_table_est};
 use crate::plan::star::row::sift_star_int_width;
 use crate::plan::star::run::star_budget_for;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
@@ -191,8 +191,8 @@ pub(crate) fn plan_bound_scan(
     }
     Ok(p.inputs().price)
 }
-pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_void {
-    let Some(plan) = (unsafe { p.cast::<CAggPlan>().as_mut() }) else { return ptr::null() };
+pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut CAggPlan) -> *const sift_abi::PgNode {
+    let Some(plan) = (unsafe { p.as_mut() }) else { return ptr::null() };
     let mut price = ptr::null();
     pg_call(|| {
         price = plan_bound_scan(plan)?.map_or(ptr::null(), |v| v.as_ptr().cast_const().cast());
@@ -200,9 +200,9 @@ pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_vo
     });
     price
 }
-pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f64) -> f64 {
+pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const CAggPlan, join_rows: f64) -> f64 {
     unsafe {
-        let Some(plan) = p.cast::<CAggPlan>().as_ref() else { return 1.0 };
+        let Some(plan) = p.as_ref() else { return 1.0 };
         plan_read_share(plan, join_rows)
     }
 }
@@ -479,7 +479,7 @@ fn rank_walk<'a>(
     }
     Ok(Some(p))
 }
-pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut sys::PlannedStmt) {
     pg_call(|| {
         let Some(stmt) = (unsafe { PgRef::<sys::PlannedStmt>::from_raw(stmt.cast()) }) else {
             return Ok(());

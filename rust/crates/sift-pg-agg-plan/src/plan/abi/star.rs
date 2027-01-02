@@ -213,11 +213,6 @@ pub fn star_dense_has(d: &CSiftStarDim, s: u64) -> bool {
     let w = unsafe { *d.dhas.add((s >> 6) as usize) };
     ((w >> (s & 63)) & 1) != 0
 }
-#[inline]
-pub fn star_dense_row(d: &CSiftStarDim, k: i64) -> u32 {
-    let s = (k as u64).wrapping_sub(d.dbase as u64);
-    if s < u64::from(d.dcap) && star_dense_has(d, s) { (s as u32) + 1 } else { 0 }
-}
 /* ---- Flat serialization (replaces src/agg/star/flat.c, 107 LOC) ---- */
 fn each_array<F>(d: &mut CSiftStarDim, mut f: F)
 where

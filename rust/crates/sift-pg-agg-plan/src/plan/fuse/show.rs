@@ -233,7 +233,7 @@ pub(crate) fn json_length_qual<'pg>(
 pub unsafe extern "C" fn sift_agg_json_array_length(
     payload: *const c_char,
     len: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     n: *mut i64,
 ) -> bool {
     let mut ok = false;
@@ -255,7 +255,11 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
     });
     ok
 }
-pub unsafe extern "C" fn sift_agg_json_array_length_raise(payload: *const c_char, len: u32, cx: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_json_array_length_raise(
+    payload: *const c_char,
+    len: u32,
+    cx: *mut sift_abi::HostMemCtx,
+) {
     pg_call(|| {
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_direct_function_call1(payload as *mut PgNode, cx.cast(), u64::from(len), e)

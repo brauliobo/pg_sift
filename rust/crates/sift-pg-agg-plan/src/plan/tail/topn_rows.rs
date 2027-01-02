@@ -541,8 +541,8 @@ pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut sift_abi::PgExplainState
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
     root: *mut HostPlannerInfo,
-    rel: *mut c_void,
-    s: *const c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    s: *const PgNode,
     spec: *const CSiftAggSpec,
     open: *mut f64,
     total: *mut f64,
@@ -563,8 +563,8 @@ pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
 }
 pub unsafe extern "C" fn sift_agg_rows_index_price(
     root: *mut HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *mut sift_pg_sys::pg::IndexOptInfo,
     spec: *const CSiftAggSpec,
     open: *mut f64,
     scan: *mut f64,
@@ -586,7 +586,10 @@ pub unsafe extern "C" fn sift_agg_rows_index_price(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_rows_store_path(root: *mut HostPlannerInfo, rel: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_rows_store_path(
+    root: *mut HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> *mut sift_pg_sys::pg::Path {
     unsafe {
         run_pg(ptr::null_mut(), || {
             let (ru, relu) = (root, rel);

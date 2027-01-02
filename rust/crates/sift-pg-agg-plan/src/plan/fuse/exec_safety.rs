@@ -133,7 +133,7 @@ fn plan_session_dep(ps: PgRef<'_, PlanState>, visited: &mut Vec<usize>) -> Resul
         Ok(false)
     }
 }
-pub unsafe extern "C" fn sift_agg_fuse_session_dependent(arm: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_fuse_session_dependent(arm: *mut sift_pg_sys::pg::PlanState) -> bool {
     rs_out(|| unsafe {
         let Some(arm_ps) = PgRef::<PlanState>::from_raw(arm.cast()) else {
             return Ok(false);
@@ -659,7 +659,7 @@ fn make_plan_walker(w: &CPlanRaiseWalk) -> (RsFusePlanHost, FusePlanWalker) {
 }
 pub unsafe extern "C" fn sift_agg_fuse_plan_may_raise(
     w_ptr: *mut CPlanRaiseWalk,
-    plan: *const c_void,
+    plan: *const sift_pg_sys::pg::Plan,
     target_raise_mask: u8,
 ) -> bool {
     rs_out(|| {
@@ -690,8 +690,8 @@ pub(crate) fn subplan_is_quiet(planned: NodeOpt<'_>, plan: NodeOpt<'_>) -> Resul
 }
 pub unsafe extern "C" fn sift_agg_fuse_plan_exec_unconditional(
     w_ptr: *mut CPlanRaiseWalk,
-    plan: *const c_void,
-    target: *const c_void,
+    plan: *const sift_pg_sys::pg::Plan,
+    target: *const sift_pg_sys::pg::Plan,
     target_raise_mask: u8,
     check_siblings: bool,
 ) -> bool {

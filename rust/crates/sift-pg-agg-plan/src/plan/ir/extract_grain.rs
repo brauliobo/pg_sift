@@ -177,9 +177,9 @@ pub unsafe extern "C" fn sift_rs_plan_grain_walker_node(n: *mut c_void, ctx: *mu
     });
     stop
 }
-pub unsafe extern "C" fn sift_agg_calendar_grains(e: *const c_void, relid: u32) -> c_int {
+pub unsafe extern "C" fn sift_agg_calendar_grains(e: *const sift_abi::PgNode, relid: u32) -> c_int {
     let mut c = GrainWalkCtx { relid, keep: ALL_CELLS, any: false };
-    let _ = unsafe { sift_rs_plan_grain_walker_node(e.cast_mut(), (&raw mut c).cast()) };
+    let _ = unsafe { sift_rs_plan_grain_walker_node(e.cast_mut().cast(), (&raw mut c).cast()) };
     if c.any { c.keep } else { 0 }
 }
 fn const_text_eq(node: PgRef<'_, sys::Node>, expected: &str) -> Result<bool, SiftError> {
@@ -236,7 +236,10 @@ pub fn date_trunc_source(
     }
     Ok(date_trunc_unit(Some(unit))?.map(|stride| (src, stride)))
 }
-pub unsafe extern "C" fn sift_agg_date_trunc_source(expr: *const c_void, stride_us: *mut i64) -> *const c_void {
+pub unsafe extern "C" fn sift_agg_date_trunc_source(
+    expr: *const sift_abi::PgNode,
+    stride_us: *mut i64,
+) -> *const sift_abi::PgNode {
     let mut source = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
         if let Some((found, stride)) = date_trunc_source(unsafe { PgRef::from_raw(expr.cast()) })? {
@@ -249,7 +252,11 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(expr: *const c_void, stride_
     source.cast()
 }
 /* ---- 4. Fact, Distinct & Semi-Scope Helpers ---- */
-pub unsafe extern "C" fn sift_agg_compile_fact_source(p: *mut c_void, extra: *mut c_void, rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_compile_fact_source(
+    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    extra: *mut sift_abi::PgNode,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> bool {
     let mut ok = false;
     crate::plan::bridge::support::pg_call(|| {
         // The host passes the live plan, source relation and optional grouping data.

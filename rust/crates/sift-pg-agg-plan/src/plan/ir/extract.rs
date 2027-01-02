@@ -7,7 +7,6 @@ pub use crate::plan::consts::{
     F_JSONB_ARRAY_LENGTH, F_JSONB_EXISTS, F_JSONB_OBJECT_FIELD, F_JSONB_OBJECT_FIELD_TEXT, F_TIMESTAMP_DATE,
     RELOPT_JOINREL, RTE_RELATION_WORD as RTE_RELATION, RTE_SUBQUERY_WORD as RTE_SUBQUERY,
 };
-use core::ffi::c_void;
 pub const PG_CK_NUMBER: u8 = 0;
 pub const PG_CK_PLAIN: u8 = 1;
 pub const PG_CK_LOCAL: u8 = 2;
@@ -19,10 +18,16 @@ pub use sift_abi::agg::{
 pub const F_TIMEZONE_TEXT_TIMESTAMPTZ: u32 = 1159;
 pub use crate::abi::consts::F_TIMESTAMPTZ_DATE;
 /* ---- 1. PG path disabled comparators ---- */
-pub unsafe extern "C" fn sift_pg_path_more_disabled(a: *const c_void, b: *const c_void) -> bool {
-    unsafe { sift_pg_path_disabled_nodes(a) > sift_pg_path_disabled_nodes(b) }
+pub unsafe extern "C" fn sift_pg_path_more_disabled(
+    a: *const sift_pg_sys::pg::Path,
+    b: *const sift_pg_sys::pg::Path,
+) -> bool {
+    unsafe { sift_pg_path_disabled_nodes(a.cast()) > sift_pg_path_disabled_nodes(b.cast()) }
 }
-pub unsafe extern "C" fn sift_pg_path_less_disabled(a: *const c_void, b: *const c_void) -> bool {
-    unsafe { sift_pg_path_disabled_nodes(a) < sift_pg_path_disabled_nodes(b) }
+pub unsafe extern "C" fn sift_pg_path_less_disabled(
+    a: *const sift_pg_sys::pg::Path,
+    b: *const sift_pg_sys::pg::Path,
+) -> bool {
+    unsafe { sift_pg_path_disabled_nodes(a.cast()) < sift_pg_path_disabled_nodes(b.cast()) }
 }
 pub use crate::plan::ir::extract_grain::*;
