@@ -59,9 +59,9 @@ pub use crate::f2::storage::root::rel::meta_ops::sift_col_meta_read;
 
 use crate::pg::externs::initStringInfo;
 #[repr(C)]
-struct CCacheCounts {
-    hits: AtomicU64,
-    misses: AtomicU64,
+pub(crate) struct CCacheCounts {
+    pub(crate) hits: AtomicU64,
+    pub(crate) misses: AtomicU64,
 }
 static ROOT_CACHE_COUNTS: CCacheCounts = CCacheCounts { hits: AtomicU64::new(0), misses: AtomicU64::new(0) };
 use sift_pg_table::common::SyncCacheKind;

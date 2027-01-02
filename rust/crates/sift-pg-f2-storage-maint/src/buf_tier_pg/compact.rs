@@ -41,7 +41,7 @@ const SIFT_COMPACT_L0_FANOUT: i64 = 6;
 const SIFT_COMPACT_L0_MAX: i64 = 4 * SIFT_COMPACT_L0_FANOUT;
 const SIFT_COMPACT_L1_MAX: i64 = 3;
 const SIFT_VM_MAPSIZE: usize = 8192 - 24;
-const BLCKSZ: usize = 8192;
+use sift_abi::SIFT_RS_BLCKSZ as BLCKSZ;
 #[cfg(feature = "testing")]
 const SIFT_F2_GATE_COMPACT: c_int = 11;
 #[cfg(feature = "testing")]

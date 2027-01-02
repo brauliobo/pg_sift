@@ -19,29 +19,7 @@ use sift_pg_agg_abi::externs::MemoryContextMemAllocated;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef, pg_try_call};
 
-use crate::plan_path_pg::hybrid as hyb;
-
-#[repr(C)]
-#[derive(Debug)]
-struct SpecsMemoSlot {
-    cx: *mut c_void,
-    used: u64,
-    index: u32,
-    text: *mut c_void,
-    specs: *mut c_void,
-}
-
-#[repr(C)]
-#[derive(Debug)]
-struct LegsMemoSlot {
-    cx: *mut c_void,
-    used: u64,
-    index: u32,
-    scope: c_int,
-    gen_id: u64,
-    n: c_int,
-    legs: [CSiftScopeLeg; 2],
-}
+use crate::plan_path_pg::hybrid::{self as hyb, LegsMemoSlot, SpecsMemoSlot};
 
 /// Gives the memo `slot` the memory `context`, unless the cache has no room for it.
 pub(crate) fn memo_publish(slot: NodeOpt<'_>, context: McxtRef<'_>) -> Result<bool, SiftError> {

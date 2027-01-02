@@ -24,7 +24,7 @@ use sift_f2_manifest::SiftColMetaPageData;
 
 const SIFT_BUF_LOCK_EXCLUSIVE: c_int = 2;
 const SIFT_F2_MAINT_LOCK_BLKNO: u32 = 0xFFFF_F800;
-const BLCKSZ: usize = 8192;
+use sift_abi::SIFT_RS_BLCKSZ as BLCKSZ;
 const PAGE_HDR_SIZE: usize = 24;
 
 const SIFT_TIER_SINGLE_PUT_MAX: i64 = 5i64 << 30;

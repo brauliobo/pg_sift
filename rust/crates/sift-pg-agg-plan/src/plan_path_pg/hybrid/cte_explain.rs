@@ -17,7 +17,7 @@ use sift_pg_base::pg::mcxt_switch;
 use sift_pg_sys::pg::{self as sys, NodeTag};
 
 const SAGG_SRC_ELEM: u32 = 3;
-const SIFT_AGG_ELEM_VATT: i16 = 25_000;
+use super::star_plan::SIFT_AGG_ELEM_VATT;
 const NAMEDATALEN: usize = 64;
 
 #[repr(C)]
@@ -391,16 +391,7 @@ pub(crate) fn replan(
         let layout = sift_pg_sys::pg_layout();
         let nest = sys::NewGUCNestLevel();
         let res = try_pg(|| {
-            let _ = sys::set_config_option(
-                c"enable_seqscan".as_ptr(),
-                c"off".as_ptr(),
-                sys::GucContext(layout.pgc_userset as u32),
-                sys::GucSource(layout.pgc_s_session as u32),
-                sys::GucAction(layout.guc_action_save as u32),
-                true,
-                0,
-                false,
-            );
+            sift_pg_sys::version::set_local_guc_saved(c"enable_seqscan", c"off");
             let copied = sys::copyObjectImpl(raw.cast());
             let rewritten = sys::pg_analyze_and_rewrite_fixedparams(copied.cast(), sql, types, ntypes, ptr::null_mut());
             let plans = sys::pg_plan_queries(rewritten, sql, layout.cursor_opt_parallel_ok, params.cast());
@@ -545,16 +536,7 @@ pub(crate) fn explain_prepared(
         let _ = (en, pst);
         let nest = sys::NewGUCNestLevel();
         let cp_res = try_pg(|| {
-            let _ = sys::set_config_option(
-                c"plan_cache_mode".as_ptr(),
-                c"force_custom_plan".as_ptr(),
-                sys::GucContext(layout.pgc_userset as u32),
-                sys::GucSource(layout.pgc_s_session as u32),
-                sys::GucAction(layout.guc_action_save as u32),
-                true,
-                0,
-                false,
-            );
+            sift_pg_sys::version::set_local_guc_saved(c"plan_cache_mode", c"force_custom_plan");
             sift_explain_refusals = true;
             sys::GetCachedPlan(ps, pm, sys::CurrentResourceOwner, ptr::null_mut())
         });
@@ -622,30 +604,36 @@ pub(crate) fn define_refusal_gucs() -> Result<(), SiftError> {
         let layout = sift_pg_sys::pg_layout();
         let _ = sift_xact_callback(ap_pb_forget_arms_xact, ptr::null_mut());
         sift_subxact_callback(ap_pb_forget_arms_subxact, ptr::null_mut());
-        sys::DefineCustomBoolVariable(
-            c"sift.explain_refusals".as_ptr(),
-            c"Reports as a notice why a query kept the normal plan instead of Custom Scan (SiftAgg): the first reason each candidate path gave up for.".as_ptr(),
-            ptr::null(),
-            ptr::addr_of_mut!(sift_refuse_notice),
-            false,
-            sys::GucContext(layout.pgc_userset as u32),
-            0,
-            None,
-            Some(ap_pb_assign_notice),
-            None,
-        );
-        sys::DefineCustomBoolVariable(
-            c"sift.count_refusals".as_ptr(),
-            c"Counts in sift.stats() why queries kept the normal plan (refused.<slug>, limit.<id>), without the notice of sift.explain_refusals.".as_ptr(),
-            ptr::null(),
-            ptr::addr_of_mut!(sift_refuse_count),
-            false,
-            sys::GucContext(layout.pgc_suset as u32),
-            0,
-            None,
-            Some(ap_pb_assign_count),
-            None,
-        );
+        let defs: [(&CStr, &CStr, *mut bool, u32, unsafe extern "C-unwind" fn(bool, *mut c_void)); 2] = [
+            (
+                c"sift.explain_refusals",
+                c"Reports as a notice why a query kept the normal plan instead of Custom Scan (SiftAgg): the first reason each candidate path gave up for.",
+                ptr::addr_of_mut!(sift_refuse_notice),
+                layout.pgc_userset as u32,
+                ap_pb_assign_notice,
+            ),
+            (
+                c"sift.count_refusals",
+                c"Counts in sift.stats() why queries kept the normal plan (refused.<slug>, limit.<id>), without the notice of sift.explain_refusals.",
+                ptr::addr_of_mut!(sift_refuse_count),
+                layout.pgc_suset as u32,
+                ap_pb_assign_count,
+            ),
+        ];
+        for (name, desc, slot, ctx, assign) in defs {
+            sys::DefineCustomBoolVariable(
+                name.as_ptr(),
+                desc.as_ptr(),
+                ptr::null(),
+                slot,
+                false,
+                sys::GucContext(ctx),
+                0,
+                None,
+                Some(assign),
+                None,
+            );
+        }
     })
 }
 

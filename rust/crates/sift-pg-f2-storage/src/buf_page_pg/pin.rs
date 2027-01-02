@@ -127,11 +127,7 @@ struct CScanCacheStats {
     misses: [u64; SIFT_CACHE_CLS_COUNT],
 }
 
-#[repr(C)]
-struct CCacheCounts {
-    hits: AtomicU64,
-    misses: AtomicU64,
-}
+use crate::storage::compact::runner::f2cv_vac_op::CCacheCounts;
 
 #[repr(C)]
 struct CPlanScopeMap {

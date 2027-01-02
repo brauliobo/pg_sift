@@ -400,22 +400,17 @@ fn test_first(root: PlanRootOpt<'_>, f: NodeOpt<'_>, test_dims: NodeList<'_>) ->
             || (unnest
                 && exists_unnest(root, a, test_dims, &mut one, &mut r2)?
                 && !r2
-                && one.r#fn == first.r#fn
-                && pg_equal(
-                    crate::plan::host::invoke::opt_ref!(one.array),
-                    crate::plan::host::invoke::opt_ref!(first.array),
-                )?
-                && pg_equal(
-                    crate::plan::host::invoke::opt_ref!(one.names),
-                    crate::plan::host::invoke::opt_ref!(first.names),
-                )?
-                && pg_equal(
-                    crate::plan::host::invoke::opt_ref!(one.types),
-                    crate::plan::host::invoke::opt_ref!(first.types),
-                )?);
+                && elem_rte_matches(&one, &first)?);
         ok &= arm_ok;
     }
     Ok(ok)
+}
+
+fn elem_rte_matches(one: &CSiftAggElemRte, first: &CSiftAggElemRte) -> PlanResult<bool> {
+    Ok(one.r#fn == first.r#fn
+        && pg_equal(crate::plan::host::invoke::opt_ref!(one.array), crate::plan::host::invoke::opt_ref!(first.array))?
+        && pg_equal(crate::plan::host::invoke::opt_ref!(one.names), crate::plan::host::invoke::opt_ref!(first.names))?
+        && pg_equal(crate::plan::host::invoke::opt_ref!(one.types), crate::plan::host::invoke::opt_ref!(first.types))?)
 }
 
 fn filter_exists_ordered(

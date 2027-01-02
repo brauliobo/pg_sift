@@ -28,17 +28,7 @@ const SIFT_COL_UNIT_MAX_ROWS: i64 = 74496;
 const SIFT_COL_FORMAT_PRESENCE: i32 = 15;
 const SIFT_SB_PAGES: u32 = 256;
 
-#[repr(C)]
-struct SiftColF1RelC {
-    nconn: c_int,
-    conn_found: [c_int; 8],
-    policy: *mut u8,
-    pagg: crate::pagg::types::SiftCPaggSpecC,
-    hint: sift_pg_col::host::types::SiftCWbufHintC,
-    cut: [c_int; 4],
-    ncut: c_int,
-    journal_tagatt: u16,
-}
+use crate::leaf::pg_store::SiftColF1RelC;
 
 unsafe extern "C-unwind" {
     static sift_maintenance_naptime: c_int;
@@ -88,9 +78,7 @@ unsafe extern "C" fn dm_evict_cb(_ctx: *mut c_void) -> bool {
     crate::store::store::sift_rs_f1_dir_memo_evict()
 }
 
-#[repr(transparent)]
-struct SyncCacheKind(CCacheKind);
-unsafe impl Sync for SyncCacheKind {}
+use sift_pg_base::abi::shared_types::SyncCacheKind;
 
 static DC_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     name: c"core_dirchain".as_ptr(),

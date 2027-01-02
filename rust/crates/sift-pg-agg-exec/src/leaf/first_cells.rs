@@ -20,7 +20,7 @@ use sift_abi::{HostMemCtx, HostSlot};
 use sift_pg_base::pg::{SpillFile, SpillPos};
 
 const FIRST_NULL_HASH: u32 = 0x2545_F491;
-const SIFT_AGG_FIRST_MAX_COLS: usize = 32;
+use crate::first::exec::SIFT_AGG_FIRST_MAX_COLS;
 const INT8_LESS_OPERATOR: u32 = 412;
 
 #[repr(C)]

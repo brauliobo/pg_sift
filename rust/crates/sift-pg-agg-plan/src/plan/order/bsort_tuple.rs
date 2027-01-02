@@ -61,27 +61,13 @@ impl Drop for BsTupleCtx {
 
 #[inline]
 fn ssup_cmp_kind(ss: &pg::SortSupportData) -> u8 {
+    type CmpFn = unsafe extern "C-unwind" fn(pg::Datum, pg::Datum, pg::SortSupport) -> c_int;
     let Some(f) = ss.comparator else {
         return 0;
     };
-    if ptr::fn_addr_eq(
-        f,
-        pg::ssup_datum_int32_cmp as unsafe extern "C-unwind" fn(pg::Datum, pg::Datum, pg::SortSupport) -> c_int,
-    ) {
-        7
-    } else if ptr::fn_addr_eq(
-        f,
-        pg::ssup_datum_signed_cmp as unsafe extern "C-unwind" fn(pg::Datum, pg::Datum, pg::SortSupport) -> c_int,
-    ) {
-        8
-    } else if ptr::fn_addr_eq(
-        f,
-        pg::ssup_datum_unsigned_cmp as unsafe extern "C-unwind" fn(pg::Datum, pg::Datum, pg::SortSupport) -> c_int,
-    ) {
-        9
-    } else {
-        0
-    }
+    let known: [(CmpFn, u8); 3] =
+        [(pg::ssup_datum_int32_cmp, 7), (pg::ssup_datum_signed_cmp, 8), (pg::ssup_datum_unsigned_cmp, 9)];
+    known.into_iter().find_map(|(k, tag)| ptr::fn_addr_eq(f, k).then_some(tag)).unwrap_or(0)
 }
 
 #[inline]

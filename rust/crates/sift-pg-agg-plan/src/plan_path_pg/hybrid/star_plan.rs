@@ -29,7 +29,7 @@ use sift_pg_sys::pg::{self as sys, NodeTag};
 const SIFT_COLT_NUMERIC: u8 = 7;
 const SIFT_AGG_BQ_RELID: sys::Index = 1;
 const SIFT_AGG_VATT_BASE: i16 = 20_000;
-const SIFT_AGG_ELEM_VATT: i16 = 25_000;
+pub(super) const SIFT_AGG_ELEM_VATT: i16 = 25_000;
 
 #[repr(C)]
 struct ApS1MutCtx {

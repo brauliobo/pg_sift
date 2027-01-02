@@ -19,7 +19,7 @@ const FIRST_PARTS: usize = 16;
 const FIRST_MAX_LEVEL: i32 = 4;
 const FIRST_MIN_CAP: u32 = 64;
 const FIRST_PART_KB: u64 = 8;
-const SIFT_AGG_FIRST_MAX_COLS: usize = 32;
+pub(crate) const SIFT_AGG_FIRST_MAX_COLS: usize = 32;
 
 /// C-ABI mirror of `SiftAggFirstKeys` (size 1196).
 #[repr(C)]
