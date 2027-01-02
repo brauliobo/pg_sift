@@ -299,7 +299,7 @@ pub unsafe fn tuple_satisfies_try(
     let mut wait = false;
     unsafe { sift_r3_stage_flush(rel) }?;
     crate::leaf::ser_op(rel, crate::leaf::Serializable::Page(snap, tid))?;
-    sift_rs_tbl_f2_vis_begin(&mut v, rel, snap);
+    sift_rs_tbl_f2_vis_begin(&mut v, rel, snap)?;
     let ok = unsafe {
         locate_visible_res(rel, &mut store, tid, &RefCell::new(v), false, &mut loc, (&mut 0, &mut wait, None))?
     };

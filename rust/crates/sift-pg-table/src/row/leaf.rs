@@ -129,20 +129,20 @@ unsafe fn col_delta_writers_rs(
     tid: u64,
     delta_xid: u32,
     delta_cid: u32,
-) -> CColDeltaWriters {
+) -> Result<CColDeltaWriters, SiftError> {
     unsafe {
         let mut vis: crate::types::CSiftTblVis = FromZeros::new_zeroed();
-        crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut vis, rel, &*snap.as_ptr());
+        crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut vis, rel, &*snap.as_ptr())?;
         let ops = col_delta_ops_init(Some(&mut vis));
         let mut w = sift_col_delta_writers_of(rel, &*loc, tid, &ops);
         if delta_xid != 0 {
             let pd = CSiftColDeltaLast { found: true, xid: delta_xid, cid: delta_cid };
             w.newest = pd;
-            if delta_visible(&mut vis, pd.xid, pd.cid) {
+            if delta_visible(&mut vis, pd.xid, pd.cid)? {
                 w.seen = pd;
             }
         }
-        w
+        Ok(w)
     }
 }
 #[repr(C)]
@@ -157,7 +157,7 @@ unsafe fn check_sysattr(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, ctx: &mut Sys
         let peek = sift_tbl_rowlock_peek(&*rel, tid)?;
         ctx.locker = peek.locker;
         read_state_inner(&*rel, tid, loc, &mut ctx.state)?;
-        ctx.writers = col_delta_writers_rs(&*rel, &*ctx.snap, loc, tid, peek.delta_xid, peek.delta_cid);
+        ctx.writers = col_delta_writers_rs(&*rel, &*ctx.snap, loc, tid, peek.delta_xid, peek.delta_cid)?;
         Ok(())
     }
 }
@@ -181,7 +181,7 @@ unsafe fn check_locked(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, r: &mut Locked
         if r.verdict.result == TM_OK
             && let Some(snap) = r.snap
         {
-            r.verdict = cd_modify_verdict(&*rel, loc, tid, r.cid, &*snap.as_ptr());
+            r.verdict = cd_modify_verdict(&*rel, loc, tid, r.cid, &*snap.as_ptr())?;
             if r.verdict.result != TM_OK {
                 let failure = &mut *r.tmfd;
                 (failure.xmax, failure.cmax) = (r.verdict.xmax, r.verdict.cmax);
@@ -330,7 +330,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     0,
                     0,
                 )
-            };
+            }?;
             io.b0 = w.seen.found;
             io.u32_0 = w.seen.xid;
             io.u32_1 = w.seen.cid;

@@ -65,7 +65,7 @@ pub unsafe fn am_index_build_try(
         }
         if ja {
             let ss = crate::leaf::snapshot_self()?;
-            unsafe { sift_tbl_f2_scan_judge_alive(&mut *sc, ss) };
+            unsafe { sift_tbl_f2_scan_judge_alive(&mut *sc, ss) }?;
         }
         let par: *mut crate::leaf::scan_prune::CSiftTblF2Parallel =
             unsafe { crate::types::rd_at(sc, sift_pg_base::sys::pg_layout().scan_rs_parallel) };

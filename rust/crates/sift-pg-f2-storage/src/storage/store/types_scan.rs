@@ -56,7 +56,7 @@ const _: () = assert!(size_of::<CMemCtxCallback>() == 24);
 #[derive(Copy, Clone, Debug)]
 pub struct CRowVis {
     pub granule: Option<unsafe fn(&CSiftStorePart)>,
-    pub row: Option<unsafe fn(&CSiftStorePart, u16) -> bool>,
+    pub row: unsafe fn(&CSiftStorePart, u16) -> Result<bool, SiftError>,
 }
 pub use sift_pg_table::types::CSiftStoreScanOpts;
 

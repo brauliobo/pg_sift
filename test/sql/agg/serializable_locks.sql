@@ -41,6 +41,10 @@ SELECT engine($$SELECT sum(bal) FROM acct WHERE grp = 1$$) AS table_aggregate,
 	engine($$SELECT count(*) FROM hacct WHERE grp IN (SELECT grp FROM adim WHERE tier = 1)$$) AS col_semi_join;
 
 BEGIN ISOLATION LEVEL SERIALIZABLE;
+SET LOCAL sift.test_dsm_fail = 'store_row_visibility';
+SELECT sum(bal) FROM acct WHERE grp = 1;
+ROLLBACK;
+BEGIN ISOLATION LEVEL SERIALIZABLE;
 SELECT sum(bal) FROM acct WHERE grp = 1;
 SELECT 'table aggregate' AS statement, relation FROM read_locks;
 ROLLBACK;

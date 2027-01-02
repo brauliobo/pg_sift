@@ -30,17 +30,15 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::dlist;
 use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx};
-unsafe fn table_row_vis(p: &CSiftStorePart, r: u16) -> bool {
+unsafe fn table_row_vis(p: &CSiftStorePart, r: u16) -> Result<bool, SiftError> {
     unsafe {
         let pv = p.view();
-        let Some(gb) = pv.read.view(0, 0, 0).gb else {
-            return false;
-        };
-        if !matches!(super::op_dispatch_scan::visible_row(&mut p.scan_mut().tvis, gb, pv.px, u64::from(r)), Ok(true)) {
-            return false;
+        let gb = pv.read.buffer()?;
+        if !super::op_dispatch_scan::visible_row(&mut p.scan_mut().tvis, gb, pv.px, u64::from(r))? {
+            return Ok(false);
         }
         let tids = pv.read.view(0, 0, usize::from(gb.nrows)).tids;
-        !sift_pdel_idx_has(pv.sv.staged_px, tids[usize::from(r)])
+        Ok(!sift_pdel_idx_has(pv.sv.staged_px, tids[usize::from(r)]))
     }
 }
 #[inline]
@@ -111,19 +109,17 @@ unsafe fn index_granule_vis(p: &CSiftStorePart) {
         });
     }
 }
-unsafe fn index_row_vis(p: &CSiftStorePart, r: u16) -> bool {
-    sift_pg_base::ffi_catch_keep!(false, {
-        unsafe {
-            let pv = p.view();
-            let ru = usize::from(r);
-            let dead = pv.read.any_dead && ((pv.read.dead[ru >> 6] >> (ru & 63)) & 1) != 0;
-            let pend = pv.read.pend_hit && sift_pdel_idx_has(pv.px, pv.read.view(0, 0, ru + 1).tids[ru]);
-            !dead && !pend
-        }
-    })
+unsafe fn index_row_vis(p: &CSiftStorePart, r: u16) -> Result<bool, SiftError> {
+    unsafe {
+        let pv = p.view();
+        let ru = usize::from(r);
+        let dead = pv.read.any_dead && ((pv.read.dead[ru >> 6] >> (ru & 63)) & 1) != 0;
+        let pend = pv.read.pend_hit && sift_pdel_idx_has(pv.px, pv.read.view(0, 0, ru + 1).tids[ru]);
+        Ok(!dead && !pend)
+    }
 }
-pub(crate) static TABLE_VIS: CRowVis = CRowVis { granule: None, row: Some(table_row_vis) };
-pub(crate) static INDEX_VIS: CRowVis = CRowVis { granule: Some(index_granule_vis), row: Some(index_row_vis) };
+pub(crate) static TABLE_VIS: CRowVis = CRowVis { granule: None, row: table_row_vis };
+pub(crate) static INDEX_VIS: CRowVis = CRowVis { granule: Some(index_granule_vis), row: index_row_vis };
 #[inline]
 pub(crate) fn is_table_scan(s: &CSiftStoreScan) -> bool {
     ptr::eq(s.vis, &raw const TABLE_VIS)

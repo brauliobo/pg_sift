@@ -47,7 +47,6 @@ use crate::leaf::cd_disk::{
 };
 pub use crate::leaf::cd_maint::flush::*;
 use crate::leaf::dml::TidAllocator;
-use crate::leaf::mvcc::delta_visible;
 use crate::leaf::{
     HostRelFacts, cell_of_datum, hold_location, rel_info, sift_f2_pg_gate, sift_f2_pg_top_xact_cx,
     sift_f2_pg_xid_flags, slot_get_all_attrs, slot_set_tid,
@@ -224,7 +223,7 @@ pub unsafe fn cd_mc_map_with_try<'a>(
 impl CdVisible for McSeen {
     fn visible(&mut self, x: u32, cid: u32) -> bool {
         unsafe {
-            if !delta_visible(&mut *self.vis, x, cid) {
+            if !(*self.vis).visible(x, cid) {
                 return false;
             }
             if x >= 3 {

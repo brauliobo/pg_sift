@@ -1,12 +1,6 @@
 use crate::leaf::cd_exec::*;
 use crate::leaf::dispatch::cd::*;
 /* ---- 3. Ops & Disk Reader ---- */
-unsafe extern "C" fn cdi_op_vis(c: *mut c_void, x: u32, cid: u32) -> bool {
-    if c.is_null() {
-        return false;
-    }
-    unsafe { delta_visible(&mut *c.cast(), x, cid) }
-}
 unsafe extern "C" fn cdi_op_cur(_c: *mut c_void, x: u32) -> bool {
     (unsafe { sift_f2_pg_xid_flags(x) } & 1) != 0
 }
@@ -31,15 +25,21 @@ pub(crate) fn col_delta_ops_make<T>(ctx: Option<&mut T>, visible: CdVisibleFn) -
 pub(crate) trait CdVisible {
     fn visible(&mut self, xid: u32, cid: u32) -> bool;
 }
+/// An error of the check is raised: it never reads as "not visible".
+impl CdVisible for CSiftTblVis {
+    fn visible(&mut self, xid: u32, cid: u32) -> bool {
+        unsafe { crate::common::tbl_pg_val(self.rel, || delta_visible(self, xid, cid)) }
+    }
+}
 unsafe extern "C" fn visible_of<T: CdVisible>(ctx: *mut c_void, xid: u32, cid: u32) -> bool {
-    unsafe { (*ctx.cast::<T>()).visible(xid, cid) }
+    unsafe { ctx.cast::<T>().as_mut() }.is_some_and(|ctx| ctx.visible(xid, cid))
 }
 /// The operations that ask `ctx`: the pointer and the callback that reads it have the one type.
 pub(crate) fn col_delta_ops_of<T: CdVisible>(ctx: &mut T) -> CSiftColDeltaOps {
     col_delta_ops_make(Some(ctx), visible_of::<T>)
 }
 pub(crate) fn col_delta_ops_init(v: Option<&mut CSiftTblVis>) -> CSiftColDeltaOps {
-    col_delta_ops_make(v, cdi_op_vis)
+    col_delta_ops_make(v, visible_of::<CSiftTblVis>)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_ops_make(
@@ -281,7 +281,7 @@ unsafe extern "C" fn cdi_settled_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> b
                 s.unsettled |= (fl & 2) != 0;
             }
         }
-        cdi_op_vis(s.vis.cast(), x, cid)
+        (*s.vis).visible(x, cid)
     }
 }
 #[derive(Debug)]

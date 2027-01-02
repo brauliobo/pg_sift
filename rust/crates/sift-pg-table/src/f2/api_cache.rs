@@ -10,7 +10,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
     unsafe {
         let out = &mut *v.cast::<core::mem::MaybeUninit<crate::types::CSiftTblVis>>();
         let vis = out.write(sift_pg_base::zero::FromZeros::new_zeroed());
-        crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(vis, &*rel, &*snap);
+        crate::common::tbl_pg_void(rel, || crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(vis, &*rel, &*snap));
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(

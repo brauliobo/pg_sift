@@ -12,13 +12,17 @@ pub struct SiftTblPagePdelRs {
     cache: PagePdelLru<*mut CSiftPendDelIndex>,
 }
 use crate::leaf::mvcc::{pending_index_head_res, vis_begin_init, vis_deletes_try, vis_inserts_try};
-pub fn sift_rs_tbl_f2_vis_begin(v: &mut crate::types::CSiftTblVis, rel: &HostRel, snap: &sift_abi::HostSnap) {
+pub fn sift_rs_tbl_f2_vis_begin(
+    v: &mut crate::types::CSiftTblVis,
+    rel: &HostRel,
+    snap: &sift_abi::HostSnap,
+) -> Result<(), sift_host::SiftError> {
     let next_epoch = PD_EPOCHS.with(|c| {
         let e = c.get().wrapping_add(1);
         c.set(e);
         e
     });
-    vis_begin_init(v, rel, snap, next_epoch);
+    vis_begin_init(v, rel, snap, next_epoch)
 }
 pub unsafe fn sift_rs_tbl_f2_vis_granule(
     v: &mut CSiftTblVis,

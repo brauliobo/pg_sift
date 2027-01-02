@@ -211,23 +211,29 @@ pub(crate) unsafe fn row_vis_res(
         Ok(!dead)
     }
 }
-pub fn vis_begin_init(vr: &mut CSiftTblVis, rel: &HostRel, snap: &sift_abi::HostSnap, ep: u64) {
+pub fn vis_begin_init(
+    vr: &mut CSiftTblVis,
+    rel: &HostRel,
+    snap: &sift_abi::HostSnap,
+    ep: u64,
+) -> Result<(), SiftError> {
     vr.rel = rel.as_ptr();
     vr.snap = snap.as_ptr();
     unsafe { sift_xid_cache_init(&mut vr.xc, snap.as_ptr()) };
     vr.snap_xmin = unsafe { sift_vis_snap_xmin(snap.as_ptr()) };
-    let ser = ser_op(rel, crate::leaf::Serializable::Needed(snap)).unwrap_or(false);
+    let ser = ser_op(rel, crate::leaf::Serializable::Needed(snap))?;
     vr.serializable = ser;
     let stype = snap_type_of(snap);
     vr.pd_epoch = if stype == SNAPSHOT_MVCC && !ser { ep } else { 0 };
     vr.pd_cid = snap_curcid_of(snap);
+    Ok(())
 }
-pub unsafe fn delta_visible(vr: &mut CSiftTblVis, xmin: u32, cid: u32) -> bool {
+pub unsafe fn delta_visible(vr: &mut CSiftTblVis, xmin: u32, cid: u32) -> Result<bool, SiftError> {
     let stype = unsafe { snap_type_of(&*vr.snap) };
     if stype == SNAPSHOT_DIRTY || stype == SNAPSHOT_ANY {
-        return !xid_is_normal(xmin) || (unsafe { sift_f2_pg_xid_flags(xmin) } & 0b101) != 0;
+        return Ok(!xid_is_normal(xmin) || (unsafe { sift_f2_pg_xid_flags(xmin) } & 0b101) != 0);
     }
-    unsafe { chg_vis(vr, xmin, cid, true).unwrap_or(false) }
+    unsafe { chg_vis(vr, xmin, cid, true) }
 }
 pub unsafe fn pending_index_head_res<'a>(
     rel: &'a HostRel,
@@ -243,7 +249,7 @@ pub unsafe fn pending_index_head_res<'a>(
         }
         let mut v: CSiftTblVis = FromZeros::new_zeroed();
         let ds = dsave(snap);
-        sift_rs_tbl_f2_vis_begin(&mut v, rel, snap);
+        sift_rs_tbl_f2_vis_begin(&mut v, rel, snap)?;
 
         let res = (|| -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, CSiftPendDelIndex>>, SiftError> {
             let (recs, _) = sift_r3_pend_del_read_chain(rel, pid, head)?;

@@ -74,7 +74,7 @@ pub unsafe fn sc_begin_try<'a>(
     let rs = unsafe { &mut *raw_rs };
     rs.snap = active_snap.as_ptr();
     unsafe { sift_r3_stage_flush(rel) }?;
-    unsafe { sift_rs_tbl_f2_vis_begin(&mut rs.vis.borrow_mut(), rel, &*rs.snap) };
+    unsafe { sift_rs_tbl_f2_vis_begin(&mut rs.vis.borrow_mut(), rel, &*rs.snap) }?;
     unsafe {
         sift_rs_col_delta_scan_begin(
             sift_pg_base::pg::held(rel.as_ptr()),

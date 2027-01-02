@@ -146,7 +146,7 @@ pub(super) fn ft_snap(f: &mut FetchStateRs, s: &sift_abi::HostSnap) -> Result<()
         f.drop_gb();
         f.drop_pd();
         unsafe {
-            crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut f.vis.borrow_mut(), &*f.rel, s);
+            crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut f.vis.borrow_mut(), &*f.rel, s)?;
             sift_col_delta_scan_reset(f.delta.cast::<SiftColDeltaScanRs>().as_mut());
         }
     }

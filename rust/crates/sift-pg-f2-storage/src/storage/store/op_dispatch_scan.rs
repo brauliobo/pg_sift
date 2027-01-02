@@ -58,6 +58,10 @@ pub(super) unsafe fn visible_row(
     pending: Option<&CSiftPendDelIndex>,
     row: u64,
 ) -> Result<bool, SiftError> {
+    #[cfg(feature = "testing")]
+    if crate::storage::l0::ops::pg::calls::test_fails(c"store_row_visibility") {
+        return Err(SiftError::invalid("sift test: store_row_visibility"));
+    }
     unsafe { crate::host::sift_tbl_f2_vis_row(vis, buffer, row as u16, pending) }
 }
 pub(super) unsafe fn visible_granule(

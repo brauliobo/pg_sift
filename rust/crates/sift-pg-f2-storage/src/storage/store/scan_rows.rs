@@ -368,7 +368,7 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
                         let tz = bits.trailing_zeros() as usize;
                         bits &= bits - 1;
                         let row = w * 64 + tz;
-                        let mut keep_row = row_fn.is_none_or(|f| f(p, row as u16));
+                        let mut keep_row = row_fn(p, row as u16)?;
                         let mut score = 0.0f32;
                         if keep_row && !o.bridge.is_null() {
                             let (prb_status, prb_score) =

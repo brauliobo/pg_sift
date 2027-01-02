@@ -318,7 +318,7 @@ pub unsafe fn sc_set_snapshot_try(
     let s = unsafe { scan_rs_mut(sc) };
     s.snap = sn.as_ptr();
     unsafe {
-        sift_rs_tbl_f2_vis_begin(&mut s.vis.borrow_mut(), &*s.rel, sn);
+        sift_rs_tbl_f2_vis_begin(&mut s.vis.borrow_mut(), &*s.rel, sn)?;
         crate::leaf::ser_op(&*s.rel, crate::leaf::Serializable::Relation(sn)).map(|_| ())
     }
 }
@@ -412,11 +412,14 @@ pub fn sc_tid_valid_try(sc: &sift_abi::HostScan, b: u32, off: u16) -> Result<boo
     let clamped = nb.min(u64::from(INVALID_BLOCK_NUMBER));
     Ok(u64::from(b) < clamped && off >= 1 && u32::from(off) <= SIFT_TBL_ROWS_PER_VBLOCK)
 }
-pub unsafe fn sift_tbl_f2_scan_judge_alive(sc: &mut sift_abi::HostScan, snap: &sift_abi::HostSnap) {
+pub unsafe fn sift_tbl_f2_scan_judge_alive(
+    sc: &mut sift_abi::HostScan,
+    snap: &sift_abi::HostSnap,
+) -> Result<(), SiftError> {
     unsafe {
         let s = scan_rs_mut(sc);
         s.alive_snap = snap.as_ptr().cast();
-        sift_rs_tbl_f2_vis_begin(&mut s.alive_vis, &*s.rel, snap);
+        sift_rs_tbl_f2_vis_begin(&mut s.alive_vis, &*s.rel, snap)
     }
 }
 pub unsafe fn sift_tbl_f2_scan_row_alive(sc: &sift_abi::HostScan) -> bool {

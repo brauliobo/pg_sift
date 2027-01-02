@@ -352,16 +352,16 @@ pub unsafe fn cd_modify_verdict(
     tid: u64,
     cid: u32,
     snap: &sift_abi::HostSnap,
-) -> CSiftColDeltaVerdict {
+) -> Result<CSiftColDeltaVerdict, SiftError> {
     let last = unsafe { sift_col_delta_latest_of(rel, loc, tid) };
     if !last.found {
-        return CSiftColDeltaVerdict::default();
+        return Ok(CSiftColDeltaVerdict::default());
     }
     let rloc = crate::leaf::file_locator(rel);
     let mut vis: CSiftTblVis = FromZeros::new_zeroed();
     unsafe {
-        crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut vis, rel, snap);
+        crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut vis, rel, snap)?;
         let ops = col_delta_ops_init(Some(&mut vis));
-        sift_col_delta_judge(ptr::from_ref(&rloc).cast(), tid, cid, &last, ptr::from_ref(&ops).cast())
+        Ok(sift_col_delta_judge(ptr::from_ref(&rloc).cast(), tid, cid, &last, ptr::from_ref(&ops).cast()))
     }
 }

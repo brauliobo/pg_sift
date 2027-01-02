@@ -42,6 +42,11 @@ SELECT engine($$SELECT sum(bal) FROM acct WHERE grp = 1$$) AS table_aggregate,
 (1 row)
 
 BEGIN ISOLATION LEVEL SERIALIZABLE;
+SET LOCAL sift.test_dsm_fail = 'store_row_visibility';
+SELECT sum(bal) FROM acct WHERE grp = 1;
+ERROR:  sift test: store_row_visibility
+ROLLBACK;
+BEGIN ISOLATION LEVEL SERIALIZABLE;
 SELECT sum(bal) FROM acct WHERE grp = 1;
    sum   
 ---------
