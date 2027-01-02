@@ -95,18 +95,12 @@ SiftStatus sift_pg_f2agg_pg_detoast_datum_packed(void **p_0, uint64 *u_0, uint32
 SiftStatus sift_pg_f2agg_agg_json_text_unambiguous(void **p_0, uint64 *u_0, uint32 *w_0, bool *b_0, bool *b_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(struct varlena *t = (struct varlena *) DatumGetTextPP((Datum) (*u_0));
 				  char *cs = ((*b_0)) ? text_to_cstring((text *) t) : NULL;
-				  ({
-					  void *result_p0 = cs ? (void *) cs : (void *) VARDATA_ANY(t);
-					  uint32 result_w0 = (uint32) VARSIZE_ANY_EXHDR(t);
-					  bool result_b0 = (*b_0);
-					  bool result_b1 = cs && sift_agg_json_text_unambiguous(cs);
-					  (*b_0) = result_b0;
-					  (*b_1) = result_b1;
-					  (*p_0) = result_p0;
-					  (*u_0) = 0;
-					  (*w_0) = result_w0;
-					  (void) 0;
-				  });
+				  	bool _in_b_0 = *b_0;
+	*p_0 = cs ? (void *) cs : (void *) VARDATA_ANY(t);
+	*w_0 = (uint32) VARSIZE_ANY_EXHDR(t);
+	*b_0 = _in_b_0;
+	*b_1 = cs && sift_agg_json_text_unambiguous(cs);
+	*u_0 = 0;
 	); }
 SiftStatus sift_pg_f2agg_datum_get_interval_p(int64 *i_0, uint64 *u_0, int32 *s_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
 	const Interval *iv = DatumGetIntervalP((Datum) (*u_0));

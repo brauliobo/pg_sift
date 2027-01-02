@@ -210,20 +210,12 @@ SiftStatus sift_pg_f2exec_strcmp(void **p_0, void **p_1, void **p_2, bool *b_0, 
 			*b_0 = false;
 			goto done;
 		}
-		({
-			void *result_p0 = n;
-			void *result_p1 = sub_tl;
-			void *result_p2 = n->plan->targetlist;
-			bool result_b0 = true;
-			bool result_b1 = ((SiftAggState *) n)->nsources == 1 && ((SiftAggState *) n)->sources[0].ops->jsonb &&
+			*p_0 = n;
+	*p_1 = sub_tl;
+	*p_2 = n->plan->targetlist;
+	*b_0 = true;
+	*b_1 = ((SiftAggState *) n)->nsources == 1 && ((SiftAggState *) n)->sources[0].ops->jsonb &&
 							 ((SiftAggState *) n)->sources[0].ops->jsonb->unnest_two_level != NULL;
-			(*b_0) = result_b0;
-			(*b_1) = result_b1;
-			(*p_0) = result_p0;
-			(*p_1) = result_p1;
-			(*p_2) = result_p2;
-			(void) 0;
-		});
 		done: ;
 	); }
 SiftStatus sift_pg_f2exec_css(void **p_0, void **p_1, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(({

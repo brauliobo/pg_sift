@@ -129,41 +129,25 @@ SiftStatus sift_pg_f2store_fold_cells(void *p_0, void *p_2, void *p_3, uint32 w_
 SiftStatus sift_pg_f2store_star_key_dim(void **p_0, void **p_1, uint32 *w_0, int32 *s_0, int32 *s_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(SiftAggPreagg *pa = (SiftAggPreagg *) (*p_0);
 	PartBind *pb = (PartBind *) (*p_1);
-	(void) (({
-					  void *result_p0 = pb->star_key_dim[(*s_1)];
-					  void *result_p1 = (void *) &pa->spec->ext->dim[(*s_1)];
-					  uint32 result_w0 = (uint32) pa->spec->ext->dim[(*s_1)].mode;
-					  int32 result_s0 = pa->spec->ext->dim[(*s_1)].nkeys;
-					  (*p_0) = result_p0;
-					  (*p_1) = result_p1;
-					  (*s_0) = result_s0;
-					  (*s_1) = 0;
-					  (*w_0) = result_w0;
-					  (void) 0;
-				  }));
+		int32 _in_s_1 = *s_1;
+	*p_0 = pb->star_key_dim[_in_s_1];
+	*p_1 = (void *) &pa->spec->ext->dim[_in_s_1];
+	*w_0 = (uint32) pa->spec->ext->dim[_in_s_1].mode;
+	*s_0 = pa->spec->ext->dim[_in_s_1].nkeys;
+	*s_1 = 0;
 	); }
 SiftStatus sift_pg_f2store_agg_spec_nvec(void **p_0, void **p_1, void **p_2, uint64 *u_0, int32 *s_0, int32 *s_1, int32 *s_2, int32 *s_3, bool *b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(SiftAggPreagg *pa = (SiftAggPreagg *) (*p_0);
-				  (void) (({
-					  void *result_p0 = (void *) (pa ? pa->spec : (const SiftAggSpec *) (*p_2))->fcol;
-					  void *result_p1 = (void *) (pa ? pa->spec : (const SiftAggSpec *) (*p_2))->filter;
-					  uint64 result_u0 = sizeof(SiftClause);
-					  int32 result_s0 = (pa ? pa->spec : (const SiftAggSpec *) (*p_2))->nfcols;
-					  int32 result_s1 = (pa ? pa->spec : (const SiftAggSpec *) (*p_2))->nfilters;
-					  int32 result_s2 = sift_agg_spec_nvec(pa ? pa->spec : (const SiftAggSpec *) (*p_2));
-					  int32 result_s3 = sift_agg_spec_fvec(pa ? pa->spec : (const SiftAggSpec *) (*p_2));
-					  bool result_b0 = (pa ? pa->spec : (const SiftAggSpec *) (*p_2))->scope_weights != NULL;
-					  (*b_0) = result_b0;
-					  (*p_0) = result_p0;
-					  (*p_1) = result_p1;
-					  (*p_2) = 0;
-					  (*s_0) = result_s0;
-					  (*s_1) = result_s1;
-					  (*s_2) = result_s2;
-					  (*s_3) = result_s3;
-					  (*u_0) = result_u0;
-					  (void) 0;
-				  }));
+				  	void *_in_p_2 = *p_2;
+	*p_0 = (void *) (pa ? pa->spec : (const SiftAggSpec *) _in_p_2)->fcol;
+	*p_1 = (void *) (pa ? pa->spec : (const SiftAggSpec *) _in_p_2)->filter;
+	*u_0 = sizeof(SiftClause);
+	*s_0 = (pa ? pa->spec : (const SiftAggSpec *) _in_p_2)->nfcols;
+	*s_1 = (pa ? pa->spec : (const SiftAggSpec *) _in_p_2)->nfilters;
+	*s_2 = sift_agg_spec_nvec(pa ? pa->spec : (const SiftAggSpec *) _in_p_2);
+	*s_3 = sift_agg_spec_fvec(pa ? pa->spec : (const SiftAggSpec *) _in_p_2);
+	*b_0 = (pa ? pa->spec : (const SiftAggSpec *) _in_p_2)->scope_weights != NULL;
+	*p_2 = 0;
 	); }
 SiftStatus sift_pg_f2store_kind(void **p_0, void **p_1, int64 *i_0, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, bool *b_1, bool *b_2, double *f_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY((void) ((*b_0)		? ({

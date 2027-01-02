@@ -248,32 +248,21 @@ SiftStatus sift_pg_f2exec_pathkey_sortop(void **p_0, void **p_1, void **p_2, uin
 		(*b_0) = only != NULL;
 		if (only) {
 			RelOptInfo *rl = (RelOptInfo *) (*p_1);
-			({
-				void *result_p0 =
-					rl->reloptkind == RELOPT_OTHER_MEMBER_REL
+				void *_in_p_0 = *p_0;
+	*p_0 = rl->reloptkind == RELOPT_OTHER_MEMBER_REL
 						? adjust_appendrel_attrs_multilevel(
-							  (PlannerInfo *) (*p_0), (Node *) only->em_expr, rl,
-							  find_base_rel((PlannerInfo *) (*p_0), bms_singleton_member(rl->top_parent_relids)))
+							  (PlannerInfo *) _in_p_0, (Node *) only->em_expr, rl,
+							  find_base_rel((PlannerInfo *) _in_p_0, bms_singleton_member(rl->top_parent_relids)))
 						: (Node *) only->em_expr;
-				uint32 result_w0 = ec->ec_collation;
-				uint32 result_w1 = sift_pathkey_sortop(pk, only->em_datatype);
-				uint32 result_w2 = pk->pk_opfamily;
-				int32 result_s0 = (int32) rl->relid;
-				bool result_b0 = true;
-				bool result_b1 = sift_pathkey_descending(pk);
-				bool result_b2 = pk->pk_nulls_first;
-				(*b_0) = result_b0;
-				(*b_1) = result_b1;
-				(*b_2) = result_b2;
-				(*p_0) = result_p0;
-				(*p_1) = 0;
-				(*p_2) = 0;
-				(*s_0) = result_s0;
-				(*w_0) = result_w0;
-				(*w_1) = result_w1;
-				(*w_2) = result_w2;
-				(void) 0;
-			});
+	*w_0 = ec->ec_collation;
+	*w_1 = sift_pathkey_sortop(pk, only->em_datatype);
+	*w_2 = pk->pk_opfamily;
+	*s_0 = (int32) rl->relid;
+	*b_0 = true;
+	*b_1 = sift_pathkey_descending(pk);
+	*b_2 = pk->pk_nulls_first;
+	*p_1 = 0;
+	*p_2 = 0;
 		}
 	); }
 SiftStatus sift_pg_f2exec_min(void *p_0, void *p_1, void *p_2, double *f_0, double *f_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*f_0) = Min(index_pages_fetched((*f_0),
