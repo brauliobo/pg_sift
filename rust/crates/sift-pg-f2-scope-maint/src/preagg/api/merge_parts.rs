@@ -197,7 +197,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs<'a>(
                 }
                 let ku = k as usize;
                 let (mut gout, mut ngroups, mut covered) = (0u32, 0u32, true);
-                first[ku] = alloc_typed::<u32>(ng as usize + 1, true).ok()?;
+                first[ku] = sift_pg_base::pg::error::callback_result(alloc_typed::<u32>(ng as usize + 1, true));
                 for p in 0..n {
                     let _input_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(input_cx.cast());
                     let inp = read(p as usize);

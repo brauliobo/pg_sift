@@ -473,7 +473,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section<'a>(
                 let bdir = sift_part_granule_dir(&*base_rel, &*bpart);
                 let bcols =
                     if !bpart.is_null() { c_int::from((*bpart.cast::<super::abi::CPart>()).hdr().ncols) } else { 0 };
-                let want = alloc_typed::<bool>(bcols.max(1) as usize, true).ok()?;
+                let want = sift_pg_base::pg::error::callback_result(alloc_typed::<bool>(bcols.max(1) as usize, true));
                 for k in 0..ncu {
                     sift_preagg_v2_subtract_cols(&*cd.add(k), reads.add(k), want);
                     if ((*cd.add(k)).flags & SIFT_PCUBE_ELEMENTS) != 0 && group_leaf >= 0 && group_leaf < bcols {

@@ -28,9 +28,7 @@ pub(crate) fn host_alloc_copy<T: Copy>(src: &[T]) -> *mut T {
         if src.is_empty() {
             return ptr::null_mut();
         }
-        let Ok(dst) = alloc_typed::<T>(src.len(), false) else {
-            return ptr::null_mut();
-        };
+        let dst = sift_pg_base::pg::error::callback_result(alloc_typed::<T>(src.len(), false));
         sift_pg_base::guard::copy_opt(src.as_ptr(), dst, src.len());
         dst
     }
@@ -335,15 +333,12 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             for m in 0..usize::from(c_cd.nmeasures) {
                 if !soa.meas[m].is_empty() {
                     let n = soa.meas[m].len();
-                    if let Ok(dst) = alloc_typed::<SiftPreaggMeasure>(n, false) {
-                        let out_slice = sift_pg_base::guard::opt_slice_mut(dst, n);
-                        for (slot, &pm) in out_slice.iter_mut().zip(&soa.meas[m]) {
-                            *slot = SiftPreaggMeasure::from(pm);
-                        }
-                        out_g.meas[m] = dst;
-                    } else {
-                        out_g.meas[m] = ptr::null_mut();
+                    let dst = sift_pg_base::pg::error::callback_result(alloc_typed::<SiftPreaggMeasure>(n, false));
+                    let out_slice = sift_pg_base::guard::opt_slice_mut(dst, n);
+                    for (slot, &pm) in out_slice.iter_mut().zip(&soa.meas[m]) {
+                        *slot = SiftPreaggMeasure::from(pm);
                     }
+                    out_g.meas[m] = dst;
                 }
             }
             sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());

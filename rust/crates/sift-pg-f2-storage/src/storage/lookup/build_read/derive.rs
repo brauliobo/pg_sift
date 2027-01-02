@@ -33,9 +33,13 @@ pub(in crate::storage::lookup) unsafe fn dict_intern(
 pub(super) fn refs_init(refs: &mut LookupRefs, cx: McxtRef<'_>) {
     *refs = sift_pg_base::zero::FromZeros::new_zeroed();
     refs.complete = true;
-    if let Ok((d, _)) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr(), GranuleRefDeduper::new()) } {
-        refs.deduper = d;
-    }
+    let (d, _) = unsafe {
+        sift_pg_base::pg::error::callback_result(sift_pg_base::pg::mcxt::pg_own_box(
+            cx.as_ptr(),
+            GranuleRefDeduper::new(),
+        ))
+    };
+    refs.deduper = d;
 }
 pub(in crate::storage::lookup) unsafe fn remember_ref(
     b: &mut SiftDerivedListBuild,

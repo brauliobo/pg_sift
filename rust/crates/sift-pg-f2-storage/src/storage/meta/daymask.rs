@@ -76,12 +76,13 @@ fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
     true
 }
 pub extern "C" fn sift_daymask_begin(col: u16, is_usec: bool) -> *mut SiftDaymaskBuilder {
-    let Ok(b) = alloc_typed::<SiftDaymaskBuilder>(1, true) else { return ptr::null_mut() };
     unsafe {
+        let b =
+            alloc_typed::<SiftDaymaskBuilder>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
         (*b).col = col;
         (*b).is_usec = is_usec;
+        b
     }
-    b
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_daymask_add_granule(b: *mut SiftDaymaskBuilder, col: *const SiftDayColIn, nrows: i32) {
@@ -153,18 +154,17 @@ pub fn sift_daymask_finish(b: PgBox<'_, SiftDaymaskBuilder>) -> Option<HostBytes
         pad: 0,
     };
     let end = SiftDaymaskHdr::WIRE_SIZE + b.ng as usize * SiftDaymaskGran::WIRE_SIZE;
-    let mut out = HostBytes::zeroed(end + b.plen as usize).ok();
     unsafe {
-        if let Some(bytes) = out.as_mut() {
-            let _ = hdr.encode(&mut bytes[..SiftDaymaskHdr::WIRE_SIZE]);
-            bytes[SiftDaymaskHdr::WIRE_SIZE..end]
-                .copy_from_slice(sift_pg_base::guard::opt_slice(b.grans.cast(), end - SiftDaymaskHdr::WIRE_SIZE));
-            bytes[end..].copy_from_slice(sift_pg_base::guard::opt_slice(b.payload, b.plen as usize));
-        }
+        let mut bytes =
+            HostBytes::zeroed(end + b.plen as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let _ = hdr.encode(&mut bytes[..SiftDaymaskHdr::WIRE_SIZE]);
+        bytes[SiftDaymaskHdr::WIRE_SIZE..end]
+            .copy_from_slice(sift_pg_base::guard::opt_slice(b.grans.cast(), end - SiftDaymaskHdr::WIRE_SIZE));
+        bytes[end..].copy_from_slice(sift_pg_base::guard::opt_slice(b.payload, b.plen as usize));
         host_pfree(b.grans);
         host_pfree(b.payload);
+        Some(bytes)
     }
-    out
 }
 pub fn sift_daymask_open(bytes: &[u8], ngranules: u32) -> Result<SiftDaymaskC, &'static CStr> {
     let parsed = Daymask::open(bytes, ngranules).map_err(|e| daymask_err_cstr(&e.damage_text()))?;

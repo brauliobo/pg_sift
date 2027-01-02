@@ -133,12 +133,13 @@ pub(crate) fn sift_ndv_add_bytes(s: Option<&mut SiftNdvSketch>, bytes: &[u8]) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_stats_begin(ncols: u16) -> *mut SiftColStatsBuilder {
     unsafe {
-        let Ok(b) = alloc_typed::<SiftColStatsBuilder>(1, true) else { return ptr::null_mut() };
+        let b =
+            alloc_typed::<SiftColStatsBuilder>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
         let count = usize::from(ncols).max(1);
-        let Ok(col) = alloc_typed::<ColAcc>(count, true) else {
+        let col = alloc_typed::<ColAcc>(count, true).unwrap_or_else(|e| {
             host_pfree(b);
-            return ptr::null_mut();
-        };
+            crate::storage::common::raise_sift_err(e)
+        });
         (*b).ncols = ncols;
         (*b).col = col;
         b
@@ -207,7 +208,8 @@ pub fn sift_col_stats_finish(b: sift_pg_base::pg::PgBox<'_, SiftColStatsBuilder>
             flags: if has_nulls { SIFT_COLSTATS_HAS_NULLS } else { 0 },
         };
         let size = sift_col_stats_size(ncols, has_nulls);
-        let mut bytes = HostBytes::zeroed(size as usize).ok();
+        let mut bytes =
+            Some(HostBytes::zeroed(size as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e)));
         if let Some(buffer) = bytes.as_mut() {
             let out = buffer.as_mut_ptr();
             ptr::write_unaligned(out.cast::<SiftColStatsHdr>(), hdr);

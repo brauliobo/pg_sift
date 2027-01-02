@@ -111,8 +111,6 @@ fn assemble_mstats(
     col_hists: &[[i64; SIFT_MSTATS_HIST_BINS + 1]],
     joint_ndvs: &[SiftMStatsNdv],
 ) -> Option<crate::host::HostBytes> {
-    let mut bytes = crate::host::HostBytes::zeroed(total_bytes).ok()?;
-    let out = bytes.as_mut_ptr();
     let hdr = SiftMStatsHdr {
         magic: SIFT_MSTATS_MAGIC,
         version: SIFT_MSTATS_VERSION,
@@ -123,6 +121,9 @@ fn assemble_mstats(
         total_rows,
     };
     unsafe {
+        let mut bytes =
+            crate::host::HostBytes::zeroed(total_bytes).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let out = bytes.as_mut_ptr();
         ptr::write_unaligned(out.cast::<SiftMStatsHdr>(), hdr);
         let mut at = core::mem::size_of::<SiftMStatsHdr>();
         for mc in cols {
@@ -163,8 +164,8 @@ fn assemble_mstats(
                 SIFT_MSTATS_NDV_REGS,
             );
         }
+        Some(bytes)
     }
-    Some(bytes)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_finish(

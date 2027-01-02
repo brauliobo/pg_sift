@@ -187,9 +187,8 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
         let hdr_bytes =
             (core::mem::size_of::<AggTotalsHdr>() as u64) + nc * (core::mem::size_of::<AggTotalsCol>() as u64);
         let total_bytes = hdr_bytes + nc * col_bytes;
-        let Ok(buf) = sift_f2d_alloc_huge(None, total_bytes as usize, false) else {
-            return ptr::null_mut();
-        };
+        let buf = sift_f2d_alloc_huge(None, total_bytes as usize, false)
+            .unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
         let buf = buf.into_raw().cast::<u8>();
         let hdr = AggTotalsHdr {
             magic: SIFT_AGG_TOTALS_MAGIC,

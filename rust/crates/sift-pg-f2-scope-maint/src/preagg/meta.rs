@@ -310,9 +310,7 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
             r_cds.push(rcd);
         }
         let total_bytes = size_of::<SiftPreaggFamilyMetaHdr>() + nc * size_of::<SiftPreaggCubeMeta>();
-        let Ok(buf) = alloc_typed::<u8>(total_bytes, true) else {
-            return ptr::null_mut();
-        };
+        let buf = sift_pg_base::pg::error::callback_result(alloc_typed::<u8>(total_bytes, true));
         let mhdr = SiftPreaggFamilyMetaHdr {
             magic: SIFT_PAG_FAMILY_META_MAGIC,
             version: SIFT_PAG_FAMILY_META_VERSION,

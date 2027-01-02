@@ -83,7 +83,7 @@ fn is_dropped(d: &CSchemaDefaults, attnum: i16) -> bool {
     arr.binary_search(&attnum).is_ok()
 }
 pub fn sift_defaults_new() -> Option<PgBox<'static, CSchemaDefaults>> {
-    unsafe { PgBox::from_raw(alloc_typed::<CSchemaDefaults>(1, true).ok()?) }
+    unsafe { PgBox::from_raw(alloc_typed::<CSchemaDefaults>(1, true).unwrap_or_else(|e| raise_sift_err(e))) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {

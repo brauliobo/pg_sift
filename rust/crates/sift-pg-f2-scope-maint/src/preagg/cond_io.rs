@@ -364,9 +364,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_finish(
         let sbytes = usize::from(b.nstreams) * size_of::<SiftPreaggCondStreamDesc>();
         let ebytes = (b.nentries as usize) * size_of::<SiftPreaggCondEntry>();
         let total = size_of::<SiftPreaggCondSecHdr>() + sbytes + ebytes;
-        let Ok(buf) = alloc_typed::<u8>(total, false) else {
-            return ptr::null_mut();
-        };
+        let buf = sift_pg_base::pg::error::callback_result(alloc_typed::<u8>(total, false));
         sift_pg_base::guard::copy_opt((&raw const hdr).cast::<u8>(), buf, size_of::<SiftPreaggCondSecHdr>());
         let mut off = size_of::<SiftPreaggCondSecHdr>();
         sift_pg_base::guard::copy_opt(b.streams.as_ptr().cast::<u8>(), buf.add(off), sbytes);

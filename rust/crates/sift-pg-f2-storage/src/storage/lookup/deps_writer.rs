@@ -125,12 +125,10 @@ pub unsafe extern "C" fn sift_deps_writer_begin(
         (*w).n_out = hr.n_out;
         (*w).spool = (sift_spool_budget(mem_cap as usize)).cast();
         let pooled = sift_format_version >= c_int::from(SIFT_F2_FMT_2_4);
-        let Ok((rs, own)) = sift_pg_base::pg::mcxt::pg_own_box(
+        let (rs, own) = callback_result(sift_pg_base::pg::mcxt::pg_own_box(
             (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
             DepsWriterEngine::new(ng, hr.n_out, pooled, spec, PG_MAX_ALLOC_SIZE as u64),
-        ) else {
-            return ptr::null_mut();
-        };
+        ));
         (*w).rs = rs;
         (*w).own = own;
         w

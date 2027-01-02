@@ -98,7 +98,11 @@ fn key_marks_err_cstr(msg: &str) -> &'static core::ffi::CStr {
     }
 }
 pub fn sift_key_marks_begin(spec: &SiftKeySpec, has_hi: bool) -> Option<PgBox<'_, SiftKeyMarksBuilder>> {
-    let mut b = unsafe { PgBox::from_raw(alloc_typed::<SiftKeyMarksBuilder>(1, true).ok()?)? };
+    let mut b = unsafe {
+        PgBox::from_raw(
+            alloc_typed::<SiftKeyMarksBuilder>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e)),
+        )?
+    };
     b.spec = *spec;
     b.has_hi = has_hi;
     b.exact = true;
@@ -222,35 +226,30 @@ pub fn sift_key_marks_finish(br: PgBox<'_, SiftKeyMarksBuilder>) -> Option<HostB
             ngranules: br.n,
             flags,
         };
-        let mut out = HostBytes::zeroed(total as usize).ok();
-        if let Some(bytes) = out.as_mut() {
-            let _ = hdr.encode(&mut bytes[..SiftKeyMarksHdr::WIRE_SIZE]);
-            let dst = bytes.as_mut_ptr();
-            if body > 0 && !br.bytes.is_null() {
-                sift_pg_base::guard::copy_opt(br.bytes, dst.add(SiftKeyMarksHdr::WIRE_SIZE), body as usize);
-            }
-            if emit_sub {
-                let sh = SiftKeySubMarksHdr {
-                    total_sub: br.nsub,
-                    frame_rows: SIFT_KEY_SUBGRAN_ROWS,
-                    time_col: br.sub_time_col,
-                };
-                let mut shbuf = [0u8; SiftKeySubMarksHdr::WIRE_SIZE];
-                let _ = sh.encode(&mut shbuf);
-                let mut at = SiftKeyMarksHdr::WIRE_SIZE + body as usize;
-                sift_pg_base::guard::copy_opt(shbuf.as_ptr(), dst.add(at), SiftKeySubMarksHdr::WIRE_SIZE);
-                at += SiftKeySubMarksHdr::WIRE_SIZE;
-                sift_pg_base::guard::copy_opt(br.sub_off.cast::<u8>(), dst.add(at), ((br.n as usize) + 1) * 4);
-                at += sub_off_len as usize;
-                if sub_body_len > 0 && !br.sub_bytes.is_null() {
-                    sift_pg_base::guard::copy_opt(br.sub_bytes, dst.add(at), sub_body_len as usize);
-                }
+        let mut bytes = HostBytes::zeroed(total as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let _ = hdr.encode(&mut bytes[..SiftKeyMarksHdr::WIRE_SIZE]);
+        let dst = bytes.as_mut_ptr();
+        if body > 0 && !br.bytes.is_null() {
+            sift_pg_base::guard::copy_opt(br.bytes, dst.add(SiftKeyMarksHdr::WIRE_SIZE), body as usize);
+        }
+        if emit_sub {
+            let sh =
+                SiftKeySubMarksHdr { total_sub: br.nsub, frame_rows: SIFT_KEY_SUBGRAN_ROWS, time_col: br.sub_time_col };
+            let mut shbuf = [0u8; SiftKeySubMarksHdr::WIRE_SIZE];
+            let _ = sh.encode(&mut shbuf);
+            let mut at = SiftKeyMarksHdr::WIRE_SIZE + body as usize;
+            sift_pg_base::guard::copy_opt(shbuf.as_ptr(), dst.add(at), SiftKeySubMarksHdr::WIRE_SIZE);
+            at += SiftKeySubMarksHdr::WIRE_SIZE;
+            sift_pg_base::guard::copy_opt(br.sub_off.cast::<u8>(), dst.add(at), ((br.n as usize) + 1) * 4);
+            at += sub_off_len as usize;
+            if sub_body_len > 0 && !br.sub_bytes.is_null() {
+                sift_pg_base::guard::copy_opt(br.sub_bytes, dst.add(at), sub_body_len as usize);
             }
         }
         host_pfree(br.bytes);
         host_pfree(br.sub_off);
         host_pfree(br.sub_bytes);
-        out
+        Some(bytes)
     }
 }
 pub fn sift_key_marks_verify(bytes: &[u8], spec: &SiftKeySpec, ngranules: u32) -> Result<(), &'static CStr> {

@@ -33,9 +33,7 @@ pub use crate::shared::SiftColSchema;
 pub(crate) fn host_alloc_cstr(s: &str) -> *const c_char {
     let bytes = s.as_bytes();
     unsafe {
-        let Ok(dst) = alloc_typed::<u8>(bytes.len() + 1, false) else {
-            return ptr::null();
-        };
+        let dst = sift_pg_base::pg::error::callback_result(alloc_typed::<u8>(bytes.len() + 1, false));
         sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
         dst.cast::<c_char>()
     }
