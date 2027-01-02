@@ -1,4 +1,4 @@
-52869
+52880
 +176	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +3	bug fix: free the buffers of a scan that a damaged page stops
 +75	bug fix: VACUUM keeps a deleted row until no index has its entry
@@ -17,3 +17,4 @@
 +2	bug fix: propagate row lock xid and isolation snapshot lookup errors
 +11	table: aggregate scans: report a failed row visibility check instead of skipping the row
 +1	table: delete: find a row that waits in a slab without reading the slabs of other partitions
++11	sift-pg: propagate dropped PostgreSQL errors in table, agg, and bm25

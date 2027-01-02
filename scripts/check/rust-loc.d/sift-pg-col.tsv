@@ -1,4 +1,4 @@
-22303
+22309
 +70	unsafe removal, pass A
 +35	col: shred: replace raw JSONB walker and shredder pointers with safe handles
 +2	test hook for a stop during a unit read
@@ -6,3 +6,4 @@
 +23	global order directories and caches borrow their segment
 +4	col: dictcache: release pin or roll back insert when reset callback registration fails
 +3	dropped-errors-3: propagate cluster row, KLL section, and scope catalog errors
++6	storage: write/maintain: speed up relation cache, quarantine, rowbuf and preagg hot paths

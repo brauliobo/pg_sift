@@ -1,4 +1,4 @@
-83641
+83643
 +28	account for non-deferred star-dimension child path costs in two_arm_cost
 +17	agg: parallel: scatter records through one checked radix writer
 +10	unsafe removal: one declaration of AllocSetContextCreateInternal
@@ -8,3 +8,4 @@
 +6	planner: preserve PostgreSQL types across query rewrites and lateral joins
 +89	agg: filter: propagate numeric comparison and hash errors instead of returning zero
 +2	bug fix: propagate numeric filter cmp/hash errors
++2	sift-pg: propagate dropped PostgreSQL errors in table, agg, and bm25

@@ -1,4 +1,4 @@
-181742
+181766
 +1362	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +450	by_month all_dates generate_series and 2-col join support in two-level list-cube
 +5	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
@@ -20,3 +20,4 @@
 +82	planner: check CTE query and subplan types before accessing their fields
 +19	bug fix: a second planner root owns its range table and planner arrays
 +19	a subquery plan with append relations is planned for each of its places, and CTEs are told apart by plan id
++24	sift-pg: propagate dropped PostgreSQL errors in table, agg, and bm25

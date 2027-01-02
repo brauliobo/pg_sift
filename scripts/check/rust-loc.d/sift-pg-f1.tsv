@@ -1,4 +1,4 @@
-121627
+121637
 +2	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +23	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
 +1	bug fix: a maintenance pass over a segment that shrinks
@@ -11,3 +11,4 @@
 +274	scan layouts and resettable selection buffers are tied to their owning contexts
 +34	Fix worker aborts on scan termination by returning the scan state through a guard
 +7	f1: seg_write: pre-allocate KeyGroups buffers in writer memory context
++10	sift-pg: propagate dropped PostgreSQL errors in f1 and f2-scope
