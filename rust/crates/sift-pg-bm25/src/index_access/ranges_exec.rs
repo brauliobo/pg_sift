@@ -91,7 +91,7 @@ impl RangeSink for RefCell<RangeSend> {
         Ok(())
     }
 }
-extern "C" fn rsend_bytes_entry(arg: *mut c_void, data: *const c_void, len: usize) {
+unsafe extern "C" fn rsend_bytes_entry(arg: *mut c_void, data: *const c_void, len: usize) {
     super::pg_call(None, || unsafe { (&*arg.cast::<RefCell<RangeSend>>()).write_bytes(opt_slice(data.cast(), len)) })
 }
 fn rclose_ent(sh: &BuildShare, g: c_int, i: c_int, ent: RunSpool) -> Result<(), sift_host::SiftError> {

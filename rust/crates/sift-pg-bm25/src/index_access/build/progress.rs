@@ -148,7 +148,7 @@ pub(crate) fn build_progress_end_rs(index: &HostRel, docs: u64, segments: usize,
         index.name()
     ))
 }
-extern "C" fn drop_fileset(arg: *mut c_void) {
+unsafe extern "C" fn drop_fileset(arg: *mut c_void) {
     // SAFETY: build_home_init_rs registers this callback for the initialized file set.
     unsafe { FileSetDeleteAll(arg.cast()) }
 }

@@ -296,7 +296,7 @@ pub(crate) fn term_blk_bounds(
 }
 pub(crate) fn rank_theta_rs(r: &Ranker<'_>, tk: &SiftTopK) -> f32 {
     // SAFETY: `tk` is a live reference.
-    let theta = super::kernels::sift_kern_topk_theta(tk);
+    let theta = unsafe { super::kernels::sift_kern_topk_theta(tk) };
     match r.par {
         Some(par) if r.par_active && par.board().theta() > theta => par.board().theta(),
         _ => theta,

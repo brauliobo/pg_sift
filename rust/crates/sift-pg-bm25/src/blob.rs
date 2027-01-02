@@ -26,7 +26,7 @@ pub extern "C" fn sift_tf_quant(tf: u32) -> u32 {
     u32::from(tf_quant(tf.min(255) as u8))
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
+pub unsafe extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
     c_int::from(unsafe { *blob } & 0x0f)
 }
 pub fn sift_rs_blob_n(blob: &[u8]) -> Result<u32, &'static core::ffi::CStr> {
@@ -40,12 +40,12 @@ pub extern "C" fn sift_encode_bound(n: u32) -> usize {
     40 + (n as usize) * 112
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_blob_check(blob: *const u8, len: usize) -> *const c_char {
+pub unsafe extern "C" fn sift_blob_check(blob: *const u8, len: usize) -> *const c_char {
     let data = unsafe { crate::guard::opt_slice(blob, len) };
     check_blob_cstr(data).map_or(ptr::null(), |m| m.as_ptr())
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_encode(
+pub unsafe extern "C" fn sift_encode(
     t: *const u64,
     tf: *const u8,
     ub: *const u8,
@@ -69,7 +69,7 @@ pub extern "C" fn sift_encode(
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_keylist_encode(t: *const u64, n: u32, out: *mut u8) -> usize {
+pub unsafe extern "C" fn sift_keylist_encode(t: *const u64, n: u32, out: *mut u8) -> usize {
     let o = SiftEncOpts { kind: SIFT_LIST, ..SiftEncOpts::default() };
-    sift_encode(t, ptr::null(), ptr::null(), n, &o, out)
+    unsafe { sift_encode(t, ptr::null(), ptr::null(), n, &o, out) }
 }

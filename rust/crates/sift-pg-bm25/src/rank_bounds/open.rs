@@ -202,7 +202,7 @@ fn rank_open_seg(r: &mut Ranker<'_>, s: usize) -> Result<(), SiftError> {
             let lc = if !lor.is_null() {
                 lor
             } else if l.scoring && unsafe { opt_slice(l.nterms, ns) }[s] == 1 {
-                crate::posting_api::sift_post_cursor(unsafe { *leafpc_sl[i] }.cast()).cast()
+                unsafe { crate::posting_api::sift_post_cursor((*leafpc_sl[i]).cast()) }.cast()
             } else {
                 ptr::null_mut()
             };

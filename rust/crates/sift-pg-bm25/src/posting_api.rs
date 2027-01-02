@@ -309,7 +309,7 @@ fn post_open_mode<'a>(
         c
     }
 }
-pub extern "C" fn sift_post_open<'a>(
+pub unsafe extern "C" fn sift_post_open<'a>(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
     mcxt: *mut HostMemCtx,
@@ -336,7 +336,7 @@ pub fn sift_post_open_blob<'a>(
 ) -> &'a mut CSiftPostingCursor<'a> {
     post_attach(info, mcxt, Some(blob), None, false)
 }
-pub extern "C" fn sift_post_open_verified<'a>(
+pub unsafe extern "C" fn sift_post_open_verified<'a>(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
     mcxt: *mut HostMemCtx,
@@ -461,7 +461,7 @@ impl<'p> RankPosting<'p> {
         }
     }
 }
-pub extern "C" fn sift_post_cursor<'p>(c: *mut CSiftPostingCursor<'p>) -> *mut SiftCur<'p> {
+pub unsafe extern "C" fn sift_post_cursor<'p>(c: *mut CSiftPostingCursor<'p>) -> *mut SiftCur<'p> {
     unsafe { &raw mut (&mut *c).cur }
 }
 pub(crate) fn sift_post_has_bmw128(c: &CSiftPostingCursor<'_>) -> bool {

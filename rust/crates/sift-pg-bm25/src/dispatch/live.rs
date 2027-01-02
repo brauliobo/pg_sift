@@ -180,7 +180,7 @@ pub(crate) fn pg_segcache_get_sr(
 ) -> Result<Cached, SiftError> {
     let (mut obj, mut pin) = (ptr::null_mut(), ptr::null_mut());
     #[cfg(feature = "host-pg")]
-    let hit = host_try(|| {
+    let hit = host_try(|| unsafe {
         crate::entry::cache_api::sift_segcache_get(
             sr,
             kind,
@@ -201,7 +201,7 @@ pub(crate) fn pg_segcache_get_sr(
 pub(crate) fn segcache_has(sr: &CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
     #[cfg(feature = "host-pg")]
     {
-        crate::entry::cache_api::sift_segcache_has(sr, kind, id, size)
+        unsafe { crate::entry::cache_api::sift_segcache_has(sr, kind, id, size) }
     }
     #[cfg(not(feature = "host-pg"))]
     unsafe {

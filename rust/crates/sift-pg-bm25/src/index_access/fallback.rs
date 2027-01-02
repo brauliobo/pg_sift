@@ -165,16 +165,16 @@ impl FbScanState<'_> {
         Ok(())
     }
 }
-extern "C" fn fb_next_trampoline(arg: *mut c_void) -> *mut c_void {
+unsafe extern "C" fn fb_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the `FbScanState` stored by `sift_rs_bm25a_fb_begin`.
     pg_call(None, || unsafe { Ok((*arg.cast::<FbScanState<'_>>()).next_slot()?.as_ptr().cast()) })
 }
-extern "C" fn fb_epq_trampoline(arg: *mut c_void) -> *mut c_void {
+unsafe extern "C" fn fb_epq_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the `FbScanState` stored by `sift_rs_bm25a_fb_begin`.
     pg_call(None, || unsafe { Ok((*arg.cast::<FbScanState<'_>>()).epq_next()?.as_ptr().cast()) })
 }
 /* ---- C-ABI entrypoints called by bm25_pg_query.c ---- */
-pub extern "C" fn sift_rs_bm25a_fb_begin(
+pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
     node: *mut sift_abi::PgCustomScanState,
     estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
@@ -199,7 +199,7 @@ pub extern "C" fn sift_rs_bm25a_fb_begin(
         Ok(())
     })
 }
-pub extern "C" fn sift_rs_bm25a_fb_exec(
+pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
     node: *mut sift_abi::PgCustomScanState,
     rs_ptr: *mut c_void,
     slot_out: *mut *mut sift_abi::HostSlot,
@@ -227,7 +227,7 @@ pub extern "C" fn sift_rs_bm25a_fb_exec(
         Ok(())
     })
 }
-pub extern "C" fn sift_rs_bm25a_fb_end(rs_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_bm25a_fb_end(rs_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
         // SAFETY: `rs_ptr` is null or the box created by `sift_rs_bm25a_fb_begin`.
         let Some(fb) = (unsafe { sift_pg_base::guard::take_raw_box(rs_ptr.cast::<FbScanState<'_>>()) }) else {
@@ -236,7 +236,7 @@ pub extern "C" fn sift_rs_bm25a_fb_end(rs_ptr: *mut c_void, err: *mut SiftErrBuf
         fb.end()
     })
 }
-pub extern "C" fn sift_rs_bm25a_fb_rescan(
+pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
     node: *mut sift_abi::PgCustomScanState,
     rs_ptr: *mut c_void,
     err: *mut SiftErrBuf,
@@ -251,7 +251,7 @@ pub extern "C" fn sift_rs_bm25a_fb_rescan(
         Ok(())
     })
 }
-pub extern "C" fn sift_rs_bm25a_fb_plan(
+pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
     root: *mut HostPlannerInfo,
     rel: *mut HostRelOptInfo,
     best: *mut CustomPath,

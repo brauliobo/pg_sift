@@ -96,7 +96,7 @@ impl SearchPlan<'_> {
     ) -> Result<i64, SiftError> {
         let (index, table) = (relations.index(), relations.table());
         // SAFETY: this value keeps the plan.
-        let directory = ReadDirectory { index, version: sift_plan_dir_version(self.plan) };
+        let directory = ReadDirectory { index, version: unsafe { sift_plan_dir_version(self.plan) } };
         let mut rows = VisibleRows::open(table, Some(index), Some(directory), cx)?;
         let mut readable = ReadableRows::open(relations, cx)?;
         let visibility = core::ptr::from_mut(rows.visibility());

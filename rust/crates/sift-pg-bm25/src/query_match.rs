@@ -245,7 +245,7 @@ pub fn sift_rs_doc_open(a: Option<&RsAnalyzer>, text: &[u8]) -> Result<RsDoc, si
     let an = a.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
     RsDoc::open(an, text)
 }
-pub extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(d.cast::<RsDoc>()) };
 }
 pub fn sift_doc_ntokens(d: Option<&RsDoc>) -> c_int {
@@ -313,7 +313,11 @@ pub fn sift_rs_doc_term_tf(doc: &mut RsDoc, mut bytes: &[u8], max_term_bytes: c_
     }
     0
 }
-pub unsafe fn sift_rs_doc_leaf_tf(doc: &mut RsDoc, node: &SiftQNode, max_term_bytes: c_int) -> Result<c_int, SiftError> {
+pub unsafe fn sift_rs_doc_leaf_tf(
+    doc: &mut RsDoc,
+    node: &SiftQNode,
+    max_term_bytes: c_int,
+) -> Result<c_int, SiftError> {
     let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
     doc.ensure_grouped();
     let mut best = 0usize;

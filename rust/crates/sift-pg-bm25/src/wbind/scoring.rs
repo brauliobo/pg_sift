@@ -150,7 +150,7 @@ pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
     }
 }
 /* ---- Direct infallible C-ABI exports ---- */
-pub extern "C" fn sift_shared_dir(shared: *const c_void) -> *const SiftDirSnapshot {
+pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const SiftDirSnapshot {
     unsafe { shared.byte_add(size_of::<CSharedBind>()).cast() }
 }
 pub fn leaf_weighed<'a>(leaf: &'a CEvalLeaf, term: &[c_char]) -> Option<&'a CLeafTerm> {

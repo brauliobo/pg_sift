@@ -649,7 +649,7 @@ pub(crate) fn unit_stream_batch_rs(
     size: usize,
 ) -> Result<Vec<CUnit>, SiftError> {
     rank_visit_phase(PHASE_UNIT_STREAM_BATCH);
-    let theta = sift_kern_topk_theta(tk);
+    let theta = unsafe { sift_kern_topk_theta(tk) };
     let mut batch = Vec::with_capacity(size);
     while batch.len() < size {
         let Some(u) = unit_stream_next_theta_rs(r, s, theta)? else {

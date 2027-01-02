@@ -91,7 +91,7 @@ fn rank_search_once(r: &mut Ranker<'_>) -> Result<(), SiftError> {
             } else {
                 rank_wbuf_rs(r, &mut stg)?;
             }
-            par.board().raise_theta(sift_kern_topk_theta(&raw const stg.tk));
+            par.board().raise_theta(unsafe { sift_kern_topk_theta(&raw const stg.tk) });
         }
         if !complement && r.par_seg {
             let (ntasks, nchunks) = rank_par_seg_plan_rs(r);
@@ -135,7 +135,7 @@ fn rank_search_once(r: &mut Ranker<'_>) -> Result<(), SiftError> {
     } else {
         rank_units_rs(r, &mut stg)?;
     }
-    let theta_final = sift_kern_topk_theta(&raw const stg.tk);
+    let theta_final = unsafe { sift_kern_topk_theta(&raw const stg.tk) };
     unsafe { (*r.plan).stats.theta = theta_final };
     if !r.group_floor.is_null() && !r.searched && stg.tk.n == stg.tk.k {
         unsafe {
@@ -187,7 +187,7 @@ fn rank_search_once(r: &mut Ranker<'_>) -> Result<(), SiftError> {
         spill.finish()?;
         r.hit.clear();
     } else {
-        sift_kern_topk_sort(&raw mut stg.tk);
+        unsafe { sift_kern_topk_sort(&raw mut stg.tk) };
         stg.hits.truncate(stg.tk.n as usize);
         if !stg.ties.is_empty() {
             sift_host::sort::sort_by_key(&mut stg.ties[..], |h| h.key);

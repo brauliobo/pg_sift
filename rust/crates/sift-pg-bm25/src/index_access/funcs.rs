@@ -320,7 +320,7 @@ struct QuietSubxactCtx<'a> {
     idx_oid: u32,
     quiet: bool,
 }
-extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
+unsafe extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
     pg_call(None, || {
         // SAFETY: `call_quiet_impl` passes `&mut QuietSubxactCtx` with a detoasted `q_text`.
         unsafe {
@@ -420,7 +420,7 @@ macro_rules! text_entry {
 text_entry!(sift_rs_bm25a_parse_query, parse_query_impl);
 text_entry!(sift_rs_bm25a_field_query, field_query_impl);
 text_entry!(sift_rs_bm25a_highlight, highlight_impl);
-pub extern "C" fn sift_rs_bm25a_match(
+pub unsafe extern "C" fn sift_rs_bm25a_match(
     fcinfo: *mut HostCallInfo,
     with_index: bool,
     hit_out: *mut bool,
@@ -432,7 +432,7 @@ pub extern "C" fn sift_rs_bm25a_match(
         Ok(())
     })
 }
-pub extern "C" fn sift_rs_bm25a_match_any(
+pub unsafe extern "C" fn sift_rs_bm25a_match_any(
     fcinfo: *mut HostCallInfo,
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -443,7 +443,7 @@ pub extern "C" fn sift_rs_bm25a_match_any(
         Ok(())
     })
 }
-pub extern "C" fn sift_rs_bm25a_key_equal(
+pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
     fcinfo: *mut HostCallInfo,
     eq_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -465,7 +465,7 @@ pub extern "C" fn sift_rs_bm25a_key_equal(
         })
     }
 }
-pub extern "C" fn sift_rs_bm25a_score_only(
+pub unsafe extern "C" fn sift_rs_bm25a_score_only(
     fcinfo: *mut HostCallInfo,
     is_max: bool,
     err: *mut SiftErrBuf,
@@ -484,7 +484,7 @@ pub extern "C" fn sift_rs_bm25a_score_only(
         Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, format!("sift.{name}() must be computed by a sift scan of the same relation")).detail("The score exists only inside the scan of the relation the ctid belongs to: it is not computed above a join, in a sublink, or for the ctid of a subquery.").hint("Call it on the ctid of a table in the FROM clause of the query level that scans the table.").into())
     })
 }
-pub extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, query: *const Query) -> bool {
+pub unsafe extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, query: *const Query) -> bool {
     // SAFETY: caller supplies live planner pointers.
     pg_call(None, || unsafe {
         call_quiet_impl(fid, PlanList::from_raw(args.cast()), PlanQuery::from_raw(query.cast()))
@@ -493,7 +493,7 @@ pub extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, qu
 pub fn sift_index_serves(indexoid: u32, analyzer: u32) -> bool {
     pg_call(None, || index_serves_impl(indexoid, analyzer))
 }
-pub extern "C" fn sift_rs_bm25a_match_support(
+pub unsafe extern "C" fn sift_rs_bm25a_match_support(
     req: *mut sift_abi::PgNode,
     out_node: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
@@ -506,7 +506,7 @@ pub extern "C" fn sift_rs_bm25a_match_support(
         Ok(())
     })
 }
-pub extern "C" fn sift_rs_bm25a_matchsel(
+pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
     fcinfo: *mut HostCallInfo,
     sel_out: *mut f64,
     err: *mut SiftErrBuf,
@@ -524,7 +524,7 @@ pub extern "C" fn sift_rs_bm25a_matchsel(
         Ok(())
     })
 }
-pub extern "C" fn sift_rs_bm25a_build_info(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_bm25a_build_info(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `fcinfo` is the active PostgreSQL SRF call.
     sift_pg_base::ffi_guard!(err, { build_info_srf_rs(unsafe { &*fcinfo }) })
 }

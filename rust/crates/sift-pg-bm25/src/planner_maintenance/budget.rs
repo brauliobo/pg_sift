@@ -64,7 +64,7 @@ impl<'cx> Budget<'cx> {
     fn watch(&self) -> Result<(), SiftError> {
         #[cfg(feature = "testing")]
         // SAFETY: the watch ends when the context that holds the tracker is deleted.
-        guard(|| super::exports_plan::mem_watch_tracker(self.tracker.as_ptr()))?;
+        guard(|| unsafe { super::exports_plan::mem_watch_tracker(self.tracker.as_ptr()) })?;
         Ok(())
     }
 

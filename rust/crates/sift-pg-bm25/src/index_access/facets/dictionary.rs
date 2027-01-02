@@ -147,8 +147,9 @@ impl<'a> Segments<'a> {
     fn count_postings(&mut self, rows: &mut FacetChunkState, at: usize) -> Result<i64, SiftError> {
         let (segment, scratch) = (&mut self.open[at], self.scratch.mcxt().as_ptr());
         // SAFETY: the segment stays open, and the cursor lives until the scratch context is reset.
-        let cursor: *mut SiftCur<'_> =
-            guard(|| sift_post_cursor(sift_post_open(&raw mut segment.segment.sr, &raw const segment.info, scratch)))?;
+        let cursor: *mut SiftCur<'_> = guard(|| unsafe {
+            sift_post_cursor(sift_post_open(&raw mut segment.segment.sr, &raw const segment.info, scratch))
+        })?;
         // SAFETY: as above, and the groups live until the cursor moves.
         let count = guard(|| unsafe {
             let (mut count, mut i) = (0, 0);

@@ -33,7 +33,7 @@ struct PutPostings<'a> {
     result: Result<(), SiftError>,
 }
 
-extern "C" fn put_postings(
+unsafe extern "C" fn put_postings(
     state: *mut c_void,
     term: *const c_char,
     len: c_int,

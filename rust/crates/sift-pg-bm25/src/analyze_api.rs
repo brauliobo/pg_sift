@@ -33,7 +33,7 @@ pub fn validate_fields(names: &[u8]) -> Result<(), SiftError> {
 }
 
 /// Checks the option `fields` of an index.
-pub extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
+pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
     // SAFETY: the caller passes the value of the option.
     unwrap_or_raise(validate_fields(unsafe { c_str_bytes(names) }));
 }
@@ -74,7 +74,7 @@ pub(crate) fn field_term(field: u8, word: &[u8]) -> Vec<u8> {
     term_encode_field_lim(field, word, is_utf8(), (max_term_bytes().max(1) as usize).min(SIFT_MAX_TERM_BYTES))
 }
 
-pub extern "C" fn sift_analyzer_config_from_options(
+pub unsafe extern "C" fn sift_analyzer_config_from_options(
     options: *const sift_abi::handles::SiftOptions,
     config: *mut SiftAnalyzerConfig,
 ) {
@@ -82,7 +82,7 @@ pub extern "C" fn sift_analyzer_config_from_options(
     unsafe { config.write(unwrap_or_raise(config_of_options(options.as_ref(), None))) };
 }
 
-extern "C" fn drop_analyzer(analyzer: *mut c_void) {
+unsafe extern "C" fn drop_analyzer(analyzer: *mut c_void) {
     // SAFETY: the context calls this once, for the analyzer that `sift_analyzer_create` gave it.
     unsafe { sift_pg_base::guard::drop_raw_box(analyzer.cast::<RsAnalyzer>()) };
 }
@@ -100,7 +100,7 @@ pub(crate) fn analyzer_in<'a>(analyzer: RsAnalyzer, context: Option<&'a sift_abi
     }
 }
 
-pub extern "C" fn sift_analyzer_create(
+pub unsafe extern "C" fn sift_analyzer_create(
     config: *const SiftAnalyzerConfig,
     context: *mut sift_abi::HostMemCtx,
 ) -> *mut RsAnalyzer {
@@ -108,12 +108,12 @@ pub extern "C" fn sift_analyzer_create(
     unsafe { core::ptr::from_mut(analyzer_in(unwrap_or_raise(RsAnalyzer::open(*config)), context.as_ref())) }
 }
 
-pub extern "C" fn sift_analyzer_reset(analyzer: *mut RsAnalyzer) {
+pub unsafe extern "C" fn sift_analyzer_reset(analyzer: *mut RsAnalyzer) {
     // SAFETY: the caller passes its analyzer, and reads none of its terms any more.
     unsafe { (*analyzer).reset() };
 }
 
-pub extern "C" fn sift_analyze_doc(
+pub unsafe extern "C" fn sift_analyze_doc(
     analyzer: *mut RsAnalyzer,
     text: *const c_char,
     length: c_int,
@@ -155,7 +155,7 @@ impl TokensForC {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_analyze_tokens(
+pub unsafe extern "C" fn sift_analyze_tokens(
     analyzer: *mut RsAnalyzer,
     text: *const c_char,
     length: c_int,

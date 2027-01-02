@@ -41,8 +41,8 @@ fn scan_seg_candidates(
     // SAFETY: `seg` is open and `cx` outlives the posting cursor.
     let (cur, mut sb) = guarded_call(|| {
         let sr = &raw mut seg.sr;
-        let pc = crate::posting_api::sift_post_open(sr, &info, cx.as_ptr());
-        (crate::posting_api::sift_post_cursor(pc), seg.header().sb_lo)
+        let pc = unsafe { crate::posting_api::sift_post_open(sr, &info, cx.as_ptr()) };
+        (unsafe { crate::posting_api::sift_post_cursor(pc) }, seg.header().sb_lo)
     })?;
     loop {
         // SAFETY: `cur` is a live posting cursor in `cx`.

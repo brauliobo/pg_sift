@@ -170,7 +170,7 @@ fn phrase_group(pc: &mut PhraseCur<'_>, g: &SiftGrp) -> bool {
         ))
     }
 }
-extern "C" fn phrase_seek(c: *mut SiftCur<'_>, mut target: u32) -> *const SiftGrp {
+unsafe extern "C" fn phrase_seek(c: *mut SiftCur<'_>, mut target: u32) -> *const SiftGrp {
     sift_pg_base::ffi_catch_keep!(core::ptr::null(), {
         unsafe {
             let pc = &mut *c.cast::<PhraseCur<'_>>();

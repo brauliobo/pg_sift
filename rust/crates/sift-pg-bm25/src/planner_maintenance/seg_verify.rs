@@ -364,7 +364,7 @@ fn verify_heap(index: &TextIndex, snapshot: &HostSnap, held: HeldRows) -> Result
     })
 }
 
-extern "C" fn check_row(
+unsafe extern "C" fn check_row(
     index: *mut HostRel,
     tid: *mut c_void,
     values: *mut usize,

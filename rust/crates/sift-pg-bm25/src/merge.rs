@@ -216,7 +216,7 @@ fn pick_into(
         Ok(picked.len() as c_int)
     }
 }
-pub extern "C" fn sift_merge_pick_dead(
+pub unsafe extern "C" fn sift_merge_pick_dead(
     index: *mut HostRel,
     pol: *const SiftMergePolicy,
     snap: *const CSiftDirSnapshot,
@@ -232,7 +232,7 @@ pub extern "C" fn sift_merge_pick_dead(
         ))
     }
 }
-pub extern "C" fn sift_merge_pick(
+pub unsafe extern "C" fn sift_merge_pick(
     index: *mut HostRel,
     pol: *const SiftMergePolicy,
     snap: *const CSiftDirSnapshot,

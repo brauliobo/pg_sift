@@ -124,7 +124,7 @@ pub(crate) fn range_bytes() -> i64 {
 #[cfg(feature = "testing")]
 pub(crate) fn watch_memory(context: pg::McxtRef<'_>) -> Result<(), SiftError> {
     // SAFETY: the context lives until it takes itself out of the watch.
-    pg::guard(|| super::exports_plan::mem_watch(context.as_ptr()))?;
+    pg::guard(|| unsafe { super::exports_plan::mem_watch(context.as_ptr()) })?;
     Ok(())
 }
 record!(WorkerBegin, shared: *mut c_void, index: *mut HostRel);
@@ -248,7 +248,7 @@ pub(crate) fn settings() -> Settings {
 }
 pub(crate) fn semi_bad(node: PlanNode<'_>) -> Result<bool, SiftError> {
     let node = node.as_ptr().cast();
-    extern "C" fn walker(n: *mut sift_pg_base::sys::Node, ctx: *mut u8) -> bool {
+    unsafe extern "C" fn walker(n: *mut sift_pg_base::sys::Node, ctx: *mut u8) -> bool {
         if n.is_null() {
             return false;
         }

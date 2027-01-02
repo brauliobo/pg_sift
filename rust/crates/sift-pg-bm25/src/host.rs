@@ -256,7 +256,7 @@ impl<T> ContextBox<T> {
     /// # Safety
     /// The context must stay live through every use of this owner and its borrows.
     pub(crate) fn new(mcxt: Option<&HostMemCtx>, value: T) -> Result<Self, SiftError> {
-        extern "C" fn drop_box<T>(p: *mut c_void) {
+        unsafe extern "C" fn drop_box<T>(p: *mut c_void) {
             // SAFETY: `p` came from `Box::leak` below and the context runs this once.
             sift_pg_base::ffi_catch_or!((), unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<T>()) });
         }

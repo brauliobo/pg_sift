@@ -47,7 +47,7 @@ fn lanes4_neon(k: u32) -> uint32x4_t {
 }
 #[inline(never)]
 #[target_feature(enable = "neon")]
-extern "C" fn prune_gt_neon(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
+unsafe extern "C" fn prune_gt_neon(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
     const WEIGHT: [u8; 8] = [1, 2, 4, 8, 16, 32, 64, 128];
     let np = npages.max(0) as usize;
     let (c_pages, sc_pages) = unsafe {
@@ -78,7 +78,7 @@ extern "C" fn prune_gt_neon(cand: *mut u64, scores: *const f32, npages: c_int, t
 }
 #[inline(never)]
 #[target_feature(enable = "neon")]
-extern "C" fn max_merge_neon(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
+unsafe extern "C" fn max_merge_neon(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
     let np = npages.max(0) as usize;
     let (sc_pages, oth_pages, m_pages) = unsafe { kernel_pages!(merge scores, other, mask, np) };
     for ((sc_pg, oth_pg), m_pg) in sc_pages.iter_mut().zip(oth_pages).zip(m_pages) {
@@ -97,7 +97,13 @@ extern "C" fn max_merge_neon(scores: *mut f32, other: *const f32, mask: *const u
 }
 #[inline(never)]
 #[target_feature(enable = "neon")]
-extern "C" fn knorm_neon(knorm: *mut f32, dl: *const *const u16, mask: *const u64, npages: c_int, bm: *const SiftBm25) {
+unsafe extern "C" fn knorm_neon(
+    knorm: *mut f32,
+    dl: *const *const u16,
+    mask: *const u64,
+    npages: c_int,
+    bm: *const SiftBm25,
+) {
     unsafe {
         let np = npages.max(0) as usize;
         let (scores, masks, rows) = kernel_pages!(norm knorm, mask, dl, np);

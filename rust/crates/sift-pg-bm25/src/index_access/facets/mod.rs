@@ -67,7 +67,7 @@ fn facets(call: &HostCallInfo) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub extern "C" fn sift_rs_bm25a_facet_counts(call: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_bm25a_facet_counts(call: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: only the SQL function calls this with a live `HostCallInfo`.
     sift_pg_base::ffi_guard!(err, { facets(unsafe { &*call }) })
 }

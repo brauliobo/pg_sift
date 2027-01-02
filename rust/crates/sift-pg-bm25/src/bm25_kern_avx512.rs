@@ -46,7 +46,7 @@ fn chunks2_avx512(pages: &[OffsetMask], p: usize) -> impl Iterator<Item = (usize
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-extern "C" fn bm25_sel_avx512(
+unsafe extern "C" fn bm25_sel_avx512(
     scores: *mut f32,
     mask: *const u64,
     cand: *const u64,
@@ -89,7 +89,7 @@ extern "C" fn bm25_sel_avx512(
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-extern "C" fn prune_gt_avx512(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
+unsafe extern "C" fn prune_gt_avx512(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
     let np = npages.max(0) as usize;
     let (c_pages, sc_pages) = unsafe {
         prune_gt_slices(opt_slice_mut(cand, np * SIFT_OFFMASK_WORDS), opt_slice(scores, np * SIFT_KERN_SLOTS))
@@ -110,7 +110,7 @@ extern "C" fn prune_gt_avx512(cand: *mut u64, scores: *const f32, npages: c_int,
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-extern "C" fn knorm_avx512(
+unsafe extern "C" fn knorm_avx512(
     knorm: *mut f32,
     dl: *const *const u16,
     mask: *const u64,
@@ -140,7 +140,7 @@ extern "C" fn knorm_avx512(
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-extern "C" fn max_merge_avx512(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
+unsafe extern "C" fn max_merge_avx512(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
     let np = npages.max(0) as usize;
     let (sc_pages, oth_pages, m_pages) = unsafe { kernel_pages!(merge scores, other, mask, np) };
     for p0 in (0..m_pages.len()).step_by(2) {
@@ -162,7 +162,7 @@ ub_accum_slot!(
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-extern "C" fn select_gt_avx512(
+unsafe extern "C" fn select_gt_avx512(
     slot: *mut u16,
     vals: *mut f32,
     scores: *const f32,

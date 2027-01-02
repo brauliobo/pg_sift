@@ -372,7 +372,7 @@ pub extern "C" fn sift_par_reinit(sh: *mut SiftParShared, area: *mut PgDsaArea, 
 
 /// # Safety
 /// `sift_par_init` prepared `sh`, `area` is its area, and `data` has `len` readable bytes.
-pub extern "C" fn sift_par_set_bind(sh: *mut SiftParShared, area: *mut PgDsaArea, data: *const u8, len: usize) {
+pub unsafe extern "C" fn sift_par_set_bind(sh: *mut SiftParShared, area: *mut PgDsaArea, data: *const u8, len: usize) {
     // SAFETY: the caller's.
     let (search, data) = unsafe { (CSiftPar { sh, area }.participant(), opt_slice(data, len)) };
     unwrap_or_raise(search.map_or(Ok(()), |search| search.set_bind(data)));
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_par_get_bind(par: *const CSiftPar, len: *mut usize
 /// # Safety
 /// `par` is a `CSiftPar` as for `CSiftPar::participant`; `lo` and `hi` are writable.
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_par_next_range(par: *mut c_void, lo: *mut u32, hi: *mut u32) -> bool {
+pub unsafe extern "C" fn sift_par_next_range(par: *mut c_void, lo: *mut u32, hi: *mut u32) -> bool {
     // SAFETY: the caller's.
     let range = unsafe { (*par.cast::<CSiftPar>()).participant() }.and_then(|search| search.board().next_range());
     // SAFETY: the caller's.

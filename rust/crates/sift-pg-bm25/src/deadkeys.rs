@@ -232,7 +232,7 @@ pub(crate) fn sift_bm25_row_max_bound(
             if (live & m) != 0 {
                 let tf_val = tf.map_or(1, |values| u32::from(values[rank as usize]));
                 let dl_val = u32::from(drow[w * 64 + bit]);
-                let q = sift_kern_bound_u8(bm, tf_val, dl_val);
+                let q = unsafe { sift_kern_bound_u8(bm, tf_val, dl_val) };
                 if q > max_q {
                     max_q = q;
                     if max_q >= cur_bound {

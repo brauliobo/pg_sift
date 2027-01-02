@@ -173,7 +173,7 @@ pub(super) fn term_block_tf<'a>(
         if t.tf.len() < need {
             t.tf.resize(need.max(t.tf.len() * 2), 0);
         }
-        sift_post_group_tf(t.gc.write(), t.tf.as_mut_ptr());
+        unsafe { sift_post_group_tf(t.gc.write(), t.tf.as_mut_ptr()) };
         t.tf_whole = true;
     }
     if t.tf_whole {

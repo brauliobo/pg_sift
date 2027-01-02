@@ -30,7 +30,7 @@ pub(super) fn call_val<T>(rel: Option<&sift_abi::HostRel>, init: T, f: impl FnOn
 /* ---- Wbuf & Wread C-ABI exports ---- */
 pub fn sift_wbuf_init() {}
 /* ---- Wbuf PG callback adapters ---- */
-pub extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usize) {
+pub unsafe extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usize) {
     unsafe {
         wbuf_open::init_open_table(
             crate::guard::opt_slice_mut(ptr_dsm.cast(), bytes * sift_bm25::wbuf_open_table::WBUF_OPEN_SLOTS),
@@ -40,7 +40,7 @@ pub extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usize) {
 }
 /* ---- Maint & Step C-ABI exports + callbacks ---- */
 #[unsafe(no_mangle)]
-extern "C" fn bm25_stamp_failure(flags: *mut u32, total: *mut u32) {
+unsafe extern "C" fn bm25_stamp_failure(flags: *mut u32, total: *mut u32) {
     unsafe { (*flags, *total) = sift_bm25::planner_rules::step_stamp_failure_meta(*flags, *total) }
 }
 #[cfg(not(feature = "host-embed"))]

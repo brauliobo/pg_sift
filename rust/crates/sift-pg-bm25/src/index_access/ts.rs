@@ -240,7 +240,7 @@ impl Lexemes {
         Ok(lexeme.len() as i32)
     }
 }
-pub extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
+pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
     unsafe {
         pg_call(None, || {
             let s = sift_pg_base::guard::cstr_or_empty(name);
@@ -260,7 +260,7 @@ pub extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
         });
     }
 }
-pub extern "C" fn sift_rs_bm25a_test_syn_lookup(
+pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
     map: *const c_char,
     input: *const c_char,
     len: c_int,

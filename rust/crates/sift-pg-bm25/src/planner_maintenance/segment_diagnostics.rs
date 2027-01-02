@@ -297,7 +297,7 @@ const fn key_of(tid: CItemPointerData) -> u64 {
     ((tid.bi_hi as u64) << 32) | ((tid.bi_lo as u64) << 16) | tid.ip_posid as u64
 }
 
-extern "C" fn row_is_listed(
+unsafe extern "C" fn row_is_listed(
     keys: *mut c_void,
     tid: *mut CItemPointerData,
     _want_doc: bool,

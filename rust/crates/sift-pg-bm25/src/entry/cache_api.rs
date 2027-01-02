@@ -248,7 +248,7 @@ fn seg_key(file: RelFileLocator, sr: &CSiftStreamReader, kind: c_int, id: u64, s
     SegKey { file, generation: sr.seg_gen, id, size, kind }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_segcache_get(
+pub unsafe extern "C" fn sift_segcache_get(
     sr: *const CSiftStreamReader,
     kind: c_int,
     id: u64,
@@ -297,7 +297,7 @@ pub extern "C" fn sift_segcache_get(
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
+pub unsafe extern "C" fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
     unsafe {
         let sr = &*sr;
         SEGMENTS.with(|cache| {

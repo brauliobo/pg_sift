@@ -189,7 +189,7 @@ fn page_sure(pm: &CSiftPageMatch, off: u16) -> bool {
     let (w, b) = (idx / 64, idx % 64);
     w < SIFT_OFFMASK_WORDS && ((pm.sure[w] >> b) & 1) != 0
 }
-pub(super) extern "C" fn scan_verify_cb(
+pub(super) unsafe extern "C" fn scan_verify_cb(
     arg: *mut c_void,
     tid_ptr: *const c_void,
     want_doc: bool,
@@ -454,15 +454,15 @@ fn with_state<R>(
     let ss = owned.get().ok_or_else(|| SiftError::invariant("the custom scan has ended"))?;
     f(ss)
 }
-extern "C" fn scan_next_trampoline(arg: *mut c_void) -> *mut c_void {
+unsafe extern "C" fn scan_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the opaque pointer stored by `sift_rs_bm25a_cscan_begin`.
     pg_call(None, || unsafe { with_state(PgOwned::from_opaque(arg)?, |ss| Ok(scan_next_impl(ss)?.as_ptr().cast())) })
 }
-extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
+unsafe extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the opaque pointer stored by `sift_rs_bm25a_cscan_begin`.
     pg_call(None, || unsafe { with_state(PgOwned::from_opaque(arg)?, |ss| Ok(epq_next_impl(ss)?.as_ptr().cast())) })
 }
-pub extern "C" fn sift_rs_bm25a_cscan_begin(
+pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
     node: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
@@ -519,7 +519,7 @@ pub extern "C" fn sift_rs_bm25a_cscan_begin(
         Ok(())
     })
 }
-pub extern "C" fn sift_rs_bm25a_cscan_exec(
+pub unsafe extern "C" fn sift_rs_bm25a_cscan_exec(
     node: *mut sift_abi::PgNode,
     rs_ptr: *mut c_void,
     slot_out: *mut *mut sift_abi::HostSlot,
@@ -549,7 +549,7 @@ pub extern "C" fn sift_rs_bm25a_cscan_exec(
         }
     })
 }
-pub extern "C" fn sift_rs_bm25a_cscan_end(
+pub unsafe extern "C" fn sift_rs_bm25a_cscan_end(
     node: *mut sift_abi::PgNode,
     rs_ptr: *mut c_void,
     err: *mut SiftErrBuf,
@@ -570,7 +570,7 @@ pub extern "C" fn sift_rs_bm25a_cscan_end(
         }
     })
 }
-pub extern "C" fn sift_rs_bm25a_cscan_rescan(
+pub unsafe extern "C" fn sift_rs_bm25a_cscan_rescan(
     node: *mut sift_abi::PgNode,
     rs_ptr: *mut c_void,
     err: *mut SiftErrBuf,
@@ -585,7 +585,7 @@ pub extern "C" fn sift_rs_bm25a_cscan_rescan(
         }
     })
 }
-pub extern "C" fn sift_rs_bm25a_cscan_explain(
+pub unsafe extern "C" fn sift_rs_bm25a_cscan_explain(
     node: *mut sift_abi::PgNode,
     rs_ptr: *mut c_void,
     ancestors: *mut sift_abi::PgList,
@@ -619,7 +619,7 @@ pub extern "C" fn sift_rs_bm25a_cscan_explain(
         }
     })
 }
-pub extern "C" fn sift_rs_bm25a_cscan_dsm(
+pub unsafe extern "C" fn sift_rs_bm25a_cscan_dsm(
     op: c_int,
     node: *mut sift_abi::PgNode,
     rs_ptr: *mut c_void,

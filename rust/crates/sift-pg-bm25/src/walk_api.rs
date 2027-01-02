@@ -238,20 +238,20 @@ fn walk_term(
         }
     }
     let c = if w.verify {
-        sift_post_open_verified(&raw mut seg.sr, info, w.tcxt)
+        unsafe { sift_post_open_verified(&raw mut seg.sr, info, w.tcxt) }
     } else {
-        sift_post_open(&raw mut seg.sr, info, w.tcxt)
+        unsafe { sift_post_open(&raw mut seg.sr, info, w.tcxt) }
     };
     if w.verify {
-        sift_post_check(c);
+        unsafe { sift_post_check(c) };
     }
     let pr = if w.verify && (info_ref.flags & SIFT_TERM_POS) != 0 {
-        sift_post_pos_reader(c.cast(), w.tcxt)
+        unsafe { sift_post_pos_reader(c.cast(), w.tcxt) }
     } else {
         ptr::null_mut()
     };
     let mut nb: c_int = 0;
-    let b = sift_post_bounds(c, &mut nb);
+    let b = unsafe { sift_post_bounds(c, &mut nb) };
     // SAFETY: `c` was just opened by `sift_post_open*`.
     let (ng, nrows, poff64, fmt11_bytes) = {
         let c_ref = unsafe { &*c };
@@ -271,7 +271,7 @@ fn walk_term(
     });
     let mut bi: c_int = 0;
     let (mut n, mut prev) = (0u32, 0u64);
-    let cur = sift_post_cursor(c);
+    let cur = unsafe { sift_post_cursor(c) };
     let nf = if w.verify { unwrap_or_raise(seg_nfields_rs(seg)) } else { 0 };
     while let Some(g) = sift_next(unsafe { &mut *cur }) {
         // SAFETY: `w.tids` has `SIFT_GRP_MAXTIDS` elements.
@@ -280,7 +280,7 @@ fn walk_term(
             walk_corrupt_fmt(seg, format_args!("Term \"{tstr}\" decodes past its df {}.", info_ref.df));
         }
         let gid = g.gid;
-        sift_post_group_tf(c, w.gtf);
+        unsafe { sift_post_group_tf(c, w.gtf) };
         let bound = if b.is_null() {
             bi = sift_post_window_seek(unsafe { &mut *c }, bi as u32, gid) as i32;
             (bi < nb).then(|| unsafe { *sift_post_window_bound(&mut *c, bi as u32) })

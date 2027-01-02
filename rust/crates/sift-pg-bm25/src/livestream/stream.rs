@@ -212,7 +212,7 @@ pub(super) fn stream_group_tf(
         let cap = grown(sw.gtf.len().saturating_sub(SIFT_KERN_PAD), k) + SIFT_KERN_PAD;
         grow(sw.cxt, &mut sw.gtf, cap, 0, false)?;
     }
-    sift_post_group_tf(pc, sw.gtf.as_mut_ptr());
+    unsafe { sift_post_group_tf(pc, sw.gtf.as_mut_ptr()) };
 
     Ok(())
 }

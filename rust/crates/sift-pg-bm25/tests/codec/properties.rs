@@ -76,9 +76,9 @@ impl Set {
         let n = self.tids.len() as u32;
         let mut bytes = vec![0; sift_encode_bound(n)];
 
-        let len = sift_keylist_encode(self.tids.as_ptr(), n, bytes.as_mut_ptr());
+        let len = unsafe { sift_keylist_encode(self.tids.as_ptr(), n, bytes.as_mut_ptr()) };
         assert!(len > 0 && len <= bytes.len());
-        assert_eq!(sift_keylist_decode(bytes.as_ptr(), len, out.as_mut_ptr()), n);
+        assert_eq!(unsafe { sift_keylist_decode(bytes.as_ptr(), len, out.as_mut_ptr()) }, n);
 
         assert_eq!(&out[..n as usize], self.tids);
     }
@@ -113,7 +113,7 @@ impl Set {
     }
 }
 fn verify(mut cursor: Cursor<'_>, expected: &[u64], out: &mut [u64]) {
-    let n = sift_tids(&mut cursor.raw, out.as_mut_ptr());
+    let n = unsafe { sift_tids(&mut cursor.raw, out.as_mut_ptr()) };
     assert_eq!(&out[..n], expected);
 }
 fn check_groups(sets: &[Set; 3], out: &mut [u64], rank: &mut [u32]) {

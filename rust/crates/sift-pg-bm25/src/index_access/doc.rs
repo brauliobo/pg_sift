@@ -80,7 +80,7 @@ fn text_of<'a>(
     }
 }
 #[cfg(not(feature = "host-embed"))]
-pub extern "C" fn sift_bm25_assemble_doc(
+pub unsafe extern "C" fn sift_bm25_assemble_doc(
     index: *mut HostRel,
     values: *const u64,
     isnull: *const bool,
@@ -92,7 +92,7 @@ pub extern "C" fn sift_bm25_assemble_doc(
     })
 }
 #[cfg(not(feature = "host-embed"))]
-pub extern "C" fn sift_bm25_slot_doc(
+pub unsafe extern "C" fn sift_bm25_slot_doc(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut sift_abi::PgIndexInfo,

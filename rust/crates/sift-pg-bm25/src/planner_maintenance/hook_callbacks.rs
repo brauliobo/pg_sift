@@ -83,7 +83,7 @@ fn run_upper_arms_rs(
         }
     }
 }
-pub extern "C" fn sift_maint_worker_failed(
+pub unsafe extern "C" fn sift_maint_worker_failed(
     kind: *const c_char,
     oid: u32,
     name: *const c_char,
@@ -104,7 +104,7 @@ pub extern "C" fn sift_maint_worker_failed(
         unsafe { StepError::from_raw(error.cast()).report_worker(CStr::from_ptr(kind), CStr::from_ptr(name), oid) }
     });
 }
-pub extern "C" fn bm25_returning_lookup_rs(
+pub unsafe extern "C" fn bm25_returning_lookup_rs(
     node: *mut sift_abi::PgNode,
     seen_slot: *mut *mut sift_abi::PgList,
     tlist: *mut sift_abi::PgList,
@@ -136,7 +136,7 @@ pub extern "C" fn bm25_returning_lookup_rs(
 }
 /// `kind`: 1 before a commit, 2 at the end of a transaction, 3 around a statement. The guard is entered to flush staged rows or to raise an
 /// error that a callback without a guard kept.
-pub extern "C" fn sift_rs_bm25_stage_event(kind: c_int, speculating: *mut c_int) {
+pub unsafe extern "C" fn sift_rs_bm25_stage_event(kind: c_int, speculating: *mut c_int) {
     use crate::planner_maintenance::wbuf_stage::{flush_all_stages, free_stages, staged_any};
     unsafe {
         if kind == 2 {
@@ -155,7 +155,7 @@ pub extern "C" fn sift_rs_bm25_stage_event(kind: c_int, speculating: *mut c_int)
         }
     }
 }
-pub extern "C" fn sift_rs_bm25_score_planner_prep(
+pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
     parse: *mut sift_pg_base::sys::pg::Query,
     enable_scan: bool,
     has_am: bool,
@@ -232,7 +232,7 @@ pub extern "C" fn sift_rs_bm25_score_planner_prep(
         Ok(())
     });
 }
-pub extern "C" fn sift_rs_bm25_upper_paths(
+pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
     r: *mut sift_abi::HostPlannerInfo,
     st: c_int,
     in_rel: *mut sift_abi::HostRelOptInfo,
@@ -248,7 +248,7 @@ pub extern "C" fn sift_rs_bm25_upper_paths(
         output: PlanRel<'p>,
         extra: Option<PlanNode<'p>>,
     }
-    extern "C" fn arms_cb(p: *mut c_void) {
+    unsafe extern "C" fn arms_cb(p: *mut c_void) {
         // SAFETY: bm25_run_with_agg_force calls synchronously with the context below.
         unsafe {
             let ctx = &*p.cast::<UpperCtx<'_>>();

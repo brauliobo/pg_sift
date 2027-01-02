@@ -40,7 +40,7 @@ pub struct CBm25VerifyWrap {
     pub seen: *mut Option<VerifyCtx>,
 }
 /* ---- Planner C-ABI exports + callbacks ---- */
-pub extern "C" fn score_walker(node: *mut sift_abi::PgNode, refs: *mut CScoreRefs) -> bool {
+pub unsafe extern "C" fn score_walker(node: *mut sift_abi::PgNode, refs: *mut CScoreRefs) -> bool {
     unsafe {
         call_void(None, || {
             let r = &mut *refs;
@@ -128,18 +128,18 @@ pub fn mem_sample() -> Result<(), sift_host::SiftError> {
     Ok(())
 }
 #[cfg(feature = "testing")]
-pub extern "C" fn mem_watch(cx: *mut sift_abi::HostMemCtx) {
+pub unsafe extern "C" fn mem_watch(cx: *mut sift_abi::HostMemCtx) {
     unsafe { call_void(None, || segment_diagnostics::mem_watch_rs(&*cx, None)) };
 }
 #[cfg(feature = "testing")]
-pub extern "C" fn mem_watch_tracker(tracker: *mut sift_pg_base::abi::engine::CMemTracker) {
+pub unsafe extern "C" fn mem_watch_tracker(tracker: *mut sift_pg_base::abi::engine::CMemTracker) {
     unsafe {
         let cx = (*tracker).root_cx;
         call_void(None, || segment_diagnostics::mem_watch_rs(&*cx, Some(&*tracker)));
     }
 }
 #[cfg(feature = "testing")]
-pub extern "C" fn bm25_mem_watch_gone_cb(arg: *mut c_void) -> bool {
+pub unsafe extern "C" fn bm25_mem_watch_gone_cb(arg: *mut c_void) -> bool {
     unsafe { segment_diagnostics::mem_watch_gone_rs(&*arg.cast()) }
 }
 #[cfg(feature = "testing")]

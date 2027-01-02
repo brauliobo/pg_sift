@@ -14,7 +14,7 @@ struct LiveCur<'p> {
     c: SiftCur<'p>,
     seg: *mut CSiftSegment,
 }
-extern "C" fn live_seek(c: *mut SiftCur<'_>, target: u32) -> *const SiftGrp {
+unsafe extern "C" fn live_seek(c: *mut SiftCur<'_>, target: u32) -> *const SiftGrp {
     sift_pg_base::ffi_catch_keep!(core::ptr::null(), {
         unsafe {
             let lc = &mut *c.cast::<LiveCur<'_>>();

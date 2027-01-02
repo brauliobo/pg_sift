@@ -39,7 +39,7 @@ fn active<'c, 'p>(
 ) -> &'c mut crate::rank_abi::Ranker<'p> {
     unwrap_or_raise(search.as_deref_mut().ok_or_else(ended))
 }
-pub extern "C" fn sift_rank_parallel(r: *mut RankHandle<'_>, par: *const CSiftPar) {
+pub unsafe extern "C" fn sift_rank_parallel(r: *mut RankHandle<'_>, par: *const CSiftPar) {
     unwrap_or_raise(unsafe { rank_parallel(active(&mut (*r).search), &*par) });
 }
 pub fn sift_rank_ties(r: &mut RankHandle<'_>) {
@@ -57,7 +57,7 @@ pub fn sift_rank_reopen(r: &mut RankHandle<'_>) {
 pub fn sift_rank_feedback(r: &mut RankHandle<'_>, read: i64, kept: i64, want: i64) {
     rank_feedback(active(&mut r.search), read, kept, want);
 }
-pub extern "C" fn sift_rank_dead_tid(r: *mut RankHandle<'_>, tid: *mut CItemPointerData) {
+pub unsafe extern "C" fn sift_rank_dead_tid(r: *mut RankHandle<'_>, tid: *mut CItemPointerData) {
     unwrap_or_raise(unsafe { rank_dead_tid(&(*r).verification, *tid) });
 }
 #[unsafe(no_mangle)]

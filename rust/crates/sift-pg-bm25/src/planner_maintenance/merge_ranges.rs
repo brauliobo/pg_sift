@@ -349,7 +349,7 @@ fn merge_as_worker(shared: &BuildShare, index: &HostRel, seg: &DsmSegment) -> Re
 ///
 /// # Safety
 /// Called by PostgreSQL with the shared memory of `ParallelMerge`.
-pub(crate) extern "C" fn sift_rs_bm25_merge_worker(seg: *mut DsmSegment, toc: *mut c_void) {
+pub(crate) unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut DsmSegment, toc: *mut c_void) {
     pg_call(None, || {
         let mut worker = [0usize; 16];
         let worker = worker.as_mut_ptr().cast::<c_void>();
