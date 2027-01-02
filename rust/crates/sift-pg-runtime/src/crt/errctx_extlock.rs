@@ -50,7 +50,7 @@ fn is_our_cb(cb: &CErrorContextCallback) -> (bool, bool) {
     let diag = core::ptr::fn_addr_eq(func, errctx_callback::<true> as unsafe extern "C" fn(*mut c_void));
     (normal || diag, diag)
 }
-pub(crate) unsafe fn sift_rs_r3_errctx_name(relid: u32) -> Result<*mut c_char, SiftError> {
+pub(crate) fn sift_rs_r3_errctx_name(relid: u32) -> Result<*mut c_char, SiftError> {
     unsafe {
         let mut tmp: [c_char; SIFT_ERRCTX_NAME_LEN] = [0; SIFT_ERRCTX_NAME_LEN];
         let _ = describe_into(relid, &mut tmp);
@@ -267,7 +267,7 @@ pub unsafe fn sift_rs_r3_check_step(
             sift_r3_host_check_rethrow_edata(&mut *edata)?;
             return Ok(false);
         }
-        report_caught(c, segment, edata)?;
+        report_caught(c, segment, &mut *edata)?;
         c.nproblems += 1;
         Ok(false)
     })();
@@ -280,10 +280,11 @@ pub unsafe fn sift_rs_r3_check_step(
     }
 }
 /// Reports a caught error as a problem of `segment`, and frees it.
-unsafe fn report_caught(ck: &CCheck, segment: u64, edata: *mut sift_abi::PgErrorData) -> Result<(), SiftError> {
+fn report_caught(ck: &CCheck, segment: u64, edata: &mut sift_abi::PgErrorData) -> Result<(), SiftError> {
+    let raw = core::ptr::from_mut(edata);
     // SAFETY: the error data was copied for the caller, which gives it away.
     unsafe {
-        let head = &*edata.cast::<sift_pg_sys::pg::ErrorData>();
+        let head = &*raw.cast::<sift_pg_sys::pg::ErrorData>();
         let message = crate::csys::sql_api::opt_cstr(head.message).unwrap_or_default();
         crate::crt::host::leaf::op_rt::check_put_prob(
             ck,
@@ -291,7 +292,7 @@ unsafe fn report_caught(ck: &CCheck, segment: u64, edata: *mut sift_abi::PgError
             message,
             crate::csys::sql_api::opt_cstr(head.detail),
         )?;
-        crate::crt::host::pg_syms::FreeErrorData(edata.cast());
+        crate::crt::host::pg_syms::FreeErrorData(raw.cast());
     }
     Ok(())
 }

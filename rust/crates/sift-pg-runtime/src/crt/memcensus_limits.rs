@@ -142,14 +142,9 @@ pub(crate) unsafe fn sift_rs_r3_limits_parse(
         true
     }
 }
-pub(crate) unsafe fn sift_rs_r3_limits_assign(ov: *const i64, defaults: *const i64, eff: *mut i64, count: usize) {
-    unsafe {
-        let overrides = sift_pg_base::guard::opt_slice(ov, count);
-        let defaults = sift_pg_base::guard::opt_slice(defaults, count);
-        let effective = sift_pg_base::guard::opt_slice_mut(eff, count);
-        for ((slot, &v), &default) in effective.iter_mut().zip(overrides).zip(defaults) {
-            *slot = if v >= 0 { v } else { default };
-        }
+pub(crate) fn sift_rs_r3_limits_assign(overrides: &[i64], defaults: &[i64], effective: &mut [i64]) {
+    for ((slot, &v), &default) in effective.iter_mut().zip(overrides).zip(defaults) {
+        *slot = if v >= 0 { v } else { default };
     }
 }
 /* ---- memcensus.c (under SIFT_TESTING) ---- */
@@ -310,7 +305,7 @@ pub(crate) fn sift_rs_r3_census_stmt_begin() {
 pub(crate) fn sift_rs_r3_census_stmt_abort() {
     CENSUS.with(|c| c.borrow_mut().depth -= 1);
 }
-pub(crate) unsafe fn sift_rs_r3_census_stmt_end(query: *const c_char) {
+pub(crate) fn sift_rs_r3_census_stmt_end(query: Option<&str>) {
     let threshold = sift_r3_host_census_kb();
     let do_end = CENSUS.with(|c| {
         let mut s = c.borrow_mut();
@@ -332,7 +327,7 @@ pub(crate) unsafe fn sift_rs_r3_census_stmt_end(query: *const c_char) {
         if growth >= i64::from(threshold) { Some((start, s.dbname.clone())) } else { None }
     });
     if let Some((start, dbname)) = log_info {
-        let q = if query.is_null() { None } else { Some(unsafe { cstr_or_empty(query) }) };
+        let q = query;
         emit_census_line("stmt", pid, &dbname, start, now, q);
     }
 }

@@ -328,10 +328,10 @@ pub(crate) fn sift_crt_in_follow_refresh() -> bool {
     sift_rs_r3_follow_is_refreshing()
 }
 fn build_check_raise(other: Option<&CStr>, max_len: usize) {
-    let other = other.map_or(ptr::null(), CStr::as_ptr);
-    // SAFETY: both builds are C strings or null.
+    let lib = unsafe { opt_cstr(pg_syms::sift_library_build()) }.and_then(|s| s.to_str().ok()).unwrap_or("");
+    let other = other.and_then(|s| s.to_str().ok()).unwrap_or("");
     unsafe {
-        pg_global::result(|| sift_rs_r3_build_guard_check(pg_syms::sift_library_build(), other, max_len));
+        pg_global::result(|| sift_rs_r3_build_guard_check(lib, other, max_len));
     }
 }
 pub unsafe fn sift_parallel_check_build() {
@@ -354,7 +354,8 @@ pub(crate) extern "C" fn sift_crt_census_stmt_abort() {
     sift_rs_r3_census_stmt_abort();
 }
 pub(crate) unsafe extern "C" fn sift_crt_census_stmt_end(query: *const c_char) {
-    unsafe { sift_rs_r3_census_stmt_end(query) };
+    let q = unsafe { opt_cstr(query) }.and_then(|s| s.to_str().ok());
+    sift_rs_r3_census_stmt_end(q);
 }
 #[cfg(feature = "testing")]
 pub(crate) use crate::crt::host::leaf::op_par::init_census as sift_memcensus_init;
@@ -375,8 +376,8 @@ pub(crate) unsafe extern "C" fn sift_crt_limits_parse(
     unsafe { sift_rs_r3_limits_parse(nv, rows, defs, n, ov, em, emc, eh, ehc) }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_crt_limits_assign(ov: *const i64, defs: *const i64, eff: *mut i64, n: usize) {
-    unsafe { sift_rs_r3_limits_assign(ov, defs, eff, n) };
+pub(crate) fn sift_crt_limits_assign(ov: &[i64], defs: &[i64], eff: &mut [i64]) {
+    sift_rs_r3_limits_assign(ov, defs, eff);
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_crt_test_limits(rows: &mut sift_pg_base::pg::sql_call::SetRows<'_>) -> Result<(), SiftError> {

@@ -104,7 +104,7 @@ pub extern "C" fn sift_api_open(relid: u32, lock: c_int) -> CApiRel {
 pub unsafe extern "C" fn sift_api_close(r: *mut CApiRel, lock: c_int) {
     q_sql::sql_api_close(unsafe { &mut *r }, lock);
 }
-pub(super) unsafe fn check_desc_inner(
+pub(super) fn check_desc_inner(
     desc: &sift_abi::PgTupleDesc,
     types: &[u32],
     nmin: c_int,

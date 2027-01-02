@@ -143,18 +143,16 @@ pub(crate) unsafe fn mc_submit(
     unsafe { shm::sift_comb_submit(arena, queue.cast(), &ops, adapter.cast(), req, used) };
 }
 pub(crate) fn part_stripes() -> Result<*mut u8, SiftError> {
-    unsafe { partition_memory(&PART_STRIPES_SHM, c"sift_part_lock", SIFT_PART_LOCK_STRIPES, part_stripes_init, true) }
+    partition_memory(&PART_STRIPES_SHM, c"sift_part_lock", SIFT_PART_LOCK_STRIPES, part_stripes_init, true)
 }
 pub(crate) fn part_appends() -> Result<*mut u8, SiftError> {
-    unsafe {
-        partition_memory(
-            &PART_APPENDS_SHM,
-            c"sift_part_appends",
-            SIFT_PART_APPEND_SLOTS,
-            queries::zero_init::<[[u8; 128]; SIFT_PART_APPEND_SLOTS], 128>,
-            false,
-        )
-    }
+    partition_memory(
+        &PART_APPENDS_SHM,
+        c"sift_part_appends",
+        SIFT_PART_APPEND_SLOTS,
+        queries::zero_init::<[[u8; 128]; SIFT_PART_APPEND_SLOTS], 128>,
+        false,
+    )
 }
 pub(crate) fn check_put_prob(
     ck: &CCheck,
@@ -309,7 +307,7 @@ pub(crate) fn check_one_exec(
         res
     }
 }
-unsafe fn partition_memory(
+fn partition_memory(
     cache: &'static sift_pg_base::backend_cell::PgBackendStatic<Cell<*mut u8>>,
     name: &core::ffi::CStr,
     count: usize,

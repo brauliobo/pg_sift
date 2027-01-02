@@ -235,7 +235,11 @@ pub(crate) unsafe extern "C-unwind" fn limits_assign_cb(_newval: *const c_char, 
         let defs = pg::sift_crt_pg_defaults();
         let eff = pg::sift_crt_pg_effective();
         let count = pg::sift_crt_pg_limit_count() as usize;
-        misc::sift_crt_limits_assign(extra.cast(), defs, eff, count);
+        misc::sift_crt_limits_assign(
+            sift_pg_base::guard::opt_slice(extra.cast(), count),
+            sift_pg_base::guard::opt_slice(defs, count),
+            sift_pg_base::guard::opt_slice_mut(eff, count),
+        );
     }
 }
 pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut sift_pg_sys::pg::QueryDesc, ef: c_int) {

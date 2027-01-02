@@ -207,21 +207,18 @@ pub unsafe fn sift_rs_r3_store_immutable_extents(
         }
     }
 }
-pub(crate) unsafe fn sift_rs_r3_store_extent_map(
-    index: *mut HostRel,
+pub(crate) fn sift_rs_r3_store_extent_map(
+    index: &HostRel,
     visit: CExtentVisitFn,
     arg: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C passes an open index, a function and its argument.
-    unsafe {
-        let index = &*index;
-        let res = DirView::published(index)
-            .and_then(|view| referenced_blocks(index, &view.info(), ExtentVisit { f: visit, arg }).map(|_| ()));
-        match res {
-            Ok(()) => SiftStatus::Ok,
-            Err(e) => write_error(err, &e),
-        }
+    let res = DirView::published(index)
+        .and_then(|view| referenced_blocks(index, &view.info(), ExtentVisit { f: visit, arg }).map(|_| ()));
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { write_error(err, &e) },
     }
 }
 pub fn sift_rs_r3_store_segment_blocks_since(
@@ -274,12 +271,10 @@ pub fn sift_rs_r3_store_orphans(index: &HostRel) -> Result<Option<OrphanBlocks>,
     Ok((!set.words.is_empty())
         .then(|| OrphanBlocks { generations: view.info().segs.iter().map(|s| s.gen_id).collect(), words: set.words }))
 }
-pub(crate) unsafe fn sift_rs_r3_store_verify(index: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        match verify_store(&*index) {
-            Ok(()) => SiftStatus::Ok,
-            Err(e) => write_error(err, &e),
-        }
+pub(crate) fn sift_rs_r3_store_verify(index: &HostRel, err: &mut SiftErrBuf) -> SiftStatus {
+    match verify_store(index) {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { write_error(err, &e) },
     }
 }
 fn verify_store(index: &HostRel) -> Result<(), SiftError> {

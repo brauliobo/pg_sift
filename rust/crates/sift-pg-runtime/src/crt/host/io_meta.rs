@@ -204,10 +204,10 @@ pub unsafe extern "C" fn sift_store_immutable_extents(
     }
 }
 pub unsafe extern "C" fn sift_store_extent_map(index: *mut HostRel, visit: CExtentVisitFn, arg: *mut c_void) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_r3_store_extent_map(index, visit, arg, eb)) };
+    unsafe { pg_rs_call(index, |eb| sift_rs_r3_store_extent_map(&*index, visit, arg, eb)) };
 }
 pub unsafe extern "C" fn sift_store_verify(index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_r3_store_verify(index, eb)) };
+    unsafe { pg_rs_call(index, |eb| sift_rs_r3_store_verify(&*index, eb)) };
 }
 super::host_fns! {
     pub(crate) fn sift_r3_host_meta_major_memo_slot() -> usize => unsafe { pg::sift_crt_pg_memo_slot() as usize };

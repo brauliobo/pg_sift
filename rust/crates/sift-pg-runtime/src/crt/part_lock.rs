@@ -20,26 +20,24 @@ pub unsafe extern "C" fn sift_part_shard_stripe(locator: *const CRelFileLocator,
     let loc = unsafe { &*locator };
     (part_shard_hash(loc, part_id, shard) as u32) & ((SIFT_PART_LOCK_STRIPES as u32) - 1)
 }
-pub(crate) unsafe fn sift_rs_r3_part_append_counter(
-    locator: *const CRelFileLocator,
+pub(crate) fn sift_rs_r3_part_append_counter(
+    locator: &CRelFileLocator,
     part_id: u32,
     cd: bool,
-) -> Result<*mut AtomicU64, SiftError> {
+) -> Result<&'static AtomicU64, SiftError> {
     unsafe {
         let slots = sift_r3_host_part_append_slots()?;
-        let idx = (part_shard_hash(&*locator, u64::from(part_id), 0) as usize) % SIFT_PART_APPEND_SLOTS;
-        let slot = slots.add(idx);
-        Ok(if cd { &raw mut (*slot).cd_appends } else { &raw mut (*slot).appends })
+        let idx = (part_shard_hash(locator, u64::from(part_id), 0) as usize) % SIFT_PART_APPEND_SLOTS;
+        let slot = &*slots.add(idx);
+        Ok(if cd { &slot.cd_appends } else { &slot.appends })
     }
 }
-pub(crate) unsafe fn sift_rs_r3_part_appends_read(
-    locator: *const CRelFileLocator,
+pub(crate) fn sift_rs_r3_part_appends_read(
+    locator: &CRelFileLocator,
     part_id: u32,
     cd: bool,
 ) -> Result<u64, SiftError> {
-    unsafe {
-        let ctr = sift_rs_r3_part_append_counter(locator, part_id, cd)?;
-        fence(Ordering::SeqCst);
-        Ok((*ctr).load(Ordering::Relaxed))
-    }
+    let ctr = sift_rs_r3_part_append_counter(locator, part_id, cd)?;
+    fence(Ordering::SeqCst);
+    Ok(ctr.load(Ordering::Relaxed))
 }

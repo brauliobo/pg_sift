@@ -102,7 +102,7 @@ pub extern "C" fn sift_part_stripes() -> *mut c_void {
 pub unsafe extern "C" fn sift_part_append_counter(loc: *const CRelFileLocator, part_id: u32) -> *mut AtomicU64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_rs_r3_part_append_counter(loc, part_id, false)?;
+            *out = ptr::from_ref(sift_rs_r3_part_append_counter(&*loc, part_id, false)?).cast_mut();
             Ok(())
         })
     }
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_part_append_counter(loc: *const CRelFileLocator, p
 pub unsafe extern "C" fn sift_part_appends(loc: *const CRelFileLocator, part_id: u32) -> u64 {
     unsafe {
         pg_global::result_out(0u64, |out| {
-            *out = sift_rs_r3_part_appends_read(loc, part_id, false)?;
+            *out = sift_rs_r3_part_appends_read(&*loc, part_id, false)?;
             Ok(())
         })
     }
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_part_appends(loc: *const CRelFileLocator, part_id:
 pub unsafe extern "C" fn sift_part_cd_append_counter(loc: *const CRelFileLocator, part_id: u32) -> *mut AtomicU64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_rs_r3_part_append_counter(loc, part_id, true)?;
+            *out = ptr::from_ref(sift_rs_r3_part_append_counter(&*loc, part_id, true)?).cast_mut();
             Ok(())
         })
     }
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_part_cd_append_counter(loc: *const CRelFileLocator
 pub unsafe fn sift_part_cd_appends(loc: *const CRelFileLocator, part_id: u32) -> u64 {
     unsafe {
         pg_global::result_out(0u64, |out| {
-            *out = sift_rs_r3_part_appends_read(loc, part_id, true)?;
+            *out = sift_rs_r3_part_appends_read(&*loc, part_id, true)?;
             Ok(())
         })
     }
@@ -151,13 +151,14 @@ pub(crate) unsafe extern "C" fn sift_crt_reads_apply_meta(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_reads_flush(
-    index: *mut HostRel,
+pub extern "C" fn sift_reads_flush(
+    index: Option<&HostRel>,
     wbuf_met: CReadsMetFn,
     marks_met: CReadsMetFn,
-    scans: *mut MaybeUninit<CMetaReads>,
+    mut scans: Option<&mut MaybeUninit<CMetaReads>>,
 ) {
-    unsafe { pg_result(index, || sift_rs_r3_reads_flush(&*index, wbuf_met, marks_met, scans.as_mut())) };
+    let Some(index) = index else { return };
+    unsafe { pg_result(index.as_ptr(), || sift_rs_r3_reads_flush(index, wbuf_met, marks_met, scans.as_deref_mut())) };
 }
 pub(crate) fn sift_r3_host_reads_meta_update(
     index: &HostRel,

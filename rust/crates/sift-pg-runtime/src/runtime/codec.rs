@@ -107,7 +107,7 @@ pub(crate) fn fill_worker_err(dst: &mut CShmErr, st: SiftStatus, eb: &SiftErrBuf
 }
 #[cold]
 #[inline(never)]
-unsafe fn cc_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
+fn cc_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
     unsafe {
         let sc = sift_util_scope_get();
         if !sc.is_null() {
@@ -137,7 +137,7 @@ unsafe fn cc_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
 ///
 /// # Safety
 /// The frames up to the caller in C hold only plain values.
-unsafe fn or_raise<T>(body: impl FnOnce() -> Result<T, SiftError>) -> T {
+fn or_raise<T>(body: impl FnOnce() -> Result<T, SiftError>) -> T {
     let (mut eb, mut value) = (SiftErrBuf::default(), None);
     unsafe {
         let status = crate::guard::run_ffi(&mut eb, || {
@@ -155,19 +155,14 @@ unsafe fn or_raise<T>(body: impl FnOnce() -> Result<T, SiftError>) -> T {
 }
 /// # Safety
 /// `c` is null or a chunk that `sift_cc_open` or its like made, and as [`or_raise`].
-unsafe fn on_chunk<T>(c: Option<&CSiftCc>, body: impl FnOnce(&RsCcHandle) -> Result<T, SiftError>) -> T {
-    unsafe { or_raise(|| with_decoder(c, body)) }
+fn on_chunk<T>(c: Option<&CSiftCc>, body: impl FnOnce(&RsCcHandle) -> Result<T, SiftError>) -> T {
+    or_raise(|| with_decoder(c, body))
 }
 /// A property of the chunk, or zero without one.
-///
-/// # Safety
-/// As [`on_chunk`].
-unsafe fn property<T: Default>(c: Option<&CSiftCc>, read: impl FnOnce(&RsCcHandle) -> T) -> T {
-    unsafe {
-        match c.map_or(Ok(None), CSiftCc::opened) {
-            Ok(handle) => handle.map_or_else(T::default, |handle| read(&handle)),
-            Err(error) => or_raise(|| Err(error)),
-        }
+fn property<T: Default>(c: Option<&CSiftCc>, read: impl FnOnce(&RsCcHandle) -> T) -> T {
+    match c.map_or(Ok(None), CSiftCc::opened) {
+        Ok(handle) => handle.map_or_else(T::default, |handle| read(&handle)),
+        Err(error) => or_raise(|| Err(error)),
     }
 }
 /// Runs `body` in a worker, which cannot raise. False when it failed, with the error in `err`.

@@ -215,7 +215,7 @@ pub(crate) fn directory_segment() -> Result<Room<&'static DsmDir>, SiftError> {
     directory.map(Ok).ok_or_else(|| SiftError::invariant("the directory of the shared tables has no address"))
 }
 
-pub unsafe fn dsm_host_code_id() -> *const c_char {
+pub fn dsm_host_code_id() -> *const c_char {
     #[cfg(feature = "testing")]
     unsafe {
         if sift_dsm_test_build[0] != 0 {
@@ -477,8 +477,8 @@ fn test_fails(name: &CStr) -> bool {
     name.to_str().is_ok_and(|name| test_dsm_fail_matches(&spec, name, dsm_host_is_bgworker()))
 }
 /* ---- Direct C-ABI exports moved from shm_dsmreg_pg.c ---- */
-pub unsafe extern "C" fn sift_dsm_code_id() -> *const c_char {
-    unsafe { dsm_host_code_id() }
+pub extern "C" fn sift_dsm_code_id() -> *const c_char {
+    dsm_host_code_id()
 }
 fn tranche_new(name: &CStr) -> Result<c_int, SiftError> {
     let mut r = EntryInitLock { i32s_0: 3, p0: crate::ffi_ptr(name.as_ptr()), ..Default::default() };

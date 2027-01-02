@@ -211,11 +211,11 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
     }
 }
 
-pub(crate) unsafe fn sift_rs_r3_cache_retire_context(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_r3_cache_retire_context(cx: Option<&HostMemCtx>) -> Result<(), SiftError> {
+    let Some(cx) = cx else {
+        return Ok(());
+    };
     unsafe {
-        if cx.is_null() {
-            return Ok(());
-        }
         let retired = match CACHE.with_data(|s| s.retired_root) {
             Some(r) => r,
             None => {
@@ -225,7 +225,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_retire_context(cx: *mut HostMemCtx) -> Res
                 r
             }
         };
-        host_result!(sift_rs_r3_cache_adopt_in(cx, retired.as_ptr()))
+        host_result!(sift_rs_r3_cache_adopt_in(cx.as_ptr(), retired.as_ptr()))
     }
 }
 

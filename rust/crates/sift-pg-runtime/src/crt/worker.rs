@@ -217,13 +217,12 @@ fn emit_refused(job: i32, subject: Option<&core::ffi::CStr>) {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_r3_worker_register(
+pub(crate) fn sift_rs_r3_worker_register(
     kind: i32,
-    subject: *const c_char,
+    subj: Option<&core::ffi::CStr>,
     main_arg: usize,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let subj = (!subject.is_null()).then(|| core::ffi::CStr::from_ptr(subject));
         let desc = &WORKER_KINDS[kind as usize];
         let Some((slot, claim)) = slot_claim(desc.tier) else {
             sift_pacer_note_starved(desc.tier as u32, sift_r3_host_my_db(), sift_r3_host_now_us());

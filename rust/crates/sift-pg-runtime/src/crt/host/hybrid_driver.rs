@@ -301,25 +301,20 @@ pub unsafe fn hybrid_a_accept(r: &mut CSiftHybridRun, key: u64) -> Result<bool, 
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_a_bridge(
-    run: *mut CSiftHybridRun,
+pub extern "C" fn sift_hybrid_a_bridge(
+    run: Option<&mut CSiftHybridRun>,
     want_rowloc: bool,
     plan_recheck: bool,
 ) -> *const SiftTidBridge {
-    unsafe {
-        pg_global::result_out(ptr::null(), |out| Ok(*out = hybrid_a_bridge(&mut *run, want_rowloc, plan_recheck)?))
-    }
+    let Some(run) = run else { return ptr::null() };
+    unsafe { pg_global::result_out(ptr::null(), |out| Ok(*out = hybrid_a_bridge(run, want_rowloc, plan_recheck)?)) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_a_accept(run: *mut CSiftHybridRun, key: u64) -> bool {
-    unsafe { pg_global::result_out(false, |out| Ok(*out = hybrid_a_accept(&mut *run, key)?)) }
+pub extern "C" fn sift_hybrid_a_accept(run: Option<&mut CSiftHybridRun>, key: u64) -> bool {
+    let Some(run) = run else { return false };
+    unsafe { pg_global::result_out(false, |out| Ok(*out = hybrid_a_accept(run, key)?)) }
 }
-unsafe fn finish_tidbridge_chunk(
-    r: &mut CSiftHybridRun,
-    count: u64,
-    chunk: &str,
-    unit: &str,
-) -> Result<bool, SiftError> {
+fn finish_tidbridge_chunk(r: &mut CSiftHybridRun, count: u64, chunk: &str, unit: &str) -> Result<bool, SiftError> {
     unsafe {
         if count == 0 {
             return Ok(false);

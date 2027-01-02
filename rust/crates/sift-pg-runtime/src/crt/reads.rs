@@ -104,7 +104,7 @@ pub(crate) fn apply_meta_reads(reads: &mut [CMetaReads; SIFT_META_READS], items:
     }
     changed
 }
-pub(crate) unsafe fn sift_rs_r3_reads_flush(
+pub(crate) fn sift_rs_r3_reads_flush(
     index: &HostRel,
     wbuf_met: CReadsMetFn,
     marks_met: CReadsMetFn,

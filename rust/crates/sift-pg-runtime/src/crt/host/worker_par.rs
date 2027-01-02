@@ -397,7 +397,7 @@ pub extern "C" fn sift_worker_subject_db() -> *mut c_char {
 pub unsafe extern "C" fn sift_worker_register(kind: c_int, subject: *const c_char, main_arg: usize) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = sift_rs_r3_worker_register(kind, subject, main_arg)?;
+            *out = sift_rs_r3_worker_register(kind, opt_cstr(subject), main_arg)?;
             Ok(())
         })
     }

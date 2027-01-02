@@ -192,10 +192,10 @@ pub extern "C-unwind" fn sift_rs_amoptions(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_index_options(index: *mut HostRel) -> *const CSiftOptions {
+pub extern "C" fn sift_index_options(index: Option<&HostRel>) -> *const CSiftOptions {
     let mut r = EntryHash::default();
     r.i32s_0 = 4;
-    r.p0 = index.cast();
+    r.p0 = index.map_or(ptr::null_mut(), HostRel::as_ptr).cast();
     unsafe {
         pg_global::call(|err| r.call(err));
         if !r.p1.is_null() {
@@ -208,18 +208,16 @@ pub unsafe extern "C" fn sift_index_options(index: *mut HostRel) -> *const CSift
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_options_stemmer(opts: *const CSiftOptions) -> *const c_char {
-    unsafe {
-        let off = (&*opts).stemmer;
-        if off != 0 { opts.cast::<c_char>().offset(off as isize) } else { c"".as_ptr() }
-    }
+pub extern "C" fn sift_options_stemmer(opts: Option<&CSiftOptions>) -> *const c_char {
+    let Some(opts) = opts else { return c"".as_ptr() };
+    let off = opts.stemmer;
+    if off != 0 { unsafe { ptr::from_ref(opts).cast::<c_char>().offset(off as isize) } } else { c"".as_ptr() }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_options_fields(opts: *const CSiftOptions) -> *const c_char {
-    unsafe {
-        let off = (&*opts).fields;
-        if off != 0 { opts.cast::<c_char>().offset(off as isize) } else { c"".as_ptr() }
-    }
+pub extern "C" fn sift_options_fields(opts: Option<&CSiftOptions>) -> *const c_char {
+    let Some(opts) = opts else { return c"".as_ptr() };
+    let off = opts.fields;
+    if off != 0 { unsafe { ptr::from_ref(opts).cast::<c_char>().offset(off as isize) } } else { c"".as_ptr() }
 }
 #[cfg(feature = "testing")]
 unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {

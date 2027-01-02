@@ -29,8 +29,8 @@ pub fn page_block(sr: &CStreamReader, lpage: u32, hint: &mut i32) -> u32 {
         ext.start + (lpage - *sr.pagestart.add(lo as usize))
     }
 }
-pub(crate) unsafe fn sift_rs_r3_sr_page_block(sr: &CStreamReader, lpage: u32, hint: *mut i32) -> u32 {
-    unsafe { page_block(sr, lpage, &mut *hint) }
+pub(crate) fn sift_rs_r3_sr_page_block(sr: &CStreamReader, lpage: u32, hint: &mut i32) -> u32 {
+    page_block(sr, lpage, hint)
 }
 pub unsafe fn sift_rs_r3_sr_init(
     sr_ptr: *mut CStreamReader,
@@ -332,15 +332,14 @@ pub unsafe fn sift_sr_ahead(sr_ptr: *mut CStreamReader, next: CSrAheadFn, arg: *
         sr.pf_limit = (((upto / (SIFT_PAGE_PAYLOAD as u64)) as u32) + 1).min(sr.npages);
     }
 }
-pub(crate) unsafe fn sift_rs_r3_sr_prefetch(
-    sr_ptr: *mut CStreamReader,
+pub(crate) fn sift_rs_r3_sr_prefetch(
+    sr: &mut CStreamReader,
     off: u64,
     mut len: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_sr_ahead(sr_ptr, None, core::ptr::null_mut(), 0);
-        let sr = &mut *sr_ptr;
+        sift_sr_ahead(sr, None, core::ptr::null_mut(), 0);
         let size = u64::from(sr.npages) * (SIFT_PAGE_PAYLOAD as u64);
         if len == 0 || off >= size {
             return SiftStatus::Ok;
@@ -388,10 +387,9 @@ pub unsafe fn sift_rs_r3_sr_read_ranges(
         write_out_res(out_reads, err, result)
     }
 }
-pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
-    ranges: *const CMultiRange,
-    n: i32,
-    out_reads: *mut u64,
+pub(crate) fn sift_rs_r3_sr_prefetch_multi(
+    ranges: &[CMultiRange],
+    out_reads: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (reads0, max_blks) = unsafe {
@@ -400,8 +398,7 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
         (pg_syms::pgBufferUsage.shared_blks_read, prefetch_limit().clamp(1, cap))
     };
     let mut blks: Vec<u32> = Vec::with_capacity(max_blks);
-    let count = n.max(0) as usize;
-    for &mr in unsafe { sift_pg_base::guard::opt_slice(ranges, count) } {
+    for &mr in ranges {
         let sr = unsafe { &*mr.sr };
         let size = u64::from(sr.npages) * (SIFT_PAGE_PAYLOAD as u64);
         if mr.len == 0 || mr.off >= size {
@@ -424,15 +421,16 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
             }
         }
     }
-    if !blks.is_empty() && count > 0 {
+    if !blks.is_empty()
+        && let Some(first) = ranges.first()
+    {
         blks.sort_unstable();
         blks.dedup();
-        let sr0 = unsafe { (*ranges).sr };
-        let st = unsafe { write_res(err, op_io::sr_multi_wave(&*sr0, &blks)) };
+        let st = unsafe { write_res(err, op_io::sr_multi_wave(&*first.sr, &blks)) };
         if !st.is_ok() {
             return st;
         }
     }
-    unsafe { *out_reads = note_ahead(reads0) };
+    *out_reads = note_ahead(reads0);
     SiftStatus::Ok
 }

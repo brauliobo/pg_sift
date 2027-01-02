@@ -95,26 +95,17 @@ pub(crate) fn sift_rs_r3_follow_is_refreshing() -> bool {
     FOLLOW_REFRESHING.with(Cell::get)
 }
 /* ---- build_guard.c ---- */
-pub(crate) unsafe fn sift_rs_r3_build_guard_check(
-    lib_build: *const c_char,
-    other_build: *const c_char,
-    max_len: usize,
-) -> Result<(), SiftError> {
-    unsafe {
-        let lib = cstr_or_empty(lib_build);
-        let other_raw = cstr_or_empty(other_build);
-        let other = if max_len > 0 && other_raw.len() > max_len { &other_raw[..max_len] } else { other_raw };
-        if lib == other {
-            return Ok(());
-        }
-        let shown = if other.is_empty() { "(unknown)" } else { other };
-        let msg =
-            format!("pg_sift build {lib} of this worker differs from build {shown} of the process that started it");
-        Err(pg_err(
-            ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
-            &msg,
-            Some("The file of the pg_sift library was replaced while the server was running."),
-            Some("Restart PostgreSQL after installing or upgrading pg_sift."),
-        ))
+pub(crate) fn sift_rs_r3_build_guard_check(lib: &str, other_raw: &str, max_len: usize) -> Result<(), SiftError> {
+    let other = if max_len > 0 && other_raw.len() > max_len { &other_raw[..max_len] } else { other_raw };
+    if lib == other {
+        return Ok(());
     }
+    let shown = if other.is_empty() { "(unknown)" } else { other };
+    let msg = format!("pg_sift build {lib} of this worker differs from build {shown} of the process that started it");
+    Err(pg_err(
+        ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
+        &msg,
+        Some("The file of the pg_sift library was replaced while the server was running."),
+        Some("Restart PostgreSQL after installing or upgrading pg_sift."),
+    ))
 }
