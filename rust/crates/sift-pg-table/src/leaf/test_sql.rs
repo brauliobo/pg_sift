@@ -216,10 +216,11 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
             let fetch = sift_tbl_f2_index_fetch_begin_rs(rel.as_ref());
             let before = sift_r3_host_mcxt_allocated(cx.as_ptr().cast(), true);
             let np = npages.max(1) as usize;
+            let page_ptrs = sift_pg_base::guard::opt_slice(pages, np);
             for i in 0..n.max(0) as usize {
                 let mut mask = [u64::MAX; SIFT_TBL_OFFMASK_WORDS];
-                let ip = *pages.add(i % np) as *const u16;
-                let vb = (u32::from(*ip) << 16) | u32::from(*ip.add(1));
+                let ip = &*(page_ptrs[i % np] as *const [u16; 2]);
+                let vb = (u32::from(ip[0]) << 16) | u32::from(ip[1]);
                 sift_tbl_f2_fetch_filter_page(fetch.as_ref(), snap.as_ref(), vb, Some(&mut mask));
             }
             let growth = sift_r3_host_mcxt_allocated(cx.as_ptr().cast(), true).saturating_sub(before) as i64;
@@ -281,8 +282,10 @@ pub extern "C" fn sift_rs_test_plan_count_batch(arg: Option<&mut CTestPlanProbe>
     let (Some(p), Some(batch_p)) = (arg, batch_p) else { return };
     unsafe {
         let b = &*ptr::from_ref(batch_p).cast::<CF2BatchPrefix>();
-        for r in 0..b.n.max(0) as usize {
-            if b.live.is_null() || ((*b.live.add(r / 64) >> (r % 64)) & 1) != 0 {
+        let nb = b.n.max(0) as usize;
+        let live = sift_pg_base::guard::opt_slice(b.live, nb.div_ceil(64));
+        for r in 0..nb {
+            if live.is_empty() || ((live[r / 64] >> (r % 64)) & 1) != 0 {
                 p.rows += 1;
             }
         }
@@ -303,8 +306,9 @@ pub extern "C" fn sift_rs_test_plan_probe_page(arg: Option<&mut CTestPlanProbe>,
             p.last = id;
             p.staged += 1;
         }
+        let refs = sift_pg_base::guard::opt_slice(page.refs.cast::<u8>(), (page.nrefs as usize) * page.ref_bytes);
         for i in 0..page.nrefs as usize {
-            let rp = page.refs.cast::<u8>().add(i * page.ref_bytes);
+            let rp = refs[i * page.ref_bytes..].as_ptr();
             let ng = rp.cast::<u32>().read_unaligned();
             p.refs += 1;
             p.granules += ng;

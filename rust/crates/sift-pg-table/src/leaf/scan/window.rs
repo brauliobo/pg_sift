@@ -146,7 +146,11 @@ fn sc_cur_take(
             }
             let idx = c.frozen as usize;
             c.frozen += 1;
-            return Ok(Some(*(&raw const (*s.par).frozen).cast::<CScanPartRef>().add(idx)));
+            let frozen = sift_pg_base::guard::opt_slice(
+                (&raw const (*s.par).frozen).cast::<CScanPartRef>(),
+                (*s.par).nfrozen as usize,
+            );
+            return Ok(Some(frozen[idx]));
         }
         let v = &*s.view;
         if let Some(vp) = s.validate_parts.as_mut() {

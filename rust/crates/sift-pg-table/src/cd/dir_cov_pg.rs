@@ -365,6 +365,8 @@ pub fn sift_rs_cddir_read_entries(
 
         chain.arena = arena.cast();
         chain.blks = blks;
+        let arena_s = sift_pg_base::guard::opt_slice_mut(chain.arena, count * BLCKSZ);
+        let blks_s = sift_pg_base::guard::opt_slice_mut(chain.blks, count);
 
         let mut why = ptr::null();
         for (i, e_cur) in entries.iter().enumerate() {
@@ -372,17 +374,17 @@ pub fn sift_rs_cddir_read_entries(
                 continue;
             }
             sift_pg_base::pg::check_interrupts()?;
-            let dst = chain.arena.add((chain.npages as usize) * BLCKSZ);
-            let page = sift_pg_base::guard::opt_slice_mut(dst, BLCKSZ);
+            let at = chain.npages as usize;
+            let page = &mut arena_s[at * BLCKSZ..(at + 1) * BLCKSZ];
             why = rdr.read_page(false, e_cur.blkno, page)?.map_or(ptr::null(), core::ffi::CStr::as_ptr);
             if why.is_null() {
-                why = sift_col_delta_page_check(dst);
+                why = sift_col_delta_page_check(page.as_ptr());
             }
             if why.is_null() {
                 let prev = if i == 0 { INVALID_BLOCK_NUMBER } else { entries[i - 1].blkno };
-                why = sift_col_delta_check_link(dst, i as i32 + 1, prev);
+                why = sift_col_delta_check_link(page.as_ptr(), i as i32 + 1, prev);
             }
-            *chain.blks.add(chain.npages as usize) = e_cur.blkno;
+            blks_s[at] = e_cur.blkno;
             chain.npages += 1;
             if !why.is_null() {
                 break;

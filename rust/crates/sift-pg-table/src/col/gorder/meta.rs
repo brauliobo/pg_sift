@@ -129,9 +129,11 @@ pub unsafe fn sift_cgord_layout_parse(
                 }
             };
             if !s.is_null() && !want.is_null() {
-                for (c, col) in (&*s).cols().iter().enumerate() {
+                let cols = (&*s).cols();
+                let want_s = sift_pg_base::guard::opt_slice_mut(want, cols.len());
+                for (c, col) in cols.iter().enumerate() {
                     if sift_cgord_leaf_ok(col) {
-                        want.add(c).write(layout);
+                        want_s[c] = layout;
                     }
                 }
             }
@@ -168,16 +170,18 @@ pub unsafe fn sift_cgord_layout_parse(
                 return err;
             }
             if !s.is_null() && !want.is_null() {
-                let sr = &*s;
-                for (c, &is_on) in on.iter().enumerate().take(sr.ncols().min(SIFT_COL_MAX_COLS)) {
+                let n = (&*s).ncols().min(SIFT_COL_MAX_COLS);
+                let names_s = sift_pg_base::guard::opt_slice(names, n);
+                let want_s = sift_pg_base::guard::opt_slice_mut(want, n);
+                for (c, &is_on) in on.iter().enumerate().take(n) {
                     if is_on {
                         if seen[c] {
-                            let cname = String::from_utf8_lossy(cstr_bytes(*names.add(c)));
+                            let cname = String::from_utf8_lossy(cstr_bytes(names_s[c]));
                             let msg = format!("column \"{cname}\" is in two layouts");
                             return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
                         }
                         seen[c] = true;
-                        want.add(c).write(layout);
+                        want_s[c] = layout;
                     }
                 }
             }

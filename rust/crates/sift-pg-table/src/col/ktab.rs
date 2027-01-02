@@ -173,20 +173,31 @@ unsafe fn resize<T>(cx: &HostMemCtx, old: *mut T, count: usize) -> Result<*mut T
     }
     Ok(p.cast())
 }
+#[inline]
+fn tr_leaves(tr: &SiftCKtab) -> &[KtLeaf] {
+    unsafe { opt_slice(tr.leaf, tr.nleaf.max(0) as usize) }
+}
+#[inline]
+fn grp_mut<'a>(l: &KtLeaf) -> &'a mut [KtGroup] {
+    unsafe { sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize) }
+}
+#[inline]
+fn hg_mut<'a>(l: &KtLeaf) -> &'a mut [u32] {
+    unsafe { sift_pg_base::guard::opt_slice_mut(l.hg, l.hsize as usize) }
+}
 fn grow_leaf(cx: &HostMemCtx, l: &mut KtLeaf) -> Result<(), SiftError> {
     unsafe {
+        let old_cap = l.cap as usize;
         let new_cap = if l.cap > 0 { l.cap * 2 } else { 256 };
         let hsize = 2 * new_cap;
         l.grp = resize(cx, l.grp, new_cap as usize)?;
         l.hg = resize(cx, l.hg, hsize as usize)?;
-        sift_pg_base::zero::zero_slice(l.grp.add(l.cap as usize), (new_cap - l.cap) as usize);
-        sift_pg_base::zero::fill_bytes(l.hg, u8::MAX, hsize as usize);
-        l.cap = new_cap;
-        l.hsize = hsize;
-        let hg_slice = sift_pg_base::guard::opt_slice_mut(l.hg, hsize as usize);
-        let grps = opt_slice(l.grp, l.ng as usize);
+        (l.cap, l.hsize) = (new_cap, hsize);
+        let (grps, hg_slice) = (grp_mut(l), hg_mut(l));
+        sift_pg_base::zero::zero_slice(grps[old_cap..].as_mut_ptr(), (new_cap as usize) - old_cap);
+        hg_slice.fill(KT_NONE);
         let mask = l.hsize - 1;
-        for (g_idx, grp) in grps.iter().enumerate() {
+        for (g_idx, grp) in grps[..l.ng as usize].iter().enumerate() {
             let g = g_idx as u32;
             if g != l.nullg {
                 let mut h = slot_of(grp.key, mask);
@@ -216,47 +227,41 @@ fn group_of<'a>(
     isnull: bool,
     k: i64,
 ) -> Result<Option<&'a mut KtGroup>, SiftError> {
-    unsafe {
-        if isnull {
+    if isnull {
+        if l.nullg == KT_NONE {
+            l.nullg = add_group(cx, l)?;
             if l.nullg == KT_NONE {
-                l.nullg = add_group(cx, l)?;
-                if l.nullg == KT_NONE {
-                    return Ok(None);
-                }
-            }
-            return Ok(sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize).get_mut(l.nullg as usize));
-        }
-        let mut mask = l.hsize - 1;
-        let mut h = slot_of(k, mask);
-        {
-            let hg = opt_slice(l.hg, l.hsize as usize);
-            let grps = opt_slice(l.grp, l.cap as usize);
-            loop {
-                let slot = hg[h as usize];
-                if slot == KT_NONE {
-                    break;
-                }
-                if grps[slot as usize].key == k {
-                    return Ok(sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize).get_mut(slot as usize));
-                }
-                h = (h + 1) & mask;
+                return Ok(None);
             }
         }
-        let g = add_group(cx, l)?;
-        if g == KT_NONE {
-            return Ok(None);
-        }
-        let hg = sift_pg_base::guard::opt_slice_mut(l.hg, l.hsize as usize);
-        let grps = sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize);
-        grps[g as usize].key = k;
-        mask = l.hsize - 1;
-        h = slot_of(k, mask);
-        while hg[h as usize] != KT_NONE {
-            h = (h + 1) & mask;
-        }
-        hg[h as usize] = g;
-        Ok(grps.get_mut(g as usize))
+        return Ok(grp_mut(l).get_mut(l.nullg as usize));
     }
+    let mut mask = l.hsize - 1;
+    let mut h = slot_of(k, mask);
+    let (hg, grps) = (hg_mut(l), grp_mut(l));
+    loop {
+        let slot = hg[h as usize];
+        if slot == KT_NONE {
+            break;
+        }
+        if grps[slot as usize].key == k {
+            return Ok(grps.get_mut(slot as usize));
+        }
+        h = (h + 1) & mask;
+    }
+    let g = add_group(cx, l)?;
+    if g == KT_NONE {
+        return Ok(None);
+    }
+    let (hg, grps) = (hg_mut(l), grp_mut(l));
+    grps[g as usize].key = k;
+    mask = l.hsize - 1;
+    h = slot_of(k, mask);
+    while hg[h as usize] != KT_NONE {
+        h = (h + 1) & mask;
+    }
+    hg[h as usize] = g;
+    Ok(grps.get_mut(g as usize))
 }
 fn live_meas(t: &SiftCKtab, l: &KtLeaf) -> c_int {
     l.meas[..l.nm.max(0) as usize].iter().take_while(|&&m| t.meas_ok[m as usize]).count() as c_int
@@ -403,7 +408,7 @@ pub fn sift_ktab_finish(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut budget = (bytes / 1000) * SIFT_KTAB_PERMILLE;
-        for l in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf.max(0) as usize) {
+        for l in tr_leaves(tr) {
             let mut nm = live_meas(tr, l);
             if l.dead || l.ng == 0 {
                 continue;
@@ -529,7 +534,7 @@ pub fn sift_ktab_check(tr: Option<&SiftCKtab>, dr: Option<&SiftCHistDimC>) -> bo
         let (Some(tr), Some(dr)) = (tr, dr) else {
             return false;
         };
-        let leaves = opt_slice(tr.leaf, tr.nleaf.max(0) as usize);
+        let leaves = tr_leaves(tr);
         let Some(l) = leaves.iter().find(|l| l.leaf == dr.leaf) else {
             return false;
         };
@@ -546,17 +551,16 @@ pub fn sift_ktab_check(tr: Option<&SiftCKtab>, dr: Option<&SiftCHistDimC>) -> bo
             return false;
         }
         let (ng, nm) = (er.ngroups as usize, dr.nmeas as usize);
-        if opt_slice(er.key, ng) != opt_slice(dr.key, ng)
-            || opt_slice(er.count, ng) != opt_slice(dr.count, ng)
-            || er.meas[..nm] != dr.meas[..nm]
-        {
+        let eq_i64 = |a: *const i64, b: *const i64| opt_slice(a, ng) == opt_slice(b, ng);
+        let eq_u32 = |a: *const u32, b: *const u32| opt_slice(a, ng) == opt_slice(b, ng);
+        if !eq_i64(er.key, dr.key) || !eq_u32(er.count, dr.count) || er.meas[..nm] != dr.meas[..nm] {
             return false;
         }
         for m in 0..nm {
-            if opt_slice(er.nn[m], ng) != opt_slice(dr.nn[m], ng)
+            if !eq_u32(er.nn[m], dr.nn[m])
                 || opt_slice(er.sum[m], ng) != opt_slice(dr.sum[m], ng)
-                || opt_slice(er.min[m], ng) != opt_slice(dr.min[m], ng)
-                || opt_slice(er.max[m], ng) != opt_slice(dr.max[m], ng)
+                || !eq_i64(er.min[m], dr.min[m])
+                || !eq_i64(er.max[m], dr.max[m])
             {
                 return false;
             }

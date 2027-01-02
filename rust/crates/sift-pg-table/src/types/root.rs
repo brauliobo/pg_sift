@@ -158,10 +158,7 @@ impl CSiftPlanSnapshot {
     }
 
     fn list(&self, pi: usize) -> Option<SiftPlanPartList> {
-        if pi >= self.npartitions() || self.partlists.is_null() {
-            return None;
-        }
-        Some(unsafe { *self.partlists.add(pi) })
+        unsafe { sift_pg_base::guard::opt_slice(self.partlists, self.npartitions()) }.get(pi).copied()
     }
 
     pub fn cached_parts(&self, pi: usize) -> Option<&[CSiftPartDesc]> {
@@ -345,17 +342,9 @@ pub struct TidIndex {
 }
 impl crate::types::TidIndex {
     pub fn matches(&self, v: &crate::types::CSiftPlanSnapshot) -> bool {
-        let np = usize::try_from(v.npartitions).unwrap_or(0);
-        if self.partitions.len() != np {
-            return false;
-        }
-        for (i, &(pid, mgen)) in self.partitions.iter().enumerate() {
-            let e = unsafe { &*v.partitions.add(i) };
-            if e.part_id != pid || e.manifest_gen != mgen {
-                return false;
-            }
-        }
-        true
+        let parts = v.partitions();
+        self.partitions.len() == parts.len()
+            && self.partitions.iter().zip(parts).all(|(&(pid, mgen), e)| e.part_id == pid && e.manifest_gen == mgen)
     }
     pub fn visit<F: FnMut(&sift_f2_part::tid_locate::TidSlotC) -> bool>(&self, lo: u64, hi: u64, mut f: F) -> bool {
         sift_pg_base::pg::frame::global::result(|| crate::leaf::sift_f2_pg_phase_visit_tbl(2));

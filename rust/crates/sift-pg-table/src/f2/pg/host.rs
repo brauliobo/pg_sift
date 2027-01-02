@@ -45,11 +45,15 @@ pg_try! {
     fill_missing(in_slot: *mut sift_abi::HostSlot, in_number: i32) => {
         let s = in_slot.cast::<sift_pg_sys::pg::TupleTableSlot>();
         let idx = (in_number - 1) as usize;
-        *(*s).tts_values.add(idx) = sift_pg_sys::pg::getmissingattr((*s).tts_tupleDescriptor, in_number, (*s).tts_isnull.add(idx));
+        let vals = sift_pg_base::guard::opt_slice_mut((*s).tts_values, idx + 1);
+        let nulls = sift_pg_base::guard::opt_slice_mut((*s).tts_isnull, idx + 1);
+        vals[idx] = sift_pg_sys::pg::getmissingattr((*s).tts_tupleDescriptor, in_number, &mut nulls[idx]);
     };
     attr_bitmap(in_attrs: *const i16, in_count: u32) -> *mut sift_abi::PgBitmapset => {
         let mut s: *mut sift_abi::PgBitmapset = core::ptr::null_mut();
-        for i in 0..in_count as usize { s = sift_pg_base::pg::server::bms_add_member(s, i32::from(*in_attrs.add(i)) + 7); }
+        for &a in sift_pg_base::guard::opt_slice(in_attrs, in_count as usize) {
+            s = sift_pg_base::pg::server::bms_add_member(s, i32::from(a) + 7);
+        }
         s
     };
     serial_out(in_relation: *mut sift_abi::HostRel, in_xid: u32, in_snapshot: *mut sift_abi::HostSnap) => sift_pg_sys::pg::CheckForSerializableConflictOut(in_relation.cast(), in_xid, in_snapshot.cast());

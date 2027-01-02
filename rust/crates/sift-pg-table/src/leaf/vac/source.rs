@@ -152,13 +152,14 @@ impl<'a> PinnedPart<'a> {
             } else {
                 ptr::null_mut()
             };
+            let vers = sift_pg_base::guard::opt_slice(versions, usize::from(granule.nrows));
             let mut found = 0;
             select_granule_dead_rows(
                 granule.nrows,
                 inserts,
                 marked,
                 |mark| dv_xmax_removable(deleters[mark].xmax, oldest, |xid| pg::TransactionIdDidCommit(xid)),
-                |row| aborted((*versions.add(usize::from(row))).xmin),
+                |row| aborted(vers[usize::from(row)].xmin),
                 |row| {
                     out[found] = row;
                     found += 1;

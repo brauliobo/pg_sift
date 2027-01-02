@@ -232,10 +232,10 @@ fn cdict_intern(dr: &mut SiftCDictC, slice: &[u8], max_value: u64) -> Option<u32
             dr.sorted = ptr::null_mut();
         }
         if !slice.is_empty() {
-            sift_pg_base::guard::write_slice(dr.bytes.add(dr.nbytes), slice.as_ref());
+            opt_slice_mut(dr.bytes, dr.bytescap)[dr.nbytes..dr.nbytes + slice.len()].copy_from_slice(slice);
         }
         dr.nbytes += slice.len();
-        *dr.off.add(dr.n as usize + 1) = dr.nbytes as u32;
+        opt_slice_mut(dr.off, dr.cap as usize + 1)[dr.n as usize + 1] = dr.nbytes as u32;
         let slots = slots_mut(dr);
         slots[index] = (u64::from(hash) << 32) | u64::from(dr.n + 1);
         let code = dr.n;

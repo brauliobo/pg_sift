@@ -207,8 +207,9 @@ pub unsafe fn sift_rs_col_key_preds(
                         sift_r3_pred_extract_scankey_try(keys.cast(), i as c_int, k.idesc.cast(), output, eb)
                     })?;
                 let flags = kv.sk_flags as u32;
-                let leaf = *k.first.add(kv.sk_attno as usize);
-                let def = &*k.defs.add(leaf as usize);
+                let leaf = sift_pg_base::guard::opt_slice(k.first, kv.sk_attno as usize + 1)[kv.sk_attno as usize];
+                let defs = sift_pg_base::guard::opt_slice(k.defs, k.ndefs.max(0) as usize);
+                let def = &defs[leaf as usize];
                 *p = SiftColPred {
                     col: leaf,
                     op: 0,
@@ -275,13 +276,12 @@ pub unsafe fn sift_rs_col_key_preds(
                     && (flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)) != 0
                 {
                     let mut found_leaf = -1;
-                    for idx in leaf..k.ndefs {
-                        let d = &*k.defs.add(idx as usize);
+                    for (idx, d) in defs.iter().enumerate().skip(leaf as usize) {
                         if d.attno != kv.sk_attno {
                             break;
                         }
                         if d.is_present() {
-                            found_leaf = idx;
+                            found_leaf = idx as c_int;
                             break;
                         }
                     }
