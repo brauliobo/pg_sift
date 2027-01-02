@@ -116,3 +116,5 @@ installcheck-col/f2/proj_compact_carry
 # Format 1 has no INCLUDE columns; sift.check of part contents is a Format 2 layout.
 # Format 2 only: the test turns sift.test_create_format1 off and asserts the Format 2 admission budget.
 installcheck-col/scope/build_admission_denied
+# Format 2 only: tests the Format 2 tracked-index extra-row check in sift.check.
+tap-shell-col/reindex/check_extra_row

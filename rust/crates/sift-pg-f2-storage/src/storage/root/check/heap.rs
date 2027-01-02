@@ -175,8 +175,13 @@ pub unsafe extern "C" fn sift_f2_check_keys(rel: *mut HostRel) -> *mut c_char {
     }
 }
 /* ---- Heap TID check (preserves HeapTidTracker two-tier bitmap + sift_mem_trim_os) ---- */
+struct HeapCheckState {
+    tracker: HeapTidTracker,
+    snap_xmin: u64,
+}
 pub unsafe extern "C" fn sift_f2s3_chk_heap_mark_rs(
     tracker: *mut c_void,
+    part: *const crate::f2::storage::abi::base::CPartDesc,
     tids: *const u64,
     live: *const u64,
     n: c_int,
@@ -184,15 +189,17 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_mark_rs(
     sift_pg_base::ffi_catch_keep!((), {
         let len = usize::try_from(n).unwrap_or(0);
         let words = len.div_ceil(64);
-        let (tr, ts, lb) =
-            unsafe { (&mut *tracker.cast::<HeapTidTracker>(), opt_slice(tids, len), opt_slice(live, words)) };
-        tr.mark_live_batch(ts, lb);
+        let (st, part, ts, lb) = unsafe {
+            (&mut *tracker.cast::<HeapCheckState>(), part.as_ref(), opt_slice(tids, len), opt_slice(live, words))
+        };
+        let settled = part.is_some_and(|d| crate::storage::part::vis::sift_vis_part_inserts_settled(d, st.snap_xmin));
+        st.tracker.mark_live_batch(ts, lb, settled);
     });
 }
 pub unsafe extern "C" fn sift_f2s3_chk_heap_tid_step_rs(tracker: *mut c_void, tid: u64) -> u8 {
     let mut act = 0u8;
     sift_pg_base::ffi_catch_keep!((), {
-        act = unsafe { (*tracker.cast::<HeapTidTracker>()).check_heap_tid(tid) } as u8;
+        act = unsafe { (*tracker.cast::<HeapCheckState>()).tracker.check_heap_tid(tid) } as u8;
     });
     act
 }
@@ -203,7 +210,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
 ) {
     unsafe {
         sift_pg_base::ffi_catch_keep!((), {
-            let sl = (*tracker.cast::<HeapTidTracker>()).sort_recheck();
+            let sl = (*tracker.cast::<HeapCheckState>()).tracker.sort_recheck();
             *tids_out = sl.as_ptr();
             *n_out = sl.len() as i32;
         });
@@ -211,7 +218,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
 }
 pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_clear_rs(tracker: *mut c_void) {
     sift_pg_base::ffi_catch_keep!((), {
-        unsafe { (*tracker.cast::<HeapTidTracker>()).clear_recheck() };
+        unsafe { (*tracker.cast::<HeapCheckState>()).tracker.clear_recheck() };
     });
 }
 fn expect_stored_once(tracker: &HeapTidTracker) -> Result<(), SiftError> {
@@ -286,30 +293,33 @@ unsafe fn check_heap_impl(index: &HostRel) -> Result<(), SiftError> {
         ))?;
         let _close = HeapCloseGuard { heap: heap.cast(), snap, moves: moves.cast() };
         let recheck_cap = (cap / 8 + 1).min(HEAP_RECHECK_BATCH).max(1) as usize;
-        let mut tracker = HeapTidTracker::new(cap.max(1) as usize, recheck_cap);
-        let scan_index = |tracker: &mut HeapTidTracker| -> Result<(), SiftError> {
-            let noted = ptr::from_mut(tracker).cast();
-            sift_pg_base::host_result!(sift_f2s3_chk_index_scan_try(heap.cast(), index.as_ptr(), snap, noted))?;
-            expect_stored_once(tracker)
+        let mut state = HeapCheckState {
+            tracker: HeapTidTracker::new(cap.max(1) as usize, recheck_cap),
+            snap_xmin: crate::storage::part::vis::sift_vis_snap_xmin(snap),
         };
-        scan_index(&mut tracker)?;
+        let scan_index = |state: &mut HeapCheckState| -> Result<(), SiftError> {
+            let noted = ptr::from_mut(state).cast();
+            sift_pg_base::host_result!(sift_f2s3_chk_index_scan_try(heap.cast(), index.as_ptr(), snap, noted))?;
+            expect_stored_once(&state.tracker)
+        };
+        scan_index(&mut state)?;
         (crate::host::bindings().crt.sift_mem_trim_os)();
         sift_f2s3_chk_test_bump(1, 1);
         sift_pg_base::host_result!(sift_f2s3_chk_heap_range_scan_try(
             heap.cast(),
             index.as_ptr(),
             snap,
-            (&raw mut tracker).cast(),
+            (&raw mut state).cast(),
             moves
         ))?;
         // An index that does not know every delete keeps rows the table lost: its reads look at the heap.
-        let extra = tracker.shown_only();
+        let extra = state.tracker.shown_only();
         if extra != 0 && track_readiness(index, &*heap.cast::<HostRel>(), snap.as_ref())?.0 == SIFT_SCOPE_READY {
             return Err(corrupt_err(format!("Rows that the index shows and the table does not have: {extra}.")));
         }
         sift_f2s3_chk_test_bump(2, 1);
-        while tracker.next_pass() {
-            scan_index(&mut tracker)?;
+        while state.tracker.next_pass() {
+            scan_index(&mut state)?;
         }
         Ok(())
     }

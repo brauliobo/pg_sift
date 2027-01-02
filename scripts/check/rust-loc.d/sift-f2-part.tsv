@@ -1,4 +1,4 @@
-9857
+9860
 +65	bug fix: packed parts with compressed sections and the readers of a derived list were refused
 +18	preagg_stored_read_cost in PostgreSQL cost units
 +1	bug fix: damage in a part header is reported for its index
@@ -6,3 +6,4 @@
 +3	new feature: sift.check of a table finds the rows that an index has no entry for
 +14	planner: compare scope summaries with stored aggregates across partial months
 +9	col: check: report rows the index shows and the table does not have
++3	col: check: count only settled parts as rows shown without the heap

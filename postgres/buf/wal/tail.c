@@ -25,7 +25,7 @@
 #include "postgres/callbacks/buf.h"
 extern const struct {
 	SiftStatus (*sift_f2s3_chk_run_units_rs)(Relation rel, const void *units, uint32 nunits, void *next_atomic, void *counts_out, SiftErrBuf *err);
-	void (*sift_f2s3_chk_heap_mark_rs)(void *tracker, const uint64 *tids, const uint64 *live, int n);
+	void (*sift_f2s3_chk_heap_mark_rs)(void *tracker, const SiftPartDesc *part, const uint64 *tids, const uint64 *live, int n);
 	uint8 (*sift_f2s3_chk_heap_tid_step_rs)(void *tracker, uint64 tid);
 	void (*sift_f2s3_chk_heap_recheck_slice_rs)(void *tracker, const uint64 **tids_out, int *n_out);
 	void (*sift_f2s3_chk_heap_recheck_clear_rs)(void *tracker);
@@ -85,7 +85,7 @@ static bool chk_wide_cb(const SiftGranuleView *v pg_attribute_unused(), int col 
 	pfree(DatumGetPointer(blob));
 	return false;
 }
-static void chk_mark_live_cb(void *arg, const SiftF2Batch *b) { sift_f2s3_chk_heap_mark_rs(arg, b->tid, b->live, b->n); }
+static void chk_mark_live_cb(void *arg, const SiftF2Batch *b) { sift_f2s3_chk_heap_mark_rs(arg, b->part, b->tid, b->live, b->n); }
 static void chk_heap_flush_recheck(HeapCheck *check)
 {
 	const uint64 *tids = NULL;

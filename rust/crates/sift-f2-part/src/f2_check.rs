@@ -303,26 +303,31 @@ impl HeapTidTracker {
     }
 
     /// Absorbs one batch of `(tids, live_bitmap)` from `sift_f2_scan_sink`.
-    pub fn mark_live_batch(&mut self, tids: &[u64], live_bits: &[u64]) {
+    /// Only rows from settled parts (which reads show without vetting against the heap) count toward `shown_only`.
+    pub fn mark_live_batch(&mut self, tids: &[u64], live_bits: &[u64], settled: bool) {
         for (r, &tid) in tids.iter().enumerate() {
             let word = live_bits.get(r >> 6).copied().unwrap_or(0);
             if ((word >> (r & 63)) & 1) == 0 {
                 continue;
             }
-            self.mark_live(tid);
+            self.mark_live_with(tid, settled);
         }
     }
 
-    /// Notes the address of a live row, if this pass keeps it.
-    pub fn mark_live(&mut self, tid: u64) {
+    fn mark_live_with(&mut self, tid: u64, settled: bool) {
         let blk = (tid >> 16) as u32;
-        self.shown += u64::from(self.from == 0);
+        self.shown += u64::from(settled && self.from == 0);
         if self.count >= self.cap && (self.from..self.cut).contains(&blk) {
             self.apply_cut();
         }
         if (self.from..self.cut).contains(&blk) {
             self.insert_tid(tid);
         }
+    }
+
+    /// Notes the address of a live row, if this pass keeps it.
+    pub fn mark_live(&mut self, tid: u64) {
+        self.mark_live_with(tid, true);
     }
 
     /// Whether this pass keeps the address and no row was noted at it.

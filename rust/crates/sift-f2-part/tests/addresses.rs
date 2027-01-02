@@ -60,3 +60,18 @@ fn rows_the_heap_lacks_are_counted_however_little_fits() {
         assert_eq!(tracker.shown_only(), 3, "{cap}");
     }
 }
+
+#[test]
+fn unsettled_aborted_rows_are_not_counted_as_shown_only() {
+    let tid = |row: u64| (row / 200) << 16 | (row % 200 * 2 + 1);
+    let settled_tids: Vec<u64> = (0..64).map(tid).collect();
+    let aborted_tids: Vec<u64> = (64..128).map(tid).collect();
+    let all_live = [u64::MAX];
+    let mut tracker = HeapTidTracker::new(1024, 1);
+    tracker.mark_live_batch(&settled_tids, &all_live, true);
+    tracker.mark_live_batch(&aborted_tids, &all_live, false);
+    for &t in &settled_tids {
+        assert_eq!(tracker.check_heap_tid(t), sift_f2_part::f2_check::HeapTidAction::Present);
+    }
+    assert_eq!(tracker.shown_only(), 0);
+}
