@@ -176,7 +176,7 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
         if at0 > (avail as usize) || v.rec.is_null() {
             return false;
         }
-        let mut p = crate::guard::opt_slice(v.rec.add(at0), (avail as usize) - at0);
+        let mut p = &crate::guard::opt_slice(v.rec, avail as usize)[at0..];
         let mut delta = vec![0u32; (np as usize).max(1)];
         let mut cnt = vec![0u32; (np as usize).max(1)];
         let ndelta = np.saturating_sub(1);
@@ -356,12 +356,10 @@ pub(crate) fn sift_rs_cunit_page_offsets(
             offs[..ko.len()].copy_from_slice(ko);
         } else {
             let sl = page_sparse_len_inner(vr, p);
-            let bm = if sl > 0 {
+            let bm = (sl > 0).then(|| {
                 let soff = page_sparse_off(vr, p) as usize;
-                Some(crate::guard::opt_slice(vr.sparse.add(soff), sl as usize))
-            } else {
-                None
-            };
+                &crate::guard::opt_slice(vr.sparse, soff + sl as usize)[soff..]
+            });
             page_offsets_plain(vr, p, bm, offs);
         }
         Ok(())

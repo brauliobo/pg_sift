@@ -141,8 +141,8 @@ fn zone_preds_same(p: &[SiftColPredC], z: &PruneView<'_>, leaf: c_int, same_valu
         if same_values {
             return true;
         }
-        for (i, &val) in z.vals.iter().enumerate() {
-            if (*p[1].vals.add(i)).v as i64 != val {
+        for (pv, &val) in crate::guard::opt_slice(p[1].vals, z.vals.len()).iter().zip(z.vals) {
+            if pv.v as i64 != val {
                 return false;
             }
         }
@@ -266,7 +266,8 @@ pub unsafe extern "C" fn sift_srczone_preds(
                 let mut c = SiftColPruneC::default();
                 match zone_tree(cxt_ref, col_sl, absent_sl, &pe, &mut c) {
                     ZoneTree::Test => {
-                        *zr.zone.add(zr.nzone as usize) = c;
+                        let nz = zr.nzone as usize;
+                        crate::guard::opt_slice_mut(zr.zone, nz + 1)[nz] = c;
                         zr.nzone += 1;
                     }
                     ZoneTree::All => {}

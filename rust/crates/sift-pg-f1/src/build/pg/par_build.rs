@@ -451,14 +451,15 @@ fn bt_range_of(build: &ParallelColumnBuild, i: u32) -> Result<BtRange, SiftError
                 }
             }
         }
+        let ubase_sl = opt_slice(ubase, (nbound + 2) as usize);
         Ok(BtRange {
             nulls,
             has_lo,
             has_hi,
             lo,
             hi,
-            unit_base: *ubase.add(i as usize),
-            unit_limit: if i < nbound + 1 { *ubase.add(i as usize + 1) } else { 0 },
+            unit_base: ubase_sl[i as usize],
+            unit_limit: if i < nbound + 1 { ubase_sl[i as usize + 1] } else { 0 },
         })
     }
 }

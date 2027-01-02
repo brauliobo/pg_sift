@@ -59,9 +59,10 @@ pub(crate) enum DirMutArg<'a> {
 impl DirMutArg<'_> {
     pub(super) fn apply(&mut self, index: &HostRel, eb: &mut SiftErrBuf) -> SiftStatus {
         unsafe {
-            pg::raw::directory_change(index.as_ptr().cast(), (&raw mut *self).cast(), ptr::null_mut(), 0, 0, false, eb)
+            crate::guard::run_ffi(eb, || {
+                pg::directory_change(index, (&raw mut *self).cast(), ptr::null_mut(), 0, 0, false)
+            })
         }
-        .0
     }
 }
 pub(crate) struct NetStepC<'a> {

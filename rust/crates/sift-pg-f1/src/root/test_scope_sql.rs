@@ -109,11 +109,11 @@ fn scope_entries(
                             if (def.flags & SIFT_COLD_SCOPE) == 0 {
                                 continue;
                             }
-                            let col = &*b.col.add(c);
+                            let col = &crate::guard::opt_slice(b.col, c + 1)[c];
                             let is_null = col.nulls.get(r as u32);
                             if !is_null {
                                 let td = sift_cpg_tid_datum(blk, tid.ip_posid)?;
-                                let kv = *col.key.add(r);
+                                let kv = crate::guard::opt_slice(col.key, r + 1)[r];
                                 put_row(
                                     rsi,
                                     [e.seg_gen as usize, u as usize, td, ord as u32 as usize, kv as usize],

@@ -223,17 +223,7 @@ pub(crate) fn update_scope(
             ents,
             mine: &stamps,
         });
-        pg::run(|eb| {
-            pg::raw::directory_change(
-                index.cast(),
-                (&raw mut ma).cast(),
-                ic.2.cast(),
-                ic.3,
-                neu.len() as i64,
-                false,
-                eb,
-            )
-        })
+        pg::directory_change(&*index.cast(), (&raw mut ma).cast(), ic.2.cast(), ic.3, neu.len() as i64, false)
     }
 }
 pub(crate) fn begin_connection<'a>(

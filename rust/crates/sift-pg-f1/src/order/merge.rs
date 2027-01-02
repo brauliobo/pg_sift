@@ -114,7 +114,7 @@ impl MergeSrc<'_> {
                         while (*b).nrows == 0 && inp.next_unit < nsb {
                             let u = inp.next_unit;
                             inp.next_unit += 1;
-                            let nr = (*(*inp.seg).sbdir.add(u as usize)).nrows;
+                            let nr = crate::guard::opt_slice((*inp.seg).sbdir, nsb as usize)[u as usize].nrows;
                             sift_cbatch_reserve(b.as_mut(), nr)?;
                             decode_unit(Segment::from_ref(&*inp.seg), u, &mut *b, None, self.freeze)?;
                         }
@@ -425,7 +425,7 @@ pub(crate) fn colk_merge_rs(
         let n_usize = seg.len();
         let mut inputs_vec = Vec::with_capacity(n_usize + 1);
         for i in 0..n_usize {
-            let bounded = win.is_none_or(|w| *w.bounded.add(i));
+            let bounded = win.is_none_or(|w| crate::guard::opt_slice(w.bounded, n_usize)[i]);
             inputs_vec.push(MergeIn {
                 seg: core::ptr::from_ref(seg[i].record()).cast_mut(),
                 seg_gen: seg[i].entry.seg_gen,

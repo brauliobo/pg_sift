@@ -177,11 +177,11 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
                 let n = fan.min(nsb - k * fan);
                 let before = cubes.len;
                 cdir[k as usize] = before as u64;
+                let cube_bytes = opt_slice(w.cube.data.cast::<u8>(), w.cube.len as usize);
                 let blobs: Vec<&[u8]> = (0..(n as usize))
                     .map(|i| {
                         let u = (k * fan) as usize + i;
-                        let (o0, o1) = (cubeoff[u], cubeoff[u + 1]);
-                        opt_slice(w.cube.data.cast::<u8>().add(o0 as usize), (o1 - o0) as usize)
+                        &cube_bytes[cubeoff[u] as usize..cubeoff[u + 1] as usize]
                     })
                     .collect();
                 let anycube = blobs.iter().any(|b| !b.is_empty());

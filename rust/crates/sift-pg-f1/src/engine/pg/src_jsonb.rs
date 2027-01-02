@@ -113,13 +113,13 @@ fn test_documents(
 }
 fn src_filter_key_impl(s: &mut SiftF1SrcC<'_>, t: &SiftF1TypeTestC, bits: &mut RowMask<'_>) -> Result<bool, SiftError> {
     unsafe {
-        let l = &*s.layout().leaf.add(t.leaf as usize);
+        let l = &s.layout().leaves()[t.leaf as usize];
         let nw = nwords(s.unit.nrow);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx().as_ptr());
         let res = (|| -> Result<bool, SiftError> {
             let given = bits[..nw].to_vec();
             let k0 = crate::pg::list_nth::<sift_abi::PgNode>(l.path.cast(), 0).unwrap_or(core::ptr::null_mut());
-            let sval = *(k0.cast::<*const c_char>().add(1));
+            let sval = (*k0.cast::<sift_pg_sys::pg::String>()).sval;
             let slen = sift_pg_base::cstr::cstr_bytes(sval).len() as u32;
             let rk = pg::f4_datum(0, false, 0.0, true, sval.cast(), slen, false, 0)?;
             let known = s.filter_types(l.id, t.types, bits)?.is_some();
@@ -168,8 +168,9 @@ pub fn sift_f1_src_read_presence(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(),
         drop(_old_mcxt);
         let jt = core::ptr::NonNull::from(jt?).cast::<u8>();
         s.set_jtag(idx, jt);
-        for r in 0..s.unit.nrow as usize {
-            *jt.as_ptr().add(r) = u8::from(src_bit(&has, r));
+        let jt_sl = opt_slice_mut(jt.as_ptr(), s.unit.nrow as usize);
+        for (r, slot) in jt_sl.iter_mut().enumerate() {
+            *slot = u8::from(src_bit(&has, r));
         }
         Ok(())
     }
@@ -283,9 +284,9 @@ pub fn sift_f1_src_text_pass(s: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> 
                     codes_from_bits(&lut, q.negate, opt_slice_mut(pass, d.n as usize));
                 } else {
                     let mut buf = None;
-                    for c in 0..d.n {
-                        let bytes = crate::store_run::batch::srcdict_lookup(d, c, &mut buf)?;
-                        *pass.add(c as usize) = sift_pg_agg_exec::host::sift_text_qual_holds(&*s.texts[ti].q, bytes);
+                    for (c, slot) in opt_slice_mut(pass, d.n as usize).iter_mut().enumerate() {
+                        let bytes = crate::store_run::batch::srcdict_lookup(d, c as u32, &mut buf)?;
+                        *slot = sift_pg_agg_exec::host::sift_text_qual_holds(&*s.texts[ti].q, bytes);
                     }
                 }
             }

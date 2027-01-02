@@ -159,11 +159,12 @@ fn map_dicts(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
             let bn = bd.n as usize;
             dictmaps[c].grow(w.mcxt.as_ref(), bn.max(1))?;
             let offs = opt_slice(bd.off, bn + 1);
+            let bd_bytes = opt_slice(bd.bytes, bd.nbytes);
             let dm = &mut dictmaps[c][..bn];
             for i in 0..bn {
                 let (o0, o1) = (offs[i], offs[i + 1]);
-                let sptr = bd.bytes.add(o0 as usize);
-                let code = sift_rs_cdict_intern(seg_d.as_ptr(), sptr.cast(), o1 - o0, &mut eb);
+                let code =
+                    sift_rs_cdict_intern(seg_d.as_ptr(), bd_bytes[o0 as usize..].as_ptr().cast(), o1 - o0, &mut eb);
                 if code == u32::MAX {
                     return Err(err_from_buf(status_from_u32(eb.status), &eb));
                 }
@@ -295,19 +296,23 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
                 w.pagg.absent.as_ptr(),
                 (&raw mut w.buf).cast(),
                 output,
-                w.zones.as_mut_ptr().add((w.nsb as usize) * ncols),
+                w.zones[(w.nsb as usize) * ncols..].as_mut_ptr(),
                 eb,
             )
         })?;
         let unit_len = (w.buf.len as usize) - start;
         segw_add_preagg(w, b, unit_len)?;
-        let pm_dst = w.pmask.as_mut_ptr().add((w.nsb as usize) * SIFT_PAGEMASK_WORDS);
-        let head_src = w.buf.data.cast::<u8>().add(start + 4 * size_of::<u32>());
+        let pm = &mut w.pmask[(w.nsb as usize) * SIFT_PAGEMASK_WORDS..][..SIFT_PAGEMASK_WORDS];
+        let head_src = &opt_slice(w.buf.data.cast::<u8>(), w.buf.len as usize)[start + 4 * size_of::<u32>()..];
         if b.keyed {
-            sift_pg_base::zero::zero_slice(pm_dst, SIFT_PAGEMASK_WORDS);
-            sift_pg_base::guard::copy_opt(head_src, pm_dst.cast::<u8>(), 2 * size_of::<u32>());
+            pm.fill(0);
+            sift_pg_base::guard::copy_opt(head_src.as_ptr(), pm.as_mut_ptr().cast::<u8>(), 2 * size_of::<u32>());
         } else {
-            sift_pg_base::guard::copy_opt(head_src, pm_dst.cast::<u8>(), SIFT_PAGEMASK_WORDS * size_of::<u64>());
+            sift_pg_base::guard::copy_opt(
+                head_src.as_ptr(),
+                pm.as_mut_ptr().cast::<u8>(),
+                SIFT_PAGEMASK_WORDS * size_of::<u64>(),
+            );
         }
         segw_add_vers(w, b)?;
         segw_sw_pad8(&mut *w.sw.as_ptr())?;

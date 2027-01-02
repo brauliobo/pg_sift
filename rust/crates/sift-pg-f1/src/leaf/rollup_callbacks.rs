@@ -205,7 +205,7 @@ pub(crate) fn remember_done_req(index: u32, seg_gen: u64, hash: u32) -> Result<(
     rollup_remember_done(index, seg_gen, hash)
 }
 pub(crate) fn run_request(r: &RollupReqC) -> Result<(bool, bool, u64), SiftError> {
-    let rc = unsafe { pg::run(|eb| pg::raw::rollup_transaction(u64::from(r.index), ptr::from_ref(r).cast(), eb))? };
+    let rc = unsafe { pg::rollup_transaction(u64::from(r.index), ptr::from_ref(r).cast())? };
     Ok((rc.1, rc.2, rc.3))
 }
 pub(crate) fn begin_refresh(
@@ -304,7 +304,7 @@ pub(crate) fn open_index_for_rollup(
     check_limit: Option<i32>,
 ) -> Result<(OpenRel, u32, u32, u32), SiftError> {
     unsafe {
-        pg::run(|eb| pg::raw::require_writable(fn_name.as_ptr().cast(), eb))?;
+        pg::require_writable(fn_name.as_ptr().cast())?;
         if let Some(lim) = check_limit
             && lim < 0
         {

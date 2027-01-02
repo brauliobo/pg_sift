@@ -247,7 +247,7 @@ impl TidMergeRs<'_, '_> {
                 if let Some(buf) = t.buf.as_deref()
                     && t.pos < buf.nrows
                 {
-                    let k = *buf.keys.add(t.pos as usize);
+                    let k = crate::guard::opt_slice(buf.keys, buf.nrows as usize)[t.pos as usize];
                     return Ok(((k >> 16) as u32) / SIFT_SB_PAGES);
                 }
                 if t.next >= seg.nsb {

@@ -221,13 +221,12 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 let dr = &*d;
                 let n = dr.n as usize;
                 let off_sl = opt_slice(dr.off, n + 1);
+                let dr_bytes = opt_slice(dr.bytes, dr.nbytes);
                 let mut m = vec![0u32; n.max(1)];
                 for (i, slot) in m.iter_mut().enumerate().take(n) {
-                    let o0 = off_sl[i] as usize;
-                    let o1 = off_sl[i + 1] as usize;
-                    let (s_ptr, s_len) = (dr.bytes.add(o0), (o1 - o0) as u32);
+                    let (o0, o1) = (off_sl[i] as usize, off_sl[i + 1] as usize);
                     let mut eb = SiftErrBuf::default();
-                    let code = sift_rs_cdict_intern(dict, s_ptr.cast(), s_len, &mut eb);
+                    let code = sift_rs_cdict_intern(dict, dr_bytes[o0..].as_ptr().cast(), (o1 - o0) as u32, &mut eb);
                     if eb.status != SiftStatus::Ok as u32 {
                         err_res = Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
                         break;
@@ -261,7 +260,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             let len = (p.scratch.len as usize - start) as u32;
             put_chunk(
                 self.0.file.map(|p| p.cast::<sift_abi::HostBufFile>().as_ref()),
-                opt_slice(p.scratch.data.cast::<u8>().add(start), len as usize),
+                &opt_slice(p.scratch.data.cast::<u8>(), p.scratch.len as usize)[start..][..len as usize],
             )?;
             sift_cbatch_reset(b, 0);
             (&mut *b).keyed = true;
@@ -301,7 +300,8 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 let Some(mut d) = d else { continue };
                 let mut one = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
                 guard(|| initStringInfo((&raw mut one).cast()))?;
-                sift_cdict_serialize(d.as_mut(), Some(&*p.pol.as_ptr().add(c).cast()), 0, &mut one)?;
+                let pol_ref = &opt_slice(p.pol.as_ptr(), self.0.rd.len())[c];
+                sift_cdict_serialize(d.as_mut(), Some(&*ptr::from_ref(pol_ref).cast()), 0, &mut one)?;
                 let put_res = put_chunk(
                     self.0.file.map(|p| p.cast::<sift_abi::HostBufFile>().as_ref()),
                     opt_slice(one.data.cast(), one.len.max(0) as usize),
@@ -382,7 +382,8 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             let need = len as i32 + SIFT_COL_PAD as i32;
             guard(|| enlargeStringInfo((&raw mut p.scratch).cast(), need))?;
             guard(|| BufFileReadExact(file.as_ptr().cast(), p.scratch.data.cast(), len as usize))?;
-            sift_pg_base::zero::zero_slice(p.scratch.data.add(len as usize), SIFT_COL_PAD);
+            crate::guard::opt_slice_mut(p.scratch.data.cast::<u8>(), len as usize + SIFT_COL_PAD)[len as usize..]
+                .fill(0);
             let mut view = SiftCUnitViewC::default();
             if !sift_cunit_parse(p.scratch.data.cast(), len, p.sc.as_ptr(), &raw mut view) {
                 return Err(SiftError::invariant("sift_col spool: a chunk does not parse"));

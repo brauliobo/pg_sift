@@ -25,15 +25,14 @@ fn unit_parse_chunks(
     mut pos: u64,
 ) -> bool {
     unsafe {
-        let rec = raw.as_ptr();
         let avail = raw.len() as u32;
         pos = (pos + 3) & !3u64;
         let ncols = schema.ncols();
         if pos + 8 * (ncols as u64) > u64::from(avail) {
             return false;
         }
-        v.chunk_off = rec.add(pos as usize).cast::<u32>();
-        v.chunk_len = v.chunk_off.add(ncols);
+        v.chunk_off = raw[pos as usize..].as_ptr().cast::<u32>();
+        v.chunk_len = raw[pos as usize + ncols * 4..].as_ptr().cast::<u32>();
         let mut dirend = pos + 8 * (ncols as u64);
         if (v.kwidths & COLK_TABFIRST) != 0 {
             v.kbody_at = dirend as u32;
@@ -317,7 +316,8 @@ pub(crate) fn sift_rs_cunit_page_offmask_at(
                 if (sl as usize) > core::mem::size_of_val(om) {
                     return Err(SiftError::corrupt_data("sift_col: sparse page bitmap exceeds offset mask"));
                 }
-                sift_pg_base::guard::copy_opt(vr.sparse.add(soff as usize), om.as_mut_ptr().cast::<u8>(), sl as usize);
+                let sp = opt_slice(vr.sparse, (soff + sl) as usize);
+                sift_pg_base::guard::copy_opt(sp[soff as usize..].as_ptr(), om.as_mut_ptr().cast::<u8>(), sl as usize);
             } else {
                 for w in 0..cnt.div_ceil(64) as usize {
                     let rem = cnt - (w as u32) * 64;
@@ -430,7 +430,7 @@ pub(crate) fn unit_keys(view: &mut UnitView<'_>, sb: u32, out: &mut [u64]) -> Re
         for p in 0..vr.npages {
             let sl = page_sparse_len_inner(vr, p);
             let blk = u64::from(sb * (SIFT_SB_PAGES as u32) + u32::from(vr.page[p as usize])) << 16;
-            let bm = if sl > 0 { Some(opt_slice(vr.sparse.add(bm_off), sl as usize)) } else { None };
+            let bm = (sl > 0).then(|| &opt_slice(vr.sparse, bm_off + sl as usize)[bm_off..]);
             page_offsets_plain(vr, p, bm, &mut offs);
             let r0 = rs[p as usize] as usize;
             let r1 = rs[p as usize + 1] as usize;
@@ -472,7 +472,7 @@ fn find_rows_plain(v: &SiftCUnitViewC, sb: u32, keys: &[u64], rows: &mut [u32], 
             if sl == 0 {
                 rows[found] = r0 + off - 1;
             } else {
-                let bm = crate::guard::opt_slice(v.sparse.add(soff), sl as usize);
+                let bm = &crate::guard::opt_slice(v.sparse, soff + sl as usize)[soff..];
                 let bit = (off - 1) as usize;
                 if ((bm[bit / 8] >> (bit % 8)) & 1) == 0 {
                     continue;
@@ -626,7 +626,7 @@ pub(crate) fn unit_row_keys(
                     let off = if sl == 0 {
                         ord - r0 + 1
                     } else {
-                        let bm = crate::guard::opt_slice(vr.sparse.add(bm_off), sl as usize);
+                        let bm = &crate::guard::opt_slice(vr.sparse, bm_off + sl as usize)[bm_off..];
                         sparse_offset(bm, ord - r0)
                     };
                     *out_slot = blk | u64::from(off);

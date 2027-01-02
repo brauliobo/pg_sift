@@ -229,9 +229,7 @@ impl<'a> Fold<'a> {
             }
             let total = self.removed + (f64::from_bits(self.stats[2]) as u64);
             if total > 0 {
-                pg::run(|eb| {
-                    pg::raw::directory_change(index.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb)
-                })?;
+                pg::directory_change(&*index.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false)?;
             }
             if let Some(spill) = self.spill.take() {
                 guard(|| BufFileClose(spill.as_ptr().cast()))?;

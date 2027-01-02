@@ -209,7 +209,7 @@ pub(crate) fn relation_open(oid: u32) -> Result<OpenRel, SiftError> {
 }
 pub fn col_open_inspect(oid: u32) -> Result<OpenRel, SiftError> {
     unsafe {
-        let index = crate::leaf::pg::run(|eb| crate::leaf::pg::raw::inspect_expect(u64::from(oid), ptr::null(), eb))?;
+        let index = crate::leaf::pg::inspect_expect(u64::from(oid), ptr::null())?;
         OpenRel::from_raw(index, LockMode::ACCESS_SHARE)
             .ok_or_else(|| SiftError::invariant("inspection index did not open"))
     }

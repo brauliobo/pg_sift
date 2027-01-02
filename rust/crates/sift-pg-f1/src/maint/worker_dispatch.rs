@@ -128,7 +128,7 @@ impl InspectedIndex {
     /// Opens an index of Format 1. `usage` names the function in the error for another relation.
     pub(super) fn open(relid: u32, usage: Option<&'static CStr>) -> Result<Self, SiftError> {
         let usage = usage.map_or(ptr::null(), CStr::as_ptr);
-        let index = pg::run(|eb| unsafe { pg::raw::inspect_expect(u64::from(relid), usage.cast(), eb) })?;
+        let index = unsafe { pg::inspect_expect(u64::from(relid), usage.cast()) }?;
         Ok(Self {
             index: ptr::NonNull::new(index).ok_or_else(|| SiftError::invariant("missing inspection index"))?,
             repair: false,
@@ -403,9 +403,7 @@ pub(super) fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: c_int) 
     unsafe {
         if gapn > 0 {
             let mut ext = SiftExtent { start: gap, nblocks: gapn };
-            pg::run(|eb| {
-                pg::raw::directory_change(index.cast(), core::ptr::null_mut(), (&raw mut ext).cast(), 1, 0, true, eb)
-            })?;
+            pg::directory_change(&*index.cast(), core::ptr::null_mut(), (&raw mut ext).cast(), 1, 0, true)?;
         }
         let mc = pg::merge_transaction(i64::from(workers), &*index.cast())?;
         if mc != 0 || gapn > 0 {

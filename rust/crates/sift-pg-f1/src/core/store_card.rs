@@ -238,10 +238,8 @@ pub fn sift_rs_f1_card_view<'a>(
         let bytes = leaf_bytes(leaves, sr);
         let zn = zr.n as usize;
         let col_bounds = |id: usize| -> Option<(&[i64], &[i64])> {
-            if zr.lo.is_null() || zr.hi.is_null() {
-                return None;
-            }
-            let (lo_ptr, hi_ptr) = (*zr.lo.add(id), *zr.hi.add(id));
+            let (lo_ptr, hi_ptr) =
+                (opt_slice(zr.lo, id + 1).get(id).copied()?, opt_slice(zr.hi, id + 1).get(id).copied()?);
             (!lo_ptr.is_null() && !hi_ptr.is_null()).then(|| (opt_slice(lo_ptr, zn), opt_slice(hi_ptr, zn)))
         };
         for (i, l) in leaves.iter().enumerate() {

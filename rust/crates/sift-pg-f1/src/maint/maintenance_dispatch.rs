@@ -115,10 +115,7 @@ impl<'a> DvWalkState<'a> {
             let changed = if cleared == 0 {
                 Ok(())
             } else {
-                pg::run(|eb| {
-                    pg::raw::directory_change(index.as_ptr().cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb)
-                })
-                .map(drop)
+                pg::directory_change(index, ptr::null_mut(), ptr::null_mut(), 0, 0, false)
             };
             walked.and(closed).and(changed).map(|()| cleared)
         }

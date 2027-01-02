@@ -436,14 +436,20 @@ pub fn sift_rs_scope_fill_members<'a>(
     unsafe {
         let m = &mut st.maps[scope as usize];
         let leaf = m.fk_leaf as usize;
-        let col = &*b.col.add(leaf);
+        let col = &crate::guard::opt_slice(b.col, leaf + 1)[leaf];
         let nrows = b.nrows as usize;
         let keys = crate::guard::opt_slice(col.key, nrows);
         let Some(kma) = m.kma.as_mut() else {
             return Ok(keys);
         };
         m.ids.resize(nrows, 0);
-        crate::host::sift_keymap_batch_codes(kma, &**b.dict.add(leaf), keys, col.nulls.words(b.nrows), &mut m.ids)?;
+        crate::host::sift_keymap_batch_codes(
+            kma,
+            &*crate::guard::opt_slice(b.dict, leaf + 1)[leaf],
+            keys,
+            col.nulls.words(b.nrows),
+            &mut m.ids,
+        )?;
         Ok(&m.ids)
     }
 }

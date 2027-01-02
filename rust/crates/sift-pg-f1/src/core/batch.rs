@@ -267,7 +267,7 @@ pub(crate) fn vals_resize_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, c
         if !v.otag.is_null() {
             v.otag = host_realloc(v.otag.cast(), c).cast::<u8>();
             if cap > old_cap {
-                sift_pg_base::zero::zero_slice(v.otag.add(old_cap as usize), (cap - old_cap) as usize);
+                opt_slice_mut(v.otag, cap as usize)[old_cap as usize..].fill(0);
             }
         }
         if !v.voff.is_null() {
@@ -365,7 +365,7 @@ pub(crate) fn vals_put_var_inner(
             .cast();
         }
         if !bytes.is_empty() {
-            opt_slice_mut(v.vb.cast::<u8>().add(start as usize), bytes.len()).copy_from_slice(bytes);
+            opt_slice_mut(v.vb.cast::<u8>(), need as usize)[start as usize..].copy_from_slice(bytes);
         }
         opt_slice_mut(v.voff, v.cap as usize + 1)[v.n as usize] = need;
         Ok(())
@@ -387,8 +387,9 @@ pub(crate) fn batch_check_key_inner(b: &SiftColBatchC, key: u64, first: bool, pr
 }
 pub(crate) fn batch_check_keys_inner(b: &SiftColBatchC, n: u32, checked: bool) -> Result<(), SiftError> {
     unsafe {
-        let k = opt_slice(b.keys.add(b.nrows as usize), n as usize);
-        let prev = opt_slice(b.keys, b.nrows as usize).last().copied().unwrap_or(0);
+        let all = opt_slice(b.keys, (b.nrows + n) as usize);
+        let (done, k) = all.split_at(b.nrows as usize);
+        let prev = done.last().copied().unwrap_or(0);
         let mut last = prev;
         let mut mn = u64::MAX;
         let (mut mx, mut wrongsb, mut unordered) = (0u64, 0u64, false);

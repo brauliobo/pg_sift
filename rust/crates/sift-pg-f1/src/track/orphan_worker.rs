@@ -58,7 +58,7 @@ pub(super) fn drop_worker_leave() -> Result<(), SiftError> {
 
 pub(crate) fn drop_convert_impl() -> Result<c_int, SiftError> {
     unsafe {
-        pg::run(|eb| pg::raw::require_writable(c"sift.col_track_convert()".as_ptr().cast(), eb))?;
+        pg::require_writable(c"sift.col_track_convert()".as_ptr().cast())?;
         if pg::superuser()? == 0 {
             ereport_b2(
                 PG_ERROR,
@@ -178,7 +178,7 @@ pub extern "C" fn sift_col_f1_tracking(fcinfo: &sift_abi::HostCallInfo) -> usize
     unsafe {
         pg_global::result_out(0usize, |out| {
             let relid = fcinfo.args().value::<u32>(0);
-            let index = pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), ptr::null_mut(), eb))?;
+            let index = pg::inspect_expect(u64::from(relid), ptr::null_mut())?;
             let mut open = RelPairCloseGuard { index, heap: ptr::null_mut() };
             #[cfg(feature = "testing")]
             pg::open_gate()?;

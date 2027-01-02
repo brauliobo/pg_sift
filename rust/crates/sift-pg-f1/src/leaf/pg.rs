@@ -135,7 +135,7 @@ leaves! {
     safe_result dir_copy = sift_pg_f1_dir_copy(dir: &SiftDirSnapshot) -> (out_result: *mut SiftDirSnapshot);
     result key_to_tid = sift_pg_f1_key_to_tid(key: u64, fn_ptr: *mut c_void, arg: *mut c_void) -> (out_result: u64);
     result dir_parts_read = sift_pg_f1_dir_parts_read(ptr: *mut c_void, snap: *const CSiftDirSnapshot) -> (out_result: u64, out_ptr: *mut c_void, out_snap: *mut c_void);
-    status directory_change = sift_pg_f1_directory_change(ptr: *mut HostRel, ma: *mut c_void, ic: *mut CSiftExtent, num: i64, num2: i64, flag: bool) -> ();
+    result directory_change = sift_pg_f1_directory_change(ptr: &HostRel, ma: *mut c_void, ic: *mut CSiftExtent, num: i64, num2: i64, flag: bool) -> ();
     safe_result col_marks_paid = sift_pg_f1_col_marks_paid(ptr: &HostRel, snap: &HostSnap, value: u64) -> (out_result: u64);
     result maint_bulkdelete_tomb = sift_pg_f1_maint_bulkdelete_tomb(ptr: *mut HostRel, ptr2: *mut SiftSegEntry, ptr3: *mut c_void, ptr4: *mut IndexBulkDeleteResult) -> ();
     safe_result set_locktag_advisory = sift_pg_f1_set_locktag_advisory(flag: bool) -> (out_result: u64);
@@ -170,8 +170,8 @@ leaves! {
     result store_extent_map = sift_pg_f1_store_extent_map(ptr: *mut HostRel, flag: bool, rs: *mut c_void) -> ();
     safe_result col_leaf_path = sift_pg_f1_col_leaf_path(ptr2: &HostRel, ptr3: &CSiftColDef) -> (out_ptr: *mut c_char, out_ptr4: *mut c_char);
     safe_result col_leaf_stats = sift_pg_f1_col_leaf_stats(ptr: &HostRel) -> (out_result: u64);
-    status inspect_expect = sift_pg_f1_inspect_expect(relid: u64, bm25_use: *const c_char) -> (out_result: *mut HostRel);
-    status require_writable = sift_pg_f1_require_writable(ptr: *const c_char) -> ();
+    result inspect_expect = sift_pg_f1_inspect_expect(relid: u64, bm25_use: *const c_char) -> (out_result: *mut HostRel);
+    result require_writable = sift_pg_f1_require_writable(ptr: *const c_char) -> ();
     status pgstat_fetch_stat_tabentry = sift_pg_f1_pgstat_fetch_stat_tabentry(ptr: *mut HostRel) -> (out_result: u64, out_num: i64, out_num2: i64, out_num3: i64);
     result merge_pick = sift_pg_f1_merge_pick(ptr: &HostRel, ptr2: &mut SiftDirSnapshot, flag: bool, ptr3: *mut SiftSegEntry) -> (out_result: u64);
     result merge_pick_dead = sift_pg_f1_merge_pick_dead(ptr: &HostRel, ptr2: &mut SiftDirSnapshot, ptr3: *mut SiftSegEntry) -> (out_result: u64);
@@ -254,7 +254,7 @@ leaves! {
     safe_result delta_close = sift_pg_f1_delta_close(ptr: &mut SiftF1Src) -> ();
     safe_result rollup_register = sift_pg_f1_rollup_register(size_of: u64) -> (out_result: *mut c_void, out_value: u64);
     safe_result dsm_join = sift_pg_f1_dsm_join(size_of: u64) -> (out_result: *mut c_void);
-    status rollup_transaction = sift_pg_f1_rollup_transaction(value: u64, ptr: *const c_void) -> (out_result: u64, out_flag: bool, out_flag2: bool, out_value2: u64);
+    result rollup_transaction = sift_pg_f1_rollup_transaction(value: u64, ptr: *const c_void) -> (out_result: u64, out_flag: bool, out_flag2: bool, out_value2: u64);
     status cstring_to_text = sift_pg_f1_cstring_to_text(ptr: *const c_char) -> (out_result: u64);
     safe_result check_maintain = sift_pg_f1_check_maintain(relid: u64) -> ();
     safe_result sb_mask = sift_pg_f1_sb_mask(vis: &SiftColVisibilityC, sb: u64, mask: &mut u64) -> ();
