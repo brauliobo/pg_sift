@@ -290,6 +290,41 @@ pub fn equal(a: Option<Expr<'_>>, b: Option<Expr<'_>>) -> Result<bool, SiftError
     if a.tag() != b.tag() {
         return Ok(false);
     }
+    match a.tag() {
+        NodeTag::T_Var => {
+            if let (Some(va), Some(vb)) = (a.cast::<sys::Var>(), b.cast::<sys::Var>())
+                && va.varnullingrels().is_empty()
+                && vb.varnullingrels().is_empty()
+            {
+                return Ok(va.varno() == vb.varno()
+                    && va.varattno() == vb.varattno()
+                    && va.vartype() == vb.vartype()
+                    && va.vartypmod() == vb.vartypmod()
+                    && va.varcollid() == vb.varcollid()
+                    && va.varlevelsup() == vb.varlevelsup());
+            }
+        }
+        NodeTag::T_Const => {
+            if let (Some(ca), Some(cb)) = (a.cast::<sys::Const>(), b.cast::<sys::Const>()) {
+                if ca.constisnull() != cb.constisnull()
+                    || ca.consttype() != cb.consttype()
+                    || ca.consttypmod() != cb.consttypmod()
+                    || ca.constcollid() != cb.constcollid()
+                    || ca.constlen() != cb.constlen()
+                    || ca.constbyval() != cb.constbyval()
+                {
+                    return Ok(false);
+                }
+                if ca.constisnull() {
+                    return Ok(true);
+                }
+                if ca.constbyval() {
+                    return Ok(ca.value() == cb.value());
+                }
+            }
+        }
+        _ => {}
+    }
     // SAFETY: the expressions are live.
     Ok(guard(|| unsafe { sys::equal(raw(a).cast(), raw(b).cast()) })?)
 }

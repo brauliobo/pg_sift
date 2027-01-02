@@ -138,6 +138,9 @@ fn cd_page_err(
 ///
 /// Streams the column-delta chain one 8 KB page at a time and retains only entries whose latest
 /// visible `new_tid` matches the current delete batch (O(batch) memory, independent of total updates).
+type FxMap<K, V> = std::collections::HashMap<K, V, sift_abi::hash::FxBuildHasher>;
+type FxSet<K> = std::collections::HashSet<K, sift_abi::hash::FxBuildHasher>;
+
 pub(crate) struct CdRemapBatch<'a> {
     rel: &'a HostRel,
     part_id: u64,
@@ -145,8 +148,8 @@ pub(crate) struct CdRemapBatch<'a> {
     head_blkno: u32,
     anchor_stamp: u64,
     pages: Vec<CdPageRef>,
-    moved_parts: std::collections::HashSet<u64>,
-    by_part: std::collections::HashMap<u64, Vec<crate::f2::manifest::col_delta_idx::CSiftCdRemap>>,
+    moved_parts: FxSet<u64>,
+    by_part: FxMap<u64, Vec<crate::f2::manifest::col_delta_idx::CSiftCdRemap>>,
 }
 
 impl<'a> CdRemapBatch<'a> {
@@ -166,7 +169,6 @@ impl<'a> CdRemapBatch<'a> {
         use sift_pg_core::sys::common::AlignedPage;
         use sift_pg_table::cd::dir_cov_pg::CSiftColDeltaDirEntry;
         use sift_pg_table::leaf::cd_disk::{cd_anchor_stamp, sift_col_delta_safe_cddir_entries};
-        use std::collections::{HashMap, HashSet};
 
         unsafe {
             if !rel.is_index() || !tv.has_col_delta {
@@ -258,23 +260,30 @@ impl<'a> CdRemapBatch<'a> {
                 head_blkno: anc.delta_head_blkno,
                 anchor_stamp: stamp,
                 pages,
-                moved_parts: HashSet::new(),
-                by_part: HashMap::new(),
+                moved_parts: FxSet::default(),
+                by_part: FxMap::default(),
             };
-            let cand_tids: HashSet<u64> = cand_recs.iter().map(|r| r.tid).collect();
-            let mut moved_parts: HashSet<u64> = HashSet::new();
-            let mut latest_slot: HashMap<(u64, u32, u16), (u64, u32)> = HashMap::new();
+            let mut cand_tids: FxSet<u64> = FxSet::with_capacity_and_hasher(cand_recs.len(), Default::default());
+            for r in cand_recs {
+                cand_tids.insert(r.tid);
+            }
+            let mut moved_parts: FxSet<u64> = FxSet::default();
+            let mut latest_slot: FxMap<(u64, u32, u16), (u64, u32)> = FxMap::default();
+            let mut last_part_gen = 0u64;
             batch.stream_moves(0, |mv, seq| {
-                moved_parts.insert(mv.part_gen);
+                if mv.part_gen != last_part_gen {
+                    moved_parts.insert(mv.part_gen);
+                    last_part_gen = mv.part_gen;
+                }
                 let slot = (mv.part_gen, mv.granule_id, mv.row_ordinal);
-                if cand_tids.contains(&mv.new_tid) || latest_slot.contains_key(&slot) {
+                if cand_tids.contains(&mv.new_tid) || (!latest_slot.is_empty() && latest_slot.contains_key(&slot)) {
                     latest_slot.insert(slot, (mv.new_tid, seq));
                 }
             })?;
             if moved_parts.is_empty() {
                 return Ok(None);
             }
-            let mut by_tid: HashMap<u64, crate::f2::manifest::col_delta_idx::CSiftCdRemap> = HashMap::new();
+            let mut by_tid: FxMap<u64, crate::f2::manifest::col_delta_idx::CSiftCdRemap> = FxMap::default();
             for ((part_gen, granule_id, row), (new_tid, seq)) in latest_slot {
                 if !cand_tids.contains(&new_tid) {
                     continue;
@@ -288,7 +297,7 @@ impl<'a> CdRemapBatch<'a> {
                     }
                 }
             }
-            let mut by_part: HashMap<u64, Vec<crate::f2::manifest::col_delta_idx::CSiftCdRemap>> = HashMap::new();
+            let mut by_part: FxMap<u64, Vec<crate::f2::manifest::col_delta_idx::CSiftCdRemap>> = FxMap::default();
             for rec in by_tid.into_values() {
                 by_part.entry(rec.part_gen).or_default().push(rec);
             }
@@ -317,8 +326,10 @@ impl<'a> CdRemapBatch<'a> {
         if hits.is_empty() || !self.moved_parts.contains(&part_gen) {
             return Ok(vec![false; hits.len()]);
         }
-        let mut latest: std::collections::HashMap<(u32, u16), u64> =
-            hits.iter().map(|&(g, r, _)| ((g, r), 0u64)).collect();
+        let mut latest: FxMap<(u32, u16), u64> = FxMap::with_capacity_and_hasher(hits.len(), Default::default());
+        for &(g, r, _) in hits {
+            latest.insert((g, r), 0u64);
+        }
         self.stream_moves(part_gen, |mv, _| {
             if mv.part_gen == part_gen
                 && let Some(slot) = latest.get_mut(&(mv.granule_id, mv.row_ordinal))
@@ -397,12 +408,21 @@ impl<'a> CdRemapBatch<'a> {
                 sift_col_delta_recs_init_hdrs(&mut *recs, first, end);
                 let recs_ref = &mut *recs;
                 let (mut rec, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
+                let mut vis_cache: Option<(u32, u32, bool)> = None;
                 while sift_col_delta_recs_next(recs_ref, &mut rec, &mut h) {
                     let mut mv = CSiftColDeltaMove::default();
-                    if sift_col_delta_decode_move(recs_ref, rec, &h, &mut mv)
-                        && sift_r3_cd_ops_visible_try(&*(&raw const ops).cast(), h.xmin, h.cid)?
-                    {
-                        on_move(&mv, seq);
+                    if sift_col_delta_decode_move(recs_ref, rec, &h, &mut mv) {
+                        let vis = match vis_cache {
+                            Some((x, c, v)) if x == h.xmin && c == h.cid => v,
+                            _ => {
+                                let v = sift_r3_cd_ops_visible_try(&*(&raw const ops).cast(), h.xmin, h.cid)?;
+                                vis_cache = Some((h.xmin, h.cid, v));
+                                v
+                            }
+                        };
+                        if vis {
+                            on_move(&mv, seq);
+                        }
                     }
                     seq = seq.wrapping_add(1);
                 }

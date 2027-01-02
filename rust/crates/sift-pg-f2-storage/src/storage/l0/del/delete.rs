@@ -58,7 +58,7 @@ impl<'a> DelOrder<'a> {
 }
 pub(crate) struct CandSet<'a> {
     pub order: DelOrder<'a>,
-    slots: Vec<u32>,
+    slots: Vec<(u64, u32)>,
     mask: usize,
     pub bloom: u64,
 }
@@ -68,16 +68,16 @@ impl<'a> CandSet<'a> {
         let size = (2 * nu.max(1)).next_power_of_two();
         let mask = size - 1;
         let order = DelOrder::build(recs);
-        let mut slots = vec![0u32; size];
+        let mut slots = vec![(0u64, 0u32); size];
         let mut bloom = 0u64;
         for i in 0..nu {
             let tid = recs[order.ord[i] as usize].tid;
             let mut h = (fmix64(tid) as usize) & mask;
-            while slots[h] != 0 && recs[order.ord[(slots[h] - 1) as usize] as usize].tid != tid {
+            while slots[h].1 != 0 && slots[h].0 != tid {
                 h = (h + 1) & mask;
             }
-            if slots[h] == 0 {
-                slots[h] = (i + 1) as u32;
+            if slots[h].1 == 0 {
+                slots[h] = (tid, (i + 1) as u32);
             }
             bloom |= tid_block_bit(tid);
         }
@@ -94,16 +94,20 @@ impl<'a> CandSet<'a> {
         let (from, to) = self.order.range(tid_min, tid_max);
         self.order.ord[from..to].iter().any(|&idx| !done[idx as usize])
     }
-    #[inline]
+    #[inline(always)]
     fn first_for(&self, tid: u64) -> u32 {
         let mut h = (fmix64(tid) as usize) & self.mask;
-        while self.slots[h] != 0 && self.order.recs[self.order.ord[(self.slots[h] - 1) as usize] as usize].tid != tid {
+        loop {
+            let (k, s) = self.slots[h];
+            if s == 0 || k == tid {
+                return s;
+            }
             h = (h + 1) & self.mask;
         }
-        self.slots[h]
     }
-    fn indices_for(&self, tid: u64) -> impl Iterator<Item = usize> + '_ {
-        let start = self.first_for(tid).checked_sub(1).map_or(self.order.ord.len(), |s| s as usize);
+    #[inline]
+    fn indices_from(&self, start_1: u32, tid: u64) -> impl Iterator<Item = usize> + '_ {
+        let start = (start_1 - 1) as usize;
         self.order.ord[start..].iter().map(|&idx| idx as usize).take_while(move |&i| self.order.recs[i].tid == tid)
     }
 }
@@ -112,10 +116,14 @@ fn locate_remapped(target: &DeletePart<'_>, cs: &CandSet<'_>, done: &mut [bool],
     let pgen = target.part.hdr().part_gen;
     let o = &cs.order;
     for mr in batch.remapped_for_part(pgen) {
-        if target.dead(mr.granule_id, mr.row) {
+        if (cs.bloom & tid_block_bit(mr.new_tid)) == 0 {
             continue;
         }
-        for i in cs.indices_for(mr.new_tid) {
+        let start = cs.first_for(mr.new_tid);
+        if start == 0 || target.dead(mr.granule_id, mr.row) {
+            continue;
+        }
+        for i in cs.indices_from(start, mr.new_tid) {
             if !done[i] {
                 let rec = o.recs[i];
                 mk.push(CDvMark { granule: mr.granule_id, row: mr.row, _pad: 0, xmax: rec.xmax, cmax: rec.cmax });
@@ -264,11 +272,18 @@ fn mark_granule(
     let mut hits: Vec<(u32, u16)> = Vec::new();
 
     for (r, &tid) in tids.iter().enumerate() {
-        let r = r as u16;
-        if target.dead(g, r) {
+        if (cs.bloom & tid_block_bit(tid)) == 0 {
             continue;
         }
-        if let Some(i) = cs.indices_for(tid).find(|&i| !done[i]) {
+        let start = cs.first_for(tid);
+        if start == 0 {
+            continue;
+        }
+        if let Some(i) = cs.indices_from(start, tid).find(|&i| !done[i]) {
+            let r = r as u16;
+            if target.dead(g, r) {
+                continue;
+            }
             done[i] = true;
             hits.push((i as u32, r));
         }
