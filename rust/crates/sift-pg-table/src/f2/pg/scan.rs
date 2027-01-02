@@ -1,4 +1,4 @@
-use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
+use super::{SiftError, c_void};
 use crate::host::sift_mem_budget_bytes;
 use core::ffi::c_int;
 use core::ptr;
@@ -539,14 +539,22 @@ pg_try! {
         }
     };
 }
-pg_call!(lazy_granule(
-    in_relation: *mut sift_abi::HostRel,
-    in_granule: *mut c_void,
-    in_chunk: i32
-) => sift_table_pg_lazy_granule);
-pg_call!(global_vis(in_relation: *mut sift_abi::HostRel) -> *mut GlobalVisState => sift_table_pg_global_vis);
+#[repr(C)]
+struct CManifestPublishLock {
+    lock: *mut c_void,
+    _rest: [usize; 3],
+}
+unsafe extern "C-unwind" {
+    fn sift_manifest_publish_lock(rel: *mut sift_abi::HostRel, mode: i32) -> CManifestPublishLock;
+}
 pg_try! {
+    lazy_granule(in_relation: *mut sift_abi::HostRel, in_granule: *mut c_void, in_chunk: i32) => {
+        let mut ch = in_chunk;
+        let lazy = (*in_granule.cast::<crate::types::CSiftF2GranuleBuf>()).lazy;
+        sift_pg_col::gran::tramps::sift_lazy_granule_load(in_relation, lazy.cast(), &mut ch, 1);
+    };
+    global_vis(in_relation: *mut sift_abi::HostRel) -> *mut GlobalVisState => sift_pg_sys::pg::GlobalVisTestFor(in_relation.cast());
     snapshot_self() -> *mut sift_abi::HostSnap => (&raw mut sift_pg_sys::pg::SnapshotSelfData).cast();
     snapshot_any() -> *mut sift_abi::HostSnap => (&raw mut sift_pg_sys::pg::SnapshotAnyData).cast();
+    publish_lock(in_relation: *mut sift_abi::HostRel) -> *mut c_void => sift_manifest_publish_lock(in_relation, sift_pg_sys::pg::LWLockMode::LW_SHARED.0 as i32).lock;
 }
-pg_call!(publish_lock(in_relation: *mut sift_abi::HostRel) -> *mut c_void => sift_table_pg_publish_lock);

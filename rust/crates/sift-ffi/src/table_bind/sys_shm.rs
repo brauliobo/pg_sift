@@ -75,6 +75,128 @@ pub(super) static TABLE: SysBHost = SysBHost {
         sift_pg_f1::core::batch::sift_cbatch_create(mcxt, schema.cast()).cast()
     },
     sift_page_init: crate::sys::crt::host::sql_inspect::sift_page_init,
+    sift_col_meta_init: sift_pg_f2_storage::storage::root::rel::meta_api::sift_col_meta_init,
+    sift_col_meta_init_fork: sift_pg_f2_storage::storage::root::rel::meta_api::sift_col_meta_init_fork,
+    sift_col_meta_init_smgr: |srel, fork, use_wal, am, compat, hash, flags| unsafe {
+        sift_pg_f2_storage::storage::root::rel::meta_api::sift_col_meta_init_smgr(
+            srel.cast::<sift_pg_base::sys::pg::SMgrRelationData>().as_mut(),
+            fork,
+            use_wal,
+            am,
+            compat,
+            hash,
+            flags,
+        );
+    },
+    sift_col_meta_shm_vm: |rel, m| unsafe {
+        let peek = sift_pg_f2_storage::storage::root::rel::meta_api::sift_col_meta_shm(rel, m.cast());
+        (peek.vm_total_vblocks, peek.vm_all_visible_vblocks, peek.vm_all_frozen_vblocks)
+    },
+    sift_fsm_mark_clean_init: |rel| unsafe {
+        if let Some(r) = rel.as_ref() {
+            sift_pg_f2_storage::manifest::fsm::rt_sweep::sift_fsm_mark_clean_init(r);
+        }
+    },
+    sift_f2_gbuf_load: |rel, store, pin, g| unsafe {
+        sift_pg_f2_storage::storage::root::stor::gbuf::sift_f2_gbuf_load(&*rel, store, &*pin.cast(), g).cast()
+    },
+    sift_f2_gbuf_open_sliced: |rel, store, pin, g, parent| unsafe {
+        sift_pg_f2_storage::storage::root::stor::gbuf::sift_f2_gbuf_open_sliced(&*rel, store, &*pin.cast(), g, parent)
+            .cast()
+    },
+    sift_f2_gbuf_load_lazy: |rel, store, pin, g, parent| unsafe {
+        sift_pg_f2_storage::storage::root::stor::gbuf::sift_f2_gbuf_load_lazy(rel, store, pin.cast(), g, parent).cast()
+    },
+    sift_f2_gbuf_hold_ref: |gb| unsafe {
+        sift_pg_f2_storage::storage::root::stor::gbuf::sift_f2_gbuf_hold_ref(&*gb.cast()).cast()
+    },
+    sift_f2_pin_hold: |pin| unsafe {
+        sift_pg_f2_storage::storage::root::stor::gbuf::sift_f2_pin_hold(&*pin.cast()).cast()
+    },
+    sift_f2_cell_of_datum: |store, att, d, row_cx, spill, c| unsafe {
+        sift_pg_f2_storage::storage::store::sift_f2_cell_of_datum(
+            store.as_ref(),
+            att.cast::<sift_abi::handles::FormDataPgAttribute>().as_ref(),
+            d,
+            row_cx.as_ref(),
+            spill,
+            c.as_mut(),
+        );
+    },
+    sift_f2_kind_of_attribute: |att| unsafe {
+        sift_pg_f2_storage::storage::store::sift_f2_kind_of_attribute(
+            att.cast::<sift_abi::handles::FormDataPgAttribute>().as_ref(),
+        )
+    },
+    sift_pd_lock_page: |rel, blk, part_id, mode| unsafe {
+        sift_pg_f2_storage::wal_pg::xlog::sift_pd_lock_page(&*rel, blk, part_id, mode)
+    },
+    sift_vm_apply_set: sift_pg_f2_storage::manifest::vm_xlog_rt::sift_vm_apply_set,
+    sift_vm_apply_clear: |rel, vmbuf, vblock| unsafe {
+        sift_pg_f2_storage::manifest::vm_xlog_rt::sift_vm_apply_clear(&*rel, vmbuf, vblock)
+    },
+    sift_vm_apply_clear_words: sift_pg_f2_storage::manifest::vm_xlog_rt::sift_vm_apply_clear_words,
+    sift_vm_rmgr_active: || sift_pg_f2_storage::manifest::core_f2::sift_vm_rmgr_active(),
+    sift_derived_kind: sift_pg_f2_scope::preagg::pdl::derived_bind::choose::sift_derived_kind,
+    sift_f2s_scope_attrs_for: |rel, store, idx, attrs| unsafe {
+        let mut sop = [0u64; 16];
+        let mut cfg = [0u64; 512];
+        sift_pg_base::pg::externs::sift_scope_am_options(idx, sop.as_mut_ptr().cast());
+        if sift_pg_f2_scope::scope::store::cfg::api::sift_f2s_cfg_options(
+            rel.as_ref(),
+            store.as_ref(),
+            0,
+            sop.as_ptr().cast::<sift_abi::handles::SiftScopeOptions>().as_ref(),
+            cfg.as_mut_ptr().cast::<sift_abi::handles::SiftF2ScopeCfg>().as_mut(),
+            true,
+        ) {
+            let add = sift_pg_f2_scope::scope::store::cfg::api::sift_f2s_index_attrs(
+                rel.as_ref(),
+                store.as_ref(),
+                cfg.as_ptr().cast::<sift_abi::handles::SiftF2ScopeCfg>().as_ref(),
+            );
+            sift_pg_base::sys::pg::bms_join(attrs.cast(), add.cast()).cast()
+        } else {
+            attrs
+        }
+    },
+    sift_f2_attr_num64: sift_pg_f2_agg::source::store_schema::sift_f2_attr_num64,
+    sift_drop_object: |obj| unsafe {
+        crate::sys::crt::catalog_callbacks::sift_drop_object(
+            obj.cast::<sift_pg_base::sys::pg::ObjectAddress>().as_ref(),
+        );
+    },
+    sift_meta_peek_format_u64: |rel| unsafe {
+        let p = crate::sys::crt::host::io_meta::sift_meta_peek_format(rel);
+        ((p.status as u32 as u64) << 32) | u64::from(p.major)
+    },
+    sift_meta_resolve_major: |rel| unsafe { crate::sys::crt::host::io_meta::sift_meta_resolve_major(rel.as_ref()) },
+    sift_open_target: crate::sys::crt::host::sql_inspect::sift_open_target,
+    sift_require_writable: crate::sys::crt::host::sql_inspect::sift_require_writable,
+    sift_tranche_shared: crate::sys::crt::vis_dsm::sift_tranche_shared,
+    sift_col_shred_keep_payloads: |a| unsafe {
+        crate::sys::root::col::jsonb::sift_col_shred_keep_payloads(
+            a.cast::<sift_pg_col::host::types::SiftColShredAdapter>().as_mut(),
+        );
+    },
+    sift_lease_take_vblock: |loc, want, min, grow, arg, got| unsafe {
+        struct Ctx {
+            grow: unsafe extern "C" fn(*mut u8, u64, *mut u64) -> u64,
+            arg: *mut u8,
+        }
+        unsafe extern "C-unwind" fn tramp(p: *mut core::ffi::c_void, want: u64, got: *mut u64) -> u64 {
+            unsafe {
+                let c = &*p.cast::<Ctx>();
+                (c.grow)(c.arg, want, got)
+            }
+        }
+        let mut ctx = Ctx { grow, arg };
+        crate::sys::shm::lease::sift_lease_take(1, loc.cast(), want, min, tramp, (&raw mut ctx).cast(), got)
+    },
+    #[cfg(feature = "testing")]
+    sift_shm_manifest_test_postwal_fault: crate::sys::crt::host::shm::sift_shm_manifest_test_postwal_fault,
+    #[cfg(feature = "testing")]
+    sift_crash_point: crate::sys::crt::test::root::sift_crash_point,
     sift_xact_callback: crate::sys::crt::dispatch::sift_xact_callback,
     sift_xact_touch: crate::sys::crt::dispatch::sift_xact_touch,
     sift_xact_track_file: crate::sys::crt::ops_inspect::sift_xact_track_file,

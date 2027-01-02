@@ -64,10 +64,14 @@ impl CdError<'_> {
 
     pub fn raise(self, msg: impl AsRef<core::ffi::CStr>) -> ! {
         let (kind, rel) = self.args();
-        let mut err = sift_abi::SiftErrBuf::zero();
-        let status = unsafe { crate::f2::pg::sift_table_pg_cd_error(rel, kind, msg.as_ref().as_ptr(), &mut err) };
+        let err = crate::f2::pg::cd_error(rel, kind, msg.as_ref().as_ptr())
+            .err()
+            .unwrap_or_else(|| sift_host::SiftError::invariant(msg.as_ref().to_string_lossy().into_owned()));
         drop(msg);
-        unsafe { sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), status, &err) }
+        let mut eb = sift_abi::SiftErrBuf::zero();
+        let status = err.status();
+        err.write_text_to_buf(&mut eb);
+        unsafe { sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), status, &eb) }
     }
 }
 

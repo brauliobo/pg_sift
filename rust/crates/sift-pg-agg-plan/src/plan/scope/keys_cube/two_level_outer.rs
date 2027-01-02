@@ -38,8 +38,8 @@ struct SiftScopeOptionsC {
     spec: *const u8,
 }
 
-unsafe extern "C" {
-    fn sift_scope_am_options(index: *mut sift_abi::HostRel, options: *mut SiftScopeOptionsC);
+unsafe fn sift_scope_am_options(index: *mut sift_abi::HostRel, options: *mut SiftScopeOptionsC) {
+    unsafe { sift_pg_base::pg::externs::sift_scope_am_options(index, options.cast()) };
 }
 
 fn parse_measure_bins(measures: &str, path: &str) -> Option<[f64; 2]> {

@@ -18,6 +18,8 @@ pub mod core_orch;
 #[cfg(feature = "host-pg")]
 pub mod datum_io;
 #[cfg(feature = "host-pg")]
+pub mod f1_tam;
+#[cfg(feature = "host-pg")]
 pub mod fetch;
 #[cfg(feature = "host-pg")]
 pub mod gcache;

@@ -39,9 +39,7 @@ const MIN_CID_ATTNUM: c_int = -3;
 const MAX_XID_ATTNUM: c_int = -4;
 const MAX_CID_ATTNUM: c_int = -5;
 const TTS_FLAG_EMPTY: u16 = 1 << 1;
-unsafe extern "C" {
-    safe fn sift_tbl_slot_ops() -> &'static sift_pg_sys::pg::TupleTableSlotOps;
-}
+use crate::dml::f1_tam::sift_tbl_slot_ops;
 type SlotAllocations<'a> = PgVec<'a, PgBox<'a, ()>>;
 #[repr(C)]
 struct SiftTblSlotTail<'slot> {

@@ -269,7 +269,6 @@ pub static sift_col_f1_ops: F1ColFormatOpsC = F1ColFormatOpsC {
 };
 
 unsafe extern "C" {
-    static sift_tbl_f1_methods: c_void;
     fn sift_f1_maint_vac_trunc(rel: *mut c_void) -> bool;
     fn sift_f1_maint_dv_switched(rel: *mut c_void);
 }
@@ -338,7 +337,7 @@ unsafe impl Sync for F1TableFormatOpsC {}
 pub static sift_tbl_f1_ops: F1TableFormatOpsC = F1TableFormatOpsC {
     format_major: 1,
     name: c"f1".as_ptr(),
-    tam: (&raw const sift_tbl_f1_methods).cast(),
+    tam: (&raw const crate::dml::f1_tam::SIFT_TBL_F1_METHODS).cast(),
     stages_rows: true,
     fns: [
         ptr::null(), // slot_getattr_single

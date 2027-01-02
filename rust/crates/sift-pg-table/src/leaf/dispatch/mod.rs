@@ -37,7 +37,7 @@ use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::sys::pg_layout;
 unsafe extern "C" {
     pub static sift_tbl_v2_ops: c_void;
-    fn sift_f2_slot_ops() -> &'static c_void;
+    pub(crate) fn sift_f2_slot_ops() -> &'static c_void;
     fn sift_f2_pg_epq_arm_xact();
     static mut sift_pacer_fg_ops: u32;
     #[cfg(feature = "testing")]

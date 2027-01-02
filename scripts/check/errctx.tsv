@@ -18,5 +18,4 @@ postgres/rt/err.c	postgres/buf/page/write.c
 postgres/plan/path/rel.c	-
 postgres/plan/maint/shmem.c	-
 postgres/am/table/dml.c	-
-postgres/am/table/leaf.c	postgres/am/table/upgrade.c
 include/core/sift.h	postgres/am/col/jitter.c postgres/buf/page/write.c

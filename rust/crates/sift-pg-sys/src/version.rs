@@ -1,5 +1,7 @@
 //! Calls of the server that take other arguments in another PostgreSQL major.
 
+pub use crate::table_compat::*;
+
 use crate::pg::{
     self, Cardinality, IndexScanDesc, JoinCostWorkspace, JoinPathExtraData, JoinType, NestPath, Path, PlannerInfo,
     Query, RelOptInfo, Relation, Snapshot,
@@ -1026,135 +1028,12 @@ pub unsafe fn planned_stmt_result_rel_count(ps: *const pg::PlannedStmt) -> usize
     }
 }
 
-/// Patches version-varying callbacks on the scope key-store `TableAmRoutine`.
 /// Options parameter type for `TableAmRoutine` insert callbacks (`u32` on PG 19+, `c_int` on PG 17/18).
 #[cfg(feature = "pg19")]
 pub type TamOptions = u32;
 /// Options parameter type for `TableAmRoutine` insert callbacks (`u32` on PG 19+, `c_int` on PG 17/18).
 #[cfg(not(feature = "pg19"))]
 pub type TamOptions = c_int;
-
-pub unsafe fn patch_values_tam(m: *mut pg::TableAmRoutine) {
-    unsafe fn cluster_body(
-        o: pg::Relation,
-        n: pg::Relation,
-        ox: pg::TransactionId,
-        xc: *mut pg::TransactionId,
-        mc: *mut pg::MultiXactId,
-        nt: *mut f64,
-        tv: *mut f64,
-        trd: *mut f64,
-    ) {
-        unsafe {
-            *nt = 0.0;
-            *tv = 0.0;
-            *trd = 0.0;
-            *xc = ox;
-            *mc = pg::GetOldestMultiXactId();
-            pg::FlushRelationBuffers(o);
-            let src = relation_get_smgr(o);
-            let dst = relation_get_smgr(n);
-            pg::RelationCopyStorage(src, dst, pg::ForkNumber::MAIN_FORKNUM, (*(*n).rd_rel).relpersistence);
-        }
-    }
-
-    #[cfg(feature = "pg19")]
-    unsafe extern "C-unwind" fn tramp_cluster(
-        o: pg::Relation,
-        n: pg::Relation,
-        _oi: pg::Relation,
-        _us: bool,
-        ox: pg::TransactionId,
-        _s: pg::Snapshot,
-        xc: *mut pg::TransactionId,
-        mc: *mut pg::MultiXactId,
-        nt: *mut f64,
-        tv: *mut f64,
-        trd: *mut f64,
-    ) {
-        unsafe { cluster_body(o, n, ox, xc, mc, nt, tv, trd) };
-    }
-    #[cfg(not(feature = "pg19"))]
-    unsafe extern "C-unwind" fn tramp_cluster(
-        o: pg::Relation,
-        n: pg::Relation,
-        _oi: pg::Relation,
-        _us: bool,
-        ox: pg::TransactionId,
-        xc: *mut pg::TransactionId,
-        mc: *mut pg::MultiXactId,
-        nt: *mut f64,
-        tv: *mut f64,
-        trd: *mut f64,
-    ) {
-        unsafe { cluster_body(o, n, ox, xc, mc, nt, tv, trd) };
-    }
-
-    #[cfg(feature = "pg19")]
-    unsafe extern "C-unwind" fn tramp_vacuum(
-        _rel: pg::Relation,
-        _params: *const pg::VacuumParams,
-        _bstrategy: pg::BufferAccessStrategy,
-    ) {
-    }
-
-    #[cfg(not(feature = "pg19"))]
-    unsafe extern "C-unwind" fn tramp_vacuum(
-        _rel: pg::Relation,
-        _params: *mut pg::VacuumParams,
-        _bstrategy: pg::BufferAccessStrategy,
-    ) {
-    }
-
-    #[cfg(feature = "pg17")]
-    unsafe extern "C-unwind" fn tramp_bitmap_block(
-        _scan: pg::TableScanDesc,
-        _tbmres: *mut pg::TBMIterateResult,
-    ) -> bool {
-        false
-    }
-
-    #[cfg(feature = "pg17")]
-    unsafe extern "C-unwind" fn tramp_bitmap_tuple(
-        _scan: pg::TableScanDesc,
-        _tbmres: *mut pg::TBMIterateResult,
-        _slot: *mut pg::TupleTableSlot,
-    ) -> bool {
-        false
-    }
-
-    #[cfg(not(feature = "pg17"))]
-    unsafe extern "C-unwind" fn tramp_bitmap_tuple(
-        _scan: pg::TableScanDesc,
-        _slot: *mut pg::TupleTableSlot,
-        _recheck: *mut bool,
-        _lossy: *mut u64,
-        _exact: *mut u64,
-    ) -> bool {
-        false
-    }
-
-    unsafe extern "C-unwind" fn tramp_analyze_tuple(
-        _scan: pg::TableScanDesc,
-        #[cfg(not(feature = "pg19"))] _oldest: pg::TransactionId,
-        _live: *mut f64,
-        _dead: *mut f64,
-        _slot: *mut pg::TupleTableSlot,
-    ) -> bool {
-        false
-    }
-
-    unsafe {
-        (*m).relation_copy_for_cluster = Some(tramp_cluster);
-        (*m).relation_vacuum = Some(tramp_vacuum);
-        (*m).scan_analyze_next_tuple = Some(tramp_analyze_tuple);
-        (*m).scan_bitmap_next_tuple = Some(tramp_bitmap_tuple);
-        #[cfg(feature = "pg17")]
-        {
-            (*m).scan_bitmap_next_block = Some(tramp_bitmap_block);
-        }
-    }
-}
 
 /// Collects the result-relation OIDs of a `PlannedStmt` into `out` and returns the count written.
 pub unsafe fn planned_stmt_result_rel_collect(ps: *const pg::PlannedStmt, out: &mut [pg::Oid]) -> usize {

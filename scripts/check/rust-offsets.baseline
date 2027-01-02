@@ -8,7 +8,6 @@
 1	mariadb/bridge.c	Search	629652b44c53	C mirror
 1	postgres/am/col/f1_maint.c	TrackTriggerEventC	8f2dd5f66416	C mirror
 1	postgres/am/scope/memo.c	ScopeSrcC	7f4d12013994	C mirror
-1	postgres/am/table/leaf.c	CSiftF2PgIo	e4a5f35bd8ab	C mirror
 1	postgres/am/table/page.c	HotLink	d028003d7e2f	C mirror
 1	postgres/am/table/upgrade.c	CSiftF2PgIo	e4a5f35bd8ab	C mirror
 1	postgres/am/table/upgrade.c	CSiftXlCdAppend	e80c2bd31e16	C mirror

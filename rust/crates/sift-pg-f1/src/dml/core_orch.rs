@@ -323,9 +323,22 @@ impl F1TblRel {
     }
 }
 const F1_TBL_STATE_BYTES: usize = 544;
-unsafe extern "C" {
-    static sift_f1_tbl_cache_kind: sift_pg_base::abi::shared_types::CCacheKind;
+unsafe extern "C" fn f1_tbl_cache_oldest_raw(p: *mut c_void) -> u64 {
+    sift_f1_tbl_cache_oldest_cb(core::ptr::NonNull::new(p))
 }
+unsafe extern "C" fn f1_tbl_cache_evict_raw(p: *mut c_void) -> bool {
+    sift_f1_tbl_cache_evict_cb(core::ptr::NonNull::new(p))
+}
+static F1_TBL_CACHE_KIND: sift_pg_base::abi::shared_types::SyncCacheKind =
+    sift_pg_base::abi::shared_types::SyncCacheKind(sift_pg_base::abi::shared_types::CCacheKind {
+        name: c"table_f1_store".as_ptr(),
+        oldest: Some(f1_tbl_cache_oldest_raw),
+        evict_one: Some(f1_tbl_cache_evict_raw),
+        evict_all: None,
+        counts: core::ptr::null_mut(),
+        bytes: None,
+        ctx: core::ptr::null_mut(),
+    });
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
 pub(crate) extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
     if ev != XACT_EVENT_COMMIT && ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PREPARE {
@@ -361,7 +374,7 @@ fn register_callbacks() {
     unsafe {
         sift_xact_callback(Some(sift_f1_tbl_cache_xact_cb));
         sift_shm_register_before_exit(sift_f1_tbl_cache_exit_cb, 0);
-        sift_cache_register(&sift_f1_tbl_cache_kind);
+        sift_cache_register(&F1_TBL_CACHE_KIND.0);
     }
 }
 fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F1TblRel, SiftError> {

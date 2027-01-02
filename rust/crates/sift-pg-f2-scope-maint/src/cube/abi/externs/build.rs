@@ -109,15 +109,10 @@ pub fn sift_f2a_em_budget_limit(budget: usize) -> usize {
         sift_pg_base::c::sift_host_limit_get(c"scope_em_budget".as_ptr(), (budget.max(64 * 1024)) as i64) as usize
     }
 }
-#[cfg(feature = "testing")]
-unsafe extern "C" {
-    fn sift_table_pg_gate(in_phase: i32, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-}
 pub fn sift_f2a_em_gate() -> Result<(), sift_host::SiftError> {
     #[cfg(feature = "testing")]
     {
-        // SAFETY: `sift_table_pg_gate` wraps `sift_test_phase_wait_id` in `SIFT_LEAF_TRY`.
-        crate::call_host_ptr(|err| unsafe { sift_table_pg_gate(24, err) })?;
+        sift_pg_base::pg::phase_test::test_phase_wait_id(24).map_err(sift_host::SiftError::from)?;
     }
     Ok(())
 }

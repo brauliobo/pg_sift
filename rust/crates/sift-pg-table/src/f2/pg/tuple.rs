@@ -1,4 +1,4 @@
-use super::{SiftErrBuf, SiftError, SiftStatus};
+use super::SiftError;
 use core::ffi::c_char;
 use sift_abi::handles::Varlena;
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
@@ -57,12 +57,32 @@ pg_try! {
     slot_attr(in_slot: *mut sift_abi::HostSlot, in_number: i32) -> *mut sift_abi::handles::FormDataPgAttribute => sift_pg_sys::pg::TupleDescAttr((*in_slot.cast::<sift_pg_sys::pg::TupleTableSlot>()).tts_tupleDescriptor, (in_number - 1) as usize).cast();
     clear_slot(in_slot: *mut sift_abi::HostSlot) => { sift_pg_sys::pg::ExecClearTuple(in_slot.cast()); };
 }
-pg_call!(bare_datum(
-    in_attribute: *mut sift_abi::handles::FormDataPgAttribute,
-    in_bytes: *const core::ffi::c_char,
-    in_length: u32,
-    in_context: *mut sift_abi::HostMemCtx
-) -> BareDatum { ok: bool, datum: usize } => sift_table_pg_bare_datum);
+#[derive(Debug, Default)]
+pub struct BareDatum {
+    pub ok: bool,
+    pub datum: usize,
+}
+unsafe extern "C-unwind" {
+    fn sift_f2_bare_datum(
+        att: *const sift_pg_sys::pg::FormData_pg_attribute,
+        bytes: *const core::ffi::c_char,
+        len: u32,
+        cx: *mut sift_abi::HostMemCtx,
+    ) -> usize;
+}
+pg_try! {
+    bare_datum(
+        in_attribute: *mut sift_abi::handles::FormDataPgAttribute,
+        in_bytes: *const core::ffi::c_char,
+        in_length: u32,
+        in_context: *mut sift_abi::HostMemCtx,
+    ) -> BareDatum => {
+        let att = in_attribute.cast::<sift_pg_sys::pg::FormData_pg_attribute>();
+        let ok = super::host_exec::attr_bare_bytes(att);
+        let datum = if ok { sift_f2_bare_datum(att, in_bytes, in_length, in_context) } else { 0 };
+        BareDatum { ok, datum }
+    };
+}
 #[derive(Debug, Default)]
 pub struct PathsNext {
     pub ok: bool,

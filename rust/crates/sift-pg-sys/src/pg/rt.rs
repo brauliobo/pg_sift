@@ -1,14 +1,15 @@
 use super::{
-    AclMode, AclResult, ArrayType, AttrNumber, BackendState, BlockNumber, BufFile, Buffer, BufferUsage,
-    BulkWriteBuffer, BulkWriteState, Datum, ExplainState, FmgrInfo, ForkNumber, FunctionCallInfo, HeapTuple,
-    HeapTupleHeader, JsonTypeCategory, JsonbContainer, JsonbValue, LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell,
-    LockData, NameData, Node, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ProcNumber, RangeVar,
-    ReadBufferMode, RelFileLocator, Relation, SMgrRelation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
-    Sharedsort, Size, Snapshot, TableScanDesc, TransactionId, Trigger, TupleDesc, WalUsage, XLogRecPtr, XactCallback,
-    dsm_handle, dsm_segment,
+    AclMode, AclResult, ArrayType, AttrNumber, BackendState, Bitmapset, BlockNumber, BufFile, Buffer,
+    BufferAccessStrategy, BufferUsage, BulkWriteBuffer, BulkWriteState, Datum, EState, ExplainState, FmgrInfo,
+    ForkNumber, FunctionCallInfo, HeapTuple, HeapTupleHeader, Index, JsonTypeCategory, JsonbContainer, JsonbValue,
+    LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell, LockData, MultiXactId, NameData, Node, NodeTag, Numeric, Oid,
+    PGPROC, ParallelTableScanDesc, ParseState, ProcNumber, RangeVar, ReadBufferMode, ReadStream, RelFileLocator,
+    Relation, ResultRelInfo, SMgrRelation, ScanDirection, ScanKeyData, SharedInvalidationMessage, Sharedsort, Size,
+    Snapshot, TableScanDesc, TransactionId, Trigger, TupleDesc, TupleTableSlot, TypeName, WalUsage, XLogRecPtr,
+    XactCallback, dsm_handle, dsm_segment,
 };
 use core::cell::UnsafeCell;
-use core::ffi::{c_char, c_int};
+use core::ffi::{c_char, c_int, c_void};
 
 pub const PROC_ARRAY_LOCK_IDX: usize = 4;
 pub const REPLICATION_SLOT_CONTROL_LOCK_IDX: usize = 37;
@@ -57,6 +58,28 @@ pub const MAX_FORKNUM: ForkNumber = super::ForkNumber::INIT_FORKNUM;
 pub const RELPERSISTENCE_UNLOGGED: c_char = b'u' as c_char;
 pub const DEPENDENCY_AUTO: c_char = b'a' as c_char;
 pub const T_CopyStmt: NodeTag = NodeTag(if cfg!(feature = "pg17") { 154 } else { 157 });
+pub const T_AlterObjectSchemaStmt: NodeTag = NodeTag(if cfg!(feature = "pg17") { 214 } else { 217 });
+pub const AT_AddColumn: c_int = 0;
+pub const AT_DropNotNull: c_int = 4;
+pub const AT_DropColumn: c_int = 13;
+pub const AT_DropConstraint: c_int = 22;
+pub const AT_AlterColumnType: c_int = 24;
+pub const AT_SetLogged: c_int = 29;
+pub const AT_SetUnLogged: c_int = 30;
+pub const AT_SetAccessMethod: c_int = 32;
+pub const AT_SetTableSpace: c_int = 33;
+pub const EXPR_KIND_ALTER_COL_TRANSFORM: c_int = 35;
+pub const COERCION_ASSIGNMENT: c_int = 1;
+pub const COERCE_IMPLICIT_CAST: c_int = 2;
+pub const RESOURCE_RELEASE_BEFORE_LOCKS: c_int = 1;
+pub const INDEX_ATTR_BITMAP_KEY: c_int = 0;
+pub const INDEX_ATTR_BITMAP_SUMMARIZED: c_int = 4;
+pub const MinTransactionIdAttributeNumber: AttrNumber = -2;
+pub const MinCommandIdAttributeNumber: AttrNumber = -3;
+pub const MaxTransactionIdAttributeNumber: AttrNumber = -4;
+pub const MaxCommandIdAttributeNumber: AttrNumber = -5;
+pub const ERRCODE_T_R_SERIALIZATION_FAILURE: c_int = 16_777_220;
+pub const SIFT_F1_TBL_SLOT_SIZE: usize = 72 + 24;
 
 #[repr(C)]
 pub struct CopyStmt {
@@ -295,6 +318,88 @@ unsafe extern "C-unwind" {
     pub fn SearchSysCacheCopy(cacheId: c_int, key1: Datum, key2: Datum, key3: Datum, key4: Datum) -> HeapTuple;
     pub fn CatalogCacheFlushCatalog(catId: Oid);
     pub fn HeapTupleSatisfiesVisibility(tup: HeapTuple, snapshot: Snapshot, buffer: Buffer) -> bool;
+    pub fn CreateFakeRelcacheEntry(rlocator: RelFileLocator) -> Relation;
+    pub fn FreeFakeRelcacheEntry(fakerel: Relation);
+    pub fn get_rel_data_width(rel: Relation, attr_widths: *mut i32) -> i32;
+    pub fn bms_join(a: *mut Bitmapset, b: *mut Bitmapset) -> *mut Bitmapset;
+    #[cfg(not(feature = "pg17"))]
+    pub fn findNotNullConstraint(relid: Oid, colname: *const c_char) -> HeapTuple;
+    pub fn typenameTypeId(pstate: *mut ParseState, typeName: *const TypeName) -> Oid;
+    pub fn typenameTypeIdAndMod(
+        pstate: *mut ParseState,
+        typeName: *const TypeName,
+        typeid_p: *mut Oid,
+        typmod_p: *mut i32,
+    );
+    pub fn RelationIncrementReferenceCount(rel: Relation);
+    pub fn RelationDecrementReferenceCount(rel: Relation);
+    pub fn CheckForSerializableConflictOutNeeded(relation: Relation, snapshot: Snapshot) -> bool;
+    pub fn PredicateLockPage(relation: Relation, blkno: BlockNumber, snapshot: Snapshot);
+    pub fn RegisterResourceReleaseCallback(
+        callback: Option<unsafe extern "C-unwind" fn(c_int, bool, bool, *mut c_void)>,
+        arg: *mut c_void,
+    );
+    pub fn visibilitymap_pin(rel: Relation, heapBlk: BlockNumber, vmbuf: *mut Buffer);
+    pub fn InitResultRelInfo(
+        resultRelInfo: *mut ResultRelInfo,
+        resultRelationDesc: Relation,
+        resultRelationIndex: Index,
+        partition_root_rri: *mut ResultRelInfo,
+        instrument_options: c_int,
+    );
+    pub fn ExecOpenIndices(resultRelInfo: *mut ResultRelInfo, speculative: bool);
+    pub fn ExecCloseIndices(resultRelInfo: *mut ResultRelInfo);
+    #[cfg(not(feature = "pg17"))]
+    pub fn read_stream_next_block(stream: *mut ReadStream, strategy: *mut BufferAccessStrategy) -> BlockNumber;
+    #[cfg(feature = "pg19")]
+    pub fn DomainHasConstraints(type_id: Oid, ctx: *mut c_void) -> bool;
+    #[cfg(not(feature = "pg19"))]
+    pub fn DomainHasConstraints(type_id: Oid) -> bool;
+    #[cfg(feature = "pg19")]
+    pub fn finish_heap_swap(
+        OIDOldHeap: Oid,
+        OIDNewHeap: Oid,
+        is_system_catalog: bool,
+        swap_toast_by_content: bool,
+        check_constraints: bool,
+        is_internal: bool,
+        reindex: bool,
+        frozenXid: TransactionId,
+        cutoffMulti: MultiXactId,
+        newrelpersistence: c_char,
+    );
+    #[cfg(not(feature = "pg19"))]
+    pub fn finish_heap_swap(
+        OIDOldHeap: Oid,
+        OIDNewHeap: Oid,
+        is_system_catalog: bool,
+        swap_toast_by_content: bool,
+        check_constraints: bool,
+        is_internal: bool,
+        frozenXid: TransactionId,
+        cutoffMulti: MultiXactId,
+        newrelpersistence: c_char,
+    );
+    #[cfg(feature = "pg19")]
+    pub fn ExecInsertIndexTuples(
+        resultRelInfo: *mut ResultRelInfo,
+        estate: *mut EState,
+        flags: u32,
+        slot: *mut TupleTableSlot,
+        arbiterIndexes: *mut List,
+        specConflict: *mut bool,
+    ) -> *mut List;
+    #[cfg(not(feature = "pg19"))]
+    pub fn ExecInsertIndexTuples(
+        resultRelInfo: *mut ResultRelInfo,
+        slot: *mut TupleTableSlot,
+        estate: *mut EState,
+        update: bool,
+        noDupErr: bool,
+        specConflict: *mut bool,
+        arbiterIndexes: *mut List,
+        onlySummarizing: bool,
+    ) -> *mut List;
 }
 
 /// # Safety

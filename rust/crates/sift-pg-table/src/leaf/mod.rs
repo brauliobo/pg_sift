@@ -344,15 +344,96 @@ pub fn pd_lock_page(rel: &HostRel, blk: u32, pid: u32) -> Result<i32, SiftError>
     crate::f2::pg::pd_lock(rel.as_ptr(), blk, pid)
 }
 unsafe extern "C" {
-    fn sift_f2_pg_rel_info(
-        rel: &HostRel,
-        loc: Option<&mut CRelFileLocator>,
-        relid: Option<&mut u32>,
-        relhash: Option<&mut u32>,
-        flags: Option<&mut u8>,
-    );
-    pub fn sift_f2_pg_xid_nonmvcc_sees(s: &sift_abi::HostSnap, xid: u32, ins: bool) -> bool;
     pub fn sift_f2_pg_pr_init_hook();
+}
+fn sift_f2_pg_rel_info(
+    rel: &HostRel,
+    loc: Option<&mut CRelFileLocator>,
+    relid: Option<&mut u32>,
+    relhash: Option<&mut u32>,
+    flags: Option<&mut u8>,
+) {
+    use sift_pg_sys::pg as pg_sys;
+    unsafe {
+        let r = &*rel.as_ptr().cast::<pg_sys::RelationData>();
+        if let Some(l) = loc {
+            *l = CRelFileLocator {
+                spc_oid: r.rd_locator.spcOid,
+                db_oid: r.rd_locator.dbOid,
+                rel_number: r.rd_locator.relNumber,
+            };
+        }
+        if let Some(id) = relid {
+            *id = (*r.rd_rel).oid;
+        }
+        if let Some(h) = relhash {
+            *h = sift_pg_base::pg::externs::sift_f2_rel_hash(rel.as_ptr());
+        }
+        if let Some(f) = flags {
+            let rd = &*r.rd_rel;
+            *f = u8::from(rd.relpersistence == pg_sys::RELPERSISTENCE_TEMP as core::ffi::c_char)
+                | (u8::from(pg_sys::RecoveryInProgress()) << 1)
+                | (u8::from(rd.relhasindex) << 2)
+                | (u8::from(rd.relpersistence == pg_sys::RELPERSISTENCE_UNLOGGED) << 3)
+                | (u8::from(rd.relkind == pg_sys::RELKIND_INDEX as core::ffi::c_char) << 4)
+                | (u8::from(crate::host::sift_vm_rmgr_active()) << 5);
+        }
+    }
+}
+pub fn sift_f2_pg_xid_nonmvcc_sees(s: &sift_abi::HostSnap, xid: u32, ins: bool) -> bool {
+    use sift_pg_sys::pg::{self as pg_sys, SnapshotType};
+    unsafe {
+        let snap = &mut *s.as_ptr().cast::<pg_sys::SnapshotData>();
+        let did_commit = |x: u32| x == 2 || (x >= 3 && pg_sys::TransactionIdDidCommit(x));
+        let dirty_status = |x: u32| -> u8 {
+            if x < 3 {
+                if x == 2 { 1 } else { 2 }
+            } else if pg_sys::TransactionIdIsInProgress(x) {
+                0
+            } else if pg_sys::TransactionIdDidCommit(x) {
+                1
+            } else {
+                2
+            }
+        };
+        match snap.snapshot_type {
+            SnapshotType::SNAPSHOT_SELF => {
+                xid == 2 || (xid >= 3 && (pg_sys::TransactionIdIsCurrentTransactionId(xid) || did_commit(xid)))
+            }
+            SnapshotType::SNAPSHOT_ANY => ins && (did_commit(xid) || dirty_status(xid) != 2),
+            SnapshotType::SNAPSHOT_DIRTY => {
+                let st = dirty_status(xid);
+                if st != 0 {
+                    st != 2
+                } else {
+                    if ins {
+                        snap.xmin = xid;
+                    } else {
+                        snap.xmax = xid;
+                    }
+                    ins
+                }
+            }
+            SnapshotType::SNAPSHOT_NON_VACUUMABLE => {
+                if ins {
+                    xid == 2
+                        || (xid >= 3
+                            && (pg_sys::TransactionIdIsCurrentTransactionId(xid)
+                                || pg_sys::TransactionIdIsInProgress(xid)
+                                || did_commit(xid)))
+                } else {
+                    did_commit(xid) && pg_sys::global_vis_test_is_removable_xid(snap.vistest, xid)
+                }
+            }
+            _ => {
+                if xid >= 3 && pg_sys::TransactionIdIsInProgress(xid) {
+                    ins
+                } else {
+                    did_commit(xid)
+                }
+            }
+        }
+    }
 }
 #[derive(Debug, Default)]
 pub struct HostRelFacts {
@@ -364,17 +445,17 @@ pub struct HostRelFacts {
 pub fn rel_info(rel: &HostRel) -> HostRelFacts {
     let mut i = HostRelFacts::default();
     let (loc, relid, relhash, flags) = (&mut i.loc, &mut i.relid, &mut i.relhash, &mut i.flags);
-    unsafe { sift_f2_pg_rel_info(rel, Some(loc), Some(relid), Some(relhash), Some(flags)) };
+    sift_f2_pg_rel_info(rel, Some(loc), Some(relid), Some(relhash), Some(flags));
     i
 }
 pub(crate) fn file_locator(rel: &HostRel) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
-    unsafe { sift_f2_pg_rel_info(rel, Some(&mut loc), None, None, None) };
+    sift_f2_pg_rel_info(rel, Some(&mut loc), None, None, None);
     loc
 }
 pub(crate) fn rel_flags(rel: &HostRel) -> u8 {
     let mut flags = 0;
-    unsafe { sift_f2_pg_rel_info(rel, None, None, None, Some(&mut flags)) };
+    sift_f2_pg_rel_info(rel, None, None, None, Some(&mut flags));
     flags
 }
 use crate::host::sift_r3_lru_hold;

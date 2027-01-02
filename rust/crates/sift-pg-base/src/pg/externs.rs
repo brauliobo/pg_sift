@@ -176,6 +176,7 @@ unsafe extern "C" {
     pub fn sift_pg_raise_status(frame: *mut SiftFfiFrame, st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn sift_shm_first(name: *const c_char, reason: *const c_char) -> bool;
     pub fn sift_tbl_is_table(rel: *mut HostRel) -> bool;
+    pub fn sift_scope_am_options(index: *mut HostRel, options: *mut c_void);
     pub fn sift_xid_unassignable() -> bool;
     pub static sift_dead_rewrite_pct: c_int;
     pub static sift_format_version: c_int;

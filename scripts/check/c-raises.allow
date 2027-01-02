@@ -192,9 +192,7 @@ sift_f1_maint_vac_trunc
 sift_f2_pg_epq_arm_xact
 sift_f2_pg_maint_step_budget_spent
 sift_f2_pg_pr_init_hook
-sift_f2_pg_rel_info
 sift_f2_pg_tranche
-sift_f2_pg_xid_nonmvcc_sees
 sift_f2d_arena_try_call
 sift_f2d_view_fail_numeric_exc
 sift_f2e_pg_collate_is_c

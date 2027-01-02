@@ -24,6 +24,9 @@ pub static sift_tbl_auto_defrag_max_active: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub static sift_tbl_auto_defrag_coalesce: AtomicBool = AtomicBool::new(true);
 #[unsafe(no_mangle)]
+pub static sift_tbl_compression_spec: core::sync::atomic::AtomicPtr<core::ffi::c_char> =
+    core::sync::atomic::AtomicPtr::new(c"".as_ptr().cast_mut());
+#[unsafe(no_mangle)]
 pub static sift_tbl_auto_defrag_indexes: AtomicBool = AtomicBool::new(true);
 #[unsafe(no_mangle)]
 pub static sift_tbl_async_promote: AtomicBool = AtomicBool::new(false);

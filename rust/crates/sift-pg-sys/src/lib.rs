@@ -9,6 +9,7 @@ pub mod pg;
 #[path = "pg/opaque.rs"]
 pub mod pg;
 #[cfg(feature = "host-pg")]
+pub mod table_compat;
 pub mod version;
 
 #[cfg(feature = "host-pg")]

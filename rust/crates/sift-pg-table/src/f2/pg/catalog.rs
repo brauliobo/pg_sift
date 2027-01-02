@@ -13,7 +13,7 @@ use sift_pg_sys::pg::{
 
 use sift_pg_sys::pg::{defGetBoolean, defGetInt32, has_subclass as pg_has_subclass};
 unsafe extern "C" {
-    pub(super) fn sift_tbl_ops(rel: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps;
+    pub(crate) fn sift_tbl_ops(rel: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps;
     fn RangeVarGetRelidExtended(
         relation: *const RangeVar,
         lockmode: c_int,
