@@ -117,61 +117,55 @@ fn may_read_stats() -> bool {
 #[pg_entry(sql)]
 pub fn sift_maint_queue(call: SqlCall<'_>) -> Result<(), PgError> {
     let mut rows = checked_rows(&call, &MAINT_STATUS_TYPES, 11, 28)?;
-    // SAFETY: the values of each row are made for their columns.
-    unsafe {
-        let tickets = sift_maint_table().map_or_else(Vec::new, |table| table.snapshot().0);
-        let my_db = my_db_id();
-        for q in &tickets {
-            if q.db != my_db {
-                continue;
-            }
-            if !pg::may_inspect_rel(q.rel, false)? {
-                continue;
-            }
-            let ended: u64 = q.tally.outcome.iter().map(|&n| u64::from(n)).sum();
-            let committed = u64::from(q.tally.outcome[0]) + u64::from(q.tally.outcome[1]);
-            let idle = ended - committed;
-            let v: [usize; 28] = [
-                q.pid as isize as usize,
-                q.rel as usize,
-                q.part_id as usize,
-                text_datum(job_name(q.kind))?,
-                text_datum(phase_name(q.phase))?,
-                q.priority as isize as usize,
-                q.done as usize,
-                q.total as usize,
-                q.bytes_written as usize,
-                q.started_at as usize,
-                usize::from(q.queued),
-                text_datum(skip_name(q.last_skip))?,
-                sql_state_datum(q.last_sqlstate)?,
-                q.live.wal_bytes as usize,
-                q.live.object_bytes as usize,
-                text_datum(sift_rs_maint_pool_name(q.pid, q.live.pool, q.tier))?,
-                q.live.aux_workers as isize as usize,
-                q.not_before as usize,
-                text_datum(skip_name(q.blocker))?,
-                q.blocked_until as usize,
-                q.first_due as usize,
-                q.tally.claims as usize,
-                committed as usize,
-                idle as usize,
-                q.tally.coalesced as usize,
-                q.tally.reruns as usize,
-                text_datum(outcome_name(u32::from(q.tally.last)))?,
-                q.tally.wal_bytes as usize,
-            ];
-            let mut nulls = [false; 28];
-            nulls[0] = q.pid == 0;
-            nulls[11] = q.last_skip == SIFT_SKIP_NONE;
-            nulls[12] = q.last_sqlstate == 0;
-            nulls[17] = q.not_before == 0;
-            nulls[18] = !q.queued || q.blocker == SIFT_SKIP_NONE;
-            nulls[19] = q.blocked_until == 0;
-            nulls[20] = q.first_due == 0;
-            nulls[26] = ended == 0;
-            rows.put(&v, &nulls)?;
+    let tickets = sift_maint_table().map_or_else(Vec::new, |table| table.snapshot().0);
+    let my_db = my_db_id();
+    for q in &tickets {
+        if q.db != my_db || !pg::may_inspect_rel(q.rel, false)? {
+            continue;
         }
+        let ended: u64 = q.tally.outcome.iter().map(|&n| u64::from(n)).sum();
+        let committed = u64::from(q.tally.outcome[0]) + u64::from(q.tally.outcome[1]);
+        let idle = ended - committed;
+        let v: [usize; 28] = [
+            q.pid as isize as usize,
+            q.rel as usize,
+            q.part_id as usize,
+            text_datum(job_name(q.kind))?,
+            text_datum(phase_name(q.phase))?,
+            q.priority as isize as usize,
+            q.done as usize,
+            q.total as usize,
+            q.bytes_written as usize,
+            q.started_at as usize,
+            usize::from(q.queued),
+            text_datum(skip_name(q.last_skip))?,
+            sql_state_datum(q.last_sqlstate)?,
+            q.live.wal_bytes as usize,
+            q.live.object_bytes as usize,
+            text_datum(sift_rs_maint_pool_name(q.pid, q.live.pool, q.tier))?,
+            q.live.aux_workers as isize as usize,
+            q.not_before as usize,
+            text_datum(skip_name(q.blocker))?,
+            q.blocked_until as usize,
+            q.first_due as usize,
+            q.tally.claims as usize,
+            committed as usize,
+            idle as usize,
+            q.tally.coalesced as usize,
+            q.tally.reruns as usize,
+            text_datum(outcome_name(u32::from(q.tally.last)))?,
+            q.tally.wal_bytes as usize,
+        ];
+        let mut nulls = [false; 28];
+        nulls[0] = q.pid == 0;
+        nulls[11] = q.last_skip == SIFT_SKIP_NONE;
+        nulls[12] = q.last_sqlstate == 0;
+        nulls[17] = q.not_before == 0;
+        nulls[18] = !q.queued || q.blocker == SIFT_SKIP_NONE;
+        nulls[19] = q.blocked_until == 0;
+        nulls[20] = q.first_due == 0;
+        nulls[26] = ended == 0;
+        rows.put(&v, &nulls)?;
     }
     Ok(())
 }
@@ -181,70 +175,67 @@ pub fn sift_maint_history(call: SqlCall<'_>) -> Result<(), PgError> {
     let _ = maintenance_reads::resource_id(3);
     let filter_rel: u32 = call.value(0);
     let mut rows = checked_rows(&call, &HISTORY_TYPES, 19, 19)?;
-    // SAFETY: the values of each row are made for their columns.
-    unsafe {
-        let Some(table) = sift_maint_table() else { return Ok(()) };
-        let steps = table.read().history(my_db_id(), Some(filter_rel).filter(|&rel| rel != 0));
-        for e in &steps {
-            if !pg::may_inspect_rel(e.rel, true)? {
-                continue;
-            }
-            let am_name = if e.am > 0 {
-                sift_api_am_name(u32::from(e.am - 1))
-            } else {
-                let (ok, am) = pg::api_am_by_oid(true, e.rel)?;
-                if ok { sift_api_am_name(am as u32) } else { ptr::null() }
-            };
-            let trig = sift_rs_maint_derived_trigger_name(u32::from(e.trigger));
-            let _ = maintenance_reads::resource_id(4);
-            let mut rbuf = [0u8; 128];
-            let rlen = sift_rs_maint_rebuild_reasons(e.rebuild_reasons, &mut rbuf);
-            let shrink_skip = sift_api_shrink_blocked_by(e.shrink_blocked);
-            let mut v = [0usize; 19];
-            let mut nulls = [false; 19];
-            v[0] = e.rel as usize;
-            nulls[1] = am_name.is_null();
-            if !am_name.is_null() {
-                v[1] = cstr_datum(am_name)?;
-            }
-            let job_p = if (e.flags & SIFT_MHIST_MANUAL) != 0 { c"maintain" } else { job_name(u32::from(e.kind)) };
-            v[2] = text_datum(job_p)?;
-            v[3] = text_datum(outcome_name(u32::from(e.step)))?;
-            nulls[4] = trig.is_none();
-            if let Some(t) = trig {
-                v[4] = text_datum(t)?;
-            }
-            v[5] = e.started_at as usize;
-            v[6] = e.finished_at as usize;
-            v[7] = e.duration_ms as usize;
-            v[8] = e.scanned_rows as usize;
-            v[9] = e.copied_rows as usize;
-            v[10] = e.carried_rows as usize;
-            v[11] = e.bytes_written as usize;
-            v[12] = e.wal_bytes as usize;
-            if (e.flags & SIFT_MHIST_HAS_BLOCKS) != 0 {
-                v[13] = e.blocks_before as usize;
-                v[14] = e.blocks_after as usize;
-                v[15] = e.blocks_shrunk.max(0) as usize;
-            } else {
-                nulls[13] = true;
-                nulls[14] = true;
-                nulls[15] = true;
-            }
-            nulls[16] = rlen == 0;
-            if rlen > 0 {
-                v[16] = cstr_datum(rbuf.as_ptr().cast())?;
-            }
-            nulls[17] = shrink_skip.is_null();
-            if !shrink_skip.is_null() {
-                v[17] = cstr_datum(shrink_skip)?;
-            }
-            nulls[18] = e.sqlstate == 0;
-            if e.sqlstate != 0 {
-                v[18] = sql_state_datum(e.sqlstate)?;
-            }
-            rows.put(&v, &nulls)?;
+    let Some(table) = sift_maint_table() else { return Ok(()) };
+    let steps = table.read().history(my_db_id(), Some(filter_rel).filter(|&rel| rel != 0));
+    for e in &steps {
+        if !pg::may_inspect_rel(e.rel, true)? {
+            continue;
         }
+        let am_name = if e.am > 0 {
+            sift_api_am_name(u32::from(e.am - 1))
+        } else {
+            let (ok, am) = pg::api_am_by_oid(true, e.rel)?;
+            if ok { sift_api_am_name(am as u32) } else { ptr::null() }
+        };
+        let trig = sift_rs_maint_derived_trigger_name(u32::from(e.trigger));
+        let _ = maintenance_reads::resource_id(4);
+        let mut rbuf = [0u8; 128];
+        let rlen = sift_rs_maint_rebuild_reasons(e.rebuild_reasons, &mut rbuf);
+        let shrink_skip = sift_api_shrink_blocked_by(e.shrink_blocked);
+        let mut v = [0usize; 19];
+        let mut nulls = [false; 19];
+        v[0] = e.rel as usize;
+        nulls[1] = am_name.is_null();
+        if !am_name.is_null() {
+            v[1] = cstr_datum(am_name)?;
+        }
+        let job_p = if (e.flags & SIFT_MHIST_MANUAL) != 0 { c"maintain" } else { job_name(u32::from(e.kind)) };
+        v[2] = text_datum(job_p)?;
+        v[3] = text_datum(outcome_name(u32::from(e.step)))?;
+        nulls[4] = trig.is_none();
+        if let Some(t) = trig {
+            v[4] = text_datum(t)?;
+        }
+        v[5] = e.started_at as usize;
+        v[6] = e.finished_at as usize;
+        v[7] = e.duration_ms as usize;
+        v[8] = e.scanned_rows as usize;
+        v[9] = e.copied_rows as usize;
+        v[10] = e.carried_rows as usize;
+        v[11] = e.bytes_written as usize;
+        v[12] = e.wal_bytes as usize;
+        if (e.flags & SIFT_MHIST_HAS_BLOCKS) != 0 {
+            v[13] = e.blocks_before as usize;
+            v[14] = e.blocks_after as usize;
+            v[15] = e.blocks_shrunk.max(0) as usize;
+        } else {
+            nulls[13] = true;
+            nulls[14] = true;
+            nulls[15] = true;
+        }
+        nulls[16] = rlen == 0;
+        if rlen > 0 {
+            v[16] = cstr_datum(rbuf.as_ptr().cast())?;
+        }
+        nulls[17] = shrink_skip.is_null();
+        if !shrink_skip.is_null() {
+            v[17] = cstr_datum(shrink_skip)?;
+        }
+        nulls[18] = e.sqlstate == 0;
+        if e.sqlstate != 0 {
+            v[18] = sql_state_datum(e.sqlstate)?;
+        }
+        rows.put(&v, &nulls)?;
     }
     Ok(())
 }
@@ -293,8 +284,7 @@ pub fn sift_rel_observability(call: SqlCall<'_>) -> Result<Row, PgError> {
     let _ = maintenance_reads::resource_id(2);
     let relid = call.value(0);
     check_row(&call, &OBS_TYPES)?;
-    // SAFETY: it takes any object id.
-    if !unsafe { pg::may_inspect_rel(relid, false) }? {
+    if !pg::may_inspect_rel(relid, false)? {
         return Ok(row(&call, [0; 11], [true; 11])?);
     }
     let _ = maintenance_reads::resource_id(1);

@@ -334,9 +334,6 @@ guarded_fns! {
         if !is_cut { u64::from(sift_pg_f1::store::entry::sift_maint_space_budget(index.as_ptr().cast(), elevel, 0)) }
         else { u64::from(sift_pg_f1::store::entry::sift_maint_cut_released(index, elevel)) }
     };
-}
-
-pg_try_res_fns! {
     pub(super) api_am_by_oid(in_xact: bool, oid: u32) -> (bool, i32) => {
         let mut am = 0u32;
         let ok = (in_xact || sift_pg_sys::pg::IsTransactionState()) && crate::csys::sql_api::sift_api_am_by_oid(sift_pg_sys::pg::get_rel_relam(oid), Some(&mut am));
@@ -346,6 +343,30 @@ pg_try_res_fns! {
         crate::crt::host::sql_inspect::sift_may_inspect_rel(oid)
             && (!check_exists || sift_pg_sys::pg::get_rel_relkind(oid) != 0)
     };
+    pub(super) get_latest_snapshot(use_active: bool) -> *mut HostSnap => {
+        if !use_active { GetLatestSnapshot() }
+        else if sift_pg_sys::pg::ActiveSnapshotSet() { server::GetActiveSnapshot() }
+        else { bm25_pg::GetTransactionSnapshot() }
+    };
+    pub(super) table_open_pair(heap_oid: u32, idx_oid: u32) -> (*mut HostRel, *mut HostRel) => {
+        let heap = server::table_open(heap_oid, SHARE_UPDATE_EXCLUSIVE_LOCK);
+        let idx = server::index_open(idx_oid, ROW_EXCLUSIVE_LOCK);
+        bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot());
+        (heap, idx)
+    };
+    pub(super) bgw_connect_none() -> () => {
+        BackgroundWorkerInitializeConnection(ptr::null(), ptr::null(), 0);
+        crate::crt::host::shm_budget::sift_shm_exit_after_connect();
+    };
+    pub(super) push_active_snapshot() -> () => bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot());
+    pub(super) pop_active_snapshot() -> () => sift_pg_sys::pg::PopActiveSnapshot();
+    pub(super) commit_transaction() -> () => sift_pg_sys::pg::CommitTransactionCommand();
+    pub(super) rel_must_exist(oid: u32) -> u32 => bm25_pg::bm25a_rel_must_exist(oid);
+    pub(super) guc_malloc_res(size: usize) -> *mut u8 => guc_malloc(PG_LOG, size);
+    pub(super) async_maint_reset_is_off() -> bool => CStr::from_ptr(GetConfigOptionResetString(c"sift.async_maintenance".as_ptr())).to_bytes() == b"off";
+}
+
+pg_try_res_fns! {
     pub(super) worker_register(subject: *const c_char, index: Option<&HostRel>, kind: i32, arg: u32) -> bool => {
         let index = index.map_or(core::ptr::null_mut(), HostRel::as_ptr);
         let subj = if !subject.is_null() { subject } else { crate::crt::host::worker_par::sift_worker_subject(index) };
@@ -371,27 +392,6 @@ pg_try_res_fns! {
         crate::crt::memtrack::sift_mem_init_sub(tracker.cast(), c"index_vacuum".as_ptr(), parent, false, budget);
     };
     pub(super) vacuum_owes(ops: &HostMaintOps, info: *mut IndexVacuumInfo) -> bool => sift_vacuum_owes(info, owed_space_cb, core::ptr::from_ref(ops).cast());
-    pub(super) get_latest_snapshot(use_active: bool) -> *mut HostSnap => {
-        if !use_active { GetLatestSnapshot() }
-        else if sift_pg_sys::pg::ActiveSnapshotSet() { server::GetActiveSnapshot() }
-        else { bm25_pg::GetTransactionSnapshot() }
-    };
-    pub(super) table_open_pair(heap_oid: u32, idx_oid: u32) -> (*mut HostRel, *mut HostRel) => {
-        let heap = server::table_open(heap_oid, SHARE_UPDATE_EXCLUSIVE_LOCK);
-        let idx = server::index_open(idx_oid, ROW_EXCLUSIVE_LOCK);
-        bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot());
-        (heap, idx)
-    };
-    pub(super) bgw_connect_none() -> () => {
-        BackgroundWorkerInitializeConnection(ptr::null(), ptr::null(), 0);
-        crate::crt::host::shm_budget::sift_shm_exit_after_connect();
-    };
-    pub(super) push_active_snapshot() -> () => bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot());
-    pub(super) pop_active_snapshot() -> () => sift_pg_sys::pg::PopActiveSnapshot();
-    pub(super) commit_transaction() -> () => sift_pg_sys::pg::CommitTransactionCommand();
-    pub(super) rel_must_exist(oid: u32) -> u32 => bm25_pg::bm25a_rel_must_exist(oid);
-    pub(super) guc_malloc_res(size: usize) -> *mut u8 => guc_malloc(PG_LOG, size);
-    pub(super) async_maint_reset_is_off() -> bool => CStr::from_ptr(GetConfigOptionResetString(c"sift.async_maintenance".as_ptr())).to_bytes() == b"off";
 }
 
 #[inline]

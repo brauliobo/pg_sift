@@ -335,7 +335,7 @@ pub extern "C" fn sift_maint_step_failed(claim: Option<&CMaintClaim>, err: Optio
                 pg_try_call(|| crate::crt::host::io_meta::sift_maint_storage_failed(sift_pg_base::pg::held(rel), err))
             }?;
         }
-        unsafe { pg::commit_transaction() }
+        pg::commit_transaction()
     });
 }
 pub use super::step_drain_ops::*;

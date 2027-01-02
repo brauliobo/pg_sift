@@ -266,7 +266,7 @@ pub fn sift_maint_check_worker_build() {
 }
 pub extern "C" fn sift_rs_maint_startup_rescan_main() {
     let Some(table) = init_bgw_signals_and_table(1) else { return };
-    pg_call(|| unsafe {
+    pg_call(|| {
         pg::bgw_connect_none()?;
         pg::start_xact_cmd()?;
         pg::push_active_snapshot()?;
@@ -345,6 +345,6 @@ pub(super) fn sift_mops_sql_merge(
     }
 }
 pub(super) fn ops_of_oid(indexoid: u32) -> Result<&'static sift_abi::HostMaintOps, sift_host::SiftError> {
-    let index = OpenRel::<HostRel>::open(unsafe { pg::rel_must_exist(indexoid) }?, LockMode::ACCESS_SHARE)?;
+    let index = OpenRel::<HostRel>::open(pg::rel_must_exist(indexoid)?, LockMode::ACCESS_SHARE)?;
     mops_of(&index).ok_or_else(|| err_sqlstate(b"42809", format!("\"{}\" is not a sift index", index.name()), "", ""))
 }

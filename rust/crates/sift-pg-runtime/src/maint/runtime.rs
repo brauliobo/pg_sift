@@ -155,7 +155,7 @@ pub unsafe extern "C-unwind" fn sift_maint_check_async(
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let p = unsafe { pg::guc_malloc_res(mem::size_of::<c_int>())? }.cast::<c_int>();
+        let p = pg::guc_malloc_res(mem::size_of::<c_int>())?.cast::<c_int>();
         if !p.is_null() {
             unsafe {
                 *p = src.0 as c_int;
@@ -310,7 +310,7 @@ pub fn sift_maint_blocker_reason() -> Option<&'static core::ffi::CStr> {
     let mut reset_off = false;
     if !lreg && table.is_some() {
         pg_call(|| {
-            reset_off = unsafe { pg::async_maint_reset_is_off()? };
+            reset_off = pg::async_maint_reset_is_off()?;
             Ok(())
         });
     }

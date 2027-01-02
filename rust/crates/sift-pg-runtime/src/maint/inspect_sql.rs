@@ -80,7 +80,7 @@ pub fn host_fill_progress(rel: u32, ent: &mut CMaintHistoryEntry) {
 pub fn host_rel_am_id(rel: u32) -> u8 {
     let mut am_id = 0u8;
     pg_call(|| {
-        let (ok, am) = unsafe { pg::api_am_by_oid(false, rel)? };
+        let (ok, am) = pg::api_am_by_oid(false, rel)?;
         if ok {
             am_id = (am + 1) as u8;
         }

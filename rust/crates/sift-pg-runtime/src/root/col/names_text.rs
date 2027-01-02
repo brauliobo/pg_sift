@@ -10,6 +10,10 @@ fn pg_quote_ident(name: &[u8]) -> Vec<u8> {
     nul.push(0);
     sift_flip7_quote_identifier(CStr::from_bytes_until_nul(&nul).unwrap_or(c"")).into_bytes()
 }
+fn strdup_cur(bytes: &[u8]) -> *mut c_char {
+    // SAFETY: allocates a NUL-terminated copy in PostgreSQL's CurrentMemoryContext.
+    unsafe { host_strdup_bytes(ptr::null_mut(), bytes) }
+}
 pub fn sift_names_list_option(option: &str, text: &[u8], from: &[u8], to: &[u8]) -> *mut c_char {
     let Some(r) = find_option_ref(option, None) else {
         return ptr::null_mut();
@@ -17,8 +21,7 @@ pub fn sift_names_list_option(option: &str, text: &[u8], from: &[u8], to: &[u8])
     if !is_list_mode(r.mode) {
         return ptr::null_mut();
     }
-    rewrite_names(text, r.mode, r.auto_prefix, from, to, pg_quote_ident)
-        .map_or(ptr::null_mut(), |v| unsafe { host_strdup_bytes(ptr::null_mut(), &v) })
+    rewrite_names(text, r.mode, r.auto_prefix, from, to, pg_quote_ident).map_or(ptr::null_mut(), |v| strdup_cur(&v))
 }
 pub fn sift_rs_names_rewrite_option_for_am(
     option: &str,
@@ -32,15 +35,14 @@ pub fn sift_rs_names_rewrite_option_for_am(
     };
     match r.mode {
         NamesMode::Connect | NamesMode::Scope | NamesMode::Pairs | NamesMode::ListLookup => {
-            rewrite_option(r.mode, text, host, ch)
-                .map_or(ptr::null_mut(), |s| unsafe { host_strdup_bytes(ptr::null_mut(), s.as_bytes()) })
+            rewrite_option(r.mode, text, host, ch).map_or(ptr::null_mut(), |s| strdup_cur(s.as_bytes()))
         }
         _ => {
             if ch.kind == SiftNameKind::Column && host == ch.relid && !ch.from.is_null() && !ch.to.is_null() {
                 let (f, t) =
                     unsafe { (sift_pg_base::cstr::cstr_bytes(ch.from), sift_pg_base::cstr::cstr_bytes(ch.to)) };
                 rewrite_names(text.to_bytes(), r.mode, r.auto_prefix, f, t, pg_quote_ident)
-                    .map_or(ptr::null_mut(), |v| unsafe { host_strdup_bytes(ptr::null_mut(), &v) })
+                    .map_or(ptr::null_mut(), |v| strdup_cur(&v))
             } else {
                 ptr::null_mut()
             }

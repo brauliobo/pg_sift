@@ -310,28 +310,25 @@ pub extern "C" fn sift_rs_maint_serve(db: u32, yielded: Option<&mut bool>) -> c_
 ///
 /// # Safety
 /// `ed` must point to a copy of the error.
-pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(ed: *const c_void) {
-    unsafe {
-        let (was_stepping, started_at, written, wal_at) = sift_rs_maint_acct_stop_paced();
-        let (worker, claim) = RT.with(|r| {
-            let s = r.borrow();
-            (s.worker_ticket.worker, s.step_claim)
-        });
-        sift_maint_crash_end(worker);
-        sift_maint_step_end();
-        sift_f2_pace_reset();
-        let (sqlstate, _, _) = maintenance_reads::sqlerrcode(ed);
-        if was_stepping {
-            let wal_bytes = wal_bytes_now().saturating_sub(wal_at);
-            note_history(&claim, SIFT_MSTEP_FAILED, started_at, written, wal_bytes, sqlstate);
-        }
-        if sift_maint_table().is_some_and(|table| {
-            sift_maint_handle_step_error(&table, &claim, was_stepping, ed.cast::<sift_abi::PgErrorData>().as_ref())
-        }) {
-            pg_call(|| pg::maint_step_failed(crate::ffi_ptr(&raw const claim), crate::ffi_ptr(ed), 0));
-        }
-        let _ = sift_maint_worker_rss_check();
+pub extern "C" fn sift_rs_maint_run_catch_cb(ed: Option<&sift_abi::PgErrorData>) {
+    let ed_p = ed.map_or(ptr::null(), |e| ptr::from_ref(e).cast::<c_void>());
+    let (was_stepping, started_at, written, wal_at) = sift_rs_maint_acct_stop_paced();
+    let (worker, claim) = RT.with(|r| {
+        let s = r.borrow();
+        (s.worker_ticket.worker, s.step_claim)
+    });
+    sift_maint_crash_end(worker);
+    sift_maint_step_end();
+    sift_f2_pace_reset();
+    let (sqlstate, _, _) = unsafe { maintenance_reads::sqlerrcode(ed_p) };
+    if was_stepping {
+        let wal_bytes = wal_bytes_now().saturating_sub(wal_at);
+        note_history(&claim, SIFT_MSTEP_FAILED, started_at, written, wal_bytes, sqlstate);
     }
+    if sift_maint_table().is_some_and(|table| sift_maint_handle_step_error(&table, &claim, was_stepping, ed)) {
+        pg_call(|| unsafe { pg::maint_step_failed(crate::ffi_ptr(&raw const claim), crate::ffi_ptr(ed_p), 0) });
+    }
+    let _ = sift_maint_worker_rss_check();
 }
 fn nap_ms(ms: i64) -> bool {
     let mut timed_out = false;

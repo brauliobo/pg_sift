@@ -350,7 +350,7 @@ pub extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
     }
     pg_call(|| {
         for o in due {
-            let (heap, idx) = unsafe { pg::table_open_pair(o.heap, o.index)? };
+            let (heap, idx) = pg::table_open_pair(o.heap, o.index)?;
             // SAFETY: both relations are open until `vac_update_relstats` closes them.
             let (heap, idx) = unsafe { (&*heap, &*idx) };
             let mut run = OwedRun { space: o.space, arg: o.arg, message_level: o.message_level, index: idx };
@@ -396,14 +396,14 @@ pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut sift_abi::HostSna
         }
         let mut out = ptr::null_mut();
         pg_call(|| {
-            out = unsafe { pg::get_latest_snapshot(true)? };
+            out = pg::get_latest_snapshot(true)?;
             Ok(())
         });
         return out;
     }
     let mut out = ptr::null_mut();
     pg_call(|| {
-        out = unsafe { pg::get_latest_snapshot(!latest)? };
+        out = pg::get_latest_snapshot(!latest)?;
         Ok(())
     });
     out
