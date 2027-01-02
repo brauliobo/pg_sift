@@ -131,10 +131,11 @@ pub extern "C" fn sift_f2st_phase_visit(w: c_int) {
     #[cfg(feature = "testing")]
     if w >= 0 {
         if let Some(&rid) = f2st_table().get(w as usize).filter(|&&rid| rid > 0 && rid < 4096) {
-            // SAFETY: single-backend visit counter array.
             unsafe {
-                let slot = &mut sift_pg_base::pg::bounds::sift_backend_visits[rid];
-                *slot = slot.wrapping_add(1);
+                let p = (&raw mut sift_pg_base::pg::bounds::sift_backend_visits).cast::<u64>();
+                if let Some(slot) = sift_pg_base::guard::opt_slice_mut(p, 4096).get_mut(rid) {
+                    *slot = slot.wrapping_add(1);
+                }
             }
         }
     }

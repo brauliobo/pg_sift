@@ -303,31 +303,20 @@ pub(crate) fn sift_rs_tier_open(
     tier_err: &mut SiftTierErrC,
 ) -> Result<Option<Backend>, sift_host::SiftError> {
     unsafe {
-        let open_ref = &*o;
-        let Some(uri_s) = opt_cstr(open_ref.uri) else {
-            {
-                let _ = write_tier_err(tier_err, SIFT_TIER_E_ARG, "the location is missing or too long");
-            }
+        let Some(uri_s) = opt_cstr(o.uri) else {
+            write_tier_err(tier_err, SIFT_TIER_E_ARG, "the location is missing or too long");
             return Ok(None);
         };
         let parsed = match parse_uri(uri_s) {
             Ok(u) => u,
             Err(e) => {
-                {
-                    let _ = write_tier_err(tier_err, map_tier_status(e.status), &e.msg);
-                }
+                write_tier_err(tier_err, map_tier_status(e.status), &e.msg);
                 return Ok(None);
             }
         };
         if parsed.scheme == TierScheme::File {
             if let Err(e) = DirBuilder::new().recursive(true).mode(0o700).create(&parsed.path) {
-                {
-                    let _ = write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_IO,
-                        &format!("the directory {} cannot be made: {e}", parsed.path),
-                    );
-                }
+                write_tier_err(tier_err, SIFT_TIER_E_IO, &format!("the directory {} cannot be made: {e}", parsed.path));
                 return Ok(None);
             }
             let mut file = Box::new(CFileBe { base: CTierBackend { is_local: true }, dir: [0; 480] });

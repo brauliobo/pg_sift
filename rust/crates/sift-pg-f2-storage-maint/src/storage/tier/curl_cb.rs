@@ -1,4 +1,7 @@
 use super::curl_policy::{CallbackError, Easy, Headers};
+use crate::buf_tier_pg::tier_pg::{
+    curl_cancel_pending, curl_free_err, curl_grow_buf, curl_guarded, curl_rethrow, curl_setopt,
+};
 use crate::f2::storage::tier::curl_policy::{CCurlXferData, CSiftCurl, CSiftCurlReq};
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int, c_long, c_void};
@@ -18,39 +21,14 @@ struct CSiftTierSrc {
     read: unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void),
     arg: *mut c_void,
 }
-#[repr(C)]
-struct CReadArg {
-    src: *const CSiftTierSrc,
-    off: u64,
-    n: u64,
-    buf: *mut c_char,
-}
-unsafe extern "C" {
-    fn sift_curl_c_guarded(fn_ptr: unsafe extern "C" fn(*mut c_void), arg: *mut c_void) -> *mut c_void;
-}
-sift_pg_base::pg_extern! {
-    fn sift_curl_c_grow_buf(slot: *mut *mut c_char, cap: u64) -> *mut c_void;
-    fn sift_curl_c_setopt(c: *mut CSiftCurl, easy: *mut c_void, kind: c_int, opt: c_int, ival: i64, pval: *const c_void) -> c_int;
-    fn sift_curl_c_ctl(op: c_int, p: *mut sift_abi::PgErrorData) -> c_int;
-}
-#[inline]
-pub(crate) fn sift_curl_c_interrupt_pending() -> bool {
-    unsafe { sift_curl_c_ctl(0, ptr::null_mut()) != 0 }
-}
+pub(crate) use crate::buf_tier_pg::tier_pg::curl_interrupt_pending as sift_curl_c_interrupt_pending;
 #[inline]
 pub(crate) fn sift_curl_c_free_err(held: CallbackError) {
-    {
-        unsafe {
-            let _ = sift_curl_c_ctl(2, held.0.as_ptr());
-        }
-    }
+    unsafe { curl_free_err(held.0.as_ptr()) };
 }
 #[inline]
 pub(crate) fn sift_curl_c_rethrow(held: CallbackError) -> ! {
-    unsafe {
-        let _ = sift_curl_c_ctl(3, held.0.as_ptr());
-    }
-    sift_pg_base::guard::diverge_abort("sift_curl_c_rethrow")
+    unsafe { curl_rethrow(held.0.as_ptr()) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_curl_write_cb(
@@ -72,7 +50,7 @@ pub unsafe extern "C" fn sift_tier_curl_write_cb(
             if need > x.grow_cap {
                 let new_cap = x.grow_cap.saturating_mul(2).max(need).min(GROW_MAX + 1);
                 x.grow_cap = new_cap;
-                let held = sift_curl_c_grow_buf(r.grow, new_cap);
+                let held = curl_grow_buf(&mut *r.grow, new_cap);
                 if !held.is_null() {
                     x.held = held;
                     return 0;
@@ -119,13 +97,6 @@ unsafe extern "C" fn curl_header_cb(ptr: *mut c_char, size: usize, nmemb: usize,
         total
     }
 }
-unsafe extern "C" fn curl_read_source(arg: *mut c_void) {
-    unsafe {
-        let a = &*arg.cast::<CReadArg>();
-        let src = &*a.src;
-        (src.read)(src.arg, a.off, a.n, a.buf.cast());
-    }
-}
 unsafe extern "C" fn curl_read_cb(buf: *mut c_char, size: usize, nitems: usize, ud: *mut c_void) -> usize {
     unsafe {
         let x = &mut *ud.cast::<CCurlXferData>();
@@ -135,8 +106,8 @@ unsafe extern "C" fn curl_read_cb(buf: *mut c_char, size: usize, nitems: usize, 
         if n == 0 {
             return 0;
         }
-        let mut a = CReadArg { src: src as *const CSiftTierSrc, off: x.sent, n, buf };
-        let held = sift_curl_c_guarded(curl_read_source, (&raw mut a).cast());
+        let sent = x.sent;
+        let held = curl_guarded(|| (src.read)(src.arg, sent, n, buf.cast()));
         if !held.is_null() {
             x.held = held;
             return SC_READFUNC_ABORT;
@@ -148,8 +119,7 @@ unsafe extern "C" fn curl_read_cb(buf: *mut c_char, size: usize, nitems: usize, 
 unsafe extern "C" fn curl_progress_cb(ud: *mut c_void, _a: i64, _b: i64, _c: i64, _d: i64) -> c_int {
     unsafe {
         let x = &*ud.cast::<CCurlXferData>();
-        let cleanup = (&*x.r).cleanup;
-        if !cleanup && sift_curl_c_ctl(1, ptr::null_mut()) != 0 { 1 } else { 0 }
+        c_int::from(!(*x.r).cleanup && curl_cancel_pending())
     }
 }
 pub(crate) fn curl_set_options(
@@ -160,7 +130,7 @@ pub(crate) fn curl_set_options(
     hdrs: &Headers,
 ) -> c_int {
     unsafe {
-        let (c, easy, x, hdrs) = (ptr::from_ref(c).cast_mut(), easy.0.as_ptr(), ptr::from_mut(x), hdrs.0);
+        let (easy, x, hdrs) = (easy.0.as_ptr(), ptr::from_mut(x), hdrs.0);
         let body_bytes = if !req.upload.is_null() { (&*req.upload.cast::<CSiftTierSrc>()).len } else { req.dst_cap };
         let secs = curl_timeout_secs(req.cleanup, body_bytes);
         let lopts: [(c_int, i64); 8] = [
@@ -185,49 +155,48 @@ pub(crate) fn curl_set_options(
             (SC_XFERINFODATA, x.cast()),
         ];
         for (opt, val) in lopts {
-            let rc = sift_curl_c_setopt(c, easy, 0, opt, val, ptr::null());
+            let rc = curl_setopt(c, easy, 0, opt, val, ptr::null());
             if rc != SC_OK {
                 return rc;
             }
         }
         for (opt, val) in popts {
-            let rc = sift_curl_c_setopt(c, easy, 1, opt, 0, val);
+            let rc = curl_setopt(c, easy, 1, opt, 0, val);
             if rc != SC_OK {
                 return rc;
             }
         }
         let method = sift_pg_base::cstr::cstr_bytes(req.method);
         if method == b"HEAD" {
-            return sift_curl_c_setopt(c, easy, 0, SC_NOBODY, 1, ptr::null());
+            return curl_setopt(c, easy, 0, SC_NOBODY, 1, ptr::null());
         }
         if method == b"DELETE" {
-            return sift_curl_c_setopt(c, easy, 1, SC_CUSTOMREQUEST, 0, c"DELETE".as_ptr().cast());
+            return curl_setopt(c, easy, 1, SC_CUSTOMREQUEST, 0, c"DELETE".as_ptr().cast());
         }
         let mut rc = SC_OK;
         if !req.upload.is_null() {
             let len = (&*req.upload.cast::<CSiftTierSrc>()).len as i64;
-            rc = sift_curl_c_setopt(c, easy, 0, SC_UPLOAD, 1, ptr::null());
+            rc = curl_setopt(c, easy, 0, SC_UPLOAD, 1, ptr::null());
             if rc == SC_OK {
-                rc = sift_curl_c_setopt(c, easy, 2, SC_INFILESIZE_LARGE, len, ptr::null());
+                rc = curl_setopt(c, easy, 2, SC_INFILESIZE_LARGE, len, ptr::null());
             }
             if rc == SC_OK {
-                rc = sift_curl_c_setopt(c, easy, 1, SC_READFUNCTION, 0, (curl_read_cb as *const u8).cast());
+                rc = curl_setopt(c, easy, 1, SC_READFUNCTION, 0, (curl_read_cb as *const u8).cast());
             }
             if rc == SC_OK {
-                rc = sift_curl_c_setopt(c, easy, 1, SC_READDATA, 0, x.cast());
+                rc = curl_setopt(c, easy, 1, SC_READDATA, 0, x.cast());
             }
         }
         if rc == SC_OK && method == b"POST" {
-            rc = sift_curl_c_setopt(c, easy, 1, SC_CUSTOMREQUEST, 0, c"POST".as_ptr().cast());
+            rc = curl_setopt(c, easy, 1, SC_CUSTOMREQUEST, 0, c"POST".as_ptr().cast());
         }
         rc
     }
 }
 pub(crate) fn curl_response_code(c: &CSiftCurl, easy: Easy) -> c_long {
-    let (c, easy) = (ptr::from_ref(c).cast_mut(), easy.0.as_ptr());
     let mut status: c_long = 0;
     unsafe {
-        let _ = sift_curl_c_setopt(c, easy, 3, SC_INFO_RESPONSE_CODE, 0, (&raw mut status).cast());
+        let _ = curl_setopt(c, easy.0.as_ptr(), 3, SC_INFO_RESPONSE_CODE, 0, (&raw mut status).cast());
     }
     status
 }

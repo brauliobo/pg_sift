@@ -19,8 +19,12 @@ struct BufTierSrc {
     arg: *mut c_void,
 }
 unsafe extern "C" fn read_buffer(arg: *mut c_void, off: u64, n: u64, dst: *mut u8) {
+    let (off, n) = (off as usize, n as usize);
+    let src_p: *const u8 = arg.cast();
     unsafe {
-        sift_pg_base::guard::copy_opt(arg.cast::<u8>().add(off as usize), dst.cast::<u8>(), n as usize);
+        if let Some(src) = crate::guard::opt_slice(src_p, off.saturating_add(n)).get(off..off + n) {
+            crate::guard::opt_slice_mut(dst, n).copy_from_slice(src);
+        }
     }
 }
 use crate::f2::storage::tier::policy::op_dispatch::CTierSrc;

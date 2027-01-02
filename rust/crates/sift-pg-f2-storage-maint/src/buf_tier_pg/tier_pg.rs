@@ -100,24 +100,22 @@ unsafe extern "C-unwind" {
     fn sift_col_meta_lock(rel: *mut HostRel, mode: c_int) -> pg::Buffer;
 }
 
-pub(super) unsafe fn rel_must_exist(relid: u32) -> u32 {
-    // SAFETY: checks `RELOID` syscache and raises `ERRCODE_UNDEFINED_TABLE` if missing.
+pub(super) fn rel_must_exist(relid: u32) -> u32 {
     unsafe {
-        if !pg::SearchSysCacheExists(pg::SysCacheIdentifier::RELOID.0 as c_int, relid as pg::Datum, 0, 0, 0) {
-            if pg::errstart(pg::ERROR as c_int, ptr::null()) {
-                let _ = pg::errcode(pg::ERRCODE_UNDEFINED_TABLE as c_int);
-                let _ = pg::errmsg(c"relation with OID %u does not exist".as_ptr(), relid);
-                pg::errfinish(ptr::null(), 0, ptr::null());
-            }
+        if !pg::SearchSysCacheExists(pg::SysCacheIdentifier::RELOID.0 as c_int, relid as pg::Datum, 0, 0, 0)
+            && pg::errstart(pg::ERROR as c_int, ptr::null())
+        {
+            let _ = pg::errcode(pg::ERRCODE_UNDEFINED_TABLE as c_int);
+            let _ = pg::errmsg(c"relation with OID %u does not exist".as_ptr(), relid);
+            pg::errfinish(ptr::null(), 0, ptr::null());
         }
         relid
     }
 }
 
-unsafe fn rel_reject_partitioned(rel: *mut HostRel) {
-    // SAFETY: `rel` is a valid open relation.
+fn rel_reject_partitioned(rel: &HostRel) {
     unsafe {
-        let rel_d = &*rel.cast::<pg::RelationData>();
+        let rel_d = &*rel.as_ptr().cast::<pg::RelationData>();
         if (*rel_d.rd_rel).relkind == pg::RELKIND_PARTITIONED_TABLE as c_char {
             let name = (*rel_d.rd_rel).relname.data.as_ptr();
             if pg::errstart(pg::ERROR as c_int, ptr::null()) {
@@ -173,11 +171,10 @@ pub extern "C" fn sift_tier_define_gucs() {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_r3_tier_single_put_max() -> u64 {
-    // SAFETY: static limit name string.
     unsafe { crate::c::sift_host_limit_get(c"tier_single_put_max".as_ptr(), SIFT_TIER_SINGLE_PUT_MAX) as u64 }
 }
 
-unsafe fn owner_execute(q: &OwnerSql) {
+fn owner_execute(q: &OwnerSql) {
     // SAFETY: caller runs inside a PostgreSQL guard frame.
     unsafe {
         let ns = pg::get_namespace_oid(c"sift".as_ptr(), false);
@@ -263,10 +260,12 @@ unsafe extern "C-unwind" fn spi_read_all(arg: *mut c_void) {
         let rows = pg::MemoryContextAlloc(r.cx, bytes).cast::<CSiftTierPolicyRow>();
         r.n = pg::SPI_processed as c_int;
         let td = (*pg::SPI_tuptable).tupdesc;
-        for i in 0..r.n as usize {
+        let nrows = r.n.max(0) as usize;
+        let vals = sift_pg_base::guard::opt_slice((*pg::SPI_tuptable).vals, nrows);
+        let out_rows = sift_pg_base::guard::opt_slice_mut(rows, nrows);
+        for (dst, &tup) in out_rows.iter_mut().zip(vals) {
             let mut n = false;
-            let tup = *(*pg::SPI_tuptable).vals.add(i);
-            *rows.add(i) = CSiftTierPolicyRow {
+            *dst = CSiftTierPolicyRow {
                 relid: pg::SPI_getbinval(tup, td, 1, &mut n) as u32,
                 _pad0: 0,
                 uri: spi_text(r.cx, tup, 2),
@@ -490,7 +489,7 @@ unsafe fn tier_pg_op_inner(op: c_int, a: &mut CTierPgOp) {
                     (crate::host::bindings().crt.sift_require_writable)(a.s0);
                     let mode = if a.n2 != 0 { a.n2 } else { pg::ShareUpdateExclusiveLock as pg::LOCKMODE };
                     a.rel = (crate::host::bindings().crt.sift_open_target)(a.u0 as u32, mode, a.u1 as u32).cast();
-                    rel_reject_partitioned(a.rel);
+                    rel_reject_partitioned(&*a.rel);
                 }
                 1 => {
                     a.rel = (crate::host::bindings().crt.sift_open_target)(
@@ -539,13 +538,15 @@ unsafe fn tier_pg_op_inner(op: c_int, a: &mut CTierPgOp) {
             let buf = sift_col_meta_lock(a.rel, SIFT_BUF_LOCK_EXCLUSIVE);
             let state = pg::GenericXLogStart(a.rel.cast());
             let p0 = pg::GenericXLogRegisterBuffer(state, buf, 0);
-            let m = &mut *p0.cast::<u8>().add(PAGE_HDR_SIZE).cast::<SiftColMetaPageData>();
+            let page = &mut *p0.cast::<[u8; BLCKSZ]>();
+            let m = &mut *page[PAGE_HDR_SIZE..].as_mut_ptr().cast::<SiftColMetaPageData>();
             if a.b0 {
                 m.common.ro_compat_flags |= SIFT_ROCOMPAT_TTL;
             } else {
                 m.common.ro_compat_flags &= !SIFT_ROCOMPAT_TTL;
             }
-            sift_meta_seal(Some(&mut *p0.cast::<[u8; BLCKSZ]>()), usize::from(m.common.struct_size));
+            let sz = usize::from(m.common.struct_size);
+            sift_meta_seal(Some(page), sz);
             let _ = pg::GenericXLogFinish(state);
             pg::UnlockReleaseBuffer(buf);
         } else if op == 27 {
@@ -567,27 +568,20 @@ unsafe fn tier_pg_op_inner(op: c_int, a: &mut CTierPgOp) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_pg_op_try(op: c_int, a: *mut CTierPgOp, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller passes a valid `CTierPgOp` and optional `SiftErrBuf`.
-    let res = guard(|| unsafe { tier_pg_op_inner(op, &mut *a) }).map_err(SiftError::from);
-    // SAFETY: `err` is null or a valid writable `SiftErrBuf`.
-    super::write_status(unsafe { err.as_mut() }, res)
+    unsafe {
+        let res = guard(|| tier_pg_op_inner(op, &mut *a)).map_err(SiftError::from);
+        super::write_status(err.as_mut(), res)
+    }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_curl_c_guarded(
-    func: unsafe extern "C-unwind" fn(*mut c_void),
-    arg: *mut c_void,
-) -> *mut c_void {
-    // SAFETY: executes `func(arg)` inside a PG error guard and boxes any caught `PgError`.
-    match guard(|| unsafe { func(arg) }) {
+pub(crate) fn curl_guarded(func: impl FnOnce()) -> *mut c_void {
+    match guard(func) {
         Ok(()) => ptr::null_mut(),
         Err(e) => Box::into_raw(Box::new(e)).cast(),
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_curl_c_grow_buf(slot: *mut *mut c_char, cap: u64) -> *mut c_void {
-    // SAFETY: `slot` points to a valid buffer pointer; grows via `palloc`/`repalloc` inside `guard`.
+pub(crate) unsafe fn curl_grow_buf(slot: &mut *mut c_char, cap: u64) -> *mut c_void {
     match guard(|| unsafe {
         let cur = *slot;
         *slot = if !cur.is_null() {
@@ -601,58 +595,41 @@ pub unsafe extern "C" fn sift_curl_c_grow_buf(slot: *mut *mut c_char, cap: u64) 
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_curl_c_setopt(
-    c: *mut CSiftCurl,
+pub(crate) unsafe fn curl_setopt(
+    c: &CSiftCurl,
     easy: *mut c_void,
     kind: c_int,
     opt: c_int,
     ival: i64,
     pval: *const c_void,
 ) -> c_int {
-    // SAFETY: `c` holds valid libcurl variadic function pointers; `kind` selects the argument type.
     unsafe {
-        let c = &*c;
+        let f = if kind < 3 { c.easy_setopt } else { c.easy_getinfo };
         match kind {
-            0 => {
-                let f: unsafe extern "C" fn(*mut c_void, c_int, ...) -> c_int = core::mem::transmute(c.easy_setopt);
-                f(easy, opt, ival as c_long)
-            }
-            1 => {
-                let f: unsafe extern "C" fn(*mut c_void, c_int, ...) -> c_int = core::mem::transmute(c.easy_setopt);
-                f(easy, opt, pval)
-            }
-            2 => {
-                let f: unsafe extern "C" fn(*mut c_void, c_int, ...) -> c_int = core::mem::transmute(c.easy_setopt);
-                f(easy, opt, ival)
-            }
-            _ => {
-                let f: unsafe extern "C" fn(*mut c_void, c_int, ...) -> c_int = core::mem::transmute(c.easy_getinfo);
-                f(easy, opt, pval as *mut c_long)
-            }
+            0 => f(easy, opt, ival as c_long),
+            1 => f(easy, opt, pval),
+            2 => f(easy, opt, ival),
+            _ => f(easy, opt, pval as *mut c_long),
         }
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_curl_c_ctl(op: c_int, p: *mut c_void) -> c_int {
-    // SAFETY: accesses PostgreSQL interrupt flags or frees/rethrows a caught `ErrorData*`.
-    unsafe {
-        match op {
-            0 => c_int::from(pg::InterruptPending != 0),
-            1 => c_int::from(pg::QueryCancelPending != 0 || pg::ProcDiePending != 0),
-            2 => {
-                if !p.is_null() {
-                    drop(Box::from_raw(p.cast::<PgError>()));
-                }
-                0
-            }
-            3 => {
-                let err = SiftError::from(*Box::from_raw(p.cast::<PgError>()));
-                pg_global::result(|| Err(err));
-                0
-            }
-            _ => 0,
-        }
+pub(crate) fn curl_interrupt_pending() -> bool {
+    unsafe { pg::InterruptPending != 0 }
+}
+
+pub(crate) fn curl_cancel_pending() -> bool {
+    unsafe { pg::QueryCancelPending != 0 || pg::ProcDiePending != 0 }
+}
+
+pub(crate) unsafe fn curl_free_err(p: *mut sift_abi::PgErrorData) {
+    unsafe { drop(sift_pg_base::guard::take_raw_box(p.cast::<PgError>())) };
+}
+
+pub(crate) unsafe fn curl_rethrow(p: *mut sift_abi::PgErrorData) -> ! {
+    if let Some(err) = unsafe { sift_pg_base::guard::take_raw_box(p.cast::<PgError>()) } {
+        let err = SiftError::from(*err);
+        pg_global::result(|| Err(err));
     }
+    sift_pg_base::guard::diverge_abort("curl_rethrow")
 }

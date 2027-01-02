@@ -182,37 +182,31 @@ pub(crate) fn sift_tier_s3_open(
         let ep_s = cstr_or_empty(open.endpoint);
         let (scheme, host, path_style) = if !ep_s.is_empty() {
             let Some((sc, ho)) = parse_endpoint(ep_s) else {
-                {
-                    let _ = write_tier_err(
-                        err,
-                        SIFT_TIER_E_URI,
-                        "the endpoint must be http://host[:port] or https://host[:port], with no user, path or query",
-                    );
-                }
+                write_tier_err(
+                    err,
+                    SIFT_TIER_E_URI,
+                    "the endpoint must be http://host[:port] or https://host[:port], with no user, path or query",
+                );
                 return None;
             };
             (sc, ho, true)
         } else if r2 {
-            {
-                let _ = write_tier_err(
-                    err,
-                    SIFT_TIER_E_URI,
-                    "an r2:// location needs the endpoint of the account (https://<account>.r2.cloudflarestorage.com)",
-                );
-            }
+            write_tier_err(
+                err,
+                SIFT_TIER_E_URI,
+                "an r2:// location needs the endpoint of the account (https://<account>.r2.cloudflarestorage.com)",
+            );
             return None;
         } else if let Some(ref reg) = region_env {
             let ps = bucket_s.contains('.');
             let ho = if ps { format!("s3.{reg}.amazonaws.com") } else { format!("{bucket_s}.s3.{reg}.amazonaws.com") };
             ("https".to_owned(), ho, ps)
         } else {
-            {
-                let _ = write_tier_err(
-                    err,
-                    SIFT_TIER_E_URI,
-                    "an s3:// location needs AWS_REGION in the environment of the server, or an endpoint",
-                );
-            }
+            write_tier_err(
+                err,
+                SIFT_TIER_E_URI,
+                "an s3:// location needs AWS_REGION in the environment of the server, or an endpoint",
+            );
             return None;
         };
         let region = if r2 { "auto".to_owned() } else { region_env.unwrap_or_else(|| "us-east-1".to_owned()) };

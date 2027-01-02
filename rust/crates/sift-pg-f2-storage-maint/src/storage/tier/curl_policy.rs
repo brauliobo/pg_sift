@@ -56,9 +56,9 @@ pub struct CSiftCurl {
     pub rs: *mut c_void,
     pub global_init: unsafe extern "C" fn(c_long) -> c_int,
     pub easy_init: unsafe extern "C" fn() -> *mut c_void,
-    pub easy_setopt: *const c_void,
+    pub easy_setopt: unsafe extern "C" fn(*mut c_void, c_int, ...) -> c_int,
     pub easy_perform: unsafe extern "C" fn(*mut c_void) -> c_int,
-    pub easy_getinfo: *const c_void,
+    pub easy_getinfo: unsafe extern "C" fn(*mut c_void, c_int, ...) -> c_int,
     pub easy_reset: unsafe extern "C" fn(*mut c_void),
     pub easy_cleanup: unsafe extern "C" fn(*mut c_void),
     pub easy_strerror: unsafe extern "C" fn(c_int) -> *const c_char,
@@ -257,7 +257,10 @@ fn drain_multi_info(c: &CSiftCurl, st: &mut CurlState) {
                 continue;
             }
             if let Some((req_p, added, headers_p)) = st.complete_by_easy(msg.easy as usize, msg.result) {
-                let easy = Easy(ptr::NonNull::new_unchecked(msg.easy));
+                let Some(easy_nn) = ptr::NonNull::new(msg.easy) else {
+                    continue;
+                };
+                let easy = Easy(easy_nn);
                 if msg.result == SC_OK {
                     let req = &mut *(req_p as *mut CSiftCurlReq);
                     req.status = curl_response_code(c, easy);
@@ -531,19 +534,23 @@ pub(crate) fn sift_rs_curl_perform_once(
             _pad: [0; 7],
         };
         let mut status: c_long = 0;
-        let crc = {
-            let mut code = curl_set_options(c, Easy(ptr::NonNull::new_unchecked(cr.easy)), req, &mut x, &hdrs);
-            if code == SC_OK {
-                code = (cr.easy_perform)(cr.easy);
+        let crc = match ptr::NonNull::new(cr.easy) {
+            Some(easy_nn) => {
+                let easy = Easy(easy_nn);
+                let mut code = curl_set_options(c, easy, req, &mut x, &hdrs);
+                if code == SC_OK {
+                    code = (cr.easy_perform)(cr.easy);
+                }
+                if code == SC_OK {
+                    status = curl_response_code(c, easy);
+                }
+                code
             }
-            if code == SC_OK {
-                status = curl_response_code(c, Easy(ptr::NonNull::new_unchecked(cr.easy)));
-            }
-            if !hdrs.0.is_null() {
-                (cr.slist_free_all)(hdrs.0);
-            }
-            code
+            None => SC_ABORTED_BY_CALLBACK,
         };
+        if !hdrs.0.is_null() {
+            (cr.slist_free_all)(hdrs.0);
+        }
         req.status = status;
         out.again = (crc == SC_OK && curl_is_transient_status(status)) || curl_is_transient_error(crc);
         out.retry_after_s = x.retry_after_s;

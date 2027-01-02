@@ -90,6 +90,22 @@ struct ParWorker {
     indexlock: c_int,
     restored: bool,
 }
+impl Default for ParWorker {
+    fn default() -> Self {
+        Self {
+            toc: ptr::null_mut(),
+            shared: ptr::null_mut(),
+            parts: ptr::null_mut(),
+            heap: ptr::null_mut(),
+            index: ptr::null_mut(),
+            info: ptr::null_mut(),
+            snapshot: ptr::null_mut(),
+            heaplock: 0,
+            indexlock: 0,
+            restored: false,
+        }
+    }
+}
 
 const MAX_ALLOC_SIZE: i64 = 0x3fff_ffff;
 const ROWBUF_MAX_ROWS: i64 = MAX_ALLOC_SIZE / SIFT_BOUND_BYTES as i64;
@@ -114,17 +130,17 @@ unsafe extern "C-unwind" {
     fn sift_test_wait(key: c_int);
 }
 
-unsafe fn tail_reclaimable_blocks(
-    rel: *mut HostRel,
+fn tail_reclaimable_blocks(
+    rel: &HostRel,
     hw: u32,
     nblocks: u32,
     coarse: &CSiftTailCoarse,
     matured_out: &mut u64,
 ) -> u64 {
-    // SAFETY: `rel` is a valid open relation; mirrors `tail_reclaimable_blocks` in `compact.c`.
     unsafe {
+        let rel_ptr = rel.as_ptr();
         let mut matured = 0u64;
-        let mut suffix = sift_fsm_suffix_blocks(&*rel, nblocks, &mut matured);
+        let mut suffix = sift_fsm_suffix_blocks(rel, nblocks, &mut matured);
         let room = coarse.reusable + matured;
         *matured_out = matured;
         if suffix < u64::from(nblocks)
@@ -133,7 +149,7 @@ unsafe fn tail_reclaimable_blocks(
         {
             let end = if u64::from(nblocks) > suffix { nblocks - suffix as u32 } else { 0 };
             if end > 0 {
-                suffix += sift_fsm_tail_pending_meta_blocks(&*rel, end);
+                suffix += sift_fsm_tail_pending_meta_blocks(rel, end);
             }
         }
         if (suffix > 0 && nblocks > hw)
@@ -145,12 +161,12 @@ unsafe fn tail_reclaimable_blocks(
         let cx = sift_mem_allocset_create(pg::CurrentMemoryContext, c"sift tail preview".as_ptr());
         let old = pg::CurrentMemoryContext;
         pg::CurrentMemoryContext = cx;
-        (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(rel);
+        (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(rel_ptr);
         let preview = guard(|| {
-            let meta = sift_col_meta_read(rel);
+            let meta = sift_col_meta_read(rel_ptr);
             let mut key = [0u8; SIFT_BOUND_BYTES];
-            let slab_start = sift_tail_slab_run_start(&*rel, hw);
-            let t = sift_tail_collect(&*rel, &meta, slab_start, &mut key, None);
+            let slab_start = sift_tail_slab_run_start(rel, hw);
+            let t = sift_tail_collect(rel, &meta, slab_start, &mut key, None);
             let mut cut = 0u32;
             let mut pick = sift_f2_wire::tail_plan::Pick::default();
             let lo_cut = hw - (room.min(u64::from(hw)) as u32);
@@ -172,7 +188,7 @@ unsafe fn tail_reclaimable_blocks(
                 suffix
             }
         });
-        (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(rel);
+        (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(rel_ptr);
         pg::CurrentMemoryContext = old;
         pg::MemoryContextDelete(cx);
         match preview {
@@ -204,7 +220,7 @@ pub unsafe extern "C" fn sift_f2v_tail_tier(rel: *mut HostRel) -> c_int {
             return -1;
         }
         let mut matured = 0u64;
-        let suffix = tail_reclaimable_blocks(rel, hw, nblocks, &coarse, &mut matured);
+        let suffix = tail_reclaimable_blocks(&*rel, hw, nblocks, &coarse, &mut matured);
         if (suffix == 0 || (nblocks <= hw && !sift_fsm_tail_enough(suffix, nblocks, false)))
             && !sift_fsm_tail_enough(matured, nblocks, false)
         {
@@ -222,9 +238,10 @@ pub unsafe extern "C" fn sift_f2v_tail_tier(rel: *mut HostRel) -> c_int {
 pub unsafe fn sift_compact_par_worker(seg: *mut DsmSegment, toc: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: PostgreSQL invokes this parallel worker entry with live DSM segment and TOC pointers.
     guard(|| unsafe {
-        let mut w: ParWorker = core::mem::zeroed();
+        let mut w = ParWorker::default();
         (crate::host::bindings().crt.sift_par_worker_begin)((&raw mut w).cast(), toc.cast());
-        pg::SharedFileSetAttach(w.shared.cast::<u8>().add(140).cast(), seg.cast());
+        let shared = sift_pg_base::guard::opt_slice_mut(w.shared.cast::<u8>(), 140 + size_of::<pg::SharedFileSet>());
+        pg::SharedFileSetAttach(shared[140..].as_mut_ptr().cast(), seg.cast());
         let rel = if !w.index.is_null() { w.index } else { w.heap };
         sift_compact_par_run_shares(&*rel, w.shared, w.parts);
         (crate::host::bindings().crt.sift_par_worker_end)((&raw mut w).cast());
@@ -236,7 +253,7 @@ pub unsafe fn sift_compact_par_worker(seg: *mut DsmSegment, toc: *mut c_void) ->
 pub unsafe fn sift_maint_partition_worker(_seg: *mut DsmSegment, toc: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: PostgreSQL invokes this parallel worker entry with a live TOC pointer.
     guard(|| unsafe {
-        let mut w: ParWorker = core::mem::zeroed();
+        let mut w = ParWorker::default();
         (crate::host::bindings().crt.sift_par_worker_begin)((&raw mut w).cast(), toc.cast());
         let q = &*w.shared.cast::<CMaintQueue>();
         sift_pg_sys::version::tranche_register(q.commit_tranche, SIFT_MAINT_COMMIT_TRANCHE.as_ptr());
@@ -308,9 +325,10 @@ pub extern "C" fn sift_f2c_gate_compact() {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2c_gate_release() {
     #[cfg(feature = "testing")]
-    // SAFETY: test gate hook.
-    if unsafe { sift_test_release_gate.load(Ordering::Relaxed) } {
-        unsafe { sift_test_wait(6) };
+    unsafe {
+        if sift_test_release_gate.load(Ordering::Relaxed) {
+            sift_test_wait(6);
+        }
     }
 }
 
@@ -359,11 +377,8 @@ pub unsafe extern "C" fn sift_f2c_bridge_slots_finish(list: *mut pg::List, commi
         if list.is_null() {
             return;
         }
-        let len = (*list).length.max(0) as usize;
-        let elems = (*list).elements;
-        for i in 0..len {
-            let slot = (*elems.add(i)).int_value;
-            (crate::host::bindings().scope.sift_f2s_bridge_finish)(slot, committed);
+        for cell in sift_pg_base::guard::opt_slice((*list).elements, (*list).length.max(0) as usize) {
+            (crate::host::bindings().scope.sift_f2s_bridge_finish)(cell.int_value, committed);
         }
     }
 }
@@ -463,11 +478,9 @@ pub unsafe extern "C" fn sift_f2c_par_fileset_init(fs: *mut pg::SharedFileSet, p
 pub unsafe extern "C" fn sift_f2c_par_finish_workers(pcxt: *mut pg::ParallelContext, cx: *mut HostMemCtx) -> bool {
     // SAFETY: `pcxt` and `cx` are valid PostgreSQL pointers.
     unsafe {
-        let n = (*pcxt).nworkers_launched;
         let mut space = false;
-        for i in 0..n {
-            let handle = (*(*pcxt).worker.add(i as usize)).bgwhandle;
-            if let Err(e) = guard(|| pg::WaitForBackgroundWorkerShutdown(handle)) {
+        for w in sift_pg_base::guard::opt_slice((*pcxt).worker, (*pcxt).nworkers_launched.max(0) as usize) {
+            if let Err(e) = guard(|| pg::WaitForBackgroundWorkerShutdown(w.bgwhandle)) {
                 pg::CurrentMemoryContext = cx.cast();
                 let err: SiftError = e.into();
                 if let Some(rep) = err.report() {
@@ -489,16 +502,16 @@ pub unsafe extern "C" fn sift_f2c_par_write_wide(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `fs`, `ext` (of length `n`), and `err` are valid.
-    let res = guard(|| unsafe {
-        let name = format!("sift_compact_wide.{share}\0");
-        let f = pg::BufFileCreateFileSet(&mut (*fs).fs, name.as_ptr().cast());
-        pg::BufFileWrite(f, ext.cast(), (n as usize) * size_of::<CSiftExtent>());
-        pg::BufFileClose(f);
-    })
-    .map_err(SiftError::from);
-    // SAFETY: `err` is null or a valid writable `SiftErrBuf`.
-    super::write_status(unsafe { err.as_mut() }, res)
+    unsafe {
+        let res = guard(|| {
+            let name = format!("sift_compact_wide.{share}\0");
+            let f = pg::BufFileCreateFileSet(&mut (*fs).fs, name.as_ptr().cast());
+            pg::BufFileWrite(f, ext.cast(), (n as usize) * size_of::<CSiftExtent>());
+            pg::BufFileClose(f);
+        })
+        .map_err(SiftError::from);
+        super::write_status(err.as_mut(), res)
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -529,15 +542,15 @@ pub unsafe extern "C" fn sift_f2v_par_drain_begin(
     prev: *mut *mut pg::LWLock,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `rel`, `q`, `prev`, and `err` are valid.
-    let res = guard(|| unsafe {
-        pg::LockRelation(rel.cast(), mode);
-        *prev = sift_maint_par_commit_lock_ptr;
-        sift_maint_par_commit_lock_ptr = (*q).commit_lock.as_mut_ptr().cast();
-    })
-    .map_err(SiftError::from);
-    // SAFETY: `err` is null or a valid writable `SiftErrBuf`.
-    super::write_status(unsafe { err.as_mut() }, res)
+    unsafe {
+        let res = guard(|| {
+            pg::LockRelation(rel.cast(), mode);
+            *prev = sift_maint_par_commit_lock_ptr;
+            sift_maint_par_commit_lock_ptr = (*q).commit_lock.as_mut_ptr().cast();
+        })
+        .map_err(SiftError::from);
+        super::write_status(err.as_mut(), res)
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -561,15 +574,18 @@ pub unsafe extern "C" fn sift_f2v_vm_read_page(heap: *mut HostRel, blk: u32, wor
             ptr::null_mut(),
         );
         pg::LockBuffer(buf, pg::BufferLockMode::BUFFER_LOCK_SHARE);
-        ptr::write_bytes(words.cast::<u8>(), 0, BLCKSZ);
-        ptr::copy_nonoverlapping(pg::BufferGetPage(buf).cast::<u8>().add(24), words.cast::<u8>(), SIFT_VM_MAPSIZE);
+        let dst = sift_pg_base::guard::opt_slice_mut(words.cast::<u8>(), BLCKSZ);
+        let src = sift_pg_base::guard::opt_slice(pg::BufferGetPage(buf).cast::<u8>(), BLCKSZ);
+        dst.fill(0);
+        if let (Some(d), Some(s)) = (dst.get_mut(..SIFT_VM_MAPSIZE), src.get(24..24 + SIFT_VM_MAPSIZE)) {
+            d.copy_from_slice(s);
+        }
         pg::UnlockReleaseBuffer(buf);
         #[cfg(feature = "testing")]
         sift_vm_page_reads.fetch_add(1, Ordering::Relaxed);
         #[cfg(target_endian = "big")]
-        for w in 0..(SIFT_VM_MAPSIZE / size_of::<u64>()) {
-            let p = words.add(w);
-            *p = (*p).swap_bytes();
+        for w in sift_pg_base::guard::opt_slice_mut(words, SIFT_VM_MAPSIZE / size_of::<u64>()) {
+            *w = w.swap_bytes();
         }
     }
 }

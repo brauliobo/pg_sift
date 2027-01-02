@@ -154,12 +154,8 @@ pub(crate) fn revalidate_policies() -> Result<(), SiftError> {
         POLICY_SESSION.with(|s| s.borrow_mut().apply_revalidation(slot_id, sig.as_ref()));
         if found {
             unsafe {
-                if !now.uri.is_null() {
-                    sift_host_free(now.uri);
-                }
-                if !now.endpoint.is_null() {
-                    sift_host_free(now.endpoint);
-                }
+                sift_pg_base::guard::free_opt(now.uri);
+                sift_pg_base::guard::free_opt(now.endpoint);
             }
         }
     }
