@@ -1,5 +1,5 @@
 use super::bsort::{BlockSort, BsEntry, SIFT_PAR_MAX_THREADS, SortMode};
-use super::host::sift_apc_bsort_par_run;
+use super::host::bsort_par_run;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -105,7 +105,7 @@ pub(super) fn bsort_sort_in_memory(s: &mut BlockSort) -> Result<(), SiftError> {
                 next_slice: AtomicU32::new(0),
                 stop: AtomicU32::new(0),
             };
-            host_result!(sift_apc_bsort_par_run(nt, bsort_par_worker, bsort_par_stop, ptr::addr_of_mut!(job).cast(),))?;
+            bsort_par_run(nt, bsort_par_worker, bsort_par_stop, ptr::addr_of_mut!(job).cast())?;
 
             let mut bounds = [0usize; SIFT_PAR_MAX_THREADS + 1];
             for (t, slot) in bounds.iter_mut().enumerate().take(nt as usize + 1) {

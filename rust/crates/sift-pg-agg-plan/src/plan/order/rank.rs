@@ -1,7 +1,7 @@
 use super::bsort::OwnedBlockSort;
 use super::host::{
-    sift_apc_rank_apply_cmp, sift_apc_rank_clear_slot, sift_apc_rank_cxt_reset, sift_apc_rank_detoast,
-    sift_apc_rank_exec_child, sift_apc_rank_rstat_skip, sift_apc_rank_store_tuple, work_mem_bytes,
+    rank_rstat_skip, sift_apc_rank_apply_cmp, sift_apc_rank_clear_slot, sift_apc_rank_cxt_reset, sift_apc_rank_detoast,
+    sift_apc_rank_exec_child, sift_apc_rank_store_tuple, work_mem_bytes,
 };
 use super::rank_tail::{
     datum_raw_bytes, rank_cmp_direct, rank_demote_varied, rank_direct_isnull, rank_direct_put, rank_free_hash,
@@ -656,7 +656,7 @@ pub fn rank_fill(st: &mut RankState<'_>) -> Result<(), SiftError> {
             st.mem = st.bytes + st.key_bytes + n * size_of::<u32>();
             st.current = 0;
             st.eof = false;
-            sift_apc_rank_rstat_skip();
+            rank_rstat_skip();
         } else {
             rank_demote_varied(st);
             if st.keys[0].kind == RankKeyKind::Raw {

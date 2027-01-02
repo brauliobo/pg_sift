@@ -3,7 +3,7 @@ use super::bsort_sort::bsort_sort_in_memory;
 pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
 use crate::pg::NodeOpt;
 use crate::plan::order::host::{
-    ord_ctx_mem, phase_visit, sift_apc_bsort_ctx_delete, sift_apc_bsort_ctx_new, sift_apc_bsort_pfree,
+    bsort_ctx_new, ord_ctx_mem, phase_visit, sift_apc_bsort_ctx_delete, sift_apc_bsort_pfree,
     sift_apc_bsort_tuple_free, sift_bsort_tuple_init, sift_tgv_bsort_put_slot_extract,
 };
 use core::ffi::{c_int, c_void};
@@ -377,12 +377,9 @@ fn begin_sort<'pg>(
     random_access: bool,
     init: impl FnOnce(McxtRef<'_>) -> Result<SortMode, SiftError>,
 ) -> Result<OwnedBlockSort<'pg>, SiftError> {
-    let (mut cx, mut run_rows) = (ptr::null_mut(), u32::MAX);
-    // SAFETY: caller provides a valid parent memory context (or null for current).
-    let owner = unsafe {
-        host_result!(sift_apc_bsort_ctx_new(parent.as_ptr(), &mut cx, &mut run_rows))?;
-        PgMemCtx::from_owned(cx).ok_or_else(|| SiftError::invariant("missing block sort context"))?
-    };
+    let (cx, run_rows) = bsort_ctx_new(parent.as_ptr())?;
+    // SAFETY: `bsort_ctx_new` returns a newly created owned memory context.
+    let owner = unsafe { PgMemCtx::from_owned(cx).ok_or_else(|| SiftError::invariant("missing block sort context"))? };
     let mode = init(owner.mcxt())?;
     let sort = owner
         .mcxt()

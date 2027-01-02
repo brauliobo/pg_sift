@@ -135,3 +135,51 @@ pub fn fast_phase(index: u64) -> u64 {
     }
     id
 }
+
+#[cfg(feature = "testing")]
+const ORD_PHASE_SPECS: [&[u8]; 11] = [
+    b"grow_run_buffer.visits",
+    b"run_room.visits",
+    b"finish_run.visits",
+    b"write_run_record.visits",
+    b"bsort_spill_current_run.visits",
+    b"row_buffer.visits",
+    b"heap_init_runs.visits",
+    b"merge_group.visits",
+    b"bsort_materialize_random_file.visits",
+    b"bsort_merge_runs.visits",
+    b"read_random_row.visits",
+];
+
+/// Records a visit for order-merge phase `which` (`0..11`).
+pub fn ord_phase_visit(which: u32) {
+    #[cfg(feature = "testing")]
+    {
+        static TABLE: OnceLock<[usize; 11]> = OnceLock::new();
+        let table = TABLE.get_or_init(|| {
+            let (phases, resources) = (phases(), resources());
+            let mut out = [usize::MAX; 11];
+            for (i, res) in resources.iter().enumerate() {
+                let Some(rid) = res.id.get().map(CStr::to_bytes) else { continue };
+                let Some(p) = phases.get(res.phase as usize).and_then(|p| p.id.get()).map(CStr::to_bytes) else {
+                    continue;
+                };
+                if p != b"agg.order.merge" {
+                    continue;
+                }
+                if let Some(k) = ORD_PHASE_SPECS.iter().position(|&want| rid == want) {
+                    out[k] = i;
+                }
+            }
+            out
+        });
+        if let Some(&id) = table.get(which as usize).filter(|&&id| id < 4096) {
+            // SAFETY: single-backend visit counter array.
+            unsafe {
+                sift_backend_visits[id] = sift_backend_visits[id].wrapping_add(1);
+            }
+        }
+    }
+    #[cfg(not(feature = "testing"))]
+    let _ = which;
+}

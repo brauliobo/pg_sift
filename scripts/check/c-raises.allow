@@ -373,10 +373,6 @@ sift_hybrid_init
 sift_jrnl_explicit
 sift_jrnl_memo_valid
 sift_jrnl_shm
-sift_keyed_bump_expr
-sift_keyed_bump_type
-sift_keyed_epochs
-sift_keyed_generation
 sift_ks_cache_register
 sift_ks_cache_resync_commit
 sift_ks_drop_page_events

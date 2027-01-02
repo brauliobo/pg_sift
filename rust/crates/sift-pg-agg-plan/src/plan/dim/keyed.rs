@@ -87,8 +87,7 @@ struct ScopeLockGuard<'a> {
 
 impl ScopeLockGuard<'_> {
     fn lock(set: u32, exclusive: bool) -> Result<Self, SiftError> {
-        let mut ways_ptr = ptr::null_mut();
-        keyed_call(|eb| sift_keyed_scope_lock(set, exclusive, &mut ways_ptr, eb))?;
+        let ways_ptr = crate::hooks::keyed_shm_scope_lock(set, exclusive)?.cast::<CShmKeyedScope>();
         // SAFETY: `ways_ptr` is either null or points to `KEYED_SCOPE_WAYS` entries held under the scope lock.
         let ways = unsafe { opt_slice_mut(ways_ptr, KEYED_SCOPE_WAYS) };
         Ok(Self { ways })
@@ -97,7 +96,7 @@ impl ScopeLockGuard<'_> {
 
 impl Drop for ScopeLockGuard<'_> {
     fn drop(&mut self) {
-        sift_keyed_scope_unlock();
+        crate::hooks::keyed_shm_scope_unlock();
     }
 }
 
@@ -197,20 +196,6 @@ unsafe extern "C" {
         len: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    safe fn sift_keyed_attach(create: bool, attached: &mut bool, err: &mut SiftErrBuf) -> SiftStatus;
-    safe fn sift_keyed_bump_expr();
-    safe fn sift_keyed_bump_type();
-    fn sift_keyed_probes() -> *mut c_void;
-    safe fn sift_keyed_size(bytes: &mut u64, err: &mut SiftErrBuf) -> SiftStatus;
-    safe fn sift_keyed_epochs(expr: &mut u64, typ: &mut u64) -> bool;
-    safe fn sift_keyed_generation(generation: &mut u64, tick: &mut u64);
-    safe fn sift_keyed_scope_lock(
-        set: u32,
-        exclusive: bool,
-        ways: &mut *mut CShmKeyedScope,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-    safe fn sift_keyed_scope_unlock();
     safe fn sift_keyed_project(
         ps: PgRef<'_, PlanState>,
         wrappers: *const PgRef<'_, PlanState>,
@@ -220,8 +205,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 pub fn shm_epochs() -> Option<(u64, u64)> {
-    let (mut expr, mut typ) = (0, 0);
-    sift_keyed_epochs(&mut expr, &mut typ).then_some((expr, typ))
+    crate::hooks::keyed_shm_epochs()
 }
 pub fn keyed_shm_find(
     set: u32,
@@ -469,8 +453,7 @@ pub fn keyed_shm_upsert(
             CSiftConnStamp { lineage: raced_stamp.lineage, xmin: raced_stamp.xmin, reserved: raced_stamp.reserved },
         ))),
         ScopeUpsertPlan::Install { way, replace_key } => {
-            let (mut new_gen, mut tick) = (0, 0);
-            sift_keyed_generation(&mut new_gen, &mut tick);
+            let (new_gen, tick) = crate::hooks::keyed_shm_generation();
             let mut slot: ScopeSlot = guard.ways[way].into();
             apply_scope_install(sift_agg_vexpr::dim_cache_keyed::ApplyScopeInstallArgs {
                 slot: &mut slot,
@@ -496,14 +479,14 @@ pub fn keyed_shm_lookup(pkey: &CShmKeyedProbeKey, phash: u64) -> Option<CShmKeye
             sift_pg_base::guard::copy_opt(src.cast::<u8>(), core::ptr::from_mut(&mut pval).cast(), probe_bytes(&*src));
         };
         let key = sift_pg_base::guard::opt_slice(core::ptr::from_ref(pkey).cast(), size_of_val(pkey));
-        sift_shm_dhash_visit(&*sift_keyed_probes().cast(), key, phash, read)
+        sift_shm_dhash_visit(&*crate::hooks::keyed_shm_probes().cast(), key, phash, read)
     };
     found.then_some(pval)
 }
 pub fn keyed_shm_insert(pkey: &CShmKeyedProbeKey, phash: u64, pval: &CShmKeyedProbeVal) {
-    // SAFETY: `sift_keyed_probes()` returns the attached shared dhash; `pkey` and `pval` are valid stack values.
+    // SAFETY: `keyed_shm_probes()` returns the attached shared dhash; `pkey` and `pval` are valid stack values.
     unsafe {
-        let probes = &*sift_keyed_probes().cast();
+        let probes = &*crate::hooks::keyed_shm_probes().cast();
         let store = &mut |value: &[core::cell::Cell<u8>], created| {
             if created {
                 sift_pg_base::guard::copy_opt(
@@ -518,8 +501,7 @@ pub fn keyed_shm_insert(pkey: &CShmKeyedProbeKey, phash: u64, pval: &CShmKeyedPr
     }
 }
 pub fn keyed_shm_note_bytes() -> Result<(), SiftError> {
-    let mut bytes = 0;
-    keyed_call(|eb| sift_keyed_size(&mut bytes, eb))?;
+    let bytes = crate::hooks::keyed_shm_size()?;
     note_mapped_bytes(c"sift_keyed_dim_1", bytes);
     Ok(())
 }
@@ -601,13 +583,11 @@ pub fn keyed_local_probe_keep(k: &RsKeyedDim<'_>, kbytes: &[u8], rbytes: Option<
 }
 
 pub fn shm_bump_expr() {
-    sift_keyed_bump_expr();
+    crate::hooks::keyed_shm_bump_expr();
 }
 pub fn shm_bump_type() {
-    sift_keyed_bump_type();
+    crate::hooks::keyed_shm_bump_type();
 }
 pub fn shm_attach(create: bool) -> Result<bool, SiftError> {
-    let mut attached = false;
-    keyed_call(|eb| sift_keyed_attach(create, &mut attached, eb))?;
-    Ok(attached)
+    crate::hooks::keyed_shm_attach(create)
 }

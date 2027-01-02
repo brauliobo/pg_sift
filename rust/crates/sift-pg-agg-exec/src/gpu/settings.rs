@@ -3,13 +3,14 @@ use core::ffi::{CStr, c_char};
 use core::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
 pub use sift_gpu::scan_exec::GPU_MODE_AUTO;
 use sift_gpu::scan_exec::{GPU_MODE_OFF, GPU_MODE_ON};
-unsafe extern "C" {
-    // Variables of C that only the thread of the backend changes.
-    safe static sift_gpu_mode: AtomicI32;
-    safe static sift_gpu_min_rows: AtomicI32;
-    safe static sift_gpu_cache_mb: AtomicI32;
-    safe static sift_gpu_device: AtomicPtr<c_char>;
-}
+#[unsafe(no_mangle)]
+pub static sift_gpu_mode: AtomicI32 = AtomicI32::new(GPU_MODE_OFF);
+#[unsafe(no_mangle)]
+pub static sift_gpu_min_rows: AtomicI32 = AtomicI32::new(1_000_000);
+#[unsafe(no_mangle)]
+pub static sift_gpu_cache_mb: AtomicI32 = AtomicI32::new(256);
+#[unsafe(no_mangle)]
+pub static sift_gpu_device: AtomicPtr<c_char> = AtomicPtr::new(core::ptr::null_mut());
 /// `off`, `auto` or `on`, as [`sift_gpu::scan_exec`] numbers them.
 pub fn mode() -> i32 {
     sift_gpu_mode.load(Ordering::Relaxed)

@@ -5,6 +5,8 @@ pub mod combiner;
 #[cfg(feature = "host-pg")]
 pub mod dhash;
 #[cfg(feature = "host-pg")]
+pub mod keyed;
+#[cfg(feature = "host-pg")]
 pub mod lease;
 #[cfg(feature = "host-pg")]
 pub mod manifest_epoch;

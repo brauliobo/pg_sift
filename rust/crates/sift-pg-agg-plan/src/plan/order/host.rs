@@ -9,6 +9,7 @@ pub use crate::hooks::{
 use core::ffi::{c_int, c_void};
 use sift_abi::handles::BsTupleCtx;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub use sift_pg_agg_abi::externs::{
     sift_tgv_bsort_put_slot_extract, sift_tgv_clear_slot as sift_apc_bsort_clear_slot,
     sift_tgv_clear_slot as sift_apc_rank_clear_slot, sift_tgv_store_min_tuple as sift_apc_bsort_store_slot,
@@ -17,21 +18,8 @@ pub use sift_pg_agg_abi::externs::{
 pub use sift_pg_agg_exec::shared::externs::sift_apc_rank_cxt_new;
 unsafe extern "C" {
     pub fn sift_apc_bsort_tuple_free(tuple_ctx: *mut BsTupleCtx);
-    pub fn sift_apc_bsort_par_run(
-        nt: c_int,
-        worker: unsafe extern "C" fn(c_int, *mut c_void),
-        stop: unsafe extern "C" fn(*mut c_void),
-        ctx: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_apc_rank_rstat_skip();
 }
 sift_pg_base::pg_status! {
-    pub fn sift_apc_bsort_ctx_new(
-        parent: *mut sift_abi::HostMemCtx,
-        cx_out: *mut *mut sift_abi::HostMemCtx,
-        run_rows_out: *mut u32,
-    );
     pub fn sift_bsort_tuple_init(
         cx: *mut sift_abi::HostMemCtx,
         desc: *mut sift_abi::PgTupleDesc,
@@ -45,10 +33,58 @@ sift_pg_base::pg_status! {
     );
 }
 
+pub(super) fn bsort_ctx_new(parent: *mut sift_abi::HostMemCtx) -> Result<(*mut sift_abi::HostMemCtx, u32), SiftError> {
+    // SAFETY: `parent` is null or a valid `MemoryContext`.
+    let cx = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::hooks::sift_mem_allocset_exact_create_export(parent, c"sift block sort".as_ptr())
+        })?
+    };
+    let run_rows = sift_pg_base::c::limit_of(c"bsort_run_rows", i64::from(u32::MAX)) as u32;
+    Ok((cx, run_rows))
+}
+
+/// # Safety
+/// `worker` and `stop` must accept `ctx` across threads until this function returns.
+pub(super) unsafe fn bsort_par_run(
+    nt: c_int,
+    worker: unsafe extern "C" fn(c_int, *mut c_void),
+    stop: unsafe extern "C" fn(*mut c_void),
+    ctx: *mut c_void,
+) -> Result<(), SiftError> {
+    struct PoolWait;
+    impl Drop for PoolWait {
+        fn drop(&mut self) {
+            crate::hooks::sift_par_pool_wait();
+        }
+    }
+    // SAFETY: caller upholds thread-safety of `worker`, `stop`, and `ctx`.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::hooks::sift_par_pool_start(nt, worker, stop, ctx);
+        })?;
+        let _wait = PoolWait;
+        sift_pg_base::pg::pg_try_call(|| worker(0, ctx))
+    }
+}
+
+#[inline]
+pub(super) fn rank_rstat_skip() {
+    #[cfg(feature = "testing")]
+    {
+        unsafe extern "C" {
+            static mut sift_preagg_read_stats: [u64; 24];
+        }
+        // SAFETY: single-backend test stats counter (`rank_sort_skips` is field 20).
+        unsafe {
+            sift_preagg_read_stats[20] = sift_preagg_read_stats[20].wrapping_add(1);
+        }
+    }
+}
+
 #[inline]
 pub(super) fn phase_visit(which: u32) {
-    // SAFETY: sift_ord_phase_visit bounds-checks `which` and updates a backend counter without raising.
-    unsafe { ord_phase_visit(which) };
+    ord_phase_visit(which);
 }
 
 #[inline]
