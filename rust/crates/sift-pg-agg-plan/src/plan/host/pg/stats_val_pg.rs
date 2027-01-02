@@ -193,13 +193,18 @@ pg_direct!(pub(crate) datum_hash(value: u64, byval: i64, len: i64) -> u64 => {
     }
 });
 
-pg_direct!(pub(crate) packed_bytes(value: u64) -> ApPacked => {
-    let t = pg::pg_detoast_datum_packed(value as usize as *mut pg::varlena);
-    ApPacked {
+pg_direct!(raw pub(crate) packed_bytes(value: u64) -> ApPacked => {
+    let raw = value as usize as *mut pg::varlena;
+    let t = if pg::VARATT_IS_EXTERNAL(raw.cast()) || pg::VARATT_IS_COMPRESSED(raw.cast()) {
+        try_pg(|| pg::pg_detoast_datum_packed(raw))?
+    } else {
+        raw
+    };
+    Ok(ApPacked {
         data: pg::VARDATA_ANY(t.cast()).cast_mut().cast(),
         packed: t.cast(),
         len: pg::VARSIZE_ANY_EXHDR(t.cast()) as u64,
-    }
+    })
 });
 
 pg_direct!(pub(crate) bytea_const(len: u64, data: NodeOpt<'_>) -> Ptr => {

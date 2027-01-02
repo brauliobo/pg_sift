@@ -4,11 +4,11 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::{borrow::PgRef, mcxt_current};
 use sift_pg_sys::pg::{
-    self, ATTSTATSSLOT_VALUES, ArrayMetaState, ArrayType, AttStatsSlot, BTEqualStrategyNumber, BTREE_AM_OID, BoolExpr,
-    BoolExprType, C_COLLATION_OID, DATEOID, DEFAULT_COLLATION_OID, FmgrInfo, FunctionCallInfoBaseData, Interval,
-    InvalidOid, JB_FOBJECT, Jsonb, JsonbValue, List, ListCell, MAXIMUM_ALIGNOF, Node, NodeTag, NullableDatum,
-    PointerGetDatum, Relation, STATISTIC_KIND_HISTOGRAM, SysCacheIdentifier, TIMESTAMPOID, TIMESTAMPTZOID,
-    USECS_PER_DAY, VARDATA_ANY, VARSIZE, VARSIZE_ANY_EXHDR, jbvType, varlena,
+    self, ATTSTATSSLOT_VALUES, ArrayMetaState, ArrayType, AttStatsSlot, BTEqualStrategyNumber, BoolExpr, BoolExprType,
+    C_COLLATION_OID, DATEOID, DEFAULT_COLLATION_OID, FmgrInfo, FunctionCallInfoBaseData, Interval, InvalidOid,
+    JB_FOBJECT, Jsonb, JsonbValue, List, ListCell, MAXIMUM_ALIGNOF, Node, NodeTag, NullableDatum, PointerGetDatum,
+    Relation, STATISTIC_KIND_HISTOGRAM, SysCacheIdentifier, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, VARDATA_ANY,
+    VARSIZE, VARSIZE_ANY_EXHDR, jbvType, varlena,
 };
 
 #[repr(C)]
@@ -39,14 +39,14 @@ macro_rules! agg {
 }
 
 leaf_try!(AggQualPrivateStrategy, |r| {
-    let fam = if r.flag0 { pg::get_opclass_family(pg::GetDefaultOpClass(r.oid1, BTREE_AM_OID)) } else { r.oid1 };
+    let fam = if r.flag0 { (crate::host::bindings().crt.sift_default_btree_opfamily)(r.oid1) } else { r.oid1 };
     let st = if !r.flag2 && fam != InvalidOid { pg::get_op_opfamily_strategy(r.oid2, fam) } else { 0 };
     r.index0 =
         if st == 0 && r.flag1 && fam != InvalidOid { agg!(sift_agg_qual_private_strategy)(r.oid2, fam) } else { st };
     r.oid0 = fam;
 });
 leaf_try!(AggQualPrivateStrategy3011, |r| {
-    let fam = pg::get_opclass_family(pg::GetDefaultOpClass(r.oid1, BTREE_AM_OID));
+    let fam = (crate::host::bindings().crt.sift_default_btree_opfamily)(r.oid1);
     let (mut st, mut lt, mut rt) = (0, r.oid1, r.oid1);
     r.flag0 = if pg::op_in_opfamily(r.oid2, fam) {
         pg::get_op_opfamily_properties(r.oid2, fam, false, &raw mut st, &raw mut lt, &raw mut rt);

@@ -69,9 +69,17 @@ impl Default for OpCache {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct BtreeOpCache {
+    oid: u32,
+    opclass: u32,
+    opfamily: u32,
+}
+
 thread_local! {
     static TYPE_LAYOUT_CACHE: RefCell<[TypeLayoutCache; 256]> = RefCell::new([TypeLayoutCache::default(); 256]);
     static EQ_IMG_CACHE: RefCell<[EqImgCache; 256]> = RefCell::new([EqImgCache::default(); 256]);
+    static BTREE_OP_CACHE: RefCell<[BtreeOpCache; 256]> = RefCell::new([BtreeOpCache::default(); 256]);
     static OP_CACHE: RefCell<[OpCache; 256]> = RefCell::new([OpCache::default(); 256]);
     static MCV_SLOT: UnsafeCell<MaybeUninit<pg::AttStatsSlot>> = const { UnsafeCell::new(MaybeUninit::uninit()) };
 }
@@ -206,12 +214,41 @@ pub(crate) fn equal_image(oid: u32) -> Result<u64, SiftError> {
     Ok(u64::from(fetch_equal_image(oid)?))
 }
 
-pg_direct!(pub(crate) binary_coercible(source: u32, target: u32) -> u64 => u64::from(pg::IsBinaryCoercible(source, target)));
-pg_direct!(pub(crate) btree_class(oid: u32) -> u64 => u64::from(pg::GetDefaultOpClass(oid, pg::BTREE_AM_OID)));
-pg_direct!(pub(crate) btree_family(oid: u32) -> u64 => {
-    let opc = pg::GetDefaultOpClass(oid, pg::BTREE_AM_OID);
-    if opc != 0 { u64::from(pg::get_opclass_family(opc)) } else { 0 }
-});
+pg_direct!(binary_coercible_slow(source: u32, target: u32) -> u64 => u64::from(pg::IsBinaryCoercible(source, target)));
+pg_direct!(opclass_family_raw(opc: u32) -> u32 => pg::get_opclass_family(opc));
+
+pub(crate) fn binary_coercible(source: u32, target: u32) -> Result<u64, SiftError> {
+    if source == target { Ok(1) } else { binary_coercible_slow(source, target) }
+}
+fn fetch_btree_op(oid: u32) -> Result<(u32, u32), SiftError> {
+    let opc = crate::hooks::default_btree_opclass(oid)?;
+    let opf = if opc != 0 { opclass_family_raw(opc)? } else { 0 };
+    Ok((opc, opf))
+}
+
+fn btree_op_cached(oid: u32) -> Result<(u32, u32), SiftError> {
+    if oid != 0 && oid < pg::FirstNormalObjectId {
+        let slot = (oid & 255) as usize;
+        if let Some(hit) = BTREE_OP_CACHE.with(|c| {
+            let entry = c.borrow()[slot];
+            (entry.oid == oid).then_some((entry.opclass, entry.opfamily))
+        }) {
+            return Ok(hit);
+        }
+        let (opclass, opfamily) = fetch_btree_op(oid)?;
+        BTREE_OP_CACHE.with(|c| c.borrow_mut()[slot] = BtreeOpCache { oid, opclass, opfamily });
+        return Ok((opclass, opfamily));
+    }
+    fetch_btree_op(oid)
+}
+
+pub(crate) fn btree_class(oid: u32) -> Result<u64, SiftError> {
+    Ok(u64::from(btree_op_cached(oid)?.0))
+}
+
+pub(crate) fn btree_family(oid: u32) -> Result<u64, SiftError> {
+    Ok(u64::from(btree_op_cached(oid)?.1))
+}
 
 pg_direct!(pub(crate) sort_operators(ty: u64, ordering: u64, equality: u64) -> ApSortOperators => {
     let (mut sort, mut eq, mut hashable) = (0u32, 0u32, false);

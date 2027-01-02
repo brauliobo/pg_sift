@@ -114,13 +114,47 @@ pub fn any_child<'a>(node: Expr<'a>, mut found: impl FnMut(Expr<'a>) -> Found) -
 /// Direct children as PostgreSQL's `expression_tree_walker` visits them (preserving list wrappers
 /// for `CaseExpr`, `FromExpr`, `Aggref`, and `WindowFunc` so callers never receive bare `CaseWhen`).
 pub fn expression_children<'a>(node: Expr<'a>) -> Result<Vec<Expr<'a>>, SiftError> {
-    if matches!(node.tag(), NodeTag::T_CaseExpr | NodeTag::T_FromExpr | NodeTag::T_Aggref | NodeTag::T_WindowFunc) {
-        // SAFETY: the callback gets the vector of `walked`, and the node is live.
-        return walked(|parts| unsafe {
-            sys::expression_tree_walker_impl(node.as_ptr().cast(), Some(add_part), parts)
-        });
-    }
     let mut items = Vec::new();
+    let tag = node.tag();
+    if matches!(tag, NodeTag::T_CaseExpr | NodeTag::T_FromExpr | NodeTag::T_Aggref | NodeTag::T_WindowFunc) {
+        // SAFETY: tag verified above; child pointers live inside the borrowed `node`.
+        unsafe {
+            let mut push = |ptr: *mut sys::Node| {
+                if let Some(child) = Expr::from_raw(ptr.cast()) {
+                    items.push(child);
+                }
+            };
+            match tag {
+                NodeTag::T_CaseExpr => {
+                    let c = &*node.as_ptr().cast::<sys::CaseExpr>();
+                    push(c.arg.cast());
+                    push(c.args.cast());
+                    push(c.defresult.cast());
+                }
+                NodeTag::T_FromExpr => {
+                    let f = &*node.as_ptr().cast::<sys::FromExpr>();
+                    push(f.fromlist.cast());
+                    push(f.quals);
+                }
+                NodeTag::T_Aggref => {
+                    let a = &*node.as_ptr().cast::<sys::Aggref>();
+                    push(a.aggdirectargs.cast());
+                    push(a.args.cast());
+                    push(a.aggorder.cast());
+                    push(a.aggdistinct.cast());
+                    push(a.aggfilter.cast());
+                }
+                NodeTag::T_WindowFunc => {
+                    let w = &*node.as_ptr().cast::<sys::WindowFunc>();
+                    push(w.args.cast());
+                    push(w.aggfilter.cast());
+                    push(w.runCondition.cast());
+                }
+                _ => {}
+            }
+        }
+        return Ok(items);
+    }
     any_child(node, |child| {
         items.push(child);
         Ok(false)

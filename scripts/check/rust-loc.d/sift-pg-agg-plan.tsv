@@ -1,4 +1,4 @@
-189162
+189212
 +1362	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +450	by_month all_dates generate_series and 2-col join support in two-level list-cube
 +5	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
@@ -37,3 +37,4 @@
 +899	postgres: exec: port remaining keyed, cohort, fuse, and bsort tuple code to Rust and delete bsort.c
 +29	sift-pg-bm25: type 85 unsafe fns as safe refs across bm25/agg-plan/ffi/f1/runtime and stream live2 checksum
 +1796	postgres: plan: port and delete path/hybrid.c
++50	agg-plan, storage, pg-base: recover q27..q41 Sift Aggregate regression (-17.6M insns)

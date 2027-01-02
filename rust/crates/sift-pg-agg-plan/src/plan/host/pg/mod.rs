@@ -29,12 +29,16 @@ pub(crate) fn try_pg<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
 
 macro_rules! pg_direct {
     ($vis:vis $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr) => {
+        $crate::plan::host::pg::pg_direct!(raw $vis $name($($arg: $ty),*) -> $ret => $crate::plan::host::pg::try_pg(|| { $body }));
+    };
+    (plain $vis:vis $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr) => {
+        $crate::plan::host::pg::pg_direct!(raw $vis $name($($arg: $ty),*) -> $ret => Ok({ $body }));
+    };
+    (raw $vis:vis $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr) => {
         #[inline]
         $vis fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
-            $crate::plan::host::pg::try_pg(|| {
-                // SAFETY: Caller supplies valid PostgreSQL handles/values for this backend call.
-                unsafe { $body }
-            })
+            // SAFETY: Caller supplies valid PostgreSQL handles/values for this backend call.
+            unsafe { $body }
         }
     };
 }

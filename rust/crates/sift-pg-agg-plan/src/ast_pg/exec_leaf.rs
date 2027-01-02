@@ -28,7 +28,7 @@ pg_direct!(pub init_expr(expr: Ptr, state: Ptr) -> Ptr => {
     pg::ExecInitExpr(expr.cast(), state.cast()).cast()
 });
 pg_direct!(pub(crate) init_qual(qual: Ptr, state: Ptr) -> Ptr => pg::ExecInitQual(qual.cast(), state.cast()).cast());
-pg_direct!(pub store_virtual(slot: Ptr) -> Ptr => {
+pg_direct!(plain pub store_virtual(slot: Ptr) -> Ptr => {
     let sl = slot.cast::<pg::TupleTableSlot>();
     (*sl).tts_flags &= !(pg::TTS_FLAG_EMPTY as u16);
     (*sl).tts_nvalid = (*(*sl).tts_tupleDescriptor).natts as i16;
@@ -41,7 +41,7 @@ pg_direct!(pub single_slot(desc: Ptr, minimal: i64) -> Ptr => {
     pg::MakeSingleTupleTableSlot(desc.cast(), ops).cast()
 });
 pg_direct!(pub(crate) null_tuple(slot: Ptr) -> Ptr => pg::ExecStoreAllNullTuple(slot.cast()).cast());
-pg_direct!(pub(crate) result_desc(state: NodeOpt<'_>) -> Ptr => {
+pg_direct!(plain pub(crate) result_desc(state: NodeOpt<'_>) -> Ptr => {
     (*PgRefOpt::as_ptr(state).cast::<pg::PlanState>()).ps_ResultTupleDesc.cast()
 });
 pub(crate) fn route_callback() -> Result<Ptr, SiftError> {
@@ -121,26 +121,35 @@ pg_direct!(pub(crate) exec_qual(expr: Ptr, context: Ptr, slot: Ptr) -> u64 => {
     (*ec).ecxt_scantuple = saved;
     u64::from(ok)
 });
-pg_direct!(pub(crate) slot_info(slot: Ptr, all: i64) -> ApSlotInfo => {
+pg_direct!(raw pub(crate) slot_info(slot: Ptr, all: i64) -> ApSlotInfo => {
     let s = slot.cast::<pg::TupleTableSlot>();
     let td = (*s).tts_tupleDescriptor;
     let natts = if td.is_null() { 0 } else { (*td).natts };
-    if all != 0 && natts > 0 {
-        pg::slot_getsomeattrs(s, natts);
+    if all != 0 && natts > i32::from((*s).tts_nvalid) {
+        try_pg(|| pg::slot_getsomeattrs(s, natts))?;
     }
     let is_null = s.is_null() || ((*s).tts_flags & (pg::TTS_FLAG_EMPTY as u16)) != 0;
-    ApSlotInfo {
+    Ok(ApSlotInfo {
         values: (*s).tts_values.cast(),
         nulls: (*s).tts_isnull.cast(),
         desc: td.cast(),
         is_null: u64::from(is_null),
         natts: natts.max(0) as u64,
-    }
+    })
 });
-pg_direct!(pub(crate) slot_attr(slot: Ptr, att: i64) -> ApEvalValue => {
-    let mut nl = false;
-    let val = pg::slot_getattr(slot.cast(), att as c_int, &mut nl);
-    ApEvalValue { value: val as u64, ty: 0, is_null: u64::from(nl) }
+pg_direct!(raw pub(crate) slot_attr(slot: Ptr, att: i64) -> ApEvalValue => {
+    let s = slot.cast::<pg::TupleTableSlot>();
+    if att > 0 && att <= i64::from((*s).tts_nvalid) {
+        let idx = (att - 1) as usize;
+        let val = *(*s).tts_values.add(idx);
+        let nl = *(*s).tts_isnull.add(idx);
+        return Ok(ApEvalValue { value: val as u64, ty: 0, is_null: u64::from(nl) });
+    }
+    try_pg(|| {
+        let mut nl = false;
+        let val = pg::slot_getattr(s, att as c_int, &mut nl);
+        ApEvalValue { value: val as u64, ty: 0, is_null: u64::from(nl) }
+    })
 });
 pg_direct!(pub(crate) minimal_tuple(slot: Ptr) -> ApMinimalTuple => {
     let sl = slot.cast::<pg::TupleTableSlot>();
@@ -157,7 +166,7 @@ struct ApScopeShell {
     rs: Ptr,
 }
 
-pg_direct!(pub(crate) scope_shell(shell: Ptr, state: Ptr, write: i64) -> Ptr => {
+pg_direct!(plain pub(crate) scope_shell(shell: Ptr, state: Ptr, write: i64) -> Ptr => {
     let sh = &mut *shell.cast::<ApScopeShell>();
     if write != 0 {
         sh.rs = state;
