@@ -299,10 +299,6 @@ void sift_cm_gp_phase_visit(int64 i0)
 uint16 sift_r3_gpw_aux_kll_explicit_k(void *aux, uint16 k) { return sift_aux_kll_explicit_k(aux, (uint16) k); }
 int sift_r3_gpw_f2_granule_rows(void) { return sift_f2_granule_rows(); }
 uint32 sift_r3_gpw_granule_tid_end(void *rec) { return sift_granule_tid_end(rec); }
-bool sift_r3_gpw_indexed_table(void *p0, int ncol_ids) {
-	Relation rel = p0;
-	return ncol_ids > 0 && rel->rd_rel->relkind != RELKIND_INDEX && rel->rd_rel->relhasindex;
-}
 void * sift_cm_gpw_join_fill_fn(void) { return (void *) r3_join_fill_cb; }
 uint32 sift_r3_gpw_part_zones_time_bounds(void *zones, int ng, int stride, int step, void *time_cols, void *tmin, void *tmax) { return sift_part_zones_time_bounds(zones, (int) ng, (int) stride, (int) step, time_cols, tmin, tmax); }
 void sift_cm_gpw_phase_visit(int64 i0)
@@ -441,13 +437,6 @@ typedef struct CR3JsonbVal {
 	const void *ptr;
 	int len;
 } CR3JsonbVal;
-typedef struct CR3ArrElem {
-	bool isnull, is_int;
-	int64 ival;
-	const char *str_ptr;
-	int str_len;
-	void *str_free_ptr;
-} CR3ArrElem;
 typedef struct Flip7ShredKeysCleanup {
 	dlist_node link;
 	MemoryContextCallback reset;
@@ -465,9 +454,7 @@ const char *sift_shred_pay_jsonb(const void *ev, uint32 *len) {
 	*len = VARSIZE(jb);
 	return (const char *) jb;
 }
-void sift_r3_arr_iter_end(void *it) { (it ? (array_free_iterator(it), 0) : 0); }
 bool sift_cm_jsonb_desc_attr_info(uint64 typid) { return sift_shred_array_elem_ok(get_element_type((Oid) typid)); }
-bool sift_r3_recheck_json_null_cast_raises(void) { return SIFT_JSON_NULL_CAST_RAISES; }
 void sift_cm_recheck_numeric_int8(void *p0, int64 *out_i0, bool *out_b0) { *out_i0 = sift_numeric_int8(p0, out_b0); }
 uint32 sift_r3_shred_limit(int which, uint32 def) {
 	uint32 d = (uint32) def;
@@ -480,30 +467,6 @@ uint32 sift_r3_shred_limit(int which, uint32 def) {
 		   : which == 7 ? sift_limit_or(shred_text, d)
 						: sift_limit_or(shred_key_bytes, d);
 }
-SiftStatus sift_r3_arr_iter_begin(void *p0, uint32 *elem_oid_out, void **it_out, SiftErrBuf *err) {
-	CF_TRY(err, ArrayType *arr = p0;
-	Oid elem = ARR_ELEMTYPE(arr);
-	ArrayMetaState meta = {.element_type = elem};
-		   sift_rs_shred_arr_elem_meta(elem, FLOAT8PASSBYVAL, &meta.typlen, &meta.typbyval, &meta.typalign),
-		   (*elem_oid_out = elem), (*it_out = array_create_iterator(arr, 0, &meta)));
-}
-SiftStatus sift_r3_arr_iter_next(void *it, uint32 elem_oid, void *out, bool *has_next_out, SiftErrBuf *err) {
-	CF_TRY(err, Datum d;
-	bool nl = false;
-	if ((*has_next_out = array_iterate(it, &d, &nl))) {
-	Oid eo = (Oid) elem_oid;
-	text *t = !nl && !sift_rs_shred_arr_is_int(eo) ? DatumGetTextPP(d) : NULL;
-	*(CR3ArrElem *) out = (CR3ArrElem){.isnull = nl,
-									   .is_int = !nl && !t,
-									   .ival = !nl && !t ? (eo == INT2OID	? DatumGetInt16(d)
-															: eo == INT4OID ? DatumGetInt32(d)
-																			: DatumGetInt64(d))
-														 : 0,
-									   .str_ptr = t ? VARDATA_ANY(t) : NULL,
-									   .str_len = t ? (int) VARSIZE_ANY_EXHDR(t) : 0,
-									   .str_free_ptr = t && (Pointer) t != DatumGetPointer(d) ? (void *) t : NULL};
-	});
-}
 SiftStatus sift_r3_int8_out(int64 v, void **out, SiftErrBuf *err) { CF_TRY(err, ((*out = DatumGetCString(DirectFunctionCall1(int8out, Int64GetDatum(v)))))); }
 SiftStatus sift_cm_jsonb_shred_ensure(void *p1, void *p0, SiftErrBuf *eb)
 {
@@ -515,9 +478,6 @@ SiftStatus sift_cm_jsonb_shred_ensure(void *p1, void *p0, SiftErrBuf *eb)
 				dlist_push_head(&flip7_live_shred_keys, &e->link),
 				MemoryContextRegisterResetCallback(p1, &e->reset)));
 }
-SiftStatus sift_r3_numeric_float8(void *num, double *out, SiftErrBuf *err) { CF_TRY(err, ((*out = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, NumericGetDatum((Numeric) num)))))); }
-SiftStatus sift_r3_numeric_out(void *num, void **out, SiftErrBuf *err) { CF_TRY(err, ((*out = DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum((Numeric) num)))))); }
-SiftStatus sift_r3_recheck_format_type(uint32 typid, void **out, SiftErrBuf *err) { CF_TRY(err, *out = format_type_be((Oid) typid)); }
 SiftStatus sift_r3_recheck_init_fmgr(void *mcxt, void *spec, void **err_cx_out, void **in_fns_out, SiftErrBuf *err)
 {
 	CF_TRY(
@@ -625,36 +585,20 @@ static const Oid flip7_shape_fn[] = {
 	[SIFT_COLW_R_UPPER_INC - SIFT_COLW_SHAPE_FIRST] = F_UPPER_INC_ANYRANGE, [SIFT_COLW_R_UPPER_EXC - SIFT_COLW_SHAPE_FIRST] = F_UPPER_INC_ANYRANGE,
 };
 int sift_flip7_dc_backend_cache_kb(void) { return sift_backend_cache_kb; }
-void sift_flip7_dc_dict_meta(void *d, uint32 *n_out, bool *needs_built_cb) { ((*n_out = ((SiftCDict *) d)->n), (*needs_built_cb = !((SiftCDict *) d)->slots || !((SiftCDict *) d)->sorted)); }
-void sift_flip7_dc_entry_key(void *index, void *entry, int col, uint32 unit, void *out) {
-	Relation idx = index;
-	const SiftSegEntry *e = entry;
-	*(Flip7DictKey *) out = (Flip7DictKey){idx->rd_locator.spcOid,
-										   idx->rd_locator.dbOid,
-										   idx->rd_locator.relNumber,
-										   e->header_blk,
-										   e->gen,
-										   e->ndocs,
-										   (int32) col,
-										   (uint32) unit};
-}
 bool sift_flip7_dc_head_matches(void *hd, void *h) { return ((const SegHead *) hd)->hdrlen == SEG_HDRLEN((const SiftSegHeaderData *) h) && memcmp(((const SegHead *) hd)->hdr, h, ((const SegHead *) hd)->hdrlen) == 0; }
 void sift_flip7_dc_note_hit(bool hit) { sift_cache_counted(&flip7_dc_counts, hit), sift_cache_stats_note(SIFT_CACHE_CLS_DICT, hit); }
 void sift_flip7_dc_seg_key(void *seg, int col, uint32 unit, void *out, void **seg_mcxt_out) {
 	SiftColSegment *segment = seg;
-	sift_flip7_dc_entry_key(segment->index, &segment->entry, col, unit, out);
+	Relation idx = segment->index;
+	const SiftSegEntry *e = &segment->entry;
+	*(Flip7DictKey *) out = (Flip7DictKey){idx->rd_locator.spcOid, idx->rd_locator.dbOid, idx->rd_locator.relNumber, e->header_blk, e->gen, e->ndocs, (int32) col, (uint32) unit};
 	*seg_mcxt_out = segment->mcxt;
 }
-uint64 sift_flip7_dc_snap_gen(void *snap, int idx) { return ((const SiftDirSnapshot *) snap)->segs[idx].gen; }
 uint8 sift_flip7_types_classify_extra(uint32 typid) {
 	return type_is_enum((Oid) typid) ? SIFT_COLT_ENUM
 		   : (OidIsValid(get_element_type((Oid) typid)) || type_is_range((Oid) typid) || type_is_multirange((Oid) typid))
 			   ? SIFT_COLT_VARLENA
 			   : SIFT_COLT_OTHER;
-}
-bool sift_flip7_types_is_array(uint32 typid) {
-	Oid e = get_element_type((Oid) typid);
-	return OidIsValid(e) && get_array_type(e) == (Oid) typid;
 }
 SiftStatus sift_cm_col_image_numeric(uint64 len, SiftErrBuf *eb) { CF_TRY(eb, SIFT_DAMAGE_DATA(NULL, errmsg("sift_col: a numeric image of %u bytes is damaged", (uint32) len))); }
 SiftStatus sift_cm_dc_pin_register(void *mcxt, uint64 ent_id, void *unpin_cb, SiftErrBuf *eb)

@@ -28,7 +28,6 @@
 4	fn	t_upd
 8	struct	AttributeInfo
 3	struct	CListLookupItem
-7	struct	CR3ArrElem
 10	struct	CScanKeyView
 8	struct	CSiftXlCdAppend
 3	struct	CmIndexFlags

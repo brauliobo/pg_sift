@@ -25,7 +25,6 @@
 5	enum	Op
 5	fn	add
 5	fn	andnot_into
-17	fn	attr_get_val
 8	fn	attr_to_datum
 5	fn	bm25a_support_sel_try
 11	fn	c_info_to_meta
@@ -47,10 +46,11 @@
 3	fn	is_intlike
 5	fn	keep_scored_tie
 2	fn	key_of
+9	fn	knorm_scalar_rs
 4	fn	live_docs
 6	fn	match_text_impl
 8	fn	max_merge_avx2
-8	fn	max_merge_scalar_rs
+9	fn	max_merge_scalar_rs
 4	fn	pg_lz4_decompress
 8	fn	pg_mcxt_delete
 4	fn	progress_write
@@ -64,7 +64,8 @@
 3	fn	sift_deadkeys_clear
 4	fn	sift_deadkeys_note
 2	fn	skip
-9	fn	term_mask
+11	fn	tail_settled
+8	fn	term_mask
 3	fn	unpark_inv
 4	fn	wbuf_open_clear
 3	fn	wbuf_open_totals

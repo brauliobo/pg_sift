@@ -163,7 +163,7 @@
 2	fn	foreign_key_enforced
 8	fn	from
 10	fn	from
-4	fn	fuse_parts_sig
+4	fn	fuse_same_parts
 9	fn	gated_key
 7	fn	gives_one_row
 4	fn	gj_bits_set

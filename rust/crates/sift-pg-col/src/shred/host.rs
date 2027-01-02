@@ -14,7 +14,6 @@ pub use crate::shred::jsonb_values::{
 use crate::shred::pg::{CR3JsonbVal, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 pub(super) use sift_col_api::shred_host_records::{
     JB_CMASK, JB_FARRAY, JB_FOBJECT, JB_FSCALAR, JENTRY_HAS_OFF, JENTRY_ISBOOL_FALSE, JENTRY_ISBOOL_TRUE,
     JENTRY_ISCONTAINER, JENTRY_ISNULL, JENTRY_ISNUMERIC, JENTRY_ISSTRING, JENTRY_OFFLENMASK, JENTRY_TYPEMASK,
@@ -405,9 +404,9 @@ impl Drop for EventGuard<'_> {
 pub fn sift_r3_check_stack_depth() -> Result<(), SiftError> {
     crate::leaves::safe::check_stack_depth()
 }
-sift_pg_base::pg_status! {
-    pub fn sift_r3_numeric_float8(num: *const NumericData, out: *mut f64);
-    pub fn sift_r3_numeric_out(num: *const NumericData, out: *mut *mut c_char);
+sift_pg_base::pg_try_status_fns! {
+    pub sift_r3_numeric_float8(num: *const NumericData, out: *mut f64) => *out = f64::from_bits(sift_pg_sys::pg::DirectFunctionCall1Coll(Some(sift_pg_sys::pg::numeric_float8_no_overflow), 0, sift_pg_sys::pg::PointerGetDatum(num)) as u64);
+    pub sift_r3_numeric_out(num: *const NumericData, out: *mut *mut c_char) => *out = sift_pg_sys::pg::DatumGetPointer(sift_pg_sys::pg::DirectFunctionCall1Coll(Some(sift_pg_sys::pg::numeric_out), 0, sift_pg_sys::pg::PointerGetDatum(num)));
 }
 unsafe extern "C" {
     pub fn sift_r3_shred_limit(which: c_int, def: u32) -> u32;

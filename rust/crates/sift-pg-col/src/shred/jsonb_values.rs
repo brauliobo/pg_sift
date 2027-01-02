@@ -297,7 +297,6 @@ pub unsafe extern "C" fn sift_col_shred_row(
     unsafe { sift_col_shred_row_rc(a, values, isnull, row, first, mcxt, ptr::null_mut()) };
 }
 unsafe extern "C" {
-    pub fn sift_r3_arr_iter_end(it: *mut c_void);
     #[cfg(feature = "testing")]
     pub fn sift_r3_recheck_init_fmgr(
         mcxt: *mut HostMemCtx,
@@ -307,19 +306,42 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
+sift_pg_base::pg_plain_fns! {
+    pub sift_r3_arr_iter_end(it: *mut c_void) -> () => {
+        if !it.is_null() { sift_pg_sys::pg::array_free_iterator(it.cast()); }
+    };
+    pub sift_r3_recheck_json_null_cast_raises() -> bool => sift_pg_sys::version::JSON_NULL_CAST_RAISES;
+}
+sift_pg_base::pg_try_status_fns! {
+    pub sift_r3_arr_iter_begin(arr: *const c_void, elem_oid_out: *mut u32, it_out: *mut *mut c_void) => {
+        let a = arr.cast_mut().cast::<sift_pg_sys::pg::ArrayType>();
+        let elem = (*a).elemtype;
+        let mut meta = core::mem::MaybeUninit::<sift_pg_sys::pg::ArrayMetaState>::zeroed().assume_init();
+        meta.element_type = elem;
+        sift_pg_core::sys::crt::shred::sift_rs_shred_arr_elem_meta(elem, true, Some(&mut meta.typlen), Some(&mut meta.typbyval), Some(&mut meta.typalign));
+        *elem_oid_out = elem;
+        *it_out = sift_pg_sys::pg::array_create_iterator(a, 0, &mut meta).cast();
+    };
+    pub sift_r3_arr_iter_next(it: *mut c_void, elem_oid: u32, out: *mut CR3ArrElem, has_next_out: *mut bool) => {
+        let (mut d, mut nl) = (0usize, false);
+        *has_next_out = sift_pg_sys::pg::array_iterate(it.cast(), &mut d, &mut nl);
+        if *has_next_out {
+            let t = if !nl && !sift_pg_core::sys::crt::shred::sift_rs_shred_arr_is_int(elem_oid) {
+                sift_pg_sys::pg::pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(d))
+            } else { ptr::null_mut() };
+            let is_int = !nl && t.is_null();
+            let ival = if !is_int { 0 } else if elem_oid == sift_abi::pg::INT2OID { i64::from(d as i16) } else if elem_oid == sift_abi::pg::INT4OID { i64::from(d as i32) } else { d as i64 };
+            let (str_ptr, str_len) = if t.is_null() { (ptr::null(), 0) } else {
+                (sift_pg_sys::pg::VARDATA_ANY(t.cast()).cast(), sift_pg_sys::pg::VARSIZE_ANY_EXHDR(t.cast()) as c_int)
+            };
+            let str_free_ptr = if !t.is_null() && t.cast::<c_void>() != sift_pg_sys::pg::DatumGetPointer(d) { t.cast() } else { ptr::null_mut() };
+            *out = CR3ArrElem { isnull: nl, is_int, ival, str_ptr, str_len, str_free_ptr };
+        }
+    };
+    pub sift_r3_recheck_format_type(typid: u32, out: *mut *mut c_char) => *out = sift_pg_sys::pg::format_type_be(typid);
+}
 sift_pg_base::pg_status! {
     pub fn sift_r3_int8_out(v: i64, out: *mut *mut c_char);
-    pub fn sift_r3_arr_iter_next(it: *mut c_void, elem_oid: u32, out: *mut CR3ArrElem, has_next_out: *mut bool);
     pub fn sift_r3_recheck_save_error(err_cx: *mut HostMemCtx, code_tag: c_int, msg: *const c_char, edata_out: *mut *mut sift_abi::PgErrorData);
     pub fn sift_r3_recheck_input_call_safe(in_fns: *mut c_void, col: c_int, shred_ty: c_int, err_cx: *mut HostMemCtx, text: *mut c_char, ok_out: *mut bool, ival_out: *mut i64, fval_out: *mut f64, edata_out: *mut *mut sift_abi::PgErrorData);
-    pub fn sift_r3_recheck_format_type(typid: u32, out: *mut *mut c_char);
-}
-unsafe extern "C" {
-    pub fn sift_r3_arr_iter_begin(
-        arr: *const c_void,
-        elem_oid_out: *mut u32,
-        it_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_recheck_json_null_cast_raises() -> bool;
 }

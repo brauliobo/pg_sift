@@ -203,13 +203,18 @@ sift_pg_base::pg_status! {
     pub fn sift_r3_gpw_col_stats_begin_try(nc: u16, out: *mut *mut SiftColStatsBuilder);
     pub fn sift_r3_gpw_col_stats_granule_try(cs: *mut SiftColStatsBuilder, col_idx: c_int, col: *const CColIn, nv: c_int, nnull: u32, cref: *const sift_pg_base::abi::SiftChunkRef, dict: *const SiftDictEnc);
 }
+sift_pg_base::pg_plain_fns! {
+    pub sift_r3_gpw_indexed_table(rel: *mut sift_abi::HostRel, ncol_ids: c_int) -> bool => {
+        let r = &*(*rel.cast::<sift_pg_sys::pg::RelationData>()).rd_rel;
+        ncol_ids > 0 && r.relkind != b'i' as c_char && r.relhasindex
+    };
+}
 sift_pg_base::pg_extern! {
     pub fn sift_r3_gpw_f2_granule_rows() -> c_int;
     pub fn sift_r3_gpw_granule_tid_end(rec: *const c_char) -> u32;
     pub fn sift_r3_gpw_part_zones_time_bounds(zones: *const CZone, ng: c_int, stride: c_int, step: c_int, time_cols: *const c_int, tmin: *mut i64, tmax: *mut i64) -> u32;
     pub fn sift_r3_gpw_aux_kll_explicit_k(aux: *const CAuxBudget, k: u16) -> u16;
     pub fn sift_r3_gpw_tstride_check(pts: *const c_char, len: u64, ng: u32) -> *const c_char;
-    pub fn sift_r3_gpw_indexed_table(rel: *mut sift_abi::HostRel, ncol_ids: c_int) -> bool;
 }
 
 #[test]

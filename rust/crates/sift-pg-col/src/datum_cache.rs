@@ -331,14 +331,22 @@ pub fn sift_flip7_shape_decide(
     crate::leaves::safe::shape_decide(unit, col, fn_info, operand, unary, negate, rows)
 }
 
-sift_pg_base::pg_extern! {
-    pub fn sift_flip7_dc_note_hit(hit: bool);
-    pub fn sift_flip7_dc_entry_key(index: &sift_abi::HostRel, entry: &SiftSegEntry, col: c_int, unit: u32, out: &mut DictKey);
-    pub fn sift_flip7_dc_seg_key(seg: &SiftColSegment, col: c_int, unit: u32, out: &mut DictKey, seg_mcxt_out: &mut *mut HostMemCtx);
+sift_pg_base::pg_plain_fns! {
+    pub sift_flip7_dc_entry_key(index: &sift_abi::HostRel, entry: &SiftSegEntry, col: c_int, unit: u32, out: &mut DictKey) -> () => {
+        let loc = (*index.as_ptr().cast::<sift_pg_sys::pg::RelationData>()).rd_locator;
+        let e = &*ptr::from_ref(entry).cast::<crate::host::types::agg::SiftSegEntry>();
+        *out = DictKey { spc_oid: loc.spcOid, db_oid: loc.dbOid, rel_number: loc.relNumber, header_blk: e.header_blk, gen_id: e.seg_gen, ndocs: e.ndocs, col, unit };
+    };
+    pub sift_flip7_dc_snap_gen(snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot, idx: c_int) -> u64 =>
+        (*snap.add(1).cast::<crate::host::types::agg::SiftSegEntry>().add(idx as usize)).seg_gen;
+    pub sift_flip7_dc_dict_meta(d: &SiftCDict, n_out: &mut u32, needs_built_cb: &mut bool) -> () => {
+        let d = &*ptr::from_ref(d).cast::<crate::host::types::SiftCDictC>();
+        (*n_out, *needs_built_cb) = (d.n, d.slots.is_null() || d.sorted.is_null());
+    };
 }
 sift_pg_base::pg_extern! {
+    pub fn sift_flip7_dc_note_hit(hit: bool);
+    pub fn sift_flip7_dc_seg_key(seg: &SiftColSegment, col: c_int, unit: u32, out: &mut DictKey, seg_mcxt_out: &mut *mut HostMemCtx);
     pub fn sift_flip7_dc_backend_cache_kb() -> c_int;
     pub fn sift_flip7_dc_head_matches(hd: &SegHead, h: &SiftSegHeaderData) -> bool;
-    pub fn sift_flip7_dc_snap_gen(snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot, idx: c_int) -> u64;
-    pub fn sift_flip7_dc_dict_meta(d: &SiftCDict, n_out: &mut u32, needs_built_cb: &mut bool);
 }
