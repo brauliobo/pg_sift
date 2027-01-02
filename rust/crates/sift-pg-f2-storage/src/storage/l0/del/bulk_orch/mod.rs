@@ -295,7 +295,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
 ) -> Result<c_int, SiftError> {
     let req = BulkRangeReq { rel, part_id, key_lo, key_hi, fold, spec };
     let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(crate::abi::SIFT_BUDGET_MAINT_MEM, 1, 1);
-    let max_recs = (budget / 512).clamp(256, 2048);
+    let max_recs = (budget / 512).max(256);
     unsafe {
         if recs_in.len() <= max_recs {
             return req.run_one(recs_in);

@@ -295,7 +295,6 @@ fn locate_ordered_impl(
     tid_min: u64,
     tid_max: u64,
     done: &mut [bool],
-    remaining: usize,
     mk: &mut Vec<CDvMark>,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -305,17 +304,23 @@ fn locate_ordered_impl(
         let pgen = part.hdr().part_gen;
         let track_base = target.remap.is_some_and(|b| b.part_has_moves(pgen));
         let base_start = mk.len();
+        let base_remaining = if tid_max != 0 {
+            let (from, to) = cs.range(tid_min, tid_max);
+            o.ord[from..to].iter().filter(|&&idx| !done[idx as usize]).count()
+        } else {
+            done.iter().filter(|&&marked| !marked).count()
+        };
         let mut base_hits: Vec<(u32, u16, usize)> = Vec::new();
         let used_hash = locate_via_tid_hash(
             target,
             cs,
             (tid_min, tid_max),
             done,
-            remaining.saturating_sub(mk.len()),
+            base_remaining,
             mk,
             track_base.then_some(&mut base_hits),
         )?;
-        if !used_hash {
+        if !used_hash && base_remaining > 0 {
             let ng = dir.len();
             let section =
                 sift_r3_del_part_read_sec_try(sift_pg_col::host::types::PartReader::borrow(rel, part)?, SEC_TID_INDEX)?;
@@ -329,7 +334,7 @@ fn locate_ordered_impl(
                 len as usize,
             ))?;
             for (g, te) in tix.iter().enumerate() {
-                if mk.len() >= remaining {
+                if !track_base && mk.len() - base_start >= base_remaining {
                     break;
                 }
                 sift_pg_base::pg::check_interrupts()?;
@@ -377,15 +382,8 @@ pub(crate) fn sift_r3_del_locate_with_cs(
     rm: Option<&CdRemapBatch<'_>>,
 ) -> Result<Vec<CDvMark>, SiftError> {
     let target = DeletePart { rel, part, dir, dead: base, remap: rm };
-    let remaining = if tid_max != 0 {
-        let (from, to) = cs.range(tid_min, tid_max);
-        cs.order.ord[from..to].iter().filter(|&&idx| !done[idx as usize]).count()
-            + rm.map_or(0, |b| b.remapped_for_part(part.hdr().part_gen).len())
-    } else {
-        done.iter().filter(|&&marked| !marked).count()
-    };
     let mut mk: Vec<CDvMark> = Vec::new();
-    locate_ordered_impl(&target, cs, tid_min, tid_max, done, remaining, &mut mk)?;
+    locate_ordered_impl(&target, cs, tid_min, tid_max, done, &mut mk)?;
     Ok(mk)
 }
 
