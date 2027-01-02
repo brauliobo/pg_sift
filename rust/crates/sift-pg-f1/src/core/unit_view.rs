@@ -1,22 +1,30 @@
+use crate::core::SiftCUnitViewC;
+#[cfg(feature = "host-pg")]
 use crate::core::unit::{keyed_load_inner, keyed_walk_begin};
 #[cfg(feature = "host-pg")]
 use crate::core::unit::{page_offsets_all_inner, sift_rs_cunit_page_offsets};
 #[cfg(feature = "host-pg")]
 use crate::core::unit_read::unit_parse;
+#[cfg(feature = "host-pg")]
 use crate::core::unit_read::{
     page_block, sift_cunit_find_rows, sift_cunit_page_sparse_len, sift_cunit_row_page_from,
     sift_rs_cunit_page_offmask_at, unit_chunk, unit_keys, unit_row_keys,
 };
-use crate::core::{MAX_HEAP_TUPLES_PER_PAGE, SIFT_PAGEMASK_WORDS, SiftCKeyedWalkC, SiftCUnitViewC};
+#[cfg(feature = "host-pg")]
+use crate::core::{MAX_HEAP_TUPLES_PER_PAGE, SIFT_PAGEMASK_WORDS, SiftCKeyedWalkC};
 #[cfg(feature = "host-pg")]
 use crate::seg::segment::Segment;
 #[cfg(feature = "host-pg")]
 use crate::table::col::api::SiftColSchema;
 use core::marker::PhantomData;
 use core::ptr;
+#[cfg(feature = "host-pg")]
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+#[cfg(feature = "host-pg")]
 use sift_f1_store::chunk::Chunk;
+#[cfg(feature = "host-pg")]
 use sift_host::SiftError;
+#[cfg(feature = "host-pg")]
 use sift_pg_base::guard::opt_slice;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -43,8 +51,10 @@ impl<'u> UnitView<'u> {
     pub(crate) unsafe fn from_raw_mut(raw: &'u mut SiftCUnitViewC) -> &'u mut Self {
         unsafe { &mut *ptr::from_mut(raw).cast() }
     }
+}
 
-    #[cfg(feature = "host-pg")]
+#[cfg(feature = "host-pg")]
+impl<'u> UnitView<'u> {
     #[inline]
     pub(crate) fn with_nrows(nrows: u32) -> Self {
         Self { raw: SiftCUnitViewC { nrows, ..SiftCUnitViewC::default() }, _life: PhantomData }
@@ -230,9 +240,11 @@ impl<'u> UnitView<'u> {
     }
 }
 
+#[cfg(feature = "host-pg")]
 #[derive(Debug)]
 pub struct PlainIndex(SiftCUnitViewC);
 
+#[cfg(feature = "host-pg")]
 impl PlainIndex {
     pub(crate) fn find(&self, sb: u32, key: u64) -> u32 {
         let mut row = [u32::MAX];

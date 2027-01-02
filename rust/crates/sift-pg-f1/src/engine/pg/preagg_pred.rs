@@ -276,10 +276,8 @@ pub(super) fn count_only_reader(a: FoldArgs<'_>, scan: Option<&SiftF1ScanC>) -> 
     }
 }
 pub(super) fn count_clauses(a: FoldArgs<'_>) -> impl Iterator<Item = Option<PgRef<'_, Node>>> {
-    unsafe {
-        let spec = a.spec();
-        PgListRef::from_raw(spec.vqual.cast()).iter().chain(PgListRef::from_raw(a.quals_ptr().cast()))
-    }
+    let spec = a.spec();
+    unsafe { PgListRef::from_raw(spec.vqual.cast()) }.iter().chain(a.quals().iter())
 }
 pub(crate) fn binary_args(args: PgListRef<'_, Node>) -> (pg::NodeInfo<'_>, pg::NodeInfo<'_>) {
     let node = |i| pg::inspect_node(args.get(i)).unwrap_or_default();

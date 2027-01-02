@@ -69,8 +69,10 @@ impl<'a> FoldArgs<'a> {
         self.0.group.map(|p| unsafe { p.as_ref() })
     }
     #[inline]
-    pub(crate) fn quals_ptr(self) -> *mut sift_abi::PgList {
-        self.0.quals.map_or(ptr::null_mut(), NonNull::as_ptr)
+    pub(crate) fn quals(self) -> sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node> {
+        unsafe {
+            sift_pg_base::pg::borrow::PgListRef::from_raw(self.0.quals.map_or(ptr::null_mut(), NonNull::as_ptr).cast())
+        }
     }
 }
 #[repr(C)]

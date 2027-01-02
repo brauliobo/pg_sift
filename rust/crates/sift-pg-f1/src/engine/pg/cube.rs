@@ -138,7 +138,7 @@ pub(crate) fn bind_cube(
         }
         let host_ref = a.host();
 
-        let Some(mut preds) = preds_of(host_ref, lay, PgListRef::from_raw(a.quals_ptr().cast()))? else {
+        let Some(mut preds) = preds_of(host_ref, lay, a.quals())? else {
             return Ok(None);
         };
         let nprune = preds.len() + spec.vqual_prune_n.max(0) as usize;
