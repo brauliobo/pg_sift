@@ -243,14 +243,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         is_query: bool,
         is_rte: bool,
     ) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
-        let mode = if is_query {
-            1
-        } else if is_rte {
-            2
-        } else {
-            0
-        };
-        checks::sublinks(node, mode)
+        crate::plan::cte::scope::collect_sublinks_for(node, is_query, is_rte)
     }
     fn sublink_parts(&self, sl: NodeOpt<'pg>) -> (NodeOpt<'pg>, NodeOpt<'pg>) {
         let Some(link) = typed::<sys::SubLink>(sl) else { return (None, None) };

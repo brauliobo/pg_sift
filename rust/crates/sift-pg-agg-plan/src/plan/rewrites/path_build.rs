@@ -571,11 +571,11 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(exprs: *const PgList, relid: u32, e
 pub unsafe extern "C" fn sift_agg_postgres_path(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut HostRelOptInfo,
-    out: *mut c_void,
-    target: *mut c_void,
-    having: *mut c_void,
+    out: *mut HostRelOptInfo,
+    target: *mut sys::PathTarget,
+    having: *mut PgNode,
     groups: f64,
-) -> *mut c_void {
+) -> *mut sys::Path {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut(), || {
@@ -583,7 +583,7 @@ pub unsafe extern "C" fn sift_agg_postgres_path(
                 PgRef::from_raw(root.cast()),
                 PgRef::from_raw(input_rel.cast()),
                 PgRef::from_raw(out.cast()),
-                PgRef::from_raw(target.cast()),
+                PgRef::from_raw(target),
                 PgRef::from_raw(having.cast()),
                 groups,
                 false,
@@ -593,7 +593,7 @@ pub unsafe extern "C" fn sift_agg_postgres_path(
     }
 }
 
-pub unsafe fn sift_agg_postgres_serial_path<'pg>(
+pub fn sift_agg_postgres_serial_path<'pg>(
     root: Option<PgRef<'pg, sys::PlannerInfo>>,
     input_rel: Option<PgRef<'pg, sys::RelOptInfo>>,
     out: Option<PgRef<'pg, sys::RelOptInfo>>,
@@ -603,7 +603,7 @@ pub unsafe fn sift_agg_postgres_serial_path<'pg>(
 ) -> crate::pg::NodeOpt<'pg> {
     unsafe { run_pg(None, || postgres_path_for(root, input_rel, out, target, having, groups, true)) }
 }
-pub unsafe fn sift_agg_price_distinct_sorts(
+pub fn sift_agg_price_distinct_sorts(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
     out: Option<PgRef<'_, sys::RelOptInfo>>,
 ) {

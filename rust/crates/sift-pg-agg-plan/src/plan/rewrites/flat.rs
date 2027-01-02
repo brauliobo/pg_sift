@@ -834,8 +834,8 @@ pub(crate) fn run_split_ties_fn(
         .map(|(eqs, rest)| (node_list(eqs), node_list(rest))))
 }
 
-pub unsafe extern "C" fn sift_agg_one_table(s: *const c_void) -> bool {
-    unsafe { run_pg(false, || run_one_table_fn(PgRef::from_raw(s.cast()))) }
+pub unsafe extern "C" fn sift_agg_one_table(s: *const sys::Query) -> bool {
+    unsafe { run_pg(false, || run_one_table_fn(PgRef::from_raw(s.cast_mut()))) }
 }
 
 pub fn sift_agg_flat_decorrelate(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {

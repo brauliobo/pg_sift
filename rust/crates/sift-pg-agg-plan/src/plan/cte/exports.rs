@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_cte_float_agg_ok(a: *mut PgNode, q: *mut PgNode, q
 pub fn sift_cte_fold_consts(n: NodeOpt<'_>) -> Result<(bool, NodeOpt<'_>), SiftError> {
     run_fold_consts(&mut PlannerTree::default(), n, 0, 0)
 }
-pub unsafe extern "C" fn sift_cte_folded_cache() -> *mut PgNode {
+pub extern "C" fn sift_cte_folded_cache() -> *mut PgNode {
     planner_entry(|| folded_cache_new().map(PgRefOpt::as_ptr))
 }
 pub fn func_series_nonempty(series: NodeOpt<'_>) -> Result<bool, SiftError> {
@@ -173,10 +173,10 @@ pub(crate) fn prepare_filters_impl(q: NodeOpt<'_>, pr: bool) -> Result<NodeOpt<'
     let filters = run_prepare_filters(&mut PgCteHost::default(), q, pr)?;
     pg_list_from(filters)
 }
-pub unsafe extern "C" fn sift_cte_probe_once_end(ob: bool) {
+pub extern "C" fn sift_cte_probe_once_end(ob: bool) {
     planner_entry(|| probe_once_end_rs(ob))
 }
-pub unsafe extern "C" fn sift_cte_probe_once_open() -> bool {
+pub extern "C" fn sift_cte_probe_once_open() -> bool {
     planner_entry(|| Ok(probe_once_open_rs()))
 }
 pub fn sift_cte_prune_materialized_outputs(q: NodeOpt<'_>) -> Result<bool, SiftError> {
@@ -192,14 +192,14 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
     fc: *mut PgNode,
     pr: u32,
     mc: c_int,
-    co: *mut PgNode,
+    co: *mut i32,
     sq: *mut PgNode,
     fw: bool,
-    sa: *mut PgNode,
-    fj: *mut PgNode,
-    mb: *mut PgNode,
-    fr: *mut PgNode,
-    dr: *mut PgNode,
+    sa: *mut bool,
+    fj: *mut bool,
+    mb: *mut *mut PgList,
+    fr: *mut *mut PgList,
+    dr: *mut *mut PgList,
 ) -> bool {
     planner_entry(|| {
         let [top, owner, cte, cache, safe_queries] = unsafe { [t, ow, c, fc, sq].map(|p| PgRef::from_raw(p)) };
@@ -219,16 +219,16 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
         )?;
         unsafe {
             if res.ok {
-                sift_pg_base::guard::write_opt(co.cast(), res.copies);
-                sift_pg_base::guard::write_opt(sa.cast(), res.serial_append);
-                if let Some(full_join) = fj.cast::<bool>().as_mut() {
+                sift_pg_base::guard::write_opt(co, res.copies);
+                sift_pg_base::guard::write_opt(sa, res.serial_append);
+                if let Some(full_join) = fj.as_mut() {
                     *full_join |= res.full_join_order;
                 }
-                sift_pg_base::guard::write_opt(fr.cast(), res.fence_rtes.as_ptr().cast::<PgList>());
-                sift_pg_base::guard::write_opt(dr.cast(), res.deferred_fence_rtes.as_ptr().cast::<PgList>());
+                sift_pg_base::guard::write_opt(fr, res.fence_rtes.as_ptr().cast::<PgList>());
+                sift_pg_base::guard::write_opt(dr, res.deferred_fence_rtes.as_ptr().cast::<PgList>());
             }
             if res.keep_mat {
-                sift_pg_base::guard::write_opt(mb.cast(), res.mat_barriers.as_ptr().cast::<PgList>());
+                sift_pg_base::guard::write_opt(mb, res.mat_barriers.as_ptr().cast::<PgList>());
             }
         }
         Ok(res.ok)
@@ -375,13 +375,13 @@ pub unsafe extern "C" fn sift_rs_cte_resolve_datum(
     cx: *mut PgNode,
     expr: *const PgNode,
     numeric: bool,
-    column: *mut PgNode,
+    column: *mut sift_pg_agg_abi::core_expr_str::CSiftAggCol,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guard::run_ffi(err, || {
-            *out = resolve_column_rs(PgRef::from_raw(cx), PgRef::from_raw(expr), numeric, true, &mut *column.cast())?;
+            *out = resolve_column_rs(PgRef::from_raw(cx), PgRef::from_raw(expr), numeric, true, &mut *column)?;
             Ok(())
         })
     }

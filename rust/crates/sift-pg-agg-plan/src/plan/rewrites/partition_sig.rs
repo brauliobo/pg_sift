@@ -26,7 +26,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::RelationData>) 
         if p.sch.leaves.is_null() {
             return Ok(Vec::new());
         }
-        let sch_info = nodes::schema({ PgRef::from_raw((p.sch.leaves as *mut PgNode).cast()) });
+        let sch_info = nodes::schema(PgRef::from_raw((p.sch.leaves as *mut PgNode).cast()));
         let ncols = sch_info[0] as usize;
         let connected = sch_info[1] != 0;
         let d0 = nodes::table(rel_ref);

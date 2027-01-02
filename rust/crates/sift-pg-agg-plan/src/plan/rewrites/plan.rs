@@ -257,12 +257,12 @@ pub fn compile_on_impl(
 }
 pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
     root: *mut sift_abi::HostPlannerInfo,
-    _rel: *mut c_void,
-    best: *mut c_void,
+    _rel: *mut sift_abi::HostRelOptInfo,
+    best: *mut sys::CustomPath,
     tlist: *mut PgList,
-    _clauses: *mut c_void,
+    _clauses: *mut PgList,
     custom_plans: *mut PgList,
-    out_plan: *mut *mut c_void,
+    out_plan: *mut *mut sys::CustomScan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -349,7 +349,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 }
                 let mut r = sp.route;
                 while !r.is_null() {
-                    let ri = nodes::scope_route({ PgRef::from_raw(r.cast()) });
+                    let ri = nodes::scope_route(PgRef::from_raw(r.cast()));
                     if ri[2] != 0 {
                         set::add_relation(root, ri[2] as u32)?;
                     }
@@ -376,13 +376,13 @@ pub unsafe extern "C" fn sift_agg_plan_rel(p: *const CAggPlan) -> CSiftAggRel {
         p.as_ref().map_or(z, |ap| run_pg(z, || plan_rel_impl(ap)))
     }
 }
-pub unsafe extern "C" fn sift_agg_index_owned(ix: *const c_void) -> bool {
-    unsafe { run_pg(false, || index_owned_impl(PgRef::from_raw(ix.cast()))) }
+pub unsafe extern "C" fn sift_agg_index_owned(ix: *const sys::IndexOptInfo) -> bool {
+    unsafe { run_pg(false, || index_owned_impl(PgRef::from_raw(ix.cast_mut()))) }
 }
-pub unsafe extern "C" fn sift_agg_group_methods() -> *const c_void {
+pub extern "C" fn sift_agg_group_methods() -> *const c_void {
     snapshot::plan_methods().group
 }
-pub unsafe fn sift_agg_scan_paths(
+pub fn sift_agg_scan_paths(
     root: PgRef<'_, sys::PlannerInfo>,
     input_rel: PgRef<'_, sys::RelOptInfo>,
     output_rel: PgRef<'_, sys::RelOptInfo>,
@@ -390,7 +390,7 @@ pub unsafe fn sift_agg_scan_paths(
 ) {
     unsafe { run_pg((), || scan_paths_impl(root, input_rel, output_rel, None, group_exprs)) }
 }
-pub unsafe fn sift_agg_upper_paths(
+pub fn sift_agg_upper_paths(
     root: PgRef<'_, sys::PlannerInfo>,
     stage: u32,
     input_rel: PgRef<'_, sys::RelOptInfo>,

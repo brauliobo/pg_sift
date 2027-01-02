@@ -14,8 +14,9 @@ use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::{date_trunc_source, date_trunc_unit};
 use crate::plan::rewrites::planner::{col_to_rs, derive_from_rs, derive_pack_rs, derive_unpack_rs};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -429,7 +430,7 @@ pub fn sift_agg_derive_of(
         Derivation::None => None,
     })
 }
-pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut c_void, s: *const CSiftAggSpec) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut PgList, s: *const CSiftAggSpec) -> *mut PgList {
     unsafe {
         run_pg(ints, || {
             let Some(sp) = s.as_ref() else {
@@ -444,7 +445,7 @@ pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut c_void, s: *const CSift
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_derive_unpack(s: *mut CSiftAggSpec, ints: *const c_void, at: c_int) {
+pub unsafe extern "C" fn sift_agg_derive_unpack(s: *mut CSiftAggSpec, ints: *const PgList, at: c_int) {
     unsafe {
         run_pg((), || {
             let Some(sp) = s.as_mut() else {

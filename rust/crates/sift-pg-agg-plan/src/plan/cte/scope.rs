@@ -20,6 +20,21 @@ use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist_driver::run_find_ancestors;
 use sift_plan_ir::cte::scope_driver::{CteScopeHost, DimInputLeaves, DimQueryCheckItems, ScopeSublinkInfo};
 
+pub(crate) fn collect_sublinks_for<'pg>(
+    node: NodeOpt<'pg>,
+    is_query: bool,
+    is_rte: bool,
+) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
+    let mode = if is_query {
+        1
+    } else if is_rte {
+        2
+    } else {
+        0
+    };
+    checks::sublinks(node, mode)
+}
+
 impl<'pg> CteScopeHost for PgCteHost<'pg> {
     fn plain_scope_rel(&mut self, rte: NodeOpt<'pg>) -> Result<bool, SiftError> {
         let r = rte.as_ptr().cast::<c_void>();
@@ -54,14 +69,7 @@ impl<'pg> CteScopeHost for PgCteHost<'pg> {
         is_query: bool,
         is_rte: bool,
     ) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
-        let mode = if is_query {
-            1
-        } else if is_rte {
-            2
-        } else {
-            0
-        };
-        checks::sublinks(node, mode)
+        collect_sublinks_for(node, is_query, is_rte)
     }
     fn has_leader_only_call(&mut self, node: NodeOpt<'pg>, is_query: bool) -> Result<bool, SiftError> {
         let flags = is_query.then_some(QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
