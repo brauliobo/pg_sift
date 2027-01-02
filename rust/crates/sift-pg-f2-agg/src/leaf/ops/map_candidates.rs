@@ -23,20 +23,18 @@ use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{node_view, pg_bms_free, pg_list_free, pg_list_len, pg_list_nth};
 use sift_pg_f2_storage::storage::store::types_scan::CSiftPartDict;
 pub(crate) unsafe fn sift_pg_map_veto_has_cost_exceeds(veto_list: *const c_void) -> bool {
-    for entry in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(veto_list.cast()) } {
-        let s = unsafe {
-            leaf::primitives::StrVal::new(
+    unsafe {
+        for entry in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(veto_list.cast()) {
+            let s = leaf::primitives::StrVal::new(
                 sift_pg_base::pg::ast::list_iter_ptr::<c_void>(entry.cast()).nth(1).unwrap_or(ptr::null_mut()).cast(),
             )
-            .query()
-        };
-        if !s.arg0.is_null()
-            && unsafe { CStr::from_ptr(s.arg0.cast::<c_char>()).to_bytes() } == b"cube_cost_exceeds_raw"
-        {
-            return true;
+            .query();
+            if !s.arg0.is_null() && (CStr::from_ptr(s.arg0.cast::<c_char>()).to_bytes()) == b"cube_cost_exceeds_raw" {
+                return true;
+            }
         }
+        false
     }
-    false
 }
 pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
     st: *const sift_pg_f2_scope::shared::CSiftPreaggStored,

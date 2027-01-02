@@ -270,24 +270,26 @@ impl CAggScan<'_> {
     }
 
     fn fold_batch(&mut self, batch: &crate::views::ScanBatchView<'_>) -> Result<(), SiftError> {
-        let visible = self.batch_visible(batch);
-        if visible && let Some(stat) = &mut self.stat {
-            let noted = unsafe { sift_agg_colstat_note(stat, &*ptr::from_ref(batch.raw).cast()) };
-            if noted != u64::MAX {
-                let stats = unsafe { &mut *self.stats.as_ptr() };
-                stats.batches += batch.n().div_ceil(VEC_LEN) as u64;
-                stats.rows += noted;
-                return Ok(());
+        unsafe {
+            let visible = self.batch_visible(batch);
+            if visible && let Some(stat) = &mut self.stat {
+                let noted = sift_agg_colstat_note(stat, &*ptr::from_ref(batch.raw).cast());
+                if noted != u64::MAX {
+                    let stats = &mut *self.stats.as_ptr();
+                    stats.batches += batch.n().div_ceil(VEC_LEN) as u64;
+                    stats.rows += noted;
+                    return Ok(());
+                }
             }
-        }
-        let why = batch.vet_reason(visible);
-        for off in (0..batch.raw.n).step_by(VEC_LEN) {
-            let n = (VEC_LEN as i32).min(batch.raw.n - off);
-            unsafe { (*self.stats.as_ptr()).batches += 1 };
-            if self.vet_slice(batch, why, off, n)? > 0 {
-                self.fold_slice(batch, off, n)?;
+            let why = batch.vet_reason(visible);
+            for off in (0..batch.raw.n).step_by(VEC_LEN) {
+                let n = (VEC_LEN as i32).min(batch.raw.n - off);
+                (*self.stats.as_ptr()).batches += 1;
+                if self.vet_slice(batch, why, off, n)? > 0 {
+                    self.fold_slice(batch, off, n)?;
+                }
             }
+            Ok(())
         }
-        Ok(())
     }
 }

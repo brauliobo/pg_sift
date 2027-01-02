@@ -124,28 +124,30 @@ impl Pull {
     }
 
     pub(crate) fn begin_entry(&mut self, plan: &CSiftPlanSnapshot, ent: usize) -> Result<(), SiftError> {
-        // SAFETY: `entry_cx` allocations belong only to the previous partition entry.
-        self.entry_cx.reset()?;
-        // SAFETY: `ent < plan.npartitions` was checked by `plan_next_entry`.
-        let (head, tail) = unsafe {
-            let parts_arr = plan.partitions().as_ptr().cast::<CSiftPartitionEntry>();
-            let tails_arr = plan.tails().as_ptr().cast::<CSiftPartTailView>();
-            (*parts_arr.add(ent), *tails_arr.add(ent))
-        };
-        let l0_head = tail.l0_head;
-        let px = self.load_pending_head(head.part_id, tail.pd_head)?;
-        self.place.has_entry = true;
-        self.place.entry.head = head;
-        self.place.entry.tail = tail;
-        self.place.entry.manifest_version = plan.manifest_version;
-        let parts = plan.parts_vec(unsafe { &*self.rel }, ent)?;
-        self.place.entry.parts = unsafe { self.entry_cx.dup_slice(parts.as_ptr(), parts.len() as c_int)? };
-        self.place.entry.nparts = parts.len();
-        self.place.entry.next_part = 0;
-        self.place.entry.px = px;
-        self.place.slab_pending = !self.spec.skip_slabs && l0_head != u32::MAX;
-        self.place.next_entry = (ent + 1) as c_int;
-        Ok(())
+        unsafe {
+            // SAFETY: `entry_cx` allocations belong only to the previous partition entry.
+            self.entry_cx.reset()?;
+            // SAFETY: `ent < plan.npartitions` was checked by `plan_next_entry`.
+            let (head, tail) = {
+                let parts_arr = plan.partitions().as_ptr().cast::<CSiftPartitionEntry>();
+                let tails_arr = plan.tails().as_ptr().cast::<CSiftPartTailView>();
+                (*parts_arr.add(ent), *tails_arr.add(ent))
+            };
+            let l0_head = tail.l0_head;
+            let px = self.load_pending_head(head.part_id, tail.pd_head)?;
+            self.place.has_entry = true;
+            self.place.entry.head = head;
+            self.place.entry.tail = tail;
+            self.place.entry.manifest_version = plan.manifest_version;
+            let parts = plan.parts_vec(&*self.rel, ent)?;
+            self.place.entry.parts = self.entry_cx.dup_slice(parts.as_ptr(), parts.len() as c_int)?;
+            self.place.entry.nparts = parts.len();
+            self.place.entry.next_part = 0;
+            self.place.entry.px = px;
+            self.place.slab_pending = !self.spec.skip_slabs && l0_head != u32::MAX;
+            self.place.next_entry = (ent + 1) as c_int;
+            Ok(())
+        }
     }
 
     pub(crate) fn begin_part(&mut self) -> Result<(), SiftError> {

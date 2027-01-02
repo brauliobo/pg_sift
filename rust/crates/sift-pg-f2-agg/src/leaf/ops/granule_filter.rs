@@ -16,93 +16,100 @@ pub unsafe fn sift_rs_map_month_day_pair(
     cover_share_out: *mut f64,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    unsafe { *out = 0 };
-    if rows <= 0.0 || spec.is_null() {
-        return Ok(());
-    }
-    let spec_ref = unsafe { &*spec.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>() };
-    let base_idx = if spec_ref.is_table { ptr::null_mut() } else { base };
-    let spec_m = spec.cast_mut();
-    let mut rd =
-        leaf::preaggregate::AggSpecRangeDays::new(root.cast(), rel.cast(), heap.cast(), base_idx.cast(), spec_m.cast());
-    pg_try(|eb| unsafe { rd.call(eb) })?;
-    let (full_days, window_days) = (rd.cost0, rd.cost1);
-    if !rd.flag0
-        || window_days <= 0.0
-        || full_days <= 0.0
-        || full_days >= window_days
-        || full_days <= (window_days - full_days)
-    {
-        return Ok(());
-    }
-    let group_leaf = unsafe { (&*spec_ref.ext).elem.group_leaf };
-    let mut month_oid = 0u32;
-    let mut day_oid = 0u32;
-    for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(indexes.cast()) } {
-        if month_oid != 0 && day_oid != 0 {
-            break;
+    unsafe {
+        *out = 0;
+        if rows <= 0.0 || spec.is_null() {
+            return Ok(());
         }
-        let mut ix_a = leaf::primitives::IndexOpen::default();
-        let ix_oid = unsafe { core::ptr::read_unaligned(ix.cast::<u32>().add(1)) };
-        ix_a.oid1 = ix_oid;
-        ix_a.index0 = 1; // AccessShareLock
-        pg_try(|eb| unsafe { ix_a.call(eb) })?;
-        let idx_rel = ix_a.arg0;
-        let mut da = leaf::preaggregate::AggDerivedPreaggCatalogDef::new(heap.cast(), idx_rel.cast(), base.cast());
-        let da_res = pg_try(|eb| unsafe { da.call(eb) });
-        let def = da.arg0;
-        let mut cl = leaf::primitives::IndexClose::new(1, idx_rel.cast());
-        let cl_res = pg_try(|eb| unsafe { cl.call(eb) });
-        da_res.and(cl_res)?;
-        if !def.is_null() {
-            let def_r = unsafe { &*def.cast::<crate::preagg::core::abi::CSiftPreaggIndexSpec>() };
-            if def_r.plan.ncubes > 0 && def_r.lookup_decl.is_null() && def_r.group_leaf == group_leaf {
-                let mut ma = leaf::preaggregate::PreaggPlanIsMonthOnly::new(def.cast());
-                pg_try(|eb| unsafe { ma.call(eb) })?;
-                if month_oid == 0 && ma.flag0 {
-                    month_oid = ix_oid;
-                } else if day_oid == 0 && !ma.flag0 {
-                    day_oid = ix_oid;
+        let spec_ref = &*spec.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>();
+        let base_idx = if spec_ref.is_table { ptr::null_mut() } else { base };
+        let spec_m = spec.cast_mut();
+        let mut rd = leaf::preaggregate::AggSpecRangeDays::new(
+            root.cast(),
+            rel.cast(),
+            heap.cast(),
+            base_idx.cast(),
+            spec_m.cast(),
+        );
+        pg_try(|eb| rd.call(eb))?;
+        let (full_days, window_days) = (rd.cost0, rd.cost1);
+        if !rd.flag0
+            || window_days <= 0.0
+            || full_days <= 0.0
+            || full_days >= window_days
+            || full_days <= (window_days - full_days)
+        {
+            return Ok(());
+        }
+        let group_leaf = (&*spec_ref.ext).elem.group_leaf;
+        let mut month_oid = 0u32;
+        let mut day_oid = 0u32;
+        for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(indexes.cast()) {
+            if month_oid != 0 && day_oid != 0 {
+                break;
+            }
+            let mut ix_a = leaf::primitives::IndexOpen::default();
+            let ix_oid = core::ptr::read_unaligned(ix.cast::<u32>().add(1));
+            ix_a.oid1 = ix_oid;
+            ix_a.index0 = 1; // AccessShareLock
+            pg_try(|eb| ix_a.call(eb))?;
+            let idx_rel = ix_a.arg0;
+            let mut da = leaf::preaggregate::AggDerivedPreaggCatalogDef::new(heap.cast(), idx_rel.cast(), base.cast());
+            let da_res = pg_try(|eb| da.call(eb));
+            let def = da.arg0;
+            let mut cl = leaf::primitives::IndexClose::new(1, idx_rel.cast());
+            let cl_res = pg_try(|eb| cl.call(eb));
+            da_res.and(cl_res)?;
+            if !def.is_null() {
+                let def_r = &*def.cast::<crate::preagg::core::abi::CSiftPreaggIndexSpec>();
+                if def_r.plan.ncubes > 0 && def_r.lookup_decl.is_null() && def_r.group_leaf == group_leaf {
+                    let mut ma = leaf::preaggregate::PreaggPlanIsMonthOnly::new(def.cast());
+                    pg_try(|eb| ma.call(eb))?;
+                    if month_oid == 0 && ma.flag0 {
+                        month_oid = ix_oid;
+                    } else if day_oid == 0 && !ma.flag0 {
+                        day_oid = ix_oid;
+                    }
                 }
             }
         }
-    }
-    if month_oid == 0 || day_oid == 0 {
-        return Ok(());
-    }
-    if !veto_io.is_null() && unsafe { !(*veto_io).is_null() } {
-        let vl = unsafe { *veto_io };
-        for check_oid in [month_oid, day_oid] {
-            let mut va = leaf::preaggregate::PreaggVetoReason::new(check_oid, vl.cast());
-            pg_try(|eb| unsafe { va.call(eb) })?;
-            if !va.arg0.is_null()
-                && unsafe { core::ffi::CStr::from_ptr(va.arg0.cast::<c_char>()).to_bytes() } == b"cube_cost_exceeds_raw"
-            {
-                return Ok(());
-            }
+        if month_oid == 0 || day_oid == 0 {
+            return Ok(());
         }
-        let mut kept: *mut c_void = ptr::null_mut();
-        for entry in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vl.cast()) } {
-            let mut iv = leaf::primitives::IntVal::new(
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(entry.cast()) }
-                    .next()
-                    .unwrap_or(ptr::null_mut())
-                    .cast(),
-            );
-            pg_try(|eb| unsafe { iv.call(eb) })?;
-            let oid = iv.index0 as u32;
-            if oid == month_oid || oid == day_oid {
-                continue;
+        if !veto_io.is_null() && (!(*veto_io).is_null()) {
+            let vl = *veto_io;
+            for check_oid in [month_oid, day_oid] {
+                let mut va = leaf::preaggregate::PreaggVetoReason::new(check_oid, vl.cast());
+                pg_try(|eb| va.call(eb))?;
+                if !va.arg0.is_null()
+                    && (core::ffi::CStr::from_ptr(va.arg0.cast::<c_char>()).to_bytes()) == b"cube_cost_exceeds_raw"
+                {
+                    return Ok(());
+                }
             }
-            let mut ap = leaf::primitives::Lappend::new(kept.cast(), entry);
-            pg_try(|eb| unsafe { ap.call(eb) })?;
-            kept = ap.arg0.cast();
+            let mut kept: *mut c_void = ptr::null_mut();
+            for entry in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vl.cast()) {
+                let mut iv = leaf::primitives::IntVal::new(
+                    (sift_pg_base::pg::ast::list_iter_ptr::<c_void>(entry.cast()))
+                        .next()
+                        .unwrap_or(ptr::null_mut())
+                        .cast(),
+                );
+                pg_try(|eb| iv.call(eb))?;
+                let oid = iv.index0 as u32;
+                if oid == month_oid || oid == day_oid {
+                    continue;
+                }
+                let mut ap = leaf::primitives::Lappend::new(kept.cast(), entry);
+                pg_try(|eb| ap.call(eb))?;
+                kept = ap.arg0.cast();
+            }
+            *veto_io = kept.cast();
         }
-        unsafe { *veto_io = kept.cast() };
+        if !cover_share_out.is_null() {
+            *cover_share_out = full_days / window_days;
+        }
+        *out = month_oid;
+        Ok(())
     }
-    if !cover_share_out.is_null() {
-        unsafe { *cover_share_out = full_days / window_days };
-    }
-    unsafe { *out = month_oid };
-    Ok(())
 }

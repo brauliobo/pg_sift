@@ -117,33 +117,35 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     nrows_out: &mut u32,
     bloom_out: &mut u64,
 ) -> Result<bool, SiftError> {
-    let o_m = core::ptr::from_ref(o.record()).cast_mut();
-    let mut oa = leaf::preaggregate::Rel1064::new(4, o_m.cast());
-    pg_try(|eb| unsafe { oa.call(eb) })?;
-    *nrows_out = oa.oid1;
-    *bloom_out = oa.value0;
-    let part_ncols = oa.oid2;
-    if phys_leaf < 0 || (phys_leaf as u32) >= part_ncols {
-        return Ok(false);
+    unsafe {
+        let o_m = core::ptr::from_ref(o.record()).cast_mut();
+        let mut oa = leaf::preaggregate::Rel1064::new(4, o_m.cast());
+        pg_try(|eb| oa.call(eb))?;
+        *nrows_out = oa.oid1;
+        *bloom_out = oa.value0;
+        let part_ncols = oa.oid2;
+        if phys_leaf < 0 || (phys_leaf as u32) >= part_ncols {
+            return Ok(false);
+        }
+        let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, oa.arg1.cast());
+        pg_try(|eb| sa.call(eb))?;
+        if sa.arg0.is_null() {
+            return Ok(false);
+        }
+        let mut za = leaf::preaggregate::Unconstify::new(4, o_m.cast());
+        pg_try(|eb| za.call(eb))?;
+        let ng = za.oid1;
+        let mut rd = leaf::preaggregate::PartReadSectionBytes::new(
+            oa.arg0.cast(),
+            oa.arg1,
+            sa.arg0.cast(),
+            z_out.cast(),
+            ((phys_leaf as u64) * u64::from(ng) + u64::from(oa.oid0)) * (size_of::<SiftZone>() as u64),
+            size_of::<SiftZone>() as u64,
+        );
+        pg_try(|eb| rd.call(eb))?;
+        Ok(true)
     }
-    let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, oa.arg1.cast());
-    pg_try(|eb| unsafe { sa.call(eb) })?;
-    if sa.arg0.is_null() {
-        return Ok(false);
-    }
-    let mut za = leaf::preaggregate::Unconstify::new(4, o_m.cast());
-    pg_try(|eb| unsafe { za.call(eb) })?;
-    let ng = za.oid1;
-    let mut rd = leaf::preaggregate::PartReadSectionBytes::new(
-        oa.arg0.cast(),
-        oa.arg1,
-        sa.arg0.cast(),
-        z_out.cast(),
-        ((phys_leaf as u64) * u64::from(ng) + u64::from(oa.oid0)) * (size_of::<SiftZone>() as u64),
-        size_of::<SiftZone>() as u64,
-    );
-    pg_try(|eb| unsafe { rd.call(eb) })?;
-    Ok(true)
 }
 
 pub(crate) fn sift_f2e_pg_residual_sample_frac(
@@ -159,110 +161,108 @@ pub(crate) fn sift_f2e_pg_residual_sample_frac(
         c_int,
     ) -> Result<bool, SiftError>,
 ) -> Result<f64, SiftError> {
-    let heap = heap.as_ptr();
-    let base = base.as_ptr();
-    let old = unsafe { pg_mcxt_current() };
-    let mut ca = leaf::primitives::AllocSetContextCreateInternal::new(
-        old.cast(),
-        c"sift preagg residual sample".as_ptr().cast_mut(),
-    );
-    pg_try(|eb| unsafe { ca.call(eb) })?;
-    let scratch = ca.arg0.cast();
-    let _mcxt = unsafe { PgMcxtGuard::switch(scratch) };
-    let counts = (|| -> Result<(u64, u64), SiftError> {
-        let (mut sampled, mut residual) = (0u64, 0u64);
-        let mut pa = leaf::preaggregate::PlanCacheGet::new(base.cast(), scratch.cast());
-        pg_try(|eb| unsafe { pa.call(eb) })?;
-        let mut plan_ptr = pa.arg0;
-        if heap == base.cast() && !plan_ptr.is_null() {
-            let mut st_a = leaf::primitives::F2StoreOpen223::new(base.cast());
-            pg_try(|eb| unsafe { st_a.call(eb) })?;
-            let mut sv =
-                leaf::preaggregate::F2SlabView::new(base.cast(), st_a.arg0.cast(), plan_ptr.cast(), scratch.cast());
-            pg_try(|eb| unsafe { sv.call(eb) })?;
-            plan_ptr = sv.arg0;
-        }
-        if let Some(plan) = unsafe {
-            crate::views::PlanView::from_optional(
+    unsafe {
+        let heap = heap.as_ptr();
+        let base = base.as_ptr();
+        let old = pg_mcxt_current();
+        let mut ca = leaf::primitives::AllocSetContextCreateInternal::new(
+            old.cast(),
+            c"sift preagg residual sample".as_ptr().cast_mut(),
+        );
+        pg_try(|eb| ca.call(eb))?;
+        let scratch = ca.arg0.cast();
+        let _mcxt = PgMcxtGuard::switch(scratch);
+        let counts = (|| -> Result<(u64, u64), SiftError> {
+            let (mut sampled, mut residual) = (0u64, 0u64);
+            let mut pa = leaf::preaggregate::PlanCacheGet::new(base.cast(), scratch.cast());
+            pg_try(|eb| pa.call(eb))?;
+            let mut plan_ptr = pa.arg0;
+            if heap == base.cast() && !plan_ptr.is_null() {
+                let mut st_a = leaf::primitives::F2StoreOpen223::new(base.cast());
+                pg_try(|eb| st_a.call(eb))?;
+                let mut sv =
+                    leaf::preaggregate::F2SlabView::new(base.cast(), st_a.arg0.cast(), plan_ptr.cast(), scratch.cast());
+                pg_try(|eb| sv.call(eb))?;
+                plan_ptr = sv.arg0;
+            }
+            if let Some(plan) = crate::views::PlanView::from_optional(
                 plan_ptr.cast::<crate::preagg::core::abi::CSiftPlanSnapshot>().as_ref(),
-            )
-        } {
-            let mut sm = leaf::primitives::F2StoreOpen { flag0: true, arg0: base.cast(), ..Default::default() };
-            pg_try(|eb| unsafe { sm.call(eb) })?;
-            let defs = unsafe { schema_defs(sm.arg1.cast()) };
-            let store_m = ptr::from_ref(store).cast_mut();
-            for (p, part_e) in plan.partitions().iter().enumerate() {
-                if sampled >= 64 {
-                    break;
-                }
-                let part_id = part_e.part_id;
-                let _ = plan.try_visit_parts(unsafe { &*base.cast::<sift_abi::HostRel>() }, p, |desc| {
+            ) {
+                let mut sm = leaf::primitives::F2StoreOpen { flag0: true, arg0: base.cast(), ..Default::default() };
+                pg_try(|eb| sm.call(eb))?;
+                let defs = schema_defs(sm.arg1.cast());
+                let store_m = ptr::from_ref(store).cast_mut();
+                for (p, part_e) in plan.partitions().iter().enumerate() {
                     if sampled >= 64 {
-                        return Ok(core::ops::ControlFlow::Break(()));
+                        break;
                     }
-                    if desc.ngranules == 0 || desc.header_blk == INVALID_BLOCK_NUMBER {
-                        return Ok(core::ops::ControlFlow::Continue(()));
-                    }
-                    let mut desc_copy = *desc;
-                    let mut po = leaf::preaggregate::F2ViewPartOpen::new(
-                        part_id as i32,
-                        base.cast(),
-                        store_m.cast(),
-                        &raw mut desc_copy,
-                    );
-                    pg_try(|eb| unsafe { po.call(eb) })?;
-                    let part = po.arg0;
-                    if part.is_null() {
-                        return Ok(core::ops::ControlFlow::Continue(()));
-                    }
-                    let Some(section) = unsafe {
-                        sift_pg_col::host::types::OpenPart::borrow(part.cast())
-                            .ok()
-                            .map(sift_pg_f2_storage::storage::abi::PartViewRef::from)
-                    }
-                    .and_then(crate::abi_readers::zone_section) else {
-                        return Ok(core::ops::ControlFlow::Continue(()));
-                    };
-                    let mut gd = leaf::preaggregate::PartGranuleDir::new(base.cast(), part.cast());
-                    pg_try(|eb| unsafe { gd.call(eb) })?;
-                    if gd.arg0.is_null() {
-                        return Ok(core::ops::ControlFlow::Continue(()));
-                    }
-                    let ng = desc.ngranules;
-                    let gdir: *const CSiftGranuleDesc = gd.arg0.cast();
-                    let gdirs = unsafe { opt_slice(gdir, ng as usize) };
-                    let step = if ng > 32 { (ng + 31) / 32 } else { 1 };
-                    for g in (0..ng).step_by(step as usize) {
+                    let part_id = part_e.part_id;
+                    let _ = plan.try_visit_parts(&*base.cast::<sift_abi::HostRel>(), p, |desc| {
                         if sampled >= 64 {
-                            break;
+                            return Ok(core::ops::ControlFlow::Break(()));
                         }
-                        let mut mask = res_mask;
-                        let mut all_empty = true;
-                        while mask != 0 {
-                            let fidx = mask.trailing_zeros() as c_int;
-                            mask &= mask - 1;
-                            let nrows = u32::from(gdirs[g as usize].nrows);
-                            if !check(defs, section, g, nrows, fidx)? {
-                                all_empty = false;
+                        if desc.ngranules == 0 || desc.header_blk == INVALID_BLOCK_NUMBER {
+                            return Ok(core::ops::ControlFlow::Continue(()));
+                        }
+                        let mut desc_copy = *desc;
+                        let mut po = leaf::preaggregate::F2ViewPartOpen::new(
+                            part_id as i32,
+                            base.cast(),
+                            store_m.cast(),
+                            &raw mut desc_copy,
+                        );
+                        pg_try(|eb| po.call(eb))?;
+                        let part = po.arg0;
+                        if part.is_null() {
+                            return Ok(core::ops::ControlFlow::Continue(()));
+                        }
+                        let Some(section) = (sift_pg_col::host::types::OpenPart::borrow(part.cast())
+                            .ok()
+                            .map(sift_pg_f2_storage::storage::abi::PartViewRef::from))
+                        .and_then(crate::abi_readers::zone_section) else {
+                            return Ok(core::ops::ControlFlow::Continue(()));
+                        };
+                        let mut gd = leaf::preaggregate::PartGranuleDir::new(base.cast(), part.cast());
+                        pg_try(|eb| gd.call(eb))?;
+                        if gd.arg0.is_null() {
+                            return Ok(core::ops::ControlFlow::Continue(()));
+                        }
+                        let ng = desc.ngranules;
+                        let gdir: *const CSiftGranuleDesc = gd.arg0.cast();
+                        let gdirs = opt_slice(gdir, ng as usize);
+                        let step = if ng > 32 { (ng + 31) / 32 } else { 1 };
+                        for g in (0..ng).step_by(step as usize) {
+                            if sampled >= 64 {
                                 break;
                             }
+                            let mut mask = res_mask;
+                            let mut all_empty = true;
+                            while mask != 0 {
+                                let fidx = mask.trailing_zeros() as c_int;
+                                mask &= mask - 1;
+                                let nrows = u32::from(gdirs[g as usize].nrows);
+                                if !check(defs, section, g, nrows, fidx)? {
+                                    all_empty = false;
+                                    break;
+                                }
+                            }
+                            sampled += 1;
+                            if !all_empty {
+                                residual += 1;
+                            }
                         }
-                        sampled += 1;
-                        if !all_empty {
-                            residual += 1;
-                        }
-                    }
-                    Ok(core::ops::ControlFlow::Continue(()))
-                })?;
+                        Ok(core::ops::ControlFlow::Continue(()))
+                    })?;
+                }
             }
-        }
-        Ok((sampled, residual))
-    })();
-    drop(_mcxt);
-    let deleted = unsafe { host_mcxt_delete(scratch) };
-    let (sampled, residual) = counts?;
-    deleted?;
-    Ok(if sampled == 0 { 1.0 } else { (residual as f64) / (sampled as f64) })
+            Ok((sampled, residual))
+        })();
+        drop(_mcxt);
+        let deleted = host_mcxt_delete(scratch);
+        let (sampled, residual) = counts?;
+        deleted?;
+        Ok(if sampled == 0 { 1.0 } else { (residual as f64) / (sampled as f64) })
+    }
 }
 
 pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(

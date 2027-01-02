@@ -480,42 +480,43 @@ impl Pull {
     }
 
     pub(crate) fn next_batch(&mut self) -> Result<*const CSiftF2ExtBatch, SiftError> {
-        let off: u16;
-        let cnt: u16;
-        loop {
-            while self.granule.next >= self.granule.n {
-                // SAFETY: host interrupt check.
-                unsafe { sift_pg_base::pg::error::pg_try(|eb| sift_host_check_interrupts(eb)) }?;
-                let ok = if self.table.is_some() { self.table_advance()? } else { self.index_advance()? };
-                if !ok {
-                    return Ok(ptr::null());
+        unsafe {
+            let off: u16;
+            let cnt: u16;
+            loop {
+                while self.granule.next >= self.granule.n {
+                    // SAFETY: host interrupt check.
+                    sift_pg_base::pg::error::pg_try(|eb| sift_host_check_interrupts(eb))?;
+                    let ok = if self.table.is_some() { self.table_advance()? } else { self.index_advance()? };
+                    if !ok {
+                        return Ok(ptr::null());
+                    }
+                }
+                let (cur_off, cur_n) = (self.granule.next, self.granule.n);
+                let take = (cur_n - cur_off).min(VEC_LEN as u32) as u16;
+                self.granule.next = cur_off + u32::from(take);
+                let words = (cur_n as usize).div_ceil(64);
+                // SAFETY: `granule.live` has at least `words` u64s.
+                let live_sl = opt_slice(self.granule.live, words);
+                if live_slice_any(live_sl, cur_off as u16, take) {
+                    off = cur_off as u16;
+                    cnt = take;
+                    break;
                 }
             }
-            let (cur_off, cur_n) = (self.granule.next, self.granule.n);
-            let take = (cur_n - cur_off).min(VEC_LEN as u32) as u16;
-            self.granule.next = cur_off + u32::from(take);
-            let words = (cur_n as usize).div_ceil(64);
-            // SAFETY: `granule.live` has at least `words` u64s.
-            let live_sl = unsafe { opt_slice(self.granule.live, words) };
-            if live_slice_any(live_sl, cur_off as u16, take) {
-                off = cur_off as u16;
-                cnt = take;
-                break;
+            self.granule.slice_off = off;
+            if self.table.is_some() {
+                self.table_fill_slice(off, cnt)?;
+            } else {
+                self.index_fill_slice(off, cnt)?;
             }
-        }
-        self.granule.slice_off = off;
-        if self.table.is_some() {
-            self.table_fill_slice(off, cnt)?;
-        } else {
-            self.index_fill_slice(off, cnt)?;
-        }
-        for grp_i in 0..self.groups.len() {
-            self.fill_elems(grp_i, off, cnt);
-        }
-        let visible = self.table.is_some() || (self.granule.is_slab() && self.granule.slab_visible);
-        let part = if self.place.reading { self.place.pd.cast() } else { ptr::null() };
-        // SAFETY: `self.out` is a dedicated allocation in `cx`; `tids` and `live` cover `off..off+cnt`.
-        unsafe {
+            for grp_i in 0..self.groups.len() {
+                self.fill_elems(grp_i, off, cnt);
+            }
+            let visible = self.table.is_some() || (self.granule.is_slab() && self.granule.slab_visible);
+            let part = if self.place.reading { self.place.pd.cast() } else { ptr::null() };
+            // SAFETY: `self.out` is a dedicated allocation in `cx`; `tids` and `live` cover `off..off+cnt`.
+
             *self.out = CSiftF2ExtBatch {
                 n: cnt,
                 col: self.vec.as_ptr(),
@@ -527,8 +528,9 @@ impl Pull {
                 part,
                 granule: self.granule.g,
             };
+
+            Ok(self.out.cast_const())
         }
-        Ok(self.out.cast_const())
     }
 
     pub(crate) fn payload(&mut self, i: c_int, row: u16, len: &mut u32) -> Result<*const c_char, SiftError> {

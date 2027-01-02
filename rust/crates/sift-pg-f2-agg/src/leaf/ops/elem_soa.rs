@@ -38,17 +38,20 @@ impl Drop for GranuleHeader {
 }
 impl GranuleHeader {
     pub(crate) fn no_overflow(&mut self, o: &GranuleOffer<'_>, phys: c_int) -> Result<bool, SiftError> {
-        if self.header.is_null() {
-            let mut oa = leaf::preaggregate::Rel1064::new(4, core::ptr::from_ref(o.record()).cast_mut().cast());
-            pg_try(|eb| unsafe { oa.call(eb) })?;
-            let mut op = leaf::preaggregate::LazyGranuleOpenDesc::new(oa.oid0, oa.arg0.cast(), oa.arg1.cast(), oa.arg2);
-            pg_try(|eb| unsafe { op.call(eb) })?;
-            self.record = op.arg0.cast();
-            self.header = op.arg1;
+        unsafe {
+            if self.header.is_null() {
+                let mut oa = leaf::preaggregate::Rel1064::new(4, core::ptr::from_ref(o.record()).cast_mut().cast());
+                pg_try(|eb| oa.call(eb))?;
+                let mut op =
+                    leaf::preaggregate::LazyGranuleOpenDesc::new(oa.oid0, oa.arg0.cast(), oa.arg1.cast(), oa.arg2);
+                pg_try(|eb| op.call(eb))?;
+                self.record = op.arg0.cast();
+                self.header = op.arg1;
+            }
+            let mut ov = leaf::preaggregate::Chunks::new(phys, self.header.cast_mut().cast());
+            pg_try(|eb| ov.call(eb))?;
+            Ok(!ov.flag0)
         }
-        let mut ov = leaf::preaggregate::Chunks::new(phys, self.header.cast_mut().cast());
-        pg_try(|eb| unsafe { ov.call(eb) })?;
-        Ok(!ov.flag0)
     }
 }
 pub(crate) unsafe fn sift_f2e_pg_part_gran_nrows(
@@ -191,72 +194,74 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
     joints_out: &mut *const CSiftCardJoint,
     njoints_out: &mut u32,
 ) -> Result<(), SiftError> {
-    let view = if view_p.is_null() { None } else { Some(unsafe { &*view_p.cast::<CSiftCardStatsViewPrefix>() }) };
-    let spec = if spec_p.is_null() { None } else { Some(unsafe { &*spec_p.cast::<CSiftAggSpec>() }) };
-    *total_live_out = view.map_or(0, |v| v.total_live_rows);
-    *nkeys_out = spec.map_or(0, |s| s.keys.count());
-    *n_out = 0;
-    *joints_out = view.map_or(ptr::null(), |v| v.joints);
-    *njoints_out = view.map_or(0, |v| v.n_joints);
-    let (Some(v), Some(sp)) = (view, spec) else {
-        return Ok(());
-    };
-    if sp.keys.count() == 0 || ix_p.is_null() || v.total_live_rows == 0 {
-        return Ok(());
-    }
-    let ix_m = ix_p.cast_mut();
-    let view_m = view_p.cast_mut();
-    let leaves_sl = &mut *leaves_out;
-    let ndvs_sl = &mut *ndvs_out;
-    let keys_sp = &*sp.keys;
-    let mut nk = 0usize;
-    for key in keys_sp {
-        if nk >= SIFT_CARD_MAX_PREDS {
-            break;
+    unsafe {
+        let view = if view_p.is_null() { None } else { Some(&*view_p.cast::<CSiftCardStatsViewPrefix>()) };
+        let spec = if spec_p.is_null() { None } else { Some(&*spec_p.cast::<CSiftAggSpec>()) };
+        *total_live_out = view.map_or(0, |v| v.total_live_rows);
+        *nkeys_out = spec.map_or(0, |s| s.keys.count());
+        *n_out = 0;
+        *joints_out = view.map_or(ptr::null(), |v| v.joints);
+        *njoints_out = view.map_or(0, |v| v.n_joints);
+        let (Some(v), Some(sp)) = (view, spec) else {
+            return Ok(());
+        };
+        if sp.keys.count() == 0 || ix_p.is_null() || v.total_live_rows == 0 {
+            return Ok(());
         }
-        let mut leaf = -1i32;
-        if key.jleaf > 0 {
-            leaf = key.jleaf - 1;
-        } else if key.attno > 0 {
-            let mut ix_a = leaf::preaggregate::AggCardLeaf::new(15, true, ptr::null_mut(), ix_m.cast());
-            pg_try(|eb| unsafe { ix_a.call(eb) })?;
-            let keys: *const i16 = ix_a.arg0.cast();
-            let ncols_ix = ix_a.index2.max(0) as usize;
-            for (c, &katt) in unsafe { opt_slice(keys, ncols_ix) }.iter().enumerate() {
-                if i32::from(katt) == i32::from(key.attno) {
-                    let mut cl = leaf::preaggregate::AggCardLeaf {
-                        oid0: 15,
-                        index0: c as c_int,
-                        arg0: ptr::null_mut(),
-                        arg1: ix_m.cast(),
-                        ..Default::default()
-                    };
-                    pg_try(|eb| unsafe { cl.call(eb) })?;
-                    leaf = cl.index0;
-                    break;
+        let ix_m = ix_p.cast_mut();
+        let view_m = view_p.cast_mut();
+        let leaves_sl = &mut *leaves_out;
+        let ndvs_sl = &mut *ndvs_out;
+        let keys_sp = &*sp.keys;
+        let mut nk = 0usize;
+        for key in keys_sp {
+            if nk >= SIFT_CARD_MAX_PREDS {
+                break;
+            }
+            let mut leaf = -1i32;
+            if key.jleaf > 0 {
+                leaf = key.jleaf - 1;
+            } else if key.attno > 0 {
+                let mut ix_a = leaf::preaggregate::AggCardLeaf::new(15, true, ptr::null_mut(), ix_m.cast());
+                pg_try(|eb| ix_a.call(eb))?;
+                let keys: *const i16 = ix_a.arg0.cast();
+                let ncols_ix = ix_a.index2.max(0) as usize;
+                for (c, &katt) in (opt_slice(keys, ncols_ix)).iter().enumerate() {
+                    if i32::from(katt) == i32::from(key.attno) {
+                        let mut cl = leaf::preaggregate::AggCardLeaf {
+                            oid0: 15,
+                            index0: c as c_int,
+                            arg0: ptr::null_mut(),
+                            arg1: ix_m.cast(),
+                            ..Default::default()
+                        };
+                        pg_try(|eb| cl.call(eb))?;
+                        leaf = cl.index0;
+                        break;
+                    }
+                }
+            }
+            if leaf >= 0 && (leaf as u32) < v.ncols {
+                let mut ca = leaf::preaggregate::AggCardLeaf {
+                    oid0: 15,
+                    oid1: leaf as u32,
+                    arg0: ptr::null_mut(),
+                    arg1: ix_m.cast(),
+                    arg2: view_m.cast(),
+                    ..Default::default()
+                };
+                pg_try(|eb| ca.call(eb))?;
+                if !ca.arg0.is_null() {
+                    let cs = &*ca.arg0.cast::<F2ColCardStats>();
+                    if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
+                        leaves_sl[nk] = leaf as u16;
+                        ndvs_sl[nk] = cs.ndv_est;
+                        nk += 1;
+                    }
                 }
             }
         }
-        if leaf >= 0 && (leaf as u32) < v.ncols {
-            let mut ca = leaf::preaggregate::AggCardLeaf {
-                oid0: 15,
-                oid1: leaf as u32,
-                arg0: ptr::null_mut(),
-                arg1: ix_m.cast(),
-                arg2: view_m.cast(),
-                ..Default::default()
-            };
-            pg_try(|eb| unsafe { ca.call(eb) })?;
-            if !ca.arg0.is_null() {
-                let cs = unsafe { &*ca.arg0.cast::<F2ColCardStats>() };
-                if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
-                    leaves_sl[nk] = leaf as u16;
-                    ndvs_sl[nk] = cs.ndv_est;
-                    nk += 1;
-                }
-            }
-        }
+        *n_out = nk as c_int;
+        Ok(())
     }
-    *n_out = nk as c_int;
-    Ok(())
 }

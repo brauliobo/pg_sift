@@ -372,93 +372,96 @@ impl Pull {
         snap: Option<&HostSnap>,
         spec_in: &CSiftF2PullSpec,
     ) -> Result<*mut Self, SiftError> {
-        let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
-        // SAFETY: creating root and child PostgreSQL memory contexts.
-        let cx = Arena::create(None, c"sift f2 pull")?;
-        let entry_cx = Arena::create(Some(cx.mcxt()), c"sift f2 pull partition")?;
-        let part_cx = Arena::create(Some(cx.mcxt()), c"sift f2 pull part")?;
-        let gran_cx = Arena::create(Some(cx.mcxt()), c"sift f2 pull granule")?;
-
-        let ncols = spec_in.ncols.max(0) as usize;
-        let nmasks = spec_in.nmasks.max(0) as usize;
-        let ngroups = spec_in.ngroups.max(0) as usize;
-        let nchunks = 2 + ngroups + ncols + nmasks + ngroups * SIFT_F2_PULL_MAX_CHILD;
-
-        let mut spec = *spec_in;
-        // SAFETY: `spec_in` arrays match their counts.
         unsafe {
+            let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
+            // SAFETY: creating root and child PostgreSQL memory contexts.
+            let cx = Arena::create(None, c"sift f2 pull")?;
+            let entry_cx = Arena::create(Some(cx.mcxt()), c"sift f2 pull partition")?;
+            let part_cx = Arena::create(Some(cx.mcxt()), c"sift f2 pull part")?;
+            let gran_cx = Arena::create(Some(cx.mcxt()), c"sift f2 pull granule")?;
+
+            let ncols = spec_in.ncols.max(0) as usize;
+            let nmasks = spec_in.nmasks.max(0) as usize;
+            let ngroups = spec_in.ngroups.max(0) as usize;
+            let nchunks = 2 + ngroups + ncols + nmasks + ngroups * SIFT_F2_PULL_MAX_CHILD;
+
+            let mut spec = *spec_in;
+            // SAFETY: `spec_in` arrays match their counts.
+
             spec.col = cx.dup_slice(spec_in.col, spec_in.ncols)?;
             spec.mask = cx.dup_slice(spec_in.mask, spec_in.nmasks)?;
             spec.group = cx.dup_slice(spec_in.group, spec_in.ngroups)?;
-        }
 
-        unsafe fn init_spec_array<T: FromZeros, S: Copy>(
-            cx: Arena,
-            src: *const S,
-            n: usize,
-            set: impl Fn(&mut T, S),
-        ) -> Result<ScanArray<T>, SiftError> {
-            // SAFETY: `cx` outlives `Pull` and `src` holds `n` items.
-            unsafe {
-                let mut arr = ScanArray::<T>::zeroed_in(cx.mcxt(), n)?;
-                for (dst, &item) in arr.iter_mut().zip(opt_slice(src, n)) {
-                    set(dst, item);
+            unsafe fn init_spec_array<T: FromZeros, S: Copy>(
+                cx: Arena,
+                src: *const S,
+                n: usize,
+                set: impl Fn(&mut T, S),
+            ) -> Result<ScanArray<T>, SiftError> {
+                // SAFETY: `cx` outlives `Pull` and `src` holds `n` items.
+                unsafe {
+                    let mut arr = ScanArray::<T>::zeroed_in(cx.mcxt(), n)?;
+                    for (dst, &item) in arr.iter_mut().zip(opt_slice(src, n)) {
+                        set(dst, item);
+                    }
+                    Ok(arr)
                 }
-                Ok(arr)
             }
+            // SAFETY: `cx` outlives `Pull` and `spec` arrays hold their respective counts.
+            let columns = init_spec_array::<PullColumn, _>(cx, spec.col, ncols, |d, s| d.spec = s)?;
+            let masks = init_spec_array::<Mask, _>(cx, spec.mask, nmasks, |d, s| d.spec = s)?;
+            let groups = init_spec_array::<PullGroup, _>(cx, spec.group, ngroups, |d, s| d.spec = s)?;
+            // SAFETY: `cx` outlives `Pull`.
+            let child_cursors =
+                ScanArray::<CGranVecCursor>::zeroed_in(cx.mcxt(), ngroups.max(1) * SIFT_F2_PULL_MAX_CHILD)?;
+            // SAFETY: `cx` outlives `Pull`.
+            let vec = ScanArray::<CSiftVec>::zeroed_in(cx.mcxt(), ncols.max(1))?;
+            // SAFETY: `cx` outlives `Pull`.
+            let mask_in = ScanArray::<PullMaskIn>::zeroed_in(cx.mcxt(), nmasks.max(1))?;
+            // SAFETY: `cx` outlives `Pull`.
+            let elems = ScanArray::<CSiftF2ElemStream>::zeroed_in(cx.mcxt(), ngroups.max(1))?;
+            // SAFETY: `cx` outlives `Pull`.
+            let chunks = ScanArray::<c_int>::zeroed_in(cx.mcxt(), nchunks)?;
+            let out = cx.alloc_zeroed::<CSiftF2ExtBatch>(1)?;
+            let unit_desc = cx
+                .alloc_aligned(size_of::<CSiftPartDesc>(), align_of::<CSiftPartDesc>(), true)?
+                .cast::<CSiftPartDesc>();
+
+            let mut place = PullPlace::new_zeroed();
+            place.unit_desc = unit_desc;
+
+            let pull = Self {
+                rel: rel.as_ptr(),
+                snap: snapshot,
+                spec,
+                kinds: ptr::null(),
+                key_leaf: ptr::null(),
+                cx,
+                entry_cx,
+                part_cx,
+                gran_cx,
+                xids: CXidCache::new_zeroed(),
+                prune: CSiftF2PullPrune::new_zeroed(),
+                stats: ZERO_STATS,
+                table: None,
+                place,
+                granule: Granule::new_zeroed(),
+                columns,
+                masks,
+                groups,
+                child_cursors,
+                nchild_cur: 0,
+                vec,
+                mask_in,
+                elems,
+                chunks,
+                out,
+            };
+            let p = cx.alloc_val(pull)?;
+            // SAFETY: `p` is placed at its final address in `cx` and will not move.
+            sift_f2as_pg_xid_cache_init(ptr::addr_of_mut!((*p).xids).cast(), snapshot);
+            Ok(p)
         }
-        // SAFETY: `cx` outlives `Pull` and `spec` arrays hold their respective counts.
-        let columns = unsafe { init_spec_array::<PullColumn, _>(cx, spec.col, ncols, |d, s| d.spec = s) }?;
-        let masks = unsafe { init_spec_array::<Mask, _>(cx, spec.mask, nmasks, |d, s| d.spec = s) }?;
-        let groups = unsafe { init_spec_array::<PullGroup, _>(cx, spec.group, ngroups, |d, s| d.spec = s) }?;
-        // SAFETY: `cx` outlives `Pull`.
-        let child_cursors = ScanArray::<CGranVecCursor>::zeroed_in(cx.mcxt(), ngroups.max(1) * SIFT_F2_PULL_MAX_CHILD)?;
-        // SAFETY: `cx` outlives `Pull`.
-        let vec = ScanArray::<CSiftVec>::zeroed_in(cx.mcxt(), ncols.max(1))?;
-        // SAFETY: `cx` outlives `Pull`.
-        let mask_in = ScanArray::<PullMaskIn>::zeroed_in(cx.mcxt(), nmasks.max(1))?;
-        // SAFETY: `cx` outlives `Pull`.
-        let elems = ScanArray::<CSiftF2ElemStream>::zeroed_in(cx.mcxt(), ngroups.max(1))?;
-        // SAFETY: `cx` outlives `Pull`.
-        let chunks = ScanArray::<c_int>::zeroed_in(cx.mcxt(), nchunks)?;
-        let out = cx.alloc_zeroed::<CSiftF2ExtBatch>(1)?;
-        let unit_desc =
-            cx.alloc_aligned(size_of::<CSiftPartDesc>(), align_of::<CSiftPartDesc>(), true)?.cast::<CSiftPartDesc>();
-
-        let mut place = PullPlace::new_zeroed();
-        place.unit_desc = unit_desc;
-
-        let pull = Self {
-            rel: rel.as_ptr(),
-            snap: snapshot,
-            spec,
-            kinds: ptr::null(),
-            key_leaf: ptr::null(),
-            cx,
-            entry_cx,
-            part_cx,
-            gran_cx,
-            xids: CXidCache::new_zeroed(),
-            prune: CSiftF2PullPrune::new_zeroed(),
-            stats: ZERO_STATS,
-            table: None,
-            place,
-            granule: Granule::new_zeroed(),
-            columns,
-            masks,
-            groups,
-            child_cursors,
-            nchild_cur: 0,
-            vec,
-            mask_in,
-            elems,
-            chunks,
-            out,
-        };
-        let p = cx.alloc_val(pull)?;
-        // SAFETY: `p` is placed at its final address in `cx` and will not move.
-        unsafe { sift_f2as_pg_xid_cache_init(ptr::addr_of_mut!((*p).xids).cast(), snapshot) };
-        Ok(p)
     }
 
     pub(crate) fn init_vectors(&mut self) -> Result<(), SiftError> {
@@ -507,27 +510,29 @@ impl Pull {
     }
 
     pub(crate) fn close_cursors(&mut self) -> Result<(), SiftError> {
-        for col in self.columns.iter_mut() {
-            if col.cursor_open {
-                col.cursor_open = false;
-                // SAFETY: `col.cursor` was opened by `sift_f2as_pg_vec_cursor_open`.
-                unsafe { call_eb(|eb| sift_f2as_pg_vec_cursor_close(ptr::from_mut(&mut col.cursor).cast(), eb)) }?;
+        unsafe {
+            for col in self.columns.iter_mut() {
+                if col.cursor_open {
+                    col.cursor_open = false;
+                    // SAFETY: `col.cursor` was opened by `sift_f2as_pg_vec_cursor_open`.
+                    call_eb(|eb| sift_f2as_pg_vec_cursor_close(ptr::from_mut(&mut col.cursor).cast(), eb))?;
+                }
             }
-        }
-        let ncc = self.nchild_cur;
-        self.nchild_cur = 0;
-        for cur in self.child_cursors.iter_mut().take(ncc) {
-            // SAFETY: `cur` was opened by `sift_f2as_pg_vec_cursor_open`.
-            unsafe { call_eb(|eb| sift_f2as_pg_vec_cursor_close(ptr::from_mut(cur).cast(), eb)) }?;
-        }
-        for mask in self.masks.iter_mut() {
-            if mask.cursor_open {
-                mask.cursor_open = false;
-                // SAFETY: `mask.cursor` was opened by `sift_f2as_pg_vec_cursor_open`.
-                unsafe { call_eb(|eb| sift_f2as_pg_vec_cursor_close(ptr::from_mut(&mut mask.cursor).cast(), eb)) }?;
+            let ncc = self.nchild_cur;
+            self.nchild_cur = 0;
+            for cur in self.child_cursors.iter_mut().take(ncc) {
+                // SAFETY: `cur` was opened by `sift_f2as_pg_vec_cursor_open`.
+                call_eb(|eb| sift_f2as_pg_vec_cursor_close(ptr::from_mut(cur).cast(), eb))?;
             }
+            for mask in self.masks.iter_mut() {
+                if mask.cursor_open {
+                    mask.cursor_open = false;
+                    // SAFETY: `mask.cursor` was opened by `sift_f2as_pg_vec_cursor_open`.
+                    call_eb(|eb| sift_f2as_pg_vec_cursor_close(ptr::from_mut(&mut mask.cursor).cast(), eb))?;
+                }
+            }
+            Ok(())
         }
-        Ok(())
     }
 
     pub(crate) fn release_pin(&mut self) -> Result<(), SiftError> {

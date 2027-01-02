@@ -213,30 +213,28 @@ pub(crate) unsafe fn pp_plan_cache_get(
     want_plan: bool,
     want_slab: bool,
 ) -> Result<*const u8, SiftError> {
-    let p = if want_plan {
-        let mut a = leaf::preaggregate::PlanCacheGetPlan { arg0: rel.cast(), ..Default::default() };
-        pg_try(|eb| unsafe { a.call(eb) })?;
-        a.arg0
-    } else {
-        let mut a = leaf::preaggregate::PlanCacheGet {
-            arg0: rel.cast(),
-            arg1: unsafe { leaf::pg_mcxt_current() }.cast(),
-            ..Default::default()
+    unsafe {
+        let p = if want_plan {
+            let mut a = leaf::preaggregate::PlanCacheGetPlan { arg0: rel.cast(), ..Default::default() };
+            pg_try(|eb| a.call(eb))?;
+            a.arg0
+        } else {
+            let mut a = leaf::preaggregate::PlanCacheGet {
+                arg0: rel.cast(),
+                arg1: (leaf::pg_mcxt_current()).cast(),
+                ..Default::default()
+            };
+            pg_try(|eb| a.call(eb))?;
+            a.arg0
         };
-        pg_try(|eb| unsafe { a.call(eb) })?;
-        a.arg0
-    };
-    if want_slab && !p.is_null() {
-        let mut sv = leaf::preaggregate::F2SlabView::new(
-            rel.cast(),
-            b0.cast(),
-            p.cast(),
-            unsafe { leaf::pg_mcxt_current() }.cast(),
-        );
-        pg_try(|eb| unsafe { sv.call(eb) })?;
-        Ok(sv.arg0.cast())
-    } else {
-        Ok(p.cast())
+        if want_slab && !p.is_null() {
+            let mut sv =
+                leaf::preaggregate::F2SlabView::new(rel.cast(), b0.cast(), p.cast(), (leaf::pg_mcxt_current()).cast());
+            pg_try(|eb| sv.call(eb))?;
+            Ok(sv.arg0.cast())
+        } else {
+            Ok(p.cast())
+        }
     }
 }
 

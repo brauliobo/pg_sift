@@ -302,95 +302,96 @@ impl Pull {
         off: u16,
         cnt: u16,
     ) -> Result<(), SiftError> {
-        let col_spec = self.columns[idx].spec;
-        let p_valid = self.columns[idx].valid;
-        let is_bools = !self.columns[idx].bools.is_null();
-        let (v_type, v_data) = (self.vec[idx].ty(), self.vec[idx].data_mut_ptr());
-        let end = usize::from(off) + usize::from(cnt);
-        // SAFETY: `p_valid` holds `VEC_WORDS` u64s; `cv` covers `end` rows.
-        let valid_words = unsafe { opt_slice_mut(p_valid, VEC_WORDS) };
-        valid_words.fill(0);
-        self.nan_reset(idx);
-        // SAFETY: `cv` arrays cover `end` rows.
-        let reader = ColViewReader::new(cv, end);
-        let sv_ptr: *mut MaybeUninit<CSiftStrView> = v_data.cast();
-        let mut nulls = false;
-        for j in 0..u32::from(cnt) {
-            let ju = j as usize;
-            let row_at = usize::from(off) + ju;
-            let isnull = reader.is_null(row_at);
-            let tag = reader.tag(row_at);
-            if col_spec.jtype {
-                let mut ok = false;
-                let sv = jtype_view(tag, isnull, col_spec.jbase, &mut ok);
-                // SAFETY: `sv_ptr` holds `VEC_LEN` `CSiftStrView` slots.
-                unsafe {
+        unsafe {
+            let col_spec = self.columns[idx].spec;
+            let p_valid = self.columns[idx].valid;
+            let is_bools = !self.columns[idx].bools.is_null();
+            let (v_type, v_data) = (self.vec[idx].ty(), self.vec[idx].data_mut_ptr());
+            let end = usize::from(off) + usize::from(cnt);
+            // SAFETY: `p_valid` holds `VEC_WORDS` u64s; `cv` covers `end` rows.
+            let valid_words = opt_slice_mut(p_valid, VEC_WORDS);
+            valid_words.fill(0);
+            self.nan_reset(idx);
+            // SAFETY: `cv` arrays cover `end` rows.
+            let reader = ColViewReader::new(cv, end);
+            let sv_ptr: *mut MaybeUninit<CSiftStrView> = v_data.cast();
+            let mut nulls = false;
+            for j in 0..u32::from(cnt) {
+                let ju = j as usize;
+                let row_at = usize::from(off) + ju;
+                let isnull = reader.is_null(row_at);
+                let tag = reader.tag(row_at);
+                if col_spec.jtype {
+                    let mut ok = false;
+                    let sv = jtype_view(tag, isnull, col_spec.jbase, &mut ok);
+                    // SAFETY: `sv_ptr` holds `VEC_LEN` `CSiftStrView` slots.
+
                     opt_slice_mut(sv_ptr, usize::from(cnt))[ju].write(sv);
+
+                    if ok {
+                        valid_words[ju >> 6] |= 1u64 << (ju & 63);
+                    } else {
+                        nulls = true;
+                    }
+                    continue;
                 }
-                if ok {
+                if !isnull {
                     valid_words[ju >> 6] |= 1u64 << (ju & 63);
                 } else {
                     nulls = true;
                 }
-                continue;
+                self.put_nan(idx, j, isnull, tag)?;
+                if !isnull || self.granule.is_slab() {
+                    let cell = reader.cell(row_at);
+                    // SAFETY: `v_data` holds `VEC_LEN` cells of `v_type`.
+                    self.put_cell(v_type, v_data, j, &cell, is_bools)?;
+                }
             }
-            if !isnull {
-                valid_words[ju >> 6] |= 1u64 << (ju & 63);
-            } else {
-                nulls = true;
-            }
-            self.put_nan(idx, j, isnull, tag)?;
-            if !isnull || self.granule.is_slab() {
-                let cell = reader.cell(row_at);
-                // SAFETY: `v_data` holds `VEC_LEN` cells of `v_type`.
-                unsafe { self.put_cell(v_type, v_data, j, &cell, is_bools) }?;
-            }
-        }
-        let v = &mut self.vec[idx];
-        // SAFETY: `v` buffers live in `cx` and cover `cnt` rows.
-        *v = unsafe {
-            CSiftVec::from_parts(CSiftVecParts {
+            let v = &mut self.vec[idx];
+            // SAFETY: `v` buffers live in `cx` and cover `cnt` rows.
+            *v = CSiftVec::from_parts(CSiftVecParts {
                 valid: if nulls { p_valid } else { ptr::null_mut() },
                 all_valid: !nulls,
                 len: cnt,
                 dense: true,
                 sel: ptr::null_mut(),
                 ..v.parts()
-            })
-        }?;
-        Ok(())
+            })?;
+            Ok(())
+        }
     }
 
     pub(crate) fn index_fill_slice(&mut self, off: u16, cnt: u16) -> Result<(), SiftError> {
-        let is_slab = self.granule.is_slab();
-        let gcx = self.gran_cx.raw();
-        let gcx_gen = self.granule.gcx_gen;
-        for idx in 0..self.columns.len() {
-            if is_slab {
-                let leaf = self.columns[idx].spec.leaf as usize;
-                // SAFETY: `self.granule.rb` is non-null when `is_slab`.
-                let cv = unsafe { rowbuf_col_view(&*self.granule.rb, leaf) };
-                self.fill_col_from_view(idx, &cv, off, cnt)?;
-                continue;
-            }
-            let col_spec = self.columns[idx].spec;
-            let bool_buf = self.columns[idx].bools;
-            let valid_buf = self.columns[idx].valid;
-            let mut has_exc = false;
-            let v_ty = self.vec[idx].ty();
-            let v_parts = self.vec[idx].parts();
-            // SAFETY: `valid_buf` lives in `cx`.
-            self.vec[idx] = unsafe { CSiftVec::from_parts(CSiftVecParts { valid: valid_buf, ..v_parts }) }?;
-            if !self.columns[idx].cursor_open {
-                let ct = if col_spec.jtype {
-                    self.raw_jtype_vec_type(col_spec.leaf)
-                } else if !bool_buf.is_null() {
-                    SVEC_I64
-                } else {
-                    v_ty
-                };
-                // SAFETY: `granule.view` is open and `columns[idx].cursor` is in `cx`.
-                unsafe {
+        unsafe {
+            let is_slab = self.granule.is_slab();
+            let gcx = self.gran_cx.raw();
+            let gcx_gen = self.granule.gcx_gen;
+            for idx in 0..self.columns.len() {
+                if is_slab {
+                    let leaf = self.columns[idx].spec.leaf as usize;
+                    // SAFETY: `self.granule.rb` is non-null when `is_slab`.
+                    let cv = rowbuf_col_view(&*self.granule.rb, leaf);
+                    self.fill_col_from_view(idx, &cv, off, cnt)?;
+                    continue;
+                }
+                let col_spec = self.columns[idx].spec;
+                let bool_buf = self.columns[idx].bools;
+                let valid_buf = self.columns[idx].valid;
+                let mut has_exc = false;
+                let v_ty = self.vec[idx].ty();
+                let v_parts = self.vec[idx].parts();
+                // SAFETY: `valid_buf` lives in `cx`.
+                self.vec[idx] = CSiftVec::from_parts(CSiftVecParts { valid: valid_buf, ..v_parts })?;
+                if !self.columns[idx].cursor_open {
+                    let ct = if col_spec.jtype {
+                        self.raw_jtype_vec_type(col_spec.leaf)
+                    } else if !bool_buf.is_null() {
+                        SVEC_I64
+                    } else {
+                        v_ty
+                    };
+                    // SAFETY: `granule.view` is open and `columns[idx].cursor` is in `cx`.
+
                     call_eb(|eb| {
                         sift_f2as_pg_vec_cursor_open(
                             ptr::from_mut(&mut self.granule.view).cast(),
@@ -402,13 +403,13 @@ impl Pull {
                             eb,
                         );
                     })?;
+
+                    self.columns[idx].cursor_open = true;
                 }
-                self.columns[idx].cursor_open = true;
-            }
-            let cur_ptr = ptr::from_mut(&mut self.columns[idx].cursor);
-            let mut decode_into = |dst: &mut CSiftVec| -> Result<(), SiftError> {
-                // SAFETY: `cur_ptr` is an open cursor for this granule.
-                unsafe {
+                let cur_ptr = ptr::from_mut(&mut self.columns[idx].cursor);
+                let mut decode_into = |dst: &mut CSiftVec| -> Result<(), SiftError> {
+                    // SAFETY: `cur_ptr` is an open cursor for this granule.
+
                     call_eb(|eb| {
                         sift_f2as_pg_vec_cursor_decode(
                             cur_ptr.cast(),
@@ -421,101 +422,94 @@ impl Pull {
                         );
                     })?;
                     (*cur_ptr).dict.gcx_gen = gcx_gen;
-                }
-                Ok(())
-            };
-            if col_spec.jtype {
-                // SAFETY: `self.vec[idx]` buffers live in `cx`.
-                let mut b = unsafe {
-                    CSiftVec::from_parts(CSiftVecParts {
+
+                    Ok(())
+                };
+                if col_spec.jtype {
+                    // SAFETY: `self.vec[idx]` buffers live in `cx`.
+                    let mut b = CSiftVec::from_parts(CSiftVecParts {
                         r#type: self.raw_jtype_vec_type(col_spec.leaf),
                         ..self.vec[idx].parts()
-                    })
-                }?;
-                decode_into(&mut b)?;
-                // SAFETY: `b.valid` lives in `cx` or `gran_cx`.
-                self.vec[idx] = unsafe {
-                    CSiftVec::from_parts(CSiftVecParts {
+                    })?;
+                    decode_into(&mut b)?;
+                    // SAFETY: `b.valid` lives in `cx` or `gran_cx`.
+                    self.vec[idx] = CSiftVec::from_parts(CSiftVecParts {
                         valid: b.valid_mut_ptr(),
                         all_valid: b.all_valid,
                         ..self.vec[idx].parts()
-                    })
-                }?;
-                has_exc = false;
-            } else if bool_buf.is_null() {
-                decode_into(&mut self.vec[idx])?;
-            } else {
-                // SAFETY: `bool_buf` holds `VEC_LEN` `i64`s in `cx`.
-                let mut b = unsafe {
-                    CSiftVec::from_parts(CSiftVecParts {
+                    })?;
+                    has_exc = false;
+                } else if bool_buf.is_null() {
+                    decode_into(&mut self.vec[idx])?;
+                } else {
+                    // SAFETY: `bool_buf` holds `VEC_LEN` `i64`s in `cx`.
+                    let mut b = CSiftVec::from_parts(CSiftVecParts {
                         r#type: SVEC_I64,
                         data: bool_buf.cast(),
                         ..self.vec[idx].parts()
-                    })
-                }?;
-                decode_into(&mut b)?;
-                let cnt_u = usize::from(cnt);
-                // SAFETY: `bool_buf`, `b.valid`, and `self.vec[idx].data` cover `cnt_u` entries plus `VEC_PAD`.
-                unsafe {
-                    let b_valid_sl = if b.all_valid {
-                        &[][..]
-                    } else {
-                        opt_slice(b.valid_mut_ptr().cast_const(), cnt_u.div_ceil(64))
-                    };
-                    let bool_sl = opt_slice(bool_buf.cast_const(), cnt_u);
-                    let sv_ptr: *mut MaybeUninit<CSiftStrView> = self.vec[idx].data_mut_ptr().cast();
-                    let sv_sl = opt_slice_mut(sv_ptr, cnt_u);
-                    for j in 0..cnt_u {
-                        let valid_j = b.all_valid || ((b_valid_sl[j >> 6] >> (j & 63)) & 1) != 0;
-                        sv_sl[j].write(if valid_j { bool_text(bool_sl[j]) } else { EMPTY_STRVIEW });
+                    })?;
+                    decode_into(&mut b)?;
+                    let cnt_u = usize::from(cnt);
+                    // SAFETY: `bool_buf`, `b.valid`, and `self.vec[idx].data` cover `cnt_u` entries plus `VEC_PAD`.
+                    {
+                        let b_valid_sl = if b.all_valid {
+                            &[][..]
+                        } else {
+                            opt_slice(b.valid_mut_ptr().cast_const(), cnt_u.div_ceil(64))
+                        };
+                        let bool_sl = opt_slice(bool_buf.cast_const(), cnt_u);
+                        let sv_ptr: *mut MaybeUninit<CSiftStrView> = self.vec[idx].data_mut_ptr().cast();
+                        let sv_sl = opt_slice_mut(sv_ptr, cnt_u);
+                        for j in 0..cnt_u {
+                            let valid_j = b.all_valid || ((b_valid_sl[j >> 6] >> (j & 63)) & 1) != 0;
+                            sv_sl[j].write(if valid_j { bool_text(bool_sl[j]) } else { EMPTY_STRVIEW });
+                        }
+                        opt_slice_mut(self.vec[idx].data_mut_ptr().add(cnt_u * size_of::<CSiftStrView>()), VEC_PAD)
+                            .fill(0);
                     }
-                    opt_slice_mut(self.vec[idx].data_mut_ptr().add(cnt_u * size_of::<CSiftStrView>()), VEC_PAD).fill(0);
-                }
-                // SAFETY: `self.vec[idx].data` and `b.valid` live in `cx` / `gran_cx`.
-                self.vec[idx] = unsafe {
-                    CSiftVec::from_parts(CSiftVecParts {
+                    // SAFETY: `self.vec[idx].data` and `b.valid` live in `cx` / `gran_cx`.
+                    self.vec[idx] = CSiftVec::from_parts(CSiftVecParts {
                         r#type: self.vec[idx].ty(),
                         data: self.vec[idx].data_mut_ptr(),
                         ..b.parts()
-                    })
-                }?;
-            }
-            if has_exc {
-                self.unholdable()?;
-            }
-            self.granule_nans(idx, off, cnt)?;
-            self.patch_col(idx, off, cnt)?;
-            if col_spec.jtype {
-                let tags = self.granule_tags(idx)?;
-                if tags.is_null() {
-                    return Ok(());
+                    })?;
                 }
-                // SAFETY: `tags` covers `off + cnt` rows in `gran_cx`.
-                let tags_sl = unsafe { opt_slice(tags, usize::from(off) + usize::from(cnt)) };
-                self.fill_jtype(idx, tags_sl, off, cnt)?;
+                if has_exc {
+                    self.unholdable()?;
+                }
+                self.granule_nans(idx, off, cnt)?;
+                self.patch_col(idx, off, cnt)?;
+                if col_spec.jtype {
+                    let tags = self.granule_tags(idx)?;
+                    if tags.is_null() {
+                        return Ok(());
+                    }
+                    // SAFETY: `tags` covers `off + cnt` rows in `gran_cx`.
+                    let tags_sl = opt_slice(tags, usize::from(off) + usize::from(cnt));
+                    self.fill_jtype(idx, tags_sl, off, cnt)?;
+                }
             }
-        }
-        for midx in 0..self.masks.len() {
-            let mb = self.masks[midx].bits;
-            let leaf = self.masks[midx].spec.leaf;
-            if is_slab {
-                // SAFETY: `mb` holds `VEC_WORDS` u64s; `rb` is non-null when `is_slab`.
-                unsafe {
-                    let mb_sl = opt_slice_mut(mb, VEC_WORDS);
-                    mb_sl.fill(0);
-                    let cv = rowbuf_col_view(&*self.granule.rb, leaf as usize);
-                    let reader = ColViewReader::new(&cv, usize::from(off) + usize::from(cnt));
-                    for j in 0..usize::from(cnt) {
-                        let row_at = usize::from(off) + j;
-                        if key_row_present(reader.is_null(row_at), reader.tag(row_at)) {
-                            mb_sl[j >> 6] |= 1u64 << (j & 63);
+            for midx in 0..self.masks.len() {
+                let mb = self.masks[midx].bits;
+                let leaf = self.masks[midx].spec.leaf;
+                if is_slab {
+                    // SAFETY: `mb` holds `VEC_WORDS` u64s; `rb` is non-null when `is_slab`.
+                    {
+                        let mb_sl = opt_slice_mut(mb, VEC_WORDS);
+                        mb_sl.fill(0);
+                        let cv = rowbuf_col_view(&*self.granule.rb, leaf as usize);
+                        let reader = ColViewReader::new(&cv, usize::from(off) + usize::from(cnt));
+                        for j in 0..usize::from(cnt) {
+                            let row_at = usize::from(off) + j;
+                            if key_row_present(reader.is_null(row_at), reader.tag(row_at)) {
+                                mb_sl[j >> 6] |= 1u64 << (j & 63);
+                            }
                         }
                     }
-                }
-            } else {
-                if !self.masks[midx].cursor_open {
-                    // SAFETY: `granule.view` is open and `masks[midx].cursor` is in `cx`.
-                    unsafe {
+                } else {
+                    if !self.masks[midx].cursor_open {
+                        // SAFETY: `granule.view` is open and `masks[midx].cursor` is in `cx`.
+
                         call_eb(|eb| {
                             sift_f2as_pg_vec_cursor_open(
                                 ptr::from_mut(&mut self.granule.view).cast(),
@@ -527,11 +521,11 @@ impl Pull {
                                 eb,
                             );
                         })?;
+
+                        self.masks[midx].cursor_open = true;
                     }
-                    self.masks[midx].cursor_open = true;
-                }
-                // SAFETY: `masks[midx].cursor` is open for key-present decoding.
-                unsafe {
+                    // SAFETY: `masks[midx].cursor` is open for key-present decoding.
+
                     call_eb(|eb| {
                         sift_f2as_pg_vec_cursor_key_present(
                             ptr::from_mut(&mut self.masks[midx].cursor).cast(),
@@ -541,43 +535,45 @@ impl Pull {
                             eb,
                         )
                     })?;
+
+                    self.patch_mask(midx, off, cnt)?;
                 }
-                self.patch_mask(midx, off, cnt)?;
+                self.mask_in[midx] = PullMaskIn(CSiftVexprMaskIn { bits: mb, valid: ptr::null() });
             }
-            self.mask_in[midx] = PullMaskIn(CSiftVexprMaskIn { bits: mb, valid: ptr::null() });
+            Ok(())
         }
-        Ok(())
     }
 
     pub(crate) fn index_payload(&mut self, idx: usize, at: u32, len: &mut u32) -> Result<*const c_char, SiftError> {
-        let leaf = self.columns[idx].spec.leaf;
-        if self.granule.is_slab() {
-            // SAFETY: `granule.rb` is non-null when `is_slab`; `at < granule.n`.
-            unsafe {
-                let cv = rowbuf_col_view(&*self.granule.rb, leaf as usize);
-                if cv.tag.is_null() || cv.xpay.is_null() {
-                    return Ok(ptr::null());
-                }
-                let au = at as usize;
-                let tg = opt_slice(cv.tag, au + 1)[au];
-                if !pull_holds_payload(tg, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
-                    return Ok(ptr::null());
-                }
-                *len = opt_slice(cv.xplen, au + 1)[au];
-                return Ok(opt_slice(cv.xpay, au + 1)[au]);
-            }
-        }
-        let tags = self.granule_tags(idx)?;
-        if tags.is_null() {
-            return Ok(ptr::null());
-        }
-        // SAFETY: `tags` covers `at + 1` rows.
-        let tag = unsafe { opt_slice(tags, (at as usize) + 1) }[at as usize];
-        if !pull_holds_payload(tag, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
-            return Ok(ptr::null());
-        }
-        // SAFETY: `granule.view` is open and `gran_cx` is live.
         unsafe {
+            let leaf = self.columns[idx].spec.leaf;
+            if self.granule.is_slab() {
+                // SAFETY: `granule.rb` is non-null when `is_slab`; `at < granule.n`.
+                {
+                    let cv = rowbuf_col_view(&*self.granule.rb, leaf as usize);
+                    if cv.tag.is_null() || cv.xpay.is_null() {
+                        return Ok(ptr::null());
+                    }
+                    let au = at as usize;
+                    let tg = opt_slice(cv.tag, au + 1)[au];
+                    if !pull_holds_payload(tg, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
+                        return Ok(ptr::null());
+                    }
+                    *len = opt_slice(cv.xplen, au + 1)[au];
+                    return Ok(opt_slice(cv.xpay, au + 1)[au]);
+                }
+            }
+            let tags = self.granule_tags(idx)?;
+            if tags.is_null() {
+                return Ok(ptr::null());
+            }
+            // SAFETY: `tags` covers `at + 1` rows.
+            let tag = opt_slice(tags, (at as usize) + 1)[at as usize];
+            if !pull_holds_payload(tag, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
+                return Ok(ptr::null());
+            }
+            // SAFETY: `granule.view` is open and `gran_cx` is live.
+
             call_eb(|eb| {
                 sift_f2as_pg_gran_exc_payload(
                     ptr::from_mut(&mut self.granule.view).cast(),

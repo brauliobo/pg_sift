@@ -37,17 +37,19 @@ struct ResolvedCells {
 
 #[inline]
 fn collect_fused_arms(g: &CSiftAggGroup, fused_id: i32, aggs: &[i32], pos: usize) -> u64 {
-    let mut mask = 0u64;
-    for (idx, &a) in aggs.iter().enumerate() {
-        let ds = unsafe { *g.dslot.add(a as usize) } as usize;
-        if unsafe { *g.dfused.add(ds) } == fused_id {
-            if idx < pos {
-                return 0;
+    unsafe {
+        let mut mask = 0u64;
+        for (idx, &a) in aggs.iter().enumerate() {
+            let ds = *g.dslot.add(a as usize) as usize;
+            if *g.dfused.add(ds) == fused_id {
+                if idx < pos {
+                    return 0;
+                }
+                mask |= 1u64 << (*g.dfused_arm.add(ds) as u32);
             }
-            mask |= 1u64 << (unsafe { *g.dfused_arm.add(ds) } as u32);
         }
+        mask
     }
-    mask
 }
 
 unsafe fn resolve_batch_slots(

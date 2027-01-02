@@ -35,15 +35,17 @@ pub unsafe fn sift_f2as_pg_rel_open_pair(
     heap_out: &mut *mut HostRel,
     err: *mut SiftErrBuf,
 ) {
-    let idx = unsafe { crate::leaf::pg_req::f2_rel_open(1, indexoid, 1, err) };
-    if idx.is_null() {
-        return;
-    }
-    *idx_out = idx;
-    let (_, ir) = unsafe { f2_rel_fields(idx, false, err) };
-    let heap = unsafe { crate::leaf::pg_req::f2_rel_open(2, ir.heap_oid, 1, err) };
-    if !heap.is_null() {
-        *heap_out = heap;
+    unsafe {
+        let idx = crate::leaf::pg_req::f2_rel_open(1, indexoid, 1, err);
+        if idx.is_null() {
+            return;
+        }
+        *idx_out = idx;
+        let (_, ir) = f2_rel_fields(idx, false, err);
+        let heap = crate::leaf::pg_req::f2_rel_open(2, ir.heap_oid, 1, err);
+        if !heap.is_null() {
+            *heap_out = heap;
+        }
     }
 }
 pub unsafe fn sift_f2as_pg_rel_close_pair(
@@ -52,12 +54,14 @@ pub unsafe fn sift_f2as_pg_rel_close_pair(
     dirty_rows: u64,
     err: *mut SiftErrBuf,
 ) {
-    if dirty_rows > 0 {
-        let mut sr = expr::F2AsStatAdd { statistic: 11, amount: dirty_rows as i64 };
-        let _ = unsafe { sift_f2as_stat_add(&mut sr, err) };
+    unsafe {
+        if dirty_rows > 0 {
+            let mut sr = expr::F2AsStatAdd { statistic: 11, amount: dirty_rows as i64 };
+            let _ = sift_f2as_stat_add(&mut sr, err);
+        }
+        let _ = f2_rel_close(2, heap, 1, err);
+        let _ = f2_rel_close(1, idx, 1, err);
     }
-    let _ = unsafe { f2_rel_close(2, heap, 1, err) };
-    let _ = unsafe { f2_rel_close(1, idx, 1, err) };
 }
 pub unsafe fn sift_f2as_pg_vet_begin(
     vet: *mut c_void,
@@ -120,29 +124,24 @@ pub unsafe fn sift_f2as_pg_vet_fetch(
     nl: *mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut r_flag0: bool = Default::default();
-    if unsafe { scan::sift_pg_f2scan_agg_vet_fetch(vet.cast(), &raw mut r_flag0, addr, err) } != SiftStatus::Ok
-        || !r_flag0
-    {
-        return false;
-    }
-    let slot: *mut sift_abi::HostSlot =
-        unsafe { (*vet.cast::<sift_pg_agg_exec::scan::vet::CSiftAggVet>()).slot.cast() };
-    for i in 0..n.max(0) as usize {
-        let mut sr = expr::F2AsSlotAttr {
-            slot: (slot).cast(),
-            attribute: i32::from(unsafe { *attnos.add(i) }),
-            ..Default::default()
-        };
-        if unsafe { sift_f2as_slot_attr(&mut sr, err) } != SiftStatus::Ok {
+    unsafe {
+        let mut r_flag0: bool = Default::default();
+        if scan::sift_pg_f2scan_agg_vet_fetch(vet.cast(), &raw mut r_flag0, addr, err) != SiftStatus::Ok || !r_flag0 {
             return false;
         }
-        unsafe {
+        let slot: *mut sift_abi::HostSlot = (*vet.cast::<sift_pg_agg_exec::scan::vet::CSiftAggVet>()).slot.cast();
+        for i in 0..n.max(0) as usize {
+            let mut sr =
+                expr::F2AsSlotAttr { slot: (slot).cast(), attribute: i32::from(*attnos.add(i)), ..Default::default() };
+            if sift_f2as_slot_attr(&mut sr, err) != SiftStatus::Ok {
+                return false;
+            }
+
             *vals.add(i) = sr.datum;
             *nl.add(i) = sr.is_null;
         }
+        true
     }
-    true
 }
 pub unsafe fn sift_f2as_pg_cd_view_tail(
     plan: *const sift_pg_sys::pg::Plan,

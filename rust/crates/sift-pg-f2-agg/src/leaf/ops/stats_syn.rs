@@ -38,36 +38,37 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     fblk: &mut u32,
     tparts: &mut u32,
 ) -> Result<(), SiftError> {
-    let ra = unsafe { leaf::primitives::RelationGetDescr::new(rel.cast()).query() };
-    let ca = unsafe {
-        leaf::preaggregate::AggCardLeaf { oid0: 15, flag0: true, arg0: cr.cast_mut(), ..Default::default() }.query()
-    };
-    let plan_ref = unsafe { &*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>() };
-    let mut fg = 0u64;
-    let mut fb = sift_abi::pg::INVALID_BLOCK_NUMBER;
-    for i in 0..plan_ref.npartitions() {
-        if let core::ops::ControlFlow::Break((g, b)) =
-            plan_ref.visit_parts(unsafe { &*rel }, i, |d| core::ops::ControlFlow::Break((d.part_gen, d.header_blk)))?
-        {
-            fg = g;
-            fb = b;
-            break;
+    unsafe {
+        let ra = leaf::primitives::RelationGetDescr::new(rel.cast()).query();
+        let ca = leaf::preaggregate::AggCardLeaf { oid0: 15, flag0: true, arg0: cr.cast_mut(), ..Default::default() }
+            .query();
+        let plan_ref = &*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>();
+        let mut fg = 0u64;
+        let mut fb = sift_abi::pg::INVALID_BLOCK_NUMBER;
+        for i in 0..plan_ref.npartitions() {
+            if let core::ops::ControlFlow::Break((g, b)) =
+                plan_ref.visit_parts(&*rel, i, |d| core::ops::ControlFlow::Break((d.part_gen, d.header_blk)))?
+            {
+                fg = g;
+                fb = b;
+                break;
+            }
         }
+        *slabs = plan_ref.slabs_in_memory;
+        *ncols = ca.index0;
+        *timed = ca.flag0;
+        *shash = ca.oid0;
+        *nparts = plan_ref.npartitions() as i32;
+        *loc = CRelFileLocator { spc_oid: ra.oid3, db_oid: ra.oid4, rel_number: ra.oid5 };
+        *mver = plan_ref.manifest_version;
+        *trows = plan_ref.total_rows;
+        *tdead = plan_ref.total_dead;
+        *tbytes = plan_ref.total_bytes;
+        *fgen = fg;
+        *fblk = fb;
+        *tparts = plan_ref.total_nparts() as u32;
+        Ok(())
     }
-    *slabs = plan_ref.slabs_in_memory;
-    *ncols = ca.index0;
-    *timed = ca.flag0;
-    *shash = ca.oid0;
-    *nparts = plan_ref.npartitions() as i32;
-    *loc = CRelFileLocator { spc_oid: ra.oid3, db_oid: ra.oid4, rel_number: ra.oid5 };
-    *mver = plan_ref.manifest_version;
-    *trows = plan_ref.total_rows;
-    *tdead = plan_ref.total_dead;
-    *tbytes = plan_ref.total_bytes;
-    *fgen = fg;
-    *fblk = fb;
-    *tparts = plan_ref.total_nparts() as u32;
-    Ok(())
 }
 
 pub(super) unsafe fn alloc_card_view(
@@ -102,45 +103,47 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     all_parts: bool,
     n_joints: u32,
 ) -> Result<CCardShmViewImport, SiftError> {
-    let fv = unsafe { alloc_card_view(ncols, nparts, n_sample, rel, card_cx)? };
-    if fv.is_null() {
-        return Ok(CCardShmViewImport::default());
+    unsafe {
+        let fv = alloc_card_view(ncols, nparts, n_sample, rel, card_cx)?;
+        if fv.is_null() {
+            return Ok(CCardShmViewImport::default());
+        }
+        let kr = &*key;
+        let mut wr = leaf::preaggregate::View {
+            oid0: 8,
+            oid1: ncols,
+            oid2: nparts,
+            oid3: nfiles,
+            oid4: nchosen,
+            oid5: granules,
+            index0: stride as i32,
+            index1: n_joints as i32,
+            index2: n_sample as i32,
+            value0: tlr,
+            value1: tg,
+            value2: tb,
+            value3: rrows,
+            flag1: kr.is_table,
+            flag2: all_parts,
+            flag3: true,
+            flag4: kr.has_l0,
+            arg0: fv.cast(),
+            arg1: crate::common::host_arg(key),
+            ..Default::default()
+        };
+        pg_try(|eb| wr.call(eb))?;
+        let mut rd = leaf::preaggregate::View::new(8, true, fv.cast());
+        pg_try(|eb| rd.call(eb))?;
+        Ok(CCardShmViewImport {
+            view: rd.arg0,
+            cols: rd.arg1.cast(),
+            parts: rd.arg2.cast(),
+            sample: rd.arg3.cast(),
+            joints: rd.arg4.cast(),
+            col_loaded: rd.arg5.cast(),
+            col_zones: rd.arg6.cast(),
+        })
     }
-    let kr = unsafe { &*key };
-    let mut wr = leaf::preaggregate::View {
-        oid0: 8,
-        oid1: ncols,
-        oid2: nparts,
-        oid3: nfiles,
-        oid4: nchosen,
-        oid5: granules,
-        index0: stride as i32,
-        index1: n_joints as i32,
-        index2: n_sample as i32,
-        value0: tlr,
-        value1: tg,
-        value2: tb,
-        value3: rrows,
-        flag1: kr.is_table,
-        flag2: all_parts,
-        flag3: true,
-        flag4: kr.has_l0,
-        arg0: fv.cast(),
-        arg1: crate::common::host_arg(key),
-        ..Default::default()
-    };
-    pg_try(|eb| unsafe { wr.call(eb) })?;
-    let mut rd = leaf::preaggregate::View::new(8, true, fv.cast());
-    pg_try(|eb| unsafe { rd.call(eb) })?;
-    Ok(CCardShmViewImport {
-        view: rd.arg0,
-        cols: rd.arg1.cast(),
-        parts: rd.arg2.cast(),
-        sample: rd.arg3.cast(),
-        joints: rd.arg4.cast(),
-        col_loaded: rd.arg5.cast(),
-        col_zones: rd.arg6.cast(),
-    })
 }
 
 pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(

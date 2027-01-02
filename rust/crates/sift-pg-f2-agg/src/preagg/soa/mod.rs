@@ -106,202 +106,184 @@ pub fn sift_agg_preagg_apply_pred_bound(
     p: &SiftColPred,
     spr: &mut SiftPreaggReadSpec,
 ) {
-    if d < 0 || (d as usize) >= SIFT_PREAGG_MAX_DIMS {
-        return;
-    }
-    let du = d as usize;
+    unsafe {
+        if d < 0 || (d as usize) >= SIFT_PREAGG_MAX_DIMS {
+            return;
+        }
+        let du = d as usize;
 
-    let kind = cd.dim_kind[du];
-    let uns = pag_dim_unsigned(kind);
-    let b = &mut spr.dim_bound[du];
-    if p.op == SIFT_COL_CMP_ISNULL {
-        spr.bound_mask |= 1u16 << du;
-        if kind == SIFT_PDIM_NULLFLAG {
-            tighten_bound(b, true, true, 0, true, 0);
-        } else {
-            b.require_null = true;
+        let kind = cd.dim_kind[du];
+        let uns = pag_dim_unsigned(kind);
+        let b = &mut spr.dim_bound[du];
+        if p.op == SIFT_COL_CMP_ISNULL {
+            spr.bound_mask |= 1u16 << du;
+            if kind == SIFT_PDIM_NULLFLAG {
+                tighten_bound(b, true, true, 0, true, 0);
+            } else {
+                b.require_null = true;
+            }
+            return;
         }
-        return;
-    }
-    if p.op == SIFT_COL_CMP_NOTNULL {
-        spr.bound_mask |= 1u16 << du;
-        if kind == SIFT_PDIM_NULLFLAG {
-            tighten_bound(b, true, true, 1, true, 1);
-        } else {
-            b.require_nonnull = true;
+        if p.op == SIFT_COL_CMP_NOTNULL {
+            spr.bound_mask |= 1u16 << du;
+            if kind == SIFT_PDIM_NULLFLAG {
+                tighten_bound(b, true, true, 1, true, 1);
+            } else {
+                b.require_nonnull = true;
+            }
+            return;
         }
-        return;
-    }
-    if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
-        match p.op {
-            SIFT_COL_CMP_EQ if p.nvals >= 1 => {
-                let v = unsafe { (*p.vals).v.i };
+        if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
+            let mut set_i64 = |has_lo: bool, lo: i64, has_hi: bool, hi: i64| {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
-                tighten_bound(b, false, true, v, true, v);
-            }
-            SIFT_COL_CMP_GE if p.nvals >= 1 => {
-                let v = unsafe { (*p.vals).v.i };
-                spr.bound_mask |= 1u16 << du;
-                b.require_nonnull = true;
-                tighten_bound(b, false, true, v, false, 0);
-            }
-            SIFT_COL_CMP_GT if p.nvals >= 1 => {
-                let v = unsafe { (*p.vals).v.i };
-                spr.bound_mask |= 1u16 << du;
-                b.require_nonnull = true;
-                if v < i64::MAX {
-                    tighten_bound(b, false, true, v + 1, false, 0);
-                } else {
-                    tighten_bound(b, false, true, 1, true, 0);
+                tighten_bound(b, false, has_lo, lo, has_hi, hi);
+            };
+            match p.op {
+                SIFT_COL_CMP_EQ if p.nvals >= 1 => {
+                    let v = (*p.vals).v.i;
+                    set_i64(true, v, true, v);
                 }
-            }
-            SIFT_COL_CMP_LE if p.nvals >= 1 => {
-                let v = unsafe { (*p.vals).v.i };
-                spr.bound_mask |= 1u16 << du;
-                b.require_nonnull = true;
-                tighten_bound(b, false, false, 0, true, v);
-            }
-            SIFT_COL_CMP_LT if p.nvals >= 1 => {
-                let v = unsafe { (*p.vals).v.i };
-                spr.bound_mask |= 1u16 << du;
-                b.require_nonnull = true;
-                if v > i64::MIN {
-                    tighten_bound(b, false, false, 0, true, v - 1);
-                } else {
-                    tighten_bound(b, false, true, 1, true, 0);
+                SIFT_COL_CMP_GE if p.nvals >= 1 => set_i64(true, (*p.vals).v.i, false, 0),
+                SIFT_COL_CMP_GT if p.nvals >= 1 => {
+                    let v = (*p.vals).v.i;
+                    if v < i64::MAX { set_i64(true, v + 1, false, 0) } else { set_i64(true, 1, true, 0) }
                 }
+                SIFT_COL_CMP_LE if p.nvals >= 1 => set_i64(false, 0, true, (*p.vals).v.i),
+                SIFT_COL_CMP_LT if p.nvals >= 1 => {
+                    let v = (*p.vals).v.i;
+                    if v > i64::MIN { set_i64(false, 0, true, v - 1) } else { set_i64(true, 1, true, 0) }
+                }
+                SIFT_COL_CMP_IN => {
+                    if p.nvals <= 0 || p.vals.is_null() {
+                        set_i64(true, 1, true, 0);
+                    } else {
+                        let vals = sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize);
+                        let (mut lo, mut hi) = (vals[0].v.i, vals[0].v.i);
+                        for v in &vals[1..] {
+                            let vi = v.v.i;
+                            lo = lo.min(vi);
+                            hi = hi.max(vi);
+                        }
+                        set_i64(true, lo, true, hi);
+                    }
+                }
+                _ => {}
             }
-            SIFT_COL_CMP_IN => {
+            return;
+        }
+        if trunc_is_date(kind) {
+            if p.op == SIFT_COL_CMP_EQ && p.nvals >= 1 {
+                if let Some(ts) = calendar_date_ts((*p.vals).v.i) {
+                    spr.bound_mask |= 1u16 << du;
+                    b.require_nonnull = true;
+                    tighten_bound(b, false, true, ts, true, ts);
+                }
+            } else if (p.op == SIFT_COL_CMP_GE || p.op == SIFT_COL_CMP_GT) && p.nvals >= 1 {
+                let day = (*p.vals).v.i + i64::from(p.op == SIFT_COL_CMP_GT);
+                if let Some(ts) = calendar_date_ts(day) {
+                    spr.bound_mask |= 1u16 << du;
+                    b.require_nonnull = true;
+                    tighten_bound(b, false, true, ts, false, 0);
+                }
+            } else if (p.op == SIFT_COL_CMP_LE || p.op == SIFT_COL_CMP_LT) && p.nvals >= 1 {
+                let day = (*p.vals).v.i - i64::from(p.op == SIFT_COL_CMP_LT);
+                if let Some(ts) = calendar_date_ts(day) {
+                    spr.bound_mask |= 1u16 << du;
+                    b.require_nonnull = true;
+                    tighten_bound(b, false, false, 0, true, ts);
+                }
+            } else if p.op == SIFT_COL_CMP_IN {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 if p.nvals <= 0 || p.vals.is_null() {
                     tighten_bound(b, false, true, 1, true, 0);
                 } else {
-                    let vals = unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) };
-                    let mut lo = unsafe { vals[0].v.i };
-                    let mut hi = lo;
-                    for v in &vals[1..] {
-                        let vi = unsafe { v.v.i };
-                        lo = lo.min(vi);
-                        hi = hi.max(vi);
-                    }
-                    tighten_bound(b, false, true, lo, true, hi);
-                }
-            }
-            _ => {}
-        }
-        return;
-    }
-    if trunc_is_date(kind) {
-        if p.op == SIFT_COL_CMP_EQ && p.nvals >= 1 {
-            if let Some(ts) = calendar_date_ts(unsafe { (*p.vals).v.i }) {
-                spr.bound_mask |= 1u16 << du;
-                b.require_nonnull = true;
-                tighten_bound(b, false, true, ts, true, ts);
-            }
-        } else if (p.op == SIFT_COL_CMP_GE || p.op == SIFT_COL_CMP_GT) && p.nvals >= 1 {
-            let day = unsafe { (*p.vals).v.i } + i64::from(p.op == SIFT_COL_CMP_GT);
-            if let Some(ts) = calendar_date_ts(day) {
-                spr.bound_mask |= 1u16 << du;
-                b.require_nonnull = true;
-                tighten_bound(b, false, true, ts, false, 0);
-            }
-        } else if (p.op == SIFT_COL_CMP_LE || p.op == SIFT_COL_CMP_LT) && p.nvals >= 1 {
-            let day = unsafe { (*p.vals).v.i } - i64::from(p.op == SIFT_COL_CMP_LT);
-            if let Some(ts) = calendar_date_ts(day) {
-                spr.bound_mask |= 1u16 << du;
-                b.require_nonnull = true;
-                tighten_bound(b, false, false, 0, true, ts);
-            }
-        } else if p.op == SIFT_COL_CMP_IN {
-            spr.bound_mask |= 1u16 << du;
-            b.require_nonnull = true;
-            if p.nvals <= 0 || p.vals.is_null() {
-                tighten_bound(b, false, true, 1, true, 0);
-            } else {
-                let vals = unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) };
-                let mut lo = i64::MAX;
-                let mut hi = i64::MIN;
-                let mut any = false;
-                for v in vals {
-                    if let Some(ts) = calendar_date_ts(unsafe { v.v.i }) {
-                        if !any || ts < lo {
-                            lo = ts;
-                        }
-                        if !any || ts > hi {
-                            hi = ts;
-                        }
-                        any = true;
-                    }
-                }
-                if any {
-                    tighten_bound(b, false, true, lo, true, hi);
-                } else {
-                    tighten_bound(b, false, true, 1, true, 0);
-                }
-            }
-        }
-        return;
-    }
-    if kind == SIFT_PDIM_MONTH {
-        if p.nvals >= 1
-            && matches!(p.op, SIFT_COL_CMP_EQ | SIFT_COL_CMP_GE | SIFT_COL_CMP_GT | SIFT_COL_CMP_LE | SIFT_COL_CMP_LT)
-        {
-            let vi = unsafe { (*p.vals).v.i };
-            if (SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&vi) {
-                let m = i64::from(pag_date_month(vi as i32));
-                spr.bound_mask |= 1u16 << du;
-                b.require_nonnull = true;
-                if p.op == SIFT_COL_CMP_EQ {
-                    tighten_bound(b, false, true, m, true, m);
-                } else if p.op == SIFT_COL_CMP_GE || p.op == SIFT_COL_CMP_GT {
-                    tighten_bound(b, false, true, m, false, 0);
-                } else {
-                    tighten_bound(b, false, false, 0, true, m);
-                }
-            }
-        }
-        return;
-    }
-    if kind == SIFT_PDIM_DICT32 {
-        let dict = &dicts[du].d;
-        if dict.n > 0 {
-            if p.op == SIFT_COL_CMP_EQ && p.nvals >= 1 {
-                spr.bound_mask |= 1u16 << du;
-                b.require_nonnull = true;
-                let v0 = unsafe { &*p.vals };
-                if let Some(code) = dict_lookup_code(&dicts[du], unsafe { opt_slice(v0.v.s.cast(), v0.len as usize) }) {
-                    tighten_bound(b, uns, true, i64::from(code), true, i64::from(code));
-                } else {
-                    tighten_bound(b, uns, true, 1, true, 0);
-                }
-            } else if p.op == SIFT_COL_CMP_IN {
-                spr.bound_mask |= 1u16 << du;
-                b.require_nonnull = true;
-                let mut lo = u32::MAX;
-                let mut hi = 0u32;
-                let mut any = false;
-                if p.nvals > 0 && !p.vals.is_null() {
-                    let vals = unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) };
-                    for vj in vals {
-                        if let Some(code) =
-                            dict_lookup_code(&dicts[du], unsafe { opt_slice(vj.v.s.cast(), vj.len as usize) })
-                        {
-                            if !any || code < lo {
-                                lo = code;
+                    let vals = sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize);
+                    let mut lo = i64::MAX;
+                    let mut hi = i64::MIN;
+                    let mut any = false;
+                    for v in vals {
+                        if let Some(ts) = calendar_date_ts(v.v.i) {
+                            if !any || ts < lo {
+                                lo = ts;
                             }
-                            if !any || code > hi {
-                                hi = code;
+                            if !any || ts > hi {
+                                hi = ts;
                             }
                             any = true;
                         }
                     }
+                    if any {
+                        tighten_bound(b, false, true, lo, true, hi);
+                    } else {
+                        tighten_bound(b, false, true, 1, true, 0);
+                    }
                 }
-                if any {
-                    tighten_bound(b, uns, true, i64::from(lo), true, i64::from(hi));
-                } else {
-                    tighten_bound(b, uns, true, 1, true, 0);
+            }
+            return;
+        }
+        if kind == SIFT_PDIM_MONTH {
+            if p.nvals >= 1
+                && matches!(
+                    p.op,
+                    SIFT_COL_CMP_EQ | SIFT_COL_CMP_GE | SIFT_COL_CMP_GT | SIFT_COL_CMP_LE | SIFT_COL_CMP_LT
+                )
+            {
+                let vi = (*p.vals).v.i;
+                if (SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&vi) {
+                    let m = i64::from(pag_date_month(vi as i32));
+                    spr.bound_mask |= 1u16 << du;
+                    b.require_nonnull = true;
+                    if p.op == SIFT_COL_CMP_EQ {
+                        tighten_bound(b, false, true, m, true, m);
+                    } else if p.op == SIFT_COL_CMP_GE || p.op == SIFT_COL_CMP_GT {
+                        tighten_bound(b, false, true, m, false, 0);
+                    } else {
+                        tighten_bound(b, false, false, 0, true, m);
+                    }
+                }
+            }
+            return;
+        }
+        if kind == SIFT_PDIM_DICT32 {
+            let dict = &dicts[du].d;
+            if dict.n > 0 {
+                if p.op == SIFT_COL_CMP_EQ && p.nvals >= 1 {
+                    spr.bound_mask |= 1u16 << du;
+                    b.require_nonnull = true;
+                    let v0 = &*p.vals;
+                    if let Some(code) = dict_lookup_code(&dicts[du], opt_slice(v0.v.s.cast(), v0.len as usize)) {
+                        tighten_bound(b, uns, true, i64::from(code), true, i64::from(code));
+                    } else {
+                        tighten_bound(b, uns, true, 1, true, 0);
+                    }
+                } else if p.op == SIFT_COL_CMP_IN {
+                    spr.bound_mask |= 1u16 << du;
+                    b.require_nonnull = true;
+                    let mut lo = u32::MAX;
+                    let mut hi = 0u32;
+                    let mut any = false;
+                    if p.nvals > 0 && !p.vals.is_null() {
+                        let vals = sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize);
+                        for vj in vals {
+                            if let Some(code) = dict_lookup_code(&dicts[du], opt_slice(vj.v.s.cast(), vj.len as usize))
+                            {
+                                if !any || code < lo {
+                                    lo = code;
+                                }
+                                if !any || code > hi {
+                                    hi = code;
+                                }
+                                any = true;
+                            }
+                        }
+                    }
+                    if any {
+                        tighten_bound(b, uns, true, i64::from(lo), true, i64::from(hi));
+                    } else {
+                        tighten_bound(b, uns, true, 1, true, 0);
+                    }
                 }
             }
         }

@@ -86,32 +86,33 @@ pub(crate) unsafe fn sift_pg_pp_rel_info(
 ) -> Result<(), SiftError> {
     unsafe {
         opt_slice_mut((&raw mut *o).cast::<u8>(), size_of::<CPgRelInfo>()).fill(0);
+
+        if rel.is_null() {
+            return Ok(());
+        }
+        let mut r0 = leaf::primitives::RelationGetDescr { arg0: rel.cast(), flag0: read_nblocks, ..Default::default() };
+        pg_try(|eb| r0.call(eb))?;
+        let mut r1 = leaf::primitives::Catalog::new(rel.cast());
+        pg_try(|eb| r1.call(eb))?;
+        *o = CPgRelInfo {
+            oid: r0.oid0,
+            am: r0.oid1,
+            indrelid: r0.oid2,
+            relkind: r0.index1 as u8,
+            is_index: r0.flag1,
+            indisvalid: r0.flag2,
+            indisready: r0.flag3,
+            has_pred: r1.flag0,
+            has_list_lookup: r1.flag1,
+            has_unnest: r1.flag2,
+            natts: r0.index0,
+            nblocks: r0.value0 as u32,
+            relname: r0.arg2.cast(),
+            unnest_opt: r1.arg2.cast(),
+            indpred: r1.arg1.cast(),
+        };
+        Ok(())
     }
-    if rel.is_null() {
-        return Ok(());
-    }
-    let mut r0 = leaf::primitives::RelationGetDescr { arg0: rel.cast(), flag0: read_nblocks, ..Default::default() };
-    pg_try(|eb| unsafe { r0.call(eb) })?;
-    let mut r1 = leaf::primitives::Catalog::new(rel.cast());
-    pg_try(|eb| unsafe { r1.call(eb) })?;
-    *o = CPgRelInfo {
-        oid: r0.oid0,
-        am: r0.oid1,
-        indrelid: r0.oid2,
-        relkind: r0.index1 as u8,
-        is_index: r0.flag1,
-        indisvalid: r0.flag2,
-        indisready: r0.flag3,
-        has_pred: r1.flag0,
-        has_list_lookup: r1.flag1,
-        has_unnest: r1.flag2,
-        natts: r0.index0,
-        nblocks: r0.value0 as u32,
-        relname: r0.arg2.cast(),
-        unnest_opt: r1.arg2.cast(),
-        indpred: r1.arg1.cast(),
-    };
-    Ok(())
 }
 
 pub(crate) fn pp_table_open(oid: u32, lockmode: c_int) -> Result<*mut HostRel, SiftError> {
@@ -173,21 +174,23 @@ pub(crate) unsafe fn pp_lookup_relid(schema: *const c_char, relname: *const c_ch
 }
 
 pub(crate) unsafe fn pp_index_advice(relid: u32, spec: *mut c_void) -> Result<(*mut c_void, u32), SiftError> {
-    let mut a = leaf::primitives::RelationOpen {
-        oid1: relid,
-        index0: 0, // NoLock
-        ..Default::default()
-    };
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    let b = a.arg0;
-    let mut rm = leaf::primitives::RelationGetDescr::new(b.cast());
-    let rm_res = pg_try(|eb| unsafe { rm.call(eb) });
-    let mut adv = leaf::preaggregate::AggIndexAdvice::new(b.cast(), spec);
-    let res = pg_try(|eb| unsafe { adv.call(eb) });
-    let mut close = leaf::primitives::RelationClose::new(b.cast());
-    let close_res = pg_try(|eb| unsafe { close.call(eb) });
-    rm_res.and(res).and(close_res)?;
-    Ok((adv.arg0.cast(), if rm.flag1 { rm.oid2 } else { relid }))
+    unsafe {
+        let mut a = leaf::primitives::RelationOpen {
+            oid1: relid,
+            index0: 0, // NoLock
+            ..Default::default()
+        };
+        pg_try(|eb| a.call(eb))?;
+        let b = a.arg0;
+        let mut rm = leaf::primitives::RelationGetDescr::new(b.cast());
+        let rm_res = pg_try(|eb| rm.call(eb));
+        let mut adv = leaf::preaggregate::AggIndexAdvice::new(b.cast(), spec);
+        let res = pg_try(|eb| adv.call(eb));
+        let mut close = leaf::primitives::RelationClose::new(b.cast());
+        let close_res = pg_try(|eb| close.call(eb));
+        rm_res.and(res).and(close_res)?;
+        Ok((adv.arg0.cast(), if rm.flag1 { rm.oid2 } else { relid }))
+    }
 }
 
 pub(crate) unsafe fn pp_f2_store_open(rel: *mut HostRel) -> Result<([*const c_void; 3], [c_int; 2]), SiftError> {
@@ -253,27 +256,29 @@ pub(crate) fn pp_expr_btree_strategy(
     is_opexpr: bool,
     use_or: bool,
 ) -> Result<Option<c_int>, SiftError> {
-    let mut a = leaf::primitives::DefaultBtreeOpfamily::new(7, typid, is_opexpr);
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    if a.oid0 == 0 {
-        return Ok(None);
+    unsafe {
+        let mut a = leaf::primitives::DefaultBtreeOpfamily::new(7, typid, is_opexpr);
+        pg_try(|eb| a.call(eb))?;
+        if a.oid0 == 0 {
+            return Ok(None);
+        }
+        let fam = a.oid0;
+        if !is_opexpr && !use_or {
+            let mut pr = leaf::primitives::AggQualPrivateStrategy {
+                oid0: 10,
+                oid1: fam,
+                oid2: opno,
+                flag1: true,
+                flag2: true,
+                ..Default::default()
+            };
+            pg_try(|eb| pr.call(eb))?;
+            return Ok(Some(pr.index0));
+        }
+        let mut st_a = leaf::primitives::AggQualPrivateStrategy::new(10, fam, opno, is_opexpr || !use_or);
+        pg_try(|eb| st_a.call(eb))?;
+        Ok(Some(st_a.index0))
     }
-    let fam = a.oid0;
-    if !is_opexpr && !use_or {
-        let mut pr = leaf::primitives::AggQualPrivateStrategy {
-            oid0: 10,
-            oid1: fam,
-            oid2: opno,
-            flag1: true,
-            flag2: true,
-            ..Default::default()
-        };
-        pg_try(|eb| unsafe { pr.call(eb) })?;
-        return Ok(Some(pr.index0));
-    }
-    let mut st_a = leaf::primitives::AggQualPrivateStrategy::new(10, fam, opno, is_opexpr || !use_or);
-    pg_try(|eb| unsafe { st_a.call(eb) })?;
-    Ok(Some(st_a.index0))
 }
 
 pub(crate) unsafe fn pp_expr_pred_key_value(typid: u32, val: u64, out: *mut SiftColValue) -> Result<(), SiftError> {
