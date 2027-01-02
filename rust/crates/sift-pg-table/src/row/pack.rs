@@ -313,29 +313,29 @@ pub unsafe fn sift_rs_row_pack_build(
 pub extern "C" fn sift_rs_row_pack_set_policy(pct: c_int) -> c_int {
     SHARE_PERCENT.swap(pct, Ordering::Relaxed)
 }
-pub unsafe extern "C" fn sift_rs_row_pack_get_stats(
+pub extern "C" fn sift_rs_row_pack_get_stats(
     reset: bool,
-    blocks_out: *mut u64,
-    rows_out: *mut u64,
-    ext_out: *mut u64,
+    blocks_out: Option<&mut u64>,
+    rows_out: Option<&mut u64>,
+    ext_out: Option<&mut u64>,
 ) {
-    unsafe {
-        let (b, r, e) = if reset {
-            (
-                BLOCKS_READ.swap(0, Ordering::Relaxed),
-                ROWS_READ.swap(0, Ordering::Relaxed),
-                EXTERNAL_CELLS.swap(0, Ordering::Relaxed),
-            )
-        } else {
-            (
-                BLOCKS_READ.load(Ordering::Relaxed),
-                ROWS_READ.load(Ordering::Relaxed),
-                EXTERNAL_CELLS.load(Ordering::Relaxed),
-            )
-        };
-        sift_pg_base::guard::write_opt(blocks_out, b);
-        sift_pg_base::guard::write_opt(rows_out, r);
-        sift_pg_base::guard::write_opt(ext_out, e);
+    let (b, r, e) = if reset {
+        (
+            BLOCKS_READ.swap(0, Ordering::Relaxed),
+            ROWS_READ.swap(0, Ordering::Relaxed),
+            EXTERNAL_CELLS.swap(0, Ordering::Relaxed),
+        )
+    } else {
+        (BLOCKS_READ.load(Ordering::Relaxed), ROWS_READ.load(Ordering::Relaxed), EXTERNAL_CELLS.load(Ordering::Relaxed))
+    };
+    if let Some(out) = blocks_out {
+        *out = b;
+    }
+    if let Some(out) = rows_out {
+        *out = r;
+    }
+    if let Some(out) = ext_out {
+        *out = e;
     }
 }
 #[inline]

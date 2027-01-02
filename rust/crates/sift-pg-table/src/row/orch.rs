@@ -228,11 +228,14 @@ pub unsafe fn sift_row_version_at(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(scan: *mut sift_abi::PgList, tid: *mut CItemPointerData) {
+pub extern "C" fn sift_tbl_f2_tuple_get_latest_tid(
+    scan: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::TableScanDescData>>,
+    tid: Option<&mut CItemPointerData>,
+) {
+    let (Some(scan), Some(tid)) = (scan, tid) else { return };
     unsafe {
-        let table_scan = scan.cast::<sift_pg_sys::pg::TableScanDescData>();
-        let rel = (*table_scan).rs_rd.cast::<c_void>();
-        let snap = (*table_scan).rs_snapshot.cast::<c_void>();
+        let rel = (*scan.as_ptr()).rs_rd.cast::<c_void>();
+        let snap = (*scan.as_ptr()).rs_snapshot.cast::<c_void>();
         tbl_pg_void(rel.cast(), || {
             let mut fio = CRowOp { p0: rel, ..Default::default() };
             row_op(7, &mut fio)?;
@@ -329,6 +332,10 @@ pub unsafe fn sift_row_dead_to_all(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_index_delete_tuples(rel: *mut sift_abi::HostRel, delstate: *mut c_void) -> u32 {
-    unsafe { tbl_pg_val(rel, || crate::row::leaf::index_delete_tuples_inner(&*rel, &mut *delstate.cast())) }
+pub extern "C" fn sift_tbl_f2_index_delete_tuples(
+    rel: Option<&sift_abi::HostRel>,
+    delstate: Option<&mut sift_abi::handles::TmIndexDeleteOp>,
+) -> u32 {
+    let (Some(rel), Some(delstate)) = (rel, delstate) else { return 0 };
+    unsafe { tbl_pg_val(rel.as_ptr(), || crate::row::leaf::index_delete_tuples_inner(rel, delstate)) }
 }
