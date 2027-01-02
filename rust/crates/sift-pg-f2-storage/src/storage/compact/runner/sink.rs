@@ -244,7 +244,8 @@ impl SinkHost for PgCompact<'_> {
     }
     fn mem_used(&mut self) -> Result<usize, SiftError> {
         // SAFETY: the tracker is a live one.
-        Ok(unsafe { (crate::host::bindings().crt.sift_mem_used)(self.job.mem) })
+        Ok(unsafe { (crate::host::bindings().crt.sift_mem_used)(self.job.mem) }
+            .saturating_add(self.job.corr_buf.mem_bytes()))
     }
     fn merge_under(&mut self, rows: &RowBufGuard) -> Result<bool, SiftError> {
         Ok(opened(&mut self.job.merging)?.order.under(rows.keys()))

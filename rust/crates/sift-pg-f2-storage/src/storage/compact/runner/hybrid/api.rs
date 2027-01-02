@@ -77,7 +77,10 @@ unsafe fn decode_rewrites(
                 continue;
             }
             seen += 1;
-            if (seen & 3) == 0 && (crate::host::bindings().crt.sift_mem_used)(h.mem) >= (budget * 3) / 4 {
+            if (seen & 3) == 0
+                && (crate::host::bindings().crt.sift_mem_used)(h.mem).saturating_add(h.corr_buf.mem_bytes())
+                    >= (budget * 3) / 4
+            {
                 return Ok(false);
             }
             vac_delay_point()?;
@@ -191,7 +194,8 @@ unsafe fn decode_rewrites(
             }
         }
         drop(_gcx_guard);
-        if (crate::host::bindings().crt.sift_mem_used)(h.mem) >= (budget * 3) / 4 {
+        if (crate::host::bindings().crt.sift_mem_used)(h.mem).saturating_add(h.corr_buf.mem_bytes()) >= (budget * 3) / 4
+        {
             return Ok(false);
         }
         pg_try_void(|| {
@@ -339,8 +343,8 @@ unsafe fn interleave_side<'a>(
                 og.tix = inp.tix[it.granule as usize];
                 og.key_lo[..kb].copy_from_slice(&it.lo[..kb]);
                 og.key_hi[..kb].copy_from_slice(&it.hi[..kb]);
-                let store =
-                    hybrid_remap_store_policy(true, (crate::host::bindings().crt.sift_mem_used)(hx.mem), hx.mem.budget);
+                let used = (crate::host::bindings().crt.sift_mem_used)(hx.mem).saturating_add(hx.corr_buf.mem_bytes());
+                let store = hybrid_remap_store_policy(true, used, hx.mem.budget);
                 if let Some((gd, end, record)) = sift_pg_base::pg::entry::run(hx.rel.as_ptr(), || {
                     Ok(sift_hybrid_remap_pass_granule(hx, usize::from(it.part_idx), it.granule, res)?)
                 }) {

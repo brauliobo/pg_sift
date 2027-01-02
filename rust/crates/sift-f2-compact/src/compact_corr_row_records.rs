@@ -21,6 +21,10 @@ pub struct CorrRows {
 }
 
 impl CorrRows {
+    pub fn mem_bytes(&self) -> usize {
+        self.corrs.capacity() * core::mem::size_of::<SiftTransformCorrection>() + self.payload.capacity()
+    }
+
     pub fn push(&mut self, hdr_flags: u16, vals: &[CCorrVal], strs: &[u8], mut record: SiftTransformCorrection) {
         let off = self.payload.len();
         let total = 8 + vals.len() * 16 + strs.len();

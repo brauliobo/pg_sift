@@ -1,4 +1,4 @@
-165187
+165192
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -29,3 +29,4 @@
 +12	col: check: report rows the index shows and the table does not have
 +3	check commit/in-progress for crash-cut deletes
 +15	storage: manifest: propagate standby recycle check errors instead of reporting corruption
++5	bug fix: count CorrRows heap capacity in compaction memory budget
