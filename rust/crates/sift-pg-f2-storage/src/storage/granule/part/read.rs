@@ -123,7 +123,6 @@ fn read_str_dict(
     let noffsets = e.n as usize + 1;
     let bytes = noffsets * 4 + len + 1;
     let pin = sec.part().pin();
-    // SAFETY: `pin` is null or the live pin of this part.
     unsafe {
         if let Some(pin) = pin
             && dst.as_ptr() == (*pin.as_ptr()).cx.cast()
@@ -131,16 +130,13 @@ fn read_str_dict(
         {
             sift_r3_gb_pin_uncache(pin.as_ptr().cast());
         }
-    }
-    let mut buf = alloc_bytes(Some(dst), bytes)?;
-    // SAFETY: the memory was just allocated, aligned for `u32`, and nothing else names it.
-    let (offsets, strings) = unsafe {
+        let mut buf = alloc_bytes(Some(dst), bytes)?;
         let (offsets, strings) = (*buf).split_at_mut(noffsets * 4);
-        (offsets.align_to_mut::<u32>().1, strings)
-    };
-    (d.off, d.bytes, d.n) = (offsets.as_mut_ptr(), strings.as_mut_ptr().cast(), e.n);
-    str_chunks(rel, sec, e, Some((offsets, strings)), len)?;
-    buf.leak();
+        let offsets = offsets.align_to_mut::<u32>().1;
+        (d.off, d.bytes, d.n) = (offsets.as_mut_ptr(), strings.as_mut_ptr().cast(), e.n);
+        str_chunks(rel, sec, e, Some((offsets, strings)), len)?;
+        buf.leak();
+    }
     Ok(())
 }
 fn read_fsst_dict(dst: &HostMemCtx, table: &[u8], d: &mut CPartDict) -> Result<(), SiftError> {
@@ -257,15 +253,14 @@ pub(super) fn part_dict_load<'a>(
             continue;
         }
         let held = d.n != 0;
-        // SAFETY: the counter takes a flag.
-        unsafe { sift_r3_gp_cache_stats_dict(held) };
-        if held {
-            return Ok(Some(dicts.slot(i)));
-        }
-        let cx = part.context();
-        dicts.set(i, read_dict(rel, sec, cx, e, d)?);
-        // SAFETY: the context and the pin are those of this open part.
+        // SAFETY: the counter takes a flag; context and pin are those of this open part.
         unsafe {
+            sift_r3_gp_cache_stats_dict(held);
+            if held {
+                return Ok(Some(dicts.slot(i)));
+            }
+            let cx = part.context();
+            dicts.set(i, read_dict(rel, sec, cx, e, d)?);
             (crate::host::bindings().crt.sift_cache_resync_context)(cx.as_ptr().cast());
             if !(crate::host::bindings().crt.sift_cache_commit)()
                 && let Some(pin) = part.pin()
@@ -317,10 +312,10 @@ pub(super) fn read_granule_ranges(
 }
 /// What the part keeps for its granules, made on the first use.
 pub(super) fn part_aux<'a>(part: PartViewRef<'a>) -> Result<&'a PartAux<'a>, SiftError> {
-    let slot = unsafe { &raw mut (*part.open().raw().as_ptr()).aux };
     // SAFETY: the slot is null or holds what this function put there: a value in the context of the part whose
     // references all point into that context.
     unsafe {
+        let slot = &raw mut (*part.open().raw().as_ptr()).aux;
         if (*slot).is_null() {
             let aux = alloc_bytes(Some(part.context()), size_of::<PartAux<'a>>())?.into_raw().cast::<PartAux<'a>>();
             aux.write(PartAux::default());
@@ -399,37 +394,46 @@ pub(super) fn lazy_chunk_ref(
         Ok(Some((r, end)))
     }
 }
-/// # Safety
-/// `lg` was opened and its part is still open.
-pub fn sift_r3_lazy_granule_load(rel: &HostRel, lg: &mut CLazyGranule, chunks: &[c_int]) -> Result<u64, SiftError> {
+pub(super) fn push_lazy_chunk(
+    lg: &mut CLazyGranule,
+    ci: c_int,
+    r: CChunkRef,
+    end: u64,
+    ranges: &mut Vec<CByteRange>,
+    bytes: &mut u64,
+) {
+    unsafe { sift_pg_base::guard::opt_slice_mut(lg.loaded, lg.nchunks as usize)[ci as usize] = true };
+    let from = r.off.max(lg.prefix_len);
+    if (from as u64) < end {
+        ranges.push(CByteRange { off: lg.base + from as u64, len: (end - from as u64) as u32, dst_off: from });
+        *bytes += end - from as u64;
+    }
+}
+pub(super) fn read_lazy_ranges(rel: &HostRel, lg: &CLazyGranule, ranges: &mut [CByteRange]) -> Result<(), SiftError> {
     unsafe {
-        let hdrlen = 16 + lg.nchunks * 16;
-        let mut ranges = Vec::with_capacity(chunks.len().max(1));
-        let mut bytes = 0u64;
-        for &ci in chunks {
-            let Some((r, end)) = lazy_chunk_ref(lg, hdrlen, ci)? else {
-                continue;
-            };
-            sift_pg_base::guard::opt_slice_mut(lg.loaded, lg.nchunks as usize)[ci as usize] = true;
-            let from = r.off.max(lg.prefix_len);
-            if (from as u64) < end {
-                ranges.push(CByteRange { off: lg.base + from as u64, len: (end - from as u64) as u32, dst_off: from });
-                bytes += end - from as u64;
-            }
-        }
         read_granule_ranges(
             rel,
             sift_pg_col::host::types::OpenPart::borrow(lg.part.cast()).map(crate::storage::abi::PartViewRef::from)?,
-            &mut ranges,
-            lazy_rec(lg),
-        )?;
-        Ok(bytes)
+            ranges,
+            opt_slice_mut(lg.rec.cast(), lg.gd.data_len as usize),
+        )
     }
 }
-/// The record of the granule that a lazy read fills.
-///
 /// # Safety
-/// `lg` was opened: `rec` holds `gd.data_len` bytes, and nothing else borrows them.
+/// `lg` was opened and its part is still open.
+pub fn sift_r3_lazy_granule_load(rel: &HostRel, lg: &mut CLazyGranule, chunks: &[c_int]) -> Result<u64, SiftError> {
+    let hdrlen = 16 + lg.nchunks * 16;
+    let mut ranges = Vec::with_capacity(chunks.len().max(1));
+    let mut bytes = 0u64;
+    for &ci in chunks {
+        let Some((r, end)) = lazy_chunk_ref(lg, hdrlen, ci)? else {
+            continue;
+        };
+        push_lazy_chunk(lg, ci, r, end, &mut ranges, &mut bytes);
+    }
+    read_lazy_ranges(rel, lg, &mut ranges)?;
+    Ok(bytes)
+}
 pub(super) fn lazy_rec<'a>(lg: &CLazyGranule) -> &'a mut [u8] {
     unsafe { opt_slice_mut(lg.rec.cast(), lg.gd.data_len as usize) }
 }

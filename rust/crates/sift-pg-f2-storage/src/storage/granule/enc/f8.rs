@@ -2,7 +2,6 @@ use super::*;
 
 use sift_granule::enc::{F8Pick, choose_f8_picks};
 use sift_pg_base::colz;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::string_info;
 struct F8Plan {
     primary: F8Pick,
@@ -148,7 +147,7 @@ pub(super) fn put_f8(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    let vals = unsafe { super::pack_nonnull_col(opt_slice(col.f, n as usize), opt_slice(col.isnull, n as usize), nn)? };
+    let vals = super::pack_nonnull_col(col_f8(col, n as usize), col_isnull(col, n as usize), nn)?;
     let is_f4 = col.hint == SIFT_CHINT_F4;
     let plan = if vals.len() >= 8 {
         f8_select_plan(&vals, opt, is_f4)
@@ -210,51 +209,49 @@ pub(super) fn put_key_present(
     n: c_int,
     rf: &mut CChunkRef,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (mut npresent, mut eq_valid) = (0i32, true);
-        let bitmap_bytes = ((n + 7) / 8) as u32;
-        let nulls = opt_slice(col.isnull, n as usize);
-        let tags = opt_slice(col.tag, n as usize);
-        let mut flags = vec![0u8; n as usize];
-        for (i, flag) in flags.iter_mut().enumerate() {
-            let valid = nulls.is_empty() || !nulls[i];
-            let p = sift_key_row_present(!valid, if tags.is_empty() { 0 } else { tags[i] });
-            *flag = u8::from(p);
-            npresent += i32::from(p);
-            eq_valid &= p == valid;
-        }
-        if npresent == 0 {
-            rf.enc |= SIFT_ENC_KEY_ALL_ABSENT;
-        } else if npresent == n {
-            rf.enc |= SIFT_ENC_KEY_ALL_PRESENT;
-        } else if eq_valid {
-            rf.enc |= SIFT_ENC_KEY_EQ_VALID;
+    let (mut npresent, mut eq_valid) = (0i32, true);
+    let bitmap_bytes = ((n + 7) / 8) as u32;
+    let nulls = col_isnull(col, n as usize);
+    let tags = col_tags(col, n as usize);
+    let mut flags = vec![0u8; n as usize];
+    for (i, flag) in flags.iter_mut().enumerate() {
+        let valid = nulls.is_empty() || !nulls[i];
+        let p = sift_key_row_present(!valid, if tags.is_empty() { 0 } else { tags[i] });
+        *flag = u8::from(p);
+        npresent += i32::from(p);
+        eq_valid &= p == valid;
+    }
+    if npresent == 0 {
+        rf.enc |= SIFT_ENC_KEY_ALL_ABSENT;
+    } else if npresent == n {
+        rf.enc |= SIFT_ENC_KEY_ALL_PRESENT;
+    } else if eq_valid {
+        rf.enc |= SIFT_ENC_KEY_EQ_VALID;
+    } else {
+        let list_bytes = 2 * npresent as u32;
+        let neg_bytes = 2 * (n - npresent) as u32;
+        rf.enc |= SIFT_ENC_KEY_HAS_MASK;
+        let h = if list_bytes <= neg_bytes && list_bytes <= bitmap_bytes {
+            CKeyPresentHdr { mode: SIFT_KP_ARRAY16, count: npresent as u16, npresent: npresent as u32 }
+        } else if neg_bytes <= bitmap_bytes {
+            CKeyPresentHdr { mode: SIFT_KP_NEG_ARRAY16, count: (n - npresent) as u16, npresent: npresent as u32 }
         } else {
-            let list_bytes = 2 * npresent as u32;
-            let neg_bytes = 2 * (n - npresent) as u32;
-            rf.enc |= SIFT_ENC_KEY_HAS_MASK;
-            let h = if list_bytes <= neg_bytes && list_bytes <= bitmap_bytes {
-                CKeyPresentHdr { mode: SIFT_KP_ARRAY16, count: npresent as u16, npresent: npresent as u32 }
-            } else if neg_bytes <= bitmap_bytes {
-                CKeyPresentHdr { mode: SIFT_KP_NEG_ARRAY16, count: (n - npresent) as u16, npresent: npresent as u32 }
-            } else {
-                CKeyPresentHdr { mode: SIFT_KP_BITMAP, count: n as u16, npresent: npresent as u32 }
-            };
-            sb_append_raw(s, core::slice::from_ref(&h))?;
-            if h.mode == SIFT_KP_BITMAP {
-                put_flags_bitmap(s, &flags, false, false)?;
-            } else {
-                let want = h.mode == SIFT_KP_ARRAY16;
-                for (i, &flag) in flags.iter().enumerate() {
-                    if (flag != 0) == want {
-                        sb_append(s, &(i as u16).to_ne_bytes())?;
-                    }
+            CKeyPresentHdr { mode: SIFT_KP_BITMAP, count: n as u16, npresent: npresent as u32 }
+        };
+        sb_append_raw(s, core::slice::from_ref(&h))?;
+        if h.mode == SIFT_KP_BITMAP {
+            put_flags_bitmap(s, &flags, false, false)?;
+        } else {
+            let want = h.mode == SIFT_KP_ARRAY16;
+            for (i, &flag) in flags.iter().enumerate() {
+                if (flag != 0) == want {
+                    sb_append(s, &(i as u16).to_ne_bytes())?;
                 }
             }
-            sb_pad8(s)?;
         }
-        Ok(())
+        sb_pad8(s)?;
     }
+    Ok(())
 }
 pub(super) fn wrappable(enc: u16) -> bool {
     if (enc & SIFT_ENC_FRAMED) != 0 {
@@ -283,7 +280,7 @@ pub(crate) fn chunk_put_unwrapped_impl(
     if n < 0 || n > SIFT_GRANULE_ROWS as i32 {
         return Err(invalid_err(format!("sift: a chunk holds {n} values, past the {SIFT_GRANULE_ROWS} of a granule")));
     }
-    let nulls = (!col.isnull.is_null()).then(|| unsafe { opt_slice(col.isnull, n as usize) });
+    let nulls = (!col.isnull.is_null()).then(|| col_isnull(col, n as usize));
     let nn = put_validity(out, nulls, n, rf)?;
     if has_tags(col, n) {
         {
@@ -334,7 +331,7 @@ pub fn chunk_put_impl(
         if wrappable(rf.enc) && !(col.hint == SIFT_CHINT_UUID && tier_is_cold(opt.tier)) {
             wrap_chunk(&mut out, wrap_alg(opt), rf, !tier_is_cold(opt.tier), opt.tier == SIFT_TIER_COLD_L2)?;
         }
-        sb_append_raw(body, unsafe { sift_pg_base::guard::opt_slice(out.data, out.len as usize) })
+        sb_append(body, sb_bytes(&out))
     })();
     sb_free(&mut out);
     r

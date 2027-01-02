@@ -45,6 +45,15 @@ fn format_value(pm: CPromoSpec, v: i64, out: &mut [u8]) -> Result<usize, sift_ho
     }
     format_non_float_value(to_shape(pm), v, out)
 }
+fn roundtrip_promo(pm: CPromoSpec, s: &[u8]) -> Option<i64> {
+    if s.is_empty() || s.len() >= SIFT_PROMO_FMT_MAX {
+        return None;
+    }
+    let v = promo_value(pm, s)?;
+    let mut back = [0u8; SIFT_PROMO_FMT_MAX];
+    let blen = format_value(pm, v, &mut back).ok()?;
+    (blen == s.len() && &back[..blen] == s).then_some(v)
+}
 fn row_is_typed(pm: CPromoSpec, s: &[u8], tag: u8) -> Option<i64> {
     if pm.orig_tag == SIFT_COLTAG_UNKNOWN {
         if !tag_is_text(tag) {
@@ -53,13 +62,7 @@ fn row_is_typed(pm: CPromoSpec, s: &[u8], tag: u8) -> Option<i64> {
     } else if tag != pm.orig_tag {
         return None;
     }
-    if s.is_empty() || s.len() >= SIFT_PROMO_FMT_MAX {
-        return None;
-    }
-    let v = promo_value(pm, s)?;
-    let mut back = [0u8; SIFT_PROMO_FMT_MAX];
-    let blen = format_value(pm, v, &mut back).ok()?;
-    (blen == s.len() && &back[..blen] == s).then_some(v)
+    roundtrip_promo(pm, s)
 }
 #[inline]
 fn col_str_bytes(col: &CColIn, i: usize) -> &[u8] {
@@ -143,44 +146,40 @@ pub unsafe extern "C" fn sift_promo_infer(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_promo_zone(pm: *const CPromoSpec, col: *const CColIn, n: c_int, z: *mut CZone) {
+pub extern "C" fn sift_promo_zone(pm: &CPromoSpec, col: &CColIn, n: c_int, z: &mut CZone) {
     unsafe {
-        let (pmr, cr, zr) = (&*pm, &*col, &mut *z);
         let mut any = false;
-        zr.flags = SIFT_ZONE_NONE;
+        z.flags = SIFT_ZONE_NONE;
         for i in 0..(n.max(0) as usize) {
-            if !cr.isnull.is_null() && *cr.isnull.add(i) {
-                if !cr.tag.is_null() && *cr.tag.add(i) != 0 {
-                    zr.flags |= SIFT_ZONE_PROMO_EXC;
+            if !col.isnull.is_null() && *col.isnull.add(i) {
+                if !col.tag.is_null() && *col.tag.add(i) != 0 {
+                    z.flags |= SIFT_ZONE_PROMO_EXC;
                 }
                 continue;
             }
-            let s = col_str_bytes(cr, i);
-            let tag = if cr.tag.is_null() { 0 } else { *cr.tag.add(i) };
-            if let Some(v) = row_is_typed(*pmr, s, tag) {
+            let s = col_str_bytes(col, i);
+            let tag = if col.tag.is_null() { 0 } else { *col.tag.add(i) };
+            if let Some(v) = row_is_typed(*pm, s, tag) {
                 if !any {
-                    zr.min = v;
-                    zr.max = v;
+                    z.min = v;
+                    z.max = v;
                     any = true;
                 } else {
-                    zr.min = zr.min.min(v);
-                    zr.max = zr.max.max(v);
+                    z.min = z.min.min(v);
+                    z.max = z.max.max(v);
                 }
             } else {
-                zr.flags |= SIFT_ZONE_PROMO_EXC;
+                z.flags |= SIFT_ZONE_PROMO_EXC;
             }
         }
         if any {
-            zr.flags &= !SIFT_ZONE_NONE;
+            z.flags &= !SIFT_ZONE_NONE;
         }
-        zr.flags |=
-            SIFT_ZONE_PROMO | (u32::from(pmr.kind) << 8) | (u32::from(pmr.param) << 12) | (u32::from(pmr.flags) << 16);
+        z.flags |=
+            SIFT_ZONE_PROMO | (u32::from(pm.kind) << 8) | (u32::from(pm.param) << 12) | (u32::from(pm.flags) << 16);
     }
 }
 pub fn sift_rs_promo_literal(zone_flags: u32, bytes: &[u8]) -> Option<i64> {
-    if bytes.is_empty() || bytes.len() >= SIFT_PROMO_FMT_MAX {
-        return None;
-    }
     let pm = CPromoSpec {
         col: 0,
         kind: ((zone_flags >> 8) & 0xF) as u8,
@@ -189,13 +188,7 @@ pub fn sift_rs_promo_literal(zone_flags: u32, bytes: &[u8]) -> Option<i64> {
         orig_tag: 0,
         _pad: 0,
     };
-    if !promo_valid(pm) {
-        return None;
-    }
-    let val = promo_value(pm, bytes)?;
-    let mut back = [0u8; SIFT_PROMO_FMT_MAX];
-    let blen = format_value(pm, val, &mut back).ok()?;
-    (&back[..blen] == bytes).then_some(val)
+    promo_valid(pm).then(|| roundtrip_promo(pm, bytes)).flatten()
 }
 pub mod strings;
 pub use strings as ext;

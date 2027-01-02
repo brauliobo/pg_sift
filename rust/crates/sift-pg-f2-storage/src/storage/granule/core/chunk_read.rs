@@ -52,55 +52,52 @@ pub(crate) fn sift_rs_granule_dict_codes(
     out: &mut [i64],
     isnull: &mut [bool],
 ) -> Result<(), SiftError> {
-    unsafe {
-        decode_column(
-            vr,
-            col,
-            |n| (&mut out[..n], &mut isnull[..n]),
-            |cr, values| {
-                if cr.enc == SIFT_CENC_ALL_NULL {
-                    return Ok(());
+    decode_column(
+        vr,
+        col,
+        |n| (&mut out[..n], &mut isnull[..n]),
+        |cr, values| {
+            if cr.enc == SIFT_CENC_ALL_NULL {
+                return Ok(());
+            }
+            if cr.enc != SIFT_CENC_DICT_CODE
+                || crate::storage::granule::dec::chunk_ref_enc(cr) & SIFT_ENC_PART_DICT == 0
+            {
+                return Err(corrupt_err(format!("sift: column {col} is not coded by the dictionary of its part")));
+            }
+            if !values.is_empty() {
+                let mut codes = vec![0; cc_cap32(values.len())];
+                sift_rs_cc_blob_u32(
+                    crate::f2::storage::granule::chunk_body_bytes(cr),
+                    cr.nnonnull as u32,
+                    map.len() as u32,
+                    &mut codes,
+                )?;
+                for (value, code) in values.iter_mut().zip(codes) {
+                    *value = i64::from(map[code as usize]);
                 }
-                if cr.enc != SIFT_CENC_DICT_CODE || (*cr.ref_).enc & SIFT_ENC_PART_DICT == 0 {
-                    return Err(corrupt_err(format!("sift: column {col} is not coded by the dictionary of its part")));
-                }
-                if !values.is_empty() {
-                    let mut codes = vec![0; cc_cap32(values.len())];
-                    sift_rs_cc_blob_u32(
-                        opt_slice(cr.body.cast::<u8>(), cr.body_len as usize),
-                        cr.nnonnull as u32,
-                        map.len() as u32,
-                        &mut codes,
-                    )?;
-                    for (value, code) in values.iter_mut().zip(codes) {
-                        *value = i64::from(map[code as usize]);
-                    }
-                }
-                Ok(())
-            },
-        )
-    }
+            }
+            Ok(())
+        },
+    )
 }
 pub unsafe fn sift_rs_granule_chunk_len(
     v: &CGranuleView,
     col: c_int,
     len_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let view = GranuleViewRef::from_ref(v);
-        let cref = column(view.chunk_refs(), col)?;
-        if (cref.flags & SIFT_CHUNK_ELEMS) == 0 {
-            *len_out = c_int::from(view.nrows());
-            return Ok(());
-        }
-        let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
-        let cr = &mut c;
-        let nrows = cr.nrows;
-        sift_chunk_close(cr);
-        *len_out = nrows;
-        Ok(())
+    let view = GranuleViewRef::from_ref(v);
+    let cref = column(view.chunk_refs(), col)?;
+    if (cref.flags & SIFT_CHUNK_ELEMS) == 0 {
+        *len_out = c_int::from(view.nrows());
+        return Ok(());
     }
+    let mut c = CChunk::default();
+    crate::storage::granule::dec::chunk_open_impl(v, col + 1, &mut c)?;
+    let nrows = c.nrows;
+    crate::storage::granule::dec::chunk_close_impl(&mut c);
+    *len_out = nrows;
+    Ok(())
 }
 fn tag_slots(tag: &mut [u8], n: c_int) -> Result<&mut [u8], SiftError> {
     tag.get_mut(..n.max(0) as usize).ok_or_else(|| SiftError::invariant("a tag buffer shorter than its column"))
@@ -165,9 +162,11 @@ pub fn sift_rs_exc_reader_open(v: &CGranuleView, col: c_int, er: &mut CExcReader
 }
 pub fn exc_payload_one(v: &CGranuleView, col: c_int, i: c_int) -> Result<Option<&[u8]>, SiftError> {
     let mut er = CExcReader::default();
-    let found = unsafe { sift_rs_granule_exc_payload_in(v, col, i, &mut er) };
-    unsafe { sift_exc_reader_close(&mut er) };
-    found
+    unsafe {
+        let found = sift_rs_granule_exc_payload_in(v, col, i, &mut er);
+        sift_exc_reader_close(&mut er);
+        found
+    }
 }
 /// The payload of the exception that the row of the column holds, if any.
 pub unsafe fn sift_rs_granule_exc_payload_in<'a>(

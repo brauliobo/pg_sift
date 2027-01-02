@@ -67,16 +67,7 @@ pub(crate) fn chunk_framed(c: &CChunk) -> bool {
 }
 #[inline]
 pub(crate) fn chunk_row_valid(c: &CChunk, row: usize) -> bool {
-    unsafe {
-        if (chunk_ref_flags(c) & SIFT_CHUNK_ALL_NULL) != 0 {
-            return false;
-        }
-        if c.validity.is_null() {
-            return true;
-        }
-        let b = *c.validity.add(row >> 3);
-        ((b >> (row & 7)) & 1) != 0
-    }
+    validity(c).contains(row)
 }
 #[inline]
 pub(super) fn chunk_checked(v: &CGranuleView, idx: c_int) -> Result<&[u8], SiftError> {
@@ -103,47 +94,44 @@ fn view_table(c: &CChunk) -> u64 {
     (c.nnonnull as u64) * (core::mem::size_of::<SiftStrView>() as u64)
 }
 fn inline_str(c: &CChunk, k: u32) -> Result<&[u8], SiftError> {
-    unsafe {
-        let table = inline_table(c);
-        let base = c.body.cast::<u8>().add(4 * k as usize);
-        let o0 = base.cast::<u32>().read_unaligned();
-        let o1 = base.add(4).cast::<u32>().read_unaligned();
-        if o1 < o0 || (o1 as u64) > (c.body_len as u64 - table) {
-            return Err(corrupt_err("sift: an inline string of a chunk is past its end"));
-        }
-        let p = c.body.cast::<u8>().add(table as usize + o0 as usize);
-        Ok(sift_pg_base::guard::opt_slice(p, (o1 - o0) as usize))
+    let table = inline_table(c) as usize;
+    let body = crate::f2::storage::granule::chunk_body_bytes(c);
+    let o0 = sift_abi::bytes::u32_at(body, 4 * k as usize) as usize;
+    let o1 = sift_abi::bytes::u32_at(body, 4 * k as usize + 4) as usize;
+    if o1 < o0 || o1 > body.len() - table {
+        return Err(corrupt_err("sift: an inline string of a chunk is past its end"));
     }
+    Ok(&body[table + o0..table + o1])
 }
 fn view_str(c: &CChunk, k: u32) -> Result<&[u8], SiftError> {
-    unsafe {
-        let table = view_table(c);
-        let at = c.body.cast::<u8>().add((k as usize) * core::mem::size_of::<SiftStrView>());
-        let vlen = at.cast::<u32>().read_unaligned();
-        let voff = at.add(8).cast::<u64>().read_unaligned();
-        if vlen > 12 && !range_within(voff, vlen as u64, c.body_len as u64 - table) {
-            return Err(corrupt_err(format!("sift: a string of a chunk lies outside its {} bytes", c.body_len)));
-        }
-        let p = if vlen <= 12 { at.add(4) } else { c.body.cast::<u8>().add(table as usize + voff as usize) };
-        Ok(sift_pg_base::guard::opt_slice(p, vlen as usize))
+    let table = view_table(c) as usize;
+    let body = crate::f2::storage::granule::chunk_body_bytes(c);
+    let at = (k as usize) * core::mem::size_of::<SiftStrView>();
+    let vlen = sift_abi::bytes::u32_at(body, at) as usize;
+    let voff = sift_abi::bytes::u64_at(body, at + 8);
+    if vlen > 12 && !range_within(voff, vlen as u64, (body.len() - table) as u64) {
+        return Err(corrupt_err(format!("sift: a string of a chunk lies outside its {} bytes", c.body_len)));
     }
+    Ok(if vlen <= 12 {
+        &body[at + 4..at + 4 + vlen]
+    } else {
+        &body[table + voff as usize..table + voff as usize + vlen]
+    })
 }
 pub(crate) fn chunk_open_str_inline_impl(c: &CChunk) -> Result<(&[u32], &[u8]), SiftError> {
-    unsafe {
-        let table = inline_table(c);
-        body_holds(c, table)?;
-        let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
-        let (table, bytes) = body.split_at(table as usize);
-        let offsets = crate::f2::storage::abi::plain::records::<u32>(table)?;
-        let first = offsets[0];
-        if first != 0 {
-            return Err(corrupt_err(format!("sift: the strings of an inline chunk start at {first}")));
-        }
-        for k in 0..c.nnonnull as u32 {
-            let _ = inline_str(c, k)?;
-        }
-        Ok((offsets, bytes))
+    let table = inline_table(c);
+    body_holds(c, table)?;
+    let body = crate::f2::storage::granule::chunk_body_bytes(c);
+    let (table, bytes) = body.split_at(table as usize);
+    let offsets = crate::f2::storage::abi::plain::records::<u32>(table)?;
+    let first = offsets[0];
+    if first != 0 {
+        return Err(corrupt_err(format!("sift: the strings of an inline chunk start at {first}")));
     }
+    for k in 0..c.nnonnull as u32 {
+        let _ = inline_str(c, k)?;
+    }
+    Ok((offsets, bytes))
 }
 pub(crate) fn chunk_open_str_view_impl(c: &CChunk) -> Result<(&[[u8; 16]], &[u8]), SiftError> {
     let table = view_table(c);
@@ -322,9 +310,8 @@ fn group_total(v: &CGranuleView, col: c_int) -> Result<c_int, SiftError> {
     let res = if g.enc == SIFT_CENC_LIST_LEN {
         match body_holds(&g, 8) {
             Ok(()) => {
-                let mut b = [0u8; 4];
-                unsafe { sift_pg_base::guard::copy_opt(g.body.cast::<u8>().add(4), b.as_mut_ptr(), 4) };
-                total = u32::from_ne_bytes(b).min(SIFT_GRANULE_ROWS as u32 + 1) as i32;
+                total = sift_abi::bytes::u32_at(crate::f2::storage::granule::chunk_body_bytes(&g), 4)
+                    .min(SIFT_GRANULE_ROWS as u32 + 1) as i32;
                 Ok(())
             }
             Err(e) => Err(e),

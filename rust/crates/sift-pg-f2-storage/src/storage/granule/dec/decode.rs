@@ -17,7 +17,7 @@ fn fill_str_range<'a>(
 }
 #[inline]
 fn chunk_body(c: &CChunk) -> &[u8] {
-    unsafe { sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize) }
+    crate::f2::storage::granule::chunk_body_bytes(c)
 }
 pub fn chunk_strs_own_impl(
     c: &CChunk,

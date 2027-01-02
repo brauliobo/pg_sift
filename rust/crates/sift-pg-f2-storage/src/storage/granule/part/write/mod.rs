@@ -261,10 +261,12 @@ pub fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftErr
 }
 fn adopted_str_dict(adopt: Option<&CPartDicts>, col: c_int) -> Option<&CGranulePartDict> {
     let adopt = adopt?;
-    unsafe { opt_slice(adopt.d, adopt.n as usize) }
-        .iter()
-        .find(|pd| i32::from(pd.col) == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0)
-        .map(|pd| unsafe { &*ptr::from_ref(pd).cast() })
+    unsafe {
+        opt_slice(adopt.d, adopt.n as usize)
+            .iter()
+            .find(|pd| i32::from(pd.col) == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0)
+            .map(|pd| &*ptr::from_ref(pd).cast())
+    }
 }
 fn part_dict_encs(rows: &CRows) -> Result<Option<ScopeSlice<Option<PgRef<'_, CR3DictEnc>>>>, SiftError> {
     unsafe {

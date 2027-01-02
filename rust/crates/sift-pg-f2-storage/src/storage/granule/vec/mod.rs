@@ -52,20 +52,17 @@ fn bits_slice(bits: &[u8], from: c_int, n: c_int, ws: &mut [u64]) {
     }
 }
 fn validity_slice(c: &CChunk, from: c_int, n: c_int, ws: &mut [u64]) {
-    unsafe {
-        let flags = crate::storage::granule::dec::chunk_ref_flags(c);
-        if (flags & SIFT_CHUNK_ALL_NULL) != 0 {
-            ws.fill(0);
-        } else if c.validity.is_null() {
+    match crate::storage::granule::dec::validity(c) {
+        sift_granule::selection::Validity::None => ws.fill(0),
+        sift_granule::selection::Validity::All => {
             let full = (n >> 6) as usize;
             ws[..full].fill(u64::MAX);
             ws[full..].fill(0);
             if (n & 63) != 0 {
                 ws[full] = (1u64 << (n & 63)) - 1;
             }
-        } else {
-            bits_slice(opt_slice(c.validity, ((c.nrows + 7) >> 3) as usize), from, n, ws);
         }
+        sift_granule::selection::Validity::Bitmap(bm) => bits_slice(bm, from, n, ws),
     }
 }
 #[inline]
@@ -267,7 +264,7 @@ fn cursor_f8(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<&[f64], S
     }
 }
 use core::mem::MaybeUninit;
-unsafe fn vector_slots<T>(dst: &mut CSiftVec, n: usize) -> &mut [MaybeUninit<T>] {
+fn vector_slots<T>(dst: &mut CSiftVec, n: usize) -> &mut [MaybeUninit<T>] {
     let data = dst.data.cast::<MaybeUninit<T>>();
     unsafe { opt_slice_mut(data, n) }
 }
@@ -291,21 +288,17 @@ fn cursor_fill_ints(
     dst: &mut CSiftVec,
     valid: &[u64],
 ) -> Result<(), SiftError> {
-    unsafe {
-        want_enc(&cur.chunk, is_int_enc(cur.chunk.enc))?;
-        if cur.chunk.enc == SIFT_CENC_NUM64 {
-            let mut sb = [0u8; 8];
-            sift_pg_base::guard::copy_opt(cur.chunk.body.cast::<u8>(), sb.as_mut_ptr(), 8);
-            dst.scale = i64::from_ne_bytes(sb) as i16;
-        }
-        let vals = cursor_ints(cur, k0, k1)?;
-        match dst.vtype as u32 {
-            SVEC_BOOL => scatter_values(vector_slots::<u8>(dst, nrows), valid, |k| u8::from(vals[k] != 0)),
-            SVEC_I32 => scatter_values(vector_slots::<i32>(dst, nrows), valid, |k| vals[k] as i32),
-            _ => scatter_values(vector_slots::<i64>(dst, nrows), valid, |k| vals[k]),
-        }
-        Ok(())
+    want_enc(&cur.chunk, is_int_enc(cur.chunk.enc))?;
+    if cur.chunk.enc == SIFT_CENC_NUM64 {
+        dst.scale = sift_abi::bytes::i64_at(crate::f2::storage::granule::chunk_body_bytes(&cur.chunk), 0) as i16;
     }
+    let vals = cursor_ints(cur, k0, k1)?;
+    match dst.vtype as u32 {
+        SVEC_BOOL => scatter_values(vector_slots::<u8>(dst, nrows), valid, |k| u8::from(vals[k] != 0)),
+        SVEC_I32 => scatter_values(vector_slots::<i32>(dst, nrows), valid, |k| vals[k] as i32),
+        _ => scatter_values(vector_slots::<i64>(dst, nrows), valid, |k| vals[k]),
+    }
+    Ok(())
 }
 fn cursor_fill_strs(
     cur: &mut CGranVecCursor,

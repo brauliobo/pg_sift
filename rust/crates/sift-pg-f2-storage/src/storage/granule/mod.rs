@@ -82,6 +82,47 @@ impl StringSlots<'_> {
 pub(crate) fn slots<T: Copy>(items: &mut [T]) -> &mut [::core::mem::MaybeUninit<T>] {
     unsafe { &mut *(::core::ptr::from_mut(items) as *mut [::core::mem::MaybeUninit<T>]) }
 }
+#[inline]
+pub(crate) fn sb_bytes(s: &crate::f2::storage::abi::granule::CStringInfoData) -> &[u8] {
+    unsafe { sift_pg_base::guard::opt_slice(s.data.cast(), s.len.max(0) as usize) }
+}
+#[inline]
+pub(crate) fn col_isnull(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[bool] {
+    unsafe { sift_pg_base::guard::opt_slice(col.isnull, n) }
+}
+#[inline]
+pub(crate) fn col_tags(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[u8] {
+    unsafe { sift_pg_base::guard::opt_slice(col.tag, n) }
+}
+#[inline]
+pub(crate) fn col_ints(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[i64] {
+    unsafe { sift_pg_base::guard::opt_slice(col.i, n) }
+}
+#[inline]
+pub(crate) fn col_f8(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[f64] {
+    unsafe { sift_pg_base::guard::opt_slice(col.f, n) }
+}
+#[inline]
+pub(crate) fn chunk_body_bytes(c: &crate::f2::storage::abi::granule::CChunk) -> &[u8] {
+    unsafe { sift_pg_base::guard::opt_slice(c.body.cast(), c.body_len as usize) }
+}
+#[inline]
+pub(crate) fn granule_tids(in_: &crate::f2::storage::abi::granule::CGranuleIn) -> &[u64] {
+    unsafe { sift_pg_base::guard::opt_slice(in_.tid, in_.nrows.max(0) as usize) }
+}
+#[inline]
+pub(crate) fn granule_cols(
+    in_: &crate::f2::storage::abi::granule::CGranuleIn,
+) -> &[crate::f2::storage::abi::base::CColIn] {
+    unsafe { sift_pg_base::guard::opt_slice(in_.cols, in_.ncols.max(0) as usize) }
+}
+#[inline]
+pub(crate) fn pbuf_free(b: &mut crate::f2::storage::abi::base::CPartBuf) {
+    if !b.data.is_null() {
+        unsafe { crate::f2::storage::common::scope_free(b.data.cast()) };
+        b.data = ::core::ptr::null_mut();
+    }
+}
 
 #[derive(Debug)]
 pub struct DecodedStrings {

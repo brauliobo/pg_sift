@@ -28,11 +28,11 @@ use crate::f2::storage::granule::enc_str::{
 };
 use crate::f2::storage::granule::frame::{sift_rs_frame_f8_put, sift_rs_frames_put};
 use crate::f2::storage::granule::promo::sift_rs_chunk_put_promo;
+use crate::f2::storage::granule::{col_f8, col_ints, col_isnull, col_tags, sb_bytes};
 use core::ffi::c_int;
 use core::ptr;
 pub use f8::*;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const SIFT_WRAP_MIN: c_int = 512;
 const SIFT_WRAP_HOT_MIN: c_int = 2048;
@@ -97,7 +97,7 @@ pub(crate) fn cc_blob_put_impl(s: &mut CStringInfoData, blob: &CStringInfoData) 
     let hdr: [u32; 2] = [blob.len as u32, 0];
     sb_append_raw(s, &hdr)?;
     if blob.len > 0 {
-        sb_append_raw(s, unsafe { sift_pg_base::guard::opt_slice(blob.data, blob.len as usize) })?;
+        sb_append(s, sb_bytes(blob))?;
     }
     sb_pad8(s)?;
     Ok(s.len as u32 - start)
@@ -212,85 +212,82 @@ fn put_exceptions(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut h = CExcHeader { n_entries: 0, flags: 0, payload_bytes: 0 };
-        let (tag, mut pay) = (col.tag, 0u64);
-        let tags = opt_slice(tag, n as usize);
-        let nulls = opt_slice(col.isnull, n as usize);
-        for (i, &t) in tags.iter().enumerate() {
-            if t != 0 {
-                h.n_entries += 1;
-                let not_null = nulls.is_empty() || !nulls[i];
-                rf.flags |=
-                    if t == SIFT_COLTAG_JNULL || not_null { SIFT_CHUNK_HAS_KINDS } else { SIFT_CHUNK_HAS_OVERFLOW };
-                pay += xp_len(col, i) as u64;
-            }
+    let mut h = CExcHeader { n_entries: 0, flags: 0, payload_bytes: 0 };
+    let mut pay = 0u64;
+    let tags = col_tags(col, n as usize);
+    let nulls = col_isnull(col, n as usize);
+    for (i, &t) in tags.iter().enumerate() {
+        if t != 0 {
+            h.n_entries += 1;
+            let not_null = nulls.is_empty() || !nulls[i];
+            rf.flags |= if t == SIFT_COLTAG_JNULL || not_null { SIFT_CHUNK_HAS_KINDS } else { SIFT_CHUNK_HAS_OVERFLOW };
+            pay += xp_len(col, i) as u64;
         }
-        if pay > u32::MAX as u64 {
-            return Err(limit_err(
-                format!("sift: the payloads of a chunk take {pay} bytes, past 4 GiB"),
-                "Keep fewer or smaller values per row.",
-            ));
-        }
-        h.payload_bytes = pay as u32;
-        if (h.n_entries as u32) > SIFT_EXC_SPARSE_MAX && n >= SIFT_EXC_MASK_MIN_ROWS {
-            h.flags |= 1; // SIFT_EXC_MASKED
-        }
-        if pay == 0 {
-            let mut kinds = sb_zeroed();
-            sb_init(&mut kinds)?;
-            let r = put_packed_kinds(&mut kinds, tags, opt);
-            if let Err(e) = r {
-                sb_free(&mut kinds);
-                return Err(e);
-            }
-            if (kinds.len as u64) < exc_block_len(&h) {
-                h.flags = 2; // SIFT_EXC_KINDS_PACKED
-                h.payload_bytes = kinds.len as u32;
-                let r2 = (|| {
-                    sb_append_raw(s, core::slice::from_ref(&h))?;
-                    sb_append_raw(s, sift_pg_base::guard::opt_slice(kinds.data, kinds.len as usize))?;
-                    sb_pad8(s)
-                })();
-                sb_free(&mut kinds);
-                return r2;
-            }
-            sb_free(&mut kinds);
-        }
-        sb_append_raw(s, core::slice::from_ref(&h))?;
-        if (h.flags & 1) != 0 {
-            let mut mask = [0u64; SIFT_EXC_MASK_WORDS];
-            for (i, &t) in tags.iter().enumerate() {
-                if t != 0 {
-                    mask[i >> 6] |= 1u64 << (i & 63);
-                }
-            }
-            sb_append_raw(s, &mask)?;
-        }
-        let mut off = 0u32;
-        for (i, &t) in tags.iter().enumerate() {
-            if t != 0 {
-                let e = CVariantExcEntry { row_idx: i as u16, kind: exc_kind(t), reserved: t, payload_off: off };
-                sb_append_raw(s, core::slice::from_ref(&e))?;
-                off += xp_len(col, i);
-            }
-        }
-        let sentinel = CVariantExcEntry { row_idx: 0, kind: 0, reserved: 0, payload_off: pay as u32 };
-        sb_append_raw(s, core::slice::from_ref(&sentinel))?;
-        for (i, &t) in tags.iter().enumerate() {
-            if t != 0 {
-                let xl = xp_len(col, i);
-                if xl > 0 {
-                    let value = col_in_xpay(col, i, xl as usize);
-                    chunk_bytes_impl(s, sp.as_deref_mut(), value)?;
-                }
-            }
-        }
-        chunk_pad8_impl(s, sp)
     }
+    if pay > u32::MAX as u64 {
+        return Err(limit_err(
+            format!("sift: the payloads of a chunk take {pay} bytes, past 4 GiB"),
+            "Keep fewer or smaller values per row.",
+        ));
+    }
+    h.payload_bytes = pay as u32;
+    if (h.n_entries as u32) > SIFT_EXC_SPARSE_MAX && n >= SIFT_EXC_MASK_MIN_ROWS {
+        h.flags |= 1; // SIFT_EXC_MASKED
+    }
+    if pay == 0 {
+        let mut kinds = sb_zeroed();
+        sb_init(&mut kinds)?;
+        let r = put_packed_kinds(&mut kinds, tags, opt);
+        if let Err(e) = r {
+            sb_free(&mut kinds);
+            return Err(e);
+        }
+        if (kinds.len as u64) < exc_block_len(&h) {
+            h.flags = 2; // SIFT_EXC_KINDS_PACKED
+            h.payload_bytes = kinds.len as u32;
+            let r2 = (|| {
+                sb_append_raw(s, core::slice::from_ref(&h))?;
+                sb_append(s, sb_bytes(&kinds))?;
+                sb_pad8(s)
+            })();
+            sb_free(&mut kinds);
+            return r2;
+        }
+        sb_free(&mut kinds);
+    }
+    sb_append_raw(s, core::slice::from_ref(&h))?;
+    if (h.flags & 1) != 0 {
+        let mut mask = [0u64; SIFT_EXC_MASK_WORDS];
+        for (i, &t) in tags.iter().enumerate() {
+            if t != 0 {
+                mask[i >> 6] |= 1u64 << (i & 63);
+            }
+        }
+        sb_append_raw(s, &mask)?;
+    }
+    let mut off = 0u32;
+    for (i, &t) in tags.iter().enumerate() {
+        if t != 0 {
+            let e = CVariantExcEntry { row_idx: i as u16, kind: exc_kind(t), reserved: t, payload_off: off };
+            sb_append_raw(s, core::slice::from_ref(&e))?;
+            off += xp_len(col, i);
+        }
+    }
+    let sentinel = CVariantExcEntry { row_idx: 0, kind: 0, reserved: 0, payload_off: pay as u32 };
+    sb_append_raw(s, core::slice::from_ref(&sentinel))?;
+    for (i, &t) in tags.iter().enumerate() {
+        if t != 0 {
+            let xl = xp_len(col, i);
+            if xl > 0 {
+                let value = col_in_xpay(col, i, xl as usize);
+                chunk_bytes_impl(s, sp.as_deref_mut(), value)?;
+            }
+        }
+    }
+    chunk_pad8_impl(s, sp)
 }
 fn has_tags(col: &CColIn, n: c_int) -> bool {
-    !col.tag.is_null() && unsafe { opt_slice(col.tag, n as usize) }.iter().any(|&t| t != 0)
+    !col.tag.is_null() && col_tags(col, n as usize).iter().any(|&t| t != 0)
 }
 fn put_bits(s: &mut CStringInfoData, vals: &[i64]) -> Result<(), SiftError> {
     let flags: Vec<u8> = vals.iter().map(|&v| u8::from(v != 0)).collect();
@@ -304,80 +301,78 @@ pub(crate) fn chunk_put_int_impl(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let vals = pack_nonnull_col(opt_slice(col.i, n as usize), opt_slice(col.isnull, n as usize), nn)?;
-        let (mut min_v, mut max_v) = (vals[0], vals[0]);
-        for &v in &vals[1..] {
-            min_v = min_v.min(v);
-            max_v = max_v.max(v);
-        }
-        if col.hint == SIFT_CHINT_NUM64 {
-            sb_append(s, &(col.scale as i64).to_ne_bytes())?;
-            let _ = put_cc_ints_impl(s, &vals, opt)?;
-            rf.enc |= SIFT_CENC_NUM64;
-        } else if (col.hint == SIFT_CHINT_BOOL || col.hint == SIFT_CHINT_DOC_PRESENT) && min_v != max_v {
-            put_bits(s, &vals)?;
-            rf.enc |= SIFT_CENC_BOOL_BITS;
-        } else if col.hint == SIFT_CHINT_LIST {
-            let nb = ((n + 63) / 64 + 1) as usize;
-            let mut offsets = vec![0u32; nb];
-            let (mut total, mut vi) = (0u32, 0usize);
-            let nulls = opt_slice(col.isnull, n as usize);
-            for i in 0..n as usize {
-                if i % 64 == 0 {
-                    offsets[i / 64] = total;
-                }
-                if nulls.is_empty() || !nulls[i] {
-                    total = total.wrapping_add(vals[vi] as u32);
-                    vi += 1;
-                }
+    let vals = pack_nonnull_col(col_ints(col, n as usize), col_isnull(col, n as usize), nn)?;
+    let (mut min_v, mut max_v) = (vals[0], vals[0]);
+    for &v in &vals[1..] {
+        min_v = min_v.min(v);
+        max_v = max_v.max(v);
+    }
+    if col.hint == SIFT_CHINT_NUM64 {
+        sb_append(s, &(col.scale as i64).to_ne_bytes())?;
+        let _ = put_cc_ints_impl(s, &vals, opt)?;
+        rf.enc |= SIFT_CENC_NUM64;
+    } else if (col.hint == SIFT_CHINT_BOOL || col.hint == SIFT_CHINT_DOC_PRESENT) && min_v != max_v {
+        put_bits(s, &vals)?;
+        rf.enc |= SIFT_CENC_BOOL_BITS;
+    } else if col.hint == SIFT_CHINT_LIST {
+        let nb = ((n + 63) / 64 + 1) as usize;
+        let mut offsets = vec![0u32; nb];
+        let (mut total, mut vi) = (0u32, 0usize);
+        let nulls = col_isnull(col, n as usize);
+        for i in 0..n as usize {
+            if i % 64 == 0 {
+                offsets[i / 64] = total;
             }
-            offsets[nb - 1] = total;
-            let hdr: [u32; 2] = [n as u32, total];
-            sb_append_raw(s, &hdr)?;
-            sb_append_raw(s, &offsets)?;
-            sb_pad8(s)?;
-            let _ = put_cc_ints_impl(s, &vals, opt)?;
-            rf.enc |= SIFT_CENC_LIST_LEN;
-        } else if min_v == max_v {
-            sb_append(s, &min_v.to_ne_bytes())?;
-            rf.enc |= SIFT_CENC_INT_CONST;
-        } else if (opt.framed || opt.framed_large) && nn >= (GRANULE_FRAME_ROWS * 2) as i32 {
-            let mut plain = sb_zeroed();
-            sb_init(&mut plain)?;
-            let enc = match put_cc_ints_impl(&mut plain, &vals, opt) {
-                Ok(e) => e as u16,
-                Err(e) => {
-                    sb_free(&mut plain);
-                    return Err(e);
-                }
-            };
-            let r2 = if plain.len >= 16384 {
-                let mut framed = sb_zeroed();
-                sb_init(&mut framed)?;
-                let st_res = sift_rs_frames_put(&mut framed, nn, |frame, start, count| {
-                    put_cc_ints_impl(frame, &vals[start as usize..(start + count) as usize], opt).map(|_| ())
-                });
-                let fr = if let Err(e) = st_res {
-                    Err(e)
-                } else if opt.framed || (framed.len as u64) * 100 <= (plain.len as u64) * 115 {
-                    rf.enc |= SIFT_CENC_INT_FOR | SIFT_ENC_FRAMED;
-                    sb_append_raw(s, sift_pg_base::guard::opt_slice(framed.data, framed.len as usize))
-                } else {
-                    rf.enc |= enc;
-                    sb_append_raw(s, sift_pg_base::guard::opt_slice(plain.data, plain.len as usize))
-                };
-                sb_free(&mut framed);
-                fr
+            if nulls.is_empty() || !nulls[i] {
+                total = total.wrapping_add(vals[vi] as u32);
+                vi += 1;
+            }
+        }
+        offsets[nb - 1] = total;
+        let hdr: [u32; 2] = [n as u32, total];
+        sb_append_raw(s, &hdr)?;
+        sb_append_raw(s, &offsets)?;
+        sb_pad8(s)?;
+        let _ = put_cc_ints_impl(s, &vals, opt)?;
+        rf.enc |= SIFT_CENC_LIST_LEN;
+    } else if min_v == max_v {
+        sb_append(s, &min_v.to_ne_bytes())?;
+        rf.enc |= SIFT_CENC_INT_CONST;
+    } else if (opt.framed || opt.framed_large) && nn >= (GRANULE_FRAME_ROWS * 2) as i32 {
+        let mut plain = sb_zeroed();
+        sb_init(&mut plain)?;
+        let enc = match put_cc_ints_impl(&mut plain, &vals, opt) {
+            Ok(e) => e as u16,
+            Err(e) => {
+                sb_free(&mut plain);
+                return Err(e);
+            }
+        };
+        let r2 = if plain.len >= 16384 {
+            let mut framed = sb_zeroed();
+            sb_init(&mut framed)?;
+            let st_res = sift_rs_frames_put(&mut framed, nn, |frame, start, count| {
+                put_cc_ints_impl(frame, &vals[start as usize..(start + count) as usize], opt).map(|_| ())
+            });
+            let fr = if let Err(e) = st_res {
+                Err(e)
+            } else if opt.framed || (framed.len as u64) * 100 <= (plain.len as u64) * 115 {
+                rf.enc |= SIFT_CENC_INT_FOR | SIFT_ENC_FRAMED;
+                sb_append(s, sb_bytes(&framed))
             } else {
                 rf.enc |= enc;
-                sb_append_raw(s, sift_pg_base::guard::opt_slice(plain.data, plain.len as usize))
+                sb_append(s, sb_bytes(&plain))
             };
-            sb_free(&mut plain);
-            r2?;
+            sb_free(&mut framed);
+            fr
         } else {
-            rf.enc |= put_cc_ints_impl(s, &vals, opt)? as u16;
-        }
-        Ok(())
+            rf.enc |= enc;
+            sb_append(s, sb_bytes(&plain))
+        };
+        sb_free(&mut plain);
+        r2?;
+    } else {
+        rf.enc |= put_cc_ints_impl(s, &vals, opt)? as u16;
     }
+    Ok(())
 }

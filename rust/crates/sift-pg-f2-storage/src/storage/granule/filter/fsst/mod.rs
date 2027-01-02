@@ -3,9 +3,11 @@ pub use self::eval::{sift_granule_filter_compressed_live_a, sift_r3_granule_filt
 use super::*;
 use sift_pg_base::guard::opt_slice;
 pub(super) fn predicate_bytes(p: &CColPred, index: usize) -> &[u8] {
-    let value = unsafe { &*p.vals.add(index) };
-    let data = core::ptr::with_exposed_provenance::<u8>(value.v_bits as usize);
-    unsafe { opt_slice(data, value.len as usize) }
+    unsafe {
+        let value = &*p.vals.add(index);
+        let data = core::ptr::with_exposed_provenance::<u8>(value.v_bits as usize);
+        opt_slice(data, value.len as usize)
+    }
 }
 fn fsst_needle_make(t: &crate::codec::SiftFsst, needle: &[u8], is_prefix: bool) -> Result<CFsstNeedle, SiftError> {
     let nlen = needle.len() as u32;
@@ -177,22 +179,17 @@ fn fsst_each_dense(
     dense_live: Option<&[u64]>,
     dense: &mut [u64],
 ) -> Result<bool, SiftError> {
-    let p = unsafe { &*cp.pred };
-    let fc = if !cp.fsst_part.is_null() && unsafe { &*cp.fsst_part }.fsst == f.t {
-        Some(unsafe { &*cp.fsst_part })
-    } else {
-        None
-    };
-    let nvals = if p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32) { p.nvals } else { 1 };
-    let mut any = false;
-    let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];
-    let nw = (nn as usize).div_ceil(64);
-    let lens_rs = unsafe {
-        (crate::host::bindings().runtime.sift_cc_rs_handle)(f.lens.cast::<sift_abi::handles::SiftCc>().as_ref())
-    }
-    .ok_or_else(crate::storage::codec::core::RsCcHandle::missing)?;
-    for j in 0..nvals as usize {
-        unsafe {
+    unsafe {
+        let p = &*cp.pred;
+        let fc = cp.fsst_part.as_ref().filter(|cache| cache.fsst == f.t);
+        let nvals = if p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32) { p.nvals } else { 1 };
+        let mut any = false;
+        let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];
+        let nw = (nn as usize).div_ceil(64);
+        let lens_rs =
+            (crate::host::bindings().runtime.sift_cc_rs_handle)(f.lens.cast::<sift_abi::handles::SiftCc>().as_ref())
+                .ok_or_else(crate::storage::codec::core::RsCcHandle::missing)?;
+        for j in 0..nvals as usize {
             let needle = predicate_bytes(p, j);
             let (nd, owned) = if let Some(cache) = fc {
                 (*cache.needles.add(j), false)
@@ -224,8 +221,8 @@ fn fsst_each_dense(
                 scope_free(nd.enc.cast());
             }
         }
+        Ok(any)
     }
-    Ok(any)
 }
 fn fsst_set_dense(
     cp: &CCfiltPred,

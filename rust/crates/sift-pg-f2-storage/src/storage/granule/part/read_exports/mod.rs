@@ -93,16 +93,17 @@ pub fn part_codec_dicts<'a>(rel: &HostRel, part: PartViewRef<'a>) -> Result<Opti
 pub fn part_granule_dir<'a>(rel: &'a HostRel, part: PartViewRef<'_>) -> Result<PgSlice<'a, CGranuleDesc>, SiftError> {
     let ng = part.ngranules() as usize;
     let dir = part.section(SEC_GRANULE_DIR).map(|sec| sec.read(rel)).transpose()?;
-    // SAFETY: the counter takes nothing.
-    unsafe { sift_r3_gp_count_gdir_load() };
-    match dir {
-        Some(dir) if dir.len() == ng * size_of::<CGranuleDesc>() => unsafe {
-            PgBox::from_raw(ptr::slice_from_raw_parts_mut(dir.into_slice().into_raw().cast::<CGranuleDesc>(), ng))
-                .ok_or_else(crate::storage::common::oom_err)
-        },
-        _ => {
-            let len = dir.map_or(0, |dir| dir.len());
-            Err(corrupt_err(format!("The granule directory of the part holds {len} bytes for {ng} granules.")))
+    unsafe {
+        sift_r3_gp_count_gdir_load();
+        match dir {
+            Some(dir) if dir.len() == ng * size_of::<CGranuleDesc>() => {
+                PgBox::from_raw(ptr::slice_from_raw_parts_mut(dir.into_slice().into_raw().cast::<CGranuleDesc>(), ng))
+                    .ok_or_else(crate::storage::common::oom_err)
+            }
+            _ => {
+                let len = dir.map_or(0, |dir| dir.len());
+                Err(corrupt_err(format!("The granule directory of the part holds {len} bytes for {ng} granules.")))
+            }
         }
     }
 }
@@ -324,24 +325,10 @@ pub fn sift_r3_lazy_granule_load_framed(
                 }
             }
             if !partial {
-                *lg.loaded.add(ci as usize) = true;
-                let from = r.off.max(lg.prefix_len);
-                if (from as u64) < end {
-                    ranges.push(CByteRange {
-                        off: lg.base + from as u64,
-                        len: (end - from as u64) as u32,
-                        dst_off: from,
-                    });
-                    bytes += end - from as u64;
-                }
+                push_lazy_chunk(lg, ci, r, end, &mut ranges, &mut bytes);
             }
         }
-        read_granule_ranges(
-            rel,
-            sift_pg_col::host::types::OpenPart::borrow(lg.part.cast()).map(crate::storage::abi::PartViewRef::from)?,
-            &mut ranges,
-            lazy_rec(lg),
-        )?;
+        read_lazy_ranges(rel, lg, &mut ranges)?;
         *out = bytes;
         Ok(())
     }

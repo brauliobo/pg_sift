@@ -247,22 +247,19 @@ fn decode_column<'a, T: FromZeros + Copy + Default + 'a>(
     outputs: impl FnOnce(usize) -> (&'a mut [T], &'a mut [bool]),
     decode: impl FnOnce(&CChunk, &mut [T]) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: the caller supplies one output and null flag per chunk row.
-    unsafe {
-        let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
-        let n = c.nrows as usize;
-        let count = c.nnonnull as usize;
-        let (out, isnull) = outputs(n);
-        out.fill(T::new_zeroed());
-        isnull.fill(false);
-        let result = decode(&c, &mut out[..count]);
-        if result.is_ok() {
-            validity(&c).expand_column(count, out, isnull);
-        }
-        sift_chunk_close(&mut c);
-        result
+    let mut c = CChunk::default();
+    crate::storage::granule::dec::chunk_open_impl(v, col + 1, &mut c)?;
+    let n = c.nrows as usize;
+    let count = c.nnonnull as usize;
+    let (out, isnull) = outputs(n);
+    out.fill(T::new_zeroed());
+    isnull.fill(false);
+    let result = decode(&c, &mut out[..count]);
+    if result.is_ok() {
+        validity(&c).expand_column(count, out, isnull);
     }
+    crate::storage::granule::dec::chunk_close_impl(&mut c);
+    result
 }
 pub unsafe fn sift_rs_granule_ints(
     v: &CGranuleView,
@@ -270,14 +267,12 @@ pub unsafe fn sift_rs_granule_ints(
     out: &mut [i64],
     isnull: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
-    {
-        decode_column(
-            &*v,
-            col,
-            |n| (&mut out[..n], &mut isnull[..n]),
-            |c, values| sift_f2d_gran_chunk_ints_try(c, 0, c.nnonnull, values),
-        )
-    }
+    decode_column(
+        v,
+        col,
+        |n| (&mut out[..n], &mut isnull[..n]),
+        |c, values| sift_f2d_gran_chunk_ints_try(c, 0, c.nnonnull, values),
+    )
 }
 pub unsafe fn sift_rs_granule_f8(
     v: &CGranuleView,
@@ -285,14 +280,12 @@ pub unsafe fn sift_rs_granule_f8(
     out: &mut [f64],
     isnull: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
-    {
-        decode_column(
-            &*v,
-            col,
-            |n| (&mut out[..n], &mut isnull[..n]),
-            |c, values| sift_f2d_gran_chunk_f8_try(c, 0, c.nnonnull, values),
-        )
-    }
+    decode_column(
+        v,
+        col,
+        |n| (&mut out[..n], &mut isnull[..n]),
+        |c, values| sift_f2d_gran_chunk_f8_try(c, 0, c.nnonnull, values),
+    )
 }
 fn point_decode_scalar<T: FromZeros + Copy + Default>(
     v: &CGranuleView,
@@ -302,16 +295,13 @@ fn point_decode_scalar<T: FromZeros + Copy + Default>(
     isnull: &mut [bool],
     decode: impl FnOnce(&CChunk, &[u32], &mut [T]) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: the selection and both disjoint outputs span rows.len() entries.
-    unsafe {
-        let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
-        out.fill(T::new_zeroed());
-        isnull.fill(false);
-        let result = validity(&c).decode_points(rows, out, isnull, |indices, values| decode(&c, indices, values));
-        sift_chunk_close(&mut c);
-        result
-    }
+    let mut c = CChunk::default();
+    crate::storage::granule::dec::chunk_open_impl(v, col + 1, &mut c)?;
+    out.fill(T::new_zeroed());
+    isnull.fill(false);
+    let result = validity(&c).decode_points(rows, out, isnull, |indices, values| decode(&c, indices, values));
+    crate::storage::granule::dec::chunk_close_impl(&mut c);
+    result
 }
 pub unsafe fn sift_rs_granule_point_ints(
     v: &CGranuleView,

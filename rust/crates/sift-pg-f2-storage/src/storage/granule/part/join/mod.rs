@@ -58,10 +58,12 @@ fn join_tstride<'a>(rel: &HostRel, p: PartViewRef<'_>) -> Result<&'a [u8], SiftE
     let Some(pts) = read_sec(rel, p, SEC_GRANULE_TSTRIDE)? else {
         return Err(corrupt_err("The part lacks the time stride index a join of parts copies."));
     };
-    let wrong = unsafe { sift_r3_gpw_tstride_check(pts.as_ptr().cast(), pts.len() as u64, p.ngranules()) };
-    if !wrong.is_null() {
-        let msg = unsafe { CStr::from_ptr(wrong) }.to_string_lossy();
-        return Err(corrupt_err(format!("The time stride index of the part does not hold its granules: {msg}.")));
+    unsafe {
+        let wrong = sift_r3_gpw_tstride_check(pts.as_ptr().cast(), pts.len() as u64, p.ngranules());
+        if !wrong.is_null() {
+            let msg = CStr::from_ptr(wrong).to_string_lossy();
+            return Err(corrupt_err(format!("The time stride index of the part does not hold its granules: {msg}.")));
+        }
     }
     Ok(pts)
 }

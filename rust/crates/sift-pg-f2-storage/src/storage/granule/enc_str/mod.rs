@@ -10,8 +10,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CENC_INTERVAL16, SIFT_CENC_NUM128, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE,
     SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16, SIFT_CHINT_AUTO, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM128, SIFT_CHINT_UUID,
     SIFT_CHINT_VIEW, SIFT_CHUNK_WIDE_STR_MIN, SIFT_DICT_PART_MAX, SIFT_ENC_FRAMED, SIFT_ENC_PART_DICT,
-    SIFT_TIER_COLD_L2, col_in_xplen, sift_fsst_encode, sift_r3_fsst_put_table_try, sift_r3_sb_char, tier_is_cold,
-    train_fsst,
+    SIFT_TIER_COLD_L2, col_in_xplen, sift_fsst_encode, sift_r3_fsst_put_table_try, tier_is_cold, train_fsst,
 };
 use crate::f2::storage::codec::blob::sift_rs_cc_encode_strs;
 use crate::f2::storage::common::{
@@ -120,42 +119,39 @@ fn put_dict(
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let ndu = nd as usize;
-        let order = strings.order(&first[..ndu]);
-        let mut rank = vec![0usize; ndu];
-        for (d, &ord) in order.iter().enumerate() {
-            rank[ord] = d;
-        }
-        let mut off = vec![0u32; ndu + 1];
-        let mut bytes = crate::f2::storage::granule::enc::sb_zeroed();
-        let mut blob = crate::f2::storage::granule::enc::sb_zeroed();
-        let mut c = vec![0i64; nn as usize];
-        let res = (|| {
-            sb_init(&mut bytes)?;
-            sb_init(&mut blob)?;
-            for (d, &ord) in order.iter().enumerate() {
-                let f = first[ord] as usize;
-                sb_append(&mut bytes, strings.get(f).ok_or_else(|| invalid_err("missing string dictionary value"))?)?;
-                off[d + 1] = bytes.len as u32;
-            }
-            let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
-            cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
-            let _ =
-                cc_encode_strs_to_sb(&mut blob, &off, opt_slice(bytes.data.cast(), bytes.len as usize), &pol, None)?;
-            let hdr: [u32; 2] = [nd as u32, 0];
-            sb_append_raw(s, &hdr)?;
-            let _ = cc_blob_put_impl(s, &blob)?;
-            for i in 0..nn as usize {
-                c[i] = rank[code[i] as usize] as i64;
-            }
-            let _ = put_cc_ints_impl(s, &c, opt)?;
-            Ok(())
-        })();
-        sb_free(&mut bytes);
-        sb_free(&mut blob);
-        res
+    let ndu = nd as usize;
+    let order = strings.order(&first[..ndu]);
+    let mut rank = vec![0usize; ndu];
+    for (d, &ord) in order.iter().enumerate() {
+        rank[ord] = d;
     }
+    let mut off = vec![0u32; ndu + 1];
+    let mut bytes = crate::f2::storage::granule::enc::sb_zeroed();
+    let mut blob = crate::f2::storage::granule::enc::sb_zeroed();
+    let mut c = vec![0i64; nn as usize];
+    let res = (|| {
+        sb_init(&mut bytes)?;
+        sb_init(&mut blob)?;
+        for (d, &ord) in order.iter().enumerate() {
+            let f = first[ord] as usize;
+            sb_append(&mut bytes, strings.get(f).ok_or_else(|| invalid_err("missing string dictionary value"))?)?;
+            off[d + 1] = bytes.len as u32;
+        }
+        let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
+        cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
+        let _ = cc_encode_strs_to_sb(&mut blob, &off, crate::f2::storage::granule::sb_bytes(&bytes), &pol, None)?;
+        let hdr: [u32; 2] = [nd as u32, 0];
+        sb_append_raw(s, &hdr)?;
+        let _ = cc_blob_put_impl(s, &blob)?;
+        for i in 0..nn as usize {
+            c[i] = rank[code[i] as usize] as i64;
+        }
+        let _ = put_cc_ints_impl(s, &c, opt)?;
+        Ok(())
+    })();
+    sb_free(&mut bytes);
+    sb_free(&mut blob);
+    res
 }
 fn put_inline(
     s: &mut CStringInfoData,
@@ -290,7 +286,7 @@ fn put_fsst_payload(
     sb_append_raw(s, &hdr)?;
     let _ = put_cc_ints_impl(s, coded, opt)?;
     sb_append(s, enc)?;
-    unsafe { host_result!(sift_r3_sb_char(s, 0)) }?;
+    sb_append(s, &[0])?;
     sb_pad8(s)?;
     if (nn as u32) > SIFT_FSST_CHECKPOINT_ROWS {
         let magic = SIFT_FSST_CHECKPOINT_MAGIC;
@@ -355,10 +351,10 @@ fn put_cold_strs(s: &mut CStringInfoData, strings: Strings<'_>, nn: c_int, opt: 
             && { put_fsst(&mut fsst, strings, nn, opt)? }
             && fsst_beats_block(fsst.len as usize, block.len as usize, opt.tier, (mods & SIFT_ENC_FRAMED) != 0);
         if use_fsst {
-            sb_append_raw(s, unsafe { sift_pg_base::guard::opt_slice(fsst.data, fsst.len as usize) })?;
+            sb_append(s, crate::f2::storage::granule::sb_bytes(&fsst))?;
             Ok(SIFT_CENC_STR_FSST)
         } else {
-            sb_append_raw(s, unsafe { sift_pg_base::guard::opt_slice(block.data, block.len as usize) })?;
+            sb_append(s, crate::f2::storage::granule::sb_bytes(&block))?;
             Ok(SIFT_CENC_STR_BLOCK | mods)
         }
     })();
@@ -413,7 +409,7 @@ fn put_view(s: &mut CStringInfoData, strings: Strings<'_>, nn: c_int) -> Result<
             }
         }
         sb_append(s, &views)?;
-        sb_append_raw(s, unsafe { sift_pg_base::guard::opt_slice(heap.data, heap.len as usize) })?;
+        sb_append(s, crate::f2::storage::granule::sb_bytes(&heap))?;
         sb_pad8(s)
     })();
     sb_free(&mut heap);

@@ -77,7 +77,7 @@ fn chunk_mark_elems(ref_: &mut CChunkRef, col: &CColIn) {
     }
 }
 fn fill_desc(in_: &CGranuleIn, start: u64, len: u32, crc: u32, nulls: bool) -> CGranuleDesc {
-    let tids = unsafe { sift_pg_base::guard::opt_slice(in_.tid, in_.nrows.max(0) as usize) };
+    let tids = crate::f2::storage::granule::granule_tids(in_);
     let (tmin, tmax) = tids[1..].iter().fold((tids[0], tids[0]), |(lo, hi), &t| (lo.min(t), hi.max(t)));
     let mut flags = 0u16;
     if in_.all_frozen {
@@ -101,16 +101,14 @@ fn fill_desc(in_: &CGranuleIn, start: u64, len: u32, crc: u32, nulls: bool) -> C
     }
 }
 pub(crate) fn sift_rs_granule_has_wide_str(ir: &CGranuleIn, wide_out: &mut bool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut bytes = (ir.nrows as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
-        for col in sift_pg_base::guard::opt_slice(ir.cols, ir.ncols.max(0) as usize) {
-            let n = chunk_rows(ir, col)?;
-            let pay = sift_chunk_payload(&*col, n);
-            bytes += pay + (n as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
-        }
-        *wide_out = bytes >= SIFT_CHUNK_WIDE_STR_MIN;
-        Ok(())
+    let mut bytes = (ir.nrows as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
+    for col in crate::f2::storage::granule::granule_cols(ir) {
+        let n = chunk_rows(ir, col)?;
+        let pay = sift_chunk_payload(col, n);
+        bytes += pay + (n as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
     }
+    *wide_out = bytes >= SIFT_CHUNK_WIDE_STR_MIN;
+    Ok(())
 }
 pub fn sift_rs_granule_chunk_off(off: u64, len: u64, out: &mut u32) -> Result<(), sift_host::SiftError> {
     if off > u64::from(u32::MAX) || len > u64::from(u32::MAX) - off {
@@ -221,20 +219,16 @@ fn encode_all_chunks<B: Clone>(
     (bodies, refs, Ok(()))
 }
 pub fn sift_rs_granule_encode_buf(out: &mut CPartBuf, ir: &CGranuleIn) -> Result<CGranuleDesc, sift_host::SiftError> {
-    unsafe {
-        let nchunks = (ir.ncols + 1) as usize;
-        let (bodies, refs, enc_res) =
-            encode_all_chunks(nchunks, CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 }, |b, r, c| {
-                sift_rs_granule_chunk_put_buf(b, r, ir, c)
-            });
-        let res = enc_res.and_then(|()| sift_rs_granule_assemble_buf(out, ir, &bodies, &refs));
-        for b in &bodies {
-            if !b.data.is_null() {
-                sift_f2d_scope_free(b.data.cast());
-            }
-        }
-        res
+    let nchunks = (ir.ncols + 1) as usize;
+    let (mut bodies, refs, enc_res) =
+        encode_all_chunks(nchunks, CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 }, |b, r, c| {
+            sift_rs_granule_chunk_put_buf(b, r, ir, c)
+        });
+    let res = enc_res.and_then(|()| sift_rs_granule_assemble_buf(out, ir, &bodies, &refs));
+    for b in &mut bodies {
+        crate::f2::storage::granule::pbuf_free(b);
     }
+    res
 }
 pub fn sift_rs_granule_encode(
     out: &mut CStringInfoData,
@@ -291,11 +285,12 @@ pub fn sift_rs_granule_encode(
 }
 /* ---- Range Zones (replaces src/col/granule/part/range_zone.c) ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_range_zone_types(rel: &HostRel, rows: *const sift_abi::handles::SiftRows) -> *mut u32 {
+pub extern "C" fn sift_range_zone_types(rel: &HostRel, rows: Option<&sift_abi::handles::SiftRows>) -> *mut u32 {
+    let Some(rows) = rows else {
+        return ptr::null_mut();
+    };
     unsafe {
-        let Some(rows) = rows.cast::<crate::storage::l0::rowbuf::CRows>().as_ref() else {
-            return ptr::null_mut();
-        };
+        let rows = &*ptr::from_ref(rows).cast::<crate::storage::l0::rowbuf::CRows>();
         let ids = sift_pg_base::guard::opt_slice(rows.col_ids.cast(), rows.ncol_ids.max(0) as usize);
         sift_f2d_gran_range_zone_types(rel, ids)
     }
@@ -337,6 +332,11 @@ fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
         true
     }
 }
+fn pbuf_append_zone(out: &mut CPartBuf, z: &CRangeZone) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        sift_f2d_part_buf_append_try(out, ptr::from_ref(z).cast::<u8>(), core::mem::size_of::<CRangeZone>() as u64)
+    }
+}
 pub fn sift_rs_range_zone_build(
     out: &mut CPartBuf,
     g: u32,
@@ -344,29 +344,16 @@ pub fn sift_rs_range_zone_build(
     cslice: &[CColIn],
     tslice: &[u32],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        for (c, (col, &ty)) in cslice.iter().zip(tslice.iter()).enumerate() {
-            if ty != 0 {
-                let mut z = CRangeZone {
-                    granule: g,
-                    col: c as u16,
-                    pad: 0,
-                    type_oid: ty,
-                    nvalues: 0,
-                    min: [0; 2],
-                    max: [0; 2],
-                };
-                if zone_of_range(&mut z, col, nrows.max(0) as usize) {
-                    sift_f2d_part_buf_append_try(
-                        out,
-                        (&raw const z).cast::<u8>(),
-                        core::mem::size_of::<CRangeZone>() as u64,
-                    )?;
-                }
+    for (c, (col, &ty)) in cslice.iter().zip(tslice.iter()).enumerate() {
+        if ty != 0 {
+            let mut z =
+                CRangeZone { granule: g, col: c as u16, pad: 0, type_oid: ty, nvalues: 0, min: [0; 2], max: [0; 2] };
+            if zone_of_range(&mut z, col, nrows.max(0) as usize) {
+                pbuf_append_zone(out, &z)?;
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 pub fn sift_rs_range_zone_read(
     reader: sift_pg_col::host::types::PartReader<'_>,
@@ -385,18 +372,12 @@ pub fn sift_rs_range_zone_join(
     part: &sift_pg_col::host::types::CSiftPart,
     goff: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let reader = sift_pg_col::host::types::PartReader::borrow(rel, part)?;
-        let Some(rzs) = sift_rs_range_zone_read(reader)? else { return Ok(()) };
-        for &rz in rzs.iter() {
-            let mut shifted = rz;
-            shifted.granule += goff;
-            sift_f2d_part_buf_append_try(
-                out,
-                (&raw const shifted).cast::<u8>(),
-                core::mem::size_of::<CRangeZone>() as u64,
-            )?;
-        }
-        Ok(())
+    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part)? };
+    let Some(rzs) = sift_rs_range_zone_read(reader)? else { return Ok(()) };
+    for &rz in rzs.iter() {
+        let mut shifted = rz;
+        shifted.granule += goff;
+        pbuf_append_zone(out, &shifted)?;
     }
+    Ok(())
 }

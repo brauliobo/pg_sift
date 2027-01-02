@@ -84,34 +84,32 @@ pub fn array_layout_from_lengths_impl(len: &[i64], isnull: &[bool], out: &mut CA
     let len_cnt = nu.max(1);
     let off_cnt = nu + 1;
     let nblocks = nu.div_ceil(64) + 1;
-    let buf = { scope_alloc_t::<u32>(len_cnt + off_cnt + nblocks, false)?.leak().as_mut_ptr().cast::<u32>() };
+    let buf = scope_alloc_t::<u32>(len_cnt + off_cnt + nblocks, false)?.leak().as_mut_ptr().cast::<u32>();
     // SAFETY: `buf` holds `len_cnt + off_cnt + nblocks` `u32`s.
-    let (offsets, blocks, res) = unsafe {
+    unsafe {
         let offsets = buf.add(len_cnt);
         let blocks = offsets.add(off_cnt);
-        let res = array_layout_from_lengths(
+        let acc = match array_layout_from_lengths(
             len,
             isnull,
             raw_slice_mut(buf, len_cnt),
             raw_slice_mut(offsets, off_cnt),
             raw_slice_mut(blocks, nblocks),
-        );
-        (offsets, blocks, res)
-    };
-    let acc = match res {
-        Ok(total) => total,
-        Err((row, l, prev)) => {
-            unsafe { scope_free(buf.cast()) };
-            return Err(corrupt_err(format!("sift: array {row} of a granule has {l} elements after {prev}")));
-        }
-    };
-    *out = CArrayLayout {
-        n_parents: nu as u32,
-        n_elems: acc,
-        block_elem_off: blocks.cast_const(),
-        lengths: buf.cast_const(),
-        offsets: offsets.cast_const(),
-    };
+        ) {
+            Ok(total) => total,
+            Err((row, l, prev)) => {
+                scope_free(buf.cast());
+                return Err(corrupt_err(format!("sift: array {row} of a granule has {l} elements after {prev}")));
+            }
+        };
+        *out = CArrayLayout {
+            n_parents: nu as u32,
+            n_elems: acc,
+            block_elem_off: blocks.cast_const(),
+            lengths: buf.cast_const(),
+            offsets: offsets.cast_const(),
+        };
+    }
     Ok(())
 }
 
