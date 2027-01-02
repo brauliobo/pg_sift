@@ -139,12 +139,13 @@ pub(crate) fn sift_rs_f2b_lineage_fold_add(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
-    raw: *mut u8,
+pub(crate) fn sift_rs_f2b_lineage_parse_bytes(
+    raw: Option<&mut u8>,
     len: u64,
     log: &mut CSiftLineageLog<'_>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
+    let raw = raw.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let log = log;
         *log = sift_pg_base::zero::FromZeros::new_zeroed();

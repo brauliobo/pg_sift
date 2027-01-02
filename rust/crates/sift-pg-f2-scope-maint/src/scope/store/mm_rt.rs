@@ -173,9 +173,9 @@ pub(crate) fn sift_f2b_hook_mm_cuts_match(c: &CScopeCfgFull, ms: &CScopeMapMeasu
 pub(crate) fn sift_f2b_hook_mm_of(c: &mut CScopeCfgFull, st: &CF2Store, meta: &SiftScopeMetaC) -> bool {
     unsafe { sift_f2b_hook_mm_bind(c, st, &*(&raw const meta.map_meas).cast()) }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_match(c_ptr: &CScopeCfgFull, ms_list: *const c_void) -> bool {
+pub(crate) fn sift_f2b_hook_mm_match(c_ptr: &CScopeCfgFull, ms_list: Option<&sift_abi::PgList>) -> bool {
     let c = c_ptr;
-    unsafe { map_slots_match(c, base_measures_of(c), ms_list.cast::<sift_abi::PgList>().as_ref()) }
+    map_slots_match(c, base_measures_of(c), ms_list)
 }
 pub(crate) use crate::scope::store::cfg::structs::sift_pg_mm_sort_put_rec as sift_f2b_hook_mm_sort_put;
 pub(crate) fn sift_f2b_hook_mm_sort(c_ptr: &CScopeCfgFull, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
@@ -297,16 +297,7 @@ pub(crate) fn scan_map_granules(
         let ncols = usize::from((*part_ptr).hdr().ncols);
         for_each_map_granule(s, ncols, pr, k, c"sift map complete granule", |g, want| {
             let (mut ne, mut ks) = (0u32, ptr::null_mut());
-            sift_f2b_hook_mm_granule_elems(
-                sift_pg_base::pg::held(rel),
-                part_ptr,
-                g,
-                want.as_ptr(),
-                pr,
-                k,
-                &mut ne,
-                &mut ks,
-            )?;
+            sift_f2b_hook_mm_granule_elems(sift_pg_base::pg::held(rel), part_ptr, g, want, pr, k, &mut ne, &mut ks)?;
             let sl = if ne > 0 && !ks.is_null() { sift_pg_base::guard::opt_slice(ks, ne as usize) } else { &[] };
             Ok(on_granule(sl))
         })

@@ -108,7 +108,7 @@ pub(super) unsafe extern "C" fn route_slot_release(s: *mut SiftCacheSlot) {
             sift_pg_base::pg::externs::sift_rs_owned_drop(slot.pck2_owner);
         }
         sift_scope_meta_close(&mut slot.meta);
-        sift_rs_f2b_route_reader_free(slot.reader.cast());
+        sift_rs_f2b_route_reader_free(slot.reader.cast::<RouteReaderHandle>().as_mut());
         if !slot.slot.cx.is_null() {
             (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(slot.slot.cx);
         }
@@ -243,7 +243,7 @@ pub(super) fn route_meta_acquire(
                 reader = handle;
                 ok = true;
             } else {
-                unsafe { sift_rs_f2b_route_reader_free(handle.cast()) };
+                unsafe { sift_rs_f2b_route_reader_free(handle.cast::<RouteReaderHandle>().as_mut()) };
             }
         }
     }

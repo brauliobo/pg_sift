@@ -341,11 +341,11 @@ pub(crate) fn sift_f2b_hook_mm_part_exact(
         Ok(ok)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
+pub(crate) fn sift_f2b_hook_mm_granule_elems(
     rel: &HostRel,
     pt: &mut sift_pg_col::host::types::CSiftPart,
     g: u32,
-    w: *const bool,
+    want: &[bool],
     par: i32,
     ch: i32,
     no: &mut u32,
@@ -354,7 +354,6 @@ pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
     unsafe {
         let mut gd = CSiftGranuleDesc::default();
         let mut gv: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        let want = opt_slice(w, pt.hdr().ncols as usize);
         sift_pg_granule_read_open(rel, pt, g, want, &mut gd, &mut gv)?;
         let nr = usize::from(gd.nrows);
         let mut l = vec![0i64; nr.max(1)];

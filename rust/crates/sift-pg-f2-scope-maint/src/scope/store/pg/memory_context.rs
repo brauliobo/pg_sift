@@ -273,16 +273,16 @@ pub(crate) fn sift_pg_manifest_read_parts<'a>(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_manifest_read_range(rel: *mut HostRel, mr_out: *mut CManifestRead) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_manifest_read_range(rel.cast(), mr_out.cast(), err) });
 }
-pub(crate) unsafe fn sift_pg_struct_walk_partitions(
+pub(crate) fn sift_pg_struct_walk_partitions<A>(
     rel: Option<&HostRel>,
-    cb: unsafe extern "C" fn(
+    cb: extern "C" fn(
         *mut c_void,
-        *const CSiftPartitionEntry,
-        *const CSiftPartTailView,
+        Option<&CSiftPartitionEntry>,
+        Option<&CSiftPartTailView>,
         u64,
-        *mut c_void,
+        Option<&mut c_void>,
     ) -> bool,
-    arg: *mut c_void,
+    arg: &mut A,
     version_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
@@ -292,7 +292,7 @@ pub(crate) unsafe fn sift_pg_struct_walk_partitions(
             access::sift_f2s_pg_struct_read_begin(
                 rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
                 (cb as *const c_void).cast_mut(),
-                arg,
+                ptr::from_mut(arg).cast(),
                 0,
                 0,
                 &raw mut a_u2,

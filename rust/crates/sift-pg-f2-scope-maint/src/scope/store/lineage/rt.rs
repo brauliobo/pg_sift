@@ -120,50 +120,34 @@ pub fn read_lineage(rel: &HostRel, log: &mut CSiftLineageLog<'_>) -> Result<bool
         };
         let raw = section.read(rel)?.into_slice().into_raw();
         let mut parsed = false;
-        sift_rs_f2b_lineage_parse_bytes(raw.cast(), raw.len() as u64, log, &mut parsed)?;
+        sift_rs_f2b_lineage_parse_bytes(raw.cast::<u8>().as_mut(), raw.len() as u64, log, &mut parsed)?;
         if !parsed {
             sift_host_free(raw.cast::<u8>());
         }
         Ok(parsed)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_lineage_prepare_run(
+pub(crate) fn sift_f2b_hook_lineage_prepare_run(
     rel: &HostRel,
     pid: u64,
-    in_p: *const u8,
+    in_bytes: &[u8],
     st: usize,
     no: i32,
-    o: *const c_void,
-    nn: i32,
+    o_s: &[sift_pg_base::abi::sift_types::CSiftPartDesc],
     pgo: bool,
     dd: u64,
     ad: u64,
     fd: bool,
-    fb: *const CSiftLineageFoldBuf,
-    pr: *mut CLineagePrepared,
+    fb: Option<&CSiftLineageFoldBuf>,
+    pr: &mut CLineagePrepared,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *(pr.cast::<CLineagePrepared>()) = sift_pg_base::zero::FromZeros::new_zeroed();
-        if no <= 0 {
-            return Ok(());
-        }
-        let in_bytes = sift_pg_base::guard::opt_slice(in_p, (no.max(0) as usize) * st);
-        let o_s = sift_pg_base::guard::opt_slice(o.cast(), nn.max(0) as usize);
-        sift_pg_transform_prepare_generic(
-            rel,
-            pid,
-            in_bytes,
-            st,
-            no,
-            o_s,
-            pgo,
-            dd,
-            ad,
-            fd,
-            fb.as_ref(),
-            &mut *pr.cast(),
-        )
+    *pr = sift_pg_base::zero::FromZeros::new_zeroed();
+    if no <= 0 {
+        return Ok(());
     }
+    sift_pg_transform_prepare_generic(rel, pid, in_bytes, st, no, o_s, pgo, dd, ad, fd, fb, unsafe {
+        &mut *ptr::from_mut(pr).cast()
+    })
 }
 fn attach_prepared_to_edit(
     pr: &mut CLineagePrepared,
@@ -199,38 +183,46 @@ fn attach_prepared_to_edit(
         SiftStatus::Ok
     })
 }
-pub(crate) unsafe fn sift_f2b_hook_lineage_attach_run(
+pub(crate) fn sift_f2b_hook_lineage_attach_run(
     rel: &HostRel,
     pid: u64,
-    dr: *mut bool,
-    in_p: *const u8,
+    dr: Option<&mut bool>,
+    in_bytes: &[u8],
     st: usize,
     no: i32,
-    o: *const c_void,
-    nn: i32,
+    o_s: &[sift_pg_base::abi::sift_types::CSiftPartDesc],
     pgo: bool,
     dd: u64,
     ad: u64,
     fd: bool,
-    fb: *const CSiftLineageFoldBuf,
-    pr: *mut CLineagePrepared,
+    fb: Option<&CSiftLineageFoldBuf>,
+    pr: &mut CLineagePrepared,
     ed: &mut CManifestEditPartial,
-    re: *mut *mut c_void,
-    nr: *mut i32,
+    re: &mut *mut c_void,
+    nr: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        Phase::LineageAttachRun.visit();
-        let populated = !dr.is_null() && *dr;
-        let rs = if populated {
-            *(pr.cast::<CLineagePrepared>()) = sift_pg_base::zero::FromZeros::new_zeroed();
-            let in_bytes = sift_pg_base::guard::opt_slice(in_p, (no.max(0) as usize) * st);
-            sift_pg_transform_attach_draft(rel, pid, &mut *dr.cast(), in_bytes, st, no, fb.as_ref(), &mut *pr.cast())
-        } else {
-            sift_rs_f2b_lineage_prepare(rel, pid, in_p, st, no, o, nn, pgo, dd, ad, fd, fb, pr)
-        };
-        rs?;
-        attach_prepared_to_edit(&mut *pr, ed, &mut *re, &mut *nr)
-    }
+    Phase::LineageAttachRun.visit();
+    let rs = if let Some(dr) = dr
+        && *dr
+    {
+        *pr = sift_pg_base::zero::FromZeros::new_zeroed();
+        unsafe {
+            sift_pg_transform_attach_draft(
+                rel,
+                pid,
+                &mut *ptr::from_mut(dr).cast(),
+                in_bytes,
+                st,
+                no,
+                fb,
+                &mut *ptr::from_mut(pr).cast(),
+            )
+        }
+    } else {
+        sift_rs_f2b_lineage_prepare(rel, pid, in_bytes, st, no, o_s, pgo, dd, ad, fd, fb, pr)
+    };
+    rs?;
+    attach_prepared_to_edit(pr, ed, re, nr)
 }
 pub(crate) fn sift_f2b_hook_lineage_abort_run(
     rel: &HostRel,

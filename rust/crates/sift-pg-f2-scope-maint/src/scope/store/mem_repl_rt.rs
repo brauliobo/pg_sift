@@ -149,7 +149,7 @@ fn replace_rows_inner(
             super::slot_abi::sift_pg_w5a_dv_visible_rows(dv, p.snap, dead.as_mut_ptr(), dead.len() as u32, &mut nd)?;
         }
         let mut gd: sift_abi::ffi::CSiftGranuleDesc = FromZeros::new_zeroed();
-        let rec = super::slot_rt::sift_f2s_slot_granule_cols(p_ptr, s, g, want.as_ptr(), &mut gd);
+        let rec = super::slot_rt::sift_f2s_slot_granule_cols(p_ptr, s, g, &want, &mut gd);
         let xmin = super::query_rt::sift_pg_vis_snap_xmin(p.snap);
         let mut vers: *mut [u32; 2] = ptr::null_mut();
         if !super::slot_abi::sift_pg_w5a_vis_granule_inserts_settled(

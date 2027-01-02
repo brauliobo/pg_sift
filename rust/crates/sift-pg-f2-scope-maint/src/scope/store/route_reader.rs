@@ -84,11 +84,12 @@ pub(crate) fn sift_rs_f2b_route_reader_bind(handle: Option<&mut RouteReaderHandl
         handle.rel = rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr());
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_route_reader_free(handle: *mut RouteReaderHandle) {
-    if !handle.is_null() {
-        let removed = ROUTE_READERS.try_with(|reg| reg.borrow_mut().0.remove(&(handle as usize))).unwrap_or(false);
+pub(crate) fn sift_rs_f2b_route_reader_free(handle: Option<&mut RouteReaderHandle>) {
+    if let Some(handle) = handle {
+        let raw = ptr::from_mut(handle);
+        let removed = ROUTE_READERS.try_with(|reg| reg.borrow_mut().0.remove(&(raw as usize))).unwrap_or(false);
         if removed {
-            unsafe { sift_pg_base::guard::drop_raw_box(handle.cast::<RouteReaderHandle>()) };
+            unsafe { sift_pg_base::guard::drop_raw_box(raw) };
         }
     }
 }

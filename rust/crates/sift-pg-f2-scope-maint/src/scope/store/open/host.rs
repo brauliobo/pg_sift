@@ -128,9 +128,9 @@ impl ScopeOpenHost for Opener<'_, '_> {
         }
     }
     fn maps_match(&mut self) -> Result<bool, SiftError> {
-        let (cfg, maps) = (&*self.cfg, self.read.maps.map_or(ptr::null(), |maps| ptr::from_ref(maps.0)));
+        let (cfg, maps) = (&*self.cfg, self.read.maps.map(|maps| unsafe { &*ptr::from_ref(maps.0).cast() }));
         // SAFETY: `measures` bound the maps of `cfg`.
-        unsafe { pg_try_copy(|| sift_f2s_maps_match(cfg, maps.cast())) }
+        unsafe { pg_try_copy(|| sift_f2s_maps_match(cfg, maps)) }
     }
     fn apply_masks(&mut self, masks: &ScopeOpenMasks) {
         let cfg = &mut *self.cfg;

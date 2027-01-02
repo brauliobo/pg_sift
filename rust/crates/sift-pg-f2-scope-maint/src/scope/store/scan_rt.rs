@@ -91,17 +91,20 @@ struct Snapshot<'m> {
     scan: CScopeCursor,
     out: InputWriter<'m>,
 }
-unsafe extern "C" fn capture_part_cb(
+extern "C" fn capture_part_cb(
     _rel: *mut c_void,
-    e: *const CSiftPartitionEntry,
-    t: *const CSiftPartTailView,
+    e: Option<&CSiftPartitionEntry>,
+    t: Option<&CSiftPartTailView>,
     _v: u64,
-    arg: *mut c_void,
+    arg: Option<&mut c_void>,
 ) -> bool {
+    let (Some(e), Some(t), Some(arg)) = (e, t, arg) else {
+        return false;
+    };
     unsafe {
-        let Snapshot { scan, out } = &mut *arg.cast::<Snapshot<'_>>();
-        out.note((*t).l0_head != INVALID_BLOCK_NUMBER, ptr::null());
-        crate::pg_try_fn(scan.rel, || capture_entry(scan, out, &*e, 0));
+        let Snapshot { scan, out } = &mut *ptr::from_mut(arg).cast::<Snapshot<'_>>();
+        out.note(t.l0_head != INVALID_BLOCK_NUMBER, ptr::null());
+        crate::pg_try_fn(scan.rel, || capture_entry(scan, out, e, 0));
         false
     }
 }
@@ -142,7 +145,7 @@ pub(crate) fn sift_f2b_hook_snapshot_run(
         let mut snapshot = Snapshot { scan: sift_pg_base::zero::FromZeros::new_zeroed(), out };
         snapshot.scan.rel = rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr());
         snapshot.scan.cx = cx;
-        let st = sift_pg_struct_walk_partitions(rel, capture_part_cb, (&raw mut snapshot).cast(), version);
+        let st = sift_pg_struct_walk_partitions(rel, capture_part_cb, &mut snapshot, version);
         sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         st?;
         #[cfg(feature = "testing")]

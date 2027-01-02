@@ -68,14 +68,15 @@ fn each_member(
 ///
 /// # Safety
 /// The declaration is one of the index, the read is set up, and the snapshot and the key map are live.
-pub(crate) unsafe fn read_members(
+pub(crate) fn read_members(
     r: &mut CSiftF2MemberRead,
     heap: &HostRel,
     index: &HostRel,
     spec: &CScopeKeyDecl,
     snap: &HostSnap,
-    key_map: *mut CSiftKeyMap,
+    key_map: Option<&mut CSiftKeyMap>,
 ) -> Result<(), SiftError> {
+    let key_map = key_map.map_or(ptr::null_mut(), ptr::from_mut);
     // SAFETY: the caller answers for all of them. The spools use the tracker alone, and the keys do not change.
     unsafe {
         let reader = PairReader::new(heap, index, spec, snap, r.map, key_map);

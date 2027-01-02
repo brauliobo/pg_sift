@@ -508,7 +508,7 @@ pub(crate) fn sift_f2s_view_open(
             if let Some(predicate) = p_ptr.predicate() {
                 predicate.mark_read(p_ptr, s, want)?;
             }
-            let rec = sift_f2s_slot_granule_cols(p_ptr, s, g, want.as_ptr(), &mut gv.gd);
+            let rec = sift_f2s_slot_granule_cols(p_ptr, s, g, want, &mut gv.gd);
             sift_pg_w4_granule_open_part(p_ptr.relation().as_ptr(), part, rec, gv.gd.data_len, &gv.gd, &mut gv.v)?;
             gv.projected_all = true;
         }
@@ -541,11 +541,11 @@ pub(crate) fn sift_f2s_view_project_all(gv_ptr: &mut CGranViewWrap) {
         gv.projected_all = true;
     }
 }
-pub(crate) unsafe fn sift_f2s_slot_granule_cols(
+pub(crate) fn sift_f2s_slot_granule_cols(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     g: u32,
-    want: *const bool,
+    want: &[bool],
     gd_out: &mut CSiftGranuleDesc,
 ) -> *mut c_char {
     unsafe {
@@ -557,7 +557,7 @@ pub(crate) unsafe fn sift_f2s_slot_granule_cols(
         let p_ptr = p_ptr;
         crate::pg_try_fn(p_ptr.relation().as_ptr(), || {
             sift_pg_w5a_mcxt_alloc_huge(gd.data_len as usize, &mut rec)?;
-            sift_pg_w5a_part_read_granule_into(p_ptr.relation().as_ptr(), part, g, want, &gd, rec.cast())
+            sift_pg_w5a_part_read_granule_into(p_ptr.relation().as_ptr(), part, g, want.as_ptr(), &gd, rec.cast())
         });
         rec.cast()
     }

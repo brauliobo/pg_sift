@@ -283,29 +283,36 @@ pub unsafe fn sift_rs_f2b_group_journals_by_heap(
         gh.len() as u32
     }
 }
-pub unsafe extern "C" fn sift_rs_f2b_plan_journal_fill(
-    indkeys: *const [i16; 2],
+pub extern "C" fn sift_rs_f2b_plan_journal_fill(
+    indkeys: Option<&[i16; 2]>,
     n: u32,
     blocks: u32,
     can_parallel: bool,
     max_pw: i32,
     max_pmw: i32,
     maint_kb: i32,
-    attrs_out: *mut i16,
-    nattrs_out: *mut i32,
-    lanes_out: *mut [i16; 2],
-    workers_out: *mut i32,
-    work_kb_out: *mut i32,
+    attrs_out: Option<&mut i16>,
+    nattrs_out: Option<&mut i32>,
+    lanes_out: Option<&mut [i16; 2]>,
+    workers_out: Option<&mut i32>,
+    work_kb_out: Option<&mut i32>,
 ) {
+    let (Some(nattrs_out), Some(workers_out), Some(work_kb_out)) = (nattrs_out, workers_out, work_kb_out) else {
+        return;
+    };
+    let indkeys_p = indkeys.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        let nu = n as usize;
-        let iks = opt_slice(indkeys, nu);
+        let iks = opt_slice(indkeys_p, n as usize);
         let plan = plan_journal_fill(iks, blocks, can_parallel, max_pw, max_pmw, maint_kb);
-        if !plan.attrs.is_empty() {
+        if let Some(attrs_out) = attrs_out
+            && !plan.attrs.is_empty()
+        {
             sift_pg_base::guard::copy_opt(plan.attrs.as_ptr(), attrs_out, plan.attrs.len());
         }
         *nattrs_out = plan.attrs.len() as i32;
-        if !plan.lanes.is_empty() {
+        if let Some(lanes_out) = lanes_out
+            && !plan.lanes.is_empty()
+        {
             sift_pg_base::guard::copy_opt(plan.lanes.as_ptr(), lanes_out, plan.lanes.len());
         }
         *workers_out = plan.workers;

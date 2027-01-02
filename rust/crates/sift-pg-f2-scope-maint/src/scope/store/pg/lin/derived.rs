@@ -252,7 +252,7 @@ pub(crate) fn sift_pg_key_members_run(
                     &*owner,
                     &*sc.spec,
                     snap,
-                    km_p,
+                    km_p.as_mut(),
                 );
                 drop(_scratch_mcxt);
                 let _ = sift_pg_base::guard::call_host(|err| {

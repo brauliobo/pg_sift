@@ -33,10 +33,9 @@ pub extern "C" fn sift_f2s_lineage_parse_bytes(
     let Some(log) = log else {
         return false;
     };
-    let raw_p = raw.map_or(ptr::null_mut(), ptr::from_mut);
     let mut ret_val = false;
     unsafe {
-        pg_global::result(|| sift_rs_f2b_lineage_parse_bytes(raw_p, len, log, &mut ret_val));
+        pg_global::result(|| sift_rs_f2b_lineage_parse_bytes(raw, len, log, &mut ret_val));
     }
     ret_val
 }
@@ -83,24 +82,25 @@ pub fn sift_f2s_lineage_attach_run(
 ) {
     unsafe {
         crate::pg_try_fn(rel, || {
+            let in_bytes = sift_pg_base::guard::opt_slice(inputs, (nold.max(0) as usize) * stride);
+            let out_s = sift_pg_base::guard::opt_slice(outputs.cast(), nnew.max(0) as usize);
             sift_rs_f2b_lineage_attach_run(
                 sift_pg_base::pg::held(rel),
                 part_id,
-                draft.cast(),
-                inputs,
+                draft.cast::<bool>().as_mut(),
+                in_bytes,
                 stride,
                 nold,
-                outputs,
-                nnew,
+                out_s,
                 pure_granule_order,
                 dead_dropped,
                 aborted_dropped,
                 folded_deltas,
-                fold_buf,
-                prep.cast(),
+                fold_buf.as_ref(),
+                &mut *prep.cast(),
                 &mut *edit.cast(),
-                rel_ext,
-                nrel,
+                &mut *rel_ext,
+                &mut *nrel,
             )
         });
     }
