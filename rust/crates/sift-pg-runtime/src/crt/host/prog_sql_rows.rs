@@ -66,7 +66,11 @@ pub(crate) fn sift_crt_test_progress_frames(relid: u32, count: c_int) -> Result<
             sift_progress_inputs(phase_count, 1);
             rejected &= sift_progress_test_state().seq == before + 2;
             for i in 0..count {
-                sift_progress_enter(rel, phase_id, inputs.as_ptr().cast());
+                sift_progress_enter(
+                    rel.as_ref(),
+                    phase_id,
+                    inputs.as_ptr().cast::<sift_abi::handles::SiftPhaseInputs>().as_ref(),
+                );
                 sift_progress_reservation(res_id, 8000, if i != 0 { 8193 } else { 8192 });
                 sift_progress_reservation(res_id, 0, 0);
                 sift_progress_end(true);

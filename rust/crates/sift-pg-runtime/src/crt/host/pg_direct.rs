@@ -20,7 +20,7 @@ const ALLOCSET_SMALL_INITSIZE: usize = 1024;
 const CACHE_BLOCK_MAX: usize = 64 * 1024;
 
 #[inline]
-unsafe fn or_cur(p0: *mut HostMemCtx) -> *mut HostMemCtx {
+fn or_cur(p0: *mut HostMemCtx) -> *mut HostMemCtx {
     if p0.is_null() { unsafe { mcxt_current() } } else { p0 }
 }
 

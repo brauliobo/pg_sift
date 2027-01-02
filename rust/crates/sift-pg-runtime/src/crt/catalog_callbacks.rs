@@ -333,11 +333,8 @@ pub unsafe extern "C" fn sift_cat_delete(catalog: *mut c_void, tid: *mut c_void)
         })
     };
 }
-pub unsafe extern "C" fn sift_depend(
-    dependent: *const ObjectAddress,
-    referenced: *const ObjectAddress,
-    dep_type: c_int,
-) {
+pub extern "C" fn sift_depend(dependent: Option<&ObjectAddress>, referenced: Option<&ObjectAddress>, dep_type: c_int) {
+    let (Some(dependent), Some(referenced)) = (dependent, referenced) else { return };
     unsafe {
         cat_write!(c"a dependency", EntryRecordDependency, |r| {
             r.p0 = crate::ffi_ptr(dependent);
@@ -384,7 +381,8 @@ pub unsafe extern "C" fn sift_create_trigger(stmt: *mut c_void, relid: u32, func
     }
     out
 }
-pub unsafe extern "C" fn sift_drop_object(object: *const ObjectAddress) {
+pub extern "C" fn sift_drop_object(object: Option<&ObjectAddress>) {
+    let Some(object) = object else { return };
     unsafe {
         let obj = *object;
         let derived = obj.classId == 1259

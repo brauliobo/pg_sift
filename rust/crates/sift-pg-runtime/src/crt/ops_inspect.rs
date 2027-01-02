@@ -167,45 +167,37 @@ pub(crate) fn sift_rs_r3_ops_subxact_files(is_abort: bool, my_subid: u32, parent
     dropped.iter().try_for_each(|file| manifest_invalidate(&file.loc))
 }
 /* ---- inspect.c classification & error formatting helpers ---- */
-pub(crate) unsafe fn sift_rs_r3_inspect_expect_check(
-    name: *const c_char,
-    am: *const c_char,
+pub(crate) fn sift_rs_r3_inspect_expect_check(
+    name_s: &str,
+    am_opt: Option<&str>,
     is_index: bool,
     partitioned: bool,
-    want: *const c_char,
-    use_fn: *const c_char,
+    want_opt: Option<&str>,
+    use_opt: Option<&str>,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let (name_s, am_opt, want_opt, use_opt) = (
-            cstr_or_empty(name),
-            if am.is_null() { None } else { Some(cstr_or_empty(am)) },
-            if want.is_null() { None } else { Some(cstr_or_empty(want)) },
-            if use_fn.is_null() { None } else { Some(cstr_or_empty(use_fn)) },
-        );
-        let is_sift = am_opt.is_some_and(|a| a.starts_with("sift"));
-        if is_sift && (want_opt.is_none() || am_opt == want_opt) {
-            if partitioned {
-                let msg = format!("\"{name_s}\" is a partitioned index, which holds no data");
-                return set_err(
-                    Some(err),
-                    SiftStatus::ErrInvalidParam,
-                    &msg,
-                    None,
-                    Some("Use the index of one of its partitions."),
-                );
-            }
-            return SiftStatus::Ok;
+    let is_sift = am_opt.is_some_and(|a| a.starts_with("sift"));
+    if is_sift && (want_opt.is_none() || am_opt == want_opt) {
+        if partitioned {
+            let msg = format!("\"{name_s}\" is a partitioned index, which holds no data");
+            return set_err(
+                Some(err),
+                SiftStatus::ErrInvalidParam,
+                &msg,
+                None,
+                Some("Use the index of one of its partitions."),
+            );
         }
-        if !is_sift {
-            let w = want_opt.unwrap_or("sift");
-            let msg = format!("\"{name_s}\" is not a {w} index");
-            return set_err(Some(err), SiftStatus::ErrInvalidParam, &msg, None, None);
-        }
-        let am_s = am_opt.unwrap_or("");
-        let kind_w = if is_index { "index" } else { "table" };
-        let msg = format!("\"{name_s}\" is a {am_s} {kind_w}");
-        let hint = use_opt.map(|u| format!("Use sift.{u}."));
-        set_err(Some(err), SiftStatus::ErrInvalidParam, &msg, None, hint.as_deref())
+        return SiftStatus::Ok;
     }
+    if !is_sift {
+        let w = want_opt.unwrap_or("sift");
+        let msg = format!("\"{name_s}\" is not a {w} index");
+        return set_err(Some(err), SiftStatus::ErrInvalidParam, &msg, None, None);
+    }
+    let am_s = am_opt.unwrap_or("");
+    let kind_w = if is_index { "index" } else { "table" };
+    let msg = format!("\"{name_s}\" is a {am_s} {kind_w}");
+    let hint = use_opt.map(|u| format!("Use sift.{u}."));
+    set_err(Some(err), SiftStatus::ErrInvalidParam, &msg, None, hint.as_deref())
 }

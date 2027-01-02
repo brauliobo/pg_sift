@@ -264,7 +264,8 @@ fn read_store_memo_env() -> CStoreMemoEnv {
         }
     }
 }
-pub unsafe extern "C" fn sift_store_ops_register(ops: *const CStoreOps) {
+pub extern "C" fn sift_store_ops_register(ops: Option<&CStoreOps>) {
+    let Some(ops) = ops else { return };
     unsafe { pg_global::result(|| register(ops)) };
 }
 #[unsafe(no_mangle)]

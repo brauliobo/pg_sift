@@ -492,46 +492,45 @@ pub fn sift_progress_detach() {
         release_frame(true);
     }
 }
-pub unsafe extern "C" fn sift_progress_enter(
-    rel: *mut sift_abi::HostRel,
+pub extern "C" fn sift_progress_enter(
+    rel: Option<&sift_abi::HostRel>,
     phase: i32,
-    inputs: *const sift_abi::handles::SiftPhaseInputs,
+    inputs: Option<&sift_abi::handles::SiftPhaseInputs>,
 ) {
-    unsafe {
-        sift_r3_host_phase_visit(PhaseVisit::ProgressEnter as i32);
-        let Some(idx) = start_frame(rel.as_ref(), SIFT_JOB_NONE, phase) else {
-            return;
-        };
-        let nres = sift_r3_host_prog_resource_count();
-        let mut ids = [0i32; PROGRESS_CELLS];
-        let mut bounds = [CBoundValue::unknown(); PROGRESS_CELLS];
-        let (mut ncells, mut truncated) = (0usize, false);
-        for i in 0..nres {
-            if sift_r3_host_prog_resource_phase(i) != phase {
-                continue;
-            }
-            if ncells == PROGRESS_CELLS {
-                truncated = true;
-                break;
-            }
-            ids[ncells] = i;
-            bounds[ncells] = sift_r3_host_prog_resource_bound(i, &*inputs);
-            ncells += 1;
+    let Some(inputs) = inputs else { return };
+    sift_r3_host_phase_visit(PhaseVisit::ProgressEnter as i32);
+    let Some(idx) = start_frame(rel, SIFT_JOB_NONE, phase) else {
+        return;
+    };
+    let nres = sift_r3_host_prog_resource_count();
+    let mut ids = [0i32; PROGRESS_CELLS];
+    let mut bounds = [CBoundValue::unknown(); PROGRESS_CELLS];
+    let (mut ncells, mut truncated) = (0usize, false);
+    for i in 0..nres {
+        if sift_r3_host_prog_resource_phase(i) != phase {
+            continue;
         }
-        PROG.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let f = &mut st.frames[idx];
-            f.row.phase_seq = 1;
-            f.row.ids = ids;
-            f.row.bounds = bounds;
-            f.row.ncells = ncells as i32;
-            if truncated {
-                f.row.participants[f.ordinal].loss = PROGRESS_TRUNCATED;
-            }
-            f.row.participants[f.ordinal].state = PROGRESS_RUNNING;
-        });
-        sift_progress_checkpoint();
+        if ncells == PROGRESS_CELLS {
+            truncated = true;
+            break;
+        }
+        ids[ncells] = i;
+        bounds[ncells] = sift_r3_host_prog_resource_bound(i, inputs);
+        ncells += 1;
     }
+    PROG.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let f = &mut st.frames[idx];
+        f.row.phase_seq = 1;
+        f.row.ids = ids;
+        f.row.bounds = bounds;
+        f.row.ncells = ncells as i32;
+        if truncated {
+            f.row.participants[f.ordinal].loss = PROGRESS_TRUNCATED;
+        }
+        f.row.participants[f.ordinal].state = PROGRESS_RUNNING;
+    });
+    sift_progress_checkpoint();
 }
 fn record_value(id: i32, value: u64, reserved: CBoundValue) {
     let res_phase = {

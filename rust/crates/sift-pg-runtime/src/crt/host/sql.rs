@@ -101,8 +101,10 @@ pub extern "C" fn sift_api_open(relid: u32, lock: c_int) -> CApiRel {
         })
     }
 }
-pub unsafe extern "C" fn sift_api_close(r: *mut CApiRel, lock: c_int) {
-    q_sql::sql_api_close(unsafe { &mut *r }, lock);
+pub extern "C" fn sift_api_close(r: Option<&mut CApiRel>, lock: c_int) {
+    if let Some(r) = r {
+        q_sql::sql_api_close(r, lock);
+    }
 }
 pub(super) fn check_desc_inner(
     desc: &sift_abi::PgTupleDesc,
@@ -173,7 +175,8 @@ pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int)
         })
     }
 }
-pub unsafe extern "C" fn sift_inspect_maintain_table_acl(rel: *mut HostRel) {
-    unsafe { pg_result(rel, || op_sql::sql_maint_tbl_acl(&*rel)) };
+pub extern "C" fn sift_inspect_maintain_table_acl(rel: Option<&HostRel>) {
+    let Some(rel) = rel else { return };
+    unsafe { pg_result(rel.as_ptr(), || op_sql::sql_maint_tbl_acl(rel)) };
 }
 use crate::abi::consts::REGCLASSOID;

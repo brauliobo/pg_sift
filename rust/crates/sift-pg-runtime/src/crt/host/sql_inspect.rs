@@ -120,10 +120,9 @@ fn try_open_nowait(kind: TryOpen, relid: u32, lock: c_int) -> (Option<OpenRel<Ho
         })
     }
 }
-pub unsafe extern "C" fn sift_try_open_listed(relid: u32, lock: c_int, busy: *mut bool) -> *mut c_void {
-    // SAFETY: C passes no flag or a writable one, and closes the relation it gets.
+pub extern "C" fn sift_try_open_listed(relid: u32, lock: c_int, busy: Option<&mut bool>) -> *mut c_void {
     let (rel, is_busy) = try_open_nowait(TryOpen::Relation, relid, lock);
-    if let Some(b) = unsafe { busy.as_mut() } {
+    if let Some(b) = busy {
         *b = is_busy;
     }
     rel.map_or(ptr::null_mut(), |r| r.into_raw().cast())
@@ -197,16 +196,18 @@ pub unsafe extern "C" fn sift_refuse_partitioned_index(partitioned: bool, name: 
 /// Refuses a relation that is not the one a function of ours wants.
 pub(crate) fn inspect_expect_inner(relid: u32, want: Option<&CStr>, use_fn: Option<&CStr>) -> Result<(), SiftError> {
     let (mut name, mut kind, mut first, mut second) = (ptr::null_mut(), ptr::null_mut(), u64::from(relid), 0u64);
-    let (want, use_fn) = (want.map_or(ptr::null(), CStr::as_ptr), use_fn.map_or(ptr::null(), CStr::as_ptr));
+    let want_s = want.and_then(|s| s.to_str().ok());
+    let use_s = use_fn.and_then(|s| s.to_str().ok());
     // SAFETY: the outputs are writable, and the texts live through the check.
     unsafe {
         let found = pg::sift_crt_pg_inspect_target(relid.into(), &mut name, &mut kind, &mut first, &mut second)?;
         if found == 0 {
             return Ok(());
         }
+        let name_s = cstr_or_empty(name.cast());
+        let am_s = (!kind.is_null()).then(|| cstr_or_empty(kind.cast()));
         sift_pg_base::pg::pg_try(|eb| {
-            let (name, kind) = (name.cast(), kind.cast());
-            let st = sift_rs_r3_inspect_expect_check(name, kind, first != 0, second != 0, want, use_fn, eb);
+            let st = sift_rs_r3_inspect_expect_check(name_s, am_s, first != 0, second != 0, want_s, use_s, eb);
             if st != SiftStatus::Ok {
                 eb.status = SiftStatus::ErrHostPropagate as u32;
                 eb.arg0 = ERRCODE_WRONG_OBJECT_TYPE;

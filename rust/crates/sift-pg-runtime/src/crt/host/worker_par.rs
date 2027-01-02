@@ -516,7 +516,7 @@ pub unsafe extern "C" fn sift_par_launch(
             if !phase.is_null() && !(*phase).joined {
                 return Err(SiftError::invariant("parallel build: leader must join the barrier before launch"));
             }
-            *out = sift_rs_r3_par_launch(ldr, what, &*index, nworkers, phase)?;
+            *out = sift_rs_r3_par_launch(&mut *ldr, opt_cstr(what), &*index, nworkers, phase.as_mut())?;
             Ok(())
         })
     }

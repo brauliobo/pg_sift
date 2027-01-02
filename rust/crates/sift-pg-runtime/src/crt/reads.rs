@@ -45,15 +45,14 @@ fn reads_paid(index: &HostRel, meta: &CSiftF1MetaPage, kind: i32, gen_id: u64) -
             .fold(base, |acc, p| acc.wrapping_add(p.paid))
     })
 }
-pub unsafe extern "C" fn sift_scans_note(index: *mut HostRel, meta: *const SiftMetaPageData) {
-    unsafe {
-        let oid = (*index).oid();
-        let m = (*meta.cast::<CSiftF1MetaPage>()).reads[SIFT_READ_SCANS as usize];
-        let k = 1 + m.paid / SCANS_EXACT;
-        let sample = k == 1 || prng_range(0, k - 1) == 0;
-        if sample {
-            reads_add_oid(oid, SIFT_READ_SCANS, 1, k);
-        }
+pub extern "C" fn sift_scans_note(index: Option<&HostRel>, meta: Option<&SiftMetaPageData>) {
+    let (Some(index), Some(meta)) = (index, meta) else { return };
+    let oid = index.oid();
+    let m = unsafe { (*core::ptr::from_ref(meta).cast::<CSiftF1MetaPage>()).reads[SIFT_READ_SCANS as usize] };
+    let k = 1 + m.paid / SCANS_EXACT;
+    let sample = k == 1 || prng_range(0, k - 1) == 0;
+    if sample {
+        reads_add_oid(oid, SIFT_READ_SCANS, 1, k);
     }
 }
 pub unsafe extern "C" fn sift_cwbuf_decoded_note(index: *mut HostRel, gen_id: u64, rows: u64) {

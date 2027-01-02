@@ -263,7 +263,7 @@ pub(crate) fn peek_meta_page(rel: &HostRel) -> Result<CMetaPeek, SiftError> {
         let mut page = [0u8; SIFT_PAGE_PAYLOAD];
         let (mut is_new, mut valid, mut kind, mut used) = (false, false, 0, 0);
         pg::sift_crt_pg_peek_meta(index, held, page.as_mut_ptr(), &mut is_new, &mut valid, &mut kind, &mut used)?;
-        let peek = crate::crt::meta_peek::sift_rs_r3_meta_peek_page(is_new, valid, kind, used, page.as_ptr());
+        let peek = crate::crt::meta_peek::sift_rs_r3_meta_peek_page(is_new, valid, kind, used, &page);
         if held == 0 {
             let info = sift_r3_host_meta_rel_info(rel);
             crate::crt::meta_peek::remember_version(info.oid, info.loc.rel_number, peek);
@@ -295,10 +295,11 @@ pub unsafe extern "C" fn sift_meta_peek_format(rel: *mut HostRel) -> CMetaPeek {
 pub unsafe extern "C" fn sift_meta_is_f2(rel: *mut HostRel) -> bool {
     unsafe { sift_meta_peek_format(rel).major == SIFT_FORMAT2_MAJOR }
 }
-pub unsafe extern "C" fn sift_meta_resolve_major(rel: *mut HostRel) -> u16 {
+pub extern "C" fn sift_meta_resolve_major(rel: Option<&HostRel>) -> u16 {
+    let Some(rel) = rel else { return 0 };
     unsafe {
-        pg_result_out(rel, 0u16, |out| {
-            *out = resolve_version(&*rel)?.0;
+        pg_result_out(rel.as_ptr(), 0u16, |out| {
+            *out = resolve_version(rel)?.0;
             Ok(())
         })
     }

@@ -97,7 +97,8 @@ pub unsafe extern "C" fn sift_wt_abort(wt: *mut HostWriteTarget) {
 pub unsafe extern "C" fn sift_wt_begin(index: *mut HostRel, mode: c_int) -> *mut HostWriteTarget {
     unsafe { entry::run(index, || Ok(op_io::wt_begin(&*index, mode)?)) }
 }
-pub unsafe extern "C" fn sift_store_init_meta_ex(wt: *mut HostWriteTarget, k1: f32, b: f32, hash: u32, flags: u32) {
+pub extern "C" fn sift_store_init_meta_ex(wt: Option<&mut HostWriteTarget>, k1: f32, b: f32, hash: u32, flags: u32) {
+    let Some(wt) = wt else { return };
     unsafe { target(wt) }.init_meta(k1, b, hash, flags, &[]);
 }
 pub unsafe extern "C" fn sift_store_init_meta(
@@ -127,21 +128,23 @@ pub unsafe extern "C" fn sift_store_init_meta(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wt_reserve(wt: *mut HostWriteTarget, nblocks: u32) -> u32 {
+pub extern "C" fn sift_wt_reserve(wt: Option<&mut HostWriteTarget>, nblocks: u32) -> u32 {
+    let Some(wt) = wt else { return 0 };
     unsafe { on_target(wt, |wt| wt.reserve(nblocks)) }
 }
-pub unsafe extern "C" fn sift_wt_reserve_below(
-    wt: *mut HostWriteTarget,
+pub extern "C" fn sift_wt_reserve_below(
+    wt: Option<&mut HostWriteTarget>,
     want: u32,
     min: u32,
     limit: u32,
-    got: *mut u32,
+    got: Option<&mut u32>,
 ) -> u32 {
-    unsafe {
-        let (start, taken) = on_target(wt, |wt| wt.reserve_below(want, min, limit));
+    let Some(wt) = wt else { return 0 };
+    let (start, taken) = unsafe { on_target(wt, |wt| wt.reserve_below(want, min, limit)) };
+    if let Some(got) = got {
         *got = taken;
-        start
     }
+    start
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_put_page(wt: *mut HostWriteTarget, blkno: u32, page: *mut c_char) {

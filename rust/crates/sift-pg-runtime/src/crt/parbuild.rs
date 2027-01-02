@@ -163,23 +163,21 @@ pub(crate) fn sift_rs_r3_par_barrier_lead(m: &mut CParMember, wait_event: u32) -
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_r3_par_launch(
-    ldr: *mut sift_abi::HostParallelLeader,
-    what: *const c_char,
+pub(crate) fn sift_rs_r3_par_launch(
+    ldr: &mut sift_abi::HostParallelLeader,
+    what: Option<&core::ffi::CStr>,
     index: &HostRel,
     nworkers: i32,
-    phase: *mut CParMember,
+    phase: Option<&mut CParMember>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let what = crate::csys::sql_api::opt_cstr(what).unwrap_or_default();
-        let res = sift_r3_host_par_launch_core(&mut *ldr, what, index, nworkers);
-        let attached = matches!(res, Ok(true));
-        if !attached {
-            if !phase.is_null() {
-                sift_par_barrier_leave(phase);
-            }
-            sift_par_end(ldr);
+    let what = what.unwrap_or_default();
+    let res = unsafe { sift_r3_host_par_launch_core(ldr, what, index, nworkers) };
+    let attached = matches!(res, Ok(true));
+    if !attached {
+        if let Some(phase) = phase {
+            unsafe { sift_par_barrier_leave(phase) };
         }
-        res
+        unsafe { sift_par_end(ldr) };
     }
+    res
 }

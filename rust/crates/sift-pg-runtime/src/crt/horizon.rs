@@ -153,9 +153,9 @@ pub unsafe extern "C" fn sift_horizon_vacuum_read_begin(index: *mut HostRel) {
 }
 /// # Safety
 /// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.
-pub unsafe extern "C" fn sift_horizon_vacuum_read_pin(index: *mut HostRel) {
-    // SAFETY: the caller upholds the same contract.
-    unsafe { run(index, || read_begin(&*index, true)) }
+pub extern "C" fn sift_horizon_vacuum_read_pin(index: Option<&HostRel>) {
+    let Some(index) = index else { return };
+    unsafe { run(index.as_ptr(), || read_begin(index, true)) }
 }
 /// # Safety
 /// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.

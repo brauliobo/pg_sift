@@ -45,26 +45,23 @@ impl MetaPeekState {
 sift_pg_base::pg_backend_local! {
     static META_STATE: RefCell<MetaPeekState> = const { RefCell::new(MetaPeekState::new()) };
 }
-pub(crate) unsafe fn sift_rs_r3_meta_peek_page(
+pub(crate) fn sift_rs_r3_meta_peek_page(
     is_new: bool,
     layout_ok: bool,
     page_type: u16,
     used: u32,
-    data: *const u8,
+    data: &[u8],
 ) -> CMetaPeek {
     let mut peek = CMetaPeek { status: SIFT_FMT_BAD, ..Default::default() };
     let base_sz = sift_r3_host_meta_base_size();
-    if is_new || !layout_ok || page_type != SIFT_PT_META_SHORT || used < base_sz || data.is_null() {
+    let min_len = (SIFT_F2_META_STATE_FLAGS_OFFSET + 4).max(base_sz as usize);
+    if is_new || !layout_ok || page_type != SIFT_PT_META_SHORT || used < base_sz || data.len() < min_len {
         return peek;
     }
-    let (magic, major, minor, f1_flags, f2_state_flags) = unsafe {
-        let magic = core::ptr::read_unaligned(data.cast::<u32>());
-        let major = core::ptr::read_unaligned(data.add(4).cast::<u16>());
-        let minor = core::ptr::read_unaligned(data.add(6).cast::<u16>());
-        let f1_flags = core::ptr::read_unaligned(data.add(20).cast::<u32>());
-        let f2_sf = core::ptr::read_unaligned(data.add(SIFT_F2_META_STATE_FLAGS_OFFSET).cast::<u32>());
-        (magic, major, minor, f1_flags, f2_sf)
-    };
+    let u32_at = |off: usize| u32::from_ne_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]);
+    let u16_at = |off: usize| u16::from_ne_bytes([data[off], data[off + 1]]);
+    let (magic, major, minor, f1_flags, f2_state_flags) =
+        (u32_at(0), u16_at(4), u16_at(6), u32_at(20), u32_at(SIFT_F2_META_STATE_FLAGS_OFFSET));
     if magic != SIFT_MAGIC {
         peek.magic = magic;
         peek.used = used;

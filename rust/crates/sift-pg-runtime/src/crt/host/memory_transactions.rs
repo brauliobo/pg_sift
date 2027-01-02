@@ -179,11 +179,13 @@ pub fn sift_r3_host_maint_ring() -> sift_pg_sys::pg::BufferAccessStrategy {
     // SAFETY: only this backend thread sets the ring.
     unsafe { super::pg_syms::sift_maint_ring.cast() }
 }
-pub unsafe extern "C" fn sift_extension_prepare(rel: *mut HostRel) {
-    unsafe { pg_result(rel, || sift_rs_r3_extension_prepare(&*rel)) };
+pub extern "C" fn sift_extension_prepare(rel: Option<&HostRel>) {
+    let Some(rel) = rel else { return };
+    unsafe { pg_result(rel.as_ptr(), || sift_rs_r3_extension_prepare(rel)) };
 }
-pub unsafe extern "C" fn sift_extension_lock(rel: *mut HostRel) {
-    unsafe { pg_rs_call(rel, |eb| sift_rs_r3_extension_lock(rel, eb)) };
+pub extern "C" fn sift_extension_lock(rel: Option<&HostRel>) {
+    let Some(rel) = rel else { return };
+    unsafe { pg_rs_call(rel.as_ptr(), |eb| sift_rs_r3_extension_lock(rel.as_ptr(), eb)) };
 }
 pub unsafe extern "C" fn sift_extend_zeroed_to_bas(rel: *mut HostRel, nblocks: u32, bas: *mut c_void) -> c_int {
     unsafe {
@@ -201,10 +203,11 @@ pub unsafe extern "C" fn sift_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) 
         })
     }
 }
-pub unsafe extern "C" fn sift_extend_zeroed_locked_to(rel: *mut HostRel, eof: u32, nblocks: u32) -> u32 {
+pub extern "C" fn sift_extend_zeroed_locked_to(rel: Option<&HostRel>, eof: u32, nblocks: u32) -> u32 {
+    let Some(rel) = rel else { return eof };
     unsafe {
-        pg_result_out(rel, eof, |out| {
-            *out = sift_rs_r3_extend_zeroed_locked_to(&*rel, eof, nblocks)?;
+        pg_result_out(rel.as_ptr(), eof, |out| {
+            *out = sift_rs_r3_extend_zeroed_locked_to(rel, eof, nblocks)?;
             Ok(())
         })
     }
@@ -263,9 +266,9 @@ pub(crate) fn sift_check_run_caught<F: FnMut() -> Result<(), SiftError>>(
 pub unsafe extern "C" fn sift_check_step(ck: *mut CCheck, segment: u64, step: CCheckStepFn, arg: *mut c_void) -> bool {
     unsafe { pg_global::call_out(false, |out, eb| sift_rs_r3_check_step(ck, segment, step, arg, out, eb)) }
 }
-pub unsafe extern "C" fn sift_check_relation(ck: *mut CCheck, relid: u32, heapallindexed: bool) {
+pub extern "C" fn sift_check_relation(ck: Option<&mut CCheck>, relid: u32, heapallindexed: bool) {
     unsafe {
-        pg_global::result(|| op_rt::check_dispatch_rel(ck.as_mut(), relid, heapallindexed));
+        pg_global::result(|| op_rt::check_dispatch_rel(ck, relid, heapallindexed));
     }
 }
 super::host_fns! { unsafe
