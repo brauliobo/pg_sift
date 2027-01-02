@@ -226,143 +226,149 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
                 read[k as usize] = true;
             }
             let cd_cx = p.cd_cx.get(p, c"sift scope column delta")?;
-            let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cd_cx);
-            Phase::ReplacePart.visit();
-            let sc = p.cfg();
-            let part = super::slot_abi::slot_part_open(p, s);
-            let wex = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
-            let cd_flags = (*p.tails.add(k as usize)).col_delta.flags;
-            let td = sc.time_leaf >= 0
-                && if !crate::scope::store::cfg::structs::sift_pg_rel_is_index(p.relation().as_ptr()) {
-                    (cd_flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0
+            {
+                let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cd_cx);
+                Phase::ReplacePart.visit();
+                let sc = p.cfg();
+                let part = super::slot_abi::slot_part_open(p, s);
+                let wex = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
+                let cd_flags = (*p.tails.add(k as usize)).col_delta.flags;
+                let td = sc.time_leaf >= 0
+                    && if !crate::scope::store::cfg::structs::sift_pg_rel_is_index(p.relation().as_ptr()) {
+                        (cd_flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0
+                    } else {
+                        let [tc0, tc1] = p.store().spec.time_cols;
+                        (tc0 - 1 == sc.time_leaf && (cd_flags & SIFT_CDLA_DIRTY_TIME0) != 0)
+                            || (tc1 - 1 == sc.time_leaf && (cd_flags & SIFT_CDLA_DIRTY_TIME1) != 0)
+                    };
+                let mask = if !td && !p.meta.is_null() && (!p.keys.is_empty() || !p.added_span.all) {
+                    p.keys_mask(&p.added_span)?
                 } else {
-                    let [tc0, tc1] = p.store().spec.time_cols;
-                    (tc0 - 1 == sc.time_leaf && (cd_flags & SIFT_CDLA_DIRTY_TIME0) != 0)
-                        || (tc1 - 1 == sc.time_leaf && (cd_flags & SIFT_CDLA_DIRTY_TIME1) != 0)
+                    crate::f2::cube::abi::SiftScopeReadMaskC::default()
                 };
-            let mask = if !td && !p.meta.is_null() && (!p.keys.is_empty() || !p.added_span.all) {
-                p.keys_mask(&p.added_span)?
-            } else {
-                crate::f2::cube::abi::SiftScopeReadMaskC::default()
-            };
-            let tracker = &raw mut mt;
-            let deltas = part_deltas(
-                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(
-                    sift_pg_base::pg::xact::current_context(),
-                ),
-                p.relation(),
-                &p.mr.entries()[k as usize],
-                p.tails.add(k as usize).as_ref(),
-                p.mr.version,
-                &*part,
-                &mut *p.xc.as_ptr().cast(),
-                |pages| {
-                    count_replaced_pages(pages as u64);
-                    Phase::MapPeak.visit();
-                    crate::host::sift_mem_used(tracker);
-                    Ok(())
-                },
-            )?;
-            if mt.peak_bytes > mt.budget || mt.admit_denied {
-                ok = false;
-            } else if let Some(deltas) = deltas.as_deref().map(|m| PartDeltas::new(m)) {
-                let _ = super::slot_meta_rt::sift_f2s_slot_phys(p, s, sc.member_leaf);
-                if s.map.get().is_some() {
-                    record_replace_fallback(c"delta_schema_conversion", c"column delta requires schema conversion");
+                let tracker = &raw mut mt;
+                let deltas = part_deltas(
+                    sift_pg_base::pg::context(cd_cx),
+                    p.relation(),
+                    &p.mr.entries()[k as usize],
+                    p.tails.add(k as usize).as_ref(),
+                    p.mr.version,
+                    &*part,
+                    &mut *p.xc.as_ptr().cast(),
+                    |pages| {
+                        count_replaced_pages(pages as u64);
+                        Phase::MapPeak.visit();
+                        crate::host::sift_mem_used(tracker);
+                        Ok(())
+                    },
+                )?;
+                if mt.peak_bytes > mt.budget || mt.admit_denied {
                     ok = false;
-                } else {
-                    let store = p.f2_store();
-                    let part_ncols = (*part).hdr().ncols as usize;
-                    let mut want = vec![false; part_ncols.max(store.ncols.max(1) as usize)];
-                    super::ent_rt::sift_f2s_project_want(
-                        p,
-                        s,
-                        p.cfg(),
-                        p.need,
-                        SIFT_F2S_NEED_ALL,
-                        wex,
-                        p.excl_leaf,
-                        &mut want,
-                    );
-                    if let Some(predicate) = p.predicate() {
-                        predicate.mark_read(p, s, &mut want)?;
-                    }
-                    let alloc_n = deltas.npatches().min(rem).max(1) as usize * core::mem::size_of::<u64>();
-                    let mut rp: *mut u8 = ptr::null_mut();
-                    crate::call_host_ptr(|eb| {
-                        rp = crate::c::sift_host_alloc(owner, ptr::null_mut(), alloc_n, 0, false, eb);
-                        if rp.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-                    })?;
-                    s.replaced.set(rp.cast());
-                    for changed in deltas.granules() {
-                        if !ok {
-                            break;
-                        }
-                        let g = changed.id();
-                        if g < s.phys_first || g >= s.phys_first + s.ng {
-                            continue;
-                        }
-                        if !crate::f2::cube::mask::sift_rmask_want_span(&mask, s.base + (g - s.phys_first), 1) {
-                            continue;
-                        }
-                        let gd = super::slot_meta_rt::sift_f2s_slot_gdesc(p, s, g);
-                        let gcx = p.granule_cx()?;
-                        let _mcxt_g_old = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-                        if usize::from(gd.nrows) > sift_abi::format::SIFT_GRANULE_ROWS {
-                            let msg = std::ffi::CString::new(format!("Granule {} has {} rows.", g, gd.nrows))
-                                .unwrap_or_default();
-                            super::pg_leaf::sift_pg_seg_corrupt(p.relation().as_ptr(), s.part_gen, msg.as_ptr())?;
-                        }
-                        Phase::SelectedRows.visit();
-                        let patches: Vec<(i16, u32)> =
-                            changed.patches().map(|patch| (patch.attnum(), u32::from(patch.row()))).collect();
-                        let selected = select_delta_patch_rows(
-                            &patches,
-                            u32::from(gd.nrows),
-                            crate::scope::store::cfg::structs::sift_pg_store_is_table(p.store_ptr()),
-                            opt_slice(store.att_first, store.natts as usize + 1),
-                            store.ncols as usize,
-                            !s.px.get().is_null(),
-                            &want,
-                            opt_slice_mut(*patched_slot, store.ncols as usize),
+                } else if let Some(deltas) = deltas.as_deref().map(|m| PartDeltas::new(m)) {
+                    s.column(p, sc.member_leaf)?;
+                    if s.map.get().is_some() {
+                        record_replace_fallback(c"delta_schema_conversion", c"column delta requires schema conversion");
+                        ok = false;
+                    } else {
+                        let store = p.f2_store();
+                        let part_ncols = (*part).hdr().ncols as usize;
+                        let mut want = vec![false; part_ncols.max(store.ncols.max(1) as usize)];
+                        super::ent_rt::sift_f2s_project_want(
+                            p,
+                            s,
+                            p.cfg(),
+                            p.need,
+                            SIFT_F2S_NEED_ALL,
+                            wex,
+                            p.excl_leaf,
+                            &mut want,
                         );
-                        let mut rows = match selected {
-                            Ok(rows) => rows,
-                            Err(row) => {
-                                let msg = format!("Column delta row {row} is outside granule {g}.");
-                                let msg = std::ffi::CString::new(msg).unwrap_or_default();
-                                super::pg_leaf::sift_pg_corrupt(p.relation().as_ptr(), msg.as_ptr())?;
-                                Vec::new()
-                            }
-                        };
-                        if s.px.get().is_null() && granule_counted(p, s, changed) {
-                            rows.clear();
+                        if let Some(predicate) = p.predicate() {
+                            predicate.mark_read(p, s, &mut want)?;
                         }
-                        let n = rows.len() as u32;
-                        if u64::from(n) > rem {
-                            record_replace_fallback(c"delta_row_limit", c"column delta row limit exceeded");
-                            ok = false;
-                        } else if n > 0 {
-                            rem -= u64::from(n);
-                            if crate::host::sift_mem_would_exceed(&mut mt, gd.data_len as usize)
-                                || !replace_rows_inner(p, s, changed, &want, &rows, sift_pg_base::pg::context(owner))?
-                            {
+                        let alloc_n = deltas.npatches().min(rem).max(1) as usize * core::mem::size_of::<u64>();
+                        let mut rp: *mut u8 = ptr::null_mut();
+                        crate::call_host_ptr(|eb| {
+                            rp = crate::c::sift_host_alloc(owner, ptr::null_mut(), alloc_n, 0, false, eb);
+                            if rp.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
+                        })?;
+                        s.replaced.set(rp.cast());
+                        for changed in deltas.granules() {
+                            if !ok {
+                                break;
+                            }
+                            let g = changed.id();
+                            if g < s.phys_first || g >= s.phys_first + s.ng {
+                                continue;
+                            }
+                            if !crate::f2::cube::mask::sift_rmask_want_span(&mask, s.base + (g - s.phys_first), 1) {
+                                continue;
+                            }
+                            let gd = super::slot_meta_rt::sift_f2s_slot_gdesc(p, s, g);
+                            let gcx = p.granule_cx()?;
+                            let _mcxt_g_old = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
+                            if usize::from(gd.nrows) > sift_abi::format::SIFT_GRANULE_ROWS {
+                                let msg = std::ffi::CString::new(format!("Granule {} has {} rows.", g, gd.nrows))
+                                    .unwrap_or_default();
+                                super::pg_leaf::sift_pg_seg_corrupt(p.relation().as_ptr(), s.part_gen, msg.as_ptr())?;
+                            }
+                            Phase::SelectedRows.visit();
+                            let patches: Vec<(i16, u32)> =
+                                changed.patches().map(|patch| (patch.attnum(), u32::from(patch.row()))).collect();
+                            let selected = select_delta_patch_rows(
+                                &patches,
+                                u32::from(gd.nrows),
+                                crate::scope::store::cfg::structs::sift_pg_store_is_table(p.store_ptr()),
+                                opt_slice(store.att_first, store.natts as usize + 1),
+                                store.ncols as usize,
+                                !s.px.get().is_null(),
+                                &want,
+                                opt_slice_mut(*patched_slot, store.ncols as usize),
+                            );
+                            let mut rows = match selected {
+                                Ok(rows) => rows,
+                                Err(row) => {
+                                    let msg = format!("Column delta row {row} is outside granule {g}.");
+                                    let msg = std::ffi::CString::new(msg).unwrap_or_default();
+                                    super::pg_leaf::sift_pg_corrupt(p.relation().as_ptr(), msg.as_ptr())?;
+                                    Vec::new()
+                                }
+                            };
+                            if s.px.get().is_null() && granule_counted(p, s, changed) {
+                                rows.clear();
+                            }
+                            let n = rows.len() as u32;
+                            if u64::from(n) > rem {
+                                record_replace_fallback(c"delta_row_limit", c"column delta row limit exceeded");
+                                ok = false;
+                            } else if n > 0 {
+                                rem -= u64::from(n);
+                                if crate::host::sift_mem_would_exceed(&mut mt, gd.data_len as usize)
+                                    || !replace_rows_inner(
+                                        p,
+                                        s,
+                                        changed,
+                                        &want,
+                                        &rows,
+                                        sift_pg_base::pg::context(owner),
+                                    )?
+                                {
+                                    ok = false;
+                                }
+                            }
+                            drop(_mcxt_g_old);
+                            if ok && crate::host::sift_mem_pressure(&mut mt, true) == SIFT_MEM_HARD {
                                 ok = false;
                             }
                         }
-                        drop(_mcxt_g_old);
-                        if ok && crate::host::sift_mem_pressure(&mut mt, true) == SIFT_MEM_HARD {
-                            ok = false;
+                        if ok {
+                            s.unseen.set(s.unseen.get() | (s.nreplaced.get() != 0));
+                            let hr = p.has_replacements.as_ptr();
+                            *hr |= s.nreplaced.get() != 0;
                         }
-                    }
-                    if ok {
-                        s.unseen.set(s.unseen.get() | (s.nreplaced.get() != 0));
-                        let hr = p.has_replacements.as_ptr();
-                        *hr |= s.nreplaced.get() != 0;
                     }
                 }
             }
-            drop(_mcxt_old);
             p.cd_cx.reset(p, c"sift scope column delta")?;
         }
         if !ok {
