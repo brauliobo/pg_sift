@@ -63,9 +63,8 @@ fn page_init_seghdr(page: &mut AlignedPage, gen_id: u64) {
 #[inline]
 fn sw_tell(sw: &sift_pg_base::abi::engine::CStreamWriter) -> u64 {
     #[cfg(feature = "host-pg")]
-    // SAFETY: reads `sw->pos` directly in Rust.
-    unsafe {
-        crate::crt::writer::sift_sw_tell(sw)
+    {
+        crate::crt::writer::sift_sw_tell(Some(sw))
     }
     #[cfg(not(feature = "host-pg"))]
     // SAFETY: reads `sw->pos` via embedded host leaf.
@@ -171,25 +170,22 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
 ///
 /// # Safety
 /// `sw` must point to a valid `SiftStreamWriter`.
-pub unsafe extern "C" fn sift_sw_align(sw: *mut sift_pg_base::abi::engine::CStreamWriter, align: usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if align == 0 || (align & (align - 1)) != 0 || align > SIFT_SIMD_ALIGN {
-            let mut msg = StackFmt::<128>::new();
-            let _ = write!(msg, "sift: invalid stream alignment {align}");
-            raise_sift_err(sift_host::SiftError::invariant(msg.as_str()));
-        }
-        let sw = &mut *sw;
-        let zeros = [0u8; SIFT_SIMD_ALIGN];
-        let mut done = false;
-        while !done {
-            let pos = sw_tell(sw);
-            let used = (pos % (SIFT_PAGE_PAYLOAD as u64)) as usize;
-            let (pad, is_done) = stream_align_step(used, align, SIFT_PAGE_PAYLOAD, SIFT_PAGE_DATA_OFFSET);
-            done = is_done;
-            if let Err(e) = sw_write_try(sw, &zeros[..pad]) {
-                raise_sift_err(e);
-            }
+pub extern "C" fn sift_sw_align(sw: Option<&mut sift_pg_base::abi::engine::CStreamWriter>, align: usize) {
+    let Some(sw) = sw else { return };
+    if align == 0 || (align & (align - 1)) != 0 || align > SIFT_SIMD_ALIGN {
+        let mut msg = StackFmt::<128>::new();
+        let _ = write!(msg, "sift: invalid stream alignment {align}");
+        raise_sift_err(sift_host::SiftError::invariant(msg.as_str()));
+    }
+    let zeros = [0u8; SIFT_SIMD_ALIGN];
+    let mut done = false;
+    while !done {
+        let pos = sw_tell(sw);
+        let used = (pos % (SIFT_PAGE_PAYLOAD as u64)) as usize;
+        let (pad, is_done) = stream_align_step(used, align, SIFT_PAGE_PAYLOAD, SIFT_PAGE_DATA_OFFSET);
+        done = is_done;
+        if let Err(e) = sw_write_try(sw, &zeros[..pad]) {
+            raise_sift_err(e);
         }
     }
 }
@@ -218,13 +214,13 @@ fn sw_write_file_inner(
 /// # Safety
 /// `sw` and `file` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_write_file(
-    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    file: *mut HostBufFile,
+pub extern "C" fn sift_sw_write_file(
+    sw: Option<&mut sift_pg_base::abi::engine::CStreamWriter>,
+    file: Option<&mut HostBufFile>,
     len: u64,
 ) {
-    // SAFETY: `sw_write_file_inner` drops its `Vec<u8>` buffer before returning `Err`.
-    if let Err(e) = unsafe { sw_write_file_inner(&mut *sw, &mut *file, len) } {
+    let (Some(sw), Some(file)) = (sw, file) else { return };
+    if let Err(e) = sw_write_file_inner(sw, file, len) {
         raise_sift_err(e);
     }
 }
@@ -299,12 +295,12 @@ fn sw_write_spool32_inner(
 /// # Safety
 /// `sw` and `sp` must be valid; `sp` is consumed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_write_spool32(
-    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    sp: *mut sift_abi::handles::SiftSpool,
+pub extern "C" fn sift_sw_write_spool32(
+    sw: Option<&mut sift_pg_base::abi::engine::CStreamWriter>,
+    sp: Option<&mut sift_abi::handles::SiftSpool>,
 ) {
-    // SAFETY: `sw_write_spool32_inner` uses only stack arrays (zero `Drop` locals).
-    if let Err(e) = unsafe { sw_write_spool32_inner(&mut *sw, &mut *sp) } {
+    let (Some(sw), Some(sp)) = (sw, sp) else { return };
+    if let Err(e) = sw_write_spool32_inner(sw, sp) {
         raise_sift_err(e);
     }
 }

@@ -269,7 +269,7 @@ pub extern "C" fn sift_collation_ascii_lower(collid: u32) -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_default_btree_opclass(type_oid: u32) -> u32 {
+pub extern "C" fn sift_default_btree_opclass(type_oid: u32) -> u32 {
     unsafe {
         pg_global::result_out(0u32, |out| {
             *out = sift_rs_r3_default_btree_opclass(type_oid)?;
@@ -338,7 +338,7 @@ fn build_check_raise(other: Option<&CStr>, max_len: usize) {
         pg_global::result(|| sift_rs_r3_build_guard_check(lib, other, max_len));
     }
 }
-pub unsafe fn sift_parallel_check_build() {
+pub fn sift_parallel_check_build() {
     if unsafe { pg::sift_crt_pg_parallel_worker() != 0 } {
         let sess = unsafe { pg_syms::sift_r3_session_build_val };
         build_check_raise(unsafe { opt_cstr(sess) }, 0);

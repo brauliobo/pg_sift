@@ -103,7 +103,7 @@ fn relopt_first_mention(name: &str) -> bool {
         true
     })
 }
-pub unsafe extern "C" fn sift_rel_label(relid: u32) -> *const c_char {
+pub extern "C" fn sift_rel_label(relid: u32) -> *const c_char {
     let mut r = EntryQuote::default();
     unsafe {
         let name = get_rel_name(relid);

@@ -655,7 +655,7 @@ pub(crate) fn sift_crt_ops_subxact_files(is_abort: bool, sub: u32, parent: u32) 
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_begin_dispatch as sift_dispatch_begin;
 pub(crate) use crate::crt::host::leaf::op_par::init_end_dispatch as sift_dispatch_end;
-pub unsafe fn sift_index_retirement_begin() {
+pub fn sift_index_retirement_begin() {
     index_retire_begin();
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_ops as sift_ops_init;

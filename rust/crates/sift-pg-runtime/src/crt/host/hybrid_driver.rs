@@ -243,9 +243,7 @@ pub unsafe extern "C" fn sift_hybrid_set_limit(run: *mut CSiftHybridRun, limit: 
 pub unsafe extern "C" fn sift_hybrid_set_batch_check(run: *mut CSiftHybridRun, check: Option<SiftHybridBatchCheck>) {
     unsafe { (*run).batch_check = check };
 }
-/// # Safety
-/// `run` was begun.
-pub unsafe fn hybrid_a_bridge(
+pub fn hybrid_a_bridge(
     r: &mut CSiftHybridRun,
     want_rowloc: bool,
     plan_recheck: bool,
@@ -279,7 +277,7 @@ pub unsafe fn hybrid_a_bridge(
 }
 /// # Safety
 /// `run` was begun.
-pub unsafe fn hybrid_a_accept(r: &mut CSiftHybridRun, key: u64) -> Result<bool, SiftError> {
+pub fn hybrid_a_accept(r: &mut CSiftHybridRun, key: u64) -> Result<bool, SiftError> {
     unsafe {
         let p = sift_tidbridge_probe_tid(r.br, key, ptr::null_mut());
         if p == SiftTidProbe::No {

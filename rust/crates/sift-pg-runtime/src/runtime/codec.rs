@@ -296,7 +296,7 @@ unsafe fn cc_open_common(
         c.cast()
     }
 }
-pub unsafe fn sift_cc_rs_handle(c: Option<&SiftCc>) -> Option<&RsCcHandle> {
+pub fn sift_cc_rs_handle(c: Option<&SiftCc>) -> Option<&RsCcHandle> {
     unsafe { (&*c?.as_ptr().cast::<CSiftCc>()).rs.as_deref() }
 }
 pub unsafe extern "C" fn sift_cc_open(mcxt: *mut HostMemCtx, blob: *const u8, len: usize, verify: bool) -> *mut c_void {
@@ -336,11 +336,11 @@ pub extern "C" fn sift_cc_min(c: Option<&SiftCc>) -> i64 {
 pub extern "C" fn sift_cc_max(c: Option<&SiftCc>) -> i64 {
     property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.max())
 }
-pub unsafe extern "C" fn sift_cc_tag(c: *const SiftCc) -> u8 {
-    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.tag() as u8) }
+pub extern "C" fn sift_cc_tag(c: Option<&SiftCc>) -> u8 {
+    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.tag() as u8)
 }
-pub unsafe extern "C" fn sift_cc_order(c: *const SiftCc) -> c_int {
-    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.order().as_i32()) }
+pub extern "C" fn sift_cc_order(c: Option<&SiftCc>) -> c_int {
+    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.order().as_i32())
 }
 pub unsafe extern "C" fn sift_cc_encode(
     out: *mut StringInfoData,
@@ -405,8 +405,8 @@ pub unsafe extern "C" fn sift_cc_decode_sel(c: *const SiftCc, idx: *const u32, m
         output(sift_pg_base::view::counted_mut(dst.cast(), m as usize)),
     ));
 }
-pub unsafe extern "C" fn sift_cc_get(c: *const SiftCc, row: u32) -> i64 {
-    cc_on_chunk!(c, |h| h.chunk.get(row))
+pub extern "C" fn sift_cc_get(c: Option<&SiftCc>, row: u32) -> i64 {
+    on_chunk(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.get(row))
 }
 pub unsafe extern "C" fn sift_cc_decode_off32(c: *const SiftCc, dst: *mut u32) -> bool {
     cc_on_chunk!(c, |h| h.decode_off32(output(sift_pg_base::view::counted_mut(dst.cast(), h.rows()))))

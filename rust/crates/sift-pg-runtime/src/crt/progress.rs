@@ -349,7 +349,7 @@ pub(crate) fn release_frame(success: bool) {
         if should_notice { Some((row_copy, name_copy, since)) } else { None }
     });
     if let Some((row, name, since)) = notice_info {
-        unsafe { sift_progress_notice(&row, sift_pg_base::cstr::from_chars(&name), since, None) };
+        sift_progress_notice(&row, sift_pg_base::cstr::from_chars(&name), since, None);
     }
 }
 pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {

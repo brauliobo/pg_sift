@@ -120,8 +120,8 @@ impl CSiftWriteTarget {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_tell(sw: *const CStreamWriter) -> u64 {
-    unsafe { (*sw).pos }
+pub extern "C" fn sift_sw_tell(sw: Option<&CStreamWriter>) -> u64 {
+    sw.map_or(0, |sw| sw.pos)
 }
 /// The target of a stream that writes pages.
 fn target(sw: &mut CStreamWriter) -> &mut CSiftWriteTarget {
@@ -256,7 +256,10 @@ pub unsafe fn sift_rs_r3_sw_write(
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status(unsafe { sw_write(&mut *sw, opt_slice(data, len)) }, err)
+    let Some(sw) = (unsafe { sw.as_mut() }) else {
+        return SiftStatus::Ok;
+    };
+    status(unsafe { sw_write(sw, opt_slice(data, len)) }, err)
 }
 pub unsafe fn sift_rs_r3_sw_finish(
     sw: *mut CStreamWriter,

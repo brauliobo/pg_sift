@@ -57,7 +57,7 @@ pub(crate) fn sift_rs_r3_prog_operation(row: &CProgressRow) -> Option<&'static C
         Some(sift_r3_host_prog_am_op(row.am))
     }
 }
-pub(crate) unsafe fn sift_progress_notice(r: &CProgressRow, name: &CStr, since: i64, next: Option<&CStr>) {
+pub(crate) fn sift_progress_notice(r: &CProgressRow, name: &CStr, since: i64, next: Option<&CStr>) {
     unsafe {
         if !sift_r3_host_prog_notices_enabled() {
             return;

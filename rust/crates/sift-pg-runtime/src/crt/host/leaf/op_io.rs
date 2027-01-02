@@ -116,7 +116,7 @@ fn sr_walk_range(
         Ok(())
     }
 }
-pub(crate) unsafe fn wt_begin(index: &HostRel, mode: c_int) -> Result<*mut HostWriteTarget, SiftError> {
+pub(crate) fn wt_begin(index: &HostRel, mode: c_int) -> Result<*mut HostWriteTarget, SiftError> {
     unsafe {
         let wt = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CSiftWriteTarget>() as u64)?
             .cast::<CSiftWriteTarget>();
