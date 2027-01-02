@@ -53,7 +53,7 @@ pub fn sift_rs_col_hear_remove(index: &HostRel) -> Result<(), SiftError> {
         for &tp in &trigs {
             let relid = tp.relid;
             if !lock_briefly_impl(relid, ACCESS_EXCLUSIVE_LOCK)? {
-                let tname_raw = crate::am::relation_access::sift_r3_lock_rel_name_try(relid).unwrap_or(ptr::null_mut());
+                let tname_raw = crate::am::relation_access::sift_r3_lock_rel_name_try(relid)?;
                 let tname = if tname_raw.is_null() {
                     String::from("(unknown)")
                 } else {

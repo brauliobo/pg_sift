@@ -95,10 +95,7 @@ pub(super) fn sync_edges(rel: &sift_abi::HostRel, arg_keep: &[u32]) -> Result<()
                 if sift_col_is_index(rel.as_ptr()) {
                     let ei = guard(|| index_open(edge, ACCESS_SHARE_LOCK))?;
                     let res = (|| -> Result<(), SiftError> {
-                        if !sift_col_row_key_on(ei)
-                            && let Ok((_, maj, _)) = cm_peek_format(&*ei)
-                            && maj == COL_FORMAT2_MAJOR
-                        {
+                        if !sift_col_row_key_on(ei) && cm_peek_format(&*ei)?.1 == COL_FORMAT2_MAJOR {
                             let parent = host_out(0u32, |o, eb| ffi::sift_sc_parent(rel.as_ptr(), ei, o, eb))?;
                             if !keep.contains(&parent) {
                                 keep.push(parent);

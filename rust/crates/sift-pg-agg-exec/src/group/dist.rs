@@ -388,13 +388,13 @@ pub unsafe fn sift_rs_group_dist_plain(
         if !has_put && (*set).nk == 0 && !row_key {
             let mut vals = [0u64; VEC_LEN];
             let mut n = 0usize;
-            let _ = crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
+            crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
                 if vec_is_valid(v, r) {
                     vals[n] = vec_int_at(v, r) as u64;
                     n += 1;
                 }
                 Ok(())
-            });
+            })?;
             if n > 0 {
                 return flat_add(g, set_index, slot, vals.as_ptr(), n as u32);
             }

@@ -252,27 +252,25 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         21 => {
             let rel = OpenRel::<HostRel>::open(fc_oid(fc, 0)?, LockMode::ACCESS_SHARE)?;
             let dh = tomb_pjdir_head(&rel)?;
-            let nblks = try_rel_nblocks(&rel).unwrap_or_default();
+            let nblks = try_rel_nblocks(&rel)?;
             let mut mn = 0u16;
             if nblks > 0 {
-                if let Ok(held) = lane_read_locked(&rel, SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32) {
-                    let page = held.bytes();
-                    if u32_at(page, SIFT_PAGE_DATA_OFFSET) == SIFT_MAGIC
-                        && u16_at(page, SIFT_PAGE_DATA_OFFSET + 4) == SIFT_FORMAT_MAJOR
-                    {
-                        mn = u16_at(page, SIFT_PAGE_DATA_OFFSET + 6);
-                    }
+                let held = lane_read_locked(&rel, SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32)?;
+                let page = held.bytes();
+                if u32_at(page, SIFT_PAGE_DATA_OFFSET) == SIFT_MAGIC
+                    && u16_at(page, SIFT_PAGE_DATA_OFFSET + 4) == SIFT_FORMAT_MAJOR
+                {
+                    mn = u16_at(page, SIFT_PAGE_DATA_OFFSET + 6);
                 }
             }
             let (mut mg, mut vr, mut nr, mut ok) = (0u32, 0u16, 0u16, false);
             if dh != INVALID_BLOCK_NUMBER {
-                if let Ok(held) = lane_read_locked(&rel, dh, PG_BUF_SHARE as i32) {
-                    let page = held.bytes();
-                    nr = u16_at(page, SIFT_PAGE_DATA_OFFSET + 4);
-                    mg = u32_at(page, SIFT_PAGE_DATA_OFFSET + 8);
-                    vr = u16_at(page, SIFT_PAGE_DATA_OFFSET + 12);
-                    ok = Pjdir::read(page).is_ok();
-                }
+                let held = lane_read_locked(&rel, dh, PG_BUF_SHARE as i32)?;
+                let page = held.bytes();
+                nr = u16_at(page, SIFT_PAGE_DATA_OFFSET + 4);
+                mg = u32_at(page, SIFT_PAGE_DATA_OFFSET + 8);
+                vr = u16_at(page, SIFT_PAGE_DATA_OFFSET + 12);
+                ok = Pjdir::read(page).is_ok();
             }
             drop(rel);
             res_row(fc, &[u64::from(mn), u64::from(mg), u64::from(vr), u64::from(nr), u64::from(ok)], &[false; 5])
@@ -283,15 +281,14 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let dh = tomb_pjdir_head(&rel)?;
             let mut fl = false;
             if dh != INVALID_BLOCK_NUMBER {
-                if let Ok(held) = lane_read_locked(&rel, dh, PG_BUF_EXCL as i32) {
-                    if Pjdir::read(held.bytes()).is_ok_and(|dir| dir.v2) {
-                        fl = try_xlog_edit_one(&rel, held.buf(), 0, |wp| {
-                            let offset = SIFT_PAGE_DATA_OFFSET + 16;
-                            let count = sift_abi::bytes::u32_at(wp, offset);
-                            wp[offset..offset + 4].copy_from_slice(&(count ^ 1).to_ne_bytes());
-                        })
-                        .is_ok();
-                    }
+                let held = lane_read_locked(&rel, dh, PG_BUF_EXCL as i32)?;
+                if Pjdir::read(held.bytes()).is_ok_and(|dir| dir.v2) {
+                    fl = try_xlog_edit_one(&rel, held.buf(), 0, |wp| {
+                        let offset = SIFT_PAGE_DATA_OFFSET + 16;
+                        let count = sift_abi::bytes::u32_at(wp, offset);
+                        wp[offset..offset + 4].copy_from_slice(&(count ^ 1).to_ne_bytes());
+                    })
+                    .is_ok();
                 }
             }
             Ok(Some(u64::from(fl)))

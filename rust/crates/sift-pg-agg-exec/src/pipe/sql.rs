@@ -52,7 +52,7 @@ pub fn sift_stats_rollup_miss(rel: u32, slug: Option<&CStr>, fixable: bool, scan
 }
 pub extern "C" fn sift_stats_share(s: c_int, n: i64) {
     if n != 0 {
-        let _ = stats_share(i64::from(s), n);
+        pg_run_void(|| stats_share(i64::from(s), n));
     }
 }
 /// Counts why a query did not use the index, and the limit that it met.

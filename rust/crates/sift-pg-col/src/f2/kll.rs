@@ -255,11 +255,9 @@ pub fn sift_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Option<PgS
         })
     }
 }
-pub fn sift_f2_kll_merge_col(section: &[u8], col: u16, dst: &mut SiftKll) -> bool {
-    sec_find(section, col, SIFT_KLL_WHOLE_PART)
-        .ok()
-        .flatten()
-        .is_some_and(|found| unsafe { sift_kll_merge_wire(Some(dst), found.blob) })
+pub fn sift_f2_kll_merge_col(section: &[u8], col: u16, dst: &mut SiftKll) -> Result<bool, SiftError> {
+    Ok(sec_find(section, col, SIFT_KLL_WHOLE_PART)?
+        .is_some_and(|found| unsafe { sift_kll_merge_wire(Some(dst), found.blob) }))
 }
 pub fn kll_section_has_all_cols(section: &[u8], cols: &[u16]) -> Result<bool, SiftError> {
     for &col in cols {
@@ -286,7 +284,7 @@ pub fn sift_rs_f2_kll_merge_part(
         return Ok(false);
     }
     for (&col, sk) in cols.iter().zip(build.sketches.iter_mut()) {
-        if !sift_f2_kll_merge_col(&section, col, sk) {
+        if !sift_f2_kll_merge_col(&section, col, sk)? {
             return Err(SiftError::invariant("sift: a quantile sketch checked is missing"));
         }
     }

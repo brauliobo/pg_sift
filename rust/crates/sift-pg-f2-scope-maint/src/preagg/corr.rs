@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_preagg_apply_corrections<'a>(
                 payload,
                 filters: &filters,
                 allow_seek: format_24_ext_write_allowed(),
-            }))
+            })?)
         })
     }
 }
@@ -123,7 +123,7 @@ pub(crate) fn patched_contrib_section<'a>(
         }
     };
     let parts = |inputs: &[SiftContribPatchInputC]| -> Vec<_> { inputs.iter().map(part).collect() };
-    let patched = patch_contrib_sections(&part(prior), &parts(added), &parts(retired), format_24_ext_write_allowed());
+    let patched = patch_contrib_sections(&part(prior), &parts(added), &parts(retired), format_24_ext_write_allowed())?;
     // SAFETY: the caller upholds the same contract.
     copy_section(patched)
 }

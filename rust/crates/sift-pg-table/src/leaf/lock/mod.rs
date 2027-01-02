@@ -219,13 +219,17 @@ pub fn wait_staged(rel: &HostRel, tid: u64, snap: &sift_abi::HostSnap) -> Result
 }
 pub unsafe fn staged_stub(slot: &sift_abi::HostSlot, tid: u64) {
     let info = slot_inspect(slot);
-    let _ = slot_virtual_clear(slot);
-    let natts = info.natts as usize;
-    if natts > 0 && !info.isnull.is_null() {
-        unsafe { sift_pg_base::guard::opt_slice_mut(info.isnull.cast::<u8>(), natts).fill(1) };
+    unsafe {
+        crate::common::tbl_pg_void(ptr::null_mut(), || {
+            slot_virtual_clear(slot)?;
+            let natts = info.natts as usize;
+            if natts > 0 && !info.isnull.is_null() {
+                sift_pg_base::guard::opt_slice_mut(info.isnull.cast::<u8>(), natts).fill(1);
+            }
+            slot_set_tid(slot, tid, info.table_oid);
+            slot_store_virtual_tuple(slot)
+        });
     }
-    slot_set_tid(slot, tid, info.table_oid);
-    let _ = slot_store_virtual_tuple(slot);
 }
 pub unsafe fn mx_free(m: &mut CSiftMxMembers) {
     if !m.members.is_null() {

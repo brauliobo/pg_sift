@@ -391,7 +391,7 @@ fn refuse_shape(tc: &TryAuxCtx<'_>, semi: &CSiftScopeSemi) -> Result<(), SiftErr
     if !try_joined_relations(tc)? {
         let base = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(semi.base.cast()) };
         if let Some(why) = scope_shape_why_rs(tc.query.root(), base)? {
-            let _ = refuse::arm_refused_rs("scope", AGG_REFUSE_SCOPE, Some(&why), true, 0.0);
+            refuse::arm_refused_rs("scope", AGG_REFUSE_SCOPE, Some(&why), true, 0.0)?;
         }
     }
     Ok(())

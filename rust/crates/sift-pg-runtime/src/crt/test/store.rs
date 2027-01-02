@@ -158,7 +158,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
                     return Err(e);
                 }
             };
-            let nb = try_rel_nblocks(&idx).unwrap_or_default();
+            let nb = try_rel_nblocks(&idx)?;
             let sa = unsafe { pg_leaf!(TestRelation; n0: 3, p0: idx.as_ptr()).try_run()? };
             let s = snap.header();
             let flh = s.meta_u32(48);
