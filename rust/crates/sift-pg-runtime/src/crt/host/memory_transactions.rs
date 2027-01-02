@@ -54,9 +54,11 @@ pub unsafe extern "C" fn sift_mem_allocset_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
 ) -> *mut sift_abi::HostMemCtx {
-    super::create_context(unsafe { parent.as_ref() }, unsafe { crate::csys::sql_api::opt_cstr(name) }, |p, n| unsafe {
-        pg::sift_crt_pg_create_allocset(p, n)
-    })
+    unsafe {
+        super::create_context(parent.as_ref(), crate::csys::sql_api::opt_cstr(name), |p, n| {
+            pg::sift_crt_pg_create_allocset(p, n)
+        })
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_allocset_exact_create(
@@ -113,10 +115,10 @@ pub unsafe extern "C" fn sift_mem_alloc(
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
 ) -> *mut c_void {
-    let Some(tr) = (unsafe { t.as_mut() }) else {
-        return ptr::null_mut();
-    };
     unsafe {
+        let Some(tr) = t.as_mut() else {
+            return ptr::null_mut();
+        };
         pg_global::call_out(ptr::null_mut(), |out, eb| sift_rs_r3_mem_alloc(tr, cx.as_ref(), bytes, &mut *out, eb))
     }
 }
@@ -125,13 +127,14 @@ pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
     // SAFETY: reads backend-local critical section, transaction, and AIO state.
     unsafe {
         let b = sift_pg_sys::pg::pgaio_my_backend;
+        let off = sift_pg_base::sys::pg_layout().sift_aio_handed_out_io;
         sift_pg_sys::pg::CritSectionCount == 0
             && sift_pg_sys::pg::IsTransactionState()
             && (b.is_null()
-                || b.cast::<u8>()
-                    .byte_add(sift_pg_base::sys::pg_layout().sift_aio_handed_out_io)
+                || sift_pg_base::guard::opt_slice(b.cast::<u8>(), off + core::mem::size_of::<*mut u8>())[off..]
+                    .as_ptr()
                     .cast::<*mut u8>()
-                    .read()
+                    .read_unaligned()
                     .is_null())
     }
 }

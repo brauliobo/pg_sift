@@ -22,9 +22,7 @@ pub(crate) fn scan_pg_class(mut on_row: impl FnMut(&[u8; 144]) -> Result<(), Sif
                     }
                     let src = sift_pg_sys::pg::GETSTRUCT::<sift_pg_sys::pg::FormData_pg_class>(t).cast::<u8>();
                     let n = core::mem::size_of::<sift_pg_sys::pg::FormData_pg_class>().min(row_buf.len());
-                    for (i, dst) in row_buf[..n].iter_mut().enumerate() {
-                        *dst = *src.add(i);
-                    }
+                    row_buf[..n].copy_from_slice(sift_pg_base::guard::opt_slice(src, n));
                     true
                 })?;
                 if !has {

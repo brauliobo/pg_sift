@@ -71,7 +71,7 @@ pub(crate) fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, S
         let relam = u32::from_ne_bytes([info_buf[12], info_buf[13], info_buf[14], info_buf[15]]);
         let sift_am = (*crate::crt::host::pg_syms::sift_catalog()).am;
         if relam != sift_am {
-            let rname = CStr::from_ptr(info_buf.as_ptr().add(16).cast()).to_string_lossy().into_owned();
+            let rname = CStr::from_bytes_until_nul(&info_buf[16..]).unwrap_or_default().to_string_lossy().into_owned();
             return Err(pg_err(
                 crate::crt::host::ERRCODE_WRONG_OBJECT_TYPE,
                 &format!("\"{rname}\" is not a sift index"),

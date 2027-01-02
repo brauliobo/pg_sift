@@ -11,7 +11,6 @@ use crate::crt::host::{ERRCODE_NULL_NOT_ALLOWED, pg_err};
 use crate::crt::host::{memory_transactions, pg};
 use crate::crt::memtrack::sift_mem_budget_bytes;
 use crate::crt::{manifest_combiner, small};
-use crate::csys::dsmreg_entry::c_str;
 use crate::csys::shm_dsmreg::{DsmOpen, open};
 use crate::shm::combiner;
 use core::cell::Cell;
@@ -41,8 +40,9 @@ unsafe extern "C" fn part_stripes_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
         let base = (((ptr as usize) + 127) & !127) as *mut u8;
         let tranche = sift_pg_tranche_new(c"sift_part_lock".as_ptr());
-        for i in 0..SIFT_PART_LOCK_STRIPES {
-            combiner::CombQueue::init(base.cast::<combiner::CombQueue>().add(i), tranche);
+        let queues = sift_pg_base::guard::opt_slice_mut(base.cast::<combiner::CombQueue>(), SIFT_PART_LOCK_STRIPES);
+        for q in queues {
+            combiner::CombQueue::init(q, tranche);
         }
     }
 }
@@ -337,7 +337,7 @@ fn partition_memory(
     if aligned.is_null() {
         let how = DsmOpen { any_size: true, ..Default::default() };
         unsafe {
-            let raw = open(c_str(name.as_ptr()), count * 128 + 128, init, how)?;
+            let raw = open(name, count * 128 + 128, init, how)?;
             aligned = raw.wrapping_byte_add(raw.cast::<u8>().align_offset(128)).cast();
             cache.with(|c| c.set(aligned));
             if register {

@@ -111,10 +111,6 @@ fn push_number(out: &mut Vec<u8>, outf: u32, v: pg_sys::Datum) -> bool {
     }
 }
 
-fn text_datum_bytes(d: pg_sys::Datum) -> Result<Vec<u8>, PgError> {
-    Ok(sift_pg_base::pg::exprs::text_bytes(d)?)
-}
-
 fn push_value(out: &mut Vec<u8>, slot: &mut JbSlot, v: pg_sys::Datum, isnull: bool, key: bool) -> Result<(), PgError> {
     if isnull {
         out.extend_from_slice(b"null");
@@ -145,7 +141,7 @@ fn push_value(out: &mut Vec<u8>, slot: &mut JbSlot, v: pg_sys::Datum, isnull: bo
         }
         JSONTYPE_JSON if !key => {
             if slot.outf == F_JSON_OUT {
-                out.extend_from_slice(&text_datum_bytes(v)?);
+                out.extend_from_slice(&sift_pg_base::pg::exprs::text_bytes(v)?);
                 return Ok(());
             }
             let s = guard(|| unsafe { pg_sys::OutputFunctionCall(&raw mut slot.out, v) })?;
@@ -174,7 +170,7 @@ fn push_value(out: &mut Vec<u8>, slot: &mut JbSlot, v: pg_sys::Datum, isnull: bo
         ));
     }
     let d = guard(|| unsafe { pg_sys::datum_to_json(v, slot.cat, slot.outf) })?;
-    out.extend_from_slice(&text_datum_bytes(d)?);
+    out.extend_from_slice(&sift_pg_base::pg::exprs::text_bytes(d)?);
     Ok(())
 }
 

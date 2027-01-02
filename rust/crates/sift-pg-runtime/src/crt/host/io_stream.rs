@@ -117,8 +117,11 @@ pub unsafe extern "C" fn sift_store_init_meta(
         let (k1, b) = if opts.is_null() {
             (0.0, 0.0)
         } else {
-            let opts = opts.cast::<u8>();
-            (opts.add(16).cast::<f64>().read_unaligned() as f32, opts.add(24).cast::<f64>().read_unaligned() as f32)
+            let bytes = opt_slice(opts.cast::<u8>(), 32);
+            (
+                f64::from_ne_bytes(bytes[16..24].try_into().unwrap_or_default()) as f32,
+                f64::from_ne_bytes(bytes[24..32].try_into().unwrap_or_default()) as f32,
+            )
         };
         target(wt).init_meta(k1, b, hash, flags, cstr_bytes(cfg));
     }

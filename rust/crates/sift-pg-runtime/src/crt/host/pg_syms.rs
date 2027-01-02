@@ -142,7 +142,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_sr_demand: u64;
     #[cfg(feature = "testing")]
-    #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_disk_blocks: c_int;
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_worker_lease_ms: c_int;

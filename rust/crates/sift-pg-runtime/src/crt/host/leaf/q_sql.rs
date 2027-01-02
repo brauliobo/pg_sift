@@ -9,15 +9,12 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_agg_plan_cold::plan::maint::inspect;
-use sift_pg_sys::pg::{InterruptHoldoffCount, ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending};
 sift_pg_base::pg_backend_local! {
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
 }
 pub(crate) fn sql_rel_am(rel: &HostRel) -> u32 {
-    let mut raw = [0u32; 20];
-    // SAFETY: the relation is open, and the record is writable.
-    unsafe { pg::sift_crt_pg_relation_info(rel.as_ptr().cast(), raw.as_mut_ptr().cast()) };
-    raw[3]
+    // SAFETY: `rel` is an open relation with a valid `rd_rel`.
+    unsafe { (*(*rel.as_ptr().cast::<sift_pg_sys::pg::RelationData>()).rd_rel).relam }
 }
 /// The time, and the bytes of WAL that this backend has written.
 pub(crate) fn sql_now_and_wal() -> (i64, u64) {
@@ -88,10 +85,5 @@ pub(crate) fn par_colz_fini() -> u64 {
     0
 }
 pub(crate) fn par_should_cancel() -> u64 {
-    unsafe {
-        u64::from(
-            InterruptHoldoffCount == 0
-                && (ProcDiePending != 0 || (QueryCancelPending != 0 && QueryCancelHoldoffCount == 0)),
-        )
-    }
+    unsafe { pg::sift_crt_pg_interrupts() }
 }

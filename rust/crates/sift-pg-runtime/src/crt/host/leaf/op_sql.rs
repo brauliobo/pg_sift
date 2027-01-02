@@ -1,13 +1,14 @@
 use crate::abi::consts::PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{ACCESS_SHARE_LOCK, FreeErrorData, MyDatabaseId, relation_close, sift_catalog};
-use crate::crt::host::{ERRCODE_WRONG_OBJECT_TYPE, pg_err};
+use crate::crt::host::{ERRCODE_WRONG_OBJECT_TYPE, ne_u32, ne_u64, pg_err};
 use crate::csys::sql_api::{CApiRel, opt_cstr};
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::rel::RelFields;
@@ -33,9 +34,8 @@ pub(crate) fn sql_l0_backlog_due(rel: &HostRel) -> Result<bool, SiftError> {
         let peek = crate::crt::host::io_meta::sift_meta_peek_format(rel.as_ptr().cast());
         let is_tbl = crate::crt::host::pg_syms::sift_tbl_is_table(rel.as_ptr().cast());
         let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, is_tbl);
-        let tmp = CApiRel { rel: rel.as_ptr(), inspect: inspect.cast(), ..CApiRel::default() };
-        let ops = tmp.inspect.cast::<sift_pg_f2_storage::storage::ops_vtables::F2InspectOpsC>().as_ref();
-        Ok(sift_pg_base::pg::guard(|| ops.and_then(|o| o.l0_backlog_due).is_some_and(|f| f(tmp.rel)))?)
+        let ops = inspect.cast::<sift_pg_f2_storage::storage::ops_vtables::F2InspectOpsC>().as_ref();
+        Ok(sift_pg_base::pg::guard(|| ops.and_then(|o| o.l0_backlog_due).is_some_and(|f| f(rel.as_ptr())))?)
     }
 }
 fn inspectable_relation(relid: u32) -> Result<u32, SiftError> {
@@ -46,6 +46,12 @@ fn inspectable_relation(relid: u32) -> Result<u32, SiftError> {
         }
         Ok(oid)
     }
+}
+fn api_am_of(cat: &sift_host::sift_abi_types::CSiftCatalog, relam: u32) -> Option<u32> {
+    [cat.am, cat.col_am, cat.tbl_am, cat.proj_am, cat.preagg_am, cat.scope_am]
+        .iter()
+        .position(|&a| a == relam)
+        .map(|i| i as u32)
 }
 pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError> {
     // SAFETY: the relation is opened here, and closed again on every error.
@@ -61,31 +67,19 @@ pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError
         crate::crt::host::sql_inspect::check_inspect_inner(verified)?;
         let am_oid = crate::crt::host::leaf::q_sql::sql_rel_am(&open);
         let cat = &*sift_catalog();
-        let api_am: u32 = if am_oid == cat.am {
-            0
-        } else if am_oid == cat.col_am {
-            1
-        } else if am_oid == cat.tbl_am {
-            2
-        } else if am_oid == cat.proj_am {
-            3
-        } else if am_oid == cat.preagg_am {
-            4
-        } else if am_oid == cat.scope_am {
-            5
-        } else {
+        let Some(api_am) = api_am_of(cat, am_oid) else {
             let name = crate::crt::cstr_or_empty(crate::crt::host::sift_r3_host_rel_name(rel.cast()));
-            let msg = std::format!("\"{name}\" is not a sift index or sift_table");
-            return Err(pg_err(ERRCODE_WRONG_OBJECT_TYPE, &msg, None, None));
+            return Err(pg_err(
+                ERRCODE_WRONG_OBJECT_TYPE,
+                &format!("\"{name}\" is not a sift index or sift_table"),
+                None,
+                None,
+            ));
         };
         let mut o = [0u32; 5];
         pg::sift_crt_pg_locator(rel.cast(), o.as_mut_ptr().cast());
         if (o[4] & 0xFF) as u8 == b'i' {
-            if let Err(e) =
-                crate::crt::host::sql_inspect::inspect_require_ready_inner(&*rel.cast::<sift_abi::HostRel>())
-            {
-                return Err(e);
-            }
+            crate::crt::host::sql_inspect::inspect_require_ready_inner(&*rel.cast::<HostRel>())?;
         }
         let peek = guard(|| crate::crt::host::io_meta::sift_meta_peek_format(rel.cast()))?;
         if peek.status == crate::abi::consts::SIFT_FMT_BAD {
@@ -149,10 +143,11 @@ pub(crate) fn sql_status_peek_ops<'a>(r: &mut CApiRel, _open: &'a HostRel) -> St
             ptr::null()
         };
         let inspect_note = if !r.inspect.is_null() && (r.am as usize) < 6 {
-            *r.inspect
-                .cast::<u8>()
-                .add(80 + (r.am as usize) * core::mem::size_of::<*const c_char>())
+            let off = 80 + (r.am as usize) * core::mem::size_of::<*const c_char>();
+            opt_slice(r.inspect.cast::<u8>(), off + core::mem::size_of::<*const c_char>())[off..]
+                .as_ptr()
                 .cast::<*const c_char>()
+                .read_unaligned()
         } else {
             ptr::null()
         };
@@ -175,27 +170,15 @@ pub(crate) fn sql_collect_cands(relid: Option<u32>) -> Result<Vec<CStatusCandida
         let cat = &*sift_catalog();
         let mut cands = std::vec::Vec::<CStatusCandidate>::new();
         crate::crt::host::leaf::op::scan_pg_class(|row_buf| {
-            let oid = row_buf.as_ptr().cast::<u32>().read_unaligned();
+            let oid = ne_u32(row_buf, 0);
             if relid.is_some_and(|relid| relid != oid) {
                 return Ok(());
             }
-            let relam = row_buf.as_ptr().add(84).cast::<u32>().read_unaligned();
-            let rk = *row_buf.as_ptr().add(sift_pg_base::sys::pg_layout().class_relkind);
-            let Some(api_am): Option<u32> = (if rk == b'i' && relam == cat.am {
-                Some(0)
-            } else if rk == b'i' && relam == cat.col_am {
-                Some(1)
-            } else if (rk == b'r' || rk == b'm') && relam == cat.tbl_am {
-                Some(2)
-            } else if rk == b'i' && relam == cat.proj_am {
-                Some(3)
-            } else if rk == b'i' && relam == cat.preagg_am {
-                Some(4)
-            } else if rk == b'i' && relam == cat.scope_am {
-                Some(5)
-            } else {
-                None
-            }) else {
+            let relam = ne_u32(row_buf, 84);
+            let rk = row_buf[sift_pg_base::sys::pg_layout().class_relkind];
+            let Some(api_am) =
+                api_am_of(cat, relam).filter(|&a| if a == 2 { matches!(rk, b'r' | b'm') } else { rk == b'i' })
+            else {
                 return Ok(());
             };
             let mut heap = oid;
@@ -229,15 +212,22 @@ pub(crate) fn sql_active_idxs() -> Result<Vec<u32>, SiftError> {
         let (mut oids, mut reindex) = (Vec::new(), Vec::new());
         let nbe = sift_pg_sys::pg::pgstat_fetch_stat_numbackends();
         let l = sift_pg_base::sys::pg_layout();
+        let be_len = l
+            .be_dbid
+            .max(l.be_prog_cmd)
+            .max(l.be_procpid)
+            .saturating_add(4)
+            .max(l.be_prog_param6.max(l.be_prog_param0).saturating_add(8));
         for idx in 1..=(nbe as c_int) {
             let (ba_u0, ba_u1, ba_u2, ba_u3, ba_i2) = sift_pg_base::pg::guard(|| {
-                let be = sift_pg_sys::pg::pgstat_get_local_beentry_by_index(idx).cast::<u8>();
-                let db = u64::from(be.byte_add(l.be_dbid).cast::<u32>().read());
-                let cmd = u64::from(be.byte_add(l.be_prog_cmd).cast::<u32>().read());
-                let idx_oid = be.byte_add(l.be_prog_param6).cast::<u64>().read();
-                let prog_cmd = be.byte_add(l.be_prog_param0).cast::<u64>().read();
-                let pid = be.byte_add(l.be_procpid).cast::<i32>().read();
-                (db, cmd, idx_oid, prog_cmd, pid)
+                let be = opt_slice(sift_pg_sys::pg::pgstat_get_local_beentry_by_index(idx).cast::<u8>(), be_len);
+                (
+                    u64::from(ne_u32(be, l.be_dbid)),
+                    u64::from(ne_u32(be, l.be_prog_cmd)),
+                    ne_u64(be, l.be_prog_param6),
+                    ne_u64(be, l.be_prog_param0),
+                    ne_u32(be, l.be_procpid) as i32,
+                )
             })?;
             if ba_u0 == u64::from(MyDatabaseId)
                 && ba_u1 == u64::from(ProgressCommandType::PROGRESS_COMMAND_CREATE_INDEX.0)
@@ -254,12 +244,11 @@ pub(crate) fn sql_active_idxs() -> Result<Vec<u32>, SiftError> {
             let ld = sift_pg_base::pg::guard(|| sift_pg_sys::pg::GetLockStatusData())?;
             let l = sift_pg_base::sys::pg_layout();
             let excl_bit = 1u32 << sift_pg_sys::pg::ShareUpdateExclusiveLock;
-            let base = (*ld).locks.cast::<u8>();
-            for idx in 0..((*ld).nelements.max(0) as usize) {
-                let inst = base.byte_add(idx * l.size_lockinstancedata);
-                let tag = &*inst.byte_add(l.lockinst_tag).cast::<sift_pg_sys::pg::LOCKTAG>();
-                let hold_mask = inst.byte_add(l.lockinst_holdmask).cast::<u32>().read();
-                let pid = inst.byte_add(l.lockinst_pid).cast::<i32>().read();
+            let locks =
+                opt_slice((*ld).locks.cast::<u8>(), ((*ld).nelements.max(0) as usize) * l.size_lockinstancedata);
+            for inst in locks.chunks_exact(l.size_lockinstancedata) {
+                let tag = &*inst[l.lockinst_tag..].as_ptr().cast::<sift_pg_sys::pg::LOCKTAG>();
+                let (hold_mask, pid) = (ne_u32(inst, l.lockinst_holdmask), ne_u32(inst, l.lockinst_pid) as i32);
                 if i32::from(tag.locktag_type) == sift_pg_sys::pg::LOCKTAG_RELATION
                     && tag.locktag_field1 == MyDatabaseId
                     && (hold_mask & excl_bit) != 0

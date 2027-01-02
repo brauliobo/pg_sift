@@ -82,21 +82,16 @@ unsafe extern "C" fn hybrid_build_sink(arg: *mut c_void, b_ptr: *const CSiftHybr
         let ba = &*arg.cast::<BuildArg>();
         let (r, b) = (&mut *ba.run, &*b_ptr);
         let n = b.n.max(0) as usize;
+        let nw = n.div_ceil(64);
         r.exact_vis &= b.exact_vis;
-        if !b.maybe.is_null() {
-            let nw = n.div_ceil(64);
-            for w in 0..nw {
-                r.exact_quals &= *b.maybe.add(w) == 0;
+        r.exact_quals &= sift_pg_base::guard::opt_slice(b.maybe, nw).iter().all(|&w| w == 0);
+        let live = (!b.live.is_null()).then(|| sift_pg_base::guard::opt_slice(b.live, nw));
+        for (i, &tid) in sift_pg_base::guard::opt_slice(b.tid, n).iter().enumerate() {
+            if let Some(words) = live
+                && ((words[i / 64] >> (i % 64)) & 1) == 0
+            {
+                continue;
             }
-        }
-        for i in 0..n {
-            if !b.live.is_null() {
-                let word = *b.live.add(i / 64);
-                if ((word >> (i % 64)) & 1) == 0 {
-                    continue;
-                }
-            }
-            let tid = *b.tid.add(i);
             if ba.rowloc {
                 sift_tidbridge_add_rowloc(
                     r.br,
@@ -156,13 +151,15 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                         if let Some(bc) = r.batch_check {
                             pg_try_call(|| bc(r.check_arg, b_ptr, live_p.cast()))?;
                         } else if let Some(hc) = r.heap_check {
-                            for i in 0..n {
-                                let w = *live.add(i / 64);
-                                if ((w >> (i % 64)) & 1) != 0 {
-                                    let vis = pg_try_call(|| hc(r.check_arg, *b.tid.add(i), false))?;
-                                    if !vis {
-                                        *live.add(i / 64) &= !(1u64 << (i % 64));
-                                    }
+                            let (live_w, tids) = (
+                                sift_pg_base::guard::opt_slice_mut(live, n.div_ceil(64)),
+                                sift_pg_base::guard::opt_slice(b.tid, n),
+                            );
+                            for (i, &tid) in tids.iter().enumerate() {
+                                if ((live_w[i / 64] >> (i % 64)) & 1) != 0
+                                    && !pg_try_call(|| hc(r.check_arg, tid, false))?
+                                {
+                                    live_w[i / 64] &= !(1u64 << (i % 64));
                                 }
                             }
                         }

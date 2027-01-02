@@ -21,7 +21,9 @@ super::host_fns! { safe
     pub(crate) fn sift_shm_host_my_procno() -> i32 => sift_pg_sys::pg::MyProcNumber;
     pub(crate) fn sift_shm_host_now() -> i64 => sift_r3_host_now_us();
     pub(crate) fn sift_shm_host_wake(procno: i32) => {
-        sift_pg_sys::pg::SetLatch(&raw mut (*(*sift_pg_sys::pg::ProcGlobal).allProcs.add(procno as usize)).procLatch);
+        let idx = procno as usize;
+        let procs = sift_pg_base::guard::opt_slice_mut((*sift_pg_sys::pg::ProcGlobal).allProcs, idx + 1);
+        sift_pg_sys::pg::SetLatch(&raw mut procs[idx].procLatch);
     };
     pub(crate) fn sift_shm_host_hold_interrupts() => { pg::sift_crt_pg_hold_interrupts(); };
     pub(crate) fn sift_shm_host_resume_interrupts() => { pg::sift_crt_pg_resume_interrupts(); };

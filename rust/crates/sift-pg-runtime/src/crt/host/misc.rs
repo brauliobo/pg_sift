@@ -46,10 +46,12 @@ fn children(parent: &HostMemCtx) -> impl Iterator<Item = &HostMemCtx> {
     core::iter::successors(cache_prog::first_child(parent), |&cx| cache_prog::next_child(cx))
 }
 fn context_name(cx: &HostMemCtx) -> Option<&CStr> {
+    let off = sift_pg_base::sys::pg_layout().mcxt_name;
     // SAFETY: the context is live, and its name is null or a string literal.
     unsafe {
-        let name =
-            cx.as_ptr().cast::<u8>().byte_add(sift_pg_base::sys::pg_layout().mcxt_name).cast::<*const c_char>().read();
+        let bytes =
+            sift_pg_base::guard::opt_slice(cx.as_ptr().cast::<u8>(), off + core::mem::size_of::<*const c_char>());
+        let name = bytes[off..].as_ptr().cast::<*const c_char>().read_unaligned();
         opt_cstr(name)
     }
 }
@@ -368,8 +370,12 @@ pub extern "C" fn sift_bgw_stamp_build(bw: Option<&mut sift_pg_sys::pg::Backgrou
 }
 pub extern "C" fn sift_bgw_check_build() {
     let off = crate::maint::SIFT_BGW_BUILD_OFFSET;
-    let build =
-        unsafe { sift_pg_sys::pg::MyBgworkerEntry.as_ref().and_then(|e| opt_cstr(e.bgw_extra.as_ptr().add(off))) };
+    let build = unsafe {
+        sift_pg_sys::pg::MyBgworkerEntry
+            .as_ref()
+            .and_then(|e| e.bgw_extra.get(off..))
+            .and_then(|s| opt_cstr(s.as_ptr()))
+    };
     build_check_raise(build, pg_syms::SIFT_DSM_CODE_ID_BYTES - 1);
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_build_guard as sift_build_guard_init;

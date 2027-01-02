@@ -1,3 +1,4 @@
+use super::ne_u32 as word_at;
 use super::{pg, pg_err, pg_sqlstate, sift_r3_host_check_interrupts};
 use crate::abi::pg_types::CMetaRelInfoOut;
 use crate::crt::meta_peek::{
@@ -46,9 +47,6 @@ fn read_checked_page(
         pg::sift_crt_pg_read_page(index.as_ptr(), page.as_mut_ptr(), seg.header_blk, seg.gen_id, page_type, &mut used)?;
     }
     Ok(used as usize)
-}
-fn word_at(page: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(page[at..at + 4].try_into().unwrap_or_default())
 }
 fn corrupt_page(message: String) -> SiftError {
     pg_err(pg_sqlstate(b"XX002"), &message, None, None)

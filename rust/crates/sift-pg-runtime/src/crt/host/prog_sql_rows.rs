@@ -1,28 +1,24 @@
 use super::cache_prog::sift_r3_host_phase_visit;
-#[cfg(feature = "testing")]
-use super::cache_prog::{sift_r3_host_prog_phase_count, sift_r3_host_prog_test_off};
 use super::prog_sql_emit::progress_legacy_inner;
-#[cfg(feature = "testing")]
-use super::{ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, pg, pg_err};
 use crate::crt::PhaseVisit;
-#[cfg(feature = "testing")]
-use crate::crt::progress::PROGRESS_HISTORY;
 use crate::crt::progress::{ProgressRead, sift_progress_visit};
-#[cfg(feature = "testing")]
-use crate::crt::progress_ops::sift_progress_test_state;
-#[cfg(feature = "testing")]
-use crate::crt::progress_ops::{
-    sift_progress_attach, sift_progress_build, sift_progress_build_end, sift_progress_build_rows, sift_progress_detach,
-    sift_progress_end, sift_progress_enter, sift_progress_inputs, sift_progress_page, sift_progress_reservation,
-};
-#[cfg(feature = "testing")]
-use core::ffi::c_int;
 use sift_host::SiftError;
 use sift_pg_base::pg::sql_call::SetRows;
+#[cfg(feature = "testing")]
+use {
+    super::cache_prog::{sift_r3_host_prog_phase_count, sift_r3_host_prog_test_off},
+    super::{ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, pg, pg_err},
+    crate::crt::progress::PROGRESS_HISTORY,
+    crate::crt::progress_ops::{
+        sift_progress_attach, sift_progress_build, sift_progress_build_end, sift_progress_build_rows,
+        sift_progress_detach, sift_progress_end, sift_progress_enter, sift_progress_inputs, sift_progress_page,
+        sift_progress_reservation, sift_progress_test_state,
+    },
+    core::ffi::c_int,
+};
 pub(crate) fn sift_crt_progress_rows(rows: &mut SetRows<'_>) -> Result<(), SiftError> {
     sift_r3_host_phase_visit(PhaseVisit::ProgressSqlRows as i32);
-    sift_progress_visit(ProgressRead::Existing, |row| progress_legacy_inner(row, rows))?;
-    Ok(())
+    sift_progress_visit(ProgressRead::Existing, |row| progress_legacy_inner(row, rows)).map(|_| ())
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_crt_test_progress_frames(relid: u32, count: c_int) -> Result<bool, SiftError> {
