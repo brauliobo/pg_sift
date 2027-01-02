@@ -156,8 +156,15 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         if g.spec.ndims == 0 {
             return Ok(false);
         }
-        sift_r3_si_init(w.mcxt.as_ref(), &mut g.cube)?;
-        sift_r3_si_init(w.mcxt.as_ref(), &mut g.sets)?;
+        let cx = w.mcxt.as_ref();
+        let words = (SIFT_SUPER_KEY_ROWS as usize) / 64 + 2;
+        for col in &mut g.columns {
+            col.values.grow(cx, KG_ROWS_MIN as usize)?;
+            col.nulls.grow(cx, words)?;
+            col.ovf.grow(cx, words)?;
+        }
+        sift_r3_si_init(cx, &mut g.cube)?;
+        sift_r3_si_init(cx, &mut g.sets)?;
         w.kg = Some(g);
         Ok(true)
     }
