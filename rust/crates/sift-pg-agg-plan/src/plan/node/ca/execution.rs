@@ -314,7 +314,7 @@ pub fn topk_op(f0: bool, st: &SiftAggState, estate: Option<&PgExecutorState>) ->
 
 pub fn estimate(state: &SiftAggState, context: PgRef<'_, ParallelContext>) -> Result<u64, SiftError> {
     let mut bytes = 0u64;
-    unsafe { host_result!(sift_ca_estimate(state.as_ptr(), context.as_ptr(), &mut bytes))? };
+    call_host(|err| sift_ca_estimate(state, context, &mut bytes, err))?;
     Ok(bytes)
 }
 

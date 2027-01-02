@@ -112,13 +112,13 @@ pub(crate) fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T 
 }
 #[rustfmt::skip]
 unsafe extern "C" {
+    safe fn sift_entry_pg_locator(p0: &HostRel, u32s_0: &mut u32, u32s_1: &mut u32, u32s_2: &mut u32, u32s_3: &mut u32, u32s_4: &mut u32, u32s_5: &mut u32, i32s_0: &mut i32, b0: &mut bool, b1: &mut bool, b2: &mut bool, p1: &mut *mut c_char, p2: &mut *mut sift_abi::HostMemCtx, err: &mut SiftErrBuf) -> SiftStatus;
     safe fn sift_entry_pg_relation_info(u32s_0: u32, b0: &mut bool, u32s_1: &mut u32, u32s_2: &mut u32, err: &mut SiftErrBuf) -> SiftStatus;
     safe fn sift_entry_pg_database(b0: &mut bool, u32s_0: u32, err: &mut SiftErrBuf) -> SiftStatus;
     safe fn sift_entry_pg_tablespace(u32s_1: u32, b0: &mut bool, u32s_2: u32, err: &mut SiftErrBuf) -> SiftStatus;
+    safe fn sift_entry_pg_meta_format(p0: &HostRel, u32s_0: &mut u32, u32s_1: &mut u32, b0: &mut bool, b1: bool, u32s_2: &mut u32, err: &mut SiftErrBuf) -> SiftStatus;
 }
 sift_pg_base::pg_status! {
-    fn sift_entry_pg_locator(p0: *mut sift_abi::HostRel, u32s_0: *mut u32, u32s_1: *mut u32, u32s_2: *mut u32, u32s_3: *mut u32, u32s_4: *mut u32, u32s_5: *mut u32, i32s_0: *mut i32, b0: *mut bool, b1: *mut bool, b2: *mut bool, p1: *mut *mut c_char, p2: *mut *mut sift_abi::HostMemCtx);
-    fn sift_entry_pg_meta_format(p0: *mut sift_abi::HostRel, u32s_0: *mut u32, u32s_1: *mut u32, b0: *mut bool, b1: bool, u32s_2: *mut u32);
     fn sift_entry_pg_quarantine_info(b0: *mut bool, p0: *mut sift_abi::HostRel, i32s_0: *mut i32, p1: *mut c_char, u64s_0: u64);
     fn sift_entry_pg_quarantine_mark(p0: *mut sift_abi::HostRel, i32s_1: i32, p2: *const c_char);
     fn sift_entry_pg_quarantine_worker(i32s_0: i32, u32s_0: *mut u32, p0: *mut *mut sift_abi::PgNode, p1: *mut *mut sift_abi::PgNode, b0: *mut bool, i32s_1: *mut i32, u64s_0: u64);
@@ -153,25 +153,22 @@ pub const ERRCODE_FEATURE_NOT_SUPP: i32 = 1088;
 pub const ERRCODE_SERIALIZATION_FAIL: i32 = 16777220;
 pub(crate) fn rel_fields(index: &HostRel) -> RelLocatorInfo {
     let (mut info, mut eb) = (RelLocatorInfo::default(), SiftErrBuf::uninit_header());
-    // SAFETY: `index` is an open relation and each slot is a field of `info`; a failed call leaves the defaults.
-    let _ = unsafe {
-        sift_entry_pg_locator(
-            index.as_ptr(),
-            &mut info.db,
-            &mut info.spc,
-            &mut info.rel,
-            &mut info.oid,
-            &mut info.am,
-            &mut info.heap_oid,
-            &mut info.kind,
-            &mut info.is_temp,
-            &mut info.is_ready,
-            &mut info.is_unique,
-            &mut info.name,
-            &mut info.index_cxt,
-            &mut eb,
-        )
-    };
+    let _ = sift_entry_pg_locator(
+        index,
+        &mut info.db,
+        &mut info.spc,
+        &mut info.rel,
+        &mut info.oid,
+        &mut info.am,
+        &mut info.heap_oid,
+        &mut info.kind,
+        &mut info.is_temp,
+        &mut info.is_ready,
+        &mut info.is_unique,
+        &mut info.name,
+        &mut info.index_cxt,
+        &mut eb,
+    );
     info
 }
 fn entry_pg_relation_info(index_oid: u32) -> Result<(bool, u32, u32), SiftError> {
@@ -192,17 +189,9 @@ fn entry_pg_tablespace(spc: u32, rel: u32) -> Result<bool, SiftError> {
 /// The status, the flags, whether a write quarantines, and with `live` the flags as the access method reads them.
 pub(crate) fn entry_pg_meta_format(index: &HostRel, live: bool) -> Result<(u32, u32, bool, u32), SiftError> {
     let (mut status, mut flags, mut on_write, mut live_flags) = (0u32, 0u32, false, 0u32);
-    // SAFETY: `index` is an open relation and the four slots are live; the call catches server errors.
-    unsafe {
-        host_result!(sift_entry_pg_meta_format(
-            index.as_ptr(),
-            &mut status,
-            &mut flags,
-            &mut on_write,
-            live,
-            &mut live_flags
-        ))
-    }?;
+    sift_pg_base::guard::call_host(|err| {
+        sift_entry_pg_meta_format(index, &mut status, &mut flags, &mut on_write, live, &mut live_flags, err)
+    })?;
     Ok((status, flags, on_write, live_flags))
 }
 /// Reads the cause that the mark in the index keeps into `reason`, and returns whether there is one and its SQLSTATE.

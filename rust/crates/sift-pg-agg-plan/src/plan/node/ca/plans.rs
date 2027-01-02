@@ -285,7 +285,7 @@ request!(
 );
 pub fn target_info(child: PgRef<'_, PgPlan>, att: i32) -> Result<(bool, u32), SiftError> {
     let (mut ok, mut op, mut typ) = (false, 3u32, 0u32);
-    unsafe { host_result!(sift_ca_target(&mut ok, child.as_ptr().cast(), att, &mut op, &mut typ))? };
+    sift_pg_base::guard::call_host(|err| sift_ca_target(&mut ok, child, att, &mut op, &mut typ, err))?;
     Ok((ok, typ))
 }
 request!(
@@ -336,7 +336,7 @@ pub fn register_dim(
     dim: PgRef<'_, RelOptInfo>,
     plan: PgRef<'_, PgPlan>,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_register(root.as_ptr().cast(), dim.as_ptr().cast(), plan.as_ptr().cast())) }
+    sift_pg_base::guard::call_host(|err| sift_ca_register(root, dim, plan, err))
 }
 #[allow(clippy::too_many_arguments)]
 pub fn aggref<'a>(
@@ -377,8 +377,8 @@ pub fn custom_op<'a>(
     };
     let (mut f2, mut targets, mut children, in_state) = (false, NULL, NULL, state);
     let (ps, pr, pt, pc) = (&raw mut state, &raw mut rewritten, &raw mut targets, &raw mut children);
-    unsafe { host_result!(sift_ca_custom(f0, f1, &mut f2, f3, f4, ps, pr, pt, pc, in_state))? };
     unsafe {
+        host_result!(sift_ca_custom(f0, f1, &mut f2, f3, f4, ps, pr, pt, pc, in_state))?;
         Ok((f2, PgRef::from_raw(rewritten.cast()), PgRef::from_raw(targets.cast()), PgRef::from_raw(children.cast())))
     }
 }
@@ -408,8 +408,8 @@ pub fn quals<'a>(
     let (mut a3, mut a4, mut a5, mut a6) = (NULL, NULL, NULL, NULL);
     let (p0, p1, p2, p3, p4, p5, p6) =
         (&raw mut a0, &raw mut a1, &raw mut a2, &raw mut a3, &raw mut a4, &raw mut a5, &raw mut a6);
-    unsafe { host_result!(sift_ca_quals(p0, p1, p2, p3, p4, p5, p6, init_heap))? };
     unsafe {
+        host_result!(sift_ca_quals(p0, p1, p2, p3, p4, p5, p6, init_heap))?;
         Ok((
             PgRef::from_raw(a3.cast()),
             PgRef::from_raw(a4.cast()),

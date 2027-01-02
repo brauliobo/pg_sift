@@ -32,15 +32,15 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     safe fn sift_ap_define_refusal_gucs(err: &mut SiftErrBuf) -> SiftStatus;
-    fn sift_ap_card_ensure_col(stats: *mut core::ffi::c_void, column: u32, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ap_qual_sel(
-        stmt: *const core::ffi::c_void,
-        qual: *mut core::ffi::c_void,
+    safe fn sift_ap_card_ensure_col(stats: NodeOpt<'_>, column: u32, err: &mut SiftErrBuf) -> SiftStatus;
+    safe fn sift_ap_qual_sel(
+        stmt: Option<PgRef<'_, PlannedStmt>>,
+        qual: PgListRef<'_, sys::Node>,
         relid: u32,
         rti: u32,
         selectivity: &mut f64,
         tuples: &mut f64,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus;
 }
 pub(crate) struct WhyRow<'a> {
@@ -382,9 +382,7 @@ pub(crate) fn shift_date<'a>(base: NodeOpt<'a>, shift: NodeOpt<'a>) -> Result<No
     Ok(unsafe { PgRef::from_raw(expr) })
 }
 pub(crate) fn card_ensure_col(stats: NodeOpt<'_>, col: u64) -> Result<(), SiftError> {
-    let stats = stats.as_ptr();
-    // SAFETY: `stats` is the live view of the statistics.
-    unsafe { host_result!(sift_ap_card_ensure_col(stats.cast(), col as u32)) }
+    call_host(|err| sift_ap_card_ensure_col(stats, col as u32, err))
 }
 pub(crate) fn plan_qual_sel(
     stmt: Option<PgRef<'_, PlannedStmt>>,
@@ -392,14 +390,8 @@ pub(crate) fn plan_qual_sel(
     scan: u64,
     rel: u64,
 ) -> Result<(f64, f64), SiftError> {
-    let (stmt, qual) = (stmt.as_ptr(), qual.as_ptr());
     let (mut selectivity, mut tuples) = (0.0f64, 0.0f64);
-    // SAFETY: the statement and its quals are live.
-    unsafe {
-        host_result!(
-            sift_ap_qual_sel(stmt.cast(), qual.cast(), rel as u32, scan as u32, &mut selectivity, &mut tuples,)
-        )
-    }?;
+    call_host(|err| sift_ap_qual_sel(stmt, qual, rel as u32, scan as u32, &mut selectivity, &mut tuples, err))?;
     Ok((selectivity, tuples))
 }
 pub(crate) fn record_refusal(why: u32) -> Result<(), SiftError> {

@@ -157,7 +157,7 @@ pub fn sort_support<'a>(cx: McxtRef<'a>, collid: u32, sortop: u32) -> Result<PgR
 }
 pub fn compare(order: PgRef<'_, SortSupportData>, a: u64, b: u64) -> Result<i32, SiftError> {
     let mut cmp = 0i32;
-    unsafe { host_result!(sift_ca_compare(order.as_ptr().cast(), &mut cmp, a, b))? };
+    call_host(|err| sift_ca_compare(order, &mut cmp, a, b, err))?;
     Ok(cmp)
 }
 pub fn indexes(heap: &HostRel) -> Result<sift_pg_base::pg::borrow::PgOidList<'_>, SiftError> {
@@ -385,7 +385,7 @@ pub fn pacer(flag1: bool, mut num0: i64) -> Result<(bool, i64), SiftError> {
 }
 
 pub fn apply_stats(vals: &[i64; 13]) -> Result<(), SiftError> {
-    call_host(|_| unsafe { sift_ca_stats(vals.as_ptr().cast_mut().cast()) })
+    call_host(|_| sift_ca_stats(vals))
 }
 
 pub fn phase(idx: i32) -> Result<(), SiftError> {
@@ -482,13 +482,13 @@ pub fn alias_info(mut op: u32, rti: i32, es: &PgExplainState) -> Result<(&CStr, 
 
 pub fn lookup_reads(state: PgRef<'_, PlanState>) -> Result<(u64, u64, u64, u64), SiftError> {
     let (mut r, mut l, mut i, mut p) = (0, 0, 0, 0);
-    unsafe { host_result!(sift_ca_reads(state.as_ptr().cast(), &mut r, &mut l, &mut i, &mut p))? };
+    call_host(|err| sift_ca_reads(state, &mut r, &mut l, &mut i, &mut p, err))?;
     Ok((r, l, i, p))
 }
 
 pub fn param_val(params: PgRef<'_, ParamListInfoData>, p: PgRef<'_, Param>) -> Result<Option<(u64, bool)>, SiftError> {
     let (mut ok, mut isnull, mut val) = (false, false, 0u64);
-    unsafe { host_result!(sift_ca_param(&mut ok, &mut isnull, params.as_ptr().cast(), p.as_ptr().cast(), &mut val))? };
+    call_host(|err| sift_ca_param(&mut ok, &mut isnull, params, p, &mut val, err))?;
     Ok(ok.then_some((val, isnull)))
 }
 
@@ -536,7 +536,7 @@ pub fn integer_val(typid: u32, datum: u64) -> Result<i64, SiftError> {
 
 pub fn add_var(input: &SiftAggInput, var: PgRef<'_, Var>) -> Result<(i32, i32), SiftError> {
     let (mut i0, mut i1) = (0i32, 0i32);
-    unsafe { host_result!(sift_ca_add_var(input.as_ptr().cast(), var.as_ptr().cast(), &mut i0, &mut i1))? };
+    call_host(|err| sift_ca_add_var(input, var, &mut i0, &mut i1, err))?;
     Ok((i0, i1))
 }
 
@@ -549,23 +549,12 @@ pub fn ranges(
     out: &mut CSiftAggRangeSet,
 ) -> Result<bool, SiftError> {
     let mut ok = false;
-    unsafe {
-        host_result!(sift_ca_ranges(
-            &mut ok,
-            keep.as_ptr().cast(),
-            cl.as_ptr().cast(),
-            params.map_or(NULL, |x| x.as_ptr().cast()),
-            input.as_ptr().cast(),
-            ptr::from_mut(out).cast(),
-            relid
-        ))?;
-    }
+    call_host(|err| sift_ca_ranges(&mut ok, keep, cl, params, input, out, relid, err))?;
     Ok(ok)
 }
 
 pub fn session_flags(sub: i32, node: Option<PgRef<'_, Node>>) -> Result<(bool, bool, bool, bool), SiftError> {
     let (mut f0, mut f1, mut f2, mut f3, mut f4, mut f5) = (false, false, false, false, false, false);
-    let p = node.map_or(NULL, |n| n.as_ptr().cast());
-    unsafe { host_result!(sift_ca_session(&mut f0, &mut f1, &mut f2, &mut f3, &mut f4, &mut f5, p, sub))? };
+    call_host(|err| sift_ca_session(&mut f0, &mut f1, &mut f2, &mut f3, &mut f4, &mut f5, node, sub, err))?;
     Ok((f0, f1, f2, f5))
 }

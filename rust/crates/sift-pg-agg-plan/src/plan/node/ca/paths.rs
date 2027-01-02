@@ -63,7 +63,7 @@ request!(
 );
 pub fn ownership(root: PgRef<'_, PlannerInfo>, idx: i32) -> Result<bool, SiftError> {
     let (mut f0, mut f1) = (false, false);
-    unsafe { host_result!(sift_ca_ownership(&mut f0, &mut f1, root.as_ptr().cast(), idx, idx))? };
+    sift_pg_base::guard::call_host(|err| sift_ca_ownership(&mut f0, &mut f1, root, idx, idx, err))?;
     Ok(f1)
 }
 request!(
@@ -171,7 +171,7 @@ pub fn rescan_op<'a>(op: RescanOp<'a>) -> Result<Option<PgRef<'a, SiftBlockSort>
 }
 pub fn query_limit(q: QRef<'_>) -> Result<u64, SiftError> {
     let mut v = 0u64;
-    unsafe { host_result!(sift_ca_limit(q.as_ptr(), &mut v))? };
+    sift_pg_base::guard::call_host(|err| sift_ca_limit(q, &mut v, err))?;
     Ok(v)
 }
 pub fn window_clause<'a>(op: WindowClauseOp<'a>) -> Result<(Option<PgRef<'a, Node>>, u32), SiftError> {
@@ -198,10 +198,10 @@ pub fn subquery(
     sub: QRef<'_>,
     keep: NList<'_>,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_subquery(drop_bounds, q.as_ptr(), rte.as_ptr(), sub.as_ptr(), keep.as_ptr().cast())) }
+    sift_pg_base::guard::call_host(|err| sift_ca_subquery(drop_bounds, q, rte, sub, keep, err))
 }
 pub fn set_distinct(q: QRef<'_>, sort: NList<'_>, npart: i32) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_distinct(q.as_ptr(), sort.as_ptr().cast(), npart)) }
+    sift_pg_base::guard::call_host(|err| sift_ca_distinct(q, sort, npart, err))
 }
 pub fn row_expr<'a>(args: NList<'a>) -> Result<PgRef<'a, RowExpr>, SiftError> {
     let mut out = ptr::null_mut();
@@ -307,7 +307,7 @@ pub fn group_target<'a>(
     }
 }
 pub fn unwrap_te(te: PgRef<'_, TargetEntry>) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_unwrap(te.as_ptr())) }
+    sift_pg_base::guard::call_host(|err| sift_ca_unwrap(te, err))
 }
 pub fn fold(
     g: &SiftAggGroup,
@@ -327,13 +327,11 @@ pub fn overflow(
     set: Option<&AggSet>,
     ht: Option<&CSiftSaltedHT>,
 ) -> Result<bool, SiftError> {
-    let sp =
-        if bulk { ptr::null_mut() } else { set.ok_or_else(|| SiftError::invariant("missing aggregate set"))?.as_ptr() };
-    let hp = ht.map_or(NULL, |h| ptr::from_ref(h).cast_mut().cast());
+    let sp = if bulk { None } else { Some(set.ok_or_else(|| SiftError::invariant("missing aggregate set"))?) };
     let mut f1 = false;
-    unsafe { host_result!(sift_ca_overflow(raise, &mut f1, bulk, g.as_ptr(), sp, hp))? };
+    sift_pg_base::guard::call_host(|err| sift_ca_overflow(raise, &mut f1, bulk, g, sp, ht, err))?;
     Ok(f1)
 }
 pub fn shape(g: &SiftAggGroup, set: &AggSet) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_shape(g.as_ptr(), set.as_ptr())) }
+    sift_pg_base::guard::call_host(|err| sift_ca_shape(g, set, err))
 }
