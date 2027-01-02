@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_agg_group_takes_cells(g: *const CSiftAggGroup) -> 
     !unsafe { (*g).frozen }
 }
 
-pub unsafe fn sift_rs_group_table_only(g: &mut CSiftAggGroup, index: SetIndex) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_group_table_only(g: &mut CSiftAggGroup, index: SetIndex) -> Result<(), sift_host::SiftError> {
     unsafe {
         let set = g.set_ptr(index.ordinal() as usize);
         (*set).ht.set_lock_at(0);
@@ -113,7 +113,7 @@ enum ExtLoc<'a> {
 
 impl<'a> ExtLoc<'a> {
     #[inline(always)]
-    unsafe fn resolve(set: &'a CAggSet) -> Self {
+    fn resolve(set: &'a CAggSet) -> Self {
         if set.nk == 0 {
             return Self::Plain(set.plain);
         }
@@ -126,7 +126,7 @@ impl<'a> ExtLoc<'a> {
     }
 
     #[inline(always)]
-    unsafe fn fill_ext_ptrs(&self, slots: &[*mut CSiftAggSlot64], out: &mut [MaybeUninit<*mut u8>; VEC_LEN]) {
+    fn fill_ext_ptrs(&self, slots: &[*mut CSiftAggSlot64], out: &mut [MaybeUninit<*mut u8>; VEC_LEN]) {
         // SAFETY: the slots are those of the rows of this batch, and it adds no more groups.
         unsafe {
             match self {
@@ -355,7 +355,7 @@ enum ChunkKind<'a> {
     },
 }
 
-unsafe fn cells_for_chunks(
+fn cells_for_chunks(
     g: &mut CSiftAggGroup,
     index: SetIndex,
     bs: &CSiftBatchSel,
@@ -421,7 +421,7 @@ struct CellsUpdateInnerArgs<'a> {
     dist_aggs: &'a [i32],
 }
 
-unsafe fn cells_update_inner(
+fn cells_update_inner(
     CellsUpdateInnerArgs { g, bs, keyvec, argvec, acc, eval_fclause_mask, agg_mode, dist_aggs }: CellsUpdateInnerArgs<
         '_,
     >,
@@ -560,7 +560,7 @@ pub struct SiftRsCellsUpdateWithDistArgs<'a> {
 ///
 /// # Safety
 /// `g`, `bs_in`, `keyvec`, `acc`, `dist_aggs_ptr`, `dist_argvec`, `err` must be valid.
-pub unsafe fn sift_rs_cells_update_with_dist(
+pub fn sift_rs_cells_update_with_dist(
     SiftRsCellsUpdateWithDistArgs {
         g,
         bs_in,

@@ -52,7 +52,7 @@ fn fused_same_target(a: &CSiftAggCall, b: &CSiftAggCall) -> bool {
     false
 }
 #[inline]
-pub unsafe fn avail_dist_budget(g_ref: &CSiftAggGroup, self_bytes: u64) -> u64 {
+pub fn avail_dist_budget(g_ref: &CSiftAggGroup, self_bytes: u64) -> u64 {
     unsafe {
         let live = group_dist_live_bytes(g_ref);
         let other = live.saturating_sub(self_bytes);
@@ -70,7 +70,7 @@ pub unsafe fn avail_dist_budget(g_ref: &CSiftAggGroup, self_bytes: u64) -> u64 {
     }
 }
 #[inline]
-pub unsafe fn fused_moved(set: &CAggSet, f: i32) -> bool {
+pub fn fused_moved(set: &CAggSet, f: i32) -> bool {
     let ds = &set.dstate;
     if ds.phase != DIST_PHASE_FAST {
         return true;
@@ -78,7 +78,7 @@ pub unsafe fn fused_moved(set: &CAggSet, f: i32) -> bool {
     !ds.fused_moved.is_null() && unsafe { *ds.fused_moved.add(f as usize) }
 }
 #[inline]
-pub unsafe fn group_dist_fast(set: &CAggSet, k: u32) -> bool {
+pub fn group_dist_fast(set: &CAggSet, k: u32) -> bool {
     let ds = &set.dstate;
     if ds.phase != DIST_PHASE_FAST {
         return false;
@@ -86,7 +86,7 @@ pub unsafe fn group_dist_fast(set: &CAggSet, k: u32) -> bool {
     ds.tier.is_null() || unsafe { *ds.tier.add(k as usize) != DIST_TIER_MOVED }
 }
 #[inline]
-pub unsafe fn ensure_fused_arrays(g: &mut CSiftAggGroup, set_index: SetIndex) -> Result<(), sift_host::SiftError> {
+pub fn ensure_fused_arrays(g: &mut CSiftAggGroup, set_index: SetIndex) -> Result<(), sift_host::SiftError> {
     let set = g.set_ptr(set_index.ordinal() as usize);
     unsafe {
         let ds = &mut (*set).dstate;
@@ -104,7 +104,7 @@ pub unsafe fn ensure_fused_arrays(g: &mut CSiftAggGroup, set_index: SetIndex) ->
     Ok(())
 }
 #[inline]
-unsafe fn ensure_tiered_arrays(g: &mut CSiftAggGroup, set_index: SetIndex) -> Result<(), sift_host::SiftError> {
+fn ensure_tiered_arrays(g: &mut CSiftAggGroup, set_index: SetIndex) -> Result<(), sift_host::SiftError> {
     let set = g.set_ptr(set_index.ordinal() as usize);
     unsafe {
         let ds = &mut (*set).dstate;
@@ -121,7 +121,7 @@ unsafe fn ensure_tiered_arrays(g: &mut CSiftAggGroup, set_index: SetIndex) -> Re
     Ok(())
 }
 #[inline]
-pub unsafe fn nan_row(g: &mut CSiftAggGroup, set_index: SetIndex, k: usize, j: usize) {
+pub fn nan_row(g: &mut CSiftAggGroup, set_index: SetIndex, k: usize, j: usize) {
     let set = g.set_ptr(set_index.ordinal() as usize);
     unsafe {
         let ht: *const CSiftSaltedHT = &raw const (*set).ht;
@@ -152,7 +152,7 @@ pub unsafe fn row_takes_value(
         true
     }
 }
-pub unsafe fn sift_rs_group_dist_fused_init(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_group_dist_fused_init(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = &*g.spec;
         let nd = g.ndist().max(0) as usize;
@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_group_dist_fused_init(g: &mut CSiftAggGroup) -> Result<(),
     }
     Ok(())
 }
-pub unsafe fn sift_rs_group_dist_tiered_rows(
+pub fn sift_rs_group_dist_tiered_rows(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     j: i32,
@@ -321,10 +321,7 @@ unsafe fn fallback_rows_to_dist(
     }
     Ok(())
 }
-pub(crate) unsafe fn group_dist_flush_set(
-    g: &mut CSiftAggGroup,
-    set_index: SetIndex,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn group_dist_flush_set(g: &mut CSiftAggGroup, set_index: SetIndex) -> Result<(), sift_host::SiftError> {
     let set = g.set_ptr(set_index.ordinal() as usize);
     unsafe {
         if g.dist_done {
@@ -356,7 +353,7 @@ pub(crate) unsafe fn group_dist_flush_set(
     }
     Ok(())
 }
-pub(crate) unsafe fn group_dist_gflat_emit(
+pub(crate) fn group_dist_gflat_emit(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     k: i32,
@@ -377,10 +374,7 @@ pub(crate) unsafe fn group_dist_gflat_emit(
     }
     Ok(())
 }
-pub(crate) unsafe fn group_dist_tiered_finish(
-    g: &mut CSiftAggGroup,
-    set_index: SetIndex,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn group_dist_tiered_finish(g: &mut CSiftAggGroup, set_index: SetIndex) -> Result<(), sift_host::SiftError> {
     let set = g.set_ptr(set_index.ordinal() as usize);
     unsafe {
         if g.dist_put.is_some() {
@@ -484,7 +478,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
         fail
     }
 }
-pub unsafe fn group_dist_tiered_free_set(owner: &CSiftAggGroup, set: &mut CAggSet) {
+pub fn group_dist_tiered_free_set(owner: &CSiftAggGroup, set: &mut CAggSet) {
     unsafe {
         let (nd, nf) = (owner.ndist() as usize, owner.nfused() as usize);
         let ds = &mut set.dstate;
@@ -510,7 +504,7 @@ pub unsafe fn group_dist_tiered_free_set(owner: &CSiftAggGroup, set: &mut CAggSe
         ds.fused_moved = ptr::null_mut();
     }
 }
-pub unsafe fn group_dist_gflat_free(nd: usize, set: &mut CAggSet) {
+pub fn group_dist_gflat_free(nd: usize, set: &mut CAggSet) {
     unsafe {
         let ds = &mut set.dstate;
         if !ds.gflat.is_null() {
@@ -523,7 +517,7 @@ pub unsafe fn group_dist_gflat_free(nd: usize, set: &mut CAggSet) {
         ds.tier = ptr::null_mut();
     }
 }
-pub unsafe fn group_dist_tiered_live_bytes(g: &CSiftAggGroup, set: &CAggSet) -> u64 {
+pub fn group_dist_tiered_live_bytes(g: &CSiftAggGroup, set: &CAggSet) -> u64 {
     unsafe {
         let (nd, nf) = (g.ndist() as usize, g.nfused() as usize);
         let ds = &set.dstate;

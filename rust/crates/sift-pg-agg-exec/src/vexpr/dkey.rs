@@ -44,7 +44,7 @@ pub unsafe fn sift_dkey_null_res(k: &mut CSiftBytes) -> Result<(), SiftError> {
     // SAFETY: caller passes a valid initialized `CSiftBytes`.
     unsafe { key::append(k, &[0]) }
 }
-pub(crate) unsafe fn sift_dkey_i64(k: &mut CSiftBytes, v: i64) {
+pub(crate) fn sift_dkey_i64(k: &mut CSiftBytes, v: i64) {
     pg_run_void(|| key::integer(k, v));
 }
 pub extern "C" fn sift_distinct_numeric_wire(d: u64) -> *mut c_void {
@@ -56,7 +56,7 @@ pub extern "C" fn sift_distinct_numeric_wire(d: u64) -> *mut c_void {
     });
     out
 }
-unsafe fn dkey_varlena_inner(k: &mut CSiftBytes, d: u64, trim_blanks: bool) -> Result<(), SiftError> {
+fn dkey_varlena_inner(k: &mut CSiftBytes, d: u64, trim_blanks: bool) -> Result<(), SiftError> {
     let mut data = ptr::null_mut();
     let mut copy = ptr::null_mut();
     // SAFETY: `d` is a PostgreSQL varlena datum; `copy` is freed if allocated.
@@ -69,7 +69,7 @@ unsafe fn dkey_varlena_inner(k: &mut CSiftBytes, d: u64, trim_blanks: bool) -> R
         res
     }
 }
-unsafe fn dkey_datum_inner(k: &mut CSiftBytes, typid: u32, d: u64) -> Result<(), SiftError> {
+fn dkey_datum_inner(k: &mut CSiftBytes, typid: u32, d: u64) -> Result<(), SiftError> {
     // SAFETY: `d` is a valid PostgreSQL datum of type `typid`.
     unsafe {
         match typid {
@@ -117,13 +117,13 @@ pub unsafe fn sift_distinct_row_key_res(
         if nulls[c] {
             unsafe { sift_dkey_null_res(k)? };
         } else {
-            unsafe { dkey_datum_inner(k, typid, values[c])? };
+            dkey_datum_inner(k, typid, values[c])?;
         }
     }
     Ok(())
 }
 use sift_pg_base::abi::consts::SPK_INT;
-pub unsafe extern "C" fn sift_in_set_add_numeric(set: Option<&mut CSiftInSet>, num: u64, scale: c_int) {
+pub extern "C" fn sift_in_set_add_numeric(set: Option<&mut CSiftInSet>, num: u64, scale: c_int) {
     let Some(s) = set else { return };
     pg_run_void(|| unsafe {
         let mut push_val = |value: i128| {
@@ -174,7 +174,7 @@ const E_DATERANGE: u8 = 8;
 fn sqlstate_err(sqlstate: u32, msg: &str) -> SiftError {
     SiftError::host_sqlstate(sqlstate, msg)
 }
-unsafe fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftError> {
+fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftError> {
     match fail.kind {
         0 => Err(SiftError::range("smallint out of range")),
         1 => Err(SiftError::range("integer out of range")),

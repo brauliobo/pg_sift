@@ -43,7 +43,7 @@ pub fn compact_key(c: &CompactGroups, at: usize, i: usize) -> Option<i64> {
 pub fn compact_text(c: &CompactGroups, at: usize, id: i64) -> &[u8] {
     if c.table.layout.strm { c.table.own_text(at) } else { c.table.text(id as u32) }
 }
-pub(crate) unsafe fn compact_upsert(
+pub(crate) fn compact_upsert(
     g: &mut CSiftAggGroup,
     set: &mut CAggSet,
     c: &CompactGroups,
@@ -82,7 +82,7 @@ pub(crate) unsafe fn compact_upsert(
 pub fn group_compact_bytes(set: &CAggSet) -> u64 {
     set.compact().map_or(0, CompactGroups::bytes)
 }
-pub unsafe fn group_compact_free(set: &mut CAggSet) {
+pub fn group_compact_free(set: &mut CAggSet) {
     unsafe {
         let groups = set.take_compact();
         if let Some(c) = groups.as_mut() {

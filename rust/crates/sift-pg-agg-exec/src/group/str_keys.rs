@@ -8,7 +8,7 @@ use sift_host::SiftError;
 ///
 /// # Safety
 /// The column holds a value for each row, and its dictionary is valid when it has codes.
-pub unsafe fn add_text_rows(
+pub fn add_text_rows(
     groups: &mut CompactGroups,
     vec: &CSiftVec,
     sel: &[u16],

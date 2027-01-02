@@ -13,7 +13,7 @@ use core::ptr;
 use sift_abi::handles::SiftAggGroup;
 use sift_agg_group::filter::{CachedMaskMatch, bitmap_popcount, filter_mask_subset_consume};
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn group_derive_init(g: &mut CSiftAggGroup) {
+pub fn group_derive_init(g: &mut CSiftAggGroup) {
     unsafe {
         let (g, spec) = {
             let spec = &*g.spec;
@@ -161,12 +161,7 @@ pub unsafe extern "C" fn group_filter_use(
         group_filter_eval(g, bs, argvec);
     }
 }
-pub unsafe fn group_filter_take(
-    g: &CSiftAggGroup,
-    a: &CSiftAggCall,
-    bs: &CSiftBatchSel,
-    n_out: &mut u16,
-) -> *const u64 {
+pub fn group_filter_take(g: &CSiftAggGroup, a: &CSiftAggCall, bs: &CSiftBatchSel, n_out: &mut u16) -> *const u64 {
     unsafe {
         let fclause = a.fclause;
         if fclause == 0 {
@@ -181,7 +176,7 @@ pub unsafe fn group_filter_take(
         }
     }
 }
-pub unsafe fn group_filter_free(g: &mut CSiftAggGroup) {
+pub fn group_filter_free(g: &mut CSiftAggGroup) {
     unsafe {
         if !g.fmasks.is_null() {
             sift_fmasks_free(g.fmasks);
@@ -221,7 +216,7 @@ pub(crate) unsafe fn bind_filters(
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn group_filter_init(g: &mut CSiftAggGroup) {
+pub fn group_filter_init(g: &mut CSiftAggGroup) {
     use crate::abi::pg_leaves::pwt_pg_entry;
     use crate::filter::pivot::sift_fmasks_create;
     unsafe {

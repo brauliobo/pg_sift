@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
         Ok(nm as u16)
     }
 }
-pub unsafe fn group_dist_dict_pairs_free(ndist: usize, set: &mut CAggSet) {
+pub fn group_dist_dict_pairs_free(ndist: usize, set: &mut CAggSet) {
     unsafe {
         let dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
         if dpairs.is_null() {

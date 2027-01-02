@@ -140,33 +140,31 @@ sift_pg_base::from_zeros!(CGroupKeyCol);
 use sift_abi::pg::NUMERICOID;
 
 #[inline(always)]
-unsafe fn write_int_or_numeric_key(
+fn write_int_or_numeric_key(
     k: i32,
     typid: u32,
     x: i64,
-    values: *mut u64,
-    isnull: *mut bool,
-    pg_cols_out: *mut CGroupKeyCol,
+    values: &mut [u64],
+    isnull: &mut [bool],
+    pg_cols_out: &mut [CGroupKeyCol],
     pg_n: &mut usize,
 ) {
-    unsafe {
-        let ku = k as usize;
-        *isnull.add(ku) = false;
-        if typid == NUMERICOID {
-            *pg_cols_out.add(*pg_n) = CGroupKeyCol {
-                kidx: k,
-                is_null: false,
-                is_text: false,
-                _pad: [0; 2],
-                typid,
-                slen: 0,
-                ival: x,
-                sptr: ptr::null(),
-            };
-            *pg_n += 1;
-        } else {
-            *values.add(ku) = sift_abi::datum::from_int(typid, x) as u64;
-        }
+    let ku = k as usize;
+    isnull[ku] = false;
+    if typid == NUMERICOID {
+        pg_cols_out[*pg_n] = CGroupKeyCol {
+            kidx: k,
+            is_null: false,
+            is_text: false,
+            _pad: [0; 2],
+            typid,
+            slen: 0,
+            ival: x,
+            sptr: ptr::null(),
+        };
+        *pg_n += 1;
+    } else {
+        values[ku] = sift_abi::datum::from_int(typid, x) as u64;
     }
 }
 
@@ -185,6 +183,10 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
         let spec = &*g.spec;
 
         let (keys, packed, wide, nk) = (spec.keys.as_ptr(), set.packed, set.wide, set.nk as usize);
+        let nkeys = spec.keys.count() as usize;
+        let val_s = sift_pg_base::guard::opt_slice_mut(values, nkeys);
+        let null_s = sift_pg_base::guard::opt_slice_mut(isnull, nkeys);
+        let pg_s = sift_pg_base::guard::opt_slice_mut(pg_cols_out, nkeys);
         let mut pg_n = 0usize;
         if packed {
             for (i, &k) in set.kidx[..nk].iter().enumerate() {
@@ -194,10 +196,10 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
                 let ku = k as usize;
                 if let Some(x) = set.pack.unpack(s.key, i) {
                     let typid = (*keys.add(ku)).typid;
-                    write_int_or_numeric_key(k, typid, x, values, isnull, pg_cols_out, &mut pg_n);
+                    write_int_or_numeric_key(k, typid, x, val_s, null_s, pg_s, &mut pg_n);
                 } else {
-                    *isnull.add(ku) = true;
-                    *values.add(ku) = 0;
+                    null_s[ku] = true;
+                    val_s[ku] = 0;
                 }
             }
             return pg_n;
@@ -207,11 +209,11 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
             let ku = k as usize;
             let is_null = s.key[1] != 0;
             if is_null {
-                *isnull.add(ku) = true;
-                *values.add(ku) = 0;
+                null_s[ku] = true;
+                val_s[ku] = 0;
             } else {
                 let typid = (*keys.add(ku)).typid;
-                write_int_or_numeric_key(k, typid, s.key[0] as i64, values, isnull, pg_cols_out, &mut pg_n);
+                write_int_or_numeric_key(k, typid, s.key[0] as i64, val_s, null_s, pg_s, &mut pg_n);
             }
             return pg_n;
         }
@@ -266,7 +268,7 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
                 let x = p.cast::<i64>().read_unaligned();
                 p = p.add(8);
                 if wanted {
-                    write_int_or_numeric_key(k, typid, x, values, isnull, pg_cols_out, &mut pg_n);
+                    write_int_or_numeric_key(k, typid, x, val_s, null_s, pg_s, &mut pg_n);
                     rem_want &= !kbit;
                     if rem_want == 0 {
                         break;

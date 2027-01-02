@@ -17,7 +17,7 @@ fn set_bytes(set: &CAggSet) -> u64 {
     let tlht: *const CSiftTwoLevelHT = set.tlht.cast::<CSiftTwoLevelHT>();
     if !tlht.is_null() { unsafe { sift_tlht_bytes(tlht) } } else { set.ht.bytes() }
 }
-pub unsafe fn sift_agg_group_bytes(g: &CSiftAggGroup) -> u64 {
+pub fn sift_agg_group_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let mut bytes = group_bulk_bytes(g) + group_dist_bytes(g);
         for set in g.sets() {
@@ -46,7 +46,7 @@ pub unsafe fn sift_agg_group_set_budget(g: &mut CSiftAggGroup, exec_budget: *mut
 pub fn sift_agg_group_exec_budget(g: Option<&CSiftAggGroup>) -> *mut CSiftAggBudget {
     g.map_or(ptr::null_mut(), |g| g.exec_budget)
 }
-pub unsafe fn group_note_peak(g: &mut CSiftAggGroup) {
+pub fn group_note_peak(g: &mut CSiftAggGroup) {
     unsafe {
         let mut grp = group_bulk_bytes(g);
         let dist = group_dist_live_bytes(g);
@@ -67,7 +67,7 @@ pub unsafe fn group_note_peak(g: &mut CSiftAggGroup) {
         budget_update(eb, SIFT_AMEM_DIST, &mut g.tracked_dist, dist);
     }
 }
-pub unsafe fn group_dist_note_peak(g: &mut CSiftAggGroup) {
+pub fn group_dist_note_peak(g: &mut CSiftAggGroup) {
     unsafe {
         let cur = group_dist_live_bytes(g);
         if cur > g.dist_peak_bytes {
@@ -97,7 +97,7 @@ pub unsafe fn sift_agg_group_spill_stats(g: &CSiftAggGroup, puts: *mut u64, byte
         group_rows_stats(g, &mut *puts, &mut *bytes);
     }
 }
-pub unsafe fn sift_agg_group_spill_parts(g: &CSiftAggGroup) -> u64 {
+pub fn sift_agg_group_spill_parts(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let mut parts = g.dist_spill_parts;
         for set in g.sets() {
@@ -112,7 +112,7 @@ pub unsafe fn sift_agg_group_spill_parts(g: &CSiftAggGroup) -> u64 {
         parts
     }
 }
-pub unsafe fn sift_agg_group_mode(g: &CSiftAggGroup) -> *const c_char {
+pub fn sift_agg_group_mode(g: &CSiftAggGroup) -> *const c_char {
     let (g, spec) = unsafe { (g, &*g.spec) };
     if spec.keys.count() == 0 {
         c"Global accumulator".as_ptr()

@@ -159,7 +159,7 @@ pub unsafe fn sift_ht_upsert_wide_lazy(
         Ok(out)
     })
 }
-pub unsafe fn sift_ht_upsert_str(ht: &mut CSiftSaltedHT, v: &CSiftStrView, found: &mut bool) -> *mut CSiftAggSlot64 {
+pub fn sift_ht_upsert_str(ht: &mut CSiftSaltedHT, v: &CSiftStrView, found: &mut bool) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || {
         if !ht.key_is_text() {
             return Err(SiftError::invariant("sift: sift_ht_upsert_str on a table not made by sift_ht_init_str"));

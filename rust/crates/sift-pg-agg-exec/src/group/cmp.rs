@@ -16,7 +16,7 @@ impl ArenaText {
     ///
     /// # Safety
     /// The arena is not reset, and its memory lives, as long as the result is used.
-    pub unsafe fn in_arena(arena: &mut CSiftArena, limit: usize) -> Option<Self> {
+    pub fn in_arena(arena: &mut CSiftArena, limit: usize) -> Option<Self> {
         let base = unsafe { arena.alloc(limit, 1, false) }.cast::<u8>();
         (!base.is_null()).then_some(Self { base, limit, ready: 0 })
     }

@@ -203,27 +203,32 @@ impl CSiftVexprCtx {
         unsafe { self.bufs.add(reg * self.reg_bytes) }
     }
     #[inline]
+    fn vec_parts(parts: CSiftVecParts) -> Result<CSiftVec, SiftError> {
+        unsafe { CSiftVec::from_parts(parts) }
+    }
+    #[inline]
+    fn vec_view(v: &CSiftVec, n: usize) -> VecView<'_> {
+        unsafe { VecView::with_len(v, n) }
+    }
+    #[inline]
     fn own_reg(&mut self, reg: usize, ty: u32, scale: i16, n: u16) -> Result<(), SiftError> {
         let data = self.reg_buf(reg);
         let valid_p = self.valid[reg].as_mut_ptr();
-        self.regs[reg] = unsafe {
-            CSiftVec::from_parts(CSiftVecParts {
-                data,
-                valid: valid_p,
-                len: n,
-                dense: true,
-                r#type: ty,
-                scale,
-                ..Default::default()
-            })
-        }?;
+        self.regs[reg] = Self::vec_parts(CSiftVecParts {
+            data,
+            valid: valid_p,
+            len: n,
+            dense: true,
+            r#type: ty,
+            scale,
+            ..Default::default()
+        })?;
         self.own[reg] = true;
         Ok(())
     }
     #[inline]
     fn reg_view(&self, reg: usize, n: usize) -> VecView<'_> {
-        // SAFETY: `self.regs` holds valid vectors populated by `own_reg` or `step` for `n` rows.
-        unsafe { VecView::with_len(&self.regs[reg], n) }
+        Self::vec_view(&self.regs[reg], n)
     }
     #[inline]
     fn own_view_mut(&mut self, reg: usize, n: usize) -> VecViewMut<'_> {
@@ -245,10 +250,10 @@ impl CSiftVexprCtx {
             // SAFETY: `dst_buf` and `self.scratch` are disjoint owned buffers of at least `self.reg_bytes`.
             unsafe { sift_pg_base::guard::copy_opt(dst_buf, self.scratch, bytes.min(self.reg_bytes)) };
             if alias_a {
-                *a = unsafe { CSiftVec::from_parts(CSiftVecParts { data: self.scratch, ..a.parts() }) }?;
+                *a = Self::vec_parts(CSiftVecParts { data: self.scratch, ..a.parts() })?;
             }
             if alias_b && let Some(bv) = b.as_deref_mut() {
-                *bv = unsafe { CSiftVec::from_parts(CSiftVecParts { data: self.scratch, ..bv.parts() }) }?;
+                *bv = Self::vec_parts(CSiftVecParts { data: self.scratch, ..bv.parts() })?;
             }
         }
         Ok(())
@@ -268,8 +273,7 @@ impl CSiftVexprCtx {
             return Ok(());
         }
         let d_copy = self.regs[dst];
-        // SAFETY: `self.regs[dst]` holds valid metadata for `a.len()` rows.
-        let d_view = unsafe { VecView::with_len(&d_copy, a.len()) };
+        let d_view = Self::vec_view(&d_copy, a.len());
         for w in 0..nw {
             let an = nword(nw, tail, a, w);
             self.nan[dst][w] = match m {
@@ -277,8 +281,7 @@ impl CSiftVexprCtx {
                 Some(mw_s) => (nword(nw, tail, &d_view, w) & !mw_s[w]) | (an & mw_s[w]),
             };
         }
-        self.regs[dst] =
-            unsafe { CSiftVec::from_parts(CSiftVecParts { nan: self.nan[dst].as_ptr(), ..self.regs[dst].parts() }) }?;
+        self.regs[dst] = Self::vec_parts(CSiftVecParts { nan: self.nan[dst].as_ptr(), ..self.regs[dst].parts() })?;
         Ok(())
     }
     fn alloc_bufs(&mut self, reg_bytes: usize) -> Result<(), SiftError> {
@@ -431,18 +434,15 @@ impl CSiftVexprCtx {
                         continue;
                     }
                     let s = self.regs[oa];
-                    // SAFETY: `s` holds `n_usize` elements and does not alias `regs[dst]` (`dst != oa`).
-                    let sv_view = unsafe { VecView::with_len(&s, n_usize) };
+                    let sv_view = Self::vec_view(&s, n_usize);
                     let m_bits = self.m[oc].v;
                     self.put_nan(nw, tail, dst, &sv_view, Some(&m_bits[..nw]))?;
                     if self.regs[dst].all_valid {
-                        self.regs[dst] = unsafe {
-                            CSiftVec::from_parts(CSiftVecParts {
-                                valid: self.valid[dst].as_mut_ptr(),
-                                all_valid: false,
-                                ..self.regs[dst].parts()
-                            })
-                        }?;
+                        self.regs[dst] = Self::vec_parts(CSiftVecParts {
+                            valid: self.valid[dst].as_mut_ptr(),
+                            all_valid: false,
+                            ..self.regs[dst].parts()
+                        })?;
                         for w in 0..nw {
                             self.valid[dst][w] = ones(nw, tail, w);
                         }
@@ -463,11 +463,8 @@ impl CSiftVexprCtx {
                 }
                 VEXPR_CAST => {
                     let mut a = self.regs[oa];
-                    // SAFETY: `a` holds `n_usize` elements of `ty`; `detach_alias` copies to `scratch` if aliased.
-                    let av = unsafe {
-                        self.detach_alias(&mut a, None, dst, n_usize * esize(ty))?;
-                        VecView::with_len(&a, n_usize)
-                    };
+                    self.detach_alias(&mut a, None, dst, n_usize * esize(ty))?;
+                    let av = Self::vec_view(&a, n_usize);
                     let to_datum = ty_to == SVEC_DATUM;
                     let nan_valid = to_datum || ty_to == SVEC_F64;
                     self.own_reg(dst, ty_to, op.scale, n)?;
@@ -482,9 +479,7 @@ impl CSiftVexprCtx {
                         self.regs[dst].clear_valid();
                     }
                     if ty_to == SVEC_NUM128 {
-                        self.regs[dst] = unsafe {
-                            CSiftVec::from_parts(CSiftVecParts { nan: a.nan_ptr(), ..self.regs[dst].parts() })
-                        }?;
+                        self.regs[dst] = Self::vec_parts(CSiftVecParts { nan: a.nan_ptr(), ..self.regs[dst].parts() })?;
                     }
                     if to_datum {
                         let act_v = self.m[act].v;
@@ -518,8 +513,7 @@ impl CSiftVexprCtx {
                     if a.all_valid {
                         self.regs[dst].clear_valid();
                     }
-                    self.regs[dst] =
-                        unsafe { CSiftVec::from_parts(CSiftVecParts { nan: a.nan_ptr(), ..self.regs[dst].parts() }) }?;
+                    self.regs[dst] = Self::vec_parts(CSiftVecParts { nan: a.nan_ptr(), ..self.regs[dst].parts() })?;
                     let mut dv = self.own_view_mut(dst, n_usize);
                     if ty == SVEC_NUM64 {
                         let mul = pow10_i128(op.aux) as i64;
@@ -538,11 +532,8 @@ impl CSiftVexprCtx {
                         (self.regs[oa], (op.flags & VEXPR_FLAG_CONST_B) != 0, op.op == VEXPR_NEG || op.op == VEXPR_ABS);
                     let has_b = !bk && !unary;
                     let mut b = if has_b { self.regs[ob] } else { a };
-                    // SAFETY: `a` and optional `b` hold `n_usize` elements of `ty`.
-                    let (av, bv) = unsafe {
-                        self.detach_alias(&mut a, has_b.then_some(&mut b), dst, n_usize * esize(ty))?;
-                        (VecView::with_len(&a, n_usize), VecView::with_len(&b, n_usize))
-                    };
+                    self.detach_alias(&mut a, has_b.then_some(&mut b), dst, n_usize * esize(ty))?;
+                    let (av, bv) = (Self::vec_view(&a, n_usize), Self::vec_view(&b, n_usize));
                     let (all_v, act_v) = (a.all_valid && (!has_b || b.all_valid), self.m[act].v);
                     self.own_reg(dst, ty, op.scale, n)?;
                     if !a.nan_ptr().is_null() || (has_b && !b.nan_ptr().is_null()) {
@@ -555,12 +546,8 @@ impl CSiftVexprCtx {
                                 (an | bn) & (vword(nw, tail, &av, w) | an) & (vword(nw, tail, &bv, w) | bn)
                             };
                         }
-                        self.regs[dst] = unsafe {
-                            CSiftVec::from_parts(CSiftVecParts {
-                                nan: self.nan[dst].as_ptr(),
-                                ..self.regs[dst].parts()
-                            })
-                        }?;
+                        self.regs[dst] =
+                            Self::vec_parts(CSiftVecParts { nan: self.nan[dst].as_ptr(), ..self.regs[dst].parts() })?;
                     }
                     for (w, &aw) in act_v.iter().enumerate().take(nw) {
                         let res = vword(nw, tail, &av, w) & if !has_b { u64::MAX } else { vword(nw, tail, &bv, w) };
@@ -744,11 +731,8 @@ impl CSiftVexprCtx {
                 }
                 VEXPR_DATE_TRUNC | VEXPR_EXTRACT => {
                     let mut a = self.regs[oa];
-                    // SAFETY: `a` holds `n_usize` elements of `ty`; copy to `scratch` if aliased with `dst`.
-                    let av = unsafe {
-                        self.detach_alias(&mut a, None, dst, n_usize * esize(ty))?;
-                        VecView::with_len(&a, n_usize)
-                    };
+                    self.detach_alias(&mut a, None, dst, n_usize * esize(ty))?;
+                    let av = Self::vec_view(&a, n_usize);
                     self.own_reg(dst, ty_to, op.scale, n)?;
                     r.src_a = a;
                     let act_v = self.m[act].v;

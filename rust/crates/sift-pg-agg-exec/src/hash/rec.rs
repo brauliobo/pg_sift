@@ -194,17 +194,16 @@ pub(crate) unsafe fn set_distinct_count(
     }
     Ok(())
 }
-unsafe fn aligned_ext(m: &mut CSiftRecMerge, ext: *const u8) -> Result<*const u8, SiftError> {
+fn aligned_ext(m: &mut CSiftRecMerge, ext: &[u8]) -> Result<*const u8, SiftError> {
+    if ext.is_empty() {
+        return Ok(ptr::null());
+    }
     unsafe {
         let ht = &*m.ht;
-        let stride = ht.ext_stride as usize;
-        if stride == 0 {
-            return Ok(ptr::null());
-        }
         if m.ext_copy.is_null() {
-            m.ext_copy = allocate(ht.cxt, stride, 16, false)?.cast();
+            m.ext_copy = allocate(ht.cxt, ext.len(), 16, false)?.cast();
         }
-        sift_pg_base::guard::copy_opt(ext, m.ext_copy, stride);
+        sift_pg_base::guard::write_slice(m.ext_copy, ext);
         Ok(m.ext_copy)
     }
 }
@@ -240,10 +239,15 @@ pub(crate) unsafe fn merge_state(m: &mut CSiftRecMerge, rec: *const u8) -> Resul
     unsafe {
         let shape = &*m.shape;
         let src = rec.add(REC_HDR_SIZE).cast::<CSiftAggSlot64>().read_unaligned();
+        let stride = (*m.ht).ext_stride as usize;
         let ext = rec.add(REC_STATE_FIXED);
-        let bytes = ext.add((*m.ht).ext_stride as usize);
+        let bytes = ext.add(stride);
         let (slot, dst, fresh) = upsert(m, src.hash64, &src.key, bytes)?;
-        let src_ext = if shape.merge.is_null() { ptr::null() } else { aligned_ext(m, ext)? };
+        let src_ext = if shape.merge.is_null() {
+            ptr::null()
+        } else {
+            aligned_ext(m, sift_pg_base::guard::opt_slice(ext, stride))?
+        };
         if fresh {
             initialize(shape, slot, dst)?;
         }

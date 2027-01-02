@@ -131,7 +131,7 @@ pub fn sift_agg_spec_path_avgs(spec: &CSiftAggSpec) -> c_int {
     let path_avg = |a: &&CSiftAggCall| a.arg.jleaf > 0 && a.arg.typid == FLOAT8OID && agg_kind_base(a.kind) == SAGG_AVG;
     spec.calls.iter().filter(path_avg).count() as i32
 }
-unsafe fn agg_cubeable(spec: &CSiftAggSpec, a: &CSiftAggCall, sketches: bool, paths: bool) -> bool {
+fn agg_cubeable(spec: &CSiftAggSpec, a: &CSiftAggCall, sketches: bool, paths: bool) -> bool {
     unsafe {
         let cls = agg_class(a.arg.typid);
         if a.kind == SAGG_GROUPING {
@@ -218,7 +218,7 @@ pub unsafe fn agg_preagg_star_ok_inner(spec: Option<&CSiftAggSpec>) -> bool {
         true
     }
 }
-unsafe fn key_cubeable(spec: &CSiftAggSpec, i: c_int, paths: bool, sets: bool) -> bool {
+fn key_cubeable(spec: &CSiftAggSpec, i: c_int, paths: bool, sets: bool) -> bool {
     unsafe {
         let sp = spec;
         if i < 0 || i >= sp.keys.count() {
@@ -249,61 +249,49 @@ unsafe fn key_cubeable(spec: &CSiftAggSpec, i: c_int, paths: bool, sets: bool) -
         plain_cls && !sift_agg_key_generic(spec, k)
     }
 }
-pub unsafe fn sift_agg_key_cubeable(spec: &CSiftAggSpec, i: c_int) -> bool {
-    unsafe { key_cubeable(spec, i, false, false) }
+pub fn sift_agg_key_cubeable(spec: &CSiftAggSpec, i: c_int) -> bool {
+    key_cubeable(spec, i, false, false)
 }
-unsafe fn spec_cube_aggs(
-    spec: &CSiftAggSpec,
-    sketches: bool,
-    paths: bool,
-    sets: bool,
-    allow_text_covered: bool,
-) -> bool {
-    unsafe {
-        let sp = spec;
-        if ((sp.sets.count() != 0 || !sp.funcs.is_empty()) && !sets)
-            || (!sp.ext.is_null() && (!sets || !agg_preagg_star_ok_inner(Some(spec))))
-            || (!sp.text_queries.is_null() && (!allow_text_covered || spec_reads_score(sp)))
-            || !sp.jsonqual.is_null()
-            || sp.lock_k != 0
-            || sp.rows
-            || sp.affine
-            || !sp.scope_weights.is_null()
-        {
-            return false;
-        }
-        if !sp.calls.is_empty() {
-            let aggs = &*sp.calls;
-            for a in aggs {
-                if !agg_cubeable(spec, a, sketches, paths) {
-                    return false;
-                }
-            }
-        }
-        true
+fn spec_cube_aggs(spec: &CSiftAggSpec, sketches: bool, paths: bool, sets: bool, allow_text_covered: bool) -> bool {
+    let sp = spec;
+    if ((sp.sets.count() != 0 || !sp.funcs.is_empty()) && !sets)
+        || (!sp.ext.is_null() && (!sets || !unsafe { agg_preagg_star_ok_inner(Some(spec)) }))
+        || (!sp.text_queries.is_null() && (!allow_text_covered || spec_reads_score(sp)))
+        || !sp.jsonqual.is_null()
+        || sp.lock_k != 0
+        || sp.rows
+        || sp.affine
+        || !sp.scope_weights.is_null()
+    {
+        return false;
     }
-}
-pub unsafe fn sift_agg_spec_cube_aggs(spec: &CSiftAggSpec, sketches: bool) -> bool {
-    unsafe {
-        let sp = spec;
-        sp.calls.count() != 0 && spec_cube_aggs(spec, sketches, false, false, false)
-    }
-}
-pub unsafe fn agg_spec_cubeable_inner(spec: Option<&CSiftAggSpec>, sketches: bool, paths: bool, sets: bool) -> bool {
-    unsafe {
-        let Some(spec) = spec else {
-            return false;
-        };
-        if spec.calls.count() == 0 && (!sets || spec.keys.count() == 0) {
-            return false;
-        }
-        for i in 0..spec.keys.count() {
-            if !key_cubeable(spec, i, paths, sets) {
+    if !sp.calls.is_empty() {
+        let aggs = &*sp.calls;
+        for a in aggs {
+            if !agg_cubeable(spec, a, sketches, paths) {
                 return false;
             }
         }
-        spec_cube_aggs(spec, sketches, paths, sets, false)
     }
+    true
+}
+pub fn sift_agg_spec_cube_aggs(spec: &CSiftAggSpec, sketches: bool) -> bool {
+    let sp = spec;
+    sp.calls.count() != 0 && spec_cube_aggs(spec, sketches, false, false, false)
+}
+pub unsafe fn agg_spec_cubeable_inner(spec: Option<&CSiftAggSpec>, sketches: bool, paths: bool, sets: bool) -> bool {
+    let Some(spec) = spec else {
+        return false;
+    };
+    if spec.calls.count() == 0 && (!sets || spec.keys.count() == 0) {
+        return false;
+    }
+    for i in 0..spec.keys.count() {
+        if !key_cubeable(spec, i, paths, sets) {
+            return false;
+        }
+    }
+    spec_cube_aggs(spec, sketches, paths, sets, false)
 }
 #[inline]
 unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut Acc) -> *mut SiftHll {
@@ -315,7 +303,7 @@ unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut Acc) -> *mut SiftHll {
         sift_host_approx_ensure_acc(ga.cast(), acc)
     }
 }
-unsafe fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
+fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
     match unsafe { SvecSlice::selected(v, r) } {
         Some(SvecSlice::I32(xs)) => hash_i32(&CAbiHost, xs[0]),
         Some(SvecSlice::I64(xs)) if approx_i64_uses_i32_hash(typid) => hash_i32(&CAbiHost, xs[0] as i32),

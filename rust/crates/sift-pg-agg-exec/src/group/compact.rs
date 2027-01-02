@@ -28,7 +28,7 @@ const CMP_ROWS_MAX: u64 = 1u64 << 31;
 const CMP_MAX_KW: usize = 8;
 use crate::consts::{CMP_MAX_WORDS, CMP_NO_ID};
 #[inline]
-unsafe fn spill_arena_limit() -> u64 {
+fn spill_arena_limit() -> u64 {
     let lim = unsafe { sift_host_limit_get(c"max_wide_alloc_bytes".as_ptr(), PG_MAX_ALLOC_SIZE as i64) };
     (lim.max(0) as u64) / 2
 }
@@ -173,7 +173,7 @@ fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, spec: &CSiftAggSpec) -> Option
     (CMP_FIRST_CAP * slot_bytes <= avail && u64::from(spec.groups_est) * slot_bytes * 12 / 5 <= avail)
         .then_some(CompactPlan { layout, pack, text_key, sums_of_32_bits })
 }
-pub unsafe fn group_compact_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool {
+pub fn group_compact_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool {
     unsafe { compact_plan(g, set, &*g.spec) }.is_some()
 }
 fn cap_for(g: &CSiftAggGroup, spec: &CSiftAggSpec, sw: usize) -> u64 {
@@ -192,7 +192,7 @@ fn cap_for(g: &CSiftAggGroup, spec: &CSiftAggSpec, sw: usize) -> u64 {
     }
     cap
 }
-unsafe fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CompactGroups, SiftError> {
+fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CompactGroups, SiftError> {
     let spec = unsafe { &*g.spec };
     if g.spilled || set.ht.count() != 0 || !set.tlht.is_null() || !set.spill.is_null() {
         return Ok(ptr::null_mut());
@@ -274,7 +274,7 @@ impl<'a> TextKeys<'a> {
     ///
     /// # Safety
     /// The first `rows` lanes of `kv` are initialized, and its dictionary is valid when it has codes.
-    unsafe fn new(kv: &'a CSiftVec, rows: usize) -> Option<Self> {
+    fn new(kv: &'a CSiftVec, rows: usize) -> Option<Self> {
         match unsafe { SvecSlice::from_raw(kv.ty(), kv.data_mut_ptr(), rows) }? {
             SvecSlice::Dict32(codes) => {
                 let dict = unsafe { DictView::new(&*kv.dict_ptr().cast::<CSiftGranuleDict>()) };
@@ -285,7 +285,7 @@ impl<'a> TextKeys<'a> {
         }
     }
 }
-unsafe fn compact_str_fits(
+fn compact_str_fits(
     c: &mut CompactGroups,
     g: &CSiftAggGroup,
     kv: VecView<'_>,
@@ -393,7 +393,7 @@ pub unsafe fn sift_rs_group_compact_batch(
         if set.cmp_off {
             return Ok((0, 0));
         }
-        let groups = unsafe { compact_new(g, set)? };
+        let groups = compact_new(g, set)?;
         set.cmp_off = groups.is_null();
         // SAFETY: the table is new.
         unsafe { set.own_compact(groups) };
@@ -417,13 +417,13 @@ pub unsafe fn sift_rs_group_compact_batch(
     };
     let reserve_ok = c.table.reserve(groups, budget);
     let text = c.text_key.map(|at| kvs[at]);
-    let keys = text.and_then(|v| unsafe { TextKeys::new(v.raw(), v.len()) });
+    let keys = text.and_then(|v| TextKeys::new(v.raw(), v.len()));
     let str_ok = if !reserve_ok {
         false
     } else if let Some(skv) = text {
-        let lim = unsafe { spill_arena_limit() };
+        let lim = spill_arena_limit();
         let str_budget = budget.min(lim);
-        unsafe { compact_str_fits(c, g, skv, keys, usize::from(n), str_budget)? }
+        compact_str_fits(c, g, skv, keys, usize::from(n), str_budget)?
     } else {
         true
     };

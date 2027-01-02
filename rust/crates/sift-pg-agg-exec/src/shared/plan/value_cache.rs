@@ -72,7 +72,7 @@ pub struct ValueCache<'a> {
 impl<'a> ValueCache<'a> {
     /// # Safety
     /// `cx` is a live memory context used by this cache alone, and the cache is not used after its reset or deletion.
-    pub unsafe fn new(cx: McxtRef<'a>, text: bool) -> Result<Self, SiftError> {
+    pub fn new(cx: McxtRef<'a>, text: bool) -> Result<Self, SiftError> {
         let slots = cx.zeroed_slice(VAL_CACHE_INIT_CAP)?;
         Ok(Self {
             cx,

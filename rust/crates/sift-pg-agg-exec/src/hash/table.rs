@@ -50,7 +50,7 @@ pub unsafe extern "C" fn sift_ht_match16(ctrl: *const u8, b: u8) -> u32 {
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ht_next_occupied_avx2(ht: Option<&CSiftSaltedHT>, mut pos: u32) -> u32 {
+pub extern "C" fn sift_ht_next_occupied_avx2(ht: Option<&CSiftSaltedHT>, mut pos: u32) -> u32 {
     use core::arch::x86_64::{
         __m128i, __m256i, _mm_loadu_si128, _mm_movemask_epi8, _mm256_loadu_si256, _mm256_movemask_epi8,
     };
@@ -316,7 +316,7 @@ fn ht_upsert_inline_slow(
     hash: u64,
     key: &[u64; 2],
 ) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
-    unsafe { ht_probe_insert(ht, hash, InsertKey::Inline(*key), false) }
+    ht_probe_insert(ht, hash, InsertKey::Inline(*key), false)
 }
 #[cold]
 #[inline(never)]
@@ -341,7 +341,7 @@ unsafe fn sse2_first_group_mask(ctrl: *const u8, pos: u32, hash: u64) -> u32 {
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD: bool>(
+pub(crate) fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD: bool>(
     ht: &mut CSiftSaltedHT,
     hash: u64,
     k: InsertKey,
@@ -423,16 +423,16 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
 }
 
 #[inline(always)]
-pub(crate) unsafe fn ht_probe_insert(
+pub(crate) fn ht_probe_insert(
     ht: &mut CSiftSaltedHT,
     hash: u64,
     k: InsertKey,
     lazy: bool,
 ) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     if sift_ht_use_simd.load(Ordering::Relaxed) {
-        unsafe { ht_probe_insert_with::<true, true>(ht, hash, k, lazy) }
+        ht_probe_insert_with::<true, true>(ht, hash, k, lazy)
     } else {
-        unsafe { ht_probe_insert_with::<true, false>(ht, hash, k, lazy) }
+        ht_probe_insert_with::<true, false>(ht, hash, k, lazy)
     }
 }
 pub(crate) fn init(
@@ -624,7 +624,7 @@ pub(crate) fn prefetch_probe(t: &CSiftSaltedHT, hash: u64) {
 }
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
-pub(crate) unsafe fn prefetch_wide_key(t: &CSiftSaltedHT, hash: u64) {
+pub(crate) fn prefetch_wide_key(t: &CSiftSaltedHT, hash: u64) {
     use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
     let pos = ((hash as u32) & t.mask) as usize;
     // SAFETY: `pos <= t.mask < t.capacity`; for an occupied slot in a wide-key table,

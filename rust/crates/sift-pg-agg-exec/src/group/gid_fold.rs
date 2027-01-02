@@ -26,7 +26,7 @@ pub struct CSliceFoldFallback {
     pub vbits: *const u64,
 }
 #[inline]
-pub(super) unsafe fn selected_float(v: &CSiftVec, row: usize) -> Result<f64, SiftError> {
+pub(super) fn selected_float(v: &CSiftVec, row: usize) -> Result<f64, SiftError> {
     match unsafe { SvecSlice::selected(v, row) } {
         Some(SvecSlice::F64(bits)) => Ok(f64::from_bits(bits[0])),
         _ => Err(SiftError::invariant("invalid float vector lane")),
@@ -173,7 +173,7 @@ pub(crate) unsafe fn set_slot_ext(set: &CAggSet, slot: *const CSiftAggSlot64) ->
         }
     }
 }
-unsafe fn gid_fold_fallback_or_count_star(
+fn gid_fold_fallback_or_count_star(
     set: &CAggSet,
     gslots: &[*mut CSiftAggSlot64],
     j: usize,
@@ -199,7 +199,7 @@ unsafe fn gid_fold_fallback_or_count_star(
     }
 }
 #[inline(never)]
-unsafe fn gid_fold_slice_noscratch(
+fn gid_fold_slice_noscratch(
     g: &CSiftAggGroup,
     set: &CAggSet,
     n: u16,

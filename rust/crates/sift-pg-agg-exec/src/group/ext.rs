@@ -180,14 +180,14 @@ unsafe fn varlena_bytes(p: *const u8) -> (*const u8, usize) {
     }
 }
 #[inline]
-unsafe fn tslot_bytes(s: &Acc) -> &[u8] {
+fn tslot_bytes(s: &Acc) -> &[u8] {
     let mut len = 0u32;
     unsafe {
         let ptr_b = crate::abi::inline::sift_tslot_bytes(ptr::from_ref(s).cast(), &raw mut len);
         opt_slice(ptr_b.cast(), len as usize)
     }
 }
-unsafe fn tslot_set(ar: &mut CSiftTextArena, s: &mut Acc, bytes: &[u8]) -> Result<(), SiftError> {
+fn tslot_set(ar: &mut CSiftTextArena, s: &mut Acc, bytes: &[u8]) -> Result<(), SiftError> {
     let (p, len) = (bytes.as_ptr(), bytes.len());
     unsafe {
         let room = ((s.aux as u64) >> 8) as usize;
@@ -216,20 +216,18 @@ unsafe fn tslot_set(ar: &mut CSiftTextArena, s: &mut Acc, bytes: &[u8]) -> Resul
         Ok(())
     }
 }
-unsafe fn tslot_offer(ar: &mut CSiftTextArena, s: &mut Acc, is_min: bool, bytes: &[u8]) -> Result<(), SiftError> {
-    unsafe {
-        if s.n > 0 {
-            let c = bytes.cmp(tslot_bytes(s));
-            let skip = if is_min { c != core::cmp::Ordering::Less } else { c != core::cmp::Ordering::Greater };
-            if skip {
-                s.n += 1;
-                return Ok(());
-            }
+fn tslot_offer(ar: &mut CSiftTextArena, s: &mut Acc, is_min: bool, bytes: &[u8]) -> Result<(), SiftError> {
+    if s.n > 0 {
+        let c = bytes.cmp(tslot_bytes(s));
+        let skip = if is_min { c != core::cmp::Ordering::Less } else { c != core::cmp::Ordering::Greater };
+        if skip {
+            s.n += 1;
+            return Ok(());
         }
-        tslot_set(ar, s, bytes)?;
-        s.n += 1;
-        Ok(())
     }
+    tslot_set(ar, s, bytes)?;
+    s.n += 1;
+    Ok(())
 }
 unsafe fn string_append(
     ar: &mut CSiftTextArena,
@@ -279,7 +277,7 @@ unsafe fn string_append(
         Ok(())
     }
 }
-pub unsafe fn fold_row(
+pub fn fold_row(
     ar: &mut CSiftTextArena,
     a: &CSiftAggCall,
     acc: &mut Acc,
@@ -351,7 +349,7 @@ pub unsafe fn sift_rs_group_ext_plain(
         status(batch, err)
     }
 }
-pub(crate) unsafe fn group_ext_merge_text(
+pub(crate) fn group_ext_merge_text(
     ar: &mut CSiftTextArena,
     a: &CSiftAggCall,
     d: &mut Acc,
@@ -380,43 +378,36 @@ pub unsafe fn sift_rs_group_ext_merge(
 ) -> SiftStatus {
     unsafe { status(group_ext_merge(g, a, &mut *d_raw, &*s_raw), err) }
 }
-pub(crate) unsafe fn group_ext_merge(
-    g: &mut CSiftAggGroup,
-    a: &CSiftAggCall,
-    d: &mut Acc,
-    s: &Acc,
-) -> Result<(), SiftError> {
-    unsafe {
-        let kind = a.kind;
-        match kind {
-            SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
-                mom_merge(d, s);
-                Ok(())
+pub(crate) fn group_ext_merge(g: &mut CSiftAggGroup, a: &CSiftAggCall, d: &mut Acc, s: &Acc) -> Result<(), SiftError> {
+    let kind = a.kind;
+    match kind {
+        SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
+            mom_merge(d, s);
+            Ok(())
+        }
+        SAGG_BOOL_OR | SAGG_BOOL_AND => {
+            if s.n != 0 {
+                let is_or = kind == SAGG_BOOL_OR;
+                d.v0 = if d.n == 0 {
+                    s.v0
+                } else if is_or {
+                    d.v0 | s.v0
+                } else {
+                    d.v0 & s.v0
+                };
+                d.n += s.n;
             }
-            SAGG_BOOL_OR | SAGG_BOOL_AND => {
-                if s.n != 0 {
-                    let is_or = kind == SAGG_BOOL_OR;
-                    d.v0 = if d.n == 0 {
-                        s.v0
-                    } else if is_or {
-                        d.v0 | s.v0
-                    } else {
-                        d.v0 & s.v0
-                    };
-                    d.n += s.n;
-                }
-                Ok(())
+            Ok(())
+        }
+        SAGG_COUNT_ROWS => {
+            merge_rows(d, s);
+            Ok(())
+        }
+        _ => {
+            if s.n == 0 {
+                return Ok(());
             }
-            SAGG_COUNT_ROWS => {
-                merge_rows(d, s);
-                Ok(())
-            }
-            _ => {
-                if s.n == 0 {
-                    return Ok(());
-                }
-                group_ext_merge_text(&mut g.tx, a, d, s, tslot_bytes(s))
-            }
+            group_ext_merge_text(&mut g.tx, a, d, s, tslot_bytes(s))
         }
     }
 }

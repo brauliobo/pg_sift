@@ -49,10 +49,10 @@ pub fn dist_by_row(a: &CSiftAggCall) -> bool {
     a.nxcols > 0 || !matches!(cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL) || agg_kind_valued(a.kind)
 }
 #[inline]
-pub unsafe fn dist_valued(g: &CSiftAggGroup, slot: u32) -> bool {
+pub fn dist_valued(g: &CSiftAggGroup, slot: u32) -> bool {
     unsafe { crate::abi::inline::group_dist_valued(g, slot) }
 }
-pub unsafe fn dist_set_budget(g_ref: &CSiftAggGroup, set: &CAggSet) -> u64 {
+pub fn dist_set_budget(g_ref: &CSiftAggGroup, set: &CAggSet) -> u64 {
     unsafe {
         let self_b = set.dstate.dist.as_ref().map_or(0, |d| d.bytes());
         let live = group_dist_live_bytes(g_ref);
@@ -155,7 +155,7 @@ pub(crate) unsafe fn group_dist_emit_mask(
 pub unsafe fn group_dist_key_hash(key: *const u8) -> u64 {
     unsafe { ptr::read_unaligned(key.cast::<DistKeyHdr>()).hash }
 }
-pub(crate) unsafe fn group_dist_dist_of(
+pub(crate) fn group_dist_dist_of(
     g: &mut CSiftAggGroup,
     index: SetIndex,
 ) -> Result<&mut crate::leaf::dist::DistinctWrap, sift_host::SiftError> {
@@ -214,7 +214,7 @@ pub unsafe fn flat_add(
     }
     Ok(())
 }
-unsafe fn prepare_dict_key(key: &mut crate::group::abi::CSiftBytes, i: usize, bytes: &[u8]) -> Result<(), SiftError> {
+fn prepare_dict_key(key: &mut crate::group::abi::CSiftBytes, i: usize, bytes: &[u8]) -> Result<(), SiftError> {
     if i & 4095 == 0 {
         crate::abi::pg_leaves::check_interrupts()?;
     }
@@ -228,7 +228,7 @@ pub(crate) struct DictIndex {
     pub(crate) slot: u32,
 }
 impl DictIndex {
-    pub(crate) unsafe fn entry(self, g: &mut CSiftAggGroup) -> Result<&mut DictSlot, SiftError> {
+    pub(crate) fn entry(self, g: &mut CSiftAggGroup) -> Result<&mut DictSlot, SiftError> {
         unsafe {
             let ds = &mut (*g.set_ptr(self.set.ordinal() as usize)).dstate;
             if ds.dict.is_null() {
@@ -239,7 +239,7 @@ impl DictIndex {
         }
     }
 
-    unsafe fn prepare(self, g: &mut CSiftAggGroup) -> Result<(), SiftError> {
+    fn prepare(self, g: &mut CSiftAggGroup) -> Result<(), SiftError> {
         unsafe {
             if self.entry(g)?.seen.is_none() {
                 let base = if g.dist_put.is_none() { g.dist_budget / 2 } else { sift_r3_dist_hash_budget() };
@@ -251,7 +251,7 @@ impl DictIndex {
         }
     }
 
-    pub(crate) unsafe fn update<T>(
+    pub(crate) fn update<T>(
         self,
         g: &mut CSiftAggGroup,
         run: impl FnOnce(&mut SiftRsDictSeen) -> T,
@@ -274,7 +274,7 @@ impl DictIndex {
         }
     }
 }
-pub unsafe fn group_dist_dict_only(g: &CSiftAggGroup) -> bool {
+pub fn group_dist_dict_only(g: &CSiftAggGroup) -> bool {
     unsafe {
         let spec = &*g.spec;
         g.nsets() == 1
@@ -290,7 +290,7 @@ pub unsafe fn group_dist_dict_only(g: &CSiftAggGroup) -> bool {
 pub unsafe fn group_dist_dict_fits(src: *const CSiftDictSrc) -> bool {
     unsafe { sift_dictseen_fits(src) }
 }
-pub unsafe fn sift_rs_group_dist_dict_part(
+pub fn sift_rs_group_dist_dict_part(
     g: &mut CSiftAggGroup,
     attno: i32,
     src: &CSiftDictSrc,
@@ -312,7 +312,7 @@ pub unsafe fn sift_rs_group_dist_dict_part(
     }
     Ok(())
 }
-pub(crate) unsafe fn group_dist_dict_drain(
+pub(crate) fn group_dist_dict_drain(
     g: &mut CSiftAggGroup,
     mut emit: impl FnMut(&mut CSiftAggGroup, u32, u32, &[u8]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
@@ -342,7 +342,7 @@ pub(crate) unsafe fn group_dist_dict_drain(
     }
     Ok(())
 }
-pub unsafe fn group_dist_dict_load(g: &CSiftAggGroup) -> u64 {
+pub fn group_dist_dict_load(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let nd = g.ndist().max(0) as usize;
         let mut n = 0u64;

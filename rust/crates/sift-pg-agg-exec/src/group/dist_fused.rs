@@ -42,7 +42,7 @@ fn row_arm_mask(fg: &CAggFusedGroup, frows: Option<&[u64]>, r: u16) -> u64 {
     }
     mask
 }
-unsafe fn fused_try_add_batch(
+fn fused_try_add_batch(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
@@ -83,7 +83,7 @@ unsafe fn fused_try_add_batch(
         Ok(done)
     }
 }
-unsafe fn fused_flush_tile(
+fn fused_flush_tile(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
@@ -103,7 +103,7 @@ unsafe fn fused_flush_tile(
     }
     Ok(())
 }
-unsafe fn fused_tile_push(
+fn fused_tile_push(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
@@ -120,7 +120,7 @@ unsafe fn fused_tile_push(
     t.sidx[idx] = k;
     t.m += 1;
     if t.m == FUSED_TILE_LEN {
-        let res = unsafe { fused_flush_tile(g, set_index, f, t) };
+        let res = fused_flush_tile(g, set_index, f, t);
         t.m = 0;
         return res;
     }
@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_group_dist_fused_direct_slice(
     }
 }
 
-pub unsafe fn sift_rs_group_dist_fused_group_arms(
+pub fn sift_rs_group_dist_fused_group_arms(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
@@ -189,7 +189,7 @@ pub unsafe fn sift_rs_group_dist_fused_group_arms(
     }
 }
 #[inline]
-unsafe fn fused_emit_or_push(
+fn fused_emit_or_push(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
@@ -207,15 +207,15 @@ unsafe fn fused_emit_or_push(
         }
     }
 }
-unsafe fn fused_finish_tile(
+fn fused_finish_tile(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
     t: &FusedTile,
 ) -> Result<(), sift_host::SiftError> {
-    if t.m > 0 { unsafe { fused_flush_tile(g, set_index, f, t) } } else { Ok(()) }
+    if t.m > 0 { fused_flush_tile(g, set_index, f, t) } else { Ok(()) }
 }
-pub unsafe fn sift_rs_group_dist_fused_plain_arms(
+pub fn sift_rs_group_dist_fused_plain_arms(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
@@ -334,7 +334,7 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
     let args = unsafe { opt_slice(argvec.cast::<Option<&CSiftVec>>(), (*(*g.spec).calls).len()) };
     run_dist_fused(g, set_index, f, args, FusedMode::Plain(bs), err)
 }
-pub unsafe fn sift_rs_group_dist_fused_single(
+pub fn sift_rs_group_dist_fused_single(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     j: i32,
@@ -368,7 +368,7 @@ pub unsafe fn sift_rs_group_dist_fused_single(
         fused_finish_tile(g, set_index, f, &t)
     }
 }
-pub(crate) unsafe fn group_dist_fused_merge_batch(
+pub(crate) fn group_dist_fused_merge_batch(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,

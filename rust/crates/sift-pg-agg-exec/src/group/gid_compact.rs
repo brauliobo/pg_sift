@@ -33,7 +33,7 @@ fn update_float(state: &[Cell<u64>; 4], change: impl FnOnce(&mut Acc)) {
     change(&mut acc);
     state.iter().zip(acc.words()).for_each(|(cell, word)| cell.set(word));
 }
-pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
+pub(crate) fn sift_rs_group_compact_gid_fold(
     c: &mut CompactGroups,
     g: &CSiftAggGroup,
     slots: &[usize],

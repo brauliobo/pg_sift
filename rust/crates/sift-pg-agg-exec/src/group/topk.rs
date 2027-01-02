@@ -87,7 +87,7 @@ fn rows_cmp(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<i32, SiftError> {
 fn row_after(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<bool, SiftError> {
     rows_cmp(t, a, b).map(|c| c > 0)
 }
-unsafe fn restore_top(t: &CSiftGTopK, n: usize) -> Result<(), SiftError> {
+fn restore_top(t: &CSiftGTopK, n: usize) -> Result<(), SiftError> {
     try_sift_down(unsafe { opt_slice_mut(t.rows, n) }, 0, |a, b| row_after(t, a, b))
 }
 pub unsafe fn grow_pg_array<T>(
@@ -102,13 +102,7 @@ pub unsafe fn grow_pg_array<T>(
     *cap = new_cap;
     Ok(())
 }
-unsafe fn fill_row(
-    t: &mut CSiftGTopK,
-    r: &mut TopRow,
-    values: *const u64,
-    isnull: *const bool,
-    total: u64,
-) -> Result<(), SiftError> {
+fn fill_row(t: &mut CSiftGTopK, r: &mut TopRow, values: &[u64], isnull: &[bool], total: u64) -> Result<(), SiftError> {
     let ncols = t.natts as usize;
     unsafe {
         if r.values.is_null() {
@@ -128,7 +122,7 @@ unsafe fn fill_row(
             r.vbuf = nb.cast();
             r.vcap = cap;
         }
-        gtopk_row(t, opt_slice(values, ncols), opt_slice(isnull, ncols), Some(r)).map(|_| ())
+        gtopk_row(t, values, isnull, Some(r)).map(|_| ())
     }
 }
 fn row_free(t: &mut CSiftGTopK, r: &TopRow) {
@@ -164,7 +158,7 @@ fn tie_add(t: &mut CSiftGTopK, r: TopRow) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn ties_put(t: &mut CSiftGTopK, values: *const u64, isnull: *const bool, total: u64) -> Result<(), SiftError> {
+fn ties_put(t: &mut CSiftGTopK, values: &[u64], isnull: &[bool], total: u64) -> Result<(), SiftError> {
     unsafe {
         let (mut fresh, old) = (TopRow::default(), *t.rows);
         fill_row(t, &mut fresh, values, isnull, total)?;
@@ -317,16 +311,16 @@ pub unsafe fn sift_rs_gtopk_put(t: &mut CSiftGTopK, values: *const u64, isnull: 
                 t.rows = nr.cast();
             }
             let mut row = TopRow::default();
-            fill_row(t, &mut row, values, isnull, total)?;
+            fill_row(t, &mut row, vals, nulls, total)?;
             *t.rows.add(t.n as usize) = row;
             t.n += 1;
             return try_sift_up(opt_slice_mut(t.rows, t.n as usize), |a, b| row_after(t, a, b));
         }
         if t.ties {
-            return ties_put(t, values, isnull, total);
+            return ties_put(t, vals, nulls, total);
         }
         let mut root = *t.rows;
-        fill_row(t, &mut root, values, isnull, total)?;
+        fill_row(t, &mut root, vals, nulls, total)?;
         *t.rows = root;
         restore_top(t, t.n as usize)
     }
@@ -381,9 +375,10 @@ pub unsafe fn sift_rs_gtopk_next(t_ptr: *mut CSiftGTopK) -> Result<Option<(*cons
         let (values, flags) = sift_r3_gtopk_sort_next(t)?;
         let (vals, nulls) = (values.as_ptr(), flags.as_ptr());
         if t.ties && t.at == t.k {
-            let total = gtopk_row(t, opt_slice(vals, t.natts as usize), opt_slice(nulls, t.natts as usize), None)?;
+            let (vs, ns) = (opt_slice(vals, t.natts as usize), opt_slice(nulls, t.natts as usize));
+            let total = gtopk_row(t, vs, ns, None)?;
             let mut bar = t.bar;
-            fill_row(t, &mut bar, vals, nulls, total)?;
+            fill_row(t, &mut bar, vs, ns, total)?;
             t.bar = bar;
         } else if t.ties && t.at > t.k {
             let probe = TopRow { values: vals.cast_mut(), isnull: nulls.cast_mut(), vbuf: ptr::null_mut(), vcap: 0 };

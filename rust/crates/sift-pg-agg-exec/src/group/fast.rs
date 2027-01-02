@@ -77,7 +77,7 @@ fn grow_cap(cur: usize, need: usize) -> Option<usize> {
 }
 #[cold]
 #[inline(never)]
-unsafe fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
+fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     let new_cap = grow_cap(wb.cap, need).ok_or_else(|| {
         SiftError::limit("the keys of a batch of groups exceed MaxAllocSize", "Group by a shorter value.")
     })?;
@@ -86,11 +86,11 @@ unsafe fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), Si
     Ok(())
 }
 #[inline(always)]
-unsafe fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
+fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     if need <= wb.cap {
         return Ok(());
     }
-    unsafe { batch_room_grow(wb, need) }
+    batch_room_grow(wb, need)
 }
 impl CSiftPackSpec {
     pub fn plan(widths: &[u8], signs: &[bool]) -> Option<Self> {
@@ -170,11 +170,10 @@ pub unsafe fn sift_wide_batch_free(wb: *mut CSiftWideBatch) {
 }
 fn append_dict32_code(b: &mut CSiftWideBatch, at: &mut usize, kv: &VecView<'_>, code: usize) -> Result<(), SiftError> {
     let bytes = kv.dict().map_or(&[][..], |d| d.entry(code));
-    let (mut buf, mut cap) = (b.buf, b.cap);
-    unsafe { write_len_bytes(b, &mut buf, &mut cap, at, bytes.as_ptr(), bytes.len() as u32) }
+    write_len_bytes(b, at, bytes)
 }
-unsafe fn upsert_strview_pass(
-    ht: *mut CSiftSaltedHT,
+fn upsert_strview_pass(
+    ht: &mut CSiftSaltedHT,
     v: &VecView<'_>,
     sel: &[u16],
     hash: &mut [u64],
@@ -191,7 +190,7 @@ unsafe fn upsert_strview_pass(
             }
             let hk = hash[k];
             let (slot, _) = if is_null {
-                ht_probe_insert(&mut *ht, hk, InsertKey::Wide(ptr::null(), 0, ptr::null(), 0, 1), true)?
+                ht_probe_insert(ht, hk, InsertKey::Wide(ptr::null(), 0, ptr::null(), 0, 1), true)?
             } else {
                 let sv = &views[r];
                 let bytes = sv.as_bytes();
@@ -203,59 +202,29 @@ unsafe fn upsert_strview_pass(
     }
 }
 #[inline(always)]
-unsafe fn ensure_cached_room(
-    b: &mut CSiftWideBatch,
-    buf: &mut *mut u8,
-    cap: &mut usize,
-    need: usize,
-) -> Result<(), SiftError> {
-    if need > *cap {
-        unsafe { batch_room_grow(b, need)? };
-        *buf = b.buf;
-        *cap = b.cap;
-    }
-    Ok(())
-}
-#[inline(always)]
-unsafe fn write_len_bytes(
-    b: &mut CSiftWideBatch,
-    buf: &mut *mut u8,
-    cap: &mut usize,
-    at: &mut usize,
-    src: *const u8,
-    slen: u32,
-) -> Result<(), SiftError> {
-    let need = *at + 4 + slen as usize;
+fn write_len_bytes(b: &mut CSiftWideBatch, at: &mut usize, src: &[u8]) -> Result<(), SiftError> {
+    let slen = src.len() as u32;
+    let need = *at + 4 + src.len();
+    batch_room(b, need)?;
     unsafe {
-        ensure_cached_room(b, buf, cap, need)?;
-        ptr::write_unaligned((*buf).add(*at).cast::<u32>(), slen);
-        if slen > 0 {
-            sift_pg_base::guard::copy_opt(src, (*buf).add(*at + 4), slen as usize);
+        ptr::write_unaligned(b.buf.add(*at).cast::<u32>(), slen);
+        if !src.is_empty() {
+            sift_pg_base::guard::write_slice(b.buf.add(*at + 4), src);
         }
     }
     *at = need;
     Ok(())
 }
 #[inline(always)]
-unsafe fn append_meta_key(
-    b: &mut CSiftWideBatch,
-    buf: &mut *mut u8,
-    cap: &mut usize,
-    at: &mut usize,
-    v: &VecView<'_>,
-    r: usize,
-) -> Result<(), SiftError> {
-    unsafe {
-        if v.ty() == SVEC_DICT32 || v.ty() == SVEC_STRVIEW {
-            let bytes = v.str_at(r);
-            return write_len_bytes(b, buf, cap, at, bytes.as_ptr(), bytes.len() as u32);
-        }
-        let need = *at + 8;
-        ensure_cached_room(b, buf, cap, need)?;
-        ptr::write_unaligned((*buf).add(*at).cast::<i64>(), v.int_at(r));
-        *at = need;
-        Ok(())
+fn append_meta_key(b: &mut CSiftWideBatch, at: &mut usize, v: &VecView<'_>, r: usize) -> Result<(), SiftError> {
+    if v.ty() == SVEC_DICT32 || v.ty() == SVEC_STRVIEW {
+        return write_len_bytes(b, at, v.str_at(r));
     }
+    let need = *at + 8;
+    batch_room(b, need)?;
+    unsafe { ptr::write_unaligned(b.buf.add(*at).cast::<i64>(), v.int_at(r)) };
+    *at = need;
+    Ok(())
 }
 pub unsafe fn wide_batch_build(
     b: &mut CSiftWideBatch,
@@ -300,14 +269,13 @@ pub unsafe fn wide_batch_build(
         let off_s = crate::guard::opt_slice_mut(off_ptr, n_usize);
         let len_s = crate::guard::opt_slice_mut(len_ptr, n_usize);
         let nulls_s = crate::guard::opt_slice_mut(nulls_ptr, n_usize);
-        let (mut buf, mut cap) = (b.buf, b.cap);
         if all_fixed && all_valid {
             let row_bytes = nk_usize * 8;
             for (k, &r16) in sel_s.iter().enumerate() {
                 let r = usize::from(r16);
                 let start = at;
                 for m in metas {
-                    ptr::write_unaligned(buf.add(at).cast::<i64>(), m.int_at(r));
+                    ptr::write_unaligned(b.buf.add(at).cast::<i64>(), m.int_at(r));
                     at += 8;
                 }
                 off_s[k] = start as u32;
@@ -319,7 +287,7 @@ pub unsafe fn wide_batch_build(
                 let r = usize::from(r16);
                 let start = at;
                 for m in metas {
-                    append_meta_key(b, &mut buf, &mut cap, &mut at, m, r)?;
+                    append_meta_key(b, &mut at, m, r)?;
                 }
                 off_s[k] = start as u32;
                 len_s[k] = (at - start) as u32;
@@ -334,10 +302,10 @@ pub unsafe fn wide_batch_build(
                     if !m.is_valid(r) {
                         nulls |= 1u64 << i;
                     } else if all_fixed {
-                        ptr::write_unaligned(buf.add(at).cast::<i64>(), m.int_at(r));
+                        ptr::write_unaligned(b.buf.add(at).cast::<i64>(), m.int_at(r));
                         at += 8;
                     } else {
-                        append_meta_key(b, &mut buf, &mut cap, &mut at, m, r)?;
+                        append_meta_key(b, &mut at, m, r)?;
                     }
                 }
                 off_s[k] = start as u32;
@@ -345,7 +313,7 @@ pub unsafe fn wide_batch_build(
                 nulls_s[k] = nulls;
             }
         }
-        let buf_s = crate::guard::opt_slice(buf, at);
+        let buf_s = crate::guard::opt_slice(b.buf, at);
         let hash_s = crate::guard::opt_slice_mut(hash_ptr, n_usize);
         if !sift_simd::agg::wide_batch_hash_hw(buf_s, off_s, len_s, nulls_s, hash_s) {
             for k in 0..n_usize {
@@ -367,20 +335,19 @@ pub unsafe fn sift_rs_wide_batch_upsert(
 ) -> SiftStatus {
     unsafe { crate::common::status(wide_batch_upsert(ht, wb, n, slots), err) }
 }
-unsafe fn wide_batch_upsert_loop<const USE_SIMD: bool>(
+fn wide_batch_upsert_loop<const USE_SIMD: bool>(
     ht: &mut CSiftSaltedHT,
     b: &CSiftWideBatch,
-    n: usize,
-    slots: *mut *mut CSiftAggSlot64,
+    slots_s: &mut [*mut CSiftAggSlot64],
 ) -> Result<(), SiftError> {
+    let n = slots_s.len();
     // SAFETY: caller reserved `ht` for `n` rows so `ht.ctrl`/`ht.slots` do not reallocate,
-    // and `b.{hash,off,len,nulls}` + `slots` are valid for `n` elements.
+    // and `b.{hash,off,len,nulls}` are valid for `n` elements.
     unsafe {
         let hashes = crate::guard::opt_slice(b.hash, n);
         let offs = crate::guard::opt_slice(b.off, n);
         let lens = crate::guard::opt_slice(b.len, n);
         let null_s = crate::guard::opt_slice(b.nulls, n);
-        let slots_s = crate::guard::opt_slice_mut(slots, n);
         #[cfg(target_arch = "x86_64")]
         const PREFETCH_PROBE_AHEAD: usize = 12;
         #[cfg(target_arch = "x86_64")]
@@ -419,11 +386,11 @@ pub(crate) unsafe fn wide_batch_upsert(
     unsafe {
         reserve_batch(&mut *ht, u32::from(n))?;
         let b = &*wb;
-        let n_us = usize::from(n);
+        let slots_s = crate::guard::opt_slice_mut(slots, usize::from(n));
         if sift_ht_use_simd.load(core::sync::atomic::Ordering::Relaxed) {
-            wide_batch_upsert_loop::<true>(&mut *ht, b, n_us, slots)
+            wide_batch_upsert_loop::<true>(&mut *ht, b, slots_s)
         } else {
-            wide_batch_upsert_loop::<false>(&mut *ht, b, n_us, slots)
+            wide_batch_upsert_loop::<false>(&mut *ht, b, slots_s)
         }
     }
 }
@@ -599,9 +566,9 @@ pub(crate) unsafe fn str_batch_upsert(
         let vv = VecView::with_len(v_ref, max_row);
         let hash_s = crate::guard::opt_slice_mut(hash, n_usize);
         let slots_s = crate::guard::opt_slice_mut(slots, n_usize);
-        upsert_strview_pass(ht, &vv, sel_s, hash_s, slots_s, Some(nh))?;
+        upsert_strview_pass(&mut *ht, &vv, sel_s, hash_s, slots_s, Some(nh))?;
         if (*ht).gen_id() != gen0 {
-            return upsert_strview_pass(ht, &vv, sel_s, hash_s, slots_s, None);
+            return upsert_strview_pass(&mut *ht, &vv, sel_s, hash_s, slots_s, None);
         }
         Ok(())
     }

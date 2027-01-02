@@ -93,7 +93,7 @@ pub(crate) unsafe fn group_rec_state(
 fn bulk_bytes_calc(nkeys: usize, naggs: usize, n: u64) -> u64 {
     n.saturating_mul((nkeys * size_of::<i64>() + size_of::<u64>() + naggs * size_of::<Acc>()) as u64)
 }
-pub unsafe fn sift_agg_group_bulk_begin(g: &mut CSiftAggGroup, records: u64) -> bool {
+pub fn sift_agg_group_bulk_begin(g: &mut CSiftAggGroup, records: u64) -> bool {
     let (g, spec, set0_nk) = unsafe {
         let spec = &*g.spec;
         let set0_nk = (*g.set_ptr(0)).nk;
@@ -135,13 +135,13 @@ pub unsafe fn sift_agg_group_bulk_begin(g: &mut CSiftAggGroup, records: u64) -> 
     g.bulk = Box::into_raw(b).cast();
     true
 }
-pub unsafe fn sift_agg_group_bulk_end(g: &mut CSiftAggGroup) {
+pub fn sift_agg_group_bulk_end(g: &mut CSiftAggGroup) {
     let b = g.bulk.cast::<RsAggBulk>();
     if !b.is_null() {
         unsafe { (*b).open = false };
     }
 }
-pub unsafe fn group_bulk_bytes(g: &CSiftAggGroup) -> u64 {
+pub fn group_bulk_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let b = g.bulk.cast::<RsAggBulk>();
         if b.is_null() {
@@ -152,7 +152,7 @@ pub unsafe fn group_bulk_bytes(g: &CSiftAggGroup) -> u64 {
         }
     }
 }
-pub unsafe fn group_bulk_free(g: &mut CSiftAggGroup) {
+pub fn group_bulk_free(g: &mut CSiftAggGroup) {
     unsafe {
         let b = g.bulk.cast::<RsAggBulk>();
         if !b.is_null() {
@@ -184,7 +184,7 @@ pub unsafe fn sift_rs_group_bulk_alloc_slot(g: &mut CSiftAggGroup, key: *const i
         b.acc.as_mut_ptr().add(abase)
     }
 }
-pub unsafe fn sift_rs_group_bulk_needs_flush(g: &CSiftAggGroup) -> bool {
+pub fn sift_rs_group_bulk_needs_flush(g: &CSiftAggGroup) -> bool {
     unsafe {
         if g.bulk.is_null() {
             return false;

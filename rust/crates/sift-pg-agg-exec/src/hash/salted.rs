@@ -141,7 +141,7 @@ impl CSiftSaltedHT {
     /// `slot` must be an occupied slot of this table.
     #[cfg(feature = "host-pg")]
     #[inline]
-    pub(super) unsafe fn wide_key_bytes<'a>(&'a self, slot: &'a CSiftAggSlot64) -> &'a [u8] {
+    pub(super) fn wide_key_bytes<'a>(&'a self, slot: &'a CSiftAggSlot64) -> &'a [u8] {
         if !self.key_is_wide {
             return &[];
         }
@@ -187,7 +187,7 @@ impl CSiftSaltedHT {
     /// # Safety
     /// It is used only while [`gen_id`](Self::gen_id) stays the same.
     #[inline]
-    pub const unsafe fn slot_ptr(&self, at: u32) -> *mut CSiftAggSlot64 {
+    pub const fn slot_ptr(&self, at: u32) -> *mut CSiftAggSlot64 {
         self.slots.wrapping_add(at as usize)
     }
     /// The aggregate state of a group of this table.
@@ -216,7 +216,7 @@ impl CSiftSaltedHT {
     /// # Safety
     /// `ext_idx` is below [`ext_used`](Self::ext_used), and no group is added while the address is used.
     #[inline]
-    pub const unsafe fn state_ptr_at(&self, ext_idx: u32) -> *mut u8 {
+    pub const fn state_ptr_at(&self, ext_idx: u32) -> *mut u8 {
         self.ext_slab.wrapping_add(ext_idx as usize * self.ext_stride as usize)
     }
     /// The address of the state of a group, for a writer that cannot borrow the table.

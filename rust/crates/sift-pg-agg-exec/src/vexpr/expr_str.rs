@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_vx_derive(
         }
     }
 }
-pub unsafe extern "C" fn sift_vx_affine_check_range(
+pub extern "C" fn sift_vx_affine_check_range(
     key: Option<&CSiftVec>,
     bs: Option<&CSiftBatchSel>,
     lo: i64,
