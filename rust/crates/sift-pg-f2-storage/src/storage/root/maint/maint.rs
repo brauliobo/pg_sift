@@ -66,10 +66,9 @@ pub fn sift_f2_part_chunk_refs(
         Ok(())
     }
 }
-pub extern "C" fn sift_f2_check_relation(ck: &mut SiftCheck, rel: &HostRel) {
-    crate::storage::root::root_call(rel, || unsafe {
-        host_result!(f2e_check_relation(ck.as_ptr().cast(), rel.as_ptr()))
-    });
+pub extern "C" fn sift_f2_check_relation(ck: Option<&mut SiftCheck>, rel: &HostRel) {
+    let ck = ck.map_or(core::ptr::null_mut(), |ck| ck.as_ptr().cast());
+    crate::storage::root::root_call(rel, || unsafe { host_result!(f2e_check_relation(ck, rel.as_ptr())) });
 }
 pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     crate::storage::root::root_global_call(|| {
