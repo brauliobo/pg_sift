@@ -102,7 +102,7 @@ pub fn sift_r3_rows_sort_end(r: &mut CSiftAggRows) {
         }
     }
 }
-pub unsafe fn sift_r3_rows_text_datum(text: &[u8], sbuf: &mut [u8; 127]) -> Result<u64, sift_host::SiftError> {
+pub fn sift_r3_rows_text_datum(text: &[u8], sbuf: &mut [u8; 127]) -> Result<u64, sift_host::SiftError> {
     let mut text_datum = 0;
     unsafe {
         crate::guard::call_host(|eb| {
@@ -117,7 +117,7 @@ pub unsafe fn sift_r3_rows_text_datum(text: &[u8], sbuf: &mut [u8; 127]) -> Resu
     }
     Ok(text_datum)
 }
-pub unsafe fn sift_r3_rows_key_datum(
+pub fn sift_r3_rows_key_datum(
     spec: &CSiftAggSpec,
     base_typid: u32,
     k: i32,

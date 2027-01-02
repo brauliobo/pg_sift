@@ -37,15 +37,11 @@ pub struct CSiftAggParTopK {
     run: *mut crate::topn::topk_run::CSiftAggTopKRun,
     drained: bool,
 }
-pub unsafe fn sift_agg_par_topk_new(
-    cx: *mut HostMemCtx,
-    sp: &CSiftAggSpec,
-    desc: *mut sift_abi::PgTupleDesc,
-) -> *mut CSiftAggParTopK {
+pub fn sift_agg_par_topk_new(cx: &HostMemCtx, sp: &CSiftAggSpec, desc: &sift_abi::PgTupleDesc) -> *mut CSiftAggParTopK {
     unsafe {
         pwt_pg_entry(|| {
-            let t = mcxt_alloc0(&*cx.cast(), size_of::<CSiftAggParTopK>())?.cast::<CSiftAggParTopK>();
-            (*t).run = sift_agg_topk_run_new(&*cx, &*sp, &*desc)?.as_ptr();
+            let t = mcxt_alloc0(cx, size_of::<CSiftAggParTopK>())?.cast::<CSiftAggParTopK>();
+            (*t).run = sift_agg_topk_run_new(cx, sp, desc)?.as_ptr();
             Ok(t)
         })
     }
@@ -208,7 +204,7 @@ extern "C" fn guarded_abort_cb() {
         }
     });
 }
-pub unsafe fn par_guarded_run<F: FnOnce(&mut CSiftAggParRun) -> Result<(), SiftError>>(
+pub fn par_guarded_run<F: FnOnce(&mut CSiftAggParRun) -> Result<(), SiftError>>(
     r: &mut CSiftAggParRun,
     body: F,
 ) -> Result<(), SiftError> {

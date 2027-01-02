@@ -418,7 +418,7 @@ pub unsafe fn sift_str_batch_upsert(
     unsafe { crate::common::pg_run_void(|| str_batch_upsert(ht, &*kv, sl, n, h, s)) };
 }
 pub fn group_sets_settle(g: &mut CSiftAggGroup) {
-    unsafe { crate::common::pg_run_void(|| group_sets_settle_rs(g)) };
+    crate::common::pg_run_void(|| group_sets_settle_rs(g));
 }
 pub unsafe fn group_compact_batch(
     g: &mut CSiftAggGroup,

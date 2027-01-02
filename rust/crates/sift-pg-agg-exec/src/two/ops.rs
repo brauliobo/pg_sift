@@ -106,14 +106,21 @@ fn read_cost(
         Ok((cost, oid))
     }
 }
-pub(super) unsafe fn append_int(list: *mut PgList, item: c_int) -> Result<*mut PgList, SiftError> {
-    unsafe { c_try(|| lappend_int(list, item)) }
+pub(super) fn append_int(list: Option<&mut PgList>, item: c_int) -> Result<*mut PgList, SiftError> {
+    unsafe { c_try(|| lappend_int(list.map_or(ptr::null_mut(), ptr::from_mut), item)) }
 }
-pub(super) unsafe fn append_oid(list: *mut PgList, oid: u32) -> Result<*mut PgList, SiftError> {
-    unsafe { c_try(|| lappend_oid(list, oid)) }
+pub(super) fn append_oid(list: Option<&mut PgList>, oid: u32) -> Result<*mut PgList, SiftError> {
+    unsafe { c_try(|| lappend_oid(list.map_or(ptr::null_mut(), ptr::from_mut), oid)) }
 }
-pub(super) unsafe fn list_contains(list: *mut PgList, item: *mut c_void) -> Result<bool, SiftError> {
-    unsafe { c_try(|| list_member(list, item)) }
+pub(super) fn list_contains(list: Option<&PgList>, item: Option<PgRef<'_, c_void>>) -> Result<bool, SiftError> {
+    unsafe {
+        c_try(|| {
+            list_member(
+                list.map_or(ptr::null_mut(), |l| ptr::from_ref(l).cast_mut()),
+                item.map_or(ptr::null(), |i| i.as_ptr().cast_const()),
+            )
+        })
+    }
 }
 pub(super) fn contains_vars(expr: Option<&sift_abi::PgNode>) -> Result<bool, SiftError> {
     let Some(expr) = expr else { return Ok(false) };
@@ -279,13 +286,13 @@ pub(super) unsafe fn cheapest_cost(
 }
 pub(super) fn drop_slot(slot: &mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {
-        c_try(|| ExecDropSingleTupleTableSlot(slot))?;
+        c_try(|| ExecDropSingleTupleTableSlot(slot.as_ptr()))?;
         Ok(())
     }
 }
 pub(super) fn clear_slot(slot: &mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {
-        let _ = c_try(|| ExecStoreAllNullTuple(slot))?;
+        let _ = c_try(|| ExecStoreAllNullTuple(slot.as_ptr()))?;
         Ok(())
     }
 }
@@ -415,10 +422,12 @@ pub(super) fn stream_specs(specs: &[&CSiftAggSpec]) -> Result<bool, SiftError> {
         c_try(|| f(specs.as_ptr().cast(), specs.len() as c_int))
     }
 }
-pub(super) unsafe fn add_target(tl_ptr: &mut *mut PgList, expr: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub(super) fn add_target(tl_ptr: &mut *mut PgList, expr: Option<PgRef<'_, sift_abi::PgNode>>) -> Result<(), SiftError> {
     unsafe {
         let resno = (crate::abi::pg_leaves::list_len((*tl_ptr).cast::<PgList>().as_ref()) + 1) as i16;
-        let te = c_try(|| makeTargetEntry(expr.cast(), resno, ptr::null_mut(), false))?;
+        let te = c_try(|| {
+            makeTargetEntry(expr.map_or(ptr::null_mut(), |e| e.as_ptr().cast()), resno, ptr::null_mut(), false)
+        })?;
         *tl_ptr = c_try(|| crate::abi::pg_sys::lappend(*tl_ptr, te.cast()))?;
         Ok(())
     }

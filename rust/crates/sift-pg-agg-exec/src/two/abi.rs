@@ -171,10 +171,10 @@ pub unsafe fn pg_lappend(l: *mut PgList, datum: *mut u8) -> Result<*mut PgList, 
     )?))
 }
 pub unsafe fn pg_lappend_int(l: *mut PgList, val: c_int) -> Result<*mut PgList, SiftError> {
-    unsafe { super::ops::append_int(l, val) }
+    super::ops::append_int(unsafe { l.as_mut() }, val)
 }
 pub unsafe fn pg_lappend_oid(l: *mut PgList, val: u32) -> Result<*mut PgList, SiftError> {
-    unsafe { super::ops::append_oid(l, val) }
+    super::ops::append_oid(unsafe { l.as_mut() }, val)
 }
 pub unsafe fn pg_list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
     Ok(crate::abi::pg_leaves::u64_p(root_call(AstBridgeOp::ListCopy as u32, l as usize as u64, 0, 0)?))
@@ -193,7 +193,9 @@ pub unsafe fn pg_list_free(l: *mut PgList) {
     }
 }
 pub unsafe fn pg_list_member(l: *const PgList, datum: *const u8) -> Result<bool, SiftError> {
-    unsafe { super::ops::list_contains(l.cast_mut(), void_ptr(datum)) }
+    super::ops::list_contains(unsafe { l.as_ref() }, unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(void_ptr(datum))
+    })
 }
 fn pg_bms_call(op: AstBridgeOp, a: u64, b: u64, sub: u64, def: u64) -> u64 {
     unsafe {

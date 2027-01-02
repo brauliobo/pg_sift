@@ -47,21 +47,19 @@ pub fn sift_work_budget() -> u64 {
     (wm.max(1) as u64) * 1024
 }
 #[inline]
-pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> usize {
-    unsafe {
-        if need > PG_MAX_ALLOC_SIZE {
-            let label = sift_pg_base::guard::opt_cstr(what).unwrap_or("allocation");
-            let msg = format!(
-                "{} needs {} kB, more than one allocation holds ({} kB)",
-                label,
-                need / 1024,
-                PG_MAX_ALLOC_SIZE / 1024
-            );
-            pwt_pg_entry::<()>(|| Err(ereport_err(0, &msg, None, Some("Use shorter or fewer key and value columns."))));
-        }
-        let doubled = if cap > PG_MAX_ALLOC_SIZE / 2 { PG_MAX_ALLOC_SIZE } else { cap * 2 };
-        need.max(doubled).min(PG_MAX_ALLOC_SIZE)
+pub fn sift_alloc_grow(cap: usize, need: usize, what: &core::ffi::CStr) -> usize {
+    if need > PG_MAX_ALLOC_SIZE {
+        let label = what.to_str().unwrap_or("allocation");
+        let msg = format!(
+            "{} needs {} kB, more than one allocation holds ({} kB)",
+            label,
+            need / 1024,
+            PG_MAX_ALLOC_SIZE / 1024
+        );
+        pwt_pg_entry::<()>(|| Err(ereport_err(0, &msg, None, Some("Use shorter or fewer key and value columns."))));
     }
+    let doubled = if cap > PG_MAX_ALLOC_SIZE / 2 { PG_MAX_ALLOC_SIZE } else { cap * 2 };
+    need.max(doubled).min(PG_MAX_ALLOC_SIZE)
 }
 #[inline]
 fn with_budget_lock<R>(
@@ -364,7 +362,7 @@ pub fn fold_error(e: FoldErr) -> sift_host::SiftError {
 }
 #[inline]
 pub fn group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
-    unsafe { crate::group::dist_tiered::group_dist_live_bytes(g) }
+    crate::group::dist_tiered::group_dist_live_bytes(g)
 }
 #[inline]
 pub fn group_dist_valued(g: &CSiftAggGroup, slot: u32) -> bool {

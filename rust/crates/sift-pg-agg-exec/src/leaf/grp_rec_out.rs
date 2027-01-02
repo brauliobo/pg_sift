@@ -215,7 +215,7 @@ fn finish_scalar_agg_datum(g: &CSiftAggGroup, a: &CSiftAggCall, acc: &Acc) -> Re
     }
 }
 
-pub unsafe fn agg_datum(g: &CSiftAggGroup, a: &CSiftAggCall, acc: &Acc, mask: u32) -> Result<(u64, bool), SiftError> {
+pub fn agg_datum(g: &CSiftAggGroup, a: &CSiftAggCall, acc: &Acc, mask: u32) -> Result<(u64, bool), SiftError> {
     unsafe {
         let kind = a.kind;
         let datum = match kind {

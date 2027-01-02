@@ -85,15 +85,13 @@ pub const fn one_key(spec: &CSiftAggSpec) -> bool {
     spec.ntopk == 1 && !spec.topk_ties
 }
 fn by_code(spec: &CSiftAggSpec) -> bool {
-    unsafe {
-        let tk0 = spec.topk_item[0];
-        let key0 = &spec.keys[tk0.pos as usize];
-        key0.derive == 0
-            && key0.src != SAGG_SRC_DIM
-            && text_type(key0.typid)
-            && tk0.collid != 0
-            && sift_r3_ps_collate_is_c(tk0.collid)
-    }
+    let tk0 = spec.topk_item[0];
+    let key0 = &spec.keys[tk0.pos as usize];
+    key0.derive == 0
+        && key0.src != SAGG_SRC_DIM
+        && text_type(key0.typid)
+        && tk0.collid != 0
+        && sift_r3_ps_collate_is_c(tk0.collid)
 }
 pub fn sift_agg_rows_code_key(spec: &CSiftAggSpec, k: i32) -> bool {
     if !spec.rows || !by_code(spec) {

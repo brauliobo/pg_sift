@@ -88,13 +88,14 @@ pub unsafe extern "C" fn sift_par_words_sink(
 ) {
     unsafe { sift_rs_par_words_sink(&mut *(*arg.cast::<CSiftParWords>()).rs.cast(), &*bs, kv, av) };
 }
-pub unsafe fn sift_par_words_halted(w: *const CSiftParWords) -> bool {
-    unsafe { sift_rs_par_words_halted(&*(*w).rs.cast()) }
+pub fn sift_par_words_halted(w: &CSiftParWords) -> bool {
+    unsafe { sift_rs_par_words_halted(&*w.rs.cast()) }
 }
-pub unsafe fn sift_par_words_refused(w: *const CSiftParWords, err: *mut c_void) -> bool {
-    unsafe {
-        sift_rs_par_words_refused(&*(*w).rs.cast(), err.cast::<sift_pg_core::sys::runtime::shm_par::CShmErr>().as_mut())
-    }
+pub fn sift_par_words_refused(
+    w: &CSiftParWords,
+    err: Option<&mut sift_pg_core::sys::runtime::shm_par::CShmErr>,
+) -> bool {
+    unsafe { sift_rs_par_words_refused(&*w.rs.cast(), err) }
 }
 pub unsafe extern "C" fn sift_par_words_out(w: *const CSiftParWords, out: *mut SiftParGroupBatch) {
     unsafe { sift_rs_par_words_out(&*(*w).rs.cast(), &mut *out.cast()) };
@@ -189,10 +190,9 @@ pub(crate) unsafe fn resize_text(
         mcxt_alloc(&*ar.chunks.cast(), need).map(|p| p.cast())
     }
 }
-pub unsafe fn sift_tarena_reset(ar: *mut CSiftTextArena) {
+pub fn sift_tarena_reset(ar: &mut CSiftTextArena) {
     unsafe {
         pwt_pg_entry(|| {
-            let ar = &mut *ar;
             if !ar.chunks.is_null() {
                 c_try(|| MemoryContextReset(ar.chunks))?;
             }

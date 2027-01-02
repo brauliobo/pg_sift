@@ -131,7 +131,7 @@ fn in_group_context(
         result
     }
 }
-pub(crate) unsafe fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub(crate) fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     use super::direct::try_pg;
     unsafe {
         if !g.fold_owed {
@@ -190,10 +190,8 @@ pub(crate) unsafe fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), s
     }
 }
 pub(crate) fn group_sets_unfold_rs(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        group_sets_settle_rs(g)?;
-        g.fold_off = true;
-    }
+    group_sets_settle_rs(g)?;
+    g.fold_off = true;
     Ok(())
 }
 pub(crate) fn native_group_compact_flush(

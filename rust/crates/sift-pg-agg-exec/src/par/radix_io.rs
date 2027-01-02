@@ -152,16 +152,13 @@ pub fn radix_stage_slot_inner(l: &mut CSiftRadixLocal<'_>, hash: u64, len: u32) 
         None => Ok(ptr::null_mut()),
     }
 }
-pub unsafe fn sift_radix_put(l: &mut CSiftRadixLocal<'_>, hash: u64, rec: *const c_void, len: u32) {
+unsafe extern "C" fn local_put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
     unsafe {
         pwt_pg_entry(|| {
-            let bytes = crate::guard::opt_slice(rec.cast::<u8>(), len as usize);
-            radix_put_inner(l, hash, bytes)
+            let bytes = crate::guard::opt_slice(rec, len as usize);
+            radix_put_inner(&mut *arg.cast::<CSiftRadixLocal<'_>>(), hash, bytes)
         });
     }
-}
-unsafe extern "C" fn local_put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
-    unsafe { sift_radix_put(&mut *arg.cast::<CSiftRadixLocal<'_>>(), hash, rec.cast(), len) };
 }
 fn local_flush(l: &mut CSiftRadixLocal<'_>) -> Result<(), SiftError> {
     unsafe {

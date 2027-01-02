@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_agg_par_node_next(pn: *mut CSiftAggParNode, v: *mu
                         )
                     })?;
                     if (*pn.spec).topk > 0 {
-                        pn.topk = c_try(|| sift_agg_par_topk_new(pn.run_cx, &*pn.spec, pn.desc))?.cast();
+                        pn.topk = c_try(|| sift_agg_par_topk_new(&*pn.run_cx, &*pn.spec, &*pn.desc))?.cast();
                     }
                     let heap = if let Some(tk) = pn.topk.cast::<crate::par::exec::CSiftAggParTopK>().as_ref() {
                         sift_agg_par_topk_heap(tk)

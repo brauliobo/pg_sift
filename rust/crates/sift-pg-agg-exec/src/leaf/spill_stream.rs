@@ -61,7 +61,7 @@ pub(crate) fn sift_r3_sp_tx_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host
                     }
                 }
             }
-            crate::abi::handles::sift_tarena_reset(&raw mut g.tx);
+            crate::abi::handles::sift_tarena_reset(&mut g.tx);
             for s in 0..g.nsets() as usize {
                 let set = &*g.set_ptr(s);
                 if set.nk != 0 {

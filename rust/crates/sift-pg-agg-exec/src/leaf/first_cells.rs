@@ -332,12 +332,7 @@ pub fn sift_r3_cells_fold_row(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::guard::call_host(|err| sift_rs_group_fold_row(g, a, acc, v, ptr::null(), r, err)) }
 }
-pub unsafe fn sift_r3_win_f8_add_slow(
-    is_avg: bool,
-    is_f4: bool,
-    va: f64,
-    vb: f64,
-) -> Result<f64, sift_host::SiftError> {
+pub fn sift_r3_win_f8_add_slow(is_avg: bool, is_f4: bool, va: f64, vb: f64) -> Result<f64, sift_host::SiftError> {
     let op = 2 * usize::from(is_avg) + usize::from(is_f4);
     crate::host::nan_rule(op)
         .add(va, vb)

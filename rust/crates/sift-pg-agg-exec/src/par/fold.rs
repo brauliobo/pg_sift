@@ -188,7 +188,7 @@ pub unsafe fn combine_accs(
 pub fn rec_room(l: &mut CParLocal, len: usize) -> Result<*mut u8, SiftError> {
     unsafe {
         if len > l.rec_cap {
-            let nc = c_try(|| sift_alloc_grow(l.rec_cap, len, c"a record of a parallel aggregate".as_ptr()))?;
+            let nc = c_try(|| sift_alloc_grow(l.rec_cap, len, c"a record of a parallel aggregate"))?;
             l.rec = if !l.rec.is_null() {
                 sift_pg_base::pg::repalloc_checked(l.rec.cast(), nc)?.cast()
             } else {

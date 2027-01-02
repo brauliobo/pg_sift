@@ -65,7 +65,7 @@ pub fn group_group_bytes(g: &CSiftAggGroup) -> u64 {
         bytes
     }
 }
-pub unsafe fn sift_rs_group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
+pub fn sift_rs_group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let mut bytes = 0u64;
         let ndist = g.ndist().max(0) as usize;
@@ -86,7 +86,7 @@ pub unsafe fn sift_rs_group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
     }
 }
 pub fn sift_rs_group_dist_bytes(g: &CSiftAggGroup) -> u64 {
-    unsafe { g.dist_peak_bytes.max(sift_rs_group_dist_live_bytes(g)) }
+    g.dist_peak_bytes.max(sift_rs_group_dist_live_bytes(g))
 }
 pub unsafe fn group_slot_keys(
     g: &CSiftAggGroup,
@@ -509,7 +509,7 @@ pub(crate) fn recycle_sets(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftE
         Ok(())
     }
 }
-pub(crate) unsafe fn reset_state(g: &mut CSiftAggGroup, mode: c_int) -> Result<(), sift_host::SiftError> {
+pub(crate) fn reset_state(g: &mut CSiftAggGroup, mode: c_int) -> Result<(), sift_host::SiftError> {
     unsafe {
         let codes_in_flight = g.codes_in_flight;
         if mode != AGG_RESET_SPILL && codes_in_flight {
@@ -555,12 +555,10 @@ pub(crate) unsafe fn reset_state(g: &mut CSiftAggGroup, mode: c_int) -> Result<(
     }
 }
 pub(crate) fn native_values_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if g.sets().iter().any(|set| set.is_compact() || (set.nk > 0 && set.ht.count() > 0)) {
-            return Ok(());
-        }
-        reset_state(g, AGG_RESET_SPILL)
+    if g.sets().iter().any(|set| set.is_compact() || (set.nk > 0 && set.ht.count() > 0)) {
+        return Ok(());
     }
+    reset_state(g, AGG_RESET_SPILL)
 }
 pub extern "C" fn sift_rs_group_own_begin(
     sh: Option<&crate::abi::vec::CSiftRadixShape>,

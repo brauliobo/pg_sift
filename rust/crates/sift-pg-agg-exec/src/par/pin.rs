@@ -79,7 +79,10 @@ pub unsafe extern "C" fn sift_par_star_batch(
                 cnt,
             );
             sift_agg_pipe_run(w.pipe.cast(), w.fact, w.bs);
-            if sift_par_words_refused(w.words.cast(), err.cast()) {
+            if sift_par_words_refused(
+                &*w.words.cast(),
+                err.cast::<sift_pg_core::sys::runtime::shm_par::CShmErr>().as_mut(),
+            ) {
                 return false;
             }
         }
@@ -284,7 +287,10 @@ pub unsafe extern "C" fn sift_par_unnest_batch(
             }
             return false;
         }
-        if sift_par_words_refused(slot.words.cast(), err.cast()) {
+        if sift_par_words_refused(
+            &*slot.words.cast(),
+            err.cast::<sift_pg_core::sys::runtime::shm_par::CShmErr>().as_mut(),
+        ) {
             return false;
         }
         sift_par_words_out(slot.words.cast(), out.cast());

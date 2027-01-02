@@ -82,10 +82,6 @@ pub struct CSiftUnSlot {
 use crate::host::sift_agg_key_generic;
 use crate::host::{sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a};
 #[inline]
-unsafe fn sift_par_words_halted(w: *const c_void) -> bool {
-    unsafe { crate::abi::handles::sift_par_words_halted(w.cast()) }
-}
-#[inline]
 pub fn arena_alloc(a: &mut CSiftArena, n: usize, align: usize) -> *mut u8 {
     unsafe { a.alloc(n, align, false).cast() }
 }
@@ -166,7 +162,12 @@ pub(super) unsafe fn slot_pairs(
         let mut none = [0u64; VEC_WORDS];
         let mut pidx = [0; SIFT_UN_BATCH_UINT as usize];
         let mut eidx = [0; SIFT_UN_BATCH_UINT as usize];
-        while !sift_unnest_done(&input, &cur) && (halt.is_null() || !sift_par_words_halted(halt.cast())) {
+        while !sift_unnest_done(&input, &cur)
+            && !halt
+                .cast::<crate::abi::handles::CSiftParWords>()
+                .as_ref()
+                .is_some_and(crate::abi::handles::sift_par_words_halted)
+        {
             let m = sift_unnest_expand(
                 &input,
                 &mut cur,

@@ -446,11 +446,11 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
     }
 }
 /* ---- 5. par_quals_of & par_quals_apply ---- */
-pub unsafe fn par_quals_of(
+pub fn par_quals_of(
     sp: &CSiftAggSpec,
     first: &dyn Fn(usize) -> c_int,
     sh: &mut CParShape,
-    quals: *mut CParQual,
+    mut quals: Option<&mut [CParQual]>,
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
@@ -463,7 +463,7 @@ pub unsafe fn par_quals_of(
             }
             let mut tmp: CParQual = sift_pg_base::zero::FromZeros::new_zeroed();
             for (idx, cl) in list_iter_ptr::<u8>(sp.vqual.cast()).take(nq as usize).enumerate() {
-                let q = if !quals.is_null() { &mut *quals.add(idx) } else { &mut tmp };
+                let q = quals.as_deref_mut().and_then(|qs| qs.get_mut(idx)).unwrap_or(&mut tmp);
                 let mut v_ptr: *const c_void = ptr::null();
                 let clause = PgRef::from_raw(cl.cast());
                 if c_try(|| {
@@ -548,7 +548,7 @@ pub unsafe fn par_quals_of(
                     }
                 }
             }
-            sh.q = quals.cast();
+            sh.q = quals.map_or(ptr::null_mut(), |qs| qs.as_mut_ptr().cast());
             sh.nq = nq;
             Ok(true)
         })

@@ -44,7 +44,7 @@ pub fn sift_r3_dist_plain_row(
     }
 }
 pub use crate::leaf::grp_compact::group_dist_dict_rows_rs as sift_r3_dist_dict_rows;
-pub(crate) unsafe fn group_dist_put_slot_prefix<'a>(
+pub(crate) fn group_dist_put_slot_prefix<'a>(
     g: &'a mut CSiftAggGroup,
     set: &CAggSet,
     scratch: Option<&'a mut CSiftBytes>,
@@ -92,7 +92,7 @@ pub(crate) unsafe fn group_dist_put_slot_prefix<'a>(
         }
     }
 }
-pub(crate) unsafe fn group_dist_add_pair(
+pub(crate) fn group_dist_add_pair(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     slot: u32,
@@ -107,7 +107,7 @@ pub(crate) unsafe fn group_dist_add_pair(
         crate::leaf::dist::call_dist_put(g, set, slot, crate::guard::opt_slice(buf, len as usize))
     }
 }
-pub unsafe fn sift_r3_dist_row_to_dist_pg(
+pub fn sift_r3_dist_row_to_dist_pg(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     input: DistinctInput<'_>,

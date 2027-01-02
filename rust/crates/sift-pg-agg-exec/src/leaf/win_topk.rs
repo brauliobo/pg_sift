@@ -171,7 +171,7 @@ pub fn sift_r3_tf_run_raw(
         })
     }
 }
-pub unsafe fn sift_r3_ps_collate_is_c(collid: u32) -> bool {
+pub fn sift_r3_ps_collate_is_c(collid: u32) -> bool {
     crate::abi::inline::sift_collate_is_c(collid)
 }
 pub fn sift_r3_ps_varstr_cmp(va: &[u8], vb: &[u8], collid: u32) -> Result<i32, sift_host::SiftError> {
@@ -383,7 +383,7 @@ pub(crate) fn sift_r3_topk_having(h: &Having<'_>, values: &[u64], isnull: &[bool
     }
     Ok(ok != 0)
 }
-pub unsafe fn sift_r3_topk_cand_keys(
+pub fn sift_r3_topk_cand_keys(
     g: &CSiftAggGroup,
     set: &CAggSet,
     slot: Option<&CSiftAggSlot64>,

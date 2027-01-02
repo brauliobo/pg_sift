@@ -262,7 +262,7 @@ unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, 
     }
 }
 fn dist_partial(p: &mut CSiftAggParScan) {
-    unsafe { sift_par_distinct_each_input(p.op.cast(), dist_emit, dist_val, ptr::from_mut(p).cast()) };
+    unsafe { sift_par_distinct_each_input(&*p.op.cast(), dist_emit, dist_val, ptr::from_mut(p).cast()) };
 }
 pub static PAR_KIND_DISTINCT: CParKind = CParKind {
     shape: Some(sift_rs_par_dist_shape),

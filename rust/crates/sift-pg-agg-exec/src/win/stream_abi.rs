@@ -481,7 +481,7 @@ pub fn win_f8_add(fn_spec: &CSiftWinFuncSpec, a: f64, b: f64) -> Result<f64, sif
             return Ok(sum);
         }
     }
-    unsafe { sift_r3_win_f8_add_slow(fn_spec.kind == SWIN_AVG, fn_spec.arg_typid == FLOAT4OID, a, b) }
+    sift_r3_win_f8_add_slow(fn_spec.kind == SWIN_AVG, fn_spec.arg_typid == FLOAT4OID, a, b)
 }
 pub fn sift_win_avg_integer(sum: i128, count: u64, out: &mut CSiftWinVal) -> bool {
     let (_, avg_opt) = numavg_exact_pg(sum, count, 0);

@@ -318,7 +318,7 @@ pub fn sift_win_spill_put(sp: &mut CSiftWinSpill, tag: u64, states: &[u8], cells
             if sp.raw_keys {
                 let key_bytes = 2 * n * size_of::<u64>();
                 let len = key_bytes + VARHDR_BYTES + pl_len;
-                let grow = c_try(|| sift_alloc_grow(0, len, c"a row of a window that spills".as_ptr()))?;
+                let grow = c_try(|| sift_alloc_grow(0, len, c"a row of a window that spills"))?;
                 let row = palloc(grow)?.cast::<u8>();
                 copy_opt(vals.as_ptr().cast::<u8>(), row, key_bytes);
                 let hdr = ((VARHDR_BYTES + pl_len) as u32) << 2;
@@ -328,7 +328,7 @@ pub fn sift_win_spill_put(sp: &mut CSiftWinSpill, tag: u64, states: &[u8], cells
                 }
                 c_try(|| sift_bsort_put_raw(sp.ts.cast(), seq as u64, row.cast(), len as u32))?;
             } else {
-                let _ = c_try(|| sift_alloc_grow(0, VARHDR_BYTES + pl_len, c"a row of a window that spills".as_ptr()))?;
+                let _ = c_try(|| sift_alloc_grow(0, VARHDR_BYTES + pl_len, c"a row of a window that spills"))?;
                 vals[2 * n + 1].set(bytes_datum(&payload)? as usize);
                 c_try(|| sift_pg_sys::pg::ExecStoreVirtualTuple(slot.as_ptr().cast()))?;
                 c_try(|| sift_bsort_put_slot(sp.ts.cast(), sp.slot_in.cast()))?;

@@ -303,7 +303,7 @@ pub fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
                 return refused(t, AGG_REFUSE_KEY, &format!("the outer key {knum} is not one the node groups by"));
             }
 
-            super::ops::add_target(&mut t.scan_tlist, e.cast())?;
+            super::ops::add_target(&mut t.scan_tlist, sift_pg_base::pg::borrow::PgRef::from_raw(e.cast()))?;
             if let Some(sgc) = pgc_it.next() {
                 let nf = sift_pg_base::sys::pg_sgc_nulls_first(sgc.cast());
                 let sortop = sift_pg_base::sys::pg_sgc_sortop(sgc.cast());
@@ -509,7 +509,7 @@ pub fn compile_aggs(t: &mut CTwoPlan, exprs: Option<&PgList>) -> Result<bool, Si
                     &format!("the outer aggregate {num} is not one the node folds the cells into"),
                 );
             }
-            { super::ops::add_target(&mut t.scan_tlist, n.cast()) }?;
+            super::ops::add_target(&mut t.scan_tlist, sift_pg_base::pg::borrow::PgRef::from_raw(n.cast()))?;
         }
         Ok(true)
     }

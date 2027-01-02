@@ -83,42 +83,38 @@ type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_vo
 
 impl Cand<'_> {
     fn keys(&mut self, want: u32) -> Result<(), SiftError> {
-        unsafe {
-            sift_r3_topk_cand_keys(
-                self.groups.group,
-                self.groups.set,
-                self.slot,
-                self.cslot,
-                self.values,
-                self.isnull,
-                want,
-            )?
-        };
+        sift_r3_topk_cand_keys(
+            self.groups.group,
+            self.groups.set,
+            self.slot,
+            self.cslot,
+            self.values,
+            self.isnull,
+            want,
+        )?;
         self.keys_done |= want;
         Ok(())
     }
 
     fn value(&mut self, pos: usize) -> Result<(u64, bool), SiftError> {
-        unsafe {
-            let spec = self.groups.spec;
-            let nk = spec.keys.len();
-            if pos < nk {
-                let bit = 1u32 << pos;
-                if self.keys_done & bit == 0 {
-                    self.keys(bit)?;
-                }
-            } else {
-                let j = pos - nk;
-                if j >= 64 || self.aggs_done & (1u64 << j) == 0 {
-                    let pair = agg_datum(self.groups.group, &spec.calls[j], &self.acc[j], self.groups.set.mask)?;
-                    (self.values[pos], self.isnull[pos]) = pair;
-                    if j < 64 {
-                        self.aggs_done |= 1u64 << j;
-                    }
+        let spec = self.groups.spec;
+        let nk = spec.keys.len();
+        if pos < nk {
+            let bit = 1u32 << pos;
+            if self.keys_done & bit == 0 {
+                self.keys(bit)?;
+            }
+        } else {
+            let j = pos - nk;
+            if j >= 64 || self.aggs_done & (1u64 << j) == 0 {
+                let pair = agg_datum(self.groups.group, &spec.calls[j], &self.acc[j], self.groups.set.mask)?;
+                (self.values[pos], self.isnull[pos]) = pair;
+                if j < 64 {
+                    self.aggs_done |= 1u64 << j;
                 }
             }
-            Ok((self.values[pos], self.isnull[pos]))
         }
+        Ok((self.values[pos], self.isnull[pos]))
     }
 
     fn materialize(&mut self) -> Result<(), SiftError> {
