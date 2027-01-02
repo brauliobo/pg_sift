@@ -476,7 +476,7 @@ impl<'a> Relink<'_, 'a> {
                 payload.push(deps);
             }
             if !base_dicts && alone {
-                payload.push_copy(index, inputs.parts()[0], SiftSectionTag::SecDicts)?;
+                payload.push_copy(index, &*inputs.parts()[0], SiftSectionTag::SecDicts)?;
             } else if !base_dicts {
                 inputs.push_dicts(&mut payload)?;
             }

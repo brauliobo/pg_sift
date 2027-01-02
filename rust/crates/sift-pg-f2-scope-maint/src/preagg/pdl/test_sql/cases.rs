@@ -95,7 +95,7 @@ pub(crate) fn sift_host_test_list_emit_cube(
     });
 }
 pub(crate) fn sift_host_rel_is_derived(rel: &sift_abi::HostRel) -> bool {
-    unsafe { sift_am_oid_is_derived(rel_am(rel.as_ptr().cast())) }
+    crate::preagg::pdl::derived_bind::is_derived_am(rel_am(rel.as_ptr().cast()))
 }
 pub(crate) fn sift_host_test_nan_add(is_f4: bool, a: f64, b: f64) -> f64 {
     pg_call_val(|| {

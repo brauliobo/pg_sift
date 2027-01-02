@@ -11,7 +11,7 @@ use crate::f2::preagg::derived_maint_api::step::sift_derived_refresh;
 use crate::f2::preagg::lookup::orch::{sift_derived_list_prepare_on, sift_derived_list_view_end};
 use crate::preagg::pdl::derived_bind::{
     derived_base_close_rs, derived_base_names_rs, derived_base_oid_rs, derived_bind_rs, derived_bound_rs,
-    derived_choose_base_rs, derived_depend_rs, derived_kind_rs, sift_am_oid_is_derived,
+    derived_choose_base_rs, derived_depend_rs, derived_kind_rs,
 };
 use crate::preagg::pdl::preagg::preagg_request_lookup_rs;
 use crate::preagg::pdl::*;
@@ -317,7 +317,7 @@ pub(super) fn visit_derived_deps(
                 break;
             }
         };
-        if unsafe { sift_am_oid_is_derived(am_a as u32) } {
+        if crate::preagg::pdl::derived_bind::is_derived_am(am_a as u32) {
             match derived_base_oid_rs(unsafe { sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()) }, oid) {
                 Ok(b) if b == baseoid => {
                     if (ndeps as usize) < DERIVED_DEPS_MAX {

@@ -264,181 +264,180 @@ pub(crate) fn list_lookup_resolve_rs(
     let index = source.index;
     let base = source.base;
     let s = source.schema;
-    let (base_ref, s_ref) = unsafe { (&*base.cast::<sift_abi::HostRel>(), &*s) };
-    let d = unsafe { &*source.decl.cast::<CListLookupDecl>() };
-    let bad_leaf = || -> Result<c_int, SiftError> {
-        if ddl {
-            ereport_err(
-                PDL_ERR_UNDEF_COL,
-                "list_lookup: invalid foreign key, list, element key or bypass leaf",
-                None,
-                None,
-            )?;
-        }
-        Ok(PDL_LOOKUP_BIND)
-    };
-    let cstr = |p: *const c_char| if p.is_null() { c"" } else { unsafe { CStr::from_ptr(p) } };
-    r.fk = match_leaf(base_ref, s_ref, cstr(d.fk), -1)?;
-    r.group = match_leaf(base_ref, s_ref, cstr(d.list_path), -1)?;
-    if r.group < 0 {
-        let lp = CString::new(format!("{}[]", unsafe { cstr_to_str(d.list_path) })).unwrap_or_default();
-        r.group = match_leaf(base_ref, s_ref, &lp, -1)?;
-    }
-    r.bypass =
-        if !d.bypass.is_null() { match_leaf(base_ref, s_ref, unsafe { CStr::from_ptr(d.bypass) }, -1)? } else { -1 };
-    if r.fk < 0 || r.group < 0 {
-        return bad_leaf();
-    }
-    let cols = unsafe { (*s).cols.cast::<CPdlColDef>() };
-    let gdef: &CPdlColDef = unsafe { &*cols.add(r.group as usize) };
-    let fkdef: &CPdlColDef = unsafe { &*cols.add(r.fk as usize) };
-    let fk_ty_raw = sift_pdl_atttype(base.cast(), (fkdef.attno - 1) as usize);
-    let bt = sift_pdl_pg_get_base_type(fk_ty_raw)?;
-    let fk_int = sift_pdl_integer_type(bt as usize) != 0;
-    let byp_bad = if !d.bypass.is_null() {
-        if r.bypass < 0 {
-            true
-        } else {
-            let bdef = unsafe { cols.add(r.bypass as usize) };
-            let tk = sift_pdl_pg_f2_def_top_key(bdef.cast())?;
-            tk == 0 || unsafe { (*bdef).kind != 1 } // SIFT_COLK_SCALAR == 1
-        }
-    } else {
-        false
-    };
-    if gdef.kind != 2 || !fk_int || byp_bad {
-        return bad_leaf();
-    }
-    for i in 0..2 {
-        r.raw[i] = if !d.raw[i].is_null() {
-            match_leaf(base_ref, s_ref, unsafe { CStr::from_ptr(d.raw[i]) }, r.group)?
-        } else {
-            -1
+    unsafe {
+        let (base_ref, s_ref) = (&*base.cast::<sift_abi::HostRel>(), &*s);
+        let d = &*source.decl.cast::<CListLookupDecl>();
+        let bad_leaf = || -> Result<c_int, SiftError> {
+            if ddl {
+                ereport_err(
+                    PDL_ERR_UNDEF_COL,
+                    "list_lookup: invalid foreign key, list, element key or bypass leaf",
+                    None,
+                    None,
+                )?;
+            }
+            Ok(PDL_LOOKUP_BIND)
         };
-        if !d.raw[i].is_null() && (r.raw[i] < 0 || unsafe { (*cols.add(r.raw[i] as usize)).col_type != 8 }) {
+        let cstr = |p: *const c_char| if p.is_null() { c"" } else { CStr::from_ptr(p) };
+        r.fk = match_leaf(base_ref, s_ref, cstr(d.fk), -1)?;
+        r.group = match_leaf(base_ref, s_ref, cstr(d.list_path), -1)?;
+        if r.group < 0 {
+            let lp = CString::new(format!("{}[]", cstr_to_str(d.list_path))).unwrap_or_default();
+            r.group = match_leaf(base_ref, s_ref, &lp, -1)?;
+        }
+        r.bypass = if !d.bypass.is_null() { match_leaf(base_ref, s_ref, CStr::from_ptr(d.bypass), -1)? } else { -1 };
+        if r.fk < 0 || r.group < 0 {
             return bad_leaf();
         }
-    }
-    if !d.bypass.is_null() && !d.out[1].is_null() && d.raw[1].is_null() {
-        return bad_leaf();
-    }
-    let wait_lock = ddl || (sift_pdl_parallel_worker() != 0 && journals.is_some());
-    let fact_oid = rel_indrelid(index.cast());
-    let owner_oid = sift_pdl_owner(index.cast());
-    for i in 0..2 {
-        let mut st = PDL_LOOKUP_BIND;
-        r.heap[i] = open_lookup_heap(fact_oid, d.schema[i], d.relation[i], ddl, wait_lock, &mut st)?;
-        if r.heap[i].is_null() {
-            return Ok(st);
-        }
-        let oid = rel_oid(r.heap[i].cast());
-        if oid == fact_oid {
-            if ddl {
-                ereport_err(
-                    PDL_ERR_INVALID_OBJ_DEF,
-                    "list_lookup relations must differ from the indexed table",
-                    None,
-                    None,
-                )?;
+        let cols = (*s).cols.cast::<CPdlColDef>();
+        let gdef: &CPdlColDef = &*cols.add(r.group as usize);
+        let fkdef: &CPdlColDef = &*cols.add(r.fk as usize);
+        let fk_ty_raw = sift_pdl_atttype(base.cast(), (fkdef.attno - 1) as usize);
+        let bt = sift_pdl_pg_get_base_type(fk_ty_raw)?;
+        let fk_int = sift_pdl_integer_type(bt as usize) != 0;
+        let byp_bad = if !d.bypass.is_null() {
+            if r.bypass < 0 {
+                true
+            } else {
+                let bdef = cols.add(r.bypass as usize);
+                let tk = sift_pdl_pg_f2_def_top_key(bdef.cast())?;
+                tk == 0 || (*bdef).kind != 1 // SIFT_COLK_SCALAR == 1
             }
-            return Ok(PDL_LOOKUP_BIND);
-        }
-        let acl = sift_pdl_pg_pg_class_aclcheck(u64::from(oid), owner_oid)?;
-        if acl == 0 {
-            if !ddl {
-                return Ok(PDL_LOOKUP_BIND);
-            }
-            sift_pdl_pg_aclcheck_error(d.relation[i].cast())?;
-        }
-        if rel_kind(r.heap[i].cast()) != PDL_RELKIND_RELATION
-            || u64::from(rel_am(r.heap[i].cast())) != PDL_HEAP_TABLE_AM_OID
-        {
-            if ddl {
-                ereport_err(
-                    PDL_ERR_WRONG_OBJ_TYPE,
-                    &format!("list_lookup: {} must be a heap table", unsafe { cstr_to_str(d.relation[i]) }),
-                    None,
-                    None,
-                )?;
-            }
-            return Ok(PDL_LOOKUP_BIND);
-        }
-    }
-    r.entity_pk = resolve_col(unsafe { &*r.heap[0].cast() }, cstr(d.entity_pk), true, ddl)?;
-    r.entity_attr = resolve_col(unsafe { &*r.heap[0].cast() }, cstr(d.entity_attr), false, ddl)?;
-    r.lk_attr = resolve_col(unsafe { &*r.heap[1].cast() }, cstr(d.lk_attr), false, ddl)?;
-    if r.entity_pk == 0 || r.entity_attr == 0 || r.lk_attr == 0 {
-        return Ok(PDL_LOOKUP_BIND);
-    }
-    let uq = sift_pdl_pg_col_row_key_unique(i64::from(r.entity_pk), r.heap[0].cast())?;
-    r.unique = uq as u32;
-    if r.unique == 0 {
-        if ddl {
-            ereport_err(PDL_ERR_INVALID_OBJ_DEF, "list_lookup entity key must be unique", None, None)?;
-        }
-        return Ok(PDL_LOOKUP_BIND);
-    }
-    for i in 0..2 {
-        if !d.key[i].is_null() {
-            r.key[i] = resolve_col(unsafe { &*r.heap[1].cast() }, unsafe { CStr::from_ptr(d.key[i]) }, false, ddl)?;
-            if r.key[i] == 0 {
-                return Ok(PDL_LOOKUP_BIND);
-            }
-        }
-        if !d.out[i].is_null() {
-            r.out[i] = resolve_col(unsafe { &*r.heap[1].cast() }, unsafe { CStr::from_ptr(d.out[i]) }, false, ddl)?;
-            if r.out[i] == 0 {
-                return Ok(PDL_LOOKUP_BIND);
-            }
-        }
-    }
-    if ddl {
-        if !d.where_sql.is_null() {
-            let op = sift_pdl_pg_prepare_where(index.cast(), r.heap[1], d.where_sql.cast(), 1)?;
-            r.qual = op.0.cast();
-            r.where_columns = op.1;
-        }
-    } else {
-        if !list_lookup_predicate_rs(
-            unsafe { index.cast::<sift_abi::HostRel>().as_ref() },
-            r.heap[1],
-            d.where_sql,
-            unsafe { &mut *(&raw mut r.qual).cast() },
-        )? {
-            return Ok(PDL_LOOKUP_PREDICATE);
-        }
-        let _ = walk_where_value_atts(unsafe { r.qual.cast::<sift_abi::PgNode>().as_ref() }, unsafe {
-            &mut *(&raw mut r.where_value_atts).cast()
-        });
-    }
-    r.where_str = d.where_sql;
-    let first = usize::from(rel_oid(r.heap[0].cast()) > rel_oid(r.heap[1].cast()));
-    for j in 0..2 {
-        let i = first ^ j;
-        let mut st = PDL_LOOKUP_JOURNAL;
-        let journal = if let Some(journals) = journals {
-            let (ok, rel) = list_lookup_open_index_rs(journals[i], wait_lock)?;
-            if !ok {
-                return Ok(PDL_LOOKUP_BUSY);
-            }
-            rel
         } else {
-            find_journal(unsafe { &*r.heap[i].cast() }, if i == 0 { r.entity_pk } else { 0 }, ddl, &mut st)?
+            false
         };
-        if journal.is_null() {
-            if !ddl {
+        if gdef.kind != 2 || !fk_int || byp_bad {
+            return bad_leaf();
+        }
+        for i in 0..2 {
+            r.raw[i] =
+                if !d.raw[i].is_null() { match_leaf(base_ref, s_ref, CStr::from_ptr(d.raw[i]), r.group)? } else { -1 };
+            if !d.raw[i].is_null() && (r.raw[i] < 0 || (*cols.add(r.raw[i] as usize)).col_type != 8) {
+                return bad_leaf();
+            }
+        }
+        if !d.bypass.is_null() && !d.out[1].is_null() && d.raw[1].is_null() {
+            return bad_leaf();
+        }
+        let wait_lock = ddl || (sift_pdl_parallel_worker() != 0 && journals.is_some());
+        let fact_oid = rel_indrelid(index.cast());
+        let owner_oid = sift_pdl_owner(index.cast());
+        for i in 0..2 {
+            let mut st = PDL_LOOKUP_BIND;
+            r.heap[i] = open_lookup_heap(fact_oid, d.schema[i], d.relation[i], ddl, wait_lock, &mut st)?;
+            if r.heap[i].is_null() {
                 return Ok(st);
             }
-            ereport_err(
-                PDL_ERR_UNDEF_OBJ,
-                &format!("list_lookup: {} has no Format 2 key journal", unsafe { cstr_to_str(d.relation[i]) }),
-                None,
-                Some("Create a non-partial sift_col index on a table with an integer primary key."),
-            )?;
+            let oid = rel_oid(r.heap[i].cast());
+            if oid == fact_oid {
+                if ddl {
+                    ereport_err(
+                        PDL_ERR_INVALID_OBJ_DEF,
+                        "list_lookup relations must differ from the indexed table",
+                        None,
+                        None,
+                    )?;
+                }
+                return Ok(PDL_LOOKUP_BIND);
+            }
+            let acl = sift_pdl_pg_pg_class_aclcheck(u64::from(oid), owner_oid)?;
+            if acl == 0 {
+                if !ddl {
+                    return Ok(PDL_LOOKUP_BIND);
+                }
+                sift_pdl_pg_aclcheck_error(d.relation[i].cast())?;
+            }
+            if rel_kind(r.heap[i].cast()) != PDL_RELKIND_RELATION
+                || u64::from(rel_am(r.heap[i].cast())) != PDL_HEAP_TABLE_AM_OID
+            {
+                if ddl {
+                    ereport_err(
+                        PDL_ERR_WRONG_OBJ_TYPE,
+                        &format!("list_lookup: {} must be a heap table", cstr_to_str(d.relation[i])),
+                        None,
+                        None,
+                    )?;
+                }
+                return Ok(PDL_LOOKUP_BIND);
+            }
         }
-        r.journal[i] = journal;
+        r.entity_pk = resolve_col(&*r.heap[0].cast(), cstr(d.entity_pk), true, ddl)?;
+        r.entity_attr = resolve_col(&*r.heap[0].cast(), cstr(d.entity_attr), false, ddl)?;
+        r.lk_attr = resolve_col(&*r.heap[1].cast(), cstr(d.lk_attr), false, ddl)?;
+        if r.entity_pk == 0 || r.entity_attr == 0 || r.lk_attr == 0 {
+            return Ok(PDL_LOOKUP_BIND);
+        }
+        let uq = sift_pdl_pg_col_row_key_unique(i64::from(r.entity_pk), r.heap[0].cast())?;
+        r.unique = uq as u32;
+        if r.unique == 0 {
+            if ddl {
+                ereport_err(PDL_ERR_INVALID_OBJ_DEF, "list_lookup entity key must be unique", None, None)?;
+            }
+            return Ok(PDL_LOOKUP_BIND);
+        }
+        for i in 0..2 {
+            if !d.key[i].is_null() {
+                r.key[i] = resolve_col(&*r.heap[1].cast(), CStr::from_ptr(d.key[i]), false, ddl)?;
+                if r.key[i] == 0 {
+                    return Ok(PDL_LOOKUP_BIND);
+                }
+            }
+            if !d.out[i].is_null() {
+                r.out[i] = resolve_col(&*r.heap[1].cast(), CStr::from_ptr(d.out[i]), false, ddl)?;
+                if r.out[i] == 0 {
+                    return Ok(PDL_LOOKUP_BIND);
+                }
+            }
+        }
+        if ddl {
+            if !d.where_sql.is_null() {
+                let op = sift_pdl_pg_prepare_where(index.cast(), r.heap[1], d.where_sql.cast(), 1)?;
+                r.qual = op.0.cast();
+                r.where_columns = op.1;
+            }
+        } else {
+            if !list_lookup_predicate_rs(
+                index.cast::<sift_abi::HostRel>().as_ref(),
+                r.heap[1],
+                d.where_sql,
+                &mut *(&raw mut r.qual).cast(),
+            )? {
+                return Ok(PDL_LOOKUP_PREDICATE);
+            }
+            let _ = walk_where_value_atts(
+                r.qual.cast::<sift_abi::PgNode>().as_ref(),
+                &mut *(&raw mut r.where_value_atts).cast(),
+            );
+        }
+        r.where_str = d.where_sql;
+        let first = usize::from(rel_oid(r.heap[0].cast()) > rel_oid(r.heap[1].cast()));
+        for j in 0..2 {
+            let i = first ^ j;
+            let mut st = PDL_LOOKUP_JOURNAL;
+            let journal = if let Some(journals) = journals {
+                let (ok, rel) = list_lookup_open_index_rs(journals[i], wait_lock)?;
+                if !ok {
+                    return Ok(PDL_LOOKUP_BUSY);
+                }
+                rel
+            } else {
+                find_journal(&*r.heap[i].cast(), if i == 0 { r.entity_pk } else { 0 }, ddl, &mut st)?
+            };
+            if journal.is_null() {
+                if !ddl {
+                    return Ok(st);
+                }
+                ereport_err(
+                    PDL_ERR_UNDEF_OBJ,
+                    &format!("list_lookup: {} has no Format 2 key journal", cstr_to_str(d.relation[i])),
+                    None,
+                    Some("Create a non-partial sift_col index on a table with an integer primary key."),
+                )?;
+            }
+            r.journal[i] = journal;
+        }
+        Ok(PDL_LOOKUP_OK)
     }
-    Ok(PDL_LOOKUP_OK)
 }
 /* ---- C-ABI Exports ---- */
 #[unsafe(no_mangle)]

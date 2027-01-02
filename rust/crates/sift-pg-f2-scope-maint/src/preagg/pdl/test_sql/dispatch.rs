@@ -220,7 +220,7 @@ pub(super) fn dispatch_sql(fcinfo: &sift_abi::HostCallInfo, id: i32) -> Result<u
             let rsi = f2t_srf_begin_rs(fcinfo)?;
             if id == 18 {
                 let mut agg = [crate::f2::preagg::api::test_stats::CPreaggBreakdownAgg::default(); 2];
-                unsafe { sift_rs_test_preagg_storage_breakdown(&*rel.cast::<sift_abi::HostRel>(), agg.as_mut_ptr()) };
+                sift_rs_test_preagg_storage_breakdown(unsafe { &*rel.cast::<sift_abi::HostRel>() }, &mut agg);
                 for (a, name) in agg.iter().zip(["SEC_PREAGG", "SEC_PREAGG_ROLLUP"]) {
                     if a.parts == 0 {
                         continue;
@@ -241,7 +241,7 @@ pub(super) fn dispatch_sql(fcinfo: &sift_abi::HostCallInfo, id: i32) -> Result<u
                 }
             } else {
                 let mut agg = [crate::f2::preagg::api::test_stats::CPreaggSoaInfoAgg::default(); 2];
-                unsafe { sift_rs_test_preagg_soa_info(&*rel.cast::<sift_abi::HostRel>(), agg.as_mut_ptr()) };
+                sift_rs_test_preagg_soa_info(unsafe { &*rel.cast::<sift_abi::HostRel>() }, &mut agg);
                 for (t, name) in ["SEC_PREAGG", "SEC_PREAGG_ROLLUP"].iter().enumerate() {
                     if agg[t].parts == 0 {
                         continue;
@@ -532,15 +532,16 @@ pub(super) fn dispatch_sql(fcinfo: &sift_abi::HostCallInfo, id: i32) -> Result<u
             let rel = f2t_open_index_rs(fcinfo, PDL_ROW_EXCL_LOCK)?;
             let n = args[1] as i32;
             let ts = sift_pdl_pg_test_spec(i64::from(n), rel)?;
-            let part = unsafe { crate::host::sift_part_open(rel.cast(), ts.0 as u32, ts.1, 1).cast::<CPart>() };
             let (mut good, mut strides) = (0i32, 0i32);
-            unsafe {
-                sift_rs_test_f2_tstride_verify(&*rel.cast::<sift_abi::HostRel>(), &*part, n, &mut good, &mut strides)
+            let ngran = unsafe {
+                let rel_r = &*rel.cast::<sift_abi::HostRel>();
+                let part = crate::host::sift_part_open(rel.cast(), ts.0 as u32, ts.1, 1).cast::<CPart>();
+                sift_rs_test_f2_tstride_verify(rel_r, &*part, n, &mut good, &mut strides);
+                let mut nb = 0i32;
+                let blocks = crate::host::sift_part_blocks(part.cast(), &mut nb);
+                crate::host::sift_fsm_release(rel_r, opt_slice(blocks, nb.max(0) as usize), 0);
+                (*part).hdr().ngranules
             };
-            let mut nb = 0i32;
-            let blocks = unsafe { crate::host::sift_part_blocks(part.cast(), &mut nb) };
-            unsafe { crate::host::sift_fsm_release(&*rel.cast(), opt_slice(blocks, nb.max(0) as usize), 0) };
-            let ngran = unsafe { (*part).hdr().ngranules };
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             cstr_text_datum(&format!("granules={ngran} verified={good} strides={strides}"))
         }
@@ -596,7 +597,15 @@ pub(super) fn dispatch_sql(fcinfo: &sift_abi::HostCallInfo, id: i32) -> Result<u
             )?;
             let pid = unsafe { core::ptr::read_unaligned(entry.as_ptr().cast::<u64>()) } as u32;
             let mut o = crate::f2::preagg::api::test_stats::COrderScanOut::default();
-            unsafe { sift_rs_test_f2_order_scan(&*rel.cast::<sift_abi::HostRel>(), parts, n, pid, key_col0, &mut o) };
+            unsafe {
+                sift_rs_test_f2_order_scan(
+                    &*rel.cast::<sift_abi::HostRel>(),
+                    opt_slice(parts, n.max(0) as usize),
+                    pid,
+                    key_col0,
+                    &mut o,
+                )
+            };
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             cstr_text_datum(&format!(
                 "rows={} nulls={} ups={} downs={} parts_nulls_first={} parts_nulls_last={} parts_nulls_broken={}",

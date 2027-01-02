@@ -158,48 +158,49 @@ pub(super) fn parse_cond_binop(
         let on = sift_pdl_pg_get_opname(oo[0])?;
         (on, list_nth_ptr(args.cast(), 0), list_nth_ptr(args.cast(), 1))
     };
-    if unsafe { sift_preagg_cond_op(opname, false) } == 0 || lhs.is_null() || rhs.is_null() {
-        return Ok(false);
-    }
-    let mut sleaf = -1i32;
-    let mut swapped = false;
-    let mut leaf = resolve_cond_leaf(unsafe { lhs.cast::<sift_abi::PgNode>().as_ref() }, ctx, &mut sleaf)?;
-    let cnode = if leaf >= 0 {
-        if ctx.is_raw { rhs.cast() } else { strip_relabel_const(unsafe { rhs.cast::<sift_abi::PgNode>().as_ref() }) }
-    } else {
-        leaf = resolve_cond_leaf(unsafe { rhs.cast::<sift_abi::PgNode>().as_ref() }, ctx, &mut sleaf)?;
-        if leaf >= 0 {
-            swapped = true;
-            if ctx.is_raw {
-                lhs.cast()
-            } else {
-                strip_relabel_const(unsafe { lhs.cast::<sift_abi::PgNode>().as_ref() })
-            }
-        } else {
+    unsafe {
+        let op = (!opname.is_null()).then(|| core::ffi::CStr::from_ptr(opname));
+        if sift_preagg_cond_op(op, false) == 0 || lhs.is_null() || rhs.is_null() {
             return Ok(false);
         }
-    };
-    let expected_tag = if ctx.is_raw { 16 } else { 2 };
-    if cnode.is_null() || sift_pdl_node_tag(cnode) != expected_tag {
-        return Ok(false);
+        let mut sleaf = -1i32;
+        let mut swapped = false;
+        let lhs_r = lhs.cast::<sift_abi::PgNode>().as_ref();
+        let rhs_r = rhs.cast::<sift_abi::PgNode>().as_ref();
+        let mut leaf = resolve_cond_leaf(lhs_r, ctx, &mut sleaf)?;
+        let cnode = if leaf >= 0 {
+            if ctx.is_raw { rhs.cast() } else { strip_relabel_const(rhs_r) }
+        } else {
+            leaf = resolve_cond_leaf(rhs_r, ctx, &mut sleaf)?;
+            if leaf >= 0 {
+                swapped = true;
+                if ctx.is_raw { lhs.cast() } else { strip_relabel_const(lhs_r) }
+            } else {
+                return Ok(false);
+            }
+        };
+        let expected_tag = if ctx.is_raw { 16 } else { 2 };
+        if cnode.is_null() || sift_pdl_node_tag(cnode) != expected_tag {
+            return Ok(false);
+        }
+        let mut lit = <SiftCondLiteralC as sift_pg_base::zero::FromZeros>::new_zeroed();
+        if ctx.is_raw {
+            sift_pdl_literal(cnode, (&raw mut lit).cast());
+        } else {
+            sift_pdl_pg_const_literal(cnode.cast(), (&raw mut lit).cast())?;
+        }
+        let col = &*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize);
+        let mut t = <SiftPreaggCondTermC as sift_pg_base::zero::FromZeros>::new_zeroed();
+        t.leaf = leaf as u16;
+        t.op = sift_preagg_cond_op(op, swapped);
+        if !sift_preagg_cond_value(&mut t, col.store, col.col_type, &lit) {
+            return Ok(false);
+        }
+        let idx = out.nterms as usize;
+        out.terms[idx] = t;
+        out.nterms += 1;
+        Ok(true)
     }
-    let mut lit = <SiftCondLiteralC as sift_pg_base::zero::FromZeros>::new_zeroed();
-    if ctx.is_raw {
-        sift_pdl_literal(cnode, (&raw mut lit).cast());
-    } else {
-        sift_pdl_pg_const_literal(cnode.cast(), (&raw mut lit).cast())?;
-    }
-    let col = unsafe { &*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize) };
-    let mut t = <SiftPreaggCondTermC as sift_pg_base::zero::FromZeros>::new_zeroed();
-    t.leaf = leaf as u16;
-    t.op = unsafe { sift_preagg_cond_op(opname, swapped) };
-    if !sift_preagg_cond_value(&mut t, col.store, col.col_type, &lit) {
-        return Ok(false);
-    }
-    let idx = out.nterms as usize;
-    out.terms[idx] = t;
-    out.nterms += 1;
-    Ok(true)
 }
 fn push_cond_term(
     out: &mut SiftPreaggCondPredC,
@@ -228,60 +229,62 @@ pub(super) fn parse_cond_node(
         return Ok(false);
     }
     let tag = sift_pdl_node_tag(node_ptr.cast());
-    if tag == 8 {
-        let mut bo = [0u64; 2];
-        sift_pdl_bool_expr(node_ptr.cast(), bo.as_mut_ptr().cast());
-        if bo[0] == 0 {
-            return Ok(false);
-        }
-        let args = bo[1] as *const u8;
-        for arg in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()) } {
-            if !parse_cond_node(unsafe { arg.cast::<sift_abi::PgNode>().as_ref() }, ctx, out)? {
+    unsafe {
+        if tag == 8 {
+            let mut bo = [0u64; 2];
+            sift_pdl_bool_expr(node_ptr.cast(), bo.as_mut_ptr().cast());
+            if bo[0] == 0 {
                 return Ok(false);
             }
+            let args = bo[1] as *const u8;
+            for arg in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()) {
+                if !parse_cond_node(arg.cast::<sift_abi::PgNode>().as_ref(), ctx, out)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
         }
-        return Ok(true);
-    }
-    if (out.nterms as usize) >= SIFT_PREAGG_COND_MAX_TERMS {
-        return Ok(false);
-    }
-    let mut sleaf = -1i32;
-    let leaf = resolve_cond_leaf(node, ctx, &mut sleaf)?;
-    if leaf >= 0 {
-        if unsafe { (*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize)).col_type } != 1 {
+        if (out.nterms as usize) >= SIFT_PREAGG_COND_MAX_TERMS {
             return Ok(false);
         }
-        return push_cond_term(out, leaf, SIFT_PCOND_EQ, SIFT_PCOND_VAL_I64, 1);
-    }
-    if tag == 6 {
-        let mut no = [0u64; 3];
-        sift_pdl_null_test(node_ptr.cast(), no.as_mut_ptr().cast());
-        let l = resolve_cond_leaf(
-            unsafe { <*const sift_abi::PgNode>::as_ref(core::ptr::with_exposed_provenance_mut(no[0] as usize)) },
-            ctx,
-            &mut sleaf,
-        )?;
-        if no[1] != 0 || l < 0 {
-            return Ok(false);
+        let mut sleaf = -1i32;
+        let leaf = resolve_cond_leaf(node, ctx, &mut sleaf)?;
+        if leaf >= 0 {
+            if (*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize)).col_type != 1 {
+                return Ok(false);
+            }
+            return push_cond_term(out, leaf, SIFT_PCOND_EQ, SIFT_PCOND_VAL_I64, 1);
         }
-        let op = if no[2] == 0 { SIFT_PCOND_ISNULL } else { SIFT_PCOND_NOTNULL };
-        return push_cond_term(out, l, op, SIFT_PCOND_VAL_NONE, 0);
-    }
-    if tag == 7 {
-        let mut bo = [0u64; 2];
-        sift_pdl_bool_test(node_ptr.cast(), bo.as_mut_ptr().cast());
-        if bo[1] != 1 && bo[1] != 2 {
-            return Ok(false);
+        if tag == 6 {
+            let mut no = [0u64; 3];
+            sift_pdl_null_test(node_ptr.cast(), no.as_mut_ptr().cast());
+            let l = resolve_cond_leaf(
+                <*const sift_abi::PgNode>::as_ref(core::ptr::with_exposed_provenance_mut(no[0] as usize)),
+                ctx,
+                &mut sleaf,
+            )?;
+            if no[1] != 0 || l < 0 {
+                return Ok(false);
+            }
+            let op = if no[2] == 0 { SIFT_PCOND_ISNULL } else { SIFT_PCOND_NOTNULL };
+            return push_cond_term(out, l, op, SIFT_PCOND_VAL_NONE, 0);
         }
-        let l = resolve_cond_leaf(
-            unsafe { <*const sift_abi::PgNode>::as_ref(core::ptr::with_exposed_provenance_mut(bo[0] as usize)) },
-            ctx,
-            &mut sleaf,
-        )?;
-        if l < 0 || unsafe { (*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize)).col_type } != 1 {
-            return Ok(false);
+        if tag == 7 {
+            let mut bo = [0u64; 2];
+            sift_pdl_bool_test(node_ptr.cast(), bo.as_mut_ptr().cast());
+            if bo[1] != 1 && bo[1] != 2 {
+                return Ok(false);
+            }
+            let l = resolve_cond_leaf(
+                <*const sift_abi::PgNode>::as_ref(core::ptr::with_exposed_provenance_mut(bo[0] as usize)),
+                ctx,
+                &mut sleaf,
+            )?;
+            if l < 0 || (*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize)).col_type != 1 {
+                return Ok(false);
+            }
+            return push_cond_term(out, l, SIFT_PCOND_EQ, SIFT_PCOND_VAL_I64, i64::from(bo[1] == 1));
         }
-        return push_cond_term(out, l, SIFT_PCOND_EQ, SIFT_PCOND_VAL_I64, i64::from(bo[1] == 1));
     }
     if (ctx.is_raw && tag == 17) || (!ctx.is_raw && tag == 12) {
         return parse_cond_binop(node, ctx, out);

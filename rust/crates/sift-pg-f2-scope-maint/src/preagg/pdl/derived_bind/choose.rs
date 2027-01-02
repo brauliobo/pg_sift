@@ -348,7 +348,7 @@ pub(super) fn sync_table_partition(name: *mut core::ffi::c_char, attaching: bool
     let indexes = il;
     for idxoid in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
         let am_a = sift_pdl_pg_relid_relam(u64::from(idxoid))?;
-        if unsafe { sift_am_oid_is_derived(am_a as u32) } {
+        if is_derived_am(am_a as u32) {
             let index = sift_pdl_pg_index_open(u64::from(idxoid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
             if attaching && sift_pdl_is_partition(index.cast()) != 0 {
                 let pp = sift_pdl_pg_get_partition_parent(u64::from(idxoid), 0)?;
@@ -415,46 +415,44 @@ pub unsafe extern "C" fn sift_derived_plan_base_oid(heap: *mut sift_abi::HostRel
         Ok(base)
     })
 }
+fn call_derived_base(f: impl FnOnce() -> Result<CDerivedBase, SiftError>) -> CDerivedBase {
+    let mut out =
+        CDerivedBase { rel: ptr::null_mut(), store: ptr::null_mut(), leaf: ptr::null_mut(), required: ptr::null_mut() };
+    pg_call(|| {
+        out = f()?;
+        Ok(())
+    });
+    out
+}
 pub unsafe extern "C" fn sift_derived_base_of(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     store: *mut SiftF2Store,
 ) -> CDerivedBase {
-    let mut out =
-        CDerivedBase { rel: ptr::null_mut(), store: ptr::null_mut(), leaf: ptr::null_mut(), required: ptr::null_mut() };
-    pg_call(|| {
-        out = derived_base_of_rs(unsafe { &*heap }, unsafe { &*index }, unsafe { &*rel }, store.cast())?;
-        Ok(())
-    });
-    out
+    call_derived_base(|| {
+        let (h, i, r) = unsafe { (&*heap, &*index, &*rel) };
+        derived_base_of_rs(h, i, r, store.cast())
+    })
 }
 pub unsafe extern "C" fn sift_derived_bound(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
 ) -> CDerivedBase {
-    let mut out =
-        CDerivedBase { rel: ptr::null_mut(), store: ptr::null_mut(), leaf: ptr::null_mut(), required: ptr::null_mut() };
-    pg_call(|| {
-        out = derived_bound_rs(unsafe { &*heap }, unsafe { &*index }, unsafe {
-            rel.cast::<sift_abi::HostRel>().as_ref()
-        })?;
-        Ok(())
-    });
-    out
+    call_derived_base(|| {
+        let (h, i, r) = unsafe { (&*heap, &*index, rel.as_ref()) };
+        derived_bound_rs(h, i, r)
+    })
 }
 pub unsafe extern "C" fn sift_derived_bind(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
 ) -> CDerivedBase {
-    let mut out =
-        CDerivedBase { rel: ptr::null_mut(), store: ptr::null_mut(), leaf: ptr::null_mut(), required: ptr::null_mut() };
-    pg_call(|| {
-        out = derived_bind_rs(unsafe { &*heap }, unsafe { &*index })?;
-        Ok(())
-    });
-    out
+    call_derived_base(|| {
+        let (h, i) = unsafe { (&*heap, &*index) };
+        derived_bind_rs(h, i)
+    })
 }
 pub(crate) fn sift_derived_base_quarantined(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> bool {
     pg_call_val(|| {

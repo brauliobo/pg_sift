@@ -13,7 +13,6 @@ use crate::f2::preagg::derived_ledger_api::dir::sift_derived_cursor_open;
 use crate::f2::preagg::derived_ledger_api::epochs::{sift_derived_ledger_read, sift_derived_ledger_write};
 use crate::f2::preagg::lookup::deps::SiftDerivedListHdr;
 use crate::f2::preagg::sift_preagg_refresh_stats;
-use crate::preagg::pdl::derived_bind::sift_am_oid_is_derived;
 use crate::preagg::pdl::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;

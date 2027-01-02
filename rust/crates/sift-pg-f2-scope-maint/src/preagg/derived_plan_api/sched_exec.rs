@@ -144,7 +144,7 @@ fn window_head(w: &mut CClaimWindow) -> *mut c_int {
 pub fn sift_rs_derived_sched_window_bytes(workers: c_int) -> usize {
     size_of::<CClaimWindow>() + ((workers + 1) as usize) * size_of::<c_int>()
 }
-pub unsafe fn sift_rs_derived_sched_execute_claims(p: &mut CParticipant) {
+pub fn sift_rs_derived_sched_execute_claims(p: &mut CParticipant) {
     unsafe {
         sift_host_sched_phase_visit(0);
         let w = p.window;

@@ -45,7 +45,7 @@ impl<'a> PayloadSection<'a> {
     ///
     /// # Safety
     /// The content stays in place for `'a`. A writer of lookup dependencies fills a section that has no bytes.
-    pub unsafe fn from_input(input: CSecInput) -> Option<Self> {
+    pub fn from_input(input: CSecInput) -> Option<Self> {
         (!input.data.is_null() || input.fill.is_some()).then_some(Self { input, bytes: PhantomData })
     }
 
@@ -120,14 +120,8 @@ impl<'a> Payload<'a> {
     ///
     /// # Safety
     /// `part` is an open part of `index`, and the current context outlives the payload.
-    pub unsafe fn push_copy(
-        &mut self,
-        index: &HostRel,
-        part: *const CSiftPart,
-        tag: SiftSectionTag,
-    ) -> Result<(), SiftError> {
-        // SAFETY: the caller upholds the same contract.
-        let bytes = unsafe { part_section(index, &*part, tag as u16) }?;
+    pub fn push_copy(&mut self, index: &HostRel, part: &'a CSiftPart, tag: SiftSectionTag) -> Result<(), SiftError> {
+        let bytes = unsafe { part_section(index, part, tag as u16) }?;
         if let Some(bytes) = bytes.filter(|bytes| !bytes.is_empty()) {
             self.push(PayloadSection::new(tag, bytes));
         }

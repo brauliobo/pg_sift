@@ -325,7 +325,7 @@ impl<'a> MergeInputs<'a> {
     }
 
     /// Opens the summary that each payload has in the section of a tag. It is null if there is none.
-    pub unsafe fn open_summaries(
+    pub fn open_summaries(
         &self,
         tag_of: impl Fn(usize) -> SiftSectionTag,
     ) -> Result<&'a [*const CPreaggPart], SiftError> {
@@ -377,7 +377,7 @@ impl<'a> MergeInputs<'a> {
             sift_merge_width = sift_merge_width.max(self.parts.len() as u64);
         }
         // SAFETY: the caller upholds the same contract.
-        let summaries = unsafe { self.open_summaries(tag_of) }?;
+        let summaries = self.open_summaries(tag_of)?;
         // SAFETY: as above.
         unsafe { self.merge(summaries, |_| 0..0, granularity, corrections) }
     }

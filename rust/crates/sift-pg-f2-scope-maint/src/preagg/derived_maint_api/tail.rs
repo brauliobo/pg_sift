@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_derived_tail_cut(index: &sift_abi::HostRel, hw: u32, c
         return false;
     }
     if has_pending {
-        reusable = unsafe { sift_host_derived_reclaim_pending(index) };
+        reusable = sift_host_derived_reclaim_pending(index);
         top = tail_rehome_start(index, hw, reusable);
     }
     let avail2 = if top != INVALID_BLOCK_NUMBER {
@@ -398,11 +398,20 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
             parts_pg.add(to).write(*cand_parts.add(from));
         }
         cut = plan.cut;
-        let nparts = plan.kept_indices.len() as c_int;
+        let nparts = plan.kept_indices.len();
         drop(plan);
         let max_dir = previous.blocks.iter().max().map_or(0, |last| last + 1);
         sift_host_derived_try_move_tail_loop(
-            &*index, previous, &mut next, parts_pg, nparts, cut, span_cut, hw, max_dir, reusable, guard,
+            &*index,
+            previous,
+            &mut next,
+            opt_slice_mut(parts_pg, nparts),
+            cut,
+            span_cut,
+            hw,
+            max_dir,
+            reusable,
+            guard,
         )
     }
 }

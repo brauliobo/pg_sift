@@ -55,7 +55,7 @@ pub unsafe extern "C" fn sift_derived_sync_parent_depend(index: *mut sift_abi::H
         sift_pdl_pg_table_close(heap, PDL_NO_LOCK)
     });
 }
-pub unsafe extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
+pub extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
     pg_call(|| {
         let parent = sift_pdl_pg_index_open(u64::from(oid), PDL_NO_LOCK, u64::from(false))?;
         let ch = sift_pdl_pg_find_inheritance_children(u64::from(oid), PDL_NO_LOCK)?;
@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_derived_partition_ddl(stmt: *mut sift_abi::PgNode)
                         let pr = sift_pdl_pg_range_var_get_relid(rel_rv.cast(), PDL_NO_LOCK, 0)?;
                         let parent = pr as u32;
                         let am_a = sift_pdl_pg_relid_relam(u64::from(parent))?;
-                        if unsafe { sift_am_oid_is_derived(am_a as u32) } {
+                        if is_derived_am(am_a as u32) {
                             let idx = sift_pdl_pg_index_open(u64::from(parent), PDL_NO_LOCK, u64::from(true))?;
                             let cr = sift_pdl_pg_range_var_get_relid(name.cast(), PDL_NO_LOCK, 0)?;
                             sync_attached(

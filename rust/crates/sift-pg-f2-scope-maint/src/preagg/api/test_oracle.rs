@@ -398,13 +398,13 @@ fn dist_matches(
         vals[..n] == want[..n]
     }
 }
-pub unsafe fn sift_rs_test_preagg_cube_diff(
+pub fn sift_rs_test_preagg_cube_diff(
     rel: &sift_abi::HostRel,
     pp: &CPreaggPart,
     k: c_int,
     gran: &CPreaggGran,
     v: &CGranuleView,
-    excluded: *const bool,
+    excluded: Option<&[bool]>,
 ) -> c_int {
     unsafe {
         let cd = &(*pp).cube[k as usize];
@@ -420,8 +420,7 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
         };
         oracle_read(cd, v, &mut oc);
         let mut ng = 0usize;
-        let ex = sift_pg_base::guard::some_slice(excluded, oc.nr.max(0) as usize);
-        let grp = oracle_groups(cd, &oc, ex, &mut ng);
+        let grp = oracle_groups(cd, &oc, excluded, &mut ng);
         let mut bad: c_int = 0;
         let mut cells = 0usize;
         for c in 0..gran.ncells {
@@ -447,7 +446,7 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
                     bad += 1;
                 }
             }
-            if excluded.is_null() {
+            if excluded.is_none() {
                 for d in 0..usize::from(cd.ndistinct) {
                     if !dist_matches(rel, pp, cd, &*gh, &*found, d) {
                         bad += 1;
@@ -493,7 +492,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
                         t.mismatched += 1;
                     }
                 } else if ((*pp).cube[k as usize].flags & SIFT_PCUBE_ELEMENTS) == 0
-                    && sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran, &v, ptr::null()) > 0
+                    && sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran, &v, None) > 0
                 {
                     t.mismatched += 1;
                 }
@@ -574,8 +573,9 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
                 }
                 t.corrected += 1;
                 let dead = callback_result(alloc_typed::<bool>(usize::from(gd.nrows).max(1), true));
-                mark_dead(sift_pg_base::guard::opt_slice_mut(dead, usize::from(gd.nrows)), rows);
-                if sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran, &v, dead) > 0 {
+                let dead_s = sift_pg_base::guard::opt_slice_mut(dead, usize::from(gd.nrows));
+                mark_dead(dead_s, rows);
+                if sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran, &v, Some(dead_s)) > 0 {
                     t.mismatched += 1;
                 }
             }
@@ -654,7 +654,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             let naive_ok = (nd == 0
                 || sift_preagg_v2_subtract(cd, &mut gran2, (&raw const v), rows.as_ptr(), nd as u16, &reads))
                 && sift_preagg_v2_subtract(cd, &mut gran2, (&raw const v), all, nall, &reads)
-                && sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran2, &v, excluded) == 0;
+                && sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran2, &v, Some(mask)) == 0;
             if !naive_ok {
                 t.naive_mismatched += 1;
             }
@@ -667,7 +667,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
                 continue;
             }
             t.corrected += 1;
-            if sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran, &v, excluded) > 0 {
+            if sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran, &v, Some(mask)) > 0 {
                 t.mismatched += 1;
             }
         }

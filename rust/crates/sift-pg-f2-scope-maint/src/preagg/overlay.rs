@@ -38,8 +38,7 @@ const fn value_code(kind: CondValKind) -> u8 {
         CondValKind::Str => 3,
     }
 }
-pub(crate) unsafe fn sift_preagg_cond_op(name: *const c_char, swapped: bool) -> u8 {
-    let name = (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) });
+pub(crate) fn sift_preagg_cond_op(name: Option<&CStr>, swapped: bool) -> u8 {
     name.and_then(|n| comparison(n.to_bytes(), swapped)).map_or(0, op_code)
 }
 pub(crate) fn sift_preagg_cond_value(term: &mut SiftPreaggCondTerm, store: u8, ty: u8, lit: &SiftCondLiteral) -> bool {

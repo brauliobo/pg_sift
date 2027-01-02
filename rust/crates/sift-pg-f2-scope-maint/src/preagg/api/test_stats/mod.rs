@@ -291,11 +291,11 @@ unsafe extern "C" fn visit_soa_cb(
         visit_preagg_sections(&*rel, part_id, &*pd, &mut *arg.cast::<[CPreaggSoaInfoAgg; 2]>(), accum_soa_section)
     };
 }
-pub unsafe fn sift_rs_test_preagg_storage_breakdown(rel: &sift_abi::HostRel, agg_out: *mut CPreaggBreakdownAgg) {
-    unsafe { sift_test_for_each_part(rel.as_ptr(), visit_breakdown_cb, agg_out.cast()) };
+pub fn sift_rs_test_preagg_storage_breakdown(rel: &sift_abi::HostRel, agg_out: &mut [CPreaggBreakdownAgg; 2]) {
+    unsafe { sift_test_for_each_part(rel.as_ptr(), visit_breakdown_cb, agg_out.as_mut_ptr().cast()) };
 }
-pub unsafe fn sift_rs_test_preagg_soa_info(rel: &sift_abi::HostRel, agg_out: *mut CPreaggSoaInfoAgg) {
-    unsafe { sift_test_for_each_part(rel.as_ptr(), visit_soa_cb, agg_out.cast()) };
+pub fn sift_rs_test_preagg_soa_info(rel: &sift_abi::HostRel, agg_out: &mut [CPreaggSoaInfoAgg; 2]) {
+    unsafe { sift_test_for_each_part(rel.as_ptr(), visit_soa_cb, agg_out.as_mut_ptr().cast()) };
 }
 pub fn sift_rs_test_preagg_contrib_tree_state(rel: &sift_abi::HostRel, fallbacks: i64, vals_out: &mut [i64]) {
     unsafe {
@@ -419,7 +419,8 @@ pub fn sift_rs_test_f2_preagg_run(
             }
             live += gh.row_count as i32;
         }
-        o.ok = sift_rs_test_preagg_cube_diff(rel, &*pp, k, &gran, &v, dead) == 0;
+        o.ok =
+            sift_rs_test_preagg_cube_diff(rel, &*pp, k, &gran, &v, Some(opt_slice(dead, usize::from(gd.nrows)))) == 0;
         o.cells = cells;
         o.live = live;
         true
@@ -503,10 +504,9 @@ pub fn sift_rs_test_f2_part_digest_one(
         crc
     }
 }
-pub unsafe fn sift_rs_test_f2_order_scan(
+pub fn sift_rs_test_f2_order_scan(
     rel: &sift_abi::HostRel,
-    parts: *const SiftPartDesc,
-    nparts: c_int,
+    parts: &[SiftPartDesc],
     part_id: u32,
     key_col0: c_int,
     out: &mut COrderScanOut,
@@ -514,9 +514,7 @@ pub unsafe fn sift_rs_test_f2_order_scan(
     unsafe {
         let o = &mut *out;
         *o = COrderScanOut::default();
-        let parts_s = sift_pg_base::guard::opt_slice(parts, nparts as usize);
-        for i in 0..(nparts as usize) {
-            let pd = &parts_s[i];
+        for pd in parts {
             let p = (crate::host::sift_part_open(rel.as_ptr(), pd.header_blk, pd.part_gen, part_id)).cast::<CPart>();
             let (mut started, mut prev_null, mut have_val) = (false, false, false);
             let (mut null_run_done, mut part_first, mut part_broken) = (false, false, false);

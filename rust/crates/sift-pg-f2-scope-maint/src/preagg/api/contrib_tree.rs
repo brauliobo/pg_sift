@@ -284,7 +284,7 @@ impl TreeBuild<'_> {
                     };
                     count_inputs(left.len() + added.len());
                     let mut payload = Payload::new(PayloadSection::new(SiftSectionTag::SecPreagg, patched));
-                    payload.push_copy(self.index, part, SiftSectionTag::SecDicts)?;
+                    payload.push_copy(self.index, &*part, SiftSectionTag::SecDicts)?;
                     Ok(Some(payload))
                 }
             }

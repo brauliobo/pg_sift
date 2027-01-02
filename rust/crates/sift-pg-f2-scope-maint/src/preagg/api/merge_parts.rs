@@ -399,6 +399,6 @@ pub(crate) fn global_subtract_ledger<'a>(
     };
     let mut payload = Payload::new(PayloadSection::new(SiftSectionTag::SecPreagg, left));
     // SAFETY: as above.
-    unsafe { payload.push_copy(index, from, SiftSectionTag::SecDicts) }?;
+    unsafe { payload.push_copy(index, &*from, SiftSectionTag::SecDicts) }?;
     Ok(Some(payload))
 }

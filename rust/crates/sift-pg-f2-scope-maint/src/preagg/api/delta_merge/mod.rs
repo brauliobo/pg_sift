@@ -530,7 +530,7 @@ pub(crate) fn sift_preagg_dv_subtract_section<'a>(
                 SiftSectionTag::SecPreagg,
                 opt_slice(left.cast::<u8>(), len as usize),
             ));
-            crate::pg_result(index, || payload.push_copy(&*index, target_part, SiftSectionTag::SecDicts));
+            crate::pg_result(index, || payload.push_copy(&*index, &*target_part, SiftSectionTag::SecDicts));
             Some(payload)
         })();
         work_mcxt.take();

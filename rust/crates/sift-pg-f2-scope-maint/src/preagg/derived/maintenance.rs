@@ -67,7 +67,7 @@ use crate::f2::preagg::common::index_close;
 use crate::f2::preagg::derived_run::sift_col_meta_read;
 use crate::host::sift_f2_progress_parts;
 use crate::pg::externs::{UnlockRelation, sift_fsm_scanned_here, table_close};
-pub unsafe fn sift_host_derived_reclaim_pending(index: &sift_abi::HostRel) -> u64 {
+pub fn sift_host_derived_reclaim_pending(index: &sift_abi::HostRel) -> u64 {
     unsafe {
         if !sift_maint_standby_streams()
             && !sift_fsm_scanned_here(index.as_ptr())
@@ -84,12 +84,11 @@ pub unsafe fn sift_host_derived_reclaim_pending(index: &sift_abi::HostRel) -> u6
         sift_fsm_reusable_blocks(&*index.as_ptr())
     }
 }
-pub unsafe fn sift_host_derived_try_move_tail_loop(
+pub fn sift_host_derived_try_move_tail_loop(
     index: &sift_abi::HostRel,
     previous: &SiftDerivedLedger,
     next: &mut SiftDerivedLedger,
-    parts: *const *const sift_pg_col::host::types::CSiftPart,
-    nparts: c_int,
+    parts: &mut [*const sift_pg_col::host::types::CSiftPart],
     cut: u32,
     span_cut: u32,
     hw: u32,
@@ -99,16 +98,16 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
 ) -> bool {
     unsafe {
         let prev_meta = sift_fsm_meta_move_set(Some(index));
-        let mut state = (false, guard, next);
+        let mut state = (false, guard, next, parts);
         run_with_try_with(
             &mut state,
-            |(moved, guard, next)| {
+            |(moved, guard, next, parts)| {
                 *moved = sift_rs_derived_move_tail_attempts(
                     index.as_ptr(),
                     previous,
                     next,
-                    parts.cast_mut(),
-                    nparts,
+                    parts.as_mut_ptr(),
+                    parts.len() as c_int,
                     cut,
                     span_cut,
                     hw,
@@ -125,7 +124,7 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
         state.0
     }
 }
-pub unsafe fn sift_host_derived_move_ready_tail(
+pub fn sift_host_derived_move_ready_tail(
     index: &sift_abi::HostRel,
     skip_gen_from: u64,
     has_relocate_out: &mut bool,
@@ -159,12 +158,7 @@ pub unsafe fn sift_host_derived_move_ready_tail(
         moved
     }
 }
-pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
-    index: &sift_abi::HostRel,
-    cut: u32,
-    _hw: u32,
-    pinned: bool,
-) -> bool {
+pub fn sift_host_derived_rehome_meta_slabs_pg(index: &sift_abi::HostRel, cut: u32, _hw: u32, pinned: bool) -> bool {
     unsafe {
         let used = sift_fsm_meta_used_from(&*index.as_ptr(), cut);
         let mut shortage = sift_fsm_meta_short_below(&*index.as_ptr(), cut, true);
@@ -198,7 +192,7 @@ pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
         adopted || moved > 0
     }
 }
-pub unsafe fn sift_host_derived_check_proj_begin(
+pub fn sift_host_derived_check_proj_begin(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     layout_out: &mut *mut c_void,
@@ -232,7 +226,7 @@ pub unsafe fn sift_host_derived_check_proj_begin(
         *layout_out = layout.cast();
     }
 }
-pub unsafe fn sift_host_derived_check_scope_part(
+pub fn sift_host_derived_check_scope_part(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     part: &mut sift_pg_col::host::types::CSiftPart,
@@ -260,7 +254,7 @@ pub unsafe fn sift_host_derived_check_scope_part(
         sift_host_free(scope);
     }
 }
-pub unsafe fn sift_host_derived_inspect_meta_info(
+pub fn sift_host_derived_inspect_meta_info(
     index: &sift_abi::HostRel,
     meta: &CColMetaPageData,
     b: &CDerivedBase,
@@ -305,7 +299,7 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
         }
     }
 }
-pub unsafe fn sift_host_derived_scope_snapshot_begin(
+pub fn sift_host_derived_scope_snapshot_begin(
     base_rel: Option<&sift_abi::HostRel>,
     index: &sift_abi::HostRel,
     info: Option<&sift_abi::PgIndexInfo>,
@@ -341,7 +335,7 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
         }
     }
 }
-pub unsafe fn sift_host_derived_refresh_finish_obs(
+pub fn sift_host_derived_refresh_finish_obs(
     index: Option<&sift_abi::HostRel>,
     base_rel: Option<&sift_abi::HostRel>,
     populate: bool,
@@ -398,7 +392,7 @@ pub unsafe fn sift_host_derived_refresh_finish_obs(
         }
     }
 }
-pub unsafe fn sift_host_derived_step_close(
+pub fn sift_host_derived_step_close(
     o: CStepOpen,
     base_buf: &mut CDerivedBase,
     step: c_int,

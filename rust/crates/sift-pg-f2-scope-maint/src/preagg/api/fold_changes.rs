@@ -215,7 +215,7 @@ impl<'a> ChangeFold<'a> {
         // SAFETY: as above.
         let stamps = unsafe {
             if part.dv_blk != INVALID_BLOCK_NUMBER {
-                payload.push_copy(index, old_part, SiftSectionTag::SecDelvec)?;
+                payload.push_copy(index, &*old_part, SiftSectionTag::SecDelvec)?;
             }
             stamp_section(index, digests.as_deref(), deletes, part, 0..count)?
         };

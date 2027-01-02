@@ -215,7 +215,7 @@ pub(crate) fn sift_derived_previous(
         read_ledger(index, meta, ledger, false, !mi.is_scope);
     }
 }
-pub unsafe fn sift_rs_derived_retirement_diff_build(
+pub fn sift_rs_derived_retirement_diff_build(
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,
 ) -> *mut c_void {
