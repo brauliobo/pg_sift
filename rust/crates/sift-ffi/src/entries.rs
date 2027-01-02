@@ -3,11 +3,13 @@
 use core::cmp::Ordering;
 use sift_pg_base::pg::arg_extreme::{self, AnyDatum};
 use sift_pg_base::pg::index_am::{IndexAmHandle, NO_INDEX_AM};
+use sift_pg_base::pg::sql_call::SqlText;
 use sift_pg_base::pg::{PgError, SqlCall, pg_entry};
 use sift_pg_base::sys::pg::IndexAmRoutine;
 #[cfg(not(feature = "pg17"))]
 use sift_pg_base::sys::pg::{CompareType, InvalidStrategy, StrategyNumber};
 use sift_pg_bm25::index_access::{am, build};
+use sift_pg_bm25::pg_am::sql_entries as text_sql;
 use sift_pg_bm25::planner_maintenance::{exports, exports_plan};
 
 const STRATEGY_KEY_EQUAL: u16 = 3;
@@ -115,4 +117,70 @@ pub fn sift_col_track_convert(_call: SqlCall<'_>) -> Result<i32, PgError> {
 #[pg_entry(sql)]
 pub fn sift_col_value_store_drop_unused(_call: SqlCall<'_>) -> Result<(), PgError> {
     Ok(sift_pg_base::guard::call_host(|eb| sift_pg_f1::ks::rel::sift_rs_ks_drop_unused(&mut *eb))?)
+}
+#[pg_entry(sql)]
+pub fn sift_parse_query(call: SqlCall<'_>) -> Result<Option<u64>, PgError> {
+    text_sql::parse_query(&call)
+}
+#[pg_entry(sql)]
+pub fn sift_field_query(call: SqlCall<'_>) -> Result<Option<u64>, PgError> {
+    text_sql::field_query(&call)
+}
+#[pg_entry(sql)]
+pub fn sift_highlight(call: SqlCall<'_>) -> Result<Option<u64>, PgError> {
+    text_sql::highlight(&call)
+}
+#[pg_entry(sql)]
+pub fn sift_match(call: SqlCall<'_>) -> Result<bool, PgError> {
+    text_sql::match_text(&call, false)
+}
+#[pg_entry(sql)]
+pub fn sift_match_idx(call: SqlCall<'_>) -> Result<bool, PgError> {
+    text_sql::match_text(&call, true)
+}
+#[pg_entry(sql)]
+pub fn sift_match_any(call: SqlCall<'_>) -> Result<bool, PgError> {
+    text_sql::match_any(&call)
+}
+#[pg_entry(sql)]
+pub fn sift_key_equal(call: SqlCall<'_>) -> Result<bool, PgError> {
+    text_sql::key_equal(&call)
+}
+#[pg_entry(sql)]
+pub fn sift_version(_call: SqlCall<'_>) -> Result<SqlText, PgError> {
+    text_sql::version()
+}
+#[pg_entry(sql)]
+pub fn sift_score(call: SqlCall<'_>) -> Result<f32, PgError> {
+    text_sql::score(&call, false)
+}
+#[pg_entry(sql)]
+pub fn sift_max_score(call: SqlCall<'_>) -> Result<f32, PgError> {
+    text_sql::score(&call, true)
+}
+#[pg_entry(sql)]
+pub fn sift_build_info(call: SqlCall<'_>) -> Result<(), PgError> {
+    text_sql::build_info(&call)
+}
+#[pg_entry(sql)]
+pub fn sift_facet_counts(call: SqlCall<'_>) -> Result<(), PgError> {
+    text_sql::facet_counts(&call)
+}
+#[pg_entry(sql)]
+pub fn sift_match_support(call: SqlCall<'_>) -> Result<u64, PgError> {
+    text_sql::match_support(&call)
+}
+#[pg_entry(sql)]
+pub fn sift_matchsel(call: SqlCall<'_>) -> Result<f64, PgError> {
+    text_sql::matchsel(&call)
+}
+#[cfg(feature = "testing")]
+#[pg_entry(sql)]
+pub fn sift_test_syn_init(call: SqlCall<'_>) -> Result<u64, PgError> {
+    text_sql::test_syn_init(&call)
+}
+#[cfg(feature = "testing")]
+#[pg_entry(sql)]
+pub fn sift_test_syn_lexize(call: SqlCall<'_>) -> Result<u64, PgError> {
+    text_sql::test_syn_lexize(&call)
 }

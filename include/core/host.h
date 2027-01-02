@@ -85,7 +85,6 @@ typedef struct config_enum_entry SiftEnumEntry;
 			ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("%s: the argument %s must not be NULL", fn, arg))); \
 	} while (0)
 #define SIFT_REGROW(p, n)				((p) = (p) ? repalloc((p), (n)) : palloc(n))
-#define SIFT_REGROW_IN(cx, p, n)		((p) = (p) ? repalloc((p), (n)) : MemoryContextAlloc((cx), (n)))
 extern void sift_host_pin_heap(void);
 extern MemoryContext sift_host_codec_context(void);
 #endif							/* SIFT_HOST_H */

@@ -22,8 +22,8 @@ use crate::query_api::sift_query_leaf_match;
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostCallInfo;
 use sift_abi::handles::Varlena;
-use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::{HighlightSet, parse_field_weights};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SQ_AND, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_REGEX, SQ_TERM};
@@ -102,13 +102,9 @@ fn with_match_cache<R>(
     index: u32,
     body: impl FnOnce(&mut MatchCache, &SiftQuery, McxtRef<'_>) -> Result<R, SiftError>,
 ) -> Result<R, SiftError> {
-    let (info, parent, slot) = unsafe {
-        let info = &mut *(*fcinfo.as_ptr().cast::<sift_pg_sys::pg::FunctionCallInfoBaseData>()).flinfo;
-        let parent = McxtRef::from_raw(info.fn_mcxt.cast());
-        let slot = info.fn_extra.cast::<MatchSlot<'_>>().as_mut();
-        (info, parent, slot)
-    };
-    let slot = match slot {
+    let info = unsafe { &mut *(*fcinfo.as_ptr().cast::<sift_pg_sys::pg::FunctionCallInfoBaseData>()).flinfo };
+    let parent = unsafe { McxtRef::from_raw(info.fn_mcxt.cast()) };
+    let slot = match unsafe { info.fn_extra.cast::<MatchSlot<'_>>().as_mut() } {
         Some(slot) => slot,
         None => {
             let state = parent.own(MatchCache {
@@ -182,15 +178,12 @@ fn has_regex_node(node: Option<&SiftQNode>) -> Result<bool, SiftError> {
         return Ok(true);
     }
     // SAFETY: `n` is a live `SiftQNode` with valid child array.
-    for child in unsafe { opt_slice(n.child, n.nchild.max(0) as usize).iter().map(|c| c.as_ref()) } {
-        if has_regex_node(child)? {
+    for &child in unsafe { opt_slice(n.child, n.nchild.max(0) as usize) } {
+        if has_regex_node(unsafe { child.as_ref() })? {
             return Ok(true);
         }
     }
     Ok(false)
-}
-crate::pg_safe_fns! {
-fn null_mcxt() -> McxtRef<'static> { McxtRef::from_raw(ptr::null_mut()) }
 }
 fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();
@@ -204,7 +197,7 @@ fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
     let q = bm25a_query_parse_analyze_try(q_text.bytes(), &mut analyzer)?;
     // SAFETY: `q` was just returned by `bm25a_query_parse_analyze_try`.
     let dep = bm25a_query_deparse_try(q)?;
-    bm25a_cstring_to_text_try(&dep, null_mcxt()).map(Some)
+    bm25a_cstring_to_text_try(&dep, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
 }
 fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();
@@ -246,7 +239,7 @@ fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
         }
         bm25a_query_parse_analyze_try(&dep_bytes, &mut RsAnalyzer::open(cfg)?)?;
     }
-    bm25a_cstring_to_text_try(&dep_bytes, null_mcxt()).map(Some)
+    bm25a_cstring_to_text_try(&dep_bytes, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
 }
 fn match_text_impl(fcinfo: &HostCallInfo, with_index: bool) -> Result<bool, SiftError> {
     let args = fcinfo.args();
@@ -360,7 +353,9 @@ fn match_support_impl<'a>(req: PlanNode<'a>) -> Result<Option<PlanNode<'a>>, Sif
             if !info.has_root || !info.is_match_func {
                 return Ok(None);
             }
-            let (root, arg0) = unsafe { (plan_live(info.root)?, PlanNode::from_raw(info.arg0.cast())) };
+            // SAFETY: `info.root` and `info.arg0` are live planner nodes inside `req`.
+            let root = unsafe { plan_live(info.root)? };
+            let arg0 = unsafe { PlanNode::from_raw(info.arg0.cast()) };
             let mut oids = [0u32; 256];
             let n = keyed_indexes_rs(root, arg0, &mut oids)?;
             if n == 0 {
@@ -400,146 +395,76 @@ fn match_support_impl<'a>(req: PlanNode<'a>) -> Result<Option<PlanNode<'a>>, Sif
         _ => Ok(None),
     }
 }
-/* ---- C-ABI entrypoints called by bm25_pg_query.c trampolines ---- */
-macro_rules! text_entry {
-    ($entry:ident, $body:ident) => {
-        pub unsafe extern "C" fn $entry(
-            fcinfo: *mut HostCallInfo,
-            out_text: *mut *mut Varlena,
-            is_null_out: *mut bool,
-            err: *mut SiftErrBuf,
-        ) -> SiftStatus {
-            crate::bm25_ffi!(err,
-                {
-                    let result = $body(&*fcinfo)?;
-                    *is_null_out = result.is_none();
-                    if let Some(text) = result {
-                        *out_text = text.as_ptr();
-                    }
-                }
-                Ok(())
-            )
-        }
-    };
+/* ---- Rust entrypoints called by pg_am SQL wrappers ---- */
+pub fn parse_query_call(fcinfo: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+    Ok(parse_query_impl(fcinfo)?.map(|t| sift_pg_sys::pg::PointerGetDatum(t.as_ptr()) as u64))
 }
-text_entry!(sift_rs_bm25a_parse_query, parse_query_impl);
-text_entry!(sift_rs_bm25a_field_query, field_query_impl);
-text_entry!(sift_rs_bm25a_highlight, highlight_impl);
-pub unsafe extern "C" fn sift_rs_bm25a_match(
-    fcinfo: *mut HostCallInfo,
-    with_index: bool,
-    hit_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::bm25_ffi!(err,
-        // SAFETY: `fcinfo` and `hit_out` are valid PostgreSQL call pointers.
-        { *hit_out = match_text_impl(&*fcinfo, with_index)? };
-        Ok(())
-    )
+pub fn field_query_call(fcinfo: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+    Ok(field_query_impl(fcinfo)?.map(|t| sift_pg_sys::pg::PointerGetDatum(t.as_ptr()) as u64))
 }
-pub unsafe extern "C" fn sift_rs_bm25a_match_any(
-    fcinfo: *mut HostCallInfo,
-    hit_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::bm25_ffi!(err,
-        // SAFETY: `fcinfo` and `hit_out` are valid PostgreSQL call pointers.
-        { *hit_out = match_any_impl(&*fcinfo)? };
-        Ok(())
-    )
+pub fn highlight_call(fcinfo: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+    Ok(highlight_impl(fcinfo)?.map(|t| sift_pg_sys::pg::PointerGetDatum(t.as_ptr()) as u64))
 }
-pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
-    fcinfo: *mut HostCallInfo,
-    eq_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::ffi_guard!(err, {
-            let args = (*fcinfo).args();
-            let arg_type = args.arg_type(0)?;
-            if arg_type == 0 {
-                return Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator").hint("Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index.").into());
-            }
-            *eq_out = bm25a_key_equal_try(
-                arg_type,
-                args.collation(),
-                args.value::<i64>(0) as u64,
-                args.value::<i64>(1) as u64,
-            )?;
-            Ok(())
-        })
+pub fn match_text_call(fcinfo: &HostCallInfo, with_index: bool) -> Result<bool, SiftError> {
+    match_text_impl(fcinfo, with_index)
+}
+pub fn match_any_call(fcinfo: &HostCallInfo) -> Result<bool, SiftError> {
+    match_any_impl(fcinfo)
+}
+pub fn key_equal_call(fcinfo: &HostCallInfo) -> Result<bool, SiftError> {
+    let args = fcinfo.args();
+    let arg_type = args.arg_type(0)?;
+    if arg_type == 0 {
+        return Err(PgError::new(
+            SqlState::FEATURE_NOT_SUPPORTED,
+            "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator",
+        )
+        .hint("Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index.")
+        .into());
     }
+    bm25a_key_equal_try(arg_type, args.collation(), args.value::<i64>(0) as u64, args.value::<i64>(1) as u64)
 }
-pub unsafe extern "C" fn sift_rs_bm25a_score_only(
-    fcinfo: *mut HostCallInfo,
-    is_max: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::bm25_ffi!(err,
-        use sift_pg_sys::pg::{FuncExpr, FunctionCallInfoBaseData, NodeTag};
-        let expr = { PlanNode::from_raw((*(*fcinfo.cast::<FunctionCallInfoBaseData>()).flinfo).fn_expr.cast()) };
-        if expr
-            .and_then(|e| e.cast::<FuncExpr>())
-            .and_then(|f| f.args().get(0))
-            .is_some_and(|arg| arg.tag() == NodeTag::T_Const)
-        {
-            return Ok(());
-        }
-        let name = if is_max { "max_score" } else { "score" };
-        Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, format!("sift.{name}() must be computed by a sift scan of the same relation")).detail("The score exists only inside the scan of the relation the ctid belongs to: it is not computed above a join, in a sublink, or for the ctid of a subquery.").hint("Call it on the ctid of a table in the FROM clause of the query level that scans the table.").into())
-    )
+pub fn score_only_call(fcinfo: &HostCallInfo, is_max: bool) -> Result<(), SiftError> {
+    use sift_pg_sys::pg::{FuncExpr, FunctionCallInfoBaseData, NodeTag};
+    // SAFETY: `fcinfo` is the active PostgreSQL function call.
+    let expr =
+        unsafe { PlanNode::from_raw((*(*fcinfo.as_ptr().cast::<FunctionCallInfoBaseData>()).flinfo).fn_expr.cast()) };
+    if expr
+        .and_then(|e| e.cast::<FuncExpr>())
+        .and_then(|f| f.args().get(0))
+        .is_some_and(|arg| arg.tag() == NodeTag::T_Const)
+    {
+        return Ok(());
+    }
+    let name = if is_max { "max_score" } else { "score" };
+    Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, format!("sift.{name}() must be computed by a sift scan of the same relation")).detail("The score exists only inside the scan of the relation the ctid belongs to: it is not computed above a join, in a sublink, or for the ctid of a subquery.").hint("Call it on the ctid of a table in the FROM clause of the query level that scans the table.").into())
 }
 pub unsafe extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, query: *const Query) -> bool {
     // SAFETY: caller supplies live planner pointers.
-    crate::bm25_pg_call!(None, {
+    pg_call(None, || unsafe {
         call_quiet_impl(fid, PlanList::from_raw(args.cast()), PlanQuery::from_raw(query.cast()))
     })
 }
 pub fn sift_index_serves(indexoid: u32, analyzer: u32) -> bool {
     pg_call(None, || index_serves_impl(indexoid, analyzer))
 }
-pub unsafe extern "C" fn sift_rs_bm25a_match_support(
-    req: *mut sift_abi::PgNode,
-    out_node: *mut *mut sift_abi::PgNode,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::bm25_ffi!(err,
-        // SAFETY: `req` and `out_node` are valid PostgreSQL planner pointers.
-        {
-            *out_node = match_support_impl(plan_live(req)?)?.map_or(ptr::null_mut(), |n| n.as_ptr().cast());
-        }
-        Ok(())
-    )
+pub fn match_support_call(req_datum: u64) -> Result<u64, SiftError> {
+    // SAFETY: PostgreSQL passes a valid planner support request node pointer.
+    let node = unsafe {
+        match_support_impl(plan_live(sift_pg_sys::pg::DatumGetPointer::<sift_abi::PgNode>(req_datum as usize))?)?
+    };
+    Ok(sift_pg_sys::pg::PointerGetDatum(node.map_or(ptr::null_mut(), |n| n.as_ptr())) as u64)
 }
-pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
-    fcinfo: *mut HostCallInfo,
-    sel_out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::bm25_ffi!(err,
-        // SAFETY: `fcinfo` and `sel_out` are valid PostgreSQL call pointers.
-        {
-            let args = (*fcinfo).args();
-            let root: PlanRoot<'_> = plan_live(sift_pg_sys::pg::DatumGetPointer::<sift_pg_sys::pg::PlannerInfo>(
-                args.value::<i64>(0) as usize,
-            ))?;
-            let list = PlanList::from_raw(sift_pg_sys::pg::DatumGetPointer(args.value::<i64>(2) as usize));
-            *sel_out = bm25a_matchsel_extract_try(root, list, args.value(3))?.unwrap_or(DEFAULT_MATCH_SEL);
-        }
-        Ok(())
-    )
+pub fn matchsel_call(fcinfo: &HostCallInfo) -> Result<f64, SiftError> {
+    let args = fcinfo.args();
+    // SAFETY: PostgreSQL passes valid planner root and clause list pointers.
+    unsafe {
+        let root: PlanRoot<'_> =
+            plan_live(sift_pg_sys::pg::DatumGetPointer::<sift_pg_sys::pg::PlannerInfo>(args.value::<i64>(0) as usize))?;
+        let list = PlanList::from_raw(sift_pg_sys::pg::DatumGetPointer(args.value::<i64>(2) as usize));
+        Ok(bm25a_matchsel_extract_try(root, list, args.value(3))?.unwrap_or(DEFAULT_MATCH_SEL))
+    }
 }
-pub unsafe extern "C" fn sift_rs_bm25a_build_info(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `fcinfo` is the active PostgreSQL SRF call.
-    crate::bm25_ffi!(err, build_info_srf_rs(&*fcinfo))
+pub fn build_info_call(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
+    build_info_srf_rs(fcinfo)
 }
-#[unsafe(no_mangle)]
-pub static sift_fn_tbl_9_funcs: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
-    sift_rs_bm25a_match as *const (),
-    sift_rs_bm25a_match_any as *const (),
-    sift_rs_bm25a_key_equal as *const (),
-    sift_rs_bm25a_score_only as *const (),
-    sift_rs_bm25a_match_support as *const (),
-    sift_rs_bm25a_matchsel as *const (),
-    sift_rs_bm25a_build_info as *const (),
-]);

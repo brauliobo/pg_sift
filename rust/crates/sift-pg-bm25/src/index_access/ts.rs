@@ -1,6 +1,5 @@
 use crate::SiftAnalyzerConfig;
 use crate::analyze::builtin_stemmer;
-use crate::guard::opt_slice;
 use crate::index_access::host::system::{
     Bm25aLexRes, bm25a_ts_cache_room, bm25a_ts_cache_tick, bm25a_ts_register_hooks,
 };
@@ -9,7 +8,7 @@ use crate::index_access::requests::{Lexize, Request};
 use crate::index_access::safe_requests::{text_config, token_dictionaries, token_types};
 use crate::index_access::sqlstate::INVALID_PARAMETER_VALUE;
 use crate::lru_cache::lock_unpoison;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_host::SiftError;
@@ -260,32 +259,14 @@ pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
-    map: *const c_char,
-    input: *const c_char,
-    len: c_int,
-    out_ptr: *mut *const c_char,
-    out_len: *mut c_int,
-) -> bool {
-    unsafe {
-        if map.is_null() || input.is_null() || len < 0 {
-            return false;
+pub fn test_syn_lookup<'a>(map: &'a [u8], input: &[u8]) -> Option<&'a [u8]> {
+    for entry in map.split(|&b| b == b',') {
+        if let Some(eq) = entry.iter().position(|&b| b == b'=')
+            && eq == input.len()
+            && entry[..eq].eq_ignore_ascii_case(input)
+        {
+            return Some(&entry[eq + 1..]);
         }
-        let mbytes = CStr::from_ptr(map).to_bytes();
-        let ibytes = opt_slice(input.cast::<u8>(), len.max(0) as usize);
-        for entry in mbytes.split(|&b| b == b',') {
-            if let Some(eq) = entry.iter().position(|&b| b == b'=')
-                && eq == ibytes.len()
-                && entry[..eq].eq_ignore_ascii_case(ibytes)
-            {
-                let val = &entry[eq + 1..];
-                if !out_ptr.is_null() {
-                    *out_ptr = val.as_ptr().cast();
-                }
-                sift_pg_base::guard::write_opt(out_len, val.len() as i32);
-                return true;
-            }
-        }
-        false
     }
+    None
 }

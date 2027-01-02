@@ -358,30 +358,6 @@ typedef struct
 	uint64 size;
 } Bm25PgAttachQueue;
 extern SiftStatus bm25_pg_attach_queue(Bm25PgAttachQueue *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 flags, count, limit;
-	void *node;
-	void *estate;
-	void *scan;
-	void *context;
-	void *index;
-	void *heap;
-	void *slot;
-} Bm25PgInitScan;
-extern SiftStatus bm25_pg_init_scan(Bm25PgInitScan *a, SiftErrBuf *err);
-typedef struct
-{
-	bool flag;
-	void *scan;
-	void *node;
-	void *context;
-	void *temporary;
-	void *index;
-	void *heap;
-	void *slot;
-} Bm25PgInspectScan;
-extern SiftStatus bm25_pg_inspect_scan(Bm25PgInspectScan *a, SiftErrBuf *err);
 
 extern BuildStorage bm25a_build_storage(void *shared);
 

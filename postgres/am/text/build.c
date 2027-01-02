@@ -61,7 +61,7 @@ SiftSegCacheStats sift_segcache_stats;
 SiftDocDirStats sift_docdir_stats;
 int sift_test_range_pieces = 0, sift_test_build_worker_postings = 0;
 #endif
-#define sift_rs_bm25a_build_worker ((SiftStatus (*)(dsm_segment *, shm_toc *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[9])
+#define sift_rs_bm25a_build_worker ((SiftStatus (*)(dsm_segment *, shm_toc *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[8])
 extern void bm25a_ts_register_hooks(SyscacheCallbackFunction cb);
 extern SiftStatus bm25a_build_table_scan_try(Relation h, Relation idx, IndexInfo *info, SiftBuildShared *sh, bool prog, void (*cb) (void *, uint32, uint16, Datum *, bool *, bool), void *ctx, double *rt, SiftErrBuf *e);
 PGDLLEXPORT void sift_build_worker(dsm_segment *seg, shm_toc *toc);
@@ -75,7 +75,6 @@ sift_attr_datum(Oid t, Datum d)
 		   : (t == INT4OID || t == DATEOID) ? DatumGetInt32(d)
 											: DatumGetInt64(d);
 }
-Datum sift_attr_to_datum(Oid t, int64 v) { return t == BOOLOID ? BoolGetDatum(v != 0) : t == INT2OID ? Int16GetDatum(v) : (t == INT4OID || t == DATEOID) ? Int32GetDatum(v) : Int64GetDatum(v); }
 Oid bm25a_rel_must_exist(Oid r) { return sift_rel_must_exist(r); }
 bool bm25a_relid_is_sift_table(Oid r) { return sift_relid_is_sift_table(r); }
 

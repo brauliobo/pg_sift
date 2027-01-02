@@ -128,6 +128,7 @@ by_value! {
     i32:  |d| d as i32, |v| v as u64;
     i64:  |d| d as i64, |v| v as u64;
     u32:  |d| d as u32, |v| u64::from(v);
+    u64:  |d| d, |v| v;
     f32:  |d| f32::from_bits(d as u32), |v| u64::from(v.to_bits());
     f64:  |d| f64::from_bits(d), |v| v.to_bits();
 }

@@ -243,7 +243,52 @@ unsafe extern "C-unwind" {
     pub fn RelationGetParallelWorkers(rel: Relation, fallback: ::core::ffi::c_int) -> ::core::ffi::c_int;
     #[link_name = "sift_shim_per_tuple_context"]
     pub fn GetPerTupleExprContext(estate: *mut super::EState) -> *mut super::ExprContext;
+    #[link_name = "sift_shim_count_index_tuples"]
+    pub fn pgstat_count_index_tuples(index: Relation, delta: i64);
+    #[link_name = "sift_shim_project"]
+    pub fn ExecProject(proj: *mut super::ProjectionInfo) -> *mut TupleTableSlot;
+    #[link_name = "sift_shim_eval_expr_direct"]
+    pub fn ExecEvalExpr(state: *mut ExprState, context: *mut ExprContext, is_null: *mut bool) -> Datum;
+    #[link_name = "sift_shim_slot_getsysattr"]
+    pub fn slot_getsysattr(slot: *mut TupleTableSlot, attnum: c_int, is_null: *mut bool) -> Datum;
+    #[link_name = "sift_shim_apply_sort_comparator"]
+    pub fn ApplySortComparator(a: Datum, a_null: bool, b: Datum, b_null: bool, ssup: super::SortSupport) -> c_int;
+    #[link_name = "sift_shim_fetch_row_version"]
+    pub fn table_tuple_fetch_row_version(
+        rel: Relation,
+        tid: ItemPointer,
+        snap: Snapshot,
+        slot: *mut TupleTableSlot,
+    ) -> bool;
+    #[link_name = "sift_shim_epq_has_sub"]
+    pub fn epq_has_sub(epq: *mut super::EPQState, rti: super::Index) -> bool;
+    #[link_name = "sift_shim_epq_take_done"]
+    pub fn epq_take_done(epq: *mut super::EPQState, rti: super::Index, test_out: *mut *mut TupleTableSlot) -> bool;
+    #[link_name = "sift_shim_exec_param_slot"]
+    pub fn exec_param_slot(es: *mut super::EState, grp: c_int) -> *mut Datum;
+    #[link_name = "sift_shim_reset_per_tuple_ecxt"]
+    pub fn ResetPerTupleExprContext(es: *mut super::EState);
+    #[link_name = "sift_shim_reset_ecxt"]
+    pub fn ResetExprContext(ec: *mut ExprContext);
+    #[link_name = "sift_shim_fill_ts_lexeme"]
+    pub fn fill_ts_lexeme(buf: *mut core::ffi::c_void, lexeme: *mut core::ffi::c_char, filter: bool);
+    #[link_name = "sift_shim_ts_lexeme_size"]
+    pub fn ts_lexeme_size() -> super::Size;
+    pub fn EvalPlanQualFetchRowMark(epq: *mut super::EPQState, rti: super::Index, slot: *mut TupleTableSlot) -> bool;
+    pub fn ExecInitExprList(nodes: *mut super::List, parent: *mut super::PlanState) -> *mut super::List;
+    pub fn MultiExecProcNode(node: *mut super::PlanState) -> *mut super::Node;
+    pub fn tbm_free(tbm: *mut super::TIDBitmap);
+    pub fn cost_seqscan(
+        path: *mut super::Path,
+        root: *mut super::PlannerInfo,
+        baserel: *mut super::RelOptInfo,
+        param_info: *mut super::ParamPathInfo,
+    );
+    pub fn defGetString(def: *mut super::DefElem) -> *mut core::ffi::c_char;
+    pub fn ExecFetchSlotHeapTupleDatum(slot: *mut TupleTableSlot) -> Datum;
 }
+
+pub const CUSTOMPATH_SUPPORT_PROJECTION: u32 = 0x0004;
 
 /// The delay point of a vacuum, which is told about ANALYZE only since 18.
 ///

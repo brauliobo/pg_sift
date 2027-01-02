@@ -164,6 +164,8 @@ pub mod matcher;
 pub mod merge;
 pub mod parallel;
 #[cfg(feature = "host-pg")]
+pub mod pg_am;
+#[cfg(feature = "host-pg")]
 pub mod planner_maintenance;
 #[cfg(feature = "host-pg")]
 pub use {index_access as pg_a, planner_maintenance as pg_b};

@@ -52,8 +52,7 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<33> = sift_pg_base::FnTabl
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<19> = sift_pg_base::FnTable([
-    crate::index_access::ts::sift_rs_bm25a_test_syn_lookup as *const (),
+pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
     crate::planner_maintenance::exports::bm25_wbuf_dsm_init_cb as *const (),
     crate::index_access::funcs::sift_bm25_call_quiet as *const (),
     crate::planner_maintenance::hook_callbacks::sift_maint_worker_failed as *const (),
@@ -63,15 +62,6 @@ pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<19> = sift_pg_base::FnT
     crate::planner_maintenance::hook_callbacks::sift_rs_bm25_stage_event as *const (),
     crate::planner_maintenance::hook_callbacks::sift_rs_bm25_upper_paths as *const (),
     crate::index_access::build::sift_rs_bm25a_build_worker as *const (),
-    crate::index_access::facets::sift_rs_bm25a_facet_counts as *const (),
-    crate::index_access::fallback::sift_rs_bm25a_fb_begin as *const (),
-    crate::index_access::fallback::sift_rs_bm25a_fb_end as *const (),
-    crate::index_access::fallback::sift_rs_bm25a_fb_exec as *const (),
-    crate::index_access::fallback::sift_rs_bm25a_fb_plan as *const (),
-    crate::index_access::fallback::sift_rs_bm25a_fb_rescan as *const (),
-    crate::index_access::funcs::sift_rs_bm25a_field_query as *const (),
-    crate::index_access::funcs::sift_rs_bm25a_highlight as *const (),
-    crate::index_access::funcs::sift_rs_bm25a_parse_query as *const (),
 ]);
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]

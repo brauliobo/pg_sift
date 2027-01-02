@@ -31,10 +31,6 @@ attribute_info
 bm25_budget_check
 bm25_pg_start_xact_cmd
 bm25_run_with_agg_force
-bm25a_csc_fill_slot
-bm25a_csc_group_verify
-bm25a_csc_ranked_vis
-bm25a_csc_verify_kept
 bm25a_rel_must_exist
 bm25a_relid_is_sift_table
 bm25a_ts_register_hooks

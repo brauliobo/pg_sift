@@ -48,7 +48,6 @@ extern PGDLLIMPORT int sift_test_build_worker_postings;
 #endif
 typedef /* Rows of a table whose keys a ranked scan tests an INCLUDE column against (SIFT_PRIV_SEMI) */
 #define SIFT_SEMI_MAX_SET	65536
-#define SIFT_KEYED_ROW_BYTES(nkeys)	(2 * (32 + (nkeys) * 9) + 2 * 8 + 64)
 enum SiftScanMode
 {
 	SIFT_MODE_UNORDERED,		/* heap order, optional scores */
@@ -71,16 +70,13 @@ typedef enum SiftPrivateField
 	SIFT_PRIV_GROUP,			/* int32: 1 + the exec param of the floor the ranked scans under one MergeAppend share, 0 = none (planner_ties.c) */
 	SIFT_NPRIV
 } SiftPrivateField;
-#define SIFT_EXPR_ATTR_PARAMS	5
-#define SIFT_EXPR_SECURE		6
 extern PGDLLIMPORT const CustomPathMethods sift_scan_path_methods;
 extern PGDLLIMPORT const CustomPathMethods sift_count_path_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_scan_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_count_plan_methods;
 extern Node *sift_create_scan_state(CustomScan *cscan);
 extern int64 sift_attr_datum(Oid type, Datum d);
-extern Datum sift_attr_to_datum(Oid type, int64 value);
-#define sift_bm25_call_quiet ((bool (*)(Oid fid, List *args, const Query *in)) sift_vtbl_bm25_host_pg[2])
+#define sift_bm25_call_quiet ((bool (*)(Oid fid, List *args, const Query *in)) sift_vtbl_bm25_host_pg[1])
 typedef struct ScoreRefs
 {
 	Index		relid;

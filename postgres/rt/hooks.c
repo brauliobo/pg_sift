@@ -62,20 +62,8 @@
 #include "col/ffi.h"
 #include "postgres/callbacks/rt.h"
 PG_MODULE_MAGIC_EXT(.name = "pg_sift", .version = SIFT_BUILD_ID);
-PG_FUNCTION_INFO_V1(sift_match);
-PG_FUNCTION_INFO_V1(sift_match_idx);
-PG_FUNCTION_INFO_V1(sift_match_support);
-PG_FUNCTION_INFO_V1(sift_matchsel);
-PG_FUNCTION_INFO_V1(sift_score);
-PG_FUNCTION_INFO_V1(sift_max_score);
-PG_FUNCTION_INFO_V1(sift_highlight);
-PG_FUNCTION_INFO_V1(sift_parse_query);
-PG_FUNCTION_INFO_V1(sift_field_query);
 PG_FUNCTION_INFO_V1(sift_segments);
 PG_FUNCTION_INFO_V1(sift_segment_postings);
-PG_FUNCTION_INFO_V1(sift_facet_counts);
-PG_FUNCTION_INFO_V1(sift_version);
-PG_FUNCTION_INFO_V1(sift_build_info);
 PG_FUNCTION_INFO_V1(sift_json_build_object);
 PG_FUNCTION_INFO_V1(sift_index_info);
 PG_FUNCTION_INFO_V1(sift_worker_state);

@@ -5,7 +5,6 @@ extern void (*const sift_vtbl_bm25_host[])(void);
 #include "core/span.h"
 #include "bm25/query/query.h"
 #include "core/host.h"
-typedef struct SiftHitSpill SiftHitSpill;
 #include "core/cachebudget.h"
 typedef struct SiftDirSnapshot SiftDirSnapshot;
 typedef struct SiftIndexState
@@ -47,17 +46,6 @@ extern bool sift_rank_next(SiftRanker *r, ItemPointer tid, float4 *score);
 #define sift_rank_dead_tid ((void (*)(SiftRanker *r, ItemPointer tid)) sift_vtbl_bm25_host[30])
 extern void sift_rank_end(SiftRanker *r);
 #define sift_rank_parallel ((void (*)(SiftRanker *r, SiftPar *par)) sift_vtbl_bm25_host[31])
-typedef struct SiftGroupCounts
-{
-	int			nkeys;
-	int			ngroups;
-	int			cap;
-	uint32		htcap;
-	int64	   *keys;
-	uint8	   *nulls;
-	int64	   *counts;
-	uint32	   *slots;			/* 1-based index into keys/nulls/counts, 0 = empty */
-} SiftGroupCounts;
 extern double sift_plan_est_postings(const SiftPlan *plan);
 typedef enum EvalKind
 {
