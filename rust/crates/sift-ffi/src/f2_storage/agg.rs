@@ -216,6 +216,32 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     api_open_rel: sift_pg_runtime::crt::host::sql::api_open_rel,
     sift_api_check_desc: sift_pg_runtime::crt::host::sql::sift_api_check_desc,
     sift_stats_share: sift_pg_agg_exec::pipe::sql::sift_stats_share,
+    sift_f2_num64_cell: crate::f2::agg::proj::qual_store::sift_f2_num64_cell,
+    sift_f2_num64_datum: crate::f2::agg::proj::qual_store::sift_f2_num64_datum,
+    sift_f2_num64_exception_datum: crate::f2::agg::proj::qual_store::sift_f2_num64_exception_datum,
+    sift_f2_attr_num64: crate::f2::agg::source::store_schema::sift_f2_attr_num64,
+    sift_scope_specs: {
+        extern "C" fn wrap(ix: &sift_abi::HostRel) -> *mut core::ffi::c_void {
+            sift_pg_agg_plan::plan::pb::exports::sift_scope_specs(ix).cast()
+        }
+        wrap
+    },
+    sift_conn_relation_oid: {
+        unsafe extern "C" fn wrap(
+            fact_oid: u32,
+            schema: *const core::ffi::c_char,
+            name: *const core::ffi::c_char,
+            lock: core::ffi::c_int,
+            missing_ok: bool,
+        ) -> u32 {
+            let Some(name_ref) = (unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(name.cast_mut()) }) else {
+                return 0;
+            };
+            let schema_ref = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(schema.cast_mut()) };
+            sift_pg_f1::conn::pg::cpg::sift_conn_relation_oid(fact_oid, schema_ref, name_ref, lock, missing_ok)
+        }
+        wrap
+    },
     #[cfg(feature = "testing")]
     sift_f2_pull_begin: crate::f2::agg::leaf::scan_callbacks::sift_f2_pull_begin,
     #[cfg(feature = "testing")]

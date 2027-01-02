@@ -47,6 +47,18 @@ pub extern "C" fn sift_rs_cd_remap_builds_take(misses_out: Option<&mut i64>, bui
         *b = builds;
     }
 }
+#[cfg(feature = "testing")]
+#[sift_pg_base::pg::pg_entry(sql)]
+pub fn sift_test_col_delta_remap_builds(
+    _call: sift_pg_base::pg::SqlCall<'_>,
+) -> Result<u64, sift_pg_base::pg::PgError> {
+    let mut m = 0i64;
+    let mut b = 0i64;
+    sift_rs_cd_remap_builds_take(Some(&mut m), Some(&mut b));
+    let mut d = [m as usize, b as usize];
+    const INT8OID: u32 = 20;
+    Ok(unsafe { sift_pg_base::pg::externs::construct_array_builtin(d.as_mut_ptr(), 2, INT8OID) as u64 })
+}
 struct StageCache {
     moves: CdTxnStageCache,
     visit_cx: *mut sift_abi::HostMemCtx,

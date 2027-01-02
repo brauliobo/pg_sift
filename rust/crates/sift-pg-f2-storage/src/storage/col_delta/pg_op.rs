@@ -9,7 +9,6 @@ use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_cd_pg_xid_status(xid: u32, is_cur: *mut bool, in_prog: *mut bool, did_commit: *mut bool, top_out: *mut u32, open_max_out: *mut c_int);
-    pub(crate) fn sift_cd_pg_col_info(rel: *mut HostRel, r_in: *const sift_abi::handles::SiftColRel, attno: c_int, shred_out: *mut *mut c_void, schema_out: *mut *const CSiftColSchema, f_out: *mut *const CSiftF2Rel, json_out: *mut bool);
     pub(crate) fn sift_cd_pg_scan_info(s: *mut sift_abi::HostF2Scan, out: *mut CCdScanInfo);
     pub(crate) fn sift_cd_pg_scan_set_cd(s: *mut sift_abi::HostF2Scan, cd: *mut sift_abi::handles::SiftCdiScan);
     pub(crate) fn sift_cd_pg_validate_consts(max_heap_tuples_out: *mut u64, par_worker_out: *mut c_int, tid_kb_out: *mut usize);
@@ -33,6 +32,38 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_cd_pg_corrupt_try(rel: *mut HostRel, msg: *const c_char, part_id: u64, has_part: bool);
 }
 use crate::pg::externs::sift_f2_invalidator_register;
+pub(crate) unsafe fn sift_cd_pg_col_info(
+    rel: *mut HostRel,
+    r_in: *const sift_abi::handles::SiftColRel,
+    attno: c_int,
+    shred_out: *mut *mut c_void,
+    schema_out: *mut *const CSiftColSchema,
+    f_out: *mut *const CSiftF2Rel,
+    json_out: *mut bool,
+) {
+    unsafe {
+        let r: *const sift_pg_col::am::index_options::CSiftColRel = if !r_in.is_null() {
+            r_in.cast()
+        } else if !rel.is_null() {
+            sift_pg_col::am::index_api::sift_col_rel(rel).cast()
+        } else {
+            core::ptr::null()
+        };
+        if !shred_out.is_null() {
+            *shred_out = if r.is_null() { core::ptr::null_mut() } else { (*r).shred };
+        }
+        if !schema_out.is_null() {
+            *schema_out = if r.is_null() { core::ptr::null() } else { (*r).schema.cast() };
+        }
+        if !f_out.is_null() {
+            *f_out =
+                if rel.is_null() { core::ptr::null() } else { crate::storage::root::rel::rel::sift_f2_rel(rel).cast() };
+        }
+        if !json_out.is_null() {
+            *json_out = !r.is_null() && !(*r).json.is_null() && *(*r).json.add(attno as usize);
+        }
+    }
+}
 pub(super) fn cd_gate(gate: unsafe extern "C" fn()) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(move || gate()) }
 }

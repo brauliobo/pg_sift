@@ -6,6 +6,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::offset_of;
 
 pub const VARHDRSZ_EXTERNAL: usize = offset_of!(varattrib_1b_e, va_data);
+pub const VARATT_SHORT_MAX: usize = 0x7F;
 const DATA_4B: usize = offset_of!(varattrib_4b__bindgen_ty_1, va_data);
 const DATA_1B: usize = offset_of!(varattrib_1b, va_data);
 
@@ -99,6 +100,30 @@ pub unsafe fn VARSIZE(datum: *const c_void) -> usize {
 pub unsafe fn SET_VARSIZE(datum: *mut c_void, size: usize) {
     // SAFETY: the caller owns the header.
     unsafe { datum.cast::<u32>().write((size as u32) << 2) }
+}
+
+/// # Safety
+/// `datum` must address an allocation of `size` bytes (< 128), at least the one-byte header.
+#[inline(always)]
+pub unsafe fn SET_VARSIZE_SHORT(datum: *mut c_void, size: usize) {
+    // SAFETY: the caller owns the header.
+    unsafe { datum.cast::<u8>().write(((size as u8) << 1) | 0x01) }
+}
+
+/// # Safety
+/// `datum` must address a live varlena with a four-byte header.
+#[inline(always)]
+pub unsafe fn VARDATA(datum: *mut c_void) -> *mut u8 {
+    // SAFETY: the payload starts after the four-byte header.
+    unsafe { datum.byte_add(DATA_4B).cast() }
+}
+
+/// # Safety
+/// `datum` must address a live varlena with a one-byte short header.
+#[inline(always)]
+pub unsafe fn VARDATA_SHORT(datum: *mut c_void) -> *mut u8 {
+    // SAFETY: the payload starts after the one-byte header.
+    unsafe { datum.byte_add(DATA_1B).cast() }
 }
 
 /// # Safety

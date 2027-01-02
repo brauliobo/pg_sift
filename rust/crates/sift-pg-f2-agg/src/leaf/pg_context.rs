@@ -69,13 +69,18 @@ pub unsafe fn sift_r3_pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { MemoryContextGetParent(cx) }
 }
 pub unsafe fn sift_r3_pg_mcxt_child_delta(last_child: *mut *mut sift_abi::HostMemCtx) -> usize {
-    let mut r_ptr0: *mut core::ffi::c_void = last_child.cast();
-    let mut r_value0: u64 = Default::default();
-    let mut eb = SiftErrBuf::zero();
-    let _ = unsafe {
-        scan::sift_pg_f2scan_memory_context_mem_allocated((&raw mut r_ptr0).cast(), &raw mut r_value0, &mut eb)
-    };
-    r_value0 as usize
+    unsafe {
+        let cur = sift_pg_base::pg::externs::CurrentMemoryContext.cast::<sift_pg_sys::pg::MemoryContextHeader>();
+        let stop = (*last_child).cast::<sift_pg_sys::pg::MemoryContextHeader>();
+        let mut d = 0usize;
+        let mut c = (*cur).firstchild;
+        while c != stop && !c.is_null() {
+            d += MemoryContextMemAllocated(c.cast(), false);
+            c = (*c).nextchild;
+        }
+        *last_child = (*cur).firstchild.cast();
+        d
+    }
 }
 pub unsafe fn sift_r3_pg_mcxt_create(
     parent: *mut HostMemCtx,

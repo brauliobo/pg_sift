@@ -120,8 +120,6 @@ unsafe extern "C" {
     pub fn sift_par_host_pfree(p: *mut u8);
     pub fn sift_pg_tbl_rel_name(rel: *mut HostRel) -> *const c_char;
     pub fn sift_library_build() -> *const c_char;
-    pub fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool;
-    pub fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32));
 }
 
 #[inline]
@@ -156,7 +154,7 @@ pub unsafe extern "C" fn sift_fsm_scanned_here(rel: *mut HostRel) -> bool {
 }
 
 unsafe extern "C" {
-    pub fn sift_f2_rel_hash(rel: *mut HostRel) -> u32;
+    pub fn sift_syscache_register(cacheid: c_int, cb: unsafe extern "C" fn(usize, c_int, u32), arg: usize);
     pub fn sift_f2agg_mcxt_create(
         parent: *mut HostMemCtx,
         name: *const c_char,
@@ -318,6 +316,128 @@ unsafe extern "C" {
         ntids: c_int,
         recheck: bool,
     );
+}
+
+#[inline]
+pub fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool {
+    hashvalue == 0 || relhash == hashvalue
+}
+
+std::thread_local! {
+    static F2_INVALIDATORS: core::cell::RefCell<Vec<unsafe extern "C" fn(u32)>> =
+        const { core::cell::RefCell::new(Vec::new()) };
+}
+
+unsafe extern "C" fn f2_relation_invalidated(_a: usize, _c: c_int, hv: u32) {
+    let mut snap = [None; 16];
+    let n = F2_INVALIDATORS.with(|list| {
+        let v = list.borrow();
+        let n = v.len().min(16);
+        for (dst, &src) in snap[..n].iter_mut().zip(v.iter()) {
+            *dst = Some(src);
+        }
+        n
+    });
+    for cb in snap[..n].iter().flatten() {
+        unsafe { cb(hv) };
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32)) {
+    let need_register = F2_INVALIDATORS.with(|list| {
+        let mut v = list.borrow_mut();
+        if v.iter().any(|&f| f as usize == cb as usize) {
+            return Ok(false);
+        }
+        if v.len() >= 16 {
+            return Err(());
+        }
+        let first = v.is_empty();
+        v.push(cb);
+        Ok(first)
+    });
+    match need_register {
+        Ok(true) => unsafe {
+            sift_syscache_register(sift_pg_sys::pg::SysCacheIdentifier::RELOID.0 as c_int, f2_relation_invalidated, 0);
+        },
+        Ok(false) => {}
+        Err(()) => super::error::pg_ereport(
+            sift_pg_sys::pg::ERROR,
+            sift_host::SqlState(sift_host::pg_consts::ERRCODE_INTERNAL_ERROR as c_int),
+            "more than 16 Format 2.0 cache invalidators",
+            None,
+        ),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn sift_f2_rel_hash(rel: *mut HostRel) -> u32 {
+    unsafe {
+        let relid = sift_pg_sys::pg::RelationGetRelid(rel.cast());
+        sift_pg_sys::pg::GetSysCacheHashValue(
+            sift_pg_sys::pg::SysCacheIdentifier::RELOID,
+            sift_pg_sys::pg::ObjectIdGetDatum(relid),
+            0,
+            0,
+            0,
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn sift_f2_invalidate_now(rel: *mut HostRel) {
+    unsafe {
+        let hv = sift_f2_rel_hash(rel);
+        let reloid = sift_pg_sys::pg::SysCacheIdentifier::RELOID.0 as c_int;
+        f2_relation_invalidated(0, reloid, hv);
+        sift_pg_sys::pg::send_catcache_inval(reloid as i8, MyDatabaseId, hv);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn sift_f2_bare_datum_of(
+    typid: u32,
+    bytes: *const c_char,
+    len: u32,
+    cx: *mut HostMemCtx,
+) -> usize {
+    use sift_pg_sys::pg::{SET_VARSIZE, SET_VARSIZE_SHORT, VARATT_SHORT_MAX, VARDATA, VARDATA_SHORT, VARHDRSZ};
+    const NAMEOID: u32 = 19;
+    const NAMEDATALEN: usize = 64;
+    let n = len as usize;
+    unsafe {
+        if typid == NAMEOID {
+            let nm = super::server::MemoryContextAllocZero(cx, NAMEDATALEN);
+            if n > 0 {
+                core::ptr::copy_nonoverlapping(bytes.cast::<u8>(), nm, n.min(NAMEDATALEN - 1));
+            }
+            return nm as usize;
+        }
+        let short = n < VARATT_SHORT_MAX;
+        let hdr = VARHDRSZ as usize;
+        let v = super::server::MemoryContextAlloc(cx, n + if short { 1 } else { hdr }).cast::<c_void>();
+        if short {
+            SET_VARSIZE_SHORT(v, n + 1);
+            if n > 0 {
+                core::ptr::copy_nonoverlapping(bytes.cast::<u8>(), VARDATA_SHORT(v), n);
+            }
+        } else {
+            SET_VARSIZE(v, n + hdr);
+            core::ptr::copy_nonoverlapping(bytes.cast::<u8>(), VARDATA(v), n);
+        }
+        v as usize
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn sift_f2_bare_datum(
+    att: *const sift_pg_sys::pg::FormData_pg_attribute,
+    bytes: *const c_char,
+    len: u32,
+    cx: *mut HostMemCtx,
+) -> usize {
+    unsafe { sift_f2_bare_datum_of((*att).atttypid, bytes, len, cx) }
 }
 
 #[cfg(feature = "testing")]

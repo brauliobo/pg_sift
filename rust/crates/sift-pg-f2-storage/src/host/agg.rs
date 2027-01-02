@@ -345,6 +345,18 @@ pub struct AggHost {
     pub sift_api_check_desc:
         sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::PgTupleDesc, *const u32, c_int, c_int), ()),
     pub sift_stats_share: sift_pg_base::host_type!(c_safe, (c_int, i64), ()),
+    pub sift_f2_num64_cell: sift_pg_base::host_type!(
+        c_safe,
+        (usize, u8, Option<&sift_abi::HostMemCtx>, &mut sift_pg_base::abi::CSiftCell),
+        ()
+    ),
+    pub sift_f2_num64_datum: sift_pg_base::host_type!(c_safe, (i64, u8), usize),
+    pub sift_f2_num64_exception_datum:
+        sift_pg_base::host_type!(c_unsafe, (*const c_char, u32, Option<&sift_abi::HostMemCtx>), usize),
+    pub sift_f2_attr_num64: sift_pg_base::host_type!(c_unsafe, (*const c_void, &mut u8), bool),
+    pub sift_scope_specs: sift_pg_base::host_type!(c_safe, (&sift_abi::HostRel), *mut c_void),
+    pub sift_conn_relation_oid:
+        sift_pg_base::host_type!(c_unsafe, (u32, *const c_char, *const c_char, c_int, bool), u32),
     #[cfg(feature = "testing")]
     pub sift_f2_pull_begin: sift_pg_base::host_type!(
         c_safe,

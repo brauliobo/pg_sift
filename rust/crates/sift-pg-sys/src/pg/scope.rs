@@ -31,6 +31,19 @@ pub struct FormData_pg_description {
 }
 
 #[repr(C)]
+pub struct MemoryContextHeader {
+    pub type_: NodeTag,
+    pub is_reset: bool,
+    pub allow_in_crit_section: bool,
+    pub mem_allocated: usize,
+    pub methods: *const c_void,
+    pub parent: *mut MemoryContextHeader,
+    pub firstchild: *mut MemoryContextHeader,
+    pub prevchild: *mut MemoryContextHeader,
+    pub nextchild: *mut MemoryContextHeader,
+}
+
+#[repr(C)]
 pub struct HeapScanDescPrefix {
     pub rs_base: TableScanDescData,
     pub rs_nblocks: BlockNumber,
@@ -40,6 +53,24 @@ pub struct HeapScanDescPrefix {
     pub rs_coffset: OffsetNumber,
     pub rs_cblock: BlockNumber,
     pub rs_cbuf: Buffer,
+}
+
+/// Increments `scan->instrument->nsearches` on PG 18+ (no-op on PG 17).
+///
+/// # Safety
+/// `scan` must be a valid `IndexScanDesc`.
+#[inline]
+pub unsafe fn index_scan_count_search(scan: *mut super::IndexScanDescData) {
+    #[cfg(feature = "pg17")]
+    {
+        let _ = scan;
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        if !(*scan).instrument.is_null() {
+            (*(*scan).instrument).nsearches += 1;
+        }
+    }
 }
 
 /// Returns whether a column attribute is a virtual generated column (PG 18+).
@@ -153,6 +184,28 @@ pub unsafe fn send_relcache_inval(db_id: Oid, rel_id: Oid) {
             SharedInvalRelcacheMsg { id: -2, dbId: db_id, relId: rel_id };
         SendSharedInvalidMessages(msg.as_ptr(), 1);
         super::LocalExecuteInvalidationMessage(msg.as_mut_ptr());
+    }
+}
+
+#[repr(C)]
+pub struct SharedInvalCatcacheMsg {
+    pub id: i8,
+    pub dbId: Oid,
+    pub hashValue: u32,
+}
+
+/// Sends a catcache shared invalidation message.
+///
+/// # Safety
+/// Must be called on the backend thread inside a valid transaction.
+#[inline]
+pub unsafe fn send_catcache_inval(cache_id: i8, db_id: Oid, hash_value: u32) {
+    // SAFETY: `SharedInvalidationMessage` is a C union whose `cc` member is `SharedInvalCatcacheMsg`.
+    unsafe {
+        let mut msg = core::mem::MaybeUninit::<SharedInvalidationMessage>::zeroed();
+        *msg.as_mut_ptr().cast::<SharedInvalCatcacheMsg>() =
+            SharedInvalCatcacheMsg { id: cache_id, dbId: db_id, hashValue: hash_value };
+        SendSharedInvalidMessages(msg.as_ptr(), 1);
     }
 }
 

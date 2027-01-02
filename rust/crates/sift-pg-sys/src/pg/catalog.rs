@@ -81,4 +81,7 @@ unsafe extern "C-unwind" {
     ) -> Oid;
     pub fn ATExecChangeOwner(relation_oid: Oid, new_owner_id: Oid, recursing: bool, lockmode: LOCKMODE);
     pub fn MemoryContextAllocHuge(context: super::MemoryContext, size: usize) -> *mut core::ffi::c_void;
+    pub fn CacheInvalidateHeapTuple(relation: Relation, tuple: HeapTuple, newtuple: HeapTuple);
+    pub fn SubTransGetTopmostTransaction(xid: super::TransactionId) -> super::TransactionId;
+    pub static mut max_prepared_xacts: c_int;
 }

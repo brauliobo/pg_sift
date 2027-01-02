@@ -28,103 +28,6 @@
 #include "postgres/ffi.h"
 #include "postgres/callbacks/exec.h"
 static inline bool sift_f2_bridge_needs_tix(bool pending_deletes, const SiftTidBridge *br, bool tid_range) { return pending_deletes || br != NULL || tid_range; }
-#define sift_rs_store_invalidate ((void (*)(uint32 hv)) sift_vtbl_f2_storage_host_pg[229])
-extern uint64 sift_rs_store_oldest(void *ctx);
-extern bool sift_rs_store_evict_one(void *ctx);
-#define sift_rs_store_att_bump ((void (*)(Datum a, int c, uint32 h)) sift_vtbl_f2_storage_host_pg[227])
-#define sift_rs_store_idx_bump ((void (*)(Datum a, int c, uint32 h)) sift_vtbl_f2_storage_host_pg[228])
-extern bool sift_rs_dict_has_dict32(Oid relid, bool is_table, int att);
-#define sift_rs_cd_remap_builds_take ((void (*)(int64 *misses_out, int64 *builds_out)) sift_vtbl_f2_storage_host_pg[223])
-const SiftDictOps sift_f2_dict_ops = {.has_dict32 = sift_rs_dict_has_dict32};
-static const SiftCacheKind store_cache_kind = {"f2_store_cache", sift_rs_store_oldest, sift_rs_store_evict_one};
-static SiftF2Invalidator invalidators[16];
-static int ninvalidators = 0;
-extern LWLock *sift_maint_par_commit_lock_ptr;
-LWLock *sift_maint_par_commit_lock_ptr = NULL;
-#ifdef SIFT_TESTING
-SiftF2ScanStats sift_f2_scan_stats;
-#endif
-bool sift_maint_par_commit_lock(void)
-{
-	if (sift_maint_par_commit_lock_ptr == NULL)
-		return false;
-	LWLockAcquire(sift_maint_par_commit_lock_ptr, LW_EXCLUSIVE);
-	return true;
-}
-void sift_maint_par_commit_unlock(uint32 holdoff) {
-	if (sift_maint_par_commit_lock_ptr == NULL)
-		return;
-	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + 1);
-	LWLockRelease(sift_maint_par_commit_lock_ptr);
-}
-static void relation_invalidated(Datum a pg_attribute_unused(), int c pg_attribute_unused(), uint32 hv)
-{
-	for (int i = 0; i < ninvalidators; i++)
-		invalidators[i] (hv);
-}
-void sift_f2_invalidator_register(SiftF2Invalidator fn)
-{
-	for (int i = 0; i < ninvalidators; i++)
-		if (invalidators[i] == fn)
-			return;
-	SIFT_INVARIANT(ninvalidators < 16, "more than %d Format 2.0 cache invalidators", 16);
-	if (ninvalidators == 0)
-		sift_syscache_register(RELOID, relation_invalidated, (Datum) 0);
-	invalidators[ninvalidators++] = fn;
-}
-uint32 sift_f2_rel_hash(Relation rel) { return GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(RelationGetRelid(rel))); }
-void sift_f2_invalidate_now(Relation rel) {
-	SharedInvalidationMessage msg = {.cc = {.id = RELOID, .dbId = MyDatabaseId, .hashValue = sift_f2_rel_hash(rel)}};
-	relation_invalidated((Datum) 0, RELOID, msg.cc.hashValue);
-	SendSharedInvalidMessages(&msg, 1);
-}
-bool sift_f2_inval_hits(uint32 relhash, uint32 hv) { return hv == 0 || relhash == hv; }
-Datum sift_f2_bare_datum_of(Oid typid, const char *bytes, uint32 len, MemoryContext cx)
-{
-	struct varlena *v;
-	if (typid == NAMEOID) {
-		Name nm = MemoryContextAllocZero(cx, NAMEDATALEN);
-		if (len > 0)
-			memcpy(NameStr(*nm), bytes, Min(len, NAMEDATALEN - 1));
-		return NameGetDatum(nm);
-	}
-	v = MemoryContextAlloc(cx, (Size) len + (len < VARATT_SHORT_MAX ? 1 : VARHDRSZ));
-	if (len < VARATT_SHORT_MAX) {
-		SET_VARSIZE_SHORT(v, len + 1);
-		if (len > 0)
-			memcpy(VARDATA_SHORT(v), bytes, len);
-	} else {
-		SET_VARSIZE(v, len + VARHDRSZ);
-		memcpy(VARDATA(v), bytes, len);
-	}
-	return PointerGetDatum(v);
-}
-Datum sift_f2_bare_datum(Form_pg_attribute att, const char *bytes, uint32 len, MemoryContext cx) { return sift_f2_bare_datum_of(att->atttypid, bytes, len, cx); }
-void sift_store_pack(int kind, uint8 scale, int16 len, Datum d, MemoryContext row_cx, bool spill, SiftCell *c) {
-	if (kind == 0)
-		sift_f2_num64_cell(d, scale, row_cx, c);
-	else if (kind == 1 || kind == 9 || kind == 10) {
-		c->s = kind == 1 ? NameStr(*DatumGetName(d)) : kind == 9 ? DatumGetPointer(d) : DatumGetCString(d);
-		c->slen = kind == 1 ? strnlen(c->s, NAMEDATALEN) : kind == 9 ? len : strlen(c->s) + 1;
-	} else if (kind == 2 || kind == 11) {
-		MemoryContext old = MemoryContextSwitchTo(row_cx);
-		struct varlena *v = kind == 2 ? pg_detoast_datum_packed((struct varlena *) DatumGetPointer(d)) : PG_DETOAST_DATUM(d);
-		MemoryContextSwitchTo(old);
-		c->s = kind == 2 ? VARDATA_ANY(v) : (const char *) v;
-		c->slen = kind == 2 ? VARSIZE_ANY_EXHDR(v) : VARSIZE_ANY(v);
-		if (spill && (kind == 2 ? c->slen : c->slen - VARHDRSZ) > SIFT_F2_WIDE_THRESHOLD)
-			*c = (SiftCell) {.isnull = true, .tag = SIFT_F2_TAG_WIDE_RAW, .xp = (const char *) v, .xplen = VARSIZE_ANY(v)};
-	} else if (kind == 3 || kind == 4)
-		c->f = kind == 3 ? sift_f4_datum_wide(d) : DatumGetFloat8(d);
-	else if (kind >= 5 && kind <= 8)
-		c->i = kind == 5 ? DatumGetInt64(d) : kind == 6 ? DatumGetInt32(d) : kind == 7 ? DatumGetInt16(d) : (int8) DatumGetChar(d);
-}
-typedef struct CStoreAttrPackInfo {
-	uint32 atttypid;
-	int16 attlen;
-	bool attbyval, is_num64, is_bare_bytes;
-	uint8 scale, pad[2];
-} CStoreAttrPackInfo;
 typedef struct SiftCdRestoreCtx {
 	Relation index, heap;
 	SiftF2Rel *f;
@@ -158,160 +61,6 @@ typedef struct SiftScanOp {
 	int k, n;
 	bool b0, b1, b2;
 } SiftScanOp;
-static int part_rank_cmp(const ListCell *a, const ListCell *b) {
-	int64 x = ((const SiftStorePart *) lfirst(a))->rank, y = ((const SiftStorePart *) lfirst(b))->rank;
-	return (x > y) - (x < y);
-}
-const SiftColSchema *sift_store_schema(Relation rel) { return sift_col_rel(rel)->schema; }
-uint32 *sift_store_indexes(Relation rel, int *count)
-{
-	List *idxs = RelationGetIndexList(rel);
-	uint32 *oids = palloc_array(uint32, Max(list_length(idxs), 1));
-	int k = 0;
-	foreach_oid(oid, idxs)
-		oids[k++] = (uint32) oid;
-	list_free(idxs);
-	*count = k;
-	return oids;
-}
-void sift_store_index_keys(Relation rel, uint32 *pk, uint32 *repl) {
-	*pk = rel->rd_pkindex;
-	*repl = rel->rd_replidindex;
-}
-SiftF2Store *sift_store_build(Relation rel)
-{
-	MemoryContext cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache f2 store");
-	SiftF2Store *s = MemoryContextAllocZero(cx, sizeof(SiftF2Store));
-	s->relid = RelationGetRelid(rel);
-	s->locator = rel->rd_locator;
-	s->host = rel->rd_rel->relkind == RELKIND_INDEX ? &sift_col_host_ops : &sift_tbl_host_ops;
-	s->cx = cx;
-	if (s->host->host_kind != SIFT_F2_HOST_INDEX)
-		s->row_cx = AllocSetContextCreateInternal(cx, "sift cache f2 row", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, SIFT_MEM_MAX_BLOCK);
-	s->natts = RelationGetDescr(rel)->natts;
-	s->host->load_options(rel, s, cx);
-	return s;
-}
-void sift_store_invalidate(Oid oid) {
-	Relation cr = table_open(RelationRelationId, AccessShareLock);
-	HeapTuple tup = SearchSysCache1(RELOID, ObjectIdGetDatum(oid));
-	if (HeapTupleIsValid(tup)) {
-		CacheInvalidateHeapTuple(cr, tup, NULL);
-		ReleaseSysCache(tup);
-	}
-	table_close(cr, AccessShareLock);
-}
-void sift_store_register(void) {
-	sift_f2_invalidator_register(sift_rs_store_invalidate);
-	sift_syscache_register(ATTNUM, sift_rs_store_att_bump, (Datum) 0);
-	sift_syscache_register(INDEXRELID, sift_rs_store_idx_bump, (Datum) 0);
-	sift_cache_register(&store_cache_kind);
-}
-void sift_store_attr_pack(Relation rel, Form_pg_attribute input, int pos, CStoreAttrPackInfo *pi) {
-	Form_pg_attribute att = input != NULL ? input : TupleDescAttr(RelationGetDescr(rel), pos);
-	*pi = (CStoreAttrPackInfo) {.atttypid = (uint32) att->atttypid, .attlen = att->attlen, .attbyval = att->attbyval, .is_bare_bytes = sift_f2_attr_bare_bytes(att)};
-	pi->is_num64 = sift_f2_attr_num64(att, &pi->scale);
-}
-void sift_store_row(Relation rel, SiftF2Store *store, MemoryContext cx, const ItemPointerData *tid, const Datum *values, const bool *nulls, SiftCell *cells, SiftCell **elem, uint8 *key) {
-	sift_f2_row(rel, ((SiftColRel *) store->host_data)->f2, cx, tid, values, nulls, cells, elem, key);
-}
-void sift_store_shred(const SiftF2Store *st, MemoryContext cx, const Datum *values, const bool *nulls, SiftCell *cells, SiftCell **elem)
-{
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftColRow row = {.ncols = st->ncols, .val = palloc0_array(SiftColValue, st->ncols), .elem = palloc0_array(SiftColValue *, st->ncols)};
-	sift_col_shred_row(st->paths, values, nulls, &row, st->path_first, cx);
-	for (int c = 0; c < st->ncols; c++)
-		if (sift_f2_leaf_is_path(st, c) && st->parent[c] < 0)
-			cells[c] = sift_f2_value_cell(st->kinds[c], &row.val[c]);
-	if (st->has_groups)
-		sift_f2_overflow_large_groups(st->schema, st->ncols, cells);
-	for (int c = 0; c < st->ncols; c++) {
-		int g = st->parent[c];
-		int64 n = g < 0 || cells[g].isnull ? 0 : cells[g].i;
-		if (g < 0)
-			continue;
-		elem[c] = n > 0 ? palloc_array(SiftCell, n) : NULL;
-		for (int64 j = 0; j < n; j++)
-			elem[c][j] = sift_f2_value_cell(st->kinds[c], &row.elem[c][j]);
-	}
-	MemoryContextSwitchTo(old);
-}
-uint64 sift_store_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, const SiftPartDesc *part, uint64 version, uint64 bloom) {
-	SiftTblVis vis = {.snap = SnapshotAny};
-	return sift_col_delta_part_att_bloom(rel, entry, tail, part, &vis, version, bloom);
-}
-int sift_store_index_att(Relation rel, int att)
-{
-	if (!rel->rd_index)
-		return att;
-	for (int i = 0; i < rel->rd_index->indnatts; i++)
-		if (rel->rd_index->indkey.values[i] == att)
-			return i + 1;
-	return -1;
-}
-bool sift_store_scoped(Relation rel) { return sift_f2_scoped(rel) && (rel->rd_rel->relkind != RELKIND_INDEX || (sift_col_rel(rel)->track && !sift_col_rel(rel)->stale)); }
-bool sift_store_windows(Relation rel, const SiftF2Store *s, const ScanKeyData *quals, int att, int nquals, uint64 leaf, int64 *los, int64 *his, uint64 *count)
-{
-	ColKeys ck = {.defs = s->schema->cols, .ndefs = s->schema->ncols, .first = s->att_first, .idesc = RelationGetDescr(rel)};
-	int nw = 0;
-	bool valid = true;
-	for (int i = 0; i < nquals; i++) {
-		SiftColPred pred;
-		bool use;
-		int64 lo, hi;
-		if (quals[i].sk_attno != att || (quals[i].sk_flags & SK_ROW_HEADER))
-			continue;
-		if (!sift_col_key_preds(&quals[i], 1, &ck, &pred) || !sift_f2_time_window_leaf((int) leaf, &pred, 1, &use, &lo, &hi)) {
-			valid = false;
-			break;
-		}
-		if (use) {
-			los[nw] = lo;
-			his[nw++] = hi;
-		}
-	}
-	*count = (uint64) nw;
-	return valid;
-}
-bool sift_store_join_stats(Relation owner, int ord, double *pages, double *rows, int64 *via)
-{
-	const SiftScopeSpec *spec = sift_scope_specs(owner)->s[ord];
-	if (spec->joined != NULL) {
-		Oid foid = owner->rd_index != NULL ? owner->rd_index->indrelid : RelationGetRelid(owner);
-		const SiftScopeRel *hops[3] = {&spec->rel, spec->joined, spec->via};
-		double vals[3] = {0.0, 0.0, 0.0};
-		for (int h = 0; h < 3; h++) {
-			Oid roid = sift_conn_relation_oid(foid, hops[h]->schema, hops[h]->name, NoLock, true);
-			HeapTuple tup = OidIsValid(roid) ? SearchSysCache1(RELOID, ObjectIdGetDatum(roid)) : NULL;
-			if (HeapTupleIsValid(tup)) {
-				vals[0] += Max((double) ((Form_pg_class) GETSTRUCT(tup))->relpages, 1.0);
-				if (h > 0)
-					vals[h] = Max((double) ((Form_pg_class) GETSTRUCT(tup))->reltuples, 0.0);
-				ReleaseSysCache(tup);
-			}
-		}
-		*pages = vals[0];
-		*rows = vals[1];
-		*via = (int64) vals[2];
-	}
-	return spec->joined != NULL;
-}
-void sift_store_count_scan(Relation rel) { pgstat_count_index_scan(rel); }
-void sift_store_sort(List *list) { list_sort(list, part_rank_cmp); }
-void *sift_store_wide(const SiftF2Store *st, Relation rel, const char *ref, MemoryContext cx, int attno, uint64 len, uint64 *size) {
-	TupleDesc desc = RelationGetDescr(rel);
-	SIFT_INVARIANT(attno >= 1 && attno <= desc->natts, "sift_store_wide: attno %d out of range", attno);
-	Form_pg_attribute att = TupleDescAttr(desc, attno - 1);
-	void *value = DatumGetPointer(st->host->read_wide_blob(rel, ref, len, att->atttypid, att->attlen, cx));
-	*size = VARSIZE_ANY(value);
-	return value;
-}
-void *sift_store_numeric(int64 value, int scale, uint64 *size) {
-	void *num = DatumGetPointer(sift_f2_num64_datum(value, scale));
-	*size = VARSIZE_ANY(num);
-	return num;
-}
-void *sift_store_numeric_exception(const char *data, uint64 len, MemoryContext cx) { return DatumGetPointer(sift_f2_num64_exception_datum(data, len, cx)); }
 void sift_cd_pg_xid_status(TransactionId xid, bool *cur, bool *progress, bool *commit, TransactionId *top, int *open_max) {
 	SIFT_POINT("sift-cd-xid-status");
 	bool current = TransactionIdIsCurrentTransactionId(xid);
@@ -366,17 +115,6 @@ SiftStatus sift_cd_pg_restore_close_try(SiftCdRestoreCtx *rc, SiftErrBuf *err) {
 		table_close(rc->heap, AccessShareLock);
 		pfree(rc);
 	); }
-void sift_cd_pg_col_info(Relation rel, const SiftColRel *input, int attno, void **shred, const SiftColSchema **schema, const SiftF2Rel **f, bool *json) {
-	const SiftColRel *r = input ? input : (rel ? sift_col_rel(rel) : NULL);
-	if (shred)
-		*shred = r ? r->shred : NULL;
-	if (schema)
-		*schema = r ? r->schema : NULL;
-	if (f)
-		*f = rel ? sift_f2_rel(rel) : NULL;
-	if (json)
-		*json = r && r->json[attno];
-}
 void sift_cd_pg_scan_info(F2Scan *s, SiftCdScanInfo *out) {
 	*out = (SiftCdScanInfo){.cd = s->cd,
 							.cx = s->cx,
@@ -387,17 +125,6 @@ void sift_cd_pg_scan_info(F2Scan *s, SiftCdScanInfo *out) {
 							.has_union_keys = s->union_keys != NULL};
 }
 void sift_cd_pg_scan_set_cd(F2Scan *s, SiftCdiScan *cd) { s->cd = cd; }
-#ifdef SIFT_TESTING
-PG_FUNCTION_INFO_V1(sift_test_col_delta_remap_builds);
-Datum sift_test_col_delta_remap_builds(PG_FUNCTION_ARGS) {
-	int64 m = 0, b = 0;
-	Datum d[2];
-	sift_rs_cd_remap_builds_take(&m, &b);
-	d[0] = Int64GetDatum(m);
-	d[1] = Int64GetDatum(b);
-	PG_RETURN_ARRAYTYPE_P(construct_array_builtin(d, 2, INT8OID));
-}
-#endif
 static void tbm_flush(F2TbmSink *k) {
 	tbm_add_tuples(k->tbm, k->exact, k->ne, false);
 	tbm_add_tuples(k->tbm, k->maybe, k->nm, true);
@@ -515,13 +242,6 @@ SiftStatus sift_scan_take(F2Scan *s, Relation rel, const SiftColSchema *schema, 
 {
 	SIFT_LEAF_TRY(*taken = sift_pin_win_take(s->pinwin, rel, s, schema, pin, pp, g, decided, px, snap));
 }
-SiftStatus sift_scan_count(IndexScanDesc scan, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		pgstat_count_index_scan(scan->indexRelation);
-		sift_count_search(scan)
-	);
-}
 SiftStatus sift_scan_finish(F2Scan *s, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
@@ -533,13 +253,6 @@ SiftStatus sift_scan_finish(F2Scan *s, SiftErrBuf *err)
 			tuplesort_performsort(s->sort);
 	);
 }
-SiftStatus sift_pg_f2scan_memory_context_mem_allocated(void **p_0, uint64 *u64_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Size		d = 0;
-		for (MemoryContext c = CurrentMemoryContext->firstchild; c != (MemoryContext) *(void **) (*p_0); c = c->nextchild)
-			d += MemoryContextMemAllocated(c, false);
-		*(void **) (*p_0) = CurrentMemoryContext->firstchild;
-		(*u64_0) = (uint64) d;
-	); }
 SiftStatus sift_pg_f2scan_preagg_record_unit(void *p_0, void *p_1, int32 *i32_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*i32_1) = (int32) sift_preagg_record_unit(p_0, sift_preagg_stored_part(p_0, p_1), p_1)); }
 typedef struct PreparedScan {
 	Relation irel;

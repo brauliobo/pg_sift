@@ -521,6 +521,13 @@ pub extern "C" fn sift_rs_dict_has_dict32(relid: u32, is_table: bool, att: c_int
         super::op_dispatch_meta::leaf_holds(u64::from(relid), is_table, att, super::types::SAGG_C_TEXT as c_int)
     })
 }
+#[repr(C)]
+#[allow(missing_debug_implementations)]
+pub struct CSiftDictOps {
+    pub has_dict32: extern "C" fn(u32, bool, c_int) -> bool,
+}
+#[unsafe(no_mangle)]
+pub static sift_f2_dict_ops: CSiftDictOps = CSiftDictOps { has_dict32: sift_rs_dict_has_dict32 };
 pub extern "C" fn sift_rs_jsonb_key_leaf(
     relid: u32,
     _is_table: bool,

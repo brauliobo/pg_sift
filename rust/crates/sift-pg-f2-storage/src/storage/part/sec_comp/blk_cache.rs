@@ -161,7 +161,7 @@ extern "C" fn sfbs_blk_cache_inval_cb(hashvalue: u32) {
     if hashvalue == 0 {
         hot_clear();
     } else if let Some(hot) = HOT_BLK.with(Cell::take) {
-        if unsafe { sift_f2_inval_hits(hot.rel_hash, hashvalue) } {
+        if sift_f2_inval_hits(hot.rel_hash, hashvalue) {
             hot_clear();
         } else {
             HOT_BLK.with(|h| h.set(Some(hot)));
@@ -172,7 +172,7 @@ extern "C" fn sfbs_blk_cache_inval_cb(hashvalue: u32) {
         hot_clear();
     }
     SFBS_BLK_CACHE.with(|c| {
-        c.borrow_mut().invalidate_rel(hashvalue, |rel_hash, hv| unsafe { sift_f2_inval_hits(rel_hash, hv) });
+        c.borrow_mut().invalidate_rel(hashvalue, |rel_hash, hv| sift_f2_inval_hits(rel_hash, hv));
     });
 }
 

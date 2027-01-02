@@ -348,8 +348,7 @@ pub extern "C" fn sift_rs_mc_evict_all(_ctx: *mut c_void) {
 pub extern "C" fn sift_rs_mc_invalidate(hashvalue: u32) {
     MC.with(|c| {
         let mut st = c.borrow_mut();
-        let victims =
-            crate::common::matching_keys(st.slots.iter(), |s| unsafe { sift_f2_inval_hits(s.relhash, hashvalue) });
+        let victims = crate::common::matching_keys(st.slots.iter(), |s| sift_f2_inval_hits(s.relhash, hashvalue));
         for k in victims {
             st.retire_slot(&k);
         }

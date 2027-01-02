@@ -128,9 +128,32 @@ const _: () = assert!(core::mem::size_of::<CSiftCompactChain>() == 64);
 const _: () = assert!(core::mem::size_of::<CSiftCompactDead>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftCompactIn>() == 416);
 
-unsafe extern "C" {
-    pub(crate) fn sift_maint_par_commit_lock() -> bool;
-    pub(crate) fn sift_maint_par_commit_unlock(holdoff: u32);
+#[unsafe(no_mangle)]
+pub static mut sift_maint_par_commit_lock_ptr: *mut sift_pg_sys::pg::LWLock = core::ptr::null_mut();
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn sift_maint_par_commit_lock() -> bool {
+    unsafe {
+        if sift_maint_par_commit_lock_ptr.is_null() {
+            return false;
+        }
+        sift_pg_sys::pg::LWLockAcquire(sift_maint_par_commit_lock_ptr, sift_pg_sys::pg::LWLockMode::LW_EXCLUSIVE);
+        true
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn sift_maint_par_commit_unlock(holdoff: u32) {
+    unsafe {
+        if sift_maint_par_commit_lock_ptr.is_null() {
+            return;
+        }
+        let next = holdoff.saturating_add(1);
+        if sift_pg_sys::pg::InterruptHoldoffCount < next {
+            sift_pg_sys::pg::InterruptHoldoffCount = next;
+        }
+        sift_pg_sys::pg::LWLockRelease(sift_maint_par_commit_lock_ptr);
+    }
 }
 use crate::f2::storage::compact::runner::f2cv_vac_op::sift_f2st_phase_visit;
 #[inline]

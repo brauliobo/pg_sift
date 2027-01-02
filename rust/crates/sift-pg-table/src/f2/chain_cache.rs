@@ -89,7 +89,7 @@ fn find_ready_chain_slot(key: &ChainKey, is_cd: bool, mgen_match: Option<u64>) -
     lookup.found
 }
 pub extern "C" fn sift_rs_cc_invalidate(hashvalue: u32) {
-    let removed = CC.with(|c| c.borrow_mut().invalidate_matching(|rh| unsafe { sift_f2_inval_hits(rh, hashvalue) }));
+    let removed = CC.with(|c| c.borrow_mut().invalidate_matching(|rh| sift_f2_inval_hits(rh, hashvalue)));
     for s in removed {
         delete_slot_cx(Some(s));
     }

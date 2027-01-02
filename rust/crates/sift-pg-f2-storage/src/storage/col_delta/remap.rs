@@ -86,8 +86,7 @@ pub(crate) extern "C" fn sift_rs_cd_remap_inval_cb(hashvalue: u32) {
     if CD_REMAPS_CX.with(Cell::get).is_none() {
         return;
     }
-    let to_del =
-        CD_REMAP_CACHE.with(|c| c.borrow_mut().invalidate(hashvalue, |rh, hv| unsafe { sift_f2_inval_hits(rh, hv) }));
+    let to_del = CD_REMAP_CACHE.with(|c| c.borrow_mut().invalidate(hashvalue, |rh, hv| sift_f2_inval_hits(rh, hv)));
     for addr in to_del {
         delete_cx(addr);
     }
