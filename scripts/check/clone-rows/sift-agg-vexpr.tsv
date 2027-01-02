@@ -58,7 +58,6 @@
 10	fn	agg_json_value_type_safe
 12	fn	arith_f64
 12	fn	arith_i64
-6	fn	bytes
 6	fn	cmp_ord
 6	fn	concat_strict_valid
 5	fn	count_active
@@ -69,15 +68,12 @@
 6	fn	fast_mod64
 13	fn	format_multi_identity_prefix
 10	fn	group_sum_f64_exact_batch
-4	fn	int
 4	fn	is_float_widen_cast
 4	fn	lookup_extract_field
 2	fn	needs_rollup_advice
-13	fn	query_has_jsonb_srf
 10	fn	record_index_advice
 3	fn	row_wanted
 24	fn	srf_arg_checked_for
-5	fn	text
 7	fn	var_rte
 8	struct	BoundSlot
 7	struct	ScopeKey

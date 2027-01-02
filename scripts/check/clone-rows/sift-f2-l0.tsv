@@ -32,7 +32,6 @@
 8	struct	CDvDeltaChunkHdr
 9	struct	CDvDeltaChunkHdr32
 8	struct	CDvGranuleEntry
-7	struct	CTidHashHdr
 5	struct	ClusterGate
 6	struct	DvCoverage
 16	struct	DvHeader

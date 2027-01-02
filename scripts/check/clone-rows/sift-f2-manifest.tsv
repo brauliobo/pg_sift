@@ -62,7 +62,6 @@
 3	fn	vm_page_clear_block
 21	struct	CSiftOwnerStats
 10	struct	CSiftRouteStats
-7	struct	CSiftTidHashHdr
 5	struct	CSiftTidHashSlotV2
 6	struct	CSiftTidHashSlotV3
 7	struct	SiftBlockReq

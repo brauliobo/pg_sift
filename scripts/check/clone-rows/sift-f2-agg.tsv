@@ -324,12 +324,10 @@
 21	fn	unnest_any_parents_based
 9	fn	zone_all_float
 14	struct	CSiftAggTotalsCol
-5	struct	CSiftCardPartition
 17	struct	CSiftColPlanSynopsisCol
 15	struct	CSiftColPlanSynopsisHdr
 7	struct	CSiftPreaggCubeStats
 8	struct	CSiftRefusalCandidate
-9	struct	CSiftSampleGranule
 18	struct	F2RsCardKeepMetaC
 5	struct	F2RsPlanPartStatInC
 18	struct	ParsedCubeDesc

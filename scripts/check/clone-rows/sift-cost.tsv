@@ -75,7 +75,6 @@
 16	struct	CardEst
 5	struct	CardJoint
 5	struct	CardMcv
-5	struct	CardPartition
 15	struct	CardPredRef
 6	struct	CardZone
 11	struct	CostInputs

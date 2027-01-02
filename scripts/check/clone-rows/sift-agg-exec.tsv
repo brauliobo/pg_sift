@@ -132,15 +132,10 @@
 7	struct	CSiftAggProjChoice
 5	struct	CSiftAggSkipStats
 7	struct	CSiftDateBin
-18	struct	CSiftDuStats
-7	struct	CSiftProjLink
-5	struct	CSiftProjPartServe
 6	struct	CSiftSipStats
 6	struct	CSiftTextSlot
-7	struct	CSiftTournBound
 5	struct	CSiftWinNum
 8	struct	FrameDesc
 7	struct	SiftDateBin
-5	struct	SiftInterval16
 1	text	Free memory on the server.
 1	text	Use shorter or fewer key and value columns.

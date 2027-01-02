@@ -85,7 +85,7 @@
 5	fn	is_path_leaf
 6	fn	kahan_list_add
 6	fn	lookup
-50	fn	plan_handoff_v3_runs
+46	fn	plan_handoff_v3_runs
 4	fn	remove
 11	fn	union
 7	struct	AbsorbedCellRec
@@ -105,7 +105,6 @@
 10	struct	CSiftScopeEntityMonthEntry
 5	struct	CSiftScopePartMapEntry
 7	struct	CSiftScopeSecEntry
-23	struct	CUnPullStats
 12	struct	CfgColMeta
 6	struct	DualExclCand
 6	struct	FlipFillOp

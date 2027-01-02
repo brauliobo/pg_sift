@@ -109,7 +109,6 @@
 5	struct	SiftSrcRollupNeedMeasC
 10	struct	SiftStoreAttC
 9	struct	SiftTomb
-5	struct	UnnestColumn
 9	struct	VersHeaderC
 5	struct	XStamp
 1	text	invalid column chunk: %

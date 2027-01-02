@@ -43,7 +43,6 @@
 7	struct	DerivedRecord
 34	struct	PartDesc
 8	struct	ProjColumn
-7	struct	ProjLink
 5	struct	ProjPartServe
 9	struct	ProjServeIn
 5	struct	V4DirWriteOut

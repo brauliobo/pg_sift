@@ -77,7 +77,6 @@
 1	const	SIFT_WBUF_FORMAT_FIELDS
 1	const	SIFT_WBUF_WIDE_WORDS
 2	fn	add_postings
-13	fn	anchored
 3	fn	attr_is_int_type
 5	fn	bits_of
 4	fn	block_len
@@ -105,8 +104,8 @@
 5	fn	sift_rs_seg_read_plan_docs
 8	fn	slice_ensure_room
 3	fn	slice_put_byte
-8	fn	step_3
-7	fn	step_4
+5	fn	step_3
+4	fn	step_4
 5	fn	to_le_bytes
 2	fn	unexpected_tok_err
 8	fn	wbuf_accum_recs_fields

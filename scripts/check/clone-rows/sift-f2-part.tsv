@@ -158,7 +158,6 @@
 7	struct	AggTotalsHdr
 8	struct	CDefaultsEnt
 10	struct	CDefaultsHdr
-23	struct	CSiftF2PullStats
 5	struct	DecodedDerivedDict
 8	struct	GranDepsSummary
 6	struct	GranuleColDigest

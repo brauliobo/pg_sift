@@ -361,7 +361,6 @@
 9	struct	SiftPackedPageData
 6	struct	SiftPackedSlot
 25	struct	SiftPartHeaderData
-5	struct	SiftProjPartServe
 9	struct	SiftProjVisIn
 38	struct	SiftScopePlanSynopsisHdr
 6	struct	SiftScopePlanSynopsisKey

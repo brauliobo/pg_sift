@@ -28,7 +28,6 @@
 9	struct	CurColSpec
 5	struct	FrameCacheKey
 7	struct	GranuleCacheKey
-8	struct	PartColId
 5	struct	TblChangeHeader
 5	struct	VmOrphanSeen
 1	text	Install the pg_sift release that wrote the table.

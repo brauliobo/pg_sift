@@ -238,8 +238,6 @@
 8	struct	CSiftExecDictStats
 6	struct	CSiftMaintOptions
 6	struct	CSiftParPartHdr
-6	struct	CSiftProjKey
-5	struct	CSiftProjLayoutCol
 5	struct	CSiftSpoolRef
 5	struct	ItemPointerData
 5	struct	PgInterval

@@ -65,7 +65,6 @@
 5	struct	CExcHeader
 8	struct	CHear
 6	struct	CJournalIdentity
-8	struct	CPartColIdentity
 6	struct	CSiftDvDesc
 6	struct	CSiftF2KllCols
 7	struct	CVariantExcSummary
@@ -77,10 +76,8 @@
 12	struct	SiftCSuperLeafC
 6	struct	SiftCardJoint
 5	struct	SiftCardMcv
-5	struct	SiftCardPartition
 19	struct	SiftColCountersFullC
 8	struct	SiftColSBRefC
-9	struct	SiftSampleGranule
 14	struct	SiftSegEntryC
 8	struct	SuperHeaderC
 9	struct	VersUnitC

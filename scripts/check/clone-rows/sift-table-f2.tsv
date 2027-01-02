@@ -77,7 +77,6 @@
 5	fn	bits
 5	fn	cd_cell_digest
 6	fn	conflicts
-11	fn	cov_can_widen_last
 4	fn	cx_gone
 3	fn	decode_cd_page_link
 3	fn	decode_le
@@ -100,7 +99,6 @@
 6	struct	CSiftColDeltaTarget
 7	struct	CSiftMarkRange
 6	struct	CSiftParCdViewHdr
-8	struct	CSiftPartColIdentity
 7	struct	CdCoverage
 6	struct	CovHdr
 5	struct	EpqAckLast
