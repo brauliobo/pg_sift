@@ -328,6 +328,9 @@ impl CRowBuf {
 
     /// Sets the keys of the rows after the last one, whose values and addresses are set.
     fn set_keys(&mut self, spec: &CSiftPartSpec, tids: &[u64]) -> Result<(), SiftError> {
+        if tids.is_empty() {
+            return Ok(());
+        }
         let base = self.rows();
         // SAFETY: a spec has a column for each of its sort columns, the keys have room for these rows, and their values are set.
         unsafe {
