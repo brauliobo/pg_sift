@@ -107,7 +107,7 @@ fn pool_write(p: &mut SiftScopePoolC, bytes: &[u8]) -> Result<(), sift_host::Sif
     sift_f2a_phase_visit_pool(1);
     p.spill.append(bytes)
 }
-pub fn sift_rs_f2a_scpool_init_blk(
+pub unsafe fn sift_rs_f2a_scpool_init_blk(
     pr: &mut SiftScopePoolC,
     mcxt: &HostMemCtx,
     limit: u64,
@@ -130,15 +130,15 @@ pub fn sift_rs_f2a_scpool_init_blk(
 impl SiftScopePoolC {
     #[inline]
     pub(crate) fn init(&mut self, mcxt: &HostMemCtx, limit: u64) -> Result<(), sift_host::SiftError> {
-        sift_scpool_init(self, mcxt, limit)
+        unsafe { sift_scpool_init(self, mcxt, limit) }
     }
 }
-pub(crate) fn sift_scpool_init(
+pub(crate) unsafe fn sift_scpool_init(
     pr: &mut SiftScopePoolC,
     mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_rs_f2a_scpool_init_blk(pr, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS)
+    unsafe { sift_rs_f2a_scpool_init_blk(pr, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS) }
 }
 pub fn sift_rs_f2a_scpool_init_entries(
     pr: &mut SiftScopePoolC,
@@ -371,56 +371,58 @@ impl ScopeOut for SiftScopePoolC {
         self.borrow_source
     }
     fn borrow(&mut self, s: Section<'_>, mut off: u64, mut len: u64) -> Result<bool, SiftError> {
-        if s.memory().is_some() || len == 0 {
-            return Ok(false);
-        }
-        if let Some(from) = s.reader::<CSiftHandoffReader>().map(core::cell::UnsafeCell::get) {
-            s.range(off, len)?;
-            // SAFETY: nothing else uses the reader of a section while the section is read.
-            return copy_blocks(self, unsafe { &mut (*from).lz4 }, s.reader_off() + off, len);
-        }
-        if self.borrow_source.is_null() {
-            return Ok(false);
-        }
-        if s.reader::<CScopeChunkReader>()
-            .map(core::cell::UnsafeCell::get)
-            .is_some_and(|r| ptr::eq(r.cast(), self.borrow_source))
-        {
-            append_ref(self, s.range(off, len)?)?;
-            return Ok(true);
-        }
-        let Some(from) = s.reader::<SiftScopePoolC>().map(core::cell::UnsafeCell::get) else {
-            return Ok(false);
-        };
-        // SAFETY: nothing else uses the reader of a section while the section is read.
-        let from = unsafe { &*from };
-        if from.borrow_source != self.borrow_source || from.nrefs == 0 {
-            return Ok(false);
-        }
-        s.range(off, len)?;
-        off += s.reader_off();
-        // SAFETY: `refs` holds `nrefs` references.
-        let refs = from.refs();
-        let mut i = next_pool_ref(from, off) as usize;
-        while len > 0 {
-            let next = refs.get(i);
-            let take = match next {
-                Some(r) if off >= r.off => {
-                    let take = len.min(r.off + r.len - off);
-                    append_ref(self, r.source.get().range(off - r.off, take)?)?;
-                    i += 1;
-                    take
-                }
-                _ => {
-                    let take = next.map_or(len, |r| len.min(r.off - off));
-                    sift_rs_f2a_scpool_append_section(self, sift_scpool_section(from), off, take)?;
-                    take
-                }
+        unsafe {
+            if s.memory().is_some() || len == 0 {
+                return Ok(false);
+            }
+            if let Some(from) = s.reader::<CSiftHandoffReader>().map(core::cell::UnsafeCell::get) {
+                s.range(off, len)?;
+                // SAFETY: nothing else uses the reader of a section while the section is read.
+                return copy_blocks(self, { &mut (*from).lz4 }, s.reader_off() + off, len);
+            }
+            if self.borrow_source.is_null() {
+                return Ok(false);
+            }
+            if s.reader::<CScopeChunkReader>()
+                .map(core::cell::UnsafeCell::get)
+                .is_some_and(|r| ptr::eq(r.cast(), self.borrow_source))
+            {
+                append_ref(self, s.range(off, len)?)?;
+                return Ok(true);
+            }
+            let Some(from) = s.reader::<SiftScopePoolC>().map(core::cell::UnsafeCell::get) else {
+                return Ok(false);
             };
-            off += take;
-            len -= take;
+            // SAFETY: nothing else uses the reader of a section while the section is read.
+            let from = { &*from };
+            if from.borrow_source != self.borrow_source || from.nrefs == 0 {
+                return Ok(false);
+            }
+            s.range(off, len)?;
+            off += s.reader_off();
+            // SAFETY: `refs` holds `nrefs` references.
+            let refs = from.refs();
+            let mut i = next_pool_ref(from, off) as usize;
+            while len > 0 {
+                let next = refs.get(i);
+                let take = match next {
+                    Some(r) if off >= r.off => {
+                        let take = len.min(r.off + r.len - off);
+                        append_ref(self, r.source.get().range(off - r.off, take)?)?;
+                        i += 1;
+                        take
+                    }
+                    _ => {
+                        let take = next.map_or(len, |r| len.min(r.off - off));
+                        sift_rs_f2a_scpool_append_section(self, from.section(), off, take)?;
+                        take
+                    }
+                };
+                off += take;
+                len -= take;
+            }
+            Ok(true)
         }
-        Ok(true)
     }
 }
 /// Takes `len` bytes of `section` by reference when the pool can, else as a copy.

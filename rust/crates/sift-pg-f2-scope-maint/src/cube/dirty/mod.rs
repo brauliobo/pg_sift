@@ -228,7 +228,7 @@ fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: &mut [core:
         n
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
+pub(crate) fn sift_rs_f2a_scope_dirty_rows(
     old: &SiftScopeMetaC,
     pm: &SiftScopePairMapC,
     members: &[i64],

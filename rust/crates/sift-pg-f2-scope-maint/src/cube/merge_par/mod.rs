@@ -142,22 +142,22 @@ fn key_weight(
         Ok(if nhave > 1 { 4 * w } else { w })
     }
 }
-pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
-    job: *const SiftScopeMergeJobC,
+pub fn sift_rs_f2a_scope_par_merge_plan(
+    job: Option<&SiftScopeMergeJobC>,
     np: i32,
-    plan: *mut SiftScopeParMergePlanC,
+    plan: &mut SiftScopeParMergePlanC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pr = {
-            *plan = sift_pg_base::zero::FromZeros::new_zeroed();
-            *ok_out = false;
-            &mut *plan
+        *plan = sift_pg_base::zero::FromZeros::new_zeroed();
+        *ok_out = false;
+        let pr = plan;
+        let Some(jr) = job else {
+            return Ok(());
         };
-        if np < 2 || job.is_null() {
+        if np < 2 {
             return Ok(());
         }
-        let jr = &*job;
         if jr.pm.is_null() || jr.spec.is_null() || jr.nsrc == 0 || (jr.nsrc as usize) > SIFT_SCOPE_PAR_MERGE_MAX_SRC {
             return Ok(());
         }
@@ -172,7 +172,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         if total_l0 >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
             return Ok(());
         }
-        let (m0, nkeys, total_grans) = (&*(&*jr.src).meta, (&*jr.pm).nkeys, sift_f2a_scope_merge_granules(&*job));
+        let (m0, nkeys, total_grans) = (&*(&*jr.src).meta, (&*jr.pm).nkeys, sift_f2a_scope_merge_granules(jr));
         pr.nsrc = jr.nsrc;
         pr.nkeys = nkeys;
         pr.nrings = m0.ntopk_rings;
@@ -327,11 +327,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
         let shard_lim = 8192u64.max(limit.min(crate::cube::abi::SIFT_EMIT_STREAM_POOL_CAP));
         let cur_cx = sift_host_current_mcxt();
         let mut wcx = ptr::null_mut();
-        sift_f2a_allocset_exact_create(
-            sift_pg_base::pg::context(cur_cx),
-            c"scope par merge worker".as_ptr(),
-            &mut wcx,
-        )?;
+        sift_f2a_allocset_exact_create(sift_pg_base::pg::context(cur_cx), c"scope par merge worker", &mut wcx)?;
         let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, sift_pg_base::pg::context(wcx));
         let pb =
             core::ptr::NonNull::new(spec.pool_budget).unwrap_or_else(|| core::ptr::NonNull::from(&mut local_budget));
@@ -385,7 +381,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                     sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
                     sift_rs_f2a_scope_merge_key_range(
                         &*job,
-                        pr.slice_base.as_ptr(),
+                        &pr.slice_base,
                         &pr.depth,
                         pr.nrings,
                         pr.wide,

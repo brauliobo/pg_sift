@@ -56,7 +56,7 @@ pub(super) fn init_sub_state_plain(
     sift_rs_f2a_scope_sub_state_init(&mut st_out, shape, has_time, false, false)?;
     Ok(st_out)
 }
-pub(super) unsafe fn apply_node_patch_and_sub(
+pub(super) fn apply_node_patch_and_sub(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     l2: &mut SiftKeySubStateC,
@@ -66,74 +66,71 @@ pub(super) unsafe fn apply_node_patch_and_sub(
     l2_has_time: bool,
     grans: &mut [SiftKeySubStateC],
     gives: Option<&mut [SiftKeySubStateC]>,
-    refs_override: *const SiftScopeGranRefC,
+    refs_override: Option<&[SiftScopeGranRefC]>,
     loss: &mut [SiftScopeSubLossC; 4],
     time_lost: &mut [bool; 4],
     patched: &mut SiftKeyNodeRecC,
     status: &mut Result<(), sift_host::SiftError>,
     ok: &mut bool,
 ) {
-    unsafe {
-        let ng = grans.len();
+    let ng = grans.len();
 
-        if status.is_ok() && *ok && ng > 0 {
-            let (mut widened, mut pok) = (false, false);
-            *status = sift_rs_f2a_scope_patch_node(
-                old,
-                nd,
-                0,
-                &grans[..(ng as u32) as usize],
-                gives.as_deref(),
-                refs_override,
-                l2_l1_sh,
-                l2_has_time,
-                false,
-                &mut *patched,
-                &mut widened,
-                &mut pok,
-            );
+    if status.is_ok() && *ok && ng > 0 {
+        let (mut widened, mut pok) = (false, false);
+        *status = sift_rs_f2a_scope_patch_node(
+            old,
+            nd,
+            0,
+            &grans[..(ng as u32) as usize],
+            gives.as_deref(),
+            refs_override,
+            l2_l1_sh,
+            l2_has_time,
+            false,
+            &mut *patched,
+            &mut widened,
+            &mut pok,
+        );
+        if status.is_ok() {
+            *ok = pok && !widened;
+        }
+    }
+    if status.is_ok() && *ok && psub.is_some() && ng > 0 {
+        if let Some(adds) = gives.as_deref() {
+            let mut aok = false;
+            *status = sift_rs_f2a_psub_add_many(psub.as_mut(), pid, adds, &mut aok);
+            if status.is_ok() && !aok {
+                *ok = false;
+            }
+        }
+        if status.is_ok() && *ok {
+            let mut sok = false;
+            *status = sift_rs_f2a_psub_sub_many(psub.as_mut(), pid, grans, &mut sok);
             if status.is_ok() {
-                *ok = pok && !widened;
+                *ok = sok;
             }
         }
-        if status.is_ok() && *ok && psub.is_some() && ng > 0 {
-            if let Some(adds) = gives.as_deref() {
-                let mut aok = false;
-                *status = sift_rs_f2a_psub_add_many(psub.as_mut(), pid, adds, &mut aok);
-                if status.is_ok() && !aok {
-                    *ok = false;
-                }
-            }
-            if status.is_ok() && *ok {
-                let mut sok = false;
-                *status = sift_rs_f2a_psub_sub_many(psub.as_mut(), pid, grans, &mut sok);
-                if status.is_ok() {
-                    *ok = sok;
-                }
+    }
+    let [l0, l1, l2_l, l3] = loss;
+    let [t0, t1, t2, t3] = time_lost;
+    let mut gives_opt = gives;
+    for (i, g) in grans.iter_mut().enumerate() {
+        if let Some(gv) = gives_opt.as_deref_mut()
+            && status.is_ok()
+            && *ok
+        {
+            *status = sift_rs_f2a_scope_add_gran_into(&mut *l2, &gv[i]);
+        }
+        if status.is_ok() && *ok {
+            let mut sok = false;
+            *status = sift_rs_f2a_scope_sub_gran_into(&mut *l2, &*g, l0, t0, l1, t1, l2_l, t2, l3, t3, true, &mut sok);
+            if status.is_ok() {
+                *ok = sok;
             }
         }
-        let [l0, l1, l2_l, l3] = loss;
-        let [t0, t1, t2, t3] = time_lost;
-        let mut gives_opt = gives;
-        for (i, g) in grans.iter_mut().enumerate() {
-            if let Some(gv) = gives_opt.as_deref_mut()
-                && status.is_ok()
-                && *ok
-            {
-                *status = sift_rs_f2a_scope_add_gran_into(&mut *l2, &gv[i]);
-            }
-            if status.is_ok() && *ok {
-                let mut sok = false;
-                *status =
-                    sift_rs_f2a_scope_sub_gran_into(&mut *l2, &*g, l0, t0, l1, t1, l2_l, t2, l3, t3, true, &mut sok);
-                if status.is_ok() {
-                    *ok = sok;
-                }
-            }
-            sift_scope_sub_state_free(g);
-            if let Some(gv) = gives_opt.as_deref_mut() {
-                sift_scope_sub_state_free(&mut gv[i]);
-            }
+        sift_scope_sub_state_free(g);
+        if let Some(gv) = gives_opt.as_deref_mut() {
+            sift_scope_sub_state_free(&mut gv[i]);
         }
     }
 }
@@ -235,11 +232,7 @@ fn fold_granule(
         sift_f2a_phase_visit_row_delta(2);
         let caller_cx = sift_host_current_mcxt();
         let mut gran_cx = ptr::null_mut();
-        sift_f2a_allocset_exact_create(
-            sift_pg_base::pg::context(caller_cx),
-            c"scope take rows granule".as_ptr(),
-            &mut gran_cx,
-        )?;
+        sift_f2a_allocset_exact_create(sift_pg_base::pg::context(caller_cx), c"scope take rows granule", &mut gran_cx)?;
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows = &mut rows;
         let st = in_context(gran_cx, || src.rows(gref.global_granule_idx, rows));
@@ -378,145 +371,143 @@ fn take_node(
     loss: &mut [SiftScopeSubLossC; 4],
     time_lost: &mut [bool; 4],
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let l2_ref = &*l2;
-        sift_f2a_phase_visit_row_delta(6);
-        let (refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub.as_mut())?;
-        let (l2_shape, l2_l1_sh, l2_has_time) = (l2_ref.shape, l2_ref.l1_sh, l2_ref.has_time);
-        let mut grans: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
-        let mut gives: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
-        let mut ok = true;
-        let mut status: Result<(), sift_host::SiftError> = Ok(());
-        for &gref in refs.iter().take(nd.nrefs as usize) {
-            if !ok || status.is_err() {
+    let l2_ref = &*l2;
+    sift_f2a_phase_visit_row_delta(6);
+    let (refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub.as_mut())?;
+    let (l2_shape, l2_l1_sh, l2_has_time) = (l2_ref.shape, l2_ref.l1_sh, l2_ref.has_time);
+    let mut grans: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
+    let mut gives: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
+    let mut ok = true;
+    let mut status: Result<(), sift_host::SiftError> = Ok(());
+    for &gref in refs.iter().take(nd.nrefs as usize) {
+        if !ok || status.is_err() {
+            break;
+        }
+        let is_taken = taken.binary_search(&gref.global_granule_idx).is_ok();
+        let sliced = is_taken && gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
+        let reads_live = dl.dsets && (is_taken || live.binary_search(&gref.global_granule_idx).is_ok());
+        let moves = is_taken && dl.moves;
+        if !is_taken && !reads_live {
+            continue;
+        }
+        let from = dl.rows.len();
+        let part_idx = if psub.is_some() {
+            match dl.delta_part(pid) {
+                Ok(idx) => Some(idx),
+                Err(e) => {
+                    status = Err(e);
+                    break;
+                }
+            }
+        } else {
+            None
+        };
+        if is_taken {
+            let g_st = match init_sub_state_plain(l2_shape, l2_has_time) {
+                Ok(v) => v,
+                Err(e) => {
+                    status = Err(e);
+                    break;
+                }
+            };
+            let gv_st = match init_sub_state_plain(l2_shape, l2_has_time) {
+                Ok(v) => v,
+                Err(e) => {
+                    let mut g_st = g_st;
+                    sift_scope_sub_state_free(&mut g_st);
+                    status = Err(e);
+                    break;
+                }
+            };
+            grans.push(g_st);
+            gives.push(gv_st);
+            let g_idx = grans.len() - 1;
+            let g_ptr = ptr::from_mut(&mut grans[g_idx]);
+            let p0_taken = ptr::from_mut(&mut dl.parts[0].taken);
+            let p_taken = part_idx.map_or(ptr::null_mut(), |idx| ptr::from_mut(&mut dl.parts[idx].taken));
+            let f = GranuleFold {
+                into: [g_ptr, p0_taken, p_taken],
+                ninto: if part_idx.is_some() { 3 } else { 2 },
+                slice: ptr::null_mut(),
+                note_rows: true,
+                give: ptr::null_mut(),
+                taken_from: 0,
+            };
+            status = fold_granule(dl, taken_src, gref, &f);
+            if status.is_err() {
                 break;
             }
-            let is_taken = taken.binary_search(&gref.global_granule_idx).is_ok();
-            let sliced = is_taken && gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
-            let reads_live = dl.dsets && (is_taken || live.binary_search(&gref.global_granule_idx).is_ok());
-            let moves = is_taken && dl.moves;
-            if !is_taken && !reads_live {
-                continue;
+            *found += 1;
+        }
+        let mut slice: SiftScopeCubeAccC = FromZeros::new_zeroed();
+        if sliced {
+            status = scube_init_inner(&mut slice, dl.spec_shape);
+            if status.is_err() {
+                break;
             }
-            let from = dl.rows.len();
-            let part_idx = if psub.is_some() {
-                match dl.delta_part(pid) {
-                    Ok(idx) => Some(idx),
-                    Err(e) => {
-                        status = Err(e);
-                        break;
-                    }
-                }
-            } else {
-                None
+        }
+        if reads_live || sliced || moves {
+            let p0_live = ptr::from_mut(&mut dl.parts[0].live);
+            let p_live = part_idx.map_or(ptr::null_mut(), |idx| ptr::from_mut(&mut dl.parts[idx].live));
+            let f = GranuleFold {
+                into: [p0_live, p_live, ptr::null_mut()],
+                ninto: if !reads_live {
+                    0
+                } else if part_idx.is_some() {
+                    2
+                } else {
+                    1
+                },
+                slice: if sliced { &raw mut slice } else { ptr::null_mut() },
+                note_rows: false,
+                give: if moves {
+                    let gv_idx = gives.len() - 1;
+                    ptr::from_mut(&mut gives[gv_idx])
+                } else {
+                    ptr::null_mut()
+                },
+                taken_from: from,
             };
-            if is_taken {
-                let g_st = match init_sub_state_plain(l2_shape, l2_has_time) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        status = Err(e);
-                        break;
-                    }
-                };
-                let gv_st = match init_sub_state_plain(l2_shape, l2_has_time) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let mut g_st = g_st;
-                        sift_scope_sub_state_free(&mut g_st);
-                        status = Err(e);
-                        break;
-                    }
-                };
-                grans.push(g_st);
-                gives.push(gv_st);
-                let g_idx = grans.len() - 1;
-                let g_ptr = ptr::from_mut(&mut grans[g_idx]);
-                let p0_taken = ptr::from_mut(&mut dl.parts[0].taken);
-                let p_taken = part_idx.map_or(ptr::null_mut(), |idx| ptr::from_mut(&mut dl.parts[idx].taken));
-                let f = GranuleFold {
-                    into: [g_ptr, p0_taken, p_taken],
-                    ninto: if part_idx.is_some() { 3 } else { 2 },
-                    slice: ptr::null_mut(),
-                    note_rows: true,
-                    give: ptr::null_mut(),
-                    taken_from: 0,
-                };
-                status = fold_granule(dl, taken_src, gref, &f);
-                if status.is_err() {
-                    break;
+            status = fold_granule(dl, src, gref, &f);
+            if status.is_err() {
+                if sliced {
+                    crate::f2::cube::cube::scube_free_inner(&mut slice);
                 }
-                *found += 1;
+                break;
             }
-            let mut slice: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            if sliced {
-                status = scube_init_inner(&mut slice, dl.spec_shape);
-                if status.is_err() {
-                    break;
-                }
+            if moves {
+                keep_moved(dl, from);
             }
-            if reads_live || sliced || moves {
-                let p0_live = ptr::from_mut(&mut dl.parts[0].live);
-                let p_live = part_idx.map_or(ptr::null_mut(), |idx| ptr::from_mut(&mut dl.parts[idx].live));
-                let f = GranuleFold {
-                    into: [p0_live, p_live, ptr::null_mut()],
-                    ninto: if !reads_live {
-                        0
-                    } else if part_idx.is_some() {
-                        2
-                    } else {
-                        1
-                    },
-                    slice: if sliced { &raw mut slice } else { ptr::null_mut() },
-                    note_rows: false,
-                    give: if moves {
-                        let gv_idx = gives.len() - 1;
-                        ptr::from_mut(&mut gives[gv_idx])
-                    } else {
-                        ptr::null_mut()
-                    },
-                    taken_from: from,
-                };
-                status = fold_granule(dl, src, gref, &f);
-                if status.is_err() {
-                    if sliced {
-                        crate::f2::cube::cube::scube_free_inner(&mut slice);
-                    }
+        }
+        if sliced {
+            match swap_slice(dl, gref, &mut slice) {
+                Ok(v) => ok = v,
+                Err(e) => {
+                    status = Err(e);
                     break;
-                }
-                if moves {
-                    keep_moved(dl, from);
-                }
-            }
-            if sliced {
-                match swap_slice(dl, gref, &mut slice) {
-                    Ok(v) => ok = v,
-                    Err(e) => {
-                        status = Err(e);
-                        break;
-                    }
                 }
             }
         }
-        apply_node_patch_and_sub(
-            old,
-            nd,
-            l2,
-            psub,
-            pid,
-            l2_l1_sh,
-            l2_has_time,
-            &mut grans,
-            Some(&mut gives),
-            ptr::null(),
-            loss,
-            time_lost,
-            patched,
-            &mut status,
-            &mut ok,
-        );
-        status?;
-        Ok(ok)
     }
+    apply_node_patch_and_sub(
+        old,
+        nd,
+        l2,
+        psub,
+        pid,
+        l2_l1_sh,
+        l2_has_time,
+        &mut grans,
+        Some(&mut gives),
+        None,
+        loss,
+        time_lost,
+        patched,
+        &mut status,
+        &mut ok,
+    );
+    status?;
+    Ok(ok)
 }
 pub fn sift_scope_keep_l2(pr: &mut SiftCubeKeyPlanC, l2r: &mut SiftKeySubStateC) -> Result<(), sift_host::SiftError> {
     unsafe {

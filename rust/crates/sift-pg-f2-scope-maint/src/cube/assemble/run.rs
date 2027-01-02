@@ -286,7 +286,7 @@ pub fn sift_rs_f2a_refresh_run(
                 job,
                 &*old,
                 fresh,
-                em,
+                &mut *em,
                 renumber,
                 track_pcontrib,
                 wide,

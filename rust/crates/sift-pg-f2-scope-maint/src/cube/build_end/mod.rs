@@ -197,7 +197,7 @@ fn decode_merge_block_cube(
     crate::f2::cube::cube::scube_free_inner(&mut c);
     res
 }
-unsafe fn decode_end_block(
+fn decode_end_block(
     sp: &SiftBuildSpecSnapC,
     nd: &SiftScopeL1NodeC,
     block: Section<'_>,
@@ -347,19 +347,17 @@ pub fn sift_rs_f2a_sbld_l2_from_nodes(
     nodes: Section<'_>,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (sp, l1r) = (bld_spec(b), l1_sec);
-        for j in 0..n {
-            let mut node: NodeRecC = FromZeros::new_zeroed();
-            sbld_node_at(nodes, j, &mut node)?;
-            let block = end_node_section(l1r, &node)?;
-            sift_pg_base::pg::error::check_interrupts()?;
-            decode_end_block(&sp, &node.d, block, None, &mut k.l2_months, &mut k.l2_days, &mut k.excl)?;
-            sift_rs_f2a_sbld_time_cut(&mut *b, k, false)?;
-        }
-        k.l2_from_l1 = false;
-        Ok(())
+    let (sp, l1r) = (bld_spec(b), l1_sec);
+    for j in 0..n {
+        let mut node: NodeRecC = FromZeros::new_zeroed();
+        sbld_node_at(nodes, j, &mut node)?;
+        let block = end_node_section(l1r, &node)?;
+        sift_pg_base::pg::error::check_interrupts()?;
+        decode_end_block(&sp, &node.d, block, None, &mut k.l2_months, &mut k.l2_days, &mut k.excl)?;
+        sift_rs_f2a_sbld_time_cut(&mut *b, k, false)?;
     }
+    k.l2_from_l1 = false;
+    Ok(())
 }
 pub(crate) mod coalesce;
 pub(crate) mod emit;

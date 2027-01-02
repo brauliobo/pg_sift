@@ -9,27 +9,24 @@ pub fn sift_rs_f2a_em_merge_slot(
     dst_slot: u32,
     src_slot: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ar = &mut *a;
-        let mut cube = SiftScopeCubeAccC::default();
-        let mut leaf =
-            [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
-        em_slot_to_cube(ar, src_slot, &mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
-        em_slot_add_cube(ar, dst_slot, &cube, false)?;
-        let mut masks = [0; SIFT_SCOPE_MEAS_CAP as usize];
-        let src = EntityMonthSlot::at(ar, src_slot);
-        let n = src.days.len();
-        masks[..n].copy_from_slice(src.days);
-        let h = *src.hdr;
-        let dst = EntityMonthSlot::at(ar, dst_slot);
-        sift_em_dm_merge_slot(dst.hdr, dst.days, &h, &masks[..n]);
-        if !ar.slot_dims.is_null() {
-            for d in em_slot_dims(ar, slot_dim_slot(&h)) {
-                sift_sdim_release(d);
-            }
+    let ar = &mut *a;
+    let mut cube = SiftScopeCubeAccC::default();
+    let mut leaf = [<SiftScopeLeafAggC as FromZeros>::new_zeroed(); SIFT_SCOPE_MEAS_CAP as usize];
+    em_slot_to_cube(ar, src_slot, &mut cube, &mut leaf)?;
+    em_slot_add_cube(ar, dst_slot, &cube, false)?;
+    let mut masks = [0; SIFT_SCOPE_MEAS_CAP as usize];
+    let src = EntityMonthSlot::at(ar, src_slot);
+    let n = src.days.len();
+    masks[..n].copy_from_slice(src.days);
+    let h = *src.hdr;
+    let dst = EntityMonthSlot::at(ar, dst_slot);
+    sift_em_dm_merge_slot(dst.hdr, dst.days, &h, &masks[..n]);
+    if !ar.slot_dims.is_null() {
+        for d in em_slot_dims(ar, slot_dim_slot(&h)) {
+            sift_sdim_release(d);
         }
-        Ok(())
     }
+    Ok(())
 }
 pub fn sift_rs_f2a_em_rehash(a: &mut SiftEntityMonthAccC, cap: u32) -> Result<(), sift_host::SiftError> {
     unsafe {

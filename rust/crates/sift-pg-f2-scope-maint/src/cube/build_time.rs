@@ -54,52 +54,43 @@ fn save_time(
     days: &mut SiftScopeDayTableC,
     excl: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_build_time(0);
-        let (mn, dn) = (months.n, days.n);
-        let mut buf = pg_bytes(1024)?;
-        let mut status: Result<(), sift_host::SiftError> = Ok(());
-        for i in 0..(mn + dn) {
-            let is_day = i >= mn;
-            let off = cubes.len;
-            let mut cell = TimeCellC {
-                off,
-                len: 0,
-                month: 0,
-                day: 0,
-                is_day: u8::from(is_day),
-                excl: u8::from(excl),
-                pad: [0; 2],
-            };
-            buf.clear();
-            if is_day {
-                let j = i - mn;
-                cell.day = days.entries()[j as usize].day_id;
-                cell.month = scope_month_of(sift_scope_day_start(cell.day));
-                status = sift_rs_f2a_sday_write_cube(days, j, &mut buf);
-            } else {
-                let me = &sift_pg_base::guard::opt_slice(months.e, mn as usize)[i as usize];
-                cell.month = me.month_id;
-                status = sift_rs_f2a_scube_write(&mut buf, &me.cube);
-            }
-            if !status.is_ok() {
-                break;
-            }
-            cell.len = buf.len() as u32;
-            status = cubes.append(buf.as_slice());
-            if !status.is_ok() {
-                break;
-            }
-            status = sift_rs_f2a_scsort_put(order, &cell);
-            if !status.is_ok() {
-                break;
-            }
+    sift_f2a_phase_visit_build_time(0);
+    let (mn, dn) = (months.n, days.n);
+    let mut buf = pg_bytes(1024)?;
+    let mut status: Result<(), sift_host::SiftError> = Ok(());
+    for i in 0..(mn + dn) {
+        let is_day = i >= mn;
+        let off = cubes.len;
+        let mut cell =
+            TimeCellC { off, len: 0, month: 0, day: 0, is_day: u8::from(is_day), excl: u8::from(excl), pad: [0; 2] };
+        buf.clear();
+        if is_day {
+            let j = i - mn;
+            cell.day = days.entries()[j as usize].day_id;
+            cell.month = scope_month_of(sift_scope_day_start(cell.day));
+            status = sift_rs_f2a_sday_write_cube(days, j, &mut buf);
+        } else {
+            let me = &months.entries()[i as usize];
+            cell.month = me.month_id;
+            status = sift_rs_f2a_scube_write(&mut buf, &me.cube);
         }
-        drop(buf);
-        sift_smonth_free(months);
-        sift_sday_free(days);
-        status
+        if !status.is_ok() {
+            break;
+        }
+        cell.len = buf.len() as u32;
+        status = cubes.append(buf.as_slice());
+        if !status.is_ok() {
+            break;
+        }
+        status = sift_rs_f2a_scsort_put(order, &cell);
+        if !status.is_ok() {
+            break;
+        }
     }
+    drop(buf);
+    sift_smonth_free(months);
+    sift_sday_free(days);
+    status
 }
 pub fn sift_rs_f2a_sbld_time_cut(
     b: &mut crate::cube::abi::RustScopeBuild,

@@ -283,37 +283,39 @@ fn ensure_refs(
     s: &SiftJoinSrcC,
     remap: Option<&RefMapper<'_>>,
 ) -> Result<(), sift_host::SiftError> {
-    if nl.refs_decoded {
-        return Ok(());
-    }
-    if ns.nd.ref_len > nl.blk_len {
-        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 ref range outside block"));
-    }
-    decode_refs_buf(
-        unsafe { sift_pg_base::guard::opt_slice(nl.blk.cast(), ns.nd.ref_len as usize) },
-        u32::from(ns.nd.nrefs),
-        &mut nl.refs,
-    )?;
-    nl.nrefs = u32::from(ns.nd.nrefs);
-    for q in 0..(nl.nrefs as usize) {
-        let mut rf = nl.refs[q];
-        rf.global_granule_idx = unsafe {
-            sift_f2a_src_map_gidx(
-                sift_pg_base::guard::opt_slice(s.part_gidx_map.cast(), s.npart_gidx_map as usize),
-                s.gidx_shift,
-                rf.global_granule_idx,
-            )
-        };
-        if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
-            rf.slice_id += s.slice_base;
+    unsafe {
+        if nl.refs_decoded {
+            return Ok(());
         }
-        if let Some(map) = remap {
-            rf = map(rf)?;
+        if ns.nd.ref_len > nl.blk_len {
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 ref range outside block"));
         }
-        nl.refs[q] = rf;
+        decode_refs_buf(
+            { sift_pg_base::guard::opt_slice(nl.blk.cast(), ns.nd.ref_len as usize) },
+            u32::from(ns.nd.nrefs),
+            &mut nl.refs,
+        )?;
+        nl.nrefs = u32::from(ns.nd.nrefs);
+        for q in 0..(nl.nrefs as usize) {
+            let mut rf = nl.refs[q];
+            rf.global_granule_idx = {
+                sift_f2a_src_map_gidx(
+                    sift_pg_base::guard::opt_slice(s.part_gidx_map.cast(), s.npart_gidx_map as usize),
+                    s.gidx_shift,
+                    rf.global_granule_idx,
+                )
+            };
+            if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
+                rf.slice_id += s.slice_base;
+            }
+            if let Some(map) = remap {
+                rf = map(rf)?;
+            }
+            nl.refs[q] = rf;
+        }
+        nl.refs_decoded = true;
+        Ok(())
     }
-    nl.refs_decoded = true;
-    Ok(())
 }
 fn load_node(
     nl: &mut NodeLoaded,

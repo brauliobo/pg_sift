@@ -26,7 +26,8 @@ fn count_dirty_granules(old: &SiftScopeMetaC, p: &SiftCubeKeyPlanC) -> Result<u6
     if p.old.is_null() || p.dirty_node.is_null() {
         return Ok(0);
     }
-    let (l1_first, l1_count) = unsafe { ((&*p.old).l1_first, (&*p.old).l1_count) };
+    let old_root = p.old_root_ref();
+    let (l1_first, l1_count) = (old_root.l1_first, old_root.l1_count);
     let mut total = 0u64;
     for i in 0..l1_count {
         let (dn, mask) = p.node_dirt(i, l1_count);
@@ -39,11 +40,13 @@ fn count_dirty_granules(old: &SiftScopeMetaC, p: &SiftCubeKeyPlanC) -> Result<u6
     Ok(total)
 }
 fn restore_dirty_masks(p: &mut SiftCubeKeyPlanC, saved_node: &[bool], saved_refs: Option<&[u64]>) {
-    unsafe { sift_pg_base::guard::write_slice(p.dirty_node, saved_node.as_ref()) };
-    if !p.dirty_refs.is_null()
-        && let Some(sr) = saved_refs
-    {
-        unsafe { sift_pg_base::guard::write_slice(p.dirty_refs, sr.as_ref()) };
+    unsafe {
+        sift_pg_base::guard::write_slice(p.dirty_node, saved_node.as_ref());
+        if !p.dirty_refs.is_null()
+            && let Some(sr) = saved_refs
+        {
+            sift_pg_base::guard::write_slice(p.dirty_refs, sr.as_ref());
+        }
     }
 }
 pub(super) fn dirty_parts(

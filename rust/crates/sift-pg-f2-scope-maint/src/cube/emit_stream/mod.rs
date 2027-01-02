@@ -28,7 +28,6 @@ use crate::host::sift_host_current_mcxt;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
-use sift_pg_base::guard::opt_slice;
 pub(crate) mod finish;
 pub(crate) mod init;
 pub(crate) mod topk;
@@ -179,7 +178,7 @@ fn init_pool(
     mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::cube::pool::sift_scpool_init(p, mcxt, limit)?;
+    p.init(mcxt, limit)?;
     *flag = true;
     Ok(())
 }
@@ -187,19 +186,17 @@ pub fn sift_rs_f2a_scpool_stream_and_close(
     out: &mut dyn ScopeOut,
     p: &mut SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st = if p.nrefs > 0 {
-            sift_rs_f2a_scope_stream_range(out, p.section(), 0, p.len)
-        } else if !p.spill.is_open() {
-            out.append(opt_slice(p.bytes.data.cast(), p.bytes.len as usize))
-        } else {
-            p.spill.for_each_block(|bytes| out.append(bytes))
-        };
-        if st.is_ok() {
-            sift_scpool_close(p);
-        }
-        st
+    let st = if p.nrefs > 0 {
+        sift_rs_f2a_scope_stream_range(out, p.section(), 0, p.len)
+    } else if !p.spill.is_open() {
+        out.append(p.owned_bytes())
+    } else {
+        p.spill.for_each_block(|bytes| out.append(bytes))
+    };
+    if st.is_ok() {
+        sift_scpool_close(p);
     }
+    st
 }
 fn stream_and_close_pool(
     out: &mut dyn ScopeOut,

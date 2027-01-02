@@ -223,7 +223,7 @@ fn seed_entity_months(out: &mut dyn ScopeOut) -> Result<(), SiftError> {
 }
 
 /// Kinds 0 to 2 are those of `sift_test_dayblocks_read`, 3 is an entity-month section and 4 a cube.
-unsafe extern "C" fn sift_test_seed(kind: u32, out: Option<&mut StringInfoDataC>) {
+extern "C" fn sift_test_seed(kind: u32, out: Option<&mut StringInfoDataC>) {
     let Some(out) = out else {
         return;
     };
@@ -267,7 +267,7 @@ unsafe extern "C" fn sift_test_cube(n: u32, keys: *const i64, values: *const i64
     }
 }
 
-unsafe extern "C" fn sift_test_pool_init(pool: Option<&mut SiftScopePoolC>, limit: u64) {
+extern "C" fn sift_test_pool_init(pool: Option<&mut SiftScopePoolC>, limit: u64) {
     if let Some(pool) = pool {
         unsafe {
             rs_void(|| {
@@ -354,7 +354,7 @@ unsafe extern "C" fn sift_mpost_lookup_parts(
         })
     }
 }
-unsafe extern "C" fn sift_mpost_merge_sources(
+extern "C" fn sift_mpost_merge_sources(
     job: Option<&SiftScopeMergeJob>,
     out_pool: Option<&mut crate::cube::abi::SiftScopePoolC>,
     out_sec: Option<&mut SiftScopeSectionC>,
@@ -373,7 +373,7 @@ unsafe extern "C" fn sift_mpost_merge_sources(
         })
     }
 }
-unsafe extern "C" fn sift_mpost_refresh_merge(
+extern "C" fn sift_mpost_refresh_merge(
     old: Option<&SiftScopeMetaC>,
     fresh: Option<&SiftScopeMetaC>,
     job: Option<&crate::cube::abi::RustRefreshJob<'_>>,

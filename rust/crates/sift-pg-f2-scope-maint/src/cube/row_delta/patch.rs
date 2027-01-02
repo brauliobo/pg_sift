@@ -11,22 +11,19 @@ fn with_l2_and_psub(
         &mut Option<PartSubCtx<'_>>,
     ) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let pr = &*p;
-        let mut l2: SiftKeySubStateC = FromZeros::new_zeroed();
-        let lok = sift_rs_f2a_scope_load_l2_state(old, &*pr.old, pr.old_ord, &mut l2)?;
-        if !lok {
-            return Ok(());
-        }
-        let mut psub = match sift_rs_f2a_psub_begin(old, &*p, pr.old_ord, &l2) {
-            Ok(ctx) => ctx,
-            Err(e) => {
-                sift_scope_sub_state_free(&mut l2);
-                return Err(e);
-            }
-        };
-        on_loaded(p, &mut l2, &mut psub)
+    let mut l2: SiftKeySubStateC = FromZeros::new_zeroed();
+    let lok = sift_rs_f2a_scope_load_l2_state(old, p.old_root_ref(), p.old_ord, &mut l2)?;
+    if !lok {
+        return Ok(());
     }
+    let mut psub = match sift_rs_f2a_psub_begin(old, p, p.old_ord, &l2) {
+        Ok(ctx) => ctx,
+        Err(e) => {
+            sift_scope_sub_state_free(&mut l2);
+            return Err(e);
+        }
+    };
+    on_loaded(p, &mut l2, &mut psub)
 }
 unsafe fn finish_patch_plan(
     exact_hits: &mut u64,
@@ -318,7 +315,7 @@ fn patch_mem_node(
             let mut gran_cx = ptr::null_mut();
             status = sift_f2a_allocset_exact_create(
                 sift_pg_base::pg::context(caller_cx),
-                c"scope mem patch granule".as_ptr(),
+                c"scope mem patch granule",
                 &mut gran_cx,
             );
             if status.is_err() {
@@ -411,7 +408,7 @@ fn patch_mem_node(
             l2_has_time,
             &mut grans,
             None,
-            refs.as_ptr(),
+            Some(&refs),
             loss,
             time_lost,
             patched,

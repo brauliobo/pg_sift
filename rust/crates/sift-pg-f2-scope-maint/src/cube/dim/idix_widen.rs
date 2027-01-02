@@ -238,15 +238,17 @@ pub(in crate::cube) fn sift_rs_f2a_scube_dim_merge_dims(
             }
         } else {
             let nk = u32::from(sdr.nk);
-            for g in 0..sdr.ngroups {
-                let srec = dim_rec(&srcr.shape, sdr, g);
-                let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
-                for j in 0..nk {
-                    key[j as usize] = unsafe { *rec_key(srec).add(j as usize) };
+            unsafe {
+                for g in 0..sdr.ngroups {
+                    let srec = dim_rec(&srcr.shape, sdr, g);
+                    let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
+                    for j in 0..nk {
+                        key[j as usize] = *rec_key(srec).add(j as usize);
+                    }
+                    let Some(at) = sift_sdim_group_for(s, ddr, &key)? else { break };
+                    let drec = dim_rec(s, ddr, at);
+                    scube_group_merge_inner(sr, drec, srec, nk);
                 }
-                let Some(at) = sift_sdim_group_for(s, ddr, &key)? else { break };
-                let drec = dim_rec(s, ddr, at);
-                unsafe { scube_group_merge_inner(sr, drec, srec, nk) };
             }
         }
         update_dim_bytes(bytes_io.as_deref_mut(), sr, ddr, before);

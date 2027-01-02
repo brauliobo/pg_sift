@@ -259,16 +259,12 @@ pub fn em_seek(m: &SiftScopeMetaC, entity_id: i64) -> Result<Option<(SiftScopeEn
 /// cubes; otherwise parallel/spilled builds diverge from in-memory serial builds.
 #[inline]
 pub(in crate::cube) fn em_clear_leaf_top2(acc: &mut SiftScopeCubeAccC) {
-    unsafe {
-        if acc.leaf.is_null() {
-            return;
-        }
-        let leaf_s = sift_pg_base::guard::opt_slice_mut(acc.leaf, usize::from(acc.shape.nmeas));
-        for m in 0..usize::from(acc.shape.nmeas) {
-            let l = &mut leaf_s[m];
-            l.min2_pack = 0;
-            l.max2_pack = 0;
-        }
+    if acc.leaf.is_null() {
+        return;
+    }
+    for l in crate::cube::views::CubeAccViewMut::new(acc).measures_mut() {
+        l.min2_pack = 0;
+        l.max2_pack = 0;
     }
 }
 fn read_entity_cube(bytes: &[u8]) -> Result<crate::cube::cube::CubeGuard, SiftError> {

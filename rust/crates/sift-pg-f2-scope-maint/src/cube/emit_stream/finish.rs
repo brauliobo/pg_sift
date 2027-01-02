@@ -73,98 +73,100 @@ fn finish_desc_section(
     Ok(())
 }
 pub fn sift_rs_f2a_emit_stream_finish(mut st: EmitStream, em: &SiftEmitC) -> Result<(), sift_host::SiftError> {
-    let (s, emr) = (&mut *st, em);
-    let out = unsafe { s.out.required() }?;
-    let mut hdr = emr.hdr;
-    if s.in_key {
-        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope emit stream: unfinished key at stream finish"));
-    }
-    let hdr_rings = sift_hdr_rings(&hdr);
-    if s.wide != (hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS))
-        || s.nrings != hdr_rings
-        || s.has_time != (hdr.time_leaf >= 0)
-        || s.has_excl != ((hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0)
-    {
-        return Err(crate::err_of(
-            SiftStatus::ErrInvariant,
-            "scope emit stream: header mismatch between begin and finish",
-        ));
-    }
-    if s.l0_off64 || s.l1_off64 {
-        s.off64 = true;
-    }
-    hdr.flags = (if s.wide { hdr.flags | SIFT_SMETA_TOPK_WIDE } else { hdr.flags & !SIFT_SMETA_TOPK_WIDE })
-        | SIFT_SMETA_VAR_TOPK
-        | SIFT_SMETA_TOPK_DELTA;
-    hdr.flags = (hdr.flags & !(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64))
-        | if s.off64 { SIFT_SMETA_OFF64 } else { 0 }
-        | if s.l0_off64 { SIFT_SMETA_L0_OFF64 } else { 0 }
-        | if s.l1_off64 { SIFT_SMETA_L1_OFF64 } else { 0 };
-    s.free_tmp_arrays();
-    let pool_l1 = out.len() - s.l1_start;
-    out.pad()?;
-    stream_and_close_pool(out, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool)?;
-    if s.l1_off64 {
-        stream_and_close_pool(out, &mut s.l1_hi_pool, &mut s.has_l1_hi_pool)?;
-    } else if s.has_l1_hi_pool {
-        s.has_l1_hi_pool = false;
-        sift_scpool_close(&mut s.l1_hi_pool);
-    }
-    write_sec_footer(out, s.nnodes, if s.l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }, pool_l1)?;
-    end_sec(out, s, s.l1_start);
-    finish_topk_section(out, s)?;
-    let start = begin_sec(out, s, SEC_SCOPE_MONTHMAP)?;
-    stream_and_close_pool(out, &mut s.mm_pool, &mut s.has_mm_pool)?;
-    end_sec(out, s, start);
-    let start = begin_sec(out, s, SEC_SCOPE_L2)?;
-    stream_and_close_pool(out, &mut s.l2_pool, &mut s.has_l2_pool)?;
-    let pool_l2 = out.len() - start;
-    out.pad()?;
-    stream_and_close_pool(out, &mut s.root_pool, &mut s.has_root_pool)?;
-    write_sec_footer(out, s.nkeys, 0, pool_l2)?;
-    end_sec(out, s, start);
-    if s.has_time {
-        let time_secs: [(u16, &mut SiftScopePoolC, &mut bool, &mut SiftScopePoolC, &mut bool, u32); 2] = [
-            (
-                SEC_SCOPE_L2_YEAR,
-                &mut s.year_pool,
-                &mut s.has_year_pool,
-                &mut s.year_desc_pool,
-                &mut s.has_year_desc_pool,
-                s.nyears,
-            ),
-            (
-                SEC_SCOPE_DAYBLOCKS,
-                &mut s.day_pool,
-                &mut s.has_day_pool,
-                &mut s.day_desc_pool,
-                &mut s.has_day_desc_pool,
-                s.ndays,
-            ),
-        ];
-        for (tag, pay, has_pay, desc, has_desc, cnt) in time_secs {
-            finish_desc_section(out, &mut s.dir, &mut s.nsec, tag, pay, has_pay, desc, has_desc, cnt)?;
-        }
-    }
-    if s.has_excl {
-        finish_excl_section(out, s)?;
-    }
     unsafe {
-        sift_rs_f2a_emit_tail_sections(
-            out,
-            &mut s.dir,
-            &mut s.nsec,
-            &*em,
-            &mut hdr,
-            s.nkeys,
-            s.nnodes,
-            &s.keydir,
-            s.opt.as_mut(),
-            &s.l1_dayindex,
-        )
-    }?;
+        let (s, emr) = (&mut *st, em);
+        let out = { s.out.required() }?;
+        let mut hdr = emr.hdr;
+        if s.in_key {
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope emit stream: unfinished key at stream finish"));
+        }
+        let hdr_rings = sift_hdr_rings(&hdr);
+        if s.wide != (hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS))
+            || s.nrings != hdr_rings
+            || s.has_time != (hdr.time_leaf >= 0)
+            || s.has_excl != ((hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0)
+        {
+            return Err(crate::err_of(
+                SiftStatus::ErrInvariant,
+                "scope emit stream: header mismatch between begin and finish",
+            ));
+        }
+        if s.l0_off64 || s.l1_off64 {
+            s.off64 = true;
+        }
+        hdr.flags = (if s.wide { hdr.flags | SIFT_SMETA_TOPK_WIDE } else { hdr.flags & !SIFT_SMETA_TOPK_WIDE })
+            | SIFT_SMETA_VAR_TOPK
+            | SIFT_SMETA_TOPK_DELTA;
+        hdr.flags = (hdr.flags & !(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64))
+            | if s.off64 { SIFT_SMETA_OFF64 } else { 0 }
+            | if s.l0_off64 { SIFT_SMETA_L0_OFF64 } else { 0 }
+            | if s.l1_off64 { SIFT_SMETA_L1_OFF64 } else { 0 };
+        s.free_tmp_arrays();
+        let pool_l1 = out.len() - s.l1_start;
+        out.pad()?;
+        stream_and_close_pool(out, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool)?;
+        if s.l1_off64 {
+            stream_and_close_pool(out, &mut s.l1_hi_pool, &mut s.has_l1_hi_pool)?;
+        } else if s.has_l1_hi_pool {
+            s.has_l1_hi_pool = false;
+            sift_scpool_close(&mut s.l1_hi_pool);
+        }
+        write_sec_footer(out, s.nnodes, if s.l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }, pool_l1)?;
+        end_sec(out, s, s.l1_start);
+        finish_topk_section(out, s)?;
+        let start = begin_sec(out, s, SEC_SCOPE_MONTHMAP)?;
+        stream_and_close_pool(out, &mut s.mm_pool, &mut s.has_mm_pool)?;
+        end_sec(out, s, start);
+        let start = begin_sec(out, s, SEC_SCOPE_L2)?;
+        stream_and_close_pool(out, &mut s.l2_pool, &mut s.has_l2_pool)?;
+        let pool_l2 = out.len() - start;
+        out.pad()?;
+        stream_and_close_pool(out, &mut s.root_pool, &mut s.has_root_pool)?;
+        write_sec_footer(out, s.nkeys, 0, pool_l2)?;
+        end_sec(out, s, start);
+        if s.has_time {
+            let time_secs: [(u16, &mut SiftScopePoolC, &mut bool, &mut SiftScopePoolC, &mut bool, u32); 2] = [
+                (
+                    SEC_SCOPE_L2_YEAR,
+                    &mut s.year_pool,
+                    &mut s.has_year_pool,
+                    &mut s.year_desc_pool,
+                    &mut s.has_year_desc_pool,
+                    s.nyears,
+                ),
+                (
+                    SEC_SCOPE_DAYBLOCKS,
+                    &mut s.day_pool,
+                    &mut s.has_day_pool,
+                    &mut s.day_desc_pool,
+                    &mut s.has_day_desc_pool,
+                    s.ndays,
+                ),
+            ];
+            for (tag, pay, has_pay, desc, has_desc, cnt) in time_secs {
+                finish_desc_section(out, &mut s.dir, &mut s.nsec, tag, pay, has_pay, desc, has_desc, cnt)?;
+            }
+        }
+        if s.has_excl {
+            finish_excl_section(out, s)?;
+        }
+        {
+            sift_rs_f2a_emit_tail_sections(
+                out,
+                &mut s.dir,
+                &mut s.nsec,
+                &*em,
+                &mut hdr,
+                s.nkeys,
+                s.nnodes,
+                &s.keydir,
+                s.opt.as_mut(),
+                &s.l1_dayindex,
+            )
+        }?;
 
-    Ok(())
+        Ok(())
+    }
 }
 fn dump_shard_pool(
     out: &mut dyn ScopeOut,

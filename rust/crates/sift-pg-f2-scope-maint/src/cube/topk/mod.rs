@@ -63,23 +63,25 @@ fn root_extra(r: &SiftScopeL2RootC) -> SiftScopeL2ExtraTopKC {
 pub(crate) fn sift_topk_read(slot: &[u8], n: u32, wide: bool, out: &mut [SiftScopeNewestC]) {
     let mut prev_time = 0i64;
     for i in 0..n {
-        let mut entry = if wide {
-            let sz = size_of::<SiftScopeTopKEntryWideC>();
-            let off = (i as usize) * sz;
-            let mut e = SiftScopeTopKEntryWideC::default();
-            unsafe {
+        let mut entry = unsafe {
+            if wide {
+                let sz = size_of::<SiftScopeTopKEntryWideC>();
+                let off = (i as usize) * sz;
+                let mut e = SiftScopeTopKEntryWideC::default();
                 sift_pg_base::guard::copy_opt(slot[off..off + sz].as_ptr(), ptr::from_mut(&mut e).cast::<u8>(), sz);
-            }
-            SiftScopeNewestC { time: e.time, gidx: e.gidx, row_ord: u32::from(e.row_ord) }
-        } else {
-            let sz = size_of::<SiftScopeTopKEntryC>();
-            let off = (i as usize) * sz;
-            let mut e = SiftScopeTopKEntryC::default();
-            unsafe {
+                SiftScopeNewestC { time: e.time, gidx: e.gidx, row_ord: u32::from(e.row_ord) }
+            } else {
+                let sz = size_of::<SiftScopeTopKEntryC>();
+                let off = (i as usize) * sz;
+                let mut e = SiftScopeTopKEntryC::default();
                 sift_pg_base::guard::copy_opt(slot[off..off + sz].as_ptr(), ptr::from_mut(&mut e).cast::<u8>(), sz);
+                let loc = e.loc;
+                SiftScopeNewestC {
+                    time: e.time,
+                    gidx: loc >> SIFT_GRANULE_ROW_BITS,
+                    row_ord: loc & SIFT_GRANULE_ROW_MASK,
+                }
             }
-            let loc = e.loc;
-            SiftScopeNewestC { time: e.time, gidx: loc >> SIFT_GRANULE_ROW_BITS, row_ord: loc & SIFT_GRANULE_ROW_MASK }
         };
         if i > 0 {
             entry.time = (prev_time as u64).wrapping_sub(entry.time as u64) as i64;
@@ -230,11 +232,13 @@ impl<T: TimeEntry> IdixTable<'_, T> {
         Ok(())
     }
     pub(crate) fn lookup(&self, key: i32) -> (bool, u32) {
-        let entries = unsafe { sift_pg_base::guard::opt_slice(self.entries, self.n as usize) };
-        let at = if *self.unsorted {
-            indexed_time(unsafe { sift_pg_base::guard::opt_slice(*self.ht, *self.ht_cap as usize) }, entries, key)
-        } else {
-            entries.binary_search_by_key(&key, TimeEntry::id)
+        let at = unsafe {
+            let entries = sift_pg_base::guard::opt_slice(self.entries, self.n as usize);
+            if *self.unsorted {
+                indexed_time(sift_pg_base::guard::opt_slice(*self.ht, *self.ht_cap as usize), entries, key)
+            } else {
+                entries.binary_search_by_key(&key, TimeEntry::id)
+            }
         };
         match at {
             Ok(i) => (true, i as u32),

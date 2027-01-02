@@ -187,11 +187,7 @@ fn build_end_emit(
             let l1_sec = crate::cube::pool::sift_scpool_section(&b.l1pool);
             update_stream_room(&mut *b, &sp, &mut *st);
             let mut key_cx = ptr::null_mut();
-            sift_f2a_allocset_exact_create(
-                sift_pg_base::pg::context(b.run_cx),
-                c"scope build end key".as_ptr(),
-                &mut key_cx,
-            )?;
+            sift_f2a_allocset_exact_create(sift_pg_base::pg::context(b.run_cx), c"scope build end key", &mut key_cx)?;
             sift_f2a_bld_register_key_cb(b, sift_pg_base::pg::context(key_cx))?;
             let (nruns, pm_nkeys) = (b.nruns, (&*b.pm).nkeys);
             if !sp.partial {
@@ -365,7 +361,7 @@ fn build_end_emit(
                         excl_rec.days = core::mem::take(&mut er.days);
                         rec.excl = excl_rec;
                     }
-                    let rings = sift_pg_base::guard::opt_slice_mut(k.ring, nrings as usize);
+                    let rings = k.rings_mut(nrings as usize);
                     if rings.iter().any(|rq| rq.n > 0 || rq.invalid) {
                         let slot = slot.insert(pg_bytes(1024)?);
                         let ring_res = sift_rs_f2a_rings_write(rings, 0, wide, slot, &mut rec.root);

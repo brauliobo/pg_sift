@@ -243,9 +243,10 @@ impl KeyIdxTab {
     pub unsafe fn init(&mut self, cx: *mut HostMemCtx, init_cap: u32) -> Result<(), sift_host::SiftError> {
         let cap = init_cap.next_power_of_two().max(64);
         let bytes = (cap as usize) * size_of::<KeyIdxSlot>();
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        let mem = palloc(bytes, true).cast::<KeyIdxSlot>();
-        drop(_mcxt);
+        let mem = unsafe {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            palloc(bytes, true).cast::<KeyIdxSlot>()
+        };
         if mem.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "key_index palloc failed"));
         }
@@ -266,47 +267,49 @@ impl KeyIdxTab {
         ord: u32,
         idx: u32,
     ) -> Result<Option<u32>, sift_host::SiftError> {
-        if self.cap == 0 || (self.len + 1) * 10 >= self.cap * 7 {
-            let new_cap = if self.cap == 0 { 128 } else { self.cap * 2 };
-            let old_slots = self.slots;
-            let old_cap = self.cap;
-            unsafe { self.init(cx, new_cap) }?;
-            let mask = self.cap - 1;
-            for &s in unsafe { sift_pg_base::guard::opt_slice(old_slots, old_cap as usize) } {
-                if s.used {
-                    let mut p = Self::hash_u32(s.ord) & mask;
-                    loop {
-                        let dst = unsafe {
-                            &mut sift_pg_base::guard::opt_slice_mut(self.slots, (self.cap) as usize)[p as usize]
-                        };
-                        if !dst.used {
-                            *dst = s;
-                            self.len += 1;
-                            break;
+        unsafe {
+            if self.cap == 0 || (self.len + 1) * 10 >= self.cap * 7 {
+                let new_cap = if self.cap == 0 { 128 } else { self.cap * 2 };
+                let old_slots = self.slots;
+                let old_cap = self.cap;
+                self.init(cx, new_cap)?;
+                let mask = self.cap - 1;
+                let new_slots = sift_pg_base::guard::opt_slice_mut(self.slots, self.cap as usize);
+                for &s in sift_pg_base::guard::opt_slice(old_slots, old_cap as usize) {
+                    if s.used {
+                        let mut p = Self::hash_u32(s.ord) & mask;
+                        loop {
+                            let dst = &mut new_slots[p as usize];
+                            if !dst.used {
+                                *dst = s;
+                                self.len += 1;
+                                break;
+                            }
+                            p = (p + 1) & mask;
                         }
-                        p = (p + 1) & mask;
                     }
                 }
+                if !old_slots.is_null() {
+                    crate::f2::cube::pfree(old_slots);
+                }
             }
-            if !old_slots.is_null() {
-                unsafe { crate::f2::cube::pfree(old_slots) };
+            let mask = self.cap - 1;
+            let mut p = Self::hash_u32(ord) & mask;
+            let slots = sift_pg_base::guard::opt_slice_mut(self.slots, self.cap as usize);
+            loop {
+                let slot = &mut slots[p as usize];
+                if !slot.used {
+                    slot.used = true;
+                    slot.ord = ord;
+                    slot.idx = idx;
+                    self.len += 1;
+                    return Ok(None);
+                }
+                if slot.ord == ord {
+                    return Ok(Some(slot.idx));
+                }
+                p = (p + 1) & mask;
             }
-        }
-        let mask = self.cap - 1;
-        let mut p = Self::hash_u32(ord) & mask;
-        loop {
-            let slot = unsafe { &mut sift_pg_base::guard::opt_slice_mut(self.slots, (self.cap) as usize)[p as usize] };
-            if !slot.used {
-                slot.used = true;
-                slot.ord = ord;
-                slot.idx = idx;
-                self.len += 1;
-                return Ok(None);
-            }
-            if slot.ord == ord {
-                return Ok(Some(slot.idx));
-            }
-            p = (p + 1) & mask;
         }
     }
 }
@@ -438,17 +441,14 @@ pub struct RustRefreshJob<'a> {
     pub(crate) em_repair_rows: u64,
 }
 impl RustScopeBuild {
-    #[inline]
     pub(crate) fn parts(&self) -> &[SiftScopePartMapEntryC] {
         unsafe { sift_pg_base::guard::opt_slice(self.parts, self.nparts as usize) }
     }
 }
 impl RustRefreshJob<'_> {
-    #[inline]
     pub(crate) fn plans(&self) -> &[SiftCubeKeyPlanC] {
         unsafe { sift_pg_base::guard::opt_slice(self.plans, self.nplans as usize) }
     }
-    #[inline]
     pub(crate) fn parts(&self) -> &[SiftScopePartMapEntryC] {
         unsafe { sift_pg_base::guard::opt_slice(self.parts, self.nparts as usize) }
     }
@@ -471,22 +471,23 @@ pub(crate) fn part_ids_has_multi(part_ids: &[u64]) -> bool {
     ids.next().is_some_and(|first| ids.any(|id| id != first))
 }
 pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSnapC) {
-    let (lm_n, lm_avg0) = if sp.list_meas.is_null() {
-        (0, 0)
-    } else {
-        let lm = unsafe { &*sp.list_meas };
-        (u32::from(lm.n), if lm.n > 0 { u32::from(lm.entry0_avg_slot) } else { 0 })
-    };
-    let (src_grans, src_wo, src_multi) = if sp.source.is_null() {
-        (0, false, false)
-    } else {
-        let s = unsafe { &*sp.source };
-        (s.granules, s.has_owners, s.multi_part_ids)
-    };
-    let mut stamps = [0u64; 9];
-    unsafe {
+    let ((lm_n, lm_avg0), (src_grans, src_wo, src_multi), stamps) = unsafe {
+        let lm_info = if sp.list_meas.is_null() {
+            (0, 0)
+        } else {
+            let lm = &*sp.list_meas;
+            (u32::from(lm.n), if lm.n > 0 { u32::from(lm.entry0_avg_slot) } else { 0 })
+        };
+        let src_info = if sp.source.is_null() {
+            (0, false, false)
+        } else {
+            let s = &*sp.source;
+            (s.granules, s.has_owners, s.multi_part_ids)
+        };
+        let mut stamps = [0u64; 9];
         sift_pg_base::guard::copy_opt(sp.stamps_u32.as_ptr().cast::<u8>(), stamps.as_mut_ptr().cast::<u8>(), 72);
-    }
+        (lm_info, src_info, stamps)
+    };
     *out = SiftBuildSpecSnapC {
         shape: sp.shape,
         bin_cut_ptr: sp.bin_cut.as_ptr(),

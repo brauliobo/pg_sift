@@ -148,10 +148,10 @@ pub(super) fn refresh_run_stream_assembly(
                         sift_rs_f2a_join_rec_copy_stream(&mut *st_ptr, src_old, src_ord, &*src_root, remap)?;
                         if track_pcontrib {
                             sift_rs_f2a_pcw_copy_key_filtered(
-                                &raw mut pcw,
+                                &mut pcw,
                                 out_ord,
                                 src_old,
-                                src_root,
+                                src_root.as_ref(),
                                 src_ord,
                                 &[],
                                 Some(src_pcur),
@@ -177,10 +177,10 @@ pub(super) fn refresh_run_stream_assembly(
                             if track_pcontrib {
                                 if same {
                                     sift_rs_f2a_pcw_copy_key_filtered(
-                                        &raw mut pcw,
+                                        &mut pcw,
                                         out_ord,
                                         src_old,
-                                        src_root,
+                                        src_root.as_ref(),
                                         src_ord,
                                         opt_slice(pl.rebuilt_parts, pl.nrebuilt_parts as usize),
                                         Some(src_pcur),
@@ -201,10 +201,10 @@ pub(super) fn refresh_run_stream_assembly(
                                 if has_f {
                                     let ford = sift_rs_f2a_scope_root_ordinal(&*fresh, &fbuf)?;
                                     sift_rs_f2a_pcw_copy_key_filtered(
-                                        &raw mut pcw,
+                                        &mut pcw,
                                         out_ord,
                                         fresh,
-                                        &fbuf,
+                                        Some(&fbuf),
                                         ford,
                                         &[],
                                         Some(&mut fresh_pcur),

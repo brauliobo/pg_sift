@@ -14,7 +14,7 @@ fn emit_stream_alloc_init(
 ) -> Result<EmitStream, sift_host::SiftError> {
     unsafe {
         let mut mcxt = ptr::null_mut();
-        sift_f2a_allocset_exact_create(parent, c"scope emit stream".as_ptr(), &mut mcxt)?;
+        sift_f2a_allocset_exact_create(parent, c"scope emit stream", &mut mcxt)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let tfl = sift_f2a_temp_file_limit();
         let cap = if tfl == 0 {

@@ -255,12 +255,14 @@ impl<F: Borrow<SpillFile>> Spill<F> {
     /// Reads the whole sealed spill into memory.
     pub(crate) fn load(&mut self) -> Result<(), SiftError> {
         let prefix = self.buffer(self.disk_len as usize)?;
-        // SAFETY: the new buffer holds that many bytes, all zero.
-        let bytes = unsafe { opt_slice_mut(prefix, self.disk_len as usize) };
-        let read = self.seek(0).and_then(|()| self.open_file()?.read(bytes));
-        if read.is_err() {
-            unsafe { pfree(prefix) };
-            return read;
+        unsafe {
+            // SAFETY: the new buffer holds that many bytes, all zero.
+            let bytes = opt_slice_mut(prefix, self.disk_len as usize);
+            let read = self.seek(0).and_then(|()| self.open_file()?.read(bytes));
+            if read.is_err() {
+                pfree(prefix);
+                return read;
+            }
         }
         (self.prefix, self.prefix_cap, self.owns_prefix) = (prefix, self.disk_len, true);
         Ok(())
@@ -321,15 +323,17 @@ impl<F: Borrow<SpillFile>> Spill<F> {
             self.seek(self.disk_len)?;
             self.file_moved = false;
         }
-        if self.owns_prefix && self.disk_len + src.len() as u64 > self.prefix_cap {
-            // SAFETY: the first `disk_len` bytes of the prefix are written.
-            self.open_file()?.write(unsafe { opt_slice(self.prefix, self.disk_len as usize) })?;
-            self.free_prefix();
-        }
-        if self.disk_len < self.prefix_cap {
-            let (now, rest) = src.split_at((src.len() as u64).min(self.prefix_cap - self.disk_len) as usize);
-            unsafe { copy_opt(now.as_ptr(), self.prefix.add(self.disk_len as usize), now.len()) };
-            src = rest;
+        unsafe {
+            if self.owns_prefix && self.disk_len + src.len() as u64 > self.prefix_cap {
+                // SAFETY: the first `disk_len` bytes of the prefix are written.
+                self.open_file()?.write(opt_slice(self.prefix, self.disk_len as usize))?;
+                self.free_prefix();
+            }
+            if self.disk_len < self.prefix_cap {
+                let (now, rest) = src.split_at((src.len() as u64).min(self.prefix_cap - self.disk_len) as usize);
+                copy_opt(now.as_ptr(), self.prefix.add(self.disk_len as usize), now.len());
+                src = rest;
+            }
         }
         if src.is_empty() { Ok(()) } else { self.open_file()?.write(src) }
     }
@@ -451,28 +455,30 @@ impl<F: Borrow<SpillFile>> Spill<F> {
             .map_err(|_| SiftError::invariant(format!("{}: damaged compressed spill block", self.name())))
     }
     fn cached_block(&mut self, block: u32) -> Result<&[u8], SiftError> {
-        self.uses += 1;
-        let mut victim = 0;
-        for i in 0..self.nblocks.min(self.slots) as usize {
-            if self.cached_use[i] != 0 && self.cached_block[i] == block {
-                self.cached_use[i] = self.uses;
-                return Ok(unsafe { opt_slice(self.cached[i], self.block_len(block)) });
+        unsafe {
+            self.uses += 1;
+            let mut victim = 0;
+            for i in 0..self.nblocks.min(self.slots) as usize {
+                if self.cached_use[i] != 0 && self.cached_block[i] == block {
+                    self.cached_use[i] = self.uses;
+                    return Ok({ opt_slice(self.cached[i], self.block_len(block)) });
+                }
+                if self.cached_use[i] < self.cached_use[victim] {
+                    victim = i;
+                }
             }
-            if self.cached_use[i] < self.cached_use[victim] {
-                victim = i;
+            if self.cached[victim].is_null() {
+                self.cached[victim] = self.buffer(self.block as usize)?;
             }
+            self.cached_use[victim] = 0;
+            let encoded = self.locate(block)?;
+            let bytes = { opt_slice_mut(self.cached[victim], encoded.raw) };
+            self.read_block(encoded, bytes)?;
+            self.cached_block[victim] = block;
+            self.cached_use[victim] = self.uses;
+            self.decompressed += 1;
+            Ok(bytes)
         }
-        if self.cached[victim].is_null() {
-            self.cached[victim] = self.buffer(self.block as usize)?;
-        }
-        self.cached_use[victim] = 0;
-        let encoded = self.locate(block)?;
-        let bytes = unsafe { opt_slice_mut(self.cached[victim], encoded.raw) };
-        self.read_block(encoded, bytes)?;
-        self.cached_block[victim] = block;
-        self.cached_use[victim] = self.uses;
-        self.decompressed += 1;
-        Ok(bytes)
     }
     /// Passes all bytes to `each` in order.
     pub(crate) fn for_each_block(

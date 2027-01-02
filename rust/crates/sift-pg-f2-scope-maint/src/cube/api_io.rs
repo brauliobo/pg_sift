@@ -20,7 +20,7 @@ pub unsafe fn sift_scube_add_rows(
 pub fn sift_scube_init(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
     rs_void(|| crate::f2::cube::cube::scube_init_inner(a, shape));
 }
-pub unsafe extern "C" fn sift_scube_widen(a: Option<&mut SiftScopeCubeAccC>, to: Option<&SiftScopeShapeC>) {
+pub extern "C" fn sift_scube_widen(a: Option<&mut SiftScopeCubeAccC>, to: Option<&SiftScopeShapeC>) {
     if let (Some(a), Some(to)) = (a, to) {
         rs_void(|| crate::f2::cube::dim::idix_widen::sift_rs_f2a_scube_widen(a, to));
     }

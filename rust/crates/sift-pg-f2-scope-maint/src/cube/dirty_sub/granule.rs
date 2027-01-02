@@ -75,7 +75,7 @@ pub(super) fn collect_granule_contrib(
             && (!outr.has_time || !src.has_rows())
             && src.has_cube()
         {
-            let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())?);
+            let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(c"scope subtract granule")?);
             let gc = in_context(gran_cx.0, || src.cube(gref.global_granule_idx))?;
             *sub_granules += 1;
             if !gc.all.is_null() {
@@ -94,7 +94,7 @@ pub(super) fn collect_granule_contrib(
         if !src.has_rows() {
             return Ok(false);
         }
-        let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())?);
+        let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(c"scope subtract granule")?);
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         rows.want_filter = outr.dual_excl || outr.null_filt;
         in_context(gran_cx.0, || src.rows(gref.global_granule_idx, &mut rows))?;

@@ -8,8 +8,7 @@ use crate::f2::cube::abi::{
     sift_f2a_l2_month_dir_off, sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_part_id,
 };
 use crate::f2::cube::cube::{
-    scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge_cube, sift_scube_free, sift_smonth_free,
-    sift_smonth_sort,
+    scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge_cube, sift_smonth_free, sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::{scube_read_slice, scube_write_ex_vec};
 use crate::f2::cube::dayblock::{
@@ -100,22 +99,26 @@ impl ColdTables {
         has_time: bool,
         need_days: bool,
     ) -> Result<(), sift_host::SiftError> {
-        if !self.all.is_null() {
-            return Ok(());
-        }
-        let ap = sift_pg_base::pg::alloc_typed::<SiftScopeCubeAccC>(1, true)?;
-        if let Err(e) = unsafe { scube_init_inner(&mut *ap, shape) } {
-            unsafe { pfree(ap) };
-            return Err(e);
-        }
-        self.all = ap;
-        if has_time {
-            self.months = sift_pg_base::pg::alloc_typed(1, true)?;
-            if need_days {
-                self.days = sift_pg_base::pg::alloc_typed(1, true)?;
+        unsafe {
+            if !self.all.is_null() {
+                return Ok(());
             }
+            let ap = sift_pg_base::pg::alloc_typed::<SiftScopeCubeAccC>(1, true)?;
+            if let Err(e) = { scube_init_inner(&mut *ap, shape) } {
+                {
+                    pfree(ap)
+                };
+                return Err(e);
+            }
+            self.all = ap;
+            if has_time {
+                self.months = sift_pg_base::pg::alloc_typed(1, true)?;
+                if need_days {
+                    self.days = sift_pg_base::pg::alloc_typed(1, true)?;
+                }
+            }
+            Ok(())
         }
-        Ok(())
     }
 }
 pub fn sift_rs_f2a_pcontrib_encode(

@@ -122,7 +122,7 @@ pub fn sift_rs_f2a_sbld_fold_gran_cube(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_fold_members(
+pub fn sift_rs_f2a_sbld_fold_members(
     b: &mut crate::cube::abi::RustScopeBuild,
     rows: &SiftScopeRowsC,
     runs: &[SiftMemberRunC],

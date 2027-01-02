@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_scope_cube_live(
 ) -> bool {
     unsafe {
         rs_out(false, |o| {
-            crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(m, &*r, &*q, e, out, st_in, &mut *o)
+            crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(m, &*r, &*q, e, out, st_in.as_mut(), &mut *o)
         })
     }
 }
@@ -89,7 +89,11 @@ pub(crate) unsafe fn sift_scope_par_merge_plan(
     np: i32,
     plan: *mut SiftScopeParMergePlanC,
 ) -> bool {
-    unsafe { rs_out(false, |o| crate::f2::cube::merge_par::sift_rs_f2a_scope_par_merge_plan(job, np, plan, &mut *o)) }
+    unsafe {
+        rs_out(false, |o| {
+            crate::f2::cube::merge_par::sift_rs_f2a_scope_par_merge_plan(job.as_ref(), np, &mut *plan, &mut *o)
+        })
+    }
 }
 pub(crate) unsafe fn sift_scope_par_merge_worker(
     job: &SiftScopeMergeJobC,

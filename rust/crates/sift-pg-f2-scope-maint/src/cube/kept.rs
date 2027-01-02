@@ -7,7 +7,7 @@ use crate::f2::cube::abi::{
     sift_f2a_key_tables_fold, sift_f2a_key_tables_put, sift_f2a_phase_visit_kept_load, sift_f2a_scope_free_taken,
     sift_f2a_scope_inline_pool_cap,
 };
-use crate::f2::cube::cube::{scube_init_inner, sift_scube_free, sift_smonth_free};
+use crate::f2::cube::cube::{scube_init_inner, sift_smonth_free};
 use crate::f2::cube::dayblock::sift_sday_free;
 use crate::f2::cube::pfree;
 use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
@@ -39,7 +39,7 @@ pub fn sift_rs_f2a_refresh_kept_init(
         Ok(())
     }
 }
-pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe fn(&mut T)) {
+pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: fn(&mut T)) {
     if !p.is_null() {
         unsafe {
             free_inner(&mut *p);
@@ -50,7 +50,7 @@ pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe fn(&mut T)) 
 pub fn sift_plan_free_kept(p: &mut SiftCubeKeyPlanC) {
     unsafe {
         let pr = &mut *p;
-        free_pg_table(pr.kept_cube, sift_scube_free);
+        free_pg_table(pr.kept_cube, crate::f2::cube::cube::scube_free_inner);
         free_pg_table(pr.kept_months, sift_smonth_free);
         free_pg_table(pr.kept_days, sift_sday_free);
         if !pr.kept_excl.is_null() {

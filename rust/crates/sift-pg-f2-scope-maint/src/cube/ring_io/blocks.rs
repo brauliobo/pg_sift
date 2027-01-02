@@ -110,37 +110,39 @@ impl TopKBlocks {
         Ok(true)
     }
     fn unpack(&mut self, i: u32) -> Result<&[u8], SiftError> {
-        let (a, z) = self.block(i);
-        let raw = (z.raw_off - a.raw_off) as usize;
-        self.clock += 1;
-        let slot = if let Some(hit) = self.cache.iter().position(|s| s.used != 0 && s.block == i) {
-            hit
-        } else {
-            let mut victim = 0;
-            for s in 1..TOPK_CACHE_SLOTS {
-                if self.cache[s].used < self.cache[victim].used {
-                    victim = s;
+        unsafe {
+            let (a, z) = self.block(i);
+            let raw = (z.raw_off - a.raw_off) as usize;
+            self.clock += 1;
+            let slot = if let Some(hit) = self.cache.iter().position(|s| s.used != 0 && s.block == i) {
+                hit
+            } else {
+                let mut victim = 0;
+                for s in 1..TOPK_CACHE_SLOTS {
+                    if self.cache[s].used < self.cache[victim].used {
+                        victim = s;
+                    }
                 }
-            }
-            let packed = self.disk.view(a.stored_off, z.stored_off - a.stored_off)?;
-            require_lz4()?;
-            let slot = &mut self.cache[victim];
-            slot.used = 0;
-            let dst = unsafe {
-                if slot.cap < raw {
-                    slot.raw = regrow_in(self.cx, slot.raw, raw);
-                    slot.cap = raw;
+                let packed = self.disk.view(a.stored_off, z.stored_off - a.stored_off)?;
+                require_lz4()?;
+                let slot = &mut self.cache[victim];
+                slot.used = 0;
+                let dst = {
+                    if slot.cap < raw {
+                        slot.raw = regrow_in(self.cx, slot.raw, raw);
+                        slot.cap = raw;
+                    }
+                    sift_pg_base::guard::opt_slice_mut(slot.raw, raw)
+                };
+                if !lz4_decompress_exact(&packed, dst) {
+                    return Err(crate::err_of(SiftStatus::ErrCorruptOtherData, "invalid compressed scope ring block"));
                 }
-                sift_pg_base::guard::opt_slice_mut(slot.raw, raw)
+                slot.block = i;
+                victim
             };
-            if !lz4_decompress_exact(&packed, dst) {
-                return Err(crate::err_of(SiftStatus::ErrCorruptOtherData, "invalid compressed scope ring block"));
-            }
-            slot.block = i;
-            victim
-        };
-        self.cache[slot].used = self.clock;
-        Ok(unsafe { sift_pg_base::guard::opt_slice(self.cache[slot].raw, raw) })
+            self.cache[slot].used = self.clock;
+            Ok({ sift_pg_base::guard::opt_slice(self.cache[slot].raw, raw) })
+        }
     }
 }
 impl SectionRead for TopKBlocks {

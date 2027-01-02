@@ -203,31 +203,22 @@ pub(super) fn keys_touched(
     Ok(())
 }
 /* ---- Part retirement, swap preparation, and combined key planning ---- */
-unsafe fn retire_parts(
-    old: &SiftScopeMetaC,
-    swap: &SiftScopePartSwapC,
-    parts: *mut SiftScopePartMapEntryC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nparts = {
-            sift_f2a_phase_visit_refresh(6);
-            old.hdr.nparts as usize
-        };
-        let parts = sift_pg_base::guard::opt_slice_mut(parts, nparts);
-        let mut ix: Vec<_> = parts.iter().enumerate().map(|(i, p)| (p.part_gen, i)).collect();
-        sift_host::sort::sort_unstable_by_key(&mut ix[..], |&(g, _)| g);
-        for &pgen in opt_slice(swap.old_gens, swap.nold as usize) {
-            let pos = ix.partition_point(|&(g, _)| g < pgen);
-            if pos == ix.len() || ix[pos].0 != pgen {
-                let msg = format!("scope refresh: part {pgen} is not in the summary");
-                return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
-            }
-            for &(_, idx) in ix[pos..].iter().take_while(|&&(g, _)| g == pgen) {
-                parts[idx].part_gen = 0;
-            }
+fn retire_parts(swap: &SiftScopePartSwapC, parts: &mut [SiftScopePartMapEntryC]) -> Result<(), sift_host::SiftError> {
+    sift_f2a_phase_visit_refresh(6);
+    let mut ix: Vec<_> = parts.iter().enumerate().map(|(i, p)| (p.part_gen, i)).collect();
+    sift_host::sort::sort_unstable_by_key(&mut ix[..], |&(g, _)| g);
+    let old_gens = unsafe { opt_slice(swap.old_gens, swap.nold as usize) };
+    for &pgen in old_gens {
+        let pos = ix.partition_point(|&(g, _)| g < pgen);
+        if pos == ix.len() || ix[pos].0 != pgen {
+            let msg = format!("scope refresh: part {pgen} is not in the summary");
+            return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
         }
-        Ok(())
+        for &(_, idx) in ix[pos..].iter().take_while(|&&(g, _)| g == pgen) {
+            parts[idx].part_gen = 0;
+        }
     }
+    Ok(())
 }
 pub(super) fn prepare_part_swap(
     job: &mut RustRefreshJob<'_>,
@@ -260,7 +251,7 @@ pub(super) fn prepare_part_swap(
             (!part_phys_first.is_null())
                 .then(|| sift_pg_base::guard::opt_slice_mut(part_phys_first, oldr.hdr.nparts as usize)),
         )?;
-        retire_parts(&*(old), swr, parts)?;
+        retire_parts(swr, sift_pg_base::guard::opt_slice_mut(parts, oldr.hdr.nparts as usize))?;
         let parts_s = sift_pg_base::guard::opt_slice(parts, (oldr.hdr.nparts) as usize);
         for p in 0..oldr.hdr.nparts {
             let pe = &parts_s[p as usize];

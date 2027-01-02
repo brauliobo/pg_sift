@@ -48,9 +48,9 @@ fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
     // pointers; `sp.multi_part_ids` carries the leader's multi-part owner proof.
     sp.multi_part_ids
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
+pub(crate) fn sift_rs_f2a_scope_merge_key_range(
     job: &SiftScopeMergeJobC,
-    slice_base: *const u32,
+    slice_base: &[u32],
     depth: &[u32],
     nrings: u32,
     wide: bool,
@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
         let mut cursor = vec![0u32; nsrc.max(1)];
         let cur_cx = sift_host_current_mcxt();
         let mut key_cx = ptr::null_mut();
-        sift_f2a_allocset_exact_create(sift_pg_base::pg::context(cur_cx), c"scope merge key".as_ptr(), &mut key_cx)?;
+        sift_f2a_allocset_exact_create(sift_pg_base::pg::context(cur_cx), c"scope merge key", &mut key_cx)?;
         let pmr = &*jr.pm;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         if key_lo < key_hi && key_lo > 0 {
@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
             let mut nhave = 0u32;
             let mut only = 0usize;
             for (s, jsrc) in sift_pg_base::guard::opt_slice(jr.src, nsrc).iter().enumerate() {
-                let sb = sift_pg_base::guard::opt_slice(slice_base, nsrc)[s];
+                let sb = slice_base[s];
                 js[s] = SiftJoinSrcC {
                     meta: &src_meta[s],
                     root: ptr::null(),
@@ -319,210 +319,204 @@ pub(in crate::cube) fn sift_rs_f2a_scope_merge_with(
     merge_keys: impl FnOnce(MergeKeyPass<'_>) -> Result<(), sift_host::SiftError>,
     merge_months: Option<&dyn Fn(&mut dyn ScopeOut) -> Result<(), sift_host::SiftError>>,
 ) -> Result<(), sift_host::SiftError> {
-    sift_f2a_phase_visit_merge(6);
-    let jr = job;
-    let nsrc = jr.nsrc as usize;
-    let m0 = jr.sources()[0].meta();
-    let root_cx = sift_host_current_mcxt();
-    let spec = jr.spec();
-    let total = sift_f2a_scope_merge_granules(jr);
-    let (part_budget, pool_limit) = merge_limits(spec, 1, 8);
-    let mut local_budget = crate::cube::new_pool_budget(part_budget, unsafe { sift_pg_base::pg::context(root_cx) });
-    let pb = core::ptr::NonNull::new(spec.pool_budget).unwrap_or_else(|| core::ptr::NonNull::from(&mut local_budget));
-    let spec_source = spec.source.cast::<c_void>();
-    if !jr.peak_bytes.is_null() {
-        unsafe { *jr.peak_bytes = 0 };
-    }
-    let mut routes: Vec<SiftScopeSectionC> = Vec::with_capacity(nsrc);
-    let mut all_em = true;
-    let mut em_day_masks = true;
-    for (s, src) in jr.sources().iter().enumerate() {
-        let ms = src.meta();
-        if ms.ntopk_rings != m0.ntopk_rings || ((ms.hdr.flags ^ m0.hdr.flags) & !LAYOUT_FLAGS) != 0 {
-            let msg =
-                format!("scope merge: source {s} has another shape (flags {:x}, {:x})", ms.hdr.flags, m0.hdr.flags);
-            return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
-        }
-        if !sift_rs_f2a_scope_sections_equal(ms.dict.get(), m0.dict.get())? {
-            let msg = format!("scope merge: source {s} has another dictionary");
-            return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
-        }
-        if (ms.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 {
-            all_em = false;
-        }
-        if (ms.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) == 0 {
-            em_day_masks = false;
-        }
-        if ms.ent_route.len() > 0 {
-            let route = SiftScopeSectionC::default();
-            unsafe { route.set(ms.ent_route.get()) };
-            routes.push(route);
-        }
-    }
-    let dest = unsafe { spec.output.required() }?;
-    if dest.len() != 0 {
-        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope merge: the output is not empty"));
-    }
-    let mut slice_base = vec![0u32; nsrc.max(1)];
-    let l0 = core::cell::RefCell::new(MergeL0 { src: jr.sources(), source: 0, first: 0, cur_off: 0 });
-    let nslices = merge_slices(jr, dest, &mut slice_base)?;
-    let mut em: SiftEmitC = FromZeros::new_zeroed();
-    let em = unsafe {
-        let p = &mut em;
-        p.hdr = m0.hdr;
-        sift_emit_parts(p, spec.source.as_ref(), sift_pg_base::guard::opt_slice(jr.parts, jr.nparts as usize));
-        let mut src_has_owners = false;
-        if !spec_source.is_null() {
-            let mut _np = 0u32;
-            let mut _mg = 0u64;
-            sift_f2a_part_source_info(&*spec_source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
-        }
-        if !jr.part_ids.is_null() && !src_has_owners {
-            p.part_owners = jr.part_ids;
-        }
-        p.hdr.total_granules = u64::from(total);
-        p.hdr.schema_hash = spec.schema_hash;
-        p.hdr.meta_epoch = spec.meta_epoch;
-        sift_pg_base::guard::copy_opt(
-            spec.stamps_u32.as_ptr().cast::<u8>(),
-            p.hdr.stamps.as_mut_ptr().cast::<u8>(),
-            size_of::<[u64; 9]>(),
-        );
-        p.map_meas = ptr::from_ref(&m0.map_meas).cast::<c_void>();
-        p.base_bins = if m0.has_base_bins { ptr::from_ref(&m0.base_bins).cast::<c_void>() } else { ptr::null() };
-        p.list_meas = ptr::from_ref(&m0.list_meas).cast::<c_void>();
-        p.absorbed = spec.absorbed;
-        p.dim_desc = m0.dim_desc.as_ptr();
-        p.ndims_meta = m0.ndims_meta;
-        p.rollup_def = m0.rollup_def.as_ptr();
-        p.nrollups_meta = m0.nrollups_meta;
-        p.pairs = jr.pm;
-        p.l0.set(Section::unreadable(dest.len()));
-        p.l0_entries = ptr::null();
-        p.l0_entries_sec.set(Section::stream(&l0, u64::from(nslices) * (size_of::<SiftScopeL0SliceEntryC>() as u64)));
-        p.l0_nentries = nslices;
-        p.dict.set(m0.dict.get());
-        p.route_union = if routes.is_empty() { ptr::null() } else { routes.as_ptr() };
-        p.route_nunion = routes.len() as u32;
-        p.legacy_f2 = spec.legacy_f2;
-        p.opt_stream_v2 = spec.opt_stream_v2;
-        p
-    };
-    let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
-    let em_pool = &mut em_pool;
-    let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
-    let mp_pool = &mut mp_pool;
-    let mut pcw: SiftPartContribWriterC = FromZeros::new_zeroed();
-    let pcw = &mut pcw;
-    let mut mp_inited = false;
-    let mut st_ptr =
-        unsafe { sift_rs_f2a_emit_stream_begin(dest, em, pool_limit, sift_pg_base::pg::context(root_cx))? };
     unsafe {
-        sift_emit_stream_set_budget(&mut *st_ptr, pb);
-        sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
-        sift_emit_stream_set_peak(&mut *st_ptr, sift_pg_base::pg::context(root_cx), jr.peak_bytes);
-        merge_sample_peak(jr, sift_pg_base::pg::context(root_cx));
-    }
-    em.l0.clear();
-    em.l0_entries = ptr::null();
-    em.l0_entries_sec.clear();
-    let wide = total > SIFT_TOPK_COMPACT_GRANS as u32;
-    let mut status = merge_keys(MergeKeyPass { slice_base: &slice_base, wide, st: &mut st_ptr, root_cx });
-    if status.is_ok() {
-        if let Some(merge_months) = merge_months.filter(|_| all_em) {
-            status =
-                unsafe { crate::cube::pool::sift_scpool_init(em_pool, sift_pg_base::pg::context(root_cx), pool_limit) };
-            if status.is_ok() {
-                unsafe { sift_scpool_attach_budget(em_pool, pb.as_ptr()) };
-                status = merge_months(&mut *em_pool);
-                if status.is_ok() {
-                    unsafe { em.entity_month.set(em_pool.section()) };
-                }
-            }
-        } else if all_em {
-            status = merge_entity_months(jr, em_pool, pool_limit, &mut em.entity_month);
+        sift_f2a_phase_visit_merge(6);
+        let jr = job;
+        let nsrc = jr.nsrc as usize;
+        let m0 = jr.sources()[0].meta();
+        let root_cx = sift_host_current_mcxt();
+        let root_cx_ref = sift_pg_base::pg::context(root_cx);
+        let spec = jr.spec();
+        let total = sift_f2a_scope_merge_granules(jr);
+        let (part_budget, pool_limit) = merge_limits(spec, 1, 8);
+        let mut local_budget = crate::cube::new_pool_budget(part_budget, root_cx_ref);
+        let pb =
+            core::ptr::NonNull::new(spec.pool_budget).unwrap_or_else(|| core::ptr::NonNull::from(&mut local_budget));
+        let spec_source = spec.source.cast::<c_void>();
+        if !jr.peak_bytes.is_null() {
+            *jr.peak_bytes = 0;
         }
-    }
-    if status.is_ok() {
-        let mut kept = all_em;
-        if kept && spec.nrows > 0 && em.entity_month.len() > 0 {
-            let has_map = !em.map_meas.is_null() && unsafe { core::ptr::read_unaligned(em.map_meas.cast::<u16>()) } > 0;
-            let limit = spec.nrows / em_min_rows(has_map, em.ndims_meta);
-            match em_has_at_most(em.entity_month.get(), limit) {
-                Ok(fits) => kept = fits,
-                Err(e) => status = Err(e),
+        let mut routes: Vec<SiftScopeSectionC> = Vec::with_capacity(nsrc);
+        let mut all_em = true;
+        let mut em_day_masks = true;
+        for (s, src) in jr.sources().iter().enumerate() {
+            let ms = src.meta();
+            if ms.ntopk_rings != m0.ntopk_rings || ((ms.hdr.flags ^ m0.hdr.flags) & !LAYOUT_FLAGS) != 0 {
+                let msg =
+                    format!("scope merge: source {s} has another shape (flags {:x}, {:x})", ms.hdr.flags, m0.hdr.flags);
+                return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
+            }
+            if !sift_rs_f2a_scope_sections_equal(ms.dict.get(), m0.dict.get())? {
+                let msg = format!("scope merge: source {s} has another dictionary");
+                return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
+            }
+            if (ms.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 {
+                all_em = false;
+            }
+            if (ms.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) == 0 {
+                em_day_masks = false;
+            }
+            if ms.ent_route.len() > 0 {
+                let route = SiftScopeSectionC::default();
+                route.set(ms.ent_route.get());
+                routes.push(route);
+            }
+        }
+        let dest = spec.output.required()?;
+        if dest.len() != 0 {
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope merge: the output is not empty"));
+        }
+        let mut slice_base = vec![0u32; nsrc.max(1)];
+        let l0 = core::cell::RefCell::new(MergeL0 { src: jr.sources(), source: 0, first: 0, cur_off: 0 });
+        let nslices = merge_slices(jr, dest, &mut slice_base)?;
+        let mut em: SiftEmitC = FromZeros::new_zeroed();
+        let mut src_has_owners = false;
+        let em = {
+            let p = &mut em;
+            p.hdr = m0.hdr;
+            sift_emit_parts(p, spec.source.as_ref(), jr.parts());
+            if !spec_source.is_null() {
+                let mut _np = 0u32;
+                let mut _mg = 0u64;
+                sift_f2a_part_source_info(&*spec_source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
+            }
+            if !jr.part_ids.is_null() && !src_has_owners {
+                p.part_owners = jr.part_ids;
+            }
+            p.hdr.total_granules = u64::from(total);
+            p.hdr.schema_hash = spec.schema_hash;
+            p.hdr.meta_epoch = spec.meta_epoch;
+            sift_pg_base::guard::copy_opt(
+                spec.stamps_u32.as_ptr().cast::<u8>(),
+                p.hdr.stamps.as_mut_ptr().cast::<u8>(),
+                size_of::<[u64; 9]>(),
+            );
+            p.map_meas = ptr::from_ref(&m0.map_meas).cast::<c_void>();
+            p.base_bins = if m0.has_base_bins { ptr::from_ref(&m0.base_bins).cast::<c_void>() } else { ptr::null() };
+            p.list_meas = ptr::from_ref(&m0.list_meas).cast::<c_void>();
+            p.absorbed = spec.absorbed;
+            p.dim_desc = m0.dim_desc.as_ptr();
+            p.ndims_meta = m0.ndims_meta;
+            p.rollup_def = m0.rollup_def.as_ptr();
+            p.nrollups_meta = m0.nrollups_meta;
+            p.pairs = jr.pm;
+            p.l0.set(Section::unreadable(dest.len()));
+            p.l0_entries = ptr::null();
+            p.l0_entries_sec
+                .set(Section::stream(&l0, u64::from(nslices) * (size_of::<SiftScopeL0SliceEntryC>() as u64)));
+            p.l0_nentries = nslices;
+            p.dict.set(m0.dict.get());
+            p.route_union = if routes.is_empty() { ptr::null() } else { routes.as_ptr() };
+            p.route_nunion = routes.len() as u32;
+            p.legacy_f2 = spec.legacy_f2;
+            p.opt_stream_v2 = spec.opt_stream_v2;
+            p
+        };
+        let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
+        let em_pool = &mut em_pool;
+        let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
+        let mp_pool = &mut mp_pool;
+        let mut pcw: SiftPartContribWriterC = FromZeros::new_zeroed();
+        let pcw = &mut pcw;
+        let mut mp_inited = false;
+        let mut st_ptr = sift_rs_f2a_emit_stream_begin(dest, em, pool_limit, root_cx_ref)?;
+        {
+            sift_emit_stream_set_budget(&mut *st_ptr, pb);
+            sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
+            sift_emit_stream_set_peak(&mut *st_ptr, root_cx_ref, jr.peak_bytes);
+        }
+        merge_sample_peak(jr, root_cx_ref);
+        em.l0.clear();
+        em.l0_entries = ptr::null();
+        em.l0_entries_sec.clear();
+        let wide = total > SIFT_TOPK_COMPACT_GRANS as u32;
+        let mut status = merge_keys(MergeKeyPass { slice_base: &slice_base, wide, st: &mut st_ptr, root_cx });
+        if status.is_ok() {
+            if let Some(merge_months) = merge_months.filter(|_| all_em) {
+                status = em_pool.init(root_cx_ref, pool_limit);
+                if status.is_ok() {
+                    sift_scpool_attach_budget(em_pool, pb.as_ptr());
+                    status = merge_months(&mut *em_pool);
+                    if status.is_ok() {
+                        em.entity_month.set(em_pool.section());
+                    }
+                }
+            } else if all_em {
+                status = merge_entity_months(jr, em_pool, pool_limit, &mut em.entity_month);
             }
         }
         if status.is_ok() {
-            if !kept {
-                em.entity_month.clear();
-                em.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
-            } else if em_day_masks && em.entity_month.len() > 0 {
-                em.hdr.flags |= SIFT_SMETA_EM_DAY_MASKS;
-            } else {
-                em.hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
+            let mut kept = all_em;
+            if kept && spec.nrows > 0 && em.entity_month.len() > 0 {
+                let has_map = !em.map_meas.is_null() && core::ptr::read_unaligned(em.map_meas.cast::<u16>()) > 0;
+                let limit = spec.nrows / em_min_rows(has_map, em.ndims_meta);
+                match em_has_at_most(em.entity_month.get(), limit) {
+                    Ok(fits) => kept = fits,
+                    Err(e) => status = Err(e),
+                }
+            }
+            if status.is_ok() {
+                if !kept {
+                    em.entity_month.clear();
+                    em.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
+                } else if em_day_masks && em.entity_month.len() > 0 {
+                    em.hdr.flags |= SIFT_SMETA_EM_DAY_MASKS;
+                } else {
+                    em.hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
+                }
             }
         }
-    }
-    if status.is_ok() {
-        let mut src_has_owners = false;
-        if !spec_source.is_null() {
-            let mut _np = 0u32;
-            let mut _mg = 0u64;
-            unsafe { sift_f2a_part_source_info(&*spec_source.cast(), &mut _np, &mut _mg, &mut src_has_owners) };
-        }
-        if !em.part_owners.is_null() || src_has_owners {
+        if status.is_ok() && (!em.part_owners.is_null() || src_has_owners) {
             status = sift_rs_f2a_pcontrib_merge_sources(job, pcw, pool_limit, &mut em.part_contrib);
         }
-    }
-    if status.is_ok() {
-        status =
-            unsafe { crate::cube::pool::sift_scpool_init(mp_pool, sift_pg_base::pg::context(root_cx), pool_limit) };
         if status.is_ok() {
-            mp_inited = true;
-            unsafe { sift_scpool_attach_budget(mp_pool, pb.as_ptr()) };
-            let mut mpok = false;
-            status = sift_rs_f2a_mpost_merge_sources(&*job, mp_pool, &mut em.member_postings, &mut mpok);
-            if status.is_ok() && !mpok {
-                status = Err(crate::err_of(
-                    SiftStatus::ErrCorruptOtherData,
-                    "corrupt scope object: malformed member postings section",
-                ));
-            }
-        }
-    }
-    if status.is_ok() {
-        let lc_src: Vec<&SiftScopeMetaC> = (0..nsrc).map(|i| unsafe { &*jr.sources()[i].meta }).collect();
-        let mut lc_merged: Vec<u8> = Vec::new();
-        let mut mlc_merged: Vec<u8> = Vec::new();
-        status = merge_slc_sections(&lc_src, |m| &m.list_cube, true).and_then(|lc| {
-            lc_merged = lc;
-            merge_slc_sections(&lc_src, |m| &m.member_list_cube, false).map(|mlc| mlc_merged = mlc)
-        });
-        if status.is_ok() {
-            for (buf, dst, flag) in [
-                (&lc_merged, &em.list_cube, SIFT_SMETA_LIST_CUBE),
-                (&mlc_merged, &em.member_list_cube, SIFT_SMETA_MEMBER_LIST_CUBE),
-            ] {
-                if !buf.is_empty() {
-                    unsafe { dst.set(buf.as_slice().into()) };
-                    em.hdr.flags |= flag;
-                } else {
-                    em.hdr.flags &= !flag;
+            status = mp_pool.init(root_cx_ref, pool_limit);
+            if status.is_ok() {
+                mp_inited = true;
+                sift_scpool_attach_budget(mp_pool, pb.as_ptr());
+                let mut mpok = false;
+                status = sift_rs_f2a_mpost_merge_sources(job, mp_pool, &mut em.member_postings, &mut mpok);
+                if status.is_ok() && !mpok {
+                    status = Err(crate::err_of(
+                        SiftStatus::ErrCorruptOtherData,
+                        "corrupt scope object: malformed member postings section",
+                    ));
                 }
             }
-            unsafe { merge_sample_peak(jr, sift_pg_base::pg::context(root_cx)) };
-            status = sift_rs_f2a_emit_stream_finish(st_ptr, em);
         }
-    }
-    {
-        if mp_inited {
-            sift_scpool_close(mp_pool);
+        if status.is_ok() {
+            let lc_src: Vec<&SiftScopeMetaC> = jr.sources().iter().map(|s| s.meta()).collect();
+            let mut lc_merged: Vec<u8> = Vec::new();
+            let mut mlc_merged: Vec<u8> = Vec::new();
+            status = merge_slc_sections(&lc_src, |m| &m.list_cube, true).and_then(|lc| {
+                lc_merged = lc;
+                merge_slc_sections(&lc_src, |m| &m.member_list_cube, false).map(|mlc| mlc_merged = mlc)
+            });
+            if status.is_ok() {
+                for (buf, dst, flag) in [
+                    (&lc_merged, &em.list_cube, SIFT_SMETA_LIST_CUBE),
+                    (&mlc_merged, &em.member_list_cube, SIFT_SMETA_MEMBER_LIST_CUBE),
+                ] {
+                    if !buf.is_empty() {
+                        dst.set(buf.as_slice().into());
+                        em.hdr.flags |= flag;
+                    } else {
+                        em.hdr.flags &= !flag;
+                    }
+                }
+                merge_sample_peak(jr, root_cx_ref);
+                status = sift_rs_f2a_emit_stream_finish(st_ptr, em);
+            }
         }
-        status = status.and(sift_rs_f2a_pcw_close(pcw));
-        sift_scpool_close(em_pool);
+        {
+            if mp_inited {
+                sift_scpool_close(mp_pool);
+            }
+            let _ = sift_rs_f2a_pcw_close(pcw);
+            sift_scpool_close(em_pool);
+        }
+        status
     }
-    status
 }
 /// What the pass that writes the merged keys gets from the merge around it.
 #[derive(Debug)]
@@ -545,7 +539,7 @@ pub fn sift_rs_f2a_merge_keys_serial(
         }
         sift_rs_f2a_scope_merge_key_range(
             &*job,
-            pass.slice_base.as_ptr(),
+            pass.slice_base,
             &depth,
             m0.ntopk_rings,
             pass.wide,

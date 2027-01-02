@@ -333,8 +333,10 @@ pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
             ok_out,
             |ov, dord, ok_out| sift_rs_f2a_scope_key_days_cubes_stored(&*ov, dord, lo_day, hi_day, day, has, ok_out),
             |r, ok_out| {
+                let n = if hi_day >= lo_day { (hi_day - lo_day + 1) as usize } else { 0 };
+                let (ds, hs) = (sift_pg_base::guard::opt_slice_mut(day, n), sift_pg_base::guard::opt_slice_mut(has, n));
                 crate::f2::cube::native_v3_read::sift_rs_f2a_v3_days_cubes_with_root(
-                    m, r, false, lo_day, hi_day, day, has, ok_out,
+                    m, r, false, lo_day, hi_day, ds, hs, ok_out,
                 )
             },
             |_, ok_out| {

@@ -129,38 +129,40 @@ struct PartBuildState {
 }
 impl PartBuildState {
     fn new(w: &SiftMpostWriterC, pl: &SiftMpostLayoutC, force_coarse: bool, clo: i64, chi: i64) -> Self {
-        let base_granule = if pl.nspans > 0 { unsafe { (&*pl.spans).global_base } } else { 0 };
-        let start_data_len = unsafe { (*(w.data.as_ptr()).cast::<crate::cube::abi::SiftScopePoolC>()).len };
-        let mut part = SiftMemberPostPartC {
-            part_id: pl.part_id,
-            part_gen_hash: pl.gen_hash,
-            member_lo: 0,
-            member_hi: 0,
-            base_granule,
-            ngranules: pl.ngranules,
-            block_first: w.nblocks,
-            block_count: 0,
-            nmembers: 0,
-            flags: 0,
-            pad: 0,
-        };
-        if force_coarse {
-            part.member_lo = clo;
-            part.member_hi = chi;
-        }
-        Self {
-            part,
-            budget: mpost_part_budget(pl.ngranules),
-            start_data_len,
-            start_nblocks: w.nblocks,
-            over_budget: force_coarse,
-            has_any: force_coarse,
-            used_bitmap: false,
-            blk_buf: Vec::with_capacity(4096),
-            run_tmp: Vec::with_capacity(256),
-            blk_first: 0,
-            blk_prev: 0,
-            blk_nmem: 0,
+        unsafe {
+            let base_granule = if pl.nspans > 0 { (&*pl.spans).global_base } else { 0 };
+            let start_data_len = { (*(w.data.as_ptr()).cast::<crate::cube::abi::SiftScopePoolC>()).len };
+            let mut part = SiftMemberPostPartC {
+                part_id: pl.part_id,
+                part_gen_hash: pl.gen_hash,
+                member_lo: 0,
+                member_hi: 0,
+                base_granule,
+                ngranules: pl.ngranules,
+                block_first: w.nblocks,
+                block_count: 0,
+                nmembers: 0,
+                flags: 0,
+                pad: 0,
+            };
+            if force_coarse {
+                part.member_lo = clo;
+                part.member_hi = chi;
+            }
+            Self {
+                part,
+                budget: mpost_part_budget(pl.ngranules),
+                start_data_len,
+                start_nblocks: w.nblocks,
+                over_budget: force_coarse,
+                has_any: force_coarse,
+                used_bitmap: false,
+                blk_buf: Vec::with_capacity(4096),
+                run_tmp: Vec::with_capacity(256),
+                blk_first: 0,
+                blk_prev: 0,
+                blk_nmem: 0,
+            }
         }
     }
     fn flush_block(&mut self, w: &mut SiftMpostWriterC) -> Result<(), sift_host::SiftError> {

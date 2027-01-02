@@ -97,7 +97,7 @@ fn offer_run_topk(
         if sp.time_leaf < 0 || (sp.flags & SIFT_SMETA_MULTISET) != 0 {
             return;
         }
-        let rings = sift_pg_base::guard::opt_slice_mut(k.ring, v.nrings as usize);
+        let rings = k.rings_mut(v.nrings as usize);
         let start = u32::from(rn.start);
         let end = start + u32::from(rn.len);
         for r in start..end {

@@ -270,7 +270,7 @@ pub fn sift_rs_f2a_pcontrib_merge_sources(
                         pcw,
                         dst_ord,
                         &*sources[s].meta,
-                        rbuf,
+                        Some(rbuf),
                         ord,
                         &[],
                         Some(&mut curs[s]),
@@ -351,13 +351,11 @@ pub fn sift_rs_f2a_pcontrib_merge_sources(
     }
 }
 pub fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJob<'_>) -> bool {
-    unsafe {
-        let map = job.part_map();
-        let Some(ids) = map.owners else { return true };
-        sift_f2a_phase_visit_pcontrib(12);
-        let dirty = sift_pg_base::guard::opt_slice(job.dirty_part_ids, job.ndirty_part_ids as usize);
-        map.entries.iter().zip(ids).all(|(p, id)| p.part_gen == 0 || dirty.binary_search(id).is_ok())
-    }
+    let map = job.part_map();
+    let Some(ids) = map.owners else { return true };
+    sift_f2a_phase_visit_pcontrib(12);
+    let dirty = unsafe { sift_pg_base::guard::opt_slice(job.dirty_part_ids, job.ndirty_part_ids as usize) };
+    map.entries.iter().zip(ids).all(|(p, id)| p.part_gen == 0 || dirty.binary_search(id).is_ok())
 }
 pub(in crate::cube) fn sift_rs_f2a_plan_drops_part_local(
     old: &SiftScopeMetaC,
@@ -401,8 +399,9 @@ pub(in crate::cube) fn sift_rs_f2a_plan_drops_part_local(
             let mut shape = SiftScopeShapeC::default();
             let mut sflags = 0u32;
             sift_f2a_spec_join_info(spec, &mut shape, &mut sflags);
-            let Some(mut tables) =
-                crate::cube::part_contrib_codec::decode::load_cold_opts(old, pr.old, pr.old_ord, &dparts, shape, true)?
+            let Some(mut tables) = crate::cube::part_contrib_codec::decode::load_cold_opts(
+                old, &*pr.old, pr.old_ord, &dparts, shape, true,
+            )?
             else {
                 return Ok(());
             };

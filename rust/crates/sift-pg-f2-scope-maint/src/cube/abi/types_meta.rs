@@ -75,6 +75,9 @@ pub struct SiftCubeKeyPlanC {
     pub(crate) patched_pcontrib: *mut SiftPatchedPartContribC,
 }
 impl SiftCubeKeyPlanC {
+    pub(in crate::cube) fn old_root_ref(&self) -> &SiftScopeL2RootC {
+        unsafe { &*self.old }
+    }
     /// Whole-node dirtiness and the dirty reference mask of L1 node `i`.
     ///
     /// # Safety
@@ -169,6 +172,11 @@ pub struct SiftKeySubStateC {
     pub(crate) l1_sh: SiftScopeShapeC,
 }
 sift_pg_base::from_zeros!(SiftKeySubStateC);
+impl SiftKeySubStateC {
+    pub(crate) fn excl_mut(&mut self) -> Option<&mut SiftKeyExclC> {
+        unsafe { self.excl.as_mut() }
+    }
+}
 /// C-ABI mirror of `SiftMemberships` (120 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -250,6 +258,20 @@ pub struct KeyAccC {
     pub(crate) open_part_gen: u64,
     pub(crate) pcontrib_flushed: bool,
     pub(crate) pad4: [u8; 7],
+}
+impl KeyAccC {
+    pub(crate) fn members(&self) -> &[i64] {
+        unsafe { sift_pg_base::guard::opt_slice(self.members, self.nmembers as usize) }
+    }
+    pub(crate) fn rings(&self, nrings: usize) -> &[SiftTopKHeapC] {
+        unsafe { sift_pg_base::guard::opt_slice(self.ring, nrings) }
+    }
+    pub(crate) fn rings_mut(&mut self, nrings: usize) -> &mut [SiftTopKHeapC] {
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.ring, nrings) }
+    }
+    pub(crate) fn l1_excl_mut(&mut self) -> Option<&mut KeyExclAccC> {
+        unsafe { self.l1_excl.as_mut() }
+    }
 }
 impl core::fmt::Debug for KeyAccC {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

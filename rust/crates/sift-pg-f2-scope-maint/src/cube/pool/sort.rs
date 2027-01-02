@@ -92,10 +92,12 @@ impl SectionRead for SiftScopePoolC {
     }
 }
 pub(crate) fn sift_scpool_section<'a>(pr: &SiftScopePoolC) -> Section<'a> {
-    if pr.spill.is_open() || pr.nrefs > 0 {
-        unsafe { Section::shared_cell(&*ptr::from_ref(pr).cast::<core::cell::UnsafeCell<SiftScopePoolC>>(), pr.len) }
-    } else {
-        unsafe { opt_slice(pr.bytes.data.cast::<u8>(), pr.len as usize) }.into()
+    unsafe {
+        if pr.spill.is_open() || pr.nrefs > 0 {
+            Section::shared_cell(&*ptr::from_ref(pr).cast::<core::cell::UnsafeCell<SiftScopePoolC>>(), pr.len)
+        } else {
+            opt_slice(pr.bytes.data.cast::<u8>(), pr.len as usize).into()
+        }
     }
 }
 impl SiftScopePoolC {
@@ -216,7 +218,7 @@ pub(crate) fn sort_budget(
         .ok_or_else(|| crate::err_of(sift_abi::SiftStatus::ErrInvariant, "scope sort: missing pool budget"))
 }
 
-pub(crate) fn sift_scsort_init<T: SortRecord>(
+pub(crate) unsafe fn sift_scsort_init<T: SortRecord>(
     sr: &mut SiftScopeSortC,
     cx: &HostMemCtx,
     budget: core::ptr::NonNull<SiftScopePoolBudgetC>,

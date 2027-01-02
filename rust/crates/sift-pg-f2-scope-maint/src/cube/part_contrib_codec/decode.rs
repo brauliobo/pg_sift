@@ -118,15 +118,15 @@ impl Drop for ColdTables {
     fn drop(&mut self) {
         use crate::cube::{dayblock::sift_sday_free, kept::free_pg_table};
         unsafe {
-            free_pg_table(self.all, sift_scube_free);
+            free_pg_table(self.all, crate::f2::cube::cube::scube_free_inner);
             free_pg_table(self.months, sift_smonth_free);
             free_pg_table(self.days, sift_sday_free);
         }
     }
 }
-pub(crate) unsafe fn load_cold_opts(
+pub(crate) fn load_cold_opts(
     old: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     old_ord: u32,
     dirty: &[u64],
     shape: SiftScopeShapeC,
@@ -135,7 +135,7 @@ pub(crate) unsafe fn load_cold_opts(
     unsafe {
         let mut tables = ColdTables::default();
         let (has_time, dual) = (old.hdr.time_leaf >= 0, old.hdr.flags & SIFT_SMETA_DUAL_EXCL != 0);
-        if !old.is_part_aligned() || r.is_null() {
+        if !old.is_part_aligned() {
             return Ok(None);
         }
         crate::f2::cube::abi::sift_f2a_phase_visit_pcontrib(14);
@@ -153,7 +153,7 @@ pub(crate) unsafe fn load_cold_opts(
                 }
             } else {
                 let mut pid = 0u64;
-                sift_rs_f2a_pcontrib_single_part_id(old, r.as_ref(), &mut pid)?;
+                sift_rs_f2a_pcontrib_single_part_id(old, Some(r), &mut pid)?;
                 if pid == 0 || dirty.binary_search(&pid).is_ok() {
                     return Ok(Some(tables));
                 }

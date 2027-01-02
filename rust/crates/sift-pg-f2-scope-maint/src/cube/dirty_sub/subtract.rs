@@ -226,7 +226,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_subtract_key(
                         mask,
                         sift_pg_base::guard::opt_slice(grans.as_ptr().cast(), grans.len()),
                         None,
-                        ptr::null(),
+                        None,
                         l2.l1_sh,
                         l2.has_time,
                         l2.dual_excl,

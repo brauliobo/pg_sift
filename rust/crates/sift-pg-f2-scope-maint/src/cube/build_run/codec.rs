@@ -7,7 +7,7 @@ use sift_pg_base::pg::PgBytes;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
 /// The memory bytes of `values`, which a run file keeps for the same process.
-fn raw_bytes<T>(values: &[T]) -> &[u8] {
+unsafe fn raw_bytes<T>(values: &[T]) -> &[u8] {
     unsafe { opt_slice(values.as_ptr().cast(), size_of_val(values)) }
 }
 fn put_u32(out: &mut PgBytes<'_>, v: u32) -> Result<(), SiftError> {
@@ -29,36 +29,38 @@ fn put_cube(out: &mut PgBytes<'_>, c: &SiftScopeCubeAccC) -> Result<(), SiftErro
     put_sized(out, |out| sift_rs_f2a_scube_dump(out, c))
 }
 fn sday_dump(out: &mut PgBytes<'_>, days: Option<&SiftScopeDayTableC>) -> Result<(), SiftError> {
-    let Some(days) = days else {
-        return Ok(());
-    };
-    let dr = &*days;
-    if dr.n == 0 {
-        return Ok(());
-    }
-    let nmeas = usize::from(dr.shape.nmeas);
-    out.append(raw_bytes(core::slice::from_ref(&dr.shape)))?;
-    put_u32(out, dr.n)?;
-    let entries = dr.entries();
-    let dense = entries.iter().enumerate().all(|(i, e)| e.slot as usize == i);
-    if dense {
-        out.append(raw_bytes(entries))?;
-        if nmeas > 0 {
-            out.append(raw_bytes(dr.meas_all()))?;
+    unsafe {
+        let Some(days) = days else {
+            return Ok(());
+        };
+        let dr = &*days;
+        if dr.n == 0 {
+            return Ok(());
         }
-    } else {
-        for (i, e) in entries.iter().enumerate() {
-            let mut ce = *e;
-            ce.slot = i as u32;
-            out.append(raw_bytes(core::slice::from_ref(&ce)))?;
-        }
-        if nmeas > 0 {
-            for e in entries {
-                out.append(raw_bytes(dr.leaf_slice(e.slot)))?;
+        let nmeas = usize::from(dr.shape.nmeas);
+        out.append(raw_bytes(core::slice::from_ref(&dr.shape)))?;
+        put_u32(out, dr.n)?;
+        let entries = dr.entries();
+        let dense = entries.iter().enumerate().all(|(i, e)| e.slot as usize == i);
+        if dense {
+            out.append(raw_bytes(entries))?;
+            if nmeas > 0 {
+                out.append(raw_bytes(dr.meas_all()))?;
+            }
+        } else {
+            for (i, e) in entries.iter().enumerate() {
+                let mut ce = *e;
+                ce.slot = i as u32;
+                out.append(raw_bytes(core::slice::from_ref(&ce)))?;
+            }
+            if nmeas > 0 {
+                for e in entries {
+                    out.append(raw_bytes(dr.leaf_slice(e.slot)))?;
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 fn sday_undump(
     bytes: &[u8],
@@ -135,7 +137,7 @@ fn put_rings(out: &mut PgBytes<'_>, ring: &[SiftTopKHeapC]) -> Result<(), SiftEr
         put_u32(out, rq.n)?;
         out.append(&[u8::from(rq.dropped)])?;
         out.append(&rq.excl_bits.to_ne_bytes())?;
-        out.append(raw_bytes(rq.entries()))?;
+        out.append(record_bytes(rq.entries()))?;
     }
     Ok(())
 }
@@ -178,7 +180,7 @@ pub(super) fn write_key(
             let er = &*k.excl;
             sift_rs_f2a_key_tables_put(buf, &er.all, &er.months, Some(&er.days))?;
         }
-        put_rings(buf, opt_slice(k.ring, (nrings) as usize))?;
+        put_rings(buf, k.rings((nrings) as usize))?;
         put_mmap(buf, &k.mmap)?;
         let len = size_of::<RawKey>() + size_of_val(nodes) + size_of_val(extra) + buf.len();
         let head = RawHead { ord: k.ord, len: len as u32 };
@@ -244,21 +246,19 @@ fn fold_rings(
     r: &mut RawRd<'_>,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nrings = v.nrings as usize;
-        for rq in sift_pg_base::guard::opt_slice_mut(k.ring, nrings) {
-            let n = rd_value::<u32>(r)?;
-            let dropped = rd_value::<u8>(r)?;
-            let excl_bits = rd_value::<u64>(r)?;
-            for i in 0..n {
-                let e = rd_value::<SiftScopeNewestC>(r)?;
-                let is_excl = ((excl_bits >> i) & 1) != 0;
-                sift_topk_offer_excl(rq, e.time, e.gidx, e.row_ord, is_excl);
-            }
-            rq.dropped |= dropped != 0;
+    let nrings = v.nrings as usize;
+    for rq in k.rings_mut(nrings) {
+        let n = rd_value::<u32>(r)?;
+        let dropped = rd_value::<u8>(r)?;
+        let excl_bits = rd_value::<u64>(r)?;
+        for i in 0..n {
+            let e = rd_value::<SiftScopeNewestC>(r)?;
+            let is_excl = ((excl_bits >> i) & 1) != 0;
+            sift_topk_offer_excl(rq, e.time, e.gidx, e.row_ord, is_excl);
         }
-        Ok(())
+        rq.dropped |= dropped != 0;
     }
+    Ok(())
 }
 
 fn fold_mmap(r: &mut RawRd<'_>, k: &mut KeyAccC, base: u32) -> Result<(), sift_host::SiftError> {

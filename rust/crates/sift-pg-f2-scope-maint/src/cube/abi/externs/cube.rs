@@ -124,13 +124,15 @@ pub fn sift_f2a_derived_classify_leaf_full(
     crate::f2::preagg::common::sift_derived_classify_leaf(&inp)
 }
 #[inline]
-pub unsafe fn sift_f2a_allocset_exact_create(
+pub fn sift_f2a_allocset_exact_create(
     parent: &HostMemCtx,
-    name: *const c_char,
+    name: &core::ffi::CStr,
     out: &mut *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *out = sift_pg_base::pg::pg_try_call(|| crate::host::sift_mem_allocset_exact_create(parent.as_ptr(), name))?;
+        *out = sift_pg_base::pg::pg_try_call(|| {
+            crate::host::sift_mem_allocset_exact_create(parent.as_ptr(), name.as_ptr())
+        })?;
         Ok(())
     }
 }

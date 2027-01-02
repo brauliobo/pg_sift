@@ -191,7 +191,7 @@ pub(in crate::cube) fn sift_rs_f2a_join_merge_l2_sources(
                         "scope join L2 merge: damaged native v3 partition cubes",
                     ));
                 }
-                let tables = load_cold_opts(&*m, sr.root, ord, &[], shape, days.is_some())?.ok_or_else(|| {
+                let tables = load_cold_opts(&*m, &*sr.root, ord, &[], shape, days.is_some())?.ok_or_else(|| {
                     crate::err_of(SiftStatus::ErrInvariant, "scope join L2 merge: damaged native v3 partition cubes")
                 })?;
                 if !tables.all.is_null() {

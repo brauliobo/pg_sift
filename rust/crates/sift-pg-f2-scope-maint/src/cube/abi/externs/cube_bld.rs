@@ -107,7 +107,7 @@ pub unsafe fn sift_f2a_pcw_pools_create(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut own_cx = ptr::null_mut();
-        sift_f2a_allocset_exact_create(cx, c"scope pcontrib".as_ptr(), &mut own_cx)?;
+        sift_f2a_allocset_exact_create(cx, c"scope pcontrib", &mut own_cx)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(own_cx);
         let p = palloc(core::mem::size_of::<RustPcwPools>(), true).cast::<RustPcwPools>();
         drop(_mcxt);

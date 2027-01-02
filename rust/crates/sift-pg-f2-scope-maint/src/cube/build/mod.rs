@@ -89,10 +89,10 @@ fn em_want(v: &mut crate::cube::abi::RustScopeBuild, gidx: u32) -> bool {
         m.is_null() || (gidx >= (&*m).all_lo && gidx < (&*m).all_hi)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_build_begin(
+pub fn sift_rs_f2a_scope_build_begin(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
-    out: *mut *mut crate::cube::abi::RustScopeBuild,
+    out: &mut *mut crate::cube::abi::RustScopeBuild,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
@@ -210,8 +210,8 @@ pub fn sift_rs_f2a_scope_build_add_part_owned(
     Ok(())
 }
 pub fn sift_rs_f2a_scope_build_set_last_phys_first(b: &mut crate::cube::abi::RustScopeBuild, phys_first: u32) {
-    unsafe {
-        if b.nparts > 0 && !b.part_phys_first.is_null() {
+    if b.nparts > 0 && !b.part_phys_first.is_null() {
+        unsafe {
             sift_pg_base::guard::opt_slice_mut(b.part_phys_first, b.nparts as usize)[(b.nparts - 1) as usize] =
                 phys_first;
         }

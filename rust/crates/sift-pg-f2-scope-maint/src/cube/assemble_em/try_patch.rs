@@ -123,11 +123,11 @@ pub(in crate::cube) fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bo
     }
     Ok(false)
 }
-pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
+pub(crate) fn sift_rs_f2a_refresh_try_patch(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
-    em: *mut SiftEmitC,
+    em: &mut SiftEmitC,
     renumber: bool,
     track_pcontrib: bool,
     wide: bool,
@@ -247,10 +247,10 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     status = sift_rs_f2a_join_rec_copy_stream(&mut *pst, old, pl.old_ord, &*pl.old, None);
                     if status.is_ok() && track_pcontrib {
                         status = sift_rs_f2a_pcw_copy_key_filtered(
-                            &raw mut pat_pcw,
+                            &mut pat_pcw,
                             pl.old_ord,
                             old,
-                            pl.old,
+                            pl.old.as_ref(),
                             pl.old_ord,
                             &[],
                             Some(&mut old_pcur),
@@ -273,10 +273,10 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     );
                     if status.is_ok() && emitted && track_pcontrib {
                         status = sift_rs_f2a_pcw_copy_key_filtered(
-                            &raw mut pat_pcw,
+                            &mut pat_pcw,
                             pl.old_ord,
                             old,
-                            pl.old,
+                            pl.old.as_ref(),
                             pl.old_ord,
                             opt_slice(pl.rebuilt_parts, pl.nrebuilt_parts as usize),
                             Some(&mut old_pcur),
@@ -299,10 +299,10 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                         if status.is_ok() && has_f {
                             status = sift_rs_f2a_scope_root_ordinal(fresh, &fbuf).and_then(|ford| {
                                 sift_rs_f2a_pcw_copy_key_filtered(
-                                    &raw mut pat_pcw,
+                                    &mut pat_pcw,
                                     pl.old_ord,
                                     fresh,
-                                    &fbuf,
+                                    Some(&fbuf),
                                     ford,
                                     &[],
                                     Some(&mut fresh_pcur),
@@ -405,7 +405,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         }
         let mut dir = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
         let (mut nsec, mut l0_off64) = (0u32, false);
-        sift_rs_f2a_emit_l0_section(out, &mut dir, &mut nsec, &*em, &mut l0_off64)?;
+        sift_rs_f2a_emit_l0_section(out, &mut dir, &mut nsec, emr, &mut l0_off64)?;
         let (mut s, l1_delta, pool_l1) = concat_sec_vals(
             &mut *out,
             &mut dir,
@@ -600,7 +600,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 out,
                 &mut dir,
                 &mut nsec,
-                &*em,
+                emr,
                 &mut hdr,
                 old_nl2,
                 old_nnodes + pat_nnodes,

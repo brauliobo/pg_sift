@@ -70,43 +70,45 @@ struct MergeL0<'a> {
 }
 impl SectionRead for MergeL0<'_> {
     fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        const ENTRY: usize = size_of::<SiftScopeL0SliceEntryC>();
-        sift_f2a_phase_visit_merge(0);
-        let mut pos = (off / ENTRY as u64) as u32;
-        if pos == 0 {
-            (self.source, self.first, self.cur_off) = (0, 0, 0);
-        }
-        let mut dst = dst;
-        let mut batch = [SiftScopeL0SliceEntryC::default(); 64];
-        while !dst.is_empty() {
-            let src = &self.src[self.source];
-            let m = unsafe { &*src.meta };
-            let i = pos - self.first;
-            let take = (dst.len() / ENTRY).min(batch.len()).min((m.hdr.nl0_slices - i) as usize);
-            if take == 0 {
-                self.first = pos;
-                self.source += 1;
-                continue;
+        unsafe {
+            const ENTRY: usize = size_of::<SiftScopeL0SliceEntryC>();
+            sift_f2a_phase_visit_merge(0);
+            let mut pos = (off / ENTRY as u64) as u32;
+            if pos == 0 {
+                (self.source, self.first, self.cur_off) = (0, 0, 0);
             }
-            let batch = &mut batch[..take];
-            m.l0.get().read_slice(m.slices_off + u64::from(i) * ENTRY as u64, batch)?;
-            for e in batch.iter_mut() {
-                e.cube_off = if e.cube_len > 0 { self.cur_off as u32 } else { 0 };
-                self.cur_off += u64::from(e.cube_len);
-                e.global_granule_idx = unsafe {
-                    sift_f2a_src_map_gidx(
-                        sift_pg_base::guard::opt_slice(src.part_gidx_map.cast(), src.npart_gidx_map as usize),
-                        src.gidx_shift,
-                        e.global_granule_idx,
-                    )
-                };
+            let mut dst = dst;
+            let mut batch = [SiftScopeL0SliceEntryC::default(); 64];
+            while !dst.is_empty() {
+                let src = &self.src[self.source];
+                let m = { &*src.meta };
+                let i = pos - self.first;
+                let take = (dst.len() / ENTRY).min(batch.len()).min((m.hdr.nl0_slices - i) as usize);
+                if take == 0 {
+                    self.first = pos;
+                    self.source += 1;
+                    continue;
+                }
+                let batch = &mut batch[..take];
+                m.l0.get().read_slice(m.slices_off + u64::from(i) * ENTRY as u64, batch)?;
+                for e in batch.iter_mut() {
+                    e.cube_off = if e.cube_len > 0 { self.cur_off as u32 } else { 0 };
+                    self.cur_off += u64::from(e.cube_len);
+                    e.global_granule_idx = {
+                        sift_f2a_src_map_gidx(
+                            sift_pg_base::guard::opt_slice(src.part_gidx_map.cast(), src.npart_gidx_map as usize),
+                            src.gidx_shift,
+                            e.global_granule_idx,
+                        )
+                    };
+                }
+                let (head, tail) = dst.split_at_mut(take * ENTRY);
+                head.copy_from_slice(record_bytes(batch));
+                dst = tail;
+                pos += take as u32;
             }
-            let (head, tail) = dst.split_at_mut(take * ENTRY);
-            head.copy_from_slice(record_bytes(batch));
-            dst = tail;
-            pos += take as u32;
+            Ok(())
         }
-        Ok(())
     }
 }
 fn merge_slices(
@@ -114,55 +116,53 @@ fn merge_slices(
     out: &mut dyn ScopeOut,
     base: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_merge(1);
-        let mut nslices = 0u32;
-        let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
-        for (s, base_s) in base.iter_mut().enumerate().take(job.nsrc as usize) {
-            let m = &*job.sources()[s].meta;
-            let total = u64::from(nslices) + u64::from(m.hdr.nl0_slices);
-            if total >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
-                let msg = format!("scope summary has {total} level-0 slices");
-                return Err(crate::err_of_hint(
-                    SiftStatus::ErrLimit,
-                    &msg,
-                    "Use fewer keys per member or cluster the scope.",
-                ));
-            }
-            *base_s = nslices;
-            nslices = total as u32;
-            let (mut start, mut bytes) = (0u64, 0u64);
-            for pos in (0..m.hdr.nl0_slices).step_by(64) {
-                let mut batch = [SiftScopeL0SliceEntryC::default(); 64];
-                let mut hi = [0u32; 64];
-                let take = 64u32.min(m.hdr.nl0_slices - pos);
-                sift_pg_base::pg::check_interrupts()?;
-                m.l0.get().read_slice(m.slices_off + u64::from(pos) * esz, &mut batch[..take as usize])?;
-                if m.l0_off64 {
-                    let hi_off = m.slices_off + u64::from(m.hdr.nl0_slices) * esz;
-                    m.l0.get().read_slice(hi_off + u64::from(pos) * 4, &mut hi[..take as usize])?;
-                }
-                for j in 0..(take as usize) {
-                    let off = if m.l0_off64 {
-                        (u64::from(hi[j]) << 32) | u64::from(batch[j].cube_off)
-                    } else {
-                        u64::from(batch[j].cube_off)
-                    };
-                    if batch[j].cube_len == 0 {
-                        continue;
-                    }
-                    if off != start + bytes {
-                        stream_l0_run(out, m, start, bytes)?;
-                        start = off;
-                        bytes = 0;
-                    }
-                    bytes += u64::from(batch[j].cube_len);
-                }
-            }
-            stream_l0_run(out, m, start, bytes)?;
+    sift_f2a_phase_visit_merge(1);
+    let mut nslices = 0u32;
+    let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
+    for (s, base_s) in base.iter_mut().enumerate().take(job.nsrc as usize) {
+        let m = job.sources()[s].meta();
+        let total = u64::from(nslices) + u64::from(m.hdr.nl0_slices);
+        if total >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
+            let msg = format!("scope summary has {total} level-0 slices");
+            return Err(crate::err_of_hint(
+                SiftStatus::ErrLimit,
+                &msg,
+                "Use fewer keys per member or cluster the scope.",
+            ));
         }
-        Ok(nslices)
+        *base_s = nslices;
+        nslices = total as u32;
+        let (mut start, mut bytes) = (0u64, 0u64);
+        for pos in (0..m.hdr.nl0_slices).step_by(64) {
+            let mut batch = [SiftScopeL0SliceEntryC::default(); 64];
+            let mut hi = [0u32; 64];
+            let take = 64u32.min(m.hdr.nl0_slices - pos);
+            sift_pg_base::pg::check_interrupts()?;
+            m.l0.get().read_slice(m.slices_off + u64::from(pos) * esz, &mut batch[..take as usize])?;
+            if m.l0_off64 {
+                let hi_off = m.slices_off + u64::from(m.hdr.nl0_slices) * esz;
+                m.l0.get().read_slice(hi_off + u64::from(pos) * 4, &mut hi[..take as usize])?;
+            }
+            for j in 0..(take as usize) {
+                let off = if m.l0_off64 {
+                    (u64::from(hi[j]) << 32) | u64::from(batch[j].cube_off)
+                } else {
+                    u64::from(batch[j].cube_off)
+                };
+                if batch[j].cube_len == 0 {
+                    continue;
+                }
+                if off != start + bytes {
+                    stream_l0_run(out, m, start, bytes)?;
+                    start = off;
+                    bytes = 0;
+                }
+                bytes += u64::from(batch[j].cube_len);
+            }
+        }
+        stream_l0_run(out, m, start, bytes)?;
     }
+    Ok(nslices)
 }
 fn stream_l0_run(
     out: &mut dyn ScopeOut,

@@ -32,32 +32,36 @@ pub struct DayBlockDirectory<T: Record> {
 }
 impl<T: Record> DayBlockDirectory<T> {
     fn push(&mut self, mcxt: &HostMemCtx, init: u32, value: T) -> Result<(), sift_host::SiftError> {
-        if self.len == self.cap {
-            let cap = if self.cap == 0 {
-                init
-            } else {
-                self.cap
-                    .checked_mul(2)
-                    .ok_or_else(|| crate::err_of(SiftStatus::ErrLimit, "scope directory too large"))?
-            };
-            let bytes = cap as usize * size_of::<T>();
-            crate::call_host_ptr(|err| unsafe {
-                let next = if self.data.is_null() {
-                    sift_host_alloc_huge(mcxt.as_ptr(), bytes, 8, false, err)
+        unsafe {
+            if self.len == self.cap {
+                let cap = if self.cap == 0 {
+                    init
                 } else {
-                    sift_host_realloc_huge(self.data.cast(), bytes, err)
+                    self.cap
+                        .checked_mul(2)
+                        .ok_or_else(|| crate::err_of(SiftStatus::ErrLimit, "scope directory too large"))?
                 };
-                if next.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                self.data = next.cast();
-                SiftStatus::Ok
-            })?;
-            self.cap = cap;
+                let bytes = cap as usize * size_of::<T>();
+                crate::call_host_ptr(|err| {
+                    let next = if self.data.is_null() {
+                        sift_host_alloc_huge(mcxt.as_ptr(), bytes, 8, false, err)
+                    } else {
+                        sift_host_realloc_huge(self.data.cast(), bytes, err)
+                    };
+                    if next.is_null() {
+                        return SiftStatus::ErrOom;
+                    }
+                    self.data = next.cast();
+                    SiftStatus::Ok
+                })?;
+                self.cap = cap;
+            }
+            {
+                self.data.add(self.len as usize).write(value)
+            };
+            self.len += 1;
+            Ok(())
         }
-        unsafe { self.data.add(self.len as usize).write(value) };
-        self.len += 1;
-        Ok(())
     }
     fn entries(&self) -> &[T] {
         unsafe { opt_slice(self.data, self.len as usize) }

@@ -61,24 +61,28 @@ impl SiftMaxHeapC {
 
     fn update(&mut self, f: impl FnOnce(&mut MaxHeapView<'_>)) {
         let cap = self.cap as usize;
-        let size = unsafe { opt_slice(self.size, cap) };
-        let ord = unsafe { sift_pg_base::guard::opt_slice_mut(self.ord, cap) };
-        let pos = unsafe { sift_pg_base::guard::opt_slice_mut(self.pos, cap) };
+        let (size, ord, pos) = unsafe {
+            (
+                opt_slice(self.size, cap),
+                sift_pg_base::guard::opt_slice_mut(self.ord, cap),
+                sift_pg_base::guard::opt_slice_mut(self.pos, cap),
+            )
+        };
         let mut view = MaxHeapView { n: self.n, cmps: self.cmps, size, ord, pos };
         f(&mut view);
         self.n = view.n;
         self.cmps = view.cmps;
     }
 
-    pub unsafe fn set(&mut self, k: u32) {
+    pub fn set(&mut self, k: u32) {
         self.update(|v| v.set(k));
     }
 
-    pub unsafe fn remove(&mut self, k: u32) {
+    pub fn remove(&mut self, k: u32) {
         self.update(|v| v.remove(k));
     }
 
-    pub unsafe fn top(&self) -> u32 {
+    pub fn top(&self) -> u32 {
         if self.n == 0 { u32::MAX } else { unsafe { *self.ord } }
     }
 }

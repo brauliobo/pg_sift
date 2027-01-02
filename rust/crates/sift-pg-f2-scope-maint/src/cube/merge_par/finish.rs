@@ -232,13 +232,12 @@ pub(in crate::cube) fn sift_rs_f2a_par_stitch_shards(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let MergeKeyPass { slice_base, wide, st, root_cx } = pass;
-        let slice_base = slice_base.as_ptr();
 
         let plan = &mut *ctx.plan;
         if plan.nitems == 0 {
             sift_rs_f2a_scope_merge_key_range(
                 job,
-                slice_base,
+                &slice_base,
                 &plan.depth,
                 plan.nrings,
                 wide,

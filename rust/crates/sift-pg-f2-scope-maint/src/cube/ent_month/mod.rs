@@ -170,16 +170,22 @@ fn em_slot_dims(a: &mut SiftEntityMonthAccC, idx: u32) -> &mut [SiftScopeDimC] {
     unsafe { sift_pg_base::guard::opt_slice_mut(a.slot_dims.add(idx as usize * n), n) }
 }
 fn em_release_dims(a: &mut SiftEntityMonthAccC, free_arr: bool) {
-    if !a.slot_dims.is_null() {
-        let total = (a.n as usize) * (a.ndim_all as usize);
-        for i in 0..total {
-            unsafe { sift_sdim_release(&mut *a.slot_dims.add(i)) };
+    unsafe {
+        if !a.slot_dims.is_null() {
+            let total = (a.n as usize) * (a.ndim_all as usize);
+            for i in 0..total {
+                {
+                    sift_sdim_release(&mut *a.slot_dims.add(i))
+                };
+            }
         }
-    }
-    a.dim_bytes = 0;
-    if free_arr && !a.slot_dims.is_null() {
-        unsafe { pfree(a.slot_dims) };
-        a.slot_dims = ptr::null_mut();
+        a.dim_bytes = 0;
+        if free_arr && !a.slot_dims.is_null() {
+            {
+                pfree(a.slot_dims)
+            };
+            a.slot_dims = ptr::null_mut();
+        }
     }
 }
 fn em_time_add(h: &mut EmSlotHdrC, lo: i64, hi: i64, nn: u64, lo_c: u64, hi_c: u64) {
@@ -208,14 +214,14 @@ fn ci128_add(a: &mut crate::f2::cube::abi::SiftCI128A8, b: crate::f2::cube::abi:
     a.lo = res as u64;
     a.hi = (res >> 64) as u64;
 }
-unsafe fn em_slot_to_cube(
+fn em_slot_to_cube(
     a: &mut SiftEntityMonthAccC,
     idx: u32,
     dst: &mut SiftScopeCubeAccC,
-    leaf: *mut SiftScopeLeafAggC,
+    leaf: &mut [SiftScopeLeafAggC],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_rs_f2a_scube_view(dst, a.shape, leaf)?;
+        sift_rs_f2a_scube_view(dst, a.shape, leaf.as_mut_ptr())?;
         let sh = a.shape;
         let EntityMonthSlot { hdr: h, leaves: el_slice, bins, bin_slots, .. } = EntityMonthSlot::at(a, idx);
         let dr = dst;

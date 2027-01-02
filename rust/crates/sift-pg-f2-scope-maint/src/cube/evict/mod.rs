@@ -147,21 +147,19 @@ pub(crate) fn put_varint(buf: &mut [u8], pos: &mut usize, mut v: u64) {
 pub(crate) use sift_abi::varint::unzigzag as wire_unzig;
 /* ---- Accounting ---- */
 fn ring_bytes(v: &crate::cube::abi::RustScopeBuild, k: &KeyAccC) -> usize {
-    unsafe {
-        let nrings = v.nrings as usize;
-        let mut n = nrings * size_of::<SiftTopKHeapC>();
-        let ring_s = sift_pg_base::guard::opt_slice(k.ring, nrings);
-        for q in 0..nrings {
-            let cap = ring_s[q].cap as usize;
-            n += cap * size_of::<SiftScopeNewestC>();
-        }
-        n += (k.mmap.cap as usize) * size_of::<SiftMonthMapEntryC>() + (k.mmap.ht_cap as usize) * size_of::<u32>();
-        for i in 0..(k.mmap.n as usize) {
-            let cap = k.mmap.entries()[i].cap as usize;
-            n += cap * size_of::<u32>();
-        }
-        n
+    let nrings = v.nrings as usize;
+    let mut n = nrings * size_of::<SiftTopKHeapC>();
+    let ring_s = k.rings(nrings);
+    for q in 0..nrings {
+        let cap = ring_s[q].cap as usize;
+        n += cap * size_of::<SiftScopeNewestC>();
     }
+    n += (k.mmap.cap as usize) * size_of::<SiftMonthMapEntryC>() + (k.mmap.ht_cap as usize) * size_of::<u32>();
+    for i in 0..(k.mmap.n as usize) {
+        let cap = k.mmap.entries()[i].cap as usize;
+        n += cap * size_of::<u32>();
+    }
+    n
 }
 fn excl_base_bytes(e: Option<&KeyExclAccC>) -> usize {
     let Some(e) = e else {

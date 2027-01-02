@@ -94,14 +94,14 @@ pub(super) fn copy_key_and_pcontrib(
 ) -> Result<(), sift_host::SiftError> {
     let src_meta = src_meta
         .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, "scope merge: missing source for copied key"))?;
-    unsafe {
+    {
         sift_rs_f2a_join_rec_copy_stream(dst, src_meta, src_ord, src_root, remap)?;
         if let Some((w, out_ord, pcur)) = pcw {
             return crate::f2::cube::part_contrib::sift_rs_f2a_pcw_copy_key_filtered(
-                w,
+                unsafe { &mut *w },
                 out_ord,
                 src_meta,
-                src_root,
+                Some(src_root),
                 src_ord,
                 &[],
                 Some(pcur),

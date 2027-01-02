@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
     }
 }
 /* ---- Touched-key discovery & node entity collection ---- */
-pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
+pub fn sift_rs_f2a_pck2_collect_node_ents(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     pm: &SiftScopePairMapC,

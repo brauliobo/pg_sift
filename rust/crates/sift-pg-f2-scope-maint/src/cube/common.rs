@@ -16,12 +16,12 @@ pub(crate) unsafe fn try_regrow_in(
     zero: bool,
 ) -> Result<core::ptr::NonNull<u8>, SiftError> {
     let mut eb = SiftErrBuf::uninit_header();
-    let out = if p.is_null() {
-        unsafe {
+    let out = unsafe {
+        if p.is_null() {
             sift_host_alloc(cx.as_ptr(), ptr::null_mut(), new_bytes.max(1), 8, zero, eb.as_mut_ptr()).cast::<u8>()
+        } else {
+            sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), eb.as_mut_ptr())
         }
-    } else {
-        unsafe { sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), eb.as_mut_ptr()) }
     };
     if let Some(nn) = core::ptr::NonNull::new(out) {
         return Ok(nn);
@@ -131,15 +131,17 @@ impl KeyExclusion {
         unsafe { self.0.as_ref() }
     }
     pub(crate) fn ensure(&mut self, shape: abi::SiftScopeShapeC) -> Result<&mut abi::SiftKeyExclC, SiftError> {
-        if self.0.is_null() {
-            let p = sift_pg_base::pg::alloc_typed::<abi::SiftKeyExclC>(1, true)?;
-            if let Err(e) = unsafe { cube::scube_init_inner(&mut (*p).all, shape) } {
-                unsafe { pfree(p) };
-                return Err(e);
+        unsafe {
+            if self.0.is_null() {
+                let p = sift_pg_base::pg::alloc_typed::<abi::SiftKeyExclC>(1, true)?;
+                if let Err(e) = cube::scube_init_inner(&mut (*p).all, shape) {
+                    pfree(p);
+                    return Err(e);
+                }
+                self.0 = p;
             }
-            self.0 = p;
+            Ok(&mut *self.0)
         }
-        Ok(unsafe { &mut *self.0 })
     }
     pub(crate) fn transfer(mut self, dst: &mut *mut abi::SiftKeyExclC) {
         *dst = core::mem::take(&mut self.0);
@@ -187,7 +189,7 @@ pub(crate) unsafe fn free_excl_tables(
     }
 }
 #[inline]
-pub(crate) unsafe fn create_temp_mcxt(name: *const core::ffi::c_char) -> Result<*mut HostMemCtx, sift_host::SiftError> {
+pub(crate) fn create_temp_mcxt(name: &core::ffi::CStr) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     let caller_cx = crate::host::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
     unsafe { abi::sift_f2a_allocset_exact_create(sift_pg_base::pg::context(caller_cx), name, &mut cx)? };

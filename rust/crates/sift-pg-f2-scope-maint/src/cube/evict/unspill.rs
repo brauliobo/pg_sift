@@ -46,7 +46,8 @@ fn spill_l2_months(
     bytes_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let kr = &mut *k;
-    let nexcl_months = if !kr.excl.is_null() { unsafe { (&*kr.excl).months.n } } else { 0 };
+    let excl_opt = unsafe { kr.excl.as_mut() };
+    let nexcl_months = excl_opt.as_ref().map_or(0, |ex| ex.months.n);
     let mut h = SpillHead {
         prev_file: kr.spill_file,
         prev_off: kr.spill_off,
@@ -56,12 +57,15 @@ fn spill_l2_months(
         comp_bytes: 0,
     };
     let ntotal = (h.nmonths as usize) + (h.nexcl_months as usize);
-    unsafe {
-        sift_smonth_sort(&mut kr.l2_months);
+    sift_smonth_sort(&mut kr.l2_months);
+    let excl_entries = if let Some(ex) = excl_opt {
         if h.nexcl_months > 0 {
-            sift_smonth_sort(&mut (*kr.excl).months);
+            sift_smonth_sort(&mut ex.months);
         }
-    }
+        ex.months.entries()
+    } else {
+        &[]
+    };
     let mut cubes = pg_bytes(1024)?;
     let mut dir = vec![0u32; ntotal * 2];
     let mut write_months =
@@ -76,27 +80,26 @@ fn spill_l2_months(
         };
     let mut status = write_months(kr.l2_months.entries(), 0);
     if status.is_ok() && h.nexcl_months > 0 {
-        status = write_months(unsafe { (&*kr.excl).months.entries() }, h.nmonths as usize);
+        status = write_months(excl_entries, h.nmonths as usize);
     }
     if status.is_ok() {
         h.raw_bytes = cubes.len() as u32;
         if !v.spills_open {
             let lim = (&v.l1pool).limit.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
             status = unsafe {
-                sift_rs_f2a_scpool_init_blk(
+                let st = sift_rs_f2a_scpool_init_blk(
                     &mut v.spills,
                     sift_pg_base::pg::context(v.run_cx),
                     lim,
                     SIFT_SCOPE_SPILL_BLK,
                     SIFT_SCOPE_SPILL_SLOTS,
-                )
-            };
-            if status.is_ok() {
-                unsafe {
+                );
+                if st.is_ok() {
                     sift_scpool_attach_budget(&mut v.spills, v.pool_budget);
                     v.spills_open = true;
                 }
-            }
+                st
+            };
         }
     }
     let mut head_len = 0usize;
@@ -441,17 +444,19 @@ pub(in crate::cube) fn ensure_l1_excl(
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    if !k.l1_excl.is_null() {
-        return Ok(());
-    }
-    let e = unsafe { palloc_in(sift_pg_base::pg::context(v.excl_cx), size_of::<KeyExclAccC>(), true) }
-        .cast::<KeyExclAccC>();
     unsafe {
-        let excl = &mut *e;
-        scube_init_group_inner(&mut excl.all, sbld_l1_shape(sp))?;
-        k.l1_excl = e;
+        if !k.l1_excl.is_null() {
+            return Ok(());
+        }
+        let e =
+            { palloc_in(sift_pg_base::pg::context(v.excl_cx), size_of::<KeyExclAccC>(), true) }.cast::<KeyExclAccC>();
+        {
+            let excl = &mut *e;
+            scube_init_group_inner(&mut excl.all, sbld_l1_shape(sp))?;
+            k.l1_excl = e;
+        }
+        Ok(())
     }
-    Ok(())
 }
 pub(super) fn fold_months_leaves(
     dst: &mut SiftScopeMonthTableC,

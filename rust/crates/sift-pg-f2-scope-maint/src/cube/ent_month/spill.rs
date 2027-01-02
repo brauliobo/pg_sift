@@ -23,28 +23,25 @@ pub(crate) fn sort_slots_by_key(a: &mut SiftEntityMonthAccC) {
     }
 }
 fn em_fill_slots(a: &mut SiftEntityMonthAccC, w: &mut EmRunWriter<'_>) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        a.last_valid = false;
-        sort_slots_by_key(a);
-        let mut leaf =
-            [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
-        for i in 0..a.n {
-            if (i & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
-                sift_pg_base::pg::check_interrupts()?;
-            }
-
-            let mut cube = SiftScopeCubeAccC::default();
-            em_slot_to_cube(a, i, &mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
-            let mut dm: SiftEmDayMasksC = FromZeros::new_zeroed();
-            let (key, dm_ref) = {
-                let slot = EntityMonthSlot::at(a, i);
-                sift_em_dm_from_slot(slot.hdr, slot.days, &mut dm);
-                (slot.hdr.k, &dm)
-            };
-            w.put(&key, &cube, dm_ref)?;
+    a.last_valid = false;
+    sort_slots_by_key(a);
+    let mut leaf = [<SiftScopeLeafAggC as FromZeros>::new_zeroed(); SIFT_SCOPE_MEAS_CAP as usize];
+    for i in 0..a.n {
+        if (i & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
+            sift_pg_base::pg::check_interrupts()?;
         }
-        Ok(())
+
+        let mut cube = SiftScopeCubeAccC::default();
+        em_slot_to_cube(a, i, &mut cube, &mut leaf)?;
+        let mut dm: SiftEmDayMasksC = FromZeros::new_zeroed();
+        let (key, dm_ref) = {
+            let slot = EntityMonthSlot::at(a, i);
+            sift_em_dm_from_slot(slot.hdr, slot.days, &mut dm);
+            (slot.hdr.k, &dm)
+        };
+        w.put(&key, &cube, dm_ref)?;
     }
+    Ok(())
 }
 struct EmCursor {
     /// The run to read, or `None` for the slots in memory. It goes with its last record.
@@ -96,7 +93,12 @@ impl EmCursor {
             let Some(run) = &self.run else {
                 let idx = self.mem_pos;
                 self.mem_pos += 1;
-                em_slot_to_cube(ar, idx, &mut self.cube, self.leaf)?;
+                em_slot_to_cube(
+                    ar,
+                    idx,
+                    &mut self.cube,
+                    sift_pg_base::guard::opt_slice_mut(self.leaf, usize::from(ar.shape.nmeas)),
+                )?;
                 let slot = EntityMonthSlot::at(ar, idx);
                 self.k = slot.hdr.k;
                 sift_em_dm_from_slot(slot.hdr, slot.days, &mut self.dm);

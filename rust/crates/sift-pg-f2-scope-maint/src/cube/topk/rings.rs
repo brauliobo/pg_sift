@@ -260,29 +260,19 @@ fn latest_ring_raw(
     Ok(set_n as u32)
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub unsafe fn sift_rs_f2a_scope_latest(
+pub fn sift_rs_f2a_scope_latest(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     n: u32,
     filtered: bool,
     e: ScopeEntity<'_>,
-    out: *mut SiftScopeNewestC,
+    out: &mut [SiftScopeNewestC],
     from_ring: &mut u32,
     got_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::zero::zero_slice(out, n as usize);
-        *got_out = latest_ring_raw(
-            m,
-            r,
-            0,
-            n,
-            filtered,
-            e,
-            sift_pg_base::guard::opt_slice_mut(out, n as usize),
-            &mut *from_ring,
-        )?;
-    }
+    let slice = &mut out[..n as usize];
+    slice.fill(SiftScopeNewestC::default());
+    *got_out = latest_ring_raw(m, r, 0, n, filtered, e, slice, from_ring)?;
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_scope_latest_ring(

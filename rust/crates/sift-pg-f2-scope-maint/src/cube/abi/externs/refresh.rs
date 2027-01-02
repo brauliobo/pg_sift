@@ -109,7 +109,7 @@ pub fn sift_f2a_bld_alloc_build(
             (&mut br.run_cx, c"scope summary build run"),
             (&mut br.acc_cx, c"scope summary build keys"),
         ] {
-            sift_f2a_allocset_exact_create(sift_pg_base::pg::context(cx), label.as_ptr(), slot)?;
+            sift_f2a_allocset_exact_create(sift_pg_base::pg::context(cx), label, slot)?;
         }
         Ok(core::ptr::NonNull::from(br))
     }

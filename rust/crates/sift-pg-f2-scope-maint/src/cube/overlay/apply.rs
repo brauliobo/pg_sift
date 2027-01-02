@@ -42,7 +42,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         if edr.nchanged == 0 {
             if !r.is_null() {
                 let (mut stats, mut has) = (SiftScopeDeltaStatsC::default(), false);
-                sift_f2a_scope_cube_live(m, &*r, qr, e, out, &mut stats, &mut has)?;
+                sift_f2a_scope_cube_live(m, &*r, qr, e, out, Some(&mut stats), &mut has)?;
                 *exact = !stats.aborted;
                 *have_out = has;
                 return Ok(());
@@ -123,16 +123,16 @@ fn span_granules(
     }
     Ok(want)
 }
-unsafe fn key_granules_slice(
+fn key_granules_slice(
     m: &crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: &[[f64; 2]],
     r: &SiftScopeL2RootC,
-    q: *const SiftScopeQueryNeedsC,
+    q: Option<&SiftScopeQueryNeedsC>,
     e: ScopeEntity<'_>,
     span: &SiftScopeSpanC,
     skip: &[i64],
-    acc: *mut SiftScopeCubeAccC,
+    acc: &mut SiftScopeCubeAccC,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let mut nrefs = 0u32;
@@ -144,7 +144,7 @@ unsafe fn key_granules_slice(
         let mut got = 0u32;
         sift_f2a_scope_key_refs(m, r, refs.as_mut_ptr(), &mut got)?;
         let want = span_granules(m, r, span, nrefs)?;
-        let unfilt = if q.is_null() { false } else { (&*q).unfiltered_excl };
+        let unfilt = q.is_some_and(|q| q.unfiltered_excl);
         let want_filter = (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 && !unfilt;
         let mut read = 0u32;
         for w in want {
@@ -152,7 +152,7 @@ unsafe fn key_granules_slice(
             if !strides_overlap(e, gidx, span)? {
                 continue;
             }
-            let need = q.as_ref().filter(|q| q.has_need).map(|q| q.need);
+            let need = q.filter(|q| q.has_need).map(|q| q.need);
             let (rows, dead) = e.granule_rows(gidx, RowsAsked { filter: want_filter, need, span: Some(*span) })?;
             let rows = rows.as_rows();
             read += 1;
@@ -211,7 +211,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
         let (meta_flags, slot_cut) = ((*m).hdr.flags, &(*m).map_meas.slot_cut);
         let mut read = 0u32;
         if let Some(r) = r {
-            read = key_granules_slice(m, meta_flags, slot_cut, &*r, q, e, &span, &own, acc)?;
+            read = key_granules_slice(m, meta_flags, slot_cut, &*r, q.as_ref(), e, &span, &own, acc)?;
         }
         if !own.is_empty() {
             merge_and_free_cubes(&mut *acc, fetch_member_cubes(e, &own, span)?)?;

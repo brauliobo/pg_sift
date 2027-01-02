@@ -175,7 +175,7 @@ fn fill_cell_cube(
             sift_scube_set_time(ar, cell.time, cell.time, cell.row_count, cell.row_count, cell.row_count);
         }
         let n = sh.nmeas as usize;
-        sift_pg_base::guard::opt_slice_mut(ar.leaf, n).copy_from_slice(&cell.leaf[..n]);
+        crate::cube::views::CubeAccViewMut::new(ar).measures_mut()[..n].copy_from_slice(&cell.leaf[..n]);
         if sh.ndsets >= 1 {
             ar.append_dset(0, Some(&[cell.member]))?;
         }
@@ -250,7 +250,7 @@ fn add_preagg_cell(ctx: &mut PreaggPartCtx<'_>, cr: &SiftScopePreaggCellC) -> Re
                 if k.nrefs > 0 {
                     sift_rs_f2a_sbld_flush_l1(ctx.b, k, false)?;
                 }
-                let ring_s = sift_pg_base::guard::opt_slice_mut(k.ring, ctx.nrings as usize);
+                let ring_s = k.rings_mut(ctx.nrings as usize);
                 for q in 0..(ctx.nrings as usize) {
                     sift_topk_invalidate(&mut ring_s[q]);
                 }
@@ -281,7 +281,7 @@ fn key_members_overlap_zone(k: &KeyAccC, mz: &SiftScopeZoneC) -> bool {
     if k.members.is_null() || k.members_unknown {
         return true;
     }
-    let s = unsafe { sift_pg_base::guard::opt_slice(k.members, k.nmembers as usize) };
+    let s = k.members();
     let lo = s.partition_point(|&v| v < mz.min);
     lo < s.len() && s[lo] <= mz.max
 }

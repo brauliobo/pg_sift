@@ -21,7 +21,7 @@ fn sift_f2a_test_probed_pairmap(pairs: &[SiftScopeMemberKeyC]) -> Result<*mut Si
         let mut cx = ptr::null_mut();
         super::abi::sift_f2a_allocset_exact_create(
             sift_pg_base::pg::context(xact::current_context()),
-            c"scope probe test".as_ptr(),
+            c"scope probe test",
             &mut cx,
         )?;
         let mut mem: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();

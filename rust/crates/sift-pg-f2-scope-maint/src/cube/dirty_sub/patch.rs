@@ -165,13 +165,13 @@ fn sub_time_tables(
     let months_fit = sub_month_table(months.0, months.1, months.2, Some(&mut false), true)?;
     Ok(sub_day_table(days.0, days.1, days.2, Some(day_widened), true) && months_fit)
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
+pub(crate) fn sift_rs_f2a_scope_patch_node(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     dirty_mask: u64,
     grans: &[SiftKeySubStateC],
     adds: Option<&[SiftKeySubStateC]>,
-    ref_overrides: *const SiftScopeGranRefC,
+    ref_overrides: Option<&[SiftScopeGranRefC]>,
     l1_sh: SiftScopeShapeC,
     has_time: bool,
     dual_excl: bool,
@@ -198,8 +198,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         let mut old_refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let mut clean_refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let nrefs = ndr.nrefs as usize;
-        if !ref_overrides.is_null() {
-            sift_pg_base::guard::copy_opt(ref_overrides, old_refs.as_mut_ptr(), nrefs);
+        if let Some(ov) = ref_overrides {
+            old_refs[..nrefs].copy_from_slice(&ov[..nrefs]);
         } else {
             let mut nr_got = 0u32;
             sift_rs_f2a_scope_node_refs(old, nd, old_refs.as_mut_ptr(), &mut nr_got)?;
@@ -215,14 +215,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
                 }
             }
         }
-        if !adds.is_none() {
-            add_leaves(
-                &mut g.all,
-                if has_time { &mut g.months } else { ptr::null_mut() },
-                if has_time { &mut g.days } else { ptr::null_mut() },
-                l1_sh,
-                adds.unwrap_or_default(),
-            )?;
+        if let Some(adds) = adds {
+            add_leaves(&mut g.all, has_time.then_some(&mut g.months), has_time.then_some(&mut g.days), l1_sh, adds)?;
         }
         let mut loss_all = SiftScopeSubLossC::default();
         let mut loss_mo = SiftScopeSubLossC::default();

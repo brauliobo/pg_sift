@@ -23,24 +23,24 @@ pub fn sift_rs_f2a_scope_sub_dsets_exact(
     loss_mo: &mut SiftScopeSubLossC,
     loss_ex: &mut SiftScopeSubLossC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (sr, la, lm, le) = (&mut *st_in, &mut *loss_all, &mut *loss_mo, &mut *loss_ex);
-        sub_cube_dsets_exact(&mut sr.all, gone, SIFT_SCOPE_NO_MONTH, part_id, la)?;
-        if sr.has_time && lm.dsets != 0 {
-            lm.dsets = sub_months_dsets_exact(&mut sr.months, gone, part_id, lm.dsets)?;
-        }
-        if !sr.excl.is_null() && le.dsets != 0 {
-            let ex = &mut *sr.excl;
-            let mut el = SiftScopeSubLossC { dsets: le.dsets, ..Default::default() };
-            sub_cube_dsets_exact(&mut ex.all, gone, SIFT_SCOPE_NO_MONTH, part_id, &mut el)?;
-            let mut rem = el.dsets;
-            if sr.has_time {
-                rem |= sub_months_dsets_exact(&mut ex.months, gone, part_id, le.dsets)?;
-            }
-            le.dsets = rem;
-        }
-        Ok(())
+    let (sr, la, lm, le) = (&mut *st_in, &mut *loss_all, &mut *loss_mo, &mut *loss_ex);
+    let has_time = sr.has_time;
+    sub_cube_dsets_exact(&mut sr.all, gone, SIFT_SCOPE_NO_MONTH, part_id, la)?;
+    if has_time && lm.dsets != 0 {
+        lm.dsets = sub_months_dsets_exact(&mut sr.months, gone, part_id, lm.dsets)?;
     }
+    if let Some(ex) = sr.excl_mut()
+        && le.dsets != 0
+    {
+        let mut el = SiftScopeSubLossC { dsets: le.dsets, ..Default::default() };
+        sub_cube_dsets_exact(&mut ex.all, gone, SIFT_SCOPE_NO_MONTH, part_id, &mut el)?;
+        let mut rem = el.dsets;
+        if has_time {
+            rem |= sub_months_dsets_exact(&mut ex.months, gone, part_id, le.dsets)?;
+        }
+        le.dsets = rem;
+    }
+    Ok(())
 }
 struct PartSubEntry {
     part_id: u64,

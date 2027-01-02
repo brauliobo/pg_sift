@@ -26,30 +26,25 @@ pub fn sift_f2a_probe_member_at(
     Ok(())
 }
 #[inline]
+fn probe_call<R>(infallible: bool, call: impl FnOnce() -> R) -> Result<R, sift_host::SiftError> {
+    if infallible { Ok(call()) } else { unsafe { sift_pg_base::pg::pg_try_call(call) } }
+}
+#[inline]
 pub fn sift_f2a_probe_ordinal_at(
     pr: &SiftScopePairProbeC,
     pos: u64,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     if let Some(f) = pr.ordinal_at {
-        let call = || unsafe { f(pr.arg, pos) };
-        *out = if super::super::probe_trampolines::infallible_ordinal(f as usize) {
-            call()
-        } else {
-            unsafe { sift_pg_base::pg::pg_try_call(call)? }
-        };
+        *out =
+            probe_call(super::super::probe_trampolines::infallible_ordinal(f as usize), || unsafe { f(pr.arg, pos) })?;
     }
     Ok(())
 }
 #[inline]
 pub fn sift_f2a_probe_key_at(pr: &SiftScopePairProbeC, pos: u32, out: &mut i64) -> Result<(), sift_host::SiftError> {
     if let Some(f) = pr.key_at {
-        let call = || unsafe { f(pr.arg, pos) };
-        *out = if super::super::probe_trampolines::infallible_key(f as usize) {
-            call()
-        } else {
-            unsafe { sift_pg_base::pg::pg_try_call(call)? }
-        };
+        *out = probe_call(super::super::probe_trampolines::infallible_key(f as usize), || unsafe { f(pr.arg, pos) })?;
     }
     Ok(())
 }
@@ -123,7 +118,7 @@ pub(in crate::cube) fn sift_f2a_scope_excl_year_cube_mask(
 }
 sift_pg_base::pg_plain_fns! {}
 #[inline]
-pub unsafe fn sift_f2a_allocset_create(
+pub fn sift_f2a_allocset_create(
     parent: &HostMemCtx,
     name: &core::ffi::CStr,
     out: &mut *mut HostMemCtx,

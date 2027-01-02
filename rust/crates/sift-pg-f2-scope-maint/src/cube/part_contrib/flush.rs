@@ -4,61 +4,62 @@ use crate::cube::common::pg_bytes;
 use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
-pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
-    w: *mut SiftPartContribWriterC,
+pub(crate) fn sift_rs_f2a_pcw_copy_key_filtered(
+    w: &mut SiftPartContribWriterC,
     dst_ord: u32,
     src: &SiftScopeMetaC,
-    src_root: *const SiftScopeL2RootC,
+    src_root: Option<&SiftScopeL2RootC>,
     src_ord: u32,
     skip_parts: &[u64],
     cur: Option<&mut ContribCursor<'_>>,
     skip_single_part: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if !src.is_part_aligned() || src_root.is_null() {
+    let Some(src_root) = src_root else {
+        return Ok(());
+    };
+    if !src.is_part_aligned() {
+        return Ok(());
+    }
+    sift_f2a_phase_visit_pcontrib(6);
+    let (dir, span) = match cur {
+        Some(cur) => (cur.dir, cur.advance(src_ord)?),
+        None => {
+            let dir = ContribDir::open(src)?;
+            (dir, dir.key_range(src_ord)?)
+        }
+    };
+    if span.is_empty() {
+        if skip_single_part {
             return Ok(());
         }
-        sift_f2a_phase_visit_pcontrib(6);
-        let (dir, span) = match cur {
-            Some(cur) => (cur.dir, cur.advance(src_ord)?),
-            None => {
-                let dir = ContribDir::open(src)?;
-                (dir, dir.key_range(src_ord)?)
-            }
-        };
-        if span.is_empty() {
-            if skip_single_part {
-                return Ok(());
-            }
-            let mut pid = 0u64;
-            sift_rs_f2a_pcontrib_single_part_id(src, src_root.as_ref(), &mut pid)?;
-            if pid == 0 {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope part contrib: missing partition id for single-part key",
-                ));
-            }
-            if skip_parts.binary_search(&pid).is_ok() {
-                return Ok(());
-            }
-            let (mut blob, mut ok) = (Vec::new(), false);
-            sift_rs_f2a_pcontrib_encode_l2(src, &*src_root, src_ord, &mut blob, &mut ok)?;
-            if !ok {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope part contrib: failed to encode single-part L2 cube",
-                ));
-            }
-            return sift_rs_f2a_pcw_add_bytes(&mut *w, dst_ord, pid, blob.as_slice());
+        let mut pid = 0u64;
+        sift_rs_f2a_pcontrib_single_part_id(src, Some(src_root), &mut pid)?;
+        if pid == 0 {
+            return Err(crate::err_of(
+                SiftStatus::ErrInvariant,
+                "scope part contrib: missing partition id for single-part key",
+            ));
         }
-        for i in span {
-            let cube = dir.entry(i)?;
-            if skip_parts.binary_search(&cube.part_id).is_err() {
-                sift_rs_f2a_pcw_copy_section(&mut *w, dst_ord, cube.part_id, dir.cubes, cube.off, cube.len)?;
-            }
+        if skip_parts.binary_search(&pid).is_ok() {
+            return Ok(());
         }
-        Ok(())
+        let (mut blob, mut ok) = (Vec::new(), false);
+        sift_rs_f2a_pcontrib_encode_l2(src, src_root, src_ord, &mut blob, &mut ok)?;
+        if !ok {
+            return Err(crate::err_of(
+                SiftStatus::ErrInvariant,
+                "scope part contrib: failed to encode single-part L2 cube",
+            ));
+        }
+        return sift_rs_f2a_pcw_add_bytes(w, dst_ord, pid, blob.as_slice());
     }
+    for i in span {
+        let cube = dir.entry(i)?;
+        if skip_parts.binary_search(&cube.part_id).is_err() {
+            sift_rs_f2a_pcw_copy_section(w, dst_ord, cube.part_id, dir.cubes, cube.off, cube.len)?;
+        }
+    }
+    Ok(())
 }
 fn pcw_sorted_at(sorted: Section<'_>, i: u32) -> Result<SiftScopePartContribEntryC, sift_host::SiftError> {
     sorted.read_nth(0, i)
@@ -208,11 +209,7 @@ pub fn sift_rs_f2a_pcw_finish(
         sift_scpool_init(out_dir, sift_pg_base::pg::context(out_dir_cx), wr.pool_inline)?;
         sift_scpool_attach_budget(out_dir, sort_budget);
         let mut merge_cx = ptr::null_mut();
-        sift_f2a_allocset_exact_create(
-            sift_pg_base::pg::context(old_cx),
-            c"scope pcontrib merge".as_ptr(),
-            &mut merge_cx,
-        )?;
+        sift_f2a_allocset_exact_create(sift_pg_base::pg::context(old_cx), c"scope pcontrib merge", &mut merge_cx)?;
         let (mut out_n, mut i) = (0u32, 0u32);
         while i != n {
             let mut multi = false;

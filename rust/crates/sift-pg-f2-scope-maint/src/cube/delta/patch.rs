@@ -3,46 +3,43 @@ use crate::cube::object::root_at;
 use crate::scope::store::entity::store_span;
 /// The cube of each member asked for that has rows; `free_member_cubes` frees them.
 pub(crate) type MemberCubes = Vec<Option<SiftScopeCubeAccC>>;
-pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
+pub(crate) fn sift_rs_f2a_scope_cube_live(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     q: &SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
     out: &mut SiftScopeCubeAccC,
-    st_in: *mut SiftScopeDeltaStatsC,
+    st_in: Option<&mut SiftScopeDeltaStatsC>,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut local = SiftScopeDeltaStatsC::default();
-        let st_ptr = if st_in.is_null() { &mut local } else { st_in };
-        let have = sift_rs_f2a_scope_object_cube_live(m, r, q, e, out, &mut *st_ptr)?;
-        if (&*st_ptr).aborted {
-            *has_out = false;
-            return Ok(());
-        }
-        let (rr, qr) = (&*r, &*q);
-        let read = e.added_cube(rr.scope_key, store_span(span_month(qr.month))).inspect_err(|_| {
-            if have {
-                crate::f2::cube::cube::scube_free_inner(out);
-            }
-        })?;
-        let Some(mut added) = read else {
-            *has_out = have;
-            return Ok(());
-        };
-        if have {
-            let st = scube_merge_inner(&mut *out, &added);
-            crate::f2::cube::cube::scube_free_inner(&mut added);
-            if !st.is_ok() {
-                crate::f2::cube::cube::scube_free_inner(out);
-                return st;
-            }
-        } else {
-            *out = added;
-        }
-        *has_out = true;
-        Ok(())
+    let mut local = SiftScopeDeltaStatsC::default();
+    let st_ref = st_in.unwrap_or(&mut local);
+    let have = sift_rs_f2a_scope_object_cube_live(m, r, q, e, out, st_ref)?;
+    if st_ref.aborted {
+        *has_out = false;
+        return Ok(());
     }
+    let read = e.added_cube(r.scope_key, store_span(span_month(q.month))).inspect_err(|_| {
+        if have {
+            crate::f2::cube::cube::scube_free_inner(out);
+        }
+    })?;
+    let Some(mut added) = read else {
+        *has_out = have;
+        return Ok(());
+    };
+    if have {
+        let st = scube_merge_inner(out, &added);
+        crate::f2::cube::cube::scube_free_inner(&mut added);
+        if !st.is_ok() {
+            crate::f2::cube::cube::scube_free_inner(out);
+            return st;
+        }
+    } else {
+        *out = added;
+    }
+    *has_out = true;
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_scope_months_live(
     m: &SiftScopeMetaC,

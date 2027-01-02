@@ -11,7 +11,7 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::cube::{
     scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, shape_equal_ref,
     sift_rs_f2a_scube_sub_tracked, sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_merge,
-    sift_rs_f2a_smonth_merge_cube, sift_scube_bytes, sift_smonth_sort, smonth_get_inner,
+    sift_rs_f2a_smonth_merge_cube, sift_smonth_sort, smonth_get_inner,
 };
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge, sift_rs_f2a_sday_merge_cube,
@@ -168,33 +168,30 @@ fn sub_day_table(
     dr.retain_nonzero();
     true
 }
-unsafe fn add_leaves(
+fn add_leaves(
     all: &mut SiftScopeCubeAccC,
-    mo: *mut SiftScopeMonthTableC,
-    day: *mut SiftScopeDayTableC,
+    mut mo: Option<&mut SiftScopeMonthTableC>,
+    mut day: Option<&mut SiftScopeDayTableC>,
     l1_sh: SiftScopeShapeC,
     adds: &[SiftKeySubStateC],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_dirty_sub(0);
-        for ag in adds {
-            sift_rs_f2a_scube_merge_leaves(&mut *all, &ag.all)?;
-            if !mo.is_null() {
-                let mor = &mut *mo;
-                for ame in ag.months.entries() {
-                    let c = smonth_get_inner(mor, ame.month_id, l1_sh)?;
-                    let before = sift_scube_bytes(&*c);
-                    sift_rs_f2a_scube_merge_leaves(&mut *c, &ame.cube)?;
-                    let after = sift_scube_bytes(&*c);
-                    mor.bytes = mor.bytes.wrapping_add(after.wrapping_sub(before));
-                }
-            }
-            if !day.is_null() {
-                sift_rs_f2a_sday_merge(&mut *day, l1_sh, &ag.days)?;
+    sift_f2a_phase_visit_dirty_sub(0);
+    for ag in adds {
+        sift_rs_f2a_scube_merge_leaves(all, &ag.all)?;
+        if let Some(mor) = mo.as_deref_mut() {
+            for ame in ag.months.entries() {
+                let c = smonth_get_inner(mor, ame.month_id, l1_sh)?;
+                let before = crate::f2::cube::cube::sift_scube_bytes(c);
+                sift_rs_f2a_scube_merge_leaves(c, &ame.cube)?;
+                let after = crate::f2::cube::cube::sift_scube_bytes(c);
+                mor.bytes = mor.bytes.wrapping_add(after.wrapping_sub(before));
             }
         }
-        Ok(())
+        if let Some(day) = day.as_deref_mut() {
+            sift_rs_f2a_sday_merge(day, l1_sh, &ag.days)?;
+        }
     }
+    Ok(())
 }
 fn sub_cube_proj(
     dst: &mut SiftScopeCubeAccC,

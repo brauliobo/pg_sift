@@ -289,24 +289,24 @@ pub(crate) fn sift_rs_f2a_v3_dayrange_cube_with_root(
     *ok_out = v3_days_scan_with_root(m, &*r, excl_mode, lo_day, hi_day, meas_mask, DayTarget::Range(&mut *out))?;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2a_v3_days_cubes_with_root(
+pub(crate) fn sift_rs_f2a_v3_days_cubes_with_root(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     excl_mode: bool,
     lo_day: i32,
     hi_day: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
+    day: &mut [SiftScopeCubeAccC],
+    has: &mut [bool],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     *ok_out = v3_days_scan_with_root(
         m,
-        &*r,
+        r,
         excl_mode,
         lo_day,
         hi_day,
         crate::f2::cube::extrema::mm_all(),
-        DayTarget::Days(day, has),
+        DayTarget::Days(day.as_mut_ptr(), has.as_mut_ptr()),
     )?;
     Ok(())
 }

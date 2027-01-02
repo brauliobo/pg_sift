@@ -155,29 +155,26 @@ pub fn sift_sbld_release_written(k: &mut KeyAccC) {
     }
 }
 fn open_node_reset(kr: &mut KeyAccC, l1_shape: SiftScopeShapeC, release: bool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        kr.first_arrival = kr.narrivals;
-        kr.nrefs = 0;
-        kr.impure = false;
-        kr.mcount = 0;
-        kr.nmembers = 0;
-        kr.members_unknown = false;
-        if !release {
-            sift_scube_clear(&mut kr.l1_all);
-            sift_smonth_clear(&mut kr.l1_months);
-            sift_sday_clear(&mut kr.l1_days);
-            kr.l1_rows.len = 0;
-            if !kr.l1_excl.is_null() {
-                let ex = &mut *kr.l1_excl;
-                sift_scube_clear(&mut ex.all);
-                sift_smonth_clear(&mut ex.months);
-                sift_sday_clear(&mut ex.days);
-            }
-            return Ok(());
+    kr.first_arrival = kr.narrivals;
+    kr.nrefs = 0;
+    kr.impure = false;
+    kr.mcount = 0;
+    kr.nmembers = 0;
+    kr.members_unknown = false;
+    if !release {
+        sift_scube_clear(&mut kr.l1_all);
+        sift_smonth_clear(&mut kr.l1_months);
+        sift_sday_clear(&mut kr.l1_days);
+        kr.l1_rows.len = 0;
+        if let Some(ex) = kr.l1_excl_mut() {
+            sift_scube_clear(&mut ex.all);
+            sift_smonth_clear(&mut ex.months);
+            sift_sday_clear(&mut ex.days);
         }
-        sift_sbld_release_open_l1(kr);
-        sift_rs_f2a_scube_init_group(&mut kr.l1_all, l1_shape)
+        return Ok(());
     }
+    sift_sbld_release_open_l1(kr);
+    sift_rs_f2a_scube_init_group(&mut kr.l1_all, l1_shape)
 }
 pub fn sift_rs_f2a_sbld_fold_l1_to_l2(
     b: &mut crate::cube::abi::RustScopeBuild,

@@ -86,14 +86,16 @@ impl SiftScopeDayTableC {
     }
     #[inline]
     pub fn entry_and_leaves_mut(&mut self, idx: usize) -> (&mut SiftScopeDayEntryC, &mut [SiftScopeLeafAggC]) {
-        let de = &mut unsafe { opt_slice_mut(self.e, self.n as usize) }[idx];
-        let nm = usize::from(self.shape.nmeas);
-        let leaves = if nm == 0 || de.slot >= self.cap {
-            &mut []
-        } else {
-            unsafe { opt_slice_mut(self.meas.add((de.slot as usize) * nm), nm) }
-        };
-        (de, leaves)
+        unsafe {
+            let de = &mut opt_slice_mut(self.e, self.n as usize)[idx];
+            let nm = usize::from(self.shape.nmeas);
+            let leaves = if nm == 0 || de.slot >= self.cap {
+                &mut []
+            } else {
+                opt_slice_mut(self.meas.add((de.slot as usize) * nm), nm)
+            };
+            (de, leaves)
+        }
     }
     pub fn retain_nonzero(&mut self) {
         let s = self.entries_mut();
@@ -144,42 +146,44 @@ impl SiftScopeDayTableC {
         }
     }
     pub fn widen(&mut self, to: &SiftScopeShapeC) -> Result<(), SiftError> {
-        let from = u32::from(self.shape.nmeas);
-        let kept = crate::f2::cube::extrema::mm_low_bits(from);
-        let grown =
-            crate::f2::cube::extrema::mm_andnot(crate::f2::cube::extrema::mm_low_bits(u32::from(to.nmeas)), kept);
-        let new_nmeas = usize::from(to.nmeas);
-        let bytes = (self.cap as usize) * new_nmeas * size_of::<SiftScopeLeafAggC>();
-        let meas = unsafe { try_regrow_in(sift_pg_base::pg::context(ptr::null_mut()), ptr::null_mut(), bytes, false)? }
-            .as_ptr()
-            .cast::<SiftScopeLeafAggC>();
-        self.shape.nmeas = to.nmeas;
-        self.shape.float_meas = crate::f2::cube::extrema::mm_or(
-            crate::f2::cube::extrema::mm_and(self.shape.float_meas, kept),
-            crate::f2::cube::extrema::mm_and(to.float_meas, grown),
-        );
-        self.shape.bin_meas = crate::f2::cube::extrema::mm_or(
-            crate::f2::cube::extrema::mm_and(self.shape.bin_meas, kept),
-            crate::f2::cube::extrema::mm_and(to.bin_meas, grown),
-        );
         unsafe {
-            for i in 0..(self.n as usize) {
-                let entry = &*self.e.add(i);
-                let leaf = meas.add((entry.slot as usize) * new_nmeas);
-                if from > 0 && !self.meas.is_null() {
-                    sift_pg_base::guard::copy_opt(
-                        self.meas.add((entry.slot as usize) * (from as usize)),
-                        leaf,
-                        from as usize,
-                    );
+            let from = u32::from(self.shape.nmeas);
+            let kept = crate::f2::cube::extrema::mm_low_bits(from);
+            let grown =
+                crate::f2::cube::extrema::mm_andnot(crate::f2::cube::extrema::mm_low_bits(u32::from(to.nmeas)), kept);
+            let new_nmeas = usize::from(to.nmeas);
+            let bytes = (self.cap as usize) * new_nmeas * size_of::<SiftScopeLeafAggC>();
+            let meas = { try_regrow_in(sift_pg_base::pg::context(ptr::null_mut()), ptr::null_mut(), bytes, false)? }
+                .as_ptr()
+                .cast::<SiftScopeLeafAggC>();
+            self.shape.nmeas = to.nmeas;
+            self.shape.float_meas = crate::f2::cube::extrema::mm_or(
+                crate::f2::cube::extrema::mm_and(self.shape.float_meas, kept),
+                crate::f2::cube::extrema::mm_and(to.float_meas, grown),
+            );
+            self.shape.bin_meas = crate::f2::cube::extrema::mm_or(
+                crate::f2::cube::extrema::mm_and(self.shape.bin_meas, kept),
+                crate::f2::cube::extrema::mm_and(to.bin_meas, grown),
+            );
+            {
+                for i in 0..(self.n as usize) {
+                    let entry = &*self.e.add(i);
+                    let leaf = meas.add((entry.slot as usize) * new_nmeas);
+                    if from > 0 && !self.meas.is_null() {
+                        sift_pg_base::guard::copy_opt(
+                            self.meas.add((entry.slot as usize) * (from as usize)),
+                            leaf,
+                            from as usize,
+                        );
+                    }
+                    sift_sday_null_leaves(&self.shape, opt_slice_mut(leaf.cast(), new_nmeas), from, entry.row_count);
                 }
-                sift_sday_null_leaves(&self.shape, opt_slice_mut(leaf.cast(), new_nmeas), from, entry.row_count);
+                pfree(self.meas);
             }
-            pfree(self.meas);
+            self.meas = meas;
+            self.bytes += (self.cap as usize) * (new_nmeas - from as usize) * size_of::<SiftScopeLeafAggC>();
+            Ok(())
         }
-        self.meas = meas;
-        self.bytes += (self.cap as usize) * (new_nmeas - from as usize) * size_of::<SiftScopeLeafAggC>();
-        Ok(())
     }
 }
 

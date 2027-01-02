@@ -13,11 +13,8 @@ fn run_write(b: &mut RustScopeBuild, sp: &SiftBuildSpecSnapC) -> Result<(), sift
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.acc_cx);
         let mut flush_cx = ptr::null_mut();
-        let st = sift_f2a_allocset_exact_create(
-            sift_pg_base::pg::context(b.acc_cx),
-            c"scope run write key".as_ptr(),
-            &mut flush_cx,
-        );
+        let st =
+            sift_f2a_allocset_exact_create(sift_pg_base::pg::context(b.acc_cx), c"scope run write key", &mut flush_cx);
         if !st.is_ok() {
             return st;
         }
@@ -208,11 +205,7 @@ fn runs_merge_level(b: &mut RustScopeBuild, sp: &SiftBuildSpecSnapC, fan: u32) -
         let cur_at = b.raw_at;
         let next = (1 - cur_at) as usize;
         let mut merge_cx = ptr::null_mut();
-        sift_f2a_allocset_exact_create(
-            sift_pg_base::pg::context(b.run_cx),
-            c"scope run merge key".as_ptr(),
-            &mut merge_cx,
-        )?;
+        sift_f2a_allocset_exact_create(sift_pg_base::pg::context(b.run_cx), c"scope run merge key", &mut merge_cx)?;
         let st = raw_pool_init(b, sp, next);
         if !st.is_ok() {
             sift_f2a_mcxt_delete(merge_cx);
@@ -370,7 +363,7 @@ pub fn sift_rs_f2a_sbld_runs_end(b: &mut RustScopeBuild) -> Result<(), sift_host
         sift_rs_f2a_sbld_emit(b)
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_raw_open(
+pub fn sift_rs_f2a_sbld_raw_open(
     b: &crate::cube::abi::RustScopeBuild,
     out: &mut *mut SiftSbldRawIterState,
 ) -> Result<(), sift_host::SiftError> {

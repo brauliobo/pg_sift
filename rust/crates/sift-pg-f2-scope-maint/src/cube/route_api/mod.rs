@@ -102,7 +102,10 @@ pub(crate) unsafe fn sift_scope_latest(
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
 ) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_latest(m, r, n, filtered, e, out, from_ring, &mut *o)) }
+    unsafe {
+        let out_s = sift_pg_base::guard::opt_slice_mut(out, n as usize);
+        rs_out(0u32, |o| sift_rs_f2a_scope_latest(m, r, n, filtered, e, out_s, from_ring, o))
+    }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_latest_ring(
