@@ -387,16 +387,67 @@ pub(crate) struct ApCteRead {
     pub(crate) read: Ptr,
     pub(crate) found: bool,
 }
-pg_call!(cte_plan, sift_ap_cte_plan, (adaptive: Borrowed, query: Borrowed, plain: Borrowed), Ptr);
-pg_call!(cte_plan_context, sift_ap_cte_plan_context, (adaptive: Borrowed), Ptr);
-pg_action!(cte_memo_tables, sift_ap_cte_memo_tables, (memo: Borrowed));
-pg_call!(cte_read_enter, sift_ap_cte_read_enter, (memo: Borrowed, owner: Borrowed, cte: Borrowed), ApCteRead);
-pg_action!(cte_mark, sift_ap_cte_mark, (walk: Borrowed, owner: Borrowed, cte: Borrowed, read: Borrowed));
+#[inline]
+pub(crate) fn cte_plan(adaptive: NodeOpt<'_>, query: NodeOpt<'_>, plain: NodeOpt<'_>) -> Result<Ptr, SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_plan(
+        adaptive.as_ptr().cast(),
+        query.as_ptr().cast(),
+        plain.as_ptr().cast(),
+    )
+}
+#[inline]
+pub(crate) fn cte_plan_context(adaptive: NodeOpt<'_>) -> Result<Ptr, SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_plan_context(adaptive.as_ptr().cast())
+}
+#[inline]
+pub(crate) fn cte_memo_tables(memo: NodeOpt<'_>) -> Result<(), SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_memo_tables(memo.as_ptr().cast())
+}
+#[inline]
+pub(crate) fn cte_read_enter(memo: NodeOpt<'_>, owner: NodeOpt<'_>, cte: NodeOpt<'_>) -> Result<ApCteRead, SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_read_enter(
+        memo.as_ptr().cast(),
+        owner.as_ptr().cast(),
+        cte.as_ptr().cast(),
+    )
+}
+#[inline]
+pub(crate) fn cte_mark(
+    walk: NodeOpt<'_>,
+    owner: NodeOpt<'_>,
+    cte: NodeOpt<'_>,
+    read: NodeOpt<'_>,
+) -> Result<(), SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_mark(
+        walk.as_ptr().cast(),
+        owner.as_ptr().cast(),
+        cte.as_ptr().cast(),
+        read.as_ptr().cast(),
+    )
+}
 pub(crate) type RelationStatsHook = unsafe extern "C" fn(*mut sift_abi::HostPlannerInfo, Ptr, i16, Ptr) -> bool;
 type StatsHook = Option<RelationStatsHook>;
-pg_call!(swap_relation_stats_hook, sift_ap_cte_swap_relation_stats_hook, (hook: StatsHook), StatsHook);
-pg_action!(cte_member_col, sift_ap_cte_member_col, (plan: Borrowed, attno: i32, column: Ptr));
-pg_call!(cte_datum_resolver, sift_ap_cte_datum_resolver, (), Option<crate::plan::abi::rewrite::ResolveColumn>);
-pg_call!(cte_unnest_elems, sift_ap_cte_unnest_elems, (plan: Borrowed, node: Borrowed), Ptr);
-pg_action!(cte_copy_att, sift_ap_cte_copy_att, (dst: Ptr, index: i64, src: Ptr, attribute: i64));
-pg_action!(cte_test_inval, sift_ap_cte_test_inval, (relid: u32, index: Ptr));
+#[inline]
+pub(crate) fn swap_relation_stats_hook(hook: StatsHook) -> Result<StatsHook, SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::swap_relation_stats_hook(hook)
+}
+#[inline]
+pub(crate) fn cte_member_col(plan: NodeOpt<'_>, attno: i32, column: Ptr) -> Result<(), SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_member_col(plan.as_ptr().cast(), attno, column)
+}
+#[inline]
+pub(crate) fn cte_datum_resolver() -> Result<Option<crate::plan::abi::rewrite::ResolveColumn>, SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_datum_resolver()
+}
+#[inline]
+pub(crate) fn cte_unnest_elems(plan: NodeOpt<'_>, node: NodeOpt<'_>) -> Result<Ptr, SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_unnest_elems(plan.as_ptr().cast(), node.as_ptr().cast())
+}
+#[inline]
+pub(crate) fn cte_copy_att(dst: Ptr, index: i64, src: Ptr, attribute: i64) -> Result<(), SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_copy_att(dst, index, src, attribute)
+}
+#[inline]
+pub(crate) fn cte_test_inval(relid: u32, index: Ptr) -> Result<(), SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_test_inval(relid, index)
+}

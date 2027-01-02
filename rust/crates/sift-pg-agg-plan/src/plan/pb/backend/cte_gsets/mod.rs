@@ -34,20 +34,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 unsafe extern "C" {
-    safe fn sift_ap_planner_hook<'a>(
-        parse: Option<PgRef<'a, PgNode>>,
-        sql: *const core::ffi::c_char,
-        cursor_options: c_int,
-        params: Option<PgRef<'a, PgNode>>,
-        out: &mut Option<PgRef<'a, PgNode>>,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-    safe fn sift_ap_cte_mark_scannable<'a>(
-        query: Option<PgRef<'a, PgNode>>,
-        walk: &mut crate::plan::ir::emit::CCteWalk,
-        out: &mut PgListRef<'a, sift_pg_sys::pg::Node>,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn deparse_context_for(alias: *const core::ffi::c_char, relid: u32) -> *mut c_void;
 }
 #[derive(Debug)]
@@ -158,11 +144,13 @@ pub(crate) fn copy_reader<'a>(
     pp: crate::plan::pb::cte::PlannerParams<'a>,
 ) -> Result<Option<PgRef<'a, PgNode>>, SiftError> {
     let sql = pp.query_string.map_or(ptr::null(), |s| s.as_ptr());
-    let mut plan = None;
-    sift_pg_base::guard::call_host(|err| {
-        sift_ap_planner_hook(pp.parse, sql, pp.cursor_options as c_int, pp.bound_params, &mut plan, err)
-    })?;
-    Ok(plan)
+    let plan = crate::plan_path_pg::hybrid::cte_explain::planner_hook(
+        pp.parse.as_ptr(),
+        sql,
+        pp.cursor_options as c_int,
+        pp.bound_params.as_ptr(),
+    )?;
+    Ok(unsafe { PgRef::from_raw(plan) })
 }
 pub(crate) fn move_readers(query: Option<PgRef<'_, PgNode>>) -> Result<(), SiftError> {
     sift_plan_ir::cte::scan_driver::run_move_readers(&mut crate::plan::bridge::pg_ast::PgCteHost::default(), query)
@@ -180,9 +168,9 @@ pub(crate) fn init_walk<'a>(
         pg::free_list(state.keep_materialized)?;
         state.keep_materialized = crate::plan::cte::exports::prepare_filters_impl(query, false)?.as_ptr();
     }
-    let mut out = PgListRef::default();
-    sift_pg_base::guard::call_host(|err| sift_ap_cte_mark_scannable(query, state, &mut out, err))?;
-    Ok(out)
+    let out =
+        crate::plan_path_pg::hybrid::cte_explain::cte_mark_scannable(query.as_ptr(), ptr::from_mut(state).cast())?;
+    Ok(unsafe { PgListRef::from_raw(out.cast()) })
 }
 pub(crate) struct ReadCteResult<'a> {
     pub(crate) bc: Vec<i32>,

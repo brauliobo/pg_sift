@@ -288,13 +288,9 @@ pub(crate) fn range_clause_selec(
     crate::plan::fields::write_fields!(ri, norm_selec = ns_val, outer_selec = ns_val);
     Ok(())
 }
-unsafe extern "C" {
-    safe fn sift_ap_card_zone(stats: CardStatsView<'_>, leaf: u32, column: u32, out: &mut [u64; 4]);
-}
 /// The rows that are null, the flags, and the lowest and highest value of `column` in the sample of `leaf`.
 pub(crate) fn range_stats(stats: CardStatsView<'_>, leaf: u32, column: u32) -> (u64, u64, i64, i64) {
-    let mut out = [0u64; 4];
-    sift_ap_card_zone(stats, leaf, column, &mut out);
+    let out = crate::plan_path_pg::hybrid::card_zone(stats.as_ptr().cast(), leaf, column);
     (out[0], out[1], out[2] as i64, out[3] as i64)
 }
 pub(crate) fn range_bound(

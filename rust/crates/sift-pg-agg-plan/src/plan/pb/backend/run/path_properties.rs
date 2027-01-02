@@ -11,37 +11,14 @@ use crate::plan::pb::backend::abi::{Refusal, ScopeDeclarations, ScopeRelation, S
 use crate::plan::pb::backend::run::*;
 use crate::plan::tail::plan::place_date_shift_keys;
 use core::ffi::CStr;
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::PgNode;
 use sift_agg_exec::bounds::Range;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::externs::{cstring_to_text_with_len, tuplestore_putvalues};
-use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{exprs, guard, pg_try_call};
 use sift_pg_sys::pg::{PlannedStmt, get_am_name, pnstrdup};
-unsafe extern "C" {
-    safe fn sift_ap_refusal_notice(
-        slug: *const core::ffi::c_char,
-        reason: *const core::ffi::c_char,
-        reason_len: i32,
-        arm: *const core::ffi::c_char,
-        arm_len: i32,
-        action: *const core::ffi::c_char,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-    safe fn sift_ap_define_refusal_gucs(err: &mut SiftErrBuf) -> SiftStatus;
-    safe fn sift_ap_card_ensure_col(stats: NodeOpt<'_>, column: u32, err: &mut SiftErrBuf) -> SiftStatus;
-    safe fn sift_ap_qual_sel(
-        stmt: Option<PgRef<'_, PlannedStmt>>,
-        qual: PgListRef<'_, sys::Node>,
-        relid: u32,
-        rti: u32,
-        selectivity: &mut f64,
-        tuples: &mut f64,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 pub(crate) struct WhyRow<'a> {
     pub(crate) rows: ResultRows<'a>,
     pub(crate) name: &'a str,
@@ -196,9 +173,14 @@ pub(crate) struct RefusalNotice {
 impl RefusalNotice {
     pub(crate) fn execute(self) -> Result<(), SiftError> {
         let (reason_len, name_len) = (self.reason_len as i32, self.name_len as i32);
-        call_host(|err| {
-            sift_ap_refusal_notice(self.slug, self.reason, reason_len, self.name, name_len, self.action, err)
-        })
+        crate::plan_path_pg::hybrid::cte_explain::refusal_notice(
+            self.slug,
+            self.reason,
+            reason_len,
+            self.name,
+            name_len,
+            self.action,
+        )
     }
 }
 /// Checks that the user may read what the statement reads.
@@ -387,7 +369,7 @@ pub(crate) fn shift_date<'a>(base: NodeOpt<'a>, shift: NodeOpt<'a>) -> Result<No
     Ok(unsafe { PgRef::from_raw(expr) })
 }
 pub(crate) fn card_ensure_col(stats: NodeOpt<'_>, col: u64) -> Result<(), SiftError> {
-    call_host(|err| sift_ap_card_ensure_col(stats, col as u32, err))
+    crate::plan_path_pg::hybrid::card_ensure_col(stats, col as u32)
 }
 pub(crate) fn plan_qual_sel(
     stmt: Option<PgRef<'_, PlannedStmt>>,
@@ -395,9 +377,12 @@ pub(crate) fn plan_qual_sel(
     scan: u64,
     rel: u64,
 ) -> Result<(f64, f64), SiftError> {
-    let (mut selectivity, mut tuples) = (0.0f64, 0.0f64);
-    call_host(|err| sift_ap_qual_sel(stmt, qual, rel as u32, scan as u32, &mut selectivity, &mut tuples, err))?;
-    Ok((selectivity, tuples))
+    crate::plan_path_pg::hybrid::cte_explain::qual_sel(
+        stmt.as_ptr().cast(),
+        qual.as_ptr().cast(),
+        rel as u32,
+        scan as u32,
+    )
 }
 pub(crate) fn record_refusal(why: u32) -> Result<(), SiftError> {
     pg_try_call(|| sift_stats_refusal(why as i32, -1))?;
@@ -472,6 +457,6 @@ pub(crate) fn append_quals<'a>(
     items.into_iter().try_fold(left, |list, item| crate::plan::pb::pg_lappend_ref(list, Some(item)))
 }
 pub(crate) fn refuse_init_pg() -> Result<(), SiftError> {
-    call_host(|err| sift_ap_define_refusal_gucs(err))
+    crate::plan_path_pg::hybrid::cte_explain::define_refusal_gucs()
 }
 use crate::pg::opt_abi;

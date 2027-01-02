@@ -4,6 +4,8 @@
 #include "utils/typcache.h"
 #include <math.h>
 #include "access/table.h"
+#include "catalog/pg_aggregate.h"
+#include "catalog/pg_proc.h"
 #include "catalog/pg_proc_d.h"
 #include "parser/scansup.h"
 #include "utils/datetime.h"
@@ -16,11 +18,13 @@
 #include "agg/ffi.h"
 #include "agg/accumulator.h"
 #include "agg/expr/pg.h"
+#include "agg/gen/gen.h"
 #include "agg/star/ffi.h"
 #include "agg/two/ffi.h"
 #include "col/ffi.h"
 #include "core/ffi.h"
 #include "core/runtime.h"
+#include "postgres/pg_plan.h"
 #include "postgres/pg_exec_group.h"
 #include "executor/spi.h"
 #include "table/f1/ffi.h"
@@ -717,3 +721,104 @@ SiftStatus sift_table_pg_reindex_ready(Oid in_oid, TransactionId in_xid, bool *o
 			ReleaseSysCache(t);
 		*out_value = ok;
 	); }
+
+static FunctionCallInfo
+ap_gen_init_fn(Oid fn, Expr *e, FmgrInfo *fi, int nargs, Oid coll, AggState *as)
+{
+	FunctionCallInfo fc = palloc0(SizeForFunctionCallInfo(nargs));
+	fmgr_info(fn, fi);
+	if (e)
+		fmgr_info_set_expr((Node *) e, fi);
+	InitFunctionCallInfoData(*fc, fi, nargs, coll, (Node *) as, NULL);
+	return fc;
+}
+static Datum
+ap_gen_invoke(AggGen *gen, AggGenAgg *ga, FunctionCallInfo fc, bool is_final, bool switch_tmp, bool *isnull)
+{
+	MemoryContext old = switch_tmp ? MemoryContextSwitchTo(gen->tmp->ecxt_per_tuple_memory) : CurrentMemoryContext;
+	Datum		res;
+	gen->as->curpertrans = is_final ? NULL : &ga->pertrans;
+	gen->as->curperagg = is_final ? &ga->peragg : NULL;
+	gen->as->curaggcontext = ga->cx;
+	fc->isnull = false;
+	res = FunctionCallInvoke(fc);
+	*isnull = fc->isnull;
+	if (switch_tmp)
+		MemoryContextSwitchTo(old);
+	return res;
+}
+static void
+ap_e_s1_gen(ApStarBuild *a)
+{
+	uint64		sub = a->action;
+	AggGen	   *gen = (AggGen *) a->aggregate;
+	AggGenAgg  *ga = (AggGenAgg *) a->context;
+	if (sub == 0)
+	{
+		HeapTuple	tup = SearchSysCache1(AGGFNOID, ObjectIdGetDatum((Oid) a->final_fn));
+		HeapTuple	proc = SearchSysCache1(PROCOID, ObjectIdGetDatum((Oid) a->final_fn));
+		Form_pg_aggregate ag;
+		bool		inull = true;
+		Datum		txt;
+		SIFT_INVARIANT(HeapTupleIsValid(tup) && HeapTupleIsValid(proc), "cache lookup failed for aggregate %u", (Oid) a->final_fn);
+		ag = (Form_pg_aggregate) GETSTRUCT(tup);
+		txt = SysCacheGetAttr(AGGFNOID, tup, Anum_pg_aggregate_agginitval, &inull);
+		if (!inull)
+			txt = PointerGetDatum(DatumGetTextPCopy(txt));
+		*a = (ApStarBuild) {
+			.action = ag->aggtransfn,
+			.final_fn = ag->aggfinalfn,
+			.combine_fn = ag->aggcombinefn,
+			.serialize_fn = ag->aggserialfn,
+			.deserialize_fn = ag->aggdeserialfn,
+			.transition_type = ag->aggtranstype,
+			.final_extra = ag->aggfinalextra,
+			.owner = ((Form_pg_proc) GETSTRUCT(proc))->proowner,
+			.kind = (int64) txt,
+			.index = inull,
+			.object_aggregate = OBJECT_AGGREGATE,
+			.object_function = OBJECT_FUNCTION
+		};
+		ReleaseSysCache(proc);
+		ReleaseSysCache(tup);
+	}
+	else if (sub == 7)
+		a->aggregate = ap_gen_init_fn((Oid) a->final_fn, (Expr *) a->aggregate, (FmgrInfo *) a->context, (int) a->kind, (Oid) a->combine_fn, (AggState *) a->input);
+	else if (sub == 8)
+	{
+		bool		nl = false;
+		a->action = (uint64) ap_gen_invoke(gen, ga, (FunctionCallInfo) a->input, a->final_fn != 0, a->combine_fn != 0, &nl);
+		a->final_fn = nl;
+	}
+	else if (sub == 9)
+	{
+		bool		rw = DatumIsReadWriteExpandedObject((Datum) a->final_fn, false, (int16) a->kind);
+		a->action = rw && MemoryContextGetParent(DatumGetEOHP((Datum) a->final_fn)->eoh_context) == (MemoryContext) a->aggregate;
+		a->final_fn = rw;
+	}
+	else if (sub == 2)
+	{
+		AggAcc	   *acc = (AggAcc *) a->input;
+		bool		an = (acc->n & AGGGEN_NULL) != 0;
+		ga->ffc->args[0].value = MakeExpandedObjectReadOnly((Datum) acc->v0, an, ga->tlen);
+		ga->ffc->args[0].isnull = an;
+		*a = (ApStarBuild) {.action = (uint64) ga->nfinal | ((uint64) ga->ndirect << 16) | ((uint64) ga->finalfn.fn_strict << 32), .final_fn = an, .combine_fn = 1};
+	}
+	else if (sub == 5)
+	{
+		SiftAggGroup *g = (SiftAggGroup *) a->aggregate;
+		if (a->kind == 0)
+			*a = (ApStarBuild) {
+				.aggregate = &g->set[a->final_fn].plain[a->combine_fn],
+				.action = (uint64) g->set[a->final_fn].nk | ((uint64) g->set[a->final_fn].plain_row << 32),
+				.final_fn = g->set[a->final_fn].ht.capacity,
+				.combine_fn = g->off[a->combine_fn]
+			};
+		else
+		{
+			uint32		nx = sift_ht_next_occupied(&g->set[a->final_fn].ht, (uint32) a->combine_fn);
+			*a = nx < g->set[a->final_fn].ht.capacity ? (ApStarBuild) {.aggregate = sift_ht_ext(&g->set[a->final_fn].ht, &g->set[a->final_fn].ht.slots[nx]) + a->serialize_fn, .action = 1, .final_fn = nx} : (ApStarBuild) {0};
+		}
+	}
+}
+AP_PG_CALL(sift_ap_star_build, (ApStarBuild *a, SiftErrBuf *err), ap_e_s1_gen(a))

@@ -6,10 +6,14 @@
 #include "access/skey.h"
 #include "access/tupdesc.h"
 #include "access/visibilitymapdefs.h"
+#include "catalog/pg_aggregate.h"
 #include "catalog/pg_attribute.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_constraint.h"
+#include "catalog/pg_depend.h"
 #include "catalog/pg_index.h"
 #include "catalog/pg_type_d.h"
+#include "commands/prepare.h"
 #include "common/relpath.h"
 #include "executor/tuptable.h"
 #include "fmgr.h"
@@ -33,8 +37,10 @@
 #if PG_VERSION_NUM >= 180000
 #include "storage/aio_internal.h"
 #define SIFT_AIO_HANDED_OUT_IO offsetof(PgAioBackend, handed_out_io)
+#define SIFT_CC_ENFORCED offsetof(ConstrCheck, ccenforced)
 #else
 #define SIFT_AIO_HANDED_OUT_IO 0
+#define SIFT_CC_ENFORCED 0
 #endif
 #include "pgstat.h"
 #include "tcop/pquery.h"
@@ -63,6 +69,8 @@ typedef struct SiftSlotShell {
 } SiftSlotShell;
 #define SIFT_JOIN_LEFT JOIN_LEFT
 #define SIFT_JOIN_RIGHT JOIN_RIGHT
+#define SIFT_SYSCACHE_AMOID AMOID
+#define SIFT_SIZE_CONSTR_CHECK sizeof(ConstrCheck)
 #if PG_VERSION_NUM >= 190000
 typedef const IndexAmRoutine *SiftIndexAmRoutinePtr;
 #else

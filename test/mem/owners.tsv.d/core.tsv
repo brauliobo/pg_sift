@@ -131,13 +131,10 @@ postgres/rt/hooks.c	read	sift_vis_host_read_vm_buf sift_vis_host_stream_next_buf
 postgres/rt/util.c	allocate	sift_util_alloc_huge_aligned sift_util_mcxt_register_cb
 postgres/rt/util.c	loop	sift_util_raise
 postgres/plan/path/cte.c	allocate	ap_e_s1_exec
-postgres/plan/path/hybrid.c	allocate	ap_gen_init_fn
+postgres/plan/path/rel.c	allocate	ap_gen_init_fn
 postgres/plan/path/cte.c	callback	ap_hyb_agg_exec ap_hyb_pathlist_hook ap_hyb_upper_hook ap_semi_planner
 postgres/plan/path/rel.c	loop	ap_recfn_open_body
 postgres/plan/path/rel.c	loop*3	ap_win_feed_next
-postgres/plan/path/hybrid.c	allocate	ap_d_s1_plan ap_s1_compile_quals
-postgres/plan/path/hybrid.c	allocate*2	ap_qual_sel
-postgres/plan/path/hybrid.c	loop*2	ap_d_scope_cat
 postgres/plan/path/cte.c	callback	ap_push_exec order_pathlist_c
 postgres/plan/path/cte.c	loop*4	sift_add_path
 postgres/plan/path/cte.c	sql	sift_agg_explain_why sift_agg_refusal_slugs

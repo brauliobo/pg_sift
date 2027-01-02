@@ -52,34 +52,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub fn pg_plan_queries(qts: *mut c_void, sql: *const c_void, copts: c_int, pms: *mut c_void) -> *mut c_void;
     pub fn ExecCheckPermissions(rt: *mut c_void, pi: *mut c_void, erep: bool) -> bool;
-    safe fn sift_ap_scope_option_error(
-        option: *const c_char,
-        problem: *const c_char,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-    safe fn sift_ap_explain_parse<'a>(
-        fcinfo: &'a sift_abi::HostCallInfo,
-        raw: &mut Option<PgRef<'a, sys::RawStmt>>,
-        sql: &mut Option<PgRef<'a, c_char>>,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-    safe fn sift_ap_explain_prepared(
-        execute: PgRef<'_, sys::Node>,
-        sql: *const c_char,
-        out: &mut [*mut PgNode; 7],
-        nparams: &mut i64,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-    safe fn sift_ap_replan<'a>(
-        raw: Option<PgRef<'a, sys::RawStmt>>,
-        sql: *const c_char,
-        types: *const u32,
-        ntypes: c_int,
-        params: Option<PgRef<'a, sys::ParamListInfoData>>,
-        out: &mut Option<PgRef<'a, sys::PlannedStmt>>,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-    safe fn sift_ap_release_plan(cached: *mut PgNode, estate: *mut PgNode, err: &mut SiftErrBuf) -> SiftStatus;
 }
 fn scope_relation(v: &ScopeRelDecl) -> Result<super::abi::ScopeRelation, SiftError> {
     use sift_pg_base::pg::gateway::pstrdup_checked;
@@ -215,7 +187,7 @@ pub(crate) fn parameter_value<'a>(param: PgRef<'a, sys::Param>) -> Result<Expr<'
 }
 /// Raises that the scope option `option` is wrong.
 pub(crate) fn scope_error(option: &core::ffi::CStr, problem: &core::ffi::CStr) -> Result<(), SiftError> {
-    sift_pg_base::guard::call_host(|err| sift_ap_scope_option_error(option.as_ptr(), problem.as_ptr(), err))
+    crate::plan_path_pg::hybrid::cte_explain::scope_option_error(option.as_ptr(), problem.as_ptr())
 }
 /// The variables and window calls of the expressions, as a new list.
 pub(crate) fn window_vars<'a>(expr: PgListRef<'a, sys::Node>) -> Result<PgListRef<'a, sys::Node>, SiftError> {
@@ -389,10 +361,10 @@ fn start_result(
 /// Parses the statement that `sift.explain_why` was given and starts its result: the raw statement, its text, its
 /// node, the tuplestore and its descriptor, and the current memory.
 pub(crate) fn explain_input(fcinfo: &sift_abi::HostCallInfo) -> Result<ExplainInput<'_>, SiftError> {
-    let (mut raw, mut sql) = (None, None);
-    sift_pg_base::guard::call_host(|err| sift_ap_explain_parse(fcinfo, &mut raw, &mut sql, err))?;
-    let raw = raw.ok_or_else(|| SiftError::invariant("missing parsed statement"))?;
-    let sql = sql.ok_or_else(|| SiftError::invariant("missing parsed SQL"))?;
+    let (raw, sql) =
+        crate::plan_path_pg::hybrid::cte_explain::explain_parse(core::ptr::from_ref(fcinfo).cast_mut().cast())?;
+    let raw = unsafe { PgRef::from_raw(raw.cast()) }.ok_or_else(|| SiftError::invariant("missing parsed statement"))?;
+    let sql = unsafe { PgRef::from_raw(sql.cast_mut()) }.ok_or_else(|| SiftError::invariant("missing parsed SQL"))?;
     let rows = start_result(fcinfo, |n| {
         let types: &[u32] = match n {
             6 => &[25, 16, 25, 25, 701, 701],
@@ -416,10 +388,12 @@ pub(crate) fn prepared_plan(
     input: &ExplainInput<'_>,
     visit: impl FnOnce(ExplainPlan<'_>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let (mut plan, mut nparams) = ([core::ptr::null_mut::<PgNode>(); 7], 0i64);
-    sift_pg_base::guard::call_host(|err| {
-        sift_ap_explain_prepared(input.stmt, input.query.as_ptr(), &mut plan, &mut nparams, err)
-    })?;
+    let mut plan = [core::ptr::null_mut::<PgNode>(); 7];
+    let nparams = crate::plan_path_pg::hybrid::cte_explain::explain_prepared(
+        input.stmt.as_ptr().cast(),
+        input.query.as_ptr(),
+        &mut plan,
+    )?;
     let [raw, sql, statements, types, params, cached, estate] = plan;
     let result = unsafe {
         visit(ExplainPlan {
@@ -430,15 +404,18 @@ pub(crate) fn prepared_plan(
             params: PgRef::from_raw(params.cast()),
         })
     };
-    result.and(sift_pg_base::guard::call_host(|err| sift_ap_release_plan(cached, estate, err)))
+    result.and(crate::plan_path_pg::hybrid::cte_explain::release_plan(cached, estate))
 }
 pub(crate) fn replan<'a>(input: &ExplainPlan<'a>) -> Result<Option<PgRef<'a, sys::PlannedStmt>>, SiftError> {
     let sql = input.sql.map_or(ptr::null(), |s| s.as_ptr());
-    let mut plan = None;
-    sift_pg_base::guard::call_host(|err| {
-        sift_ap_replan(input.raw, sql, input.types.as_ptr(), input.types.len() as i32, input.params, &mut plan, err)
-    })?;
-    Ok(plan)
+    let plan = crate::plan_path_pg::hybrid::cte_explain::replan(
+        input.raw.as_ptr().cast(),
+        sql,
+        input.types.as_ptr(),
+        input.types.len() as i32,
+        input.params.as_ptr().cast(),
+    )?;
+    Ok(unsafe { PgRef::from_raw(plan.cast()) })
 }
 pub(crate) fn array_count(value: PgRef<'_, sys::Const>) -> Result<u32, SiftError> {
     Ok(pg::array_info(value.constvalue() as u64)?.count.max(0) as u32)

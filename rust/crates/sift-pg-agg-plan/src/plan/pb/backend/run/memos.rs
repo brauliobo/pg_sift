@@ -12,23 +12,14 @@ use crate::plan::host::scope::run::sift_scope_legs_find;
 use crate::plan::host::{pg, snapshot};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::handles::SiftScopeSpecs;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::MemoryContextMemAllocated;
-use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef, pg_try_call};
 
-unsafe extern "C" {
-    safe fn sift_ap_specs_memo() -> *mut c_void;
-    safe fn sift_ap_specs_memo_register();
-    safe fn sift_ap_specs_memo_next(slot: &mut c_int, err: &mut SiftErrBuf) -> SiftStatus;
-    safe fn sift_ap_legs_memo() -> *mut c_void;
-    safe fn sift_ap_legs_memo_begin(generation: &mut u64, err: &mut SiftErrBuf) -> SiftStatus;
-    safe fn sift_ap_legs_memo_valid(generation: u64, valid: &mut bool, err: &mut SiftErrBuf) -> SiftStatus;
-    safe fn sift_ap_legs_memo_next(slot: &mut c_int, err: &mut SiftErrBuf) -> SiftStatus;
-}
+use crate::plan_path_pg::hybrid as hyb;
 
 #[repr(C)]
 #[derive(Debug)]
@@ -104,7 +95,7 @@ pub(crate) fn cached_specs<'a>(
     index: &'a HostRel,
     text: &core::ffi::CStr,
 ) -> Result<Option<PgRef<'a, SiftScopeSpecs>>, SiftError> {
-    let slots = sift_ap_specs_memo().cast::<SpecsMemoSlot>();
+    let slots = hyb::specs_memo().cast::<SpecsMemoSlot>();
     // SAFETY: the option is a string, and the memo has eight slots whose texts live in their memory.
     unsafe {
         let target = text.to_bytes();
@@ -125,7 +116,7 @@ pub(crate) fn cached_specs<'a>(
 
 /// The memory for specs that `publish_specs` will keep.
 pub(crate) fn specs_context(parent: McxtRef<'_>) -> Result<McxtRef<'_>, SiftError> {
-    sift_ap_specs_memo_register();
+    hyb::specs_memo_register();
     cache_context(parent, c"sift cache scope specs")
 }
 
@@ -136,11 +127,10 @@ pub(crate) fn publish_specs<'a>(
     specs: PgRef<'a, SiftScopeSpecs>,
 ) -> Result<(), SiftError> {
     let text = context.switch(|| sift_pg_base::pg::gateway::pstrdup_checked(text))?;
-    let mut slot = 0 as c_int;
-    call_host(|err| sift_ap_specs_memo_next(&mut slot, err))?;
-    // SAFETY: C gives the number of one of its slots.
+    let slot = hyb::specs_memo_next()?;
+    // SAFETY: memo gives the number of one of its slots.
     let (s, memo) = unsafe {
-        let s = &mut sift_pg_base::guard::opt_slice_mut(sift_ap_specs_memo().cast::<SpecsMemoSlot>(), 8)[slot as usize];
+        let s = &mut sift_pg_base::guard::opt_slice_mut(hyb::specs_memo().cast::<SpecsMemoSlot>(), 8)[slot as usize];
         let memo = PgRef::from_raw(ptr::from_mut(s).cast());
         (s, memo)
     };
@@ -158,9 +148,8 @@ pub(crate) fn cached_legs(
     scope: i32,
     legs: &mut [CSiftScopeLeg; 2],
 ) -> Result<(Option<i32>, u64), SiftError> {
-    let mut generation = 0u64;
-    call_host(|err| sift_ap_legs_memo_begin(&mut generation, err))?;
-    let slots = sift_ap_legs_memo().cast::<LegsMemoSlot>();
+    let generation = hyb::legs_memo_begin()?;
+    let slots = hyb::legs_memo().cast::<LegsMemoSlot>();
     for s in unsafe { sift_pg_base::guard::opt_slice_mut(slots, 4) } {
         if !s.cx.is_null() && s.gen_id == generation && s.index == rel && s.scope == scope {
             s.used = tick()?;
@@ -191,8 +180,7 @@ pub(crate) fn find_legs(
         via_btree: leg.via_btree,
         via_pred: leg.via_pred,
     });
-    let mut valid = false;
-    call_host(|err| sift_ap_legs_memo_valid(generation, &mut valid, err))?;
+    let valid = hyb::legs_memo_valid(generation)?;
     Ok((found, valid))
 }
 
@@ -204,9 +192,8 @@ pub(crate) fn publish_legs(
     legs: &[CSiftScopeLeg; 2],
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut slot = 0 as c_int;
-        call_host(|err| sift_ap_legs_memo_next(&mut slot, err))?;
-        let slot = sift_ap_legs_memo().cast::<LegsMemoSlot>().wrapping_add(slot as usize);
+        let slot = hyb::legs_memo_next()?;
+        let slot = hyb::legs_memo().cast::<LegsMemoSlot>().wrapping_add(slot as usize);
         let (context, switched) = {
             let context = cache_context(sift_pg_base::pg::context(ptr::null_mut()), c"sift cache scope legs")?;
             let switched = sift_pg_base::pg::PgMcxtGuard::switch(context.as_ptr());

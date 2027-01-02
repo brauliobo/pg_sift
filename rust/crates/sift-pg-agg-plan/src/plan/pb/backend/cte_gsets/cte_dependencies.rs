@@ -8,7 +8,7 @@ use crate::plan::host::scope::run::CteKey;
 use crate::plan::host::scope::run::hash_search;
 use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::{HostMemCtx, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::externs::{hash_seq_init, hash_seq_search};
 use sift_pg_base::pg::pg_try_call;
@@ -16,22 +16,6 @@ use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist_fences::DeferredFence;
 
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
-
-unsafe extern "C" {
-    safe fn sift_ap_adaptive_plan<'a>(
-        parse: NodeOpt<'a>,
-        sql: *const core::ffi::c_char,
-        cursor_options: c_int,
-        params: NodeOpt<'a>,
-        snapshot: NodeOpt<'a>,
-        plan_cx: CxOpt<'a>,
-        caller_cx: CxOpt<'a>,
-        plain: NodeOpt<'a>,
-        rewritten: NodeOpt<'a>,
-        out: &mut NodeOpt<'a>,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 
 use sift_pg_base::zero::FromZeros;
 impl CCteWalk {
@@ -162,23 +146,18 @@ pub(crate) fn copy_values<'a>(
     rewritten: NodeOpt<'a>,
 ) -> Result<NodeOpt<'a>, sift_host::SiftError> {
     let sql = pp.query_string.map_or(ptr::null(), |s| s.as_ptr());
-    let mut plan = None;
-    sift_pg_base::guard::call_host(|err| {
-        sift_ap_adaptive_plan(
-            pp.parse,
-            sql,
-            pp.cursor_options as c_int,
-            pp.bound_params,
-            alt_snap,
-            plan_cx,
-            caller_cx,
-            plain,
-            rewritten,
-            &mut plan,
-            err,
-        )
-    })?;
-    Ok(plan)
+    let plan = crate::plan_path_pg::hybrid::cte_explain::adaptive_plan(
+        pp.parse.as_ptr(),
+        sql,
+        pp.cursor_options as c_int,
+        pp.bound_params.as_ptr(),
+        alt_snap.as_ptr(),
+        plan_cx.as_ptr().cast(),
+        caller_cx.as_ptr().cast(),
+        plain.as_ptr(),
+        rewritten.as_ptr(),
+    )?;
+    Ok(unsafe { PgRef::from_raw(plan) })
 }
 pub(crate) fn local_walk(
     query: NodeOpt<'_>,

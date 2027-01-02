@@ -15,15 +15,30 @@ macro_rules! pg_operation {
         }
     };
 }
-pg_operation!(index_relation, sift_ap_cte_index_relation, ApCtePredicate);
-pg_operation!(runs_agg, sift_ap_cte_runs_agg, ApCtePredicate);
-pg_operation!(column_scale, sift_ap_cte_column_scale, ApCtePredicate);
-pg_operation!(pg_scope_catalog, sift_ap_scope_catalog, ApScopeCatalog);
+#[inline]
+pub(crate) fn index_relation(a: &mut ApCtePredicate) -> Result<(), SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_index_relation(a)
+}
+#[inline]
+pub(crate) fn runs_agg(a: &mut ApCtePredicate) -> Result<(), SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_runs_agg(a)
+}
+#[inline]
+pub(crate) fn column_scale(a: &mut ApCtePredicate) -> Result<(), SiftError> {
+    crate::plan_path_pg::hybrid::cte_explain::cte_column_scale(a)
+}
+#[inline]
+pub(crate) fn pg_scope_catalog(a: &mut ApScopeCatalog) -> Result<(), SiftError> {
+    crate::plan_path_pg::hybrid::scope_cat::scope_catalog(a)
+}
 #[inline]
 pub(crate) fn scope_catalog(a: &mut ApScopeCatalog) -> Result<(), SiftError> {
     if scope::run::scope_catalog(a)? || scope::compose::scope_catalog(a)? { Ok(()) } else { pg_scope_catalog(a) }
 }
-pg_operation!(pg_star_plan, sift_ap_star_plan, ApStarPlan);
+#[inline]
+pub(crate) fn pg_star_plan(a: &mut ApStarPlan) -> Result<(), SiftError> {
+    crate::plan_path_pg::hybrid::star_plan::star_plan(a)
+}
 #[inline]
 pub(crate) fn star_plan(a: &mut ApStarPlan) -> Result<(), SiftError> {
     if scope::run::params_and_results::star_plan(a)? || scope::compose::star_plan(a)? {

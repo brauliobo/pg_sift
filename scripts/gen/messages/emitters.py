@@ -163,6 +163,8 @@ RUST_EMITTER_SPECS = (
      'One index over the union of their columns is smaller at the same read cost: create it, drop both.'),
     ('rust/crates/sift-pg-f1/src/build/pg/choices_par.rs', 'Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices(',
      'NOTICE', 'sift_col index "%s": %s', '', '?'),
+    ('rust/crates/sift-pg-agg-plan/src/plan_path_pg/hybrid/cte_explain.rs', 'Sift aggregate candidate declined [{slug}] — {reason}',
+     'NOTICE', 'Sift aggregate candidate declined [%s] — %s', 'arm: %s', ''),
     ('rust/crates/sift-pg-f1/src/build/pg/choices_par.rs', 'has a scope: column format minor',
      'NOTICE', 'sift_col index "%s" has a scope: column format minor %d, which a library before %s cannot read', '', '?'),
     ('rust/crates/sift-pg-f1/src/build/pg/choices_par.rs', 'is column format minor',

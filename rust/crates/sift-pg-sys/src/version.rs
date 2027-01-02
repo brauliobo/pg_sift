@@ -639,6 +639,146 @@ of_live! {
         #[cfg(not(feature = "pg17"))]
         { (*so).cmpOperators }
     };
+    constraint_enforced(con: *const pg::FormData_pg_constraint) -> bool => {
+        #[cfg(feature = "pg17")]
+        { let _ = con; true }
+        #[cfg(not(feature = "pg17"))]
+        { (*con).conenforced }
+    };
+}
+
+/// True when compiled against PostgreSQL 19.
+pub const IS_PG19: bool = cfg!(feature = "pg19");
+
+/// Calls `standard_planner` across PG 17/18 (4 args) and PG 19 (5 args with `es = NULL`).
+///
+/// # Safety
+/// Must be called from a PostgreSQL backend with valid planner arguments.
+pub unsafe fn standard_planner_call(
+    parse: *mut pg::Query,
+    query_string: *const core::ffi::c_char,
+    cursor_options: c_int,
+    bound_params: pg::ParamListInfo,
+) -> *mut pg::PlannedStmt {
+    #[cfg(feature = "pg19")]
+    unsafe {
+        pg::standard_planner(parse, query_string, cursor_options, bound_params, null_mut())
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        pg::standard_planner(parse, query_string, cursor_options, bound_params)
+    }
+}
+
+/// Calls `sift_hybrid_plan_base` across PG 17/18 (4 args) and PG 19 (5 args).
+///
+/// # Safety
+/// Must be called from a PostgreSQL backend with valid planner arguments.
+pub unsafe fn hybrid_plan_base_call(
+    parse: *mut pg::Query,
+    query_string: *const core::ffi::c_char,
+    cursor_options: c_int,
+    bound_params: pg::ParamListInfo,
+    es: *mut core::ffi::c_void,
+) -> *mut pg::PlannedStmt {
+    #[cfg(feature = "pg19")]
+    {
+        unsafe extern "C-unwind" {
+            fn sift_hybrid_plan_base(
+                parse: *mut pg::Query,
+                query_string: *const core::ffi::c_char,
+                cursor_options: c_int,
+                bound_params: pg::ParamListInfo,
+                es: *mut core::ffi::c_void,
+            ) -> *mut pg::PlannedStmt;
+        }
+        unsafe { sift_hybrid_plan_base(parse, query_string, cursor_options, bound_params, es) }
+    }
+    #[cfg(not(feature = "pg19"))]
+    {
+        let _ = es;
+        unsafe extern "C-unwind" {
+            fn sift_hybrid_plan_base(
+                parse: *mut pg::Query,
+                query_string: *const core::ffi::c_char,
+                cursor_options: c_int,
+                bound_params: pg::ParamListInfo,
+            ) -> *mut pg::PlannedStmt;
+        }
+        unsafe { sift_hybrid_plan_base(parse, query_string, cursor_options, bound_params) }
+    }
+}
+
+/// Calls `sift_agg_try_adaptive_key_plan` across PG 17/18 and PG 19.
+///
+/// # Safety
+/// Must be called from a PostgreSQL backend with valid planner arguments.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn adaptive_key_plan_call(
+    parse: *mut pg::Query,
+    query_string: *const core::ffi::c_char,
+    cursor_options: c_int,
+    bound_params: pg::ParamListInfo,
+    alt: *const core::ffi::c_void,
+    cx: *mut core::ffi::c_void,
+    cal: *mut core::ffi::c_void,
+    pl: *const core::ffi::c_void,
+    rw: *const core::ffi::c_void,
+    ra: *const core::ffi::c_void,
+) -> *mut pg::PlannedStmt {
+    #[cfg(feature = "pg19")]
+    {
+        unsafe extern "C-unwind" {
+            fn sift_agg_try_adaptive_key_plan(
+                parse: *mut pg::Query,
+                query_string: *const core::ffi::c_char,
+                cursor_options: c_int,
+                bound_params: pg::ParamListInfo,
+                es: *mut core::ffi::c_void,
+                alt: *const core::ffi::c_void,
+                cx: *mut core::ffi::c_void,
+                cal: *mut core::ffi::c_void,
+                pl: *const core::ffi::c_void,
+                rw: *const core::ffi::c_void,
+                ra: *const core::ffi::c_void,
+            ) -> *mut pg::PlannedStmt;
+        }
+        unsafe {
+            sift_agg_try_adaptive_key_plan(
+                parse,
+                query_string,
+                cursor_options,
+                bound_params,
+                null_mut(),
+                alt,
+                cx,
+                cal,
+                pl,
+                rw,
+                ra,
+            )
+        }
+    }
+    #[cfg(not(feature = "pg19"))]
+    {
+        unsafe extern "C-unwind" {
+            fn sift_agg_try_adaptive_key_plan(
+                parse: *mut pg::Query,
+                query_string: *const core::ffi::c_char,
+                cursor_options: c_int,
+                bound_params: pg::ParamListInfo,
+                alt: *const core::ffi::c_void,
+                cx: *mut core::ffi::c_void,
+                cal: *mut core::ffi::c_void,
+                pl: *const core::ffi::c_void,
+                rw: *const core::ffi::c_void,
+                ra: *const core::ffi::c_void,
+            ) -> *mut pg::PlannedStmt;
+        }
+        unsafe {
+            sift_agg_try_adaptive_key_plan(parse, query_string, cursor_options, bound_params, alt, cx, cal, pl, rw, ra)
+        }
+    }
 }
 
 /// Returns the `PartitionPruneInfo` node for an `Append` or `MergeAppend` plan across PG 17/18/19.

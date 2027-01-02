@@ -1,4 +1,4 @@
-3167
+3319
 +1	build fix: the position of a versioned datum is compared with the headers that have it
 +4	the archive names the PostgreSQL major it was built for
 +13	planner: check CTE query and subplan types before accessing their fields
@@ -16,3 +16,4 @@
 +57	buf/wal: port and delete postgres/buf/wal/redo.c into wal_pg::redo
 +75	postgres: exec/agg: port and delete derived.c
 +142	postgres: am/table: port and delete page.c into Rust
++152	postgres: plan: port and delete path/hybrid.c
