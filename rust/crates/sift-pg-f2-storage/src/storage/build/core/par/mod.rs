@@ -388,7 +388,7 @@ impl Leader {
             let participants = flags.workers + 1;
             let slot = if is_staged { size_of::<StageSlot>() } else { size_of::<CBuildHand>() };
             let parts_bytes = slot * participants as usize;
-            let places = Places::new(build, (*self.at).snapshot, participants, is_staged)?;
+            let places = Places::new(build, &*(*self.at).snapshot, participants, is_staged)?;
             let bytes = places.probe + probe_bytes;
             sift_r3_par_setup_try(self.at, flags.workers, bytes, parts_bytes, snapshot, &mut self.is_live)?;
             self.is_entered = self.is_live;
@@ -611,25 +611,22 @@ impl Leader {
 }
 
 impl Places {
-    unsafe fn new(
+    fn new(
         build: &Build<'_>,
-        snapshot: *mut HostSnap,
+        snapshot: &HostSnap,
         participants: c_int,
         is_staged: bool,
     ) -> Result<Self, SiftError> {
-        // SAFETY: the relations are open, and the snapshot is that of the leader.
-        unsafe {
-            let ranges = if is_staged { build.ranges.len() } else { 0 };
-            let scan_bytes = sift_r3_par_scan_est_try(build.heap, &*snapshot)?;
-            let scan_end = bufferalign(bufferalign(size_of::<BuildHeader>()) + scan_bytes);
-            let sort_bytes = if build.needs_unique_sort()? { sift_r3_par_tuplesort_est(participants)? } else { 0 };
-            let first = maxalign(scan_end + sort_bytes);
-            let outs = maxalign(first + ranges * size_of::<CBuildRange>());
-            let area = maxalign(outs + ranges * size_of::<CBuildRangeOut>());
-            let area_bytes = if is_staged { maxalign(pg::dsa_minimum_size().max(AREA_MIN)) } else { 0 };
-            let sort = if sort_bytes > 0 { scan_end } else { 0 };
-            Ok(Self { sort, ranges: first, outs, area, area_bytes, probe: area + area_bytes })
-        }
+        let ranges = if is_staged { build.ranges.len() } else { 0 };
+        let scan_bytes = sift_r3_par_scan_est_try(build.heap, snapshot)?;
+        let scan_end = bufferalign(bufferalign(size_of::<BuildHeader>()) + scan_bytes);
+        let sort_bytes = if build.needs_unique_sort()? { sift_r3_par_tuplesort_est(participants)? } else { 0 };
+        let first = maxalign(scan_end + sort_bytes);
+        let outs = maxalign(first + ranges * size_of::<CBuildRange>());
+        let area = maxalign(outs + ranges * size_of::<CBuildRangeOut>());
+        let area_bytes = if is_staged { maxalign(unsafe { pg::dsa_minimum_size() }.max(AREA_MIN)) } else { 0 };
+        let sort = if sort_bytes > 0 { scan_end } else { 0 };
+        Ok(Self { sort, ranges: first, outs, area, area_bytes, probe: area + area_bytes })
     }
 }
 

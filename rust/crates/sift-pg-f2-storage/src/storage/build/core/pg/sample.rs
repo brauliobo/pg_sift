@@ -22,16 +22,17 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{RelFields as _, guard};
 use sift_pg_sys::pg;
 
-pub unsafe fn sift_r3_bld_table_index_scan_try(
+pub fn sift_r3_bld_table_index_scan_try(
     heap: &HostRel,
     index: &HostRel,
     info: &mut sift_pg_sys::pg::IndexInfo,
     progress: bool,
     build: &mut Build<'_>,
-    scan: *mut sift_abi::HostIndexScan,
+    scan: Option<&sift_abi::HostIndexScan>,
 ) -> Result<f64, SiftError> {
     Ok(guard(|| unsafe {
         let (heap, index) = (heap.as_ptr().cast(), index.as_ptr().cast());
+        let scan = scan.map_or(ptr::null_mut(), sift_abi::HostIndexScan::as_ptr);
         pg::table_index_build_scan(
             heap,
             index,

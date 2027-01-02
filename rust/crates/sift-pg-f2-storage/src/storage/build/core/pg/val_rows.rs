@@ -28,10 +28,10 @@ pub struct ValidationScan {
     pub scanned: u64,
 }
 impl ValidationScan {
-    pub unsafe fn begin(heap: &HostRel, snap: *mut sift_abi::HostSnap) -> Result<Self, SiftError> {
+    pub fn begin(heap: &HostRel, snap: &sift_abi::HostSnap) -> Result<Self, SiftError> {
         Ok(guard(|| unsafe {
             let slot = pg::table_slot_create(heap.as_ptr().cast(), ptr::null_mut());
-            Self { slot, moves: sift_cdi_validation_begin(snap), scan: ptr::null_mut(), scanned: 0 }
+            Self { slot, moves: sift_cdi_validation_begin(snap.as_ptr()), scan: ptr::null_mut(), scanned: 0 }
         })?)
     }
     pub fn end(self) -> Result<u64, SiftError> {

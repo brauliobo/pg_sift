@@ -359,7 +359,7 @@ fn cascade_set(
     }
     Ok(())
 }
-unsafe fn cascade_test(
+fn cascade_test(
     chunk: &sift_codec::CcChunk<'_>,
     t: &CCTest,
     live: Option<&[u64]>,

@@ -5,7 +5,7 @@ pub(crate) fn add_nonnull_sec(secs: &mut [CSecInput], nsec: &mut c_int, section:
         sift_part_add_section(secs, nsec, section);
     }
 }
-pub(crate) unsafe fn part_rows_writer_finish_impl(mut writer: PartRowsWriter<'_>) -> Result<CPartDesc, SiftError> {
+pub(crate) fn part_rows_writer_finish_impl(mut writer: PartRowsWriter<'_>) -> Result<CPartDesc, SiftError> {
     let w = &mut *writer.state;
     let old = unsafe { sift_pg_base::pg::mcxt_current() };
     let mut desc: CPartDesc = FromZeros::new_zeroed();

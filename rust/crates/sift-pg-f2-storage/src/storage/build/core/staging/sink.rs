@@ -67,39 +67,33 @@ impl<'a, 'r> PartSink<'a, 'r> {
                 self.writer.insert(writer)
             }
         };
-        unsafe { sift_r3_part_stream_push_cursor_row(writer, row) }
+        sift_r3_part_stream_push_cursor_row(writer, row)
     }
 
     /// Ends the part that is being written, if there is one.
     pub fn finish(&mut self) -> Result<(), SiftError> {
         let Some(writer) = self.writer.as_deref_mut() else { return Ok(()) };
         let mut desc = CPartDesc::new_zeroed();
-        // SAFETY: the writer is open, and the rows it returns live until it is freed.
-        unsafe {
-            let ended = sift_r3_part_stream_finish(writer, &mut desc)?;
-            self.unrecorded = Some(desc);
-            self.build.record_part(self.range, &desc, ended)?;
-            self.unrecorded = None;
-            if let Some(writer) = self.writer.take() {
-                sift_r3_part_stream_free(writer)?;
-            }
-            if self.epochs.is_some() { sift_r3_bld_gate_write_try() } else { Ok(()) }
+        let ended = sift_r3_part_stream_finish(writer, &mut desc)?;
+        self.unrecorded = Some(desc);
+        self.build.record_part(self.range, &desc, ended)?;
+        self.unrecorded = None;
+        if let Some(writer) = self.writer.take() {
+            sift_r3_part_stream_free(writer)?;
         }
+        if self.epochs.is_some() { sift_r3_bld_gate_write_try() } else { Ok(()) }
     }
 }
 
 impl Drop for PartSink<'_, '_> {
     fn drop(&mut self) {
-        // SAFETY: after an error the writer is still open, and nobody else knows the part.
-        unsafe {
-            if let Some(mut writer) = self.writer.take() {
-                sift_r3_part_stream_abort(&mut writer);
-                // The error that ended the merge is the one to report.
-                let _ = sift_r3_part_stream_free(writer);
-            }
-            if let Some(desc) = &self.unrecorded {
-                part_stream_release_parts_impl(self.build.index, self.build.ranges[self.range].id, core::slice::from_ref(desc));
-            }
+        if let Some(mut writer) = self.writer.take() {
+            sift_r3_part_stream_abort(&mut writer);
+            // The error that ended the merge is the one to report.
+            let _ = sift_r3_part_stream_free(writer);
+        }
+        if let Some(desc) = &self.unrecorded {
+            part_stream_release_parts_impl(self.build.index, self.build.ranges[self.range].id, core::slice::from_ref(desc));
         }
     }
 }

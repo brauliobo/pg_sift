@@ -3,7 +3,7 @@ use sift_f2_l0::stage::Cursor;
 use sift_pg_base::zero::FromZeros;
 
 /// Keeps that the heap has deleted row `tid`, but a snapshot may still see it.
-unsafe fn note_ended(w: &mut StreamWriter<'_>, ended: CPendDelRec) -> Result<(), SiftError> {
+fn note_ended(w: &mut StreamWriter<'_>, ended: CPendDelRec) -> Result<(), SiftError> {
     unsafe {
         if w.nended == w.ended_cap {
             let cap = (w.ended_cap * 2).max(256);
@@ -26,7 +26,7 @@ unsafe fn note_ended(w: &mut StreamWriter<'_>, ended: CPendDelRec) -> Result<(),
 ///
 /// # Safety
 /// `writer` must be open.
-pub(crate) unsafe fn sift_r3_part_stream_push_cursor_row<At: Copy>(
+pub(crate) fn sift_r3_part_stream_push_cursor_row<At: Copy>(
     w: &mut StreamWriter<'_>,
     row: &Cursor<At>,
 ) -> Result<(), SiftError> {
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         Ok(writer)
     }
 }
-pub(crate) unsafe fn sift_r3_part_stream_free(
+pub(crate) fn sift_r3_part_stream_free(
     mut writer: sift_pg_base::pg::PgBox<'_, StreamWriter<'_>>,
 ) -> Result<(), SiftError> {
     unsafe {

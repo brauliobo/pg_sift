@@ -161,7 +161,7 @@ pub(crate) struct PartRowsWriter<'a> {
     _context: PgMemCtx<'a>,
 }
 
-pub(crate) unsafe fn part_rows_writer_open_impl(
+pub(crate) fn part_rows_writer_open_impl(
     rel: &HostRel,
     part_id: u32,
     part_gen: u64,

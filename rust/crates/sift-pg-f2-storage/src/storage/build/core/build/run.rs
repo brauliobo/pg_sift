@@ -236,7 +236,7 @@ impl Build<'_> {
                 self.unique = KeySort::new(self.heap, self.index, self.participants, sort)?;
             }
             let (heap, index) = (self.heap, self.index);
-            let count = sift_r3_bld_table_index_scan_try(&*heap, &*index, info, is_leader, self, scan)?;
+            let count = sift_r3_bld_table_index_scan_try(&*heap, &*index, info, is_leader, self, scan.as_ref())?;
             if let Some(unique) = self.unique.take() {
                 unique.finish(parallel)?;
             }

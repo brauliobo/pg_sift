@@ -2,14 +2,10 @@ use crate::f2::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::base::{
     CExtent, SEC_PREAGG, SEC_ZONES, sift_f2d_fsm_release_try, sift_f2d_part_read_sec_try, sift_f2d_xid_horizon_status,
 };
-use crate::f2::storage::abi::consts::{
-    SEC_KLL, SIFT_F24_LOGICAL_LINEAGE, SIFT_H_COMMITTED_OLD, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED,
-};
+use crate::f2::storage::abi::consts::{SEC_KLL, SIFT_F24_LOGICAL_LINEAGE, SIFT_H_COMMITTED_OLD};
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::plain::records;
-use crate::f2::storage::abi::structs::{
-    CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry, CSiftRowBuf,
-};
+use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::build::compact_hooks::{ScratchCx, open_maint_part};
 use crate::f2::storage::compact::epoch;
 use crate::f2::storage::l0::delvec::sift_r3_dv_write;
@@ -83,16 +79,6 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
             at.pop();
         }
     }
-}
-#[inline]
-pub unsafe fn sift_f2d_partentry_idle(e: *const CSiftPartitionEntry) -> bool {
-    let er = unsafe { &*e.cast::<CSiftPartitionEntry>() };
-    if (er.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-        return er.pend_del_blk == INVALID_BLOCK_NUMBER;
-    }
-    er.l0_slab_blk == INVALID_BLOCK_NUMBER
-        && er.pend_del_blk == INVALID_BLOCK_NUMBER
-        && (er.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0
 }
 pub(crate) use crate::f2::storage::granule::part::join::sift_r3_parts_joinable as sift_f2d_parts_joinable_try;
 fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {

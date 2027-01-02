@@ -5,7 +5,7 @@ pub(crate) use self::exports::{
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use core::ffi::c_int;
 use core::ptr;
-pub(super) unsafe fn begin_preagg_with_plan(
+pub(super) fn begin_preagg_with_plan(
     w: &mut StreamWriter<'_>,
     plan: &crate::host::SiftPreaggPlan,
 ) -> Result<(), SiftError> {

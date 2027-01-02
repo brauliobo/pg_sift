@@ -42,20 +42,6 @@ pub fn sift_f2d_part_dict_max(nn: u32) -> u32 {
 pub use crate::f2::storage::abi::base::sift_f2d_current_mcxt as sift_f2d_current_memctx;
 pub use crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try as sift_f2d_meta_resolve_minor_try;
 #[inline]
-pub unsafe fn sift_f2d_mf_find_key_try(
-    rel: &HostRel,
-    key: *const u8,
-    out_entry: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        out_entry.cast::<CSiftPartitionEntry>().write(crate::storage::l0::del::sift_r3_del_manifest_find_key_try(
-            rel,
-            key.cast::<sift_f2_manifest::BoundBytes>().as_ref(),
-        )?)
-    };
-    Ok(())
-}
-#[inline]
 pub fn sift_f2d_limit_defaults_attnum() -> i64 {
     crate::c::limit_of(c"defaults_attnum", 1664)
 }

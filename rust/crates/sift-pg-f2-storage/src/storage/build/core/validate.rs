@@ -156,7 +156,7 @@ unsafe fn scan_candidates(
     total: &AtomicU64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut scan = ValidationScan::begin(heap, snapshot)?;
+        let mut scan = ValidationScan::begin(heap, &*snapshot)?;
         let mut completed = 0u32;
         let res = (|| -> Result<(), SiftError> {
             let (mut base, mut bits) = (0u32, 0u64);
