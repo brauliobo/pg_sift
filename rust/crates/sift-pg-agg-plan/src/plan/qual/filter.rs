@@ -135,12 +135,11 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let mut col = zero_col();
-        if !cols_api::plan_column_rs(unsafe { borrow_node(p) }, unsafe { borrow_node(v) }, false, &mut col)?
-            || col.jmember != 0
-        {
+        let (p_node, v_node) = unsafe { (borrow_node(p), borrow_node(v)) };
+        if !cols_api::plan_column_rs(p_node, v_node, false, &mut col)? || col.jmember != 0 {
             return Ok(false);
         }
-        let fam = u64::from(cols_api::plan_opfamily_rs(unsafe { borrow_node(p) }, i32::from(col.attno))) as u32;
+        let fam = u64::from(cols_api::plan_opfamily_rs(p_node, i32::from(col.attno))) as u32;
         let eff_op = if swapped { catalog::operator_info(u64::from(opno))?[2] as u32 } else { opno };
         let strat = if fam != 0 && eff_op != 0 {
             catalog::operator_strategy(u64::from(eff_op), u64::from(fam), 0)?.0 as i32

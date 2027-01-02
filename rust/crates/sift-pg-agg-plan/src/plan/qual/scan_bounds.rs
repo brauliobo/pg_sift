@@ -237,11 +237,11 @@ pub unsafe extern "C" fn sift_agg_time_bound_of(
     out: *mut CSiftTimeBound,
 ) -> bool {
     let mut found = false;
-    crate::plan::bridge::support::pg_call(|| {
-        if let Some(cl) = unsafe { PgRef::<pg_sys::Node>::from_raw(clause.cast()) }
-            && let Some(tb) = time_bound_of(cl, relid, unsafe { PgRef::from_raw(params.cast()) })?
+    crate::plan::bridge::support::pg_call(|| unsafe {
+        if let Some(cl) = PgRef::<pg_sys::Node>::from_raw(clause.cast())
+            && let Some(tb) = time_bound_of(cl, relid, PgRef::from_raw(params.cast()))?
         {
-            unsafe { *out = tb };
+            *out = tb;
             found = true;
         }
         Ok(())

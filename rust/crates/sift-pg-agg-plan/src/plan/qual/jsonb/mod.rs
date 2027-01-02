@@ -296,18 +296,16 @@ impl JqHost for S1JqHost<'_, '_> {
                 v.typid = ci as u32;
                 if (ci >> 32) != 0 {
                     v.flags = 1;
-                } else if v.typid == TEXTOID {
+                } else if matches!(v.typid, TEXTOID | TEXTARRAYOID | JSONBOID) {
                     let s = jsonb::text_cstring(unsafe { PgRef::from_raw(e.cast()) })?;
-                    v.text = Some(unsafe { opt_slice(u64_const::<u8>(s.0), s.1 as usize) }.to_vec());
-                } else if v.typid == TEXTARRAYOID {
-                    let a = jsonb::text_cstring(unsafe { PgRef::from_raw(e.cast()) })?;
-                    v.varno = a.0 as u32 as i32;
-                    v.list_len = a.1 as usize;
-                } else if v.typid == JSONBOID {
-                    let j = jsonb::text_cstring(unsafe { PgRef::from_raw(e.cast()) })?;
-                    if j.0 != 0 {
-                        v.flags = 64 | if j.1 != 0 { 128 } else { 0 };
-                        v.num_val = j.2 as i64;
+                    if v.typid == TEXTOID {
+                        v.text = Some(unsafe { opt_slice(u64_const::<u8>(s.0), s.1 as usize) }.to_vec());
+                    } else if v.typid == TEXTARRAYOID {
+                        v.varno = s.0 as u32 as i32;
+                        v.list_len = s.1 as usize;
+                    } else if s.0 != 0 {
+                        v.flags = 64 | if s.1 != 0 { 128 } else { 0 };
+                        v.num_val = s.2 as i64;
                     }
                 }
             }
@@ -395,11 +393,9 @@ impl JqHost for S1JqHost<'_, '_> {
         Ok(JqNodeId(native_ast::nth(list.0 as *const _, idx as i64)))
     }
     fn array_text(&mut self, arr: JqNodeId, idx: usize) -> Result<Option<Vec<u8>>, SiftError> {
-        let out = jsonb::const_value(unsafe { PgRef::from_raw(node_ptr(arr.0)) }, idx as i64)?;
-        if out.0 == 0 {
-            Ok(None)
-        } else {
-            Ok(Some(unsafe { opt_slice(u64_const::<u8>(out.1), out.2 as usize) }.to_vec()))
+        unsafe {
+            let out = jsonb::const_value(PgRef::from_raw(node_ptr(arr.0)), idx as i64)?;
+            Ok((out.0 != 0).then(|| opt_slice(u64_const::<u8>(out.1), out.2 as usize).to_vec()))
         }
     }
     fn leaf_meta(&mut self, doc: JqNodeId, keys: &[Vec<u8>], member: bool) -> Result<JqLeafMeta, SiftError> {

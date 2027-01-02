@@ -411,29 +411,31 @@ fn place_key(
     let ir = shape_ir_basic(sh)?;
     let r0 = join_host::structs::restriction(planner_node(&ri), 0)?;
     let r1 = join_host::structs::restriction_relids(planner_node(&ri), 0)?;
-    let stripped = PgRefOpt::as_ptr(crate::plan::tail::rows_out::below_join_strip_mut(unsafe {
-        crate::pg::borrow_node(node_ptr(arg))
-    })?);
-    let col = crate::plan::bridge::ast_helpers::plain_var_impl(opt_abi(planner_node::<sys::Node>(&stripped)));
-    let probe = if col.is_some() { col.as_ptr() } else { stripped };
-    let other_s = PgRefOpt::as_ptr(crate::plan::tail::rows_out::below_join_strip_mut(unsafe {
-        crate::pg::borrow_node(node_ptr(other))
-    })?);
-    let (req, cl, ou, other_r) = unsafe {
+    let (stripped, other_s, req, cl, ou, other_r) = unsafe {
+        let stripped =
+            PgRefOpt::as_ptr(crate::plan::tail::rows_out::below_join_strip_mut(crate::pg::borrow_node(node_ptr(arg)))?);
+        let other_s = PgRefOpt::as_ptr(crate::plan::tail::rows_out::below_join_strip_mut(crate::pg::borrow_node(
+            node_ptr(other),
+        ))?);
         (
+            stripped,
+            other_s,
             bms_relmask(PgSet::from_raw(node_ptr(r0[3]).cast())),
             bms_relmask(PgSet::from_raw(node_ptr(r0[2]).cast())),
             bms_relmask(PgSet::from_raw(node_ptr(r1[0]).cast())),
             PgRef::from_raw(other_s.cast()),
         )
     };
+    let _ = other_s;
+    let col = crate::plan::bridge::ast_helpers::plain_var_impl(opt_abi(planner_node::<sys::Node>(&stripped)));
+    let probe = if col.is_some() { col.as_ptr() } else { stripped };
     let Some(other_r) = other_r else {
         return Ok(false);
     };
     let (d, key, kexpr) = dim_key_of(sh, other_r)?;
     let probe_r = planner_node(&probe);
     let prole = expr_role_impl(sh, probe_r, false)?;
-    let p_ok = col.is_some() || crate::plan::expr::compile::pgexpr_plan_ok(None, unsafe { PgRef::from_raw(probe) })?;
+    let p_ok = col.is_some() || crate::plan::expr::compile::pgexpr_plan_ok(None, opt_abi(probe_r))?;
     if !join_can_place_key(&ir, ((r0[1] >> 2) & 1) != 0, &req, &cl, &ou, prole, p_ok, d) {
         return Ok(false);
     }

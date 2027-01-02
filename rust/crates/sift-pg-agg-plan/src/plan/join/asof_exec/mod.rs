@@ -252,9 +252,10 @@ pub fn sift_agg_asof_paths(
             0 => SSJ_INNER,
             _ => SSJ_FULL,
         };
-        id.shape.on_true =
-            join_host::structs::tail::join_extra(unsafe { PgRef::from_raw(ex.cast()) })?[0] == 0 && ir0[2] == 0;
-        let dim_entry = join_host::complex::tail::planner_entry(unsafe { PgRef::from_raw(subroot.cast()) }, 1);
+        let (ex_r, subroot_r, or_r) =
+            unsafe { (PgRef::from_raw(ex.cast()), PgRef::from_raw(subroot.cast()), PgRef::from_raw(or.cast())) };
+        id.shape.on_true = join_host::structs::tail::join_extra(ex_r)?[0] == 0 && ir0[2] == 0;
+        let dim_entry = join_host::complex::tail::planner_entry(subroot_r, 1);
         let dim_oid = dim_entry.map_or(0, |r| u64::from(r.relid()));
         let mut spec = SiftAsofSpec::default();
         let fact_pt = outerrel.cheapest_total_path().and_then(|p| p.pathtarget()).map_or(PgListRef::NIL, |t| t.exprs());
@@ -262,7 +263,7 @@ pub fn sift_agg_asof_paths(
             let (rel, att, ..) = pg_var_info(planner_node(&v))?;
             Ok(target_has(fact_pt, rel, att))
         };
-        let ok_shape = describe(unsafe { PgRef::from_raw(or.cast()) }, subq, &mut id)?
+        let ok_shape = describe(or_r, subq, &mut id)?
             && sift_shape_asof(&id.shape, &mut spec) == 0
             && !crate::ile::safety::root_rte_has_rls_impl(planner_node(&subroot), dim_entry)?
             && has(id.fact_k)?

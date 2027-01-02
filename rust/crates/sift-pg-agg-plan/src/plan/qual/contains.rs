@@ -119,8 +119,10 @@ impl Lower<'_> {
                 && d.kind == SIFT_COLK_SCALAR
                 && d.parent < 0
                 && col_def_has_kinds(d)
-                && let Some(fmt) = format_leaf_path(cstr_opt_ref(unsafe { PgRef::from_raw(d.name) }), &kstrs)
-                && fmt == cstr_opt_ref(unsafe { PgRef::from_raw(d.path) })
+                && {
+                    let (name_r, path_r) = unsafe { (PgRef::from_raw(d.name), PgRef::from_raw(d.path)) };
+                    format_leaf_path(cstr_opt_ref(name_r), &kstrs).is_some_and(|fmt| fmt == cstr_opt_ref(path_r))
+                }
             {
                 return Ok(c as i32);
             }
@@ -501,11 +503,12 @@ pub fn null_test_folded(rel: Option<&CSiftAggRel>, node: Expr<'_>) -> Result<u64
             direct_nn = vno == relid && vls == 0 && no_nulling && jsonb::member(rel, i64::from(vatt))? != 0;
         }
     }
+    let n_r = unsafe { PgRef::from_raw(n.cast()) };
     let (arg, bt_t) = if is_bt {
-        let bt = ast::booleantest_arg_fields(unsafe { PgRef::from_raw(n.cast()) })?;
+        let bt = ast::booleantest_arg_fields(n_r)?;
         (node_ptr(bt.1), bt.0 as i32)
     } else {
-        (jsonb::is_not(unsafe { PgRef::from_raw(n.cast()) })?.as_ptr().cast::<PgNode>(), -1)
+        (jsonb::is_not(n_r)?.as_ptr().cast::<PgNode>(), -1)
     };
     let arg_nt = !arg.is_null()
         && pg_fields::tag(planner_node(&arg.cast())) == TAG_NULLTEST

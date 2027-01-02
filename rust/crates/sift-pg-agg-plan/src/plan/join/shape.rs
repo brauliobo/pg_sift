@@ -678,7 +678,7 @@ pub fn join_demotes_lateral_fact(
             }
             let mut dummy = CSiftAggElemRte::default();
             let (Some(other_r), Some(elem_r)) =
-                (unsafe { PgRef::from_raw(other.cast()) }, unsafe { PgRef::from_raw(elem.cast()) })
+                (unsafe { (PgRef::from_raw(other.cast()), PgRef::from_raw(elem.cast())) })
             else {
                 continue;
             };
