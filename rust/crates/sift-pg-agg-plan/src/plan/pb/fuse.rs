@@ -217,9 +217,8 @@ pub fn fuse_gates_fit_rs(c: NodeOpt<'_>) -> Result<bool, SiftError> {
         let shared = QualSet::build(common)?;
         for i in 0..narms {
             let own = own_quals_from_sets(&qsets[i], &shared)?;
-            let (cx_n, spec_n) =
-                unsafe { (PgRef::from_raw(cx.as_ptr().cast()), PgRef::from_raw(specs[i].as_ptr().cast())) };
-            if crate::plan::host::exec::bridge::make_clause(cx_n, planner_list(&own.as_ptr().cast()), spec_n)? == 0 {
+            let spec_n = unsafe { PgRef::from_raw(specs[i].as_ptr().cast()) };
+            if crate::plan::host::exec::bridge::make_clause(cx, planner_list(&own.as_ptr().cast()), spec_n)? == 0 {
                 return Ok(false);
             }
         }
@@ -261,8 +260,8 @@ pub fn fuse_prep_pass_rs<'a>(
     let shared = if !same_keys { Some(QualSet::build(common)?) } else { None };
     for i in 0..narms {
         let own = if let Some(ref sh) = shared { own_quals_from_sets(&qsets[i], sh)? } else { PgListRef::NIL };
-        let (cx_n, arms_n) = unsafe { (PgRef::from_raw(cx.as_ptr().cast()), PgRef::from_raw(arms.as_ptr().cast())) };
-        crate::plan::host::exec::bridge::set_arm_gate(cx_n, arms_n, planner_list(&own.as_ptr().cast()), i as i64)?;
+        let arms_n = unsafe { PgRef::from_raw(arms.as_ptr().cast()) };
+        crate::plan::host::exec::bridge::set_arm_gate(cx, arms_n, planner_list(&own.as_ptr().cast()), i as i64)?;
     }
     // SAFETY: `keys` is null or a live `ScanKeyData` array returned by `scan_keys`.
     Ok(unsafe { PgRef::from_raw(keys.cast()) })

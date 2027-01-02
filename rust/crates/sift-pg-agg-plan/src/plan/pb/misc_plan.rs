@@ -5,7 +5,7 @@ use super::{
     PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL, PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND,
     PB_TAG_SORT as TAG_SORT, PB_TAG_UNIQUE as TAG_UNIQUE, PlanOpt, StmtOpt, TAG_BITMAP_AND, TAG_BITMAP_OR, TAG_GATHER,
     TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT, TAG_PROJECTSET, TAG_RESULT, TAG_WINDOWAGG, backend, opt_abi,
-    pg_mcxt_delete, pg_mcxt_reset, tag_of,
+    pg_mcxt_reset, tag_of,
 };
 use crate::pg::{NodeOpt, node_ptr, planner_list, planner_node, planner_oids};
 use crate::plan::bridge::pt::PtRestHost;
@@ -166,7 +166,7 @@ pub fn stmt_collect_derived_rs(stmt: StmtOpt<'_>) -> Result<(Vec<u32>, Vec<u32>)
         }
         Ok((oids, ams))
     })();
-    let _ = pg_mcxt_delete(unsafe { PgRef::from_raw(scratch.as_ptr()) });
+    let _ = super::pg_mcxt_delete_ref(scratch);
     result
 }
 /// The common base of the day shifted expressions of the arms, and the shift of each arm.

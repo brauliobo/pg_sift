@@ -171,12 +171,8 @@ pub extern "C" fn sift_agg_marker_begin(
     e: Option<PgRef<'_, sift_abi::PgExecutorState>>,
     ef: c_int,
 ) {
-    planner_entry(|| unsafe {
-        crate::plan::pb::backend::win_scope::scope_summary::bind_marker(
-            PgRef::from_raw(s.as_ptr().cast()),
-            e,
-            i64::from(ef),
-        )
+    planner_entry(|| {
+        crate::plan::pb::backend::win_scope::scope_summary::bind_marker(crate::pg::opt_abi(s), e, i64::from(ef))
     });
 }
 pub fn sift_agg_utc_zone(e: NodeOpt<'_>) -> bool {

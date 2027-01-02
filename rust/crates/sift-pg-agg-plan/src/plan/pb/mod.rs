@@ -68,11 +68,20 @@ pub(crate) fn cstr_node_ref<'a>(p: NodeOpt<'a>) -> Option<&'a str> {
     p.and_then(|r| unsafe { cstr_opt(r.as_ptr().cast()) })
 }
 #[inline]
+pub(crate) fn live_rel_ref(rel: &sift_abi::HostRel) -> Result<PgRef<'_, sys::RelationData>, SiftError> {
+    // SAFETY: `rel` is a live open PostgreSQL relation.
+    unsafe { sift_pg_base::pg::planner::live(rel.as_ptr()) }
+}
+#[inline]
 pub fn pg_mcxt_reset(cx: sift_pg_base::pg::McxtRef<'_>) -> Result<(), SiftError> {
     pg::reset_context(cx.as_ptr().cast()).map(|_| ())
 }
 #[inline]
 pub fn pg_mcxt_delete(cx: Option<PgRef<'_, HostMemCtx>>) -> Result<(), SiftError> {
+    pg::delete_context(cx.as_ptr().cast()).map(|_| ())
+}
+#[inline]
+pub(crate) fn pg_mcxt_delete_ref(cx: sift_pg_base::pg::McxtRef<'_>) -> Result<(), SiftError> {
     pg::delete_context(cx.as_ptr().cast()).map(|_| ())
 }
 pub use sift_pg_base::guard::opt_cstr as cstr_opt;

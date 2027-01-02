@@ -382,10 +382,7 @@ fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let att = i64::from(attno);
     if attno <= 0
         || attno as usize > table.column_count()
-        || crate::plan::host::inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(table.as_ptr())? }, att)
-            .flags
-            & 2
-            == 0
+        || crate::plan::host::inspect::relation_attr(crate::plan::pb::live_rel_ref(&table)?, att).flags & 2 == 0
         || pg::lookup_not_null(relid.into(), att)? == 0
     {
         return Ok(false);

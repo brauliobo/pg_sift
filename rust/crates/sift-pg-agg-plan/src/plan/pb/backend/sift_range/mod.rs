@@ -128,7 +128,7 @@ pub fn scan_fraction(scan: PgRef<'_, sys::Plan>) -> Result<f64, SiftError> {
             Ok(-1.0)
         })?;
     }
-    crate::plan::host::inlines::sift_agg_spec_free(unsafe { PgRef::from_raw(sp.as_ptr().cast()) })?;
+    crate::plan::host::inlines::sift_agg_spec_free(Some(sp))?;
     Ok(f)
 }
 #[derive(Debug, Default)]
@@ -350,7 +350,8 @@ pub struct UniqueRowsResult {
     pub rows: u64,
 }
 pub fn unique_rows(rel: PlanRelOpt<'_>) -> Result<UniqueRowsResult, SiftError> {
-    let bound = unique_row_bound(unsafe { sift_pg_base::pg::planner::live(rel.as_ptr())? })?;
+    let rel = crate::plan::pb::sys_ref(rel).ok_or_else(|| SiftError::invariant("missing relation"))?;
+    let bound = unique_row_bound(rel)?;
     let bounded = u64::from(bound.is_some());
     let rows = u64::from(bound.unwrap_or(0));
     Ok(UniqueRowsResult { bounded, rows })
@@ -358,7 +359,11 @@ pub fn unique_rows(rel: PlanRelOpt<'_>) -> Result<UniqueRowsResult, SiftError> {
 pub fn unique_relation(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>, rows: f64) -> Result<u64, SiftError> {
     Ok(u64::from(
         crate::plan::host::inlines::sift_rel_unique_bound(root, rel)?
-            || (rows > 0.0 && unique_row_bound(unsafe { sift_pg_base::pg::planner::live(rel.as_ptr())? })?.is_some()),
+            || (rows > 0.0
+                && unique_row_bound(
+                    crate::plan::pb::sys_ref(rel).ok_or_else(|| SiftError::invariant("missing relation"))?,
+                )?
+                .is_some()),
     ))
 }
 pub fn c_collation(collation: u64) -> Result<u64, SiftError> {

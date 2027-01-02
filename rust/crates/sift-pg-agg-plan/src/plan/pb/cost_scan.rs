@@ -70,7 +70,7 @@ pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Resul
 }
 const SIFT_DISTINCT_ROW_OPS: f64 = 3.0;
 const SIFT_GEN_STATE_OPS: f64 = 3.5;
-fn bms_add(set: PgSet<'_>, member: i32) -> Result<PgSet<'_>, SiftError> {
+pub(super) fn bms_add(set: PgSet<'_>, member: i32) -> Result<PgSet<'_>, SiftError> {
     let set = pg::bms_add_member(set.as_ptr().cast(), member.into())?;
     // SAFETY: PostgreSQL returns the set with the member, in the planner context.
     Ok(unsafe { PgSet::from_raw(set.cast()) })
@@ -83,17 +83,17 @@ pub(super) fn bms_union<'a>(a: PgSet<'a>, b: PgSet<'a>) -> Result<PgSet<'a>, Sif
     // SAFETY: PostgreSQL returns a new set in the planner context.
     Ok(unsafe { PgSet::from_raw(union.cast()) })
 }
-fn pull_attnos_into<'a>(clauses: super::Expr<'_>, varno: u64, cols: PgSet<'a>) -> Result<PgSet<'a>, SiftError> {
+pub(super) fn pg_varattnos<'a>(clauses: super::Expr<'_>, varno: u64) -> Result<PgSet<'a>, SiftError> {
     if clauses.is_none() {
-        return Ok(cols);
+        return Ok(PgSet::EMPTY);
     }
     let attrs = pg::ast_varattnos(clauses.as_ptr().cast(), varno)?;
-    if attrs.is_null() {
-        return Ok(cols);
-    }
-    let union = pg::bms_union(cols.as_ptr().cast(), attrs)?;
     // SAFETY: PostgreSQL returns a new set in the planner context.
-    Ok(unsafe { PgSet::from_raw(union.cast()) })
+    Ok(unsafe { PgSet::from_raw(attrs.cast()) })
+}
+fn pull_attnos_into<'a>(clauses: super::Expr<'_>, varno: u64, cols: PgSet<'a>) -> Result<PgSet<'a>, SiftError> {
+    let attrs = pg_varattnos(clauses, varno)?;
+    if attrs.is_empty() { Ok(cols) } else { bms_union(cols, attrs) }
 }
 pub(crate) fn spec_ncols_read_rs(sp: &CSiftAggSpec) -> Result<i32, SiftError> {
     let mut cols = PgSet::EMPTY;

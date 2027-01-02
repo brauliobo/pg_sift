@@ -39,7 +39,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{InitMaterializedSRF, compute_parallel_worker, sift_scope_am_pairs};
-use sift_pg_base::host_result;
 use sift_pg_col::scope_options::{ScopeDecl, ScopeRelDecl};
 use sift_pg_sys::pg::{self as sys, get_rel_name};
 unsafe extern "C" {
@@ -53,11 +52,15 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub fn pg_plan_queries(qts: *mut c_void, sql: *const c_void, copts: c_int, pms: *mut c_void) -> *mut c_void;
     pub fn ExecCheckPermissions(rt: *mut c_void, pi: *mut c_void, erep: bool) -> bool;
-    fn sift_ap_scope_option_error(option: *const c_char, problem: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-    safe fn sift_ap_explain_parse(
-        fcinfo: &sift_abi::HostCallInfo,
-        raw: &mut *mut c_void,
-        sql: &mut *mut c_void,
+    safe fn sift_ap_scope_option_error(
+        option: *const c_char,
+        problem: *const c_char,
+        err: &mut SiftErrBuf,
+    ) -> SiftStatus;
+    safe fn sift_ap_explain_parse<'a>(
+        fcinfo: &'a sift_abi::HostCallInfo,
+        raw: &mut Option<PgRef<'a, sys::RawStmt>>,
+        sql: &mut Option<PgRef<'a, c_char>>,
         err: &mut SiftErrBuf,
     ) -> SiftStatus;
     safe fn sift_ap_explain_prepared(
@@ -157,12 +160,10 @@ pub fn array_column_count(expr: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(columns.cast()).count())
 }
 pub fn remap_columns<'a>(expr: Expr<'_>, columns: PgSet<'a>, relid: u64) -> Result<PgSet<'a>, SiftError> {
-    let raw = expr.as_ptr().cast();
-    let attrs = pg::ast_varattnos(raw, 1)?;
-    let result = if columns.is_empty() { attrs } else { pg::bms_add_members(columns.as_ptr().cast(), attrs)? };
-    pg::ast_change_vars(raw, 1, relid, 0)?;
-    // SAFETY: the set is new, and lives with the set it was added to.
-    Ok(unsafe { PgSet::from_raw(result.cast()) })
+    let attrs = crate::plan::pb::cost_scan::pg_varattnos(expr, 1)?;
+    let result = if columns.is_empty() { attrs } else { crate::plan::pb::cost_scan::bms_union(columns, attrs)? };
+    pg::ast_change_vars(expr.as_ptr().cast(), 1, relid, 0)?;
+    Ok(result)
 }
 pub fn sort_group_ref(target: Option<PgRef<'_, sys::PathTarget>>, index: i64) -> u64 {
     let refs = planner_node::<pg_type::PathTarget>(&target.as_ptr().cast())
@@ -182,12 +183,10 @@ pub(crate) fn grouping_func<'a>(expr: NodeOpt<'a>, reference: u32) -> Result<Exp
     Ok(unsafe { PgRef::from_raw(call.cast()) })
 }
 pub(crate) fn grouped_key<'a>(grouping: Expr<'a>, key: Expr<'a>) -> Result<Expr<'a>, SiftError> {
-    let keyed: *mut PgNode = {
-        let zero = pg::make_const(23, -1, 0, 4, 0, 0, 1)?;
-        let h = pg::make_op(96, 16, 0, grouping.as_ptr().cast(), zero, 0, 0, 1)?;
-        let cp = pg::ast_copy(key.as_ptr().cast())?;
-        u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, unsafe { PgRef::from_raw(cp) })?)
-    };
+    let zero = pg::make_const(23, -1, 0, 4, 0, 0, 1)?;
+    let h = pg::make_op(96, 16, 0, grouping.as_ptr().cast(), zero, 0, 0, 1)?;
+    let cp = crate::plan::pb::pg_copy_ref(key)?;
+    let keyed = u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, crate::pg::opt_abi(cp))?);
     // SAFETY: the new expression lives in the planner context, as its parts.
     Ok(unsafe { PgRef::from_raw(keyed.cast()) })
 }
@@ -216,8 +215,7 @@ pub(crate) fn parameter_value<'a>(param: PgRef<'a, sys::Param>) -> Result<Expr<'
 }
 /// Raises that the scope option `option` is wrong.
 pub(crate) fn scope_error(option: &core::ffi::CStr, problem: &core::ffi::CStr) -> Result<(), SiftError> {
-    // SAFETY: both texts are strings.
-    unsafe { host_result!(sift_ap_scope_option_error(option.as_ptr(), problem.as_ptr())) }
+    sift_pg_base::guard::call_host(|err| sift_ap_scope_option_error(option.as_ptr(), problem.as_ptr(), err))
 }
 /// The variables and window calls of the expressions, as a new list.
 pub(crate) fn window_vars<'a>(expr: PgListRef<'a, sys::Node>) -> Result<PgListRef<'a, sys::Node>, SiftError> {
@@ -391,9 +389,10 @@ fn start_result(
 /// Parses the statement that `sift.explain_why` was given and starts its result: the raw statement, its text, its
 /// node, the tuplestore and its descriptor, and the current memory.
 pub(crate) fn explain_input(fcinfo: &sift_abi::HostCallInfo) -> Result<ExplainInput<'_>, SiftError> {
-    let (mut raw, mut sql) = (core::ptr::null_mut::<c_void>(), core::ptr::null_mut::<c_void>());
+    let (mut raw, mut sql) = (None, None);
     sift_pg_base::guard::call_host(|err| sift_ap_explain_parse(fcinfo, &mut raw, &mut sql, err))?;
-    let raw = unsafe { sift_pg_base::pg::planner::live::<sys::RawStmt, _>(raw)? };
+    let raw = raw.ok_or_else(|| SiftError::invariant("missing parsed statement"))?;
+    let sql = sql.ok_or_else(|| SiftError::invariant("missing parsed SQL"))?;
     let rows = start_result(fcinfo, |n| {
         let types: &[u32] = match n {
             6 => &[25, 16, 25, 25, 701, 701],
@@ -406,7 +405,7 @@ pub(crate) fn explain_input(fcinfo: &sift_abi::HostCallInfo) -> Result<ExplainIn
     unsafe {
         Ok(ExplainInput {
             raw,
-            query: core::ffi::CStr::from_ptr(sift_pg_base::pg::planner::live::<c_char, _>(sql)?.as_ptr()),
+            query: core::ffi::CStr::from_ptr(sql.as_ptr()),
             stmt: raw.stmt().ok_or_else(|| SiftError::invariant("parsed statement has no query"))?,
             rows,
             context: sift_pg_base::pg::context(context.cast()),

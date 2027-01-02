@@ -136,7 +136,7 @@ impl DimensionPathsResult<'_> {
             .filter(|(_, xd)| !xd.probed && xd.nkeys > 0)
     }
     pub fn release(self) -> Result<(), SiftError> {
-        crate::plan::host::inlines::sift_agg_spec_free(unsafe { PgRef::from_raw(self.spec.as_ptr().cast()) })
+        crate::plan::host::inlines::sift_agg_spec_free(self.spec)
     }
 }
 pub fn visible_blocks(relid: u64) -> Result<f64, SiftError> {

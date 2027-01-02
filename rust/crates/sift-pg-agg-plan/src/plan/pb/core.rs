@@ -13,7 +13,6 @@ use crate::plan::pb::gsets::reads_other_score_rs;
 use crate::plan::pb::{Expr, backend, pg_expr_walk, pg_lappend_ref, pg_list_make3, sys_ref};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::handles::SiftScopeSpecs;
 use sift_cost::card_stats::CARD_MAX_PREDS;
@@ -139,12 +138,8 @@ pub(crate) fn card_ensure_query_cols(
         return Ok(());
     }
     let ncols = raw.ncols;
-    let call_ensure = |col: u32| {
-        backend::run::path_properties::card_ensure_col(
-            unsafe { PgRef::from_raw(sv.as_ptr() as *mut PgNode) },
-            col as u64,
-        )
-    };
+    let call_ensure =
+        |col: u32| backend::run::path_properties::card_ensure_col(crate::pg::opt_abi(Some(sv)), col as u64);
     for pred in &preds[..preds.len().min(CARD_MAX_PREDS)] {
         if pred.kind != SCP_SCOPE_IN && (pred.col as u32) < ncols {
             call_ensure(pred.col as u32)?;
@@ -168,8 +163,7 @@ fn card_query_with<R>(
 ) -> Result<R, SiftError> {
     card_ensure_query_cols(sv, &cq.preds[..cq.npreds], &[], -1)?;
     let q = cq.as_query();
-    // SAFETY: `sv` is valid and `q` points into `cq`.
-    Ok(f(unsafe { &*sv.as_ptr() }, &q))
+    Ok(f(sv.get(), &q))
 }
 pub(super) fn card_estimate_buf(sv: CardStatsView<'_>, cq: &mut CardQueryBuf<'_>) -> Result<SiftCardEst, SiftError> {
     card_query_with(sv, cq, |stats, q| {
@@ -261,14 +255,13 @@ pub fn plan_base_relids_rs<'a>(root: PlanRootOpt<'a>, rel: PlanRelOpt<'a>) -> Re
     let Some((planner, rel)) = sys_ref(root).zip(sys_ref(rel)) else {
         return Ok(PgSet::EMPTY);
     };
-    let mut base: *mut sift_abi::PgBitmapset = ptr::null_mut();
+    let mut base = PgSet::EMPTY;
     for r in rel.relids() {
         if planner.rel(r).is_some_and(|sub| sub.reloptkind() == sys::RelOptKind::RELOPT_BASEREL) {
-            base = pg::bms_add_member(base.cast(), i64::from(r))?.cast();
+            base = super::cost_scan::bms_add(base, r as i32)?;
         }
     }
-    // SAFETY: the set is new, in the planner context.
-    Ok(unsafe { PgSet::from_raw(base.cast()) })
+    Ok(base)
 }
 pub fn plan_shape_rs(
     root: PlanRootOpt<'_>,
@@ -392,7 +385,7 @@ sift_pg_base::pg_backend_local! {
 pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<Option<PgRef<'_, SiftScopeSpecs>>, SiftError> {
     use backend::run::path_properties::{ScopeText, scope_text};
     query::node_fields::count_specs();
-    let rmeta = crate::plan::host::inspect::index_relation(unsafe { sift_pg_base::pg::planner::live(index.as_ptr())? });
+    let rmeta = crate::plan::host::inspect::index_relation(crate::plan::pb::live_rel_ref(index)?);
     let relid = rmeta.oid;
     let relam = rmeta.am;
     let has_rd_index = rmeta.has_index;
@@ -449,7 +442,7 @@ pub fn scope_legs_rs(
     legs: &mut [crate::plan::abi::scope::CSiftScopeLeg; 2],
 ) -> Result<c_int, SiftError> {
     query::node_fields::count_legs();
-    let rmeta = crate::plan::host::inspect::index_relation(unsafe { sift_pg_base::pg::planner::live(index.as_ptr())? });
+    let rmeta = crate::plan::host::inspect::index_relation(crate::plan::pb::live_rel_ref(index)?);
     let relid = rmeta.oid;
     let (cached, memo_gen) = backend::run::memos::cached_legs(relid, scope, legs)?;
     if let Some(n) = cached {
