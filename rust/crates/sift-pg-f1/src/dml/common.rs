@@ -12,6 +12,16 @@ unsafe extern "C" {
 }
 #[cfg(feature = "host-pg")]
 #[inline]
+pub(crate) fn maint_unlock(rel: &HostRel) {
+    unsafe { crate::table::f2::pg::sift_table_pg_maint_unlock(rel.as_ptr()) };
+}
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn mcxt_ref(cx: &HostMemCtx) -> sift_pg_base::pg::McxtRef<'_> {
+    cx
+}
+#[cfg(feature = "host-pg")]
+#[inline]
 pub(crate) fn dml_void(rel: Option<&HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
     crate::common::rel_result(rel, f);
 }

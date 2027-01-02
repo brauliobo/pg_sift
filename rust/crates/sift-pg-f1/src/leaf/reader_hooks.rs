@@ -174,11 +174,13 @@ pub(crate) fn inval_counter() -> u64 {
     unsafe { pg::a_inval_counter() }
 }
 pub(crate) fn col_scan_note_try(index: &HostRel, cs: &mut crate::abi::src::SiftColSourceC) -> Result<(), SiftError> {
-    let settings = unsafe { pg::maintenance_settings(index.as_ptr().cast(), 0, 0) };
-    if settings.8 && settings.9 {
-        unsafe { pg::scans_note(index, core::ptr::from_mut(cs).cast()) }?;
+    unsafe {
+        let settings = pg::maintenance_settings(index.as_ptr().cast(), 0, 0);
+        if settings.8 && settings.9 {
+            pg::scans_note(index, core::ptr::from_mut(cs).cast())?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 pub(crate) fn col_maint_tick_try(indexoid: u32, dirty_rows: i64) -> Result<(), sift_host::SiftError> {
     unsafe { pg::col_maint_tick(u64::from(indexoid), dirty_rows) }

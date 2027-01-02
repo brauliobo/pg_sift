@@ -103,6 +103,6 @@ pub(crate) fn relcache_evict() -> bool {
         return false;
     };
     // SAFETY: `cxt` is an evictable relcache context not used in this transaction.
-    unsafe { crate::host::sift_cache_delete_context(cxt.0.as_ptr()) };
+    crate::root::pg_callbacks::cache_delete_context(crate::root::pg_callbacks::OwnedCacheCtx(cxt.0));
     true
 }

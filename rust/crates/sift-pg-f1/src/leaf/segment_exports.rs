@@ -9,29 +9,32 @@ use core::ptr;
 use sift_abi::handles::SiftCZone;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_result;
+#[inline]
+fn with_seg<'a, T: Default>(
+    seg: &'a SiftColSegmentC,
+    f: impl FnOnce(Segment<'a>) -> Result<T, sift_host::SiftError>,
+) -> T {
+    unsafe { seg_result(Segment::from_ref(seg), f) }
+}
 pub(crate) fn sift_cseg_ver_range(seg: Segment<'_>, xmin_lo: &mut u32, xmin_hi: &mut u32) {
     (*xmin_lo, *xmin_hi) = seg_result(seg, crate::seg::vers_live::version_range);
 }
 pub extern "C" fn sift_cseg_zone(seg: Option<&SiftColSegmentC>, col: c_int, u: u32, out: Option<&mut SiftCZone>) {
     let (Some(seg), Some(out)) = (seg, out) else { return };
-    unsafe {
-        *ptr::from_mut(out).cast::<crate::core::SiftCZoneC>() =
-            seg_result(Segment::from_ref(seg), |s| crate::seg::zone_prune::leaf_zone(s, col, u));
-    }
+    let z = with_seg(seg, |s| crate::seg::zone_prune::leaf_zone(s, col, u));
+    unsafe { *ptr::from_mut(out).cast::<crate::core::SiftCZoneC>() = z };
 }
 pub extern "C" fn sift_cseg_net_due(seg: Option<&SiftColSegmentC>) -> bool {
-    seg.is_some_and(|seg| unsafe { seg_result(Segment::from_ref(seg), crate::seg::net_exports::net_due) })
+    seg.is_some_and(|seg| with_seg(seg, crate::seg::net_exports::net_due))
 }
 pub extern "C" fn sift_cseg_net_build(seg: Option<&SiftColSegmentC>) -> *mut StringInfoDataC {
     let Some(seg) = seg else { return ptr::null_mut() };
-    unsafe {
-        seg_result(Segment::from_ref(seg), crate::seg::net_exports::net_build).map_or(ptr::null_mut(), ptr::from_mut)
-    }
+    with_seg(seg, crate::seg::net_exports::net_build).map_or(ptr::null_mut(), ptr::from_mut)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cseg_verify_super(seg: Option<&SiftColSegmentC>) {
     if let Some(seg) = seg {
-        unsafe { seg_result(Segment::from_ref(seg), crate::seg::verify_super::verify_super) }
+        with_seg(seg, crate::seg::verify_super::verify_super);
     }
 }
 pub(crate) fn sift_cseg_preagg_bytes(seg: Segment<'_>) -> u64 {
@@ -59,11 +62,11 @@ pub extern "C" fn sift_cseg_open(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cseg_close(seg: Option<&SiftColSegmentC>) {
     if let Some(seg) = seg {
-        unsafe { seg_result(Segment::from_ref(seg), crate::seg::core::cseg_close_impl) }
+        with_seg(seg, crate::seg::core::cseg_close_impl);
     }
 }
 pub extern "C" fn sift_cseg_dirty(seg: Option<&SiftColSegmentC>, u: u32) -> bool {
-    seg.is_some_and(|seg| unsafe { seg_result(Segment::from_ref(seg), |s| crate::seg::core::unit_dirty(s, u)) })
+    seg.is_some_and(|seg| with_seg(seg, |s| crate::seg::core::unit_dirty(s, u)))
 }
 pub(crate) fn sift_cseg_live_rows(seg: Segment<'_>) -> u64 {
     seg_result(seg, crate::seg::core_exports::live_rows)
@@ -75,16 +78,14 @@ pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
     dst: Option<&mut SiftColBatchC>,
 ) {
     let (Some(seg), Some(dst)) = (seg, dst) else { return };
-    unsafe {
-        seg_result(Segment::from_ref(seg), |s| {
-            let want = (!want.is_null()).then(|| sift_pg_base::guard::opt_slice(want, s.columns().len()));
-            crate::seg::maint::decode_unit(s, u, dst, want, None)
-        });
-    }
+    with_seg(seg, |s| {
+        let want = (!want.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(want, s.columns().len()) });
+        crate::seg::maint::decode_unit(s, u, dst, want, None)
+    });
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cseg_verify(seg: Option<&SiftColSegmentC>) -> u64 {
-    seg.map_or(0, |seg| unsafe { seg_result(Segment::from_ref(seg), crate::seg::maint_verify::verify_segment) })
+    seg.map_or(0, |seg| with_seg(seg, crate::seg::maint_verify::verify_segment))
 }
 pub extern "C" fn sift_col_dict_full(
     gctx: Option<&sift_pg_col::host::types::DictLookup<'_>>,

@@ -62,6 +62,10 @@ impl BatchState {
     }
 }
 static BATCH: PgBackendRaw<BatchState> = PgBackendRaw::new(BatchState::new());
+#[inline]
+fn with_batch<R>(f: impl FnOnce(&mut BatchState) -> R) -> R {
+    unsafe { f(&mut *BATCH.as_ptr()) }
+}
 pub fn batch_hook_impl() -> Result<(), SiftError> {
     unsafe {
         crate::host::sift_xact_touch();
@@ -98,26 +102,26 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
     }
 }
 pub(super) fn batch_xact_impl(event: c_int) -> Result<(), SiftError> {
-    unsafe {
-        if event == XACT_EVENT_PRE_PREPARE || event == XACT_EVENT_PRE_COMMIT {
-            flush_held_impl()?;
-        } else if event == XACT_EVENT_ABORT {
-            crate::wbuf::pending::sift_cwbuf_discard(0);
-            tombs_discard_impl();
-            let b = &mut *BATCH.as_ptr();
+    if event == XACT_EVENT_PRE_PREPARE || event == XACT_EVENT_PRE_COMMIT {
+        flush_held_impl()?;
+    } else if event == XACT_EVENT_ABORT {
+        crate::wbuf::pending::sift_cwbuf_discard(0);
+        tombs_discard_impl();
+        with_batch(|b| {
             b.inserting = false;
             b.cid_set = false;
-        }
-        if event == XACT_EVENT_COMMIT || event == XACT_EVENT_PREPARE || event == XACT_EVENT_ABORT {
-            tombs_end_impl();
-            let b = &mut *BATCH.as_ptr();
+        });
+    }
+    if event == XACT_EVENT_COMMIT || event == XACT_EVENT_PREPARE || event == XACT_EVENT_ABORT {
+        tombs_end_impl();
+        with_batch(|b| {
             b.seen = false;
             b.blind = false;
             b.blind_copy = false;
             b.blind_wrote = false;
-        }
-        Ok(())
+        });
     }
+    Ok(())
 }
 pub(super) fn batch_subxact_impl(event: c_int) -> Result<(), SiftError> {
     if event == SUBXACT_EVENT_START_SUB {
@@ -125,32 +129,31 @@ pub(super) fn batch_subxact_impl(event: c_int) -> Result<(), SiftError> {
     } else if event == SUBXACT_EVENT_ABORT_SUB {
         crate::wbuf::pending::sift_cwbuf_discard(0);
         tombs_discard_impl();
-        let b = unsafe { &mut *BATCH.as_ptr() };
-        b.inserting = false;
+        with_batch(|b| b.inserting = false);
     }
     Ok(())
 }
 pub(super) fn stmt_done_impl(id: u64) {
-    let b = unsafe { &mut *BATCH.as_ptr() };
-    if let Some(pos) = b.open.iter().rposition(|e| e.id == id) {
-        let st = b.open.remove(pos);
-        b.cid = st.prev_cid;
-        b.cid_set = st.prev_set;
-        if (st.what & STMT_SPECULATIVE) != 0 {
-            b.stmts -= 1;
+    with_batch(|b| {
+        if let Some(pos) = b.open.iter().rposition(|e| e.id == id) {
+            let st = b.open.remove(pos);
+            b.cid = st.prev_cid;
+            b.cid_set = st.prev_set;
+            if (st.what & STMT_SPECULATIVE) != 0 {
+                b.stmts -= 1;
+            }
+            if (st.what & STMT_UPDATING) != 0 {
+                b.updates -= 1;
+            }
+            if (st.what & STMT_WRITING) != 0 {
+                b.writes -= 1;
+            }
         }
-        if (st.what & STMT_UPDATING) != 0 {
-            b.updates -= 1;
-        }
-        if (st.what & STMT_WRITING) != 0 {
-            b.writes -= 1;
-        }
-    }
+    });
 }
 pub(super) fn stmt_is_open_impl(estate: Option<PgRef<'_, sift_abi::PgExecutorState>>) -> bool {
     let estate = estate.and_then(|p| core::ptr::NonNull::new(p.as_ptr()));
-    let b = unsafe { &*BATCH.as_ptr() };
-    b.open.iter().any(|e| e.estate == estate)
+    with_batch(|b| b.open.iter().any(|e| e.estate == estate))
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn stmt_note_impl(
@@ -196,9 +199,8 @@ pub(super) fn stmt_note_impl(
     }
 }
 pub(crate) fn stmt_cid_impl() -> Result<u32, SiftError> {
-    let b = unsafe { &*BATCH.as_ptr() };
-    if b.cid_set {
-        return Ok(b.cid);
+    if let Some(cid) = with_batch(|b| b.cid_set.then_some(b.cid)) {
+        return Ok(cid);
     }
     xid_op(0)
 }
@@ -240,41 +242,35 @@ fn aminsert_impl(
     heap_tid: &sift_pg_base::abi::CItemPointerData,
     heap: &sift_abi::HostRel,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (seen, stmts, updates, blind, blind_copy) = {
-            let b = &*BATCH.as_ptr();
-            (b.seen, b.stmts, b.updates, b.blind, b.blind_copy)
-        };
-        {
-            let b = &mut *BATCH.as_ptr();
-            b.inserting = true;
-            b.blind_wrote |= b.blind;
-        }
-        let did = aminsert_exec_rs(index, values, isnull, heap_tid, heap, seen, stmts, updates, blind, blind_copy)?;
-        let b = &mut *BATCH.as_ptr();
+    let (seen, stmts, updates, blind, blind_copy) = with_batch(|b| {
+        b.inserting = true;
+        b.blind_wrote |= b.blind;
+        (b.seen, b.stmts, b.updates, b.blind, b.blind_copy)
+    });
+    let did = aminsert_exec_rs(index, values, isnull, heap_tid, heap, seen, stmts, updates, blind, blind_copy)?;
+    with_batch(|b| {
         if did {
             b.seen = true;
         }
         b.inserting = false;
-        Ok(())
-    }
+    });
+    Ok(())
 }
 pub extern "C" fn sift_col_f1_flush_held() {
     crate::common::global_result(|| flush_held_impl());
 }
 pub extern "C" fn sift_col_stmt_loaded() {
-    unsafe {
-        crate::common::global_result(|| {
-            let (active, in_copy) = load_in_copy_rs()?;
-            if active {
-                let b = &mut *BATCH.as_ptr();
+    crate::common::global_result(|| {
+        let (active, in_copy) = load_in_copy_rs()?;
+        if active {
+            with_batch(|b| {
                 b.blind = true;
                 b.blind_copy = in_copy;
-                batch_hook_impl()?;
-            }
-            Ok(())
-        });
-    }
+            });
+            batch_hook_impl()?;
+        }
+        Ok(())
+    });
 }
 pub extern "C" fn sift_col_stmt_start(qd: Option<PgRef<'_, sift_pg_base::sys::pg::QueryDesc>>) {
     unsafe {
@@ -318,11 +314,10 @@ pub fn sift_col_ends_rows(heapoid: u32) -> bool {
     })
 }
 pub fn sift_col_writing() -> bool {
-    let b = unsafe { &*BATCH.as_ptr() };
-    b.inserting || b.writes > 0 || b.updates > 0 || b.stmts > 0
+    with_batch(|b| b.inserting || b.writes > 0 || b.updates > 0 || b.stmts > 0)
 }
 pub extern "C" fn sift_col_updates_supersede() -> bool {
-    unsafe { (*BATCH.as_ptr()).updates > 0 }
+    with_batch(|b| b.updates > 0)
 }
 pub extern "C" fn sift_col_aminsert(
     index: &sift_abi::HostRel,

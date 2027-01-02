@@ -60,6 +60,10 @@ impl SupersedeGlobals {
     }
 }
 static SUP_G: PgBackendRaw<SupersedeGlobals> = PgBackendRaw::new(SupersedeGlobals::new());
+#[inline]
+fn with_sup<R>(f: impl FnOnce(&mut SupersedeGlobals) -> R) -> R {
+    unsafe { f(&mut *SUP_G.as_ptr()) }
+}
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SupPrepC {
     pub skip: bool,
@@ -103,24 +107,22 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
     }
 }
 pub(crate) fn tombs_flush_impl() -> Result<(), SiftError> {
-    let g = unsafe { &mut *SUP_G.as_ptr() };
-    for slot in &mut g.held {
-        flush_slot(slot)?;
-    }
-    Ok(())
+    with_sup(|g| g.held.iter_mut().try_for_each(flush_slot))
 }
 pub(crate) fn tombs_end_impl() {
-    let g = unsafe { &mut *SUP_G.as_ptr() };
-    for slot in &mut g.held {
-        slot.ents.clear();
-        slot.ents.shrink_to_fit();
-    }
+    with_sup(|g| {
+        for slot in &mut g.held {
+            slot.ents.clear();
+            slot.ents.shrink_to_fit();
+        }
+    });
 }
 pub(crate) fn tombs_discard_impl() {
-    let g = unsafe { &mut *SUP_G.as_ptr() };
-    for slot in &mut g.held {
-        slot.ents.clear();
-    }
+    with_sup(|g| {
+        for slot in &mut g.held {
+            slot.ents.clear();
+        }
+    });
 }
 pub(crate) fn tomb_hold_impl(index: &sift_abi::HostRel, ent: &SiftTombC) -> Result<(), SiftError> {
     unsafe {

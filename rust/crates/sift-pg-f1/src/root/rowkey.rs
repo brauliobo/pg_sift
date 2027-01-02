@@ -44,6 +44,10 @@ impl DeadShareState {
     }
 }
 static DEAD_SHARE: PgBackendRaw<DeadShareState> = PgBackendRaw::new(DeadShareState::new());
+#[inline]
+fn with_dead_share<R>(f: impl FnOnce(&mut DeadShareState) -> R) -> R {
+    unsafe { f(&mut *DEAD_SHARE.as_ptr()) }
+}
 pub(crate) fn row_key_on_impl(index: &sift_abi::HostRel) -> bool {
     let b = opt_cstr(index, 0).unwrap_or_default().to_bytes();
     !b.is_empty() && b != b"off" && b != b"auto" && b != b"ctid"
@@ -195,7 +199,7 @@ pub fn row_key_attno_impl(index: &sift_abi::HostRel, rel: &sift_abi::HostRel) ->
 }
 /* ---- Internal Dead-Share Helpers (zero C micro-FFIs) ---- */
 pub(crate) fn dead_share_reset_impl() {
-    unsafe { (*DEAD_SHARE.as_ptr()).reset() };
+    with_dead_share(DeadShareState::reset);
 }
 pub(crate) fn dead_share_get_impl(
     heap_oid: u32,
@@ -223,12 +227,13 @@ pub(crate) fn dead_share_begin_impl() -> Result<(), SiftError> {
     }
 }
 pub(crate) fn dead_share_push_impl(key: u64) -> bool {
-    let ds = unsafe { &mut *DEAD_SHARE.as_ptr() };
-    if ds.keys.len() >= DEAD_SHARE_MAX {
-        return false;
-    }
-    ds.keys.push(key);
-    true
+    with_dead_share(|ds| {
+        if ds.keys.len() >= DEAD_SHARE_MAX {
+            return false;
+        }
+        ds.keys.push(key);
+        true
+    })
 }
 pub(crate) fn dead_share_finish_impl(
     keep: bool,
@@ -238,17 +243,18 @@ pub(crate) fn dead_share_finish_impl(
     cid: u32,
     sub: u32,
 ) {
-    let ds = unsafe { &mut *DEAD_SHARE.as_ptr() };
-    if keep && heap_oid != INVALID_OID {
-        ds.heap = heap_oid;
-        ds.uoid = uoid;
-        ds.old = old_rows.and_then(|p| ptr::NonNull::new(p.as_ptr()));
-        ds.cid = cid;
-        ds.sub = sub;
-        ds.whole = true;
-    } else {
-        ds.reset();
-    }
+    with_dead_share(|ds| {
+        if keep && heap_oid != INVALID_OID {
+            ds.heap = heap_oid;
+            ds.uoid = uoid;
+            ds.old = old_rows.and_then(|p| ptr::NonNull::new(p.as_ptr()));
+            ds.cid = cid;
+            ds.sub = sub;
+            ds.whole = true;
+        } else {
+            ds.reset();
+        }
+    });
 }
 /* ---- Direct PostgreSQL C-ABI entrypoints ---- */
 pub unsafe extern "C" fn sift_col_row_key_on(index: *mut sift_abi::HostRel) -> bool {

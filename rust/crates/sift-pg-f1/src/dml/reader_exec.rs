@@ -425,8 +425,16 @@ pub(crate) fn open_reader<'a>(
         open_res
     }
 }
+#[inline]
+pub(super) fn reader_ref<'a>(t: PgRef<'a, c_void>) -> &'a Reader<'a> {
+    unsafe { &*t.as_ptr().cast() }
+}
+#[inline]
+pub(super) fn reader_mut<'a>(t: PgRef<'a, c_void>) -> &'a mut Reader<'a> {
+    unsafe { &mut *t.as_ptr().cast() }
+}
 pub(crate) extern "C" fn sift_rs_f1_rdr_view_size(t: PgRef<'_, c_void>) -> usize {
-    let t = unsafe { &mut *t.as_ptr().cast::<Reader<'_>>() };
+    let t = reader_mut(t);
     let dlen = dir_bytes_rs(t.dir);
     maxalign(size_of::<TblViewHdr>() + dlen) + size_of_val(t.visibility.pages.get_mut().wbuf.as_slice())
 }
@@ -448,19 +456,16 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_view_export(t: PgRef<'_, c_void>, buf: P
     }
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_close(t: PgRef<'_, c_void>) {
-    unsafe {
-        let t = &mut *t.as_ptr().cast::<Reader<'_>>();
-
-        crate::dml::common::dml_void(None, || {
-            for p in &t.parts {
-                crate::dml::stor_direct::col_close(&p.src)?;
-            }
-            crate::table::f2::pg::unregister_snapshot(
-                t.visibility.snapshot.ok_or_else(|| SiftError::invariant("missing registered snapshot"))?.as_ptr(),
-            )?;
-            Ok(())
-        });
-    }
+    let t = reader_mut(t);
+    crate::dml::common::dml_void(None, || {
+        for p in &t.parts {
+            crate::dml::stor_direct::col_close(&p.src)?;
+        }
+        crate::table::f2::pg::unregister_snapshot(
+            t.visibility.snapshot.ok_or_else(|| SiftError::invariant("missing registered snapshot"))?.as_ptr(),
+        )?;
+        Ok(())
+    });
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_pruned(t: PgRef<'_, c_void>, out_c: &mut SiftAggGranCountsC) {
     unsafe {
@@ -473,8 +478,7 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_pruned(t: PgRef<'_, c_void>, out_c: &mut
     }
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_source_layout(t: PgRef<'_, c_void>) -> *const SiftSrcLayoutC {
-    let t = unsafe { &*t.as_ptr().cast::<Reader<'_>>() };
-    t.lay
+    reader_ref(t).lay
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_nsb(t: PgRef<'_, c_void>) -> u32 {
     unsafe {
@@ -570,14 +574,12 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_begin(
     }
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_next(t: PgRef<'_, c_void>, unit: &mut SiftSrcUnitC) -> bool {
-    unsafe {
-        let t = &mut *t.as_ptr().cast::<Reader<'_>>();
-        crate::dml::common::dml_val(None, || {
-            let Some(next) = next_unit(t)? else { return Ok(false) };
-            *unit = next;
-            Ok(true)
-        })
-    }
+    let t = reader_mut(t);
+    crate::dml::common::dml_val(None, || {
+        let Some(next) = next_unit(t)? else { return Ok(false) };
+        *unit = next;
+        Ok(true)
+    })
 }
 fn next_unit(t: &mut Reader<'_>) -> Result<Option<SiftSrcUnitC>, SiftError> {
     loop {
@@ -645,56 +647,48 @@ pub(crate) extern "C" fn sift_f1_tbl_filter_text(
     bits: Option<PgRef<'_, u64>>,
     left: &mut bool,
 ) -> bool {
-    unsafe {
-        let t = &mut *t.as_ptr().cast::<Reader<'_>>();
-        let bits = unit_bits(bits, unit);
-        crate::dml::common::dml_val(None, || {
-            let p = current(&mut t.parts, t.last)?;
-            let col = p.col[leaf as usize];
-            if t.sel.compact || col < 0 {
-                return Ok(false);
-            }
-            let ok = crate::dml::stor_direct::col_unit_filter_inline_text(
-                i64::from(col),
-                &mut p.unit,
-                c,
-                bits,
-                u64::from(op as u32),
-                u64::from(negate),
-            )?;
-            if ok {
-                *left = sift_srcsel_rows_left(bits);
-            }
-            Ok(ok)
-        })
-    }
+    let t = reader_mut(t);
+    let bits = unit_bits(bits, unit);
+    crate::dml::common::dml_val(None, || {
+        let p = current(&mut t.parts, t.last)?;
+        let col = p.col[leaf as usize];
+        if t.sel.compact || col < 0 {
+            return Ok(false);
+        }
+        let ok = crate::dml::stor_direct::col_unit_filter_inline_text(
+            i64::from(col),
+            &mut p.unit,
+            c,
+            bits,
+            u64::from(op as u32),
+            u64::from(negate),
+        )?;
+        if ok {
+            *left = sift_srcsel_rows_left(bits);
+        }
+        Ok(ok)
+    })
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_live(t: PgRef<'_, c_void>, unit: &SiftSrcUnitC, bits: Option<PgRef<'_, u64>>) {
-    unsafe {
-        let t = &mut *t.as_ptr().cast::<Reader<'_>>();
-        let words = mask_words((unit.nrow as u32) as usize);
-        let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), PgRef::as_ptr).cast(), words);
-        crate::dml::common::dml_void(None, || {
-            let part = current(&mut t.parts, t.last)?;
-            crate::dml::stor_direct::srcsel_live(&mut t.sel, &mut part.unit, bits)
-        });
-    }
+    let t = reader_mut(t);
+    let bits =
+        unsafe { opt_slice_mut(bits.map_or(ptr::null_mut(), PgRef::as_ptr).cast(), mask_words(unit.nrow as usize)) };
+    crate::dml::common::dml_void(None, || {
+        let part = current(&mut t.parts, t.last)?;
+        crate::dml::stor_direct::srcsel_live(&mut t.sel, &mut part.unit, bits)
+    });
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_vet(t: PgRef<'_, c_void>, unit: &SiftSrcUnitC, bits: Option<PgRef<'_, u64>>) {
-    unsafe {
-        let t = &mut *t.as_ptr().cast::<Reader<'_>>();
-        let bits = unit_bits(bits, unit);
-        crate::dml::common::dml_void(None, || {
-            let part = current(&mut t.parts, t.last)?;
-            crate::dml::stor_direct::srcsel_vet(&mut t.sel, &mut part.unit, bits)
-        });
-    }
+    let t = reader_mut(t);
+    let bits = unit_bits(bits, unit);
+    crate::dml::common::dml_void(None, || {
+        let part = current(&mut t.parts, t.last)?;
+        crate::dml::stor_direct::srcsel_vet(&mut t.sel, &mut part.unit, bits)
+    });
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_vet_needed(reader: PgRef<'_, c_void>, _unit: &SiftSrcUnitC) -> bool {
-    unsafe {
-        let reader = &*reader.as_ptr().cast::<Reader<'_>>();
-        crate::dml::common::dml_val(None, || crate::dml::stor_direct::srcsel_vet_needed(&reader.active()?.unit))
-    }
+    let reader = reader_ref(reader);
+    crate::dml::common::dml_val(None, || crate::dml::stor_direct::srcsel_vet_needed(&reader.active()?.unit))
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_tids(
     t: PgRef<'_, c_void>,

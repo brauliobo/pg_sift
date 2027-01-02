@@ -19,7 +19,7 @@ fn with_f1_maint_lock(
     }
     let res = f();
     // SAFETY: this backend took the maintenance lock of the open relation above.
-    unsafe { crate::table::f2::pg::sift_table_pg_maint_unlock(rel.as_ptr()) };
+    crate::dml::common::maint_unlock(rel);
     res
 }
 pub(crate) fn promote_rs(rel: &HostRel, st: &F1TblRel, oldest: u32, vacuum: bool) -> Result<c_int, SiftError> {

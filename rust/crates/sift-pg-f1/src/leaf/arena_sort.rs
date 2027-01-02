@@ -145,19 +145,20 @@ pub(crate) fn lane_bulkdelete_try(
         )
     }
 }
+#[inline]
+fn seg_entry(entry: &SiftSegEntryC) -> &crate::store::types::CSiftSegEntry {
+    unsafe { &*ptr::from_ref(entry).cast() }
+}
 pub(crate) fn lane_extents_try(
     index: &HostRel,
     entry: &SiftSegEntryC,
 ) -> Result<Vec<crate::store::types::CSiftExtent>, SiftError> {
-    let entry = unsafe { &*ptr::from_ref(entry).cast::<crate::store::types::CSiftSegEntry>() };
+    let entry = seg_entry(entry);
     Ok(blocks_to_extents(lane_block_list(index, entry)?, entry.header_blk))
 }
 pub(crate) fn lane_npages_try(index: &HostRel, entry: &SiftSegEntryC) -> Result<u64, SiftError> {
-    // SAFETY: caller passes valid index and entry pointers.
-    unsafe {
-        let hdr = crate::lane::ops::lane_read_header_rs(index, &*ptr::from_ref(entry).cast())?;
-        Ok(u64::from(hdr.npages()))
-    }
+    let hdr = crate::lane::ops::lane_read_header_rs(index, seg_entry(entry))?;
+    Ok(u64::from(hdr.npages()))
 }
 pub(crate) fn lane_verify_try(
     index: &HostRel,
@@ -165,11 +166,8 @@ pub(crate) fn lane_verify_try(
     hs: usize,
     schema: &SiftColSchema,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller passes valid index, entry, and schema pointers.
-    unsafe {
-        let mut check = |page: &PageBytes, blk| wbuf_verify_page_ref(hs, schema, page, blk);
-        sift_lane_verify(index, &*ptr::from_ref(entry).cast(), hs, &mut check)
-    }
+    let mut check = |page: &PageBytes, blk| wbuf_verify_page_ref(hs, schema, page, blk);
+    sift_lane_verify(index, seg_entry(entry), hs, &mut check)
 }
 pub(crate) fn relid_by_filenumber_try(spc: u32, relnum: u32) -> Result<u32, sift_host::SiftError> {
     Ok(pg::relid_by_number(u64::from(spc), u64::from(relnum))? as u32)
@@ -211,8 +209,7 @@ pub(crate) fn lane_rotate_try(index: &HostRel, hs: usize, format: u16) -> Result
     pg::lane_rotate(index, hs as u64, u64::from(format))
 }
 pub(crate) fn lane_flag_sealed_try(index: &HostRel, entry: &SiftSegEntryC) -> Result<(), SiftError> {
-    // SAFETY: caller passes valid index and entry pointers.
-    unsafe { crate::lane::ops::f1lt_flag_chains_rs(index, &*ptr::from_ref(entry).cast(), false) }
+    crate::lane::ops::f1lt_flag_chains_rs(index, seg_entry(entry), false)
 }
 pub(crate) fn page_lsn(page: &PageBytes) -> u64 {
     unsafe { sift_pg_base::pg::buf::page_lsn(page.as_ptr().cast()) }

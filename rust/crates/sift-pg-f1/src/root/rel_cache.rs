@@ -120,7 +120,7 @@ pub(super) fn rc_leaf_oldest_impl() -> u64 {
 pub(super) fn rc_leaf_evict_one_impl() -> bool {
     let victim = with_cache_state(|st| leaf_victim_key(st).and_then(|k| st.entries.remove(&k)));
     if let Some(e) = victim {
-        unsafe { crate::host::sift_cache_delete_context(e.cx.as_ptr()) };
+        crate::root::pg_callbacks::cache_delete_context(crate::root::pg_callbacks::OwnedCacheCtx(e.cx));
         return true;
     }
     false
@@ -155,20 +155,20 @@ pub(super) fn leaf_reap(current: u32) {
         return;
     }
     let plan = am_leaf_plan.load(Ordering::Relaxed);
-    let to_delete: Vec<*mut HostMemCtx> = with_cache_state(|st| {
+    let to_delete: Vec<NonNull<HostMemCtx>> = with_cache_state(|st| {
         let mut cxs = Vec::new();
         for k in missing {
             let keep = st.entries.get(&k).is_some_and(|e| plan != 0 && e.checked == plan);
             if keep {
                 st.relations_changed = true;
             } else if let Some(e) = st.entries.remove(&k) {
-                cxs.push(e.cx.as_ptr());
+                cxs.push(e.cx);
             }
         }
         cxs
     });
     for cx in to_delete {
-        unsafe { crate::host::sift_cache_delete_context(cx) };
+        crate::root::pg_callbacks::cache_delete_context(crate::root::pg_callbacks::OwnedCacheCtx(cx));
     }
 }
 pub(super) struct RcFoldCtx {
@@ -288,31 +288,74 @@ pub(crate) fn leaf_cache_entry(
     index: &HostRel,
     snap: Option<&sift_pg_base::abi::engine::CSiftDirSnapshot>,
 ) -> Result<LeafPtrs, SiftError> {
-    let (key, relnum, ncols, pagg_hash) = rc_index_info(index)?;
-    leaf_reap(key);
-    let plan = am_leaf_plan.load(Ordering::Relaxed);
-    let snap_ver = snap.map(|s| s.version);
-    if plan != 0
-        && let Some(ptrs) = with_cache_state(|st| {
-            st.entries
-                .get(&key)
-                .filter(|e| e.checked == plan && e.ncols == ncols && snap_ver.is_none_or(|sv| e.dirver == sv))
-                .map(entry_ptrs)
-        })
-    {
-        return Ok(ptrs);
-    }
-    crate::store::host::sift_stat_add(F1_STAT_LEAF_CHECKED, 1);
-    let base = u64::from(relnum).wrapping_mul(31).wrapping_add(u64::from(pagg_hash));
-    let cached_dirver =
-        with_cache_state(|st| st.entries.get(&key).filter(|e| e.base == base && e.ncols == ncols).map(|e| e.dirver));
-    if let Some(e_dirver) = cached_dirver {
-        let dirver = if let Some(sv) = snap_ver { sv } else { dir_version(index)? };
-        if e_dirver == dirver {
+    unsafe {
+        let (key, relnum, ncols, pagg_hash) = rc_index_info(index)?;
+        leaf_reap(key);
+        let plan = am_leaf_plan.load(Ordering::Relaxed);
+        let snap_ver = snap.map(|s| s.version);
+        if plan != 0
+            && let Some(ptrs) = with_cache_state(|st| {
+                st.entries
+                    .get(&key)
+                    .filter(|e| e.checked == plan && e.ncols == ncols && snap_ver.is_none_or(|sv| e.dirver == sv))
+                    .map(entry_ptrs)
+            })
+        {
+            return Ok(ptrs);
+        }
+        crate::store::host::sift_stat_add(F1_STAT_LEAF_CHECKED, 1);
+        let base = u64::from(relnum).wrapping_mul(31).wrapping_add(u64::from(pagg_hash));
+        let cached_dirver = with_cache_state(|st| {
+            st.entries.get(&key).filter(|e| e.base == base && e.ncols == ncols).map(|e| e.dirver)
+        });
+        if let Some(e_dirver) = cached_dirver {
+            let dirver = if let Some(sv) = snap_ver { sv } else { dir_version(index)? };
+            if e_dirver == dirver {
+                let tick = crate::host::sift_cache_tick();
+                if let Some(ptrs) = with_cache_state(|st| {
+                    st.entries.get_mut(&key).filter(|e| e.base == base && e.ncols == ncols && e.dirver == dirver).map(
+                        |e| {
+                            e.checked = plan;
+                            e.tick = tick;
+                            entry_ptrs(e)
+                        },
+                    )
+                }) {
+                    return Ok(ptrs);
+                }
+            }
+        }
+        crate::store::host::sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1);
+        let entities;
+        let scopes;
+        let entity_header = if let Some(sp) = snap {
+            scopes = crate::seg::core_exports::column_directory(index, true, true)?;
+            sp
+        } else {
+            (entities, scopes) = crate::seg::core_exports::column_families(index)?;
+            entities.header()
+        };
+        let dirver = entity_header.version;
+        let segs0 = crate::store::ops::column_entries(entity_header);
+        let segs1 = scopes.columns();
+        let mut stamp = base;
+        for slice in [segs0, segs1] {
+            for seg in slice {
+                stamp = dir_stamp_step(stamp, seg.seg_gen, seg.format, (seg.flags & SIFT_SEG_ROOTS) != 0);
+            }
+        }
+        if !with_cache_state(|st| st.registered) {
+            let _r_rg = { pg_leaf!(RootCallbacks; i32s_0: 0).try_run()? };
+            with_cache_state(|st| st.registered = true);
+        }
+        let stamp_hit =
+            with_cache_state(|st| st.entries.get(&key).is_some_and(|e| e.stamp == stamp && e.ncols == ncols));
+        if stamp_hit {
             let tick = crate::host::sift_cache_tick();
             if let Some(ptrs) = with_cache_state(|st| {
-                st.entries.get_mut(&key).filter(|e| e.base == base && e.ncols == ncols && e.dirver == dirver).map(|e| {
+                st.entries.get_mut(&key).filter(|e| e.stamp == stamp && e.ncols == ncols).map(|e| {
                     e.checked = plan;
+                    e.dirver = dirver;
                     e.tick = tick;
                     entry_ptrs(e)
                 })
@@ -320,47 +363,8 @@ pub(crate) fn leaf_cache_entry(
                 return Ok(ptrs);
             }
         }
-    }
-    crate::store::host::sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1);
-    let entities;
-    let scopes;
-    let entity_header = if let Some(sp) = snap {
-        scopes = crate::seg::core_exports::column_directory(index, true, true)?;
-        sp
-    } else {
-        (entities, scopes) = crate::seg::core_exports::column_families(index)?;
-        entities.header()
-    };
-    let dirver = entity_header.version;
-    let segs0 = crate::store::ops::column_entries(entity_header);
-    let segs1 = scopes.columns();
-    let mut stamp = base;
-    for slice in [segs0, segs1] {
-        for seg in slice {
-            stamp = dir_stamp_step(stamp, seg.seg_gen, seg.format, (seg.flags & SIFT_SEG_ROOTS) != 0);
-        }
-    }
-    if !with_cache_state(|st| st.registered) {
-        let _r_rg = unsafe { pg_leaf!(RootCallbacks; i32s_0: 0).try_run()? };
-        with_cache_state(|st| st.registered = true);
-    }
-    let stamp_hit = with_cache_state(|st| st.entries.get(&key).is_some_and(|e| e.stamp == stamp && e.ncols == ncols));
-    if stamp_hit {
-        let tick = crate::host::sift_cache_tick();
-        if let Some(ptrs) = with_cache_state(|st| {
-            st.entries.get_mut(&key).filter(|e| e.stamp == stamp && e.ncols == ncols).map(|e| {
-                e.checked = plan;
-                e.dirver = dirver;
-                e.tick = tick;
-                entry_ptrs(e)
-            })
-        }) {
-            return Ok(ptrs);
-        }
-    }
-    unsafe {
         if let Some(old) = with_cache_state(|st| st.entries.remove(&key)) {
-            crate::host::sift_cache_delete_context(old.cx.as_ptr());
+            crate::root::pg_callbacks::cache_delete_context(crate::root::pg_callbacks::OwnedCacheCtx(old.cx));
         }
         let has_scope = !segs1.is_empty();
         let (pending, mut cls) = rc_create_entry_cx_rs(index, ncols, has_scope)?;
@@ -383,7 +387,7 @@ pub(crate) fn leaf_cache_entry(
         let entry = LeafEntry { _index: key, stamp, base, dirver, checked: plan, ncols, cls, cx, tick };
         let ptrs = entry_ptrs(&entry);
         if let Some(replaced) = with_cache_state(|st| st.entries.insert(key, entry)) {
-            crate::host::sift_cache_delete_context(replaced.cx.as_ptr());
+            crate::root::pg_callbacks::cache_delete_context(crate::root::pg_callbacks::OwnedCacheCtx(replaced.cx));
         }
         Ok(ptrs)
     }

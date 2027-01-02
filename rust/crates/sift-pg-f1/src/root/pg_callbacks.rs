@@ -97,6 +97,10 @@ pub fn rel_meta_info(rel: &HostRel) -> Result<RelMetaInfo<'_>, SiftError> {
         })
     }
 }
+pub(crate) struct OwnedCacheCtx(pub(crate) core::ptr::NonNull<HostMemCtx>);
+pub(crate) fn cache_delete_context(cx: OwnedCacheCtx) {
+    unsafe { crate::host::sift_cache_delete_context(cx.0.as_ptr()) };
+}
 pub(crate) fn rel_exists(oid: u32) -> bool {
     crate::leaf::pg::search_sys_cache_exists1(u64::from(oid)).unwrap_or(0) != 0
 }
@@ -165,7 +169,7 @@ impl PendingCacheContext {
 }
 impl Drop for PendingCacheContext {
     fn drop(&mut self) {
-        unsafe { crate::host::sift_cache_delete_context(self.0.as_ptr()) };
+        cache_delete_context(OwnedCacheCtx(self.0));
     }
 }
 pub(super) fn mcxt_create_cache(name: &'static CStr) -> Result<PendingCacheContext, SiftError> {

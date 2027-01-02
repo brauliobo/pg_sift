@@ -94,25 +94,28 @@ fn read_shell<'a>(sh: PgRef<'a, VerifyShell>) -> Result<ShellInfo<'a>, SiftError
         })
     }
 }
+#[inline]
+fn owner_call(r: &mut RootOwner) -> Result<(), SiftError> {
+    unsafe { r.try_call() }
+}
 fn keys_begin(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let r = pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner.as_ptr()).try_run()?;
-        cv.keys = PgRef::from_raw(r.p1.cast());
-    }
+    let mut r = pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner.as_ptr());
+    owner_call(&mut r)?;
+    cv.keys = unsafe { PgRef::from_raw(r.p1.cast()) };
     Ok(())
 }
 fn keys_end(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
     if cv.keys.is_some() {
         let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.keys.as_ptr(), b1: true);
         cv.keys = None;
-        unsafe { r.try_call()? };
+        owner_call(&mut r)?;
     }
     Ok(())
 }
 fn rows_begin(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
+    let mut r = pg_leaf!(RootOwner; i32s_0: 4, p0: cv.owner.as_ptr(), u64s_0: size_of::<RowHashC>() as u64, b0: cv.heapallindexed && cv.scoped);
+    owner_call(&mut r)?;
     unsafe {
-        let mut r = pg_leaf!(RootOwner; i32s_0: 4, p0: cv.owner.as_ptr(), u64s_0: size_of::<RowHashC>() as u64, b0: cv.heapallindexed && cv.scoped);
-        r.try_call()?;
         cv.rows = PgRef::from_raw(r.p1.cast());
         cv.put = PgRef::from_raw(r.p2.cast());
         cv.get = PgRef::from_raw(r.p3.cast());
@@ -122,47 +125,44 @@ fn rows_begin(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
 }
 fn sort_rows(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
     if !cv.sorted {
-        unsafe { pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.rows.as_ptr()).try_run()? };
+        owner_call(&mut pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.rows.as_ptr()))?;
         cv.sorted = true;
     }
     Ok(())
 }
 fn next_row_raw(cv: &ColVerifyRs<'_>, rh: &mut RowHashC) -> Result<bool, SiftError> {
     let mut r = pg_leaf!(RootOwner; i32s_0: 6, p0: cv.owner.as_ptr(), p1: cv.rows.as_ptr(), p2: cv.get.as_ptr(), p3: ptr::from_mut(rh), u64s_0: size_of::<RowHashC>() as u64);
-    unsafe { r.try_call()? };
+    owner_call(&mut r)?;
     Ok(r.b0)
 }
 fn dup_key(cv: &ColVerifyRs<'_>) -> Result<Option<i64>, SiftError> {
-    unsafe {
-        let _r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.keys.as_ptr()).try_run()?;
-        let (mut prev, mut first) = (0i64, true);
-        loop {
-            let mut g = pg_leaf!(RootOwner; i32s_0: 3, p0: cv.owner.as_ptr(), p1: cv.keys.as_ptr());
-            g.try_call()?;
-            if !g.b0 {
-                return Ok(None);
-            }
-            if !first && g.i64s_0 == prev {
-                return Ok(Some(g.i64s_0));
-            }
-            prev = g.i64s_0;
-            first = false;
+    owner_call(&mut pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.keys.as_ptr()))?;
+    let (mut prev, mut first) = (0i64, true);
+    loop {
+        let mut g = pg_leaf!(RootOwner; i32s_0: 3, p0: cv.owner.as_ptr(), p1: cv.keys.as_ptr());
+        owner_call(&mut g)?;
+        if !g.b0 {
+            return Ok(None);
         }
+        if !first && g.i64s_0 == prev {
+            return Ok(Some(g.i64s_0));
+        }
+        prev = g.i64s_0;
+        first = false;
     }
 }
 impl VfyHost for ColVerifyRs<'_> {
     fn put_key(&self, key: u64) -> Result<(), SiftError> {
-        let mut r = RootOwner {
+        owner_call(&mut RootOwner {
             i32s_0: 1,
             p0: self.owner.as_ptr().cast(),
             p1: self.keys.as_ptr().cast(),
             i64s_0: key as i64,
             ..Default::default()
-        };
-        unsafe { r.try_call() }
+        })
     }
     fn put_row(&self, rh: &RowHashC) -> Result<(), SiftError> {
-        let mut r = RootOwner {
+        owner_call(&mut RootOwner {
             i32s_0: 5,
             p0: self.owner.as_ptr().cast(),
             p1: self.rows.as_ptr().cast(),
@@ -174,8 +174,7 @@ impl VfyHost for ColVerifyRs<'_> {
             i32s_2: rh.sleaf,
             u64s_0: size_of::<RowHashC>() as u64,
             ..Default::default()
-        };
-        unsafe { r.try_call() }
+        })
     }
     fn next_row(&self, rh: &mut RowHashC) -> Result<bool, SiftError> {
         next_row_raw(self, rh)

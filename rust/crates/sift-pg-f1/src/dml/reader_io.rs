@@ -10,7 +10,7 @@ use crate::dml::core::refresh;
 use crate::dml::core_orch::tbl_rel;
 use crate::dml::gscan_exec::bit_is_set;
 use crate::dml::leaf::{SIFT_COL_MAX_COLS, SIFT_SB_PAGES, SIFT_SRC_CAL, SIFT_SRC_PAD};
-use crate::dml::reader_exec::{Reader, TblPartRs, current};
+use crate::dml::reader_exec::{Reader, TblPartRs, current, reader_mut, reader_ref};
 use crate::dml::seg_layout::{layout_of_rs, pagg_spec};
 use crate::pagg::reader_preagg::sift_src_preagg_spec;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -140,7 +140,7 @@ fn prep_src_buf<'a, 'b>(
         *buf = None;
         let cap = need.max(4096);
         // SAFETY: the reader and its leaf buffers belong to this context.
-        let cx = unsafe { McxtRef::from_raw(cxt.as_ptr()) };
+        let cx = crate::dml::common::mcxt_ref(cxt);
         *buf = Some(LeafBuffer {
             data: cx.zeroed_slice(cap)?,
             nulls: cx.zeroed_slice(cap)?,
@@ -344,17 +344,19 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_filter_types(
         })
     }
 }
+#[inline]
+fn uninit_mut<T>(x: &mut T) -> &mut MaybeUninit<T> {
+    unsafe { &mut *ptr::from_mut(x).cast() }
+}
 pub(crate) extern "C" fn sift_rs_f1_rdr_unit_rows(t: PgRef<'_, c_void>, _unit: &SiftSrcUnitC) -> c_int {
-    unsafe {
-        let t = &mut *t.as_ptr().cast::<Reader<'_>>();
-        if t.sel.compact {
-            return -1;
-        }
-        crate::dml::common::dml_val(None, || {
-            let p = current(&mut t.parts, t.last)?;
-            Ok(crate::dml::stor_direct::f1_unit_rows(&mut p.unit)? as c_int)
-        })
+    let t = reader_mut(t);
+    if t.sel.compact {
+        return -1;
     }
+    crate::dml::common::dml_val(None, || {
+        let p = current(&mut t.parts, t.last)?;
+        Ok(crate::dml::stor_direct::f1_unit_rows(&mut p.unit)? as c_int)
+    })
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_unit_head(
     t: PgRef<'_, c_void>,
@@ -395,10 +397,9 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_unit_agg(
     leaf: c_int,
     agg: &mut SiftSrcUnitAggC,
 ) -> bool {
-    let (reader, agg) = unsafe {
-        (&*reader.as_ptr().cast::<Reader<'_>>(), &mut *ptr::from_mut(agg).cast::<MaybeUninit<SiftSrcUnitAggC>>())
-    };
-    with_active_col(reader, leaf, |p, col| crate::reader::unit::f1_unit_agg_impl(&p.unit, col, column_def(p, col), agg))
+    with_active_col(reader_ref(reader), leaf, |p, col| {
+        crate::reader::unit::f1_unit_agg_impl(&p.unit, col, column_def(p, col), uninit_mut(agg))
+    })
 }
 fn scratch_context<'s, 'a>(
     parent: &'a HostMemCtx,
@@ -448,11 +449,9 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_unit_hist(
     need: &SiftSrcRollupNeedC,
     h: &mut SiftSrcHistC,
 ) -> bool {
-    let (t, h) =
-        unsafe { (&mut *t.as_ptr().cast::<Reader<'_>>(), &mut *ptr::from_mut(h).cast::<MaybeUninit<SiftSrcHistC>>()) };
     let lf = dim % SIFT_SRC_CAL;
-    with_scratch_part(t, Some(lf), |p, col, hcx, hdict, _| {
-        crate::dml::stor_direct::unit_hist(p, dim - lf + col, column_def(p, col), hcx, need, hdict, h)
+    with_scratch_part(reader_mut(t), Some(lf), |p, col, hcx, hdict, _| {
+        crate::dml::stor_direct::unit_hist(p, dim - lf + col, column_def(p, col), hcx, need, hdict, uninit_mut(h))
     })
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_unit_rollup(
@@ -462,11 +461,8 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_unit_rollup(
     need: Option<&SiftSrcRollupNeedC>,
     r: &mut SiftSrcRollupC,
 ) -> bool {
-    let (t, r) = unsafe {
-        (&mut *t.as_ptr().cast::<Reader<'_>>(), &mut *ptr::from_mut(r).cast::<MaybeUninit<SiftSrcRollupC>>())
-    };
-    with_scratch_part(t, (list >= 0).then_some(list), |p, col, hcx, _, rdict| {
-        crate::dml::stor_direct::unit_rollup(p, col, hcx, need, rdict, r)
+    with_scratch_part(reader_mut(t), (list >= 0).then_some(list), |p, col, hcx, _, rdict| {
+        crate::dml::stor_direct::unit_rollup(p, col, hcx, need, rdict, uninit_mut(r))
     })
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_unit_presence(
@@ -475,23 +471,18 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_unit_presence(
     leaf: c_int,
     pr: &mut SiftSrcPresenceC,
 ) -> bool {
-    let (t, pr) = unsafe {
-        (&mut *t.as_ptr().cast::<Reader<'_>>(), &mut *ptr::from_mut(pr).cast::<MaybeUninit<SiftSrcPresenceC>>())
-    };
-    with_scratch_part(t, Some(leaf), |p, col, hcx, _, _| {
-        crate::reader::unit::f1_unit_presence_impl(&p.unit, col, hcx, pr)
+    with_scratch_part(reader_mut(t), Some(leaf), |p, col, hcx, _, _| {
+        crate::reader::unit::f1_unit_presence_impl(&p.unit, col, hcx, uninit_mut(pr))
     })
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_unit_seg(
     reader: PgRef<'_, c_void>,
     _unit: &SiftSrcUnitC,
 ) -> *const sift_pg_col::host::types::SiftColSegmentC {
-    unsafe {
-        let reader = &*reader.as_ptr().cast::<Reader<'_>>();
-        crate::dml::common::dml_val(None, || {
-            Ok(sift_col_unit_stored(&reader.active()?.unit).map_or(ptr::null(), |(s, _)| s))
-        })
-    }
+    let reader = reader_ref(reader);
+    crate::dml::common::dml_val(None, || {
+        Ok(sift_col_unit_stored(&reader.active()?.unit).map_or(ptr::null(), |(s, _)| s))
+    })
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_seg_hist(
     reader: PgRef<'_, c_void>,
@@ -499,9 +490,9 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_seg_hist(
     dim: c_int,
     h: &mut SiftSrcHistC,
 ) -> bool {
-    let (reader, h) =
-        unsafe { (&*reader.as_ptr().cast::<Reader<'_>>(), &mut *ptr::from_mut(h).cast::<MaybeUninit<SiftSrcHistC>>()) };
-    with_active_col(reader, dim, |p, col| crate::reader::unit::f1_seg_hist_impl(&p.unit, col, Some(&p.leaf_of_col), h))
+    with_active_col(reader_ref(reader), dim, |p, col| {
+        crate::reader::unit::f1_seg_hist_impl(&p.unit, col, Some(&p.leaf_of_col), uninit_mut(h))
+    })
 }
 pub(crate) extern "C" fn sift_f1_tbl_preagg(rel: &HostRel, pa: PgRef<'_, c_void>) {
     unsafe {
@@ -520,10 +511,7 @@ pub(crate) extern "C" fn sift_f1_tbl_preagg(rel: &HostRel, pa: PgRef<'_, c_void>
 }
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_f1_tbl_stats(rel: &HostRel, out_st: &mut SiftSrcStatsC) {
-    unsafe {
-        let out_st = &mut *ptr::from_mut(out_st).cast::<MaybeUninit<SiftSrcStatsC>>();
-        crate::dml::common::dml_void(Some(rel), || table_stats(rel, out_st).map(|_| ()))
-    }
+    crate::dml::common::dml_void(Some(rel), || table_stats(rel, uninit_mut(out_st)).map(|_| ()));
 }
 pub(crate) fn table_stats<'a>(
     host: &HostRel,

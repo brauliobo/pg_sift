@@ -32,7 +32,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSlot};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::RelFields;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, PgVec};
+use sift_pg_base::pg::{McxtOps, PgBox, PgVec};
 use sift_pg_sys::pg::{HeapTupleData, ItemPointerData, ItemPointerSet, TupleTableSlot};
 const MIN_XID_ATTNUM: c_int = -2;
 const MIN_CID_ATTNUM: c_int = -3;
@@ -86,7 +86,7 @@ impl<'slot> SiftTblSlotTail<'slot> {
             Some(values) => values,
             None => {
                 // SAFETY: the slot and its allocations live in tts_mcxt.
-                let cx = unsafe { McxtRef::from_raw(mcxt.as_ptr()) };
+                let cx = crate::dml::common::mcxt_ref(mcxt);
                 self.owned.insert(cx.boxed(PgVec::new_in(cx))?)
             }
         };
