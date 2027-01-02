@@ -16,8 +16,8 @@ pub static MANIFEST: ManifestHost = ManifestHost {
     read_col_delta_inner: super::mf::rt_parts::read_col_delta_inner,
     read_dir_buf: |rel, blk, lvl| super::mf::rt_read::read_dir_buf(rel, blk, lvl),
     read_parts_vec: super::mf::rt_parts::read_parts_vec,
-    sift_bulk_abort: |w, holdoff| unsafe { super::rt::bulk::sift_bulk_abort(w.cast(), holdoff) },
-    sift_bulk_begin: |w, rel| unsafe { super::rt::bulk::sift_bulk_begin(w.cast(), rel) },
+    sift_bulk_abort: |w, holdoff| super::rt::bulk::sift_bulk_abort(w.cast(), holdoff),
+    sift_bulk_begin: |w, rel| super::rt::bulk::sift_bulk_begin(w.cast(), rel),
     sift_bulk_end: |w| unsafe { super::rt::bulk::bulk_end_inner(&mut *w.cast()) },
     sift_bulk_extend: |rel, ext, n| {
         super::rt::bulk::bulk_extend_inner(rel, unsafe { sift_pg_base::guard::opt_slice(ext, n.max(0) as usize) })
@@ -40,7 +40,7 @@ pub static MANIFEST: ManifestHost = ManifestHost {
         drop(sift_pg_base::pg::PgBox::from_raw(run));
         Ok(())
     },
-    sift_bulk_run_fresh: |run, blk| unsafe { super::rt::bulk::sift_bulk_run_fresh(run.cast(), blk) },
+    sift_bulk_run_fresh: |run, blk| super::rt::bulk::sift_bulk_run_fresh(run.cast(), blk),
     sift_bulk_run_page: |run| {
         super::rt::bulk::bulk_run_page_inner(unsafe { &mut *run.cast() }).map(|page| page.as_mut_ptr())
     },
@@ -236,7 +236,7 @@ pub static MANIFEST_IO: ManifestBHost = ManifestBHost {
         })
     },
     sift_f2_pg_buf_blkno: super::core_f2_wrap::sift_f2_pg_buf_blkno,
-    sift_f2_pg_buf_page: |buf| unsafe { super::core_f2_wrap::pinned_page(buf).p0 },
+    sift_f2_pg_buf_page: |buf| super::core_f2_wrap::pinned_page(buf).p0,
     sift_f2_pg_buf_unlock_release: super::core_f2_wrap::sift_f2_pg_buf_unlock_release,
     sift_f2_pg_col_meta_lock_try: |rel, mode, out, page, err| unsafe {
         sift_pg_base::guard::run_ffi(err, || {

@@ -322,15 +322,15 @@ fn check_batch(
     h: &SiftColDeltaEntryHdr,
     mut summary: Option<&mut CSiftColDeltaBatch>,
 ) -> Result<(), &'static core::ffi::CStr> {
-    let why = unsafe {
-        sift_col_delta_batch_check(
+    unsafe {
+        let why = sift_col_delta_batch_check(
             rec.as_ptr(),
             rec.len() as u32,
             summary.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut),
-        )
-    };
-    if !why.is_null() {
-        return Err(unsafe { core::ffi::CStr::from_ptr(why) });
+        );
+        if !why.is_null() {
+            return Err(core::ffi::CStr::from_ptr(why));
+        }
     }
     if let Some(s) = summary {
         bloom_of_hdr(s, h);
@@ -403,7 +403,7 @@ pub(super) fn record_check(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_col_delta_rec_check(rec: *const u8, avail: u32) -> *const c_char {
+pub extern "C" fn sift_col_delta_rec_check(rec: *const u8, avail: u32) -> *const c_char {
     record_check(unsafe { sift_pg_base::guard::opt_slice(rec, avail as usize) }, None)
         .err()
         .map_or(ptr::null(), core::ffi::CStr::as_ptr)
@@ -437,13 +437,11 @@ pub(super) fn batch_note_record(
     rec: &[u8],
     h: &SiftColDeltaEntryHdr,
 ) -> Result<(), SiftError> {
-    unsafe {
-        b.nbytes = b.nbytes.wrapping_add(u32::from(h.rec_bytes));
-        b.nentries = b.nentries.wrapping_add(sift_col_delta_rec_rows(rec.as_ptr()) as u16);
-        bloom_of_record(b, h, rec)?;
-        widen_xids(&mut b.min_xid, &mut b.max_xid, xid_fxid_at(next, h.xmin));
-        Ok(())
-    }
+    b.nbytes = b.nbytes.wrapping_add(u32::from(h.rec_bytes));
+    b.nentries = b.nentries.wrapping_add(unsafe { sift_col_delta_rec_rows(rec.as_ptr()) } as u16);
+    bloom_of_record(b, h, rec)?;
+    widen_xids(&mut b.min_xid, &mut b.max_xid, xid_fxid_at(next, h.xmin));
+    Ok(())
 }
 #[inline]
 pub(super) const fn empty_batch() -> CSiftColDeltaBatch {

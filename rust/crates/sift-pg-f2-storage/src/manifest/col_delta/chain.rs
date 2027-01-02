@@ -68,7 +68,7 @@ pub fn sift_rs_col_delta_batch_split(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_col_delta_batch_free(b: *mut CSiftColDeltaBatch) {
+pub extern "C" fn sift_col_delta_batch_free(b: *mut CSiftColDeltaBatch) {
     unsafe {
         let batch = &mut *b;
         if !batch.bytes.is_null() {
@@ -202,29 +202,29 @@ fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> Result<(), &
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
+pub extern "C" fn sift_rs_col_delta_page_summary(
     page: *const u8,
     seen: *mut CSiftColDeltaBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let (buf, out) = unsafe { (&*page.cast::<[u8; BLCKSZ]>(), &mut *seen) };
-        *out = empty_batch();
-        let used = page_used(buf);
-        let mut rem = &buf[SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()..SIFT_PAGE_DATA_OFFSET + used];
-        while !rem.is_empty() {
-            let rh = SiftColDeltaEntryHdr::decode(rem)?;
-            unsafe {
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let (buf, out) = (&*page.cast::<[u8; BLCKSZ]>(), &mut *seen);
+            *out = empty_batch();
+            let used = page_used(buf);
+            let mut rem =
+                &buf[SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()..SIFT_PAGE_DATA_OFFSET + used];
+            while !rem.is_empty() {
+                let rh = SiftColDeltaEntryHdr::decode(rem)?;
                 bloom_of_record(out, &rh, &rem[..rh.rec_bytes as usize])?;
                 out.nentries = out.nentries.wrapping_add(sift_col_delta_rec_rows(rem.as_ptr()) as u16);
+                rem = &rem[rh.rec_bytes as usize..];
             }
-            rem = &rem[rh.rec_bytes as usize..];
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        })
+    }
 }
-pub unsafe extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_char {
+pub extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_char {
     let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
     if !page_layout_ok(buf) {
         return c"a page of the chain is not laid out as a page of the index".as_ptr();

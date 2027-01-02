@@ -124,71 +124,74 @@ fn tally_one_partition(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_f2_fill(row: *mut StatusRow, r: *const CInspectRelation, sp: *const CInspectSpace) {
-    let (rel, space) = unsafe { ((*r).rel, &*sp) };
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        let meta = col_meta_read(unsafe { &*rel })?;
-        let crowded = unsafe { sift_f2i_pg_l0_crowded_try(&*rel)? };
-        let mut t = F2Tally { l0_crowded: crowded, ..F2Tally::default() };
-        let count = inspect_partitions_with(unsafe { &*rel }, true, |e, tail, parts| {
-            tally_one_partition(&mut t, unsafe { &*rel }, e, tail, parts)?;
-            Ok(true)
-        })?;
-        let scopes = read_scopes_inner(unsafe { &*rel }, &meta)?;
-        for sr in scopes {
-            if (sr.flags & SIFT_SCOPEREF_ACTIVE) == 0 || sr.header_blk == INVALID_BLOCK_NUMBER {
-                continue;
+pub extern "C" fn sift_rs_f2_fill(row: *mut StatusRow, r: *const CInspectRelation, sp: *const CInspectSpace) {
+    unsafe {
+        let (rel, space) = (&*(*r).rel, &*sp);
+        pg_call_res(Some(rel), || {
+            let meta = col_meta_read(rel)?;
+            let crowded = sift_f2i_pg_l0_crowded_try(rel)?;
+            let mut t = F2Tally { l0_crowded: crowded, ..F2Tally::default() };
+            let count = inspect_partitions_with(rel, true, |e, tail, parts| {
+                tally_one_partition(&mut t, rel, e, tail, parts)?;
+                Ok(true)
+            })?;
+            let scopes = read_scopes_inner(rel, &meta)?;
+            for sr in scopes {
+                if (sr.flags & SIFT_SCOPEREF_ACTIVE) == 0 || sr.header_blk == INVALID_BLOCK_NUMBER {
+                    continue;
+                }
+                t.scopes += 1;
+                let (sbytes, stale) = sift_f2i_pg_scope_inspect_try(rel, sr.header_blk, sr.meta_gen, sr.scope_ord)?;
+                t.scope_bytes += sbytes as i64;
+                if stale {
+                    t.stale_scopes += 1;
+                    t.due_note(DUE_SCOPE_REFRESH);
+                }
             }
-            t.scopes += 1;
-            let (sbytes, stale) =
-                unsafe { sift_f2i_pg_scope_inspect_try(&*rel, sr.header_blk, sr.meta_gen, sr.scope_ord)? };
-            t.scope_bytes += sbytes as i64;
-            if stale {
-                t.stale_scopes += 1;
-                t.due_note(DUE_SCOPE_REFRESH);
+            let (tail_due, meta_bytes, used_bytes, size) = compute_status_bytes(
+                meta.common.compat_flags,
+                space.relation_blocks,
+                space.high_water,
+                space.free_blocks,
+                space.reusable_blocks,
+                space.tail_blocks,
+                t.data_bytes,
+                t.scope_bytes,
+                t.skip_bytes,
+                t.slack_bytes,
+            );
+            if tail_due {
+                t.due_note(DUE_TAIL_SHRINK);
             }
-        }
-        let (tail_due, meta_bytes, used_bytes, size) = compute_status_bytes(
-            meta.common.compat_flags,
-            space.relation_blocks,
-            space.high_water,
-            space.free_blocks,
-            space.reusable_blocks,
-            space.tail_blocks,
-            t.data_bytes,
-            t.scope_bytes,
-            t.skip_bytes,
-            t.slack_bytes,
-        );
-        if tail_due {
-            t.due_note(DUE_TAIL_SHRINK);
-        }
-        let mut fill =
-            CF2StatusFill { due_name: due_cstr(t.due).map_or(core::ptr::null(), CStr::as_ptr), ..Default::default() };
-        fill.data_bytes = t.data_bytes;
-        fill.meta_bytes = meta_bytes;
-        fill.scope_bytes = t.scope_bytes;
-        fill.skip_bytes = t.skip_bytes;
-        fill.slack_bytes = t.slack_bytes;
-        fill.used_bytes = used_bytes;
-        fill.size = size;
-        fill.partitions = count.partitions;
-        fill.slabs = count.slabs as i32;
-        fill.l0_parts = t.l0_parts;
-        fill.l1_parts = t.l1_parts;
-        fill.l2_parts = t.l2_parts;
-        fill.hot_parts = t.hot_parts;
-        fill.cold_parts = t.cold_parts;
-        fill.granules = t.granules;
-        fill.dirty_rows = t.dirty_rows;
-        fill.scopes = t.scopes as i16;
-        fill.maint_failures = meta.failures_consec as i32;
-        fill.last_maint_at = meta.maint_ok_at;
-        fill.dirty_granules = t.dirty_granules;
-        fill.stale_scopes = t.stale_scopes as i16;
-        fill.struct_pending_blocks = space.struct_pending_blocks;
-        sift_f2i_pg_fill_status_row_try(unsafe { &mut *row }, &fill)
-    });
+            let mut fill = CF2StatusFill {
+                due_name: due_cstr(t.due).map_or(core::ptr::null(), CStr::as_ptr),
+                ..Default::default()
+            };
+            fill.data_bytes = t.data_bytes;
+            fill.meta_bytes = meta_bytes;
+            fill.scope_bytes = t.scope_bytes;
+            fill.skip_bytes = t.skip_bytes;
+            fill.slack_bytes = t.slack_bytes;
+            fill.used_bytes = used_bytes;
+            fill.size = size;
+            fill.partitions = count.partitions;
+            fill.slabs = count.slabs as i32;
+            fill.l0_parts = t.l0_parts;
+            fill.l1_parts = t.l1_parts;
+            fill.l2_parts = t.l2_parts;
+            fill.hot_parts = t.hot_parts;
+            fill.cold_parts = t.cold_parts;
+            fill.granules = t.granules;
+            fill.dirty_rows = t.dirty_rows;
+            fill.scopes = t.scopes as i16;
+            fill.maint_failures = meta.failures_consec as i32;
+            fill.last_maint_at = meta.maint_ok_at;
+            fill.dirty_granules = t.dirty_granules;
+            fill.stale_scopes = t.stale_scopes as i16;
+            fill.struct_pending_blocks = space.struct_pending_blocks;
+            sift_f2i_pg_fill_status_row_try(&mut *row, &fill)
+        });
+    }
 }
 fn read_shape(rel: &sift_abi::HostRel) -> Result<(u64, CSiftF2Counts, i64), SiftError> {
     let dead = col_meta_read(rel)?.total_dead;
@@ -196,11 +199,7 @@ fn read_shape(rel: &sift_abi::HostRel) -> Result<(u64, CSiftF2Counts, i64), Sift
     let blks = i64::from(rel_nblocks(rel)?);
     Ok((dead, cnt, blks))
 }
-pub unsafe extern "C" fn sift_rs_f2_maintain(
-    r: *const CInspectRelation,
-    res: *mut CManifestMaintainResult,
-    force: bool,
-) {
+pub extern "C" fn sift_rs_f2_maintain(r: *const CInspectRelation, res: *mut CManifestMaintainResult, force: bool) {
     unsafe {
         let rel_info = &*r;
         let rel = rel_info.rel;
@@ -252,12 +251,12 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_f2_progress_total(rel: *mut sift_abi::HostRel, _promote: bool) -> i64 {
+pub extern "C" fn sift_rs_f2_progress_total(rel: *mut sift_abi::HostRel, _promote: bool) -> i64 {
     pg_call_res(unsafe { rel.as_ref() }, || {
         Ok(inspect_partitions_with(unsafe { &*rel }, false, |_, _, _| Ok(true))?.parts)
     })
 }
-pub unsafe extern "C" fn sift_rs_f2_quarantine_mark(
+pub extern "C" fn sift_rs_f2_quarantine_mark(
     rel: *mut sift_abi::HostRel,
     already_flagged: bool,
     sqlerrcode: c_int,

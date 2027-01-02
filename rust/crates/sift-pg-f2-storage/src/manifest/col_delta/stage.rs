@@ -123,7 +123,7 @@ fn tids_put(st: &mut CSiftColDeltaStage, tid: u64) {
     tids[i] = tid + 1;
     st.tids_n += u32::from(new);
 }
-pub unsafe extern "C" fn sift_col_delta_stage_holds_in(stage: *const CSiftColDeltaStage, lo: u64, hi: u64) -> bool {
+pub extern "C" fn sift_col_delta_stage_holds_in(stage: *const CSiftColDeltaStage, lo: u64, hi: u64) -> bool {
     unsafe {
         let st = &*stage;
         if st.flushing || st.tids_n == 0 || lo > hi {

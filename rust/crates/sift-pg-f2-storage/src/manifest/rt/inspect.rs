@@ -173,7 +173,7 @@ where
         Ok(count)
     }
 }
-pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> bool {
+pub extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> bool {
     pg_call_res(unsafe { rel.as_ref() }, || {
         let mut due = false;
         let _ = inspect_partitions_with(unsafe { &*rel }, true, |_e, _tail, parts| {
@@ -204,11 +204,11 @@ pub fn sift_f2_quarantine_info(index: &sift_abi::HostRel, sqlerrcode: Option<&mu
         Ok(true)
     })
 }
-pub unsafe extern "C" fn sift_rs_f2_preagg_bytes(secs: *const CSecDirEntry, nsec: i32) -> u64 {
+pub extern "C" fn sift_rs_f2_preagg_bytes(secs: *const CSecDirEntry, nsec: i32) -> u64 {
     let slice = unsafe { opt_slice(secs, nsec.max(0) as usize) };
     preagg_section_bytes(slice)
 }
-pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CInspectSpace) {
+pub extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CInspectSpace) {
     unsafe {
         let rel_info = &*r;
         let rel = rel_info.rel;
@@ -271,24 +271,27 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut PartRow, rel: *mut sift_abi::HostRel) {
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        if unsafe { sift_f2_pg_rel_is_derived(&*rel) } {
-            let _hg = InspectHorizonGuard::enter(unsafe { &*rel })?;
-            let meta = col_meta_read(unsafe { &*rel })?;
-            unsafe { sift_f2i_pg_derived_parts_try(&*rel, &meta, &mut *row) }?;
-        } else {
-            let _ = inspect_partitions_with(unsafe { &*rel }, true, |e, tail, parts| {
-                for p in parts {
-                    unsafe { sift_f2i_pg_emit_part_try(&*rel, e.part_id, p, &mut *row) }?;
-                }
-                if tail.l0_head != INVALID_BLOCK_NUMBER {
-                    unsafe { sift_f2i_pg_emit_buffer_try(e.part_id, &mut *row) }?;
-                }
-                Ok(true)
-            })?;
-        }
-        Ok(())
-    });
+pub extern "C" fn sift_rs_f2_parts(row: *mut PartRow, rel: *mut sift_abi::HostRel) {
+    unsafe {
+        let rel = &*rel;
+        pg_call_res(Some(rel), || {
+            if sift_f2_pg_rel_is_derived(rel) {
+                let _hg = InspectHorizonGuard::enter(rel)?;
+                let meta = col_meta_read(rel)?;
+                sift_f2i_pg_derived_parts_try(rel, &meta, &mut *row)?;
+            } else {
+                let _ = inspect_partitions_with(rel, true, |e, tail, parts| {
+                    for p in parts {
+                        sift_f2i_pg_emit_part_try(rel, e.part_id, p, &mut *row)?;
+                    }
+                    if tail.l0_head != INVALID_BLOCK_NUMBER {
+                        sift_f2i_pg_emit_buffer_try(e.part_id, &mut *row)?;
+                    }
+                    Ok(true)
+                })?;
+            }
+            Ok(())
+        });
+    }
 }
 pub use CManifestMaintainResult as CMaintainResult;

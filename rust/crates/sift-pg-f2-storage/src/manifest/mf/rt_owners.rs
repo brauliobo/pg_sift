@@ -200,7 +200,7 @@ fn walk_owners_root(
     mut visit_cb: impl FnMut(u32),
 ) -> Result<(bool, u32, i32), SiftError> {
     sift_mf_pg_phase_visit(13);
-    let mbuf = unsafe { crate::manifest::mf::rt_read::sift_struct_read_meta(rel.as_ptr()) };
+    let mbuf = crate::manifest::mf::rt_read::sift_struct_read_meta(rel.as_ptr());
     // SAFETY: the reader holds the pin and the lock of the metapage.
     let page = unsafe { sift_f2_pg_buf_page(mbuf) };
     let (m, oroot) = (page.index_meta(), *page.owner_root());
@@ -267,7 +267,7 @@ struct CombineCtx<'a> {
     caller_created: &'a mut MfCreated,
     combined_committed: &'a mut bool,
 }
-unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CSiftManifestEntryDelta, n: u32) -> u64 {
+extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CSiftManifestEntryDelta, n: u32) -> u64 {
     unsafe {
         let c = &mut *ctx.cast::<CombineCtx<'_>>();
         let rel = c.rel;

@@ -270,12 +270,7 @@ pub(crate) fn alloc_stream(
     alloc_stream_locked(&mut FsmCtx::open_shared(rel)?, nblocks, chunk, out, next)
 }
 
-pub unsafe extern "C" fn sift_fsm_alloc_stream(
-    rel: *mut HostRel,
-    nblocks: u64,
-    out: *mut CSiftExtent,
-    max: c_int,
-) -> c_int {
+pub extern "C" fn sift_fsm_alloc_stream(rel: *mut HostRel, nblocks: u64, out: *mut CSiftExtent, max: c_int) -> c_int {
     let mut n: c_int = 0;
     // SAFETY: C passes an open relation and room for `max` extents.
     let (rel, out) = unsafe { (&*rel, sift_pg_base::guard::opt_slice_mut(out, max.max(0) as usize)) };

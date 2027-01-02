@@ -32,13 +32,13 @@ pub fn sift_f2_pg_col_meta_read_try(rel: &HostRel) -> Result<SiftColMetaPageData
     crate::storage::root::rel::meta_ops::read_meta_inner(rel)
 }
 #[inline]
-pub unsafe fn sift_f2_pg_buf_unlock_release(buf: i32) {
+pub fn sift_f2_pg_buf_unlock_release(buf: i32) {
     if buf != INVALID_BUFFER {
         unsafe { UnlockReleaseBuffer(buf) };
     }
 }
 #[inline]
-pub(crate) unsafe fn pinned_page(buf: i32) -> PeekPage {
+pub(crate) fn pinned_page(buf: i32) -> PeekPage {
     let mut a = pg_leaf!(PeekPage; i0: i64::from(buf));
     unsafe { a.read() };
     a
@@ -47,7 +47,7 @@ pub unsafe fn sift_f2_pg_buf_page<'a>(buf: i32) -> &'a Page {
     unsafe { &*pinned_page(buf).p0.cast() }
 }
 #[inline]
-pub unsafe fn sift_f2_pg_buf_blkno(buf: i32) -> u32 {
+pub fn sift_f2_pg_buf_blkno(buf: i32) -> u32 {
     unsafe { BufferGetBlockNumber(buf) }
 }
 #[inline]
@@ -59,7 +59,7 @@ pub fn sift_f2_pg_xlog_start_try(rel: Option<&HostRel>, x: &mut CSiftXlog) -> Re
     unsafe { a.try_call() }
 }
 #[inline]
-pub unsafe fn sift_f2_pg_xlog_register_try(x: &mut CSiftXlog, buf: i32, flags: c_int) -> Result<&mut Page, SiftError> {
+pub fn sift_f2_pg_xlog_register_try(x: &mut CSiftXlog, buf: i32, flags: c_int) -> Result<&mut Page, SiftError> {
     let mut a = pg_leaf!(Cf2WalRegister; p0: core::ptr::from_mut(x), i1: i64::from(flags), i0: i64::from(buf));
     unsafe {
         a.try_call()?;

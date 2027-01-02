@@ -58,14 +58,14 @@ pub(crate) fn try_alloc<T>(cx: &HostMemCtx, len: usize, huge: bool) -> Result<Pg
         PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(p.cast(), len)).ok_or_else(oom_err)
     }
 }
-pub(crate) unsafe fn grow_array<'a, T>(
+pub(crate) fn grow_array<'a, T>(
     cx: &'a HostMemCtx,
     old: &'a mut [MaybeUninit<T>],
     len: usize,
 ) -> Result<PgSlice<'a, MaybeUninit<T>>, SiftError> {
-    if old.is_empty() { try_alloc(cx, len, false) } else { unsafe { try_realloc(old, len, false) } }
+    if old.is_empty() { try_alloc(cx, len, false) } else { try_realloc(old, len, false) }
 }
-pub(crate) unsafe fn try_realloc<T>(
+pub(crate) fn try_realloc<T>(
     old: &mut [MaybeUninit<T>],
     len: usize,
     huge: bool,

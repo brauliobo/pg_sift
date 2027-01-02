@@ -106,7 +106,7 @@ pub(crate) fn sift_mf_pg_holdoff() -> u32 {
 #[inline]
 pub(crate) fn sift_mf_pg_xlog_catch_release_buf(holdoff: u32, buf: i32) {
     let mut xl = CSiftXlog::default();
-    unsafe { crate::manifest::rt::io_meta::sift_xlog_catch_release(&mut xl, holdoff, buf) };
+    crate::manifest::rt::io_meta::sift_xlog_catch_release(&mut xl, holdoff, buf);
 }
 #[inline]
 pub(crate) fn sift_mf_pg_rel_unshared(rel: &HostRel) -> bool {

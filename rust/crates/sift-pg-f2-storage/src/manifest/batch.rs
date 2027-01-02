@@ -159,7 +159,7 @@ pub struct ManifestBatchHandle {
     owned: *mut c_void,
 }
 
-unsafe extern "C" fn drop_handle(handle: *mut c_void) {
+extern "C" fn drop_handle(handle: *mut c_void) {
     // SAFETY: the context calls it once, with the box that `sift_manifest_batch_begin` gave it.
     unsafe { sift_pg_base::guard::drop_raw_box(handle.cast::<ManifestBatchHandle>()) };
 }

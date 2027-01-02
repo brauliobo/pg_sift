@@ -75,7 +75,7 @@ pub(crate) fn sift_r3_phase_visit_pm_ref() {
     let mut a = PeekPhase { n1: 1, n0: 3 };
     unsafe { a.read() };
 }
-pub(crate) unsafe extern "C" fn pm_unref_cb(arg: *mut c_void) {
+pub(crate) extern "C" fn pm_unref_cb(arg: *mut c_void) {
     unsafe { sift_pg_table::common::sift_col_delta_part_map_unref(arg.cast()) };
 }
 /* ---- Extent & Vis PG hooks ---- */

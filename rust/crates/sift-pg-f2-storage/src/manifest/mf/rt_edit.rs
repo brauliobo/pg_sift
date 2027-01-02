@@ -499,7 +499,7 @@ pub(crate) fn split_empty_inner(rel: &sift_abi::HostRel, keys: &[BoundBytes]) ->
     })?;
     Ok(first_id)
 }
-pub unsafe extern "C" fn sift_manifest_merge(
+pub extern "C" fn sift_manifest_merge(
     rel: *mut sift_abi::HostRel,
     keep_id: u64,
     keep_lo: *const u8,

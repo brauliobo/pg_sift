@@ -553,26 +553,29 @@ pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
     match_cb: Option<crate::manifest::core_f2::PlanPartMatch>,
     arg: *mut sift_abi::HostF2Scan,
 ) -> *const SiftPlanSnapshot {
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        let mut plan = None;
-        let cx = unsafe { McxtRef::from_raw(mcxt) };
-        let matches = match_cb.map(|cb| move |e: &SiftPartitionEntry| unsafe { pg_try_call(|| cb(e, arg)) });
-        let tails = plan_tails_inner(
-            unsafe { &*rel },
-            &mut plan,
-            cx,
-            TailLoad::Directory,
-            matches.as_ref().map(|f| f as &PartitionFilter<'_>),
-        )?;
-        Ok(ptr::from_ref(hydrated_copy(
-            cx,
-            unsafe { &*plan.ok_or_else(|| SiftError::invariant(MISSING_REFRESHED_PLAN))?.as_ptr() },
-            tails,
-        )?))
-    })
-    .cast()
+    unsafe {
+        let rel = &*rel;
+        pg_call_res(Some(rel), || {
+            let mut plan = None;
+            let cx = McxtRef::from_raw(mcxt);
+            let matches = match_cb.map(|cb| move |e: &SiftPartitionEntry| pg_try_call(|| cb(e, arg)));
+            let tails = plan_tails_inner(
+                rel,
+                &mut plan,
+                cx,
+                TailLoad::Directory,
+                matches.as_ref().map(|f| f as &PartitionFilter<'_>),
+            )?;
+            Ok(ptr::from_ref(hydrated_copy(
+                cx,
+                &*plan.ok_or_else(|| SiftError::invariant(MISSING_REFRESHED_PLAN))?.as_ptr(),
+                tails,
+            )?))
+        })
+        .cast()
+    }
 }
-pub unsafe extern "C" fn sift_plan_hydrated_get(
+pub extern "C" fn sift_plan_hydrated_get(
     rel: *mut sift_abi::HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const SiftPlanSnapshot {
@@ -600,7 +603,7 @@ pub fn sift_plan_ensure_inputs<'a>(
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_plan_ensure_hydrated(
+pub extern "C" fn sift_plan_ensure_hydrated(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,

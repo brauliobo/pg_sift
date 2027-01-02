@@ -31,7 +31,7 @@ pub struct PgBuf {
 impl PgBuf {
     pub fn read(rel: &HostRel, blk: u32, lock: Lock) -> Result<Self, SiftError> {
         let buf = super::rt::io_meta::blk_read_inner(rel, blk, lock as c_int)?;
-        Ok(Self { buf, page: unsafe { pinned_page(buf) }.p0.cast(), lock })
+        Ok(Self { buf, page: pinned_page(buf).p0.cast(), lock })
     }
 
     /// A new page, zeroed and locked exclusively.
@@ -50,7 +50,7 @@ impl PgBuf {
     /// This backend pinned and locked `buf` exclusively, and hands both over.
     pub unsafe fn from_raw(buf: i32) -> Self {
         // SAFETY: the caller holds the pin.
-        Self { buf, page: unsafe { pinned_page(buf) }.p0.cast(), lock: Lock::Exclusive }
+        Self { buf, page: pinned_page(buf).p0.cast(), lock: Lock::Exclusive }
     }
 
     /// The buffer number. The caller now has the lock and the pin.
@@ -78,14 +78,14 @@ impl PgBuf {
 
     pub fn block(&self) -> u32 {
         // SAFETY: the buffer is pinned.
-        unsafe { sift_f2_pg_buf_blkno(self.buf) }
+        sift_f2_pg_buf_blkno(self.buf)
     }
 }
 
 impl Drop for PgBuf {
     fn drop(&mut self) {
         // SAFETY: this value owns the lock and the pin.
-        unsafe { sift_f2_pg_buf_unlock_release(self.buf) };
+        sift_f2_pg_buf_unlock_release(self.buf);
     }
 }
 
@@ -125,7 +125,7 @@ impl<'b> PgXlog<'b> {
             return Err(SiftError::invariant(format!("A WAL record holds at most {XLOG_PAGE_LIMIT} pages.")));
         }
         // SAFETY: the record is open and the buffer is locked. A buffer that is already in it keeps its page.
-        unsafe { sift_f2_pg_xlog_register_try(&mut self.raw, buf, flags) }?;
+        sift_f2_pg_xlog_register_try(&mut self.raw, buf, flags)?;
         self.slot_of(buf).ok_or_else(|| SiftError::invariant("The WAL record lost a page."))
     }
 
@@ -178,7 +178,7 @@ impl<'b> PgXlog<'b> {
 
     pub fn find(&self, blk: u32) -> Option<PageSlot> {
         // SAFETY: every page of the change is pinned.
-        self.raw.buf[..self.len()].iter().position(|&buf| unsafe { sift_f2_pg_buf_blkno(buf) } == blk).map(PageSlot)
+        self.raw.buf[..self.len()].iter().position(|&buf| sift_f2_pg_buf_blkno(buf) == blk).map(PageSlot)
     }
 
     pub fn len(&self) -> usize {

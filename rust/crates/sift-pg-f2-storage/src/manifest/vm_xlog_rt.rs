@@ -69,11 +69,7 @@ const _: () = assert!(size_of::<CSiftXlMfInit>() == 24);
 fn page_is_new(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
     u16::at(page, 14) == 0
 }
-pub(crate) unsafe fn part_tail_write_xlog_inner(
-    rel: &HostRel,
-    buf: i32,
-    rec: &CSiftXlPartTailSet,
-) -> Result<(), SiftError> {
+pub(crate) fn part_tail_write_xlog_inner(rel: &HostRel, buf: i32, rec: &CSiftXlPartTailSet) -> Result<(), SiftError> {
     unsafe {
         let mut tail = ManuallyDrop::new(PgBuf::from_raw(buf));
         let loc = &(*rel).locator();
@@ -148,7 +144,7 @@ pub extern "C" fn sift_mf_xlog_init_page(rel: &HostRel, blk: u32, image: &[u8; S
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_vm_apply_set(
+pub extern "C" fn sift_vm_apply_set(
     rel: *mut HostRel,
     vmbuf: i32,
     flags: u8,
@@ -235,7 +231,7 @@ pub extern "C" fn sift_vm_apply_clear(rel: &HostRel, vmbuf: i32, vblock: u32) ->
         Ok(bits != 0)
     })
 }
-pub unsafe extern "C" fn sift_vm_apply_clear_words(rel: *mut HostRel, vmbuf: i32, words: *const u64) {
+pub extern "C" fn sift_vm_apply_clear_words(rel: *mut HostRel, vmbuf: i32, words: *const u64) {
     pg_call_res(unsafe { rel.as_ref() }, || unsafe {
         lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
         let mut pin = ManuallyDrop::new(PgBuf::from_raw(vmbuf));

@@ -111,7 +111,7 @@ pub(crate) fn sift_vac_sparse_granule_hits(
     let start = tids.partition_point(|&tid| tid < t.tid_min);
     tids[start..].iter().take_while(|&&tid| tid <= t.tid_max).any(|&tid| t.blk_bloom & tid_block_bit(tid) != 0)
 }
-pub unsafe extern "C" fn sift_vac_sparse_collect(
+pub extern "C" fn sift_vac_sparse_collect(
     vm: *const sift_abi::handles::SiftVmDirtySet,
     callback: *const c_void,
     callback_state: *mut c_void,
@@ -188,7 +188,7 @@ fn sift_rs_vac_sparse_collect<'a>(
         Ok(Some(dead))
     }
 }
-pub unsafe extern "C" fn sift_vac_sparse_remaps(
+pub extern "C" fn sift_vac_sparse_remaps(
     rel: *mut HostRel,
     e: *const sift_abi::handles::SiftPartitionEntry,
     d: *const c_void,
@@ -273,7 +273,7 @@ fn sift_rs_vac_sparse_remaps<'a>(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
+pub extern "C" fn sift_vac_sparse_probe_hash(
     rel: *mut HostRel,
     part: *const CSiftPart,
     d: *const c_void,

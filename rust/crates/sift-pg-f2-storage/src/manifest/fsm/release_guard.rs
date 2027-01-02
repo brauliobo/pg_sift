@@ -34,7 +34,7 @@ pub fn sift_fsm_release_quiet(rel: Option<&HostRel>, extents: &[CSiftExtent], sa
         release_quiet(rel, extents, safexid);
     }
 }
-pub unsafe extern "C" fn sift_fsm_release_blocks_quiet(rel: Option<&HostRel>, blocks: *const u32, n: c_int) {
+pub extern "C" fn sift_fsm_release_blocks_quiet(rel: Option<&HostRel>, blocks: *const u32, n: c_int) {
     // SAFETY: C passes a count and as many blocks, or a null pointer.
     if let (Some(rel), blocks) = (rel, unsafe { opt_slice(blocks, n.max(0) as usize) }) {
         release_unpublished_quiet(rel, &mut single_blocks(blocks));

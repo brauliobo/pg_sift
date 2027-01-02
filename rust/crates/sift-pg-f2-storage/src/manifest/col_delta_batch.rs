@@ -31,7 +31,7 @@ pub unsafe extern "C" fn sift_col_delta_rec_rows(rec: *const u8) -> u32 {
         }
     }
 }
-pub unsafe extern "C" fn sift_col_delta_recs_init(it: *mut CSiftColDeltaRecs, p: *const u8, end: *const u8) {
+pub extern "C" fn sift_col_delta_recs_init(it: *mut CSiftColDeltaRecs, p: *const u8, end: *const u8) {
     if let Some(iter) = unsafe { it.as_mut() } {
         iter.p = p;
         iter.end = end;
@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sift_col_delta_recs_init(it: *mut CSiftColDeltaRecs, p:
         iter.hdrs_only = false;
     }
 }
-pub unsafe extern "C" fn sift_col_delta_recs_init_hdrs(it: *mut CSiftColDeltaRecs, p: *const u8, end: *const u8) {
+pub extern "C" fn sift_col_delta_recs_init_hdrs(it: *mut CSiftColDeltaRecs, p: *const u8, end: *const u8) {
     unsafe {
         sift_col_delta_recs_init(it, p, end);
         if let Some(iter) = it.as_mut() {
@@ -68,7 +68,7 @@ pub(super) fn sift_col_delta_recs_patch(iter: &CSiftColDeltaRecs, idx: usize) ->
     }
     patch
 }
-pub unsafe extern "C" fn sift_col_delta_decode_move(
+pub extern "C" fn sift_col_delta_decode_move(
     it: *const CSiftColDeltaRecs,
     rec: *const u8,
     h: *const SiftColDeltaEntryHdr,
@@ -207,7 +207,7 @@ fn recs_row<'a>(iter: &'a mut CSiftColDeltaRecs, h_out: &mut SiftColDeltaEntryHd
         Some(&iter.buf[..n as usize])
     }
 }
-pub unsafe extern "C" fn sift_col_delta_recs_next(
+pub extern "C" fn sift_col_delta_recs_next(
     it: *mut CSiftColDeltaRecs,
     rec: *mut *const u8,
     h: *mut SiftColDeltaEntryHdr,
@@ -382,7 +382,7 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
         ptr::null()
     }
 }
-pub unsafe extern "C" fn sift_col_delta_run_init(r: *mut CSiftColDeltaRun) {
+pub extern "C" fn sift_col_delta_run_init(r: *mut CSiftColDeltaRun) {
     if let Some(run) = unsafe { r.as_mut() } {
         run.nrows = 0;
         run.nbytes = 0;
@@ -557,7 +557,7 @@ fn run_take(r: &mut CSiftColDeltaRun) -> &[u8] {
     r.nrows = 0;
     &r.single[..total]
 }
-pub unsafe extern "C" fn sift_col_delta_run_feed(r: *mut CSiftColDeltaRun, rec: *const u8, out: *mut u8) -> u32 {
+pub extern "C" fn sift_col_delta_run_feed(r: *mut CSiftColDeltaRun, rec: *const u8, out: *mut u8) -> u32 {
     unsafe {
         let Some(run) = r.as_mut() else {
             return 0;

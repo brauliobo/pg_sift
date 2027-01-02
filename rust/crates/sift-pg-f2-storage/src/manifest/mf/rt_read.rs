@@ -33,7 +33,7 @@ sift_pg_base::pg_backend_local! {
     static CURRENT_READ: Cell<*mut CSiftStructRead> = const { Cell::new(ptr::null_mut()) };
 }
 /* ---- StructRead guard stack ---- */
-pub unsafe extern "C" fn sift_struct_read_meta(rel: *mut sift_abi::HostRel) -> i32 {
+pub extern "C" fn sift_struct_read_meta(rel: *mut sift_abi::HostRel) -> i32 {
     let mut cur = CURRENT_READ.with(Cell::get);
     while !cur.is_null() {
         let r = unsafe { &*cur };
@@ -53,7 +53,7 @@ pub fn struct_read_push_inner(
     hold_meta: bool,
 ) -> Result<(), SiftError> {
     let prev = CURRENT_READ.with(Cell::get);
-    let mut meta_buf = unsafe { sift_struct_read_meta(rel.as_ptr()) };
+    let mut meta_buf = sift_struct_read_meta(rel.as_ptr());
     let holdoff = sift_mf_pg_holdoff();
     if meta_buf == INVALID_BUFFER && (hold_meta || !sift_mf_pg_struct_epoch_enter(rel)) {
         let b = PgBuf::lock_meta(rel, Lock::Share)?;
@@ -81,13 +81,13 @@ pub fn struct_read_end_inner(read: &CSiftStructRead) {
     }
 }
 pub use sift_pg_table::types::StructReadGuard;
-pub unsafe extern "C" fn sift_struct_read_begin(rel: *mut sift_abi::HostRel, read: *mut CSiftStructRead) {
+pub extern "C" fn sift_struct_read_begin(rel: *mut sift_abi::HostRel, read: *mut CSiftStructRead) {
     pg_call_res(unsafe { rel.as_ref() }, || struct_read_push_inner(unsafe { &*rel }, unsafe { &mut *read }, false));
 }
 pub fn sift_struct_read_lock(rel: &sift_abi::HostRel, read: &mut CSiftStructRead) {
     pg_call_res(Some(rel), || struct_read_push_inner(rel, read, true));
 }
-pub unsafe extern "C" fn sift_struct_read_end(read: *mut CSiftStructRead) {
+pub extern "C" fn sift_struct_read_end(read: *mut CSiftStructRead) {
     if !read.is_null() {
         struct_read_end_inner(unsafe { &*read });
     }
@@ -250,7 +250,7 @@ pub(crate) fn read_range_guarded(
     let refs = if want_scopes { read_scopes_inner(rel, &meta)? } else { Vec::new() };
     Ok((out, meta, refs))
 }
-pub unsafe extern "C" fn sift_rs_manifest_read_range_impl(
+pub extern "C" fn sift_rs_manifest_read_range_impl(
     rel: *mut sift_abi::HostRel,
     lo: *const u8,
     hi: *const u8,
@@ -372,7 +372,7 @@ pub(crate) fn route_check_inner(
     }
     Ok((entry, same))
 }
-pub unsafe extern "C" fn sift_manifest_find_entry_ver(
+pub extern "C" fn sift_manifest_find_entry_ver(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
@@ -481,7 +481,7 @@ pub extern "C" fn sift_manifest_lock_pair(rel: &sift_abi::HostRel, a: u64, b: u6
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_manifest_walk_open(read: *const CSiftStructRead) -> CSiftManifestWalk {
+pub extern "C" fn sift_manifest_walk_open(read: *const CSiftStructRead) -> CSiftManifestWalk {
     let r = unsafe { &*read };
     let rel = unsafe { &*r.rel };
     pg_call_res(Some(rel), || open_walk_from_read(rel, r))
@@ -511,7 +511,7 @@ pub(crate) fn walk_entries_inner(
     Ok(false)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_manifest_walk_partitions(
+pub extern "C" fn sift_manifest_walk_partitions(
     walk: *const CSiftManifestWalk,
     visit_cb: sift_pg_table::types::ManifestPartVisit,
     arg: *mut c_void,
@@ -567,13 +567,16 @@ pub unsafe extern "C" fn sift_manifest_any_partition(
     match_cb: *const c_void,
     arg: *mut c_void,
 ) -> bool {
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        let guard = StructReadGuard::begin(unsafe { &*rel })?;
-        let walk = open_walk_from_read(unsafe { &*rel }, guard.as_ref())?;
-        type MatchFn = unsafe extern "C" fn(*mut sift_abi::HostRel, *const SiftPartitionEntry, *mut c_void) -> bool;
-        let matches: MatchFn = unsafe { *(&raw const match_cb).cast() };
-        let res = walk_entries_inner(&walk, |ent| unsafe { sift_pg_base::pg::pg_try_call(|| matches(rel, ent, arg)) });
-        unsafe { free_opt(walk.inl) };
-        res
-    })
+    unsafe {
+        let rel_ref = &*rel;
+        pg_call_res(Some(rel_ref), || {
+            let guard = StructReadGuard::begin(rel_ref)?;
+            let walk = open_walk_from_read(rel_ref, guard.as_ref())?;
+            type MatchFn = unsafe extern "C" fn(*mut sift_abi::HostRel, *const SiftPartitionEntry, *mut c_void) -> bool;
+            let matches: MatchFn = *(&raw const match_cb).cast();
+            let res = walk_entries_inner(&walk, |ent| sift_pg_base::pg::pg_try_call(|| matches(rel, ent, arg)));
+            free_opt(walk.inl);
+            res
+        })
+    }
 }

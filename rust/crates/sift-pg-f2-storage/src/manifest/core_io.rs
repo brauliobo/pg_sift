@@ -4,7 +4,7 @@ use sift_f2_fsm::coalesce::sort_extents_and_max_end;
 use sift_f2_manifest::block_walk::c_block_kind_extent_name;
 use sift_f2_wire::page::{crc32c, page_seal, page_sum_ok};
 use sift_host::SiftError;
-pub unsafe extern "C" fn sift_rs_f2_crc32c(data: *const u8, len: usize) -> u32 {
+pub extern "C" fn sift_rs_f2_crc32c(data: *const u8, len: usize) -> u32 {
     if data.is_null() || len == 0 {
         return crc32c(&[]);
     }
