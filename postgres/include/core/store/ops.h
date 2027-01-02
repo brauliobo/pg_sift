@@ -1,7 +1,6 @@
 #ifndef SIFT_CORE_STORE_OPS_H
 #define SIFT_CORE_STORE_OPS_H
-extern void (*const sift_vtbl_runtime_crt_host[])(void);
-extern void (*const sift_vtbl_runtime_csys[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "utils/relcache.h"
 #include "utils/snapshot.h"

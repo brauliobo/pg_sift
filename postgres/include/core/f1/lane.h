@@ -1,7 +1,6 @@
 #ifndef SIFT_F1_LANE_H
 #define SIFT_F1_LANE_H
-extern void (*const sift_vtbl_f1_host[])(void);
-extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "core/pg.h"
 #include "core/f1/page.h"
 #include "core/host.h"

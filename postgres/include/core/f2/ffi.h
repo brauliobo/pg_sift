@@ -1,9 +1,6 @@
 #ifndef SIFT_CORE_F2_FFI_H
 #define SIFT_CORE_F2_FFI_H
-extern void (*const sift_vtbl_core_host[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_manifest[])(void);
-extern void (*const sift_vtbl_table_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "core/cachebudget.h"
 #include "core/runtime.h"
@@ -442,7 +439,6 @@ typedef struct SiftVisF2Guard
 } SiftVisF2Guard;
 #define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[170])
 #define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[6])
-#define sift_vis_f2_current ((bool (*)(SiftVisF2Guard *g)) sift_vtbl_f2_storage_manifest[5])
 typedef struct SiftParPartRef
 {
 	SiftParPartHdr hdr;

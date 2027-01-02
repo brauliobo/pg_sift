@@ -1,8 +1,6 @@
 #ifndef SIFT_COL_F2_TIER_FFI_H
 #define SIFT_COL_F2_TIER_FFI_H
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "access/tableam.h"
 #include "col/f2/meta.h"
 #include "col/f2/del/pend.h"

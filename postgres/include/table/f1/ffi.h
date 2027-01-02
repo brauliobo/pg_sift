@@ -1,10 +1,6 @@
 #ifndef SIFT_TABLE_F1_FFI_H
 #define SIFT_TABLE_F1_FFI_H
-extern void (*const sift_vtbl_core_host_pg[])(void);
-extern void (*const sift_vtbl_f1_host[])(void);
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_host_pg[])(void);
-extern void (*const sift_vtbl_table_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "core/host.h"
 #include "access/tableam.h"
 #include "storage/read_stream.h"

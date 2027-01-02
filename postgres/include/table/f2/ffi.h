@@ -1,7 +1,6 @@
 #ifndef SIFT_TABLE_F2_FFI_H
 #define SIFT_TABLE_F2_FFI_H
-extern void (*const sift_vtbl_table_f2[])(void);
-extern void (*const sift_vtbl_table_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "access/multixact.h"
 #include "access/tableam.h"

@@ -1,13 +1,6 @@
 #ifndef SIFT_CORE_RUNTIME_H
 #define SIFT_CORE_RUNTIME_H
-extern void (*const sift_vtbl_core_host[])(void);
-extern void (*const sift_vtbl_core_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_crt[])(void);
-extern void (*const sift_vtbl_runtime_crt_host[])(void);
-extern void (*const sift_vtbl_runtime_csys[])(void);
-extern void (*const sift_vtbl_runtime_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
-extern void (*const sift_vtbl_runtime_maint[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "utils/backend_status.h"
 #include "datatype/timestamp.h"
@@ -203,7 +196,6 @@ typedef struct SiftXidHorizonCache
 	FullTransactionId horizon;
 	SiftXidSlot slots[SIFT_XID_CACHE_SIZE];
 } SiftXidHorizonCache;
-#define sift_xid_horizon_init ((void (*)(SiftXidHorizonCache *c, FullTransactionId horizon)) sift_vtbl_runtime_crt[59])
 #define sift_xid_horizon_status ((SiftHorizonStatus (*)(SiftXidHorizonCache *c, TransactionId xid)) sift_vtbl_runtime_host_pg[80])
 typedef struct SiftMetaPageData SiftMetaPageData;
 typedef struct SiftMetaReads SiftMetaReads;

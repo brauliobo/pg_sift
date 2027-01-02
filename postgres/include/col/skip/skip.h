@@ -1,7 +1,6 @@
 #ifndef SIFT_SKIP_INDEX_H
 #define SIFT_SKIP_INDEX_H
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "utils/memutils.h"
 #include "col/f2/cube/int.h"

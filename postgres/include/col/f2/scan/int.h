@@ -1,8 +1,6 @@
 #ifndef SIFT_COL_F2_SCAN_INT_H
 #define SIFT_COL_F2_SCAN_INT_H
-extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
-extern void (*const sift_vtbl_f2_agg_host[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 typedef struct SiftCdiMapSlot SiftCdiMapSlot;
 #include "access/relscan.h"
@@ -181,7 +179,6 @@ extern SiftStatus sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live,
 #define sift_f2_slab_wanted ((bool (*)(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, const SiftPartTailView *tv)) sift_vtbl_f2_storage_host_pg[117])
 #define sift_f2_scan_prepare ((void (*)(IndexScanDesc scan, F2Scan *s)) sift_vtbl_f2_agg_host[40])
 extern void sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s);
-#define sift_f2_scan_plan_get ((const struct SiftPlanSnapshot * (*)(Relation rel, const F2Scan *s)) sift_vtbl_f2_storage_host_pg[113])
 static inline bool
 sift_f2_scan_whole_parts(const F2Scan *s)
 {

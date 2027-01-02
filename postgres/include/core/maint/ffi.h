@@ -1,8 +1,6 @@
 #ifndef SIFT_CORE_MAINT_FFI_H
 #define SIFT_CORE_MAINT_FFI_H
-extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_maint[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "datatype/timestamp.h"
 #include "core/ffi.h"
@@ -224,7 +222,6 @@ typedef struct SiftMaintRelState
 #ifndef SIFT_SHM_STANDALONE
 #include "storage/lockdefs.h"
 #include "utils/relcache.h"
-#define sift_maint_wake_here ((void (*)(void)) sift_vtbl_runtime_maint[30])
 extern SiftMaintEnq sift_maint_enqueue_here(const SiftMaintReq *req);
 #define sift_maint_written ((void (*)(uint64 bytes)) sift_vtbl_runtime_host_pg[39])
 #define sift_maint_note_tail_deferred ((void (*)(Oid db)) sift_vtbl_runtime_host_pg[36])

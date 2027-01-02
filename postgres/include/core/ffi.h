@@ -1,12 +1,6 @@
 #ifndef SIFT_CORE_FFI_H
 #define SIFT_CORE_FFI_H
-extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
-extern void (*const sift_vtbl_bm25_host_pg[])(void);
-extern void (*const sift_vtbl_core_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_crt[])(void);
-extern void (*const sift_vtbl_runtime_crt_host[])(void);
-extern void (*const sift_vtbl_runtime_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "fmgr.h"
 #include "utils/tuplestore.h"
@@ -288,9 +282,6 @@ extern bool sift_explain_wanted(ExplainState *es);
 #endif
 #define SIFT_PROGRESS_UNITS 4096
 struct ExplainState;
-#define sift_progress_begin ((bool (*)(Relation index, SiftJob job)) sift_vtbl_runtime_crt[39])
-#define sift_progress_phase ((void (*)(Relation index, const char *phase)) sift_vtbl_runtime_crt[45])
-#define sift_progress_end ((void (*)(bool began)) sift_vtbl_runtime_crt[42])
 extern void sift_progress_end_more(bool began, bool more);
 extern bool sift_progress_notices;
 extern void sift_progress_build_phase(const char *phase, uint64 total);
@@ -464,7 +455,6 @@ typedef struct SiftMetaPeek
 	uint32		used;
 } SiftMetaPeek;
 #define sift_meta_is_f2 ((bool (*)(Relation rel)) sift_vtbl_runtime_crt_host[4])
-#define sift_meta_resolve_major ((uint16 (*)(Relation rel)) sift_vtbl_runtime_crt_host[6])
 extern uint16 sift_meta_resolve_minor(Relation rel);
 #define sift_meta_memo_inval ((void (*)(Relation rel)) sift_vtbl_runtime_host_pg[40])
 extern bool sift_new_format_journal;

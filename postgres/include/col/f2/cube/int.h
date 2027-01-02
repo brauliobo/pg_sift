@@ -1,7 +1,6 @@
 #ifndef SIFT_COL_SCOPE_INT_H
 #define SIFT_COL_SCOPE_INT_H
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_f2_scope_host_pg_testing[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "core/store/ops.h"
 #include "core/host.h"

@@ -1,8 +1,6 @@
 #ifndef SIFT_GRANULE_H
 #define SIFT_GRANULE_H
-extern void (*const sift_vtbl_col_gran[])(void);
-extern void (*const sift_vtbl_col_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "core/host.h"
 #include "core/scan_types.h"
 #include "core/sift.h"
@@ -431,7 +429,6 @@ typedef struct SiftLazyGranule
 #define sift_lazy_granule_open_desc ((void (*)(Relation rel, const SiftPart *part, uint32 g, const SiftGranuleDesc *gd, SiftLazyGranule *lg)) sift_vtbl_col_gran[14])
 #define SIFT_GRANULE_READ_BATCH 8
 #define sift_lazy_granule_load ((uint64 (*)(Relation rel, SiftLazyGranule *lg, const int *chunks, int n)) sift_vtbl_col_gran[11])
-#define sift_part_granule_dir ((SiftGranuleDesc * (*)(Relation rel, const SiftPart *part)) sift_vtbl_col_gran[1])
 #ifdef SIFT_TESTING
 extern uint64 sift_test_granule_dir_loads;	/* the granule directories this backend read: a test resets it */
 #endif

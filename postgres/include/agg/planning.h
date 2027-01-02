@@ -1,8 +1,6 @@
 #ifndef SIFT_AGG_PLANNING_H
 #define SIFT_AGG_PLANNING_H
-extern void (*const sift_vtbl_agg_exec_host[])(void);
-extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
-extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "agg/vec.h"
 #include "core/limits.h"
 #if defined(__x86_64__)

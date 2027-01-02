@@ -1,9 +1,6 @@
 #ifndef SIFT_F2_H
 #define SIFT_F2_H
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg_testing[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_l0_ops[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_root_rel[])(void);
+#include "postgres/callbacks/vtbl.h"
 typedef struct SiftUncommittedGuard SiftUncommittedGuard;
 #include "core/host.h"
 #include "utils/snapshot.h"
@@ -557,10 +554,8 @@ typedef struct SiftF2ScanStats
 } SiftF2ScanStats;
 extern SiftF2ScanStats sift_f2_scan_stats;
 #endif
-#define sift_f2_hot_cut ((int64 (*)(const SiftF2Rel *f)) sift_vtbl_f2_storage_host_pg[81])
 #define sift_f2_rel_cut ((SiftCompactCut (*)(const SiftF2Rel *f)) sift_vtbl_f2_storage_host_pg[111])
 struct SiftF2Store;
-#define sift_f2_tail_relocate ((void (*)(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)) sift_vtbl_f2_storage_host_pg[123])
 extern void sift_tail_write_preferred(Relation rel, const SiftExtent *ext, int n, void (*write_fn)(void *arg), void *arg);
 struct SiftKeyPlan;
 typedef struct SiftF2Spans
@@ -578,7 +573,6 @@ sift_f2_spans_release(SiftF2Spans *spans)
 struct SiftPendDelIndex;
 extern Datum sift_f2_col_clustering(PG_FUNCTION_ARGS);
 #define sift_f2_check_relation ((void (*)(struct SiftCheck *ck, Relation rel)) sift_vtbl_f2_storage_host_pg[66])
-#define sift_f2_check_keys ((char * (*)(Relation index)) sift_vtbl_f2_storage_host_pg[65])
 #define sift_f2_check_blocks ((void (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[63])
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_check_owner_walks;

@@ -1,8 +1,6 @@
 #ifndef SIFT_PEND_DEL_H
 #define SIFT_PEND_DEL_H
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "core/host.h"
 #include "core/cpu.h"
 #include "col/f2/meta.h"

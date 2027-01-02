@@ -1,10 +1,6 @@
 #ifndef SIFT_COL_FFI_H
 #define SIFT_COL_FFI_H
-extern void (*const sift_vtbl_col_am[])(void);
-extern void (*const sift_vtbl_colz[])(void);
-extern void (*const sift_vtbl_col_host_pg[])(void);
-extern void (*const sift_vtbl_table_am[])(void);
-extern void (*const sift_vtbl_table_col_am[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "access/amapi.h"
 #include "access/genam.h"
 #include "access/transam.h"

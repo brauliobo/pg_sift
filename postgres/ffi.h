@@ -11,24 +11,7 @@
 #include "core/sift.h"
 #include "core/pg.h"
 #include "core/span.h"
-extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
-extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
-extern void (*const sift_vtbl_bm25_host[])(void);
-extern void (*const sift_vtbl_bm25_host_pg[])(void);
-extern void (*const sift_vtbl_bm25_host_pg_testing[])(void);
-extern void (*const sift_vtbl_col_host_pg[])(void);
-extern void (*const sift_vtbl_core_host_pg[])(void);
-extern void (*const sift_vtbl_f1_host[])(void);
-extern void (*const sift_vtbl_f2_agg_host[])(void);
-extern void (*const sift_vtbl_f2_agg_host_testing[])(void);
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_f2_scope_host_pg_testing[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg_testing[])(void);
-extern void (*const sift_vtbl_runtime_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
-extern void (*const sift_vtbl_table_host_pg[])(void);
-extern void (*const sift_vtbl_table_host_pg_testing[])(void);
+#include "postgres/callbacks/vtbl.h"
 typedef struct SiftFfiFrame
 {
 	struct SiftFfiFrame *prev;

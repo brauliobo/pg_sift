@@ -1,10 +1,6 @@
 #ifndef SIFT_COL_F2_AGG_FFI_H
 #define SIFT_COL_F2_AGG_FFI_H
-extern void (*const sift_vtbl_agg_exec_host[])(void);
-extern void (*const sift_vtbl_f2_agg_host[])(void);
-extern void (*const sift_vtbl_f2_agg_host_testing[])(void);
-extern void (*const sift_vtbl_f2_agg_stats[])(void);
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "agg/engine.h"
 #include "agg/accumulator.h"
 #include "agg/ext.h"
@@ -248,7 +244,6 @@ typedef struct F2AggCtx
 } F2AggCtx;
 #define sift_f2_agg_index_open ((SiftAggSource *(*)(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)) sift_vtbl_f2_agg_host[19])
 #define sift_f2_agg_topn_open ((bool (*)(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)) sift_vtbl_f2_agg_host[24])
-#define sift_f2_agg_card_view ((const SiftCardStatsView * (*)(Oid relid, bool is_table)) sift_vtbl_f2_agg_host[17])
 enum
 {
 	MAP_RANGE_MD_PERIODS = SIFT_PREAGG_VQUAL_MAX_SPANS / 2,

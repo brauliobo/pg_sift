@@ -1,11 +1,6 @@
 #ifndef SIFT_GRANULE_FILTER_H
 #define SIFT_GRANULE_FILTER_H
-extern void (*const sift_vtbl_col_gran[])(void);
-extern void (*const sift_vtbl_col_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_col_delta[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_compact_exec_core[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "storage/block.h"
 #include "access/genam.h"
@@ -20,7 +15,6 @@ typedef struct SiftVmDirtySet
 	uint64	   *nonempty;
 	bool		all_dirty;
 } SiftVmDirtySet;
-#define sift_vm_dirty_free ((void (*)(SiftVmDirtySet *ds)) sift_vtbl_f2_storage_host_pg[200])
 #define sift_vm_dirty_overlaps ((bool (*)(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi)) sift_vtbl_f2_storage_host_pg[274])
 #ifndef SIFT_S49_STANDALONE
 #include "access/visibilitymapdefs.h"
@@ -82,7 +76,6 @@ struct F2Scan;
 struct SiftColSchema;
 typedef struct SiftCdiScan SiftCdiScan;
 typedef struct SiftCdiMapSlot SiftCdiMapSlot;
-#define sift_cdi_map_remap_tids ((void (*)(const SiftColDeltaPartMap *map, uint32 g, uint64 *tids, int n)) sift_vtbl_f2_storage_storage_col_delta[1])
 typedef struct SiftCdiValidation SiftCdiValidation;
 typedef struct SiftDeltaPart
 {

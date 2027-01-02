@@ -1,8 +1,6 @@
 #ifndef SIFT_AGG_FFI_H
 #define SIFT_AGG_FFI_H
-extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
-extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
-extern void (*const sift_vtbl_agg_plan_ile[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "nodes/pathnodes.h"
 #include "agg/ext.h"

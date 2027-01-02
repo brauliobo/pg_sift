@@ -1,13 +1,6 @@
 #ifndef SIFT_CORE_SCAN_TYPES_H
 #define SIFT_CORE_SCAN_TYPES_H
-extern void (*const sift_vtbl_core_host[])(void);
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_f2_scope_preagg_derived_maint_api[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_root_scan[])(void);
-extern void (*const sift_vtbl_runtime_crt[])(void);
-extern void (*const sift_vtbl_runtime_crt_host[])(void);
-extern void (*const sift_vtbl_runtime_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "storage/itemptr.h"
 #include "core/maint/ffi.h"
@@ -384,7 +377,6 @@ typedef struct SiftPinSlot SiftPinSlot;
 typedef bool (*SiftPinPartOk) (void *arg, const struct SiftPartDesc *d);
 extern bool sift_pin_win_feed(SiftPinWin *w, uint32 item, uint32 job);
 extern void sift_pin_win_release(SiftPinWin *w, uint32 item);
-#define sift_pin_slot_filter_a ((bool (*)(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, struct SiftStrMemo *memo, uint64 *active, uint32 *nactive)) sift_vtbl_f2_storage_storage_root_scan[2])
 #define SIFT_PAR_BUDGET_MIN_SLICE	((uint64) 64 * 1024)
 typedef struct SiftParMemBudget
 {

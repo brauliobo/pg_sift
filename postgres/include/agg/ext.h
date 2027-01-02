@@ -1,10 +1,6 @@
 #ifndef SIFT_AGG_EXT_H
 #define SIFT_AGG_EXT_H
-extern void (*const sift_vtbl_agg_exec_host[])(void);
-extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
-extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_pb[])(void);
-extern void (*const sift_vtbl_f2_agg_host[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "core/host.h"
 #include "core/sift.h"
@@ -468,12 +464,8 @@ struct SiftAggVexpr
 	int			nsets;
 	SiftAggRangeSet set[SIFT_AGG_MAX_SETS];
 };
-#define sift_agg_input_init_rel ((void (*)(SiftAggInput *in, Relation index)) sift_vtbl_agg_plan_host_pg[124])
-#define sift_agg_input_init_table ((void (*)(SiftAggInput *in, Relation tbl)) sift_vtbl_agg_plan_host_pg[125])
-#define sift_agg_input_bind ((void (*)(SiftAggInput *in, EState *estate)) sift_vtbl_agg_plan_host_pg[122])
 extern bool sift_agg_param_value(ParamListInfo params, const Param *p, Datum *value, bool *isnull);
 #define sift_agg_periodic_ranges ((bool (*)(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)) sift_vtbl_agg_plan_host_pg[168])
-#define sift_agg_vexpr_quals ((bool (*)(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)) sift_vtbl_agg_plan_host_pg[272])
 #include "core/cachebudget.h"
 #include "col/hll.h"
 #include "col/col.h"

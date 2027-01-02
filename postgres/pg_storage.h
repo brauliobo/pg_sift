@@ -1,7 +1,6 @@
 #ifndef SIFT_HOST_PG_F2_ROOT_PG_H
 #define SIFT_HOST_PG_F2_ROOT_PG_H
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "postgres/pg_exec_group.h"
 #include "utils/timestamp.h"

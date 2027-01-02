@@ -1,8 +1,6 @@
 #ifndef SIFT_COL_F2_PART_FFI_H
 #define SIFT_COL_F2_PART_FFI_H
-extern void (*const sift_vtbl_f2_agg_leaf[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_root[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "core/store/ops.h"
 typedef struct SiftParPartRef SiftParPartRef;
 #include "postgres.h"
@@ -343,7 +341,6 @@ typedef struct SiftF2GranuleBuf
 #define sift_f2_pin_tidx ((const SiftTidIndexEntry *(*)(Relation rel, SiftF2PartPin *pin)) sift_vtbl_f2_storage_host_pg[106])
 #define sift_f2_pin_hold ((SiftF2PartPin *(*)(SiftF2PartPin *pin)) sift_vtbl_f2_storage_host_pg[104])
 #define sift_f2_pin_unhold ((void (*)(SiftF2PartPin *pin)) sift_vtbl_f2_storage_host_pg[107])
-#define sift_f2_gbuf_hold ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_host_pg[75])
 #define sift_f2_gbuf_load ((SiftF2GranuleBuf *(*)(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)) sift_vtbl_f2_storage_host_pg[77])
 typedef struct SiftF2Loc
 {

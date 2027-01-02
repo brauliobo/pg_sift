@@ -1,8 +1,6 @@
 #ifndef SIFT_COL_F2_JOURNAL_H
 #define SIFT_COL_F2_JOURNAL_H
-extern void (*const sift_vtbl_f2_agg_host[])(void);
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/preagg/ffi.h"
 #include "col/f2/meta.h"

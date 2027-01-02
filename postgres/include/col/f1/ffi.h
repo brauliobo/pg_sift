@@ -1,8 +1,6 @@
 #ifndef SIFT_COL_F1_FFI_H
 #define SIFT_COL_F1_FFI_H
-extern void (*const sift_vtbl_f1_host[])(void);
-extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
-extern void (*const sift_vtbl_table_host[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "access/genam.h"
 #include "access/transam.h"
 #include "executor/tuptable.h"

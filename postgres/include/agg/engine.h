@@ -1,8 +1,6 @@
 #ifndef SIFT_AGG_ENGINE_H
 #define SIFT_AGG_ENGINE_H
-extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
-extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
-extern void (*const sift_vtbl_agg_plan_ile[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "core/host.h"
 #include "core/runtime.h"
 #include "agg/vec.h"
@@ -563,14 +561,12 @@ typedef struct SiftAggScanArm
 } SiftAggScanArm;
 struct PlanState;
 struct SiftAggScanSrc;
-#define agg_query_has_rls ((bool (*)(PlannerInfo *root)) sift_vtbl_agg_plan_ile[15])
 static inline bool
 agg_coll_det(Oid coll)
 {
 	return !OidIsValid(coll) || get_collation_isdeterministic(coll);
 }
 #define agg_type_equal_image ((bool (*)(Oid typid, Oid coll)) sift_vtbl_agg_plan_host_pg[10])
-#define agg_node_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_ile[24])
 #define agg_query_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_host_pg[8])
 #define agg_node_may_raise ((bool (*)(Node *n)) sift_vtbl_agg_plan_host_pg[4])
 #define agg_node_quiet ((bool (*)(Node *n)) sift_vtbl_agg_plan_host_pg[5])

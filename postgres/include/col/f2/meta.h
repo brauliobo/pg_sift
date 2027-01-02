@@ -1,8 +1,6 @@
 #ifndef SIFT_COL_META_H
 #define SIFT_COL_META_H
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_manifest[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_root_rel[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "agg/engine.h"
 #include "agg/par/ffi.h"
@@ -120,13 +118,10 @@ StaticAssertDecl(sizeof(SiftColMetaPageData) + sizeof(SiftOwnerRoot) + sizeof(Si
 #define SIFT_FIRST_SLAB_BLKNO	2
 #define SIFT_FIRST_SLAB_BLOCKS	8
 extern Buffer sift_col_meta_lock(Relation rel, int lockmode);
-#define sift_col_meta_read ((SiftColMetaPageData (*)(Relation rel)) sift_vtbl_f2_storage_storage_root_rel[7])
 extern bool sift_col_meta_preagg_extrema(Relation rel);
 #define sift_col_meta_read_inline ((SiftColMetaPageData (*)(Relation rel, SiftPartitionEntry **inline_entries, int *n)) sift_vtbl_f2_storage_storage_root_rel[8])
 #define sift_col_meta_read_tail ((SiftColMetaPageData (*)(Relation rel, void *tail_buf, Size tail_cap, Size *tail_len_out)) sift_vtbl_f2_storage_host_pg[35])
 #define sift_col_meta_read_tail_inline ((SiftColMetaPageData (*)(Relation rel, SiftPartitionEntry **inline_entries, int *n, void *tail_buf, Size tail_cap, Size *tail_len_out)) sift_vtbl_f2_storage_host_pg[36])
-#define sift_col_meta_init ((void (*)(Relation rel, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags)) sift_vtbl_f2_storage_storage_root_rel[3])
-#define sift_col_meta_upgrade_minor ((void (*)(Relation rel, uint16 target_minor, uint64 add_compat_flags)) sift_vtbl_f2_storage_storage_root_rel[1])
 #define sift_col_meta_tail_apply ((void (*)(Page page, uint64 set_flag, uint64 clear_mask, void *wire, Size syn_bytes, Size crc_off, Size crc_from)) sift_vtbl_f2_storage_host_pg[37])
 typedef struct SiftStrChunk SiftStrChunk;
 typedef struct SiftStrArena
@@ -230,7 +225,6 @@ typedef struct SiftPlanSnapshot
 	bool		fingerprinted;
 	uint64		parts_fp, visibility_fp;
 } SiftPlanSnapshot;
-#define sift_plan_cache_get ((const SiftPlanSnapshot * (*)(Relation rel, MemoryContext mcxt)) sift_vtbl_f2_storage_host_pg[203])
 struct SiftF2ScopeLayout;
 struct SiftScopeBaseBins;
 #define sift_plan_scope_map_get ((bool (*)(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out)) sift_vtbl_f2_storage_host_pg[205])

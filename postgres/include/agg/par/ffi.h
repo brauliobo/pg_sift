@@ -1,7 +1,6 @@
 #ifndef SIFT_AGG_PAR_FFI_H
 #define SIFT_AGG_PAR_FFI_H
-extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
-extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "miscadmin.h"
 #include "agg/engine.h"

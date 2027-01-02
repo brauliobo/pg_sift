@@ -1,8 +1,6 @@
 #ifndef SIFT_BM25_FFI_H
 #define SIFT_BM25_FFI_H
-extern void (*const sift_vtbl_bm25_host[])(void);
-extern void (*const sift_vtbl_bm25_host_pg[])(void);
-extern void (*const sift_vtbl_bm25_host_pg_testing[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "access/genam.h"
 #include "nodes/execnodes.h"

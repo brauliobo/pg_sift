@@ -62,7 +62,6 @@ extern SiftF2StageStats *sift_f2_stage_stats_cur;
 #endif
 struct SiftF2ScopeFuse;
 typedef struct SiftPartStreamWriter SiftPartStreamWriter;
-#define sift_part_stream_abort ((void (*)(SiftPartStreamWriter *w)) sift_vtbl_f2_storage_host_pg[193])
 typedef struct SkipStreamCol
 {
 	uint16		col;

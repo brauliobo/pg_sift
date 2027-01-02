@@ -1,8 +1,6 @@
 #ifndef SIFT_CORE_PG_H
 #define SIFT_CORE_PG_H
-extern void (*const sift_vtbl_runtime_crt_host[])(void);
-extern void (*const sift_vtbl_runtime_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "storage/ipc.h"
 extern PGDLLIMPORT int sift_shared_cache_kb;

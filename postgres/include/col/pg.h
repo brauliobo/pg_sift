@@ -1,13 +1,6 @@
 #ifndef SIFT_COL_PG_H
 #define SIFT_COL_PG_H
-extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
-extern void (*const sift_vtbl_col_am[])(void);
-extern void (*const sift_vtbl_col_host_pg[])(void);
-extern void (*const sift_vtbl_col_scope[])(void);
-extern void (*const sift_vtbl_core_host[])(void);
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
-extern void (*const sift_vtbl_table_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "access/amapi.h"
 #include "fmgr.h"
 struct SiftCheck;

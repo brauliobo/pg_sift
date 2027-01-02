@@ -1,7 +1,6 @@
 #ifndef SIFT_COL_F2_AGG_SCAN_INT_H
 #define SIFT_COL_F2_AGG_SCAN_INT_H
-extern void (*const sift_vtbl_f2_agg_host[])(void);
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "agg/ffi.h"
 #include "col/f2/agg/ffi.h"

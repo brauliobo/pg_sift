@@ -1,8 +1,6 @@
 #ifndef SIFT_AGG_GEN_GEN_H
 #define SIFT_AGG_GEN_GEN_H
-extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
-extern void (*const sift_vtbl_agg_plan_host[])(void);
-extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "agg/planning.h"
 #include "agg/vec.h"

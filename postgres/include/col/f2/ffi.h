@@ -1,12 +1,6 @@
 #ifndef SIFT_COL_F2_FFI_H
 #define SIFT_COL_F2_FFI_H
-extern void (*const sift_vtbl_col_host_pg[])(void);
-extern void (*const sift_vtbl_f2_agg_host[])(void);
-extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_root[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_root_scan[])(void);
+#include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "utils/rel.h"
 #include <stdbool.h>
