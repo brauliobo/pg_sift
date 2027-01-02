@@ -148,16 +148,14 @@ fn other_tracker_rs(index: &sift_abi::HostRel, heap: &sift_abi::HostRel, hatt: i
                 {
                     let rk = opt_cstr(&*other.cast(), 0).map_or(core::ptr::null(), core::ffi::CStr::as_ptr);
                     let mut r_an = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: rk.cast_mut());
-
-                    let _ = r_an.try_call();
-
-                    r_an.i32s_2 == i32::from(hatt)
+                    r_an.try_call().map(|()| r_an.i32s_2 == i32::from(hatt))
                 }
-                _ => false,
+                _ => Ok(false),
             };
             let mut r_pc = pg_leaf!(RootFormat; i32s_0: 17, p0: other);
-
-            let _ = r_pc.try_call();
+            let close_res = r_pc.try_call();
+            let same = same?;
+            close_res?;
 
             if same {
                 found = true;

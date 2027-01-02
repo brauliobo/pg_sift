@@ -88,7 +88,7 @@ impl SourceCursorState {
                     self.image.insert(Box::new(page))
                 }
             };
-            let is_delta = page_is_delta(img_ref);
+            let is_delta = page_is_delta(img_ref)?;
             if checkpoint && is_delta {
                 if self.checkpoint || self.depth >= max_deltas {
                     return Err(SiftError::corrupt_index(format!("Block {blk} has an invalid delta chain.")));
@@ -164,15 +164,13 @@ impl SourceCursorState {
     }
 }
 
-fn page_is_delta(page: &[u8; BLCKSZ]) -> bool {
-    let Ok(reader) = sift_f2_wire::page::PageReader::open(page) else {
-        return false;
-    };
+fn page_is_delta(page: &[u8; BLCKSZ]) -> Result<bool, SiftError> {
+    let reader = sift_f2_wire::page::PageReader::open(page)?;
     let payload = reader.payload();
     if payload.len() < SIFT_PARTLIST_HDR_SIZE {
-        return false;
+        return Ok(false);
     }
-    (crate::le::u16_at(payload, 6) & SIFT_PARTLIST_FLAG_DELTA) != 0
+    Ok((crate::le::u16_at(payload, 6) & SIFT_PARTLIST_FLAG_DELTA) != 0)
 }
 
 fn validate_partlist_header(page: &[u8; BLCKSZ], blk: u32, part_id: u64, expect_gen: u64) -> Result<(), SiftError> {

@@ -441,9 +441,9 @@ impl OverlayFoldCtx<'_> {
         remap: Option<&[i32]>,
         subtract: bool,
         is_base: bool,
-    ) -> bool {
+    ) -> Result<bool, SiftError> {
         if self.params.need_elem {
-            let Ok(cells) = rdr.read_key(sk, self.host) else { return false };
+            let cells = rdr.read_key(sk, self.host)?;
             if !self.tab.fold_elem_cells(
                 sk,
                 &cells,
@@ -454,11 +454,11 @@ impl OverlayFoldCtx<'_> {
                 self.need_minmax,
                 !self.params.need_pf,
             ) {
-                return false;
+                return Ok(false);
             }
         }
         if self.params.need_pf {
-            let Ok(pf_opt) = rdr.read_pf_key(sk, self.host) else { return false };
+            let pf_opt = rdr.read_pf_key(sk, self.host)?;
             if let Some(pk) = pf_opt
                 && !self.tab.fold_pf_cells(
                     sk,
@@ -473,10 +473,10 @@ impl OverlayFoldCtx<'_> {
                     self.overlay,
                 )
             {
-                return false;
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }
 
@@ -508,12 +508,12 @@ pub fn fold_list_cube_with_overlay<B: SlcRangeSource, O: SlcRangeSource>(
     for &sk in keys {
         check_interrupts()?;
         *keys_read += 1;
-        if !ctx.fold_source(base_reader, sk, params.lc_group_idx, None, false, true) {
+        if !ctx.fold_source(base_reader, sk, params.lc_group_idx, None, false, true)? {
             return Ok(None);
         }
         for (rdr_opt, remap, sub) in [(add_reader, add_remap, false), (sub_reader, sub_remap, true)] {
             if let Some(rdr) = rdr_opt
-                && !ctx.fold_source(rdr, sk, 0, remap, sub, false)
+                && !ctx.fold_source(rdr, sk, 0, remap, sub, false)?
             {
                 return Ok(None);
             }

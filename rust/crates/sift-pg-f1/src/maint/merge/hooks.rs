@@ -131,9 +131,9 @@ pub(crate) fn maint_buffer_request_rs(index: &HostRel) -> Result<(), SiftError> 
         pg::maint_register_worker(index.as_ptr().cast(), 3).map(|_| ())
     }
 }
-pub(crate) fn same_leaves(old: &SiftColSchema, cur: &SiftColSchema, index: &HostRel) -> bool {
+pub(crate) fn same_leaves(old: &SiftColSchema, cur: &SiftColSchema, index: &HostRel) -> Result<bool, SiftError> {
     // SAFETY: both schemas are live, and the index is open, so its descriptor is.
-    let same = unsafe {
+    unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             let desc = sift_pg_base::sys::pg_relation_desc(index.as_ptr().cast()).cast();
             sift_pg_table::col_am::rel::sift_cschema_same_leaves(
@@ -142,8 +142,7 @@ pub(crate) fn same_leaves(old: &SiftColSchema, cur: &SiftColSchema, index: &Host
                 desc,
             )
         })
-    };
-    same.unwrap_or(false)
+    }
 }
 pub(crate) fn sift_cpg_mrg_wbuf_decoded_cb(
     idx: &HostRel,

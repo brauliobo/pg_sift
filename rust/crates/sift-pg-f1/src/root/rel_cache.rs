@@ -126,10 +126,12 @@ pub(super) fn rc_leaf_evict_one_impl() -> bool {
     false
 }
 pub(super) fn rc_leaf_evict_all_impl() {
-    let mut r = pg_leaf!(RootLimit; i32s_0: 1);
     unsafe {
-        let _ = r.try_call();
-    };
+        sift_pg_base::pg::frame::global::result(|| {
+            let mut r = pg_leaf!(RootLimit; i32s_0: 1);
+            r.try_call()
+        });
+    }
     while rc_leaf_evict_one_impl() {}
 }
 pub(super) fn leaf_reap(current: u32) {

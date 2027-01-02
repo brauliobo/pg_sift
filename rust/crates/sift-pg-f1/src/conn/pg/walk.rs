@@ -152,9 +152,13 @@ pub(crate) fn sift_r3_conn_wbuf_rows(index: &HostRel, e: &SiftSegEntry) -> Resul
 /// The rows inserted since `st`, or none when the stamp does not say.
 pub(crate) fn sift_r3_conn_stamp_inserted_since(st: &SiftConnStampC, horizon: u32) -> Option<u64> {
     let st = ptr::from_ref(st).cast_mut();
-    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: st, u32s_0: horizon);
-    unsafe { r.try_call() }.ok()?;
-    r.b0.then_some(r.u64s_0)
+    unsafe {
+        sift_pg_base::pg::frame::global::result_out(None, |out| {
+            let r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: st, u32s_0: horizon).try_run()?;
+            *out = r.b0.then_some(r.u64s_0);
+            Ok(())
+        })
+    }
 }
 /* ---- Public C connection entrypoints ---- */
 pub extern "C" fn sift_conn_inserted_rows(_heap: Option<&HostRel>, index: &HostRel, stamp: &SiftConnStampC) -> u64 {

@@ -372,7 +372,7 @@ pub(super) fn drain_and_publish(
         let elapsed = sift_pg_sys::pg::GetCurrentTimestamp() - hold_start;
         // SAFETY: `StoreGate` test hook expects scalar arguments only.
         unsafe {
-            let _ = pg_leaf!(StoreGate; n0: 3, i0: elapsed, n1: ntail, u0: final_kept).try_call();
+            pg_leaf!(StoreGate; n0: 3, i0: elapsed, n1: ntail, u0: final_kept).try_call()?;
             pg_leaf!(StoreGate; n0: 2, n1: 1).try_call()?;
         }
     }

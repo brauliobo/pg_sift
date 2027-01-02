@@ -19,8 +19,8 @@ fn find_lookup_group(plan: &ScopePlan<'_>, target: NodeOpt<'_>) -> Result<Option
     }
     Ok(None)
 }
-pub fn sift_agg_scope_lookup_out_col(p: &ScopePlan<'_>, n: NodeOpt<'_>) -> c_int {
-    find_lookup_group(p, n).ok().flatten().unwrap_or(-1)
+pub fn sift_agg_scope_lookup_out_col(p: &ScopePlan<'_>, n: NodeOpt<'_>) -> Result<c_int, sift_host::SiftError> {
+    Ok(find_lookup_group(p, n)?.unwrap_or(-1))
 }
 pub fn sift_agg_scope_compile_lookups(plan: &mut ScopePlan<'_>) -> bool {
     unsafe {

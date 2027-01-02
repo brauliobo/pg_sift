@@ -411,23 +411,22 @@ pub(crate) fn star_lazy_match_const_col_rs(
 }
 fn resolve_eq(ctx: NodeOpt<'_>, ic: usize, key_typid: u32) -> u32 {
     use crate::plan::host::client::arr_rw;
-    let relation = unsafe { &*ctx.as_ptr().cast::<sys::RelationData>() };
-    let opf = arr_rw(relation.rd_opfamily.cast(), 4, ic as u64, false, 0);
-    let opc = arr_rw(relation.rd_opcintype.cast(), 4, ic as u64, false, 0);
-    let ty = u64::from(key_typid);
-    let Ok(mut eq) = pg::family_member(opf, opc, ty, 3) else {
-        return 0;
-    };
-    if eq == 0 {
-        let Ok(fallback) = pg::family_member(opf, ty, ty, 3) else {
-            return 0;
-        };
-        eq = fallback;
+    unsafe {
+        let relation = &*ctx.as_ptr().cast::<sys::RelationData>();
+        let opf = arr_rw(relation.rd_opfamily.cast(), 4, ic as u64, false, 0);
+        let opc = arr_rw(relation.rd_opcintype.cast(), 4, ic as u64, false, 0);
+        let ty = u64::from(key_typid);
+        sift_pg_base::pg::frame::global::result_out(0, |out| {
+            let mut eq = pg::family_member(opf, opc, ty, 3)?;
+            if eq == 0 {
+                eq = pg::family_member(opf, ty, ty, 3)?;
+            }
+            if eq != 0 {
+                *out = pg::operator_info(eq)?.function as u32;
+            }
+            Ok(())
+        })
     }
-    if eq == 0 {
-        return 0;
-    }
-    pg::operator_info(eq).map_or(0, |operator| operator.function as u32)
 }
 pub(crate) fn export_star_lazy_match_keys(
     ix: NodeOpt<'_>,

@@ -222,10 +222,11 @@ impl VfyHost for ColVerifyRs<'_> {
         }
     }
     fn check_interval_wide(&self, hi: i64, lo: i64, months: i64) -> bool {
-        let mut r = pg_leaf!(RootVerify; i32s_0: 5, i64s_0: hi, i64s_1: lo, i64s_2: months);
         unsafe {
-            let _ = r.try_call();
-            r.b0
+            sift_pg_base::pg::frame::global::result_out(false, |out| {
+                *out = pg_leaf!(RootVerify; i32s_0: 5, i64s_0: hi, i64s_1: lo, i64s_2: months).try_run()?.b0;
+                Ok(())
+            })
         }
     }
     fn rows_within(&self, seg: Segment<'_>, lo: &SiftBound, hi: Option<&SiftBound>) -> Result<bool, SiftError> {

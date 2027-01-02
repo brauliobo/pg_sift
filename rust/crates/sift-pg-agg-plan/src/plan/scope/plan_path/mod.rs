@@ -230,7 +230,7 @@ fn compile_walk(node: NodeOpt<'_>, pl: &mut ScopePlan<'_>) -> Result<bool, SiftE
             }
         }
         if slot < 0 && pl.spec.nlookup_groups > 0 {
-            let s = sift_agg_scope_lookup_out_col(pl, node);
+            let s = sift_agg_scope_lookup_out_col(pl, node)?;
             if s >= 0 {
                 slot = s;
                 kind = 5;

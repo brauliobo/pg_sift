@@ -298,7 +298,7 @@ pub(crate) fn maint_merge_open_inputs<'a>(
             let src_rel = spec.from.filter(|_| (i as i32) < spec.nfrom).unwrap_or(spec.index);
             let sp = cseg_open_impl(src_rel, ent, sift_pg_base::pg::context(in_cx))?;
             segs.push(sp);
-            if !same_leaves(sp.schema(), spec.schema, spec.index) {
+            if !same_leaves(sp.schema(), spec.schema, spec.index)? {
                 return Err(SiftError::corrupt_index(format!(
                     "Segment {} was written for another column layout.",
                     ent.seg_gen

@@ -269,7 +269,7 @@ pub fn sift_agg_scope_compile_lookup_group(plan: &mut ScopePlan<'_>, g: NodeOpt<
         if plan.lookup_rels.is_empty() || g.is_none() {
             return Ok(false);
         }
-        let existing = sift_agg_scope_lookup_out_col(plan, g);
+        let existing = sift_agg_scope_lookup_out_col(plan, g)?;
         if existing >= 0 {
             *slot_ref = existing;
             return Ok(true);

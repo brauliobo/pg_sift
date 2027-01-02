@@ -159,7 +159,7 @@ pub(crate) fn try_store_update(
                     drop(db_guard);
                     drop(mb_guard);
                     #[cfg(feature = "testing")]
-                    let _ = pg_leaf!(StoreGate; n0: 7, b0: false).try_call();
+                    pg_leaf!(StoreGate; n0: 7, b0: false).try_call()?;
                     return Ok(());
                 }
                 #[cfg(feature = "testing")]
@@ -215,7 +215,7 @@ pub(crate) fn try_store_update(
             return Err(e);
         }
         #[cfg(feature = "testing")]
-        let _ = pg_leaf!(StoreGate; n0: 5, b0: true).try_call();
+        pg_leaf!(StoreGate; n0: 5, b0: true).try_call()?;
         if let Some(target) = published {
             let wt = target.as_ptr().cast::<crate::store::types::CSiftF1WriteTarget>();
             ptr::write_unaligned(&raw mut (*wt).nspare, 0);

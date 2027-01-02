@@ -27,21 +27,24 @@ pub const DICT_HASH_SLOTS: usize = 2;
 
 fn probe_numeric_wire(v: &CSiftVec, r: u32, is_nan: bool, c: &mut ProbeCell) {
     let (mut wire, mut data, mut len) = (ptr::null_mut(), ptr::null_mut(), 0);
-    let ok = crate::guard::call_host(|eb| unsafe {
-        planner::sift_pg_plan_agg_numeric_nan(
-            ptr::from_ref(v).cast(),
-            &mut wire,
-            &mut data,
-            u64::from(r),
-            u64::from(is_nan),
-            &mut len,
-            eb,
-        )
-    })
-    .is_ok();
-    c.wire = if ok { wire } else { ptr::null_mut() };
-    c.p = if ok { data.cast() } else { ptr::null() };
-    c.len = if ok { len as u32 } else { 0 };
+    unsafe {
+        sift_pg_base::pg::frame::global::result(|| {
+            crate::guard::call_host(|eb| {
+                planner::sift_pg_plan_agg_numeric_nan(
+                    ptr::from_ref(v).cast(),
+                    &mut wire,
+                    &mut data,
+                    u64::from(r),
+                    u64::from(is_nan),
+                    &mut len,
+                    eb,
+                )
+            })
+        });
+    }
+    c.wire = wire;
+    c.p = data.cast();
+    c.len = len as u32;
 }
 
 static STAR_DICT_HASH_BYTES: AtomicU64 = AtomicU64::new(0);

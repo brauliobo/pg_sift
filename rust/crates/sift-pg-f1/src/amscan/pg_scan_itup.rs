@@ -497,10 +497,14 @@ pub extern "C" fn sift_col_amrestrpos(scan: &HostIndexScan) {
 }
 fn scan_with_context<T: Default>(scan: &HostIndexScan, run: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
-        let mut relation = pg_leaf!(RootRelation; p0: ord_index_rel(scan).as_ptr());
-        let _ = relation.try_call();
+        let oid = pg_global::result_out(0u32, |out| {
+            let mut relation = pg_leaf!(RootRelation; p0: ord_index_rel(scan).as_ptr());
+            relation.try_call()?;
+            *out = relation.u32s_0;
+            Ok(())
+        });
         let mut ctx: CErrCtx = FromZeros::new_zeroed();
-        sift_errctx_push(&mut ctx, relation.u32s_0);
+        sift_errctx_push(&mut ctx, oid);
         let value = pg_global::result_out(T::default(), |out| {
             *out = run()?;
             Ok(())

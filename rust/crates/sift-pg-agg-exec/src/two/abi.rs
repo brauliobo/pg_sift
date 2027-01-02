@@ -189,20 +189,23 @@ pub unsafe fn pg_list_free(l: *mut PgList) {
 pub unsafe fn pg_list_member(l: *const PgList, datum: *const u8) -> Result<bool, SiftError> {
     unsafe { super::ops::list_contains(l.cast_mut(), void_ptr(datum)) }
 }
-pub unsafe fn pg_bms_is_member(x: c_int, a: *const PgBitmapset) -> bool {
-    if a.is_null() {
-        return false;
-    }
+fn pg_bms_call(op: AstBridgeOp, a: u64, b: u64, sub: u64, def: u64) -> u64 {
     unsafe {
-        root_call(
-            AstBridgeOp::BmsOp as u32,
+        sift_pg_base::pg::frame::global::result_out(def, |out| {
+            *out = root_call(op as u32, a, b, sub)?;
+            Ok(())
+        })
+    }
+}
+pub unsafe fn pg_bms_is_member(x: c_int, a: *const PgBitmapset) -> bool {
+    !a.is_null()
+        && pg_bms_call(
+            AstBridgeOp::BmsOp,
             x as i64 as u64,
             a as usize as u64,
             crate::shared::plan::bridge_ast::BMS_IS_MEMBER,
-        )
-    }
-    .unwrap_or(0)
-        != 0
+            0,
+        ) != 0
 }
 pub unsafe fn pg_bms_add_member(a: *mut PgBitmapset, x: c_int) -> Result<*mut PgBitmapset, SiftError> {
     Ok(crate::abi::pg_leaves::u64_p(unsafe {
@@ -221,29 +224,22 @@ pub unsafe fn pg_bms_num_members(a: *const PgBitmapset) -> c_int {
     if a.is_null() {
         return 0;
     }
-    unsafe {
-        root_call(AstBridgeOp::BmsOp as u32, a as usize as u64, 0, crate::shared::plan::bridge_ast::BMS_NUM_MEMBERS)
-    }
-    .unwrap_or(0) as i32
+    pg_bms_call(AstBridgeOp::BmsOp, a as usize as u64, 0, crate::shared::plan::bridge_ast::BMS_NUM_MEMBERS, 0) as i32
 }
 pub unsafe fn pg_bms_next_member(a: *const PgBitmapset, prev: c_int) -> c_int {
     if a.is_null() {
         return -2;
     }
-    unsafe { root_call(AstBridgeOp::BmsNext as u32, a as usize as u64, prev as i64 as u64, 0) }
-        .unwrap_or((-2i64) as u64) as i64 as i32
+    pg_bms_call(AstBridgeOp::BmsNext, a as usize as u64, prev as i64 as u64, 0, (-2i64) as u64) as i64 as i32
 }
 pub unsafe fn pg_bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool {
-    unsafe {
-        root_call(
-            AstBridgeOp::BmsOp as u32,
-            a as usize as u64,
-            b as usize as u64,
-            crate::shared::plan::bridge_ast::BMS_IS_SUBSET,
-        )
-    }
-    .unwrap_or(0)
-        != 0
+    pg_bms_call(
+        AstBridgeOp::BmsOp,
+        a as usize as u64,
+        b as usize as u64,
+        crate::shared::plan::bridge_ast::BMS_IS_SUBSET,
+        0,
+    ) != 0
 }
 pub unsafe fn pg_bms_free(a: *mut PgBitmapset) {
     if !a.is_null() {
