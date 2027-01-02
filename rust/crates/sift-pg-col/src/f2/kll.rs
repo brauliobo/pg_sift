@@ -81,7 +81,7 @@ fn parse_kll_spec_cols(
     let mut resolved = CSiftF2KllCols::default();
     if let Some(index) = index {
         for c in cols.into_iter().filter(|c| c.is_kll) {
-            let (typid, leaf) = unsafe { sift_r3_kll_resolve_index_col(index, relation, c)? };
+            let (typid, leaf) = sift_r3_kll_resolve_index_col(index, relation, c)?;
             if relation.is_some() {
                 resolved.insert(leaf, c.k, typid);
             }
@@ -216,8 +216,12 @@ pub unsafe extern "C" fn sift_f2_kll_add_section(
     unsafe {
         pg_global::result(|| {
             if let Some(sec) = sift_rs_f2_kll_add_section(&mut *b)? {
-                secs.cast::<CSecInput>().add(*nsec as usize).write(sec);
-                *nsec += 1;
+                let idx = (*nsec).max(0) as usize;
+                let dst = sift_pg_base::view::counted_mut(secs.cast::<core::mem::MaybeUninit<CSecInput>>(), idx + 1);
+                if let Some(slot) = dst.get_mut(idx) {
+                    slot.write(sec);
+                    *nsec += 1;
+                }
             }
             Ok(())
         });
@@ -251,12 +255,7 @@ pub fn sift_rs_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Result<
     }
 }
 pub fn sift_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Option<PgSlice<'a, u8>> {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |section| {
-            *section = sift_rs_f2_kll_load(rel, part)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(Some(rel), None, |rel| sift_rs_f2_kll_load(rel, part))
 }
 pub fn sift_f2_kll_merge_col(section: &[u8], col: u16, dst: &mut SiftKll) -> Result<bool, SiftError> {
     Ok(sec_find(section, col, SIFT_KLL_WHOLE_PART)?.is_some_and(|found| sift_kll_merge_wire(Some(dst), found.blob)))

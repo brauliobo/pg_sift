@@ -1,40 +1,17 @@
-use crate::host::f2_part::sift_r3_part_write_rows;
-use crate::host::f2_part::{sift_r3_cfstr_memo_strs_in, sift_r3_part_read_tids, sift_rs_promo_literal};
-use crate::host::types::{CGranuleIn, CGranuleView, CPartBuf};
-use crate::host::types::{CSiftPart, part::CPartDicts};
-use crate::{
-    gran::tramps::sift_granule_array_layout_valid,
-    gran::tramps::{gran_result, gran_result_out, gran_ret},
+use crate::gran::tramps::{gran_result, gran_result_out, gran_ret, gran_tramps, sift_granule_array_layout_valid};
+use crate::host::f2_part::{
+    sift_r3_array_layout_from_lengths, sift_r3_cfstr_memo_strs_in, sift_r3_chunk_open, sift_r3_chunk_validity_len,
+    sift_r3_granule_nonnull_rows, sift_r3_part_dict_load, sift_r3_part_dicts, sift_r3_part_dicts_verify,
+    sift_r3_part_granule_dir, sift_r3_part_read_granule_cols, sift_r3_part_read_granule_into,
+    sift_r3_part_read_nonnull_rows, sift_r3_part_read_tids, sift_r3_part_read_tstride, sift_r3_part_read_vers,
+    sift_r3_part_write_rows, sift_r3_vec_cursor_key_present, sift_r3_vec_cursor_open_key_present,
+    sift_rs_granule_chunk_len, sift_rs_granule_dict_code, sift_rs_granule_encode_buf, sift_rs_granule_exc_payload_in,
+    sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_open, sift_rs_granule_open_part,
+    sift_rs_granule_point_f8, sift_rs_granule_point_ints, sift_rs_granule_point_str_codes, sift_rs_granule_point_strs,
+    sift_rs_granule_str_codes_cap, sift_rs_granule_strs_range, sift_rs_granule_tags, sift_rs_promo_literal,
+    sift_rs_range_zone_read,
 };
-use crate::{
-    host::f2_part::sift_r3_array_layout_from_lengths, host::f2_part::sift_r3_vec_cursor_key_present,
-    host::f2_part::sift_r3_vec_cursor_open_key_present,
-};
-use crate::{
-    host::f2_part::sift_r3_chunk_open, host::f2_part::sift_r3_chunk_validity_len,
-    host::f2_part::sift_r3_granule_nonnull_rows,
-};
-use crate::{
-    host::f2_part::sift_r3_part_dict_load, host::f2_part::sift_r3_part_dicts, host::f2_part::sift_r3_part_dicts_verify,
-    host::f2_part::sift_r3_part_granule_dir, host::f2_part::sift_r3_part_read_granule_cols,
-    host::f2_part::sift_r3_part_read_granule_into, host::f2_part::sift_r3_part_read_nonnull_rows,
-    host::f2_part::sift_r3_part_read_tstride, host::f2_part::sift_r3_part_read_vers,
-};
-use crate::{
-    host::f2_part::sift_rs_granule_chunk_len, host::f2_part::sift_rs_granule_exc_payload_in,
-    host::f2_part::sift_rs_granule_strs_range, host::f2_part::sift_rs_granule_tags,
-};
-use crate::{
-    host::f2_part::sift_rs_granule_dict_code, host::f2_part::sift_rs_granule_point_str_codes,
-    host::f2_part::sift_rs_granule_point_strs, host::f2_part::sift_rs_granule_str_codes_cap,
-};
-use crate::{host::f2_part::sift_rs_granule_encode_buf, host::f2_part::sift_rs_range_zone_read};
-use crate::{
-    host::f2_part::sift_rs_granule_f8, host::f2_part::sift_rs_granule_ints, host::f2_part::sift_rs_granule_open,
-    host::f2_part::sift_rs_granule_open_part, host::f2_part::sift_rs_granule_point_f8,
-    host::f2_part::sift_rs_granule_point_ints,
-};
-use crate::{host::types::CGranuleDesc, host::types::CPartDesc};
+use crate::host::types::{CGranuleDesc, CGranuleIn, CGranuleView, CPartBuf, CPartDesc, CSiftPart, part::CPartDicts};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::{
@@ -292,19 +269,16 @@ pub unsafe extern "C" fn sift_part_write_rows(
         })
     }
 }
-use crate::gran::tramps::gran_tramps;
 pub fn sift_granule_exc_payload_in<'a>(
     v: &'a CGranuleView,
     col: c_int,
     row: c_int,
     reader: &'a mut crate::host::types::CExcReader,
 ) -> Option<&'a [u8]> {
-    unsafe {
-        gran_result_out(None, None, |out| {
-            *out = sift_rs_granule_exc_payload_in(v, col, row, reader)?;
-            Ok(())
-        })
-    }
+    gran_result_out(None, None, |out| {
+        *out = sift_rs_granule_exc_payload_in(v, col, row, reader)?;
+        Ok(())
+    })
 }
 gran_tramps! {
     pub unsafe extern "C" fn sift_array_layout_from_lengths(l: *const i64, nl: *const bool, n: u32, o: *mut sift_abi::ffi::CSiftArrayLayout) => result(None, sift_r3_array_layout_from_lengths(sift_pg_base::guard::opt_slice(l, n as usize), sift_pg_base::guard::opt_slice(nl, n as usize), &mut *o.cast()));

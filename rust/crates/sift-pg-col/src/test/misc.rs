@@ -1,23 +1,21 @@
-use crate::host::f1::sift_rs_test_parse_query;
+use crate::host::f1::{
+    sift_col_counters, sift_col_def, sift_col_ncols, sift_rs_col_begin_zones, sift_rs_col_close,
+    sift_rs_col_filter_group, sift_rs_col_filter_points, sift_rs_col_next, sift_rs_col_open, sift_rs_col_read,
+    sift_rs_col_sel_all, sift_rs_col_tids, sift_rs_col_vet, sift_rs_test_parse_query,
+};
 pub(super) use crate::host::sys::sift_shred_spec_parse;
-use crate::host::types::{QueryTestCbs, SiftCPaggSpecC, SiftColSchema, SiftKeyRangeC};
-use crate::host::types::{SiftColGroupPredC, SiftColPredC};
+use crate::host::types::{
+    QueryTestCbs, SiftCPaggSpecC, SiftColGroupPredC, SiftColPredC, SiftColSchema, SiftColSelC, SiftColUnitC,
+    SiftKeyRangeC,
+};
 use crate::leaves::testing;
-use crate::pg_prim::init_srf;
+use crate::pg_prim::{
+    init_srf, sift_cpg_arg_cstr, sift_cpg_col_open_index, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
+    sift_cpg_result_row, sift_cpg_tid_datum,
+};
 use crate::settings::{SIFT_CATALOG_MEMO_HITS, SIFT_COL_DEAD_SEGMENTS, SIFT_COL_FOLD_COUNTS, SIFT_COL_HF_BLOCK_HITS};
 use crate::test::gucs;
 pub use crate::test::store::dispatch_extra_test;
-use crate::{
-    host::f1::sift_col_counters, host::f1::sift_col_def, host::f1::sift_col_ncols, host::f1::sift_rs_col_begin_zones,
-    host::f1::sift_rs_col_close, host::f1::sift_rs_col_next, host::f1::sift_rs_col_open, host::f1::sift_rs_col_sel_all,
-};
-use crate::{host::f1::sift_rs_col_filter_group, host::f1::sift_rs_col_filter_points, host::f1::sift_rs_col_vet};
-use crate::{host::f1::sift_rs_col_read, host::f1::sift_rs_col_tids};
-use crate::{host::types::SiftColSelC, host::types::SiftColUnitC};
-use crate::{
-    pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_col_open_index, pg_prim::sift_cpg_mcxt_create,
-    pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_tid_datum,
-};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -31,15 +29,10 @@ pub(super) use sift_col_api::test_records::{CdictCacheStatsC, ParticipantC, Stre
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::CallArgs;
-use sift_pg_base::pg::RelFields;
-use sift_pg_base::pg::active_snapshot;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::externs::index_close;
-use sift_pg_base::pg::externs::table_close;
-use sift_pg_base::pg::guard;
-use sift_pg_base::pg::server::relation_open;
-use sift_pg_base::pg::server::table_open;
+use sift_pg_base::pg::{
+    CallArgs, RelFields, active_snapshot, borrow::PgRef, externs::index_close, externs::table_close, guard,
+    server::relation_open, server::table_open,
+};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
@@ -297,24 +290,34 @@ pub(super) fn select_unit(
     }
 }
 fn col_is_null(vec: &SiftColVecC, k: usize) -> bool {
-    !vec.nulls.is_null() && unsafe { *vec.nulls.add(k >> 6) & (1 << (k & 63)) != 0 }
+    !vec.nulls.is_null()
+        && unsafe {
+            sift_pg_base::view::slice_i32(vec.nulls, ((k >> 6) + 1) as i32)
+                .get(k >> 6)
+                .is_some_and(|&w| w & (1 << (k & 63)) != 0)
+        }
+}
+fn dict_bytes<'a>(d: &'a crate::host::types::SiftColDictC, code: usize) -> &'a [u8] {
+    unsafe {
+        let offs = sift_pg_base::view::slice_i32(d.off, (d.n + 1) as i32);
+        let (off, end) = (offs[code] as usize, offs[code + 1] as usize);
+        &sift_pg_base::view::slice_i32(d.bytes.cast::<u8>(), end as i32)[off..end]
+    }
 }
 fn fmt_col_val(vec: &SiftColVecC, k: usize, out: &mut Vec<u8>) -> Result<(), SiftError> {
     unsafe {
         if col_is_null(vec, k) {
             out.extend_from_slice(b"NULL");
         } else if vec.store == i32::from(SIFT_COLS_INT) {
-            out.extend_from_slice((*vec.i.add(k)).to_string().as_bytes());
+            let vals = sift_pg_base::view::slice_i32(vec.i, (k + 1) as i32);
+            out.extend_from_slice(vals[k].to_string().as_bytes());
         } else if vec.store == i32::from(SIFT_COLS_F4) || vec.store == i32::from(SIFT_COLS_F8) {
-            let c_res = sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::float8out_internal(*vec.f.add(k)))?;
+            let vals = sift_pg_base::view::slice_i32(vec.f, (k + 1) as i32);
+            let c_res = sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::float8out_internal(vals[k]))?;
             out.extend_from_slice(sift_pg_base::cstr::cstr_bytes(c_res));
         } else {
-            let code = (*vec.codes.add(k)) as usize;
-            let d = &*vec.dict;
-            let off = (*d.off.add(code)) as usize;
-            let len = (*d.off.add(code + 1)) as usize - off;
-            let s = sift_pg_base::guard::opt_slice(d.bytes.add(off).cast::<u8>(), len);
-            out.extend_from_slice(s);
+            let code = sift_pg_base::view::slice_i32(vec.codes, (k + 1) as i32)[k] as usize;
+            out.extend_from_slice(dict_bytes(&*vec.dict, code));
         }
         Ok(())
     }
@@ -383,31 +386,25 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                         sift_rs_col_read(uref, leaf + i as i32, Some(sref), lane)?;
                     }
                 }
+                let offsets = sift_pg_base::view::slice_i32(vref.offsets, (cnt + 1) as i32);
+                let mut buf = Vec::<u8>::new();
                 for r in 0..cnt {
-                    let mut buf = Vec::<u8>::new();
+                    buf.clear();
                     let mut isnull = [false, false];
                     let r_null = vref.offsets.is_null() && col_is_null(vref, r);
                     if vlanes > 1 && !r_null {
-                        let l0 = &lanes[0];
-                        let l1 = &lanes[1];
-                        let mut c_i1 = 0i64;
-                        let c_i2: i64;
-                        let mut c_i3 = 0i64;
-                        let mut c_p2: *mut c_void = ptr::null_mut();
-                        let (mut c_res, mut c_len0) = (ptr::null_mut(), 0u64);
+                        let (l0, l1) = (&lanes[0], &lanes[1]);
+                        let c_i2 = sift_pg_base::view::slice_i32(l1.i, cnt as i32)[r];
+                        let (mut c_i1, mut c_i3, mut c_p2, mut c_res, mut c_len0) =
+                            (0i64, 0i64, ptr::null_mut(), ptr::null_mut(), 0u64);
                         if (*def).store == SIFT_COLS_STR {
-                            let code = (*l0.codes.add(r)) as usize;
-                            let d = &*l0.dict;
-                            let off0 = (*d.off.add(code)) as usize;
-                            let len0 = (*d.off.add(code + 1)) as usize - off0;
-                            c_p2 = d.bytes.add(off0) as *mut _;
-                            c_len0 = len0 as u64;
-                            c_i2 = *l1.i.add(r);
+                            let code = sift_pg_base::view::slice_i32(l0.codes, cnt as i32)[r] as usize;
+                            let s = dict_bytes(&*l0.dict, code);
+                            (c_p2, c_len0) = (s.as_ptr().cast_mut().cast(), s.len() as u64);
                         } else {
-                            c_i1 = *l0.i.add(r);
-                            c_i2 = *l1.i.add(r);
+                            c_i1 = sift_pg_base::view::slice_i32(l0.i, cnt as i32)[r];
                             if vlanes > 2 {
-                                c_i3 = *lanes[2].i.add(r);
+                                c_i3 = sift_pg_base::view::slice_i32(lanes[2].i, cnt as i32)[r];
                             }
                         }
                         host_result!(testing::sift_cm_test_value_output(
@@ -422,8 +419,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                         buf.extend_from_slice(sift_pg_base::cstr::cstr_bytes(c_res.cast()));
                     } else if !vref.offsets.is_null() {
                         buf.push(b'{');
-                        let s0 = (*vref.offsets.add(r)) as usize;
-                        let s1 = (*vref.offsets.add(r + 1)) as usize;
+                        let (s0, s1) = (offsets[r] as usize, offsets[r + 1] as usize);
                         for e in s0..s1 {
                             if e > s0 {
                                 buf.push(b',');

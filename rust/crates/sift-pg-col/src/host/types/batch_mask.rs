@@ -62,7 +62,8 @@ impl BatchMask {
             };
             let data = NonNull::new(data.cast::<u64>()).ok_or_else(|| err_from_buf(SiftStatus::ErrOom, &err))?;
             if len > self.len {
-                sift_pg_base::zero::zero_slice(data.as_ptr().add(self.len), len - self.len);
+                let dst = sift_pg_base::view::counted_mut(data.as_ptr().cast::<core::mem::MaybeUninit<u64>>(), len);
+                dst[self.len..].fill(core::mem::MaybeUninit::new(0));
             }
             self.data = Some(data);
             self.len = len;

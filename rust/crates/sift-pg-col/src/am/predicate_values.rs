@@ -43,10 +43,10 @@ pub fn sift_r3_pred_key_value_try(argtype: u32, typmod: i32, d: usize) -> Result
                     host_out(0i64, |o, eb| access::sift_cm_text_length((s as *mut u8).cast(), len as i64, o, eb))?;
                 let pad = sift_rs_col_bpchar_pad_spaces(typmod, char_len as i32);
                 if pad > 0 {
-                    let buf = sift_cpg_palloc(None, (len + pad) as usize, false)?;
-                    sift_pg_base::guard::copy_opt(s.cast::<u8>(), buf.cast::<u8>(), len.max(0) as usize);
-                    sift_pg_base::guard::opt_slice_mut(buf.cast::<u8>().add(len as usize), pad.max(0) as usize)
-                        .fill(b' ');
+                    let buf = sift_cpg_palloc(None, (len + pad) as usize, true)?;
+                    let out = sift_pg_base::view::counted_mut(buf.cast::<u8>(), len + pad);
+                    out[..len as usize].copy_from_slice(&bytes[..len as usize]);
+                    out[len as usize..].fill(b' ');
                     s = buf.cast();
                     len += pad;
                 }

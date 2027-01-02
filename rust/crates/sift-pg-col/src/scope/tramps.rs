@@ -220,13 +220,10 @@ pub fn scope_users_vec(index: u32) -> Result<std::vec::Vec<u32>, SiftError> {
     Ok(users)
 }
 pub extern "C" fn sift_scope_users(index: u32) -> *mut sift_abi::PgList {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            let users = scope_users_vec(index)?;
-            *out = host_out(ptr::null_mut(), |o, eb| {
-                crate::track::host::sift_r3_th_oid_list_make(users.as_ptr(), users.len() as c_int, o, eb)
-            })?;
-            Ok(())
+    crate::common::global_entry_out(ptr::null_mut(), || {
+        let users = scope_users_vec(index)?;
+        host_out(ptr::null_mut(), |o, eb| unsafe {
+            crate::track::host::sift_r3_th_oid_list_make(users.as_ptr(), users.len() as c_int, o, eb)
         })
-    }
+    })
 }

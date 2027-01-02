@@ -294,8 +294,8 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_r3_th_oid_list_make(oids: *const u32, n: c_int, out_list: *mut *mut sift_abi::PgList) => {
         *out_list = ptr::null_mut();
         let mut l = ptr::null_mut();
-        for k in 0..n.max(0) as usize {
-            l = sift_pg_base::pg::server::lappend_oid(l, *oids.add(k));
+        for &oid in sift_pg_base::view::slice_i32(oids, n) {
+            l = sift_pg_base::pg::server::lappend_oid(l, oid);
         }
         *out_list = l;
     };

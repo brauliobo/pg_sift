@@ -54,13 +54,20 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         r.natts = natts;
         r.nkeyatts = info.nkeys as c_int;
         let slots = (natts + 1) as usize;
-        r.attlen = crate::common::palloc_array(slots, false)?;
-        r.attbyval = crate::common::palloc_array(slots, false)?;
-        r.first = crate::common::palloc_array(slots, false)?;
-        r.nleaves = crate::common::palloc_array(slots, false)?;
+        r.attlen = crate::common::palloc_array(slots, true)?;
+        r.attbyval = crate::common::palloc_array(slots, true)?;
+        r.first = crate::common::palloc_array(slots, true)?;
+        r.nleaves = crate::common::palloc_array(slots, true)?;
         r.json = crate::common::palloc_array(slots, true)?;
         r.name = crate::common::palloc_array(slots, true)?;
         r.ret = crate::common::palloc_array(slots, true)?;
+        let attlen_s = sift_pg_base::view::counted_mut(r.attlen, slots);
+        let attbyval_s = sift_pg_base::view::counted_mut(r.attbyval, slots);
+        let first_s = sift_pg_base::view::counted_mut(r.first, slots);
+        let nleaves_s = sift_pg_base::view::counted_mut(r.nleaves, slots);
+        let json_s = sift_pg_base::view::counted_mut(r.json, slots);
+        let name_s = sift_pg_base::view::counted_mut(r.name, slots);
+        let defs_s = sift_pg_base::view::counted_mut(defs, max_leaves);
         let paths_unresolved = crate::am::tramps::sift_col_paths_unresolved(index);
         let shred_out = crate::shred::host::col_shred_create_try(mcxt, index, present)?;
         r.shred = shred_out.map_or(ptr::null_mut(), |a| ptr::from_mut(a).cast());
@@ -112,14 +119,14 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             };
             let bc = host_out(0u64, |o, eb| access::sift_cm_base_type(u64::from(atttypid), o, eb))?;
             r.paths_pending |= pending;
-            *r.first.add(a as usize) = n;
-            *r.attlen.add(a as usize) = aq.len;
-            *r.attbyval.add(a as usize) = aq.by_value;
-            *r.json.add(a as usize) = isjson;
-            *r.name.add(a as usize) = bc as u32 == NAMEOID;
-            *r.nleaves.add(a as usize) = k;
+            first_s[a as usize] = n;
+            attlen_s[a as usize] = aq.len;
+            attbyval_s[a as usize] = aq.by_value;
+            json_s[a as usize] = isjson;
+            name_s[a as usize] = bc as u32 == NAMEOID;
+            nleaves_s[a as usize] = k;
             for i in 0..k {
-                let d = &mut *defs.add((n + i) as usize);
+                let d = &mut defs_s[(n + i) as usize];
                 if i >= k0 {
                     sift_col_shred_leaf(&*r.shred.cast(), a, i - k0, d);
                 } else {
@@ -156,8 +163,10 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         if !rerr.is_null() {
             host_result!(sift_rs_col_option_error(c"return_columns".as_ptr(), ret_opt, rerr))?;
         }
+        let ret_s = sift_pg_base::view::slice_i32(r.ret, natts + 1);
+        let keys_s = sift_pg_base::view::slice_i32(info.keys, natts);
         for a in 1..=natts {
-            if *r.ret.add(a as usize) && *info.keys.add((a - 1) as usize) == 0 {
+            if ret_s[a as usize] && keys_s[(a - 1) as usize] == 0 {
                 let nm = sift_r3_rel_desc_attname(&*desc,a).to_string_lossy();
                 let why = sift_pg_base::cstr::cstring_lossy(format!("\"{nm}\" is an expression, not a column"));
                 host_result!(sift_rs_col_option_error(c"return_columns".as_ptr(), ret_opt, why.as_ptr()))?;
@@ -172,14 +181,15 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         r.schema = schema;
-        let names: *mut *mut c_char = crate::common::palloc_array(n as usize, false)?;
+        let names: *mut *mut c_char = crate::common::palloc_array(n as usize, true)?;
+        let names_s = sift_pg_base::view::counted_mut(names, n);
         for (i, d) in sift_pg_base::view::slice_i32(defs, n).iter().enumerate() {
             let src = if let Some(path) = d.path().filter(|p| !p.is_empty()) {
                 path
             } else {
                 sift_r3_rel_desc_attname(&*desc, c_int::from(d.attno))
             };
-            names.add(i).write(cm_pstrdup(src)?);
+            names_s[i] = cm_pstrdup(src)?;
         }
         host_result!(access::sift_cm_init_relation(
             ops.cast_mut(),
@@ -191,14 +201,14 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         let rk = option_text(index, 21).0.unwrap_or(c"auto");
         if sift_col_row_key_on(index.as_ptr()) {
             let rk_b = rk.to_bytes();
-            let Some(id) = (0..n).find(|&i| sift_pg_base::cstr::cstr_bytes(*names.add(i as usize)) == rk_b) else {
+            let Some(id) = (0..n).find(|&i| sift_pg_base::cstr::cstr_bytes(names_s[i as usize]) == rk_b) else {
                 let rks = rk.to_string_lossy();
                 let why = sift_pg_base::cstr::cstring_lossy(format!("\"{rks}\" is not a column of the index"));
                 return host_result!(sift_rs_col_option_error(c"track_changes".as_ptr(), rk.as_ptr(), why.as_ptr()))
                     .map(|()| None);
             };
             for a in 1..=natts {
-                if *r.first.add(a as usize) == id {
+                if first_s[a as usize] == id {
                     r.rowkey_attno = a;
                 }
             }
@@ -215,11 +225,11 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             cols: (*schema).cols_ptr().cast_mut(),
             stats: CSiftColIndexStats::default(),
         };
-        for i in 0..n as usize {
-            pfree((*names.add(i)).cast());
+        for &nm in names_s.iter() {
+            pfree(nm.cast());
         }
-        for i in r.derived_first as usize..n as usize {
-            if let Some(p) = (*defs.add(i)).take_path() {
+        for d in &mut sift_pg_base::view::counted_mut(defs, n)[r.derived_first as usize..] {
+            if let Some(p) = d.take_path() {
                 pfree(p.as_ptr().cast());
             }
         }
@@ -344,19 +354,15 @@ pub fn sift_r3_rel_oid_format_try(indexoid: u32, serving: bool) -> Result<u16, S
         }
     }
 }
+fn memo_context_try(cache: bool) -> Result<*mut HostMemCtx, SiftError> {
+    // SAFETY: `sift_cm_memo_context` allocates a fresh PG memory context.
+    host_out(ptr::null_mut(), |o, eb| unsafe { access::sift_cm_memo_context(cache, o, eb) }).map(|p| p.cast())
+}
 pub fn sift_r3_rel_create_plan_memo_try() -> Result<*mut HostMemCtx, SiftError> {
-    host_out(ptr::null_mut(), |o, eb| {
-        // SAFETY: `sift_cm_memo_context` allocates a fresh PG memory context.
-        unsafe { access::sift_cm_memo_context(false, o, eb) }
-    })
-    .map(|p| p.cast())
+    memo_context_try(false)
 }
 pub fn sift_r3_rel_create_cache_memo_try() -> Result<*mut HostMemCtx, SiftError> {
-    host_out(ptr::null_mut(), |o, eb| {
-        // SAFETY: `sift_cm_memo_context` allocates a fresh PG memory context.
-        unsafe { access::sift_cm_memo_context(true, o, eb) }
-    })
-    .map(|p| p.cast())
+    memo_context_try(true)
 }
 pub fn sift_r3_rel_cache_snap_state() -> access::CmSnapshot {
     crate::leaves::safe::snapshot(None)

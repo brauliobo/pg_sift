@@ -1,8 +1,10 @@
 use super::{ShredContext, pay_limit_err};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::{err_from_buf, opt_slice, opt_slice_mut, write_slice};
+use sift_pg_base::guard::{err_from_buf, opt_slice, opt_slice_mut};
+use sift_pg_base::view::counted_mut;
 use sift_pg_core::c::{sift_host_free, sift_host_realloc};
 
 /// Zero-initialized in the C record. The context reclaims any allocation left at teardown.
@@ -55,11 +57,18 @@ impl<T: Copy> ShredBuffer<T> {
 
     /// The caller has reserved slot i, which may still be uninitialized.
     pub(super) fn write(&mut self, i: usize, value: T) {
-        unsafe { self.0.add(i).write(value) }
+        unsafe {
+            counted_mut(self.0.cast::<MaybeUninit<T>>(), i + 1)[i].write(value);
+        }
     }
 
     pub(super) fn copy_at(&mut self, offset: usize, values: &[T]) {
-        unsafe { write_slice(self.0.add(offset), values) }
+        unsafe {
+            let dst = counted_mut(self.0.cast::<MaybeUninit<T>>(), offset + values.len());
+            for (slot, &v) in dst[offset..].iter_mut().zip(values) {
+                slot.write(v);
+            }
+        }
     }
 }
 

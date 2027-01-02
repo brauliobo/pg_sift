@@ -19,7 +19,6 @@ use sift_gpu::{
     SIFT_VK_ENC_RLE, SiftVkKey, part_refusal,
 };
 use sift_pg_base::colz;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_core::abi::SiftChunkRef as CChunkRef;
 use std::borrow::Cow;
 
@@ -117,12 +116,24 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 fn stored<'a>(view: &CGranuleView, column: usize) -> Option<(CChunkRef, &'a [u8])> {
     // SAFETY: a chunk reference for each column follows the header, and each names its bytes in the record or on its own.
     unsafe {
-        if column >= usize::from((*view.hdr).nchunks) {
+        let nchunks = usize::from((*view.hdr).nchunks);
+        if column >= nchunks {
             return None;
         }
-        let chunk = view.hdr.add(1).cast::<CChunkRef>().add(column).read_unaligned();
-        let bytes = if view.chunks.is_null() { view.rec.add(chunk.off as usize) } else { *view.chunks.add(column) };
-        Some((chunk, opt_slice(bytes.cast(), chunk.len as usize)))
+        let hdr_len =
+            core::mem::size_of::<crate::host::types::CGranuleHeader>() + nchunks * core::mem::size_of::<CChunkRef>();
+        let hdr_bytes = sift_pg_base::view::slice_i32(view.hdr.cast::<u8>(), hdr_len as i32);
+        let at =
+            core::mem::size_of::<crate::host::types::CGranuleHeader>() + column * core::mem::size_of::<CChunkRef>();
+        let chunk = hdr_bytes[at..].as_ptr().cast::<CChunkRef>().read_unaligned();
+        let slice = if view.chunks.is_null() {
+            let rec = sift_pg_base::view::slice_i32(view.rec.cast::<u8>(), view.len as i32);
+            rec.get(chunk.off as usize..chunk.off as usize + chunk.len as usize)?
+        } else {
+            let ptrs = sift_pg_base::view::slice_i32(view.chunks, nchunks as i32);
+            sift_pg_base::view::slice_i32(ptrs[column].cast::<u8>(), chunk.len as i32)
+        };
+        Some((chunk, slice))
     }
 }
 /// Reads the column `phys`, or says why the device does not take it.

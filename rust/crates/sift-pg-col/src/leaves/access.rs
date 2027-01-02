@@ -18,7 +18,8 @@ sift_pg_base::pg_plain_fns! {
     pub sift_cm_partial(rel: Handle) -> bool => !pg::heap_attisnull((*rel.cast::<pg::RelationData>()).rd_indextuple, pg::Anum_pg_index_indpred, core::ptr::null_mut());
     pub sift_cm_call_info(fcinfo: Handle, i0: i64) -> CmCallInfo => {
         let fc = fcinfo.cast::<pg::FunctionCallInfoBaseData>();
-        let arg = if i0 >= 0 && i0 < i64::from((*fc).nargs) { (*(*fc).args.as_ptr().add(i0 as usize)).value as u64 } else { 0 };
+        let args = sift_pg_base::view::slice_i32((*fc).args.as_ptr(), i32::from((*fc).nargs));
+        let arg = usize::try_from(i0).ok().and_then(|i| args.get(i)).map_or(0, |a| a.value as u64);
         CmCallInfo { result_info: (*fc).resultinfo.cast(), argument: arg }
     };
     pub sift_cm_format_flags(p0: Handle) -> CmFormatFlags => {
@@ -124,7 +125,7 @@ sift_pg_base::pg_try_status_fns! {
         let oids = sift_pg_base::pg::borrow::PgOidList::from_raw(lst.cast());
         let n = oids.len();
         let arr = if n > 0 { sift_pg_base::pg::server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, n * 4).cast::<u32>() } else { core::ptr::null_mut() };
-        for (i, o) in oids.iter().enumerate() { arr.add(i).write(o); }
+        for (slot, o) in sift_pg_base::view::counted_mut(arr.cast::<core::mem::MaybeUninit<u32>>(), n).iter_mut().zip(oids.iter()) { slot.write(o); }
         pg_externs::list_free(lst.cast());
         (*out_p1, *out_i1) = (arr.cast(), n as i64);
     };
@@ -133,7 +134,7 @@ sift_pg_base::pg_try_status_fns! {
         let oids = sift_pg_base::pg::borrow::PgOidList::from_raw(lst.cast());
         let n = oids.len();
         let arr = if n > 0 { sift_pg_base::pg::server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, n * 4).cast::<u32>() } else { core::ptr::null_mut() };
-        for (i, o) in oids.iter().enumerate() { arr.add(i).write(o); }
+        for (slot, o) in sift_pg_base::view::counted_mut(arr.cast::<core::mem::MaybeUninit<u32>>(), n).iter_mut().zip(oids.iter()) { slot.write(o); }
         pg_externs::list_free(lst.cast());
         (*out_p0, *out_i1) = (arr.cast(), n as i64);
     };

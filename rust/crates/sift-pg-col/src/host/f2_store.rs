@@ -103,34 +103,34 @@ host_group! { f2_store: F2StoreHost {
         rel: &sift_abi::HostRel,
         blks: &[u32]);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_damage_data(rel: &sift_abi::HostRel, part_gen: u64, err: &mut SiftErrBuf) -> SiftStatus;
+    safe sift_r3_kll_damage_data(rel: &sift_abi::HostRel, part_gen: u64, err: &mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_resolve_index_col(
+    safe sift_r3_kll_resolve_index_col(
         index: &sift_abi::HostRel,
         relation: Option<&sift_abi::handles::SiftColRel>,
         c: sift_sketches::kll::KllSpecCol<'_>) -> Result<(u32, i32), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_can_sketch(heap: u32) -> Result<bool, sift_host::SiftError>;
+    safe sift_r3_kll_sql_can_sketch(heap: u32) -> Result<bool, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_exec_exact(
+    safe sift_r3_kll_sql_exec_exact(
         sql: &core::ffi::CStr,
         scalar: bool,
         ps_datum: usize) -> Result<Option<usize>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_heap_qualname(heap: u32) -> Result<String, sift_host::SiftError>;
+    safe sift_r3_kll_sql_heap_qualname(heap: u32) -> Result<String, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_index_sketch(
+    safe sift_r3_kll_sql_index_sketch(
         t: &crate::f2::kll_sql::CR3KllTarget,
         sk: &mut sift_pg_core::kll::SiftKll) -> Result<bool, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_out_of_range(p: f64, err: &mut SiftErrBuf) -> SiftStatus;
+    safe sift_r3_kll_sql_out_of_range(p: f64, err: &mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_quote_ident(ident: &core::ffi::CStr) -> Result<String, sift_host::SiftError>;
+    safe sift_r3_kll_sql_quote_ident(ident: &core::ffi::CStr) -> Result<String, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_resolve_target(
+    safe sift_r3_kll_sql_resolve_target(
         relid: u32,
         col: &core::ffi::CStr,
         t: &mut crate::f2::kll_sql::CR3KllTarget) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_type_mismatch(col: &core::ffi::CStr, err: &mut SiftErrBuf) -> SiftStatus;
+    safe sift_r3_kll_sql_type_mismatch(col: &core::ffi::CStr, err: &mut SiftErrBuf) -> SiftStatus;
 } }

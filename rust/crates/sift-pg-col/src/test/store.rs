@@ -269,8 +269,8 @@ pub(super) fn run_part_op(sub: i64, fcinfo: &sift_abi::HostCallInfo) -> Result<u
                             "sift test: partition {k} has no partition after it ({np})"
                         )));
                     }
-                    let parts = pc_p3.cast::<SiftDirPartC>();
-                    let (pk, pn) = (*parts.add(k as usize), *parts.add((k + 1) as usize));
+                    let parts = sift_pg_base::view::slice_i32(pc_p3.cast::<SiftDirPartC>(), np);
+                    let (pk, pn) = (parts[k as usize], parts[(k + 1) as usize]);
                     host_result!(testing::sift_cm_test_shift_partition(
                         u64::from(pk.first),
                         u64::from(pk.n),
@@ -302,29 +302,27 @@ pub(super) fn run_part_op(sub: i64, fcinfo: &sift_abi::HostCallInfo) -> Result<u
                             .map(|()| (pc_i1, pc_p2, pc_p3))
                     }?;
                     let np = pc_i1 as c_int;
-                    let parts = pc_p3.cast::<SiftDirPartC>();
-                    let segs = pc_p2.cast::<SiftSegEntry>();
+                    let parts = sift_pg_base::view::slice_i32(pc_p3.cast::<SiftDirPartC>(), np);
                     let (same, high) = (how == "equal", how == "high");
                     let from = if high { k } else { k - 1 };
-                    if k < 0
-                        || k >= np
-                        || (*parts.add(k as usize)).n != 1
-                        || from < 0
-                        || (!same && !high && how != "low")
-                    {
+                    if k < 0 || k >= np || parts[k as usize].n != 1 || from < 0 || (!same && !high && how != "low") {
                         return Err(SiftError::invalid(format!(
                             "sift test: no partition {k} of one segment to damage as \"{how}\""
                         )));
                     }
-                    let (pk, pf) = (*parts.add(k as usize), *parts.add(from as usize));
-                    let entry = *segs.add(pk.first as usize);
+                    let (pk, pf) = (parts[k as usize], parts[from as usize]);
+                    let segs = sift_pg_base::view::slice_i32(
+                        pc_p2.cast::<SiftSegEntry>(),
+                        (pk.first.max(pf.first) + 1) as i32,
+                    );
+                    let entry = segs[pk.first as usize];
                     let mut lo = [0u8; 40];
                     if same {
                         lo = pf.lo;
                     } else {
                         let mut bc_res = false;
                         {
-                            let entry = &*segs.add(pf.first as usize);
+                            let entry = &segs[pf.first as usize];
                             with_test_segment(&*idx.cast(), entry, &*sift_cpg_mcxt_current(), &mut |seg| {
                                 host_result!(testing::sift_cm_test_segment_bound(
                                     ptr::from_ref(seg).cast_mut().cast(),

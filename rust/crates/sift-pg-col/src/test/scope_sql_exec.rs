@@ -98,11 +98,13 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                 let nu = n.max(0) as usize;
                 let mut fk = vec![0i64; nu.max(1)];
                 let mut nulls = vec![0u64; nu / 64 + 1];
+                let nuls = sift_pg_base::view::slice_i32(nul, n);
+                let val_s = sift_pg_base::view::slice_i32(vals, n);
                 for i in 0..nu {
-                    if *nul.add(i) {
+                    if nuls[i] {
                         nulls[i / 64] |= 1u64 << (i % 64);
                     } else {
-                        fk[i] = (*vals.add(i)) as i64;
+                        fk[i] = val_s[i] as i64;
                     }
                 }
                 let mut f = ptr::null_mut();

@@ -250,16 +250,21 @@ pub fn sift_r3_opt_return_col_check_try(
         if a == 0 {
             return Ok(1);
         }
-        let (nleaves, is_json) = (*rel.nleaves.add(a as usize), *rel.json.add(a as usize));
+        let slots = rel.natts + 1;
+        let (nleaves, is_json) = (
+            sift_pg_base::view::slice_i32(rel.nleaves, slots)[a as usize],
+            sift_pg_base::view::slice_i32(rel.json, slots)[a as usize],
+        );
+        let ret = sift_pg_base::view::counted_mut(rel.ret, slots);
         if sift_col_returns_str(&*desc.cast(), a, nleaves, is_json) {
-            *rel.ret.add(a as usize) = true;
+            ret[a as usize] = true;
             return Ok(0);
         }
         if nleaves == 1 && !is_json {
             let aq = attribute_info(desc, a as i16);
             let bc = host_out(0u64, |o, eb| access::sift_cm_base_type(u64::from(aq.type_oid), o, eb))?;
             if sift_col_type_of_oid(bc as u32) == SIFT_COLT_OTHER {
-                *rel.ret.add(a as usize) = true;
+                ret[a as usize] = true;
                 return Ok(0);
             }
         }

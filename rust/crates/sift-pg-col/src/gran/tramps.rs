@@ -1,36 +1,15 @@
-use crate::host::f2_part::sift_rs_granule_encode;
-use crate::host::f2_part::{sift_r3_dict_enc_build, sift_rs_promo_strs};
-use crate::host::types::CGranuleDesc as PartGranuleDesc;
-use crate::host::types::CGranuleDesc;
-use crate::host::types::CSiftFfiFrame;
-use crate::{host::f2_part::sift_exc_reader_close, host::f2_part::sift_rs_granule_tids_head};
-use crate::{
-    host::f2_part::sift_r3_cfilt_compile, host::f2_part::sift_r3_dict_pred_prepare,
-    host::f2_part::sift_r3_granule_filter_compressed_live,
+use crate::host::f2_part::{
+    sift_exc_reader_close, sift_r3_cfilt_compile, sift_r3_cfstr_bits_live, sift_r3_cfstr_bits_live_in,
+    sift_r3_chunk_dict, sift_r3_chunk_exc_mask, sift_r3_chunk_f8, sift_r3_chunk_f8_sel, sift_r3_chunk_nonnull_rows,
+    sift_r3_chunk_put, sift_r3_chunk_strs_own, sift_r3_dict_enc_build, sift_r3_dict_pred_prepare,
+    sift_r3_granule_array_layout_valid, sift_r3_granule_decode_vec, sift_r3_granule_filter_compressed_live,
+    sift_r3_lazy_granule_load, sift_r3_lazy_granule_load_framed, sift_r3_lazy_granule_open_batch,
+    sift_r3_lazy_granule_open_desc, sift_r3_part_read_gdesc, sift_r3_put_cc_ints, sift_r3_vec_cursor_decode,
+    sift_r3_vec_cursor_open, sift_rs_fsst_chunk_open, sift_rs_fsst_chunk_range, sift_rs_granule_encode,
+    sift_rs_granule_exc_payload_in, sift_rs_granule_point_str, sift_rs_granule_point_tag,
+    sift_rs_granule_str_codes_runs, sift_rs_granule_tids_head, sift_rs_granule_visit_wide, sift_rs_promo_strs,
 };
-use crate::{host::f2_part::sift_r3_cfstr_bits_live, host::f2_part::sift_r3_cfstr_bits_live_in};
-use crate::{
-    host::f2_part::sift_r3_chunk_dict, host::f2_part::sift_r3_chunk_exc_mask, host::f2_part::sift_r3_chunk_f8,
-    host::f2_part::sift_r3_chunk_f8_sel, host::f2_part::sift_r3_chunk_nonnull_rows,
-    host::f2_part::sift_r3_chunk_strs_own,
-};
-use crate::{host::f2_part::sift_r3_chunk_put, host::f2_part::sift_r3_put_cc_ints};
-use crate::{
-    host::f2_part::sift_r3_granule_array_layout_valid, host::f2_part::sift_r3_granule_decode_vec,
-    host::f2_part::sift_r3_vec_cursor_decode, host::f2_part::sift_r3_vec_cursor_open,
-};
-use crate::{
-    host::f2_part::sift_r3_lazy_granule_load, host::f2_part::sift_r3_lazy_granule_load_framed,
-    host::f2_part::sift_r3_lazy_granule_open_batch, host::f2_part::sift_r3_lazy_granule_open_desc,
-    host::f2_part::sift_r3_part_read_gdesc,
-};
-use crate::{host::f2_part::sift_rs_fsst_chunk_open, host::f2_part::sift_rs_fsst_chunk_range};
-use crate::{host::f2_part::sift_rs_granule_exc_payload_in, host::f2_part::sift_rs_granule_visit_wide};
-use crate::{
-    host::f2_part::sift_rs_granule_point_str, host::f2_part::sift_rs_granule_point_tag,
-    host::f2_part::sift_rs_granule_str_codes_runs,
-};
-use crate::{host::types::CExcReader, host::types::CGranuleView};
+use crate::host::types::{CExcReader, CGranuleDesc, CGranuleDesc as PartGranuleDesc, CGranuleView, CSiftFfiFrame};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;

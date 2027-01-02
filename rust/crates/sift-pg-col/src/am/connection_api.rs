@@ -36,8 +36,9 @@ use sift_pg_core::kll_wire::sift_kll_spec_parse;
 use sift_pg_core::sys::shm::col_track::{CColTrackEntry, sift_rs_col_track_get};
 use sift_pg_sys::pg::pfree;
 pub extern "C" fn sift_conn_route_check_parents(h: Option<&HostRel>, idx: Option<&HostRel>, m: u16) {
-    let (Some(h), Some(idx)) = (h, idx) else { return };
-    unsafe { sift_pg_base::pg::frame::pg_result(idx.as_ptr(), || sift_rs_conn_route_check_parents(h, idx, m)) };
+    if let Some(h) = h {
+        crate::common::rel_entry(idx, |idx| sift_rs_conn_route_check_parents(h, idx, m));
+    }
 }
 pub unsafe extern "C" fn sift_conn_fill_none(idx: *mut HostRel, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe { sift_pg_base::pg::frame::pg_result(idx, || conn_fill_none_try(&*idx, &*fcinfo)) };
@@ -96,9 +97,9 @@ pub unsafe extern "C" fn sift_col_sketch_columns(sketches: *const c_char, cols: 
             }
             let mut flags = [false; 2 * SIFT_KLL_COLUMNS_PER_PART];
             let mut ks = [0u16; 2 * SIFT_KLL_COLUMNS_PER_PART];
-            for i in 0..n as usize {
-                flags[i] = (*cols.add(i)).kll;
-                ks[i] = (*cols.add(i)).k;
+            for (i, col) in sift_pg_base::view::slice_i32(cols, n as i32).iter().enumerate() {
+                flags[i] = col.kll;
+                ks[i] = col.k;
             }
             let st = crate::guard::run_ffi(eb, || sift_rs_col_sketch_validate(&flags[..n as usize], &ks[..n as usize]));
             if st == SiftStatus::Ok {
@@ -266,7 +267,11 @@ pub extern "C" fn sift_chain_root(
             m.cid = cid;
             m.roots_read = true;
         }
-        let root = if off > 0 { *m.roots.as_ptr().add((off - 1) as usize) } else { 0 };
+        let root = if off > 0 {
+            sift_pg_base::view::slice_i32(m.roots.as_ptr(), i32::from(off))[(off - 1) as usize]
+        } else {
+            0
+        };
         if root != 0 { root } else { off }
     }
 }

@@ -63,6 +63,7 @@ pub fn sift_f2d_gran_range_zone_types(
         if types.is_null() {
             return ptr::null_mut();
         }
+        let type_slice = sift_pg_base::view::counted_mut(types, ids.len());
         let mut any = false;
         for (col, &id) in ids.iter().enumerate() {
             if id.attnum == 0 || id.path_hash16 != 0 {
@@ -70,7 +71,7 @@ pub fn sift_f2d_gran_range_zone_types(
             }
             let ty = granules::sift_cm_range_attribute(rel.as_ptr().cast(), i64::from(id.attnum)).type_oid as u32;
             if matches!(ty, 3912 | 3908 | 3910) {
-                types.add(col).write(ty);
+                type_slice[col] = ty;
                 any = true;
             }
         }

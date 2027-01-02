@@ -152,7 +152,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     safe sift_rs_test_scope_stamps_emit(rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo, why: i32, st: &[crate::scope::journal::SiftConnStampC]) -> Result<(), sift_host::SiftError>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    raw sift_rs_test_take_or_gen_tuple(
+    safe sift_rs_test_take_or_gen_tuple(
         fcinfo: &sift_abi::HostCallInfo,
         mode: i32,
         a_i64: i64,
@@ -167,7 +167,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     safe sift_rs_test_part_bounds(rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo, index: &sift_abi::HostRel, mcxt: &HostMemCtx, segs: &[crate::host::types::agg::SiftSegEntry], parts: &[crate::host::types::SiftDirPartC]) -> Result<(), sift_host::SiftError>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    raw sift_rs_test_seg_inspect(
+    safe sift_rs_test_seg_inspect(
         which: i32,
         rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
         index: &sift_abi::HostRel,

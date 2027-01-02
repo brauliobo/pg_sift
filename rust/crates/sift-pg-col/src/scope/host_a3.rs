@@ -213,8 +213,7 @@ pub(super) fn init_scope_leaf(
         let kn = sv.key_name.to_string_lossy();
         let pstr = format!("{kn}#scope");
         let pbuf = sift_cpg_palloc(None, pstr.len() + 1, false)?;
-        sift_pg_base::guard::copy_opt(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
-        *pbuf.cast::<u8>().add(pstr.len()) = 0;
+        sift_pg_base::guard::write_cstr(pbuf.cast::<u8>(), pstr.as_bytes());
         let mut def = SiftColDef::default();
         def.id = arg_column as i16;
         def.parent = -1;

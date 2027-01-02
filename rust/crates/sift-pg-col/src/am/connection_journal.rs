@@ -181,12 +181,13 @@ pub fn sift_r3_conn_collect_serving_cands_try(
         let oids = crate::common::rel_index_oids(parent)?;
         let n = oids.len();
         let cands = if n > 0 { crate::common::palloc_array::<CServingCandInfo>(n, true)? } else { ptr::null_mut() };
+        let cand_s = sift_pg_base::view::counted_mut(cands, n);
         let deaf = crate::track::swap::sift_rs_col_track_deaf(parent)?.is_some();
         for (i, ioid) in oids.into_iter().enumerate() {
             let idx = guard(|| index_open(ioid, ACCESS_SHARE_LOCK))?;
             let per_idx = (|| -> Result<(), SiftError> {
                 let info = cm_rel_info(idx);
-                let cand = &mut *cands.add(i);
+                let cand = &mut cand_s[i];
                 cand.index_oid = ioid;
                 cand.is_sift_col = info.is_col;
                 cand.is_ready = info.ready_and_live;
@@ -199,10 +200,11 @@ pub fn sift_r3_conn_collect_serving_cands_try(
                 let auto_or_off = sift_col_am::am_orch::conn_rk_is_auto_or_off(rk.to_str().unwrap_or(""));
                 cand.track_changes = cm_pstrdup(rk)?;
                 if !auto_or_off {
-                    for k in 0..info.nkeys as usize {
+                    let keys = sift_pg_base::view::slice_i32(info.keys, info.nkeys as i32);
+                    for (k, &attkey) in keys.iter().enumerate() {
                         let aq = attribute_info(info.desc, (k + 1) as i16);
                         if sift_pg_base::cstr::cstr_bytes(aq.name) == rk.to_bytes() {
-                            cand.tracks_key = *info.keys.add(k) == key;
+                            cand.tracks_key = attkey == key;
                             break;
                         }
                     }
@@ -318,8 +320,7 @@ pub fn sift_r3_conn_route_format1_precheck_try(heap: &HostRel, index: &HostRel) 
         ))?;
         let (n, arr, origin) = (cc_i1 as usize, cc_p2.cast::<u32>(), cc_u0 as u32);
         let found = (|| -> Result<bool, SiftError> {
-            for i in 0..n {
-                let child = *arr.add(i);
+            for &child in sift_pg_base::view::slice_i32(arr, n as i32) {
                 let rel = host_out(ptr::null_mut(), |o, eb| access::sift_cm_get_relation(u64::from(child), o, eb))?;
                 let mut is_col = false;
                 if !rel.is_null() {

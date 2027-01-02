@@ -10,7 +10,11 @@ sift_pg_base::pg_plain_fns! {
     };
     pub sift_cm_jsonb_present_mask(info: u64, col: i64, out: *mut bool) -> () => {
         let tp = pg::SearchSysCache2(pg::SysCacheIdentifier::ATTNUM, pg::ObjectIdGetDatum(info as u32), pg::Int16GetDatum(col as i16));
-        *out = tp.is_null() || !(*(*tp).t_data.cast::<u8>().add(usize::from((*(*tp).t_data).t_hoff)).cast::<pg::FormData_pg_attribute>()).attnotnull;
+        *out = tp.is_null() || {
+            let hoff = usize::from((*(*tp).t_data).t_hoff);
+            let bytes = sift_pg_base::view::slice_i32((*tp).t_data.cast::<u8>(), (hoff + core::mem::size_of::<pg::FormData_pg_attribute>()) as i32);
+            !(*bytes[hoff..].as_ptr().cast::<pg::FormData_pg_attribute>()).attnotnull
+        };
         if !tp.is_null() { pg::ReleaseSysCache(tp); }
     };
     pub sift_cm_types_att_info(p0: Handle, out_u0: *mut u64, out_i0: *mut i64, out_p1: *mut Handle) -> () => {

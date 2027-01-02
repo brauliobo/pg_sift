@@ -329,10 +329,11 @@ pub(crate) fn plan_granules(
                                     continue;
                                 }
                                 if cls == SIFT_VIS_PER_ROW {
-                                    let settled = (0..adm.ng as usize).all(|g| {
-                                        let class = sift_vis_granule_class(&*desc, &*adm.gdir.add(g), 0, false, xmin);
-                                        class == SIFT_VIS_GRANULE_SETTLED
-                                    });
+                                    let settled =
+                                        sift_pg_base::view::slice_i32(adm.gdir, adm.ng as i32).iter().all(|gd| {
+                                            sift_vis_granule_class(&*desc, gd, 0, false, xmin)
+                                                == SIFT_VIS_GRANULE_SETTLED
+                                        });
                                     if !settled {
                                         sift_r3_gpu_release_pin(adm.pin_slot);
                                         p.why =
@@ -392,6 +393,7 @@ pub(crate) fn plan_granules(
             }
             let part = &pv.parts[pi];
             let directory = sift_pg_base::guard::opt_slice(part.gdir, ng as usize);
+            let pends = sift_pg_base::view::slice_i32(part.pend, ng as i32);
             let mut zones: [&[CZone]; SIFT_VK_MAXCOLS] = [&[]; SIFT_VK_MAXCOLS];
             for (column, &data) in zones[..ncols].iter_mut().zip(&part.zone) {
                 *column = sift_pg_base::guard::opt_slice(data, directory.len());
@@ -401,8 +403,7 @@ pub(crate) fn plan_granules(
                 if !in_spans(&part.spans, gl) || zone_rules_out(q, &in_sorted, &zones[..ncols], index) {
                     continue;
                 }
-                let pend_ptr =
-                    if pv.parts[pi].pend.is_null() { ptr::null() } else { *pv.parts[pi].pend.add(gl as usize) };
+                let pend_ptr = pends.get(index).copied().unwrap_or(ptr::null_mut());
                 let mut mask_buf = [0u64; SIFT_DV_MASK_WORDS];
                 let has_dg = sift_r3_gpu_dv_mask(q.rel, &*pv.parts[pi].pin.cast(), gl, Some(q.snap), &mut mask_buf)?;
                 let mut ndead = 0u32;

@@ -44,9 +44,7 @@ col_route_tramp! { out
     route_amcanreturn(index: *mut sift_abi::HostRel, attno: c_int) [rel = index] -> (bool, false) => |out| sift_rs_col_route_amcanreturn(&*index, attno, out);
 }
 pub(super) extern "C" fn route_ambuildempty(index: Option<&sift_abi::HostRel>) {
-    let Some(index) = index else { return };
-    // SAFETY: caller passes valid index relation.
-    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || sift_rs_col_route_ambuildempty(index)) };
+    crate::common::rel_entry(index, sift_rs_col_route_ambuildempty);
 }
 pub(super) extern "C" fn route_ambuildphasename(phase: i64) -> *mut c_char {
     // SAFETY: returns phase name string for build phase `phase`.
@@ -221,7 +219,7 @@ pub extern "C" fn sift_col_ops_of_major(major: u16) -> *const SiftColFormatOps {
     }
 }
 pub extern "C" fn sift_col_flush_held() {
-    unsafe { pg_global::result(|| sift_rs_col_flush_held()) };
+    crate::common::global_entry(sift_rs_col_flush_held);
 }
 pub extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
     unsafe { pg_global::call(|eb| sift_rs_col_drain_writers(relid, mode, eb)) };

@@ -308,11 +308,12 @@ fn sql_proj_index_sql(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
         let n = n.max(0) as usize;
         let mut leaves: Vec<&[u8]> = Vec::with_capacity(n);
         let nulls = sift_pg_base::guard::opt_slice(nulls, n);
+        let elems = sift_pg_base::view::slice_i32(elems, n as i32);
         for i in 0..n {
             if nulls.get(i).copied().unwrap_or(false) {
                 leaves.push(&[]);
             } else {
-                let (data, len) = crate::am::index_options::sift_r3_pred_text_datum_bytes_try(*elems.add(i))?;
+                let (data, len) = crate::am::index_options::sift_r3_pred_text_datum_bytes_try(elems[i])?;
                 let bytes = sift_pg_base::view::slice_i32(data.cast::<u8>(), len);
                 leaves.push(bytes);
             }

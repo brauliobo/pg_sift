@@ -75,7 +75,7 @@ pub fn sift_flip7_types_varlena_payload(d: &sift_abi::handles::Varlena) -> Optio
             b if b & 3 == 0 => (4, p.cast::<u32>().read_unaligned() >> 2),
             _ => return None,
         };
-        Some(sift_pg_base::guard::opt_slice(p.add(header), (size as usize).checked_sub(header)?))
+        sift_pg_base::view::slice_i32(p, size as i32).get(header..)
     }
 }
 

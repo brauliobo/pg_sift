@@ -93,7 +93,11 @@ impl<'a> SourceFoldInput<'a> {
             value.clear_sel();
             // SAFETY: the fold has a destination for each input column. C reads it after the write.
             unsafe {
-                self.batch.vectors.add(slot).write(value);
+                let vectors = sift_pg_base::view::counted_mut(
+                    self.batch.vectors.cast::<core::mem::MaybeUninit<_>>(),
+                    self.batch.ncols,
+                );
+                vectors[slot].write(value);
                 if !c.nan_ok {
                     host_result!(granules::sift_cm_fold_refuse_nan(self.fold.as_ptr(), slot as u64))?;
                 }

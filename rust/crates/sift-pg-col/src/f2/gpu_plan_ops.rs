@@ -224,7 +224,7 @@ impl GpuPlan {
                 return Ok(Err("a granule of the part is not the one planned"));
             }
             for c in wanted {
-                let zone = &*part.zone[c].add(granule as usize);
+                let zone = &sift_pg_base::view::slice_i32(part.zone[c], part.ng as i32)[granule as usize];
                 match read_chunk(&view, keys[c], part.phys[c], self.kinds[c], zone) {
                     Err(why) => return Ok(Err(why)),
                     Ok(chunk) => chunks[c] = chunk,

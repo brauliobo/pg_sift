@@ -63,7 +63,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_conn_route_check_parents(heap: &sift_abi::HostRel,
+    safe sift_rs_conn_route_check_parents(heap: &sift_abi::HostRel,
         index: &sift_abi::HostRel,
         major: u16) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
@@ -167,7 +167,7 @@ host_group! { table: TableHost {
         validator_id: i32,
         value: *const c_char) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_warn_f2_build_relopts(
+    safe sift_rs_col_warn_f2_build_relopts(
         heap: &sift_abi::HostRel,
         index: &sift_abi::HostRel) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
@@ -233,7 +233,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftError>;
+    safe sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_plan_memo(
         plan_out: *mut u64,
@@ -252,7 +252,7 @@ host_group! { table: TableHost {
         to: *const c_char,
         out_rekeyed: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_flush_held() -> Result<(), sift_host::SiftError>;
+    safe sift_rs_col_flush_held() -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_ops_for_build(out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
@@ -274,7 +274,7 @@ host_group! { table: TableHost {
         info: *mut c_void,
         out_res: *mut *mut c_void) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_route_ambuildempty(index: &sift_abi::HostRel) -> Result<(), sift_host::SiftError>;
+    safe sift_rs_col_route_ambuildempty(index: &sift_abi::HostRel) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_route_ambuildphasename(
         phase: i64,

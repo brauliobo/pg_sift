@@ -209,15 +209,16 @@ pub fn sift_flip7_dc_alloc_bisect_slots(parent: McxtRef<'_>, slots: u32) -> Opti
 
 pub fn sift_flip7_dc_alloc_lens<'a>(parent: McxtRef<'a>, counts: &[u32], nelems: u32) -> Option<CacheChunk<'a>> {
     let sz = size_of::<SiftCLensC>() + counts.len() * size_of::<u16>();
-    let chunk = CacheChunk::new(parent, c"sift cache segment lengths", sz, false)?;
+    let chunk = CacheChunk::new(parent, c"sift cache segment lengths", sz, true)?;
     // SAFETY: the header and its trailing counts occupy the whole private chunk.
     unsafe {
-        let l = chunk.data.as_ptr().cast::<SiftCLensC>();
-        let kept = l.add(1).cast::<u16>();
-        for (i, &count) in counts.iter().enumerate() {
-            kept.add(i).write(count as u16);
+        let raw = sift_pg_base::view::counted_mut(chunk.data.as_ptr().cast::<u8>(), sz);
+        let (hdr, tail) = raw.split_at_mut(size_of::<SiftCLensC>());
+        let kept = sift_pg_base::view::counted_mut(tail.as_mut_ptr().cast::<u16>(), counts.len());
+        for (dst, &count) in kept.iter_mut().zip(counts) {
+            *dst = count as u16;
         }
-        l.write(SiftCLensC { nelems, counts: kept });
+        hdr.as_mut_ptr().cast::<SiftCLensC>().write(SiftCLensC { nelems, counts: kept.as_mut_ptr() });
     }
     Some(chunk)
 }
@@ -337,8 +338,11 @@ sift_pg_base::pg_plain_fns! {
         let e = &*ptr::from_ref(entry).cast::<crate::host::types::agg::SiftSegEntry>();
         *out = DictKey { spc_oid: loc.spcOid, db_oid: loc.dbOid, rel_number: loc.relNumber, header_blk: e.header_blk, gen_id: e.seg_gen, ndocs: e.ndocs, col, unit };
     };
-    pub sift_flip7_dc_snap_gen(snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot, idx: c_int) -> u64 =>
-        (*snap.add(1).cast::<crate::host::types::agg::SiftSegEntry>().add(idx as usize)).seg_gen;
+    pub sift_flip7_dc_snap_gen(snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot, idx: c_int) -> u64 => {
+        let (h, e) = (size_of::<sift_pg_base::abi::engine::CSiftDirSnapshot>(), size_of::<crate::host::types::agg::SiftSegEntry>());
+        let at = h + (idx as usize) * e;
+        (*sift_pg_base::view::slice_i32(snap.cast::<u8>(), (at + e) as i32)[at..].as_ptr().cast::<crate::host::types::agg::SiftSegEntry>()).seg_gen
+    };
     pub sift_flip7_dc_dict_meta(d: &SiftCDict, n_out: &mut u32, needs_built_cb: &mut bool) -> () => {
         let d = &*ptr::from_ref(d).cast::<crate::host::types::SiftCDictC>();
         (*n_out, *needs_built_cb) = (d.n, d.slots.is_null() || d.sorted.is_null());

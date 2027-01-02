@@ -140,8 +140,9 @@ fn run_section_damage(fcinfo: &HostCallInfo, which: c_int) -> Result<usize, Sift
                     continue;
                 }
                 items += 1;
+                let used_s = sift_pg_base::view::slice_i32(used, len as i32);
                 for b in 0..len {
-                    let ub = if used.is_null() { 0 } else { *used.add(b as usize) };
+                    let ub = used_s.get(b as usize).copied().unwrap_or(0);
                     for &m in &masks {
                         if which != 0 && !(ub == 2 || (ub == 1 && b % stride == 0)) {
                             continue;

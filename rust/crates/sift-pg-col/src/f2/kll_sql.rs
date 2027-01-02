@@ -1,11 +1,16 @@
-use crate::{f2::kll::SIFT_KLL_K_DEFAULT, f2::kll::sift_f2_kll_type_ok};
+use crate::f2::kll::{SIFT_KLL_K_DEFAULT, sift_f2_kll_type_ok};
+use crate::host::f2_store::{
+    sift_r3_kll_sql_can_sketch, sift_r3_kll_sql_exec_exact, sift_r3_kll_sql_heap_qualname,
+    sift_r3_kll_sql_index_sketch, sift_r3_kll_sql_out_of_range, sift_r3_kll_sql_quote_ident,
+    sift_r3_kll_sql_resolve_target, sift_r3_kll_sql_type_mismatch,
+};
 use core::ffi::{CStr, c_int};
 use sift_abi::SiftErrBuf;
 use sift_abi::pg::{DATEOID, INVALID_OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_core::kll::{SiftKll, sift_kll_free, sift_kll_init};
 use sift_pg_core::kll_wire::sift_kll_quantiles;
-use sift_pg_core::{kll::SiftKll, kll::sift_kll_free, kll::sift_kll_init};
 #[derive(Copy, Clone, Debug)]
 pub struct CR3KllTarget {
     pub heap: u32,
@@ -14,12 +19,6 @@ pub struct CR3KllTarget {
     pub leaf: c_int,
     pub typid: u32,
 }
-use crate::{
-    host::f2_store::sift_r3_kll_sql_can_sketch, host::f2_store::sift_r3_kll_sql_exec_exact,
-    host::f2_store::sift_r3_kll_sql_heap_qualname, host::f2_store::sift_r3_kll_sql_index_sketch,
-    host::f2_store::sift_r3_kll_sql_out_of_range, host::f2_store::sift_r3_kll_sql_quote_ident,
-    host::f2_store::sift_r3_kll_sql_resolve_target, host::f2_store::sift_r3_kll_sql_type_mismatch,
-};
 fn value_expr(typid: u32, col: &str) -> (String, String) {
     match typid {
         DATEOID => (format!("({col} - DATE '2000-01-01')::float8"), format!(" AND pg_catalog.isfinite({col})")),
@@ -49,59 +48,54 @@ pub fn sift_rs_approx_quantile(
     scalar: bool,
     ps_datum: usize,
 ) -> Result<QuantileResult, SiftError> {
-    unsafe {
-        let mut eb = SiftErrBuf::default();
-        for &p in ps {
-            if !(0.0..=1.0).contains(&p) {
-                let st = sift_r3_kll_sql_out_of_range(p, &mut eb);
-                return Err(sift_pg_base::guard::err_from_buf(st, &eb));
-            }
-        }
-        let mut target =
-            CR3KllTarget { heap: INVALID_OID, index: INVALID_OID, heap_att: 0, leaf: -1, typid: INVALID_OID };
-        sift_r3_kll_sql_resolve_target(relid, col, &mut target)?;
-        if !sift_f2_kll_type_ok(target.typid) {
-            let st = sift_r3_kll_sql_type_mismatch(col, &mut eb);
+    let mut eb = SiftErrBuf::default();
+    for &p in ps {
+        if !(0.0..=1.0).contains(&p) {
+            let st = sift_r3_kll_sql_out_of_range(p, &mut eb);
             return Err(sift_pg_base::guard::err_from_buf(st, &eb));
         }
-        if ps.is_empty() {
-            return Ok(QuantileResult::Values(Vec::new()));
-        }
-        if where_sql.is_none() && target.index != INVALID_OID {
-            if sift_r3_kll_sql_can_sketch(target.heap)? {
-                let mut sk: SiftKll = FromZeros::new_zeroed();
-                let cxt = crate::host::f2_store::sift_f2d_current_mcxt();
-                if !sift_kll_init(&raw mut sk, SIFT_KLL_K_DEFAULT, cxt) {
-                    return Err(SiftError::invariant("sift: the default sketch parameter k is out of range"));
-                }
-                let ok = match sift_r3_kll_sql_index_sketch(&target, &mut sk) {
-                    Ok(ok) => ok,
-                    Err(e) => {
-                        sift_kll_free(&mut sk);
-                        return Err(e);
-                    }
-                };
-                if ok && sk.n == 0 {
-                    sift_kll_free(&mut sk);
-                    return Ok(QuantileResult::Null);
-                }
-                let mut values = vec![0.0; ps.len()];
-                let answered = ok && sift_kll_quantiles(&sk, ps.as_ptr(), ps.len() as u32, values.as_mut_ptr());
-                sift_kll_free(&mut sk);
-                if answered {
-                    return Ok(QuantileResult::Values(values));
-                }
-            }
-        }
-        let qcol_s = sift_r3_kll_sql_quote_ident(col)?;
-        let qrel_s = sift_r3_kll_sql_heap_qualname(target.heap)?;
-        let where_s = where_sql.unwrap_or(c"true").to_string_lossy();
-        let (expr, finite) = value_expr(target.typid, &qcol_s);
-        let query = format!(
-            "SELECT pg_catalog.percentile_disc($1) WITHIN GROUP (ORDER BY v) FROM (SELECT {expr} AS v FROM {qrel_s} WHERE ({where_s}){finite}) s WHERE v < 'Infinity'::float8 AND v > '-Infinity'::float8\0"
-        );
-        let sql =
-            CStr::from_bytes_with_nul(query.as_bytes()).map_err(|_| SiftError::invariant("invalid quantile query"))?;
-        Ok(sift_r3_kll_sql_exec_exact(sql, scalar, ps_datum)?.map_or(QuantileResult::Null, QuantileResult::Exact))
     }
+    let mut target = CR3KllTarget { heap: INVALID_OID, index: INVALID_OID, heap_att: 0, leaf: -1, typid: INVALID_OID };
+    sift_r3_kll_sql_resolve_target(relid, col, &mut target)?;
+    if !sift_f2_kll_type_ok(target.typid) {
+        let st = sift_r3_kll_sql_type_mismatch(col, &mut eb);
+        return Err(sift_pg_base::guard::err_from_buf(st, &eb));
+    }
+    if ps.is_empty() {
+        return Ok(QuantileResult::Values(Vec::new()));
+    }
+    if where_sql.is_none() && target.index != INVALID_OID && sift_r3_kll_sql_can_sketch(target.heap)? {
+        let mut sk: SiftKll = FromZeros::new_zeroed();
+        let res = unsafe {
+            if !sift_kll_init(&raw mut sk, SIFT_KLL_K_DEFAULT, crate::host::f2_store::sift_f2d_current_mcxt()) {
+                return Err(SiftError::invariant("sift: the default sketch parameter k is out of range"));
+            }
+            let r = sift_r3_kll_sql_index_sketch(&target, &mut sk).map(|ok| {
+                if !ok {
+                    None
+                } else if sk.n == 0 {
+                    Some(QuantileResult::Null)
+                } else {
+                    let mut values = vec![0.0; ps.len()];
+                    sift_kll_quantiles(&sk, ps.as_ptr(), ps.len() as u32, values.as_mut_ptr())
+                        .then_some(QuantileResult::Values(values))
+                }
+            });
+            sift_kll_free(&mut sk);
+            r
+        }?;
+        if let Some(ans) = res {
+            return Ok(ans);
+        }
+    }
+    let qcol_s = sift_r3_kll_sql_quote_ident(col)?;
+    let qrel_s = sift_r3_kll_sql_heap_qualname(target.heap)?;
+    let where_s = where_sql.unwrap_or(c"true").to_string_lossy();
+    let (expr, finite) = value_expr(target.typid, &qcol_s);
+    let query = format!(
+        "SELECT pg_catalog.percentile_disc($1) WITHIN GROUP (ORDER BY v) FROM (SELECT {expr} AS v FROM {qrel_s} WHERE ({where_s}){finite}) s WHERE v < 'Infinity'::float8 AND v > '-Infinity'::float8\0"
+    );
+    let sql =
+        CStr::from_bytes_with_nul(query.as_bytes()).map_err(|_| SiftError::invariant("invalid quantile query"))?;
+    Ok(sift_r3_kll_sql_exec_exact(sql, scalar, ps_datum)?.map_or(QuantileResult::Null, QuantileResult::Exact))
 }

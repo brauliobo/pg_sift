@@ -205,7 +205,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                         while let Some(&t) = all.get(at) {
                             if u16::from(t.kind) == 6 {
                                 let slots = crate::host::f1::sift_dv_slots_of(
-                                    all.as_ptr().add(at).cast(),
+                                    all[at..].as_ptr().cast(),
                                     (all.len() - at) as u32,
                                 ) as usize;
                                 if slots == 0 {
@@ -224,7 +224,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                                     let mut kc_p3 = Default::default();
                                     host_result!(testing::sift_cm_test_record_keys(
                                         st,
-                                        all.as_mut_ptr().add(at).cast(),
+                                        all[at..].as_mut_ptr().cast(),
                                         slots as u64,
                                         &mut kc_u1,
                                         &mut kc_p3
@@ -486,25 +486,39 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
     av: *const *mut crate::host::types::agg::CSiftVec,
 ) {
     unsafe {
-        let (p, bs, k, a1) = (&mut *arg.cast::<ParParticipantC>(), &*bs, &**kv, *av.add(1));
+        let (p, bs, k) = (&mut *arg.cast::<ParParticipantC>(), &*bs, &**kv);
+        let a1 = sift_pg_base::view::slice_i32(av, 2).get(1).copied().unwrap_or(ptr::null_mut());
         p.batches += 1;
-        for r in 0..usize::from(bs.n_raw) {
+        let n_raw = usize::from(bs.n_raw);
+        let nwords = n_raw.div_ceil(64) as i32;
+        let k_valid = sift_pg_base::view::slice_i32(k.valid_mut_ptr(), nwords);
+        let k_bytes = sift_pg_base::view::slice_i32(k.data_mut_ptr().cast::<u8>(), (n_raw * 8) as i32);
+        let v1_views = a1.as_ref().map(|v1| {
+            (
+                v1,
+                sift_pg_base::view::slice_i32(v1.valid_mut_ptr(), nwords),
+                sift_pg_base::view::slice_i32(v1.data_mut_ptr().cast::<u8>(), (n_raw * 8) as i32),
+            )
+        });
+        let read_i64 = |b: &[u8], r: usize| {
+            i64::from_ne_bytes(b.get(r * 8..r * 8 + 8).and_then(|s| s.try_into().ok()).unwrap_or([0; 8]))
+        };
+        for r in 0..n_raw {
             if !bs.all_active && ((bs.mask.get(r >> 6).copied().unwrap_or(0) >> (r & 63)) & 1) == 0 {
                 continue;
             }
-            let slot = if !k.all_valid && ((*k.valid_mut_ptr().add(r >> 6) >> (r & 63)) & 1) == 0 {
+            let slot = if !k.all_valid && ((k_valid.get(r >> 6).copied().unwrap_or(0) >> (r & 63)) & 1) == 0 {
                 63
             } else {
-                k.data_mut_ptr().cast::<i64>().add(r).read_unaligned() as usize
+                read_i64(k_bytes, r) as usize
             };
             if let Some(cnt) = p.n.get_mut(slot) {
                 *cnt += 1;
             }
-            if !a1.is_null() {
-                let v1 = &*a1;
-                if v1.all_valid || ((*v1.valid_mut_ptr().add(r >> 6) >> (r & 63)) & 1) != 0 {
+            if let Some((v1, v1_valid, v1_bytes)) = v1_views {
+                if v1.all_valid || ((v1_valid.get(r >> 6).copied().unwrap_or(0) >> (r & 63)) & 1) != 0 {
                     if let Some(sum) = p.sum.get_mut(slot) {
-                        *sum += v1.data_mut_ptr().cast::<i64>().add(r).read_unaligned();
+                        *sum += read_i64(v1_bytes, r);
                     }
                 }
             }
@@ -621,12 +635,13 @@ pub(crate) fn sift_cm_scope_evaluate(
             let (mut elems, mut nulls, mut n) = (ptr::null_mut(), ptr::null_mut(), 0);
             (host_result!(sift_cpg_arg_i64_array(fcinfo, 3, &mut elems, &mut nulls, &mut n)))?;
             let mut keys = Vec::with_capacity(n.max(0) as usize);
+            let elem_s = sift_pg_base::view::slice_i32(elems, n);
             for (i, &null) in sift_pg_base::view::slice_i32(nulls, n).iter().enumerate() {
                 if null {
                     (*out_b0) = true;
                     return Ok(());
                 }
-                keys.push((*elems.add(i)) as i64);
+                keys.push(elem_s[i] as i64);
             }
             (*out_u0) = in_scope_eval_rs(fcinfo, &keys)? as u64;
             Ok(())

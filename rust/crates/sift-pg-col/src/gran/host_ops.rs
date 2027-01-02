@@ -137,15 +137,17 @@ pub fn sift_r3_gpw_put_str_dict_chunk_try(
                 return Err(sift_host::SiftError::invariant("dictionary chunk out of range"));
             }
             let n = cnt as usize;
+            let from_u = from as usize;
+            let lens = &sift_pg_base::view::slice_i32(de.len, de.n as i32)[from_u..from_u + n];
+            let ptrs = &sift_pg_base::view::slice_i32(de.p, de.n as i32)[from_u..from_u + n];
+            let total_bytes: usize = lens.iter().map(|&l| l as usize).sum();
             let mut off = Vec::with_capacity(n + 1);
-            let mut bytes = Vec::<u8>::new();
+            let mut bytes = Vec::<u8>::with_capacity(total_bytes);
             off.push(0u32);
-            for i in 0..n {
-                let idx = (from as usize) + i;
-                let slen = *de.len.add(idx) as usize;
+            for (&slen, &sp) in lens.iter().zip(ptrs) {
+                let slen = slen as usize;
                 if slen > 0 {
-                    let sp = (*de.p.add(idx)).cast::<u8>();
-                    bytes.extend_from_slice(sift_pg_base::guard::opt_slice(sp, slen));
+                    bytes.extend_from_slice(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), slen));
                 }
                 off.push(bytes.len() as u32);
             }

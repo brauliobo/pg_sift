@@ -22,7 +22,7 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::index_close;
-use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::server::index_open;
 use sift_pg_core::abi::SiftColDef;
@@ -37,16 +37,14 @@ pub unsafe extern "C" fn sift_col_is_index(idx: *mut HostRel) -> bool {
 pub extern "C" fn sift_col_is_index_oid(oid: u32) -> bool {
     unsafe {
         pg_global::call_out(false, |out, eb| {
-            let oc_oc: *mut c_void;
-            let (mut oc_res, oc_child) = (ptr::null_mut(), oid as u64);
-            let st = access::sift_cm_get_relation(oc_child, &mut oc_res, eb);
-            if st != SiftStatus::Ok || oc_res.is_null() {
+            let mut res = ptr::null_mut();
+            let st = access::sift_cm_get_relation(oid as u64, &mut res, eb);
+            if st != SiftStatus::Ok || res.is_null() {
                 return st;
             }
-            let rinfo = cm_rel_info(oc_res.cast());
+            let rinfo = cm_rel_info(res.cast());
             *out = rinfo.am != rinfo.sift_am && rinfo.is_col;
-            oc_oc = oc_res;
-            access::sift_cm_close_relation(oc_oc, eb)
+            access::sift_cm_close_relation(res, eb)
         })
     }
 }
@@ -77,16 +75,10 @@ pub fn sift_col_ops_tracks_addresses(idx: &HostRel) -> bool {
 }
 pub extern "C" fn sift_col_ops(idx: Option<&HostRel>) -> *const c_void {
     let Some(idx) = idx else { return ptr::null() };
-    let raw = idx.as_ptr();
-    unsafe {
-        if let Some(cache) = RelFields::am_cache(idx) {
-            return *(cache.as_ptr().cast::<*const c_void>());
-        }
-        pg_result_out(raw, ptr::null(), |out| {
-            *out = cm_col_ops(idx)?;
-            Ok(())
-        })
+    if let Some(cache) = RelFields::am_cache(idx) {
+        return unsafe { *(cache.as_ptr().cast::<*const c_void>()) };
     }
+    crate::common::rel_entry_out(Some(idx), ptr::null(), cm_col_ops)
 }
 pub extern "C" fn sift_col_format_major(idx: Option<&HostRel>) -> u16 {
     let ops = sift_col_ops(idx);
@@ -208,21 +200,16 @@ pub extern "C" fn sift_col_leaf_name(idx: Option<&HostRel>, def: Option<&SiftCol
 }
 pub fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::PgNode {
     let info = crate::am::relation_access::rel_info(idx);
-    let indkeys = info.keys;
     unsafe {
-        let ha = *indkeys.add((attno - 1) as usize);
+        let indkeys = sift_pg_base::view::slice_i32(info.keys, info.natts as i32);
+        let ha = indkeys[(attno - 1) as usize];
         #[cfg(feature = "testing")]
         crate::pg_prim::sift_col_test_inval(idx);
         let (c_b0, c_i1, c_aq, c_i2, c_u1, c_idx) = if ha != 0 {
             let aq = attribute_info(info.desc, attno as i16);
             (true, ha as i64, u64::from(aq.type_oid), i64::from(aq.typmod), u64::from(aq.collation), ptr::null_mut())
         } else {
-            let mut k = 0i64;
-            for i in 0..(attno - 1) as usize {
-                if *indkeys.add(i) == 0 {
-                    k += 1;
-                }
-            }
+            let k = indkeys[..(attno - 1) as usize].iter().filter(|&&v| v == 0).count() as i64;
             (false, k, 0, 0, 0, idx.as_ptr().cast())
         };
         let mut c_res = ptr::null_mut();
@@ -236,7 +223,7 @@ pub fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::PgNode {
     }
 }
 pub extern "C" fn sift_col_plan_end(started: bool) {
-    unsafe { pg_global::result(|| sift_rs_col_plan_end(started)) };
+    crate::common::global_entry(|| sift_rs_col_plan_end(started));
 }
 pub fn sift_col_plan_cache_memo() -> u64 {
     unsafe { pg_global::call_out(0, |epoch, eb| sift_rs_col_plan_cache_memo(epoch, &mut ptr::null_mut(), eb)) }
