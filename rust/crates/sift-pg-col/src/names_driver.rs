@@ -257,7 +257,7 @@ fn follow_table_options(ch: &NameChange) -> Result<(), SiftError> {
             .map(|i| (rels[i], opt_cstring(names[i]).unwrap_or_default(), opt_cstring(vals[i]).unwrap_or_default()))
             .collect();
         for (rel, name, val) in &rows {
-            if let Some(text) = opt_cstring(sift_names_renamed_option(name.as_ptr(), val.as_ptr(), *rel, &ch_c)) {
+            if let Some(text) = opt_cstring(sift_names_renamed_option(name.to_str().unwrap_or(""), val, *rel, &ch_c)) {
                 update_text_oid_text(SQL_TABLE_OPT_UPDATE, &text, *rel, name)?;
             }
         }
@@ -310,12 +310,11 @@ fn change_of(stmt: &sift_pg_sys::pg::Node, relid: u32) -> Result<Option<NameChan
                 to: opt_cstring(st_p3.cast()),
             },
             5 => {
-                let (mut bschema, mut bname) = (ptr::null_mut(), ptr::null_mut());
-                if !sift_rs_names_before_get(relid, &mut bschema, &mut bname) {
+                let Some((bschema, bname)) = sift_rs_names_before_get(relid) else {
                     return Err(SiftError::invariant(format!(
                         "sift: the schema of table {relid} before SET SCHEMA is not known"
                     )));
-                }
+                };
                 let name = opt_cstring(bname);
                 NameChange {
                     kind: SiftNameKind::Table,
@@ -340,7 +339,11 @@ pub fn sift_rs_col_names_before(fcinfo: &HostCallInfo) -> Result<(), SiftError> 
         sift_rs_names_before_clear();
         let relid = c_u0 as u32;
         if relid != 0 {
-            sift_rs_names_before_set(relid, c_p1.cast(), c_p2.cast());
+            sift_rs_names_before_set(
+                relid,
+                sift_pg_base::cstr::opt_c_str(c_p1.cast()),
+                sift_pg_base::cstr::opt_c_str(c_p2.cast()),
+            );
         }
     }
     Ok(())

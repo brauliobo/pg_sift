@@ -164,8 +164,8 @@ pub extern "C" fn sift_maint_step_can_write_since(budget: u64, bytes: u64, indiv
 pub fn sift_maint_step_can_reserve_since(budget: u64, bytes: u64, indivisible: bool, started: u64) -> bool {
     sift_rs_maint_acct_can_write(budget, bytes, indivisible, started, wal_bytes_now(), false)
 }
-pub unsafe fn sift_maint_page_write_cost(rel: *mut sift_abi::HostRel, pages: u64) -> u64 {
-    let needs_wal = rel.is_null() || unsafe { maintenance_reads::relation_needs_wal(rel.cast()) } != 0;
+pub fn sift_maint_page_write_cost(rel: Option<&sift_abi::HostRel>, pages: u64) -> u64 {
+    let needs_wal = rel.is_none_or(|r| unsafe { maintenance_reads::relation_needs_wal(r.as_ptr().cast()) } != 0);
     let img = maintenance_reads::blcksz();
     sift_rs_maint_page_write_cost(pages, needs_wal, sift_abi::pg::BLCKSZ as u64, img)
 }

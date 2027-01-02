@@ -45,8 +45,9 @@ impl PgSnapFields {
         }
     }
 }
-pub unsafe fn sift_snap_vis_bytes(snap: *const HostSnap) -> usize {
-    size_of::<u32>() * unsafe { PgSnapFields::read(snap) }.count()
+pub fn sift_snap_vis_bytes(snap: Option<&HostSnap>) -> usize {
+    size_of::<u32>()
+        * unsafe { PgSnapFields::read(snap.map_or(core::ptr::null(), |s| s.as_ptr().cast_const())) }.count()
 }
 pub unsafe fn sift_snap_vis_copy(snap: *const HostSnap, xids: *mut u32) -> SiftSnapVisKey {
     let (fields, copy) = unsafe {
@@ -60,12 +61,12 @@ pub unsafe fn sift_snap_vis_copy(snap: *const HostSnap, xids: *mut u32) -> SiftS
     }
     fields.key(xids)
 }
-pub unsafe fn sift_snap_vis_equal(k: *const SiftSnapVisKey, snap: *const HostSnap) -> bool {
+pub fn sift_snap_vis_equal(k: Option<&SiftSnapVisKey>, snap: Option<&HostSnap>) -> bool {
+    let Some(key) = k.filter(|key| key.mvcc) else {
+        return false;
+    };
     unsafe {
-        let Some(key) = k.as_ref().filter(|key| key.mvcc) else {
-            return false;
-        };
-        let fields = PgSnapFields::read(snap);
+        let fields = PgSnapFields::read(snap.map_or(core::ptr::null(), |s| s.as_ptr().cast_const()));
         let (xip, subxip) = fields.xids();
         *key == fields.key(key.xids) && opt_slice(key.xids, fields.count()).strip_prefix(xip) == Some(subxip)
     }

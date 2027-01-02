@@ -215,19 +215,12 @@ fn col_shred_create_for_try<'a>(
     natts: c_int,
     paths: &CStr,
 ) -> Result<Option<&'a mut SiftColShredAdapter>, SiftError> {
-    let mut bad_key = [0; 256];
+    let mut bad_key = [0u8; 256];
     // SAFETY: caller guarantees `mcxt`, `desc`, and `paths` are valid; `bad_key` is NUL-terminated on null return.
     unsafe {
-        let a = sift_rs_col_shred_create_for(
-            mcxt,
-            ptr::from_ref(desc).cast(),
-            natts,
-            paths.as_ptr(),
-            bad_key.as_mut_ptr(),
-            256,
-        )?;
+        let a = sift_rs_col_shred_create_for(mcxt, desc, natts, paths, &mut bad_key)?;
         if a.is_null() {
-            let bk = core::ffi::CStr::from_ptr(bad_key.as_ptr()).to_string_lossy();
+            let bk = core::ffi::CStr::from_bytes_until_nul(&bad_key).unwrap_or(c"").to_string_lossy();
             let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
                 "the paths option names \"{bk}\", which is not a jsonb column of the index"
             ));
@@ -245,16 +238,14 @@ pub fn col_shred_create_try<'a>(
 ) -> Result<Option<&'a mut SiftColShredAdapter>, SiftError> {
     // SAFETY: caller guarantees `mcxt` is valid; `index` is a valid open `Relation`.
     unsafe {
-        let (mut desc, mut natts) = (ptr::null(), 0);
-        let paths = sift_rs_col_shred_index_paths(index.as_ptr().cast(), &mut desc, &mut natts);
-        if paths.is_null() {
+        let Some((paths, desc, natts)) = sift_rs_col_shred_index_paths(index) else {
             return Ok(None);
-        }
-        let dup = cm_pstrdup(CStr::from_ptr(paths))?;
+        };
+        let dup = cm_pstrdup(sift_pg_base::cstr::c_str(paths))?;
         if dup.is_null() || desc.is_null() {
             return Err(SiftError::invariant("missing shred paths or descriptor"));
         }
-        let mut a = col_shred_create_for_try(mcxt, &*desc, natts, CStr::from_ptr(dup))?;
+        let mut a = col_shred_create_for_try(mcxt, &*desc, natts, sift_pg_base::cstr::c_str(dup))?;
         if let Some(adapter) = a.as_deref_mut() {
             sift_rs_col_shred_add_present(adapter, present);
         }

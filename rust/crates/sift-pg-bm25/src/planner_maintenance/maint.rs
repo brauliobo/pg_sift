@@ -140,7 +140,7 @@ pub(super) fn note_walked(index: &TextIndex, seg_gen: u64, docs: u64, ndocs: u64
     // SAFETY: the index is open.
     crate::pg_guard! {
         if !sift_index_known_out(index.as_ptr()) {
-            sift_maint_register_worker(index.as_ptr(), SIFT_WK_BM25_READ_PROMOTE);
+            sift_maint_register_worker(index.as_ptr().as_ref(), SIFT_WK_BM25_READ_PROMOTE);
         }
     }?;
     Ok(())
@@ -151,7 +151,7 @@ fn locked_step(index: &TextIndex, start: i64, job: Job) -> Result<i32, SiftError
     // SAFETY: the index is open. The end of the transaction releases the locks after an error.
     let locked = crate::pg_guard! {
         let index = index.as_ptr();
-        sift_maint_worker_options(index)
+        sift_maint_worker_options(index.as_ref())
             && ConditionalLockPage(index, job.lock_block(), EXCLUSIVE_LOCK)
             && maint_lock_mode(&*index, false, ROW_EXCLUSIVE_LOCK)
     }?;
@@ -197,7 +197,7 @@ fn seal_due(oid: u32) -> Result<(), SiftError> {
         let Some(index) = text_index::try_open(oid, LockMode::ROW_EXCLUSIVE)? else { return Ok(()) };
         if let Some(text) = TextIndex::of(&index)? {
             // SAFETY: the index is open.
-            let allowed = crate::pg_guard! { sift_maint_worker_options(text.as_ptr()) }?;
+            let allowed = crate::pg_guard! { sift_maint_worker_options(text.as_ptr().as_ref()) }?;
             if allowed && open_buffer_due(text, false)? {
                 wbuf_seal(text, true)?;
             }

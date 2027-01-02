@@ -82,7 +82,7 @@ pub(crate) fn sift_cseg_dir_units(entries: &[CSiftSegEntry]) -> u64 {
 }
 fn read_segments(index: &HostRel, segments_only: bool) -> Result<Directory, SiftError> {
     let dir = if segments_only { Directory::read_segments(index)? } else { Directory::read(index)? };
-    unsafe { sift_cdict_retire(index, dir.header()) };
+    sift_cdict_retire(index, dir.header());
     Ok(dir)
 }
 pub(crate) fn column_directory(index: &HostRel, scope: bool, segments_only: bool) -> Result<Directory, SiftError> {

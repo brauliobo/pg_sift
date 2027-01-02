@@ -48,211 +48,150 @@ unsafe extern "C" fn release_slot(arg: *mut c_void) {
         s.pins -= 1;
         if s.pins == 0 {
             if s.stale {
-                sift_pin_cache_drop(pin.cache, pin.slot);
+                sift_pin_cache_drop(&mut *pin.cache, s);
             } else {
-                sift_pin_cache_touch(pin.cache, pin.slot);
+                sift_pin_cache_touch(&mut *pin.cache, s);
             }
         }
     }
 }
 unsafe extern "C" fn pin_gone(arg: *mut c_void) {
-    unsafe { sift_pin_cache_unpin(arg.cast::<SiftCachePin>()) };
+    sift_pin_cache_unpin(unsafe { arg.cast::<SiftCachePin>().as_mut() });
 }
-pub unsafe fn sift_pin_cache_drop(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
+pub fn sift_pin_cache_drop(c: &mut SiftPinCache, s: &mut SiftCacheSlot) {
+    if !s.in_use {
+        return;
+    }
+    if s.pins > 0 {
+        s.stale = true;
+        return;
+    }
     unsafe {
-        if c.is_null() || s.is_null() {
-            return;
-        }
-        let (cache, slot) = (&mut *c, &mut *s);
-        if !slot.in_use {
-            return;
-        }
-        if slot.pins > 0 {
-            slot.stale = true;
-            return;
-        }
-        dlist::unlink(ptr::addr_of_mut!(slot.node));
-        if let Some(release) = cache.release {
+        dlist::unlink(ptr::addr_of_mut!(s.node));
+        if let Some(release) = c.release {
             release(s);
             return;
         }
-        if !slot.cx.is_null() {
-            crate::crt::cachebudget_ops::sift_cache_delete_context(slot.cx);
+        if !s.cx.is_null() {
+            crate::crt::cachebudget_ops::sift_cache_delete_context(s.cx);
         }
-        sift_pg_base::zero::zero_slice(s.cast::<u8>(), cache.stride);
+        sift_pg_base::zero::zero_slice(ptr::from_mut(s).cast::<u8>(), c.stride);
     }
 }
-pub unsafe fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut SiftCacheSlot {
+pub fn sift_pin_cache_victim(c: &SiftPinCache) -> *mut SiftCacheSlot {
     #[cfg(feature = "testing")]
     {
         sift_test_victim_visits.fetch_add(1, Ordering::Relaxed);
     }
-    if c.is_null() {
-        return ptr::null_mut();
-    }
-    unsafe { dlist::first(&raw const (*c).lru.eligible).cast() }
+    unsafe { dlist::first(&raw const c.lru.eligible).cast() }
 }
-pub unsafe extern "C" fn sift_pin_cache_oldest(ctx: *mut c_void) -> u64 {
-    unsafe {
-        let s = sift_pin_cache_victim(ctx.cast::<SiftPinCache>());
-        if s.is_null() { u64::MAX } else { (&*s).used }
-    }
+pub extern "C" fn sift_pin_cache_oldest(ctx: Option<&SiftPinCache>) -> u64 {
+    let Some(c) = ctx else { return u64::MAX };
+    let s = sift_pin_cache_victim(c);
+    if s.is_null() { u64::MAX } else { unsafe { (*s).used } }
 }
-pub unsafe extern "C" fn sift_pin_cache_evict_one(ctx: *mut c_void) -> bool {
-    unsafe {
-        let c = ctx.cast::<SiftPinCache>();
-        let s = sift_pin_cache_victim(c);
-        if !s.is_null() {
-            sift_pin_cache_drop(c, s);
-            true
-        } else {
-            false
-        }
+pub extern "C" fn sift_pin_cache_evict_one(ctx: Option<&mut SiftPinCache>) -> bool {
+    let Some(c) = ctx else { return false };
+    let s = sift_pin_cache_victim(c);
+    if let Some(slot) = unsafe { s.as_mut() } {
+        sift_pin_cache_drop(c, slot);
+        true
+    } else {
+        false
     }
 }
-pub unsafe fn sift_pin_cache_drop_all(ctx: *mut c_void) {
-    unsafe {
-        let c = ctx.cast::<SiftPinCache>();
-        if c.is_null() {
-            return;
-        }
-        let n = (&*c).n;
-        for i in 0..n {
-            let s = slot_at(&*c, i);
+pub fn sift_pin_cache_drop_all(c: &mut SiftPinCache) {
+    for i in 0..c.n {
+        if let Some(s) = unsafe { slot_at(c, i).as_mut() } {
             sift_pin_cache_drop(c, s);
         }
     }
 }
 pub unsafe fn sift_pin_cache_drop_if(
-    c: *mut SiftPinCache,
+    c: &mut SiftPinCache,
     hit: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool,
     arg: *const c_void,
 ) {
-    unsafe {
-        if c.is_null() {
-            return;
-        }
-        let n = (&*c).n;
-        for i in 0..n {
-            let s = slot_at(&*c, i);
-            if (&*s).in_use && hit(s, arg) {
+    for i in 0..c.n {
+        unsafe {
+            let s = &mut *slot_at(c, i);
+            if s.in_use && hit(s, arg) {
                 sift_pin_cache_drop(c, s);
             }
         }
     }
 }
-pub unsafe fn sift_pin_cache_bytes(ctx: *mut c_void) -> usize {
-    unsafe {
-        let c = ctx.cast::<SiftPinCache>();
-        if c.is_null() {
-            return 0;
-        }
-        let (cache, mut bytes) = (&*c, 0usize);
-        for i in 0..cache.n {
-            let cx = (&*slot_at(cache, i)).cx;
-            bytes = bytes.wrapping_add(crate::crt::cachebudget_evict::sift_cache_cx_bytes(cx));
-        }
-        bytes
+pub fn sift_pin_cache_bytes(c: &SiftPinCache) -> usize {
+    let mut bytes = 0usize;
+    for i in 0..c.n {
+        let cx = unsafe { (*slot_at(c, i)).cx };
+        bytes = bytes.wrapping_add(unsafe { crate::crt::cachebudget_evict::sift_cache_cx_bytes(cx) });
     }
+    bytes
 }
-pub unsafe fn sift_pin_cache_claim(c: *mut SiftPinCache) -> *mut SiftCacheSlot {
-    unsafe {
-        if c.is_null() {
-            return ptr::null_mut();
+pub fn sift_pin_cache_claim(c: &mut SiftPinCache) -> *mut SiftCacheSlot {
+    for i in 0..c.n {
+        let s = slot_at(c, i);
+        if unsafe { !(*s).in_use } {
+            return s;
         }
-        let n = (&*c).n;
-        for i in 0..n {
-            let s = slot_at(&*c, i);
-            if !(&*s).in_use {
-                return s;
-            }
-        }
-        let s = sift_pin_cache_victim(c);
-        if !s.is_null() {
-            sift_pin_cache_drop(c, s);
-        }
-        s
     }
+    let s = sift_pin_cache_victim(c);
+    if let Some(slot) = unsafe { s.as_mut() } {
+        sift_pin_cache_drop(c, slot);
+    }
+    s
 }
 pub unsafe fn sift_pin_cache_replace(
-    c: *mut SiftPinCache,
+    c: &mut SiftPinCache,
     same: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool,
     key: *const c_void,
 ) -> *mut SiftCacheSlot {
-    unsafe {
-        sift_pin_cache_drop_if(c, same, key);
-        sift_pin_cache_claim(c)
-    }
+    unsafe { sift_pin_cache_drop_if(c, same, key) };
+    sift_pin_cache_claim(c)
 }
-pub unsafe fn sift_pin_cache_touch(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
-    if c.is_null() || s.is_null() {
-        return;
-    }
-    unsafe {
-        let (cache, slot) = (&mut *c, &mut *s);
-        slot.used = crate::crt::cachebudget_evict::sift_cache_tick();
-        lru_move(&mut cache.lru, &mut slot.node, slot.pins != 0);
-    }
+pub fn sift_pin_cache_touch(c: &mut SiftPinCache, s: &mut SiftCacheSlot) {
+    s.used = crate::crt::cachebudget_evict::sift_cache_tick();
+    lru_move(&mut c.lru, &mut s.node, s.pins != 0);
 }
-pub unsafe fn sift_pin_cache_fill(c: *mut SiftPinCache, s: *mut SiftCacheSlot, cx: *mut HostMemCtx) {
-    if c.is_null() || s.is_null() {
-        return;
-    }
-    unsafe {
-        let (cache, slot) = (&mut *c, &mut *s);
-        *slot = SiftCacheSlot {
-            node: dlist::UNLINKED,
-            cx,
-            used: crate::crt::cachebudget_evict::sift_cache_tick(),
-            pins: 0,
-            in_use: true,
-            stale: false,
-        };
-        lru_add(&mut cache.lru, &mut slot.node, false);
-    }
+pub fn sift_pin_cache_fill(c: &mut SiftPinCache, s: &mut SiftCacheSlot, cx: *mut HostMemCtx) {
+    *s = SiftCacheSlot {
+        node: dlist::UNLINKED,
+        cx,
+        used: crate::crt::cachebudget_evict::sift_cache_tick(),
+        pins: 0,
+        in_use: true,
+        stale: false,
+    };
+    lru_add(&mut c.lru, &mut s.node, false);
 }
-pub(crate) unsafe fn sift_cache_pin_register(
-    pin: *mut SiftCachePin,
+fn sift_cache_pin_register(
+    pin: &mut SiftCachePin,
     reader: &HostMemCtx,
     release: Option<unsafe extern "C" fn(*mut c_void)>,
     arg: *mut c_void,
 ) {
-    unsafe {
-        let Some(p) = pin.as_mut() else {
-            return;
-        };
-        p.release = release;
-        p.arg = arg;
-        mcxt_register_cb(reader.as_ptr(), &raw mut p.cb, pin_gone, pin.cast());
-    }
+    pin.release = release;
+    pin.arg = arg;
+    unsafe { mcxt_register_cb(reader.as_ptr(), &raw mut pin.cb, pin_gone, ptr::from_mut(pin).cast()) };
 }
-pub unsafe fn sift_pin_cache_pin(
-    c: *mut SiftPinCache,
-    s: *mut SiftCacheSlot,
-    reader: *mut HostMemCtx,
-) -> *mut SiftCachePin {
-    unsafe {
-        let pin_ptr =
-            host_alloc_in(reader, size_of::<SiftSlotPin>(), align_of::<SiftSlotPin>(), true).cast::<SiftSlotPin>();
-        let Some(pin) = pin_ptr.as_mut() else {
-            return ptr::null_mut();
-        };
-        pin.cache = c;
-        pin.slot = s;
-        let inner_pin = &raw mut pin.pin;
-        sift_cache_pin_register(inner_pin, sift_pg_base::pg::context(reader), Some(release_slot), pin_ptr.cast());
-        (&mut *s).pins += 1;
-        sift_pin_cache_touch(c, s);
-        inner_pin
-    }
+pub fn sift_pin_cache_pin(c: &mut SiftPinCache, s: &mut SiftCacheSlot, reader: &HostMemCtx) -> *mut SiftCachePin {
+    let pin_ptr = unsafe { host_alloc_in(reader.as_ptr(), size_of::<SiftSlotPin>(), align_of::<SiftSlotPin>(), true) }
+        .cast::<SiftSlotPin>();
+    let Some(pin) = (unsafe { pin_ptr.as_mut() }) else {
+        return ptr::null_mut();
+    };
+    pin.cache = ptr::from_mut(c);
+    pin.slot = ptr::from_mut(s);
+    let inner_pin = ptr::from_mut(&mut pin.pin);
+    sift_cache_pin_register(&mut pin.pin, reader, Some(release_slot), pin_ptr.cast());
+    s.pins += 1;
+    sift_pin_cache_touch(c, s);
+    inner_pin
 }
-pub unsafe fn sift_pin_cache_unpin(pin: *mut SiftCachePin) {
-    unsafe {
-        let Some(p) = pin.as_mut() else {
-            return;
-        };
-        if let Some(release) = p.release.take() {
-            release(p.arg);
-        }
+pub fn sift_pin_cache_unpin(pin: Option<&mut SiftCachePin>) {
+    let Some(p) = pin else { return };
+    if let Some(release) = p.release.take() {
+        unsafe { release(p.arg) };
     }
 }

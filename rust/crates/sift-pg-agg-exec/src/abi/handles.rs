@@ -238,7 +238,7 @@ pub extern "C" fn sift_agg_vexpr_cover(
             &raw mut lo,
             &raw mut hi,
         ) {
-            crate::host::zone_cover(zone.cast::<crate::shared::sys::root_zoneoff::ZoneOff>(), lo, hi);
+            crate::host::zone_cover(zone.cast::<crate::shared::sys::root_zoneoff::ZoneOff>().as_mut(), lo, hi);
         }
     }
 }

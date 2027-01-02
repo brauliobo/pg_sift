@@ -79,7 +79,6 @@ pub(crate) mod safe {
         pub(crate) fn f2_icontains_utf8(collid: u32, nd: &SiftLikeNeedle<'_>, row: &[u8]) -> bool => plain crate::host::f2::sift_f2_icontains_utf8(collid, nd.as_abi(), row.as_ptr().cast(), row.len() as u32);
         pub(crate) fn f2_str_verdict(p: &CColPred, row: &[u8]) -> c_int => plain crate::host::f2::sift_f2_str_verdict(ptr::from_ref(p).cast(), row.as_ptr().cast(), row.len() as u32) as c_int;
         pub(crate) fn f2_str_pred(p: &CColPred, row: &[u8]) -> bool => plain crate::host::f2::sift_f2_str_pred(ptr::from_ref(p).cast(), row.as_ptr().cast(), row.len() as u32);
-        pub(crate) fn col_range_span(image: &[u64; 4]) -> Option<(i64, i64)> => plain { let (mut lo, mut hi) = (0, 0); crate::host::sys::sift_col_range_span(image.as_ptr() as usize, &mut lo, &mut hi).then_some((lo, hi)) };
         pub(crate) fn ks_lock_catalog(oid: u32) -> Result<(), SiftError> => status crate::ks::sift_ks_lock_catalog(oid);
         pub(crate) fn ks_depend(oid: u32, parent: u32, kind: u8) -> Result<(), SiftError> => status crate::ks::sift_ks_depend(oid, parent, kind);
         pub(crate) fn ks_drop_relation(oid: u32) -> Result<(), SiftError> => status crate::ks::sift_ks_drop_relation(oid);
@@ -143,7 +142,6 @@ pub(crate) mod safe {
         pub(crate) fn shape_inet_info(d: usize) -> Result<(bool, i64, u64), SiftError> => out((false, 0i64, 0u64)) |o, eb| values::sift_cm_shape_inet_info(d as u64, &mut o.0, &mut o.1, &mut o.2, eb);
         pub(crate) fn shape_elem_key(typid: u32, operand: usize) -> Result<i64, SiftError> => out(0i64) |o, eb| values::sift_cm_shape_elem_key(u64::from(typid), operand as u64, o, eb);
         pub(crate) fn shape_decide(unit: &sift_abi::handles::SiftColUnit, col: c_int, fn_info: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::FmgrInfo>, operand: usize, unary: bool, negate: bool, rows: &mut sift_pg_core::sys::root::col::abi::SiftColSel) -> Result<(), SiftError> => status values::sift_cm_shape_decide(ptr::from_mut(rows).cast(), ptr::from_ref(unit).cast_mut().cast(), i64::from(col), unary, fn_info.as_ptr().cast(), operand as u64, negate);
-        pub(crate) fn present_attrs(index: &HostRel, which: c_int) -> u32 => plain crate::host::sys::sift_col_present_attrs(index.as_ptr().cast(), which);
         pub(crate) fn require_stats_reader(what: &CStr) -> Result<(), SiftError> => status crate::am::relation_access::sift_r3_require_stats_reader(what.as_ptr());
         pub(crate) fn unlock_page(rel: &HostRel, blkno: u32, mode: c_int) -> () => plain sift_pg_base::pg::externs::UnlockPage(rel.as_ptr(), blkno, mode);
         #[cfg(feature = "testing")]

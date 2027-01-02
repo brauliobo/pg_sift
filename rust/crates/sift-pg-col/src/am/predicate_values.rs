@@ -135,9 +135,9 @@ pub fn sift_r3_rel_desc_attname(desc: &sift_abi::PgTupleDesc, attno: c_int) -> &
 }
 pub fn sift_r3_rel_present_layouts_try(index: &HostRel) -> [u32; 3] {
     [
-        crate::leaves::safe::present_attrs(index, SIFT_COL_PRESENT_NULLABLE),
+        crate::host::sys::sift_col_present_attrs(index, SIFT_COL_PRESENT_NULLABLE),
         0,
-        crate::leaves::safe::present_attrs(index, SIFT_COL_PRESENT_ALL),
+        crate::host::sys::sift_col_present_attrs(index, SIFT_COL_PRESENT_ALL),
     ]
 }
 sift_pg_base::pg_try_status_fns! {

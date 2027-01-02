@@ -159,7 +159,11 @@ unsafe extern "C" fn src_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBa
                             }
                         }
                         if lo <= hi {
-                            (crate::host().zone_cover)(s.quals.zone.cast(), lo, hi);
+                            (crate::host().zone_cover)(
+                                s.quals.zone.cast::<sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff>().as_mut(),
+                                lo,
+                                hi,
+                            );
                         }
                     }
                     let mut vf = leaf::preaggregate::AggVexprFilter::new(

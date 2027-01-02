@@ -219,13 +219,10 @@ impl HotFlush<'_, '_> {
             *self.change = has_room.then_some(lock);
             return Ok(has_room);
         };
-        // SAFETY: the relation is open.
-        let new_pages = unsafe {
-            (crate::host::bindings().maint.sift_maint_page_write_cost)(
-                self.pages.rel.as_ptr(),
-                24 + 4 * SIFT_L0_SHARD_ABS_MAX as u64,
-            )
-        };
+        let new_pages = (crate::host::bindings().maint.sift_maint_page_write_cost)(
+            Some(self.pages.rel),
+            24 + 4 * SIFT_L0_SHARD_ABS_MAX as u64,
+        );
         let has_room = self.has_room(bytes.saturating_add(new_pages))?;
         if has_room {
             self.seal(slab)?;

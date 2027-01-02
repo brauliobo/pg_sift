@@ -151,7 +151,9 @@ pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(rel: *mut HostRel, _store: 
     let mut shred = ptr::null_mut();
     unsafe {
         sift_cd_pg_col_info(rel, ptr::null(), 0, &mut shred, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        (crate::host::bindings().root.sift_col_shred_reset_keys)(shred.cast());
+        (crate::host::bindings().root.sift_col_shred_reset_keys)(
+            shred.cast::<sift_pg_col::host::types::SiftColShredAdapter>().as_mut(),
+        );
     }
 }
 pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(

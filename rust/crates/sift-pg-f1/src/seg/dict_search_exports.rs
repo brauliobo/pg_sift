@@ -171,22 +171,20 @@ pub(crate) fn dict_search(seg: Segment<'_>, col: c_int, op: c_int) -> Result<Opt
     };
     if let Some(owner) = l {
         let lr = borrow_lookup(owner)?;
-        unsafe {
-            let nokeep = sift_cseg_dict_nokeep(seg.record(), col);
-            let can_in_place =
-                lr.searchable || lr.hash_at != 0 || (colop_scans(op) && lr.blocked && (lr.sig_at != 0 || nokeep));
-            if can_in_place {
-                let parse_cost = u64::from(lr.n) * DICT_PARSE_COST;
-                let under_cost = if lr.hash_at != 0 {
-                    sift_cseg_dict_spent(seg.record(), col, 0) < parse_cost
-                } else if let Some(bc) = lr.bc {
-                    bc.spent.get() < parse_cost
-                } else {
-                    sift_cseg_dict_asked(seg.record(), col) <= DICT_PARSE_THRESHOLD
-                };
-                if under_cost || nokeep {
-                    return Ok(Some(Dictionary::Lazy(owner)));
-                }
+        let nokeep = sift_cseg_dict_nokeep(seg.record(), col);
+        let can_in_place =
+            lr.searchable || lr.hash_at != 0 || (colop_scans(op) && lr.blocked && (lr.sig_at != 0 || nokeep));
+        if can_in_place {
+            let parse_cost = u64::from(lr.n) * DICT_PARSE_COST;
+            let under_cost = if lr.hash_at != 0 {
+                sift_cseg_dict_spent(seg.record(), col, 0) < parse_cost
+            } else if let Some(bc) = lr.bc {
+                bc.spent.get() < parse_cost
+            } else {
+                sift_cseg_dict_asked(seg.record(), col) <= DICT_PARSE_THRESHOLD
+            };
+            if under_cost || nokeep {
+                return Ok(Some(Dictionary::Lazy(owner)));
             }
         }
     }

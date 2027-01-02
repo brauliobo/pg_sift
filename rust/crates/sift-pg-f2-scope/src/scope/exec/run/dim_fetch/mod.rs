@@ -119,7 +119,7 @@ fn prepare_one_dim_join(
             let Some(d) = sl.value(0)? else { continue };
             let typid = slot_column(sl, 0)?.type_id;
             let mut v = 0i64;
-            if !crate::host::sift_col_int_datum(typid, d, &mut v) {
+            if !crate::host::sift_col_int_datum(typid, d, Some(&mut v)) {
                 return Ok(0);
             }
             if is_ext && retry_active && active_fks.binary_search(&v).is_err() {

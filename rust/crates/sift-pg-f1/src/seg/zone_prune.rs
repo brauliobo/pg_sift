@@ -217,12 +217,7 @@ pub(super) fn leaf_zones(seg: Segment<'_>, col: c_int) -> Result<&Zones<'_>, Sif
     if let Some(zones) = seg.leaf(col).zones {
         return Ok(zones);
     }
-    let cached = if head_cached() {
-        // SAFETY: a hit pins the zones and their backing context until the segment closes.
-        unsafe { sift_cseg_zones_find(seg.record(), col) }
-    } else {
-        None
-    };
+    let cached = if head_cached() { sift_cseg_zones_find(seg.record(), col) } else { None };
     let zones = match cached {
         Some(zones) => zones,
         None => read_zones(seg, col)?,

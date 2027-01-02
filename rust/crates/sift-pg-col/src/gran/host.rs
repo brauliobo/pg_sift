@@ -84,7 +84,7 @@ pub fn sift_f2d_gran_range_zone_types(
 }
 #[inline]
 pub fn sift_f2d_gran_col_range_span(image: &[u64; 4]) -> Option<(i64, i64)> {
-    crate::leaves::safe::col_range_span(image)
+    crate::host::sys::sift_col_range_span(image.as_ptr() as usize)
 }
 #[inline]
 pub fn part_buf_append<T>(buf: &mut CPartBuf, data: &[T]) -> Result<(), sift_host::SiftError> {

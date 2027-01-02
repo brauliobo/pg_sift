@@ -678,6 +678,8 @@ pub(crate) unsafe fn sift_bl_shred_reset_keys(rel: *mut HostRel) {
     // SAFETY: `sift_col_rel` returns the live `CSiftColRel` for `rel`.
     unsafe {
         let col = sift_pg_col::am::index_api::sift_col_rel(rel).cast::<sift_pg_col::am::index_options::CSiftColRel>();
-        (crate::host::bindings().root.sift_col_shred_reset_keys)((*col).shred.cast());
+        (crate::host::bindings().root.sift_col_shred_reset_keys)(
+            (*col).shred.cast::<sift_pg_col::host::types::SiftColShredAdapter>().as_mut(),
+        );
     }
 }

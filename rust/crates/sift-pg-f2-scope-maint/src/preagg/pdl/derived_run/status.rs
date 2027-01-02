@@ -158,7 +158,7 @@ pub(crate) fn sift_host_derived_step_open(indexoid: u32, is_manual: bool, out: &
                 || (rel_indflags(index.cast::<sift_abi::HostRel>().as_ref()) & 1) == 0
                 || (!is_manual
                     && in_queue
-                    && (!{ crate::host::sift_maint_worker_options(index.cast()) }
+                    && (!crate::host::sift_maint_worker_options(index.cast::<sift_abi::HostRel>().as_ref())
                         || !derived_allows_async_refresh_rs(&*index.cast::<sift_abi::HostRel>())?));
             if bad {
                 if !index.is_null() {

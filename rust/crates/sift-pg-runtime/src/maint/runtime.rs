@@ -177,14 +177,14 @@ pub unsafe extern "C-unwind" fn sift_maint_assign_async(newval: bool, extra: *mu
     RT.with(|r| r.borrow_mut().async_source = src);
     configure(newval, mw, nap, src);
 }
-pub unsafe extern "C-unwind" fn sift_maint_assign_max_workers(newval: c_int, _extra: *mut c_void) {
+pub extern "C-unwind" fn sift_maint_assign_max_workers(newval: c_int, _extra: *mut c_void) {
     let (a, nap) = RT.with(|r| {
         let s = r.borrow();
         (s.async_on, s.naptime_ms)
     });
     configure(a, newval, nap, async_guc_source());
 }
-pub unsafe extern "C-unwind" fn sift_maint_assign_naptime(newval: c_int, _extra: *mut c_void) {
+pub extern "C-unwind" fn sift_maint_assign_naptime(newval: c_int, _extra: *mut c_void) {
     let (a, mw) = RT.with(|r| {
         let s = r.borrow();
         (s.async_on, s.max_workers)
@@ -351,9 +351,8 @@ pub fn enqueue(req: &CMaintReq) -> u32 {
 /// # Safety
 /// `req` must point to a request.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_enqueue_here(req: *const CMaintReq) -> u32 {
-    // SAFETY: the caller passes a request.
-    enqueue(unsafe { &*req })
+pub extern "C" fn sift_maint_enqueue_here(req: Option<&CMaintReq>) -> u32 {
+    req.map_or(SIFT_ENQ_UNAVAILABLE, enqueue)
 }
 pub extern "C" fn sift_maint_wake_here() {
     let table = sift_maint_table();

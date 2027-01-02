@@ -65,8 +65,7 @@ fn cached_points(seg: Segment<'_>) -> Result<bool, SiftError> {
     if !head_cached() {
         return Ok(false);
     }
-    // SAFETY: `seg` is an open segment; `sift_cseg_pts_find` returns a pinned `CachedPoints` or null.
-    let cached = unsafe { sift_cseg_pts_find(seg.record()) };
+    let cached = sift_cseg_pts_find(seg.record());
     let Some(cached) = cached else {
         return Ok(false);
     };

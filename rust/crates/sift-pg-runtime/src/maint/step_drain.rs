@@ -265,7 +265,7 @@ pub(super) fn sift_maint_step(claim: &CMaintClaim) -> u32 {
                     pg::push_active_snapshot()?;
                 }
                 pg::test_maint_snapshot_gate(i64::from(c.kind))?;
-                if c.kind == SIFT_MK_QUARANTINE_MARK || pg_try_call(|| sift_maint_worker_options(rel))? {
+                if c.kind == SIFT_MK_QUARANTINE_MARK || pg_try_call(|| sift_maint_worker_options(rel.as_ref()))? {
                     step = pg_try_call(|| sift_maint_relation_step(rel.as_ref(), Some(claim)))?;
                 }
                 if pushed {

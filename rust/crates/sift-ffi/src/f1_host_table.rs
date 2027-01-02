@@ -201,54 +201,91 @@ pg_services! {
         cluster::sift_col_leaf_clustering(zones, n, nbad, width, into);
         out
     },
-    sift_cdict_retire: |index, snap| dictcache_api::sift_cdict_retire(index, snap),
-    sift_cseg_bisect: |seg, col| dictcache_api::sift_cseg_bisect(ptr::from_ref(seg).cast(), col).cast::<SiftCBisectC>().as_ref(),
-    sift_cseg_bisect_find: |seg, col| dictcache_api::sift_cseg_bisect_find(ptr::from_ref(seg).cast(), col).cast::<SiftCBisectC>().as_ref(),
+    sift_cdict_retire: |index, snap| dictcache_api::sift_cdict_retire(Some(index), Some(snap)),
+    sift_cseg_bisect: |seg, col| {
+        dictcache_api::sift_cseg_bisect(Some(&*ptr::from_ref(seg).cast()), col).cast::<SiftCBisectC>().as_ref()
+    },
+    sift_cseg_bisect_find: |seg, col| {
+        dictcache_api::sift_cseg_bisect_find(Some(&*ptr::from_ref(seg).cast()), col).cast::<SiftCBisectC>().as_ref()
+    },
     sift_cseg_bisect_slots: |seg, col, n| {
-        let slots = dictcache_api::sift_cseg_bisect_slots(ptr::from_ref(seg).cast(), col, n).cast::<SiftCBisectSlotsC>();
+        let slots =
+            dictcache_api::sift_cseg_bisect_slots(Some(&*ptr::from_ref(seg).cast()), col, n).cast::<SiftCBisectSlotsC>();
         slots.as_ref().map(|head| opt_slice(slots.add(1).cast::<Cell<BisectSlotC>>(), head.mask as usize + 1))
     },
-    sift_cseg_dict_asked: |seg, col| dictcache_api::sift_cseg_dict_asked(ptr::from_ref(seg).cast(), col),
-    sift_cseg_dict_heavy: |seg, col, spent| dictcache_api::sift_cseg_dict_heavy(ptr::from_ref(seg).cast(), col, spent),
-    sift_cseg_dict_nokeep: |seg, col| dictcache_api::sift_cseg_dict_nokeep(ptr::from_ref(seg).cast(), col),
-    sift_cseg_dict_peek: |seg, col| dictcache_api::sift_cseg_dict_peek(ptr::from_ref(seg).cast(), col).cast::<Cell<SiftCDictC>>().as_ref(),
-    sift_cseg_dict_spent: |seg, col, add| dictcache_api::sift_cseg_dict_spent(ptr::from_ref(seg).cast(), col, add),
-    sift_cseg_gordh_find: |seg, col| dictcache_api::sift_cseg_gordh_find(ptr::from_ref(seg).cast(), col).cast::<Cell<SegGOrdHeadC>>().as_ref(),
-    sift_cseg_gordh_grew: |seg, col, bytes| dictcache_api::sift_cseg_gordh_grew(ptr::from_ref(seg).cast(), col, bytes),
-    sift_cseg_gordh_keep: |seg, col, cx, h| dictcache_api::sift_cseg_gordh_keep(ptr::from_ref(seg).cast(), col, cx, h.as_ptr().cast()),
+    sift_cseg_dict_asked: |seg, col| dictcache_api::sift_cseg_dict_asked(Some(&*ptr::from_ref(seg).cast()), col),
+    sift_cseg_dict_heavy: |seg, col, spent| {
+        dictcache_api::sift_cseg_dict_heavy(Some(&*ptr::from_ref(seg).cast()), col, spent)
+    },
+    sift_cseg_dict_nokeep: |seg, col| dictcache_api::sift_cseg_dict_nokeep(Some(&*ptr::from_ref(seg).cast()), col),
+    sift_cseg_dict_peek: |seg, col| {
+        dictcache_api::sift_cseg_dict_peek(Some(&*ptr::from_ref(seg).cast()), col).cast::<Cell<SiftCDictC>>().as_ref()
+    },
+    sift_cseg_dict_spent: |seg, col, add| {
+        dictcache_api::sift_cseg_dict_spent(Some(&*ptr::from_ref(seg).cast()), col, add)
+    },
+    sift_cseg_gordh_find: |seg, col| {
+        dictcache_api::sift_cseg_gordh_find(Some(&*ptr::from_ref(seg).cast()), col).cast::<Cell<SegGOrdHeadC>>().as_ref()
+    },
+    sift_cseg_gordh_grew: |seg, col, bytes| {
+        dictcache_api::sift_cseg_gordh_grew(Some(&*ptr::from_ref(seg).cast()), col, bytes)
+    },
+    sift_cseg_gordh_keep: |seg, col, cx, h| {
+        dictcache_api::sift_cseg_gordh_keep(Some(&*ptr::from_ref(seg).cast()), col, cx.as_ref(), h.as_ptr().cast())
+    },
     sift_cseg_head_find: |index, entry, h, mcxt| {
-        let (entry, h) = (ptr::from_ref(entry).cast(), ptr::from_ref(h).cast());
-        dictcache_api::sift_cseg_head_find(index, entry, h, mcxt).cast::<SegHeadC>().as_ref()
+        dictcache_api::sift_cseg_head_find(
+            Some(index),
+            Some(&*ptr::from_ref(entry).cast()),
+            Some(&*ptr::from_ref(h).cast()),
+            mcxt.as_ref(),
+        )
+        .cast::<SegHeadC>()
+        .as_ref()
     },
     sift_cseg_head_keep: |index, entry, cx, hd, mcxt| {
         let hd = ptr::from_ref(hd).cast_mut().cast();
-        dictcache_api::sift_cseg_head_keep(index, ptr::from_ref(entry).cast(), cx, hd, mcxt)
+        dictcache_api::sift_cseg_head_keep(
+            Some(index),
+            Some(&*ptr::from_ref(entry).cast()),
+            cx.as_ref(),
+            hd,
+            mcxt.as_ref(),
+        )
     },
-    sift_cseg_lens_find: |seg, unit, col, arena| dictcache_api::sift_cseg_lens_find(seg, unit, col, arena).cast::<SiftCLensC>().as_ref(),
-    sift_cseg_lens_keep: |seg, unit, col, counts, nelems| dictcache_api::sift_cseg_lens_keep(seg, unit, col, counts.len() as u32, counts.as_ptr(), nelems),
-    sift_cseg_pts_find: |seg| dictcache_api::sift_cseg_pts_find(ptr::from_ref(seg).cast()).cast::<CachedPoints>().as_ref(),
+    sift_cseg_lens_find: |seg, unit, col, arena| {
+        dictcache_api::sift_cseg_lens_find(seg, unit, col, arena.as_ref()).cast::<SiftCLensC>().as_ref()
+    },
+    sift_cseg_lens_keep: |seg, unit, col, counts, nelems| dictcache_api::sift_cseg_lens_keep(seg, unit, col, counts, nelems),
+    sift_cseg_pts_find: |seg| {
+        dictcache_api::sift_cseg_pts_find(Some(&*ptr::from_ref(seg).cast())).cast::<CachedPoints>().as_ref()
+    },
     sift_cseg_pts_keep: |seg, cx, p| {
         let p = ptr::from_ref(p).cast_mut().cast();
-        dictcache_api::sift_cseg_pts_keep(ptr::from_ref(seg).cast(), cx, p)
+        dictcache_api::sift_cseg_pts_keep(Some(&*ptr::from_ref(seg).cast()), cx.as_ref(), p)
     },
-    sift_cseg_sets_find: |seg, col| dictcache_api::sift_cseg_sets_find(ptr::from_ref(seg).cast(), col).cast::<OpenSets<'_>>().as_ref(),
+    sift_cseg_sets_find: |seg, col| {
+        dictcache_api::sift_cseg_sets_find(Some(&*ptr::from_ref(seg).cast()), col).cast::<OpenSets<'_>>().as_ref()
+    },
     sift_cseg_sets_keep: |seg, col, cx, sets| {
         let sets = ptr::from_ref(sets).cast_mut().cast();
-        dictcache_api::sift_cseg_sets_keep(ptr::from_ref(seg).cast(), col, cx, sets)
+        dictcache_api::sift_cseg_sets_keep(Some(&*ptr::from_ref(seg).cast()), col, cx.as_ref(), sets)
     },
-    sift_cseg_zones_find: |seg, col| dictcache_api::sift_cseg_zones_find(ptr::from_ref(seg).cast(), col).cast::<Zones<'_>>().as_ref(),
+    sift_cseg_zones_find: |seg, col| {
+        dictcache_api::sift_cseg_zones_find(Some(&*ptr::from_ref(seg).cast()), col).cast::<Zones<'_>>().as_ref()
+    },
     sift_cseg_zones_keep: |seg, col, cx, z| {
         let z = ptr::from_ref(z).cast_mut().cast();
-        dictcache_api::sift_cseg_zones_keep(ptr::from_ref(seg).cast(), col, cx, z)
+        dictcache_api::sift_cseg_zones_keep(Some(&*ptr::from_ref(seg).cast()), col, cx.as_ref(), z)
     },
-    sift_col_def_typid: |desc, def| types::sift_col_def_typid(desc, def),
+    sift_col_def_typid: |desc, def| types::sift_col_def_typid(Some(desc), Some(def)),
     sift_col_int_datum: |typid, d| {
         let mut out = 0;
-        types::sift_col_int_datum(typid, d, &mut out).then_some(out)
+        types::sift_col_int_datum(typid, d, Some(&mut out)).then_some(out)
     },
     sift_col_numeric_scale: |att| {
         let mut scale = 0;
-        types::sift_col_numeric_scale(ptr::from_ref(att).cast(), &mut scale).then_some(scale)
+        types::sift_col_numeric_scale(Some(att), Some(&mut scale)).then_some(scale)
     },
 }
 pub fn register() {

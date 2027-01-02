@@ -145,7 +145,7 @@ fn gone_need_eq(a: &CSiftScopeNeedMask, b: &CSiftScopeNeedMask) -> bool {
     a.meas_mask == b.meas_mask && a.dim_mask == b.dim_mask && a.map_mask == b.map_mask && a.rollup_mask == b.rollup_mask
 }
 crate::scope::store::pg::pg_safe_fns! {
-    gone_slot_matches(c: &GoneCacheSlot, pk: &CGonePartsKey, exact_need: bool) -> bool => { if !c.slot.in_use || c.slot.stale || c.locator != pk.locator || c.summary != pk.summary || c.version != pk.version || c.gen_id != pk.gen_id || c.ord != pk.ord || c.leaf != pk.leaf || c.path_meas != pk.path_meas { return false; } let need_ok = if exact_need { gone_need_eq(&c.need, &pk.need) } else { gone_need_covers(&c.need, &pk.need) }; need_ok && { sift_snap_vis_equal(&raw const c.vis, pk.snap) } };
+    gone_slot_matches(c: &GoneCacheSlot, pk: &CGonePartsKey, exact_need: bool) -> bool => { if !c.slot.in_use || c.slot.stale || c.locator != pk.locator || c.summary != pk.summary || c.version != pk.version || c.gen_id != pk.gen_id || c.ord != pk.ord || c.leaf != pk.leaf || c.path_meas != pk.path_meas { return false; } let need_ok = if exact_need { gone_need_eq(&c.need, &pk.need) } else { gone_need_covers(&c.need, &pk.need) }; need_ok && sift_snap_vis_equal(Some(&c.vis), pk.snap.as_ref()) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_rs_f2b_gone_cache_put(
@@ -181,7 +181,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 (sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope exclusions", output))
                     .map(|()| __ho_val)
             }?;
-            let xbytes = sift_snap_vis_bytes(pk.snap);
+            let xbytes = sift_snap_vis_bytes(pk.snap.as_ref());
             let xids = if xbytes > 0 {
                 let xp = sift_host_alloc(cx, ptr::null_mut(), xbytes, 4, false, &mut eb);
                 if xp.is_null() {
@@ -202,13 +202,13 @@ crate::scope::store::pg::pg_safe_fns! {
             let vis = sift_snap_vis_copy(pk.snap, xids);
             sift_cache_adopt(cx)?;
             let claimed = with_gone(|st| {
-                let pool = &raw mut *st.pool;
+                let pool = &mut *st.pool;
                 let c = sift_pin_cache_claim(pool).cast::<GoneCacheSlot>();
                 if c.is_null() {
                     return None;
                 }
                 let c_ref = &mut *c;
-                sift_pin_cache_fill(pool, &raw mut c_ref.slot, cx);
+                sift_pin_cache_fill(pool, &mut c_ref.slot, cx);
                 c_ref.locator = pk.locator;
                 c_ref.summary = pk.summary;
                 c_ref.version = pk.version;
@@ -236,7 +236,7 @@ crate::scope::store::pg::pg_safe_fns! {
         }
         let gk = GoneKey::from_span(key, span);
         let (old_cx, commit_info) = with_gone(|st| {
-            let pool = &raw mut *st.pool;
+            let pool = &mut *st.pool;
             {
                 let slot_ptr_ref = &mut *slot_ptr;
                 if !slot_ptr_ref.slot.in_use || slot_ptr_ref.slot.cx != slot_cx || slot_ptr_ref.cubes.is_null() {
@@ -245,8 +245,8 @@ crate::scope::store::pg::pg_safe_fns! {
                 let map = &mut *slot_ptr_ref.cubes;
                 let old_cx =
                     map.insert(gk, GoneEntry { cx: cube_cx, cube: cube_copy }).map_or(ptr::null_mut(), |old| old.cx);
-                sift_pin_cache_touch(pool, &raw mut slot_ptr_ref.slot);
-                (old_cx, Some((pool, slot_ptr_ref.slot.used)))
+                sift_pin_cache_touch(pool, &mut slot_ptr_ref.slot);
+                (old_cx, Some((ptr::from_mut(pool), slot_ptr_ref.slot.used)))
             }
         });
         if !old_cx.is_null() {
@@ -278,7 +278,7 @@ crate::scope::store::pg::pg_safe_fns! {
         sift_f2b_hook_gone_parts_key(p, &mut pk);
         let gk = GoneKey::from_span(key, span);
         with_gone(|st| {
-            let pool = &raw mut *st.pool;
+            let pool = &mut *st.pool;
             for c in st.slots.iter_mut() {
                 if gone_slot_matches(c, &pk, false) && !c.cubes.is_null() {
                     if let Some(ent) = (*c.cubes).get(&gk) {
@@ -286,7 +286,7 @@ crate::scope::store::pg::pg_safe_fns! {
                         if count_xs && xs_on() {
                             (*sift_scope_xs.as_ptr()).gone.hit += 1;
                         }
-                        sift_pin_cache_touch(pool, &raw mut c.slot);
+                        sift_pin_cache_touch(pool, &mut c.slot);
                         return Some(ent.cube);
                     }
                 }
@@ -411,8 +411,7 @@ impl<'a> ProbedPairs<'a> {
         let env = &self.env;
         entry.rel_loc == env.rel_loc
             && entry.ix_loc == env.ix_loc
-            // SAFETY: the key owns the transactions that it points to, and the snapshot is live.
-            && unsafe { sift_snap_vis_equal(&raw const entry.vis, self.snap) }
+            && sift_snap_vis_equal(Some(&entry.vis), Some(self.snap))
             && entry.curcid == env.curcid
             && entry.cmd_id == env.cmd_id
             && entry.nest_level == env.nest_level
@@ -437,7 +436,7 @@ impl<'a> ProbedPairs<'a> {
         members.shrink_to_fit();
         // SAFETY: the snapshot is live, and `xids` has the room that it asks for.
         let (vis, xids) = unsafe {
-            let xidbytes = sift_snap_vis_bytes(self.snap);
+            let xidbytes = sift_snap_vis_bytes(Some(self.snap));
             let bytes = size_of::<OverlayProbeEntry>() + size_of_val(&members[..]) + xidbytes;
             if bytes > (sift_pg_f2_storage::host::bindings().crt.sift_cache_limit_bytes)() / 8
                 || !sift_cache_room(bytes)?

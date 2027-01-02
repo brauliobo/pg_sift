@@ -183,7 +183,8 @@ impl<'a> Vacuum<'a> {
             let next = sift_f2d_read_next_fxid();
             let raw = cutoff(next, goal.oldest_xmin);
             // SAFETY: the table is open.
-            let safe = if goal.aggressive { raw } else { guard(|| sift_standby_safe_horizon(rel.as_raw(), false))? };
+            let safe =
+                if goal.aggressive { raw } else { guard(|| sift_standby_safe_horizon(Some(rel.handle()), false))? };
             let (horizon, freeze, frozen) = (safe.min(raw), cutoff(next, goal.freeze_limit), frozen_xid(rel));
             let target = if goal.aggressive { horizon } else { freeze.max(frozen.min(horizon)) };
             let skip_indexes = goal.failsafe || goal.skip_indexes;

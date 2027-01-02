@@ -250,7 +250,7 @@ pub extern "C" fn sift_cseg_dict_cached(
     let seg = seg.map_or(ptr::null_mut(), ptr::from_mut);
     // SAFETY: C caller guarantees `seg` and `load` are valid with no Rust `Drop` frames on the stack.
     unsafe {
-        let d = sift_cseg_dict_peek(seg.cast(), col);
+        let d = sift_cseg_dict_peek(seg.cast::<sift_abi::handles::SiftColSegment>().as_ref(), col);
         if !d.is_null() {
             return d.cast();
         }

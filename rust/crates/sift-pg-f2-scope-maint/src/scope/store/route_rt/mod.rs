@@ -129,11 +129,7 @@ pub(super) extern "C" fn route_inval_cb(hash: u32) {
         if let Ok(mut opt) = cell.try_borrow_mut() {
             if let Some(st) = opt.as_mut() {
                 unsafe {
-                    sift_pin_cache_drop_if(
-                        &raw mut *st.pool,
-                        slot_matches::<RouteMetaSlot, u32>,
-                        (&raw const hash).cast(),
-                    );
+                    sift_pin_cache_drop_if(&mut st.pool, slot_matches::<RouteMetaSlot, u32>, (&raw const hash).cast());
                 }
             }
         }
@@ -188,7 +184,7 @@ crate::scope::store::pg::pg_safe_fns! {
                     && s.meta_gen == sref.meta_gen
                     && s.header_blk == sref.header_blk
                 {
-                    let pin = { sift_pin_cache_pin(&raw mut *st.pool, &raw mut s.slot, cur_cx) };
+                    let pin = sift_pin_cache_pin(&mut st.pool, &mut s.slot, sift_pg_base::pg::context(cur_cx));
                     route_bind(s, Some(rel));
                     *pin_out = pin;
                     return s as *mut RouteMetaSlot;
@@ -269,12 +265,12 @@ crate::scope::store::pg::pg_safe_fns! {
         }
         let relhash = sift_pg_w5a_f2_rel_hash(rel.as_ptr());
         with_route_cache(|st| {
-            let sl = sift_pin_cache_claim(&raw mut *st.pool).cast::<RouteMetaSlot>();
+            let sl = sift_pin_cache_claim(&mut st.pool).cast::<RouteMetaSlot>();
             if sl.is_null() {
                 return Ok(local_ptr);
             }
             sift_cache_adopt(cx)?;
-            sift_pin_cache_fill(&raw mut *st.pool, &raw mut (*sl).slot, cx);
+            sift_pin_cache_fill(&mut st.pool, &mut (*sl).slot, cx);
             (*sl).locator = loc;
             (*sl).relhash = relhash;
             (*sl).scope_ord = sref.scope_ord;
@@ -283,17 +279,17 @@ crate::scope::store::pg::pg_safe_fns! {
             (*sl).meta = meta;
             (*sl).reader = reader;
             route_bind(&mut *sl, None);
-            *pin_out = sift_pin_cache_pin(&raw mut *st.pool, &raw mut (*sl).slot, cur_cx);
+            *pin_out = sift_pin_cache_pin(&mut st.pool, &mut (*sl).slot, sift_pg_base::pg::context(cur_cx));
             route_bind(&mut *sl, Some(rel));
             if !sift_cache_commit()? {
-                sift_pin_cache_drop(&raw mut *st.pool, &raw mut (*sl).slot);
+                sift_pin_cache_drop(&mut st.pool, &mut (*sl).slot);
             }
             Ok(sl)
         })
     };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(super) route_meta_release(slot: Option<&mut RouteMetaSlot>, pin: Option<&mut SiftCachePin>) => { let Some(slot) = slot else { return; }; if slot.slot.pins <= 1 { route_bind(slot, None); } { if let Some(pin) = pin { sift_pin_cache_unpin(pin); } else { route_slot_release(&raw mut slot.slot); } } };
+    pub(super) route_meta_release(slot: Option<&mut RouteMetaSlot>, pin: Option<&mut SiftCachePin>) => { let Some(slot) = slot else { return; }; if slot.slot.pins <= 1 { route_bind(slot, None); } if let Some(pin) = pin { sift_pin_cache_unpin(Some(pin)); } else { route_slot_release(&raw mut slot.slot); } };
 }
 fn member_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
     {

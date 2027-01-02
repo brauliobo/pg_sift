@@ -87,7 +87,7 @@ impl IndexDirectory {
             return 0;
         }
         // SAFETY: the metapage has the layout that the function reads.
-        let backoff = unsafe { sift_maint_kind_backoff_ms(ptr::from_ref(&self.meta).cast(), false) };
+        let backoff = sift_maint_kind_backoff_ms(Some(unsafe { &*ptr::from_ref(&self.meta).cast() }), false);
         self.meta.maint_requested_at + backoff * 1000
     }
 

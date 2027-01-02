@@ -162,13 +162,10 @@ fn network(d: usize) -> Result<(bool, i32, u64), SiftError> {
     sift_flip7_shape_inet_info(d, &mut is_v4, &mut bits, &mut prefix)?;
     Ok((is_v4, bits, prefix))
 }
-pub unsafe fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> bool {
+pub fn sift_col_range_span(d: usize) -> Option<(i64, i64)> {
     unsafe {
-        pg_global::result_out(false, |out| {
-            if let Some(span) = range_bounds(d)?.span() {
-                (*first, *last) = span;
-                *out = true;
-            }
+        pg_global::result_out(None, |out| {
+            *out = range_bounds(d)?.span();
             Ok(())
         })
     }

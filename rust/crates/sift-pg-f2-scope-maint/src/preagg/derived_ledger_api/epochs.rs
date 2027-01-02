@@ -317,8 +317,17 @@ pub unsafe fn sift_rs_derived_retire_records(
         }
     }
 }
-crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) derived_ledger_write_cost(index: &sift_abi::HostRel, previous: &SiftDerivedLedger) -> u64 => { use crate::f2::consts::LINK_CAP; { let mut extents = previous.blocks.len() as u64; for r in &previous.records[..] { if r.link.derived_gen != 0 { extents += sift_host_derived_part_extents_cost(index, &r.part); } } let chain_pages = ((previous.n as u64).max(1) + 1 + LINK_CAP as u64 - 1) / LINK_CAP as u64; let releases = (extents + (SIFT_FSM_QUEUE_CAP as u64) - 1) / (SIFT_FSM_QUEUE_CAP as u64); sift_maint_page_write_cost(Some(index), 4 + chain_pages + 5 * releases) } };
+pub(crate) fn derived_ledger_write_cost(index: &sift_abi::HostRel, previous: &SiftDerivedLedger) -> u64 {
+    use crate::f2::consts::LINK_CAP;
+    let mut extents = previous.blocks.len() as u64;
+    for r in &previous.records[..] {
+        if r.link.derived_gen != 0 {
+            extents += sift_host_derived_part_extents_cost(index, &r.part);
+        }
+    }
+    let chain_pages = ((previous.n as u64).max(1) + 1 + LINK_CAP as u64 - 1) / LINK_CAP as u64;
+    let releases = (extents + (SIFT_FSM_QUEUE_CAP as u64) - 1) / (SIFT_FSM_QUEUE_CAP as u64);
+    sift_maint_page_write_cost(Some(index), 4 + chain_pages + 5 * releases)
 }
 pub(crate) fn sift_derived_ledger_write_below(
     index: &sift_abi::HostRel,

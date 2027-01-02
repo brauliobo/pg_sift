@@ -8,6 +8,7 @@ use crate::store::space_relocation::{
     ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE, ST_META_BYTES, ST_UTIL_PCT, STATUS_GRANULES_COLUMN,
     STATUS_MAINT_FAILURES_COLUMN, STORE_JOB_MERGE, STORE_JOB_REWRITE, StoreMaintenanceResult, StoreStatusRow,
 };
+use sift_abi::HostRel;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::GetCurrentTimestamp;
 use sift_pg_sys::pg::UnlockRelationOid;
@@ -100,7 +101,7 @@ pub(crate) fn insp_maint_dir_rs(
                         .try_call()?;
                     let rewrite = pg_leaf!(StoreColumn; n0: 5, p0: ops.as_ptr(), p1: index).try_run()?.b0;
                     if rewrite {
-                        sift_maint_unlock(index.cast());
+                        sift_maint_unlock(index.cast::<HostRel>().as_ref());
                         unlocked = true;
                         let rewritten = sift_mops_rewrite_ex(ops, &*index.cast(), &mut res.promoted);
                         res.merged = rewritten.max(0);
@@ -111,7 +112,7 @@ pub(crate) fn insp_maint_dir_rs(
                             res.merged += 1;
                             try_check_interrupts()?;
                         }
-                        sift_maint_unlock(index.cast());
+                        sift_maint_unlock(index.cast::<HostRel>().as_ref());
                         unlocked = true;
                         if res.merged > 0 {
                             job = STORE_JOB_MERGE as i32;
@@ -121,13 +122,13 @@ pub(crate) fn insp_maint_dir_rs(
                 })();
                 if let Err(e) = step {
                     if !unlocked {
-                        sift_maint_unlock(index.cast());
+                        sift_maint_unlock(index.cast::<HostRel>().as_ref());
                     }
                     return Err(e);
                 }
                 pg_leaf!(StoreColumn; n0: 4, p1: index, b0: true).try_call()?;
                 let rca = pg_leaf!(StoreColumn; n0: 7, p0: ops.as_ptr(), p1: index).try_call();
-                sift_maint_unlock(index.cast());
+                sift_maint_unlock(index.cast::<HostRel>().as_ref());
                 rca?;
                 pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut after), b1: am == SIFT_API_BM25)
                     .try_call()?;

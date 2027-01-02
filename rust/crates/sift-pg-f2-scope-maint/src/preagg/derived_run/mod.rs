@@ -145,9 +145,9 @@ crate::scope::store::pg::pg_safe_fns! {
 pub(crate) fn sift_host_derived_step_budget_spent() -> bool {
     sift_maint_step_spent(sift_f2_step_budget())
 }
-crate::scope::store::pg::pg_safe_fns! {
-    #[inline]
-    pub(crate) sift_host_derived_maint_can_write_pages(index: Option<&sift_abi::HostRel>, pages: u64) -> bool => { { sift_maint_step_can_write_est(sift_f2_step_budget(), sift_maint_page_write_cost(index, pages), false) } };
+#[inline]
+pub(crate) fn sift_host_derived_maint_can_write_pages(index: Option<&sift_abi::HostRel>, pages: u64) -> bool {
+    sift_maint_step_can_write_est(sift_f2_step_budget(), sift_maint_page_write_cost(index, pages), false)
 }
 #[inline]
 pub(crate) fn sift_host_derived_spec_is_global(ops: &CDerivedOps, spec: &CPreaggIndexSpec) -> bool {

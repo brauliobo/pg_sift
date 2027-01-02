@@ -62,7 +62,7 @@ pub extern "C" fn sift_f2_rescan_rel(rel: Option<&HostRel>) {
                 let _vac = VacReadGuard::begin(&*rel)?;
                 pg_try_void(move || {
                     let mr = sift_f2v_maint_read_all(&*rel);
-                    let horizon = (crate::host::bindings().maint.sift_standby_safe_horizon)(rel, false);
+                    let horizon = (crate::host::bindings().maint.sift_standby_safe_horizon)(rel.as_ref(), false);
                     for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
                         if sift_l0_slab_due(&*rel, &*e, horizon).state != SIFT_SLAB_ABSENT {
                             let _ = sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e.part_id, e.key_lo.as_ptr());
@@ -104,7 +104,8 @@ pub extern "C" fn sift_f2_maint_step(rel: Option<&HostRel>, claim: Option<&CMain
             })?;
             let ring = MaintRing::open();
             let start = GetCurrentTimestamp();
-            let horizon = pg_try(move || (crate::host::bindings().maint.sift_standby_safe_horizon)(rel, false))?;
+            let horizon =
+                pg_try(move || (crate::host::bindings().maint.sift_standby_safe_horizon)(rel.as_ref(), false))?;
             let cut_raw = sift_f2_store_cut(store.cast());
             let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());
             let keep_dead = sift_f2v_keeps_dead(&*rel);

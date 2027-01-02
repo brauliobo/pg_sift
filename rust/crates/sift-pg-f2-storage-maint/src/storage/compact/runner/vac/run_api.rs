@@ -181,14 +181,12 @@ pub(crate) fn release_chunk() {
     (crate::host::bindings().crt.sift_mem_trim_os)();
 }
 pub fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool {
-    unsafe {
-        let pages = output.div_ceil(SIFT_BLCKSZ) + 1;
-        (crate::host::bindings().maint.sift_maint_step_can_write_est)(
-            (crate::host::bindings().maint.sift_f2_step_budget)(),
-            (crate::host::bindings().maint.sift_maint_page_write_cost)(ptr::null_mut(), pages),
-            nparts == 1,
-        )
-    }
+    let pages = output.div_ceil(SIFT_BLCKSZ) + 1;
+    (crate::host::bindings().maint.sift_maint_step_can_write_est)(
+        (crate::host::bindings().maint.sift_f2_step_budget)(),
+        (crate::host::bindings().maint.sift_maint_page_write_cost)(None, pages),
+        nparts == 1,
+    )
 }
 pub fn sift_f2_fold_due(rel: &HostRel, anchor: CSiftColDeltaAnchor, bytes: u64) -> bool {
     sift_f2_fold_due_raw(&*rel, u32::from(anchor.npages), anchor.flags, bytes)
@@ -451,7 +449,8 @@ pub extern "C" fn sift_f2_vacuum_run_step(
                 .min((crate::host::bindings().shm.sift_lease_gen_cursor)(&*(&raw const loc).cast())?);
             let budget =
                 if full { u64::MAX } else { (crate::host::bindings().maint.sift_vacuum_rewrite_budget)(false) };
-            let horizon = pg_try(move || (crate::host::bindings().maint.sift_standby_safe_horizon)(rel, false))?;
+            let horizon =
+                pg_try(move || (crate::host::bindings().maint.sift_standby_safe_horizon)(rel.as_ref(), false))?;
             let cut_raw = sift_f2_rel_cut(f.cast());
             let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());
             let mut errctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();

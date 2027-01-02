@@ -284,14 +284,12 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
 
     fn step_active_budget_exceeded(&mut self, budget: u64) -> Result<bool, SiftError> {
         let rel = self.ctx.rel;
-        unsafe {
-            pg_try(move || {
-                (crate::host::bindings().maint.sift_maint_step_active)()
-                    && (crate::host::bindings().maint.sift_maint_step_bytes)()
-                        + (crate::host::bindings().maint.sift_maint_page_write_cost)(rel.as_ptr(), 1)
-                        > budget
-            })
-        }
+        pg_try(move || {
+            (crate::host::bindings().maint.sift_maint_step_active)()
+                && (crate::host::bindings().maint.sift_maint_step_bytes)()
+                    + (crate::host::bindings().maint.sift_maint_page_write_cost)(Some(rel), 1)
+                    > budget
+        })
     }
 
     fn vacuum_delay_and_pace(&mut self) -> Result<(), SiftError> {
@@ -504,16 +502,14 @@ pub(super) fn run_note_flushes_host(
         |i| {
             let fe = entries[i];
             let mut h = horizon;
-            let (due, kind, h_out) = unsafe {
-                pg_try(move || {
-                    let mut k = SIFT_MK_COMPACT_PART;
-                    if h == 0 {
-                        h = (crate::host::bindings().maint.sift_standby_safe_horizon)(rel.as_ptr(), false);
-                    }
-                    let due = partition_compact_due(rel, store, &fe, h, cut, keep_dead, &mut k);
-                    (due, k, h)
-                })?
-            };
+            let (due, kind, h_out) = pg_try(move || {
+                let mut k = SIFT_MK_COMPACT_PART;
+                if h == 0 {
+                    h = (crate::host::bindings().maint.sift_standby_safe_horizon)(Some(rel), false);
+                }
+                let due = partition_compact_due(rel, store, &fe, h, cut, keep_dead, &mut k);
+                (due, k, h)
+            })?;
             horizon = h_out;
             Ok(due.then_some((kind, h_out)))
         },

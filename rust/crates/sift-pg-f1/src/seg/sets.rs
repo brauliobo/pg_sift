@@ -300,8 +300,7 @@ fn open_sets<'s>(seg: Segment<'s>, col: c_int, record: &SetsLeafC) -> Result<Opt
     if record.bytes > SET_OPEN_MAX || open.is_some() {
         return Ok(open);
     }
-    // SAFETY: the backend pins only OpenSets records created by read_open_sets.
-    let cached = head_cached().then(|| unsafe { sift_cseg_sets_find(seg.record(), col) }).flatten();
+    let cached = head_cached().then(|| sift_cseg_sets_find(seg.record(), col)).flatten();
     let open = match cached {
         Some(open) => open,
         None => read_open_sets(seg, col, record)?,

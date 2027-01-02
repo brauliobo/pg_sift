@@ -125,11 +125,8 @@ fn take_image_marks(cx: Option<&HostMemCtx>, bytes: &[u8], attrs: &mut [ShredAtt
     }
     unsafe { host_strdup_bytes(cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), &out) }
 }
-pub unsafe fn sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_char {
-    if paths.is_null() {
-        return ptr::null_mut();
-    }
-    take_image_marks(None, unsafe { sift_pg_base::cstr::cstr_bytes(paths) }, &mut [])
+pub fn sift_col_shred_strip_image_marks(paths: &[u8]) -> *mut c_char {
+    take_image_marks(None, paths, &mut [])
 }
 fn attr_of(a: &SiftColShredAdapter, path: &[u8]) -> Result<usize, Vec<u8>> {
     let key = leading_key(path);
@@ -158,13 +155,12 @@ unsafe fn add_leaf(
     l.def = def;
     l
 }
-pub unsafe fn sift_rs_col_shred_create_for(
+pub fn sift_rs_col_shred_create_for(
     mcxt: &HostMemCtx,
-    desc: *const sift_abi::PgTupleDesc,
+    desc: &sift_abi::PgTupleDesc,
     natts: c_int,
-    paths: *const c_char,
-    bad_key_out: *mut c_char,
-    bad_key_cap: usize,
+    paths: &CStr,
+    bad_key_out: &mut [u8],
 ) -> Result<*mut SiftColShredAdapter, sift_host::SiftError> {
     unsafe {
         let a_ptr = crate::root::filter::host_alloc_typed::<SiftColShredAdapter>(mcxt.as_ptr(), 1, true);
@@ -181,7 +177,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         a.mcxt = mcxt.as_ptr();
         a.attr = attr_ptr;
         for i in 1..=natts_u {
-            if let Some((name, is_array)) = sift_flip7_jsonb_desc_attr_info(&*desc, i as c_int) {
+            if let Some((name, is_array)) = sift_flip7_jsonb_desc_attr_info(desc, i as c_int) {
                 let name_bytes = name.to_bytes();
                 let at = &mut *a.attr.add(i);
                 at.name = host_strdup_bytes(mcxt.as_ptr(), name_bytes);
@@ -189,7 +185,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 at.array = is_array;
             }
         }
-        let cleaned = take_image_marks(mcxt.as_ptr().as_ref(), sift_pg_base::cstr::cstr_bytes(paths), a.attrs_mut());
+        let cleaned = take_image_marks(Some(mcxt), paths.to_bytes(), a.attrs_mut());
         if cleaned.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -205,11 +201,11 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 .cast::<ShredLeaf>();
             (*a.attr.add(i)).leaf = lp;
         }
-        let write_bad_key = |bad: &[u8]| {
-            if !bad_key_out.is_null() && bad_key_cap > 0 {
-                let n = bad.len().min(bad_key_cap - 1);
-                sift_pg_base::guard::copy_opt(bad.as_ptr(), bad_key_out.cast::<u8>(), n);
-                *bad_key_out.add(n) = 0;
+        let mut write_bad_key = |bad: &[u8]| {
+            if let Some((_, rest)) = bad_key_out.split_last() {
+                let n = bad.len().min(rest.len());
+                bad_key_out[..n].copy_from_slice(&bad[..n]);
+                bad_key_out[n] = 0;
             }
         };
         for (c, ci) in spec.cols.iter().enumerate() {
@@ -299,12 +295,12 @@ pub fn sift_col_shred_drop_present(a: &mut SiftColShredAdapter, attno: c_int) ->
     at.n -= 1;
     true
 }
-pub unsafe fn sift_col_present_attrs(index: *const sift_abi::HostRel, which: c_int) -> u32 {
+pub fn sift_col_present_attrs(index: &sift_abi::HostRel, which: c_int) -> u32 {
     #[cfg(feature = "testing")]
     let no_present = SIFT_TEST_COL_NO_PRESENT.load(Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
     let no_present = false;
-    unsafe { sift_flip7_jsonb_present_mask(&*index, which, no_present) }
+    sift_flip7_jsonb_present_mask(index, which, no_present)
 }
 pub fn sift_col_shred_nleaves(a: &SiftColShredAdapter, attno: c_int) -> c_int {
     a.attrs()[attno as usize].n
@@ -316,13 +312,11 @@ pub fn sift_col_shred_leaf(a: &SiftColShredAdapter, attno: c_int, i: c_int, def:
         def.parent += at.base as i16;
     }
 }
-pub unsafe extern "C" fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter) {
-    unsafe {
-        if let Some(a) = a.as_ref()
-            && !a.sh.is_null()
-        {
-            sift_shred_reset_keys(a.sh.cast());
-        }
+pub extern "C" fn sift_col_shred_reset_keys(a: Option<&mut SiftColShredAdapter>) {
+    if let Some(a) = a
+        && !a.sh.is_null()
+    {
+        unsafe { sift_shred_reset_keys(a.sh.cast()) };
     }
 }
 pub extern "C" fn sift_col_shred_keep_payloads(a: Option<&mut SiftColShredAdapter>) {
@@ -497,22 +491,13 @@ pub unsafe fn sift_rs_col_shred_row_rc(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_shred_index_paths(
-    index: *const sift_abi::HostRel,
-    desc_out: *mut *const sift_abi::PgTupleDesc,
-    natts_out: *mut c_int,
-) -> *const c_char {
-    unsafe {
-        let paths = sift_col_options_paths(index.as_ref());
-        if paths.is_null() {
-            return ptr::null();
-        }
-        if *paths == 0 {
-            return ptr::null();
-        }
-        let (desc, natts) = sift_flip7_jsonb_index_desc(&*index);
-        *desc_out = desc;
-        sift_pg_base::guard::write_opt(natts_out, natts);
-        paths
+pub fn sift_rs_col_shred_index_paths(
+    index: &sift_abi::HostRel,
+) -> Option<(*const c_char, *const sift_abi::PgTupleDesc, c_int)> {
+    let paths = sift_col_options_paths(Some(index));
+    if paths.is_null() || unsafe { *paths == 0 } {
+        return None;
     }
+    let (desc, natts) = sift_flip7_jsonb_index_desc(index);
+    Some((paths, desc, natts))
 }

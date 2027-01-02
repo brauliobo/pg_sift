@@ -206,10 +206,7 @@ pub(crate) fn sift_f2_pg_horizon(rel: &HostRel) -> Result<ReaderHorizon, SiftErr
     Ok(ReaderHorizon { oldest, vacuum_reading: own_fence.is_none(), standby_lag })
 }
 pub(crate) fn sift_f2_pg_standby_safe_horizon(rel: &HostRel) -> Result<u64, SiftError> {
-    // SAFETY: the relation is open.
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| (crate::host::bindings().maint.sift_standby_safe_horizon)(rel.as_ptr(), false))
-    }
+    sift_pg_base::pg::pg_try_call(|| (crate::host::bindings().maint.sift_standby_safe_horizon)(Some(rel), false))
 }
 pub(crate) fn sift_f2_pg_wal_conflict(rel: &HostRel, fxid: u64) -> Result<(), SiftError> {
     let no_block = sift_abi::pg::INVALID_BLOCK_NUMBER;

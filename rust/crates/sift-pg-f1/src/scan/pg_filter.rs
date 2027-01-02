@@ -239,8 +239,7 @@ impl ScanUnit<'_, '_> {
             if chunk.is_some()
                 && let Some(seg) = cur.seg.as_ref()
             {
-                // SAFETY: a stored unit has an open segment.
-                unsafe { sift_cseg_lens_keep(seg, cur.u, group, counts, total as u32) };
+                sift_cseg_lens_keep(seg, cur.u, group, counts, total as u32);
             }
             total as u32
         };

@@ -126,7 +126,7 @@ rs_unsafe fn sift_strip_relabel(n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNo
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_cwbuf_decoded(index: *mut sift_abi::HostRel, meta: *const sift_abi::handles::SiftMetaPageData, gen_id: u64) -> u64;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_maint_kind_backoff_ms(meta: *const sift_abi::handles::SiftMetaPageData, p0: bool) -> i64;
+rs_safe fn sift_maint_kind_backoff_ms(meta: Option<&sift_abi::handles::SiftMetaPageData>, p0: bool) -> i64;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_lane_init_page(page: *mut u8, hdrsize: usize);
 #[cfg(feature = "host-pg")]
@@ -571,7 +571,7 @@ rs_safe fn maint_lock_mode(index: &sift_abi::HostRel, wait: bool, mode: c_int) -
 #[cfg(feature = "host-pg")]
 rs_safe fn maint_unlock_mode(index: &sift_abi::HostRel, mode: c_int);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_maint_register_worker(index: *mut sift_abi::HostRel, kind: u32) -> bool;
+c_safe fn sift_maint_register_worker(index: Option<&sift_abi::HostRel>, kind: u32) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_maint_replace(
     index: *mut sift_abi::HostRel,
@@ -590,17 +590,17 @@ c_unsafe fn sift_maint_request_worker(index: *mut sift_abi::HostRel, kind: u32) 
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_maint_worker_stay(indexoid: u32, start: i64, step: *const c_void);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut sift_abi::HostRel;
+c_safe fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut sift_abi::HostRel;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) -> bool;
+c_safe fn sift_maint_worker_options(rel: Option<&sift_abi::HostRel>) -> bool;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_pacer_note_foreground(usecs: i64);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize;
+rs_safe fn sift_snap_vis_bytes(snap: Option<&sift_abi::HostSnap>) -> usize;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_snap_vis_copy(snap: *const sift_abi::HostSnap, xids: *mut u32) -> SiftSnapVisKey;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_snap_vis_equal(k: *const SiftSnapVisKey, snap: *const sift_abi::HostSnap) -> bool;
+rs_safe fn sift_snap_vis_equal(k: Option<&SiftSnapVisKey>, snap: Option<&sift_abi::HostSnap>) -> bool;
 c_unsafe fn sift_sw_write_spool(sw: *mut sift_pg_base::abi::engine::CStreamWriter, sp: *mut sift_abi::handles::SiftSpool);
 c_unsafe fn sift_wt_write_seghdr(wt: *mut sift_abi::HostWriteTarget, h: *const sift_abi::handles::SiftSegHeaderData, ext: *const core::ffi::c_void, n: u32, extra: *const core::ffi::c_void, extralen: u32) -> u32;
 #[cfg(feature = "host-pg")]

@@ -184,10 +184,9 @@ pub extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             if let Some(key_lo) = key_lo {
                 req.part_key.raw = *key_lo;
             }
-            let rp = &raw const req;
             let enq = pg_try(move || {
                 sift_vac_rel_close_nolock(rel_ref);
-                (crate::host::bindings().maint.sift_maint_enqueue_here)(rp)
+                (crate::host::bindings().maint.sift_maint_enqueue_here)(Some(&req))
             })?;
             Ok((crate::host::bindings().crt.sift_maint_enq_name)(enq))
         })

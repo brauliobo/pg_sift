@@ -90,7 +90,7 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     zone_cover: crate::sys::root::zoneoff::zone_cover,
     #[cfg(feature = "host-pg")]
-    zone_local_offset: |z, local| unsafe { crate::sys::root::zoneoff::zone_local_offset(z, local) },
+    zone_local_offset: crate::sys::root::zoneoff::zone_local_offset,
     #[cfg(feature = "host-pg")]
     zone_offset_at: crate::sys::root::zoneoff::zone_offset_at,
 };

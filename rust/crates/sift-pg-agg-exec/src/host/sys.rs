@@ -40,7 +40,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_progress_value(id: i32, value: u64);
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_par_pool_threads() -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_col_nan_numeric() -> usize;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn zone_cover(z: *mut crate::shared::sys::root_zoneoff::ZoneOff, lo: i64, hi: i64);
-    #[cfg(feature = "host-pg")] [] safe fn zone_local_offset(z: &crate::shared::sys::root_zoneoff::ZoneOff, local: i64) -> i64;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn zone_offset_at(z: *const crate::shared::sys::root_zoneoff::ZoneOff, t: i64) -> i64;
+    #[cfg(feature = "host-pg")] [extern "C" ] safe fn zone_cover(z: Option<&mut crate::shared::sys::root_zoneoff::ZoneOff>, lo: i64, hi: i64);
+    #[cfg(feature = "host-pg")] [] safe fn zone_local_offset(z: Option<&crate::shared::sys::root_zoneoff::ZoneOff>, local: i64) -> i64;
+    #[cfg(feature = "host-pg")] [extern "C" ] safe fn zone_offset_at(z: Option<&crate::shared::sys::root_zoneoff::ZoneOff>, t: i64) -> i64;
 }

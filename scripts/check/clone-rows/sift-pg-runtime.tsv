@@ -70,9 +70,8 @@
 6	fn	sift_cc_filter
 6	fn	sift_cc_filter_member_a
 3	fn	sift_cseg_dict_heavy
-2	fn	sift_cseg_dict_nokeep
-4	fn	sift_cseg_dict_spent
-9	fn	sift_cseg_sets_keep
+6	fn	sift_cseg_dict_spent
+8	fn	sift_cseg_sets_keep
 1	fn	sift_dsm_why
 8	fn	sift_extend_zeroed_to
 4	fn	sift_f2_pace_advance_wal
@@ -82,7 +81,6 @@
 8	fn	sift_mem_delete_release
 4	fn	sift_meta_resolve_minor
 5	fn	sift_mops_bulkdelete
-8	fn	sift_pin_cache_drop_if
 1	fn	sift_progress_spill
 6	fn	sift_refuse_partitioned_index
 4	fn	sift_rs_names_before_clear

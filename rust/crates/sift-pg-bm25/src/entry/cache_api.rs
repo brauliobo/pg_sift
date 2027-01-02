@@ -158,25 +158,23 @@ pub(crate) fn sift_semi_cache_get<'a>(
     into: McxtRef<'a>,
 ) -> Result<Option<PgSlice<'a, i64>>, SiftError> {
     let mut xmax = 0;
-    unsafe {
-        if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
-            return Ok(None);
-        }
-        let sees_same = |set: &CachedSet| crate::bm25::sift_snap_vis_equal(&set.vis, snapshot);
-        let key = SemiKey::new(dim, attno, quals, xmax);
-        let tick = pg_cache_tick();
-        let found = SETS
-            .with(|sets| {
-                let mut sets = sets.borrow_mut();
-                let set = sets.find(&key, Some(tick), sees_same)?;
-                Some(into.copy_slice(&set.values))
-            })
-            .transpose()?;
-        if found.is_some() {
-            pg_misc_stat_inc(0);
-        }
-        Ok(found)
+    if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
+        return Ok(None);
     }
+    let sees_same = |set: &CachedSet| crate::bm25::sift_snap_vis_equal(Some(&set.vis), Some(snapshot));
+    let key = SemiKey::new(dim, attno, quals, xmax);
+    let tick = pg_cache_tick();
+    let found = SETS
+        .with(|sets| {
+            let mut sets = sets.borrow_mut();
+            let set = sets.find(&key, Some(tick), sees_same)?;
+            Some(into.copy_slice(&set.values))
+        })
+        .transpose()?;
+    if found.is_some() {
+        pg_misc_stat_inc(0);
+    }
+    Ok(found)
 }
 pub(crate) fn sift_semi_cache_put(dim: u32, attno: i16, quals: &[u8], snapshot: &sift_abi::HostSnap, set: &[i64]) {
     let mut xmax = 0;
@@ -184,8 +182,8 @@ pub(crate) fn sift_semi_cache_put(dim: u32, attno: i16, quals: &[u8], snapshot: 
         if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
             return;
         }
-        let xbytes = crate::bm25::sift_snap_vis_bytes(snapshot);
-        let sees_same = |set: &CachedSet| crate::bm25::sift_snap_vis_equal(&set.vis, snapshot);
+        let xbytes = crate::bm25::sift_snap_vis_bytes(Some(snapshot));
+        let sees_same = |set: &CachedSet| crate::bm25::sift_snap_vis_equal(Some(&set.vis), Some(snapshot));
         let need = quals.len() + 1 + size_of_val(set) + xbytes;
         crate::caches_api::register_cache!(c"bm25_semi_sets", semi_oldest_cb, semi_evict_cb, None, None);
         if !crate::bm25::sift_cache_room(need + 1024)

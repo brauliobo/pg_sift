@@ -221,13 +221,14 @@ pub unsafe extern "C" fn sift_maint_replace(
     );
 }
 /* ---- Backoff helpers ---- */
-pub unsafe extern "C" fn sift_maint_kind_backoff_ms(meta: *const CMetaPageHead, p0: bool) -> i64 {
+pub extern "C" fn sift_maint_kind_backoff_ms(meta: Option<&CMetaPageHead>, p0: bool) -> i64 {
+    let Some(meta) = meta else { return 0 };
     let nap = maintenance_reads::maintenance_naptime() as i64;
     let lim = maintenance_reads::limit_or() as i64;
-    sift_rs_maint_f1_backoff_ms(unsafe { (*meta).flags }, nap, p0, lim)
+    sift_rs_maint_f1_backoff_ms(meta.flags, nap, p0, lim)
 }
 pub extern "C" fn backoff_ms(meta: Option<&CMetaPageHead>) -> i64 {
-    meta.map_or(0, |meta| unsafe { sift_maint_kind_backoff_ms(meta, false) })
+    sift_maint_kind_backoff_ms(meta, false)
 }
 pub fn sift_maint_in_kind_backoff(m: &CMetaPageHead, p0: bool) -> bool {
     let nap = maintenance_reads::maintenance_naptime() as i64;
@@ -319,11 +320,10 @@ pub unsafe extern "C" fn sift_maint_register_worker_oid(indexoid: u32, kind: u32
     });
     ok
 }
-pub unsafe extern "C" fn sift_maint_register_worker(index: *mut sift_abi::HostRel, kind: u32) -> bool {
+pub extern "C" fn sift_maint_register_worker(index: Option<&sift_abi::HostRel>, kind: u32) -> bool {
+    let Some(index) = index else { return false };
     let mut ok = false;
     pg_call(|| {
-        // SAFETY: C passes an open index.
-        let index = unsafe { &*index };
         ok = unsafe { pg::worker_register(ptr::null(), Some(index), kind as i32, index.oid())? };
         Ok(())
     });

@@ -40,21 +40,18 @@ pub(super) struct Bisection<'a, 's> {
 }
 impl<'a, 's> Bisection<'a, 's> {
     pub(super) fn new(dict: &'a mut DictLookC<'s>) -> Self {
-        // SAFETY: the lookup belongs to an open segment that pins both cache entries.
-        unsafe {
-            let seg = Segment::for_lookup(dict);
-            if !dict.bc_tried {
-                dict.bc_tried = true;
-                if dict.n >= BISECT_MIN && head_cached() {
-                    if dict.bc.is_none() {
-                        dict.bc = sift_cseg_bisect(seg.record(), dict.col);
-                    }
-                    dict.slots = sift_cseg_bisect_slots(seg.record(), dict.col, dict.n);
+        let seg = Segment::for_lookup(dict);
+        if !dict.bc_tried {
+            dict.bc_tried = true;
+            if dict.n >= BISECT_MIN && head_cached() {
+                if dict.bc.is_none() {
+                    dict.bc = sift_cseg_bisect(seg.record(), dict.col);
                 }
+                dict.slots = sift_cseg_bisect_slots(seg.record(), dict.col, dict.n);
             }
-            let slots = dict.slots.unwrap_or_default();
-            Self { seg, slots, dict }
         }
+        let slots = dict.slots.unwrap_or_default();
+        Self { seg, slots, dict }
     }
     fn slot(&self, pos: u32) -> Option<&'a Cell<BisectSlotC>> {
         let mask = self.slots.len().checked_sub(1)?;
@@ -154,48 +151,46 @@ impl<'a, 's> Bisection<'a, 's> {
     }
 }
 pub(super) fn look_find_hash(lr: &mut DictLookC<'_>, needle: &[u8]) -> Result<i64, SiftError> {
-    unsafe {
-        let h = hash_bytes_seeded(needle, 0);
-        let ns = cdict_hash_slots(lr.n);
-        let cb = cdict_hash_cb(lr.n);
-        let fp = (h as u32) & (u32::MAX >> cb);
-        let mut i = cdict_hash_pos(h, ns);
-        let mut win = [0u32; HASH_WINDOW as usize];
-        let seg = Segment::for_lookup(lr);
-        let mut probed = 0u32;
-        loop {
-            if probed >= ns {
-                break;
-            }
-            let k = HASH_WINDOW.min(ns - i);
-            seg.read(lr.hash_at + u64::from(i) * 4, &mut win[..k as usize])?;
-            for &slot in win.iter().take(k as usize) {
-                probed += 1;
-                if slot == 0 {
-                    return Ok(-1);
-                }
-                if (slot >> cb) != fp {
-                    continue;
-                }
-                let code = (slot & (u32::MAX >> (32 - cb))) - 1;
-                if code >= lr.n {
-                    return Err(seg_corrupt(format!(
-                        "The hash of the dictionary of leaf {} names code {code} of {}.",
-                        lr.col, lr.n
-                    )));
-                }
-                let loads = lr.loads;
-                let matched = look_bytes(lr, code)? == needle;
-                let cost = if lr.loads != loads { DICT_ZSTD_COST } else { DICT_READ_COST };
-                sift_cseg_dict_spent(seg.record(), lr.col, cost);
-                if matched {
-                    return Ok(i64::from(code));
-                }
-            }
-            i = if i + k == ns { 0 } else { i + k };
+    let h = hash_bytes_seeded(needle, 0);
+    let ns = cdict_hash_slots(lr.n);
+    let cb = cdict_hash_cb(lr.n);
+    let fp = (h as u32) & (u32::MAX >> cb);
+    let mut i = cdict_hash_pos(h, ns);
+    let mut win = [0u32; HASH_WINDOW as usize];
+    let seg = Segment::for_lookup(lr);
+    let mut probed = 0u32;
+    loop {
+        if probed >= ns {
+            break;
         }
-        Ok(-1)
+        let k = HASH_WINDOW.min(ns - i);
+        seg.read(lr.hash_at + u64::from(i) * 4, &mut win[..k as usize])?;
+        for &slot in win.iter().take(k as usize) {
+            probed += 1;
+            if slot == 0 {
+                return Ok(-1);
+            }
+            if (slot >> cb) != fp {
+                continue;
+            }
+            let code = (slot & (u32::MAX >> (32 - cb))) - 1;
+            if code >= lr.n {
+                return Err(seg_corrupt(format!(
+                    "The hash of the dictionary of leaf {} names code {code} of {}.",
+                    lr.col, lr.n
+                )));
+            }
+            let loads = lr.loads;
+            let matched = look_bytes(lr, code)? == needle;
+            let cost = if lr.loads != loads { DICT_ZSTD_COST } else { DICT_READ_COST };
+            sift_cseg_dict_spent(seg.record(), lr.col, cost);
+            if matched {
+                return Ok(i64::from(code));
+            }
+        }
+        i = if i + k == ns { 0 } else { i + k };
     }
+    Ok(-1)
 }
 pub(super) fn look_contains(
     lr: &mut DictLookC<'_>,

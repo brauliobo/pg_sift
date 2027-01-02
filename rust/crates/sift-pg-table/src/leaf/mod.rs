@@ -271,7 +271,9 @@ pub struct CSiftF2HostOps {
 }
 const _: () = assert!(core::mem::size_of::<CSiftF2HostOps>() == 112);
 unsafe extern "C" fn tbl_reset_shred_keys_rs(_rel: *mut HostRel, store: *const CSiftF2Store) {
-    unsafe { crate::host::sift_col_shred_reset_keys((*store).paths.cast()) };
+    crate::host::sift_col_shred_reset_keys(unsafe {
+        (*store).paths.cast::<sift_pg_col::host::types::SiftColShredAdapter>().as_mut()
+    });
 }
 #[unsafe(no_mangle)]
 pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {

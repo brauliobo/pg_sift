@@ -87,9 +87,10 @@ pub fn maint_unlock_mode(index: &HostRel, mode: c_int) {
 pub extern "C" fn sift_maint_lock(index: Option<&HostRel>, wait: bool) -> bool {
     index.is_some_and(|index| maint_lock_mode(index, wait, EXCLUSIVE_LOCK))
 }
-pub unsafe extern "C" fn sift_maint_unlock(index: *mut HostRel) {
-    // SAFETY: C passes an open index.
-    maint_unlock_mode(unsafe { &*index }, EXCLUSIVE_LOCK);
+pub extern "C" fn sift_maint_unlock(index: Option<&HostRel>) {
+    if let Some(index) = index {
+        maint_unlock_mode(index, EXCLUSIVE_LOCK);
+    }
 }
 pub fn host_mops_is_index_try(ops: &HostMaintOps, index: &HostRel) -> Result<bool, SiftError> {
     pg::is_index(ops, index)

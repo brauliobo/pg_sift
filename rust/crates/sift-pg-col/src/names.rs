@@ -153,8 +153,7 @@ pub fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &SiftNameCha
                 };
 
                 let mut paths = |lp: &str, from: &str, to: &str| {
-                    let (lp, from, to) = (cstring_lossy(lp), cstring_lossy(from), cstring_lossy(to));
-                    opt_str(sift_names_list_option(c"paths".as_ptr(), lp.as_ptr(), from.as_ptr(), to.as_ptr()))
+                    opt_str(sift_names_list_option("paths", lp.as_bytes(), from.as_bytes(), to.as_bytes()))
                 };
                 let mut expr = |w: &str, from: &str, to: &str| {
                     rewrite_expr_try(&cstring_lossy(w), &cstring_lossy(from), &cstring_lossy(to))
@@ -212,7 +211,13 @@ pub fn sift_flip7_names_renamed_options_walk(index: &HostRel, chg: &SiftNameChan
             if p.val.is_null() {
                 continue;
             }
-            let text = sift_rs_names_rewrite_option_for_am(p.name, amname, p.val, info.heap_oid, chg);
+            let text = sift_rs_names_rewrite_option_for_am(
+                sift_pg_base::guard::cstr_or_empty(p.name),
+                sift_pg_base::cstr::opt_c_str(amname).and_then(|s| s.to_str().ok()),
+                sift_pg_base::cstr::c_str(p.val),
+                info.heap_oid,
+                chg,
+            );
             if !text.is_null() {
                 let mut lc_res = out_list;
                 if access::sift_cm_names_append_option(p.name.cast_mut().cast(), text.cast(), &mut lc_res, &mut eb)
@@ -238,7 +243,12 @@ fn rewrite_expr_try(text: &CStr, from: &CStr, to: &CStr) -> Result<*mut c_char, 
             &mut c_p3,
             &mut c_i0,
         ))?;
-        Ok(sift_rs_names_splice_expr(c_p2.cast(), 7, c_p3.cast(), c_i0 as c_int, to.as_ptr()))
+        Ok(if let Some(sql) = sift_pg_base::cstr::opt_c_str(c_p2.cast()) {
+            let locs = sift_pg_base::guard::some_slice(c_p3.cast(), usize::try_from(c_i0).unwrap_or(0)).unwrap_or(&[]);
+            sift_rs_names_splice_expr(sql, 7, locs, to)
+        } else {
+            ptr::null_mut()
+        })
     }
 }
 
@@ -250,7 +260,11 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
     // SAFETY: C caller guarantees `text`, `from`, and `to` are valid C strings.
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = rewrite_expr_try(CStr::from_ptr(text), CStr::from_ptr(from), CStr::from_ptr(to))?;
+            *out = rewrite_expr_try(
+                sift_pg_base::cstr::c_str(text),
+                sift_pg_base::cstr::c_str(from),
+                sift_pg_base::cstr::c_str(to),
+            )?;
             Ok(())
         })
     }
@@ -357,7 +371,8 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 }
                 require_names_args(fcinfo, "sift._names_option", &[(0, "option"), (2, "from_name"), (3, "to_name")])?;
                 let (opt, val, from, to) = (arg_cstr(0)?, arg_cstr(1)?, arg_cstr(2)?, arg_cstr(3)?);
-                let written = sift_names_list_option(opt.as_ptr(), val.as_ptr(), from.as_ptr(), to.as_ptr());
+                let written =
+                    sift_names_list_option(opt.to_str().unwrap_or(""), val.to_bytes(), from.to_bytes(), to.to_bytes());
                 *out = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(if !written.is_null() {
                     written
                 } else {

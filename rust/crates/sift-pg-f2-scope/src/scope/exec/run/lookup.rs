@@ -164,7 +164,7 @@ impl LookupHost {
             for (j, key) in keys.iter().enumerate() {
                 let Some(value) = slot.value(j)? else { return Ok(LookupRead::Skipped) };
                 if key.kind == SCOPE_LKEY_DIM_INT || key.kind == SCOPE_LKEY_MEMBER {
-                    if !crate::host::sift_col_int_datum(slot_column(slot, j)?.type_id, value, &mut row.ints[j]) {
+                    if !crate::host::sift_col_int_datum(slot_column(slot, j)?.type_id, value, Some(&mut row.ints[j])) {
                         return Ok(LookupRead::Unusable);
                     }
                     continue;

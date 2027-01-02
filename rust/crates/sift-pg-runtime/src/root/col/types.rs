@@ -12,7 +12,7 @@ use crate::root::col::abi::{
 };
 use crate::root::col::shape::{sift_col_shape_of, sift_col_shape_values};
 use crate::root::host_alloc_in;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -107,14 +107,14 @@ pub fn sift_col_leaf_store(typid: u32) -> Option<c_int> {
         _ => return None,
     })
 }
-pub unsafe extern "C" fn sift_col_int_datum(typid: u32, d: usize, out: *mut i64) -> bool {
+pub extern "C" fn sift_col_int_datum(typid: u32, d: usize, out: Option<&mut i64>) -> bool {
     let val = match typid {
         INT2OID => (d as i16) as i64,
         INT4OID => (d as i32) as i64,
         INT8OID => d as i64,
         _ => return false,
     };
-    if let Some(op) = unsafe { out.as_mut() } {
+    if let Some(op) = out {
         *op = val;
     }
     true
@@ -132,26 +132,29 @@ pub extern "C" fn sift_col_type_of_oid(typid: u32) -> u8 {
     }
     unsafe { sift_flip7_types_classify_extra(typid) }
 }
-pub unsafe extern "C" fn sift_col_def_typid(desc: *const sift_abi::PgTupleDesc, def: *const SiftColDef) -> u32 {
-    unsafe {
-        let Some(d) = def.as_ref() else {
-            return 0;
-        };
-        if def_arrlen_lane(&*d) {
-            return INT4OID;
-        }
-        if (d.flags & SIFT_COLD_DERIVED) != 0 {
-            return type_of_tag(d.col_type);
-        }
-        let path_empty = d.path_bytes().is_empty();
-        if d.attno > 0 && (path_empty || d.lane > 0) {
-            return pg_global::result_out(0, |out| {
-                *out = sift_flip7_types_desc_att_base_oid(&*desc, d.attno as i32)?;
-                Ok(())
-            });
-        }
-        type_of_tag(d.col_type)
+pub extern "C" fn sift_col_def_typid(desc: Option<&sift_abi::PgTupleDesc>, def: Option<&SiftColDef>) -> u32 {
+    let Some(d) = def else {
+        return 0;
+    };
+    if def_arrlen_lane(d) {
+        return INT4OID;
     }
+    if (d.flags & SIFT_COLD_DERIVED) != 0 {
+        return type_of_tag(d.col_type);
+    }
+    let path_empty = unsafe { d.path_bytes() }.is_empty();
+    if d.attno > 0
+        && (path_empty || d.lane > 0)
+        && let Some(desc) = desc
+    {
+        return unsafe {
+            pg_global::result_out(0, |out| {
+                *out = sift_flip7_types_desc_att_base_oid(desc, d.attno as i32)?;
+                Ok(())
+            })
+        };
+    }
+    type_of_tag(d.col_type)
 }
 pub extern "C" fn sift_col_leaf_path(desc: Option<&sift_abi::PgTupleDesc>, def: Option<&SiftColDef>) -> *mut c_char {
     let Some(d) = def else {
@@ -173,10 +176,8 @@ pub extern "C" fn sift_col_leaf_path(desc: Option<&sift_abi::PgTupleDesc>, def: 
     }
 }
 pub extern "C" fn sift_col_leaf_type(desc: Option<&sift_abi::PgTupleDesc>, def: Option<&SiftColDef>) -> *mut c_char {
-    let desc_ptr = desc.map_or(ptr::null(), ptr::from_ref);
-    let def_ptr = def.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        let typid = sift_col_def_typid(desc_ptr, def_ptr);
+        let typid = sift_col_def_typid(desc, def);
         let base = pg_global::result_out(ptr::null_mut(), |out| {
             *out = sift_flip7_types_format_type(typid)?;
             Ok(())
@@ -190,20 +191,21 @@ pub extern "C" fn sift_col_leaf_type(desc: Option<&sift_abi::PgTupleDesc>, def: 
         host_strdup_bytes(ptr::null_mut(), formatted.as_bytes())
     }
 }
-pub unsafe extern "C" fn sift_col_numeric_scale(att: *const c_void, scale: *mut u8) -> bool {
-    unsafe {
-        let att = &*att.cast::<sift_pg_sys::pg::FormData_pg_attribute>();
-        let mut typmod = att.atttypmod;
-        sift_pg_sys::pg::getBaseTypeAndTypmod(att.atttypid, &mut typmod);
-        let (form, s) = numeric_form(typmod);
-        if form != NumericForm::Narrow {
-            return false;
-        }
-        if let Some(sp) = scale.as_mut() {
-            *sp = s;
-        }
-        true
+pub extern "C" fn sift_col_numeric_scale(
+    att: Option<&sift_pg_sys::pg::FormData_pg_attribute>,
+    scale: Option<&mut u8>,
+) -> bool {
+    let Some(att) = att else { return false };
+    let mut typmod = att.atttypmod;
+    unsafe { sift_pg_sys::pg::getBaseTypeAndTypmod(att.atttypid, &mut typmod) };
+    let (form, s) = numeric_form(typmod);
+    if form != NumericForm::Narrow {
+        return false;
     }
+    if let Some(sp) = scale {
+        *sp = s;
+    }
+    true
 }
 pub extern "C" fn sift_col_is_array_type(typid: u32) -> bool {
     unsafe { sift_flip7_types_is_array(typid) }
@@ -234,71 +236,69 @@ fn make_lanes(attname: &str, defs: &mut [SiftColDef], lanes: usize) -> c_int {
         lanes as i32
     }
 }
-pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr: c_int) -> c_int {
-    unsafe {
-        if att.is_null() || defs.is_null() {
-            return 0;
-        }
-        let (typid, typmod, attname) = sift_flip7_types_att_info(&*att.cast());
-        let attname = attname.to_str().unwrap_or("");
-        sift_pg_base::zero::zero_slice(defs, SIFT_COL_MAX_LANES);
-        let slice = sift_pg_base::guard::opt_slice_mut(defs, SIFT_COL_MAX_LANES);
-        slice[0].col_type = sift_col_type_of_oid(typid);
-        slice[0].store = SIFT_COLS_INT;
-        match typid {
-            CASHOID | TIMEOID => {
-                return make_lanes(attname, slice, 1);
-            }
-            INTERVALOID => {
-                return make_lanes(attname, slice, 3);
-            }
-            NUMERICOID => {
-                let (form, scale) = numeric_form(typmod);
-                slice[0].scale = scale;
-                return match form {
-                    NumericForm::Narrow => make_lanes(attname, slice, 1),
-                    NumericForm::Wide => make_lanes(attname, slice, 2),
-                    NumericForm::Image => {
-                        slice[0].store = SIFT_COLS_STR;
-                        make_lanes(attname, slice, 2)
-                    }
-                };
-            }
-            _ => {}
-        }
-        let store = match typid {
-            BPCHAROID | NAMEOID => Some(SIFT_COLS_STR as c_int),
-            _ => sift_col_leaf_store(typid),
-        };
-        if let Some(store) = store {
-            slice[0].store = store as u8;
-            slice[0].flags = if typid == BPCHAROID && typmod < 0 { SIFT_COLD_LOSSY } else { 0 };
+pub fn sift_col_att_leaves(
+    att: &sift_pg_sys::pg::FormData_pg_attribute,
+    slice: &mut [SiftColDef; SIFT_COL_MAX_LANES],
+    arr: c_int,
+) -> c_int {
+    let (typid, typmod, attname) = sift_flip7_types_att_info(att);
+    let attname = attname.to_str().unwrap_or("");
+    slice.fill(SiftColDef::default());
+    slice[0].col_type = sift_col_type_of_oid(typid);
+    slice[0].store = SIFT_COLS_INT;
+    match typid {
+        CASHOID | TIMEOID => {
             return make_lanes(attname, slice, 1);
         }
-        if slice[0].col_type == SIFT_COLT_ENUM {
-            return make_lanes(attname, slice, 1);
-        }
-        let shape = sift_col_shape_of(typid);
-        if shape != 0 {
-            slice[0].store = SIFT_COLS_STR;
-            slice[0].flags = SIFT_COLD_SHAPE | if shape == SIFT_COL_SHAPE_INET { SIFT_COLD_NET } else { 0 };
+        INTERVALOID => {
             return make_lanes(attname, slice, 3);
         }
-        if slice[0].col_type == SIFT_COLT_UUID || slice[0].col_type == SIFT_COLT_BYTEA || def_is_image(&slice[0]) {
-            slice[0].store = SIFT_COLS_STR;
-            if arr != 0 && sift_col_is_array_type(typid) {
-                if arr == SIFT_COL_ARR_NOIMAGE {
-                    slice[0].flags = SIFT_COLD_LOSSY | SIFT_COLD_NOIMAGE;
+        NUMERICOID => {
+            let (form, scale) = numeric_form(typmod);
+            slice[0].scale = scale;
+            return match form {
+                NumericForm::Narrow => make_lanes(attname, slice, 1),
+                NumericForm::Wide => make_lanes(attname, slice, 2),
+                NumericForm::Image => {
+                    slice[0].store = SIFT_COLS_STR;
+                    make_lanes(attname, slice, 2)
                 }
-                return make_lanes(attname, slice, SIFT_COL_ARRLEN_LANES);
-            }
-            return make_lanes(attname, slice, 1);
+            };
         }
-        slice[0].col_type = SIFT_COLT_OTHER;
-        slice[0].store = SIFT_COLS_STR;
-        slice[0].flags = SIFT_COLD_LOSSY;
-        make_lanes(attname, slice, 1)
+        _ => {}
     }
+    let store = match typid {
+        BPCHAROID | NAMEOID => Some(SIFT_COLS_STR as c_int),
+        _ => sift_col_leaf_store(typid),
+    };
+    if let Some(store) = store {
+        slice[0].store = store as u8;
+        slice[0].flags = if typid == BPCHAROID && typmod < 0 { SIFT_COLD_LOSSY } else { 0 };
+        return make_lanes(attname, slice, 1);
+    }
+    if slice[0].col_type == SIFT_COLT_ENUM {
+        return make_lanes(attname, slice, 1);
+    }
+    let shape = sift_col_shape_of(typid);
+    if shape != 0 {
+        slice[0].store = SIFT_COLS_STR;
+        slice[0].flags = SIFT_COLD_SHAPE | if shape == SIFT_COL_SHAPE_INET { SIFT_COLD_NET } else { 0 };
+        return make_lanes(attname, slice, 3);
+    }
+    if slice[0].col_type == SIFT_COLT_UUID || slice[0].col_type == SIFT_COLT_BYTEA || def_is_image(&slice[0]) {
+        slice[0].store = SIFT_COLS_STR;
+        if arr != 0 && sift_col_is_array_type(typid) {
+            if arr == SIFT_COL_ARR_NOIMAGE {
+                slice[0].flags = SIFT_COLD_LOSSY | SIFT_COLD_NOIMAGE;
+            }
+            return make_lanes(attname, slice, SIFT_COL_ARRLEN_LANES);
+        }
+        return make_lanes(attname, slice, 1);
+    }
+    slice[0].col_type = SIFT_COLT_OTHER;
+    slice[0].store = SIFT_COLS_STR;
+    slice[0].flags = SIFT_COLD_LOSSY;
+    make_lanes(attname, slice, 1)
 }
 pub fn sift_col_numeric_key_exact(scale: c_int, value: usize) -> Option<i64> {
     // SAFETY: the payload is read within its length.
@@ -353,50 +353,45 @@ pub fn sift_col_numeric_key_exact(scale: c_int, value: usize) -> Option<i64> {
         Some(res)
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_col_numeric_key_fits(scale: c_int, value: usize) -> bool {
+#[inline]
+fn pg_out<T: Copy>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
-        pg_global::result_out(false, |out| {
-            *out = sift_flip7_types_numeric_fits(scale, value)?;
+        pg_global::result_out(default, |out| {
+            *out = f()?;
             Ok(())
         })
     }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_col_numeric_key_fits(scale: c_int, value: usize) -> bool {
+    pg_out(false, || sift_flip7_types_numeric_fits(scale, value))
 }
 pub extern "C" fn sift_col_numeric_leaf_key(scale: c_int, value: usize, key: Option<&mut i64>) -> bool {
     let Some(key) = key else { return false };
-    unsafe {
-        pg_global::result_out(false, |out| {
-            if let Some(found) = numeric_leaf_key(scale, value)? {
-                *key = found;
-                *out = true;
-            }
-            Ok(())
-        })
-    }
+    pg_out(false, || {
+        if let Some(found) = numeric_leaf_key(scale, value)? {
+            *key = found;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    })
 }
 fn numeric_leaf_key(scale: c_int, value: usize) -> Result<Option<i64>, SiftError> {
     const LIM: i64 = 1_000_000_000_000_000_000;
-    // SAFETY: the value is a numeric of the leaf.
-    {
-        if sift_flip7_types_numeric_is_special_or_scale(value, scale)? {
-            return Ok(None);
-        }
-        if let Some(key) = sift_col_numeric_key_exact(scale, value) {
-            return Ok((key > -LIM && key < LIM).then_some(key));
-        }
-        if !sift_flip7_types_numeric_fits(scale, value)? {
-            return Ok(None);
-        }
-        Ok(Some(sift_flip7_types_numeric_key_slow(scale, value, 0)?))
+    if sift_flip7_types_numeric_is_special_or_scale(value, scale)? {
+        return Ok(None);
     }
+    if let Some(key) = sift_col_numeric_key_exact(scale, value) {
+        return Ok((key > -LIM && key < LIM).then_some(key));
+    }
+    if !sift_flip7_types_numeric_fits(scale, value)? {
+        return Ok(None);
+    }
+    Ok(Some(sift_flip7_types_numeric_key_slow(scale, value, 0)?))
 }
 pub extern "C" fn sift_col_key_numeric(scale: c_int, key: i64) -> usize {
-    unsafe {
-        pg_global::result_out(0, |out| {
-            *out = sift_flip7_types_key_numeric(scale, key)?;
-            Ok(())
-        })
-    }
+    pg_out(0, || sift_flip7_types_key_numeric(scale, key))
 }
 pub extern "C" fn sift_col_numeric_wide_key(
     scale: c_int,
@@ -406,47 +401,31 @@ pub extern "C" fn sift_col_numeric_wide_key(
     lo: Option<&mut i64>,
 ) -> c_int {
     let (Some(hi), Some(lo)) = (hi, lo) else { return 0 };
-    unsafe {
-        pg_global::result_out(0, |out| {
-            let (status, lanes) = sift_flip7_types_numeric_wide_key(scale, value, round)?;
-            if let Some(pair) = lanes {
-                [*hi, *lo] = pair;
-            }
-            *out = status;
-            Ok(())
-        })
-    }
+    pg_out(0, || {
+        let (status, lanes) = sift_flip7_types_numeric_wide_key(scale, value, round)?;
+        if let Some(pair) = lanes {
+            [*hi, *lo] = pair;
+        }
+        Ok(status)
+    })
 }
 pub extern "C" fn sift_col_w128_numeric(v: i128, scale: c_int) -> usize {
     let hi = (v >> 64) as i64;
     let lo = (v as u64) as i64;
-    unsafe {
-        pg_global::result_out(0, |out| {
-            *out = sift_flip7_types_w128_numeric(hi, lo, scale)?;
-            Ok(())
-        })
-    }
+    pg_out(0, || sift_flip7_types_w128_numeric(hi, lo, scale))
 }
 pub extern "C" fn sift_col_numeric_image(value: usize, len: Option<&mut u32>, dscale: Option<&mut i32>) -> *mut u8 {
     let (Some(len), Some(dscale)) = (len, dscale) else { return ptr::null_mut() };
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            use sift_pg_base::pg::{McxtOps, McxtRef};
-            let (img, scale) = sift_flip7_types_numeric_image(value, McxtRef::from_raw(ptr::null_mut()))?;
-            *out = img.as_mut_ptr();
-            *len = img.len() as u32;
-            *dscale = scale;
-            Ok(())
-        })
-    }
+    pg_out(ptr::null_mut(), || {
+        use sift_pg_base::pg::{McxtOps, McxtRef};
+        let (img, scale) = unsafe { sift_flip7_types_numeric_image(value, McxtRef::from_raw(ptr::null_mut()))? };
+        *len = img.len() as u32;
+        *dscale = scale;
+        Ok(img.as_mut_ptr())
+    })
 }
 pub extern "C" fn sift_col_nan_numeric() -> usize {
-    unsafe {
-        pg_global::result_out(0, |out| {
-            *out = sift_flip7_types_nan_numeric()?;
-            Ok(())
-        })
-    }
+    pg_out(0, sift_flip7_types_nan_numeric)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numeric_exception(xp: *const c_char, xplen: u32) -> usize {

@@ -35,12 +35,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_maint_here_available: sift_pg_runtime::maint::runtime::sift_maint_here_available,
     sift_maint_note_derived_building: sift_pg_runtime::maint::table::sift_maint_note_derived_building,
     sift_maint_objects: sift_pg_runtime::maint::runtime_loops::sift_maint_objects,
-    sift_maint_page_write_cost: |rel, pages| unsafe {
-        sift_pg_runtime::maint::runtime_loops::sift_maint_page_write_cost(
-            rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr),
-            pages,
-        )
-    },
+    sift_maint_page_write_cost: sift_pg_runtime::maint::runtime_loops::sift_maint_page_write_cost,
     sift_maint_set_phase: sift_pg_runtime::maint::runtime_loops::sift_maint_set_phase,
     sift_maint_skip: sift_pg_runtime::maint::runtime_loops::sift_maint_skip,
     sift_maint_stage: sift_pg_runtime::maint::runtime_loops::sift_maint_stage,

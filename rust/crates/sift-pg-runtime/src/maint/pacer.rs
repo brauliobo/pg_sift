@@ -416,9 +416,8 @@ pub fn sift_pacer_set_worker_state(delay: c_int, rate: c_int, bucket_rel: u32, q
         loc.queue_rel = qrel;
     });
 }
-pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: C passes an open relation.
-    let rel = unsafe { &*rel };
+pub extern "C" fn sift_maint_worker_options(rel: Option<&sift_abi::HostRel>) -> bool {
+    let Some(rel) = rel else { return false };
     let opts = *maint_opts(rel);
     let brel = if opts.wal_rate < 0 { 0 } else { rel.oid() };
     let qrel = PACER_LOC.with(|l| l.borrow().queue_rel);

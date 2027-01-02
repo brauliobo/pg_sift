@@ -180,10 +180,10 @@ pub fn sift_r3_opt_check_syntax_try(validator_id: c_int, text: Option<&CStr>) ->
             15 => {
                 let vb = sift_pg_base::cstr::cstr_bytes(v);
                 let sp = if let Some(rest) = vb.strip_prefix(b"auto:") {
-                    let off = 5 + rest.iter().take_while(|&&b| b == b' ').count();
-                    v.add(off)
+                    let off = rest.iter().take_while(|&&b| b == b' ').count();
+                    &rest[off..]
                 } else {
-                    v
+                    vb
                 };
                 let cleaned = sift_col_shred_strip_image_marks(sp);
                 let mut spec = ptr::null_mut();

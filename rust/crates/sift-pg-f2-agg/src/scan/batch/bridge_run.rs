@@ -402,7 +402,11 @@ pub(super) fn batch_finish(s: &mut CF2Src, n: c_int, out: &mut CSiftAggBatch) ->
                 }
             }
             if let Some((lo, hi)) = range {
-                (crate::host().zone_cover)(s.quals.zone.cast(), lo, hi);
+                (crate::host().zone_cover)(
+                    s.quals.zone.cast::<sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff>().as_mut(),
+                    lo,
+                    hi,
+                );
             }
         }
         let mut vf = leaf::preaggregate::AggVexprFilter::new(

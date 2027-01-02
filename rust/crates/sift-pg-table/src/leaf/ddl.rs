@@ -431,7 +431,10 @@ pub fn ddl_before_try(
                 }
             } else if sub == AT_REMOVE_COLUMN {
                 for &(nm, val) in &topts {
-                    if sift_names_option_names_column(nm.as_ptr(), val, rid, cname) {
+                    if let (Some(val_cs), Some(col_cs)) =
+                        (sift_pg_base::cstr::opt_c_str(val), sift_pg_base::cstr::opt_c_str(cname))
+                        && sift_names_option_names_column(nm.to_str().unwrap_or(""), val_cs, rid, col_cs)
+                    {
                         return Ok(DdlBeforeErr {
                             kind: 1,
                             col: cname,

@@ -369,8 +369,7 @@ fn look_at(seg: Segment<'_>, col: c_int, off: u64, len: u64) -> Result<Option<&D
             validate_dict_hash_and_sig(seg, lr, hashed, hash_at, off, len, end, col)?;
             lr.searchable = true;
             if lr.n >= BISECT_MIN && head_cached() {
-                // SAFETY: `seg` is an open segment; `sift_cseg_bisect` returns null or a cache entry.
-                lr.bc = unsafe { sift_cseg_bisect(seg.record(), col) };
+                lr.bc = sift_cseg_bisect(seg.record(), col);
                 if let Some(bcr) = lr.bc {
                     bcr.head.set(DictLookHeadC {
                         n: lr.n,
@@ -426,8 +425,7 @@ fn validate_dict_hash_and_sig(
 }
 fn read_lookup(seg: Segment<'_>, col: c_int) -> Result<Option<&DictLookup<'_>>, SiftError> {
     if head_cached() {
-        // SAFETY: the cache pins the bisect entry for this segment on the backend thread.
-        let cached = unsafe { sift_cseg_bisect_find(seg.record(), col) };
+        let cached = sift_cseg_bisect_find(seg.record(), col);
         if let Some(bc) = cached.filter(|bc| bc.have_head.get()) {
             return look_from_head(seg, col, bc).map(Some);
         }

@@ -85,10 +85,8 @@ fn cal_cover_range(
     } else {
         i64::MAX - 1
     };
-    unsafe {
-        zone_cover(zone, qlo, qhi);
-        hi >= zone.reach - 2 * USECS_PER_DAY
-    }
+    zone_cover(Some(zone), qlo, qhi);
+    hi >= zone.reach - 2 * USECS_PER_DAY
 }
 fn cal_cover_ts(zone: Option<&mut ZoneOff>, vals: &[i64], chk: &[u64], pad_back: i64, pad_fwd: i64) -> bool {
     cal_cover_range(zone, chk, vals.len(), |i| (!cal_is_special_ts(vals[i])).then_some(vals[i]), pad_back, pad_fwd)
@@ -135,7 +133,7 @@ pub(crate) fn vcal_date_to_ts_impl(
                 if !cal_bit(chk, i) || cal_is_special_ts(*slot) || !(CAL_DATE_TS_FIRST..CAL_DATE_TS_END).contains(&av) {
                     continue;
                 }
-                let cur = *slot - zone_local_offset(z, *slot);
+                let cur = *slot - zone_local_offset(Some(z), *slot);
                 *slot = cur;
                 if !cal_is_special_ts(cur) && !is_valid_timestamp(cur) && (first < 0 || (i as i32) < first) {
                     first = i as i32;
@@ -184,7 +182,7 @@ pub(crate) fn vcal_date_trunc_impl(
         if let Some(z) = zone.as_deref_mut() {
             for (i, &av) in vals[..count].iter().enumerate() {
                 if cal_bit(chk, i) && !cal_is_special_ts(av) {
-                    offs[i] = zone_offset_at(z, av);
+                    offs[i] = zone_offset_at(Some(z), av);
                     local_in[i] = av + offs[i];
                 } else {
                     local_in[i] = av;
@@ -206,7 +204,7 @@ pub(crate) fn vcal_date_trunc_impl(
                 if cal_is_special_ts(dv) || !cal_bit(chk, i) {
                     continue;
                 }
-                let back = if unit >= SVU_DAY { zone_local_offset(z, dv) } else { off_i };
+                let back = if unit >= SVU_DAY { zone_local_offset(Some(z), dv) } else { off_i };
                 let res = dv - back;
                 *slot = res;
                 if res < CAL_MIN_TS_US && first < 0 {
@@ -235,7 +233,11 @@ pub(crate) fn vcal_extract_impl(
                     if let Some(z) = zone.as_deref_mut() {
                         let mut local_in = [0i64; VEC_LEN];
                         for (i, (slot, &v)) in local_in.iter_mut().zip(&ts_s[..count]).enumerate() {
-                            *slot = if cal_bit(chk, i) && !cal_is_special_ts(v) { v + zone_offset_at(z, v) } else { v };
+                            *slot = if cal_bit(chk, i) && !cal_is_special_ts(v) {
+                                v + zone_offset_at(Some(z), v)
+                            } else {
+                                v
+                            };
                         }
                         sift_rs_vcal_extract(
                             out.data_mut_ptr().cast(),

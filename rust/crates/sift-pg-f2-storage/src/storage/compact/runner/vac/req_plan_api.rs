@@ -71,7 +71,7 @@ pub(crate) fn vac_maint_enq_one_try(req: &mut CMaintReq, is_prepare: bool) -> Re
                 if is_prepare {
                     req.prepared_xid = GetTopTransactionIdIfAny();
                 }
-                let res = (crate::host::bindings().maint.sift_maint_enqueue_here)(req) as i32;
+                let res = (crate::host::bindings().maint.sift_maint_enqueue_here)(Some(req)) as i32;
                 if res == REQUEST_QUEUED || res == REQUEST_UPGRADED || res == REQUEST_EVICTED {
                     sift_f2v_stat_add(MAINT_REQUEST_STAT, 1);
                 }

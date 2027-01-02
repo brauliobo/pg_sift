@@ -32,7 +32,7 @@ rs_safe fn sift_col_shred_leaf(
     def: &mut sift_pg_base::abi::sift_types::SiftColDef,
 );
 rs_safe fn sift_col_shred_nleaves(a: &SiftColShredAdapter, attno: c_int) -> c_int;
-c_unsafe fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter);
+c_safe fn sift_col_shred_reset_keys(a: Option<&mut SiftColShredAdapter>);
 c_safe fn sift_dsm_why() -> *const c_char;
 c_safe fn sift_f2_pace_pages(npages: u64);
 rs_safe fn sift_f2_pace_reset();
@@ -65,11 +65,11 @@ c_safe fn sift_mem_release_os(freed_bytes: usize);
 c_safe fn sift_mem_trim_if_free(min_free_bytes: usize);
 c_safe fn sift_mem_trim_os();
 c_unsafe fn sift_mem_used(t: *mut CMemTracker) -> usize;
-rs_unsafe fn sift_names_option_names_column(
-    option: *const c_char,
-    text: *const c_char,
+rs_safe fn sift_names_option_names_column(
+    option: &str,
+    text: &core::ffi::CStr,
     host: u32,
-    column: *const c_char,
+    column: &core::ffi::CStr,
 ) -> bool;
 rs_safe fn sift_new_relation_format_major() -> u16;
 rs_safe fn sift_pacer_note_lock_yield(rel: u32);

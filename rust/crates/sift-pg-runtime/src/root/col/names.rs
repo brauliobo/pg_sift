@@ -25,35 +25,29 @@ pub extern "C" fn sift_rs_names_before_clear() {
         st.name.clear();
     }
 }
-pub unsafe fn sift_rs_names_before_set(relid: u32, schema: *const c_char, name: *const c_char) {
-    unsafe {
-        if let Ok(mut st) = BEFORE_STATE.lock() {
-            st.relid = relid;
-            st.schema.clear();
-            st.name.clear();
-            if !schema.is_null() {
-                st.schema.extend_from_slice(CStr::from_ptr(schema).to_bytes());
-            }
-            if !name.is_null() {
-                st.name.extend_from_slice(CStr::from_ptr(name).to_bytes());
-            }
+pub fn sift_rs_names_before_set(relid: u32, schema: Option<&CStr>, name: Option<&CStr>) {
+    if let Ok(mut st) = BEFORE_STATE.lock() {
+        st.relid = relid;
+        st.schema.clear();
+        st.name.clear();
+        if let Some(s) = schema {
+            st.schema.extend_from_slice(s.to_bytes());
+        }
+        if let Some(n) = name {
+            st.name.extend_from_slice(n.to_bytes());
         }
     }
 }
-pub unsafe fn sift_rs_names_before_get(relid: u32, schema_out: *mut *mut c_char, name_out: *mut *mut c_char) -> bool {
+pub fn sift_rs_names_before_get(relid: u32) -> Option<(*mut c_char, *mut c_char)> {
     let Ok(st) = BEFORE_STATE.lock() else {
-        return false;
+        return None;
     };
     if st.relid == 0 || st.relid != relid {
-        return false;
+        return None;
     }
-    unsafe {
-        let s = host_strdup_bytes(ptr::null_mut(), &st.schema);
-        let n = host_strdup_bytes(ptr::null_mut(), &st.name);
-        sift_pg_base::guard::write_opt(schema_out, s);
-        sift_pg_base::guard::write_opt(name_out, n);
-    }
-    true
+    let s = unsafe { host_strdup_bytes(ptr::null_mut(), &st.schema) };
+    let n = unsafe { host_strdup_bytes(ptr::null_mut(), &st.name) };
+    Some((s, n))
 }
 #[inline]
 fn ident_char(b: u8) -> bool {
@@ -76,46 +70,32 @@ fn ident_end(sql: &[u8], mut p: usize) -> usize {
     p += sql.get(p..).map_or(0, |s| s.iter().take_while(|&&b| ident_char(b)).count());
     p
 }
-pub unsafe fn sift_rs_names_splice_expr(
-    sql: *const c_char,
-    prefix_len: usize,
-    locs: *const c_int,
-    nlocs: c_int,
-    to: *const c_char,
-) -> *mut c_char {
-    unsafe {
-        if sql.is_null() || to.is_null() {
-            return ptr::null_mut();
+pub fn sift_rs_names_splice_expr(sql: &CStr, prefix_len: usize, locs: &[c_int], to: &CStr) -> *mut c_char {
+    let sql_bytes = sql.to_bytes();
+    let quoted_to = sift_flip7_quote_identifier(to);
+    let mut sorted_locs: Vec<usize> = locs.iter().filter_map(|&v| usize::try_from(v).ok()).collect();
+    sorted_locs.sort_unstable();
+    let mut out = Vec::with_capacity(sql_bytes.len() + 32);
+    let mut at = 0usize;
+    for loc in sorted_locs {
+        if loc > sql_bytes.len() {
+            continue;
         }
-        let sql_bytes = CStr::from_ptr(sql).to_bytes();
-        let quoted_to = sift_flip7_quote_identifier(CStr::from_ptr(to));
-        let mut sorted_locs: Vec<usize> = sift_pg_base::guard::opt_slice(locs, usize::try_from(nlocs).unwrap_or(0))
-            .iter()
-            .filter_map(|&v| usize::try_from(v).ok())
-            .collect();
-        sorted_locs.sort_unstable();
-        let mut out = Vec::with_capacity(sql_bytes.len() + 32);
-        let mut at = 0usize;
-        for loc in sorted_locs {
-            if loc > sql_bytes.len() {
-                continue;
-            }
-            let mut last = loc;
-            let mut end = ident_end(sql_bytes, last);
-            while sql_bytes.get(end) == Some(&b'.') {
-                last = end + 1;
-                end = ident_end(sql_bytes, last);
-            }
-            if last >= at && last <= sql_bytes.len() {
-                out.extend_from_slice(&sql_bytes[at..last]);
-                out.extend_from_slice(quoted_to.as_bytes());
-                at = end;
-            }
+        let mut last = loc;
+        let mut end = ident_end(sql_bytes, last);
+        while sql_bytes.get(end) == Some(&b'.') {
+            last = end + 1;
+            end = ident_end(sql_bytes, last);
         }
-        if at <= sql_bytes.len() {
-            out.extend_from_slice(&sql_bytes[at..]);
+        if last >= at && last <= sql_bytes.len() {
+            out.extend_from_slice(&sql_bytes[at..last]);
+            out.extend_from_slice(quoted_to.as_bytes());
+            at = end;
         }
-        let slice = if prefix_len <= out.len() { &out[prefix_len..] } else { &out[..] };
-        host_strdup_bytes(ptr::null_mut(), slice)
     }
+    if at <= sql_bytes.len() {
+        out.extend_from_slice(&sql_bytes[at..]);
+    }
+    let slice = if prefix_len <= out.len() { &out[prefix_len..] } else { &out[..] };
+    unsafe { host_strdup_bytes(ptr::null_mut(), slice) }
 }

@@ -76,7 +76,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             if !isjson {
                 let keeps_img = !r.shred.is_null() && sift_col_shred_keeps_image(&*r.shred.cast(), a);
                 let arr_mode = sift_col_am::am_orch::att_array_lane_mode(arrlen_mode as c_int, kshred, keeps_img);
-                k0 = sift_col_att_leaves(att_ptr.cast(), lanes.as_mut_ptr(), arr_mode);
+                k0 = sift_col_att_leaves(&*att_ptr.cast(), &mut lanes, arr_mode);
                 if kshred > 0 {
                     sift_col_shred_set_base(&mut *r.shred.cast(), a, k0);
                 }

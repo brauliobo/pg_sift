@@ -47,7 +47,7 @@ c_unsafe fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize);
 rs_safe fn sift_shm_tid_lease_acquire(loc: &sift_shm::RelFileLocator) -> Result<Option<(i32, u64)>, SiftError>;
 rs_safe fn sift_shm_tid_lease_release(id: (i32, u64));
 rs_safe fn sift_shm_tid_vm_changes(loc: &sift_shm::RelFileLocator, stripe: u32, record: bool) -> Result<u64, SiftError>;
-c_unsafe fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64;
+c_safe fn sift_standby_safe_horizon(index: Option<&sift_abi::HostRel>, urgent_freeze: bool) -> u64;
 c_unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut sift_abi::HostMemCtx) -> bool;
 c_safe fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void);
 c_safe fn sift_tbl_pop_new_format();

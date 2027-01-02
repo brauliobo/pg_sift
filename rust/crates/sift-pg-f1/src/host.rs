@@ -231,7 +231,7 @@ rs_unsafe fn vis_visible_blocks(v: &mut CSiftVis, blocks: &[u32], bits: &mut [u6
 #[cfg(feature = "host-pg")]
 rs_unsafe fn vis_range_visible(v: &mut CSiftVis, lo: u32, hi: u32) -> Result<bool, SiftError>;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_maint_unlock(index: *mut HostRel);
+c_safe fn sift_maint_unlock(index: Option<&HostRel>);
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_maint_standby_info() -> bool;
 #[cfg(feature = "host-pg")]
@@ -245,27 +245,27 @@ c_safe fn sift_cdict_cache_budget() -> usize;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_cdict_parsed_bytes(nbytes: usize, n: u32) -> usize;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cdict_retire(index: &HostRel, snap: &CSiftDirSnapshot);
+rs_safe fn sift_cdict_retire(index: &HostRel, snap: &CSiftDirSnapshot);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_bisect<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a SiftCBisectC>;
+rs_safe fn sift_cseg_bisect<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a SiftCBisectC>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_bisect_find<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a SiftCBisectC>;
+rs_safe fn sift_cseg_bisect_find<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a SiftCBisectC>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_bisect_slots<'a>(seg: &'a SiftColSegmentC, col: i32, n: u32) -> Option<&'a [Cell<BisectSlotC>]>;
+rs_safe fn sift_cseg_bisect_slots<'a>(seg: &'a SiftColSegmentC, col: i32, n: u32) -> Option<&'a [Cell<BisectSlotC>]>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_dict_asked(seg: &SiftColSegmentC, col: i32) -> u32;
+rs_safe fn sift_cseg_dict_asked(seg: &SiftColSegmentC, col: i32) -> u32;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_dict_heavy(seg: &SiftColSegmentC, col: i32, spent: u64);
+rs_safe fn sift_cseg_dict_heavy(seg: &SiftColSegmentC, col: i32, spent: u64);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_dict_nokeep(seg: &SiftColSegmentC, col: i32) -> bool;
+rs_safe fn sift_cseg_dict_nokeep(seg: &SiftColSegmentC, col: i32) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_dict_peek<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a Cell<SiftCDictC>>;
+rs_safe fn sift_cseg_dict_peek<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a Cell<SiftCDictC>>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_dict_spent(seg: &SiftColSegmentC, col: i32, add: u64) -> u64;
+rs_safe fn sift_cseg_dict_spent(seg: &SiftColSegmentC, col: i32, add: u64) -> u64;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_gordh_find<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a Cell<SegGOrdHeadC>>;
+rs_safe fn sift_cseg_gordh_find<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a Cell<SegGOrdHeadC>>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_gordh_grew(seg: &SiftColSegmentC, col: i32, bytes: usize);
+rs_safe fn sift_cseg_gordh_grew(seg: &SiftColSegmentC, col: i32, bytes: usize);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_cseg_gordh_keep(seg: &SiftColSegmentC, col: i32, cx: *mut HostMemCtx, h: &Cell<SegGOrdHeadC>);
 #[cfg(feature = "host-pg")]
@@ -275,17 +275,17 @@ rs_unsafe fn sift_cseg_head_keep(index: &HostRel, entry: &CSiftSegEntry, cx: *mu
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_cseg_lens_find<'a>(seg: &'a SiftColSegmentC, unit: u32, col: i32, arena: *mut HostMemCtx) -> Option<&'a SiftCLensC>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_lens_keep(seg: &SiftColSegmentC, unit: u32, col: i32, counts: &[u32], nelems: u32);
+rs_safe fn sift_cseg_lens_keep(seg: &SiftColSegmentC, unit: u32, col: i32, counts: &[u32], nelems: u32);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_pts_find<'a>(seg: &'a SiftColSegmentC) -> Option<&'a CachedPoints>;
+rs_safe fn sift_cseg_pts_find<'a>(seg: &'a SiftColSegmentC) -> Option<&'a CachedPoints>;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_cseg_pts_keep(seg: &SiftColSegmentC, cx: *mut HostMemCtx, p: &CachedPoints);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_sets_find<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a OpenSets<'a>>;
+rs_safe fn sift_cseg_sets_find<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a OpenSets<'a>>;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_cseg_sets_keep(seg: &SiftColSegmentC, col: i32, cx: *mut HostMemCtx, sets: &OpenSets<'_>);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_cseg_zones_find<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a Zones<'a>>;
+rs_safe fn sift_cseg_zones_find<'a>(seg: &'a SiftColSegmentC, col: i32) -> Option<&'a Zones<'a>>;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_cseg_zones_keep(seg: &SiftColSegmentC, col: i32, cx: *mut HostMemCtx, z: &Zones<'_>);
 #[cfg(feature = "host-pg")]
@@ -294,7 +294,7 @@ rs_safe fn sift_stream_dict_count(delta: i32);
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_col_shred_leaf(a: &SiftColShredAdapter, attno: i32, i: i32, def: &mut SiftColDef);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_col_def_typid(desc: &PgTupleDesc, def: &SiftColDef) -> u32;
+rs_safe fn sift_col_def_typid(desc: &PgTupleDesc, def: &SiftColDef) -> u32;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_col_int_datum(typid: u32, d: usize) -> Option<i64>;
 #[cfg(feature = "host-pg")]

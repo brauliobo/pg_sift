@@ -52,7 +52,7 @@ pub struct F2AggHost {
         *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus,
     pub sift_xid_cache_init: unsafe extern "C" fn(*mut sift_pg_table::types::CXidCache, *mut sift_abi::HostSnap),
-    pub zone_cover: unsafe extern "C" fn(*mut sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff, i64, i64),
+    pub zone_cover: extern "C" fn(Option<&mut sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff>, i64, i64),
 }
 static HOST: OnceLock<&'static F2AggHost> = OnceLock::new();
 pub fn register_host(table: &'static F2AggHost) {

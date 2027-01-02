@@ -121,7 +121,7 @@ crate::scope::store::pg::pg_safe_fns! {
             if let Some(idx) = found {
                 st.counts.hits += 1;
                 let s = &mut st.slots[idx];
-                let _ = sift_pin_cache_pin(&raw mut *st.pool, &raw mut s.slot, rdr);
+                let _ = sift_pin_cache_pin(&mut st.pool, &mut s.slot, sift_pg_base::pg::context(rdr));
                 sift_cache_commit()?;
                 Ok::<_, sift_host::SiftError>(Some((s.pm, s.unknown, s.nunknown)))
             } else {
@@ -352,13 +352,13 @@ crate::scope::store::pg::pg_safe_fns! {
                         }
                         Ok((ks, ku)) => {
                             with_pairs_cache(|st| -> Result<(), sift_host::SiftError> {
-                                let sl = sift_pin_cache_claim(&raw mut *st.pool).cast::<PairsCacheEntry>();
+                                let sl = sift_pin_cache_claim(&mut st.pool).cast::<PairsCacheEntry>();
                                 if sl.is_null() {
                                     (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                                 } else {
                                     sift_cache_adopt(cx)?;
                                     let sl = &mut *sl;
-                                    sift_pin_cache_fill(&raw mut *st.pool, &raw mut sl.slot, cx);
+                                    sift_pin_cache_fill(&mut st.pool, &mut sl.slot, cx);
                                     sl.index = oid;
                                     sl.relnumber = sc.summary.rel_number;
                                     sl.gen_id = p.membership_epoch;
@@ -368,7 +368,7 @@ crate::scope::store::pg::pg_safe_fns! {
                                     sl.unknown = ku;
                                     sl.nunknown = nunk;
                                     if !sift_cache_commit()? {
-                                        sift_pin_cache_drop(&raw mut *st.pool, &raw mut sl.slot);
+                                        sift_pin_cache_drop(&mut st.pool, &mut sl.slot);
                                     }
                                 }
                                 Ok(())

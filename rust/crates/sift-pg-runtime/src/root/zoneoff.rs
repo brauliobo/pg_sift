@@ -116,8 +116,8 @@ pub fn zone_day_window(
     Ok((i0, i1, i2, s0))
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn zone_cover(z: *mut ZoneOff, lo: i64, hi: i64) {
-    unsafe { pg_global::result(|| z.as_mut().map_or(Ok(()), |z| cover(z, lo, hi))) };
+pub extern "C" fn zone_cover(z: Option<&mut ZoneOff>, lo: i64, hi: i64) {
+    unsafe { pg_global::result(|| z.map_or(Ok(()), |z| cover(z, lo, hi))) };
 }
 fn offset_at(z: &ZoneOff, t: i64) -> i64 {
     if t >= z.reach {
@@ -126,8 +126,8 @@ fn offset_at(z: &ZoneOff, t: i64) -> i64 {
     let (from, off) = pieces(z);
     off.get(zone_piece(from, t)).copied().unwrap_or(0)
 }
-pub unsafe extern "C" fn zone_offset_at(z: *const ZoneOff, t: i64) -> i64 {
-    unsafe { z.as_ref() }.map_or(0, |z| offset_at(z, t))
+pub extern "C" fn zone_offset_at(z: Option<&ZoneOff>, t: i64) -> i64 {
+    z.map_or(0, |z| offset_at(z, t))
 }
 fn local_offset(z: &ZoneOff, local: i64) -> i64 {
     if local.saturating_add(2 * USECS_PER_DAY) >= z.reach {
@@ -136,6 +136,6 @@ fn local_offset(z: &ZoneOff, local: i64) -> i64 {
     let (from, off) = pieces(z);
     zone_local_offset_in(from, off, local)
 }
-pub unsafe fn zone_local_offset(z: *const ZoneOff, local: i64) -> i64 {
-    unsafe { z.as_ref() }.map_or(0, |z| local_offset(z, local))
+pub fn zone_local_offset(z: Option<&ZoneOff>, local: i64) -> i64 {
+    z.map_or(0, |z| local_offset(z, local))
 }

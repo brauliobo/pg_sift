@@ -84,7 +84,7 @@ pub(crate) unsafe extern "C" fn owed_lookup_compact(rel: *mut HostRel, arg: *con
         let hdr = &*arg.cast::<OwedCompactHdr>();
         let entries = arg.byte_add(size_of::<OwedCompactHdr>()).cast::<CSiftPartitionEntry>();
         let f = sift_f2_rel(rel);
-        let horizon = (crate::host::bindings().maint.sift_standby_safe_horizon)(rel, false);
+        let horizon = (crate::host::bindings().maint.sift_standby_safe_horizon)(rel.as_ref(), false);
         let cut_raw = sift_f2_rel_cut(f.cast());
         let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());
         let cx = sift_mem_allocset_create(sift_pg_base::pg::context(sift_f2d_current_mcxt()), c"sift owed compaction")
@@ -135,7 +135,7 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
         let _ = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
             rel: &*rel,
             store: &*sift_f2_store_open(rel),
-            horizon: (crate::host::bindings().maint.sift_standby_safe_horizon)(rel, false),
+            horizon: (crate::host::bindings().maint.sift_standby_safe_horizon)(rel.as_ref(), false),
             _hot_cut: sift_f2_hot_cut(sift_f2_rel(rel).cast()),
             skip_scope,
             keep_dead: sift_f2v_keeps_dead(&*rel),

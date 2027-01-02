@@ -149,9 +149,8 @@ fn with_ring<R>(f: impl FnOnce(&CStandbyHorizon) -> R) -> R {
         f(st.ring.unwrap_or(&st.local_ring))
     })
 }
-pub unsafe extern "C" fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64 {
-    // SAFETY: C passes an open index.
-    let index = unsafe { &*index };
+pub extern "C" fn sift_standby_safe_horizon(index: Option<&sift_abi::HostRel>, urgent_freeze: bool) -> u64 {
+    let Some(index) = index else { return 0 };
     let mut raw = 0u64;
     let mut urgent_wrap = false;
     pg_call(|| {
@@ -168,7 +167,7 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel
         if maintenance_reads::xlog_standby_info_active() == 0
             || maintenance_reads::standby_conflicts() == 0
             || urgent_freeze
-            || !unsafe { sift_maint_standby_info(ptr::null_mut(), ptr::null_mut()) }
+            || !standby_eval(false, false).found
             || urgent_wrap
         {
             raw
@@ -181,7 +180,7 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel
 pub fn sift_standby_horizon_streaming() -> bool {
     maintenance_reads::xlog_standby_info_active() != 0
         && maintenance_reads::standby_conflicts() != 0
-        && unsafe { sift_maint_standby_info(ptr::null_mut(), ptr::null_mut()) }
+        && standby_eval(false, false).found
 }
 pub fn sift_standby_horizon_watchable() -> bool {
     maintenance_reads::xlog_standby_info_active() != 0

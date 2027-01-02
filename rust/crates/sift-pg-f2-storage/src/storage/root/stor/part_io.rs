@@ -283,7 +283,7 @@ pub fn sift_r3_pf_meta_minor_try(rel: &HostRel) -> Result<u16, SiftError> {
 pub fn sift_r3_pf_part_write_cost_try(rel: &HostRel, pages: u64, ninline: u32) -> u64 {
     let listed = pages.saturating_sub(u64::from(ninline));
     let total = 1 + pages + listed.div_ceil(SIFT_EXTLIST_CAP as u64);
-    unsafe { (crate::host::bindings().maint.sift_maint_page_write_cost)(rel.as_ptr(), total) }
+    (crate::host::bindings().maint.sift_maint_page_write_cost)(Some(rel), total)
 }
 pub fn sift_r3_pf_admission_accept_try(rel: &HostRel, adm: &CPartAdmission, bytes: u64) -> Result<bool, SiftError> {
     {
