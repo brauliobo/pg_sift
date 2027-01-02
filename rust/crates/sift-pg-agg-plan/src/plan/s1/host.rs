@@ -20,6 +20,11 @@ pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
     Ok(v)
 }
 pub use sift_pg_agg_exec::shared::plan::s1::{S1Io, handle, s1_enter, s1_pg_call};
+#[inline]
+pub(crate) fn s1_entry<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
+    // SAFETY: invoked at a PostgreSQL C-ABI entry boundary.
+    unsafe { s1_pg_call(default, f) }
+}
 pub fn pg_make_zero_const(ty: u32) -> Result<u64, SiftError> {
     if ty == 20 { pg_make_i64_const(0) } else { pg_make_const(1700, 0, -1, -1, false, false, 0, true) }
 }

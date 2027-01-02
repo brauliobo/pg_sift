@@ -1,7 +1,7 @@
 use crate::pg::NodeOpt;
 use crate::plan::expr::{compile as s1_expr, eval};
 use crate::plan::qual::clause as s1_filter;
-use crate::plan::s1::host::s1_pg_call;
+use crate::plan::s1::host::{s1_entry, s1_pg_call};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{PgList, PgNode};
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_item(s: *const c_void, d: *const CSiftA
     }
 }
 pub fn sift_agg_pgexpr_vec_type(s: &sift_pg_agg_abi::agg::CSiftAggSpec, d: &CSiftAggDerive) -> u32 {
-    unsafe { s1_pg_call(0, || s1_expr::pgexpr_vec_type(s, d)) }
+    s1_entry(0, || s1_expr::pgexpr_vec_type(s, d))
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_sourceless(s: *const c_void, d: *const c_void) -> bool {
     unsafe { s1_pg_call(false, || s1_expr::pgexpr_sourceless(&*s.cast(), &*d.cast())) }
@@ -135,8 +135,7 @@ pub unsafe extern "C" fn sift_agg_derive_vec_type(s: *const c_void, d: *const c_
     unsafe { s1_pg_call(0, || s1_expr::derive_vec_type(&*s.cast(), &*d.cast())) }
 }
 pub fn sift_agg_spec_pg_inputs(s: &sift_pg_agg_abi::agg::CSiftAggSpec) -> c_int {
-    // SAFETY: `s` is a live `CSiftAggSpec` reference.
-    unsafe { s1_pg_call(0, || s1_expr::spec_pg_inputs(s)) }
+    s1_entry(0, || s1_expr::spec_pg_inputs(s))
 }
 pub unsafe extern "C" fn sift_agg_spec_serial_why(
     root: *mut sift_abi::HostPlannerInfo,
