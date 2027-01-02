@@ -72,7 +72,7 @@ pub(crate) struct ReadColumns {
 impl ReadColumns {
     /// # Safety
     /// The input and its predicate are open, and a guard catches the errors that PostgreSQL raises.
-    pub(super) unsafe fn new(input: &CPreaggPartInput, spec: &CPreaggIndexSpec) -> Self {
+    pub(super) fn new(input: &CPreaggPartInput, spec: &CPreaggIndexSpec) -> Self {
         let ncols = spec.plan.ncols as usize;
         // SAFETY: the caller upholds the same contract, and each array has an entry for each column.
         unsafe {

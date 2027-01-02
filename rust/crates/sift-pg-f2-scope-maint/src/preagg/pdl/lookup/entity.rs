@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_full_find(entity_full: *mut c_void,
         if hs.0.is_null() { Ok(ENTITY_ATTR_NULL) } else { Ok(unsafe { (*hs.0.cast::<EntityFullEntry>()).attr }) }
     })
 }
-pub(crate) unsafe fn sift_host_lookup_free_estate(estate: &sift_abi::PgExecutorState) {
+pub(crate) fn sift_host_lookup_free_estate(estate: &sift_abi::PgExecutorState) {
     pg_call(|| sift_pdl_pg_exec_reset_tuple_table(estate.as_ptr().cast()));
 }
 pub(crate) unsafe fn sift_host_lookup_entity_probe_one(c: *mut CDerivedListCache, key: i64) -> *const c_void {
@@ -402,7 +402,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
         });
     }
 }
-pub(crate) unsafe fn sift_derived_cache_prepare_view(
+pub(crate) fn sift_derived_cache_prepare_view(
     r: &CPdlListLookupResolved,
     cx: &sift_abi::HostMemCtx,
 ) -> CDerivedListBuildView {

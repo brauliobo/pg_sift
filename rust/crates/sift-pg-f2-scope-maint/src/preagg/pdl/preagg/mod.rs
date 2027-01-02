@@ -39,15 +39,8 @@ pub(super) struct JournalEntry {
     key: JournalKey,
     current: bool,
 }
+pub(super) use sift_abi::hash::fmix64;
 pub use sift_pg_f2_storage::host::SiftJournalVerdict;
-#[inline]
-pub(super) fn fmix64(mut k: u64) -> u64 {
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xff51afd7ed558ccd);
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xc4ceb9fe1a85ec53);
-    k ^ (k >> 33)
-}
 #[inline]
 pub(super) fn fold64(h: u64, v: u64) -> u64 {
     fmix64(h ^ v.wrapping_mul(0x9e3779b97f4a7c15))
@@ -208,6 +201,23 @@ pub(super) fn parse_cond_binop(
     out.nterms += 1;
     Ok(true)
 }
+fn push_cond_term(
+    out: &mut SiftPreaggCondPredC,
+    leaf: i32,
+    op: u8,
+    val_kind: u8,
+    val_i64: i64,
+) -> Result<bool, SiftError> {
+    let idx = out.nterms as usize;
+    let mut tm = <SiftPreaggCondTermC as sift_pg_base::zero::FromZeros>::new_zeroed();
+    tm.leaf = leaf as u16;
+    tm.op = op;
+    tm.val_kind = val_kind;
+    tm.val_i64 = val_i64;
+    out.terms[idx] = tm;
+    out.nterms += 1;
+    Ok(true)
+}
 pub(super) fn parse_cond_node(
     node: Option<&sift_abi::PgNode>,
     ctx: &CondParseCtx,
@@ -241,15 +251,7 @@ pub(super) fn parse_cond_node(
         if unsafe { (*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize)).col_type } != 1 {
             return Ok(false);
         }
-        let idx = out.nterms as usize;
-        let mut tm = <SiftPreaggCondTermC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        tm.leaf = leaf as u16;
-        tm.op = SIFT_PCOND_EQ;
-        tm.val_kind = SIFT_PCOND_VAL_I64;
-        tm.val_i64 = 1;
-        out.terms[idx] = tm;
-        out.nterms += 1;
-        return Ok(true);
+        return push_cond_term(out, leaf, SIFT_PCOND_EQ, SIFT_PCOND_VAL_I64, 1);
     }
     if tag == 6 {
         let mut no = [0u64; 3];
@@ -262,14 +264,8 @@ pub(super) fn parse_cond_node(
         if no[1] != 0 || l < 0 {
             return Ok(false);
         }
-        let idx = out.nterms as usize;
-        let mut tm = <SiftPreaggCondTermC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        tm.leaf = l as u16;
-        tm.op = if no[2] == 0 { SIFT_PCOND_ISNULL } else { SIFT_PCOND_NOTNULL };
-        tm.val_kind = SIFT_PCOND_VAL_NONE;
-        out.terms[idx] = tm;
-        out.nterms += 1;
-        return Ok(true);
+        let op = if no[2] == 0 { SIFT_PCOND_ISNULL } else { SIFT_PCOND_NOTNULL };
+        return push_cond_term(out, l, op, SIFT_PCOND_VAL_NONE, 0);
     }
     if tag == 7 {
         let mut bo = [0u64; 2];
@@ -285,15 +281,7 @@ pub(super) fn parse_cond_node(
         if l < 0 || unsafe { (*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize)).col_type } != 1 {
             return Ok(false);
         }
-        let idx = out.nterms as usize;
-        let mut tm = <SiftPreaggCondTermC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        tm.leaf = l as u16;
-        tm.op = SIFT_PCOND_EQ;
-        tm.val_kind = SIFT_PCOND_VAL_I64;
-        tm.val_i64 = i64::from(bo[1] == 1);
-        out.terms[idx] = tm;
-        out.nterms += 1;
-        return Ok(true);
+        return push_cond_term(out, l, SIFT_PCOND_EQ, SIFT_PCOND_VAL_I64, i64::from(bo[1] == 1));
     }
     if (ctx.is_raw && tag == 17) || (!ctx.is_raw && tag == 12) {
         return parse_cond_binop(node, ctx, out);
@@ -383,7 +371,7 @@ pub(crate) fn sift_host_preagg_verdict_cert_set(
     v.certified_completions = so[1];
     v.certified_cid = so[2] as u32;
 }
-pub(crate) unsafe fn sift_preagg_verdict(index: Option<&sift_abi::HostRel>) -> *mut SiftJournalVerdict {
+pub(crate) fn sift_preagg_verdict(index: Option<&sift_abi::HostRel>) -> *mut SiftJournalVerdict {
     pg_call_val(|| {
         f2c_phase_visit(167);
         let opt =

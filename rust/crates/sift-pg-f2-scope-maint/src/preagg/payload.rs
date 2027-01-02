@@ -285,7 +285,7 @@ pub(crate) fn next_generation(index: &HostRel) -> Result<u64, SiftError> {
 ///
 /// # Safety
 /// `part` is a payload of `index`, and nobody uses it once the current context is gone.
-pub(crate) unsafe fn open_payload(index: &HostRel, part: &SiftPartDesc) -> Result<*const CSiftPart, SiftError> {
+pub(crate) fn open_payload(index: &HostRel, part: &SiftPartDesc) -> Result<*const CSiftPart, SiftError> {
     // SAFETY: the caller upholds the same contract.
     Ok(guard(|| unsafe { sift_part_open_desc(index.as_ptr(), part, SIFT_DERIVED_PART_ID).cast_const() })?)
 }

@@ -36,12 +36,6 @@ use sift_abi::ffi::CSiftExtent;
 use sift_abi::ffi::CSiftGranuleDesc;
 const SKIP_HELD_SNAPSHOT: c_int = 12;
 const SKIP_OLTP_PRESSURE: c_int = sift_pg_base::abi::consts::SIFT_SKIP_PACER_OLTP as c_int;
-#[derive(Copy, Clone)]
-struct CDerivedTailPart {
-    stream: *const CSiftExtent,
-    nstream: u32,
-    _pad: [u8; 4],
-}
 use crate::shared::CPartMove;
 const _: () = assert!(size_of::<CPartMove>() == 40);
 const _: () = assert!(offset_of!(CPartMove, freed) == 24);

@@ -13,7 +13,7 @@ pub use sift_f2_preagg::maint_common_consts::*;
 use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::mem::alloc_typed;
 #[inline]
-pub(crate) unsafe fn host_alloc_array<T>(n: usize, zeroed: bool) -> *mut T {
+pub(crate) fn host_alloc_array<T>(n: usize, zeroed: bool) -> *mut T {
     unsafe { callback_result(alloc_typed::<T>(n.max(1), zeroed)) }
 }
 #[inline]
@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_part_open_desc(
 }
 #[cfg(feature = "testing")]
 #[inline]
-pub(crate) unsafe fn part_deletes(
+pub(crate) fn part_deletes(
     rel: &sift_abi::HostRel,
     desc: &crate::shared::SiftPartDesc,
     part_id: u32,
@@ -155,7 +155,7 @@ pub(crate) use crate::host::{sift_bsort_finish, sift_bsort_put_raw};
 
 use super::sorted::sorted_record;
 
-pub(crate) unsafe fn next_sorted<T: Copy>(
+pub(crate) fn next_sorted<T: Copy>(
     sort: core::ptr::NonNull<sift_abi::handles::SiftBlockSort>,
 ) -> Result<Option<T>, sift_host::SiftError> {
     unsafe {

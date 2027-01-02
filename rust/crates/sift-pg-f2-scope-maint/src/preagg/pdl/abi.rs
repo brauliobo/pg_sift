@@ -112,20 +112,7 @@ impl Default for CPdlPathSpec {
         }
     }
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPdlPaths {
-    pub group: c_int,
-    pub dim: [c_int; 16],
-    pub _pad0: u32,
-    pub measure: *mut c_int,
-    pub bucket: c_int,
-    pub enum_leaf: c_int,
-    pub fk: c_int,
-    pub raw: [c_int; 2],
-    pub bypass: c_int,
-}
-sift_pg_base::from_zeros!(CPdlPaths);
+pub use crate::preagg::path::SiftPreaggPaths as CPdlPaths;
 const _: () = assert!(size_of::<CPdlPaths>() == 104);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -196,7 +196,7 @@ pub unsafe fn sift_preagg_v2_finish_ng<'a>(b: *mut CPreaggBuild, ng: u32) -> Opt
 pub unsafe fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) {
     unsafe { pg_global::result(|| sift_rs_preagg_v2_grow(&mut *b, new_ng)) };
 }
-pub(crate) unsafe fn sift_preagg_v2_skip_granule(b: &mut CPreaggBuild, g: u32) {
+pub(crate) fn sift_preagg_v2_skip_granule(b: &mut CPreaggBuild, g: u32) {
     unsafe { pg_global::result(|| sift_rs_preagg_v2_skip_granule(&mut *b, g)) };
 }
 pub unsafe extern "C" fn sift_preagg_v2_add_selected(

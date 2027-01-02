@@ -322,10 +322,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_preagg_cond_build_finish(
-    cb: Option<&mut SiftPreaggCondBuild>,
-    len_out: &mut u64,
-) -> *mut c_void {
+pub(crate) fn sift_preagg_cond_build_finish(cb: Option<&mut SiftPreaggCondBuild>, len_out: &mut u64) -> *mut c_void {
     unsafe {
         *len_out = 0;
         let Some(cb) = cb else {

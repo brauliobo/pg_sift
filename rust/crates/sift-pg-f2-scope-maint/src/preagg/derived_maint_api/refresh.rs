@@ -430,12 +430,14 @@ pub(super) unsafe fn checked_epochs_cb(
         if !ledger_facts(previous).epochs_checkable(nlinks) {
             return false;
         }
-        let cd = plan_col_delta_parts(ops, plan.cast());
-        sift_pg_base::guard::free_opt(cd.parts);
-        if cd.ncd > 0 {
+        let Some(plan) = plan.cast::<CPlanSnapshot>().as_ref() else {
+            return false;
+        };
+        let cd = plan_col_delta_parts(ops, plan);
+        if !cd.parts.is_empty() {
             return false;
         }
-        sift_host_derived_capture_epochs_pg(base_rel, &*plan.cast(), check);
+        sift_host_derived_capture_epochs_pg(base_rel, plan, check);
         if ledger_facts(previous).epochs_at(check.validated.version) {
             return true;
         }
@@ -458,21 +460,19 @@ pub(super) unsafe fn unchanged_sources_cb(
         {
             return CountedArray::default();
         }
-        let cd = plan_col_delta_parts(ops, plan.cast());
-        let (nparts, cd_parts, ncd) = (cd.nparts, cd.parts, cd.ncd);
-        if nparts < 0 {
-            sift_pg_base::guard::free_opt(cd_parts);
+        let Some(plan) = plan.cast::<CPlanSnapshot>().as_ref() else {
+            return CountedArray::default();
+        };
+        let cd = plan_col_delta_parts(ops, plan);
+        if cd.nparts < 0 {
             return CountedArray::default();
         }
-        let kept = pg_global::result_out(CountedArray::default(), |kept| {
-            let col_delta = opt_slice(cd_parts, ncd.max(0) as usize);
-            let mut gens = compute_unchanged_source_gens(&previous.epochs, &fresh.epochs, col_delta);
+        pg_global::result_out(CountedArray::default(), |kept| {
+            let mut gens = compute_unchanged_source_gens(&previous.epochs, &fresh.epochs, &cd.parts);
             gens.sort_unstable();
             *kept = CountedArray::copy_in(McxtRef::from_raw(ptr::null_mut()), &gens)?;
             Ok(())
-        });
-        sift_pg_base::guard::free_opt(cd_parts);
-        kept
+        })
     }
 }
 pub(super) unsafe fn l1_parts_current_cb(

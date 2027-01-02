@@ -1,31 +1,22 @@
 use super::*;
-use crate::f2::preagg::common::host_alloc_array;
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct ColDeltaParts {
     pub nparts: c_int,
-    pub parts: *mut u32,
-    pub ncd: c_int,
+    pub parts: Vec<u32>,
 }
-pub(crate) unsafe fn plan_col_delta_parts(ops: &CDerivedOps, plan: *const CPlanSnapshot) -> ColDeltaParts {
-    unsafe {
-        let pv = PlanSnapshotView::new(&*plan);
-        let nparts = pv.raw().npartitions() as i32;
-        if !sift_derived_track_col_delta(ops) {
-            return ColDeltaParts { nparts, parts: ptr::null_mut(), ncd: 0 };
-        }
-        let mut cd_parts: *mut u32 = ptr::null_mut();
-        let mut ncd: c_int = 0;
-        for (pe, tv) in pv.partitions().iter().zip(pv.tails().iter()) {
-            if tv.has_col_delta {
-                if cd_parts.is_null() {
-                    cd_parts = host_alloc_array::<u32>(nparts.max(1) as usize, false);
-                }
-                *cd_parts.add(ncd as usize) = pe.part_id as u32;
-                ncd += 1;
-            }
-        }
-        ColDeltaParts { nparts, parts: cd_parts, ncd }
+pub(crate) fn plan_col_delta_parts(ops: &CDerivedOps, plan: &CPlanSnapshot) -> ColDeltaParts {
+    let pv = PlanSnapshotView::new(plan);
+    let nparts = pv.raw().npartitions() as i32;
+    if !sift_derived_track_col_delta(ops) {
+        return ColDeltaParts { nparts, parts: Vec::new() };
     }
+    let mut parts = Vec::new();
+    for (pe, tv) in pv.partitions().iter().zip(pv.tails().iter()) {
+        if tv.has_col_delta {
+            parts.push(pe.part_id as u32);
+        }
+    }
+    ColDeltaParts { nparts, parts }
 }
 pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
     heap: &sift_abi::HostRel,
@@ -99,7 +90,7 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
         count == prev_gens
     }
 }
-pub(crate) unsafe fn sift_host_derived_plan_get(
+pub(crate) fn sift_host_derived_plan_get(
     base_rel: Option<&sift_abi::HostRel>,
     hydrate: bool,
     count_hydration: bool,

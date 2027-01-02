@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_preagg_apply_corrections<'a>(
 ///
 /// # Safety
 /// The inputs have their sections and dictionaries, and the current context outlives `'a`.
-pub(crate) unsafe fn patched_contrib_section<'a>(
+pub(crate) fn patched_contrib_section<'a>(
     prior: &SiftContribPatchInputC,
     added: &[SiftContribPatchInputC],
     retired: &[SiftContribPatchInputC],

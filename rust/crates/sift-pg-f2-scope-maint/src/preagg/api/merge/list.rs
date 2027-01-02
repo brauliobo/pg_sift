@@ -260,7 +260,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
     }
 
     /// The bytes that the summaries of each payload point into.
-    unsafe fn sections<'c>(&self, cx: McxtRef<'c>) -> Result<&'c [*const c_char], SiftError> {
+    fn sections<'c>(&self, cx: McxtRef<'c>) -> Result<&'c [*const c_char], SiftError> {
         let sections = cx.alloc_zeroed_slice::<*const c_char>(self.stored.len())?;
         for (section, stored) in sections.iter_mut().zip(&self.stored) {
             let (index, part) = (self.job.cubes.index.as_ptr(), stored.part);
@@ -348,8 +348,7 @@ impl<'c> ListGranuleReader<'c> {
             cd_map: ptr::null_mut(),
             local_dicts: ptr::null_mut(),
         };
-        // SAFETY: as above.
-        let columns = guard(|| unsafe { ReadColumns::new(&input, spec) })?;
+        let columns = guard(|| ReadColumns::new(&input, spec))?;
         Ok(Self { input, spec, columns, scratch: PgMemCtx::growing(cx, c"sift merge lookup granule")? })
     }
 

@@ -350,7 +350,7 @@ pub unsafe fn sift_host_lookup_seg_corrupt(
         sift_pg_base::guard::diverge_abort("sift_pdl_pg_seg_corrupt")
     }
 }
-pub(crate) unsafe fn sift_host_lookup_unavailable_status(source: &CListLookupSource, status: c_int) -> ! {
+pub(crate) fn sift_host_lookup_unavailable_status(source: &CListLookupSource, status: c_int) -> ! {
     unsafe {
         pg_call(|| {
             let s = &*source;

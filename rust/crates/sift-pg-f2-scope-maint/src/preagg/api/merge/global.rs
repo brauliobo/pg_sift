@@ -180,10 +180,10 @@ impl GlobalMerge<'_> {
     }
 
     /// Opens the input at `at`, and returns also its rows: first what is kept, then the members of the ledger.
-    unsafe fn input(&mut self, at: usize, build: &SiftDerivedBuild<'_>) -> Result<(*const CSiftPart, u64), SiftError> {
+    fn input(&mut self, at: usize, build: &SiftDerivedBuild<'_>) -> Result<(*const CSiftPart, u64), SiftError> {
         if let Some((prior, adjusted)) = self.kept.filter(|_| at == 0) {
             // SAFETY: the record is one of the index.
-            let part = if adjusted.is_null() { unsafe { open_payload(self.index, &prior.part) }? } else { adjusted };
+            let part = if adjusted.is_null() { open_payload(self.index, &prior.part)? } else { adjusted };
             return Ok((part, prior.part.nrows));
         }
         loop {
@@ -192,7 +192,7 @@ impl GlobalMerge<'_> {
             let is_in_kept = self.kept.is_some() && record.link.flags & SIFT_DERIVED_GLOBAL_MEMBER != 0;
             if record_mergeable(record.link.derived_gen, record.link.flags) && !is_in_kept {
                 // SAFETY: as above.
-                return Ok((unsafe { open_payload(self.index, &record.part) }?, record.part.nrows));
+                return Ok((open_payload(self.index, &record.part)?, record.part.nrows));
             }
         }
     }
@@ -209,7 +209,7 @@ fn write_run(runs: Runs, rows: u64, payload: &Payload<'_>) -> Result<(), SiftErr
 }
 
 /// Opens the next summary of a spool, and returns also its rows.
-unsafe fn read_run(
+fn read_run(
     index: &HostRel,
     runs: Runs,
     ncols: core::ffi::c_int,

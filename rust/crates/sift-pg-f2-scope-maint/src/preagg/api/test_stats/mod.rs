@@ -135,14 +135,14 @@ pub unsafe extern "C" fn sift_test_for_each_part(
         }
     }
 }
-unsafe fn read_preagg_section_raw(
+fn read_preagg_section_raw(
     rel: &sift_abi::HostRel,
-    part: *const CPart,
+    part: &CPart,
     tag: u16,
 ) -> Option<(*mut c_void, u64, WireLayout, SiftPreaggSecHdr)> {
     unsafe {
         let mut raw_len: u64 = 0;
-        let raw_ptr = sift_part_read_section(rel.as_ptr(), part.cast(), tag, &mut raw_len);
+        let raw_ptr = sift_part_read_section(rel.as_ptr(), ptr::from_ref(part).cast(), tag, &mut raw_len);
         if raw_ptr.is_null() || (raw_len as usize) < size_of::<SiftPreaggSecHdr>() {
             return None;
         }
@@ -155,15 +155,15 @@ unsafe fn read_preagg_section_raw(
         Some((raw_ptr, raw_len, layout, hdr))
     }
 }
-unsafe fn accum_preagg_section(rel: &sift_abi::HostRel, part: *const CPart, tag: u16, agg: &mut CPreaggBreakdownAgg) {
+fn accum_preagg_section(rel: &sift_abi::HostRel, part: &CPart, tag: u16, agg: &mut CPreaggBreakdownAgg) {
     unsafe {
-        let sec = sift_part_section(part.cast(), tag);
+        let sec = sift_part_section(ptr::from_ref(part).cast(), tag);
         if sec.is_null() {
             return;
         }
         let sec = &*sec;
         agg.parts += 1;
-        agg.rows += (*part).hdr().nrows as i64;
+        agg.rows += part.hdr().nrows as i64;
         agg.stored_bytes += sec.len as i64;
         if (sec.flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 {
             agg.compressed = true;
@@ -194,9 +194,9 @@ unsafe fn accum_preagg_section(rel: &sift_abi::HostRel, part: *const CPart, tag:
         host_free(raw_ptr);
     }
 }
-unsafe fn accum_soa_section(rel: &sift_abi::HostRel, part: *const CPart, tag: u16, agg: &mut CPreaggSoaInfoAgg) {
+fn accum_soa_section(rel: &sift_abi::HostRel, part: &CPart, tag: u16, agg: &mut CPreaggSoaInfoAgg) {
     unsafe {
-        let sec = sift_part_section(part.cast(), tag);
+        let sec = sift_part_section(ptr::from_ref(part).cast(), tag);
         if sec.is_null() {
             return;
         }
@@ -259,20 +259,28 @@ unsafe fn accum_soa_section(rel: &sift_abi::HostRel, part: *const CPart, tag: u1
         host_free(raw_ptr);
     }
 }
+fn visit_preagg_sections<T>(
+    rel: &sift_abi::HostRel,
+    part_id: u64,
+    pd: &SiftPartDesc,
+    agg: &mut [T; 2],
+    accum: fn(&sift_abi::HostRel, &CPart, u16, &mut T),
+) {
+    sift_pg_base::ffi_catch_or!((), {
+        let part = unsafe { &*sift_part_open_desc(rel.as_ptr(), pd, part_id as u32).cast::<CPart>() };
+        accum(rel, part, SEC_PREAGG, &mut agg[0]);
+        accum(rel, part, SEC_PREAGG_ROLLUP, &mut agg[1]);
+    })
+}
 unsafe extern "C" fn visit_breakdown_cb(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
     arg: *mut c_void,
 ) {
-    sift_pg_base::ffi_catch_or!((), {
-        unsafe {
-            let agg = &mut *arg.cast::<[CPreaggBreakdownAgg; 2]>();
-            let part = sift_part_open_desc(rel, pd, part_id as u32).cast::<CPart>();
-            accum_preagg_section(&*rel, part, SEC_PREAGG, &mut agg[0]);
-            accum_preagg_section(&*rel, part, SEC_PREAGG_ROLLUP, &mut agg[1]);
-        }
-    })
+    unsafe {
+        visit_preagg_sections(&*rel, part_id, &*pd, &mut *arg.cast::<[CPreaggBreakdownAgg; 2]>(), accum_preagg_section)
+    };
 }
 unsafe extern "C" fn visit_soa_cb(
     rel: *mut sift_abi::HostRel,
@@ -280,14 +288,9 @@ unsafe extern "C" fn visit_soa_cb(
     pd: *const SiftPartDesc,
     arg: *mut c_void,
 ) {
-    sift_pg_base::ffi_catch_or!((), {
-        unsafe {
-            let agg = &mut *arg.cast::<[CPreaggSoaInfoAgg; 2]>();
-            let part = sift_part_open_desc(rel, pd, part_id as u32).cast::<CPart>();
-            accum_soa_section(&*rel, part, SEC_PREAGG, &mut agg[0]);
-            accum_soa_section(&*rel, part, SEC_PREAGG_ROLLUP, &mut agg[1]);
-        }
-    })
+    unsafe {
+        visit_preagg_sections(&*rel, part_id, &*pd, &mut *arg.cast::<[CPreaggSoaInfoAgg; 2]>(), accum_soa_section)
+    };
 }
 pub unsafe fn sift_rs_test_preagg_storage_breakdown(rel: &sift_abi::HostRel, agg_out: *mut CPreaggBreakdownAgg) {
     unsafe { sift_test_for_each_part(rel.as_ptr(), visit_breakdown_cb, agg_out.cast()) };

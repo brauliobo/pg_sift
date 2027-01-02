@@ -21,7 +21,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_core::sys::runtime::spool::RecordSpool;
 /// # Safety
 /// Nothing reads the epochs through a copy of the ledger during the call.
-pub(crate) unsafe fn sort_epochs(l: &mut SiftDerivedLedger) {
+pub(crate) fn sort_epochs(l: &mut SiftDerivedLedger) {
     let epochs = unsafe { l.epochs.as_mut_slice() };
     sift_host::sort::sort_unstable_by(epochs, &mut |a, b| cmp_epoch(a, b));
 }
@@ -30,7 +30,7 @@ pub(crate) const fn derived_epoch_of(part_id: u32, p: &SiftPartDesc) -> SiftDeri
 }
 /// # Safety
 /// `cx` lives for as long as the ledger, whose epochs come from this function and have no other reader.
-pub(crate) unsafe fn derived_epoch_add(
+pub(crate) fn derived_epoch_add(
     l: &mut SiftDerivedLedger,
     cx: McxtRef<'_>,
     part_id: u32,

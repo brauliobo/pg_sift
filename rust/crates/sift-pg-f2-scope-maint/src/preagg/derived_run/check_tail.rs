@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use sift_f2_derived::dir_codec::TailRoom;
 use sift_pg_base::guard::opt_slice;
 /* ---- 3. Tail & check helpers ---- */
-pub(crate) unsafe fn sift_host_derived_part_blocks(
+pub(crate) fn sift_host_derived_part_blocks(
     index: Option<&sift_abi::HostRel>,
     desc: &SiftPartDesc,
     n_out: &mut c_int,
@@ -27,24 +27,23 @@ pub(crate) fn sift_host_derived_part_extents_cost(index: &sift_abi::HostRel, des
         1 + (p.nextlist_pages() as u64) + u64::from(p.hdr().total_extents)
     }
 }
-pub(crate) unsafe fn sift_host_derived_part_tail_info(part: &CPart, out: &mut CPartTailInfo) {
+pub(crate) fn sift_host_derived_part_tail_info<'a>(part: &'a CPart) -> CPartTailInfo<'a> {
     unsafe {
-        let p = &*part;
-        let tail = CDerivedTailPart { stream: p.extents_ptr().cast(), nstream: p.hdr().total_extents, _pad: [0; 4] };
-        *out = CPartTailInfo {
+        let p = part;
+        let extents = opt_slice(p.extents_ptr().cast(), p.hdr().total_extents as usize);
+        let extlist_pages = opt_slice(p.extlist_pages_ptr(), p.nextlist_pages().max(0) as usize);
+        CPartTailInfo {
             part_gen: p.hdr().part_gen,
             header_blk: p.header_blk,
             total_extents: p.hdr().total_extents,
             extents_off: p.hdr().extents_off,
             inline_meta_len: p.hdr().inline_meta_len,
-            stream_hi: sift_tail_stream_hi(opt_slice(tail.stream, tail.nstream as usize)),
-            nextlist_pages: p.nextlist_pages(),
-            extlist_pages: p.extlist_pages_ptr(),
-            extents: p.extents_ptr().cast(),
+            stream_hi: sift_tail_stream_hi(extents),
+            extlist_pages,
+            extents,
             is_packed: p.is_packed,
             is_remote: !p.remote.is_null(),
-            _pad: [0; 6],
-        };
+        }
     }
 }
 #[inline]
@@ -52,7 +51,7 @@ pub(crate) fn sift_host_derived_tail_blocks_from(extents: &[CSiftExtent], cut: u
     sift_tail_blocks_from(extents, cut)
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_open_part_rec(
+pub(crate) fn sift_host_derived_open_part_rec(
     index: Option<&sift_abi::HostRel>,
     rec: &SiftDerivedRecord,
 ) -> *const sift_pg_col::host::types::CSiftPart {
@@ -168,7 +167,7 @@ pub(crate) fn sift_host_derived_tail_shrink(
         s.blocks_truncated
     }
 }
-pub(crate) unsafe fn sift_host_derived_check_part_open(
+pub(crate) fn sift_host_derived_check_part_open(
     index: Option<&sift_abi::HostRel>,
     desc: &SiftPartDesc,
     ng_out: &mut u32,

@@ -209,8 +209,7 @@ struct CubeBuilder<'a> {
 pub(crate) fn build_cubes(job: &CubeJob<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
     // SAFETY: the current context outlives this call.
     let outer = unsafe { McxtRef::from_raw(ptr::null_mut()) };
-    // SAFETY: the caller upholds the same contract.
-    let (input, granules) = unsafe { open_input(job, outer, build) }?;
+    let (input, granules) = open_input(job, outer, build)?;
     // SAFETY: as above, and the input was just opened.
     unsafe {
         CubeBuilder::open(*job, input, granules, outer, build)?.run(outer, build)?;
@@ -225,7 +224,7 @@ pub(crate) fn build_cubes(job: &CubeJob<'_>, build: &mut SiftDerivedBuild<'_>) -
 }
 
 /// Opens the base part of a job in the current context, with its deletes and changed columns.
-unsafe fn open_input<'a>(
+fn open_input<'a>(
     job: &CubeJob<'a>,
     outer: McxtRef<'a>,
     build: &SiftDerivedBuild<'_>,
@@ -248,7 +247,7 @@ unsafe fn open_input<'a>(
 }
 
 impl<'a> CubeBuilder<'a> {
-    unsafe fn open(
+    fn open(
         job: CubeJob<'a>,
         input: &'a mut CPreaggPartInput,
         granules: &'a [CSiftGranuleDesc],
@@ -415,7 +414,7 @@ impl<'a> CubeBuilder<'a> {
         }
     }
 
-    unsafe fn begin(
+    fn begin(
         &self,
         start: u32,
         stop: u32,

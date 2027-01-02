@@ -54,7 +54,7 @@ pub(crate) fn dict_enc<'a>(
 ///
 /// # Safety
 /// As for [`part_dictionary`].
-pub(crate) unsafe fn load_part_dict(rel: Option<&HostRel>, part: &CSiftPart, leaf: c_int) -> *const SiftPartDictC {
+pub(crate) fn load_part_dict(rel: Option<&HostRel>, part: &CSiftPart, leaf: c_int) -> *const SiftPartDictC {
     // SAFETY: the caller upholds the same contract.
     unsafe {
         sift_part_dict_load(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), part, leaf, SIFT_DICT_KIND_STR as i32)
@@ -65,11 +65,7 @@ pub(crate) unsafe fn load_part_dict(rel: Option<&HostRel>, part: &CSiftPart, lea
 ///
 /// # Safety
 /// The part is one of `rel`, and stays open as long.
-pub(crate) unsafe fn part_dictionary(
-    rel: &HostRel,
-    part: &CSiftPart,
-    leaf: c_int,
-) -> Result<*mut SiftDictEnc, SiftError> {
+pub(crate) fn part_dictionary(rel: &HostRel, part: &CSiftPart, leaf: c_int) -> Result<*mut SiftDictEnc, SiftError> {
     // SAFETY: the caller upholds the same contract.
     unsafe {
         let Some(stored) = guard(|| load_part_dict(Some(rel), part, leaf))?.as_ref() else {

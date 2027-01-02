@@ -77,7 +77,7 @@ impl SidecarReader {
 }
 /// Appends the merged groups to `cells` and `dist` and empties `groups`.
 /// Returns false if the result is larger than a section may be.
-pub(crate) unsafe fn emit_merged_groups(
+pub(crate) fn emit_merged_groups(
     groups: &mut MergeGroupsState,
     dicts: Option<&SiftPreaggMergeDictsC>,
     cells: &mut SiftPartBuf,

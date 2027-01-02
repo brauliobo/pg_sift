@@ -195,28 +195,24 @@ impl SharedBuild {
 
     /// # Safety
     /// `create` initialized `n` elements at `offset`, and nobody writes them while the slice is in use.
-    unsafe fn array<T>(&self, offset: u64, n: u32) -> &[T] {
+    fn array<T>(&self, offset: u64, n: u32) -> &[T] {
         unsafe { opt_slice(self.at(offset), n as usize) }
     }
 
     pub(super) fn parts(&self) -> &[SiftDerivedSourcePart] {
-        // SAFETY: `create` filled the array and nobody writes it afterwards.
-        unsafe { self.array(0, self.config().nparts) }
+        self.array(0, self.config().nparts)
     }
 
     pub(super) fn dirty(&self) -> &[DirtyRange] {
-        // SAFETY: as for `parts`.
-        unsafe { self.array(self.at.ranges_off, self.config().ndirty) }
+        self.array(self.at.ranges_off, self.config().ndirty)
     }
 
     pub(super) fn priors(&self) -> &[SiftDerivedRecord] {
-        // SAFETY: as for `parts`.
-        unsafe { self.array(self.at.priors_off, self.config().npriors) }
+        self.array(self.at.priors_off, self.config().npriors)
     }
 
     fn range_slots(&self) -> &[UnsafeCell<PreaggRange>] {
-        // SAFETY: the area holds this many plain headers, all zero until a participant stages one.
-        unsafe { self.array(self.at.ranges_off, self.config().nranges) }
+        self.array(self.at.ranges_off, self.config().nranges)
     }
 
     fn range_bytes(&self, offset: u64) -> *mut u8 {
@@ -359,13 +355,11 @@ impl Finished<'_> {
 
     pub(super) fn records(&self) -> &[SiftDerivedRecord] {
         let n = self.0.progress().nrecords.load(Ordering::SeqCst).min(self.0.config().record_cap);
-        // SAFETY: `share` filled `0..n` and the workers are gone.
-        unsafe { self.0.array(self.0.at.records_off, n) }
+        self.0.array(self.0.at.records_off, n)
     }
 
     pub(super) fn ranges(&self) -> &[PreaggRange] {
-        // SAFETY: `create` initialized every slot and the workers are gone.
-        unsafe { self.0.array(self.0.at.ranges_off, self.0.config().nranges) }
+        self.0.array(self.0.at.ranges_off, self.0.config().nranges)
     }
 
     #[cfg(feature = "testing")]

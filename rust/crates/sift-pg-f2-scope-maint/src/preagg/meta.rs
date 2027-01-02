@@ -5,8 +5,7 @@ use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
 use sift_abi::pg::BLCKSZ;
 use sift_f2_preagg::assemble::gran_cell_count;
 use sift_f2_preagg::wire::{
-    PreaggCubeDesc, PreaggGroupHdr, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES, WireLayout,
-    detect_wire_layout,
+    PreaggCubeDesc, PreaggGroupHdr, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, WireLayout, detect_wire_layout,
 };
 use sift_pg_base::pg::mem::alloc_typed;
 const SIFT_PAG_CELL_COUNTS_MAGIC: u32 = 0x4343_4150; // "PACC"
@@ -41,22 +40,9 @@ pub struct SiftPreaggFamilyMeta {
     pub cube: [SiftPreaggCubeMeta; SIFT_PREAGG_MAX_CUBES],
 }
 sift_pg_base::from_zeros!(SiftPreaggFamilyMeta);
-/// C-ABI mirror of `SiftPreaggPart` in `src/col/f2/preagg/v2_read.h`.
-#[derive(Copy, Clone, Debug)]
-#[repr(C)]
-pub struct SiftPreaggPartView {
-    pub part: *const c_void,
-    pub hdr: SiftPreaggSecHdr,
-    pub cube: [SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES],
-    pub sketches: [[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES]; SIFT_PREAGG_MAX_CUBES],
-    pub sec_len: u64,
-    pub sec_base: u64,
-    pub sec_tag: u16,
-    pub wire_layout: u32,
-    pub read: *mut c_void,
-}
 use crate::f2::preagg::distinct::fmix64;
 use crate::host::maxalign64 as align8;
+pub use crate::shared::CPreaggPart as SiftPreaggPartView;
 #[inline]
 fn c_layout_to_rust(layout: u32) -> Option<WireLayout> {
     match layout {

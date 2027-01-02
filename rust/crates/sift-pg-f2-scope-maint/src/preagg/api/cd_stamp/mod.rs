@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
         .cast()
     }
 }
-pub(crate) unsafe fn read_derived_part_section(
+pub(crate) fn read_derived_part_section(
     index: &HostRel,
     rec: &SiftDerivedRecord,
     tag: u16,
@@ -254,9 +254,7 @@ pub(crate) unsafe fn sift_preagg_rollup_partials<'a>(
     };
     let dictionaries = SiftPreaggMergeDictsC { base: dicts, derived: ptr::null(), ncols, nderived: 0 };
     // SAFETY: the caller upholds the same contract.
-    unsafe {
-        let part = sift_preagg_section_open(&opener, partials, rows, ngranules);
-        let whole = CPreaggMergePart::whole(index.as_ptr(), part, ptr::null());
-        merge_parts(&[whole], SIFT_PREAGG_PART as i32, Some(&dictionaries))
-    }
+    let part = sift_preagg_section_open(&opener, partials, rows, ngranules);
+    let whole = CPreaggMergePart::whole(index.as_ptr(), part, ptr::null());
+    merge_parts(&[whole], SIFT_PREAGG_PART as i32, Some(&dictionaries))
 }

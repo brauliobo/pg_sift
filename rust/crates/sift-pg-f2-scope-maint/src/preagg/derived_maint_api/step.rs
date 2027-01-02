@@ -98,7 +98,7 @@ struct RefreshTryCtx<'a> {
     bridge_pin: c_int,
     lineage_consumer: c_int,
 }
-unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
+fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
     unsafe {
         let build = &mut *c.build;
         let prev = c.previous;
@@ -426,7 +426,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
         }
     }
 }
-unsafe fn refresh_try_catch(c: &mut RefreshTryCtx<'_>) {
+fn refresh_try_catch(c: &mut RefreshTryCtx<'_>) {
     unsafe {
         let build = &mut *c.build;
         sift_derived_list_view_end(build.lookup_view.take().map(|v| v.handle).as_ptr());

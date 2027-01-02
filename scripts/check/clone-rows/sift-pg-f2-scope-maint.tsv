@@ -123,15 +123,12 @@
 4	fn	f8_nan_kept
 5	fn	fast_get_cnt_p2
 5	fn	fill
-7	fn	fmix64
-7	fn	fmix64
 3	fn	fmt
 3	fn	from_map
 12	fn	get_var_bits
 7	fn	gf2_matrix_times
 4	fn	gone_need_covers
-8	fn	group_has_buckets
-8	fn	group_has_rollup
+3	fn	group_has_rollup
 9	fn	has_map
 3	fn	has_u16
 5	fn	hash_u32
@@ -159,7 +156,6 @@
 23	fn	mpost_validate_block
 6	fn	new
 11	fn	new
-7	fn	pag_date_month
 4	fn	payload_pages
 48	fn	plan_dirty_key
 8	fn	preagg_cond_parse_raw_rs
@@ -168,7 +164,6 @@
 12	fn	probe_pairs
 6	fn	put_hops
 13	fn	put_leaf_ext_counts
-12	fn	put_retired_part
 7	fn	query_need_mask
 31	fn	reader_sub_read
 2	fn	rec_bins_mut
@@ -207,8 +202,6 @@
 3	fn	sift_f8_quiet
 19	fn	sift_fsm_alloc_below
 3	fn	sift_hdr_rings
-7	fn	sift_host_sched_claim_spool_create
-13	fn	sift_list_lookup_check_type
 8	fn	sift_list_lookup_source
 8	fn	sift_lookup_bloom_mask
 44	fn	sift_opt_get_dim_meas_tail
@@ -260,7 +253,6 @@
 4	fn	sift_sday_bytes
 13	fn	sift_spm_patched
 20	fn	sift_v3_resolve_local
-7	fn	sort_entity_leaf
 6	fn	span_meets
 2	fn	span_month_local
 8	fn	sub_lru_push_head
@@ -273,7 +265,7 @@
 9	fn	try_with_hot
 3	fn	u32_at
 13	fn	v3_excl_month_range_inner
-15	fn	visit_soa_cb
+10	fn	visit_soa_cb
 5	fn	wire_get_cnt_p2
 7	fn	wire_put_var
 4	fn	with_memo
@@ -285,7 +277,6 @@
 16	struct	CPdlColDef
 16	struct	CPdlDvHeaderData
 15	struct	CPdlPathSpec
-11	struct	CPdlPaths
 7	struct	CPreaggMergePart
 5	struct	CPreaggSoaSample
 15	struct	CProbeEnv
@@ -322,7 +313,6 @@
 10	struct	ScopeSpecFull
 5	struct	SiftCachePin
 8	struct	SiftCacheSlot
-10	struct	SiftCell
 7	struct	SiftCondLiteral
 7	struct	SiftDerivedPredicateC
 14	struct	SiftListLookupDecl
@@ -336,10 +326,8 @@
 11	struct	SiftPreaggDistIter
 9	struct	SiftPreaggDistinct
 6	struct	SiftPreaggMergeDictsC
-11	struct	SiftPreaggPartView
 5	struct	SiftPreaggPathMeasure
 12	struct	SiftPreaggPathSpec
-10	struct	SiftPreaggPaths
 12	struct	SiftPreaggReadsC
 10	struct	SiftScopeDeltaStatsC
 7	struct	SiftScopeDimSetC

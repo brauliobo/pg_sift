@@ -209,7 +209,7 @@ impl<'a> DirtyPlan<'a> {
     ///
     /// # Safety
     /// As for `build`, and `sorted` is a finished sort of source parts.
-    pub(crate) unsafe fn from_sorted(
+    pub(crate) fn from_sorted(
         inputs: DerivedPlanInputs<'a>,
         sorted: core::ptr::NonNull<SiftBlockSort>,
         purpose: Purpose,

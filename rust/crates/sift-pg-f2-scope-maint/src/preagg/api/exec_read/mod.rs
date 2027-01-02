@@ -106,7 +106,7 @@ unsafe fn sift_part_read_granule_into(
 use crate::f2::preagg::common::sift_granule_chunk_len;
 use crate::host::granule_cd_att_bit as cd_att_bit;
 #[inline]
-unsafe fn f2_delta_attnum(store: &CF2Store, leaf: c_int) -> i16 {
+fn f2_delta_attnum(store: &CF2Store, leaf: c_int) -> i16 {
     unsafe {
         let store = &*store;
         if (*store.host).host_kind == SIFT_F2_HOST_TABLE {
@@ -117,14 +117,14 @@ unsafe fn f2_delta_attnum(store: &CF2Store, leaf: c_int) -> i16 {
     }
 }
 #[inline]
-unsafe fn preagg_input_has_att(inputs: Option<&sift_abi::PgBitmapset>, store: &CF2Store, attno: c_int) -> bool {
+fn preagg_input_has_att(inputs: Option<&sift_abi::PgBitmapset>, store: &CF2Store, attno: c_int) -> bool {
     unsafe {
         sift_pg_base::pg::ast::bms_iter(inputs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())
             .any(|leaf| c_int::from(*(*store).leaf_attno.add(leaf as usize)) == attno)
     }
 }
 #[inline]
-unsafe fn patch_leaf(store: Option<&CF2Store>, attnum: i16) -> c_int {
+fn patch_leaf(store: Option<&CF2Store>, attnum: i16) -> c_int {
     let Some(store) = store else {
         return -1;
     };
@@ -143,7 +143,7 @@ unsafe fn patch_leaf(store: Option<&CF2Store>, attnum: i16) -> c_int {
     }
 }
 #[inline]
-unsafe fn patch_relevant(
+fn patch_relevant(
     p: &CColDeltaPatch,
     att_bloom: u64,
     inputs: Option<&sift_abi::PgBitmapset>,
@@ -504,7 +504,7 @@ unsafe fn selected_rows(
         selected
     }
 }
-unsafe fn leaf_has_cd_patch(store: &CF2Store, gm: Option<&CColDeltaGranMap>, leaf: c_int) -> bool {
+fn leaf_has_cd_patch(store: &CF2Store, gm: Option<&CColDeltaGranMap>, leaf: c_int) -> bool {
     let Some(gm) = gm else {
         return false;
     };

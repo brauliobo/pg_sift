@@ -52,19 +52,7 @@ pub struct CPreaggPathSpec {
 }
 const _: () = assert!(size_of::<CPreaggPathSpec>() == 88);
 const _: () = assert!(offset_of!(CPreaggPathSpec, list_lookup) == 80);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPreaggPaths {
-    pub group: c_int,
-    pub dim: [c_int; SIFT_PREAGG_MAX_DIMS],
-    pub _pad0: u32,
-    pub measure: *mut c_int,
-    pub bucket: c_int,
-    pub enum_leaf: c_int,
-    pub fk: c_int,
-    pub raw: [c_int; 2],
-    pub bypass: c_int,
-}
+pub use crate::preagg::path::SiftPreaggPaths as CPreaggPaths;
 const _: () = assert!(size_of::<CPreaggPaths>() == 104);
 const _: () = assert!(offset_of!(CPreaggPaths, measure) == 72);
 const _: () = assert!(offset_of!(CPreaggPaths, bypass) == 100);
@@ -80,7 +68,7 @@ fn note_dict_leaf(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) {
         }
     }
 }
-pub unsafe fn sift_rs_preagg_spec_add_dim(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) -> bool {
+pub fn sift_rs_preagg_spec_add_dim(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) -> bool {
     let c = &mut s.plan.cube[0];
     for d in 0..usize::from(c.ndims) {
         if c.dim_leaf[d] == leaf as u16 && c.dim_kind[d] == kind {
@@ -117,12 +105,7 @@ pub fn sift_rs_preagg_spec_measure_kind(d: &CColDef) -> u8 {
         }
     }
 }
-pub unsafe fn sift_rs_preagg_spec_add_measure(
-    s: &mut CPreaggIndexSpec,
-    leaf: c_int,
-    kind: u8,
-    extra_caps: u32,
-) -> bool {
+pub fn sift_rs_preagg_spec_add_measure(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8, extra_caps: u32) -> bool {
     let c = &mut s.plan.cube[0];
     let base_caps = if kind >= SIFT_PMEAS_F4 { SIFT_PSTREAM_MERGE_ONLY } else { SIFT_PSTREAM_ADDITIVE };
     for m in 0..usize::from(c.nmeasures) {
@@ -346,7 +329,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
         ptr::null()
     }
 }
-pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
+pub fn sift_rs_preagg_spec_apply_grouping_sets(
     s: &mut CPreaggIndexSpec,
     schema: &CColSchema,
     d_paths: &CPreaggPathSpec,

@@ -64,15 +64,8 @@ struct ColInfo {
 pub(crate) use crate::f2::preagg::distinct::fmix64;
 #[inline]
 pub(crate) fn pag_date_month(day: i32) -> i32 {
-    let z = i64::from(day) + 10_957 + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    ((y - 2000) * 12 + (m - 1)) as i32
+    let (y, m, _) = sift_abi::calendar::civil_from_days(i64::from(day) + 10_957);
+    ((y - 2000) * 12 + i64::from(m - 1)) as i32
 }
 #[inline]
 fn listed(v: &[c_int], n: c_int, leaf: c_int) -> bool {

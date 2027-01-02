@@ -27,32 +27,32 @@ pub(crate) fn sift_host_sched_build_gate(_completed: u64) {
 fn claim_name(index: c_int) -> Result<CString, SiftError> {
     CString::new(format!("claim-{index}")).map_err(|_| SiftError::invariant("invalid claim name"))
 }
-pub(crate) fn sift_host_sched_claim_spool_create(p: &CParticipant, i: c_int) -> RecordSpool<SiftDerivedRecord> {
+unsafe fn claim_spool(
+    p: &CParticipant,
+    i: c_int,
+    open: impl FnOnce(
+        *mut sift_abi::handles::SiftSpoolArena,
+        *mut sift_abi::PgSharedFileSet,
+        *const c_char,
+    ) -> Result<*mut sift_abi::handles::SiftSpool, SiftError>,
+) -> RecordSpool<SiftDerivedRecord> {
     unsafe {
         crate::pg_result_val(None, || {
             let nm = claim_name(i)?;
-            let raw = sift_pdl_pg_spool_shared(p.arena.cast(), (&raw mut (*p.window).files).cast(), nm.as_ptr())?;
+            let raw = open(p.arena.cast(), (&raw mut (*p.window).files).cast(), nm.as_ptr())?;
             Ok(RecordSpool::from_raw(raw.cast()))
         })
     }
+}
+pub(crate) fn sift_host_sched_claim_spool_create(p: &CParticipant, i: c_int) -> RecordSpool<SiftDerivedRecord> {
+    unsafe { claim_spool(p, i, |arena, files, nm| sift_pdl_pg_spool_shared(arena, files, nm)) }
 }
 pub(crate) fn sift_host_sched_claim_spool_open(
     p: &CParticipant,
     i: c_int,
     rf: &CSpoolRef,
 ) -> RecordSpool<SiftDerivedRecord> {
-    unsafe {
-        crate::pg_result_val(None, || {
-            let nm = claim_name(i)?;
-            let raw = sift_pdl_pg_spool_open(
-                p.arena.cast(),
-                (&raw mut (*p.window).files).cast(),
-                nm.as_ptr(),
-                ptr::from_ref(rf).cast(),
-            )?;
-            Ok(RecordSpool::from_raw(raw.cast()))
-        })
-    }
+    unsafe { claim_spool(p, i, |arena, files, nm| sift_pdl_pg_spool_open(arena, files, nm, ptr::from_ref(rf).cast())) }
 }
 pub(crate) fn sift_host_sched_claim_spool_delete(p: &CParticipant, i: c_int, rf: &CSpoolRef) {
     pg_call(|| unsafe {

@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_derived_source_part(
 pub(crate) fn sift_derived_track_col_delta(ops: &CDerivedOps) -> bool {
     ops.col_delta_bloom.is_some()
 }
-pub(crate) unsafe fn sift_host_derived_collect_sorted_sources(
+pub(crate) fn sift_host_derived_collect_sorted_sources(
     binding: &CDerivedBase,
     att_bloom: u64,
     plan: &CPlanSnapshot,

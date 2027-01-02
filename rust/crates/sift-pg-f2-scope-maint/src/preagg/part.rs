@@ -138,7 +138,7 @@ pub(crate) fn preagg_part_cube_stats(pp: &CPreaggPart, k: c_int) -> (u64, f64) {
     };
     (bytes, est_cells)
 }
-pub(crate) unsafe fn preagg_inputs_att_bloom(inputs: Option<&sift_abi::PgBitmapset>, store: &CF2Store) -> u64 {
+pub(crate) fn preagg_inputs_att_bloom(inputs: Option<&sift_abi::PgBitmapset>, store: &CF2Store) -> u64 {
     unsafe {
         let (st, mut bloom) = (&*store, 0u64);
         let is_table = !st.host.is_null() && (*st.host).host_kind == crate::f2::consts::SIFT_F2_HOST_TABLE;
@@ -246,18 +246,7 @@ pub(crate) unsafe fn excl_union_u16(
         n as u16
     }
 }
-pub(crate) fn tail_blocks_from(ext: &[CSiftExtent], cut: u32) -> u64 {
-    let mut blocks = 0u64;
-
-    for e in ext {
-        let end = u64::from(e.start) + u64::from(e.nblocks);
-        if end > u64::from(cut) {
-            blocks += end - u64::from(e.start.max(cut));
-        }
-    }
-
-    blocks
-}
+pub(crate) use sift_pg_f2_storage::storage::root::tail::prims::tail_blocks_from;
 pub(crate) fn tail_stream_hi(stream: &[CSiftExtent]) -> u32 {
     let mut hi = 0u32;
 

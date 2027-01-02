@@ -44,7 +44,7 @@ pub unsafe extern "C" fn sift_derived_get(
     }
 }
 /// The record that `find` finds, in the ledger when it is in memory there and in the current context otherwise.
-unsafe fn found_record(
+fn found_record(
     ledger: &SiftDerivedLedger,
     find: impl FnOnce(&SiftDerivedLedger) -> Result<Option<(usize, SiftDerivedRecord)>, SiftError>,
 ) -> *const SiftDerivedRecord {
@@ -69,7 +69,7 @@ pub unsafe fn sift_derived_granule_record(
     src_gen: u64,
     g: u32,
 ) -> *const SiftDerivedRecord {
-    unsafe { found_record(ledger, |ledger| ledger.find_granule(src_gen, g)) }
+    found_record(ledger, |ledger| ledger.find_granule(src_gen, g))
 }
 pub(crate) fn derived_same_records(a: &SiftDerivedLedger, b: &SiftDerivedLedger) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_SAME_RECORDS);

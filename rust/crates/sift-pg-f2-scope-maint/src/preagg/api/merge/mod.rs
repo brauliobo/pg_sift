@@ -58,7 +58,7 @@ struct MergeLineage<'a> {
 impl<'a> MergeLineage<'a> {
     /// # Safety
     /// The view was filled, and stays in place for `'a`.
-    unsafe fn new(view: &'a CSiftCompactLineageView) -> Self {
+    fn new(view: &'a CSiftCompactLineageView) -> Self {
         // SAFETY: a filled view has this many sources.
         Self { view, sources: unsafe { opt_slice(view.sources, view.hdr.nsources as usize) } }
     }

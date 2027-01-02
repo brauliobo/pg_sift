@@ -119,7 +119,7 @@ impl<'a> FoldedDeltas<'a> {
         };
         let stamped = link.flags & SIFT_DERIVED_BATCH_CD != 0;
         // SAFETY: the caller upholds the same contract.
-        let section = if stamped { unsafe { self.read_applied(record) }? } else { ptr::null_mut() };
+        let section = if stamped { self.read_applied(record)? } else { ptr::null_mut() };
         // SAFETY: the section was just read.
         let applied = unsafe { GranuleStates::from_section(sift_pg_base::pg::borrow::PgRef::from_raw(section.cast())) };
         if stamped && applied.is_none() {
@@ -138,7 +138,7 @@ impl<'a> FoldedDeltas<'a> {
         Ok(same)
     }
 
-    unsafe fn read_applied(&self, record: &SiftDerivedRecord) -> Result<*mut c_void, SiftError> {
+    fn read_applied(&self, record: &SiftDerivedRecord) -> Result<*mut c_void, SiftError> {
         // SAFETY: the caller has the index open.
         unsafe {
             let part = guard(|| sift_part_open_desc(self.index, &record.part, SIFT_DERIVED_PART_ID))?;

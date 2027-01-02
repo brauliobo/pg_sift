@@ -209,6 +209,6 @@ fn read_run(runs: RecordSpool<u8>, opener: &CPreaggSectionOpener, at: usize) -> 
     let section = unsafe { McxtRef::from_raw(ptr::null_mut()) }.alloc_zeroed_slice(u64::from_ne_bytes(len) as usize)?;
     runs.read_into(section)?;
     // SAFETY: the index of the opener is open.
-    let part = guard(|| unsafe { sift_preagg_section_open(opener, section, u64::from_ne_bytes(rows), 1) })?;
+    let part = guard(|| sift_preagg_section_open(opener, section, u64::from_ne_bytes(rows), 1))?;
     Ok(CPreaggMergePart::whole(opener.index, part, ptr::null()))
 }

@@ -69,13 +69,13 @@ pub(crate) fn sift_host_f25_write_allowed() -> bool {
 pub(crate) fn sift_host_stat_add(kind: c_int, n: i64) {
     pg_call(|| sift_pdl_pg_stat_add(i64::from(kind), n));
 }
-pub(crate) unsafe fn sift_preagg_host_pending_rows(o: *const c_void, rows: *mut u16, cap: u16) -> u16 {
+pub(crate) fn sift_preagg_host_pending_rows(o: *const c_void, rows: *mut u16, cap: u16) -> u16 {
     pg_call_val(|| {
         let a = sift_pdl_pg_cdi_gran_remaps(o.cast_mut(), rows.cast(), u64::from(cap))?;
         Ok(a as u16)
     })
 }
-pub(crate) unsafe fn sift_preagg_host_unseen_rows(o: *const c_void, unseen: *mut u16, cap: u16) -> c_int {
+pub(crate) fn sift_preagg_host_unseen_rows(o: *const c_void, unseen: *mut u16, cap: u16) -> c_int {
     pg_call_val(|| {
         let a = sift_pdl_pg_vis_inserted(o.cast_mut(), unseen.cast(), u64::from(cap))?;
         Ok(a as i32)
@@ -257,7 +257,7 @@ pub(crate) fn sift_host_preagg_synopsis_allowed(index: Option<&sift_abi::HostRel
         Ok(a != 0 && rel_am(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()) == sift_pdl_preagg_am())
     })
 }
-pub(crate) unsafe fn sift_host_preagg_kll_open(
+pub(crate) fn sift_host_preagg_kll_open(
     heap: &sift_abi::HostRel,
     indexoid: u32,
     att: i16,

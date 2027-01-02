@@ -151,7 +151,7 @@ unsafe fn load_patch_inputs(
         Some(inputs)
     }
 }
-unsafe fn load_patch_input(
+fn load_patch_input(
     index: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     ncols: c_int,

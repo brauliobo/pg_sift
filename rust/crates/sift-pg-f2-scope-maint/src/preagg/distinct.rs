@@ -79,14 +79,7 @@ pub struct SiftPreaggDistIter {
     pub bad: bool,
 }
 sift_pg_base::from_zeros!(SiftPreaggDistIter);
-#[inline]
-pub const fn fmix64(mut k: u64) -> u64 {
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    k ^ (k >> 33)
-}
+pub use sift_abi::hash::fmix64;
 #[inline]
 pub(crate) const fn mult_add(a: u32, b: u32) -> u32 {
     if a >= SIFT_PDIST_MULT_SAT - b { SIFT_PDIST_MULT_SAT } else { a + b }

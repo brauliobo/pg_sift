@@ -131,7 +131,7 @@ pub unsafe fn sift_preagg_cell_merge(cd: *const SiftPreaggCubeDesc, out: *mut c_
 ///
 /// # Safety
 /// The index of the opener is open, and the part lives in the current context.
-pub(crate) unsafe fn sift_preagg_section_open(
+pub(crate) fn sift_preagg_section_open(
     op: &CPreaggSectionOpener,
     section: &[u8],
     rows: u64,
@@ -160,7 +160,7 @@ fn started(groups: &mut Option<MergeGroupsState>) -> Result<&mut MergeGroupsStat
 ///
 /// # Safety
 /// The inputs are open, and the current context outlives `'a`.
-pub(crate) unsafe fn sift_preagg_merge_inputs<'a>(
+pub(crate) fn sift_preagg_merge_inputs<'a>(
     read: &mut dyn FnMut(usize) -> CPreaggMergePart,
     n: c_int,
     ng: u64,
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs<'a>(
 ///
 /// # Safety
 /// As for `sift_preagg_merge_inputs`.
-pub(crate) unsafe fn merge_parts<'a>(
+pub(crate) fn merge_parts<'a>(
     parts: &[CPreaggMergePart],
     granularity: c_int,
     dicts: Option<&SiftPreaggMergeDictsC>,
@@ -344,7 +344,7 @@ pub(crate) unsafe fn merge_parts<'a>(
         }
     }
     // SAFETY: the caller upholds the same contract.
-    unsafe { sift_preagg_merge_inputs(&mut |at| parts[at], parts.len() as c_int, ng, flags, granularity, dicts) }
+    sift_preagg_merge_inputs(&mut |at| parts[at], parts.len() as c_int, ng, flags, granularity, dicts)
 }
 pub unsafe extern "C" fn sift_preagg_merge_parts(
     parts: *const CPreaggMergePart,
@@ -373,7 +373,7 @@ pub(crate) fn global_subtract_ledger<'a>(
     nret: usize,
 ) -> Result<Option<Payload<'a>>, SiftError> {
     // SAFETY: the caller upholds the same contract.
-    let open = |record: &SiftDerivedRecord| unsafe { open_payload(index, &record.part) };
+    let open = |record: &SiftDerivedRecord| open_payload(index, &record.part);
     let from = open(prior)?;
     let mut retired = Vec::with_capacity(nret);
     for at in 0..previous.len() {

@@ -85,25 +85,15 @@ fn int_dim(rows: &SiftRows, c: usize) -> bool {
         nd > 0 && nd < PAG_MAP_GROUPS
     }
 }
+fn decl_leaves_in_group(rows: &SiftRows, leaves: &[c_int], group1: u16) -> bool {
+    leaves.iter().any(|&l| l >= 0 && l < rows.ncols && unsafe { (*rows.cols.add(l as usize)).group1 == group1 })
+}
 fn declared_meas(rows: &SiftRows, group1: u16, leaf: c_int) -> bool {
-    unsafe {
-        let Some(dc) = rows.preagg_decl.as_ref() else {
-            return true;
-        };
-        let mut any = false;
-        for i in 0..(dc.nrmeas.max(0) as usize) {
-            let rm = dc.rmeas[i];
-            if rm == leaf {
-                return true;
-            }
-            if rm >= 0 && rm < rows.ncols {
-                if (*rows.cols.add(rm as usize)).group1 == group1 {
-                    any = true;
-                }
-            }
-        }
-        !any
-    }
+    let Some(dc) = (unsafe { rows.preagg_decl.as_ref() }) else {
+        return true;
+    };
+    let rmeas = &dc.rmeas[..dc.nrmeas.max(0) as usize];
+    rmeas.contains(&leaf) || !decl_leaves_in_group(rows, rmeas, group1)
 }
 fn add_bins(dc: Option<&SiftPreaggDecl>, cd: &mut SiftPreaggCubeDesc) {
     let Some(d) = dc else {
@@ -321,20 +311,8 @@ fn list_dims(
     }
 }
 fn group_has_buckets(rows: &SiftRows, group1: u16) -> bool {
-    unsafe {
-        let Some(dc) = rows.preagg_decl.as_ref() else {
-            return false;
-        };
-        for b in 0..(dc.nbuckets.max(0) as usize) {
-            let bl = dc.bleaf[b];
-            if bl >= 0 && bl < rows.ncols {
-                if (*rows.cols.add(bl as usize)).group1 == group1 {
-                    return true;
-                }
-            }
-        }
-        false
-    }
+    unsafe { rows.preagg_decl.as_ref() }
+        .is_some_and(|dc| decl_leaves_in_group(rows, &dc.bleaf[..dc.nbuckets.max(0) as usize], group1))
 }
 pub(crate) fn pick_enum_leaf(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], group1: u16, dims: &[c_int]) -> c_int {
     unsafe {
@@ -438,20 +416,8 @@ fn add_list_cubes(
     }
 }
 fn group_has_rollup(rows: &SiftRows, group1: u16) -> bool {
-    unsafe {
-        let Some(dc) = rows.preagg_decl.as_ref() else {
-            return false;
-        };
-        for i in 0..(dc.nrdims.max(0) as usize) {
-            let rd = dc.rdim[i];
-            if rd >= 0 && rd < rows.ncols {
-                if (*rows.cols.add(rd as usize)).group1 == group1 {
-                    return true;
-                }
-            }
-        }
-        false
-    }
+    unsafe { rows.preagg_decl.as_ref() }
+        .is_some_and(|dc| decl_leaves_in_group(rows, &dc.rdim[..dc.nrdims.max(0) as usize], group1))
 }
 fn elem_group_tier(rows: &SiftRows, group1: u16) -> c_int {
     if group_has_buckets(rows, group1) {
@@ -580,35 +546,29 @@ pub(crate) fn best_nullflag_leaf(plan: &SiftPreaggPlan, row_first: usize, row_la
     }
     -1
 }
-pub(crate) fn sort_entity_leaf(rows: &SiftRows, nf_leaf: c_int) -> c_int {
-    unsafe {
-        if rows.nsort <= 0 || rows.sort_cols.is_null() {
-            return -1;
-        }
-        let c = c_int::from(*rows.sort_cols);
-        if c < 0 || c >= rows.ncols || c == nf_leaf || c == rows.time_cols[0] - 1 {
-            return -1;
-        }
-        let col = &*rows.cols.add(c as usize);
-        if col.kind != SIFT_CELL_INT || col.hint != SIFT_CHINT_AUTO || col.astext || col.group1 != 0 {
-            return -1;
-        }
-        c
+fn plain_auto_int_col(rows: &SiftRows, c: c_int, skip_a: c_int, skip_b: c_int) -> Option<&SiftColIn> {
+    if c < 0 || c >= rows.ncols || c == skip_a || c == skip_b {
+        return None;
     }
+    let col = unsafe { &*rows.cols.add(c as usize) };
+    (col.kind == SIFT_CELL_INT && col.hint == SIFT_CHINT_AUTO && !col.astext && col.group1 == 0).then_some(col)
+}
+pub(crate) fn sort_entity_leaf(rows: &SiftRows, nf_leaf: c_int) -> c_int {
+    if rows.nsort <= 0 || rows.sort_cols.is_null() {
+        return -1;
+    }
+    let c = c_int::from(unsafe { *rows.sort_cols });
+    if plain_auto_int_col(rows, c, nf_leaf, rows.time_cols[0] - 1).is_some() { c } else { -1 }
 }
 pub(crate) fn date_time_leaf(rows: &SiftRows, nf_leaf: c_int, ent_leaf: c_int) -> c_int {
+    let c = rows.time_cols[0] - 1;
+    let Some(col) = plain_auto_int_col(rows, c, nf_leaf, ent_leaf) else {
+        return -1;
+    };
+    let nrows = rows.nrows.max(0) as usize;
+    let step = (nrows / 16384).max(1);
+    let mut nonnull = 0usize;
     unsafe {
-        let c = rows.time_cols[0] - 1;
-        if c < 0 || c >= rows.ncols || c == nf_leaf || c == ent_leaf {
-            return -1;
-        }
-        let col = &*rows.cols.add(c as usize);
-        if col.kind != SIFT_CELL_INT || col.hint != SIFT_CHINT_AUTO || col.astext || col.group1 != 0 {
-            return -1;
-        }
-        let nrows = rows.nrows.max(0) as usize;
-        let step = (nrows / 16384).max(1);
-        let mut nonnull = 0usize;
         for r in (0..nrows).step_by(step) {
             if !col.isnull.is_null() && *col.isnull.add(r) {
                 continue;
@@ -619,6 +579,6 @@ pub(crate) fn date_time_leaf(rows: &SiftRows, nf_leaf: c_int, ent_leaf: c_int) -
             }
             nonnull += 1;
         }
-        if nonnull > 0 { c } else { -1 }
     }
+    if nonnull > 0 { c } else { -1 }
 }

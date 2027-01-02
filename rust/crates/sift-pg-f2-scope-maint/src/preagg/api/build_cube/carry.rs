@@ -467,7 +467,7 @@ unsafe fn load_dicts(
     // SAFETY: the caller has the part open.
     for leaf in unsafe { bms_iter(leaves.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast()) } {
         // SAFETY: as above.
-        let dict = unsafe { part_dictionary(index, part, leaf) }?;
+        let dict = part_dictionary(index, part, leaf)?;
         dicts[leaf as usize].set(dict);
         if dict.is_null() {
             return Ok(false);

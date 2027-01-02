@@ -64,6 +64,7 @@ pub struct SiftPreaggPaths {
     pub raw: [c_int; 2],
     pub bypass: c_int,
 }
+sift_pg_base::from_zeros!(SiftPreaggPaths);
 #[inline]
 unsafe fn opt_cstr(p: *const c_char) -> Option<String> {
     if p.is_null() { None } else { Some(unsafe { cstr_str(p) }.to_owned()) }

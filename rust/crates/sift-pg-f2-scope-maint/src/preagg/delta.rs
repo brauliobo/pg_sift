@@ -132,7 +132,7 @@ fn encode_aos_cells(cd: &SiftPreaggCubeDesc, cells: &[PreaggCell], raw: &mut [u8
 }
 /// Subtracts excluded rows from the encoded `cells`, whose new distinct lists go to `patch_dist`.
 /// Returns false if the cells do not keep enough state to subtract the rows.
-pub(crate) unsafe fn subtract_cells(
+pub(crate) fn subtract_cells(
     cd: &SiftPreaggCubeDesc,
     raw_cells: &mut [u8],
     dist_base: u32,
@@ -174,7 +174,7 @@ pub(crate) unsafe fn subtract_cells(
     Ok(unsafe { pg_try_call(|| part_buf_append(patch_dist, &new_dist)) }? && encode_aos_cells(cd, &cells, raw_cells))
 }
 /// Replaces the values of measure `m` in the encoded `cells`; false if a cell cannot take them.
-pub(crate) unsafe fn repatch_cells(
+pub(crate) fn repatch_cells(
     cd: &SiftPreaggCubeDesc,
     raw_cells: &mut [u8],
     rv: &SiftDeltaRowValsC,

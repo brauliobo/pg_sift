@@ -185,7 +185,7 @@ pub(crate) struct StoredImages<'a> {
 ///
 /// # Safety
 /// The index is open, and what the arguments point to is valid.
-pub(crate) unsafe fn images_cover(
+pub(crate) fn images_cover(
     index: &HostRel,
     images: StoredImages<'_>,
     input: &CPreaggPartInput,

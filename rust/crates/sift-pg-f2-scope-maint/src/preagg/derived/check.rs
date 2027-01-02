@@ -1,6 +1,6 @@
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use crate::preagg::derived::ledger::decode_record;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_f2_derived::check::{Linked, Recorded, collect_packed_dv_src_gens, ledger_totals, totals_agree};
 use sift_pg_core::sys::root::col::abi::{SiftColValUnion, SiftColValue};
@@ -47,19 +47,7 @@ pub(crate) fn sift_derived_refresh_label(refresh: c_int) -> &'static str {
         _ => "async",
     }
 }
-/// C-ABI mirror of `SiftCell` in `src/col/f2/preagg/v2.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCell {
-    pub isnull: bool,
-    pub tag: u8,
-    pub i: i64,
-    pub f: f64,
-    pub s: *const c_char,
-    pub slen: u32,
-    pub xp: *const c_char,
-    pub xplen: u32,
-}
+pub use sift_pg_base::abi::sift_types::CSiftCell as SiftCell;
 pub unsafe extern "C" fn sift_derived_cell_value(cell: *const SiftCell, kind: c_int) -> SiftColValue {
     let cell = unsafe { &*cell };
     let mut value = SiftColValue::zero();

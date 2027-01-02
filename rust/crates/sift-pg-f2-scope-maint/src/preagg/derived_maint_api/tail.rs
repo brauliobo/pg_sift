@@ -64,27 +64,23 @@ use sift_f2_derived::schedule_exec::{
 pub use sift_f2_preagg::derived_maint_api_wire_types::CTailCoarse;
 use sift_pg_col::host::types::CSiftPart;
 #[derive(Copy, Clone, Debug, Default)]
-pub struct CPartTailInfo {
+pub struct CPartTailInfo<'a> {
     pub part_gen: u64,
     pub header_blk: u32,
     pub total_extents: u32,
     pub extents_off: u32,
     pub inline_meta_len: u32,
     pub stream_hi: u32,
-    pub nextlist_pages: c_int,
-    pub extlist_pages: *const u32,
-    pub extents: *const CSiftExtent,
+    pub extlist_pages: &'a [u32],
+    pub extents: &'a [CSiftExtent],
     pub is_packed: bool,
     pub is_remote: bool,
-    pub _pad: [u8; 6],
 }
 pub(super) use crate::pg::externs::sift_xid_unassignable;
-unsafe fn part_tail_info(p: *const CSiftPart) -> CPartTailInfo {
-    let mut info = CPartTailInfo::default();
-    unsafe { sift_host_derived_part_tail_info(&*p.cast(), &mut info) };
-    info
+unsafe fn part_tail_info<'a>(p: *const CSiftPart) -> CPartTailInfo<'a> {
+    sift_host_derived_part_tail_info(unsafe { &*p.cast() })
 }
-unsafe fn live_tail_part(
+fn live_tail_part(
     index: &sift_abi::HostRel,
     previous: &SiftDerivedLedger,
     hw: u32,
@@ -117,7 +113,7 @@ unsafe fn live_tail_part(
                     pi.is_remote,
                     pi.stream_hi,
                     pi.header_blk,
-                    opt_slice(pi.extlist_pages, pi.nextlist_pages.max(0) as usize),
+                    pi.extlist_pages,
                 ) {
                     return part;
                 }
@@ -136,15 +132,15 @@ unsafe fn live_tail_part(
 pub(crate) unsafe fn sift_derived_part_touches_tail(p: *const CSiftPart, cut: u32, pwant: *mut u64) -> bool {
     unsafe {
         let pi = part_tail_info(p);
-        let want = sift_host_derived_tail_blocks_from(opt_slice(pi.extents, pi.total_extents as usize), cut);
+        let want = sift_host_derived_tail_blocks_from(pi.extents, cut);
         if !pwant.is_null() {
             pwant.write(want);
         }
-        part_touches_tail(pi.header_blk, want, opt_slice(pi.extlist_pages, pi.nextlist_pages.max(0) as usize), cut)
+        part_touches_tail(pi.header_blk, want, pi.extlist_pages, cut)
     }
 }
 /// Puts the next `want` blocks of `room` into an array in the current memory context.
-pub(crate) unsafe fn take_tail_room(room: &mut TailRoom<'_>, want: u64) -> (*mut CSiftExtent, c_int) {
+pub(crate) fn take_tail_room(room: &mut TailRoom<'_>, want: u64) -> (*mut CSiftExtent, c_int) {
     if want == 0 {
         return (ptr::null_mut(), 0);
     }
@@ -161,8 +157,7 @@ pub(crate) unsafe fn take_tail_room(room: &mut TailRoom<'_>, want: u64) -> (*mut
 pub(crate) unsafe fn sift_derived_part_hi_block(p: &CSiftPart) -> u32 {
     unsafe {
         let pi = part_tail_info(p);
-        let extlist = opt_slice(pi.extlist_pages, pi.nextlist_pages.max(0) as usize);
-        part_hi_block(pi.header_blk, pi.stream_hi, extlist)
+        part_hi_block(pi.header_blk, pi.stream_hi, pi.extlist_pages)
     }
 }
 pub(super) unsafe fn tail_rehome_start(index: *mut sift_abi::HostRel, hw: u32, reusable: u64) -> u32 {
@@ -259,7 +254,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                 parts.add(kept as usize).write(p);
                 kept += 1;
                 want_data += pwant;
-                want_meta += 1 + (part_tail_info(p).nextlist_pages as u32);
+                want_meta += 1 + (part_tail_info(p).extlist_pages.len() as u32);
             }
             nparts = kept;
             if nparts == 0 && max_dir <= cut {
@@ -397,8 +392,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
             });
             nc += 1;
         }
-        let live_blocks =
-            sift_host_derived_tail_blocks_from(opt_slice(live_info.extents, live_info.total_extents as usize), cut);
+        let live_blocks = sift_host_derived_tail_blocks_from(live_info.extents, cut);
         let parts_pg = host_alloc_array::<*const CSiftPart>(nc, false);
         let Some(plan) = plan_idle_tail_candidates(
             opt_slice(cands.cast_const(), nc),

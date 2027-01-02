@@ -179,35 +179,31 @@ pub(crate) fn ledgers_equal(
     }
 }
 struct CRetireSink(NonNull<SiftBlockSort>);
-impl RetireDiffSink for CRetireSink {
-    fn put_live_gen(&mut self, derived_gen: u64) -> Result<(), SiftError> {
+impl CRetireSink {
+    fn put_bytes(&mut self, derived_gen: u64, bytes: &[u8]) -> Result<(), SiftError> {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
                 crate::f2::preagg::common::sift_bsort_put_raw(
                     self.0.as_ptr().cast(),
                     derived_gen,
-                    ptr::from_ref(&derived_gen).cast::<u8>(),
-                    8,
-                );
-            })
-        }
-    }
-    fn put_retired_part(&mut self, derived_gen: u64, part_raw: &[u8; 312]) -> Result<(), SiftError> {
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::f2::preagg::common::sift_bsort_put_raw(
-                    self.0.as_ptr().cast(),
-                    derived_gen,
-                    part_raw.as_ptr(),
-                    312,
+                    bytes.as_ptr(),
+                    bytes.len() as u32,
                 );
             })
         }
     }
 }
+impl RetireDiffSink for CRetireSink {
+    fn put_live_gen(&mut self, derived_gen: u64) -> Result<(), SiftError> {
+        self.put_bytes(derived_gen, &derived_gen.to_ne_bytes())
+    }
+    fn put_retired_part(&mut self, derived_gen: u64, part_raw: &[u8; 312]) -> Result<(), SiftError> {
+        self.put_bytes(derived_gen, part_raw)
+    }
+}
 /// # Safety
 /// `sort` is live and takes records.
-pub(crate) unsafe fn retirement_diff(
+pub(crate) fn retirement_diff(
     mut ledger: &SiftDerivedLedger,
     mut previous: &SiftDerivedLedger,
     sort: NonNull<SiftBlockSort>,

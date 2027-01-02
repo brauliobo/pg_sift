@@ -181,7 +181,7 @@ impl<'a> ChangeFold<'a> {
             return Ok(false);
         }
         // SAFETY: as above.
-        let old_part = unsafe { open_payload(index, &self.old.part) }?;
+        let old_part = open_payload(index, &self.old.part)?;
         let patch = |tag: SiftSectionTag, ngranules, by_granule| {
             // SAFETY: as above, and the corrections are those of the part.
             unsafe {

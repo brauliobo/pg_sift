@@ -404,7 +404,7 @@ impl<'a> MergeInputs<'a> {
         let inputs = &*self.cx.alloc_slice(&summaries.iter().zip(codes).enumerate().map(input).collect::<Vec<_>>())?;
         let dicts = self.dictionaries();
         // SAFETY: the caller upholds the same contract.
-        let merged = unsafe { merge_parts(inputs, c_int::from(granularity), Some(&dicts)) };
+        let merged = merge_parts(inputs, c_int::from(granularity), Some(&dicts));
         let (Some(section), Some(Corrections { rows, filters })) = (merged, corrections) else {
             return Ok(merged);
         };
