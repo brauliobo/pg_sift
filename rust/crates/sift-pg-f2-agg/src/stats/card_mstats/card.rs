@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *const SiftCardStatsView {
+pub extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *const SiftCardStatsView {
     unsafe {
         pg_global::result_out(ptr::null(), |result| {
             let mut memo_plan = 0u64;

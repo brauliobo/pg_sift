@@ -192,16 +192,19 @@ pub fn sift_r3_pg_proj_am_base_index(
         Ok(ptr::null_mut())
     }
 }
-unsafe fn proj_quar_guard(
-    idx: &HostRel,
-    callback: *mut c_void,
-    ctx: *mut c_void,
-    why: &'static core::ffi::CStr,
-) -> Result<bool, SiftError> {
+enum QuarWork<'a> {
+    Pick(&'a mut F2AsProjPickCtx),
+    Src(&'a mut F2AsProjSrcCtx),
+}
+fn proj_quar_guard(idx: &HostRel, work: QuarWork<'_>, why: &'static core::ffi::CStr) -> Result<bool, SiftError> {
+    let (callback, state): (*mut c_void, *mut c_void) = match work {
+        QuarWork::Pick(ctx) => (cbs_ext().pick_projection.cast(), ptr::from_mut(ctx).cast()),
+        QuarWork::Src(ctx) => (cbs_ext().projection_source.cast(), ptr::from_mut(ctx).cast()),
+    };
     let mut gr = expr::F2AsQuarantineGuard {
         relation: idx.as_ptr().cast(),
         callback: callback.cast(),
-        state: ctx.cast(),
+        state: state.cast(),
         message: why.as_ptr().cast_mut(),
         ..Default::default()
     };
@@ -241,12 +244,7 @@ pub fn sift_r3_pg_proj_am_pick(
         }
         let mut ctx = F2AsProjPickCtx { index: idx.as_ptr(), base, cols, spec: spec.cast(), all, rest, matched: false };
 
-        Ok(proj_quar_guard(
-            idx,
-            cbs_ext().pick_projection.cast(),
-            (&raw mut ctx).cast(),
-            c"could not be inspected during planning",
-        )? && ctx.matched)
+        Ok(proj_quar_guard(idx, QuarWork::Pick(&mut ctx), c"could not be inspected during planning")? && ctx.matched)
     }
 }
 pub(crate) fn open_projection_source(proj_ctx: &mut crate::proj::ctx_key::CSiftAggProjCtx) -> Result<bool, SiftError> {
@@ -266,12 +264,8 @@ pub(crate) fn open_projection_source(proj_ctx: &mut crate::proj::ctx_key::CSiftA
         let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut sc =
             F2AsProjSrcCtx { index: idx.cast(), base: (&raw const base).cast(), ledger: &raw mut ledger, ready: false };
-        if !proj_quar_guard(
-            &*idx.cast(),
-            cbs_ext().projection_source.cast(),
-            (&raw mut sc).cast(),
-            c"could not be opened during execution",
-        )? || !sc.ready
+        if !proj_quar_guard(&*idx.cast(), QuarWork::Src(&mut sc), c"could not be opened during execution")?
+            || !sc.ready
         {
             return Ok(false);
         }

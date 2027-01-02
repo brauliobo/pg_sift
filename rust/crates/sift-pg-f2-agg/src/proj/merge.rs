@@ -17,10 +17,8 @@ pub(crate) struct SortedRow {
 }
 
 impl SortedRow {
-    /// # Safety
-    /// The cells, with their texts, must live until the source gives its next row, and nothing uses this row then.
-    pub(crate) const unsafe fn new(tid: u64, cells: *const CSiftCell, width: usize) -> Self {
-        Self { tid, cells: core::ptr::slice_from_raw_parts(cells, width) }
+    pub(crate) const fn new(tid: u64, cells: &[CSiftCell]) -> Self {
+        Self { tid, cells: core::ptr::from_ref(cells) }
     }
 
     pub(crate) const fn cells(&self) -> &[CSiftCell] {
@@ -84,9 +82,7 @@ pub(crate) fn proj_phase_visit(which: c_int) {
 #[inline]
 pub(crate) fn proj_phase_visit(_which: c_int) {}
 impl Order {
-    /// # Safety
-    /// The order and the columns must outlive every use of the result, and the order must name some of the columns.
-    pub(crate) unsafe fn new(spec: *const CSiftProjSpec, cols: *const CSiftProjColumns) -> Self {
+    pub(crate) fn new(spec: &CSiftProjSpec, cols: &CSiftProjColumns) -> Self {
         Self { spec, cols }
     }
 

@@ -136,7 +136,7 @@ impl TopRows {
                     next = next.add(length);
                 }
             }
-            Ok(SortedRow::new(row.tid, copy, cells.len()))
+            Ok(SortedRow::new(row.tid, opt_slice(copy, cells.len())))
         }
     }
 

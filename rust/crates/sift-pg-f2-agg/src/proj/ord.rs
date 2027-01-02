@@ -459,18 +459,19 @@ pub(crate) unsafe fn f2_view_datum_err(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_view_datum(
-    d: *const CColDef,
-    cv: *const CColView,
+pub extern "C" fn sift_f2_view_datum(
+    d: &CColDef,
+    cv: &CColView,
     r: c_int,
-    value: *mut usize,
-    att: *const FormDataPgAttribute,
+    value: &mut usize,
+    att: &FormDataPgAttribute,
 ) -> bool {
     unsafe {
         let mut ok = false;
-        let att_pref = &*att.cast::<crate::source::store_schema::AttributePrefix>();
+        let att_ptr = ptr::from_ref(att);
+        let att_pref = &*att_ptr.cast::<crate::source::store_schema::AttributePrefix>();
         let att_len: i16 = att_pref.len;
-        let att_byval: bool = att.byte_add(sift_pg_base::sys::pg_layout().att_byval).cast::<bool>().read();
+        let att_byval: bool = att_ptr.byte_add(sift_pg_base::sys::pg_layout().att_byval).cast::<bool>().read();
 
         pg_global::result(|| {
             ok = f2_view_datum_err(d, cv, r, value, att_byval, att_len)?;

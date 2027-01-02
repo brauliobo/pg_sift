@@ -46,13 +46,28 @@ pub(crate) fn sift_r3_pg_phase_open_stream() {
 pub(crate) fn sift_r3_pg_phase_open_streams() {
     unsafe { sift_f2as_pg_phase(11) };
 }
-pub(crate) unsafe fn sift_r3_pg_sort_cursor_step(
-    cur: *mut c_void,
+#[repr(transparent)]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct SortReader(*mut c_void);
+#[repr(transparent)]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct SortCursor(*mut c_void);
+impl SortCursor {
+    pub(crate) const NULL: Self = Self(ptr::null_mut());
+    pub(crate) fn is_null(self) -> bool {
+        self.0.is_null()
+    }
+    pub(crate) fn as_ptr(self) -> *mut c_void {
+        self.0
+    }
+}
+pub(crate) fn sift_r3_pg_sort_cursor_step(
+    cur: SortCursor,
     part_spec: &CSiftProjPartSpec,
     row_out: &mut [CSiftCell],
 ) -> Result<Option<u64>, SiftError> {
     unsafe {
-        let mut nr = expr::F2AsCursorNext { cursor: cur.cast(), ..Default::default() };
+        let mut nr = expr::F2AsCursorNext { cursor: cur.0.cast(), ..Default::default() };
         pg_try(|eb| sift_f2as_cursor_next(&mut nr, eb))?;
         if !nr.found {
             return Ok(None);
@@ -73,8 +88,8 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_step(
         Ok(Some(*rows.tid.add(r as usize)))
     }
 }
-pub(crate) unsafe fn sift_r3_pg_sort_cursor_close(cur: *mut c_void) -> Result<(), SiftError> {
-    let mut r = expr::F2AsCursorClose { cursor: cur.cast() };
+pub(crate) fn sift_r3_pg_sort_cursor_close(cur: SortCursor) -> Result<(), SiftError> {
+    let mut r = expr::F2AsCursorClose { cursor: cur.0.cast() };
     pg_try(|eb| unsafe { sift_f2as_cursor_close(&mut r, eb) })
 }
 pub(crate) fn sift_r3_pg_sort_row_dead(pd: &PartDead, tid: u64) -> Result<bool, SiftError> {
@@ -218,25 +233,25 @@ pub(crate) fn sift_r3_pg_sort_part_dead_new(
         Ok((d_ptr, &raw mut d.guard))
     }
 }
-pub(crate) fn sift_r3_pg_sort_open_read(src: &CSiftAggProjSource, proj_gen: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn sift_r3_pg_sort_open_read(src: &CSiftAggProjSource, proj_gen: u64) -> Result<SortReader, SiftError> {
     unsafe {
         let part = crate::proj::ctx_key::sift_r3_rs_proj_part_of(src, proj_gen)?;
         let mut r =
             expr::F2AsReadOpen { store: src.rel.cast(), part: crate::common::host_arg(part), ..Default::default() };
         pg_try(|eb| sift_f2as_read_open(&mut r, eb))?;
-        Ok(r.reader.cast())
+        Ok(SortReader(r.reader.cast()))
     }
 }
-pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
-    read: *mut c_void,
+pub(crate) fn sift_r3_pg_sort_cursor_on_seek(
+    read: SortReader,
     pps: &CSiftProjPartSpec,
     spec: &sift_pg_agg_exec::f2_proj::CSiftProjSpec,
     preds: &[sift_pg_agg_exec::f2_proj::CSiftProjPred],
     seek_cx: Option<&HostMemCtx>,
-) -> Result<(*mut c_void, bool), SiftError> {
+) -> Result<(SortCursor, bool), SiftError> {
     unsafe {
         let mut cr = expr::F2AsCursorOpen {
-            reader: read.cast(),
+            reader: read.0.cast(),
             spec: crate::common::host_arg(ptr::from_ref(pps)),
             ..Default::default()
         };
@@ -281,17 +296,16 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
         drop(_old_mcxt);
         MemoryContextReset(sift_pg_base::pg::mem::context_ptr(seek_cx));
         match seek_res {
-            Ok(seeked) => Ok((cur.cast(), seeked)),
+            Ok(seeked) => Ok((SortCursor(cur.cast()), seeked)),
             Err(e) if cur.is_null() => Err(e),
-            Err(e) => closed(Err(e), sift_r3_pg_sort_cursor_close(cur.cast())),
+            Err(e) => closed(Err(e), sift_r3_pg_sort_cursor_close(SortCursor(cur.cast()))),
         }
     }
 }
-pub(crate) unsafe fn sift_r3_pg_sort_scan_rest(
+pub(crate) fn sift_r3_pg_sort_scan_rest(
     h: &CSiftAggProjHost,
-    plan: *const sift_pg_sys::pg::Plan,
-    skip: *const u64,
-    nskip: c_int,
+    plan: Option<&sift_pg_table::types::CSiftPlanSnapshot>,
+    skip: &[u64],
     leaves: &[c_int],
     nleaves: c_int,
     cb: unsafe extern "C" fn(*mut c_void, u64, *const CSiftCell),
@@ -299,15 +313,6 @@ pub(crate) unsafe fn sift_r3_pg_sort_scan_rest(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(|eb| sift_f2as_scan_gate(eb))?;
-        super::host::f2as_excl_scan_rest(
-            h,
-            plan,
-            skip,
-            nskip,
-            leaves,
-            nleaves,
-            crate::common::host_arg(cb as *const ()),
-            cb_arg,
-        )
     }
+    super::host::f2as_excl_scan_rest(h, plan, skip, leaves, nleaves, cb, cb_arg)
 }

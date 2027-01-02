@@ -3,7 +3,7 @@ use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::proj::ctx_key::{CSiftAggProjCtx, CSiftAggProjSource};
 use crate::proj::heap::HeapRows;
 pub(crate) use crate::proj::merge::{Merge, SortedRow, Source, Sources};
-use crate::proj::sort::PartDead;
+use crate::proj::sort::{PartDead, SortCursor, SortReader};
 use crate::proj::top_rows::TopRows;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -66,7 +66,7 @@ pub(crate) struct PartStream {
     dead: *mut PartDead,
     part: *mut CSiftVisF2Guard,
     test_all: bool,
-    cursor: *mut c_void,
+    cursor: SortCursor,
     columns: *const CSiftProjPartSpec,
     first: CSiftProjKey,
     preds: CountedArray<CSiftProjPred>,
@@ -147,15 +147,15 @@ pub(crate) mod ext {
 use ext::*;
 impl PartStream {
     pub(crate) fn close(&mut self) -> Result<(), SiftError> {
-        let cursor = core::mem::replace(&mut self.cursor, ptr::null_mut());
+        let cursor = core::mem::replace(&mut self.cursor, SortCursor::NULL);
         if cursor.is_null() {
             return Ok(());
         }
         // SAFETY: the stream opened the cursor, and closes it once.
         unsafe {
-            sift_proj_cursor_stats(cursor.cast(), &mut self.skipped, &mut self.read);
-            sift_r3_pg_sort_cursor_close(cursor)
+            sift_proj_cursor_stats(cursor.as_ptr().cast(), &mut self.skipped, &mut self.read);
         }
+        sift_r3_pg_sort_cursor_close(cursor)
     }
 
     /// The visibility state of the part.
@@ -186,7 +186,10 @@ impl PartStream {
                 }
                 let filter = self.test_all || !row.decidable();
                 if !(filter || self.in_index) || heap.accepts(self.part(), tid, filter)? {
-                    return Ok(Some(SortedRow::new(tid, self.row, self.ncols.max(0) as usize)));
+                    return Ok(Some(SortedRow::new(
+                        tid,
+                        sift_pg_base::guard::opt_slice(self.row, self.ncols.max(0) as usize),
+                    )));
                 }
             }
             Ok(None)
@@ -217,7 +220,7 @@ impl RestSink<'_> {
             if (filter || !scan.hv.heap.is_null()) && !self.heap.accepts(None, tid, filter)? {
                 return Ok(());
             }
-            let row = SortedRow::new(tid, row.as_ptr(), row.len());
+            let row = SortedRow::new(tid, row);
             scan.rest_over |= !scan.rest.as_mut().map_or(Ok(false), |rest| rest.add(row, false))?;
         }
         scan.stats.nrest_rows += 1;
@@ -277,16 +280,17 @@ fn compute_first_key_bounds(first_kind: u32, spec: &CSiftProjSpec, preds: &[CSif
     }
 }
 impl SortScan {
-    pub(crate) unsafe fn open_stream(
+    pub(crate) fn open_stream(
         &mut self,
-        read: *mut c_void,
-        dead: *mut PartDead,
-        part: *mut CSiftVisF2Guard,
+        read: SortReader,
+        dead: &mut PartDead,
+        part: &mut CSiftVisF2Guard,
         preds: CountedArray<CSiftProjPred>,
-        row: *mut CSiftCell,
+        row: &mut [CSiftCell],
         stale: bool,
         first_kind: u32,
     ) -> Result<PartStream, SiftError> {
+        let (dead, part, row) = (ptr::from_mut(dead), ptr::from_mut(part), row.as_mut_ptr());
         // SAFETY: the caller passes what the scan opened for this part.
         unsafe {
             let spec = &*self.sv.spec;
@@ -304,12 +308,12 @@ impl SortScan {
                 sift_r3_pg_sort_cursor_on_seek(read, &*self.pps, spec, &preds, self.seek_cx.as_ref())?;
             self.stats.nseeked += c_int::from(seeked);
             if self.backward {
-                sift_proj_cursor_reverse(cursor.cast());
+                sift_proj_cursor_reverse(cursor.as_ptr().cast());
             }
-            sift_proj_cursor_columns(cursor.cast(), self.want);
-            sift_proj_cursor_progressive(cursor.cast());
+            sift_proj_cursor_columns(cursor.as_ptr().cast(), self.want);
+            sift_proj_cursor_progressive(cursor.as_ptr().cast());
             if let Some((lo, hi)) = compute_first_key_bounds(first_kind, spec, &preds) {
-                sift_proj_cursor_window(cursor.cast(), lo, hi);
+                sift_proj_cursor_window(cursor.as_ptr().cast(), lo, hi);
             }
             Ok(PartStream {
                 dead,
@@ -427,7 +431,7 @@ impl SortScan {
             let (mut skipped, mut read) = (stream.skipped, stream.read);
             if !stream.cursor.is_null() {
                 // SAFETY: the stream holds the cursor open.
-                unsafe { sift_proj_cursor_stats(stream.cursor.cast(), &mut skipped, &mut read) };
+                unsafe { sift_proj_cursor_stats(stream.cursor.as_ptr().cast(), &mut skipped, &mut read) };
             }
             stats.granules_skipped += skipped;
             stats.granules_read += read;

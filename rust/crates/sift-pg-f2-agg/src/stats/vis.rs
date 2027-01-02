@@ -30,18 +30,12 @@ sift_pg_base::from_zeros!(VisMap);
 
 impl VisMap {
     /// A map that trusts no page.
-    ///
-    /// # Safety
-    /// `cx` lives as long as the map is in use.
-    pub unsafe fn new(cx: Option<&HostMemCtx>) -> Self {
+    pub fn new(cx: Option<&HostMemCtx>) -> Self {
         Self(AggVisState { cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), ..FromZeros::new_zeroed() })
     }
 
     /// Trusts the pages for the parts that version `manifest_ver` of `index` has.
-    ///
-    /// # Safety
-    /// `index` and `snap` are open as long as the map is in use.
-    pub unsafe fn fence(&mut self, index: &HostRel, snap: Option<&HostSnap>, manifest_ver: u64) {
+    pub fn fence(&mut self, index: &HostRel, snap: Option<&HostSnap>, manifest_ver: u64) {
         self.0.fenced = true;
         self.0.mvcc = unsafe { pg_snapshot_is_mvcc(snap) };
         sift_vis_f2_begin(&mut self.0.guard, Some(index), manifest_ver);
@@ -237,27 +231,25 @@ pub unsafe extern "C" fn sift_agg_vis_fence(
 pub unsafe extern "C" fn sift_agg_vis_trusted(arg: *mut c_void) -> bool {
     unsafe { run_pg_res(false, || (*arg.cast::<VisMap>()).trusted()) }
 }
-pub unsafe extern "C" fn sift_agg_vis_set_sparse(m: *mut AggVisMap, sparse: bool) {
-    unsafe { (*m.cast::<VisMap>()).set_sparse(sparse) };
+pub extern "C" fn sift_agg_vis_set_sparse(m: &mut AggVisMap, sparse: bool) {
+    unsafe { (*ptr::from_mut(m).cast::<VisMap>()).set_sparse(sparse) };
 }
 pub unsafe extern "C" fn sift_agg_vis_ask_index_ver(v: *mut SiftAggVet, index: *mut HostRel) -> u64 {
     unsafe { run_pg_res(0, || ask_index_ver(&mut *v.cast(), &*index)) }
 }
-pub unsafe extern "C" fn sift_agg_vis_part_settled(v: *const SiftAggVet, d: *const CSiftPartDesc) -> bool {
-    unsafe { part_settled(&*v.cast(), d.as_ref()) }
+pub extern "C" fn sift_agg_vis_part_settled(v: &SiftAggVet, d: Option<&CSiftPartDesc>) -> bool {
+    part_settled(unsafe { &*ptr::from_ref(v).cast() }, d)
 }
-pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
-    m: *mut AggVisMap,
-    heap: *mut HostRel,
-    d: *const CSiftPartDesc,
+pub extern "C" fn sift_agg_vis_range_all_visible(
+    m: &mut AggVisMap,
+    heap: Option<&HostRel>,
+    d: Option<&CSiftPartDesc>,
     tid_min: u64,
     tid_max: u64,
     sparse_max: u32,
 ) -> bool {
     unsafe {
-        run_pg_res(false, || {
-            (*m.cast::<VisMap>()).sees_range(heap.as_ref(), d.as_ref(), (tid_min, tid_max), sparse_max)
-        })
+        run_pg_res(false, || (*ptr::from_mut(m).cast::<VisMap>()).sees_range(heap, d, (tid_min, tid_max), sparse_max))
     }
 }
 pub unsafe extern "C" fn sift_agg_vis_part_visible(

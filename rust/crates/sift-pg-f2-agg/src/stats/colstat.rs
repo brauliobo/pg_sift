@@ -79,10 +79,10 @@ pub(crate) fn spec_minmax_only_impl(spec: &CSiftAggSpec) -> bool {
             is_minmax_only_agg(a.kind, a.fclause as u32, arg.jleaf, arg.scale, class, arg.typid)
         })
 }
-unsafe extern "C" fn stat_oldest(_ctx: *mut c_void) -> u64 {
+extern "C" fn stat_oldest(_ctx: *mut c_void) -> u64 {
     if !STAT_SLOTS_PTR.load(Ordering::Relaxed).is_null() { STAT_TICK.load(Ordering::Relaxed) } else { u64::MAX }
 }
-unsafe extern "C" fn stat_evict_one(_ctx: *mut c_void) -> bool {
+extern "C" fn stat_evict_one(_ctx: *mut c_void) -> bool {
     let p = STAT_SLOTS_PTR.swap(ptr::null_mut(), Ordering::Relaxed);
     if p.is_null() {
         return false;

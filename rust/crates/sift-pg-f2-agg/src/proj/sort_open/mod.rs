@@ -42,9 +42,8 @@ fn scan_rest_into_topk(
     unsafe {
         sift_r3_pg_sort_scan_rest(
             &*sink.scan.h,
-            sink.scan.cv.plan.cast(),
-            skip.as_ptr(),
-            skip.len() as c_int,
+            sink.scan.cv.plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>().as_ref(),
+            skip,
             leaves,
             nleaves,
             take_rest_row,
@@ -157,7 +156,8 @@ fn drain_parts_topk(
                         let read = sift_r3_pg_sort_open_read(&*s.src_ptr, proj_gen)?;
                         for &pr in preds {
                             let stale = srv.why == SPW_COL_DELTA;
-                            let mut ps = s.open_stream(read, dead, guard, pr, row_buf, stale, first_kind)?;
+                            let row_sl = sift_pg_base::guard::opt_slice_mut(row_buf, s.hv.store_ncols.max(1) as usize);
+                            let mut ps = s.open_stream(read, &mut *dead, &mut *guard, pr, row_sl, stale, first_kind)?;
                             while let Some(row) = ps.next(heap)? {
                                 let Some(rest) = s.rest.as_mut().filter(|rest| rest.accepts(&row)) else {
                                     break;
@@ -213,7 +213,8 @@ fn open_part_streams(
             for &pr in streams {
                 sift_r3_pg_phase_open_stream();
                 let row: *mut CSiftCell = alloc_typed(s.hv.store_ncols.max(1) as usize, false)?;
-                let stream = s.open_stream(read, dead, guard, pr, row, srv.why == SPW_COL_DELTA, first_kind)?;
+                let row_sl = sift_pg_base::guard::opt_slice_mut(row, s.hv.store_ncols.max(1) as usize);
+                let stream = s.open_stream(read, &mut *dead, &mut *guard, pr, row_sl, srv.why == SPW_COL_DELTA, first_kind)?;
                 s.streams.push(stream);
                 s.add_source(Source::Part(s.streams.len() - 1), heap)?;
                 let delta = sift_r3_pg_mcxt_child_delta(&mut s.last_child);
@@ -364,7 +365,7 @@ fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapRows) ->
             &leaves[..nleaves.max(0) as usize],
             sift_pg_base::guard::opt_slice_mut(s.want, nlay.max(1) as usize),
         );
-        let order = Order::new(order, s.cv.cols);
+        let order = Order::new(&*order, &*s.cv.cols);
         s.rest = Some(TopRows::new(order, q.limit)?);
         s.stats.nbase = s.cv.nbase - nskip;
         if drain_topk {

@@ -103,7 +103,7 @@ pub fn sift_r3_rs_num64_datum(k: i64, sc: u8) -> Result<u64, SiftError> {
     pg_try(|eb| unsafe { sift_f2as_key_numeric(&mut r, eb) })?;
     Ok(r.datum)
 }
-pub unsafe extern "C" fn sift_f2_num64_datum(k: i64, sc: u8) -> usize {
+pub extern "C" fn sift_f2_num64_datum(k: i64, sc: u8) -> usize {
     unsafe { crate::preagg::core::host::run_pg_res(0, || sift_r3_rs_num64_datum(k, sc)) as usize }
 }
 pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
@@ -409,7 +409,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: &HostRel, s: *mut c_void) -> R
     }
 }
 /* ---- SiftStoreOps vtable Rust implementations ---- */
-pub unsafe extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> bool {
+pub extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> bool {
     let rk = unsafe { get_rel_relkind(relid) };
     if is_table {
         (rk == RELKIND_RELATION as core::ffi::c_char || rk == RELKIND_MATVIEW as core::ffi::c_char)
@@ -511,7 +511,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
     }
     true
 }
-pub unsafe extern "C" fn sift_r3_rs_f2_card_leaf(relid: u32, col: c_int) -> c_int {
+pub extern "C" fn sift_r3_rs_f2_card_leaf(relid: u32, col: c_int) -> c_int {
     let mut lf = -1;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -710,7 +710,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_open(
     };
     r_ptr3.cast()
 }
-pub unsafe extern "C" fn sift_r3_rs_f2_cached_open(relid: u32) -> bool {
+pub extern "C" fn sift_r3_rs_f2_cached_open(relid: u32) -> bool {
     let mut c = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

@@ -252,7 +252,7 @@ pub(crate) fn sift_agg_proj_query_pred(p: &CSiftProjPred) -> CSiftAggProjPred {
     CSiftAggProjPred { leaf: pr.leaf, op, nvals: pr.nvals, sel }
 }
 /* ---- proj/key.c ---- */
-pub unsafe extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: bool) -> bool {
+pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: bool) -> bool {
     unsafe {
         match typid {
             TEXTOID | VARCHAROID => {

@@ -451,20 +451,22 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *const 
         }
     }
 }
-pub(super) unsafe fn f2as_excl_scan_rest(
+pub(super) fn f2as_excl_scan_rest(
     h: &CSiftAggProjHost,
-    plan: *const sift_pg_sys::pg::Plan,
-    skip: *const u64,
-    nskip: c_int,
+    plan: Option<&sift_pg_table::types::CSiftPlanSnapshot>,
+    skip: &[u64],
     leaves: &[c_int],
     nleaves: c_int,
-    fn_cb: *const c_void,
+    fn_cb: unsafe extern "C" fn(*mut c_void, u64, *const CSiftCell),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
+    let Some(plan_ref) = plan.filter(|p| p.has_tails()) else {
+        return Err(SiftError::invariant("projection remainder scan requires a hydrated manifest snapshot"));
+    };
+    let plan = ptr::from_ref(plan_ref).cast::<sift_pg_sys::pg::Plan>();
+    let (skip, nskip) = (skip.as_ptr(), skip.len() as c_int);
+    let fn_cb = crate::common::host_arg(fn_cb as *const ());
     unsafe {
-        if plan.is_null() || !(*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).has_tails() {
-            return Err(SiftError::invariant("projection remainder scan requires a hydrated manifest snapshot"));
-        }
         let ncols = (*h.store).ncols;
         let row = alloc_typed::<CSiftCell>(ncols.max(1) as usize, true)?;
         for c in 0..ncols.max(0) as usize {

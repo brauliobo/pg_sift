@@ -27,18 +27,19 @@ use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc, C
 use sift_pg_sys::pg::IndexScanDescData;
 use sift_pg_sys::pg::{HeapTupleData, ScanKeyData};
 use sift_pg_table::col_am::preds_core::CColKeys;
-unsafe fn f2_sort_put_slot_row(
+fn f2_sort_put_slot_row(
     state: &ScanState,
     schema: &CSiftColSchema,
-    views: *const CColView,
+    views: &[CColView],
     r_idx: c_int,
-    sort: *mut c_void,
+    sort: &mut c_void,
     slot: &sift_abi::HostSlot,
     rowcx: Option<&HostMemCtx>,
     key0: u64,
     nkey: c_int,
-    row: *const COrdRow,
+    row: Option<&COrdRow>,
 ) -> Result<(), SiftError> {
+    let sort = ptr::from_mut(sort);
     unsafe {
         let result = (|| -> Result<(), SiftError> {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_base::pg::mem::context_ptr(rowcx));
@@ -51,7 +52,7 @@ unsafe fn f2_sort_put_slot_row(
                 if let Some(column) = slot.column(j + 1)
                     && f2_view_datum_err(
                         schema.cols_ptr().add(rl),
-                        views.add(rl),
+                        ptr::from_ref(&views[rl]),
                         r_idx,
                         &mut dv,
                         column.by_value,
@@ -61,7 +62,7 @@ unsafe fn f2_sort_put_slot_row(
                     cells.push((j + 1, dv));
                 }
             }
-            if let Some(header) = row.as_ref() {
+            if let Some(header) = row {
                 let knull = header.knull;
                 for k in 0..nkey.max(0) as usize {
                     if (knull >> k) & 1 == 0 {
@@ -103,17 +104,19 @@ pub(crate) unsafe fn sift_f2as_pg_ord_sort_slot_put(
             (state.sort.get(), state.put.get().cast())
         };
         let header = &*row;
+        let schema = &*ordered.schema;
+        let views = sift_pg_base::guard::opt_slice((*b).views, schema.ncols().max(0) as usize);
         f2_sort_put_slot_row(
             state,
-            &*ordered.schema,
-            (*b).views,
+            schema,
+            views,
             r_idx,
-            sort,
+            &mut *sort,
             &*slot,
             ordered.rowcx.as_ref(),
             (header.tid << 1) | u64::from(header.maybe),
             ordered.nkey,
-            row,
+            Some(header),
         )
     }
 }
@@ -168,12 +171,6 @@ pub(crate) fn sift_f2as_pg_ord_slab_seek(
         }
         cursor.slab_slot_valid = true;
         Ok(())
-    }
-}
-unsafe fn publish_tuple(scan: &sift_abi::HostIndexScan, slot: &mut *mut c_void, off: usize, tuple: *mut c_void) {
-    *slot = tuple;
-    unsafe {
-        scan.as_ptr().byte_add(off).cast::<*mut c_void>().write(tuple);
     }
 }
 fn form_tuple(
@@ -250,7 +247,8 @@ pub(crate) unsafe fn sift_f2as_pg_ord_form_tuple(
             }
             {
                 let it = form_tuple(scan, true, layout.iscan_itupdesc, vp, np)?;
-                publish_tuple(scan, &mut ordered.itup, layout.iscan_itup, it);
+                ordered.itup = it;
+                scan.as_ptr().byte_add(layout.iscan_itup).cast::<*mut c_void>().write(it);
                 sift_pg_base::guard::copy_opt(scan.as_ptr().cast::<u8>().add(tid_off), it.cast::<u8>(), 6);
             }
         } else {
@@ -259,7 +257,8 @@ pub(crate) unsafe fn sift_f2as_pg_ord_form_tuple(
             }
             {
                 let hit = form_tuple(scan, false, layout.iscan_hitupdesc, vp, np)?;
-                publish_tuple(scan, &mut *state.htup.as_ptr(), layout.iscan_hitup, hit);
+                state.htup.set(hit);
+                scan.as_ptr().byte_add(layout.iscan_hitup).cast::<*mut c_void>().write(hit);
             }
             if !from_slab {
                 MemoryContextReset(ordered.rowcx);
@@ -276,17 +275,18 @@ pub(crate) unsafe fn sift_f2as_pg_scan_sort_put_row(
     r_idx: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
+        let views = sift_pg_base::guard::opt_slice(views, schema.ncols().max(0) as usize);
         f2_sort_put_slot_row(
             state,
             schema,
-            views.cast(),
+            views,
             r_idx,
-            state.sort.get(),
+            &mut *state.sort.get(),
             &*state.put.get().cast::<sift_abi::HostSlot>(),
             (state.rowcx.get()).as_ref(),
             key,
             0,
-            ptr::null(),
+            None,
         )
     }
 }
