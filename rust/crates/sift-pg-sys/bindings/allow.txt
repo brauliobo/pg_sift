@@ -140,6 +140,7 @@ BufferUsage
 BuildIndexInfo
 BulkInsertStateData
 BulkWriteState
+BumpContextCreate
 ByteaLessOperator
 CIDROID
 CMD_SELECT
@@ -296,6 +297,8 @@ ExecCheckPermissions
 ExecDropSingleTupleTableSlot
 ExecEndNode
 ExecFetchSlotHeapTuple
+ExecForceStoreMinimalTuple
+ExecGetResultSlotOps
 ExecGetResultType
 ExecIndexBuildScanKeys
 ExecIndexEvalRuntimeKeys
@@ -555,7 +558,9 @@ IndexVacuumInfo
 InitMaterializedSRF
 InitializeParallelDSM
 InstrEndLoop
+InstrStartNode
 InstrStartParallelQuery
+InstrStopNode
 Instrumentation
 Int8LessOperator
 Integer
@@ -601,6 +606,7 @@ JoinDomain
 JoinExpr
 JoinPath
 JoinPathExtraData
+JoinState
 JoinType
 JsonConstructorExpr
 JsonExpr
@@ -719,6 +725,7 @@ NUMERICOID
 Name
 NestLoop
 NestLoopParam
+NestLoopState
 NestPath
 NextValueExpr
 NoLock
@@ -818,6 +825,7 @@ ParallelTableScanDescData
 ParallelWorkerInfo
 ParallelWorkerNumber
 Param
+ParamExecData
 ParamKind
 ParamListInfoData
 ParamPathInfo
@@ -1543,6 +1551,7 @@ free_attstatsslot
 func_parallel
 func_strict
 func_volatile
+generate_collation_name
 generate_join_implied_equalities
 genericcostestimate
 get
@@ -1562,22 +1571,11 @@ get_attnum
 get_attstatsslot
 get_atttype
 get_atttypetypmodcoll
-BumpContextCreate
-generate_collation_name
 get_base_element_type
-heap_form_minimal_tuple
-ssup_datum_int32_cmp
-ssup_datum_signed_cmp
-ssup_datum_unsigned_cmp
-stack_is_too_deep
-get_multirange_range
-get_range_subtype
-get_typsubscript
-type_is_multirange
-type_is_range
 get_bit
 get_collation_isdeterministic
 get_commutator
+get_compatible_hash_operators
 get_element_type
 get_equality_op_for_ordering_op
 get_fn_expr_argtype
@@ -1589,10 +1587,10 @@ get_hash_memory_limit
 get_index_am_oid
 get_matching_partitions
 get_mergejoin_opfamilies
+get_multirange_range
 get_namespace_name
 get_namespace_oid
 get_negator
-get_compatible_hash_operators
 get_op_hash_functions
 get_op_opfamily_properties
 get_op_opfamily_strategy
@@ -1606,6 +1604,7 @@ get_oprrest
 get_ordering_op_properties
 get_partition_ancestors
 get_partition_parent
+get_range_subtype
 get_rel_name
 get_rel_namespace
 get_rel_relam
@@ -1627,6 +1626,7 @@ get_typcollation
 get_typlen
 get_typlenbyval
 get_typlenbyvalalign
+get_typsubscript
 get_typtype
 get_variable_numdistinct
 getmissingattr
@@ -1650,6 +1650,7 @@ heap_compute_data_size
 heap_copytuple
 heap_deform_tuple
 heap_fetch
+heap_form_minimal_tuple
 heap_form_tuple
 heap_free_minimal_tuple
 heap_freetuple
@@ -1946,6 +1947,10 @@ smgrGetPendingDeletes
 smgr_bulk_finish
 smgr_bulk_get_buf
 smgr_bulk_start_rel
+ssup_datum_int32_cmp
+ssup_datum_signed_cmp
+ssup_datum_unsigned_cmp
+stack_is_too_deep
 standard_ExecutorFinish
 standard_ExecutorStart
 standard_planner
@@ -2015,6 +2020,8 @@ tuplestore_putvalues
 tuplestore_rescan
 tuplestore_tuple_count
 type_is_collatable
+type_is_multirange
+type_is_range
 type_is_rowtype
 uint16
 uint32

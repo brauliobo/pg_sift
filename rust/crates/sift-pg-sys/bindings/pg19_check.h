@@ -4513,3 +4513,18 @@ VALUE(XIDOID, 28)
 #ifdef XLR_INFO_MASK
 VALUE(XLR_INFO_MASK, 15)
 #endif
+
+SIZE(ParamExecData, 24)
+AT(ParamExecData, execPlan, 0)
+AT(ParamExecData, value, 8)
+AT(ParamExecData, isnull, 16)
+SIZE(JoinState, 216)
+AT(JoinState, ps, 0)
+AT(JoinState, jointype, 200)
+AT(JoinState, single_match, 204)
+AT(JoinState, joinqual, 208)
+SIZE(NestLoopState, 232)
+AT(NestLoopState, js, 0)
+AT(NestLoopState, nl_NeedNewOuter, 216)
+AT(NestLoopState, nl_MatchedOuter, 217)
+AT(NestLoopState, nl_NullInnerTupleSlot, 224)

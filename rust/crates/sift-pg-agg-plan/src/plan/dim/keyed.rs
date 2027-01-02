@@ -152,22 +152,35 @@ unsafe extern "C-unwind" fn keyed_probe_cmp(a: *const c_void, b: *const c_void, 
     }
 }
 
+pub(super) fn create_keyed_slots(
+    params: *mut sift_pg_sys::pg::List,
+    inner: *mut PlanState,
+) -> Result<(*mut sift_pg_sys::pg::TupleTableSlot, *mut sift_pg_sys::pg::TupleTableSlot), SiftError> {
+    use sift_pg_sys::pg;
+    // SAFETY: `params` is a `List` of `NestLoopParam` and `inner` is a live `PlanState`.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut fixed = false;
+            let ops = pg::ExecGetResultSlotOps(inner, &raw mut fixed);
+            let hit = pg::MakeSingleTupleTableSlot(
+                pg::CreateTupleDescCopy(pg::ExecGetResultType(inner)),
+                if ops.is_null() { &raw const pg::TTSOpsVirtual } else { ops },
+            );
+            let list = sift_pg_base::pg::borrow::PgListRef::<pg::NestLoopParam>::from_raw(params.cast());
+            let n = list.len() as core::ffi::c_int;
+            let desc = pg::tuple_desc(n, |td| {
+                for (idx, param) in list.iter().flatten().enumerate() {
+                    let v = &*(*param.as_ptr()).paramval;
+                    pg::TupleDescInitEntry(td, (idx + 1) as i16, ptr::null(), v.vartype, v.vartypmod, 0);
+                }
+            });
+            let key = pg::MakeSingleTupleTableSlot(desc, &raw const pg::TTSOpsVirtual);
+            (key, hit)
+        })
+    }
+}
+
 unsafe extern "C" {
-    pub(super) fn sift_keyed_slots(
-        params: *mut c_void,
-        inner: *mut c_void,
-        key: *mut *mut c_void,
-        hit: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_keyed_find(
-        table: *mut c_void,
-        bytes: *const u8,
-        slot: *mut c_void,
-        found: *mut bool,
-        result: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_keyed_build(
         loop_ps: *mut c_void,
         outer: *mut c_void,
@@ -175,20 +188,6 @@ unsafe extern "C" {
         scratch: *mut sift_abi::HostMemCtx,
         bytes: *mut *const u8,
         len: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    safe fn sift_keyed_restore(
-        scratch: PgRef<'_, sift_abi::HostMemCtx>,
-        bytes: *const u8,
-        len: u32,
-        slot: PgRef<'_, sift_abi::HostSlot>,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_keyed_rescan(
-        loop_ps: *mut c_void,
-        inner: *mut c_void,
-        key: *mut c_void,
-        result: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_keyed_flatten(
@@ -212,19 +211,6 @@ unsafe extern "C" {
         err: &mut SiftErrBuf,
     ) -> SiftStatus;
     safe fn sift_keyed_scope_unlock();
-    safe fn sift_keyed_start(
-        ps: PgRef<'_, PlanState>,
-        wrappers: *const PgRef<'_, PlanState>,
-        count: usize,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-    safe fn sift_keyed_outer(
-        ps: PgRef<'_, PlanState>,
-        hit: PgRef<'_, sift_abi::HostSlot>,
-        outer: &mut *mut c_void,
-        empty: &mut *mut c_void,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
     safe fn sift_keyed_project(
         ps: PgRef<'_, PlanState>,
         wrappers: *const PgRef<'_, PlanState>,
@@ -272,24 +258,43 @@ pub fn keyed_extract_key<'a>(k: &'a RsKeyedDim<'_>, outer: PgRef<'_, sift_abi::P
 }
 pub fn keyed_store_hit<'a>(k: &'a RsKeyedDim<'_>, rbytes: &[u8]) -> Result<NodeOpt<'a>, SiftError> {
     let exec = k.executor()?;
-    keyed_call(|eb| sift_keyed_restore(exec.scratch, rbytes.as_ptr(), rbytes.len() as u32, exec.hit_slot, eb))?;
+    // SAFETY: `exec.scratch` and `exec.hit_slot` are live for `'a`.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let dst = sift_pg_sys::pg::MemoryContextAlloc(exec.scratch.as_ptr().cast(), rbytes.len()).cast::<u8>();
+            sift_pg_base::guard::copy_opt(rbytes.as_ptr(), dst, rbytes.len());
+            sift_pg_sys::pg::ExecForceStoreMinimalTuple(dst.cast(), exec.hit_slot.as_ptr().cast(), false);
+        })?;
+    }
     Ok(crate::pg::opt_abi(Some(exec.hit_slot)))
 }
 pub fn keyed_run_inner<'a>(k: &'a RsKeyedDim<'_>) -> Result<(NodeOpt<'a>, Option<&'a [u8]>, bool), SiftError> {
     let exec = k.executor()?;
-    let mut slot: *mut c_void = ptr::null_mut();
     // SAFETY: `k` holds live PG executor handles for rescanning and flattening the inner tuple.
     unsafe {
-        host_result!(sift_keyed_rescan(
-            exec.loop_ps.as_ptr().cast(),
-            exec.inner.as_ptr().cast(),
-            exec.key_slot.as_ptr().cast(),
-            &mut slot
-        ))?;
+        let slot: *mut sift_pg_sys::pg::TupleTableSlot = sift_pg_base::pg::pg_try_call(|| {
+            let plan = &*(*exec.loop_ps.as_ptr()).plan.cast::<sift_pg_sys::pg::NestLoop>();
+            let inner = exec.inner.as_ptr();
+            let key = &*exec.key_slot.as_ptr().cast::<sift_pg_sys::pg::TupleTableSlot>();
+            let params =
+                sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::NestLoopParam>::from_raw(plan.nestParams.cast());
+            let exec_vals = (*(*inner).state).es_param_exec_vals;
+            for (i, param) in params.iter().flatten().enumerate() {
+                let id = (*param.as_ptr()).paramno;
+                *exec_vals.add(id as usize) = sift_pg_sys::pg::ParamExecData {
+                    execPlan: ptr::null_mut(),
+                    value: *key.tts_values.add(i),
+                    isnull: *key.tts_isnull.add(i),
+                };
+                (*inner).chgParam = sift_pg_sys::pg::bms_add_member((*inner).chgParam, id);
+            }
+            sift_pg_sys::pg::ExecReScan(inner);
+            if let Some(proc_fn) = (*inner).ExecProcNode { proc_fn(inner) } else { ptr::null_mut() }
+        })?;
         let skip_keep = !k.shm_active && k.ent.is_some_and(|e| e.as_ref().dead);
         let row = if slot_has_row(slot.cast()) && !skip_keep {
             let (mut ptr, mut len) = (ptr::null(), 0u32);
-            host_result!(sift_keyed_flatten(slot, exec.scratch.as_ptr(), &mut ptr, &mut len))?;
+            host_result!(sift_keyed_flatten(slot.cast(), exec.scratch.as_ptr(), &mut ptr, &mut len))?;
             (!ptr.is_null()).then(|| opt_slice(ptr, len as usize))
         } else {
             None
@@ -334,19 +339,45 @@ pub fn keyed_hash_key(bytes: &[u8]) -> (u64, u64) {
 }
 pub fn keyed_next_start(k: &RsKeyedDim<'_>) -> Result<(), SiftError> {
     let exec = k.executor()?;
-    keyed_call(|eb| sift_keyed_start(exec.loop_ps, exec.wrappers.as_ptr(), exec.wrappers.len(), eb))
+    // SAFETY: `exec.wrappers` and `exec.loop_ps` are live `PlanState` nodes.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            for &w in &exec.wrappers {
+                let instr = (*w.as_ptr()).instrument;
+                if !instr.is_null() {
+                    sift_pg_sys::pg::InstrStartNode(instr);
+                }
+            }
+            let instr = (*exec.loop_ps.as_ptr()).instrument;
+            if !instr.is_null() {
+                sift_pg_sys::pg::InstrStartNode(instr);
+            }
+        })
+    }
 }
 pub fn keyed_next_outer<'a>(
     k: &'a RsKeyedDim<'_>,
 ) -> Result<Option<(PgRef<'a, sift_abi::PgNode>, NodeOpt<'a>)>, SiftError> {
     let exec = k.executor()?;
-    let (mut outer, mut empty) = (ptr::null_mut(), ptr::null_mut());
-    keyed_call(|eb| sift_keyed_outer(exec.loop_ps, exec.hit_slot, &mut outer, &mut empty, eb))?;
-    if !slot_has_row(outer.cast()) {
-        return Ok(None);
+    sift_pg_base::pg::check_interrupts()?;
+    // SAFETY: `exec.loop_ps` is a live `NestLoopState` and `exec.hit_slot` is a live slot.
+    unsafe {
+        let (outer, empty) = sift_pg_base::pg::pg_try_call(|| {
+            let ps = exec.loop_ps.as_ptr();
+            let ecx = (*ps).ps_ExprContext;
+            sift_pg_sys::pg::MemoryContextReset((*ecx).ecxt_per_tuple_memory);
+            sift_pg_agg_abi::externs::sift_tgv_clear_slot(exec.hit_slot.as_ptr());
+            let left = (*ps).lefttree;
+            let outer = if let Some(proc_fn) = (*left).ExecProcNode { proc_fn(left) } else { ptr::null_mut() };
+            (*ecx).ecxt_outertuple = outer;
+            let empty = (*ps.cast::<sift_pg_sys::pg::NestLoopState>()).nl_NullInnerTupleSlot;
+            (outer, empty)
+        })?;
+        if !slot_has_row(outer.cast()) {
+            return Ok(None);
+        }
+        Ok(PgRef::from_raw(outer.cast()).map(|o| (o, PgRef::from_raw(empty.cast()))))
     }
-    // SAFETY: `sift_keyed_outer` returns live PG tuple slot pointers when `slot_has_row` is true.
-    Ok(unsafe { PgRef::from_raw(outer.cast()).map(|o| (o, PgRef::from_raw(empty.cast()))) })
 }
 pub fn keyed_next_finish(
     k: &RsKeyedDim<'_>,
@@ -494,18 +525,29 @@ pub fn keyed_shm_note_bytes() -> Result<(), SiftError> {
 }
 pub fn keyed_local_probe_find<'a>(k: &'a RsKeyedDim<'_>, kbytes: &[u8]) -> Result<Option<NodeOpt<'a>>, SiftError> {
     let exec = k.executor()?;
-    let (mut found, mut result) = (false, ptr::null_mut());
     // SAFETY: `k.ent` is pinned for this fallback keyed read and `kbytes` is the extracted key.
     unsafe {
         let probes =
             k.ent.and_then(|e| e.as_ref().probes).ok_or_else(|| SiftError::invariant("missing keyed probes"))?;
-        host_result!(sift_keyed_find(
-            probes.as_ptr().cast(),
-            kbytes.as_ptr(),
-            exec.hit_slot.as_ptr().cast(),
-            &mut found,
-            &mut result
-        ))?;
+        let (found, result) = sift_pg_base::pg::pg_try_call(|| {
+            let key = kbytes.as_ptr().cast_mut().cast::<sift_pg_sys::pg::MinimalTupleData>();
+            let probe = sift_pg_sys::pg::hash_search(
+                probes.as_ptr().cast(),
+                (&raw const key).cast(),
+                sift_pg_sys::pg::HASHACTION::HASH_FIND,
+                ptr::null_mut(),
+            )
+            .cast::<KeyedProbeEntry>();
+            if probe.is_null() {
+                (false, ptr::null_mut())
+            } else if !(*probe).row.is_null() {
+                let slot = exec.hit_slot.as_ptr().cast::<sift_pg_sys::pg::TupleTableSlot>();
+                sift_pg_sys::pg::ExecForceStoreMinimalTuple((*probe).row, slot, false);
+                (true, slot)
+            } else {
+                (true, ptr::null_mut())
+            }
+        })?;
         Ok(found.then(|| PgRef::from_raw(result.cast())))
     }
 }

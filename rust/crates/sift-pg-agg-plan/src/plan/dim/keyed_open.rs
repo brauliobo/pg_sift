@@ -293,19 +293,13 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
                 return Ok(false);
             }
         }
-        let (mut key, mut hit) = (ptr::null_mut(), ptr::null_mut());
         let scratch = pg_mcxt_create(
             5,
             (k.t.mcx.borrow().as_ptr()).cast::<sift_abi::HostMemCtx>().as_ref(),
             c"sift keyed dimension tuple",
         )?
         .as_ptr();
-        sift_pg_base::host_result!(super::keyed::sift_keyed_slots(
-            params.cast(),
-            inner.as_ptr().cast(),
-            &mut key,
-            &mut hit
-        ))?;
+        let (key, hit) = super::keyed::create_keyed_slots(params.cast(), inner.as_ptr())?;
         let (Some(key_slot), Some(hit_slot), Some(scratch)) =
             (PgRef::from_raw(key.cast()), PgRef::from_raw(hit.cast()), PgRef::from_raw(scratch))
         else {

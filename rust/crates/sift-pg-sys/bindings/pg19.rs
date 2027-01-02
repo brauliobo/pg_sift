@@ -57,7 +57,6 @@ opaque!(
     PGSemaphoreData,
     PROCLOCK,
     ParallelIndexScanDescData,
-    ParamExecData,
     ParseState,
     PartitionBoundInfoData,
     PartitionDirectoryData,
@@ -4678,6 +4677,29 @@ pub struct SubqueryScanState {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct ParamExecData {
+    pub execPlan: *mut ::core::ffi::c_void,
+    pub value: Datum,
+    pub isnull: bool,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JoinState {
+    pub ps: PlanState,
+    pub jointype: JoinType,
+    pub single_match: bool,
+    pub joinqual: *mut ExprState,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct NestLoopState {
+    pub js: JoinState,
+    pub nl_NeedNewOuter: bool,
+    pub nl_MatchedOuter: bool,
+    pub nl_NullInnerTupleSlot: *mut TupleTableSlot,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct CustomScanState {
     pub ss: ScanState,
     pub flags: uint32,
@@ -7344,6 +7366,7 @@ unsafe extern "C-unwind" {
     pub fn MakeSingleTupleTableSlot(tupdesc: TupleDesc, tts_ops: *const TupleTableSlotOps) -> *mut TupleTableSlot;
     pub fn ExecDropSingleTupleTableSlot(slot: *mut TupleTableSlot);
     pub fn ExecStoreHeapTuple(tuple: HeapTuple, slot: *mut TupleTableSlot, shouldFree: bool) -> *mut TupleTableSlot;
+    pub fn ExecForceStoreMinimalTuple(mtup: MinimalTuple, slot: *mut TupleTableSlot, shouldFree: bool);
     pub fn ExecStoreMinimalTuple(
         mtup: MinimalTuple,
         slot: *mut TupleTableSlot,
@@ -7651,6 +7674,9 @@ unsafe extern "C-unwind" {
     pub fn FreeExprContext(econtext: *mut ExprContext, isCommit: bool);
     pub fn ReScanExprContext(econtext: *mut ExprContext);
     pub fn MakePerTupleExprContext(estate: *mut EState) -> *mut ExprContext;
+    pub fn ExecGetResultSlotOps(planstate: *mut PlanState, isfixed: *mut bool) -> *const TupleTableSlotOps;
+    pub fn InstrStartNode(instr: *mut NodeInstrumentation);
+    pub fn InstrStopNode(instr: *mut NodeInstrumentation, nTuples: f64);
     pub fn ExecGetResultType(planstate: *mut PlanState) -> TupleDesc;
     pub static mut pgBufferUsage: BufferUsage;
     pub static mut pgWalUsage: WalUsage;
@@ -8791,9 +8817,6 @@ unsafe extern "C-unwind" {
         initBlockSize: Size,
         maxBlockSize: Size,
     ) -> MemoryContext;
-    pub fn ssup_datum_int32_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
-    pub fn ssup_datum_signed_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
-    pub fn ssup_datum_unsigned_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
     pub(super) fn heap_form_minimal_tuple(
         tupleDescriptor: TupleDesc,
         values: *const Datum,
@@ -8865,6 +8888,9 @@ unsafe extern "C-unwind" {
         estinfo: *mut EstimationInfo,
     ) -> f64;
     pub fn genericcostestimate(root: *mut PlannerInfo, path: *mut IndexPath, loop_count: f64, costs: *mut GenericCosts);
+    pub fn ssup_datum_unsigned_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
+    pub fn ssup_datum_signed_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
+    pub fn ssup_datum_int32_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
     pub fn PrepareSortSupportFromOrderingOp(orderingOp: Oid, ssup: SortSupport);
     pub fn get_tablespace_page_costs(spcid: Oid, spc_random_page_cost: *mut float8, spc_seq_page_cost: *mut float8);
     pub fn SearchSysCache1(cacheId: SysCacheIdentifier, key1: Datum) -> HeapTuple;
@@ -9514,6 +9540,9 @@ layout!(IndexInfo, 200, 8, [type_ 0, ii_NumIndexAttrs 4, ii_NumIndexKeyAttrs 8, 
 layout!(ExprContext, 144, 8, [type_ 0, ecxt_scantuple 8, ecxt_innertuple 16, ecxt_outertuple 24, ecxt_per_query_memory 32, ecxt_per_tuple_memory 40, ecxt_param_exec_vals 48, ecxt_param_list_info 56, ecxt_aggvalues 64, ecxt_aggnulls 72, caseValue_datum 80, caseValue_isNull 88, domainValue_datum 96, domainValue_isNull 104, ecxt_oldtuple 112, ecxt_newtuple 120, ecxt_estate 128, ecxt_callbacks 136]);
 layout!(ReturnSetInfo, 56, 8, [type_ 0, econtext 8, expectedDesc 16, allowedModes 24, returnMode 28, isDone 32, setResult 40, setDesc 48]);
 layout!(EState, 344, 8, [type_ 0, es_direction 4, es_snapshot 8, es_crosscheck_snapshot 16, es_range_table 24, es_range_table_size 32, es_relations 40, es_rowmarks 48, es_rteperminfos 56, es_plannedstmt 64, es_part_prune_infos 72, es_part_prune_states 80, es_part_prune_results 88, es_unpruned_relids 96, es_sourceText 104, es_junkFilter 112, es_output_cid 120, es_result_relations 128, es_opened_result_relations 136, es_partition_directory 144, es_tuple_routing_result_relations 152, es_trig_target_relations 160, es_param_list_info 168, es_param_exec_vals 176, es_queryEnv 184, es_query_cxt 192, es_tupleTable 200, es_processed 208, es_total_processed 216, es_top_eflags 224, es_instrument 228, es_finished 232, es_exprcontexts 240, es_subplanstates 248, es_auxmodifytables 256, es_per_tuple_exprcontext 264, es_epq_active 272, es_use_parallel_mode 280, es_parallel_workers_to_launch 284, es_parallel_workers_launched 288, es_query_dsa 296, es_jit_flags 304, es_jit 312, es_jit_worker_instr 320, es_insert_pending_result_relations 328, es_insert_pending_modifytables 336]);
+layout!(ParamExecData, 24, 8, [execPlan 0, value 8, isnull 16]);
+layout!(JoinState, 216, 8, [ps 0, jointype 200, single_match 204, joinqual 208]);
+layout!(NestLoopState, 232, 8, [js 0, nl_NeedNewOuter 216, nl_MatchedOuter 217, nl_NullInnerTupleSlot 224]);
 layout!(PlanState, 200, 8, [type_ 0, plan 8, state 16, ExecProcNode 24, ExecProcNodeReal 32, instrument 40, worker_instrument 48, worker_jit_instrument 56, qual 64, lefttree 72, righttree 80, initPlan 88, subPlan 96, chgParam 104, ps_ResultTupleDesc 112, ps_ResultTupleSlot 120, ps_ExprContext 128, ps_ProjInfo 136, async_capable 144, scandesc 152, scanops 160, outerops 168, innerops 176, resultops 184, scanopsfixed 192, outeropsfixed 193, inneropsfixed 194, resultopsfixed 195, scanopsset 196, outeropsset 197, inneropsset 198, resultopsset 199]);
 layout!(ScanState, 224, 8, [ps 0, ss_currentRelation 200, ss_currentScanDesc 208, ss_ScanTupleSlot 216]);
 layout!(SampleScanState, 280, 8, [ss 0, args 224, repeatable 232, tsmroutine 240, tsm_state 248, use_bulkread 256, use_pagemode 257, begun 258, seed 260, donetuples 264, haveblock 272, done 273]);

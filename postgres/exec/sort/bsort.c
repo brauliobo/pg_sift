@@ -727,23 +727,6 @@ void sift_keyed_generation(uint64 *generation, uint64 *tick) {
 	*generation = pg_atomic_add_fetch_u64(&keyed_shm_ctrl->next_gen, 1);
 	*tick = pg_atomic_add_fetch_u64(&keyed_shm_ctrl->scope_tick, 1);
 }
-SiftStatus sift_keyed_start(PlanState *ps, PlanState *const *wrappers, Size count, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		for (Size i = 0; i < count; i++)
-			if (wrappers[i]->instrument)
-				InstrStartNode(wrappers[i]->instrument);
-		if (ps->instrument)
-			InstrStartNode(ps->instrument);
-	); }
-SiftStatus sift_keyed_outer(PlanState *ps, TupleTableSlot *hit, TupleTableSlot **outer, TupleTableSlot **empty, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		CHECK_FOR_INTERRUPTS();
-		ResetExprContext(ps->ps_ExprContext);
-		ExecClearTuple(hit);
-		*outer = ExecProcNode(outerPlanState(ps));
-		ps->ps_ExprContext->ecxt_outertuple = *outer;
-		*empty = ((NestLoopState *)ps)->nl_NullInnerTupleSlot;
-	); }
 SiftStatus sift_keyed_project(PlanState *loop, PlanState *const *wrappers, Size count, TupleTableSlot **slot, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
@@ -763,9 +746,6 @@ SiftStatus sift_keyed_project(PlanState *loop, PlanState *const *wrappers, Size 
 				InstrStopNode(ps->instrument, TupIsNull(*slot) ? 0.0 : 1.0);
 		}
 	); }
-typedef struct KeyedProbe {
-	MinimalTuple key, row;
-} KeyedProbe;
 static MinimalTuple keyed_tuple(TupleTableSlot *s)
 {
 	TupleDesc d = s->tts_tupleDescriptor;
@@ -776,30 +756,6 @@ static MinimalTuple keyed_tuple(TupleTableSlot *s)
 				   : s->tts_values[i];
 	return sift_form_minimal_tuple(d, v, s->tts_isnull);
 }
-SiftStatus sift_keyed_slots(List *params, PlanState *inner, TupleTableSlot **key, TupleTableSlot **hit, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		bool fixed;
-		const TupleTableSlotOps *ops = ExecGetResultSlotOps(inner, &fixed);
-		TupleDesc desc = CreateTemplateTupleDesc(list_length(params));
-		int i = 0;
-		*hit = MakeSingleTupleTableSlot(CreateTupleDescCopy(ExecGetResultType(inner)),
-										ops ? ops : &TTSOpsVirtual);
-		foreach_node(NestLoopParam, param, params) {
-			Var *v = param->paramval;
-			TupleDescInitEntry(desc, ++i, NULL, v->vartype, v->vartypmod, 0);
-		}
-		sift_tupdesc_finalize(desc);
-		*key = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
-	); }
-SiftStatus sift_keyed_find(HTAB *table, const uint8 *bytes, TupleTableSlot *slot, bool *found, TupleTableSlot **result, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		MinimalTuple key = (MinimalTuple)bytes;
-		KeyedProbe *probe = hash_search(table, &key, HASH_FIND, NULL);
-		*found = probe != NULL;
-		*result = NULL;
-		if (probe && probe->row) {
-			ExecForceStoreMinimalTuple(probe->row, slot, false);
-			*result = slot;
-		}
-	); }
 SiftStatus sift_keyed_build(PlanState *loop, TupleTableSlot *outer, TupleTableSlot *key, MemoryContext scratch, const uint8 **bytes, uint32 *len, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const NestLoop *plan = (const NestLoop *)loop->plan;
 		int i = 0;
@@ -815,23 +771,6 @@ SiftStatus sift_keyed_build(PlanState *loop, TupleTableSlot *outer, TupleTableSl
 		MemoryContextSwitchTo(old);
 		*bytes = (const uint8 *)tuple;
 		*len = tuple->t_len;
-	); }
-SiftStatus sift_keyed_restore(MemoryContext scratch, const uint8 *bytes, uint32 len, TupleTableSlot *slot, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(ExecForceStoreMinimalTuple(memcpy(MemoryContextAlloc(scratch, len), bytes, len), slot, false));
-}
-SiftStatus sift_keyed_rescan(PlanState *loop, PlanState *inner, TupleTableSlot *key, TupleTableSlot **result, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		const NestLoop *plan = (const NestLoop *)loop->plan;
-		int i = 0;
-		foreach_node(NestLoopParam, param, plan->nestParams) {
-			int id = param->paramno;
-			inner->state->es_param_exec_vals[id] =
-				(ParamExecData){.value = key->tts_values[i], .isnull = key->tts_isnull[i]};
-			inner->chgParam = bms_add_member(inner->chgParam, id);
-			i++;
-		}
-		ExecReScan(inner);
-		*result = ExecProcNode(inner);
 	); }
 SiftStatus sift_keyed_flatten(TupleTableSlot *slot, MemoryContext scratch, const uint8 **bytes, uint32 *len, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		MemoryContext old = MemoryContextSwitchTo(scratch);
