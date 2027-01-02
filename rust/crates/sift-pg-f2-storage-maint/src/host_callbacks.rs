@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<304> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<301> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -135,7 +135,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<304> = sift_pg_ba
     crate::storage::root::dml::track::sift_f2_track_swap_witness as *const (),
     crate::storage::l0::uniq::insert::sift_f2_unique_insert as *const (),
     crate::storage::l0::zone_verdict::sift_f2_zone_verdict as *const (),
-    crate::storage::root::dml::track_host::sift_f2r_sql_rs as *const (),
     crate::storage::l0::vers_codec::sift_vers_v2_decode_slice as *const (),
     crate::storage::root::dml::heap_probe::sift_f2s3_hp_same_tid_end_rs as *const (),
     crate::storage::root::dml::heap_probe::sift_f2s3_hp_stream_next_rs as *const (),
@@ -149,8 +148,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<304> = sift_pg_ba
     crate::storage::root::journal::host::sift_f2s3_jrnl_test_read_rs as *const (),
     crate::storage::root::journal::sift_f2s3_jrnl_xact_cb_rs as *const (),
     crate::storage::root::scan::locate::sift_f2s3_loc_cache_count_rs as *const (),
-    crate::storage::root::rel::meta::sift_f2s3_meta_seal_xact_cb_rs as *const (),
-    crate::storage::root::rel::meta::sift_f2s3_meta_validate_rs as *const (),
     crate::manifest::fsm::shrink::sift_fsm_tail_policy as *const (),
     crate::storage::granule::fsst::sift_fsst_chunk_close as *const (),
     crate::storage::granule::dec::exports::sift_granule_chunk_len_a as *const (),

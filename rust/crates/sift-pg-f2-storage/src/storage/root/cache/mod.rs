@@ -549,8 +549,8 @@ pub fn sift_plan_cache_get_meta<'a>(
         let matched = s.is_some_and(|p| unsafe {
             (*p).manifest_version == m.manifest_version && (*p).scope_dir_gen == m.scope_dir_gen
         });
-        if unsafe { f2r_cache_note(matched) } {
-            unsafe { leaf::f2r_count_hits() };
+        if f2r_cache_note(matched) {
+            leaf::f2r_count_hits();
             if let Some(sr) = s.and_then(|p| unsafe { p.as_mut() }) {
                 return Ok(ptr::from_ref(pin_snap(sr, mcxt)?));
             }

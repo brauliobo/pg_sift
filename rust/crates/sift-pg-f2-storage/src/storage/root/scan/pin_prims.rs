@@ -1,15 +1,10 @@
-use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::root::scan::pin_win::CPinSlot;
-use crate::storage::abi::base::{CColPred, CVariantExcSummary};
 use crate::storage::build::scan::types::CPartPreds;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::handles::{
-    ColView, F2Scan, PartPreds, SiftArena, SiftCfiltPred, SiftColPred, SiftColSchema, SiftErr, SiftPendDelIndex,
-    SiftPinPart, SiftPinReplayGranule, SiftStrMemo,
-};
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::handles::{PartPreds, SiftColSchema};
+use sift_abi::{HostRel, HostSnap};
 use sift_pg_base::pg::McxtRef;
 
 pub(super) fn pin_eligible(schema: &SiftColSchema, pp: &PartPreds, g: u32, want: &[bool]) -> bool {
@@ -123,31 +118,10 @@ pub(super) fn sift_f2s3_pin_slot_mask_and(dst: &mut [u64], mask: &[u64], nrows: 
     }
     cnt
 }
-unsafe extern "C" {
-    pub(super) fn sift_f2s3_pin_win_init_cx_try(
-        w_ptr: *mut c_void,
-        drop_cb: unsafe extern "C" fn(*mut c_void),
-        cx_out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-sift_pg_base::pg_extern! {
-    pub(super) fn sift_f2s3_pin_win_release_part(c_part: *mut SiftPinPart);
-    pub(super) fn sift_f2s3_pin_win_json_has_kinds(defs: *const sift_abi::ffi::CSiftColDef, leaves: *const c_int, nleaves: c_int) -> bool;
-    pub(super) fn sift_f2s3_pin_win_scan_cx_swap(scan: *mut F2Scan, new_cx: *mut HostMemCtx) -> *mut HostMemCtx;
-    pub(super) fn sift_f2s3_pin_slot_part_preds(c_part: *const SiftPinPart, npreds_out: *mut c_int, cf_out: *mut *const SiftCfiltPred, cf_stride_out: *mut usize);
-    pub(super) fn sift_f2s3_pin_slot_err_serial(err: *mut SiftErr, k: c_int);
-    pub(super) fn sift_f2s3_pin_slot_decode_view_a(c_part: *const SiftPinPart, view: *const CGranuleView, nrows_gran: u32, arena: *mut SiftArena, err: *mut SiftErr, memo: *const SiftStrMemo, leaf: c_int, codes: bool, rows: *const u16, nrows: c_int, out: *mut ColView) -> bool;
-    fn f2e_pin_eligible(schema: *const SiftColSchema, pp: *const PartPreds, granule: u32, want: *const bool, ncols: i32, eligible: *mut bool);
-    pub(super) fn sift_f2s3_pin_win_memo_new(arena: *mut SiftArena) -> *mut SiftStrMemo;
-}
-sift_pg_base::pg_status! {
-    pub(super) fn sift_f2s3_pin_win_attach_part_try(cx: *mut HostMemCtx, schema: *const SiftColSchema, pin: *mut CSiftF2PartPin, pp: *const PartPreds, preds: *const SiftColPred, npreds: c_int, tids_unneeded: bool, host: *const c_void, c_part_out: *mut *mut SiftPinPart, part_gen_out: *mut u64, pp_cf_out: *mut *const SiftCfiltPred);
-    pub(super) fn sift_f2s3_pin_win_take_check_try(s: *mut F2Scan, pin: *mut CSiftF2PartPin, pp: *const PartPreds, g: u32, decided: *const bool, px: *const SiftPendDelIndex, part_ok: *const c_void, part_arg: *mut c_void, ok_out: *mut bool, preds_out: *mut *const SiftColPred, npreds_out: *mut c_int, tids_unneeded_out: *mut bool);
-    pub(super) fn sift_f2s3_pin_win_table_preds_try(cx: *mut HostMemCtx, schema: *const SiftColSchema, preds: *const SiftColPred, npreds: c_int, tcf_out: *mut *mut SiftCfiltPred, tcf_ok_out: *mut *mut bool, ok_out: *mut bool);
-    pub(super) fn sift_f2s3_pin_win_replay_try(rel: *mut HostRel, snap: *mut HostSnap, scan: *mut F2Scan, replay: *const c_void, replay_arg: *mut c_void, c_part: *const SiftPinPart, g: u32, preloaded: *const SiftPinReplayGranule);
-    pub(super) fn sift_f2s3_pin_win_drain_batch_try(rel: *mut HostRel, snap: *mut HostSnap, scan: *mut F2Scan, replay: *const c_void, replay_arg: *mut c_void, c_part: *const SiftPinPart, gids: *const u32, decideds: *const *const bool, n: c_int);
-    fn f2e_pin_dicts(view: *mut CGranuleView, want: *const bool);
-    fn f2e_pin_reserve(cx: *mut HostMemCtx, part: *mut sift_pg_col::host::types::CSiftPart, decided: *const bool, want: *mut bool, slot: *mut CPinSlot, capacity: usize);
-    fn f2e_pin_predicates(cx: *mut HostMemCtx, rel: *mut HostRel, schema: *const SiftColSchema, pin: *const CSiftF2PartPin, preds: *const CColPred, filters: *mut c_void, valid: *const bool, pp: *mut CPartPreds, exceptions: *const CVariantExcSummary, count: i32, nexc: i32, reuse: bool, ready: *mut bool);
-}
+pub(super) use crate::buf_page_pg::pin::{
+    f2e_pin_dicts, f2e_pin_eligible, f2e_pin_predicates, f2e_pin_reserve, sift_f2s3_pin_slot_decode_view_a,
+    sift_f2s3_pin_slot_err_serial, sift_f2s3_pin_slot_part_preds, sift_f2s3_pin_win_attach_part_try,
+    sift_f2s3_pin_win_drain_batch_try, sift_f2s3_pin_win_init_cx_try, sift_f2s3_pin_win_json_has_kinds,
+    sift_f2s3_pin_win_memo_new, sift_f2s3_pin_win_release_part, sift_f2s3_pin_win_replay_try,
+    sift_f2s3_pin_win_scan_cx_swap, sift_f2s3_pin_win_table_preds_try, sift_f2s3_pin_win_take_check_try,
+};

@@ -245,4 +245,9 @@ pub struct CrtHost {
     #[cfg(feature = "testing")]
     pub sift_inc_resource_visit: sift_pg_base::host_type!(rs_safe, (usize), ()),
     pub sift_xid_horizon_status: sift_pg_base::host_type!(c_unsafe, (*mut CXidHorizonCache, u32), i32),
+    pub sift_inspect_expect: sift_pg_base::host_type!(c_unsafe, (u32, *const c_char, *const c_char), ()),
+    pub sift_try_open_index: sift_pg_base::host_type!(c_safe, (u32, c_int), *mut sift_abi::HostRel),
+    pub sift_check_inspect: sift_pg_base::host_type!(c_safe, (u32), ()),
+    pub sift_inspect_require_ready: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), ()),
+    pub sift_new_relation_format_minor: sift_pg_base::host_type!(c_safe, (), u16),
 }

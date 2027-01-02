@@ -15,12 +15,12 @@ typedef struct CInspScopeLens {
 } CInspScopeLens;
 #ifdef SIFT_TESTING
 extern Datum sift_f2s3_test_stats_sql_rs(FunctionCallInfo fcinfo, int32 which, bool reset);
-#define sift_f2s3_loc_cache_count_rs ((int32 (*)(void)) sift_vtbl_f2_storage_host_pg[147])
+#define sift_f2s3_loc_cache_count_rs ((int32 (*)(void)) sift_vtbl_f2_storage_host_pg[146])
 #endif
-#define sift_f2s3_inspect_breakdown_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool exact)) sift_vtbl_f2_storage_host_pg[139])
-#define sift_f2s3_inspect_sections_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool exact)) sift_vtbl_f2_storage_host_pg[141])
-#define sift_f2s3_inspect_shrink_detail_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool *isnull)) sift_vtbl_f2_storage_host_pg[142])
-#define sift_f2s3_inspect_granules_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid)) sift_vtbl_f2_storage_host_pg[140])
+#define sift_f2s3_inspect_breakdown_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool exact)) sift_vtbl_f2_storage_host_pg[138])
+#define sift_f2s3_inspect_sections_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool exact)) sift_vtbl_f2_storage_host_pg[140])
+#define sift_f2s3_inspect_shrink_detail_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool *isnull)) sift_vtbl_f2_storage_host_pg[141])
+#define sift_f2s3_inspect_granules_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid)) sift_vtbl_f2_storage_host_pg[139])
 PG_FUNCTION_INFO_V1(sift_index_size_breakdown);
 Datum sift_index_size_breakdown(PG_FUNCTION_ARGS)
 {

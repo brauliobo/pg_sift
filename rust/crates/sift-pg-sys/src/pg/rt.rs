@@ -3,7 +3,7 @@ use super::{
     BulkWriteState, Datum, ExplainState, ForkNumber, HeapTuple, HeapTupleHeader, JsonbContainer, JsonbValue, LOCKMODE,
     LOCKTAG, LWLockPadded, List, ListCell, LockData, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ProcNumber,
     ReadBufferMode, RelFileLocator, Relation, SMgrRelation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
-    Sharedsort, Size, Snapshot, TableScanDesc, Trigger, WalUsage, dsm_handle, dsm_segment,
+    Sharedsort, Size, Snapshot, TableScanDesc, Trigger, WalUsage, XLogRecPtr, XactCallback, dsm_handle, dsm_segment,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int};
@@ -85,7 +85,7 @@ unsafe extern "C-unwind" {
     pub static max_replication_slots: c_int;
     pub static MainLWLockArray: *mut LWLockPadded;
     pub static WalSndCtl: *mut WalSndCtlData;
-    pub static CritSectionCount: u32;
+    pub static mut CritSectionCount: u32;
     #[cfg(not(feature = "pg17"))]
     pub static pgaio_my_backend: *mut PgAioBackend;
     pub static mut debug_query_string: *const c_char;
@@ -163,4 +163,8 @@ unsafe extern "C-unwind" {
     pub fn InvalidateCatalogSnapshot();
     pub fn ShmemAllocNoError(size: Size) -> *mut core::ffi::c_void;
     pub fn dsm_attach(h: dsm_handle) -> *mut dsm_segment;
+    pub fn UnregisterXactCallback(callback: XactCallback, arg: *mut core::ffi::c_void);
+    pub fn log_newpage_buffer(buffer: Buffer, page_std: bool) -> XLogRecPtr;
+    pub fn smgr_bulk_start_smgr(smgr: SMgrRelation, forknum: ForkNumber, use_wal: bool) -> *mut BulkWriteState;
+    pub fn RelationOpenSmgr(relation: Relation);
 }

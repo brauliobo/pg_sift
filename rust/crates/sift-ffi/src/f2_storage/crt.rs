@@ -150,4 +150,9 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     #[cfg(feature = "testing")]
     sift_inc_resource_visit: crate::sys::crt::host::cache_prog::inc_resource_visit,
     sift_xid_horizon_status: crate::sys::crt::xid_cache::sift_xid_horizon_status,
+    sift_inspect_expect: sift_pg_runtime::crt::host::sql_inspect::sift_inspect_expect,
+    sift_try_open_index: sift_pg_runtime::maint::core_ops_req::sift_try_open_index,
+    sift_check_inspect: sift_pg_runtime::crt::host::sql_inspect::sift_check_inspect,
+    sift_inspect_require_ready: sift_pg_runtime::crt::host::sql_inspect::sift_inspect_require_ready,
+    sift_new_relation_format_minor: sift_pg_runtime::crt::meta_peek::sift_new_relation_format_minor,
 };

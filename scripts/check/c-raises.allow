@@ -44,8 +44,6 @@ dsa_get_address
 f1_sql
 f2e_probe_close
 f2e_vac_release
-f2r_error_note
-f2r_write_scope_map
 f2t_record_result
 f2t_srf_begin
 f2t_srf_put

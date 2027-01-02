@@ -436,7 +436,7 @@ typedef struct SiftVisF2Guard
 	bool		moved;			/* the part is no longer current (or a delta tail it had may be newer than the vector the scan read): the map is not trusted for the rest of it */
 	bool		remapped;		/* a column delta moved rows of the part off its range of addresses (sift_vis_f2_desc): the map of that range says nothing of them */
 } SiftVisF2Guard;
-#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[168])
+#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[165])
 #define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[6])
 typedef struct SiftParPartRef
 {
@@ -520,7 +520,7 @@ StaticAssertDecl(offsetof(SiftXlVmClear, flags) == 16, "SiftXlVmClear.flags at o
 extern void sift_vm_xlog_init(void);
 extern bool sift_vm_rmgr_active(void);
 struct XLogReaderState;
-#define sift_pd_xlog_redo ((void (*)(struct XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[195])
+#define sift_pd_xlog_redo ((void (*)(struct XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[192])
 #ifdef SIFT_TESTING
 #include "access/xlogreader.h"
 extern void sift_vm_redo_test(XLogReaderState *r);

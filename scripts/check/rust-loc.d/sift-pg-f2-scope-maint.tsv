@@ -1,4 +1,4 @@
-144068
+144069
 +131	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -20,3 +20,4 @@
 +111	postgres: ast: port json and equal leaves to Rust and delete C files
 +3	postgres: test: port and delete phase.c and scope.c into Rust
 +169	scope: perf: skip entity_month on route open, eliminate stack memset in sparse dim decode, optimize sdim/group merge
++1	storage: buf_page_pg: port and delete postgres/buf/page/pin.c

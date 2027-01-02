@@ -446,7 +446,7 @@ pub(super) fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), si
         Ok(())
     }
 }
-pub extern "C" fn sift_f2r_sql_rs(
+pub fn sift_f2r_sql_rs(
     id: c_int,
     fcinfo: &sift_abi::HostCallInfo,
     out: &mut usize,

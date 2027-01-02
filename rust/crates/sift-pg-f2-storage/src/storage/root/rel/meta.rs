@@ -33,11 +33,7 @@ use super::meta_api::col_meta_size as meta_size;
 use super::prims::{
     meta_maybe_24_info, meta_reg_seal_xact, meta_run_seal_one, sift_f2s3_meta_rel_id, sift_f2s3_meta_upgrade_apply_try,
 };
-pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
-    page_data: *const u8,
-    is_derived: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_f2s3_meta_validate_rs(page_data: *const u8, is_derived: bool, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
             let m = &*page_data.cast::<SiftColMetaPageData>();
@@ -184,7 +180,7 @@ pub fn sift_col_meta_maybe_upgrade_24(rel: Option<&HostRel>) {
         crate::storage::root::root_call(open, || maybe_upgrade_24(open));
     }
 }
-pub extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
+pub fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
     if event == XACT_EVENT_PRE_COMMIT {
         let items = PENDING_SEALS.with(|c| core::mem::take(&mut c.borrow_mut().0));
         if !items.is_empty() {

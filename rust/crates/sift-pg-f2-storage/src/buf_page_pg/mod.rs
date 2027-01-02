@@ -2,6 +2,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 pub(crate) mod build;
+pub(crate) mod pin;
 pub(crate) mod relops;
 pub(crate) mod track;
 

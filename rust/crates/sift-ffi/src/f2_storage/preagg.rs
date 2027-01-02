@@ -149,6 +149,7 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_preagg_decl_parse: crate::f2::preagg::decl::sift_preagg_decl_parse,
     sift_preagg_buckets_parse: crate::f2::preagg::decl::sift_preagg_buckets_parse,
     sift_preagg_decl_any: crate::f2::preagg::decl::sift_preagg_decl_any,
+    sift_derived_kind: crate::f2::preagg::pdl::derived_bind::sift_derived_kind,
     sift_derived_cache_probe: crate::f2::preagg::pdl::lookup_probe::sift_derived_cache_probe,
     sift_f2c_current_mem_ctx: crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx,
     sift_f2c_limit_preagg_off_max: crate::f2::preagg::pdl::preagg::sift_f2c_limit_preagg_off_max,

@@ -60,6 +60,8 @@ pub struct MaintHost {
     pub sift_vacuum_say_deferred: sift_pg_base::host_type!(c_safe, (c_int, u64), ()),
     pub sift_vacuum_snapshot_blocked: sift_pg_base::host_type!(rs_safe, (), bool),
     pub sift_quarantine_skips: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u32), bool),
+    pub sift_maint_workers_disabled: sift_pg_base::host_type!(c_safe, (), bool),
+    pub sift_maint_clear_job_err: sift_pg_base::host_type!(c_safe, (u32, u32), ()),
     #[cfg(feature = "testing")]
     pub sift_f2_build_set_stats:
         sift_pg_base::host_type!(rs_safe, (Option<&sift_abi::handles::SiftF2StageStats>, i32, i32, i32), ()),

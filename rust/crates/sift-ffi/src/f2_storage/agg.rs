@@ -214,4 +214,5 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     phase_visit: sift_pg_runtime::crt::host::cache_prog::sift_r3_host_phase_visit,
     api_open_rel: sift_pg_runtime::crt::host::sql::api_open_rel,
     sift_api_check_desc: sift_pg_runtime::crt::host::sql::sift_api_check_desc,
+    sift_stats_share: sift_pg_agg_exec::pipe::sql::sift_stats_share,
 };

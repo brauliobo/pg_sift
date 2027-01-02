@@ -154,7 +154,7 @@ pub(super) fn sift_f2s3_cache_preagg_get<'a>(
     {
         return None;
     }
-    let cube_sz = unsafe { leaf::f2r_cube_size() };
+    let cube_sz = leaf::f2r_cube_size();
     let nc = usize::try_from(p.ncubes).unwrap_or(0);
     let np = if p.phys.is_null() { 0 } else { usize::try_from(p.nphys).unwrap_or(0) };
     Some(PlanPreaggView {

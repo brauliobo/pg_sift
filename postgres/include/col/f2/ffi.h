@@ -116,7 +116,7 @@ struct SiftPinSlot
 	char	   *slab;
 	Size		slab_cap;
 };
-#define sift_pin_win_take ((bool (*)(SiftPinWin *w, Relation rel, struct F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const struct PartPreds *pp, uint32 g, const bool *decided, const SiftPendDelIndex *px, Snapshot snap)) sift_vtbl_f2_storage_host_pg[199])
+#define sift_pin_win_take ((bool (*)(SiftPinWin *w, Relation rel, struct F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const struct PartPreds *pp, uint32 g, const bool *decided, const SiftPendDelIndex *px, Snapshot snap)) sift_vtbl_f2_storage_host_pg[196])
 typedef void (*SiftPinReplay) (void *arg, const void *host, SiftF2PartPin *pin, uint32 granule);
 typedef struct SiftPlanScopeMap
 {
@@ -302,7 +302,7 @@ typedef struct SiftDropResult
 struct SiftF2Store;
 struct SiftF2PartPin;
 struct SiftExtVec;
-#define sift_part_wide_extents ((void (*)(Relation rel, struct SiftF2Store *store, struct SiftF2PartPin *pin, struct SiftExtVec *v)) sift_vtbl_f2_storage_host_pg[192])
+#define sift_part_wide_extents ((void (*)(Relation rel, struct SiftF2Store *store, struct SiftF2PartPin *pin, struct SiftExtVec *v)) sift_vtbl_f2_storage_host_pg[189])
 #include "access/transam.h"
 #include "storage/itemptr.h"
 #include "access/tableam.h"

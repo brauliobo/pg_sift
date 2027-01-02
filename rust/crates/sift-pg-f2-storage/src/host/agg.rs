@@ -344,4 +344,5 @@ pub struct AggHost {
     pub api_open_rel: sift_pg_base::host_type!(rs_safe, (u32, c_int), Result<(usize, bool), sift_host::SiftError>),
     pub sift_api_check_desc:
         sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::PgTupleDesc, *const u32, c_int, c_int), ()),
+    pub sift_stats_share: sift_pg_base::host_type!(c_safe, (c_int, i64), ()),
 }

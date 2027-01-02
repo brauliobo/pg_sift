@@ -286,6 +286,7 @@ pub struct PreaggHost {
         *const c_char
     ),
     pub sift_preagg_decl_any: sift_pg_base::host_type!(c_safe, (&SiftPreaggDecl), bool),
+    pub sift_derived_kind: sift_pg_base::host_type!(c_safe, (u32), c_int),
     pub sift_derived_cache_probe: sift_pg_base::host_type!(
         rs_unsafe,
         (*mut CDerivedListCache, *const CPdlLookupKey, *mut CPdlLookupEntry),

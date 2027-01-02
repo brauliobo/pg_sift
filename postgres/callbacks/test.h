@@ -33,7 +33,7 @@
 #define sift_par_coord_init ((SiftParCoord * (*)(void *raw, dsm_segment *seg, uint32 max_chunks, int n_workers, uint32 total_granules, uint32 local_cap)) sift_vtbl_agg_exec_host_pg[131])
 #define sift_par_leader_queues ((shm_mq_handle ** (*)(SiftParCoord *c, dsm_segment *seg, ParallelContext *pcxt)) sift_vtbl_agg_exec_host_pg[138])
 #define sift_par_worker_attach ((shm_mq_handle * (*)(SiftParCoord *c, dsm_segment *seg)) sift_vtbl_agg_exec_host_pg[151])
-#define sift_part_stream_abort ((void (*)(SiftPartStreamWriter *w)) sift_vtbl_f2_storage_host_pg[191])
+#define sift_part_stream_abort ((void (*)(SiftPartStreamWriter *w)) sift_vtbl_f2_storage_host_pg[188])
 #define sift_pin_slot_filter_a ((bool (*)(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, struct SiftStrMemo *memo, uint64 *active, uint32 *nactive)) sift_vtbl_f2_storage_storage_root_scan[2])
 #define sift_progress_end ((void (*)(bool began)) sift_vtbl_runtime_crt[42])
 #define sift_resource_identity ((const SiftPhase * (*)(SiftResourceId id, Datum *schema, Datum *identity)) sift_vtbl_runtime_crt_host[39])

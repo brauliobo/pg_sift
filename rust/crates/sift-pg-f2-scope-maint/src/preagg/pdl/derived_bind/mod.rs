@@ -19,6 +19,7 @@ use core::ptr;
 use sift_host::SiftError;
 use std::ffi::CString;
 mod choose;
+pub use choose::sift_derived_kind;
 mod sync;
 pub use crate::preagg::pdl::derived_bind::choose::*;
 pub use crate::preagg::pdl::derived_bind::sync::*;

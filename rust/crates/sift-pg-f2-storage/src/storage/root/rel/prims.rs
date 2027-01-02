@@ -27,7 +27,7 @@ pub(super) fn meta_run_seal_one(index_oid: u32, witness: u32, reindex: bool) -> 
                 struct SnapPopGuard;
                 impl Drop for SnapPopGuard {
                     fn drop(&mut self) {
-                        unsafe { leaf::f2r_pop_snapshot() };
+                        leaf::f2r_pop_snapshot();
                     }
                 }
                 let _sg = SnapPopGuard;

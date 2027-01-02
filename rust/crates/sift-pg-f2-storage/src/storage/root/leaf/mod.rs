@@ -1,6 +1,3 @@
-use core::ffi::c_void;
-#[cfg(feature = "testing")]
-use sift_abi::HostCallInfo;
 use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap, PgExecutorState, SiftErrBuf, SiftStatus};
 mod order_pg;
 pub(crate) use order_pg::sift_f2_index_choices;
@@ -16,6 +13,17 @@ pub(super) use order_pg::{
 };
 pub use order_pg::{install_f2_ord_plan, sift_pg_f1_col_set_option};
 mod outputs;
+pub(super) use crate::buf_page_pg::pin::{
+    f2r_cache_env, f2r_cache_init, f2r_cache_note, f2r_clear_refresh_error, f2r_count_builds, f2r_count_hits,
+    f2r_count_partlists_read, f2r_count_private_builds, f2r_count_refreshes, f2r_count_scope_map_compare,
+    f2r_count_unique_warm_fp_part, f2r_cube_size, f2r_error_note, f2r_inspect_index, f2r_manifest_version,
+    f2r_new_format, f2r_pop_snapshot, f2r_read_leaf_dir, f2r_read_scope_map, f2r_refresh_info, f2r_scope_map_key,
+    f2r_scope_map_size, f2r_seal_callback, f2r_seal_init, f2r_seal_open, f2r_seal_snapshot, f2r_seal_visible,
+    f2r_try_meta_lock, f2r_upgrade_info, f2r_visit_admit_directory, f2r_visit_fingerprint, f2r_visit_load,
+    f2r_visit_plan_scope_map_get, f2r_visit_plan_scope_map_put, f2r_write_pages, f2r_write_scope_map,
+};
+#[cfg(feature = "testing")]
+pub(super) use crate::buf_page_pg::pin::{f2r_test_init_hash, f2r_test_reset, f2r_test_seal, f2r_test_track_xid};
 pub(super) use crate::buf_page_pg::relops::{
     f2r_bounds_spec, f2r_build_rel, f2r_def_info, f2r_hook_relops, f2r_key_values, f2r_make_row, f2r_max_leaves,
     f2r_parse_options, f2r_publish_rel, f2r_reconcile, f2r_rel_sizes, f2r_rename_hash, f2r_root_key,
@@ -28,77 +36,10 @@ pub(super) use crate::buf_page_pg::track::{
     f2r_trigger,
 };
 pub(crate) use outputs::*;
-unsafe extern "C" {
-    #[cfg(feature = "testing")]
-    pub(super) fn f2r_test_init_hash(
-        fcinfo: *mut HostCallInfo,
-        out: *mut RootTestInitHash,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    #[cfg(feature = "testing")]
-    pub(super) fn f2r_test_reset(fcinfo: *mut HostCallInfo) -> bool;
-    #[cfg(feature = "testing")]
-    pub(super) fn f2r_test_track_xid(
-        fcinfo: *mut HostCallInfo,
-        out: *mut RootTestTrackXid,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    #[cfg(feature = "testing")]
-    pub(super) fn f2r_test_seal(
-        fcinfo: *mut HostCallInfo,
-        absolute: bool,
-        out: *mut RootTestSeal,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2r_write_pages(
-        rel: *mut HostRel,
-        smgr: *mut c_void,
-        fork: i32,
-        use_wal: bool,
-        build: unsafe extern "C" fn(*mut u8, *mut u8, *mut u8, *const c_void),
-        arg: *const c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 sift_pg_base::pg_extern! {
-    pub(super) fn f2r_count_hits();
-    pub(super) fn f2r_count_refreshes();
-    pub(super) fn f2r_count_builds();
-    pub(super) fn f2r_count_private_builds();
-    pub(super) fn f2r_count_partlists_read();
-    pub(super) fn f2r_visit_fingerprint();
-    pub(super) fn f2r_visit_admit_directory();
-    pub(super) fn f2r_visit_load();
-    pub(super) fn f2r_visit_plan_scope_map_get();
-    pub(super) fn f2r_visit_plan_scope_map_put();
-    pub(super) fn f2r_count_unique_warm_fp_part(delta: u64);
-    pub(super) fn f2r_count_scope_map_compare(delta: u64);
-    pub(super) fn f2r_read_leaf_dir();
-    pub(super) fn f2r_cache_note(hit: bool) -> bool;
-    pub(super) fn f2r_scope_map_size() -> usize;
-    pub(super) fn f2r_cube_size() -> usize;
-    pub(super) fn f2r_scope_map_key(map: *const c_void, out: *mut RootScopeMapKey);
-    pub(super) fn f2r_write_scope_map(map: *mut c_void, ord: i32, meta_gen: u64, schema_hash: u32, maps: *const sift_abi::handles::SiftScopeMapMeasures, dims: *const sift_abi::handles::SiftF2ScopeLayout, has_bins: bool, bins: *const sift_abi::handles::SiftScopeBaseBins);
-    pub(super) fn f2r_pop_snapshot();
-    pub(super) fn f2r_error_note(error: *const sift_abi::PgErrorData, msg: *mut u8, capacity: usize, out: *mut RootErrorNote);
     pub(super) fn f2r_snapshot_info(snap: *mut HostSnap, out: *mut RootSnapshotInfo);
 }
 sift_pg_base::pg_status! {
-    pub(super) fn f2r_cache_env(rel: *mut HostRel, out: *mut RootCacheEnv);
-    pub(super) fn f2r_cache_init(out: *mut *mut HostMemCtx);
-    pub(super) fn f2r_read_scope_map(map: *const c_void, ord: i32, meta_gen: u64, maps: *mut c_void, dims: *mut c_void, bins: *mut c_void, out: *mut RootReadScopeMap);
-    pub(super) fn f2r_inspect_index(oid: u32, out: *mut *mut sift_abi::HostRel);
-    pub(super) fn f2r_seal_callback(unreg: bool);
-    pub(super) fn f2r_seal_open(oid: u32, out: *mut RootSealOpen);
-    pub(super) fn f2r_seal_visible(rel: *mut HostRel, xmin: u32, out: *mut bool);
-    pub(super) fn f2r_seal_snapshot(rel: *mut HostRel);
-    pub(super) fn f2r_upgrade_info(rel: *mut HostRel, out: *mut RootUpgradeInfo);
-    pub(super) fn f2r_manifest_version(rel: *mut HostRel, out: *mut u64);
-    pub(super) fn f2r_try_meta_lock(rel: *mut HostRel, write: bool, out: *mut RootTryMetaLock);
-    pub(super) fn f2r_seal_init(rel: *mut HostRel, hash: u32);
-    pub(super) fn f2r_new_format(am: i32, out: *mut RootNewFormat);
-    pub(super) fn f2r_refresh_info(rel: *mut HostRel, out: *mut RootRefreshInfo);
-    pub(super) fn f2r_clear_refresh_error(rel: *mut HostRel);
     pub(super) fn f2r_hear_info(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut RootHearInfo);
     pub(super) fn f2r_origin_evidence(rel: *mut HostRel, idx: *mut sift_abi::HostRel, check: bool, concurrent: bool, out: *mut RootOriginEvidence);
     pub(super) fn f2r_hear_step(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut i32);
