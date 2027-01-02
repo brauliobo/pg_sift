@@ -183,17 +183,6 @@ pub fn var_attno(a0: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     };
     Ok((out[0], out[1]))
 }
-pub fn heap_size(a0: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-    let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(ap, p = [a0.as_ptr()], i = [2]);
-        let r = op_e(operations::star_exec, 2, ap)?;
-        out[1] = r.rows.to_bits();
-        r.value
-    };
-    Ok((out[0], out[1]))
-}
 pub fn star_lazy_planstate_plan_fields_1_6(a0: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 

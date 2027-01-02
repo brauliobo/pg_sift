@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
     planner_entry(|| unsafe {
         bridge::tail::star_keys(
             &mut *r.cast(),
-            &*ix.cast(),
+            &*ix,
             sift_pg_base::guard::opt_slice(ks, nk as usize),
             &mut *n,
             im.into(),

@@ -21,6 +21,7 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::McxtOps as _;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -578,9 +579,8 @@ pub unsafe fn star_lazy_try(
                 let cur = pss[ch.scan_idx].as_ptr();
                 let (srel, relation) = star_lazy::scan_rel_fields(PgRef::from_raw(cur));
                 heap = crate::pg::node_ptr(relation).cast();
-                if !heap.is_null() {
-                    let hsz = star_lazy::heap_size(PgRef::from_raw(heap.cast()))?;
-                    ok = lazy_heap_size_ok(f64::from_bits(hsz.1), hsz.0 as u32);
+                if let Some(rel) = heap.cast::<sift_abi::HostRel>().as_ref() {
+                    ok = lazy_heap_size_ok(f64::from(rel.row_estimate()), rel.blocks()?);
                 }
                 for k in 0..nk {
                     if !ok {
@@ -698,8 +698,7 @@ pub unsafe fn star_lazy_try(
                 }
             }
         }
-        let reltuples =
-            if !heap.is_null() { f64::from_bits(star_lazy::heap_size(PgRef::from_raw(heap.cast()))?.1) } else { 0.0 };
+        let reltuples = heap.cast::<sift_abi::HostRel>().as_ref().map_or(0.0, |rel| f64::from(rel.row_estimate()));
         if !ok || !lazy_fact_ratio_ok(unfiltered_fact_rows, reltuples) {
             drop(mcxt_lz);
             let _ = star_lazy::close(PgRef::from_raw(lz))?;

@@ -2,6 +2,7 @@ use crate::pg::{planner_node, required_node};
 use crate::plan::fields::{child, field};
 use crate::plan::host::client::{arr_rw, fd_get, fd_set_ptr, field_pointer, list_node, node_tags, read, struct_size};
 use crate::plan::host::invoke::{caught, live};
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 use crate::plan::host::{inlines, inspect, operations, pg};
@@ -28,9 +29,8 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
     BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
-    ExecDropSingleTupleTableSlot, FreeExprContext, GetActiveSnapshot, MemoryContextDelete,
-    RelationGetNumberOfBlocksInFork, cstring_to_text_with_len, fmgr_info_cxt, index_close, index_endscan,
-    try_index_open,
+    ExecDropSingleTupleTableSlot, FreeExprContext, GetActiveSnapshot, MemoryContextDelete, cstring_to_text_with_len,
+    fmgr_info_cxt, index_close, index_endscan, try_index_open,
 };
 unsafe extern "C" {
     pub fn CreateTupleDescCopy(td: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::PgTupleDesc;
@@ -325,7 +325,8 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         crate::plan::host::invoke::live!(ix.cast::<pg_type::RelationData>()),
                         "missing RelationData",
                     )?;
-                    let (class, index) = unsafe { (&*rel.rd_rel, &*rel.rd_index) };
+                    let host = unsafe { &*ix.cast::<sift_abi::HostRel>() };
+                    let index = crate::plan::host::invoke::need(host.index(), "scan keys require an index")?;
                     let (iopt, icoll, opf) = (
                         rel.rd_indoption.cast::<PgNode>(),
                         rel.rd_indcollation.cast::<PgNode>(),
@@ -338,25 +339,23 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         ..Default::default()
                     };
                     operations::pg_scope_catalog(&mut r1)?;
-                    // SAFETY: all three catalog reads borrow the same open index.
-                    let (ex, pr, nblk) = unsafe {
+                    // SAFETY: both catalog reads borrow the same open index.
+                    let (ex, pr) = unsafe {
                         pg_try_call(|| {
                             (
                                 RelationGetIndexExpressions(p0.cast()).cast::<PgNode>(),
                                 RelationGetIndexPredicate(p0.cast()).cast::<PgNode>(),
-                                RelationGetNumberOfBlocksInFork(p0.cast(), 0) as u64,
                             )
                         })
                     }?;
                     *a = crate::plan::host::operations::ApStarExec::default()
                         .ptrs((r1.object, iopt, icoll, opf, ex))
                         .with_u(&[
-                            (index.indnkeyatts as u32 as u64)
-                                | (u64::from(class.relam == 403 && index.indisvalid && index.indisready) << 32),
-                            nblk,
-                            u64::from(index.indisvalid && pr.is_null()),
-                        ])
-                        .with_d(&[f64::from(class.reltuples)]);
+                            (index.keys as u64)
+                                | (u64::from(host.access_method() == 403 && index.valid && index.ready) << 32),
+                            0,
+                            u64::from(index.valid && pr.is_null()),
+                        ]);
                 }
                 3 => {
                     let ix = a.state;

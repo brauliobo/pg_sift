@@ -19,6 +19,7 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::star_run_plan::{StarPassDim, star_next_dim_pass, star_scan_end_masks};
@@ -87,8 +88,7 @@ pub unsafe extern "C" fn sift_agg_star_fact(
                     && sp.route.is_null()
                     && sp.text_indexoid == 0
                 {
-                    r.unfiltered_fact_rows =
-                        f64::from_bits(star_leaves::heap_live_rows(PgRef::from_raw((f.heap).cast()))?);
+                    r.unfiltered_fact_rows = f64::from((&*f.heap.cast::<sift_abi::HostRel>()).row_estimate());
                 }
             }
             Ok(())

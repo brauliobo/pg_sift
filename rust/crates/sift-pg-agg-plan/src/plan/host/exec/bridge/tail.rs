@@ -1,4 +1,5 @@
 use crate::pg::{NodeOpt, planner_node, required_node};
+use sift_pg_base::pg::RelFields;
 
 use super::*;
 use crate::plan::host::inlines::scalar_array;
@@ -39,7 +40,8 @@ pub fn bind_marker(
     let es = estate.as_ptr();
     let relid = u64::from(spec.relid);
     let ix = pg::index_open(relid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    let indrelid = unsafe { (*(*ix.cast::<pg_type::RelationData>()).rd_index).indrelid };
+    let rel = unsafe { &*ix.cast::<sift_abi::HostRel>() };
+    let indrelid = invoke::need(rel.index(), "marker requires an index")?.table;
     let hp = pg::table_open(u64::from(indrelid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let ord = m.ord;
     let mcol = m.member_col;
@@ -131,7 +133,7 @@ pub fn set_key_spans(arm: &mut CSiftAggFuseArm, spans: &[(i64, i64)]) {
 }
 pub fn star_keys<'pg>(
     state: &mut CSiftAggStarRun,
-    index: &pg_type::RelationData,
+    rel: &sift_abi::HostRel,
     keys: &[pg_type::ScanKeyData],
     count: &mut i32,
     limit: u64,
@@ -166,7 +168,8 @@ pub fn star_keys<'pg>(
         pg::alloc(((no + 3 * np).max(1) * size_of::<pg_type::ScanKeyData>()) as u64)?.cast::<pg_type::ScanKeyData>();
     unsafe { sift_pg_base::guard::copy_opt(keys.as_ptr(), out, no) };
     let mut fl = ptr::null_mut::<PgNode>();
-    let indnatts = unsafe { (*index.rd_index).indnatts } as i64;
+    let indnatts = invoke::need(rel.index(), "star keys require an index")?.columns as i64;
+    let index = unsafe { &*ptr::from_ref(rel).cast::<pg_type::RelationData>() };
     let opfs = index.rd_opfamily.cast();
     let colls = index.rd_indcollation.cast();
     for i in 0..np {

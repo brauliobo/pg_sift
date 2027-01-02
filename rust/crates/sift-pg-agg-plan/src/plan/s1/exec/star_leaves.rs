@@ -208,11 +208,6 @@ pub fn subplan_is_quiet(run: NodeOpt<'_>, dim: u64) -> Result<u64, SiftError> {
     )?);
     Ok(u64::from(quiet == 0))
 }
-pub fn heap_live_rows(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr()], i = [2]);
-    Ok(op_e(operations::star_exec, 2, ap)?.rows.to_bits())
-}
 pub fn star_run_aggstarrun_ps_fields_2_2(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     let mut out = [0u64; 4];
 
