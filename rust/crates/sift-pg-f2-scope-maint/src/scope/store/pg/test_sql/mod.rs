@@ -167,7 +167,8 @@ pub(super) unsafe fn raise_err(code: i32, msg: *const c_char) -> ! {
 pub(crate) fn return_reset_stats_row<T>(fcinfo: &sift_abi::HostCallInfo, st: &mut T, vals: &[i64]) -> usize {
     unsafe {
         if arg_bool(fcinfo.as_ptr(), 0) {
-            core::ptr::write_bytes(ptr::from_mut(st), 0, 1);
+            let st_bytes: *mut u8 = ptr::from_mut(st).cast();
+            sift_pg_base::guard::opt_slice_mut(st_bytes, core::mem::size_of::<T>()).fill(0);
         }
         return_i64_row(fcinfo, vals)
     }
