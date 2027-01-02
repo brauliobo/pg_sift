@@ -103,14 +103,12 @@ pub(crate) fn dict_set_insert_id(
         let slots = opt_slice(cs.dict_slots, cs.dict_slot_cap as usize);
         let offsets = opt_slice(cs.dict_off, cs.dict_n as usize);
         let lengths = opt_slice(cs.dict_len, cs.dict_n as usize);
+        let d_bytes = opt_slice(cs.dict_bytes.data.cast::<u8>(), cs.dict_bytes.len.max(0) as usize);
         while slots[at as usize] >= 0 {
             let id = slots[at as usize] as usize;
             if lengths[id] == len {
-                let eq = len == 0 || {
-                    let cand = opt_slice(cs.dict_bytes.data.add(offsets[id] as usize).cast::<u8>(), len as usize);
-                    cand == target
-                };
-                if eq {
+                let off = offsets[id] as usize;
+                if len == 0 || &d_bytes[off..off + len as usize] == target {
                     sift_pg_base::guard::opt_slice_mut(cs.dict_freq, cs.dict_n as usize)[id] += freq;
                     return Ok(id as i32);
                 }
@@ -130,10 +128,10 @@ pub(crate) fn dict_set_insert_id(
             cs.dict_freq = sift_pg_base::pg::grow_typed(cs.dict_freq, ncap as usize)?;
             cs.dict_cap = ncap;
         }
-        let idx = cs.dict_n as usize;
-        cs.dict_off.add(idx).write(cs.dict_bytes.len as u32);
-        cs.dict_len.add(idx).write(len);
-        cs.dict_freq.add(idx).write(freq);
+        let (idx, cap) = (cs.dict_n as usize, cs.dict_cap as usize);
+        sift_pg_base::guard::opt_slice_mut(cs.dict_off, cap)[idx] = cs.dict_bytes.len as u32;
+        sift_pg_base::guard::opt_slice_mut(cs.dict_len, cap)[idx] = len;
+        sift_pg_base::guard::opt_slice_mut(cs.dict_freq, cap)[idx] = freq;
         if !target.is_empty() {
             sb_append_raw(&mut cs.dict_bytes, target)?;
         }
@@ -173,14 +171,15 @@ pub(crate) fn sift_r3_p1_summary_begin(
             sum.ncols = f.ncols;
             sum.cols = scope_alloc(nc * core::mem::size_of::<CP1ColSummary>(), true)?.leak().as_mut_ptr().cast();
             sum.prng_state = seed ^ 0x517C_C1B7_2722_0A95u64;
-            for c in 0..f.ncols as usize {
-                let cs = &mut *sum.cols.add(c);
-                let h = if !f.spec.hints.is_null() { *f.spec.hints.add(c) } else { SIFT_CHINT_AUTO };
-                cs.kind = (*f.kinds.add(c)) as u8;
+            let f_ncols = f.ncols.max(0) as usize;
+            let (f_hints, f_kinds, f_parents) =
+                (opt_slice(f.spec.hints, f_ncols), opt_slice(f.kinds, f_ncols), opt_slice(f.parent, f_ncols));
+            for (c, cs) in sift_pg_base::guard::opt_slice_mut(sum.cols, f_ncols).iter_mut().enumerate() {
+                let h = f_hints.get(c).copied().unwrap_or(SIFT_CHINT_AUTO);
+                cs.kind = f_kinds[c] as u8;
                 cs.hint = h & !SIFT_CHINT_ASTEXT;
                 cs.astext = (h & SIFT_CHINT_ASTEXT) != 0;
-                cs.group1 =
-                    if !f.parent.is_null() && *f.parent.add(c) >= 0 { ((*f.parent.add(c)) + 1) as u8 } else { 0 };
+                cs.group1 = f_parents.get(c).copied().filter(|&p| p >= 0).map_or(0, |p| (p + 1) as u8);
                 cs.dict_max = dict_max;
                 cs.dict_bytes_max = dict_bytes_max;
                 if cs.kind == (SIFT_CELL_STR as u8) && cs.hint != SIFT_CHINT_AUTO {
@@ -220,6 +219,12 @@ fn observe_str_sample(prng: &mut u64, cs: &mut CP1ColSummary, s: &[u8], tag: u8)
             return Ok(());
         }
         cs.seen += 1;
+        let cap = cs.sample_cap as usize;
+        let (samps, lens, tags) = (
+            sift_pg_base::guard::opt_slice_mut(cs.str_samp, cap),
+            sift_pg_base::guard::opt_slice_mut(cs.str_samp_len, cap),
+            sift_pg_base::guard::opt_slice_mut(cs.str_samp_tag, cap),
+        );
         if cs.nsamples < cs.sample_cap && cs.str_samp_bytes + (clen as u64) <= SIFT_P1_STR_SAMPLE_BYTES as u64 {
             let pos = cs.nsamples as usize;
             cs.nsamples += 1;
@@ -230,17 +235,14 @@ fn observe_str_sample(prng: &mut u64, cs: &mut CP1ColSummary, s: &[u8], tag: u8)
             } else {
                 ptr::null_mut()
             };
-            *cs.str_samp.add(pos) = copy;
-            *cs.str_samp_len.add(pos) = clen;
-            *cs.str_samp_tag.add(pos) = tag;
+            (samps[pos], lens[pos], tags[pos]) = (copy, clen, tag);
             cs.str_samp_bytes += clen as u64;
             return Ok(());
         }
         let idx = xorshift64(prng) % cs.seen;
         if idx < cs.nsamples as u64 {
             let pos = idx as usize;
-            let old_len = (*cs.str_samp_len.add(pos)) as i64;
-            let delta = (clen as i64) - old_len;
+            let delta = (clen as i64) - (lens[pos] as i64);
             if (cs.str_samp_bytes as i64) + delta <= SIFT_P1_STR_SAMPLE_BYTES as i64 {
                 let copy = if clen > 0 {
                     let p = scope_alloc(clen as usize, false)?.leak().as_mut_ptr().cast::<c_char>();
@@ -249,10 +251,8 @@ fn observe_str_sample(prng: &mut u64, cs: &mut CP1ColSummary, s: &[u8], tag: u8)
                 } else {
                     ptr::null_mut()
                 };
-                scope_free((*cs.str_samp.add(pos)).cast());
-                *cs.str_samp.add(pos) = copy;
-                *cs.str_samp_len.add(pos) = clen;
-                *cs.str_samp_tag.add(pos) = tag;
+                scope_free(samps[pos].cast());
+                (samps[pos], lens[pos], tags[pos]) = (copy, clen, tag);
                 cs.str_samp_bytes = ((cs.str_samp_bytes as i64) + delta) as u64;
             }
         }
@@ -261,10 +261,8 @@ fn observe_str_sample(prng: &mut u64, cs: &mut CP1ColSummary, s: &[u8], tag: u8)
 }
 #[inline]
 fn p1_int_seen_add(cs: &mut CP1ColSummary, v: i64) {
-    for j in 0..cs.int_ndist as usize {
-        if cs.int_seen[j] == v {
-            return;
-        }
+    if cs.int_seen[..cs.int_ndist as usize].contains(&v) {
+        return;
     }
     if (cs.int_ndist as usize) >= SIFT_P1_INT_CARD_CAP {
         cs.int_overflow = true;

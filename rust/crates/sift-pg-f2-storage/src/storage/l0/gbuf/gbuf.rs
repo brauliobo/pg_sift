@@ -119,12 +119,12 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
         }
         {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gb.cx.cast());
-            let p = phys as usize;
+            let (p, nc) = (phys as usize, gb.ncols.max(0) as usize);
             let isnull = scope_alloc(nrows.max(1), false)?.leak().as_mut_ptr().cast::<bool>();
-            *gb.col_isnull.add(p) = isnull;
+            raw_slice_mut(gb.col_isnull, nc)[p] = isnull;
             if kind == SIFT_CELL_INT as i32 {
                 let ci = scope_alloc(nrows.max(1) * 8, false)?.leak().as_mut_ptr().cast::<i64>();
-                *gb.col_i.add(p) = ci;
+                raw_slice_mut(gb.col_i, nc)[p] = ci;
                 sift_rs_granule_ints(
                     &gb.view,
                     phys,
@@ -133,7 +133,7 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
                 )?;
             } else if kind == SIFT_CELL_F8 as i32 {
                 let cf = scope_alloc(nrows.max(1) * 8, false)?.leak().as_mut_ptr().cast::<f64>();
-                *gb.col_f.add(p) = cf;
+                raw_slice_mut(gb.col_f, nc)[p] = cf;
                 sift_rs_granule_f8(
                     &gb.view,
                     phys,
@@ -153,20 +153,17 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
                     true,
                     sift_pg_base::guard::opt_slice_mut(cs, nrows),
                 )?;
-                let (cs_s, nu_s) = {
-                    *gb.col_s.add(p) = cs;
-                    (raw_slice(cs, nrows), raw_slice_mut(isnull, nrows))
-                };
-                for (dst, cell) in nu_s.iter_mut().zip(cs_s.iter()) {
+                raw_slice_mut(gb.col_s, nc)[p] = cs;
+                for (dst, cell) in raw_slice_mut(isnull, nrows).iter_mut().zip(raw_slice(cs, nrows)) {
                     *dst = cell.isnull;
                 }
             }
             if tagged {
                 let ct = scope_alloc(nrows.max(1), false)?.leak().as_mut_ptr().cast::<u8>();
                 sift_rs_granule_tags(&gb.view, phys, sift_pg_base::guard::opt_slice_mut(ct, nrows))?;
-                *gb.col_tag.add(p) = ct;
+                raw_slice_mut(gb.col_tag, nc)[p] = ct;
             }
-            *gb.col_decoded.add(p) = true;
+            raw_slice_mut(gb.col_decoded, nc)[p] = true;
         }
         gbuf_resync(gb);
         Ok(())
@@ -284,15 +281,9 @@ pub fn sift_r3_gbuf_cell(
 ) -> Result<bool, SiftError> {
     unsafe {
         gb.view.dict_rel = rel.as_ptr();
-        let (lazy, is_dec, point_reads) = (gb.lazy, *gb.col_decoded.add(phys as usize), gb.point_reads.get());
-        *c = CF2Cell {
-            isnull: false,
-            tag: 0,
-            _pad: [0; 6],
-            i: 0,
-            f: 0.0,
-            s: CStrCell { p: ptr::null(), len: 0, isnull: false },
-        };
+        let (p, ri, nc, nr) = (phys as usize, row as usize, gb.ncols.max(0) as usize, gb.nrows as usize);
+        let (lazy, is_dec, point_reads) = (gb.lazy, raw_slice(gb.col_decoded, nc)[p], gb.point_reads.get());
+        *c = FromZeros::new_zeroed();
         let r = chunk_ref_of(gb, phys);
         if !lazy.is_null()
             && r.flags == SIFT_CHUNK_ALL_NULL
@@ -330,16 +321,15 @@ pub fn sift_r3_gbuf_cell(
             }
             decoded = true;
         }
-        let (p, ri) = (phys as usize, row as usize);
-        c.isnull = *(*gb.col_isnull.add(p)).add(ri);
-        let tg = *gb.col_tag.add(p);
-        c.tag = if tg.is_null() { 0 } else { *tg.add(ri) };
+        c.isnull = raw_slice(raw_slice(gb.col_isnull, nc)[p], nr)[ri];
+        let tg = raw_slice(gb.col_tag, nc)[p];
+        c.tag = if tg.is_null() { 0 } else { raw_slice(tg, nr)[ri] };
         if kind == SIFT_CELL_INT as i32 {
-            c.i = *(*gb.col_i.add(p)).add(ri);
+            c.i = raw_slice(raw_slice(gb.col_i, nc)[p], nr)[ri];
         } else if kind == SIFT_CELL_F8 as i32 {
-            c.f = *(*gb.col_f.add(p)).add(ri);
+            c.f = raw_slice(raw_slice(gb.col_f, nc)[p], nr)[ri];
         } else {
-            c.s = *(*gb.col_s.add(p)).add(ri);
+            c.s = raw_slice(raw_slice(gb.col_s, nc)[p], nr)[ri];
         }
         Ok(decoded)
     }

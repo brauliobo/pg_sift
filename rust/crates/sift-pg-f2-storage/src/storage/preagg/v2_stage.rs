@@ -112,7 +112,7 @@ pub fn build_cube_bytes(b: &CPreaggBuild, k: usize) -> u64 {
 }
 #[inline]
 fn tail_cells(cells: &mut SiftPartBuf, off: usize, len: usize) -> &mut [u8] {
-    unsafe { sift_pg_base::guard::opt_slice_mut(cells.data.add(off), len) }
+    unsafe { &mut sift_pg_base::guard::opt_slice_mut(cells.data, off + len)[off..] }
 }
 fn colz_compress_run(alg: c_int, src: &[u8]) -> Result<Vec<u8>, SiftError> {
     let level = i32::from(alg == c_int::from(SIFT_CC_ALG_ZSTD));
@@ -134,12 +134,13 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
             return Ok(());
         }
         let nc = b.plan.ncubes.max(0) as usize;
+        let ng_u = ng as usize;
+        let sealed_u = b.sealed as usize;
         let mut unsealed_bytes = 0u64;
         for k in 0..nc {
             let csize = b.plan.cube[k].cell_size() as u64;
-            let f0 = *b.first[k].add(b.sealed as usize);
-            let f1 = *b.first[k].add(ng as usize);
-            unsealed_bytes = unsealed_bytes.saturating_add(u64::from(f1 - f0) * csize);
+            let first = sift_pg_base::guard::opt_slice(b.first[k], ng_u + 1);
+            unsealed_bytes = unsealed_bytes.saturating_add(u64::from(first[ng_u] - first[sealed_u]) * csize);
         }
         let budget_cap = if b.budget.is_null() { 0 } else { (*b.budget).cap };
         if !should_seal_unsealed(b.stage_alg as u8, ng, b.sealed, unsealed_bytes, budget_cap) {
@@ -153,22 +154,24 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
                     let n = (b.ng as usize) + 1;
                     b.staged_at[k] = pg_alloc_in(b.cx, n * size_of::<u64>(), true)?.cast::<u64>();
                 }
-                for g in b.sealed..ng {
-                    let (f0, f1) = (*b.first[k].add(g as usize), *b.first[k].add((g + 1) as usize));
+                let first = sift_pg_base::guard::opt_slice(b.first[k], ng_u + 1);
+                let staged_at = sift_pg_base::guard::opt_slice_mut(b.staged_at[k], ng_u + 1);
+                let sealed_base = first[sealed_u];
+                for g in sealed_u..ng_u {
+                    let (f0, f1) = (first[g], first[g + 1]);
                     let bytes = u64::from(f1 - f0) * csize;
                     if bytes > 0 {
-                        let off = u64::from(f0 - *b.first[k].add(b.sealed as usize)) * csize;
+                        let off = u64::from(f0 - sealed_base) * csize;
                         let slice_b = tail_cells(&mut b.cells[k], off as usize, bytes as usize);
                         stage_run_impl(b.stage_alg, &mut b.staged[k], slice_b)?;
                     }
-                    b.staged_at[k].add((g + 1) as usize).write(b.staged[k].len);
+                    staged_at[g + 1] = b.staged[k].len;
                 }
-                let sealed_base = *b.first[k].add(b.sealed as usize);
-                let sealed_end = *b.first[k].add(ng as usize);
-                let sealed_bytes = u64::from(sealed_end - sealed_base) * csize;
+                let sealed_bytes = u64::from(first[ng_u] - sealed_base) * csize;
                 let rem = b.cells[k].len.saturating_sub(sealed_bytes) as usize;
                 if rem > 0 {
-                    ptr::copy(b.cells[k].data.add(sealed_bytes as usize), b.cells[k].data, rem);
+                    let sb = sealed_bytes as usize;
+                    sift_pg_base::guard::opt_slice_mut(b.cells[k].data, sb + rem).copy_within(sb.., 0);
                     b.cells[k].len = rem as u64;
                 } else if b.cells[k].cap > (1u64 << 20) {
                     part_buf_free(&mut b.cells[k]);
@@ -190,18 +193,21 @@ pub(crate) fn build_granule_cells_impl<'a>(
     scratch: &'a mut SiftPartBuf,
 ) -> Result<&'a mut [u8], SiftError> {
     unsafe {
-        let (f0, f1) = (*b.first[k].add(g as usize), *b.first[k].add((g + 1) as usize));
+        let gu = g as usize;
+        let first = sift_pg_base::guard::opt_slice(b.first[k], (gu + 1).max(b.sealed as usize) + 1);
+        let (f0, f1) = (first[gu], first[gu + 1]);
         let bytes = u64::from(f1 - f0) * b.plan.cube[k].cell_size() as u64;
         if g >= b.sealed {
-            let off = (f0 - *b.first[k].add(b.sealed as usize)) as usize * b.plan.cube[k].cell_size();
+            let off = (f0 - first[b.sealed as usize]) as usize * b.plan.cube[k].cell_size();
             return Ok(tail_cells(&mut b.cells[k], off, bytes as usize));
         }
         scratch.len = 0;
         if !crate::f2::storage::common::part_buf_reserve(scratch, bytes) {
             return Err(SiftError::oom("out of memory", String::new()));
         }
-        let (a0, a1) = (*b.staged_at[k].add(g as usize), *b.staged_at[k].add((g + 1) as usize));
-        let comp = sift_pg_base::guard::opt_slice(b.staged[k].data.add(a0 as usize), (a1 - a0) as usize);
+        let staged_at = sift_pg_base::guard::opt_slice(b.staged_at[k], gu + 2);
+        let (a0, a1) = (staged_at[gu] as usize, staged_at[gu + 1] as usize);
+        let comp = &sift_pg_base::guard::opt_slice(b.staged[k].data, a1)[a0..];
         let dst = sift_pg_base::guard::opt_slice_mut(scratch.data, bytes as usize);
         colz::decompress(b.stage_alg as u8, comp, dst)?;
         scratch.len = bytes;
