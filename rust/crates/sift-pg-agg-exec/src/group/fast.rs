@@ -1,8 +1,6 @@
 use crate::abi::agg::CSiftKeyDict;
 use crate::abi::vec::CSiftPackSpec;
-use crate::abi::vec::{
-    CSiftAggSlot64, CSiftSaltedHT, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_STRVIEW, allocate, resize,
-};
+use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_STRVIEW, allocate, resize};
 use crate::c::sift_host_free;
 use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS};
 use crate::hash::table::{
@@ -159,12 +157,14 @@ pub(crate) unsafe fn wide_batch_init(wb: *mut CSiftWideBatch, cx: *mut HostMemCt
     Ok(())
 }
 pub unsafe fn sift_wide_batch_free(wb: *mut CSiftWideBatch) {
-    let b = unsafe { &mut *wb };
-    let ptrs: [*mut core::ffi::c_void; 6] =
-        [b.buf.cast(), b.off.cast(), b.len.cast(), b.nulls.cast(), b.hash.cast(), b.dcache.cast()];
-    for p in ptrs {
-        if !p.is_null() {
-            unsafe { sift_host_free(p) };
+    unsafe {
+        let b = &mut *wb;
+        let ptrs: [*mut core::ffi::c_void; 6] =
+            [b.buf.cast(), b.off.cast(), b.len.cast(), b.nulls.cast(), b.hash.cast(), b.dcache.cast()];
+        for p in ptrs {
+            if !p.is_null() {
+                sift_host_free(p);
+            }
         }
     }
 }
@@ -192,9 +192,8 @@ fn upsert_strview_pass(
             let (slot, _) = if is_null {
                 ht_probe_insert(ht, hk, InsertKey::Wide(ptr::null(), 0, ptr::null(), 0, 1), true)?
             } else {
-                let sv = &views[r];
-                let bytes = sv.as_bytes();
-                upsert_lenpfx_lazy(ht, hk, bytes.as_ptr().cast(), sv.len)?
+                let bytes = views[r].as_bytes();
+                upsert_lenpfx_lazy(ht, hk, bytes)?
             };
             slots[k] = slot;
         }
@@ -555,16 +554,17 @@ pub(crate) unsafe fn str_batch_upsert(
     slots: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let views = v_ref.data_mut_ptr().cast::<CSiftStrView>();
-        let valid = if v_ref.all_valid { ptr::null() } else { v_ref.valid_mut_ptr().cast_const() };
         let gen0 = (*ht).gen_id();
-        sift_aggk_hash_str_batch(hash, views.cast(), valid, sel, n);
         let nh = null_key_hash();
         let n_usize = usize::from(n);
         let sel_s = crate::guard::opt_slice(sel, n_usize);
         let max_row = sel_s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
-        let vv = VecView::with_len(v_ref, max_row);
+        let views = crate::guard::opt_slice(v_ref.data_mut_ptr().cast(), max_row);
+        let valid_s = (!v_ref.all_valid)
+            .then(|| crate::guard::opt_slice(v_ref.valid_mut_ptr().cast_const(), max_row.div_ceil(64)));
         let hash_s = crate::guard::opt_slice_mut(hash, n_usize);
+        sift_aggk_hash_str_batch(hash_s, views, valid_s, Some(sel_s));
+        let vv = VecView::with_len(v_ref, max_row);
         let slots_s = crate::guard::opt_slice_mut(slots, n_usize);
         upsert_strview_pass(&mut *ht, &vv, sel_s, hash_s, slots_s, Some(nh))?;
         if (*ht).gen_id() != gen0 {

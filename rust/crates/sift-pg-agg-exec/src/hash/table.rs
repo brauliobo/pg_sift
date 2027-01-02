@@ -320,15 +320,15 @@ fn ht_upsert_inline_slow(
 }
 #[cold]
 #[inline(never)]
-unsafe fn ht_upsert_lenpfx_slow(
-    ht: *mut CSiftSaltedHT,
+fn ht_upsert_lenpfx_slow(
+    ht: &mut CSiftSaltedHT,
     hash: u64,
-    p: *const c_void,
-    len: u32,
+    bytes: &[u8],
 ) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
+    let len = bytes.len() as u32;
     let len_bytes = len.to_ne_bytes();
-    let k = InsertKey::Wide(len_bytes.as_ptr(), 4, p.cast::<u8>(), len, 0);
-    unsafe { ht_probe_insert(&mut *ht, hash, k, true) }
+    let k = InsertKey::Wide(len_bytes.as_ptr(), 4, bytes.as_ptr(), len, 0);
+    ht_probe_insert(ht, hash, k, true)
 }
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
@@ -550,21 +550,16 @@ pub(crate) unsafe fn upsert_wide(
     let k = InsertKey::Wide(key, len, ptr::null(), 0, nulls);
     unsafe { ht_probe_insert(&mut *ht, hash, k, lazy) }
 }
-pub(crate) unsafe fn upsert_lenpfx_lazy(
-    ht: *mut CSiftSaltedHT,
+pub(crate) fn upsert_lenpfx_lazy(
+    ht: &mut CSiftSaltedHT,
     hash: u64,
-    p: *const c_void,
-    len: u32,
+    bytes: &[u8],
 ) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
-    unsafe {
-        #[cfg(target_arch = "x86_64")]
-        if len <= 32 && sift_ht_use_simd.load(Ordering::Relaxed) {
-            let bytes = if len == 0 || p.is_null() {
-                &[]
-            } else {
-                sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize)
-            };
-            let ht_r = &*ht;
+    let len = bytes.len() as u32;
+    #[cfg(target_arch = "x86_64")]
+    if len <= 32 && sift_ht_use_simd.load(Ordering::Relaxed) {
+        let ht_r = &*ht;
+        unsafe {
             sse2_first_group_hit!(ht_r, hash, |s| {
                 let s = &*s;
                 if s.key[1] != 0 {
@@ -575,8 +570,8 @@ pub(crate) unsafe fn upsert_lenpfx_lazy(
                 }
             });
         }
-        ht_upsert_lenpfx_slow(ht, hash, p, len)
     }
+    ht_upsert_lenpfx_slow(ht, hash, bytes)
 }
 pub(crate) fn upsert_str(t: &mut CSiftSaltedHT, v: &CSiftStrView) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     unsafe {

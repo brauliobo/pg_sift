@@ -11,24 +11,13 @@ pub unsafe extern "C" fn sift_aggk_hash_lenpfx(p: *const c_void, len: u32) -> u6
         if len == 0 || p.is_null() { &[] } else { unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) } };
     hash_lenpfx(bytes)
 }
-pub unsafe fn sift_aggk_hash_str_batch(h: *mut u64, v: *const SiftStrView, valid: *const u64, sel: *const u16, n: u16) {
-    let n_u = usize::from(n);
-    if n_u == 0 {
-        return;
-    }
-    // SAFETY: caller passes `n`-element `h` and optional `sel`, and `v`/`valid` covering `max_row`.
-    let (h_out, sel_s, views, valid_s) = unsafe {
-        let h_out = crate::guard::opt_slice_mut(h, n_u);
-        let sel_s = (!sel.is_null()).then(|| crate::guard::opt_slice(sel, n_u));
-        let max_row = match sel_s {
-            Some(s) => s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1),
-            None => n_u,
-        };
-        let views = crate::guard::opt_slice(v, max_row);
-        let valid_s = (!valid.is_null()).then(|| crate::guard::opt_slice(valid, max_row.div_ceil(64)));
-        (h_out, sel_s, views, valid_s)
-    };
-    for (k, out_h) in h_out.iter_mut().enumerate() {
+pub fn sift_aggk_hash_str_batch(
+    hashes: &mut [u64],
+    views: &[SiftStrView],
+    valid_s: Option<&[u64]>,
+    sel_s: Option<&[u16]>,
+) {
+    for (k, out_h) in hashes.iter_mut().enumerate() {
         let r = sel_s.map_or(k, |s| usize::from(s[k]));
         if let Some(val) = valid_s
             && ((val[r >> 6] >> (r & 63)) & 1) == 0

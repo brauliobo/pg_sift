@@ -205,9 +205,11 @@ fn explain_preagg_inner(
 ) -> Result<(), SiftError> {
     let oid = if st.derived_preagg_oid != 0 { st.derived_preagg_oid } else { sp.derived_preagg };
     if oid != 0 && (!analyze || st.derived_preagg_used) {
-        let name = unsafe { c_try(|| get_rel_name(oid))? };
-        if !name.is_null() {
-            es.text(c"Derived Index", unsafe { CStr::from_ptr(name) })?;
+        unsafe {
+            let name = c_try(|| get_rel_name(oid))?;
+            if !name.is_null() {
+                es.text(c"Derived Index", CStr::from_ptr(name))?;
+            }
         }
     }
     Ok(())

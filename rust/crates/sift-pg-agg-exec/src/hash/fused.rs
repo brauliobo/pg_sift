@@ -502,12 +502,9 @@ pub unsafe extern "C" fn sift_fused_create_ex(
 }
 
 /// Updates the memory budget of `f`.
-///
-/// # Safety
-/// `f` must be a valid writable pointer.
-pub unsafe extern "C" fn sift_fused_set_budget(f: *mut CSiftFusedDistinct, budget_bytes: u64) {
-    // SAFETY: null-checked valid pointer.
-    if let Some(fd) = unsafe { f.as_mut() } {
+/// Sets the memory budget of a fused distinct table.
+pub extern "C" fn sift_fused_set_budget(f: Option<&mut CSiftFusedDistinct>, budget_bytes: u64) {
+    if let Some(fd) = f {
         fd.budget = budget_bytes;
     }
 }

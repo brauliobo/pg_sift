@@ -130,24 +130,23 @@ impl DistSet {
 
     fn resize(&mut self, cap: u32) -> Result<(), SiftError> {
         let mask = cap - 1;
-        // SAFETY: the allocation holds `cap` zeroed cells.
-        let (new, cells) = unsafe {
+        // SAFETY: the allocation holds `cap` zeroed cells; frees old `self.cells` after rehashing.
+        unsafe {
             let new = allocate(self.cxt, cap as usize * size_of::<u64>(), 8, true)?.cast::<u64>();
-            (new, opt_slice_mut(new, cap as usize))
-        };
-        for &cell in self.cells().iter().filter(|&&cell| cell != 0) {
-            let hash = if self.wide { self.entry(cell).0 } else { hash1(cell) };
-            let mut at = hash as u32 & mask;
-            while cells[at as usize] != 0 {
-                at = (at + 1) & mask;
+            let cells = opt_slice_mut(new, cap as usize);
+            for &cell in self.cells().iter().filter(|&&cell| cell != 0) {
+                let hash = if self.wide { self.entry(cell).0 } else { hash1(cell) };
+                let mut at = hash as u32 & mask;
+                while cells[at as usize] != 0 {
+                    at = (at + 1) & mask;
+                }
+                cells[at as usize] = cell;
             }
-            cells[at as usize] = cell;
+            if !self.cells.is_null() {
+                sift_host_free(self.cells);
+            }
+            (self.cells, self.cap) = (new, cap);
         }
-        if !self.cells.is_null() {
-            // SAFETY: the old cells are an allocation of this set, and it forgets them here.
-            unsafe { sift_host_free(self.cells) };
-        }
-        (self.cells, self.cap) = (new, cap);
         Ok(())
     }
 

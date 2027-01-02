@@ -193,15 +193,13 @@ fn cap_for(g: &CSiftAggGroup, spec: &CSiftAggSpec, sw: usize) -> u64 {
     cap
 }
 fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CompactGroups, SiftError> {
-    let spec = unsafe { &*g.spec };
+    let (spec, mem) = unsafe { (&*g.spec, TableMem::context(g.cx)) };
     if g.spilled || set.ht.count() != 0 || !set.tlht.is_null() || !set.spill.is_null() {
         return Ok(ptr::null_mut());
     }
     let Some(plan) = compact_plan(g, set, spec) else {
         return Ok(ptr::null_mut());
     };
-    // SAFETY: the context of the group lives longer than its tables.
-    let mem = unsafe { TableMem::context(g.cx) };
     let full = || SiftError::oom("out of memory initializing compact group table", "");
     let mut state_at = TableBuf::zeroed(mem, spec.calls.len()).ok_or_else(full)?;
     let mut at = plan.layout.sum0 as i32;
@@ -227,9 +225,11 @@ fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CompactGroups, S
         text_failed: false,
         emitted: TableBuf::new(mem),
     };
-    let place = unsafe { pg_alloc_bytes(g.cx, size_of::<CompactGroups>(), 8, true)? }.cast::<CompactGroups>();
-    unsafe { place.write(groups) };
-    Ok(place)
+    unsafe {
+        let place = pg_alloc_bytes(g.cx, size_of::<CompactGroups>(), 8, true)?.cast::<CompactGroups>();
+        place.write(groups);
+        Ok(place)
+    }
 }
 impl CompactGroups {
     /// Forgets the codes of another dictionary.
@@ -275,13 +275,15 @@ impl<'a> TextKeys<'a> {
     /// # Safety
     /// The first `rows` lanes of `kv` are initialized, and its dictionary is valid when it has codes.
     fn new(kv: &'a CSiftVec, rows: usize) -> Option<Self> {
-        match unsafe { SvecSlice::from_raw(kv.ty(), kv.data_mut_ptr(), rows) }? {
-            SvecSlice::Dict32(codes) => {
-                let dict = unsafe { DictView::new(&*kv.dict_ptr().cast::<CSiftGranuleDict>()) };
-                Some(Self::Codes(codes, dict))
+        unsafe {
+            match SvecSlice::from_raw(kv.ty(), kv.data_mut_ptr(), rows)? {
+                SvecSlice::Dict32(codes) => {
+                    let dict = DictView::new(&*kv.dict_ptr().cast::<CSiftGranuleDict>());
+                    Some(Self::Codes(codes, dict))
+                }
+                SvecSlice::StrView(views) => Some(Self::Views(views)),
+                _ => None,
             }
-            SvecSlice::StrView(views) => Some(Self::Views(views)),
-            _ => None,
         }
     }
 }
@@ -298,12 +300,14 @@ fn compact_str_fits(
     }
     let d_ptr = if kv.raw().ty() == SVEC_DICT32 { kv.raw().dict_ptr().cast::<CSiftKeyDict>() } else { ptr::null() };
     if !d_ptr.is_null() {
-        let kd = unsafe { &*d_ptr };
+        let (kd, total_bytes) = unsafe {
+            let kd = &*d_ptr;
+            (kd, *kd.d.off.add(kd.d.n as usize) as usize)
+        };
         c.use_dict(kd)?;
         if c.codes_seen == kd.d.n {
             return Ok(true);
         }
-        let total_bytes = unsafe { *kd.d.off.add(kd.d.n as usize) } as usize;
         let rem_n = if c.table.layout.strm { 0 } else { kd.d.n - c.codes_seen };
         if c.peak(total_bytes, rem_n as usize) <= budget {
             return Ok(true);
@@ -388,19 +392,20 @@ pub unsafe fn sift_rs_group_compact_batch(
     keyvec: BatchColumns<'_>,
     slots: &mut [usize; VEC_LEN],
 ) -> Result<(u16, u8), SiftError> {
-    let (g, set) = unsafe { (&mut *g_raw, &mut *set_raw) };
-    if !set.is_compact() {
-        if set.cmp_off {
-            return Ok((0, 0));
+    let (g, c, set) = unsafe {
+        let (g, set_mut) = (&mut *g_raw, &mut *set_raw);
+        if !set_mut.is_compact() {
+            if set_mut.cmp_off {
+                return Ok((0, 0));
+            }
+            let groups = compact_new(g, set_mut)?;
+            set_mut.cmp_off = groups.is_null();
+            set_mut.own_compact(groups);
         }
-        let groups = compact_new(g, set)?;
-        set.cmp_off = groups.is_null();
-        // SAFETY: the table is new.
-        unsafe { set.own_compact(groups) };
-    }
-    // SAFETY: the table is no part of the set, which stays readable beside it.
-    let (Some(c), set) = (unsafe { ((*set_raw).compact_mut(), &*set_raw) }) else {
-        return Ok((0, 0));
+        let Some(c) = (*set_raw).compact_mut() else {
+            return Ok((0, 0));
+        };
+        (g, c, &*set_raw)
     };
     let n = sift_simd::bits::mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw);
     if (c.sums_of_32_bits || c.table.layout.cnt_hi) && c.rows + u64::from(n) >= CMP_ROWS_MAX {
@@ -432,33 +437,31 @@ pub unsafe fn sift_rs_group_compact_batch(
     }
     let kw = c.table.layout.kw;
     let rows = &g.sel[..usize::from(n)];
-    unsafe {
-        if c.table.layout.strm {
-            add_text_rows(c, first, rows, &mut g.hash[..rows.len()], slots)?;
-        } else if kw == 1 {
-            let col = kvs[0];
-            match first.ty() {
-                SVEC_I32 if first.all_valid => {
-                    let data = col.i32s();
-                    count_keys(c, rows, slots, &col, |r| data[r] as u64);
-                }
-                SVEC_I64 if first.all_valid => {
-                    let data = col.i64s();
-                    count_keys(c, rows, slots, &col, |r| data[r] as u64);
-                }
-                _ => count_keys(c, rows, slots, &col, |r| col.int_at(r) as u64),
+    if c.table.layout.strm {
+        add_text_rows(c, first, rows, &mut g.hash[..rows.len()], slots)?;
+    } else if kw == 1 {
+        let col = kvs[0];
+        match first.ty() {
+            SVEC_I32 if first.all_valid => {
+                let data = col.i32s();
+                count_keys(c, rows, slots, &col, |r| data[r] as u64);
             }
-        } else {
-            match keys {
-                Some(TextKeys::Codes(codes, dict)) => key_rows(c, g, kvs, n, |c, r| c.code_id(dict, codes[r] as usize)),
-                Some(TextKeys::Views(views)) => key_rows(c, g, kvs, n, |c, r| c.text_id(views[r].as_bytes())),
-                None => key_rows(c, g, kvs, n, |_, _| CMP_NO_ID),
+            SVEC_I64 if first.all_valid => {
+                let data = col.i64s();
+                count_keys(c, rows, slots, &col, |r| data[r] as u64);
             }
-            for (k, slot) in slots.iter_mut().enumerate().take(n.into()) {
-                let key = if c.row_keys.is_empty() { &g.ikey[k].u64s[..] } else { &c.row_keys[k * kw..][..kw] };
-                *slot = c.table.find(g.hash[k], key);
-                c.table.add_rows(*slot, 1);
-            }
+            _ => count_keys(c, rows, slots, &col, |r| col.int_at(r) as u64),
+        }
+    } else {
+        match keys {
+            Some(TextKeys::Codes(codes, dict)) => key_rows(c, g, kvs, n, |c, r| c.code_id(dict, codes[r] as usize)),
+            Some(TextKeys::Views(views)) => key_rows(c, g, kvs, n, |c, r| c.text_id(unsafe { views[r].as_bytes() })),
+            None => key_rows(c, g, kvs, n, |_, _| CMP_NO_ID),
+        }
+        for (k, slot) in slots.iter_mut().enumerate().take(n.into()) {
+            let key = if c.row_keys.is_empty() { &g.ikey[k].u64s[..] } else { &c.row_keys[k * kw..][..kw] };
+            *slot = c.table.find(g.hash[k], key);
+            c.table.add_rows(*slot, 1);
         }
     }
     if c.text_failed {

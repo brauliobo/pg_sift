@@ -130,17 +130,17 @@ pub fn nan_row(g: &mut CSiftAggGroup, set_index: SetIndex, k: usize, j: usize) {
     }
 }
 #[inline]
-pub unsafe fn row_takes_value(
+pub fn row_takes_value(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
-    a: *const CSiftAggCall,
+    a: &CSiftAggCall,
     v: &CSiftVec,
     k: usize,
     j: usize,
 ) -> bool {
     unsafe {
-        let r = (*g).sel[k];
-        if !group_row_takes(&*g, &*a, r) {
+        let r = g.sel[k];
+        if !group_row_takes(g, a, r) {
             return false;
         }
         if !vec_is_valid(v, usize::from(r)) {
@@ -251,7 +251,7 @@ pub fn sift_rs_group_dist_tiered_rows(
         let slot = input.slot;
         let nu = n as usize;
         if !group_dist_fast(set_index.get(g), slot) {
-            return fallback_rows_to_dist(g, set_index, j, a, input, nu, 0);
+            return fallback_rows_to_dist(g, set_index, j, &*a, input, nu, 0);
         }
         *(*set).dstate.tier.add(slot as usize) = DIST_TIER_ACTIVE;
         let (tiered_arr, gflat_arr) = ((*set).dstate.tiered, (*set).dstate.gflat);
@@ -292,17 +292,17 @@ pub fn sift_rs_group_dist_tiered_rows(
             if !added {
                 sift_r3_dt_tiered_drain_slot(g, set_index, slot)?;
                 *(*set).dstate.tier.add(slot as usize) = DIST_TIER_MOVED;
-                return fallback_rows_to_dist(g, set_index, j, a, input, nu, k);
+                return fallback_rows_to_dist(g, set_index, j, &*a, input, nu, k);
             }
         }
     }
     Ok(())
 }
-unsafe fn fallback_rows_to_dist(
+fn fallback_rows_to_dist(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     j: i32,
-    a: *const CSiftAggCall,
+    a: &CSiftAggCall,
     input: crate::leaf::dist::DistinctInput<'_>,
     nu: usize,
     start_k: usize,

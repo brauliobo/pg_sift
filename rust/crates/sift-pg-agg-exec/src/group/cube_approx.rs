@@ -304,31 +304,34 @@ unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut Acc) -> *mut SiftHll {
     }
 }
 fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
-    match unsafe { SvecSlice::selected(v, r) } {
-        Some(SvecSlice::I32(xs)) => hash_i32(&CAbiHost, xs[0]),
-        Some(SvecSlice::I64(xs)) if approx_i64_uses_i32_hash(typid) => hash_i32(&CAbiHost, xs[0] as i32),
-        Some(SvecSlice::I64(xs)) => hash_i64(&CAbiHost, xs[0]),
-        Some(SvecSlice::StrView(xs)) => hash_bytes(&CAbiHost, unsafe { xs[0].as_bytes() }),
-        Some(SvecSlice::Dict32(codes)) => {
-            let dict = unsafe { &*v.dict_ptr().cast::<CSiftGranuleDict>() };
-            if dict.bytes.is_null() {
-                return hash_bytes(&CAbiHost, &[]);
+    unsafe {
+        match SvecSlice::selected(v, r) {
+            Some(SvecSlice::I32(xs)) => hash_i32(&CAbiHost, xs[0]),
+            Some(SvecSlice::I64(xs)) if approx_i64_uses_i32_hash(typid) => hash_i32(&CAbiHost, xs[0] as i32),
+            Some(SvecSlice::I64(xs)) => hash_i64(&CAbiHost, xs[0]),
+            Some(SvecSlice::StrView(xs)) => hash_bytes(&CAbiHost, xs[0].as_bytes()),
+            Some(SvecSlice::Dict32(codes)) => {
+                let dict = &*v.dict_ptr().cast::<CSiftGranuleDict>();
+                if dict.bytes.is_null() {
+                    return hash_bytes(&CAbiHost, &[]);
+                }
+                hash_bytes(&CAbiHost, DictView::new(dict).entry(codes[0] as usize))
             }
-            let view = unsafe { DictView::new(dict) };
-            hash_bytes(&CAbiHost, view.entry(codes[0] as usize))
-        }
-        Some(SvecSlice::Uuid(xs)) => {
-            let mut bytes = xs[0];
-            if cfg!(target_endian = "little") {
-                bytes[..8].reverse();
-                bytes[8..].reverse();
+            Some(SvecSlice::Uuid(xs)) => {
+                let mut bytes = xs[0];
+                if cfg!(target_endian = "little") {
+                    bytes[..8].reverse();
+                    bytes[8..].reverse();
+                }
+                hash_bytes(&CAbiHost, &bytes)
             }
-            hash_bytes(&CAbiHost, &bytes)
+            Some(SvecSlice::Bool(xs)) => approx_hash_simple_datum(typid, u64::from(xs[0] != 0)),
+            Some(SvecSlice::Datum(xs) | SvecSlice::F64(xs)) => approx_hash_simple_datum(typid, xs[0]),
+            Some(SvecSlice::Num64(xs)) => approx_hash_simple_datum(typid, xs[0] as u64),
+            _ => crate::common::pg_run(0, || {
+                Err(sift_host::SiftError::invariant("invalid approximate aggregate vector"))
+            }),
         }
-        Some(SvecSlice::Bool(xs)) => approx_hash_simple_datum(typid, u64::from(xs[0] != 0)),
-        Some(SvecSlice::Datum(xs) | SvecSlice::F64(xs)) => approx_hash_simple_datum(typid, xs[0]),
-        Some(SvecSlice::Num64(xs)) => approx_hash_simple_datum(typid, xs[0] as u64),
-        _ => crate::common::pg_run(0, || Err(sift_host::SiftError::invariant("invalid approximate aggregate vector"))),
     }
 }
 pub unsafe fn sift_approx_fold_vec_row(ga: *mut c_void, acc: *mut Acc, v: *const CSiftVec, r: u16) {

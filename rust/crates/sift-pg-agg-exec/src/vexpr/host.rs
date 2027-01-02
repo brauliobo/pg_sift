@@ -188,7 +188,7 @@ pub extern "C" fn sift_tlht_init(tl: Option<&mut CSiftTwoLevelHT>, shape: Option
     }
 }
 pub unsafe fn sift_tlht_init_from_ht(tl: *mut CSiftTwoLevelHT, shape: *const CSiftRadixShape, src: &mut CSiftSaltedHT) {
-    pg_run_void(|| twolevel::init_from_ht(unsafe { &mut *tl }, unsafe { &*shape }, src));
+    pg_run_void(|| unsafe { twolevel::init_from_ht(&mut *tl, &*shape, src) });
 }
 pub extern "C" fn sift_tlht_convert(tl: Option<&mut CSiftTwoLevelHT>) {
     if let Some(tl) = tl {

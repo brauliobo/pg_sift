@@ -71,7 +71,7 @@ fn fused_try_add_batch(
             }
             *fd_slot = crate::leaf::dist_tiered::dt_fused_create(&*(*g).cx, avail)?.as_ptr().cast();
         } else {
-            sift_fused_set_budget((*fd_slot).cast(), avail);
+            sift_fused_set_budget((*fd_slot).cast::<crate::hash::fused::CSiftFusedDistinct>().as_mut(), avail);
         }
         let done = crate::leaf::direct::try_pg(|| {
             crate::hash::fused::sift_fused_add_batch((*fd_slot).cast(), gids.as_ptr(), vals.as_ptr(), masks.as_ptr(), n)
@@ -350,7 +350,7 @@ pub fn sift_rs_group_dist_fused_single(
         let mut t = FusedTile::new();
         for k in 0..(n as usize) {
             let r = g.sel[k];
-            if !row_takes_value(g, set_index, a, v, k, j as usize) {
+            if !row_takes_value(g, set_index, &*a, v, k, j as usize) {
                 continue;
             }
             let s = g.slots[k];

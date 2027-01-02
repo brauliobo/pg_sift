@@ -70,7 +70,9 @@ pub(crate) fn sift_rs_group_compact_gid_fold(
                 (gsel, all_cnt, n)
             } else {
                 if v.valid_mut_ptr().cast_const() != cached_valid {
-                    cached_nv = gid_compact_sel(gsel, n, v.valid_mut_ptr(), ptr::null(), &mut sel_v_buf);
+                    let vslice = (!v.valid_mut_ptr().is_null())
+                        .then(|| opt_slice(v.valid_mut_ptr().cast_const(), sift_vec::VEC_WORDS));
+                    cached_nv = gid_compact_sel(opt_slice(gsel, usize::from(n)), vslice, None, &mut sel_v_buf);
                     if cached_nv > 0 {
                         cnt_buf[..ng].fill(0);
                         fold_groups(cnt_buf.as_mut_ptr(), gid_by_row, sel_v_buf.as_ptr(), cached_nv, |count, _| {
@@ -125,7 +127,7 @@ pub(crate) fn sift_rs_group_compact_gid_fold(
             } else if kind == SAGG_SUM || kind == SAGG_AVG {
                 if typid == INT8OID {
                     let mut sum128 = [CSiftI128::default(); VEC_LEN];
-                    gid_sum_i128(&mut sum128[..ng], v, gid_by_row, sel_use, nv)?;
+                    gid_sum_i128(&mut sum128[..ng], v, gid_buf, opt_slice(sel_use, usize::from(nv)))?;
                     for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                         if c_bg > 0 {
                             {
@@ -166,9 +168,8 @@ pub(crate) fn sift_rs_group_compact_gid_fold(
                         &mut fmx_buf[..ng],
                         &mut imn_buf[..ng],
                         &mut imx_buf[..ng],
-                        gid_by_row,
-                        sel_use,
-                        nv,
+                        gid_buf,
+                        opt_slice(sel_use, usize::from(nv)),
                     )?;
                     mm_vec = Some(v);
                 }
