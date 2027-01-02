@@ -20,7 +20,6 @@ B        = $(OUT)/$(MODE)
 SIFT_TESTING := 1
 SIFT_RUST_TSAN := $(if $(filter tsan,$(MODE)),1)
 $(eval $(call sift_rs_harness,$(B),host-pg))
-SIFT_CARGO_FEATURES += sift-pg-bm25/codec-harness
 
 TESTS    =
 BENCHES  =

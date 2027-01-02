@@ -32,8 +32,8 @@ impl Job {
             if strict && !sift_blob_check(self.data, self.len).is_null() {
                 return 0;
             }
-            let mut cur: SiftCur = std::mem::zeroed();
-            let open = |cur: &mut SiftCur| sift_cur_blob(cur, self.data, self.len, self.scratch);
+            let mut cur: SiftCur<'_> = std::mem::zeroed();
+            let open = |cur: &mut SiftCur<'_>| sift_cur_blob(cur, self.data, self.len, self.scratch);
             open(&mut cur);
             let mut last = None;
             let mut total = 0;
@@ -77,7 +77,7 @@ impl Job {
         }
     }
 
-    unsafe fn postings(&self, pc: *mut CSiftPostingCursor, df: u32, mut hash: u64) -> u64 {
+    unsafe fn postings(&self, pc: *mut CSiftPostingCursor<'_>, df: u32, mut hash: u64) -> u64 {
         unsafe {
             let cur = sift_post_cursor(pc);
             sift_post_bounds(pc, &mut 0);
