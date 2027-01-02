@@ -5,32 +5,92 @@ use crate::plan::expr::vector::{
     sift_rs_vx_before_fail, sift_rs_vx_cmp_str_byte, sift_rs_vx_drop_dead, sift_rs_vx_like_ascii_ic,
     sift_rs_vx_str_substr, sift_rs_vx_vword,
 };
+use crate::plan::pb::gsets::F_NUMERIC_SUB;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftI128;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgErrorData, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ext::words_for_rows;
 use sift_col_am::vexpr_eval::cmp_op_holds;
 use sift_pg_agg_abi::core_vexpr::CSiftVecOp;
 use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
-use sift_pg_agg_abi::externs::{
-    sift_row_arithmetic, sift_row_int4, sift_row_int8, sift_row_json, sift_row_like, sift_row_numeric,
-    sift_row_numeric_cmp, sift_row_parse, sift_row_regex, sift_row_string_cmp,
-};
 use sift_pg_agg_abi::f1_core_wide::SiftW128C;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_agg_exec::shared::externs::vector as vx;
+use sift_pg_base::cstr::cstr_bytes;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_base::pg::{
     McxtOps, McxtRef,
     borrow::{PgRef, PgRefOpt as _},
+    externs, mcxt, pg_try_eb, server,
 };
 use sift_pg_core::shred::{SiftLikeShape, SiftLikeVerdict};
+use sift_pg_sys::pg;
 use sift_vec::VEC_WORDS;
 const E_HOST: u8 = 10;
+const ERRCODE_DATA_EXCEPTION_CAT: u32 = 130;
+const ERRCODE_INVALID_REGEX: u32 = 0x201_0082;
+#[repr(C)]
+struct Fc2 {
+    base: pg::FunctionCallInfoBaseData,
+    args: [pg::NullableDatum; 2],
+}
+#[inline]
+pub(super) fn row_try<F: FnOnce()>(
+    ctx: Option<McxtRef<'_>>,
+    failure: &mut *mut PgErrorData,
+    err: &mut SiftErrBuf,
+    f: F,
+) -> SiftStatus {
+    *failure = ptr::null_mut();
+    unsafe {
+        let st = pg_try_eb(err, || {
+            let _guard = ctx.map(|c| mcxt::PgMcxtGuard::switch(c.as_ptr().cast()));
+            f();
+        });
+        if st != SiftStatus::Ok && (err.arg0 & 0xFFF) == ERRCODE_DATA_EXCEPTION_CAT {
+            if let Some(report) = err.take_report() {
+                *failure = report.as_ptr();
+                err.clear_header();
+                return SiftStatus::Ok;
+            }
+        }
+        st
+    }
+}
+macro_rules! vslice {
+    ($v:expr, $t:ty, $n:expr) => {{
+        let p: *const $t = ($v).data_mut_ptr().cast();
+        opt_slice(p, $n as usize)
+    }};
+    (mut $v:expr, $t:ty, $n:expr) => {{
+        let p: *mut $t = ($v).data_mut_ptr().cast();
+        opt_slice_mut(p, $n as usize)
+    }};
+}
+macro_rules! with_text_datum {
+    ($bytes:expr, |$d:ident| $body:expr) => {{
+        let (b, mut buf) = ($bytes, [0u8; 128]);
+        let ptr = if b.len() <= 126 {
+            buf[0] = ((b.len() + 1) << 1 | 1) as u8;
+            if !b.is_empty() {
+                sift_pg_base::guard::copy_opt(b.as_ptr(), buf.as_mut_ptr().add(1), b.len());
+            }
+            buf.as_mut_ptr()
+        } else {
+            server::cstring_to_text_with_len(b.as_ptr().cast(), b.len() as c_int).cast()
+        };
+        let $d = ptr as usize;
+        let out = $body;
+        if ptr != buf.as_mut_ptr() {
+            externs::pfree(ptr);
+        }
+        out
+    }};
+}
 use crate::plan::consts::{SIFT_LIKE_OTHER, VEXPR_FLAG_NEGATE};
 use sift_pg_agg_exec::vexpr::types::{
     VEXPR_FLAG_STRICT, VEXPR_JSONB_TEXT, VEXPR_STR_CONCAT, VEXPR_STR_MATCH, VEXPR_STR_UNARY,
@@ -64,7 +124,17 @@ pub fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
         let w = SiftW128C { lo: v.lo, hi: v.hi };
         sift_col_w128_to_decimal(w, scale, text.as_mut_ptr().cast::<c_char>());
         let mut out = 0usize;
-        tgv_pg_rs_call(ptr::null_mut(), |eb| sift_row_numeric(text.as_ptr().cast(), &mut out, eb));
+        tgv_pg_rs_call(ptr::null_mut(), |eb| {
+            pg_try_eb(eb, || {
+                out = pg::DirectFunctionCall3Coll(
+                    Some(pg::numeric_in),
+                    0,
+                    text.as_ptr() as usize,
+                    0,
+                    (-1i32) as i64 as usize,
+                );
+            })
+        });
         out
     }
 }
@@ -90,21 +160,12 @@ pub extern "C" fn vx_ext_num_arith(
             let mut live = [0u64; VEC_WORDS];
             let active = sift_rs_vx_before_fail(&mut live[..nw], chk.map_or(&[][..], |c| &c[..nw]), f);
             let act_s = active;
-            let x = {
-                let ptr: *const usize = a.data_mut_ptr().cast();
-                opt_slice(ptr, n as usize)
-            };
+            let x = vslice!(a, usize, n);
             let y = match b {
                 None => &[][..],
-                Some(b) => {
-                    let ptr: *const usize = b.data_mut_ptr().cast();
-                    opt_slice(ptr, n as usize)
-                }
+                Some(b) => vslice!(b, usize, n),
             };
-            let out = {
-                let ptr: *mut usize = d.data_mut_ptr().cast();
-                opt_slice_mut(ptr, n as usize)
-            };
+            let out = vslice!(mut d, usize, n);
             let mut host_err: *mut sift_abi::PgErrorData;
             'outer: for (w, &mw) in act_s.iter().enumerate() {
                 let mut m = mw;
@@ -114,7 +175,15 @@ pub extern "C" fn vx_ext_num_arith(
                     f.at = row as c_int;
                     let rhs = if row < y.len() { y[row] } else { 0 };
                     host_err = ptr::null_mut();
-                    let st = sift_row_arithmetic(bcx.cast(), code, x[row], rhs, &mut out[row], &mut host_err, eb);
+                    let st = row_try((!bcx.is_null()).then(|| McxtRef::from_raw(bcx)), &mut host_err, eb, || {
+                        out[row] = match code {
+                            4 => pg::DirectFunctionCall2Coll(Some(pg::numeric_add), 0, x[row], rhs),
+                            5 => pg::OidFunctionCall2Coll(F_NUMERIC_SUB as u32, 0, x[row], rhs),
+                            6 => pg::DirectFunctionCall2Coll(Some(pg::numeric_mul), 0, x[row], rhs),
+                            8 => pg::DirectFunctionCall1Coll(Some(pg::numeric_uminus), 0, x[row]),
+                            _ => pg::DirectFunctionCall1Coll(Some(pg::numeric_abs), 0, x[row]),
+                        };
+                    });
                     if st != SiftStatus::Ok {
                         return st;
                     }
@@ -144,10 +213,7 @@ pub extern "C" fn vx_ext_cast_to_datum(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let chk_s = chk.map_or(&[][..], |c| &c[..nw]);
-            let out = {
-                let ptr: *mut usize = d.data_mut_ptr().cast();
-                opt_slice_mut(ptr, n as usize)
-            };
+            let out = vslice!(mut d, usize, n);
             let nan_ptr = a.nan_ptr();
             let (mut nan_d, mut have_nan) = (0usize, false);
             let mut text = [0u8; 64];
@@ -168,10 +234,14 @@ pub extern "C" fn vx_ext_cast_to_datum(
                     } else {
                         let st = if from == SVEC_I32 {
                             let v = a.data_mut_ptr().cast::<i32>().add(row).read_unaligned();
-                            sift_row_int4(bcx.cast(), v, &mut out[row], &mut host_err, eb)
+                            row_try((!bcx.is_null()).then(|| McxtRef::from_raw(bcx)), &mut host_err, eb, || {
+                                out[row] = pg::DirectFunctionCall1Coll(Some(pg::int4_numeric), 0, v as i64 as usize);
+                            })
                         } else if from == SVEC_I64 {
                             let v = a.data_mut_ptr().cast::<i64>().add(row).read_unaligned();
-                            sift_row_int8(bcx.cast(), v, &mut out[row], &mut host_err, eb)
+                            row_try((!bcx.is_null()).then(|| McxtRef::from_raw(bcx)), &mut host_err, eb, || {
+                                out[row] = pg::DirectFunctionCall1Coll(Some(pg::int8_numeric), 0, v as usize);
+                            })
                         } else {
                             let w128 = if from == SVEC_NUM64 {
                                 let v = a.data_mut_ptr().cast::<i64>().add(row).read_unaligned();
@@ -181,7 +251,15 @@ pub extern "C" fn vx_ext_cast_to_datum(
                                 SiftW128C { lo: v.lo, hi: v.hi }
                             };
                             sift_col_w128_to_decimal(w128, scale_from, text.as_mut_ptr().cast());
-                            sift_row_parse(bcx.cast(), text.as_ptr().cast(), &mut out[row], &mut host_err, eb)
+                            row_try((!bcx.is_null()).then(|| McxtRef::from_raw(bcx)), &mut host_err, eb, || {
+                                out[row] = pg::DirectFunctionCall3Coll(
+                                    Some(pg::numeric_in),
+                                    0,
+                                    text.as_ptr() as usize,
+                                    0,
+                                    (-1i32) as i64 as usize,
+                                );
+                            })
                         };
                         if st != SiftStatus::Ok {
                             return st;
@@ -220,7 +298,9 @@ pub extern "C" fn vx_ext_cmp_numeric(
                     let bit = rows.trailing_zeros() as usize;
                     rows &= rows - 1;
                     let (row, mut order) = (64 * w + bit, 0);
-                    let st = sift_row_numeric_cmp(l[row], r[row], &mut order, &mut host_err, eb);
+                    let st = row_try(None, &mut host_err, eb, || {
+                        order = pg::DirectFunctionCall2Coll(Some(pg::numeric_cmp), 0, l[row], r[row]) as c_int;
+                    });
                     if st != SiftStatus::Ok {
                         return st;
                     }
@@ -281,16 +361,12 @@ pub extern "C" fn vx_ext_cmp_str(
                 sift_rs_vx_cmp_str_byte(a, rhs, cmp, act_s, n, out_s);
                 return SiftStatus::Ok;
             }
-            let av = {
-                let ptr: *const CSiftStrView = a.data_mut_ptr().cast();
-                opt_slice(ptr, n as usize)
-            };
+            let av = vslice!(a, CSiftStrView, n);
             let bv = if bk {
                 &[][..]
             } else {
                 let Some(b) = b else { return SiftStatus::Ok };
-                let ptr: *const CSiftStrView = b.data_mut_ptr().cast();
-                opt_slice(ptr, n as usize)
+                vslice!(b, CSiftStrView, n)
             };
             let bcb = if bk { bc.map_or(&[][..], |v| v.as_bytes()) } else { &[] };
             let mut host_err = ptr::null_mut();
@@ -306,16 +382,15 @@ pub extern "C" fn vx_ext_cmp_str(
                     let ab = av[row].as_bytes();
                     let bb = if bk { bcb } else { bv[row].as_bytes() };
                     let mut order = 0;
-                    let st = sift_row_string_cmp(
-                        ab.as_ptr(),
-                        ab.len() as i32,
-                        bb.as_ptr(),
-                        bb.len() as i32,
-                        collid,
-                        &mut order,
-                        &mut host_err,
-                        eb,
-                    );
+                    let st = row_try(None, &mut host_err, eb, || {
+                        order = pg::varstr_cmp(
+                            ab.as_ptr().cast(),
+                            ab.len() as i32,
+                            bb.as_ptr().cast(),
+                            bb.len() as i32,
+                            collid,
+                        );
+                    });
                     if st != SiftStatus::Ok {
                         return st;
                     }
@@ -334,21 +409,14 @@ fn like_pg_fb_row(
     f: &mut CVexprFail,
     eb: &mut SiftErrBuf,
 ) -> Result<Option<bool>, SiftStatus> {
-    let mut hit = false;
-    let mut host_err = ptr::null_mut();
+    let (mut hit, mut host_err) = (false, ptr::null_mut());
     unsafe {
-        sift_row_like(
-            bcx.as_ptr().cast(),
-            sb.as_ptr(),
-            sb.len() as u32,
-            pat.pat_text,
-            pat.collid,
-            pat.icase,
-            &mut hit,
-            &mut host_err,
-            eb,
-        )
-        .into_result()?;
+        let st = row_try(Some(bcx), &mut host_err, eb, || {
+            let func: pg::PGFunction = if pat.icase { Some(pg::texticlike) } else { Some(pg::textlike) };
+            hit =
+                with_text_datum!(sb, |t| pg::DirectFunctionCall2Coll(func, pat.collid, t, pat.pat_text as usize) != 0);
+        });
+        st.into_result()?;
         if let Some(host_err) = PgRef::from_raw(host_err) {
             record_data_exception(f, host_err);
             return Ok(None);
@@ -372,13 +440,10 @@ fn run_str_match(
         let pat = &*op.imm.ext.cast::<CSiftVexprPat>();
         let needle = pat.nd.view();
         let neg = (op.flags & VEXPR_FLAG_NEGATE) != 0;
-        let av = {
-            let ptr: *const CSiftStrView = a.data_mut_ptr().cast();
-            opt_slice(ptr, n as usize)
-        };
+        let av = vslice!(a, CSiftStrView, n);
         mv_s.fill(0);
         mk_s.fill(0);
-        let mut re = ptr::null_mut();
+        let mut re: *mut pg::pg_regex_t = ptr::null_mut();
         let mut host_err: *mut sift_abi::PgErrorData;
         for w in 0..nw {
             let vw = { sift_rs_vx_vword(a, w as c_int, n) };
@@ -396,20 +461,39 @@ fn run_str_match(
                 let hit = if pat.is_regex {
                     let mut hit = false;
                     host_err = ptr::null_mut();
-                    let st = {
-                        sift_row_regex(
-                            bcx.as_ptr().cast(),
-                            sb.as_ptr(),
-                            sl,
-                            pat.pat_text,
-                            pat.collid,
-                            pat.cflags,
-                            &mut re,
-                            &mut hit,
-                            &mut host_err,
-                            eb,
-                        )
-                    };
+                    let st = row_try(Some(bcx), &mut host_err, eb, || {
+                        let (mut ws, nbytes) = ([0u32; 512], sl as usize);
+                        let wb = if nbytes < 512 {
+                            ws.as_mut_ptr()
+                        } else {
+                            server::MemoryContextAlloc(mcxt::mcxt_current(), (nbytes + 1) * size_of::<pg::pg_wchar>())
+                                .cast()
+                        };
+                        let wl = pg::pg_mb2wchar_with_len(sb.as_ptr().cast(), wb, sl as c_int);
+                        if re.is_null() {
+                            re = pg::RE_compile_and_cache(pat.pat_text.cast(), pat.cflags, pat.collid);
+                        }
+                        let rc = pg::pg_regexec(re, wb, wl as usize, 0, ptr::null_mut(), 0, ptr::null_mut(), 0);
+                        if wb != ws.as_mut_ptr() {
+                            externs::pfree(wb.cast());
+                        }
+                        if rc != pg::REG_OKAY && rc != pg::REG_NOMATCH {
+                            let (st, raise_eb) = {
+                                let mut eb_msg = [0 as c_char; 100];
+                                pg::pg_regerror(rc, re, eb_msg.as_mut_ptr(), eb_msg.len());
+                                let msg = format!(
+                                    "regular expression failed: {}",
+                                    String::from_utf8_lossy(cstr_bytes(eb_msg.as_ptr()))
+                                );
+                                let mut raise_eb = SiftErrBuf::zero();
+                                let se = sift_host::SiftError::host_sqlstate(ERRCODE_INVALID_REGEX, msg);
+                                se.write_text_to_buf(&mut raise_eb);
+                                (se.status(), raise_eb)
+                            };
+                            externs::sift_pg_raise_status(ptr::null_mut(), st, &raise_eb);
+                        }
+                        hit = rc == pg::REG_OKAY;
+                    });
                     if st != SiftStatus::Ok {
                         return st;
                     }
@@ -540,14 +624,8 @@ pub extern "C" fn vx_ext_op_run(
                         a.data_mut_ptr().cast::<usize>().cast_const()
                     };
                 let docs = opt_slice(docs_ptr, n as usize);
-                let keys = {
-                    let ptr: *const CSiftStrView = b.data_mut_ptr().cast();
-                    opt_slice(ptr, n as usize)
-                };
-                let out = {
-                    let ptr: *mut CSiftStrView = (*d).data_mut_ptr().cast();
-                    opt_slice_mut(ptr, n as usize)
-                };
+                let keys = vslice!(b, CSiftStrView, n);
+                let out = vslice!(mut *d, CSiftStrView, n);
                 let act_s = active;
                 let dv = opt_slice_mut((*d).valid_mut_ptr(), nw);
                 (*d).all_valid = false;
@@ -566,17 +644,34 @@ pub extern "C" fn vx_ext_op_run(
                         let mut res_len = 0;
                         let mut isnull = false;
                         host_err = ptr::null_mut();
-                        let s = sift_row_json(
-                            bcx.cast(),
-                            docs[row],
-                            kb.as_ptr(),
-                            kb.len() as u32,
-                            &mut res_ptr,
-                            &mut res_len,
-                            &mut isnull,
-                            &mut host_err,
-                            eb,
-                        );
+                        let s = row_try((!bcx.is_null()).then(|| McxtRef::from_raw(bcx)), &mut host_err, eb, || {
+                            with_text_datum!(kb, |kd| {
+                                let mut fl = core::mem::MaybeUninit::<pg::FmgrInfo>::zeroed();
+                                server::fmgr_info(pg::F_JSONB_OBJECT_FIELD_TEXT, fl.as_mut_ptr());
+                                let mut fc = Fc2 {
+                                    base: pg::FunctionCallInfoBaseData {
+                                        flinfo: fl.as_mut_ptr(),
+                                        context: ptr::null_mut(),
+                                        resultinfo: ptr::null_mut(),
+                                        fncollation: 0,
+                                        isnull: false,
+                                        nargs: 2,
+                                        args: pg::__IncompleteArrayField::new(),
+                                    },
+                                    args: [
+                                        pg::NullableDatum { value: docs[row], isnull: false },
+                                        pg::NullableDatum { value: kd, isnull: false },
+                                    ],
+                                };
+                                let res = pg::jsonb_object_field_text((&raw mut fc).cast());
+                                isnull = fc.base.isnull;
+                                if !fc.base.isnull {
+                                    let t = pg::pg_detoast_datum_packed(res as *mut _);
+                                    res_ptr = pg::VARDATA_ANY(t.cast()).cast();
+                                    res_len = pg::VARSIZE_ANY_EXHDR(t.cast()) as u32;
+                                }
+                            });
+                        });
                         if s != SiftStatus::Ok {
                             ret = s;
                             break 'jloop;

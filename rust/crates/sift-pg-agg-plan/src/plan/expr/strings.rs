@@ -1,4 +1,5 @@
 //! Row by row string operations of vector expressions.
+use super::vector_runtime::row_try;
 use crate::plan::expr::vector::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
 use core::ffi::c_int;
 use core::ptr;
@@ -6,11 +7,12 @@ use sift_abi::PgErrorData;
 use sift_agg_vexpr::ext::{word_rows, words_for_rows};
 use sift_col_am::vexpr_eval::has_high_byte;
 use sift_host::SiftError;
-use sift_pg_agg_abi::externs::sift_row_case;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, make_strview};
+use sift_pg_base::cstr::cstr_bytes;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::pg_try;
 use sift_pg_base::pg::{McxtOps, McxtRef, borrow::PgRef};
+use sift_pg_sys::pg;
 use sift_vec::{STRVIEW_INLINE_MAX, VEC_WORDS};
 
 /// A view of the two parts joined and passed through `edit`; bytes that do not fit the view are allocated in `cx`.
@@ -102,24 +104,22 @@ pub(super) fn fold_case<'pg>(
                             if rule.upper { b.make_ascii_uppercase() } else { b.make_ascii_lowercase() }
                         })?
                     } else {
-                        let (mut data, mut len, mut raised) = (ptr::null(), 0, ptr::null_mut());
+                        let (mut data, mut len, mut raised) = (ptr::null::<u8>(), 0usize, ptr::null_mut());
                         pg_try(|eb| {
-                            sift_row_case(
-                                cx.as_ptr().cast(),
-                                text.as_ptr(),
-                                text.len() as u32,
-                                rule.collation,
-                                rule.upper,
-                                &mut data,
-                                &mut len,
-                                &mut raised,
-                                eb,
-                            )
+                            row_try(Some(cx), &mut raised, eb, || {
+                                let cv = if rule.upper {
+                                    pg::str_toupper(text.as_ptr().cast(), text.len(), rule.collation)
+                                } else {
+                                    pg::str_tolower(text.as_ptr().cast(), text.len(), rule.collation)
+                                };
+                                data = cv.cast();
+                                len = cstr_bytes(cv).len();
+                            })
                         })?;
                         if data.is_null() || !raised.is_null() {
                             return Ok(PgRef::from_raw(raised));
                         }
-                        make_strview(opt_slice(data, len as usize))
+                        make_strview(opt_slice(data, len))
                     };
                 *d.data_mut_ptr().cast::<CSiftStrView>().add(row) = out;
             }

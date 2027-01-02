@@ -1,3 +1,9 @@
+<<<<<<< HEAD
 3692
+||||||| parent of 02cac9ee1ad (postgres: ast: port and delete copy.c)
+4380
+=======
+4099
+>>>>>>> 02cac9ee1ad (postgres: ast: port and delete copy.c)
 +1	bug fix: keep the string view alive across the jsonb conversion
 +2	bug fix: keep CaseExpr/FromExpr/Aggref/WindowFunc on expression_tree_walker

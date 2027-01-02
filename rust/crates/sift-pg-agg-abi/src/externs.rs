@@ -1,4 +1,4 @@
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -66,24 +66,3 @@ pub use sift_pg_base::pg::server::{
     tuplesort_puttupleslot, tuplestore_begin_heap, tuplestore_end, tuplestore_puttupleslot, tuplestore_putvalues,
 };
 pub use sift_pg_col::pg_prim::sift_cpg_mcxt_current;
-sift_pg_base::pg_status! {
-    pub fn sift_row_arithmetic(ctx: *mut sift_abi::HostMemCtx, code: u32, x: usize, y: usize, result: *mut usize, failure: *mut *mut sift_abi::PgErrorData);
-    pub fn sift_row_int4(ctx: *mut sift_abi::HostMemCtx, value: i32, result: *mut usize, failure: *mut *mut sift_abi::PgErrorData);
-    pub fn sift_row_int8(ctx: *mut sift_abi::HostMemCtx, value: i64, result: *mut usize, failure: *mut *mut sift_abi::PgErrorData);
-    pub fn sift_row_parse(ctx: *mut sift_abi::HostMemCtx, str: *const c_char, result: *mut usize, failure: *mut *mut sift_abi::PgErrorData);
-    pub fn sift_row_numeric(str: *const c_char, result: *mut usize);
-    pub fn sift_row_numeric_cmp(x: usize, y: usize, result: *mut c_int, failure: *mut *mut sift_abi::PgErrorData);
-    pub fn sift_row_string_cmp(
-        x: *const u8,
-        nx: c_int,
-        y: *const u8,
-        ny: c_int,
-        coll: u32,
-        result: *mut c_int,
-        failure: *mut *mut sift_abi::PgErrorData,
-    );
-    pub fn sift_row_like(ctx: *mut sift_abi::HostMemCtx, data: *const u8, length: u32, pattern: *mut sift_abi::handles::Varlena, coll: u32, icase: bool, hit: *mut bool, failure: *mut *mut sift_abi::PgErrorData);
-    pub fn sift_row_regex(ctx: *mut sift_abi::HostMemCtx, data: *const u8, length: u32, pattern: *mut sift_abi::handles::Varlena, coll: u32, flags: c_int, cached: *mut *mut sift_abi::HostRegex, hit: *mut bool, failure: *mut *mut sift_abi::PgErrorData);
-    pub fn sift_row_json(ctx: *mut sift_abi::HostMemCtx, doc: usize, key: *const u8, length: u32, data: *mut *const u8, size: *mut u32, isnull: *mut bool, failure: *mut *mut sift_abi::PgErrorData);
-    pub fn sift_row_case(ctx: *mut sift_abi::HostMemCtx, data: *const u8, length: u32, coll: u32, upper: bool, result: *mut *const u8, size: *mut u32, failure: *mut *mut sift_abi::PgErrorData);
-}

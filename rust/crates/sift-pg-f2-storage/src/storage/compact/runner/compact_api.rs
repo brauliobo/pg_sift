@@ -40,7 +40,7 @@ use crate::f2::storage::abi::consts::{
 };
 #[inline]
 fn sift_host_pin_heap() {
-    unsafe { crate::f2::storage::compact::runner::batch_api::sift_host_pin_heap() };
+    crate::f2::storage::compact::runner::batch_api::sift_host_pin_heap();
 }
 #[inline]
 pub(crate) fn sift_f2s_lineage_abort(rel: &HostRel, lineage: &mut LineagePrepared) {

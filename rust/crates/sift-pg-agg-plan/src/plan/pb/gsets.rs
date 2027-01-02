@@ -40,7 +40,7 @@ const F_FLOAT8PL: u64 = 218;
 const F_FLOAT8MI: u64 = 219;
 const F_FLOAT8DIV: u64 = 217;
 const F_NUMERIC_ADD: u64 = 1724;
-const F_NUMERIC_SUB: u64 = 1725;
+pub(crate) const F_NUMERIC_SUB: u64 = 1725;
 const F_NUMERIC_MUL: u64 = 1726;
 const F_NUMERIC_DIV: u64 = 1727;
 use crate::plan::consts::F_SUM_NUMERIC_WORD as F_SUM_NUMERIC;

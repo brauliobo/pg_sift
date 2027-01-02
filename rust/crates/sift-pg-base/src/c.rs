@@ -30,7 +30,7 @@ unsafe extern "C" {
     ) -> *mut u8;
     pub fn sift_host_mem_pressure(tracker: *mut HostMemTracker, exact: bool) -> u8;
     pub fn sift_host_mem_budget_bytes(budget_class: u8, npart: i32, nops: i32) -> usize;
-    pub fn sift_host_pin_heap();
+    pub safe fn sift_host_pin_heap();
     pub fn sift_host_limit_get(name: *const core::ffi::c_char, def: i64) -> i64;
     pub fn sift_host_log(level: u8, msg: *const u8, len: usize);
 }
@@ -159,7 +159,7 @@ impl Host for CAbiHost {
         unsafe { sift_host_mem_budget_bytes(class as u8, npart, nops) }
     }
     fn pin_heap(&self) {
-        unsafe { sift_host_pin_heap() }
+        sift_host_pin_heap()
     }
     fn read_page(&self, rel: RelHandle, blkno: u32, dst: &mut [u8; SIFT_RS_BLCKSZ]) -> Result<(), SiftError> {
         // SAFETY: whoever made the handle keeps the relation open while it is used.

@@ -8,11 +8,10 @@ use crate::abi::pg_sys::{
     get_equality_op_for_ordering_op, get_opcode, getBaseType,
 };
 use crate::abi::spec::CSiftAggSpec;
-use crate::guard::call_host;
 use crate::host::sift_mem_allocset_create;
 use crate::leaf::{sift_r3_th_store_slot, spine_rows_equal};
 use crate::pg::externs::MemoryContextReset;
-use crate::shared::externs::{sift_ile_coercion, sift_ile_state};
+use crate::shared::externs::sift_ile_state;
 use crate::shared::plan::consts::{TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_VAR};
 use crate::shared::plan::pb_gsets::F_FLOAT8EQ;
 use crate::shared::plan::qual_jsonb::{TAG_CASEEXPR, TAG_COALESCE, TAG_COERCEVIAIO};
@@ -233,10 +232,9 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(inputs: *mut u8, natts: c_i
                     inp.spine_expr = true;
                     n = a0;
                 } else if t == TAG_COERCEVIAIO {
-                    let mut coercion = [0; 3];
-                    call_host(|_| sift_ile_coercion(u64_p(n), coercion.as_mut_ptr()))?;
-                    let [arg, result_type, _] = coercion;
-                    let rty = result_type as u32;
+                    let c = &*u64_p::<sift_pg_base::sys::pg::CoerceViaIO>(n);
+                    let arg = p_u64(c.arg);
+                    let rty = c.resulttype;
                     if (rty != DATEOID && rty != JSONBOID)
                         || node_tag(arg)? != TAG_VAR
                         || var_fields(arg)?.0 != PG_OUTER_VAR

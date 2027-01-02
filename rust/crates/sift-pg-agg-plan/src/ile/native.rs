@@ -69,8 +69,24 @@ macro_rules! leaf {
 pub(super) fn append_int_ptr(arg0: NodeOpt<'_>, arg1: impl HostWord) -> Result<Ptr, SiftError> {
     unsafe { pg_try_call(|| server::lappend_int(arg0.as_ptr().cast(), arg1.word() as c_int).cast()) }
 }
-leaf!(sift_ile_attname(arg0: Ptr, arg1: u64); attname -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_attributes(arg0: Ptr, arg1: u64, arg2: Ptr), err; attributes_ptr -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(super) fn attname(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> {
+    unsafe {
+        let attr = sys::pg_tupdesc_full_attr(arg0.cast(), (arg1.word() as usize) - 1);
+        let name = attr.byte_add(sys::pg_layout().att_name).cast::<sys::pg::NameData>();
+        Ok((*name).data.as_ptr().cast_mut().cast())
+    }
+}
+#[inline]
+pub(super) fn attributes_ptr(arg0: Ptr, arg1: impl HostWord, arg2: Ptr) -> Result<Ptr, SiftError> {
+    unsafe {
+        pg_try_call(|| {
+            let mut attrs: *mut sys::pg::Bitmapset = arg2.cast();
+            sys::pg::pull_varattnos(arg0.cast(), arg1.word() as u32, &mut attrs);
+            attrs.cast()
+        })
+    }
+}
 leaf!(sift_ile_atttype(arg0: u64, arg1: u64), err; atttype_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_bind(arg0: u64, arg1: Ptr, arg2: u64, arg3: u64, arg4: u64, arg5: Ptr, arg6: Ptr), err;
@@ -104,12 +120,46 @@ leaf!(
     catalog_check -> u64 = |out| out[0];
     catalog_check_bool -> bool = |out| out[0] != 0
 );
-leaf!(
-    sift_ile_change(arg0: u64, arg1: u64, arg2: u64, arg3: u64), err;
-    change -> u64 = |out| out[0];
-    change_bool -> bool = |out| out[0] != 0;
-    change_ptr -> Ptr = |out| out[0] as Ptr
-);
+fn change_inner(a0: u64, a1: u64, a2: u64, a3: u64) -> Result<u64, SiftError> {
+    unsafe {
+        pg_try_call(|| match a1 {
+            0 => {
+                server::ChangeVarNodes(a0 as usize as Ptr, a2 as c_int, a3 as c_int, 0);
+                0
+            }
+            1 => u64_p(externs::bms_make_singleton(a0 as c_int)),
+            2 => u64_p(server::bms_add_member(a0 as usize as *mut _, a2 as c_int)),
+            3 => u64::from(sys::pg::bms_equal(a0 as usize as *const _, a2 as usize as *const _)),
+            4 => sys::pg::bms_singleton_member(a0 as usize as *const _) as i64 as u64,
+            5 => u64_p(sys::pg::list_concat_copy(a0 as usize as *const _, a2 as usize as *const _)),
+            6 => u64::from(server::list_member(a0 as usize as *const _, a2 as usize as *const _)),
+            7 => u64_p(sys::pg::list_append_unique_ptr(a0 as usize as *mut _, a2 as usize as *mut _)),
+            _ => u64_p(sys::pg::make_restrictinfo(
+                a0 as usize as *mut _,
+                a2 as usize as *mut _,
+                true,
+                false,
+                false,
+                false,
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )),
+        })
+    }
+}
+macro_rules! wrap_u64 {
+    ($inner:ident($($a:ident: $t:ty),*); $n_u:ident, $n_b:ident, $n_p:ident) => {
+        #[inline]
+        pub(super) fn $n_u($($a: $t),*) -> Result<u64, SiftError> { $inner($($a.word()),*) }
+        #[inline]
+        pub(super) fn $n_b($($a: $t),*) -> Result<bool, SiftError> { Ok($inner($($a.word()),*)? != 0) }
+        #[inline]
+        pub(super) fn $n_p($($a: $t),*) -> Result<Ptr, SiftError> { Ok($inner($($a.word()),*)? as usize as Ptr) }
+    };
+}
+wrap_u64!(change_inner(a0: impl HostWord, a1: impl HostWord, a2: impl HostWord, a3: impl HostWord); change, change_bool, change_ptr);
 leaf!(sift_ile_children(arg0: u64), err; children_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(
     sift_ile_close(arg0: u64, arg1: u64, arg2: u64), err;
@@ -117,7 +167,13 @@ leaf!(
     close_ptr -> Ptr = |out| out[0] as Ptr;
     close_raw -> LeafOutput = |out| out
 );
-leaf!(sift_ile_coercion(arg0: Ptr); coercion_raw -> LeafOutput = |out| out);
+#[inline]
+pub(super) fn coercion_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let c = &*arg0.cast::<sys::pg::CoerceViaIO>();
+        Ok([u64_p(c.arg), u64::from(c.resulttype), u64::from(c.resultcollid), 0, 0, 0, 0, 0])
+    }
+}
 #[inline]
 pub(super) fn const_string_ptr(arg0: NodeOpt<'_>) -> Result<Ptr, SiftError> {
     unsafe {
@@ -148,7 +204,10 @@ pub(super) fn constant_ptr(
         arg6.word(),
     )
 }
-leaf!(sift_ile_constants(); constants_raw -> LeafOutput = |out| out);
+#[inline]
+pub(super) fn constants_raw() -> Result<LeafOutput, SiftError> {
+    Ok([(-7i64) as u64, i64::from(sys::pg::INDEX_VAR) as u64, 0, 0, 0, 0, 0, 0])
+}
 leaf!(
     sift_ile_copy_index(arg0: u64, arg1: u64, arg2: u64, arg3: Ptr, arg4: u64), err;
     copy_index_ptr -> Ptr = |out| out[0] as Ptr;
@@ -175,12 +234,28 @@ leaf!(
     explain_ptr -> Ptr = |out| out[0] as Ptr;
     explain_raw -> LeafOutput = |out| out
 );
-leaf!(
-    sift_ile_expression(arg0: Ptr, arg1: u64, arg2: u64), err;
-    expression -> u64 = |out| out[0];
-    expression_bool -> bool = |out| out[0] != 0;
-    expression_ptr -> Ptr = |out| out[0] as Ptr
-);
+fn expression_inner(a0: u64, op: u64, a2: u64) -> Result<u64, SiftError> {
+    let arg0 = a0 as usize as Ptr;
+    unsafe {
+        if op != 2 && op != 13 {
+            return Ok(match op {
+                7 => u64::from(externs::bms_is_subset(arg0.cast(), a2 as usize as *const _)),
+                8 => u64::from(arg0.is_null() || sys::pg_bitmap_words(arg0.cast()).iter().all(|&w| w == 0)),
+                9 => u64::from(externs::list_member_int(arg0.cast(), a2 as c_int)),
+                _ => u64_p(sys::pg::get_tle_by_resno(arg0.cast(), a2 as i16)),
+            });
+        }
+        pg_try_call(|| {
+            if op == 2 {
+                u64_p(externs::eval_const_expressions(ptr::null_mut(), arg0.cast()))
+            } else {
+                let l = server::lappend(ptr::null_mut(), arg0.cast());
+                u64_p(server::lappend(l, a2 as usize as *mut _))
+            }
+        })
+    }
+}
+wrap_u64!(expression_inner(arg0: Ptr, arg1: impl HostWord, arg2: impl HostWord); expression, expression_bool, expression_ptr);
 leaf!(sift_ile_family(arg0: u64), err; family -> u64 = |out| out[0]);
 leaf!(sift_ile_family_contains(arg0: u64, arg1: u64), err; family_contains_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_free(arg0: Ptr), err; free -> u64 = |out| out[0]);
@@ -241,12 +316,47 @@ leaf!(
     make_raw -> LeafOutput = |out| out
 );
 leaf!(sift_ile_notnull(arg0: u64, arg1: u64), err; notnull_bool -> bool = |out| out[0] != 0);
-leaf!(
-    sift_ile_operand(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: Ptr), err;
-    operand -> u64 = |out| out[0];
-    operand_bool -> bool = |out| out[0] != 0;
-    operand_ptr -> Ptr = |out| out[0] as Ptr
-);
+fn operand_inner(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
+    let arg4 = a4 as usize as Ptr;
+    unsafe {
+        pg_try_call(|| match a0 {
+            0 => {
+                sys::pg::IncrementVarSublevelsUp(a1 as usize as *mut _, a2 as c_int, a3 as c_int);
+                0
+            }
+            1 => u64::from(externs::contain_vars_of_level(a1 as usize as *mut _, 1)),
+            2 => u64::from(sys::pg::contain_var_clause(a1 as usize as *mut _)),
+            3 => u64::from(sys::pg::contain_agg_clause(a1 as usize as *mut _)),
+            4 => u64::from(sys::pg::contain_window_function(a1 as usize as *mut _)),
+            5 => u64::from(externs::list_member_ptr(a1 as usize as *const _, a2 as usize as *const _)),
+            6 => u64_p(server::list_copy_head(a1 as usize as *const _, a2 as c_int)),
+            8 => u64_p(sys::pg::list_append_unique(a1 as usize as *mut _, a2 as usize as *mut _)),
+            12 => u64_p(sys::pg::bms_copy(a1 as usize as *const _)),
+            13 => {
+                let be = &*(a1 as usize as *const sys::pg::BoolExpr);
+                sys::pg_list_nth_ptr::<sys::pg::Expr>(be.args.cast(), 0).map_or(0, |p| u64_p(p))
+            }
+            14 => u64::from(
+                a1 != 0
+                    && sys::pg_node_tag(a1 as usize as *const _) == sys::pg::NodeTag::T_BoolExpr.0 as i32
+                    && (*(a1 as usize as *const sys::pg::BoolExpr)).boolop == sys::pg::BoolExprType::NOT_EXPR,
+            ),
+            15 => u64::from(
+                a1 != 0
+                    && sys::pg_node_tag(a1 as usize as *const _) == sys::pg::NodeTag::T_BoolExpr.0 as i32
+                    && (*(a1 as usize as *const sys::pg::BoolExpr)).boolop == sys::pg::BoolExprType::OR_EXPR,
+            ),
+            16 => u64_p(sys::pg::makeNullConst(a1 as u32, a2 as i32, a3 as u32)),
+            17 => u64_p(sys::pg::makeBoolConst(a1 != 0, a2 != 0)),
+            19 => u64_p(sys::pg::makeFromExpr(a1 as usize as *mut _, a2 as usize as *mut _)),
+            20 => u64_p(sys::pg::makeVarFromTargetEntry(a1 as c_int, a2 as usize as *mut _)),
+            21 => u64_p(sys::pg::make_opclause(a1 as u32, a2 as u32, false, a3 as usize as *mut _, arg4.cast(), 0, 0)),
+            22 => u64::from(sys::pg::op_hashjoinable(a1 as u32, a2 as u32)),
+            _ => u64::from(sys::pg::match_index_to_operand(a1 as usize as *mut _, a2 as c_int, a3 as usize as *mut _)),
+        })
+    }
+}
+wrap_u64!(operand_inner(arg0: impl HostWord, arg1: impl HostWord, arg2: impl HostWord, arg3: impl HostWord, arg4: Ptr); operand, operand_bool, operand_ptr);
 pub(crate) fn operators(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64) -> Result<u64, SiftError> {
     Ok(crate::ast_pg::fast::ile_operators(arg0, arg1, arg2, arg3, arg4)?[0])
 }
@@ -259,10 +369,26 @@ leaf!(
     opfamily_member -> u64 = |out| out[0]
 );
 leaf!(sift_ile_opname(arg0: u64), err; opname_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(
-    sift_ile_parameter(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
-    parameter_ptr -> Ptr = |out| out[0] as Ptr
-);
+#[inline]
+pub(super) fn parameter_ptr(
+    arg0: impl HostWord,
+    arg1: impl HostWord,
+    arg2: impl HostWord,
+    arg3: impl HostWord,
+    arg4: impl HostWord,
+) -> Result<Ptr, SiftError> {
+    let p = host_pg::make_or_copy(8, ptr::null_mut())?;
+    unsafe {
+        let pm = &mut *p.cast::<sys::pg::Param>();
+        pm.paramkind = sys::pg::ParamKind(arg0.word() as u32);
+        pm.paramid = arg1.word() as c_int;
+        pm.paramtype = arg2.word() as u32;
+        pm.paramtypmod = arg3.word() as i32;
+        pm.paramcollid = arg4.word() as u32;
+        pm.location = -1;
+    }
+    Ok(p)
+}
 leaf!(
     sift_ile_partition(arg0: Ptr, arg1: u64);
     partition_ptr -> Ptr = |out| out[0] as Ptr;
@@ -285,8 +411,50 @@ pub(super) fn path_cost_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
         ])
     }
 }
-leaf!(sift_ile_path_info(arg0: Ptr); path_info_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_pop(arg0: Ptr), err; pop -> u64 = |out| out[0]);
+#[inline]
+pub(super) fn path_info_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        use sys::pg::NodeTag;
+        let p = &*arg0.cast::<sys::pg::Path>();
+        let t = p.type_;
+        let sub: *const sys::pg::Path = match t {
+            NodeTag::T_SubqueryScanPath => (*arg0.cast::<sys::pg::SubqueryScanPath>()).subpath,
+            NodeTag::T_ProjectionPath => (*arg0.cast::<sys::pg::ProjectionPath>()).subpath,
+            NodeTag::T_SortPath => (*arg0.cast::<sys::pg::SortPath>()).subpath,
+            NodeTag::T_IncrementalSortPath => (*arg0.cast::<sys::pg::IncrementalSortPath>()).spath.subpath,
+            NodeTag::T_GroupPath => (*arg0.cast::<sys::pg::GroupPath>()).subpath,
+            NodeTag::T_AggPath => (*arg0.cast::<sys::pg::AggPath>()).subpath,
+            NodeTag::T_UniquePath => (*arg0.cast::<sys::pg::UniquePath>()).subpath,
+            NodeTag::T_LimitPath => (*arg0.cast::<sys::pg::LimitPath>()).subpath,
+            NodeTag::T_MaterialPath => (*arg0.cast::<sys::pg::MaterialPath>()).subpath,
+            NodeTag::T_MemoizePath => (*arg0.cast::<sys::pg::MemoizePath>()).subpath,
+            NodeTag::T_BitmapHeapPath => (*arg0.cast::<sys::pg::BitmapHeapPath>()).bitmapqual,
+            _ => ptr::null(),
+        };
+        let is_join = matches!(t, NodeTag::T_NestPath | NodeTag::T_HashPath | NodeTag::T_MergePath);
+        let idx = (t == NodeTag::T_IndexPath).then(|| &*arg0.cast::<sys::pg::IndexPath>());
+        Ok([
+            u64::from(p.pathtype == NodeTag::T_FunctionScan) | (u64::from(p.pathtype == NodeTag::T_SeqScan) << 1),
+            u64_p(sub),
+            idx.map_or(0, |i| u64_p(i.indexinfo)),
+            u64_p(p.pathkeys),
+            if is_join {
+                u64_p((*arg0.cast::<sys::pg::JoinPath>()).outerjoinpath)
+            } else if t == NodeTag::T_CustomPath {
+                u64_p((*arg0.cast::<sys::pg::CustomPath>()).custom_paths)
+            } else {
+                0
+            },
+            if is_join { u64_p((*arg0.cast::<sys::pg::JoinPath>()).innerjoinpath) } else { 0 },
+            idx.map_or(0, |i| u64_p(i.indexclauses)),
+            idx.map_or(0, |i| i.indexscandir.0 as u64),
+        ])
+    }
+}
+#[inline]
+pub(super) fn pop(arg0: Ptr) -> Result<u64, SiftError> {
+    unsafe { pg_try_call(|| u64_p(sys::pg::list_delete_first(arg0.cast()))) }
+}
 leaf!(sift_ile_populated(arg0: u64, arg1: u64, arg2: u64), err; populated_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_predicate(arg0: u64, arg1: u64, arg2: u64), err; predicate_bool -> bool = |out| out[0] != 0);
 leaf!(
@@ -442,7 +610,14 @@ pub(super) fn rte_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> 
 pub(super) fn rte(arg0: Ptr, arg1: impl HostWord) -> Result<u64, SiftError> {
     Ok(u64_p(rte_ptr(arg0, arg1)?))
 }
-leaf!(sift_ile_set_int(arg0: Ptr, arg1: u64, arg2: u64); set_int -> u64 = |out| out[0]);
+#[inline]
+pub(super) fn set_int(arg0: Ptr, arg1: impl HostWord, arg2: impl HostWord) -> Result<u64, SiftError> {
+    unsafe {
+        let l = &*arg0.cast::<sys::pg::List>();
+        (*l.elements.add(arg1.word() as usize)).int_value = arg2.word() as c_int;
+    }
+    Ok(0)
+}
 leaf!(sift_ile_setting(arg0: u64, arg1: u64, arg2: Ptr, arg3: Ptr), err; setting_bool -> bool = |out| out[0] != 0);
 leaf!(
     sift_ile_slot(arg0: u64, arg1: Ptr, arg2: u64, arg3: Ptr, arg4: Ptr, arg5: u64), err;

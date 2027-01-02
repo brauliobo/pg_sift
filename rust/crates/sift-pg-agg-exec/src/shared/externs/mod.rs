@@ -28,7 +28,6 @@ pub use sift_pg_base::pg::server::{
 pub mod vector;
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
-    pub(crate) fn sift_ile_coercion(node: *mut sift_pg_base::sys::pg::CoerceViaIO, out: *mut u64) -> SiftStatus;
     pub(crate) fn sift_ile_state(
         node: *mut sift_abi::PgNode,
         field: u64,

@@ -1,4 +1,6 @@
+/* check-memory: allow-allocs generic PG host leaf primitives follow caller MemoryContext */
 #include "postgres.h"
+#include "postgres/pg_exec_group.h"
 #include "postgres/reset.h"
 #include "access/attmap.h"
 #include "access/transam.h"
@@ -9,11 +11,13 @@
 #include "catalog/pg_proc.h"
 #include "utils/syscache.h"
 #include "optimizer/appendinfo.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/prep.h"
 #include "optimizer/restrictinfo.h"
 #include "parser/parse_coerce.h"
 #include "parser/parse_relation.h"
+#include "utils/fmgroids.h"
 #include "agg/ffi.h"
 #include "agg/par/ffi.h"
 #include "agg/expr/pg.h"
@@ -578,3 +582,256 @@ bool sift_ordered_eligible(const Aggref *ar) {
 	return true;
 }
 bool sift_ordered_hypothetical(const AggGenAgg *agg) { return agg->hyp; }
+
+static uint64 ile_make_expression(uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6, uint64 arg7, uint64 arg8, uint64 *o) {
+	if (arg1 <= 4)
+		return arg1 == 0 ? U(XMK(CaseExpr, .casetype = (Oid)arg4, .casecollid = (Oid)arg5,
+								 .args = list_make1(XMK(CaseWhen, .expr = P(Expr, arg2), .result = P(Expr, arg3), .location = -1)),
+								 .defresult = P(Expr, arg6), .location = -1))
+			   : arg1 == 1
+				   ? U(XMK(NullTest, .arg = P(Expr, arg2), .nulltesttype = IS_NULL, .argisrow = false))
+			   : arg1 == 2 ? U(MK(RangeTblEntry, .rtekind = RTE_SUBQUERY, .subquery = P(Query, arg2),
+								  .lateral = arg3 != 0, .eref = makeAlias(P(const char, arg4), P(List, arg5)),
+								  .inFromCl = true))
+			   : arg1 == 3
+				   ? p2(o,
+						U(MK(WindowClause, .partitionClause = P(List, arg2), .orderClause = P(List, arg3), .frameOptions = FRAMEOPTION_DEFAULTS, .winref = 1)),
+						U(XMK(WindowFunc, .winfnoid = F_ROW_NUMBER, .wintype = INT8OID, .winref = 1,
+							  .location = -1)))
+				   : (expand_planner_arrays(P(PlannerInfo, arg2), 1),
+					  (P(PlannerInfo, arg2)->parse->rtable = lappend(P(PlannerInfo, arg2)->parse->rtable, P(RangeTblEntry, arg3))),
+					  (P(PlannerInfo, arg2) ->simple_rte_array[list_length(P(PlannerInfo, arg2)->parse->rtable)] = P(RangeTblEntry, arg3)),
+					  (uint64)list_length(P(PlannerInfo, arg2)->parse->rtable));
+	if (arg1 == 5) {
+		const RangeTblEntry *og = P(const RangeTblEntry, arg2);
+		RangeTblEntry *cp = ile_nd(sizeof(*cp), og);
+		cp->eref = copyObject(og->eref);
+		if (arg3 != 0)
+			*cp = (RangeTblEntry){.type = T_RangeTblEntry,
+								  .rtekind = og->rtekind,
+								  .eref = cp->eref,
+								  .lateral = true,
+								  .functions = P(List, arg4),
+								  .funcordinality = og->funcordinality,
+								  .inFromCl = og->inFromCl,
+								  .coltypes = og->coltypes,
+								  .coltypmods = og->coltypmods,
+								  .colcollations = og->colcollations};
+		else if (arg4 != 0)
+			*cp = (RangeTblEntry){.type = T_RangeTblEntry,
+								  .rtekind = RTE_RESULT,
+								  .eref = makeAlias(og->eref->aliasname, NIL),
+								  .inFromCl = true};
+		return U(cp);
+	}
+	if (arg1 == 6) {
+		RelOptInfo *dim = arg2 != 0 ? ile_nd(sizeof(*dim), P(const RelOptInfo, arg2)) : makeNode(RelOptInfo);
+		dim->reloptkind = RELOPT_BASEREL, dim->relid = (Index)arg3,
+		dim->relids = bms_make_singleton((int)arg3), dim->rtekind = (RTEKind)arg4,
+		dim->reltarget = P(PathTarget, arg5), dim->subroot = P(PlannerInfo, arg6),
+		dim->lateral_relids = P(Bitmapset, arg7);
+		dim->lateral_vars = dim->subplan_params = dim->baserestrictinfo = dim->joininfo = dim->pathlist =
+			dim->partial_pathlist = NIL;
+		if (arg8 != 0)
+			dim->rows = P(const RelOptInfo, arg8)->rows, dim->tuples = P(const RelOptInfo, arg8)->tuples,
+			dim->cheapest_total_path = P(const RelOptInfo, arg8)->cheapest_total_path;
+		return U(dim);
+	}
+	if (arg1 == 7) {
+		RelOptInfo *dim = P(RelOptInfo, arg2);
+		Path *sub = P(Path, arg3);
+		SubqueryScanPath *sp =
+			ile_nd(sizeof(*sp), &(SubqueryScanPath){.path.type = T_SubqueryScanPath,
+													.path.pathtype = T_SubqueryScan,
+													.path.parent = dim,
+													.path.pathtarget = dim->reltarget,
+													.path.parallel_safe = sub->parallel_safe,
+													.path.rows = sub->rows,
+													.path.startup_cost = sub->startup_cost,
+													.path.total_cost = U64F(arg4),
+													.subpath = sub});
+		return (dim->rows = sub->rows), (dim->pathlist = dim->cheapest_parameterized_paths = list_make1(sp)),
+			   (dim->cheapest_startup_path = dim->cheapest_total_path = (Path *)sp), U(sp);
+	}
+	if (arg1 == 8) {
+		RestrictInfo *c = ile_nd(sizeof(*c), P(const RestrictInfo, arg2));
+		return (c->clause = P(Expr, arg3)), U(c);
+	}
+	return arg1 == 9 ? ((P(RelOptInfo, arg2)->baserestrictinfo =
+							 lappend(P(RelOptInfo, arg2)->baserestrictinfo, P(void, arg3))),
+						0)
+					 : ((P(RestrictInfo, arg2)->is_pushed_down = arg3 != 0),
+						(P(RestrictInfo, arg2)->pseudoconstant = arg4 != 0), 0);
+}
+
+SiftStatus sift_ile_partition(void *arg0, uint64 arg1, uint64 *out) {
+	out[0] = ((arg1 == 0   ? U(P(const PartitionPruneInfo, arg0)->prune_infos)
+			   : arg1 == 1 ? p2(out, U(P(const PartitionedRelPruneInfo, arg0)->initial_pruning_steps),
+								U(P(const PartitionedRelPruneInfo, arg0)->exec_pruning_steps))
+						   : U(P(const PartitionPruneStepOp, arg0)->exprs)));
+	return SIFT_STATUS_OK;
+}
+SiftStatus sift_ile_copy_index(uint64 arg0, uint64 arg2, uint64 arg3, void *arg4, uint64 arg5, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
+			if (arg2 == 3) {
+				RelOptInfo *rel = ile_nd(sizeof(*rel), P(const RelOptInfo, arg0));
+				rel->pathlist = rel->ppilist = rel->partial_pathlist = rel->cheapest_parameterized_paths =
+					rel->indexlist = NIL;
+				rel->cheapest_startup_path = rel->cheapest_total_path = NULL;
+				rel->baserestrictinfo = list_concat(list_copy(rel->baserestrictinfo), P(List, arg3));
+				foreach_ptr (IndexOptInfo, ix, P(const RelOptInfo, arg0)->indexlist) {
+					IndexOptInfo *o = ile_nd(sizeof(*o), ix);
+					o->rel = rel, rel->indexlist = lappend(rel->indexlist, o);
+				} {
+					out[0] = (set_baserel_size_estimates(P(PlannerInfo, arg4), rel),
+							  check_index_predicates(P(PlannerInfo, arg4), rel), U(rel));
+					goto done;
+				}
+			}
+			if (arg2 == 4) {
+				RelOptInfo *rr = ile_nd(sizeof(*rr), P(const IndexOptInfo, arg0)->rel);
+				IndexOptInfo *ri = ile_nd(sizeof(*ri), P(const IndexOptInfo, arg0));
+				IndexClause *ic = MK(IndexClause, .rinfo = P(RestrictInfo, arg3),
+									 .indexquals = list_make1(P(RestrictInfo, arg3)));
+				ri->rel = rr,
+				ri->indrestrictinfo = lappend(list_copy(ri->indrestrictinfo), P(RestrictInfo, arg3)),
+				rr->baserestrictinfo = lappend(list_copy(rr->baserestrictinfo), P(RestrictInfo, arg3)),
+				rr->rows = clamp_row_est(Min(rr->rows, U64F(arg5)));
+				{
+					out[0] = (p2(out,
+								 U(create_index_path(P(PlannerInfo, arg4), ri, list_make1(ic), NIL, NIL, NIL, ForwardScanDirection, false, NULL, 1.0, false)),
+								 F64U(rr->baserestrictcost.per_tuple)));
+					goto done;
+				}
+			}
+			if (arg2 == 1) {
+				OpExpr *c = ile_nd(sizeof(*c), P(const OpExpr, arg0));
+				{
+					out[0] = ((c->args = P(List, arg3)), U(c));
+					goto done;
+				}
+			}
+			ScalarArrayOpExpr *sa = arg2 == 0 && arg0 != 0
+										? ile_nd(sizeof(*sa), P(const ScalarArrayOpExpr, arg0))
+										: XMK(ScalarArrayOpExpr, .opno = (Oid)arg0,
+											  .opfuncid = arg2 == 2 ? get_opcode((Oid)arg0) : InvalidOid,
+											  .useOr = true, .inputcollid = (Oid)arg3, .location = -1);
+			{
+				out[0] = ((sa->args = P(List, (arg2 == 2 ? U(arg4) : U(arg3)))), U(sa));
+				goto done;
+			}
+		}
+	done:
+		(void)0;
+	); }
+SiftStatus sift_ile_state(void *arg0, uint64 arg1, uint64 arg2, void *arg3, uint64 arg4, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		out[0] = ((
+			arg1 == 3
+				? (IsA(P(const PlanState, arg0)->plan, IndexScan)
+					   ? p2(out,
+							U(list_concat_copy( ((const IndexScan *)P(const PlanState, arg0)->plan)->indexqualorig, P(const PlanState, arg0)->plan->qual)),
+							U(RelationGetIndexPredicate(
+								((const IndexScanState *)P(const PlanState, arg0))->iss_RelationDesc)))
+					   : p2(out,
+							U(list_concat(
+								list_concat_copy( ((const IndexOnlyScan *)P(const PlanState, arg0)->plan)->indexqual, ((const IndexOnlyScan *)P(const PlanState, arg0)->plan)->recheckqual),
+								list_concat_copy(
+									((const IndexOnlyScan *)P(const PlanState, arg0)->plan)->indexorderby,
+									P(const PlanState, arg0)->plan->qual))),
+							U(RelationGetIndexPredicate(
+								((const IndexOnlyScanState *)P(const PlanState, arg0))->ioss_RelationDesc))))
+			: arg1 == 5 ? ((P(Plan, arg0)->qual = lappend(P(Plan, arg0)->qual, P(void, arg2))), 0)
+			: arg1 == 0 ? p4(out, U(P(const Plan, arg0)->targetlist), U(P(const Plan, arg0)->lefttree),
+							 U(P(const Plan, arg0)->righttree), U(P(const Plan, arg0)->qual))
+			: arg1 == 1 ? (IsA(P(const Plan, arg0), SubqueryScan) ? U(P(const SubqueryScan, arg0)->subplan)
+						   : IsA(P(const Plan, arg0), Append)	  ? U(P(const Append, arg0)->appendplans)
+																  : (uint64)P(const Join, arg0)->jointype)
+			: arg1 == 2 ? p2(out, U(P(const PlanState, arg0)->plan), U(P(const PlanState, arg0)->chgParam))
+			: arg1 == 4 ? p2(out, U(&P(CustomScanState, arg0)->ss.ps), U(P(CustomScanState, arg0)->custom_ps))
+			: arg1 == 6 ? p2(out, U(P(const FieldSelect, arg0)->arg),
+							 (uint64)(int64)P(const FieldSelect, arg0)->fieldnum)
+			: arg1 == 7 ? U(P(const NullIfExpr, arg0)->args)
+						: U(makeTargetEntry(P(Expr, arg0), (AttrNumber)arg2,
+											arg3 != 0 ? pstrdup(P(const char, arg3)) : NULL, arg4 != 0))));
+	); }
+SiftStatus sift_ile_make(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, void *arg6, uint64 arg7, void *arg8, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		out[0] =
+			(arg0 == 0
+				 ? ((arg2 != 0 ? (P(Var, arg1)->varno = P(Var, arg1)->varnosyn = (Index)arg3) : 0),
+					(arg4 != 0 ? (P(Var, arg1)->varattno = P(Var, arg1)->varattnosyn = (AttrNumber)arg5) : 0),
+					(arg6 != 0 ? (P(Var, arg1)->varlevelsup = (Index)arg7) : 0),
+					(P(Var, arg1)->varnullingrels = NULL), 0)
+			 : arg0 == 4 ? (arg2 == 5	? ((P(RangeTblEntry, arg1)->rtekind = RTE_SUBQUERY),
+										   (P(RangeTblEntry, arg1)->relid = InvalidOid),
+										   (P(RangeTblEntry, arg1)->perminfoindex = 0),
+										   (P(RangeTblEntry, arg1)->subquery = NULL),
+										   (P(RangeTblEntry, arg1)->lateral = false), 0)
+							: arg2 == 0 ? ((P(RangeTblEntry, arg1)->ctelevelsup += (Index)arg3), 0)
+							: arg2 == 1 ? ((P(RangeTblEntry, arg1)->securityQuals = NIL), 0)
+							: arg2 == 2 ? ((P(RangeTblEntry, arg1)->functions = P(List, arg3)), 0)
+							: arg2 == 3 ? ((P(RangeTblEntry, arg1)->perminfoindex = (Index)arg3), 0)
+							: arg2 == 4 ? ((P(RangeTblEntry, arg1)->inFromCl = arg3 != 0), 0)
+							: arg2 == 6 ? U(P(RangeTblEntry, arg1)->joinaliasvars)
+										: U(P(RangeTblEntry, arg1)->eref))
+			 : arg0 == 6 ? (arg2 == 0	 ? ((P(Query, arg1)->rtable = P(List, arg3)), 0)
+							: arg2 == 1	 ? ((P(Query, arg1)->rteperminfos = P(List, arg3)), 0)
+							: arg2 == 2	 ? ((P(Query, arg1)->jointree = P(FromExpr, arg3)), 0)
+							: arg2 == 3	 ? ((P(Query, arg1)->targetList = P(List, arg3)), 0)
+							: arg2 == 4	 ? ((P(Query, arg1)->sortClause = P(List, arg3)), 0)
+							: arg2 == 5	 ? ((P(Query, arg1)->distinctClause = P(List, arg3)), 0)
+							: arg2 == 6	 ? ((P(Query, arg1)->groupClause = P(List, arg3)), 0)
+							: arg2 == 7	 ? ((P(Query, arg1)->hasDistinctOn = arg3 != 0), 0)
+							: arg2 == 8	 ? ((P(Query, arg1)->limitCount = P(Node, arg3)), 0)
+							: arg2 == 9	 ? ((P(Query, arg1)->limitOffset = P(Node, arg3)), 0)
+							: arg2 == 10 ? ((P(Query, arg1)->jointree->quals = P(Node, arg3)), 0)
+										 : ((P(Query, arg1)->windowClause = P(List, arg3)),
+											(P(Query, arg1)->hasWindowFuncs = arg4 != 0), 0))
+			 : arg0 == 8 ? ile_make_expression(arg1, arg2, arg3, arg4, arg5, U(arg6), arg7, U(arg8), out)
+			 : arg0 == 1
+				 ? p3(out, P(const PlaceHolderVar, arg1)->phnullingrels == NULL,
+					  P(const PlaceHolderVar, arg1)->phlevelsup, U(P(const PlaceHolderVar, arg1)->phexpr))
+			 : arg0 == 3  ? p3(out, (uint64)P(const IndexClause, arg1)->indexcol,
+							   P(const IndexClause, arg1)->lossy, U(P(const IndexClause, arg1)->indexquals))
+			 : arg0 == 5  ? (uint64)(int64)(arg2 != 0 ? (P(FuncExpr, arg1)->location = -1)
+													  : P(FuncExpr, arg1)->location)
+			 : arg0 == 7  ? (arg2 == 0	 ? ((P(TargetEntry, arg1)->expr = P(Expr, arg3)), 0)
+							 : arg2 == 1 ? ((P(TargetEntry, arg1)->resno = (AttrNumber)arg3), 0)
+										 : U(P(TargetEntry, arg1)->resname))
+			 : arg0 == 9  ? p6(out, (uint64)P(const SpecialJoinInfo, arg1)->jointype,
+							   U(P(const SpecialJoinInfo, arg1)->syn_righthand),
+							   U(P(const SpecialJoinInfo, arg1)->min_righthand),
+							   U(P(const SpecialJoinInfo, arg1)->min_lefthand),
+							   P(const SpecialJoinInfo, arg1)->ojrelid,
+							   bms_is_empty(P(const SpecialJoinInfo, arg1)->commute_above_l) &&
+								   bms_is_empty(P(const SpecialJoinInfo, arg1)->commute_above_r) &&
+								   bms_is_empty(P(const SpecialJoinInfo, arg1)->commute_below_l) &&
+								   bms_is_empty(P(const SpecialJoinInfo, arg1)->commute_below_r))
+			 : arg0 == 10 ? p4(out, P(const EquivalenceClass, arg1)->ec_broken,
+							   U(P(const EquivalenceClass, arg1)->ec_opfamilies),
+							   sift_agg_ec_equates(P(const EquivalenceClass, arg1)),
+							   U(P(const EquivalenceClass, arg1)->ec_members))
+			 : arg0 == 11 ? p6(out, U(P(const PlannerInfo, arg1)->outer_join_rels),
+							   U(P(const PlannerInfo, arg1)->placeholder_list),
+							   U(P(const PlannerInfo, arg1)->processed_tlist),
+							   U(P(const PlannerInfo, arg1)->join_info_list),
+							   U(P(const PlannerInfo, arg1)->upper_targets[UPPERREL_FINAL]),
+							   U(P(const PlannerInfo, arg1)->simple_rel_array != NULL &&
+										 P(const PlannerInfo, arg1)->simple_rel_array_size > 1
+									 ? P(const PlannerInfo, arg1)->simple_rel_array[1]
+									 : NULL))
+			 : arg0 == 12 ? p3(out, U(P(const IndexOptInfo, arg1)->sortopfamily),
+							   U(P(const IndexOptInfo, arg1)->reverse_sort),
+							   U(P(const IndexOptInfo, arg1)->nulls_first))
+			 : arg0 == 13 ? p4(out, U(P(const RestrictInfo, arg1)->clause),
+							   U(P(const RestrictInfo, arg1)->required_relids),
+							   P(const RestrictInfo, arg1)->pseudoconstant,
+							   (uint64)P(const RestrictInfo, arg1)->has_clone |
+								   ((uint64)P(const RestrictInfo, arg1)->is_clone << 1) |
+								   ((uint64)P(const RestrictInfo, arg1)->is_pushed_down << 2))
+						  : p2(out, (uint64)P(const BooleanTest, arg1)->booltesttype,
+							   U(P(const BooleanTest, arg1)->arg)));
+	); }
+SiftStatus sift_ile_superset(uint64 arg0, const Bitmapset *arg1, void *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(((SiftAggLatSupersetFn)(uintptr_t)arg0)(arg1, arg2)))); }
+SiftStatus sift_ile_having(const GroupPathExtraData *arg0, uint64 *out) {
+	out[0] = (U(arg0->havingQual));
+	return SIFT_STATUS_OK;
+}
