@@ -26,6 +26,7 @@ use sift_f2_agg::preagg::source_rank::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
@@ -156,7 +157,7 @@ fn stored_cov_misses(
                 ptr::from_ref(s.raw()).cast(),
                 base.as_ptr().cast(),
                 sc.cols(),
-                sift_pg_base::guard::opt_slice(rr.preds, rr.npred as usize),
+                opt_slice(rr.preds, rr.npred as usize),
             )?;
         }
         let cols = sc.cols_ptr();
@@ -167,7 +168,7 @@ fn stored_cov_misses(
             let mut miss: c_int = 0;
             for k in 0..(rr.npred.max(0) as usize) {
                 let mut covered = sift_f2e_pg_bms_is_member(k as c_int, implied);
-                let p = &*rr.preds.add(k);
+                let p = &opt_slice(rr.preds, k + 1)[k];
                 let pcol = p.col;
                 for d in 0..nd {
                     if covered {
@@ -175,7 +176,7 @@ fn stored_cov_misses(
                     }
                     if c_int::from(cd.dim_leaf[d]) == pcol
                         && sift_agg_preagg_pred_on_dim(
-                            &*cols.add(pcol as usize),
+                            &opt_slice(cols, pcol as usize + 1)[pcol as usize],
                             super::views::PredView::new(p),
                             u32::from(cd.dim_kind[d]),
                         )
@@ -192,9 +193,9 @@ fn stored_cov_misses(
                     &cd.dim_leaf[..nd],
                     &cd.dim_kind[..nd],
                     col_types,
-                    *rr.req_leaves.add(i),
-                    !rr.req_is_str.is_null() && *rr.req_is_str.add(i),
-                    !rr.req_month_inv.is_null() && *rr.req_month_inv.add(i),
+                    opt_slice(rr.req_leaves, i + 1)[i],
+                    !rr.req_is_str.is_null() && opt_slice(rr.req_is_str, i + 1)[i],
+                    !rr.req_month_inv.is_null() && opt_slice(rr.req_month_inv, i + 1)[i],
                 ) {
                     miss += 1;
                 }
@@ -246,7 +247,7 @@ pub(crate) fn stored_sort(
         {
             let ncols = sc.ncols();
             col_types.reserve(ncols);
-            for col in sift_pg_base::guard::opt_slice(sc.cols_ptr(), ncols) {
+            for col in opt_slice(sc.cols_ptr(), ncols) {
                 col_types.push(col.col_type);
             }
         }

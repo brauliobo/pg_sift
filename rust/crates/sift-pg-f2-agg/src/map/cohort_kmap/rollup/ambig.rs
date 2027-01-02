@@ -145,7 +145,7 @@ pub(super) fn resolve_ambiguous_null_sub_cells(
             if leaf < 0 || leaf >= sch.ncols_raw() {
                 return Ok(false);
             }
-            let col_def = &*sch.cols_ptr().add(leaf as usize);
+            let col_def = &sch.cols()[leaf as usize];
             let Some(plan) = build_col_plan(d, leaf, dk, col_def.store) else {
                 return Ok(false);
             };
@@ -188,7 +188,7 @@ pub(super) fn resolve_ambiguous_null_sub_cells(
             {
                 return Ok(false);
             }
-            let bstore = if byp >= 0 { (*sch.cols_ptr().add(byp as usize)).store } else { 0 };
+            let bstore = if byp >= 0 { sch.cols()[byp as usize].store } else { 0 };
             (fk, byp, bstore, raw, nout, lrel, key1)
         } else {
             (-1, -1, 0, [-1, -1], 0, 0, 0)
@@ -232,7 +232,7 @@ pub(super) fn resolve_ambiguous_null_sub_cells(
             let npred = ps.npred.max(0) as usize;
             if !ps.pred.is_null() && npred > 0 {
                 for k in 0..npred {
-                    let p = &*ps.pred.add(k);
+                    let p = &opt_slice(ps.pred, k + 1)[k];
                     let want_null = if p.op == SIFT_COL_CMP_ISNULL {
                         true
                     } else if p.op == SIFT_COL_CMP_NOTNULL {
@@ -244,7 +244,7 @@ pub(super) fn resolve_ambiguous_null_sub_cells(
                     if leaf < 0 || leaf >= sch.ncols_raw() {
                         continue;
                     }
-                    let col_def = &*sch.cols_ptr().add(leaf as usize);
+                    let col_def = &sch.cols()[leaf as usize];
                     if i32::from(col_def.parent) >= 0
                         || !matches!(col_def.store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8 | SIFT_COLS_STR)
                     {
@@ -637,7 +637,7 @@ pub(super) fn resolve_ambiguous_null_sub_cells(
             }
 
             for (cell, zm_add) in zmask_updates {
-                *zmask.add(cell as usize) |= zm_add;
+                sift_pg_base::guard::opt_slice_mut(zmask, cell as usize + 1)[cell as usize] |= zm_add;
             }
             Ok(true)
         })();

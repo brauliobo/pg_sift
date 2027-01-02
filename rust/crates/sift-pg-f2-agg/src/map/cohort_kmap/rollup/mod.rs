@@ -29,7 +29,7 @@ use sift_f2_agg::two_preagg::comp_exec::{
 use sift_f2_agg::two_preagg::par_reduce::month_in_plan;
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::plan::abi_star::CSiftStarDim;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
@@ -233,7 +233,7 @@ unsafe fn verify_null_sub_with_bins(
         if !o.rows_pass() && !ctx.u.is_null() && !ctx.pb.eb.pred_dim.is_null() {
             let npred = (*ctx.u).ps.npred.max(0) as usize;
             for k in 0..npred {
-                if *ctx.pb.eb.pred_dim.add(k) == sub_dim {
+                if opt_slice(ctx.pb.eb.pred_dim, k + 1)[k] == sub_dim {
                     sub_dim_has_pred = true;
                     break;
                 }
@@ -336,7 +336,7 @@ unsafe fn verify_null_sub_with_bins(
                 }
                 ambig.push(AmbigCell { cell: c, fcnt0, bins0, n1, bins1, agg_mask: cell_ambig });
             }
-            *zmask.add(c as usize) = cell_zm;
+            opt_slice_mut(zmask, gr.ncells as usize)[c as usize] = cell_zm;
         }
         if ok && !ambig.is_empty() {
             ok = resolve_ambiguous_null_sub_cells(ResolveAmbiguousArgs {
@@ -391,10 +391,11 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
         }
         let zmask = sift_pg_base::pg::mem::alloc_typed::<u64>(gr.ncells as usize, true)?;
         let rw = (*ctx.plan).rewrite_dist_id;
+        let zmask_sl = opt_slice_mut(zmask, gr.ncells as usize);
         for &c in sel {
             let grp = PreaggCells::new(gr, cdr).get(c).header();
             if ((grp.dim_null_mask >> (sub_dim as u32)) & 1) != 0 {
-                *zmask.add(c as usize) = rw;
+                zmask_sl[c as usize] = rw;
             }
         }
         ctx.null_sub_zero_mask = zmask;
@@ -421,9 +422,7 @@ fn two_preagg_cell_passes(
                 return Ok(false);
             }
         }
-        if !CellFilter::two(ctx, sift_pg_base::guard::opt_slice((*ctx.u).ps.pred, npred.max(0) as usize))
-            .passes(o, cell)?
-        {
+        if !CellFilter::two(ctx, opt_slice((*ctx.u).ps.pred, npred.max(0) as usize)).passes(o, cell)? {
             return Ok(false);
         }
         if !ctx.ext.is_null()
@@ -462,9 +461,7 @@ pub(crate) unsafe fn two_preagg_filter_cells(
         let dims = if o.rows_pass() { &[] } else { opt_slice(ctx.pb.eb.pred_dim, ps.npred.max(0) as usize) };
         let mut checked = 0u64;
         let mut nsel = 0u32;
-        if let Some(ranges) =
-            crate::preagg::elem::CellRanges::bind(cdr, sift_pg_base::guard::opt_slice(ps.pred, dims.len()), dims)
-        {
+        if let Some(ranges) = crate::preagg::elem::CellRanges::bind(cdr, opt_slice(ps.pred, dims.len()), dims) {
             let fast_path = !ctx.mplan.partial
                 && ctx.pb.pbind.nf_dim < 0
                 && ranges.remaining <= 0
@@ -508,7 +505,7 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                                 let hit = if fdim_has_last[i] && fdim_last_key[i] == k {
                                     fdim_last_ok[i]
                                 } else {
-                                    let fdim = (*ctx.pb.eb.fdims.add(i)).dim;
+                                    let fdim = opt_slice(ctx.pb.eb.fdims, i + 1)[i].dim;
                                     let res =
                                         fdim.cast::<CSiftStarDim>().as_ref().is_some_and(|d| d.rows().find_int(k) != 0);
                                     fdim_has_last[i] = true;
@@ -532,9 +529,9 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                     } else {
                         false
                     };
-                    *pass.add(c as usize) = ok;
+                    opt_slice_mut(pass, ncells as usize)[c as usize] = ok;
                     if ok {
-                        *sel.add(nsel as usize) = c;
+                        opt_slice_mut(sel, ncells as usize)[nsel as usize] = c;
                         nsel += 1;
                     }
                 }
@@ -549,15 +546,15 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                     } else {
                         false
                     };
-                    *pass.add(c as usize) = ok;
+                    opt_slice_mut(pass, ncells as usize)[c as usize] = ok;
                     if ok {
-                        *sel.add(nsel as usize) = c;
+                        opt_slice_mut(sel, ncells as usize)[nsel as usize] = c;
                         nsel += 1;
                     }
                 }
             }
         } else {
-            sift_pg_base::guard::opt_slice_mut(pass, ncells as usize).fill(false);
+            opt_slice_mut(pass, ncells as usize).fill(false);
             for c in 0..ncells {
                 if stored.get(c).row_count != 0 {
                     checked += 1;

@@ -131,7 +131,7 @@ impl Pull {
             let (head, tail) = {
                 let parts_arr = plan.partitions().as_ptr().cast::<CSiftPartitionEntry>();
                 let tails_arr = plan.tails().as_ptr().cast::<CSiftPartTailView>();
-                (*parts_arr.add(ent), *tails_arr.add(ent))
+                (opt_slice(parts_arr, ent + 1)[ent], opt_slice(tails_arr, ent + 1)[ent])
             };
             let l0_head = tail.l0_head;
             let px = self.load_pending_head(head.part_id, tail.pd_head)?;
@@ -162,8 +162,8 @@ impl Pull {
             let res = (|| -> Result<bool, SiftError> {
                 let pi = self.place.entry.next_part;
                 self.place.entry.next_part = pi + 1;
-                let pd = self.place.entry.parts.add(pi);
-                let pd_ref = &*pd;
+                let pd_ref = &opt_slice(self.place.entry.parts, pi + 1)[pi];
+                let pd = ptr::from_ref(pd_ref);
                 self.place.pd = pd;
                 let part_id = self.place.entry.head.part_id as u32;
                 let pin = call_eb(|eb| sift_f2as_pg_pin_open(self.rel, pd, part_id, true, true, eb))?;
@@ -298,7 +298,11 @@ impl Pull {
                 let zones_sl = opt_slice(zones_ptr, np);
                 for k in 0..np {
                     let (col, zk) = (preds_sl[k].col, zones_sl[k]);
-                    zones_vec[k] = if !zk.is_null() { zk.add(g as usize).cast() } else { ptr::null() };
+                    zones_vec[k] = if !zk.is_null() {
+                        ptr::from_ref(&opt_slice(zk, g as usize + 1)[g as usize]).cast()
+                    } else {
+                        ptr::null()
+                    };
                     let has_exc = prune.nexc > 0 && sift_f2_exc_has(prune.exc, prune.nexc, g, col);
                     let has_pat = prune.npatch > 0 && sift_f2_exc_has(prune.patch, prune.npatch, g, col);
                     excs_vec[k] = has_exc || has_pat;
@@ -306,8 +310,9 @@ impl Pull {
             }
             let schema = pull_col_schema(&*self.rel)?;
             let px = self.place.entry.px;
-            let pend_hit =
-                !px.is_null() && !self.place.tix.is_null() && pdel_may_hit(px, self.place.tix.add(g as usize));
+            let pend_hit = !px.is_null()
+                && !self.place.tix.is_null()
+                && pdel_may_hit(px, ptr::from_ref(&opt_slice(self.place.tix, g as usize + 1)[g as usize]));
             let rows_pass = sift_rs_f2_pull_prune_all(&*ptr::from_ref(&self.prune).cast(), g)?;
             let offer = GranuleOffer::new(CSiftF2GranOffer {
                 rel: self.rel,
@@ -315,7 +320,7 @@ impl Pull {
                 desc: self.place.pd.cast::<CSiftPartDescHead>(),
                 schema,
                 g,
-                gd: self.place.dir.add(g as usize),
+                gd: ptr::from_ref(&opt_slice(self.place.dir, g as usize + 1)[g as usize]),
                 dead: dg,
                 snap: self.snap.cast(),
                 preds: prune.pred.cast::<SiftColPred>(),

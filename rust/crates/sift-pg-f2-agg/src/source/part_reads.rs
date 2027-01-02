@@ -11,7 +11,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_exec::scan::vet::{SIFT_VET_L0_SLAB, SIFT_VET_UNSETTLED};
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::storage::abi::granule::CZone;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartitionEntry};
@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             }
         }
         if sorted && !f.spec.sort_cols.is_null() {
-            for &sc in sift_pg_base::guard::opt_slice(f.spec.sort_cols, f.spec.nsort.max(0) as usize) {
+            for &sc in opt_slice(f.spec.sort_cols, f.spec.nsort.max(0) as usize) {
                 if let Some(slot) = want.get_mut(usize::from(sc)) {
                     *slot = true;
                 }
@@ -63,20 +63,22 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             return Ok(None);
         }
         let rn = (&*rb).n.max(0) as usize;
-        let views = alloc_typed::<CColView>(schema.ncols_raw().max(1) as usize, true)?;
+        let ncols_raw = schema.ncols_raw().max(1) as usize;
+        let views = alloc_typed::<CColView>(ncols_raw, true)?;
+        let views_sl = opt_slice_mut(views, ncols_raw);
         for &lf in leaves {
             let lfu = lf as usize;
             let v = call_eb(|eb| sift_f2as_pg_rowbuf_view(&*rb, lf, eb))?;
             let r = &*rb;
-            let view = &mut *views.add(lfu);
+            let view = &mut views_sl[lfu];
             *view = v;
             if f.key_leaf().get(lfu).copied().unwrap_or(false) {
                 let kp = palloc_aligned_in_checked(ptr::null_mut(), rn.max(1), 1, false)?.cast::<bool>();
-                let null_col = *r.isnull.add(lfu);
-                let tag_col = if !r.tag.is_null() { *r.tag.add(lfu) } else { ptr::null_mut() };
-                for (row, &isnull) in sift_pg_base::guard::opt_slice(null_col, rn).iter().enumerate() {
-                    let tg = if !tag_col.is_null() { *tag_col.add(row) } else { 0 };
-                    *kp.add(row) = key_row_present(isnull, tg);
+                let null_col = opt_slice(r.isnull, lfu + 1)[lfu];
+                let tag_col = if r.tag.is_null() { ptr::null_mut() } else { opt_slice(r.tag, lfu + 1)[lfu] };
+                let tags = opt_slice(tag_col, rn);
+                for (row, (dst, &isnull)) in opt_slice_mut(kp, rn).iter_mut().zip(opt_slice(null_col, rn)).enumerate() {
+                    *dst = key_row_present(isnull, tags.get(row).copied().unwrap_or(0));
                 }
                 view.keyp = kp;
             }
@@ -112,10 +114,11 @@ pub(crate) fn sift_r3_rs_f2agg_zones(
         let z = alloc_typed_in::<CZone>(part_state.cx, ngran as usize, false)?;
         sift_pg_base::guard::copy_opt(pz, z, ngran as usize);
         let bit = cd_att_bit((leaf + 1) as i16);
-        for g in 0..ngran {
-            let gm = sift_f2as_pg_cdi_changes(part_state.cd, g);
+        let z_sl = opt_slice_mut(z, ngran as usize);
+        for (g, zg) in z_sl.iter_mut().enumerate() {
+            let gm = sift_f2as_pg_cdi_changes(part_state.cd, g as u32);
             if !gm.is_null() && ((*gm).attnum_bloom & bit) != 0 {
-                (*z.add(g as usize)).flags = SIFT_ZONE_NONE;
+                zg.flags = SIFT_ZONE_NONE;
             }
         }
         Ok(z)
@@ -131,13 +134,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_vet(
     unsafe {
         let n_u = n.max(0) as usize;
         call_eb(|eb| {
-            sift_f2as_pg_vet_mask(
-                &mut c.vet,
-                sift_pg_base::guard::opt_slice(tid, n_u),
-                why,
-                opt_slice_mut(mask, n_u.div_ceil(64)),
-                eb,
-            )
+            sift_f2as_pg_vet_mask(&mut c.vet, opt_slice(tid, n_u), why, opt_slice_mut(mask, n_u.div_ceil(64)), eb)
         })
     }
 }
@@ -167,7 +164,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_fetch(
             sift_f2as_pg_vet_fetch(
                 &mut *(&raw mut c.vet).cast(),
                 addr,
-                sift_pg_base::guard::opt_slice(attnos, n_u),
+                opt_slice(attnos, n_u),
                 opt_slice_mut(values, n_u),
                 opt_slice_mut(isnull, n_u),
                 eb,

@@ -8,6 +8,7 @@ use crate::preagg::filter::sift_cd_att_bit;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_host::SiftError;
 use sift_pg_base::abi::{SAGG_SRC_ATTR, SIFT_CDCOL_IS_NULL};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::manifest::col_delta_idx::patch_next;
@@ -33,15 +34,18 @@ pub(crate) fn sift_agg_preagg_patch_answerable(pa: &CSiftAggPreagg, o: &GranuleO
         }
         if let Some(ext) = sp.ext.as_ref() {
             for dim in &ext.dim[..ext.ndims as usize] {
-                if dim.fatt[..dim.nkeys as usize].iter().any(|&att| patched(*pa.first.add(att as usize))) {
+                if dim.fatt[..dim.nkeys as usize]
+                    .iter()
+                    .any(|&att| patched(opt_slice(pa.first, att as usize + 1)[att as usize]))
+                {
                     return Ok(false);
                 }
             }
         }
         let cd = &(*pb.pp).cube[pb.cube as usize];
-        for j in 0..sp.calls.len() {
-            let a = &*pb.agg.add(j);
-            if a.src == ASRC_RESIDUAL || !patched(*pa.agg_leaf.add(j)) {
+        let na = sp.calls.len();
+        for (j, (a, &al)) in opt_slice(pb.agg, na).iter().zip(opt_slice(pa.agg_leaf, na)).enumerate() {
+            if a.src == ASRC_RESIDUAL || !patched(al) {
                 continue;
             }
             if a.src != ASRC_MEAS
@@ -54,13 +58,17 @@ pub(crate) fn sift_agg_preagg_patch_answerable(pa: &CSiftAggPreagg, o: &GranuleO
                 return Ok(false);
             }
         }
-        for (i, fc) in sp.fcol[..sp.nfcols as usize].iter().enumerate() {
+        let nf = sp.nfcols as usize;
+        let fcol_dims = opt_slice(pb.fcol_dim, nf);
+        for (i, fc) in sp.fcol[..nf].iter().enumerate() {
             if fc.src == SAGG_SRC_ATTR
-                && (pb.has_cond_stream
-                    || pb.residual_fclause_mask != 0
-                    || (!pb.fcol_dim.is_null() && *pb.fcol_dim.add(i) >= 0))
+                && (pb.has_cond_stream || pb.residual_fclause_mask != 0 || fcol_dims.get(i).is_some_and(|&d| d >= 0))
             {
-                let leaf = if fc.jleaf > 0 { fc.jleaf - 1 } else { *pa.first.add(fc.attno as usize) };
+                let leaf = if fc.jleaf > 0 {
+                    fc.jleaf - 1
+                } else {
+                    opt_slice(pa.first, fc.attno as usize + 1)[fc.attno as usize]
+                };
                 if patched(leaf) {
                     return Ok(false);
                 }
@@ -86,23 +94,15 @@ pub(crate) fn sift_agg_preagg_repatch_cells(
         let (ncols, _) = part_hdr_dims(&*o.record().part.cast());
         let mut want = vec![false; ncols as usize];
         let mut done = 0u32;
-        for j in 0..(&*pa.spec).calls.len() {
-            let a = &*pb.agg.add(j);
-            if a.src != ASRC_MEAS {
-                continue;
-            }
-            let Some(attno) = o.attno(*pa.agg_leaf.add(j)) else { continue };
-            if patch.attnum_bloom & sift_cd_att_bit(attno) == 0 {
+        let na = (&*pa.spec).calls.len();
+        for (a, &al) in opt_slice(pb.agg, na).iter().zip(opt_slice(pa.agg_leaf, na)) {
+            let Some(attno) = (a.src == ASRC_MEAS).then(|| o.attno(al)).flatten() else { continue };
+            if patch.attnum_bloom & sift_cd_att_bit(attno) == 0 || done & (1 << a.idx) != 0 {
                 continue;
             }
             let m = a.idx;
-            if done & (1 << m) != 0 {
-                continue;
-            }
             done |= 1 << m;
-            rows.clear();
-            values.clear();
-            isnull.clear();
+            (rows.clear(), values.clear(), isnull.clear());
             let mut it = CSiftColDeltaPatchIter::new_zeroed();
             sift_col_delta_patches_of(&mut it, Some(patch), attno);
             let mut d = 0;

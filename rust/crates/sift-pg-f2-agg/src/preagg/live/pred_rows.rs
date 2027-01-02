@@ -28,6 +28,7 @@ use sift_f2_agg::preagg::live_engine::{
 use sift_f2_agg::preagg::plan_live::collect_live_delta_masks;
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
@@ -47,12 +48,17 @@ fn collect_pred_attrs(
 
         for bit in bms_iter(attrs.map_or(ptr::null(), ptr::from_ref).cast()) {
             let att = bit + FIRST_LOW_INVALID_HEAP_ATT;
-            let leaf = if att > 0 && !base.leaf.is_null() { c_int::from(*base.leaf.add(att as usize)) } else { -1 };
+            let leaf = if att > 0 && !base.leaf.is_null() {
+                c_int::from(opt_slice(base.leaf, att as usize + 1)[att as usize])
+            } else {
+                -1
+            };
             if leaf < 0 {
                 return None;
             }
-            let kind = *store_ref.kinds.add(leaf as usize) as u32;
-            let single = store_attr_leaves(store_ref, *store_ref.leaf_attno.add(leaf as usize)) == 1;
+            let kind = opt_slice(store_ref.kinds, leaf as usize + 1)[leaf as usize] as u32;
+            let single =
+                store_attr_leaves(store_ref, opt_slice(store_ref.leaf_attno, leaf as usize + 1)[leaf as usize]) == 1;
             if !matches!(kind, SIFT_CELL_INT | SIFT_CELL_F8 | SIFT_CELL_STR) || !single {
                 return None;
             }
@@ -204,7 +210,7 @@ pub(crate) fn agg_preagg_live_inner(
         }
         let mut reads = par.pb.reads;
         for j in 0..(&*par.spec).calls.len() {
-            if (*par.pb.agg.add(j)).src == ASRC_HLL {
+            if opt_slice(par.pb.agg, j + 1)[j].src == ASRC_HLL {
                 reads.sketches = true;
             }
         }
@@ -353,7 +359,7 @@ pub(crate) fn agg_preagg_live_inner(
                     pg_try(|eb| {
                         sift_r3_part_buf_append(
                             &mut *ptr::addr_of_mut!(dist).cast(),
-                            sift_pg_base::guard::opt_slice(gr.dist.data.cast::<u8>(), gr.dist.len as usize),
+                            opt_slice(gr.dist.data.cast::<u8>(), gr.dist.len as usize),
                             &mut *eb,
                         )
                     })?;
@@ -383,7 +389,7 @@ pub(crate) fn agg_preagg_live_inner(
                 pg_try(|eb| {
                     sift_r3_part_buf_append(
                         &mut *ptr::addr_of_mut!(work.dist).cast(),
-                        sift_pg_base::guard::opt_slice(gr.dist.data.cast::<u8>(), gr.dist.len as usize),
+                        opt_slice(gr.dist.data.cast::<u8>(), gr.dist.len as usize),
                         &mut *eb,
                     )
                 })?;
@@ -434,12 +440,9 @@ pub(super) fn live_filter_pred_dead(
                 return Ok(None);
             };
             for &lf in &leaves {
-                *want.add(lf as usize) = true;
+                opt_slice_mut(want, lf as usize + 1)[lf as usize] = true;
             }
-            let view = LiveGranuleView::from_opened(pp_agg_correction_view(
-                o,
-                sift_pg_base::guard::opt_slice(want, ncols as usize),
-            )?);
+            let view = LiveGranuleView::from_opened(pp_agg_correction_view(o, opt_slice(want, ncols as usize))?);
             let mut cells: Vec<CSiftCell> = vec![FromZeros::new_zeroed(); atts.len()];
             let mut kept = 0u16;
             for i in 0..usize::from(*np) {

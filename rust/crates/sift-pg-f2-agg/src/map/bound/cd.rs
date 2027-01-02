@@ -15,7 +15,7 @@ pub(crate) fn cd_mark_eb_dims(
     unsafe {
         if !eb.pred_dim.is_null() {
             for p in 0..(npred.max(0) as usize) {
-                mark(*eb.pred_dim.add(p));
+                mark(sift_pg_base::guard::opt_slice(eb.pred_dim, p + 1)[p]);
             }
         }
         if !eb.vq.is_null() {
@@ -71,8 +71,8 @@ pub(crate) fn mark_leaf(used: &mut [u64], store: &CSiftF2Store, leaf: c_int) {
         return;
     }
     unsafe {
-        let attno = *store.leaf_attno.add(leaf as usize);
-        let first = *store.att_first.add(attno as usize);
+        let attno = sift_pg_base::guard::opt_slice(store.leaf_attno, leaf as usize + 1)[leaf as usize];
+        let first = sift_pg_base::guard::opt_slice(store.att_first, attno as usize + 1)[attno as usize];
         let n =
             crate::source::store_schema::sift_f2_store_attr_leaves(ptr::addr_of!(*store).cast(), c_int::from(attno));
         for l in first..(first + n) {
@@ -125,7 +125,8 @@ pub(crate) fn cd_mark_quals_and_filter(
             if att <= 0 {
                 return Ok(());
             }
-            let lf = c_int::from(unsafe { *binding_leaf.add(att as usize) });
+            let lf =
+                c_int::from(unsafe { sift_pg_base::guard::opt_slice(binding_leaf, att as usize + 1)[att as usize] });
             if lf >= 0 {
                 mark_leaf(used, store, lf);
             }
@@ -229,7 +230,7 @@ pub(crate) fn map_cd_filter_rs(
                     mark_leaf(used, store, col.leaf);
                 }
                 for p in 0..(u.npred().max(0) as usize) {
-                    mark_leaf(used, store, (*u.preds().as_ptr().add(p)).col);
+                    mark_leaf(used, store, u.preds()[p].col);
                 }
                 mark_leaf(used, store, mr.range_leaf);
                 mark_leaf(used, store, mr.month_leaf);

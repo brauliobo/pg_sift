@@ -85,14 +85,10 @@ pub(crate) fn iin_set_new_in<'cx>(
             if !has_ascii_upper(bs) && !iin_set_has(set, bs) {
                 let len = bs.len() as u32;
                 let idx = set.n as usize;
-                *set.ptr.add(idx) = bs.as_ptr();
-                *set.len.add(idx) = len;
-                if len < set.min_len {
-                    set.min_len = len;
-                }
-                if len > set.max_len {
-                    set.max_len = len;
-                }
+                slice_from_raw_mut_opt(set.ptr, idx + 1)[idx] = bs.as_ptr();
+                slice_from_raw_mut_opt(set.len, idx + 1)[idx] = len;
+                set.min_len = set.min_len.min(len);
+                set.max_len = set.max_len.max(len);
                 if len < 64 {
                     set.len_mask |= 1u64 << len;
                 } else {
@@ -210,10 +206,11 @@ fn query_insert(q: &mut CSiftArrQuery, i: usize) {
     unsafe {
         arr_phase_visit(20);
         let h = if q.kind == SIFT_ARR_TEXT {
-            let bs = slice_from_raw_opt(*q.ptr.add(i), *q.len.add(i) as usize);
-            fnv1a_64(bs)
+            let p = slice_from_raw_opt(q.ptr.cast_const(), i + 1)[i];
+            let l = slice_from_raw_opt(q.len.cast_const(), i + 1)[i] as usize;
+            fnv1a_64(slice_from_raw_opt(p, l))
         } else {
-            arr_int_hash(*q.ival.add(i))
+            arr_int_hash(slice_from_raw_opt(q.ival.cast_const(), i + 1)[i])
         };
         let slots = slice_from_raw_mut_opt(q.slot, q.nslots as usize);
         arr_query_insert(slots, h, i);
@@ -255,17 +252,15 @@ pub unsafe fn sift_arr_query_add(q: *mut CSiftArrQuery, p: *const u8, len: u32, 
             if query_find(qr, slice_from_raw_opt(p, len as usize), v) >= 0 {
                 return Ok(true);
             }
-            if qr.n == 0 || qr.n == SIFT_ARRQ_LINEAR.max(qr.nslots / 2) {
-                if !query_grow(qr, rem)? {
-                    return Ok(false);
-                }
+            if (qr.n == 0 || qr.n == SIFT_ARRQ_LINEAR.max(qr.nslots / 2)) && !query_grow(qr, rem)? {
+                return Ok(false);
             }
             let idx = qr.n as usize;
             if qr.kind == SIFT_ARR_TEXT {
-                *qr.ptr.add(idx) = p;
-                *qr.len.add(idx) = len;
+                slice_from_raw_mut_opt(qr.ptr, idx + 1)[idx] = p;
+                slice_from_raw_mut_opt(qr.len, idx + 1)[idx] = len;
             } else {
-                *qr.ival.add(idx) = v;
+                slice_from_raw_mut_opt(qr.ival, idx + 1)[idx] = v;
             }
             if qr.nslots != 0 {
                 query_insert(qr, idx);

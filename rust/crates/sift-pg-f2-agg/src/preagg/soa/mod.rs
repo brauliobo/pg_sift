@@ -81,19 +81,13 @@ pub(crate) fn dict_lookup_code(kd: &CSiftKeyDict, needle: &[u8]) -> Option<u32> 
         if d.n == 0 || d.off.is_null() || d.bytes.is_null() {
             return None;
         }
-        let slen = needle.len() as u32;
+        let slen = needle.len();
+        let offs = opt_slice(d.off, d.n as usize + 1);
+        let bytes = opt_slice(d.bytes.cast::<u8>(), offs[d.n as usize] as usize);
         for i in 0..d.n as usize {
-            let off = *d.off.add(i);
-            let end = *d.off.add(i + 1);
-            let len = end - off;
-            if len == slen {
-                if slen == 0 {
-                    return Some(i as u32);
-                }
-                let cand = sift_pg_base::guard::opt_slice(d.bytes.add(off as usize).cast::<u8>(), slen as usize);
-                if cand == needle {
-                    return Some(i as u32);
-                }
+            let (off, end) = (offs[i] as usize, offs[i + 1] as usize);
+            if end - off == slen && (slen == 0 || &bytes[off..end] == needle) {
+                return Some(i as u32);
             }
         }
         None
@@ -158,7 +152,7 @@ pub fn sift_agg_preagg_apply_pred_bound(
                     if p.nvals <= 0 || p.vals.is_null() {
                         set_i64(true, 1, true, 0);
                     } else {
-                        let vals = sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize);
+                        let vals = opt_slice(p.vals, p.nvals as usize);
                         let (mut lo, mut hi) = (vals[0].v.i, vals[0].v.i);
                         for v in &vals[1..] {
                             let vi = v.v.i;
@@ -199,7 +193,7 @@ pub fn sift_agg_preagg_apply_pred_bound(
                 if p.nvals <= 0 || p.vals.is_null() {
                     tighten_bound(b, false, true, 1, true, 0);
                 } else {
-                    let vals = sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize);
+                    let vals = opt_slice(p.vals, p.nvals as usize);
                     let mut lo = i64::MAX;
                     let mut hi = i64::MIN;
                     let mut any = false;
@@ -265,7 +259,7 @@ pub fn sift_agg_preagg_apply_pred_bound(
                     let mut hi = 0u32;
                     let mut any = false;
                     if p.nvals > 0 && !p.vals.is_null() {
-                        let vals = sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize);
+                        let vals = opt_slice(p.vals, p.nvals as usize);
                         for vj in vals {
                             if let Some(code) = dict_lookup_code(&dicts[du], opt_slice(vj.v.s.cast(), vj.len as usize))
                             {
@@ -336,7 +330,7 @@ fn apply_qual_bounds(
             }
         } else if qr.kind == PQ_AND {
             for i in 0..qr.nkids.max(0) as usize {
-                apply_qual_bounds(cd, dict, qual_dim, QualRef::new(&*qr.kids.add(i)), spec, scratch);
+                apply_qual_bounds(cd, dict, qual_dim, QualRef::new(&opt_slice(qr.kids, i + 1)[i]), spec, scratch);
             }
         } else if qr.kind == PQ_OR && qr.nkids >= 2 {
             let nkids = qr.nkids as usize;
@@ -345,7 +339,14 @@ fn apply_qual_bounds(
             for i in 0..nkids {
                 let mut ks: SiftPreaggReadSpec = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut kscratch = SoaReadSpecScratch::default();
-                apply_qual_bounds(cd, dict, qual_dim, QualRef::new(&*qr.kids.add(i)), &mut ks, &mut kscratch);
+                apply_qual_bounds(
+                    cd,
+                    dict,
+                    qual_dim,
+                    QualRef::new(&opt_slice(qr.kids, i + 1)[i]),
+                    &mut ks,
+                    &mut kscratch,
+                );
                 common_mask &= ks.bound_mask;
                 kid_specs.push(ks);
             }

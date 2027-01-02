@@ -158,7 +158,7 @@ pub(crate) fn extend_key_dict(
         if old_n >= (u32::MAX as usize) - 1 {
             return Ok(None);
         }
-        let old_blen = *kd.d.off.add(old_n) as usize;
+        let old_blen = opt_slice(kd.d.off, old_n + 1)[old_n] as usize;
         let Some(new_blen) = old_blen.checked_add(val.len()) else { return Ok(None) };
         if new_blen > (u32::MAX as usize) {
             return Ok(None);
@@ -168,12 +168,12 @@ pub(crate) fn extend_key_dict(
         let new_bytes = palloc_aligned_in_checked(alloc_cx.as_ptr(), new_blen.max(1), 1, false)?.cast::<u8>();
 
         sift_pg_base::guard::copy_opt(kd.d.off, new_off, old_n + 1);
-        *new_off.add(old_n + 1) = new_blen as u32;
+        opt_slice_mut(new_off, old_n + 2)[old_n + 1] = new_blen as u32;
         if old_blen > 0 {
             sift_pg_base::guard::copy_opt(kd.d.bytes.cast::<u8>(), new_bytes, old_blen);
         }
         if !val.is_empty() {
-            sift_pg_base::guard::copy_opt(val.as_ptr(), new_bytes.add(old_blen), val.len());
+            opt_slice_mut(new_bytes, new_blen)[old_blen..new_blen].copy_from_slice(val);
         }
         kd.d.off = new_off;
         kd.d.bytes = new_bytes.cast();
@@ -301,7 +301,7 @@ pub(crate) fn live_open_view(
         if let Some(partial_inputs) = partial_inputs {
             for c in bms_iter(ptr::from_ref(partial_inputs).cast()) {
                 if (c as u32) < ncols {
-                    *want.add(c as usize) = true;
+                    opt_slice_mut(want, c as usize + 1)[c as usize] = true;
                 }
             }
         }
@@ -373,7 +373,7 @@ pub(crate) fn store_attr_leaves(store: StoreView<'_>, attno: i16) -> c_int {
         let ncols = store.ncols as usize;
         let mut cnt = 0;
         for i in 0..ncols {
-            if *store.leaf_attno.add(i) == attno {
+            if opt_slice(store.leaf_attno, i + 1)[i] == attno {
                 cnt += 1;
             }
         }

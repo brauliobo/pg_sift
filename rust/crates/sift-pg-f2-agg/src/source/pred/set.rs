@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::sorted::set_meets_i64;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
@@ -28,9 +28,9 @@ pub extern "C" fn sift_f2_pred_sets_alloc(cx: Option<&HostMemCtx>, n: c_int, bud
                 let remaining = alloc_typed_in::<usize>(cx_ptr, 1, false)?;
 
                 *remaining = budget;
-                for k in 0..n.max(0) as usize {
-                    (*ps.add(k)).cx = cx_ptr;
-                    (*ps.add(k)).remaining = remaining;
+                for slot in opt_slice_mut(ps, n.max(0) as usize) {
+                    slot.cx = cx_ptr;
+                    slot.remaining = remaining;
                 }
                 ps
             })
@@ -75,6 +75,7 @@ fn pred_hash_fill(ps: &mut CSiftPredSet, p: &SiftColPred, kind: ValKind) -> bool
             return true;
         }
         let vals = opt_slice(p.vals, nvals);
+        let slots = opt_slice_mut(ps.slots, (ps.mask as usize) + 1);
         let cap_half = ps.mask.div_ceil(2);
         let mut count = 0u32;
         for (j, vj) in vals.iter().enumerate() {
@@ -87,20 +88,20 @@ fn pred_hash_fill(ps: &mut CSiftPredSet, p: &SiftColPred, kind: ValKind) -> bool
             }
             let mut h = (val_hash(vj, kind) as u32) & ps.mask;
             loop {
-                let slot = *ps.slots.add(h as usize);
+                let slot = slots[h as usize];
                 if slot == 0 || pred_val_eq(&vals[(slot - 1) as usize], vj, kind) {
                     break;
                 }
                 h = (h + 1) & ps.mask;
             }
-            if *ps.slots.add(h as usize) != 0 {
+            if slots[h as usize] != 0 {
                 continue;
             }
             count += 1;
             if count > cap_half {
                 return false;
             }
-            *ps.slots.add(h as usize) = (j as u32) + 1;
+            slots[h as usize] = (j as u32) + 1;
         }
         true
     }
@@ -177,34 +178,27 @@ pub unsafe extern "C" fn sift_f2_pred_i64_set(ps: *mut CSiftPredSet, p: *const S
                             }
                             let v = vj.v.i;
                             if count == cap && count != sorted {
-                                let sl = sift_pg_base::guard::opt_slice_mut(psr.ivals, count);
+                                let sl = opt_slice_mut(psr.ivals, count);
                                 let u = unique_ints(sl);
                                 sorted = u;
                                 count = u;
                             }
-                            if sorted > 0 {
-                                let sorted_sl = opt_slice(psr.ivals, sorted);
-                                if set_meets_i64(sorted_sl, v, v) {
-                                    continue;
-                                }
+                            if sorted > 0 && set_meets_i64(opt_slice(psr.ivals, sorted), v, v) {
+                                continue;
                             }
                             if count == cap {
                                 host_free_ptr(psr.ivals);
                                 psr.ivals = ptr::null_mut();
                                 break;
                             }
-                            *psr.ivals.add(count) = v;
+                            opt_slice_mut(psr.ivals, cap)[count] = v;
                             count += 1;
                         }
                         if !psr.ivals.is_null() {
-                            let sl = sift_pg_base::guard::opt_slice_mut(psr.ivals, count);
-                            let uniq = unique_ints(sl);
+                            let uniq = unique_ints(opt_slice_mut(psr.ivals, count));
                             psr.nivals = uniq as u32;
                             let bytes = uniq.max(1) * size_of::<i64>();
-                            let shrunk = repalloc_checked(psr.ivals.cast(), bytes)?.cast::<i64>();
-
-                            psr.ivals = shrunk;
-
+                            psr.ivals = repalloc_checked(psr.ivals.cast(), bytes)?.cast::<i64>();
                             *psr.remaining = (*psr.remaining).saturating_sub(bytes);
                         }
                     }
@@ -244,13 +238,15 @@ fn pred_set_contains(
                 if is_nan {
                     return Ok(psr.has_nan);
                 }
+                let slots = opt_slice(psr.slots, (psr.mask as usize) + 1);
+                let vals = opt_slice(pr.vals, pr.nvals.max(0) as usize);
                 let mut h = (hash() as u32) & psr.mask;
                 loop {
-                    let slot = *psr.slots.add(h as usize);
+                    let slot = slots[h as usize];
                     if slot == 0 {
                         return Ok(false);
                     }
-                    if matches(&*pr.vals.add((slot - 1) as usize)) {
+                    if matches(&vals[(slot - 1) as usize]) {
                         return Ok(true);
                     }
                     h = (h + 1) & psr.mask;

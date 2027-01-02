@@ -11,7 +11,6 @@ use crate::preagg::dist::verify::CellFilter;
 use crate::preagg::elem::dicts::put_dict_vals;
 use crate::preagg::elem_month::{SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS};
 use sift_pg_agg_plan::plan::scope::scan_weights::exact_float_guc;
-use sift_pg_base::guard::copy_opt;
 use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::distinct_values_batch;
@@ -229,7 +228,8 @@ pub(crate) fn map_build_cell_plan_rs(
                     .cast::<u32>();
                 }
                 moff_sl[kept] = mlen;
-                copy_opt(mr.match_rows.first(cmatch).as_ptr(), pl.mrows.add(mlen as usize), cmatch as usize);
+                opt_slice_mut(pl.mrows, (mlen + cmatch) as usize)[mlen as usize..]
+                    .copy_from_slice(mr.match_rows.first(cmatch));
                 mlen += cmatch;
             }
             let idx = kept;
@@ -277,15 +277,17 @@ pub(super) struct CellRows {
 }
 pub(super) fn cell_rows(mr: &mut CMapPreagg<'_>, pl: &CMapCellPlan, ncells: u32, ci: usize) -> CellRows {
     unsafe {
-        let ldim = if pl.ldim_first.is_null() { 0 } else { *pl.ldim_first.add(ci) };
-        let kdim = if mr.dim_ctx.kdim < 0 { 0 } else { *pl.cells.add(ncells as usize + ci) };
+        let ldim = if pl.ldim_first.is_null() { 0 } else { opt_slice(pl.ldim_first, ci + 1)[ci] };
+        let kdim =
+            if mr.dim_ctx.kdim < 0 { 0 } else { opt_slice(pl.cells, ncells as usize + ci + 1)[ncells as usize + ci] };
         let periods = if pl.moff.is_null() {
             1
         } else {
             let moff = opt_slice(pl.moff, ci + 2);
             let start = moff[ci];
             let count = moff[ci + 1] - start;
-            copy_opt(pl.mrows.add(start as usize), mr.match_rows.slots().as_mut_ptr(), count as usize);
+            let src = &opt_slice(pl.mrows, (start + count) as usize)[start as usize..];
+            mr.match_rows.slots()[..count as usize].copy_from_slice(src);
             count
         };
         CellRows { ldim, kdim, periods }

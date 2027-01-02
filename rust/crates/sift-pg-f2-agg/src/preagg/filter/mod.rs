@@ -3,6 +3,7 @@ pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_group_dist_cells_prov, sift_f2e_pg_group_update_cells_prov, sift_f2e_pg_residual_part_zone_check,
     sift_f2e_pg_residual_sample_frac,
 };
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_f2_storage::host::GranuleOffer;
 pub(crate) mod stream;
@@ -143,10 +144,8 @@ fn bind_one_fcol(
 impl SiftPreaggFcols {
     fn clause(&self, idx: c_int) -> Option<&[CSiftPred]> {
         let i = usize::try_from(idx).ok()?;
-        if idx >= self.nfilters || !unsafe { *self.clause_ok.add(i) } {
-            return None;
-        }
-        Some(unsafe { &*self.clauses.add(i) }.predicates())
+        let nf = self.nfilters.max(0) as usize;
+        unsafe { (i < nf && opt_slice(self.clause_ok, nf)[i]).then(|| opt_slice(self.clauses, nf)[i].predicates()) }
     }
 }
 fn bind_clause(
@@ -195,7 +194,7 @@ pub(crate) fn sift_agg_preagg_bind_cond_agg(
         {
             return Ok(false);
         }
-        let raw = *pa.agg_leaf.add(j);
+        let raw = opt_slice(pa.agg_leaf, j + 1)[j];
         let leaf = if raw < 0 { raw } else { o.leaf(raw) };
         let star = a.kind == SAGG_COUNT_STAR;
         if !star && (leaf < 0 || a.arg.jleaf > 0 || a.arg.derive != 0) {
@@ -208,7 +207,7 @@ pub(crate) fn sift_agg_preagg_bind_cond_agg(
             a.fclause,
             leaf,
             star,
-            &mut *pb.agg.add(j),
+            &mut opt_slice_mut(pb.agg, j + 1)[j],
         )
     }
 }
@@ -222,10 +221,10 @@ pub(crate) fn sift_agg_preagg_bind_agg_filter(
     allow_residual: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mode = &mut *pb.agg_cell_mode.add(j);
+        let mode = &mut opt_slice_mut(pb.agg_cell_mode, j + 1)[j];
         let fclause = (&*pa.spec).calls[j].fclause;
-        let agg = pb.agg.add(j);
-        if bound && (*agg).src == ASRC_COND_STREAM {
+        let agg = &mut opt_slice_mut(pb.agg, j + 1)[j];
+        if bound && agg.src == ASRC_COND_STREAM {
             pb.has_cond_stream = true;
             *mode = SIFT_CELL_AGG_DIRECT;
             return Ok(true);
@@ -238,16 +237,15 @@ pub(crate) fn sift_agg_preagg_bind_agg_filter(
         let idx = fclause - 1;
         let Some(preds) = fr.clause(idx) else { return Ok(false) };
         let bit = 1u64 << idx;
-        let first = |att: i32| (!pa.first.is_null()).then(|| *pa.first.offset(att as isize));
-        if bound
-            && bind_clause(fr, first, o, cd, preds, sift_pg_base::guard::opt_slice_mut(pb.fcol_dim, fr.nfcols as usize))
-        {
+        let first =
+            |att: i32| (!pa.first.is_null() && att >= 0).then(|| opt_slice(pa.first, att as usize + 1)[att as usize]);
+        if bound && bind_clause(fr, first, o, cd, preds, opt_slice_mut(pb.fcol_dim, fr.nfcols as usize)) {
             pb.eval_fclause_mask |= bit;
             *mode = CELL_FILTER;
             return Ok(true);
         }
         if allow_residual && zone::clause_provable(&*fr.spec, first, o.columns(), preds)? {
-            agg.write(CPaAggBind { src: crate::consts::ASRC_RESIDUAL, idx, leaf: -1, ..Default::default() });
+            *agg = CPaAggBind { src: crate::consts::ASRC_RESIDUAL, idx, leaf: -1, ..Default::default() };
             pb.residual_fclause_mask |= bit;
             *mode = CELL_SKIP;
             return Ok(true);

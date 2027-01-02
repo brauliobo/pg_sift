@@ -17,7 +17,7 @@ use sift_pg_agg_exec::{
 use sift_pg_agg_exec::{abi::spec::CSiftAggSpec, shared::exec_vexpr_expr_str::CSiftAggCol};
 use sift_pg_agg_plan::plan::consts::{SAGG_SRC_ELEM, SVD_PG_EXPR};
 use sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_cols;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -133,24 +133,22 @@ pub(crate) fn sift_r3_rs_agg_preagg_map_injective<E, V, P>(
                 (emit.out, emit.outv, emit.out_data, emit.out_valid, emit.obs);
             let key_slot_arr = (&*pipe.cast::<CSiftAggPipe>()).key_slot;
             let nderive = agg_spec.nderive as usize;
-            let dict_offs = sift_pg_base::guard::opt_slice(dict.off, dict_n as usize + 1);
+            let dict_offs = opt_slice(dict.off, dict_n as usize + 1);
+            let dict_bytes = opt_slice(dict.bytes.cast::<u8>(), dict_offs[dict_n as usize] as usize);
             for base in (0..dict_n).step_by(VEC_LEN) {
                 if !inj {
                     break;
                 }
                 let cnt = (VEC_LEN as u32).min(dict_n - base);
                 let cnt_u = cnt as usize;
-                let sv0 = sift_pg_base::guard::opt_slice(out_data_arr, slot0 + 1)[slot0].cast::<CSiftStrView>();
-                let valid0 = sift_pg_base::guard::opt_slice(out_valid_arr, slot0 + 1)[slot0];
-                opt_slice_mut(out_arr, slot0 + 1)[slot0] = outv_arr.add(slot0);
+                let sv0 = opt_slice(out_data_arr, slot0 + 1)[slot0].cast::<CSiftStrView>();
+                let valid0 = opt_slice(out_valid_arr, slot0 + 1)[slot0];
+                let outv_slot = &mut opt_slice_mut(outv_arr, slot0 + 1)[slot0];
+                opt_slice_mut(out_arr, slot0 + 1)[slot0] = ptr::from_mut(outv_slot);
                 opt_slice_mut(valid0, VEC_WORDS).fill(u64::MAX);
-                let sv0_sl = opt_slice_mut(sv0, cnt_u);
-                for (r, slot) in sv0_sl.iter_mut().enumerate() {
+                for (r, slot) in opt_slice_mut(sv0, cnt_u).iter_mut().enumerate() {
                     let idx = base as usize + r;
-                    let off0 = dict_offs[idx];
-                    let off1 = dict_offs[idx + 1];
-                    let sptr = dict.bytes.add(off0 as usize);
-                    *slot = vstr_make_inline(sift_pg_base::guard::opt_slice(sptr.cast(), (off1 - off0) as usize));
+                    *slot = vstr_make_inline(&dict_bytes[dict_offs[idx] as usize..dict_offs[idx + 1] as usize]);
                 }
                 let v0 = CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
                     data: sv0.cast(),
@@ -161,7 +159,7 @@ pub(crate) fn sift_r3_rs_agg_preagg_map_injective<E, V, P>(
                     r#type: SVEC_STRVIEW,
                     ..Default::default()
                 })?;
-                ptr::write(outv_arr.add(slot0), v0);
+                *outv_slot = v0;
                 let keep_sl = opt_slice_mut(keep, VEC_WORDS + 1);
                 keep_sl.fill(0);
                 if filter_dict {
@@ -206,8 +204,8 @@ pub(crate) fn sift_r3_rs_agg_preagg_map_injective<E, V, P>(
                     }
                 }
                 for &ki in kidx.iter().take(nk) {
-                    let ks = sift_pg_base::guard::opt_slice(key_slot_arr, ki + 1)[ki] as usize;
-                    let vp = sift_pg_base::guard::opt_slice(out_arr, ks + 1)[ks];
+                    let ks = opt_slice(key_slot_arr, ki + 1)[ki] as usize;
+                    let vp = opt_slice(out_arr, ks + 1)[ks];
                     if (&*vp).ty() == SVEC_DATUM {
                         inj = false;
                         break;
@@ -224,28 +222,29 @@ pub(crate) fn sift_r3_rs_agg_preagg_map_injective<E, V, P>(
                             bits &= bits - 1;
                             row_cells.clear();
                             for &ki in kidx.iter().take(nk) {
-                                let ks = sift_pg_base::guard::opt_slice(key_slot_arr, ki + 1)[ki] as usize;
-                                let v = &*sift_pg_base::guard::opt_slice(out_arr, ks + 1)[ks];
+                                let ks = opt_slice(key_slot_arr, ki + 1)[ki] as usize;
+                                let v = &*opt_slice(out_arr, ks + 1)[ks];
                                 let ok = v.all_valid
-                                    || ((sift_pg_base::guard::opt_slice(v.valid_mut_ptr(), (r >> 6) + 1)[r >> 6]
-                                        >> (r & 63))
-                                        & 1)
-                                        != 0;
+                                    || ((opt_slice(v.valid_mut_ptr(), (r >> 6) + 1)[r >> 6] >> (r & 63)) & 1) != 0;
                                 if !ok {
                                     row_cells.push(InjKeyCell::Null);
                                 } else if v.ty() == SVEC_STRVIEW {
                                     let sv_p: *const CSiftStrView = v.data_mut_ptr().cast();
-                                    let sv = sift_pg_base::guard::opt_slice(sv_p, r + 1)[r];
+                                    let sv = opt_slice(sv_p, r + 1)[r];
                                     row_cells.push(InjKeyCell::Bytes(sv.as_bytes().to_vec()));
                                 } else {
+                                    let bytes = opt_slice(v.data_mut_ptr(), (r + 1) * 8);
                                     let val = if v.ty() == SVEC_F64 {
-                                        distinct_f64_bits(ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r)))
+                                        distinct_f64_bits(u64::from_ne_bytes(
+                                            bytes[r * 8..r * 8 + 8].try_into().unwrap(),
+                                        ))
                                     } else if v.ty() == SVEC_I32 {
-                                        i64::from(ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r))) as u64
+                                        i64::from(i32::from_ne_bytes(bytes[r * 4..r * 4 + 4].try_into().unwrap()))
+                                            as u64
                                     } else if v.ty() == SVEC_BOOL {
-                                        u64::from(*v.data_mut_ptr().cast::<u8>().add(r))
+                                        u64::from(bytes[r])
                                     } else {
-                                        ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r))
+                                        u64::from_ne_bytes(bytes[r * 8..r * 8 + 8].try_into().unwrap())
                                     };
                                     row_cells.push(InjKeyCell::Scalar(val));
                                 }

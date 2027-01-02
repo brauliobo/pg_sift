@@ -38,7 +38,7 @@ use sift_f2_agg::preagg::plan_live::{collect_live_delta_masks, find_dict_str_cod
 use sift_f2_preagg::wire::SIFT_PM_IS_FLOAT;
 use sift_f2_preagg::{DimKind, trunc_stride};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::zero::FromZeros;
@@ -673,21 +673,23 @@ pub(super) fn append_live_row(
             }
         }
         let naggs = (&*pa.spec).calls.len();
+        let aggs = opt_slice(pa.pb.agg, naggs);
+        let dist_dicts = opt_slice_mut(pa.pb.dist_dict, naggs);
         for d in 0..(cd.ndistinct as usize) {
             if ((reads.dist >> (d as u32)) & 1) == 0 {
                 continue;
             }
             let slot = if cd.bin_meas != 0 { d * (SIFT_PAG_NBINS + 1) + bin } else { d };
             let rref = &mut *base.add(cd.dist_offset(slot)).cast::<SiftPreaggDistRef>();
-            let agg_j = opt_slice(pa.pb.agg, naggs).iter().position(|ab| ab.src == ASRC_DIST && ab.idx == d as i32);
+            let agg_j = aggs.iter().position(|ab| ab.src == ASRC_DIST && ab.idx == d as i32);
             let dleaf = c_int::from(cd.dist_leaf[d]);
             let (mut x, mut is_null) = (0i64, false);
             let dict_dist_j = agg_j.filter(|&j| {
-                let dk = (*pa.pb.agg.add(j)).dist_kind as u8;
+                let dk = aggs[j].dist_kind as u8;
                 dk == SIFT_PDIM_DICT32 || dk == 19
             });
             if let Some(j) = dict_dist_j {
-                let kd = &mut *pa.pb.dist_dict.add(j);
+                let kd = &mut dist_dicts[j];
                 if !live_dict_code(o, v, dleaf, row, kd, dict_cx, &mut x, &mut is_null)? {
                     return Ok(false);
                 }

@@ -9,6 +9,7 @@ use crate::preagg::elem_month::{
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::ffi::c_int;
 use core::ptr;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
@@ -240,9 +241,11 @@ pub fn sift_agg_preagg_elem_bind_cube(
         let date_source = if ebr.cal_stride != 0 { ebr.cal_date_source } else { true };
         let ndims = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let cols = or.columns();
+        let pred_dims = opt_slice_mut(ebr.pred_dim, preds.len());
+        let pred_nf_dims = opt_slice(pbr.pred_nf_dim, preds.len());
         for (k, pk) in preds.iter().enumerate() {
-            *ebr.pred_dim.add(k) = -1;
-            let nf_set = *pbr.pred_nf_dim.add(k) >= 0;
+            pred_dims[k] = -1;
+            let nf_set = pred_nf_dims[k] >= 0;
             let implied = sift_f2e_pg_bms_is_member(k as c_int, pbr.implied);
             if nf_set || implied {
                 continue;
@@ -257,25 +260,23 @@ pub fn sift_agg_preagg_elem_bind_cube(
                         && sift_agg_preagg_pred_on_dim(def, PredView::new(pk), u32::from(cd.dim_kind[d]))
                     {
                         let rank = cal_dim_rank(cd.dim_kind[d]);
-                        let cur = *ebr.pred_dim.add(k);
-                        if cur < 0 || rank < best_rank {
-                            *ebr.pred_dim.add(k) = d as c_int;
+                        if pred_dims[k] < 0 || rank < best_rank {
+                            pred_dims[k] = d as c_int;
                             best_rank = rank;
                         }
                     }
                 }
             }
-            if *ebr.pred_dim.add(k) < 0 {
+            if pred_dims[k] < 0 {
                 let mut partial_month = false;
                 if leaf >= 0 {
                     let def = &cols[pcol as usize];
                     for d in 0..ndims {
-                        if c_int::from(cd.dim_leaf[d]) == leaf {
-                            if sift_agg_preagg_pred_partial_month_dim(def, PredView::new(pk), u32::from(cd.dim_kind[d]))
-                            {
-                                partial_month = true;
-                                break;
-                            }
+                        if c_int::from(cd.dim_leaf[d]) == leaf
+                            && sift_agg_preagg_pred_partial_month_dim(def, PredView::new(pk), u32::from(cd.dim_kind[d]))
+                        {
+                            partial_month = true;
+                            break;
                         }
                     }
                 }
@@ -383,7 +384,8 @@ pub fn sift_agg_preagg_elem_cal_ok(
         if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g(), phys) {
             return Ok(false);
         }
-        let z = &*ebr.month_zones.add(or.g() as usize);
+        let gu = or.g() as usize;
+        let z = &opt_slice(ebr.month_zones, gu + 1)[gu];
         if z.nnull != 0 || !zone_has_int_range(z) {
             return Ok(false);
         }

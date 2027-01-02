@@ -36,36 +36,32 @@ pub fn sift_agg_map_budget_dominated(mr: &CMapPreagg<'_>, st: &CSiftPreaggStored
         let sup_ptr = st.plan_layout.cube.as_ptr();
         let sup_infos: Vec<PlanCubeInfo<'_>> = opt_slice(sup_ptr, nsup as usize).iter().map(cube_info).collect();
         let mut sub_infos: Vec<PlanCubeInfo<'_>> = Vec::new();
-        for i in 0..(mr.part_cache_n.max(0) as usize) {
-            let ce = &*mr.part_cache.add(i);
+        for ce in opt_slice(mr.part_cache, mr.part_cache_n.max(0) as usize) {
             if !ce.has_budget_rej || !ce.rej_all_blocks || ce.stored == crate::common::host_arg(st) {
                 continue;
             }
             let sub = if !ce.pb.pp.is_null() {
-                &raw const (*ce.pb.pp).cube[ce.pb.cube as usize]
+                Some(&(*ce.pb.pp).cube[ce.pb.cube as usize])
             } else if !ce.stored.is_null() && ce.rej_cube >= 0 {
                 let cst = &*ce.stored;
-                if ce.rej_cube < cst.plan_layout.ncubes {
-                    cst.plan_layout.cube.as_ptr().add(ce.rej_cube as usize)
-                } else {
-                    ptr::null()
-                }
+                (ce.rej_cube < cst.plan_layout.ncubes).then(|| &cst.plan_layout.cube[ce.rej_cube as usize])
             } else {
-                ptr::null()
+                None
             };
-            if !sub.is_null() {
-                sub_infos.push(cube_info(&*sub));
+            if let Some(sub) = sub {
+                sub_infos.push(cube_info(sub));
             }
         }
+        let preds = mr.run.preds();
         let npred = mr.run.npred().max(0) as usize;
         if npred <= STACK_PCOLS_CAP {
             let mut pcols = [0i32; STACK_PCOLS_CAP];
-            for (k, slot) in pcols.iter_mut().enumerate().take(npred) {
-                *slot = (*mr.run.preds().as_ptr().add(k)).col;
+            for (slot, p) in pcols.iter_mut().zip(preds.iter().take(npred)) {
+                *slot = p.col;
             }
             budget_dominated_eval(&sup_infos, &sub_infos, &pcols[..npred])
         } else {
-            let pcols: Vec<i32> = (0..npred).map(|k| (*mr.run.preds().as_ptr().add(k)).col).collect();
+            let pcols: Vec<i32> = preds.iter().take(npred).map(|p| p.col).collect();
             budget_dominated_eval(&sup_infos, &sub_infos, &pcols)
         }
     }
@@ -155,7 +151,7 @@ pub(crate) fn map_preopen_budget_rejects_rs(
                     {
                         let mut in_ov = None;
                         if exact_opt.is_none() && ld == 0 && mr.dim_ctx.mem_in_pred >= 0 {
-                            let p = &*mr.run.preds().as_ptr().add(mr.dim_ctx.mem_in_pred as usize);
+                            let p = &mr.run.preds()[mr.dim_ctx.mem_in_pred as usize];
                             in_ov = crate::map::dim::sift_agg_map_in_zone_bounds(p, &z);
                         }
                         let mz = preopen_mem_zone_eval(
