@@ -119,14 +119,10 @@ pub extern "C" fn sift_ux_should_emit_build(
 pub extern "C" fn sift_ux_should_emit_timing(elapsed_us: i64) -> bool {
     took_long(elapsed_us, quiet_build_notice())
 }
-/// # Safety
-/// `buf` is writable for `len` bytes.
 unsafe fn write_out(buf: *mut c_char, len: usize, text: &str) -> *const c_char {
     write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, text.as_bytes());
     buf
 }
-/// # Safety
-/// As `write_out`, and `op` is null or a live operation.
 unsafe fn summary_line(
     buf: *mut c_char,
     len: usize,

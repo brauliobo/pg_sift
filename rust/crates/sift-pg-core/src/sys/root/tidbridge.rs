@@ -163,10 +163,8 @@ impl<'a> BridgeBuilder<'a> {
     fn open_sb(&mut self, sb: u32) -> Result<u32, SiftError> {
         unsafe {
             let mut i = self.br.hot_sb;
-            if i != NONE {
-                if (*self.br.sbs.add(i as usize)).sb == sb {
-                    return Ok(i);
-                }
+            if i != NONE && self.pools().sbs[i as usize].sb == sb {
+                return Ok(i);
             }
             i = Slots::borrow(&mut self.br.sb_map).find(sb);
             if i == NONE {
@@ -175,7 +173,7 @@ impl<'a> BridgeBuilder<'a> {
                 i = self.br.nsbs;
                 map_put(self.br.mcxt.as_ref(), &mut self.br.sb_map, sb, i)?;
                 self.br.nsbs += 1;
-                *self.br.sbs.add(i as usize) = SiftTidBridgeSB {
+                self.pools().sbs[i as usize] = SiftTidBridgeSB {
                     sb,
                     first_page_idx: 0,
                     page_mask: [0; SIFT_PAGEMASK_WORDS],
@@ -200,7 +198,7 @@ impl<'a> BridgeBuilder<'a> {
             let i = self.br.npages;
             map_put(self.br.mcxt.as_ref(), &mut self.br.page_map, blk, i)?;
             self.br.npages += 1;
-            *self.br.pblk.add(i as usize) = blk;
+            opt_slice_mut(self.br.pblk, self.br.npages as usize)[i as usize] = blk;
             Ok(i)
         }
     }
@@ -213,15 +211,17 @@ impl<'a> BridgeBuilder<'a> {
                 self.br.array_cap = new_cap;
             }
             let i = self.alloc_page_slot(blk)?;
-            *self.br.pages.add(i as usize) = SiftTidBridgePage {
+            let off = self.br.array_len as usize;
+            self.br.array_len += SIFT_TIDP_ARRAY_MAX as u32;
+            let pool = self.pools();
+            pool.pages[i as usize] = SiftTidBridgePage {
                 kind: SIFT_TIDP_ARRAY,
                 n: 0,
                 page_in_sb: page_of(blk) as u16,
-                payload_off: self.br.array_len,
+                payload_off: off as u32,
                 side_off: 0,
             };
-            self.br.array_pool.add(self.br.array_len as usize).write_bytes(0, SIFT_TIDP_ARRAY_MAX);
-            self.br.array_len += SIFT_TIDP_ARRAY_MAX as u32;
+            pool.offsets[off..off + SIFT_TIDP_ARRAY_MAX].fill(0);
             Ok(i)
         }
     }
@@ -231,23 +231,21 @@ impl<'a> BridgeBuilder<'a> {
                 .reserve_one(&mut self.br.bm_cap)?;
             let idx = self.br.bm_len;
             self.br.bm_len += 1;
-            *self.br.bm_pool.add(idx as usize) = [0; SIFT_OFFMASK_WORDS];
+            self.pools().masks[idx as usize] = [0; SIFT_OFFMASK_WORDS];
             Ok(idx)
         }
     }
     fn new_bitmap_page(&mut self, blk: u32) -> Result<u32, SiftError> {
-        unsafe {
-            let bm = self.new_bitmap()?;
-            let i = self.alloc_page_slot(blk).inspect_err(|_| self.br.bm_len -= 1)?;
-            *self.br.pages.add(i as usize) = SiftTidBridgePage {
-                kind: SIFT_TIDP_BITMAP,
-                n: 0,
-                page_in_sb: page_of(blk) as u16,
-                payload_off: bm,
-                side_off: 0,
-            };
-            Ok(i)
-        }
+        let bm = self.new_bitmap()?;
+        let i = self.alloc_page_slot(blk).inspect_err(|_| self.br.bm_len -= 1)?;
+        self.pools().pages[i as usize] = SiftTidBridgePage {
+            kind: SIFT_TIDP_BITMAP,
+            n: 0,
+            page_in_sb: page_of(blk) as u16,
+            payload_off: bm,
+            side_off: 0,
+        };
+        Ok(i)
     }
     fn page_lossy(&mut self, sb_idx: u32, page: usize, rec: u32) {
         let pool = self.pools();
@@ -363,7 +361,7 @@ impl<'a> BridgeBuilder<'a> {
             HostArray::borrow(self.br.mcxt, &mut self.br.pending, self.br.npending as usize)
                 .reserve_one(&mut self.br.pending_cap)?;
             let idx = self.br.npending as usize;
-            *self.br.pending.add(idx) =
+            opt_slice_mut(self.br.pending, self.br.pending_cap as usize)[idx] =
                 SiftTidBridgePending { key, loc, score, seq: self.br.npending as u32, has, pad: 0 };
             self.br.npending += 1;
         }

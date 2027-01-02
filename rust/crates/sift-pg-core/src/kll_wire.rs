@@ -131,6 +131,7 @@ pub unsafe extern "C" fn sift_kll_decode(s: *mut SiftKll, blob: *const u8, len: 
         if items.is_null() {
             return false;
         }
+        let items_sl = sift_pg_base::guard::opt_slice_mut(items, cap as usize);
         let mut lvl = [0u32; KLL_MAX_LEVELS + 1];
         let (mut pos, mut off) = (cap - nitems, pre);
         for (l, slot) in lvl.iter_mut().enumerate().take(nlevels) {
@@ -139,7 +140,7 @@ pub unsafe extern "C" fn sift_kll_decode(s: *mut SiftKll, blob: *const u8, len: 
             *slot = pos;
             for _ in 0..c {
                 let bits = sift_abi::bytes::u64_at(bytes, off);
-                *items.add(pos as usize) = f64::from_bits(bits);
+                items_sl[pos as usize] = f64::from_bits(bits);
                 pos += 1;
                 off += 8;
             }
@@ -257,21 +258,16 @@ pub unsafe extern "C" fn sift_kll_spec_parse(
         let enforce_cap = cols.is_null();
         match KllSpecCol::parse_spec(opt_str, enforce_cap) {
             Ok(parsed) => {
-                let base = opt_str.as_ptr() as usize;
                 if !cols.is_null() {
                     let store = parsed.len().min(cap as usize);
-                    for (i, item) in parsed.iter().take(store).enumerate() {
-                        let off = item.raw_name.as_ptr() as usize - base;
-                        ptr::write(
-                            cols.add(i),
-                            SiftKllSpecCol {
-                                name: opt.add(off),
-                                len: item.raw_name.len() as u32,
-                                k: item.k,
-                                kll: item.is_kll,
-                                quoted: item.quoted,
-                            },
-                        );
+                    for (slot, item) in sift_pg_base::guard::opt_slice_mut(cols, store).iter_mut().zip(parsed.iter()) {
+                        *slot = SiftKllSpecCol {
+                            name: item.raw_name.as_ptr().cast(),
+                            len: item.raw_name.len() as u32,
+                            k: item.k,
+                            kll: item.is_kll,
+                            quoted: item.quoted,
+                        };
                     }
                 }
                 *n = parsed.len() as u32;

@@ -39,12 +39,8 @@ impl Finalize<'_> {
         let br = &mut *self.0;
         unsafe {
             let npages = br.npages as usize;
-            let (old_pages, old_pblk, old_arr, old_bm) = (
-                opt_slice(br.pages, npages),
-                opt_slice(br.pblk, npages),
-                opt_slice(br.array_pool, br.array_len as usize),
-                opt_slice(br.bm_pool, br.bm_len as usize),
-            );
+            let (_, old_pages, old_arr, old_bm) = bridge_slices(br);
+            let old_pblk = opt_slice(br.pblk, npages);
             let mut order = Vec::with_capacity(npages);
             let (mut narray, mut nbm) = (0u32, 0u32);
             for (i, (p, &blk)) in old_pages.iter().zip(old_pblk.iter()).enumerate() {
@@ -129,15 +125,8 @@ impl Finalize<'_> {
                         ord => ord,
                     });
                 }
-                (
-                    opt_slice(br.sbs, br.nsbs as usize),
-                    opt_slice(br.pages, br.npages as usize),
-                    opt_slice(br.array_pool, br.array_len as usize),
-                    opt_slice(br.bm_pool, br.bm_len as usize),
-                    pend,
-                    opt_slice_mut(br.scores, side),
-                    opt_slice_mut(br.rowlocs, side),
-                )
+                let (sbs, pages, arr, bm) = bridge_slices(br);
+                (sbs, pages, arr, bm, pend, opt_slice_mut(br.scores, side), opt_slice_mut(br.rowlocs, side))
             };
             for e in pending.iter() {
                 let (st, pg_idx, rank) = locate_tid(sbs, pages, arr, bm, SIFT_SB_SHIFT, e.key);
@@ -160,9 +149,12 @@ pub unsafe extern "C" fn sift_tidbridge_probe_sb(br: *const SiftTidBridge, sb: u
         let Some(br) = br.as_ref() else {
             return ptr::null();
         };
-        let sbs = opt_slice(br.sbs, br.nsbs as usize);
+        let sbs = bridge_slices(br).0;
         find_sb(sbs, sb).map_or(ptr::null(), |idx| &raw const sbs[idx])
     }
+}
+fn bridge_scores(br: &SiftTidBridge) -> &[f32] {
+    unsafe { opt_slice(br.scores, br.ntids as usize) }
 }
 pub unsafe extern "C" fn sift_tidbridge_probe_tid(br: *const SiftTidBridge, key: u64, score: *mut f32) -> SiftTidProbe {
     unsafe {
@@ -172,7 +164,7 @@ pub unsafe extern "C" fn sift_tidbridge_probe_tid(br: *const SiftTidBridge, key:
         let (sbs, pages, arr, bm) = bridge_slices(br);
         let (st, pg_idx, rank) = locate_tid(sbs, pages, arr, bm, SIFT_SB_SHIFT, key);
         if st == TidProbeState::Exact && !score.is_null() && !br.scores.is_null() {
-            *score = *br.scores.add((pages[pg_idx].side_off + rank) as usize);
+            *score = bridge_scores(br)[(pages[pg_idx].side_off + rank) as usize];
         }
         to_c_probe(st)
     }
@@ -190,7 +182,8 @@ pub unsafe extern "C" fn sift_tidbridge_rowloc(br: *const SiftTidBridge, key: u6
         if st != TidProbeState::Exact {
             return false;
         }
-        *out = *br.rowlocs.add((pages[pg_idx].side_off + rank) as usize);
+        let idx = (pages[pg_idx].side_off + rank) as usize;
+        *out = opt_slice(br.rowlocs, idx + 1)[idx];
         true
     }
 }
@@ -228,9 +221,7 @@ pub unsafe extern "C" fn sift_tidbridge_finalize(br: *mut SiftTidBridge) {
         br.finalized = true;
         let (min_tid, max_tid, bloom) = {
             let sbs = opt_slice_mut(br.sbs, br.nsbs as usize);
-            let pages = opt_slice(br.pages, br.npages as usize);
-            let arr = opt_slice(br.array_pool, br.array_len as usize);
-            let bm = opt_slice(br.bm_pool, br.bm_len as usize);
+            let (_, pages, arr, bm) = bridge_slices(br);
             index_superblocks(sbs, pages, arr, bm, SIFT_SB_SHIFT, br.min_tid, br.max_tid)
         };
         br.min_tid = min_tid;
@@ -285,7 +276,7 @@ pub unsafe extern "C" fn sift_tidbridge_granule_may_match(
         let Some(br) = br.as_ref() else {
             return false;
         };
-        let sbs = opt_slice(br.sbs, br.nsbs as usize);
+        let sbs = bridge_slices(br).0;
         granule_may_match(sbs, SIFT_SB_SHIFT, br.min_tid, br.max_tid, br.blk_bloom_union, tid_min, tid_max, blk_bloom)
     }
 }
@@ -311,7 +302,7 @@ pub unsafe extern "C" fn sift_tidbridge_probe_vec(
             opt_slice(tid, nu),
             if live.is_null() { None } else { Some(opt_slice(live, nwords)) },
             opt_slice_mut(live_out, nwords),
-            if br.scores.is_null() { None } else { Some(opt_slice(br.scores, br.ntids as usize)) },
+            if br.scores.is_null() { None } else { Some(bridge_scores(br)) },
             if score_out.is_null() || br.scores.is_null() { None } else { Some(opt_slice_mut(score_out, nu)) },
         );
         probe_vec_slices(sbs, pages, arr, bm, scores_in, SIFT_SB_SHIFT, tids, live_in, out_bits, scores_out)

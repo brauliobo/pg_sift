@@ -121,7 +121,7 @@ fn row_slice(bytes: &[u8], idx: u32, w: u32) -> &[u8] {
 }
 #[inline(always)]
 pub(crate) unsafe fn load_mask4(m: *const u64) -> [u64; 4] {
-    if m.is_null() { [u64::MAX; 4] } else { unsafe { [*m, *m.add(1), *m.add(2), *m.add(3)] } }
+    if m.is_null() { [u64::MAX; 4] } else { unsafe { crate::guard::opt_slice(m, 4).try_into().unwrap_or([0; 4]) } }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(always)]

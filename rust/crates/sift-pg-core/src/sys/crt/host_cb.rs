@@ -94,14 +94,16 @@ ast_read_fn! {
     length(list: *const PgList) => if list.is_null() { 0 } else { (*list.cast::<pg::List>()).length as u64 };
     nth(list: *const PgList, index: i64) => {
         let l = &*list.cast::<pg::List>();
-        (*l.elements.add(index as usize)).ptr_value.addr() as u64
+        sift_pg_base::guard::opt_slice(l.elements, l.length.max(0) as usize)[index as usize].ptr_value.addr() as u64
     };
     rte(node: *const PgNode, other: u32) => {
         let rt = (*node.cast::<pg::Query>()).rtable;
         if rt.is_null() || other == 0 {
             0
         } else {
-            (*(*rt).elements.add((other - 1) as usize)).ptr_value.addr() as u64
+            sift_pg_base::guard::opt_slice((*rt).elements, (*rt).length.max(0) as usize)[(other - 1) as usize]
+                .ptr_value
+                .addr() as u64
         }
     };
     has_sortref(id: u32, list: *const PgList) => u64::from(!pg::get_sortgroupref_clause_noerr(id, list.cast_mut().cast()).is_null());

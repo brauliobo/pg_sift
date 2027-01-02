@@ -29,9 +29,9 @@ impl<'a, T> HostArray<'a, T> {
     fn append_slot(mut self, cap: &mut i64, val: T) -> Result<&'a mut T, SiftError> {
         self.reserve_one(cap)?;
         unsafe {
-            let slot = self.storage.add(self.len);
-            slot.write(val);
-            Ok(&mut *slot)
+            let slot = &mut opt_slice_mut(*self.storage, *cap as usize)[self.len];
+            *slot = val;
+            Ok(slot)
         }
     }
 }
@@ -46,11 +46,8 @@ impl<'a> FilterBuilder<'a> {
     fn open_sb(&mut self, sb: u32) -> Result<usize, SiftError> {
         let f = &mut *self.0;
         unsafe {
-            if f.nsb > 0 {
-                let last = &*f.sb.add((f.nsb - 1) as usize);
-                if last.sb == sb {
-                    return Ok(f.nsb as usize - 1);
-                }
+            if f.nsb > 0 && FilterRows::borrow(f).sbs[f.nsb as usize - 1].sb == sb {
+                return Ok(f.nsb as usize - 1);
             }
             let init = SiftFilterSB {
                 sb,
@@ -89,7 +86,7 @@ impl<'a> FilterBuilder<'a> {
             self.0.tuples += count;
             self.0.exact_pages += 1;
         }
-        let fs = unsafe { &mut *self.0.sb.add(sb) };
+        let fs = unsafe { &mut opt_slice_mut(self.0.sb, self.0.nsb as usize)[sb] };
         fs.pages[page / 64] |= bit;
         if lossy {
             fs.lossy[page / 64] |= bit;
@@ -134,7 +131,7 @@ pub unsafe extern "C" fn sift_filter_sb(f: *const SiftFilter, sb: u32) -> *const
         let Some(filt) = f.as_ref() else {
             return ptr::null();
         };
-        let sbs = opt_slice(filt.sb, filt.nsb.max(0) as usize);
+        let sbs = FilterRows::borrow(filt).sbs;
         match sbs.binary_search_by_key(&sb, |e| e.sb) {
             Ok(idx) => &raw const sbs[idx],
             Err(_) => ptr::null(),
@@ -175,7 +172,7 @@ pub unsafe extern "C" fn sift_filter_block(
         if out_sl.is_empty() {
             return;
         }
-        let rows = opt_slice(filt.row, filt.nrow.max(0) as usize);
+        let rows = FilterRows::borrow(filt).rows;
         filter_extract_block(&sb.pages, &sb.lossy, sb.row, rows, b as usize, SIFT_BLK_PAGES, out_sl);
     }
 }

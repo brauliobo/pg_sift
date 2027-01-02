@@ -37,11 +37,11 @@ impl CShmArena {
         self.used += need;
         self.high_water = self.high_water.max(self.used);
         unsafe {
-            let p = self.base.add(off);
+            let dst = &mut opt_slice_mut(self.base, self.cap)[off..off + n];
             if zero {
-                p.write_bytes(0, n);
+                dst.fill(0);
             }
-            p.cast()
+            dst.as_mut_ptr().cast()
         }
     }
     /// `n` zero values.
@@ -116,16 +116,9 @@ pub unsafe extern "C" fn sift_err_fill(err: *mut CShmErr, code: u32, arg0: u32, 
     err.arg0 = arg0;
     err.arg1 = arg1;
     if !msg.is_null() {
-        let cap = err.msg.len() - 1;
-        let mut n = 0usize;
-        for idx in 0..cap {
-            let b = unsafe { *msg.cast::<u8>().add(idx) };
-            if b == 0 {
-                break;
-            }
-            err.msg[idx] = b;
-            n = idx + 1;
-        }
+        let src = unsafe { sift_pg_base::guard::opt_cstr_bytes(msg) };
+        let n = src.len().min(err.msg.len() - 1);
+        err.msg[..n].copy_from_slice(&src[..n]);
         err.msg[n] = 0;
     }
 }

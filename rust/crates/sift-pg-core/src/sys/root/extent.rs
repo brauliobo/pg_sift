@@ -57,7 +57,7 @@ impl<'a> ReleaseExtents<'a> {
             }
         }
         unsafe {
-            sift_pg_base::guard::write_slice(self.data.add(old), src);
+            sift_pg_base::guard::opt_slice_mut(*self.data, total as usize)[old..].copy_from_slice(src);
         }
         *self.len = total;
         Ok(())

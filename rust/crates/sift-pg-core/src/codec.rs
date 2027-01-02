@@ -62,7 +62,8 @@ pub unsafe extern "C" fn sift_fsst_encode(t: *const SiftFsst, s: *const c_char, 
         }
         let tbl = &*t;
         let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
-        encode(tbl, bytes, false, |i, b| out.add(i).write(b)).1
+        let out_sl = sift_pg_base::guard::opt_slice_mut(out, len as usize * 2);
+        encode(tbl, bytes, false, |i, b| out_sl[i] = b).1
     }
 }
 pub unsafe extern "C" fn sift_fsst_encode_safe_prefix(
@@ -79,7 +80,8 @@ pub unsafe extern "C" fn sift_fsst_encode_safe_prefix(
         }
         let tbl = &*t;
         let bytes = sift_pg_base::guard::opt_slice(prefix.cast::<u8>(), plen as usize);
-        let (consumed, written) = encode(tbl, bytes, true, |i, b| out.add(i).write(b));
+        let out_sl = sift_pg_base::guard::opt_slice_mut(out, plen as usize * 2);
+        let (consumed, written) = encode(tbl, bytes, true, |i, b| out_sl[i] = b);
         sift_pg_base::guard::write_opt(raw_len, consumed);
         written
     }
@@ -183,23 +185,24 @@ pub unsafe extern "C" fn sift_fsst_decode_strs(
         }
         let tbl = &*t;
         let offs = sift_pg_base::guard::opt_slice(off, n as usize + 1);
+        let outoff_sl = sift_pg_base::guard::opt_slice_mut(outoff, n as usize + 1);
+        let out_sl = sift_pg_base::guard::opt_slice_mut(out, cap as usize);
         let mut o = 0usize;
         for i in 0..n as usize {
-            let s = offs[i];
-            let e = offs[i + 1];
+            let (s, e) = (offs[i], offs[i + 1]);
             if e < s {
                 return false;
             }
-            let bytes = crate::guard::opt_slice(enc.add(s as usize), (e - s) as usize);
+            let bytes = &crate::guard::opt_slice(enc, e as usize)[s as usize..e as usize];
             let remaining = cap - o as u64;
             let checked = (8 * u64::from(e - s) + FSST_SLACK as u64 > remaining).then_some(remaining);
-            let Some(next) =
-                decode_run(tbl, bytes, checked, |i, sym| out.add(o + i).cast::<[u8; FSST_SYMBOL_BYTES]>().write(sym))
-            else {
+            let Some(next) = decode_run(tbl, bytes, checked, |i, sym| {
+                out_sl[o + i..o + i + FSST_SYMBOL_BYTES].copy_from_slice(&sym);
+            }) else {
                 return false;
             };
             o += next;
-            outoff.add(i + 1).write(o as u32);
+            outoff_sl[i + 1] = o as u32;
         }
         true
     }

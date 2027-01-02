@@ -228,7 +228,8 @@ fn read_or_skip(sp: &mut CSiftSpool<'_>, len: usize, mut dst: Option<&mut [u8]>)
         let mut read = 0usize;
         if plan.buf_len > 0 {
             if let Some(dst) = dst.as_deref_mut() {
-                sift_pg_base::guard::copy_opt(sp.buf.add(plan.buf_off), dst[..plan.buf_len].as_mut_ptr(), plan.buf_len);
+                let src = &sift_pg_base::guard::opt_slice(sp.buf, sp.sref.mem as usize)[plan.buf_off..][..plan.buf_len];
+                dst[..plan.buf_len].copy_from_slice(src);
             }
             sp.pos += plan.buf_len as u64;
             read += plan.buf_len;
@@ -247,7 +248,8 @@ fn read_or_skip(sp: &mut CSiftSpool<'_>, len: usize, mut dst: Option<&mut [u8]>)
                 let n = arena_len.min(SPOOL_BLOCK_DATA - off);
                 let block = arena.block(sp.block);
                 if let Some(dst) = dst.as_deref_mut() {
-                    let src = sift_pg_base::guard::opt_slice(block.data.get().cast::<u8>().add(off), n);
+                    let src =
+                        &sift_pg_base::guard::opt_slice(block.data.get().cast::<u8>(), SPOOL_BLOCK_DATA)[off..off + n];
                     dst[read..read + n].copy_from_slice(src);
                 }
                 sp.pos += n as u64;
@@ -490,7 +492,8 @@ pub fn spool_write_try(sp: &mut CSiftSpool<'_>, src: &[u8]) -> Result<(), SiftEr
                     sp.cap = plan.grow_cap;
                 }
                 if mem > 0 {
-                    sift_pg_base::guard::copy_opt(src.as_ptr(), sp.buf.add(sp.sref.mem as usize), mem);
+                    let at = sp.sref.mem as usize;
+                    sift_pg_base::guard::opt_slice_mut(sp.buf, sp.cap)[at..at + mem].copy_from_slice(&src[..mem]);
                     sp.sref.mem += mem as u64;
                 }
             }

@@ -36,9 +36,14 @@ impl SiftKll {
         self.lvl[usize::from(self.nlevels)] - self.lvl[0]
     }
 
+    pub(crate) fn items_mut(&mut self) -> &mut [f64] {
+        unsafe { opt_slice_mut(self.items, self.cap as usize) }
+    }
+
     // Only the suffix starting at lvl[0] contains initialized samples.
     pub(crate) fn levels(&self) -> KllLevels<'_> {
-        let values = unsafe { opt_slice(self.items.wrapping_add(self.lvl[0] as usize), self.retained() as usize) };
+        let values =
+            unsafe { &opt_slice(self.items, self.cap as usize)[self.lvl[0] as usize..][..self.retained() as usize] };
         KllLevels { sketch: self, values }
     }
 }
@@ -78,7 +83,9 @@ fn kll_regrow(s: &mut SiftKll, new_cap: u32) {
         let used = (s.lvl[usize::from(s.nlevels)] - s.lvl[0]) as usize;
         let delta = new_cap - s.cap;
         if used > 0 {
-            sift_pg_base::guard::copy_opt(s.items.add(s.lvl[0] as usize), p.add(new_cap as usize - used), used);
+            let start = s.lvl[0] as usize;
+            let src = &s.items_mut()[start..start + used];
+            opt_slice_mut(p, new_cap as usize)[new_cap as usize - used..].copy_from_slice(src);
         }
         if !s.items.is_null() {
             sift_host_free(s.items);
@@ -124,8 +131,7 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
         let par = ((s.parity_bits >> h) & 1) as usize;
         s.parity_bits ^= 1u64 << h;
         if h == 0 && !s.l0_sorted && sz > 1 {
-            let l0 = sift_pg_base::guard::opt_slice_mut(s.items.add(lo), sz);
-            sift_host::sort::sort_unstable_by(&mut l0[..], &mut |a, b| f64::total_cmp(a, b));
+            sift_host::sort::sort_unstable_by(&mut s.items_mut()[lo..lo + sz], &mut |a, b| f64::total_cmp(a, b));
         }
         if h + 1 == usize::from(s.nlevels) {
             s.nlevels += 1;
@@ -136,8 +142,9 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
         if picks_ptr.is_null() {
             return;
         }
-        let start = s.lvl[0] as usize;
-        let it = opt_slice_mut(s.items.add(start), s.retained() as usize);
+        let (start, ret) = (s.lvl[0] as usize, s.retained() as usize);
+        let (up_lo, up_sz) = (s.lvl[h + 1] as usize - start, (s.lvl[h + 2] - s.lvl[h + 1]) as usize);
+        let it = &mut s.items_mut()[start..start + ret];
         let lo = lo - start;
         let picks = opt_slice_mut(picks_ptr.cast::<MaybeUninit<f64>>(), count);
         let keep = if left != 0 { it[lo] } else { 0.0 };
@@ -146,8 +153,6 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
             slot.write(it[src_start + 2 * j]);
         }
         let picks = opt_slice(picks_ptr, count);
-        let up_lo = s.lvl[h + 1] as usize - start;
-        let up_sz = (s.lvl[h + 2] - s.lvl[h + 1]) as usize;
         let w0 = up_lo - count;
         let (mut p, mut u) = (0usize, 0usize);
         for w in w0..(w0 + count + up_sz) {
