@@ -1,5 +1,7 @@
 """Additional avoidable-unsafe & memory-safety UB gates (aa)-(ay) for rust-ffi-safety.py."""
 
+from __future__ import annotations
+
 from collections import Counter
 import re
 
@@ -156,6 +158,23 @@ PG_RETURN = re.compile(
 )
 DROP_PREFIX = re.compile(r"\blet\s+(?:_|Ok\s*\([^;=]*?\))\s*=\s*|\bmatches!\s*\(\s*")
 DROP_SUFFIX = re.compile(r"\.\s*(ok|is_ok|is_err|is_ok_and|unwrap_or(?:_else|_default)?)\s*\(")
+MATCH_DROP_START = re.compile(r"\bmatch\s+")
+MATCH_ERR_DROP = re.compile(r"\bErr\s*\(\s*_\w*\s*\)\s*=>\s*(?:false|None|0|Ok\s*\(\s*(?:false|None|0|\(\))\s*\)|\{\s*\})")
+CLEANUP_CALLEE = re.compile(
+    r"(?:close|free|delete|unlock|release|park|end|reset|destroy|drop|abort|leave|ereport|elog|warn|notice|progress|cleanup|cancel|detach)",
+    re.I,
+)
+CRITICAL_DROP_FILES = frozenset({
+    "rust/crates/sift-pg-agg-exec/src/abi/host_shims.rs",
+    "rust/crates/sift-pg-agg-exec/src/filter/eval.rs",
+    "rust/crates/sift-pg-table/src/leaf/lock/tier1.rs",
+    "rust/crates/sift-pg-table/src/leaf/lock_ops.rs",
+    "rust/crates/sift-pg-table/src/lock/row.rs",
+    "rust/crates/sift-pg-table/src/lock/tier1.rs",
+    "rust/crates/sift-pg-f2-storage/src/manifest/core_f2_wrap_mf.rs",
+    "rust/crates/sift-pg-f2-storage/src/manifest/mf/rt_tail.rs",
+    "rust/crates/sift-pg-runtime/src/root/col/dictcache.rs",
+})
 CAUGHT = set("pg_try pg_try_call try_pg c_try host_try host_out call_eb call_host call_host_ptr call_host_init host_result! guard guard_with".split())
 CALL_NAME = re.compile(r"(?:(\.)|([A-Z]\w*)::)?\b(\w+!?)(?:::<[^;(){}]*>)?\s*$")
 IMPL = re.compile(r"\b(?:impl|trait)\s*(?:<[^;{}]*?>\s*)?(?:\w+::)*([A-Z]\w*)[^;{}]*\{")
@@ -249,6 +268,16 @@ def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):
             continue
         if pos < len(prod) and prod[pos] != "?":
             call(pos)
+    for m in MATCH_DROP_START.finditer(prod):
+        pos = m.end()
+        while pos < len(prod) and prod[pos] not in "{;":
+            if prod[pos] == "(" and pos in pairs:
+                pos = pairs[pos]
+            pos += 1
+        if pos < len(prod) and prod[pos] == "{" and pos in pairs:
+            body = prod[pos + 1:pairs[pos]]
+            if MATCH_ERR_DROP.search(body):
+                call(pos)
 
 
 def check_dropped_pg_errors(root, audit, gates):
@@ -290,7 +319,8 @@ def check_dropped_pg_errors(root, audit, gates):
                 item = {"file": rel, "crate": crate, "line": line, "detail": f"{name}: {PG_DROP_DETAIL}"}
                 audit["dropped_pg_error"].append(item)
                 counts[crate] = counts.get(crate, 0) + 1
-                if counts[crate] > limits.get(crate, (0,))[0]:
+                critical_non_cleanup = rel in CRITICAL_DROP_FILES and not CLEANUP_CALLEE.search(name)
+                if critical_non_cleanup or counts[crate] > limits.get(crate, (0,))[0]:
                     gates["dropped_pg_error"].append(item)
             break
 

@@ -752,6 +752,7 @@ fn example() {
     metadata().unwrap_or_default();
     matches!(metadata(), Ok(Some(_)));
     let _ = metadata();
+    match metadata() { Ok(v) => v, Err(_) => None };
     let _ = metadata()?;
     let _ = other();
     if let Ok(x) = other() {}
@@ -770,13 +771,19 @@ fn example() {
 }
 """)
         gates, audit = scan_rust_safety(root)
-        assert [v["line"] for v in audit["dropped_pg_error"]] == [*range(3, 11), 19], audit["dropped_pg_error"]
+        assert [v["line"] for v in audit["dropped_pg_error"]] == [*range(3, 12), 20], audit["dropped_pg_error"]
         baseline = root / "scripts/check/rust-dropped-pg-error.baseline"
         baseline.parent.mkdir(parents=True, exist_ok=True)
-        baseline.write_text("sift-core\t9\n")
+        baseline.write_text("sift-core\t10\n")
         assert not scan_rust_safety(root)[0]["dropped_pg_error"]
-        baseline.write_text("sift-core\t8\n")
+        baseline.write_text("sift-core\t9\n")
         assert "?" in scan_rust_safety(root)[0]["dropped_pg_error"][0]["detail"]
+        crit = root / "rust/crates/sift-pg-table/src/leaf/lock_ops.rs"
+        crit.parent.mkdir(parents=True, exist_ok=True)
+        crit.write_text("fn get_xid() -> Result<u64, SiftError> { todo!() }\nfn bad() -> u64 { get_xid().unwrap_or(0) }\n")
+        baseline.write_text("sift-core\t10\nsift-pg-table\t99\n")
+        assert scan_rust_safety(root)[0]["dropped_pg_error"], "critical file must ignore crate baseline"
+        crit.unlink()
         helper.write_text("fn metadata() -> Result<Option<u32>, ParseError> { todo!() }")
         assert not scan_rust_safety(root)[1]["dropped_pg_error"]
         helper.unlink()
