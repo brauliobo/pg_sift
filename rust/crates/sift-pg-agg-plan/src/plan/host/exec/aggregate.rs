@@ -489,7 +489,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     SVEC_STRVIEW => native_datum_res(vec, row, sift_abi::pg::TEXTOID, col.scale)?,
                     _ => {
                         // SAFETY: the selected integer cell is valid and initialized.
-                        integer_datum(unsafe { vec.int_at(idx) }, col.typid, col.scale)?
+                        integer_datum(vec.int_at(idx), col.typid, col.scale)?
                     }
                 };
                 (value as u64, false)

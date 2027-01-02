@@ -197,6 +197,14 @@ unsafe extern "C" {
 }
 pub use crate::pg::externs::{sift_host_buffile_read_exact, sift_host_buffile_write};
 pub type Rows<'a> = sift_pg_base::pg::borrow::PgRef<'a, sift_pg_base::sys::pg::ReturnSetInfo>;
+pub fn rel_must_exist(oid: u32) -> Result<u32, SiftError> {
+    // SAFETY: `oid` is a plain PostgreSQL OID.
+    sift_pg_base::guard::host_out(0u32, |o, eb| unsafe { sift_cpg_rel_must_exist(oid, o, eb) })
+}
+pub fn srf_put(rsi: Rows<'_>, vals: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
+    // SAFETY: `Rows` borrows a live `ReturnSetInfo` for the duration of the SQL call.
+    sift_cpg_srf_put(unsafe { &*rsi.as_ptr() }, vals, nulls)
+}
 /// # Safety
 /// The call returns a set and no result is materialized for it yet.
 pub fn init_srf(fcinfo: &HostCallInfo) -> Result<Rows<'_>, SiftError> {

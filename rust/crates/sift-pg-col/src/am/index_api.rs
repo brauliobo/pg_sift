@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_col_leaf_name(idx: *mut HostRel, def: *const SiftC
     }
 }
 pub fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::PgNode {
-    let info = unsafe { cm_rel_info(idx.as_ptr()) };
+    let info = crate::am::relation_access::rel_info(idx);
     let indkeys = info.keys;
     let ha = unsafe { *indkeys.add((attno - 1) as usize) };
     #[cfg(feature = "testing")]

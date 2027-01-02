@@ -254,21 +254,15 @@ impl CSiftVec {
     }
 
     #[inline]
-    pub unsafe fn valid_at(&self, r: usize) -> bool {
-        if self.all_valid || self.valid.is_null() {
-            return true;
-        }
-        let word = unsafe { *self.valid.add(r >> 6) };
-        ((word >> (r & 63)) & 1) != 0
+    pub fn valid_at(&self, r: usize) -> bool {
+        self.valid_words().is_none_or(|words| words.get(r >> 6).is_some_and(|w| ((w >> (r & 63)) & 1) != 0))
     }
     #[inline]
-    pub unsafe fn int_at(&self, r: usize) -> i64 {
-        unsafe {
-            match self.r#type {
-                SVEC_I32 => i64::from(self.data.cast::<i32>().add(r).read_unaligned()),
-                SVEC_BOOL => i64::from(*self.data.cast::<u8>().add(r)),
-                _ => self.data.cast::<i64>().add(r).read_unaligned(),
-            }
+    pub fn int_at(&self, r: usize) -> i64 {
+        match self.r#type {
+            SVEC_I32 => self.i32s().and_then(|s| s.get(r)).copied().map_or(0, i64::from),
+            SVEC_BOOL => self.typed_slice::<u8>(true).and_then(|s| s.get(r)).copied().map_or(0, i64::from),
+            _ => self.typed_slice::<i64>(true).and_then(|s| s.get(r)).copied().unwrap_or(0),
         }
     }
 }

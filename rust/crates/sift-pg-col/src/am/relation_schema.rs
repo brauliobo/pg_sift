@@ -3,7 +3,7 @@ use crate::am::index_options::{
 };
 use crate::am::predicate_values::{sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try};
 use crate::am::relation_access::{
-    attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info, option_text, sift_r3_raise_err_try,
+    attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, option_text, sift_r3_raise_err_try,
 };
 use crate::host::agg::{sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid};
 use crate::host::f1::sift_col_row_key_on;
@@ -43,7 +43,7 @@ pub struct BuiltRelation<'a>(&'a mut CSiftColRel);
 fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Result<BuiltRelation<'a>, SiftError> {
     mcxt.switch(|| unsafe {
         let r = &mut *crate::common::palloc_array::<CSiftColRel>(1, true)?;
-        let info = cm_rel_info(index.as_ptr());
+        let info = crate::am::relation_access::rel_info(index);
         let (desc, natts) = (info.desc, info.natts as c_int);
         let ops = crate::common::col_ops_for_index(index)?;
         let format_flags = access::sift_cm_format_flags(ops.cast_mut());
@@ -333,7 +333,7 @@ pub fn sift_r3_rel_oid_format_try(indexoid: u32, serving: bool) -> Result<u16, S
         else {
             return Ok(0);
         };
-        let info = cm_rel_info(idx.as_ptr().cast());
+        let info = crate::am::relation_access::cm_rel_info(idx.as_ptr().cast());
         if !serving {
             host_out(0u16, |o, eb| access::sift_cm_diagnostic_major(idx.as_ptr().cast(), o, eb))
         } else if info.partitioned || !info.valid || crate::host::agg::sift_index_quarantined(idx.as_ptr().cast()) {

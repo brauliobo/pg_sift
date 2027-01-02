@@ -24,7 +24,7 @@ use sift_pg_sys::pg::pfree;
 
 pub fn cm_in_service_major(idx: &HostRel) -> Result<u16, SiftError> {
     unsafe {
-        let info = cm_rel_info(idx.as_ptr());
+        let info = crate::am::relation_access::rel_info(idx);
         if !info.is_col || crate::host::agg::sift_index_quarantined(idx.as_ptr()) {
             return Ok(0);
         }
@@ -35,7 +35,7 @@ pub fn cm_in_service_major(idx: &HostRel) -> Result<u16, SiftError> {
 
 pub fn cm_col_ops(idx: &HostRel) -> Result<*const c_void, SiftError> {
     unsafe {
-        let info = cm_rel_info(idx.as_ptr());
+        let info = crate::am::relation_access::rel_info(idx);
         if !info.cache.is_null() {
             return Ok(*(info.cache.cast::<*const c_void>()));
         }
@@ -46,7 +46,7 @@ pub fn cm_col_ops(idx: &HostRel) -> Result<*const c_void, SiftError> {
 pub fn sift_r3_conn_jrnl_covers_info_try(heap: &HostRel, index: &HostRel) -> Result<CJrnlCoversInfo, SiftError> {
     unsafe {
         let mut out = CJrnlCoversInfo::default();
-        let info = cm_rel_info(index.as_ptr());
+        let info = crate::am::relation_access::rel_info(index);
         out.index_ready = info.ready_and_live;
         out.indisvalid = info.valid;
         out.indislive = info.ready_and_live;
@@ -71,7 +71,7 @@ pub fn sift_r3_conn_jrnl_covers_info_try(heap: &HostRel, index: &HostRel) -> Res
         out.track_ctid = tctid;
         if major != COL_FORMAT2_MAJOR && !tctid {
             let key = crate::host::f1::row_key_attno_impl(index, heap)?;
-            if key > 0 && attribute_info(cm_rel_info(heap.as_ptr()).desc, key).not_null {
+            if key > 0 && attribute_info(crate::am::relation_access::rel_info(heap).desc, key).not_null {
                 out.key_not_null_validated =
                     host_out(false, |o, eb| access::sift_cm_not_null(u64::from(heap.oid()), i64::from(key), o, eb))?;
             }
@@ -264,7 +264,9 @@ pub fn sift_r3_conn_resolve_parent_rel_try(
             false
         };
         let fk_int = fk_ok
-            && crate::host::f1::sift_conn_integer_type(attribute_info(cm_rel_info(heap.as_ptr()).desc, fk).type_oid);
+            && crate::host::f1::sift_conn_integer_type(
+                attribute_info(crate::am::relation_access::rel_info(heap).desc, fk).type_oid,
+            );
         let err = crate::host::agg::sift_rs_col_conn_parent_err(fk_ok, fk_int, poid == hoid, true, true);
         if err != 0 {
             return Ok((err, None, 0));
@@ -272,7 +274,7 @@ pub fn sift_r3_conn_resolve_parent_rel_try(
         let raw = guard(|| table_open(poid, ACCESS_SHARE_LOCK))?;
         let parent =
             sift_pg_base::pg::OpenRel::from_open(raw).ok_or_else(|| SiftError::invariant("missing parent table"))?;
-        let plain = cm_rel_info(parent.as_ptr()).plain_heap;
+        let plain = crate::am::relation_access::cm_rel_info(parent.as_ptr().cast()).plain_heap;
         let key = if plain { get_attnum(poid, spec.parent_key) } else { 0 };
         let err = crate::host::agg::sift_rs_col_conn_parent_err(true, true, false, plain, key != 0);
         Ok((err, Some(parent), key))

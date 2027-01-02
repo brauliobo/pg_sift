@@ -11,7 +11,7 @@ use crate::host::types::{SIFT_TOMB_DELETE, SiftColUnitC, SiftTombC};
 use crate::leaves::testing;
 use crate::pg_prim::{
     sift_cpg_arg_i64_array, sift_cpg_col_open_index, sift_cpg_dir_read, sift_cpg_maint_lock, sift_cpg_maint_unlock,
-    sift_cpg_mcxt_current, sift_cpg_rel_must_exist, sift_cpg_srf_put, sift_cpg_tid_datum, sift_cpg_tomb_find_seg,
+    sift_cpg_mcxt_current, sift_cpg_tid_datum, sift_cpg_tomb_find_seg,
 };
 use crate::scope::journal::SiftConnStampC;
 use crate::test::misc::{TEST_ROW_EXCL as ROW_EXCL, wbuf_test_schema};
@@ -70,7 +70,7 @@ pub(super) fn scope_spec(idx: &sift_abi::HostRel, ord: i64) -> Result<(usize, &[
 }
 fn srf_put_nonnull(rsi: crate::pg_prim::Rows<'_>, vals: &[usize]) -> Result<(), SiftError> {
     let nulls = [false; 8];
-    unsafe { sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls) }
+    crate::pg_prim::srf_put(rsi, &vals, &nulls)
 }
 fn put_tomb_row(
     rsi: crate::pg_prim::Rows<'_>,
@@ -83,11 +83,10 @@ fn put_tomb_row(
     let blk = (key >> 16) as u32;
     let off = (key & 0xFFFF) as u16;
     let v = [sift_cpg_tid_datum(blk, off)?, xid as usize, cid as usize, kind as u32 as usize, flags as u32 as usize];
-    unsafe { sift_cpg_srf_put(&*rsi.as_ptr(), &v, &[false; 5]) }
+    crate::pg_prim::srf_put(rsi, &v, &[false; 5])
 }
 fn in_scope_eval_rs(fcinfo: &sift_abi::HostCallInfo, keys: &[i64]) -> Result<usize, SiftError> {
-    let mut indexoid = 0u32;
-    unsafe { host_result!(sift_cpg_rel_must_exist(fcinfo.args().value::<u32>(0), &mut indexoid)) }?;
+    let indexoid = crate::pg_prim::rel_must_exist(fcinfo.args().value::<u32>(0))?;
     if fcinfo.args().is_null(2) {
         return Ok(0);
     }

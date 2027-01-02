@@ -1,6 +1,6 @@
 use super::ffi;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_r3_proj_quote_ident, sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, sift_r3_proj_quote_ident, sift_r3_raise_err_try,
 };
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
@@ -155,7 +155,7 @@ pub(super) fn relation_column(
                 ),
             )?;
         }
-        let aq = attribute_info(cm_rel_info(rel.as_ptr()).desc, att);
+        let aq = attribute_info(crate::am::relation_access::rel_info(rel).desc, att);
         if !aq.not_null && !sv.has_joined {
             raise_err(
                 2,
@@ -186,7 +186,7 @@ pub(super) fn open_table_and_cols(
             )?;
         }
         let rel = super::decl::open_scope_table(roid)?;
-        if !cm_rel_info(rel.as_ptr()).plain_heap {
+        if !crate::am::relation_access::cm_rel_info(rel.as_ptr().cast()).plain_heap {
             raise_err(
                 2,
                 &format!("scope \"{kn}\": \"{rn}\" is not a plain heap table"),
@@ -333,7 +333,7 @@ pub fn scope_relation_rs(
         }
         let (rel, member, scope_key) = open_table_and_cols(heap, spec, 0)?;
         if let Some(names) = sv.columns() {
-            let iinfo = cm_rel_info(index.as_ptr());
+            let iinfo = crate::am::relation_access::rel_info(index);
             let natts = iinfo.natts as usize;
             let mut seen = std::vec![false; natts.max(1)];
             let mut seen_key = false;
@@ -418,7 +418,7 @@ pub unsafe extern "C" fn sift_scope_relation(
 }
 pub(super) fn col_is_text(index: &HostRel, spec: &SiftScopeSpec, key: bool) -> Result<bool, SiftError> {
     let sv = read_spec(spec, 0);
-    let hoid = unsafe { cm_rel_info(index.as_ptr()) }.heap_oid;
+    let hoid = crate::am::relation_access::rel_info(index).heap_oid;
     let roid = crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true)?;
     if roid == 0 {
         return Ok(false);

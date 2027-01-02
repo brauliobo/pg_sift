@@ -277,7 +277,7 @@ fn follow_references(ch: &NameChange) -> Result<(), SiftError> {
             let (mut heap, mut identity) = (None, None);
             if is_derived {
                 // SAFETY: `index` is open.
-                let heap_oid = unsafe { crate::am::relation_access::cm_rel_info(index.as_ptr()) }.heap_oid;
+                let heap_oid = unsafe { crate::am::relation_access::cm_rel_info(index.as_ptr().cast()) }.heap_oid;
                 let h = OpenRel::<HostRel>::open(heap_oid, LockMode::ACCESS_SHARE)?;
                 identity = capture_derived(&h, &index)?;
                 heap = Some(h);

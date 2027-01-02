@@ -1,4 +1,4 @@
-use crate::am::relation_access::{attribute_info, cm_rel_info, sift_cpg_srf_put};
+use crate::am::relation_access::{attribute_info, sift_cpg_srf_put};
 use crate::host::types::{BisectSlotC, SiftCBisectC, SiftCBisectSlotsC, SiftLeafClust};
 use crate::leaves::{access, values};
 use crate::pg_prim::sift_cpg_f8_datum;
@@ -237,7 +237,7 @@ pub fn sift_flip7_col_emit_cluster_row(
         let nm = if let Some(path) = def.path().filter(|p| !p.is_empty()) {
             path.as_ptr()
         } else {
-            attribute_info(cm_rel_info(index.as_ptr()).desc, def.attno).name
+            attribute_info(crate::am::relation_access::rel_info(index).desc, def.attno).name
         };
         v[0] = col_idx as usize;
         v[1] = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(nm))?;

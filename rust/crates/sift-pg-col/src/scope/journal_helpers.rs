@@ -1,5 +1,5 @@
 pub(super) use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::am::relation_access::{NO_LOCK, cm_rel_info, sift_r3_proj_quote_ident};
+use crate::am::relation_access::{NO_LOCK, sift_r3_proj_quote_ident};
 use crate::leaves::access;
 use crate::pg_prim::sift_cpg_get_attname;
 pub(super) use crate::scope::declaration::NOTICE_ELEVEL;
@@ -52,7 +52,7 @@ fn journal_tagatt(owner: u32, heap: &HostRel, index: &HostRel) -> Result<i16, Si
         host_result!(super::ffi::sift_sc_owner_specs(owner, index.as_ptr(), &mut fact, &mut count, &mut specs,))?;
         let (mut att, n) = (0i16, count as usize);
         let hoid = heap.oid();
-        let iinfo = cm_rel_info(index.as_ptr());
+        let iinfo = crate::am::relation_access::rel_info(index);
         let ik0 = *(iinfo.keys);
         for &s_ptr in sift_pg_base::guard::opt_slice(specs, n) {
             let spec = &*s_ptr.cast::<sift_abi::handles::SiftScopeSpec>();

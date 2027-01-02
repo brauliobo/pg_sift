@@ -1,9 +1,9 @@
 use crate::admin::{sift_rs_cache_stats, sift_rs_col_projection_index_sql, sift_rs_shared_memory};
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR,
-    cm_in_service_major, cm_peek_format, cm_rel_info, sift_cpg_arg_cstr, sift_cpg_result_row, sift_cpg_srf_put,
-    sift_r3_conn_specs_try, sift_r3_lock_conditional_oid_try, sift_r3_lock_unlock_oid_try,
-    sift_r3_proj_filter_served_pg, sift_r3_raise_err_try, sift_r3_require_stats_reader,
+    cm_in_service_major, cm_peek_format, sift_cpg_arg_cstr, sift_cpg_result_row, sift_r3_conn_specs_try,
+    sift_r3_lock_conditional_oid_try, sift_r3_lock_unlock_oid_try, sift_r3_proj_filter_served_pg,
+    sift_r3_raise_err_try, sift_r3_require_stats_reader,
 };
 use crate::am::tramps::col_track_entry_try;
 use crate::host::f1::sift_conn_why_name;
@@ -181,7 +181,7 @@ pub fn conn_fill_none_try(idx: &sift_abi::HostRel, fcinfo: &HostCallInfo) -> Res
             let nl = [false; 3];
             for c in 0..sp.n as usize {
                 let v: [usize; 3] = [c + 1, 0, 0];
-                sift_cpg_srf_put(&*rsi.as_ptr(), &v, &nl)?;
+                crate::pg_prim::srf_put(rsi, &v, &nl)?;
             }
         }
         Ok(())
@@ -199,7 +199,7 @@ fn sql_open_inspect_major(fcinfo: &HostCallInfo) -> Result<(OpenRel, u16), SiftE
 fn sql_conn_state(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
     unsafe {
         let (idx, major) = sql_open_inspect_major(fcinfo)?;
-        let hoid = cm_rel_info(idx.as_ptr().cast()).heap_oid;
+        let hoid = crate::am::relation_access::cm_rel_info(idx.as_ptr().cast()).heap_oid;
         let heap = OpenRel::<TableRel>::open(hoid, LockMode::ACCESS_SHARE)?.locked_to_commit();
         let state = (|| -> Result<(u64, u64, i32, [bool; 3]), SiftError> {
             if major == 0 {
@@ -260,7 +260,7 @@ fn sql_conn_list(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
         let Some(specs) = sp.as_ref() else {
             return Ok(0);
         };
-        let hoid = cm_rel_info(idx.as_ptr().cast()).heap_oid;
+        let hoid = crate::am::relation_access::cm_rel_info(idx.as_ptr().cast()).heap_oid;
         let auto = specs.automatic;
         for (i, &s) in specs.c[..specs.n as usize].iter().enumerate() {
             let spec = *s;
@@ -281,7 +281,7 @@ fn sql_conn_list(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
             if poid != 0 && maj != 0 {
                 if let Some(parent) = OpenRel::<sift_abi::HostRel>::existing(poid, LockMode::ACCESS_SHARE)? {
                     let parent = parent.locked_to_commit();
-                    if cm_rel_info(parent.as_ptr()).plain_heap {
+                    if crate::am::relation_access::cm_rel_info(parent.as_ptr().cast()).plain_heap {
                         let key = get_attnum(poid, spec.parent_key);
                         if key != 0 {
                             host_result!(sift_rs_conn_serving_index(&parent, key, maj, &mut pidx))?;
@@ -298,7 +298,7 @@ fn sql_conn_list(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
                 auto as usize,
             ];
             let nl = [false, false, false, pidx == 0, false];
-            sift_cpg_srf_put(&*rsi.as_ptr(), &v, &nl)?;
+            crate::pg_prim::srf_put(rsi, &v, &nl)?;
         }
         Ok(0)
     }

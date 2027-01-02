@@ -39,8 +39,8 @@ pub(super) fn resolve_precheck(
         if sp_n > 0 {
             origin = sift_rs_col_swap_origin(heap, idx, false)?;
             let scope_am = host_out(0u32, |o, eb| ffi::sift_sc_am(o, eb))?;
-            let iinfo = cm_rel_info(idx.as_ptr());
-            let hinfo = cm_rel_info(heap.as_ptr().cast());
+            let iinfo = crate::am::relation_access::rel_info(idx);
+            let hinfo = crate::am::relation_access::rel_info(heap);
             let is_col = sift_col_is_index(idx.as_ptr());
             if iinfo.am != scope_am && (!is_col || !hinfo.plain_heap) {
                 raise_err(
@@ -81,7 +81,7 @@ pub(super) fn sync_edges(rel: &sift_abi::HostRel, arg_keep: &[u32]) -> Result<()
         crate::ks::sift_ks_advance_command()?;
         let edges = ks_dep_scan(idx_oid, false, b'n', true, true)?;
         let scope_am = host_out(0u32, |o, eb| ffi::sift_sc_am(o, eb))?;
-        let rinfo = cm_rel_info(rel.as_ptr());
+        let rinfo = crate::am::relation_access::rel_info(rel);
         let mut present = std::vec::Vec::new();
         for edge in edges {
             let mut qk = crate::ks::KsRelation::default();
@@ -177,7 +177,7 @@ pub(super) fn stamp_key_of(idx: &sift_abi::HostRel, arg_ordinal: i64) -> Result<
     unsafe {
         let spec = spec_at(idx, arg_ordinal as i32)?;
         let sv = read_spec(spec, 0);
-        let hoid = cm_rel_info(idx.as_ptr()).heap_oid;
+        let hoid = crate::am::relation_access::rel_info(idx).heap_oid;
         let roid = crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true)?;
         let mut ty = 0u32;
         if roid != 0 {
@@ -199,7 +199,7 @@ pub(super) fn init_scope_leaf(
     unsafe {
         let spec = spec_at(idx, arg_ordinal as i32)?;
         let sv = read_spec(spec, 0);
-        let hoid = cm_rel_info(idx.as_ptr()).heap_oid;
+        let hoid = crate::am::relation_access::rel_info(idx).heap_oid;
         let mut ic_res: i64 = get_attnum(hoid, sv.fk.as_ptr()) as i64;
         host_result!(access::sift_cm_index_column(idx.as_ptr().cast(), &mut ic_res))?;
         let fk = ic_res as i16;
@@ -237,7 +237,7 @@ pub(super) fn scope_kept_data(idx: &sift_abi::HostRel, arg_ordinal: i64) -> Resu
         let Some(names) = sv.columns() else {
             return Ok(None);
         };
-        let iinfo = cm_rel_info(idx.as_ptr());
+        let iinfo = crate::am::relation_access::rel_info(idx);
         let mut ic_res: i64 = get_attnum(iinfo.heap_oid, sv.fk.as_ptr()) as i64;
         host_result!(access::sift_cm_index_column(idx.as_ptr().cast(), &mut ic_res))?;
         let mut atts = HashSet::from([ic_res as i16]);
@@ -260,7 +260,7 @@ pub(super) fn pairs_multiset_index(
 ) -> Result<(sift_pg_base::pg::OpenRel, i16, i16), SiftError> {
     unsafe {
         let sv = read_spec(arg_spec, 0);
-        let hoid = cm_rel_info(arg_index.as_ptr()).heap_oid;
+        let hoid = crate::am::relation_access::rel_info(arg_index).heap_oid;
         let roid = crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false)?;
         let rel = super::decl::open_scope_table(roid)?;
         Ok((rel, get_attnum(roid, sv.a.as_ptr()), get_attnum(roid, sv.b.as_ptr())))

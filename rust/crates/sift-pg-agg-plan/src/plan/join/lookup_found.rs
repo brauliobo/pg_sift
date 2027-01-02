@@ -165,7 +165,7 @@ fn conn_keys_has(k: &CSiftConnKeys, key: i64) -> bool {
 pub fn sift_agg_found_apply(found: &CSiftAggFound, fv: &CSiftVec, kv: &CSiftVec, sel: &mut CSiftBatchSel) {
     let anti = found.mode == SAGG_J_ANTI_EQUI;
     let nraw = sel.n_raw as usize;
-    unsafe {
+    {
         for r in 0..nraw {
             let word = r >> 6;
             let bit = 1u64 << (r & 63);

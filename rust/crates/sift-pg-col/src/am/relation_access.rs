@@ -72,6 +72,10 @@ pub(crate) struct RelationInfo {
 unsafe extern "C" {
     pub(crate) fn cm_rel_info(rel: *mut HostRel) -> RelationInfo;
 }
+pub(crate) fn rel_info(rel: &HostRel) -> RelationInfo {
+    // SAFETY: `rel` is a live open PostgreSQL relation handle.
+    unsafe { cm_rel_info(rel.as_ptr()) }
+}
 #[repr(C)]
 pub(crate) struct AttributeInfo {
     pub raw: *mut u8,

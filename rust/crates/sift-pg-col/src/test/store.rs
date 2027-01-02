@@ -5,9 +5,7 @@ use crate::host::f1::{
 use crate::host::types::agg::SiftSegEntry;
 use crate::host::types::{SIFT_CFSTAT_COUNT, SiftColUnitC, SiftDirPartC};
 use crate::leaves::{granules, testing};
-use crate::pg_prim::{
-    sift_cpg_f8_datum, sift_cpg_int8_array_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_srf_put,
-};
+use crate::pg_prim::{sift_cpg_f8_datum, sift_cpg_int8_array_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_current};
 use crate::shred::abi::CSiftShred;
 use crate::shred::abi::OwnedShred;
 use crate::shred::host::JbContainer;
@@ -86,7 +84,7 @@ pub(super) fn run_store_alloc_cache(
                     let out =
                         [nc_u0 as usize, nc_u2 as usize, if naggs > 1 { nc_u3 as usize } else { 0 }, batches as usize];
                     let on = [nc_b1, false, naggs < 2, false];
-                    unsafe { sift_cpg_srf_put(&*rsi.as_ptr(), &out, &on) }?;
+                    crate::pg_prim::srf_put(rsi, &out, &on)?;
                 }
                 Ok(())
             })();
@@ -230,7 +228,7 @@ pub(super) fn run_store_alloc_cache(
                         sift_cpg_f8_datum(vals_f[3]),
                         sift_cpg_f8_datum(vals_f[4]),
                     ];
-                    unsafe { sift_cpg_srf_put(&*rsi.as_ptr(), &v, &[false; 6]) }?;
+                    crate::pg_prim::srf_put(rsi, &v, &[false; 6])?;
                 }
                 Ok(())
             })();
@@ -424,7 +422,7 @@ pub fn dispatch_extra_test(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &mu
                         runs as usize,
                     ];
                     let nl = [false, k == 63, false, sum_att == 0, false];
-                    unsafe { sift_cpg_srf_put(&*rsi.as_ptr(), &v, &nl) }?;
+                    crate::pg_prim::srf_put(rsi, &v, &nl)?;
                 }
             }
             *isnull = true;
@@ -511,7 +509,7 @@ pub(super) fn leaf_stats(fcinfo: &sift_abi::HostCallInfo, sub: i64) -> Result<us
                         0,
                         0,
                     ];
-                    unsafe { sift_cpg_srf_put(&*rsi.as_ptr(), &v, &[false; 7]) }?;
+                    crate::pg_prim::srf_put(rsi, &v, &[false; 7])?;
                 }
             }
             Ok(())

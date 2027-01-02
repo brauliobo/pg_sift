@@ -1,6 +1,5 @@
 use crate::am::relation_access::{
-    NO_LOCK, cm_rel_info, sift_cpg_rel_must_exist, sift_r3_proj_quote_ident, sift_r3_proj_source_qualname,
-    sift_r3_raise_err_try,
+    NO_LOCK, sift_cpg_rel_must_exist, sift_r3_proj_quote_ident, sift_r3_proj_source_qualname, sift_r3_raise_err_try,
 };
 use crate::common::raise_err_with_hint;
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
@@ -180,7 +179,7 @@ pub fn sift_flip7_names_renamed_options_walk(index: &HostRel, chg: &SiftNameChan
     // SAFETY: `index` is an open relation; caller guarantees `chg` is valid.
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let info = cm_rel_info(index.as_ptr());
+        let info = crate::am::relation_access::rel_info(index);
         let mut ac_res = ptr::null_mut();
         if access::sift_cm_names_am_name(u64::from(info.am), &mut ac_res, &mut eb) != SiftStatus::Ok {
             return ptr::null_mut();

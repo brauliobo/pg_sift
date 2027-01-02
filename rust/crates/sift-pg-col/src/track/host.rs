@@ -42,7 +42,7 @@ pub fn th_track_ctid(index: &HostRel) -> Result<bool, SiftError> {
 pub use crate::ks::sift_ks_advance_command as sift_r3_th_cci;
 pub fn th_may_make_heap_check(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<bool, SiftError> {
     unsafe {
-        let iinfo = crate::am::relation_access::cm_rel_info(index.as_ptr());
+        let iinfo = crate::am::relation_access::rel_info(index);
         let hoid = heap.oid();
         if concurrent || iinfo.created_in_xact || access::sift_cm_lock_held(hoid, 6) {
             return Ok(true);

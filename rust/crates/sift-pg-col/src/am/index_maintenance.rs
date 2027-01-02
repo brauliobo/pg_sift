@@ -1,4 +1,4 @@
-use crate::am::relation_access::{ACCESS_SHARE_LOCK, NO_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_LOCK, cm_rel_info};
+use crate::am::relation_access::{ACCESS_SHARE_LOCK, NO_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_LOCK};
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::table::sift_rs_col_ops_for_build;
 use crate::host::types::{CVxidConflict, SiftConnSpecsC};
@@ -161,7 +161,7 @@ pub fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: &SiftColFormat
         else {
             return Ok(());
         };
-        if !cm_rel_info(parent.as_ptr()).plain_heap {
+        if !crate::am::relation_access::cm_rel_info(parent.as_ptr().cast()).plain_heap {
             return Ok(());
         }
         let major = access::sift_cm_format_flags(ops.as_ptr().cast()).major as u16;

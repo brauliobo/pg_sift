@@ -221,14 +221,14 @@ fn plan_key(plan: &GpuPlan, q: &GpuColumns<'_>, manifest_gen: u64) -> SiftVkTabK
     key
 }
 /// Fills `plan`, which lives in `plan_cx` below `mcxt`, with what the device reads for `q`.
-pub(crate) unsafe fn plan_granules(
+pub(crate) fn plan_granules(
     pv: &mut GpuPlan,
     q: &GpuColumns<'_>,
-    mcxt: *mut HostMemCtx,
-    plan_cx: *mut HostMemCtx,
+    mcxt: sift_pg_base::pg::McxtRef<'_>,
+    plan_cx: sift_pg_base::pg::McxtRef<'_>,
 ) -> Result<GpuPlanView, SiftError> {
+    let mcxt = mcxt.as_ptr();
     unsafe {
-        let plan_cx = &*plan_cx;
         let (ncols, loc) = (q.columns.len(), q.rel.locator());
         (pv.rel, pv.ncols, pv.kinds) = (q.rel.as_ptr(), ncols, q.columns.iter().map(|column| column.kind).collect());
         let mut p = GpuPlanView {
@@ -404,7 +404,7 @@ pub(crate) unsafe fn plan_granules(
                 let pend_ptr =
                     if pv.parts[pi].pend.is_null() { ptr::null() } else { *pv.parts[pi].pend.add(gl as usize) };
                 let mut mask_buf = [0u64; SIFT_DV_MASK_WORDS];
-                let has_dg = sift_r3_gpu_dv_mask(q.rel, pv.parts[pi].pin, gl, Some(q.snap), mask_buf.as_mut_ptr())?;
+                let has_dg = sift_r3_gpu_dv_mask(q.rel, &*pv.parts[pi].pin.cast(), gl, Some(q.snap), &mut mask_buf)?;
                 let mut ndead = 0u32;
                 let mut dead = None;
                 if has_dg || !pend_ptr.is_null() {

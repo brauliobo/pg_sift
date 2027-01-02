@@ -304,7 +304,7 @@ pub fn vec_datum_res(vec: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<(
     let idx = usize::from(r);
     let value = if unsafe { vec_nan_at(vec, idx) } {
         datum_numeric_nan_res()?
-    } else if !unsafe { vec.valid_at(idx) } {
+    } else if !vec.valid_at(idx) {
         return Ok((0, true));
     } else {
         native_datum_res(vec, r, typid, scale)?

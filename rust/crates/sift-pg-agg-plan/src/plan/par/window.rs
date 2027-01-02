@@ -54,7 +54,7 @@ pub fn sift_rs_par_win_seal_col(state: &[u8], valid: &mut [u64], nan: &mut [u64]
     has_nan
 }
 pub fn sift_rs_par_win_vec_cell(vec: &CSiftVec, r: u32, null_out: &mut u8) -> i64 {
-    unsafe {
+    {
         let is_null = !vec.valid_at(r as usize);
         *null_out = u8::from(is_null);
         if is_null {

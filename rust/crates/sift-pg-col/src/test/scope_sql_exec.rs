@@ -11,8 +11,7 @@ use crate::host::sys::{sift_col_marks_paid, sift_cwbuf_decoded};
 use crate::host::types::agg::SiftSegEntry;
 use crate::pg_prim::{
     sift_cpg_arg_i64_array, sift_cpg_arg_tid, sift_cpg_dir_read, sift_cpg_ereport_msg, sift_cpg_f8_datum,
-    sift_cpg_mcxt_current, sift_cpg_rel_must_exist, sift_cpg_srf_put, sift_cpg_tomb_append, sift_cpg_tomb_find_seg,
-    sift_cpg_xid_state,
+    sift_cpg_mcxt_current, sift_cpg_rel_must_exist, sift_cpg_tomb_append, sift_cpg_tomb_find_seg, sift_cpg_xid_state,
 };
 use crate::scope::decl::sift_rs_scope_legs_find;
 use crate::scope::journal::{
@@ -456,12 +455,12 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
                     if why != SIFT_CONN_OK || keys.n == 0 {
                         let v = [wd, 0];
                         let nl = [false, true];
-                        sift_cpg_srf_put(&*rsi.as_ptr(), &v, &nl)?;
+                        crate::pg_prim::srf_put(rsi, &v, &nl)?;
                     }
                     for &k in sift_pg_base::guard::opt_slice(keys.keys, keys.n as usize) {
                         let v = [wd, k as usize];
                         let nl = [false, false];
-                        sift_cpg_srf_put(&*rsi.as_ptr(), &v, &nl)?;
+                        crate::pg_prim::srf_put(rsi, &v, &nl)?;
                     }
                     Ok(())
                 })();

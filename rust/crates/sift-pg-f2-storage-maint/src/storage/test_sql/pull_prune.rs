@@ -256,7 +256,7 @@ impl PullTest {
             let mut k = 0;
             while ok && k < self.nrt {
                 let v = &bcols[self.rt[k].slot];
-                ok = unsafe { v.valid_at(i as usize) && holds(self.rt[k].op, v.int_at(i as usize), self.rt[k].val) };
+                ok = v.valid_at(i as usize) && holds(self.rt[k].op, v.int_at(i as usize), self.rt[k].val);
                 k += 1;
             }
             mask[(i >> 6) as usize] |= u64::from(ok) << (i & 63);
@@ -268,7 +268,7 @@ impl PullTest {
             return 0;
         }
         let v = &bcols[self.rt[0].slot];
-        unsafe { if v.valid_at(i as usize) { v.int_at(i as usize) } else { 0 } }
+        if v.valid_at(i as usize) { v.int_at(i as usize) } else { 0 }
     }
     fn element_hits(&mut self, es: &CSiftF2ElemStream, lo: u32, hi: u32) {
         let w0 = (lo >> 6) as usize;

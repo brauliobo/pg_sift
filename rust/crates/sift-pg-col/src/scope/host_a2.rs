@@ -1,5 +1,5 @@
 use super::ffi;
-use crate::am::relation_access::{ACCESS_SHARE_LOCK, attribute_info, cm_rel_info, sift_r3_lock_rel_name_try};
+use crate::am::relation_access::{ACCESS_SHARE_LOCK, attribute_info, sift_r3_lock_rel_name_try};
 use crate::host::types::CPairBtreeCand;
 use crate::ks::ks_dep_scan;
 use crate::leaves::access;
@@ -159,7 +159,7 @@ pub(super) fn table_pairs_btree(
         let rel = super::decl::open_scope_table(roid)?;
         let a = get_attnum(roid, sv.a.as_ptr());
         let b = get_attnum(roid, sv.b.as_ptr());
-        let info = cm_rel_info(rel.as_ptr());
+        let info = crate::am::relation_access::cm_rel_info(rel.as_ptr().cast());
         if info.plain_heap
             && a > 0
             && b > 0

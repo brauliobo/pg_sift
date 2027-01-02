@@ -2,7 +2,7 @@ use crate::f2::gpu_chunk::{StoredChunk, read_chunk};
 pub use crate::f2::gpu_plan::GpuPlan;
 use crate::f2::gpu_plan::{GpuColumns, pg_hash_combine64, plan_granules, sift_r3_gpu_load_granule_view};
 use crate::host::types::CGranuleView;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ops::{Deref, DerefMut, Range};
 use core::ptr::{self, NonNull};
 use sift_abi::{HostMemCtx, HostRel};
@@ -23,10 +23,10 @@ pub struct GpuPlanBox {
 impl GpuPlanBox {
     /// # Safety
     /// The box is not used after `mcxt` is reset, and the relation stays open until then.
-    pub unsafe fn open(q: &GpuColumns<'_>, mcxt: *mut HostMemCtx) -> Result<(Self, GpuPlanView), SiftError> {
+    pub unsafe fn open(q: &GpuColumns<'_>, mcxt: McxtRef<'_>) -> Result<(Self, GpuPlanView), SiftError> {
         // SAFETY: the caller keeps the parent alive; both contexts belong to this plan.
         unsafe {
-            let cx = McxtRef::from_raw(mcxt).child(c"sift gpu plan")?;
+            let cx = mcxt.child(c"sift gpu plan")?;
             let load_cx = cx.child(c"sift gpu chunks")?.as_ptr();
             let plan = GpuPlan {
                 rel: ptr::null_mut(),
@@ -43,7 +43,7 @@ impl GpuPlanBox {
             };
             let (plan, _) = pg_own_box(cx.as_ptr(), plan)?;
             let mut plan = Self { cx: cx.as_ptr(), plan: NonNull::new_unchecked(plan) };
-            match plan_granules(&mut plan, q, mcxt, cx.as_ptr()) {
+            match plan_granules(&mut plan, q, mcxt, cx) {
                 Ok(view) => Ok((plan, view)),
                 Err(error) => {
                     plan.close();
@@ -243,19 +243,19 @@ impl GpuPlan {
 pub fn sift_r3_gpu_stage_has_pending(rel: &HostRel, out: &mut bool) {
     unsafe { *out = crate::host::f2_store::sift_stage_has_pending(rel.as_ptr()) };
 }
-pub unsafe fn sift_r3_gpu_dv_mask(
+pub fn sift_r3_gpu_dv_mask(
     rel: &HostRel,
-    pin: *mut c_void,
+    pin: &crate::host::types::CSiftF2PartPin,
     gl: u32,
     snap: Option<&sift_abi::HostSnap>,
-    mask_out: *mut u64,
+    mask_out: &mut [u64; sift_abi::format::SIFT_DV_MASK_WORDS],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let dg = crate::host::f2_part::sift_r3_pin_dv_granule(rel, &*pin.cast(), gl)?;
+        let dg = crate::host::f2_part::sift_r3_pin_dv_granule(rel, pin, gl)?;
         if dg.is_null() {
             return Ok(false);
         }
-        crate::host::f2_store::sift_r3_dv_mask64(&*dg, snap, &mut *mask_out.cast());
+        crate::host::f2_store::sift_r3_dv_mask64(&*dg, snap, mask_out);
         Ok(true)
     }
 }

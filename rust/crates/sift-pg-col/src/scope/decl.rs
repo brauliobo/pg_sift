@@ -119,8 +119,8 @@ pub fn sift_rs_scope_path_index(
     spec: &SiftScopeSpec,
     path: c_int,
 ) -> Result<(Option<OpenRel>, i16, i16, u32), SiftError> {
-    unsafe {
-        if crate::am::relation_access::cm_rel_info(index.as_ptr()).heap_oid == 0 {
+    {
+        if crate::am::relation_access::rel_info(index).heap_oid == 0 {
             if path != 0 {
                 return Ok((None, 0, 0, 0));
             }
@@ -364,7 +364,7 @@ pub fn scope_pairs_multiset(index: &HostRel, ord: i32) -> Result<bool, SiftError
 }
 
 pub(super) fn sift_rs_scope_pairs_multiset(index: &HostRel, spec: &SiftScopeSpec) -> Result<bool, SiftError> {
-    let mc_has_heap = unsafe { crate::am::relation_access::cm_rel_info(index.as_ptr()) }.heap_oid != 0;
+    let mc_has_heap = crate::am::relation_access::rel_info(index).heap_oid != 0;
     let mc_joined = super::declaration::read_spec(spec, 0).has_joined;
     if mc_joined {
         return Ok(false);
@@ -384,7 +384,7 @@ pub fn sift_rs_scope_legs_find(index: &HostRel, scope: c_int) -> Result<([SiftSc
     unsafe {
         let spec = spec_at(index, scope)?;
         let joined = super::declaration::read_spec(spec, 0).has_joined;
-        let is_idx = crate::am::relation_access::cm_rel_info(index.as_ptr()).heap_oid != 0;
+        let is_idx = crate::am::relation_access::rel_info(index).heap_oid != 0;
         let fact_oid = super::tramps::sift_scope_fact_oid(index.as_ptr().cast());
         let heap = open_scope_table(fact_oid)?;
         let work = (|| -> Result<c_int, SiftError> {

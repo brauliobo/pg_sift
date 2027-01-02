@@ -66,7 +66,7 @@ pub(super) fn stale_scopes(idx: &sift_abi::HostRel) -> Result<Option<(usize, u32
         if !sift_col_is_index(idx.as_ptr()) {
             return Ok(None);
         }
-        let info = cm_rel_info(idx.as_ptr());
+        let info = crate::am::relation_access::rel_info(idx);
         let mut rel_p = info.cache;
         if rel_p.is_null() {
             rel_p = host_out(ptr::null_mut(), |o, eb| sift_rs_col_build_rel(idx, &*info.index_context, o, eb))?;

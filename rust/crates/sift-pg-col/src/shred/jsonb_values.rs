@@ -1,4 +1,4 @@
-use crate::am::relation_access::{attribute_info, cm_pstrdup, cm_rel_info, sift_r3_raise_err_try};
+use crate::am::relation_access::{attribute_info, cm_pstrdup, sift_r3_raise_err_try};
 use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::sys::{
     sift_rs_col_shred_add_present, sift_rs_col_shred_create_for, sift_rs_col_shred_index_paths,
@@ -50,7 +50,7 @@ pub fn sift_flip7_jsonb_spec_parse<'a>(cx: McxtRef<'a>, cleaned: &CStr) -> Resul
 
 pub fn sift_flip7_jsonb_index_desc(index: &sift_abi::HostRel) -> (&sift_abi::PgTupleDesc, c_int) {
     unsafe {
-        let info = cm_rel_info(index.as_ptr().cast());
+        let info = crate::am::relation_access::rel_info(index);
         (&*info.desc.cast(), info.natts as c_int)
     }
 }
@@ -61,7 +61,7 @@ pub fn sift_flip7_jsonb_present_mask(index: &sift_abi::HostRel, which: c_int, no
     }
     // SAFETY: `index` is a valid open `Relation` with `info.natts` keys and descriptor attributes.
     unsafe {
-        let info = cm_rel_info(index.as_ptr().cast());
+        let info = crate::am::relation_access::rel_info(index);
         let mut mask = 0u32;
         for (i, &col) in opt_slice(info.keys, (info.natts as usize).min(31)).iter().enumerate() {
             if attribute_info(info.desc, (i + 1) as i16).type_oid != JSONBOID {

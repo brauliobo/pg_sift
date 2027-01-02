@@ -16,8 +16,7 @@ use crate::{host::f1::sift_rs_col_read, host::f1::sift_rs_col_tids};
 use crate::{host::types::SiftColSelC, host::types::SiftColUnitC};
 use crate::{
     pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_col_open_index, pg_prim::sift_cpg_mcxt_create,
-    pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_srf_put,
-    pg_prim::sift_cpg_tid_datum,
+    pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_tid_datum,
 };
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -441,7 +440,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                     let blk = (u32::from(tids[r].bi_hi) << 16) | u32::from(tids[r].bi_lo);
                     let td = sift_cpg_tid_datum(blk, tids[r].ip_posid)?;
                     let txt = text_datum_bytes(&buf)?;
-                    sift_cpg_srf_put(&*rsi.as_ptr(), &[td, txt], &isnull)?;
+                    crate::pg_prim::srf_put(rsi, &[td, txt], &isnull)?;
                 }
             }
             if is_counters {

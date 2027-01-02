@@ -1,7 +1,7 @@
 use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::types::{CSiftShredColDef, CSiftShredSpec};
+use crate::pg_prim::sift_cpg_mcxt_current;
 use crate::pg_prim::sift_cpg_palloc;
-use crate::pg_prim::{sift_cpg_mcxt_current, sift_cpg_srf_put};
 use crate::shred::abi::{
     CSiftShred, CSiftShredLimits, CSiftShredVal, SIFT_SHRED_ASTEXT, SIFT_SHRED_BOOL, SIFT_SHRED_FLOAT4,
     SIFT_SHRED_FLOAT8, SIFT_SHRED_MAP, SIFT_SHRED_TEXT, SIFT_SHRED_VALUE, is_textual,
@@ -92,7 +92,7 @@ fn put_shred_row(
             None => 0,
         },
     ];
-    unsafe { sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls) }
+    crate::pg_prim::srf_put(rsi, &vals, &nulls)
 }
 fn parse_spec(spec_text: &CStr) -> Result<&CSiftShredSpec, SiftError> {
     let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
@@ -205,7 +205,7 @@ pub(super) fn sift_rs_test_shred_payloads(
             sift_pg_base::guard::copy_opt(pay.as_ptr(), copy.cast::<u8>(), pay.len());
             let vals = [pay_rec.key as usize, pay_rec.slot as usize, copy as usize];
             let nulls = [false; 3];
-            sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls)?;
+            crate::pg_prim::srf_put(rsi, &vals, &nulls)?;
         }
         Ok(())
     }
@@ -255,7 +255,7 @@ pub(super) fn sift_rs_test_shred_recheck(
                     None => 0,
                 },
             ];
-            sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls)?;
+            crate::pg_prim::srf_put(rsi, &vals, &nulls)?;
         }
         Ok(())
     }
@@ -311,7 +311,7 @@ pub(super) fn sift_rs_test_shred_summary(
                     d5,
                     d6,
                 ];
-                sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls)?;
+                crate::pg_prim::srf_put(rsi, &vals, &nulls)?;
             }
             Ok(())
         })
@@ -383,7 +383,7 @@ pub(super) fn sift_rs_test_dyn_jsonb_roundtrip<'a>(
                 zone_pruned,
                 skip_pruned,
             ];
-            sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &[false; 11])
+            crate::pg_prim::srf_put(rsi, &vals, &[false; 11])
         })
     }
 }
