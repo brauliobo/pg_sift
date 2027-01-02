@@ -11,7 +11,6 @@ use crate::group::topk::{
 };
 use crate::leaf::grp_rec_out::agg_datum;
 use crate::leaf::{sift_r3_topk_cand_keys, sift_r3_topk_having, sift_r3_topk_run_init_pg, sift_r3_topk_tmp_release};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
@@ -78,8 +77,6 @@ struct Cand<'a> {
     keys_done: u32,
     aggs_done: u64,
 }
-
-type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
 
 impl Cand<'_> {
     fn keys(&mut self, want: u32) -> Result<(), SiftError> {
@@ -379,12 +376,16 @@ pub(super) fn sift_rs_topk_run_wants(
     run_wants_with(run, |heap| wants_candidate(heap, |pos| Ok((values[pos], nulls[pos]))))
 }
 
-pub(super) fn sift_rs_topk_run_wants_compare<T>(
+pub(super) fn sift_rs_topk_run_wants_compare(
     run: &mut CSiftAggTopKRun,
-    compare: TopKCompareFn,
-    ctx: &mut T,
+    compare: impl FnMut(
+        i32,
+        u64,
+        bool,
+        sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::SortSupportData>,
+    ) -> Result<i32, SiftError>,
 ) -> Result<bool, SiftError> {
-    unsafe { run_wants_with(run, |h| sift_rs_gtopk_wants_compare(h, compare, ptr::from_mut(ctx).cast())) }
+    run_wants_with(run, |h| sift_rs_gtopk_wants_compare(h, compare))
 }
 
 pub fn sift_rs_topk_run_put(r: &mut CSiftAggTopKRun, values: &[u64], isnull: &[bool]) -> Result<(), SiftError> {

@@ -36,11 +36,14 @@ pub unsafe fn mcxt_pfree(ptr: *mut u8) {
 sift_pg_base::pg_extern! {
     #[link_name = "MemoryContextMemAllocated"]
     pub fn sift_ord_ctx_mem(cx: *mut sift_abi::HostMemCtx, recurse: bool) -> u64;
-    pub fn sift_ord_work_mem_bytes() -> usize;
     pub fn sift_ord_phase_visit(which: u32);
+}
+#[inline]
+pub fn ord_work_mem_bytes() -> usize {
+    // SAFETY: reads PostgreSQL's `work_mem` GUC on the backend thread.
+    (unsafe { sift_pg_sys::pg::work_mem }.max(0) as usize) * 1024
 }
 pub use sift_ord_ctx_mem as ord_ctx_mem;
 pub use sift_ord_phase_visit as ord_phase_visit;
-pub use sift_ord_work_mem_bytes as ord_work_mem_bytes;
 pub use sift_pg_base::pg::mcxt::{mcxt_delete, mcxt_reset};
 pub use sift_pg_base::pg::pg_special_vars;

@@ -49,16 +49,9 @@ pub struct CSiftAggRows {
     pub(super) coded_out: u64,
     pub(super) simd_pruned: u64,
 }
-#[repr(C)]
-struct RowCand {
-    r: *const CSiftAggRows,
-    keyvec: *const *mut CSiftVec,
-    row: u16,
-    sbuf: [u8; SHORT_TEXT_MAX + 1],
-}
 pub use crate::common::sift_r3_mcxt_reset;
 pub use crate::leaf::{
-    sift_r3_ps_collate_is_c, sift_r3_rows_cand_compare_fn, sift_r3_rows_datum_f4_wide, sift_r3_rows_init_pg,
+    sift_r3_ps_collate_is_c, sift_r3_rows_cand_compare, sift_r3_rows_datum_f4_wide, sift_r3_rows_init_pg,
     sift_r3_rows_int_key_datum, sift_r3_rows_key_datum, sift_r3_rows_sort_end, sift_r3_rows_sort_finish,
     sift_r3_rows_sort_next, sift_r3_rows_sort_put, sift_r3_rows_sort_skip, sift_r3_rows_text_datum,
 };
@@ -230,7 +223,6 @@ pub fn sift_rs_agg_rows_update(
             let mut cand_buf = [0u64; VEC_WORDS];
             let use_cand = simd_filter_key0(r, bs, k0, coded, lo, hi, &mut cand_buf);
             let mask_slice = if use_cand { &cand_buf[..sel.words()] } else { sel.mask() };
-            let cmp_fn = sift_r3_rows_cand_compare_fn();
             for (w, &word) in mask_slice.iter().enumerate() {
                 let mut bits = word;
                 while bits != 0 {
@@ -245,8 +237,10 @@ pub fn sift_rs_agg_rows_update(
                         }
                     }
                     if !r.run.is_null() {
-                        let mut c = RowCand { r, keyvec: kvecs.as_ptr().cast(), row, sbuf: [0u8; SHORT_TEXT_MAX + 1] };
-                        if !sift_rs_topk_run_wants_compare(&mut *r.run, cmp_fn, &mut c)? {
+                        let mut sbuf = [0u8; SHORT_TEXT_MAX + 1];
+                        if !sift_rs_topk_run_wants_compare(&mut *r.run, |item, worst, worst_null, ssup| {
+                            sift_r3_rows_cand_compare(r, &kvecs, row, &mut sbuf, item, worst, worst_null, ssup)
+                        })? {
                             continue;
                         }
                     }

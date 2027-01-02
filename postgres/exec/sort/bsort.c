@@ -842,3 +842,38 @@ SiftStatus sift_keyed_flatten(TupleTableSlot *slot, MemoryContext scratch, const
 		*bytes = (const uint8 *)tuple;
 		*len = tuple->t_len;
 	); }
+SiftStatus sift_apc_bsort_ctx_new(MemoryContext parent, MemoryContext *out, uint32 *rows, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		*out = sift_mem_allocset_exact_create(parent, "sift block sort");
+		*rows = sift_limit(bsort_run_rows, PG_UINT32_MAX);
+	); }
+SiftStatus sift_apc_bsort_par_run(int nt, void (*worker)(int, void *), void (*stop)(void *), void *ctx, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		PG_TRY();
+		{
+		    sift_par_pool_start(nt, worker, stop, ctx);
+		    worker(0, ctx);
+		}
+		PG_FINALLY();
+		{
+		    sift_par_pool_wait();
+		}
+		PG_END_TRY();
+	); }
+void sift_ord_phase_visit(uint32 which)
+{
+	static const uint64 ph_ids[] = {
+	    sift_resource_id(agg_order_merge, grow_run_buffer_visits, count),
+	    sift_resource_id(agg_order_merge, run_room_visits, count),
+	    sift_resource_id(agg_order_merge, finish_run_visits, count),
+	    sift_resource_id(agg_order_merge, write_run_record_visits, count),
+	    sift_resource_id(agg_order_merge, bsort_spill_current_run_visits, count),
+	    sift_resource_id(agg_order_merge, row_buffer_visits, count),
+	    sift_resource_id(agg_order_merge, heap_init_runs_visits, count),
+	    sift_resource_id(agg_order_merge, merge_group_visits, count),
+	    sift_resource_id(agg_order_merge, bsort_materialize_random_file_visits, count),
+	    sift_resource_id(agg_order_merge, bsort_merge_runs_visits, count),
+	    sift_resource_id(agg_order_merge, read_random_row_visits, count)
+	};
+	if (which < lengthof(ph_ids))
+	    sift_phase_visit(ph_ids[which]);
+}
+void sift_apc_rank_rstat_skip(void) { SIFT_PREAGG_RSTAT(rank_sort_skips); }

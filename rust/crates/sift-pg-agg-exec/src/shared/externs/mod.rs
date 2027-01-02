@@ -14,8 +14,11 @@ unsafe extern "C" {
     pub fn sift_tgv_two_state_tail(st: *mut sift_abi::PgCustomScanState) -> *mut u8;
 }
 #[cfg(feature = "host-pg")]
-sift_pg_base::pg_status! {
-    pub fn sift_apc_rank_cxt_new(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char, out: *mut *mut sift_abi::HostMemCtx);
+sift_pg_base::pg_try_status_fns! {
+    pub sift_apc_rank_cxt_new(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char, out: *mut *mut sift_abi::HostMemCtx) => {
+        let p = if parent.is_null() { sift_pg_base::pg::externs::CurrentMemoryContext } else { parent };
+        *out = crate::host::sift_mem_allocset_create(p, name);
+    };
 }
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::server::{

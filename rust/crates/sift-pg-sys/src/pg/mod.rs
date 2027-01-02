@@ -52,6 +52,58 @@ pub unsafe fn tuple_desc(natts: core::ffi::c_int, init: impl FnOnce(TupleDesc)) 
         desc
     }
 }
+
+/// # Safety
+/// `desc`, `values`, and `isnull` must be valid for `desc->natts` attributes. Can raise an error.
+#[inline]
+pub unsafe fn form_minimal_tuple(desc: TupleDesc, values: *const Datum, isnull: *const bool) -> MinimalTuple {
+    // SAFETY: caller passes valid tuple descriptor and arrays matching `natts`.
+    unsafe {
+        #[cfg(feature = "pg17")]
+        {
+            bindings::heap_form_minimal_tuple(desc, values, isnull)
+        }
+        #[cfg(not(feature = "pg17"))]
+        {
+            bindings::heap_form_minimal_tuple(desc, values, isnull, 0)
+        }
+    }
+}
+
+/// # Safety
+/// `ssup` must be a live initialized `SortSupport`. Can raise an error.
+#[inline]
+pub unsafe fn apply_sort_comparator(
+    datum1: Datum,
+    is_null1: bool,
+    datum2: Datum,
+    is_null2: bool,
+    ssup: SortSupport,
+) -> core::ffi::c_int {
+    // SAFETY: `ssup` is a live `SortSupportData` with a valid comparator function pointer.
+    unsafe {
+        if is_null1 {
+            if is_null2 {
+                0
+            } else if (*ssup).ssup_nulls_first {
+                -1
+            } else {
+                1
+            }
+        } else if is_null2 {
+            if (*ssup).ssup_nulls_first { 1 } else { -1 }
+        } else {
+            let mut compare = match (*ssup).comparator {
+                Some(f) => f(datum1, datum2, ssup),
+                None => 0,
+            };
+            if (*ssup).ssup_reverse {
+                compare = if compare == i32::MIN { i32::MAX } else { -compare };
+            }
+            compare
+        }
+    }
+}
 pub use catalog::*;
 pub use datum::*;
 pub use fmgr::*;

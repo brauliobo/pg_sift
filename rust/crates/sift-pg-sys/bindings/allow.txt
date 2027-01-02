@@ -1561,7 +1561,14 @@ get_attnum
 get_attstatsslot
 get_atttype
 get_atttypetypmodcoll
+BumpContextCreate
+generate_collation_name
 get_base_element_type
+heap_form_minimal_tuple
+ssup_datum_int32_cmp
+ssup_datum_signed_cmp
+ssup_datum_unsigned_cmp
+stack_is_too_deep
 get_multirange_range
 get_range_subtype
 get_typsubscript

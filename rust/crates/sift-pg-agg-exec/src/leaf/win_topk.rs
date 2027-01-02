@@ -204,22 +204,18 @@ pub(crate) fn datum_column(
     cx: &HostMemCtx,
     typid: u32,
 ) -> Result<(i16, bool, Option<ptr::NonNull<pg::FmgrInfo>>), sift_host::SiftError> {
-    let mut length = 0;
-    let mut compare = core::ptr::null_mut();
-    let mut by_value = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_ps_init_datum_col(
-                &mut length,
-                cx.as_ptr().cast(),
-                &mut compare,
-                u64::from(typid),
-                &mut by_value,
-                eb,
-            )
-        })?
-    };
-    Ok((length as i16, by_value != 0, ptr::NonNull::new(compare)))
+    use core::mem::size_of;
+    super::direct::try_pg(|| unsafe {
+        let te = &*pg::lookup_type_cache(pg::getBaseType(typid), pg::TYPECACHE_CMP_PROC_FINFO as i32);
+        let fn_ptr = if te.cmp_proc != 0 {
+            let p = pg::MemoryContextAllocZero(cx.as_ptr().cast(), size_of::<pg::FmgrInfo>()).cast::<pg::FmgrInfo>();
+            pg::fmgr_info_copy(p, ptr::from_ref(&te.cmp_proc_finfo).cast_mut(), cx.as_ptr().cast());
+            p
+        } else {
+            ptr::null_mut()
+        };
+        (te.typlen, te.typbyval, ptr::NonNull::new(fn_ptr))
+    })
 }
 pub fn sift_r3_ps_src_next(s: &mut CSiftAggSource, out: &mut CSiftAggBatch) -> Result<bool, sift_host::SiftError> {
     let next = sift_pg_base::guard::require_cb(s.next, "next")?;
@@ -238,21 +234,23 @@ pub fn sift_r3_gtopk_work_budget() -> u64 {
     crate::abi::inline::sift_work_budget()
 }
 pub fn sift_r3_gtopk_init_pg(t: &mut CSiftGTopK) -> Result<(), SiftError> {
-    let mut attributes = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_gtopk_init(
-                i64::from(t.nitems),
-                &mut attributes,
-                t.cx,
-                t.desc,
-                t.items.as_ptr().cast(),
-                &mut t.ssup,
-                eb,
-            )
-        })?;
-    }
-    t.natts = attributes as i32;
+    use core::mem::size_of;
+    let (natts, ss) = super::direct::try_pg(|| unsafe {
+        let n = t.nitems.max(0) as usize;
+        let ss = pg::MemoryContextAllocZero(t.cx.cast(), n.max(1) * size_of::<pg::SortSupportData>())
+            .cast::<pg::SortSupportData>();
+        for i in 0..n {
+            let slot = &mut *ss.add(i);
+            slot.ssup_cxt = t.cx.cast();
+            slot.ssup_collation = t.items[i].collid;
+            slot.ssup_nulls_first = t.items[i].nulls_first;
+            slot.ssup_attno = (t.items[i].pos + 1) as i16;
+            pg::PrepareSortSupportFromOrderingOp(t.items[i].sortop, slot);
+        }
+        ((*t.desc.cast::<pg::TupleDescData>()).natts, ss)
+    })?;
+    t.natts = natts;
+    t.ssup = ss;
     Ok(())
 }
 pub fn sift_r3_gtopk_cmp_item(
@@ -263,26 +261,9 @@ pub fn sift_r3_gtopk_cmp_item(
     vb: u64,
     b_null: bool,
 ) -> Result<i32, SiftError> {
-    let mut gtopk_cmp_index1 = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_gtopk_cmp(
-                i64::from(i),
-                &mut gtopk_cmp_index1,
-                t.ssup,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                0,
-                va,
-                u64::from(a_null),
-                vb,
-                u64::from(b_null),
-                eb,
-            )
-        })?
-    };
-    let cmp = gtopk_cmp_index1;
-    Ok(cmp as i32)
+    super::direct::try_pg(|| unsafe {
+        pg::apply_sort_comparator(va as usize, a_null, vb as usize, b_null, t.ssup.add(i as usize))
+    })
 }
 pub(crate) fn gtopk_row(
     t: &CSiftGTopK,
@@ -290,59 +271,123 @@ pub(crate) fn gtopk_row(
     isnull: &[bool],
     dst: Option<&mut TopRow>,
 ) -> Result<u64, SiftError> {
-    let mut bytes = 0;
-    let pack = u64::from(dst.is_some());
-    let (v, n, buf) = dst.map_or((ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), |r| (r.values, r.isnull, r.vbuf));
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_gtopk_row(t.desc, values.as_ptr(), isnull.as_ptr(), v, n, buf, pack, &mut bytes, eb)
-        })?;
-    }
-    Ok(bytes)
+    const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
+    let maxalign = |x: usize| (x + 7) & !7;
+    super::direct::try_pg(|| unsafe {
+        let d = t.desc.cast::<pg::TupleDescData>();
+        let natts = (*d).natts.max(0) as usize;
+        if let Some(r) = dst {
+            let mut at = 0usize;
+            for c in 0..natts {
+                let att = &*pg::TupleDescAttr(d, c);
+                *r.isnull.add(c) = isnull[c];
+                if isnull[c] || att.attbyval {
+                    *r.values.add(c) = if isnull[c] { 0 } else { values[c] };
+                } else {
+                    let sz = pg::datumGetSize(values[c] as usize, false, i32::from(att.attlen));
+                    let dst_ptr = r.vbuf.add(at);
+                    sift_pg_base::guard::copy_opt(pg::DatumGetPointer::<u8>(values[c] as usize), dst_ptr, sz);
+                    *r.values.add(c) = dst_ptr.addr() as u64;
+                    at += maxalign(sz);
+                }
+            }
+            Ok(0u64)
+        } else {
+            let mut tot = 0u64;
+            for c in 0..natts {
+                let att = &*pg::TupleDescAttr(d, c);
+                if !isnull[c] && !att.attbyval {
+                    tot += maxalign(pg::datumGetSize(values[c] as usize, false, i32::from(att.attlen))) as u64;
+                }
+            }
+            if tot > MAX_ALLOC_SIZE {
+                return Err(SiftError::limit(
+                    "a row of an ORDER BY .. LIMIT of the groups is over 1 GB",
+                    "Select fewer or narrower columns.",
+                ));
+            }
+            Ok(tot)
+        }
+    })?
 }
 pub fn sift_r3_gtopk_sort_begin(t: &mut CSiftGTopK) -> Result<(), SiftError> {
-    let (mut sort, mut input, mut output) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_gtopk_sort_init(
-                i64::from(t.nitems),
-                t.cx,
-                t.desc,
-                t.items.as_ptr().cast(),
-                &mut sort,
-                &mut input,
-                &mut output,
-                u64::from(t.k),
-                u64::from(t.ties),
-                eb,
-            )
-        })?;
-    }
+    let (sort, input, output) = super::direct::try_pg(|| unsafe {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.cx.cast());
+        let n = t.nitems.max(0) as usize;
+        let mut att = [0i16; 16];
+        let mut sop = [0u32; 16];
+        let mut coll = [0u32; 16];
+        let mut nf = [false; 16];
+        for i in 0..n {
+            att[i] = (t.items[i].pos + 1) as i16;
+            sop[i] = t.items[i].sortop;
+            coll[i] = t.items[i].collid;
+            nf[i] = t.items[i].nulls_first;
+        }
+        let bounded = !t.ties && (t.k as i64) <= i64::from(i32::MAX);
+        let opts = if bounded { pg::TUPLESORT_ALLOWBOUNDED } else { pg::TUPLESORT_NONE } as i32;
+        let s = pg::tuplesort_begin_heap(
+            t.desc.cast(),
+            t.nitems,
+            att.as_mut_ptr(),
+            sop.as_mut_ptr(),
+            coll.as_mut_ptr(),
+            nf.as_mut_ptr(),
+            pg::work_mem,
+            ptr::null_mut(),
+            opts,
+        );
+        if bounded {
+            pg::tuplesort_set_bound(s, i64::from(t.k));
+        }
+        (
+            s,
+            pg::MakeSingleTupleTableSlot(t.desc.cast(), &raw const pg::TTSOpsVirtual).cast(),
+            pg::MakeSingleTupleTableSlot(t.desc.cast(), &raw const pg::TTSOpsMinimalTuple).cast(),
+        )
+    })?;
     (t.sort, t.in_slot, t.out_slot) = (sort, input, output);
     Ok(())
 }
-pub fn sift_r3_gtopk_sort_put(t: &CSiftGTopK, values: &[u64], isnull: &[bool]) -> Result<(), SiftError> {
+unsafe fn fill_virtual_slot(sl: *mut pg::TupleTableSlot, values: &[u64], isnull: &[bool], n: usize) {
+    use core::mem::size_of;
+    // SAFETY: `sl` is a live virtual `TupleTableSlot` with capacity >= `n`.
     unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_gtopk_sort_put(
-                i64::from(t.natts),
-                t.sort,
-                t.in_slot,
-                values.as_ptr(),
-                isnull.as_ptr(),
-                eb,
-            )
-        })
+        if let Some(clear) = (*(*sl).tts_ops).clear {
+            clear(sl);
+        }
+        if n > 0 {
+            sift_pg_base::guard::copy_opt(
+                values.as_ptr().cast::<u8>(),
+                (*sl).tts_values.cast::<u8>(),
+                n * size_of::<usize>(),
+            );
+            sift_pg_base::guard::copy_opt(
+                isnull.as_ptr().cast::<u8>(),
+                (*sl).tts_isnull.cast::<u8>(),
+                n * size_of::<bool>(),
+            );
+        }
+        (*sl).tts_flags &= !(pg::TTS_FLAG_EMPTY as u16);
+        (*sl).tts_nvalid = (*(*sl).tts_tupleDescriptor).natts as i16;
     }
 }
+
+pub fn sift_r3_gtopk_sort_put(t: &CSiftGTopK, values: &[u64], isnull: &[bool]) -> Result<(), SiftError> {
+    super::direct::try_pg(|| unsafe {
+        let sl = t.in_slot.cast::<pg::TupleTableSlot>();
+        fill_virtual_slot(sl, values, isnull, t.natts.max(0) as usize);
+        pg::tuplesort_puttupleslot(t.sort, sl);
+    })
+}
 pub fn sift_r3_gtopk_sort_next(t: &mut CSiftGTopK) -> Result<(&[u64], &[bool]), SiftError> {
-    let (mut values, mut nulls) = (ptr::null_mut(), ptr::null_mut());
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_gtopk_sort_get(t.sort, t.out_slot, &mut values, &mut nulls, eb)
-        })?;
-        Ok((crate::guard::opt_slice(values, t.natts as usize), crate::guard::opt_slice(nulls, t.natts as usize)))
-    }
+    let (values, nulls) = super::direct::try_pg(|| unsafe {
+        let sl = t.out_slot.cast::<pg::TupleTableSlot>();
+        pg::tuplesort_gettupleslot(t.sort, true, false, sl, ptr::null_mut());
+        pg::slot_getsomeattrs(sl, (*(*sl).tts_tupleDescriptor).natts);
+        ((*sl).tts_values.cast::<u64>(), (*sl).tts_isnull.cast::<bool>())
+    })?;
+    Ok(unsafe { (crate::guard::opt_slice(values, t.natts as usize), crate::guard::opt_slice(nulls, t.natts as usize)) })
 }
 pub fn sift_r3_gtopk_sort_end(t: &mut CSiftGTopK) {
     unsafe {
@@ -376,22 +421,15 @@ pub fn sift_r3_topk_tmp_release(tmp: &HostMemCtx, uses: &mut u32) {
     }
 }
 pub(crate) fn sift_r3_topk_having(h: &Having<'_>, values: &[u64], isnull: &[bool]) -> Result<bool, SiftError> {
-    let mut ok = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_topk_having(
-                values.len() as i64,
-                h.qual.as_ptr(),
-                h.ec.as_ptr(),
-                h.slot.as_ptr(),
-                values.as_ptr(),
-                isnull.as_ptr(),
-                &mut ok,
-                eb,
-            )
-        })?;
-    }
-    Ok(ok != 0)
+    super::direct::try_pg(|| unsafe {
+        let sl = h.slot.as_ptr().cast::<pg::TupleTableSlot>();
+        fill_virtual_slot(sl, values, isnull, values.len());
+        let ec = h.ec.as_ptr().cast::<pg::ExprContext>();
+        (*ec).ecxt_scantuple = sl;
+        let ok = pg::ExecQual(h.qual.as_ptr(), ec);
+        pg::MemoryContextReset((*ec).ecxt_per_tuple_memory);
+        ok
+    })
 }
 pub fn sift_r3_topk_cand_keys(
     g: &CSiftAggGroup,

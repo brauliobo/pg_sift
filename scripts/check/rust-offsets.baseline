@@ -20,7 +20,6 @@
 1	postgres/am/table/page.c	HotLink	d028003d7e2f	C mirror
 1	postgres/am/table/upgrade.c	CSiftF2PgIo	e4a5f35bd8ab	C mirror
 1	postgres/am/table/upgrade.c	CSiftXlCdAppend	e80c2bd31e16	C mirror
-1	postgres/ast/rank.c	RankInputs	08a205257ed6	C mirror
 1	postgres/buf/page/pin.c	RootCacheEnv	85a455d7649d	C mirror
 1	postgres/buf/page/pin.c	RootErrorNote	3b57ce20d58f	C mirror
 1	postgres/buf/page/pin.c	RootNewFormat	e9a37acdac30	C mirror

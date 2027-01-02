@@ -5,7 +5,6 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::VAL_CACHE_MAX_KEY_LEN;
 use sift_agg_vexpr::ext::{scatter_masked_slice, word_rows};
 use sift_col_am::expr_eval::{
@@ -20,18 +19,6 @@ use sift_pg_base::abi::sift_types::SiftGranuleDict;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::borrow::PgRef;
-
-unsafe extern "C" {
-    safe fn sift_pgexpr_eval_mask(
-        x: &mut CSiftAggPgExpr,
-        inputs: *const *const CSiftVec,
-        result: Option<PgRef<'_, sift_abi::HostMemCtx>>,
-        mask: *const u64,
-        first: c_int,
-        nw: c_int,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 
 struct Evaluation<'a> {
     x: &'a mut CSiftAggPgExpr,
@@ -102,10 +89,62 @@ impl<'a> Evaluation<'a> {
         if self.inputs.len() as c_int != self.x.nin {
             return Err(SiftError::invariant("expression input count does not match its vectors"));
         }
-        let inputs = if self.inputs.is_empty() { ptr::null() } else { self.inputs.as_ptr().cast() };
-        let words = mask.len() as c_int;
-        sift_pg_base::guard::call_host(|eb| {
-            sift_pgexpr_eval_mask(self.x, inputs, cx, mask.as_ptr(), first.into(), words, eb)
+        let result_cx = cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast());
+        let x = &mut *self.x;
+        let inputs = self.inputs;
+        crate::plan::host::pg::try_pg(|| unsafe {
+            let ec = x.econtext.cast::<sift_pg_sys::pg::ExprContext>();
+            let slot = x.slot.cast::<sift_pg_sys::pg::TupleTableSlot>();
+            let _caller = PgMcxtGuard::switch((*ec).ecxt_per_tuple_memory.cast());
+            let per_tuple = (*ec).ecxt_per_tuple_memory;
+            let nin = x.nin.max(0) as usize;
+            let byval = x.eval_byval;
+            let typlen = i32::from(x.eval_typlen);
+            if let Some(clear) = (*(*slot).tts_ops).clear {
+                clear(slot);
+            }
+            (*slot).tts_flags &= !(sift_pg_sys::pg::TTS_FLAG_EMPTY as u16);
+            (*slot).tts_nvalid = (*(*slot).tts_tupleDescriptor).natts as i16;
+            let state = x.state.cast::<sift_pg_sys::pg::ExprState>();
+            let eval_fn = (*state).evalfunc;
+            for (w, &word) in mask.iter().enumerate() {
+                let mut bits = word;
+                while bits != 0 {
+                    let bit = bits.trailing_zeros() as u16;
+                    bits &= bits - 1;
+                    let r = first + (w as u16) * 64 + bit;
+                    for i in 0..nin {
+                        let v = &*inputs[i].as_ptr();
+                        let mut isnull = false;
+                        let val = crate::plan::node::datum::sift_agg_vec_datum(
+                            Some(v),
+                            r,
+                            x.inputs[i].typid,
+                            x.inputs[i].scale,
+                            Some(&mut isnull),
+                        );
+                        *(*slot).tts_values.add(i) = val;
+                        *(*slot).tts_isnull.add(i) = isnull;
+                    }
+                    let mut isnull = false;
+                    let mut value = match eval_fn {
+                        Some(f) => f(state, ec, &mut isnull),
+                        None => {
+                            isnull = true;
+                            0
+                        }
+                    };
+                    x.isnull[usize::from(r)] = isnull;
+                    if !byval && !isnull {
+                        let _res = PgMcxtGuard::switch(result_cx);
+                        value = sift_pg_sys::pg::datumCopy(value, false, typlen);
+                        drop(_res);
+                        let _ = per_tuple;
+                    }
+                    x.vals[usize::from(r)] = value;
+                    sift_pg_sys::pg::MemoryContextReset((*ec).ecxt_per_tuple_memory);
+                }
+            }
         })
     }
     fn eval_and_store(&mut self, r: u16) -> Result<(), SiftError> {

@@ -30,6 +30,8 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_native_datum: crate::agg::plan::node::datum::sift_agg_native_datum,
     #[cfg(feature = "host-pg")]
+    sift_agg_vec_datum: crate::agg::plan::node::datum::sift_agg_vec_datum,
+    #[cfg(feature = "host-pg")]
     sift_agg_numeric_from_words: crate::agg::plan::node::datum::sift_agg_numeric_from_words,
     #[cfg(feature = "host-pg")]
     sift_agg_numeric_nan: crate::agg::plan::node::datum::sift_agg_numeric_nan,

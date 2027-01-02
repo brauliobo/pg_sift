@@ -58,6 +58,14 @@ macro_rules! pg_plain {
         }
     };
 }
+macro_rules! pg_safe_fwd {
+    ($vis:vis $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr) => {
+        #[inline]
+        $vis fn $name($($arg: $ty),*) -> $ret {
+            $body
+        }
+    };
+}
 pub(crate) use pg_plain;
 pg_plain!(pub(crate) pg_plain_node(addr: u64) -> Option<sift_pg_base::pg::borrow::PgRef<'static, sys::pg::Node>> => {
     sift_pg_base::pg::borrow::PgRef::from_raw(core::ptr::with_exposed_provenance(addr as usize))
@@ -92,7 +100,6 @@ macro_rules! pg_call {
 
 unsafe extern "C" {
     fn sift_ap_fuse_union(arm: Ptr);
-    fn sift_ap_stack_ok() -> bool;
     fn list_delete_last(list: *mut PgList) -> *mut PgList;
     fn list_concat_unique_ptr(list1: *mut PgList, list2: *const PgList) -> *mut PgList;
     fn list_append_unique_ptr(list: *mut PgList, datum: *mut core::ffi::c_void) -> *mut PgList;
@@ -108,7 +115,7 @@ unsafe extern "C" {
 #[inline]
 pub(crate) fn stack_ok() -> bool {
     // SAFETY: reads `InterruptPending` and checks stack depth without throwing.
-    raw!(sift_ap_stack_ok())
+    raw!((&raw const sys::pg::InterruptPending).read_volatile() == 0 && !sys::pg::stack_is_too_deep())
 }
 
 #[inline]
@@ -492,7 +499,15 @@ pub(crate) fn walk_expr_children(node: Ptr) -> Result<Ptr, SiftError> {
 }
 pg_call!(walk_expr, sift_ap_walk_expr, (node: Ptr, callback: Walk, context: Ptr), u64);
 pg_call!(mutate_expr, sift_ap_mutate_expr, (node: Ptr, callback: Mutate, context: Ptr), Ptr);
-pg_call!(deep_expr_children, sift_ap_deep_expr_children, (node: Ptr, callback: Visitor, context: Ptr, skip: bool, target: u64), u64);
+pg_safe_fwd!(pub(crate) deep_expr_children(node: Ptr, callback: Visitor, context: Ptr, skip: bool, target: u64) -> Result<u64, SiftError> => {
+    sift_pg_base::pg::tree::deep_expr_children(
+        pg_plain_node(node.addr() as u64),
+        callback,
+        context.addr() as u64,
+        skip,
+        target,
+    )
+});
 pub(crate) fn deep_mutate(
     node: Ptr,
     is_query: bool,
@@ -507,7 +522,16 @@ pg_call!(raw_walk_expr, sift_ap_raw_walk_expr, (node: Ptr, context: Ptr), u64);
 pg_call!(mutate_query_buffer, sift_ap_mutate_query_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool, flags: i32), u64);
 pg_call!(walk_query, sift_ap_walk_query, (node: Ptr, callback: Walk, context: Ptr, flags: i32), u64);
 pg_call!(mutate_query, sift_ap_mutate_query, (node: Ptr, callback: Mutate, context: Ptr, flags: i32), Ptr);
-pg_call!(deep_query, sift_pg_walk_query_tree, (node: Ptr, callback: Visitor, context: Ptr, skip: bool, target: u64, flags: i32), u64);
+pg_safe_fwd!(pub(crate) deep_query(node: Ptr, callback: Visitor, context: Ptr, skip: bool, target: u64, flags: i32) -> Result<u64, SiftError> => {
+    sift_pg_base::pg::tree::deep_query(
+        pg_plain_node(node.addr() as u64),
+        callback,
+        context.addr() as u64,
+        skip,
+        target,
+        flags,
+    )
+});
 pg_call!(raw_walk_query, sift_ap_raw_walk_query, (node: Ptr, context: Ptr), u64);
 pg_call!(short_mutate, sift_ap_short_mutate, (node: Ptr, callback: Mutate, context: Ptr, root: Ptr, count: Ptr), Ptr);
 pub type Mutator = unsafe extern "C" fn(Ptr, Ptr) -> Ptr;

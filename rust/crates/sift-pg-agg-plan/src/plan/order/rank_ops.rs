@@ -3,7 +3,7 @@ use super::rank::{CRankKeyInit, RankKeyState, RankState, kind_from_u32, rank_fil
 use crate::pg::NodeOpt;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostSlot, PgExecutorState, PgExplainState, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{HostSlot, PgExecutorState, PgExplainState, PgNode, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::cstr::cstring_lossy;
 use sift_pg_base::guard::write_error;
@@ -17,49 +17,23 @@ use sift_planner::sort_layout::RANK_MAX_KEYS;
 
 #[repr(C)]
 #[derive(Default)]
-struct RankInputs {
-    parent: *mut sift_abi::HostMemCtx,
-    context: *mut sift_abi::HostMemCtx,
-    tuples: *mut sift_abi::HostMemCtx,
-    row: *mut sift_abi::HostMemCtx,
-    desc: *mut sift_abi::PgTupleDesc,
-    child: *mut sift_pg_sys::pg::PlanState,
-    slot: *mut sift_abi::HostSlot,
-    random: bool,
-    nkeys: c_int,
+pub(crate) struct RankInputs {
+    pub(crate) parent: *mut sift_abi::HostMemCtx,
+    pub(crate) context: *mut sift_abi::HostMemCtx,
+    pub(crate) tuples: *mut sift_abi::HostMemCtx,
+    pub(crate) row: *mut sift_abi::HostMemCtx,
+    pub(crate) desc: *mut sift_abi::PgTupleDesc,
+    pub(crate) child: *mut sift_pg_sys::pg::PlanState,
+    pub(crate) slot: *mut sift_abi::HostSlot,
+    pub(crate) random: bool,
+    pub(crate) nkeys: c_int,
 }
 
-unsafe extern "C" {
-    fn sift_rank_own(
-        node: *mut c_void,
-        parent: *mut c_void,
-        state: *mut c_void,
-        release: unsafe extern "C" fn(*mut c_void),
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_rank_scan(node: *mut PgNode, slot: *mut *mut HostSlot) -> bool;
-    fn sift_rank_state(node: *mut PgNode) -> *mut c_void;
-}
-
-sift_pg_base::pg_status! {
-    fn sift_rank_begin_pg(
-        node: *mut PgNode,
-        estate: *mut PgExecutorState,
-        flags: c_int,
-        keys: *mut CRankKeyInit,
-        out: *mut RankInputs,
-    );
-    fn sift_rank_end_pg(node: *mut PgNode);
-    fn sift_rank_rescan_pg(node: *mut PgNode, reuse: *mut bool);
-    fn sift_rank_rescan_child(node: *mut PgNode);
-    fn sift_rank_explain_keys(
-        node: *mut PgNode,
-        ancestors: *mut sift_abi::PgList,
-        es: *mut PgExplainState,
-        analyze: *mut bool,
-        text: *mut bool,
-    );
-}
+use crate::ast_pg::rank::{
+    rank_begin_pg as sift_rank_begin_pg, rank_end_pg as sift_rank_end_pg, rank_explain_keys as sift_rank_explain_keys,
+    rank_own as sift_rank_own, rank_rescan_child as sift_rank_rescan_child, rank_rescan_pg as sift_rank_rescan_pg,
+    rank_scan as sift_rank_scan, rank_state as sift_rank_state,
+};
 
 /// # Safety
 /// Each `ssup` is the live sort support of its key for `'cx`.

@@ -658,3 +658,173 @@ pub unsafe extern "C-unwind" fn sift_expr_visit_children(
         true
     }
 }
+
+type DeepWalkVisit = unsafe extern "C-unwind" fn(RawPgNode, RawPgNode) -> u32;
+
+struct DeepWalkCtx {
+    visit: DeepWalkVisit,
+    ctx: RawPgNode,
+    skip_const_list: bool,
+    in_try: bool,
+    target: u64,
+    err: Option<SiftError>,
+}
+
+struct DeepWalkStep {
+    walk: *mut DeepWalkCtx,
+    depth: c_int,
+}
+
+unsafe extern "C-unwind" fn deep_walk_cb(n: *mut Node, ctx: VoidPtr) -> bool {
+    // SAFETY: `ctx` points to a live `DeepWalkCtx` and `n` is null or a live `Node`.
+    unsafe { deep_walk_fast(PgRef::from_raw(n), &mut *ctx.cast::<DeepWalkCtx>(), 0) }
+}
+
+unsafe extern "C-unwind" fn deep_walk_child(child: *mut Node, ctx: VoidPtr) -> bool {
+    // SAFETY: `ctx` points to a stack-allocated `DeepWalkStep` and `child` is null or a live `Node`.
+    unsafe {
+        let step = &*ctx.cast::<DeepWalkStep>();
+        deep_walk_fast(PgRef::from_raw(child), &mut *step.walk, step.depth)
+    }
+}
+
+unsafe fn deep_walk_guarded(n: PgRef<'_, Node>, w: &mut DeepWalkCtx) -> bool {
+    // SAFETY: `n` is a live PG node and `w` is live for the duration of the walk.
+    unsafe {
+        let w_ptr = core::ptr::from_mut(w).cast::<c_void>();
+        if w.in_try {
+            if (&raw const sys::InterruptPending).read_volatile() != 0 {
+                sys::ProcessInterrupts();
+            }
+            sys::check_stack_depth();
+            return sys::expression_tree_walker_impl(n.as_ptr(), Some(deep_walk_cb), w_ptr);
+        }
+        w.in_try = true;
+        let res = super::pg_try_call(|| {
+            if (&raw const sys::InterruptPending).read_volatile() != 0 {
+                sys::ProcessInterrupts();
+            }
+            sys::check_stack_depth();
+            sys::expression_tree_walker_impl(n.as_ptr(), Some(deep_walk_cb), w_ptr)
+        });
+        w.in_try = false;
+        match res {
+            Ok(hit) => hit,
+            Err(e) => {
+                w.err = Some(e);
+                true
+            }
+        }
+    }
+}
+
+unsafe fn deep_walk_fast(n: Option<PgRef<'_, Node>>, w: &mut DeepWalkCtx, depth: c_int) -> bool {
+    let Some(n) = n else {
+        return false;
+    };
+    if w.err.is_some() {
+        return false;
+    }
+    // SAFETY: `n` is a live PG node.
+    unsafe {
+        let tag = n.tag();
+        if tag == NodeTag::T_ArrayExpr && w.skip_const_list {
+            let ae = &*n.as_ptr().cast::<sys::ArrayExpr>();
+            if !ae.multidims
+                && PgListRef::<Node>::from_raw(ae.elements).iter().flatten().all(|e| e.tag() == NodeTag::T_Const)
+            {
+                return false;
+            }
+        }
+        let codes = sift_pg_sys::pg_rewrite_codes();
+        let code_hit = codes.get(tag.0 as usize).is_some_and(|&c| u64::from(c) == w.target);
+        if w.target == 0 || tag == NodeTag::T_Query || tag == NodeTag::T_RangeTblEntry || code_hit {
+            let ctrl = (w.visit)(n.as_ptr().cast(), w.ctx);
+            if ctrl != 0 {
+                return ctrl == 2;
+            }
+        }
+        if tag == NodeTag::T_RangeTblEntry {
+            return false;
+        }
+        if depth > 64 || (&raw const sys::InterruptPending).read_volatile() != 0 {
+            return deep_walk_guarded(n, w);
+        }
+        let mut step = DeepWalkStep { walk: core::ptr::from_mut(w), depth: depth + 1 };
+        let mut stopped = false;
+        if sift_expr_visit_children(
+            Some(n),
+            true,
+            Some(deep_walk_child),
+            core::ptr::from_mut(&mut step).cast(),
+            Some(&mut stopped),
+        ) {
+            return stopped;
+        }
+        deep_walk_guarded(n, w)
+    }
+}
+
+/// Deeply walk expression children with optional const-list skipping and target-code filtering.
+pub fn deep_expr_children(
+    node: Option<PgRef<'_, Node>>,
+    visit: DeepWalkVisit,
+    ctx: u64,
+    skip_const_list: bool,
+    target: u64,
+) -> Result<u64, SiftError> {
+    let Some(node) = node else {
+        return Ok(0);
+    };
+    let mut w = DeepWalkCtx {
+        visit,
+        ctx: core::ptr::with_exposed_provenance_mut(ctx as usize),
+        skip_const_list,
+        in_try: false,
+        target,
+        err: None,
+    };
+    // SAFETY: `node` is a live PG node.
+    let hit = unsafe { deep_walk_guarded(node, &mut w) };
+    if let Some(err) = w.err {
+        return Err(err);
+    }
+    Ok(u64::from(hit))
+}
+
+/// Deeply walk a PostgreSQL `Query` tree with optional const-list skipping and target-code filtering.
+pub fn deep_query(
+    node: Option<PgRef<'_, Node>>,
+    visit: DeepWalkVisit,
+    ctx: u64,
+    skip_const_list: bool,
+    target: u64,
+    flags: c_int,
+) -> Result<u64, SiftError> {
+    let Some(node) = node else {
+        return Ok(0);
+    };
+    let mut w = DeepWalkCtx {
+        visit,
+        ctx: core::ptr::with_exposed_provenance_mut(ctx as usize),
+        skip_const_list,
+        in_try: true,
+        target,
+        err: None,
+    };
+    // SAFETY: `node` is a live PG `Query`.
+    let hit = unsafe {
+        super::pg_try_call(|| {
+            sys::query_tree_walker_impl(
+                node.as_ptr().cast(),
+                Some(deep_walk_cb),
+                core::ptr::from_mut(&mut w).cast(),
+                flags,
+            )
+        })?
+    };
+    if let Some(err) = w.err {
+        return Err(err);
+    }
+    Ok(u64::from(hit))
+}

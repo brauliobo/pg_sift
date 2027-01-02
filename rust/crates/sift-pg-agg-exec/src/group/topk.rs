@@ -2,7 +2,6 @@ use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::spec::SIFT_AGG_MAX_TOPK_ITEMS;
 use crate::abi::vec::{PG_MAX_ALLOC_SIZE, allocate, resize};
 use crate::c::sift_host_free;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -42,7 +41,6 @@ pub struct CSiftGTopK {
     pub(crate) out_slot: *mut sift_abi::HostSlot,
     sorted: u64,
 }
-type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
 use crate::leaf::{
     gtopk_row, sift_r3_gtopk_cmp_item, sift_r3_gtopk_init_pg, sift_r3_gtopk_sort_begin, sift_r3_gtopk_sort_end,
     sift_r3_gtopk_sort_next, sift_r3_gtopk_sort_put, sift_r3_gtopk_work_budget,
@@ -271,18 +269,20 @@ pub(crate) fn wants_candidate(
         sift_r3_gtopk_cmp_item(t, i, v, null, wv, wn)
     })
 }
-pub unsafe fn sift_rs_gtopk_wants_compare(
-    t_ptr: *mut CSiftGTopK,
-    compare: TopKCompareFn,
-    ctx: *mut c_void,
+pub fn sift_rs_gtopk_wants_compare(
+    t: &CSiftGTopK,
+    mut compare: impl FnMut(
+        i32,
+        u64,
+        bool,
+        sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::SortSupportData>,
+    ) -> Result<i32, SiftError>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let t = &*t_ptr;
-        gtopk_wants_with(t, |i, _, worst, worst_null| {
-            let ord = t.ssup.add(i as usize).cast();
-            crate::leaf::direct::try_pg(|| compare(ctx, i, worst, worst_null, ord))
-        })
-    }
+    gtopk_wants_with(t, |i, _, worst, worst_null| {
+        let ord = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(t.ssup.add(i as usize)) }
+            .ok_or_else(|| SiftError::invariant("missing sort support"))?;
+        compare(i, worst, worst_null, ord)
+    })
 }
 pub unsafe fn sift_rs_gtopk_put(t: &mut CSiftGTopK, values: *const u64, isnull: *const bool) -> Result<(), SiftError> {
     unsafe {

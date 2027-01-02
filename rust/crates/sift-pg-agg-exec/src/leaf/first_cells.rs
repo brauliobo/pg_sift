@@ -18,18 +18,115 @@ use crate::win::frame::{CSiftWinDict, CSiftWinVarLoc};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSlot};
 use sift_pg_base::pg::{SpillFile, SpillPos};
+
+const FIRST_NULL_HASH: u32 = 0x2545_F491;
+const SIFT_AGG_FIRST_MAX_COLS: usize = 32;
+const INT8_LESS_OPERATOR: u32 = 412;
+
+#[repr(C)]
+struct FirstPgStateRepr {
+    desc: sift_pg_sys::pg::TupleDesc,
+    hashfn: [sift_pg_sys::pg::FmgrInfo; SIFT_AGG_FIRST_MAX_COLS],
+    eqfn: [sift_pg_sys::pg::FmgrInfo; SIFT_AGG_FIRST_MAX_COLS],
+    ss: [sift_pg_sys::pg::SortSupportData; SIFT_AGG_FIRST_MAX_COLS],
+    held: *mut sift_pg_sys::pg::TupleTableSlot,
+    spilled: *mut sift_pg_sys::pg::TupleTableSlot,
+    sdesc: sift_pg_sys::pg::TupleDesc,
+    sput: *mut sift_pg_sys::pg::TupleTableSlot,
+    sget: *mut sift_pg_sys::pg::TupleTableSlot,
+    row_cx: sift_pg_sys::pg::MemoryContext,
+}
+
+#[inline]
+const fn murmurhash32(mut h: u32) -> u32 {
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85eb_ca6b);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xc2b2_ae35);
+    h ^ (h >> 16)
+}
+
+#[inline]
+const fn hash_combine(a: u32, b: u32) -> u32 {
+    a ^ b.wrapping_add(0x9e37_79b9).wrapping_add(a << 6).wrapping_add(a >> 2)
+}
+
+macro_rules! first_try {
+    ($body:expr) => {
+        sift_pg_base::pg::guard(|| {
+            // SAFETY: Caller passes live first-row state and PostgreSQL executor pointers.
+            unsafe { $body }
+        })
+        .map_err(sift_host::SiftError::from)
+    };
+}
+
+fn first_same_group(
+    ps: &mut FirstPgStateRepr,
+    k: &CSiftAggFirstKeys,
+    a: &mut sift_pg_sys::pg::TupleTableSlot,
+    b: &mut sift_pg_sys::pg::TupleTableSlot,
+) -> bool {
+    let n = k.nkey.max(0) as usize;
+    // SAFETY: `ps`, `a`, and `b` are live inside `first_try!`.
+    unsafe {
+        for i in 0..n {
+            let (mut an, mut bn) = (false, false);
+            let x = sift_pg_sys::pg::slot_getattr(a, i32::from(k.key_att[i]), &mut an);
+            let y = sift_pg_sys::pg::slot_getattr(b, i32::from(k.key_att[i]), &mut bn);
+            if an != bn || (!an && sift_pg_sys::pg::FunctionCall2Coll(&mut ps.eqfn[i], k.key_coll[i], x, y) == 0) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 pub fn sift_r3_first_init_pg(
     cx: &HostMemCtx,
     desc: &sift_abi::PgTupleDesc,
     keys: &CSiftAggFirstKeys,
 ) -> Result<NonNull<FirstPgState>, sift_host::SiftError> {
-    let mut value = core::ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_first_init(cx.as_ptr(), desc.as_ptr(), ptr::from_ref(keys).cast(), &mut value, eb)
-        })?;
-        NonNull::new(value).ok_or_else(|| sift_host::SiftError::invariant("missing first-row state"))
-    }
+    use core::mem::size_of;
+    use sift_pg_sys::pg;
+    let ptr = first_try!({
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast());
+        let td = desc.as_ptr().cast::<pg::TupleDescData>();
+        let ps = pg::palloc0(size_of::<FirstPgStateRepr>()).cast::<FirstPgStateRepr>();
+        (*ps).desc = td;
+        for i in 0..(keys.nkey.max(0) as usize) {
+            let (mut l, mut r) = (0u32, 0u32);
+            if !pg::get_op_hash_functions(keys.key_eqop[i], &mut l, &mut r) {
+                return Err(sift_host::SiftError::invariant(
+                    "the planner offers a DISTINCT ON of columns whose equality has a hash function",
+                ));
+            }
+            pg::fmgr_info(l, &mut (*ps).hashfn[i]);
+            pg::fmgr_info(pg::get_opcode(keys.key_eqop[i]), &mut (*ps).eqfn[i]);
+        }
+        for i in 0..(keys.nord.max(0) as usize) {
+            (*ps).ss[i].ssup_cxt = cx.as_ptr().cast();
+            (*ps).ss[i].ssup_collation = keys.ord_coll[i];
+            (*ps).ss[i].ssup_nulls_first = keys.ord_nulls_first[i];
+            (*ps).ss[i].ssup_attno = keys.ord_att[i];
+            pg::PrepareSortSupportFromOrderingOp(keys.ord_sortop[i], &mut (*ps).ss[i]);
+        }
+        (*ps).held = pg::MakeSingleTupleTableSlot(td, &raw const pg::TTSOpsMinimalTuple);
+        (*ps).spilled = pg::MakeSingleTupleTableSlot(td, &raw const pg::TTSOpsMinimalTuple);
+        let natts = (*td).natts;
+        let sdesc = pg::tuple_desc(natts + 1, |d| {
+            for i in 1..=natts {
+                pg::TupleDescCopyEntry(d, i as i16, td, i as i16);
+            }
+            pg::TupleDescInitEntry(d, (natts + 1) as i16, c"seq".as_ptr(), pg::INT8OID, -1, 0);
+        });
+        (*ps).sdesc = sdesc;
+        (*ps).sput = pg::MakeSingleTupleTableSlot(sdesc, &raw const pg::TTSOpsVirtual);
+        (*ps).sget = pg::MakeSingleTupleTableSlot(sdesc, &raw const pg::TTSOpsMinimalTuple);
+        (*ps).row_cx = crate::host::sift_mem_allocset_create(cx.as_ptr(), c"sift agg first row".as_ptr()).cast();
+        Ok(ps.cast::<FirstPgState>())
+    })??;
+    NonNull::new(ptr).ok_or_else(|| sift_host::SiftError::invariant("missing first-row state"))
 }
 pub fn sift_r3_first_free_pg(pg_state: &FirstPgState) {
     unsafe { super::direct::sift_leaf_first_free(pg_state.as_ptr().cast()) };
@@ -42,25 +139,55 @@ pub(crate) fn sift_r3_first_pass_new_pg(
     pass: &mut FirstPass,
     make_sort: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut context = core::ptr::null_mut();
-    let mut sort_state = core::ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_first_pass_new(
-                parent_cx.as_ptr(),
-                pg_state.as_ptr(),
-                ptr::from_ref(keys).cast(),
-                &mut context,
-                &mut sort_state,
+    let (context, sort_state) = first_try!({
+        let ps = &*pg_state.as_ptr().cast::<FirstPgStateRepr>();
+        let cx = crate::host::sift_mem_allocset_create(parent_cx.as_ptr(), c"sift agg first pass".as_ptr());
+        let sort = if make_sort {
+            let nkey = keys.nkey.max(0) as usize;
+            let nord = keys.nord.max(0) as usize;
+            let n = nkey + nord + 1;
+            let mut att = [0i16; SIFT_AGG_FIRST_MAX_COLS * 2 + 1];
+            let mut sop = [0u32; SIFT_AGG_FIRST_MAX_COLS * 2 + 1];
+            let mut coll = [0u32; SIFT_AGG_FIRST_MAX_COLS * 2 + 1];
+            let mut nf = [false; SIFT_AGG_FIRST_MAX_COLS * 2 + 1];
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
+            for i in 0..nkey {
+                att[i] = keys.key_att[i];
+                sop[i] = keys.key_sortop[i];
+                coll[i] = keys.key_coll[i];
+                nf[i] = keys.key_nulls_first[i];
+            }
+            for i in 0..nord {
+                att[nkey + i] = keys.ord_att[i];
+                sop[nkey + i] = keys.ord_sortop[i];
+                coll[nkey + i] = keys.ord_coll[i];
+                nf[nkey + i] = keys.ord_nulls_first[i];
+            }
+            att[n - 1] = (*ps.sdesc).natts as i16;
+            sop[n - 1] = INT8_LESS_OPERATOR;
+            coll[n - 1] = 0;
+            nf[n - 1] = false;
+            crate::host::sift_bsort_begin_tuple(
+                cx,
+                ps.sdesc.cast(),
+                n as i32,
+                att.as_ptr(),
+                sop.as_ptr(),
+                coll.as_ptr(),
+                nf.as_ptr(),
                 budget,
-                u64::from(make_sort),
-                eb,
+                -1,
+                false,
             )
-        })?;
-        pass.cx = context;
-        pass.sort = sort_state;
-        Ok(())
-    }
+            .cast::<SiftBlockSort>()
+        } else {
+            ptr::null_mut()
+        };
+        (cx, sort)
+    })?;
+    pass.cx = context;
+    pass.sort = sort_state;
+    Ok(())
 }
 pub(crate) fn sift_r3_first_pass_free_pg(pass: &mut FirstPass) {
     unsafe {
@@ -76,20 +203,22 @@ pub fn sift_r3_first_row_hash(
     slot: &HostSlot,
     level: i32,
 ) -> Result<u32, sift_host::SiftError> {
-    let mut row_hash = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_first_row_hash(
-                i64::from(level),
-                pg_state.as_ptr(),
-                ptr::from_ref(keys).cast(),
-                slot.as_ptr(),
-                &mut row_hash,
-                eb,
-            )
-        })?;
-    }
-    Ok(row_hash as u32)
+    first_try!({
+        let ps = &mut *pg_state.as_ptr().cast::<FirstPgStateRepr>();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ps.row_cx.cast());
+        let mut h = murmurhash32((level as u32).wrapping_add(1));
+        for i in 0..(keys.nkey.max(0) as usize) {
+            let mut isn = false;
+            let d = sift_pg_sys::pg::slot_getattr(slot.as_ptr().cast(), i32::from(keys.key_att[i]), &mut isn);
+            let hv = if isn {
+                FIRST_NULL_HASH
+            } else {
+                sift_pg_sys::pg::FunctionCall1Coll(&mut ps.hashfn[i], keys.key_coll[i], d) as u32
+            };
+            h = hash_combine(h, hv);
+        }
+        murmurhash32(h)
+    })
 }
 pub fn sift_r3_first_same_group_held(
     pg_state: &FirstPgState,
@@ -97,39 +226,35 @@ pub fn sift_r3_first_same_group_held(
     slot: &HostSlot,
     held_tup: &sift_pg_base::sys::pg::MinimalTupleData,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut value = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_first_same_held(
-                pg_state.as_ptr(),
-                ptr::from_ref(keys).cast(),
-                slot.as_ptr(),
-                ptr::from_ref(held_tup).cast_mut(),
-                &mut value,
-                eb,
-            )
-        })?;
-        Ok(value != 0)
-    }
+    first_try!({
+        let ps = &mut *pg_state.as_ptr().cast::<FirstPgStateRepr>();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ps.row_cx.cast());
+        sift_pg_sys::pg::ExecStoreMinimalTuple(ptr::from_ref(held_tup).cast_mut(), ps.held, false);
+        let held = ps.held;
+        first_same_group(ps, keys, &mut *slot.as_ptr().cast(), &mut *held)
+    })
 }
 pub fn sift_r3_first_sorts_before_held(
     pg_state: &FirstPgState,
     keys: &CSiftAggFirstKeys,
     slot: &HostSlot,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut value = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_first_before_held(
-                pg_state.as_ptr(),
-                ptr::from_ref(keys).cast(),
-                slot.as_ptr(),
-                &mut value,
-                eb,
-            )
-        })?;
-        Ok(value != 0)
-    }
+    first_try!({
+        let ps = &mut *pg_state.as_ptr().cast::<FirstPgStateRepr>();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ps.row_cx.cast());
+        let mut bef = false;
+        for i in 0..(keys.nord.max(0) as usize) {
+            let (mut an, mut bn) = (false, false);
+            let x = sift_pg_sys::pg::slot_getattr(slot.as_ptr().cast(), i32::from(keys.ord_att[i]), &mut an);
+            let y = sift_pg_sys::pg::slot_getattr(ps.held, i32::from(keys.ord_att[i]), &mut bn);
+            let c = sift_pg_sys::pg::apply_sort_comparator(x, an, y, bn, &mut ps.ss[i]);
+            if c != 0 {
+                bef = c < 0;
+                break;
+            }
+        }
+        bef
+    })
 }
 pub fn sift_r3_first_copy_min_tup(
     cx: &HostMemCtx,
@@ -169,11 +294,33 @@ pub fn sift_r3_first_sort_offer(
     slot: &HostSlot,
     seq: i64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_first_sort_offer(seq, pg_state.as_ptr(), sort.as_ptr(), slot.as_ptr(), eb)
-        })
-    }
+    use core::mem::size_of;
+    use sift_pg_sys::pg;
+    first_try!({
+        let ps = &*pg_state.as_ptr().cast::<FirstPgStateRepr>();
+        let sl = slot.as_ptr().cast::<pg::TupleTableSlot>();
+        let na = (*(*sl).tts_tupleDescriptor).natts.max(0) as usize;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ps.row_cx.cast());
+        pg::slot_getsomeattrs(sl, na as i32);
+        if let Some(clear) = (*(*ps.sput).tts_ops).clear {
+            clear(ps.sput);
+        }
+        sift_pg_base::guard::copy_opt(
+            (*sl).tts_values.cast::<u8>(),
+            (*ps.sput).tts_values.cast::<u8>(),
+            na * size_of::<usize>(),
+        );
+        sift_pg_base::guard::copy_opt(
+            (*sl).tts_isnull.cast::<u8>(),
+            (*ps.sput).tts_isnull.cast::<u8>(),
+            na * size_of::<bool>(),
+        );
+        *(*ps.sput).tts_values.add(na) = seq as usize;
+        *(*ps.sput).tts_isnull.add(na) = false;
+        (*ps.sput).tts_flags &= !(pg::TTS_FLAG_EMPTY as u16);
+        (*ps.sput).tts_nvalid = (*(*ps.sput).tts_tupleDescriptor).natts as i16;
+        crate::host::sift_bsort_put_slot(sort.as_ptr().cast(), ps.sput.cast());
+    })
 }
 pub(crate) fn sift_r3_first_sort_next(
     pg_state: &FirstPgState,
@@ -182,42 +329,61 @@ pub(crate) fn sift_r3_first_sort_next(
     first_call: bool,
     slot: &HostSlot,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut has_row = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_first_sort_next(
-                pg_state.as_ptr(),
-                ptr::from_ref(keys).cast(),
-                pass.cx,
-                pass.sort,
-                &mut pass.last,
-                slot.as_ptr(),
-                u64::from(first_call),
-                &mut has_row,
-                eb,
-            )
-        })?;
-    }
-    Ok(has_row != 0)
+    use sift_pg_sys::pg;
+    first_try!({
+        let ps = &mut *pg_state.as_ptr().cast::<FirstPgStateRepr>();
+        let sl = slot.as_ptr().cast::<pg::TupleTableSlot>();
+        if first_call {
+            crate::host::sift_bsort_finish(pass.sort.cast());
+        }
+        while crate::host::sift_bsort_get_slot(pass.sort.cast(), true, ps.sget.cast()) {
+            if (&raw const pg::InterruptPending).read_volatile() != 0 {
+                pg::ProcessInterrupts();
+            }
+            let diff = {
+                let _row = sift_pg_base::pg::PgMcxtGuard::switch(ps.row_cx.cast());
+                pass.last.is_null() || {
+                    pg::ExecStoreMinimalTuple(pass.last, ps.held, false);
+                    let (sget, held) = (ps.sget, ps.held);
+                    !first_same_group(ps, keys, &mut *sget, &mut *held)
+                }
+            };
+            pg::MemoryContextReset(ps.row_cx);
+            if diff {
+                if let Some(clear) = (*(*ps.held).tts_ops).clear {
+                    clear(ps.held);
+                }
+                if let Some(clear) = (*(*sl).tts_ops).clear {
+                    clear(sl);
+                }
+                {
+                    let _pass = sift_pg_base::pg::PgMcxtGuard::switch(pass.cx.cast());
+                    if !pass.last.is_null() {
+                        pg::pfree(pass.last.cast());
+                    }
+                    pg::slot_getsomeattrs(ps.sget, (*(*ps.sget).tts_tupleDescriptor).natts);
+                    pass.last = pg::form_minimal_tuple(ps.desc, (*ps.sget).tts_values, (*ps.sget).tts_isnull);
+                }
+                pg::ExecStoreMinimalTuple(pass.last, sl, false);
+                return true;
+            }
+        }
+        false
+    })
 }
 pub fn sift_r3_first_tstore_get(
     pg_state: &FirstPgState,
     tstore: NonNull<sift_pg_base::sys::pg::Tuplestorestate>,
 ) -> Result<Option<&HostSlot>, sift_host::SiftError> {
-    let mut tuple_slot = core::ptr::null_mut();
-    let mut has_row = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_first_tstore_get(
-                pg_state.as_ptr(),
-                tstore.as_ptr(),
-                &mut tuple_slot,
-                &mut has_row,
-                eb,
-            )
-        })?;
-        Ok(if has_row != 0 { tuple_slot.as_ref() } else { None })
-    }
+    let sp = first_try!({
+        let ps = &*pg_state.as_ptr().cast::<FirstPgStateRepr>();
+        if sift_pg_sys::pg::tuplestore_gettupleslot(tstore.as_ptr(), true, false, ps.spilled) {
+            ps.spilled.cast::<HostSlot>()
+        } else {
+            ptr::null_mut()
+        }
+    })?;
+    Ok(unsafe { sp.as_ref() })
 }
 pub fn sift_r3_first_tstore_end(tstore: NonNull<sift_pg_base::sys::pg::Tuplestorestate>) {
     unsafe { crate::shared::externs::tuplestore_end(tstore.as_ptr()) };

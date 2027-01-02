@@ -3,86 +3,251 @@ use crate::abi::spec::CSiftAggSpec;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::topn::rows::CSiftAggRows;
 use crate::two::hash::{CTwoHash, HashRow};
-use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostSlot};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg::{MinimalTupleData, Node, PlanState};
+
+macro_rules! th_try {
+    ($body:expr) => {
+        sift_pg_base::pg::guard(|| {
+            // SAFETY: Caller passes live two-hash/rows state and PostgreSQL executor pointers.
+            unsafe { $body }
+        })
+        .map_err(sift_host::SiftError::from)
+    };
+}
+
+macro_rules! th_plain {
+    ($body:expr) => {{
+        // SAFETY: Caller passes live two-hash/rows state initialized in PG.
+        unsafe { $body }
+    }};
+}
+use crate::abi::par::SIFT_AGG_ROWS_ALL;
+const SHORT_TEXT_MAX: usize = 126;
+const SIFT_AGG_MAX_TOPK_ITEMS: usize = 16;
+
+fn simd_key0_op(base: u32, op: u32) -> (bool, bool) {
+    use sift_pg_sys::pg;
+    const OPS: [(u32, u32, u32); 9] = [
+        (pg::INT2OID, 64, 146),
+        (pg::INT4OID, 66, 147),
+        (pg::DATEOID, 1087, 1089),
+        (pg::INT8OID, 469, 470),
+        (pg::TIMESTAMPOID, 2054, 2057),
+        (pg::TIMESTAMPTZOID, 2054, 2057),
+        (pg::TIMEOID, 1102, 1104),
+        (pg::FLOAT4OID, 289, 291),
+        (pg::FLOAT8OID, 295, 297),
+    ];
+    for (t, lt, gt) in OPS {
+        if t == base {
+            return if op == lt || op == gt { (true, op == gt) } else { (false, false) };
+        }
+    }
+    (false, false)
+}
+
+unsafe fn text_datum_raw(bytes: &[u8], sbuf: &mut [u8; 127]) -> usize {
+    // SAFETY: `sbuf` has 127 bytes (1-byte short varlena header + up to 126 payload bytes).
+    unsafe {
+        if bytes.len() > SHORT_TEXT_MAX {
+            sift_pg_base::pg::server::cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as i32).addr()
+        } else {
+            sbuf[0] = (((bytes.len() + 1) << 1) | 1) as u8;
+            if !bytes.is_empty() {
+                sbuf[1..1 + bytes.len()].copy_from_slice(bytes);
+            }
+            sbuf.as_ptr().addr()
+        }
+    }
+}
+
+unsafe fn key_datum_raw(
+    spec: &CSiftAggSpec,
+    base_typid: u32,
+    k: usize,
+    v: &CSiftVec,
+    row: u16,
+    sbuf: &mut [u8; 127],
+) -> (usize, bool) {
+    use sift_pg_sys::pg;
+    let c = &spec.keys[k];
+    // SAFETY: `v` is a live vector and `row` is in bounds.
+    unsafe {
+        if v.ty() == sift_abi::agg::SVEC_DICT32
+            || ((c.typid == pg::TEXTOID || c.typid == pg::VARCHAROID) && v.ty() == sift_abi::agg::SVEC_STRVIEW)
+        {
+            if !v.all_valid && !v.valid_at(usize::from(row)) {
+                return (0, true);
+            }
+            let (mut p, mut len) = (ptr::null::<u8>(), 0u32);
+            crate::topn::rows::sift_rs_rows_text_at(Some(v), row, Some(&mut p), Some(&mut len));
+            let bytes = sift_pg_base::guard::opt_slice(p, len as usize);
+            return (text_datum_raw(bytes, sbuf), false);
+        }
+        let mut isnull = false;
+        let d = crate::host::sift_agg_vec_datum(Some(v), row, base_typid, c.scale, Some(&mut isnull));
+        (d, isnull)
+    }
+}
+
+pub fn sift_r3_rows_cand_compare(
+    r: &CSiftAggRows,
+    keyvec: &[&CSiftVec],
+    row: u16,
+    sbuf: &mut [u8; SHORT_TEXT_MAX + 1],
+    item: i32,
+    worst: u64,
+    worst_null: bool,
+    ssup: PgRef<'_, sift_pg_sys::pg::SortSupportData>,
+) -> Result<i32, sift_host::SiftError> {
+    use sift_pg_sys::pg;
+    th_try!({
+        let spec = &*r.spec;
+        let pos = spec.topk_item[item as usize].pos as usize;
+        let v = keyvec[pos];
+        let ssup = ssup.as_ptr();
+        if ((r.text_items >> (item as u32)) & 1) != 0
+            && matches!(v.ty(), sift_abi::agg::SVEC_STRVIEW | sift_abi::agg::SVEC_DICT32)
+        {
+            let isnull = !v.all_valid && !v.valid_at(usize::from(row));
+            if isnull || worst_null {
+                return pg::apply_sort_comparator(0, isnull, worst as usize, worst_null, ssup);
+            }
+            let (mut bytes, mut len) = (ptr::null::<u8>(), 0u32);
+            crate::topn::rows::sift_rs_rows_text_at(Some(v), row, Some(&mut bytes), Some(&mut len));
+            let other = pg::pg_detoast_datum_packed(pg::DatumGetPointer::<pg::varlena>(worst as usize));
+            let (optr, olen) = (pg::VARDATA_ANY(other.cast()), pg::VARSIZE_ANY_EXHDR(other.cast()));
+            let res = pg::varstr_cmp(bytes.cast(), len as i32, optr, olen as i32, (*ssup).ssup_collation);
+            return if (*ssup).ssup_reverse { if res == i32::MIN { i32::MAX } else { -res } } else { res };
+        }
+        let (a, isnull) = key_datum_raw(spec, r.base_typid[pos], pos, v, row, sbuf);
+        pg::apply_sort_comparator(a, isnull, worst as usize, worst_null, ssup)
+    })
+}
+
 pub fn sift_r3_rows_init_pg<'a>(
     cx: &'a HostMemCtx,
     r: &mut CSiftAggRows,
 ) -> Result<Option<PgRef<'a, sift_abi::PgTupleDesc>>, sift_host::SiftError> {
-    let mut tuple_desc = core::ptr::null_mut();
-    let mut sort_state = core::ptr::null_mut();
-    let mut input_slot = core::ptr::null_mut();
-    let mut output_slot = core::ptr::null_mut();
-    let mut temp_context = core::ptr::null_mut();
-    let mut text_count = 0;
-    let mut simd_first = 0;
-    let mut descending = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_rows_init(
-                cx.as_ptr().cast(),
-                r.spec.cast(),
-                r.base_typid.as_mut_ptr(),
-                &mut tuple_desc,
-                &mut sort_state,
-                &mut input_slot,
-                &mut output_slot,
-                &mut temp_context,
-                u64::from(r.bounded),
-                u64::from(r.by_code),
-                &mut text_count,
-                &mut simd_first,
-                &mut descending,
-                eb,
+    use sift_pg_sys::pg;
+    let res = th_try!({
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast());
+        let sp = &*r.spec;
+        let nkeys = sp.keys.count();
+        let d = pg::tuple_desc(nkeys + 1, |td| {
+            for i in 0..(nkeys as usize) {
+                let typid = sp.keys[i].typid;
+                pg::TupleDescInitEntry(td, (i + 1) as i16, ptr::null(), typid, -1, 0);
+                r.base_typid[i] = pg::getBaseType(typid);
+            }
+            pg::TupleDescInitEntry(td, (nkeys + 1) as i16, ptr::null(), pg::INT8OID, -1, 0);
+        });
+        let mut ti = 0u32;
+        for i in 0..(sp.ntopk.max(0) as usize) {
+            let cmp = pg::get_opcode(sp.topk_item[i].sortop);
+            let kt = sp.keys[sp.topk_item[i].pos as usize].typid;
+            if (kt == pg::TEXTOID || kt == pg::VARCHAROID) && (cmp == 740 || cmp == 742) {
+                ti |= 1u32 << i;
+            }
+        }
+        let (simd_first, mut df) =
+            simd_key0_op(r.base_typid[sp.topk_item[0].pos as usize], pg::get_opcode(sp.topk_item[0].sortop));
+        if r.bounded || r.by_code {
+            df = sift_pg_base::pg::operator::ordering_op_desc(sp.topk_item[0].sortop)?;
+        }
+        r.text_items = ti;
+        r.simd_key0 = simd_first;
+        r.desc = df;
+        r.tmp = crate::host::sift_mem_allocset_create(cx.as_ptr(), c"sift agg rows".as_ptr());
+        if sp.topk == SIFT_AGG_ROWS_ALL {
+            let ntopk = sp.ntopk.max(0) as usize;
+            let mut cols = [0i16; SIFT_AGG_MAX_TOPK_ITEMS];
+            let mut ops = [0u32; SIFT_AGG_MAX_TOPK_ITEMS];
+            let mut colls = [0u32; SIFT_AGG_MAX_TOPK_ITEMS];
+            let mut nf = [false; SIFT_AGG_MAX_TOPK_ITEMS];
+            for i in 0..ntopk {
+                cols[i] = (sp.topk_item[i].pos + 1) as i16;
+                ops[i] = sp.topk_item[i].sortop;
+                colls[i] = sp.topk_item[i].collid;
+                nf[i] = sp.topk_item[i].nulls_first;
+            }
+            r.sort = crate::host::sift_bsort_begin_tuple(
+                cx.as_ptr(),
+                d.cast(),
+                sp.ntopk,
+                cols.as_ptr(),
+                ops.as_ptr(),
+                colls.as_ptr(),
+                nf.as_ptr(),
+                (pg::work_mem.max(0) as u64) * 1024,
+                -1,
+                false,
             )
-        })?;
-        r.text_items = text_count as u32;
-        r.simd_key0 = simd_first != 0;
-        r.desc = descending != 0;
-        r.sort = sort_state.cast();
-        r.in_slot = input_slot.cast();
-        r.out_slot = output_slot.cast();
-        r.tmp = temp_context;
-        Ok(PgRef::from_raw(tuple_desc))
-    }
+            .cast();
+            r.in_slot = pg::MakeSingleTupleTableSlot(d, &raw const pg::TTSOpsVirtual).cast();
+            r.out_slot = pg::MakeSingleTupleTableSlot(d, &raw const pg::TTSOpsMinimalTuple).cast();
+        }
+        Ok::<*mut sift_abi::PgTupleDesc, sift_host::SiftError>(d.cast::<sift_abi::PgTupleDesc>())
+    })??;
+    Ok(th_plain!(PgRef::from_raw(res)))
 }
 pub fn sift_r3_rows_sort_put(r: &CSiftAggRows) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = (*r.spec).keys.count() + 1;
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_rows_bsort_put(
-                i64::from(n),
-                r.sort.cast(),
-                r.in_slot.cast(),
-                r.values.as_ptr(),
-                r.isnull.as_ptr(),
-                eb,
-            )
-        })
-    }
+    use core::mem::size_of;
+    use sift_pg_sys::pg;
+    th_try!({
+        let n = ((*r.spec).keys.count() + 1).max(0) as usize;
+        let sl = r.in_slot.cast::<pg::TupleTableSlot>();
+        if let Some(clear) = (*(*sl).tts_ops).clear {
+            clear(sl);
+        }
+        if n > 0 {
+            sift_pg_base::guard::copy_opt(
+                r.values.as_ptr().cast::<u8>(),
+                (*sl).tts_values.cast::<u8>(),
+                n * size_of::<usize>(),
+            );
+            sift_pg_base::guard::copy_opt(
+                r.isnull.as_ptr().cast::<u8>(),
+                (*sl).tts_isnull.cast::<u8>(),
+                n * size_of::<bool>(),
+            );
+        }
+        (*sl).tts_flags &= !(pg::TTS_FLAG_EMPTY as u16);
+        (*sl).tts_nvalid = (*(*sl).tts_tupleDescriptor).natts as i16;
+        crate::host::sift_bsort_put_slot(r.sort.cast(), sl.cast());
+    })
 }
 pub fn sift_r3_rows_sort_finish(r: &CSiftAggRows) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::host::sift_bsort_finish(r.sort.cast())) }
 }
 pub fn sift_r3_rows_sort_next(r: &mut CSiftAggRows) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let n = (*r.spec).keys.count() + 1;
-        th_eval_flag(|flag, eb| {
-            super::leaves::sift_pg_rows_bsort_get(
-                i64::from(n),
-                r.sort.cast(),
-                r.out_slot.cast(),
-                r.values.as_mut_ptr(),
-                r.isnull.as_mut_ptr(),
-                flag,
-                eb,
-            )
-        })
-    }
+    use core::mem::size_of;
+    use sift_pg_sys::pg;
+    th_try!({
+        let n = ((*r.spec).keys.count() + 1).max(0) as usize;
+        let sl = r.out_slot.cast::<pg::TupleTableSlot>();
+        let got = crate::host::sift_bsort_get_slot(r.sort.cast(), true, sl.cast());
+        if got {
+            pg::slot_getsomeattrs(sl, (*(*sl).tts_tupleDescriptor).natts);
+            if n > 0 {
+                sift_pg_base::guard::copy_opt(
+                    (*sl).tts_values.cast::<u8>(),
+                    r.values.as_mut_ptr().cast::<u8>(),
+                    n * size_of::<usize>(),
+                );
+                sift_pg_base::guard::copy_opt(
+                    (*sl).tts_isnull.cast::<u8>(),
+                    r.isnull.as_mut_ptr().cast::<u8>(),
+                    n * size_of::<bool>(),
+                );
+            }
+        }
+        got
+    })
 }
 pub fn sift_r3_rows_sort_skip(r: &CSiftAggRows, n: i64) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -103,19 +268,7 @@ pub fn sift_r3_rows_sort_end(r: &mut CSiftAggRows) {
     }
 }
 pub fn sift_r3_rows_text_datum(text: &[u8], sbuf: &mut [u8; 127]) -> Result<u64, sift_host::SiftError> {
-    let mut text_datum = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_rows_datum_text(
-                text.as_ptr(),
-                sbuf.as_mut_ptr().cast(),
-                text.len() as u64,
-                &mut text_datum,
-                eb,
-            )
-        })?;
-    }
-    Ok(text_datum)
+    th_try!(text_datum_raw(text, sbuf) as u64)
 }
 pub fn sift_r3_rows_key_datum(
     spec: &CSiftAggSpec,
@@ -125,24 +278,8 @@ pub fn sift_r3_rows_key_datum(
     row: u16,
     sbuf: &mut [u8; 127],
 ) -> Result<(u64, bool), sift_host::SiftError> {
-    let mut datum = 0;
-    let mut null_flag = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_rows_datum_key(
-                i64::from(k),
-                ptr::from_ref(spec).cast(),
-                ptr::from_ref(v).cast(),
-                sbuf.as_mut_ptr().cast(),
-                u64::from(base_typid),
-                u64::from(row),
-                &mut datum,
-                &mut null_flag,
-                eb,
-            )
-        })?;
-        Ok((datum, null_flag != 0))
-    }
+    let (d, isnull) = th_try!(key_datum_raw(spec, base_typid, k as usize, v, row, sbuf))?;
+    Ok((d as u64, isnull))
 }
 pub fn sift_r3_rows_int_key_datum(typid: u32, val: i64) -> u64 {
     unsafe { super::direct::sift_leaf_int_key(typid, val) }
@@ -151,9 +288,6 @@ pub fn sift_r3_rows_datum_f4_wide(d: u64) -> f64 {
     crate::host::sift_f4_datum_wide(d as usize)
 }
 pub(crate) use super::direct::sift_leaf_text as sift_r3_rows_text_worst_bytes;
-unsafe extern "C" {
-    pub fn sift_r3_rows_cand_compare_fn() -> unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
-}
 #[repr(C)]
 struct R3TwoHashPg {
     cell_key: *mut *mut sift_pg_sys::pg::ExprState,
@@ -164,23 +298,6 @@ struct R3TwoHashPg {
     spine_hash: *mut sift_pg_sys::pg::FmgrInfo,
     match_qual: *mut sift_pg_sys::pg::ExprState,
     econtext: *mut sift_pg_sys::pg::ExprContext,
-}
-
-macro_rules! th_try {
-    ($body:expr) => {
-        sift_pg_base::pg::guard(|| {
-            // SAFETY: Caller passes live two-hash state and PostgreSQL executor pointers.
-            unsafe { $body }
-        })
-        .map_err(sift_host::SiftError::from)
-    };
-}
-
-macro_rules! th_plain {
-    ($body:expr) => {{
-        // SAFETY: Caller passes live two-hash state initialized in `sift_r3_th_init_pg`.
-        unsafe { $body }
-    }};
 }
 
 #[inline]
@@ -444,11 +561,6 @@ pub(crate) fn spine_rows_equal(hash: &CTwoHash, left: &HashRow, right: &HashRow)
 }
 pub fn sift_r3_th_row_equals_probe(h: &CTwoHash, r: &HashRow) -> Result<bool, sift_host::SiftError> {
     th_keys_equal(h, None, r)
-}
-fn th_eval_flag(f: impl FnOnce(&mut u64, &mut SiftErrBuf) -> SiftStatus) -> Result<bool, sift_host::SiftError> {
-    let mut flag = 0u64;
-    crate::guard::call_host(|eb| f(&mut flag, eb))?;
-    Ok(flag != 0)
 }
 pub fn sift_r3_th_eval_match(h: &mut CTwoHash, row: &HashRow) -> Result<bool, sift_host::SiftError> {
     th_try!({

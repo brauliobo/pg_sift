@@ -8462,6 +8462,23 @@ unsafe extern "C-unwind" {
     pub fn get_element_type(typid: Oid) -> Oid;
     pub fn get_array_type(typid: Oid) -> Oid;
     pub fn get_base_element_type(typid: Oid) -> Oid;
+    pub fn generate_collation_name(collid: Oid) -> *mut ::core::ffi::c_char;
+    pub fn stack_is_too_deep() -> bool;
+    pub fn BumpContextCreate(
+        parent: MemoryContext,
+        name: *const ::core::ffi::c_char,
+        minContextSize: Size,
+        initBlockSize: Size,
+        maxBlockSize: Size,
+    ) -> MemoryContext;
+    pub fn ssup_datum_int32_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
+    pub fn ssup_datum_signed_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
+    pub fn ssup_datum_unsigned_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
+    pub(super) fn heap_form_minimal_tuple(
+        tupleDescriptor: TupleDesc,
+        values: *const Datum,
+        isnull: *const bool,
+    ) -> MinimalTuple;
     pub fn get_multirange_range(multirangeOid: Oid) -> Oid;
     pub fn get_range_subtype(rangeOid: Oid) -> Oid;
     pub fn get_typsubscript(typid: Oid, typelemp: *mut Oid) -> RegProcedure;
