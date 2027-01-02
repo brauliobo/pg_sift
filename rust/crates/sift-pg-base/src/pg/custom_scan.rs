@@ -157,7 +157,7 @@ impl NodeScanMethods {
     /// Lets PostgreSQL find the node when it reads a plan. Call once, when the library is loaded.
     pub fn register(&'static self) -> Result<(), PgError> {
         // SAFETY: the table is static, and the guard catches an error.
-        guard(|| unsafe { pg::RegisterCustomScanMethods(&raw const self.0) })
+        pg_guard!(RegisterCustomScanMethods(&raw const self.0))
     }
 }
 

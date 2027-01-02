@@ -189,7 +189,7 @@ impl RelFields for HostRel {
 
     fn blocks(&self) -> Result<u32, PgError> {
         // SAFETY: the relation is open.
-        guard(|| unsafe { pg::RelationGetNumberOfBlocksInFork(self.as_ptr().cast(), ForkNumber::MAIN_FORKNUM) })
+        pg_guard!(RelationGetNumberOfBlocksInFork(self.as_ptr().cast(), ForkNumber::MAIN_FORKNUM))
     }
 
     #[inline]
@@ -348,7 +348,7 @@ impl OpenRel {
     /// Opens a relation that this transaction has locked already.
     pub fn locked(oid: u32) -> Result<Self, PgError> {
         // SAFETY: it takes any object id, and gives null for a relation that does not exist.
-        let rel = guard(|| unsafe { pg::RelationIdGetRelation(oid) })?;
+        let rel = pg_guard!(RelationIdGetRelation(oid))?;
         let rel = NonNull::new(rel.cast())
             .ok_or_else(|| PgError::new(SqlState::new(b"42P01"), format!("relation with OID {oid} does not exist")))?;
         Ok(Self { rel, unlock: LockMode::NO_LOCK, kind: PhantomData })

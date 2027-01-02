@@ -92,19 +92,17 @@ pub fn add_index_paths(
     every_kind_disabled: bool,
 ) -> Result<bool, SiftError> {
     let forced = version::DISABLED_PATHS_COST_MORE && every_kind_disabled;
-    let allow = |on| {
-        // SAFETY: only this backend writes its settings.
-        unsafe { (sys::enable_indexscan, sys::enable_bitmapscan, sys::enable_indexonlyscan) = (on, on, on) }
-    };
-    if forced {
-        allow(true);
+    // SAFETY: only this backend writes its settings, and the planner state and relation are live.
+    unsafe {
+        if forced {
+            (sys::enable_indexscan, sys::enable_bitmapscan, sys::enable_indexonlyscan) = (true, true, true);
+        }
+        let added = guard(|| sys::create_index_paths(raw(root), raw(rel)));
+        if forced {
+            (sys::enable_indexscan, sys::enable_bitmapscan, sys::enable_indexonlyscan) = (false, false, false);
+        }
+        added?;
     }
-    // SAFETY: the planner state and the relation are live.
-    let added = guard(|| unsafe { sys::create_index_paths(raw(root), raw(rel)) });
-    if forced {
-        allow(false);
-    }
-    added?;
     Ok(forced)
 }
 pub fn costs_less(a: PgRef<'_, sys::Path>, b: PgRef<'_, sys::Path>) -> Result<bool, SiftError> {
@@ -118,26 +116,27 @@ pub fn nestloop_path<'a>(
     inner: PgRef<'a, sys::Path>,
 ) -> Result<PgRef<'a, sys::Path>, SiftError> {
     // SAFETY: all are live, and a path has a relation; the two structs are plain C data.
-    let path = guard(|| unsafe {
-        let (join_relids, outer_rel, inner_rel) =
-            ((*join.as_ptr()).relids, (*outer.as_ptr()).parent, (*inner.as_ptr()).parent);
-        let (mut special, mut extra) =
-            (MaybeUninit::<sys::SpecialJoinInfo>::zeroed(), MaybeUninit::<sys::JoinPathExtraData>::zeroed());
-        let (special, extra) = (special.as_mut_ptr(), extra.as_mut_ptr());
-        sys::init_dummy_sjinfo(special, (*outer_rel).relids, (*inner_rel).relids);
-        (*extra).sjinfo = special;
-        (*extra).restrictlist =
-            sys::generate_join_implied_equalities(raw(root), join_relids, (*outer_rel).relids, inner_rel, special);
-        let joins = sys::list_concat_copy((*outer_rel).joininfo, (*inner_rel).joininfo);
-        for clause in sys::foreach::<sys::RestrictInfo>(joins) {
-            if sys::bms_is_subset((*clause).required_relids, join_relids) {
-                (*extra).restrictlist = sys::list_append_unique_ptr((*extra).restrictlist, clause.cast());
+    unsafe {
+        let path = guard(|| {
+            let (join_relids, outer_rel, inner_rel) =
+                ((*join.as_ptr()).relids, (*outer.as_ptr()).parent, (*inner.as_ptr()).parent);
+            let (mut special, mut extra) =
+                (MaybeUninit::<sys::SpecialJoinInfo>::zeroed(), MaybeUninit::<sys::JoinPathExtraData>::zeroed());
+            let (special, extra) = (special.as_mut_ptr(), extra.as_mut_ptr());
+            sys::init_dummy_sjinfo(special, (*outer_rel).relids, (*inner_rel).relids);
+            (*extra).sjinfo = special;
+            (*extra).restrictlist =
+                sys::generate_join_implied_equalities(raw(root), join_relids, (*outer_rel).relids, inner_rel, special);
+            let joins = sys::list_concat_copy((*outer_rel).joininfo, (*inner_rel).joininfo);
+            for clause in sys::foreach::<sys::RestrictInfo>(joins) {
+                if sys::bms_is_subset((*clause).required_relids, join_relids) {
+                    (*extra).restrictlist = sys::list_append_unique_ptr((*extra).restrictlist, clause.cast());
+                }
             }
-        }
-        version::create_inner_nestloop_path(raw(root), raw(join), raw(outer), raw(inner), extra)
-    })?;
-    // SAFETY: the new path is allocated in the planner context of the inputs.
-    unsafe { live(path) }
+            version::create_inner_nestloop_path(raw(root), raw(join), raw(outer), raw(inner), extra)
+        })?;
+        live(path)
+    }
 }
 pub fn nestloop_allowed(join: PgRef<'_, sys::RelOptInfo>) -> bool {
     // SAFETY: the relation is live.
@@ -187,12 +186,6 @@ pub fn distinct_projection(
     Ok(guard(|| unsafe {
         let unique = version::create_sorted_unique_path(raw(root), raw(rel), raw(path), columns as c_int, groups);
         sys::create_projection_path(raw(root), raw(rel), unique, raw(target)).cast()
-    })?)
-}
-pub fn workers(rel: PgRef<'_, sys::RelOptInfo>, pages: u32) -> Result<i32, SiftError> {
-    // SAFETY: the relation is live, and only this backend writes its settings.
-    Ok(guard(|| unsafe {
-        sys::compute_parallel_worker(raw(rel), f64::from(pages.max(1)), -1.0, sys::max_parallel_workers_per_gather)
     })?)
 }
 macro_rules! pg_set {
@@ -252,7 +245,7 @@ pub unsafe fn array_values(value: sys::Datum) -> Result<ArrayValues, SiftError> 
 
 pub fn array_len(array: PgRef<'_, sys::ArrayType>) -> Result<i32, SiftError> {
     // SAFETY: the dimensions of an array follow its header.
-    Ok(guard(|| unsafe { sys::ArrayGetNItems((*array.as_ptr()).ndim, array.as_ptr().add(1).cast()) })?)
+    Ok(pg_guard!(ArrayGetNItems((*array.as_ptr()).ndim, array.as_ptr().add(1).cast()))?)
 }
 /// How many distinct values the statistics give; 0 when they are needed and absent, or only a default.
 pub fn known_distinct_values(root: Root<'_>, expr: PgRef<'_, Node>, analyzed: bool) -> Result<f64, SiftError> {
@@ -303,12 +296,14 @@ pg_reads! {
     pub fn strict_vars(clause: PgRef<'_, Node>) -> *mut sys::List = find_nonnullable_vars(raw(clause).cast());
     pub fn add_to_target(target: PgRef<'_, sys::PathTarget>, expr: PgRef<'_, Node>) -> () =
         add_column_to_pathtarget(raw(target), raw(expr).cast(), 0);
+    pub fn workers(rel: PgRef<'_, sys::RelOptInfo>, pages: u32) -> i32 =
+        compute_parallel_worker(raw(rel), f64::from(pages.max(1)), -1.0, sys::max_parallel_workers_per_gather);
     pub fn add_new_to_target(target: PgRef<'_, sys::PathTarget>, expr: PgRef<'_, Node>) -> () =
         add_new_column_to_pathtarget(raw(target), raw(expr).cast());
 }
 pub fn cost_target(root: Root<'_>, target: PgRef<'_, sys::PathTarget>) -> Result<(), SiftError> {
     // SAFETY: both are live.
-    guard(|| unsafe { sys::set_pathtarget_cost_width(raw(root), raw(target)) })?;
+    pg_guard!(set_pathtarget_cost_width(raw(root), raw(target)))?;
     Ok(())
 }
 /// Whether the expression has an aggregate or a window function.

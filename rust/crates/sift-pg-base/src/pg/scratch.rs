@@ -22,7 +22,7 @@ impl<'a, T: PgNodeType> PgBox<'a, T> {
     /// as for every copy of these bindings.
     pub fn copy_of(source: PgRef<'a, T>) -> Result<Self, SiftError> {
         // SAFETY: the node is live.
-        let copy = guard(|| unsafe { pg::copyObjectImpl(source.as_ptr().cast()) })?;
+        let copy = pg_guard!(copyObjectImpl(source.as_ptr().cast()))?;
         // SAFETY: the copy is a new node.
         let node = unsafe { PgRef::<pg::Node>::from_raw(copy.cast()) }.and_then(PgRef::cast::<T>);
         // SAFETY: a fresh chunk that holds a `T`, that nothing else points to.

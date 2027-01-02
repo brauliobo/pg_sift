@@ -10,8 +10,8 @@ use core::{
 use sift_abi::{HostMemCtx, HostRel, PgTupleDesc, SiftErrBuf, SiftStatus};
 use sift_host::{HostReport, SiftError};
 use sift_pg_sys::pg::{
-    self, ErrorContextCallback, FileSet, FileSetDeleteAll, FileSetInit, InterruptHoldoffCount, MyDatabaseTableSpace,
-    MyProcPid, Node, OidFunctionCall4Coll, QueryCancelHoldoffCount, errcontext_msg,
+    self, ErrorContextCallback, FileSet, InterruptHoldoffCount, MyDatabaseTableSpace, MyProcPid, Node,
+    OidFunctionCall4Coll, QueryCancelHoldoffCount, errcontext_msg,
 };
 use std::time::Instant;
 
@@ -742,7 +742,7 @@ fn shared_files(key: i64) -> FileSet {
 fn make_shared_files() -> Result<i64, SiftError> {
     let mut set = shared_files(0);
     // SAFETY: the set is a value of this function.
-    guard(|| unsafe { FileSetInit(&raw mut set) })?;
+    pg_guard!(FileSetInit(&raw mut set))?;
     Ok(i64::from(set.number) << 32 | i64::from(set.creator_pid))
 }
 
@@ -784,7 +784,7 @@ pub fn sift_test_shared_spill(call: SqlCall<'_>) -> Result<i64, SiftError> {
         },
         6 => set.delete(c"part")?,
         // SAFETY: the set is valid, and no process has a file of it open.
-        4 => guard(|| unsafe { FileSetDeleteAll(&raw mut files) })?,
+        4 => pg_guard!(FileSetDeleteAll(&raw mut files))?,
         _ => return Err(SiftError::invalid("unknown case")),
     }
     Ok(key)

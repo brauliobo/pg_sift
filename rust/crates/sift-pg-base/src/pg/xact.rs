@@ -65,7 +65,7 @@ backend_state!(
 /// Does a transaction with this id run anywhere in the cluster?
 pub fn xid_runs(xid: u32) -> Result<bool, SiftError> {
     // SAFETY: a search in the shared state; its first call can find no memory.
-    guard(|| unsafe { pg::TransactionIdIsInProgress(xid) }).map_err(SiftError::from)
+    pg_guard!(TransactionIdIsInProgress(xid)).map_err(SiftError::from)
 }
 
 pub fn is_serializable() -> bool {
@@ -86,7 +86,7 @@ pub fn current_context() -> *mut HostMemCtx {
 pub fn current_xid() -> Result<u32, SiftError> {
     assert_backend_thread();
     // SAFETY: the backend is in a transaction or the call raises, and `guard` catches that.
-    Ok(guard(|| unsafe { pg::GetCurrentTransactionId() })?)
+    Ok(pg_guard!(GetCurrentTransactionId())?)
 }
 
 /// The files that the running transaction deletes when it commits, or when it or its subtransaction aborts.

@@ -55,19 +55,17 @@ impl<'p> RowSorter<'p> {
         let (descriptor, keys, work_kb) = (self.descriptor, self.keys as c_int, self.work_kb);
         self.state = self.cx.mcxt().switch(|| {
             // SAFETY: the lists have an entry for each key, and PostgreSQL copies them.
-            guard(|| unsafe {
-                pg::tuplesort_begin_heap(
-                    descriptor,
-                    keys,
-                    columns.as_mut_ptr(),
-                    operators.as_mut_ptr(),
-                    collations.as_mut_ptr(),
-                    nulls_first.as_mut_ptr(),
-                    work_kb,
-                    ptr::null_mut(),
-                    0,
-                )
-            })
+            pg_guard!(tuplesort_begin_heap(
+                descriptor,
+                keys,
+                columns.as_mut_ptr(),
+                operators.as_mut_ptr(),
+                collations.as_mut_ptr(),
+                nulls_first.as_mut_ptr(),
+                work_kb,
+                ptr::null_mut(),
+                0,
+            ))
         })?;
         Ok(())
     }
@@ -129,7 +127,7 @@ impl<'p> RowSorter<'p> {
     pub fn sort(&mut self) -> Result<(), SiftError> {
         let state = self.state()?;
         // SAFETY: the sort runs.
-        Ok(guard(|| unsafe { pg::tuplesort_performsort(state) })?)
+        Ok(pg_guard!(tuplesort_performsort(state))?)
     }
 
     /// The next row, valid until the next call. `None` at the end, and before a start.

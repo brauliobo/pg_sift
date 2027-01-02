@@ -121,13 +121,13 @@ impl Explain for PgExplainState {
     fn open_group(&self, kind: &CStr, label: Option<&CStr>, labeled: bool) -> Result<(), PgError> {
         let label = label.map_or(ptr::null(), CStr::as_ptr);
         // SAFETY: the state is live.
-        guard(|| unsafe { pg::ExplainOpenGroup(kind.as_ptr(), label, labeled, self.as_ptr().cast()) })
+        pg_guard!(ExplainOpenGroup(kind.as_ptr(), label, labeled, self.as_ptr().cast()))
     }
 
     fn close_group(&self, kind: &CStr, label: Option<&CStr>, labeled: bool) -> Result<(), PgError> {
         let label = label.map_or(ptr::null(), CStr::as_ptr);
         // SAFETY: the state is live.
-        guard(|| unsafe { pg::ExplainCloseGroup(kind.as_ptr(), label, labeled, self.as_ptr().cast()) })
+        pg_guard!(ExplainCloseGroup(kind.as_ptr(), label, labeled, self.as_ptr().cast()))
     }
 }
 

@@ -154,8 +154,7 @@ impl<'a> VacuumRel<'a> {
     }
 
     pub fn blocks(self) -> Result<u32, PgError> {
-        // SAFETY: the table is open.
-        guard(|| unsafe { pg::RelationGetNumberOfBlocks(self.rel) })
+        pg_guard!(RelationGetNumberOfBlocks(self.rel))
     }
 
     pub fn stats(self) -> VacuumStats {
@@ -178,22 +177,20 @@ impl<'a> VacuumRel<'a> {
     pub fn update_stats(self, stats: &VacuumStats) -> Result<(), PgError> {
         let (mut xid_moved, mut mxid_moved) = (false, false);
         // SAFETY: the table is open, and the two flags outlive the call.
-        guard(|| unsafe {
-            pg::vac_update_relstats(
-                self.rel,
-                stats.pages,
-                stats.rows,
-                stats.visible_pages,
-                #[cfg(not(feature = "pg17"))]
-                stats.frozen_pages,
-                stats.has_indexes,
-                stats.frozen_xid,
-                stats.min_mxid,
-                &raw mut xid_moved,
-                &raw mut mxid_moved,
-                false,
-            );
-        })
+        pg_guard!(vac_update_relstats(
+            self.rel,
+            stats.pages,
+            stats.rows,
+            stats.visible_pages,
+            #[cfg(not(feature = "pg17"))]
+            stats.frozen_pages,
+            stats.has_indexes,
+            stats.frozen_xid,
+            stats.min_mxid,
+            &raw mut xid_moved,
+            &raw mut mxid_moved,
+            false,
+        ))
     }
 
     /// Tells the statistics collector that the VACUUM that began at `started` is done.
@@ -224,13 +221,11 @@ impl<'a> VacuumRel<'a> {
 
     /// Takes the lock that truncating needs, unless another session is in the way.
     pub fn try_lock_exclusive(self) -> Result<bool, PgError> {
-        // SAFETY: the table is open.
-        guard(|| unsafe { pg::ConditionalLockRelation(self.rel, pg::AccessExclusiveLock) })
+        pg_guard!(ConditionalLockRelation(self.rel, pg::AccessExclusiveLock))
     }
 
     pub fn unlock_exclusive(self) -> Result<(), PgError> {
-        // SAFETY: the table is open.
-        guard(|| unsafe { pg::UnlockRelation(self.rel, pg::AccessExclusiveLock) })
+        pg_guard!(UnlockRelation(self.rel, pg::AccessExclusiveLock))
     }
 }
 
@@ -249,8 +244,7 @@ pub fn set_failsafe(active: bool, paced: bool) -> Result<(), PgError> {
 
 /// Waits as the cost limit of VACUUM asks, and reacts to a cancel.
 pub fn vacuum_delay() -> Result<(), PgError> {
-    // SAFETY: the calling backend runs the VACUUM.
-    guard(|| unsafe { pg::vacuum_delay() })
+    pg_guard!(vacuum_delay())
 }
 
 /// The indexes of a table under VACUUM, with what PostgreSQL counted for each.
@@ -271,9 +265,7 @@ impl<'a> VacuumIndexes<'a> {
     pub fn open(heap: VacuumRel<'a>, home: McxtRef<'a>) -> Result<Self, PgError> {
         let (mut count, mut indexes) = (0, ptr::null_mut());
         // SAFETY: the table is open, and both results outlive the call.
-        home.switch(|| {
-            guard(|| unsafe { pg::vac_open_indexes(heap.rel, pg::RowExclusiveLock, &raw mut count, &raw mut indexes) })
-        })?;
+        home.switch(|| pg_guard!(vac_open_indexes(heap.rel, pg::RowExclusiveLock, &raw mut count, &raw mut indexes)))?;
         Ok(Self { heap, indexes, results: vec![ptr::null_mut(); count as usize], home })
     }
 
@@ -315,9 +307,8 @@ impl<'a> VacuumIndexes<'a> {
         let result = self.results[at];
         let is_dead = ptr::from_mut(is_dead).cast();
         // SAFETY: the index is open, and the closure outlives the call.
-        self.results[at] = self
-            .home
-            .switch(|| guard(|| unsafe { pg::index_bulk_delete(&raw mut info, result, Some(check::<F>), is_dead) }))?;
+        self.results[at] =
+            self.home.switch(|| pg_guard!(index_bulk_delete(&raw mut info, result, Some(check::<F>), is_dead)))?;
         Ok(())
     }
 
@@ -325,8 +316,7 @@ impl<'a> VacuumIndexes<'a> {
     pub fn clean_up(&mut self, at: usize, rows: f64, estimated: bool) -> Result<(), PgError> {
         let mut info = self.info(at, rows, estimated);
         let result = self.results[at];
-        // SAFETY: the index is open, and the result is its own.
-        self.results[at] = self.home.switch(|| guard(|| unsafe { pg::index_vacuum_cleanup(&raw mut info, result) }))?;
+        self.results[at] = self.home.switch(|| pg_guard!(index_vacuum_cleanup(&raw mut info, result)))?;
         Ok(())
     }
 
@@ -338,8 +328,7 @@ impl<'a> VacuumIndexes<'a> {
 
     pub fn close(&mut self) -> Result<(), PgError> {
         let count = core::mem::take(&mut self.results).len() as c_int;
-        // SAFETY: the indexes are open, and none is reachable any more.
-        guard(|| unsafe { pg::vac_close_indexes(count, self.indexes, pg::NoLock) })
+        pg_guard!(vac_close_indexes(count, self.indexes, pg::NoLock))
     }
 }
 
@@ -350,16 +339,15 @@ pub struct DeadRowSet(*mut pg::TidStore);
 impl DeadRowSet {
     /// `rows` are packed as `block << 16 | offset`, in order and each once.
     pub fn new(max_bytes: usize, rows: &[u64]) -> Result<Self, PgError> {
-        // SAFETY: allocates in the current memory context.
-        let set = Self(guard(|| unsafe { pg::TidStoreCreateLocal(max_bytes, true) })?);
         let block = |row: &u64| (row >> 16) as u32;
-        // SAFETY: only plain values are live in the body and in `add_block`.
+        // SAFETY: allocates in the current memory context; only plain values are live in `add_block`.
         unsafe {
+            let set = Self(guard(|| pg::TidStoreCreateLocal(max_bytes, true))?);
             guard_with(|pg| {
                 rows.chunk_by(|a, b| block(a) == block(b)).for_each(|rows| set.add_block(pg, block(&rows[0]), rows))
-            })
-        }?;
-        Ok(set)
+            })?;
+            Ok(set)
+        }
     }
 
     fn add_block(&self, _: Pg<'_>, block: u32, rows: &[u64]) {

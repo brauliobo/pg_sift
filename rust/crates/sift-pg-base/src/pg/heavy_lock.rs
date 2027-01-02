@@ -1,6 +1,6 @@
 //! PostgreSQL's heavy locks: a transaction holds them, and other sessions see them in `pg_locks`.
 
-use super::{LockMode, PgError, RelFields, guard};
+use super::{LockMode, PgError, RelFields};
 use sift_abi::HostRel;
 use sift_pg_sys::pg::{self, LOCKTAG, LockRelId};
 
@@ -74,7 +74,7 @@ impl HeavyLock {
 
     fn request(&self, mode: LockMode, no_wait: bool) -> Result<bool, PgError> {
         // SAFETY: the tag and the mode are valid, and the guard catches a deadlock or a cancel.
-        let got = guard(|| unsafe { pg::LockAcquire(&self.0, mode.as_raw(), false, no_wait) })?;
+        let got = pg_guard!(LockAcquire(&self.0, mode.as_raw(), false, no_wait))?;
         Ok(got != pg::LockAcquireResult::LOCKACQUIRE_NOT_AVAIL)
     }
 

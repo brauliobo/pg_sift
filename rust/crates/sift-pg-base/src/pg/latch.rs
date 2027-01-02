@@ -28,7 +28,7 @@ impl WaitEvent {
     /// The event of this name, which the server creates at the first use.
     pub fn named(name: &CStr) -> Result<Self, PgError> {
         // SAFETY: the server copies the name.
-        guard(|| unsafe { pg::WaitEventExtensionNew(name.as_ptr()) }).map(Self)
+        pg_guard!(WaitEventExtensionNew(name.as_ptr())).map(Self)
     }
 
     /// An event that C created.

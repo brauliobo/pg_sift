@@ -57,11 +57,10 @@ pub fn integer(expr: Option<Expr<'_>>) -> Option<i64> {
 }
 
 pub(super) fn text_bytes(value: sys::Datum) -> Result<Vec<u8>, SiftError> {
-    // SAFETY: a text value is a varlena.
-    let packed = guard(|| unsafe { super::server::pg_detoast_datum_packed(value as *mut _) })?;
-    let mut len = 0;
-    // SAFETY: the call gives the bytes of the packed value, which lives in the current memory context.
+    // SAFETY: a text value is a varlena, and its packed bytes live in the current memory context.
     unsafe {
+        let packed = guard(|| super::server::pg_detoast_datum_packed(value as *mut _))?;
+        let mut len = 0;
         let start = externs::sift_f2e_pg_varlena_bytes(packed.cast(), &raw mut len);
         Ok(opt_slice(start.cast::<u8>(), len as usize).to_vec())
     }
@@ -121,23 +120,24 @@ pg_reads! {
     pub fn check_stack() -> () = check_stack_depth();
     fn deterministic(oid: u32) -> bool = get_collation_isdeterministic(oid);
     fn opcode(oid: u32) -> u32 = get_opcode(oid);
+    fn opfamily_member(family: u32, typid: u32, strat: i16) -> u32 = get_opfamily_member(family, typid, typid, strat);
+    fn change_var_nodes(expr: Expr<'_>, target: u32) -> () = ChangeVarNodes(raw(expr).cast(), 1, target as c_int, 0);
     pub fn may_read(query: PgRef<'_, sys::Query>) -> bool =
         ExecCheckPermissions(raw_list(query.rtable()), raw_list(query.rteperminfos()), false);
-    pub fn equal(a: Option<Expr<'_>>, b: Option<Expr<'_>>) -> bool =
-        equal(raw_node(a).cast(), raw_node(b).cast());
 }
 pg_live! {
     pub fn copy(expr: Expr<'_>) -> Expr<'_> = copyObjectImpl(raw(expr).cast());
     pub fn folded(expr: Expr<'_>) -> Expr<'_> = eval_const_expressions(ptr::null_mut(), raw(expr).cast());
     pub fn call<'a>(function: u32, result: u32, args: List<'a>, collation: u32, input_collation: u32) -> PgRef<'a, sys::FuncExpr> =
         makeFuncExpr(function, result, raw_list(args), collation, input_collation, sys::CoercionForm::COERCE_EXPLICIT_CALL);
+    fn make_and<'a>(items: List<'a>) -> Expr<'a> = make_andclause(raw_list(items));
+    fn make_var<'a>(column: i16, typid: u32, typmod: i32, collation: u32) -> Expr<'a> =
+        makeVar(sys::INDEX_VAR, column, typid, typmod, collation, 0);
 }
 
 /// Whether the B-tree family compares two values of the type for equality.
 pub fn has_equality(family: u32, typid: u32) -> Result<bool, SiftError> {
-    let equal = sys::BTEqualStrategyNumber as i16;
-    // SAFETY: a catalog lookup by value.
-    Ok(guard(|| unsafe { sys::get_opfamily_member(family, typid, typid, equal) })? != 0)
+    Ok(opfamily_member(family, typid, sys::BTEqualStrategyNumber as i16)? != 0)
 }
 #[inline]
 pub fn is_deterministic(collation: u32) -> Result<bool, SiftError> {
@@ -170,9 +170,7 @@ pub fn is_array(typid: u32) -> Result<bool, SiftError> {
 }
 /// A column of the row that a scan gives to its expressions.
 pub fn scan_column<'a>(column: i16, value: ValueType) -> Result<Expr<'a>, SiftError> {
-    let ValueType { typid, typmod, collation } = value;
-    // SAFETY: the new node lives in the current memory context.
-    unsafe { live(guard(|| sys::makeVar(sys::INDEX_VAR, column, typid, typmod, collation, 0))?) }
+    make_var(column, value.typid, value.typmod, value.collation)
 }
 
 /// The items of an AND or of a list, below each other AND and list; an expression of another kind is its only item.
@@ -224,15 +222,12 @@ pub fn conjunction<'a>(items: &[Expr<'a>]) -> Result<Option<Expr<'a>>, SiftError
     if items.len() < 2 {
         return Ok(items.first().copied());
     }
-    let items = list_of(items)?;
-    // SAFETY: the list is live.
-    unsafe { live(guard(|| sys::make_andclause(raw_list(items)))?).map(Some) }
+    make_and(list_of(items)?).map(Some)
 }
 /// A copy of an expression over the first range table entry that reads the entry `target` instead.
 pub fn copied_to_entry(expr: Expr<'_>, target: u32) -> Result<Expr<'_>, SiftError> {
     let copied = copy(expr)?;
-    // SAFETY: the copy is live, and nothing else reads it yet.
-    guard(|| unsafe { sys::ChangeVarNodes(raw(copied).cast(), 1, target as c_int, 0) })?;
+    change_var_nodes(copied, target)?;
     Ok(copied)
 }
 /// An external parameter of the type of `expr`.
@@ -283,13 +278,6 @@ pub fn relation_tree(relid: u32) -> Result<Vec<u32>, SiftError> {
         })?)
     })
 }
-/// Whether the user may read every relation of the query.
-pub fn may_read(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> {
-    let (entries, permissions) = (query.rtable(), query.rteperminfos());
-    // SAFETY: both lists are live parts of one query.
-    Ok(guard(|| unsafe { sys::ExecCheckPermissions(raw_list(entries), raw_list(permissions), false) })?)
-}
-
 /// Whether two expressions are the same but for their place in the text of the query.
 #[inline]
 pub fn equal(a: Option<Expr<'_>>, b: Option<Expr<'_>>) -> Result<bool, SiftError> {

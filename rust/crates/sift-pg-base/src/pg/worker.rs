@@ -105,7 +105,7 @@ impl WorkerSpec<'_> {
         let mut worker = self.entry()?;
         let worker = &raw mut worker;
         // SAFETY: the server copies the entry.
-        guard(|| unsafe { pg::RegisterBackgroundWorker(worker) })
+        pg_guard!(RegisterBackgroundWorker(worker))
     }
 
     /// Starts the worker now. None: the server has no free worker process. The server wakes this process when the
@@ -139,7 +139,7 @@ impl WorkerHandle {
         let mut pid = 0;
         let to = &raw mut pid;
         // SAFETY: the handle is live until this value is dropped.
-        let status = guard(|| unsafe { pg::WaitForBackgroundWorkerStartup(self.0.as_ptr(), to) })?;
+        let status = pg_guard!(WaitForBackgroundWorkerStartup(self.0.as_ptr(), to))?;
         Ok((status == BgwHandleStatus::BGWH_STARTED).then_some(pid))
     }
 
@@ -152,7 +152,7 @@ impl WorkerHandle {
     /// Waits until the worker has ended.
     pub fn wait_stopped(&self) -> Result<(), PgError> {
         // SAFETY: the handle is live until this value is dropped.
-        guard(|| unsafe { pg::WaitForBackgroundWorkerShutdown(self.0.as_ptr()) }).map(drop)
+        pg_guard!(WaitForBackgroundWorkerShutdown(self.0.as_ptr())).map(drop)
     }
 }
 
@@ -214,7 +214,7 @@ impl Worker {
     /// Connects to a database as the owner of the cluster. The spec of the worker must have said so.
     pub fn connect(&self, database: u32) -> Result<(), PgError> {
         // SAFETY: a worker process calls it, on its only thread.
-        guard(|| unsafe { pg::BackgroundWorkerInitializeConnectionByOid(database, pg::InvalidOid, 0) })
+        pg_guard!(BackgroundWorkerInitializeConnectionByOid(database, pg::InvalidOid, 0))
     }
 }
 

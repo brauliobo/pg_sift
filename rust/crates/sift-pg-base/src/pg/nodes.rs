@@ -1,7 +1,7 @@
 //! Safe access to every node of the bindings: a checked cast by tag, and one method for each field, named after the C field in snake case.
 //! What a field holds comes from the server headers (`scripts/build/pg-bindings.py`), so each PostgreSQL major has its own.
+use super::PgError;
 use super::borrow::{PgArray, PgIntList, PgListRef, PgOidList, PgRef, PgSet};
-use super::{PgError, guard};
 use core::ffi::CStr;
 use core::mem::offset_of;
 use sift_pg_sys::pg::{self, Node, NodeTag, OpExpr};
@@ -155,7 +155,7 @@ impl PgRef<'_, Node> {
     /// The type that an expression gives. A node that is no expression is an error.
     pub fn expr_type(self) -> Result<pg::Oid, PgError> {
         // SAFETY: the node is live.
-        guard(|| unsafe { pg::exprType(self.as_ptr()) })
+        pg_guard!(exprType(self.as_ptr()))
     }
 }
 

@@ -19,7 +19,7 @@ pub trait SnapFields {
 impl SnapFields for HostSnap {
     fn is_running(&self, xid: u32) -> Result<bool, PgError> {
         // SAFETY: a `&HostSnap` is a live snapshot.
-        guard(|| unsafe { pg::XidInMVCCSnapshot(xid, self.as_ptr().cast()) })
+        pg_guard!(XidInMVCCSnapshot(xid, self.as_ptr().cast()))
     }
 
     fn register(&self) -> Result<RegisteredSnap, PgError> {
@@ -44,14 +44,12 @@ pub struct RegisteredSnap(NonNull<HostSnap>, PhantomData<*mut ()>);
 impl RegisteredSnap {
     /// Sees everything that is committed now.
     pub fn latest() -> Result<Self, PgError> {
-        // SAFETY: the new snapshot is valid until the next one, and is registered before.
-        Self::new(|| unsafe { pg::RegisterSnapshot(pg::GetLatestSnapshot()) })
+        Self::register_from(pg::GetLatestSnapshot)
     }
 
     /// The snapshot of the transaction, or of the statement at READ COMMITTED.
     pub fn transaction() -> Result<Self, PgError> {
-        // SAFETY: as above.
-        Self::new(|| unsafe { pg::RegisterSnapshot(pg::GetTransactionSnapshot()) })
+        Self::register_from(pg::GetTransactionSnapshot)
     }
 
     /// What a maintenance step reads with: everything that is committed now. A parallel worker, which may take no new
@@ -63,13 +61,17 @@ impl RegisteredSnap {
         if !pg::ActiveSnapshotSet() {
             return Ok(None);
         }
-        // SAFETY: the active snapshot is valid until it is popped, and is registered before.
-        Self::new(|| unsafe { pg::RegisterSnapshot(pg::GetActiveSnapshot()) }).map(Some)
+        Self::register_from(pg::GetActiveSnapshot).map(Some)
     }
 
     /// Gives the registration away.
     pub fn into_raw(self) -> *mut HostSnap {
         ManuallyDrop::new(self).0.as_ptr()
+    }
+
+    fn register_from(get: unsafe extern "C-unwind" fn() -> pg::Snapshot) -> Result<Self, PgError> {
+        // SAFETY: the returned snapshot is valid until the next one and is registered before.
+        Self::new(|| unsafe { pg::RegisterSnapshot(get()) })
     }
 
     fn new(register: impl FnOnce() -> pg::Snapshot) -> Result<Self, PgError> {

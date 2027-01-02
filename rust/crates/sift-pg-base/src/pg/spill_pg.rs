@@ -9,11 +9,10 @@ use sift_abi::bytes::Record;
 use sift_abi::pg::SEEK_CUR;
 use sift_host::SiftError;
 use sift_pg_sys::pg::{
-    BLCKSZ, BufFile, BufFileClose, BufFileCreateFileSet, BufFileCreateTemp, BufFileDeleteFileSet, BufFileExportFileSet,
-    BufFileOpenFileSet, BufFileRead, BufFileSeek, BufFileTell, BufFileWrite, CurrentMemoryContext,
-    CurrentResourceOwner, Datum, FileSet, RELEASE_PRIO_FIRST, ResourceOwner, ResourceOwnerDesc, ResourceOwnerEnlarge,
-    ResourceOwnerForget, ResourceOwnerRemember, ResourceReleasePhase, TopTransactionContext,
-    TopTransactionResourceOwner,
+    BLCKSZ, BufFile, BufFileClose, BufFileCreateFileSet, BufFileCreateTemp, BufFileExportFileSet, BufFileOpenFileSet,
+    BufFileTell, CurrentMemoryContext, CurrentResourceOwner, Datum, FileSet, RELEASE_PRIO_FIRST, ResourceOwner,
+    ResourceOwnerDesc, ResourceOwnerEnlarge, ResourceOwnerForget, ResourceOwnerRemember, ResourceReleasePhase,
+    TopTransactionContext, TopTransactionResourceOwner,
 };
 
 use super::spill::SEEK_SET;
@@ -66,7 +65,7 @@ impl FileSetRef<'_> {
     /// Deletes a finished file before the set does. A file that does not exist is no error.
     pub fn delete(self, name: &CStr) -> Result<(), SiftError> {
         // SAFETY: the set is valid during the call.
-        Ok(guard(|| unsafe { BufFileDeleteFileSet(self.0.as_ptr(), name.as_ptr(), true) })?)
+        Ok(pg_guard!(BufFileDeleteFileSet(self.0.as_ptr(), name.as_ptr(), true))?)
     }
 }
 
@@ -229,7 +228,7 @@ impl SpillFile {
             self.write_out(&buffer)?;
         } else if used < buffer.len() {
             // SAFETY: the file is open, and that many bytes were read before.
-            guard(|| unsafe { BufFileSeek(file, 0, -((buffer.len() - used) as i64), SEEK_CUR) })?;
+            pg_guard!(BufFileSeek(file, 0, -((buffer.len() - used) as i64), SEEK_CUR))?;
         }
         buffer.clear();
         self.open(|open| open.buffer = buffer)
@@ -247,13 +246,13 @@ impl SpillFile {
             Ok(open.file)
         })??;
         // SAFETY: the file is open.
-        Ok(guard(|| unsafe { BufFileWrite(file, bytes.as_ptr().cast(), bytes.len()) })?)
+        Ok(pg_guard!(BufFileWrite(file, bytes.as_ptr().cast(), bytes.len()))?)
     }
 
     fn read_in(&self, dst: &mut [u8]) -> Result<usize, SiftError> {
         let file = self.file()?;
         // SAFETY: the file is open and `dst` has room for its length.
-        let got = guard(|| unsafe { BufFileRead(file, dst.as_mut_ptr().cast(), dst.len()) })?;
+        let got = pg_guard!(BufFileRead(file, dst.as_mut_ptr().cast(), dst.len()))?;
         self.open(|open| open.unwritten = false)?;
         Ok(got)
     }
@@ -363,7 +362,7 @@ impl SpillFile {
         self.settle()?;
         let file = self.file()?;
         // SAFETY: the file is open.
-        let sought = guard(|| unsafe { BufFileSeek(file, to.part, to.at, SEEK_SET) })?;
+        let sought = pg_guard!(BufFileSeek(file, to.part, to.at, SEEK_SET))?;
         if sought == 0 { Ok(()) } else { Err(too_short()) }
     }
 
@@ -387,7 +386,7 @@ impl SpillFile {
         self.settle()?;
         let (file, end) = (self.file()?, self.position()?);
         // SAFETY: the file is open. PostgreSQL writes its buffer when the new position is outside of it.
-        guard(|| unsafe { BufFileSeek(file, end.part, end.at + i64::from(BLCKSZ) + 1, SEEK_SET) })?;
+        pg_guard!(BufFileSeek(file, end.part, end.at + i64::from(BLCKSZ) + 1, SEEK_SET))?;
         self.open(|open| open.unwritten = false)
     }
 }

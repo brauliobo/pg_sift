@@ -237,7 +237,7 @@ pub fn resolve_snapshot_conflict(horizon: u32, rel: &CRelFileLocator) -> Result<
     }
     let rel = RelFileLocator { spcOid: rel.spc_oid, dbOid: rel.db_oid, relNumber: rel.rel_number };
     // SAFETY: the call takes plain values.
-    Ok(guard(|| unsafe { pg::ResolveRecoveryConflictWithSnapshot(horizon, false, rel) })?)
+    Ok(pg_guard!(ResolveRecoveryConflictWithSnapshot(horizon, false, rel))?)
 }
 
 /// The text that describes a record.
@@ -255,6 +255,6 @@ impl<'t> WalText<'t> {
     pub fn push(&mut self, text: &str) -> Result<(), SiftError> {
         let to = &raw mut *self.0;
         // SAFETY: the string is live, and the bytes are copied.
-        Ok(guard(|| unsafe { pg::appendBinaryStringInfo(to, text.as_ptr().cast(), text.len() as i32) })?)
+        Ok(pg_guard!(appendBinaryStringInfo(to, text.as_ptr().cast(), text.len() as i32))?)
     }
 }

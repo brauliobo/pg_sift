@@ -1,9 +1,9 @@
 use core::{marker::PhantomData, mem::ManuallyDrop, ptr};
 
 use sift_host::SiftError;
-use sift_pg_sys::pg::{StringInfoData, enlargeStringInfo};
+use sift_pg_sys::pg::StringInfoData;
 
-use super::{McxtRef, guard, scratch::allocate};
+use super::{McxtRef, scratch::allocate};
 use crate::{c::sift_host_free, guard::opt_slice};
 
 /// A growable byte string that C code can read and append to as a `StringInfo`.
@@ -116,7 +116,7 @@ impl<'a> PgBytes<'a> {
         let extra = i32::try_from(extra).map_err(|_| SiftError::limit("byte string too long", "Reduce its input."))?;
         let info = self.as_mut_ptr();
         // SAFETY: the string is valid, and an error leaves it as it was.
-        Ok(guard(|| unsafe { enlargeStringInfo(info, extra) })?)
+        Ok(pg_guard!(enlargeStringInfo(info, extra))?)
     }
 }
 

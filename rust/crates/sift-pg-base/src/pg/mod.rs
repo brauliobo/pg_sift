@@ -1,4 +1,12 @@
 #[cfg(feature = "host-pg")]
+macro_rules! pg_guard {
+    ($call:ident($($arg:expr),* $(,)?)) => {
+        // SAFETY: inputs are live PostgreSQL handles/scalars and the call is guarded against PG errors.
+        super::guard(|| unsafe { sift_pg_sys::pg::$call($($arg),*) })
+    };
+}
+
+#[cfg(feature = "host-pg")]
 macro_rules! pg_reads {
     ($($vis:vis fn $name:ident($($arg:ident: $ty:ty),*) -> $out:ty = $read:ident($($value:expr),*);)*) => {$(
         #[inline]

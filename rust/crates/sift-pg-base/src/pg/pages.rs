@@ -41,14 +41,22 @@ impl BufferPin {
     }
 
     fn lock(&self, mode: BufferLockMode) -> Result<(), SiftError> {
-        // SAFETY: this value holds a pin.
-        Ok(guard(|| unsafe { pg::LockBuffer(self.0, mode) })?)
+        lock_buf(self.0, mode)
     }
 
     fn unlock(&self) {
-        // SAFETY: this value holds a pin, and releasing a lock raises nothing.
-        unsafe { pg::LockBuffer(self.0, BufferLockMode::BUFFER_LOCK_UNLOCK) }
+        unlock_buf(self.0);
     }
+}
+
+fn lock_buf(buffer: Buffer, mode: BufferLockMode) -> Result<(), SiftError> {
+    // SAFETY: the caller holds a pin of `buffer` and no lock on it.
+    Ok(pg_guard!(LockBuffer(buffer, mode))?)
+}
+
+fn unlock_buf(buffer: Buffer) {
+    // SAFETY: the caller holds a pin and a lock of `buffer`, and releasing a lock raises nothing.
+    unsafe { pg::LockBuffer(buffer, BufferLockMode::BUFFER_LOCK_UNLOCK) }
 }
 
 impl Drop for BufferPin {
@@ -69,15 +77,13 @@ pub unsafe fn lock_buffer(buffer: Buffer, mode: i32) -> Result<(), SiftError> {
     } else {
         BufferLockMode::BUFFER_LOCK_EXCLUSIVE
     };
-    // SAFETY: the caller holds the pin.
-    Ok(guard(|| unsafe { pg::LockBuffer(buffer, mode) })?)
+    lock_buf(buffer, mode)
 }
 
 /// # Safety
 /// This backend holds a pin and a lock of `buffer`.
 pub unsafe fn unlock_buffer(buffer: Buffer) {
-    // SAFETY: the caller holds the pin and the lock, so there is a lock to release.
-    unsafe { pg::LockBuffer(buffer, BufferLockMode::BUFFER_LOCK_UNLOCK) }
+    unlock_buf(buffer);
 }
 
 /// The bytes of a pinned page, share-locked until dropped.
@@ -198,7 +204,7 @@ impl PageSource for PgPages<'_> {
 
     fn blocks(&self, fork: Fork) -> Result<u32, SiftError> {
         // SAFETY: `rel` is open for the lifetime of `self`.
-        Ok(guard(|| unsafe { pg::RelationGetNumberOfBlocksInFork(self.rel.as_raw().cast(), fork_number(fork)) })?)
+        Ok(pg_guard!(RelationGetNumberOfBlocksInFork(self.rel.as_raw().cast(), fork_number(fork)))?)
     }
 
     fn pin(&self, at: PageAt) -> Result<BufferPin, SiftError> {
@@ -346,7 +352,7 @@ impl<'r> PageEditor for PgPages<'r> {
 
     fn edit(&self) -> Result<WalEdit<'r>, SiftError> {
         // SAFETY: `rel` is open for the lifetime of `self`.
-        let state = guard(|| unsafe { pg::GenericXLogStart(self.rel.as_raw().cast()) })?;
+        let state = pg_guard!(GenericXLogStart(self.rel.as_raw().cast()))?;
         Ok(WalEdit { of: *self, state, pages: Vec::with_capacity(MAX_EDIT_PAGES) })
     }
 }
@@ -390,7 +396,7 @@ impl PageEdit for WalEdit<'_> {
     fn commit(mut self) -> Result<u64, SiftError> {
         let state = mem::replace(&mut self.state, ptr::null_mut());
         // SAFETY: the edit is open, and its pages are locked until `self` goes.
-        Ok(guard(|| unsafe { pg::GenericXLogFinish(state) })?)
+        Ok(pg_guard!(GenericXLogFinish(state))?)
     }
 }
 

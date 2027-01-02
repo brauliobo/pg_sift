@@ -190,7 +190,7 @@ impl Slot for HostSlot {
     #[inline]
     fn clear(&self) -> Result<(), PgError> {
         // SAFETY: the slot is live.
-        guard(|| unsafe { pg::ExecClearTuple(slot(self)) }).map(drop)
+        pg_guard!(ExecClearTuple(slot(self))).map(drop)
     }
 
     fn copy_from(&self, from: &Self) -> Result<(), PgError> {
@@ -198,20 +198,19 @@ impl Slot for HostSlot {
             return Err(SiftError::invariant("a slot is copied from an empty slot or to one with other columns").into());
         }
         // SAFETY: both slots are live and have the same columns.
-        guard(|| unsafe { pg::ExecCopySlot(slot(self), slot(from)) }).map(drop)
+        pg_guard!(ExecCopySlot(slot(self), slot(from))).map(drop)
     }
 
     fn materialize(&self) -> Result<(), PgError> {
         // SAFETY: the slot is live.
-        guard(|| unsafe { pg::ExecMaterializeSlot(slot(self)) })
+        pg_guard!(ExecMaterializeSlot(slot(self)))
     }
 
     fn load(&self) -> Result<(), PgError> {
         if self.is_empty() {
             return Err(SiftError::invariant("a value is read from an empty slot").into());
         }
-        // SAFETY: the slot holds a row.
-        guard(|| unsafe { pg::slot_getsomeattrs(slot(self), self.column_count() as i32) })
+        deform(self, self.column_count() as i32)
     }
 
     #[inline]
@@ -224,32 +223,24 @@ impl Slot for HostSlot {
             if self.is_empty() {
                 return Err(SiftError::invariant("a value is read from an empty slot").into());
             }
-            // SAFETY: the slot holds a row and has the column.
-            guard(|| unsafe { pg::slot_getsomeattrs(slot(self), index as i32 + 1) })?;
+            deform(self, index as i32 + 1)?;
         }
         Ok((!null.get()).then(|| value.get()))
     }
 
     #[inline]
     unsafe fn store(&self, fill: impl FnOnce(&[Cell<Datum>], &[Cell<bool>])) -> Result<(), PgError> {
-        // SAFETY: the slot is live, and the caller vouches for the values.
-        guard(|| unsafe {
-            pg::ExecClearTuple(slot(self));
-            let (values, nulls) = cells(self);
-            nulls.iter().for_each(|null| null.set(true));
-            fill(values, nulls);
-            pg::ExecStoreVirtualTuple(slot(self));
-        })
+        fill_virtual(self, fill, None::<fn()>)
     }
 
     unsafe fn store_columns_of(&self, row: &Self) -> Result<(), PgError> {
         if self.column_count() < row.column_count() {
             return Err(SiftError::invariant("a slot has fewer columns than the row it takes").into());
         }
+        deform(row, row.column_count() as i32)?;
+        let (from, from_nulls) = cells(row);
         // SAFETY: both slots are live, the row has all these columns, and the caller vouches for the values.
         unsafe {
-            guard(|| pg::slot_getsomeattrs(slot(row), row.column_count() as i32))?;
-            let (from, from_nulls) = cells(row);
             self.store(|values, nulls| {
                 values.iter().zip(from).for_each(|(to, from)| to.set(from.get()));
                 nulls.iter().zip(from_nulls).for_each(|(to, from)| to.set(from.get()));
@@ -272,17 +263,34 @@ impl Slot for HostSlot {
         fill: impl FnOnce(&[Cell<Datum>], &[Cell<bool>]),
         take: impl FnOnce(),
     ) -> Result<(), PgError> {
-        // SAFETY: the slot is live, and the caller vouches for the values and for `take`.
-        guard(|| unsafe {
-            pg::ExecClearTuple(slot(self));
-            let (values, nulls) = cells(self);
-            nulls.iter().for_each(|null| null.set(true));
-            fill(values, nulls);
-            pg::ExecStoreVirtualTuple(slot(self));
-            take();
-            pg::ExecClearTuple(slot(self));
-        })
+        fill_virtual(self, fill, Some(take))
     }
+}
+
+#[inline]
+fn deform(at: &HostSlot, count: i32) -> Result<(), PgError> {
+    // SAFETY: the slot holds a row and has at least `count` columns.
+    pg_guard!(slot_getsomeattrs(slot(at), count))
+}
+
+#[inline]
+fn fill_virtual(
+    at: &HostSlot,
+    fill: impl FnOnce(&[Cell<Datum>], &[Cell<bool>]),
+    take: Option<impl FnOnce()>,
+) -> Result<(), PgError> {
+    // SAFETY: the slot is live, and the caller vouches for the values and for `take`.
+    guard(|| unsafe {
+        pg::ExecClearTuple(slot(at));
+        let (values, nulls) = cells(at);
+        nulls.iter().for_each(|null| null.set(true));
+        fill(values, nulls);
+        pg::ExecStoreVirtualTuple(slot(at));
+        if let Some(take) = take {
+            take();
+            pg::ExecClearTuple(slot(at));
+        }
+    })
 }
 
 pub trait Executor {
@@ -300,29 +308,33 @@ fn executor(estate: &PgExecutorState) -> *mut EState {
     estate.as_ptr().cast()
 }
 
+#[inline]
+fn estate(e: &PgExecutorState) -> &EState {
+    // SAFETY: the executor state is live.
+    unsafe { &*executor(e) }
+}
+
 impl Executor for PgExecutorState {
     #[inline]
     fn memory(&self) -> McxtRef<'_> {
         // SAFETY: the executor state lives in this context.
-        unsafe { McxtRef::from_raw((*executor(self)).es_query_cxt.cast::<HostMemCtx>()) }
+        unsafe { McxtRef::from_raw(estate(self).es_query_cxt.cast::<HostMemCtx>()) }
     }
 
     #[inline]
     fn snapshot(&self) -> Option<&HostSnap> {
         // SAFETY: the query keeps its snapshot registered.
-        unsafe { handle((*executor(self)).es_snapshot) }
+        unsafe { handle(estate(self).es_snapshot) }
     }
 
     #[inline]
     fn parameters(&self) -> *mut ParamListInfoData {
-        // SAFETY: the executor state is live, and the pointer is only copied.
-        unsafe { (*executor(self)).es_param_list_info }
+        estate(self).es_param_list_info
     }
 
     #[inline]
     fn instrumented(&self) -> bool {
-        // SAFETY: as above.
-        unsafe { (*executor(self)).es_instrument != 0 }
+        estate(self).es_instrument != 0
     }
 }
 
@@ -405,6 +417,7 @@ struct Parts<'a> {
     slot: Option<&'a HostSlot>,
     expressions: Option<&'a PgExprContext>,
     table: Option<&'a HostRel>,
+    parameters_changed: bool,
 }
 
 #[inline]
@@ -419,6 +432,7 @@ fn parts(node: &PgCustomScanState) -> Parts<'_> {
             slot: handle((*at).ss_ScanTupleSlot),
             expressions: handle((*at).ps.ps_ExprContext),
             table: handle((*at).ss_currentRelation),
+            parameters_changed: !(*at).ps.chgParam.is_null(),
         }
     }
 }
@@ -446,8 +460,7 @@ impl ScanNode for PgCustomScanState {
 
     #[inline]
     fn parameters_changed(&self) -> bool {
-        // SAFETY: the node is live.
-        unsafe { !(*scan(self)).ss.ps.chgParam.is_null() }
+        parts(self).parameters_changed
     }
 
     #[inline]
