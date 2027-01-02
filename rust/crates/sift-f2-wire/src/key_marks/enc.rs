@@ -26,35 +26,19 @@ pub const SIFT_KEYCOL_DESC: u8 = 1;
 pub(crate) const SIFT_KEYCOL_NULLS_FIRST: u8 = 2;
 pub const SIFT_KEY_VALUE_TAG: u8 = 0x01;
 
-/// Key column kind mirroring `enum SiftKeyKind` in `src/col/f2/key/marks.h`.
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SiftKeyKind {
-    Bool = 1,
-    Int2 = 2,
-    Int4 = 3,
-    Int8 = 4,
-    Float4 = 5,
-    Float8 = 6,
-    Uuid = 7,
-    Numeric = 8,
-    Text = 9,
-}
-
-impl SiftKeyKind {
-    pub const fn from_u8(raw: u8) -> Option<Self> {
-        match raw {
-            1 => Some(Self::Bool),
-            2 => Some(Self::Int2),
-            3 => Some(Self::Int4),
-            4 => Some(Self::Int8),
-            5 => Some(Self::Float4),
-            6 => Some(Self::Float8),
-            7 => Some(Self::Uuid),
-            8 => Some(Self::Numeric),
-            9 => Some(Self::Text),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// Key column kind mirroring `enum SiftKeyKind` in `src/col/f2/key/marks.h`.
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SiftKeyKind : u8 => from_u8 {
+        Bool = 1,
+        Int2 = 2,
+        Int4 = 3,
+        Int8 = 4,
+        Float4 = 5,
+        Float8 = 6,
+        Uuid = 7,
+        Numeric = 8,
+        Text = 9,
     }
 }
 

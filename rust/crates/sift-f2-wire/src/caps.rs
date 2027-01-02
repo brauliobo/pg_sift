@@ -212,31 +212,20 @@ pub const SIFT_META_FLAG_L0_COUNT: u32 = 1u32 << 7;
 // Access method kind (`enum SiftAmKind`)
 // ---------------------------------------------------------------------------
 
-#[repr(u16)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SiftAmKind {
-    Bm25 = 1,
-    Col = 2,
-    Table = 3,
-    // 4 is retired and never written
-    Proj = 5,
-    Preagg = 6,
-    Scope = 7,
+sift_abi::int_enum! {
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SiftAmKind : u16 => from_u16 {
+        Bm25 = 1,
+        Col = 2,
+        Table = 3,
+        // 4 is retired and never written
+        Proj = 5,
+        Preagg = 6,
+        Scope = 7,
+    }
 }
 
 impl SiftAmKind {
-    pub const fn from_u16(raw: u16) -> Option<Self> {
-        match raw {
-            1 => Some(Self::Bm25),
-            2 => Some(Self::Col),
-            3 => Some(Self::Table),
-            5 => Some(Self::Proj),
-            6 => Some(Self::Preagg),
-            7 => Some(Self::Scope),
-            _ => None,
-        }
-    }
-
     /// Mirrors `sift_am_is_derived()` in `src/core/f2/meta.h`.
     #[inline]
     pub const fn is_derived(self) -> bool {
@@ -432,43 +421,22 @@ pub const fn f25_write_allowed(write_ceiling: u16, format_version: u16) -> bool 
 // Derived Link Common Types (`src/core/f2/meta.h`)
 // ---------------------------------------------------------------------------
 
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SiftDerivedState {
-    Building = 1,
-    Ready = 2,
-    Detached = 3,
-    Stale = 4,
-}
-
-impl SiftDerivedState {
-    pub const fn from_u8(raw: u8) -> Option<Self> {
-        match raw {
-            1 => Some(Self::Building),
-            2 => Some(Self::Ready),
-            3 => Some(Self::Detached),
-            4 => Some(Self::Stale),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SiftDerivedState : u8 => from_u8 {
+        Building = 1,
+        Ready = 2,
+        Detached = 3,
+        Stale = 4,
     }
 }
 
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SiftDerivedLinkMode {
-    Part1To1 = 1,
-    MultiGen = 2,
-    GranuleLinks = 3,
-}
-
-impl SiftDerivedLinkMode {
-    pub const fn from_u8(raw: u8) -> Option<Self> {
-        match raw {
-            1 => Some(Self::Part1To1),
-            2 => Some(Self::MultiGen),
-            3 => Some(Self::GranuleLinks),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SiftDerivedLinkMode : u8 => from_u8 {
+        Part1To1 = 1,
+        MultiGen = 2,
+        GranuleLinks = 3,
     }
 }
 

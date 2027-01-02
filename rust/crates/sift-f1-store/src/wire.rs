@@ -57,63 +57,33 @@ const _: () = assert!(SIFT_FREELIST_HDR_SIZE == 8);
 
 pub use sift_abi::format::SIFT_BOUND_BYTES;
 
-/// Format 1 page types (`src/core/sift.h`).
-#[repr(u16)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SiftPageType {
-    Meta = 1,
-    Directory = 2,
-    SegHeader = 3,
-    Data = 4,
-    Live = 5,
-    WbufHeader = 6,
-    WbufData = 7,
-    FreeList = 8,
-    Free = 9,
-    DirRoot = 10,
-    DirLeaf = 11,
-}
-
-impl SiftPageType {
-    pub const fn from_u16(raw: u16) -> Option<Self> {
-        match raw {
-            1 => Some(Self::Meta),
-            2 => Some(Self::Directory),
-            3 => Some(Self::SegHeader),
-            4 => Some(Self::Data),
-            5 => Some(Self::Live),
-            6 => Some(Self::WbufHeader),
-            7 => Some(Self::WbufData),
-            8 => Some(Self::FreeList),
-            9 => Some(Self::Free),
-            10 => Some(Self::DirRoot),
-            11 => Some(Self::DirLeaf),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// Format 1 page types (`src/core/sift.h`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SiftPageType : u16 => from_u16 {
+        Meta = 1,
+        Directory = 2,
+        SegHeader = 3,
+        Data = 4,
+        Live = 5,
+        WbufHeader = 6,
+        WbufData = 7,
+        FreeList = 8,
+        Free = 9,
+        DirRoot = 10,
+        DirLeaf = 11,
     }
 }
 
-/// Segment entry kind (`src/core/f1/page.h`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SiftSegKind {
-    Immutable = 1,
-    WbufOpen = 2,
-    WbufSealed = 3,
-    Tomb = 4,
-    ValRun = 5,
-}
-
-impl SiftSegKind {
-    pub const fn from_u8(raw: u8) -> Option<Self> {
-        match raw {
-            1 => Some(Self::Immutable),
-            2 => Some(Self::WbufOpen),
-            3 => Some(Self::WbufSealed),
-            4 => Some(Self::Tomb),
-            5 => Some(Self::ValRun),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// Segment entry kind (`src/core/f1/page.h`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SiftSegKind : u8 => from_u8 {
+        Immutable = 1,
+        WbufOpen = 2,
+        WbufSealed = 3,
+        Tomb = 4,
+        ValRun = 5,
     }
 }
 

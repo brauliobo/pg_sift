@@ -163,34 +163,22 @@ pub fn high_water_check(start: BlockNo, n: u32) -> Result<(), SiftError> {
     Ok(())
 }
 
-/// Shrink blocker enum mirroring `enum SiftShrinkBlock` in `src/core/ffi.h`.
-#[repr(u16)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub enum SiftShrinkBlock {
-    #[default]
-    Open = 0,
-    Standby = 1,
-    Lock = 2,
-    Snapshot = 3,
-    TailPinned = 4,
-    MetaSlabPinned = 5,
-    BelowThreshold = 6,
+sift_abi::int_enum! {
+    /// Shrink blocker enum mirroring `enum SiftShrinkBlock` in `src/core/ffi.h`.
+    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
+    pub enum SiftShrinkBlock : u16 => from_u16 {
+        #[default]
+        Open = 0,
+        Standby = 1,
+        Lock = 2,
+        Snapshot = 3,
+        TailPinned = 4,
+        MetaSlabPinned = 5,
+        BelowThreshold = 6,
+    }
 }
 
 impl SiftShrinkBlock {
-    pub const fn from_u16(raw: u16) -> Option<Self> {
-        match raw {
-            0 => Some(Self::Open),
-            1 => Some(Self::Standby),
-            2 => Some(Self::Lock),
-            3 => Some(Self::Snapshot),
-            4 => Some(Self::TailPinned),
-            5 => Some(Self::MetaSlabPinned),
-            6 => Some(Self::BelowThreshold),
-            _ => None,
-        }
-    }
-
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Open => "none",

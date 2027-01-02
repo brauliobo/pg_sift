@@ -30,28 +30,15 @@ pub const SKIP_GRAN_NONE: u8 = 2;
 
 pub const SKIP_EXACT_HASHES: u16 = 1;
 
-/// Skip index summary kind (`SiftSkipKind`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub enum SkipKind {
-    DictBitset = 1,
-    IntBitset64 = 2,
-    ExactSet = 3,
-    BloomSb = 4,
-    TrigramSb = 5,
-}
-
-impl SkipKind {
-    #[inline]
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            1 => Some(Self::DictBitset),
-            2 => Some(Self::IntBitset64),
-            3 => Some(Self::ExactSet),
-            4 => Some(Self::BloomSb),
-            5 => Some(Self::TrigramSb),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// Skip index summary kind (`SiftSkipKind`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+    pub enum SkipKind : u8 => from_u8 {
+        DictBitset = 1,
+        IntBitset64 = 2,
+        ExactSet = 3,
+        BloomSb = 4,
+        TrigramSb = 5,
     }
 }
 

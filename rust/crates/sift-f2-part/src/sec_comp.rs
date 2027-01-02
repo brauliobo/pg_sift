@@ -31,34 +31,20 @@ pub const SIFT_SEC_BLK_CACHE_SLOTS: usize = 16;
 
 pub use crate::sec_comp_cache::{SIFT_SFBS_BLK_CACHE_MAX_BYTES, SfbsBlockCache, SfbsBlockKey, sfbs_blk_cache_budget};
 
-/// Section compression codec identifier (`SIFT_CC_ALG_*` wire values).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub(crate) enum SecCompAlg {
-    None = 0,
-    Lz4 = 1,
-    Zstd = 2,
+sift_abi::int_enum! {
+    /// Section compression codec identifier (`SIFT_CC_ALG_*` wire values).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub(crate) enum SecCompAlg : u8 => from_u8 {
+        None = 0,
+        Lz4 = 1,
+        Zstd = 2,
+    }
 }
 
 impl SecCompAlg {
     #[inline]
-    pub const fn from_u8(raw: u8) -> Option<Self> {
-        match raw {
-            0 => Some(Self::None),
-            1 => Some(Self::Lz4),
-            2 => Some(Self::Zstd),
-            _ => None,
-        }
-    }
-
-    #[inline]
     pub const fn from_u16(raw: u16) -> Option<Self> {
-        match raw {
-            0 => Some(Self::None),
-            1 => Some(Self::Lz4),
-            2 => Some(Self::Zstd),
-            _ => None,
-        }
+        if raw <= u8::MAX as u16 { Self::from_u8(raw as u8) } else { None }
     }
 }
 

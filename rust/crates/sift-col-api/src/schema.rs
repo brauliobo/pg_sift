@@ -24,108 +24,57 @@ pub const SIFT_COL_SHAPE_INET: u8 = 2;
 /// JSON / overflow value type tags (`SIFT_COLTAG_*` in `src/col/api/leaf.h`).
 pub use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
 
-/// Leaf structural kind (`SiftColKind`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub enum ColKind {
-    #[default]
-    Scalar = 1,
-    Group = 2,
-}
-
-impl ColKind {
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            1 => Some(Self::Scalar),
-            2 => Some(Self::Group),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// Leaf structural kind (`SiftColKind`).
+    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
+    pub enum ColKind : u8 => from_u8 {
+        #[default]
+        Scalar = 1,
+        Group = 2,
     }
 }
 
-/// Storage class of a leaf (`SiftColStore` in `src/col/api/leaf.h`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub enum ColStore {
-    #[default]
-    Int = 1,
-    F4 = 2,
-    F8 = 3,
-    Str = 4,
-    Var = 5,
-}
-
-impl ColStore {
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            1 => Some(Self::Int),
-            2 => Some(Self::F4),
-            3 => Some(Self::F8),
-            4 => Some(Self::Str),
-            5 => Some(Self::Var),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// Storage class of a leaf (`SiftColStore` in `src/col/api/leaf.h`).
+    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
+    pub enum ColStore : u8 => from_u8 {
+        #[default]
+        Int = 1,
+        F4 = 2,
+        F8 = 3,
+        Str = 4,
+        Var = 5,
     }
 }
 
-/// Logical column type tag (`SiftColType` in `src/col/api/leaf.h`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub enum ColType {
-    #[default]
-    Other = 0,
-    Bool = 1,
-    Int2 = 2,
-    Int4 = 3,
-    Int8 = 4,
-    Float4 = 5,
-    Float8 = 6,
-    Numeric = 7,
-    Text = 8,
-    Bytea = 9,
-    Date = 10,
-    Timestamp = 11,
-    Timestamptz = 12,
-    Uuid = 13,
-    Jsonb = 14,
-    Money = 15,
-    Interval = 16,
-    Time = 17,
-    Enum = 18,
-    Varlena = 19,
-    Macaddr = 20,
-    Macaddr8 = 21,
-    Timetz = 22,
-}
-
-impl ColType {
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            0 => Some(Self::Other),
-            1 => Some(Self::Bool),
-            2 => Some(Self::Int2),
-            3 => Some(Self::Int4),
-            4 => Some(Self::Int8),
-            5 => Some(Self::Float4),
-            6 => Some(Self::Float8),
-            7 => Some(Self::Numeric),
-            8 => Some(Self::Text),
-            9 => Some(Self::Bytea),
-            10 => Some(Self::Date),
-            11 => Some(Self::Timestamp),
-            12 => Some(Self::Timestamptz),
-            13 => Some(Self::Uuid),
-            14 => Some(Self::Jsonb),
-            15 => Some(Self::Money),
-            16 => Some(Self::Interval),
-            17 => Some(Self::Time),
-            18 => Some(Self::Enum),
-            19 => Some(Self::Varlena),
-            20 => Some(Self::Macaddr),
-            21 => Some(Self::Macaddr8),
-            22 => Some(Self::Timetz),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// Logical column type tag (`SiftColType` in `src/col/api/leaf.h`).
+    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
+    pub enum ColType : u8 => from_u8 {
+        #[default]
+        Other = 0,
+        Bool = 1,
+        Int2 = 2,
+        Int4 = 3,
+        Int8 = 4,
+        Float4 = 5,
+        Float8 = 6,
+        Numeric = 7,
+        Text = 8,
+        Bytea = 9,
+        Date = 10,
+        Timestamp = 11,
+        Timestamptz = 12,
+        Uuid = 13,
+        Jsonb = 14,
+        Money = 15,
+        Interval = 16,
+        Time = 17,
+        Enum = 18,
+        Varlena = 19,
+        Macaddr = 20,
+        Macaddr8 = 21,
+        Timetz = 22,
     }
 }
 

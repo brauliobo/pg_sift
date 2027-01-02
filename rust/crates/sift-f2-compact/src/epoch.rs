@@ -19,29 +19,17 @@ pub const SIFT_EPOCH_NULL: i64 = i64::MIN;
 pub const SIFT_EPOCH_NEG_INF: i64 = i64::MIN + 1;
 pub const SIFT_EPOCH_POS_INF: i64 = i64::MAX;
 
-/// Calendar/interval `time_slice` unit (`SiftEpochKind`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub enum EpochKind {
-    #[default]
-    None,
-    Day,
-    Week,
-    Month,
-    Quarter,
-    Year,
-}
-
-impl EpochKind {
-    /// The kind with this number in a `SiftEpochKind` of C.
-    pub const fn from_code(code: u32) -> Self {
-        match code {
-            1 => Self::Day,
-            2 => Self::Week,
-            3 => Self::Month,
-            4 => Self::Quarter,
-            5 => Self::Year,
-            _ => Self::None,
-        }
+sift_abi::int_enum! {
+    /// Calendar/interval `time_slice` unit (`SiftEpochKind`).
+    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
+    pub enum EpochKind : u32 => from_code (default None) {
+        #[default]
+        None = 0,
+        Day = 1,
+        Week = 2,
+        Month = 3,
+        Quarter = 4,
+        Year = 5,
     }
 }
 

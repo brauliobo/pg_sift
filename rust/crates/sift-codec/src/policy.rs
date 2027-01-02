@@ -7,29 +7,16 @@ use sift_host::SiftError;
 
 use crate::CcTag;
 
-/// General-purpose compression algorithm IDs stored in WRAP (`0xC5`) and
-/// string-list (`0xC6`) headers (`SIFT_CC_ALG_*`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum CcAlg {
-    None = 0,
-    Lz4 = 1,
-    Zstd = 2,
-    ZstdDict = 3,
-    Auto = 0xFF,
-}
-
-impl CcAlg {
-    #[inline]
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            0 => Some(Self::None),
-            1 => Some(Self::Lz4),
-            2 => Some(Self::Zstd),
-            3 => Some(Self::ZstdDict),
-            0xFF => Some(Self::Auto),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// General-purpose compression algorithm IDs stored in WRAP (`0xC5`) and
+    /// string-list (`0xC6`) headers (`SIFT_CC_ALG_*`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum CcAlg : u8 => from_u8 {
+        None = 0,
+        Lz4 = 1,
+        Zstd = 2,
+        ZstdDict = 3,
+        Auto = 0xFF,
     }
 }
 

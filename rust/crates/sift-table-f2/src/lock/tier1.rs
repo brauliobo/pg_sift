@@ -20,26 +20,14 @@ pub const SIFT_ROWLOCK_LAST_LOCKER: u16 = 1 << 8;
 pub const SIFT_ROWLOCK_ENDING_FLAGS: u16 = SIFT_ROWLOCK_UPDATE_CHAIN | SIFT_ROWLOCK_DELETED | SIFT_ROWLOCK_COL_DELTA;
 pub const SIFT_ROWLOCK_PROTECT_ON_ESC: u16 = SIFT_ROWLOCK_SPECULATIVE | SIFT_ROWLOCK_STAGED_INSERT;
 
-/// PostgreSQL tuple lock modes (`LockTupleMode`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub enum LockTupleMode {
-    KeyShare = 0,
-    Share = 1,
-    NoKeyExclusive = 2,
-    Exclusive = 3,
-}
-
-impl LockTupleMode {
-    #[inline]
-    pub const fn from_u8(raw: u8) -> Option<Self> {
-        match raw {
-            0 => Some(Self::KeyShare),
-            1 => Some(Self::Share),
-            2 => Some(Self::NoKeyExclusive),
-            3 => Some(Self::Exclusive),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// PostgreSQL tuple lock modes (`LockTupleMode`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+    pub enum LockTupleMode : u8 => from_u8 {
+        KeyShare = 0,
+        Share = 1,
+        NoKeyExclusive = 2,
+        Exclusive = 3,
     }
 }
 

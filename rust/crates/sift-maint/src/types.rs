@@ -52,48 +52,29 @@ pub const fn pool_of_tier(tier: PacerTier) -> MaintPool {
     }
 }
 
-/// Kind of maintenance request matching `SiftMaintKind`.
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub enum MaintKind {
-    QuarantineMark = 0,
-    #[default]
-    SlabFlush = 1,
-    PendDelFold = 2,
-    CompactPart = 3,
-    ScopeRefresh = 4,
-    Bm25Merge = 5,
-    SplitPart = 6,
-    MergePart = 7,
-    TailShrink = 8,
-    TrackSeal = 9,
-    DerivedRefresh = 10,
-    CompactL2 = 11,
-    TrackProbe = 12,
-    L0Settle = 13,
+sift_abi::int_enum! {
+    /// Kind of maintenance request matching `SiftMaintKind`.
+    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
+    pub enum MaintKind : u8 => from_u8 (default L0Settle) {
+        QuarantineMark = 0,
+        #[default]
+        SlabFlush = 1,
+        PendDelFold = 2,
+        CompactPart = 3,
+        ScopeRefresh = 4,
+        Bm25Merge = 5,
+        SplitPart = 6,
+        MergePart = 7,
+        TailShrink = 8,
+        TrackSeal = 9,
+        DerivedRefresh = 10,
+        CompactL2 = 11,
+        TrackProbe = 12,
+        L0Settle = 13,
+    }
 }
 
 impl MaintKind {
-    #[inline]
-    pub const fn from_u8(kind: u8) -> Self {
-        match kind {
-            0 => Self::QuarantineMark,
-            1 => Self::SlabFlush,
-            2 => Self::PendDelFold,
-            3 => Self::CompactPart,
-            4 => Self::ScopeRefresh,
-            5 => Self::Bm25Merge,
-            6 => Self::SplitPart,
-            7 => Self::MergePart,
-            8 => Self::TailShrink,
-            9 => Self::TrackSeal,
-            10 => Self::DerivedRefresh,
-            11 => Self::CompactL2,
-            12 => Self::TrackProbe,
-            _ => Self::L0Settle,
-        }
-    }
-
     /// True if requests of this kind can run per-partition in parallel when `part_id != 0`.
     #[inline]
     pub const fn is_part_parallel(self, part_id: u64) -> bool {

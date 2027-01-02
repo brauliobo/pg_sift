@@ -19,28 +19,19 @@ use sift_plan_ir::query::{ExprId, Exprs};
 pub use span::{Bounds, Span, Window, split_by_arms};
 pub use time::{TimeType, date_literal, shift_time};
 
-/// A comparison of a btree operator family.
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum Cmp {
-    Less = 1,
-    LessEqual,
-    Equal,
-    GreaterEqual,
-    Greater,
+sift_abi::int_enum! {
+    /// A comparison of a btree operator family.
+    #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+    pub enum Cmp : i32 => from_strategy {
+        Less = 1,
+        LessEqual = 2,
+        Equal = 3,
+        GreaterEqual = 4,
+        Greater = 5,
+    }
 }
 
 impl Cmp {
-    pub const fn from_strategy(strategy: i32) -> Option<Self> {
-        match strategy {
-            1 => Some(Self::Less),
-            2 => Some(Self::LessEqual),
-            3 => Some(Self::Equal),
-            4 => Some(Self::GreaterEqual),
-            5 => Some(Self::Greater),
-            _ => None,
-        }
-    }
-
     pub const fn strategy(self) -> i32 {
         self as i32
     }

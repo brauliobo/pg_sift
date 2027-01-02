@@ -99,81 +99,46 @@ impl Default for Crc32cHasher {
 
 pub use sift_simd::agg::crc32c;
 
-/// On-disk page type enum mirroring `enum SiftPageType` in `core/page.h`.
-#[repr(u16)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SiftPageType {
-    Meta = 1,
-    Directory = 2,
-    SegHeader = 3,
-    Data = 4,
-    Live = 5,
-    WbufHeader = 6,
-    WbufData = 7,
-    Freelist = 8,
-    Free = 9,
-    DirRoot = 10,
-    DirLeaf = 11,
-    // Format major 2 page types (Meta, Data, Free are shared with F1)
-    PartDir = 32,
-    PartList = 33,
-    PartHdr = 34,
-    ExtList = 35,
-    Delvec = 36,
-    L0Slab = 37,
-    PendDel = 38,
-    FsmMeta = 39,
-    FsmPage = 40,
-    ScopeDir = 41,
-    ColDelta = 42,
-    PackedPart = 43,
-    // 44 is retired (was SIFT_PT_PROJDIR)
-    TierDir = 45,
-    KeyJrnl = 46,
-    ColDeltaDir = 47,
-    FsmSlabs = 48,
-    PartTail = 49,
-    DerivedLink = 50,
-    PackOwners = 51,
+sift_abi::int_enum! {
+    /// On-disk page type enum mirroring `enum SiftPageType` in `core/page.h`.
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SiftPageType : u16 => from_u16 {
+        Meta = 1,
+        Directory = 2,
+        SegHeader = 3,
+        Data = 4,
+        Live = 5,
+        WbufHeader = 6,
+        WbufData = 7,
+        Freelist = 8,
+        Free = 9,
+        DirRoot = 10,
+        DirLeaf = 11,
+        // Format major 2 page types (Meta, Data, Free are shared with F1)
+        PartDir = 32,
+        PartList = 33,
+        PartHdr = 34,
+        ExtList = 35,
+        Delvec = 36,
+        L0Slab = 37,
+        PendDel = 38,
+        FsmMeta = 39,
+        FsmPage = 40,
+        ScopeDir = 41,
+        ColDelta = 42,
+        PackedPart = 43,
+        // 44 is retired (was SIFT_PT_PROJDIR)
+        TierDir = 45,
+        KeyJrnl = 46,
+        ColDeltaDir = 47,
+        FsmSlabs = 48,
+        PartTail = 49,
+        DerivedLink = 50,
+        PackOwners = 51,
+    }
 }
 
 impl SiftPageType {
-    pub const fn from_u16(raw: u16) -> Option<Self> {
-        match raw {
-            1 => Some(Self::Meta),
-            2 => Some(Self::Directory),
-            3 => Some(Self::SegHeader),
-            4 => Some(Self::Data),
-            5 => Some(Self::Live),
-            6 => Some(Self::WbufHeader),
-            7 => Some(Self::WbufData),
-            8 => Some(Self::Freelist),
-            9 => Some(Self::Free),
-            10 => Some(Self::DirRoot),
-            11 => Some(Self::DirLeaf),
-            32 => Some(Self::PartDir),
-            33 => Some(Self::PartList),
-            34 => Some(Self::PartHdr),
-            35 => Some(Self::ExtList),
-            36 => Some(Self::Delvec),
-            37 => Some(Self::L0Slab),
-            38 => Some(Self::PendDel),
-            39 => Some(Self::FsmMeta),
-            40 => Some(Self::FsmPage),
-            41 => Some(Self::ScopeDir),
-            42 => Some(Self::ColDelta),
-            43 => Some(Self::PackedPart),
-            45 => Some(Self::TierDir),
-            46 => Some(Self::KeyJrnl),
-            47 => Some(Self::ColDeltaDir),
-            48 => Some(Self::FsmSlabs),
-            49 => Some(Self::PartTail),
-            50 => Some(Self::DerivedLink),
-            51 => Some(Self::PackOwners),
-            _ => None,
-        }
-    }
-
     /// Mirrors `page_is_recycled_by_gen` in `src/core/f2/meta.c`.
     #[inline]
     pub(crate) const fn is_recycled_by_gen(self) -> bool {

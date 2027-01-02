@@ -158,62 +158,83 @@ impl HostBuf {
     }
 }
 
-/// Error and status contract mirroring `enum SiftStatus` in `src/core/span.h`.
-#[repr(u32)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SiftStatus {
-    Ok = 0,
-    ErrCorruptIndex = 1,
-    ErrCorruptData = 2,
-    ErrCorruptOtherData = 3,
-    ErrCorruptOtherIndex = 4,
-    ErrLimit = 5,
-    ErrUnsupported = 6,
-    ErrPrereq = 7,
-    ErrInvalidParam = 8,
-    ErrRange = 9,
-    ErrSyntax = 10,
-    ErrRegex = 11,
-    ErrEncoding = 12,
-    ErrSerialization = 13,
-    ErrOom = 14,
-    ErrCanceled = 15,
-    ErrArenaFull = 16,
-    ErrSerialFallback = 17,
-    ErrWorkMem = 18,
-    ErrHostPropagate = 19,
-    ErrInvariant = 20,
-    ErrPanic = 21,
+/// Defines a `#[repr($int)]` enum together with a `const fn` integer decoder.
+#[macro_export]
+macro_rules! int_enum {
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident : $int:ty => $fn_name:ident {
+            $( $(#[$vmeta:meta])* $variant:ident = $val:literal ),* $(,)?
+        }
+    ) => {
+        #[repr($int)]
+        $(#[$meta])*
+        $vis enum $name {
+            $( $(#[$vmeta])* $variant = $val, )*
+        }
+        impl $name {
+            #[inline]
+            pub const fn $fn_name(raw: $int) -> Option<Self> {
+                match raw {
+                    $( $val => Some(Self::$variant), )*
+                    _ => None,
+                }
+            }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident : $int:ty => $fn_name:ident (default $def:ident) {
+            $( $(#[$vmeta:meta])* $variant:ident = $val:literal ),* $(,)?
+        }
+    ) => {
+        #[repr($int)]
+        $(#[$meta])*
+        $vis enum $name {
+            $( $(#[$vmeta])* $variant = $val, )*
+        }
+        impl $name {
+            #[inline]
+            pub const fn $fn_name(raw: $int) -> Self {
+                match raw {
+                    $( $val => Self::$variant, )*
+                    _ => Self::$def,
+                }
+            }
+        }
+    };
+}
+
+int_enum! {
+    /// Error and status contract mirroring `enum SiftStatus` in `src/core/span.h`.
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SiftStatus : u32 => from_u32 (default ErrInvariant) {
+        Ok = 0,
+        ErrCorruptIndex = 1,
+        ErrCorruptData = 2,
+        ErrCorruptOtherData = 3,
+        ErrCorruptOtherIndex = 4,
+        ErrLimit = 5,
+        ErrUnsupported = 6,
+        ErrPrereq = 7,
+        ErrInvalidParam = 8,
+        ErrRange = 9,
+        ErrSyntax = 10,
+        ErrRegex = 11,
+        ErrEncoding = 12,
+        ErrSerialization = 13,
+        ErrOom = 14,
+        ErrCanceled = 15,
+        ErrArenaFull = 16,
+        ErrSerialFallback = 17,
+        ErrWorkMem = 18,
+        ErrHostPropagate = 19,
+        ErrInvariant = 20,
+        ErrPanic = 21,
+    }
 }
 
 impl SiftStatus {
-    pub const fn from_u32(v: u32) -> Self {
-        match v {
-            0 => Self::Ok,
-            1 => Self::ErrCorruptIndex,
-            2 => Self::ErrCorruptData,
-            3 => Self::ErrCorruptOtherData,
-            4 => Self::ErrCorruptOtherIndex,
-            5 => Self::ErrLimit,
-            6 => Self::ErrUnsupported,
-            7 => Self::ErrPrereq,
-            8 => Self::ErrInvalidParam,
-            9 => Self::ErrRange,
-            10 => Self::ErrSyntax,
-            11 => Self::ErrRegex,
-            12 => Self::ErrEncoding,
-            13 => Self::ErrSerialization,
-            14 => Self::ErrOom,
-            15 => Self::ErrCanceled,
-            16 => Self::ErrArenaFull,
-            17 => Self::ErrSerialFallback,
-            18 => Self::ErrWorkMem,
-            19 => Self::ErrHostPropagate,
-            21 => Self::ErrPanic,
-            _ => Self::ErrInvariant,
-        }
-    }
-
     #[inline]
     pub const fn into_result(self) -> Result<(), Self> {
         if self.is_ok() { Ok(()) } else { Err(self) }

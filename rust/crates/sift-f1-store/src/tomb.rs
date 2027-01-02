@@ -39,31 +39,17 @@ pub const fn sift_dv_key(generation: u64, part: u32) -> u64 {
         | ((part as u64) & ((1u64 << SIFT_DV_UNIT_BITS) - 1))
 }
 
-/// Tombstone record kind (`SiftTombKind`).
-#[repr(u16)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SiftTombKind {
-    Delete = 1,
-    Update = 2,
-    Lock = 3,
-    KeyChg = 4,
-    KeyAdd = 5,
-    Dvec = 6,
-    DvecBody = 7,
-}
-
-impl SiftTombKind {
-    pub const fn from_u16(raw: u16) -> Option<Self> {
-        match raw {
-            1 => Some(Self::Delete),
-            2 => Some(Self::Update),
-            3 => Some(Self::Lock),
-            4 => Some(Self::KeyChg),
-            5 => Some(Self::KeyAdd),
-            6 => Some(Self::Dvec),
-            7 => Some(Self::DvecBody),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// Tombstone record kind (`SiftTombKind`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SiftTombKind : u16 => from_u16 {
+        Delete = 1,
+        Update = 2,
+        Lock = 3,
+        KeyChg = 4,
+        KeyAdd = 5,
+        Dvec = 6,
+        DvecBody = 7,
     }
 }
 

@@ -150,57 +150,33 @@ pub(crate) fn corrupt(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(format!("The pre-aggregate section of a part is damaged: {}", msg.into()))
 }
 
-/// Dimension kinds (`SiftPreaggDimKind`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum DimKind {
-    Int64 = 1,
-    Dict32 = 2,
-    NullFlag = 3,
-    Month = 4,
-    TsDay = 5,
-    TsMonth = 6,
-    TsMinute = 7,
-    TsHour = 8,
-    TsWeek = 9,
-    TsQuarter = 10,
-    TsYear = 11,
-    DateDay = 12,
-    DateMonth = 13,
-    DateMinute = 14,
-    DateHour = 15,
-    DateWeek = 16,
-    DateQuarter = 17,
-    DateYear = 18,
-    Image32 = 19,
+sift_abi::int_enum! {
+    /// Dimension kinds (`SiftPreaggDimKind`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum DimKind : u8 => from_u8 {
+        Int64 = 1,
+        Dict32 = 2,
+        NullFlag = 3,
+        Month = 4,
+        TsDay = 5,
+        TsMonth = 6,
+        TsMinute = 7,
+        TsHour = 8,
+        TsWeek = 9,
+        TsQuarter = 10,
+        TsYear = 11,
+        DateDay = 12,
+        DateMonth = 13,
+        DateMinute = 14,
+        DateHour = 15,
+        DateWeek = 16,
+        DateQuarter = 17,
+        DateYear = 18,
+        Image32 = 19,
+    }
 }
 
 impl DimKind {
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            1 => Some(Self::Int64),
-            2 => Some(Self::Dict32),
-            3 => Some(Self::NullFlag),
-            4 => Some(Self::Month),
-            5 => Some(Self::TsDay),
-            6 => Some(Self::TsMonth),
-            7 => Some(Self::TsMinute),
-            8 => Some(Self::TsHour),
-            9 => Some(Self::TsWeek),
-            10 => Some(Self::TsQuarter),
-            11 => Some(Self::TsYear),
-            12 => Some(Self::DateDay),
-            13 => Some(Self::DateMonth),
-            14 => Some(Self::DateMinute),
-            15 => Some(Self::DateHour),
-            16 => Some(Self::DateWeek),
-            17 => Some(Self::DateQuarter),
-            18 => Some(Self::DateYear),
-            19 => Some(Self::Image32),
-            _ => None,
-        }
-    }
-
     #[inline]
     pub(crate) const fn is_dict(self) -> bool {
         matches!(self, Self::Dict32 | Self::Image32)
@@ -223,27 +199,18 @@ impl DimKind {
     }
 }
 
-/// Measure kinds (`SiftPreaggMeasKind`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum MeasKind {
-    Int64 = 1,
-    Num64 = 2,
-    F4 = 3,
-    F8 = 4,
+sift_abi::int_enum! {
+    /// Measure kinds (`SiftPreaggMeasKind`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum MeasKind : u8 => from_u8 {
+        Int64 = 1,
+        Num64 = 2,
+        F4 = 3,
+        F8 = 4,
+    }
 }
 
 impl MeasKind {
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            1 => Some(Self::Int64),
-            2 => Some(Self::Num64),
-            3 => Some(Self::F4),
-            4 => Some(Self::F8),
-            _ => None,
-        }
-    }
-
     #[inline]
     pub(crate) const fn is_float(self) -> bool {
         matches!(self, Self::F4 | Self::F8)
@@ -259,31 +226,20 @@ impl MeasKind {
     }
 }
 
-/// Sketch kinds (`SiftPreaggSketchKind`).
-#[repr(u16)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SketchKind {
-    Hll32 = 1,
-    Hll64 = 2,
-    HllBytes = 3,
-    Kll = 4,
-    KllDate = 5,
-    KllTimestamp = 6,
+sift_abi::int_enum! {
+    /// Sketch kinds (`SiftPreaggSketchKind`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SketchKind : u16 => from_u16 {
+        Hll32 = 1,
+        Hll64 = 2,
+        HllBytes = 3,
+        Kll = 4,
+        KllDate = 5,
+        KllTimestamp = 6,
+    }
 }
 
 impl SketchKind {
-    pub const fn from_u16(v: u16) -> Option<Self> {
-        match v {
-            1 => Some(Self::Hll32),
-            2 => Some(Self::Hll64),
-            3 => Some(Self::HllBytes),
-            4 => Some(Self::Kll),
-            5 => Some(Self::KllDate),
-            6 => Some(Self::KllTimestamp),
-            _ => None,
-        }
-    }
-
     #[inline]
     pub(crate) const fn is_kll(self) -> bool {
         (self as u16) >= Self::Kll as u16
@@ -365,6 +321,7 @@ impl PreaggSecHdr {
 }
 
 /// 8-byte per-granule dimension NULL pattern summary (`SiftPreaggGranNulls`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct PreaggGranNulls {
     pub n: u16,
@@ -445,6 +402,7 @@ impl PreaggSketchSpec {
 }
 
 /// 8-byte sketch reference (`SiftPreaggSketchRef`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct PreaggSketchRef {
     pub off: u32,

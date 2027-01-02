@@ -18,28 +18,15 @@ pub(crate) const CC_BITS_MAGIC: u8 = 0xC7;
 
 const CC_STRS_HDR_WORD: u32 = (CC_STRS_MAGIC as u32) | ((CC_VERSION as u32) << 8);
 
-/// On-disk bit-vector representation forms (`CCB_*`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum BitVecForm {
-    Zeros = 0,
-    Ones = 1,
-    Raw = 2,
-    Set = 3,
-    Clear = 4,
-}
-
-impl BitVecForm {
-    #[inline]
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            0 => Some(Self::Zeros),
-            1 => Some(Self::Ones),
-            2 => Some(Self::Raw),
-            3 => Some(Self::Set),
-            4 => Some(Self::Clear),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// On-disk bit-vector representation forms (`CCB_*`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum BitVecForm : u8 => from_u8 {
+        Zeros = 0,
+        Ones = 1,
+        Raw = 2,
+        Set = 3,
+        Clear = 4,
     }
 }
 

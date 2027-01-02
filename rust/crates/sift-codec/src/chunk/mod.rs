@@ -34,62 +34,32 @@ const GATHER_RUN: usize = 16;
 
 pub(crate) use sift_abi::bytes::{i64_at as le_i64, u32_at as le_u32};
 
-/// Value domain stored in a `0xC5` chunk (`SiftCcKind`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum CcKind {
-    Int = 0,
-    F4 = 1,
-    F8 = 2,
-}
-
-impl CcKind {
-    #[inline]
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            0 => Some(Self::Int),
-            1 => Some(Self::F4),
-            2 => Some(Self::F8),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// Value domain stored in a `0xC5` chunk (`SiftCcKind`).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum CcKind : u8 => from_u8 {
+        Int = 0,
+        F4 = 1,
+        F8 = 2,
     }
 }
 
-/// On-disk node tags (`SIFT_CCN_*`). Tags `12..=31` are reserved; any unknown
-/// tag yields `SiftError::Unsupported`.
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum CcTag {
-    Const = 1,
-    ForBit = 2,
-    ForByte = 3,
-    Delta = 4,
-    Rle = 5,
-    Dict = 6,
-    Alp = 7,
-    Wrap = 8,
-    Scale = 9,
-    DeltaByte = 10,
-    Bss = 11,
-}
-
-impl CcTag {
-    #[inline]
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            1 => Some(Self::Const),
-            2 => Some(Self::ForBit),
-            3 => Some(Self::ForByte),
-            4 => Some(Self::Delta),
-            5 => Some(Self::Rle),
-            6 => Some(Self::Dict),
-            7 => Some(Self::Alp),
-            8 => Some(Self::Wrap),
-            9 => Some(Self::Scale),
-            10 => Some(Self::DeltaByte),
-            11 => Some(Self::Bss),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// On-disk node tags (`SIFT_CCN_*`). Tags `12..=31` are reserved; any unknown
+    /// tag yields `SiftError::Unsupported`.
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum CcTag : u8 => from_u8 {
+        Const = 1,
+        ForBit = 2,
+        ForByte = 3,
+        Delta = 4,
+        Rle = 5,
+        Dict = 6,
+        Alp = 7,
+        Wrap = 8,
+        Scale = 9,
+        DeltaByte = 10,
+        Bss = 11,
     }
 }
 

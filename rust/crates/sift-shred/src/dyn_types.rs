@@ -33,39 +33,24 @@ pub(crate) const DYN_WIRE_HDR_SIZE: usize = 88;
 pub(crate) const DYN_ZONE_WIRE_SIZE: usize = 80;
 pub(crate) const DYN_VARIANT_WIRE_SIZE: usize = 24;
 
-/// Inline Dynamic/Variant type tags (`SiftDynTypeTag`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub enum DynTypeTag {
-    #[default]
-    Absent = 0,
-    Null = 1,
-    Bool = 2,
-    Int64 = 3,
-    Float64 = 4,
-    String = 5,
-    Array = 6,
-    Object = 7,
-    Blob = 8,
+sift_abi::int_enum! {
+    /// Inline Dynamic/Variant type tags (`SiftDynTypeTag`).
+    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
+    pub enum DynTypeTag : u8 => from_u8 {
+        #[default]
+        Absent = 0,
+        Null = 1,
+        Bool = 2,
+        Int64 = 3,
+        Float64 = 4,
+        String = 5,
+        Array = 6,
+        Object = 7,
+        Blob = 8,
+    }
 }
 
 impl DynTypeTag {
-    #[inline]
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            0 => Some(Self::Absent),
-            1 => Some(Self::Null),
-            2 => Some(Self::Bool),
-            3 => Some(Self::Int64),
-            4 => Some(Self::Float64),
-            5 => Some(Self::String),
-            6 => Some(Self::Array),
-            7 => Some(Self::Object),
-            8 => Some(Self::Blob),
-            _ => None,
-        }
-    }
-
     #[inline]
     pub const fn bit(self) -> u16 {
         1u16 << (self as u32)

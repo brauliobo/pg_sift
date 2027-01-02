@@ -6,30 +6,17 @@ use std::collections::HashMap;
 /// Above this share, scope routing does not activate and every granule is read.
 pub const ROUTE_SHARE_MAX: f64 = 0.60;
 
-/// Refusal reason codes matching the EXPLAIN (SIFT) strings in `agg/scope/route_plan.c`.
-#[repr(u8)]
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum RouteWhyCode {
-    None = 0,
-    NoRouter = 1,
-    NoCardStats = 2,
-    EstShareGeOne = 3,
-    EstShareGtMax = 4,
-    NoKeys = 5,
-    OrdNonZero = 6,
-}
-
-impl RouteWhyCode {
-    pub const fn from_u8(v: u8) -> Self {
-        match v {
-            1 => Self::NoRouter,
-            2 => Self::NoCardStats,
-            3 => Self::EstShareGeOne,
-            4 => Self::EstShareGtMax,
-            5 => Self::NoKeys,
-            6 => Self::OrdNonZero,
-            _ => Self::None,
-        }
+sift_abi::int_enum! {
+    /// Refusal reason codes matching the EXPLAIN (SIFT) strings in `agg/scope/route_plan.c`.
+    #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+    pub enum RouteWhyCode : u8 => from_u8 (default None) {
+        None = 0,
+        NoRouter = 1,
+        NoCardStats = 2,
+        EstShareGeOne = 3,
+        EstShareGtMax = 4,
+        NoKeys = 5,
+        OrdNonZero = 6,
     }
 }
 

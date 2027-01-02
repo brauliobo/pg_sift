@@ -16,32 +16,20 @@ pub(crate) const SIFT_DAYMASK_SPARSE_CAP: usize = 32;
 /// Microseconds per 24-hour calendar day.
 pub(crate) const DAYMASK_USECS_PER_DAY: i64 = 86_400_000_000;
 
-/// Per-granule storage mode mirroring `enum SiftDaymaskMode`.
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SiftDaymaskMode {
-    /// All NULL in granule (0 payload bytes).
-    Empty = 0,
-    /// `span < 64`: 64-bit mask stored inline in `SiftDaymaskGran.data`.
-    Inline = 1,
-    /// `<= 32` distinct days: sorted `u16` offsets from `base_day` in payload.
-    Sparse = 2,
-    /// `span < 4096`: `ceil((span + 1) / 64)` `u64` words in payload.
-    Bitset = 3,
-    /// `span >= 4096`, non-zero tag, or outside `i32`: conservative, never prunes.
-    Full = 4,
-}
-
-impl SiftDaymaskMode {
-    pub const fn from_u8(raw: u8) -> Option<Self> {
-        match raw {
-            0 => Some(Self::Empty),
-            1 => Some(Self::Inline),
-            2 => Some(Self::Sparse),
-            3 => Some(Self::Bitset),
-            4 => Some(Self::Full),
-            _ => None,
-        }
+sift_abi::int_enum! {
+    /// Per-granule storage mode mirroring `enum SiftDaymaskMode`.
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+    pub enum SiftDaymaskMode : u8 => from_u8 {
+        /// All NULL in granule (0 payload bytes).
+        Empty = 0,
+        /// `span < 64`: 64-bit mask stored inline in `SiftDaymaskGran.data`.
+        Inline = 1,
+        /// `<= 32` distinct days: sorted `u16` offsets from `base_day` in payload.
+        Sparse = 2,
+        /// `span < 4096`: `ceil((span + 1) / 64)` `u64` words in payload.
+        Bitset = 3,
+        /// `span >= 4096`, non-zero tag, or outside `i32`: conservative, never prunes.
+        Full = 4,
     }
 }
 
