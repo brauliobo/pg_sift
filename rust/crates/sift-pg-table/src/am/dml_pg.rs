@@ -684,8 +684,7 @@ unsafe fn xid_mvcc_status(xid: u32, snap: pg_sys::Snapshot, has_own_xid: bool) -
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C-unwind" fn sift_tbl_leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
+pub unsafe fn sift_tbl_leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         match op {
             24 => {

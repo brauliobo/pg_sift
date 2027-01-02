@@ -188,7 +188,6 @@ pub extern "C" fn sift_tbl_detoast_slot_tuple(
         Ok(mt.tuple.cast())
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_paths_trg_rs(
     fcinfo: Option<PgRef<'_, sift_abi::HostCallInfo>>,
 ) -> Option<PgRef<'static, HeapTupleData>> {
@@ -261,10 +260,3 @@ pub extern "C" fn sift_table_options_rs(fcinfo: Option<PgRef<'_, sift_abi::HostC
         });
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_fn_tbl_12_am_leaf: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
-    sift_tbl_paths_trg_rs as *const (),
-    sift_tblref_in_rs as *const (),
-    sift_table_option_values_trg_rs as *const (),
-    sift_table_options_rs as *const (),
-]);

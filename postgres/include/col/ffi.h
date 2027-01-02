@@ -415,21 +415,12 @@ extern bytea *	am_col_amoptions(Datum reloptions, bool validate);
 typedef Cost (*SiftTblFetchPrice) (PlannerInfo *root, const IndexPath *path, double rows, double correlation);
 extern void sift_tbl_priced_index_cost(PlannerInfo *root, IndexPath *path, double loop_count, Cost *startup, Cost *total, Selectivity *selectivity, double *correlation, double *pages, SiftTblFetchPrice price);
 typedef void (*SiftTblOptionVisit)(const char *name, const char *value, void *arg);
-#define SIFT_TBL_RMGR_ID			152
-#define SIFT_TBL_RMGR_NAME			"sift_table"
-#define SIFT_TBL_LEGACY_RMGR_ID		RM_EXPERIMENTAL_ID
-#define SIFT_TBL_LEGACY_RMGR_NAME	"sift_table_legacy"
-#ifndef SIFT_TBL_LOG_MAX_BYTES
-#define SIFT_TBL_LOG_MAX_BYTES		((uint64) (MaxAllocSize / 2))
-#endif
 typedef enum SiftTblOp
 {
 	SIFT_TBL_OP_INSERT,
 	SIFT_TBL_OP_UPDATE,
 	SIFT_TBL_ACT_DELETE
 } SiftTblOp;
-extern void sift_tbl_init(void);
-extern Datum sift_tbl_rmgr_registered(PG_FUNCTION_ARGS);
 struct SiftCheck;
 typedef struct SiftTableFormatOps
 {
@@ -471,8 +462,6 @@ typedef struct SiftTblFetchHeader
 StaticAssertDecl(sizeof(SiftTblFetchHeader) <= 3 * sizeof(void *), "fetch header room");
 extern const SiftTableFormatOps sift_tbl_f1_ops;
 extern const SiftTableFormatOps sift_tbl_v2_ops;
-extern void sift_tbl_f1_init(void);
-extern void sift_tbl_utility_init(void);
 extern const SiftTableFormatOps *sift_tbl_ops(Relation rel);
 extern const TableAmRoutine *sift_tbl_routine(void);
 extern bool sift_tbl_is_table(Relation rel);

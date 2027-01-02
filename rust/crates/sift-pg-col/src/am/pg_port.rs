@@ -242,7 +242,7 @@ unsafe extern "C" {
     static sift_vtbl_f1_conn: [ConstHandle; 28];
     static sift_vtbl_f1_root: [ConstHandle; 16];
     static sift_vtbl_table_col_am: [ConstHandle; 9];
-    static sift_vtbl_table_host_pg: [ConstHandle; 65];
+    static sift_vtbl_table_host_pg: [ConstHandle; 46];
     static sift_vtbl_f2_scope_preagg_pdl_pg_lookup_ddl: [ConstHandle; 10];
 }
 

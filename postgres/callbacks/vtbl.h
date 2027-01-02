@@ -80,5 +80,4 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 extern void (*const sift_vtbl_table_f2[])(void);
 extern void (*const sift_vtbl_table_host[])(void);
 extern void (*const sift_vtbl_table_host_pg[])(void);
-extern void (*const sift_vtbl_table_host_pg_testing[])(void);
 #endif

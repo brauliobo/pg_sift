@@ -22,7 +22,7 @@ pub static sift_vtbl_table_host: sift_pg_base::FnTable<13> = sift_pg_base::FnTab
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<65> = sift_pg_base::FnTable([
+pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<46> = sift_pg_base::FnTable([
     crate::cd::api::sift_cddir_chain_entries as *const (),
     crate::cd::dir_cov_pg::sift_cddir_page_append_batch as *const (),
     crate::cd::dir_cov_pg::sift_cddir_page_check as *const (),
@@ -40,11 +40,6 @@ pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<65> = sift_pg_base::Fn
     crate::cd::epq::sift_rs_epq_scope_leave as *const (),
     crate::leaf::scan_prune::sift_rs_f2_par_reg_gone as *const (),
     crate::lock::mxid::sift_rs_mx_lower_filter as *const (),
-    crate::row::pack::sift_rs_row_pack_get_stats as *const (),
-    crate::row::pack::sift_rs_row_pack_set_policy as *const (),
-    crate::row::cost_opts::sift_rs_tbl_clamp_row_est as *const (),
-    crate::am::util::sift_rs_tbl_drop_restore as *const (),
-    crate::am::utility_pg::sift_tbl_derived_ddl_entry as *const (),
     crate::am::opts::sift_tbl_f2_apply_key_order as *const (),
     crate::f2::api_dml_scan::sift_tbl_f2_copy_for_cluster_rs as *const (),
     crate::am::vac::sift_tbl_f2_fetch_cost_eval as *const (),
@@ -73,24 +68,5 @@ pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<65> = sift_pg_base::Fn
     crate::f2::api_cache::sift_tbl_f2_tuple_satisfies_snapshot as *const (),
     crate::f2::api_dml_scan::sift_tbl_f2_tuple_update as *const (),
     crate::f2::api_ddl::sift_tbl_f2_upgrade_run as *const (),
-    crate::am::router::sift_tbl_new_file_ops as *const (),
-    crate::am::opts_orch::sift_tbl_opt_stored_rs as *const (),
-    crate::am::util::sift_tbl_prepare_drop_indexes_rs as *const (),
-    crate::am::opts_orch::sift_tbl_reset_option_rs as *const (),
-    crate::am::opts_orch::sift_tbl_set_option_rs as *const (),
-    crate::am::utility_pg::sift_tbl_utility_run_entry as *const (),
-    crate::am::utility::sift_tbl_val_forget_cb as *const (),
-    crate::am::utility::sift_tbl_val_validate_scan as *const (),
     crate::am::vm_clear_orphan::sift_tbl_vm_clear_release_cb as *const (),
-    crate::am::utility_pg::sift_tbl_wake_oids as *const (),
-    crate::am::utility::sift_tbl_wake_reindexed_cb as *const (),
-    crate::am::wal::sift_tbl_wal_rm_decode as *const (),
-    crate::am::wal::sift_tbl_wal_rm_desc as *const (),
-    crate::am::wal::sift_tbl_wal_rm_identify as *const (),
-    crate::am::wal::sift_tbl_wal_set_active as *const (),
 ]);
-#[cfg(feature = "host-pg")]
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_vtbl_table_host_pg_testing: sift_pg_base::FnTable<1> =
-    sift_pg_base::FnTable([crate::row::leaf::sift_test_f2_row_pack_parts_rs as *const ()]);

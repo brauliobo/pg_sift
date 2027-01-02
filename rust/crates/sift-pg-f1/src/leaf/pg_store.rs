@@ -339,7 +339,7 @@ pub(crate) fn maintenance_settings(
 
 pub(crate) fn maint_requested_at(snap: &HostSnap) -> (u64, u64, u64, i64, i64) {
     unsafe {
-        let base = sift_pg_base::guard::opt_slice(ptr::from_ref(snap).cast::<u8>(), SIFT_META_MAINT_REQ_AT_OFF + 8);
+        let base = sift_pg_base::guard::opt_slice(ptr::from_ref(snap).cast::<u8>(), SIFT_META_SHRINK_BLOCKED_OFF + 2);
         let high_water = sift_abi::bytes::u32_at(base, F1_META_HIGH_WATER_OFF);
         let shrink_blocked = sift_abi::bytes::u16_at(base, SIFT_META_SHRINK_BLOCKED_OFF);
         let last_shrink = sift_abi::bytes::u64_at(base, SIFT_META_LAST_SHRINK_OFF) as i64;

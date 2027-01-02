@@ -491,7 +491,6 @@ extern uint64 sift_test_seg_flip_at;
 extern uint8 sift_test_seg_flip_mask;
 #endif
 extern void sift_cseg_probe_init(void);
-typedef bool (*SiftCsegDead) (const ItemPointerData *tid, void *arg);
 extern uint64 sift_cseg_verify(SiftColSegment *seg);
 extern void sift_cdict_retire(Relation index, const SiftDirSnapshot *snap);
 #ifdef SIFT_TESTING
