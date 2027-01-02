@@ -247,9 +247,9 @@ fn tid_parts(tid: &CItemPointerData) -> (u32, u16) {
     ((u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo), t.ip_posid)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_tomb_hold_tid(index: *mut sift_abi::HostRel, tid: *const CItemPointerData) {
+pub extern "C" fn sift_col_tomb_hold_tid(index: &sift_abi::HostRel, tid: &CItemPointerData) {
+    let (blk, off) = tid_parts(tid);
     unsafe {
-        let (blk, off) = tid_parts(&*(tid));
         pg_global::result(|| {
             let ent = SiftTombC {
                 key: tid_to_key(blk, off),
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_col_tomb_hold_tid(index: *mut sift_abi::HostRel, t
                 flags: 0,
                 seq: 0,
             };
-            tomb_hold_impl(&*index, &ent)
+            tomb_hold_impl(index, &ent)
         });
     }
 }

@@ -66,7 +66,7 @@ fn ip_to_key(ip: CItemPointerData) -> u64 {
 pub(crate) fn tomb_view(e: &CSiftTomb) -> F1TombView {
     F1TombView { key: e.key, xid: e.xid, cid: e.cid, succ: e.succ, kind: e.kind, flags: e.flags }
 }
-pub(crate) unsafe extern "C" fn vac_index_dead_has(ip: &CItemPointerData, batch: &F1VacBatch) -> bool {
+pub(crate) extern "C" fn vac_index_dead_has(ip: &CItemPointerData, batch: &F1VacBatch) -> bool {
     // SAFETY: the index bulk delete passes a row address and the batch it was started with.
     batch.index_dead_has(ip_to_key(*ip))
 }
@@ -86,7 +86,7 @@ impl TombKeep<'_> {
         })
     }
 }
-pub(crate) unsafe extern "C" fn vac_tomb_keep(e: &mut CSiftTomb, keep: &mut TombKeep<'_>) -> bool {
+pub(crate) extern "C" fn vac_tomb_keep(e: &mut CSiftTomb, keep: &mut TombKeep<'_>) -> bool {
     // SAFETY: the log rewrite passes a live entry and the `TombKeep` it was started with.
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {

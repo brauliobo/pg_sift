@@ -21,7 +21,7 @@ use sift_pg_base::sys::pg::ValidateIndexState;
 use sift_table_f1::vac_engine::{F1CopyCounter, F1ValidateTidSet};
 /* ---- CLUSTER / VACUUM FULL rewrite copy ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
+pub extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
     old_table: &sift_abi::HostRel,
     new_table: &sift_abi::HostRel,
     old_index: Option<&sift_abi::HostRel>,
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
 }
 /* ---- Concurrent index validation scan ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_index_validate_scan(
+pub extern "C" fn sift_tbl_index_validate_scan(
     table_rel: &sift_abi::HostRel,
     index_rel: &sift_abi::HostRel,
     index_info: &sift_abi::PgIndexInfo,

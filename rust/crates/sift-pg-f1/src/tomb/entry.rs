@@ -117,11 +117,10 @@ pub unsafe extern "C" fn sift_lane_extents(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_hot_pred(t: *const CSiftTombLog, key: u64, pred: *mut u64) -> bool {
-    // SAFETY: C passes a live log and the place of the key.
+pub extern "C" fn sift_tomb_hot_pred(t: &CSiftTombLog, key: u64, pred: &mut u64) -> bool {
     unsafe {
         pg_global::result_out(false, |found| {
-            if let Some(older) = (*t).hot_pred(key)? {
+            if let Some(older) = t.hot_pred(key)? {
                 (*pred, *found) = (older, true);
             }
             Ok(())
@@ -155,22 +154,20 @@ pub(crate) unsafe extern "C" fn sift_tomb_walk_end(w: *mut TombWalk<'_>) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_sync(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
-    // SAFETY: caller passes valid relation and tomb log.
+pub extern "C" fn sift_tomb_sync(rel: &sift_abi::HostRel, t: &mut CSiftTombLog) {
     unsafe {
-        pg_result(rel, || {
-            let dir = &*(*t).directory_slot()?.get();
-            sift_rs_f1_tomb_sync(&*rel, &mut *t, dir.as_ref().map(crate::store::ops::Directory::header), false)
+        pg_result(rel.as_ptr(), || {
+            let dir = &*t.directory_slot()?.get();
+            sift_rs_f1_tomb_sync(rel, t, dir.as_ref().map(crate::store::ops::Directory::header), false)
         })
     };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_sync_header(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
-    // SAFETY: caller passes valid relation and tomb log.
+pub extern "C" fn sift_tomb_sync_header(rel: &sift_abi::HostRel, t: &mut CSiftTombLog) {
     unsafe {
-        pg_result(rel, || {
-            let dir = &*(*t).directory_slot()?.get();
-            tomb_sync_hdr_inner(&*rel, &mut *t, dir.as_ref().map(crate::store::ops::Directory::header)).map(|_| ())
+        pg_result(rel.as_ptr(), || {
+            let dir = &*t.directory_slot()?.get();
+            tomb_sync_hdr_inner(rel, t, dir.as_ref().map(crate::store::ops::Directory::header)).map(|_| ())
         })
     };
 }

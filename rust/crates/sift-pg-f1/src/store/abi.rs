@@ -287,24 +287,23 @@ pub unsafe extern "C" fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CS
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_read_range(
-    index: *mut sift_abi::HostRel,
-    keys: *const sift_abi::handles::SiftKeyRange,
+pub extern "C" fn sift_dir_read_range(
+    index: &sift_abi::HostRel,
+    keys: Option<&sift_abi::handles::SiftKeyRange>,
 ) -> *mut CSiftDirSnapshot {
     unsafe {
-        pg_result_out(index, ptr::null_mut(), |s| {
-            *s = core::mem::ManuallyDrop::new(try_dir_read(&*index, true, keys.cast::<SiftKeyRange>().as_ref())?)
-                .0
-                .as_ptr();
+        pg_result_out(index.as_ptr(), ptr::null_mut(), |s| {
+            let keys = keys.map(|k| &*ptr::from_ref(k).cast::<SiftKeyRange>());
+            *s = core::mem::ManuallyDrop::new(try_dir_read(index, true, keys)?).0.as_ptr();
             Ok(())
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_read_segs(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
+pub extern "C" fn sift_dir_read_segs(index: &sift_abi::HostRel) -> *mut CSiftDirSnapshot {
     unsafe {
-        pg_result_out(index, ptr::null_mut(), |s| {
-            *s = core::mem::ManuallyDrop::new(dir_read_segs_rs(&*index)?).0.as_ptr();
+        pg_result_out(index.as_ptr(), ptr::null_mut(), |s| {
+            *s = core::mem::ManuallyDrop::new(dir_read_segs_rs(index)?).0.as_ptr();
             Ok(())
         })
     }

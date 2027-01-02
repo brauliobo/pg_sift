@@ -232,16 +232,16 @@ pub(crate) fn read_wbuf_page_copy_rs(
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_refresh(rel: &HostRel, st: &HostTableState) {
+pub extern "C" fn sift_tbl_refresh(rel: &HostRel, st: &HostTableState) {
     // SAFETY: caller passes an open relation and its live state.
     unsafe { tbl_pg_void(rel.as_ptr(), || refresh(rel, F1TblRel::from_host(st))) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_refresh_full(rel: &HostRel, st: &HostTableState) {
+pub extern "C" fn sift_tbl_refresh_full(rel: &HostRel, st: &HostTableState) {
     // SAFETY: caller passes an open relation and its live state.
     unsafe { tbl_pg_void(rel.as_ptr(), || refresh_full(rel, F1TblRel::from_host(st))) };
 }
-pub unsafe extern "C" fn sift_tbl_nvblocks(rel: &HostRel) -> u64 {
+pub extern "C" fn sift_tbl_nvblocks(rel: &HostRel) -> u64 {
     // SAFETY: caller passes an open relation.
     unsafe { tbl_pg_val(rel.as_ptr(), || nvblocks_rs(rel)) }
 }

@@ -260,10 +260,10 @@ fn aminsert_impl(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_col_f1_flush_held() {
+pub extern "C" fn sift_col_f1_flush_held() {
     unsafe { pg_global::result(|| flush_held_impl()) };
 }
-pub unsafe extern "C" fn sift_col_stmt_loaded() {
+pub extern "C" fn sift_col_stmt_loaded() {
     unsafe {
         pg_global::result(|| {
             let (active, in_copy) = load_in_copy_rs()?;
@@ -323,7 +323,7 @@ pub fn sift_col_writing() -> bool {
     let b = unsafe { &*BATCH.as_ptr() };
     b.inserting || b.writes > 0 || b.updates > 0 || b.stmts > 0
 }
-pub unsafe extern "C" fn sift_col_updates_supersede() -> bool {
+pub extern "C" fn sift_col_updates_supersede() -> bool {
     unsafe { (*BATCH.as_ptr()).updates > 0 }
 }
 pub unsafe extern "C" fn sift_col_aminsert(

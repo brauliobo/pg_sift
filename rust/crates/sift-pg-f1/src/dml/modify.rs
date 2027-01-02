@@ -305,7 +305,7 @@ fn complete_speculative(t: &mut F1Table<'_>, slot: &mut HostSlot, keep: bool) ->
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
+pub extern "C" fn sift_tbl_f1_tuple_delete_rs(
     rel: &HostRel,
     tid: &CItemPointerData,
     cid: u32,
@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
+pub extern "C" fn sift_tbl_f1_tuple_update_rs(
     rel: &HostRel,
     tid: &CItemPointerData,
     slot: &mut HostSlot,
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
+pub extern "C" fn sift_tbl_f1_tuple_lock_rs(
     rel: &HostRel,
     tid: &mut CItemPointerData,
     _snap: Option<&HostSnap>,
@@ -389,11 +389,11 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(rel: &HostRel, slot: &mut HostSlot, _token: u32, keep: bool) {
+pub extern "C" fn sift_tbl_f1_complete_spec_rs(rel: &HostRel, slot: &mut HostSlot, _token: u32, keep: bool) {
     // SAFETY: PostgreSQL passes an open table and the slot of the inserted row.
     unsafe { tbl_pg_void(rel.as_ptr(), || complete_speculative(&mut F1Table::open(rel)?, slot, keep)) };
 }
-pub unsafe extern "C" fn sift_tbl_f1_chain_end(
+pub extern "C" fn sift_tbl_f1_chain_end(
     rel: &HostRel,
     tid: u64,
     xmin: &mut u32,

@@ -343,7 +343,7 @@ pub(crate) fn layout_check_rs(rel: &HostRel) -> Result<(), SiftError> {
     let paths = declared_paths_rs(rel, 0, None)?;
     layout_build_rs(rel, cx.mcxt(), paths.as_deref()).map(|_| ())
 }
-pub unsafe extern "C" fn sift_tbl_f1_paths_check(rel: &HostRel, attno: i16, spec: Option<core::ptr::NonNull<c_char>>) {
+pub extern "C" fn sift_tbl_f1_paths_check(rel: &HostRel, attno: i16, spec: Option<core::ptr::NonNull<c_char>>) {
     // SAFETY: caller passes an open relation and either null or a valid C string in `spec`.
     unsafe {
         tbl_pg_void(rel.as_ptr(), || {
@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_tbl_f1_paths_check(rel: &HostRel, attno: i16, spec
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallInfo) {
+pub extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallInfo) {
     // SAFETY: PostgreSQL SQL function entry point.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -429,7 +429,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallIn
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: &sift_abi::HostCallInfo) {
+pub extern "C" fn sift_table_ddl_check_rs(fcinfo: &sift_abi::HostCallInfo) {
     // SAFETY: PostgreSQL event-trigger SQL entry point.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {

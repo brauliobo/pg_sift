@@ -573,10 +573,10 @@ fn verify_open_and_run(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_verify(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
+pub extern "C" fn sift_col_f1_verify(fcinfo: &sift_abi::HostCallInfo) -> u64 {
     unsafe {
         pg_global::result(|| {
-            let r = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b3: true).try_run()?;
+            let r = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b0: true, b3: true).try_run()?;
             verify_open_and_run(None, r.u32s_0, r.b4)
         });
     }

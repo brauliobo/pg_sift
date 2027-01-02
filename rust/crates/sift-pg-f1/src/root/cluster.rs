@@ -120,17 +120,17 @@ fn col_f1_clustering_impl(
     res
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
+pub extern "C" fn sift_col_f1_clustering(fcinfo: &sift_abi::HostCallInfo) -> u64 {
     unsafe {
         pg_global::result(|| {
-            let r_arg = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b2: true).try_run()?;
+            let r_arg = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b0: true, b2: true).try_run()?;
             let (idxoid, width_pct) = (r_arg.u32s_0, r_arg.f64s_0);
             let index = super::pg_callbacks::col_open_inspect(idxoid)?;
             let res = (|| -> Result<(), SiftError> {
                 if !(0.0..=1.0).contains(&(width_pct / 100.0)) {
                     return Err(invalid_err("width_pct must be between 0 and 100"));
                 }
-                let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
+                let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b5: true).try_run()?;
                 let rsi = sift_pg_base::pg::borrow::PgRef::from_raw(r_srf.p1.cast())
                     .ok_or_else(|| SiftError::invariant("missing ReturnSetInfo"))?;
                 col_f1_clustering_impl(&index, rsi, &*crate::pg::mcxt_current(), width_pct)

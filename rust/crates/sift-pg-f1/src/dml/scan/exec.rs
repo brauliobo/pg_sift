@@ -95,7 +95,7 @@ unsafe extern "C" fn scan_rs_drop_cb(box_ptr: *mut c_void) {
 }
 /* ---- Parallel scan ---- */
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: &HostRel) -> usize {
+pub(crate) extern "C" fn sift_tbl_parallelscan_estimate(rel: &HostRel) -> usize {
     // SAFETY: PostgreSQL passes an open relation.
     unsafe {
         tbl_pg_val(rel.as_ptr(), || {
@@ -117,7 +117,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: &HostRel) ->
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_initialize(
+pub(crate) extern "C" fn sift_tbl_parallelscan_initialize(
     rel: &HostRel,
     pscan: core::ptr::NonNull<SiftTblParallel>,
 ) -> usize {
@@ -158,7 +158,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_initialize(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_reinitialize(_rel: Option<&HostRel>, pscan: &SiftTblParallel) {
+pub(crate) extern "C" fn sift_tbl_parallelscan_reinitialize(_rel: Option<&HostRel>, pscan: &SiftTblParallel) {
     // SAFETY: PostgreSQL passes a live `SiftTblParallel`.
     pscan.next.store(0, Ordering::Relaxed);
 }
@@ -217,7 +217,7 @@ fn scan_close_state_rs(s: &mut SiftTblScan<'_>, rescan: bool) -> Result<(), Sift
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_scan_begin(
+pub(crate) extern "C" fn sift_tbl_scan_begin(
     rel: &HostRel,
     snapshot: Option<&HostSnap>,
     nkeys: c_int,
@@ -284,7 +284,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_begin(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_scan_end(s: &mut SiftTblScan<'_>) {
+pub(crate) extern "C" fn sift_tbl_scan_end(s: &mut SiftTblScan<'_>) {
     // SAFETY: PostgreSQL passes a scan created by `sift_tbl_scan_begin`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -306,7 +306,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_end(s: &mut SiftTblScan<'_>) {
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_scan_rescan(
+pub(crate) extern "C" fn sift_tbl_scan_rescan(
     s: &mut SiftTblScan<'_>,
     _key: Option<core::ptr::NonNull<sift_pg_base::sys::pg::ScanKeyData>>,
     _sp: bool,
@@ -389,7 +389,7 @@ pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan<'_>) -> Result<Option<CSif
 }
 /* ---- Index fetch, visibility filter, chains, tuple ops ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(
+pub extern "C" fn sift_rs_f1_index_fetch_begin(
     rel: &HostRel,
 ) -> *mut sift_pg_base::sys::pg::IndexFetchTableData {
     // SAFETY: PostgreSQL passes an open relation.
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_index_fetch_reset(f: &mut F1FetchRs<'_>) {
+pub(crate) extern "C" fn sift_tbl_index_fetch_reset(f: &mut F1FetchRs<'_>) {
     // SAFETY: PostgreSQL passes a fetch state created by `sift_rs_f1_index_fetch_begin`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -425,7 +425,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_index_fetch_reset(f: &mut F1FetchRs<'_>
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_index_fetch_end(f: &mut F1FetchRs<'_>) {
+pub(crate) extern "C" fn sift_tbl_index_fetch_end(f: &mut F1FetchRs<'_>) {
     // SAFETY: PostgreSQL passes a fetch state created by `sift_rs_f1_index_fetch_begin`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -438,7 +438,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_index_fetch_end(f: &mut F1FetchRs<'_>) 
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_index_fetch_tuple(
+pub(crate) extern "C" fn sift_tbl_index_fetch_tuple(
     f: &mut F1FetchRs<'_>,
     tid: &CItemPointerData,
     snap: &HostSnap,
@@ -556,7 +556,7 @@ pub(crate) fn filter_page_vers_rs(
     sift_table_f1::read_plan::filter_offsets(offmask, |off| t.sees_row(CItemPointerData::new(vblock, off)))
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_filter_page(
+pub(crate) extern "C" fn sift_tbl_filter_page(
     f: &mut F1FetchRs<'_>,
     snap: &HostSnap,
     vblock: u32,
@@ -591,7 +591,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_filter_page(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_chains(rel: &HostRel) -> *const c_void {
+pub extern "C" fn sift_tbl_chains(rel: &HostRel) -> *const c_void {
     // SAFETY: PostgreSQL passes an open relation.
     unsafe {
         tbl_pg_cptr(rel.as_ptr(), || {

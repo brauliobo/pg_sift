@@ -109,7 +109,7 @@ pub(crate) struct GscanState<'a> {
     xm: Vec<u32>,
     cm: Vec<u32>,
 }
-unsafe extern "C" fn gscan_vis_sb(v: &VisArg<'_>, sb: u32, pm: &mut [u64; SIFT_PAGEMASK_WORDS]) {
+extern "C" fn gscan_vis_sb(v: &VisArg<'_>, sb: u32, pm: &mut [u64; SIFT_PAGEMASK_WORDS]) {
     // SAFETY: column source passes back `VisArg` and `SIFT_PAGEMASK_WORDS` words.
     unsafe {
         tbl_pg_void(v.rel.as_ptr(), || {
@@ -131,7 +131,7 @@ pub(crate) fn sb_is_plain(
     let lo = u64::from(sb) * SB_KEYS;
     Ok(!table.log().any(lo, lo + SB_KEYS - 1)? && versions.superblock_state(snap, sb)? == VerState::All)
 }
-unsafe extern "C" fn gscan_vis_pg(
+extern "C" fn gscan_vis_pg(
     v: &VisArg<'_>,
     blk: u32,
     om: &mut [u64; crate::dml::leaf::SIFT_OFFMASK_WORDS],

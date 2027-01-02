@@ -49,7 +49,7 @@ struct RollupSkipSaid {
     xid: u32,
 }
 static ROLLUP_SAID: PgBackendRaw<RollupSkipSaid> = PgBackendRaw::new(RollupSkipSaid { relid: 0, xid: 0 });
-pub unsafe extern "C" fn sift_f1_max_leaves() -> c_int {
+pub extern "C" fn sift_f1_max_leaves() -> c_int {
     unsafe { crate::c::sift_host_limit_get(c"col_leaves".as_ptr(), 128) as i32 }
 }
 pub unsafe extern "C" fn sift_f1_derived_leaves(

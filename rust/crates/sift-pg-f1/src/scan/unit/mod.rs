@@ -349,7 +349,7 @@ pub(crate) fn intern_texts<'a>(
     }
 }
 pub(crate) fn segments_current_impl(src: &mut SiftColSourceC) -> Result<bool, SiftError> {
-    let version = unsafe { crate::store::directory_exports::sift_dir_version_peek(src.dirbuf) };
+    let version = crate::store::directory_exports::sift_dir_version_peek(src.dirbuf);
     if version != src.dir_checked {
         let now = crate::store::ops::Directory::read_segments(src.storage())?;
         src.dir_current = src

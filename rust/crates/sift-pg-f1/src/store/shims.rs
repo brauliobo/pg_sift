@@ -119,7 +119,7 @@ pub(crate) use crate::store::shims::prelude::f1c_ref_span_rs as sift_f1c_ref_spa
 pub(crate) use crate::store::shims::prelude::f1c_write_new_pages_rs as sift_f1c_write_new_pages_try;
 pub(crate) fn sift_f1c_dir_version_pin_peek_try(index: &sift_abi::HostRel) -> Result<u32, sift_host::SiftError> {
     let pin = crate::store::host::try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?;
-    let ver = unsafe { sift_dir_version_peek(pin.buf) };
+    let ver = sift_dir_version_peek(pin.buf);
     Ok(ver)
 }
 pub(crate) use crate::store::shims::prelude::f1c_dir_has_page_rs as sift_f1c_dir_has_page_try;

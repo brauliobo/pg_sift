@@ -112,13 +112,13 @@ fn with_open_card_idx<T>(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_card_leaf(relid: u32, col: c_int) -> c_int {
+pub extern "C" fn sift_f1_card_leaf(relid: u32, col: c_int) -> c_int {
     with_open_card_idx(relid, -1, |idx| {
         Ok(unsafe { pg_leaf!(StoreCatalog; n0: 17, p0: idx.as_ptr(), i0: i64::from(col)).try_run()? }.i1 as i32)
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_card_view(relid: u32, is_table: bool) -> *const SiftCardStatsView {
+pub extern "C" fn sift_f1_card_view(relid: u32, is_table: bool) -> *const SiftCardStatsView {
     if is_table {
         return ptr::null();
     }
@@ -152,14 +152,14 @@ pub fn wbuf_xst_of(x: u32) -> u8 {
     sift_rs_f1_wbuf_xst_store(x, st);
     st
 }
-pub unsafe extern "C" fn sift_col_track_made(index: u32) {
+pub extern "C" fn sift_col_track_made(index: u32) {
     sift_rs_f1_track_made_push(index, unsafe { GetCurrentCommandId(false) });
 }
 pub unsafe extern "C" fn sift_col_track_made_before(index: u32, snap: *const sift_abi::HostSnap) -> bool {
     // SAFETY: C passes a live snapshot.
     sift_rs_f1_track_made_before(index, crate::xact::command(unsafe { &*snap }))
 }
-pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
+pub extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
     unsafe {
         sift_stat_add(SIFT_STAT_ROWS_DIRTY, dirty_rows);
         pg_global::result(|| {

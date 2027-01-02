@@ -9,7 +9,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_pg_sys::pg::TupleTableSlot;
 /* ---- F1 TableScanDesc entrypoints ---- */
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_scan_set_tidrange(
+pub(crate) extern "C" fn sift_tbl_scan_set_tidrange(
     s: &mut SiftTblScan<'_>,
     mintid: &CItemPointerData,
     maxtid: &CItemPointerData,
@@ -24,7 +24,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_set_tidrange(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_scan_getnextslot(
+pub(crate) extern "C" fn sift_tbl_scan_getnextslot(
     s: &mut SiftTblScan<'_>,
     direction: c_int,
     slot: &mut HostSlot,
@@ -40,7 +40,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_getnextslot(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_scan_sample_next_block(
+pub(crate) extern "C" fn sift_tbl_scan_sample_next_block(
     s: &mut SiftTblScan<'_>,
     scanstate: Option<&mut sift_pg_base::sys::pg::SampleScanState>,
 ) -> bool {
@@ -51,7 +51,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_sample_next_block(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
+pub(crate) extern "C" fn sift_tbl_scan_sample_next_tuple(
     s: &mut SiftTblScan<'_>,
     scanstate: Option<&mut sift_pg_base::sys::pg::SampleScanState>,
     slot: &mut HostSlot,
@@ -63,7 +63,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
+pub(crate) extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
     s: &mut SiftTblScan<'_>,
     liverows: &mut f64,
     deadrows: &mut f64,
@@ -80,7 +80,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_tuple_get_latest_tid(s: &mut SiftTblScan<'_>, tid: &mut CItemPointerData) {
+pub(crate) extern "C" fn sift_tbl_tuple_get_latest_tid(s: &mut SiftTblScan<'_>, tid: &mut CItemPointerData) {
     // SAFETY: PostgreSQL passes a scan with its table and snapshot, and a row that may exist.
     unsafe {
         let rel = s.host_rel();

@@ -116,7 +116,7 @@ pub(crate) fn tbl_verify_run_rs(ck: Option<&mut SiftCheck>, rel: &sift_abi::Host
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f1_check(ck: Option<&mut SiftCheck>, rel: &sift_abi::HostRel) {
+pub extern "C" fn sift_tbl_f1_check(ck: Option<&mut SiftCheck>, rel: &sift_abi::HostRel) {
     unsafe {
         tbl_pg_void(rel.as_ptr(), || {
             let _ = tbl_verify_run_rs(ck, rel)?;
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_tbl_f1_check(ck: Option<&mut SiftCheck>, rel: &sif
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_verify_rs(relid: u32) -> i64 {
+pub extern "C" fn sift_table_verify_rs(relid: u32) -> i64 {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let r = crate::table::f2::pg::open_verifiable(relid)?;
@@ -355,7 +355,7 @@ fn text_datum(s: &str) -> Result<usize, SiftError> {
     Ok(crate::table::f2::pg::text_datum(cs.as_ptr().cast())?)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) {
+pub extern "C" fn sift_table_segments_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || table_segments(fcinfo, relid));
     }
@@ -432,7 +432,7 @@ fn table_segments(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<(), Sif
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) {
+pub extern "C" fn sift_table_layouts_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || table_layouts(fcinfo, relid));
     }
@@ -481,7 +481,7 @@ fn table_layouts(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<(), Sift
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_space_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> usize {
+pub extern "C" fn sift_table_space_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> usize {
     unsafe { tbl_pg_val(ptr::null_mut(), || table_space(fcinfo, relid)) }
 }
 fn table_space(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<usize, SiftError> {
@@ -513,7 +513,7 @@ fn table_space(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<usize, Sif
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> usize {
+pub extern "C" fn sift_table_maintain_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> usize {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let mut r = CSiftTblMaintain::default();

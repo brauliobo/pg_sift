@@ -74,11 +74,11 @@ fn init_data_page_rs(p: &mut PageBytes, vb: u32, fl: u16) {
     init_page(p, TBL_PAGE_INIT as usize);
     init_data_page(p, vb, fl);
 }
-unsafe extern "C" fn link_wb_cb(c: &PageBytes, n: &mut PageBytes, h: &mut PageBytes, l: &mut WbLink) {
+extern "C" fn link_wb_cb(c: &PageBytes, n: &mut PageBytes, h: &mut PageBytes, l: &mut WbLink) {
     l.vblock = l.header.push(h, u32_at(c, SIFT_PAGE_DATA_OFFSET));
     init_data_page_rs(n, l.vblock, l.flags);
 }
-unsafe extern "C" fn link_tail_cb(
+extern "C" fn link_tail_cb(
     _c: Option<&PageBytes>,
     n: &mut PageBytes,
     _h: Option<&PageBytes>,

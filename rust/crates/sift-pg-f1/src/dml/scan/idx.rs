@@ -17,7 +17,7 @@ use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_sys::pg::{TM_IndexDeleteOp, TupleTableSlot};
 use sift_table_f1::scan_engine::INVALID_BLOCK_NUMBER;
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
+pub extern "C" fn sift_tbl_tuple_fetch_row_version(
     rel: &HostRel,
     tid: &mut CItemPointerData,
     snap: &HostSnap,
@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_tuple_tid_valid(s: &mut SiftTblScan<'_>, tid: &mut CItemPointerData) -> bool {
+pub(crate) extern "C" fn sift_tbl_tuple_tid_valid(s: &mut SiftTblScan<'_>, tid: &mut CItemPointerData) -> bool {
     // SAFETY: PostgreSQL passes a live scan and tid.
     unsafe {
         let ip = *tid;
@@ -48,7 +48,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_tuple_tid_valid(s: &mut SiftTblScan<'_>
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_tuple_satisfies_snapshot(
+pub extern "C" fn sift_tbl_tuple_satisfies_snapshot(
     rel: &HostRel,
     slot: &mut HostSlot,
     snap: &HostSnap,
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_satisfies_snapshot(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
+pub(crate) extern "C" fn sift_tbl_scan_bitmap_next_tuple(
     s: &mut SiftTblScan<'_>,
     slot: &mut HostSlot,
     recheck: &mut core::mem::MaybeUninit<bool>,
@@ -113,7 +113,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_index_delete_tuples(rel: &HostRel, delstate: &mut TM_IndexDeleteOp) -> u32 {
+pub extern "C" fn sift_tbl_index_delete_tuples(rel: &HostRel, delstate: &mut TM_IndexDeleteOp) -> u32 {
     // SAFETY: PostgreSQL passes an open table, and the entries of one index page with a status for each.
     unsafe {
         let op = delstate;
@@ -130,7 +130,7 @@ pub unsafe extern "C" fn sift_tbl_index_delete_tuples(rel: &HostRel, delstate: &
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
+pub(crate) extern "C" fn sift_tbl_scan_analyze_next_block(
     s: &mut SiftTblScan<'_>,
     stream: &sift_abi::HostReadStream,
 ) -> bool {
@@ -148,7 +148,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
 }
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
+pub extern "C" fn sift_tbl_index_build_range_scan(
     table_rel: &HostRel,
     index_rel: &HostRel,
     index_info: &sift_abi::PgIndexInfo,

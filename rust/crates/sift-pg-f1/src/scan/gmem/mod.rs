@@ -208,11 +208,11 @@ fn gkept_context() -> Result<McxtRef<'static>, SiftError> {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gkept_oldest() -> u64 {
+pub extern "C" fn sift_rs_gkept_oldest() -> u64 {
     gkept_victim().map_or(u64::MAX, |(_, used)| used).min(gpart_used())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gkept_evict_pick(evicted: *mut bool) -> *mut HostMemCtx {
+pub extern "C" fn sift_rs_gkept_evict_pick(evicted: &mut bool) -> *mut HostMemCtx {
     unsafe {
         let victim = gkept_victim();
         if let Some(p) = GPART.with(Cell::get)

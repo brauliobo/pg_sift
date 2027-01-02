@@ -281,7 +281,7 @@ fn relation_vacuum_rs(
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_relation_vacuum(
+pub extern "C" fn sift_tbl_relation_vacuum(
     rel: &HostRel,
     params: &mut sift_pg_sys::pg::VacuumParams,
     bstrategy: Option<&mut sift_pg_base::sys::pg::BufferAccessStrategyData>,
@@ -339,7 +339,7 @@ pub(crate) fn maintain_rs(
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_maintain(rel: &HostRel, background: bool, clear: bool, r: &mut CSiftTblMaintain) {
+pub extern "C" fn sift_tbl_maintain(rel: &HostRel, background: bool, clear: bool, r: &mut CSiftTblMaintain) {
     // SAFETY: caller passes an open relation and valid `CSiftTblMaintain`.
     unsafe { tbl_pg_void(rel.as_ptr(), || maintain_rs(rel, background, clear, r)) };
 }
@@ -602,11 +602,11 @@ fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> 
     crate::table::f2::pg::commit_transaction()?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_tbl_maint_worker_main(main_arg: usize) {
+pub extern "C" fn sift_tbl_maint_worker_main(main_arg: usize) {
     // SAFETY: PostgreSQL invokes this background worker entry point.
     unsafe { tbl_pg_void(ptr::null_mut(), || maint_worker_rs(main_arg, false)) };
 }
-pub unsafe extern "C" fn sift_tbl_settle_worker_main(main_arg: usize) {
+pub extern "C" fn sift_tbl_settle_worker_main(main_arg: usize) {
     // SAFETY: PostgreSQL invokes this background worker entry point.
     unsafe { tbl_pg_void(ptr::null_mut(), || maint_worker_rs(main_arg, true)) };
 }

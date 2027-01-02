@@ -26,18 +26,16 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::Node;
 const MAX_ZONE_PUSHES: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_spec_scan(
-    scan: *const SiftF1ScanC,
-    spec: *const sift_abi::handles::SiftAggSpec,
+pub extern "C" fn sift_f1_spec_scan(
+    scan: Option<&SiftF1ScanC>,
+    spec: &sift_abi::handles::SiftAggSpec,
 ) -> SiftF1ScanC {
-    unsafe {
-        let mut out: SiftF1ScanC = if scan.is_null() { FromZeros::new_zeroed() } else { *scan };
-        let sp = &*spec.cast::<CSiftAggSpec>();
-        out.tid_range = sp.tid_range;
-        out.tid_lo = sp.tid_lo;
-        out.tid_hi = sp.tid_hi;
-        out
-    }
+    let mut out: SiftF1ScanC = scan.copied().unwrap_or_else(FromZeros::new_zeroed);
+    let sp = unsafe { &*ptr::from_ref(spec).cast::<CSiftAggSpec>() };
+    out.tid_range = sp.tid_range;
+    out.tid_lo = sp.tid_lo;
+    out.tid_hi = sp.tid_hi;
+    out
 }
 pub(crate) extern "C" fn sift_rs_f1_zone_quals_keys(
     _q: *const c_void,

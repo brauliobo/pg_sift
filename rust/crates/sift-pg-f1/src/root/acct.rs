@@ -225,10 +225,10 @@ fn run_sections_sql(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_sections(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
+pub extern "C" fn sift_col_f1_sections(fcinfo: &sift_abi::HostCallInfo) -> u64 {
     unsafe {
         pg_global::result(|| {
-            let fc = sift_pg_base::pg::borrow::PgRef::from_raw(fcinfo)
+            let fc = sift_pg_base::pg::borrow::PgRef::from_raw(core::ptr::from_ref(fcinfo))
                 .ok_or_else(|| SiftError::invariant("missing fcinfo"))?;
             run_sections_sql(fc, false)
         })
@@ -237,10 +237,10 @@ pub unsafe extern "C" fn sift_col_f1_sections(fcinfo: *mut sift_abi::HostCallInf
 }
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_test_col_sections(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
+pub extern "C" fn sift_rs_test_col_sections(fcinfo: &sift_abi::HostCallInfo) -> u64 {
     unsafe {
         pg_global::result(|| {
-            let fc = sift_pg_base::pg::borrow::PgRef::from_raw(fcinfo)
+            let fc = sift_pg_base::pg::borrow::PgRef::from_raw(core::ptr::from_ref(fcinfo))
                 .ok_or_else(|| SiftError::invariant("missing fcinfo"))?;
             run_sections_sql(fc, true)
         })

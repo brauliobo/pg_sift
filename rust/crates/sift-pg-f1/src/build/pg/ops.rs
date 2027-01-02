@@ -351,7 +351,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
         }
     }
 }
-pub unsafe extern "C" fn sift_col_ambuildphasename(phase: i64) -> *mut c_char {
+pub extern "C" fn sift_col_ambuildphasename(phase: i64) -> *mut c_char {
     sift_rs_col_ambuildphasename(phase).map_or(ptr::null_mut(), |name| name.as_ptr().cast_mut())
 }
 pub unsafe extern "C" fn sift_col_ambuild(

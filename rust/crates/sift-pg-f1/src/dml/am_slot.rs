@@ -94,14 +94,14 @@ impl<'slot> SiftTblSlotTail<'slot> {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_slot_release(sl: &mut HostSlot) {
+pub extern "C" fn sift_rs_f1_slot_release(sl: &mut HostSlot) {
     // SAFETY: PostgreSQL passes a live SiftTblSlot.
     let (_, tail) = slot_parts(sl);
     tail.g = None;
     tail.owned = None;
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_slot_clear(sl: &mut HostSlot) {
+pub extern "C" fn sift_rs_f1_slot_clear(sl: &mut HostSlot) {
     // SAFETY: PostgreSQL passes a live SiftTblSlot.
     unsafe {
         let (_, tail) = slot_parts(sl);
@@ -205,7 +205,7 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_slot_getsomeattrs(sl: &mut HostSlot, natts: c_int) {
+pub extern "C" fn sift_rs_f1_slot_getsomeattrs(sl: &mut HostSlot, natts: c_int) {
     // SAFETY: PostgreSQL slot callback.
     unsafe { tbl_pg_void(ptr::null_mut(), || slot_getsomeattrs_impl(sl, natts)) };
 }
@@ -251,7 +251,7 @@ fn slot_getsysattr_impl(sl: &mut HostSlot, attnum: c_int, isnull: &mut bool) -> 
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(
+pub extern "C" fn sift_rs_f1_slot_getsysattr(
     sl: &mut HostSlot,
     attnum: c_int,
     isnull: &mut core::mem::MaybeUninit<bool>,
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(
     unsafe { tbl_pg_val(ptr::null_mut(), || slot_getsysattr_impl(sl, attnum, isnull.write(false))) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_slot_is_curr(sl: &mut HostSlot) -> bool {
+pub extern "C" fn sift_rs_f1_slot_is_curr(sl: &mut HostSlot) -> bool {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let xmin = slot_getsysattr_impl(sl, MIN_XID_ATTNUM, &mut false)?;
@@ -277,7 +277,7 @@ fn slot_realize_impl(sl: &mut HostSlot) -> Result<(), SiftError> {
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_slot_mat(sl: &mut HostSlot) {
+pub extern "C" fn sift_rs_f1_slot_mat(sl: &mut HostSlot) {
     // SAFETY: PostgreSQL slot callback.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_mat(sl: &mut HostSlot) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_slot_cpy(dst: &mut HostSlot, src: &mut HostSlot) {
+pub extern "C" fn sift_rs_f1_slot_cpy(dst: &mut HostSlot, src: &mut HostSlot) {
     // SAFETY: PostgreSQL passes two live `TupleTableSlot` pointers.
     unsafe {
         sift_rs_f1_slot_clear(dst);
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_cpy(dst: &mut HostSlot, src: &mut HostS
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: &mut HostSlot) -> *mut sift_pg_base::sys::pg::HeapTupleData {
+pub extern "C" fn sift_rs_f1_slot_htup(sl: &mut HostSlot) -> *mut sift_pg_base::sys::pg::HeapTupleData {
     // SAFETY: PostgreSQL passes a live `SiftTblSlot`.
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: &mut HostSlot) -> *mut sift_pg
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_slot_mtup(
+pub extern "C" fn sift_rs_f1_slot_mtup(
     sl: &mut HostSlot,
     extra: u32,
 ) -> *mut sift_pg_base::sys::pg::MinimalTupleData {
@@ -417,7 +417,7 @@ fn insert_bulk_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, has_bu
     Ok(true)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_tbl_ins(
+pub extern "C" fn sift_rs_f1_tbl_ins(
     rel: &HostRel,
     sl: &mut HostSlot,
     cid: u32,
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_ins(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_tbl_ins_spec(
+pub extern "C" fn sift_rs_f1_tbl_ins_spec(
     rel: &HostRel,
     sl: &mut HostSlot,
     cid: u32,
@@ -448,7 +448,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_ins_spec(
     unsafe { tbl_pg_void(rel.as_ptr(), || insert_one_rs(rel, sl, cid, opt, tok)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_tbl_multi_ins(
+pub extern "C" fn sift_rs_f1_tbl_multi_ins(
     rel: &HostRel,
     slots: Option<core::ptr::NonNull<core::ptr::NonNull<HostSlot>>>,
     n: c_int,
@@ -480,12 +480,12 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_multi_ins(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_tbl_finish_bulk(rel: &HostRel, _opt: c_int) {
+pub extern "C" fn sift_rs_f1_tbl_finish_bulk(rel: &HostRel, _opt: c_int) {
     // SAFETY: PostgreSQL passes an open relation.
     unsafe { tbl_pg_void(rel.as_ptr(), || load_finish_rs(rel)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_tbl_new_loc(
+pub extern "C" fn sift_rs_f1_tbl_new_loc(
     rel: &HostRel,
     nl: &sift_abi::ffi::CRelFileLocator,
     pers: c_char,
@@ -513,7 +513,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_new_loc(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_tbl_trunc(rel: &HostRel) {
+pub extern "C" fn sift_rs_f1_tbl_trunc(rel: &HostRel) {
     // SAFETY: PostgreSQL passes an open relation.
     unsafe {
         tbl_pg_void(rel.as_ptr(), || crate::table::f2::pg::truncate(rel.as_ptr()).map(|_| ()));
@@ -521,7 +521,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_trunc(rel: &HostRel) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_tbl_copy_data(rel: &HostRel, nl: &sift_abi::ffi::CRelFileLocator) {
+pub extern "C" fn sift_rs_f1_tbl_copy_data(rel: &HostRel, nl: &sift_abi::ffi::CRelFileLocator) {
     // SAFETY: PostgreSQL passes an open relation and locator.
     unsafe {
         tbl_pg_void(rel.as_ptr(), || {
@@ -530,7 +530,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_copy_data(rel: &HostRel, nl: &sift_abi::
     };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_tbl_est_size(
+pub extern "C" fn sift_rs_f1_tbl_est_size(
     rel: &HostRel,
     aw: Option<core::ptr::NonNull<i32>>,
     p: &mut u32,
@@ -555,7 +555,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_est_size(
 /* ---- SIFT_TESTING SQL helpers ---- */
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
+pub extern "C" fn sift_test_tbl_sql_dispatch(
     which: c_int,
     fcinfo: &sift_abi::HostCallInfo,
     oid: u32,

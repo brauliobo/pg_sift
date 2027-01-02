@@ -434,7 +434,7 @@ pub(crate) fn sift_colk_run_rows(index: &sift_abi::HostRel, rows: u64, batches: 
 pub unsafe extern "C" fn sift_scope_paid(_index: *mut sift_abi::HostRel, meta: *const u8, ord: c_int) -> u64 {
     unsafe { ptr::read_unaligned(meta.add(592 + ord as usize * 8).cast::<u64>()) }
 }
-pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
+pub extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |owns| {
             if !relid_is_sift_table_op(relid)? {
@@ -470,7 +470,7 @@ impl ReaderRelations {
         SiftF1RelC { rel: self.index.map_or(heap, OpenRel::into_raw), heap }
     }
 }
-pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1RelC {
+pub extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1RelC {
     unsafe {
         pg_global::result_out(SiftF1RelC { rel: ptr::null_mut(), heap: ptr::null_mut() }, |r| {
             *r = ReaderRelations::open(relid, is_table)?.into_raw();

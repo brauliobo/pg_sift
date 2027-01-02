@@ -41,7 +41,7 @@ pub(crate) fn dir_pin_rs(index: &sift_abi::HostRel) -> Result<i32, SiftError> {
 pub fn sift_dir_pin(index: &sift_abi::HostRel) -> Result<i32, SiftError> {
     dir_pin_rs(index)
 }
-pub unsafe extern "C" fn sift_dir_version_peek(dirbuf: i32) -> u32 {
+pub extern "C" fn sift_dir_version_peek(dirbuf: i32) -> u32 {
     let mut ba = pg_leaf!(InspectRuntime; n0: 2);
     unsafe {
         ba.read();
@@ -73,7 +73,7 @@ pub fn sift_store_meta_has_flag(index: &sift_abi::HostRel, flag: u32) -> bool {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_alloc(n: c_int) -> *mut CSiftDirSnapshot {
+pub extern "C" fn sift_dir_alloc(n: c_int) -> *mut CSiftDirSnapshot {
     let sz = size_of::<CSiftDirSnapshot>() + n.max(0) as usize * size_of::<CSiftSegEntry>();
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {

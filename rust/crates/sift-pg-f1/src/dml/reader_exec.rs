@@ -643,7 +643,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_dict_match(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_f1_tbl_filter_text(
+pub(crate) extern "C" fn sift_f1_tbl_filter_text(
     t: *mut c_void,
     unit: *const SiftSrcUnitC,
     leaf: c_int,
