@@ -195,7 +195,7 @@ pub fn segment_mostly_dead(index: &HostRel, entry: &SiftSegEntry, pct: c_int) ->
 }
 /// # Safety
 /// `snap` must be a directory snapshot, and `sel` have room for all its segments.
-unsafe fn pick_into(
+fn pick_into(
     index: &HostRel,
     pol: &SiftMergePolicy,
     snap: &CSiftDirSnapshot,

@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
 ///
 /// # Safety
 /// `options` must be the options of a text index.
-pub(crate) unsafe fn config_of_options(
+pub(crate) fn config_of_options(
     options: Option<&sift_abi::handles::SiftOptions>,
     fields: Option<&[u8]>,
 ) -> Result<SiftAnalyzerConfig, SiftError> {

@@ -59,7 +59,7 @@ pub(crate) fn sift_posblk_put(bytes: &[u8], k: u32, out: &mut SiftPosBytes) {
     unwrap_or_raise(append_vec_to_posbytes(out, &encoded));
 }
 pub fn sift_posblk_record(bk: &mut SiftPosBlk, i: u32, out: &mut SiftPosBytes) -> bool {
-    let Some(record) = (unsafe { sift_rs_posblk_record_vec(bk, i) }) else {
+    let Some(record) = sift_rs_posblk_record_vec(bk, i) else {
         return false;
     };
     unwrap_or_raise(append_vec_to_posbytes(out, &record));

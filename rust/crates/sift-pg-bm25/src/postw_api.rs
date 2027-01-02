@@ -91,7 +91,7 @@ impl TermSpool {
 
 impl PostingHost<'_> {
     #[inline]
-    unsafe fn raw_io(&mut self, sub: i64, data: &[u8]) -> Result<(), SiftError> {
+    fn raw_io(&mut self, sub: i64, data: &[u8]) -> Result<(), SiftError> {
         crate::host::call_host(|eb| unsafe {
             pg_leaf!(
                 crate::dispatch::Bm25Spool;
@@ -240,13 +240,11 @@ impl PostwHost for PostingHost<'_> {
                 st
             })?;
         }
-        // SAFETY: `self.output.rawfile` is now open.
-        unsafe { self.raw_io(3, data) }
+        self.raw_io(3, data)
     }
 
     fn rawfile_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        // SAFETY: `self.output.rawfile` is open.
-        unsafe { self.raw_io(4, data) }
+        self.raw_io(4, data)
     }
 
     fn rawfile_stream_to_pos(&mut self, rawlen: usize, n: u32) -> Result<usize, SiftError> {
@@ -350,7 +348,7 @@ impl CSiftPostingWriter {
         Ok(meta_to_c(&meta, inline))
     }
 
-    pub(crate) unsafe fn end_term_mem<'a>(
+    pub(crate) fn end_term_mem<'a>(
         &mut self,
         info: &mut SiftTermInfo,
         mcxt: Option<&'a HostMemCtx>,
@@ -378,7 +376,7 @@ impl CSiftPostingWriter {
 }
 
 impl CSiftPostingWriter {
-    pub(crate) unsafe fn begin(
+    pub(crate) fn begin(
         sw: Option<&mut CStreamWriter>,
         score: &CSiftScoreRef,
         mcxt: &HostMemCtx,

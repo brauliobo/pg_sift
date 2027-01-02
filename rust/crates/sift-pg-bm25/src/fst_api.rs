@@ -14,7 +14,7 @@ pub struct CSiftFstHeader {
 pub(crate) struct FstStream(ContextBox<FstBuilder>);
 
 impl FstStream {
-    pub(crate) unsafe fn new() -> Result<Self, SiftError> {
+    pub(crate) fn new() -> Result<Self, SiftError> {
         unsafe { ContextBox::new(pg_mcxt_current().as_ref(), FstBuilder::new()).map(Self) }
     }
 

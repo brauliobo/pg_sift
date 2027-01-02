@@ -101,7 +101,7 @@ pub fn sift_rs_wmemo_hint(name: &[u8], k: i64, theta: f32) {
         e.memo.theta = theta;
     }
 }
-pub unsafe fn sift_wide_memo_drop_file(loc: &CRelFileLocator) {
+pub fn sift_wide_memo_drop_file(loc: &CRelFileLocator) {
     let loc_val = *loc;
     let mut loc_bytes = [0u8; 12];
     loc_bytes[0..4].copy_from_slice(&loc_val.spc_oid.to_ne_bytes());

@@ -44,7 +44,7 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur<'_>, target: u32) -> *const SiftG
         }
     })
 }
-pub(crate) unsafe fn seg_live_cursor_new_rs<'a>(
+pub(crate) fn seg_live_cursor_new_rs<'a>(
     seg: &mut CSiftSegment,
     cx: Option<&'a sift_abi::HostMemCtx>,
 ) -> Result<&'a mut SiftCur<'a>, sift_host::SiftError> {

@@ -161,7 +161,7 @@ fn walk_docs(w: &mut Walk) {
         }
     }
 }
-unsafe fn check_record(
+fn check_record(
     w: &mut Walk,
     pr: &mut crate::pos_api::CSiftPosReader,
     tbytes: &[u8],
@@ -200,7 +200,7 @@ unsafe fn check_record(
     }
     Ok(())
 }
-unsafe fn walk_term(
+fn walk_term(
     w: &mut Walk,
     set: &mut DocSet,
     spare: &mut Spare,

@@ -1,7 +1,7 @@
 use super::{active_kernels, swar_pc64};
 use core::ffi::c_int;
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_posctx_rank(
+pub fn sift_rs_posctx_rank(
     group: &sift_pg_core::bm25::simd::SiftGrp,
     page: c_int,
     off: c_int,

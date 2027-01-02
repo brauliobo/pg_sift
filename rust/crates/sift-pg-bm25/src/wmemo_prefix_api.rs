@@ -244,7 +244,7 @@ fn seg_live_ndocs(seg: &mut CSiftSegment) -> Result<u64, SiftError> {
     unsafe { seg_live_totals_rs(seg) }.map(|(docs, _)| docs)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn prefix_union<'a>(
+pub(crate) fn prefix_union<'a>(
     seg: &mut CSiftSegment,
     m: &TermMatcher,
     key: &[u8],

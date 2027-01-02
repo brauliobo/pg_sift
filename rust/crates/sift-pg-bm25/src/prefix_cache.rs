@@ -226,7 +226,7 @@ fn with_prefix_entry<R>(p: &PrefixProbe, default: R, f: impl FnOnce(u64, &mut Pr
 pub(crate) fn sift_rs_prefix_cache_has(p: &PrefixProbe, lim: c_int) -> bool {
     with_prefix_entry(p, false, |_, e| e.nterms > lim as u64)
 }
-pub(crate) unsafe fn sift_rs_prefix_cache_pin<'a>(
+pub(crate) fn sift_rs_prefix_cache_pin<'a>(
     p: &PrefixProbe,
     info: &mut SiftTermInfo,
     left: &mut u8,

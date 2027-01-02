@@ -2,7 +2,7 @@ use super::{GroupEntry, PACKED_TYPE, SiftCur, SiftCurGr, active_kernels};
 use sift_bm25::bitmap::{self, GroupedTableLayout, grouped_table_bytes};
 use sift_host::SiftError;
 use sift_pg_core::bm25::simd::SiftGrp;
-pub(crate) unsafe fn gallop_tid(tids: &[u64], i: u32, gid: u32) -> u32 {
+pub(crate) fn gallop_tid(tids: &[u64], i: u32, gid: u32) -> u32 {
     unsafe {
         bitmap::gallop_tid(tids, i as usize, gid, |span, limit| {
             (active_kernels().tids_below)(span.as_ptr(), span.len() as u32, limit) as usize

@@ -201,7 +201,7 @@ pub fn sift_rs_deadkeys_note_bound(
         },
     );
 }
-pub unsafe fn sift_deadkeys_drop_file(loc: &CRelFileLocator) {
+pub fn sift_deadkeys_drop_file(loc: &CRelFileLocator) {
     let target = *loc;
     lock_unpoison(&DEADKEYS).retain_entries(|k, _| k.rel != target);
 }

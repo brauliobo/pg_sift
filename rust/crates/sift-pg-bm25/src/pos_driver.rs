@@ -58,7 +58,7 @@ pub fn sift_rs_pr_rest(r: &RsPosReader) -> u64 {
 
 /* ---- Phrase Group Filter ---- */
 
-pub(super) unsafe fn sift_rs_phrase_filter_group(
+pub(super) fn sift_rs_phrase_filter_group(
     g: &SiftGrp,
     dst: &mut [core::mem::MaybeUninit<u8>],
     pred: impl FnMut(c_int, c_int) -> Result<bool, SiftError>,
