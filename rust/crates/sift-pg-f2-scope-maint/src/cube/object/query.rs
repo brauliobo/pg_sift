@@ -4,7 +4,7 @@ use core::cell::Cell;
 use sift_host::SiftError;
 use sift_pg_f2_storage::host::SectionFooter;
 
-pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
+pub(in crate::cube) fn sift_rs_f2a_scope_slice_cube_needs_stored(
     m: &SiftScopeMetaC,
     slice_id: u32,
     distinct: bool,
@@ -12,7 +12,6 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
         let mr = m;
         if slice_id >= mr.hdr.nl0_slices {
             *ok_out = false;
@@ -21,16 +20,15 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
         let slice = slice_at(mr, slice_id)?;
         let off = sift_rs_f2a_scope_l0_cube_off(m, slice_id, &slice)?;
         sift_rs_f2a_scube_read_needs(mr.l0.get(), off, slice.cube_len, distinct, dim_bins, out, ok_out)
-    }
 }
 
-pub unsafe fn sift_rs_f2a_scope_slice_cube(
+pub(in crate::cube) fn sift_rs_f2a_scope_slice_cube(
     m: &SiftScopeMetaC,
     slice_id: u32,
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe { sift_f2a_scope_slice_cube_needs(m, slice_id, true, true, out, ok_out) }
+    sift_f2a_scope_slice_cube_needs(m, slice_id, true, true, out, ok_out)
 }
 
 enum KeyDispatch {
@@ -166,7 +164,7 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
     unsafe { sift_rs_f2a_scope_key_year_cube_mask_with_root(m, None, key_ord, year, need, out, ok_out) }
 }
 
-pub unsafe fn sift_rs_f2a_scope_key_year_cube(
+pub(in crate::cube) fn sift_rs_f2a_scope_key_year_cube(
     m: &SiftScopeMetaC,
     key_ord: u32,
     year: i32,
@@ -174,7 +172,7 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe { sift_f2a_scope_key_year_cube_mask(m, key_ord, year, legacy_need(distinct, true), out, ok_out) }
+    sift_f2a_scope_key_year_cube_mask(m, key_ord, year, legacy_need(distinct, true), out, ok_out)
 }
 
 pub(in crate::cube) fn sift_rs_f2a_scope_dayblocks_range_read(
@@ -294,7 +292,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(
     }
 }
 
-pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
+pub(in crate::cube) fn sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
     m: &SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
@@ -306,7 +304,7 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
     unsafe { sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(m, None, key_ord, lo_day, hi_day, need, out, ok_out) }
 }
 
-pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
+pub(in crate::cube) fn sift_rs_f2a_scope_key_dayrange_cube_stored(
     m: &SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
@@ -314,7 +312,7 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe { sift_rs_f2a_scope_key_dayrange_cube_mask_stored(m, key_ord, lo_day, hi_day, need_all(), out, ok_out) }
+    sift_rs_f2a_scope_key_dayrange_cube_mask_stored(m, key_ord, lo_day, hi_day, need_all(), out, ok_out)
 }
 
 pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(

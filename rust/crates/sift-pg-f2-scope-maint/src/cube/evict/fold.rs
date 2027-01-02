@@ -223,7 +223,7 @@ pub fn sift_rs_f2a_sbld_free_member_folds(b: &crate::cube::abi::RustScopeBuild) 
         unsafe { sift_f2a_mcxt_reset(b.fold_cx) };
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
+pub(in crate::cube) fn sift_rs_f2a_sbld_cut_excl_rows(
     b: &crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     rows: &SiftScopeRowsC,
@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
+pub(in crate::cube) fn sift_rs_f2a_sbld_cut_excl_l1_meas(
     b: &crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     rows: &SiftScopeRowsC,

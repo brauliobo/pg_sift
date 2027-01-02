@@ -26,7 +26,7 @@ fn put_sized(
     Ok(())
 }
 fn put_cube(out: &mut PgBytes<'_>, c: &SiftScopeCubeAccC) -> Result<(), SiftError> {
-    put_sized(out, |out| unsafe { sift_rs_f2a_scube_dump(out, c) })
+    put_sized(out, |out| sift_rs_f2a_scube_dump(out, c))
 }
 fn sday_dump(out: &mut PgBytes<'_>, days: Option<&SiftScopeDayTableC>) -> Result<(), SiftError> {
     unsafe {
@@ -117,7 +117,7 @@ fn sday_undump(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_f2a_key_tables_put(
+pub(in crate::cube) fn sift_rs_f2a_key_tables_put(
     out: &mut PgBytes<'_>,
     all: &SiftScopeCubeAccC,
     months: &SiftScopeMonthTableC,
@@ -208,7 +208,6 @@ fn rd_and_merge_cube(
     err_msg: &str,
     merge_fn: impl FnOnce(&SiftScopeCubeAccC) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
         let bytes = rd_blob(r)?;
         let mut c = crate::cube::cube::CubeGuard::default();
         let ok = sift_rs_f2a_scube_undump(bytes, &mut c.0)?;
@@ -216,7 +215,6 @@ fn rd_and_merge_cube(
             return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
         }
         merge_fn(&c.0)
-    }
 }
 fn fold_cube(r: &mut RawRd<'_>, dst: &mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
     unsafe { rd_and_merge_cube(r, "scope build: a damaged cube in a run record", |c| sift_rs_f2a_scube_merge(dst, c)) }

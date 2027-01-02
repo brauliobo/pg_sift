@@ -196,13 +196,12 @@ fn em_part_row(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_em_add_row_key(
+pub(in crate::cube) fn sift_rs_f2a_em_add_row_key(
     ar: &mut SiftEntityMonthAccC,
     k: &EmKeyC,
     r: &crate::f2::cube::abi::SiftScopeRowsC,
     row: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
         let used = em_mem_used(ar);
         let mut key = *k;
         if ar.drop_part_id {
@@ -233,7 +232,6 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
             return em_part_row(ar, &key, r, row);
         }
         Ok(())
-    }
 }
 pub fn sift_em_hll_estimate(hll: &[u8]) -> f64 {
     let m = EM_HLL_M as f64;

@@ -85,7 +85,7 @@ pub unsafe fn sift_rs_f2a_scope_member_keys(
         ent_route_lookup_inner(m.member_keys.get(), member, keys, &mut *out)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
+pub(in crate::cube) fn sift_rs_f2a_scope_member_keys_exact(
     m: &SiftScopeMetaC,
     exact_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

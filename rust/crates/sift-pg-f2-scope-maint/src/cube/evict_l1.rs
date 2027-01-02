@@ -69,7 +69,7 @@ impl<'a> StackRowBuf<'a> {
         self.push_bytes(&tmp[..n])
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
+pub(in crate::cube) fn sift_rs_f2a_sbld_l1_push_rows(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     rows: &SiftScopeRowsC,

@@ -16,7 +16,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
 pub(crate) mod blocks;
-pub use blocks::{
+pub(in crate::cube) use blocks::{
     sift_rs_f2a_scope_topk_append_blocks, sift_rs_f2a_scope_topk_can_append, sift_rs_f2a_scope_topk_open_blocks,
 };
 const TOPK_CACHE_SLOTS: usize = 8;

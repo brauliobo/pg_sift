@@ -309,7 +309,7 @@ pub fn sift_rs_f2a_mpost_merge_sources(
     }
 }
 
-pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
+pub(in crate::cube) fn sift_rs_f2a_mpost_refresh_merge(
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
     job: &crate::cube::abi::RustRefreshJob<'_>,

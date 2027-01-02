@@ -162,7 +162,7 @@ fn sorted_list_has(s: Section<'_>, off: u64, n: u32, member: i64) -> Result<bool
     Ok(sift_host::sort::try_binary_search_u64(0, u64::from(n), |mid| Ok(s.read_nth::<i64>(off, mid)?.cmp(&member)))?
         .is_ok())
 }
-pub unsafe fn sift_rs_f2a_scope_node_has_member(
+pub(in crate::cube) fn sift_rs_f2a_scope_node_has_member(
     m: &SiftScopeMetaC,
     n: &SiftScopeL1NodeC,
     member: i64,
@@ -214,7 +214,6 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
     sorted: &[i64],
     nm: u32,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
         let nr = &*n;
         if nm == 0 {
             return Ok(false);
@@ -235,7 +234,6 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
             }
         }
         Ok(false)
-    }
 }
 fn month_cell(
     s: Section<'_>,
@@ -289,16 +287,16 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scope_key_cube(
+pub(in crate::cube) fn sift_rs_f2a_scope_key_cube(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     month: i32,
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2a_scope_key_cube_mask(m, r, month, need_all(), out, ok_out) }
+    sift_f2a_scope_key_cube_mask(m, r, month, need_all(), out, ok_out)
 }
-pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
+pub(in crate::cube) fn sift_rs_f2a_scope_node_cube_needs_stored(
     m: &SiftScopeMetaC,
     n: &SiftScopeL1NodeC,
     month: i32,

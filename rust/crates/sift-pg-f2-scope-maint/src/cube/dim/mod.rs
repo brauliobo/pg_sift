@@ -144,7 +144,7 @@ fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) -> Result<(),
     }
     Ok(())
 }
-pub unsafe fn sift_sdim_overflow(d: &mut SiftScopeDimC) {
+pub(in crate::cube) fn sift_sdim_overflow(d: &mut SiftScopeDimC) {
     unsafe { sift_sdim_release(d) };
     d.overflow = true;
 }
@@ -215,7 +215,7 @@ unsafe fn cmp_rec_keys(x: *const c_char, y: *const c_char, nk: u32) -> Ordering 
         }
     }
 }
-pub unsafe fn sift_sdim_merge(
+pub(in crate::cube) fn sift_sdim_merge(
     s: &SiftScopeShapeC,
     ddr: &mut SiftScopeDimC,
     sdr: &SiftScopeDimC,

@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::cube::{CubeGuard, dim_at, dim_at_mut};
 use crate::f2::cube::views::{CubeAccView, CubeAccViewMut};
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sift_scope_fold_repair(
+pub(in crate::cube) fn sift_scope_fold_repair(
     repair: &mut SiftScopeCubeAccC,
     src: &SiftScopeCubeAccC,
     all: &mut SiftScopeCubeAccC,
@@ -72,7 +72,7 @@ pub unsafe fn sift_scope_fold_repair(
     }
     Ok(())
 }
-pub unsafe fn sift_scope_apply_repair(
+pub(in crate::cube) fn sift_scope_apply_repair(
     all: &mut SiftScopeCubeAccC,
     repair: &mut SiftScopeCubeAccC,
     loss: &SiftScopeSubLossC,
@@ -261,7 +261,7 @@ pub(in crate::cube) fn read_node_block(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_load_l2_state(
+pub(in crate::cube) fn sift_rs_f2a_scope_load_l2_state(
     old: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ord: u32,

@@ -67,12 +67,10 @@ fn read_slice_cube_opt(
     slice_id: u32,
     q: &SiftScopeQueryNeedsC,
 ) -> Result<Option<CubeGuard>, sift_host::SiftError> {
-    unsafe {
         crate::f2::cube::read_init_opt(|out, ok| {
             sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, &mut *ok)
         })
         .map(|cube| cube.map(CubeGuard))
-    }
 }
 #[inline]
 fn l1_can_serve(m: &SiftScopeMetaC, q: &SiftScopeQueryNeedsC) -> bool {

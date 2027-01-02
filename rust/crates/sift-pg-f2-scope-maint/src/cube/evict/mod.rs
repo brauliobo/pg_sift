@@ -39,7 +39,7 @@ use sift_abi::SiftStatus;
 use sift_pg_base::colz;
 pub(crate) mod fold;
 pub(crate) mod unspill;
-pub use fold::{
+pub(in crate::cube) use fold::{
     sift_rs_f2a_sbld_cut_excl_rows, sift_rs_f2a_sbld_fold_gran_cube, sift_rs_f2a_sbld_fold_members,
     sift_rs_f2a_sbld_free_member_folds,
 };

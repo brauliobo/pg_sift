@@ -1,5 +1,5 @@
 use super::*;
-pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(m: &SiftScopeMetaC) -> Result<bool, SiftError> {
+pub(in crate::cube) fn sift_rs_f2a_scope_meta_ensure_topk(m: &SiftScopeMetaC) -> Result<bool, SiftError> {
     if !m.topk_packed.get() {
         return Ok(true);
     }

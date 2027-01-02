@@ -158,7 +158,6 @@ pub(super) fn keys_touched(
     hi: u32,
     out: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
         let pmr = pm;
         if crate::f2::cube::abi::probe_of(pm).is_some_and(|pr| pr.lazy_keys) {
             let mut keys = HashSet::with_capacity(64);
@@ -197,7 +196,6 @@ pub(super) fn keys_touched(
         }
         out.sort_unstable();
         Ok(())
-    }
 }
 /* ---- Part retirement, swap preparation, and combined key planning ---- */
 unsafe fn retire_parts(

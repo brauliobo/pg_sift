@@ -252,7 +252,6 @@ impl EmRunWriter<'_> {
         cube: &SiftScopeCubeAccC,
         dm: &SiftEmDayMasksC,
     ) -> Result<(), sift_host::SiftError> {
-        unsafe {
             self.cube.clear();
             sift_rs_f2a_scube_write(&mut self.cube, cube)?;
             let clen = self.cube.len() as u32;
@@ -283,6 +282,5 @@ impl EmRunWriter<'_> {
             self.frame.append(&self.cube)?;
             self.n += 1;
             Ok(())
-        }
     }
 }

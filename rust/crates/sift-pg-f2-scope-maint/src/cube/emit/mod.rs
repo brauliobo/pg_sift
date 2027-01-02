@@ -219,7 +219,7 @@ pub unsafe fn sift_rs_f2a_put_refs(
         out.append(&buf)
     }
 }
-pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
+pub(in crate::cube) fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
     unsafe {
         let (mt, mut in_months) = (months, 0u64);
         let e_s = opt_slice(mt.e, (mt.n) as usize);
@@ -271,7 +271,7 @@ fn same_cube_inline(
     if ar.row_count != br.row_count || ar.has_time != br.has_time {
         return Ok(());
     }
-    unsafe {
+    {
         let (mut sa, mut sb) = (Vec::new(), Vec::new());
         sift_rs_f2a_scube_write(&mut sa, ar)?;
         sift_rs_f2a_scube_write(&mut sb, br)?;

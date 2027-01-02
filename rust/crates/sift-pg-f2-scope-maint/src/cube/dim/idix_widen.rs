@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     }
     Ok(())
 }
-pub unsafe fn sift_scube_drop_dim_bins(ar: &mut SiftScopeCubeAccC) -> Result<(), SiftError> {
+pub(in crate::cube) fn sift_scube_drop_dim_bins(ar: &mut SiftScopeCubeAccC) -> Result<(), SiftError> {
     unsafe {
         let old_sh = ar.shape;
         if !old_sh.dim_bins {
@@ -214,7 +214,7 @@ pub(in crate::cube) fn scube_widen_inner(
 pub fn sift_rs_f2a_scube_widen(a: &mut SiftScopeCubeAccC, to: &SiftScopeShapeC) -> Result<(), sift_host::SiftError> {
     scube_widen_inner(a, to)
 }
-pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
+pub(in crate::cube) fn sift_rs_f2a_scube_dim_merge_dims(
     s: &SiftScopeShapeC,
     dst_dims: &mut [SiftScopeDimC],
     src: &SiftScopeCubeAccC,
@@ -231,12 +231,10 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
         let sdr = if i < ndims { &srcr.dim[i as usize] } else { &srcr.rollup[(i - ndims) as usize] };
         let before = if bytes_io.is_some() { dim_bytes_of(sr, ddr) } else { 0 };
         if sdr.overflow {
-            unsafe { sift_sdim_overflow(ddr) };
+            sift_sdim_overflow(ddr);
         } else if sr.dim_bins == srcr.shape.dim_bins {
             if !ddr.overflow {
-                unsafe {
                     sift_sdim_merge(sr, ddr, sdr)?;
-                }
             }
         } else {
             let nk = u32::from(sdr.nk);

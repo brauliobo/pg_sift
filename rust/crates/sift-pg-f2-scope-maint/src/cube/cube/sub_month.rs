@@ -358,7 +358,7 @@ pub unsafe fn sift_rs_f2a_smonth_merge_cube(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_smonth_merge(
+pub(in crate::cube) fn sift_rs_f2a_smonth_merge(
     dst: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     src: &SiftScopeMonthTableC,

@@ -227,7 +227,7 @@ pub fn sift_em_dm_add_row(h: &mut EmSlotHdrC, dm: &mut [u32], valid: &[bool], ts
         }
     }
 }
-pub unsafe fn sift_em_dm_add_cube(h: &mut EmSlotHdrC, dm: &mut [u32], src: &SiftScopeCubeAccC) {
+pub(in crate::cube) fn sift_em_dm_add_cube(h: &mut EmSlotHdrC, dm: &mut [u32], src: &SiftScopeCubeAccC) {
     if h.k.month_id == SIFT_SCOPE_NO_MONTH
         || !src.has_time
         || !sift_day_time_ok(src.time_min)

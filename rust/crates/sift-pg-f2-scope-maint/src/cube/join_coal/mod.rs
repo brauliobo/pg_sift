@@ -293,12 +293,11 @@ pub(crate) fn sift_rs_f2a_join_bloom_nodes_fit(
     }
     sift_rs_f2a_join_bloom_union_fits(filter_bytes(a, ablk)?, b, bblk, ok)
 }
-pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
+pub(in crate::cube) fn sift_rs_f2a_join_key_has_coalescible(
     m: &SiftScopeMetaC,
     root: Option<&SiftScopeL2RootC>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
         *ok_out = false;
         let Some(root) = root else {
             return Ok(());
@@ -323,7 +322,6 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
             prev = cur;
         }
         Ok(())
-    }
 }
 
 #[derive(Debug, Default)]

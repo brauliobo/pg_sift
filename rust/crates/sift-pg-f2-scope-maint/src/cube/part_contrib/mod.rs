@@ -53,7 +53,7 @@ pub static sift_test_scope_fail_cold_contrib: core::sync::atomic::AtomicBool =
 pub(crate) const fn shape_needs_pcontrib(shape: SiftScopeShapeC) -> bool {
     shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0
 }
-pub unsafe fn sift_rs_f2a_scope_part_owner_at(
+pub(in crate::cube) fn sift_rs_f2a_scope_part_owner_at(
     m: &SiftScopeMetaC,
     i: u32,
     out: &mut u64,
@@ -72,12 +72,11 @@ pub unsafe fn sift_rs_f2a_scope_part_owner_at(
     *out = mr.part_owner.get().read(u64::from(i) * 8)?;
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scope_granule_part_id(
+pub(in crate::cube) fn sift_rs_f2a_scope_granule_part_id(
     m: &SiftScopeMetaC,
     gidx: u32,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
         sift_f2a_phase_visit_pcontrib(1);
         *out = 0;
         if m.is_native_v3() {
@@ -94,9 +93,8 @@ pub unsafe fn sift_rs_f2a_scope_granule_part_id(
             return sift_rs_f2a_scope_part_owner_at(m, lo, out);
         }
         Ok(())
-    }
 }
-pub unsafe fn sift_rs_f2a_scope_node_part_id(
+pub(in crate::cube) fn sift_rs_f2a_scope_node_part_id(
     m: &SiftScopeMetaC,
     nd: Option<&SiftScopeL1NodeC>,
     out: &mut u64,

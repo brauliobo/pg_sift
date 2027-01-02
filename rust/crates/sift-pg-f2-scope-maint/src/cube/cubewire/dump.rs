@@ -17,7 +17,7 @@ pub(in crate::cube) fn scube_read_slice(
     let need = need_with_flags(distinct, dim_bins);
     scube_read_ext_inner(None, bytes.into(), 0, bytes.len() as u32, need)
 }
-pub unsafe fn sift_rs_f2a_scube_read_needs(
+pub(in crate::cube) fn sift_rs_f2a_scube_read_needs(
     s: Section<'_>,
     off: u64,
     len: u32,
@@ -129,7 +129,7 @@ pub fn sift_rs_f2a_scube_read_leaf_nn(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scube_dump(
+pub(in crate::cube) fn sift_rs_f2a_scube_dump(
     out: &mut dyn ScopeOut,
     ar: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
@@ -187,7 +187,7 @@ fn raw_take_pod<T: Copy>(c: &mut WireCursor<'_>, dst: &mut T) -> bool {
     unsafe { sift_pg_base::guard::write_slice(ptr::from_mut(dst).cast::<u8>(), sl.as_ref()) };
     true
 }
-pub unsafe fn sift_rs_f2a_scube_undump(p: &[u8], ar: &mut SiftScopeCubeAccC) -> Result<bool, sift_host::SiftError> {
+pub(in crate::cube) fn sift_rs_f2a_scube_undump(p: &[u8], ar: &mut SiftScopeCubeAccC) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut c = WireCursor::new(p);
         let mut shape = SiftScopeShapeC::default();

@@ -177,7 +177,7 @@ impl SiftScopeGranSourceC {
     ///
     /// # Safety
     /// `pairs` must be an open pair map.
-    pub unsafe fn visit_members(
+    pub(in crate::cube) fn visit_members(
         &self,
         pairs: &SiftScopePairMapC,
         granules: Range<u32>,

@@ -8,7 +8,7 @@ pub(crate) use crate::f2::cube::evict::unspill::sift_rs_f2a_sbld_ensure_excl as 
 pub(crate) use crate::f2::cube::join_coal::merge_l2::sift_rs_f2a_scope_dayblocks_unpack_key as sift_f2a_dayblocks_unpack_key;
 pub(in crate::cube) use crate::f2::cube::join_coal::sift_rs_f2a_l1_encode_full_ex as sift_f2a_l1_encode_full_ex;
 pub(in crate::cube) use crate::f2::cube::object::query::sift_rs_f2a_scope_dayblocks_range_read as sift_f2a_dayblocks_range_read;
-pub(crate) use crate::f2::cube::part_contrib::fold::sift_rs_f2a_plan_drops_part_local as sift_f2a_plan_drops_part_local;
+pub(in crate::cube) use crate::f2::cube::part_contrib::fold::sift_rs_f2a_plan_drops_part_local as sift_f2a_plan_drops_part_local;
 pub(crate) use crate::f2::cube::topk::monthmap::{
     sift_rs_f2a_scope_monthmap_bucket_granules as sift_f2a_monthmap_bucket_granules,
     sift_rs_f2a_scope_monthmap_ngranules as sift_f2a_monthmap_ngranules,

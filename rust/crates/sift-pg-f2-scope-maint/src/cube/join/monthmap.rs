@@ -9,13 +9,11 @@ pub(in crate::cube) fn merge_and_free_days(
     months: Option<&mut SiftScopeMonthTableC>,
     days: Option<&mut SiftScopeDayTableC>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
         let result = months
             .map_or(Ok(()), |m| sift_rs_f2a_smonth_from_days(m, shape, td))
             .and_then(|_| days.map_or(Ok(()), |d| sift_rs_f2a_sday_merge(d, shape, td)));
         sift_sday_free(td);
         result
-    }
 }
 fn merge_excl_into(
     shape: SiftScopeShapeC,
@@ -26,7 +24,7 @@ fn merge_excl_into(
 ) -> Result<(), sift_host::SiftError> {
     let dst = unsafe { dstp.ensure(shape) }?;
     unsafe { sift_rs_f2a_scube_merge(&mut dst.all, &*ea) }?;
-    unsafe { sift_rs_f2a_smonth_merge(&mut dst.months, shape, &*em) }?;
+    sift_rs_f2a_smonth_merge(&mut dst.months, shape, &*em)?;
     sift_rs_f2a_sday_merge(&mut dst.days, shape, &*ed)
 }
 pub(super) fn decode_node_block(

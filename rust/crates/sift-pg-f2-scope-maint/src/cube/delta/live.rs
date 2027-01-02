@@ -1,6 +1,6 @@
 use super::*;
 use crate::cube::object::node_at;
-pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
+pub(in crate::cube) fn sift_rs_f2a_scope_node_gross_cube(
     m: &SiftScopeMetaC,
     n: &SiftScopeL1NodeC,
     q: &SiftScopeQueryNeedsC,

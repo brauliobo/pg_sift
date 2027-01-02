@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
+pub(in crate::cube) fn sift_rs_f2a_scope_build_seed_dict(
     b: &mut crate::cube::abi::RustScopeBuild,
     old: &SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {

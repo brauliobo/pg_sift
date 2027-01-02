@@ -35,7 +35,7 @@ pub fn sift_f2a_mpost_map_gidx(msrc: &SiftScopeMergeSrcC, gidx: u32) -> u32 {
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_pck2_probe_write(
+pub(in crate::cube) fn sift_f2a_pck2_probe_write(
     pm: &SiftScopePairMapC,
     out: &mut dyn ScopeOut,
     handled_out: &mut bool,

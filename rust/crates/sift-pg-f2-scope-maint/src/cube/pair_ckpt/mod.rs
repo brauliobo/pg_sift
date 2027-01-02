@@ -378,7 +378,7 @@ pub(in crate::cube) fn sift_rs_f2a_pck2_write_iter(
         )
     }
 }
-pub unsafe fn sift_rs_f2a_pck2_write_pairs(
+pub(in crate::cube) fn sift_rs_f2a_pck2_write_pairs(
     out: &mut dyn ScopeOut,
     pm: &SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {

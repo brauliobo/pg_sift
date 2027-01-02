@@ -36,12 +36,12 @@ pub(in crate::cube) use frames::{
     frames_len, opt_footer, opt_stream_read_frame_inner, put_dim_sparse_vec, put_dset_frame_vec, put_one_dset_vec,
     read_block,
 };
-pub use frames::{
-    opt_stream_verify, sift_opt_dset_present_mask, sift_opt_get_dset_frame, sift_opt_get_one_dset,
-    sift_opt_group_present_mask,
+pub use frames::opt_stream_verify;
+pub(in crate::cube) use frames::{
+    sift_opt_dset_present_mask, sift_opt_get_dset_frame, sift_opt_get_one_dset, sift_opt_group_present_mask,
 };
 pub(in crate::cube) use rebind::{opt_rebind_cube_vec, put_group_frame_vec};
-pub use rebind::{
+pub(in crate::cube) use rebind::{
     sift_opt_get_dim_head, sift_opt_get_dim_meas_tail, sift_opt_get_dim_sparse, sift_opt_get_extrema,
     sift_opt_get_group_frame, sift_opt_skip_dim_sparse, sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_rebind_months,
 };
@@ -143,7 +143,7 @@ unsafe fn writer_seed_one(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_f2a_opt_writers_seed(
+pub(in crate::cube) fn sift_rs_f2a_opt_writers_seed(
     w: Option<&mut SiftOptWritersC>,
     old: &crate::cube::abi::SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {

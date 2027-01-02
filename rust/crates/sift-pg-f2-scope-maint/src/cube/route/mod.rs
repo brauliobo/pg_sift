@@ -81,7 +81,7 @@ pub fn sift_rs_f2a_homes_keep_part(s: &mut SiftHomeSetC, part_gen: u64) -> Resul
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_homes_fit(
+pub(in crate::cube) fn sift_rs_f2a_homes_fit(
     s: &SiftHomeSetC,
     pm: &SiftScopePairMapC,
     ord: u32,

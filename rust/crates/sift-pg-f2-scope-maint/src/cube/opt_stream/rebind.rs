@@ -48,7 +48,7 @@ fn parse_dim_meta<'a>(
     }
     Some((&ar.shape, dim, ng))
 }
-pub unsafe fn sift_opt_get_dim_head<'a>(
+pub(in crate::cube) fn sift_opt_get_dim_head<'a>(
     cr: &mut WireCursor<'_>,
     ar: &'a mut SiftScopeCubeAccC,
     i: u32,
@@ -234,7 +234,7 @@ pub fn sift_opt_skip_dim_sparse(
 unsafe fn rec_group_nn(rec: *mut c_char, m_off: usize) -> u64 {
     unsafe { (*rec.add(m_off).cast::<crate::f2::cube::abi::SiftScopeGroupMC>()).nn }
 }
-pub unsafe fn sift_opt_get_dim_meas_tail(
+pub(in crate::cube) fn sift_opt_get_dim_meas_tail(
     cr: &mut WireCursor<'_>,
     ar: &SiftScopeCubeAccC,
     dr: &SiftScopeDimC,
@@ -338,7 +338,7 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
         }
     }
 }
-pub unsafe fn sift_opt_get_dim_sparse(
+pub(in crate::cube) fn sift_opt_get_dim_sparse(
     cr: &mut WireCursor<'_>,
     a: &mut SiftScopeCubeAccC,
     i: u32,
@@ -488,7 +488,7 @@ pub(crate) fn put_group_frame_vec(
         put_dim_sparse_vec(sub, a, i as u32, wire_bin_meas, true, ext_mode)
     });
 }
-pub unsafe fn sift_opt_get_group_frame(
+pub(in crate::cube) fn sift_opt_get_group_frame(
     frame: &[u8],
     ar: &mut SiftScopeCubeAccC,
     expect_mask: u16,
@@ -497,7 +497,6 @@ pub unsafe fn sift_opt_get_group_frame(
     ext_mode: u8,
     want_meas: SiftMeasMaskC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
         let n = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
         let mut c = WireCursor::new(&frame);
         let mut mb = [0u8; 2];
@@ -520,7 +519,6 @@ pub unsafe fn sift_opt_get_group_frame(
             sift_opt_get_dim_sparse(sub, ar, i, has_wbm, true, ext_mode, want_meas)?;
             Ok(true)
         })
-    }
 }
 pub(in crate::cube) fn opt_rebind_cube_vec(
     out: &mut Vec<u8>,

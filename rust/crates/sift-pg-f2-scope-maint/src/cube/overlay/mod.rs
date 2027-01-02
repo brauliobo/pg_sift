@@ -74,7 +74,6 @@ fn old_member(
     key: i64,
     member: i64,
 ) -> Result<OldMember, sift_host::SiftError> {
-    unsafe {
         if let Some(r) = r {
             if let Some(owns) = e.old_owns(member, key)? {
                 return Ok(if owns { OldMember::Yes } else { OldMember::No });
@@ -96,7 +95,6 @@ fn old_member(
             return Ok(seen);
         }
         Ok(OldMember::No)
-    }
 }
 pub unsafe fn sift_rs_f2a_scope_overlay_classify(
     m: &crate::cube::abi::SiftScopeMetaC,

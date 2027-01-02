@@ -96,7 +96,7 @@ pub fn sift_f2a_probe_range_hits(
 pub fn sift_f2a_probe_close(pr: &SiftScopePairProbeC) -> Result<(), sift_host::SiftError> {
     if let Some(f) = pr.close { unsafe { sift_pg_base::pg::pg_try_call(|| f(pr.arg)) } } else { Ok(()) }
 }
-pub unsafe fn sift_f2a_scope_excl_cube_mask(
+pub(in crate::cube) fn sift_f2a_scope_excl_cube_mask(
     meta: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     month: i32,
@@ -111,7 +111,7 @@ pub unsafe fn sift_f2a_scope_excl_cube_mask(
         f2a_fit_cube_if_ok(meta, out, ok_out, st)
     }
 }
-pub unsafe fn sift_f2a_scope_excl_year_cube_mask(
+pub(in crate::cube) fn sift_f2a_scope_excl_year_cube_mask(
     meta: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     year: i32,

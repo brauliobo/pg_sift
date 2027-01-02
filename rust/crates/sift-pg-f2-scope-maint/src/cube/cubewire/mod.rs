@@ -228,7 +228,6 @@ pub(in crate::cube) fn scube_write_ex_vec(
     opt: Option<&mut SiftOptWritersC>,
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
         if a.partial {
             return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
@@ -357,7 +356,6 @@ pub(in crate::cube) fn scube_write_ex_vec(
             }
         }
         Ok(())
-    }
 }
 pub fn sift_rs_f2a_scube_write_ex(
     out: &mut dyn ScopeOut,
@@ -369,14 +367,14 @@ pub fn sift_rs_f2a_scube_write_ex(
     scube_write_ex_vec(&mut buf, a, opt, top2_min_rows)?;
     out.append(&buf)
 }
-pub unsafe fn sift_rs_f2a_scube_write_opt(
+pub(in crate::cube) fn sift_rs_f2a_scube_write_opt(
     out: &mut dyn ScopeOut,
     a: &SiftScopeCubeAccC,
     opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
     sift_rs_f2a_scube_write_ex(out, a, opt, SIFT_EXT_TOP2_MIN_ROWS)
 }
-pub unsafe fn sift_rs_f2a_scube_write(
+pub(in crate::cube) fn sift_rs_f2a_scube_write(
     out: &mut dyn ScopeOut,
     a: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {

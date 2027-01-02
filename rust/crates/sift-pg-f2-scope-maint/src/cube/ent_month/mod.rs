@@ -265,7 +265,7 @@ unsafe fn em_slot_to_cube(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_em_slot_add_row(
+pub(in crate::cube) fn sift_rs_f2a_em_slot_add_row(
     a: &mut SiftEntityMonthAccC,
     idx: u32,
     r: &SiftScopeRowsC,

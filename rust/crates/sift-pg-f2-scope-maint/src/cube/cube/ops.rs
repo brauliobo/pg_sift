@@ -440,11 +440,11 @@ pub unsafe fn sift_rs_f2a_scube_merge(
         let sd = dim_at(sr, i);
         let (dd_ovf, sd_ovf) = (dd.overflow, sd.overflow);
         if sd_ovf {
-            unsafe { sift_sdim_overflow(dd) };
+            sift_sdim_overflow(dd);
             continue;
         }
         if !dd_ovf {
-            unsafe { sift_sdim_merge(&s, dd, sd)? };
+            sift_sdim_merge(&s, dd, sd)?;
         }
     }
     for d in 0..u32::from(s.ndsets) {

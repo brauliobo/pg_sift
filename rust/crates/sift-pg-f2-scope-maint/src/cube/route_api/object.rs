@@ -96,7 +96,5 @@ pub(crate) unsafe fn sift_scope_key_dayrange_cube(
     hi_day: i32,
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
-    unsafe {
         fitted(m, out, |out, found| sift_rs_f2a_scope_key_dayrange_cube_stored(m, key_ord, lo_day, hi_day, out, found))
-    }
 }

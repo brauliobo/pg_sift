@@ -134,7 +134,7 @@ impl<'a> EmOut<'a> {
         dm: &SiftEmDayMasksC,
     ) -> Result<(), SiftError> {
         let off = self.len();
-        unsafe { sift_rs_f2a_scube_write(self.out, cube) }?;
+        sift_rs_f2a_scube_write(self.out, cube)?;
         let cube_len = (self.len() - off) as u32;
         let day_mask_len = sift_rs_f2a_em_dm_encode(dm, u32::from(cube.shape.nmeas), self.out)?;
         self.push(k, off, cube_len, day_mask_len)

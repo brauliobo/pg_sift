@@ -27,7 +27,7 @@ pub(crate) fn day_entry_as_cube(
 ) -> SiftScopeCubeAccC {
     day_entry_as_cube_direct(days, de, cshape)
 }
-pub unsafe fn sift_rs_f2a_smonth_from_days(
+pub(in crate::cube) fn sift_rs_f2a_smonth_from_days(
     months: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     days: &SiftScopeDayTableC,
@@ -49,7 +49,7 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_syear_from_months(
+pub(in crate::cube) fn sift_rs_f2a_syear_from_months(
     y: &mut SiftScopeYearTableC,
     shape: SiftScopeShapeC,
     months: &mut SiftScopeMonthTableC,

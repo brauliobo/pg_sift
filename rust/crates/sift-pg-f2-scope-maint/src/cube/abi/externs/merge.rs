@@ -17,7 +17,7 @@ pub fn sift_f2a_part_source_info(
     *has_owners_out = s.has_owners;
 }
 #[inline]
-pub unsafe fn sift_f2a_part_source_write(
+pub(in crate::cube) fn sift_f2a_part_source_write(
     source: &SiftScopePartSourceC,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
@@ -225,7 +225,7 @@ pub unsafe fn sift_f2a_handoff_reader_open(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_handoff_reader_close(hr: &mut crate::scope::store::spill_handoff::CSiftHandoffReader) {
+pub(in crate::cube) fn sift_f2a_handoff_reader_close(hr: &mut crate::scope::store::spill_handoff::CSiftHandoffReader) {
     unsafe {
         crate::f2::scope::store::cow::api::sift_handoff_reader_close(&mut *hr);
     }

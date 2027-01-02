@@ -134,7 +134,7 @@ fn get_dim(
 }
 fn get_dsets(c: &mut WireCursor<'_>, a: &mut SiftScopeCubeAccC, signed64: bool) -> Result<(), sift_host::SiftError> {
     for d in 0..u32::from(a.shape.ndsets) {
-        if !unsafe { sift_opt_get_one_dset(c, a, d, signed64) }? {
+        if !(sift_opt_get_one_dset(c, a, d, signed64))? {
             c.bad = true;
             break;
         }
@@ -379,7 +379,6 @@ fn read_ext_kind(
     ext_mode: u8,
     want_meas: SiftMeasMaskC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
         if (pmask & wmask) == 0 {
             a.partial = true;
             return Ok(true);
@@ -406,7 +405,6 @@ fn read_ext_kind(
             a.partial = true;
         }
         Ok(true)
-    }
 }
 fn load_ext_streams(
     m: Option<&crate::cube::abi::SiftScopeMetaC>,

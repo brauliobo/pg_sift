@@ -71,7 +71,7 @@ fn spill_l2_months(
         for i in 0..count {
             let from = cubes.len() as u32;
             let entry = unsafe { &sift_pg_base::guard::opt_slice(entries, count)[i] };
-            unsafe { sift_rs_f2a_scube_write(&mut cubes, &entry.cube) }?;
+            sift_rs_f2a_scube_write(&mut cubes, &entry.cube)?;
             dir[2 * (base + i)] = entry.month_id as u32;
             dir[2 * (base + i) + 1] = cubes.len() as u32 - from;
         }

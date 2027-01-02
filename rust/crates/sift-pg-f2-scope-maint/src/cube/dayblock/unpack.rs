@@ -287,7 +287,7 @@ pub fn sift_rs_f2a_l1_days_read_range(
     *ok_out = !c.bad && (stopped_early || c.is_empty());
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_l1_excl_write(
+pub(in crate::cube) fn sift_rs_f2a_l1_excl_write(
     ar: &SiftScopeCubeAccC,
     months: &mut SiftScopeMonthTableC,
     days: &mut SiftScopeDayTableC,
@@ -430,7 +430,7 @@ pub fn sift_rs_f2a_l1_excl_fold(
     *ok_out = l1_excl_fold_inner(bytes, all, months, days)?;
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_l1_excl_read(
+pub(in crate::cube) fn sift_rs_f2a_l1_excl_read(
     bytes: &[u8],
     all: &mut SiftScopeCubeAccC,
     months: &mut SiftScopeMonthTableC,

@@ -263,7 +263,7 @@ pub(crate) fn v3_route_hdr(m: &SiftScopeMetaC) -> Result<Option<ScopeKeyPartRout
         && hsz + entries == sec.len();
     Ok(valid.then_some(hdr))
 }
-pub unsafe fn sift_rs_f2a_v3_meta_open(
+pub(in crate::cube) fn sift_rs_f2a_v3_meta_open(
     m: &mut crate::cube::abi::SiftScopeMetaC,
     lazy: bool,
 ) -> Result<bool, sift_host::SiftError> {

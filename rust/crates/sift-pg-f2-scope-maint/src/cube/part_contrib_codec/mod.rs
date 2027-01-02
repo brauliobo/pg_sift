@@ -74,12 +74,11 @@ fn fill_bounds(
     }
     have_m || have_d
 }
-pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
+pub(in crate::cube) fn sift_rs_f2a_pcontrib_single_part_id(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: Option<&SiftScopeL2RootC>,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
         let Some(r) = r else {
             *out = 0;
             return Ok(());
@@ -91,7 +90,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
         }
         let nd = node_at(m, rr.l1_first)?;
         sift_f2a_scope_node_part_id(m, Some(&nd), out)
-    }
 }
 impl ColdTables {
     pub(crate) unsafe fn ensure(&mut self, shape: SiftScopeShapeC, has_time: bool) -> Result<(), sift_host::SiftError> {
@@ -204,7 +202,7 @@ pub(in crate::cube) fn sift_rs_f2a_pcontrib_encode_state_with_days(
         st
     }
 }
-pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
+pub(in crate::cube) fn sift_rs_f2a_pcontrib_encode_l2(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ord: u32,

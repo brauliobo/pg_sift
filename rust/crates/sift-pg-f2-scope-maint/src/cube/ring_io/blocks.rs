@@ -162,7 +162,7 @@ impl SectionRead for TopKBlocks {
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(m: &SiftScopeMetaC, wide: bool) -> Result<bool, SiftError> {
+pub(in crate::cube) fn sift_rs_f2a_scope_topk_open_blocks(m: &SiftScopeMetaC, wide: bool) -> Result<bool, SiftError> {
     unsafe {
         let disk = m.topk.get();
         if let Some(b) = TopKBlocks::of(disk) {
@@ -237,7 +237,7 @@ fn topk_ranges(sec: Section<'_>) -> Result<Vec<(u64, u64)>, SiftError> {
     ranges.retain(|r| r.1 != 0);
     Ok(ranges)
 }
-pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
+pub(in crate::cube) fn sift_rs_f2a_scope_topk_append_blocks(
     old: &SiftScopeMetaC,
     pat: Section<'_>,
     out: &mut dyn ScopeOut,

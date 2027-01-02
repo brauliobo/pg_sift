@@ -3,7 +3,7 @@ pub(crate) use crate::f2::cube::build::sift_rs_f2a_sbld_ref_append as sift_f2a_s
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap as sift_f2a_scope_inline_pool_cap;
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_ring_depth as sift_f2a_scope_ring_depth;
 pub(crate) use crate::f2::cube::delta::live::sift_rs_f2a_scope_key_gross_cube as sift_f2a_scope_key_gross_cube;
-pub(crate) use crate::f2::cube::delta::live::sift_rs_f2a_scope_node_gross_cube as sift_f2a_scope_node_gross_cube;
+pub(in crate::cube) use crate::f2::cube::delta::live::sift_rs_f2a_scope_node_gross_cube as sift_f2a_scope_node_gross_cube;
 pub(crate) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live as sift_f2a_scope_cube_live;
 pub(in crate::cube) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_patch as sift_f2a_scope_cube_patch;
 pub(crate) use crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range as sift_f2a_scope_stream_range;
@@ -18,13 +18,13 @@ pub(crate) use crate::f2::cube::native_v3_read::query::{
 pub(crate) use crate::f2::cube::native_v3_read::sift_rs_f2a_v3_key_cube_needs as sift_f2a_v3_key_cube_needs;
 pub(crate) use crate::f2::cube::native_v3_read::sift_rs_f2a_v3_key_year_cube as sift_f2a_v3_key_year_cube;
 pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_gidx_part as sift_f2a_scope_gidx_part;
-pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube as sift_f2a_scope_key_cube;
+pub(in crate::cube) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube as sift_f2a_scope_key_cube;
 pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_refs as sift_f2a_scope_key_refs;
-pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_has_member as sift_f2a_scope_node_has_member;
+pub(in crate::cube) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_has_member as sift_f2a_scope_node_has_member;
 pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_hits_any as sift_f2a_scope_node_hits_any;
 pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_refs as sift_f2a_scope_node_refs;
 pub(crate) use crate::f2::cube::part_contrib::fold::sift_rs_f2a_sbld_part_switch as sift_f2a_sbld_preagg_part_switch;
-pub(crate) use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id as sift_f2a_scope_node_part_id;
+pub(in crate::cube) use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id as sift_f2a_scope_node_part_id;
 pub(crate) use crate::f2::cube::row_delta::patch::sift_scope_free_taken as sift_f2a_scope_free_taken;
 pub(crate) use crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring as sift_f2a_scope_topk_get_ring;
 #[inline]
@@ -80,11 +80,9 @@ pub(in crate::cube) fn sift_f2a_v3_excl_days_cubes(
     has: &mut [bool],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes(
-            meta, key_ord, true, lo_day, hi_day, day, has, ok_out,
-        )
-    }
+    crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes(
+        meta, key_ord, true, lo_day, hi_day, day, has, ok_out,
+    )
 }
 #[inline]
 pub(in crate::cube) fn sift_f2a_sbld_preagg_fold_key(

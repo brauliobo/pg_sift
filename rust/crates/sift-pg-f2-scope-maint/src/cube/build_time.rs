@@ -152,12 +152,10 @@ pub fn sift_rs_f2a_sbld_time_cut(
     }
 }
 fn write_cube(out: &mut dyn ScopeOut, cube: &SiftScopeCubeAccC, len_out: &mut u32) -> Result<(), sift_host::SiftError> {
-    unsafe {
         let from = out.len();
         sift_rs_f2a_scube_write(out, cube)?;
         *len_out = (out.len() - from) as u32;
         Ok(())
-    }
 }
 struct TimeOutput<'a> {
     st: SiftEmitStreamStitchC,

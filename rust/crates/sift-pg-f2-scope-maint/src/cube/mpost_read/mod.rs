@@ -24,7 +24,7 @@ pub(crate) mod lookup;
 pub(crate) mod merge;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
 pub(in crate::cube) use lookup::sift_rs_f2a_mpost_lookup_parts;
-pub use merge::{sift_rs_f2a_mpost_merge_sources, sift_rs_f2a_mpost_refresh_merge};
+pub(in crate::cube) use merge::{sift_rs_f2a_mpost_merge_sources, sift_rs_f2a_mpost_refresh_merge};
 const SIFT_RDEP_DIR_HDR_SIZE: u64 = 32;
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum LookupStatus {

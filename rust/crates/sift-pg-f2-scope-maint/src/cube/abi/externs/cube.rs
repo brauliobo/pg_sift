@@ -46,7 +46,7 @@ sift_pg_base::pg_plain_fns! {
     pub sift_f2a_colz_require_lz4(what: *const c_char) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::memory_context::sift_pg_colz_require(i32::from(SIFT_CC_ALG_LZ4), what,);
 }
 #[inline]
-pub unsafe fn sift_f2a_scope_key_cube_mask(
+pub(in crate::cube) fn sift_f2a_scope_key_cube_mask(
     meta: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     month: i32,
@@ -61,7 +61,7 @@ pub unsafe fn sift_f2a_scope_key_cube_mask(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_scope_node_cube_needs(
+pub(in crate::cube) fn sift_f2a_scope_node_cube_needs(
     meta: &SiftScopeMetaC,
     n: &SiftScopeL1NodeC,
     month: i32,
@@ -70,15 +70,13 @@ pub unsafe fn sift_f2a_scope_node_cube_needs(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
         let st = crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_cube_needs_stored(
             meta, n, month, distinct, dim_bins, out, ok_out,
         );
         f2a_fit_cube_if_ok(meta, out, ok_out, st)
-    }
 }
 #[inline]
-pub unsafe fn sift_f2a_scope_slice_cube_needs(
+pub(in crate::cube) fn sift_f2a_scope_slice_cube_needs(
     meta: &SiftScopeMetaC,
     slice_id: u32,
     distinct: bool,
@@ -86,15 +84,13 @@ pub unsafe fn sift_f2a_scope_slice_cube_needs(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
         let st = crate::f2::cube::object::query::sift_rs_f2a_scope_slice_cube_needs_stored(
             meta, slice_id, distinct, dim_bins, out, ok_out,
         );
         f2a_fit_cube_if_ok(meta, out, ok_out, st)
-    }
 }
 #[inline]
-pub unsafe fn sift_f2a_scope_key_year_cube_mask(
+pub(in crate::cube) fn sift_f2a_scope_key_year_cube_mask(
     meta: &SiftScopeMetaC,
     key_ord: u32,
     year: i32,

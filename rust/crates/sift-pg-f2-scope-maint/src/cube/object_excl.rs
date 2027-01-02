@@ -162,7 +162,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2a_scope_excl_cube_mask(m, key_ord, month, legacy_need(distinct, true), out, ok_out) }
+    sift_f2a_scope_excl_cube_mask(m, key_ord, month, legacy_need(distinct, true), out, ok_out)
 }
 pub unsafe fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -187,7 +187,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2a_scope_excl_year_cube_mask(m, key_ord, year, legacy_need(distinct, true), out, ok_out) }
+    sift_f2a_scope_excl_year_cube_mask(m, key_ord, year, legacy_need(distinct, true), out, ok_out)
 }
 fn read_excl_dayblocks<'a>(
     m: &'a crate::cube::abi::SiftScopeMetaC,
@@ -335,7 +335,7 @@ pub fn sift_rs_f2a_scope_ring_excl_mask_ord(
         Err(e) => Err(e),
     }
 }
-pub unsafe fn sift_rs_f2a_scope_ring_excl_mask(
+pub(in crate::cube) fn sift_rs_f2a_scope_ring_excl_mask(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,

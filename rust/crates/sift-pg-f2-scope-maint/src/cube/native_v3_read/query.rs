@@ -59,7 +59,7 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes_need(
         sift_rs_f2a_v3_days_cubes_mask(m, key_ord, excl_mode, lo_day, hi_day, meas_mask, day, has, ok_out)
     }
 }
-pub unsafe fn sift_rs_f2a_v3_days_cubes(
+pub(in crate::cube) fn sift_rs_f2a_v3_days_cubes(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     excl_mode: bool,

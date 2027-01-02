@@ -360,7 +360,7 @@ pub fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJob<'_>) 
         map.entries.iter().zip(ids).all(|(p, id)| p.part_gen == 0 || dirty.binary_search(id).is_ok())
     }
 }
-pub unsafe fn sift_rs_f2a_plan_drops_part_local(
+pub(in crate::cube) fn sift_rs_f2a_plan_drops_part_local(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     p: &mut SiftCubeKeyPlanC,

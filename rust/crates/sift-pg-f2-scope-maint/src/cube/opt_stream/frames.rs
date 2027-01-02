@@ -119,7 +119,7 @@ pub fn opt_stream_verify(sec: Section<'_>, opt_dir: Section<'_>, magic: u32) -> 
     }
     Ok(limit - off <= padding)
 }
-pub unsafe fn sift_opt_dset_present_mask(a: &SiftScopeCubeAccC) -> u8 {
+pub(in crate::cube) fn sift_opt_dset_present_mask(a: &SiftScopeCubeAccC) -> u8 {
     unsafe {
         let (ar, mut mask) = (a, 0u8);
         for d in 0..usize::from(ar.shape.ndsets) {
@@ -174,7 +174,7 @@ pub(crate) fn put_dset_frame_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, prese
         |sub, d| put_one_dset_vec(sub, a, d as u32),
     );
 }
-pub unsafe fn sift_opt_get_one_dset(
+pub(in crate::cube) fn sift_opt_get_one_dset(
     cr: &mut WireCursor<'_>,
     a: &mut SiftScopeCubeAccC,
     d: u32,
@@ -232,13 +232,12 @@ pub(super) fn read_sub_lens(c: &mut WireCursor<'_>, mask: u16, n: u32, sub_len: 
     }
     !c.bad
 }
-pub unsafe fn sift_opt_get_dset_frame(
+pub(in crate::cube) fn sift_opt_get_dset_frame(
     frame: &[u8],
     ar: &mut SiftScopeCubeAccC,
     expect_mask: u8,
     want_mask: u8,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
         let ndsets = u32::from(ar.shape.ndsets);
         let mut c = WireCursor::new(&frame);
         let mask = c.get_u8();
@@ -252,7 +251,6 @@ pub unsafe fn sift_opt_get_dset_frame(
         for_each_masked_subframe(&mut c, u16::from(mask), u16::from(want_mask), ndsets, &sub_len, |d, sub| {
             sift_opt_get_one_dset(sub, ar, d, true)
         })
-    }
 }
 pub(super) fn for_each_masked_subframe(
     c: &mut WireCursor<'_>,
