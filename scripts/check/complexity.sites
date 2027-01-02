@@ -1,2 +1,2 @@
 # rule	path	function	fingerprint	reviewed bound
-lookup-walk	postgres/buf/derived/rel.c	sift_pdl_pg_find_base	e3b0c44298fc1c14	DependDependerIndexId restricts the cursor by classid and objid to dependencies of this index.
+lookup-walk	postgres/buf/derived/pack.c	sift_pdl_pg_find_base	e3b0c44298fc1c14	DependDependerIndexId restricts the cursor by classid and objid to dependencies of this index.

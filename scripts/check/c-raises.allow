@@ -16,7 +16,6 @@ MakeSingleTupleTableSlot
 MemoryContextAlloc
 MemoryContextDelete
 MemoryContextReset
-PushActiveSnapshot
 ReadNextFullTransactionId
 RegisterSnapshot
 RelationGetIndexExpressions

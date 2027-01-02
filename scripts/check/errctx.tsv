@@ -9,7 +9,6 @@ postgres/am/col/granule.c	postgres/am/col/jitter.c
 postgres/am/scope/memo.c	postgres/am/col/jitter.c
 postgres/rt/session.c	-
 postgres/am/col/jitter.c	postgres/am/col/jitter.c
-postgres/buf/derived/rel.c	postgres/buf/page/write.c
 postgres/buf/scope/options.c	-
 postgres/rt/err.c	postgres/buf/page/write.c
 postgres/plan/path/rel.c	-

@@ -26,7 +26,7 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts as sift_host_preagg_check_interrupts;
 pub(crate) fn sift_host_preagg_fail_corrupt(msg: &core::ffi::CStr) -> ! {
-    pg_call(|| sift_pdl_pg_fail_corrupt(msg.as_ptr()));
+    pg_call(|| Err::<(), _>(SiftError::corrupt_data(msg.to_string_lossy())));
     sift_pg_base::guard::diverge_abort("sift_host_preagg_fail_corrupt")
 }
 #[cfg(feature = "testing")]
