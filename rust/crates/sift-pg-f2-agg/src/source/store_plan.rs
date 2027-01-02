@@ -8,6 +8,7 @@ use crate::leaf::pg_req::{
     sift_f2as_node_info, sift_f2as_op_properties, sift_f2as_pg_phase, sift_f2as_private_strategy,
     sift_f2as_reset_context, sift_f2as_type_layout, sift_f2as_type_oid,
 };
+use crate::preagg::core::views::{StoreView, ValidMut};
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -33,10 +34,9 @@ const _: () = {
     assert!(core::mem::offset_of!(CSiftPartTailView, ncd_entries) == 232);
     assert!(size_of::<CSiftParPlan>() == 56);
 };
-struct F2AsUnitList {
-    stream: *mut c_void,
-    out: *mut CSiftParPlan,
-    cap: u32,
+enum PlanUnits<'a> {
+    Stream(&'a mut CPlanStream),
+    Buffered { out: &'a mut CSiftParPlan, cap: u32 },
 }
 #[inline]
 fn par_part_est_work(d: &CSiftPartDesc, ngran: u32) -> u64 {
@@ -48,7 +48,7 @@ fn par_part_est_work(d: &CSiftPartDesc, ngran: u32) -> u64 {
 }
 unsafe fn f2as_excl_add_part_units(
     s: &mut CSiftStoreScan,
-    u: &mut F2AsUnitList,
+    units: &mut PlanUnits<'_>,
     e: &CSiftPartitionEntry,
     d: *const CSiftPartDesc,
     tv: &CSiftPartTailView,
@@ -56,9 +56,7 @@ unsafe fn f2as_excl_add_part_units(
     cd_view_off: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut p_ref = MaybeUninit::<CSiftParPartRef>::zeroed();
-        let rp = p_ref.as_mut_ptr();
-        let rpr = &mut *rp;
+        let mut rpr: CSiftParPartRef = sift_pg_base::zero::FromZeros::new_zeroed();
         let scan = &mut *s;
         let desc_ref = &*d;
         sift_pg_base::guard::copy_opt(d, (&raw mut rpr.desc).cast(), 1);
@@ -66,7 +64,7 @@ unsafe fn f2as_excl_add_part_units(
         sift_f2as_pg_phase(12);
         pg_try(|eb| {
             scan::sift_pg_f2scan_par_part_ref_set_entry(
-                rp.cast(),
+                ptr::from_mut(&mut rpr).cast(),
                 crate::common::host_arg(e),
                 crate::common::host_arg(tv),
                 version,
@@ -116,14 +114,13 @@ unsafe fn f2as_excl_add_part_units(
         };
         let items = spans.items;
         let result = (|| -> Result<(), SiftError> {
-            if u.stream.is_null() {
-                let out = &mut *u.out;
+            if let PlanUnits::Buffered { out, cap } = units {
                 let need = out.nrefs + nspans.max(0) as u32;
-                if need > u.cap {
-                    u.cap = (u.cap * 2).max(need);
+                if need > *cap {
+                    *cap = (*cap * 2).max(need);
                     let new_ptr = sift_pg_base::pg::gateway::repalloc_checked(
                         out.refs.cast(),
-                        u.cap as usize * size_of::<CSiftParPartRef>(),
+                        *cap as usize * size_of::<CSiftParPartRef>(),
                     )?;
                     out.refs = new_ptr.cast();
                 }
@@ -134,14 +131,21 @@ unsafe fn f2as_excl_add_part_units(
                 rpr.g_base = pair[0];
                 rpr.hdr.ngranules = ng;
                 rpr.hdr.est_work = par_part_est_work(desc_ref, ng);
-                if !u.stream.is_null() {
-                    pg_try(|eb| scan::sift_pg_f2scan_f2_stream_ref(u.stream.cast(), rp.cast(), eb))?;
-                } else {
-                    let out = &mut *u.out;
-                    let refs = out.refs.cast::<CSiftParPartRef>();
-                    let nrefs = out.nrefs;
-                    sift_pg_base::guard::copy_opt(rp, refs.add(nrefs as usize), 1);
-                    out.nrefs = nrefs + 1;
+                match units {
+                    PlanUnits::Stream(stream) => {
+                        pg_try(|eb| {
+                            scan::sift_pg_f2scan_f2_stream_ref(
+                                ptr::from_mut(*stream).cast(),
+                                ptr::from_mut(&mut rpr).cast(),
+                                eb,
+                            )
+                        })?;
+                    }
+                    PlanUnits::Buffered { out, .. } => {
+                        let refs = out.refs.cast::<CSiftParPartRef>();
+                        refs.add(out.nrefs as usize).write(rpr);
+                        out.nrefs += 1;
+                    }
                 }
             }
             Ok(())
@@ -204,13 +208,12 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
         };
         let hcd = part_tail_view.has_col_delta;
         if sift_store_part_wanted(scan, hcd, &*d_use, &dirty) {
-            let mut u = F2AsUnitList { stream, out: ptr::null_mut(), cap: 0 };
-            let cd_off = (*stream.cast::<CPlanStream>()).cd_view_off;
-            {
-                pg_global::result(|| {
-                    f2as_excl_add_part_units(&mut *arg.cast(), &mut u, &*e.cast(), d_use, &*tv.cast(), 0, cd_off)
-                });
-            }
+            let stream_ref = &mut *stream.cast::<CPlanStream>();
+            let cd_off = stream_ref.cd_view_off;
+            let mut units = PlanUnits::Stream(stream_ref);
+            pg_global::result(|| {
+                f2as_excl_add_part_units(&mut *arg.cast(), &mut units, &*e.cast(), d_use, &*tv.cast(), 0, cd_off)
+            });
         }
     }
 }
@@ -219,15 +222,12 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: &mut CSiftStoreScan, out: *mut c_void
         let scan = &mut *s;
         let out = out.cast::<CSiftParPlan>();
         sift_f2as_pg_phase(13);
-        let mut u = F2AsUnitList { stream: ptr::null_mut(), out, cap: 16 };
         let refs = call_eb(|eb| f2_palloc_in(ptr::null_mut(), 16 * size_of::<CSiftParPartRef>(), false, eb))?;
-
         sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftParPlan>()).fill(0);
-        {
-            let out_r = &mut *out;
-            out_r.refs = refs;
-            out_r.ref_bytes = size_of::<CSiftParPartRef>();
-        }
+        let out_r = &mut *out;
+        out_r.refs = refs;
+        out_r.ref_bytes = size_of::<CSiftParPartRef>();
+        let mut units = PlanUnits::Buffered { out: out_r, cap: 16 };
         let o = &*scan.o;
         let rel: *mut HostRel = o.rel;
         let snap: *mut sift_abi::HostSnap = o.snap;
@@ -287,7 +287,6 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: &mut CSiftStoreScan, out: *mut c_void
         {
             let mver = plan.manifest_version();
             for (i, (e_ref, tv_ref)) in plan.partitions().iter().zip(plan.tails().iter()).enumerate() {
-                let (e, tv) = (ptr::from_ref(e_ref), ptr::from_ref(tv_ref));
                 let mut dirty = [false; 2];
                 sift_store_partition_dirty(tv_ref, &mut dirty);
                 if !sift_store_partition_in_window(s, tv_ref, e_ref, &dirty) {
@@ -299,28 +298,26 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: &mut CSiftStoreScan, out: *mut c_void
                 let parts_vec = plan.parts_vec(&*rel, i)?;
 
                 for lp_ref in &parts_vec {
-                    let lp = ptr::from_ref(lp_ref);
                     if sift_store_part_wanted(s, hcd, lp_ref, &dirty) {
                         if cd_view_off == 0 && ncd > 0 {
                             let mut cr_oid0: u32 = Default::default();
                             pg_try(|eb| {
                                 sift_pg_table::cd::api::sift_rs_cdview_append(
                                     (&raw mut shared).cast(),
-                                    tv.cast(),
+                                    ptr::from_ref(tv_ref).cast(),
                                     &raw mut cr_oid0,
                                     eb,
                                 )
                             })?;
                             cd_view_off = cr_oid0;
                         }
-                        f2as_excl_add_part_units(s, &mut u, &*e, lp, &*tv, mver, cd_view_off)?;
+                        f2as_excl_add_part_units(s, &mut units, e_ref, lp_ref, tv_ref, mver, cd_view_off)?;
                     }
                 }
             }
         }
-        let out_r = &mut *out;
-        out_r.staged_dead = shared.data.cast();
-        out_r.nstaged = shared.len.max(0) as u32 / 8;
+        (*out).staged_dead = shared.data.cast();
+        (*out).nstaged = shared.len.max(0) as u32 / 8;
     }
     Ok(())
 }
@@ -368,11 +365,9 @@ const _: () = {
     assert!(core::mem::offset_of!(sift_pg_table::types::CSiftF2Store, opfamily) == 392);
     assert!(core::mem::offset_of!(sift_pg_table::types::CSiftF2Store, headerless) == 275);
 };
-unsafe fn f2as_excl_fill_preds(
-    rel: &HostRel,
-    store: &sift_pg_table::types::CSiftF2Store,
-    q: &mut CSiftStoreQuals,
-) -> Result<(), SiftError> {
+type StoreQualsMut<'a> = ValidMut<'a, CSiftStoreQuals>;
+fn f2as_excl_fill_preds(rel: &HostRel, store: StoreView<'_>, q: StoreQualsMut<'_>) -> Result<(), SiftError> {
+    let q = q.0;
     unsafe {
         let rr_fields = crate::common::relation_fields(rel)?;
         let st = store;
@@ -407,24 +402,23 @@ unsafe fn f2as_excl_fill_preds(
     }
     Ok(())
 }
-unsafe fn f2as_excl_key_of_op(
-    store: &sift_pg_table::types::CSiftF2Store,
+fn f2as_excl_key_of_op(
+    store: StoreView<'_>,
     opno: u32,
     collid: u32,
     flags: c_int,
-    var_n: *const c_void,
-    operand: *const c_void,
-    out_sk: *mut ScanKeyData,
+    var_n: Option<&sift_abi::PgNode>,
+    operand: Option<&sift_abi::PgNode>,
+    sk: &mut ScanKeyData,
 ) -> Result<(), SiftError> {
     unsafe {
-        let vr = crate::scan::zones_dyn::read_node(crate::common::host_arg::<_, sift_abi::PgNode>(var_n).as_ref())?;
+        let vr = crate::scan::zones_dyn::read_node(var_n)?;
         let attno = vr.attribute as i16;
-        sift_pg_base::guard::opt_slice_mut(out_sk.cast::<u8>(), size_of::<ScanKeyData>()).fill(0);
-        let sk = &mut *out_sk;
+        sift_pg_base::guard::opt_slice_mut(ptr::from_mut(sk).cast::<u8>(), size_of::<ScanKeyData>()).fill(0);
         sk.sk_flags = flags;
         sk.sk_attno = attno;
         sk.sk_collation = collid;
-        let or = crate::scan::zones_dyn::read_node(crate::common::host_arg::<_, sift_abi::PgNode>(operand).as_ref())?;
+        let or = crate::scan::zones_dyn::read_node(operand)?;
         if or.kind == 4 {
             sk.sk_argument = or.datum as usize;
             if or.is_null {
@@ -437,7 +431,11 @@ unsafe fn f2as_excl_key_of_op(
         let (strat, rt) = if sr_st == 0 {
             let mut pr = expr::F2AsPrivateStrategy { operator: opno, type_id: opf, ..Default::default() };
             pg_try(|eb| sift_f2as_private_strategy(&mut pr, eb))?;
-            let mut er = expr::F2AsTypeOid { kind: 1, node: crate::common::host_arg(operand), ..Default::default() };
+            let mut er = expr::F2AsTypeOid {
+                kind: 1,
+                node: operand.map_or(ptr::null_mut(), |n| ptr::from_ref(n).cast_mut().cast()),
+                ..Default::default()
+            };
             pg_try(|eb| sift_f2as_type_oid(&mut er, eb))?;
             (pr.strategy, er.result)
         } else {
@@ -466,7 +464,7 @@ pub unsafe fn sift_r3_pg_store_key_preds(
         out_r.keys = crate::common::host_arg(keys);
         out_r.nkeys = nkeys;
         out_r.cx = context.cast();
-        f2as_excl_fill_preds(rel, store, out_r)?;
+        f2as_excl_fill_preds(rel, StoreView::new(store), StoreQualsMut::new(out_r))?;
     }
     Ok(())
 }
@@ -501,7 +499,15 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
                 let a0 = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
                 let a1 = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
                 let flags = if nr.kind == 8 { SK_SEARCHARRAY } else { 0 };
-                f2as_excl_key_of_op(&*store, nr.identifier, nr.metadata, flags, a0, a1, sk)?;
+                f2as_excl_key_of_op(
+                    StoreView::new(&*store),
+                    nr.identifier,
+                    nr.metadata,
+                    flags,
+                    a0.cast::<sift_abi::PgNode>().as_ref(),
+                    a1.cast::<sift_abi::PgNode>().as_ref(),
+                    &mut *sk,
+                )?;
                 a1
             };
             if !opnd.is_null() {
@@ -593,7 +599,7 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
                 sk.sk_flags = cur_fl & !SK_ISNULL;
             }
         }
-        f2as_excl_fill_preds(&*rel, &*store, qr)?;
+        f2as_excl_fill_preds(&*rel, StoreView::new(&*store), StoreQualsMut::new(qr))?;
     }
     Ok(())
 }

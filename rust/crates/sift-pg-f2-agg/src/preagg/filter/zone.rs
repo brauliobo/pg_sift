@@ -8,7 +8,7 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
 };
-pub(crate) unsafe fn filter_pred_leaf(
+pub(crate) fn filter_pred_leaf(
     plan: &CSiftAggSpec,
     first: impl FnOnce(c_int) -> Option<c_int>,
     defs: &[SiftColDef],
@@ -44,7 +44,7 @@ pub(crate) unsafe fn filter_pred_leaf(
         }
     }
 }
-pub unsafe fn sift_agg_filter_pred_zone_match(
+pub fn sift_agg_filter_pred_zone_match(
     def: &SiftColDef,
     leaf: c_int,
     pi: &CSiftPred,
@@ -147,15 +147,15 @@ fn any_group(preds: &[CSiftPred], check: impl Fn(&CSiftPred) -> Result<bool, Sif
     }
     Ok(false)
 }
-pub(super) unsafe fn clause_provable(
+pub(super) fn clause_provable(
     plan: &CSiftAggSpec,
     first: impl Fn(c_int) -> Option<c_int>,
     defs: &[SiftColDef],
     preds: &[CSiftPred],
 ) -> Result<bool, SiftError> {
-    any_group(preds, |p| Ok(unsafe { filter_pred_leaf(plan, &first, defs, p) }.is_some()))
+    any_group(preds, |p| Ok(filter_pred_leaf(plan, &first, defs, p).is_some()))
 }
-unsafe fn clause_empty(
+fn clause_empty(
     pa: &CSiftAggPreagg,
     f: &SiftPreaggFcols,
     defs: &[SiftColDef],
@@ -172,10 +172,7 @@ unsafe fn clause_empty(
         })
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_residual_empty(
-    pa: &CSiftAggPreagg,
-    o: &GranuleOffer<'_>,
-) -> Result<bool, SiftError> {
+pub(crate) fn sift_agg_preagg_residual_empty(pa: &CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         let mut mask = pa.pb.residual_fclause_mask;
         if mask == 0 {
@@ -204,11 +201,11 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_residual_frac(
+pub(crate) fn sift_agg_preagg_residual_frac(
     pa: &CSiftAggPreagg,
     heap: &HostRel,
     base: Option<&HostRel>,
-    store: Option<&sift_pg_table::types::CSiftF2Store>,
+    store: Option<crate::preagg::core::views::StoreView<'_>>,
     mask: u64,
 ) -> Result<f64, SiftError> {
     if mask == 0 {
@@ -218,7 +215,7 @@ pub(crate) unsafe fn sift_agg_preagg_residual_frac(
         let (Some(f), Some(base), Some(store)) = (pa.fc.cast::<SiftPreaggFcols>().as_ref(), base, store) else {
             return Ok(1.0);
         };
-        sift_f2e_pg_residual_sample_frac(heap, base, store, mask, |defs, section, g, nrows, idx| {
+        sift_f2e_pg_residual_sample_frac(heap, base, store.raw(), mask, |defs, section, g, nrows, idx| {
             clause_empty(pa, f, defs, idx, |leaf| {
                 Ok(crate::abi_readers::read_zone_at(base, section, leaf, g)?.map(|z| (z, nrows)))
             })

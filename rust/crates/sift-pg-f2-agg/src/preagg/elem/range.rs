@@ -32,7 +32,7 @@ impl MatchRows {
     ///
     /// # Safety
     /// `cx` is valid, and the caller puts `EMPTY` here when it resets or deletes the context.
-    pub(crate) unsafe fn reserve(&mut self, cx: Option<&HostMemCtx>, need: usize) -> Result<(), SiftError> {
+    pub(crate) fn reserve(&mut self, cx: Option<&HostMemCtx>, need: usize) -> Result<(), SiftError> {
         if need > self.cap as usize {
             // SAFETY: the caller promises the context.
             let rows = call_eb(|eb| unsafe {
@@ -136,11 +136,10 @@ fn ends_month(day: i64) -> bool {
 pub(crate) fn whole_months(dim: StarDimView<'_>) -> bool {
     (0..dim.nperiods()).all(|r| dim.period(r).is_some_and(|p| starts_month(p.lo) && ends_month(p.hi)))
 }
-pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: *const CSiftStarDim) -> bool {
-    // SAFETY: C passes null or a finished table.
-    unsafe { dim.as_ref().map(StarDimView::new) }.is_none_or(whole_months)
+pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: Option<&CSiftStarDim>) -> bool {
+    dim.map(StarDimView::new).is_none_or(whole_months)
 }
-pub unsafe fn sift_agg_preagg_load_range_zone(
+pub fn sift_agg_preagg_load_range_zone(
     o: &GranuleOffer<'_>,
     phys: c_int,
     pb: &mut CSiftPreaggPredBind,
@@ -200,7 +199,7 @@ pub enum PeriodMatch {
 ///
 /// # Safety
 /// `cx` is valid and outlives `rows` and the zones of `pb`; the offer describes an open part.
-pub(crate) unsafe fn match_periods(
+pub(crate) fn match_periods(
     or: &GranuleOffer<'_>,
     cx: Option<&HostMemCtx>,
     dim: StarDimView<'_>,
@@ -225,13 +224,11 @@ pub(crate) unsafe fn match_periods(
     if dim.nperiods() == 0 {
         return Ok(Some(PeriodMatch::Rows(0)));
     }
-    let Some(zone) = (unsafe { sift_agg_preagg_load_range_zone(or, phys, pb)? }) else { return Ok(None) };
+    let Some(zone) = sift_agg_preagg_load_range_zone(or, phys, pb)? else { return Ok(None) };
     if zone.flags & SIFT_ZONE_NONE != 0 {
         return Ok(Some(PeriodMatch::Rows(0)));
     }
-    unsafe {
-        rows.reserve(cx, dim.nperiods())?;
-    }
+    rows.reserve(cx, dim.nperiods())?;
     let (zmin, zmax) = (zone.min_bits as i64, zone.max_bits as i64);
     let mut touching = dim.periods().filter(|p| p.overlaps(zmin, zmax));
     if touching.all(|p| zone.nnull == 0 && p.covers(zmin, zmax)) {

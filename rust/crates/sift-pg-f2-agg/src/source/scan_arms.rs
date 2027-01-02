@@ -20,7 +20,6 @@ use sift_abi::col::{
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::CSiftAggScanArm;
-use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_bound;
 use sift_pg_agg_exec::filter_eval::{CSiftClause, CSiftPred};
 use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort;
 use sift_pg_agg_plan::plan::consts::SIFT_CLAUSE_MAX_PREDS;
@@ -161,14 +160,12 @@ pub unsafe extern "C" fn sift_r3_rs_arms_consume(
         result_to_status(err, (*s).consume_arm(&batch, a.off, a.n))
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_arms_sink(
-    arg: *mut c_void,
-    b_ptr: *const CF2Batch,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { result_to_status(err, consume_arms(&mut *arg.cast(), &*b_ptr)) }
+type BatchRef<'a> = crate::preagg::core::views::ValidRef<'a, CF2Batch>;
+pub unsafe extern "C" fn sift_r3_rs_arms_sink(arg: *mut c_void, b_ptr: &CF2Batch, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { result_to_status(err, consume_arms(&mut *arg.cast(), BatchRef::new(b_ptr))) }
 }
-unsafe fn consume_arms(a: &mut ArmsCtx<'_>, b: &CF2Batch) -> Result<(), SiftError> {
+fn consume_arms(a: &mut ArmsCtx<'_>, b: BatchRef<'_>) -> Result<(), SiftError> {
+    let b = b.0;
     unsafe {
         let narms = (*a.cohort.cast::<CSiftAggFuseCohort>()).narms.max(0) as usize;
         let lead = a.s;
@@ -200,9 +197,9 @@ unsafe fn consume_arms(a: &mut ArmsCtx<'_>, b: &CF2Batch) -> Result<(), SiftErro
         result
     }
 }
-unsafe fn gate_pred_to_col(
+fn gate_pred_to_col(
     spec: &sift_abi::handles::SiftAggSpec,
-    first: *const c_int,
+    first: &[c_int],
     schema: &CSiftColSchema,
     pred: &CSiftPred,
     out: &mut CColPred,
@@ -210,7 +207,7 @@ unsafe fn gate_pred_to_col(
     unsafe {
         let Some(leaf) = crate::preagg::filter::zone::filter_pred_leaf(
             &*ptr::from_ref(spec).cast(),
-            |att| Some(*first.offset(att as isize)),
+            |att| first.get(att as usize).copied(),
             crate::leaf::ops::schema_defs(ptr::from_ref(schema).cast()),
             pred,
         ) else {
@@ -260,23 +257,22 @@ unsafe fn gate_pred_to_col(
         Ok(true)
     }
 }
-unsafe fn arms_zones(
+fn arms_zones(
     a: &ArmsCtx<'_>,
-    arms: *const CSiftAggScanArm,
+    arms: &[CSiftAggScanArm],
     host: &HostRel,
     schema: &CSiftColSchema,
-    first: *const c_int,
+    first: &[c_int],
     nzones: &mut c_int,
 ) -> Result<*const CSiftColPrune, SiftError> {
-    let agg_scan_arm = arms;
     unsafe {
-        let narms = ((*a.cohort.cast::<CSiftAggFuseCohort>()).narms).max(0) as usize;
+        let narms = arms.len();
         if narms == 1 {
             let s0 = &*a.s;
             let zones = crate::scan::zones::zone_tests_impl(
                 s0.spec,
                 host,
-                (*agg_scan_arm).star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
+                arms[0].star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
                 s0.stats.as_ptr().as_mut(),
             )?;
             *nzones = zones.len() as c_int;
@@ -284,7 +280,7 @@ unsafe fn arms_zones(
         }
         let per_arm = alloc_typed::<CSiftColPrune>(narms, true)?;
         for (i, prune) in opt_slice_mut(per_arm, narms).iter_mut().enumerate() {
-            let (si, arm_i) = (&*a.s.add(i), &*agg_scan_arm.add(i));
+            let (si, arm_i) = (&*a.s.add(i), &arms[i]);
             let az = crate::scan::zones::zone_tests_impl(
                 si.spec,
                 host,
@@ -389,8 +385,10 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
         if store.is_null() {
             return Ok(());
         }
-        let (schema, first) = ((*store).schema, (*store).att_first);
+        let schema = (*store).schema;
+        let first = opt_slice((*store).att_first, (*store).natts.max(0) as usize + 1);
         let narms = ((*cohort.cast::<CSiftAggFuseCohort>()).narms).max(0) as usize;
+        let arms_slice = opt_slice(agg_scan_arm, narms);
         let scans = palloc_aligned_in_checked(ptr::null_mut(), narms.max(1) * size_of::<CAggScan<'_>>(), 64, true)?
             .cast::<CAggScan<'_>>();
         let mut a = ArmsCtx { s: scans, cohort, b: ptr::null(), off: 0, n: 0, n_live: 0, live: [0; VEC_WORDS] };
@@ -453,7 +451,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             }
             if sq.possible {
                 let mut nzones = 0i32;
-                let zones = arms_zones(&a, arms.cast(), host, &*schema, first, &mut nzones)?;
+                let zones = arms_zones(&a, arms_slice, host, &*schema, first, &mut nzones)?;
                 let want_dict = opt_slice(scans, narms).iter().any(|scan| scan.rows.is_some() || scan.members);
                 let mut tdict = Vec::new();
                 if want_dict {
@@ -482,7 +480,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                 };
                 sift_pg_f2_storage::storage::store::scan::scan_table(
                     &o,
-                    |batch| consume_arms(&mut a, batch),
+                    |batch| consume_arms(&mut a, BatchRef::new(batch)),
                     None,
                     || {},
                 )?;
@@ -494,7 +492,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             let router = call_eb(|eb| sift_f2as_pg_agg_scope_router(spec0, eb))?;
             (*lead).router = router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref();
             let mut nzones = 0i32;
-            let zones = arms_zones(&a, arms.cast(), host, &*schema, first, &mut nzones)?;
+            let zones = arms_zones(&a, arms_slice, host, &*schema, first, &mut nzones)?;
             call_eb(|eb| {
                 sift_f2as_pg_agg_arms_scan_run(
                     lead.cast(),
@@ -527,14 +525,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_set_rows_bound(
     scan: &sift_abi::HostIndexScan,
 ) -> Result<(), SiftError> {
     unsafe {
-        let col = crate::scan::fill::scan::sift_f2_agg_rows_bound_leaf(&*s.cast());
-        if col >= 0 {
-            let s = &*s.cast::<CAggScan<'_>>();
-            let cols = &s.cols[..col as usize];
-            let sink_leaf = cols.iter().filter(|c| c.leaf >= 0).count() as c_int;
-            let rows = s.rows.map_or(core::ptr::null_mut(), |h| h.as_ptr());
-            let bound = sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(rows.cast()))
-                .map_or(core::ptr::null(), |bound| bound.as_ptr());
+        let s = &*s.cast::<CAggScan<'_>>();
+        if let Some((col, bound)) = crate::source::table_arms::scan_rows_bound(s) {
+            let sink_leaf = s.cols[..col].iter().filter(|c| c.leaf >= 0).count() as c_int;
             call_eb(|eb| sift_f2as_pg_agg_scan_set_bound(scan.as_ptr(), sink_leaf, bound.cast(), eb))?;
         }
     }

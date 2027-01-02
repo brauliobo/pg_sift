@@ -60,7 +60,7 @@ pub fn sift_agg_preagg_rebind_list_dicts(
         }
     }
 }
-pub unsafe fn sift_agg_preagg_dim_dicts(
+pub fn sift_agg_preagg_dim_dicts(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     dict: &mut [CSiftKeyDict],
@@ -96,7 +96,7 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_dist_dict(
+pub(crate) fn sift_agg_preagg_dist_dict(
     o: &GranuleOffer<'_>,
     leaf: c_int,
     kind: u32,
@@ -125,10 +125,10 @@ pub unsafe fn sift_agg_preagg_dict_str_vec(
     code_key: i64,
     n: u32,
 ) -> Result<(), SiftError> {
-    unsafe { put_dict_vals(v, dict, &[code_key], n as usize) }
+    put_dict_vals(v, dict, &[code_key], n as usize)
 }
 #[inline]
-pub(crate) unsafe fn put_dict_vals(
+pub(crate) fn put_dict_vals(
     v: &CSiftVec,
     dict: Option<&CSiftKeyDict>,
     vals: &[i64],
@@ -189,7 +189,7 @@ fn is_nullflag_pred(o: &GranuleOffer<'_>, cd: &CSiftPreaggCubeDesc, nf_dim: usiz
     let phys = o.leaf(p.col);
     d.lanes <= 1 && d.parent < 0 && d.lane == 0 && c_int::from(cd.dim_leaf[nf_dim]) == phys
 }
-pub unsafe fn sift_agg_preagg_bind_nullflag_preds(
+pub fn sift_agg_preagg_bind_nullflag_preds(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     preds: &[SiftColPred],

@@ -18,6 +18,7 @@ pub mod source_ledger;
 pub(crate) mod source_live;
 pub(crate) mod stored;
 pub(crate) mod stored_live;
+pub(crate) mod views;
 use crate::common::host_free_ptr;
 use crate::preagg::dist::bind::sift_agg_preagg_find_cal_dim;
 use crate::preagg::elem::dicts::sift_agg_preagg_find_dist;
@@ -114,7 +115,7 @@ pub fn sift_agg_dict_gen(host: Option<&sift_abi::HostRel>, part_gen: u64) -> u64
     let Some(host) = host.filter(|_| part_gen != 0) else { return 0 };
     preagg_dict_gen(host.oid(), part_gen)
 }
-pub(super) unsafe fn preagg_begin_inner(
+pub(super) fn preagg_begin_inner(
     sr: &CSiftAggSpec,
     group: Option<ptr::NonNull<SiftAggGroup>>,
     first: Option<ptr::NonNull<c_int>>,
@@ -175,7 +176,8 @@ pub(super) unsafe fn preagg_begin_inner(
         par.stored_nquals = par.nquals;
         par.stored_nqual_leaves = par.nqual_leaves;
         par.stored_quals_unusable = par.quals_unusable;
-        par.fc = sift_agg_preagg_fcols_begin(sr)?.map_or(ptr::null_mut(), |f| f.as_ptr().cast());
+        par.fc =
+            sift_agg_preagg_fcols_begin(views::AggSpecView::new(sr))?.map_or(ptr::null_mut(), |f| f.as_ptr().cast());
         par.first = first;
         par.spec = spec;
         par.group = g;
@@ -260,17 +262,20 @@ pub unsafe extern "C" fn sift_agg_preagg_begin(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: *mut CSiftAggPreagg, g: *mut SiftAggGroup) {
-    unsafe {
-        let par = &mut *pa;
-        par.group = g.cast();
-        sift_agg_totals_set_group(par.totals.cast(), g.cast());
+pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: Option<&mut CSiftAggPreagg>, g: Option<&mut SiftAggGroup>) {
+    if let Some(par) = pa {
+        let gp = g.map_or(ptr::null_mut(), ptr::from_mut);
+        par.group = gp.cast();
+        sift_agg_totals_set_group(
+            unsafe { par.totals.cast::<crate::source::totals::SiftAggTotals>().as_mut() },
+            gp.cast(),
+        );
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_set_star(pa: *mut CSiftAggPreagg, star: *const SiftAggStarRun) {
     unsafe { (*pa).star = star.cast() };
 }
-unsafe fn report_and_advise(par: &CSiftAggPreagg) -> Result<(), SiftError> {
+fn report_and_advise(par: &CSiftAggPreagg) -> Result<(), SiftError> {
     par.misses.report()?;
     let rel = par.misses.relid();
     for miss in par.misses.seen() {
@@ -289,10 +294,10 @@ unsafe fn report_and_advise(par: &CSiftAggPreagg) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) unsafe fn preagg_end_inner(par: &mut CSiftAggPreagg) -> Result<(), SiftError> {
+pub(crate) fn preagg_end_inner(par: &mut CSiftAggPreagg) -> Result<(), SiftError> {
     unsafe {
         let reported = report_and_advise(par);
-        let totals = sift_agg_totals_end(par.totals.cast());
+        let totals = sift_agg_totals_end(par.totals.cast::<crate::source::totals::SiftAggTotals>().as_mut());
         par.totals = ptr::null_mut();
         let stored = close_stored_inner(par);
         let mut first_err = reported.and(totals).and(stored).err();
@@ -311,29 +316,31 @@ pub(crate) unsafe fn preagg_end_inner(par: &mut CSiftAggPreagg) -> Result<(), Si
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_finish(
-    pa: *mut CSiftAggPreagg,
-    spec: *const CSiftAggSpec,
-    index: *const sift_abi::HostRel,
+    pa: Option<&mut CSiftAggPreagg>,
+    spec: Option<&CSiftAggSpec>,
+    index: Option<&sift_abi::HostRel>,
     elig: bool,
     scanned: u64,
 ) {
     unsafe {
         run_pg_res((), || {
-            if let Some(par) = pa.as_mut() {
+            if let Some(par) = pa {
                 return preagg_end_inner(par);
             }
-            if !elig || index.is_null() || scanned == 0 || spec.is_null() {
+            let (Some(sr), Some(index)) = (spec, index) else {
+                return Ok(());
+            };
+            if !elig || scanned == 0 {
                 return Ok(());
             }
-            let sr = &*spec;
             let cubeable = sift_agg_spec_cubeable(sr, sr.derived_preagg != 0, true, true);
             let slug = preagg_finish_slug(sr.tid_range, sr.nfilters, cubeable);
-            sift_stats_rollup_miss((*index).oid(), Some(slug), false, 1, scanned as i64);
+            sift_stats_rollup_miss(index.oid(), Some(slug), false, 1, scanned as i64);
             pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, scanned)
         });
     }
 }
-pub(crate) unsafe fn bind_cube(
+pub(crate) fn bind_cube(
     par: &CSiftAggPreagg,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -530,7 +537,13 @@ pub(crate) unsafe fn bind_cube(
             }
         }
         if elements
-            && !sift_agg_preagg_bind_map(sr, sift_pg_base::guard::opt_slice(par.agg_leaf, sr.calls.len()), o, cd, pbr)?
+            && !sift_agg_preagg_bind_map(
+                par.spec_view(),
+                sift_pg_base::guard::opt_slice(par.agg_leaf, sr.calls.len()),
+                o,
+                cd,
+                pbr,
+            )?
         {
             return Ok(-1);
         }

@@ -156,7 +156,7 @@ pub fn sift_preagg_bind_save_layout(layout: &mut CSiftPreaggBindLayout, part: Op
         layout.cube[..n].copy_from_slice(&part.cube[..n]);
     }
 }
-pub unsafe fn sift_agg_preagg_visible_parts(
+pub fn sift_agg_preagg_visible_parts(
     heap: &HostRel,
     base: &HostRel,
     snap: Option<&sift_abi::HostSnap>,
@@ -211,7 +211,7 @@ pub unsafe fn sift_agg_preagg_visible_parts(
         ))
     }
 }
-unsafe fn stored_candidates_inner(
+fn stored_candidates_inner(
     heap: &HostRel,
     preferred: u32,
     veto: Option<&sift_abi::PgList>,
@@ -250,13 +250,13 @@ pub unsafe extern "C" fn sift_preagg_stored_candidates(
         })
     }
 }
-pub(crate) unsafe fn stored_can_open_inner(
+fn stored_can_open_inner<'index>(
     heap: &HostRel,
     base: &HostRel,
-    derived: &HostRel,
+    derived: &'index HostRel,
     fact_quals: Option<&sift_abi::PgList>,
     group_leaf: c_int,
-) -> Result<Option<(CSiftDerivedBase, ptr::NonNull<CSiftPreaggIndexSpec>)>, SiftError> {
+) -> Result<Option<(CSiftDerivedBase, &'index CSiftPreaggIndexSpec)>, SiftError> {
     unsafe {
         let di = rel_info(Some(derived), false)?;
         let quar = sift_index_quarantined(derived.as_ptr().cast());
@@ -272,42 +272,42 @@ pub(crate) unsafe fn stored_can_open_inner(
         let mut b = CSiftDerivedBase::default();
         if rel_base_ok_rs(heap, base)? {
             let st = store_open(base)?;
-            b = derived_base_of_store(heap, derived, base, st)?;
+            b = derived_base_of_store(heap, derived, base, st.map(|s| super::views::StoreView::new(s.as_ref())))?;
         }
-        let sp: *const CSiftPreaggIndexSpec = if !b.rel.is_null() {
-            pp_preagg_index_prepare(heap.as_ptr().cast(), derived.as_ptr().cast(), ptr::from_mut(&mut b).cast())?.cast()
-        } else {
-            ptr::null()
-        };
-        let Some(sp) = ptr::NonNull::new(sp.cast_mut()) else { return Ok(None) };
-        if group_leaf >= 0 && sp.as_ref().group_leaf != group_leaf {
+        if b.rel.is_null() {
+            return Ok(None);
+        }
+        let sp: *const CSiftPreaggIndexSpec =
+            pp_preagg_index_prepare(heap.as_ptr().cast(), derived.as_ptr().cast(), ptr::from_mut(&mut b).cast())?
+                .cast();
+        let Some(sp) = sp.as_ref() else { return Ok(None) };
+        if group_leaf >= 0 && sp.group_leaf != group_leaf {
             return Ok(None);
         }
         Ok(Some((b, sp)))
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_can_open(
-    heap: *mut HostRel,
-    base: *mut sift_abi::HostRel,
-    derived: *mut sift_abi::HostRel,
-    fact_quals: *const sift_abi::PgList,
+    heap: &HostRel,
+    base: &sift_abi::HostRel,
+    derived: &sift_abi::HostRel,
+    fact_quals: Option<&sift_abi::PgList>,
     group_leaf: c_int,
     binding: *mut CSiftDerivedBase,
     spec: *mut *const CSiftPreaggIndexSpec,
 ) -> bool {
     unsafe {
         run_pg_res(false, || {
-            let Some((b, sp)) = stored_can_open_inner(&*heap, &*base, &*derived, fact_quals.as_ref(), group_leaf)?
-            else {
+            let Some((b, sp)) = stored_can_open_inner(heap, base, derived, fact_quals, group_leaf)? else {
                 return Ok(false);
             };
             sift_pg_base::guard::write_opt(binding, b);
-            sift_pg_base::guard::write_opt(spec, sp.as_ptr().cast_const());
+            sift_pg_base::guard::write_opt(spec, ptr::from_ref(sp));
             Ok(true)
         })
     }
 }
-pub(crate) unsafe fn stored_open_inner(
+pub(crate) fn stored_open_inner(
     stored: &mut CSiftPreaggStored,
     heap: &HostRel,
     base: &sift_abi::HostRel,
@@ -321,13 +321,12 @@ pub(crate) unsafe fn stored_open_inner(
             return Ok(false);
         }
         let res = (|| -> Result<bool, SiftError> {
-            let Some((binding, spec)) = stored_can_open_inner(heap, base, &*derived.cast(), fact_quals, group_leaf)?
+            let Some((binding, sp)) = stored_can_open_inner(heap, base, &*derived.cast(), fact_quals, group_leaf)?
             else {
                 return Ok(false);
             };
             let gran = pp_preagg_index_granularity(derived.cast())?;
             let ri = rel_info(derived.cast::<sift_abi::HostRel>().as_ref(), true)?;
-            let sp = spec.as_ref();
             stored.index = derived.cast();
             stored.heap = heap.as_ptr();
             stored.att_bloom = sp.att_bloom;
@@ -375,9 +374,9 @@ pub unsafe extern "C" fn sift_preagg_stored_open(
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_open_shared(
-    heap: *mut HostRel,
-    base: *mut sift_abi::HostRel,
-    fact_quals: *const sift_abi::PgList,
+    heap: &HostRel,
+    base: &sift_abi::HostRel,
+    fact_quals: Option<&sift_abi::PgList>,
     group_leaf: c_int,
     vetos: *const *const sift_abi::PgList,
     nvetos: c_int,
@@ -387,7 +386,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
     }
     unsafe {
         run_pg_res(ptr::null_mut(), || {
-            let oids = stored_candidates_inner(&*heap, 0, None)?;
+            let oids = stored_candidates_inner(heap, 0, None)?;
             let mut out: *mut c_void = ptr::null_mut();
             let res = (|| -> Result<*mut sift_abi::PgList, SiftError> {
                 for oid in oids {
@@ -396,7 +395,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                             .any(|i| sift_preagg_stored_oid_allowed(oid, (*vetos.add(i)).cast()));
                     if allowed {
                         let stored = pg_alloc_cur(size_of::<CSiftPreaggStored>(), true)?.cast::<CSiftPreaggStored>();
-                        if stored_open_inner(&mut *stored, &*heap, &*base, oid, fact_quals.as_ref(), group_leaf)? {
+                        if stored_open_inner(&mut *stored, heap, base, oid, fact_quals, group_leaf)? {
                             out = pg_lappend(out.cast(), stored.cast())?.cast();
                         } else {
                             host_free_ptr(stored);

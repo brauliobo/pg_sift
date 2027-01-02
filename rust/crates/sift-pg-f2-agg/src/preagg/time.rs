@@ -47,7 +47,7 @@ fn init_bound_pred(qr: &mut CSiftPreaggQual, leaf_id: c_int, tb: &CSiftTimeBound
     qr.safe_lo = tb.safe_lo;
     qr.safe_hi = tb.safe_hi;
 }
-pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
+pub(crate) fn sift_agg_preagg_time_bound_qual(
     clause: &sift_abi::PgNode,
     q: &mut CSiftPreaggQual,
     nl: &mut c_int,
@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
         Ok(false)
     }
 }
-unsafe fn qual_pred_safe(pb: &CPartBind, o: &GranuleOffer<'_>, qr: &CSiftPreaggQual) -> Result<bool, SiftError> {
+fn qual_pred_safe(pb: &CPartBind, o: &GranuleOffer<'_>, qr: &CSiftPreaggQual) -> Result<bool, SiftError> {
     unsafe {
         if !qr.may_raise {
             return Ok(true);
@@ -140,6 +140,6 @@ unsafe fn qual_pred_safe(pb: &CPartBind, o: &GranuleOffer<'_>, qr: &CSiftPreaggQ
         ))
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_quals_safe(pb: &CPartBind, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
-    unsafe { crate::preagg::core::pred::all_qual_leaves(pb.qualifiers(), &mut |q| qual_pred_safe(pb, o, q)) }
+pub(crate) fn sift_agg_preagg_quals_safe(pb: &CPartBind, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+    pb.all_qual_leaves(&mut |q| qual_pred_safe(pb, o, q))
 }

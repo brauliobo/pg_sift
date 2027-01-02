@@ -62,7 +62,12 @@ impl PlanPredQuery<'_> {
         let phys = self.offer.map_or(p.col, |o| o.leaf(p.col));
         cd.dim_leaf.iter().zip(&cd.dim_kind).take(usize::from(cd.ndims)).any(|(&leaf, &kind)| {
             // SAFETY: both are references.
-            c_int::from(leaf) == phys && unsafe { sift_agg_preagg_pred_on_dim(def, p, u32::from(kind)) }
+            c_int::from(leaf) == phys
+                && sift_agg_preagg_pred_on_dim(
+                    def,
+                    unsafe { crate::preagg::core::views::PredView::new(p) },
+                    u32::from(kind),
+                )
         })
     }
 

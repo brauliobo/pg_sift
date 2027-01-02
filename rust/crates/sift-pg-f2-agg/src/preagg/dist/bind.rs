@@ -1,4 +1,5 @@
 use super::*;
+use crate::preagg::core::views::PredView;
 use crate::preagg::elem::{CSiftPreaggPredBind, sift_agg_preagg_pred_on_dim, sift_agg_preagg_pred_partial_month_dim};
 use crate::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
@@ -11,7 +12,7 @@ use core::ptr;
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
-pub unsafe fn sift_agg_preagg_elem_bind_init(
+pub fn sift_agg_preagg_elem_bind_init(
     ebr: &mut CSiftPreaggElemBind,
     spec: &sift_pg_agg_exec::abi::spec::CSiftAggSpec,
     o: &GranuleOffer<'_>,
@@ -104,7 +105,7 @@ pub fn cal_value_inner(
     true
 }
 pub use self::cal_value_inner as sift_agg_preagg_cal_value;
-pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(p: &SiftColPred, month_id: i32) -> ZoneVerdict {
+pub(crate) fn sift_agg_preagg_month_pred_verdict(p: PredView<'_>, month_id: i32) -> ZoneVerdict {
     let lo = i64::from(pag_month_first_day(month_id));
     let hi = i64::from(pag_month_first_day(month_id + 1)) - 1;
 
@@ -222,7 +223,7 @@ pub(super) fn vqual_cell_verdict(
     let mid = sift_agg_preagg_cell_month(cd, grp, dim);
     sift_agg_preagg_vqual_month(vq, mid)
 }
-pub unsafe fn sift_agg_preagg_elem_bind_cube(
+pub fn sift_agg_preagg_elem_bind_cube(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     preds: &[SiftColPred],
@@ -252,14 +253,14 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
             if leaf >= 0 {
                 let def = &cols[pcol as usize];
                 for d in 0..ndims {
-                    if c_int::from(cd.dim_leaf[d]) == leaf {
-                        if sift_agg_preagg_pred_on_dim(def, pk, u32::from(cd.dim_kind[d])) {
-                            let rank = cal_dim_rank(cd.dim_kind[d]);
-                            let cur = *ebr.pred_dim.add(k);
-                            if cur < 0 || rank < best_rank {
-                                *ebr.pred_dim.add(k) = d as c_int;
-                                best_rank = rank;
-                            }
+                    if c_int::from(cd.dim_leaf[d]) == leaf
+                        && sift_agg_preagg_pred_on_dim(def, PredView::new(pk), u32::from(cd.dim_kind[d]))
+                    {
+                        let rank = cal_dim_rank(cd.dim_kind[d]);
+                        let cur = *ebr.pred_dim.add(k);
+                        if cur < 0 || rank < best_rank {
+                            *ebr.pred_dim.add(k) = d as c_int;
+                            best_rank = rank;
                         }
                     }
                 }
@@ -270,7 +271,8 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
                     let def = &cols[pcol as usize];
                     for d in 0..ndims {
                         if c_int::from(cd.dim_leaf[d]) == leaf {
-                            if sift_agg_preagg_pred_partial_month_dim(def, pk, u32::from(cd.dim_kind[d])) {
+                            if sift_agg_preagg_pred_partial_month_dim(def, PredView::new(pk), u32::from(cd.dim_kind[d]))
+                            {
                                 partial_month = true;
                                 break;
                             }
@@ -327,7 +329,7 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
                     let def = &cols[ep.col as usize];
                     for d in 0..ndims {
                         if c_int::from(cd.dim_leaf[d]) == leaf {
-                            if sift_agg_preagg_pred_on_dim(def, ep, u32::from(cd.dim_kind[d])) {
+                            if sift_agg_preagg_pred_on_dim(def, PredView::new(ep), u32::from(cd.dim_kind[d])) {
                                 let rank = cal_dim_rank(cd.dim_kind[d]);
                                 if ebr.excl_dim[k] < 0 || rank < best_rank {
                                     ebr.excl_dim[k] = d as c_int;
@@ -355,7 +357,7 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
         }
     }
 }
-pub unsafe fn sift_agg_preagg_elem_cal_ok(
+pub fn sift_agg_preagg_elem_cal_ok(
     o: &GranuleOffer<'_>,
     month_leaf: c_int,
     pbr: &CSiftPreaggPredBind,

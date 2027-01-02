@@ -1,15 +1,17 @@
 use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, SIFT_AGG_JOINED_DIM};
-use super::cost::lookup_ready_inner;
+use super::cost::{PreaggCostMemo, cost_facts};
 use super::host::{
     copy_predicate, copy_relname, pg_env, pg_list_free, pg_list_len, pg_list_nth, plan_rel_info, pp_agg_pgexpr_vars,
     pp_derived_plan_base_oid, pp_index_close, pp_index_open, pp_lookup_relid, rel_info, rel_schema,
     sift_pg_pp_collect_query_rels, sift_pg_pp_node_view, sift_pg_pp_note_stat,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
+use super::views::AggSpecView;
 use crate::common::{call_eb, closed};
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};
 use crate::map::kmap::sift_agg_pgexpr_item;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
+use core::ffi::{CStr, c_char};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -24,13 +26,14 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
 pub use sift_pg_agg_plan::plan::pb::price_bytes::CSiftAggAggPrice;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_scope::preagg::path::sift_preagg_find_group;
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::col_am::rel::{am_leaf_plan, sift_rs_col_plan_cache_memo};
 use std::collections::HashMap;
-use std::sync::Mutex;
 const _: () = {
     assert!(size_of::<CSiftAggAggPrice>() == 128);
     assert!(size_of::<CSiftAggScopeRoute>() == 88);
@@ -55,8 +58,8 @@ pub(super) struct PreaggPlanCand {
     pub(super) lookup_ncols: c_int,
     pub(super) lookup_cube: CSiftPreaggCubeDesc,
     pub(super) lookup_relid: [u32; 2],
-    pub(super) indpred: usize,
-    pub(super) relname: usize,
+    indpred: *const sift_abi::PgList,
+    relname: *const c_char,
 }
 impl Default for PreaggPlanCand {
     fn default() -> Self {
@@ -79,8 +82,8 @@ impl Default for PreaggPlanCand {
             lookup_ncols: 0,
             lookup_cube: sift_pg_base::zero::FromZeros::new_zeroed(),
             lookup_relid: [0, 0],
-            indpred: 0,
-            relname: 0,
+            indpred: ptr::null(),
+            relname: ptr::null(),
         }
     }
 }
@@ -95,16 +98,18 @@ struct PlanCaches {
     memo_epoch: u64,
     memo_cands: HashMap<(u32, u32, u32), PreaggPlanCand>,
 }
-static PLAN_CACHES: Mutex<Option<PlanCaches>> = Mutex::new(None);
-fn with_caches<R, F: FnOnce(&mut PlanCaches) -> R>(f: F) -> R {
-    let mut g = PLAN_CACHES.lock().unwrap_or_else(|e| e.into_inner());
-    let pc = g.get_or_insert_with(|| PlanCaches {
-        slots: [None, None, None, None],
-        next_slot: 0,
-        memo_epoch: 0,
-        memo_cands: HashMap::new(),
-    });
-    f(pc)
+sift_pg_base::pg_backend_local! {
+    static PLAN_CACHES: StateCell<Option<PlanCaches>> = const { StateCell::new(None) };
+}
+fn with_caches<R>(f: impl FnOnce(&mut PlanCaches) -> R) -> R {
+    PLAN_CACHES.with_data(|cache| {
+        f(cache.get_or_insert_with(|| PlanCaches {
+            slots: [None, None, None, None],
+            next_slot: 0,
+            memo_epoch: 0,
+            memo_cands: HashMap::new(),
+        }))
+    })
 }
 unsafe extern "C" fn lookup_cache_mark_cov(state: *mut c_void, query: usize, rtable_len: c_int) {
     if let Some(st) = unsafe { state.cast::<LookupPlanState>().as_mut() } {
@@ -116,29 +121,24 @@ unsafe extern "C" fn lookup_cache_add_rel(state: *mut c_void, level: usize, reli
         st.level_add_relid(level, relid);
     }
 }
-unsafe extern "C" fn lookup_glob_gone(arg: *mut c_void) {
-    let glob = arg as usize;
-    with_caches(|pc| {
-        for slot in &mut pc.slots {
-            if slot.as_ref().is_some_and(|s| s.glob == glob) {
-                *slot = None;
+struct PlannerSlot(usize);
+impl Drop for PlannerSlot {
+    fn drop(&mut self) {
+        with_caches(|pc| {
+            for slot in &mut pc.slots {
+                if slot.as_ref().is_some_and(|s| s.glob == self.0) {
+                    *slot = None;
+                }
             }
-        }
-    });
+        });
+    }
 }
-unsafe fn ensure_glob_slot(glob: usize, cx: Option<&sift_abi::HostMemCtx>) -> Result<usize, SiftError> {
+fn ensure_glob_slot(glob: usize, cx: McxtRef<'_>) -> Result<usize, SiftError> {
     let existing = with_caches(|pc| pc.slots.iter().position(|s| s.as_ref().is_some_and(|x| x.glob == glob)));
     if let Some(idx) = existing {
         return Ok(idx);
     }
-    call_eb(|eb| unsafe {
-        let _ = sift_pg_agg_exec::compat::execution_kernels::sift_host_mcxt_register_cb(
-            sift_pg_base::pg::mem::context_ptr(cx).cast(),
-            lookup_glob_gone,
-            (glob as *mut u8).cast(),
-            eb,
-        );
-    })?;
+    cx.hold(PlannerSlot(glob))?;
     Ok(with_caches(|pc| {
         let idx = pc.next_slot & 3;
         pc.next_slot = pc.next_slot.wrapping_add(1);
@@ -146,8 +146,9 @@ unsafe fn ensure_glob_slot(glob: usize, cx: Option<&sift_abi::HostMemCtx>) -> Re
         idx
     }))
 }
-unsafe fn lookup_level_ensure(
+fn lookup_level_ensure(
     slot_idx: usize,
+    glob: usize,
     level: &sift_abi::HostPlannerInfo,
     parse: Option<&sift_abi::PgNode>,
     rtable_len: c_int,
@@ -159,14 +160,14 @@ unsafe fn lookup_level_ensure(
         let fresh = with_caches(|pc| {
             pc.slots[slot_idx]
                 .as_ref()
-                .is_some_and(|s| s.state.level_is_fresh(level as usize, parse as usize, rtable_len))
+                .is_some_and(|s| s.glob == glob && s.state.level_is_fresh(level, parse as usize, rtable_len))
         });
         if fresh {
             sift_pg_pp_note_stat(2);
             return Ok(());
         }
         let Some(mut tmp) = with_caches(|pc| {
-            let s = pc.slots[slot_idx].as_mut()?;
+            let s = pc.slots[slot_idx].as_mut().filter(|s| s.glob == glob)?;
             s.state.level_reset(level as usize, parse as usize, rtable_len);
             Some(core::mem::replace(&mut s.state, LookupPlanState::new()))
         }) else {
@@ -186,18 +187,14 @@ unsafe fn lookup_level_ensure(
             Ok(())
         };
         with_caches(|pc| {
-            if let Some(s) = pc.slots[slot_idx].as_mut() {
+            if let Some(s) = pc.slots[slot_idx].as_mut().filter(|s| s.glob == glob) {
                 s.state = tmp;
             }
         });
         res
     }
 }
-pub(super) unsafe fn lookup_rels_match(
-    root: &sift_abi::HostPlannerInfo,
-    relid0: u32,
-    relid1: u32,
-) -> Result<bool, SiftError> {
+pub(super) fn lookup_rels_match(root: &sift_abi::HostPlannerInfo, relid0: u32, relid1: u32) -> Result<bool, SiftError> {
     if relid0 == 0 || relid1 == 0 {
         return Ok(false);
     }
@@ -217,10 +214,10 @@ pub(super) unsafe fn lookup_rels_match(
         let Some(&(top, top_parse, top_rtlen)) = chain.last() else {
             return Ok(false);
         };
-        let slot_idx = ensure_glob_slot(glob, glob_cx.cast::<sift_abi::HostMemCtx>().as_ref())?;
-        lookup_level_ensure(slot_idx, top, top_parse, top_rtlen, true)?;
+        let slot_idx = ensure_glob_slot(glob, McxtRef::from_raw(glob_cx.cast()))?;
+        lookup_level_ensure(slot_idx, glob, top, top_parse, top_rtlen, true)?;
         let (mut f0, mut f1) = with_caches(|pc| {
-            pc.slots[slot_idx].as_ref().map_or((false, false), |s| {
+            pc.slots[slot_idx].as_ref().filter(|s| s.glob == glob).map_or((false, false), |s| {
                 (
                     s.state.level_has_relid(top.as_ptr() as usize, relid0),
                     s.state.level_has_relid(top.as_ptr() as usize, relid1),
@@ -235,17 +232,17 @@ pub(super) unsafe fn lookup_rels_match(
                 continue;
             }
             let covered = with_caches(|pc| {
-                pc.slots[slot_idx]
-                    .as_ref()
-                    .is_some_and(|s| s.state.is_covered(q.map_or(0, |v| ptr::from_ref(v) as usize), rtlen))
+                pc.slots[slot_idx].as_ref().is_some_and(|s| {
+                    s.glob == glob && s.state.is_covered(q.map_or(0, |v| ptr::from_ref(v) as usize), rtlen)
+                })
             });
             if covered {
                 sift_pg_pp_note_stat(2);
                 continue;
             }
-            lookup_level_ensure(slot_idx, level, q, rtlen, false)?;
+            lookup_level_ensure(slot_idx, glob, level, q, rtlen, false)?;
             let (h0, h1) = with_caches(|pc| {
-                pc.slots[slot_idx].as_ref().map_or((false, false), |s| {
+                pc.slots[slot_idx].as_ref().filter(|s| s.glob == glob).map_or((false, false), |s| {
                     (
                         s.state.level_has_relid(level.as_ptr() as usize, relid0),
                         s.state.level_has_relid(level.as_ptr() as usize, relid1),
@@ -325,7 +322,7 @@ fn lookup_attr_excluded(spec: &CSiftAggSpec, c: &CSiftAggCol) -> bool {
         false
     }
 }
-unsafe fn lookup_attr_leaf_of(schema: Option<&SiftColSchema>, c: &CSiftAggCol) -> c_int {
+fn lookup_attr_leaf_of(schema: Option<&SiftColSchema>, c: &CSiftAggCol) -> c_int {
     if c.src != SAGG_SRC_ATTR {
         return -1;
     }
@@ -351,8 +348,8 @@ unsafe fn lookup_attr_leaf_of(schema: Option<&SiftColSchema>, c: &CSiftAggCol) -
         -1
     }
 }
-unsafe fn lookup_col_match(
-    spec: &CSiftAggSpec,
+fn lookup_col_match(
+    spec: AggSpecView<'_>,
     pc: &PreaggPlanCand,
     schema: Option<&SiftColSchema>,
     c: &CSiftAggCol,
@@ -365,7 +362,7 @@ unsafe fn lookup_col_match(
             let d = &spec.derive[(c.derive - 1) as usize];
             if d.kind == SVD_PG_EXPR {
                 let mut it: Box<CSiftAggPgItem> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
-                sift_agg_pgexpr_item(ptr::from_ref(spec), ptr::from_ref(d), ptr::from_mut(it.as_mut()));
+                sift_agg_pgexpr_item(ptr::from_ref(spec.raw()), ptr::from_ref(d), ptr::from_mut(it.as_mut()));
                 for j in 0..(it.nin.max(0) as usize) {
                     if lookup_col_match(spec, pc, schema, &it.col[j], leaf_fn, want_all, check_attr) != want_all {
                         return !want_all;
@@ -386,7 +383,7 @@ unsafe fn lookup_col_match(
             return leaf_fn(pc, leaf);
         }
         if check_attr && c.src == SAGG_SRC_ATTR {
-            if lookup_attr_excluded(spec, c) {
+            if lookup_attr_excluded(&spec, c) {
                 return want_all;
             }
             return leaf_fn(pc, lookup_attr_leaf_of(schema, c));
@@ -394,8 +391,8 @@ unsafe fn lookup_col_match(
         want_all
     }
 }
-unsafe fn lookup_expr_match(
-    spec: &CSiftAggSpec,
+fn lookup_expr_match(
+    spec: AggSpecView<'_>,
     pc: &PreaggPlanCand,
     schema: Option<&SiftColSchema>,
     expr: Option<&PgNode>,
@@ -429,10 +426,7 @@ unsafe fn lookup_expr_match(
         Ok(res)
     }
 }
-pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
-    spec: &CSiftAggSpec,
-    pc: &PreaggPlanCand,
-) -> Result<bool, SiftError> {
+pub(super) fn spec_uses_no_lookup_elem_keys(spec: AggSpecView<'_>, pc: &PreaggPlanCand) -> Result<bool, SiftError> {
     if spec.ext.is_null() {
         return Ok(true);
     }
@@ -454,8 +448,8 @@ pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
         Ok(true)
     }
 }
-pub(super) unsafe fn lookup_dims_cover(
-    spec: &CSiftAggSpec,
+pub(super) fn lookup_dims_cover(
+    spec: AggSpecView<'_>,
     pc: &PreaggPlanCand,
     schema: Option<&SiftColSchema>,
 ) -> Result<bool, SiftError> {
@@ -496,7 +490,7 @@ pub(super) unsafe fn lookup_dims_cover(
         Ok(true)
     }
 }
-pub(super) unsafe fn load_cand_lookup(
+pub(super) fn load_cand_lookup(
     entry: &mut PreaggPlanCand,
     heap: &HostRel,
     base: &sift_abi::HostRel,
@@ -508,10 +502,9 @@ pub(super) unsafe fn load_cand_lookup(
     entry.lookup_checked = true;
     unsafe {
         sift_pg_pp_note_stat(4);
-        let Some(def_ptr) = lookup_ready_inner(heap, index, base)? else {
+        let (_, Some(def)) = cost_facts(heap, index, base, &mut PreaggCostMemo::default())? else {
             return Ok(());
         };
-        let def = def_ptr.as_ref();
         let Some(decl) = def.lookup_decl.as_ref() else {
             return Ok(());
         };
@@ -542,42 +535,62 @@ pub(super) unsafe fn load_cand_lookup(
         Ok(())
     }
 }
-pub(super) unsafe fn plan_cand_get(
-    root: &sift_abi::HostPlannerInfo,
+#[derive(Clone, Copy)]
+enum CandidateCache {
+    Memo(u64),
+    Planner { slot: usize, glob: usize },
+}
+#[derive(Clone, Copy)]
+pub(super) struct CandidateKey {
+    cache: CandidateCache,
+    index: (u32, u32, u32),
+}
+pub(super) struct PlanChoice<'a> {
+    pub candidate: PreaggPlanCand,
+    pub key: CandidateKey,
+    pub name: Option<&'a CStr>,
+    pub predicate: Option<&'a sift_abi::PgList>,
+}
+pub(super) fn plan_cand_get<'a>(
+    root: &'a sift_abi::HostPlannerInfo,
     heap: &HostRel,
     base: &sift_abi::HostRel,
     ix_oid: u32,
     ix_has_pred: bool,
     elem_unnest: bool,
-) -> Result<(PreaggPlanCand, Option<usize>, (u32, u32, u32), bool, u64), SiftError> {
+) -> Result<PlanChoice<'a>, SiftError> {
     unsafe {
         let env = pg_env();
         let heap_oid = heap.oid();
         let base_oid = base.oid();
-        let key = (heap_oid, base_oid, ix_oid);
+        let index_key = (heap_oid, base_oid, ix_oid);
         let (mut plan_epoch, mut memo_cx) = (0u64, ptr::null_mut());
         if am_leaf_plan.load(Ordering::Relaxed) != 0 {
             call_eb(|eb| sift_rs_col_plan_cache_memo(&mut plan_epoch, &mut memo_cx, eb))?;
         }
-        let (use_memo, slot_opt, cx) = if !memo_cx.is_null() {
-            (true, None, memo_cx)
+        let (cache, cx) = if !memo_cx.is_null() {
+            (CandidateCache::Memo(plan_epoch), memo_cx)
         } else {
             let ri = plan_rel_info(root, None)?;
-            let si = ensure_glob_slot(ri.glob as usize, ri.glob_cx.cast::<sift_abi::HostMemCtx>().as_ref())?;
-            (false, Some(si), ri.glob_cx)
+            let si = ensure_glob_slot(ri.glob as usize, McxtRef::from_raw(ri.glob_cx.cast()))?;
+            (CandidateCache::Planner { slot: si, glob: ri.glob as usize }, ri.glob_cx)
         };
-        let existing = with_caches(|pc| {
-            if use_memo {
-                if pc.memo_epoch != plan_epoch {
+        let key = CandidateKey { cache, index: index_key };
+        let choice = |candidate: PreaggPlanCand| PlanChoice {
+            key,
+            name: sift_pg_base::cstr::opt_c_str(candidate.relname),
+            predicate: candidate.indpred.as_ref(),
+            candidate,
+        };
+        let existing = with_caches(|pc| match cache {
+            CandidateCache::Memo(epoch) => {
+                if pc.memo_epoch != epoch {
                     pc.memo_cands.clear();
-                    pc.memo_epoch = plan_epoch;
+                    pc.memo_epoch = epoch;
                 }
-                pc.memo_cands.get(&key).cloned()
-            } else if let Some(slot_idx) = slot_opt {
-                pc.slots[slot_idx].as_ref().and_then(|s| s.cands.get(&key).cloned())
-            } else {
-                None
+                pc.memo_cands.get(&index_key).cloned()
             }
+            CandidateCache::Planner { slot, .. } => pc.slots[slot].as_ref()?.cands.get(&index_key).cloned(),
         });
         let mut entry = if let Some(e) = existing {
             if e.inval == env.inval && e.cid == env.cid {
@@ -585,7 +598,7 @@ pub(super) unsafe fn plan_cand_get(
                     sift_pg_pp_note_stat(5);
                 }
                 if e.base_resolved || (!elem_unnest && !env.arms_noted) {
-                    return Ok((e, slot_opt, key, use_memo, plan_epoch));
+                    return Ok(choice(e));
                 }
                 e
             } else {
@@ -596,7 +609,7 @@ pub(super) unsafe fn plan_cand_get(
         };
         let index = pp_index_open(ix_oid, ACCESS_SHARE_LOCK)?;
         if index.is_null() {
-            return Ok((entry, slot_opt, key, use_memo, plan_epoch));
+            return Ok(choice(entry));
         }
         let inspect = (|| -> Result<(), SiftError> {
             let ri = rel_info(index.cast::<sift_abi::HostRel>().as_ref(), false)?;
@@ -609,9 +622,9 @@ pub(super) unsafe fn plan_cand_get(
                 if rbase == base_oid {
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     let copy_res = (|| -> Result<(), SiftError> {
-                        entry.relname = copy_relname(ri.relname)? as usize;
+                        entry.relname = copy_relname(ri.relname)?.cast();
                         if ix_has_pred && !ri.indpred.is_null() {
-                            entry.indpred = copy_predicate(ri.indpred)? as usize;
+                            entry.indpred = copy_predicate(ri.indpred)?.cast();
                         }
                         if entry.has_unnest {
                             let sc = rel_schema(Some(heap), base)?.schema;
@@ -627,24 +640,20 @@ pub(super) unsafe fn plan_cand_get(
             Ok(())
         })();
         closed(inspect, pp_index_close(index.cast(), ACCESS_SHARE_LOCK))?;
-        save_cand(use_memo, plan_epoch, slot_opt, key, &entry);
-        Ok((entry, slot_opt, key, use_memo, plan_epoch))
+        save_cand(key, &entry);
+        Ok(choice(entry))
     }
 }
-pub(super) fn save_cand(
-    use_memo: bool,
-    plan_epoch: u64,
-    slot_opt: Option<usize>,
-    key: (u32, u32, u32),
-    entry: &PreaggPlanCand,
-) {
+pub(super) fn save_cand(key: CandidateKey, entry: &PreaggPlanCand) {
     with_caches(|pc| {
-        if use_memo {
-            if pc.memo_epoch == plan_epoch {
-                pc.memo_cands.insert(key, entry.clone());
+        let map = match key.cache {
+            CandidateCache::Memo(epoch) if pc.memo_epoch == epoch => &mut pc.memo_cands,
+            CandidateCache::Memo(_) => return,
+            CandidateCache::Planner { slot, glob } => {
+                let Some(s) = pc.slots[slot].as_mut().filter(|s| s.glob == glob) else { return };
+                &mut s.cands
             }
-        } else if let Some(s) = slot_opt.and_then(|i| pc.slots[i].as_mut()) {
-            s.cands.insert(key, entry.clone());
-        }
+        };
+        map.insert(key.index, entry.clone());
     });
 }

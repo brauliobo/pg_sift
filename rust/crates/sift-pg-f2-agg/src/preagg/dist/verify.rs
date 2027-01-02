@@ -1,6 +1,7 @@
 use super::bind::{cal_value_inner, vqual_cell_verdict};
 use super::*;
 use crate::preagg::cells::view::{PreaggCells, StoredCell};
+use crate::preagg::core::views::{PredSetView, PredView, ValidRef};
 use crate::preagg::elem::range::{MatchRows, PeriodMatch, match_periods};
 use crate::preagg::elem::{CSiftPreaggPredBind, cell_preds_pass_inner, dim_passes_inner, sift_agg_preagg_find_dim};
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
@@ -73,7 +74,7 @@ pub struct CellMode {
 ///
 /// # Safety
 /// `cx` is valid and outlives `rows` and the zones that `pbind` and `eb` keep; the offer describes an open part.
-pub(crate) unsafe fn cell_mode(
+pub(crate) fn cell_mode(
     or: &GranuleOffer<'_>,
     cx: Option<&HostMemCtx>,
     cube: &CSiftPreaggCubeDesc,
@@ -138,7 +139,7 @@ pub fn sift_agg_preagg_dim_keys_ok(dim: &CSiftStarDim, fslots: &[c_int], slot: c
         && dim.shape.kcls[..n].iter().all(|&k| k == SSC_INT)
         && fslots[1..n].iter().all(|&s| s == slot)
 }
-pub unsafe fn sift_agg_preagg_dim_filter_ok(
+pub fn sift_agg_preagg_dim_filter_ok(
     dim: &CSiftStarDim,
     raw_leaf: c_int,
     preds: &[SiftColPred],
@@ -186,14 +187,16 @@ pub fn sift_agg_preagg_elem_bind_fdims(
     }
     true
 }
+type ElemBindRef<'a> = ValidRef<'a, CSiftPreaggElemBind>;
 #[cold]
-unsafe fn elem_cell_vq_passes(
+fn elem_cell_vq_passes(
     cd: &CSiftPreaggCubeDesc,
     dicts: &[CSiftKeyDict],
     gr: &CSiftPreaggGroupHdr,
-    ebr: &CSiftPreaggElemBind,
+    ebr: ElemBindRef<'_>,
     use_vq_cells: bool,
 ) -> Result<bool, SiftError> {
+    let ebr = ebr.0;
     Ok(unsafe {
         let vqr = &*ebr.vq;
         let nexcl = vqr.nexcl;
@@ -202,7 +205,14 @@ unsafe fn elem_cell_vq_passes(
                 let d = ebr.excl_dim[k];
                 if d >= 0 {
                     let ps = if ebr.excl_psets.is_null() { ptr::null_mut() } else { ebr.excl_psets.add(k) };
-                    if !dim_passes_inner(cd, dicts, gr, d, &vqr.excl[k], ps.as_mut())? {
+                    if !dim_passes_inner(
+                        cd,
+                        dicts,
+                        gr,
+                        d,
+                        PredView::new(&vqr.excl[k]),
+                        ps.as_mut().map(|s| PredSetView::new(s)),
+                    )? {
                         return Ok(false);
                     }
                 }
@@ -262,39 +272,42 @@ pub(crate) struct CellFilter<'a> {
     use_vq_cells: bool,
 }
 impl<'a> CellFilter<'a> {
+    fn from_parts(
+        preds: &'a [SiftColPred],
+        dicts: &'a [CSiftKeyDict],
+        pbind: &'a CSiftPreaggPredBind,
+        eb: &'a CSiftPreaggElemBind,
+        psets: &'a mut [CSiftPredSet],
+        opts: (c_int, bool, bool),
+    ) -> Self {
+        Self { preds, dicts, pbind, eb, psets, key_dim: opts.0, is_per_fact: opts.1, use_vq_cells: opts.2 }
+    }
     pub(crate) unsafe fn mapped(m: &'a crate::map::abi::CMapPreagg<'_>, preds: &'a [SiftColPred]) -> Self {
-        Self {
+        let psets = unsafe { sift_pg_base::guard::opt_slice_mut(m.psets.cast(), preds.len()) };
+        Self::from_parts(
             preds,
-            dicts: &m.pb.dict,
-            pbind: &m.pb.pbind,
-            eb: &m.pb.eb,
-            psets: unsafe { sift_pg_base::guard::opt_slice_mut(m.psets.cast(), preds.len()) },
-            key_dim: m.pb.key_dim,
-            is_per_fact: m.pb.is_per_fact,
-            use_vq_cells: m.use_vq_cells,
-        }
+            &m.pb.dict,
+            &m.pb.pbind,
+            &m.pb.eb,
+            psets,
+            (m.pb.key_dim, m.pb.is_per_fact, m.use_vq_cells),
+        )
     }
     pub(crate) unsafe fn two(ctx: &'a crate::two::core::abi::CTwoPreaggCtx, preds: &'a [SiftColPred]) -> Self {
-        Self {
+        let psets = unsafe { sift_pg_base::guard::opt_slice_mut(ctx.psets.cast(), preds.len()) };
+        Self::from_parts(
             preds,
-            dicts: &ctx.pb.dict,
-            pbind: &ctx.pb.pbind,
-            eb: &ctx.pb.eb,
-            psets: unsafe { sift_pg_base::guard::opt_slice_mut(ctx.psets.cast(), preds.len()) },
-            key_dim: ctx.pb.key_dim,
-            is_per_fact: ctx.pb.is_list,
-            use_vq_cells: ctx.use_vq_cells,
-        }
+            &ctx.pb.dict,
+            &ctx.pb.pbind,
+            &ctx.pb.eb,
+            psets,
+            (ctx.pb.key_dim, ctx.pb.is_list, ctx.use_vq_cells),
+        )
     }
-    pub(crate) unsafe fn passes(&mut self, o: &GranuleOffer<'_>, cell: StoredCell<'_>) -> Result<bool, SiftError> {
-        unsafe { self.check(o, cell, self.use_vq_cells) }
+    pub(crate) fn passes(&mut self, o: &GranuleOffer<'_>, cell: StoredCell<'_>) -> Result<bool, SiftError> {
+        self.check(o, cell, self.use_vq_cells)
     }
-    unsafe fn check(
-        &mut self,
-        o: &GranuleOffer<'_>,
-        cell: StoredCell<'_>,
-        use_vq_cells: bool,
-    ) -> Result<bool, SiftError> {
+    fn check(&mut self, o: &GranuleOffer<'_>, cell: StoredCell<'_>, use_vq_cells: bool) -> Result<bool, SiftError> {
         Ok(unsafe {
             let (gr, cd, pbr, ebr) = (cell.header(), cell.cube(), self.pbind, self.eb);
             let (is_per_fact, key_dim, preds, dicts) = (self.is_per_fact, self.key_dim, self.preds, self.dicts);
@@ -343,12 +356,12 @@ impl<'a> CellFilter<'a> {
                 return Ok(false);
             }
             if !ebr.vq.is_null() {
-                return Ok(elem_cell_vq_passes(cd, dicts, gr, ebr, use_vq_cells)?);
+                return elem_cell_vq_passes(cd, dicts, gr, ElemBindRef::new(ebr), use_vq_cells);
             }
             true
         })
     }
-    pub(crate) unsafe fn verify(
+    pub(crate) fn verify(
         &mut self,
         o: &GranuleOffer<'_>,
         cells: PreaggCells<'_>,
@@ -410,7 +423,7 @@ impl<'a> CellFilter<'a> {
 pub struct DistValues(pub(crate) *mut i64);
 sift_pg_base::from_zeros!(DistValues);
 impl DistValues {
-    pub(crate) unsafe fn grow(&mut self, cx: &HostMemCtx, cap: &mut u32, need: u32) -> Result<(), SiftError> {
+    pub(crate) fn grow(&mut self, cx: &HostMemCtx, cap: &mut u32, need: u32) -> Result<(), SiftError> {
         if need > *cap {
             self.0 = if self.0.is_null() {
                 sift_pg_base::pg::mem::alloc_typed_in(cx.as_ptr(), need as usize, false)?

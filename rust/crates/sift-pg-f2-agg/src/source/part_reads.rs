@@ -87,14 +87,14 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             sift_pg_base::guard::opt_slice_mut(live, ((r.n).max(0) as usize).div_ceil(64)),
             r.n,
             None,
-            px,
-            r.tid,
+            px.as_ref(),
+            sift_pg_base::guard::some_slice(r.tid, r.n.max(0) as usize),
             !px.is_null(),
         );
         Ok(Some(CF2AggGran { n: r.n, views, tid: r.tid, live }))
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
+pub(crate) fn sift_r3_rs_f2agg_zones(
     ctx: &CF2AggCtx,
     part_state: &CF2AggPart,
     leaf: c_int,
@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_vet(
         call_eb(|eb| sift_f2as_pg_vet_mask(vet, tid, n, why, mask, eb))
     }
 }
-pub(crate) unsafe fn f2agg_part_why(c: &mut CF2AggCtx, p: Option<&CF2AggPart>) -> c_int {
+pub(crate) fn f2agg_part_why(c: &mut CF2AggCtx, p: Option<&CF2AggPart>) -> c_int {
     unsafe {
         let Some(part) = p else {
             return SIFT_VET_L0_SLAB as i32;

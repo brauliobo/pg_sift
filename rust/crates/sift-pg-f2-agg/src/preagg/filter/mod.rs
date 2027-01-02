@@ -46,14 +46,14 @@ use sift_pg_f2_storage::consts::{SPO_GE, SPO_LE, SPO_LT};
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftPreaggFcols {
-    pub spec: *const CSiftAggSpec,
+    spec: *const CSiftAggSpec,
     pub nfcols: c_int,
     pub nfilters: c_int,
-    pub vec: *mut CSiftVec,
-    pub valid: *mut u64,
-    pub argvec: *mut *mut CSiftVec,
-    pub clauses: *mut CSiftClause,
-    pub clause_ok: *mut bool,
+    pub(crate) vec: *mut CSiftVec,
+    pub(crate) valid: *mut u64,
+    pub(crate) argvec: *mut *mut CSiftVec,
+    pub(crate) clauses: *mut CSiftClause,
+    pub(crate) clause_ok: *mut bool,
 }
 use crate::preagg::core::abi::{CPaAggBind, CPartBind, CSiftAggPreagg};
 #[inline]
@@ -83,7 +83,7 @@ fn fcol_dim(star_ok: bool, fc: &CSiftAggCol, ndims: c_int) -> bool {
     }
     (fc.attno as i16) > 0 && (scalar_ok || fc.typid == UUIDOID || fc.typid == BYTEAOID)
 }
-pub unsafe fn sift_agg_preagg_fcols_cubeable(plan: &CSiftAggSpec) -> bool {
+pub fn sift_agg_preagg_fcols_cubeable(plan: &CSiftAggSpec) -> bool {
     let ndims = unsafe { plan.ext.as_ref() }.map_or(0, |e| e.ndims);
     plan.fcol[..plan.nfcols.max(0) as usize].iter().all(|fc| {
         let star =
@@ -91,8 +91,8 @@ pub unsafe fn sift_agg_preagg_fcols_cubeable(plan: &CSiftAggSpec) -> bool {
         fcol_dim(star, fc, ndims)
     })
 }
-pub(crate) unsafe fn sift_agg_preagg_fcols_begin(
-    plan: &CSiftAggSpec,
+pub(crate) fn sift_agg_preagg_fcols_begin(
+    plan: crate::preagg::core::views::AggSpecView<'_>,
 ) -> Result<Option<ptr::NonNull<SiftPreaggFcols>>, SiftError> {
     unsafe {
         let (nfcols, nfilters) = (plan.nfcols, plan.nfilters);
@@ -102,14 +102,14 @@ pub(crate) unsafe fn sift_agg_preagg_fcols_begin(
         let f = alloc_typed::<SiftPreaggFcols>(1, true)?;
 
         let fr = &mut *f;
-        fr.spec = plan;
+        fr.spec = plan.raw();
         fr.nfcols = nfcols;
         fr.nfilters = nfilters;
-        sift_f2e_pg_fcols_alloc_init(ptr::from_ref(plan).cast(), f)?;
+        sift_f2e_pg_fcols_alloc_init(ptr::from_ref(plan.raw()).cast(), f)?;
         Ok(ptr::NonNull::new(f))
     }
 }
-unsafe fn bind_one_fcol(
+fn bind_one_fcol(
     fc: &CSiftAggCol,
     first: impl Fn(c_int) -> Option<c_int>,
     o: &GranuleOffer<'_>,
@@ -142,7 +142,7 @@ unsafe fn bind_one_fcol(
     }
 }
 impl SiftPreaggFcols {
-    unsafe fn clause(&self, idx: c_int) -> Option<&[CSiftPred]> {
+    fn clause(&self, idx: c_int) -> Option<&[CSiftPred]> {
         let i = usize::try_from(idx).ok()?;
         if idx >= self.nfilters || !unsafe { *self.clause_ok.add(i) } {
             return None;
@@ -150,7 +150,7 @@ impl SiftPreaggFcols {
         Some(unsafe { &*self.clauses.add(i) }.predicates())
     }
 }
-unsafe fn bind_clause(
+fn bind_clause(
     fr: &SiftPreaggFcols,
     first: impl Fn(c_int) -> Option<c_int>,
     o: &GranuleOffer<'_>,
@@ -181,7 +181,7 @@ unsafe fn bind_clause(
         true
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_bind_cond_agg(
+pub(crate) fn sift_agg_preagg_bind_cond_agg(
     pa: &CSiftAggPreagg,
     o: &GranuleOffer<'_>,
     pb: &CPartBind,
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_agg_preagg_bind_cond_agg(
         )
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_bind_agg_filter(
+pub(crate) fn sift_agg_preagg_bind_agg_filter(
     pa: &CSiftAggPreagg,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,

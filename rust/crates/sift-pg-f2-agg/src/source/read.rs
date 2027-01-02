@@ -10,6 +10,7 @@ use crate::leaf::pg::{
     sift_f2as_pg_rel_open_pair, sift_f2as_pg_stage_plan_init, sift_f2as_pg_vet_begin, sift_f2as_pg_vet_end,
     sift_f2as_pg_xid_cache_init,
 };
+use crate::preagg::core::views::{LiveGranMapRef, SourceGranuleView, ValidRef};
 use crate::scan::batch::bridge::{CF2AggCtx, CF2AggPart};
 use crate::sink::image::CSiftStrCell;
 use crate::source::pred::CColView;
@@ -28,19 +29,20 @@ use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::manifest::col_delta_idx::sift_rs_cdi_walk_group;
-use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, sift_col_delta_patches_all};
+use sift_pg_f2_storage::manifest::col_delta_overlay::sift_col_delta_patches_all;
 
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::part::prune::{CF2TimeWin, sift_f2_entry_meets_time, sift_f2_part_meets_time};
 use sift_pg_f2_storage::storage::part::pull_prune::{sift_f2_time_window_clean_flags, sift_rs_f2_time_window_clean};
 use sift_pg_f2_storage::storage::root::view::{decode_column, sift_f2_decode_keyp, sift_f2_decode_payloads};
-unsafe fn collect_gran_group_leaves(
-    gm: &CSiftColDeltaGranMap,
+fn collect_gran_group_leaves(
+    gm: LiveGranMapRef<'_>,
     parents: &[i16],
     ncols: c_int,
     out: &mut Vec<c_int>,
 ) -> Result<(), SiftError> {
+    let gm = gm.raw();
     unsafe {
         let mut seen = vec![false; ncols.max(0) as usize];
         let mut it = cd_patch_iter_empty();
@@ -75,45 +77,50 @@ unsafe fn collect_gran_group_leaves(
         Ok(())
     }
 }
-pub(crate) unsafe fn read_live_rows_impl(
+pub(crate) fn read_live_rows_impl(
     live: &mut [u64],
     n: c_int,
     dead: Option<&[u64]>,
-    px: *const sift_abi::HostPendingIndex,
-    tid: *const u64,
+    px: Option<&sift_abi::HostPendingIndex>,
+    tid: Option<&[u64]>,
     pend_hit: bool,
 ) {
-    unsafe {
-        let nu = n.max(0) as usize;
-        let out = &mut *live;
-        let dead_s = dead;
-        live_rows_mask(nu, dead_s, out);
-        if pend_hit && !px.is_null() && !tid.is_null() {
-            for (r, &t) in opt_slice(tid, nu).iter().enumerate() {
-                if sift_f2e_pg_pdel_idx_has(px, t) {
-                    out[r >> 6] &= !(1u64 << (r & 63));
-                }
+    let nu = n.max(0) as usize;
+    live_rows_mask(nu, dead, live);
+    if pend_hit && let (Some(px), Some(tids)) = (px, tid) {
+        for (r, &t) in tids.iter().take(nu).enumerate() {
+            if unsafe { sift_f2e_pg_pdel_idx_has(ptr::from_ref(px), t) } {
+                live[r >> 6] &= !(1u64 << (r & 63));
             }
         }
     }
 }
-unsafe fn gran_tids(ctx: &CF2AggCtx, st: &mut CF2AggGranState) -> Result<(), SiftError> {
+type AggCtxRef<'a> = ValidRef<'a, CF2AggCtx>;
+fn gran_tids_impl(ctx: AggCtxRef<'_>, st: &mut CF2AggGranState, head: Option<c_int>) -> Result<(), SiftError> {
+    let ctx = ctx.0;
     unsafe {
         let tc = SIFT_COL_TID_IDX;
         call_eb(|eb| sift_f2as_pg_lazy_gran_load(ctx.index, &mut st.lg, &tc, 1, eb))?;
-        let bytes = st.gran.n.max(1) as usize * size_of::<u64>();
-        let tids = palloc_aligned_in_checked(ptr::null_mut(), bytes, 8, false)?.cast::<u64>();
+        let n = st.gran.n.max(1) as usize;
+        let tids = if head.is_some() {
+            alloc_typed::<u64>(n, true)?
+        } else {
+            palloc_aligned_in_checked(ptr::null_mut(), n * size_of::<u64>(), 8, false)?.cast::<u64>()
+        };
         st.gran.tid = tids;
-        call_eb(|eb| {
-            sift_f2as_pg_gran_read(st.v.as_ptr().cast(), 0, 0, tids.cast(), ptr::null_mut(), 0, eb);
-        })?;
-        if !st.gm.is_null() {
+        let (op, count) = head.map_or((0, 0), |h| (1, h));
+        call_eb(|eb| sift_f2as_pg_gran_read(st.v.as_ptr().cast(), 0, op, tids.cast(), ptr::null_mut(), count, eb))?;
+        if head.is_none() && !st.gm.is_null() {
             call_eb(|eb| sift_f2as_pg_cdi_remap_tids(st.gm, tids, st.gran.n, eb))?;
         }
         Ok(())
     }
 }
-unsafe fn read_view_of(d: &SiftColDef, v: *const c_void, col: c_int) -> Result<CColView, SiftError> {
+fn gran_tids(ctx: AggCtxRef<'_>, st: &mut CF2AggGranState) -> Result<(), SiftError> {
+    gran_tids_impl(ctx, st, None)
+}
+fn read_view_of(d: &SiftColDef, v: SourceGranuleView<'_>, col: c_int) -> Result<CColView, SiftError> {
+    let v = core::ptr::from_ref(v.raw()).cast::<c_void>();
     unsafe {
         let mut cv: CColView = FromZeros::new_zeroed();
         let n = call_eb(|eb| sift_f2as_pg_gran_read(v, col, 7, ptr::null_mut(), ptr::null_mut(), 0, eb))?;
@@ -159,7 +166,7 @@ unsafe fn read_view_of(d: &SiftColDef, v: *const c_void, col: c_int) -> Result<C
         Ok(cv)
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_time_window(
+pub(crate) fn sift_r3_rs_f2agg_time_window(
     ctx: &CF2AggCtx,
     e: &CSiftPartitionEntry,
     w: &CF2TimeWin,
@@ -214,7 +221,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
         st.gran.views = alloc_typed::<CColView>(schema.ncols_raw().max(1) as usize, true)?;
         st.gran.tid = ptr::null_mut();
         if pend_hit || !gm.is_null() {
-            gran_tids(ctx, st)?;
+            gran_tids(AggCtxRef::new(ctx), st)?;
         }
         let mut dead = [0u64; SIFT_DV_MASK_WORDS];
         let any_dead = !dg.is_null() && call_eb(|eb| sift_f2as_pg_dv_mask64(dg, ctx.snap, &mut dead, eb))? > 0;
@@ -230,14 +237,14 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
                 if any_dead { dead.as_ptr() } else { ptr::null() },
                 (nrows.max(0) as usize).div_ceil(64),
             ),
-            agg_part.px,
-            st.gran.tid,
+            agg_part.px.as_ref(),
+            sift_pg_base::guard::some_slice(st.gran.tid, nrows.max(0) as usize),
             pend_hit,
         );
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_granule_tids_rows(
+pub(crate) fn sift_r3_rs_f2agg_granule_tids_rows(
     ctx: &CF2AggCtx,
     st: &mut CF2AggGranState,
     rows: &[u16],
@@ -246,25 +253,11 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_tids_rows(
         if !st.gran.tid.is_null() {
             return Ok(());
         }
-        if let Some(&last) = rows.last()
-            && st.gm.is_null()
-        {
-            let tc = SIFT_COL_TID_IDX;
-            call_eb(|eb| sift_f2as_pg_lazy_gran_load(ctx.index, &mut st.lg, &tc, 1, eb))?;
-            let n = st.gran.n.max(1) as usize;
-            let tids = alloc_typed::<u64>(n, true)?;
-            st.gran.tid = tids;
-            let head = c_int::from(last) + 1;
-            call_eb(|eb| {
-                sift_f2as_pg_gran_read(st.v.as_ptr().cast(), 0, 1, tids.cast(), ptr::null_mut(), head, eb);
-            })?;
-            Ok(())
-        } else {
-            gran_tids(ctx, st)
-        }
+        let head = rows.last().filter(|_| st.gm.is_null()).map(|&last| c_int::from(last) + 1);
+        gran_tids_impl(AggCtxRef::new(ctx), st, head)
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
+pub(crate) fn sift_r3_rs_f2agg_granule_views_rows(
     ctx: &CF2AggCtx,
     st: &mut CF2AggGranState,
     leaves_in: &[c_int],
@@ -278,7 +271,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
         let schema = &*ctx.schema.cast::<CSiftColSchema<SiftColDef>>();
         let mut leaves_vec: Vec<c_int> = leaves_in.to_vec();
         if !st.gm.is_null() {
-            collect_gran_group_leaves(&*st.gm, f.parent(), f.ncols() as c_int, &mut leaves_vec)?;
+            collect_gran_group_leaves(LiveGranMapRef::new(&*st.gm), f.parent(), f.ncols() as c_int, &mut leaves_vec)?;
         }
         let mut chunks = Vec::with_capacity(leaves_vec.len() * 2);
         for &lf in &leaves_vec {
@@ -308,7 +301,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
                 let pcu = pc as usize;
                 let pv = &mut opt_slice_mut(st.gran.views, pcu + 1)[pcu];
                 if pv.isnull.is_null() && pv.keyp.is_null() {
-                    *pv = read_view_of(&cols[pcu], st.v.as_ptr().cast(), pc)?;
+                    *pv = read_view_of(&cols[pcu], SourceGranuleView::new(&*st.v.as_ptr().cast()), pc)?;
                 }
             }
             let lv = &mut opt_slice_mut(st.gran.views, lfu + 1)[lfu];
@@ -318,7 +311,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
             if f.key_leaf().get(lfu).copied().unwrap_or(false) {
                 lv.keyp = sift_f2_decode_keyp(&*st.v.as_ptr().cast(), lf, st.gran.n).as_mut_ptr();
             } else if rows.is_empty() {
-                *lv = read_view_of(&cols[lfu], st.v.as_ptr().cast(), lf)?;
+                *lv = read_view_of(&cols[lfu], SourceGranuleView::new(&*st.v.as_ptr().cast()), lf)?;
             } else {
                 *lv = decode_column(
                     &*ptr::from_ref(&cols[lfu]).cast(),
@@ -346,7 +339,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_begin(
+pub(crate) fn sift_r3_rs_f2agg_begin(
     cx: Option<&HostMemCtx>,
     snap: Option<&sift_abi::HostSnap>,
     indexoid: u32,
@@ -387,7 +380,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_begin(
         Ok(c.cast())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_end(c: &mut CF2AggCtx) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_rs_f2agg_end(c: &mut CF2AggCtx) -> Result<(), SiftError> {
     unsafe {
         let ctx = &mut *c;
         let (dirty, idx, heap) = (ctx.dirty_rows, ctx.index, ctx.heap);
@@ -395,7 +388,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_end(c: &mut CF2AggCtx) -> Result<(), SiftE
             .and_then(|()| call_eb(|eb| sift_f2as_pg_rel_close_pair(idx, heap, dirty, eb)))
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_pending(
+pub(crate) fn sift_r3_rs_f2agg_pending(
     ctx: &CF2AggCtx,
     part_id: u64,
     pd_head: u32,
@@ -404,14 +397,14 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_pending(
         call_eb(|eb| sift_f2as_pg_pending_head(ctx.index, part_id, pd_head, ctx.snap, ctx.staged_px, eb).cast_const())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_entry_meets_time(
+pub(crate) fn sift_r3_rs_f2agg_entry_meets_time(
     ctx: &CF2AggCtx,
     e: &CSiftPartitionEntry,
     w: &CF2TimeWin,
 ) -> Result<bool, SiftError> {
     unsafe { Ok(sift_f2_entry_meets_time(core::ptr::from_ref(e).cast(), &sift_r3_rs_f2agg_time_window(ctx, e, w)?)) }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_part_meets_time(
+pub(crate) fn sift_r3_rs_f2agg_part_meets_time(
     ctx: &CF2AggCtx,
     e: &CSiftPartitionEntry,
     d: &CSiftPartDesc,
@@ -463,14 +456,14 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
         Ok(core::ptr::NonNull::from(agg_part))
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_part_close(p: Option<&mut CF2AggPart>) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_rs_f2agg_part_close(p: Option<&mut CF2AggPart>) -> Result<(), SiftError> {
     if let Some(part) = p {
         let cx = part.cx;
         unsafe { host_mcxt_delete(cx) }?;
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_granule(
+pub(crate) fn sift_r3_rs_f2agg_granule(
     ctx: &mut CF2AggCtx,
     p: &CF2AggPart,
     g: u32,

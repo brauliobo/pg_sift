@@ -102,19 +102,8 @@ pub(crate) const fn pag_month_first_day(month_id: i32) -> i32 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     (era * 146_097 + doe - 719_468 - 10_957) as i32
 }
-#[inline]
-pub(crate) const fn calendar_date_timestamp(day: i64) -> Option<i64> {
-    if day == (i32::MIN as i64) {
-        Some(i64::MIN)
-    } else if day == (i32::MAX as i64) {
-        Some(i64::MAX)
-    } else if day < SIFT_TS_MIN_VALID / SIFT_DATEBIN_DAY || day >= SIFT_TS_END_VALID / SIFT_DATEBIN_DAY {
-        None
-    } else {
-        Some(day * SIFT_DATEBIN_DAY)
-    }
-}
 use crate::preagg::elem::is_month_dim;
+pub(crate) use sift_f2_preagg::spec::date_to_timestamp as calendar_date_timestamp;
 #[inline]
 const fn is_any_month_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH || kind == SIFT_PDIM_TS_MONTH
@@ -235,13 +224,8 @@ pub fn sift_agg_preagg_cube_is_month_for_leaf(cd: &CSiftPreaggCubeDesc, date_lea
     has_month && !has_day
 }
 pub fn sift_agg_preagg_cube_is_day_for_leaf(cd: &CSiftPreaggCubeDesc, date_leaf: c_int) -> bool {
-    let cdr = cd;
-    for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
-        if c_int::from(cdr.dim_leaf[d]) == date_leaf && is_date_day_dim(cdr.dim_kind[d]) {
-            return true;
-        }
-    }
-    false
+    let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+    cd.dim_leaf[..nd].iter().zip(&cd.dim_kind[..nd]).any(|(&l, &k)| c_int::from(l) == date_leaf && is_date_day_dim(k))
 }
 pub(crate) fn sift_agg_preagg_full_month_days(lo: i64, hi: i64) -> i64 {
     if lo > hi || lo < SIFT_PAG_MONTH_DAY_MIN || hi > SIFT_PAG_MONTH_DAY_MAX {
@@ -258,14 +242,9 @@ pub(crate) fn sift_agg_preagg_full_month_days(lo: i64, hi: i64) -> i64 {
     if last < first { 0 } else { i64::from(pag_month_first_day(last + 1)) - i64::from(pag_month_first_day(first)) }
 }
 pub fn sift_agg_preagg_cube_has_month_dim(cdr: &CSiftPreaggCubeDesc) -> bool {
-    for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
-        if is_any_month_dim(cdr.dim_kind[d]) {
-            return true;
-        }
-    }
-    false
+    cdr.dim_kind[..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS)].iter().copied().any(is_any_month_dim)
 }
-pub unsafe fn sift_agg_preagg_date_bounds_month_viable(
+pub fn sift_agg_preagg_date_bounds_month_viable(
     rdim: Option<StarDimView<'_>>,
     range_leaf: c_int,
     preds: &[SiftColPred],

@@ -1,20 +1,20 @@
 use crate::consts::ASRC_MEAS;
 use crate::preagg::cells::{sift_agg_preagg_try_meas_acc, view::StoredCell};
 use crate::preagg::core::abi::CPartBind;
+use crate::preagg::core::views::AggSpecView;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use core::ffi::CStr;
 use sift_abi::acc::Acc;
 use sift_abi::agg::SAGG_COUNT_STAR;
 use sift_abi::format::SIFT_PCUBE_LIST;
 use sift_host::SiftError;
-use sift_pg_base::abi::agg_types::CSiftAggSpec;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf::{self, pg_list_free, pg_list_len, pg_list_nth};
 
-pub(crate) unsafe fn sift_agg_preagg_bind_map(
-    spec: &CSiftAggSpec,
+pub(crate) fn sift_agg_preagg_bind_map(
+    spec: AggSpecView<'_>,
     leaves: &[i32],
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -45,7 +45,7 @@ pub(crate) unsafe fn sift_agg_preagg_bind_map(
             parent = Some(col.parent);
             let mut member = leaf::preaggregate::AggMemberPath::new(
                 i32::from(ac.arg.jmember),
-                core::ptr::from_ref(spec).cast_mut().cast(),
+                core::ptr::from_ref(spec.raw()).cast_mut().cast(),
             );
             pg_try(|eb| member.call(eb))?;
             let path = member.arg0.cast::<sift_abi::PgList>();
@@ -83,8 +83,8 @@ pub(crate) enum MapCell {
     Skip,
     Matched,
 }
-pub(crate) unsafe fn map_cell(
-    spec: &CSiftAggSpec,
+pub(crate) fn map_cell(
+    spec: AggSpecView<'_>,
     pb: &CPartBind,
     cell: StoredCell<'_>,
     out: &mut [Acc],
@@ -93,7 +93,7 @@ pub(crate) unsafe fn map_cell(
         if pb.map_dim == 0 {
             return Ok(MapCell::Invalid);
         }
-        crate::abi_readers::map_counts(spec, cell.row_count, out);
+        crate::abi_readers::map_counts(spec.raw(), cell.row_count, out);
         return Ok(MapCell::Matched);
     }
     let dim = pb.map_dim as usize;

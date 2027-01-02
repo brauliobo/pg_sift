@@ -3,7 +3,7 @@ use crate::leaf::pg::{sift_f2as_pg_agg_dyn_preds, sift_f2as_pg_pgexpr_eval};
 use crate::map::abi::CMapPreagg;
 use sift_abi::HostRel;
 use sift_pg_agg_exec::{CSiftVec, abi::vec::CSiftBatchSel, shared::sys::crt_expr_eval::CSiftAggPgExpr};
-pub(crate) unsafe fn sift_r3_rs_agg_scan_set_dyn(
+pub(crate) fn sift_r3_rs_agg_scan_set_dyn(
     scan: &sift_abi::HostIndexScan,
     spec: &sift_abi::handles::SiftAggSpec,
     index: &HostRel,
@@ -18,7 +18,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_set_dyn(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
+pub(crate) fn sift_r3_rs_map_dim_eval_resid(
     state: &mut CMapPreagg<'_>,
     batch: &mut CSiftBatchSel,
 ) -> Result<(), sift_host::SiftError> {

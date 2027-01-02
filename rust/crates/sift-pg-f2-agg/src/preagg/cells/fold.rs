@@ -1,5 +1,6 @@
 use super::acc::{
-    DistSetVec, cell_acc, cells_flush, dist_flush, dist_put_val, kb_put, kb_reset, merge_cells, merge_dist, read_dist,
+    DistSetVec, cell_acc, cells_flush, dist_flush, dist_put_val, kb_put, kb_reset, merge_cells, merge_dist,
+    prepare_dist_merge, read_dist,
 };
 use super::*;
 use crate::preagg::elem::range::{month_days, whole_months};
@@ -12,11 +13,10 @@ use sift_abi::HostPreaggBlock;
 use sift_abi::acc::Acc;
 use sift_abi::handles::SiftAggPreagg;
 use sift_host::SiftError;
-use sift_pg_agg_exec::{CSiftGranuleDict, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
+use sift_pg_agg_exec::{CSiftGranuleDict, SVEC_DICT32, SVEC_I64};
 use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 struct StarFoldStage {
     kdata: [[i64; VEC_LEN]; SIFT_STAR_MAX_KEYS],
@@ -33,9 +33,9 @@ impl Default for StarFoldStage {
     }
 }
 struct StarFoldCtx<'a> {
-    pa: *mut SiftAggPreagg,
-    pb: *const HostPreaggBlock,
-    v: &'a CPreaggCellsView,
+    pa: &'a SiftAggPreagg,
+    pb: &'a HostPreaggBlock,
+    v: &'a CellFold<'a>,
     cd: &'a CSiftPreaggCubeDesc,
     stored: PreaggCells<'a>,
     cells: &'a [c_int],
@@ -58,15 +58,14 @@ fn kb_gather_star(
     unsafe {
         let mut gathered = [0u32; VEC_LEN];
         let nu = n as usize;
-        let nkeys = ctx.v.nkeys.max(0) as usize;
-        let (key_dims, key_types, kb_datas) =
-            (opt_slice(ctx.v.key_dim, nkeys), opt_slice(ctx.v.key_type, nkeys), opt_slice(ctx.v.kb_data, nkeys));
+        let nkeys = ctx.v.key_dim.len();
+        let (key_dims, key_types, kb_datas) = (ctx.v.key_dim, ctx.v.key_type, opt_slice(ctx.v.kb_data, nkeys));
         let (kb_valids, kb_any_nulls) = (opt_slice_mut(ctx.v.kb_valid, nkeys), opt_slice_mut(ctx.v.kb_any_null, nkeys));
         for i in 0..nkeys {
             if key_dims[i] != -2 {
                 continue;
             }
-            let spec = (*ctx.pa.cast::<crate::preagg::core::abi::CSiftAggPreagg>()).spec;
+            let spec = (*ctx.pa.as_ptr().cast::<crate::preagg::core::abi::CSiftAggPreagg>()).spec;
             let key = &(&*spec).keys[i];
             let (dim, slot) = (key.dim, key.slot);
             let rows = if let Some(rm) = row_map {
@@ -109,21 +108,8 @@ fn merge_dist_star(
     dim_rows: &[[u32; VEC_LEN]; SIFT_STAR_MAX_DIMS],
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut ai = CCellsAggInfo::default();
-        sift_f2e_pg_cells_agg_info(ctx.pa.cast(), ctx.pb, j, &mut ai);
-        let kd =
-            if ai.src == ASRC_DIM_DIST { ctx.v.dict.add(ai.idx as usize) } else { ctx.v.dist_dict.add(j as usize) };
-        let dtype = if ai.arg_typid == UUIDOID {
-            SVEC_UUID
-        } else if preagg_dict_dim(ai.dist_kind) {
-            SVEC_STRVIEW
-        } else {
-            SVEC_I64
-        };
+        let (ai, kd) = prepare_dist_merge(ctx.pa, ctx.pb, ctx.v, j)?;
         let mut row_map = [0u16; VEC_LEN];
-        *ctx.v.dvec =
-            crate::common::make_sift_vec(ctx.v.ddata.cast(), ptr::null_mut(), 0, false, true, dtype, ptr::null())?;
-        kb_reset(ctx.v, &*ctx.pb)?;
         for (m, &cell_val) in cell_idx.iter().enumerate().take(n as usize) {
             let ci = cell_val as usize;
             sift_pg_base::pg::error::check_interrupts()?;
@@ -131,7 +117,7 @@ fn merge_dist_star(
             let grp = ctx.stored.get(gcell).header();
             for &val in &sets.vals[ci] {
                 row_map[*ctx.v.kb_n as usize] = m as u16;
-                dist_put_val(&*ctx.pb, ctx.v, ctx.cd, kd.as_ref(), ai.dist_kind, val, grp)?;
+                dist_put_val(ctx.pb, ctx.v, ctx.cd, kd, ai.dist_kind, val, grp)?;
                 if *ctx.v.kb_n == (VEC_LEN as i32) {
                     let kbn = *ctx.v.kb_n as u16;
                     kb_gather_star(ctx, dim_rows, Some(&row_map[..kbn as usize]), kbn)?;
@@ -215,7 +201,14 @@ fn fold_star_stage(
         let mut mode = 0u32;
         let mut nkeys: c_int = 0;
         let mut key_dims = [0i32; SIFT_STAR_MAX_KEYS];
-        sift_f2e_pg_cells_star_dim_info(ctx.pa.cast(), ctx.pb, dim_idx as i32, &mut mode, &mut nkeys, &mut key_dims);
+        sift_f2e_pg_cells_star_dim_info(
+            ctx.pa.as_ptr().cast(),
+            ctx.pb.as_ptr(),
+            dim_idx as i32,
+            &mut mode,
+            &mut nkeys,
+            &mut key_dims,
+        );
         if mode == SAGG_J_RANGE_SMALL && nkeys == 1 && ctx.cd.dim_kind[key_dims[0] as usize] == SIFT_PDIM_DATE_MONTH {
             let d = key_dims[0];
             let sd = ctx.dims[dim_idx];
@@ -265,7 +258,7 @@ fn fold_star_stage(
                 let (data_ptr, vtype, dict_ptr) = if is_dict32 {
                     let codes_ptr: *mut u32 = st.kdata[k].as_mut_ptr().cast();
                     let codes_sl = opt_slice_mut(codes_ptr, nu);
-                    let gd = &opt_slice(ctx.v.dict, d + 1)[d].d;
+                    let gd = &ctx.v.dict[d].d;
                     for (r, &cell_val) in cell_idx.iter().enumerate().take(nu) {
                         let ci = cell_val as usize;
                         let gcell = ctx.cells[ci] as u32;
@@ -319,21 +312,22 @@ fn fold_star_stage(
         ctx.err.take().map_or(Ok(()), Err)
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_fold_cells(
+pub(crate) fn sift_agg_preagg_fold_cells(
     state: &SiftAggPreagg,
     pb: &HostPreaggBlock,
     o: &GranuleOffer<'_>,
-    gran: &CPreaggGran,
+    gran: crate::preagg::core::views::PreaggGranRef<'_>,
     excluded: u32,
 ) -> Result<bool, SiftError> {
+    let gran = gran.raw();
     unsafe {
         let bind = &*pb.as_ptr().cast::<crate::preagg::core::abi::CPartBind>();
-        let v = CPreaggCellsView::new(state, bind);
+        let v = CellFold::new(state, bind);
         let pa = state.as_ptr().cast();
         if let Some(soa) = gran.soa.cast::<crate::preagg::soa::CSiftPreaggSoaGran>().as_ref() {
             return sift_agg_preagg_fold_soa(state, pb, &v, o, soa);
         }
-        let cd = &*v.cd;
+        let cd = v.cd;
         let naggs = v.naggs;
         let need = (gran.ncells + u32::from(bind.map_dim == 0)).max(1);
         let mut cells = ptr::null_mut();
@@ -358,7 +352,12 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                 }
                 let output = opt_slice_mut(dst, naggs as usize);
                 use crate::preagg::map::MapCell;
-                match crate::preagg::map::map_cell(&*v.spec.cast(), bind, cell, output)? {
+                match crate::preagg::map::map_cell(
+                    crate::preagg::core::views::AggSpecView::new(v.spec),
+                    bind,
+                    cell,
+                    output,
+                )? {
                     MapCell::Invalid => return Ok(false),
                     MapCell::Skip => continue,
                     MapCell::Matched => {
@@ -376,7 +375,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                 }
             }
             let dst_acc = acc.add((ncells as usize) * (naggs as usize));
-            if !cell_acc(state, pb, cd, gran, gran.granule, c, cell, opt_slice_mut(dst_acc.cast(), naggs as usize))? {
+            if !cell_acc(state, pb, stored, gran.granule, c, cell, opt_slice_mut(dst_acc.cast(), naggs as usize))? {
                 return Ok(false);
             }
             if v.scope_mode != SIFT_PSCOPE_NONE && !sift_f2e_pg_cells_scope_scale(pa, pb.as_ptr(), dst_acc, mult) {
@@ -391,7 +390,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                 out.add(j).write(Acc::default());
             }
             crate::abi_readers::map_counts(
-                &*v.spec.cast(),
+                v.spec,
                 u64::from(o.granule_rows().saturating_sub(excluded)),
                 opt_slice_mut(out, naggs as usize),
             );
@@ -446,8 +445,8 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
             }
             let nd = ndims as usize;
             let mut ctx = StarFoldCtx {
-                pa: pa_t,
-                pb: pb.as_ptr(),
+                pa: state,
+                pb,
                 v: &v,
                 cd,
                 stored,

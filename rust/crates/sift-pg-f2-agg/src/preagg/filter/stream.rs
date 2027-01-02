@@ -1,5 +1,5 @@
 use super::*;
-use crate::preagg::cells::CPreaggCellsView;
+use crate::preagg::cells::CellFold;
 use crate::preagg::core::abi::CPartBind;
 use crate::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DICT32, SIFT_TS_END_VALID, SIFT_TS_MIN_VALID,
@@ -14,14 +14,11 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::{SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 impl CPartBind {
-    unsafe fn filter_cube(&self) -> &CSiftPreaggCubeDesc {
+    fn filter_cube(&self) -> &CSiftPreaggCubeDesc {
         unsafe { &(*self.pp).cube[self.cube as usize] }
     }
 }
-pub unsafe fn sift_agg_preagg_fcols_reset(
-    fr: &mut SiftPreaggFcols,
-    pb: &HostPreaggBlock,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: &HostPreaggBlock) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pb = &*pb.as_ptr().cast::<CPartBind>();
         sift_pg_base::guard::opt_slice_mut(fr.valid, (fr.nfcols as usize) * VEC_WORDS).fill(0);
@@ -54,7 +51,7 @@ pub unsafe fn sift_agg_preagg_fcols_reset(
     }
     Ok(())
 }
-pub unsafe fn sift_agg_preagg_fcols_put(
+pub fn sift_agg_preagg_fcols_put(
     fr: &mut SiftPreaggFcols,
     pb: &HostPreaggBlock,
     gr: &CSiftPreaggGroupHdr,
@@ -101,7 +98,7 @@ pub unsafe fn sift_agg_preagg_fcols_put(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_fcols_gather_star<'a>(
+pub(crate) fn sift_agg_preagg_fcols_gather_star<'a>(
     fr: &mut SiftPreaggFcols,
     pb: &HostPreaggBlock,
     dim: impl Fn(usize) -> &'a sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
@@ -129,27 +126,26 @@ pub(crate) unsafe fn sift_agg_preagg_fcols_gather_star<'a>(
         Ok(())
     }
 }
-unsafe fn prepare_filters(v: &CPreaggCellsView, n: u16) -> Result<Option<&SiftPreaggFcols>, SiftError> {
-    if v.eval_fclause_mask == 0 {
-        return Ok(None);
-    }
+fn prepare_filters<'a>(
+    v: &'a CellFold<'_>,
+    n: u16,
+) -> Result<(&'a [Option<&'a CSiftVec>], Option<&'a SiftPreaggFcols>), SiftError> {
     unsafe {
+        let keys = sift_pg_base::guard::opt_slice(v.kb_vp.cast(), v.key_dim.len());
+        if v.eval_fclause_mask == 0 {
+            return Ok((keys, None));
+        }
         let f = v.fc.as_ref().ok_or_else(|| SiftError::invariant("missing columns for aggregate filter"))?;
         for col in sift_pg_base::guard::opt_slice_mut(f.vec, f.nfcols as usize) {
             crate::common::set_batch_rows(col, u32::from(n))?;
         }
-        Ok(Some(f))
+        Ok((keys, Some(f)))
     }
 }
-pub(crate) unsafe fn cells_to(
-    v: &CPreaggCellsView,
-    pb: &HostPreaggBlock,
-    acc: &[Acc],
-    n: u16,
-) -> Result<(), SiftError> {
+pub(crate) fn cells_to(v: &CellFold<'_>, pb: &HostPreaggBlock, acc: &[Acc], n: u16) -> Result<(), SiftError> {
     unsafe {
         let pb = &*pb.as_ptr().cast::<CPartBind>();
-        let f = prepare_filters(v, n)?;
+        let (_keys, f) = prepare_filters(v, n)?;
         let args = f.map_or(ptr::null_mut(), |fr| fr.argvec);
         sift_f2e_pg_group_update_cells_prov(
             v.group,
@@ -162,9 +158,9 @@ pub(crate) unsafe fn cells_to(
         )
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_dist_to(v: &CPreaggCellsView, agg: c_int, n: u16) -> Result<(), SiftError> {
+pub(crate) fn sift_agg_preagg_dist_to(v: &CellFold<'_>, agg: c_int, n: u16) -> Result<(), SiftError> {
     unsafe {
-        let f = prepare_filters(v, n)?;
+        let (_keys, f) = prepare_filters(v, n)?;
         let args = f.map_or(ptr::null_mut(), |fr| fr.argvec);
         sift_f2e_pg_group_dist_cells_prov(v.group, agg, n, v.kb_vp, v.dvec, args, v.eval_fclause_mask)
     }

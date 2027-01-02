@@ -16,7 +16,7 @@ pub(crate) struct AttributePrefix {
     pub typid: u32,
     pub len: i16,
 }
-pub unsafe extern "C" fn sift_f2_attr_num64(att: *const c_void, scale: *mut u8) -> bool {
+pub unsafe extern "C" fn sift_f2_attr_num64(att: *const c_void, scale: &mut u8) -> bool {
     unsafe {
         let typid: u32 = (*att.cast::<AttributePrefix>()).typid;
         let typmod: i32 = att.byte_add(pg_layout().att_typmod).cast::<i32>().read();
@@ -29,17 +29,29 @@ pub unsafe extern "C" fn sift_f2_attr_num64(att: *const c_void, scale: *mut u8) 
         }
     }
 }
+use crate::preagg::core::views::StoreView;
 pub unsafe extern "C" fn sift_f2_store_attr_leaves(s: *const c_void, att: c_int) -> c_int {
-    unsafe { attr_leaves(&*s.cast::<CSiftF2Store>(), att) }
+    unsafe { attribute(StoreView::new(&*s.cast::<CSiftF2Store>()), att).map_or(0, |a| a.count) }
 }
-unsafe fn attr_leaves(store: &CSiftF2Store, att: c_int) -> c_int {
+
+struct StoreAttributeLeaves<'a> {
+    first: c_int,
+    count: c_int,
+    store: StoreView<'a>,
+}
+
+fn attribute(store: StoreView<'_>, att: c_int) -> Option<StoreAttributeLeaves<'_>> {
     if att < 1 || att > store.natts || store.att_first.is_null() {
-        return 0;
+        return None;
     }
     unsafe {
         let first = *store.att_first.add(att as usize);
         let leaves = sift_pg_base::guard::opt_slice(store.leaf_attno, store.ncols.max(0) as usize);
-        store_attr_leaves(first, leaves, att as i16) as c_int
+        let count = store_attr_leaves(first, leaves, att as i16) as c_int;
+        if count == 0 {
+            return None;
+        }
+        Some(StoreAttributeLeaves { first, count, store })
     }
 }
 pub unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void) -> bool {
@@ -54,48 +66,23 @@ pub unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void
         typid == UUIDOID || (bare && (typid != BPCHAROID || typmod >= 0))
     }
 }
-#[inline]
-unsafe fn first_column(store: &CSiftF2Store, att: c_int) -> &CColDef {
-    unsafe {
-        let leaf = *store.att_first.add(att as usize);
-        &*(*store.schema).cols_ptr().add(leaf as usize)
+
+impl StoreAttributeLeaves<'_> {
+    fn column(&self) -> &CColDef {
+        unsafe { &(*self.store.schema).cols()[self.first as usize] }
+    }
+
+    fn scalar(&self) -> bool {
+        let d = self.column();
+        self.count == 1
+            && d.lane == 0
+            && d.kind == SIFT_COLK_SCALAR
+            && d.flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED) == 0
+            && (d.path.is_null() || unsafe { *d.path == 0 })
     }
 }
-#[inline]
-unsafe fn scalar_leaf(st: &CSiftF2Store, att: c_int) -> Option<&CColDef> {
-    unsafe {
-        let natts: c_int = st.natts;
-        if att < 1 || att > natts || attr_leaves(st, att) != 1 {
-            return None;
-        }
-        let d = first_column(st, att);
-        if d.lane != 0
-            || d.kind != SIFT_COLK_SCALAR
-            || (d.flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED)) != 0
-            || (!d.path.is_null() && *d.path != 0)
-        {
-            None
-        } else {
-            Some(d)
-        }
-    }
-}
-#[inline]
-unsafe fn datum_leaf(st: &CSiftF2Store, att: c_int) -> bool {
-    unsafe {
-        let natts: c_int = st.natts;
-        let n = if att < 1 || att > natts { 0 } else { attr_leaves(st, att) };
-        if n <= 0 {
-            return false;
-        }
-        let host_kind = (*st.host).host_kind as u32;
-        if host_kind != SIFT_F2_HOST_INDEX as u32 {
-            return true;
-        }
-        sift_f2as_pg_col_def_datum_ok(first_column(st, att), n)
-    }
-}
-pub(crate) unsafe fn sift_r3_rs_ops_leaf_holds(
+
+pub(crate) fn sift_r3_rs_ops_leaf_holds(
     relid: u32,
     is_table: bool,
     att: c_int,
@@ -108,30 +95,27 @@ pub(crate) unsafe fn sift_r3_rs_ops_leaf_holds(
             return Ok(false);
         }
         let st = &*st.cast::<CSiftF2Store>();
-        let clsu = cls as u32;
-        if clsu == SAGG_C_DATUM {
-            return Ok(datum_leaf(st, att));
+        let Some(attr) = attribute(StoreView::new(st), att) else { return Ok(false) };
+        let index = (*st.host).host_kind as u32 == SIFT_F2_HOST_INDEX as u32;
+        let cls = cls as u32;
+        if cls == SAGG_C_DATUM {
+            return Ok(!index || sift_f2as_pg_col_def_datum_ok(attr.column(), attr.count));
         }
-        let host_kind = (*st.host).host_kind as u32;
-        if host_kind != SIFT_F2_HOST_INDEX as u32 && clsu == SAGG_C_TEXT {
-            if !datum_leaf(st, att) {
-                return Ok(false);
-            }
-            let d = first_column(st, att);
-            return Ok((d.flags & SIFT_COLD_LOSSY) == 0);
+        let d = attr.column();
+        if !index && cls == SAGG_C_TEXT {
+            return Ok(d.flags & SIFT_COLD_LOSSY == 0);
         }
-        let Some(d) = scalar_leaf(st, att) else {
-            return Ok(false);
-        };
-        Ok(match clsu {
-            SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL => d.store == SIFT_COLS_INT,
-            SAGG_C_F64 => d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8,
-            SAGG_C_TEXT => d.store == SIFT_COLS_STR,
-            _ => false,
-        })
+        Ok(attr.scalar()
+            && match cls {
+                SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL => d.store == SIFT_COLS_INT,
+                SAGG_C_F64 => d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8,
+                SAGG_C_TEXT => d.store == SIFT_COLS_STR,
+                _ => false,
+            })
     }
 }
-pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
+
+pub(crate) fn sift_r3_rs_ops_sorted_by(
     relid: u32,
     is_table: bool,
     atts: &[c_int],
@@ -143,19 +127,13 @@ pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
             return Ok(false);
         }
         let st = &*st.cast::<CSiftF2Store>();
-        let nkey = st.nkey;
-        if atts.len() > nkey.max(0) as usize || !trusted {
+        if atts.len() > st.nkey.max(0) as usize || !trusted {
             return Ok(false);
         }
-        let att_first: *const c_int = st.att_first;
-        for (i, &a) in atts.iter().enumerate() {
-            if scalar_leaf(st, a).is_none()
-                || *att_first.add(a as usize) != c_int::from(st.key_cols[i] as i16)
-                || st.spec.sort_flags[i] != 0
-            {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        Ok(atts.iter().enumerate().all(|(i, &att)| {
+            attribute(StoreView::new(st), att).is_some_and(|a| {
+                a.scalar() && a.first == c_int::from(st.key_cols[i] as i16) && st.spec.sort_flags[i] == 0
+            })
+        }))
     }
 }

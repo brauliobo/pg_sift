@@ -114,7 +114,7 @@ impl HdrCache {
 }
 static HDR_CACHE: Mutex<Option<HdrCache>> = Mutex::new(None);
 use sift_abi::HostRel;
-pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
+pub(crate) fn sift_rs_agg_preagg_cached_header(
     index: &HostRel,
     meta: &CSiftColMetaPageData,
     syn: Option<&SiftPreaggCostSynopsisC>,
@@ -188,7 +188,7 @@ struct CostHdrKey {
     nlinks: u32,
     link_gen: u64,
 }
-unsafe fn read_cost_hdr_key(index: &HostRel, meta: &CSiftColMetaPageData) -> CostHdrKey {
+fn read_cost_hdr_key(index: &HostRel, meta: &CSiftColMetaPageData) -> CostHdrKey {
     let rel = unsafe { leaf::primitives::RelationGetDescr::new(index.as_ptr().cast()).query() };
     let link = unsafe { leaf::preaggregate::LinkInfo::new(core::ptr::from_ref(meta).cast_mut().cast()).query() };
     CostHdrKey {
@@ -222,7 +222,7 @@ impl CostHdrKey {
             && entry.link_gen == self.link_gen
     }
 }
-pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
+pub(crate) fn sift_rs_agg_preagg_cached_family_meta(
     index: &HostRel,
     meta: &CSiftColMetaPageData,
     is_global: bool,

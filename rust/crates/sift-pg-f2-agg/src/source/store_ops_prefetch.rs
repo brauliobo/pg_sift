@@ -157,7 +157,7 @@ pub unsafe fn sift_store_prefetch_was_offered(r: *mut c_void, g: u32, answered: 
         false
     }
 }
-unsafe fn emit_prefetch_spans(p: &mut CSiftStorePart, spans: &[[u32; 2]]) -> Result<(), SiftError> {
+fn emit_prefetch_spans(p: &mut CSiftStorePart, spans: &[[u32; 2]]) -> Result<(), SiftError> {
     unsafe {
         let o = &*(*p.s).o;
         let r = &mut *p.r;
@@ -212,30 +212,27 @@ unsafe fn emit_prefetch_spans(p: &mut CSiftStorePart, spans: &[[u32; 2]]) -> Res
         Ok(())
     }
 }
+fn prefetch_ready<'a>(
+    sp: Option<&'a CSiftStorePart>,
+    require_unordered: bool,
+) -> Option<(&'a mut sift_pg_f2_storage::storage::store::types_scan::CSiftPartRead, usize)> {
+    let sp = sp?;
+    if sp.r.is_null() || sp.pin.is_null() {
+        return None;
+    }
+    let r = unsafe { &mut *sp.r };
+    if (require_unordered && !r.order.is_null()) || unsafe { (*sp.s).replaying } || r.has_cands {
+        return None;
+    }
+    let is_remote = unsafe { !(*(*sp.pin).part_ptr()).remote.is_null() };
+    let win = if is_remote { SIFT_TIER_PF_WINDOW_GRANULES } else { SIFT_PF_WINDOW_GRANULES };
+    Some((r, win))
+}
 pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(p: *mut CSiftStorePart, cur_g: u32) -> Result<(), SiftError> {
     unsafe {
-        let Some(sp) = p.as_ref() else {
-            return Ok(());
-        };
-        if sp.r.is_null() || sp.pin.is_null() {
-            return Ok(());
-        }
-        let r = &mut *sp.r;
-        let s = &*sp.s;
-        if !r.order.is_null() || s.replaying || r.has_cands {
-            return Ok(());
-        }
-        let is_remote = !(*(*sp.pin).part_ptr()).remote.is_null();
-        let span = r.span;
-        let nspans = r.nspans;
-        let spans_items = r.spans.items;
-        let mut pf_span = r.pf_span;
-        let mut pf_g = r.pf_g;
-        let win = if is_remote { SIFT_TIER_PF_WINDOW_GRANULES } else { SIFT_PF_WINDOW_GRANULES };
-        if pf_span < span {
-            pf_span = span;
-            pf_g = cur_g;
-        }
+        let Some((r, win)) = prefetch_ready(p.as_ref(), true) else { return Ok(()) };
+        let (span, nspans, spans_items) = (r.span, r.nspans, r.spans.items);
+        let (mut pf_span, mut pf_g) = if r.pf_span < span { (span, cur_g) } else { (r.pf_span, r.pf_g) };
         if pf_span >= nspans {
             return Ok(());
         }
@@ -248,11 +245,8 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(p: *mut CSiftStorePart, cu
                 break;
             }
             let item = *spans_items.add(cur_span as usize);
-            let mut lo = if cur_span == span { pf_g.max(cur_g) } else { pf_g };
+            let mut lo = (if cur_span == span { pf_g.max(cur_g) } else { pf_g }).max(item[0]);
             let hi = item[1];
-            if lo < item[0] {
-                lo = item[0];
-            }
             let take = (hi.saturating_sub(lo) as usize).min(win.saturating_sub(taken)) as u32;
             for g in lo..lo + take {
                 if call_eb(|eb| sift_f2as_pg_store_pf_granule_wanted(p, g, eb))? {
@@ -278,18 +272,10 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
     g_hi: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let Some(sp) = p.as_ref() else {
-            return Ok(());
-        };
-        if g_lo >= g_hi || sp.pin.is_null() || sp.r.is_null() {
+        if g_lo >= g_hi {
             return Ok(());
         }
-        let r = &mut *sp.r;
-        if (*sp.s).replaying || r.has_cands {
-            return Ok(());
-        }
-        let is_remote = !(*(*sp.pin).part_ptr()).remote.is_null();
-        let win = if is_remote { SIFT_TIER_PF_WINDOW_GRANULES } else { SIFT_PF_WINDOW_GRANULES };
+        let Some((r, win)) = prefetch_ready(p.as_ref(), false) else { return Ok(()) };
         r.pf_nchecked = 0u8;
         r.pf_check_cur = 0u8;
         let mut spans = PrefetchSpans::<SIFT_TIER_PF_WINDOW_GRANULES>::new();

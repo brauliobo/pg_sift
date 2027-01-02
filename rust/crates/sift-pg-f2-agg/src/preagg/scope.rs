@@ -33,7 +33,7 @@ const _: () = {
     assert!(size_of::<CSiftPreaggGroupHdr>() == 144);
     assert!(size_of::<CSiftPreaggScopeBind>() == 16);
 };
-pub unsafe fn sift_agg_preagg_scope_bind(
+pub fn sift_agg_preagg_scope_bind(
     weights: Option<&CSiftScopeWeights>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -58,7 +58,7 @@ pub unsafe fn sift_agg_preagg_scope_bind(
     if scope_dim < 0 {
         return None;
     }
-    let unit = unsafe { sift_f2_agg_unit_weights(weights) };
+    let unit = sift_f2_agg_unit_weights(weights);
     Some(CSiftPreaggScopeBind {
         mode: if unit { SIFT_PSCOPE_MEMBERSHIP } else { SIFT_PSCOPE_MULTIPLICITY },
         scope_dim,
@@ -105,20 +105,19 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
-    sb: *const CSiftPreaggScopeBind,
-    spec: *const SiftAggSpec,
+    sb: Option<&CSiftPreaggScopeBind>,
+    spec: &SiftAggSpec,
     acc: *mut sift_abi::acc::Acc,
     mult: u32,
 ) -> bool {
-    if sb.is_null() {
+    let Some(sbr) = sb else {
         return true;
-    }
-    let sbr = unsafe { &*sb };
+    };
     if sbr.mode != SIFT_PSCOPE_MULTIPLICITY || mult <= 1 {
         return true;
     }
     unsafe {
-        let calls = &(*spec.cast::<CSiftAggSpec>()).calls;
+        let calls = &(*ptr::from_ref(spec).cast::<CSiftAggSpec>()).calls;
         calls.iter().enumerate().all(|(j, call)| {
             call.kind == sift_abi::agg::SAGG_COUNT_DISTINCT || sift_agg_scope_scale_acc(call, &mut *acc.add(j), mult)
         })

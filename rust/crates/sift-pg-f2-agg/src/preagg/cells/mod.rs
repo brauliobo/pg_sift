@@ -19,20 +19,20 @@ pub(crate) use acc::{put_image, sift_agg_preagg_try_meas_acc, try_meas_acc_inner
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 
-pub(crate) use fold::*;
-use sift_abi::agg::{SAGG_AVG, SAGG_C_F64, SAGG_COUNT_STAR, SAGG_SUM};
-use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG};
-use sift_abi::pg::UUIDOID;
-use sift_host::SiftError;
-use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
-use sift_vec::VEC_WORDS;
-const ASRC_ROWS: u32 = 0;
 use crate::consts::{
     ASRC_COND_STREAM, ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS, SIFT_PDIM_DATE_MONTH, SIFT_PDIST_EMPTY,
     SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW, SIFT_PSCOPE_NONE, SIFT_STAR_MAX_DIMS,
 };
+pub(crate) use fold::*;
+use sift_abi::agg::{SAGG_AVG, SAGG_C_F64, SAGG_COUNT_STAR, SAGG_SUM};
+use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG};
+use sift_abi::pg::UUIDOID;
+use sift_f2_agg::preagg::core_bind::ASRC_ROWS;
+use sift_host::SiftError;
+use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_pg_base::abi::consts::{AGGGEN_INIT, SAGG_J_RANGE_SMALL, SIFT_STAR_MAX_KEYS};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
+use sift_vec::VEC_WORDS;
 /// C-ABI mirror of `SiftPreaggMeasure` (`src/col/f2/preagg/v2.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -79,65 +79,61 @@ pub struct CSiftPreaggMeasF {
 }
 const _: () = assert!(size_of::<CSiftPreaggMeasure>() == 48);
 const _: () = assert!(size_of::<CSiftPreaggGroupHdr>() == 144);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPreaggCellsView {
-    pub spec: *const c_void,
-    pub group: *mut c_void,
-    pub fc: *mut SiftPreaggFcols,
-    pub star: *const c_void,
-    pub cd: *const CSiftPreaggCubeDesc,
-    pub naggs: c_int,
-    pub nkeys: c_int,
-    pub has_ext: bool,
-    pub ext_ndims: c_int,
-    pub has_dist: bool,
-    pub eval_fclause_mask: u64,
-    pub scope_mode: u32,
-    pub key_dim: *const c_int,
-    pub key_scale: *const c_int,
-    pub key_type: *const u32,
-    pub dict: *const CSiftKeyDict,
-    pub dist_dict: *const CSiftKeyDict,
-    pub kb_n: *mut c_int,
-    pub kb_vec: *mut CSiftVec,
-    pub kb_vp: *mut *mut CSiftVec,
-    pub kb_data: *const *mut c_void,
-    pub kb_valid: *mut [u64; VEC_WORDS],
-    pub kb_any_null: *mut bool,
-    pub dvec: *mut CSiftVec,
-    pub ddata: *mut c_void,
-    pub scratch: *mut i64,
-    pub bin_out: [*mut i64; sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS],
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+
+pub(crate) struct CellFold<'a> {
+    pub(super) spec: &'a CSiftAggSpec,
+    pub(super) group: *mut c_void,
+    pub(super) fc: *mut SiftPreaggFcols,
+    pub(super) cd: &'a CSiftPreaggCubeDesc,
+    pub(super) naggs: c_int,
+    pub(super) has_ext: bool,
+    pub(super) has_dist: bool,
+    pub(super) eval_fclause_mask: u64,
+    pub(super) scope_mode: u32,
+    pub(super) key_dim: &'a [c_int],
+    pub(super) key_scale: &'a [c_int],
+    pub(super) key_type: &'a [u32],
+    pub(super) dict: &'a [CSiftKeyDict],
+    dist_dict: &'a [CSiftKeyDict],
+    pub(super) kb_n: *mut c_int,
+    pub(super) kb_vec: *mut CSiftVec,
+    pub(super) kb_vp: *mut *mut CSiftVec,
+    pub(super) kb_data: *const *mut c_void,
+    pub(super) kb_valid: *mut [u64; VEC_WORDS],
+    pub(super) kb_any_null: *mut bool,
+    pub(super) dvec: *mut CSiftVec,
+    pub(super) ddata: *mut c_void,
+    pub(super) scratch: *mut i64,
+    pub(super) bin_out: [*mut i64; sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS],
 }
-impl CPreaggCellsView {
-    pub(crate) unsafe fn new(
-        state: &sift_abi::handles::SiftAggPreagg,
-        pb: &crate::preagg::core::abi::CPartBind,
-    ) -> Self {
+impl<'a> CellFold<'a> {
+    fn distinct_dict(&self, ai: &CCellsAggInfo, j: c_int) -> &CSiftKeyDict {
+        if ai.src == ASRC_DIM_DIST { &self.dict[ai.idx as usize] } else { &self.dist_dict[j as usize] }
+    }
+
+    unsafe fn new(state: &'a sift_abi::handles::SiftAggPreagg, pb: &'a crate::preagg::core::abi::CPartBind) -> Self {
         unsafe {
             let raw = state.as_ptr().cast::<crate::preagg::core::abi::CSiftAggPreagg>();
             let pa = &*raw;
             let plan = &*pa.spec;
             let kb = pa.kb.cast::<crate::preagg::core::abi::CKeyBatch>();
+            let nkeys = plan.keys.len();
             Self {
-                spec: pa.spec.cast(),
+                spec: plan,
                 group: pa.group,
                 fc: pa.fc.cast(),
-                star: pa.star,
                 cd: &(*pb.pp).cube[pb.cube as usize],
                 naggs: plan.calls.count(),
-                nkeys: plan.keys.count(),
                 has_ext: !plan.ext.is_null(),
-                ext_ndims: plan.ext.as_ref().map_or(0, |e| e.ndims as i32),
                 has_dist: pb.has_dist,
                 eval_fclause_mask: pb.eval_fclause_mask,
                 scope_mode: pb.scope.mode,
-                key_dim: pb.key_dim.as_ptr(),
-                key_scale: pb.key_scale.as_ptr(),
-                key_type: pa.key_type.as_ptr(),
-                dict: pb.dict.as_ptr(),
-                dist_dict: pb.dist_dict,
+                key_dim: &pb.key_dim[..nkeys],
+                key_scale: &pb.key_scale[..nkeys],
+                key_type: &pa.key_type[..nkeys],
+                dict: &pb.dict,
+                dist_dict: sift_pg_base::guard::opt_slice(pb.dist_dict, plan.calls.len()),
                 kb_n: &raw mut (*kb).n,
                 kb_vec: (&raw mut (*kb).vec).cast(),
                 kb_vp: (&raw mut (*kb).vp).cast(),

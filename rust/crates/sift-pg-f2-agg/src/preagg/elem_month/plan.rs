@@ -33,7 +33,7 @@ pub(crate) fn date_span_to_dim(kind: u8, lo: i64, hi: i64) -> Option<(i64, i64)>
     };
     Some((convert(lo)?, convert(hi)?))
 }
-pub unsafe fn sift_agg_preagg_partial_months(
+pub fn sift_agg_preagg_partial_months(
     o: &GranuleOffer<'_>,
     pcx: &HostMemCtx,
     cd: &CSiftPreaggCubeDesc,
@@ -113,7 +113,7 @@ pub unsafe fn sift_agg_preagg_partial_months(
                 if cls != SIFT_PPRED_UNRESOLVED || has_pdim {
                     continue;
                 }
-                let v = sift_agg_preagg_month_pred_verdict(&preds[k], m);
+                let v = sift_agg_preagg_month_pred_verdict(crate::preagg::core::views::PredView::new(&preds[k]), m);
                 if v == ZoneVerdict::ZNone {
                     m_empty = true;
                     break;
@@ -228,7 +228,7 @@ pub(crate) fn pay_str(dim: StarDimView<'_>, pay: usize, row: u32) -> Option<CSif
 ///
 /// # Safety
 /// A vector whose key reads a payload has room for `lanes`, and so has its validity bitmap.
-pub(crate) unsafe fn set_period(
+pub(crate) fn set_period(
     dim: StarDimView<'_>,
     row: u32,
     pays: &[c_int],

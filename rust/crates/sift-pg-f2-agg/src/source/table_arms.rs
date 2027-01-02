@@ -9,6 +9,7 @@ use crate::leaf::pg::{
     sift_f2as_pg_vet_end,
 };
 use crate::preagg::core::abi::CSiftStoreQuals;
+use crate::preagg::core::views::{AggSpecView, StoreView, ValidMut, ValidRef};
 use crate::scan::fill::CAggScan;
 use crate::scan::fill::CFoldCol;
 use crate::scan::fill::ScanSchema;
@@ -33,10 +34,9 @@ use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_col::am::index_options::CSiftColRel;
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
-use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 use sift_pg_sys::pg::ScanKeyData;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-pub(crate) unsafe fn sift_f2_agg_unit_weights(w: &CSiftScopeWeights) -> bool {
+pub(crate) fn sift_f2_agg_unit_weights(w: &CSiftScopeWeights) -> bool {
     unsafe { !w.entries.is_null() && opt_slice(w.entries, w.mask as usize + 1).iter().all(|entry| entry.count <= 1) }
 }
 pub(crate) fn sift_f2_agg_has_key(keys: &[ScanKeyData], attno: i16) -> bool {
@@ -52,7 +52,9 @@ pub unsafe extern "C" fn sift_agg_fold_cols(
         scan.fold_cols.as_ptr().cast_mut().cast()
     }
 }
-unsafe fn alloc_table_nan_leaves(scan: &CAggScan<'_>, nleaves: c_int) -> Result<*mut bool, SiftError> {
+type AggScanRef<'a> = ValidRef<'a, CAggScan<'a>>;
+fn alloc_table_nan_leaves(scan: AggScanRef<'_>, nleaves: c_int) -> Result<*mut bool, SiftError> {
+    let scan = scan.0;
     unsafe {
         let nl = nleaves.max(1) as usize;
         let out = palloc_aligned_in_checked(ptr::null_mut(), nl, 1, true)?.cast::<bool>();
@@ -76,9 +78,9 @@ fn alloc_table_dict_leaves(scan: &CAggScan<'_>, nleaves: c_int) -> Result<*const
     );
     Ok(out)
 }
-unsafe fn table_merge_ext(spec: &CSiftAggSpec, rel: &HostRel, o: &mut CSiftStoreScanOpts) -> Result<(), SiftError> {
+fn table_merge_ext(spec: AggSpecView<'_>, rel: &HostRel, o: &mut CSiftStoreScanOpts) -> Result<(), SiftError> {
     unsafe {
-        let ext = crate::scan::zones::agg_ext_preds(spec, rel, None)?;
+        let ext = crate::scan::zones::agg_ext_preds(spec.raw(), rel, None)?;
         let next = ext.len() as i32;
         if next <= 0 {
             return Ok(());
@@ -95,26 +97,31 @@ unsafe fn table_merge_ext(spec: &CSiftAggSpec, rel: &HostRel, o: &mut CSiftStore
         Ok(())
     }
 }
-unsafe fn table_set_bound(s: &CAggScan<'_>, o: &mut CSiftStoreScanOpts) {
+pub(crate) fn scan_rows_bound(s: &CAggScan<'_>) -> Option<(usize, *const c_void)> {
     unsafe {
-        let col = crate::scan::fill::scan::sift_f2_agg_rows_bound_leaf(&*s);
-        if col >= 0 {
-            let scan = s;
-            o.bound = sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(
-                scan.rows.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
-            ))
-            .map_or(core::ptr::null(), |bound| bound.as_ptr().cast());
-            o.bound_leaf = scan.cols[col as usize].leaf;
-        }
+        let col = crate::scan::fill::scan::sift_f2_agg_rows_bound_leaf(s);
+        (col >= 0).then(|| {
+            let rows = s.rows.map_or(core::ptr::null_mut(), |h| h.as_ptr());
+            let bound = sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(rows.cast()))
+                .map_or(core::ptr::null(), |b| b.as_ptr().cast());
+            (col as usize, bound)
+        })
     }
 }
-unsafe fn scope_table_unit_quals<'a>(
-    s: &mut CAggScan<'a>,
-    store: &CSiftF2Store,
+fn table_set_bound(s: AggScanRef<'_>, o: &mut CSiftStoreScanOpts) {
+    if let Some((col, bound)) = scan_rows_bound(s.0) {
+        o.bound = bound.cast();
+        o.bound_leaf = s.0.cols[col].leaf;
+    }
+}
+fn scope_table_unit_quals<'a>(
+    s: AggScanMut<'_, 'a>,
+    store: StoreView<'_>,
     quals: &CSiftStoreQuals,
     original: &mut Option<&'a CSiftAggSpec>,
     quals_out: &mut CSiftStoreQuals,
 ) -> Result<bool, SiftError> {
+    let s = s.0;
     unsafe {
         let scan = &mut *s;
         let spec = &*scan.spec;
@@ -172,20 +179,15 @@ unsafe fn scope_table_unit_quals<'a>(
         Ok(true)
     }
 }
-unsafe fn scan_prune_inputs(
+fn scan_prune_inputs(
     o: &mut CSiftStoreScanOpts,
     spec: &sift_abi::handles::SiftAggSpec,
     rel: &HostRel,
-    star: *mut sift_abi::handles::SiftAggStarRun,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: Option<&sift_abi::handles::SiftAggStarRun>,
+    stats: Option<&mut sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let zones = crate::scan::zones::zone_tests_impl(
-            &*ptr::from_ref(spec).cast(),
-            rel,
-            star.as_ref(),
-            stats.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats>().as_mut(),
-        )?;
+        let zones = crate::scan::zones::zone_tests_impl(&*ptr::from_ref(spec).cast(), rel, star, stats)?;
         o.nzones = zones.len() as c_int;
         o.zones = if zones.is_empty() { ptr::null() } else { zones.as_ptr().cast() };
         let preds = sift_f2as_pg_agg_dyn_preds(spec, rel)?;
@@ -194,25 +196,35 @@ unsafe fn scan_prune_inputs(
         Ok(())
     }
 }
-unsafe fn bind_table_rows<'a>(
-    s: &mut CAggScan<'a>,
-    store: &CSiftF2Store,
+type AggScanMut<'a, 'b> = ValidMut<'a, CAggScan<'b>>;
+fn bind_table_rows<'a>(
+    s: AggScanMut<'_, 'a>,
+    store: StoreView<'_>,
     rel: &'a HostRel,
     snap: Option<&'a sift_abi::HostSnap>,
-    star: *mut c_void,
+    star: Option<&'a sift_abi::handles::SiftAggStarRun>,
 ) -> Result<(), SiftError> {
+    let s = s.0;
     unsafe {
         let scan = &mut *s;
         scan.host = Some(rel);
         scan.is_table = true;
         scan.rows_rel = Some(rel);
         scan.rows_snap = snap;
-        scan_setup_impl(
-            &mut *scan,
-            ScanSchema::from_store(store),
-            star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
-        )
+        scan_setup_impl(&mut *scan, ScanSchema::from_store(store.raw()), star)
     }
+}
+fn reject_table_recheck_qual() -> Result<(), SiftError> {
+    call_eb(|eb| unsafe {
+        sift_f2as_pg_err_raise(
+            2,
+            ptr::null_mut(),
+            0,
+            c"sift: an aggregate scan of a table with a qual its store does not decide exactly (core/store/table_qual.c)".as_ptr(),
+            c"".as_ptr(),
+            eb,
+        );
+    })
 }
 pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
     s: &mut CAggScan<'a>,
@@ -229,19 +241,16 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
         let store_ref = store.as_ref().ok_or_else(|| SiftError::invariant("aggregate scan requires a table store"))?;
         let q = quals;
         if q.recheck {
-            return call_eb(|eb| {
-                sift_f2as_pg_err_raise(
-                        2,
-                        ptr::null_mut(),
-                        0,
-                        c"sift: an aggregate scan of a table with a qual its store does not decide exactly (core/store/table_qual.c)".as_ptr(),
-                        c"".as_ptr(),
-                        eb,
-                    );
-            });
+            return reject_table_recheck_qual();
         }
         let o = &mut *alloc_typed::<CSiftStoreScanOpts>(1, true)?;
-        bind_table_rows(agg_scan, store_ref, rel, snap, star)?;
+        bind_table_rows(
+            AggScanMut::new(agg_scan),
+            StoreView::new(store_ref),
+            rel,
+            snap,
+            star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
+        )?;
         agg_scan.leaves = sift_f2_agg_scan_leaves(
             agg_scan,
             McxtRef::from_raw(agg_scan.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr())),
@@ -249,7 +258,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
         let spec = agg_scan.spec;
         let stats = agg_scan.stats.as_ptr();
         let tid_range = (*spec).tid_range;
-        let nan_leaves = alloc_table_nan_leaves(&*s.cast::<CAggScan<'_>>(), store_ref.ncols)?;
+        let nan_leaves = alloc_table_nan_leaves(AggScanRef::new(agg_scan), store_ref.ncols)?;
         let dict_leaves = alloc_table_dict_leaves(agg_scan, store_ref.ncols)?;
         o.rel = rel.as_ptr();
         o.store = store;
@@ -263,9 +272,15 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
         o.grans = &raw mut agg_scan.grans;
         o.tids_unneeded = agg_scan.rows.is_none() && !agg_scan.members && !tid_range;
         o.deferred_leaves = true;
-        table_merge_ext(spec, rel, o)?;
-        table_set_bound(&*s.cast(), o);
-        scan_prune_inputs(o, &*core::ptr::from_ref(spec).cast(), rel, star.cast(), stats.cast())?;
+        table_merge_ext(AggSpecView::new(spec), rel, o)?;
+        table_set_bound(AggScanRef::new(agg_scan), o);
+        scan_prune_inputs(
+            o,
+            &*core::ptr::from_ref(spec).cast(),
+            rel,
+            star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
+            stats.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats>().as_mut(),
+        )?;
         let preagg = if agg_scan.emit.is_some()
             && !tid_range
             && !sift_f2as_pg_agg_spec_distinct(core::ptr::from_ref(spec).cast())
@@ -323,22 +338,19 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
             let store_ref = &*store;
             let qr = quals;
             let mut quals_copy = CSiftStoreQuals::default();
-            let use_q = if scope_table_unit_quals(&mut *s.cast(), store_ref, qr, &mut original, &mut quals_copy)? {
+            let use_q = if scope_table_unit_quals(
+                AggScanMut::new(&mut *s.cast()),
+                StoreView::new(store_ref),
+                qr,
+                &mut original,
+                &mut quals_copy,
+            )? {
                 &quals_copy
             } else {
                 qr
             };
             if qr.recheck {
-                return call_eb(|eb| {
-                    sift_f2as_pg_err_raise(
-                        2,
-                        ptr::null_mut(),
-                        0,
-                        c"sift: an aggregate scan of a table with a qual its store does not decide exactly (core/store/table_qual.c)".as_ptr(),
-                        c"".as_ptr(),
-                        eb,
-                    );
-                });
+                return reject_table_recheck_qual();
             }
             let agg_scan = &mut *scan;
             let spec = &*agg_scan.spec;
@@ -361,7 +373,13 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
                 tid_hi: spec.tid_hi,
                 ..Default::default()
             };
-            bind_table_rows(&mut *s.cast(), store_ref, rel, snap, star)?;
+            bind_table_rows(
+                AggScanMut::new(&mut *s.cast()),
+                StoreView::new(store_ref),
+                rel,
+                snap,
+                star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
+            )?;
             let pipe =
                 agg_scan.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast::<core::ffi::c_void>();
             let reads = use_q.possible && (pipe.is_null() || !sift_f2as_pg_agg_star_joins_none(star));
@@ -370,9 +388,15 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
                 McxtRef::from_raw(agg_scan.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr())),
             )?;
             (o.leaves, o.nleaves) = (agg_scan.leaves.as_ptr().cast_mut(), agg_scan.leaves.count());
-            scan_prune_inputs(&mut o, &*core::ptr::from_ref(agg_scan.spec).cast(), rel, star.cast(), stats.cast())?;
-            table_merge_ext(agg_scan.spec, rel, &mut o)?;
-            o.nan_leaves = alloc_table_nan_leaves(&*s.cast::<CAggScan<'_>>(), store_ref.ncols)?;
+            scan_prune_inputs(
+                &mut o,
+                &*core::ptr::from_ref(agg_scan.spec).cast(),
+                rel,
+                star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
+                stats.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats>().as_mut(),
+            )?;
+            table_merge_ext(AggSpecView::new(agg_scan.spec), rel, &mut o)?;
+            o.nan_leaves = alloc_table_nan_leaves(AggScanRef::new(agg_scan), store_ref.ncols)?;
             o.dict_leaves = alloc_table_dict_leaves(agg_scan, store_ref.ncols)?;
             let use_dict = next_chunk.is_null() && sift_f2_agg_can_part_dict(agg_scan);
             let (rows, group) = (agg_scan.rows.is_some(), agg_scan.group.is_some());
@@ -404,7 +428,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
                     o.gran_arg = pa;
                 }
             }
-            table_set_bound(&*s.cast(), &mut o);
+            table_set_bound(AggScanRef::new(agg_scan), &mut o);
             if spec.derived_preagg == 0
                 && o.row_mask.is_null()
                 && scope_member.is_none()
@@ -589,7 +613,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_batch_scored(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_agg_fold_end(s: &mut CAggScan<'_>) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_rs_agg_fold_end(s: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
         call_eb(|eb| sift_f2as_pg_vet_end((&raw mut s.vet).cast(), eb))
             .and_then(|()| call_eb(|eb| sift_f2as_pg_agg_scan_end(s, ptr::null_mut(), eb)))

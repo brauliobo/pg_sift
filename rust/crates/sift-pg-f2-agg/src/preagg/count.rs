@@ -4,7 +4,7 @@ use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_host::SiftError;
 use sift_pg_f2_storage::consts::SIFT_GVIS_SETTLED;
 use sift_pg_f2_storage::host::GranuleOffer;
-pub(crate) unsafe fn sift_agg_preagg_count(pa: &CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+pub(crate) fn sift_agg_preagg_count(pa: &CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         let Some(gd) = o.gd() else {
             return Ok(false);

@@ -16,11 +16,11 @@ use super::source_ledger::GranuleBaseline;
 use super::source_ledger::{
     gran_baseline_inner, stored_cd_inner, stored_ensure_ledger_inner, stored_part_inner, stored_record, whole_part_ok,
 };
+use super::views::{StoreView, StoredView, StoredViewMut};
 use crate::proj::host::sift_r3_pg_host_base_build;
 use core::ffi::{c_char, c_int, c_void};
 
 use core::ptr;
-use core::ptr::NonNull;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_f2_agg::preagg::source_rank::{dv_masks_equal, live_part_eligible};
@@ -39,7 +39,7 @@ use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
 use sift_pg_f2_storage::storage::part::vis::{sift_vis_part_class, sift_vis_snap_xmin};
 use sift_pg_f2_storage::storage::preagg::v2_read::section::open_section;
 #[inline]
-pub(crate) unsafe fn read_dv_mask64(
+pub(crate) fn read_dv_mask64(
     dv: &CDvGran,
     snap: Option<&sift_abi::HostSnap>,
     out: &mut [u64; SIFT_DV_MASK_WORDS],
@@ -48,8 +48,8 @@ pub(crate) unsafe fn read_dv_mask64(
 }
 use sift_f2_preagg::cd_stamp::CdDigest;
 use sift_pg_f2_scope::preagg::api::cd_stamp::{sift_preagg_cd_granule_digest, stamp_at};
-pub(crate) unsafe fn cd_granule_digest(
-    stored: &CSiftPreaggStored,
+pub(crate) fn cd_granule_digest(
+    stored: StoredView<'_>,
     o: &GranuleOffer<'_>,
     selection: Option<(u64, &sift_abi::PgBitmapset)>,
 ) -> Result<CdDigest, SiftError> {
@@ -63,27 +63,25 @@ pub(crate) unsafe fn cd_granule_digest(
 pub(crate) const fn cd_equal(a: CdDigest, b: CdDigest) -> bool {
     a.h0 == b.h0 && a.h1 == b.h1
 }
-pub(crate) unsafe fn cd_matches_offer_inner(
-    stored: &mut CSiftPreaggStored,
+pub(crate) fn cd_matches_offer_inner(
+    mut stored: StoredViewMut<'_>,
     record: Option<&SiftDerivedRecord>,
     o: &GranuleOffer<'_>,
     att_bloom: u64,
     inputs: Option<&sift_abi::PgBitmapset>,
 ) -> Result<(bool, bool), SiftError> {
-    unsafe {
-        let applied = if let Some(rr) = record {
-            stamp_at(stored_cd_inner(stored, rr)?, derived_payload_slot(rr, o.g()))
-        } else {
-            CdDigest::default()
-        };
-        let has_applied = !applied.is_zero();
-        let selection = if has_applied { None } else { inputs.map(|i| (att_bloom, i)) };
-        if !has_applied && o.patch_attnum_bloom() & selection.map_or(stored.att_bloom, |s| s.0) == 0 {
-            return Ok((true, false));
-        }
-        let matches = cd_equal(cd_granule_digest(stored, o, selection)?, applied);
-        Ok((matches, matches && has_applied))
+    let applied = if let Some(rr) = record {
+        stamp_at(stored_cd_inner(stored.reborrow(), rr)?, derived_payload_slot(rr, o.g()))
+    } else {
+        CdDigest::default()
+    };
+    let has_applied = !applied.is_zero();
+    let selection = if has_applied { None } else { inputs.map(|i| (att_bloom, i)) };
+    if !has_applied && o.patch_attnum_bloom() & selection.map_or(stored.att_bloom, |s| s.0) == 0 {
+        return Ok((true, false));
     }
+    let matches = cd_equal(cd_granule_digest(stored.as_ref(), o, selection)?, applied);
+    Ok((matches, matches && has_applied))
 }
 #[inline]
 pub(crate) fn elem_gran_live_ok(sr: &CSiftPreaggStored, offer: &GranuleOffer<'_>) -> bool {
@@ -91,45 +89,35 @@ pub(crate) fn elem_gran_live_ok(sr: &CSiftPreaggStored, offer: &GranuleOffer<'_>
         || (sr.granularity == super::abi::SIFT_PREAGG_PART && offer.desc().is_some_and(|d| d.ngranules == 1))
 }
 pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
-    stored: *mut CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
+    stored: Option<&mut CSiftPreaggStored>,
+    record: Option<&SiftDerivedRecord>,
     o: &GranuleOffer<'_>,
     att_bloom: u64,
-    inputs: *const u8,
+    inputs: Option<&sift_abi::PgBitmapset>,
 ) -> bool {
     unsafe {
         run_pg_res(false, || {
-            let Some(sr) = stored.as_mut() else {
+            let Some(sr) = stored else {
                 return Ok(false);
             };
             if !sr.live || !elem_gran_live_ok(sr, &o) {
                 return Ok(false);
             }
-            if o.pend_hit()
-                || !cd_matches_offer_inner(
-                    sr,
-                    record.as_ref(),
-                    o,
-                    att_bloom,
-                    inputs.cast::<sift_abi::PgBitmapset>().as_ref(),
-                )?
-                .0
-            {
+            if o.pend_hit() || !cd_matches_offer_inner(StoredViewMut::new(sr), record, o, att_bloom, inputs)?.0 {
                 return Ok(true);
             }
-            let has_src_dead = record.as_ref().is_some_and(|r| r.link.src_ndead > 0);
+            let has_src_dead = record.is_some_and(|r| r.link.src_ndead > 0);
             if o.has_dead() || has_src_dead {
                 let mut dead = [0u64; SIFT_DV_MASK_WORDS];
                 let mut prior = [0u64; SIFT_DV_MASK_WORDS];
                 let nwords = o.gd().map_or(SIFT_DV_MASK_WORDS, |gd| (usize::from(gd.nrows) + 63) / 64);
-                if has_src_dead {
-                    let rr = &*record;
+                if let Some(rr) = record.filter(|r| r.link.src_ndead > 0) {
                     if o.gd().is_none()
                         || (rr.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_UNSETTLED_DV)) != 0
                     {
                         return Ok(true);
                     }
-                    let GranuleBaseline::Available(bg) = gran_baseline_inner(sr, rr, o)? else {
+                    let GranuleBaseline::Available(bg) = gran_baseline_inner(StoredViewMut::new(sr), rr, o)? else {
                         return Ok(true);
                     };
                     if let Some(bg) = bg {
@@ -145,8 +133,8 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
         })
     }
 }
-unsafe fn packed_granule_current(
-    stored: &mut CSiftPreaggStored,
+fn packed_granule_current(
+    stored: StoredViewMut<'_>,
     rr: &SiftDerivedRecord,
     o: &GranuleOffer<'_>,
     mask: &[u64; SIFT_DV_MASK_WORDS],
@@ -167,10 +155,10 @@ unsafe fn packed_granule_current(
         Ok(dv_masks_equal(u32::from(bn), &baseline, dead, mask))
     }
 }
-pub(crate) unsafe fn stored_granule_why_inner(
-    stored: &mut CSiftPreaggStored,
+pub(crate) fn stored_granule_why_inner(
+    mut stored: StoredViewMut<'_>,
     o: &GranuleOffer<'_>,
-) -> Result<(Option<NonNull<SiftDerivedRecord>>, u32), SiftError> {
+) -> Result<(Option<SiftDerivedRecord>, u32), SiftError> {
     unsafe {
         let mut mask = [0u64; SIFT_DV_MASK_WORDS];
         let dead = if let Some(dv) = o.dead() { u32::from(read_dv_mask64(dv, o.snap(), &mut mask)?) } else { 0 };
@@ -181,7 +169,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
         if !o.record().px.is_null() && patch_touches_stored {
             return Ok((None, SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE));
         }
-        if !stored_ensure_ledger_inner(stored)? {
+        if !stored_ensure_ledger_inner(stored.reborrow())? {
             return Ok((None, SIFT_PREAGG_FB_OPEN_FAILED));
         }
         let Some(desc) = o.desc() else {
@@ -190,16 +178,17 @@ pub(crate) unsafe fn stored_granule_why_inner(
         let rec = if stored.granularity != SIFT_PREAGG_GRANULE
             && stored.ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS
         {
-            let r = stored_record(stored, desc.part_gen, 0, false)?;
-            let Some(r) = r.filter(|r| r.as_ref().link.derived_gen != 0) else {
+            let Some(r) =
+                stored_record(stored.reborrow(), desc.part_gen, 0, false, |_, r| r.link.derived_gen != 0)?.copied()
+            else {
                 return Ok((None, SIFT_PREAGG_FB_PART_NOT_STORED));
             };
-            let rr = r.as_ref();
-            if !preagg_record_covers_offer(stored, rr, &o) {
+            let rr = &r;
+            if !preagg_record_covers_offer(&stored, rr, &o) {
                 return Ok((None, SIFT_PREAGG_FB_RECORD_UNCOVERED));
             }
             if o.gd().is_none()
-                || !((rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0 || preagg_offer_reads_partials(stored, rr, &o))
+                || !((rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0 || preagg_offer_reads_partials(&stored, rr, &o))
             {
                 if patch_touches_stored {
                     return Ok((None, SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED));
@@ -211,16 +200,17 @@ pub(crate) unsafe fn stored_granule_why_inner(
             }
             r
         } else {
-            let r = stored_record(stored, desc.part_gen, o.g(), false)?;
-            let Some(r) = r.filter(|r| r.as_ref().link.derived_gen != 0) else {
+            let Some(r) =
+                stored_record(stored.reborrow(), desc.part_gen, o.g(), false, |_, r| r.link.derived_gen != 0)?.copied()
+            else {
                 return Ok((None, SIFT_PREAGG_FB_GRANULE_NOT_STORED));
             };
             r
         };
-        let rr = rec.as_ref();
+        let rr = &rec;
         if (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0 || patch_touches_stored {
-            let cur = cd_granule_digest(stored, o, None)?;
-            let applied = stamp_at(stored_cd_inner(stored, rr)?, derived_payload_slot(rr, o.g()));
+            let cur = cd_granule_digest(stored.as_ref(), o, None)?;
+            let applied = stamp_at(stored_cd_inner(stored.reborrow(), rr)?, derived_payload_slot(rr, o.g()));
             if !cd_equal(cur, applied) {
                 return Ok((None, SIFT_PREAGG_FB_COL_DELTA_MISMATCH));
             }
@@ -258,58 +248,65 @@ pub(crate) fn sift_preagg_record_section(
     }
 }
 pub unsafe extern "C" fn sift_preagg_record_open(
-    stored: *const CSiftPreaggStored,
-    rel: *mut HostRel,
-    part: *const u8,
-    record: *const SiftDerivedRecord,
+    stored: Option<&CSiftPreaggStored>,
+    rel: &HostRel,
+    part: Option<&sift_pg_f2_storage::storage::abi::structs::CSiftPart>,
+    record: Option<&SiftDerivedRecord>,
     o: &GranuleOffer<'_>,
 ) -> *mut c_void {
     unsafe {
-        run_pg_res(ptr::null_mut(), || {
-            Ok(open_section(
-                sift_pg_base::pg::held(rel),
-                &*part.cast(),
-                sift_preagg_record_section(stored.as_ref(), record.as_ref(), o),
-            )?
-            .map_or(ptr::null_mut(), |p| ptr::from_mut(p).cast()))
+        sift_pg_base::pg::frame::global::result_out(ptr::null_mut(), |out| {
+            let Some(part) = part else { return Ok(()) };
+            let section = sift_preagg_record_section(stored, record, o);
+            if let Some(open) =
+                open_section(sift_pg_base::pg::held(rel.as_ptr()), &*ptr::from_ref(part).cast(), section)?
+            {
+                *out = ptr::from_mut(open).cast();
+            }
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_preagg_elem_granule(
-    stored: *mut CSiftPreaggStored,
+    stored: Option<&mut CSiftPreaggStored>,
     o: &GranuleOffer<'_>,
 ) -> *const SiftDerivedRecord {
     unsafe {
-        run_pg_res(ptr::null(), || {
-            let (sr, or) = (&mut *stored, o);
-            let offer = or;
-            let rel_patch = (offer.patch_attnum_bloom() & sr.att_bloom) != 0;
+        sift_pg_base::pg::frame::global::result_out(ptr::null(), |out| {
+            let Some(sr) = stored else { return Ok(()) };
+            let Some(desc) = o.desc() else { return Ok(()) };
+            let rel_patch = (o.patch_attnum_bloom() & sr.att_bloom) != 0;
             let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
                 pruned: false,
                 has_derived: true,
                 live_enabled: sr.live
-                    && elem_gran_live_ok(sr, &offer)
+                    && elem_gran_live_ok(sr, o)
                     && !pg_env().serializable
-                    && pg_snapshot_is_mvcc(offer.snap()),
+                    && pg_snapshot_is_mvcc(o.snap()),
                 has_prior_cd: false,
                 cd_matches: false,
                 prior_cd_ready: false,
                 has_col_delta: rel_patch,
-                has_dv_delta: or.has_dead() || offer.pend_hit(),
+                has_dv_delta: o.has_dead() || o.pend_hit(),
                 baseline_valid: true,
                 has_rel_edit: false,
                 delta_bounded: true,
             });
-            if cov == SIFT_COV_CORRECT {
+            let found = if cov == SIFT_COV_CORRECT {
                 let mut dummy: CSiftDeltaStats = FromZeros::new_zeroed();
-                let Some(desc) = or.desc() else { return Ok(ptr::null()) };
-                return Ok(live_record_inner(sr, desc, or.g(), &mut dummy)?.map_or(ptr::null(), |r| r.as_ptr()));
+                live_record_inner(StoredViewMut::new(sr), desc, o.g(), &mut dummy)?
+            } else {
+                let Some(record) = stored_granule_why_inner(StoredViewMut::new(sr), o)?.0 else { return Ok(()) };
+                stored_record(StoredViewMut::new(sr), record.link.src_gen, record.granule, false, |_, _| true)?
+            };
+            if let Some(record) = found {
+                *out = ptr::from_ref(record);
             }
-            Ok(stored_granule_why_inner(sr, o)?.0.map_or(ptr::null(), |r| r.as_ptr()))
+            Ok(())
         })
     }
 }
-pub(crate) unsafe fn stored_scan_inner(sr: &mut CSiftPreaggStored) -> Result<(), SiftError> {
+pub(crate) fn stored_scan_inner(sr: &mut CSiftPreaggStored) -> Result<(), SiftError> {
     unsafe {
         if !sr.scanned {
             let oid = sr.index.as_ref().map_or(0, RelFields::oid);
@@ -324,29 +321,27 @@ pub(crate) unsafe fn stored_scan_inner(sr: &mut CSiftPreaggStored) -> Result<(),
 pub unsafe extern "C" fn sift_preagg_stored_scan(stored: *mut CSiftPreaggStored) {
     unsafe { run_pg_res((), || stored_scan_inner(&mut *stored)) }
 }
-pub(crate) unsafe fn live_record_inner(
-    stored: &mut CSiftPreaggStored,
+pub(crate) fn live_record_inner<'a>(
+    stored: StoredViewMut<'a>,
     dr: &SiftPartDesc,
     granule: u32,
     coverage: &mut CSiftDeltaStats,
-) -> Result<Option<NonNull<SiftDerivedRecord>>, SiftError> {
-    unsafe {
-        let r = if stored.live {
-            stored_record(stored, dr.part_gen, granule, false)?
-        } else {
-            stored_part_inner(stored, dr)?
-        };
-        if let Some(rr) = r.map(|r| r.as_ref())
-            && rr.link.derived_gen != 0
-            && (stored.granularity == SIFT_PREAGG_GRANULE || stored.has_lookup || whole_part_ok(stored, rr, dr))
-        {
-            return Ok(r);
-        }
-        if dr.level > 0 {
-            copy_cstr_to_buf(&mut coverage.reason, b"missing_generation");
-        }
-        Ok(None)
+) -> Result<Option<&'a SiftDerivedRecord>, SiftError> {
+    let r = if stored.live {
+        stored_record(stored, dr.part_gen, granule, false, |st, rr| {
+            rr.link.derived_gen != 0
+                && (st.granularity == SIFT_PREAGG_GRANULE || st.has_lookup || whole_part_ok(st, rr, dr))
+        })?
+    } else {
+        stored_part_inner(stored, dr)?
+    };
+    if r.is_some() {
+        return Ok(r);
     }
+    if dr.level > 0 {
+        copy_cstr_to_buf(&mut coverage.reason, b"missing_generation");
+    }
+    Ok(None)
 }
 pub(crate) fn copy_cstr_to_buf(dst: &mut [c_char; 40], src: &[u8]) {
     let n = src.len().min(dst.len() - 1);
@@ -355,17 +350,17 @@ pub(crate) fn copy_cstr_to_buf(dst: &mut [c_char; 40], src: &[u8]) {
     }
     dst[n] = 0;
 }
-pub(crate) unsafe fn live_parts_inner(
-    stored: &mut CSiftPreaggStored,
+pub(crate) fn live_parts_inner(
+    mut stored: StoredViewMut<'_>,
     heap: &HostRel,
     base: &HostRel,
-    store: NonNull<sift_pg_table::types::CSiftF2Store>,
-    plan: Option<NonNull<CSiftPlanSnapshot>>,
+    store: StoreView<'_>,
+    plan: Option<ptr::NonNull<CSiftPlanSnapshot>>,
     filter: &GranuleOffer<'_>,
     coverage: &mut CSiftDeltaStats,
-) -> Result<Option<(Vec<CLivePart>, c_int, NonNull<CSiftPlanSnapshot>)>, SiftError> {
+) -> Result<Option<(Vec<CLivePart>, c_int, ptr::NonNull<CSiftPlanSnapshot>)>, SiftError> {
     unsafe {
-        if !stored_ensure_ledger_inner(stored)? {
+        if !stored_ensure_ledger_inner(stored.reborrow())? {
             return Ok(None);
         }
         let snap = filter.snap();
@@ -374,7 +369,7 @@ pub(crate) unsafe fn live_parts_inner(
             (!is_table).then_some(heap),
             base,
             snap,
-            Some(store),
+            Some(ptr::NonNull::from(store.raw())),
             stored.att_bloom,
             Some(filter),
             stored.live,
@@ -385,7 +380,7 @@ pub(crate) unsafe fn live_parts_inner(
         sift_pg_pp_note_stat(105);
         let pn = parts.n.max(0) as usize;
         let mut units = Vec::with_capacity(pn);
-        let Some(plan) = NonNull::new(plan.cast_mut()) else { return Ok(None) };
+        let Some(plan) = ptr::NonNull::new(plan.cast_mut()) else { return Ok(None) };
         let pl = plan.as_ref();
         let plan_view = crate::views::PlanView::from_ref(pl);
         for i in 0..pn {
@@ -422,11 +417,9 @@ pub(crate) unsafe fn live_parts_inner(
             let r = if !stored.cursor.is_null() {
                 ptr::null()
             } else {
-                live_record_inner(stored, &*d.cast(), 0, coverage)?.map_or(ptr::null(), |r| r.as_ptr())
+                let Some(record) = live_record_inner(stored.reborrow(), &*d.cast(), 0, coverage)? else { continue };
+                ptr::from_ref(record)
             };
-            if stored.cursor.is_null() && r.is_null() {
-                continue;
-            }
             units.push(CLivePart {
                 desc: d.cast(),
                 record: r,

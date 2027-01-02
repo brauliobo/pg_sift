@@ -3,6 +3,7 @@ use crate::consts::{ASRC_MEAS, ASRC_RESIDUAL, SIFT_PMEAS_INT64};
 use crate::leaf::ops::sift_f2e_pg_repatch_apply;
 use crate::preagg::core::abi::CSiftAggPreagg;
 use crate::preagg::core::pred::sift_agg_preagg_quals_patched;
+use crate::preagg::core::views::PreaggGranMut;
 use crate::preagg::filter::sift_cd_att_bit;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_host::SiftError;
@@ -11,12 +12,8 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::manifest::col_delta_idx::patch_next;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaPatchIter, sift_col_delta_patches_of};
-use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 
-pub(crate) unsafe fn sift_agg_preagg_patch_answerable(
-    pa: &CSiftAggPreagg,
-    o: &GranuleOffer<'_>,
-) -> Result<bool, SiftError> {
+pub(crate) fn sift_agg_preagg_patch_answerable(pa: &CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     if !o.has_patch() {
         return Ok(true);
     }
@@ -72,10 +69,10 @@ pub(crate) unsafe fn sift_agg_preagg_patch_answerable(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
+pub(crate) fn sift_agg_preagg_repatch_cells(
     pa: &CSiftAggPreagg,
     o: &GranuleOffer<'_>,
-    gran: &mut CPreaggGran,
+    mut gran: PreaggGranMut<'_>,
     dead: &[u16],
 ) -> Result<bool, SiftError> {
     let Some(patch) = o.patch() else { return Ok(true) };
@@ -134,7 +131,7 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
             if !sift_f2e_pg_repatch_apply(
                 cd,
                 o,
-                core::ptr::from_mut(gran).cast(),
+                core::ptr::from_mut(gran.raw()).cast(),
                 want.as_ptr(),
                 m,
                 rows.as_ptr(),

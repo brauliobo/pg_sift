@@ -1,6 +1,5 @@
 use crate::common::{PG_MAX_ALLOC_SIZE, host_free_ptr, slice_from_raw_mut_opt, slice_from_raw_opt};
 use core::ffi::{c_char, c_int};
-use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_f2_agg::pred_ext::{
     SIFT_ARR_TEXT, SIFT_ARRQ_LINEAR, arr_int_hash, arr_match_mark_seen, arr_match_next_gen, arr_query_grow_plan,
@@ -38,17 +37,8 @@ pub struct CSiftArrQuery {
     pub gen_id: u32,
 }
 pub use sift_pg_table::types::SiftIinSet;
-pub(crate) unsafe fn sift_f2_iprefix_test(
-    s: *const c_char,
-    len: u32,
-    pat: *const u8,
-    plen: u32,
-    exact_eq: bool,
-    has_ik: bool,
-) -> u32 {
-    let (s_slice, pat_slice) =
-        unsafe { (slice_from_raw_opt(s.cast::<u8>(), len as usize), slice_from_raw_opt(pat, plen as usize)) };
-    iprefix_test(s_slice, pat_slice, exact_eq, has_ik)
+pub(crate) fn sift_f2_iprefix_test(s: &[u8], pat: &[u8], exact_eq: bool, has_ik: bool) -> u32 {
+    iprefix_test(s, pat, exact_eq, has_ik)
 }
 fn iin_set_has(set: &SiftIinSet, needle: &[u8]) -> bool {
     unsafe {
@@ -69,44 +59,17 @@ fn iin_set_has(set: &SiftIinSet, needle: &[u8]) -> bool {
         if slots.is_empty() { (0..n).any(eq_at) } else { iin_hash_probe(slots, needle, eq_at) }
     }
 }
-unsafe fn iin_set_add(set: &mut SiftIinSet, ptr_bytes: *const u8, len: u32) {
-    unsafe {
-        let s = slice_from_raw_opt(ptr_bytes, len as usize);
-        if iin_set_has(set, s) {
-            return;
-        }
-        let idx = set.n as usize;
-        *set.ptr.add(idx) = ptr_bytes;
-        *set.len.add(idx) = len;
-        if len < set.min_len {
-            set.min_len = len;
-        }
-        if len > set.max_len {
-            set.max_len = len;
-        }
-        if len < 64 {
-            set.len_mask |= 1u64 << len;
-        } else {
-            set.has_long = true;
-        }
-        set.n += 1;
-        if set.nslots != 0 {
-            let slots = slice_from_raw_mut_opt(set.slots, set.nslots as usize);
-            iin_hash_insert(slots, s, set.n);
-        }
-    }
-}
-pub(crate) unsafe fn iin_set_new_in(
-    cx: Option<&HostMemCtx>,
-    p: *const SiftColPred,
-) -> Result<*mut SiftIinSet, sift_host::SiftError> {
+pub(crate) fn iin_set_new_in<'cx>(
+    cx: Option<&'cx HostMemCtx>,
+    p: Option<crate::preagg::core::views::PredView<'_>>,
+) -> Result<&'cx mut SiftIinSet, sift_host::SiftError> {
     let context = sift_pg_base::pg::mem::context_ptr(cx);
     Ok(unsafe {
         let set_ptr = alloc_typed_in::<SiftIinSet>(context, 1, true)?;
-        if p.is_null() {
-            return Ok(set_ptr);
-        }
-        let (set, pred) = (&mut *set_ptr, &*p);
+        let Some(pred) = p else {
+            return Ok(&mut *set_ptr);
+        };
+        let set = &mut *set_ptr;
         let nvals = pred.nvals.max(0) as usize;
         let n = nvals.max(1);
         set.min_len = u32::MAX;
@@ -116,7 +79,7 @@ pub(crate) unsafe fn iin_set_new_in(
                 let bs = slice_from_raw_opt(v.v.s.cast::<u8>(), v.len as usize);
                 if has_high_byte(bs) {
                     set.has_high = true;
-                    return Ok(set_ptr);
+                    return Ok(set);
                 }
             }
         }
@@ -135,15 +98,38 @@ pub(crate) unsafe fn iin_set_new_in(
             }
             let vp = v.v.s.cast::<u8>();
             let bs = slice_from_raw_opt(vp, v.len as usize);
-            if !has_ascii_upper(bs) {
-                iin_set_add(set, vp, v.len);
+            if !has_ascii_upper(bs) && !iin_set_has(set, bs) {
+                let len = bs.len() as u32;
+                let idx = set.n as usize;
+                *set.ptr.add(idx) = bs.as_ptr();
+                *set.len.add(idx) = len;
+                if len < set.min_len {
+                    set.min_len = len;
+                }
+                if len > set.max_len {
+                    set.max_len = len;
+                }
+                if len < 64 {
+                    set.len_mask |= 1u64 << len;
+                } else {
+                    set.has_long = true;
+                }
+                set.n += 1;
+                if set.nslots != 0 {
+                    let slots = slice_from_raw_mut_opt(set.slots, set.nslots as usize);
+                    iin_hash_insert(slots, bs, set.n);
+                }
             }
         }
-        set_ptr
+        set
     })
 }
-pub unsafe extern "C" fn sift_f2_iin_set_new(p: *const SiftColPred) -> *mut SiftIinSet {
-    unsafe { sift_pg_base::pg::error::callback_result(iin_set_new_in(None, p)) }
+pub unsafe extern "C" fn sift_f2_iin_set_new(p: Option<&SiftColPred>) -> *mut SiftIinSet {
+    unsafe {
+        sift_pg_base::pg::error::callback_result(
+            iin_set_new_in(None, p.map(|r| crate::preagg::core::views::PredView::new(r))).map(core::ptr::from_mut),
+        )
+    }
 }
 pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
     if set.is_null() {
@@ -157,12 +143,12 @@ pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
         host_free_ptr(set);
     }
 }
-pub unsafe extern "C" fn sift_f2_iin_test(set: *const SiftIinSet, s: *const c_char, len: u32) -> u32 {
+pub unsafe extern "C" fn sift_f2_iin_test(set: Option<&SiftIinSet>, s: *const c_char, len: u32) -> u32 {
     unsafe {
-        if set.is_null() {
+        let Some(sr) = set else {
             return SIFT_LIKE_NO;
-        }
-        let (sr, bs) = (&*set, slice_from_raw_opt(s.cast::<u8>(), len as usize));
+        };
+        let bs = slice_from_raw_opt(s.cast::<u8>(), len as usize);
         if sr.has_high || has_high_byte(bs) {
             return SIFT_LIKE_MAYBE;
         }
@@ -175,7 +161,7 @@ pub unsafe extern "C" fn sift_f2_iin_test(set: *const SiftIinSet, s: *const c_ch
     }
 }
 pub unsafe extern "C" fn sift_f2_iin_dict(
-    p: *const SiftColPred,
+    p: Option<&SiftColPred>,
     n: u32,
     off: *const u32,
     bytes: *const u8,
@@ -212,15 +198,14 @@ pub unsafe extern "C" fn sift_f2_iin_dict(
         found
     }
 }
-unsafe fn query_find(q: &CSiftArrQuery, p: *const u8, len: u32, v: i64) -> i32 {
+fn query_find(q: &CSiftArrQuery, needle: &[u8], v: i64) -> i32 {
     unsafe {
         let n = q.n as usize;
-        let (ptrs, lens, ivals, slots, needle) = (
+        let (ptrs, lens, ivals, slots) = (
             slice_from_raw_opt(q.ptr.cast_const(), n),
             slice_from_raw_opt(q.len.cast_const(), n),
             slice_from_raw_opt(q.ival.cast_const(), n),
             slice_from_raw_opt(q.slot.cast_const(), q.nslots as usize),
-            slice_from_raw_opt(p, len as usize),
         );
         let eq_at = |idx: usize| -> bool {
             if q.kind == SIFT_ARR_TEXT {
@@ -286,7 +271,7 @@ pub unsafe fn sift_arr_query_add(q: *mut CSiftArrQuery, p: *const u8, len: u32, 
                 return Ok(false);
             }
             let (qr, rem) = (&mut *q, &mut *remaining);
-            if query_find(qr, p, len, v) >= 0 {
+            if query_find(qr, slice_from_raw_opt(p, len as usize), v) >= 0 {
                 return Ok(true);
             }
             if qr.n == 0 || qr.n == SIFT_ARRQ_LINEAR.max(qr.nslots / 2) {
@@ -336,8 +321,8 @@ pub unsafe fn sift_f2_arr_match(q: *mut CSiftArrQuery, img: *const u8, img_len: 
                 SiftArrStep::Bad => return SIFT_LIKE_MAYBE,
                 SiftArrStep::End => return SIFT_LIKE_NO,
                 SiftArrStep::Null => continue,
-                SiftArrStep::Text(b) => query_find(qr, b.as_ptr(), b.len() as u32, 0),
-                SiftArrStep::Integer(v) => query_find(qr, ptr::null(), 0, v),
+                SiftArrStep::Text(b) => query_find(qr, b, 0),
+                SiftArrStep::Integer(v) => query_find(qr, &[], v),
             };
             if hit < 0 {
                 continue;

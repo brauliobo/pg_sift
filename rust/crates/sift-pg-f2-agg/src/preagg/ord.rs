@@ -7,6 +7,7 @@ use crate::leaf::trampolines::{
     sift_f2_scan_sink_maybe, sift_f2_scan_survey, sift_f2_store_bind_quals, sift_f2_store_compile_quals,
 };
 use crate::preagg::core::abi::CSiftStoreQuals;
+use crate::preagg::core::views::ColViewRef;
 pub use crate::proj::ord::*;
 use crate::scan::layout::scan_state;
 use crate::source::pred::CColView;
@@ -33,7 +34,7 @@ pub(crate) fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
     if arrlen_head || has_shape || d.lanes < 2 { 1 } else { usize::from(d.lanes) }
 }
 #[inline]
-unsafe fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> SiftColValue {
+fn f2as_leaf_val_rs(cv: ColViewRef<'_>, r: usize) -> SiftColValue {
     let mut v = SiftColValue::zero();
     unsafe {
         v.isnull = opt_slice(cv.isnull, r + 1)[r];
@@ -54,9 +55,9 @@ unsafe fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> SiftColValue {
     v
 }
 #[inline]
-unsafe fn f2_num_exc_datum_err(
+fn f2_num_exc_datum_err(
     def: &CColDef,
-    cv: &CColView,
+    cv: ColViewRef<'_>,
     r: c_int,
     cx: Option<&HostMemCtx>,
 ) -> Result<Option<usize>, SiftError> {
@@ -66,14 +67,14 @@ unsafe fn f2_num_exc_datum_err(
             return Ok(None);
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_base::pg::mem::context_ptr(cx).cast());
-        let mut req = expr::F2AsNumericException { row: r, view: crate::common::host_arg(cv), ..Default::default() };
+        let mut req = expr::F2AsNumericException { row: r, view: crate::common::host_arg(&*cv), ..Default::default() };
         pg_try(|eb| sift_f2as_numeric_exception(&mut req, eb))?;
 
         Ok(Some(req.datum as usize))
     }
 }
 #[inline]
-pub(crate) unsafe fn f2_index_datum_err(
+pub(crate) fn f2_index_datum_err(
     def: &CColDef,
     typid: u32,
     typlen: i16,
@@ -86,10 +87,10 @@ pub(crate) unsafe fn f2_index_datum_err(
         let mut vals = [SiftColValue::zero(); 8];
 
         for (out, col) in vals.iter_mut().zip(cols) {
-            *out = f2as_leaf_val_rs(col, r as usize);
+            *out = f2as_leaf_val_rs(ColViewRef::new(col), r as usize);
         }
         if vals[0].isnull {
-            return f2_num_exc_datum_err(def, &cols[0], r, cx);
+            return f2_num_exc_datum_err(def, ColViewRef::new(&cols[0]), r, cx);
         }
         let mut req = expr::F2AsValuesDatum {
             type_id: typid,
@@ -105,7 +106,7 @@ pub(crate) unsafe fn f2_index_datum_err(
         Ok(Some(req.datum as usize))
     }
 }
-pub(crate) unsafe fn f2_table_datum_err(
+pub(crate) fn f2_table_datum_err(
     def: &CColDef,
     typid: u32,
     typlen: i16,
@@ -119,7 +120,7 @@ pub(crate) unsafe fn f2_table_datum_err(
         let c = cv;
         let ru = r as usize;
         if opt_slice(c.isnull, ru + 1)[ru] {
-            return f2_num_exc_datum_err(def, cv, r, cx);
+            return f2_num_exc_datum_err(def, ColViewRef::new(cv), r, cx);
         }
         let datum = if c.kind == SIFT_CELL_INT {
             let iv = opt_slice(c.i, ru + 1)[ru];
@@ -158,26 +159,26 @@ pub(crate) unsafe fn f2_table_datum_err(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_index_datum(
-    def: *const CColDef,
+    def: &CColDef,
     typid: u32,
     typlen: i16,
     typbyval: bool,
     head: *const CColView,
     r: c_int,
-    cx: *mut HostMemCtx,
-    d: *mut usize,
+    cx: Option<&HostMemCtx>,
+    d: &mut usize,
 ) -> bool {
     let mut ok = false;
     unsafe {
         sift_pg_base::pg::frame::global::result(|| {
             if let Some(value) = f2_index_datum_err(
-                &*def,
+                def,
                 typid,
                 typlen,
                 typbyval,
-                opt_slice(head, sift_col_def_value_lanes_rs(&*def).min(8)),
+                opt_slice(head, sift_col_def_value_lanes_rs(def).min(8)),
                 r,
-                cx.as_ref(),
+                cx,
             )? {
                 *d = value;
                 ok = true;
@@ -189,19 +190,19 @@ pub unsafe extern "C" fn sift_f2_index_datum(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_table_datum(
-    def: *const CColDef,
+    def: &CColDef,
     typid: u32,
     typlen: i16,
     bare: bool,
-    cv: *const CColView,
+    cv: &CColView,
     r: c_int,
-    cx: *mut HostMemCtx,
-    d: *mut usize,
+    cx: Option<&HostMemCtx>,
+    d: &mut usize,
 ) -> bool {
     let mut ok = false;
     unsafe {
         sift_pg_base::pg::frame::global::result(|| {
-            if let Some(value) = f2_table_datum_err(&*def, typid, typlen, bare, &*cv, r, cx.as_ref())? {
+            if let Some(value) = f2_table_datum_err(def, typid, typlen, bare, cv, r, cx)? {
                 *d = value;
                 ok = true;
             }
@@ -210,7 +211,7 @@ pub unsafe extern "C" fn sift_f2_table_datum(
     }
     ok
 }
-pub(crate) unsafe fn jsonb_datum(c: &CColView, r: c_int) -> Result<Option<usize>, SiftError> {
+pub(crate) fn jsonb_datum(c: &CColView, r: c_int) -> Result<Option<usize>, SiftError> {
     unsafe {
         let ru = r as usize;
         let xp = opt_slice(c.xpay, ru + 1).get(ru).copied().unwrap_or(ptr::null());
@@ -247,7 +248,7 @@ pub(crate) struct F2AsHybridArg {
     table: bool,
     vis: VisMap,
 }
-pub(crate) unsafe fn f2as_hybrid_sink_rs(a: &mut F2AsHybridArg, b: &CF2Batch) {
+pub(crate) fn f2as_hybrid_sink_rs(a: &mut F2AsHybridArg, b: &CF2Batch) {
     unsafe {
         let mut hb = CSiftHybridBatch {
             tid: b.tid,
@@ -369,7 +370,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                     scan::sift_pg_f2scan_f2_manifest_meta(index.cast(), false, &raw mut mr_value0, eb)
                 });
                 a.vis.fence(&*index, snap.as_ref(), mr_value0);
-                let scan = begin_index_scan(&*s);
+                let scan = begin_index_scan(HybridScanRef::new(&*s));
                 let state = scan_state(scan);
                 if n_ext_preds > 0 || !bridge.is_null() {
                     state.ext_preds.set(ext_preds.cast());
@@ -393,7 +394,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const CSiftHybrid
     unsafe {
         let CSiftHybridScan { ext_preds, n_ext_preds, .. } = *s;
         {
-            let scan = begin_index_scan(&*s);
+            let scan = begin_index_scan(HybridScanRef::new(&*s));
             if n_ext_preds > 0 {
                 let state = scan_state(scan);
                 state.ext_preds.set(ext_preds.cast());
@@ -439,7 +440,9 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_zone_bind_quals_tramp(
         sift_f2_store_bind_quals(heap.cast(), sr_ptr1.cast(), q.cast(), econtext.cast());
     }
 }
-unsafe fn begin_index_scan(s: &CSiftHybridScan) -> &sift_abi::HostIndexScan {
+type HybridScanRef<'a> = crate::preagg::core::views::ValidRef<'a, CSiftHybridScan>;
+fn begin_index_scan<'a>(s: HybridScanRef<'a>) -> &'a sift_abi::HostIndexScan {
+    let s = s.0;
     let mut scan = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

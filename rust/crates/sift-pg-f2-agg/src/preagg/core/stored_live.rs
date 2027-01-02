@@ -21,11 +21,12 @@ use super::source_live::{
     stored_granule_why_inner, stored_scan_inner,
 };
 use super::stored::{merge_delta_stats, note_preagg_fallback};
+use super::views::{DvGranRef, LiveGranMapRef, PreaggGranMut, StoredView};
 use crate::common::closed;
 use crate::map::dpred::sift_r3_pg_preagg_stored_implied_preds;
 use crate::preagg::cells::sift_agg_preagg_fold_cells;
 use crate::preagg::filter::zone::sift_agg_preagg_residual_empty;
-use crate::preagg::live::elem::free_prior_cd;
+use crate::preagg::live::elem::PriorCdGuard;
 use crate::preagg::live::{agg_preagg_live_inner, sift_col_delta_patch_next, sift_col_delta_patches_all};
 use crate::preagg::time::sift_agg_preagg_quals_safe;
 use core::ffi::CStr;
@@ -46,11 +47,9 @@ use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::manifest::col_delta_overlay::iter::sift_col_delta_gran_map;
 use sift_pg_f2_storage::storage::abi::base;
-use sift_pg_f2_storage::storage::l0::delvec::CDvGran;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
-use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-pub(super) unsafe fn fill_live_checks(parts: &[CLivePart]) -> Vec<LivePartCheck> {
+pub(super) fn fill_live_checks(parts: &[CLivePart]) -> Vec<LivePartCheck> {
     let mut out = Vec::with_capacity(parts.len());
     unsafe {
         for p in parts {
@@ -68,12 +67,12 @@ pub(super) unsafe fn fill_live_checks(parts: &[CLivePart]) -> Vec<LivePartCheck>
     }
     out
 }
-unsafe fn count_unrelated_patch_rows(patch: Option<&crate::preagg::live::CLiveGranMap>) -> u64 {
+fn count_unrelated_patch_rows(patch: Option<LiveGranMapRef<'_>>) -> u64 {
     unsafe {
         let Some(patch) = patch else { return 0 };
         let mut seen = [0u64; SIFT_DV_MASK_WORDS];
         let mut it = FromZeros::new_zeroed();
-        sift_col_delta_patches_all(&mut it, patch);
+        sift_col_delta_patches_all(&mut it, patch.raw());
         while let Some(pr) = sift_col_delta_patch_next(&mut it) {
             let r = pr.row_ordinal;
             seen[(r >> 6) as usize] |= 1u64 << (r & 63);
@@ -81,73 +80,71 @@ unsafe fn count_unrelated_patch_rows(patch: Option<&crate::preagg::live::CLiveGr
         seen.iter().map(|w| u64::from(w.count_ones())).sum()
     }
 }
-unsafe fn eval_granule_live_cov(
+fn eval_granule_live_cov(
     par: &mut CSiftAggPreagg,
     o: &GranuleOffer<'_>,
-    baseline: Option<&CDvGran>,
-    prior_gm: Option<&crate::preagg::live::CLiveGranMap>,
+    baseline: Option<DvGranRef<'_>>,
+    prior_gm: Option<LiveGranMapRef<'_>>,
     has_applied: bool,
     cd_matches: bool,
     dv_diff: bool,
     any_dead_delta: bool,
-    gran: &mut CPreaggGran,
+    gran: PreaggGranMut<'_>,
     base_cells: u32,
     work_cap: Option<&mut u32>,
     cost: &mut CSiftDeltaStats,
 ) -> Result<(Option<&'static CStr>, bool), SiftError> {
-    unsafe {
-        let rel_patch = (o.patch_attnum_bloom() & par.stored.att_bloom) != 0;
-        let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
-            pruned: false,
-            has_derived: true,
-            live_enabled: par.stored.live,
-            has_prior_cd: has_applied,
-            cd_matches,
-            prior_cd_ready: prior_gm.is_some(),
-            has_col_delta: rel_patch && (!has_applied || !cd_matches),
-            has_dv_delta: if has_applied { dv_diff } else { any_dead_delta },
-            baseline_valid: true,
-            has_rel_edit: false,
-            delta_bounded: true,
-        });
-        if cov == SIFT_COV_DIRECT {
-            if o.has_patch() && !rel_patch {
-                cost.ignored += count_unrelated_patch_rows(o.patch());
-            }
-            return Ok((None, true));
+    let rel_patch = (o.patch_attnum_bloom() & par.stored.att_bloom) != 0;
+    let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
+        pruned: false,
+        has_derived: true,
+        live_enabled: par.stored.live,
+        has_prior_cd: has_applied,
+        cd_matches,
+        prior_cd_ready: prior_gm.is_some(),
+        has_col_delta: rel_patch && (!has_applied || !cd_matches),
+        has_dv_delta: if has_applied { dv_diff } else { any_dead_delta },
+        baseline_valid: true,
+        has_rel_edit: false,
+        delta_bounded: true,
+    });
+    if cov == SIFT_COV_DIRECT {
+        if o.has_patch() && !rel_patch {
+            cost.ignored += count_unrelated_patch_rows(LiveGranMapRef::from_offer(o));
         }
-        if cov == SIFT_COV_REFOLD {
-            let why = if !cd_matches { Some(c"col_delta_mismatch") } else { Some(c"col_delta_dv_mismatch") };
-            return Ok((why, false));
-        }
-        let reason = agg_preagg_live_inner(par, o, baseline, prior_gm, gran, base_cells, work_cap, cost)?;
-        Ok((reason, false))
+        return Ok((None, true));
     }
+    if cov == SIFT_COV_REFOLD {
+        let why = if !cd_matches { Some(c"col_delta_mismatch") } else { Some(c"col_delta_dv_mismatch") };
+        return Ok((why, false));
+    }
+    let reason = agg_preagg_live_inner(par, o, baseline, prior_gm, gran, base_cells, work_cap, cost)?;
+    Ok((reason, false))
 }
-unsafe fn dv_gran_matches(
-    baseline: Option<&CDvGran>,
-    dead: Option<&CDvGran>,
+fn dv_gran_matches(
+    baseline: Option<DvGranRef<'_>>,
+    dead: Option<DvGranRef<'_>>,
     snap: Option<&sift_abi::HostSnap>,
 ) -> Result<bool, SiftError> {
     let mut bm = [0u64; SIFT_DV_MASK_WORDS];
     let mut dm = [0u64; SIFT_DV_MASK_WORDS];
-    let bn = if let Some(baseline) = baseline { unsafe { read_dv_mask64(baseline, None, &mut bm)? } } else { 0 };
-    let dn = if let Some(dead) = dead { unsafe { read_dv_mask64(dead, snap, &mut dm)? } } else { 0 };
+    let bn = if let Some(baseline) = baseline { read_dv_mask64(baseline.raw(), None, &mut bm)? } else { 0 };
+    let dn = if let Some(dead) = dead { read_dv_mask64(dead.raw(), snap, &mut dm)? } else { 0 };
     Ok(dv_masks_equal(u32::from(bn), &bm, u32::from(dn), &dm))
 }
-unsafe fn check_applied_cd_diff(
-    stored: &super::abi::CSiftPreaggStored,
+fn check_applied_cd_diff(
+    stored: StoredView<'_>,
     o: &GranuleOffer<'_>,
-    baseline: Option<&CDvGran>,
+    baseline: Option<DvGranRef<'_>>,
     applied: sift_f2_preagg::cd_stamp::CdDigest,
 ) -> Result<(bool, bool), SiftError> {
-    let cur = unsafe { cd_granule_digest(stored, o, None)? };
+    let cur = cd_granule_digest(stored, o, None)?;
     let cd_matches = cd_equal(cur, applied);
-    let dv_diff = o.pend_hit() || unsafe { !dv_gran_matches(baseline, o.dead(), o.snap())? };
+    let dv_diff = o.pend_hit() || !dv_gran_matches(baseline, DvGranRef::from_offer_dead(o), o.snap())?;
     Ok((cd_matches, dv_diff))
 }
-pub(crate) unsafe fn prior_cd_for_offer_stored(
-    stored: &super::abi::CSiftPreaggStored,
+pub(crate) fn prior_cd_for_offer_stored(
+    stored: StoredView<'_>,
     o: &GranuleOffer<'_>,
     applied: sift_f2_preagg::cd_stamp::CdDigest,
 ) -> Result<Option<ptr::NonNull<sift_abi::handles::SiftColDeltaPartMap>>, SiftError> {
@@ -187,7 +184,7 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
                     let u1 = (u64::from(desc.ngranules) << 32) | u64::from(o.g());
                     let p = pp_preagg_cd_prior_granule(
                         o.record().rel.cast(),
-                        ptr::from_ref(stored).cast(),
+                        ptr::from_ref(stored.raw()).cast(),
                         dg.as_ptr().cast(),
                         ptr::from_ref(tail).cast::<c_void>() as usize as u64,
                         u1,
@@ -202,9 +199,9 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
         Ok(None)
     }
 }
-unsafe fn adjust_part(
+fn adjust_part(
     par: &mut CSiftAggPreagg,
-    gran: &mut CPreaggGran,
+    mut gran: PreaggGranMut<'_>,
     base_cells: u32,
     work_cap: &mut u32,
     p: &CLivePart,
@@ -249,14 +246,14 @@ unsafe fn adjust_part(
             let mut reason = None;
             let mut prior: *const c_void = ptr::null();
             if rec.link.src_ndead > 0 {
-                prior = part_baseline_inner(&par.stored, rec, opt_slice(gdir, desc.ngranules as usize))?
+                prior = part_baseline_inner(par.stored_view(), rec, opt_slice(gdir, desc.ngranules as usize))?
                     .map_or(ptr::null(), |p| p.as_ptr().cast());
                 if prior.is_null() {
                     reason = Some(c"baseline_dv_unavailable");
                 }
             }
             let cd_sec = if reason.is_none() && has_cd {
-                super::source_ledger::load_stored_cd(&mut par.stored, rec)?;
+                super::source_ledger::load_stored_cd(par.stored_view_mut(), rec)?;
                 sift_pg_f2_storage::storage::part::granule_state::GranuleStates::from_section(
                     sift_pg_base::pg::borrow::PgRef::from_raw(par.stored.cd.cast()),
                 )
@@ -283,7 +280,8 @@ unsafe fn adjust_part(
                 record.pend_hit = pend_hit;
                 record.dead = dead.cast();
                 let o = GranuleOffer::new(record);
-                let baseline = if !prior.is_null() { sift_dv_granule(&*prior.cast(), g) } else { None };
+                let baseline =
+                    if !prior.is_null() { sift_dv_granule(&*prior.cast(), g).map(|d| DvGranRef::new(d)) } else { None };
                 let mut prior_cd: *mut c_void = ptr::null_mut();
                 let mut prior_gm = None;
                 let (mut has_applied, mut cd_matches, mut dv_diff) = (false, true, false);
@@ -291,7 +289,7 @@ unsafe fn adjust_part(
                     let applied = sift_pg_f2_scope::preagg::api::cd_stamp::stamp_at(cd_sec, g);
                     if !applied.is_zero() {
                         has_applied = true;
-                        (cd_matches, dv_diff) = check_applied_cd_diff(&par.stored, &o, baseline, applied)?;
+                        (cd_matches, dv_diff) = check_applied_cd_diff(par.stored_view(), &o, baseline, applied)?;
                         if !cd_matches || dv_diff {
                             let dg = [
                                 applied.h0,
@@ -314,7 +312,8 @@ unsafe fn adjust_part(
                             if !prior_cd.is_null() {
                                 prior_gm = sift_col_delta_gran_map(prior_cd.cast(), g)
                                     .cast::<crate::preagg::live::CLiveGranMap>()
-                                    .as_ref();
+                                    .as_ref()
+                                    .map(|gm| LiveGranMapRef::new(gm));
                             }
                         }
                     }
@@ -329,12 +328,15 @@ unsafe fn adjust_part(
                     cd_matches,
                     dv_diff,
                     any_dead,
-                    gran,
+                    gran.reborrow(),
                     base_cells,
                     Some(work_cap),
                     cost,
                 );
-                let ev_res = closed(ev_res, free_prior_cd(prior_cd.cast()));
+                let ev_res = closed(
+                    ev_res,
+                    PriorCdGuard::from_opt(prior_cd.cast::<sift_abi::handles::SiftColDeltaPartMap>().as_mut()).close(),
+                );
                 reason = ev_res?.0;
             }
             if before != cost.granules {
@@ -347,9 +349,9 @@ unsafe fn adjust_part(
         body
     }
 }
-pub(super) unsafe fn prepare_live(
+pub(super) fn prepare_live(
     par: &mut CSiftAggPreagg,
-    gran: &mut CPreaggGran,
+    mut gran: PreaggGranMut<'_>,
     o: &GranuleOffer<'_>,
     rr: &SiftDerivedRecord,
     parts: &[CLivePart],
@@ -369,7 +371,7 @@ pub(super) unsafe fn prepare_live(
                 if rr.link.src_gen != SIFT_DERIVED_GLOBAL_GEN
                     || ((*p.record).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0
                 {
-                    reason = adjust_part(par, gran, base_cells, &mut work_cap, p, or, cost)?;
+                    reason = adjust_part(par, gran.reborrow(), base_cells, &mut work_cap, p, or, cost)?;
                 }
             }
         } else if offer.gd().is_some()
@@ -387,17 +389,17 @@ pub(super) unsafe fn prepare_live(
                 {
                     super::source_ledger::GranuleBaseline::Unavailable
                 } else {
-                    gran_baseline_inner(&mut par.stored, rr, o)?
+                    gran_baseline_inner(par.stored_view_mut(), rr, o)?
                 };
                 let super::source_ledger::GranuleBaseline::Available(bg) = bg else {
-                    let (r, why) = stored_granule_why_inner(&mut par.stored, o)?;
+                    let (r, why) = stored_granule_why_inner(par.stored_view_mut(), o)?;
                     if r.is_some() {
                         return Ok(true);
                     }
                     note_preagg_fallback(par, why);
                     return Ok(false);
                 };
-                baseline = bg.map(|g| g.as_ref());
+                baseline = bg.map(|g| DvGranRef::new(g.as_ref()));
             }
             let mut prior_cd: *mut c_void = ptr::null_mut();
             let mut prior_gm = None;
@@ -413,23 +415,25 @@ pub(super) unsafe fn prepare_live(
                         sift_pg_base::pg::borrow::PgRef::from_raw(pb.cd.cast()),
                     )
                 } else {
-                    stored_cd_inner(&mut par.stored, rr)?
+                    stored_cd_inner(par.stored_view_mut(), rr)?
                 };
                 let applied = sift_pg_f2_scope::preagg::api::cd_stamp::stamp_at(cd, derived_payload_slot(rr, or.g()));
                 if !applied.is_zero() {
                     has_applied = true;
-                    (cd_matches, dv_diff) = check_applied_cd_diff(&par.stored, or, baseline, applied)?;
+                    (cd_matches, dv_diff) = check_applied_cd_diff(par.stored_view(), or, baseline, applied)?;
                     if !cd_matches || dv_diff {
-                        prior_cd = prior_cd_for_offer_stored(&par.stored, o, applied)?
+                        prior_cd = prior_cd_for_offer_stored(par.stored_view(), o, applied)?
                             .map_or(ptr::null_mut(), |m| m.as_ptr().cast());
                         if !prior_cd.is_null() {
                             prior_gm = sift_col_delta_gran_map(prior_cd.cast(), or.g())
                                 .cast::<crate::preagg::live::CLiveGranMap>()
-                                .as_ref();
+                                .as_ref()
+                                .map(|gm| LiveGranMapRef::new(gm));
                         }
                     }
                 }
             }
+            let ncells = gran.ncells;
             let ev_res = eval_granule_live_cov(
                 par,
                 o,
@@ -440,11 +444,14 @@ pub(super) unsafe fn prepare_live(
                 dv_diff,
                 or.has_dead() || or.pend_hit() || baseline.is_some(),
                 gran,
-                gran.ncells,
+                ncells,
                 None,
                 cost,
             );
-            let ev_res = closed(ev_res, free_prior_cd(prior_cd.cast()));
+            let ev_res = closed(
+                ev_res,
+                PriorCdGuard::from_opt(prior_cd.cast::<sift_abi::handles::SiftColDeltaPartMap>().as_mut()).close(),
+            );
             let (ev_reason, direct) = ev_res?;
             if direct {
                 return Ok(true);
@@ -463,7 +470,7 @@ pub(super) unsafe fn prepare_live(
         Ok(true)
     }
 }
-pub(super) unsafe fn fold_derived(
+pub(super) fn fold_derived(
     par: &mut CSiftAggPreagg,
     rr: &SiftDerivedRecord,
     offer: &GranuleOffer<'_>,
@@ -568,7 +575,7 @@ pub(super) unsafe fn fold_derived(
             }
             if !need_live && parts.is_empty() && offer_view.gd().is_some() && par.stored.live && offer_view.has_patch()
             {
-                cost.ignored += count_unrelated_patch_rows(or.patch());
+                cost.ignored += count_unrelated_patch_rows(LiveGranMapRef::from_offer(or));
             }
             if gran.pruned_all {
                 return Ok(true);
@@ -577,11 +584,17 @@ pub(super) unsafe fn fold_derived(
                 note_preagg_fallback(par, SIFT_PREAGG_FB_EMPTY_CELLS);
                 return Ok(false);
             }
-            if gran.soa.is_null() && !prepare_live(par, &mut gran, offer, rr, parts, &mut cost)? {
+            if gran.soa.is_null() && !prepare_live(par, PreaggGranMut::new(&mut gran), offer, rr, parts, &mut cost)? {
                 note_preagg_fallback(par, SIFT_PREAGG_FB_LIVE_PREPARE_FAILED);
                 return Ok(false);
             }
-            if !sift_agg_preagg_fold_cells(&*pa.cast(), &*ptr::from_ref(&par.pb).cast(), &bound, &gran, 0)? {
+            if !sift_agg_preagg_fold_cells(
+                &*pa.cast(),
+                &*ptr::from_ref(&par.pb).cast(),
+                &bound,
+                super::views::PreaggGranRef::new(&gran),
+                0,
+            )? {
                 note_preagg_fallback(par, SIFT_PREAGG_FB_FOLD_FAILED);
                 return Ok(false);
             }

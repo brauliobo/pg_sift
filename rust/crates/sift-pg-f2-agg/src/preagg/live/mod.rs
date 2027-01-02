@@ -4,12 +4,11 @@ use sift_pg_f2_storage::host::GranuleOffer;
 pub(crate) use sift_pg_f2_storage::manifest::col_delta_idx::patch_next as sift_col_delta_patch_next;
 pub(crate) use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap as CLiveGranMap;
 
+use crate::preagg::core::views::{DvGranRef, LiveGranMapRef, LiveGranuleView, PreaggGranMut, StoreView, StoredView};
 pub(crate) use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
     sift_col_delta_find_row, sift_col_delta_patches_all,
 };
-use sift_pg_f2_storage::storage::abi::granule::CGranuleView;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
-use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 pub(crate) mod elem;
 pub(crate) mod pred_rows;
 use crate::abi_readers::part_hdr_dims;
@@ -35,22 +34,21 @@ use sift_f2_agg::preagg::live_engine::{
 };
 use sift_f2_preagg::delta_exec::mark_subtract_cols;
 use sift_host::SiftError;
-use sift_pg_table::types::CSiftF2Store;
 
-use sift_pg_agg_exec::f2_proj::CSiftCell;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_f2_scope::preagg::delta::SiftPreaggReadsC;
-use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_pending_mask;
-pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
-use sift_pg_f2_storage::storage::granule::codes::sift_rs_granule_point_strs;
-use sift_pg_f2_storage::storage::granule::core::{sift_rs_granule_point_f8, sift_rs_granule_point_ints};
-use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
-pub(crate) const SIFT_PM_IS_NUM64: u32 = 32;
 pub(crate) use crate::consts::{
     ASRC_DIST, ASRC_HLL, FIRST_LOW_INVALID_HEAP_ATT, SIFT_CD_ATT_TID_REMAP, SIFT_DERIVED_LEAF_BASE,
     SIFT_PDIST_I64_LIST, SIFT_PDIST_U32_LIST,
 };
+pub(crate) use sift_f2_preagg::wire::SIFT_PM_IS_NUM64;
+use sift_pg_agg_exec::f2_proj::CSiftCell;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_f2_scope::preagg::delta::SiftPreaggReadsC;
+use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_pending_mask;
 pub(crate) use sift_pg_f2_storage::consts::SIFT_PDIST_PATCHED;
+pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
+use sift_pg_f2_storage::storage::granule::codes::sift_rs_granule_point_strs;
+use sift_pg_f2_storage::storage::granule::core::{sift_rs_granule_point_f8, sift_rs_granule_point_ints};
+use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
 pub(crate) const SLUG_BASELINE_UNAVAIL: &CStr = c"baseline_dv_unavailable";
 pub(crate) const SLUG_ROW_LIMIT: &CStr = c"delta_row_limit";
 pub(crate) const SLUG_MEM_LIMIT: &CStr = c"overlay_memory_limit";
@@ -114,12 +112,7 @@ impl CellDicts {
     pub(crate) const fn new() -> Self {
         Self { dicts: [CLivePartDict::empty(); SIFT_PREAGG_MAX_DIMS], ptrs: [ptr::null(); SIFT_PREAGG_MAX_DIMS] }
     }
-    pub(crate) unsafe fn bind(
-        &mut self,
-        cd: &CSiftPreaggCubeDesc,
-        keys: &[CSiftKeyDict],
-        reads: &mut SiftPreaggReadsC,
-    ) {
+    pub(crate) fn bind(&mut self, cd: &CSiftPreaggCubeDesc, keys: &[CSiftKeyDict], reads: &mut SiftPreaggReadsC) {
         for (d, kd) in keys[..usize::from(cd.ndims)].iter().enumerate() {
             if cd.dim_kind[d] == SIFT_PDIM_DICT32 && !kd.d.off.is_null() {
                 self.dicts[d] = CLivePartDict {
@@ -141,8 +134,8 @@ pub struct CLiveStrCell {
     pub len: u32,
     pub isnull: bool,
 }
-use crate::preagg::core::abi::{CSiftAggPreagg, CSiftPreaggStored};
-use sift_pg_f2_storage::storage::l0::delvec::CDvGran;
+use crate::preagg::core::abi::CSiftAggPreagg;
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 const _: () = {
     assert!(size_of::<CLivePatch>() == 16);
     assert!(size_of::<CLiveGranMap>() == 40);
@@ -151,7 +144,7 @@ const _: () = {
     assert!(offset_of!(CLivePartDict, n) == 4);
 };
 /// Append an unseen string to a part-scoped `CSiftKeyDict` in `alloc_cx`, returning its new code.
-pub(crate) unsafe fn extend_key_dict(
+pub(crate) fn extend_key_dict(
     kd: &mut CSiftKeyDict,
     val: &[u8],
     alloc_cx: Option<&sift_abi::HostMemCtx>,
@@ -189,8 +182,8 @@ pub(crate) unsafe fn extend_key_dict(
     })
 }
 /// Append a single patched i64 distinct value to `gran.dist` and populate `rref`.
-pub(crate) unsafe fn append_patched_i64_dist(
-    gran: &mut CPreaggGran,
+pub(crate) fn append_patched_i64_dist(
+    mut gran: PreaggGranMut<'_>,
     rref: &mut SiftPreaggDistRef,
     val: i64,
 ) -> Result<(), SiftError> {
@@ -218,7 +211,7 @@ pub(crate) const fn patch_kind(flags: u8) -> u8 {
 pub(crate) fn sift_preagg_live_dim_transform(dk: u32, x: &mut i64, is_null: &mut bool) -> bool {
     live_dim_transform(dk as u8, &mut *x, &mut *is_null)
 }
-unsafe fn patch_value(p: Option<&CLivePatch>) -> LivePatchVal<'_> {
+fn patch_value(p: Option<&CLivePatch>) -> LivePatchVal<'_> {
     let Some(pr) = p else { return LivePatchVal::None };
     if pr.flags & SIFT_CDCOL_IS_NULL != 0 {
         return LivePatchVal::Null;
@@ -233,20 +226,21 @@ unsafe fn patch_value(p: Option<&CLivePatch>) -> LivePatchVal<'_> {
         }
     }
 }
-pub(crate) unsafe fn row_patch(map: Option<&CLiveGranMap>, leaf: i32, row: u16) -> Option<&CLivePatch> {
+pub(crate) fn row_patch(map: Option<LiveGranMapRef<'_>>, leaf: i32, row: u16) -> Option<&CLivePatch> {
     unsafe {
-        sift_col_delta_find_row(map, (leaf + 1) as i16, row).map(|p| &*core::ptr::from_ref(p).cast::<CLivePatch>())
+        sift_col_delta_find_row(map.map(LiveGranMapRef::raw), (leaf + 1) as i16, row)
+            .map(|p| &*core::ptr::from_ref(p).cast::<CLivePatch>())
     }
 }
-pub(crate) unsafe fn live_dv_masks(
-    baseline: Option<&CDvGran>,
+pub(crate) fn live_dv_masks(
+    baseline: Option<DvGranRef<'_>>,
     o: &GranuleOffer<'_>,
     prior: &mut [u64; SIFT_DV_MASK_WORDS],
     dead: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<bool, SiftError> {
     unsafe {
         if let Some(baseline) = baseline {
-            sift_r3_dv_mask64(baseline, None, prior);
+            sift_r3_dv_mask64(baseline.raw(), None, prior);
         }
         if let Some(dv) = o.dead() {
             sift_r3_dv_mask64(dv, o.snap(), dead);
@@ -254,9 +248,9 @@ pub(crate) unsafe fn live_dv_masks(
         Ok(sift_preagg_pending_mask(core::ptr::from_ref(o.record()).cast(), dead.as_mut_ptr()))
     }
 }
-pub(crate) unsafe fn live_changed_rows(
-    stored: &CSiftPreaggStored,
-    patch: Option<&CLiveGranMap>,
+pub(crate) fn live_changed_rows(
+    stored: StoredView<'_>,
+    patch: Option<LiveGranMapRef<'_>>,
     changed: &mut [u64; SIFT_DV_MASK_WORDS],
     ignored: &mut [u64; SIFT_DV_MASK_WORDS],
 ) {
@@ -265,7 +259,7 @@ pub(crate) unsafe fn live_changed_rows(
         let Some(patch) = patch else { return };
         let relevant = patch.attnum_bloom & stored.att_bloom != 0;
         let mut it = FromZeros::new_zeroed();
-        sift_col_delta_patches_all(&mut it, patch);
+        sift_col_delta_patches_all(&mut it, patch.raw());
         while let Some(pr) = sift_col_delta_patch_next(&mut it) {
             let bit = 1u64 << (pr.row_ordinal & 63);
             let w = (pr.row_ordinal >> 6) as usize;
@@ -277,10 +271,10 @@ pub(crate) unsafe fn live_changed_rows(
         }
     }
 }
-pub(crate) unsafe fn live_row_changed(
-    stored: &CSiftPreaggStored,
-    cur: Option<&CLiveGranMap>,
-    prior: Option<&CLiveGranMap>,
+pub(crate) fn live_row_changed(
+    stored: StoredView<'_>,
+    cur: Option<LiveGranMapRef<'_>>,
+    prior: Option<LiveGranMapRef<'_>>,
     row: u16,
 ) -> bool {
     unsafe {
@@ -294,12 +288,12 @@ pub(crate) unsafe fn live_row_changed(
         false
     }
 }
-pub(crate) unsafe fn live_open_view(
+pub(crate) fn live_open_view(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     reads: &SiftPreaggReadsC,
     partial_inputs: Option<&sift_abi::PgBitmapset>,
-) -> Result<CGranuleView, SiftError> {
+) -> Result<LiveGranuleView, SiftError> {
     unsafe {
         let (ncols, _) = part_hdr_dims(&*o.record().part.cast());
         let want = pg_alloc_cur(ncols as usize, true)?.cast::<bool>();
@@ -311,18 +305,19 @@ pub(crate) unsafe fn live_open_view(
                 }
             }
         }
-        pp_agg_correction_view(o, opt_slice(want, ncols as usize))
+        Ok(LiveGranuleView::from_opened(pp_agg_correction_view(o, opt_slice(want, ncols as usize))?))
     }
 }
-pub(crate) unsafe fn live_cell_from(
-    patch: Option<&CLiveGranMap>,
-    v: &CGranuleView,
+pub(crate) fn live_cell_from(
+    patch: Option<LiveGranMapRef<'_>>,
+    v: &LiveGranuleView,
     leaf: c_int,
     row: u16,
     kind: u32,
     cell: &mut CSiftCell,
 ) -> Result<bool, SiftError> {
     unsafe {
+        let v = v.raw();
         *cell = FromZeros::new_zeroed();
         let Some(pr) = row_patch(patch, leaf, row) else {
             let r = row;
@@ -373,7 +368,7 @@ pub(crate) unsafe fn live_cell_from(
         Ok(true)
     }
 }
-pub(crate) unsafe fn store_attr_leaves(store: &CSiftF2Store, attno: i16) -> c_int {
+pub(crate) fn store_attr_leaves(store: StoreView<'_>, attno: i16) -> c_int {
     unsafe {
         let ncols = store.ncols as usize;
         let mut cnt = 0;

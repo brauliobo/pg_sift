@@ -27,7 +27,7 @@ impl ElemWhereCache {
         Self { single_dim, null_state: 0, inline: [0; ELEM_WHERE_INLINE_CODES], overflow: Vec::new() }
     }
 
-    pub(crate) unsafe fn passes(
+    pub(crate) fn passes(
         &mut self,
         grp: &CSiftPreaggGroupHdr,
         cdim: &[c_int],
@@ -36,37 +36,35 @@ impl ElemWhereCache {
         eev: ptr::NonNull<sift_abi::handles::SiftAggElemEval>,
         eev_cols: u64,
     ) -> Result<bool, SiftError> {
-        unsafe {
-            let eval = || sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
-            if self.single_dim < 0 {
+        let eval = || sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
+        if self.single_dim < 0 {
+            return eval();
+        }
+        let dim = self.single_dim as usize;
+        let state = if grp.dim_null_mask & (1 << dim) != 0 {
+            &mut self.null_state
+        } else {
+            let code = grp.keys[dim] as usize;
+            if code >= ELEM_WHERE_MAX_CODES {
                 return eval();
             }
-            let dim = self.single_dim as usize;
-            let state = if grp.dim_null_mask & (1 << dim) != 0 {
-                &mut self.null_state
+            if code < ELEM_WHERE_INLINE_CODES {
+                &mut self.inline[code]
             } else {
-                let code = grp.keys[dim] as usize;
-                if code >= ELEM_WHERE_MAX_CODES {
-                    return eval();
+                let i = code - ELEM_WHERE_INLINE_CODES;
+                if self.overflow.len() <= i {
+                    self.overflow.resize(i + 1, 0);
                 }
-                if code < ELEM_WHERE_INLINE_CODES {
-                    &mut self.inline[code]
-                } else {
-                    let i = code - ELEM_WHERE_INLINE_CODES;
-                    if self.overflow.len() <= i {
-                        self.overflow.resize(i + 1, 0);
-                    }
-                    &mut self.overflow[i]
-                }
-            };
-            if *state == 0 {
-                *state = 1 + u8::from(eval()?);
+                &mut self.overflow[i]
             }
-            Ok(*state == 2)
+        };
+        if *state == 0 {
+            *state = 1 + u8::from(eval()?);
         }
+        Ok(*state == 2)
     }
 }
-pub unsafe fn sift_agg_preagg_elem_where_passes(
+pub fn sift_agg_preagg_elem_where_passes(
     grp: &CSiftPreaggGroupHdr,
     cdim: &[c_int],
     dict: &[CSiftKeyDict],

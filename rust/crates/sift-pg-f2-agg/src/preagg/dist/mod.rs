@@ -173,7 +173,7 @@ pub fn sift_agg_preagg_row_dim_leaf(o: &GranuleOffer<'_>, part_leaf: u16) -> boo
     }
     false
 }
-pub unsafe fn sift_agg_preagg_zone_const_col_ok(o: &GranuleOffer<'_>, raw_leaf: c_int, phys_leaf: c_int) -> bool {
+pub fn sift_agg_preagg_zone_const_col_ok(o: &GranuleOffer<'_>, raw_leaf: c_int, phys_leaf: c_int) -> bool {
     unsafe {
         if raw_leaf < 0 || phys_leaf < 0 {
             return false;
@@ -196,19 +196,17 @@ pub unsafe fn sift_agg_preagg_zone_const_part_ok(
     raw_leaf: c_int,
     phys_leaf: c_int,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if o.gd().is_none() || o.record().part.is_null() || !sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
-            return Ok(false);
-        }
-        let Some(zones) = sift_agg_preagg_read_zones(o, phys_leaf)? else { return Ok(false) };
-        Ok(zones.iter().take(zones.len().saturating_sub(1).max(1)).any(|z| {
-            (z.flags & SIFT_ZONE_NONE) != 0 || (z.nnull == 0 && zone_has_int_range(z) && z.min_bits == z.max_bits)
-        }))
+    if o.gd().is_none() || o.record().part.is_null() || !sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
+        return Ok(false);
     }
+    let Some(zones) = sift_agg_preagg_read_zones(o, phys_leaf)? else { return Ok(false) };
+    Ok(zones.iter().take(zones.len().saturating_sub(1).max(1)).any(|z| {
+        (z.flags & SIFT_ZONE_NONE) != 0 || (z.nnull == 0 && zone_has_int_range(z) && z.min_bits == z.max_bits)
+    }))
 }
 /// Where the distinct values of a column come from in the part of `o`, or `None` when its cells do not tell them. The stored
 /// sets are an answer only with room in `ddict` for their dictionaries.
-pub(crate) unsafe fn bind_dist_source(
+pub(crate) fn bind_dist_source(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     raw_leaf: c_int,
@@ -217,23 +215,21 @@ pub(crate) unsafe fn bind_dist_source(
     zone_ok: bool,
     ddict: Option<&mut [CSiftKeyDict]>,
 ) -> Result<Option<DistSource>, SiftError> {
-    unsafe {
-        let kind = u32::from(if is_text { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 });
-        let dim = sift_agg_preagg_find_dim_kind(cd, phys_leaf, kind);
-        if dim >= 0 {
-            return Ok(Some(DistSource::Dim(dim)));
-        }
-        if let Some(ddict) = ddict {
-            let d = sift_agg_preagg_find_dist(cd, phys_leaf);
-            if d >= 0 && sift_agg_preagg_dist_dict(o, phys_leaf, kind, &mut ddict[d as usize])? {
-                return Ok(Some(DistSource::List(d)));
-            }
-        }
-        let constant = !is_text && zone_ok && sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf);
-        Ok(constant.then_some(DistSource::ZoneConst(phys_leaf)))
+    let kind = u32::from(if is_text { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 });
+    let dim = sift_agg_preagg_find_dim_kind(cd, phys_leaf, kind);
+    if dim >= 0 {
+        return Ok(Some(DistSource::Dim(dim)));
     }
+    if let Some(ddict) = ddict {
+        let d = sift_agg_preagg_find_dist(cd, phys_leaf);
+        if d >= 0 && sift_agg_preagg_dist_dict(o, phys_leaf, kind, &mut ddict[d as usize])? {
+            return Ok(Some(DistSource::List(d)));
+        }
+    }
+    let constant = !is_text && zone_ok && sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf);
+    Ok(constant.then_some(DistSource::ZoneConst(phys_leaf)))
 }
-pub unsafe fn sift_agg_preagg_read_zones<'a>(
+pub fn sift_agg_preagg_read_zones<'a>(
     o: &'a GranuleOffer<'_>,
     phys: c_int,
 ) -> Result<Option<&'a [SiftZone]>, SiftError> {
@@ -275,7 +271,7 @@ pub unsafe fn sift_agg_preagg_read_zones<'a>(
     }
 }
 /// Whether each column that gives one value to its distinct count has one value in the granule.
-pub(crate) unsafe fn dist_zones_ok(
+pub(crate) fn dist_zones_ok(
     o: &GranuleOffer<'_>,
     aggs: &[BoundAgg],
     pbind: &CSiftPreaggPredBind,

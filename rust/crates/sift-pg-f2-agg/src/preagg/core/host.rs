@@ -24,7 +24,7 @@ pub(crate) use crate::leaf::ops::{
     sift_preagg_stored_oid_allowed, veto_append,
 };
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf};
 use sift_host::SiftError;
@@ -106,22 +106,7 @@ pub(crate) const fn sift_preagg_delta_ok(nrows: u32, n: u16) -> bool {
     let lim = if cap < pct { cap } else { pct };
     (n as u32) <= lim
 }
-#[inline]
-pub(crate) const fn sift_pag_month_first_day(month_id: i32) -> i32 {
-    let mid = month_id as i64;
-    let fm = mid.div_euclid(12);
-    let m = (mid - fm * 12) + 1;
-    let mut y = 2000 + fm;
-    if m <= 2 {
-        y -= 1;
-    }
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = if m > 2 { m - 3 } else { m + 9 };
-    let doy = (153 * mp + 2) / 5;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    (era * 146_097 + doe - 719_468 - 10_957) as i32
-}
+pub(crate) use crate::preagg::elem_month::pag_month_first_day as sift_pag_month_first_day;
 pub(crate) use sift_pg_agg_exec::sift_host_current_mcxt;
 #[inline]
 pub(crate) unsafe fn run_pg_res<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
@@ -141,7 +126,7 @@ pub(crate) fn rel_info(rel: Option<&HostRel>, read_nblocks: bool) -> Result<CPgR
     Ok(info)
 }
 #[inline]
-pub(crate) unsafe fn plan_rel_info(
+pub(crate) fn plan_rel_info(
     root: &sift_abi::HostPlannerInfo,
     rel: Option<&sift_abi::HostRelOptInfo>,
 ) -> Result<CPgPlanRelInfo, SiftError> {
@@ -173,7 +158,7 @@ pub(super) struct RelSchema<'a> {
     pub keys: &'a [u16],
     stale: bool,
 }
-pub(super) unsafe fn rel_schema<'a>(heap: Option<&HostRel>, base: &'a HostRel) -> Result<RelSchema<'a>, SiftError> {
+pub(super) fn rel_schema<'a>(heap: Option<&HostRel>, base: &'a HostRel) -> Result<RelSchema<'a>, SiftError> {
     unsafe {
         if heap.is_some_and(|h| ptr::eq(h, base)) {
             let Some(p) = store_open(base)? else { return Ok(RelSchema::default()) };
@@ -196,13 +181,11 @@ pub(super) unsafe fn rel_schema<'a>(heap: Option<&HostRel>, base: &'a HostRel) -
     }
 }
 #[inline]
-pub(crate) unsafe fn store_open(
-    rel: &HostRel,
-) -> Result<Option<ptr::NonNull<sift_pg_table::types::CSiftF2Store>>, SiftError> {
+pub(crate) fn store_open(rel: &HostRel) -> Result<Option<ptr::NonNull<sift_pg_table::types::CSiftF2Store>>, SiftError> {
     Ok(ptr::NonNull::new(unsafe { pp_f2_store_open_owner(rel.as_ptr().cast()) }?.cast()))
 }
 #[inline]
-pub(crate) unsafe fn plan_cache_get(
+pub(crate) fn plan_cache_get(
     rel: &HostRel,
     snap: Option<ptr::NonNull<sift_pg_table::types::CSiftF2Store>>,
     plan_only: bool,
@@ -214,7 +197,7 @@ pub(crate) unsafe fn plan_cache_get(
     ))
 }
 #[inline]
-pub(crate) unsafe fn pred_implied(pred: Option<&PgList>, clauses: Option<&PgList>) -> Result<bool, SiftError> {
+pub(crate) fn pred_implied(pred: Option<&PgList>, clauses: Option<&PgList>) -> Result<bool, SiftError> {
     unsafe {
         pp_expr_predicate_implied_by(
             false,
@@ -224,16 +207,16 @@ pub(crate) unsafe fn pred_implied(pred: Option<&PgList>, clauses: Option<&PgList
     }
 }
 #[inline]
-pub(crate) unsafe fn rel_base_ok_rs(heap: &HostRel, base: &HostRel) -> Result<bool, SiftError> {
+pub(crate) fn rel_base_ok_rs(heap: &HostRel, base: &HostRel) -> Result<bool, SiftError> {
     if base.as_ptr() == heap.as_ptr() {
         return Ok(true);
     }
     let bi = rel_info(Some(base), false)?;
-    let stale = unsafe { rel_schema(Some(heap), base)?.stale };
+    let stale = rel_schema(Some(heap), base)?.stale;
     Ok(bi.indisvalid && bi.indisready && !stale)
 }
 #[inline]
-pub(crate) unsafe fn mcxt_create_exact_rs(
+pub(crate) fn mcxt_create_exact_rs(
     parent: Option<&HostMemCtx>,
     name: &'static core::ffi::CStr,
 ) -> Result<ptr::NonNull<HostMemCtx>, SiftError> {
@@ -244,15 +227,15 @@ pub(crate) unsafe fn mcxt_create_exact_rs(
     ptr::NonNull::new(context).ok_or_else(|| SiftError::invariant("missing preaggregate memory context"))
 }
 #[inline]
-pub(crate) unsafe fn alloc_aligned_rs(sz: usize, align: usize) -> Result<ptr::NonNull<c_void>, SiftError> {
+pub(crate) fn alloc_aligned_rs(sz: usize, align: usize) -> Result<ptr::NonNull<c_void>, SiftError> {
     let p = unsafe { leaf::pg_mcxt_alloc(None, sz, align, false) }?.into_raw().cast::<core::ffi::c_void>();
     ptr::NonNull::new(p).ok_or_else(|| SiftError::invariant("missing aligned aggregate buffer"))
 }
 #[inline]
-pub(crate) unsafe fn refuse_preagg_cand_rs(
+pub(crate) fn refuse_preagg_cand_rs(
     cand: &super::abi::CSiftRefusalCandidate,
     why: u32,
-    relname: Option<ptr::NonNull<c_char>>,
+    relname: Option<&CStr>,
     is_shape: bool,
 ) -> Result<(), SiftError> {
     pg_try(|eb| unsafe {
@@ -260,37 +243,37 @@ pub(crate) unsafe fn refuse_preagg_cand_rs(
             ptr::null_mut(),
             crate::common::host_arg(ptr::from_ref(cand)),
             core::ptr::with_exposed_provenance_mut(why as usize),
-            relname.map_or(ptr::null_mut(), ptr::NonNull::as_ptr),
+            relname.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()),
             if is_shape { 1.0 } else { 0.0 },
             eb,
         )
     })
 }
 #[inline]
-pub(crate) unsafe fn spec_range_days_rs(
+pub(crate) fn spec_range_days_rs(
     root: &sift_abi::HostPlannerInfo,
     rel: &sift_abi::HostRelOptInfo,
     heap: &HostRel,
     base: Option<&HostRel>,
-    spec: &sift_pg_agg_exec::abi::spec::CSiftAggSpec,
+    spec: super::views::AggSpecView<'_>,
 ) -> Result<(bool, [f64; 3]), SiftError> {
     let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::AggSpecRangeDays {
         arg0: root.as_ptr().cast(),
         arg1: rel.as_ptr().cast(),
         arg2: heap.as_ptr().cast(),
         arg3: base.map_or(ptr::null_mut(), HostRel::as_ptr).cast(),
-        arg4: crate::common::host_arg(spec),
+        arg4: crate::common::host_arg(spec.raw()),
         ..Default::default()
     };
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok((a.flag0, [a.cost0, a.cost1, a.cost2]))
 }
 #[inline]
-pub(crate) unsafe fn derived_base_of_store(
+pub(crate) fn derived_base_of_store(
     heap: &HostRel,
     index: &HostRel,
     base: &HostRel,
-    store: Option<ptr::NonNull<sift_pg_table::types::CSiftF2Store>>,
+    store: Option<super::views::StoreView<'_>>,
 ) -> Result<CSiftDerivedBase, SiftError> {
     let mut b = CSiftDerivedBase::default();
     unsafe {
@@ -299,7 +282,7 @@ pub(crate) unsafe fn derived_base_of_store(
             index.as_ptr().cast(),
             base.as_ptr().cast(),
             (&raw mut b).cast(),
-            store.map_or(0, |s| s.as_ptr() as usize as u64),
+            store.map_or(0, |s| ptr::from_ref(s.raw()) as usize as u64),
         )
     }?;
     Ok(b)
@@ -330,11 +313,11 @@ pub(crate) unsafe fn pg_lappend(list: *mut PgList, value: *mut c_void) -> Result
 pub(crate) use sift_pg_base::pg::ast::bms_iter;
 pub(crate) use sift_pg_base::pg::mcxt::pg_alloc_cur;
 #[inline]
-pub(crate) unsafe fn pg_mcxt_mem(cx: &HostMemCtx) -> usize {
+pub(crate) fn pg_mcxt_mem(cx: &HostMemCtx) -> usize {
     unsafe { MemoryContextMemAllocated(cx.as_ptr(), true) }
 }
 #[inline]
-pub(crate) unsafe fn pg_ix_info(ix: &sift_abi::HostIndexOptInfo) -> Result<(u32, u32, bool, bool, bool), SiftError> {
+pub(crate) fn pg_ix_info(ix: &sift_abi::HostIndexOptInfo) -> Result<(u32, u32, bool, bool, bool), SiftError> {
     let (mut keys, mut index) = (ptr::null_mut(), ptr::from_ref(ix).cast_mut().cast());
     let (mut oid, mut am, mut flags, mut count) = (1u32, 0u32, 0u32, 1i32);
     pg_try(|eb| unsafe {

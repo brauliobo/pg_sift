@@ -1,5 +1,6 @@
 use crate::consts::{AGG_DCAP_DIST, SIFT_COL_ARRLEN_LANES};
 use crate::leaf::pg::{CF2Batch, sift_f2as_pg_hybrid_scan, sift_f2as_pg_hybrid_survey};
+use crate::preagg::core::views::{ColViewRef, ValidMut};
 use crate::preagg::ord::{f2_index_datum_err, f2_table_datum_err, jsonb_datum, sift_col_def_value_lanes_rs};
 use crate::scan::fill::array::ScanArray;
 use crate::scan::fill::{CAggCol, CAggScan, col_dict_ok};
@@ -57,13 +58,15 @@ pub static sift_f2_hybrid_ops: CSiftHybridOps = CSiftHybridOps {
 fn nan_cell(cv: &CColView, r: usize) -> bool {
     !cv.tag.is_null() && unsafe { *cv.tag.add(r) } != 0
 }
-unsafe fn fill_native_key(
-    c: &mut CAggCol,
-    head: &CColView,
+type AggColMut<'a> = ValidMut<'a, CAggCol>;
+fn fill_native_key(
+    c: AggColMut<'_>,
+    head: ColViewRef<'_>,
     off: c_int,
     n: c_int,
     mask: &[u64],
 ) -> Result<bool, SiftError> {
+    let c = c.0;
     unsafe {
         if !c.key_only || c.json || c.def.is_null() {
             return Ok(false);
@@ -83,7 +86,7 @@ unsafe fn fill_native_key(
         for (w, b, i) in mask_rows(mask, nu) {
             let r = (off as usize) + i;
             let isnull = *head.isnull.add(r);
-            let is_nan = isnull && nan_cell(head, r);
+            let is_nan = isnull && nan_cell(&head, r);
             if is_nan && !head.xpay.is_null() && *head.xplen.add(r) > 0 {
                 return Ok(false);
             }
@@ -133,7 +136,7 @@ fn mask_rows(mask: &[u64], n: usize) -> impl Iterator<Item = (usize, usize, usiz
         })
     })
 }
-pub(crate) unsafe fn fill_datum(
+pub(crate) fn fill_datum(
     c: &mut CAggCol,
     views: crate::views::ColumnViews<'_>,
     off: c_int,
@@ -142,7 +145,7 @@ pub(crate) unsafe fn fill_datum(
     mask: &[u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        if fill_native_key(c, &*views[0].as_ptr(), off, n, mask)? {
+        if fill_native_key(AggColMut::new(c), ColViewRef::new(&*views[0].as_ptr()), off, n, mask)? {
             return Ok(());
         }
         let v = &mut c.vec;
@@ -194,7 +197,7 @@ pub(crate) unsafe fn fill_datum(
 ///
 /// # Safety
 /// `context` lives for as long as the list is read.
-pub(crate) unsafe fn sift_f2_agg_scan_leaves(
+pub(crate) fn sift_f2_agg_scan_leaves(
     scan: &CAggScan<'_>,
     context: McxtRef<'_>,
 ) -> Result<ScanArray<c_int>, SiftError> {
@@ -237,7 +240,7 @@ impl CAggScan<'_> {
         }
     }
 }
-pub(crate) unsafe fn sift_f2_agg_can_part_dict(scan: &CAggScan<'_>) -> bool {
+pub(crate) fn sift_f2_agg_can_part_dict(scan: &CAggScan<'_>) -> bool {
     unsafe {
         scan.emit.is_none()
             && scan.pipe.is_none()
@@ -258,7 +261,7 @@ pub(crate) unsafe fn sift_f2_agg_can_part_dict(scan: &CAggScan<'_>) -> bool {
     }
 }
 impl CAggScan<'_> {
-    pub(crate) unsafe fn consume_batch(&mut self, b: &CF2Batch) -> Result<(), SiftError> {
+    pub(crate) fn consume_batch(&mut self, b: &CF2Batch) -> Result<(), SiftError> {
         let batch = unsafe { crate::views::ScanBatchView::from_cf2(b, self.schema.ncols()) };
         unsafe { self.start_batch(&batch) }?;
         let result = self.fold_batch(&batch);

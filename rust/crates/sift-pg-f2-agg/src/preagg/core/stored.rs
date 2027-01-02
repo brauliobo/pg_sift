@@ -53,7 +53,7 @@ use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_d
 use sift_pg_f2_storage::storage::part::vis::{sift_rs_part_inserts_visible, sift_vis_part_class, sift_vis_snap_xmin};
 use sift_pg_sys::pg::ScanKeyData;
 #[inline]
-pub(super) unsafe fn note_preagg_fallback(par: &CSiftAggPreagg, why: u32) {
+pub(super) fn note_preagg_fallback(par: &CSiftAggPreagg, why: u32) {
     let Some(slug) = sift_preagg_fallback_slug(why) else { return };
     unsafe {
         if let Some(st) = par.stats.as_mut()
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(pa: *mut CSiftAggPreagg, heap: &
         });
     }
 }
-pub(crate) unsafe fn close_stored_inner(par: &mut CSiftAggPreagg) -> Result<(), SiftError> {
+pub(crate) fn close_stored_inner(par: &mut CSiftAggPreagg) -> Result<(), SiftError> {
     unsafe {
         if let Some(index) = par.stored.index.as_ref()
             && let Some(st) = par.stats.as_ref()
@@ -147,8 +147,8 @@ pub(crate) unsafe fn close_stored_inner(par: &mut CSiftAggPreagg) -> Result<(), 
                 sift_maint_rel_obs_note_preagg(dbid, index.oid(), 0, 0, 1);
             }
         }
-        let r1 = stored_close_inner(&mut par.stored);
-        let r2 = stored_close_inner(&mut par.month_stored);
+        let r1 = stored_close_inner(par.stored_view_mut());
+        let r2 = stored_close_inner(par.month_stored_view_mut());
         r1?;
         r2
     }
@@ -169,7 +169,7 @@ pub(super) fn merge_delta_stats(dst: &mut CSiftDeltaStats, src: &CSiftDeltaStats
         dst.reason = src.reason;
     }
 }
-unsafe fn tracked_part_visible(par: &mut CSiftAggPreagg, desc: &SiftPartDesc) -> Result<bool, SiftError> {
+fn tracked_part_visible(par: &mut CSiftAggPreagg, desc: &SiftPartDesc) -> Result<bool, SiftError> {
     unsafe {
         let Some(vet) = par.vet.as_ref().filter(|v| v.heard_xmin != 0) else {
             return Ok(false);
@@ -186,14 +186,14 @@ unsafe fn tracked_part_visible(par: &mut CSiftAggPreagg, desc: &SiftPartDesc) ->
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_try_part(
-    pa: *mut CSiftAggPreagg,
-    part: *const SiftPartDesc,
-    schema: *const SiftColSchema,
+    pa: Option<&mut CSiftAggPreagg>,
+    part: Option<&SiftPartDesc>,
+    schema: Option<&SiftColSchema>,
     visible: bool,
 ) -> bool {
     unsafe {
         run_pg_res(false, || {
-            let Some(par) = pa.as_mut() else {
+            let (Some(par), Some(part)) = (pa, part) else {
                 return Ok(false);
             };
             if par.stored_nquals != 0
@@ -204,18 +204,18 @@ pub unsafe extern "C" fn sift_agg_preagg_try_part(
             {
                 return Ok(false);
             }
-            let Some(rec) = stored_part_inner(&mut par.stored, &*part)? else { return Ok(false) };
-            if !visible && !tracked_part_visible(par, &*part)? {
+            let Some(rec) = stored_part_inner(par.stored_view_mut(), part)?.copied() else { return Ok(false) };
+            if !visible && !tracked_part_visible(par, part)? {
                 return Ok(false);
             }
             let offer = GranuleOffer::new(CSiftF2GranOffer {
                 rel: par.base.cast(),
-                schema: schema.cast(),
-                desc: part.cast(),
+                schema: schema.map_or(ptr::null(), ptr::from_ref).cast(),
+                desc: ptr::from_ref(part).cast(),
                 ..Default::default()
             });
-            let ng = u64::from((*part).ngranules);
-            if !fold_derived(par, rec.as_ref(), &offer, 0, &[], ng)? {
+            let ng = u64::from(part.ngranules);
+            if !fold_derived(par, &rec, &offer, 0, &[], ng)? {
                 return Ok(false);
             }
             (*par.stats).grans_preagg += ng;
@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_part(
         })
     }
 }
-unsafe fn stored_plan_preds_ok(par: &crate::views::ParView<'_>, offer: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+fn stored_plan_preds_ok(par: &crate::views::ParView<'_>, offer: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         let Some(sr) = par.spec() else {
             return Ok(false);
@@ -258,11 +258,7 @@ unsafe fn stored_plan_preds_ok(par: &crate::views::ParView<'_>, offer: &GranuleO
         Ok(ok)
     }
 }
-unsafe fn row_open_month_partner(
-    par: &mut CSiftAggPreagg,
-    o: &GranuleOffer<'_>,
-    date_leaf: c_int,
-) -> Result<bool, SiftError> {
+fn row_open_month_partner(par: &mut CSiftAggPreagg, o: &GranuleOffer<'_>, date_leaf: c_int) -> Result<bool, SiftError> {
     unsafe {
         if par.month_stored_tried {
             return Ok(!par.month_stored.index.is_null());
@@ -308,7 +304,7 @@ unsafe fn row_open_month_partner(
                         par.month_stored = st;
                         return Ok(true);
                     }
-                    stored_close_inner(&mut st)?;
+                    stored_close_inner(super::views::StoredViewMut::new(&mut st))?;
                 }
                 Ok(false)
             })();
@@ -321,7 +317,7 @@ unsafe fn row_open_month_partner(
         closed(body, pp_table_close(heap, 0))
     }
 }
-unsafe fn row_try_combine_month_day(par: &mut CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+fn row_try_combine_month_day(par: &mut CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         if o.preds().len() < 2 || o.schema().is_none() || par.stored.plan_layout.ncubes <= 0 {
             return Ok(false);
@@ -336,7 +332,7 @@ unsafe fn row_try_combine_month_day(par: &mut CSiftAggPreagg, o: &GranuleOffer<'
         if !row_open_month_partner(par, o, date_leaf)? {
             return Ok(false);
         }
-        let (day_rec, _) = stored_granule_why_inner(&mut par.stored, o)?;
+        let (day_rec, _) = stored_granule_why_inner(par.stored_view_mut(), o)?;
         let Some(day_rec) = day_rec else { return Ok(false) };
         let Some(desc) = o.desc() else {
             return Ok(false);
@@ -349,11 +345,11 @@ unsafe fn row_try_combine_month_day(par: &mut CSiftAggPreagg, o: &GranuleOffer<'
             None
         } else {
             let record = if is_part {
-                stored_part_inner(&mut par.month_stored, desc)?
+                stored_part_inner(par.month_stored_view_mut(), desc)?.copied()
             } else {
-                stored_granule_why_inner(&mut par.month_stored, o)?.0
+                stored_granule_why_inner(par.month_stored_view_mut(), o)?.0
             };
-            let Some(record) = record.map(|r| r.as_ref()) else {
+            let Some(record) = record else {
                 if is_part {
                     par.month_part_gen = desc.part_gen;
                     par.month_part_ok = false;
@@ -369,7 +365,7 @@ unsafe fn row_try_combine_month_day(par: &mut CSiftAggPreagg, o: &GranuleOffer<'
         let decided = o.undecided([lo_idx, hi_idx]);
         let offer = o.with_rewritten(&preds, &decided);
         let mut ok = true;
-        if let Some(month_rec) = month_rec {
+        if let Some(month_rec) = &month_rec {
             let slot = if is_part { 0 } else { derived_payload_slot(month_rec, o.g()) };
             let grans = if is_part { u64::from(desc.ngranules) } else { 1 };
             let month_offer = if is_part { offer.for_whole_part() } else { offer };
@@ -396,13 +392,13 @@ unsafe fn row_try_combine_month_day(par: &mut CSiftAggPreagg, o: &GranuleOffer<'
                 break;
             }
             set_date_bounds(values, split.boundary[i].lo, split.boundary[i].hi);
-            let slot = derived_payload_slot(day_rec.as_ref(), o.g());
-            ok = fold_derived(par, day_rec.as_ref(), &offer, slot, &[], 1)?;
+            let slot = derived_payload_slot(&day_rec, o.g());
+            ok = fold_derived(par, &day_rec, &offer, slot, &[], 1)?;
         }
         Ok(ok)
     }
 }
-unsafe fn stored_fallback_residual(par: &mut CSiftAggPreagg, why: u32) -> bool {
+fn stored_fallback_residual(par: &mut CSiftAggPreagg, why: u32) -> bool {
     unsafe {
         note_preagg_fallback(par, why);
         if let Some(st) = par.stats.as_mut() {
@@ -411,7 +407,7 @@ unsafe fn stored_fallback_residual(par: &mut CSiftAggPreagg, why: u32) -> bool {
     }
     false
 }
-pub(crate) unsafe fn try_stored_inner(par: &mut CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+pub(crate) fn try_stored_inner(par: &mut CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         let par_view = crate::views::ParView::from_ref(par);
         if par_view.stored().index.is_null() {
@@ -457,11 +453,12 @@ pub(crate) unsafe fn try_stored_inner(par: &mut CSiftAggPreagg, o: &GranuleOffer
         }
         let (mut record, mut why) =
             if par.stored.live && is_gran && !pg_env().serializable && pg_snapshot_is_mvcc(o.snap()) {
-                (live_record_inner(&mut par.stored, desc, o.g(), &mut (*par.stats).coverage)?, SIFT_PREAGG_FB_NONE)
+                let cov = &mut (*par.stats).coverage;
+                (live_record_inner(par.stored_view_mut(), desc, o.g(), cov)?.copied(), SIFT_PREAGG_FB_NONE)
             } else {
-                stored_granule_why_inner(&mut par.stored, o)?
+                stored_granule_why_inner(par.stored_view_mut(), o)?
             };
-        if let Some(rr) = record.map(|r| r.as_ref())
+        if let Some(rr) = record.as_ref()
             && !is_gran
             && (*o.record().part).hdr().ngranules != 1
             && preagg_record_unit(&par.stored, Some(rr), o.desc()) != SIFT_PREAGG_UNIT_PER_GRANULE
@@ -470,7 +467,7 @@ pub(crate) unsafe fn try_stored_inner(par: &mut CSiftAggPreagg, o: &GranuleOffer
             record = None;
             why = SIFT_PREAGG_FB_PART_MULTI_GRANULE;
         }
-        let Some(rr) = record.map(|r| r.as_ref()) else {
+        let Some(rr) = record.as_ref() else {
             return Ok(stored_fallback_residual(
                 par,
                 if why == SIFT_PREAGG_FB_NONE { SIFT_PREAGG_FB_GRANULE_NOT_STORED } else { why },
@@ -486,7 +483,7 @@ pub(crate) unsafe fn try_stored_inner(par: &mut CSiftAggPreagg, o: &GranuleOffer
         Ok(true)
     }
 }
-unsafe fn fold_global(
+fn fold_global(
     par: &mut CSiftAggPreagg,
     parts: &[CLivePart],
     total: c_int,
@@ -495,7 +492,7 @@ unsafe fn fold_global(
     nskip: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if !stored_ensure_ledger_inner(&mut par.stored)? {
+        if !stored_ensure_ledger_inner(par.stored_view_mut())? {
             return Ok(false);
         }
         let global = sift_derived_record(&par.stored.ledger, SIFT_DERIVED_GLOBAL_GEN);
@@ -536,7 +533,7 @@ pub(crate) struct PartCoverage {
     pub skip: ptr::NonNull<u64>,
     pub count: c_int,
 }
-pub(crate) unsafe fn preagg_cover_inner(
+pub(crate) fn preagg_cover_inner(
     par: &mut CSiftAggPreagg,
     heap: &HostRel,
     base: &HostRel,
@@ -571,8 +568,16 @@ pub(crate) unsafe fn preagg_cover_inner(
             offer.psets = sift_f2_pred_sets_new(sift_host_current_mcxt(), preds.len() as c_int);
         }
         let filter = GranuleOffer::new(offer);
-        let Some((mut units, total, plan)) =
-            live_parts_inner(&mut par.stored, heap, base, store, plan, &filter, &mut (*par.stats).coverage)?
+        let cov = &mut (*par.stats).coverage;
+        let Some((mut units, total, plan)) = live_parts_inner(
+            par.stored_view_mut(),
+            heap,
+            base,
+            super::views::StoreView::new(store.as_ref()),
+            plan,
+            &filter,
+            cov,
+        )?
         else {
             return Ok(None);
         };
@@ -601,12 +606,14 @@ pub(crate) unsafe fn preagg_cover_inner(
                 }) {
                     continue;
                 }
+                let snapshot;
                 if !par.stored.cursor.is_null() {
-                    unit.record = live_record_inner(&mut par.stored, udesc, 0, &mut (*par.stats).coverage)?
-                        .map_or(ptr::null(), |r| r.as_ptr());
-                    if unit.record.is_null() {
+                    let cov = &mut (*par.stats).coverage;
+                    let Some(record) = live_record_inner(par.stored_view_mut(), udesc, 0, cov)? else {
                         continue;
-                    }
+                    };
+                    snapshot = *record;
+                    unit.record = ptr::from_ref(&snapshot);
                 }
                 offer.desc = unit.desc.cast();
                 let ng = u64::from(udesc.ngranules);
@@ -621,11 +628,11 @@ pub(crate) unsafe fn preagg_cover_inner(
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_index_cover(
-    pa: *mut CSiftAggPreagg,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    router: *const SiftScopeRouter,
+    pa: Option<&mut CSiftAggPreagg>,
+    heap: &HostRel,
+    index: &HostRel,
+    snap: Option<&sift_abi::HostSnap>,
+    router: Option<&SiftScopeRouter>,
     keys: *const ScanKeyData,
     nkeys: c_int,
     skip: *mut *const u64,
@@ -633,7 +640,7 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
 ) -> *const CSiftPlanSnapshot {
     unsafe {
         run_pg_res(ptr::null(), || {
-            let Some(par) = pa.as_mut() else {
+            let Some(par) = pa else {
                 return Ok(ptr::null());
             };
             if *nskip != 0 || par.stored.index.is_null() || par.stored.granularity == SIFT_PREAGG_GRANULE {
@@ -641,17 +648,17 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
             }
             let mut quals = CSiftStoreQuals { possible: true, ..Default::default() };
             if nkeys > 0 && !(*par.spec).derived_quals_implied {
-                quals = scan_preds_inner(&*index, sift_pg_base::guard::opt_slice(keys, nkeys as usize))?;
+                quals = scan_preds_inner(index, sift_pg_base::guard::opt_slice(keys, nkeys as usize))?;
             }
             if !quals.possible || quals.recheck {
                 return Ok(ptr::null());
             }
             let Some(coverage) = preagg_cover_inner(
                 par,
-                &*heap,
-                &*index,
-                snap.as_ref(),
-                router.as_ref(),
+                heap,
+                index,
+                snap,
+                router,
                 sift_pg_base::guard::opt_slice(quals.preds, quals.npreds.max(0) as usize),
             )?
             else {

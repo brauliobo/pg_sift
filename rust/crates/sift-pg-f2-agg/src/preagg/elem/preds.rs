@@ -1,4 +1,5 @@
 use super::*;
+use crate::preagg::core::views::{PredSetView, PredView};
 use crate::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DATE_DAY,
     SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, pag_floor_div,
@@ -42,7 +43,7 @@ pub(super) const fn trunc_boundary_aligned(kind: u8, op: u32, mut b: i64) -> boo
 fn valid_row_dim(d: &SiftColDef) -> bool {
     sift_agg_preagg_row_dim(d) && d.lane == 0 && d.lanes <= 1
 }
-pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(dr: &SiftColDef, pr: &SiftColPred, kind: u32) -> bool {
+pub(crate) fn sift_agg_preagg_pred_on_dim(dr: &SiftColDef, pr: PredView<'_>, kind: u32) -> bool {
     unsafe {
         let kind = kind as u8;
         if !valid_row_dim(dr) {
@@ -102,7 +103,7 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(dr: &SiftColDef, pr: &SiftColPr
                 if kind == SIFT_PDIM_INT64 {
                     true
                 } else {
-                    !sift_f2_collation_undecided(pr)
+                    !sift_f2_collation_undecided(pr.raw())
                 }
             }
             SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => kind == SIFT_PDIM_INT64,
@@ -114,7 +115,7 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(dr: &SiftColDef, pr: &SiftColPr
     }
 }
 #[inline(always)]
-unsafe fn int_dim_pred(ps: Option<&mut CSiftPredSet>, p: &SiftColPred, x: i64) -> Result<bool, SiftError> {
+fn int_dim_pred(ps: Option<PredSetView<'_>>, p: PredView<'_>, x: i64) -> Result<bool, SiftError> {
     Ok(unsafe {
         match p.op {
             SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT
@@ -138,61 +139,59 @@ unsafe fn int_dim_pred(ps: Option<&mut CSiftPredSet>, p: &SiftColPred, x: i64) -
     })
 }
 #[inline(always)]
-pub(crate) unsafe fn dim_passes_inner(
+pub(crate) fn dim_passes_inner(
     cd: &CSiftPreaggCubeDesc,
     dicts: &[CSiftKeyDict],
     grp: &CSiftPreaggGroupHdr,
     d: c_int,
-    p: &SiftColPred,
-    ps: Option<&mut CSiftPredSet>,
+    p: PredView<'_>,
+    ps: Option<PredSetView<'_>>,
 ) -> Result<bool, SiftError> {
-    Ok(unsafe {
-        if d < 0 {
+    if d < 0 {
+        return Ok(false);
+    }
+    let dim = d as usize;
+    let gr = grp;
+    let kind = cd.dim_kind[dim];
+    let is_null = if kind == SIFT_PDIM_NULLFLAG { gr.keys[dim] == 0 } else { ((gr.dim_null_mask >> dim) & 1) != 0 };
+    if p.op == SIFT_COL_CMP_ISNULL || p.op == SIFT_COL_CMP_NOTNULL {
+        return Ok(is_null == (p.op == SIFT_COL_CMP_ISNULL));
+    }
+    if kind == SIFT_PDIM_NULLFLAG {
+        return Ok(false);
+    }
+    if is_null {
+        return Ok(p.op == SIFT_COL_CMP_NOTIN && p.nvals == 0);
+    }
+    if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
+        return int_dim_pred(ps, p, gr.keys[dim]);
+    }
+    if trunc_is_date(kind) {
+        let key = gr.keys[dim];
+        let day = if !ts_finite(key) {
+            if key < 0 { i64::from(i32::MIN) } else { i64::from(i32::MAX) }
+        } else {
+            pag_floor_div(key, SIFT_DATEBIN_DAY)
+        };
+        return int_dim_pred(ps, p, day);
+    }
+    if kind == SIFT_PDIM_MONTH {
+        let m = sift_agg_preagg_cell_month(cd, grp, d);
+        return Ok(sift_agg_preagg_month_pred_verdict(p, m) == ZoneVerdict::ZAll);
+    }
+    if kind == SIFT_PDIM_DICT32
+        && let Some(kd) = dicts.get(dim)
+    {
+        let dict = &kd.d;
+        let Some((sptr, slen)) = crate::common::dict_lookup_str(dict, gr.keys[dim]) else {
             return Ok(false);
-        }
-        let dim = d as usize;
-        let gr = grp;
-        let kind = cd.dim_kind[dim];
-        let is_null = if kind == SIFT_PDIM_NULLFLAG { gr.keys[dim] == 0 } else { ((gr.dim_null_mask >> dim) & 1) != 0 };
-        if p.op == SIFT_COL_CMP_ISNULL || p.op == SIFT_COL_CMP_NOTNULL {
-            return Ok(is_null == (p.op == SIFT_COL_CMP_ISNULL));
-        }
-        if kind == SIFT_PDIM_NULLFLAG {
-            return Ok(false);
-        }
-        if is_null {
-            return Ok(p.op == SIFT_COL_CMP_NOTIN && p.nvals == 0);
-        }
-        if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
-            return Ok(int_dim_pred(ps, p, gr.keys[dim])?);
-        }
-        if trunc_is_date(kind) {
-            let key = gr.keys[dim];
-            let day = if !ts_finite(key) {
-                if key < 0 { i64::from(i32::MIN) } else { i64::from(i32::MAX) }
-            } else {
-                pag_floor_div(key, SIFT_DATEBIN_DAY)
-            };
-            return Ok(int_dim_pred(ps, p, day)?);
-        }
-        if kind == SIFT_PDIM_MONTH {
-            let m = sift_agg_preagg_cell_month(cd, grp, d);
-            return Ok(sift_agg_preagg_month_pred_verdict(p, m) == ZoneVerdict::ZAll);
-        }
-        if kind == SIFT_PDIM_DICT32
-            && let Some(kd) = dicts.get(dim)
-        {
-            let dict = &kd.d;
-            let Some((sptr, slen)) = crate::common::dict_lookup_str(dict, gr.keys[dim]) else {
-                return Ok(false);
-            };
-            return Ok(str_pred_in_inner(ps, Some(p), sptr, slen)?);
-        }
-        false
-    })
+        };
+        return str_pred_in_inner(ps, Some(p), unsafe { sift_pg_base::guard::opt_slice(sptr.cast(), slen as usize) });
+    }
+    Ok(false)
 }
 pub(crate) use self::dim_passes_inner as sift_agg_preagg_dim_passes;
-unsafe fn pred_dim_exc_ok(
+fn pred_dim_exc_ok(
     o: &GranuleOffer<'_>,
     d: &SiftColDef,
     phys: c_int,
@@ -209,7 +208,7 @@ unsafe fn pred_dim_exc_ok(
         hdr.no_overflow(o, phys)
     }
 }
-unsafe fn classify_pred(
+fn classify_pred(
     o: &GranuleOffer<'_>,
     p: &SiftColPred,
     k: usize,
@@ -255,7 +254,9 @@ unsafe fn classify_pred(
             if exc_ok {
                 let on_dim = match cd {
                     None => true,
-                    Some(cdr) => sift_agg_preagg_pred_on_dim(d, p, u32::from(cdr.dim_kind[pdim as usize])),
+                    Some(cdr) => {
+                        sift_agg_preagg_pred_on_dim(d, PredView::new(p), u32::from(cdr.dim_kind[pdim as usize]))
+                    }
                 };
                 if on_dim {
                     return Ok(SIFT_PPRED_CELL);
@@ -299,7 +300,7 @@ unsafe fn classify_pred(
         Ok(SIFT_PPRED_UNRESOLVED)
     }
 }
-pub unsafe fn sift_agg_preagg_pred_partial_month_dim(dr: &SiftColDef, pr: &SiftColPred, kind: u32) -> bool {
+pub(crate) fn sift_agg_preagg_pred_partial_month_dim(dr: &SiftColDef, pr: PredView<'_>, kind: u32) -> bool {
     unsafe {
         let kind = kind as u8;
         if !valid_row_dim(dr) {
@@ -325,7 +326,7 @@ pub unsafe fn sift_agg_preagg_pred_partial_month_dim(dr: &SiftColDef, pr: &SiftC
         (SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&vi)
     }
 }
-unsafe fn find_partial_month_dim(
+fn find_partial_month_dim(
     o: &GranuleOffer<'_>,
     cd: Option<&CSiftPreaggCubeDesc>,
     p: &SiftColPred,
@@ -354,7 +355,7 @@ unsafe fn find_partial_month_dim(
         let def = &o.columns()[p.col as usize];
         for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
             if c_int::from(cdr.dim_leaf[d]) == phys {
-                if sift_agg_preagg_pred_partial_month_dim(def, p, u32::from(cdr.dim_kind[d])) {
+                if sift_agg_preagg_pred_partial_month_dim(def, PredView::new(p), u32::from(cdr.dim_kind[d])) {
                     return d as i32;
                 }
             }
@@ -362,7 +363,7 @@ unsafe fn find_partial_month_dim(
         -1
     }
 }
-pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
+pub fn sift_agg_preagg_preds_pass_or_partial(
     o: &GranuleOffer<'_>,
     pcx: &HostMemCtx,
     preds: &[SiftColPred],
@@ -406,7 +407,7 @@ pub enum PredicatePass {
     Full,
     PartialMonth { dim: c_int, leaf: c_int },
 }
-pub unsafe fn sift_agg_preagg_preds_unusable_in_part(
+pub fn sift_agg_preagg_preds_unusable_in_part(
     o: &GranuleOffer<'_>,
     preds: &[SiftColPred],
     psets: &mut [CSiftPredSet],
@@ -499,7 +500,7 @@ pub(crate) struct CellRanges {
     pub(crate) remaining: c_int,
 }
 impl CellRanges {
-    pub(crate) unsafe fn bind(cd: &CSiftPreaggCubeDesc, preds: &[SiftColPred], dims: &[c_int]) -> Option<Self> {
+    pub(crate) fn bind(cd: &CSiftPreaggCubeDesc, preds: &[SiftColPred], dims: &[c_int]) -> Option<Self> {
         let mut ranges = Self { bounds: [(0, 0, 0); SIFT_PREAGG_MAX_DIMS], count: 0, mask: 0, remaining: 0 };
         let mut bounds = [(i64::MIN, i64::MAX); SIFT_PREAGG_MAX_DIMS];
         for (k, &d) in dims.iter().enumerate().rev() {
@@ -555,7 +556,7 @@ impl CellRanges {
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn cell_preds_pass_inner(
+pub(crate) fn cell_preds_pass_inner(
     o: &GranuleOffer<'_>,
     preds: &[SiftColPred],
     cd: &CSiftPreaggCubeDesc,
@@ -570,7 +571,14 @@ pub(crate) unsafe fn cell_preds_pass_inner(
         }
         for (k, &d) in pred_dim.iter().enumerate() {
             if d >= 0 {
-                if !dim_passes_inner(cd, dicts, grp, d, &preds[k], psets.get_mut(k))? {
+                if !dim_passes_inner(
+                    cd,
+                    dicts,
+                    grp,
+                    d,
+                    PredView::new(&preds[k]),
+                    psets.get_mut(k).map(|s| PredSetView::new(s)),
+                )? {
                     return Ok(false);
                 }
             }

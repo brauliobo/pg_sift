@@ -34,6 +34,9 @@ use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 pub const SIFT_F24_CUBE_FAMILY_META: u64 = 1u64 << 43;
 pub const SIFT_F24_SOA_PAG2: u64 = 1u64 << 46;
 pub use crate::consts::SIFT_AM_PREAGG;
+pub use crate::consts::{
+    SIFT_AGG_JOINED_DIM, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT, SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH,
+};
 pub use sift_f2_agg::core_wire_types::{
     AGG_REFUSE_SERIALIZABLE, SIFT_PAG_SOA_BLK_MIN, SIFT_PREAGG_FB_COL_DELTA_MISMATCH,
     SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE, SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED, SIFT_PREAGG_FB_DV_MISMATCH,
@@ -44,24 +47,21 @@ pub use sift_f2_agg::core_wire_types::{
     SIFT_PREAGG_FB_QUALS_UNUSABLE, SIFT_PREAGG_FB_RECORD_UNCOVERED, SIFT_PREAGG_UNIT_NONE,
     SIFT_PREAGG_UNIT_PER_GRANULE,
 };
-pub use sift_pg_base::abi::consts::{AGG_REFUSE_COST, AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE};
-pub use sift_pg_f2_storage::consts::{RELKIND_INDEX, RELKIND_RELATION, SIFT_PREAGG_RAW_ROW_ELEMS};
-pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_WIRE_SOA;
-pub const AGG_REFUSE_DERIVED_SHAPE: u32 = 23;
-pub use sift_pg_base::abi::consts::SIFT_PART_ID_ANY;
-pub use sift_pg_f2_storage::consts::SIFT_PREAGG_UNIT_WHOLE_PART;
-pub use sift_pg_f2_storage::consts::{
-    SEC_DELVEC, SIFT_COV_DIRECT, SIFT_COV_REFOLD, SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_VIS_PART_SETTLED_DV,
-};
-pub use sift_pg_f2_storage::storage::abi::consts::{SEC_PREAGG, SEC_PREAGG_ROLLUP, SEC_VARIANT_EXC};
-pub const SPV_LIVE_DV: u32 = 3;
-pub use crate::consts::{
-    SIFT_AGG_JOINED_DIM, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT, SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH,
-};
+pub use sift_f2_agg::map_preagg::contract_emit::AGG_REFUSE_DERIVED_SHAPE;
+pub use sift_f2_agg::preagg::source_rank::SPV_LIVE_DV;
 pub use sift_pg_agg_exec::abi::par::SIFT_AGG_BQ_RELID;
+pub use sift_pg_base::abi::consts::SIFT_PART_ID_ANY;
+pub use sift_pg_base::abi::consts::{AGG_REFUSE_COST, AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE};
 pub use sift_pg_base::abi::consts::{SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JTEXT_VATT};
 pub(crate) use sift_pg_base::abi::{ACCESS_SHARE_LOCK, NO_LOCK};
 pub use sift_pg_f2_storage::consts::SIFT_PAG_DIST_BM_BITS;
+pub use sift_pg_f2_storage::consts::SIFT_PREAGG_UNIT_WHOLE_PART;
+pub use sift_pg_f2_storage::consts::{RELKIND_INDEX, RELKIND_RELATION, SIFT_PREAGG_RAW_ROW_ELEMS};
+pub use sift_pg_f2_storage::consts::{
+    SEC_DELVEC, SIFT_COV_DIRECT, SIFT_COV_REFOLD, SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_VIS_PART_SETTLED_DV,
+};
+pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_WIRE_SOA;
+pub use sift_pg_f2_storage::storage::abi::consts::{SEC_PREAGG, SEC_PREAGG_ROLLUP, SEC_VARIANT_EXC};
 pub use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub use sift_pg_f2_storage::storage::compact::hybrid::splice::CSiftPreaggSketchSpec;
 #[repr(C)]
@@ -125,6 +125,11 @@ pub struct CPartBind {
     pub cd: *const c_void,
 }
 sift_pg_base::from_zeros!(CPartBind);
+impl CPartBind {
+    pub(super) fn zeroed() -> Self {
+        sift_pg_base::zero::FromZeros::new_zeroed()
+    }
+}
 /// C-ABI mirror of `KeyBatch` (`src/col/f2/agg/ffi.h`, 10792 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -1,5 +1,6 @@
-use crate::common::call_eb;
-use crate::consts::{SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64};
+use crate::common::{call_eb, preagg_trunc_stride};
+use crate::consts::{SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64};
+use crate::preagg::core::views::{LiveGranMapRef, LiveGranuleView, PreaggGranMut};
 use crate::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS,
 };
@@ -19,22 +20,11 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
-use sift_pg_f2_storage::storage::abi::granule::CGranuleView;
 use sift_pg_f2_storage::storage::granule::codes::sift_rs_granule_point_strs;
 use sift_pg_f2_storage::storage::granule::core::{sift_rs_granule_point_f8, sift_rs_granule_point_ints};
 use sift_pg_f2_storage::storage::granule::vec::layout::granule_array_layout_valid_impl;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
-use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 use sift_pg_table::col::api::SiftColDef;
-#[inline]
-const fn preagg_trunc_stride(kind: u8) -> i64 {
-    use sift_pg_f2_storage::consts::STRIDES;
-    if kind >= SIFT_PDIM_TS_DAY && kind <= SIFT_PDIM_DATE_YEAR {
-        STRIDES[(kind - SIFT_PDIM_TS_DAY) as usize % STRIDES.len()]
-    } else {
-        0
-    }
-}
 #[derive(Default)]
 struct ElemPatchLeaf {
     cnt: u32,
@@ -89,7 +79,7 @@ unsafe extern "C" fn match_group_cb(
             is_elem && mc.cols.get(usize::from(leaf_idx)).is_some_and(|col| i32::from(col.parent) == mc.parent);
     }
 }
-pub(crate) unsafe fn elem_patch_matches_group_rs(
+pub(crate) fn elem_patch_matches_group_rs(
     o: &GranuleOffer<'_>,
     cd: Option<&CSiftPreaggCubeDesc>,
     patch: Option<&sift_pg_base::abi::sift_types::CSiftColDeltaPatch>,
@@ -200,31 +190,19 @@ unsafe extern "C" fn collect_row_cb(
         }
     })
 }
-unsafe fn dict_code(
+fn dict_code(
     kd: Option<&mut CSiftKeyDict>,
     needle: &[u8],
     dict_cx: Option<&HostMemCtx>,
 ) -> Result<Option<i64>, sift_host::SiftError> {
-    Ok(unsafe {
-        let Some(kd) = kd else { return Ok(None) };
-        let len = needle.len() as u32;
-        let d = &kd.d;
-        if d.off.is_null() || d.bytes.is_null() {
-            return Ok(None);
-        }
-
-        for c in 0..d.n as usize {
-            let off = *d.off.add(c);
-            let next = *d.off.add(c + 1);
-            if next - off == len {
-                let entry = opt_slice(d.bytes.add(off as usize).cast::<u8>(), len as usize);
-                if entry == needle {
-                    return Ok(Some(c as i64));
-                }
-            }
-        }
-        extend_key_dict(kd, needle, dict_cx)?
-    })
+    let Some(kd) = kd else { return Ok(None) };
+    if kd.d.off.is_null() || kd.d.bytes.is_null() {
+        return Ok(None);
+    }
+    if let Some(c) = crate::preagg::soa::dict_lookup_code(kd, needle) {
+        return Ok(Some(i64::from(c)));
+    }
+    extend_key_dict(kd, needle, dict_cx)
 }
 impl CSiftPreaggGroupHdr {
     pub fn init_live_cell(
@@ -245,10 +223,10 @@ impl CSiftPreaggGroupHdr {
         payload.fill(MaybeUninit::new(0));
     }
 }
-unsafe fn find_or_add_group(
+fn find_or_add_group(
     cd: &CSiftPreaggCubeDesc,
     csize: usize,
-    gran: &mut CPreaggGran,
+    mut gran: PreaggGranMut<'_>,
     cap: &mut u32,
     search_start: usize,
     nullmask: u16,
@@ -283,14 +261,15 @@ unsafe fn find_or_add_group(
         (idx, true)
     })
 }
-unsafe fn load_elem_leaf_from_view(
-    v: &CGranuleView,
+fn load_elem_leaf_from_view(
+    v: &LiveGranuleView,
     leaf: usize,
     kind: u32,
     erows: &[u16],
     lf: &mut ElemPatchLeaf,
 ) -> Result<bool, SiftError> {
     unsafe {
+        let v = v.raw();
         let (nelem, col) = (erows.len(), leaf as c_int);
         lf.present = true;
         lf.cnt = nelem as u32;
@@ -321,12 +300,12 @@ unsafe fn load_elem_leaf_from_view(
         Ok(true)
     }
 }
-unsafe fn load_scalar_patch_leaf(offer: &GranuleOffer<'_>, leaf: usize, row: u16, lf: &mut ElemPatchLeaf) {
+fn load_scalar_patch_leaf(offer: &GranuleOffer<'_>, leaf: usize, row: u16, lf: &mut ElemPatchLeaf) {
     if !offer.has_patch() || lf.present {
         return;
     }
     unsafe {
-        let Some(pr) = crate::preagg::live::row_patch(offer.patch(), leaf as i32, row) else {
+        let Some(pr) = crate::preagg::live::row_patch(LiveGranMapRef::from_offer(offer), leaf as i32, row) else {
             return;
         };
         let isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
@@ -350,8 +329,8 @@ unsafe fn load_scalar_patch_leaf(offer: &GranuleOffer<'_>, leaf: usize, row: u16
         }
     }
 }
-unsafe fn load_base_elem_leaves(
-    v: &CGranuleView,
+fn load_base_elem_leaves(
+    v: &LiveGranuleView,
     cd: &CSiftPreaggCubeDesc,
     target_parent: c_int,
     row: u16,
@@ -364,7 +343,7 @@ unsafe fn load_base_elem_leaves(
         }
         let mut layout = CSiftArrayLayout::default();
         let layout_ok = granule_array_layout_valid_impl(
-            &*ptr::from_ref(v).cast(),
+            &*ptr::from_ref(v.raw()).cast(),
             target_parent,
             &mut *ptr::addr_of_mut!(layout).cast(),
             None,
@@ -423,14 +402,14 @@ unsafe fn load_base_elem_leaves(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
+pub(crate) fn sift_r3_rs_preagg_elem_live_replay_row(
     o: &GranuleOffer<'_>,
-    v: &CGranuleView,
+    v: &LiveGranuleView,
     cd_ptr: &CSiftPreaggCubeDesc,
     dicts: &mut [CSiftKeyDict],
     dict_cx: Option<&HostMemCtx>,
     reads_dist: u32,
-    gran: &mut CPreaggGran,
+    mut gran: PreaggGranMut<'_>,
     cap: &mut u32,
     row: u16,
 ) -> Result<bool, SiftError> {
@@ -500,7 +479,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                     let (mut val, mut isnull) = (0i64, true);
                     call_eb(|eb| {
                         sift_r3_pg_live_elem_point_int(
-                            ptr::from_ref(v).cast(),
+                            ptr::from_ref(v.raw()).cast(),
                             dleaf as i32,
                             row,
                             &mut val,
@@ -549,7 +528,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                 } else if dk == SIFT_PDIM_DICT32 {
                     let mut sc = CSiftStrCell { p: ptr::null(), len: 0, isnull: true };
                     call_eb(|eb| {
-                        sift_r3_pg_live_elem_point_str(ptr::from_ref(v).cast(), leaf as i32, row, &mut sc, eb)
+                        sift_r3_pg_live_elem_point_str(ptr::from_ref(v.raw()).cast(), leaf as i32, row, &mut sc, eb)
                     })?;
                     isnull = sc.isnull;
                     if !isnull {
@@ -566,7 +545,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                 {
                     call_eb(|eb| {
                         sift_r3_pg_live_elem_point_int(
-                            ptr::from_ref(v).cast(),
+                            ptr::from_ref(v.raw()).cast(),
                             leaf as i32,
                             row,
                             &mut val,
@@ -586,7 +565,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                     *key_d = val;
                 }
             }
-            let (cell_idx, created) = find_or_add_group(cd, csize, gran, cap, search_start, nullmask, &key)?;
+            let (cell_idx, created) = find_or_add_group(cd, csize, gran.reborrow(), cap, search_start, nullmask, &key)?;
             let grp = gran.cells.byte_add(cell_idx as usize * csize).cast::<CSiftPreaggGroupHdr>();
             if created && reads_dist != 0 {
                 for d in 0..usize::from(cd.ndistinct) {
@@ -594,7 +573,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                         continue;
                     }
                     let rref = &mut *grp.cast::<u8>().add(cd.dist_offset(d)).cast::<SiftPreaggDistRef>();
-                    append_patched_i64_dist(gran, rref, dist_vals[d])?;
+                    append_patched_i64_dist(gran.reborrow(), rref, dist_vals[d])?;
                 }
             }
             (*grp).row_count += 1;
@@ -618,7 +597,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                 } else {
                     let mut sc = CSiftStrCell { p: ptr::null(), len: 0, isnull: true };
                     call_eb(|eb| {
-                        sift_r3_pg_live_elem_point_str(ptr::from_ref(v).cast(), leaf as i32, row, &mut sc, eb)
+                        sift_r3_pg_live_elem_point_str(ptr::from_ref(v.raw()).cast(), leaf as i32, row, &mut sc, eb)
                     })?;
                     if !sc.isnull {
                         ep = sc.p;

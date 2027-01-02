@@ -3,7 +3,7 @@ use crate::leaf::pg::{
     sift_f2as_pg_inj_elem_eval_batch, sift_f2as_pg_inj_pgexpr_inputs, sift_f2as_pg_inj_run_derive,
     sift_f2as_pg_mcxt_delete, sift_r3_pg_mcxt_create,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
@@ -20,30 +20,20 @@ use sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_cols;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
-unsafe fn vstr_make_inline(p: *const c_char, len: u32) -> CSiftStrView {
-    unsafe {
-        let mut raw = [0u8; 16];
-        raw[0..4].copy_from_slice(&len.to_ne_bytes());
-        if len > 12 {
-            sift_pg_base::guard::copy_opt(p.cast::<u8>(), raw.as_mut_ptr().add(4), 4);
-            raw[8..16].copy_from_slice(&(p as usize as u64).to_ne_bytes());
-        } else if len > 0 {
-            sift_pg_base::guard::copy_opt(p.cast::<u8>(), raw.as_mut_ptr().add(4), len as usize);
-        }
-        ptr::read_unaligned(raw.as_ptr().cast::<CSiftStrView>())
+fn vstr_make_inline(bytes: &[u8]) -> CSiftStrView {
+    let len = bytes.len() as u32;
+    let mut raw = [0u8; 16];
+    raw[0..4].copy_from_slice(&len.to_ne_bytes());
+    if len > 12 {
+        raw[4..8].copy_from_slice(&bytes[..4]);
+        raw[8..16].copy_from_slice(&(bytes.as_ptr() as usize as u64).to_ne_bytes());
+    } else if len > 0 {
+        raw[4..4 + bytes.len()].copy_from_slice(bytes);
     }
+    unsafe { ptr::read_unaligned(raw.as_ptr().cast::<CSiftStrView>()) }
 }
-#[inline]
-fn distinct_f64_bits(v: f64) -> u64 {
-    if v.is_nan() {
-        0x7ff8_0000_0000_0000
-    } else if v == 0.0 {
-        0
-    } else {
-        v.to_bits()
-    }
-}
-unsafe fn mark_slot0_derives(
+use sift_f2_agg::map_preagg::kmap::canonical_f64_distinct_bits as distinct_f64_bits;
+fn mark_slot0_derives(
     spec: &sift_abi::handles::SiftAggSpec,
     col: &CSiftAggCol,
     need: &mut [bool; SIFT_AGG_MAX_DERIVE],
@@ -153,7 +143,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                     let off0 = dict_offs[idx];
                     let off1 = dict_offs[idx + 1];
                     let sptr = dict.bytes.add(off0 as usize);
-                    *slot = vstr_make_inline(sptr, off1 - off0);
+                    *slot = vstr_make_inline(sift_pg_base::guard::opt_slice(sptr.cast(), (off1 - off0) as usize));
                 }
                 let v0 = CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
                     data: sv0.cast(),
@@ -235,7 +225,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                                 } else {
                                     let val = if v.ty() == SVEC_F64 {
                                         distinct_f64_bits(core::ptr::read_unaligned(
-                                            v.data_mut_ptr().cast::<f64>().add(r),
+                                            v.data_mut_ptr().cast::<u64>().add(r),
                                         ))
                                     } else if v.ty() == SVEC_I32 {
                                         i64::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r)))

@@ -23,9 +23,9 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 const SIFT_AGGTOT_INT: u8 = 1;
 const SIFT_AGGTOT_NUM64: u8 = 2;
-const SIFT_AGGTOT_F_OVERFLOW: u8 = 1 << 2;
 use crate::consts::SIFT_GVIS_HEAP;
 pub use sift_f2_agg::source_totals_abi_types::{CSiftAggTotalsCol, CSiftGranSum};
+use sift_f2_part::agg_totals::SIFT_AGGTOT_F_OVERFLOW;
 use sift_pg_f2_storage::consts::{SIFT_GVIS_SETTLED, SIFT_PART_DESC_VARIANT_EXC};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
 #[repr(C)]
@@ -189,16 +189,16 @@ pub unsafe fn sift_agg_totals_begin(
         if matches!(result, Ok(true)) {
             return Ok(t);
         }
-        sift_agg_totals_end(t)?;
+        sift_agg_totals_end(t.as_mut())?;
         result.map(|_| ptr::null_mut())
     }
 }
-pub(crate) unsafe fn sift_agg_totals_set_group(t: *mut SiftAggTotals, g: *mut c_void) {
-    if !t.is_null() {
-        unsafe { (*t).group = g };
+pub(crate) fn sift_agg_totals_set_group(t: Option<&mut SiftAggTotals>, g: *mut c_void) {
+    if let Some(tr) = t {
+        tr.group = g;
     }
 }
-unsafe fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         totals_phase_visit(3);
         host_mcxt_reset(t.pcx)?;
@@ -315,13 +315,13 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool
         Ok(true)
     }
 }
-pub unsafe fn sift_agg_totals_try_granule(t: *mut SiftAggTotals, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+pub fn sift_agg_totals_try_granule(t: Option<&mut SiftAggTotals>, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         totals_phase_visit(4);
-        if t.is_null() {
+        let Some(tr) = t else {
             return Ok(false);
-        }
-        let (tr, or) = (&mut *t, o);
+        };
+        let or = o;
         if tr.group.is_null() || or.gd().is_none() {
             return Ok(false);
         }
@@ -429,12 +429,11 @@ pub unsafe fn sift_agg_totals_try_granule(t: *mut SiftAggTotals, o: &GranuleOffe
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_agg_totals_end(t: *mut SiftAggTotals) -> Result<(), SiftError> {
+pub(crate) fn sift_agg_totals_end(t: Option<&mut SiftAggTotals>) -> Result<(), SiftError> {
+    let Some(tr) = t else {
+        return Ok(());
+    };
     unsafe {
-        if t.is_null() {
-            return Ok(());
-        }
-        let tr = &*t;
         let deleted = if tr.pcx.is_null() { Ok(()) } else { host_mcxt_delete(tr.pcx) };
         host_free_ptr(tr.agg_kinds);
         host_free_ptr(tr.leaf);
@@ -443,7 +442,7 @@ pub(crate) unsafe fn sift_agg_totals_end(t: *mut SiftAggTotals) -> Result<(), Si
         host_free_ptr(tr.want_scale);
         host_free_ptr(tr.accs);
         host_free_ptr(tr.bind);
-        host_free_ptr(t);
+        host_free_ptr(ptr::from_mut(tr));
         deleted
     }
 }
