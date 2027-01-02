@@ -156,9 +156,7 @@ pub fn fuse_describe_rs(
     let mut lead = PgListRef::NIL;
     for q in indexqual.iter().flatten() {
         let ex = pg::ast_varattnos(q.as_ptr().cast(), INDEX_VAR as u64)?;
-        if unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(ex.cast()) }
-            .contains((lead_att - FIRST_LOW_INVALID_HEAP_ATT) as u32)
-        {
+        if crate::plan::join::pg::u64_set(crate::pg::p2u(ex)).contains((lead_att - FIRST_LOW_INVALID_HEAP_ATT) as u32) {
             lead = pg_lappend_ref(lead, Some(q))?;
         }
     }
@@ -265,6 +263,5 @@ pub fn fuse_prep_pass_rs<'a>(
         let arms_n = crate::plan::join::pg::opt_ref_cast(arms);
         crate::plan::host::exec::bridge::set_arm_gate(cx, arms_n, planner_list(&own.as_ptr().cast()), i as i64)?;
     }
-    // SAFETY: `keys` is null or a live `ScanKeyData` array returned by `scan_keys`.
-    Ok(unsafe { PgRef::from_raw(keys.cast()) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(keys)))
 }

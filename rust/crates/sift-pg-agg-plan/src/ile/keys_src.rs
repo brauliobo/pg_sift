@@ -126,7 +126,7 @@ fn qual_cols(rel: Rel<'_>, key: i16, filter_only: bool) -> Result<PgSet<'_>, Sif
         let exprs = node_ptr(native::rel_paths_raw(rel.as_ptr().cast())?[1]);
         cols = native::attributes_ptr(exprs, u64::from(rel.relid()), cols)?;
     }
-    Ok(unsafe { PgSet::from_raw(cols.cast()) })
+    Ok(crate::plan::join::pg::u64_set(crate::pg::p2u(cols)))
 }
 pub extern "C" fn sift_agg_table_lead(relid: u32) -> i16 {
     ile_pg_entry!(0, { table_lead_impl(relid) })
@@ -163,8 +163,7 @@ pub(crate) fn source_price(
         tbl_scan_price(root, rel, sr.reloid, qual_cols(rel, key, filter_only)?.iter().count() as i32)
     } else {
         let price = |rel: Rel<'_>| {
-            // SAFETY: the index of a source stays live while the source is priced.
-            let index = unsafe { PgRef::from_raw(sr.ix.cast()) };
+            let index = crate::plan::join::pg::u64_node(crate::pg::p2u(sr.ix));
             scan_price_rs(host_ref(Some(root)), host_ref(Some(rel)), index, key, None)
         };
         if !filter_only {
@@ -311,7 +310,7 @@ pub(crate) fn rel_sources_vec(planner: Root<'_>, relation: Rel<'_>) -> Result<Ve
         if out.len() == cap {
             break;
         }
-        if !index_owned_impl(unsafe { PgRef::from_raw(ix.cast()) })? {
+        if !index_owned_impl(crate::plan::join::pg::u64_node(crate::pg::p2u(ix)))? {
             continue;
         }
         let ixoid = native::index_info_raw(ix as *mut _)?[1] as u32;

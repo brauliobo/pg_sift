@@ -165,8 +165,7 @@ pub fn compile_member_cover(p: &mut ScopePlan<'_>, clause: u64) -> Result<bool, 
     {
         return Ok(false);
     }
-    // SAFETY: the argument of the test is a live node.
-    let members = unsafe { PgRef::<Node>::from_raw(u2p(members)) };
+    let members = crate::plan::join::pg::u64_node::<Node>(members);
     if let Some(listed) = members.and_then(|m| m.cast::<Const>())
         && !covers_constant(p, &exprs::integer_keys(listed)?)?
     {
@@ -349,7 +348,7 @@ impl<'p> Joins<'p> {
 }
 /// The relation among `base` that only filters the members, and its member column when the join repeats it.
 pub fn folded_rel(scope: &CSiftScopeOpsPrefix, root: PlanRootOpt<'_>, base: u64) -> Result<(u32, i16), SiftError> {
-    let folded = folded_semi(root, unsafe { PgRef::from_raw(u2p(base)) })?;
+    let folded = folded_semi(root, crate::plan::join::pg::u64_node(base))?;
     if folded != 0 || scope.exec.is_null() {
         return Ok((folded, 0));
     }

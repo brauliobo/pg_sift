@@ -5,13 +5,14 @@ use super::{
     PB_TAG_LIST as TAG_LIST, PB_TAG_QUERY as TAG_QUERY, PB_TAG_SUBPLAN as TAG_SUBPLAN, backend, is_widening_int_cast,
     list_first, list_len, list_nth, node_tag, opt_abi, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make3,
 };
-use crate::pg::{NodeOpt, planner_list, planner_node, required_node};
+use crate::pg::{NodeOpt, p2u, planner_list, planner_node, required_node};
 use crate::plan::consts::{
     AGGKIND_NORMAL, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ, F_INT4_INT2,
     F_INT4EQ_WORD as F_INT4EQ, F_INT8_INT2, F_INT8_INT4, F_INT8EQ_WORD as F_INT8EQ, F_NUMERIC_INT2, F_NUMERIC_INT4,
     F_NUMERIC_INT8, PARAM_EXTERN_WORD as PARAM_EXTERN, TAG_CONST, TAG_PARAM, TAG_SUBLINK, TAG_WINDOWFUNC,
 };
 use crate::plan::host::pg;
+use crate::plan::join::pg::u64_node;
 use crate::plan::pb::core::group_exprs_of_rs;
 use core::ptr;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPTZOID, VARHDRSZ};
@@ -157,7 +158,7 @@ fn bounded_int_expr(q: NodeOpt<'_>, n: Option<PgRef<'_, sys::Node>>) -> Result<O
                 ar.args().as_ptr().cast(),
                 ar.aggfilter().map_or(ptr::null_mut(), |f| f.as_ptr().cast()),
             )?;
-            let (n_ref, triple_ref) = unsafe { (PgRef::from_raw(np), PgRef::from_raw(triple)) };
+            let (n_ref, triple_ref) = (u64_node(p2u(np)), u64_node(p2u(triple)));
             if group::can_raise(q, n_ref, triple_ref)? {
                 return Ok(None);
             }
@@ -273,8 +274,7 @@ pub(crate) fn strip_bounded_arith_mut<'a>(
         let et = pg::expression_info(np)?.ty;
         let ty = et as u32;
         if (ty == FLOAT8OID || ty == NUMERICOID) && bounded_real_expr(q, Some(n), ty)?.is_some() {
-            // SAFETY: `null_const` returns a live `Const` node.
-            return Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::null_const(ty as u64, -1, 0)?.cast()) });
+            return Ok(u64_node(p2u(crate::plan::host::pg::null_const(ty as u64, -1, 0)?)));
         }
     }
     pg_expr_mut(Some(n), &mut |child| strip_bounded_arith_mut(child, q))
@@ -653,7 +653,7 @@ pub(super) fn compile_aggregate_rs<'a>(
             continue;
         }
         spec.write(plan.spec);
-        *target_list = unsafe { PgRef::from_raw(plan.scan_tlist.cast()) };
+        *target_list = u64_node(p2u(plan.scan_tlist));
         return Ok(true);
     }
     Ok(false)

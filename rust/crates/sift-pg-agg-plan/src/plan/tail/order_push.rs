@@ -415,7 +415,7 @@ pub(crate) fn shared_reduce_build_impl(
                 let nm = crate::plan::host::pg::duplicate((read::tle_resname(planner_node(&te))).cast())?;
                 names = lappend(
                     planner_list(&names.cast()),
-                    throwing::make_string(unsafe { PgRef::from_raw(nm.cast()) })?,
+                    throwing::make_string(crate::plan::join::pg::u64_node(crate::pg::p2u(nm)))?,
                 )?
                 .as_ptr()
                 .cast();

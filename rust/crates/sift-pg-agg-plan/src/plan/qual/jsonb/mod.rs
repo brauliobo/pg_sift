@@ -246,7 +246,7 @@ pub fn doc_of(rel: Option<&CSiftAggRel>, e: NodeOpt<'_>) -> Result<Option<c_int>
 }
 #[inline]
 pub(super) fn jq_node<'a>(id: JqNodeId) -> NodeOpt<'a> {
-    unsafe { PgRef::from_raw(node_ptr(id.0)) }
+    crate::plan::join::pg::u64_node(id.0)
 }
 pub fn cstr_opt_ref<'a>(p: Option<PgRef<'a, c_char>>) -> &'a str {
     let Some(ptr) = p else {
@@ -485,7 +485,7 @@ pub fn jq_run(
 }
 pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
     d.store != SIFT_COLS_VAR
-        && !cstr_opt_ref(unsafe { PgRef::from_raw(d.path) }).is_empty()
+        && !cstr_opt_ref(crate::plan::join::pg::u64_node(crate::pg::p2u(d.path))).is_empty()
         && d.lane == 0
         && (d.flags & SIFT_COLD_DERIVED) == 0
 }

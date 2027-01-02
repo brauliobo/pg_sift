@@ -153,7 +153,7 @@ fn collect_disjunction(
             collect_clause_filter_dims(root, sh, mode, item)?;
         }
     } else if let Some(plan) = test_plan(node)
-        && test_dim_of_sp_impl(unsafe { PgListRef::from_raw(sh.test_dims.cast()) }, plan).is_none()
+        && test_dim_of_sp_impl(crate::plan::join::pg::u64_list(crate::pg::p2u(sh.test_dims)), plan).is_none()
     {
         apply_test(root, sh, None, plan, mode)?;
     }
@@ -285,11 +285,11 @@ pub(crate) fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<Expr<'_>, Sift
     let cx = sx.cx;
     let def = u64_ptr::<PgNode>(native_ast::case_default(cx.cast()));
     if !def.is_null() {
-        return Ok(unsafe { PgRef::from_raw(def.cast()) });
+        return Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(def)));
     }
     let tc = native_ast::case_type(cx.cast());
     let expr = native::operand_ptr(16, tc & 0xffff_ffff, -1i32 as i64 as u64, tc >> 32, ptr::null_mut())?;
-    Ok(unsafe { PgRef::from_raw(expr.cast()) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(expr)))
 }
 pub fn sift_agg_exists_split_values(sx: &CSiftAggExistsSplit) -> Result<PgListRef<'_, Node>, sift_host::SiftError> {
     unsafe {

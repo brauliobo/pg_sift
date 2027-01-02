@@ -1,6 +1,8 @@
 //! Calls into the operations of a column store.
+use crate::pg::p2u;
 use crate::plan::abi::scope::CSiftScopeOpsPrefix;
 use crate::plan::host::invoke;
+use crate::plan::join::pg::u64_node;
 use core::ptr;
 use core::ptr::NonNull;
 use sift_abi::HostSnap;
@@ -75,7 +77,7 @@ pub fn build_router<'cx>(
         keys.len() as i32,
         memory.as_ptr(),
     )?;
-    Ok(unsafe { PgRef::from_raw(router.cast_mut()) })
+    Ok(u64_node(p2u(router)))
 }
 
 pub fn intersect<'a>(
@@ -87,12 +89,11 @@ pub fn intersect<'a>(
     let Some(left) = left else { return Ok(right) };
     let Some(intersect) = ops.and_then(scope_format).and_then(|s| s.router_intersect) else { return Ok(Some(left)) };
     let router = invoke::caught!(intersect, left.as_ptr(), right.as_ptr(), memory.as_ptr().cast())?;
-    Ok(unsafe { PgRef::from_raw(router.cast_mut()) })
+    Ok(u64_node(p2u(router)))
 }
 
 pub fn routers_equal(a: Option<&CSiftAggScanSrc>, b: Option<&CSiftAggScanSrc>) -> Result<bool, SiftError> {
-    let (left, right) =
-        unsafe { (a.and_then(|s| PgRef::from_raw(s.router)), b.and_then(|s| PgRef::from_raw(s.router))) };
+    let (left, right) = (a.and_then(|s| u64_node(p2u(s.router))), b.and_then(|s| u64_node(p2u(s.router))));
     if left == right {
         return Ok(true);
     }
@@ -155,7 +156,7 @@ pub fn route_key<'a>(
         &mut keys,
         &mut summary,
     )?;
-    Ok(found.then(|| (ord, unsafe { PgRef::from_raw(keys) }, summary)))
+    Ok(found.then(|| (ord, u64_node(p2u(keys)), summary)))
 }
 
 /// Whether the key index of `relid` holds column `col` of type class `class`.
@@ -226,7 +227,7 @@ pub fn compile_quals_in<'a>(
     let method = zone(ops)?.compile_quals.ok_or_else(|| SiftError::invariant("missing store qual compiler"))?;
     let quals =
         invoke::caught!(method, heap.as_ptr().cast(), index.as_ptr().cast(), json.as_ptr().cast(), memory.as_ptr())?;
-    Ok(unsafe { PgRef::from_raw(quals.cast()) })
+    Ok(u64_node(p2u(quals)))
 }
 
 pub fn bind_quals(

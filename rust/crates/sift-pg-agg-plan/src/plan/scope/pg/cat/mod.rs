@@ -86,7 +86,7 @@ pub fn append_oid(root: PgRef<'_, sys::PlannerInfo>, oid: u64) -> Result<(), Sif
 pub fn sort_expression(clause: u64, query: super::Query<'_>) -> Result<Option<PgRef<'_, sys::Node>>, SiftError> {
     let targets = query.map_or_else(Default::default, |query| query.target_list());
     let expr = pg::sort_expression(u2p(clause), targets.as_ptr().cast())?;
-    Ok(unsafe { PgRef::from_raw(expr.cast()) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(expr)))
 }
 pub fn walk_expr_children(a: u64) -> Result<u64, SiftError> {
     Ok((pg::walk_expr_children(u2p(a))?) as usize as u64)
@@ -157,8 +157,7 @@ pub fn eval_const(a: NodeOpt<'_>, b: u64) -> Result<u64, SiftError> {
     Ok(cat_ops::eval_const(a, b)?)
 }
 pub fn scope_methods() -> Option<PgRef<'static, sift_pg_sys::pg::CustomPathMethods>> {
-    // SAFETY: PostgreSQL's method table is static.
-    unsafe { PgRef::from_raw(&raw const crate::plan::scope::pg_leaf::sift_agg_scope_path_methods) }
+    crate::plan::join::pg::u64_node(crate::pg::p2u(&raw const crate::plan::scope::pg_leaf::sift_agg_scope_path_methods))
 }
 pub fn postgres_path<'p>(
     root: PgRef<'p, sys::PlannerInfo>,
@@ -169,7 +168,7 @@ pub fn postgres_path<'p>(
     groups: f64,
 ) -> Result<Option<PgRef<'p, sys::Path>>, SiftError> {
     let path = pg::postgres_path(opt_abi(Some(root)), opt_abi(Some(input)), output, target, having, groups)?;
-    Ok(unsafe { PgRef::from_raw(path.cast()) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(path)))
 }
 pub fn sort_path<'p>(
     root: PgRef<'p, sys::PlannerInfo>,

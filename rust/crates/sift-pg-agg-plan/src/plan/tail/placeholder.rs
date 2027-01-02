@@ -94,7 +94,7 @@ fn collect_plain_arms(s: NodeOpt<'_>) -> Result<(bool, u64), SiftError> {
         let sub = node_ptr(
             nodes::rte_source(rt_fetch(read::range_index(planner_node(&r)) as u32, planner_list(&rt.cast())))[0],
         );
-        if !query_is_simple_arm_impl(unsafe { PgRef::from_raw(sub) }, false, true) {
+        if !query_is_simple_arm_impl(crate::plan::join::pg::u64_node(crate::pg::p2u(sub)), false, true) {
             return Ok((false, 0));
         }
     }
@@ -126,7 +126,7 @@ fn up_ext_dispatch(
         102 => {
             let tl = read::query_target_list(planner_node(&ap)).cast::<c_void>();
             let ge = crate::plan::host::pg::sort_expression(node_ptr(b), tl.cast())?;
-            out[0] = copy_object(ungroup_expr_impl(node, unsafe { PgRef::from_raw(ge) })?)?;
+            out[0] = copy_object(ungroup_expr_impl(node, crate::plan::join::pg::u64_node(crate::pg::p2u(ge)))?)?;
             out[1] = nodes::sort_group(b)[0];
         }
         103 => {

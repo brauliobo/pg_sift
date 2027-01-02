@@ -89,7 +89,7 @@ impl<'pg> CNumHost<'pg> {
         coll: u32,
     ) -> Result<Expr<'pg>, SiftError> {
         let when = case_when(self.memory, condition, then)?;
-        let branches = unsafe { PgRef::from_raw(executor::list1(when.as_ptr())?) };
+        let branches = crate::plan::join::pg::u64_node(crate::pg::p2u(executor::list1(when.as_ptr())?));
         case_expression(self.memory, ty, coll, branches, otherwise)
     }
     fn unless_none(&self, count: Expr<'pg>, when: NodeOpt<'pg>, inner: Expr<'pg>) -> Result<u64, SiftError> {
@@ -109,7 +109,7 @@ impl<'pg> CNumHost<'pg> {
     }
     fn coalesce_zero(&self, ty: u32, expr: Expr<'pg>) -> Result<Expr<'pg>, SiftError> {
         let args = executor::list2(expr.as_ptr(), nptr(pg_make_zero_const(ty)?))?;
-        coalesce(self.memory, ty, unsafe { PgRef::from_raw(args) })
+        coalesce(self.memory, ty, crate::plan::join::pg::u64_node(crate::pg::p2u(args)))
     }
     fn null(&self, ty: u32, typmod: i32, coll: u32) -> Result<NodeOpt<'pg>, SiftError> {
         Ok(super::analyze::nref(pg_make_null_const(ty, typmod, coll)?))

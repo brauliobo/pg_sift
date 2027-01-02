@@ -1,8 +1,7 @@
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::hooks::pg_fields;
 use crate::ile::safety::{self, initplan_ok_impl, subplan_ok_impl};
-use crate::pg::borrow_node;
-use crate::pg::{NodeOpt, planner_list, planner_node, required_node};
+use crate::pg::{NodeOpt, borrow_node, p2u, planner_list, planner_node, required_node};
 use crate::plan::abi::rewrite::{CAggPlan, CSiftAggCompileSnap, zero_col};
 use crate::plan::consts::{
     SAGG_SRC_ATTR, SAGG_SRC_DIM, SIFT_AGG_JOINED_DIM, TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_SUBLINK, TAG_VAR,
@@ -11,6 +10,7 @@ use crate::plan::consts::{
 use crate::plan::cte::{cols_api, tree};
 use crate::plan::expr::compile::pgexpr_plan_ok;
 use crate::plan::host::client::{list_ptrs, list_replace, read};
+use crate::plan::join::pg::u64_node;
 
 use crate::plan::host::{inlines, pg};
 use crate::plan::ir::shape_refuse::{sift_rs_freg_count, sift_rs_freg_truncate};
@@ -221,7 +221,7 @@ fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<
         return Ok(None);
     }
     if slot < 0 {
-        slot = add_payload(p, di, 0, typid, 0, unsafe { PgRef::from_raw(resolved) });
+        slot = add_payload(p, di, 0, typid, 0, u64_node(p2u(resolved)));
     }
     let mut col = zero_col();
     col.typid = typid;
@@ -263,8 +263,7 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Resu
     let raises = joined_expr_may_raise(p, e.as_ptr())?;
     let (joined, joined_row) = ext_mut(p).map_or((ptr::null_mut(), false), |x| (x.jexpr.cast::<PgNode>(), x.jexpr_row));
     let ph = placeholder_above_join(e)?;
-    let (ext_r, gen_r, root_r) =
-        unsafe { (PgRef::from_raw(p.spec.ext.cast()), borrow_node(p.spec.gen_written), PgRef::from_raw(p.root)) };
+    let (ext_r, gen_r, root_r) = (u64_node(p2u(p.spec.ext)), u64_node(p2u(p.spec.gen_written)), u64_node(p2u(p.root)));
     let (ok, unordered, last_order, joined_row, scale) = star_joined_col_plan(
         inlines::sift_agg_ext_piped(ext_r),
         p.derive_raises,
@@ -302,7 +301,7 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Resu
 }
 
 pub(crate) fn column(p: &mut CAggPlan, e: Node) -> Result<Option<CSiftAggCol>, SiftError> {
-    let v = ast::plain_var(unsafe { PgRef::from_raw(e) }).as_ptr();
+    let v = ast::plain_var(u64_node(p2u(e))).as_ptr();
     if v.is_null() {
         return Ok(None);
     }

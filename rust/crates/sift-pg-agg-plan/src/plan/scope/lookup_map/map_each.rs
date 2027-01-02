@@ -183,7 +183,7 @@ pub fn map_key_safe(pl: &ScopePlan<'_>, n: NodeOpt<'_>, require_var: bool) -> Re
     let t = tag((nd) as usize as u64)?;
     if nd.is_null()
         || matches!(t, 28 | 29 | 11 | 49)
-        || nodes::mutable(unsafe { PgRef::from_raw(nd) })? != 0
+        || nodes::mutable(crate::plan::join::pg::u64_node(crate::pg::p2u(nd)))? != 0
         || nodes::subplans(nd)? != 0
         || nodes::has_param(planner_node(&nd.cast()))? != 0
         || nodes::planned_raises(Some(pl.root), planner_node(&nd.cast()))? != 0
@@ -271,7 +271,7 @@ pub fn map_eval_slot_row<'p>(
         let c = eval_map_key_expr(m_id, key_ptr, e.as_ptr() as usize as u64)?;
         row = lappend(row, c)?;
     }
-    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(u2p(row)) })
+    Ok(crate::plan::join::pg::u64_list(row))
 }
 fn is_empty_text_array(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
     let Some(expr) = expr.and_then(exprs::unrelabeled) else { return Ok(false) };

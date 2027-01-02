@@ -155,7 +155,7 @@ pub fn joined_by_member(pl: &ScopePlan<'_>, fk: i16) -> Result<bool, SiftError> 
                 {
                     has_folded = true;
                 }
-                if unsafe { PgRef::from_raw(u2p(v)) }.map_or(0, |column| pairs_attno(pl, column)) == pl.leg.member {
+                if crate::plan::join::pg::u64_node(v).map_or(0, |column| pairs_attno(pl, column)) == pl.leg.member {
                     pairs_ty = scope_pg::variable(v, 1)?[0] as u32;
                 }
             }

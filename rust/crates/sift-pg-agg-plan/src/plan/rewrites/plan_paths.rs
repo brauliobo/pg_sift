@@ -568,7 +568,7 @@ pub fn upper_paths_impl(
                 Some(root_r),
                 Some(input_rel_r),
                 Some(output_rel_r),
-                unsafe { PgRef::from_raw(extra.cast()) },
+                crate::plan::join::pg::opt_ref_cast(extra_r),
                 ge_list,
             )?;
         } else {

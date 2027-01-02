@@ -73,7 +73,7 @@ pub fn try_key_rels(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
             plan.pairs = Some(pairs_rel);
             if joined_pairs(&mut plan)?
                 && let Some(side) = key_side(
-                    unsafe { PgRef::from_raw(root) },
+                    crate::plan::join::pg::u64_node(crate::pg::p2u(root)),
                     others(rels, [fact_rti, pairs_rti])?,
                     pairs_rti,
                     &outputs,
@@ -248,14 +248,14 @@ fn compile(
     let key_rel = if bms_count(side.rels)? == 1 {
         plan.root.rel(rel as u32)
     } else {
-        unsafe { PgRef::from_raw(cat::join_rel(root, u2p(side.rels))?.cast()) }
+        crate::plan::join::pg::u64_node(crate::pg::p2u(cat::join_rel(root, u2p(side.rels))?))
     };
     let Some(key_rel) = key_rel.filter(|r| r.cheapest_total_path().is_some()) else {
         return Ok(false);
     };
     let target = planner::empty_target()?;
     planner::add_to_target(target, cat::make_var(rel, key_type, typmod, collation, att)?)?;
-    let groups = unsafe { PgListRef::from_raw(u2p(side.groups)) };
+    let groups = crate::plan::join::pg::u64_list(side.groups);
     for group in groups.iter().flatten() {
         planner::add_to_target(target, sift_pg_base::pg::exprs::copy(group)?)?;
     }

@@ -219,7 +219,7 @@ fn renumber_aggs_walk(n: Option<PgRef<'_, sys::Node>>, seen: &mut Vec<PgRef<'_, 
             if idx < 0 {
                 idx = seen.len() as i32;
                 seen.push(
-                    unsafe { PgRef::from_raw(key.cast()) }
+                    crate::plan::join::pg::u64_node(crate::pg::p2u(key))
                         .ok_or_else(|| SiftError::invalid("missing aggregate copy"))?,
                 );
             }
@@ -353,7 +353,7 @@ pub fn postgres_join_path_impl<'pg>(ap: &'pg CAggPlan) -> Result<crate::pg::Node
         TAG_PROJ_PATH => 30,
         _ => return Ok(None),
     };
-    Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::make_or_copy(k, best.cast())?) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(crate::plan::host::pg::make_or_copy(k, best.cast())?)))
 }
 
 pub fn price_distinct_sorts_impl(
