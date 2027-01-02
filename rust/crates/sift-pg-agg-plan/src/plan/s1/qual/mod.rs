@@ -1,6 +1,7 @@
 use crate::pg::{NodeOpt, planner_node};
 use crate::plan::fields::{field, set_fields};
 use sift_abi::PgNode;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
@@ -131,7 +132,8 @@ pub fn build_scan_keys(
 }
 pub fn set_indexruntimekeyinfo_scan_key(a0: u64, a1: u64, a2: u64, a3: u64) -> Result<(), SiftError> {
     unsafe {
-        let rk = &mut *u2p(a0).cast::<pg_type::IndexRuntimeKeyInfo>().add(a1 as usize);
+        let idx = a1 as usize;
+        let rk = &mut opt_slice_mut(u2p(a0).cast::<pg_type::IndexRuntimeKeyInfo>(), idx + 1)[idx];
         let offset = rk.scan_key.offset_from(u2p(a3).cast());
         rk.scan_key = u2p(a2).cast::<pg_type::ScanKeyData>().offset(offset);
     }
@@ -157,29 +159,32 @@ pub fn op_args(
         let op = crate::pg::tagged(a2).and_then(|n| n.operator()).map(|(_, op)| op);
         let opno = op.map_or(0, |v| v.opno() as u64);
         let coll = op.map_or(0, |v| v.inputcollid() as u64);
-        let opf = unsafe { *(*a1.as_ptr().cast::<pg_type::RelationData>()).rd_opfamily.add((vatt - 1) as usize) };
-        let strat = crate::plan::qual::batch::qual_private_strategy_rs(opno as u32, opf as u32)? as i64 as u64;
-        let aty = pg::expression_info(arg.cast())?;
-        let key = pg_type::ScanKeyData {
-            sk_attno: vatt as _,
-            sk_strategy: strat as _,
-            sk_subtype: aty.ty as _,
-            sk_collation: coll as _,
-            ..pg_type::ScanKeyData::new_zeroed()
-        };
-        let k = unsafe {
-            let k = u2p(a3).cast::<pg_type::ScanKeyData>().add(i1 as usize);
-            k.write(key);
+        unsafe {
+            let opf = opt_slice((*a1.as_ptr().cast::<pg_type::RelationData>()).rd_opfamily, vatt as usize)
+                [(vatt - 1) as usize];
+            let strat = crate::plan::qual::batch::qual_private_strategy_rs(opno as u32, opf as u32)? as i64 as u64;
+            let aty = pg::expression_info(arg.cast())?;
+            let key = pg_type::ScanKeyData {
+                sk_attno: vatt as _,
+                sk_strategy: strat as _,
+                sk_subtype: aty.ty as _,
+                sk_collation: coll as _,
+                ..pg_type::ScanKeyData::new_zeroed()
+            };
+            let idx = i1 as usize;
+            let k = &mut opt_slice_mut(u2p(a3).cast::<pg_type::ScanKeyData>(), idx + 1)[idx];
+            *k = key;
             if node_tags(arg.cast(), false).1 == 7 {
-                (*k).sk_argument = read::const_value(planner_node(&arg)) as _;
+                k.sk_argument = read::const_value(planner_node(&arg)) as _;
                 return Ok(0);
             }
-            k
-        };
-        let ei = pg::init_expr(arg.cast(), u2p(a0))?;
-        let ti = pg::type_layout(aty.ty as u32)?;
-        let runtime = pg_type::IndexRuntimeKeyInfo { scan_key: k, key_expr: ei.cast(), key_toastable: ti.len == -1 };
-        unsafe { u2p(a4).cast::<pg_type::IndexRuntimeKeyInfo>().add(a5 as usize).write(runtime) };
+            let k_ptr = core::ptr::from_mut(k);
+            let ei = pg::init_expr(arg.cast(), u2p(a0))?;
+            let ti = pg::type_layout(aty.ty as u32)?;
+            let runtime =
+                pg_type::IndexRuntimeKeyInfo { scan_key: k_ptr, key_expr: ei.cast(), key_toastable: ti.len == -1 };
+            opt_slice_mut(u2p(a4).cast::<pg_type::IndexRuntimeKeyInfo>(), a5 as usize + 1)[a5 as usize] = runtime;
+        }
         Ok(1)
     }
 }

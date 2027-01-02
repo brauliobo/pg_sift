@@ -210,7 +210,8 @@ pub fn star_hash_bytes64(bytes: &[u8]) -> u64 {
 }
 #[inline]
 pub fn star_dense_has(d: &CSiftStarDim, s: u64) -> bool {
-    let w = unsafe { *d.dhas.add((s >> 6) as usize) };
+    let wi = (s >> 6) as usize;
+    let w = unsafe { sift_pg_base::guard::opt_slice(d.dhas, wi + 1)[wi] };
     ((w >> (s & 63)) & 1) != 0
 }
 /* ---- Flat serialization (replaces src/agg/star/flat.c, 107 LOC) ---- */

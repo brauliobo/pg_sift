@@ -352,18 +352,18 @@ impl LeavesHost for S1LeavesHost<'_> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.rowcx.cast());
             let _ = pg::clear_tuple(self.l.scan)?;
             let _ = executor::set_slot_nulls(PgRef::from_raw(self.l.scan))?;
-            for c in 0..(self.l.cur_in.ncols as usize) {
-                if !self.l.batch.raises.is_null() {
-                    let rp = *self.l.batch.raises.add(c);
-                    if !rp.is_null() {
-                        let w = opt_slice(rp, nwords as usize);
-                        if leaves_bit_set(w, row) {
-                            let tag = *self.l.batch.tag.add(usize::from(row));
-                            source_raise({ PgRef::from_raw(self.l.src.cast()) }, c as u64, tag)?;
-                        }
-                    }
+            let ncols = self.l.cur_in.ncols as usize;
+            let raises_s = opt_slice(self.l.batch.raises, ncols);
+            let cols_s = opt_slice(self.l.batch.col, ncols);
+            for c in 0..ncols {
+                if let Some(&rp) = raises_s.get(c)
+                    && !rp.is_null()
+                    && leaves_bit_set(opt_slice(rp, nwords as usize), row)
+                {
+                    let tag = opt_slice(self.l.batch.tag, usize::from(row) + 1)[usize::from(row)];
+                    source_raise({ PgRef::from_raw(self.l.src.cast()) }, c as u64, tag)?;
                 }
-                let vec_p = self.l.batch.col.add(c);
+                let vec_p = core::ptr::from_ref(&cols_s[c]);
                 let col = &self.l.cur_in.col[c];
                 let dv = executor::vector_datum(
                     PgRef::from_raw(vec_p as *mut _),

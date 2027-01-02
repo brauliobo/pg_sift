@@ -535,7 +535,7 @@ pub fn star_lazy_try(
                             ((pg_fields::var_info(planner_node(&v0.cast())) >> 16) & 0xffff) as i16,
                         )?;
                         if let Some((_, _, vatt)) = lazy_trace_var_att(PgRef::from_raw(inner), v1, srel)? {
-                            *pay_att_p.add(p) = vatt;
+                            sift_pg_base::guard::opt_slice_mut(pay_att_p, p + 1)[p] = vatt;
                         } else {
                             ok = false;
                             break;
@@ -605,7 +605,7 @@ pub fn star_lazy_try(
                     }
                     let traced = trace_var(ps, PgRef::from_raw(cur), xd.pcol[p])?;
                     if let Some((_, _, vatt)) = lazy_trace_var_att(PgRef::from_raw(cur), traced, srel)? {
-                        *pay_att_p.add(p) = vatt;
+                        sift_pg_base::guard::opt_slice_mut(pay_att_p, p + 1)[p] = vatt;
                     } else {
                         ok = false;
                         break;
@@ -775,7 +775,10 @@ pub fn sift_star_lazy_same_pay(a: NodeOpt<'_>, pa: c_int, b: NodeOpt<'_>, pb: c_
         let nb = (star_lazy::starlazy_col_to_key_fields(b)?.0 & 0xffff_ffff) as i32;
         let idx = |node: NodeOpt<'_>, p: c_int, n: i32| -> Result<i16, SiftError> {
             if p >= 0 && p < n {
-                Ok(*star_lazy::starlazy_idx_col_fields(node)?[0].as_ptr().cast::<i16>().add(p as usize))
+                Ok(sift_pg_base::guard::opt_slice(
+                    star_lazy::starlazy_idx_col_fields(node)?[0].as_ptr().cast::<i16>(),
+                    n as usize,
+                )[p as usize])
             } else {
                 Ok(0)
             }

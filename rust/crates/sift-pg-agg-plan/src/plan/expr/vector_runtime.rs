@@ -118,6 +118,13 @@ fn record_data_exception(fr: &mut CVexprFail, host_err: PgRef<'_, sift_abi::PgEr
     fr.row = fr.at;
     fr.kind = E_HOST;
 }
+fn vx_collation(collid: u32, eb: &mut SiftErrBuf) -> Result<(bool, bool, bool, bool), SiftStatus> {
+    let (mut bin, mut det, mut ctype, mut ascii) = (false, false, false, false);
+    // SAFETY: `collid` is a PostgreSQL collation OID and all out pointers are valid locals.
+    unsafe { vx::sift_vx_collation(u64::from(collid), &raw mut bin, &raw mut det, &raw mut ctype, &raw mut ascii, eb) }
+        .into_result()?;
+    Ok((bin, det, ctype, ascii))
+}
 pub fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
     unsafe {
         let mut text = [0u8; 64];
@@ -328,23 +335,10 @@ pub extern "C" fn vx_ext_cmp_str(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut byte_fast = collid == 0;
             if !byte_fast {
-                let mut collation_binary: bool = Default::default();
-                let mut collation_deterministic: bool = Default::default();
-                let mut collation_ctype: bool = Default::default();
-                let mut collation_ascii: bool = Default::default();
-                let st = vx::sift_vx_collation(
-                    u64::from(collid),
-                    &raw mut collation_binary,
-                    &raw mut collation_deterministic,
-                    &raw mut collation_ctype,
-                    &raw mut collation_ascii,
-                    eb,
-                );
-                if st != SiftStatus::Ok {
-                    return st;
-                }
-                let is_c = collation_binary;
-                let det = collation_deterministic;
+                let (is_c, det, _, _) = match vx_collation(collid, eb) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
                 byte_fast = is_c || ((cmp as c_int == SCMP_EQ || cmp as c_int == SCMP_NE) && det);
             }
             let nw = words_for_rows(n);
@@ -574,7 +568,7 @@ pub extern "C" fn vx_ext_op_run(
             let nw = words_for_rows(n);
             let mut live = [0u64; VEC_WORDS];
             let active = sift_rs_vx_before_fail(&mut live[..nw], act.map_or(&[][..], |a| &a[..nw]), f);
-            let a = *regs.add(op_r.a as usize);
+            let a = opt_slice(regs, op_r.a as usize + 1)[op_r.a as usize];
             if op_r.op == VEXPR_STR_MATCH {
                 return run_str_match(
                     McxtRef::from_raw(bcx),
@@ -588,11 +582,10 @@ pub extern "C" fn vx_ext_op_run(
                     eb,
                 );
             }
-            let rhs = (op_r.op == VEXPR_STR_CONCAT).then(|| *regs.add(op_r.b as usize));
+            let rhs = (op_r.op == VEXPR_STR_CONCAT).then(|| opt_slice(regs, op_r.b as usize + 1)[op_r.b as usize]);
             let dst = op_r.dst as usize;
-            let d = regs.add(dst);
-            let bitmap = (*valid.add(dst)).as_mut_ptr();
-            *d = match CSiftVec::from_parts(CSiftVecParts {
+            let bitmap = opt_slice_mut(valid, dst + 1)[dst].as_mut_ptr();
+            let d_vec = match CSiftVec::from_parts(CSiftVecParts {
                 data: bufs.add(dst * rb),
                 valid: bitmap,
                 len: n,
@@ -603,16 +596,18 @@ pub extern "C" fn vx_ext_op_run(
                 Ok(v) => v,
                 Err(e) => return write_error(eb, &e),
             };
-            *own.add(dst) = true;
+            opt_slice_mut(regs, dst + 1)[dst] = d_vec;
+            opt_slice_mut(own, dst + 1)[dst] = true;
+            let d = &mut opt_slice_mut(regs, dst + 1)[dst];
             let st = if let Some(b) = rhs {
                 let strict = (op_r.flags & VEXPR_FLAG_STRICT) != 0;
-                let rows = active;
-                match strings::concat(McxtRef::from_raw(bcx), &mut *d, [&a, &b], strict, rows, n, &mut f.at) {
+                match strings::concat(McxtRef::from_raw(bcx), d, [&a, &b], strict, active, n, &mut f.at) {
                     Ok(()) => SiftStatus::Ok,
                     Err(e) => write_error(eb, &e),
                 }
             } else if op_r.op == VEXPR_JSONB_TEXT {
-                let b = *regs.add(op_r.b as usize);
+                let b = opt_slice(regs, op_r.b as usize + 1)[op_r.b as usize];
+                let d = &mut opt_slice_mut(regs, dst + 1)[dst];
                 let docs_ptr =
                     if a.data_mut_ptr() == (*d).data_mut_ptr() && size_of::<CSiftStrView>() > size_of::<usize>() {
                         sift_pg_base::guard::copy_opt(
@@ -693,23 +688,12 @@ pub extern "C" fn vx_ext_op_run(
                     let mut cc = op_r.collid == 0;
                     let mut aok = cc;
                     if !cc {
-                        let mut collation_binary: bool = Default::default();
-                        let mut collation_deterministic: bool = Default::default();
-                        let mut collation_ctype: bool = Default::default();
-                        let mut collation_ascii: bool = Default::default();
-                        let s = vx::sift_vx_collation(
-                            u64::from(op_r.collid),
-                            &raw mut collation_binary,
-                            &raw mut collation_deterministic,
-                            &raw mut collation_ctype,
-                            &raw mut collation_ascii,
-                            eb,
-                        );
-                        if s != SiftStatus::Ok {
-                            return s;
-                        }
-                        cc = collation_ctype;
-                        aok = cc || collation_ascii;
+                        let (_, _, ctype, ascii) = match vx_collation(op_r.collid, eb) {
+                            Ok(v) => v,
+                            Err(s) => return s,
+                        };
+                        cc = ctype;
+                        aok = cc || ascii;
                     }
                     let rule = CaseRule { upper: op_r.aux != 0, collation: op_r.collid, c_ctype: cc, ascii: aok };
                     let rows = active;
@@ -723,21 +707,23 @@ pub extern "C" fn vx_ext_op_run(
                         Err(e) => write_error(eb, &e),
                     }
                 } else {
-                    let st_v = *regs.add(op_r.b as usize);
-                    let ln_v = if op_r.aux != 0 { *regs.add(op_r.c as usize) } else { st_v };
+                    let st_v = opt_slice(regs, op_r.b as usize + 1)[op_r.b as usize];
+                    let ln_v = if op_r.aux != 0 { opt_slice(regs, op_r.c as usize + 1)[op_r.c as usize] } else { st_v };
+                    let d = &mut opt_slice_mut(regs, dst + 1)[dst];
                     let count = (op_r.aux != 0).then_some(&ln_v);
                     let all = [&a, &st_v, count.unwrap_or(&a)];
-                    let mut chk = strings::copy_valid(&mut *d, &all, n);
+                    let mut chk = strings::copy_valid(d, &all, n);
                     chk.iter_mut().zip(active).for_each(|(c, m)| *c &= m);
-                    sift_rs_vx_str_substr(&mut *d, &a, &st_v, &ln_v, op_r.aux != 0, &chk[..nw], n, f);
+                    sift_rs_vx_str_substr(d, &a, &st_v, &ln_v, op_r.aux != 0, &chk[..nw], n, f);
                     SiftStatus::Ok
                 }
             };
             if st != SiftStatus::Ok {
                 return st;
             }
-            let output = CSiftVecParts { valid: bitmap, all_valid: false, ..(*d).parts() };
-            crate::guard::result_to_status(eb, sift_rs_vx_drop_dead(&mut *d, output, f, n))
+            let d = &mut opt_slice_mut(regs, dst + 1)[dst];
+            let output = CSiftVecParts { valid: bitmap, all_valid: false, ..d.parts() };
+            crate::guard::result_to_status(eb, sift_rs_vx_drop_dead(d, output, f, n))
         });
     }
 }

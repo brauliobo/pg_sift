@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 pub mod key_filters;
-use crate::guard::opt_slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::{CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SSC_STR, sift_star_dim_flat_map};
 use crate::plan::common::pg_call_ret;
@@ -278,7 +278,7 @@ pub fn lazy_probe(
             for &slot in &pending.unique_slots[..pending.nunique] {
                 let (hash, keys) = sift_rs_lazy_extract_slot_keys(&view, slot);
                 if let Some(rid) = shared_lookup_host(&view, lazy, probe_cx, lz_slot, pay_att, d, hash, &keys)? {
-                    (*(*view.memo).add(slot as usize)).row = rid;
+                    opt_slice_mut(*view.memo, *view.memo_cap as usize)[slot as usize].row = rid;
                 } else {
                     uncached[nuncached as usize] = slot;
                     nuncached += 1;
@@ -298,7 +298,8 @@ pub fn lazy_probe(
                     let lic = (spec.nconst as usize) + lc;
                     let lk = view.col_to_key[lc] as usize;
                     let lo = sift_rs_lazy_extract_slot_keys(&view, slots[0]).1;
-                    let hi_key = (*(*view.memo).add(slots[slots.len() - 1] as usize)).key.ival[lk];
+                    let hi_key =
+                        opt_slice(*view.memo, *view.memo_cap as usize)[slots[slots.len() - 1] as usize].key.ival[lk];
                     for c in 0..lc {
                         let k = view.col_to_key[c] as usize;
                         let ic = (spec.nconst as usize) + c;
@@ -340,7 +341,7 @@ pub fn lazy_probe(
                     let mut finish_slot = |slot, winner| -> Result<(), SiftError> {
                         let (hash, keys) = sift_rs_lazy_extract_slot_keys(&view, slot);
                         let rid = finish_winner(&view, lazy, pay_att, d, hash, &keys, PgRef::from_raw(winner))?;
-                        (*(*view.memo).add(slot as usize)).row = rid;
+                        opt_slice_mut(*view.memo, *view.memo_cap as usize)[slot as usize].row = rid;
                         Ok(())
                     };
                     let (mut rem, mut cur_has_winner) = (slots, false);
@@ -355,7 +356,7 @@ pub fn lazy_probe(
                         }
                         let kv = star_lazy::int_key(u64::from(spec.key_typid[lk]), kd.0)? as i64;
                         while let Some((&s, rest)) = rem.split_first() {
-                            let ck = (*(*view.memo).add(s as usize)).key.ival[lk];
+                            let ck = opt_slice(*view.memo, *view.memo_cap as usize)[s as usize].key.ival[lk];
                             if ck >= kv {
                                 break;
                             }
@@ -369,7 +370,7 @@ pub fn lazy_probe(
                         let Some((&cur_slot, rest)) = rem.split_first() else {
                             break;
                         };
-                        let ck = (*(*view.memo).add(cur_slot as usize)).key.ival[lk];
+                        let ck = opt_slice(*view.memo, *view.memo_cap as usize)[cur_slot as usize].key.ival[lk];
                         if ck > kv {
                             continue;
                         }
@@ -422,7 +423,7 @@ pub fn lazy_probe(
                         }
                     }
                     let rid = finish_winner(&view, lazy, pay_att, d, hash, &keys, PgRef::from_raw(winner.cast()))?;
-                    (*(*view.memo).add(slot as usize)).row = rid;
+                    opt_slice_mut(*view.memo, *view.memo_cap as usize)[slot as usize].row = rid;
                     u += 1;
                 }
             }
@@ -441,7 +442,7 @@ pub fn first_row_open(r: &CSiftAggStarRun) -> Result<u64, SiftError> {
         let (f_node, init, fq) = unsafe {
             let f_node = PgRef::from_raw(f_u64);
             let init = star_leaves::first_row(f_node, PgRef::from_raw(x.first_quals.cast()))?;
-            (f_node, init, ptr::read_unaligned(f_u64.cast::<u64>().add(2)))
+            (f_node, init, opt_slice(f_u64.cast::<u64>(), 3)[2])
         };
         let (ec, slot, row, scan) = (init.0, init.1, init.2, init.3);
         let _ = executor::set_scan_tuple(ec, row);

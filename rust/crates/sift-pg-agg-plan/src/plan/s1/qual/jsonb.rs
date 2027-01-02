@@ -362,14 +362,14 @@ pub fn const_value(a0: NodeOpt<'_>, i1: i64) -> Result<(u64, u64, u64), SiftErro
                     Ok((out[0], out[1], out[2]))
                 };
             }
-            let isnull = *da.nulls.cast::<bool>().add(i1 as usize);
-            if isnull {
+            let idx = i1 as usize;
+            if sift_pg_base::guard::opt_slice(da.nulls.cast::<bool>(), idx + 1)[idx] {
                 return {
                     out[0] = 0;
                     Ok((out[0], out[1], out[2]))
                 };
             }
-            let d = core::ptr::read_unaligned(da.values.cast::<u64>().add(i1 as usize));
+            let d = sift_pg_base::guard::opt_slice(da.values.cast::<u64>(), idx + 1)[idx];
             let ta = pg::text_to_cstring(d)?;
             out[1..3].copy_from_slice(&[(ta) as usize as u64, cstr_len(PgRef::from_raw(ta))]);
             1

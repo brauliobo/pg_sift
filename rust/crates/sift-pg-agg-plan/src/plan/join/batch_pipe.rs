@@ -289,7 +289,7 @@ pub fn batch_put_value(
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 join_host::copy_datum(d, 0, i64::from(typlen) as u64)?
             };
-            core::ptr::write_unaligned(data.cast::<usize>().add(idx), val as usize);
+            sift_pg_base::guard::opt_slice_mut(data.cast::<usize>(), idx + 1)[idx] = val as usize;
         } else if vtype == SVEC_STRVIEW {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let dt = join_host::complex::tail::packed_bytes(d)?;
@@ -302,7 +302,8 @@ pub fn batch_put_value(
                     sift_pg_base::guard::copy_opt(src, sv.prefix.as_mut_ptr(), p);
                 }
                 if len > 4 {
-                    sift_pg_base::guard::copy_opt(src.add(4), sv.u.tail.as_mut_ptr(), len as usize - 4);
+                    let bytes = sift_pg_base::guard::opt_slice(src, len as usize);
+                    sv.u.tail[..len as usize - 4].copy_from_slice(&bytes[4..]);
                 }
             } else {
                 let copy = join_host::context_zero(core::ptr::null_mut(), u64::from(len))?.cast::<u8>();

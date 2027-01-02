@@ -86,11 +86,11 @@ pub fn sift_agg_lookup_mark(dim: &CSiftStarDim, dim_row: &[u32]) {
             let row = (dr - 1) as usize;
             let word_idx = row >> 6;
             let bit = 1u64 << (row & 63);
-            let word_ptr = dim.matched.add(word_idx);
+            let word = &mut sift_pg_base::guard::opt_slice_mut(dim.matched, word_idx + 1)[word_idx];
             if !dim.shared_matches {
-                *word_ptr |= bit;
+                *word |= bit;
             } else {
-                let atomic = &*word_ptr.cast::<AtomicU64>();
+                let atomic = &*ptr::from_mut(word).cast::<AtomicU64>();
                 if (atomic.load(Ordering::Relaxed) & bit) == 0 {
                     atomic.fetch_or(bit, Ordering::Relaxed);
                 }

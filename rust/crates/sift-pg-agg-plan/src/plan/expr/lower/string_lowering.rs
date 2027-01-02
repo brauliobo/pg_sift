@@ -440,8 +440,10 @@ impl<'a> ConvCtx<'a> {
                 has_null: arr_isnull,
                 has_nan: false,
             })?;
-            for i in 0..n {
-                let (is_null, datum) = (*nulls_ptr.add(i), *elems_ptr.add(i));
+            let (nulls_s, elems_s) =
+                (sift_pg_base::guard::opt_slice(nulls_ptr, n), sift_pg_base::guard::opt_slice(elems_ptr, n));
+            let values_s = sift_pg_base::guard::opt_slice_mut(sr.values, n);
+            for (&is_null, &datum) in nulls_s.iter().zip(elems_s) {
                 if is_null {
                     sr.has_null = true;
                 } else if is_num && sr.kind != SPK_NUM {
@@ -458,14 +460,14 @@ impl<'a> ConvCtx<'a> {
                     sr.has_nan |= numeric_copy_nan;
                     let idx = sr.n as usize;
                     sr.n += 1;
-                    *sr.values.add(idx) = CSiftPredValue { num: numeric_copy_result as usize };
+                    values_s[idx] = CSiftPredValue { num: numeric_copy_result as usize };
                 } else {
                     let mut tmp: CSiftVexprNode = sift_pg_base::zero::FromZeros::new_zeroed();
                     sift_vexpr_const_set(&mut tmp, elt, datum);
                     let idx = sr.n as usize;
                     sr.n += 1;
-                    let pv = if is_f64 { CSiftPredValue { f: tmp.f64_val } } else { CSiftPredValue { i: tmp.i64_val } };
-                    *sr.values.add(idx) = pv;
+                    values_s[idx] =
+                        if is_f64 { CSiftPredValue { f: tmp.f64_val } } else { CSiftPredValue { i: tmp.i64_val } };
                 }
             }
             sift_in_set_build(sr, self.keep.as_ptr());
