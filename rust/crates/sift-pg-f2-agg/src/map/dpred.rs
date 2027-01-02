@@ -75,7 +75,7 @@ fn f2as_gather_pay(
                 let value = if dr == 0 { None } else { dim.value(p, dr - 1) };
                 let (valid, bits) = (value.is_some(), value.unwrap_or(0));
                 let val = if valid && v.ty() == SVEC_DATUM && dim.pay_class(p) == Some(SSC_STR) {
-                    dim.as_raw().arena.add(bits as usize) as u64
+                    dim.arena()[bits as usize..].as_ptr() as u64
                 } else {
                     bits
                 };

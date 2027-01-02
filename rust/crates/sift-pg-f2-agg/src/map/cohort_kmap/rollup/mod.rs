@@ -82,7 +82,7 @@ fn find_pair_rollup_cube(
         -1
     }
 }
-unsafe fn verify_null_sub_with_bins(
+fn verify_null_sub_with_bins(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,
@@ -90,10 +90,10 @@ unsafe fn verify_null_sub_with_bins(
     sel: &[u32],
     sub_dim: c_int,
     subtract: bool,
-    star: *const SiftPreaggReadSpec,
+    star: Option<&SiftPreaggReadSpec>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if !star.is_null() && (((*star).bound_mask >> (sub_dim as u32)) & 1) != 0 {
+        if star.is_some_and(|sr| ((sr.bound_mask >> (sub_dim as u32)) & 1) != 0) {
             ctx.gran_data_rejected = true;
             return Ok(false);
         }
@@ -126,8 +126,7 @@ unsafe fn verify_null_sub_with_bins(
         let read_gen = crate::two::core::abi_ops::offer_read_gen(ctx.pb.record.as_ref(), o);
         let read_slot = stored_slot(ctx.pb.record.as_ref(), o.g());
         let mut rspec = <SiftPreaggReadSpec as FromZeros>::new_zeroed();
-        if !star.is_null() {
-            let sr = &*star;
+        if let Some(sr) = star {
             for d in 0..cnd {
                 if (sr.bound_mask & (1u16 << d)) == 0 {
                     continue;
@@ -387,7 +386,7 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
             }
         }
         if has_bin {
-            return verify_null_sub_with_bins(ctx, o, cdr, gr, sel, sub_dim, subtract, star);
+            return verify_null_sub_with_bins(ctx, o, cdr, gr, sel, sub_dim, subtract, star.as_ref());
         }
         let zmask = sift_pg_base::pg::mem::alloc_typed::<u64>(gr.ncells as usize, true)?;
         let rw = (*ctx.plan).rewrite_dist_id;
@@ -470,7 +469,6 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                 && (ctx.sp.entity_star.is_null() || ctx.sp.entity_raw_leaf < 0);
             if fast_path {
                 let is_list = ctx.pb.is_list;
-                let fact_off = cdr.fact_offset();
                 let key_dim = ctx.pb.key_dim;
                 let nfdims = (ctx.pb.eb.nfdims.max(0) as usize).min(TWO_STAR_MAX_DIMS);
                 let mut fdim_has_last = [false; TWO_STAR_MAX_DIMS];
@@ -482,14 +480,14 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                 let has_mapped_masks = (nn_mask | null_mask) != 0;
                 let nn_meas = ctx.pb.nn_meas;
                 for c in 0..ncells {
-                    let grp_p = stored.get(c).header;
-                    let gr = &*grp_p;
+                    let cell = stored.get(c);
+                    let gr = cell.header();
                     let ok = if gr.row_count != 0 {
                         checked += 1;
                         let mut p = ranges.passes(gr);
                         if p {
                             if is_list {
-                                p = core::ptr::read_unaligned(grp_p.byte_add(fact_off).cast::<u64>()) != 0;
+                                p = cell.fact_count() != 0;
                             } else if key_dim >= 0 {
                                 p = ((gr.dim_null_mask >> (key_dim as u32)) & 1) == 0;
                             }

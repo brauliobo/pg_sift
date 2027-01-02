@@ -5,6 +5,7 @@ use core::ffi::c_int;
 use core::marker::PhantomData;
 use core::ops::Deref;
 use sift_abi::format::{SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 
@@ -33,9 +34,10 @@ impl<'a> PreaggCells<'a> {
     #[inline]
     pub fn get(self, i: u32) -> StoredCell<'a> {
         assert!(i < self.gran.ncells, "a cell past the cells of its granule");
+        let start = i as usize * self.size;
         // SAFETY: `new` promises `ncells` cells of `size` bytes, and `i` is one of them.
-        let header = unsafe { self.gran.cells.byte_add(i as usize * self.size) }.cast_const().cast();
-        StoredCell { header, cube: self.cube, cells: PhantomData }
+        let bytes = unsafe { opt_slice(self.gran.cells.cast::<u8>(), self.gran.ncells as usize * self.size) };
+        StoredCell { header: bytes[start..start + self.size].as_ptr().cast(), cube: self.cube, cells: PhantomData }
     }
     pub fn iter(self) -> impl Iterator<Item = StoredCell<'a>> {
         (0..self.len()).map(move |i| self.get(i))
@@ -65,9 +67,21 @@ impl<'a> StoredCell<'a> {
     pub fn header(self) -> &'a CSiftPreaggGroupHdr {
         unsafe { &*self.header }
     }
+    #[inline]
+    fn bytes(self) -> &'a [u8] {
+        // SAFETY: `PreaggCells::new` promises an initialized cell of `cell_size()` bytes.
+        unsafe { opt_slice(self.header.cast::<u8>(), self.cube.cell_size()) }
+    }
+    #[inline]
+    fn slice_at<T>(self, offset: usize, count: usize) -> &'a [T] {
+        let bytes = &self.bytes()[offset..offset + count * size_of::<T>()];
+        assert!(bytes.as_ptr().cast::<T>().is_aligned());
+        // SAFETY: `bytes` covers `count` initialized, aligned `T` values within the cell.
+        unsafe { opt_slice(bytes.as_ptr().cast::<T>(), count) }
+    }
     pub(crate) fn sketch(self, slot: usize) -> &'a super::SiftPreaggSketchRef {
         assert!(slot < usize::from(self.cube.nsketches));
-        unsafe { &*self.header.byte_add(self.cube.refs_offset()).cast::<super::SiftPreaggSketchRef>().add(slot) }
+        &self.slice_at(self.cube.refs_offset(), usize::from(self.cube.nsketches))[slot]
     }
     #[inline]
     pub fn is_null(self, dim: c_int) -> bool {
@@ -76,8 +90,7 @@ impl<'a> StoredCell<'a> {
     #[inline]
     pub fn measure(self, m: c_int) -> &'a CSiftPreaggMeasure {
         assert!((m as usize) < usize::from(self.cube.nmeasures), "a measure past the measures of its cube");
-        // SAFETY: the cell holds `nmeasures` measures after its header.
-        unsafe { &*self.header.add(1).cast::<CSiftPreaggMeasure>().add(m as usize) }
+        &self.slice_at(size_of::<CSiftPreaggGroupHdr>(), usize::from(self.cube.nmeasures))[m as usize]
     }
     #[inline]
     pub fn aggregate_measure(self, m: c_int, per_fact: bool) -> &'a CSiftPreaggMeasure {
@@ -85,13 +98,7 @@ impl<'a> StoredCell<'a> {
             return self.measure(m);
         }
         assert!(self.stores(0) && (m as usize) < usize::from(self.cube.nmeasures));
-        unsafe {
-            &*self
-                .header
-                .byte_add(self.cube.fact_offset() + size_of::<u64>())
-                .cast::<CSiftPreaggMeasure>()
-                .add(m as usize)
-        }
+        &self.slice_at(self.cube.fact_offset() + size_of::<u64>(), usize::from(self.cube.nmeasures))[m as usize]
     }
     #[inline]
     pub fn fact_count(self) -> u64 {
@@ -134,14 +141,14 @@ impl<'a> StoredCell<'a> {
     #[inline]
     pub fn dist(self, slot: usize) -> &'a SiftPreaggDistRef {
         assert!(slot < self.cube.cell_ndist(), "a distinct set past the sets of its cube");
-        // SAFETY: the cell holds `cell_ndist` distinct sets from `dist_offset(0)`.
-        unsafe { &*self.header.byte_add(self.cube.dist_offset(slot)).cast() }
+        &self.slice_at(self.cube.dist_offset(slot), 1)[0]
     }
     #[inline]
     fn read<T: Plain>(self, stored: bool, offset: usize) -> T {
-        assert!(stored && offset + size_of::<T>() <= self.cube.cell_size(), "a field that its cube does not store");
-        // SAFETY: the bytes are inside the cell and initialized, and `T` takes any bytes.
-        unsafe { self.header.byte_add(offset).cast::<T>().read_unaligned() }
+        assert!(stored, "a field that its cube does not store");
+        let bytes = &self.bytes()[offset..offset + size_of::<T>()];
+        // SAFETY: `bytes` covers `size_of::<T>()` initialized bytes in the cell, and `T` takes any bytes.
+        unsafe { bytes.as_ptr().cast::<T>().read_unaligned() }
     }
 }
 

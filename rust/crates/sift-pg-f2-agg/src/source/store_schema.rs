@@ -7,7 +7,6 @@ use sift_abi::col::{
 use sift_abi::pg::{BPCHAROID, BYTEAOID, NUMERICOID, TEXTOID, UUIDOID, VARCHAROID};
 use sift_f2_agg::scan::{attr_num64_scale, store_attr_leaves};
 use sift_pg_base::abi::consts_shared::SIFT_F2_HOST_INDEX;
-use sift_pg_base::sys::pg_layout;
 use sift_pg_table::types::{CColDef, CSiftF2Store};
 #[repr(C)]
 pub(crate) struct AttributePrefix {
@@ -19,7 +18,7 @@ pub(crate) struct AttributePrefix {
 pub unsafe extern "C" fn sift_f2_attr_num64(att: *const c_void, scale: &mut u8) -> bool {
     unsafe {
         let typid: u32 = (*att.cast::<AttributePrefix>()).typid;
-        let typmod: i32 = att.byte_add(pg_layout().att_typmod).cast::<i32>().read();
+        let typmod: i32 = sift_pg_base::sys::pg_att_typmod(att.cast());
         let max_scale = sift_f2as_pg_max_scale();
         if let Some(s) = attr_num64_scale(typid == NUMERICOID, typmod, max_scale) {
             *scale = s;
@@ -61,7 +60,7 @@ pub unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void
             return false;
         }
         let typid: u32 = (*att.cast::<AttributePrefix>()).typid;
-        let typmod: i32 = att.byte_add(pg_layout().att_typmod).cast::<i32>().read();
+        let typmod: i32 = sift_pg_base::sys::pg_att_typmod(att.cast());
         let bare = matches!(typid, TEXTOID | VARCHAROID | BPCHAROID | BYTEAOID);
         typid == UUIDOID || (bare && (typid != BPCHAROID || typmod >= 0))
     }

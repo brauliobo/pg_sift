@@ -78,7 +78,7 @@ impl Pull {
         }
     }
 
-    unsafe fn table_granule(
+    fn table_granule(
         &mut self,
         views: *const CColView,
         tid: *const u64,

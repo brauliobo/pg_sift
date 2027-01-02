@@ -23,10 +23,6 @@ use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-#[inline]
-unsafe fn sift_preagg_stored_close(stored: *mut sift_abi::handles::SiftPreaggStored) {
-    unsafe { crate::preagg::core::source_ledger::sift_preagg_stored_close(stored.cast()) };
-}
 pub unsafe fn sift_rs_map_preagg_begin(
     run: *mut sift_abi::handles::UnRun,
 ) -> Result<*mut sift_abi::handles::SiftAggMapPreagg, sift_host::SiftError> {
@@ -211,7 +207,7 @@ pub unsafe fn sift_rs_map_preagg_end(
             (crate::host().sift_mem_end)(&raw mut mr.validation_mem);
         }
         for st in sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(mr.stored.cast()) {
-            sift_preagg_stored_close(st.cast());
+            crate::preagg::core::source_ledger::sift_preagg_stored_close(st.cast());
         }
         map_dim_close_rs(mr);
         MemoryContextDelete(mr.pcx.cast());

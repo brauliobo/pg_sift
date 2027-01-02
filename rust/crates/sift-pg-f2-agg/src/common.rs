@@ -30,7 +30,7 @@ pub(crate) fn pg_f8_cmp(a: f64, b: f64) -> i32 {
     }
 }
 #[inline]
-pub(crate) unsafe fn make_sift_vec(
+pub(crate) fn make_sift_vec(
     data: *mut u8,
     valid: *mut u64,
     len: u16,
@@ -39,19 +39,16 @@ pub(crate) unsafe fn make_sift_vec(
     r#type: u32,
     dict: *const c_void,
 ) -> Result<sift_pg_agg_exec::CSiftVec, sift_host::SiftError> {
-    // SAFETY: caller provides backing buffers valid for `len` lanes of `r#type`.
-    {
-        sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
-            data: data.cast(),
-            valid,
-            len,
-            all_valid,
-            dense,
-            r#type,
-            dict,
-            ..Default::default()
-        })
-    }
+    sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+        data: data.cast(),
+        valid,
+        len,
+        all_valid,
+        dense,
+        r#type,
+        dict,
+        ..Default::default()
+    })
 }
 #[inline]
 pub(crate) const fn preagg_trunc_stride(kind: u8) -> i64 {
