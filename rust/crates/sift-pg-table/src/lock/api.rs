@@ -22,7 +22,7 @@ use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
-pub unsafe fn sift_touched_add_by(k: &RowLockKey, part_id: u64, xid: u32, sub: u32) -> bool {
+pub fn sift_touched_add_by(k: &RowLockKey, part_id: u64, xid: u32, sub: u32) -> bool {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             sift_rs_touched_add_by(
@@ -35,7 +35,7 @@ pub unsafe fn sift_touched_add_by(k: &RowLockKey, part_id: u64, xid: u32, sub: u
         })
     }
 }
-pub unsafe fn sift_touched_add(k: &RowLockKey, part_id: u64) -> bool {
+pub fn sift_touched_add(k: &RowLockKey, part_id: u64) -> bool {
     unsafe { sift_touched_add_by(k, part_id, GetCurrentTransactionId(), GetCurrentSubTransactionId()) }
 }
 pub fn sift_rowlock_spill_merge_batches(
@@ -66,28 +66,28 @@ pub fn sift_rowlock_spill_consume_batches(
 pub extern "C" fn sift_rowlock_spill_reset() {
     sift_rs_rowlock_spill_reset();
 }
-pub unsafe fn sift_mx_live(s: &CSiftMxMembers, ignore_own: bool) -> bool {
+pub fn sift_mx_live(s: &CSiftMxMembers, ignore_own: bool) -> bool {
     unsafe { sift_rs_mx_live(s, ignore_own, TransactionIdIsCurrentTransactionId) }
 }
-pub unsafe fn sift_mx_held_mode(s: &CSiftMxMembers) -> c_int {
+pub fn sift_mx_held_mode(s: &CSiftMxMembers) -> c_int {
     unsafe { sift_rs_mx_held_mode(s, TransactionIdIsCurrentTransactionId) }
 }
-pub unsafe fn sift_ask_running(a: &mut CSiftXidAsk, xid: u32) -> bool {
+pub fn sift_ask_running(a: &mut CSiftXidAsk, xid: u32) -> bool {
     unsafe { sift_rs_ask_running(a, xid, TransactionIdIsCurrentTransactionId) }
 }
-pub unsafe fn sift_hold_overflow_live(e: &RowLockEntry, seen: &CSiftMxMembers) -> bool {
+pub fn sift_hold_overflow_live(e: &RowLockEntry, seen: &CSiftMxMembers) -> bool {
     unsafe { sift_rs_hold_overflow_live(e, seen, TransactionIdIsCurrentTransactionId) }
 }
-pub unsafe fn sift_hold_drop_ended(e: &mut RowLockEntry, a: Option<&mut CSiftXidAsk>) {
+pub fn sift_hold_drop_ended(e: &mut RowLockEntry, a: Option<&mut CSiftXidAsk>) {
     unsafe { sift_rs_hold_drop_ended(e, a, TransactionIdIsCurrentTransactionId) };
 }
-pub unsafe fn sift_hold_ask(e: &RowLockEntry, mode: c_int, a: &mut CSiftXidAsk) {
+pub fn sift_hold_ask(e: &RowLockEntry, mode: c_int, a: &mut CSiftXidAsk) {
     unsafe { sift_rs_hold_ask(e, mode, a, TransactionIdIsCurrentTransactionId) };
 }
-pub unsafe fn sift_hold_conflict(e: &mut RowLockEntry, mode: c_int, seen: &CSiftMxMembers, a: &mut CSiftXidAsk) -> u32 {
+pub fn sift_hold_conflict(e: &mut RowLockEntry, mode: c_int, seen: &CSiftMxMembers, a: &mut CSiftXidAsk) -> u32 {
     unsafe { sift_rs_hold_conflict(e, mode, seen, a, TransactionIdIsCurrentTransactionId) }
 }
-pub unsafe fn sift_hold_add(e: &mut RowLockEntry, mode: c_int, o: &mut CSiftHoldOutside) -> bool {
+pub fn sift_hold_add(e: &mut RowLockEntry, mode: c_int, o: &mut CSiftHoldOutside) -> bool {
     unsafe {
         sift_rs_hold_add(
             e,
@@ -99,7 +99,7 @@ pub unsafe fn sift_hold_add(e: &mut RowLockEntry, mode: c_int, o: &mut CSiftHold
         )
     }
 }
-pub unsafe fn sift_hold_held_mode(e: &RowLockEntry) -> c_int {
+pub fn sift_hold_held_mode(e: &RowLockEntry) -> c_int {
     unsafe { sift_rs_hold_held_mode(e, TransactionIdIsCurrentTransactionId) }
 }
 use crate::common::{tbl_pg_val, tbl_pg_void};
@@ -291,7 +291,7 @@ pub fn sift_tbl_rowlock_vacuum_mxid(rel: &HostRel, oldest_mxact: u32) -> u32 {
         })
     }
 }
-pub unsafe fn sift_lock_2pc_prepare_row(t: &CSiftTouched) {
+pub fn sift_lock_2pc_prepare_row(t: &CSiftTouched) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let k = t.key;

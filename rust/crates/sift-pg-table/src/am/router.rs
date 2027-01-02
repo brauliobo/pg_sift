@@ -39,13 +39,8 @@ pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
 pub unsafe extern "C" fn sift_tbl_ops_of_major(major: u16) -> *const SiftTableFormatOps {
     unsafe { tbl_pg_cptr(ptr::null_mut(), || table_ops(major).map(ptr::from_ref)) }
 }
-pub unsafe extern "C" fn sift_tbl_ops_for_new() -> *const SiftTableFormatOps {
-    unsafe {
-        tbl_pg_cptr(ptr::null_mut(), || {
-            let major = sift_new_relation_format_major();
-            table_ops(major).map(ptr::from_ref)
-        })
-    }
+pub extern "C" fn sift_tbl_ops_for_new() -> Option<&'static SiftTableFormatOps> {
+    unsafe { tbl_pg_cptr(ptr::null_mut(), || table_ops(sift_new_relation_format_major()).map(ptr::from_ref)).as_ref() }
 }
 pub unsafe fn sift_tbl_forget_catalogs(relid: u32, tier: bool) {
     unsafe { tbl_pg_void(ptr::null_mut(), || forget_catalogs_impl(relid, tier)) };
@@ -63,20 +58,19 @@ pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
         })
     };
 }
-pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *const SiftTableFormatOps {
+pub extern "C" fn sift_tbl_new_file_ops(rel: Option<&sift_abi::HostRel>) -> Option<&'static SiftTableFormatOps> {
+    let rel = rel?;
     unsafe {
-        tbl_pg_cptr(rel, || {
-            let from = crate::am::utility_pg::rewrite_source_impl(&*rel)?;
+        tbl_pg_cptr(rel.as_ptr(), || {
+            let from = crate::am::utility_pg::rewrite_source_impl(rel)?;
             let req_raw = sift_new_relation_format_major();
             let eff_major = if from == INVALID_OID {
                 req_raw
             } else {
                 let old_rel = crate::f2::pg::open_relation(from, 0)?;
-                let ops = crate::f2::pg::format_ops(old_rel)?;
-                let major = crate::f2::tuple::resolve_major(&*old_rel)? as u16;
+                let _ops = crate::f2::pg::format_ops(old_rel)?;
+                let old_raw = crate::f2::tuple::resolve_major(&*old_rel)? as u16;
                 let _ = crate::f2::pg::close_relation(old_rel, 0);
-                let _ = ops;
-                let old_raw = major;
                 match (TableFormatMajor::from_u16(req_raw), TableFormatMajor::from_u16(old_raw)) {
                     (Ok(req), Ok(old)) => new_file_major(req, Some(old)).as_u16(),
                     _ => req_raw.max(old_raw),
@@ -84,13 +78,15 @@ pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *
             };
             table_ops(eff_major).map(ptr::from_ref)
         })
+        .as_ref()
     }
 }
-pub unsafe extern "C" fn sift_tbl_require(rel: *mut sift_abi::HostRel) {
+pub extern "C" fn sift_tbl_require(rel: Option<&sift_abi::HostRel>) {
+    let Some(rel) = rel else { return };
     unsafe {
-        tbl_pg_void(rel, || {
-            if !sift_tbl_is_table(rel) {
-                let name = crate::f2::leaf_fast::relation_name(&*rel);
+        tbl_pg_void(rel.as_ptr(), || {
+            if !sift_tbl_is_table(rel.as_ptr()) {
+                let name = crate::f2::leaf_fast::relation_name(rel);
                 return Err(raise_pg_err(
                     TABLE_ERR_WRONG_OBJECT_TYPE,
                     &format!("\"{name}\" is not a sift_table"),
@@ -102,16 +98,18 @@ pub unsafe extern "C" fn sift_tbl_require(rel: *mut sift_abi::HostRel) {
         })
     };
 }
-pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut sift_abi::HostRel {
+pub extern "C" fn sift_tbl_open_verifiable(
+    relid: u32,
+) -> Option<sift_pg_base::pg::borrow::PgRef<'static, sift_abi::HostRel>> {
     unsafe {
-        tbl_pg_ptr(ptr::null_mut(), || {
+        sift_pg_base::pg::borrow::PgRef::from_raw(tbl_pg_ptr(ptr::null_mut(), || {
             let id = u64::from(crate::f2::pg::require_relation(relid)?);
             crate::f2::pg::require_acl(id as u32, ACL_MAINTAIN as u32)?;
             let r = crate::f2::pg::open_table(relid, ACCESS_SHARE_LOCK)?;
             crate::f2::pg::require_table(r)?;
             crate::f2::pg::require_acl(relid, ACL_MAINTAIN as u32)?;
             Ok(r)
-        })
+        }))
     }
 }
 pub fn sift_tbl_check(ck: Option<&sift_abi::handles::SiftCheck>, relid: u32) {

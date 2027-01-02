@@ -360,12 +360,16 @@ pub fn cschema_serialize_vec(s: Option<&SiftColSchema>) -> Vec<u8> {
     }
     buf
 }
-pub unsafe extern "C" fn sift_rs_cschema_serialize(
-    s: *const SiftColSchema,
-    out: *mut sift_abi::ffi::CStringInfoData,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_cschema_serialize(
+    s: Option<&SiftColSchema>,
+    out: Option<&mut sift_abi::ffi::CStringInfoData>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
-    unsafe { sift_pg_base::guard::run_ffi(err, || si_append(out.cast(), &cschema_serialize_vec(s.as_ref()))) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
+            si_append(out.map_or(ptr::null_mut(), ptr::from_mut).cast(), &cschema_serialize_vec(s))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cschema_parse(mcxt: *mut HostMemCtx, data: *const u8, len: usize) -> *mut SiftColSchema {
     unsafe {

@@ -46,6 +46,11 @@ pub fn fold_col_deltas_res(rel: &sift_abi::HostRel, op: &str) -> Result<(), sift
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_tbl_f2_fold_col_deltas(rel: *mut sift_abi::HostRel, operation: *const c_char) {
-    unsafe { tbl_pg_void(rel, || fold_col_deltas_res(&*rel, crate::common::cstr_str(operation))) };
+pub extern "C" fn sift_tbl_f2_fold_col_deltas(
+    rel: Option<&sift_abi::HostRel>,
+    operation: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+) {
+    use sift_pg_base::pg::borrow::PgRefOpt as _;
+    let Some(rel) = rel else { return };
+    unsafe { tbl_pg_void(rel.as_ptr(), || fold_col_deltas_res(rel, crate::common::cstr_str(operation.as_ptr()))) };
 }

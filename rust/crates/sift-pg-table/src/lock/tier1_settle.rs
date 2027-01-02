@@ -132,24 +132,22 @@ pub fn resolve_updater(e: &mut RowLockEntry, committed: bool) {
         clear_updater(e);
     }
 }
-pub unsafe fn reap_prepared(e: &mut RowLockEntry, seen: &CSiftMxMembers, mut a: Option<&mut CSiftXidAsk>) {
+pub fn reap_prepared(e: &mut RowLockEntry, seen: &CSiftMxMembers, mut a: Option<&mut CSiftXidAsk>) {
     let updater = updater_of(e);
-    unsafe {
-        if (e.flags & SIFT_ROWLOCK_PREPARE_HELD) == 0
-            || (updater != 0 && a.as_deref_mut().is_none_or(|ask| sift_ask_running(ask, updater)))
-        {
-            return;
-        }
-        sift_hold_drop_ended(e, a.as_deref_mut());
-        if e.nholders > 0 || sift_hold_overflow_live(e, seen) {
-            return;
-        }
-        e.overflow_mxid = 0;
-        if updater != 0 && (e.flags & SIFT_ROWLOCK_COMMITTED_UPD) == 0 {
-            resolve_updater(e, a.is_some_and(|ask| ask.answers.committed(updater)));
-        }
-        e.flags &= !SIFT_ROWLOCK_PREPARE_HELD;
+    if (e.flags & SIFT_ROWLOCK_PREPARE_HELD) == 0
+        || (updater != 0 && a.as_deref_mut().is_none_or(|ask| sift_ask_running(ask, updater)))
+    {
+        return;
     }
+    sift_hold_drop_ended(e, a.as_deref_mut());
+    if e.nholders > 0 || sift_hold_overflow_live(e, seen) {
+        return;
+    }
+    e.overflow_mxid = 0;
+    if updater != 0 && (e.flags & SIFT_ROWLOCK_COMMITTED_UPD) == 0 {
+        resolve_updater(e, a.is_some_and(|ask| ask.answers.committed(updater)));
+    }
+    e.flags &= !SIFT_ROWLOCK_PREPARE_HELD;
 }
 /// The table entry that nothing needs and that was used least recently.
 fn table_idle_slot(stripe: &RowLockStripe<'_>) -> Option<Slot> {
@@ -173,7 +171,7 @@ pub(super) fn reclaimable(entry: &mut RowLockEntry, o: &mut Outside, ask: Option
             o.wants_mx = entry.overflow_mxid;
         }
     }
-    unsafe { reap_prepared(entry, &o.seen, ask) };
+    reap_prepared(entry, &o.seen, ask);
     (entry.flags & SIFT_ROWLOCK_LAST_LOCKER) == 0
         && (((entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && unheld(entry) && entry.updater_fxid < o.horizon)
             || is_idle(entry))

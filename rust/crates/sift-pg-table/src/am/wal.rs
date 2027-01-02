@@ -143,13 +143,14 @@ pub fn check_publication_res(rel: &HostRel) -> Result<bool, SiftError> {
 pub unsafe extern "C" fn sift_tbl_check_publication(rel: *mut HostRel) -> bool {
     unsafe { tbl_pg_val(rel, || check_publication_res(&*rel)) }
 }
-pub unsafe extern "C" fn sift_tbl_log_key(
-    rel: *mut HostRel,
+pub extern "C" fn sift_tbl_log_key(
+    rel: Option<&HostRel>,
     op: c_int,
-    newrow: *mut MinimalTupleData,
-    key: *mut HeapTupleData,
+    newrow: Option<PgRef<'_, MinimalTupleData>>,
+    key: Option<PgRef<'_, HeapTupleData>>,
 ) {
-    unsafe { tbl_pg_void(rel, || log_key_impl(&*rel, op, PgRef::from_raw(newrow), PgRef::from_raw(key))) };
+    let Some(rel) = rel else { return };
+    unsafe { tbl_pg_void(rel.as_ptr(), || log_key_impl(rel, op, newrow, key)) };
 }
 pub fn log_change(
     rel: &HostRel,

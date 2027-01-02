@@ -446,17 +446,20 @@ pub unsafe fn sift_cdict_blocks_extra(dr: &SiftCDictC, pol: Option<&SiftCcPolicy
         (blocks_est.saturating_sub(compact_est), compact_est)
     }
 }
-pub unsafe extern "C" fn sift_rs_cdict_serialize(
-    d: *mut SiftCDictC,
-    pol: *const SiftCcPolicyC,
+pub extern "C" fn sift_rs_cdict_serialize(
+    d: Option<&mut SiftCDictC>,
+    pol: Option<&SiftCcPolicyC>,
     blocks: u32,
-    out: *mut sift_pg_sys::pg::StringInfoData,
-    err: *mut SiftErrBuf,
+    out: Option<&mut sift_pg_sys::pg::StringInfoData>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let (Some(d), Some(out)) = (d.as_mut(), out.cast::<StringInfoDataC>().as_mut()) else { return Ok(()) };
-            sift_cdict_serialize(d, pol.as_ref(), blocks, out)
+        sift_pg_base::guard::run_ffi(err.map_or(core::ptr::null_mut(), core::ptr::from_mut), || {
+            let (Some(d), Some(out)) = (d, out.and_then(|o| core::ptr::from_mut(o).cast::<StringInfoDataC>().as_mut()))
+            else {
+                return Ok(());
+            };
+            sift_cdict_serialize(d, pol, blocks, out)
         })
     }
 }

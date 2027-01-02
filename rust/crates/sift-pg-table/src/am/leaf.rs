@@ -132,19 +132,20 @@ pub(crate) fn with_identity_tuple(
     unsafe { crate::f2::leaf::heap_freetuple(key) };
     result
 }
-pub unsafe extern "C" fn sift_tbl_slot_old_key(
-    rel: *mut sift_abi::HostRel,
-    old: *mut sift_abi::HostSlot,
-) -> *mut HeapTupleData {
+pub extern "C" fn sift_tbl_slot_old_key(
+    rel: Option<&sift_abi::HostRel>,
+    old: Option<&mut sift_abi::HostSlot>,
+) -> Option<PgRef<'static, HeapTupleData>> {
+    let (Some(rel), Some(old)) = (rel, old) else { return None };
     unsafe {
-        tbl_pg_ptr(rel, || {
-            let attrs = crate::f2::pg::slot_attrs(old)?;
-            let desc = crate::f2::leaf_fast::relation_desc(&*rel);
+        PgRef::from_raw(tbl_pg_ptr(rel.as_ptr(), || {
+            let attrs = crate::f2::pg::slot_attrs(ptr::from_mut(old))?;
+            let desc = crate::f2::leaf_fast::relation_desc(rel);
             let n = crate::f2::leaf_fast::natts(desc);
             if attrs.natts as usize != n {
                 return Err(SiftError::invariant("slot and replica identity descriptor disagree"));
             }
-            match replica_identity(&*rel)? {
+            match replica_identity(rel)? {
                 ReplicaIdentity::Nothing => Ok(ptr::null_mut()),
                 ReplicaIdentity::Full => crate::f2::pg::form_tuple(desc.as_ptr(), attrs.values.cast(), attrs.nulls),
                 ReplicaIdentity::Key(keys) => {
@@ -153,7 +154,7 @@ pub unsafe extern "C" fn sift_tbl_slot_old_key(
                     crate::f2::pg::form_tuple(desc.as_ptr(), attrs.values.cast(), nulls.as_mut_ptr())
                 }
             }
-        })
+        }))
     }
 }
 pub fn detoast_slot_tuple_rs(
@@ -169,18 +170,23 @@ pub fn detoast_slot_tuple_rs(
         crate::f2::pg::minimal_tuple(rel.as_ptr(), raw, ptr::null_mut())
     }
 }
-pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
-    rel: *mut sift_abi::HostRel,
-    slot: *mut sift_abi::HostSlot,
-    should_free: *mut bool,
-) -> *mut MinimalTupleData {
+pub extern "C" fn sift_tbl_detoast_slot_tuple(
+    rel: Option<&sift_abi::HostRel>,
+    slot: Option<&mut sift_abi::HostSlot>,
+    should_free: Option<&mut bool>,
+) -> Option<PgRef<'static, MinimalTupleData>> {
+    let (Some(rel), Some(slot)) = (rel, slot) else { return None };
     unsafe {
-        tbl_pg_ptr(rel, || {
-            let mt = detoast_slot_tuple_rs(&*rel, &mut *slot)?;
-            *should_free = mt.ok;
-            Ok(mt.tuple)
-        })
-        .cast()
+        PgRef::from_raw(
+            tbl_pg_ptr(rel.as_ptr(), || {
+                let mt = detoast_slot_tuple_rs(rel, slot)?;
+                if let Some(sf) = should_free {
+                    *sf = mt.ok;
+                }
+                Ok(mt.tuple)
+            })
+            .cast(),
+        )
     }
 }
 #[unsafe(no_mangle)]

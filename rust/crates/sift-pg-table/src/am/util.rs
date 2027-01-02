@@ -171,7 +171,7 @@ pub(crate) fn val_alloc_leaf(scan: Option<PgRef<'_, TableScanDescData>>) -> Resu
     }
     Ok(a)
 }
-pub(crate) unsafe fn val_run_scan_leaf(
+pub(crate) fn val_run_scan_leaf(
     heap: &HostRel,
     index: &HostRel,
     info: PgRef<'_, sift_abi::PgIndexInfo>,
@@ -199,14 +199,15 @@ pub(crate) unsafe fn val_run_scan_leaf(
     unsafe { &*build.build.cast::<BuildSnapshotRs>() }.report(heap, wb)?;
     unsafe { crate::f2::tuple::delete_build(build) }
 }
-pub unsafe extern "C" fn sift_rs_tbl_drop_restore(heap_oid: u32, idx_oid: u32, changed: *mut sift_abi::PgList) {
+pub extern "C" fn sift_rs_tbl_drop_restore(heap_oid: u32, idx_oid: u32, changed: Option<PgRef<'_, sift_abi::PgList>>) {
+    use sift_pg_base::pg::borrow::PgRefOpt as _;
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
             let h = crate::f2::pg::try_open_table(heap_oid, SHARE_UPDATE_EXCL as i32)?;
             if !h.is_null() {
                 let b = crate::f2::pg::try_open_index(idx_oid, SHARE_UPDATE_EXCL as i32)?;
                 if !b.is_null() {
-                    sift_derived_restore_bases(&*h, &*b, changed.cast());
+                    sift_derived_restore_bases(&*h, &*b, changed.as_ptr().cast());
                     let _ = crate::f2::pg::close_index(b, 0);
                 }
                 let _ = crate::f2::pg::close_table(h, 0);

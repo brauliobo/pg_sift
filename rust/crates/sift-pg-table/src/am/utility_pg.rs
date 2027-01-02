@@ -183,11 +183,10 @@ pub extern "C" fn sift_tbl_utility_run_entry(
         })
     };
 }
-pub unsafe extern "C" fn sift_tbl_wake_oids(oids: *const u32, n: c_int) {
+pub extern "C" fn sift_tbl_wake_oids(oids: Option<PgRef<'_, u32>>, n: c_int) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let slice = crate::guard::opt_slice(oids, n.max(0) as usize);
-            for &oid in slice {
+            for &oid in crate::guard::opt_slice(oids.as_ptr(), n.max(0) as usize) {
                 wake_built_index(oid)?;
             }
             Ok(())

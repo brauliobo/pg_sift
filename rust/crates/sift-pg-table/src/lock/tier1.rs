@@ -304,51 +304,49 @@ fn set_staged_impl(
     xid: u64,
     sub: u32,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let Some(rows) = rowlock_table_attach(true)? else {
-            return Ok(false);
-        };
-        let k = key_of(sift_r3_t1_rel_loc(rel), tid);
-        let mut ask = CSiftXidAsk { rel: rel.as_ptr(), answers: Default::default() };
-        let mut out = crate::lock::tier1_settle::Outside::new();
-        struct StagedGuard<'a>(&'a mut CSiftMxMembers);
-        impl Drop for StagedGuard<'_> {
-            fn drop(&mut self) {
-                rowlock_chunks_release();
-                unsafe { sift_mx_free(self.0) };
-            }
+    let Some(rows) = rowlock_table_attach(true)? else {
+        return Ok(false);
+    };
+    let k = key_of(sift_r3_t1_rel_loc(rel), tid);
+    let mut ask = CSiftXidAsk { rel: rel.as_ptr(), answers: Default::default() };
+    let mut out = crate::lock::tier1_settle::Outside::new();
+    struct StagedGuard<'a>(&'a mut CSiftMxMembers);
+    impl Drop for StagedGuard<'_> {
+        fn drop(&mut self) {
+            rowlock_chunks_release();
+            unsafe { sift_mx_free(self.0) };
         }
-        let cap = limit_of(c"rowlock_staged", i64::from(SIFT_ROWLOCK_STAGED_CAP)) as u32;
-        let mut placed;
-        loop {
-            let mut held = rows.write(stripe_of(&k));
-            let mut stripe = held.stripe();
-            let mut at = stripe.view().find(&k);
-            if at.is_none() && sift_touched_staged_count() < cap {
-                at = slot_for_write(&mut stripe, &k, &mut out, &mut ask, bounds != 0);
-            }
-            placed = false;
-            if let Some(entry) = at.map(|at| stripe.into_entry(at))
-                && (bounds == 0 || rowlock_stage_range(entry, xid, bounds))
-            {
-                sift_xact_touch();
-                spec_stage(entry, xid, token);
-                let _ = sift_touched_add_by(&k, 0, xid as u32, sub);
-                placed = true;
-            }
-            drop(held);
-            if !out.needs() {
-                break;
-            }
-            let res = provide_outside(rows, &mut out, &mut ask);
-            if res.is_err() {
-                let _g = StagedGuard(&mut out.seen);
-                res?;
-            }
-        }
-        let _g = StagedGuard(&mut out.seen);
-        Ok(placed)
     }
+    let cap = limit_of(c"rowlock_staged", i64::from(SIFT_ROWLOCK_STAGED_CAP)) as u32;
+    let mut placed;
+    loop {
+        let mut held = rows.write(stripe_of(&k));
+        let mut stripe = held.stripe();
+        let mut at = stripe.view().find(&k);
+        if at.is_none() && sift_touched_staged_count() < cap {
+            at = slot_for_write(&mut stripe, &k, &mut out, &mut ask, bounds != 0);
+        }
+        placed = false;
+        if let Some(entry) = at.map(|at| stripe.into_entry(at))
+            && (bounds == 0 || rowlock_stage_range(entry, xid, bounds))
+        {
+            sift_xact_touch();
+            spec_stage(entry, xid, token);
+            let _ = sift_touched_add_by(&k, 0, xid as u32, sub);
+            placed = true;
+        }
+        drop(held);
+        if !out.needs() {
+            break;
+        }
+        let res = provide_outside(rows, &mut out, &mut ask);
+        if res.is_err() {
+            let _g = StagedGuard(&mut out.seen);
+            res?;
+        }
+    }
+    let _g = StagedGuard(&mut out.seen);
+    Ok(placed)
 }
 pub fn sift_tbl_rowlock_set_staged(rel: &sift_abi::HostRel, tid: u64, token: u32) -> bool {
     // SAFETY: `rel` is a live relation handle for this backend call.
