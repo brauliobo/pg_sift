@@ -82,13 +82,15 @@ fn finish_patch_plan(
                     pfree(pat.block.cast_mut());
                 }
             }
-            pfree(patched.as_mut_ptr());
+            if !patched.is_empty() {
+                pfree(patched.as_mut_ptr());
+            }
             status?;
             return Ok(false);
         }
         sift_scope_keep_l2(&mut *p, &mut *l2)?;
         let pr = &mut *p;
-        pr.patched_nodes = patched.as_mut_ptr();
+        pr.patched_nodes = if patched.is_empty() { ptr::null_mut() } else { patched.as_mut_ptr() };
         dl.rows.sort_unstable();
         if !dl.rows.is_empty() {
             let taken_p = palloc(dl.rows.len() * size_of::<u64>(), false).cast::<u64>();

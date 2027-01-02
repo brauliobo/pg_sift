@@ -144,7 +144,8 @@ unsafe extern "C" fn cfilt_rebind(cpu: *const sift_pg_base::abi::engine::CSiftCp
     sift_cf_simd.store(sift_cf_simd_for(active).cast_mut(), Ordering::Release);
 }
 static CF_SIMD_INIT_DONE: AtomicBool = AtomicBool::new(false);
-pub fn sift_cf_simd_init() {
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_cf_simd_init() {
     if !CF_SIMD_INIT_DONE.swap(true, Ordering::AcqRel) {
         // SAFETY: `cfilt_rebind` is a valid C callback registered once at init.
         unsafe { sift_cpu_register(cfilt_rebind) };

@@ -168,7 +168,7 @@ fn init_view(
 ) -> Result<(), SiftError> {
     init_group(a, shape)?;
     a.null_leaves = SiftMeasMaskC::default();
-    a.leaf = leaf.as_mut_ptr();
+    a.leaf = if leaf.is_empty() { ptr::null_mut() } else { leaf.as_mut_ptr() };
     for (m, value) in leaf.iter_mut().take(usize::from(shape.nmeas)).enumerate() {
         *value = sift_pg_base::zero::FromZeros::new_zeroed();
         value.zflags = leaf_flags(&shape, m as u32);
@@ -177,8 +177,11 @@ fn init_view(
 }
 pub(crate) fn init_cube(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
     let count = usize::from(shape.nmeas);
-    let bytes = count * size_of::<SiftScopeLeafAggC>();
-    let ptr: *mut SiftScopeLeafAggC = sift_pg_base::pg::palloc_checked(bytes)?.cast();
+    let ptr: *mut SiftScopeLeafAggC = if count == 0 {
+        ptr::null_mut()
+    } else {
+        sift_pg_base::pg::palloc_checked(count * size_of::<SiftScopeLeafAggC>())?.cast()
+    };
     init_view(a, shape, unsafe { sift_pg_base::guard::opt_slice_mut(ptr, count) })
 }
 pub fn sift_rs_f2a_scube_init_group(

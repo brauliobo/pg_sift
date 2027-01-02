@@ -236,3 +236,33 @@ pub unsafe fn pg_own_box<T>(
     }?;
     Ok((raw, slot))
 }
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_pg_resize_huge(
+    context: sift_pg_sys::pg::MemoryContext,
+    ptr: *mut core::ffi::c_void,
+    size: usize,
+) -> *mut core::ffi::c_void {
+    unsafe {
+        if !ptr.is_null() {
+            sift_pg_sys::pg::repalloc_huge(ptr, size)
+        } else {
+            sift_pg_sys::pg::MemoryContextAllocHuge(context, size)
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_pg_backend_context() -> sift_pg_sys::pg::MemoryContext {
+    unsafe { sift_pg_sys::pg::TopMemoryContext }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_pg_set_relation_cache(
+    rel: Option<&mut sift_pg_sys::pg::RelationData>,
+    cache: *mut core::ffi::c_void,
+) {
+    if let Some(rel) = rel {
+        rel.rd_amcache = cache;
+    }
+}
