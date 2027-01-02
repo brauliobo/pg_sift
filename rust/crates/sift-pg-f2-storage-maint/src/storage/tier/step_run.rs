@@ -209,7 +209,7 @@ fn tier_step(s: &Step<'_>, t: &mut TierRun) -> Result<bool, SiftError> {
         let mut sop = CTierPgOp { rel: s.rel.as_ptr(), ..Default::default() };
         tier_op(21, &mut sop)?;
         let store = sop.p0.cast::<CSiftF2Store>();
-        t.cutoff = sift_tier_cutoff(store, t.slot, s.now, t.pol.move_after_us);
+        t.cutoff = sift_tier_cutoff(&*store, t.slot, s.now, t.pol.move_after_us);
         delete_due(s)?;
         let walk = TierManifestWalk::begin(s.rel)?;
         let mut mo = CTierPgOp { rel: s.rel.as_ptr(), n0: 0, ..Default::default() };

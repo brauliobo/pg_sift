@@ -48,13 +48,11 @@ pub unsafe fn sift_f2v_read_col_delta_anchor(
         *head_out = a.delta_head_blkno;
     }
 }
-pub unsafe fn sift_f2v_has_tier_or_ttl(rel: &HostRel) -> bool {
-    unsafe {
-        let mut tier = CSiftTierPolicy::default();
-        let mut ttl = CSiftTtlPolicy::default();
-        crate::f2::storage::tier::policy::sift_tier_policy_of(rel, &mut tier)
-            || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel, &mut ttl)
-    }
+pub fn sift_f2v_has_tier_or_ttl(rel: &HostRel) -> bool {
+    let mut tier = CSiftTierPolicy::default();
+    let mut ttl = CSiftTtlPolicy::default();
+    crate::f2::storage::tier::policy::sift_tier_policy_of(rel, &mut tier)
+        || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel, &mut ttl)
 }
 #[cfg(feature = "testing")]
 pub use crate::f2::storage::root::cache::sift_plan_cache_directory as sift_f2v_plan_cache_dir;

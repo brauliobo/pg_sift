@@ -230,7 +230,7 @@ pub unsafe fn build_object(p: &SiftTierPartSrcC, v2: bool) -> Result<TierObject<
         })
     }
 }
-pub unsafe fn digest(o: &mut TierObject<'_>) -> Result<(u32, [u8; SHA256_LEN]), sift_host::SiftError> {
+pub fn digest(o: &mut TierObject<'_>) -> Result<(u32, [u8; SHA256_LEN]), sift_host::SiftError> {
     unsafe {
         let part = o.part;
 

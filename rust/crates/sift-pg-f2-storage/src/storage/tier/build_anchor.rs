@@ -21,10 +21,10 @@ use crate::f2::storage::root::stor::{
 fn tier_is_damage(st: c_int) -> bool {
     st == SIFT_TIER_E_NOT_FOUND || st == SIFT_TIER_E_MISMATCH || st == SIFT_TIER_E_CORRUPT
 }
-pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut HostRel) {
-    unsafe { pg_result(p_0, || sift_rs_tier_check_remote(&*p_0)) };
+pub extern "C" fn sift_tier_check_remote(p_0: &HostRel) {
+    unsafe { pg_result(p_0.as_ptr(), || sift_rs_tier_check_remote(p_0)) };
 }
-pub unsafe fn sift_rs_tier_check_remote(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_tier_check_remote(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut nents: c_int = 0;
         let mut ents = ptr::null_mut();
@@ -66,16 +66,16 @@ pub unsafe fn sift_rs_tier_check_remote(rel: &HostRel) -> Result<(), sift_host::
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tier_host_open(
-    p_0: *mut HostRel,
-    p_1: *const CSiftPartDesc,
-    p_2: *mut *mut c_char,
-    p_3: *mut u32,
-    p_4: *mut *mut sift_abi::handles::SiftTierRemote,
+pub extern "C" fn sift_tier_host_open(
+    p_0: &HostRel,
+    p_1: &CSiftPartDesc,
+    p_2: &mut *mut c_char,
+    p_3: &mut u32,
+    p_4: &mut *mut sift_abi::handles::SiftTierRemote,
 ) {
     unsafe {
-        pg_result(p_0, || {
-            let (image, remote, _) = sift_r3_pf_tier_host_open_try(&*p_0, (*p_1).part_gen)?;
+        pg_result(p_0.as_ptr(), || {
+            let (image, remote, _) = sift_r3_pf_tier_host_open_try(p_0, p_1.part_gen)?;
             *p_2 = image.as_ptr().cast_mut().cast();
             *p_3 = image.len() as u32;
             *p_4 = remote.as_ptr();
@@ -83,9 +83,9 @@ pub unsafe extern "C" fn sift_tier_host_open(
         })
     }
 }
-pub unsafe extern "C" fn sift_tier_host_prime(p_0: *mut HostRel, p_1: *const *const CSiftPartDesc, p_2: c_int) {
+pub unsafe extern "C" fn sift_tier_host_prime(p_0: &HostRel, p_1: *const *const CSiftPartDesc, p_2: c_int) {
     unsafe {
-        pg_result(p_0, || {
+        pg_result(p_0.as_ptr(), || {
             use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
             let n = p_2;
             if n < 0 || n as usize > SIFT_TIER_FETCH_BATCH {
@@ -93,11 +93,11 @@ pub unsafe extern "C" fn sift_tier_host_prime(p_0: *mut HostRel, p_1: *const *co
                     "sift: {n} parts to prime, at most {SIFT_TIER_FETCH_BATCH}"
                 )));
             }
-            sift_f2d_tier_host_prime_try(&*p_0, sift_pg_base::guard::opt_slice(p_1.cast(), n as usize))
+            sift_f2d_tier_host_prime_try(p_0, sift_pg_base::guard::opt_slice(p_1.cast(), n as usize))
         })
     }
 }
-pub unsafe fn sift_tier_host_pf_open<'a>(
+pub fn sift_tier_host_pf_open<'a>(
     rel: &HostRel,
     remote: Option<&'a sift_abi::handles::SiftTierRemote>,
 ) -> Option<PgRef<'a, sift_abi::handles::SiftTierPrefetch>> {
@@ -106,19 +106,19 @@ pub unsafe fn sift_tier_host_pf_open<'a>(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_read(
-    p_0: *mut HostRel,
-    p_1: *mut sift_abi::handles::SiftTierRemote,
+    p_0: &HostRel,
+    p_1: &sift_abi::handles::SiftTierRemote,
     p_2: u64,
     p_3: u64,
     p_4: *mut c_void,
 ) {
     unsafe {
-        pg_result(p_0, || {
-            sift_f2d_tier_host_read_try(&*p_0, &*p_1, p_2, sift_pg_base::guard::opt_slice_mut(p_4.cast(), p_3 as usize))
+        pg_result(p_0.as_ptr(), || {
+            sift_f2d_tier_host_read_try(p_0, p_1, p_2, sift_pg_base::guard::opt_slice_mut(p_4.cast(), p_3 as usize))
         })
     }
 }
-pub unsafe fn sift_tier_release_extents(
+pub fn sift_tier_release_extents(
     rel: &HostRel,
     part_id: u64,
     parts: &[CSiftPartDesc],
