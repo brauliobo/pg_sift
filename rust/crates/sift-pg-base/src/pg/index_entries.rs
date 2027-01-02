@@ -145,3 +145,25 @@ pub fn stray_entries(
     })?;
     Ok(stray)
 }
+
+/// Begins a zero-key index scan across PostgreSQL 17, 18, and 19.
+pub fn index_beginscan_0(
+    table: &mut pg::RelationData,
+    index: &mut pg::RelationData,
+    snapshot: pg::Snapshot,
+) -> pg::IndexScanDesc {
+    unsafe {
+        #[cfg(feature = "pg17")]
+        {
+            pg::index_beginscan(table, index, snapshot, 0, 0)
+        }
+        #[cfg(not(any(feature = "pg17", feature = "pg19")))]
+        {
+            pg::index_beginscan(table, index, snapshot, null_mut(), 0, 0)
+        }
+        #[cfg(feature = "pg19")]
+        {
+            pg::index_beginscan(table, index, snapshot, null_mut(), 0, 0, 0)
+        }
+    }
+}

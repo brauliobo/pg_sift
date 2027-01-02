@@ -63,7 +63,7 @@ typedef struct F2ScanShell {
 	void *rs;
 } F2ScanShell;
 StaticAssertDecl(offsetof(F2ScanShell, ops) == offsetof(SiftTblScanHeader, ops), "scan shell header");
-#define sift_tbl_vm_clear_release_cb ((void (*)(bool is_top)) sift_vtbl_table_host_pg[63])
+#define sift_tbl_vm_clear_release_cb ((void (*)(bool is_top)) sift_vtbl_table_host_pg[58])
 F2_LEAF(SiftStatus, sift_table_pg_point, (const char *in_name, SiftErrBuf *err)) { SIFT_LEAF_TRY(SIFT_POINT(in_name)); }
 F2_LEAF(SiftStatus, sift_table_pg_gate, (int in_phase, SiftErrBuf *err)) { SIFT_LEAF_TRY(sift_test_phase_wait_id(in_phase)); }
 F2_LEAF(SiftStatus, sift_table_pg_phase_visit_tbl, (int in_which, SiftErrBuf *err)) { SIFT_LEAF_TRY(

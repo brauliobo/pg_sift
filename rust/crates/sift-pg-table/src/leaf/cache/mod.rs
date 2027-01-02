@@ -73,7 +73,7 @@ pub fn bump_chain_cache_pages() {
     CHAIN_CACHE_PAGES.fetch_add(1, Ordering::Relaxed);
 }
 #[cfg(feature = "testing")]
-pub extern "C" fn sift_rs_test_chain_cache_pages() -> i64 {
+pub fn sift_rs_test_chain_cache_pages() -> i64 {
     CHAIN_CACHE_PAGES.load(Ordering::Relaxed) as i64
 }
 use crate::common::sift_f2_invalidator_register;

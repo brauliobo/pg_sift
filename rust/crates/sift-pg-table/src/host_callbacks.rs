@@ -22,7 +22,7 @@ pub static sift_vtbl_table_host: sift_pg_base::FnTable<13> = sift_pg_base::FnTab
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<70> = sift_pg_base::FnTable([
+pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<65> = sift_pg_base::FnTable([
     crate::cd::api::sift_cddir_chain_entries as *const (),
     crate::cd::dir_cov_pg::sift_cddir_page_append_batch as *const (),
     crate::cd::dir_cov_pg::sift_cddir_page_check as *const (),
@@ -44,9 +44,6 @@ pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<70> = sift_pg_base::Fn
     crate::row::pack::sift_rs_row_pack_set_policy as *const (),
     crate::row::cost_opts::sift_rs_tbl_clamp_row_est as *const (),
     crate::am::util::sift_rs_tbl_drop_restore as *const (),
-    crate::cd::flush::sift_rs_test_cd_partlist_reads as *const (),
-    crate::cd::flush::sift_rs_test_cd_reencodes as *const (),
-    crate::f2::gcache_fb::sift_rs_test_f2_gcache_refs as *const (),
     crate::am::utility_pg::sift_tbl_derived_ddl_entry as *const (),
     crate::am::opts::sift_tbl_f2_apply_key_order as *const (),
     crate::f2::api_dml_scan::sift_tbl_f2_copy_for_cluster_rs as *const (),
@@ -81,8 +78,6 @@ pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<70> = sift_pg_base::Fn
     crate::am::util::sift_tbl_prepare_drop_indexes_rs as *const (),
     crate::am::opts_orch::sift_tbl_reset_option_rs as *const (),
     crate::am::opts_orch::sift_tbl_set_option_rs as *const (),
-    crate::lock::api::sift_tbl_test_rowlock_flag_count as *const (),
-    crate::lock::api::sift_tbl_test_rowlock_stats_run as *const (),
     crate::am::utility_pg::sift_tbl_utility_run_entry as *const (),
     crate::am::utility::sift_tbl_val_forget_cb as *const (),
     crate::am::utility::sift_tbl_val_validate_scan as *const (),
@@ -97,8 +92,5 @@ pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<70> = sift_pg_base::Fn
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_table_host_pg_testing: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    crate::leaf::cache::sift_rs_test_chain_cache_pages as *const (),
-    crate::leaf::cd_exec::sift_rs_test_f2_cd_reads as *const (),
-    crate::row::leaf::sift_test_f2_row_pack_parts_rs as *const (),
-]);
+pub static sift_vtbl_table_host_pg_testing: sift_pg_base::FnTable<1> =
+    sift_pg_base::FnTable([crate::row::leaf::sift_test_f2_row_pack_parts_rs as *const ()]);

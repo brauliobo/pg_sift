@@ -81,7 +81,7 @@ pub fn test_fails(tag: &CStr) -> bool {
 #[cfg(feature = "testing")]
 pub fn gate(at: L0Gate) -> Result<(), SiftError> {
     // SAFETY: waits on the backend thread until the test lets it go on.
-    Ok(guard(|| unsafe { sift_pg_base::pg::externs::sift_test_phase_wait(at as c_int) })?)
+    Ok(sift_pg_base::pg::externs::test_phase_wait(at as c_int)?)
 }
 #[cfg(not(feature = "testing"))]
 pub const fn gate(_: L0Gate) -> Result<(), SiftError> {

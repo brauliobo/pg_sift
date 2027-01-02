@@ -58,6 +58,8 @@ pub mod custom_scan;
 pub mod dlist;
 #[cfg(feature = "host-pg")]
 pub mod entry;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+mod phase_test;
 /// Without PostgreSQL there are no entries.
 #[cfg(not(feature = "host-pg"))]
 #[macro_export]

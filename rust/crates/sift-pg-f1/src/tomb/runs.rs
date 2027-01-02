@@ -52,7 +52,7 @@ fn test_phase(stage: RunStage) -> Result<(), SiftError> {
         RunStage::Merge => 9,
     };
     // SAFETY: waits on the backend thread until the test lets it go on.
-    Ok(sift_pg_base::pg::guard(|| unsafe { sift_pg_base::pg::externs::sift_test_phase_wait(phase) })?)
+    Ok(sift_pg_base::pg::externs::test_phase_wait(phase)?)
 }
 
 #[cfg(not(feature = "testing"))]

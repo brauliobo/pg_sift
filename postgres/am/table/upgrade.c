@@ -107,10 +107,10 @@ int sift_test_esc_buckets = 0;
 uint64 sift_test_cddir_v2_neg_hits = 0;
 uint64 sift_test_cddir_dsm_hits = 0;
 #endif
-#define sift_tbl_f2_fetch_cost_eval ((double (*)(bool is_index_only, double rows, int attrs, bool follows_storage)) sift_vtbl_table_host_pg[27])
-#define sift_tbl_f2_upgrade_run ((bool (*)(Oid relid)) sift_vtbl_table_host_pg[52])
-#define sift_tbl_f2_copy_for_cluster_rs ((void (*)(Relation o, Relation n, TransactionId ox, TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *td)) sift_vtbl_table_host_pg[26])
-#define sift_tbl_f2_scan_analyze_next_tuple_rs ((bool (*)(TableScanDesc sc, double *lv, double *dd, TupleTableSlot *sl)) sift_vtbl_table_host_pg[37])
+#define sift_tbl_f2_fetch_cost_eval ((double (*)(bool is_index_only, double rows, int attrs, bool follows_storage)) sift_vtbl_table_host_pg[24])
+#define sift_tbl_f2_upgrade_run ((bool (*)(Oid relid)) sift_vtbl_table_host_pg[49])
+#define sift_tbl_f2_copy_for_cluster_rs ((void (*)(Relation o, Relation n, TransactionId ox, TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *td)) sift_vtbl_table_host_pg[23])
+#define sift_tbl_f2_scan_analyze_next_tuple_rs ((bool (*)(TableScanDesc sc, double *lv, double *dd, TupleTableSlot *sl)) sift_vtbl_table_host_pg[34])
 extern void sift_rs_f2_sl_init(TupleTableSlot *s);
 extern void sift_rs_f2_sl_release(TupleTableSlot *s);
 extern void sift_rs_f2_sl_clear(TupleTableSlot *s);
@@ -119,7 +119,7 @@ extern Datum sift_rs_f2_sl_getsys(TupleTableSlot *s, int a, bool *isn);
 extern bool sift_rs_f2_sl_is_cur(TupleTableSlot *s);
 extern void sift_rs_f2_sl_mat(TupleTableSlot *s);
 extern void sift_rs_f2_sl_fill_all(TupleTableSlot *s);
-#define sift_tbl_f2_index_fetch_begin_rs ((struct IndexFetchTableData *(*)(Relation r)) sift_vtbl_table_host_pg[32])
+#define sift_tbl_f2_index_fetch_begin_rs ((struct IndexFetchTableData *(*)(Relation r)) sift_vtbl_table_host_pg[29])
 extern void sift_rs_f2_vacuum_entry(Relation r, const struct VacuumParams *params, BufferAccessStrategy bs, bool em);
 #define sift_rs_mx_lower_filter ((bool (*)(const SiftMxMembers *s, TransactionId xid, int keep_mode, MultiXactMember *dst, int *out_n)) sift_vtbl_table_host_pg[16])
 #define sift_rs_epq_reset_xact ((void (*)(void)) sift_vtbl_table_host_pg[12])

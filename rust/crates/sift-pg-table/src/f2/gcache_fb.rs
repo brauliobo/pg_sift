@@ -155,7 +155,7 @@ pub fn sift_rs_f2_gcache_forget(locator: RelFileLocator) {
     let loc = to_loc(locator);
     drain_gcache(|k, _| k.locator == loc, |k, _| k.granule.locator == loc, |k, _| k.locator == loc);
 }
-pub extern "C" fn sift_rs_test_f2_gcache_refs() -> i64 {
+pub fn sift_rs_test_f2_gcache_refs() -> i64 {
     GC.with(|c| {
         let st = c.borrow();
         let mut refs = 0i64;

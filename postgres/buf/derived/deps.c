@@ -109,7 +109,7 @@ extern uint64 sift_test_derived_l1_parts_walked;
 uint64		sift_test_derived_l1_parts_walked = 0;
 static uint64 pdl_pages_read = 0, pdl_records_read = 0, pdl_deps_scans = 0, pdl_deps_hits = 0;
 extern Datum sift_rs_pdl_sql(FunctionCallInfo fcinfo, int32 which);
-#define sift_rs_pdl_test_list_visit_desc ((void (*)(Relation rel, uint64 part_id, const SiftPartDesc *desc, void *arg)) sift_vtbl_f2_scope_host_pg_testing[4])
+#define sift_rs_pdl_test_list_visit_desc ((void (*)(Relation rel, uint64 part_id, const SiftPartDesc *desc, void *arg)) sift_vtbl_f2_scope_host_pg_testing[2])
 #endif
 #ifdef SIFT_TESTING
 #define PDL_SQL_TRAMP(fn, id) \

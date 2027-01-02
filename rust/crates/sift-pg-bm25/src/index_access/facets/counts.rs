@@ -126,11 +126,7 @@ fn note_disk(sorted: &SortedBytes<'_>, stat: Stat) -> bool {
 #[cfg(feature = "testing")]
 fn wait_at_test_gate() -> Result<(), PgError> {
     const FACET_SPILL: c_int = 93;
-    unsafe extern "C-unwind" {
-        fn sift_test_phase_wait(phase: c_int);
-    }
-    // SAFETY: the guard catches a canceled wait.
-    sift_pg_base::pg::guard(|| unsafe { sift_test_phase_wait(FACET_SPILL) })
+    sift_pg_base::pg::externs::test_phase_wait(FACET_SPILL)
 }
 
 impl<'a> Sorter<'a> {

@@ -7,9 +7,8 @@ use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::cube::route_api::object::{sift_scope_key_cube, sift_scope_l2_find, sift_scope_meta_close};
 use crate::scope::store::abi::{CScopeOptions, CScopeStorageFull};
 use crate::scope::store::pg::phase_stats::{
-    sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_rel_oid, sift_pg_stringinfo_init,
-    sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock,
-    sift_pg_w6b_index_close_share,
+    sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_stringinfo_init, sift_pg_w4_index_close_nolock,
+    sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w6b_index_close_share,
 };
 use crate::scope::store::pg::test_sql::cases::*;
 use crate::scope::store::pg::test_sql::*;
@@ -36,10 +35,6 @@ pub(super) fn test_scope_totals(fcinfo: &HostCallInfo) -> usize {
             crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(soid, &mut summary)
         });
         let rsi = sql_try(base.cast::<sift_abi::HostRel>().as_ref(), || f2t_srf_begin(fcinfo));
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let st =
-            sift_pg_scope_test_inspect_expect(c"sift_scope".as_ptr(), u64::from(sift_pg_rel_oid(summary)), &mut eb);
-        crate::pg_result(base.cast(), || sift_pg_base::pg::error::check_status(st, &eb));
         crate::pg_result(base.cast(), || crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast()));
         let stg = CScopeStorageFull {
             base: base.cast(),

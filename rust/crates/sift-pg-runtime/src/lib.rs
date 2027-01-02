@@ -38,6 +38,8 @@ pub mod root;
 #[cfg_attr(not(feature = "host-pg"), allow(dead_code))]
 pub mod runtime;
 pub mod shm;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+pub mod test;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cpu_rebind(cpu: *const SiftRsCpu) {
     if let Some(cpu_ref) = unsafe { cpu.as_ref() } {

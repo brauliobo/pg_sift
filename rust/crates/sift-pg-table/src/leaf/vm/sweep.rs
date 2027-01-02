@@ -278,6 +278,8 @@ pub(crate) fn vm_set_and_unlock(
 }
 /* ---- SIFT_TESTING SQL helper: sift_rs_test_vm_lease_fill ---- */
 #[cfg(feature = "testing")]
+pub use test_vm_lease::sift_rs_test_vm_lease_fill;
+#[cfg(feature = "testing")]
 mod test_vm_lease {
     use crate::host::{sift_shm_tid_lease_acquire, sift_shm_tid_lease_release, sift_tid_dyn_test_disable};
     use crate::leaf::vm::*;
@@ -300,8 +302,7 @@ mod test_vm_lease {
         });
         sift_tid_dyn_test_disable(false);
     }
-    #[unsafe(no_mangle)]
-    pub extern "C" fn sift_rs_test_vm_lease_fill(
+    pub fn sift_rs_test_vm_lease_fill(
         n: c_int,
         out_nfilled: Option<&mut c_int>,
         err: Option<&mut SiftErrBuf>,

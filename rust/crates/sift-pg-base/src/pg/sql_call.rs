@@ -179,6 +179,13 @@ impl<'a> SqlCall<'a> {
         Self(call, unsafe { crate::guard::opt_slice((&raw const call.args).cast(), nargs) })
     }
 
+    /// The running call handle, for helpers that still take `&HostCallInfo`.
+    #[inline]
+    pub const fn host(&self) -> &'a HostCallInfo {
+        // SAFETY: `HostCallInfo` is the opaque wrapper around `FunctionCallInfoBaseData`.
+        unsafe { &*ptr::from_ref(self.0).cast() }
+    }
+
     pub(super) const fn as_ptr(&self) -> *mut sift_pg_sys::pg::FunctionCallInfoBaseData {
         ptr::from_ref(self.0).cast_mut().cast()
     }

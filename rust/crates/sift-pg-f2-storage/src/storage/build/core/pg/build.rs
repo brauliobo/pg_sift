@@ -154,7 +154,7 @@ const SIFT_F2_GATE_BUILD_WRITE: c_int = 3;
 #[cfg(feature = "testing")]
 pub(crate) fn test_gate(at: c_int) -> Result<(), SiftError> {
     // SAFETY: waits on the backend thread until the test lets it go on.
-    Ok(sift_pg_base::pg::guard(|| unsafe { sift_pg_base::pg::externs::sift_test_phase_wait(at) })?)
+    Ok(sift_pg_base::pg::externs::test_phase_wait(at)?)
 }
 #[cfg(not(feature = "testing"))]
 pub(crate) const fn test_gate(_: c_int) -> Result<(), SiftError> {

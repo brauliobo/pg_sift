@@ -93,7 +93,7 @@ use crate::common::SIFT_CD_OK;
 use sift_pg_base::abi::consts::BUFFER_LOCK_SHARE;
 static CD_READS: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
-pub extern "C" fn sift_rs_test_f2_cd_reads() -> i64 {
+pub fn sift_rs_test_f2_cd_reads() -> i64 {
     CD_READS.load(Ordering::Relaxed) as i64
 }
 #[repr(C)]

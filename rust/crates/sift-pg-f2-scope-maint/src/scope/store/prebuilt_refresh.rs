@@ -405,8 +405,10 @@ impl super::build_rt::ScopeBuild<'_> {
                         count_flipped_refresh();
                         #[cfg(feature = "testing")]
                         {
-                            use crate::pg::externs::sift_f2_scope_note;
-                            sift_f2_scope_note(c"fast_flip".as_ptr(), false);
+                            crate::scope::store::pg::test_sql::sift_rs_f2b_scope_note(
+                                c"fast_flip".as_ptr().as_ref(),
+                                false,
+                            );
                         }
                         sift_rs_f2a_spm_free(pm)?;
                         patched = true;

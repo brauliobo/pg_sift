@@ -128,11 +128,9 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<123> = sift_pg_base
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_host_pg_testing: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_scope_host_pg_testing: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
     crate::scope::store::pairs_probe::sift_f2s_pair_fold as *const (),
     crate::cube::test_harness::sift_rs_f2a_test_scope_summary as *const (),
-    crate::scope::store::pg::test_sql::sift_rs_f2b_scope_note as *const (),
-    crate::scope::store::pg::test_sql::sift_rs_f2b_test_sql as *const (),
     crate::preagg::pdl::test_sql::sift_rs_pdl_test_list_visit_desc as *const (),
     crate::preagg::api::test_stats::sift_test_for_each_part as *const (),
     crate::scope::store::stats_test::sift_f2_scope_note_map_sort_put as *const (),

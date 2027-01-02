@@ -138,34 +138,34 @@ impl SpillFile {
         if owner.is_null() {
             return Err(SiftError::invariant("a spill file needs a transaction"));
         }
-        // SAFETY: the context lives until the transaction ends, and its files end before it.
-        let parent: McxtRef<'static> = unsafe { McxtRef::from_raw(TopTransactionContext.cast()) };
-        let memory = PgMemCtx::small(parent, c"sift spill file")?;
-        let cx = memory.mcxt().as_ptr();
-        // SAFETY: the owner lives as long as its files. An error leaves the file with the owner, and the
-        // guard restores the two globals.
-        let file = guard(|| unsafe {
-            let outer = (CurrentResourceOwner, CurrentMemoryContext);
-            (CurrentResourceOwner, CurrentMemoryContext) = (owner, cx.cast());
-            let file = make();
-            (CurrentResourceOwner, CurrentMemoryContext) = outer;
-            ResourceOwnerEnlarge(owner);
-            file
-        })?;
-        let memory = memory.into_raw();
-        let spill = Self::enter(Open {
-            file,
-            owner,
-            memory,
-            unwritten: false,
-            room,
-            buffer: Vec::new(),
-            ahead: false,
-            used: 0,
-        });
-        // SAFETY: the owner was enlarged for this, so it raises no error.
-        unsafe { ResourceOwnerRemember(owner, spill.key(), &raw const SPILL_FILE.0) };
-        Ok(spill)
+        // SAFETY: the context lives until the transaction ends, the owner lives as long as its files,
+        // `guard` restores the two globals on error, and `owner` was enlarged before `ResourceOwnerRemember`.
+        unsafe {
+            let parent: McxtRef<'static> = McxtRef::from_raw(TopTransactionContext.cast());
+            let memory = PgMemCtx::small(parent, c"sift spill file")?;
+            let cx = memory.mcxt().as_ptr();
+            let file = guard(|| {
+                let outer = (CurrentResourceOwner, CurrentMemoryContext);
+                (CurrentResourceOwner, CurrentMemoryContext) = (owner, cx.cast());
+                let file = make();
+                (CurrentResourceOwner, CurrentMemoryContext) = outer;
+                ResourceOwnerEnlarge(owner);
+                file
+            })?;
+            let memory = memory.into_raw();
+            let spill = Self::enter(Open {
+                file,
+                owner,
+                memory,
+                unwritten: false,
+                room,
+                buffer: Vec::new(),
+                ahead: false,
+                used: 0,
+            });
+            ResourceOwnerRemember(owner, spill.key(), &raw const SPILL_FILE.0);
+            Ok(spill)
+        }
     }
 
     fn enter(open: Open) -> Self {

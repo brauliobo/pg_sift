@@ -134,7 +134,6 @@ unsafe extern "C" {
     pub fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool;
     pub fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32));
     pub fn sift_f2_rel_hash(rel: *mut HostRel) -> u32;
-    pub fn sift_f2_scope_note(mode: *const c_char, built: bool);
     pub fn sift_f2agg_mcxt_create(
         parent: *mut HostMemCtx,
         name: *const c_char,
@@ -158,8 +157,6 @@ unsafe extern "C" {
     pub fn sift_pg_raise_status(frame: *mut SiftFfiFrame, st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn sift_shm_first(name: *const c_char, reason: *const c_char) -> bool;
     pub fn sift_tbl_is_table(rel: *mut HostRel) -> bool;
-    #[cfg(feature = "testing")]
-    pub fn sift_test_phase_wait(phase: c_int);
     pub fn sift_xid_unassignable() -> bool;
     pub static sift_dead_rewrite_pct: c_int;
     pub static sift_format_version: c_int;
@@ -285,3 +282,6 @@ unsafe extern "C" {
         recheck: bool,
     );
 }
+
+#[cfg(feature = "testing")]
+pub use super::phase_test::{sift_test_phase_wait, sift_test_phase_wait_id, test_phase_wait, test_phase_wait_id};

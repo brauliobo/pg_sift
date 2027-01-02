@@ -194,10 +194,9 @@ typedef struct SiftF2ScopeCell
 	uint8		tag;
 } SiftF2ScopeCell;
 #ifdef SIFT_TESTING
-#define sift_f2_scope_note_qual ((void (*)(void)) sift_vtbl_f2_scope_host_pg_testing[7])
-extern void sift_f2_scope_note(const char *mode, bool built);
-#define sift_f2_scope_note_validated ((void (*)(void)) sift_vtbl_f2_scope_host_pg_testing[8])
-#define sift_f2_scope_note_map_sort_put ((void (*)(void)) sift_vtbl_f2_scope_host_pg_testing[6])
+#define sift_f2_scope_note_qual ((void (*)(void)) sift_vtbl_f2_scope_host_pg_testing[5])
+#define sift_f2_scope_note_validated ((void (*)(void)) sift_vtbl_f2_scope_host_pg_testing[6])
+#define sift_f2_scope_note_map_sort_put ((void (*)(void)) sift_vtbl_f2_scope_host_pg_testing[4])
 #define SIFT_SCOPE_NOTE_VALIDATED() sift_f2_scope_note_validated()
 #define SIFT_SCOPE_NOTE_MAP_SORT_PUT() sift_f2_scope_note_map_sort_put()
 #else

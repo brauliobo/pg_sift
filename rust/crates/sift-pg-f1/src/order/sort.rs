@@ -250,5 +250,5 @@ impl<'c> MergeSorter<'c> {
 fn wait_after_spill() -> Result<(), SiftError> {
     const COL_SORT_SPILL: c_int = 19;
     // SAFETY: waits on the backend thread until the test lets it go on.
-    Ok(sift_pg_base::pg::guard(|| unsafe { sift_pg_base::pg::externs::sift_test_phase_wait(COL_SORT_SPILL) })?)
+    Ok(sift_pg_base::pg::externs::test_phase_wait(COL_SORT_SPILL)?)
 }

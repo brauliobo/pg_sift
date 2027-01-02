@@ -57,39 +57,37 @@ impl<'r> PagePatch<'r> {
         let log = self.log.as_mut_ptr().cast();
         let (mut before, mut after) = (core::ptr::null_mut(), core::ptr::null_mut());
         let mut registered = false;
-        for page in 0..self.pages {
-            let mut other = 0;
-            // SAFETY: the record has this page.
-            call_host(|err| unsafe {
-                storage::sift_f2s_pg_buffer_get_block_number(
-                    page,
-                    log,
-                    &raw mut after,
-                    &raw mut before,
-                    &raw mut other,
-                    err,
-                )
-            })?;
-            registered = other as u32 == block;
-            if registered {
-                break;
+        // SAFETY: the record has started and keeps buffers locked until finished or dropped.
+        unsafe {
+            for page in 0..self.pages {
+                let mut other = 0;
+                call_host(|err| {
+                    storage::sift_f2s_pg_buffer_get_block_number(
+                        page,
+                        log,
+                        &raw mut after,
+                        &raw mut before,
+                        &raw mut other,
+                        err,
+                    )
+                })?;
+                registered = other as u32 == block;
+                if registered {
+                    break;
+                }
             }
-        }
-        if !registered {
-            // SAFETY: the record has started, and it raises for more pages than it can hold.
-            call_host(|err| unsafe {
-                let (rel, block) = (self.rel.as_ptr(), u64::from(block));
-                storage::sift_f2s_pg_xlog_register(log, rel, block, &raw mut after, &raw mut before, err)
-            })?;
-            self.pages += 1;
-            // SAFETY: the name is a string.
-            if unsafe { super::reads::sift_f2s_pg_test_dsm_fail(c"scope_flip".as_ptr()) } != 0 {
-                // SAFETY: the function only raises.
-                call_host(|err| unsafe { super::access::sift_f2s_pg_error_flip_page(err) })?;
+            if !registered {
+                call_host(|err| {
+                    let (rel, block) = (self.rel.as_ptr(), u64::from(block));
+                    storage::sift_f2s_pg_xlog_register(log, rel, block, &raw mut after, &raw mut before, err)
+                })?;
+                self.pages += 1;
+                if super::reads::sift_f2s_pg_test_dsm_fail(c"scope_flip".as_ptr()) != 0 {
+                    call_host(|err| super::access::sift_f2s_pg_error_flip_page(err))?;
+                }
             }
+            Ok(PatchedPage { before: &*before.cast(), after: &mut *after.cast() })
         }
-        // SAFETY: the record keeps the buffer locked and owns the copy, until it is finished or dropped.
-        Ok(unsafe { PatchedPage { before: &*before.cast(), after: &mut *after.cast() } })
     }
     fn finish(mut self) -> Result<(), SiftError> {
         let log = self.log.as_mut_ptr().cast();

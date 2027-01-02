@@ -47,7 +47,6 @@ contain_agg_clause
 contain_leaked_vars
 contain_var_clause
 contain_window_function
-cstring_to_text
 cstring_to_text_with_len
 datumCopy
 dsa_get_address
@@ -562,7 +561,6 @@ sift_tbl_f2_pg_log
 sift_tbl_init
 sift_tbl_leaf_q
 sift_tbl_ops
-sift_test_phase_wait
 sift_test_wait
 sift_tgv_clear_slot
 sift_tgv_store_min_tuple

@@ -95,7 +95,7 @@ fn sift_pg_w4_maint_mem_budget() -> u64 {
     crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 1) as u64
 }
 #[cfg(feature = "testing")]
-use crate::pg::externs::sift_f2_scope_note;
+use crate::scope::store::pg::test_sql::sift_rs_f2b_scope_note;
 fn handoff_plan_fill(plan: &mut HandoffLayout, out: &CLineageHandoffOut) {
     plan.new_nparts = out.new_nparts;
     plan.new_total_g = out.new_total_g;
@@ -340,7 +340,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 {
                     super::stats_test::sift_f2_scope_note_metadata_swap();
                     super::stats_test::sift_f2_scope_note_lineage_replay(u64::from(plan.layout.nproduced_added));
-                    sift_f2_scope_note(c"handoff".as_ptr(), false);
+                    sift_rs_f2b_scope_note(c"handoff".as_ptr().as_ref(), false);
                 }
             }
             sift_f2s_lineage_plan_free(&mut plan);
