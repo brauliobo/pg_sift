@@ -135,9 +135,9 @@ pub(crate) fn scan_shell_alloc<'a>(
         let p = raw.cast::<u8>();
         wr_at(p, pg_layout().scan_rel, rel.as_ptr().cast::<c_void>());
         wr_at(p, pg_layout().scan_snapshot, sn.as_ptr());
-        p.add(pg_layout().scan_nkeys).cast::<c_int>().write_unaligned(nkeys);
+        wr_at(p, pg_layout().scan_nkeys, nkeys);
         wr_at(p, pg_layout().scan_key, key.map_or(ptr::null_mut(), PgRef::as_ptr));
-        p.add(pg_layout().scan_rs_flags).cast::<u32>().write_unaligned(flags);
+        wr_at(p, pg_layout().scan_rs_flags, flags);
         wr_at(p, pg_layout().scan_rs_parallel, parallel.map_or(ptr::null_mut(), PgRef::as_ptr));
         wr_at(p, pg_layout().f2_scan_ops, &raw const crate::f2::ops_vtable::sift_tbl_v2_ops);
         wr_at(p, pg_layout().f2_scan_rs, rs.as_ptr());
@@ -179,9 +179,10 @@ pub fn fill_slot_missing_attrs(
         return Ok(());
     }
     let lim = (chk.natts as i32).min(store.natts);
+    let att_first = store.slices().att_first;
     unsafe {
         for a in 1..=lim {
-            let lf = *store.att_first.add(a as usize);
+            let lf = att_first[a as usize];
             if lf >= 0
                 && *map.phys_col.add(lf as usize) < 0
                 && sift_col_delta_find_row(gm.map_or(ptr::null(), ptr::from_ref), a as i16, row).is_null()
@@ -367,7 +368,7 @@ pub fn datum_from_bytes(
             return Ok(bare.datum);
         }
     }
-    let al = match unsafe { *att.cast::<u8>().add(pg_layout().att_align) } {
+    let al = match unsafe { rd_at::<u8>(att, pg_layout().att_align) } {
         b'd' => 8usize,
         b'i' => 4,
         b's' => 2,

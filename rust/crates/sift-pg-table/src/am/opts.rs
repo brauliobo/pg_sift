@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
                 }
                 2 => {
                     crate::f2::defaults_paths::sift_rs_tbl_f2_paths_check_opt(rel, rel.oid(), Some(value))?;
-                    sift_tbl_f2_paths_changed(rel.as_ptr());
+                    sift_tbl_f2_paths_changed(Some(rel));
                 }
                 5 if value != c"off" => {
                     if let Some(msg) = validate_scope_opt(value, rel)? {
@@ -271,6 +271,10 @@ pub extern "C" fn sift_tbl_f2_option_names_array() -> usize {
 }
 pub extern "C" fn sift_tbl_f1_option_names() -> usize {
     option_names_array(sift_table_f1::options::OPTION_NAMES)
+}
+fn push_key_col(st: &mut CSiftF2Store, col: u16, flags: u8) {
+    let i = st.nkey as usize;
+    (st.spec.sort_flags[i], st.key_cols[i], st.nkey) = (flags, col, st.nkey + 1);
 }
 pub unsafe extern "C" fn sift_tbl_f2_load_options(
     rel: *mut HostRel,
@@ -370,19 +374,15 @@ pub extern "C" fn sift_tbl_f2_apply_key_order(rel: Option<&HostRel>, store: Opti
             if spec.is_empty() || spec == "auto" {
                 if st.nscopes > 0 {
                     let sc = &*st.scopes.cast::<CScopeDecl>();
-                    let attno = i64::from(*st.leaf_attno.add(sc.member_leaf as usize));
+                    let attno = i64::from(st.slices().leaf_attno[sc.member_leaf as usize]);
                     let ai = crate::f2::leaf_fast::attribute(attno, &*rel, None)?;
                     if sift_f2s_pair_types(ai.typid as u32, INT8OID)
-                        && (*st.kinds.add(sc.member_leaf as usize) == SIFT_CELL_INT as i32
+                        && (st.slices().kinds[sc.member_leaf as usize] == SIFT_CELL_INT as i32
                             || sift_f2_attr_lossless_str(ptr::from_mut(st).cast(), ai.attr))
                     {
-                        st.spec.sort_flags[st.nkey as usize] = 0;
-                        st.key_cols[st.nkey as usize] = sc.member_leaf as u16;
-                        st.nkey += 1;
+                        push_key_col(st, sc.member_leaf as u16, 0);
                         if sc.time_leaf >= 0 && sc.time_leaf != sc.member_leaf {
-                            st.spec.sort_flags[st.nkey as usize] = 0;
-                            st.key_cols[st.nkey as usize] = sc.time_leaf as u16;
-                            st.nkey += 1;
+                            push_key_col(st, sc.time_leaf as u16, 0);
                         }
                         return Ok(());
                     }
@@ -393,9 +393,7 @@ pub extern "C" fn sift_tbl_f2_apply_key_order(rel: Option<&HostRel>, store: Opti
                     let ai = crate::f2::leaf_fast::attribute(first_pk, &*rel, None)?;
                     let typ = ai.typid as u32;
                     if ai.usable != 0 && ai.property != 0 && typ != FLOAT4OID && typ != FLOAT8OID {
-                        st.spec.sort_flags[st.nkey as usize] = 0;
-                        st.key_cols[st.nkey as usize] = *st.att_first.add(first_pk as usize) as u16;
-                        st.nkey += 1;
+                        push_key_col(st, st.slices().att_first[first_pk as usize] as u16, 0);
                         return Ok(());
                     }
                 }
@@ -404,9 +402,7 @@ pub extern "C" fn sift_tbl_f2_apply_key_order(rel: Option<&HostRel>, store: Opti
                     let ai = crate::f2::leaf_fast::attribute(c, &*rel, None)?;
                     let t = ai.typid as u32;
                     if ai.usable != 0 && (t == DATEOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID) {
-                        st.spec.sort_flags[st.nkey as usize] = 0;
-                        st.key_cols[st.nkey as usize] = *st.att_first.add(c as usize) as u16;
-                        st.nkey += 1;
+                        push_key_col(st, st.slices().att_first[c as usize] as u16, 0);
                         return Ok(());
                     }
                 }
@@ -460,7 +456,7 @@ fn check_key_order_items(
             let missing = att <= 0
                 || match store.as_deref() {
                     None => !has_leaf,
-                    Some(st) => att as usize > st.natts as usize || *st.att_first.add(att as usize) < 0,
+                    Some(st) => st.slices().att_first.get(att as usize).is_none_or(|&lf| lf < 0),
                 };
             if missing {
                 return Err(raise_pg_err(
@@ -471,9 +467,7 @@ fn check_key_order_items(
                 ));
             }
             if let Some(st) = store.as_deref_mut() {
-                st.spec.sort_flags[st.nkey as usize] = item.flags;
-                st.key_cols[st.nkey as usize] = *st.att_first.add(att as usize) as u16;
-                st.nkey += 1;
+                push_key_col(st, st.slices().att_first[att as usize] as u16, item.flags);
             }
             pfree(item.name.cast());
         }

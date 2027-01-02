@@ -157,8 +157,12 @@ fn cdf_table_fallback(
         let store_ref = sift_pg_base::pg::borrow::PgRef::from_raw(store_p)
             .ok_or_else(|| SiftError::invariant("missing TID store"))?;
         let allocator = TidAllocator::new(rel, store)?;
+        let items = opt_slice(cd.items, cd.n.max(0) as usize);
+        let sort_cols = opt_slice(store.spec.sort_cols, (store.spec.nsort.max(0) as usize).min(SIFT_BOUND_COMPS));
+        let (leaf_attnos, att_first, scales) =
+            (store.slices().leaf_attno, store.slices().att_first, store.slices().scales);
         for &index in &ord[lo as usize..] {
-            let it = &*cd.items.add(index as usize);
+            let it = &items[index as usize];
             if it.rec.is_null() {
                 continue;
             }
@@ -190,15 +194,13 @@ fn cdf_table_fallback(
                 drop(held);
                 crate::leaf::cd_flush_bag_copy_slot(fs, vs)?;
                 let attrs = slot_get_all_attrs(vs, store.natts)?;
-                let ok;
-                let nks = (store.spec.nsort.max(0) as usize).min(SIFT_BOUND_COMPS);
-                if nks == 0 {
-                    ok = row_key(&store.spec, &[], Some(ct))?;
+                let ok = if sort_cols.is_empty() {
+                    row_key(&store.spec, &[], Some(ct))?
                 } else {
                     let mut kc = vec![CSiftCell::default(); ncols];
-                    for i in 0..nks {
-                        let l = usize::from(*store.spec.sort_cols.add(i));
-                        let a = c_int::from(*store.leaf_attno.add(l));
+                    for &sc in sort_cols {
+                        let l = usize::from(sc);
+                        let a = c_int::from(leaf_attnos[l]);
                         let au = (a - 1) as usize;
                         let datum = attrs.datum(au);
                         kc[l].isnull = datum.is_none();
@@ -206,10 +208,11 @@ fn cdf_table_fallback(
                             cell_of_datum(None, store, Some(vs), a as u32, value, &mut kc[l])?;
                         }
                     }
-                    ok = row_key(&store.spec, &kc, Some(ct))?;
-                }
-                let mut p: *const u8 = it.rec.add(size_of::<CSiftColDeltaEntryHdr>());
-                let end: *const u8 = it.rec.add(usize::from(h.rec_bytes));
+                    row_key(&store.spec, &kc, Some(ct))?
+                };
+                let rec = opt_slice(it.rec, usize::from(h.rec_bytes));
+                let mut p = rec[size_of::<CSiftColDeltaEntryHdr>()..].as_ptr();
+                let end = rec.as_ptr_range().end;
                 for _ in 0..h.ncols {
                     let mut pt: CSiftColDeltaPatch = FromZeros::new_zeroed();
                     p = sift_col_delta_decode_col(p, end, ptr::from_mut(&mut pt));
@@ -222,8 +225,8 @@ fn cdf_table_fallback(
                         if (pt.flags & SIFT_CDCOL_IS_NULL) != 0 {
                             attrs.set_datum(au, None);
                         } else {
-                            let lf = *store.att_first.add(a as usize);
-                            let sc = if lf >= 0 { *store.scales.add(lf as usize) } else { 0 };
+                            let lf = att_first[a as usize];
+                            let sc = if lf >= 0 { scales[lf as usize] } else { 0 };
                             let kind = c_int::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1);
                             let val =
                                 crate::leaf::cd_slot_patch_datum(rel, a as u32, store, kind, sc, &pt, rcx.mcxt())?;

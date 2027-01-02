@@ -96,8 +96,7 @@ impl RewriteBatch {
     }
 
     fn publish(&mut self) -> Result<bool, PgError> {
-        // SAFETY: the batch is open.
-        Ok(guard(|| unsafe { sift_compact_batch_publish(&mut self.raw) })??)
+        Ok(guard(|| sift_compact_batch_publish(&mut self.raw))??)
     }
 
     /// Frees what the batch holds. A cancel must not stop this halfway.
@@ -186,9 +185,8 @@ impl F2VacStageHost for Stage<'_, '_> {
         if entry.part_id != candidate.part_id || entry.key_lo != candidate.key_lo || entry.nparts == 0 {
             return Ok(StageStart::NothingToDo);
         }
-        // SAFETY: the table is open.
         if has_column_updates(&entry)
-            || guard(|| unsafe { sift_f2s_lineage_has_consumers(table.rel.handle()) })?
+            || guard(|| sift_f2s_lineage_has_consumers(table.rel.handle()))?
             || (entry.total_dead > 0 && table.needs_bridge()?)
         {
             return Ok(StageStart::NotPossible);

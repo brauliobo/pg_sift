@@ -376,6 +376,33 @@ pub struct CSiftF2Store {
     pub host_data: *mut c_void,
 }
 #[cfg(feature = "host-pg")]
+#[derive(Copy, Clone, Debug)]
+pub struct StoreSlices<'a> {
+    pub att_first: &'a [c_int],
+    pub leaf_attno: &'a [i16],
+    pub kinds: &'a [i32],
+    pub hints: &'a [u8],
+    pub scales: &'a [u8],
+    pub path_def: &'a [crate::types::CColDef],
+}
+#[cfg(feature = "host-pg")]
+impl CSiftF2Store {
+    #[inline]
+    pub fn slices(&self) -> StoreSlices<'_> {
+        let ncols = self.ncols.max(0) as usize;
+        unsafe {
+            StoreSlices {
+                att_first: sift_pg_base::guard::opt_slice(self.att_first, (self.natts.max(0) as usize) + 1),
+                leaf_attno: sift_pg_base::guard::opt_slice(self.leaf_attno, ncols),
+                kinds: sift_pg_base::guard::opt_slice(self.kinds, ncols),
+                hints: sift_pg_base::guard::opt_slice(self.hints, ncols),
+                scales: sift_pg_base::guard::opt_slice(self.scales, ncols),
+                path_def: sift_pg_base::guard::opt_slice(self.path_def, ncols),
+            }
+        }
+    }
+}
+#[cfg(feature = "host-pg")]
 impl sift_pg_base::pg::Held for CSiftF2Store {
     const KIND: &'static str = "column store";
 }

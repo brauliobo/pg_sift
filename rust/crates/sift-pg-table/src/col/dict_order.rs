@@ -244,8 +244,8 @@ pub unsafe extern "C" fn sift_cdict_match(
 }
 pub unsafe extern "C" fn sift_cdict_str(d: *const SiftCDictC, code: u32, len: *mut u32) -> *const c_char {
     unsafe {
-        let dr = &*d;
-        *len = cdict_len(dr, code);
-        dr.bytes.add(*dr.off.add(code as usize) as usize).cast::<c_char>()
+        let b = CDictView::from_ref(&*d).entry_bytes(code);
+        *len = b.len() as u32;
+        b.as_ptr().cast::<c_char>()
     }
 }

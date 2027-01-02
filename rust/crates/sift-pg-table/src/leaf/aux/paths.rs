@@ -118,12 +118,20 @@ pub fn pth_add_leaves_try(
     n: c_int,
 ) -> Result<c_int, SiftError> {
     unsafe {
+        use sift_pg_base::guard::opt_slice_mut;
         let k = sift_col_shred_nleaves(&*store.paths.cast(), a);
         let (_, name) = crate::leaf::def_att_info(rel, a)?;
-        *store.path_first.add(a as usize) = if k > 0 { n } else { -1 };
+        let cap = (n + k).max(0) as usize;
+        opt_slice_mut(store.path_first, a as usize + 1)[a as usize] = if k > 0 { n } else { -1 };
+        let path_defs = opt_slice_mut(store.path_def, cap);
+        let leaf_attnos = opt_slice_mut(store.leaf_attno, cap);
+        let kinds = opt_slice_mut(store.kinds, cap);
+        let hints = opt_slice_mut(store.hints, cap);
+        let scales = opt_slice_mut(store.scales, cap);
+        let parents = opt_slice_mut(store.parent, cap);
         for i in 0..k {
             let idx = (n + i) as usize;
-            let d = &mut *store.path_def.add(idx);
+            let d = &mut path_defs[idx];
             sift_col_shred_leaf(&*store.paths.cast(), a, i, &mut *ptr::from_mut(d).cast());
             let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(store.cx);
             let mut eb = SiftErrBuf::default();
@@ -136,17 +144,16 @@ pub fn pth_add_leaves_try(
             d.attno = a as i16;
             d.name = dup_name;
             d.parent = if d.parent < 0 { -1 } else { (n as i16) + d.parent };
-            *store.leaf_attno.add(idx) = a as i16;
-            (*store.kinds.add(idx), *store.hints.add(idx)) = column_encoding(&*ptr::from_ref(d).cast());
-            *store.scales.add(idx) = d.scale;
-            *store.parent.add(idx) = d.parent;
+            leaf_attnos[idx] = a as i16;
+            (kinds[idx], hints[idx]) = column_encoding(&*ptr::from_ref(d).cast());
+            scales[idx] = d.scale;
+            parents[idx] = d.parent;
             if d.kind == SIFT_COLK_GROUP {
                 store.has_groups = true;
             }
         }
         if k > 0 {
-            let defs = opt_slice(store.path_def.add(n as usize), k as usize);
-            sift_rs_tbl_f2_paths_distinct(rel, defs, Some(name))?;
+            sift_rs_tbl_f2_paths_distinct(rel, &path_defs[n as usize..cap], Some(name))?;
         }
         Ok(n + k)
     }

@@ -198,29 +198,12 @@ pub use sift_table_f2::f2_leaf_fast_abi_types::{
     DeleteItemMeta, Locator, MarkDeleted, ParseBool, ParseFloat, TableCache,
 };
 pub fn parse_bool(input: &core::ffi::CStr) -> Result<ParseBool, SiftError> {
-    let mut output: ParseBool = Default::default();
-    if let Ok(s) = input.to_str()
-        && let Some(b) = parse_bool_pg(s)
-    {
-        output.value = u64::from(b);
-        output.valid = 1;
-    } else {
-        output.valid = 0;
-    }
-    Ok(output)
+    let val = input.to_str().ok().and_then(parse_bool_pg);
+    Ok(ParseBool { value: val.map_or(0, u64::from), valid: u64::from(val.is_some()) })
 }
 pub fn parse_float(input: &core::ffi::CStr) -> Result<ParseFloat, SiftError> {
-    let mut output: ParseFloat = Default::default();
-    if let Ok(s) = input.to_str()
-        && let Ok(d) = s.trim().parse::<f64>()
-        && d.is_finite()
-    {
-        output.bits = d.to_bits();
-        output.valid = 1;
-        return Ok(output);
-    }
-    output.valid = 0;
-    Ok(output)
+    let val = input.to_str().ok().and_then(|s| s.trim().parse::<f64>().ok()).filter(|d| d.is_finite());
+    Ok(ParseFloat { bits: val.map_or(0, f64::to_bits), valid: u64::from(val.is_some()) })
 }
 #[derive(Debug, Default)]
 pub struct TblAttribute {
@@ -236,7 +219,6 @@ pub fn attribute(
     name: Option<&core::ffi::CStr>,
 ) -> Result<TblAttribute, SiftError> {
     unsafe {
-        let mut output: TblAttribute = Default::default();
         let rel = relation.as_ptr();
         let d: *const c_void = rd_at(rel, pg_layout().relation_desc);
         let relid = u64::from(rd_at::<u32>(rel, pg_layout().relation_id));
@@ -248,24 +230,17 @@ pub fn attribute(
         };
         if att > 0 {
             let fa = sys::pg_tupdesc_full_attr(d.cast(), (att - 1) as usize);
-            let dropped = sys::pg_att_isdropped(fa);
-            let gen_ch = rd_at::<u8>(fa, pg_layout().att_generated);
-            let virt = gen_ch == b'v';
-            let byval = sys::pg_att_byval(fa);
-            let typid = sys::pg_att_type(fa);
-            output.number = i64::from(att);
-            output.attr = fa as *mut _;
-            output.usable = u64::from(!dropped && !virt);
-            output.property = u64::from(if by_name { virt } else { byval });
-            output.typid = u64::from(typid);
+            let (dropped, virt) = (sys::pg_att_isdropped(fa), rd_at::<u8>(fa, pg_layout().att_generated) == b'v');
+            Ok(TblAttribute {
+                number: i64::from(att),
+                attr: fa as *mut _,
+                usable: u64::from(!dropped && !virt),
+                property: u64::from(if by_name { virt } else { sys::pg_att_byval(fa) }),
+                typid: u64::from(sys::pg_att_type(fa)),
+            })
         } else {
-            output.number = i64::from(att);
-            output.attr = ptr::null_mut();
-            output.usable = 0;
-            output.property = 0;
-            output.typid = 0;
+            Ok(TblAttribute { number: i64::from(att), ..Default::default() })
         }
-        Ok(output)
     }
 }
 pub fn locator(relation: &sift_abi::HostRel) -> Result<Locator, SiftError> {
@@ -279,17 +254,17 @@ pub fn locator(relation: &sift_abi::HostRel) -> Result<Locator, SiftError> {
     }
 }
 pub fn delete_item_meta(index: usize, state: &sift_abi::handles::TmIndexDeleteOp) -> Result<DeleteItemMeta, SiftError> {
+    let l = pg_layout();
     unsafe {
-        let deltids: *const u8 = rd_at(state, pg_layout().del_tids);
-        let d_p = deltids.add(index * pg_layout().size_tm_indexdelete);
-        let tid = rd_at::<CItemPointerData>(d_p, pg_layout().del_tid);
-        let id = rd_at::<u16>(d_p, pg_layout().del_id) as usize;
-        let status: *const u8 = rd_at(state, pg_layout().del_status);
-        let st_p = status.add(id * pg_layout().size_tm_indexstatus);
+        let deltids: *const u8 = rd_at(state, l.del_tids);
+        let d_off = index * l.size_tm_indexdelete;
+        let tid = rd_at::<CItemPointerData>(deltids, d_off + l.del_tid);
+        let st_off = (rd_at::<u16>(deltids, d_off + l.del_id) as usize) * l.size_tm_indexstatus;
+        let status: *const u8 = rd_at(state, l.del_status);
         Ok(DeleteItemMeta {
             tid: ((u64::from(tid.block())) << 16) | u64::from(tid.ip_posid),
-            known: rd_at::<bool>(st_p, pg_layout().status_known),
-            freespace: i32::from(rd_at::<u16>(st_p, pg_layout().status_space)),
+            known: rd_at::<bool>(status, st_off + l.status_known),
+            freespace: i32::from(rd_at::<u16>(status, st_off + l.status_space)),
         })
     }
 }
@@ -300,19 +275,17 @@ pub fn mark_deleted(
     input_xmax: u64,
     current: u64,
 ) -> Result<MarkDeleted, SiftError> {
+    let l = pg_layout();
     unsafe {
-        let mut output: MarkDeleted = Default::default();
         let ds = ptr::from_mut(state);
-        let deltids: *const u8 = rd_at(ds, pg_layout().del_tids);
-        let id = rd_at::<u16>(deltids.add(index * pg_layout().size_tm_indexdelete), pg_layout().del_id) as usize;
-        let status: *mut u8 = rd_at(ds, pg_layout().del_status);
-        let kd_p = status.add(id * pg_layout().size_tm_indexstatus + pg_layout().status_known);
-        let kd = (*kd_p != 0) || (dead != 0);
-        *kd_p = u8::from(kd);
+        let deltids: *const u8 = rd_at(ds, l.del_tids);
+        let id = rd_at::<u16>(deltids, index * l.size_tm_indexdelete + l.del_id) as usize;
+        let status: *mut u8 = rd_at(ds, l.del_status);
+        let k_off = id * l.size_tm_indexstatus + l.status_known;
+        let kd = (rd_at::<u8>(status, k_off) != 0) || (dead != 0);
+        wr_at(status, k_off, u8::from(kd));
         let (xmax, cur) = (input_xmax as u32, current as u32);
-        output.known = u64::from(kd);
-        output.newer = u64::from(cur == 0 || sift_abi::xid::xid_follows(xmax, cur));
-        Ok(output)
+        Ok(MarkDeleted { known: u64::from(kd), newer: u64::from(cur == 0 || sift_abi::xid::xid_follows(xmax, cur)) })
     }
 }
 pub fn set_delete_count(count: i32, state: &mut sift_abi::handles::TmIndexDeleteOp) {

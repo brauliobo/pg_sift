@@ -135,7 +135,7 @@ pub(crate) fn rel_natts(rel: &HostRel) -> Result<c_int, SiftError> {
     Ok(crate::f2::pg::rel_natts_host(rel.as_ptr())? as i32)
 }
 fn leaf_is_path(s: &CSiftF2Store, leaf: c_int) -> bool {
-    !s.path_def.is_null() && !unsafe { (*s.path_def.add(leaf as usize)).path }.is_null()
+    !s.path_def.is_null() && s.slices().path_def.get(leaf as usize).is_some_and(|d| !d.path.is_null())
 }
 fn paths_missing(store: &CSiftF2Store, phys: &[i16]) -> bool {
     phys.iter().enumerate().any(|(c, &column)| column < 0 && leaf_is_path(store, c as i32))
@@ -272,13 +272,13 @@ pub fn def_build_col_remap_try<'a>(
             let defaults = Defaults(&mut *pd);
             let entries = sift_pg_base::guard::opt_slice_mut(defaults.0.e, defaults.0.n.max(0) as usize);
             for e in entries {
-                let lf =
-                    if c_int::from(e.attnum) <= store.natts { *store.att_first.add(e.attnum as usize) } else { -1 };
+                let sl = store.slices();
+                let lf = sl.att_first.get(e.attnum as usize).copied().unwrap_or(-1);
                 if e.isnull
                     || lf < 0
                     || *m.phys_col.add(lf as usize) < 0
                     || *m.phys_kind.add(lf as usize) != SIFT_CELL_INT as u8
-                    || *store.kinds.add(lf as usize) != SIFT_CELL_STR as i32
+                    || sl.kinds[lf as usize] != SIFT_CELL_STR as i32
                     || (e.kind != SIFT_DEFAULT_INT
                         && (e.kind != SIFT_DEFAULT_STR
                             || !plain_varlena(sift_pg_base::guard::opt_slice(e.s, e.slen as usize))))
@@ -337,7 +337,7 @@ pub fn def_build_col_remap_try<'a>(
         let cur_n = usize::from(m.cur_ncols);
         let phys = sift_pg_base::guard::opt_slice(m.phys_col, cur_n);
         let kinds = sift_pg_base::guard::opt_slice(m.phys_kind, cur_n);
-        let current = sift_pg_base::guard::opt_slice(store.kinds, cur_n);
+        let current = &store.slices().kinds[..cur_n];
         let mut scales: Option<&mut [i16]> = None;
 
         for (c, &column) in phys.iter().enumerate() {

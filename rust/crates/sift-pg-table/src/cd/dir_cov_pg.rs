@@ -167,47 +167,47 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
     max_xid: u64,
 ) {
     unsafe {
-        let data = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);
-        let h = &mut *data.cast::<CSiftColDeltaDirHdr>();
+        let bytes = &mut *page.cast::<[u8; BLCKSZ]>();
+        let (hdr_b, ent_b) = bytes[SIFT_PAGE_DATA_OFFSET..].split_at_mut(size_of::<CSiftColDeltaDirHdr>());
+        let h = &mut *hdr_b.as_mut_ptr().cast::<CSiftColDeltaDirHdr>();
         if h.total_delta_pages != expect_prev_total
             || n <= 0
             || h.nentries.saturating_add(n as u32) > SIFT_CDDIR_MAX_ENTRIES
         {
             let mut eb = SiftErrBuf::default();
-            let msg = b"CDDIR append batch exceeds page bounds";
-            eb.set_msg(msg);
+            eb.set_msg(b"CDDIR append batch exceeds page bounds");
             eb.status = SiftStatus::ErrInvariant as u32;
             sift_pg_raise_status(ptr::null_mut(), SiftStatus::ErrInvariant, &eb);
         }
-        let existing = opt_slice(data.add(size_of::<CSiftColDeltaDirHdr>()).cast(), h.nentries as usize);
+        let existing = opt_slice(ent_b.as_ptr().cast(), h.nentries as usize);
         upgrade_dir_mask(h, existing);
         let slice = sift_pg_base::guard::opt_slice(ents, n.max(0) as usize);
         for e in slice {
             h.chain_mask |= cd_chain_mask(e.attnum_bloom);
         }
-        let dst = data
-            .add(size_of::<CSiftColDeltaDirHdr>() + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>())
+        let dst = ent_b[(h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>()..]
+            .as_mut_ptr()
             .cast::<CSiftColDeltaDirEntry>();
         sift_pg_base::guard::copy_opt(ents, dst, slice.len());
         h.nentries += slice.len() as u32;
         h.total_delta_pages += slice.len() as u32;
         widen_xids(h, min_xid, max_xid);
         let used = size_of::<CSiftColDeltaDirHdr>() + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>();
-        seal_used(&mut *page.cast(), used);
+        seal_used(bytes, used);
     }
 }
 pub extern "C" fn sift_cddir_page_widen_last(page: Option<&mut [u8; BLCKSZ]>, b: Option<&CSiftColDeltaBatch>) {
     let (Some(page), Some(b)) = (page, b) else { return };
     crate::leaf::cd_fold::cd_phase_visit(29);
     unsafe {
-        let data = page[SIFT_PAGE_DATA_OFFSET..].as_mut_ptr();
-        let h = &mut *data.cast::<CSiftColDeltaDirHdr>();
-        let existing = opt_slice(data.add(size_of::<CSiftColDeltaDirHdr>()).cast(), h.nentries as usize);
+        let (hdr_b, ent_b) = page[SIFT_PAGE_DATA_OFFSET..].split_at_mut(size_of::<CSiftColDeltaDirHdr>());
+        let h = &mut *hdr_b.as_mut_ptr().cast::<CSiftColDeltaDirHdr>();
+        let existing = opt_slice(ent_b.as_ptr().cast(), h.nentries as usize);
         upgrade_dir_mask(h, existing);
         h.chain_mask |= cd_chain_mask(b.attnum_bloom);
-        let last_ptr =
-            data.add(size_of::<CSiftColDeltaDirHdr>()).cast::<CSiftColDeltaDirEntry>().add((h.nentries - 1) as usize);
-        let last = &mut *last_ptr;
+        let last = &mut *ent_b[((h.nentries - 1) as usize) * size_of::<CSiftColDeltaDirEntry>()..]
+            .as_mut_ptr()
+            .cast::<CSiftColDeltaDirEntry>();
         if last.part_gen != b.part_gen {
             last.part_gen = 0;
         }
@@ -252,8 +252,8 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
         if used < size_of::<CSiftColDeltaDirHdr>() || !page_sum_ok(bytes) {
             return ERR_CSUM.as_ptr();
         }
-        let dp = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);
-        let h = &*dp.cast::<CSiftColDeltaDirHdr>();
+        let dp = &bytes[SIFT_PAGE_DATA_OFFSET..];
+        let h = &*dp.as_ptr().cast::<CSiftColDeltaDirHdr>();
         let v2 = h.version == SIFT_CDDIR_VER_V2 && (h.flags & SIFT_CDDIR_HAS_COV) != 0;
         if h.magic != SIFT_CDDIR_MAGIC
             || (!v2
@@ -281,10 +281,8 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
             return ERR_DEPTH.as_ptr();
         }
         let prefix = cddir_prefix(h);
-        let ents = {
-            let ptr: *const CSiftColDeltaDirEntry = dp.add(size_of::<CSiftColDeltaDirHdr>()).cast();
-            opt_slice(ptr, h.nentries as usize)
-        };
+        let ents: &[CSiftColDeltaDirEntry] =
+            opt_slice(dp[size_of::<CSiftColDeltaDirHdr>()..].as_ptr().cast(), h.nentries as usize);
         for e in ents {
             if (cd_chain_mask(e.attnum_bloom) & !prefix) != 0 {
                 return ERR_MASK.as_ptr();

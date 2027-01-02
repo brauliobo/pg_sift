@@ -94,8 +94,8 @@ unsafe extern "C" fn cdi_read_dir_cb(c: *mut c_void, b: u32, dst: *mut c_char) -
             cdi_read_typed_rs(d, SIFT_PT_COL_DELTA_DIR, b, &mut *dst.cast(), false)
         });
         if !d.head_mask.is_null() {
-            let h_fl = dst.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>().read_unaligned();
-            let h_cm = dst.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>().read_unaligned();
+            let h_fl: u16 = crate::types::rd_at(dst, SIFT_PAGE_HDR_SIZE + 6);
+            let h_cm: u32 = crate::types::rd_at(dst, SIFT_PAGE_HDR_SIZE + 28);
             *d.head_mask = if (h_fl & SIFT_CDDIR_CHAIN_MASK) != 0 { h_cm } else { u32::MAX };
             d.head_mask = ptr::null_mut();
         }
@@ -366,18 +366,19 @@ pub fn cdi_plan_try(
         let new = slot_get_all_attrs(nw_sl, store.natts)?;
         let (mut nc, mut live) = (0i32, 0i32);
         let (mut hi, mut hs, mut hp, mut ov) = (false, false, false, false);
+        let sl = store.slices();
         let t0 = if store.spec.time_cols[0] > 0 {
-            c_int::from(*store.leaf_attno.add((store.spec.time_cols[0] - 1) as usize))
+            c_int::from(sl.leaf_attno[(store.spec.time_cols[0] - 1) as usize])
         } else {
             0
         };
         let t1 = if store.spec.time_cols[1] > 0 {
-            c_int::from(*store.leaf_attno.add((store.spec.time_cols[1] - 1) as usize))
+            c_int::from(sl.leaf_attno[(store.spec.time_cols[1] - 1) as usize])
         } else {
             0
         };
         for a in 1..=store.natts {
-            let lf = *store.att_first.add(a as usize);
+            let lf = sl.att_first[a as usize];
             if lf >= 0 {
                 live += 1;
             }
@@ -418,7 +419,7 @@ pub fn cdi_plan_try(
             if (nc as usize) < SIFT_COL_DELTA_MAX_COLS_PER_REC && !ov {
                 let c = &mut plan.cols[nc as usize];
                 c.attnum = a as i16;
-                c.kind = (*store.kinds.add(lf as usize)) as u32;
+                c.kind = sl.kinds[lf as usize] as u32;
                 c.cell = cell;
                 c.key_absent = false;
                 c.group_replace = false;

@@ -11,7 +11,7 @@ storage StorageHost;
 rs_unsafe fn pg_free(p: *mut c_void);
 rs_unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx);
 rs_unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx);
-rs_unsafe fn sift_cd_pg_delta_changes(map: Option<&crate::types::CSiftColDeltaPartMap>, g: u32) -> Option<&CSiftColDeltaGranMap>;
+rs_safe fn sift_cd_pg_delta_changes(map: Option<&crate::types::CSiftColDeltaPartMap>, g: u32) -> Option<&CSiftColDeltaGranMap>;
 rs_safe fn sift_cdi_fallback(
     index: &HostRel,
     st: Option<&mut crate::types::CTxnStage>,
@@ -103,7 +103,7 @@ c_unsafe fn sift_f2_time_window(
     npreds: c_int,
     w: *mut CF2TimeWin,
 ) -> bool;
-rs_unsafe fn sift_f2_validation_heap_blocks(heap: &HostRel) -> Result<u64, sift_host::SiftError>;
+rs_safe fn sift_f2_validation_heap_blocks(heap: &HostRel) -> Result<u64, sift_host::SiftError>;
 rs_unsafe fn sift_f2d_pdel_idx_has(px: *const c_void, tid: u64) -> bool;
 rs_safe fn sift_f2d_read_next_fxid() -> u64;
 rs_safe fn sift_granule_state_digest_col_patch(

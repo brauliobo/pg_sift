@@ -53,7 +53,7 @@ fn ids_hash(ids: &[CSiftPartColIdentity]) -> u32 {
     sift_pg_base::hash::hash_bytes(&bytes)
 }
 fn leaf_is_path(s: &CSiftF2Store, leaf: usize) -> bool {
-    !s.path_def.is_null() && !unsafe { opt_slice(s.path_def, leaf + 1)[leaf].path }.is_null()
+    !s.path_def.is_null() && s.slices().path_def.get(leaf).is_some_and(|d| !d.path.is_null())
 }
 fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<(), SiftError> {
     unsafe {
@@ -66,23 +66,30 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
         let paths = resolved_paths(&*rel, prid, 0, None)?;
         let plc = pth_leaf_count_try(rel, st, paths.as_deref())?;
         let cap = (natts + plc).max(1) as usize;
-        st.att_first = cx.alloc_zeroed_slice(natts as usize + 1)?.as_mut_ptr();
-        st.leaf_attno = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
-        st.kinds = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
-        st.hints = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
-        st.scales = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
+        let (att_first_buf, leaf_attno_buf, kinds_buf, hints_buf, scales_buf) = (
+            cx.alloc_zeroed_slice(natts as usize + 1)?,
+            cx.alloc_zeroed_slice(cap)?,
+            cx.alloc_zeroed_slice(cap)?,
+            cx.alloc_zeroed_slice(cap)?,
+            cx.alloc_zeroed_slice(cap)?,
+        );
+        (st.att_first, st.leaf_attno, st.kinds, st.hints, st.scales) = (
+            att_first_buf.as_mut_ptr(),
+            leaf_attno_buf.as_mut_ptr(),
+            kinds_buf.as_mut_ptr(),
+            hints_buf.as_mut_ptr(),
+            scales_buf.as_mut_ptr(),
+        );
         if !st.paths.is_null() {
-            st.parent = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
+            let parent_buf = cx.alloc_zeroed_slice::<i16>(cap)?;
+            parent_buf.fill(-1);
+            st.parent = parent_buf.as_mut_ptr();
             st.path_def = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
-            st.path_first = cx.alloc_zeroed_slice(natts as usize + 1)?.as_mut_ptr();
-            sift_pg_base::guard::opt_slice_mut(st.parent.cast::<u8>(), cap * size_of::<i16>()).fill(0xFF);
-            sift_pg_base::guard::opt_slice_mut(
-                st.path_first.cast::<u8>(),
-                (natts.max(0) as usize + 1) * size_of::<c_int>(),
-            )
-            .fill(0xFF);
+            let pf_buf = cx.alloc_zeroed_slice::<c_int>(natts as usize + 1)?;
+            pf_buf.fill(-1);
+            st.path_first = pf_buf.as_mut_ptr();
         }
-        *st.att_first = -1;
+        att_first_buf[0] = -1;
         let pk = upg_peek_try(rel)?;
         st.headerless = if pk.status == SIFT_FMT_EMPTY as i32 {
             true
@@ -95,22 +102,22 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
         let x = &mut *tbl_extra(st).get();
         let mut n = 0i32;
         for a in 1..=natts {
-            opt_slice_mut(st.att_first, natts as usize + 1)[a as usize] = -1;
+            att_first_buf[a as usize] = -1;
             let io = crate::f2::pg::attr_layout(rel.as_ptr(), a)?;
             if (io.flags & 1) == 0 {
                 continue;
             }
             let nu = n as usize;
-            opt_slice_mut(st.att_first, natts as usize + 1)[a as usize] = n;
-            opt_slice_mut(st.leaf_attno, cap)[nu] = a as i16;
-            opt_slice_mut(st.kinds, cap)[nu] = io.kind as i32;
+            att_first_buf[a as usize] = n;
+            leaf_attno_buf[nu] = a as i16;
+            kinds_buf[nu] = io.kind as i32;
             if (io.flags & 2) != 0 {
-                opt_slice_mut(st.scales, cap)[nu] = io.scale;
-                opt_slice_mut(st.hints, cap)[nu] = SIFT_CHINT_NUM64;
+                scales_buf[nu] = io.scale;
+                hints_buf[nu] = SIFT_CHINT_NUM64;
             } else if io.typid == FLOAT4OID {
-                opt_slice_mut(st.hints, cap)[nu] = SIFT_CHINT_F4;
+                hints_buf[nu] = SIFT_CHINT_F4;
             } else if st.headerless && io.typid == UUIDOID {
-                opt_slice_mut(st.hints, cap)[nu] = SIFT_CHINT_UUID;
+                hints_buf[nu] = SIFT_CHINT_UUID;
             }
             if io.kind == SIFT_CELL_STR && (io.flags & 8) != 0 {
                 x.has_wide = true;
@@ -126,18 +133,18 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
         sift_rs_tbl_f2_check_ncols(&*rel, n)?;
         st.ncols = n;
         let nu_total = n.max(0) as usize;
-        let mut mk: *mut bool = ptr::null_mut();
+        let mut mk_buf = None;
         for c in 0..nu_total {
-            if leaf_is_path(st, c) {
-                let pdefs = opt_slice(st.path_def, nu_total);
-                if crate::host::sift_f2_def_map_key(&*ptr::from_ref(&pdefs[c]).cast()) {
-                    if mk.is_null() {
-                        mk = cx.alloc_zeroed_slice(nu_total)?.as_mut_ptr();
-                    }
-                    opt_slice_mut(mk, nu_total)[c] = true;
-                }
+            if leaf_is_path(st, c) && crate::host::sift_f2_def_map_key(&*ptr::from_ref(&st.slices().path_def[c]).cast())
+            {
+                let buf = match mk_buf.as_mut() {
+                    Some(b) => b,
+                    None => mk_buf.insert(cx.alloc_zeroed_slice(nu_total)?),
+                };
+                buf[c] = true;
             }
         }
+        let mk = mk_buf.map_or(ptr::null_mut(), |b| b.as_mut_ptr());
         st.spec = FromZeros::new_zeroed();
         st.spec.ncols = n;
         st.spec.kinds = st.kinds;
@@ -146,7 +153,6 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
         st.spec.scales = st.scales;
         st.spec.parent = if st.has_groups { st.parent } else { ptr::null_mut() };
         st.spec.map_key = mk;
-        let att_first = opt_slice(st.att_first, natts as usize + 1);
         let mut t = 0usize;
         for a in 1..=natts {
             if t >= SIFT_MANIFEST_TIME_COLS {
@@ -154,7 +160,7 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
             }
             let io = crate::f2::pg::attr_layout(rel.as_ptr(), a)?;
             if (io.flags & 1) != 0 && sift_rs_f2_ddl_is_time(io.typid) {
-                st.spec.time_cols[t] = att_first[a as usize] + 1;
+                st.spec.time_cols[t] = att_first_buf[a as usize] + 1;
                 st.time_unit[t] = if io.typid == DATEOID { USECS_PER_DAY } else { 1 };
                 t += 1;
             }
@@ -169,10 +175,8 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
         crate::f2::pg::apply_key_order(rel.as_ptr(), ptr::from_mut(st).cast())?;
         st.spec.nsort = st.nkey;
         let mut ids = Vec::with_capacity(nu_total);
-        let st_kinds = opt_slice(st.kinds, nu_total);
-        let st_hints = opt_slice(st.hints, nu_total);
-        let st_scales = opt_slice(st.scales, nu_total);
-        for (c, &attno) in opt_slice(st.leaf_attno, nu_total).iter().enumerate() {
+        let (st_kinds, st_hints, st_scales) = (st.slices().kinds, st.slices().hints, st.slices().scales);
+        for (c, &attno) in st.slices().leaf_attno.iter().enumerate() {
             let io = crate::f2::pg::attr_layout(rel.as_ptr(), attno as i32)?;
             let mut cid = CSiftPartColIdentity {
                 attnum: attno,
@@ -242,11 +246,10 @@ pub fn ddl_adopt_layout_try(tr: &HostRel, to: &mut CSiftF2Store, fr: &CSiftF2Sto
         to.opts.skip_index = copy(fr.opts.skip_index)?;
         ddl_define_from(tr, to, fr.relid)?;
         to.nkey = 0;
-        let fr_leaf_attno = opt_slice(fr.leaf_attno, fr.ncols.max(0) as usize);
-        let to_att_first = opt_slice(to.att_first, (to.natts.max(0) as usize) + 1);
+        let fr_leaf_attno = fr.slices().leaf_attno;
         for k in 0..fr.nkey.max(0) as usize {
             let src_att = fr_leaf_attno[usize::from(fr.key_cols[k])] as usize;
-            let dst_lf = to_att_first[src_att];
+            let dst_lf = to.slices().att_first[src_att];
             if dst_lf < 0 {
                 break;
             }
@@ -278,15 +281,18 @@ pub fn ddl_build_col_map_try<'a>(
             return Ok(None);
         }
         let ncols = s.ncols.max(0) as usize;
-        let mut cs = vec![crate::f2::engines::CCurColSpec::default(); ncols.max(1)];
-        let mut pe = vec![crate::f2::engines::CColMapEntry::default(); ncols.max(1)];
+        let alloc_n = ncols.max(1);
+        let (leaf_attnos, kinds, hints, scales, path_defs) =
+            (s.slices().leaf_attno, s.slices().kinds, s.slices().hints, s.slices().scales, s.slices().path_def);
+        let mut cs = vec![crate::f2::engines::CCurColSpec::default(); alloc_n];
+        let mut pe = vec![crate::f2::engines::CColMapEntry::default(); alloc_n];
         for c in 0..ncols {
             let ip = leaf_is_path(s, c);
             cs[c] = CCurColSpec {
-                attnum: *s.leaf_attno.add(c),
-                kind: (*s.kinds.add(c)) as u8,
-                hint: *s.hints.add(c),
-                scale: *s.scales.add(c),
+                attnum: leaf_attnos[c],
+                kind: kinds[c] as u8,
+                hint: hints[c],
+                scale: scales[c],
                 is_path: ip,
                 path_flags: 0,
                 _pad: 0,
@@ -294,48 +300,57 @@ pub fn ddl_build_col_map_try<'a>(
                 _pad2: 0,
             };
             if ip {
-                (cs[c].path_flags, cs[c].path_hash16) = sift_rs_tbl_f2_path_identity(&*s.path_def.add(c));
+                (cs[c].path_flags, cs[c].path_hash16) = sift_rs_tbl_f2_path_identity(&path_defs[c]);
             }
         }
         let m = cx.zeroed::<CSiftF2ColMap>()?.leak();
         m.cur_ncols = s.ncols as u16;
         m.phys_ncols = nids;
-        m.leaf_of_phys = cx.alloc_zeroed_slice(nids.max(1) as usize)?.as_mut_ptr();
-        m.phys_col = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
-        m.mode = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
-        m.old_scale = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
-        m.phys_kind = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
-        m.missing_val = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
-        m.missing_null = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
-        m.missing_cell = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
+        let leaf_of_phys = cx.alloc_zeroed_slice(nids.max(1) as usize)?;
+        let (phys_col, mode, old_scale, phys_kind) = (
+            cx.alloc_zeroed_slice(alloc_n)?,
+            cx.alloc_zeroed_slice(alloc_n)?,
+            cx.alloc_zeroed_slice(alloc_n)?,
+            cx.alloc_zeroed_slice(alloc_n)?,
+        );
+        let (missing_val, missing_null, missing_cell) = (
+            cx.alloc_zeroed_slice(alloc_n)?,
+            cx.alloc_zeroed_slice(alloc_n)?,
+            cx.alloc_zeroed_slice::<sift_pg_base::abi::sift_types::CSiftCell>(alloc_n)?,
+        );
         let (leaves, missing) = sift_rs_f2_ddl_col_map_plan(&ids, &cs[..ncols], &mut pe[..ncols]);
-        sift_pg_base::guard::write_slice(m.leaf_of_phys, &leaves);
+        leaf_of_phys[..leaves.len()].copy_from_slice(&leaves);
         m.has_missing = missing;
         for c in 0..ncols {
-            *m.phys_col.add(c) = pe[c].phys_col;
-            *m.mode.add(c) = pe[c].mode;
-            *m.phys_kind.add(c) = pe[c].phys_kind;
-            *m.old_scale.add(c) = pe[c].old_scale;
+            (phys_col[c], mode[c], phys_kind[c], old_scale[c]) =
+                (pe[c].phys_col, pe[c].mode, pe[c].phys_kind, pe[c].old_scale);
             if pe[c].phys_col < 0 {
                 if leaf_is_path(s, c) {
-                    *m.missing_val.add(c) = 0;
-                    *m.missing_null.add(c) = true;
-                    (*m.missing_cell.add(c)).isnull = true;
+                    (missing_val[c], missing_null[c], missing_cell[c].isnull) = (0, true, true);
                 } else {
                     let missing = crate::f2::pg::missing_cell(
                         rel.as_ptr(),
                         ptr::from_ref(s).cast(),
                         cx.as_ptr(),
-                        (*s.leaf_attno.add(c)) as i32,
+                        i32::from(leaf_attnos[c]),
                         true,
-                        m.missing_cell.add(c),
+                        &mut missing_cell[c],
                     )?;
-                    *m.missing_val.add(c) = missing.datum;
-                    *m.missing_null.add(c) = missing.is_null;
-                    (*m.missing_cell.add(c)).isnull |= missing.is_null;
+                    (missing_val[c], missing_null[c]) = (missing.datum, missing.is_null);
+                    missing_cell[c].isnull |= missing.is_null;
                 }
             }
         }
+        (m.leaf_of_phys, m.phys_col, m.mode, m.old_scale, m.phys_kind, m.missing_val, m.missing_null, m.missing_cell) = (
+            leaf_of_phys.as_mut_ptr(),
+            phys_col.as_mut_ptr(),
+            mode.as_mut_ptr(),
+            old_scale.as_mut_ptr(),
+            phys_kind.as_mut_ptr(),
+            missing_val.as_mut_ptr(),
+            missing_null.as_mut_ptr(),
+            missing_cell.as_mut_ptr(),
+        );
         Ok(sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_mut(m)))
     }
 }
@@ -399,6 +414,7 @@ pub fn ddl_before_try(
             (c"skip_index", s.opts.skip_index),
             (c"compression", s.opts.compression),
         ];
+        let ddl_err = |kind, col, opt_or_what| Ok(DdlBeforeErr { kind, col, opt_or_what, ..DdlBeforeErr::default() });
         let (mut fence, mut fold, mut drp) = (false, false, false);
         let mut idx = 0u32;
         loop {
@@ -412,12 +428,7 @@ pub fn ddl_before_try(
             let mut ttl: CSiftTtlPolicy = FromZeros::new_zeroed();
             if sub == DDL_AT_REMOVE_NOT_NULL {
                 if sift_ttl_policy_of(rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
-                    return Ok(DdlBeforeErr {
-                        kind: 2,
-                        col: cname,
-                        opt_or_what: c"drop NOT NULL of".as_ptr(),
-                        ..DdlBeforeErr::default()
-                    });
+                    return ddl_err(2, cname, c"drop NOT NULL of".as_ptr());
                 }
             } else if sub == DDL_AT_REMOVE_CONSTRAINT {
                 if sift_ttl_policy_of(rel, &mut ttl) {
@@ -427,12 +438,7 @@ pub fn ddl_before_try(
                             sift_pg_base::pg::McxtRef::from_raw(crate::host::sift_r3_mcxt_current()),
                             (!ttl.col.is_null()).then(|| core::ffi::CStr::from_ptr(ttl.col)),
                         )?;
-                        return Ok(DdlBeforeErr {
-                            kind: 2,
-                            col: dup.map_or(ptr::null(), CStr::as_ptr),
-                            opt_or_what: c"drop NOT NULL of".as_ptr(),
-                            ..DdlBeforeErr::default()
-                        });
+                        return ddl_err(2, dup.map_or(ptr::null(), CStr::as_ptr), c"drop NOT NULL of".as_ptr());
                     }
                 }
             } else if sub == AT_REMOVE_COLUMN {
@@ -441,21 +447,11 @@ pub fn ddl_before_try(
                         (sift_pg_base::cstr::opt_c_str(val), sift_pg_base::cstr::opt_c_str(cname))
                         && sift_names_option_names_column(nm.to_str().unwrap_or(""), val_cs, rid, col_cs)
                     {
-                        return Ok(DdlBeforeErr {
-                            kind: 1,
-                            col: cname,
-                            opt_or_what: nm.as_ptr(),
-                            ..DdlBeforeErr::default()
-                        });
+                        return ddl_err(1, cname, nm.as_ptr());
                     }
                 }
                 if sift_ttl_policy_of(rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
-                    return Ok(DdlBeforeErr {
-                        kind: 2,
-                        col: cname,
-                        opt_or_what: c"drop".as_ptr(),
-                        ..DdlBeforeErr::default()
-                    });
+                    return ddl_err(2, cname, c"drop".as_ptr());
                 }
                 fence = true;
             } else if sub == AT_ALTER_COLUMN_TYPE {
@@ -464,12 +460,7 @@ pub fn ddl_before_try(
                     && sift_ttl_policy_of(rel, &mut ttl)
                     && cstr_str(ttl.col) == cstr_str(cname)
                 {
-                    return Ok(DdlBeforeErr {
-                        kind: 2,
-                        col: cname,
-                        opt_or_what: c"change the type of".as_ptr(),
-                        ..DdlBeforeErr::default()
-                    });
+                    return ddl_err(2, cname, c"change the type of".as_ptr());
                 }
                 if tio.attnum > 0 {
                     let kf = (tio.flags & 0xFF) as u8;

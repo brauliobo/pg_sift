@@ -29,13 +29,50 @@ macro_rules! ddl_tramp {
     };
 }
 
-ddl_tramp! { out
-    sift_tbl_f2_options_unapplied_c(rel: *mut sift_abi::HostRel) [rel = rel] -> (bool, false) => |out| { *out = crate::am::ops_upgrade::sift_rs_tbl_f2_options_unapplied(&*rel)?; Ok(()) };
-    sift_tbl_f2_row_ends_c(rel: *mut sift_abi::HostRel, tid: u64, xmin: *mut u32, cmin: *mut u32, xmax: *mut u32, cmax: *mut u32) [rel = rel] -> (bool, false) => |out| {
-    let row = crate::row::orch::read_row_state_inner(&*rel, tid)?;
-    (*xmin,*cmin,*xmax,*cmax,*out)=(row.xmin,row.cmin,row.xmax,row.cmax,row.found);
-    Ok(())
+pub extern "C" fn sift_tbl_f2_options_unapplied_c(rel: Option<&sift_abi::HostRel>) -> bool {
+    rel.is_some_and(|rel| {
+        crate::am::pg_val(Some(rel), || crate::am::ops_upgrade::sift_rs_tbl_f2_options_unapplied(rel))
+    })
+}
+pub extern "C" fn sift_tbl_f2_row_ends_c(
+    rel: Option<&sift_abi::HostRel>,
+    tid: u64,
+    xmin: Option<&mut u32>,
+    cmin: Option<&mut u32>,
+    xmax: Option<&mut u32>,
+    cmax: Option<&mut u32>,
+) -> bool {
+    let (Some(rel), Some(xmin), Some(cmin), Some(xmax), Some(cmax)) = (rel, xmin, cmin, xmax, cmax) else {
+        return false;
     };
+    crate::am::pg_val(Some(rel), || {
+        let row = crate::row::orch::read_row_state_inner(rel, tid)?;
+        (*xmin, *cmin, *xmax, *cmax) = (row.xmin, row.cmin, row.xmax, row.cmax);
+        Ok(row.found)
+    })
+}
+pub extern "C" fn sift_tbl_f2_paths_changed(rel: Option<&sift_abi::HostRel>) {
+    if let Some(rel) = rel {
+        crate::am::pg_void(Some(rel), || crate::leaf::aux::pth_changed_try(rel));
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_tbl_f2_ddl_before(rel: Option<&sift_abi::HostRel>, stmt: Option<PgRef<'_, AlterTableStmt>>) {
+    let Some(rel) = rel else { return };
+    crate::am::pg_void(Some(rel), || {
+        let stmt = stmt.ok_or_else(|| sift_host::SiftError::invalid("null AlterTableStmt"))?;
+        crate::f2::ddl::sift_rs_tbl_f2_ddl_before(rel, stmt)
+    });
+}
+pub extern "C" fn sift_tbl_f2_ddl_after(
+    rel: Option<&sift_abi::HostRel>,
+    parsetree: Option<PgRef<'_, sift_abi::PgNode>>,
+) {
+    if let Some(rel) = rel {
+        crate::am::pg_void(Some(rel), || crate::leaf::ddl::ddl_after_try(rel, parsetree));
+    }
+}
+ddl_tramp! { out
     sift_tbl_f2_build_col_remap(store: *const crate::types::CSiftF2Store, rel: *mut sift_abi::HostRel, part: *const sift_pg_col::host::types::CSiftPart, cx: *mut sift_abi::HostMemCtx) [rel = rel] -> (*const crate::types::CSiftColRemap, ptr::null()) => |out| { *out = crate::leaf::aux::def_build_col_remap_try(&*store, &*rel, &*part, sift_pg_base::pg::McxtRef::from_raw(cx))?.map_or(ptr::null(), ptr::from_ref); Ok(()) };
 }
 
@@ -44,38 +81,27 @@ ddl_tramp! { void
         let spec = (!spec.is_null()).then(|| CStr::from_ptr(spec));
         crate::f2::defaults_paths::sift_rs_tbl_f2_paths_check(&*rel, sift_r3_host_rel_oid(rel), attno, spec)
     };
-    sift_tbl_f2_paths_changed(rel: *mut sift_abi::HostRel) [rel = rel] => crate::leaf::aux::pth_changed_try(&*rel);
     sift_tbl_blob_reclaim(rel: *mut sift_abi::HostRel, _store: *const crate::types::CSiftF2Store, view: *const sift_pg_col::host::types::CGranuleView, dropped_mask: *const u64, release: *mut crate::leaf::CExtVec) [rel = rel] => {
         let view = &*view;
         let header = &*view.hdr;
         let mask = sift_pg_base::guard::opt_slice(dropped_mask,usize::from(header.nrows).div_ceil(64));
         crate::leaf::page_smp::blob_reclaim_visit_try(&*rel,view,mask,&mut *release)
     };
-    #[unsafe(no_mangle)]
-    sift_tbl_f2_ddl_before(rel: *mut sift_abi::HostRel, stmt: *mut AlterTableStmt) [rel = rel] => {
-        let stmt = PgRef::from_raw(stmt).ok_or_else(|| sift_host::SiftError::invalid("null AlterTableStmt"))?;
-        crate::f2::ddl::sift_rs_tbl_f2_ddl_before(&*rel, stmt)
-    };
-    sift_tbl_f2_ddl_after(rel: *mut sift_abi::HostRel, parsetree: *mut sift_abi::PgNode) [rel = rel] => crate::leaf::ddl::ddl_after_try(&*rel, PgRef::from_raw(parsetree));
 }
 
 pub fn sift_tbl_f2_paths_ready(rel: &sift_abi::HostRel, store: &crate::types::CSiftF2Store) -> bool {
-    crate::common::tbl_pg_val(Some(rel), || crate::leaf::aux::pth_ready_try(rel, store))
+    crate::am::pg_val(Some(rel), || crate::leaf::aux::pth_ready_try(rel, store))
 }
 pub extern "C" fn sift_tbl_f2_flush_all_slabs(rel: Option<&sift_abi::HostRel>) {
     let Some(rel) = rel else { return };
-    // SAFETY: `rel` is a valid relation handle.
-    crate::common::tbl_pg_void(Some(rel), || crate::leaf::ddl::ddl_flush_all_slabs_try(rel))
+    crate::am::pg_void(Some(rel), || crate::leaf::ddl::ddl_flush_all_slabs_try(rel));
 }
 pub extern "C" fn sift_tbl_f2_scan_sample_next_block(
     scan: Option<&mut sift_abi::HostScan>,
     scanstate: Option<&mut SampleScanState>,
 ) -> bool {
     let (Some(scan), Some(scanstate)) = (scan, scanstate) else { return false };
-    let rel = sift_pg_tbl_scan_rel(scan).as_ptr();
-    crate::common::tbl_pg_val(unsafe { rel.as_ref() }, || {
-        crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_block(scan, scanstate)
-    })
+    crate::am::scan_pg_val(scan, |scan| crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_block(scan, scanstate))
 }
 pub extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
     scan: Option<&mut sift_abi::HostScan>,
@@ -83,12 +109,9 @@ pub extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
     slot: Option<&sift_abi::HostSlot>,
 ) -> bool {
     let (Some(scan), Some(scanstate), Some(slot)) = (scan, scanstate, slot) else { return false };
-    // SAFETY: `scan`, `scanstate`, and `slot` are valid handles.
-    unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr().as_ref(), || {
-            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_tuple(scan, scanstate, slot)
-        })
-    }
+    crate::am::scan_pg_val(scan, |scan| {
+        crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_tuple(scan, scanstate, slot)
+    })
 }
 pub extern "C" fn sift_tbl_f2_scan_bitmap_next_tuple(
     scan: Option<&mut sift_abi::HostScan>,
@@ -102,12 +125,9 @@ pub extern "C" fn sift_tbl_f2_scan_bitmap_next_tuple(
     else {
         return false;
     };
-    // SAFETY: `scan`, `slot`, and bitmap output pointers are valid handles.
-    unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr().as_ref(), || {
-            crate::leaf::page_smp::smp_bitmap_next_try(scan, slot, recheck, lossy_pages, exact_pages)
-        })
-    }
+    crate::am::scan_pg_val(scan, |scan| {
+        crate::leaf::page_smp::smp_bitmap_next_try(scan, slot, recheck, lossy_pages, exact_pages)
+    })
 }
 
 pub unsafe extern "C" fn sift_tbl_f2_key_leaf_c(
@@ -129,8 +149,7 @@ pub extern "C" fn sift_tbl_v2_init() {
     crate::am::ops_upgrade::sift_rs_tbl_v2_init();
 }
 pub extern "C" fn sift_tbl_f2_upgrade_run(relid: u32) -> bool {
-    // SAFETY: runs table upgrade for `relid`.
-    crate::common::tbl_pg_val(None, || crate::am::ops_upgrade::sift_rs_upgrade_table(relid))
+    crate::am::pg_val(None, || crate::am::ops_upgrade::sift_rs_upgrade_table(relid))
 }
 pub unsafe extern "C" fn sift_tbl_blob_read(
     rel: *mut sift_abi::HostRel,
@@ -167,9 +186,8 @@ pub unsafe extern "C" fn sift_tbl_blob_release_ref(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_nvblocks(rel: *mut sift_abi::HostRel) -> u64 {
-    // SAFETY: caller passes valid relation.
-    unsafe { crate::common::tbl_pg_val(rel.as_ref(), || crate::leaf::page_smp::virtual_blocks(&*rel)) }
+pub extern "C" fn sift_tbl_f2_nvblocks(rel: Option<&sift_abi::HostRel>) -> u64 {
+    rel.map_or(0, |rel| crate::am::pg_val(Some(rel), || crate::leaf::page_smp::virtual_blocks(rel)))
 }
 pub unsafe extern "C" fn sift_tbl_f2_build_col_map(
     store: *const crate::types::CSiftF2Store,

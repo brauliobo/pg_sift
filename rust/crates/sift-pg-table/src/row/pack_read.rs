@@ -204,18 +204,20 @@ pub fn sift_rs_row_pack_row<'cx>(
         let cols_sz = ncols * core::mem::size_of::<SiftRowPackColC>();
         let off_sz = ncols * core::mem::size_of::<u32>();
         let total = head + cols_sz + off_sz + rb.len();
-        let mem = host_alloc(cx.as_ptr(), total, 8, true).cast::<u8>();
-        if mem.is_null() {
-            return Err(SiftError::oom("out of memory", String::new()));
-        }
-        let rp = mem.cast::<SiftRowPackRowC>();
-        let cols_dst = mem.add(head).cast::<SiftRowPackColC>();
-        let off_dst = mem.add(head + cols_sz).cast::<u32>();
-        let row_dst = mem.add(head + cols_sz + off_sz);
-        sift_pg_base::guard::write_slice(cols_dst.cast::<u8>(), br.cols);
-        sift_pg_base::guard::write_slice(row_dst, rb.as_ref());
+        let buf = cx.zeroed_slice::<u8>(total)?.leak();
+        let (head_s, rest) = buf.split_at_mut(head);
+        let (cols_s, rest) = rest.split_at_mut(cols_sz);
+        let (off_s, row_s) = rest.split_at_mut(off_sz);
+        cols_s.copy_from_slice(br.cols);
+        row_s.copy_from_slice(rb);
+        let (rp, cols_dst, off_dst, row_dst) = (
+            head_s.as_mut_ptr().cast::<SiftRowPackRowC>(),
+            cols_s.as_mut_ptr().cast::<SiftRowPackColC>(),
+            off_s.as_mut_ptr().cast::<u32>(),
+            row_s.as_mut_ptr(),
+        );
         *rp = SiftRowPackRowC { ncols: ncols as u16, len: rb.len() as u32, cols: cols_dst, row: row_dst, off: off_dst };
-        let mut owner = PgBox::from_raw(rp).ok_or_else(|| SiftError::oom("out of memory", String::new()))?;
+        let owner = PgBox::from_raw(rp).ok_or_else(|| SiftError::oom("out of memory", String::new()))?;
         let nbm = null_bytes(ncols);
         if rb.len() < 8 + nbm + 2 {
             return Err(SiftError::corrupt_other_data("sift: a row of a row pack is damaged"));
@@ -223,23 +225,24 @@ pub fn sift_rs_row_pack_row<'cx>(
         let fixed_bytes = u16::from_le_bytes([rb[8 + nbm], rb[8 + nbm + 1]]) as usize;
         let mut fixed = 8 + nbm + 2;
         let mut strs = fixed + fixed_bytes;
-        let rr = &mut *owner;
-        let (cols_slice, off_slice) =
-            (sift_pg_base::guard::opt_slice(rr.cols, ncols), sift_pg_base::guard::opt_slice_mut(rr.off, ncols));
+        let cols_slice = sift_pg_base::guard::opt_slice(cols_dst, ncols);
         for (c, pc) in cols_slice.iter().enumerate() {
-            if (rb[8 + c / 8] & (1u8 << (c % 8))) != 0 {
-                off_slice[c] = RPACK_NO_VALUE;
+            let val = if (rb[8 + c / 8] & (1u8 << (c % 8))) != 0 {
+                RPACK_NO_VALUE
             } else if u32::from(pc.kind) == SIFT_CELL_STR {
                 if strs + 2 > rb.len() {
                     return Err(SiftError::corrupt_other_data("sift: a row of a row pack is damaged"));
                 }
                 let slen = u16::from_le_bytes([rb[strs], rb[strs + 1]]);
-                off_slice[c] = strs as u32;
+                let at = strs as u32;
                 strs += 2 + if slen == SIFT_ROW_PACK_EXT_SENTINEL { 0 } else { usize::from(slen) };
+                at
             } else {
-                off_slice[c] = fixed as u32;
+                let at = fixed as u32;
                 fixed += if u32::from(pc.kind) == SIFT_CELL_F8 { 8 } else { usize::from(pc.width) };
-            }
+                at
+            };
+            off_s[c * 4..c * 4 + 4].copy_from_slice(&val.to_ne_bytes());
         }
         if fixed > 8 + nbm + 2 + fixed_bytes || strs > rb.len() {
             return Err(SiftError::corrupt_other_data("sift: a row of a row pack is damaged"));
@@ -257,36 +260,34 @@ pub fn sift_row_pack_cell(rr: &SiftRowPackRowC, col: c_int, out: &mut SiftF2Cell
         }
         *out = crate::row::pack::SiftF2CellC::default();
         let c = col as usize;
-        let off = *rr.off.add(c);
+        let ncols = usize::from(rr.ncols);
+        let off = sift_pg_base::guard::opt_slice(rr.off, ncols)[c];
         if off == RPACK_NO_VALUE {
             out.isnull = true;
             return crate::row::pack::SiftRowPackCellC::Null;
         }
-        let (pc, p) = (*rr.cols.add(c), rr.row.add(off as usize));
+        let pc = sift_pg_base::guard::opt_slice(rr.cols, ncols)[c];
+        let row = sift_pg_base::guard::opt_slice(rr.row, rr.len as usize);
+        let p = &row[off as usize..];
         match u32::from(pc.kind) {
             SIFT_CELL_F8 => {
-                let mut b = [0u8; 8];
-                sift_pg_base::guard::copy_opt(p, b.as_mut_ptr(), 8);
-                out.f = f64::from_le_bytes(b);
+                out.f = f64::from_le_bytes([p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]]);
             }
             SIFT_CELL_INT => {
                 let mut b = [0u8; 8];
-                sift_pg_base::guard::copy_opt(p, b.as_mut_ptr(), usize::from(pc.width));
-                let delta = u64::from_le_bytes(b);
-                out.i = (pc.base as u64).wrapping_add(delta) as i64;
+                let w = usize::from(pc.width);
+                b[..w].copy_from_slice(&p[..w]);
+                out.i = (pc.base as u64).wrapping_add(u64::from_le_bytes(b)) as i64;
             }
             _ => {
-                let mut lb = [0u8; 2];
-                sift_pg_base::guard::copy_opt(p, lb.as_mut_ptr(), 2);
-                let slen = u16::from_le_bytes(lb);
+                let slen = u16::from_le_bytes([p[0], p[1]]);
                 if slen == SIFT_ROW_PACK_EXT_SENTINEL {
                     if cfg!(feature = "testing") {
                         EXTERNAL_CELLS.fetch_add(1, Ordering::Relaxed);
                     }
                     return crate::row::pack::SiftRowPackCellC::External;
                 }
-                let sp = p.add(2).cast::<c_char>();
-                out.s = SiftStrCellC { p: sp, len: u32::from(slen), isnull: false };
+                out.s = SiftStrCellC { p: p[2..].as_ptr().cast::<c_char>(), len: u32::from(slen), isnull: false };
             }
         }
         crate::row::pack::SiftRowPackCellC::Value

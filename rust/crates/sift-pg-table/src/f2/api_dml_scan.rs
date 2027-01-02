@@ -115,15 +115,12 @@ pub extern "C" fn sift_tbl_f2_copy_for_cluster_rs(
     else {
         return;
     };
-    // SAFETY: all cluster copy handles and output pointers are valid.
-    {
-        crate::common::tbl_pg_void(Some(old_tbl), || {
-            (*multi_cutoff, *num_tuples, *tups_vac, *tups_dead) =
-                crate::leaf::am::am_copy_for_cluster_try(old_tbl, new_tbl, oldest)?;
-            *xid_cutoff = oldest;
-            Ok(())
-        })
-    }
+    crate::am::pg_void(Some(old_tbl), || {
+        (*multi_cutoff, *num_tuples, *tups_vac, *tups_dead) =
+            crate::leaf::am::am_copy_for_cluster_try(old_tbl, new_tbl, oldest)?;
+        *xid_cutoff = oldest;
+        Ok(())
+    });
 }
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_tbl_f2_tuple_delete(
@@ -137,20 +134,17 @@ pub extern "C" fn sift_tbl_f2_tuple_delete(
     moving: bool,
 ) -> c_int {
     let (Some(rel), Some(tid), Some(tmfd)) = (rel, tid, tmfd) else { return 0 };
-    // SAFETY: all tuple delete arguments are valid.
-    {
-        crate::common::tbl_pg_val(Some(rel), || {
-            crate::leaf::dml::dml_tuple_delete_try(
-                rel,
-                *tid,
-                cid,
-                snap,
-                cross,
-                (wait, moving),
-                tmfd.write(crate::leaf::lock::empty_failure()),
-            )
-        })
-    }
+    crate::am::pg_val(Some(rel), || {
+        crate::leaf::dml::dml_tuple_delete_try(
+            rel,
+            *tid,
+            cid,
+            snap,
+            cross,
+            (wait, moving),
+            tmfd.write(crate::leaf::lock::empty_failure()),
+        )
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_tbl_f2_tuple_update(
@@ -170,24 +164,20 @@ pub extern "C" fn sift_tbl_f2_tuple_update(
     else {
         return 0;
     };
-    // SAFETY: all tuple update arguments are valid.
-    {
-        crate::common::tbl_pg_val(Some(rel), || {
-            crate::leaf::dml::dml_tuple_update_try(
-                rel,
-                *otid,
-                slot,
-                cid,
-                (snap, cross),
-                wait,
-                (tmfd.write(crate::leaf::lock::empty_failure()), lockmode, upd_idx),
-            )
-        })
-    }
+    crate::am::pg_val(Some(rel), || {
+        crate::leaf::dml::dml_tuple_update_try(
+            rel,
+            *otid,
+            slot,
+            cid,
+            (snap, cross),
+            wait,
+            (tmfd.write(crate::leaf::lock::empty_failure()), lockmode, upd_idx),
+        )
+    })
 }
 pub extern "C" fn sift_tbl_f2_parallelscan_estimate(rel: Option<&sift_abi::HostRel>) -> usize {
-    let Some(rel) = rel else { return 0 };
-    crate::common::tbl_pg_val(Some(rel), || crate::leaf::scan::sc_par_estimate_try(rel))
+    rel.map_or(0, |rel| crate::am::pg_val(Some(rel), || crate::leaf::scan::sc_par_estimate_try(rel)))
 }
 pub extern "C" fn sift_tbl_f2_scan_rescan(
     scan: Option<&mut sift_abi::HostScan>,
@@ -198,12 +188,7 @@ pub extern "C" fn sift_tbl_f2_scan_rescan(
     _allow_pagemode: bool,
 ) {
     let Some(scan) = scan else { return };
-    // SAFETY: `scan` is a valid scan handle.
-    unsafe {
-        crate::common::tbl_pg_void(sift_pg_tbl_scan_rel(scan).as_ptr().as_ref(), || {
-            crate::leaf::scan::sc_rescan_try(scan)
-        })
-    }
+    crate::am::scan_pg_void(scan, crate::leaf::scan::sc_rescan_try);
 }
 pub extern "C" fn sift_tbl_f2_scan_getnextslot(
     scan: Option<&mut sift_abi::HostScan>,
@@ -211,12 +196,7 @@ pub extern "C" fn sift_tbl_f2_scan_getnextslot(
     slot: Option<&sift_abi::HostSlot>,
 ) -> bool {
     let (Some(scan), Some(slot)) = (scan, slot) else { return false };
-    // SAFETY: `scan` and `slot` are valid handles.
-    unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr().as_ref(), || {
-            crate::leaf::scan::sc_next_try(scan, dir, slot)
-        })
-    }
+    crate::am::scan_pg_val(scan, |scan| crate::leaf::scan::sc_next_try(scan, dir, slot))
 }
 pub extern "C" fn sift_tbl_f2_scan_set_tidrange(
     scan: Option<&mut sift_abi::HostScan>,
@@ -224,24 +204,16 @@ pub extern "C" fn sift_tbl_f2_scan_set_tidrange(
     maxtid: Option<&CItemPointerData>,
 ) {
     let (Some(scan), Some(mintid), Some(maxtid)) = (scan, mintid, maxtid) else { return };
-    // SAFETY: `scan` and tid range bounds are valid handles.
-    unsafe {
-        crate::common::tbl_pg_void(sift_pg_tbl_scan_rel(scan).as_ptr().as_ref(), || {
-            crate::leaf::scan::sc_set_tidrange_try(scan, item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid))
-        })
-    }
+    crate::am::scan_pg_void(scan, |scan| {
+        crate::leaf::scan::sc_set_tidrange_try(scan, item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid))
+    });
 }
 pub extern "C" fn sift_tbl_f2_scan_analyze_next_block(
     scan: Option<&mut sift_abi::HostScan>,
     stream: Option<&sift_abi::HostReadStream>,
 ) -> bool {
     let (Some(scan), Some(stream)) = (scan, stream) else { return false };
-    // SAFETY: `scan` and `stream` are valid handles.
-    unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr().as_ref(), || {
-            crate::leaf::scan::sc_analyze_next_block_try(scan, stream)
-        })
-    }
+    crate::am::scan_pg_val(scan, |scan| crate::leaf::scan::sc_analyze_next_block_try(scan, stream))
 }
 pub extern "C" fn sift_tbl_f2_scan_analyze_next_tuple_rs(
     scan: Option<&mut sift_abi::HostScan>,
@@ -252,12 +224,7 @@ pub extern "C" fn sift_tbl_f2_scan_analyze_next_tuple_rs(
     let (Some(scan), Some(liverows), Some(deadrows), Some(slot)) = (scan, liverows, deadrows, slot) else {
         return false;
     };
-    // SAFETY: `scan`, counters, and `slot` are valid handles.
-    unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr().as_ref(), || {
-            crate::leaf::scan::sc_analyze_next_tuple_try(scan, liverows, deadrows, slot)
-        })
-    }
+    crate::am::scan_pg_val(scan, |scan| crate::leaf::scan::sc_analyze_next_tuple_try(scan, liverows, deadrows, slot))
 }
 
 pub extern "C" fn sift_tbl_f2_rewrite_rows(
@@ -266,8 +233,7 @@ pub extern "C" fn sift_tbl_f2_rewrite_rows(
     oldest: u32,
 ) -> f64 {
     let (Some(old_tbl), Some(new_tbl)) = (old_tbl, new_tbl) else { return 0.0 };
-    // SAFETY: `old_tbl` and `new_tbl` are valid table relations.
-    crate::common::tbl_pg_val(Some(old_tbl), || crate::leaf::am::am_rewrite_rows_try(old_tbl, new_tbl, oldest))
+    crate::am::pg_val(Some(old_tbl), || crate::leaf::am::am_rewrite_rows_try(old_tbl, new_tbl, oldest))
 }
 pub extern "C" fn sift_tbl_f2_fetch_row_scoped(
     rel: Option<&sift_abi::HostRel>,
@@ -276,8 +242,7 @@ pub extern "C" fn sift_tbl_f2_fetch_row_scoped(
     slot: Option<&sift_abi::HostSlot>,
 ) -> bool {
     let (Some(rel), Some(tid), Some(snap), Some(slot)) = (rel, tid, snap, slot) else { return false };
-    // SAFETY: `rel`, `tid`, `snap`, and `slot` are valid handles.
-    crate::common::tbl_pg_val(Some(rel), || crate::leaf::dml::dml_fetch_row_scoped_try(rel, *tid, snap, slot))
+    crate::am::pg_val(Some(rel), || crate::leaf::dml::dml_fetch_row_scoped_try(rel, *tid, snap, slot))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f2_parallelscan_reinitialize(

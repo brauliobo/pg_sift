@@ -167,7 +167,8 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
             return;
         }
         let lfu = leaf as usize;
-        let store_kind = sift_pg_base::guard::opt_slice(store.kinds, lfu + 1)[lfu];
+        let sl = store.slices();
+        let store_kind = sl.kinds[lfu];
         if map.is_some_and(|m| c_int::from(sift_pg_base::guard::opt_slice(m.phys_kind, lfu + 1)[lfu]) != store_kind) {
             return;
         }
@@ -183,7 +184,7 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
             nrows: view.nrows as u32,
             cx: gb.cx,
         };
-        let leaf_attno = sift_pg_base::guard::opt_slice(store.leaf_attno, lfu + 1)[lfu];
+        let leaf_attno = sl.leaf_attno[lfu];
         sift_col_delta_apply_cells(ptr::from_mut(&mut cells).cast(), gb.patch_arg.cast(), leaf_attno);
     }
 }
@@ -311,32 +312,30 @@ pub fn sift_col_delta_protected_attrs<'a>(
     s: &'a crate::types::CSiftF2Store,
 ) -> Result<sift_pg_base::pg::borrow::PgSet<'a>, SiftError> {
     unsafe {
+        let sl = s.slices();
         let mut atts: Vec<i16> = Vec::new();
         let has_connect = !s.opts.connect.is_null() && *s.opts.connect != 0;
         if has_connect {
-            for l in 0..s.ncols.max(0) as usize {
-                atts.push(*s.leaf_attno.add(l));
-            }
+            atts.extend_from_slice(sl.leaf_attno);
         } else {
             for i in 0..s.nscopes.max(0) as usize {
                 let d = &*s.scopes.cast::<CScopeDecl>().add(i);
-                atts.push(*s.leaf_attno.add(d.member_leaf as usize));
+                atts.push(sl.leaf_attno[d.member_leaf as usize]);
                 if d.time_leaf >= 0 {
-                    atts.push(*s.leaf_attno.add(d.time_leaf as usize));
+                    atts.push(sl.leaf_attno[d.time_leaf as usize]);
                 }
-                for l in 0..s.ncols.max(0) {
-                    if sift_f2s_kept(s, d.spec, l) {
-                        atts.push(*s.leaf_attno.add(l as usize));
+                for (l, &a) in sl.leaf_attno.iter().enumerate() {
+                    if sift_f2s_kept(s, d.spec, l as i32) {
+                        atts.push(a);
                     }
                 }
             }
         }
-        for k in 0..s.nkey.max(0) as usize {
-            atts.push(*s.leaf_attno.add(usize::from(s.key_cols[k])));
+        for &kc in &s.key_cols[..s.nkey.max(0) as usize] {
+            atts.push(sl.leaf_attno[usize::from(kc)]);
         }
-        for l in 0..s.ncols.max(0) {
-            let a = *s.leaf_attno.add(l as usize);
-            if *s.att_first.add(a as usize) != l {
+        for (l, &a) in sl.leaf_attno.iter().enumerate() {
+            if sl.att_first[a as usize] != l as i32 {
                 atts.push(a);
             }
         }

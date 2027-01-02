@@ -95,7 +95,7 @@ rs_safe fn sift_r3_stage_get(rel: &HostRel, spec: &sift_pg_base::abi::CSiftPartS
 rs_safe fn sift_r3_stage_holds_in(rel:&HostRel,lo:u64,hi:u64) -> Result<bool,sift_host::SiftError>;
 rs_safe fn sift_r3_stage_note_uncommitted_layout(rel: &HostRel) -> Result<(), sift_host::SiftError>;
 rs_safe fn sift_r3_stage_rows_among(rel: &HostRel, tids: &[u64], held: &mut [bool]) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_stage_bulk_budget() -> u64;
+rs_safe fn sift_stage_bulk_budget() -> u64;
 rs_safe fn sift_r3_stage_conflict_in(rel: &HostRel, pages: &[u32]) -> Result<(), sift_host::SiftError>;
 rs_safe fn sift_stage_find_delete(rel:&HostRel,tid:u64) -> Option<sift_f2_l0::staged_deletes::StagedDelete>;
 c_unsafe fn sift_stage_has_pending(rel: *mut HostRel) -> bool;

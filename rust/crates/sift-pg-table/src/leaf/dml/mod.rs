@@ -120,12 +120,7 @@ pub fn sift_tbl_f2_tid_reset(s: &CSiftF2Store) {
     unsafe { (*tbl_extra(s).get()).pool = FromZeros::new_zeroed() };
 }
 fn bi_rbytes(s: &CSiftF2Store) -> u64 {
-    let mut ns = 0i32;
-    for c in 0..s.ncols.max(0) as usize {
-        if unsafe { *s.kinds.add(c) } == SIFT_CELL_STR as i32 {
-            ns += 1;
-        }
-    }
+    let ns = s.slices().kinds.iter().filter(|&&k| k == SIFT_CELL_STR as i32).count() as i32;
     sift_batch_row_bytes(s.ncols, ns, 24)
 }
 fn stage_by(xid: u32, cid: u32) -> Result<CStageBy, SiftError> {
@@ -407,12 +402,8 @@ fn dml_key_slot(
 ) -> Result<(), SiftError> {
     let nk = (s.spec.nsort.max(0) as usize).min(SIFT_BOUND_COMPS);
     let mut cells = vec![<CSiftCell as FromZeros>::new_zeroed(); s.ncols.max(1) as usize];
-    let (columns, attrs) = unsafe {
-        (
-            sift_pg_base::guard::opt_slice(s.spec.sort_cols, nk),
-            sift_pg_base::guard::opt_slice(s.leaf_attno, cells.len()),
-        )
-    };
+    let (columns, attrs) =
+        unsafe { (sift_pg_base::guard::opt_slice(s.spec.sort_cols, nk), &s.slices().leaf_attno[..cells.len()]) };
     for &column in columns {
         let lf = usize::from(column);
         let a = c_int::from(attrs[lf]);

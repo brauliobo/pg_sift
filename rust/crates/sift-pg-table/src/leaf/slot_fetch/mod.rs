@@ -165,7 +165,8 @@ fn fill_att(
         if a > store.natts {
             return Ok(false);
         }
-        let lf = sift_pg_base::guard::opt_slice(store.att_first, (store.natts + 1) as usize)[a as usize];
+        let sl = store.slices();
+        let lf = sl.att_first[a as usize];
         if lf < 0 {
             return Ok(false);
         }
@@ -176,7 +177,7 @@ fn fill_att(
             Some(m) => c_int::from(sift_pg_base::guard::opt_slice(m.phys_col, lfu + 1)[lfu]),
             None => lf,
         };
-        let store_kind = sift_pg_base::guard::opt_slice(store.kinds, lfu + 1)[lfu];
+        let store_kind = sl.kinds[lfu];
         let map_kind = map.map(|m| sift_pg_base::guard::opt_slice(m.phys_kind, lfu + 1)[lfu]);
         if gm.is_none()
             && let Some(gb) = sift_pg_base::view::opt_ref(*src.gb)
@@ -192,7 +193,7 @@ fn fill_att(
                 if !isnull {
                     let sc = match map {
                         Some(m) => sift_pg_base::guard::opt_slice(m.old_scale, lfu + 1)[lfu],
-                        None => sift_pg_base::guard::opt_slice(store.scales, lfu + 1)[lfu],
+                        None => sl.scales[lfu],
                     };
                     let k = c_int::from((pr.flags & 0x06) >> 1);
                     let dv = patch_datum(store, crate::leaf::slot_attribute(slot, a as u32)?, k, sc, pr, cx)?;
@@ -269,7 +270,7 @@ fn fill_att(
         } else if k == SIFT_CELL_INT {
             let sc = match map {
                 Some(m) => sift_pg_base::guard::opt_slice(m.old_scale, lfu + 1)[lfu],
-                None => sift_pg_base::guard::opt_slice(store.scales, lfu + 1)[lfu],
+                None => sl.scales[lfu],
             };
             datum_from_int(crate::leaf::slot_attribute(slot, a as u32)?, cell.i, sc)?
         } else if k == SIFT_CELL_F8 {

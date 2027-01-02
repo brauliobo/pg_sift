@@ -51,3 +51,17 @@ crate::pg_safe_fns! {
     pub(super) am_oid_is_derived(am: u32) -> bool => crate::f2::leaf::sift_am_oid_is_derived(am);
     pub(super) rel_is_table(rel: &sift_abi::HostRel) -> bool => crate::f2::leaf::sift_tbl_is_table(rel.as_ptr());
 }
+pub(crate) fn scan_pg_val<T: Default>(
+    scan: &mut sift_abi::HostScan,
+    f: impl FnOnce(&mut sift_abi::HostScan) -> Result<T, sift_host::SiftError>,
+) -> T {
+    let rel = crate::leaf::aux::scan_rel(scan).as_ptr();
+    unsafe { crate::common::tbl_pg_val(rel.as_ref(), || f(scan)) }
+}
+pub(crate) fn scan_pg_void(
+    scan: &mut sift_abi::HostScan,
+    f: impl FnOnce(&mut sift_abi::HostScan) -> Result<(), sift_host::SiftError>,
+) {
+    let rel = crate::leaf::aux::scan_rel(scan).as_ptr();
+    unsafe { crate::common::tbl_pg_void(rel.as_ref(), || f(scan)) }
+}

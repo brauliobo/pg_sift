@@ -84,38 +84,33 @@ pub fn block_crc(e: &SiftRowPackBlockEntryC, payload: &[u8]) -> u32 {
     crc32c(&all)
 }
 #[inline]
-fn col_is_null(col: &SiftColInC, r: usize) -> bool {
+fn col_is_null(col: &SiftColInC, nrows: usize, r: usize) -> bool {
     unsafe {
-        if col.isnull.is_null() {
+        if !sift_pg_base::guard::opt_slice(col.isnull, nrows).get(r).copied().unwrap_or(false) {
             return false;
         }
-        let isn = *col.isnull.add(r);
-        if !isn {
-            return false;
-        }
-        if col.tag.is_null() { true } else { *col.tag.add(r) == 0 }
+        sift_pg_base::guard::opt_slice(col.tag, nrows).get(r).copied().unwrap_or(0) == 0
     }
 }
 #[inline]
 fn col_tags_clear(col: &SiftColInC, nrows: usize) -> bool {
-    if col.tag.is_null() {
-        return true;
-    }
-    let tags = unsafe { sift_pg_base::guard::opt_slice(col.tag, nrows) };
-    tags.iter().all(|&t| t == 0)
+    unsafe { sift_pg_base::guard::opt_slice(col.tag, nrows) }.iter().all(|&t| t == 0)
 }
 #[inline]
-fn inline_str(col: &SiftColInC, r: usize) -> Option<&[u8]> {
+fn inline_str(col: &SiftColInC, nrows: usize, r: usize) -> Option<&[u8]> {
     unsafe {
-        if !col.tag.is_null() && *col.tag.add(r) != 0 {
+        if sift_pg_base::guard::opt_slice(col.tag, nrows).get(r).copied().unwrap_or(0) != 0 {
             return None;
         }
         let (bytes, len) = if !col.s.is_null() {
-            (*col.s.add(r), *col.slen.add(r))
+            (sift_pg_base::guard::opt_slice(col.s, nrows)[r], sift_pg_base::guard::opt_slice(col.slen, nrows)[r])
         } else {
-            let code = *col.dcode.add(r) as usize;
+            let code = sift_pg_base::guard::opt_slice(col.dcode, nrows)[r] as usize;
             let pd = &*col.pdict;
-            (*pd.p.add(code), *pd.len.add(code))
+            (
+                sift_pg_base::guard::opt_slice(pd.p, code + 1)[code],
+                sift_pg_base::guard::opt_slice(pd.len, code + 1)[code],
+            )
         };
         (len as usize <= SIFT_ROW_PACK_INLINE_MAX).then(|| sift_pg_base::guard::opt_slice(bytes.cast(), len as usize))
     }
@@ -149,11 +144,10 @@ pub fn sift_rs_row_pack_build(
                 return Ok(false);
             }
             if col.kind == SIFT_CELL_INT {
-                let mut lo = i64::MAX;
-                let mut hi = i64::MIN;
-                for row_idx in 0..nrows {
-                    if !col_is_null(col, row_idx) {
-                        let v = *col.i.add(row_idx);
+                let ints = sift_pg_base::guard::opt_slice(col.i, nrows);
+                let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+                for (row_idx, &v) in ints.iter().enumerate() {
+                    if !col_is_null(col, nrows, row_idx) {
                         lo = lo.min(v);
                         hi = hi.max(v);
                     }
@@ -198,7 +192,7 @@ pub fn sift_rs_row_pack_build(
                 offs.push(raw.len() as u32);
                 null_bm.fill(0);
                 for (c, col) in col_ins.iter().enumerate() {
-                    if col_is_null(col, row_idx) {
+                    if col_is_null(col, nrows, row_idx) {
                         null_bm[c / 8] |= 1u8 << (c % 8);
                     }
                 }
@@ -209,10 +203,10 @@ pub fn sift_rs_row_pack_build(
                 for (c, col) in col_ins.iter().enumerate() {
                     if col.kind != SIFT_CELL_STR && (null_bm[c / 8] & (1u8 << (c % 8))) == 0 {
                         if col.kind == SIFT_CELL_F8 {
-                            let fv = *col.f.add(row_idx);
+                            let fv = sift_pg_base::guard::opt_slice(col.f, nrows)[row_idx];
                             raw.extend_from_slice(&fv.to_le_bytes());
                         } else {
-                            let iv = *col.i.add(row_idx);
+                            let iv = sift_pg_base::guard::opt_slice(col.i, nrows)[row_idx];
                             let diff = (iv as u64).wrapping_sub(cols[c].base as u64);
                             let le = diff.to_le_bytes();
                             raw.extend_from_slice(&le[..usize::from(cols[c].width)]);
@@ -223,7 +217,7 @@ pub fn sift_rs_row_pack_build(
                 raw[fixed_at..fixed_at + 2].copy_from_slice(&fixed_bytes.to_le_bytes());
                 for (c, col) in col_ins.iter().enumerate() {
                     if col.kind == SIFT_CELL_STR && (null_bm[c / 8] & (1u8 << (c % 8))) == 0 {
-                        if let Some(bytes) = inline_str(col, row_idx) {
+                        if let Some(bytes) = inline_str(col, nrows, row_idx) {
                             raw.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
                             raw.extend_from_slice(bytes);
                         } else {

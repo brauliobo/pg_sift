@@ -182,15 +182,10 @@ pub(crate) fn pr_granule_try(
         }
         let pin = &*pin_raw;
         let map = sift_pg_base::view::opt_ref(pin.col_map.cast::<CSiftF2ColMapPrefix>());
-        let ncols = st.ncols.max(0) as usize;
         let schema = &*st.schema;
         let psets_ptr = pm.psets;
-        let (part, schema_cols, st_kinds, psets) = (
-            pin.part_ptr(),
-            schema.cols(),
-            sift_pg_base::guard::opt_slice(st.kinds, ncols),
-            sift_pg_base::guard::opt_slice_mut(psets_ptr, np),
-        );
+        let (part, schema_cols, st_kinds, psets) =
+            (pin.part_ptr(), schema.cols(), st.slices().kinds, sift_pg_base::guard::opt_slice_mut(psets_ptr, np));
         if pm.part_cached != part.cast() {
             if pm.part_cxt.is_null() {
                 let cur = &*sift_r3_mcxt_current();
@@ -286,15 +281,13 @@ pub(crate) fn pr_rows_try(
         let map = sift_pg_base::view::opt_ref(pin.col_map.cast::<CSiftF2ColMapPrefix>());
         let nrows = usize::from(gb.nrows);
         let np = p.npreds.max(0) as usize;
-        let ncols = st.ncols.max(0) as usize;
-        let natts = (st.natts.max(0) as usize) + 1;
         let schema = &*st.schema;
         let psets_ptr = p.psets;
         let (schema_cols, leaf_attno, st_kinds, att_first, preds, psets) = (
             schema.cols(),
-            sift_pg_base::guard::opt_slice(st.leaf_attno, ncols),
-            sift_pg_base::guard::opt_slice(st.kinds, ncols),
-            sift_pg_base::guard::opt_slice(st.att_first, natts),
+            st.slices().leaf_attno,
+            st.slices().kinds,
+            st.slices().att_first,
             sift_pg_base::guard::opt_slice(p.preds, np),
             sift_pg_base::guard::opt_slice_mut(psets_ptr, np),
         );

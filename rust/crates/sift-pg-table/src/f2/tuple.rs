@@ -31,7 +31,7 @@ fn scan_count(heap: &sift_abi::HostRel) -> u64 {
 #[cfg(feature = "testing")]
 impl BuildSnapshotRs {
     pub(crate) fn note(&mut self, heap: &sift_abi::HostRel) -> Result<(), SiftError> {
-        self.blocks = unsafe { crate::host::sift_f2_validation_heap_blocks(heap)? };
+        self.blocks = crate::host::sift_f2_validation_heap_blocks(heap)?;
         self.scans = scan_count(heap);
         Ok(())
     }
