@@ -268,24 +268,22 @@ pub fn sift_f2_tail_relocate_ex(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_tail_relocate(
-    rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+pub extern "C" fn sift_f2_tail_relocate(
+    rel: &HostRel,
+    store: &sift_pg_table::types::CSiftF2Store,
     horizon: u64,
     hot_cut: i64,
 ) {
-    unsafe {
-        let _ = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
-            rel: &*rel,
-            store: &*store,
-            horizon,
-            _hot_cut: hot_cut,
-            skip_scope: false,
-            keep_dead: sift_f2v_keeps_dead(&*rel),
-            skip_gen_from: 0,
-            lock_skipped: ptr::null_mut(),
-        });
-    }
+    let _ = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
+        rel,
+        store,
+        horizon,
+        _hot_cut: hot_cut,
+        skip_scope: false,
+        keep_dead: sift_f2v_keeps_dead(rel),
+        skip_gen_from: 0,
+        lock_skipped: ptr::null_mut(),
+    });
 }
 pub unsafe fn sift_tail_write_below_cut<T>(
     rel: &HostRel,
@@ -316,15 +314,8 @@ pub unsafe fn sift_tail_write_below_cut<T>(
         })
     }
 }
-pub unsafe extern "C" fn sift_tail_slab_run_start(rel: *mut HostRel, high_water: u32) -> u32 {
-    unsafe {
-        pg_rs_call_out(rel, high_water, |out, eb| {
-            run_ffi(eb, || {
-                *out = slab_run_start(&*rel, high_water)?;
-                Ok(())
-            })
-        })
-    }
+pub extern "C" fn sift_tail_slab_run_start(rel: &HostRel, high_water: u32) -> u32 {
+    crate::storage::root::root_call_out(rel, high_water, || slab_run_start(rel, high_water))
 }
 pub unsafe extern "C" fn sift_tail_collect(
     rel: *mut HostRel,

@@ -17,6 +17,7 @@ use crate::f2::storage::part::skip_probe::{
 use crate::f2::storage::part::tid::{CTidHashHit, sift_rs_tid_hash_find};
 use crate::f2::storage::part::vis::{sift_rs_part_inserts_visible, sift_rs_part_try_seal};
 use crate::storage::part::base::api::section_of;
+use crate::storage::root::{root_call, root_call_out as pg_try_out};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -27,19 +28,11 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::view::{require_mut, require_ref};
 use sift_pg_col::host::types::PartReader;
-fn pg_try_out<T>(rel: &HostRel, default: T, f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
-    unsafe {
-        pg_result_out(rel.as_ptr(), default, |out| {
-            *out = f()?;
-            Ok(())
-        })
-    }
-}
 pub unsafe extern "C" fn sift_part_prefer_extents(rel: *mut HostRel, ext: *const CExtent, n: c_int) {
     unsafe { pg_result(rel, || sift_rs_part_prefer_extents(&*rel, opt_slice(ext, n.max(0) as usize))) };
 }
-pub unsafe extern "C" fn sift_part_release_preferred(rel: *mut HostRel) {
-    unsafe { pg_result(rel, || sift_rs_part_release_preferred(&*rel)) };
+pub extern "C" fn sift_part_release_preferred(rel: &HostRel) {
+    root_call(rel, || sift_rs_part_release_preferred(rel));
 }
 pub fn sift_part_inserts_visible(rel: &HostRel, part: &SiftPart, snap: Option<&sift_abi::HostSnap>) -> bool {
     pg_try_out(rel, false, || unsafe { sift_rs_part_inserts_visible(rel, &*part.as_ptr().cast(), snap) })

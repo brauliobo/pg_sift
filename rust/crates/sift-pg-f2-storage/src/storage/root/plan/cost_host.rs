@@ -51,11 +51,11 @@ fn enough_groups(
     Ok(card_ndv(estimate, rows, sample) >= sample / 4.0)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut sift_abi::HostPlannerInfo, rel: *mut HostRel) {
+pub extern "C" fn sift_f2s3_ord_withhold_rs(root: &sift_abi::HostPlannerInfo, rel: &HostRel) {
     unsafe {
         pg_global::result(|| {
             let mut bc = leaf::RootPlannerIndexes::default();
-            host_result!(leaf::f2r_planner_indexes(root, rel.cast(), &mut bc))?;
+            host_result!(leaf::f2r_planner_indexes(root.as_ptr(), rel.as_ptr().cast(), &mut bc))?;
             crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(bc.glob);
             let n = bc.count as usize;
             let list_ptr: *mut *mut c_void = bc.indexes.cast();
@@ -75,7 +75,9 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut sift_abi::HostPlan
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut sift_abi::HostPlannerInfo, rel: *mut HostRel) {
+pub extern "C" fn sift_f2s3_ord_pathlist_rs(root: &sift_abi::HostPlannerInfo, rel: &HostRel) {
+    let root = root.as_ptr();
+    let rel = rel.as_ptr();
     unsafe {
         pg_global::result(|| {
             let mut c = leaf::RootOrderedPaths::default();

@@ -109,11 +109,8 @@ fn col_clustering_inner(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    relid: u32,
-    width: f64,
-) -> usize {
+pub extern "C" fn sift_f2s3_col_clustering_sql_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32, width: f64) -> usize {
+    let fcinfo = fcinfo.as_ptr();
     unsafe {
         pg_global::call_out(0, |out, eb| {
             run_ffi(eb, || {

@@ -277,19 +277,19 @@ pub(crate) fn with_victim<R>(force: bool, stress: bool, f: impl FnOnce(&mut CSif
     found.map(|s| f(unsafe { &mut *s }))
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_cache_oldest_rs(_ctx: *mut c_void) -> u64 {
+pub extern "C" fn sift_f2s3_cache_oldest_rs(_ctx: *mut c_void) -> u64 {
     with_victim(false, false, |sr| sr.used).unwrap_or(u64::MAX)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_cache_evict_one_rs(_ctx: *mut c_void) -> bool {
+pub extern "C" fn sift_f2s3_cache_evict_one_rs(_ctx: *mut c_void) -> bool {
     with_victim(false, false, retire_snap).is_some()
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_cache_evict_all_rs(_ctx: *mut c_void) {
+pub extern "C" fn sift_f2s3_cache_evict_all_rs(_ctx: *mut c_void) {
     sift_plan_cache_evict_all();
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_cache_bytes_rs(_ctx: *mut c_void) -> usize {
+pub extern "C" fn sift_f2s3_cache_bytes_rs(_ctx: *mut c_void) -> usize {
     let cx = CACHE.with_data(|s| s.cache_cx);
     unsafe { (crate::host::bindings().crt.sift_cache_cx_bytes)(cx) }
 }
@@ -375,46 +375,34 @@ pub unsafe extern "C" fn sift_plan_cache_forget(locator: *const CRelFileLocator)
     }
 }
 pub fn sift_f2_manifest_meta(rel: &HostRel) -> CShmIndexMeta {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), CShmIndexMeta::default(), |out| {
-            *out = cache_meta_shm(rel)?;
-            Ok(())
-        })
-    }
+    crate::storage::root::root_call_out(rel, CShmIndexMeta::default(), || cache_meta_shm(rel))
 }
 pub fn sift_f2_manifest_meta_plan(rel: &HostRel) -> CShmIndexMeta {
-    unsafe {
-        pg_rs_call_out(rel.as_ptr(), CShmIndexMeta::default(), |out, eb| {
-            run_ffi(eb, || {
-                let env = cache_env(rel);
-                if env.memo_cx.is_null() {
-                    *out = cache_meta_shm(rel)?;
-                    return Ok(());
-                }
-                let key = LocKey::of(env.locator);
-                let meta_epoch = crate::f2::storage::meta::plan::sift_meta_plan_epoch();
-                let stamp = crate::f2::storage::root::stor::sift_f2d_meta_cache_stamp();
-                let hit = CACHE.with_data(|st| {
-                    if st.meta_plan_id != meta_epoch || st.meta_stamp != stamp {
-                        st.meta_memo.clear();
-                        st.meta_plan_id = meta_epoch;
-                        st.meta_stamp = stamp;
-                    }
-                    st.meta_memo.get(&key).filter(|e| e.inval == env.inval && e.cid == env.cid).map(|e| e.meta)
-                });
-                if let Some(m) = hit {
-                    *out = m;
-                    return Ok(());
-                }
-                let m = cache_meta_shm(rel)?;
-                *out = m;
-                CACHE.with_data(|s| {
-                    s.meta_memo.insert(key, PlanMetaEntry { inval: env.inval, cid: env.cid, meta: m });
-                });
-                Ok(())
-            })
-        })
-    }
+    crate::storage::root::root_call_out(rel, CShmIndexMeta::default(), || {
+        let env = cache_env(rel);
+        if env.memo_cx.is_null() {
+            return cache_meta_shm(rel);
+        }
+        let key = LocKey::of(env.locator);
+        let meta_epoch = crate::f2::storage::meta::plan::sift_meta_plan_epoch();
+        let stamp = crate::f2::storage::root::stor::sift_f2d_meta_cache_stamp();
+        let hit = CACHE.with_data(|st| {
+            if st.meta_plan_id != meta_epoch || st.meta_stamp != stamp {
+                st.meta_memo.clear();
+                st.meta_plan_id = meta_epoch;
+                st.meta_stamp = stamp;
+            }
+            st.meta_memo.get(&key).filter(|e| e.inval == env.inval && e.cid == env.cid).map(|e| e.meta)
+        });
+        if let Some(m) = hit {
+            return Ok(m);
+        }
+        let m = cache_meta_shm(rel)?;
+        CACHE.with_data(|s| {
+            s.meta_memo.insert(key, PlanMetaEntry { inval: env.inval, cid: env.cid, meta: m });
+        });
+        Ok(m)
+    })
 }
 pub fn sift_plan_cache_directory(rel: &HostRel) -> CSiftManifestRead {
     unsafe {

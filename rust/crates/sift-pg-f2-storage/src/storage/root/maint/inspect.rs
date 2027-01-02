@@ -343,56 +343,40 @@ fn with_insp_rel<T: Default>(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2s3_inspect_breakdown_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    relid: u32,
-    exact: bool,
-) -> usize {
-    unsafe {
-        with_insp_rel(relid, false, |rel, info| {
-            let mut c = Census::new(0, exact);
-            let (total, rows) = size_census(rel, info, &mut c)?;
-            sift_f2s3_insp_emit_breakdown_try(&*fcinfo, &c.bytes, total, rows)?;
-            Ok(0usize)
-        })
-    }
+pub extern "C" fn sift_f2s3_inspect_breakdown_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32, exact: bool) -> usize {
+    with_insp_rel(relid, false, |rel, info| {
+        let mut c = Census::new(0, exact);
+        let (total, rows) = size_census(rel, info, &mut c)?;
+        sift_f2s3_insp_emit_breakdown_try(fcinfo, &c.bytes, total, rows)?;
+        Ok(0usize)
+    })
 }
-pub unsafe extern "C" fn sift_f2s3_inspect_sections_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    relid: u32,
-    exact: bool,
-) -> usize {
-    unsafe {
-        with_insp_rel(relid, false, |rel, info| {
-            let nleaf = if info.is_col { usize::try_from(info.ncols).unwrap_or(0) } else { 0 };
-            let mut c = Census::new(nleaf, exact);
-            let _ = size_census(rel, info, &mut c)?;
-            sift_f2s3_insp_emit_sections_try(&*fcinfo, rel, &c.leaf, &c.bytes)?;
-            Ok(0usize)
-        })
-    }
+pub extern "C" fn sift_f2s3_inspect_sections_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32, exact: bool) -> usize {
+    with_insp_rel(relid, false, |rel, info| {
+        let nleaf = if info.is_col { usize::try_from(info.ncols).unwrap_or(0) } else { 0 };
+        let mut c = Census::new(nleaf, exact);
+        let _ = size_census(rel, info, &mut c)?;
+        sift_f2s3_insp_emit_sections_try(fcinfo, rel, &c.leaf, &c.bytes)?;
+        Ok(0usize)
+    })
 }
-pub unsafe extern "C" fn sift_f2s3_inspect_shrink_detail_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
+pub extern "C" fn sift_f2s3_inspect_shrink_detail_rs(
+    fcinfo: &sift_abi::HostCallInfo,
     relid: u32,
-    isnull_out: *mut bool,
+    isnull_out: &mut bool,
 ) -> usize {
-    unsafe {
-        with_insp_rel(relid, false, |rel, info| {
-            let mut d = 0usize;
-            sift_f2s3_insp_shrink_detail_try(&*fcinfo, rel, info.is_empty, &mut d)?;
-            *isnull_out = info.is_empty;
-            Ok(d)
-        })
-    }
+    with_insp_rel(relid, false, |rel, info| {
+        let mut d = 0usize;
+        sift_f2s3_insp_shrink_detail_try(fcinfo, rel, info.is_empty, &mut d)?;
+        *isnull_out = info.is_empty;
+        Ok(d)
+    })
 }
-pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) -> usize {
-    unsafe {
-        with_insp_rel(relid, true, |rel, info| {
-            sift_f2s3_insp_granules_run_try(&*fcinfo, rel, info.is_proj, info.is_derived, info.major)?;
-            Ok(0usize)
-        })
-    }
+pub extern "C" fn sift_f2s3_inspect_granules_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> usize {
+    with_insp_rel(relid, true, |rel, info| {
+        sift_f2s3_insp_granules_run_try(fcinfo, rel, info.is_proj, info.is_derived, info.major)?;
+        Ok(0usize)
+    })
 }
 pub fn sift_f2_index_stats(index: &HostRel, sr: &mut CSiftIndexStats) {
     unsafe {

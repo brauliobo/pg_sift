@@ -244,16 +244,11 @@ pub(crate) fn sift_rs_f2_part_key_sig(rel: &HostRel, part: PartViewRef<'_>) -> R
     }
     Ok(compute_key_sig(&cols[..nsort]))
 }
-pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut HostRel, p_1: u32) -> u64 {
+pub extern "C" fn sift_f2_key_trusted_gen(p_0: &HostRel, p_1: u32) -> u64 {
     if p_1 == 0 {
         return 0;
     }
-    unsafe {
-        pg_result_out(p_0, 0, |out| {
-            *out = sift_rs_f2_key_trusted_gen(&*p_0, p_1)?;
-            Ok(())
-        })
-    }
+    crate::storage::root::root_call_out(p_0, 0, || sift_rs_f2_key_trusted_gen(p_0, p_1))
 }
 pub fn sift_rs_f2_key_trusted_gen(rel: &HostRel, sig: u32) -> Result<u64, sift_host::SiftError> {
     if sig == 0 {

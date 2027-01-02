@@ -1,7 +1,7 @@
 use super::*;
 use crate::f2::consts::SIFT_SCOPE_READY;
 use crate::f2::manifest::core_f2_wrap::{sift_f2_pg_rel_is_derived, sift_f2_pg_rel_is_index};
-use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_reset, pg_rs_call_out};
 use crate::f2::storage::root::dml::track::track_readiness;
 use crate::f2::storage::root::entry::sift_rs_f2_check_objects;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range, sift_f2_pg_check_interrupts_try};
@@ -320,8 +320,8 @@ fn check_heap_impl(index: &HostRel) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_check_heap(index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| run_ffi(eb, || check_heap_impl(&*index))) };
+pub extern "C" fn sift_f2_check_heap(index: &HostRel) {
+    crate::storage::root::root_call(index, || check_heap_impl(index));
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_22_heap: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([

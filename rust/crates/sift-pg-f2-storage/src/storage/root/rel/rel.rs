@@ -542,11 +542,10 @@ pub unsafe extern "C" fn sift_f2_stage_row(
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
+pub extern "C" fn sift_f2_holds_rows(rel: &HostRel) -> bool {
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
+        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
             run_ffi(eb, || {
-                let rel = &*rel;
                 let mr = mf_read_range(rel, None, None)?;
                 let res = (|| -> Result<bool, SiftError> {
                     if rel_holds_check(rel, None)? {

@@ -2,8 +2,7 @@ use super::prims::{
     sift_f2s3_chk_blocks_fsm_prep_try, sift_f2s3_chk_blocks_lock_try, sift_f2s3_chk_blocks_notice,
     sift_f2s3_chk_blocks_unlock, sift_f2s3_chk_test_bump,
 };
-use crate::f2::storage::common::{corrupt_err, pg_rs_call};
-use crate::guard::run_ffi;
+use crate::f2::storage::common::corrupt_err;
 use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_host::SiftError;
@@ -118,6 +117,6 @@ fn check_blocks_impl(rel: &HostRel) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_check_blocks(rel: *mut HostRel) {
-    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_blocks_impl(&*rel))) };
+pub extern "C" fn sift_f2_check_blocks(rel: &HostRel) {
+    crate::storage::root::root_call(rel, || check_blocks_impl(rel));
 }

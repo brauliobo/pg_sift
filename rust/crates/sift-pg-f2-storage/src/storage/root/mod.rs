@@ -44,6 +44,23 @@ pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<14> = sift_p
     view::sift_f2_view_numeric_exception as *const (),
 ]);
 
+pub(crate) fn root_call(rel: &sift_abi::HostRel, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+    unsafe { sift_pg_base::pg::frame::pg_result(rel.as_ptr(), f) };
+}
+
+pub(crate) fn root_call_out<T>(
+    rel: &sift_abi::HostRel,
+    default: T,
+    f: impl FnOnce() -> Result<T, sift_host::SiftError>,
+) -> T {
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), default, |out| {
+            *out = f()?;
+            Ok(())
+        })
+    }
+}
+
 pub(super) fn required_cstr<'a>(
     value: Option<sift_pg_base::pg::borrow::PgRef<'a, core::ffi::c_char>>,
 ) -> Result<&'a core::ffi::CStr, sift_host::SiftError> {

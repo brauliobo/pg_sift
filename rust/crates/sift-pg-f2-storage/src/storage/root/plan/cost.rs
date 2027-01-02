@@ -218,16 +218,11 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
 pub fn sift_f2_integer_leaf(d: &sift_pg_base::abi::sift_types::SiftColDef) -> bool {
     is_integer_leaf(d.col_type, !unsafe { sift_pg_table::col::api::def_has_path(d) }, d.lane, d.kind, d.flags)
 }
-pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bool {
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(index, false, |out, eb| {
-            run_ffi(eb, || {
-                let mut cols: [NativeOrderCol; 3] = [FromZeros::new_zeroed(); 3];
-                let no = cost_native_order_cols(&*index, &mut cols)?;
-                let n = usize::try_from(no.nkeys).unwrap_or(0).min(cols.len());
-                *out = no.eligible && native_order_cols_match(&cols[..n]);
-                Ok(())
-            })
-        })
-    }
+pub extern "C" fn sift_f2_native_order_matches(index: &HostRel) -> bool {
+    crate::storage::root::root_call_out(index, false, || {
+        let mut cols: [NativeOrderCol; 3] = [FromZeros::new_zeroed(); 3];
+        let no = cost_native_order_cols(index, &mut cols)?;
+        let n = usize::try_from(no.nkeys).unwrap_or(0).min(cols.len());
+        Ok(no.eligible && native_order_cols_match(&cols[..n]))
+    })
 }
