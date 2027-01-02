@@ -396,6 +396,7 @@ pub(crate) fn range_index(
     vw: Option<CardStatsView<'_>>,
     granules: f64,
 ) -> Result<RangeIndexHit, sift_host::SiftError> {
+    let rt_opt = rt;
     let rt = rt.as_ptr().cast::<PgNode>();
     let rl = rl.as_ptr().cast::<PgNode>();
     let Some(vw) = vw else { return Ok(RangeIndexHit::None) };
@@ -420,10 +421,6 @@ pub(crate) fn range_index(
     let rt_planner_info = crate::pg::planner_node::<pg_type::PlannerInfo>(&rt);
     let ecs = rt_planner_info.and_then(|v| Child::node_opt(v.eq_classes())).as_ptr();
     let sras = rt_planner_info.map(|v| v.simple_rel_array_size()).unwrap_or_default() as u64;
-    let srtes = crate::pg::planner_node::<pg_type::PlannerInfo>(&rt)
-        .map_or(core::ptr::null_mut(), |v| v.simple_rte_array().cast::<sift_abi::PgNode>());
-    let srels = crate::pg::planner_node::<pg_type::PlannerInfo>(&rt)
-        .map_or(core::ptr::null_mut(), |v| v.simple_rel_array().cast::<sift_abi::PgNode>());
     for k in 0..xd.nkeys as usize {
         let fsrc = xd.fsrc[k];
         let kx = xd.kx[k];
@@ -436,7 +433,7 @@ pub(crate) fn range_index(
         {
             continue;
         }
-        let lf = unsafe { pg_try_call(|| (sift_agg_card_leaf(index, (fatt - 1) as i32)) as i64 as u64) }? as i64;
+        let lf = i64::from(crate::plan::pb::cost::card_leaf_rs(index, (fatt - 1) as i32)?);
         if lf < 0 || lf as u64 >= vw_ncols {
             continue;
         }
@@ -470,22 +467,16 @@ pub(crate) fn range_index(
                 if ono == rl_id || ono == 0 || ono as i64 >= sras as i64 {
                     continue;
                 }
-                let ore = unsafe { *srtes.cast::<*mut PgNode>().add(ono as usize) };
+                let ore = rt_planner_info.and_then(|p| p.rte(ono as u32));
                 let (mut qs, mut qr, mut qa) = (ptr::null_mut(), ono, oatt);
-                if !ore.is_null() {
-                    let ork = read::rte_kind(planner_node(&ore));
+                if let Some(ore) = ore {
+                    let ork = read::rte_kind(Some(ore));
                     if ork == 0 {
-                        let orel = unsafe { *srels.cast::<*mut PgNode>().add(ono as usize) };
-                        if !orel.is_null() {
-                            qs = child!(&orel, RelOptInfo, baserestrictinfo).as_ptr();
+                        if let Some(orel) = rt_planner_info.and_then(|p| p.rel(ono as u32)) {
+                            qs = orel.baserestrictinfo().as_ptr().cast();
                         }
                     } else if ork == 6 {
-                        let bd = crate::plan::pb::cost::cte_root_rs(
-                            unsafe { PgRef::from_raw(rt.cast()) },
-                            planner_node(&ore.cast()),
-                        )
-                        .as_ptr()
-                        .cast::<PgNode>();
+                        let bd = crate::plan::pb::cost::cte_root_rs(rt_opt, Some(ore)).as_ptr().cast::<PgNode>();
                         if !bd.is_null() {
                             let bq = read::planner_parse(planner_node(&bd)).cast::<c_void>();
                             let bjt = child!(&bq.cast(), Query, jointree).as_ptr();

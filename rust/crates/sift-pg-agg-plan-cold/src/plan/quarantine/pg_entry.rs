@@ -297,14 +297,15 @@ pub fn quar_table() -> Result<Option<&'static QuarShm>, SiftError> {
     if let Some(table) = QUAR_SHARED.get() {
         return Ok(table);
     }
-    // SAFETY: the registry calls `init_quar_table` once, before any other process can map the segment.
-    let at = unsafe { dsm_try(QUAR_TABLE, size_of::<QuarShm>(), init_quar_table) }?;
-    // SAFETY: the segment holds a valid table, and it stays mapped until the process ends.
-    let table = unsafe { at.cast::<QuarShm>().as_ref() };
-    if let Some(table) = table {
-        // SAFETY: names the lock tranche in this process.
-        guard(|| unsafe { core_tranche_register(table.tranche, &QUAR_TABLE) })?;
-    }
+    // SAFETY: the registry calls `init_quar_table` once, the segment stays mapped until process exit, and we register its tranche.
+    let table = unsafe {
+        let at = dsm_try(QUAR_TABLE, size_of::<QuarShm>(), init_quar_table)?;
+        let table = at.cast::<QuarShm>().as_ref();
+        if let Some(table) = table {
+            guard(|| core_tranche_register(table.tranche, &QUAR_TABLE))?;
+        }
+        table
+    };
     QUAR_SHARED.set(Some(table));
     Ok(table)
 }

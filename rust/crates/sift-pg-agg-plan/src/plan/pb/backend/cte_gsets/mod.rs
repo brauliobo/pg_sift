@@ -230,9 +230,9 @@ pub(crate) fn read_cte<'a>(
     }
     let copies = read.copies;
     let (bc, be) = crate::plan::host::client::list_ptrs(read.body_copies)
-        .map(|e| {
-            let entry = unsafe { &*e.cast::<CteCopies>() };
-            let source = unsafe { &*entry.read.cast::<CteRead>() };
+        .map(|e| unsafe {
+            let entry = &*e.cast::<CteCopies>();
+            let source = &*entry.read.cast::<CteRead>();
             (entry.copies, source.expanded_copies)
         })
         .unzip();
@@ -253,8 +253,14 @@ pub(crate) fn inline_cte(
     let body = b_r.as_ptr();
     let query = crate::plan::fields::typed::<sys::Query>(b_r);
 
-    let (d_r, t_r, sq_r) =
-        unsafe { (PgRef::from_raw(read.deps), PgRef::from_raw(state.top), PgRef::from_raw(state.safe_queries)) };
+    let (d_r, t_r, sq_r, fc_r) = unsafe {
+        (
+            PgRef::from_raw(read.deps),
+            PgRef::from_raw(state.top),
+            PgRef::from_raw(state.safe_queries),
+            PgRef::from_raw(state.folded_cache),
+        )
+    };
     let rec = common.cterecursive();
     let materialization = common.ctematerialized();
     let rcnt_i = i64::from(common.cterefcount());
@@ -313,7 +319,7 @@ pub(crate) fn inline_cte(
                 t_r,
                 q,
                 cte,
-                unsafe { PgRef::from_raw(state.folded_cache) },
+                fc_r,
                 if ub { 2 } else { 1 },
                 mc as i32,
                 es,
@@ -340,7 +346,6 @@ pub(crate) fn inline_cte(
     }
     if !sh && !read.scannable {
         let _oc = scan::enter_proof_cx_rs(state)?;
-        let fc_r = unsafe { PgRef::from_raw(state.folded_cache) };
 
         sk = sift_cte_scope_key(cte, q, t_r, sq_r, fc_r)?;
     }
@@ -415,9 +420,11 @@ pub(crate) fn inline_cte(
         read.expanded_copies = copies;
         if copies > 1 {
             for e in crate::plan::host::client::list_ptrs(read.body_copies) {
-                let entry = unsafe { &*e.cast::<CteCopies>() };
-                let source = unsafe { &mut *entry.read.cast::<CteRead>() };
-                source.expanded_copies += (copies - 1) * entry.copies;
+                unsafe {
+                    let entry = &*e.cast::<CteCopies>();
+                    let source = &mut *entry.read.cast::<CteRead>();
+                    source.expanded_copies += (copies - 1) * entry.copies;
+                }
             }
         }
     }

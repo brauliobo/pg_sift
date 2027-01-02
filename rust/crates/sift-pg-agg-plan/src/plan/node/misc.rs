@@ -80,7 +80,7 @@ pub extern "C" fn sift_agg_fifo_get(
 ) -> Option<PgRef<'static, c_void>> {
     let f = f?;
     let slot = slot.as_ptr();
-    let raw = rs_out(|| unsafe {
+    rs_out(|| unsafe {
         let store = (*f.as_ptr()).store;
         let cx = sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(store.cast());
         let found = {
@@ -90,9 +90,8 @@ pub extern "C" fn sift_agg_fifo_get(
         if !found {
             c_try(|| tuplestore_clear(store.cast()))?;
         }
-        Ok(if found { slot } else { ptr::null_mut() })
-    });
-    unsafe { PgRef::from_raw(raw) }
+        Ok(if found { PgRef::from_raw(slot) } else { None })
+    })
 }
 
 pub extern "C" fn sift_agg_fifo_clear(f: Option<PgRef<'_, CSiftAggFifo>>) {
@@ -262,8 +261,7 @@ pub fn exec_reset_res(spec: Option<&CSiftAggSpec>) -> Result<(), SiftError> {
 
 pub extern "C" fn sift_agg_exec_context(spec: Option<PgRef<'_, CSiftAggSpec>>) -> Option<PgRef<'static, c_void>> {
     let spec = spec?;
-    let raw = rs_out(|| unsafe { Ok(ca::eval(EvalOp::CreateExprCtx(&*spec.as_ptr()))?.1) }).as_ptr().cast();
-    unsafe { PgRef::from_raw(raw) }
+    rs_out(|| unsafe { Ok(PgRef::from_raw(ca::eval(EvalOp::CreateExprCtx(&*spec.as_ptr()))?.1.as_ptr().cast())) })
 }
 
 pub fn exec_rebind_vqual_res(spec: &mut CSiftAggSpec, cx: McxtRef<'_>) -> Result<(), SiftError> {
@@ -288,11 +286,10 @@ pub fn exec_rebind_vqual_res(spec: &mut CSiftAggSpec, cx: McxtRef<'_>) -> Result
 
 pub(crate) fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
     unsafe extern "C" {
-        fn sift_ca_generation(value0: *mut u64) -> sift_abi::SiftStatus;
+        safe fn sift_ca_generation(value0: &mut u64) -> sift_abi::SiftStatus;
     }
     let mut epoch = 0u64;
-    // SAFETY: `sift_ca_generation` only reads the current proc-memo generation counter.
-    let _ = unsafe { sift_ca_generation(&raw mut epoch) };
+    let _ = sift_ca_generation(&mut epoch);
     let slot = match builtin_cache_lookup(fid, epoch) {
         Ok(hit) => return Ok(hit),
         Err(s) => s,

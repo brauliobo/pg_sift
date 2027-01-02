@@ -153,19 +153,18 @@ pub extern "C" fn sift_datebin_raise(s: u32) {
 pub extern "C" fn sift_agg_marker_pack(
     m: Option<PgRef<'_, sift_abi::handles::SiftAggMarker>>,
 ) -> Option<PgRef<'static, PgList>> {
-    let raw = planner_entry(|| {
-        Ok(crate::plan::pb::rollup_markers::marker_pack_rs(unsafe { PgRef::from_raw(m.as_ptr().cast()) })?.as_ptr())
-    });
-    unsafe { PgRef::from_raw(raw.cast()) }
+    planner_entry(|| unsafe {
+        let raw = crate::plan::pb::rollup_markers::marker_pack_rs(PgRef::from_raw(m.as_ptr().cast()))?.as_ptr();
+        Ok(PgRef::from_raw(raw.cast()))
+    })
 }
 pub extern "C" fn sift_agg_marker_unpack(
     l: Option<PgRef<'_, PgList>>,
 ) -> Option<PgRef<'static, sift_abi::handles::SiftAggMarker>> {
-    let raw = planner_entry(|| {
-        Ok(crate::plan::pb::rollup_markers::marker_unpack_rs(unsafe { PgListRef::from_raw(l.as_ptr().cast()) })?
-            .as_ptr())
-    });
-    unsafe { PgRef::from_raw(raw.cast()) }
+    planner_entry(|| unsafe {
+        let raw = crate::plan::pb::rollup_markers::marker_unpack_rs(PgListRef::from_raw(l.as_ptr().cast()))?.as_ptr();
+        Ok(PgRef::from_raw(raw.cast()))
+    })
 }
 pub extern "C" fn sift_agg_marker_begin(
     s: Option<PgRef<'_, sift_abi::handles::SiftAggSpec>>,

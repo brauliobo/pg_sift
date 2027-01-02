@@ -139,18 +139,19 @@ impl<'a> RefusalNote<'a> {
     pub(crate) fn execute(self) -> Result<PgListRef<'a, PgNode>, SiftError> {
         self.context.switch(|| {
             let nt = pg::alloc_zero(struct_size(SZ_SIFTREFUSALNOTE))?;
-            let (arm, rsn) = unsafe {
-                pg_try_call(|| {
+            let (arm, rsn, cand) = unsafe {
+                let (arm, rsn) = pg_try_call(|| {
                     (
                         pnstrdup(self.name, self.name_len as usize).cast::<PgNode>(),
                         pnstrdup(self.reason, self.reason_len as usize).cast::<PgNode>(),
                     )
-                })
-            }?;
-            let cand = unsafe { crate::plan::pb::cstr_opt(self.candidate) }
-                .map(sift_pg_base::pg::gateway::pstrdup_checked)
-                .transpose()?
-                .unwrap_or(core::ptr::null_mut());
+                })?;
+                let cand = crate::plan::pb::cstr_opt(self.candidate)
+                    .map(sift_pg_base::pg::gateway::pstrdup_checked)
+                    .transpose()?
+                    .unwrap_or(core::ptr::null_mut());
+                (arm, rsn, cand)
+            };
             let (coid, cam) = (self.oid, self.am);
             let copy_name = |oid,
                              lookup: unsafe extern "C-unwind" fn(u32) -> *mut core::ffi::c_char|
@@ -177,9 +178,11 @@ impl<'a> RefusalNote<'a> {
                 coverage: self.coverage,
                 linked_ratio: self.linked_ratio,
             };
-            unsafe { *nt.cast::<Refusal>() = note };
-            let lst = pg::append(self.list.as_ptr().cast(), nt)?;
-            Ok(unsafe { PgListRef::from_raw(lst.cast()) })
+            unsafe {
+                *nt.cast::<Refusal>() = note;
+                let lst = pg::append(self.list.as_ptr().cast(), nt)?;
+                Ok(PgListRef::from_raw(lst.cast()))
+            }
         })
     }
 }
