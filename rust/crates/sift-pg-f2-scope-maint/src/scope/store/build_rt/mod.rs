@@ -78,12 +78,8 @@ pub(crate) fn spec_copy_shape(spec: &mut CScopeBuildSpec, cfg: &CScopeCfgFull) {
     spec.shape.dim_bins = cfg.shape.bin_meas.to_wire().any() && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
     spec.bin_cut = cfg.bin_cut;
 }
-pub(crate) fn sift_f2s_build_mem(cfg_ptr: &CScopeCfgFull) -> u64 {
-    unsafe {
-        let cfg = cfg_ptr;
-        let shift = if !cfg.run.is_null() && (*cfg.run.cast::<CF2ScopeRun>()).sort_resident { 1 } else { 0 };
-        sift_pg_w6b_budget_maint_mem() >> shift
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_build_mem(cfg_ptr: &CScopeCfgFull) -> u64 => { let cfg = cfg_ptr; let shift = if !cfg.run.is_null() && (*cfg.run.cast::<CF2ScopeRun>()).sort_resident { 1 } else { 0 }; sift_pg_w6b_budget_maint_mem() >> shift };
 }
 pub(crate) fn sift_f2s_spec_init(
     rel: &sift_abi::HostRel,

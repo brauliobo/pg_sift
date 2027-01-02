@@ -62,20 +62,22 @@ pub(super) fn pair_map(
     mut pairs: ScopeSpool<'_>,
     multiset: bool,
 ) -> Result<*mut SiftScopePairMapC, SiftError> {
-    let map = if pairs.spilled() {
-        pairs.sort()?;
-        pair_pages(&mut pairs, multiset)?
-    } else {
-        let rows = pairs.rows_mut();
-        let (rows, n) = (rows.as_mut_ptr(), rows.len() as u64);
-        // SAFETY: the rows are the spool's, which nothing else reads.
-        unsafe { pg_try_copy(|| sift_spm_build(rows.cast(), n, multiset)) }?
-    };
-    drop(pairs);
-    #[cfg(feature = "testing")]
-    // SAFETY: the map is new.
-    crate::scope::common::note_memory(_name, _memory.budget(), unsafe { map_bytes(&mut *map) });
-    Ok(map)
+    unsafe {
+        let map = if pairs.spilled() {
+            pairs.sort()?;
+            pair_pages(&mut pairs, multiset)?
+        } else {
+            let rows = pairs.rows_mut();
+            let (rows, n) = (rows.as_mut_ptr(), rows.len() as u64);
+            // SAFETY: the rows are the spool's, which nothing else reads.
+            { pg_try_copy(|| sift_spm_build(rows.cast(), n, multiset)) }?
+        };
+        drop(pairs);
+        #[cfg(feature = "testing")]
+        // SAFETY: the map is new.
+        crate::scope::common::note_memory(_name, _memory.budget(), { map_bytes(&mut *map) });
+        Ok(map)
+    }
 }
 /// Whether the read of the pairs wants a key, by its code.
 pub(super) type Wanted<'w> = &'w dyn Fn(i64) -> bool;
@@ -405,36 +407,38 @@ pub(crate) unsafe fn probe_pairs(
 /// # Safety
 /// The parts are open.
 pub(crate) fn probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, SiftError> {
-    // SAFETY: the parts keep their relations, their configuration, the snapshot, the maps and the lists.
-    let (reader, changed, wanted) = unsafe {
-        let sc = p.cfg();
-        let owner = p.owner();
-        let members = sift_f2s_mem_map(sc.mem.cast::<CSiftF2Mem>().as_ref());
-        let reader = PairReader::new(&*p.heap, owner, &*sc.spec, &*p.snap, members, p.km);
-        let wanted = (!p.keys.is_empty()).then(|| &*p.keys);
-        (reader, &*p.pair_changed, wanted)
-    };
-    let memory = PairMemory::new(c"scope pair edits", 1)?;
-    let mut pairs = memory.lent().spool(Spooled::PairsAndKeys)?;
-    let Some(mut _visits) = reader.put_changed(changed, wanted, &mut pairs)? else {
-        return Ok(ptr::null_mut());
-    };
-    if reader.is_joined() {
-        let Some(hops) = reader.put_changed_hops(changed, wanted, memory.lent(), &mut pairs)? else {
+    unsafe {
+        // SAFETY: the parts keep their relations, their configuration, the snapshot, the maps and the lists.
+        let (reader, changed, wanted) = {
+            let sc = p.cfg();
+            let owner = p.owner();
+            let members = sift_f2s_mem_map(sc.mem.cast::<CSiftF2Mem>().as_ref());
+            let reader = PairReader::new(&*p.heap, owner, &*sc.spec, &*p.snap, members, p.km);
+            let wanted = (!p.keys.is_empty()).then(|| &*p.keys);
+            (reader, &*p.pair_changed, wanted)
+        };
+        let memory = PairMemory::new(c"scope pair edits", 1)?;
+        let mut pairs = memory.lent().spool(Spooled::PairsAndKeys)?;
+        let Some(mut _visits) = reader.put_changed(changed, wanted, &mut pairs)? else {
             return Ok(ptr::null_mut());
         };
-        _visits += hops;
+        if reader.is_joined() {
+            let Some(hops) = reader.put_changed_hops(changed, wanted, memory.lent(), &mut pairs)? else {
+                return Ok(ptr::null_mut());
+            };
+            _visits += hops;
+        }
+        let multiset = reader.is_multiset()?;
+        let map = pair_map(c"scope pair edit map", &memory, pairs, multiset)?;
+        #[cfg(feature = "testing")]
+        debug1_str(&format!(
+            "scope pair edit probe: changed={} visits={_visits} pairs={} multiset={} coded={}",
+            changed.len(),
+            // SAFETY: the map is new.
+            { (*map).npairs },
+            u8::from(multiset),
+            u8::from(reader.members.is_some())
+        ));
+        Ok(map)
     }
-    let multiset = reader.is_multiset()?;
-    let map = pair_map(c"scope pair edit map", &memory, pairs, multiset)?;
-    #[cfg(feature = "testing")]
-    debug1_str(&format!(
-        "scope pair edit probe: changed={} visits={_visits} pairs={} multiset={} coded={}",
-        changed.len(),
-        // SAFETY: the map is new.
-        unsafe { (*map).npairs },
-        u8::from(multiset),
-        u8::from(reader.members.is_some())
-    ));
-    Ok(map)
 }

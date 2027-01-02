@@ -100,33 +100,37 @@ pub extern "C" fn sift_rs_f2b_delta_overlap_cb(
     version: u64,
     arg: Option<&u64>,
 ) -> bool {
-    let (Some(rel), Some(entry), Some(tail), Some(&bloom)) = (rel, entry, tail, arg) else {
-        return false;
-    };
-    let mut chain: crate::shared::CSiftColDeltaChain = FromZeros::new_zeroed();
-    let mut ok = false;
     unsafe {
-        frame::pg_rs_call(rel.as_ptr(), |eb| {
-            host_try_copy(&mut *eb, || {
-                let mut prune: crate::shared::CSiftColDeltaPrune = FromZeros::new_zeroed();
-                prune.attnum_bloom = bloom;
-                ok = crate::host::sift_col_delta_read_captured_chain(
-                    rel.as_ptr().cast(),
-                    ptr::from_ref(entry).cast(),
-                    ptr::from_ref(tail).cast(),
-                    version,
-                    &prune,
-                    &raw mut chain,
-                );
-            })
-        });
+        let (Some(rel), Some(entry), Some(tail), Some(&bloom)) = (rel, entry, tail, arg) else {
+            return false;
+        };
+        let mut chain: crate::shared::CSiftColDeltaChain = FromZeros::new_zeroed();
+        let mut ok = false;
+        {
+            frame::pg_rs_call(rel.as_ptr(), |eb| {
+                host_try_copy(&mut *eb, || {
+                    let mut prune: crate::shared::CSiftColDeltaPrune = FromZeros::new_zeroed();
+                    prune.attnum_bloom = bloom;
+                    ok = crate::host::sift_col_delta_read_captured_chain(
+                        rel.as_ptr().cast(),
+                        ptr::from_ref(entry).cast(),
+                        ptr::from_ref(tail).cast(),
+                        version,
+                        &prune,
+                        &raw mut chain,
+                    );
+                })
+            });
+        }
+        if !ok {
+            return false;
+        }
+        let overlaps = { chain_touches(&chain, bloom) };
+        {
+            crate::host::sift_col_delta_chain_free(&raw mut chain)
+        };
+        overlaps
     }
-    if !ok {
-        return false;
-    }
-    let overlaps = unsafe { chain_touches(&chain, bloom) };
-    unsafe { crate::host::sift_col_delta_chain_free(&raw mut chain) };
-    overlaps
 }
 pub(crate) fn sift_pg_w5b_deltas_clear_ex(
     rel: Option<&HostRel>,

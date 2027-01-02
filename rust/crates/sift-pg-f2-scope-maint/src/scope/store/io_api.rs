@@ -13,21 +13,9 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 /* ---- chunk_planes_io / plan_synopsis ---- */
-pub(crate) fn sift_scope_plan_synopsis_build(
-    index: Option<&HostRel>,
-    ledger: Option<&SiftDerivedLedger>,
-    out: &mut CScopePlanSynopsis,
-) -> bool {
-    unsafe { crate::pg_result_val(index, || sift_rs_f2b_plan_synopsis_build(index, ledger, out)) }
-}
-pub(crate) fn sift_scope_plan_synopsis_apply(
-    page: &mut [u8; sift_f2_wire::page::BLCKSZ],
-    syn: &CScopePlanSynopsis,
-    has_syn: bool,
-) {
-    unsafe {
-        pg_global::result(|| sift_rs_f2b_plan_synopsis_apply(page, syn, has_syn));
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_plan_synopsis_build(index: Option<&HostRel>, ledger: Option<&SiftDerivedLedger>, out: &mut CScopePlanSynopsis,) -> bool => { crate::pg_result_val(index, || sift_rs_f2b_plan_synopsis_build(index, ledger, out)) };
+    pub(crate) sift_scope_plan_synopsis_apply(page: &mut [u8; sift_f2_wire::page::BLCKSZ], syn: &CScopePlanSynopsis, has_syn: bool,) => { pg_global::result(|| sift_rs_f2b_plan_synopsis_apply(page, syn, has_syn)); };
 }
 pub(crate) fn sift_scope_plan_synopsis_read_meta_rs(
     index: &HostRel,

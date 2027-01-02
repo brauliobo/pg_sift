@@ -88,13 +88,8 @@ pub(super) struct MapColumns {
     pub part_dict: bool,
 }
 
-pub(super) fn map_parent(p: &CScopeParts, m: &CSiftScopeMapMeasure) -> i32 {
-    unsafe {
-        let store = p.f2_store();
-        let schema = &*store.schema;
-        let columns = opt_slice(schema.cols, store.ncols as usize);
-        i32::from(columns[usize::from(m.val_leaf)].parent)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) map_parent(p: &CScopeParts, m: &CSiftScopeMapMeasure) -> i32 => { let store = p.f2_store(); let schema = &*store.schema; let columns = opt_slice(schema.cols, store.ncols as usize); i32::from(columns[usize::from(m.val_leaf)].parent) };
 }
 
 pub(super) fn map_columns(

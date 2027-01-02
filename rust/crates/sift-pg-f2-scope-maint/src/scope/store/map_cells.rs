@@ -177,17 +177,6 @@ impl CellBatch<'_> {
         }
     }
 }
-pub fn sift_rs_f2b_scope_cells(
-    sc: &ScopeHandle,
-    rows: &[CSiftScopeNewest],
-    leaves: &[i32],
-    cells: &mut [CSiftF2ScopeCell],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = &*sc.parts;
-        read_cells(c"sift scope row cells", rows.iter().map(|r| (r.gidx, r.row_ord)), leaves, cells, |gidx, batch| {
-            let (slot, g) = p.granule(gidx)?;
-            batch.granule(p, slot, g)
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_f2b_scope_cells(sc: &ScopeHandle, rows: &[CSiftScopeNewest], leaves: &[i32], cells: &mut [CSiftF2ScopeCell],) -> Result<(), sift_host::SiftError> => { let p = &*sc.parts; read_cells(c"sift scope row cells", rows.iter().map(|r| (r.gidx, r.row_ord)), leaves, cells, |gidx, batch| { let (slot, g) = p.granule(gidx)?; batch.granule(p, slot, g) }) };
 }

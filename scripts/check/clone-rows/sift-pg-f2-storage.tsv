@@ -418,7 +418,6 @@
 3	fn	sift_scope_router_sparse
 3	fn	sift_scope_router_wants
 7	fn	sift_stage_dead
-3	fn	sift_store_mvcc
 7	fn	sift_transform_encode_inline
 6	fn	sift_transform_event_free
 3	fn	sift_vis_f2_desc

@@ -324,8 +324,8 @@ pub(crate) fn granule_window<'a>(p_ptr: &CScopeParts, s: &'a CScopeSlot, g: u32)
         &opt_slice(s.gdir.get(), s.count.get() as usize)[(g - s.first.get()) as usize..]
     }
 }
-pub(crate) fn sift_f2s_slot_phys(p: &CScopeParts, s: &CScopeSlot, leaf: i32) -> i32 {
-    unsafe { crate::pg_result_val(Some(p.relation()), || s.column(p, leaf)).physical }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_slot_phys(p: &CScopeParts, s: &CScopeSlot, leaf: i32) -> i32 => { crate::pg_result_val(Some(p.relation()), || s.column(p, leaf)).physical };
 }
 pub(crate) struct MappedScopeLeaf {
     pub(crate) physical: i32,

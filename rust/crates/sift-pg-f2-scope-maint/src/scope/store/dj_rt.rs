@@ -39,19 +39,9 @@ use sift_pg_base::pg::PgSlice;
 use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 /* ---- delta_journal pure-Rust hooks ---- */
-pub(crate) fn journal_len(part: &sift_pg_col::host::types::CSiftPart) -> Option<u64> {
-    unsafe { sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).as_ref().map(|sec| sec.len) }
-}
-pub(crate) fn read_journal_bytes(
-    rel: &HostRel,
-    part: &sift_pg_col::host::types::CSiftPart,
-    off: u64,
-    dst: &mut [u8],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sec = sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL);
-        sift_pg_part_read_sec_bytes(Some(rel), part, sec, off, dst.len() as u64, dst.as_mut_ptr())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) journal_len(part: &sift_pg_col::host::types::CSiftPart) -> Option<u64> => { sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).as_ref().map(|sec| sec.len) };
+    pub(crate) read_journal_bytes(rel: &HostRel, part: &sift_pg_col::host::types::CSiftPart, off: u64, dst: &mut [u8],) -> Result<(), sift_host::SiftError> => { let sec = sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL); sift_pg_part_read_sec_bytes(Some(rel), part, sec, off, dst.len() as u64, dst.as_mut_ptr()) };
 }
 pub(crate) fn attach_journal(
     rel: &HostRel,
@@ -226,12 +216,8 @@ pub(crate) fn sift_f2b_hook_preserve_check(obj: Section<'_>, old: &CScopeChunkRe
         .map(core::cell::UnsafeCell::get)
         .is_some_and(|pool| unsafe { (*pool).borrow_source } == core::ptr::from_ref(old).cast())
 }
-pub(crate) fn sift_f2b_hook_pck2_read_hdr(
-    s: Section<'_>,
-    h_out: &mut CSiftPairCkptV2Hdr,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_pck2_read_hdr(s, core::ptr::from_mut(h_out).cast::<SiftPairCkptV2HdrC>(), ok_out) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_pck2_read_hdr(s: Section<'_>, h_out: &mut CSiftPairCkptV2Hdr, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { sift_rs_f2a_pck2_read_hdr(s, core::ptr::from_mut(h_out).cast::<SiftPairCkptV2HdrC>(), ok_out) };
 }
 pub(crate) fn sift_f2b_hook_ocr_key_chunks(
     ocr_ptr: &CScopeChunkReader,

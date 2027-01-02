@@ -23,12 +23,9 @@ use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
-#[inline]
-pub(crate) fn part_gen_of(r: &CScopeChunkReader) -> u64 {
-    unsafe { (*r.part).hdr().part_gen }
-}
-pub(crate) fn seg_corrupt(r: &CScopeChunkReader, msg: &CStr) -> Result<(), SiftError> {
-    unsafe { sift_f2b_hook_cow_seg_corrupt(r.rel, part_gen_of(r), msg.as_ptr()) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) part_gen_of(r: &CScopeChunkReader) -> u64 => { (*r.part).hdr().part_gen };
+    pub(crate) seg_corrupt(r: &CScopeChunkReader, msg: &CStr) -> Result<(), SiftError> => { sift_f2b_hook_cow_seg_corrupt(r.rel, part_gen_of(r), msg.as_ptr()) };
 }
 pub(crate) fn packed_read(r: &mut CScopeChunkReader, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     if dst.is_empty() {

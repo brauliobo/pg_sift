@@ -116,20 +116,8 @@ pub(crate) fn sift_f2b_hook_patch_counted_info(
         *cells = sift_scope_absorbed_cells(ab.cast(), pg, g, nc).cast();
     }
 }
-pub(crate) fn sift_f2b_hook_patch_counted_meas_ptrs(
-    p: &CScopeParts,
-    r_ptr: &mut SiftScopeRowsFullC,
-    m: i32,
-    att: &mut i16,
-    mp: &mut *mut u64,
-    np: &mut *mut u8,
-) {
-    unsafe {
-        let (sc, r) = (p.cfg(), &*r_ptr);
-        *att = sift_pg_f2_delta_attnum(p.store_ptr(), sc.meas_leaf[m as usize]);
-        *mp = r.meas[m as usize] as *mut _;
-        *np = r.meas_null[m as usize].cast_mut();
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_patch_counted_meas_ptrs(p: &CScopeParts, r_ptr: &mut SiftScopeRowsFullC, m: i32, att: &mut i16, mp: &mut *mut u64, np: &mut *mut u8,) => { let (sc, r) = (p.cfg(), &*r_ptr); *att = sift_pg_f2_delta_attnum(p.store_ptr(), sc.meas_leaf[m as usize]); *mp = r.meas[m as usize] as *mut _; *np = r.meas_null[m as usize].cast_mut(); };
 }
 pub(crate) fn granule_counted(p_ptr: &CScopeParts, s: &CScopeSlot, changed: GranuleDeltas<'_>) -> bool {
     Phase::GranCounted.visit();

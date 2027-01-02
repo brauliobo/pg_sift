@@ -72,11 +72,9 @@ fn open_store(rel: &HostRel) -> &CF2Store {
         &*store.cast()
     }
 }
-/// The table of a summary keeps its columns: one of an index is rebuilt with them.
-pub(crate) fn schema_matches_store(store: &CF2Store, meta: &SiftScopeMetaC) -> bool {
-    unsafe {
-        !sift_pg_store_is_table(ptr::from_ref(store).cast()) || meta.hdr.schema_hash == u64::from((*store.schema).hash)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// The table of a summary keeps its columns: one of an index is rebuilt with them.
+    pub(crate) schema_matches_store(store: &CF2Store, meta: &SiftScopeMetaC) -> bool => { !sift_pg_store_is_table(ptr::from_ref(store).cast()) || meta.hdr.schema_hash == u64::from((*store.schema).hash) };
 }
 /// The bins of the base measures, `None` when the summary does not record them.
 pub(super) fn meta_base_bins(meta: &SiftScopeMetaC) -> Option<&SiftScopeBaseBinsC> {
@@ -175,12 +173,8 @@ pub unsafe fn sift_f2_scope_keymap(rel: *mut HostRel, ord: i32) -> *mut CSiftKey
         })
     }
 }
-pub(crate) fn sift_f2s_ready(rel: &HostRel, store: &CF2Store, ord: i32) -> bool {
-    unsafe {
-        sift_f2s_supported(store, ord)
-            && (!sift_pg_store_is_table(ptr::from_ref(store).cast())
-                || crate::pg_result_val(Some(rel), || sift_pg_w4_scope_ready_check(rel, ord)))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_ready(rel: &HostRel, store: &CF2Store, ord: i32) -> bool => { sift_f2s_supported(store, ord) && (!sift_pg_store_is_table(ptr::from_ref(store).cast()) || crate::pg_result_val(Some(rel), || sift_pg_w4_scope_ready_check(rel, ord))) };
 }
 /// Sets the rings of the summary: the leaf of the time and up to three more.
 pub(crate) fn sift_f2s_cfg_rings_of(cfg: &mut CScopeCfgFull, store: &CF2Store, meta: &SiftScopeMetaC) {
@@ -208,13 +202,9 @@ pub(crate) fn sift_f2s_base_bins_match(base: &CScopeCfgFull, meta: &SiftScopeMet
     let mask = MeasMask { w: bins.bin_meas.w };
     base_bins_match(true, mask, &bins.bin_cut, base_mask, &base.bin_cut, n)
 }
-/// Whether the summary holds the bins and cuts of the measures that `declared` asks for.
-pub(crate) fn cuts_as_declared(declared: &CScopeCfgFull, store: &CF2Store, summary: &SiftScopeMetaC) -> bool {
-    unsafe {
-        sift_f2s_base_bins_match(declared, summary)
-            && sift_f2s_map_cuts_match(declared, &*(&raw const summary.map_meas).cast::<CScopeMapMeasures>())
-            && sift_f2s_lists_buckets_match(store, declared, summary)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Whether the summary holds the bins and cuts of the measures that `declared` asks for.
+    pub(crate) cuts_as_declared(declared: &CScopeCfgFull, store: &CF2Store, summary: &SiftScopeMetaC) -> bool => { sift_f2s_base_bins_match(declared, summary) && sift_f2s_map_cuts_match(declared, &*(&raw const summary.map_meas).cast::<CScopeMapMeasures>()) && sift_f2s_lists_buckets_match(store, declared, summary) };
 }
 /// Completes `cfg`, as declared, with the maps and lists the summary stores; `false` when the summary was built
 /// with another layout. The measures bound decide the dataset filter, so it is compared last.

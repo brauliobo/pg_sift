@@ -81,14 +81,8 @@ pub(crate) fn sift_f2b_hook_cfg_key_order_leaf(st: &CF2Store, lf: i32) -> bool {
     st.key_cols.iter().take(st.nkey.max(0) as usize).any(|col| i32::from(*col) == lf)
 }
 
-pub(crate) fn sift_f2b_hook_cfg_nscopes(st: &CF2Store) -> i32 {
-    unsafe {
-        if sift_pg_store_is_table(ptr::from_ref(st).cast()) {
-            st.nscopes
-        } else {
-            (*st.host_data.cast::<CColRelScope>()).nscope
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_cfg_nscopes(st: &CF2Store) -> i32 => { if sift_pg_store_is_table(ptr::from_ref(st).cast()) { st.nscopes } else { (*st.host_data.cast::<CColRelScope>()).nscope } };
 }
 
 fn member_leaf_of(st: &CF2Store, ord: i32) -> i32 {
@@ -152,12 +146,8 @@ pub(crate) fn sift_f2b_hook_cfg_fact_leaf(base: Option<&HostRel>, st: &CF2Store,
     }
 }
 
-pub(crate) fn sift_f2b_hook_cfg_measure_option(c: &CScopeCfgFull, lf: i32) -> Option<&CScopeMeasureOption> {
-    unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<CScopeMeasureOption>(c.measure_options.cast())
-            .map(|o| &*o)
-            .find(|o| o.leaf == lf)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_cfg_measure_option(c: &CScopeCfgFull, lf: i32) -> Option<&CScopeMeasureOption> => { sift_pg_base::pg::ast::list_iter_ptr::<CScopeMeasureOption>(c.measure_options.cast()) .map(|o| &*o) .find(|o| o.leaf == lf) };
 }
 pub(crate) fn sift_f2b_hook_cfg_map_selected(st: &CF2Store, c: &CScopeCfgFull, lf: i32) -> bool {
     if c.explicit_measures {

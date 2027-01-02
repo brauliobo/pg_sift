@@ -95,32 +95,34 @@ pub fn live_members(
     codes: Option<KeyCodes<'_>>,
     key: i64,
 ) -> Result<Option<Vec<i64>>, SiftError> {
-    let Some(spec) = declared_scope(index, ord)? else { return Ok(None) };
-    // SAFETY: a read of the settings, and the current context outlives this call.
-    let (share, current) = unsafe {
-        (
-            (sift_host_mem_budget_bytes(SIFT_BUDGET_WORK_MEM as u8, 1, 1) / 4).max(SIFT_MEM_GEN_BLOCK),
-            McxtRef::from_raw(ptr::null_mut()),
-        )
-    };
-    let limit = share / (size_of::<i64>() + size_of::<u32>());
-    let scratch = PgMemCtx::growing(current, c"sift scope cover members")?;
-    let (mut members, mut fits) = (Vec::new(), true);
-    scratch.mcxt().switch(|| {
-        let memory = PairMemory::within(c"agg_scope_dedup", scratch.mcxt(), share)?;
-        // SAFETY: the declaration is one of the index, and nothing else reads the codes during this call.
-        let reader = unsafe { PairReader::new(heap, index, spec, snap, ptr::null_mut(), KeyCodes::as_ptr(codes)) };
-        each_member(reader, memory.lent(), &[key], &|found| (found == key).then_some(0), |member, _| {
-            if members.last() != Some(&member) {
-                fits = members.len() < limit;
-                if fits {
-                    members.push(member);
+    unsafe {
+        let Some(spec) = declared_scope(index, ord)? else { return Ok(None) };
+        // SAFETY: a read of the settings, and the current context outlives this call.
+        let (share, current) = {
+            (
+                (sift_host_mem_budget_bytes(SIFT_BUDGET_WORK_MEM as u8, 1, 1) / 4).max(SIFT_MEM_GEN_BLOCK),
+                McxtRef::from_raw(ptr::null_mut()),
+            )
+        };
+        let limit = share / (size_of::<i64>() + size_of::<u32>());
+        let scratch = PgMemCtx::growing(current, c"sift scope cover members")?;
+        let (mut members, mut fits) = (Vec::new(), true);
+        scratch.mcxt().switch(|| {
+            let memory = PairMemory::within(c"agg_scope_dedup", scratch.mcxt(), share)?;
+            // SAFETY: the declaration is one of the index, and nothing else reads the codes during this call.
+            let reader = { PairReader::new(heap, index, spec, snap, ptr::null_mut(), KeyCodes::as_ptr(codes)) };
+            each_member(reader, memory.lent(), &[key], &|found| (found == key).then_some(0), |member, _| {
+                if members.last() != Some(&member) {
+                    fits = members.len() < limit;
+                    if fits {
+                        members.push(member);
+                    }
                 }
-            }
-            Ok(fits)
-        })
-    })?;
-    Ok(fits.then_some(members))
+                Ok(fits)
+            })
+        })?;
+        Ok(fits.then_some(members))
+    }
 }
 /// The pairs of `base` without the changed members, and those of `edits`. Frees `base`.
 ///

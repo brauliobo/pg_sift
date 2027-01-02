@@ -277,19 +277,9 @@ impl ScopeOut for ParOutput {
 unsafe extern "C" {
     static mut sift_test_granule_dir_loads: u64;
 }
-#[inline]
-pub(super) fn handoff_slot(sh: &mut ScopeBuildShared, who: i32) -> *mut c_void {
-    unsafe { ptr::from_mut(sh).byte_add(sh.handoff_off + sh.handoff_slot as usize * who as usize).cast() }
-}
-#[inline]
-pub(super) fn merge_handoff_shm(sh: &mut ScopeBuildShared) -> *mut c_void {
-    unsafe {
-        if sh.merge_handoff_bytes > 0 {
-            ptr::from_mut(sh).byte_add(sh.merge_handoff_off).cast()
-        } else {
-            ptr::null_mut()
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) handoff_slot(sh: &mut ScopeBuildShared, who: i32) -> *mut c_void => { ptr::from_mut(sh).byte_add(sh.handoff_off + sh.handoff_slot as usize * who as usize).cast() };
+    pub(super) merge_handoff_shm(sh: &mut ScopeBuildShared) -> *mut c_void => { if sh.merge_handoff_bytes > 0 { ptr::from_mut(sh).byte_add(sh.merge_handoff_off).cast() } else { ptr::null_mut() } };
 }
 pub(super) fn handoff_open(
     sh: &mut ScopeBuildShared,

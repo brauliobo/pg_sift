@@ -76,16 +76,8 @@ pub(crate) fn mcxt_create_child(name: &core::ffi::CStr, exact: bool) -> Result<*
     })?;
     Ok(cx)
 }
-#[inline]
-pub(crate) fn mcxt_create_switch(
-    rel: Option<&HostRel>,
-    name: &core::ffi::CStr,
-    exact: bool,
-) -> (*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard) {
-    unsafe {
-        let cx = crate::pg_result_val(rel, || mcxt_create_child(name, exact));
-        (cx, sift_pg_base::pg::PgMcxtGuard::switch(cx))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) mcxt_create_switch(rel: Option<&HostRel>, name: &core::ffi::CStr, exact: bool,) -> (*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard) => { let cx = crate::pg_result_val(rel, || mcxt_create_child(name, exact)); (cx, sift_pg_base::pg::PgMcxtGuard::switch(cx)) };
 }
 #[inline]
 pub(crate) const fn meas_mask_low_bits(nb: u32) -> crate::scope::store::over::core::CSiftMeasMask {

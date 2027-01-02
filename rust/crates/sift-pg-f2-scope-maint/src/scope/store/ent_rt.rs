@@ -505,13 +505,8 @@ pub(crate) fn sift_f2s_parts_exact(p_ptr: &CScopeParts) -> bool {
         true
     }
 }
-pub(crate) fn sift_f2s_owns(p: &CScopeParts, member: i64, key: i64) -> bool {
-    unsafe {
-        let pm = parts_pairs(p);
-        let mut owns = false;
-        crate::pg_result(p.relation().as_ptr(), || sift_rs_f2a_spm_owns_key(&*pm, member, key, &mut owns));
-        owns
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_owns(p: &CScopeParts, member: i64, key: i64) -> bool => { let pm = parts_pairs(p); let mut owns = false; crate::pg_result(p.relation().as_ptr(), || sift_rs_f2a_spm_owns_key(&*pm, member, key, &mut owns)); owns };
 }
 /// Whether `member` belongs to one of the keys read.
 pub(crate) fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {

@@ -125,13 +125,9 @@ pub(crate) unsafe fn spm_free(pm: *mut SiftScopePairMapC) {
         unsafe { pg_global::result(|| sift_rs_f2a_spm_free(pm)) };
     }
 }
-#[inline]
-pub(crate) fn scope_root_at(m: &SiftScopeMetaC, idx: u32) -> SiftScopeL2RootC {
-    unsafe { pg_global::result_out(SiftScopeL2RootC::default(), |out| root_at(m, idx).map(|root| *out = root)) }
-}
-#[inline]
-pub(crate) fn scope_part_at(m: &SiftScopeMetaC, idx: u32) -> SiftScopePartMapEntryC {
-    unsafe { pg_global::result_out(SiftScopePartMapEntryC::default(), |out| part_at(m, idx).map(|part| *out = part)) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) scope_root_at(m: &SiftScopeMetaC, idx: u32) -> SiftScopeL2RootC => { pg_global::result_out(SiftScopeL2RootC::default(), |out| root_at(m, idx).map(|root| *out = root)) };
+    pub(crate) scope_part_at(m: &SiftScopeMetaC, idx: u32) -> SiftScopePartMapEntryC => { pg_global::result_out(SiftScopePartMapEntryC::default(), |out| part_at(m, idx).map(|part| *out = part)) };
 }
 #[inline]
 pub(crate) fn scope_bytes_read(s: crate::cube::abi::Section<'_>, off: u64, dst: &mut [u8]) {
@@ -162,27 +158,12 @@ pub(crate) fn parts_allow_part_align(parts: &[SiftScopePartMapEntryC], part_ids:
     }
     ndistinct <= 8 || total_grans >= u64::from(ndistinct) * crate::scope::store::abi::SIFT_SCOPE_PART_ALIGN_GRANS as u64
 }
-#[inline]
-pub(crate) fn close_probe(pm: &SiftScopePairMapC) {
-    unsafe {
-        if let Some(probe) = { pm.probe.cast::<SiftScopePairProbeC>().as_ref() }
-            && let Some(close) = probe.close
-        {
-            {
-                close(probe.arg)
-            };
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) close_probe(pm: &SiftScopePairMapC) => { if let Some(probe) = { pm.probe.cast::<SiftScopePairProbeC>().as_ref() } && let Some(close) = probe.close { { close(probe.arg) }; } };
 }
 /* ---- Direct Rust wrappers replacing redundant C trampolines ---- */
-#[inline]
-pub(crate) fn sift_pg_w6a_derived_same_base(a: &SiftDerivedLinkHeader, b: &SiftDerivedLinkHeader) -> bool {
-    unsafe {
-        crate::f2::preagg::derived::demand::sift_derived_same_base(
-            core::ptr::from_ref(a).cast(),
-            core::ptr::from_ref(b).cast(),
-        )
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w6a_derived_same_base(a: &SiftDerivedLinkHeader, b: &SiftDerivedLinkHeader) -> bool => { crate::f2::preagg::derived::demand::sift_derived_same_base( core::ptr::from_ref(a).cast(), core::ptr::from_ref(b).cast(), ) };
 }
 #[inline]
 pub(crate) fn sift_pg_w6a_progress_build_inputs(done: u64, rem: u64) {
@@ -212,9 +193,8 @@ pub(crate) fn sift_pg_w6b_mem_init_sub(mem: &mut CMemTracker, name: &CStr, cx: &
 pub(crate) fn sift_pg_w6b_mem_end(mem: &mut CMemTracker) {
     unsafe { sift_mem_end(mem) };
 }
-#[inline]
-pub(crate) fn sift_pg_w6b_mem_used(mem: &mut CMemTracker) -> usize {
-    unsafe { sift_mem_used(mem) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w6b_mem_used(mem: &mut CMemTracker) -> usize => { sift_mem_used(mem) };
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_mem_delete_release(cx: &HostMemCtx) {

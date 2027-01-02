@@ -67,20 +67,10 @@ pub(crate) fn dim_plan_bytes(plan: Option<&CScopeDimPlan>) -> usize {
     let lens_s = unsafe { sift_pg_base::guard::opt_slice(plan.dict_len, plan.ndict as usize) };
     lens_s.iter().map(|&x| x as usize).sum()
 }
-#[inline]
-pub(super) fn fuse_scope_ptr(h: &mut CFuseHdr, s: i32) -> *mut CFuseScope {
-    unsafe { ptr::from_mut(h).byte_add(size_of::<CFuseHdr>()).cast::<CFuseScope>().add(s as usize) }
-}
-#[inline]
-pub(super) fn fuse_lens(h: &CFuseHdr) -> *mut u64 {
-    unsafe { ptr::from_ref(h).byte_add(h.lens_off).cast::<u64>().cast_mut() }
-}
-#[inline]
-pub(super) fn fuse_pm_view(h: &mut CFuseHdr, fs: &CFuseScope) -> SiftScopePairMapC {
-    unsafe {
-        let p = ptr::from_mut(h).byte_add(fs.pairs_off).cast();
-        crate::pg_result_val(None, || sift_f2s_pair_attach(&fs.pairs, p))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) fuse_scope_ptr(h: &mut CFuseHdr, s: i32) -> *mut CFuseScope => { ptr::from_mut(h).byte_add(size_of::<CFuseHdr>()).cast::<CFuseScope>().add(s as usize) };
+    pub(super) fuse_lens(h: &CFuseHdr) -> *mut u64 => { ptr::from_ref(h).byte_add(h.lens_off).cast::<u64>().cast_mut() };
+    pub(super) fuse_pm_view(h: &mut CFuseHdr, fs: &CFuseScope) -> SiftScopePairMapC => { let p = ptr::from_mut(h).byte_add(fs.pairs_off).cast(); crate::pg_result_val(None, || sift_f2s_pair_attach(&fs.pairs, p)) };
 }
 impl crate::scope::store::build_rt::ShapeSource for CodecShapes<'_> {
     fn direct(&self, _leaf: i32) -> bool {

@@ -94,27 +94,8 @@ pub(crate) unsafe fn sift_pg_w4_build_seed_strs(
         })
     }
 }
-#[inline]
-pub(crate) fn sift_pg_scope_dirty_fast(
-    meta: &crate::f2::cube::abi::SiftScopeMetaC,
-    edits: &mut SiftScopePairMapC,
-    members: &[i64],
-    dirty_out: &mut *mut SiftScopeDirtyC,
-    nd_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *dirty_out = ptr::null_mut();
-        *nd_out = 0;
-        crate::scope::store::pg::pg_try_copy(|| {
-            *nd_out = crate::f2::cube::api_io::sift_scope_dirty_fast(
-                meta,
-                edits,
-                members.as_ptr(),
-                members.len() as u32,
-                dirty_out,
-            )
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_scope_dirty_fast(meta: &crate::f2::cube::abi::SiftScopeMetaC, edits: &mut SiftScopePairMapC, members: &[i64], dirty_out: &mut *mut SiftScopeDirtyC, nd_out: &mut u32,) -> Result<(), sift_host::SiftError> => { *dirty_out = ptr::null_mut(); *nd_out = 0; crate::scope::store::pg::pg_try_copy(|| { *nd_out = crate::f2::cube::api_io::sift_scope_dirty_fast( meta, edits, members.as_ptr(), members.len() as u32, dirty_out, ) }) };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w4_granule_elems(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, g: u32, want: *const bool, parent: i32, child: i32, out: &mut *mut CSiftStrCell, n_out: &mut u32) -> Result<(), sift_host::SiftError> => crate::scope::store::cfg::maps::sift_rs_f2b_granule_elems(sift_pg_base::pg::held(rel), &mut *part, g, sift_pg_base::guard::opt_slice(want, (*part).hdr().ncols as usize), parent, child, n_out, out);

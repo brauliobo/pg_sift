@@ -505,10 +505,6 @@ pub extern "C" fn sift_f2s_dims_of(cfg: &mut CScopeCfgFull, store: &CF2Store, me
     cfg.shape.dim_bins =
         CSiftMeasMask { w: cfg.shape.bin_meas.w }.any() && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
 }
-pub(crate) fn sift_f2s_dim_reads(store_ptr: &CF2Store, cfg_ptr: &CScopeCfgFull, leaf: i32) -> bool {
-    unsafe {
-        let store = store_ptr;
-        let m = dim_col_meta_one(store, cfg_ptr, ptr::null(), leaf);
-        sift_rs_f2b_dim_reads(&m, !store.spec.key_leaf.is_null())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dim_reads(store_ptr: &CF2Store, cfg_ptr: &CScopeCfgFull, leaf: i32) -> bool => { let store = store_ptr; let m = dim_col_meta_one(store, cfg_ptr, ptr::null(), leaf); sift_rs_f2b_dim_reads(&m, !store.spec.key_leaf.is_null()) };
 }

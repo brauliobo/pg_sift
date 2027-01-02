@@ -27,15 +27,8 @@ pub extern "C" fn sift_scope_validate_ring_cols(value: Option<&c_char>) {
 pub extern "C" fn sift_scope_validate_measures(value: Option<&c_char>) {
     validate_opt(2, value);
 }
-pub(crate) fn sift_f2s_cfg_options_rs(
-    base: Option<&HostRel>,
-    store: &CF2Store,
-    ord: i32,
-    options: &CScopeOptions,
-    sc: &mut CScopeCfgFull,
-    missing_ok: bool,
-) -> bool {
-    unsafe { crate::pg_result_val(base, || sift_rs_f2b_cfg_options(base, store, ord, options, sc, missing_ok)) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_cfg_options_rs(base: Option<&HostRel>, store: &CF2Store, ord: i32, options: &CScopeOptions, sc: &mut CScopeCfgFull, missing_ok: bool,) -> bool => { crate::pg_result_val(base, || sift_rs_f2b_cfg_options(base, store, ord, options, sc, missing_ok)) };
 }
 pub extern "C" fn sift_f2s_cfg_options(
     base: Option<&HostRel>,
@@ -59,12 +52,8 @@ pub extern "C" fn sift_f2s_cfg_options(
         )
     }
 }
-pub(crate) fn sift_f2s_index_attrs_rs(
-    base: Option<&HostRel>,
-    store: &CF2Store,
-    cfg: &CScopeCfgFull,
-) -> *mut sift_abi::PgBitmapset {
-    unsafe { crate::pg_result_val(base, || sift_rs_f2b_cfg_attrs(base, store, cfg, false, false)) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_index_attrs_rs(base: Option<&HostRel>, store: &CF2Store, cfg: &CScopeCfgFull,) -> *mut sift_abi::PgBitmapset => { crate::pg_result_val(base, || sift_rs_f2b_cfg_attrs(base, store, cfg, false, false)) };
 }
 pub extern "C" fn sift_f2s_index_attrs(
     base: Option<&HostRel>,
@@ -76,6 +65,6 @@ pub extern "C" fn sift_f2s_index_attrs(
     };
     unsafe { sift_f2s_index_attrs_rs(base, &*core::ptr::from_ref(store).cast(), &*core::ptr::from_ref(cfg).cast()) }
 }
-pub(crate) fn sift_f2s_predicate_col(rel: Option<&HostRel>, store: &CF2Store, att: i16) -> i32 {
-    unsafe { crate::pg_result_val(rel, || sift_rs_f2b_predicate_col(rel, store, att)) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_predicate_col(rel: Option<&HostRel>, store: &CF2Store, att: i16) -> i32 => { crate::pg_result_val(rel, || sift_rs_f2b_predicate_col(rel, store, att)) };
 }

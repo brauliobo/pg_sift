@@ -273,21 +273,23 @@ pub(crate) fn sift_pg_granule_read_open(
     gd_out: &mut CSiftGranuleDesc,
     gv_out: &mut CGranuleView,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a_p4 = core::ptr::null_mut();
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_part_read_granule_cols(
-            rel.as_ptr(),
-            part,
-            want.as_ptr().cast(),
-            gd_out,
-            u64::from(g),
-            &raw mut a_p4,
-            err,
-        )
-    })?;
-    let rec = a_p4.cast::<c_char>();
-    let data_len = gd_out.data_len;
-    unsafe { sift_pg_w4_granule_open_part(rel.as_ptr(), part, rec, data_len, gd_out, gv_out) }
+    unsafe {
+        let mut a_p4 = core::ptr::null_mut();
+        sift_pg_base::guard::call_host(|err| {
+            crate::scope::store::pg::storage::sift_f2s_pg_part_read_granule_cols(
+                rel.as_ptr(),
+                part,
+                want.as_ptr().cast(),
+                gd_out,
+                u64::from(g),
+                &raw mut a_p4,
+                err,
+            )
+        })?;
+        let rec = a_p4.cast::<c_char>();
+        let data_len = gd_out.data_len;
+        sift_pg_w4_granule_open_part(rel.as_ptr(), part, rec, data_len, gd_out, gv_out)
+    }
 }
 pub(crate) fn sift_pg_granule_open_cols(
     rel: &HostRel,
@@ -312,23 +314,25 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
     ph: i32,
     n: u32,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut ok = true;
-    let flags = unsafe {
-        let chunks = (*v).hdr.add(1).cast::<CChunkRef>();
-        (*chunks.add((ph + 1) as usize)).flags
-    };
-    if (flags & (sift_pg_base::abi::consts_shared::SIFT_CHUNK_HAS_OVERFLOW | 4)) == 0 {
-        return Ok(ok);
-    }
-    let mut tags = vec![0u8; (n as usize).max(1)];
-    unsafe { sift_pg_w4_granule_tags(v, ph, tags.as_mut_ptr()) }?;
-    for &t in &tags[..n as usize] {
-        if !sift_f2_scope_store::list_meas::path_tag_exact(t) {
-            ok = false;
-            break;
+    unsafe {
+        let mut ok = true;
+        let flags = {
+            let chunks = (*v).hdr.add(1).cast::<CChunkRef>();
+            (*chunks.add((ph + 1) as usize)).flags
+        };
+        if (flags & (sift_pg_base::abi::consts_shared::SIFT_CHUNK_HAS_OVERFLOW | 4)) == 0 {
+            return Ok(ok);
         }
+        let mut tags = vec![0u8; (n as usize).max(1)];
+        { sift_pg_w4_granule_tags(v, ph, tags.as_mut_ptr()) }?;
+        for &t in &tags[..n as usize] {
+            if !sift_f2_scope_store::list_meas::path_tag_exact(t) {
+                ok = false;
+                break;
+            }
+        }
+        Ok(ok)
     }
-    Ok(ok)
 }
 pub(crate) fn sift_pg_f2_key_set_bounds(
     rel: &HostRel,
@@ -437,24 +441,28 @@ unsafe fn read_group(
     cells: *mut c_void,
     index: u64,
 ) -> Result<(i64, *mut c_void, u64, u64), sift_host::SiftError> {
-    let (mut key, mut group, mut count, mut mask) = (0, core::ptr::null_mut(), 0, 0);
-    if let Err(e) = sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_pag_group(
-            i64::from(cube),
-            pp.cast(),
-            cells.cast(),
-            index,
-            &mut key,
-            &mut group,
-            &mut count,
-            &mut mask,
-            err,
-        )
-    }) {
-        if !cells.is_null() {
-            unsafe { sift_host_free(cells) };
+    unsafe {
+        let (mut key, mut group, mut count, mut mask) = (0, core::ptr::null_mut(), 0, 0);
+        if let Err(e) = sift_pg_base::guard::call_host(|err| {
+            crate::scope::store::pg::storage::sift_f2s_pg_pag_group(
+                i64::from(cube),
+                pp.cast(),
+                cells.cast(),
+                index,
+                &mut key,
+                &mut group,
+                &mut count,
+                &mut mask,
+                err,
+            )
+        }) {
+            if !cells.is_null() {
+                {
+                    sift_host_free(cells)
+                };
+            }
+            return Err(e);
         }
-        return Err(e);
+        Ok((key, group.cast(), count, mask))
     }
-    Ok((key, group.cast(), count, mask))
 }

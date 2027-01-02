@@ -394,6 +394,6 @@ fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result<bool, 
         Ok(ok)
     }
 }
-pub(crate) fn sift_f2s_replacements(p_ptr: &CScopeParts, cap: u64, eligible: u64) -> bool {
-    unsafe { crate::pg_result_val(Some(p_ptr.relation()), || replacements_inner(p_ptr, cap, eligible)) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_replacements(p_ptr: &CScopeParts, cap: u64, eligible: u64) -> bool => { crate::pg_result_val(Some(p_ptr.relation()), || replacements_inner(p_ptr, cap, eligible)) };
 }

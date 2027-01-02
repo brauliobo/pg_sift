@@ -25,23 +25,25 @@ pub(crate) fn sift_pg_mc_gran_spans(
     sp_buf: &mut [u64],
     items_out: &mut *const [u32; 2],
 ) -> Result<i32, sift_host::SiftError> {
-    let mut nspans = 0;
-    let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
     unsafe {
-        pg_try_copy(|| {
-            nspans = crate::host::sift_f2_granule_spans(
-                rel,
-                part,
-                f.as_ptr().cast(),
-                keys.as_ptr().cast(),
-                plan.as_ptr().cast(),
-                sp_buf.as_mut_ptr().cast(),
-                mcxt,
-            );
-            *items_out = *(sp_buf.as_ptr().cast::<*const [u32; 2]>());
-        })
-    }?;
-    Ok(nspans)
+        let mut nspans = 0;
+        let mcxt = { sift_pg_base::pg::mcxt::mcxt_current() };
+        {
+            pg_try_copy(|| {
+                nspans = crate::host::sift_f2_granule_spans(
+                    rel,
+                    part,
+                    f.as_ptr().cast(),
+                    keys.as_ptr().cast(),
+                    plan.as_ptr().cast(),
+                    sp_buf.as_mut_ptr().cast(),
+                    mcxt,
+                );
+                *items_out = *(sp_buf.as_ptr().cast::<*const [u32; 2]>());
+            })
+        }?;
+        Ok(nspans)
+    }
 }
 pub(crate) fn sift_pg_mc_skip_open<D>(
     rel: &HostRel,

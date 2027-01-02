@@ -55,13 +55,8 @@ pub(super) fn read_col_meta_eb(
     let mut tlen = 0usize;
     unsafe { sift_pg_col_meta_read_tail(rel, ptr::null_mut(), 0, &mut tlen, core::ptr::from_mut(meta).cast()) }
 }
-#[inline]
-pub(super) fn read_col_meta(rel: &sift_abi::HostRel) -> SiftColMetaPageData {
-    unsafe {
-        let mut meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::pg_result(rel.as_ptr(), || read_col_meta_eb(rel, &mut meta));
-        meta
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) read_col_meta(rel: &sift_abi::HostRel) -> SiftColMetaPageData => { let mut meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed(); crate::pg_result(rel.as_ptr(), || read_col_meta_eb(rel, &mut meta)); meta };
 }
 #[inline]
 pub(super) fn delete_mcxt(rel: &sift_abi::HostRel, cx: &sift_abi::HostMemCtx) {

@@ -92,9 +92,8 @@ pub(crate) struct CSiblingPreagg {
 }
 use crate::host::sift_preagg_stored_close;
 use sift_pg_rel_nblocks as sift_pg_w4_rel_nblocks;
-#[inline]
-pub(super) fn sift_pg_w4_preagg_same_cube(a: &CPreaggCubeFull, b: &CPreaggCubeFull) -> bool {
-    unsafe { crate::f2::preagg::v2_join::sift_preagg_same_cube(a, b) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) sift_pg_w4_preagg_same_cube(a: &CPreaggCubeFull, b: &CPreaggCubeFull) -> bool => { crate::f2::preagg::v2_join::sift_preagg_same_cube(a, b) };
 }
 #[inline]
 pub(super) fn sift_pg_w4_view_counts_cells(p: &CScopeParts, s: &CScopeSlot) -> bool {

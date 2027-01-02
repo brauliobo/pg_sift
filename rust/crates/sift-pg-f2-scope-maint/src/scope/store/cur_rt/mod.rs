@@ -62,15 +62,8 @@ pub(super) fn sift_pg_w5b_maint_mem_cap() -> u32 {
     sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 64).min(super::MAX_ALLOC_SIZE / 64)
         as u32
 }
-#[inline]
-pub(super) fn sift_pg_w5b_scope_take(
-    rel: &HostRel,
-    ord: i32,
-    snap: &sift_abi::HostSnap,
-    st: &mut JournalStamps,
-    why_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_w6a_scope_take(rel, ord, Some(snap), st.as_mut_ptr().cast(), why_out) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) sift_pg_w5b_scope_take(rel: &HostRel, ord: i32, snap: &sift_abi::HostSnap, st: &mut JournalStamps, why_out: &mut i32,) -> Result<(), sift_host::SiftError> => { sift_pg_w6a_scope_take(rel, ord, Some(snap), st.as_mut_ptr().cast(), why_out) };
 }
 use super::pack_open::sift_f2_scope_ref as sift_pg_w4_scope_ref;
 use crate::f2::cube::api_io::sift_scope_dirty_fast;
@@ -193,13 +186,8 @@ pub(crate) fn sift_f2s_read_bloom(
         bloom
     }
 }
-pub(crate) fn sift_f2s_table_deltas_clear(rel: &HostRel, store: &CF2Store, cfg: &CScopeCfgFull) -> bool {
-    unsafe {
-        let bloom = sift_f2s_read_bloom(Some(rel), store, cfg, None);
-        let mut clear = false;
-        crate::pg_result(rel.as_ptr(), || sift_pg_w5b_deltas_clear_ex(Some(rel), 0, bloom, false, &mut clear));
-        clear
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_table_deltas_clear(rel: &HostRel, store: &CF2Store, cfg: &CScopeCfgFull) -> bool => { let bloom = sift_f2s_read_bloom(Some(rel), store, cfg, None); let mut clear = false; crate::pg_result(rel.as_ptr(), || sift_pg_w5b_deltas_clear_ex(Some(rel), 0, bloom, false, &mut clear)); clear };
 }
 pub(crate) fn sift_f2s_cfg_deltas_clear(
     rel: Option<&HostRel>,
@@ -307,12 +295,8 @@ pub(crate) fn sift_f2s_delta_only(
         }
     }
 }
-#[inline]
-pub(super) fn meta_part_gen(m: &SiftScopeMetaC) -> u64 {
-    unsafe {
-        let reader = m.chunk_reader.cast::<CScopeChunkReader>();
-        if reader.is_null() { 0 } else { (*(*reader).part).hdr().part_gen }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) meta_part_gen(m: &SiftScopeMetaC) -> u64 => { let reader = m.chunk_reader.cast::<CScopeChunkReader>(); if reader.is_null() { 0 } else { (*(*reader).part).hdr().part_gen } };
 }
 fn journal_count(rel: &HostRel, ord: i32) -> usize {
     unsafe {

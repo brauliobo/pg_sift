@@ -517,8 +517,8 @@ impl RefreshInput<'_> {
         }
     }
 }
-pub(crate) fn sift_f2s_par_maint_ok(storage: &CScopeStorageFull, heap: &sift_abi::HostRel) -> bool {
-    unsafe { sift_f2s_par_bg_workers(core::ptr::from_ref(storage).cast(), heap) > 0 }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_par_maint_ok(storage: &CScopeStorageFull, heap: &sift_abi::HostRel) -> bool => { sift_f2s_par_bg_workers(core::ptr::from_ref(storage).cast(), heap) > 0 };
 }
 impl ScopeBuild<'_> {
     pub(super) fn rebuild_full(self) -> CSiftManifestScopeRef {

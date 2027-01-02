@@ -59,8 +59,8 @@ impl SectionRead for CScopeChunkReader {
         sift_rs_f2b_ctree_read(self, off, dst)
     }
 }
-pub fn sift_handoff_finish(w: &mut CSiftHandoffWriter) -> CSiftHandoffLen {
-    unsafe { crate::pg_result_val(None, || w.finish()) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_handoff_finish(w: &mut CSiftHandoffWriter) -> CSiftHandoffLen => { crate::pg_result_val(None, || w.finish()) };
 }
 pub unsafe fn sift_handoff_reader_open(
     r: &mut CSiftHandoffReader,

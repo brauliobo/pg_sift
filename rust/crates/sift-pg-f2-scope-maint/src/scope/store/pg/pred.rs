@@ -38,19 +38,16 @@ pub(crate) fn index_column(index: &HostRel, natts: i32, att: i16) -> Option<usiz
     columns.iter().position(|&column| column == att)
 }
 pub(crate) fn sift_pg_list_has_str(list: Option<&sift_abi::PgList>, s: &CStr) -> bool {
-    let target = s.to_bytes();
-    let list_p = list.map_or(ptr::null(), |l| ptr::from_ref(l).cast());
-    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(list_p) }
-        .any(|nm| !nm.is_null() && unsafe { CStr::from_ptr(nm) }.to_bytes() == target)
-}
-/// The columns that a clause reads, one entry for each place.
-pub(crate) fn clause_columns(clause: Option<&sift_abi::PgList>) -> Result<Vec<i16>, SiftError> {
-    let mut vars = ptr::null_mut();
-    let clause_p = clause.map_or(ptr::null(), |c| ptr::from_ref(c).cast());
     unsafe {
-        call_host(|err| storage::sift_f2s_pg_pull_var_clause(clause_p, &raw mut vars, err))?;
-        Ok(list_iter_ptr::<c_void>(vars.cast()).map(|var| sift_pg_sys::pg_var_attno(var.cast())).collect())
+        let target = s.to_bytes();
+        let list_p = list.map_or(ptr::null(), |l| ptr::from_ref(l).cast());
+        { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(list_p) }
+            .any(|nm| !nm.is_null() && { CStr::from_ptr(nm) }.to_bytes() == target)
     }
+}
+crate::scope::store::pg::pg_safe_fns! {
+    /// The columns that a clause reads, one entry for each place.
+    pub(crate) clause_columns(clause: Option<&sift_abi::PgList>) -> Result<Vec<i16>, SiftError> => { let mut vars = ptr::null_mut(); let clause_p = clause.map_or(ptr::null(), |c| ptr::from_ref(c).cast()); { call_host(|err| storage::sift_f2s_pg_pull_var_clause(clause_p, &raw mut vars, err))?; Ok(list_iter_ptr::<c_void>(vars.cast()).map(|var| sift_pg_sys::pg_var_attno(var.cast())).collect()) } };
 }
 /// Whether each slot of the list is the map measure that the plan names: its value column and its key.
 ///
@@ -326,47 +323,56 @@ impl ClauseTest {
         cells: Cells<'_>,
         row: usize,
     ) -> Result<bool, SiftError> {
-        // SAFETY: null keeps the current context, and the guard gives it back.
-        let _context = unsafe { PgMcxtGuard::switch(ptr::null_mut()) };
-        let (mut outer, mut passed) = (ptr::null_mut(), 0);
-        // SAFETY: the executor state lives as long as the parts, and the caller answers for the cells.
         unsafe {
-            call_host(|err| storage::sift_f2s_pg_exec_clear_tuple(self.slot, self.context, &raw mut outer, err))?;
-            for column in columns {
-                let mut lanes = [CColView::new_zeroed(); 8];
-                let (granule, stored, view) = match cells {
-                    Cells::Buffered(rows) => {
-                        for (lane, leaf) in lanes.iter_mut().zip(column.leaf..column.leaf + column.lanes) {
-                            *lane = pg_try_copy(|| crate::host::sift_f2_rowbuf_view(&*rows, leaf))?;
+            // SAFETY: null keeps the current context, and the guard gives it back.
+            let _context = { PgMcxtGuard::switch(ptr::null_mut()) };
+            let (mut outer, mut passed) = (ptr::null_mut(), 0);
+            // SAFETY: the executor state lives as long as the parts, and the caller answers for the cells.
+            {
+                call_host(|err| storage::sift_f2s_pg_exec_clear_tuple(self.slot, self.context, &raw mut outer, err))?;
+                for column in columns {
+                    let mut lanes = [CColView::new_zeroed(); 8];
+                    let (granule, stored, view) = match cells {
+                        Cells::Buffered(rows) => {
+                            for (lane, leaf) in lanes.iter_mut().zip(column.leaf..column.leaf + column.lanes) {
+                                *lane = pg_try_copy(|| crate::host::sift_f2_rowbuf_view(&*rows, leaf))?;
+                            }
+                            (ptr::null(), -1, lanes.as_ptr())
                         }
-                        (ptr::null(), -1, lanes.as_ptr())
-                    }
-                    Cells::Granule { views, slot, granule } => {
-                        let stored = p.stored_column(slot, column.leaf)?;
-                        (ptr::from_ref(granule), stored, views[column.leaf as usize..].as_ptr())
-                    }
-                };
+                        Cells::Granule { views, slot, granule } => {
+                            let stored = p.stored_column(slot, column.leaf)?;
+                            (ptr::from_ref(granule), stored, views[column.leaf as usize..].as_ptr())
+                        }
+                    };
+                    call_host(|err| {
+                        storage::sift_f2s_pg_pred_match(
+                            column.att.into(),
+                            column.leaf.into(),
+                            stored.into(),
+                            row as i64,
+                            p.relation().as_ptr(),
+                            p.store_ptr(),
+                            self.slot,
+                            granule.cast(),
+                            view.cast(),
+                            err,
+                        )
+                    })?;
+                }
                 call_host(|err| {
-                    storage::sift_f2s_pg_pred_match(
-                        column.att.into(),
-                        column.leaf.into(),
-                        stored.into(),
-                        row as i64,
-                        p.relation().as_ptr(),
-                        p.store_ptr(),
+                    let passed = &raw mut passed;
+                    storage::sift_f2s_pg_exec_store_virtual_tuple(
                         self.slot,
-                        granule.cast(),
-                        view.cast(),
+                        self.clause,
+                        self.context,
+                        outer,
+                        passed,
                         err,
                     )
                 })?;
             }
-            call_host(|err| {
-                let passed = &raw mut passed;
-                storage::sift_f2s_pg_exec_store_virtual_tuple(self.slot, self.clause, self.context, outer, passed, err)
-            })?;
+            Ok(passed != 0)
         }
-        Ok(passed != 0)
     }
 }
 /// The validity bits of the rows of a chunk.
@@ -437,18 +443,8 @@ impl Drop for OpenChunk {
         unsafe { sift_chunk_close(&mut self.0) }
     }
 }
-#[inline]
-pub(crate) fn sift_pg_mm_sort_begin(work_kb: i32, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
-    {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p0 = ptr::null_mut();
-            unsafe {
-                let st = storage::sift_f2s_pg_tuplesort_begin_datum(i64::from(work_kb), &raw mut a_p0, err);
-                *out = a_p0.cast();
-                st
-            }
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_mm_sort_begin(work_kb: i32, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => { sift_pg_base::guard::call_host(|err| { let mut a_p0 = ptr::null_mut(); { let st = storage::sift_f2s_pg_tuplesort_begin_datum(i64::from(work_kb), &raw mut a_p0, err); *out = a_p0.cast(); st } }) };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mm_sort_put_rec(sort: *mut c_void, m: *const CSiftScopeMapMeasure, cnt: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_scope_note_map_sort_put(sort.cast(), m as *mut _, cnt, err));

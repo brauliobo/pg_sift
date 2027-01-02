@@ -15,21 +15,8 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::pg::{LockMode, OpenRel, RegisteredSnap};
-pub(crate) fn sift_pg_collect_derived_list(
-    rel: &HostRel,
-    preagg: bool,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    *out = ptr::null_mut();
-    let v = { collect_derived_vec(rel, preagg)? };
-    let mut list: *mut c_void = core::ptr::null_mut();
-    for o in v {
-        sift_pg_base::guard::call_host(|err| unsafe {
-            crate::scope::store::pg::storage::sift_f2s_pg_lappend_oid((&raw mut list).cast(), u64::from(o), err)
-        })?;
-    }
-    *out = list;
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_collect_derived_list(rel: &HostRel, preagg: bool, out: &mut *mut c_void,) -> Result<(), sift_host::SiftError> => { *out = ptr::null_mut(); let v = { collect_derived_vec(rel, preagg)? }; let mut list: *mut c_void = core::ptr::null_mut(); for o in v { sift_pg_base::guard::call_host(|err| { crate::scope::store::pg::storage::sift_f2s_pg_lappend_oid((&raw mut list).cast(), u64::from(o), err) })?; } *out = list; Ok(()) };
 }
 pub(crate) fn sift_pg_collect_derived_oids(
     rel: &HostRel,

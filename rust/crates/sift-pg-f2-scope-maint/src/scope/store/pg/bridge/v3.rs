@@ -22,23 +22,9 @@ pub(crate) fn sift_pg_v3_all_pair_edits(
     }?;
     Ok(ok)
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_fuse_pm_view(
-    h: *const c_void,
-    fs: &CFuseScope,
-) -> Result<SiftScopePairMapC, sift_host::SiftError> {
-    unsafe { crate::scope::store::pair_pages_rt::sift_f2s_pair_attach(&fs.pairs, h.byte_add(fs.pairs_off).cast()) }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_pg_fuse_pm_view(h: *const c_void, fs: &CFuseScope,) -> Result<SiftScopePairMapC, sift_host::SiftError> => { crate::scope::store::pair_pages_rt::sift_f2s_pair_attach(&fs.pairs, h.byte_add(fs.pairs_off).cast()) };
 }
-#[inline]
-pub(crate) fn sift_pg_pck2_overlay_pm(
-    sec: &SiftScopeSectionC,
-    nkeys: u32,
-) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
-    let mut found = core::ptr::null_mut();
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            found = crate::f2::cube::api::sift_pck2_overlay_pairmap(sec.get(), ptr::null_mut(), ptr::null(), 0, nkeys)
-        })
-    }?;
-    Ok(found)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_pck2_overlay_pm(sec: &SiftScopeSectionC, nkeys: u32,) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => { let mut found = core::ptr::null_mut(); { crate::scope::store::pg::pg_try_copy(|| { found = crate::f2::cube::api::sift_pck2_overlay_pairmap(sec.get(), ptr::null_mut(), ptr::null(), 0, nkeys) }) }?; Ok(found) };
 }

@@ -50,16 +50,8 @@ const _: () = {
 #[unsafe(no_mangle)]
 pub static sift_test_scope_no_checkpoint_diff: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
-pub(super) fn free_checkpoint(d: &mut CCkptDiff) {
-    unsafe {
-        if !d.live.is_null() {
-            let _ = sift_rs_f2a_spm_free(d.live);
-        }
-        if !d.cx.is_null() {
-            sift_pg_base::pg::mcxt::pg_mcxt_delete((d.cx).cast());
-            d.cx = ptr::null_mut();
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) free_checkpoint(d: &mut CCkptDiff) => { if !d.live.is_null() { let _ = sift_rs_f2a_spm_free(d.live); } if !d.cx.is_null() { sift_pg_base::pg::mcxt::pg_mcxt_delete((d.cx).cast()); d.cx = ptr::null_mut(); } };
 }
 fn note_changed_member(d: &mut CCkptDiff, m: i64) -> Result<(), sift_host::SiftError> {
     unsafe {

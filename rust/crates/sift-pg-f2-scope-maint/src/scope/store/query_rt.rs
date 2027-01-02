@@ -23,9 +23,8 @@ use sift_pg_base::pg::McxtOps;
 use sift_pg_base::hash::hash_bytes;
 
 use std::ffi::CString;
-#[inline]
-pub(crate) fn sift_pg_vis_part_inserts_settled(d: &sift_pg_base::abi::sift_types::CSiftPartDesc, xmin: u64) -> bool {
-    unsafe { crate::host::sift_vis_part_inserts_settled(&*ptr::from_ref(d).cast(), xmin) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_vis_part_inserts_settled(d: &sift_pg_base::abi::sift_types::CSiftPartDesc, xmin: u64) -> bool => { crate::host::sift_vis_part_inserts_settled(&*ptr::from_ref(d).cast(), xmin) };
 }
 pub(crate) use crate::scope::store::over::delta_rt::sift_f2s_snap_cacheable as sift_pg_over_snap_cacheable;
 pub(crate) use crate::scope::store::over::rt::sift_f2s_overlay_cap as sift_pg_over_overlay_cap;

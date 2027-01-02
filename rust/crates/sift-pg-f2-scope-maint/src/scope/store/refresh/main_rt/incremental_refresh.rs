@@ -284,13 +284,12 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, mode: Mode) -> 
         nnews
     }
 }
-pub fn sift_f2_scope_refresh(rel: &sift_abi::HostRel) -> i32 {
-    unsafe { refresh_scopes(rel.as_ptr(), Mode::Due) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_f2_scope_refresh(rel: &sift_abi::HostRel) -> i32 => { refresh_scopes(rel.as_ptr(), Mode::Due) };
 }
 pub unsafe fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32 {
     unsafe { refresh_scopes(rel, Mode::Merged) }
 }
-#[cfg(feature = "testing")]
-pub(crate) fn sift_f2_scope_refresh_stale(rel: &sift_abi::HostRel) -> i32 {
-    unsafe { refresh_scopes(rel.as_ptr(), Mode::Forced) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[cfg(feature = "testing")] pub(crate) sift_f2_scope_refresh_stale(rel: &sift_abi::HostRel) -> i32 => { refresh_scopes(rel.as_ptr(), Mode::Forced) };
 }

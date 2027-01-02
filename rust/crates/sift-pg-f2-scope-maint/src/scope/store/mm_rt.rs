@@ -172,8 +172,8 @@ pub(crate) fn sift_f2b_hook_mm_cuts_match(c: &CScopeCfgFull, ms: &CScopeMapMeasu
     }
     true
 }
-pub(crate) fn sift_f2b_hook_mm_of(c: &mut CScopeCfgFull, st: &CF2Store, meta: &SiftScopeMetaC) -> bool {
-    unsafe { sift_f2b_hook_mm_bind(c, st, &*(&raw const meta.map_meas).cast()) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_mm_of(c: &mut CScopeCfgFull, st: &CF2Store, meta: &SiftScopeMetaC) -> bool => { sift_f2b_hook_mm_bind(c, st, &*(&raw const meta.map_meas).cast()) };
 }
 pub(crate) fn sift_f2b_hook_mm_match(c_ptr: &CScopeCfgFull, ms_list: Option<&sift_abi::PgList>) -> bool {
     let c = c_ptr;

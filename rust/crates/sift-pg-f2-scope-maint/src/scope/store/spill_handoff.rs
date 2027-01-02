@@ -62,17 +62,8 @@ unsafe fn log<F: core::borrow::Borrow<SpillFile>>(step: &str, name: *const c_cha
     let (name, block, blocks) = (unsafe { sift_pg_base::cstr::cstr_lossy(name) }, lz4.block(), lz4.blocks());
     debug1_str(&format!("scope handoff {step} {name} block {block} blocks {blocks} capacity {DIRECTORY_PAGE}"));
 }
-pub(crate) fn sift_handoff_writer_init(
-    w: *mut CSiftHandoffWriter,
-    shm: *mut u8,
-    cap: u64,
-    fs: &mut PgSharedFileSet,
-    name: *const c_char,
-    mcxt: &HostMemCtx,
-) {
-    unsafe {
-        w.write(CSiftHandoffWriter { shm, cap, fs, name, mcxt: mcxt.as_ptr(), ..FromZeros::new_zeroed() });
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_handoff_writer_init(w: *mut CSiftHandoffWriter, shm: *mut u8, cap: u64, fs: &mut PgSharedFileSet, name: *const c_char, mcxt: &HostMemCtx,) => { w.write(CSiftHandoffWriter { shm, cap, fs, name, mcxt: mcxt.as_ptr(), ..FromZeros::new_zeroed() }); };
 }
 fn handoff_shm_take(w: &mut CSiftHandoffWriter, len: u64) -> u64 {
     unsafe {

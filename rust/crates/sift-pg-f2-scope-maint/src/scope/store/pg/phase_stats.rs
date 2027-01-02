@@ -157,13 +157,9 @@ pub(crate) fn sift_pg_w5a_note_decoded(part_id: u64, n: u32) {
         let _ = (part_id, n);
     }
 }
-pub(crate) fn sift_pg_w5a_note_window<T>(scan: Option<&mut T>) {
-    let p = scan.map_or(ptr::null_mut(), |s| ptr::from_mut(s).cast());
-    let _ = unsafe { reads::sift_f2s_pg_f2s_note_window(p) };
-}
-#[cfg(feature = "testing")]
-pub(crate) fn sift_pg_w5a_inc_gdir_loads() {
-    unsafe { reads::sift_f2s_pg_note_dir_load() }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w5a_note_window<T>(scan: Option<&mut T>) => { let p = scan.map_or(ptr::null_mut(), |s| ptr::from_mut(s).cast()); let _ = { reads::sift_f2s_pg_f2s_note_window(p) }; };
+    #[cfg(feature = "testing")] pub(crate) sift_pg_w5a_inc_gdir_loads() => { reads::sift_f2s_pg_note_dir_load() };
 }
 test_counters! {
     test_sql::sift_f2_scope_proj_em_stats:
@@ -174,10 +170,8 @@ test_counters! {
     count_sparse_cube_read(s) { s.em_post_sparse_cube_reads += 1; }
 }
 
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) fn sift_pg_scan_pair_fold(pm: Option<&crate::f2::cube::abi::SiftScopePairMapC>, begin: bool) {
-    let p = pm.map_or(ptr::null(), |m| ptr::from_ref(m).cast());
-    let _ = unsafe { reads::sift_f2s_pg_f2s_pair_fold(p, u64::from(begin)) };
+crate::scope::store::pg::pg_safe_fns! {
+    #[cfg_attr(not(feature = "testing"), allow(dead_code))] pub(crate) sift_pg_scan_pair_fold(pm: Option<&crate::f2::cube::abi::SiftScopePairMapC>, begin: bool) => { let p = pm.map_or(ptr::null(), |m| ptr::from_ref(m).cast()); let _ = { reads::sift_f2s_pg_f2s_pair_fold(p, u64::from(begin)) }; };
 }
 macro_rules! test_records {
     (safe $($name:ident($($arg:ident: $ty:ty),*) $record:block)*) => {$(
@@ -282,23 +276,14 @@ pub(crate) fn sift_pg_w6b_is_in_parallel_mode() -> bool {
 pub(crate) fn sift_pg_w5a_in_xact_xid() -> bool {
     sift_pg_sys::pg::GetTopTransactionIdIfAny() != 0
 }
-pub(crate) fn sift_pg_w6a_top_fxid() -> u64 {
-    unsafe {
-        let fx = sift_pg_sys::pg::GetTopFullTransactionIdIfAny().value;
-        if fx != 0 { fx } else { sift_pg_base::pg::externs::ReadNextFullTransactionId() }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w6a_top_fxid() -> u64 => { let fx = sift_pg_sys::pg::GetTopFullTransactionIdIfAny().value; if fx != 0 { fx } else { sift_pg_base::pg::externs::ReadNextFullTransactionId() } };
 }
 pub(crate) fn sift_pg_w6a_cur_subxid() -> u32 {
     sift_pg_sys::pg::GetCurrentSubTransactionId()
 }
-pub(crate) fn sift_pg_hold_interrupts(hold: bool) {
-    unsafe {
-        if hold {
-            sift_pg_sys::pg::InterruptHoldoffCount += 1;
-        } else {
-            sift_pg_sys::pg::InterruptHoldoffCount -= 1;
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_hold_interrupts(hold: bool) => { if hold { sift_pg_sys::pg::InterruptHoldoffCount += 1; } else { sift_pg_sys::pg::InterruptHoldoffCount -= 1; } };
 }
 pub(crate) fn sift_pg_w6b_par_barrier_event() -> u32 {
     static EV: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -310,36 +295,21 @@ pub(crate) fn sift_pg_w6b_par_barrier_event() -> u32 {
     EV.store(e, core::sync::atomic::Ordering::Relaxed);
     e
 }
-pub(crate) fn sift_pg_w6a_proc_self(pid_out: &mut i32, procno_out: &mut i32) {
-    unsafe {
-        *pid_out = sift_pg_base::pg::externs::MyProcPid;
-        *procno_out = sift_pg_sys::pg::MyProcNumber;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w6a_proc_self(pid_out: &mut i32, procno_out: &mut i32) => { *pid_out = sift_pg_base::pg::externs::MyProcPid; *procno_out = sift_pg_sys::pg::MyProcNumber; };
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_log_refresh_fallback(summary: *mut c_void, reason: *const c_char) {
-    unsafe {
-        let _ = reads::sift_f2s_pg_w6b_log_refresh_fallback(summary.cast(), reason.cast());
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_pg_w6b_log_refresh_fallback(summary: *mut c_void, reason: *const c_char) -> () => { let _ = reads::sift_f2s_pg_w6b_log_refresh_fallback(summary.cast(), reason.cast()); };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mcxt_allocated(cx: *mut sift_abi::HostMemCtx) -> u64 => sift_pg_base::pg::mcxt::mcxt_allocated(cx, true) as u64;
     pub(crate) sift_pg_mcxt_of(ptr: *const crate::scope::store::structs::CScopeParts) -> *mut sift_abi::HostMemCtx => sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr as *mut _);
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(snap: &sift_abi::HostSnap, owner: *mut c_void) {
-    unsafe {
-        reads::sift_f2s_pg_unregister_snapshot_from_owner(snap.as_ptr().cast(), owner.cast());
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_pg_w6b_unreg_snap_owner(snap: &sift_abi::HostSnap, owner: *mut c_void) -> () => { reads::sift_f2s_pg_unregister_snapshot_from_owner(snap.as_ptr().cast(), owner.cast()); };
 }
-#[inline]
-pub(crate) fn sift_pg_w5a_snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool {
-    unsafe {
-        let layout = sift_pg_sys::pg_layout();
-
-        snap.as_ptr().cast::<u8>().byte_add(layout.snap_type).cast::<i32>().read()
-            == sift_pg_base::abi::consts_shared::SNAPSHOT_MVCC
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w5a_snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool => { let layout = sift_pg_sys::pg_layout(); snap.as_ptr().cast::<u8>().byte_add(layout.snap_type).cast::<i32>().read() == sift_pg_base::abi::consts_shared::SNAPSHOT_MVCC };
 }
 pub(crate) fn pair_snapshot(snap: &sift_abi::HostSnap) -> sift_f2_scope_store::cur_bridge_alg::PairSnapshot<'_> {
     let layout = sift_pg_sys::pg_layout();
@@ -381,54 +351,24 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5b_scope_ops_readable(rel: *mut HostRel) -> bool => reads::sift_f2s_pg_readable(rel.cast()) != 0;
     pub(crate) sift_pg_w5b_scope_stamp_key_of(rel: *mut HostRel, ord: i32) -> bool => reads::sift_f2s_pg_scope_stamp_key_of(i64::from(ord), rel.cast()) != 0;
 }
-#[inline]
-pub(crate) fn sift_pg_scope_spec_at(rel: &HostRel, ord: i32) -> *const CScopeKeyDecl {
-    unsafe {
-        let mut a_p1 = core::ptr::null_mut();
-
-        reads::sift_f2s_pg_scope_specs_scope_spec_at(i64::from(ord), rel.as_ptr().cast(), &raw mut a_p1);
-        a_p1.cast()
-    }
-}
-#[inline]
-pub(crate) fn sift_pg_w5b_f2_rel_time_info(rel: &HostRel, slot_out: &mut i32, unit_out: &mut i64) -> bool {
-    {
-        let mut a_i0: i64 = 0;
-        let mut a_i1: i64 = 0;
-        let ok =
-            unsafe { reads::sift_f2s_pg_w5b_f2_rel_time_info(rel.as_ptr().cast(), &raw mut a_i0, &raw mut a_i1) != 0 };
-        if ok {
-            *slot_out = a_i0 as i32;
-            *unit_out = a_i1;
-        }
-        ok
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_scope_spec_at(rel: &HostRel, ord: i32) -> *const CScopeKeyDecl => { let mut a_p1 = core::ptr::null_mut(); reads::sift_f2s_pg_scope_specs_scope_spec_at(i64::from(ord), rel.as_ptr().cast(), &raw mut a_p1); a_p1.cast() };
+    pub(crate) sift_pg_w5b_f2_rel_time_info(rel: &HostRel, slot_out: &mut i32, unit_out: &mut i64) -> bool => { let mut a_i0: i64 = 0; let mut a_i1: i64 = 0; let ok = { reads::sift_f2s_pg_w5b_f2_rel_time_info(rel.as_ptr().cast(), &raw mut a_i0, &raw mut a_i1) != 0 }; if ok { *slot_out = a_i0 as i32; *unit_out = a_i1; } ok };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_col_meta_caps(rel: *mut HostRel, is_scope_am: &mut bool, minor_out: &mut u16, ext_write_ok: &mut bool, f25_ok: &mut bool) -> () => reads::sift_f2s_pg_meta_resolve_minor(rel, is_scope_am, minor_out, ext_write_ok, f25_ok);
     pub(crate) sift_pg_syn_page_meta_ok(page: *const c_void) -> bool => reads::sift_f2s_pg_f24_ext_write_allowed_syn_page_meta_ok(page.cast()) != 0;
 }
-#[inline]
-pub(crate) fn sift_pg_page_col_meta(page: &[u8]) -> *const SiftColMetaPageData {
-    let mut meta = core::ptr::null_mut();
-    unsafe { reads::sift_f2s_pg_col_meta(page.as_ptr().cast(), &raw mut meta) };
-    meta.cast()
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_page_col_meta(page: &[u8]) -> *const SiftColMetaPageData => { let mut meta = core::ptr::null_mut(); { reads::sift_f2s_pg_col_meta(page.as_ptr().cast(), &raw mut meta) }; meta.cast() };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_col_meta_manifest_version(rel: *mut HostRel) -> u64 => reads::sift_f2s_pg_col_meta_read_col_meta_manifest_version(rel.cast());
     pub(crate) sift_pg_col_meta_compat_flags(rel: *mut HostRel) -> u64 => reads::sift_f2s_pg_col_meta_read_col_meta_compat_flags(rel.cast());
     pub(crate) sift_pg_col_meta_high_water(rel: *mut HostRel) -> u32 => reads::sift_f2s_pg_col_meta_read_col_meta_high_water(rel.cast()) as u32;
 }
-#[inline]
-pub(crate) fn sift_pg_f2_rel_key_info(f: &[u64; 39], nkey_out: &mut i32, key_col0_out: &mut i32) {
-    unsafe {
-        let mut a_i0: i64 = 0;
-        let mut a_i1: i64 = 0;
-
-        reads::sift_f2s_pg_f2_rel_key_info(f.as_ptr().cast(), &raw mut a_i0, &raw mut a_i1);
-        *nkey_out = a_i0 as i32;
-        *key_col0_out = a_i1 as i32;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_f2_rel_key_info(f: &[u64; 39], nkey_out: &mut i32, key_col0_out: &mut i32) => { let mut a_i0: i64 = 0; let mut a_i1: i64 = 0; reads::sift_f2s_pg_f2_rel_key_info(f.as_ptr().cast(), &raw mut a_i0, &raw mut a_i1); *nkey_out = a_i0 as i32; *key_col0_out = a_i1 as i32; };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_part_header_blk(part: *const types::CSiftPart) -> u32 => (*part).header_blk;

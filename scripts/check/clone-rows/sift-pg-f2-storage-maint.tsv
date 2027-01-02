@@ -37,7 +37,6 @@
 3	fn	maint_stage_write
 2	fn	pacer_note_lock_yield
 8	fn	pack_tails
-5	fn	part_open_view_rs
 4	fn	partition_dead_due
 4	fn	pend_del_ready
 9	fn	planned_groups

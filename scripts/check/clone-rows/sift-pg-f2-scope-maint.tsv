@@ -134,7 +134,6 @@
 7	fn	leaf_slice_mut
 2	fn	loc_eq
 11	fn	map_entry_to_c
-4	fn	map_parent
 3	fn	matches
 11	fn	measure_fn_from_u32
 3	fn	member_head
@@ -156,7 +155,6 @@
 7	fn	query_need_mask
 31	fn	reader_sub_read
 2	fn	rec_bins_mut
-4	fn	return_i64_row_rs
 4	fn	rollups
 4	fn	rollups_mut
 9	fn	route_pr_key
@@ -193,20 +191,13 @@
 8	fn	sift_lookup_bloom_mask
 44	fn	sift_opt_get_dim_meas_tail
 15	fn	sift_pck2_overlay_pairmap
-11	fn	sift_pg_horizon_u64
-13	fn	sift_pg_keystore_open_refresh
-12	fn	sift_pg_mm_sort_begin
 14	fn	sift_pg_part_dict_load
 11	fn	sift_pg_scope_key_datum
 9	fn	sift_pg_scope_object_open
 20	fn	sift_pg_struct_walk_partitions
-19	fn	sift_pg_transform_find_lineage_ref
 8	fn	sift_pg_v3_prebuilt_open
-19	fn	sift_pg_w4_preagg_gran_read
 14	fn	sift_pg_w5a_part_granule_dir
-15	fn	sift_pg_w6a_scope_take
 4	fn	sift_pg_w6b_mem_pool_cap
-9	fn	sift_pg_w6b_par_enter
 9	fn	sift_preagg_gran_read_view
 2	fn	sift_preagg_plan_keeps_fact_lists
 11	fn	sift_preagg_same_cube

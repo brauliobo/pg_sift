@@ -53,33 +53,35 @@ pub(crate) fn sift_pg_w4_preagg_pred_exact(
     scope_pred: Option<&sift_abi::PgList>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut pp = ptr::null_mut();
-    sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_relation_get_index_predicate(derived.as_ptr().cast(), &raw mut pp, err)
-    })?;
-    let Some(scope_pred) = scope_pred else {
-        *ok_out = pp.is_null();
-        return Ok(());
-    };
-    if pp.is_null() {
-        *ok_out = false;
-        return Ok(());
+    unsafe {
+        let mut pp = ptr::null_mut();
+        sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_relation_get_index_predicate(derived.as_ptr().cast(), &raw mut pp, err)
+        })?;
+        let Some(scope_pred) = scope_pred else {
+            *ok_out = pp.is_null();
+            return Ok(());
+        };
+        if pp.is_null() {
+            *ok_out = false;
+            return Ok(());
+        }
+        let scope_pred_p = ptr::from_ref(scope_pred).cast();
+        let mut a1_u1: u64 = 0;
+        sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_predicate_implied_by(pp, scope_pred_p, &raw mut a1_u1, err)
+        })?;
+        if a1_u1 == 0 {
+            *ok_out = false;
+            return Ok(());
+        }
+        let mut a2_u1: u64 = 0;
+        sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_predicate_implied_by(scope_pred_p, pp, &raw mut a2_u1, err)
+        })?;
+        *ok_out = a2_u1 != 0;
+        Ok(())
     }
-    let scope_pred_p = ptr::from_ref(scope_pred).cast();
-    let mut a1_u1: u64 = 0;
-    sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_predicate_implied_by(pp, scope_pred_p, &raw mut a1_u1, err)
-    })?;
-    if a1_u1 == 0 {
-        *ok_out = false;
-        return Ok(());
-    }
-    let mut a2_u1: u64 = 0;
-    sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_predicate_implied_by(scope_pred_p, pp, &raw mut a2_u1, err)
-    })?;
-    *ok_out = a2_u1 != 0;
-    Ok(())
 }
 pub(crate) fn sift_pg_w6a_validate_index_shape(
     index: &HostRel,
@@ -151,25 +153,27 @@ pub(crate) fn sift_pg_w6a_bridge_rel_flags(
     is_scoped_out: &mut bool,
     has_deps_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let ok = unsafe { reads::sift_f2s_pg_w6a_bridge_rel_flags(rel.as_ptr().cast()) != 0 };
-    *is_col_or_tbl_out = ok;
-    *is_scoped_out = false;
-    *has_deps_out = false;
-    if !ok {
-        return Ok(());
+    unsafe {
+        let ok = { reads::sift_f2s_pg_w6a_bridge_rel_flags(rel.as_ptr().cast()) != 0 };
+        *is_col_or_tbl_out = ok;
+        *is_scoped_out = false;
+        *has_deps_out = false;
+        if !ok {
+            return Ok(());
+        }
+        let scoped = { reads::sift_f2s_pg_f2_scoped(rel.as_ptr().cast()) != 0 };
+        *is_scoped_out = scoped;
+        if !scoped {
+            let scopes = {
+                crate::scope::store::pg::pg_try_copy(|| {
+                    sift_pg_base::pg::borrow::PgRef::from_raw(api::sift_f2s_scope_dependents(rel.as_ptr()).cast())
+                })?
+            };
+            *has_deps_out = scopes.is_some();
+            p_list_free(scopes);
+        }
+        Ok(())
     }
-    let scoped = unsafe { reads::sift_f2s_pg_f2_scoped(rel.as_ptr().cast()) != 0 };
-    *is_scoped_out = scoped;
-    if !scoped {
-        let scopes = unsafe {
-            crate::scope::store::pg::pg_try_copy(|| {
-                sift_pg_base::pg::borrow::PgRef::from_raw(api::sift_f2s_scope_dependents(rel.as_ptr()).cast())
-            })?
-        };
-        *has_deps_out = scopes.is_some();
-        p_list_free(scopes);
-    }
-    Ok(())
 }
 pub(crate) fn sift_pg_w6a_bridge_part_extents(
     rel: &HostRel,

@@ -107,21 +107,23 @@ impl CGenMap {
         }
     }
     pub(crate) fn insert(&mut self, part_gen: u64, val: u32) {
-        let cap = self.mask as usize + 1;
-        let steps = unsafe {
-            sift_f2_scope_store::slot_dims::gen_map_put(
-                opt_slice_mut(self.gen_arr, cap),
-                opt_slice_mut(self.val_arr, cap),
-                self.mask,
-                part_gen,
-                val,
-            )
-        };
-        #[cfg(feature = "testing")]
         unsafe {
-            *SIFT_F2S_META_PROBE_STEPS.as_ptr() += i64::from(steps);
+            let cap = self.mask as usize + 1;
+            let steps = {
+                sift_f2_scope_store::slot_dims::gen_map_put(
+                    opt_slice_mut(self.gen_arr, cap),
+                    opt_slice_mut(self.val_arr, cap),
+                    self.mask,
+                    part_gen,
+                    val,
+                )
+            };
+            #[cfg(feature = "testing")]
+            {
+                *SIFT_F2S_META_PROBE_STEPS.as_ptr() += i64::from(steps);
+            }
+            let _ = steps;
         }
-        let _ = steps;
     }
     pub(crate) fn find(&self, part_gen: u64) -> Option<u32> {
         if part_gen == 0 || self.gen_arr.is_null() {
@@ -396,8 +398,8 @@ pub(crate) unsafe fn sift_f2s_project(
         });
     }
 }
-pub(crate) fn sift_f2s_em_needed(p: &CScopeParts) -> bool {
-    unsafe { if !p.build.is_null() { sift_pg_w5a_scope_build_em_live(&*p.build) } else { p.cfg().time_leaf >= 0 } }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_em_needed(p: &CScopeParts) -> bool => { if !p.build.is_null() { sift_pg_w5a_scope_build_em_live(&*p.build) } else { p.cfg().time_leaf >= 0 } };
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn sift_f2s_member_owned(p: &CScopeParts, member: i64) -> bool {
@@ -531,15 +533,8 @@ pub(crate) fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: 
         sift_f2s_project(&*gv.p, &*gv.s, gv.g, &mut gv.v, mw.as_mut_ptr());
     }
 }
-pub(crate) fn sift_f2s_view_project_all(gv_ptr: &mut CGranViewWrap) {
-    unsafe {
-        let gv = &mut *gv_ptr;
-        if gv.projected_all || !gv.batch {
-            return;
-        }
-        sift_f2s_project(&*gv.p, &*gv.s, gv.g, &mut gv.v, gv.want);
-        gv.projected_all = true;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_view_project_all(gv_ptr: &mut CGranViewWrap) => { let gv = &mut *gv_ptr; if gv.projected_all || !gv.batch { return; } sift_f2s_project(&*gv.p, &*gv.s, gv.g, &mut gv.v, gv.want); gv.projected_all = true; };
 }
 pub(crate) fn sift_f2s_slot_granule_cols(
     p_ptr: &CScopeParts,

@@ -225,57 +225,59 @@ pub(crate) fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: &mut [c_c
     }
 }
 pub(crate) fn sift_rs_f2b_test_info_fmt(sc: &ScopeHandle, out: &mut StringInfoDataC) {
-    let m = &sc.meta;
-    let mut chunks_packed = 0u64;
-    if !m.chunk_reader.is_null() {
-        let cr = m.chunk_reader.cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>();
-        let nchunks = unsafe { (*cr).hdr.nchunks };
-        for c in 0..usize::from(nchunks) {
-            let ch = unsafe { &*(*cr).chunks.add(c) };
-            chunks_packed += u64::from(ch.hot_len) + u64::from(ch.cold_len);
+    unsafe {
+        let m = &sc.meta;
+        let mut chunks_packed = 0u64;
+        if !m.chunk_reader.is_null() {
+            let cr = m.chunk_reader.cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>();
+            let nchunks = { (*cr).hdr.nchunks };
+            for c in 0..usize::from(nchunks) {
+                let ch = { &*(*cr).chunks.add(c) };
+                chunks_packed += u64::from(ch.hot_len) + u64::from(ch.cold_len);
+            }
         }
-    }
-    let r = with_refreshes(|r| *r);
-    let mut s = String::with_capacity(512);
-    let _ = write!(
-        s,
-        "keys={} parts={} granules={} flags={:x} rings={} bytes={} chunks_packed={} \
+        let r = with_refreshes(|r| *r);
+        let mut s = String::with_capacity(512);
+        let _ = write!(
+            s,
+            "keys={} parts={} granules={} flags={:x} rings={} bytes={} chunks_packed={} \
          refreshes={}/{}/{} combined={} prebuilt={}/{}/{} parallel={} workers={} fused={} declined={} \
          reread_granules={} fused_sources={} merge_peak_bytes={} \
          sections=l0:{} l1:{} topk:{} monthmap:{} l2:{} keydir:{} dict:{} route:{} pair_ckpt_v2:{} member_postings:{}",
-        m.hdr.nkeys,
-        m.hdr.nparts,
-        m.hdr.total_granules,
-        m.hdr.flags,
-        m.ntopk_rings,
-        m.len,
-        chunks_packed,
-        r.full,
-        r.parts,
-        r.dirty,
-        r.combined,
-        r.prebuilt_flipped,
-        r.prebuilt_patched,
-        r.prebuilt_rebuilt,
-        r.par_built,
-        r.par_workers,
-        r.fused,
-        r.fused_declined,
-        r.reread_granules,
-        r.fused_sources,
-        r.merge_peak_bytes,
-        m.l0.len(),
-        m.l1.len(),
-        m.topk.len(),
-        m.monthmap.len(),
-        m.l2.len(),
-        m.keydir.len(),
-        m.dict.len(),
-        m.ent_route.len(),
-        m.pair_ckpt_v2.len(),
-        m.member_postings.len(),
-    );
-    si_append(&mut *out, s.as_bytes());
+            m.hdr.nkeys,
+            m.hdr.nparts,
+            m.hdr.total_granules,
+            m.hdr.flags,
+            m.ntopk_rings,
+            m.len,
+            chunks_packed,
+            r.full,
+            r.parts,
+            r.dirty,
+            r.combined,
+            r.prebuilt_flipped,
+            r.prebuilt_patched,
+            r.prebuilt_rebuilt,
+            r.par_built,
+            r.par_workers,
+            r.fused,
+            r.fused_declined,
+            r.reread_granules,
+            r.fused_sources,
+            r.merge_peak_bytes,
+            m.l0.len(),
+            m.l1.len(),
+            m.topk.len(),
+            m.monthmap.len(),
+            m.l2.len(),
+            m.keydir.len(),
+            m.dict.len(),
+            m.ent_route.len(),
+            m.pair_ckpt_v2.len(),
+            m.member_postings.len(),
+        );
+        si_append(&mut *out, s.as_bytes());
+    }
 }
 pub(crate) fn sift_rs_f2b_test_storage(
     storage_ptr: &CScopeStorageFull,
@@ -496,47 +498,47 @@ pub(crate) fn sift_rs_f2b_test_storage(
 }
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 pub(crate) fn sift_rs_f2b_test_v3_info(m_ptr: &SiftScopeMetaC, out_i64: &mut [i64], is_v3_out: &mut bool) {
-    let meta = &*m_ptr;
-    let is_v3 = (meta.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
-    if is_v3 && meta.hdr.nparts > 0 {
-        let (mut pgen, mut pgran) = (0u64, 0u32);
-        unsafe {
-            let pe = crate::scope::store::rt::scope_part_at(m_ptr, 0);
-            let owner = sift_v3_part_owner_at(m_ptr, 0);
-            let _ =
-                sift_v3_resolve_local(m_ptr, owner, u64::from(pe.base_granule_idx), Some(&mut pgen), Some(&mut pgran));
-        }
-    }
-    let mut part_local = 0u64;
-    for k in 0..meta.hdr.nkeys {
-        if ({ scope_root_at(m_ptr, k) }.flags & SIFT_L2_PART_LOCAL) != 0 {
-            part_local += 1;
-        }
-    }
     unsafe {
-        *is_v3_out = is_v3;
-        let o = &mut *out_i64;
-        o[0] = i64::from(meta.hdr.version);
-        o[1] = meta.root_v3.npartitions as i64;
-        o[2] = meta.root_v3.live_granules as i64;
-        o[3] = meta.part_dir.len() as i64;
-        o[4] = meta.part_cubes.len() as i64;
-        o[5] = meta.key_part_route.len() as i64;
-        o[6] = meta.l2.len() as i64;
-        o[7] = sift_v3_unreachable_bytes(m_ptr) as i64;
-        o[8] = part_local as i64;
-        o[9] = meta.len as i64;
+        let meta = &*m_ptr;
+        let is_v3 = (meta.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
+        if is_v3 && meta.hdr.nparts > 0 {
+            let (mut pgen, mut pgran) = (0u64, 0u32);
+            {
+                let pe = crate::scope::store::rt::scope_part_at(m_ptr, 0);
+                let owner = sift_v3_part_owner_at(m_ptr, 0);
+                let _ = sift_v3_resolve_local(
+                    m_ptr,
+                    owner,
+                    u64::from(pe.base_granule_idx),
+                    Some(&mut pgen),
+                    Some(&mut pgran),
+                );
+            }
+        }
+        let mut part_local = 0u64;
+        for k in 0..meta.hdr.nkeys {
+            if ({ scope_root_at(m_ptr, k) }.flags & SIFT_L2_PART_LOCAL) != 0 {
+                part_local += 1;
+            }
+        }
+        {
+            *is_v3_out = is_v3;
+            let o = &mut *out_i64;
+            o[0] = i64::from(meta.hdr.version);
+            o[1] = meta.root_v3.npartitions as i64;
+            o[2] = meta.root_v3.live_granules as i64;
+            o[3] = meta.part_dir.len() as i64;
+            o[4] = meta.part_cubes.len() as i64;
+            o[5] = meta.key_part_route.len() as i64;
+            o[6] = meta.l2.len() as i64;
+            o[7] = sift_v3_unreachable_bytes(m_ptr) as i64;
+            o[8] = part_local as i64;
+            o[9] = meta.len as i64;
+        }
     }
 }
-pub(crate) fn sift_rs_f2b_test_meta_linear(
-    cx: &sift_abi::HostMemCtx,
-    snap: &sift_abi::HostSnap,
-    nparts: i32,
-    ok_out: &mut bool,
-) {
-    unsafe {
-        *ok_out = crate::pg_result_val(None, || meta_linear(cx, snap, nparts.max(0) as usize));
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_test_meta_linear(cx: &sift_abi::HostMemCtx, snap: &sift_abi::HostSnap, nparts: i32, ok_out: &mut bool,) => { *ok_out = crate::pg_result_val(None, || meta_linear(cx, snap, nparts.max(0) as usize)); };
 }
 fn meta_linear(cx: &sift_abi::HostMemCtx, snap: &sift_abi::HostSnap, n: usize) -> Result<bool, sift_host::SiftError> {
     unsafe {

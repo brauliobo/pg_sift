@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 163731
+=======
+163135
+>>>>>>> a6381ddebc4 (scope: store: convert 146 single-unsafe wrappers to pg_safe_fns/pg_plain_fns and consolidate remaining 28 multi-block fns)
 +131	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error

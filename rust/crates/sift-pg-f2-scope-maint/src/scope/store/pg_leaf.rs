@@ -23,9 +23,8 @@ use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftSecDirEntry};
 use sift_pg_base::pg::RelFields as _;
 use std::ffi::CString;
-#[inline]
-pub(crate) fn sift_pg_part_section(part: &sift_pg_col::host::types::CSiftPart, tag: u16) -> *const CSiftSecDirEntry {
-    unsafe { crate::host::sift_part_section(part, tag).cast() }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_part_section(part: &sift_pg_col::host::types::CSiftPart, tag: u16) -> *const CSiftSecDirEntry => { crate::host::sift_part_section(part, tag).cast() };
 }
 #[inline]
 pub(crate) fn sift_pg_pack_budget() -> usize {

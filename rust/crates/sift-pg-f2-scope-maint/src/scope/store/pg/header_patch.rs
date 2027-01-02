@@ -42,13 +42,15 @@ struct PatchedPage<'p> {
 }
 impl<'r> PagePatch<'r> {
     fn start(rel: &'r HostRel) -> Result<Self, SiftError> {
-        // SAFETY: the counter is the backend's.
-        let holdoff = unsafe { sift_pg_sys::pg::InterruptHoldoffCount };
-        let mut patch = Self { log: Box::new([0; 10]), rel, pages: 0, holdoff, finished: false };
-        let log = patch.log.as_mut_ptr().cast();
-        // SAFETY: the relation is open, and the record has room.
-        call_host(|err| unsafe { storage::sift_f2s_pg_xlog_start(rel.as_ptr(), log, err) })?;
-        Ok(patch)
+        unsafe {
+            // SAFETY: the counter is the backend's.
+            let holdoff = { sift_pg_sys::pg::InterruptHoldoffCount };
+            let mut patch = Self { log: Box::new([0; 10]), rel, pages: 0, holdoff, finished: false };
+            let log = patch.log.as_mut_ptr().cast();
+            // SAFETY: the relation is open, and the record has room.
+            call_host(|err| storage::sift_f2s_pg_xlog_start(rel.as_ptr(), log, err))?;
+            Ok(patch)
+        }
     }
     /// Adds a page to the record, or finds it there.
     fn page(&mut self, block: u32) -> Result<PatchedPage<'_>, SiftError> {

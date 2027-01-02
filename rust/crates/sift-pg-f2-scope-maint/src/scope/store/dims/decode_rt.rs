@@ -133,11 +133,8 @@ fn canon_plan(p: &CScopeParts) -> *const CScopeDimPlan {
         p.dim_plan.get()
     }
 }
-pub(crate) fn sift_f2s_dim_canon_str(p: &CScopeParts, bytes: &[u8]) -> i64 {
-    unsafe {
-        let plan = canon_plan(p);
-        if plan.is_null() { -1 } else { sift_f2s_plan_dict_find(&*plan, bytes) }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dim_canon_str(p: &CScopeParts, bytes: &[u8]) -> i64 => { let plan = canon_plan(p); if plan.is_null() { -1 } else { sift_f2s_plan_dict_find(&*plan, bytes) } };
 }
 fn flag_strings<'a>(
     p: &'a CScopeParts,

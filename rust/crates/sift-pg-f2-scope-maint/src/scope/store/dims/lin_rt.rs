@@ -64,8 +64,8 @@ pub(crate) fn sift_f2b_hook_lineage_map_holds(
     }
 }
 /* ---- 2. dims_p1 hooks ---- */
-pub(crate) fn sift_f2b_hook_dims_flag_invariant() -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_invariant_fail(c"scope dims: flag string missing from canonical dict".as_ptr()) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_dims_flag_invariant() -> Result<(), sift_host::SiftError> => { sift_pg_invariant_fail(c"scope dims: flag string missing from canonical dict".as_ptr()) };
 }
 pub(crate) fn sift_f2b_hook_dims_finalize_apply(
     cfg: &mut CScopeCfgFull,
