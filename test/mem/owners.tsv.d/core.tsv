@@ -86,8 +86,6 @@ postgres/exec/scan/column.c		f2e_stream_note sift_f2as_pg_phase
 postgres/exec/scan/column.c	allocate	sift_col_plan_memo_htab
 postgres/exec/scan/column.c	allocate*2	f2e_parallel_spans
 postgres/exec/scan/column.c	callback	f2as_arms_mask_cb
-postgres/exec/agg/pipe.c	allocate	sift_host_approx_ensure_acc sift_scan_pg_attrs sift_scan_pg_open
-postgres/exec/agg/pipe.c	loop	dsm_init_shared_words osa_sample_col sift_scan_pg_detach
 postgres/exec/sort/bsort.c	allocate loop	keyed_tuple
 postgres/exec/sort/bsort.c	allocate*6 loop*3	sift_bsort_tuple_init
 postgres/exec/sort/bsort.c	loop	sift_fuse_derived tgv_ints_to_bms

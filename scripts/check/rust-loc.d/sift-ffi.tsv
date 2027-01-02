@@ -1,4 +1,4 @@
-14253
+15013
 +19	bug fix: a panic in a callback that yields rows fails the query
 +55	bug fix: a panic of a pool worker stops the job and becomes an error
 +14	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -30,3 +30,4 @@
 +99	col,ci: gran/pg_port: replace all 48 numeric vtbl_call! slots with GranPortHost and fix PG17/19, arm64, musl TLS, release, and SiftStoreQuals CI reds
 +1568	postgres: test: port and delete col.c into Rust
 +8	pg_port,ent_month: fix null-rd_options panic, uninit pend drop, and 2 build breaks
++760	postgres: exec/agg: port and delete pipe.c

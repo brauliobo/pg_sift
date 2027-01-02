@@ -59,9 +59,6 @@
 1	postgres/buf/wal/redo.c	RootSealEligibility	66e8c5465352	C mirror
 1	postgres/buf/wal/redo.c	RootSealState	82e17c8c7847	C mirror
 1	postgres/buf/wal/redo.c	RootSnapshotInfo	933ed4c3fb99	C mirror
-1	postgres/exec/agg/pipe.c	CSiftSpillSet	b3389b5d50a6	C mirror
-1	postgres/exec/agg/pipe.c	SipEmitReq	12b86ce2731e	C mirror
-1	postgres/exec/agg/pipe.c	VexprExtReq	7dd31e5046af	C mirror
 1	postgres/exec/agg/proj.c	F2sVarFind	bb34df5d4b54	C mirror
 1	postgres/exec/agg/topn.c	CTwoDisjointCell	310b9ca93317	C mirror
 1	postgres/exec/scan/delta.c	PreparedScan	d25183a26384	C mirror

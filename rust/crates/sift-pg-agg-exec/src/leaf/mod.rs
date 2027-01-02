@@ -18,7 +18,6 @@ pub use dist_rows::*;
 pub use dist_tiered::*;
 pub use first_cells::*;
 pub use rows_th::*;
-use sift_abi::{SiftErrBuf, SiftStatus};
 pub use spill_stream::*;
 pub use win_topk::*;
 type GroupAccFn = unsafe extern "C" fn(*const sift_abi::handles::SiftAggGroup, u32, *const sift_abi::acc::Acc) -> bool;

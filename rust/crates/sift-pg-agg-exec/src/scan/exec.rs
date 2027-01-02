@@ -3,6 +3,7 @@ use crate::abi::spec::CSiftAggSpec;
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::group::cube_approx::sift_agg_path_avg_needs_check;
 use crate::host::sift_agg_text_close;
+use crate::host::{sift_scan_pg_detach, sift_scan_pg_fallback};
 use crate::scan::direct::{AggScanRun, ScanMcxt};
 use crate::unnest::leaf::sift_agg_two_dim_deferred;
 use crate::unnest::plan::{
@@ -20,10 +21,6 @@ use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg::PlanState;
-unsafe extern "C" {
-    fn sift_scan_pg_fallback(state: *mut SiftAggState) -> ();
-    fn sift_scan_pg_detach(ps: *mut PlanState) -> ();
-}
 pub const SSO_DONE: i64 = 0;
 pub use crate::consts::SSO_SCAN;
 pub fn exec_text_begin(st: Option<PgRef<'_, c_void>>) -> *mut c_void {

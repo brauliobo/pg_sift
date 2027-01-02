@@ -128,29 +128,30 @@ crate::pg_safe_fns! {
     op_imm_scalars(op: &CSiftVecOp) -> (i64, usize, f64) => { (op.imm.imm_i64, op.imm.value, op.imm.imm_f64) };
 }
 #[repr(C)]
-pub(super) struct VexprExtReq {
-    cxt: *mut sift_abi::HostMemCtx,
-    batch_cxt: *mut *mut HostMemCtx,
-    d: *mut c_void,
-    valid: *mut u64,
-    src_a: *const c_void,
-    src_b: *const c_void,
-    reg_a: *const c_void,
-    reg_b: *const c_void,
-    regs: *mut c_void,
-    own: *mut bool,
-    valid_all: *mut c_void,
-    bufs: *mut u8,
-    scratch: *mut u8,
-    reg_bytes: usize,
-    op: *const sift_abi::PgNode,
-    act_v: *const u64,
-    dst_v: *mut u64,
-    dst_k: *mut u64,
-    chk: *const u64,
-    fail: *mut c_void,
-    act: u32,
-    n: u16,
+#[derive(Debug)]
+pub struct VexprExtReq {
+    pub cxt: *mut sift_abi::HostMemCtx,
+    pub batch_cxt: *mut *mut HostMemCtx,
+    pub d: *mut c_void,
+    pub valid: *mut u64,
+    pub src_a: *const c_void,
+    pub src_b: *const c_void,
+    pub reg_a: *const c_void,
+    pub reg_b: *const c_void,
+    pub regs: *mut c_void,
+    pub own: *mut bool,
+    pub valid_all: *mut c_void,
+    pub bufs: *mut u8,
+    pub scratch: *mut u8,
+    pub reg_bytes: usize,
+    pub op: *const sift_abi::PgNode,
+    pub act_v: *const u64,
+    pub dst_v: *mut u64,
+    pub dst_k: *mut u64,
+    pub chk: *const u64,
+    pub fail: *mut c_void,
+    pub act: u32,
+    pub n: u16,
 }
 impl CSiftVexprCtx {
     pub(super) fn reg_mut(&mut self, reg: usize) -> &mut CSiftVec {

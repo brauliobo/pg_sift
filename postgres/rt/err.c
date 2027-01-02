@@ -9,6 +9,13 @@
 #include "utils/fmgroids.h"
 #include "utils/rel.h"
 #include "utils/backend_status.h"
+#include "catalog/pg_operator_d.h"
+#include "nodes/makefuncs.h"
+#include "utils/lsyscache.h"
+#include "utils/array.h"
+#include "executor/executor.h"
+#include "executor/nodeAgg.h"
+#include "core/compat.h"
 #include "bm25/query/query.h"
 #include "col/hll.h"
 #include "col/ffi.h"
@@ -22,6 +29,65 @@
 
 SiftFfiFrame *sift_ffi_top = NULL;
 SiftFfiFrame **sift_ffi_frame_slot(void) { return &sift_ffi_top; }
+void
+sift_cb_raise_ed(void *ed, bool rethrow)
+{
+	if (rethrow)
+		sift_error_rethrow((const ErrorData *) ed);
+	sift_error_throw((const ErrorData *) ed);
+}
+static double
+osa_sample_col(bool arr, double frac, int n, int z, double lo, double hi)
+{
+	ExprContext *ec = CreateStandaloneExprContext();
+	MemoryContext old = MemoryContextSwitchTo(ec->ecxt_per_tuple_memory);
+	SortGroupClause ord = {
+		.type = T_SortGroupClause,
+		.tleSortGroupRef = 1,
+		.sortop = Float8LessOperator,
+		.eqop = get_equality_op_for_ordering_op(Float8LessOperator, NULL)
+	};
+	TargetEntry *in = makeTargetEntry(
+		(Expr *) makeConst(FLOAT8OID, -1, InvalidOid, sizeof(double), 0, true, FLOAT8PASSBYVAL),
+		1, NULL, false);
+	Aggref ref = {.xpr.type = T_Aggref, .args = list_make1(in), .aggorder = list_make1(&ord)};
+	AggStatePerTransData pt = {.aggref = &ref};
+	AggStatePerAggData pa = {.aggref = &ref};
+	AggState as = {.ss.ps.type = T_AggState, .curaggcontext = ec, .curpertrans = &pt};
+	FmgrInfo fn;
+	LOCAL_FCINFO(fc, 3);
+	Datum st = 0;
+	Datum fr = Float8GetDatum(frac);
+	Datum res;
+	double val;
+
+	in->ressortgroupref = 1;
+	fmgr_info(F_ORDERED_SET_TRANSITION, &fn);
+	InitFunctionCallInfoData(*fc, &fn, 2, InvalidOid, (Node *) &as, NULL);
+	for (int i = 0; i < n; i++)
+	{
+		fc->args[0] = (NullableDatum) {st, i == 0};
+		fc->args[1] = (NullableDatum) {Float8GetDatum(i < z ? lo : hi), false};
+		st = FunctionCallInvoke(fc);
+	}
+	as.curpertrans = NULL;
+	as.curperagg = &pa;
+	fmgr_info(arr ? F_PERCENTILE_CONT_FLOAT8_MULTI_FINAL : F_PERCENTILE_CONT_FLOAT8_FINAL, &fn);
+	InitFunctionCallInfoData(*fc, &fn, 3, InvalidOid, (Node *) &as, NULL);
+	fc->args[0] = (NullableDatum) {st, false};
+	fc->args[1] = (NullableDatum) {arr ? PointerGetDatum(sift_construct_float8_array(&fr, 1)) : fr, false};
+	fc->args[2] = (NullableDatum) {0, true};
+	res = FunctionCallInvoke(fc);
+	val = arr ? ((const double *) ARR_DATA_PTR(DatumGetArrayTypeP(res)))[0] : DatumGetFloat8(res);
+	MemoryContextSwitchTo(old);
+	FreeExprContext(ec, true);
+	return val;
+}
+SiftStatus
+sift_osa_sample(bool arr, double frac, int n, int zeros, double lo, double hi, double *out, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY(*out = osa_sample_col(arr, frac, n, zeros, lo, hi));
+}
 void
 sift_pg_progress_save(int *cmd, Oid *target, int64 *params)
 {

@@ -12,7 +12,7 @@ use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::check_interrupts;
 
-type TwoPairFn = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
+pub(crate) type TwoPairFn = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
 
 struct SpilledJoin<'a> {
     h: &'a mut CTwoHash,

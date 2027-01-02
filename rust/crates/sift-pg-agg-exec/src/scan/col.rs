@@ -3,6 +3,10 @@ use crate::abi::vec::CSiftBatchSel;
 use crate::c::sift_host_free;
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::host::{sift_agg_input_holds, sift_agg_source_usable, sift_rs_col_scan_opfamily_clause};
+use crate::host::{
+    sift_scan_pg_attrs, sift_scan_pg_begin, sift_scan_pg_clause, sift_scan_pg_emit, sift_scan_pg_open,
+    sift_scan_pg_plan, sift_scan_pg_price, sift_scan_pg_relation, sift_scan_pg_release,
+};
 use crate::scan::direct::{
     ScanVectors, alloc_column_sources, bind_column_state, check_column_clauses, column_state, column_type,
     explain_column_scan, load_scan_vectors, next_column_batch, open_column_run, open_scan_filter, pull_qual_columns,
@@ -13,7 +17,6 @@ use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
 use sift_abi::agg::{SAGG_C_DATUM, SVEC_DATUM};
 use sift_abi::pg::NUMERICOID;
 use sift_abi::{HostPlannerInfo, PgCustomScanState};
@@ -29,67 +32,6 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg::{RangeTblEntry, RelOptInfo, ScanState};
 unsafe extern "C" {
     static sift_agg_col_scan_path_methods: c_void;
-    fn sift_scan_pg_relation(
-        root: *mut c_void,
-        rel: *mut RelOptInfo,
-        rte: *mut RangeTblEntry,
-        id: *mut u32,
-        quals: *mut *mut PgList,
-    ) -> u64;
-    fn sift_scan_pg_clause(
-        root: *mut c_void,
-        ri: *mut c_void,
-        input: *mut CSiftAggInput,
-        source: *const CSiftAggInput,
-        id: u32,
-        clause: *mut *mut c_void,
-        batch: *mut *mut c_void,
-    ) -> bool;
-    fn sift_scan_pg_attrs(rel: *mut RelOptInfo, heapoid: u32, count: *mut c_int) -> *mut i16;
-    fn sift_scan_pg_price(
-        root: *mut sift_abi::HostPlannerInfo,
-        rel: *mut RelOptInfo,
-        src: *const CSiftAggRelSource,
-        quals: *mut PgList,
-        pushed: *mut c_void,
-        cover: bool,
-        c: *mut f64,
-    ) -> ();
-    fn sift_scan_pg_plan(
-        root: *mut sift_abi::HostPlannerInfo,
-        rel: *mut c_void,
-        best: *mut c_void,
-        tlist: *mut c_void,
-        clauses: *mut c_void,
-    ) -> *mut c_void;
-    fn sift_scan_pg_begin(
-        cs: *mut c_void,
-        estate: *mut sift_abi::PgExecutorState,
-        private: *mut *mut c_void,
-        atts: *mut *mut i16,
-        count: *mut c_int,
-        values: *mut *mut u64,
-        nulls: *mut *mut bool,
-    ) -> *mut c_void;
-    fn sift_scan_pg_open(
-        cs: *mut c_void,
-        input: *mut CSiftAggInput,
-        vector: *mut c_void,
-        raw: *mut c_void,
-        indexoid: u32,
-        relid: u32,
-        batch: *mut *mut c_void,
-        expr: *mut *mut c_void,
-        heapoid: *mut u32,
-    ) -> *mut c_void;
-    fn sift_scan_pg_emit(
-        cs: *mut c_void,
-        req: *mut c_void,
-        src: *mut c_void,
-        batch: *mut CSiftAggBatch,
-        pos: *mut u16,
-    ) -> *mut c_void;
-    fn sift_scan_pg_release(src: *mut *mut c_void, ctx: *mut *mut c_void, node: *mut c_void, rescan: bool) -> ();
 }
 pub use crate::shared::ile_keys_src::CSiftAggRelSource;
 #[repr(C)]

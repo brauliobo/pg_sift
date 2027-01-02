@@ -11,7 +11,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::eval::{
     CSiftVexprCtx, CSiftVexprIn, CSiftVexprOut, VX_ACT_CALENDAR, VX_ACT_DONE, VX_ACT_EXT_ARITH_F32,
     VX_ACT_EXT_ARITH_I16, VX_ACT_EXT_LOAD_STR_COL, VX_ACT_EXT_LOAD_STR_CONST, VX_ACT_RAISE_FAIL, VX_ACT_REFUSE_NAN,
-    VexprExtReq, VexprInput, new_context, sift_rs_vexpr_ctx_free_mem,
+    VexprInput, new_context, sift_rs_vexpr_ctx_free_mem,
 };
 use crate::vexpr::types::{CSiftVexprProg, VEXPR_DATE_TRUNC, VEXPR_FLAG_CONST_B};
 use crate::views::{VecView, VecViewMut};
@@ -32,13 +32,9 @@ sift_pg_base::pg_extern! {
     fn sift_distinct_varlena(d: u64, trim: bool, data: *mut *mut core::ffi::c_char, copy: *mut *mut c_void) -> u32;
     fn sift_distinct_wire(d: u64, data: *mut *mut core::ffi::c_char, len: *mut u32) -> *mut c_void;
     fn sift_distinct_decimal(d: u64, text: *mut *mut c_char) -> c_int;
-    fn sift_vector_arithmetic(req: *mut VexprExtReq);
-    fn sift_vector_cast(req: *mut VexprExtReq);
-    fn sift_vector_numeric(req: *mut VexprExtReq);
-    fn sift_vector_string(req: *mut VexprExtReq);
-    fn sift_vector_run(req: *mut VexprExtReq);
 }
 use crate::common::{ERRCODE_DATETIME_RANGE, ERRCODE_DIV_ZERO, ERRCODE_SUBSTRING, pg_run_void};
+use crate::host::{sift_vector_arithmetic, sift_vector_cast, sift_vector_numeric, sift_vector_run, sift_vector_string};
 use crate::pipe::pg_exec::{CalExtractSrc, vcal_date_to_ts_impl, vcal_date_trunc_impl, vcal_extract_impl};
 pub fn sift_dkey_null_res(k: &mut CSiftBytes) -> Result<(), SiftError> {
     // SAFETY: caller passes a valid initialized `CSiftBytes`.

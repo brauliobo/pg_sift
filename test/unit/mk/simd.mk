@@ -22,5 +22,5 @@ FX_agg/vexpr/compile = $(SIMD_FX)
 
 TESTS += core/simd_dispatch
 AUTOSTUB += core/simd_dispatch
-LIB_core/simd_dispatch = $(SIMD_CPU) $(BITMAP_KERNELS) postgres/exec/agg/state.c postgres/exec/agg/pipe.c
+LIB_core/simd_dispatch = $(SIMD_CPU) $(BITMAP_KERNELS) postgres/exec/agg/state.c
 FX_core/simd_dispatch  = $(SIMD_FX)

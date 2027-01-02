@@ -29,12 +29,9 @@ pub struct CSiftAggLinear {
     pub add: i64,
     pub r#type: u32,
 }
+use crate::abi::pipe_pg::{sift_host_approx_arg0_typid, sift_host_approx_ensure_acc};
 use crate::host::{sift_agg_agg_linear, sift_agg_key_generic};
 use crate::pipe::sql::{approx_hash_simple_datum, sift_agg_agg_sketch};
-unsafe extern "C" {
-    fn sift_host_approx_ensure_acc(ga: *mut sift_abi::handles::AggGenAgg, acc: *mut Acc) -> *mut SiftHll;
-    fn sift_host_approx_arg0_typid(ga: *const sift_abi::handles::AggGenAgg) -> u32;
-}
 pub unsafe extern "C" fn sift_stats_index_advice(rel: u32, slug: *const c_char, units: i64, ddl: *const c_char) {
     if let (Some(slug), Some(ddl)) = (
         (!slug.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(slug) }).and_then(|s| s.to_str().ok()),

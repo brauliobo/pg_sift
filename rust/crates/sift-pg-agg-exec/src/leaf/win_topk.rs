@@ -222,15 +222,7 @@ pub fn sift_r3_ps_src_next(s: &mut CSiftAggSource, out: &mut CSiftAggBatch) -> R
     let next = sift_pg_base::guard::require_cb(s.next, "next")?;
     super::direct::try_pg(|| unsafe { next(s, out) })
 }
-unsafe extern "C" {
-    pub fn sift_r3_ps_vtable(
-        next_out: *mut Option<unsafe extern "C" fn(*mut CSiftAggSource, *mut CSiftAggBatch) -> bool>,
-        fetch_out: *mut Option<
-            unsafe extern "C" fn(*mut CSiftAggSource, u64, *const i16, i32, *mut u64, *mut bool) -> bool,
-        >,
-        close_out: *mut Option<unsafe extern "C" fn(*mut CSiftAggSource)>,
-    );
-}
+pub use crate::abi::pipe_pg::sift_r3_ps_vtable;
 pub fn sift_r3_gtopk_work_budget() -> u64 {
     crate::abi::inline::sift_work_budget()
 }

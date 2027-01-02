@@ -59,6 +59,7 @@ mod f2;
 mod ile;
 #[cfg(feature = "host-pg")]
 mod pg;
+mod pipe_pg;
 pub(crate) mod plan;
 mod sys;
 #[cfg(feature = "host-pg")]
@@ -86,6 +87,7 @@ pub use agg::*;
 pub use f1::*;
 pub use f2::*;
 pub use ile::*;
+pub use pipe_pg::*;
 pub use sys::*;
 #[derive(Clone, Copy, Debug)]
 pub struct AggExecHost {
@@ -93,6 +95,7 @@ pub struct AggExecHost {
     pub f1: F1Hooks,
     pub f2: F2Hooks,
     pub ile: IleHooks,
+    pub pipe_pg: PipePgHooks,
     pub plan_bridge: PlanBridgeHooks,
     pub plan_cost: PlanCostHooks,
     pub plan_expr: PlanExprHooks,

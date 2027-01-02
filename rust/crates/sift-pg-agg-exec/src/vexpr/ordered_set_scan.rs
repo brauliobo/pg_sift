@@ -20,10 +20,9 @@ use crate::scan::stats::{sift_agg_explain_scan_stats, sift_rs_explain_merge_budg
 use crate::topn::rows::CSiftAggRows;
 use crate::topn::topk_run::sift_agg_topk_run_dropped;
 use crate::win::partsort::CSiftAggBatch;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::handles::{AggGenAgg, SiftAggState};
+use sift_abi::handles::AggGenAgg;
 use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{osa_accum_fused_cached, osa_round_cached};
 use sift_host::SiftError;
@@ -37,8 +36,9 @@ use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
 use sift_pg_sys::pg::get_rel_name;
 sift_pg_base::pg_status! {
     fn sift_osa_sample(arr: bool, frac: f64, n: i32, zeros: i32, lo: f64, hi: f64, out: *mut f64);
-    fn sift_osa_accum(out: *mut f64);
 }
+use crate::abi::pipe_pg::{sift_explain_attribute, sift_explain_member, sift_explain_snapshot, sift_osa_accum};
+use crate::host::{sift_explain_aggregates, sift_explain_devices, sift_explain_group_stats, sift_explain_sources};
 crate::pg_safe_fns! {
     pub osa_round_pair(array: bool) -> (bool, bool) => {
     pg_run((false, false), || {
@@ -64,24 +64,6 @@ unsafe extern "C" {
     fn sift_ordered_eligible(agg: *const Aggref) -> bool;
     fn sift_ordered_hypothetical(agg: *const AggGenAgg) -> bool;
     fn sift_active_simd() -> c_int;
-    fn sift_explain_snapshot(node: *mut SiftAggState, es: *mut PgExplainState, snap: *mut ExplainStateSnap);
-    fn sift_explain_member(
-        sp: *const CSiftAggSpec,
-        desc: *mut sift_abi::PgTupleDesc,
-        index: c_int,
-        name: *mut *const c_char,
-        path: *mut *mut PgList,
-        ty: *mut *const c_char,
-    );
-    fn sift_explain_attribute(desc: *mut sift_abi::PgTupleDesc, index: c_int) -> *const c_char;
-    fn sift_explain_sources(node: *mut SiftAggState, es: *mut PgExplainState);
-    fn sift_explain_aggregates(node: *mut SiftAggState, ancestors: *mut PgList, es: *mut PgExplainState);
-    fn sift_explain_group_stats(node: *mut SiftAggState, es: *mut PgExplainState, spills: u64);
-    fn sift_explain_devices(
-        node: *mut SiftAggState,
-        es: *mut PgExplainState,
-        found: *const sift_abi::handles::SiftAggFoundStats,
-    );
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

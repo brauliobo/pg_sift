@@ -6,6 +6,8 @@ mod agg;
 mod f1;
 mod f2;
 mod ile;
+#[cfg(feature = "host-pg")]
+mod pipe_pg;
 pub(crate) mod plan;
 mod sys;
 
@@ -14,6 +16,10 @@ static HOST: AggExecHost = AggExecHost {
     f1: crate::agg::exec_bind::f1::F1,
     f2: crate::agg::exec_bind::f2::F2,
     ile: crate::agg::exec_bind::ile::ILE,
+    #[cfg(feature = "host-pg")]
+    pipe_pg: crate::agg::exec_bind::pipe_pg::PIPE_PG,
+    #[cfg(not(feature = "host-pg"))]
+    pipe_pg: sift_pg_agg_exec::host::PipePgHooks {},
     plan_bridge: crate::agg::exec_bind::plan::bridge::PLAN_BRIDGE,
     plan_cost: crate::agg::exec_bind::plan::cost::PLAN_COST,
     plan_expr: crate::agg::exec_bind::plan::expr::PLAN_EXPR,
