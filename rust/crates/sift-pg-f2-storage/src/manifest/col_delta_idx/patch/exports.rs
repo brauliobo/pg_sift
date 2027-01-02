@@ -46,13 +46,17 @@ fn for_each_gran_patch(
         Ok(())
     }
 }
-pub(crate) fn sift_cdi_gran_group_leaves(gm: &CSiftColDeltaGranMap, parent: &[i16], out: &mut [c_int]) -> c_int {
+pub(crate) fn sift_cdi_gran_group_leaves(
+    gm: &CSiftColDeltaGranMap,
+    parent: &[i16],
+    out: &mut [c_int],
+) -> Result<c_int, SiftError> {
     if parent.is_empty() || out.is_empty() {
-        return 0;
+        return Ok(0);
     }
     let mut seen: Vec<bool> = Vec::new();
     let mut n = 0usize;
-    let _ = for_each_gran_patch(gm, |pr| {
+    for_each_gran_patch(gm, |pr| {
         if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) == 0 {
             return Ok(());
         }
@@ -60,8 +64,8 @@ pub(crate) fn sift_cdi_gran_group_leaves(gm: &CSiftColDeltaGranMap, parent: &[i1
             seen.resize(parent.len(), false);
         }
         walk_group_collect_leaves(pr, parent, &mut seen, out, &mut n)
-    });
-    n as i32
+    })?;
+    Ok(n as i32)
 }
 
 pub(crate) fn load_group_leaves(
@@ -71,7 +75,7 @@ pub(crate) fn load_group_leaves(
 ) -> Result<(), SiftError> {
     if let Some(parents) = parents.filter(|p| p.iter().any(|&pc| pc >= 0)) {
         let mut extra = vec![0; parents.len()];
-        let count = sift_cdi_gran_group_leaves(gm, parents, &mut extra);
+        let count = sift_cdi_gran_group_leaves(gm, parents, &mut extra)?;
         if count > 0 {
             load(&extra[..count as usize])?;
         }
@@ -203,30 +207,32 @@ fn patch_cell(p: &CSiftColDeltaPatch) -> CSiftCell {
     }
 }
 /* ---- idx_exc.c: exception merging ---- */
-pub(super) fn pruned_leaf_excs(gm: &CSiftColDeltaGranMap, pruned_leaf: &[bool], out: &mut Vec<CSiftVariantExcSummary>) {
+pub(super) fn pruned_leaf_excs(
+    gm: &CSiftColDeltaGranMap,
+    pruned_leaf: &[bool],
+    out: &mut Vec<CSiftVariantExcSummary>,
+) -> Result<(), SiftError> {
     let ncols = pruned_leaf.len();
     let mut seen = vec![false; ncols];
-    let _ = {
-        for_each_gran_patch(gm, |pr| {
-            if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
-                let mut gseen = vec![false; ncols];
-                let mut gleaves = vec![0i32; ncols];
-                let mut ng = 0usize;
-                walk_group_collect_leaves(pr, &[], &mut gseen, &mut gleaves, &mut ng)?;
-                for &lf in &gleaves[..ng] {
-                    if lf >= 0 && (lf as usize) < ncols && pruned_leaf[lf as usize] {
-                        seen[lf as usize] = true;
-                    }
-                }
-            } else {
-                let lf = c_int::from(pr.attnum) - 1;
+    for_each_gran_patch(gm, |pr| {
+        if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
+            let mut gseen = vec![false; ncols];
+            let mut gleaves = vec![0i32; ncols];
+            let mut ng = 0usize;
+            walk_group_collect_leaves(pr, &[], &mut gseen, &mut gleaves, &mut ng)?;
+            for &lf in &gleaves[..ng] {
                 if lf >= 0 && (lf as usize) < ncols && pruned_leaf[lf as usize] {
                     seen[lf as usize] = true;
                 }
             }
-            Ok(())
-        })
-    };
+        } else {
+            let lf = c_int::from(pr.attnum) - 1;
+            if lf >= 0 && (lf as usize) < ncols && pruned_leaf[lf as usize] {
+                seen[lf as usize] = true;
+            }
+        }
+        Ok(())
+    })?;
     out.clear();
     for (leaf, &hit) in seen.iter().enumerate() {
         if hit {
@@ -239,6 +245,7 @@ pub(super) fn pruned_leaf_excs(gm: &CSiftColDeltaGranMap, pruned_leaf: &[bool], 
             });
         }
     }
+    Ok(())
 }
 #[inline]
 pub(super) fn exc_cmp(a: &CSiftVariantExcSummary, b: &CSiftVariantExcSummary) -> Ordering {
@@ -256,7 +263,7 @@ pub fn sift_rs_cdi_exceptions<'a>(
     let mut rem = exc.iter().peekable();
     let mut out = sift_pg_base::pg::PgVec::with_capacity_in(cx, 0)?;
     for granule in grans {
-        pruned_leaf_excs(granule, pruned, &mut cds);
+        pruned_leaf_excs(granule, pruned, &mut cds)?;
         for cd in &cds {
             while let Some(&cur) = rem.peek() {
                 match exc_cmp(cur, cd) {

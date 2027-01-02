@@ -53,7 +53,11 @@ pub fn sift_dvd_check_stream(buf: &[u8], part_gen: u64, dv_gen: u64) -> Result<(
     }
     let blen = if tail { hdr.pad } else { hdr.stream_len };
     let ent_off = sift_dv_cov_check_stream(&buf[..blen as usize])?;
-    let expect_crc = if tail { dv_base_crc(buf, blen as usize).unwrap_or(0) } else { crc32c(&buf[12..]) };
+    let expect_crc = if tail {
+        dv_base_crc(buf, blen as usize).map_err(|_| c"the deletion vector has the wrong checksum")?
+    } else {
+        crc32c(&buf[12..])
+    };
     if hdr.crc32c != expect_crc {
         return Err(c"the deletion vector has the wrong checksum");
     }

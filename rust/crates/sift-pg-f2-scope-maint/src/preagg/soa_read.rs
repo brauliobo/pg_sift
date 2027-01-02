@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
         if !want_soa {
             let mut raw_ptr: *mut u8 = ptr::null_mut();
             let Ok(res) = soa_gran_unpack_projected_into(c_cd, bytes, r_spec.as_ref(), |total_bytes| {
-                let p = alloc_typed::<u8>(total_bytes, false).ok()?;
+                let p = sift_pg_base::pg::error::callback_result(alloc_typed::<u8>(total_bytes, false));
                 if p.is_null() {
                     return None;
                 }

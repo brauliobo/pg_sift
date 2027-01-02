@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                         <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(d.gcx),
                     )?;
                     let mut extra = vec![0i32; nc_sch];
-                    let nextra = sift_cdi_gran_group_leaves(&*gm, parent, &mut extra);
+                    let nextra = sift_cdi_gran_group_leaves(&*gm, parent, &mut extra)?;
                     if nextra > 0 {
                         leaf_vec.extend_from_slice(&extra[..nextra as usize]);
                         full_decode = true;

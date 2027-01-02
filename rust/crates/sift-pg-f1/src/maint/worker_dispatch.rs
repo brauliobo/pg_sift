@@ -409,10 +409,14 @@ pub(super) fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: c_int) 
     if mc != 0 || gapn > 0 {
         unsafe {
             host_result!(sift_cpg_maint_lock(&*index, true, &mut false))?;
-            let _ = sift_pg_base::pg::pg_try_call(|| crate::store::entry::sift_recycle(index.cast()));
-            let _ = sift_pg_base::pg::pg_try_call(|| crate::store::entry::sift_maint_orphan_sweep(index.cast()) as u64);
-            let _ = pg::col_options(index.cast());
-            return host_result!(sift_cpg_maint_unlock(&*index));
+            let work = (|| -> Result<(), SiftError> {
+                sift_pg_base::pg::pg_try_call(|| crate::store::entry::sift_recycle(index.cast()))?;
+                sift_pg_base::pg::pg_try_call(|| crate::store::entry::sift_maint_orphan_sweep(index.cast()) as u64)?;
+                let _ = pg::col_options(index.cast());
+                Ok(())
+            })();
+            let unlock = host_result!(sift_cpg_maint_unlock(&*index));
+            return work.and(unlock);
         }
     }
     Ok(())
@@ -443,13 +447,14 @@ pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
         let heapoid = (*index).indexed_table().unwrap_or_default();
         if !in_rec && ready && heapoid != 0 {
             let heap = guard(|| table_open(heapoid, ACCESS_SHARE_LOCK))?;
-            if !crate::track::sift_col_track_on(index) {
-                let mut cl = false;
-                let _ = sift_rs_col_track_clean_orphans(heapoid, &mut cl);
-                step = if cl { 0 } else { 2 };
-            } else {
+            let res = (|| -> Result<c_int, SiftError> {
+                if !crate::track::sift_col_track_on(index) {
+                    let mut cl = false;
+                    sift_rs_col_track_clean_orphans(heapoid, &mut cl)?;
+                    return Ok(if cl { 0 } else { 2 });
+                }
                 let mut rable = false;
-                let _ = sift_rs_col_track_rearmable(
+                sift_rs_col_track_rearmable(
                     {
                         let _h: *const sift_abi::HostRel = index;
                         _h.as_ref()
@@ -459,7 +464,7 @@ pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
                         _h.as_ref()
                     },
                     &mut rable,
-                );
+                )?;
                 if rable {
                     let lkc = pg::run(|eb| {
                         pg::raw::conditional_lock_relation_oid(
@@ -467,11 +472,10 @@ pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
                             i64::from(SHARE_ROW_EXCLUSIVE_LOCK),
                             eb,
                         )
-                    })
-                    .unwrap_or(0);
+                    })?;
                     let mut armed = false;
                     if lkc != 0 {
-                        let _ = sift_rs_col_track_rearm(
+                        sift_rs_col_track_rearm(
                             {
                                 let _h: *const sift_abi::HostRel = index;
                                 _h.as_ref()
@@ -481,10 +485,10 @@ pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
                                 _h.as_ref()
                             },
                             &mut armed,
-                        );
+                        )?;
                     }
                     if !armed {
-                        step = 2;
+                        Ok(2)
                     } else {
                         let _ = host_result!(sift_cpg_log_maint(
                             &*index,
@@ -493,20 +497,21 @@ pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
                             -1,
                             -1
                         ));
-                        let _ = pg::run(|eb| pg::raw::worker_ok(index.cast(), 3, start, eb));
-                        step = 1; // SIFT_MSTEP_MORE
+                        pg::run(|eb| pg::raw::worker_ok(index.cast(), 3, start, eb))?;
+                        Ok(1) // SIFT_MSTEP_MORE
                     }
                 } else {
                     let mut eb = SiftErrBuf::default();
                     if rebaseline_track(index_ref, &*heap, start, &mut eb) {
-                        let _ = pg::run(|eb| pg::raw::worker_ok(index.cast(), 3, start, eb));
+                        pg::run(|eb| pg::raw::worker_ok(index.cast(), 3, start, eb))?;
                     }
                     let mut cl = false;
-                    let _ = sift_rs_col_track_clean_orphans(heapoid, &mut cl);
-                    step = if cl { 0 } else { 2 };
+                    sift_rs_col_track_clean_orphans(heapoid, &mut cl)?;
+                    Ok(if cl { 0 } else { 2 })
                 }
-            }
+            })();
             table_close(heap, 0);
+            step = res?;
         }
         Ok(step)
     }

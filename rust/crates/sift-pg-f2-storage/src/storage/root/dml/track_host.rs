@@ -511,12 +511,15 @@ pub extern "C" fn sift_f2r_sql_rs(
                     let heap = c.heap;
                     let snap = c.snap;
                     let m = read_meta_inner(&*idx.cast::<sift_abi::HostRel>());
-                    let heard = m.as_ref().ok().and_then(|_| {
-                        super::track::track_readiness(&*idx.cast::<sift_abi::HostRel>(), &*heap, snap.as_ref()).ok()
-                    });
+                    let heard = if m.is_ok() {
+                        Some(super::track::track_readiness(&*idx.cast::<sift_abi::HostRel>(), &*heap, snap.as_ref()))
+                    } else {
+                        None
+                    };
                     leaf::f2r_index_close(idx.cast(), true);
                     leaf::f2r_close_heap(heap);
                     let m = m?;
+                    let heard = heard.transpose()?;
                     let h = matches!(heard, Some((0, _)));
                     use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
                     let fs = [F2eField::xid(m.track_xid), F2eField::bool(h)];

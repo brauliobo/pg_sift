@@ -323,9 +323,7 @@ pub(super) unsafe fn check_old_segments(
                 if !crate::pg::pg_try_call(|| {
                     let desc = sift_pg_base::sys::pg_relation_desc(view.cast());
                     sift_pg_table::col_am::rel::sift_cschema_same_leaves((*seg).schema.cast(), sc.cast(), desc.cast())
-                })
-                .unwrap_or(false)
-                {
+                })? {
                     why = Some("the index has other column leaves");
                 } else if !kinds_exact(seg)? {
                     why = Some("a segment does not keep the kinds of its values");

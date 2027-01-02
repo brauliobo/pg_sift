@@ -205,8 +205,10 @@ pub fn sift_f2d_cache_adopt_and_commit(
 pub fn sift_f2d_daymask_open_into(bytes: &[u8], ngranules: u32, cx: Option<&HostMemCtx>, out_ptr: &mut *mut c_void) {
     *out_ptr = ptr::null_mut();
     if let Ok(dm) = crate::storage::meta::daymask::sift_daymask_open(bytes, ngranules) {
-        if let Ok(copy) = alloc_typed_in::<crate::f2::storage::meta::daymask::SiftDaymaskC>(context_ptr(cx), 1, false) {
-            unsafe { *copy = dm };
+        unsafe {
+            let copy = alloc_typed_in::<crate::f2::storage::meta::daymask::SiftDaymaskC>(context_ptr(cx), 1, false)
+                .unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+            *copy = dm;
             *out_ptr = copy.cast();
         }
     }

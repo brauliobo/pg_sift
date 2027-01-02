@@ -539,18 +539,18 @@ pub(crate) fn sift_key_plan_build_in(
 
         let pl = build_ranges(&tail, preds, 1, plan);
         if pl.state == SIFT_KEY_PLAN_RANGES {
-            if let Ok(lp) = alloc_typed::<SiftKeyLeadPlan>(1, true) {
-                ptr::write(
-                    lp,
-                    SiftKeyLeadPlan {
-                        vals: vals.as_ptr(),
-                        nvals: vals.len() as u32,
-                        col: sp.cols[0],
-                        row: SiftMarkRangeC::default(),
-                    },
-                );
-                pl.lead = lp;
-            }
+            let lp =
+                alloc_typed::<SiftKeyLeadPlan>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+            ptr::write(
+                lp,
+                SiftKeyLeadPlan {
+                    vals: vals.as_ptr(),
+                    nvals: vals.len() as u32,
+                    col: sp.cols[0],
+                    row: SiftMarkRangeC::default(),
+                },
+            );
+            pl.lead = lp;
         }
     }
 }

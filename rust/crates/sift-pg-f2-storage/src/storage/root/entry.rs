@@ -75,8 +75,11 @@ pub(crate) unsafe fn sift_dv_concat_shifted<'a>(
         if ndirty == 0 {
             return None;
         }
-        let out = alloc_typed::<CDv>(1, true).ok()?;
-        let gran = alloc_typed::<CDvGran>(ndirty, false).ok()?;
+        let out = alloc_typed::<CDv>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let gran = alloc_typed::<CDvGran>(ndirty, false).unwrap_or_else(|e| {
+            crate::storage::abi::base::pg_free(out);
+            crate::storage::common::raise_sift_err(e)
+        });
         let out_ref = &mut *out;
         out_ref.part_gen = out_gen;
         out_ref.dv_gen = out_dv_gen;

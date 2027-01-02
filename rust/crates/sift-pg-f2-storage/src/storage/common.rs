@@ -57,15 +57,18 @@ pub unsafe fn part_buf_reserve(buf: &mut SiftPartBuf, extra: u64) -> bool {
     let Ok(new_cap_usize) = usize::try_from(new_cap) else {
         return false;
     };
-    let Ok(new_data) = sift_pg_base::pg::mem::alloc_typed::<u8>(new_cap_usize, false) else { return false };
-    if !buf.data.is_null() {
-        if buf.len > 0 {
-            unsafe { sift_pg_base::guard::copy_opt(buf.data, new_data, buf.len as usize) };
+    unsafe {
+        let new_data =
+            sift_pg_base::pg::mem::alloc_typed::<u8>(new_cap_usize, false).unwrap_or_else(|e| raise_sift_err(e));
+        if !buf.data.is_null() {
+            if buf.len > 0 {
+                sift_pg_base::guard::copy_opt(buf.data, new_data, buf.len as usize);
+            }
+            host_free_ptr(buf.data);
         }
-        unsafe { host_free_ptr(buf.data) };
+        buf.data = new_data;
+        buf.cap = new_cap;
     }
-    buf.data = new_data;
-    buf.cap = new_cap;
     true
 }
 #[cfg(feature = "host-pg")]

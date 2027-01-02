@@ -467,14 +467,14 @@ pub(super) unsafe fn rebaseline_step_rs(
                         let heap = guard(|| table_open(heapoid, ACCESS_SHARE_LOCK))?;
                         let _heap_guard = CloseTableGuard(&*heap);
                         let mut rable = false;
-                        let _ = sift_rs_col_track_rearmable(
+                        sift_rs_col_track_rearmable(
                             index.cast::<sift_abi::HostRel>().as_ref(),
                             {
                                 let _h: *const sift_abi::HostRel = heap;
                                 _h.as_ref()
                             },
                             &mut rable,
-                        );
+                        )?;
                         let mut done = false;
                         if rable {
                             let (_, lkc) = pg::raw::conditional_lock_relation_oid(
@@ -484,7 +484,7 @@ pub(super) unsafe fn rebaseline_step_rs(
                             );
                             if lkc != 0 {
                                 let _ = pg::raw::active_snapshot_set(false, &mut eb);
-                                let _ = sift_rs_col_track_rearm(
+                                let rearm_res = sift_rs_col_track_rearm(
                                     index.cast::<sift_abi::HostRel>().as_ref(),
                                     {
                                         let _h: *const sift_abi::HostRel = heap;
@@ -492,8 +492,9 @@ pub(super) unsafe fn rebaseline_step_rs(
                                     },
                                     &mut rearmed,
                                 );
-                                done = rearmed;
                                 let _ = pg::raw::pop_active_snapshot(&mut eb).0;
+                                rearm_res?;
+                                done = rearmed;
                                 if rearmed {
                                     let _ = sift_cpg_log_maint(
                                         &*index.cast(),

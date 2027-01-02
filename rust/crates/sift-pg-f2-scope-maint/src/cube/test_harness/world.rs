@@ -193,9 +193,9 @@ fn build_and_verify(w: &mut SynthWorld, t: &mut TCheck, mem_budget: usize, flags
             t.chk(ok_open, "world meta open");
             if ok_open {
                 for (k, exp_cnt, exp_sum) in w.key_totals() {
-                    let root = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(&meta, k).ok().flatten();
-                    t.chk(root.is_some(), "world l2_find");
-                    if let Some((_, root)) = root {
+                    let root_res = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(&meta, k);
+                    t.chk(matches!(root_res, Ok(Some(_))), "world l2_find");
+                    if let Ok(Some((_, root))) = root_res {
                         let mut acc = SiftScopeCubeAccC::default();
                         let mut ok_c = false;
                         let st_c = crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
