@@ -255,119 +255,117 @@ impl BuildCtx<'_> {
 }
 
 pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let (mut df, mut blob, mut dict, mut _f) = (0u64, 0u64, 0u64, 0);
-        bm25a_build_merge_limits(bs.budget, bs.f21, &mut df, &mut blob, &mut dict, &mut _f);
-        let mut lim = RunLimits { docs: build_group_docs(bs), df, blob, dict };
-        let small = build_scan_total(bs) <= BUILD_SMALL_SCAN;
-        let write_budget = if small { bs.budget / 2 } else { bs.budget };
-        let policy_max = (limit(LIMIT_MAX_SEGMENTS, SIFT_DIR_POLICY_MAX as u64) as i32).max(1);
-        let remaining_bounds = (bs.bounds.len().saturating_sub(bs.nextbound)) as i32;
-        let room = policy_max - (bs.segs.len() as i32) - remaining_bounds;
-        let wide_room = (SIFT_DIR_WIDE_MAX as i32) - (bs.segs.len() as i32) - remaining_bounds;
-        let phase = bs.phase;
-        let inv_empty = bs.inv_empty();
-        if bs.runs.is_empty() && !inv_empty {
-            let room = build_scan_left(bs);
-            if !bs.inv.as_deref().ok_or_else(closed_buffer)?.write_fits(room) {
-                spill(bs)?;
-            }
+    let (mut df, mut blob, mut dict, mut _f) = (0u64, 0u64, 0u64, 0);
+    bm25a_build_merge_limits(bs.budget, bs.f21, &mut df, &mut blob, &mut dict, &mut _f);
+    let mut lim = RunLimits { docs: build_group_docs(bs), df, blob, dict };
+    let small = build_scan_total(bs) <= BUILD_SMALL_SCAN;
+    let write_budget = if small { bs.budget / 2 } else { bs.budget };
+    let policy_max = (limit(LIMIT_MAX_SEGMENTS, SIFT_DIR_POLICY_MAX as u64) as i32).max(1);
+    let remaining_bounds = (bs.bounds.len().saturating_sub(bs.nextbound)) as i32;
+    let room = policy_max - (bs.segs.len() as i32) - remaining_bounds;
+    let wide_room = (SIFT_DIR_WIDE_MAX as i32) - (bs.segs.len() as i32) - remaining_bounds;
+    let phase = bs.phase;
+    let inv_empty = bs.inv_empty();
+    if bs.runs.is_empty() && !inv_empty {
+        let room = build_scan_left(bs);
+        if !bs.inv.as_deref().ok_or_else(closed_buffer)?.write_fits(room) {
+            spill(bs)?;
         }
-        if bs.runs.is_empty() {
-            let inv_empty2 = bs.inv_empty();
-            if !inv_empty2 {
-                let seg_gen = next_seg_gen(bs)?;
-                let entry = bs.write_buffer(seg_gen)?;
-                bs.segs.push(entry);
-                progress_written(bs, &entry)?;
-            }
-            progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })?;
-            return Ok(());
-        }
-        if bs.inv.is_some() {
-            let ie = bs.inv_empty();
-            if !ie {
-                spill(bs)?;
-            }
-            if bs.scanned {
-                bs.free_inv()?;
-            }
-        }
-        let metrics: Vec<RunMetric> = bs.runs.iter().map(|r| run_metric_of(r)).collect();
-        let relaxed = build_relax_df_limit(&metrics, lim, room.max(0) as usize, wide_room.max(0) as usize);
-        let Some(new_lim) = relaxed else {
-            let rname = bm25a_rel_name(bs.index);
-            return Err(PgError::new(
-                PROGRAM_LIMIT_EXCEEDED,
-                format!("index \"{rname}\" would need more than {SIFT_DIR_WIDE_MAX} segments"),
-            )
-            .hint("Index the table in parts, such as its partitions.")
-            .into());
-        };
-        lim = new_lim;
-        let ends = compute_group_ends(&metrics, lim);
-        if bs.scanned {
-            let mut total_work = 0u64;
-            let mut i = 0usize;
-            for &end in &ends {
-                let sp = spool_ranges(bs, &bs.runs[i..end]);
-                let docs: Vec<_> = metrics[i..end].iter().map(|run| run.ndocs).collect();
-                total_work += crate::runs::entry::sift_shrink_work(&docs, group_fanin(bs, sp), bs.budget);
-                i = end;
-            }
-            bs.home.merge_done = 0;
-            bs.home.merge_total = total_work;
-            bs.home.progress = if bs.is_worker { None } else { Some(progress_merge_cb_entry) };
-            if !bs.is_worker {
-                crate::index_access::build::progress::begin_merge(
-                    bs.runs.len() as u64,
-                    total_work,
-                    bs.phase != PHASE_MERGE,
-                )?;
-            }
-        }
-        progress_phase(bs, PHASE_MERGE)?;
-        let mut inputs = core::mem::take(&mut bs.runs).into_iter();
-        let mut first = 0usize;
-        for &end in &ends {
-            let mut runs: Vec<_> = inputs.by_ref().take(end - first).collect();
-            let sp = spool_ranges(bs, &runs);
-            let fanin = group_fanin(bs, sp) as usize;
-            if runs.len() > fanin {
-                if bs.scanned && !bs.is_worker {
-                    let (done, total) = (bs.home.merge_done, bs.home.merge_total);
-                    if total > 0 {
-                        build_progress_merge_rs(done, total, false)?;
-                    }
-                }
-                progress_phase(bs, PHASE_MERGE)?;
-                runs = shrink_group(runs, fanin, bs.budget, bs.home)?;
-            }
+    }
+    if bs.runs.is_empty() {
+        let inv_empty2 = bs.inv_empty();
+        if !inv_empty2 {
             let seg_gen = next_seg_gen(bs)?;
-            let mut entry = SiftSegEntry::default();
-            let sp_now = spool_ranges(bs, &runs);
-            let wrote_parallel = match bs.shared {
-                Some(shared) => ranges_write(bs, shared, &mut runs, sp_now, seg_gen, &mut entry)?,
-                None => false,
-            };
-            if !wrote_parallel {
-                entry = bs.write_runs(&mut runs, seg_gen, write_budget)?;
-            }
-            for run in runs {
-                bm25a_pfree(run);
-            }
+            let entry = bs.write_buffer(seg_gen)?;
             bs.segs.push(entry);
             progress_written(bs, &entry)?;
-            first = end;
+        }
+        progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })?;
+        return Ok(());
+    }
+    if bs.inv.is_some() {
+        let ie = bs.inv_empty();
+        if !ie {
+            spill(bs)?;
         }
         if bs.scanned {
-            let (done, total) = (bs.home.merge_done, bs.home.merge_total);
-            if done != total {
-                return Err(SiftError::invariant("sift: build run merge work did not match its plan"));
-            }
+            bs.free_inv()?;
         }
-        progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })
     }
+    let metrics: Vec<RunMetric> = bs.runs.iter().map(|r| run_metric_of(r)).collect();
+    let relaxed = build_relax_df_limit(&metrics, lim, room.max(0) as usize, wide_room.max(0) as usize);
+    let Some(new_lim) = relaxed else {
+        let rname = bm25a_rel_name(bs.index);
+        return Err(PgError::new(
+            PROGRAM_LIMIT_EXCEEDED,
+            format!("index \"{rname}\" would need more than {SIFT_DIR_WIDE_MAX} segments"),
+        )
+        .hint("Index the table in parts, such as its partitions.")
+        .into());
+    };
+    lim = new_lim;
+    let ends = compute_group_ends(&metrics, lim);
+    if bs.scanned {
+        let mut total_work = 0u64;
+        let mut i = 0usize;
+        for &end in &ends {
+            let sp = spool_ranges(bs, &bs.runs[i..end]);
+            let docs: Vec<_> = metrics[i..end].iter().map(|run| run.ndocs).collect();
+            total_work += crate::runs::entry::sift_shrink_work(&docs, group_fanin(bs, sp), bs.budget);
+            i = end;
+        }
+        bs.home.merge_done = 0;
+        bs.home.merge_total = total_work;
+        bs.home.progress = if bs.is_worker { None } else { Some(progress_merge_cb_entry) };
+        if !bs.is_worker {
+            crate::index_access::build::progress::begin_merge(
+                bs.runs.len() as u64,
+                total_work,
+                bs.phase != PHASE_MERGE,
+            )?;
+        }
+    }
+    progress_phase(bs, PHASE_MERGE)?;
+    let mut inputs = core::mem::take(&mut bs.runs).into_iter();
+    let mut first = 0usize;
+    for &end in &ends {
+        let mut runs: Vec<_> = inputs.by_ref().take(end - first).collect();
+        let sp = spool_ranges(bs, &runs);
+        let fanin = group_fanin(bs, sp) as usize;
+        if runs.len() > fanin {
+            if bs.scanned && !bs.is_worker {
+                let (done, total) = (bs.home.merge_done, bs.home.merge_total);
+                if total > 0 {
+                    build_progress_merge_rs(done, total, false)?;
+                }
+            }
+            progress_phase(bs, PHASE_MERGE)?;
+            runs = shrink_group(runs, fanin, bs.budget, bs.home)?;
+        }
+        let seg_gen = next_seg_gen(bs)?;
+        let mut entry = SiftSegEntry::default();
+        let sp_now = spool_ranges(bs, &runs);
+        let wrote_parallel = match bs.shared {
+            Some(shared) => ranges_write(bs, shared, &mut runs, sp_now, seg_gen, &mut entry)?,
+            None => false,
+        };
+        if !wrote_parallel {
+            entry = bs.write_runs(&mut runs, seg_gen, write_budget)?;
+        }
+        for run in runs {
+            unsafe { bm25a_pfree(run) };
+        }
+        bs.segs.push(entry);
+        progress_written(bs, &entry)?;
+        first = end;
+    }
+    if bs.scanned {
+        let (done, total) = (bs.home.merge_done, bs.home.merge_total);
+        if done != total {
+            return Err(SiftError::invariant("sift: build run merge work did not match its plan"));
+        }
+    }
+    progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })
 }
 pub(crate) fn build_key_room(bs: &mut BuildCtx<'_>, needed: usize) -> Result<bool, SiftError> {
     let left = build_scan_left(bs);

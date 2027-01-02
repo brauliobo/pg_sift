@@ -91,123 +91,130 @@ fn iter_merge(
     sure: bool,
     mut bridge: Option<&mut BridgeMask>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let p = &mut *it.plan;
-        let ns = p.segments.len();
-        let seg = p.segments.get_mut(s);
-        let seg_flags = seg.entry.flags;
-        let dirty = (seg_flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(seg, g.gid)?;
-        let pos = !sure && p.npleaf > 0;
-        let segheap_s = !p.segheap.is_null() && opt_slice(p.segheap, ns)[s];
-        let decided = !sure && !it.som.is_null() && !segheap_s;
-        let fs = iter_filter_sb(&*it).map(core::ptr::from_ref);
-        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        let mut attr = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
-        let attrs_sl = opt_slice(p.attrs, p.nattrs.max(0) as usize);
-        let ncols = if attrs_sl.is_empty() { 0 } else { attr_ncols(seg)? };
-        let mut cur_block = -1i32;
-        if ncols > 0 {
-            if attr_excludes(seg, g.gid, attrs_sl)? {
-                seg_sr_release(&mut seg.sr);
-                return Ok(());
-            }
-            seg_docs_rs(seg, g.gid, &mut dc)?;
+    // SAFETY: `it.plan` outlives `it`.
+    let p = unsafe { &mut *it.plan };
+    let ns = p.segments.len();
+    let seg = p.segments.get_mut(s);
+    let seg_flags = seg.entry.flags;
+    let dirty = (seg_flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(seg, g.gid)?;
+    let pos = !sure && p.npleaf > 0;
+    let segheap_s = !p.segheap.is_null() && unsafe { opt_slice(p.segheap, ns) }[s];
+    let decided = !sure && !it.som.is_null() && !segheap_s;
+    let fs = iter_filter_sb(it).map(core::ptr::from_ref);
+    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+    let mut attr = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
+    let attrs_sl = unsafe { opt_slice(p.attrs, p.nattrs.max(0) as usize) };
+    let ncols = if attrs_sl.is_empty() { 0 } else { attr_ncols(seg)? };
+    let mut cur_block = -1i32;
+    if ncols > 0 {
+        if attr_excludes(seg, g.gid, attrs_sl)? {
+            seg_sr_release(&mut seg.sr);
+            return Ok(());
         }
-        if pos {
-            let ic = &opt_slice(it.curs, ns)[s];
-            let leafpc = opt_slice(ic.leafpc, p.nleaves.max(1) as usize);
-            for &lf in opt_slice(p.pleaf, p.npleaf as usize) {
-                crate::phrase_api::bind_leaf(&mut *it.pos, lf, &mut *(*leafpc[lf as usize]).cast(), g.gid)?;
-            }
-        }
-        let mut off = g.off;
-        for wd in 0..SIFT_PAGEMASK_WORDS {
-            let pages = g.pages[wd];
-            let selected = if let Some(ref b) = bridge { pages & (&*b.sb).page_mask[wd] } else { pages };
-            let (mut page_data, mut m) = (off, selected);
-            while m != 0 {
-                let bit = m.trailing_zeros() as usize;
-                let page = wd * 64 + bit;
-                let mut mask = OffsetMask::default();
-                let mut unknown = OffsetMask::default();
-                if bridge.is_some() {
-                    page_data = off.add((pc64(pages & ((1u64 << bit) - 1)) as usize) * (g.w as usize));
-                }
-                sift_pg_base::guard::copy_opt(page_data, mask.as_mut_ptr().cast(), g.w as usize);
-                if let Some(ref mut b) = bridge {
-                    let blk = (page / SIFT_BLK_PAGES) as i32;
-                    let in_blk = page % SIFT_BLK_PAGES;
-                    if b.block != blk {
-                        b.block = blk;
-                        eval_tidbridge_block_mask(&*b.bridge, &*b.sb, blk, &mut b.offsets);
-                    }
-                    for (k, mw) in mask.iter_mut().enumerate() {
-                        *mw &= b.offsets[in_blk][k];
-                    }
-                }
-                if fs.is_some_and(|f| !filter_page_mask(p.filter.as_ref(), &*f, page as i32, &mut mask)) {
-                    page_data = page_data.add(g.w as usize);
-                    m &= m - 1;
-                    continue;
-                }
-                if dirty {
-                    let _ = seg_live_mask_rs(seg, g.gid, page as i32, &mut mask)?;
-                }
-                if ncols > 0 {
-                    let b = (page / SIFT_BLK_PAGES) as i32;
-                    if b != cur_block {
-                        for at in attrs_sl {
-                            if at.col < ncols {
-                                crate::segment::block_attr(seg, &dc, b, u32::MAX, at.col, &mut attr[at.col as usize])?;
-                            }
-                        }
-                        cur_block = b;
-                    }
-                }
-                for at in attrs_sl {
-                    let ab = (at.col < ncols).then(|| &attr[at.col as usize]);
-                    sift_seg_attr_page_mask(ab, (page % SIFT_BLK_PAGES) as i32, at, &mut mask, Some(&mut unknown));
-                }
-                if pos {
-                    for (k, mw) in mask.iter_mut().enumerate() {
-                        let mut bits = *mw;
-                        while bits != 0 {
-                            let low = bits & bits.wrapping_neg();
-                            let o = k * 64 + bits.trailing_zeros() as usize;
-                            let ok = crate::phrase_api::phrases_hold(&mut *it.pos, s as i32, page as i32, o as i32);
-                            if !ok {
-                                *mw &= !low;
-                            }
-                            bits &= bits - 1;
-                        }
-                    }
-                }
-                if mask.iter().any(|&v| v != 0) {
-                    if sure {
-                        mask_or(&mut it.spages, opt_slice_mut(it.som, SIFT_SB_PAGES), page, &mask);
-                    } else {
-                        if p.nphr > 0 && segheap_s {
-                            it.heap[wd] |= 1u64 << (page & 63);
-                        }
-                        mask_or(&mut it.pages, opt_slice_mut(it.om, SIFT_SB_PAGES), page, &mask);
-                        if decided {
-                            mask_or(&mut it.spages, opt_slice_mut(it.som, SIFT_SB_PAGES), page, &mask);
-                        }
-                        if !it.aom.is_null() {
-                            for k in 0..SIFT_OFFMASK_WORDS {
-                                mask[k] &= !unknown[k];
-                            }
-                            mask_or(&mut it.apages, opt_slice_mut(it.aom, SIFT_SB_PAGES), page, &mask);
-                        }
-                    }
-                }
-                page_data = page_data.add(g.w as usize);
-                m &= m - 1;
-            }
-            off = if bridge.is_some() { off.add((pc64(pages) as usize) * (g.w as usize)) } else { page_data };
-        }
-        seg_sr_release(&mut seg.sr);
+        seg_docs_rs(seg, g.gid, &mut dc)?;
     }
+    if pos {
+        let ic = &unsafe { opt_slice(it.curs, ns) }[s];
+        let leafpc = unsafe { opt_slice(ic.leafpc, p.nleaves.max(1) as usize) };
+        for &lf in unsafe { opt_slice(p.pleaf, p.npleaf as usize) } {
+            crate::phrase_api::bind_leaf(
+                unsafe { &mut *it.pos },
+                lf,
+                unsafe { &mut *(*leafpc[lf as usize]).cast() },
+                g.gid,
+            )?;
+        }
+    }
+    let mut off = g.off;
+    for wd in 0..SIFT_PAGEMASK_WORDS {
+        let pages = g.pages[wd];
+        let selected = if let Some(ref b) = bridge { pages & unsafe { (*b.sb).page_mask[wd] } } else { pages };
+        let (mut page_data, mut m) = (off, selected);
+        while m != 0 {
+            let bit = m.trailing_zeros() as usize;
+            let page = wd * 64 + bit;
+            let mut mask = OffsetMask::default();
+            let mut unknown = OffsetMask::default();
+            if bridge.is_some() {
+                page_data = unsafe { off.add((pc64(pages & ((1u64 << bit) - 1)) as usize) * (g.w as usize)) };
+            }
+            unsafe { sift_pg_base::guard::copy_opt(page_data, mask.as_mut_ptr().cast(), g.w as usize) };
+            if let Some(ref mut b) = bridge {
+                let blk = (page / SIFT_BLK_PAGES) as i32;
+                let in_blk = page % SIFT_BLK_PAGES;
+                if b.block != blk {
+                    b.block = blk;
+                    eval_tidbridge_block_mask(unsafe { &*b.bridge }, unsafe { &*b.sb }, blk, &mut b.offsets);
+                }
+                for (k, mw) in mask.iter_mut().enumerate() {
+                    *mw &= b.offsets[in_blk][k];
+                }
+            }
+            if fs.is_some_and(|f| {
+                !filter_page_mask(unsafe { p.filter.as_ref() }, unsafe { &*f }, page as i32, &mut mask)
+            }) {
+                page_data = unsafe { page_data.add(g.w as usize) };
+                m &= m - 1;
+                continue;
+            }
+            if dirty {
+                let _ = seg_live_mask_rs(seg, g.gid, page as i32, &mut mask)?;
+            }
+            if ncols > 0 {
+                let b = (page / SIFT_BLK_PAGES) as i32;
+                if b != cur_block {
+                    for at in attrs_sl {
+                        if at.col < ncols {
+                            crate::segment::block_attr(seg, &dc, b, u32::MAX, at.col, &mut attr[at.col as usize])?;
+                        }
+                    }
+                    cur_block = b;
+                }
+            }
+            for at in attrs_sl {
+                let ab = (at.col < ncols).then(|| &attr[at.col as usize]);
+                sift_seg_attr_page_mask(ab, (page % SIFT_BLK_PAGES) as i32, at, &mut mask, Some(&mut unknown));
+            }
+            if pos {
+                for (k, mw) in mask.iter_mut().enumerate() {
+                    let mut bits = *mw;
+                    while bits != 0 {
+                        let low = bits & bits.wrapping_neg();
+                        let o = k * 64 + bits.trailing_zeros() as usize;
+                        let ok =
+                            crate::phrase_api::phrases_hold(unsafe { &mut *it.pos }, s as i32, page as i32, o as i32);
+                        if !ok {
+                            *mw &= !low;
+                        }
+                        bits &= bits - 1;
+                    }
+                }
+            }
+            if mask.iter().any(|&v| v != 0) {
+                if sure {
+                    mask_or(&mut it.spages, unsafe { opt_slice_mut(it.som, SIFT_SB_PAGES) }, page, &mask);
+                } else {
+                    if p.nphr > 0 && segheap_s {
+                        it.heap[wd] |= 1u64 << (page & 63);
+                    }
+                    mask_or(&mut it.pages, unsafe { opt_slice_mut(it.om, SIFT_SB_PAGES) }, page, &mask);
+                    if decided {
+                        mask_or(&mut it.spages, unsafe { opt_slice_mut(it.som, SIFT_SB_PAGES) }, page, &mask);
+                    }
+                    if !it.aom.is_null() {
+                        for k in 0..SIFT_OFFMASK_WORDS {
+                            mask[k] &= !unknown[k];
+                        }
+                        mask_or(&mut it.apages, unsafe { opt_slice_mut(it.aom, SIFT_SB_PAGES) }, page, &mask);
+                    }
+                }
+            }
+            page_data = unsafe { page_data.add(g.w as usize) };
+            m &= m - 1;
+        }
+        off = if bridge.is_some() { unsafe { off.add((pc64(pages) as usize) * (g.w as usize)) } } else { page_data };
+    }
+    seg_sr_release(&mut seg.sr);
     Ok(())
 }
 pub(crate) fn iter_start_at(it: &mut CSiftMatchIter<'_>, sb: u32) {

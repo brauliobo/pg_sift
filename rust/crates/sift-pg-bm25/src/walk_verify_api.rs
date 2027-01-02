@@ -66,110 +66,115 @@ pub(super) fn verify_live(w: &mut Walk) {
     }
 }
 pub(super) fn verify_live2(w: &mut Walk) {
-    unsafe {
-        let seg = w.seg;
-        let seg_hdr = (*seg).header();
-        let dirty_flag = ((&*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
-        let l = seg_live_of(&*seg);
-        let h = crate::host::unwrap_or_raise(seg_live2_header(&l));
-        let dm = core::ptr::from_mut(unwrap_or_raise(docmap_rs(&mut *seg)));
-        let dbytes = (h.nsb as usize).div_ceil(8);
-        let dirty = host_alloc_arr_checked::<u8>(None, dbytes, false, false).as_mut_ptr().cast::<u8>();
-        unwrap_or_raise(seg_live2_dirty(&l, &h, opt_slice_mut(dirty, dbytes)));
-        let dirty_sl = opt_slice(dirty, dbytes);
-        let anydirty = dirty_sl.iter().any(|&b| b != 0);
-        let l2 = &mut *unwrap_or_raise(live2_rs(&mut *seg));
-        l2.rok = false;
-        let (mut dead, mut dead_dl, mut rowbytes) = (0u64, 0u64, 0u64);
-        for i in 0..i64::from((*dm).nsb) {
-            let r = unwrap_or_raise(docref_rs(&mut *seg, &mut *dm, i as u32));
-            let sb = r.sb;
-            let idx = (sb - seg_hdr.sb_lo) as usize;
-            unwrap_or_raise(load_sb_rs(&mut *seg, &mut *dm, i).and_then(|()| index_sb_rs(&mut *seg, &mut *dm)));
-            l2.rok = false;
-            let Some(rows) = unwrap_or_raise(live2_rows_rs(&mut *seg, sb)).filter(|g| {
-                let n = (*dm).pagemask.len();
-                g.pages[..n] == (*dm).pagemask && g.pages[n..].iter().all(|&w| w == 0)
-            }) else {
-                walk_corrupt_fmt(&*seg, format_args!("The live rows of SB {sb} are not those of its pages."));
+    // SAFETY: `w.seg` is live for the duration of the walk.
+    let seg = unsafe { &mut *w.seg };
+    let (sb_lo, sb_hi) = {
+        let hdr = seg.header();
+        (hdr.sb_lo, hdr.sb_hi)
+    };
+    let dirty_flag = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
+    let l = seg_live_of(seg);
+    let h = crate::host::unwrap_or_raise(seg_live2_header(&l));
+    let dm = core::ptr::from_mut(unwrap_or_raise(docmap_rs(seg)));
+    let dbytes = (h.nsb as usize).div_ceil(8);
+    let dirty = host_alloc_arr_checked::<u8>(None, dbytes, false, false).as_mut_ptr().cast::<u8>();
+    unwrap_or_raise(seg_live2_dirty(&l, &h, unsafe { opt_slice_mut(dirty, dbytes) }));
+    let dirty_sl = unsafe { opt_slice(dirty, dbytes) };
+    let anydirty = dirty_sl.iter().any(|&b| b != 0);
+    let l2 = core::ptr::from_mut(unwrap_or_raise(live2_rs(seg)));
+    unsafe { (*l2).rok = false };
+    let (mut dead, mut dead_dl, mut rowbytes) = (0u64, 0u64, 0u64);
+    let nsb = i64::from(unsafe { (*dm).nsb });
+    for i in 0..nsb {
+        let r = unwrap_or_raise(docref_rs(seg, unsafe { &mut *dm }, i as u32));
+        let sb = r.sb;
+        let idx = (sb - sb_lo) as usize;
+        unwrap_or_raise(load_sb_rs(seg, unsafe { &mut *dm }, i));
+        unwrap_or_raise(index_sb_rs(seg, unsafe { &mut *dm }));
+        unsafe { (*l2).rok = false };
+        let Some(rows) = unwrap_or_raise(live2_rows_rs(seg, sb)).filter(|g| {
+            let pm = &unsafe { &*dm }.pagemask;
+            g.pages[..pm.len()] == *pm && g.pages[pm.len()..].iter().all(|&w| w == 0)
+        }) else {
+            walk_corrupt_fmt(seg, format_args!("The live rows of SB {sb} are not those of its pages."));
+        };
+        let rw = rows.w as usize;
+        let np = unsafe { (*dm).np };
+        rowbytes += (size_of::<CSiftLive2RegionData>() as u64) + (np as u64) * u64::from(rows.w);
+        let rows_off = unsafe { opt_slice(rows.off, (np as usize) * rw) };
+        let (mut sbdead, mut k) = (0u64, 0usize);
+        for p in 0..SIFT_SB_PAGES {
+            let ix = unsafe { &*(*dm).ix };
+            if ix.rows[p].is_null() {
+                continue;
+            }
+            let om = unsafe { &*(*dm).om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS).cast() };
+            let dl = unwrap_or_raise(dl_row_rs(unsafe { &mut *dm }, p));
+            let live_row = &rows_off[k * rw..(k + 1) * rw];
+            if let Err(bad_wd) = verify_live2_page(om, live_row, dl, &mut sbdead, &mut dead_dl) {
+                walk_corrupt_fmt(
+                    seg,
+                    format_args!(
+                        "The live row of page {p} of SB {sb} holds offsets the docmap does not (word {bad_wd})."
+                    ),
+                );
+            }
+            k += 1;
+        }
+        if sbdead > 0 && ((dirty_sl[idx / 8] >> (idx % 8)) & 1) == 0 {
+            walk_corrupt_fmt(seg, format_args!("SB {sb} has {sbdead} dead docs and no dirty bit."));
+        }
+        dead += sbdead;
+    }
+    if dead != u64::from(h.ndead)
+        || dead_dl != h.dead_dl
+        || rowbytes != h.tbl_off - h.rows_off
+        || (!dirty_flag && (anydirty || h.ndead != 0))
+    {
+        walk_corrupt_fmt(
+            seg,
+            format_args!(
+                "{dead} dead docs ({dead_dl} tokens) in {rowbytes} bytes of rows; the header {} ({}), {} bytes (dirty flag {}).",
+                h.ndead,
+                h.dead_dl,
+                h.tbl_off - h.rows_off,
+                c_int::from(dirty_flag)
+            ),
+        );
+    }
+    unsafe { pg_pfree(dirty) };
+    let found = crate::host::unwrap_or_raise(pg_live2_bounds_header(&l, &h));
+    if let Some(bh) = found.filter(|bh| bh.nentries > 0) {
+        let off = typealign8(h.tbl_off + u64::from(h.nslots) * (size_of::<u32>() as u64))
+            + (size_of::<CSiftLive2BoundsHdr>() as u64);
+        let n = bh.nentries.min(SIFT_LIVE2_BOUNDS_MAX);
+        let entries = host_alloc_arr_checked::<SiftLive2BoundEntry>(None, n as usize, false, false)
+            .as_mut_ptr()
+            .cast::<SiftLive2BoundEntry>();
+        let bytes = unsafe { opt_slice_mut(entries.cast::<u8>(), (n as usize) * size_of::<SiftLive2BoundEntry>()) };
+        crate::host::unwrap_or_raise(seg_live_copy(&l, off, bytes));
+        if unsafe { sift_live2_bounds_checksum(entries.cast(), bh.nentries) } != bh.checksum {
+            unsafe { pg_pfree(entries) };
+            walk_corrupt_fmt(seg, format_args!("Bound override checksum mismatch ({} entries).", bh.nentries));
+        }
+        let entries_sl = unsafe { opt_slice(entries, bh.nentries as usize) };
+        let mut reason: c_int = 0;
+        let bad = sift_rs_verify_live2_bounds(entries_sl, sb_lo, sb_hi, &mut reason);
+        if bad >= 0 {
+            let bad_sb = entries_sl[bad as usize].sb;
+            let msg = if reason == 1 {
+                format!("Bound override SB {bad_sb} outside segment range {sb_lo}-{sb_hi}.")
+            } else {
+                format!("Bound override entries out of order at {}.", bad as u32)
             };
-            let rw = rows.w as usize;
-            rowbytes += (size_of::<CSiftLive2RegionData>() as u64) + ((*dm).np as u64) * u64::from(rows.w);
-            let rows_off = opt_slice(rows.off, ((*dm).np as usize) * rw);
-            let (mut sbdead, mut k) = (0u64, 0usize);
-            for p in 0..SIFT_SB_PAGES {
-                let ix = &*(*dm).ix;
-                if ix.rows[p].is_null() {
-                    continue;
-                }
-                let om = (*dm).om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
-                let dl = unwrap_or_raise(dl_row_rs(&mut *dm, p));
-                let live_row = &rows_off[k * rw..(k + 1) * rw];
-                if let Err(bad_wd) = verify_live2_page(&*om.cast(), live_row, dl, &mut sbdead, &mut dead_dl) {
-                    walk_corrupt_fmt(
-                        &*seg,
-                        format_args!(
-                            "The live row of page {p} of SB {sb} holds offsets the docmap does not (word {bad_wd})."
-                        ),
-                    );
-                }
-                k += 1;
-            }
-            if sbdead > 0 && ((dirty_sl[idx / 8] >> (idx % 8)) & 1) == 0 {
-                walk_corrupt_fmt(&*seg, format_args!("SB {sb} has {sbdead} dead docs and no dirty bit."));
-            }
-            dead += sbdead;
+            let mut sbuf = [0u8; 256];
+            let nn = msg.len().min(sbuf.len() - 1);
+            sbuf[..nn].copy_from_slice(&msg.as_bytes()[..nn]);
+            drop(msg);
+            unsafe { pg_pfree(entries) };
+            walk_corrupt(seg, core::str::from_utf8(&sbuf[..nn]).unwrap_or(""));
         }
-        if dead != u64::from(h.ndead)
-            || dead_dl != h.dead_dl
-            || rowbytes != h.tbl_off - h.rows_off
-            || (!dirty_flag && (anydirty || h.ndead != 0))
-        {
-            walk_corrupt_fmt(
-                &*seg,
-                format_args!(
-                    "{dead} dead docs ({dead_dl} tokens) in {rowbytes} bytes of rows; the header {} ({}), {} bytes (dirty flag {}).",
-                    h.ndead,
-                    h.dead_dl,
-                    h.tbl_off - h.rows_off,
-                    c_int::from(dirty_flag)
-                ),
-            );
-        }
-        pg_pfree(dirty);
-        let found = crate::host::unwrap_or_raise(pg_live2_bounds_header(&l, &h));
-        if let Some(bh) = found.filter(|bh| bh.nentries > 0) {
-            let off = typealign8(h.tbl_off + u64::from(h.nslots) * (size_of::<u32>() as u64))
-                + (size_of::<CSiftLive2BoundsHdr>() as u64);
-            let n = bh.nentries.min(SIFT_LIVE2_BOUNDS_MAX);
-            let entries = host_alloc_arr_checked::<SiftLive2BoundEntry>(None, n as usize, false, false)
-                .as_mut_ptr()
-                .cast::<SiftLive2BoundEntry>();
-            let bytes = opt_slice_mut(entries.cast::<u8>(), (n as usize) * size_of::<SiftLive2BoundEntry>());
-            crate::host::unwrap_or_raise(seg_live_copy(&l, off, bytes));
-            if sift_live2_bounds_checksum(entries.cast(), bh.nentries) != bh.checksum {
-                pg_pfree(entries);
-                walk_corrupt_fmt(&*seg, format_args!("Bound override checksum mismatch ({} entries).", bh.nentries));
-            }
-            let entries_sl = opt_slice(entries, bh.nentries as usize);
-            let mut reason: c_int = 0;
-            let bad = sift_rs_verify_live2_bounds(entries_sl, seg_hdr.sb_lo, seg_hdr.sb_hi, &mut reason);
-            if bad >= 0 {
-                let bad_sb = entries_sl[bad as usize].sb;
-                let msg = if reason == 1 {
-                    format!("Bound override SB {bad_sb} outside segment range {}-{}.", seg_hdr.sb_lo, seg_hdr.sb_hi)
-                } else {
-                    format!("Bound override entries out of order at {}.", bad as u32)
-                };
-                let mut sbuf = [0u8; 256];
-                let nn = msg.len().min(sbuf.len() - 1);
-                sbuf[..nn].copy_from_slice(&msg.as_bytes()[..nn]);
-                drop(msg);
-                pg_pfree(entries);
-                walk_corrupt(&*seg, core::str::from_utf8_unchecked(&sbuf[..nn]));
-            }
-            pg_pfree(entries);
-        }
+        unsafe { pg_pfree(entries) };
     }
 }
 pub(super) fn verify_dead2(w: &mut Walk) {
