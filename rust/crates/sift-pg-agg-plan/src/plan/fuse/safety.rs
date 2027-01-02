@@ -1,4 +1,4 @@
-use super::api;
+use super::{api, host};
 use crate::plan::abi::join::visit_spec_base_cols;
 use core::ffi::{CStr, c_int};
 use sift_host::SiftError;
@@ -9,7 +9,6 @@ use sift_ht::fuse_safety::{
 };
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::fusion_safety::fuse_sort_op_safe;
 #[inline]
 fn col_from_c(c: &CSiftAggCol) -> FuseColIr {
@@ -80,15 +79,7 @@ impl PgFuseHost<'_> {
         node: crate::pg::NodeOpt<'_>,
         written: bool,
     ) -> Result<[bool; 2], SiftError> {
-        let mut flags = [written, false];
-        unsafe {
-            sift_pg_base::host_result!(api::sift_fuse_raises(
-                [root.as_ptr(), node.as_ptr()].as_mut_ptr().cast(),
-                &mut { kind },
-                flags.as_mut_ptr(),
-            ))?;
-        }
-        Ok(flags)
+        host::fuse_raises(kind, root, node, written)
     }
     fn expr_bad(
         &self,
@@ -182,15 +173,8 @@ impl PgFuseHost<'_> {
             for i in 0..s.nord.clamp(0, 12) as usize {
                 let pos = s.ord[i].pos;
                 let key_typid = if pos >= 0 && (pos as usize) < keys.len() { keys[pos as usize].typid } else { 0 };
-                let mut operators = [s.ord[i].sortop, key_typid, 0];
-                let mut user_compared = false;
-                sift_pg_base::host_result!(api::sift_fuse_ordering(
-                    &mut s.ord_expr.cast_const().cast(),
-                    &mut (i as i64),
-                    &mut user_compared,
-                    operators.as_mut_ptr(),
-                ))?;
-                let [sortop, opcode, ty] = operators;
+                let sortop = s.ord[i].sortop;
+                let (opcode, ty, user_compared) = host::fuse_ordering(s.ord_expr.cast(), i, sortop, key_typid)?;
                 if !fuse_sort_op_safe(sortop, opcode, ty, user_compared) {
                     return Ok(true);
                 }
@@ -220,9 +204,7 @@ impl FuseSafetyHost for PgFuseHost<'_> {
             } else {
                 (false, false, false)
             };
-            let mut flags = [check_arm, has_ext, false, false];
-            let mut cursor = 0;
-            sift_pg_base::host_result!(api::sift_fuse_arm(self.ctx, flags.as_mut_ptr(), &mut cursor,))?;
+            let (flags, cursor) = host::fuse_arm(self.ctx, check_arm, has_ext)?;
             let arm_early_bad =
                 check_arm && (s.may_raise || flags[1] || bad(0, s.vqual)? || bad(0, s.filter)? || bad(0, s.indexqual)?);
             (unnest, ext_probe_bad, late_probe_raises, flags, cursor, arm_early_bad)
@@ -290,15 +272,8 @@ impl FuseSafetyHost for PgFuseHost<'_> {
                         derive: 0,
                         collid: 0,
                     }; 32];
-                    let mut range = [k as i64, 32];
-                    sift_pg_base::host_result!(api::sift_fuse_derived(
-                        self.ctx,
-                        &mut pg_cols.as_mut_ptr().cast_const().cast(),
-                        range.as_mut_ptr(),
-                    ))?;
-
-                    let [count, _] = range;
-                    for c in &pg_cols[..count.clamp(0, 32) as usize] {
+                    let count = host::fuse_derived(self.ctx, k, &mut pg_cols)?;
+                    for c in &pg_cols[..count.min(32)] {
                         out.push(col_from_c(c));
                     }
                 } else {
@@ -337,30 +312,14 @@ impl FuseSafetyHost for PgFuseHost<'_> {
         src_idx: i32,
         f8_leaves: &[i32],
         exact_leaves: &[i32],
-        has_unnest: bool,
+        _has_unnest: bool,
     ) -> Result<FuseSourceBoundsOut, SiftError> {
-        let mut flags = [has_unnest, false, false, false];
-        unsafe {
-            sift_pg_base::host_result!(api::sift_fuse_paths(
-                self.ctx,
-                [f8_leaves.as_ptr().cast(), exact_leaves.as_ptr().cast()].as_mut_ptr(),
-                [i64::from(src_idx), f8_leaves.len() as i64, exact_leaves.len() as i64,].as_mut_ptr(),
-                flags.as_mut_ptr(),
-            ))?;
-        }
-        let [plan_not_cheap, has_f8_hook, f8_ok, exact_ok] = flags;
+        let [plan_not_cheap, has_f8_hook, f8_ok, exact_ok] =
+            host::fuse_paths(self.ctx, src_idx, f8_leaves, exact_leaves)?;
         Ok(FuseSourceBoundsOut { plan_not_cheap, has_f8_hook, f8_ok, exact_ok })
     }
     fn exec_unconditional(&mut self, raise_mask: u8, check_siblings: bool) -> Result<bool, SiftError> {
-        let mut unconditional = check_siblings;
-        unsafe {
-            sift_pg_base::host_result!(api::sift_fuse_unconditional(
-                self.ctx,
-                &mut unconditional,
-                &mut u32::from(raise_mask),
-            ))?;
-        }
-        Ok(unconditional)
+        host::fuse_unconditional(self.ctx, raise_mask, check_siblings)
     }
     fn probe_recordset_pair(&mut self) -> Result<Option<(FuseElemIr, FuseElemIr)>, SiftError> {
         let (Some(s), Some(fs)) = (self.spec, self.fact_spec) else {
@@ -380,22 +339,12 @@ impl FuseSafetyHost for PgFuseHost<'_> {
             {
                 return Ok(None);
             }
-            let mut compatible = false;
-            sift_pg_base::host_result!(api::sift_fuse_compatible(self.ctx, &mut compatible))?;
+            let compatible = host::fuse_compatible(self.ctx)?;
             Ok(compatible.then(|| (elem_from_c(&x.elem), elem_from_c(&o.elem))))
         }
     }
     fn probe_recordset_exact(&mut self, leaves: &[i32]) -> Result<bool, SiftError> {
-        let mut exact = false;
-        unsafe {
-            sift_pg_base::host_result!(api::sift_fuse_exact(
-                self.ctx,
-                &mut leaves.as_ptr().cast(),
-                &mut (leaves.len() as i64),
-                &mut exact,
-            ))?;
-        }
-        Ok(exact)
+        host::fuse_exact(self.ctx, leaves)
     }
     fn const_param_sets(&mut self) -> Result<(Vec<u32>, Vec<Vec<u32>>, Vec<Vec<u32>>), SiftError> {
         use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgSet};

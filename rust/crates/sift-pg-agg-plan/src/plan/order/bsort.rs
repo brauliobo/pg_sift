@@ -1,22 +1,18 @@
 use super::bsort_merge::BsortRun;
 use super::bsort_sort::bsort_sort_in_memory;
+use super::bsort_tuple::BsTupleCtx;
 pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
 use crate::pg::NodeOpt;
-use crate::plan::order::host::{
-    bsort_ctx_new, ord_ctx_mem, phase_visit, sift_apc_bsort_ctx_delete, sift_apc_bsort_pfree,
-    sift_apc_bsort_tuple_free, sift_bsort_tuple_init, sift_tgv_bsort_put_slot_extract,
-};
+use crate::plan::order::host::{bsort_ctx_new, ord_ctx_mem, phase_visit, sift_apc_bsort_ctx_delete};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::handles::BsTupleCtx;
 use sift_abi::{HostMemCtx, HostSlot, PgNode};
 use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::plan::order_bsort::{
     BsEntry, BsFirstKey, BsMergeRun, BsRandPos, BsRun, BsTape, CSiftBlockSort, CSiftBsStats, SiftBsRawCmp,
 };
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, PgOwned, SpillFile};
 use sift_pg_base::pg::{entry, frame::global as pg_global};
@@ -32,7 +28,7 @@ use sift_planner::sort_layout::{
 
 #[derive(Debug)]
 pub(super) enum SortMode {
-    Tuple { ctx: *mut BsTupleCtx, key: BsFirstKey },
+    Tuple { ctx: Box<BsTupleCtx>, key: BsFirstKey },
     Raw { cmp: Option<SiftBsRawCmp>, arg: *mut c_void, parallel_safe: bool },
 }
 
@@ -138,22 +134,11 @@ impl BlockSort {
                 }
             }
         }
-        // SAFETY: `tuple_ctx` or `raw_cmp`/`raw_arg` was validated at creation; `a`/`b` are valid row slices.
+        // SAFETY: `raw_cmp`/`raw_arg` was validated at creation; `a`/`b` are valid row slices.
+        if let SortMode::Tuple { ref ctx, .. } = self.mode {
+            return ctx.cmp_tuple(a.as_ptr(), ak0, anull, b.as_ptr(), bk0, bnull);
+        }
         unsafe {
-            if let SortMode::Tuple { ctx, .. } = self.mode {
-                let mut c: c_int = 0;
-                host_result!(sift_pg_agg_abi::externs::sift_tgv_bsort_tuple_cmp(
-                    ctx,
-                    a.as_ptr(),
-                    ak0,
-                    anull,
-                    b.as_ptr(),
-                    bk0,
-                    bnull,
-                    &mut c,
-                ))?;
-                return Ok(c);
-            }
             match self.mode {
                 SortMode::Raw { cmp: Some(cmp), arg, .. } => {
                     Ok(cmp(a.as_ptr(), a.len() as u32, ak0, b.as_ptr(), b.len() as u32, bk0, arg))
@@ -267,16 +252,9 @@ impl BlockSort {
         self.tape = None;
         self.rand_file = None;
         let cx = self.cx;
-        let tuple_ctx = match self.mode {
-            SortMode::Tuple { ctx, .. } => Some(ctx),
-            _ => None,
-        };
         drop(self);
-        // SAFETY: all Rust state referencing `cx` is dropped; `tuple_ctx` and `cx` are owned by this sort.
+        // SAFETY: all Rust state referencing `cx` (including `BsTupleCtx`) is dropped; `cx` is owned by this sort.
         unsafe {
-            if let Some(tuple_ctx) = tuple_ctx {
-                sift_apc_bsort_tuple_free(tuple_ctx);
-            }
             sift_apc_bsort_ctx_delete(cx);
         }
     }
@@ -287,26 +265,13 @@ impl BlockSort {
         if self.bound == 0 {
             return Ok(());
         }
-        let SortMode::Tuple { ctx, .. } = self.mode else {
+        let SortMode::Tuple { ref ctx, .. } = self.mode else {
             return Err(SiftError::invariant("tuple slot supplied to raw block sort"));
         };
-        let (mut k0, mut flags, mut mt, mut len) = (0u64, 0u32, ptr::null_mut(), 0u32);
-        // SAFETY: caller provides a valid `slot`; `ctx` and `self.cx` are live.
-        unsafe {
-            host_result!(sift_tgv_bsort_put_slot_extract(
-                ctx,
-                self.cx.cast(),
-                slot.as_ptr(),
-                &mut k0,
-                &mut flags,
-                &mut mt,
-                &mut len,
-            ))?;
-            let data = opt_slice(mt, (len & BSORT_LEN_MASK) as usize);
-            let res = self.append_row(k0, (len & BSORT_LEN_MASK) | flags, data);
-            sift_apc_bsort_pfree(mt.cast());
-            res
-        }
+        let mut row = Vec::new();
+        let (k0, flags) = ctx.extract_slot(self.cx, slot.as_ptr(), &mut row)?;
+        let len = (row.len() as u32) & BSORT_LEN_MASK;
+        self.append_row(k0, len | flags, &row)
     }
 }
 
@@ -340,26 +305,11 @@ impl<'pg> OwnedBlockSort<'pg> {
         if [sortops.len(), collations.len(), nulls_first.len()].iter().any(|&n| n != attnos.len()) {
             return Err(SiftError::invariant("block sort key lengths differ"));
         }
-        let nkeys = c_int::try_from(attnos.len()).map_err(|_| SiftError::invariant("too many block sort keys"))?;
-        // SAFETY: the context and the descriptor are live, and all key arrays have nkeys entries.
-        unsafe {
-            begin_sort(parent, budget, bound, random_access, |cx| {
-                let mut ctx = ptr::null_mut();
-                let mut key = BsFirstKey::default();
-                host_result!(sift_bsort_tuple_init(
-                    cx.as_ptr(),
-                    desc.as_ptr(),
-                    nkeys,
-                    attnos.as_ptr(),
-                    sortops.as_ptr(),
-                    collations.as_ptr(),
-                    nulls_first.as_ptr(),
-                    &mut ctx,
-                    &mut key,
-                ))?;
-                Ok(SortMode::Tuple { ctx, key })
-            })
-        }
+        let _ = c_int::try_from(attnos.len()).map_err(|_| SiftError::invariant("too many block sort keys"))?;
+        begin_sort(parent, budget, bound, random_access, |cx| {
+            let (ctx, key) = BsTupleCtx::init(cx.as_ptr(), desc.as_ptr(), attnos, sortops, collations, nulls_first)?;
+            Ok(SortMode::Tuple { ctx, key })
+        })
     }
 }
 /// # Safety

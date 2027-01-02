@@ -2,7 +2,7 @@ use super::safety::PgFuseHost;
 use crate::plan::node::rs_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{PgExecutorState, PgList, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::PgExecutorState;
 use sift_ht::fuse_safety::{
     fuse_cursor_exec_check, fuse_run_arm_ok, fuse_run_const_params, fuse_run_plan_paths, fuse_run_probe_spec_may_raise,
     fuse_run_spec_may_raise,
@@ -14,13 +14,13 @@ use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 #[repr(C)]
 #[derive(Debug)]
 pub(super) struct CFuseCtx {
-    spec: *const CSiftAggSpec,
-    sources: *const c_void,
-    fact: *const c_void,
-    arm: *mut sift_pg_sys::pg::PlanState,
-    estate: *mut PgExecutorState,
-    arm_plan: *const sift_pg_sys::pg::Plan,
-    eflags: c_int,
+    pub(super) spec: *const CSiftAggSpec,
+    pub(super) sources: *const c_void,
+    pub(super) fact: *const c_void,
+    pub(super) arm: *mut sift_pg_sys::pg::PlanState,
+    pub(super) estate: *mut PgExecutorState,
+    pub(super) arm_plan: *const sift_pg_sys::pg::Plan,
+    pub(super) eflags: c_int,
 }
 impl CFuseCtx {
     #[inline]
@@ -41,16 +41,6 @@ const EMPTY_CTX: CFuseCtx = CFuseCtx {
     arm_plan: ptr::null(),
     eflags: 0,
 };
-sift_pg_base::pg_status! {
-    pub(super) fn sift_fuse_raises(p: *mut *const PgNode, i: *mut i64, b: *mut bool);
-    pub(super) fn sift_fuse_ordering(p: *mut *const PgList, i: *mut i64, b: *mut bool, u: *mut u32);
-    pub(super) fn sift_fuse_arm(cx: *const CFuseCtx, b: *mut bool, u: *mut u32);
-    pub(super) fn sift_fuse_derived(cx: *const CFuseCtx, p: *mut *const PgNode, i: *mut i64);
-    pub(super) fn sift_fuse_paths(cx: *const CFuseCtx, p: *mut *const PgNode, i: *mut i64, b: *mut bool);
-    pub(super) fn sift_fuse_unconditional(cx: *const CFuseCtx, b: *mut bool, u: *mut u32);
-    pub(super) fn sift_fuse_compatible(cx: *const CFuseCtx, b: *mut bool);
-    pub(super) fn sift_fuse_exact(cx: *const CFuseCtx, p: *mut *const PgNode, i: *mut i64, b: *mut bool);
-}
 pub(crate) fn fuse_plan_ok_impl(
     root: Option<PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
     spec: &CSiftAggSpec,

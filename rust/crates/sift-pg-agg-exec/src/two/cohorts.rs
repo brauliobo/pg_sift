@@ -51,43 +51,208 @@ pub struct CSiftTwoSharedArm {
     pub needs_stream: bool,
     pub handled: bool,
 }
-unsafe extern "C" {
-    fn sift_cohort_bind(
-        st: *const sift_abi::handles::TwoState,
-        arm: c_int,
-        hash: *mut sift_abi::handles::TwoHash,
-        plan: *mut sift_abi::handles::SiftTwoExtPlan,
-    );
-    fn sift_cohort_plan(
-        plans: *const sift_abi::handles::SiftTwoExtPlan,
-        arm: c_int,
-    ) -> *const sift_abi::handles::SiftTwoExtPlan;
-    fn sift_cohort_dead_dim(plan: *const sift_abi::handles::SiftTwoExtPlan, lookup: *mut bool) -> c_int;
-    fn sift_cohort_skip(state: *const sift_abi::handles::SiftAggState, dim: c_int) -> bool;
-    fn sift_cohort_distinct(
-        lead: *const sift_abi::handles::SiftAggState,
-        state: *const sift_abi::handles::SiftAggState,
-        plan: *const sift_abi::handles::SiftTwoExtPlan,
-    ) -> bool;
-    fn sift_cohort_append(
-        st: *mut sift_abi::PgCustomScanState,
-        arm: c_int,
-        arms: *mut *mut PgList,
-        ids: *mut *mut PgList,
-    ) -> bool;
-    fn sift_cohort_prepare(
-        req: *mut CohortPrepReq,
-        inner: *mut *mut sift_abi::HostMemCtx,
-        grans: *mut u64,
-    ) -> *mut sift_abi::handles::TwoFold;
-    fn sift_cohort_stream(
-        st: *mut sift_abi::PgCustomScanState,
-        arms: *mut PgList,
-        ids: *mut PgList,
-        hash: *mut sift_abi::handles::TwoHash,
-        fold: *mut sift_abi::handles::TwoFold,
-        cov: *const SiftTwoCoverage,
-    ) -> *mut sift_abi::handles::TwoFold;
+unsafe fn sift_cohort_bind(
+    st: *const sift_abi::handles::TwoState,
+    arm: c_int,
+    hash: *mut sift_abi::handles::TwoHash,
+    plan: *mut sift_abi::handles::SiftTwoExtPlan,
+) {
+    // SAFETY: `st` is a live `TwoState`, `arm` is a valid index into `ts->arms`, and `plan` is a live `SiftTwoExtPlan`.
+    unsafe {
+        let Some(ts) = sift_pg_base::pg::borrow::PgRef::from_raw(st.cast_mut().cast()) else {
+            return;
+        };
+        let arm_ps = list_nth_ptr(state_tail(ts).arms.as_ref(), arm).cast::<sift_pg_sys::pg::PlanState>();
+        let arm_desc = sift_pg_sys::pg::ExecGetResultType(arm_ps).cast();
+        crate::host::cohort_ext_plan_bind(plan, hash.cast(), arm_desc);
+    }
+}
+
+unsafe fn sift_cohort_plan(
+    plans: *const sift_abi::handles::SiftTwoExtPlan,
+    arm: c_int,
+) -> *const sift_abi::handles::SiftTwoExtPlan {
+    // SAFETY: `arm` is a valid index into the `plans` array.
+    unsafe { crate::host::cohort_ext_plan_at(plans, arm) }
+}
+
+unsafe fn sift_cohort_dead_dim(plan: *const sift_abi::handles::SiftTwoExtPlan, lookup: *mut bool) -> c_int {
+    // SAFETY: `plan` and `lookup` are valid non-null pointers.
+    unsafe { crate::host::cohort_ext_plan_dead_dim(plan, lookup) }
+}
+
+unsafe fn sift_cohort_skip(state: *const sift_abi::handles::SiftAggState, dim: c_int) -> bool {
+    // SAFETY: `state` is a live `SiftAggState` and `dim` is a valid dimension index.
+    unsafe {
+        let css = state.cast::<sift_pg_sys::pg::CustomScanState>();
+        let ps = list_nth_ptr((*css).custom_ps.cast::<PgList>().as_ref(), dim);
+        let st = agg_state_tail(state.cast_mut().cast());
+        let probed = (*(*st.spec).ext).dim[dim as usize].probed;
+        crate::host::agg_lookup_skip_unsafe(ps.cast(), probed, ptr::null())
+    }
+}
+
+unsafe fn sift_cohort_distinct(
+    lead: *const sift_abi::handles::SiftAggState,
+    state: *const sift_abi::handles::SiftAggState,
+    plan: *const sift_abi::handles::SiftTwoExtPlan,
+) -> bool {
+    // SAFETY: `lead`, `state`, and `plan` are live handles with initialized store ops.
+    unsafe {
+        let lead_st = agg_state_tail(lead.cast_mut().cast());
+        let st = agg_state_tail(state.cast_mut().cast());
+        let f: unsafe extern "C" fn(*const c_void, *const c_void) -> bool =
+            crate::abi::pg_leaves::fn_ptr((*(*(*st.sources).ops).jsonb).two_lookup_distinct_ok.cast());
+        f(lead_st.star, plan.cast())
+    }
+}
+
+unsafe fn sift_cohort_append(
+    st: *mut sift_abi::PgCustomScanState,
+    index: c_int,
+    arms: *mut *mut PgList,
+    ids: *mut *mut PgList,
+) -> bool {
+    // SAFETY: `st` is a live `TwoState`, and `arms`/`ids` point to caller list slots.
+    unsafe {
+        let Some(ts) = sift_pg_base::pg::borrow::PgRef::from_raw(st) else {
+            return false;
+        };
+        let tail = state_tail(ts);
+        let arm = list_nth_ptr(tail.arms.as_ref(), index).cast::<sift_pg_base::sys::pg::PlanState>();
+        let id = if index >= 0 && index < list_len(tail.arm_id_attnos.as_ref()) {
+            crate::abi::pg_leaves::list_nth_i32(tail.arm_id_attnos.as_ref(), index)
+        } else {
+            0
+        };
+        if id <= 0 || crate::two::direct::sift_two_fold_arm_projection_raises(arm.as_ref()) {
+            return false;
+        }
+        if !(*arms).is_null() && !super::ops_exec::sift_two_stream_can_add(*arms, *ids, arm, id, tail.gcx) {
+            return false;
+        }
+        *arms = lappend((*arms).cast(), arm.cast()).cast();
+        *ids = crate::abi::pg_sys::lappend_int((*ids).cast(), id).cast();
+        true
+    }
+}
+
+unsafe fn sift_cohort_prepare(
+    r: *mut CohortPrepReq,
+    inner: *mut *mut sift_abi::HostMemCtx,
+    grans: *mut u64,
+) -> *mut sift_abi::handles::TwoFold {
+    // SAFETY: `r` holds live two-level execution handles and output pointers.
+    unsafe {
+        let r = &mut *r;
+        let Some(ts) = sift_pg_base::pg::borrow::PgRef::from_raw(r.st) else {
+            return ptr::null_mut();
+        };
+        let tail = state_tail(ts);
+        let plan_arm = sift_cohort_plan(r.plans.cast(), r.arm);
+        let os = if r.disj {
+            let left_spine = tail.ndims == 1 && *tail.dim_kind == super::abi::TWO_DIM_SPINE_LEFT;
+            crate::abi::entry::sift_two_fold_outer_spec(
+                tail.spec.cast::<sift_abi::handles::SiftAggSpec>().as_ref(),
+                plan_arm.as_ref(),
+                left_spine,
+                tail.gcx.as_mut(),
+            )
+            .cast::<crate::abi::spec::CSiftAggSpec>()
+        } else {
+            tail.spec
+        };
+        if !r.hash.is_null() {
+            sift_cohort_bind(r.st.cast(), r.arm, r.hash.cast(), plan_arm.cast_mut());
+        }
+        let scan_desc = (*(*r.st.cast::<sift_pg_sys::pg::CustomScanState>()).ss.ss_ScanTupleSlot).tts_tupleDescriptor;
+        let af: *mut super::fold::TwoFold = if r.disj {
+            crate::two::direct::sift_two_fold_new(
+                os.as_ref(),
+                tail.inputs.as_mut(),
+                tail.fold_cx.as_mut(),
+                tail.gcx.as_mut(),
+                scan_desc.cast::<sift_abi::PgTupleDesc>().as_mut(),
+            )
+        } else {
+            if r.fold.is_null() {
+                r.fold = crate::two::exec::sift_two_open_fold(r.st.as_mut()).cast();
+            }
+            let fold_mut = r.fold.cast::<super::fold::TwoFold>().as_mut();
+            let arm_dist = crate::host::cohort_ext_plan_rewrite_dist_id(plan_arm);
+            if r.cohort_stream_ok && arm_dist != 0 {
+                crate::two::fold::sift_two_fold_add_dist_pieces(fold_mut, arm_dist);
+            } else if r.has_pair && (r.arm == r.pair_a0 || r.arm == r.pair_a1) {
+                let d0 = crate::host::cohort_ext_plan_rewrite_dist_id(sift_cohort_plan(r.plans.cast(), r.pair_a0));
+                let d1 = crate::host::cohort_ext_plan_rewrite_dist_id(sift_cohort_plan(r.plans.cast(), r.pair_a1));
+                crate::two::fold::sift_two_fold_add_dist_pieces(fold_mut, d0 | d1);
+            }
+            r.fold.cast()
+        };
+        let icx = crate::host::sift_mem_allocset_create(tail.gcx, c"sift agg two shared inner".as_ptr());
+        let ist_a = agg_state_tail(r.ist_a);
+        let ist0 = agg_state_tail(r.ist0);
+        let inner_spec = (*ist_a.sources).spec;
+        let css_a_desc =
+            (*(*r.css_a.cast::<sift_pg_sys::pg::CustomScanState>()).ss.ss_ScanTupleSlot).tts_tupleDescriptor;
+        let inner_group = crate::host::sift_agg_group_new(inner_spec, icx, css_a_desc.cast());
+        let sarm = &mut *r.sarms.cast::<CSiftTwoSharedArm>().add(r.idx as usize);
+        *sarm = CSiftTwoSharedArm {
+            outer_spec: os.cast(),
+            outer_group: crate::two::fold::sift_two_fold_group(af.cast()).cast(),
+            plan: plan_arm.cast(),
+            inner_spec: inner_spec.cast(),
+            inner_group: inner_group.cast(),
+            stats: &raw mut ist_a.stats,
+            star: if r.share_star { ist0.star } else { ist_a.star },
+            cov: r.cov.cast(),
+            allow_bail: r.fold_was_null,
+            allow_partial: r.cohort_stream_ok,
+            bailed: false,
+            used_fallback: false,
+            has_l0_overlay: false,
+            needs_stream: false,
+            handled: false,
+        };
+        *inner = icx;
+        *grans = ist_a.stats.grans_preagg;
+        af.cast()
+    }
+}
+
+unsafe fn sift_cohort_stream(
+    st: *mut sift_abi::PgCustomScanState,
+    arms: *mut PgList,
+    ids: *mut PgList,
+    hash: *mut sift_abi::handles::TwoHash,
+    fold: *mut sift_abi::handles::TwoFold,
+    cov: *const SiftTwoCoverage,
+) -> *mut sift_abi::handles::TwoFold {
+    // SAFETY: `st` is a live `TwoState` and list/fold/cov handles are valid for streaming.
+    unsafe {
+        let Some(ts) = sift_pg_base::pg::borrow::PgRef::from_raw(st) else {
+            return ptr::null_mut();
+        };
+        let tail = state_tail(ts);
+        let dim = if !hash.is_null() { list_nth_ptr(tail.dims.as_ref(), 0).cast() } else { ptr::null_mut() };
+        let scan_desc = (*(*st.cast::<sift_pg_sys::pg::CustomScanState>()).ss.ss_ScanTupleSlot).tts_tupleDescriptor;
+        super::ops_exec::sift_two_stream_cov(
+            tail.spec,
+            tail.inputs,
+            arms,
+            ids,
+            dim,
+            ptr::null_mut(),
+            tail.fold_cx,
+            tail.hash_cx,
+            tail.gcx,
+            scan_desc.cast(),
+            hash,
+            fold,
+            cov.cast_mut(),
+            &raw mut tail.streamed,
+        )
+    }
 }
 fn commit_arm_fold(st: super::abi::TwoState<'_>, afold: &mut super::fold::TwoFold) -> Result<(), SiftError> {
     unsafe {

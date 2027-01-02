@@ -5,7 +5,6 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_planner::fallible_sort::{fallible_introsort_stoppable, merge_sorted_slices};
 use sift_planner::sort_layout::{
     BSORT_LEN_MASK, BSORT_PAR_CHUNK, BSORT_PAR_MIN_ROWS, bsort_log2_depth, bsort_slice_range,
@@ -60,17 +59,8 @@ pub(super) fn bsort_sort_in_memory(s: &mut BlockSort) -> Result<(), SiftError> {
             return Ok(());
         }
         let depth = bsort_log2_depth(nrows as u64);
-        if let SortMode::Tuple { ctx, ref key } = s.mode {
-            return {
-                host_result!(sift_pg_agg_abi::externs::sift_tgv_bsort_tuple_sort(
-                    ctx.cast(),
-                    s.arena.as_ptr(),
-                    s.entries.as_mut_ptr().cast::<c_void>(),
-                    nrows as u64,
-                    ptr::from_ref(key).cast::<c_void>(),
-                    &mut s.stats.run_comparisons,
-                ))
-            };
+        if let SortMode::Tuple { ref ctx, ref key } = s.mode {
+            return ctx.sort_entries(&s.arena, &mut s.entries, key, depth, &mut s.stats.run_comparisons);
         }
         let SortMode::Raw { cmp: Some(cmp), arg, parallel_safe } = s.mode else {
             return Ok(());

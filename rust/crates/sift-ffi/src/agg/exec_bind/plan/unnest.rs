@@ -42,4 +42,32 @@ pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
     sift_rs_un_emit_row_numbers: crate::agg::plan::unnest::pairs_api::sift_rs_un_emit_row_numbers,
     #[cfg(feature = "host-pg")]
     sift_rs_un_gather_dict_strview: crate::agg::plan::unnest::pairs_api::sift_rs_un_gather_dict_strview,
+    #[cfg(feature = "host-pg")]
+    cohort_ext_plan_at: |plans, arm| unsafe {
+        plans.cast::<crate::agg::plan::abi::unnest::CSiftTwoExtPlan>().add(arm as usize).cast()
+    },
+    #[cfg(feature = "host-pg")]
+    cohort_ext_plan_bind: |plan, hash, arm_desc| unsafe {
+        let p = &mut *plan.cast::<crate::agg::plan::abi::unnest::CSiftTwoExtPlan>();
+        p.spine_hash = hash;
+        p.arm_desc = arm_desc;
+    },
+    #[cfg(feature = "host-pg")]
+    cohort_ext_plan_dead_dim: |plan, lookup| unsafe {
+        let p = &*plan.cast::<crate::agg::plan::abi::unnest::CSiftTwoExtPlan>();
+        *lookup = p.dead_lookup.plan.lookup_relid != 0;
+        p.dead_left_dim
+    },
+    #[cfg(feature = "host-pg")]
+    cohort_ext_plan_rewrite_dist_id: |plan| unsafe {
+        (*plan.cast::<crate::agg::plan::abi::unnest::CSiftTwoExtPlan>()).base.rewrite_dist_id
+    },
+    #[cfg(feature = "host-pg")]
+    agg_lookup_skip_unsafe: |state, probed, fact| unsafe {
+        crate::agg::plan::fuse::exec_safety::agg_lookup_skip_unsafe(
+            sift_pg_base::pg::borrow::PgRef::from_raw(state.cast_mut().cast()),
+            probed,
+            sift_pg_base::pg::borrow::PgRef::from_raw(fact.cast_mut().cast()),
+        )
+    },
 };

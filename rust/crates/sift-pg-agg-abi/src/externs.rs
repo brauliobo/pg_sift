@@ -1,19 +1,9 @@
-use core::ffi::{c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 unsafe extern "C" {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
     pub fn BufFileTell(file: *mut sift_abi::HostBufFile, fileno: *mut core::ffi::c_int, offset: *mut i64);
     pub fn index_endscan(scan: *mut sift_abi::HostIndexScan);
     pub fn sift_scope_am_pairs(index: *mut HostRel) -> *const core::ffi::c_char;
-    pub fn sift_tgv_bsort_tuple_sort(
-        tuple_ctx: *mut c_void,
-        arena: *const u8,
-        entries: *mut c_void,
-        nrows: u64,
-        key: *const c_void,
-        run_comparisons_io: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
 /// # Safety
 /// `slot` must be a live minimal-tuple `TupleTableSlot` and `row` a live `MinimalTuple`.
@@ -36,10 +26,6 @@ pub unsafe fn sift_tgv_clear_slot(slot: *mut sift_abi::HostSlot) {
     }
 }
 
-sift_pg_base::pg_status! {
-    pub fn sift_tgv_bsort_tuple_cmp(tuple_ctx: *mut sift_abi::handles::BsTupleCtx, a: *const u8, ak0: u64, anull: bool, b: *const u8, bk0: u64, bnull: bool, cmp_out: *mut c_int);
-    pub fn sift_tgv_bsort_put_slot_extract(tuple_ctx: *mut sift_abi::handles::BsTupleCtx, cx: *mut sift_abi::HostMemCtx, slot: *mut sift_abi::HostSlot, k0_out: *mut u64, flags_out: *mut u32, mt_out: *mut *mut u8, len_out: *mut u32);
-}
 pub use sift_pg_agg_exec::abi::externs::{sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_rs_own};
 pub use sift_pg_agg_exec::abi::pg_sys::{
     DirectFunctionCall1Coll, ExplainPropertyUInteger, FunctionCall1Coll, FunctionCall2Coll, create_gather_path,

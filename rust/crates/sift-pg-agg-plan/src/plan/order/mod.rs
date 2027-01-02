@@ -7,6 +7,8 @@ pub mod bsort_merge;
 #[cfg(feature = "host-pg")]
 pub mod bsort_sort;
 #[cfg(feature = "host-pg")]
+mod bsort_tuple;
+#[cfg(feature = "host-pg")]
 pub mod first_exec;
 #[cfg(feature = "host-pg")]
 pub mod first_path;

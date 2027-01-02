@@ -7,31 +7,12 @@ pub use crate::hooks::{
     mcxt_reset as sift_apc_rank_cxt_reset, ord_ctx_mem, ord_phase_visit, ord_work_mem_bytes,
 };
 use core::ffi::{c_int, c_void};
-use sift_abi::handles::BsTupleCtx;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub use sift_pg_agg_abi::externs::{
-    sift_tgv_bsort_put_slot_extract, sift_tgv_clear_slot as sift_apc_bsort_clear_slot,
-    sift_tgv_clear_slot as sift_apc_rank_clear_slot, sift_tgv_store_min_tuple as sift_apc_bsort_store_slot,
-    sift_tgv_store_min_tuple as sift_apc_rank_store_tuple,
+    sift_tgv_clear_slot as sift_apc_bsort_clear_slot, sift_tgv_clear_slot as sift_apc_rank_clear_slot,
+    sift_tgv_store_min_tuple as sift_apc_bsort_store_slot, sift_tgv_store_min_tuple as sift_apc_rank_store_tuple,
 };
 pub use sift_pg_agg_exec::shared::externs::sift_apc_rank_cxt_new;
-unsafe extern "C" {
-    pub fn sift_apc_bsort_tuple_free(tuple_ctx: *mut BsTupleCtx);
-}
-sift_pg_base::pg_status! {
-    pub fn sift_bsort_tuple_init(
-        cx: *mut sift_abi::HostMemCtx,
-        desc: *mut sift_abi::PgTupleDesc,
-        nkeys: c_int,
-        attnos: *const i16,
-        sortops: *const u32,
-        collations: *const u32,
-        nulls_first: *const bool,
-        tuple_ctx_out: *mut *mut BsTupleCtx,
-        key: *mut sift_pg_agg_exec::shared::plan::order_bsort::BsFirstKey,
-    );
-}
 
 pub(super) fn bsort_ctx_new(parent: *mut sift_abi::HostMemCtx) -> Result<(*mut sift_abi::HostMemCtx, u32), SiftError> {
     // SAFETY: `parent` is null or a valid `MemoryContext`.

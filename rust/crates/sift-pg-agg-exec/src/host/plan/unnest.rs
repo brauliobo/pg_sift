@@ -11,4 +11,9 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_un_bs_set_all(bs: &mut crate::abi::vec::CSiftBatchSel, m: u32);
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_un_emit_row_numbers(pidx: &[u32], out_data: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>, out_valid: &mut [u64], outv: &mut crate::shared::exec_abi_vec::CSiftVec);
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_un_gather_dict_strview(out: &mut crate::shared::exec_abi_vec::CSiftVec, out_valid: &mut [u64], out_data: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>, src: &crate::shared::exec_abi_vec::CSiftVec, idx: &[u32]);
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn cohort_ext_plan_at(plans: *const sift_abi::handles::SiftTwoExtPlan, arm: core::ffi::c_int) -> *const sift_abi::handles::SiftTwoExtPlan;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn cohort_ext_plan_bind(plan: *mut sift_abi::handles::SiftTwoExtPlan, hash: *mut core::ffi::c_void, arm_desc: *mut sift_abi::PgTupleDesc);
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn cohort_ext_plan_dead_dim(plan: *const sift_abi::handles::SiftTwoExtPlan, lookup: *mut bool) -> core::ffi::c_int;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn cohort_ext_plan_rewrite_dist_id(plan: *const sift_abi::handles::SiftTwoExtPlan) -> u64;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn agg_lookup_skip_unsafe(state: *const core::ffi::c_void, probed: bool, fact: *const core::ffi::c_void) -> bool;
 }

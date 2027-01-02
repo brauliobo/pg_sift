@@ -28,8 +28,8 @@ sift_pg_base::pg_extern! {
     pub fn ExecGetResultType(ps: *mut sift_pg_base::sys::pg::PlanState) -> *mut sift_abi::PgTupleDesc;
     pub fn TupleDescCopyEntry(dst: *mut u8, dst_att: i16, src: *mut u8, src_att: i16);
     fn ExecInitExtraTupleSlot(es: *mut sift_abi::PgExecutorState, td: *mut sift_abi::PgTupleDesc, ops: *const sift_pg_base::sys::pg::TupleTableSlotOps) -> *mut sift_abi::HostSlot;
-    fn sift_two_stream_cov(spec: *const CSiftAggSpec, inputs: *mut PgList, arms: *mut PgList, arm_ids: *mut PgList, dim: *mut PgList, dim_ps: *mut PlanState, fold_cx: *mut sift_abi::PgExprContext, hash_cx: *mut sift_abi::PgExprContext, gcx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, hash: *mut TwoHash, fold: *mut TwoFold, cov: *mut SiftTwoCoverage, streamed: *mut c_int) -> *mut TwoFold;
-    fn sift_two_stream_can_add(arms: *mut PgList, ids: *mut PgList, arm: *mut PlanState, id: c_int, gcx: *mut sift_abi::HostMemCtx) -> bool;
+    pub(super) fn sift_two_stream_cov(spec: *const CSiftAggSpec, inputs: *mut PgList, arms: *mut PgList, arm_ids: *mut PgList, dim: *mut PgList, dim_ps: *mut PlanState, fold_cx: *mut sift_abi::PgExprContext, hash_cx: *mut sift_abi::PgExprContext, gcx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, hash: *mut TwoHash, fold: *mut TwoFold, cov: *mut SiftTwoCoverage, streamed: *mut c_int) -> *mut TwoFold;
+    pub(super) fn sift_two_stream_can_add(arms: *mut PgList, ids: *mut PgList, arm: *mut PlanState, id: c_int, gcx: *mut sift_abi::HostMemCtx) -> bool;
 }
 pub(super) fn find_arm_agg_st(p: Option<&PlanState>) -> Result<*mut u8, SiftError> {
     let mut p: *mut u8 = p.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut().cast());

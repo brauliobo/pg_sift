@@ -1,4 +1,4 @@
-186483
+187397
 +1362	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +450	by_month all_dates generate_series and 2-col join support in two-level list-cube
 +5	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
@@ -34,3 +34,4 @@
 +15	lint: fix CI red lint gates (conflict-markers, limits, locks, capacity, hygiene, dedup, const-dup, exit-borrow, null-ref, ffi-safety, c-raises, pg-own, portable, selftest)
 +2147	postgres: exec/scan: port all 72 sift_ca_* leaves to Rust and delete explain.c
 +3	postgres: exec: port sql/spi.c stats and stream leaves to Rust and delete spi.c
++899	postgres: exec: port remaining keyed, cohort, fuse, and bsort tuple code to Rust and delete bsort.c

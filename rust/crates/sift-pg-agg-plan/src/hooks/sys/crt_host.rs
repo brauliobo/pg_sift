@@ -42,6 +42,8 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn store_table_operand_exact(coltype: u32, scale: core::ffi::c_int, operand: *const PgNode, eq: bool) -> Result<bool, sift_host::SiftError>;
     [unsafe ] unsafe fn store_table_qual(t: *const SiftStoreSchema, clause: *mut PgNode) -> Result<*mut PgNode, sift_host::SiftError>;
     [unsafe] unsafe fn sift_worker_subject(index: *mut sift_abi::HostRel) -> *mut core::ffi::c_char;
+    [extern "C"] safe fn sift_col_plan_begin() -> bool;
+    [] safe fn sift_col_plan_end(active: bool);
 }
 pub use sift_pg_core::sys::crt::host_cb::{pg_children, pg_node_list};
 

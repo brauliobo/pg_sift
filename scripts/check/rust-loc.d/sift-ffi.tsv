@@ -1,4 +1,4 @@
-8656
+8688
 +19	bug fix: a panic in a callback that yields rows fails the query
 +55	bug fix: a panic of a pool worker stops the job and becomes an error
 +14	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -19,3 +19,4 @@
 +620	postgres: exec/store: port and delete sections.c into Rust
 +62	table: f1_store: port and delete postgres/am/table/f1_store.c
 +10	buf/wal: port and delete postgres/buf/wal/redo.c into wal_pg::redo
++32	postgres: exec: port remaining keyed, cohort, fuse, and bsort tuple code to Rust and delete bsort.c

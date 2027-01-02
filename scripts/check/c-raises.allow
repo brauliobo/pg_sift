@@ -71,7 +71,6 @@ sift_ap_plan_methods
 sift_ap_planner_settings
 sift_ap_scan_settings
 sift_ap_store_settings
-sift_apc_bsort_tuple_free
 sift_bm25_maint_init
 sift_cb_raise_ed
 sift_cd_pg_locate_gate
@@ -235,10 +234,6 @@ sift_cm_types_numeric_key_slow
 sift_cm_types_numeric_wide_key
 sift_cm_types_values_to_datum
 sift_codec_corrupt
-sift_cohort_append
-sift_cohort_distinct
-sift_cohort_prepare
-sift_cohort_stream
 sift_col_init
 sift_col_options
 sift_col_test_inval

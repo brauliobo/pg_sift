@@ -73,4 +73,8 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     store_table_operand_exact: crate::sys::csys::store_qual::sift_rs_store_table_operand_exact,
     store_table_qual: guarded!(|schema, clause| crate::sys::crt::host::store::sift_store_table_qual(schema, clause)),
     sift_worker_subject: crate::sys::crt::host::worker_par::sift_worker_subject,
+    sift_col_plan_begin: sift_pg_table::col_am::rel::sift_col_plan_begin,
+    sift_col_plan_end: |active| {
+        let _ = sift_pg_table::col_am::rel::sift_rs_col_plan_end(active);
+    },
 };
