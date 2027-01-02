@@ -367,7 +367,7 @@ fn plain_load<'s>(
                 first: d.first,
                 key: &mut pc.key[..m as usize],
                 addr: &mut pc.addr[..m as usize],
-            })
+            })?
         }
     };
     if !ok {

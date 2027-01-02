@@ -211,7 +211,7 @@ pub(crate) fn read_choices_init(index: &HostRel) -> Result<(&[SiftMsgRowC], &[Si
 }
 pub(crate) fn invalidate_and_stats(index: &HostRel, leaves: usize) -> Result<Vec<SiftColLeafStatsC>, SiftError> {
     unsafe {
-        let _ = pg::invalidate(index.as_ptr());
+        pg::invalidate(index.as_ptr())?;
         let (stats, _, _, _) = leaf_cache_entry(index, None)?;
         // SAFETY: the cache entry has one record for each leaf.
         Ok(opt_slice(stats, leaves).to_vec())

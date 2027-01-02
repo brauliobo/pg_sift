@@ -193,20 +193,21 @@ fn build_and_verify(w: &mut SynthWorld, t: &mut TCheck, mem_budget: usize, flags
             t.chk(ok_open, "world meta open");
             if ok_open {
                 for (k, exp_cnt, exp_sum) in w.key_totals() {
-                    let root_res = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(&meta, k);
-                    t.chk(matches!(root_res, Ok(Some(_))), "world l2_find");
-                    if let Ok(Some((_, root))) = root_res {
-                        let mut acc = SiftScopeCubeAccC::default();
-                        let mut ok_c = false;
-                        let st_c = crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
-                            &meta,
-                            &root,
-                            crate::f2::cube::abi::SIFT_SCOPE_NO_MONTH,
-                            &mut acc,
-                            &mut ok_c,
-                        );
-                        let sum_ok = ok_c && !acc.leaf.is_null() && (&*acc.leaf).sum.lo as i64 == exp_sum;
-                        t.chk(st_c.is_ok() && acc.row_count == exp_cnt && sum_ok, "world key cube parity");
+                    match crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(&meta, k) {
+                        Ok(Some((_, root))) => {
+                            let mut acc = SiftScopeCubeAccC::default();
+                            let mut ok_c = false;
+                            let st_c = crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
+                                &meta,
+                                &root,
+                                crate::f2::cube::abi::SIFT_SCOPE_NO_MONTH,
+                                &mut acc,
+                                &mut ok_c,
+                            );
+                            let sum_ok = ok_c && !acc.leaf.is_null() && (&*acc.leaf).sum.lo as i64 == exp_sum;
+                            t.chk(st_c.is_ok() && acc.row_count == exp_cnt && sum_ok, "world key cube parity");
+                        }
+                        _ => t.chk(false, "world l2_find"),
                     }
                 }
                 {
@@ -318,20 +319,21 @@ pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
             build_and_verify(&mut w, t, 0, SIFT_SMETA_ENTITY_MONTH);
             let mut shape = SiftScopeShapeC::default();
             shape.nmeas = 1;
-            let em_res = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
+            match crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
                 sift_pg_base::pg::context(ptr::null_mut()),
                 shape,
                 None,
                 0,
                 0,
-            );
-            t.chk(em_res.is_ok(), "compact_em em_begin");
-            if let Ok(mut em_acc) = em_res {
-                let mut sec_buf = Vec::new();
-                let st_f = crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(em_acc.as_mut(), &mut sec_buf);
-                t.chk(st_f.is_ok(), "compact_em em_finish");
-                let sec = Section::from(sec_buf.as_slice());
-                t.chk(crate::f2::cube::ent_month_read::em_read_header(sec).is_ok(), "compact_em em_read_header");
+            ) {
+                Ok(mut em_acc) => {
+                    let mut sec_buf = Vec::new();
+                    let st_f = crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(em_acc.as_mut(), &mut sec_buf);
+                    t.chk(st_f.is_ok(), "compact_em em_finish");
+                    let sec = Section::from(sec_buf.as_slice());
+                    t.chk(crate::f2::cube::ent_month_read::em_read_header(sec).is_ok(), "compact_em em_read_header");
+                }
+                Err(_) => t.chk(false, "compact_em em_begin"),
             }
         }
         t.outl("compact_em unpaired_member_gone=1 newly_paired_keeps_old_rows=1");

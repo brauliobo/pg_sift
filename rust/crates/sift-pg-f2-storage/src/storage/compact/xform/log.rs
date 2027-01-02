@@ -379,7 +379,7 @@ pub(crate) fn sift_rs_xform_finish_prepared(
                 (crate::host::bindings().scope.sift_f2s_unnamed_named)(rel);
             })?;
             if commit && !p.root_raw.is_null() {
-                let _ = rcache_install_try(
+                rcache_install_try(
                     rel,
                     0,
                     INVALID_BLOCK_NUMBER,
@@ -387,7 +387,7 @@ pub(crate) fn sift_rs_xform_finish_prepared(
                     opt_slice(p.root_raw.cast(), p.root_raw_len as usize),
                     &[],
                     None,
-                );
+                )?;
             }
             p.active = false;
         }

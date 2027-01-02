@@ -61,10 +61,10 @@ fn maps_from_c(c: &CMapMeasures) -> SiftScopeMapMeasures {
     }
     out
 }
-pub(crate) fn sift_rs_scope_map_meas_write(maps: Option<&CMapMeasures>) -> Vec<u8> {
-    let Some(maps) = maps else { return Vec::new() };
+pub(crate) fn sift_rs_scope_map_meas_write(maps: Option<&CMapMeasures>) -> Result<Vec<u8>, sift_host::SiftError> {
+    let Some(maps) = maps else { return Ok(Vec::new()) };
     let rust_maps = maps_from_c(maps);
-    encode_map_meas(&rust_maps).unwrap_or_default()
+    encode_map_meas(&rust_maps)
 }
 pub fn scope_map_meas_read(dst: &mut CMapMeasures, bytes: &[u8]) -> bool {
     let Ok(decoded) = decode_map_meas(bytes) else {

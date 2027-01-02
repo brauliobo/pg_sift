@@ -107,10 +107,13 @@ pub(crate) fn preagg_cube_desc_unpack(ver: u16, bytes: &[u8], dst: &mut SiftPrea
         }
         return;
     }
-    if bytes.len() >= 88
-        && let Ok(cd) = PreaggCubeDesc::decode(WireLayout::LegacyV2, &bytes[..88])
-    {
-        *dst = cd;
+    if bytes.len() >= 88 {
+        unsafe {
+            sift_pg_base::pg::frame::global::result(|| {
+                *dst = PreaggCubeDesc::decode(WireLayout::LegacyV2, &bytes[..88])?;
+                Ok(())
+            });
+        }
     }
 }
 pub(crate) fn preagg_part_cube_stats(pp: &CPreaggPart, k: c_int) -> (u64, f64) {

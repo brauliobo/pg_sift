@@ -133,25 +133,25 @@ pub(crate) fn sift_rs_maint_force_min_ok(
     sel: &[SiftSegEntry],
     cut: u64,
     kc: bool,
-    mostly_dead_cb: fn(&HostRel, &SiftSegEntry) -> bool,
-) -> bool {
+    mostly_dead_cb: fn(&HostRel, &SiftSegEntry) -> Result<bool, SiftError>,
+) -> Result<bool, SiftError> {
     if cut == 0 || sel.is_empty() {
-        return false;
+        return Ok(false);
     }
     let (mut bytes, mut rows) = (0u64, 0u64);
     for e in sel {
         if e.bytes < cut / 2
             || e.bytes > (cut / 2) * 3
             || (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0
-            || mostly_dead_cb(index, e)
+            || mostly_dead_cb(index, e)?
         {
-            return false;
+            return Ok(false);
         }
         bytes += e.bytes;
         rows += e.ndocs;
     }
     let need = sift_rs_maint_part_count(bytes, cut, kc).max(rows.div_ceil(SIFT_CPOINT_BUILD_ROWS));
-    (sel.len() as u64) <= need
+    Ok((sel.len() as u64) <= need)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_maint_switch_bounds(

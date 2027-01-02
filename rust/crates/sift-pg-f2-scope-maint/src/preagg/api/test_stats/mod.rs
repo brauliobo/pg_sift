@@ -180,13 +180,15 @@ fn accum_preagg_section(rel: &sift_abi::HostRel, part: &CPart, tag: u16, agg: &m
         let mut cell_bytes = 0u64;
         for k in 0..u64::from(hdr.ncubes) {
             let off = (hdr.cubes_off + k * cd_size) as usize;
-            if let Ok(cd) = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size as usize]) {
+            sift_pg_base::pg::frame::global::result(|| {
+                let cd = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size as usize])?;
                 let gdir_last = cd.gran_dir_off as usize + (hdr.ngranules as usize) * size_of::<u32>();
                 let last =
                     u32::from_le_bytes([raw[gdir_last], raw[gdir_last + 1], raw[gdir_last + 2], raw[gdir_last + 3]]);
                 cell_bytes +=
                     if !is_byte_dir { u64::from(last) * (cd.wire_cell_size(layout) as u64) } else { u64::from(last) };
-            }
+                Ok(())
+            });
         }
         agg.dist_bytes += dist_bytes as i64;
         agg.cell_bytes += cell_bytes as i64;
@@ -209,7 +211,12 @@ fn accum_soa_section(rel: &sift_abi::HostRel, part: &CPart, tag: u16, agg: &mut 
         let cd_size = if layout == WireLayout::LegacyV2 { 88u64 } else { 152u64 };
         for k in 0..u64::from(hdr.ncubes) {
             let off = (hdr.cubes_off + k * cd_size) as usize;
-            let Ok(cd) = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size as usize]) else {
+            let mut cd = None;
+            sift_pg_base::pg::frame::global::result(|| {
+                cd = Some(PreaggCubeDesc::decode(layout, &raw[off..off + cd_size as usize])?);
+                Ok(())
+            });
+            let Some(cd) = cd else {
                 continue;
             };
             for g in 0..hdr.ngranules {

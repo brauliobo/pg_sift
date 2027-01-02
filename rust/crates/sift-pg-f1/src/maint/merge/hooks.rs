@@ -166,8 +166,8 @@ pub(crate) fn sift_cpg_mrg_wbuf_decoded_cb(
 pub(crate) fn sift_cpg_mrg_same_tier_cb(pol: &crate::bm25::merge::SiftMergePolicy, entries: &[SiftSegEntry]) -> bool {
     crate::bm25::merge::sift_merge_same_tier(pol, entries)
 }
-pub(crate) fn sift_cpg_mrg_mostly_dead_cb(idx: &HostRel, e: &SiftSegEntry) -> bool {
-    mrg_mostly_dead_rs(idx, e).unwrap_or(false)
+pub(crate) fn sift_cpg_mrg_mostly_dead_cb(idx: &HostRel, e: &SiftSegEntry) -> Result<bool, SiftError> {
+    mrg_mostly_dead_rs(idx, e)
 }
 pub(crate) fn sift_cpg_mrg_rel_info<'a>(relation: &HostRel, cx: &HostMemCtx) -> Result<MergeRelInfoC<'a>, SiftError> {
     let (idx, cx) = (relation.as_ptr(), cx.as_ptr());

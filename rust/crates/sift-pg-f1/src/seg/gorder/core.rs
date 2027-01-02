@@ -127,7 +127,7 @@ pub(crate) fn compact_load(
         d.first,
         keys.then_some(&mut buf.kmin[..mlen]),
         &mut buf.addr[..mlen],
-    );
+    )?;
     if let Some(sh) = shift {
         if keys {
             buf.sh = sh;
@@ -231,7 +231,7 @@ pub(crate) fn gorder_head<'s>(
             first: d.first,
             key: &mut key[..m as usize],
             addr: &mut addr[..m as usize],
-        })
+        })?
     };
     if !ok {
         return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
@@ -262,7 +262,7 @@ pub(crate) fn gord_window(
     let mut raw = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
     seg.read(g.at + u64::from(d.off), &mut raw[..klen8 + alen8])?;
     if !same || buf.cm < e {
-        if !sift_cgord_decode_keys(&raw[..d.klen as usize], m, &mut buf.key[..e as usize]) {
+        if !sift_cgord_decode_keys(&raw[..d.klen as usize], m, &mut buf.key[..e as usize])? {
             return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
         }
         gord_decoded(e);
@@ -290,7 +290,7 @@ pub(crate) fn decode_addrs_chunk(
     buf: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
     let n = a1 as usize;
-    *a0 = sift_cgord_decode_addrs(&ab[..d.alen as usize], d.pad, m, &buf.key[..n], *a0, &mut buf.addr[..n])
+    *a0 = sift_cgord_decode_addrs(&ab[..d.alen as usize], d.pad, m, &buf.key[..n], *a0, &mut buf.addr[..n])?
         .ok_or_else(|| seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")))?;
     Ok(())
 }

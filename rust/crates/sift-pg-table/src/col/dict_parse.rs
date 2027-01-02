@@ -262,8 +262,12 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
         }
         let body = &p[DICT_HEAD..];
         if form_raw == DICT_STRS {
-            let Ok((offs_v, bytes_v)) = decode_strs(body, n, &CAbiHost) else {
-                return ptr::null_mut();
+            let (offs_v, bytes_v) = match decode_strs(body, n, &CAbiHost) {
+                Ok(v) => v,
+                Err(e) => {
+                    sift_pg_base::guard::write_error(err, &e);
+                    return ptr::null_mut();
+                }
             };
             let Some(offsets) = offs_v.get(..=n as usize) else { return ptr::null_mut() };
             let Some(&end) = offsets.last() else { return ptr::null_mut() };

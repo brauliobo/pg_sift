@@ -206,7 +206,7 @@ pub(crate) fn pick_merge_impl(
                 kb * 1024,
                 kc,
                 sift_cpg_mrg_mostly_dead_cb,
-            );
+            )?;
             if min_ok {
                 let all_p = if !kc {
                     true

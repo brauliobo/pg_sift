@@ -185,12 +185,12 @@ fn load_part_marks(r: &mut CompactRanges<'_>, idx: usize) -> Result<(), sift_hos
                     let ngranules = part.ngranules();
                     if !blob.is_null() {
                         let key = &*(&raw const r.keys).cast();
-                        if let Ok(marks) = HeldKeyMarks::open(
+                        let marks = HeldKeyMarks::open(
                             sift_pg_base::guard::opt_slice(blob.cast(), len as usize),
                             key,
                             ngranules,
-                        ) && marks.get().is_some_and(|marks| marks.check().is_ok())
-                        {
+                        )?;
+                        if marks.get().is_some_and(|marks| marks.check().is_ok()) {
                             r.range[idx].marks = marks;
                         }
                     }

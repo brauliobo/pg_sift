@@ -165,8 +165,12 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         owner: NodeOpt<'pg>,
         name: &str,
     ) -> Option<(NodeOpt<'pg>, bool, NodeOpt<'pg>)> {
-        let found = with_cstr(name, |s| run::lookup_cte_name(memo, owner, s)).ok()??;
-        unsafe { Some((borrow_node(found.cte), found.recursive, borrow_node(found.read))) }
+        crate::plan::scope::pg_leaf::scope_pg_call(None, || {
+            let Some(found) = with_cstr(name, |s| run::lookup_cte_name(memo, owner, s))? else {
+                return Ok(None);
+            };
+            unsafe { Ok(Some((borrow_node(found.cte), found.recursive, borrow_node(found.read)))) }
+        })
     }
     fn add_cte_copies(
         &mut self,

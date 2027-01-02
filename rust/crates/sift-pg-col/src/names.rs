@@ -72,7 +72,10 @@ pub fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &SiftNameCha
         let opt_str = |p: *const c_char| (!p.is_null()).then(|| cstr_or_empty(p).to_owned());
         let mut resolve = |schema: Option<&str>, name: &str| {
             let schema = schema.map(cstring_lossy);
-            crate::common::resolve_scope_rel(host, schema.as_deref(), &cstring_lossy(name), NO_LOCK, true).unwrap_or(0)
+            sift_pg_base::pg::frame::global::result_out(0, |out| {
+                *out = crate::common::resolve_scope_rel(host, schema.as_deref(), &cstring_lossy(name), NO_LOCK, true)?;
+                Ok(())
+            })
         };
         let mut quote =
             |ident: &str| sift_flip7_quote_identifier(&cstring_lossy(ident)).to_str().unwrap_or("").to_owned();
@@ -123,7 +126,9 @@ pub fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &SiftNameCha
             }
             NamesMode::ListLookup => {
                 let mut it = CListLookupItem::default();
-                host_result!(access::sift_cm_names_lookup_list(text.as_ptr(), (&raw mut it).cast())).ok()?;
+                sift_pg_base::pg::frame::global::result(|| {
+                    host_result!(access::sift_cm_names_lookup_list(text.as_ptr(), (&raw mut it).cast()))
+                });
                 let mut d = ListLookupItem {
                     list_path: cstr_or_empty(it.list_path).to_owned(),
                     fk: cstr_or_empty(it.fk).to_owned(),

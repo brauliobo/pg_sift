@@ -115,7 +115,13 @@ pub unsafe extern "C" fn sift_scope_map_meas_write(
     out: *mut sift_pg_sys::pg::StringInfoData,
     maps: *const CMapMeasures,
 ) {
-    append_string(unsafe { &mut *out }, sift_rs_scope_map_meas_write(unsafe { maps.as_ref() }));
+    unsafe {
+        let data = sift_pg_base::pg::frame::global::result_out(Vec::new(), |buf| {
+            *buf = sift_rs_scope_map_meas_write(maps.as_ref())?;
+            Ok(())
+        });
+        append_string(&mut *out, data);
+    }
 }
 pub unsafe extern "C" fn sift_scope_base_bins_write(out: *mut sift_pg_sys::pg::StringInfoData, bins: *const CBaseBins) {
     append_string(unsafe { &mut *out }, sift_rs_scope_base_bins_write(unsafe { bins.as_ref() }));

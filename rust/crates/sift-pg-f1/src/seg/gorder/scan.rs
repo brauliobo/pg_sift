@@ -43,7 +43,7 @@ fn gord_keys<'s>(
         let klen8 = align8(d.klen as usize);
         let mut raw = vec![0u8; klen8 + SIFT_COL_PAD];
         seg.read(gr.at + u64::from(d.off), &mut raw[..klen8])?;
-        if !sift_cgord_decode_keys(&raw[..d.klen as usize], m, &mut memo.key[..m as usize]) {
+        if !sift_cgord_decode_keys(&raw[..d.klen as usize], m, &mut memo.key[..m as usize])? {
             return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
         }
         gord_decoded(m);

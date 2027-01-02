@@ -406,7 +406,7 @@ fn point_lookup_only(
             core::ptr::null_mut(),
             (opt_cstr(&idx, 11).unwrap_or_default()).to_bytes(),
         )?;
-        let _ = pg::invalidate(idx.as_ptr().cast());
+        pg::invalidate(idx.as_ptr().cast())?;
         let columns = [tid_cols, ord_cols].map(|p| sift_pg_base::guard::cstr_or_empty(p));
         let whole = query.quals.map_or(ptr::null_mut(), |n| n.as_ptr());
         let info = node_inspect(query.quals);
