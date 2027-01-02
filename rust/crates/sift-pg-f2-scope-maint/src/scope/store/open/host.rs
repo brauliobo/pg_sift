@@ -232,12 +232,8 @@ impl ScopeOpenHost for Opener<'_, '_> {
         let excl_leaf = self.parts()?.excl_leaf;
         Ok(sift_scope_serves_null_filter(self.meta(), excl_leaf))
     }
-    fn pair_edits(&mut self) -> Result<Option<u32>, SiftError> {
-        let sc = &mut *self.sc;
-        let journal = { PairJournal::new(self.read.summaries(), self.read.ord, &sc.meta, self.read.snap) };
-        let edits = unsafe { pg_try_copy(|| journal.edits(self.read.keys, self.read.key_map().as_mut()))? };
-        (sc.changed, sc.nchanged) = edits.unwrap_or_default();
-        Ok(edits.map(|(_, n)| n))
+    crate::scope::store::pg::pg_safe_methods! {
+        pair_edits(&mut self) -> Result<Option<u32>, SiftError> => { let sc = &mut *self.sc; let journal = { PairJournal::new(self.read.summaries(), self.read.ord, &sc.meta, self.read.snap) }; let edits = { pg_try_copy(|| journal.edits(self.read.keys, self.read.key_map().as_mut()))? }; (sc.changed, sc.nchanged) = edits.unwrap_or_default(); Ok(edits.map(|(_, n)| n)) };
     }
     fn stamp_generation(&mut self) -> Result<(), SiftError> {
         let epoch = self.meta().hdr.meta_epoch;
@@ -283,9 +279,9 @@ impl ScopeOpenHost for Opener<'_, '_> {
         // SAFETY: the heap and the storage relation are open.
         let pairs = unsafe {
             let snap = read.snap.as_ptr();
-            let mut pairs = probe_pairs(heap, owner, cfg, snap, read.key_map(), read.keys)?;
+            let mut pairs = probe_pairs(heap, owner, cfg, &*snap, read.key_map().as_mut(), read.keys)?;
             if pairs.is_null() {
-                pairs = load_pairs(heap, owner, cfg, snap, read.key_map(), false)?;
+                pairs = load_pairs(heap, owner, cfg, &*snap, read.key_map().as_mut(), false)?;
             }
             pairs
         };

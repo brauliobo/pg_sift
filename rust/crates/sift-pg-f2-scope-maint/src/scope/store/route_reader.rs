@@ -23,10 +23,8 @@ pub(crate) struct RouteReaderHandle {
 }
 struct RouteReaderRegistry(HashSet<usize>);
 impl Drop for RouteReaderRegistry {
-    fn drop(&mut self) {
-        for addr in self.0.drain() {
-            unsafe { sift_pg_base::guard::drop_raw_box(addr as *mut RouteReaderHandle) };
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        drop(&mut self) => { for addr in self.0.drain() { { sift_pg_base::guard::drop_raw_box(addr as *mut RouteReaderHandle) }; } };
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -47,23 +45,8 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_rs_f2b_route_reader_free(handle: Option<&mut RouteReaderHandle>) => { if let Some(handle) = handle { let raw = ptr::from_mut(handle); let removed = ROUTE_READERS.try_with(|reg| reg.borrow_mut().0.remove(&(raw as usize))).unwrap_or(false); if removed { { sift_pg_base::guard::drop_raw_box(raw) }; } } };
 }
 impl SectionRead for RouteReaderHandle {
-    fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
-        let Self { rel, part, sec, .. } = *self;
-        let read = self.inner.read_range(
-            off,
-            dst,
-            |sec_off, buf| unsafe { read_sec(rel, part, sec, sec_off, buf) },
-            |src, buf| {
-                let mut ok = false;
-                sift_pg_w5b_colz_zstd_decomp(src, buf, &mut ok)?;
-                Ok(ok)
-            },
-            crc32c,
-        );
-        read.map_err(|e| match e {
-            RouteReaderErr::Host(e) => e,
-            RouteReaderErr::Corrupt(msg) => sift_host::SiftError::corrupt_index(msg),
-        })
+    crate::scope::store::pg::pg_safe_methods! {
+        read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> => { let Self { rel, part, sec, .. } = *self; let read = self.inner.read_range( off, dst, |sec_off, buf| { read_sec(rel, part, sec, sec_off, buf) }, |src, buf| { let mut ok = false; sift_pg_w5b_colz_zstd_decomp(src, buf, &mut ok)?; Ok(ok) }, crc32c, ); read.map_err(|e| match e { RouteReaderErr::Host(e) => e, RouteReaderErr::Corrupt(msg) => sift_host::SiftError::corrupt_index(msg), }) };
     }
 }
 pub(crate) fn sift_rs_f2b_route_sort_parts(parts: &mut [CSiftScopeRoutePart]) {

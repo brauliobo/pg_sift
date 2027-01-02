@@ -126,28 +126,8 @@ pub unsafe fn sift_scope_l1_exact_delta(
         moved
     }
 }
-pub(crate) fn sift_rs_f2b_lz4_pack(raw: &[u8], out: &mut crate::cube::abi::StringInfoDataC) -> Result<(), SiftError> {
-    if raw.len() >= MAX_ALLOC_SIZE {
-        return Err(SiftError::limit(
-            "scope summary hot header exceeds size limit",
-            "Use fewer keys per member or cluster the scope.",
-        ));
-    }
-    let mut packed = Vec::new();
-    let mut src = raw;
-    if !raw.is_empty() && colz::available(SIFT_CC_ALG_LZ4) {
-        let cap = colz::bound(SIFT_CC_ALG_LZ4, raw.len());
-        if cap > 0 && cap <= MAX_ALLOC_SIZE {
-            packed.resize(cap, 0);
-            if let Ok(n) = colz::compress(SIFT_CC_ALG_LZ4, 9, raw, &mut packed)
-                && n > 0
-                && n < raw.len()
-            {
-                src = &packed[..n];
-            }
-        }
-    }
-    unsafe { sift_f2b_hook_stringinfo_init_set(ptr::from_mut(out).cast(), src.as_ptr(), src.len() as i32) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_lz4_pack(raw: &[u8], out: &mut crate::cube::abi::StringInfoDataC) -> Result<(), SiftError> => { if raw.len() >= MAX_ALLOC_SIZE { return Err(SiftError::limit( "scope summary hot header exceeds size limit", "Use fewer keys per member or cluster the scope.", )); } let mut packed = Vec::new(); let mut src = raw; if !raw.is_empty() && colz::available(SIFT_CC_ALG_LZ4) { let cap = colz::bound(SIFT_CC_ALG_LZ4, raw.len()); if cap > 0 && cap <= MAX_ALLOC_SIZE { packed.resize(cap, 0); if let Ok(n) = colz::compress(SIFT_CC_ALG_LZ4, 9, raw, &mut packed) && n > 0 && n < raw.len() { src = &packed[..n]; } } } { sift_f2b_hook_stringinfo_init_set(ptr::from_mut(out).cast(), src.as_ptr(), src.len() as i32) } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_scope_chunk_next_reusable_keys(
@@ -224,36 +204,8 @@ crate::scope::store::pg::pg_safe_fns! {
         false
     };
 }
-pub(crate) fn load_old_opt_ents(
-    old: Option<&mut super::tree_types::CScopeChunkReader>,
-    off: u64,
-    len: u64,
-) -> Result<Vec<CScopeOptSubEntry>, sift_host::SiftError> {
-    use crate::scope::store::pg_leaf::ctree_packed_read;
-    let Some(reader) = old.filter(|_| len >= 8) else {
-        return Ok(Vec::new());
-    };
-    let mut word = [0; 4];
-    {
-        ctree_packed_read(reader, off, &mut word)?
-    };
-    if u32::from_le_bytes(word) != SIFT_SCOPE_OPT_VAR_BIT {
-        return Ok(Vec::new());
-    }
-    {
-        ctree_packed_read(reader, off + len - 4, &mut word)?
-    };
-    let count = u32::from_le_bytes(word) as usize;
-    let bytes = count * size_of::<CScopeOptSubEntry>();
-    if count == 0 || bytes as u64 + 8 > len {
-        return Ok(Vec::new());
-    }
-    let mut entries = vec![CScopeOptSubEntry::default(); count];
-    unsafe {
-        let dst = sift_pg_base::guard::opt_slice_mut(entries.as_mut_ptr().cast(), bytes);
-        ctree_packed_read(reader, off + len - 4 - bytes as u64, dst)?;
-    }
-    Ok(entries)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) load_old_opt_ents(old: Option<&mut super::tree_types::CScopeChunkReader>, off: u64, len: u64,) -> Result<Vec<CScopeOptSubEntry>, sift_host::SiftError> => { use crate::scope::store::pg_leaf::ctree_packed_read; let Some(reader) = old.filter(|_| len >= 8) else { return Ok(Vec::new()); }; let mut word = [0; 4]; { ctree_packed_read(reader, off, &mut word)? }; if u32::from_le_bytes(word) != SIFT_SCOPE_OPT_VAR_BIT { return Ok(Vec::new()); } { ctree_packed_read(reader, off + len - 4, &mut word)? }; let count = u32::from_le_bytes(word) as usize; let bytes = count * size_of::<CScopeOptSubEntry>(); if count == 0 || bytes as u64 + 8 > len { return Ok(Vec::new()); } let mut entries = vec![CScopeOptSubEntry::default(); count]; { let dst = sift_pg_base::guard::opt_slice_mut(entries.as_mut_ptr().cast(), bytes); ctree_packed_read(reader, off + len - 4 - bytes as u64, dst)?; } Ok(entries) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_scope_preserve_stream_direct(

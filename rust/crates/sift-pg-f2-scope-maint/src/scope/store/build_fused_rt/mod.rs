@@ -110,7 +110,7 @@ crate::scope::store::pg::pg_safe_fns! {
                     &*heap.as_ptr(),
                     &*index.as_ptr(),
                     cfg,
-                    snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                    snap.ok_or_else(|| sift_host::SiftError::invariant("missing snapshot"))?,
                 )
             });
             crate::pg_result(index.as_ptr(), || sift_pg_w6b_manifest_new_gen(index.as_ptr(), 1, &mut new_gen));

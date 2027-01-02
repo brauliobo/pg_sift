@@ -230,33 +230,6 @@ crate::scope::store::pg::pg_safe_fns! {
         Ok(Some(picked))
     };
 }
-pub fn sift_rs_f2b_added_cells(
-    sc: &ScopeHandle,
-    rows: &[CSiftF2ScopeAdded],
-    leaves: &[i32],
-    cells: &mut [CSiftF2ScopeCell],
-) -> Result<(), sift_host::SiftError> {
-    use crate::f2::consts::SIFT_F2S_SRC_PART;
-    unsafe {
-        let p = &*sc.parts;
-        super::map_cells::read_cells(
-            c"sift scope added cells",
-            rows.iter().map(|r| ((r.src, r.g), r.row)),
-            leaves,
-            cells,
-            |(src, g), mut batch| {
-                if src & SIFT_F2S_SRC_CACHED_SLAB != 0 {
-                    super::over::delta_rt::cached_slab_cells(p, (src & !SIFT_F2S_SRC_CACHED_SLAB) as usize, batch)
-                } else if src & SIFT_F2S_SRC_PART != 0 {
-                    batch.granule(p, &p.slots()[(src & !SIFT_F2S_SRC_PART) as usize], g)
-                } else {
-                    let rb = *(*p.added.get()).bufs.add(src as usize);
-                    for &(idx, row) in batch.rows {
-                        batch.copy_row(&*rb.cast(), row, idx)?;
-                    }
-                    Ok(())
-                }
-            },
-        )
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_f2b_added_cells(sc: &ScopeHandle, rows: &[CSiftF2ScopeAdded], leaves: &[i32], cells: &mut [CSiftF2ScopeCell],) -> Result<(), sift_host::SiftError> => { use crate::f2::consts::SIFT_F2S_SRC_PART; { let p = &*sc.parts; super::map_cells::read_cells( c"sift scope added cells", rows.iter().map(|r| ((r.src, r.g), r.row)), leaves, cells, |(src, g), mut batch| { if src & SIFT_F2S_SRC_CACHED_SLAB != 0 { super::over::delta_rt::cached_slab_cells(p, (src & !SIFT_F2S_SRC_CACHED_SLAB) as usize, batch) } else if src & SIFT_F2S_SRC_PART != 0 { batch.granule(p, &p.slots()[(src & !SIFT_F2S_SRC_PART) as usize], g) } else { let rb = *(*p.added.get()).bufs.add(src as usize); for &(idx, row) in batch.rows { batch.copy_row(&*rb.cast(), row, idx)?; } Ok(()) } }, ) } };
 }

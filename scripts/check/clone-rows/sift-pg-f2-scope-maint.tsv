@@ -95,7 +95,6 @@
 4	fn	dims
 4	fn	dims
 4	fn	dims_mut
-9	fn	drop
 3	fn	em_mem_used
 2	fn	emit_int
 10	fn	emit_key_bin
@@ -149,7 +148,6 @@
 6	fn	put_hops
 13	fn	put_leaf_ext_counts
 7	fn	query_need_mask
-31	fn	reader_sub_read
 2	fn	rec_bins_mut
 4	fn	rollups
 4	fn	rollups_mut
@@ -166,7 +164,6 @@
 3	fn	shape_needs_pcontrib
 3	fn	shape_needs_pcontrib
 3	fn	shape_needs_pcontrib
-9	fn	sift_derived_bound
 4	fn	sift_derived_predicate_end
 10	fn	sift_f2_scope_fuse_finish
 4	fn	sift_f2a_handoff_finish
@@ -178,12 +175,9 @@
 3	fn	sift_hdr_rings
 8	fn	sift_list_lookup_source
 8	fn	sift_lookup_bloom_mask
+66	fn	sift_opt_get_dim_sparse
 19	fn	sift_pck2_overlay_pairmap
-14	fn	sift_pg_part_dict_load
-11	fn	sift_pg_scope_key_datum
-9	fn	sift_pg_scope_object_open
-20	fn	sift_pg_struct_walk_partitions
-8	fn	sift_pg_v3_prebuilt_open
+9	fn	sift_pg_v3_prebuilt_open
 4	fn	sift_pg_w6b_mem_pool_cap
 9	fn	sift_preagg_gran_read_view
 2	fn	sift_preagg_plan_keeps_fact_lists

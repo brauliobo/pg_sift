@@ -93,7 +93,7 @@ crate::scope::store::pg::pg_safe_fns! {
 ) -> Result<(), sift_host::SiftError> => {
         *nattnos_out = 0;
         *ok_out = false;
-        let specs = super::super::probe::scope_specs(index.as_ptr().cast());
+        let specs = super::super::probe::scope_specs(index);
         let mut exprs = ptr::null_mut();
         sift_pg_base::guard::call_host(|err| {
             storage::sift_f2s_pg_relation_get_index_expressions(index.as_ptr().cast(), &raw mut exprs, err)

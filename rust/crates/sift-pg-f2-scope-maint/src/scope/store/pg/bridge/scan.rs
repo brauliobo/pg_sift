@@ -19,28 +19,8 @@ pub(crate) fn sift_pg_scan_granule_done(
         crate::scope::store::build_rt::sift_f2s_granule_done(p, s, gi);
     })
 }
-#[inline]
-pub(crate) fn sift_pg_scan_sibling_preagg_open(
-    heap: &HostRel,
-    rel: &HostRel,
-    store: &mut sift_pg_table::types::CSiftF2Store,
-    cfg: &crate::scope::store::cfg::structs::CScopeCfgFull,
-    excl_leaf: i32,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = ptr::null_mut();
-        crate::scope::store::pg::pg_try_copy(|| {
-            *out = crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_open(
-                Some(heap),
-                Some(rel),
-                ptr::from_mut(store).cast(),
-                ptr::from_ref(cfg).cast(),
-                excl_leaf,
-            )
-            .cast()
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_scan_sibling_preagg_open(heap: &HostRel, rel: &HostRel, store: &mut sift_pg_table::types::CSiftF2Store, cfg: &crate::scope::store::cfg::structs::CScopeCfgFull, excl_leaf: i32, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => { *out = ptr::null_mut(); crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_open(Some(heap), Some(rel), ptr::from_mut(store).cast(), ptr::from_ref(cfg).cast(), excl_leaf).cast() }) };
 }
 #[inline]
 pub(crate) fn sift_pg_scan_build_try_preagg(
@@ -55,44 +35,10 @@ pub(crate) fn sift_pg_scan_build_try_preagg(
     })??;
     Ok(())
 }
-#[inline]
-pub(crate) fn sift_pg_scan_build_on_granule(
-    b: &mut crate::cube::abi::RustScopeBuild,
-    src: &SiftScopeGranSourceC,
-    g: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            crate::f2::cube::api::sift_scope_build_on_granule(b, src, g);
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_build_set_list_cube(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    data: *const c_char,
-    len: u64,
-    mdata: *const c_char,
-    mlen: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            crate::f2::cube::api_build::sift_scope_build_set_list_cube(b.as_mut(), data, len, mdata, mlen);
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w4_build_seed_strs(
-    b: &mut crate::cube::abi::RustScopeBuild,
-    strs: *const *const c_char,
-    lens: *const u32,
-    n: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            crate::f2::cube::api_build::sift_scope_build_seed_strs(b, strs, lens, n);
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_scan_build_on_granule(b: &mut crate::cube::abi::RustScopeBuild, src: &SiftScopeGranSourceC, g: u32) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { crate::f2::cube::api::sift_scope_build_on_granule(b, src, g); });
+    pub(crate) sift_pg_build_set_list_cube(b: &mut crate::cube::abi::RustScopeBuild, data: &[u8], mdata: &[u8]) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { crate::f2::cube::api_build::sift_scope_build_set_list_cube(Some(b), if data.is_empty() { ptr::null() } else { data.as_ptr().cast() }, data.len() as u64, if mdata.is_empty() { ptr::null() } else { mdata.as_ptr().cast() }, mdata.len() as u64); });
+    pub(crate) sift_pg_w4_build_seed_strs(b: &mut crate::cube::abi::RustScopeBuild, strs: &[*const c_char], lens: &[u32]) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { crate::f2::cube::api_build::sift_scope_build_seed_strs(b, strs.as_ptr(), lens.as_ptr(), strs.len().min(lens.len()) as u32); });
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_scope_dirty_fast(meta: &crate::f2::cube::abi::SiftScopeMetaC, edits: &mut SiftScopePairMapC, members: &[i64], dirty_out: &mut *mut SiftScopeDirtyC, nd_out: &mut u32,) -> Result<(), sift_host::SiftError> => { *dirty_out = ptr::null_mut(); *nd_out = 0; crate::scope::store::pg::pg_try_copy(|| { *nd_out = crate::f2::cube::api_io::sift_scope_dirty_fast( meta, edits, members.as_ptr(), members.len() as u32, dirty_out, ) }) };

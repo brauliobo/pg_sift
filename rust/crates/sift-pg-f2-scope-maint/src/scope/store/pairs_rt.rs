@@ -90,64 +90,11 @@ use crate::host::sift_keymap_transient_n;
 crate::scope::store::pg::pg_safe_fns! {
     patch_with(o: &SiftScopePairMapC, ch: &[i64], nw: &mut [SiftScopeMemberKeyC],) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => { let u = sift_rs_f2b_sort_dedup_mkeys(opt_slice_mut(nw.as_mut_ptr().cast(), nw.len()), nw.len() as u32); let mut pm = ptr::null_mut(); sift_rs_f2a_spm_patched(o, ch.as_ptr(), ch.len() as u32, nw.as_ptr(), u, &mut pm)?; Ok(pm) };
 }
-fn obj_from_meta(
-    p: &CScopeParts,
-    live: Option<&SiftScopePairMapC>,
-    probed: bool,
-    ch: &[i64],
-    exact: &mut bool,
-) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
-    let live = live.map_or(ptr::null(), ptr::from_ref);
-    unsafe {
-        let sc = p.cfg();
-        let ow = p.owner().as_ptr();
-        let ms = sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast());
-        *exact = false;
-        if ch.is_empty() {
-            *exact = true;
-            return Ok(live.cast_mut());
-        }
-        if live.is_null() || p.meta.is_null() {
-            return Ok(live.cast_mut());
-        }
-        let (lv, mt) = (&*live, &*p.meta);
-        if !lv.base.is_null()
-            || !lv.probe.is_null()
-            || (mt.pair_ckpt_v2.len() == 0 && mt.member_keys.len() == 0)
-            || (ms && !sift_scope_member_keys_exact(&*p.meta))
-        {
-            return Ok(live.cast_mut());
-        }
-        let mut op: Vec<SiftScopeMemberKeyC> = Vec::new();
-        let mut kb = vec![0i64; 64];
-        for &m_id in ch {
-            let mut nk = 0u32;
-            sift_rs_f2a_scope_member_keys(&*p.meta.cast(), m_id, kb.as_mut_ptr(), kb.len() as u32, &mut nk)?;
-            if (nk as usize) > kb.len() {
-                kb.resize(nk as usize, 0);
-                sift_rs_f2a_scope_member_keys(&*p.meta.cast(), m_id, kb.as_mut_ptr(), nk, &mut nk)?;
-            }
-            for &k in kb.iter().take(nk as usize) {
-                if !probed || sift_rs_f2b_i64_in_sorted(&p.keys, k) {
-                    op.push(SiftScopeMemberKeyC { member: m_id, key: k });
-                }
-            }
-        }
-        let mut flat = sift_rs_f2b_obj_from_meta_flat(
-            opt_slice(lv.member_ids, lv.nmembers as usize),
-            opt_slice(lv.offsets, lv.nmembers as usize + 1),
-            opt_slice(lv.key_ordinals, lv.npairs as usize),
-            opt_slice(lv.scope_keys, lv.nkeys as usize),
-            ch,
-            &op,
-        );
-        let out = sift_spm_build(flat.as_mut_ptr(), flat.len() as u64, ms);
-        *exact = true;
-        Ok(out)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    obj_from_meta(p: &CScopeParts, live: Option<&SiftScopePairMapC>, probed: bool, ch: &[i64], exact: &mut bool,) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => { let live = live.map_or(ptr::null(), ptr::from_ref); { let sc = p.cfg(); let ow = p.owner().as_ptr(); let ms = sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast()); *exact = false; if ch.is_empty() { *exact = true; return Ok(live.cast_mut()); } if live.is_null() || p.meta.is_null() { return Ok(live.cast_mut()); } let (lv, mt) = (&*live, &*p.meta); if !lv.base.is_null() || !lv.probe.is_null() || (mt.pair_ckpt_v2.len() == 0 && mt.member_keys.len() == 0) || (ms && !sift_scope_member_keys_exact(&*p.meta)) { return Ok(live.cast_mut()); } let mut op: Vec<SiftScopeMemberKeyC> = Vec::new(); let mut kb = vec![0i64; 64]; for &m_id in ch { let mut nk = 0u32; sift_rs_f2a_scope_member_keys(&*p.meta.cast(), m_id, kb.as_mut_ptr(), kb.len() as u32, &mut nk)?; if (nk as usize) > kb.len() { kb.resize(nk as usize, 0); sift_rs_f2a_scope_member_keys(&*p.meta.cast(), m_id, kb.as_mut_ptr(), nk, &mut nk)?; } for &k in kb.iter().take(nk as usize) { if !probed || sift_rs_f2b_i64_in_sorted(&p.keys, k) { op.push(SiftScopeMemberKeyC { member: m_id, key: k }); } } } let mut flat = sift_rs_f2b_obj_from_meta_flat( opt_slice(lv.member_ids, lv.nmembers as usize), opt_slice(lv.offsets, lv.nmembers as usize + 1), opt_slice(lv.key_ordinals, lv.npairs as usize), opt_slice(lv.scope_keys, lv.nkeys as usize), ch, &op, ); let out = sift_spm_build(flat.as_mut_ptr(), flat.len() as u64, ms); *exact = true; Ok(out) } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    read_pairs(p: &CScopeParts, pr: &mut bool) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => { let sc = p.cfg(); let (heap, owner) = (&*p.heap, p.owner()); let pairs = probe_pairs(heap, owner, sc, p.snap, p.km, &p.keys)?; *pr = !pairs.is_null(); if *pr { Ok(pairs) } else { load_pairs(heap, owner, sc, p.snap, p.km, false) } };
+    read_pairs(p: &CScopeParts, pr: &mut bool) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => { let sc = p.cfg(); let (heap, owner) = (&*p.heap, p.owner()); let pairs = probe_pairs(heap, owner, sc, &*p.snap, p.km.as_mut(), &p.keys)?; *pr = !pairs.is_null(); if *pr { Ok(pairs) } else { load_pairs(heap, owner, sc, &*p.snap, p.km.as_mut(), false) } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => {
@@ -354,7 +301,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 );
                 if keep_ok && sift_pg_cache_room(need_b) {
                     let mut cx = ptr::null_mut();
-                    sift_pg_cache_create_cx(c"sift cache scope pairs".as_ptr(), &mut cx)?;
+                    sift_pg_cache_create_cx(c"sift cache scope pairs", &mut cx)?;
                     let copy_arr =
                         |bytes: usize, src: *const u8, len_copy: usize| -> Result<*mut c_void, sift_host::SiftError> {
                             let mut eb = SiftErrBuf::default();

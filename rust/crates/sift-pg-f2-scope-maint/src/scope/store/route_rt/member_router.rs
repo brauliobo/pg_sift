@@ -32,70 +32,8 @@ use sift_abi::{HostRel, SiftStatus};
 use sift_f2_scope_store::over_exec::probe_members_against_keys;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
-pub(super) fn router_of(
-    rel: &HostRel,
-    m: &SiftScopeMetaC,
-    mask: &SiftScopeReadMaskC,
-    plan: &CPlanSnapshot,
-) -> *mut CScopeRouter {
-    let mut r_ptr: *mut CScopeRouter = ptr::null_mut();
-    unsafe {
-        pg_rs_call(rel.as_ptr(), |eb| {
-            r_ptr = crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeRouter>(), true, eb).cast();
-            if r_ptr.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            (*r_ptr).mask = *mask;
-            let pts = crate::f2::scope::store::common::host_alloc_cur(
-                (m.hdr.nparts.max(1) as usize) * size_of::<CSiftScopeRoutePart>(),
-                false,
-                eb,
-            );
-            if pts.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            (*r_ptr).parts = pts.cast();
-            SiftStatus::Ok
-        });
-        let r = &mut *r_ptr;
-        let mv = crate::f2::cube::views::MetaView::new(m);
-        let route_parts = opt_slice_mut(r.parts, mv.hdr().nparts as usize);
-        for e in 0..mv.hdr().nparts {
-            let pp = scope_part_at(m, e);
-            if pp.part_gen != 0 {
-                let idx = r.nparts as usize;
-                r.nparts += 1;
-                route_parts[idx] = CSiftScopeRoutePart {
-                    part_gen: pp.part_gen,
-                    base_granule_idx: pp.base_granule_idx,
-                    phys_first: sift_v3_part_phys_first_at(m, e),
-                    ngranules: pp.ngranules,
-                    wanted: sift_rmask_want_span(mask, pp.base_granule_idx, pp.ngranules),
-                    pad: [0; 3],
-                };
-            }
-        }
-        sift_rs_f2b_route_sort_parts(sift_pg_base::guard::opt_slice_mut(r.parts, r.nparts as usize));
-        let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
-        let partitions = plan_v.partitions();
-        for (i, pe) in partitions.iter().enumerate() {
-            if sift_pg_w5b_part_l0_head(Some(rel), core::ptr::from_ref(pe).cast()) != INVALID_BLOCK_NUMBER {
-                r.parts_touched += 1;
-            }
-            let _ = crate::pg_result_val(Some(rel), || {
-                plan_v.visit_parts(&*rel.as_ptr(), i, |pd| {
-                    if sift_scope_router_wants_part(
-                        r_ptr.cast::<sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter>().as_ref(),
-                        pd.part_gen,
-                    ) {
-                        r.parts_touched += 1;
-                    }
-                    core::ops::ControlFlow::Continue::<()>(())
-                })
-            });
-        }
-    }
-    r_ptr
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) router_of(rel: &HostRel, m: &SiftScopeMetaC, mask: &SiftScopeReadMaskC, plan: &CPlanSnapshot,) -> *mut CScopeRouter => { let mut r_ptr: *mut CScopeRouter = ptr::null_mut(); { pg_rs_call(rel.as_ptr(), |eb| { r_ptr = crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeRouter>(), true, eb).cast(); if r_ptr.is_null() { return SiftStatus::ErrOom; } (*r_ptr).mask = *mask; let pts = crate::f2::scope::store::common::host_alloc_cur( (m.hdr.nparts.max(1) as usize) * size_of::<CSiftScopeRoutePart>(), false, eb, ); if pts.is_null() { return SiftStatus::ErrOom; } (*r_ptr).parts = pts.cast(); SiftStatus::Ok }); let r = &mut *r_ptr; let mv = crate::f2::cube::views::MetaView::new(m); let route_parts = opt_slice_mut(r.parts, mv.hdr().nparts as usize); for e in 0..mv.hdr().nparts { let pp = scope_part_at(m, e); if pp.part_gen != 0 { let idx = r.nparts as usize; r.nparts += 1; route_parts[idx] = CSiftScopeRoutePart { part_gen: pp.part_gen, base_granule_idx: pp.base_granule_idx, phys_first: sift_v3_part_phys_first_at(m, e), ngranules: pp.ngranules, wanted: sift_rmask_want_span(mask, pp.base_granule_idx, pp.ngranules), pad: [0; 3], }; } } sift_rs_f2b_route_sort_parts(sift_pg_base::guard::opt_slice_mut(r.parts, r.nparts as usize)); let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan); let partitions = plan_v.partitions(); for (i, pe) in partitions.iter().enumerate() { if sift_pg_w5b_part_l0_head(Some(rel), core::ptr::from_ref(pe).cast()) != INVALID_BLOCK_NUMBER { r.parts_touched += 1; } let _ = crate::pg_result_val(Some(rel), || { plan_v.visit_parts(&*rel.as_ptr(), i, |pd| { if sift_scope_router_wants_part( r_ptr.cast::<sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter>().as_ref(), pd.part_gen, ) { r.parts_touched += 1; } core::ops::ControlFlow::Continue::<()>(()) }) }); } } r_ptr };
 }
 pub(super) fn build_router_with(
     storage_ptr: &CSiftScopeStorage,

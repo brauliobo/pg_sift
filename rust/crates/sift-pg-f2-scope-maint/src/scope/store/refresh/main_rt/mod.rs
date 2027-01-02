@@ -297,7 +297,7 @@ impl RefreshInput<'_> {
                 )
                 .cast();
                 pm = crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || {
-                    super::super::pair_pages_rt::build_pairs(&*heap, &*owner.cast(), &cfg, snap.cast())
+                    super::super::pair_pages_rt::build_pairs(&*heap, &*owner.cast(), &cfg, &*snap.cast())
                 });
             }
             (*pm).from_btree &= self.summary.is_none();
@@ -507,37 +507,8 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_par_maint_ok(storage: &CScopeStorageFull, heap: &sift_abi::HostRel) -> bool => { sift_f2s_par_bg_workers(core::ptr::from_ref(storage).cast(), heap) > 0 };
 }
 impl ScopeBuild<'_> {
-    pub(super) fn rebuild_full(self) -> CSiftManifestScopeRef {
-        unsafe {
-            let storage = self.storage();
-            let (heap, mr) = (self.heap, self.mr);
-            #[cfg(feature = "testing")]
-            let rel = self.rel;
-            let par_run = CF2ScopeRun {
-                workers: sift_pg_w6b_max_par_maint_workers(),
-                concurrent: true,
-                sort_resident: false,
-                maintenance: true,
-                _pad: 0,
-            };
-            let mut cfg: CScopeCfgFull = { ptr::read(self.base) };
-            if cfg.run.is_null() && { sift_f2s_par_maint_ok(&storage, sift_pg_base::pg::held(heap)) } {
-                cfg.run = (&raw const par_run).cast();
-            }
-            let built_ref = { ScopeBuild { base: &cfg, ..self }.build(false) };
-            #[cfg(feature = "testing")]
-            {
-                let name = sift_pg_base::cstr::cstr_lossy(crate::scope::store::pg::sift_pg_rel_name(rel));
-                crate::scope::store::pg_leaf::debug1_str(&format!(
-                    "sift test: rebuilt scope {} in index \"{name}\"",
-                    cfg.ord
-                ));
-            }
-            with_refreshes(|r| r.full += 1);
-            sift_pg_w6b_scope_note(c"full", false);
-            sift_pg_w6a_note_full_build(c"full", mr.n.max(0) as u64);
-            built_ref
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(super) rebuild_full(self) -> CSiftManifestScopeRef => { let storage = self.storage(); let (heap, mr) = (self.heap, self.mr); #[cfg(feature = "testing")] let rel = self.rel; let par_run = CF2ScopeRun { workers: sift_pg_w6b_max_par_maint_workers(), concurrent: true, sort_resident: false, maintenance: true, _pad: 0, }; let mut cfg: CScopeCfgFull = { ptr::read(self.base) }; if cfg.run.is_null() && { sift_f2s_par_maint_ok(&storage, sift_pg_base::pg::held(heap)) } { cfg.run = (&raw const par_run).cast(); } let built_ref = { ScopeBuild { base: &cfg, ..self }.build(false) }; #[cfg(feature = "testing")] { let name = sift_pg_base::cstr::cstr_lossy(crate::scope::store::pg::sift_pg_rel_name(rel)); crate::scope::store::pg_leaf::debug1_str(&format!( "sift test: rebuilt scope {} in index \"{name}\"", cfg.ord )); } with_refreshes(|r| r.full += 1); sift_pg_w6b_scope_note(c"full", false); sift_pg_w6a_note_full_build(c"full", mr.n.max(0) as u64); built_ref };
     }
 }
 crate::scope::store::pg::pg_safe_fns! {

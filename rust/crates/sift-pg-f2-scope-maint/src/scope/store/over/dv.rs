@@ -27,33 +27,8 @@ use crate::scope::store::query_rt::{
     sift_pg_over_overlay_cap, sift_pg_over_prime_slots as sift_f2b_hook_gone_prime_batch,
 };
 /* ---- 1. over_dv_delta.c ---- */
-pub(crate) fn sift_rs_f2b_decode_dv_granules(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: &CScopeSlot,
-    dv: &CScopeDv,
-    need: CSiftScopeNeedMask,
-    prefix: Option<&CScopeDvDeltaEntry>,
-    total: u32,
-    out: &mut CScopeDvDeltaEntry,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let prefix_slice =
-            prefix.map_or(&[][..], |pr| sift_pg_base::guard::opt_slice(pr.selected, pr.nselected as usize));
-        let cap = (total as usize).min(8192);
-        let mut missing: Vec<u16> = Vec::with_capacity(cap);
-        let mut matches: Vec<i32> = Vec::with_capacity(cap);
-        let (mut p_sel, mut p_dec) = (0usize, 0u32);
-        for dirty in sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) {
-            let g = dirty.granule_id;
-            let row_slice = pg_try_copy(|| sift_f2s_granule_gone(p, s, g))?;
-            dv_match_prefix_granule(g, row_slice, prefix_slice, &mut p_sel, &mut p_dec, &mut matches, &mut missing);
-            if !missing.is_empty() && xs_on() {
-                (*sift_scope_xs.as_ptr()).dv_rows_decoded += missing.len() as u64;
-            }
-            sift_f2b_hook_dv_apply_granule(p, s, g, need, prefix, row_slice, &matches, &missing, out)?;
-        }
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_decode_dv_granules(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, dv: &CScopeDv, need: CSiftScopeNeedMask, prefix: Option<&CScopeDvDeltaEntry>, total: u32, out: &mut CScopeDvDeltaEntry,) -> Result<(), sift_host::SiftError> => { let prefix_slice = prefix.map_or(&[][..], |pr| sift_pg_base::guard::opt_slice(pr.selected, pr.nselected as usize)); let cap = (total as usize).min(8192); let mut missing: Vec<u16> = Vec::with_capacity(cap); let mut matches: Vec<i32> = Vec::with_capacity(cap); let (mut p_sel, mut p_dec) = (0usize, 0u32); for dirty in sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) { let g = dirty.granule_id; let row_slice = pg_try_copy(|| sift_f2s_granule_gone(p, s, g))?; dv_match_prefix_granule(g, row_slice, prefix_slice, &mut p_sel, &mut p_dec, &mut matches, &mut missing); if !missing.is_empty() && xs_on() { (*sift_scope_xs.as_ptr()).dv_rows_decoded += missing.len() as u64; } sift_f2b_hook_dv_apply_granule(p, s, g, need, prefix, row_slice, &matches, &missing, out)?; } Ok(()) };
 }
 /* ---- 2. over_dv.c ---- */
 #[inline]
@@ -101,39 +76,8 @@ fn gone_cover(p: &CScopeParts, span: CSiftScopeSpan) -> Result<(), sift_host::Si
     p.gone_span.set(span_union(p.gone_span.get(), span));
     gone_open(p)
 }
-fn cache_has_key_span(
-    p: &crate::scope::store::structs::CScopeParts,
-    key: i64,
-    span: CSiftScopeSpan,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if span.all {
-            let all = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
-            return Ok(crate::scope::store::over::probe_cache::sift_f2s_gone_cache_has(p, key, all));
-        }
-        let lo_m = scope_month_of(span.lo);
-        let hi_m = scope_month_of(if span.hi_open { i64::MAX } else { span.hi - 1 });
-        let (lo_first, hi_end) = (scope_month_first(lo_m), scope_month_end(hi_m));
-        if span.lo == lo_first
-            && (span.hi_open || (span.hi < i64::MAX && span.hi == hi_end))
-            && (i64::from(hi_m) - i64::from(lo_m)) < 64
-        {
-            for m in lo_m..=hi_m {
-                if !crate::scope::store::over::probe_cache::sift_f2s_gone_cache_has(p, key, span_month(m)) {
-                    return Ok(false);
-                }
-            }
-            return Ok(true);
-        }
-        let Some(meta) = p.meta.as_ref() else { return Ok(false) };
-        let Some(months) = gone_months(meta, key)? else { return Ok(true) };
-        Ok(!months.is_empty()
-            && months
-                .iter()
-                .map(|b| b.month_id)
-                .filter(|m| (lo_m..=hi_m).contains(m))
-                .all(|m| super::probe_cache::sift_f2s_gone_cache_has(p, key, span_month(m))))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    cache_has_key_span(p: &crate::scope::store::structs::CScopeParts, key: i64, span: CSiftScopeSpan,) -> Result<bool, sift_host::SiftError> => { if span.all { let all = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] }; return Ok(crate::scope::store::over::probe_cache::sift_f2s_gone_cache_has(p, key, all)); } let lo_m = scope_month_of(span.lo); let hi_m = scope_month_of(if span.hi_open { i64::MAX } else { span.hi - 1 }); let (lo_first, hi_end) = (scope_month_first(lo_m), scope_month_end(hi_m)); if span.lo == lo_first && (span.hi_open || (span.hi < i64::MAX && span.hi == hi_end)) && (i64::from(hi_m) - i64::from(lo_m)) < 64 { for m in lo_m..=hi_m { if !crate::scope::store::over::probe_cache::sift_f2s_gone_cache_has(p, key, span_month(m)) { return Ok(false); } } return Ok(true); } let Some(meta) = p.meta.as_ref() else { return Ok(false) }; let Some(months) = gone_months(meta, key)? else { return Ok(true) }; Ok(!months.is_empty() && months .iter() .map(|b| b.month_id) .filter(|m| (lo_m..=hi_m).contains(m)) .all(|m| super::probe_cache::sift_f2s_gone_cache_has(p, key, span_month(m)))) };
 }
 fn cache_covers_exclusions(
     p: &crate::scope::store::structs::CScopeParts,
@@ -179,34 +123,8 @@ impl ScopeHandle {
         prepare_gone(p, span)
     }
 }
-pub fn sift_rs_f2b_gone_sink(
-    p: &crate::scope::store::structs::CScopeParts,
-    scope_key: i64,
-    span: CSiftScopeSpan,
-    sink: &mut CSiftF2sSink,
-) -> Result<i32, sift_host::SiftError> {
-    unsafe {
-        if !p.gone_read.get() {
-            let dv_ok = {
-                let mut __ho_val = false;
-                let output = &mut __ho_val;
-                (sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, output)).map(|()| __ho_val)
-            }?;
-            if dv_ok {
-                return Ok(SIFT_GONE_ROWS);
-            }
-        }
-        sink.reset()?;
-        gone_cover(p, span)?;
-        if p.gone_many.get() {
-            return Ok(SIFT_GONE_ABORT as i32);
-        }
-        let gone = p.gone.get();
-        if !gone.is_null() {
-            sift_rs_f2b_rowset_sink(p, &*gone.cast(), scope_key, span, sink)?;
-        }
-        Ok(SIFT_GONE_ROWS)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_f2b_gone_sink(p: &crate::scope::store::structs::CScopeParts, scope_key: i64, span: CSiftScopeSpan, sink: &mut CSiftF2sSink,) -> Result<i32, sift_host::SiftError> => { if !p.gone_read.get() { let dv_ok = { let mut __ho_val = false; let output = &mut __ho_val; (sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, output)).map(|()| __ho_val) }?; if dv_ok { return Ok(SIFT_GONE_ROWS); } } sink.reset()?; gone_cover(p, span)?; if p.gone_many.get() { return Ok(SIFT_GONE_ABORT as i32); } let gone = p.gone.get(); if !gone.is_null() { sift_rs_f2b_rowset_sink(p, &*gone.cast(), scope_key, span, sink)?; } Ok(SIFT_GONE_ROWS) };
 }
 fn gone_one(
     p: &crate::scope::store::structs::CScopeParts,

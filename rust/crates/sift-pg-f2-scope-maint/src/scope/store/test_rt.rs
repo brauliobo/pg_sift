@@ -66,135 +66,14 @@ crate::scope::store::pg::pg_safe_fns! {
     si_append(d: &mut StringInfoDataC, bytes: &[u8]) => { if !bytes.is_empty() { { crate::pg_try_fn(core::ptr::null_mut(), || { sift_pg_base::string_info::append(core::ptr::from_mut(d).cast(), bytes) }) }; } };
     put_cube(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScopeL2RootC, month: i32) => { let mut c = SiftScopeCubeAccC::default(); if !(sift_scope_key_cube(m, r, month, &mut c)) { return; } si_append(d, &month.to_ne_bytes()); sift_scube_write(d, &c); sift_scube_free(&mut c); };
 }
-fn put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScopeL2RootC) {
-    unsafe {
-        let nref = sift_scope_key_refs(m, r, ptr::null_mut());
-        let nb = if sift_scope_monthmap_ngranules(m, r) == 0 { 0 } else { sift_scope_monthmap_nmonths(m, r) };
-        let mut refs: Vec<SiftScopeGranRefC> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nref.max(1) as usize];
-        let mut bk: Vec<SiftScopeMonthBucketC> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nb.max(1) as usize];
-        let mut ords = vec![0u32; nref.max(1) as usize];
-        let mut g = Vec::<u64>::new();
-        let _ = sift_scope_key_refs(m, r, refs.as_mut_ptr());
-        let got_nb = if nb == 0 { 0 } else { sift_scope_monthmap_buckets(m, r, &mut bk, nb) };
-        for i in 0..got_nb as usize {
-            let ng = sift_scope_monthmap_bucket_granules(m, r, &bk[i], &mut ords, nref);
-            for j in 0..ng as usize {
-                let ord = ords[j];
-                if ord < nref {
-                    g.push(((bk[i].month_id as u32 as u64) << 32) | u64::from(refs[ord as usize].global_granule_idx));
-                }
-            }
-        }
-        g.sort_unstable();
-        if g.len() > 1 {
-            let bytes = sift_pg_base::guard::opt_slice(g.as_ptr().cast::<u8>(), g.len() * size_of::<u64>());
-            si_append(d, bytes);
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScopeL2RootC) => { let nref = sift_scope_key_refs(m, r, ptr::null_mut()); let nb = if sift_scope_monthmap_ngranules(m, r) == 0 { 0 } else { sift_scope_monthmap_nmonths(m, r) }; let mut refs: Vec<SiftScopeGranRefC> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nref.max(1) as usize]; let mut bk: Vec<SiftScopeMonthBucketC> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nb.max(1) as usize]; let mut ords = vec![0u32; nref.max(1) as usize]; let mut g = Vec::<u64>::new(); let _ = sift_scope_key_refs(m, r, refs.as_mut_ptr()); let got_nb = if nb == 0 { 0 } else { sift_scope_monthmap_buckets(m, r, &mut bk, nb) }; for i in 0..got_nb as usize { let ng = sift_scope_monthmap_bucket_granules(m, r, &bk[i], &mut ords, nref); for j in 0..ng as usize { let ord = ords[j]; if ord < nref { g.push(((bk[i].month_id as u32 as u64) << 32) | u64::from(refs[ord as usize].global_granule_idx)); } } } g.sort_unstable(); if g.len() > 1 { let bytes = sift_pg_base::guard::opt_slice(g.as_ptr().cast::<u8>(), g.len() * size_of::<u64>()); si_append(d, bytes); } };
 }
-fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
-    unsafe {
-        let r = &scope_root_at(m, k);
-        let mut v3_months = ptr::null_mut();
-        let nm = if (r.flags & SIFT_L2_PART_LOCAL) != 0 {
-            sift_v3_key_months(m, k, &mut v3_months)
-        } else {
-            u32::from(r.nmonths)
-        };
-        let mask_flags = r.flags
-            & !(SIFT_L2_SINGLE_L1
-                | SIFT_L2_HAS_MONTHMAP
-                | SIFT_L2_PART_LOCAL
-                | SIFT_L2_HAS_MONTHS
-                | SIFT_L2_REL_OFF
-                | SIFT_L2_CELL_REL);
-        let hdr = format!("{} {} {} {} {} {:x}|", r.scope_key, r.row_count, r.time_min, r.time_max, nm, mask_flags);
-        si_append(d, hdr.as_bytes());
-        put_cube(d, m, r, SIFT_SCOPE_NO_MONTH);
-        for i in 0..nm as usize {
-            let mid = if !v3_months.is_null() {
-                *v3_months.add(i)
-            } else {
-                let mut cell = SiftScopeMonthCellC::default();
-                let off = sift_f2a_l2_month_dir_off(r) + (i * size_of::<SiftScopeMonthCellC>()) as u64;
-                sift_scope_bytes_read(
-                    m.l2.get(),
-                    off,
-                    sift_pg_base::guard::opt_slice_mut((&raw mut cell).cast(), size_of::<SiftScopeMonthCellC>()),
-                );
-                cell.month_id
-            };
-            put_cube(d, m, r, mid);
-            let mut c = SiftScopeCubeAccC::default();
-            if sift_scope_key_year_cube(m, k, sift_scope_year_of(mid), true, &mut c) {
-                sift_scube_write(d, &c);
-                sift_scube_free(&mut c);
-            }
-        }
-        if !v3_months.is_null() {
-            crate::c::sift_host_free(v3_months);
-        }
-        if m.hdr.time_leaf >= 0 {
-            let mut c = SiftScopeCubeAccC::default();
-            if sift_scope_key_dayrange_cube(m, k, i32::MIN / 2, i32::MAX / 2, &mut c) {
-                sift_scube_write(d, &c);
-                sift_scube_free(&mut c);
-            } else if (r.flags & SIFT_L2_PART_LOCAL) != 0 && sift_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, &mut c) {
-                sift_scube_free_tables(&mut c);
-                c.shape.ndims = 0;
-                c.shape.nrollups = 0;
-                c.shape.ndsets = 0;
-                c.shape.dim_bins = false;
-                sift_scube_write(d, &c);
-                sift_scube_free(&mut c);
-            }
-        }
-        for ring in 0..u32::from(m.ntopk_rings) {
-            let mut e: [SiftScopeNewestC; 64] = sift_pg_base::zero::FromZeros::new_zeroed();
-            let n = if sift_scope_ring_present(&*core::ptr::from_ref(m), &*r, ring) {
-                sift_scope_topk_get_ring(m, r, ring, &mut e)
-            } else {
-                0
-            };
-            let partial = i32::from(n > 0 && sift_scope_ring_partial(&*r, ring));
-            let emask = sift_scope_ring_excl_mask(m, r, ring);
-            let s = format!("r{ring}:{n}:{partial}:{emask:x}|");
-            si_append(d, s.as_bytes());
-            if n > 0 {
-                let bytes =
-                    sift_pg_base::guard::opt_slice(e.as_ptr().cast::<u8>(), n as usize * size_of::<SiftScopeNewestC>());
-                si_append(d, bytes);
-            }
-        }
-        put_month_granules(d, m, r);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) => { let r = &scope_root_at(m, k); let mut v3_months = ptr::null_mut(); let nm = if (r.flags & SIFT_L2_PART_LOCAL) != 0 { sift_v3_key_months(m, k, &mut v3_months) } else { u32::from(r.nmonths) }; let mask_flags = r.flags & !(SIFT_L2_SINGLE_L1 | SIFT_L2_HAS_MONTHMAP | SIFT_L2_PART_LOCAL | SIFT_L2_HAS_MONTHS | SIFT_L2_REL_OFF | SIFT_L2_CELL_REL); let hdr = format!("{} {} {} {} {} {:x}|", r.scope_key, r.row_count, r.time_min, r.time_max, nm, mask_flags); si_append(d, hdr.as_bytes()); put_cube(d, m, r, SIFT_SCOPE_NO_MONTH); for i in 0..nm as usize { let mid = if !v3_months.is_null() { *v3_months.add(i) } else { let mut cell = SiftScopeMonthCellC::default(); let off = sift_f2a_l2_month_dir_off(r) + (i * size_of::<SiftScopeMonthCellC>()) as u64; sift_scope_bytes_read( m.l2.get(), off, sift_pg_base::guard::opt_slice_mut((&raw mut cell).cast(), size_of::<SiftScopeMonthCellC>()), ); cell.month_id }; put_cube(d, m, r, mid); let mut c = SiftScopeCubeAccC::default(); if sift_scope_key_year_cube(m, k, sift_scope_year_of(mid), true, &mut c) { sift_scube_write(d, &c); sift_scube_free(&mut c); } } if !v3_months.is_null() { crate::c::sift_host_free(v3_months); } if m.hdr.time_leaf >= 0 { let mut c = SiftScopeCubeAccC::default(); if sift_scope_key_dayrange_cube(m, k, i32::MIN / 2, i32::MAX / 2, &mut c) { sift_scube_write(d, &c); sift_scube_free(&mut c); } else if (r.flags & SIFT_L2_PART_LOCAL) != 0 && sift_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, &mut c) { sift_scube_free_tables(&mut c); c.shape.ndims = 0; c.shape.nrollups = 0; c.shape.ndsets = 0; c.shape.dim_bins = false; sift_scube_write(d, &c); sift_scube_free(&mut c); } } for ring in 0..u32::from(m.ntopk_rings) { let mut e: [SiftScopeNewestC; 64] = sift_pg_base::zero::FromZeros::new_zeroed(); let n = if sift_scope_ring_present(&*core::ptr::from_ref(m), &*r, ring) { sift_scope_topk_get_ring(m, r, ring, &mut e) } else { 0 }; let partial = i32::from(n > 0 && sift_scope_ring_partial(&*r, ring)); let emask = sift_scope_ring_excl_mask(m, r, ring); let s = format!("r{ring}:{n}:{partial}:{emask:x}|"); si_append(d, s.as_bytes()); if n > 0 { let bytes = sift_pg_base::guard::opt_slice(e.as_ptr().cast::<u8>(), n as usize * size_of::<SiftScopeNewestC>()); si_append(d, bytes); } } put_month_granules(d, m, r); };
 }
-pub(crate) fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: &mut [c_char; 33]) {
-    unsafe {
-        let m = &*m_ptr;
-        let mut d: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
-        pg_global::result(|| sift_pg_stringinfo_init((&raw mut d).cast()));
-        let flags = m.hdr.flags
-            & !(SIFT_SMETA_OFF64
-                | SIFT_SMETA_L0_OFF64
-                | SIFT_SMETA_L1_OFF64
-                | SIFT_SMETA_LIST_CUBE
-                | SIFT_SMETA_MEMBER_LIST_CUBE);
-        let head = format!("{} {:x} {} {} {}|", m.hdr.nkeys, flags, m.hdr.total_granules, m.hdr.nparts, m.ntopk_rings);
-        si_append(&mut d, head.as_bytes());
-        for k in 0..m.hdr.nkeys {
-            put_key_digest(&mut d, m, k);
-        }
-        for sec in [&m.ent_route, &m.member_keys, &m.pair_ckpt_v2, &m.entity_month] {
-            if sec.len() > 0 {
-                let mut buf = vec![0u8; sec.len() as usize];
-                sift_scope_bytes_read((*sec).get(), 0, &mut buf);
-                si_append(&mut d, &buf);
-            }
-        }
-        let bytes = sift_pg_base::guard::opt_slice(d.data.cast::<u8>(), d.len as usize);
-        crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w6a_md5_hex(bytes, hex_out));
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: &mut [c_char; 33]) => { let m = &*m_ptr; let mut d: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed(); pg_global::result(|| sift_pg_stringinfo_init((&raw mut d).cast())); let flags = m.hdr.flags & !(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_LIST_CUBE | SIFT_SMETA_MEMBER_LIST_CUBE); let head = format!("{} {:x} {} {} {}|", m.hdr.nkeys, flags, m.hdr.total_granules, m.hdr.nparts, m.ntopk_rings); si_append(&mut d, head.as_bytes()); for k in 0..m.hdr.nkeys { put_key_digest(&mut d, m, k); } for sec in [&m.ent_route, &m.member_keys, &m.pair_ckpt_v2, &m.entity_month] { if sec.len() > 0 { let mut buf = vec![0u8; sec.len() as usize]; sift_scope_bytes_read((*sec).get(), 0, &mut buf); si_append(&mut d, &buf); } } let bytes = sift_pg_base::guard::opt_slice(d.data.cast::<u8>(), d.len as usize); crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w6a_md5_hex(bytes, hex_out)); };
 }
 pub(crate) fn sift_rs_f2b_test_info_fmt(sc: &ScopeHandle, out: &mut StringInfoDataC) {
     unsafe {
@@ -512,71 +391,12 @@ pub(crate) fn sift_rs_f2b_test_v3_info(m_ptr: &SiftScopeMetaC, out_i64: &mut [i6
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_rs_f2b_test_meta_linear(cx: &sift_abi::HostMemCtx, snap: &sift_abi::HostSnap, nparts: i32, ok_out: &mut bool,) => { *ok_out = crate::pg_result_val(None, || meta_linear(cx, snap, nparts.max(0) as usize)); };
 }
-fn meta_linear(cx: &sift_abi::HostMemCtx, snap: &sift_abi::HostSnap, n: usize) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let _cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
-        let chunk = super::common::host_palloc(size_of::<CScopeParts>(), true)?;
-        let parts = chunk.cast::<CScopeParts>();
-        (*parts).cx = cx.as_ptr();
-        let bridge = BridgeRead::of(&*parts);
-        let mut entries: Vec<crate::shared::CSiftPartitionEntry> = new_zeroed_vec(n);
-        let mut tails: Vec<crate::shared::CSiftPartTailView> = new_zeroed_vec(n);
-        let mut slots: Vec<CScopeSlot> = new_zeroed_vec(n);
-        let part_gen = |i: usize| i as u64 + 100;
-        for i in 0..n {
-            entries[i].part_id = (i as u64 + 1) * 7;
-            tails[i].pd_head = if i & 1 != 0 { i as u32 + 10 } else { INVALID_BLOCK_NUMBER };
-            slots[i].part_id = entries[i].part_id;
-            slots[i].part_gen = part_gen(i);
-            slots[i].d.part_gen = part_gen(i);
-        }
-        let mut plan: CPlanSnapshot = sift_pg_base::zero::FromZeros::new_zeroed();
-        plan.set_partitions(&entries);
-        plan.set_tails(Some(&tails));
-        (*parts).s = slots.as_mut_ptr();
-        (*parts).n.set(n as i32);
-        (*parts).cap = n as i32;
-        (*parts).snap = snap.as_ptr();
-        super::pg::pg_try_copy(|| {
-            super::slot_meta_rt::sift_f2s_stored_visibility(&mut *parts, &plan);
-        })?;
-        bridge.mark_replacements((0..n).map(part_gen))?;
-        for (i, slot) in slots.iter().enumerate() {
-            let placed = slot.partition.get() == i as i32 && slot.px_lazy.get() == (i & 1 != 0);
-            let marked = bridge.is_replacement(part_gen(i));
-            if !placed || !marked || bridge.is_replacement(part_gen(i) + 2_000_000) {
-                return Ok(false);
-            }
-            let mut desc: crate::shared::SiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-            desc.part_gen = part_gen(i) + 1_000_000;
-            let part_id = entries[i].part_id;
-            bridge.mark_unnamed(UnnamedPart { desc, part_id, dead: ptr::null() })?;
-        }
-        Ok(bridge.unnamed().count() == n)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    meta_linear(cx: &sift_abi::HostMemCtx, snap: &sift_abi::HostSnap, n: usize) -> Result<bool, sift_host::SiftError> => { let _cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()); let chunk = super::common::host_palloc(size_of::<CScopeParts>(), true)?; let parts = chunk.cast::<CScopeParts>(); (*parts).cx = cx.as_ptr(); let bridge = BridgeRead::of(&*parts); let mut entries: Vec<crate::shared::CSiftPartitionEntry> = new_zeroed_vec(n); let mut tails: Vec<crate::shared::CSiftPartTailView> = new_zeroed_vec(n); let mut slots: Vec<CScopeSlot> = new_zeroed_vec(n); let part_gen = |i: usize| i as u64 + 100; for i in 0..n { entries[i].part_id = (i as u64 + 1) * 7; tails[i].pd_head = if i & 1 != 0 { i as u32 + 10 } else { INVALID_BLOCK_NUMBER }; slots[i].part_id = entries[i].part_id; slots[i].part_gen = part_gen(i); slots[i].d.part_gen = part_gen(i); } let mut plan: CPlanSnapshot = sift_pg_base::zero::FromZeros::new_zeroed(); plan.set_partitions(&entries); plan.set_tails(Some(&tails)); (*parts).s = slots.as_mut_ptr(); (*parts).n.set(n as i32); (*parts).cap = n as i32; (*parts).snap = snap.as_ptr(); super::pg::pg_try_copy(|| { super::slot_meta_rt::sift_f2s_stored_visibility(&mut *parts, &plan); })?; bridge.mark_replacements((0..n).map(part_gen))?; for (i, slot) in slots.iter().enumerate() { let placed = slot.partition.get() == i as i32 && slot.px_lazy.get() == (i & 1 != 0); let marked = bridge.is_replacement(part_gen(i)); if !placed || !marked || bridge.is_replacement(part_gen(i) + 2_000_000) { return Ok(false); } let mut desc: crate::shared::SiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed(); desc.part_gen = part_gen(i) + 1_000_000; let part_id = entries[i].part_id; bridge.mark_unnamed(UnnamedPart { desc, part_id, dead: ptr::null() })?; } Ok(bridge.unnamed().count() == n) };
 }
 fn new_zeroed_vec<T: sift_pg_base::zero::FromZeros>(n: usize) -> Vec<T> {
     (0..n).map(|_| T::new_zeroed()).collect()
 }
-fn open_store_and_cfg(
-    storage: &CScopeStorageFull,
-    options_ptr: &CScopeOptions,
-) -> (*mut sift_pg_table::types::CSiftF2Store, CScopeCfgFull) {
-    let mut store = ptr::null_mut();
-    let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe {
-        crate::pg_result(storage.base.cast(), || {
-            sift_pg_f2_store_open(storage.base.cast::<sift_abi::HostRel>().as_ref(), &mut store)
-        });
-        let _ = sift_f2s_cfg_options_rs(
-            storage.base.cast::<sift_abi::HostRel>().as_ref(),
-            &*store.cast(),
-            0,
-            options_ptr,
-            &mut cfg,
-            false,
-        );
-        cfg.summary = (*storage.summaries.cast::<sift_abi::HostRel>()).locator();
-    }
-    (store, cfg)
+crate::scope::store::pg::pg_safe_fns! {
+    open_store_and_cfg(storage: &CScopeStorageFull, options_ptr: &CScopeOptions,) -> (*mut sift_pg_table::types::CSiftF2Store, CScopeCfgFull) => { let mut store = ptr::null_mut(); let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed(); { crate::pg_result(storage.base.cast(), || { sift_pg_f2_store_open(storage.base.cast::<sift_abi::HostRel>().as_ref(), &mut store) }); let _ = sift_f2s_cfg_options_rs( storage.base.cast::<sift_abi::HostRel>().as_ref(), &*store.cast(), 0, options_ptr, &mut cfg, false, ); cfg.summary = (*storage.summaries.cast::<sift_abi::HostRel>()).locator(); } (store, cfg) };
 }

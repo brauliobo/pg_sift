@@ -161,25 +161,8 @@ pub(super) fn with_locked_stripe<R>(
     sift_pg_w6a_bridge_unlock(si, false);
     res
 }
-pub(super) fn consumer_slot_update(slot: i32, set_ver: bool, snap_version: u64) {
-    if slot < 0 {
-        return;
-    }
-    let s = bridge_get(false);
-    if s.is_null() {
-        return;
-    }
-    let (si, idx, pid) = slot_stripe_pid(slot, SIFT_BRIDGE_CONSUMER_SLOTS);
-    with_locked_stripe(unsafe { &mut *s }, si, true, |st| {
-        let c = &mut st.consumers[idx];
-        if c.in_use && c.owner_pid == pid {
-            if set_ver {
-                c.snap_version = snap_version;
-            } else {
-                c.in_use = false;
-            }
-        }
-    });
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) consumer_slot_update(slot: i32, set_ver: bool, snap_version: u64) => { if slot < 0 { return; } let s = bridge_get(false); if s.is_null() { return; } let (si, idx, pid) = slot_stripe_pid(slot, SIFT_BRIDGE_CONSUMER_SLOTS); with_locked_stripe({ &mut *s }, si, true, |st| { let c = &mut st.consumers[idx]; if c.in_use && c.owner_pid == pid { if set_ver { c.snap_version = snap_version; } else { c.in_use = false; } } }); };
 }
 pub(super) fn slot_stripe_pid(slot: i32, per_stripe: usize) -> (i32, usize, i32) {
     let (mut pid, mut procno) = (0i32, 0i32);
@@ -357,34 +340,8 @@ pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
         }
     }
 }
-pub(crate) fn sift_f2s_lineage_consumer_begin(base: Option<&sift_abi::HostRel>, index_oid: u32) -> i32 {
-    let s = bridge_get(true);
-    if s.is_null() {
-        return -1;
-    }
-    let Some(base) = base else { return -1 };
-    let loc = base.locator();
-    let (mut pid, mut procno) = (0i32, 0i32);
-    sift_pg_w6a_proc_self(&mut pid, &mut procno);
-    let (si, st_ptr) = unsafe { bridge_lock_stripe(&mut *s, loc) };
-    let st = st_ptr;
-    let mut slot = -1i32;
-    for i in 0..SIFT_BRIDGE_CONSUMER_SLOTS {
-        if !st.consumers[i].in_use {
-            st.consumers[i] = BridgeConsumer {
-                in_use: true,
-                owner_pid: pid,
-                owner_procno: procno,
-                base_loc: loc,
-                index_oid,
-                snap_version: 0,
-            };
-            slot = si * SIFT_BRIDGE_CONSUMER_SLOTS as i32 + i as i32;
-            break;
-        }
-    }
-    sift_pg_w6a_bridge_unlock(si, false);
-    slot
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_lineage_consumer_begin(base: Option<&sift_abi::HostRel>, index_oid: u32) -> i32 => { let s = bridge_get(true); if s.is_null() { return -1; } let Some(base) = base else { return -1 }; let loc = base.locator(); let (mut pid, mut procno) = (0i32, 0i32); sift_pg_w6a_proc_self(&mut pid, &mut procno); let (si, st_ptr) = { bridge_lock_stripe(&mut *s, loc) }; let st = st_ptr; let mut slot = -1i32; for i in 0..SIFT_BRIDGE_CONSUMER_SLOTS { if !st.consumers[i].in_use { st.consumers[i] = BridgeConsumer { in_use: true, owner_pid: pid, owner_procno: procno, base_loc: loc, index_oid, snap_version: 0, }; slot = si * SIFT_BRIDGE_CONSUMER_SLOTS as i32 + i as i32; break; } } sift_pg_w6a_bridge_unlock(si, false); slot };
 }
 pub(crate) fn sift_f2s_lineage_consumer_set_version(slot: i32, snap_version: u64) {
     consumer_slot_update(slot, true, snap_version);

@@ -319,65 +319,8 @@ crate::scope::store::pg::pg_safe_fns! {
         Ok(Some(want))
     };
 }
-pub(crate) fn members_cubes_try_em_or_route(
-    p: &crate::scope::store::structs::CScopeParts,
-    mems: &[i64],
-    span: CSiftScopeSpan,
-    out: &mut [SiftScopeCubeAccC],
-    has: &mut [bool],
-    handled_out: &mut bool,
-    ws_out: &mut Vec<bool>,
-) -> Result<bool, sift_host::SiftError> {
-    let mut has_ws = false;
-    unsafe {
-        *handled_out = false;
-        if mems.len() > F2B_BM as usize {
-            return sift_pg_invariant_fail(c"scope entity: batch exceeds limit".as_ptr()).map(|()| false);
-        }
-        if mems.is_empty() {
-            *handled_out = true;
-            return Ok(has_ws);
-        }
-        let sc = p.cfg();
-        if !p.any_dirty
-            && !p.meta.is_null()
-            && ((*p.meta).hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0
-            && (*p.meta).entity_month.len() > 0
-            && !sift_pg_store_is_table(p.store_ptr())
-            && sc.shape.ndims == 0
-            && sc.shape.nrollups == 0
-            && sc.shape.ndsets == 0
-        {
-            let (mut m0, mut m1) = (i32::MIN, i32::MAX);
-            let ok = if span.all {
-                true
-            } else {
-                m0 = scope_month_of(span.lo);
-                m1 = span_last_month(&span);
-                span_holds_months(&span, m0, m1)
-            };
-            if ok {
-                let ie = p.excl_leaf < 0;
-                for (i, &mem) in mems.iter().enumerate() {
-                    let dst = &mut out[i];
-                    sift_rs_f2a_scube_init(dst, sc.shape)?;
-                    let mut got = false;
-                    sift_rs_f2a_scope_entity_month_cube(&*p.meta, mem, m0, m1, true, ie, sc.shape, dst, &mut got)?;
-                    has[i] = got;
-                    if !got {
-                        sift_scube_free(dst);
-                    }
-                }
-                *handled_out = true;
-                return Ok(has_ws);
-            }
-        }
-        if let Some(v) = route_want_slots(p, mems)? {
-            *ws_out = v;
-            has_ws = true;
-        }
-        Ok(has_ws)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) members_cubes_try_em_or_route(p: &crate::scope::store::structs::CScopeParts, mems: &[i64], span: CSiftScopeSpan, out: &mut [SiftScopeCubeAccC], has: &mut [bool], handled_out: &mut bool, ws_out: &mut Vec<bool>,) -> Result<bool, sift_host::SiftError> => { let mut has_ws = false; { *handled_out = false; if mems.len() > F2B_BM as usize { return sift_pg_invariant_fail(c"scope entity: batch exceeds limit".as_ptr()).map(|()| false); } if mems.is_empty() { *handled_out = true; return Ok(has_ws); } let sc = p.cfg(); if !p.any_dirty && !p.meta.is_null() && ((*p.meta).hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && (*p.meta).entity_month.len() > 0 && !sift_pg_store_is_table(p.store_ptr()) && sc.shape.ndims == 0 && sc.shape.nrollups == 0 && sc.shape.ndsets == 0 { let (mut m0, mut m1) = (i32::MIN, i32::MAX); let ok = if span.all { true } else { m0 = scope_month_of(span.lo); m1 = span_last_month(&span); span_holds_months(&span, m0, m1) }; if ok { let ie = p.excl_leaf < 0; for (i, &mem) in mems.iter().enumerate() { let dst = &mut out[i]; sift_rs_f2a_scube_init(dst, sc.shape)?; let mut got = false; sift_rs_f2a_scope_entity_month_cube(&*p.meta, mem, m0, m1, true, ie, sc.shape, dst, &mut got)?; has[i] = got; if !got { sift_scube_free(dst); } } *handled_out = true; return Ok(has_ws); } } if let Some(v) = route_want_slots(p, mems)? { *ws_out = v; has_ws = true; } Ok(has_ws) } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_span_rows_decode_time(p_ptr: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, g: u32, r_ptr: &SiftScopeRowsFullC, sp_out: &mut CSiftScopeSpan, tn: &mut u32, tm: &mut *const i64, tnl: &mut *const u8,) -> Result<(), sift_host::SiftError> => { let mut t = SiftScopeRowsFullC::default(); sift_pg_decode_cols(p_ptr, s, g, None, SIFT_F2S_NEED_TIME, &mut t)?; let r = &*r_ptr; *sp_out = *(r.span.cast::<CSiftScopeSpan>()); *tn = t.n; *tm = t.time; *tnl = t.time_null; Ok(()) };

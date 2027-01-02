@@ -78,37 +78,8 @@ crate::scope::store::pg::pg_safe_fns! {
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w6a_scope_take(rel: &HostRel, ord: i32, snap: Option<&sift_abi::HostSnap>, stamps: *mut c_void, why_out: &mut i32,) -> Result<(), sift_host::SiftError> => { sift_pg_base::guard::call_host(|err| { let mut a_i1: i64 = 0; let st = storage::sift_f2s_pg_scope_take( i64::from(ord), rel.as_ptr().cast(), snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), stamps.cast(), &raw mut a_i1, err, ); *why_out = a_i1 as i32; st }) };
 }
-pub(crate) fn sift_pg_w5b_scope_changed(
-    rel: &HostRel,
-    ord: i32,
-    stamp: &[u8],
-    snap: &sift_abi::HostSnap,
-    cap: u32,
-    keys: Option<&[i64]>,
-    km: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>,
-    changed: &mut crate::shared::SiftConnKeysC,
-    why_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
-    let mut result_i1: i64 = 0;
-    let (keys_p, nkeys) = keys.map_or((ptr::null(), 0u64), |s| (s.as_ptr(), s.len() as u64));
-    let km_p = km.map_or(ptr::null_mut(), ptr::from_mut);
-    sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_scope_changed(
-            i64::from(ord),
-            rel.as_ptr().cast(),
-            stamp.as_ptr().cast(),
-            snap.as_ptr(),
-            keys_p.cast(),
-            km_p,
-            (&raw mut *changed).cast(),
-            u64::from(cap),
-            nkeys,
-            &raw mut result_i1,
-            err,
-        )
-    })?;
-    *why_out = result_i1 as i32;
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w5b_scope_changed(rel: &HostRel, ord: i32, stamp: &[u8], snap: &sift_abi::HostSnap, cap: u32, keys: Option<&[i64]>, km: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>, changed: &mut crate::shared::SiftConnKeysC, why_out: &mut i32,) -> Result<(), sift_host::SiftError> => { let mut result_i1: i64 = 0; let (keys_p, nkeys) = keys.map_or((ptr::null(), 0u64), |s| (s.as_ptr(), s.len() as u64)); let km_p = km.map_or(ptr::null_mut(), ptr::from_mut); sift_pg_base::guard::call_host(|err| { storage::sift_f2s_pg_scope_changed( i64::from(ord), rel.as_ptr().cast(), stamp.as_ptr().cast(), snap.as_ptr(), keys_p.cast(), km_p, (&raw mut *changed).cast(), u64::from(cap), nkeys, &raw mut result_i1, err, ) })?; *why_out = result_i1 as i32; Ok(()) };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_list_append_int(list: *mut *mut sift_abi::PgList, val: i32) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_lappend_int(i64::from(val), list.cast(), err));

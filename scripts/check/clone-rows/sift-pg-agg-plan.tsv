@@ -59,6 +59,7 @@
 1	const	PG_CATALOG_NS
 1	const	PG_UNKNOWNOID
 1	const	RELATION_REL_ID
+1	const	RK_RANKED
 1	const	ROLE_NONE
 1	const	SAGG_J_ANTI_EQUI
 1	const	SAGG_J_RANGE_ANTI
@@ -193,7 +194,6 @@
 2	fn	jsonb_json_root
 11	fn	jt_has_var
 9	fn	key_slot
-2	fn	keyed_next_start
 8	fn	keyed_shm_find
 2	fn	lazy_loc_eq
 4	fn	lc_where_str_mask
@@ -434,7 +434,6 @@
 18	struct	HybridFields
 6	struct	KeyedPlan
 5	struct	MemoRing
-11	struct	RankInputs
 14	struct	Refusal
 11	struct	ScopeMarker
 7	struct	ScopeRelation
@@ -502,12 +501,14 @@
 1	text	annot allocate scope key dictionary
 1	text	aw key interner missing
 1	text	distinct values cannot be repaired
+1	text	egular expression failed: %
 1	text	expected output relation
 1	text	expected planner root
 1	text	gj_bits already closed
 1	text	hybrid agg_par missing
 1	text	hybrid agg_par missing
 1	text	hybrid state is being updated
+1	text	incomplete rank sort keys
 1	text	interior NUL in planner string
 1	text	missing CSiftAggPgExp
 1	text	missing ParallelContext

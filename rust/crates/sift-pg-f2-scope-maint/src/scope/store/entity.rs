@@ -295,20 +295,13 @@ impl<'a> ScopeEntity<'a> {
     pub fn gone_cube(self, key: i64, month: i32, out: &mut SiftScopeCubeAccC) -> Result<u32, SiftError> {
         self.call(|p| rs_ret(|| Ok(sift_rs_f2b_gone_cube(p, key, month, out)? as u32)))
     }
+    crate::scope::store::pg::pg_safe_methods! {
     /// The cube of the rows added to `key` since the summary.
-    pub fn added_cube(self, key: i64, span: CSiftScopeSpan) -> Result<Option<SiftScopeCubeAccC>, SiftError> {
-        if self.parts.added.get().is_null() {
-            return Ok(None);
-        }
-        let mut cube = SiftScopeCubeAccC::default();
-        let out = &raw mut cube;
-        let found = self.call(|p| unsafe { sift_f2s_added_cube(p, key, span, &mut *out) })?;
-        Ok(found.then_some(cube))
+        pub added_cube(self, key: i64, span: CSiftScopeSpan) -> Result<Option<SiftScopeCubeAccC>, SiftError> => { if self.parts.added.get().is_null() { return Ok(None); } let mut cube = SiftScopeCubeAccC::default(); let out = &raw mut cube; let found = self.call(|p| { sift_f2s_added_cube(p, key, span, &mut *out) })?; Ok(found.then_some(cube)) };
     }
+    crate::scope::store::pg::pg_safe_methods! {
     /// The added runs that hold rows of `key`.
-    pub fn added_runs(self, key: i64) -> Result<Vec<u32>, SiftError> {
-        let Some(added) = (unsafe { self.parts.added.get().as_ref() }) else { return Ok(Vec::new()) };
-        key_runs(self.parts, added, key)
+        pub added_runs(self, key: i64) -> Result<Vec<u32>, SiftError> => { let Some(added) = ({ self.parts.added.get().as_ref() }) else { return Ok(Vec::new()) }; key_runs(self.parts, added, key) };
     }
     /// The months of the rows added to `key`.
     pub fn added_months(self, key: i64) -> Result<Vec<i32>, SiftError> {

@@ -110,7 +110,6 @@
 7	fn	sift_rs_foreign_oldest
 3	fn	sift_rs_gc_b_oldest
 15	fn	sift_rs_jrnl_vouches
-1	fn	sift_rs_mx_live
 5	fn	sift_rs_util_reindex_end
 8	fn	sift_rs_util_reindex_remove
 6	fn	sift_rs_util_reindex_track

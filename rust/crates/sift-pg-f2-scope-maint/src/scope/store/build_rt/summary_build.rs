@@ -179,132 +179,11 @@ pub(super) unsafe fn build_summary_parts(
     }
 }
 impl ScopeBuild<'_> {
-    fn build_storage_summary(
-        self,
-        storage: &CScopeStorageFull,
-        cfg: &mut CScopeCfgFull,
-        pairs: Option<&mut SiftScopePairMapC>,
-        keep_pairs: bool,
-        flags: u32,
-        summary: Option<&mut SiftPartDesc>,
-    ) -> CSiftManifestScopeRef {
-        unsafe {
-            let Self { heap, store, mr, snap, .. } = self;
-            let mut pairs = pairs.map_or(ptr::null_mut(), ptr::from_mut);
-            let owner = sift_scope_am_owner(storage);
-            let mut scan: CScopeCursor = FromZeros::new_zeroed();
-            scan.rel = storage.base.cast();
-            scan.heap = heap;
-            scan.store = ptr::from_ref(store).cast_mut().cast();
-            scan.cfg = core::ptr::from_mut(cfg).cast();
-            scan.snap = snap;
-            let mut envelope = CMemTracker::default();
-            let load_pairs = pairs.is_null();
-            let cur = sift_host_current_mcxt();
-            pg_rs_call(storage.base.cast(), |eb| {
-                sift_pg_mcxt_create(
-                    sift_pg_base::pg::context(cur),
-                    c"sift scope scan part".as_ptr(),
-                    false,
-                    &mut scan.cx,
-                    eb,
-                )
-            });
-            sift_pg_w6b_mem_init_sub(
-                &mut envelope,
-                c"scope_summary",
-                sift_pg_base::pg::context(cur),
-                sift_f2s_build_mem(cfg),
-            );
-            if !cfg.explicit_rings {
-                cfg.nrings = i32::from(cfg.time_leaf >= 0);
-            }
-            if load_pairs {
-                cfg.mem = sift_f2s_mem_open(
-                    sift_pg_base::pg::held(heap),
-                    &*owner.cast::<sift_abi::HostRel>(),
-                    ptr::from_ref(store).cast(),
-                    cfg,
-                    true,
-                )
-                .cast();
-                pairs = crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || {
-                    super::super::pair_pages_rt::build_pairs(&*heap, &*owner.cast(), cfg, snap)
-                });
-                (*pairs).from_btree &= !keep_pairs && summary.is_none();
-                cfg.mem = sift_f2s_mem_open(
-                    &*heap,
-                    &*owner.cast::<sift_abi::HostRel>(),
-                    ptr::from_ref(store).cast(),
-                    cfg,
-                    false,
-                )
-                .cast();
-            }
-            scan.pm = pairs.cast();
-            if !storage.build.is_null() && !(*storage.build).am_state.is_null() {
-                scan.input = (*storage.build).am_state.cast();
-            } else {
-                crate::pg_result(scan.rel, || scan.capture(mr, flags));
-            }
-            scan.bind_source();
-            let sort_bytes =
-                if sift_f2s_maps_possible(store, cfg) { (sift_f2s_build_mem(cfg) / 8) as usize } else { 0 };
-            let par = sift_f2s_par_begin(
-                storage,
-                sift_pg_base::pg::held(heap),
-                cfg,
-                pairs,
-                scan.input,
-                sift_pg_base::pg::held(snap),
-                sort_bytes,
-            );
-            let built_ref =
-                build_summary_parts(storage, &mut scan, cfg, par, keep_pairs, flags, summary, &mut envelope);
-            sift_f2s_par_end(par);
-            if load_pairs {
-                spm_free(pairs);
-            }
-            crate::pg_result(scan.rel, || scan.close());
-            crate::pg_result(storage.base.cast(), || host_mcxt_delete(scan.cx));
-            sift_pg_w6b_mem_end(&mut envelope);
-            built_ref
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        build_storage_summary(self, storage: &CScopeStorageFull, cfg: &mut CScopeCfgFull, pairs: Option<&mut SiftScopePairMapC>, keep_pairs: bool, flags: u32, summary: Option<&mut SiftPartDesc>,) -> CSiftManifestScopeRef => { let Self { heap, store, mr, snap, .. } = self; let mut pairs = pairs.map_or(ptr::null_mut(), ptr::from_mut); let owner = sift_scope_am_owner(storage); let mut scan: CScopeCursor = FromZeros::new_zeroed(); scan.rel = storage.base.cast(); scan.heap = heap; scan.store = ptr::from_ref(store).cast_mut().cast(); scan.cfg = core::ptr::from_mut(cfg).cast(); scan.snap = snap; let mut envelope = CMemTracker::default(); let load_pairs = pairs.is_null(); let cur = sift_host_current_mcxt(); pg_rs_call(storage.base.cast(), |eb| { sift_pg_mcxt_create( sift_pg_base::pg::context(cur), c"sift scope scan part".as_ptr(), false, &mut scan.cx, eb, ) }); sift_pg_w6b_mem_init_sub( &mut envelope, c"scope_summary", sift_pg_base::pg::context(cur), sift_f2s_build_mem(cfg), ); if !cfg.explicit_rings { cfg.nrings = i32::from(cfg.time_leaf >= 0); } if load_pairs { cfg.mem = sift_f2s_mem_open( sift_pg_base::pg::held(heap), &*owner.cast::<sift_abi::HostRel>(), ptr::from_ref(store).cast(), cfg, true, ) .cast(); pairs = crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || { super::super::pair_pages_rt::build_pairs(&*heap, &*owner.cast(), cfg, &*snap) }); (*pairs).from_btree &= !keep_pairs && summary.is_none(); cfg.mem = sift_f2s_mem_open( &*heap, &*owner.cast::<sift_abi::HostRel>(), ptr::from_ref(store).cast(), cfg, false, ) .cast(); } scan.pm = pairs.cast(); if !storage.build.is_null() && !(*storage.build).am_state.is_null() { scan.input = (*storage.build).am_state.cast(); } else { crate::pg_result(scan.rel, || scan.capture(mr, flags)); } scan.bind_source(); let sort_bytes = if sift_f2s_maps_possible(store, cfg) { (sift_f2s_build_mem(cfg) / 8) as usize } else { 0 }; let par = sift_f2s_par_begin( storage, sift_pg_base::pg::held(heap), cfg, pairs, scan.input, sift_pg_base::pg::held(snap), sort_bytes, ); let built_ref = build_summary_parts(storage, &mut scan, cfg, par, keep_pairs, flags, summary, &mut envelope); sift_f2s_par_end(par); if load_pairs { spm_free(pairs); } crate::pg_result(scan.rel, || scan.close()); crate::pg_result(storage.base.cast(), || host_mcxt_delete(scan.cx)); sift_pg_w6b_mem_end(&mut envelope); built_ref };
     }
-    pub(crate) fn build_separate(
-        self,
-        storage: &CScopeStorageFull,
-        pairs: Option<&mut SiftScopePairMapC>,
-        maintenance: Option<(&CF2ScopeRun, bool, &mut SiftPartDesc)>,
-    ) -> CSiftManifestScopeRef {
-        unsafe {
-            let (cx, old) = mcxt_create_switch(
-                storage.summaries.cast::<sift_abi::HostRel>().as_ref(),
-                c"sift scope summary",
-                false,
-            );
-            let mut mem = CMemTracker::default();
-            let mut cfg = ptr::read(self.base);
-            let summary = maintenance.map(|(run, report, part)| {
-                cfg.run = if run.workers > 0 { ptr::from_ref(run).cast() } else { ptr::null() };
-                cfg.report_progress = report;
-                part
-            });
-            let prog = !crate::host::sift_progress_in_build();
-            sift_pg_w6b_mem_init_maint(&mut mem, c"scope_build", sift_pg_base::pg::context(cx.cast()));
-            if prog {
-                sift_pg_w6b_progress_build(&*storage.summaries.cast::<sift_abi::HostRel>(), c"scan");
-            }
-            let built_ref = self.build_storage_summary(storage, &mut cfg, pairs, false, 0, summary);
-            if prog {
-                crate::host::sift_progress_build_end();
-            }
-            let _ = sift_pg_w6b_mem_used(&mut mem);
-            sift_pg_w6b_mem_end(&mut mem);
-            drop(old);
-            sift_pg_w6b_mem_delete_release(sift_pg_base::pg::context(cx.cast()));
-            built_ref
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) build_separate(self, storage: &CScopeStorageFull, pairs: Option<&mut SiftScopePairMapC>, maintenance: Option<(&CF2ScopeRun, bool, &mut SiftPartDesc)>,) -> CSiftManifestScopeRef => { let (cx, old) = mcxt_create_switch( storage.summaries.cast::<sift_abi::HostRel>().as_ref(), c"sift scope summary", false, ); let mut mem = CMemTracker::default(); let mut cfg = ptr::read(self.base); let summary = maintenance.map(|(run, report, part)| { cfg.run = if run.workers > 0 { ptr::from_ref(run).cast() } else { ptr::null() }; cfg.report_progress = report; part }); let prog = !crate::host::sift_progress_in_build(); sift_pg_w6b_mem_init_maint(&mut mem, c"scope_build", sift_pg_base::pg::context(cx.cast())); if prog { sift_pg_w6b_progress_build(&*storage.summaries.cast::<sift_abi::HostRel>(), c"scan"); } let built_ref = self.build_storage_summary(storage, &mut cfg, pairs, false, 0, summary); if prog { crate::host::sift_progress_build_end(); } let _ = sift_pg_w6b_mem_used(&mut mem); sift_pg_w6b_mem_end(&mut mem); drop(old); sift_pg_w6b_mem_delete_release(sift_pg_base::pg::context(cx.cast())); built_ref };
     }
 }
 #[derive(Copy, Clone)]
@@ -333,29 +212,11 @@ impl ScopeBuild<'_> {
             publication_cost: 0,
         }
     }
-    pub(crate) fn build(self, prebuild: bool) -> CSiftManifestScopeRef {
-        unsafe {
-            let mut cfg = ptr::read(self.base);
-            self.build_storage_summary(&self.storage(), &mut cfg, None, prebuild, SIFT_SMETA_L2_ONLY, None)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) build(self, prebuild: bool) -> CSiftManifestScopeRef => { let mut cfg = ptr::read(self.base); self.build_storage_summary(&self.storage(), &mut cfg, None, prebuild, SIFT_SMETA_L2_ONLY, None) };
     }
-    pub(crate) fn run(self, action: SummaryAction) -> CSiftManifestScopeRef {
-        unsafe {
-            let rel = self.rel;
-            let (cx, old) = mcxt_create_switch(rel.cast::<sift_abi::HostRel>().as_ref(), c"sift scope summary", false);
-            let built = match action {
-                SummaryAction::Build => self.build(false),
-                SummaryAction::Prebuild => self.build(true),
-                SummaryAction::Validate => {
-                    crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || self.validate())
-                }
-                SummaryAction::Refresh(mode) => self.refresh(mode),
-            };
-            drop(old);
-            crate::pg_result(rel, || host_mcxt_delete(cx.cast()));
-            crate::host::sift_mem_trim_os();
-            built
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) run(self, action: SummaryAction) -> CSiftManifestScopeRef => { let rel = self.rel; let (cx, old) = mcxt_create_switch(rel.cast::<sift_abi::HostRel>().as_ref(), c"sift scope summary", false); let built = match action { SummaryAction::Build => self.build(false), SummaryAction::Prebuild => self.build(true), SummaryAction::Validate => { crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || self.validate()) } SummaryAction::Refresh(mode) => self.refresh(mode), }; drop(old); crate::pg_result(rel, || host_mcxt_delete(cx.cast())); crate::host::sift_mem_trim_os(); built };
     }
 }
 crate::scope::store::pg::pg_safe_fns! {

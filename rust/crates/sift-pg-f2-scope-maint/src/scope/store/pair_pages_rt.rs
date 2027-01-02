@@ -479,48 +479,6 @@ pub(crate) fn pair_pages(
         Ok(pm)
     }
 }
-pub(crate) unsafe fn build_pairs(
-    heap: &HostRel,
-    ix: &HostRel,
-    sc: &super::cfg::structs::CScopeCfgFull,
-    snap: *mut sift_abi::HostSnap,
-) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
-    unsafe {
-        #[cfg(feature = "testing")]
-        let io = || {
-            use sift_pg_f2_storage::storage::root::tail::prims::{CTailIoSnap, sift_f2s3_tail_io_snap};
-            let mut snap = CTailIoSnap::default();
-            {
-                sift_f2s3_tail_io_snap(&mut snap)
-            };
-            snap
-        };
-        #[cfg(feature = "testing")]
-        let before = io();
-        {
-            let km = super::pairs_rt::key_map(
-                core::ptr::from_ref(heap).cast_mut(),
-                core::ptr::from_ref(ix).cast_mut(),
-                &*sc.spec,
-                true,
-            )?;
-            let (leads, _rt) = pairs_lead(heap, ix, sc)?;
-            let pm = load_pairs(heap, ix, sc, snap, km, true)?;
-            (*pm).from_btree = leads;
-            #[cfg(feature = "testing")]
-            let after = io();
-            #[cfg(feature = "testing")]
-            super::pg_leaf::debug1_str(&format!(
-                "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads} temp_read={} temp_written={}",
-                { sift_pg_base::pg::externs::MyProcPid },
-                u8::from(!(*pm).probe.is_null()),
-                (*pm).nmembers,
-                (*pm).nkeys,
-                (*pm).npairs,
-                after.temp_read - before.temp_read,
-                after.temp_written - before.temp_written
-            ));
-            Ok(pm)
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) build_pairs(heap: &HostRel, ix: &HostRel, sc: &super::cfg::structs::CScopeCfgFull, snap: &sift_abi::HostSnap,) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => { #[cfg(feature = "testing")] let io = || { use sift_pg_f2_storage::storage::root::tail::prims::{CTailIoSnap, sift_f2s3_tail_io_snap}; let mut snap = CTailIoSnap::default(); { sift_f2s3_tail_io_snap(&mut snap) }; snap }; #[cfg(feature = "testing")] let before = io(); { let km = super::pairs_rt::key_map( core::ptr::from_ref(heap).cast_mut(), core::ptr::from_ref(ix).cast_mut(), &*sc.spec, true, )?; let (leads, _rt) = pairs_lead(heap, ix, sc)?; let pm = load_pairs(heap, ix, sc, snap, km.as_mut(), true)?; (*pm).from_btree = leads; #[cfg(feature = "testing")] let after = io(); #[cfg(feature = "testing")] super::pg_leaf::debug1_str(&format!( "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads} temp_read={} temp_written={}", { sift_pg_base::pg::externs::MyProcPid }, u8::from(!(*pm).probe.is_null()), (*pm).nmembers, (*pm).nkeys, (*pm).npairs, after.temp_read - before.temp_read, after.temp_written - before.temp_written )); Ok(pm) } };
 }

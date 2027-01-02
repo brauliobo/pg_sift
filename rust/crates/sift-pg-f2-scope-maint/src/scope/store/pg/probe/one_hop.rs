@@ -25,7 +25,7 @@ pub(crate) fn reread_changed(p: &CScopeParts, old: &SiftScopePairMapC) -> Result
         let members = KeyMapRef::from_raw(sift_f2s_mem_map(
             sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref(),
         ));
-        (PairRel::open(heap, owner, sc.spec, 0)?, members, KeyMapRef::from_raw(p.km))
+        (PairRel::open(heap, owner, &*sc.spec, 0)?, members, KeyMapRef::from_raw(p.km))
     };
     let index = pairs.index()?;
     let (member, key) = (PairColumn::new(&pairs.rel, pairs.a, members)?, PairColumn::new(&pairs.rel, pairs.b, keys)?);

@@ -146,87 +146,39 @@ struct CowBatchIn<'a> {
     cur_off: u64,
 }
 
-unsafe fn read_batch_into(
-    b: &mut CowBatchIn<'_>,
-    mut off: u64,
-    mut len: u64,
-    mut to: *mut u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        if off < b.cur_off {
-            b.cur = 0;
-            b.cur_off = 0;
-        }
-        let spans = b.src_dir.add(1).cast::<CScopeCowSpan>();
-        while len > 0 {
-            let mut s = &*spans.add(*b.idxs.add(b.cur as usize) as usize);
-            while b.cur_off + s.len <= off {
-                b.cur_off += s.len;
-                b.cur += 1;
-                s = &*spans.add(*b.idxs.add(b.cur as usize) as usize);
-            }
-            let in_span = off - b.cur_off;
-            let take = len.min(s.len - in_span);
-            if s.part_gen == 0 {
-                b.packed.read_into(s.off + in_span, opt_slice_mut(to, take as usize))?;
-            } else {
-                let slot = &mut *b.parts.add(s.part_slot as usize);
-                if slot.is_null() {
-                    *slot = sift_pg_part_open(
-                        b.rel
-                            .cast::<sift_abi::HostRel>()
-                            .as_ref()
-                            .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?,
-                        s.header_blk,
-                        s.part_gen,
-                    )?
-                    .as_ptr();
-                }
-                let sec = cow_payload_sec(&*b.rel, &**slot, s)?;
-                sift_pg_part_read_sec_bytes(
-                    b.rel.cast::<sift_abi::HostRel>().as_ref(),
-                    *slot,
-                    sec,
-                    u64::from(s.part_off) + in_span,
-                    take,
-                    to.cast(),
-                )?;
-            }
-            off += take;
-            len -= take;
-            to = to.add(take as usize);
-        }
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    read_batch_into(b: &mut CowBatchIn<'_>, mut off: u64, mut to: &mut [u8]) -> Result<(), SiftError> => { if off < b.cur_off { b.cur = 0; b.cur_off = 0; } let spans = b.src_dir.add(1).cast::<CScopeCowSpan>(); while !to.is_empty() { let mut s = &*spans.add(*b.idxs.add(b.cur as usize) as usize); while b.cur_off + s.len <= off { b.cur_off += s.len; b.cur += 1; s = &*spans.add(*b.idxs.add(b.cur as usize) as usize); } let in_span = off - b.cur_off; let take = (to.len() as u64).min(s.len - in_span); let (dst, rest) = to.split_at_mut(take as usize); if s.part_gen == 0 { b.packed.read_into(s.off + in_span, dst)?; } else { let slot = &mut *b.parts.add(s.part_slot as usize); if slot.is_null() { *slot = sift_pg_part_open( b.rel .cast::<sift_abi::HostRel>() .as_ref() .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?, s.header_blk, s.part_gen, )? .as_ptr(); } let sec = cow_payload_sec(&*b.rel, &**slot, s)?; sift_pg_part_read_sec_bytes( b.rel.cast::<sift_abi::HostRel>().as_ref(), *slot, sec, u64::from(s.part_off) + in_span, take, dst.as_mut_ptr().cast(), )?; } off += take; to = rest; } Ok(()) };
 }
 
 unsafe extern "C" fn cow_read_batch_cb(arg: *mut c_void, off: u64, len: u64, dst: *mut c_char) {
     unsafe {
         let b = &mut *arg.cast::<CowBatchIn<'_>>();
         let rel = b.rel;
-        crate::pg_result(rel, || read_batch_into(b, off, len, dst.cast::<u8>()));
+        crate::pg_result(rel, || read_batch_into(b, off, opt_slice_mut(dst.cast::<u8>(), len as usize)));
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
+pub(crate) fn sift_f2b_hook_cow_flush_batch(
     rel: &HostRel,
-    build: *mut sift_abi::HostBuildGuard,
+    build: &mut SiftDerivedBuild<'_>,
     packed: Section<'_>,
-    src_dir: &CScopeCowDir,
+    src_dir: Option<&CScopeCowDir>,
     parts_cache: &mut [*mut sift_pg_col::host::types::CSiftPart],
-    dir: *mut CScopeCowDir,
+    dir: &mut CScopeCowDir,
     tag: u16,
     idxs: &[u32],
     len: u64,
 ) -> Result<(), SiftError> {
     let nb = idxs.len() as u32;
+    let src_ptr = src_dir.map_or(ptr::from_ref(dir), ptr::from_ref);
+    let dir_ptr = ptr::from_mut(dir);
     unsafe {
         let mut part_gen = 0u64;
         sift_pg_manifest_new_gen(rel.as_ptr(), 1, &mut part_gen)?;
         let mut input = CowBatchIn {
             packed,
             rel: rel.as_ptr(),
-            src_dir,
+            src_dir: src_ptr,
             parts: parts_cache.as_mut_ptr(),
             idxs: idxs.as_ptr(),
             cur: 0,
@@ -237,7 +189,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
         let (data_ptr, fill_fn): (*const c_void, Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>) =
             if maxalign(len) <= room {
                 inline_buf.resize(len as usize, 0);
-                read_batch_into(&mut input, 0, len, inline_buf.as_mut_ptr())?;
+                read_batch_into(&mut input, 0, &mut inline_buf)?;
                 (inline_buf.as_ptr().cast(), None)
             } else {
                 (ptr::null(), Some(cow_read_batch_cb))
@@ -254,13 +206,13 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
             (&raw mut input).cast(),
             (&raw mut desc).cast(),
         )?;
-        (*build.cast::<SiftDerivedBuild<'_>>()).guard.track_part(&*(&raw const desc).cast(), 0)?;
+        build.guard.track_part(&*(&raw const desc).cast(), 0)?;
         sift_pg_maint_objects(desc.nbytes);
         count_cow_bytes(desc.nbytes);
         let (mut part_off, first_idx) = (0u64, idxs[0]);
         let idxs_s = idxs;
         for k in 0..(nb as usize) {
-            let s = &mut *dir.add(1).cast::<CScopeCowSpan>().add(idxs_s[k] as usize);
+            let s = &mut *dir_ptr.add(1).cast::<CScopeCowSpan>().add(idxs_s[k] as usize);
             s.part_gen = desc.part_gen;
             s.part_bytes = desc.nbytes;
             s.header_blk = desc.header_blk;
@@ -295,79 +247,8 @@ unsafe extern "C" fn fill_old_hdr_cb(arg: *mut c_void, off: u64, len: u64, dst: 
     }
 }
 
-pub(crate) unsafe fn repack(
-    rel: &HostRel,
-    build: *mut sift_abi::HostBuildGuard,
-    root: &mut crate::shared::SiftPartDesc,
-    publication_cost: u64,
-    started: u64,
-) -> Result<bool, SiftError> {
-    unsafe {
-        with_directory_context(c"sift scope cow repack", || {
-            let old_part = open_derived_part(rel, root)?.as_ptr();
-            let hdr_sec = sift_pg_part_section(&*old_part, SEC_SCOPE_HDR);
-            let Some(dir) = open_directory(rel, &*old_part)? else { return Ok(true) };
-            let old_dir = dir.raw;
-            let n = dir.spans.len() as u32;
-            if n == 0 {
-                return Ok(true);
-            }
-            let (need, batch_cost) = cow_dir_write_cost_rs(rel, &*old_dir)?;
-            if !need {
-                return Ok(true);
-            }
-            let dir_size = sift_scope_cow_size(n);
-            let hdr_len = (*hdr_sec).len;
-            let ninline = ((SIFT_PAGE_PAYLOAD - SIFT_PART_HDR_SIZE - 2 * size_of::<CSecInput>())
-                / size_of::<CSiftExtent>()) as u32;
-            let cost = publication_cost
-                + batch_cost
-                + sift_pg_part_write_cost(rel, payload_pages(hdr_len + maxalign(dir_size)), ninline);
-            if !sift_pg_maint_can_write_since(cost, true, started) {
-                return Ok(false);
-            }
-            let mut dir = ptr::null_mut::<CScopeCowDir>();
-            crate::call_host_ptr(|err| {
-                dir = crate::f2::scope::store::common::host_alloc_cur(dir_size as usize, false, err)
-                    .cast::<CScopeCowDir>();
-                if dir.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-            })?;
-            sift_pg_base::guard::copy_opt(old_dir.cast::<u8>(), dir.cast::<u8>(), dir_size as usize);
-            sift_rs_f2b_cow_write_from(rel, build, Section::EMPTY, old_dir, dir)?;
-            let (enc_ptr, enc_len) = encode_directory(&*dir)?;
-            let mut new_gen = 0u64;
-            sift_pg_manifest_new_gen(rel.as_ptr(), 1, &mut new_gen)?;
-            let mut hdr_src = OldHdrSrc { rel: rel.as_ptr(), part: old_part, sec: hdr_sec };
-            let secs = [
-                CSecInput {
-                    tag: SEC_SCOPE_HDR,
-                    flags: SIFT_SEC_FLAG_REQUIRED,
-                    _pad0: 0,
-                    data: ptr::null(),
-                    len: hdr_len,
-                    inline_in_header: false,
-                    _pad1: [0; 7],
-                    fill: Some(fill_old_hdr_cb),
-                    fill_arg: (&raw mut hdr_src).cast(),
-                },
-                CSecInput {
-                    tag: SEC_SCOPE_COW_DIR,
-                    flags: SIFT_SEC_FLAG_REQUIRED,
-                    _pad0: 0,
-                    data: enc_ptr.cast(),
-                    len: enc_len,
-                    inline_in_header: false,
-                    _pad1: [0; 7],
-                    fill: None,
-                    fill_arg: ptr::null_mut(),
-                },
-            ];
-            let nrows = (*old_part).hdr().nrows as u32;
-            let mut sref = CSiftManifestScopeRef::default();
-            write_sections(rel, 0, &secs, new_gen, nrows, Some(&mut *core::ptr::from_mut(root).cast()), &mut sref)
-                .map(|()| true)
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) repack(rel: &HostRel, build: &mut SiftDerivedBuild<'_>, root: &mut crate::shared::SiftPartDesc, publication_cost: u64, started: u64,) -> Result<bool, SiftError> => { with_directory_context(c"sift scope cow repack", || { let old_part = open_derived_part(rel, root)?.as_ptr(); let hdr_sec = sift_pg_part_section(&*old_part, SEC_SCOPE_HDR); let Some(dir) = open_directory(rel, &*old_part)? else { return Ok(true) }; let old_dir = dir.raw; let n = dir.spans.len() as u32; if n == 0 { return Ok(true); } let (need, batch_cost) = cow_dir_write_cost_rs(rel, &*old_dir)?; if !need { return Ok(true); } let dir_size = sift_scope_cow_size(n); let hdr_len = (*hdr_sec).len; let ninline = ((SIFT_PAGE_PAYLOAD - SIFT_PART_HDR_SIZE - 2 * size_of::<CSecInput>()) / size_of::<CSiftExtent>()) as u32; let cost = publication_cost + batch_cost + sift_pg_part_write_cost(rel, payload_pages(hdr_len + maxalign(dir_size)), ninline); if !sift_pg_maint_can_write_since(cost, true, started) { return Ok(false); } let mut dir = ptr::null_mut::<CScopeCowDir>(); crate::call_host_ptr(|err| { dir = crate::f2::scope::store::common::host_alloc_cur(dir_size as usize, false, err) .cast::<CScopeCowDir>(); if dir.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok } })?; sift_pg_base::guard::copy_opt(old_dir.cast::<u8>(), dir.cast::<u8>(), dir_size as usize); sift_rs_f2b_cow_write_from(rel, build, Section::EMPTY, Some(&*old_dir), &mut *dir)?; let (enc_ptr, enc_len) = encode_directory(&*dir)?; let mut new_gen = 0u64; sift_pg_manifest_new_gen(rel.as_ptr(), 1, &mut new_gen)?; let mut hdr_src = OldHdrSrc { rel: rel.as_ptr(), part: old_part, sec: hdr_sec }; let secs = [ CSecInput { tag: SEC_SCOPE_HDR, flags: SIFT_SEC_FLAG_REQUIRED, _pad0: 0, data: ptr::null(), len: hdr_len, inline_in_header: false, _pad1: [0; 7], fill: Some(fill_old_hdr_cb), fill_arg: (&raw mut hdr_src).cast(), }, CSecInput { tag: SEC_SCOPE_COW_DIR, flags: SIFT_SEC_FLAG_REQUIRED, _pad0: 0, data: enc_ptr.cast(), len: enc_len, inline_in_header: false, _pad1: [0; 7], fill: None, fill_arg: ptr::null_mut(), }, ]; let nrows = (*old_part).hdr().nrows as u32; let mut sref = CSiftManifestScopeRef::default(); write_sections(rel, 0, &secs, new_gen, nrows, Some(&mut *core::ptr::from_mut(root).cast()), &mut sref) .map(|()| true) }) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) link(

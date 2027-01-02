@@ -132,32 +132,8 @@ pub extern "C" fn sift_rs_f2b_delta_overlap_cb(
         overlaps
     }
 }
-pub(crate) fn sift_pg_w5b_deltas_clear_ex(
-    rel: Option<&HostRel>,
-    version: u64,
-    mut bloom: u64,
-    gated: bool,
-    clear_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    if gated {
-        gate_scope_deltas()?;
-    }
-    let mut a_u2: u64 = 0;
-    let mut a_u4: u64 = 0;
-    sift_pg_base::guard::call_host(|err| unsafe {
-        access::sift_f2s_pg_struct_read_begin(
-            rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-            ptr::null_mut(),
-            (&raw mut bloom).cast(),
-            1,
-            version,
-            &raw mut a_u2,
-            &raw mut a_u4,
-            err,
-        )
-    })?;
-    *clear_out = a_u4 == 0;
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w5b_deltas_clear_ex(rel: Option<&HostRel>, version: u64, mut bloom: u64, gated: bool, clear_out: &mut bool,) -> Result<(), sift_host::SiftError> => { if gated { gate_scope_deltas()?; } let mut a_u2: u64 = 0; let mut a_u4: u64 = 0; sift_pg_base::guard::call_host(|err| { access::sift_f2s_pg_struct_read_begin( rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(), ptr::null_mut(), (&raw mut bloom).cast(), 1, version, &raw mut a_u2, &raw mut a_u4, err, ) })?; *clear_out = a_u4 == 0; Ok(()) };
 }
 /* ---- Pair Relations / Keymap Open / Build Pairs Leads ---- */
 /// A relation with the pairs of two columns, and the unique index of these pairs.
@@ -168,47 +144,23 @@ pub(crate) struct PairRel {
     pub(crate) btree: u32,
 }
 impl PairRel {
-    /// The relation of a scope key: its pairs of a member and a key, or one of the two hops of a joined one.
-    /// `None` for a table whose pairs have no unique index.
-    ///
-    /// # Safety
-    /// The declaration is one of the index.
-    pub(crate) unsafe fn find(
-        heap: &HostRel,
-        index: &HostRel,
-        spec: *const CScopeKeyDecl,
-        hop: i32,
-    ) -> Result<Option<Self>, sift_host::SiftError> {
-        // SAFETY: the caller answers for the declaration, and the relation comes open.
-        let (rel, a, b, btree) = unsafe { sift_rs_scope_path_index(heap, index, &*spec.cast(), hop) }?;
-        Ok(rel.filter(|_| btree != 0).map(|rel| Self { rel, a, b, btree }))
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) find(heap: &HostRel, index: &HostRel, spec: &CScopeKeyDecl, hop: i32,) -> Result<Option<Self>, sift_host::SiftError> => { let (rel, a, b, btree) = { sift_rs_scope_path_index(heap, index, &*ptr::from_ref(spec).cast(), hop) }?; Ok(rel.filter(|_| btree != 0).map(|rel| Self { rel, a, b, btree })) };
     }
-    /// As [`Self::find`], for a declaration that was accepted.
-    ///
-    /// # Safety
-    /// The declaration is one of the index.
-    pub(crate) unsafe fn open(
+    pub(crate) fn open(
         heap: &HostRel,
         index: &HostRel,
-        spec: *const CScopeKeyDecl,
+        spec: &CScopeKeyDecl,
         hop: i32,
     ) -> Result<Self, sift_host::SiftError> {
-        // SAFETY: the caller answers for the declaration.
-        unsafe { Self::find(heap, index, spec, hop) }?
+        Self::find(heap, index, spec, hop)?
             .ok_or_else(|| sift_host::SiftError::invariant("the pairs of a scope key have no unique index"))
     }
     pub(crate) fn index(&self) -> Result<OpenRel<sift_pg_base::pg::IndexRel>, sift_host::SiftError> {
         Ok(OpenRel::<sift_pg_base::pg::IndexRel>::open(self.btree, LockMode::ACCESS_SHARE)?.locked_to_commit())
     }
-    /// # Safety
-    /// `what` is a string.
-    pub(crate) unsafe fn check_types(&self, what: *const c_char) -> Result<(), sift_host::SiftError> {
-        let (a, b) = (AttrMeta::of(&self.rel, self.a)?.typid, AttrMeta::of(&self.rel, self.b)?.typid);
-        if crate::scope::store::pg::phase_stats::sift_pg_w4_pair_types(a, b) {
-            return Ok(());
-        }
-        // SAFETY: the caller answers for the string.
-        sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_error_w5b_check_pair_types(what, err) })
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) check_types(&self, what: &str) -> Result<(), sift_host::SiftError> => { let (a, b) = (AttrMeta::of(&self.rel, self.a)?.typid, AttrMeta::of(&self.rel, self.b)?.typid); if crate::scope::store::pg::phase_stats::sift_pg_w4_pair_types(a, b) { return Ok(()); } let what = sift_pg_base::cstr::cstring_lossy(what); sift_pg_base::guard::call_host(|err| { access::sift_f2s_pg_error_w5b_check_pair_types(what.as_ptr(), err) }) };
     }
 }
 /// Whether the pairs come from one index of integers that starts with the member, and the rows of their relation.
@@ -222,7 +174,7 @@ pub(crate) fn pairs_lead(
 ) -> Result<(bool, f64), sift_host::SiftError> {
     // SAFETY: the caller answers for the configuration.
     unsafe {
-        let pairs = PairRel::open(heap, index, sc.spec, 0)?;
+        let pairs = PairRel::open(heap, index, &*sc.spec, 0)?;
         let native = (*sc.spec).joined.is_null()
             && mem_replace::sift_f2s_mem_map(sc.mem.cast::<mem_replace::CSiftF2Mem>().as_ref()).is_null();
         let integer = pairs_probe::sift_f2s_int_type(AttrMeta::of(&pairs.rel, pairs.a)?.typid);
@@ -242,16 +194,14 @@ pub(crate) fn sift_pg_key_map_open_rel(
     let sub = if heap.as_ptr() == ix.as_ptr() { 13 } else { 12 };
     crate::scope::store::pg::pg_open_keymap_rel(sub, heap, ix, spec, true, write, out, None)
 }
-pub(super) unsafe fn scope_specs(rel: *mut sift_abi::HostRel) -> *const ScopeSpecsPrefix {
-    let mut specs = ptr::null_mut();
-    unsafe { reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(rel, &raw mut specs) };
-    specs.cast()
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) scope_specs(rel: &HostRel) -> *const ScopeSpecsPrefix => { let mut specs = ptr::null_mut(); { reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(rel.as_ptr(), &raw mut specs) }; specs.cast() };
 }
 /// Scope `ord` as the index declares it, none when it has fewer.
 pub(crate) fn declared_scope(index: &HostRel, ord: i32) -> Result<Option<&CScopeKeyDecl>, sift_host::SiftError> {
     // SAFETY: the relation cache keeps the declarations of an open index.
     unsafe {
-        let specs = sift_pg_base::pg::guard(|| scope_specs(index.as_ptr()))?.as_ref();
+        let specs = sift_pg_base::pg::guard(|| scope_specs(index))?.as_ref();
         let declared = specs.map_or(&[][..], |specs| &specs.s[..specs.n as usize]);
         Ok(declared.get(ord as usize).and_then(|spec| spec.cast::<CScopeKeyDecl>().as_ref()))
     }

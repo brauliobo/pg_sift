@@ -106,7 +106,7 @@ pub(crate) unsafe fn parts_new(
     unsafe { crate::pg_result_val(Some(rel), || CScopeParts::allocate(rel, store, heap, sc, snap, pm, nparts)) }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC => { if p.pm.get().is_null() && p.pair_gen != 0 { p.pm.set(crate::pg_result_val(p.base_relation(), || super::pairs_rt::object_pairs(p)).cast()); } if p.pm.get().is_null() { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx); let sc = p.cfg(); let owner = p.owner(); let mut out_pm = ptr::null_mut(); { crate::pg_try_fn(p.relation().as_ptr(), || { let latest = if p.snap.is_null() { Some(RegisteredSnap::latest()?) } else { None }; let snap = latest.as_ref().map_or(p.snap, |snap| snap.as_ptr()); out_pm = load_pairs(&*p.heap, owner, sc, snap, p.km, false)?; Ok(()) }); drop(_mcxt); } p.pm.set(out_pm); } p.pm.get() };
+    pub(crate) parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC => { if p.pm.get().is_null() && p.pair_gen != 0 { p.pm.set(crate::pg_result_val(p.base_relation(), || super::pairs_rt::object_pairs(p)).cast()); } if p.pm.get().is_null() { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx); let sc = p.cfg(); let owner = p.owner(); let mut out_pm = ptr::null_mut(); { crate::pg_try_fn(p.relation().as_ptr(), || { let latest = if p.snap.is_null() { Some(RegisteredSnap::latest()?) } else { None }; let snap = latest.as_ref().map_or(p.snap, |snap| snap.as_ptr()); out_pm = load_pairs(&*p.heap, owner, sc, &*snap, p.km.as_mut(), false)?; Ok(()) }); drop(_mcxt); } p.pm.set(out_pm); } p.pm.get() };
 }
 
 #[derive(Copy, Clone)]
@@ -130,32 +130,14 @@ impl RowSel<'_> {
             })
         }
     }
-    fn ints(self, v: &CGranuleView, leaf: i32) -> (*const i64, *const u8) {
-        unsafe {
-            self.decode(|o, nl| match self.rows {
-                Some(rows) => sift_pg_w5a_granule_point_ints(v, leaf, rows.as_ptr(), rows.len() as u16, o, nl),
-                None => sift_pg_granule_ints(v, leaf, o, nl),
-            })
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        ints(self, v: &CGranuleView, leaf: i32) -> (*const i64, *const u8) => { self.decode(|o, nl| match self.rows { Some(rows) => sift_pg_w5a_granule_point_ints(v, leaf, rows.as_ptr(), rows.len() as u16, o, nl), None => sift_pg_granule_ints(v, leaf, o, nl), }) };
     }
-    fn measure(self, v: &CGranuleView, leaf: i32, float: bool) -> (*const i64, *const u8) {
-        unsafe {
-            if !float {
-                return self.ints(v, leaf);
-            }
-            let (values, nulls) = self.decode::<f64>(|o, nl| match self.rows {
-                Some(rows) => sift_pg_w5a_granule_point_f8(v, leaf, rows.as_ptr(), rows.len() as u16, o, nl),
-                None => sift_pg_granule_f8(v, leaf, o, nl),
-            });
-            (values.cast(), nulls)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        measure(self, v: &CGranuleView, leaf: i32, float: bool) -> (*const i64, *const u8) => { if !float { return self.ints(v, leaf); } let (values, nulls) = self.decode::<f64>(|o, nl| match self.rows { Some(rows) => sift_pg_w5a_granule_point_f8(v, leaf, rows.as_ptr(), rows.len() as u16, o, nl), None => sift_pg_granule_f8(v, leaf, o, nl), }); (values.cast(), nulls) };
     }
-    fn scaled(self, v: &CGranuleView, leaf: i32, unit: i64) -> (*const i64, *const u8) {
-        unsafe {
-            let (t, nulls) = self.ints(v, leaf);
-            sift_rs_f2b_scale_i64_inplace(opt_slice_mut(t.cast_mut(), self.n as usize), self.n, unit);
-            (t, nulls)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        scaled(self, v: &CGranuleView, leaf: i32, unit: i64) -> (*const i64, *const u8) => { let (t, nulls) = self.ints(v, leaf); sift_rs_f2b_scale_i64_inplace(opt_slice_mut(t.cast_mut(), self.n as usize), self.n, unit); (t, nulls) };
     }
 }
 crate::scope::store::pg::pg_safe_fns! {

@@ -45,51 +45,8 @@ crate::scope::store::pg::pg_safe_fns! {
         Ok(nspans)
     };
 }
-pub(crate) fn sift_pg_mc_skip_open<D>(
-    rel: &HostRel,
-    part: &mut sift_pg_col::host::types::CSiftPart,
-    def: &D,
-    has_mem: bool,
-    lf: i32,
-    vals: &[CColVal],
-    ps_cx: &HostMemCtx,
-    sk_out: &mut *mut c_void,
-    q_out: &mut *mut c_void,
-    skip_all_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        (*sk_out, *q_out, *skip_all_out) = (ptr::null_mut(), ptr::null_mut(), false);
-        let pr = in_pred(lf, vals);
-        let mut dt = ptr::null();
-        if has_mem {
-            sift_pg_part_dict_load(Some(rel), part, lf, &mut dt)?;
-        }
-        let mut dc: *mut c_void = ptr::null_mut();
-        if !dt.is_null() {
-            let (mut da_p2, mut da_u1) = (ptr::null_mut(), 0u64);
-            call_host(|err| {
-                storage::sift_f2s_pg_dict_pred_prepare(
-                    (&raw const pr).cast(),
-                    dt.cast(),
-                    &raw mut da_p2,
-                    &raw mut da_u1,
-                    err,
-                )
-            })?;
-            dc = da_p2.cast();
-            if !dc.is_null() && da_u1 == 0 {
-                *skip_all_out = true;
-                return Ok(());
-            }
-        }
-        pg_try_copy(|| {
-            let mut ps = pred_set(ps_cx);
-            let sk = crate::host::sift_skip_open(rel, part);
-            *sk_out = sk.cast();
-            *q_out = crate::host::sift_skip_query(sk, ptr::from_ref(def).cast(), &pr, dc.cast(), (&raw mut ps).cast())
-                .cast();
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_mc_skip_open<D>(rel: &HostRel, part: &mut sift_pg_col::host::types::CSiftPart, def: &D, has_mem: bool, lf: i32, vals: &[CColVal], ps_cx: &HostMemCtx, sk_out: &mut *mut c_void, q_out: &mut *mut c_void, skip_all_out: &mut bool,) -> Result<(), sift_host::SiftError> => { (*sk_out, *q_out, *skip_all_out) = (ptr::null_mut(), ptr::null_mut(), false); let pr = in_pred(lf, vals); let mut dt = ptr::null(); if has_mem { sift_pg_part_dict_load(Some(rel), part, lf, &mut dt)?; } let mut dc: *mut c_void = ptr::null_mut(); if !dt.is_null() { let (mut da_p2, mut da_u1) = (ptr::null_mut(), 0u64); call_host(|err| { storage::sift_f2s_pg_dict_pred_prepare( (&raw const pr).cast(), dt.cast(), &raw mut da_p2, &raw mut da_u1, err, ) })?; dc = da_p2.cast(); if !dc.is_null() && da_u1 == 0 { *skip_all_out = true; return Ok(()); } } pg_try_copy(|| { let mut ps = pred_set(ps_cx); let sk = crate::host::sift_skip_open(rel, part); *sk_out = sk.cast(); *q_out = crate::host::sift_skip_query(sk, ptr::from_ref(def).cast(), &pr, dc.cast(), (&raw mut ps).cast()) .cast(); }) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_mc_skip_probe(

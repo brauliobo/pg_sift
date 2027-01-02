@@ -382,19 +382,8 @@ impl SlotKey<CRelFileLocator> for HotHead {
     }
 }
 
-pub(crate) fn hot_cache_forget(loc: &CRelFileLocator) {
-    with_hot(|st| {
-        for i in 0..HOT_SUB_SLOTS {
-            if st.sub_slots[i].in_use && st.sub_slots[i].key.locator == *loc {
-                sub_drop(st, i as i16);
-            }
-        }
-        for pool in st.pools_mut() {
-            unsafe {
-                sift_pin_cache_drop_if(pool, slot_matches::<HotHead, CRelFileLocator>, ptr::from_ref(loc).cast())
-            };
-        }
-    });
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) hot_cache_forget(loc: &CRelFileLocator) => { with_hot(|st| { for i in 0..HOT_SUB_SLOTS { if st.sub_slots[i].in_use && st.sub_slots[i].key.locator == *loc { sub_drop(st, i as i16); } } for pool in st.pools_mut() { { sift_pin_cache_drop_if(pool, slot_matches::<HotHead, CRelFileLocator>, ptr::from_ref(loc).cast()) }; } }); };
 }
 
 pub unsafe extern "C" fn sift_scope_hot_cache_forget(locator: *const CRelFileLocator) {

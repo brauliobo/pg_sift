@@ -331,12 +331,7 @@ impl SlcLookupState {
 }
 
 impl Drop for SlcLookupState {
-    fn drop(&mut self) {
-        if !self.cache.is_null() {
-            unsafe {
-                sift_derived_cache_close(self.cache, ACCESS_SHARE_LOCK);
-            }
-            self.cache = ptr::null_mut();
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        drop(&mut self) => { if !self.cache.is_null() { { sift_derived_cache_close(self.cache, ACCESS_SHARE_LOCK); } self.cache = ptr::null_mut(); } };
     }
 }

@@ -319,38 +319,8 @@ fn sub_lru_push_head(st: &mut HotState, idx: i16) {
     }
     st.sub_lru_head = idx;
 }
-pub(crate) fn sub_drop(st: &mut HotState, idx: i16) {
-    let s = st.sub_slots[idx as usize];
-    if !s.in_use {
-        return;
-    }
-    if s.hash_prev == HOT_SUB_NONE {
-        st.sub_buckets[sub_hash(&s.key)] = s.hash_next;
-    } else {
-        st.sub_slots[s.hash_prev as usize].hash_next = s.hash_next;
-    }
-    if s.hash_next != HOT_SUB_NONE {
-        st.sub_slots[s.hash_next as usize].hash_prev = s.hash_prev;
-    }
-    sub_lru_unlink(st, idx);
-    let cx = s.cx;
-    st.sub_slots[idx as usize] = SubChunkSlot {
-        in_use: false,
-        key: CScopeHotSubKey::default(),
-        relhash: 0,
-        len: 0,
-        used: 0,
-        cx: ptr::null_mut(),
-        bytes: ptr::null_mut(),
-        hash_next: st.sub_free_head,
-        hash_prev: HOT_SUB_NONE,
-        lru_prev: HOT_SUB_NONE,
-        lru_next: HOT_SUB_NONE,
-    };
-    st.sub_free_head = idx;
-    if !cx.is_null() {
-        unsafe { (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx) };
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sub_drop(st: &mut HotState, idx: i16) => { let s = st.sub_slots[idx as usize]; if !s.in_use { return; } if s.hash_prev == HOT_SUB_NONE { st.sub_buckets[sub_hash(&s.key)] = s.hash_next; } else { st.sub_slots[s.hash_prev as usize].hash_next = s.hash_next; } if s.hash_next != HOT_SUB_NONE { st.sub_slots[s.hash_next as usize].hash_prev = s.hash_prev; } sub_lru_unlink(st, idx); let cx = s.cx; st.sub_slots[idx as usize] = SubChunkSlot { in_use: false, key: CScopeHotSubKey::default(), relhash: 0, len: 0, used: 0, cx: ptr::null_mut(), bytes: ptr::null_mut(), hash_next: st.sub_free_head, hash_prev: HOT_SUB_NONE, lru_prev: HOT_SUB_NONE, lru_next: HOT_SUB_NONE, }; st.sub_free_head = idx; if !cx.is_null() { { (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx) }; } };
 }
 fn sub_find(st: &HotState, key: &CScopeHotSubKey) -> i16 {
     let mut idx = st.sub_buckets[sub_hash(key)];
@@ -669,85 +639,6 @@ pub(crate) fn copy_hot_sub(key: &CScopeHotSubKey, off: u32, total: u32, dst: &mu
     })
     .unwrap_or(false)
 }
-pub(crate) fn hot_put(key_ptr: &CScopeHotSubKey, relhash: u32, bytes: &[u8]) -> Result<bool, sift_host::SiftError> {
-    let Ok(len) = u32::try_from(bytes.len()) else {
-        return Ok(false);
-    };
-    unsafe {
-        let key = *key_ptr;
-        ensure_hot_registered();
-        let hit_same_len = with_hot(|st| {
-            let idx = sub_find(st, &key);
-            if idx != HOT_SUB_NONE {
-                if st.sub_slots[idx as usize].len == len {
-                    st.sub_slots[idx as usize].used = sift_cache_tick();
-                    if st.sub_lru_head != idx {
-                        sub_lru_unlink(st, idx);
-                        sub_lru_push_head(st, idx);
-                    }
-                    return true;
-                }
-                sub_drop(st, idx);
-            }
-            false
-        });
-        if hit_same_len {
-            return Ok(true);
-        }
-        if !sift_cache_room((len as usize).max(1))? {
-            return Ok(false);
-        }
-        let mut cx = ptr::null_mut();
-        sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope hot stream".as_ptr(), &mut cx)?;
-        let copy = alloc_typed_in::<u8>(cx, bytes.len().max(1), false)
-            .inspect_err(|_| (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx))?;
-        if len > 0 {
-            sift_pg_base::guard::copy_opt(bytes.as_ptr(), copy, bytes.len());
-        }
-        sift_cache_adopt(cx)?;
-        let (nidx, used) = with_hot(|st| {
-            let existing = sub_find(st, &key);
-            if existing != HOT_SUB_NONE {
-                sub_drop(st, existing);
-            }
-            if st.sub_free_head == HOT_SUB_NONE {
-                let tail = st.sub_lru_tail;
-                sub_drop(st, tail);
-            }
-            let nidx = st.sub_free_head;
-            st.sub_free_head = st.sub_slots[nidx as usize].hash_next;
-            let b = sub_hash(&key);
-            let old_bhead = st.sub_buckets[b];
-            let used = sift_cache_tick();
-            st.sub_slots[nidx as usize] = SubChunkSlot {
-                in_use: true,
-                key,
-                relhash,
-                len,
-                used,
-                cx,
-                bytes: copy,
-                hash_next: old_bhead,
-                hash_prev: HOT_SUB_NONE,
-                lru_prev: HOT_SUB_NONE,
-                lru_next: HOT_SUB_NONE,
-            };
-            if old_bhead != HOT_SUB_NONE {
-                st.sub_slots[old_bhead as usize].hash_prev = nidx;
-            }
-            st.sub_buckets[b] = nidx;
-            sub_lru_push_head(st, nidx);
-            (nidx, used)
-        });
-        let committed = sift_cache_commit()?;
-        if !committed {
-            with_hot(|st| {
-                let s = st.sub_slots[nidx as usize];
-                if s.in_use && s.cx == cx && s.used == used {
-                    sub_drop(st, nidx);
-                }
-            });
-        }
-        Ok(committed)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) hot_put(key_ptr: &CScopeHotSubKey, relhash: u32, bytes: &[u8]) -> Result<bool, sift_host::SiftError> => { let Ok(len) = u32::try_from(bytes.len()) else { return Ok(false); }; { let key = *key_ptr; ensure_hot_registered(); let hit_same_len = with_hot(|st| { let idx = sub_find(st, &key); if idx != HOT_SUB_NONE { if st.sub_slots[idx as usize].len == len { st.sub_slots[idx as usize].used = sift_cache_tick(); if st.sub_lru_head != idx { sub_lru_unlink(st, idx); sub_lru_push_head(st, idx); } return true; } sub_drop(st, idx); } false }); if hit_same_len { return Ok(true); } if !sift_cache_room((len as usize).max(1))? { return Ok(false); } let mut cx = ptr::null_mut(); sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope hot stream", &mut cx)?; let copy = alloc_typed_in::<u8>(cx, bytes.len().max(1), false) .inspect_err(|_| (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx))?; if len > 0 { sift_pg_base::guard::copy_opt(bytes.as_ptr(), copy, bytes.len()); } sift_cache_adopt(cx)?; let (nidx, used) = with_hot(|st| { let existing = sub_find(st, &key); if existing != HOT_SUB_NONE { sub_drop(st, existing); } if st.sub_free_head == HOT_SUB_NONE { let tail = st.sub_lru_tail; sub_drop(st, tail); } let nidx = st.sub_free_head; st.sub_free_head = st.sub_slots[nidx as usize].hash_next; let b = sub_hash(&key); let old_bhead = st.sub_buckets[b]; let used = sift_cache_tick(); st.sub_slots[nidx as usize] = SubChunkSlot { in_use: true, key, relhash, len, used, cx, bytes: copy, hash_next: old_bhead, hash_prev: HOT_SUB_NONE, lru_prev: HOT_SUB_NONE, lru_next: HOT_SUB_NONE, }; if old_bhead != HOT_SUB_NONE { st.sub_slots[old_bhead as usize].hash_prev = nidx; } st.sub_buckets[b] = nidx; sub_lru_push_head(st, nidx); (nidx, used) }); let committed = sift_cache_commit()?; if !committed { with_hot(|st| { let s = st.sub_slots[nidx as usize]; if s.in_use && s.cx == cx && s.used == used { sub_drop(st, nidx); } }); } Ok(committed) } };
 }

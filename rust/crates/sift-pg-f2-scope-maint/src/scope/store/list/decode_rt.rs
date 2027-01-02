@@ -200,42 +200,8 @@ pub(crate) fn sift_f2s_lists_decode(
 ) {
     for_each_matching_list(p_ptr, list_mask, |m| decode_one_list(p_ptr, s, v, at, list_mask, m, r));
 }
-pub(crate) fn sift_f2s_leaf_path_exact(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32) -> bool {
-    let mut res = true;
-    unsafe {
-        crate::pg_result(p_ptr.relation().as_ptr(), || {
-            let phys = s.column(p_ptr, leaf)?.direct_leaf();
-            if phys < 0 {
-                res = false;
-                return Ok(());
-            }
-            let ex = s.leaf_exact(p_ptr, phys)?;
-            if ex {
-                res = true;
-                return Ok(());
-            }
-            let exc = s.exceptions(p_ptr)?;
-            let (mut part, mut gdir) = (ptr::null_mut::<sift_pg_col::host::types::CSiftPart>(), ptr::null::<c_void>());
-            for ex_e in exc {
-                if i32::from(ex_e.col) == phys {
-                    if part.is_null() {
-                        part = s.open_part(p_ptr)?.as_ptr();
-                        let mut gd_p = ptr::null();
-                        sift_pg_over_slot_gdir(p_ptr, s, &mut gd_p)?;
-                        gdir = gd_p.cast();
-                    }
-                    let mut ok = false;
-                    sift_pg_w4_path_granule_exact(p_ptr.relation(), part.cast(), gdir, ex_e, &mut ok)?;
-                    if !ok {
-                        res = false;
-                        return Ok(());
-                    }
-                }
-            }
-            Ok(())
-        });
-    }
-    res
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_leaf_path_exact(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32) -> bool => { let mut res = true; { crate::pg_result(p_ptr.relation().as_ptr(), || { let phys = s.column(p_ptr, leaf)?.direct_leaf(); if phys < 0 { res = false; return Ok(()); } let ex = s.leaf_exact(p_ptr, phys)?; if ex { res = true; return Ok(()); } let exc = s.exceptions(p_ptr)?; let (mut part, mut gdir) = (ptr::null_mut::<sift_pg_col::host::types::CSiftPart>(), ptr::null::<c_void>()); for ex_e in exc { if i32::from(ex_e.col) == phys { if part.is_null() { part = s.open_part(p_ptr)?.as_ptr(); let mut gd_p = ptr::null(); sift_pg_over_slot_gdir(p_ptr, s, &mut gd_p)?; gdir = gd_p.cast(); } let mut ok = false; sift_pg_w4_path_granule_exact(p_ptr.relation(), part.cast(), gdir, ex_e, &mut ok)?; if !ok { res = false; return Ok(()); } } } Ok(()) }); } res };
 }
 pub(crate) fn sift_f2s_list_part_exact(p_ptr: &CScopeParts, s: &CScopeSlot, list_mask: CSiftMeasMask) -> bool {
     let mut res = true;

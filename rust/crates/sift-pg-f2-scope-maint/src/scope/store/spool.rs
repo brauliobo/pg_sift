@@ -130,38 +130,8 @@ fn merge_runs(
     }
     Ok(())
 }
-fn merge_passes(s: &mut ScopeSpool<'_>, run_rows: u32) -> Result<(), SiftError> {
-    let Some(mut file) = s.file.take() else {
-        s.at = 0;
-        return Ok(());
-    };
-    unsafe {
-        let sort_kb = sift_f2b_hook_mem_sort_kb(128).max(1) as usize;
-        let mut bytes = sort_kb * 1024 / 2;
-        if sift_f2b_hook_mem_would_exceed(s.mem.get(), bytes) {
-            bytes = FAN_IN * 32 * size_of::<CSiftScopeMemberKey>();
-        }
-        let page_rows = (bytes / FAN_IN / size_of::<CSiftScopeMemberKey>()).max(1);
-        s.page_rows = page_rows as u32;
-        let mut runs: Vec<MergeRun> = (0..FAN_IN)
-            .map(|_| MergeRun { at: 0, end: 0, pos: 0, page: vec![CSiftScopeMemberKey::default(); page_rows] })
-            .collect();
-        let (start_w, total) = (u64::from(run_rows), s.total);
-        for width in core::iter::successors((start_w < total).then_some(start_w), |&w| {
-            let nw = w * (FAN_IN as u64);
-            (nw < total).then_some(nw)
-        }) {
-            let out = SpillFile::for_query()?;
-            for i in (0..total).step_by(FAN_IN * (width as usize)) {
-                merge_runs(s, &mut runs, (&file, &out), i, width)?;
-            }
-            file = out;
-            s.passes += 1;
-        }
-        file.rewind()?;
-        (s.file, s.at) = (Some(file), 0);
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    merge_passes(s: &mut ScopeSpool<'_>, run_rows: u32) -> Result<(), SiftError> => { let Some(mut file) = s.file.take() else { s.at = 0; return Ok(()); }; { let sort_kb = sift_f2b_hook_mem_sort_kb(128).max(1) as usize; let mut bytes = sort_kb * 1024 / 2; if sift_f2b_hook_mem_would_exceed(s.mem.get(), bytes) { bytes = FAN_IN * 32 * size_of::<CSiftScopeMemberKey>(); } let page_rows = (bytes / FAN_IN / size_of::<CSiftScopeMemberKey>()).max(1); s.page_rows = page_rows as u32; let mut runs: Vec<MergeRun> = (0..FAN_IN) .map(|_| MergeRun { at: 0, end: 0, pos: 0, page: vec![CSiftScopeMemberKey::default(); page_rows] }) .collect(); let (start_w, total) = (u64::from(run_rows), s.total); for width in core::iter::successors((start_w < total).then_some(start_w), |&w| { let nw = w * (FAN_IN as u64); (nw < total).then_some(nw) }) { let out = SpillFile::for_query()?; for i in (0..total).step_by(FAN_IN * (width as usize)) { merge_runs(s, &mut runs, (&file, &out), i, width)?; } file = out; s.passes += 1; } file.rewind()?; (s.file, s.at) = (Some(file), 0); Ok(()) } };
 }
 impl<'m> ScopeSpool<'m> {
     /// # Safety

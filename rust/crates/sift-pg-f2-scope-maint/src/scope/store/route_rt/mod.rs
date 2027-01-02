@@ -88,14 +88,8 @@ pub(super) struct RouteCacheState {
     registered: bool,
 }
 impl Drop for RouteCacheState {
-    fn drop(&mut self) {
-        for slot in self.slots.iter_mut() {
-            if !slot.pck2_owner.is_null() {
-                unsafe { sift_pg_base::pg::externs::sift_rs_owned_drop(slot.pck2_owner) };
-                slot.pck2_owner = ptr::null_mut();
-                slot.pck2_cache = ptr::null_mut();
-            }
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        drop(&mut self) => { for slot in self.slots.iter_mut() { if !slot.pck2_owner.is_null() { { sift_pg_base::pg::externs::sift_rs_owned_drop(slot.pck2_owner) }; slot.pck2_owner = ptr::null_mut(); slot.pck2_cache = ptr::null_mut(); } } };
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -207,7 +201,7 @@ crate::scope::store::pg::pg_safe_fns! {
         }
         let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         {
-            crate::pg_result(rel.as_ptr(), || sift_pg_cache_create_cx(c"sift cache scope reader".as_ptr(), &mut cx))
+            crate::pg_result(rel.as_ptr(), || sift_pg_cache_create_cx(c"sift cache scope reader", &mut cx))
         };
         let _mcxt = { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
         let part = {

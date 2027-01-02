@@ -71,9 +71,7 @@
 16	fn	map_live_budget_rejects_rs
 10	fn	map_physical_cost
 7	fn	mix64
-7	fn	mix64
 8	fn	pag_date_month
-3	fn	pdel_may_hit
 3	fn	plan_op_note_oid
 3	fn	pp_delta_close
 17	fn	pp_derived_bound
@@ -100,7 +98,6 @@
 6	fn	sf_json_array_length_raise
 10	fn	sf_json_exception_raise
 3	fn	sf_json_float_int_raise
-19	fn	sift_agg_fold_begin
 14	fn	sift_agg_map_dim_emit_prep
 2	fn	sift_agg_map_dim_kdim_next
 5	fn	sift_agg_preagg_dist_to
@@ -111,6 +108,7 @@
 18	fn	sift_f2_scan_sink_maybe
 10	fn	sift_f2_store_par_stream
 8	fn	sift_f2as_pg_call_chunk_fn
+11	fn	sift_f2as_pg_pa_call_zone_sink
 12	fn	sift_f2as_pg_par_ref_unpack
 12	fn	sift_f2as_pg_part_key_marks
 4	fn	sift_f2as_pg_tupdesc_byval
@@ -137,7 +135,6 @@
 14	fn	sift_pg_map_eval_jexpr
 11	fn	sift_pg_map_gran_live_dirty
 13	fn	sift_pg_map_group_update_cells
-3	fn	sift_pg_map_list_append
 7	fn	sift_pg_map_pgexpr_of
 4	fn	sift_pg_map_pgexpr_vars
 3	fn	sift_pg_map_un_emit_derive_all
@@ -171,6 +168,7 @@
 5	struct	CMapRangeSubSpan
 10	struct	CPaAggBind
 5	struct	CPatchVal
+5	struct	CPlanRelKey
 5	struct	CPreaggGranCount
 7	struct	CScopeShow
 6	struct	CSiftCardJoint

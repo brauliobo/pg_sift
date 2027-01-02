@@ -44,29 +44,12 @@ crate::scope::store::pg::pg_safe_fns! {
     /// The columns that a clause reads, one entry for each place.
     pub(crate) clause_columns(clause: Option<&sift_abi::PgList>) -> Result<Vec<i16>, SiftError> => { let mut vars = ptr::null_mut(); let clause_p = clause.map_or(ptr::null(), |c| ptr::from_ref(c).cast()); { call_host(|err| storage::sift_f2s_pg_pull_var_clause(clause_p, &raw mut vars, err))?; Ok(list_iter_ptr::<c_void>(vars.cast()).map(|var| sift_pg_sys::pg_var_attno(var.cast())).collect()) } };
 }
+crate::scope::store::pg::pg_safe_fns! {
 /// Whether each slot of the list is the map measure that the plan names: its value column and its key.
 ///
 /// # Safety
 /// The list is one of the planner: the slot, the value column from 1 on, and the key.
-pub(crate) fn map_slots_match(cfg: &CScopeCfgFull, first: i32, slots: Option<&sift_abi::PgList>) -> bool {
-    let slots_p = slots.map_or(ptr::null(), |s| ptr::from_ref(s).cast());
-    unsafe {
-        let measures = cfg.map_meas.as_ref().map_or(&[][..], |maps| &maps.entry[..usize::from(maps.n)]);
-        list_iter_ptr::<c_void>(slots_p).all(|entry| {
-            let entry = sift_pg_base::pg::borrow::PgRef::from_raw(entry.cast());
-            let field = |at| p_list_nth(entry, at).as_ptr();
-            let int = |at| reads::sift_f2s_pg_int_val(field(at).cast()) as i32;
-            let (slot, mut key) = (int(0), ptr::null_mut());
-            let place = usize::try_from(slot - first).ok().filter(|_| slot < i32::from(cfg.shape.nmeas));
-            let Some(measure) = place.and_then(|place| measures.get(place)) else {
-                return false;
-            };
-            reads::sift_f2s_pg_str_val(field(2).cast(), &raw mut key);
-            measure.key[0] != 0
-                && i32::from(measure.val_leaf) + 1 == int(1)
-                && CStr::from_ptr(measure.key.as_ptr().cast()).to_bytes() == cstr_bytes(key)
-        })
-    }
+    pub(crate) map_slots_match(cfg: &CScopeCfgFull, first: i32, slots: Option<&sift_abi::PgList>) -> bool => { let slots_p = slots.map_or(ptr::null(), |s| ptr::from_ref(s).cast()); { let measures = cfg.map_meas.as_ref().map_or(&[][..], |maps| &maps.entry[..usize::from(maps.n)]); list_iter_ptr::<c_void>(slots_p).all(|entry| { let entry = sift_pg_base::pg::borrow::PgRef::from_raw(entry.cast()); let field = |at| p_list_nth(entry, at).as_ptr(); let int = |at| reads::sift_f2s_pg_int_val(field(at).cast()) as i32; let (slot, mut key) = (int(0), ptr::null_mut()); let place = usize::try_from(slot - first).ok().filter(|_| slot < i32::from(cfg.shape.nmeas)); let Some(measure) = place.and_then(|place| measures.get(place)) else { return false; }; reads::sift_f2s_pg_str_val(field(2).cast(), &raw mut key); measure.key[0] != 0 && i32::from(measure.val_leaf) + 1 == int(1) && CStr::from_ptr(measure.key.as_ptr().cast()).to_bytes() == cstr_bytes(key) }) } };
 }
 /// The WHERE clause of a scope, made ready for the rows of its parts.
 #[derive(Debug)]

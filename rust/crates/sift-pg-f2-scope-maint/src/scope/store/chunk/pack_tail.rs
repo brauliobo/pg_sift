@@ -14,38 +14,8 @@ use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::pack_par::PackScratch;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_BULK_LEVEL, SIFT_SCOPE_CTREE_VER_OPT_SPLIT};
 use sift_host::SiftError;
-fn pack_aux_subs(
-    raw_obj: Section<'_>,
-    start: u64,
-    raw_len: u64,
-    spans: &[ScopePlaneSpan],
-    out: &mut dyn ScopeOut,
-    has_mark: bool,
-    old_ctree: *mut CScopeChunkReader,
-    old_off: u64,
-    old_len: u64,
-    old_start: u64,
-    old_raw_len: u64,
-    out_off: &mut u64,
-    out_len: &mut u64,
-    patches: &mut Vec<SubIndexPatch>,
-) -> Result<bool, SiftError> {
-    if raw_len == 0 {
-        return Ok(true);
-    }
-    if out.stopped() {
-        return Ok(false);
-    }
-    let level = if has_mark && !small_stream(raw_len) { SIFT_SCOPE_DERIVED_LEVEL } else { stream_level(raw_len) };
-    let (oo, ol, os, orl) = if old_ctree.is_null() { (0, 0, 0, 0) } else { (old_off, old_len, old_start, old_raw_len) };
-    let packed = unsafe {
-        crate::scope::store::pack_par_opt::pack_or_reuse_subs(
-            raw_obj, start, raw_len, spans, level, out, old_ctree, oo, ol, os, orl,
-        )
-    }?;
-    (*out_off, *out_len) = (packed.off, packed.len);
-    patches.extend(packed.patch);
-    Ok(true)
+crate::scope::store::pg::pg_safe_fns! {
+    pack_aux_subs(raw_obj: Section<'_>, start: u64, raw_len: u64, spans: &[ScopePlaneSpan], out: &mut dyn ScopeOut, has_mark: bool, old_ctree: *mut CScopeChunkReader, old_off: u64, old_len: u64, old_start: u64, old_raw_len: u64, out_off: &mut u64, out_len: &mut u64, patches: &mut Vec<SubIndexPatch>,) -> Result<bool, SiftError> => { if raw_len == 0 { return Ok(true); } if out.stopped() { return Ok(false); } let level = if has_mark && !small_stream(raw_len) { SIFT_SCOPE_DERIVED_LEVEL } else { stream_level(raw_len) }; let (oo, ol, os, orl) = if old_ctree.is_null() { (0, 0, 0, 0) } else { (old_off, old_len, old_start, old_raw_len) }; let packed = crate::scope::store::pack_par_opt::pack_or_reuse_subs( raw_obj, start, raw_len, spans, level, out, { old_ctree.as_mut() }, oo, ol, os, orl, )?; (*out_off, *out_len) = (packed.off, packed.len); patches.extend(packed.patch); Ok(true) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) pack_tail_and_patch(
@@ -89,7 +59,7 @@ crate::scope::store::pg::pg_safe_fns! {
             let r_lvl =
                 if !small_stream(route_raw_len) { SIFT_SCOPE_DERIVED_LEVEL } else { stream_level(route_raw_len) };
             (cth.reserved[0], cth.reserved[1]) =
-                sift_rs_f2b_pack_route_subs(raw_obj, dir, route_start, route_raw_len, r_lvl, out, old_ctree.cast())?;
+                sift_rs_f2b_pack_route_subs(raw_obj, dir, route_start, route_raw_len, r_lvl, out, old_ctree.as_mut())?;
         } else {
             let (oo, ol, os, orl) = if !old_ctree.is_null() {
                 let oct = &*old_ctree;
@@ -147,7 +117,7 @@ crate::scope::store::pg::pg_safe_fns! {
                     magic,
                     lvl,
                     out,
-                    old_ctree,
+                    old_ctree.as_mut(),
                     obo,
                     obl,
                     oro,
@@ -163,7 +133,7 @@ crate::scope::store::pg::pg_safe_fns! {
         pack_opt_rng(lazy_rng, SIFT_OPT_STREAM_MAGIC_GROUP, old_lazy)?;
         if opt_dir_rng.raw_len > 0 && !out.stopped() {
             (opt_dir_rng.blob_off, opt_dir_rng.blob_len) =
-                sift_rs_f2b_pack_opt_dir(raw_obj, opt_dir_rng.raw_off, opt_dir_rng.raw_len, out, old_ctree.cast())?;
+                sift_rs_f2b_pack_opt_dir(raw_obj, opt_dir_rng.raw_off, opt_dir_rng.raw_len, out, old_ctree.as_mut())?;
         }
         let (old_em_quad, old_dict_quad) = if old_ctree.is_null() {
             ((0, 0, 0, 0), (0, 0, 0, 0))
@@ -200,7 +170,7 @@ crate::scope::store::pg::pg_safe_fns! {
         };
         if em_raw_len > 0 && has_mark {
             em_off = out.len();
-            em_len = sift_rs_f2b_em_pack(raw_obj, em_start, em_raw_len, em_sec_len, pair_data, old_ctree, out)?;
+            em_len = sift_rs_f2b_em_pack(raw_obj, em_start, em_raw_len, em_sec_len, pair_data, old_ctree.as_mut(), out)?;
         } else if !pack_aux(out, em_start, em_raw_len, old_em_quad, &mut em_off, &mut em_len)? {
             return Ok(false);
         }

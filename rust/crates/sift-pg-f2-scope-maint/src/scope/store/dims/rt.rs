@@ -69,99 +69,22 @@ fn resident_sample() -> SiftError {
     SiftError::invariant("dimension samples need a scan of the input")
 }
 impl<'a> DimReader<'a> {
-    fn new(source: Input<'a>) -> Result<Self, SiftError> {
-        let parent = unsafe { McxtRef::from_raw(ptr::null_mut()) };
-        Ok(Self {
-            source,
-            scratch: PgMemCtx::small(parent, c"sift scope dim sample")?,
-            dict: None,
-            slot: 0,
-            phys: -1,
-            pphys: -1,
-        })
+    crate::scope::store::pg::pg_safe_methods! {
+        new(source: Input<'a>) -> Result<Self, SiftError> => { let parent = { McxtRef::from_raw(ptr::null_mut()) }; Ok(Self { source, scratch: PgMemCtx::small(parent, c"sift scope dim sample")?, dict: None, slot: 0, phys: -1, pphys: -1, }) };
     }
     crate::scope::store::pg::pg_safe_methods! {
         pub(crate) stats(&self, leaf: u32) -> Result<sift_f2_scope_store::dim_infer::IntStats, SiftError> => { let Input::Scan(scan) = &self.source else { return Err(resident_sample()) }; { let st = &*scan.stats.cast::<CScopeLeafStats>().add(leaf as usize); Phase::IntDimCard.visit(); Ok(sift_f2_scope_store::dim_infer::IntStats { nrows: st.shape.nrows, nnull: st.shape.nnull, range: st.range.then_some((st.min, st.max)), nsamples: if (*scan.input).sums.granules > 1 { 2 } else { 1 }, }) } };
     }
-    pub(crate) fn sample(&mut self, sample: u32, leaf: u32, out: &mut Vec<i64>) -> Result<bool, SiftError> {
-        let Input::Scan(scan) = &mut self.source else { return Err(resident_sample()) };
-        self.dict = None;
-        self.scratch.reset()?;
-        unsafe {
-            let _mcxt = PgMcxtGuard::switch(self.scratch.mcxt().as_ptr());
-            let pidx = if sample == 0 { 0 } else { (*scan.input).nparts() - 1 };
-            let p_ptr = scan.part_at(pidx)?;
-            let s = &(*p_ptr).slots()[0];
-            let part = s.open_part(&*p_ptr)?.as_ptr();
-            let phys = s.column(&*p_ptr, leaf as i32)?.physical;
-            if phys < 0 {
-                return Ok(false);
-            }
-            let ncols = ((*part).hdr().ncols) as usize;
-            let mut want = vec![false; ncols.max(1)];
-            want[phys as usize] = true;
-            #[cfg(feature = "testing")]
-            {
-                scan.samples += 1;
-            }
-            let g = s.phys_first + if sample == 0 { 0 } else { s.ng - 1 };
-            let (mut gd, mut rec) = (CSiftGranuleDesc::default(), ptr::null_mut());
-            sift_pg_w4_slot_granule_cols(&*p_ptr, s, g, want.as_ptr(), &mut gd, &mut rec)?;
-            let mut gv: CGranuleView = FromZeros::new_zeroed();
-            sift_pg_w4_granule_open_part((*p_ptr).relation().as_ptr(), part, rec, gd.data_len, &gd, &mut gv)?;
-            let nr = gd.nrows.max(1) as usize;
-            let mut iv = vec![0i64; nr];
-            let mut nl = vec![false; nr];
-            sift_pg_granule_ints(&gv, phys, iv.as_mut_ptr(), nl.as_mut_ptr())?;
-            out.extend(iv.into_iter().zip(nl).take(gd.nrows as usize).filter_map(|(v, null)| (!null).then_some(v)));
-            Ok(true)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) sample(&mut self, sample: u32, leaf: u32, out: &mut Vec<i64>) -> Result<bool, SiftError> => { let Input::Scan(scan) = &mut self.source else { return Err(resident_sample()) }; self.dict = None; self.scratch.reset()?; { let _mcxt = PgMcxtGuard::switch(self.scratch.mcxt().as_ptr()); let pidx = if sample == 0 { 0 } else { (*scan.input).nparts() - 1 }; let p_ptr = scan.part_at(pidx)?; let s = &(*p_ptr).slots()[0]; let part = s.open_part(&*p_ptr)?.as_ptr(); let phys = s.column(&*p_ptr, leaf as i32)?.physical; if phys < 0 { return Ok(false); } let ncols = ((*part).hdr().ncols) as usize; let mut want = vec![false; ncols.max(1)]; want[phys as usize] = true; #[cfg(feature = "testing")] { scan.samples += 1; } let g = s.phys_first + if sample == 0 { 0 } else { s.ng - 1 }; let (mut gd, mut rec) = (CSiftGranuleDesc::default(), ptr::null_mut()); sift_pg_w4_slot_granule_cols(&*p_ptr, s, g, want.as_ptr(), &mut gd, &mut rec)?; let mut gv: CGranuleView = FromZeros::new_zeroed(); sift_pg_w4_granule_open_part((*p_ptr).relation().as_ptr(), part, rec, gd.data_len, &gd, &mut gv)?; let nr = gd.nrows.max(1) as usize; let mut iv = vec![0i64; nr]; let mut nl = vec![false; nr]; sift_pg_granule_ints(&gv, phys, iv.as_mut_ptr(), nl.as_mut_ptr())?; out.extend(iv.into_iter().zip(nl).take(gd.nrows as usize).filter_map(|(v, null)| (!null).then_some(v))); Ok(true) } };
     }
 }
 impl DimStrRows<Strings> for DimReader<'_> {
-    fn nparts(&self) -> u32 {
-        match &self.source {
-            Input::Scan(scan) => unsafe { (*scan.input).nparts() },
-            Input::Resident(parts) => parts.n.get() as u32,
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        nparts(&self) -> u32 => { match &self.source { Input::Scan(scan) => { (*scan.input).nparts() }, Input::Resident(parts) => parts.n.get() as u32, } };
     }
-    fn open_part(&mut self, i: u32, leaf: u32, is_child: bool) -> Result<DimPart, SiftError> {
-        self.dict = None;
-        unsafe {
-            let (p, slot) = match &mut self.source {
-                Input::Scan(scan) => (&*scan.part_at(i)?, 0),
-                Input::Resident(parts) => {
-                    if u64::from(parts.slots()[i as usize].base) < (*parts.meta).hdr.total_granules {
-                        return Ok(DimPart::Skip);
-                    }
-                    (*parts, i as usize)
-                }
-            };
-            self.slot = slot;
-            let s = &p.slots()[slot];
-            let part = s.open_part(p)?.as_ptr();
-            self.phys = s.column(p, leaf as i32)?.physical;
-            if is_child {
-                let st = p.f2_store();
-                let par = i32::from((*(*st.schema).cols.add(leaf as usize)).parent);
-                self.pphys = s.column(p, par)?.physical;
-            } else {
-                self.pphys = -1;
-            }
-            if self.phys < 0 {
-                return Ok(DimPart::Unreadable);
-            }
-            if matches!(self.source, Input::Resident(_)) {
-                Phase::StrDimScan.visit();
-            }
-            let mut dict = ptr::null();
-            sift_pg_part_dict_load(p.base_relation(), part, self.phys, &mut dict)?;
-            if !is_child && let Some(d) = dict.as_ref() {
-                self.dict = Some(core::ptr::NonNull::from(d));
-                return Ok(DimPart::Dictionary { len: d.n });
-            }
-            Ok(DimPart::Granules { len: s.ng })
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        open_part(&mut self, i: u32, leaf: u32, is_child: bool) -> Result<DimPart, SiftError> => { self.dict = None; { let (p, slot) = match &mut self.source { Input::Scan(scan) => (&*scan.part_at(i)?, 0), Input::Resident(parts) => { if u64::from(parts.slots()[i as usize].base) < (*parts.meta).hdr.total_granules { return Ok(DimPart::Skip); } (*parts, i as usize) } }; self.slot = slot; let s = &p.slots()[slot]; let part = s.open_part(p)?.as_ptr(); self.phys = s.column(p, leaf as i32)?.physical; if is_child { let st = p.f2_store(); let par = i32::from((*(*st.schema).cols.add(leaf as usize)).parent); self.pphys = s.column(p, par)?.physical; } else { self.pphys = -1; } if self.phys < 0 { return Ok(DimPart::Unreadable); } if matches!(self.source, Input::Resident(_)) { Phase::StrDimScan.visit(); } let mut dict = ptr::null(); sift_pg_part_dict_load(p.base_relation(), part, self.phys, &mut dict)?; if !is_child && let Some(d) = dict.as_ref() { self.dict = Some(core::ptr::NonNull::from(d)); return Ok(DimPart::Dictionary { len: d.n }); } Ok(DimPart::Granules { len: s.ng }) } };
     }
     crate::scope::store::pg::pg_safe_methods! {
         add_dictionary(&mut self, sink: &mut Strings) -> Result<bool, SiftError> => {
@@ -181,16 +104,8 @@ impl DimStrRows<Strings> for DimReader<'_> {
             Ok(true)
         };
     }
-    fn add_stored(&mut self, code: u32, sink: &mut Strings) -> Result<bool, SiftError> {
-        let Input::Resident(parts) = &self.source else {
-            return Err(SiftError::invariant("stored dimension values need the parts of a summary"));
-        };
-        self.scratch.reset()?;
-        let text = unsafe {
-            let _mcxt = PgMcxtGuard::switch(self.scratch.mcxt().as_ptr());
-            sift_rs_f2a_scope_dict_get(&*parts.meta.cast(), code)?
-        };
-        sink.add(text.as_deref().unwrap_or_default(), false)
+    crate::scope::store::pg::pg_safe_methods! {
+        add_stored(&mut self, code: u32, sink: &mut Strings) -> Result<bool, SiftError> => { let Input::Resident(parts) = &self.source else { return Err(SiftError::invariant("stored dimension values need the parts of a summary")); }; self.scratch.reset()?; let text = { let _mcxt = PgMcxtGuard::switch(self.scratch.mcxt().as_ptr()); sift_rs_f2a_scope_dict_get(&*parts.meta.cast(), code)? }; sink.add(text.as_deref().unwrap_or_default(), false) };
     }
     crate::scope::store::pg::pg_safe_methods! {
         add_granule(&mut self, off: u32, allow_overflow: bool, sink: &mut Strings) -> Result<bool, SiftError> => {
@@ -368,59 +283,11 @@ crate::scope::store::pg::pg_safe_fns! {
         Ok(())
     };
 }
-pub(crate) fn sift_f2s_dims_append(
-    p_ptr: &CScopeParts,
-    spec_ptr: &mut CScopeBuildSpec,
-    plan: &mut CScopeDimPlan,
-) -> Result<bool, SiftError> {
-    let (p, spec) = (p_ptr, &mut *spec_ptr);
-    Phase::DimsAppend.visit();
-    let mut leaves = [0u32; SIFT_SCOPE_DIMS_CAP];
-    let mut nleaves = 0usize;
-    for d in 0..usize::from(spec.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
-        if spec.dim_desc[d].kind == SIFT_SDIM_DICT {
-            leaves[nleaves] = spec.dim_desc[d].leaf as u32;
-            nleaves += 1;
-        }
-    }
-    if nleaves == 0 {
-        return Ok(true);
-    }
-    unsafe {
-        let nold = sift_rs_f2a_scope_dict_count(&*p.meta.cast())?;
-        let mut sink =
-            Strings::new(SIFT_SCOPE_DIMS_CAP as u32 * SIFT_SCOPE_DIM_GROUPS, sift_f2s_dim_dict_budget(Some(p.cfg())));
-        Phase::SeedOldDict.visit();
-        if !append_dim_dicts(&mut DimReader::new(Input::Resident(p))?, &mut sink, &leaves[..nleaves], nold)? {
-            return Ok(false);
-        }
-        let strings: Vec<_> = sink.take().into_iter().map(|(s, _)| s).collect();
-        let cx = PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift scope dim append")?;
-        let mut seen = ptr::null_mut();
-        sift_pg_w4_cdict_create(cx.mcxt().as_ptr(), &mut seen)?;
-        for bytes in &strings {
-            sift_pg_cdict_intern(seen, bytes.as_ptr().cast(), bytes.len() as u32, ptr::null_mut())?;
-        }
-        store_dictionary(plan, &strings)?;
-        plan.lookup = seen.cast();
-        let _ = cx.into_raw();
-        p.dim_plan.set(plan);
-        if plan.ndict > nold {
-            spec.append_dict = plan.dict_str.add(nold as usize).cast();
-            spec.append_dict_len = plan.dict_len.add(nold as usize);
-            spec.append_dict_n = plan.ndict - nold;
-        }
-        Ok(true)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dims_append(p_ptr: &CScopeParts, spec_ptr: &mut CScopeBuildSpec, plan: &mut CScopeDimPlan,) -> Result<bool, SiftError> => { let (p, spec) = (p_ptr, &mut *spec_ptr); Phase::DimsAppend.visit(); let mut leaves = [0u32; SIFT_SCOPE_DIMS_CAP]; let mut nleaves = 0usize; for d in 0..usize::from(spec.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) { if spec.dim_desc[d].kind == SIFT_SDIM_DICT { leaves[nleaves] = spec.dim_desc[d].leaf as u32; nleaves += 1; } } if nleaves == 0 { return Ok(true); } { let nold = sift_rs_f2a_scope_dict_count(&*p.meta.cast())?; let mut sink = Strings::new(SIFT_SCOPE_DIMS_CAP as u32 * SIFT_SCOPE_DIM_GROUPS, sift_f2s_dim_dict_budget(Some(p.cfg()))); Phase::SeedOldDict.visit(); if !append_dim_dicts(&mut DimReader::new(Input::Resident(p))?, &mut sink, &leaves[..nleaves], nold)? { return Ok(false); } let strings: Vec<_> = sink.take().into_iter().map(|(s, _)| s).collect(); let cx = PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift scope dim append")?; let mut seen = ptr::null_mut(); sift_pg_w4_cdict_create(cx.mcxt().as_ptr(), &mut seen)?; for bytes in &strings { sift_pg_cdict_intern(seen, bytes.as_ptr().cast(), bytes.len() as u32, ptr::null_mut())?; } store_dictionary(plan, &strings)?; plan.lookup = seen.cast(); let _ = cx.into_raw(); p.dim_plan.set(plan); if plan.ndict > nold { spec.append_dict = plan.dict_str.add(nold as usize).cast(); spec.append_dict_len = plan.dict_len.add(nold as usize); spec.append_dict_n = plan.ndict - nold; } Ok(true) } };
 }
-pub(crate) fn sift_f2s_dims_seed(
-    b: &mut crate::cube::abi::RustScopeBuild,
-    plan: &CScopeDimPlan,
-) -> Result<(), sift_host::SiftError> {
-    if plan.ndict == 0 {
-        return Ok(());
-    }
-    unsafe { sift_pg_w4_build_seed_strs(&mut *b, plan.dict_str.cast(), plan.dict_len, plan.ndict) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dims_seed(b: &mut crate::cube::abi::RustScopeBuild, plan: &CScopeDimPlan,) -> Result<(), sift_host::SiftError> => { if plan.ndict == 0 { return Ok(()); } let (strs, lens) = { ( sift_pg_base::guard::opt_slice(plan.dict_str.cast(), plan.ndict as usize), sift_pg_base::guard::opt_slice(plan.dict_len, plan.ndict as usize), ) }; sift_pg_w4_build_seed_strs(b, strs, lens) };
 }
 pub extern "C" fn sift_f2s_dims_of(cfg: &mut CScopeCfgFull, store: &CF2Store, meta: &SiftScopeMetaC) {
     cfg.shape.ndims = 0;

@@ -104,7 +104,7 @@ impl CScopeStorageFull {
                         op_res = sift_rs_f2b_cow_plan(
                             sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
                             packed,
-                            old_ptr.cast(),
+                            old_ptr.as_mut(),
                             &spans,
                             l,
                             &mut cost,
@@ -154,7 +154,7 @@ impl CScopeStorageFull {
                                 if op_res.is_ok() {
                                     op_res = sift_rs_f2b_cow_write(
                                         &*rel.cast::<sift_abi::HostRel>(),
-                                        bld.cast(),
+                                        &mut *bld,
                                         packed,
                                         &mut *dir,
                                     );

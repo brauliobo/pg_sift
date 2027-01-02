@@ -55,54 +55,8 @@ pub(crate) struct GranuleDimValues {
 }
 
 impl GranuleDimValues {
-    pub(crate) fn read_granule_dims(
-        cfg: &SlcDimConfig,
-        p_ptr: &CScopeParts,
-        s: &CScopeSlot,
-        v: &CGranuleView,
-        nr: usize,
-    ) -> Result<Self, sift_host::SiftError> {
-        let mut cols = Vec::with_capacity(cfg.descs.len());
-        let mut invalid_dims = Vec::new();
-        unsafe {
-            for d in &cfg.descs {
-                let phys = s.column(p_ptr, d.leaf)?.physical;
-                if phys < 0 {
-                    invalid_dims.push(d.dim_idx);
-                    continue;
-                }
-                let col = if d.dim_kind == SLCD_KIND_INT {
-                    let mut vals = vec![0i64; nr];
-                    let mut nulls = vec![false; nr];
-                    sift_pg_granule_ints(v, phys, vals.as_mut_ptr(), nulls.as_mut_ptr())?;
-                    GranuleDimCol::Int { dim_idx: d.dim_idx, vals, nulls }
-                } else {
-                    let mut cells: Vec<CSiftStrCell> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nr];
-                    sift_pg_granule_strs(v, phys, cells.as_mut_ptr())?;
-                    let mut arena = Vec::new();
-                    let mut spans = Vec::with_capacity(nr);
-                    for cell in cells {
-                        if cell.isnull {
-                            spans.push(None);
-                        } else if cell.len == 0 || cell.p.is_null() {
-                            spans.push(Some((0, 0)));
-                        } else {
-                            let s = sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize);
-                            let off = arena.len();
-                            arena.extend_from_slice(s);
-                            spans.push(Some((off, arena.len())));
-                        }
-                    }
-                    GranuleDimCol::Text { dim_idx: d.dim_idx, arena, spans }
-                };
-                if !sift_pg_granule_tags_exact(v, phys, nr as u32)? {
-                    invalid_dims.push(d.dim_idx);
-                    continue;
-                }
-                cols.push(col);
-            }
-        }
-        Ok(Self { cols, invalid_dims })
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) read_granule_dims(cfg: &SlcDimConfig, p_ptr: &CScopeParts, s: &CScopeSlot, v: &CGranuleView, nr: usize,) -> Result<Self, sift_host::SiftError> => { let mut cols = Vec::with_capacity(cfg.descs.len()); let mut invalid_dims = Vec::new(); { for d in &cfg.descs { let phys = s.column(p_ptr, d.leaf)?.physical; if phys < 0 { invalid_dims.push(d.dim_idx); continue; } let col = if d.dim_kind == SLCD_KIND_INT { let mut vals = vec![0i64; nr]; let mut nulls = vec![false; nr]; sift_pg_granule_ints(v, phys, vals.as_mut_ptr(), nulls.as_mut_ptr())?; GranuleDimCol::Int { dim_idx: d.dim_idx, vals, nulls } } else { let mut cells: Vec<CSiftStrCell> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nr]; sift_pg_granule_strs(v, phys, cells.as_mut_ptr())?; let mut arena = Vec::new(); let mut spans = Vec::with_capacity(nr); for cell in cells { if cell.isnull { spans.push(None); } else if cell.len == 0 || cell.p.is_null() { spans.push(Some((0, 0))); } else { let s = sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize); let off = arena.len(); arena.extend_from_slice(s); spans.push(Some((off, arena.len()))); } } GranuleDimCol::Text { dim_idx: d.dim_idx, arena, spans } }; if !sift_pg_granule_tags_exact(v, phys, nr as u32)? { invalid_dims.push(d.dim_idx); continue; } cols.push(col); } } Ok(Self { cols, invalid_dims }) };
     }
 
     pub(crate) fn apply_invalidations(&self, builder: &mut ListCubeBuilder) {

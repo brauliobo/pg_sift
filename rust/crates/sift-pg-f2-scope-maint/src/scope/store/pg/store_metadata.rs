@@ -6,27 +6,8 @@ use core::ffi::{c_char, c_void};
 use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-pub(crate) fn sift_pg_part_swap_read_page(
-    part: &mut sift_pg_col::host::types::CSiftPart,
-    rp: Option<&mut c_void>,
-    mask: u8,
-    saved_rp: &mut *mut c_void,
-    saved_mask: &mut u8,
-) {
-    let mut a_p2 = core::ptr::null_mut();
-    let mut a_u2: u64 = 0;
-    let rp_p = rp.map_or(core::ptr::null_mut(), core::ptr::from_mut);
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_part_set_read_page_part_swap_read_page(
-            part,
-            rp_p.cast(),
-            u64::from(mask),
-            &raw mut a_p2,
-            &raw mut a_u2,
-        );
-        *saved_rp = a_p2.cast();
-        *saved_mask = a_u2 as u8;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_part_swap_read_page(part: &mut sift_pg_col::host::types::CSiftPart, rp: Option<&mut c_void>, mask: u8, saved_rp: &mut *mut c_void, saved_mask: &mut u8,) => { let mut a_p2 = core::ptr::null_mut(); let mut a_u2: u64 = 0; let rp_p = rp.map_or(core::ptr::null_mut(), core::ptr::from_mut); { crate::scope::store::pg::reads::sift_f2s_pg_part_set_read_page_part_swap_read_page( part, rp_p.cast(), u64::from(mask), &raw mut a_p2, &raw mut a_u2, ); *saved_rp = a_p2.cast(); *saved_mask = a_u2 as u8; } };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_part_granule_hdrlen(part: *const sift_pg_col::host::types::CSiftPart) -> u32 => crate::scope::store::pg::reads::sift_f2s_pg_part_granule_hdrlen(part) as u32;
@@ -94,38 +75,8 @@ pub(crate) struct ReadinessContext {
     pub snapshot_command: u32,
 }
 
-pub(crate) fn readiness_context(
-    base: &HostRel,
-    summary: Option<&HostRel>,
-    snap: Option<&sift_abi::HostSnap>,
-) -> ReadinessContext {
-    let (mut flags, mut epoch, mut base_oid, mut summary_oid, mut invalidation, mut command, mut snapshot_command) =
-        (0, 0, 0, 0, 0, 0, 0);
-    unsafe {
-        super::reads::sift_f2s_pg_col_plan_memo_readiness_env(
-            base.as_ptr(),
-            summary.map_or(core::ptr::null_mut(), HostRel::as_ptr),
-            snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
-            &mut flags,
-            &mut epoch,
-            &mut base_oid,
-            &mut summary_oid,
-            &mut invalidation,
-            &mut command,
-            &mut snapshot_command,
-        );
-    }
-    ReadinessContext {
-        serializable: flags & 1 != 0,
-        mvcc: flags & 2 != 0,
-        cacheable: flags & 12 == 12,
-        epoch,
-        base_oid: base_oid as u32,
-        summary_oid: summary_oid as u32,
-        invalidation,
-        command: command as u32,
-        snapshot_command: snapshot_command as u32,
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) readiness_context(base: &HostRel, summary: Option<&HostRel>, snap: Option<&sift_abi::HostSnap>,) -> ReadinessContext => { let (mut flags, mut epoch, mut base_oid, mut summary_oid, mut invalidation, mut command, mut snapshot_command) = (0, 0, 0, 0, 0, 0, 0); { super::reads::sift_f2s_pg_col_plan_memo_readiness_env( base.as_ptr(), summary.map_or(core::ptr::null_mut(), HostRel::as_ptr), snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr), &mut flags, &mut epoch, &mut base_oid, &mut summary_oid, &mut invalidation, &mut command, &mut snapshot_command, ); } ReadinessContext { serializable: flags & 1 != 0, mvcc: flags & 2 != 0, cacheable: flags & 12 == 12, epoch, base_oid: base_oid as u32, summary_oid: summary_oid as u32, invalidation, command: command as u32, snapshot_command: snapshot_command as u32, } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_w6a_plan_memo_ctx(plan_out: &mut u64, inval_out: &mut u64, cid_out: &mut u32) -> bool => { let mut a_u1: u64 = 0; let mut a_u2: u64 = 0; let mut a_u3: u64 = 0; let ok = { crate::scope::store::pg::reads::sift_f2s_pg_col_plan_memo_w6a_plan_memo_ctx( &raw mut a_u1, &raw mut a_u2, &raw mut a_u3, ) != 0 }; if ok { *plan_out = a_u1; *inval_out = a_u2; *cid_out = a_u3 as u32; } ok };

@@ -284,6 +284,7 @@
 7	fn	ndv_add_hash
 7	fn	new
 9	fn	new
+11	fn	new_filter_kind
 11	fn	next_run
 7	fn	note_min
 3	fn	nulls
@@ -319,6 +320,7 @@
 5	fn	read_root
 7	fn	read_tail_page_inner
 3	fn	read_view
+9	fn	record_du_phase_visit
 4	fn	refine
 16	fn	refuse_int
 3	fn	register_xact
@@ -362,8 +364,8 @@
 9	fn	sift_f2_rel_cut
 10	fn	sift_f2_slab_wanted
 12	fn	sift_f2_try_settled_manifest
-21	fn	sift_f2d_mf_read_parts_try
 4	fn	sift_f2d_part_stripe_lock
+3	fn	sift_f2d_pdel_idx_may_hit
 13	fn	sift_f2d_xid_snapshot_sees
 4	fn	sift_f2i_pg_emit_buffer_try
 4	fn	sift_f2i_pg_maintain_acl_and_lock_try
@@ -537,7 +539,6 @@
 5	struct	CombArenaC
 23	struct	DeleteMetadata
 26	struct	F2NodeView
-6	struct	FilterEntry
 5	struct	KeyCheckCounts
 5	struct	PackGroupC
 26	struct	PartitionTier
@@ -606,6 +607,7 @@
 25	struct	StoreLayout
 7	struct	Tree
 5	struct	UncommittedPart
+6	struct	UniqFilterEntry
 20	struct	WriteDeletes
 1	text	A dictionary code % is past the % strings of its dictionary.
 1	text	A granule does not start with its header.
@@ -837,7 +839,6 @@
 1	text	sift: an address hash entry names a row outside its granule
 1	text	sift: an address hash entry names a row outside its granule
 1	text	sift: array % of a granule has % elements after %
-1	text	sift: column % is not in the granule
 1	text	sift: column % is not in the granule
 1	text	sift: column % is not in the granule
 1	text	sift: column % is not in the granule

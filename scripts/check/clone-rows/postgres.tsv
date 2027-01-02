@@ -12,5 +12,7 @@
 9	struct	Bm25aSharedInfo
 13	struct	Bm25aSupportInfo
 7	struct	BuildStorage
+10	struct	FirstPgState
 30	struct	R3TwoHash
+8	struct	RankPgState
 4	struct	SiftBuildParLayoutC

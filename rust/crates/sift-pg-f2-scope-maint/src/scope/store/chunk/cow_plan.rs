@@ -75,109 +75,8 @@ fn span_crc(packed: Section<'_>, base_off: u64, len: u64) -> Result<u32, SiftErr
     packed.read_into(base_off, &mut span)?;
     Ok(crc32c(&span))
 }
-pub(crate) unsafe fn sift_rs_f2b_cow_plan(
-    rel: &HostRel,
-    packed: Section<'_>,
-    old: *mut super::tree_types::CScopeChunkReader,
-    in_spans: &[CScopeCowSpan],
-    local: &mut dyn ScopeOut,
-    cost_out: &mut u64,
-    dir_out: &mut *mut CScopeCowDir,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = in_spans.len();
-        let prior_ptr =
-            if old.is_null() { ptr::null() } else { (*old.cast::<super::tree_types::CScopeChunkReader>()).cow };
-        let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() { &[] } else { cow_spans(&*prior_ptr) };
-        let mut slots = vec![0u32; prior_spans.len()];
-        let need_prior_index = !prior_spans.is_empty() && in_spans.iter().any(|s| s.part_gen == 0);
-        let (mut head, mut next, mut mask) = (Vec::new(), Vec::new(), 0usize);
-        if need_prior_index {
-            let nbuckets = (prior_spans.len() * 2).next_power_of_two().clamp(16, 1usize << 24);
-            mask = nbuckets - 1;
-            head = vec![u32::MAX; nbuckets];
-            next = vec![u32::MAX; prior_spans.len()];
-            for idx in (0..prior_spans.len()).rev() {
-                let prev = &prior_spans[idx];
-                let b = cow_span_bucket(prev.tag, prev.len, prev.crc, mask);
-                next[idx] = head[b];
-                head[b] = idx as u32;
-            }
-        }
-        let packed_len = packed.len();
-        let dir_sz = sift_scope_cow_size(n as u32) as usize;
-        let dir = host_palloc(dir_sz, true)?.cast::<CScopeCowDir>();
-        let dir_ref = &mut *dir;
-        dir_ref.len = packed_len;
-        dir_ref.n = n as u32;
-        dir_ref.version = SIFT_SCOPE_COW_VERSION;
-        let out_spans = cow_spans_mut(&mut *dir);
-        let mut at = 0u64;
-        for (i, &in_s) in in_spans.iter().enumerate() {
-            crate::pg::check_interrupts()?;
-            let s = &mut out_spans[i];
-            *s = in_s;
-            copy_local(packed, local, at, s.off)?;
-            at = s.off + s.len;
-            if s.part_gen != 0 {
-                let prev_slot = s.part_slot as usize;
-                if slots[prev_slot] == 0 {
-                    slots[prev_slot] = (i as u32) + 1;
-                }
-                s.part_slot = slots[prev_slot] - 1;
-                count_cow_spans_reused(1);
-                continue;
-            }
-            s.crc = span_crc(packed, in_s.off, s.len)?;
-            if let Some(reader) = old.as_mut()
-                && !head.is_empty()
-            {
-                let b = cow_span_bucket(s.tag, s.len, s.crc, mask);
-                let mut prev_link: Option<usize> = None;
-                let mut cur = head[b];
-                while cur != u32::MAX {
-                    let p = cur as usize;
-                    let prev = &prior_spans[p];
-                    let mut matched = false;
-                    if prev.tag == s.tag && prev.len == s.len && prev.crc == s.crc {
-                        matched = sift_f2b_hook_cow_same_payload(reader, prev, packed, in_s.off)?;
-                    }
-                    if matched {
-                        s.part_gen = prev.part_gen;
-                        s.part_bytes = prev.part_bytes;
-                        s.header_blk = prev.header_blk;
-                        s.part_off = prev.part_off;
-                        s.part_len = prev.part_len;
-                        let ps = prev.part_slot as usize;
-                        if slots[ps] == 0 {
-                            slots[ps] = (i as u32) + 1;
-                        }
-                        s.part_slot = slots[ps] - 1;
-                        let nxt = next[p];
-                        match prev_link {
-                            None => head[b] = nxt,
-                            Some(pl) => next[pl] = nxt,
-                        }
-                        count_cow_spans_deduplicated(1);
-                        break;
-                    }
-                    prev_link = Some(p);
-                    cur = next[p];
-                }
-            }
-        }
-        copy_local(packed, local, at, packed_len)?;
-        let mut write = vec![false; n];
-        let _ = cow_dir_select_slice(out_spans, Some(&mut write));
-        let mut add_cost = 0u64;
-        cow_dir_batches_exec(out_spans, &write, |_tag, _idxs, blen| {
-            add_cost += sift_f2b_hook_cow_batch_cost(rel, blen);
-            Ok(())
-        })?;
-        *cost_out += add_cost;
-        *dir_out = dir;
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_cow_plan(rel: &HostRel, packed: Section<'_>, old: Option<&mut super::tree_types::CScopeChunkReader>, in_spans: &[CScopeCowSpan], local: &mut dyn ScopeOut, cost_out: &mut u64, dir_out: &mut *mut CScopeCowDir,) -> Result<(), sift_host::SiftError> => { let old: *mut super::tree_types::CScopeChunkReader = old.map_or(ptr::null_mut(), ptr::from_mut); { let n = in_spans.len(); let prior_ptr = if old.is_null() { ptr::null() } else { (*old.cast::<super::tree_types::CScopeChunkReader>()).cow }; let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() { &[] } else { cow_spans(&*prior_ptr) }; let mut slots = vec![0u32; prior_spans.len()]; let need_prior_index = !prior_spans.is_empty() && in_spans.iter().any(|s| s.part_gen == 0); let (mut head, mut next, mut mask) = (Vec::new(), Vec::new(), 0usize); if need_prior_index { let nbuckets = (prior_spans.len() * 2).next_power_of_two().clamp(16, 1usize << 24); mask = nbuckets - 1; head = vec![u32::MAX; nbuckets]; next = vec![u32::MAX; prior_spans.len()]; for idx in (0..prior_spans.len()).rev() { let prev = &prior_spans[idx]; let b = cow_span_bucket(prev.tag, prev.len, prev.crc, mask); next[idx] = head[b]; head[b] = idx as u32; } } let packed_len = packed.len(); let dir_sz = sift_scope_cow_size(n as u32) as usize; let dir = host_palloc(dir_sz, true)?.cast::<CScopeCowDir>(); let dir_ref = &mut *dir; dir_ref.len = packed_len; dir_ref.n = n as u32; dir_ref.version = SIFT_SCOPE_COW_VERSION; let out_spans = cow_spans_mut(&mut *dir); let mut at = 0u64; for (i, &in_s) in in_spans.iter().enumerate() { crate::pg::check_interrupts()?; let s = &mut out_spans[i]; *s = in_s; copy_local(packed, local, at, s.off)?; at = s.off + s.len; if s.part_gen != 0 { let prev_slot = s.part_slot as usize; if slots[prev_slot] == 0 { slots[prev_slot] = (i as u32) + 1; } s.part_slot = slots[prev_slot] - 1; count_cow_spans_reused(1); continue; } s.crc = span_crc(packed, in_s.off, s.len)?; if let Some(reader) = old.as_mut() && !head.is_empty() { let b = cow_span_bucket(s.tag, s.len, s.crc, mask); let mut prev_link: Option<usize> = None; let mut cur = head[b]; while cur != u32::MAX { let p = cur as usize; let prev = &prior_spans[p]; let mut matched = false; if prev.tag == s.tag && prev.len == s.len && prev.crc == s.crc { matched = sift_f2b_hook_cow_same_payload(reader, prev, packed, in_s.off)?; } if matched { s.part_gen = prev.part_gen; s.part_bytes = prev.part_bytes; s.header_blk = prev.header_blk; s.part_off = prev.part_off; s.part_len = prev.part_len; let ps = prev.part_slot as usize; if slots[ps] == 0 { slots[ps] = (i as u32) + 1; } s.part_slot = slots[ps] - 1; let nxt = next[p]; match prev_link { None => head[b] = nxt, Some(pl) => next[pl] = nxt, } count_cow_spans_deduplicated(1); break; } prev_link = Some(p); cur = next[p]; } } } copy_local(packed, local, at, packed_len)?; let mut write = vec![false; n]; let _ = cow_dir_select_slice(out_spans, Some(&mut write)); let mut add_cost = 0u64; cow_dir_batches_exec(out_spans, &write, |_tag, _idxs, blen| { add_cost += sift_f2b_hook_cow_batch_cost(rel, blen); Ok(()) })?; *cost_out += add_cost; *dir_out = dir; Ok(()) } };
 }
 pub(crate) fn cow_dir_write_cost_rs(rel: &HostRel, dir: &CScopeCowDir) -> Result<(bool, u64), sift_host::SiftError> {
     let spans = cow_spans(dir);
@@ -196,31 +95,29 @@ pub(crate) fn cow_dir_write_cost_rs(rel: &HostRel, dir: &CScopeCowDir) -> Result
     })?;
     Ok((true, add_cost))
 }
-pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
+pub(crate) fn sift_rs_f2b_cow_write_from(
     rel: &HostRel,
-    build: *mut sift_abi::HostBuildGuard,
+    build: &mut crate::preagg::derived::abi::SiftDerivedBuild<'_>,
     packed: Section<'_>,
-    src_dir: *const CScopeCowDir,
-    dir: *mut CScopeCowDir,
+    src_dir: Option<&CScopeCowDir>,
+    dir: &mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let src_spans: Vec<CScopeCowSpan> = cow_spans(&*src_dir).to_vec();
-        if src_spans.is_empty() {
-            return Ok(());
-        }
-        let mut write = vec![false; src_spans.len()];
-        let _ = cow_dir_select_slice(&src_spans, Some(&mut write));
-        let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> = vec![ptr::null_mut(); src_spans.len()];
-        cow_dir_batches_exec(&src_spans, &write, |tag, idxs, blen| {
-            sift_f2b_hook_cow_flush_batch(rel, build, packed, &*src_dir, &mut parts_cache, dir, tag, &idxs, blen)
-        })
+    let src_spans: Vec<CScopeCowSpan> = cow_spans(src_dir.unwrap_or(dir)).to_vec();
+    if src_spans.is_empty() {
+        return Ok(());
     }
+    let mut write = vec![false; src_spans.len()];
+    let _ = cow_dir_select_slice(&src_spans, Some(&mut write));
+    let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> = vec![ptr::null_mut(); src_spans.len()];
+    cow_dir_batches_exec(&src_spans, &write, |tag, idxs, blen| {
+        sift_f2b_hook_cow_flush_batch(rel, build, packed, src_dir, &mut parts_cache, dir, tag, &idxs, blen)
+    })
 }
-pub(crate) unsafe fn sift_rs_f2b_cow_write(
+pub(crate) fn sift_rs_f2b_cow_write(
     rel: &HostRel,
-    build: *mut sift_abi::HostBuildGuard,
+    build: &mut crate::preagg::derived::abi::SiftDerivedBuild<'_>,
     packed: Section<'_>,
     dir: &mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2b_cow_write_from(rel, build, packed, dir, dir) }
+    sift_rs_f2b_cow_write_from(rel, build, packed, None, dir)
 }

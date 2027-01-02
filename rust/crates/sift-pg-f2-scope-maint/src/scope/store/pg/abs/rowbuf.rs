@@ -130,72 +130,8 @@ impl crate::scope::store::map_cells::CellBatch<'_> {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_preagg_gran_step<P>(rel: &HostRel, pp: &P, cube: i32, g: u32, counts: &mut [u64], inexact: &mut bool, has_cells: &mut bool,) -> Result<(), sift_host::SiftError> => { let mut gran: crate::shared::CPreaggGran = FromZeros::new_zeroed(); let pp_void: *const c_void = ptr::from_ref(pp).cast(); sift_pg_w4_preagg_gran_read(Some(rel), &*pp_void, cube, g, &mut gran)?; *has_cells = gran.ncells != 0; for i in 0..gran.ncells { let (key0, _, rc, mask) = read_group(cube, pp_void, gran.cells, u64::from(i))?; if rc > 0 && mask == 0 && key0 >= 0 && (key0 as usize) < counts.len() { counts[key0 as usize] += rc; } else if rc > 0 { *inexact = true; } } if !gran.cells.is_null() { sift_host_free(gran.cells); } Ok(()) };
 }
-pub(crate) fn sift_pg_w5a_pag_single_day_check<P>(
-    rel: &HostRel,
-    pp: &P,
-    cube: i32,
-    g: u32,
-    m_idx: &[i32],
-    shape: &SiftScopeShapeC,
-    row_count_out: &mut u64,
-    leaves: &mut [SiftScopeLeafAggC],
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = false;
-        let mut pg: crate::shared::CPreaggGran = FromZeros::new_zeroed();
-        let pp_void: *const c_void = ptr::from_ref(pp).cast();
-        sift_pg_w4_preagg_gran_read(Some(rel), pp, cube, g, &mut pg)?;
-        if pg.ncells == 1 {
-            let (_, grp, rc, _) = read_group(cube, pp_void, pg.cells, 0)?;
-            let mut ok = true;
-            for &idx in m_idx {
-                let mut ma_u1: u64 = 0;
-                if let Err(e) = sift_pg_base::guard::call_host(|err| {
-                    crate::scope::store::pg::storage::sift_f2s_pg_pag_measure(
-                        i64::from(cube),
-                        i64::from(idx),
-                        pp_void.cast(),
-                        grp.cast(),
-                        &raw mut ma_u1,
-                        err,
-                    )
-                }) {
-                    if !pg.cells.is_null() {
-                        sift_host_free(pg.cells);
-                    }
-                    return Err(e);
-                }
-                if (ma_u1 & 0x0F) != 0 {
-                    ok = false;
-                    break;
-                }
-            }
-            if ok {
-                let res = crate::scope::store::pg::pg_try_copy(|| {
-                    *row_count_out = rc;
-                    let ppart = &*(pp_void.cast::<crate::scope::store::sibling_preagg_rt::CPreaggPart>());
-                    crate::scope::store::sibling_preagg_rt::sift_f2s_preagg_measures_to_leaves(
-                        &ppart.cube[cube as usize],
-                        grp.cast(),
-                        m_idx.as_ptr(),
-                        shape,
-                        0,
-                        leaves.as_mut_ptr(),
-                    );
-                    *ok_out = true;
-                });
-                if !pg.cells.is_null() {
-                    sift_host_free(pg.cells);
-                }
-                return res;
-            }
-        }
-        if !pg.cells.is_null() {
-            sift_host_free(pg.cells);
-        }
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w5a_pag_single_day_check<P>(rel: &HostRel, pp: &P, cube: i32, g: u32, m_idx: &[i32], shape: &SiftScopeShapeC, row_count_out: &mut u64, leaves: &mut [SiftScopeLeafAggC], ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { *ok_out = false; let mut pg: crate::shared::CPreaggGran = FromZeros::new_zeroed(); let pp_void: *const c_void = ptr::from_ref(pp).cast(); sift_pg_w4_preagg_gran_read(Some(rel), pp, cube, g, &mut pg)?; if pg.ncells == 1 { let (_, grp, rc, _) = read_group(cube, pp_void, pg.cells, 0)?; let mut ok = true; for &idx in m_idx { let mut ma_u1: u64 = 0; if let Err(e) = sift_pg_base::guard::call_host(|err| { crate::scope::store::pg::storage::sift_f2s_pg_pag_measure( i64::from(cube), i64::from(idx), pp_void.cast(), grp.cast(), &raw mut ma_u1, err, ) }) { if !pg.cells.is_null() { sift_host_free(pg.cells); } return Err(e); } if (ma_u1 & 0x0F) != 0 { ok = false; break; } } if ok { let res = crate::scope::store::pg::pg_try_copy(|| { *row_count_out = rc; let ppart = &*(pp_void.cast::<crate::scope::store::sibling_preagg_rt::CPreaggPart>()); crate::scope::store::sibling_preagg_rt::sift_f2s_preagg_measures_to_leaves( &ppart.cube[cube as usize], grp.cast(), m_idx.as_ptr(), shape, 0, leaves.as_mut_ptr(), ); *ok_out = true; }); if !pg.cells.is_null() { sift_host_free(pg.cells); } return res; } } if !pg.cells.is_null() { sift_host_free(pg.cells); } Ok(()) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_granule_read_open(
@@ -244,49 +180,8 @@ pub(crate) fn sift_pg_granule_open_cols(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_granule_tags_exact(v: *const CGranuleView, ph: i32, n: u32,) -> Result<bool, sift_host::SiftError> => { let mut ok = true; let flags = { let chunks = (*v).hdr.add(1).cast::<CChunkRef>(); (*chunks.add((ph + 1) as usize)).flags }; if (flags & (sift_pg_base::abi::consts_shared::SIFT_CHUNK_HAS_OVERFLOW | 4)) == 0 { return Ok(ok); } let mut tags = vec![0u8; (n as usize).max(1)]; { sift_pg_w4_granule_tags(v, ph, tags.as_mut_ptr()) }?; for &t in &tags[..n as usize] { if !sift_f2_scope_store::list_meas::path_tag_exact(t) { ok = false; break; } } Ok(ok) };
 }
-pub(crate) fn sift_pg_f2_key_set_bounds(
-    rel: &HostRel,
-    f: &[u64; 39],
-    col: i32,
-    hlo: bool,
-    lo: i64,
-    hhi: bool,
-    hi: i64,
-    ks: &mut sift_pg_table::types::CF2KeySet,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    *ok_out = false;
-    let mut vl = [<CColVal as FromZeros>::new_zeroed(); 2];
-    let mut pr = [<CColPred as FromZeros>::new_zeroed(); 2];
-    let mut np = 0usize;
-    if hlo {
-        vl[np].v = lo as u64;
-        pr[np].col = col;
-        pr[np].op = COL_CMP_GE;
-        pr[np].nvals = 1;
-        pr[np].vals = (&raw const vl[np]).cast();
-        np += 1;
-    }
-    if hhi {
-        vl[np].v = hi as u64;
-        pr[np].col = col;
-        pr[np].op = COL_CMP_LE;
-        pr[np].nvals = 1;
-        pr[np].vals = (&raw const vl[np]).cast();
-        np += 1;
-    }
-    let pr_ptr = pr.as_ptr();
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::host::sift_f2_key_set(
-                rel.as_ptr(),
-                f.as_ptr().cast(),
-                pr_ptr,
-                np as i32,
-                ptr::from_mut(ks).cast(),
-            )
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_f2_key_set_bounds(rel: &HostRel, f: &[u64; 39], col: i32, hlo: bool, lo: i64, hhi: bool, hi: i64, ks: &mut sift_pg_table::types::CF2KeySet, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { *ok_out = false; let mut vl = [<CColVal as FromZeros>::new_zeroed(); 2]; let mut pr = [<CColPred as FromZeros>::new_zeroed(); 2]; let mut np = 0usize; if hlo { vl[np].v = lo as u64; pr[np].col = col; pr[np].op = COL_CMP_GE; pr[np].nvals = 1; pr[np].vals = (&raw const vl[np]).cast(); np += 1; } if hhi { vl[np].v = hi as u64; pr[np].col = col; pr[np].op = COL_CMP_LE; pr[np].nvals = 1; pr[np].vals = (&raw const vl[np]).cast(); np += 1; } let pr_ptr = pr.as_ptr(); { crate::scope::store::pg::pg_try_copy(|| { *ok_out = crate::host::sift_f2_key_set( rel.as_ptr(), f.as_ptr().cast(), pr_ptr, np as i32, ptr::from_mut(ks).cast(), ) }) } };
 }
 #[inline]
 fn key_set_in_pred(col: i32, vals: &[CColVal]) -> CColPred {

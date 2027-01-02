@@ -160,12 +160,9 @@ sift_pg_base::pg_plain_fns! {
 pub(crate) fn sift_pg_uncommitted_abort_quiet(guard: &mut sift_abi::HostBuildGuard) {
     unsafe { (*core::ptr::from_mut(guard).cast::<UncommittedGuard>()).abort() };
 }
+crate::scope::store::pg::pg_safe_fns! {
 #[inline]
-pub(crate) fn sift_pg_scan_sibling_preagg_close(
-    sp: Option<&mut crate::scope::store::sibling_preagg_rt::CSiblingPreagg>,
-) {
-    let p = sp.map_or(core::ptr::null_mut(), |s| core::ptr::from_mut(s).cast());
-    unsafe { crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_close(p) };
+    pub(crate) sift_pg_scan_sibling_preagg_close(sp: Option<&mut crate::scope::store::sibling_preagg_rt::CSiblingPreagg>,) => { let p = sp.map_or(core::ptr::null_mut(), |s| core::ptr::from_mut(s).cast()); { crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_close(p) }; };
 }
 pub(crate) use sift_derived_part_hi_block as sift_pg_derived_part_hi_block;
 pub(crate) use sift_derived_part_touches_tail as sift_pg_derived_part_touches_tail;

@@ -34,31 +34,8 @@ pub struct CScopeBuildStatsIn {
     pub internal_rebuild_reason: *const c_char,
 }
 sift_pg_base::from_zeros!(CScopeBuildStatsIn);
-pub(crate) fn sift_rs_f2b_telemetry_note(mode: Option<&str>, built: bool, l: &CScopeBuildStatsIn) -> (i32, i32, i32) {
-    let mode_s = mode.unwrap_or("none");
-    let snap = BuildStatsSnapshot {
-        granules: l.granules,
-        skipped: l.skipped,
-        pure: l.pure,
-        impure: l.impure,
-        cube_reads: l.cube_reads,
-        tail_reads: l.tail_reads,
-        route_granules: l.route_granules,
-        row_decodes: l.row_decodes,
-        l1_flushes: l.l1_flushes,
-        evictions: l.evictions,
-        l2_spills: l.l2_spills,
-        l2_spill_bytes: l.l2_spill_bytes,
-        peak_live: l.peak_live,
-        runs: l.runs,
-        exact_posting_hit_granules: l.exact_posting_hit_granules,
-        granules_after_part_expand: l.granules_after_part_expand,
-        granules_after_key_expand: l.granules_after_key_expand,
-        em_repair_rows: l.em_repair_rows,
-        internal_full_rebuilds: l.internal_full_rebuilds,
-    };
-    let ireason = unsafe { opt_cstr(l.internal_rebuild_reason) };
-    TELEMETRY.with(|t| t.borrow_mut().note(mode_s, built, &snap, ireason))
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_telemetry_note(mode: Option<&str>, built: bool, l: &CScopeBuildStatsIn) -> (i32, i32, i32) => { let mode_s = mode.unwrap_or("none"); let snap = BuildStatsSnapshot { granules: l.granules, skipped: l.skipped, pure: l.pure, impure: l.impure, cube_reads: l.cube_reads, tail_reads: l.tail_reads, route_granules: l.route_granules, row_decodes: l.row_decodes, l1_flushes: l.l1_flushes, evictions: l.evictions, l2_spills: l.l2_spills, l2_spill_bytes: l.l2_spill_bytes, peak_live: l.peak_live, runs: l.runs, exact_posting_hit_granules: l.exact_posting_hit_granules, granules_after_part_expand: l.granules_after_part_expand, granules_after_key_expand: l.granules_after_key_expand, em_repair_rows: l.em_repair_rows, internal_full_rebuilds: l.internal_full_rebuilds, }; let ireason = { opt_cstr(l.internal_rebuild_reason) }; TELEMETRY.with(|t| t.borrow_mut().note(mode_s, built, &snap, ireason)) };
 }
 pub extern "C" fn sift_f2_scope_note_validated() {
     TELEMETRY.with(|t| t.borrow_mut().validated_calls += 1);

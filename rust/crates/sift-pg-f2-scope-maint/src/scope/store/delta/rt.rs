@@ -85,75 +85,8 @@ fn lane_copy<T>(p: &mut &mut [u8], bytes: usize, src: Option<&[u8]>) -> *mut T {
     }
     dst.as_mut_ptr().cast::<T>()
 }
-fn copy_delta_payload(
-    l: &DeltaLayout,
-    e: &mut CScopeDvDeltaEntry,
-    mut slab: Option<&mut CScopeSlabCacheEntry>,
-    mut p: &mut [u8],
-    src: &CScopeDvDeltaEntry,
-    slab_src: Option<&CScopeSlabCacheEntry>,
-) {
-    let src_bytes =
-        |ptr: *const u8, len: usize| (!ptr.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(ptr, len) });
-    let n = l.nrows as usize;
-    let n8 = n * 8;
-    e.nrows = l.nrows;
-    e.nmeas = l.nmeas;
-    e.ndims = l.ndims;
-    e.has_time = l.has_time;
-    e.nselected = l.nselected;
-    if l.nselected > 0 {
-        let len = (l.nselected as usize) * 8;
-        e.selected = lane_copy(&mut p, len, src_bytes(src.selected.cast(), len));
-    }
-    if n == 0 {
-        return;
-    }
-    e.member = lane_copy(&mut p, n8, src_bytes(src.member.cast(), n8));
-    if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) {
-        sb.tid = lane_copy(&mut p, n8, src_bytes(sbs.tid.cast(), n8));
-    }
-    if l.time_array {
-        e.time = lane_copy(&mut p, n8, src_bytes(src.time.cast(), n8));
-    }
-    if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) {
-        for q in 0..3 {
-            if q + 1 < usize::from(sb.nrings) && (l.ring_mask & (1u8 << q)) != 0 {
-                sb.ring[q] = lane_copy(&mut p, n8, src_bytes(sbs.ring[q].cast(), n8));
-            }
-        }
-    }
-    for d in 0..usize::from(l.ndims) {
-        if (l.dim_mask & (1u32 << d)) != 0 {
-            e.dim[d] = lane_copy(&mut p, n8, src_bytes(src.dim[d].cast(), n8));
-        }
-    }
-    for m in 0..usize::from(l.nmeas) {
-        if l.meas_mask.test(m as u32) {
-            e.meas[m] = lane_copy(&mut p, n8, src_bytes(src.meas[m].cast(), n8));
-        }
-    }
-    if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) {
-        sb.raw_row = lane_copy(&mut p, n * 4, src_bytes(sbs.raw_row.cast(), n * 4));
-        if l.granule_array {
-            sb.granule = lane_copy(&mut p, n * 4, src_bytes(sbs.granule.cast(), n * 4));
-        }
-    }
-    if l.time_array {
-        e.time_null = lane_copy(&mut p, n, src_bytes(src.time_null.cast(), n));
-    }
-    if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) {
-        for q in 0..3 {
-            if q + 1 < usize::from(sb.nrings) && (l.ring_mask & (1u8 << q)) != 0 {
-                sb.ring_null[q] = lane_copy(&mut p, n, src_bytes(sbs.ring_null[q].cast(), n));
-            }
-        }
-    }
-    for m in 0..usize::from(l.nmeas) {
-        if l.meas_mask.test(m as u32) {
-            e.meas_null[m] = lane_copy(&mut p, n, src_bytes(src.meas_null[m].cast(), n));
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    copy_delta_payload(l: &DeltaLayout, e: &mut CScopeDvDeltaEntry, mut slab: Option<&mut CScopeSlabCacheEntry>, mut p: &mut [u8], src: &CScopeDvDeltaEntry, slab_src: Option<&CScopeSlabCacheEntry>,) => { let src_bytes = |ptr: *const u8, len: usize| (!ptr.is_null()).then(|| { sift_pg_base::guard::opt_slice(ptr, len) }); let n = l.nrows as usize; let n8 = n * 8; e.nrows = l.nrows; e.nmeas = l.nmeas; e.ndims = l.ndims; e.has_time = l.has_time; e.nselected = l.nselected; if l.nselected > 0 { let len = (l.nselected as usize) * 8; e.selected = lane_copy(&mut p, len, src_bytes(src.selected.cast(), len)); } if n == 0 { return; } e.member = lane_copy(&mut p, n8, src_bytes(src.member.cast(), n8)); if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) { sb.tid = lane_copy(&mut p, n8, src_bytes(sbs.tid.cast(), n8)); } if l.time_array { e.time = lane_copy(&mut p, n8, src_bytes(src.time.cast(), n8)); } if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) { for q in 0..3 { if q + 1 < usize::from(sb.nrings) && (l.ring_mask & (1u8 << q)) != 0 { sb.ring[q] = lane_copy(&mut p, n8, src_bytes(sbs.ring[q].cast(), n8)); } } } for d in 0..usize::from(l.ndims) { if (l.dim_mask & (1u32 << d)) != 0 { e.dim[d] = lane_copy(&mut p, n8, src_bytes(src.dim[d].cast(), n8)); } } for m in 0..usize::from(l.nmeas) { if l.meas_mask.test(m as u32) { e.meas[m] = lane_copy(&mut p, n8, src_bytes(src.meas[m].cast(), n8)); } } if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) { sb.raw_row = lane_copy(&mut p, n * 4, src_bytes(sbs.raw_row.cast(), n * 4)); if l.granule_array { sb.granule = lane_copy(&mut p, n * 4, src_bytes(sbs.granule.cast(), n * 4)); } } if l.time_array { e.time_null = lane_copy(&mut p, n, src_bytes(src.time_null.cast(), n)); } if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) { for q in 0..3 { if q + 1 < usize::from(sb.nrings) && (l.ring_mask & (1u8 << q)) != 0 { sb.ring_null[q] = lane_copy(&mut p, n, src_bytes(sbs.ring_null[q].cast(), n)); } } } for m in 0..usize::from(l.nmeas) { if l.meas_mask.test(m as u32) { e.meas_null[m] = lane_copy(&mut p, n, src_bytes(src.meas_null[m].cast(), n)); } } };
 }
 pub(crate) fn sift_f2b_hook_dv_entry_nselected(val: &CScopeDvDeltaEntry) -> u32 {
     val.nselected
@@ -178,7 +111,7 @@ impl CacheCopy {
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    cache_context(name: &CStr, sz: usize) -> Result<Option<NonNull<HostMemCtx>>, sift_host::SiftError> => { if !{ sift_pg_cache_room(sz) } { return Ok(None); } let mut cx = ptr::null_mut(); { sift_pg_cache_create_cx(name.as_ptr(), &mut cx) }?; Ok(NonNull::new(cx)) };
+    cache_context(name: &CStr, sz: usize) -> Result<Option<NonNull<HostMemCtx>>, sift_host::SiftError> => { if !{ sift_pg_cache_room(sz) } { return Ok(None); } let mut cx = ptr::null_mut(); { sift_pg_cache_create_cx(name, &mut cx) }?; Ok(NonNull::new(cx)) };
     alloc_cache_blob(name: &CStr, sz: usize) -> Result<Option<CacheCopy>, sift_host::SiftError> => { let Some(cx) = cache_context(name, sz)? else { return Ok(None) }; let mut raw = ptr::null_mut(); sift_pg_base::guard::call_host(|err| { raw = crate::f2::scope::store::common::host_alloc_in(cx.as_ptr(), sz, true, err); if raw.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok } })?; Ok(Some(CacheCopy { cx, value: NonNull::new(raw.cast()) })) };
 }
 pub(crate) fn sift_f2b_hook_dv_delta_copy_in(
@@ -225,7 +158,7 @@ crate::scope::store::pg::pg_safe_fns! {
     copy_cube_in_cx(cx: &HostMemCtx, cube: &SiftScopeCubeAccC) -> Result<*mut c_void, sift_host::SiftError> => { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()); let copy = sift_pg_base::pg::palloc_checked(size_of::<SiftScopeCubeAccC>())?; copy.cast::<SiftScopeCubeAccC>().write(sift_scube_copy(cube)?); Ok(copy.cast()) };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_f2b_hook_scube_copy_in_cx(cube: &SiftScopeCubeAccC) -> Result<CacheCopy, sift_host::SiftError> => { let mut cx = ptr::null_mut(); { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx) }?; let Some(cx) = NonNull::new(cx) else { return Err(sift_host::SiftError::invariant("sift_pg_cache_create_cx returned null")); }; let copy = match copy_cube_in_cx({ sift_pg_base::pg::context(cx.as_ptr()) }, cube) { Ok(copy) => copy, Err(e) => { { (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx.as_ptr()) }; return Err(e); } }; Ok(CacheCopy { cx, value: NonNull::new(copy) }) };
+    pub(crate) sift_f2b_hook_scube_copy_in_cx(cube: &SiftScopeCubeAccC) -> Result<CacheCopy, sift_host::SiftError> => { let mut cx = ptr::null_mut(); { sift_pg_cache_create_cx(c"sift cache scope cube", &mut cx) }?; let Some(cx) = NonNull::new(cx) else { return Err(sift_host::SiftError::invariant("sift_pg_cache_create_cx returned null")); }; let copy = match copy_cube_in_cx({ sift_pg_base::pg::context(cx.as_ptr()) }, cube) { Ok(copy) => copy, Err(e) => { { (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx.as_ptr()) }; return Err(e); } }; Ok(CacheCopy { cx, value: NonNull::new(copy) }) };
 }
 /* ---- 2. tid_memo & gone_parts_key ---- */
 crate::scope::store::pg::pg_safe_fns! {

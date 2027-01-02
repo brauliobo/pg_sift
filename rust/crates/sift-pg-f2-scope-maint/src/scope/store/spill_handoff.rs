@@ -149,24 +149,13 @@ impl CSiftHandoffReader {
     }
 }
 impl SectionRead for CSiftHandoffReader {
-    fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
-        if !self.lz4.is_open() {
-            unsafe { sift_pg_base::guard::copy_opt(self.shm.add(off as usize), dst.as_mut_ptr(), dst.len()) };
-            return Ok(());
-        }
-        self.lz4.read_at(off, dst)
+    crate::scope::store::pg::pg_safe_methods! {
+        read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> => { if !self.lz4.is_open() { { sift_pg_base::guard::copy_opt(self.shm.add(off as usize), dst.as_mut_ptr(), dst.len()) }; return Ok(()); } self.lz4.read_at(off, dst) };
     }
 }
 impl CSiftHandoffReader {
-    pub(crate) fn close(&mut self) {
-        let r = self;
-        #[cfg(feature = "testing")]
-        if r.lz4.is_open() {
-            let name = unsafe { sift_pg_base::cstr::cstr_lossy(r.name.as_ptr()) };
-            let (blocks, refills) = r.lz4.usage();
-            debug1_str(&format!("scope handoff consumed {name} {blocks} blocks, {refills} refills"));
-        }
-        r.lz4.close();
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) close(&mut self) => { let r = self; #[cfg(feature = "testing")] if r.lz4.is_open() { let name = { sift_pg_base::cstr::cstr_lossy(r.name.as_ptr()) }; let (blocks, refills) = r.lz4.usage(); debug1_str(&format!("scope handoff consumed {name} {blocks} blocks, {refills} refills")); } r.lz4.close(); };
     }
 }
 

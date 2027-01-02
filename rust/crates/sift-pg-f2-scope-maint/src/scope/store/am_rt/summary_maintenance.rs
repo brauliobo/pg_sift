@@ -128,7 +128,7 @@ pub extern "C" fn sift_rs_f2b_am_build(
                 && !building
                 && sift_scope_cow_needs_repack(&*index, &record.part)
                 && !crate::pg_result_val(Some(&*index), || {
-                    repack(&*index, build_ptr.cast(), &mut record.part, storage.publication_cost, started)
+                    repack(&*index, &mut *build_ptr, &mut record.part, storage.publication_cost, started)
                 })
             {
                 result = SIFT_SCOPE_REFRESH_DEFERRED;
@@ -331,42 +331,8 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
 crate::scope::store::pg::pg_safe_fns! {
     append_and_link_record(index: &sift_abi::HostRel, base_rel: &sift_abi::HostRel, build: &mut SiftDerivedBuild<'_>, rec: &SiftDerivedRecord,) => { crate::pg_result(index.as_ptr(), || build.append(rec, false)); crate::pg_result(index.as_ptr(), || link(index, &rec.part, None, build)); link_covered_rows(index, base_rel, rec, build); };
 }
-fn superseded_blocks(
-    index: &sift_abi::HostRel,
-    old_root: &SiftPartDesc,
-    new_root: &SiftPartDesc,
-) -> Result<Vec<sift_abi::ffi::CSiftExtent>, sift_host::SiftError> {
-    use crate::scope::store::{pg_leaf::sift_pg_part_open, types::sift_pg_part_blocks};
-    unsafe {
-        let open = |blk, g| sift_pg_part_open(index, blk, g);
-        let mut old = open(old_root.header_blk, old_root.part_gen)?;
-        let mut new = open(new_root.header_blk, new_root.part_gen)?;
-        let old_dj = journal_header(index, old.as_ref())?;
-        let new_dj = journal_header(index, new.as_ref())?;
-        if old_dj.is_none() && new_dj.is_some_and(|dj| dj.base_header_blk == old_root.header_blk) {
-            return Ok(Vec::new());
-        }
-        let mut blocks = sift_pg_part_blocks(old.as_ref())?;
-        if let Some(dj) = old_dj {
-            if new_dj.is_some_and(|n| n.base_header_blk == dj.base_header_blk) {
-                return Ok(blocks);
-            }
-            old = open(dj.base_header_blk, dj.base_part_gen)?;
-            blocks.extend(sift_pg_part_blocks(old.as_ref())?);
-        }
-        if let Some(dj) = new_dj {
-            new = open(dj.base_header_blk, dj.base_part_gen)?;
-        }
-        if let Some(old) = open_directory(index, old.as_ref())? {
-            let new = open_directory(index, new.as_ref())?;
-            let old_refs: Vec<_> = old.spans.iter().map(|s| (s.header_blk, s.part_gen)).collect();
-            let new_blks: Vec<_> = new.into_iter().flat_map(|d| d.spans).map(|s| s.header_blk).collect();
-            for (blk, g) in diff_superseded_cow_spans(&old_refs, &new_blks, INVALID_BLOCK_NUMBER) {
-                blocks.extend(sift_pg_part_blocks(open(blk, g)?.as_ref())?);
-            }
-        }
-        Ok(blocks)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    superseded_blocks(index: &sift_abi::HostRel, old_root: &SiftPartDesc, new_root: &SiftPartDesc,) -> Result<Vec<sift_abi::ffi::CSiftExtent>, sift_host::SiftError> => { use crate::scope::store::{pg_leaf::sift_pg_part_open, types::sift_pg_part_blocks}; { let open = |blk, g| sift_pg_part_open(index, blk, g); let mut old = open(old_root.header_blk, old_root.part_gen)?; let mut new = open(new_root.header_blk, new_root.part_gen)?; let old_dj = journal_header(index, old.as_ref())?; let new_dj = journal_header(index, new.as_ref())?; if old_dj.is_none() && new_dj.is_some_and(|dj| dj.base_header_blk == old_root.header_blk) { return Ok(Vec::new()); } let mut blocks = sift_pg_part_blocks(old.as_ref())?; if let Some(dj) = old_dj { if new_dj.is_some_and(|n| n.base_header_blk == dj.base_header_blk) { return Ok(blocks); } old = open(dj.base_header_blk, dj.base_part_gen)?; blocks.extend(sift_pg_part_blocks(old.as_ref())?); } if let Some(dj) = new_dj { new = open(dj.base_header_blk, dj.base_part_gen)?; } if let Some(old) = open_directory(index, old.as_ref())? { let new = open_directory(index, new.as_ref())?; let old_refs: Vec<_> = old.spans.iter().map(|s| (s.header_blk, s.part_gen)).collect(); let new_blks: Vec<_> = new.into_iter().flat_map(|d| d.spans).map(|s| s.header_blk).collect(); for (blk, g) in diff_superseded_cow_spans(&old_refs, &new_blks, INVALID_BLOCK_NUMBER) { blocks.extend(sift_pg_part_blocks(open(blk, g)?.as_ref())?); } } Ok(blocks) } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_scope_am_release_superseded(index: &sift_abi::HostRel, old: &SiftPartDesc, new: &SiftPartDesc) => { crate::pg_result(index.as_ptr(), || { let (cx, guard) = crate::scope::store::pg_leaf::enter_temp_mcxt(c"sift scope release superseded".as_ptr())?; let result = superseded_blocks(index, old, new); drop(guard); sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()); let blocks = result?; if !blocks.is_empty() { crate::scope::store::types::sift_pg_fsm_release(index, &blocks, 0)?; } Ok(()) }); };

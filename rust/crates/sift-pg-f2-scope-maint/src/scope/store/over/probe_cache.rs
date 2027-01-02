@@ -84,14 +84,8 @@ unsafe extern "C" fn gone_release_slot(s: *mut SiftCacheSlot) {
     }
 }
 impl Drop for GoneProbeCacheState {
-    fn drop(&mut self) {
-        for s in self.slots.iter_mut() {
-            if !s.cubes_owner.is_null() {
-                unsafe { sift_pg_base::pg::externs::sift_rs_owned_drop(s.cubes_owner) };
-                s.cubes_owner = ptr::null_mut();
-                s.cubes = ptr::null_mut();
-            }
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        drop(&mut self) => { for s in self.slots.iter_mut() { if !s.cubes_owner.is_null() { { sift_pg_base::pg::externs::sift_rs_owned_drop(s.cubes_owner) }; s.cubes_owner = ptr::null_mut(); s.cubes = ptr::null_mut(); } } };
     }
 }
 impl GoneProbeCacheState {
@@ -184,7 +178,7 @@ crate::scope::store::pg::pg_safe_fns! {
             let cx = {
                 let mut __ho_val = ptr::null_mut();
                 let output = &mut __ho_val;
-                (sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope exclusions".as_ptr(), output))
+                (sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope exclusions", output))
                     .map(|()| __ho_val)
             }?;
             let xbytes = sift_snap_vis_bytes(pk.snap);
@@ -312,21 +306,8 @@ pub(crate) fn sift_f2s_gone_cache_has(
 ) -> bool {
     gone_cache_lookup(p, key, span, false).is_some()
 }
-pub(crate) fn sift_rs_f2b_gone_cache_get(
-    p: &crate::scope::store::structs::CScopeParts,
-    key: i64,
-    span: CSiftScopeSpan,
-    out: &mut crate::cube::abi::SiftScopeCubeAccC,
-    result_out: &mut i32,
-) -> Result<bool, sift_host::SiftError> {
-    let Some(cb) = gone_cache_lookup(p, key, span, true) else {
-        return Ok(false);
-    };
-    *result_out = i32::from(!cb.is_null());
-    if !cb.is_null() {
-        *out = unsafe { crate::cube::cube::sift_scube_copy(&*cb.cast())? };
-    }
-    Ok(true)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_gone_cache_get(p: &crate::scope::store::structs::CScopeParts, key: i64, span: CSiftScopeSpan, out: &mut crate::cube::abi::SiftScopeCubeAccC, result_out: &mut i32,) -> Result<bool, sift_host::SiftError> => { let Some(cb) = gone_cache_lookup(p, key, span, true) else { return Ok(false); }; *result_out = i32::from(!cb.is_null()); if !cb.is_null() { *out = { crate::cube::cube::sift_scube_copy(&*cb.cast())? }; } Ok(true) };
 }
 /* ---- 3. probe_cache.c ---- */
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]

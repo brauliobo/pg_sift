@@ -17,7 +17,9 @@
 1	const	FIRST_MIN_CAP
 1	const	HEAD_WORDS
 1	const	INT8_GT_OPERATOR
+1	const	INT8_LESS_OPERATOR
 1	const	INT8_LT_OPERATOR
+1	const	MAX_ALLOC_SIZE
 1	const	MAX_COLS
 1	const	PAR_SIGN_FLIP
 1	const	POW10
@@ -27,6 +29,7 @@
 1	const	SAGG_V_INT4
 1	const	SDB_OK
 1	const	SHORT_TEXT_MAX
+1	const	SIFT_AGG_FIRST_MAX_COLS
 1	const	SIFT_AGG_FIRST_MAX_COLS
 1	const	SIFT_AGG_MAX_FILTERS
 1	const	SIFT_AGG_PGX_RELID
@@ -87,6 +90,7 @@
 13	fn	dist_cache_seen
 9	fn	elem_late
 3	fn	emit_mask_blend
+10	fn	fill_virtual_slot
 4	fn	finish_mask
 7	fn	fmix64
 2	fn	fmt
@@ -101,6 +105,7 @@
 5	fn	group_close
 6	fn	group_compact_any
 15	fn	grp_fill
+3	fn	hash_combine
 8	fn	int_width_of_oid
 2	fn	key_has_bin
 10	fn	key_slot
@@ -109,6 +114,7 @@
 15	fn	load_row
 8	fn	mask_new
 3	fn	minmax_mask
+4	fn	murmurhash32
 4	fn	new
 2	fn	now_us
 9	fn	op_p2
@@ -130,7 +136,7 @@
 3	fn	read_u64_ne
 7	fn	record_text_offset
 13	fn	rows_fill
-6	fn	rows_held
+5	fn	rows_held
 9	fn	run_replay_from
 8	fn	scalar
 2	fn	scalar_at
@@ -149,6 +155,7 @@
 14	fn	sift_ht_upsert_wide_lazy
 21	fn	sift_r3_dt_fused_emit_mask_to_dist
 5	fn	sift_r3_gtopk_sort_end
+12	fn	sift_r3_rows_sort_next
 5	fn	sift_r3_th_finish_eval
 8	fn	sift_r3_vet_fetch_ctid
 10	fn	sift_radix_local_upsert
@@ -159,6 +166,7 @@
 6	fn	sift_rs_un_seed_each
 2	fn	sift_rs_un_test_dim_rcol_attr_ok
 6	fn	sift_rs_win_validate_rolling_frame
+4	fn	sift_un_emit_row_numbers
 2	fn	sift_un_fn_late
 3	fn	slice_bit
 3	fn	slot
@@ -279,7 +287,6 @@
 6	struct	DistCacheEntry
 5	struct	FusedBucket
 8	struct	HashRow
-6	struct	RowCand
 17	struct	S1Io
 11	struct	SiftAggInColC
 16	struct	SiftAggInputC

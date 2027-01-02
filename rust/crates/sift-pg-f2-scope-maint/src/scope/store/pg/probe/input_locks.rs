@@ -29,7 +29,7 @@ impl InputLocks {
     pub(crate) fn of_scope(index: &HostRel, scope: i32) -> Result<Option<Self>, SiftError> {
         // SAFETY: the caller answers for the relation, whose declarations live as long as it is open.
         unsafe {
-            let Some(specs) = scope_specs(index.as_ptr()).as_ref().filter(|specs| scope < specs.n) else {
+            let Some(specs) = scope_specs(index).as_ref().filter(|specs| scope < specs.n) else {
                 return Ok(Some(Self::default()));
             };
             let spec = &*specs.s[scope as usize];

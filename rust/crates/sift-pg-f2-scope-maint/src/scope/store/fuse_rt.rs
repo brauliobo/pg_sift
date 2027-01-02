@@ -279,7 +279,11 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                 }
                 if npl > 0 {
                     let bytes = (npl as usize) * size_of::<CSiftScopePartMapEntry>();
-                    { sift_pg_dsa_alloc_copy(dsa.cast(), pl.cast(), bytes, &mut h.merge_parts_dp) }?;
+                    sift_pg_dsa_alloc_copy(
+                        dsa.cast(),
+                        sift_pg_base::guard::opt_slice(pl.cast(), bytes),
+                        &mut h.merge_parts_dp,
+                    )?;
 
                     h.merge_nparts = npl;
                     let parts = { FuseParts::new(sift_pg_base::guard::opt_slice(pl.cast(), npl as usize)) }?;

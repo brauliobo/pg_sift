@@ -66,6 +66,7 @@
 1	const	sift_test_col_pick_random
 1	const	sift_test_col_pick_reads
 1	const	sift_test_col_pick_walk_bytes
+17	fn	add_ordered
 4	fn	aggregate
 10	fn	alloc_huge_in
 12	fn	am_heap_str
@@ -77,7 +78,7 @@
 4	fn	box_in_mcxt
 4	fn	btree_worker
 6	fn	buf_page_info
-4	fn	check_interval_wide
+3	fn	check_interval_wide
 5	fn	check_prepared_seg_format
 3	fn	clear
 9	fn	cmp_clause
@@ -98,7 +99,7 @@
 4	fn	def_is_shape
 5	fn	dict_count
 2	fn	entry_key
-4	fn	f1_limit_get
+3	fn	f1_limit_get
 5	fn	f1c_err_format_newer_rs
 6	fn	find_bytes
 9	fn	flat_max
@@ -223,7 +224,7 @@
 2	fn	super_count
 2	fn	super_span
 2	fn	takes_cells
-4	fn	test_flag
+3	fn	test_flag
 3	fn	tid_to_key
 3	fn	tid_to_key
 3	fn	tid_to_key

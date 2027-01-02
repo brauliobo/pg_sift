@@ -208,40 +208,8 @@ impl CScopeCursor {
         self.peak = 0;
         Ok(())
     }
-    pub(crate) fn part_at(&mut self, i: u32) -> Result<*mut super::structs::CScopeParts, sift_host::SiftError> {
-        if !self.part.is_null() && self.index == i {
-            return Ok(self.part);
-        }
-        sift_pg_base::pg::check_interrupts()?;
-        unsafe {
-            self.release_part()?;
-            let pt = self.input_at(i)?;
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.cx);
-            self.index = i;
-            let part = crate::scope::store::structs::CScopeParts::allocate(
-                sift_pg_base::pg::held(self.rel),
-                &mut *self.store,
-                sift_pg_base::pg::held(self.heap),
-                &*self.cfg,
-                sift_pg_base::pg::held(self.snap),
-                self.pm,
-                1,
-            )?;
-            self.part = part;
-            self.source.active_gen = pt.d.part_gen;
-            self.source.active_part_id = pt.part_id;
-            self.opened += 1;
-            let mut window = ptr::null_mut();
-            sift_pg_mcxt_create_exact(
-                sift_pg_base::pg::context(self.cx),
-                c"sift scope metadata window".as_ptr(),
-                &mut window,
-            )?;
-            let slot = CScopeSlot::new(&pt.d, pt.part_id, pt.base, pt.d.ngranules, 0);
-            let slot = CScopeSlot { scan: ptr::from_mut(self).cast(), window, end: Cell::new(pt.d.ngranules), ..slot };
-            (*part).add_slot(slot)?;
-            Ok(part)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) part_at(&mut self, i: u32) -> Result<*mut super::structs::CScopeParts, sift_host::SiftError> => { if !self.part.is_null() && self.index == i { return Ok(self.part); } sift_pg_base::pg::check_interrupts()?; { self.release_part()?; let pt = self.input_at(i)?; let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.cx); self.index = i; let part = crate::scope::store::structs::CScopeParts::allocate( sift_pg_base::pg::held(self.rel), &mut *self.store, sift_pg_base::pg::held(self.heap), &*self.cfg, sift_pg_base::pg::held(self.snap), self.pm, 1, )?; self.part = part; self.source.active_gen = pt.d.part_gen; self.source.active_part_id = pt.part_id; self.opened += 1; let mut window = ptr::null_mut(); sift_pg_mcxt_create_exact( sift_pg_base::pg::context(self.cx), c"sift scope metadata window".as_ptr(), &mut window, )?; let slot = CScopeSlot::new(&pt.d, pt.part_id, pt.base, pt.d.ngranules, 0); let slot = CScopeSlot { scan: ptr::from_mut(self).cast(), window, end: Cell::new(pt.d.ngranules), ..slot }; (*part).add_slot(slot)?; Ok(part) } };
     }
     crate::scope::store::pg::pg_safe_methods! {
         pub(crate) find(&mut self, g: u32) -> Result<u32, sift_host::SiftError> => { let s = self; Phase::CursorFind.visit(); let (mut lo, mut hi) = (0u32, (*s.input).nparts()); while lo + 1 < hi { let mid = lo + (hi - lo) / 2; let part = s.input_at(mid)?; if part.base <= g { lo = mid; } else { hi = mid; } } Ok(lo) };

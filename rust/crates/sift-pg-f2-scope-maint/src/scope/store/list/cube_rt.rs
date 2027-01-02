@@ -21,7 +21,6 @@ use crate::scope::store::slot_abi::CGranViewWrap;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot, ScopeHandle};
 use crate::scope::store::syn_rt::CSiftF2ScopeLayout;
 use crate::scope::store::types::CScopeCursor;
-use core::ffi::c_char;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
@@ -67,38 +66,8 @@ pub(super) struct ListElements {
     nulls: [Vec<bool>; SIFT_SLC_MAX_VAL],
 }
 impl ListElements {
-    pub(super) fn read(
-        v: &CGranuleView,
-        g: &CSiftScopeListCubeGroup,
-        sp: &[i32],
-        vp: &[i32],
-        n: usize,
-    ) -> Result<Option<Self>, sift_host::SiftError> {
-        let mut cols = Self::default();
-        unsafe {
-            for (j, &ph) in sp[..usize::from(g.nstr)].iter().enumerate() {
-                cols.strings[j] = vec![sift_pg_base::zero::FromZeros::new_zeroed(); n];
-                sift_pg_granule_strs(v, ph, cols.strings[j].as_mut_ptr())?;
-                if !sift_pg_granule_tags_exact(v, ph, n as u32)? {
-                    return Ok(None);
-                }
-            }
-            for (j, &ph) in vp[..usize::from(g.nval)].iter().enumerate() {
-                cols.nulls[j] = vec![false; n];
-                let nulls = cols.nulls[j].as_mut_ptr();
-                if g.val_is_float[j] != 0 {
-                    cols.floats[j] = vec![0.0; n];
-                    sift_pg_granule_f8(v, ph, cols.floats[j].as_mut_ptr(), nulls)?;
-                } else {
-                    cols.ints[j] = vec![0; n];
-                    sift_pg_granule_ints(v, ph, cols.ints[j].as_mut_ptr(), nulls)?;
-                }
-                if !sift_pg_granule_tags_exact(v, ph, n as u32)? {
-                    return Ok(None);
-                }
-            }
-        }
-        Ok(Some(cols))
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(super) read(v: &CGranuleView, g: &CSiftScopeListCubeGroup, sp: &[i32], vp: &[i32], n: usize,) -> Result<Option<Self>, sift_host::SiftError> => { let mut cols = Self::default(); { for (j, &ph) in sp[..usize::from(g.nstr)].iter().enumerate() { cols.strings[j] = vec![sift_pg_base::zero::FromZeros::new_zeroed(); n]; sift_pg_granule_strs(v, ph, cols.strings[j].as_mut_ptr())?; if !sift_pg_granule_tags_exact(v, ph, n as u32)? { return Ok(None); } } for (j, &ph) in vp[..usize::from(g.nval)].iter().enumerate() { cols.nulls[j] = vec![false; n]; let nulls = cols.nulls[j].as_mut_ptr(); if g.val_is_float[j] != 0 { cols.floats[j] = vec![0.0; n]; sift_pg_granule_f8(v, ph, cols.floats[j].as_mut_ptr(), nulls)?; } else { cols.ints[j] = vec![0; n]; sift_pg_granule_ints(v, ph, cols.ints[j].as_mut_ptr(), nulls)?; } if !sift_pg_granule_tags_exact(v, ph, n as u32)? { return Ok(None); } } } Ok(Some(cols)) };
     }
     pub(super) fn rows<'a>(
         &'a self,
@@ -561,8 +530,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         let bufs = (keys.unwrap_or_default(), members.unwrap_or_default());
         let (owned, _) = sift_pg_base::pg::mcxt::pg_own_box((*b).mcxt, bufs)?;
         let (keys, members) = &*owned;
-        let start = |bytes: &Vec<u8>| if bytes.is_empty() { ptr::null() } else { bytes.as_ptr().cast::<c_char>() };
-        sift_pg_build_set_list_cube(b, start(keys), keys.len() as u64, start(members), members.len() as u64)
+        sift_pg_build_set_list_cube(&mut *b, keys, members)
     }
 }
 crate::scope::store::pg::pg_safe_fns! {

@@ -115,39 +115,8 @@ crate::scope::store::pg::pg_safe_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_lineage_prepare_run(rel: &HostRel, pid: u64, in_bytes: &[u8], st: usize, no: i32, o_s: &[sift_pg_base::abi::sift_types::CSiftPartDesc], pgo: bool, dd: u64, ad: u64, fd: bool, fb: Option<&CSiftLineageFoldBuf>, pr: &mut CLineagePrepared,) -> Result<(), sift_host::SiftError> => { *pr = sift_pg_base::zero::FromZeros::new_zeroed(); if no <= 0 { return Ok(()); } sift_pg_transform_prepare_generic(rel, pid, in_bytes, st, no, o_s, pgo, dd, ad, fd, fb, { &mut *ptr::from_mut(pr).cast() }) };
 }
-fn attach_prepared_to_edit(
-    pr: &mut CLineagePrepared,
-    ed: &mut CManifestEditPartial,
-    re: &mut *mut c_void,
-    nr: &mut i32,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        Phase::AttachPrepared.visit();
-        if !pr.active {
-            return SiftStatus::Ok;
-        }
-        if pr.xform.nold_ext > 0 {
-            let (cur_n, add_n) = (*nr as usize, pr.xform.nold_ext as usize);
-            let new_bytes = (cur_n + add_n) * size_of::<CSiftExtent>();
-            let old_re = *re;
-            let new_re = if old_re.is_null() {
-                crate::f2::scope::store::common::host_alloc_cur(new_bytes, false, err)
-            } else {
-                sift_host_realloc(old_re.cast(), ptr::null_mut(), new_bytes, err)
-            };
-            if new_re.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            sift_pg_base::guard::copy_opt(pr.xform.old_ext, new_re.cast::<CSiftExtent>().add(cur_n), add_n);
-            *re = new_re.cast();
-            *nr = (cur_n + add_n) as i32;
-        }
-        ed.update_scopes = &mut pr.xform.sref;
-        ed.nupdate_scopes = 1;
-        ed.release = (*re).cast();
-        ed.nrelease = *nr;
-        SiftStatus::Ok
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    attach_prepared_to_edit(pr: &mut CLineagePrepared, ed: &mut CManifestEditPartial, re: &mut *mut c_void, nr: &mut i32,) -> Result<(), sift_host::SiftError> => { sift_pg_base::guard::call_host(|err| { Phase::AttachPrepared.visit(); if !pr.active { return SiftStatus::Ok; } if pr.xform.nold_ext > 0 { let (cur_n, add_n) = (*nr as usize, pr.xform.nold_ext as usize); let new_bytes = (cur_n + add_n) * size_of::<CSiftExtent>(); let old_re = *re; let new_re = if old_re.is_null() { crate::f2::scope::store::common::host_alloc_cur(new_bytes, false, err) } else { sift_host_realloc(old_re.cast(), ptr::null_mut(), new_bytes, err) }; if new_re.is_null() { return SiftStatus::ErrOom; } sift_pg_base::guard::copy_opt(pr.xform.old_ext, new_re.cast::<CSiftExtent>().add(cur_n), add_n); *re = new_re.cast(); *nr = (cur_n + add_n) as i32; } ed.update_scopes = &mut pr.xform.sref; ed.nupdate_scopes = 1; ed.release = (*re).cast(); ed.nrelease = *nr; SiftStatus::Ok }) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_lineage_attach_run(rel: &HostRel, pid: u64, dr: Option<&mut bool>, in_bytes: &[u8], st: usize, no: i32, o_s: &[sift_pg_base::abi::sift_types::CSiftPartDesc], pgo: bool, dd: u64, ad: u64, fd: bool, fb: Option<&CSiftLineageFoldBuf>, pr: &mut CLineagePrepared, ed: &mut CManifestEditPartial, re: &mut *mut c_void, nr: &mut i32,) -> Result<(), sift_host::SiftError> => { Phase::LineageAttachRun.visit(); let rs = if let Some(dr) = dr && *dr { *pr = sift_pg_base::zero::FromZeros::new_zeroed(); { sift_pg_transform_attach_draft( rel, pid, &mut *ptr::from_mut(dr).cast(), in_bytes, st, no, fb, &mut *ptr::from_mut(pr).cast(), ) } } else { sift_rs_f2b_lineage_prepare(rel, pid, in_bytes, st, no, o_s, pgo, dd, ad, fd, fb, pr) }; rs?; attach_prepared_to_edit(pr, ed, re, nr) };

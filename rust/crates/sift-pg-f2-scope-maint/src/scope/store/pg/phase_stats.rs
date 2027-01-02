@@ -61,17 +61,8 @@ test_counters! {
     count_extent_reuses(s, val) { s.extent_reuses += val as i64; }
 }
 
-pub(crate) fn sift_pg_opt_stats_set(dset_bytes: i64, lazy_bytes: i64) {
-    #[cfg(feature = "testing")]
-    unsafe {
-        let s = &mut *opt_stream::sift_f2_scope_opt_stats.as_ptr();
-        s.dset_packed_bytes = dset_bytes;
-        s.lazy_group_packed_bytes = lazy_bytes;
-    }
-    #[cfg(not(feature = "testing"))]
-    {
-        let _ = (dset_bytes, lazy_bytes);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_opt_stats_set(dset_bytes: i64, lazy_bytes: i64) => { #[cfg(feature = "testing")] { let s = &mut *opt_stream::sift_f2_scope_opt_stats.as_ptr(); s.dset_packed_bytes = dset_bytes; s.lazy_group_packed_bytes = lazy_bytes; } #[cfg(not(feature = "testing"))] { let _ = (dset_bytes, lazy_bytes); } };
 }
 pub(crate) fn count_flipped_refresh() {
     with_refreshes(|r| r.prebuilt_flipped += 1);
@@ -233,11 +224,9 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_list_len(list: *const PgList) -> i32 => sift_pg_sys::pg_list_len(list.cast()) as i32;
     pub(crate) sift_pg_list_has_int(list: *const c_void, val: i32) -> bool => sift_pg_base::pg::externs::list_member_int(list.cast(), val);
 }
+crate::scope::store::pg::pg_safe_fns! {
 #[inline]
-pub(crate) fn sift_pg_bms_add_member<T>(bms: &mut *mut T, x: i32) -> Result<(), sift_host::SiftError> {
-    use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-    unsafe { *bms = p_bms_add(PgRef::from_raw((*bms).cast()), x)?.as_ptr().cast() };
-    Ok(())
+    pub(crate) sift_pg_bms_add_member<T>(bms: &mut *mut T, x: i32) -> Result<(), sift_host::SiftError> => { use sift_pg_base::pg::borrow::{PgRef, PgRefOpt}; { *bms = p_bms_add(PgRef::from_raw((*bms).cast()), x)?.as_ptr().cast() }; Ok(()) };
 }
 /* ---- Fast Non-Throwing Query Leaves ---- */
 super::pg_safe_fns! {

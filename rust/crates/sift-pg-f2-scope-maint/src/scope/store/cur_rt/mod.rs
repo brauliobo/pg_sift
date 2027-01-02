@@ -85,223 +85,39 @@ pub(crate) fn sift_f2s_object(rel: &HostRel, ord: i32, m: &mut SiftScopeMetaC, o
 pub(crate) fn sift_f2s_prebuilt(rel: &HostRel, ord: i32, m: &mut SiftScopeMetaC) -> bool {
     object_flagged(rel, ord, SIFT_SCOPEREF_PREBUILT, m, 0)
 }
-pub(super) fn parts_match(
-    rel: &HostRel,
-    plan: &CPlanSnapshot,
-    m: &SiftScopeMetaC,
-    snap: &sift_abi::HostSnap,
-    settled: bool,
-) -> bool {
-    unsafe {
-        let xmin = sift_pg_vis_snap_xmin(snap.as_ptr());
-        crate::pg_result_val(Some(rel), || {
-            let gm = CGenMap::from_summary(m)?;
-            let named = gm.generations().count() as u32;
-            let mut found = 0u32;
-            for k in 0..plan.npartitions() {
-                if settled {
-                    if !plan.has_tails() {
-                        return Ok(false);
-                    }
-                    let tail = &plan.tails()[k];
-                    if tail.l0_head != INVALID_BLOCK_NUMBER || tail.pd_head != INVALID_BLOCK_NUMBER {
-                        return Ok(false);
-                    }
-                }
-                let flow = plan.visit_parts(rel, k, |pd| {
-                    let at_wm = (m.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
-                    if !settled && !at_wm {
-                        return core::ops::ControlFlow::Continue(());
-                    }
-                    if gm.find(pd.part_gen).is_none() {
-                        return core::ops::ControlFlow::Break(());
-                    }
-                    if settled && !sift_pg_vis_part_inserts_settled(pd, xmin) {
-                        return core::ops::ControlFlow::Break(());
-                    }
-                    found += 1;
-                    core::ops::ControlFlow::Continue(())
-                })?;
-                if flow.is_break() {
-                    return Ok(false);
-                }
-            }
-            Ok(found == named)
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) parts_match(rel: &HostRel, plan: &CPlanSnapshot, m: &SiftScopeMetaC, snap: &sift_abi::HostSnap, settled: bool,) -> bool => { let xmin = sift_pg_vis_snap_xmin(snap.as_ptr()); crate::pg_result_val(Some(rel), || { let gm = CGenMap::from_summary(m)?; let named = gm.generations().count() as u32; let mut found = 0u32; for k in 0..plan.npartitions() { if settled { if !plan.has_tails() { return Ok(false); } let tail = &plan.tails()[k]; if tail.l0_head != INVALID_BLOCK_NUMBER || tail.pd_head != INVALID_BLOCK_NUMBER { return Ok(false); } } let flow = plan.visit_parts(rel, k, |pd| { let at_wm = (m.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2; if !settled && !at_wm { return core::ops::ControlFlow::Continue(()); } if gm.find(pd.part_gen).is_none() { return core::ops::ControlFlow::Break(()); } if settled && !sift_pg_vis_part_inserts_settled(pd, xmin) { return core::ops::ControlFlow::Break(()); } found += 1; core::ops::ControlFlow::Continue(()) })?; if flow.is_break() { return Ok(false); } } Ok(found == named) }) };
 }
-pub(crate) fn sift_f2s_named_rows(rel: &HostRel, plan_ptr: &CPlanSnapshot, m: &SiftScopeMetaC) -> u64 {
-    unsafe {
-        let plan = plan_ptr;
-        let gm = crate::pg_result_val(Some(rel), || CGenMap::from_summary(m));
-        let mut rows = 0u64;
-        for k in 0..plan.npartitions() {
-            let _ = crate::pg_result_val(rel.as_ptr().cast::<sift_abi::HostRel>().as_ref(), || {
-                plan.visit_parts(rel, k, |pd| {
-                    if gm.find(pd.part_gen).is_some() {
-                        rows += pd.nrows;
-                    }
-                    core::ops::ControlFlow::Continue::<()>(())
-                })
-            });
-        }
-        rows
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_named_rows(rel: &HostRel, plan_ptr: &CPlanSnapshot, m: &SiftScopeMetaC) -> u64 => { let plan = plan_ptr; let gm = crate::pg_result_val(Some(rel), || CGenMap::from_summary(m)); let mut rows = 0u64; for k in 0..plan.npartitions() { let _ = crate::pg_result_val(rel.as_ptr().cast::<sift_abi::HostRel>().as_ref(), || { plan.visit_parts(rel, k, |pd| { if gm.find(pd.part_gen).is_some() { rows += pd.nrows; } core::ops::ControlFlow::Continue::<()>(()) }) }); } rows };
 }
 #[inline]
 pub(super) fn cd_att_bit(att: i16) -> u64 {
     if att <= 0 { 0 } else { 1u64 << ((att as u32) & 63) }
 }
-pub(crate) fn sift_f2s_read_bloom(
-    rel: Option<&HostRel>,
-    store_ptr: &CF2Store,
-    sc_ptr: &CScopeCfgFull,
-    layout: Option<&CScopeLayoutFull>,
-) -> u64 {
-    unsafe {
-        let sc = sc_ptr;
-        if !sc.owner.is_null() {
-            let attrs = sift_f2s_index_attrs_rs(rel, store_ptr, sc_ptr);
-            return sift_pg_w5b_bms_to_bloom({ sift_pg_base::pg::borrow::PgRef::from_raw(attrs.cast()) });
-        }
-        let store = store_ptr;
-        let is_tbl = { sift_pg_store_is_table(core::ptr::from_ref(store_ptr).cast()) };
-        let mut bloom = 0u64;
-        for l in 0..store.ncols {
-            let reads = if is_tbl {
-                l == sc.member_leaf
-                    || l == sc.time_leaf
-                    || kept(store, { sc.spec.as_ref() }, l)
-                    || { sift_f2s_map_reads(store, sc, l) }
-                    || { sift_f2s_list_reads(store, sc, l) }
-            } else {
-                sift_f2s_reads_leaf(store_ptr, sc, layout, l)
-            };
-            if reads {
-                bloom |= cd_att_bit({ sift_pg_f2_delta_attnum(core::ptr::from_ref(store_ptr).cast(), l) });
-            }
-        }
-        bloom
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_read_bloom(rel: Option<&HostRel>, store_ptr: &CF2Store, sc_ptr: &CScopeCfgFull, layout: Option<&CScopeLayoutFull>,) -> u64 => { let sc = sc_ptr; if !sc.owner.is_null() { let attrs = sift_f2s_index_attrs_rs(rel, store_ptr, sc_ptr); return sift_pg_w5b_bms_to_bloom({ sift_pg_base::pg::borrow::PgRef::from_raw(attrs.cast()) }); } let store = store_ptr; let is_tbl = { sift_pg_store_is_table(core::ptr::from_ref(store_ptr).cast()) }; let mut bloom = 0u64; for l in 0..store.ncols { let reads = if is_tbl { l == sc.member_leaf || l == sc.time_leaf || kept(store, { sc.spec.as_ref() }, l) || { sift_f2s_map_reads(store, sc, l) } || { sift_f2s_list_reads(store, sc, l) } } else { sift_f2s_reads_leaf(store_ptr, sc, layout, l) }; if reads { bloom |= cd_att_bit({ sift_pg_f2_delta_attnum(core::ptr::from_ref(store_ptr).cast(), l) }); } } bloom };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_table_deltas_clear(rel: &HostRel, store: &CF2Store, cfg: &CScopeCfgFull) -> bool => { let bloom = sift_f2s_read_bloom(Some(rel), store, cfg, None); let mut clear = false; crate::pg_result(rel.as_ptr(), || sift_pg_w5b_deltas_clear_ex(Some(rel), 0, bloom, false, &mut clear)); clear };
 }
-pub(crate) fn sift_f2s_cfg_deltas_clear(
-    rel: Option<&HostRel>,
-    store: &CF2Store,
-    cfg: &CScopeCfgFull,
-    layout: Option<&CScopeLayoutFull>,
-    version: u64,
-) -> bool {
-    unsafe {
-        let bloom = sift_f2s_read_bloom(rel, store, cfg, layout);
-        let mut clear = false;
-        crate::pg_result(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), || {
-            sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear)
-        });
-        clear
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_cfg_deltas_clear(rel: Option<&HostRel>, store: &CF2Store, cfg: &CScopeCfgFull, layout: Option<&CScopeLayoutFull>, version: u64,) -> bool => { let bloom = sift_f2s_read_bloom(rel, store, cfg, layout); let mut clear = false; crate::pg_result(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), || { sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear) }); clear };
 }
-pub(crate) fn sift_f2s_deltas_clear(rel: &HostRel, store: &CF2Store, ord: i32, version: u64) -> bool {
-    unsafe {
-        let mut plan = ptr::null::<CPlanSnapshot>();
-        crate::pg_result(rel.as_ptr(), || sift_pg_w4_plan_cache_get(Some(rel), &mut plan));
-        let mut l: CScopeLayoutFull = sift_pg_base::zero::FromZeros::new_zeroed();
-        let layout = if sift_pg_w4_scope_ref(plan.as_ref(), ord).is_some() && sift_f2_scope_layout(rel, ord, &mut l) {
-            Some(&l)
-        } else {
-            None
-        };
-        let mut sc = CScopeCfgFull::default();
-        sift_f2s_cfg(rel, &*core::ptr::from_ref(store).cast(), ord, &mut sc);
-        sift_f2s_cfg_deltas_clear(Some(rel), store, &sc, layout, version)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_deltas_clear(rel: &HostRel, store: &CF2Store, ord: i32, version: u64) -> bool => { let mut plan = ptr::null::<CPlanSnapshot>(); crate::pg_result(rel.as_ptr(), || sift_pg_w4_plan_cache_get(Some(rel), &mut plan)); let mut l: CScopeLayoutFull = sift_pg_base::zero::FromZeros::new_zeroed(); let layout = if sift_pg_w4_scope_ref(plan.as_ref(), ord).is_some() && sift_f2_scope_layout(rel, ord, &mut l) { Some(&l) } else { None }; let mut sc = CScopeCfgFull::default(); sift_f2s_cfg(rel, &*core::ptr::from_ref(store).cast(), ord, &mut sc); sift_f2s_cfg_deltas_clear(Some(rel), store, &sc, layout, version) };
 }
-pub(crate) fn sift_f2s_route_deltas_clear(
-    rel: &HostRel,
-    store: &CF2Store,
-    cfg: &CScopeCfgFull,
-    with_time: bool,
-    version: u64,
-) -> bool {
-    unsafe {
-        let bms = crate::pg_result_val(Some(rel), || {
-            crate::scope::store::cfg::maps::sift_rs_f2b_cfg_attrs(
-                Some(rel),
-                &*core::ptr::from_ref(store).cast(),
-                &*core::ptr::from_ref(cfg).cast(),
-                true,
-                with_time,
-            )
-        });
-        let bloom = sift_pg_w5b_bms_to_bloom(sift_pg_base::pg::borrow::PgRef::from_raw(bms.cast()));
-        let mut clear = false;
-        crate::pg_result(rel.as_ptr(), || sift_pg_w5b_deltas_clear_ex(Some(rel), version, bloom, true, &mut clear));
-        clear
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_route_deltas_clear(rel: &HostRel, store: &CF2Store, cfg: &CScopeCfgFull, with_time: bool, version: u64,) -> bool => { let bms = crate::pg_result_val(Some(rel), || { crate::scope::store::cfg::maps::sift_rs_f2b_cfg_attrs( Some(rel), &*core::ptr::from_ref(store).cast(), &*core::ptr::from_ref(cfg).cast(), true, with_time, ) }); let bloom = sift_pg_w5b_bms_to_bloom(sift_pg_base::pg::borrow::PgRef::from_raw(bms.cast())); let mut clear = false; crate::pg_result(rel.as_ptr(), || sift_pg_w5b_deltas_clear_ex(Some(rel), version, bloom, true, &mut clear)); clear };
 }
-pub(crate) fn sift_f2s_delta_only(
-    base: &HostRel,
-    index: &HostRel,
-    meta: Option<&SiftScopeMetaC>,
-    input: &CPlanSnapshot,
-) -> bool {
-    unsafe {
-        Phase::ScopeDeltaOnly.visit();
-        let mut plan = ptr::from_ref(input);
-        let mut store_raw = ptr::null_mut();
-        let snap = {
-            crate::pg_result_val(Some(base), || {
-                sift_pg_f2_store_open(Some(base), &mut store_raw)?;
-                let snap = RegisteredSnap::fresh()?;
-                sift_pg_w5b_plan_ensure_inputs(base, &mut plan)?;
-                Ok(snap)
-            })
-        };
-        let pl = { &*plan };
-        let mut deltas = false;
-        for i in 0..pl.npartitions() {
-            deltas |= pl.tails()[i].has_col_delta;
-            let Ok(flow) = pl.visit_parts(base, i, |d| {
-                if d.dv_blk != INVALID_BLOCK_NUMBER {
-                    core::ops::ControlFlow::Break(())
-                } else {
-                    core::ops::ControlFlow::Continue(())
-                }
-            }) else {
-                return false;
-            };
-            if flow.is_break() {
-                return false;
-            }
-        }
-        if !deltas {
-            return false;
-        }
-        let Some(meta) = meta else {
-            return true;
-        };
-        if !snap.is_some_and(|snap| parts_match(base, pl, meta, &*snap.as_ptr(), true)) {
-            return false;
-        }
-        let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
-        {
-            let storage = CSiftScopeStorage::new(base, index);
-            sift_f2s_storage_cfg(&storage, &*store_raw.cast(), 0, &mut cfg);
-            sift_f2s_cfg_deltas_clear(Some(base), &*store_raw.cast(), &cfg, None, pl.manifest_version)
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_delta_only(base: &HostRel, index: &HostRel, meta: Option<&SiftScopeMetaC>, input: &CPlanSnapshot,) -> bool => { Phase::ScopeDeltaOnly.visit(); let mut plan = ptr::from_ref(input); let mut store_raw = ptr::null_mut(); let snap = { crate::pg_result_val(Some(base), || { sift_pg_f2_store_open(Some(base), &mut store_raw)?; let snap = RegisteredSnap::fresh()?; sift_pg_w5b_plan_ensure_inputs(base, &mut plan)?; Ok(snap) }) }; let pl = { &*plan }; let mut deltas = false; for i in 0..pl.npartitions() { deltas |= pl.tails()[i].has_col_delta; let Ok(flow) = pl.visit_parts(base, i, |d| { if d.dv_blk != INVALID_BLOCK_NUMBER { core::ops::ControlFlow::Break(()) } else { core::ops::ControlFlow::Continue(()) } }) else { return false; }; if flow.is_break() { return false; } } if !deltas { return false; } let Some(meta) = meta else { return true; }; if !snap.is_some_and(|snap| parts_match(base, pl, meta, &*snap.as_ptr(), true)) { return false; } let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed(); { let storage = CSiftScopeStorage::new(base, index); sift_f2s_storage_cfg(&storage, &*store_raw.cast(), 0, &mut cfg); sift_f2s_cfg_deltas_clear(Some(base), &*store_raw.cast(), &cfg, None, pl.manifest_version) } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) meta_part_gen(m: &SiftScopeMetaC) -> u64 => { let reader = m.chunk_reader.cast::<CScopeChunkReader>(); if reader.is_null() { 0 } else { (*(*reader).part).hdr().part_gen } };
 }
-fn journal_count(rel: &HostRel, ord: i32) -> usize {
-    unsafe {
-        let spec = { crate::scope::store::cfg::structs::sift_pg_scope_spec_at(&*rel.as_ptr(), ord) };
-        let count = { crate::scope::store::rt::sift_pg_scope_njournals(spec.cast()) };
-        (count as usize).min(SCOPE_JOURNALS)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    journal_count(rel: &HostRel, ord: i32) -> usize => { let spec = { crate::scope::store::cfg::structs::sift_pg_scope_spec_at(&*rel.as_ptr(), ord) }; let count = { crate::scope::store::rt::sift_pg_scope_njournals(spec.cast()) }; (count as usize).min(SCOPE_JOURNALS) };
 }
 
 pub(crate) struct PairJournal<'a> {
@@ -320,42 +136,12 @@ impl<'a> PairJournal<'a> {
         let loc = self.rel.locator();
         resolve_stamps(loc, meta_part_gen(self.meta), &self.meta.hdr.stamps[..journal_count(self.rel, self.ord)])
     }
-    fn changes(
-        &self,
-        cap: u32,
-        keys: &[i64],
-        km: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>,
-        changed: &mut SiftConnKeysC,
-    ) -> i32 {
-        unsafe {
-            let stamp = self.stamps();
-            let (rel, ord, snap) = (self.rel.as_ptr(), self.ord, self.snap.as_ptr());
-            let tags = !sift_pg_w5b_scope_stamp_key_of(rel, ord);
-            let mut why = 0i32;
-            crate::pg_result(rel, || {
-                sift_pg_w5b_scope_changed(
-                    &*rel,
-                    ord,
-                    stamp.as_flattened(),
-                    &*snap,
-                    cap,
-                    (!keys.is_empty() && tags).then_some(keys),
-                    km,
-                    changed,
-                    &mut why,
-                )
-            });
-            why
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        changes(&self, cap: u32, keys: &[i64], km: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>, changed: &mut SiftConnKeysC,) -> i32 => { let stamp = self.stamps(); let (rel, ord, snap) = (self.rel.as_ptr(), self.ord, self.snap.as_ptr()); let tags = !sift_pg_w5b_scope_stamp_key_of(rel, ord); let mut why = 0i32; crate::pg_result(rel, || { sift_pg_w5b_scope_changed( &*rel, ord, stamp.as_flattened(), &*snap, cap, (!keys.is_empty() && tags).then_some(keys), km, changed, &mut why, ) }); why };
     }
 }
-pub(crate) fn sift_f2s_all_pair_edits(p: &CScopeParts, ch: &mut SiftConnKeysC) -> bool {
-    unsafe {
-        let sc = p.cfg();
-        let journal = PairJournal::new(p.owner(), sc.ord, &*p.meta, &*p.snap);
-        journal.changes(SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &[], None, ch) == SIFT_CONN_OK
-            && crate::pg_result_val(None, || translate(sc, ch, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_all_pair_edits(p: &CScopeParts, ch: &mut SiftConnKeysC) -> bool => { let sc = p.cfg(); let journal = PairJournal::new(p.owner(), sc.ord, &*p.meta, &*p.snap); journal.changes(SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &[], None, ch) == SIFT_CONN_OK && crate::pg_result_val(None, || translate(sc, ch, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS)) };
 }
 #[derive(Debug)]
 pub struct SiftF2sPairEditsArgs {
@@ -369,58 +155,12 @@ pub struct SiftF2sPairEditsArgs {
     pub out: *mut *mut i64,
     pub nout: *mut u32,
 }
-pub fn sift_f2s_pair_edits(
-    SiftF2sPairEditsArgs { rel, ord, m, snap, keys, nkeys, km, out, nout }: SiftF2sPairEditsArgs,
-) -> bool {
-    unsafe {
-        *out = ptr::null_mut();
-        *nout = 0;
-        let journal = PairJournal::new(&*rel, ord, &*m, &*snap);
-        let Some(edits) = journal.edits(opt_slice(keys, nkeys as usize), km.as_mut()) else { return false };
-        (*out, *nout) = edits;
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_f2s_pair_edits(SiftF2sPairEditsArgs { rel, ord, m, snap, keys, nkeys, km, out, nout }: SiftF2sPairEditsArgs,) -> bool => { *out = ptr::null_mut(); *nout = 0; let journal = PairJournal::new(&*rel, ord, &*m, &*snap); let Some(edits) = journal.edits(opt_slice(keys, nkeys as usize), km.as_mut()) else { return false }; (*out, *nout) = edits; true };
 }
 impl PairJournal<'_> {
-    pub(crate) fn edits(
-        &self,
-        requested: &[i64],
-        km: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>,
-    ) -> Option<(*mut i64, u32)> {
-        let mut ch = SiftConnKeysC::default();
-        let why = self.changes(SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, requested, km, &mut ch);
-        let (rel, ord, nkeys) = (self.rel.as_ptr(), self.ord, requested.len() as u32);
-        unsafe {
-            if why != SIFT_CONN_OK {
-                note_fallback(if why == SIFT_CONN_OVERFLOW {
-                    c"pair edit limit exceeded"
-                } else {
-                    core::ffi::CStr::from_ptr(crate::host::sift_conn_why_name(why))
-                });
-                if why == SIFT_CONN_OVERFLOW {
-                    crate::pg_result(rel, || request_refresh_for_edits(&*rel, false));
-                }
-                return None;
-            }
-            let keys = opt_slice_mut(ch.keys, ch.n as usize);
-            let kept = (!ch.kept.is_null()).then(|| opt_slice(ch.kept, ch.n as usize));
-            let n = filter_unkept_edits(keys, kept, nkeys) as u32;
-            if n >= SIFT_SCOPE_DUE_PAIR_EDITS {
-                if sift_pg_w5b_rel_is_scope_am(rel) && self.current(false).0 {
-                    return Some((ptr::null_mut(), 0));
-                }
-                crate::pg_result(rel, || request_refresh_for_edits(&*rel, false));
-            }
-            if n > 0
-                && sift_pg_pairs_multiset(
-                    &*rel.cast(),
-                    &*sift_pg_scope_spec_at(sift_pg_base::pg::held(rel), ord).cast(),
-                )
-            {
-                return None;
-            }
-            Some((if n == 0 { ptr::null_mut() } else { ch.keys }, n))
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) edits(&self, requested: &[i64], km: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>,) -> Option<(*mut i64, u32)> => { let mut ch = SiftConnKeysC::default(); let why = self.changes(SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, requested, km, &mut ch); let (rel, ord, nkeys) = (self.rel.as_ptr(), self.ord, requested.len() as u32); { if why != SIFT_CONN_OK { note_fallback(if why == SIFT_CONN_OVERFLOW { c"pair edit limit exceeded" } else { core::ffi::CStr::from_ptr(crate::host::sift_conn_why_name(why)) }); if why == SIFT_CONN_OVERFLOW { crate::pg_result(rel, || request_refresh_for_edits(&*rel, false)); } return None; } let keys = opt_slice_mut(ch.keys, ch.n as usize); let kept = (!ch.kept.is_null()).then(|| opt_slice(ch.kept, ch.n as usize)); let n = filter_unkept_edits(keys, kept, nkeys) as u32; if n >= SIFT_SCOPE_DUE_PAIR_EDITS { if sift_pg_w5b_rel_is_scope_am(rel) && self.current(false).0 { return Some((ptr::null_mut(), 0)); } crate::pg_result(rel, || request_refresh_for_edits(&*rel, false)); } if n > 0 && sift_pg_pairs_multiset( &*rel.cast(), &*sift_pg_scope_spec_at(sift_pg_base::pg::held(rel), ord).cast(), ) { return None; } Some((if n == 0 { ptr::null_mut() } else { ch.keys }, n)) } };
     }
 }
 pub unsafe fn sift_f2s_pairs_unchanged(
@@ -462,98 +202,7 @@ pub unsafe fn sift_f2s_pairs_unchanged_stamps(
     why == SIFT_CONN_OK && ch.n == 0
 }
 impl PairJournal<'_> {
-    fn changed_pairs(
-        &self,
-        ch: &mut SiftConnKeysC,
-        allow_write: bool,
-    ) -> Result<*mut SiftScopePairMapC, &'static core::ffi::CStr> {
-        unsafe {
-            let owner = self.rel.as_ptr();
-            let fact = crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || FactTable::of(self.rel));
-            let (heap, ord, old, snap) = (fact.as_ptr(), self.ord, self.meta, self.snap.as_ptr());
-            if old.pair_ckpt_v2.len() == 0 && old.member_keys.len() == 0 {
-                return Err(c"missing_pair_checkpoint");
-            }
-            if (old.hdr.flags & SIFT_SMETA_MULTISET) != 0 && !sift_scope_member_keys_exact(old) {
-                return Err(c"multiset_inexact_ckpt");
-            }
-            let spec = sift_pg_scope_spec_at(sift_pg_base::pg::held(owner.cast::<sift_abi::HostRel>()), ord);
-            let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
-            cfg.owner = owner.cast();
-            cfg.spec = spec;
-            let mut p: CScopeParts = sift_pg_base::zero::FromZeros::new_zeroed();
-            p.snap = snap;
-            p.heap = heap;
-            p.km = crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || {
-                super::pairs_rt::key_map(heap, owner.cast(), &*spec, allow_write)
-            });
-            let (mut codes, mut ncodes) = (ptr::null_mut::<i64>(), 0u32);
-            if (old.hdr.flags & SIFT_SMETA_CODED_MEM) != 0 {
-                cfg.mem =
-                    sift_f2s_mem_open(&*heap, &*owner.cast::<sift_abi::HostRel>(), ptr::null_mut(), &cfg, false).cast();
-                if cfg.mem.is_null()
-                    || sift_f2s_mem_map(cfg.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref())
-                        .is_null()
-                {
-                    return Err(c"coded_member_no_store");
-                }
-                let words = crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || {
-                    super::state::alloc_copy_host(sift_pg_base::guard::opt_slice(ch.keys, ch.n as usize))
-                });
-                let nwords = sift_f2s_sorted_members(opt_slice_mut(words, ch.n as usize), ch.n);
-                let mut all_stored = false;
-                let mut result = SiftConnKeysC::default();
-                let translated = crate::pg_result_val(None, || {
-                    translate_stored(
-                        &cfg,
-                        sift_pg_base::guard::opt_slice(words, nwords as usize),
-                        &mut result,
-                        sift_pg_w5b_maint_mem_cap(),
-                        &mut all_stored,
-                    )
-                });
-                (codes, ncodes) = (result.keys, result.n);
-                sift_pg_base::guard::free_opt(words);
-                if !translated {
-                    return Err(c"coded_member_limit");
-                }
-                if !all_stored {
-                    sift_pg_base::guard::free_opt(codes);
-                    return Err(c"coded_member_unmapped");
-                }
-                p.pair_changed.set(codes, ncodes);
-            } else {
-                ch.n = sift_f2s_sorted_members(opt_slice_mut(ch.keys, ch.n as usize), ch.n);
-                p.pair_changed.set(ch.keys, ch.n);
-            }
-            p.bind_cfg(&cfg);
-            let edits = crate::pg_result_val(None, || probe_edited(&p));
-            if edits.is_null() {
-                sift_pg_base::guard::free_opt(codes);
-                return Err(c"no_probe_index");
-            }
-            if !codes.is_null() {
-                sift_host_free(ch.keys);
-                ch.keys = codes;
-                ch.n = ncodes;
-            }
-            let mut any_dirty = false;
-            let mut rest = sift_pg_base::guard::opt_slice(ch.keys, ch.n as usize);
-            let mut step = 1usize;
-            while !rest.is_empty() {
-                let (batch, tail) = rest.split_at(rest.len().min(step));
-                let mut dirty = ptr::null_mut();
-                if sift_scope_dirty_fast(old, edits, batch.as_ptr(), batch.len() as u32, &mut dirty) != 0 {
-                    any_dirty = true;
-                    break;
-                }
-                rest = tail;
-                step = step.saturating_mul(4);
-            }
-            if !any_dirty {
-                ch.n = 0;
-            }
-            Ok(edits)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        changed_pairs(&self, ch: &mut SiftConnKeysC, allow_write: bool,) -> Result<*mut SiftScopePairMapC, &'static core::ffi::CStr> => { let owner = self.rel.as_ptr(); let fact = crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || FactTable::of(self.rel)); let (heap, ord, old, snap) = (fact.as_ptr(), self.ord, self.meta, self.snap.as_ptr()); if old.pair_ckpt_v2.len() == 0 && old.member_keys.len() == 0 { return Err(c"missing_pair_checkpoint"); } if (old.hdr.flags & SIFT_SMETA_MULTISET) != 0 && !sift_scope_member_keys_exact(old) { return Err(c"multiset_inexact_ckpt"); } let spec = sift_pg_scope_spec_at(sift_pg_base::pg::held(owner.cast::<sift_abi::HostRel>()), ord); let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed(); cfg.owner = owner.cast(); cfg.spec = spec; let mut p: CScopeParts = sift_pg_base::zero::FromZeros::new_zeroed(); p.snap = snap; p.heap = heap; p.km = crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || { super::pairs_rt::key_map(heap, owner.cast(), &*spec, allow_write) }); let (mut codes, mut ncodes) = (ptr::null_mut::<i64>(), 0u32); if (old.hdr.flags & SIFT_SMETA_CODED_MEM) != 0 { cfg.mem = sift_f2s_mem_open(&*heap, &*owner.cast::<sift_abi::HostRel>(), ptr::null_mut(), &cfg, false).cast(); if cfg.mem.is_null() || sift_f2s_mem_map(cfg.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref()) .is_null() { return Err(c"coded_member_no_store"); } let words = crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || { super::state::alloc_copy_host(sift_pg_base::guard::opt_slice(ch.keys, ch.n as usize)) }); let nwords = sift_f2s_sorted_members(opt_slice_mut(words, ch.n as usize), ch.n); let mut all_stored = false; let mut result = SiftConnKeysC::default(); let translated = crate::pg_result_val(None, || { translate_stored( &cfg, sift_pg_base::guard::opt_slice(words, nwords as usize), &mut result, sift_pg_w5b_maint_mem_cap(), &mut all_stored, ) }); (codes, ncodes) = (result.keys, result.n); sift_pg_base::guard::free_opt(words); if !translated { return Err(c"coded_member_limit"); } if !all_stored { sift_pg_base::guard::free_opt(codes); return Err(c"coded_member_unmapped"); } p.pair_changed.set(codes, ncodes); } else { ch.n = sift_f2s_sorted_members(opt_slice_mut(ch.keys, ch.n as usize), ch.n); p.pair_changed.set(ch.keys, ch.n); } p.bind_cfg(&cfg); let edits = crate::pg_result_val(None, || probe_edited(&p)); if edits.is_null() { sift_pg_base::guard::free_opt(codes); return Err(c"no_probe_index"); } if !codes.is_null() { sift_host_free(ch.keys); ch.keys = codes; ch.n = ncodes; } let mut any_dirty = false; let mut rest = sift_pg_base::guard::opt_slice(ch.keys, ch.n as usize); let mut step = 1usize; while !rest.is_empty() { let (batch, tail) = rest.split_at(rest.len().min(step)); let mut dirty = ptr::null_mut(); if sift_scope_dirty_fast(old, edits, batch.as_ptr(), batch.len() as u32, &mut dirty) != 0 { any_dirty = true; break; } rest = tail; step = step.saturating_mul(4); } if !any_dirty { ch.n = 0; } Ok(edits) };
     }
 }

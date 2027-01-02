@@ -70,20 +70,9 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_fsm_move_meta_below(rel: &HostRel, cut: u32, nmeta: u32) -> Result<bool, sift_host::SiftError> => sift_pg_f2_storage::manifest::fsm::rehome_coalesce::move_meta_below({ &*rel.as_ptr() }, cut, nmeta);
     pub(crate) sift_pg_w6b_fsm_reclaim(rel: &HostRel) -> Result<(), sift_host::SiftError> => sift_pg_f2_storage::manifest::fsm::rt_release::reclaim_rel({ &*rel.as_ptr() }, false, false).map(|_| ());
 }
+crate::scope::store::pg::pg_safe_fns! {
 #[inline]
-pub(crate) fn sift_pg_tail_write_below_cut<T>(
-    rel: &HostRel,
-    need: u64,
-    cut: u32,
-    guard: Option<&sift_abi::HostBuildGuard>,
-    cb: unsafe extern "C" fn(*mut c_void),
-    arg: &mut T,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            let _ = crate::host::sift_tail_write_below_cut(&*rel.as_ptr(), need, cut, guard, cb, arg);
-        })
-    }
+    pub(crate) sift_pg_tail_write_below_cut<T>(rel: &HostRel, need: u64, cut: u32, guard: Option<&sift_abi::HostBuildGuard>, cb: unsafe extern "C" fn(*mut c_void), arg: &mut T,) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { let _ = crate::host::sift_tail_write_below_cut(&*rel.as_ptr(), need, cut, guard, cb, arg); }) };
 }
 crate::scope::store::pg::pg_safe_fns! {
 #[inline]
@@ -98,21 +87,8 @@ fn host_try_bool(out: &mut bool, f: impl FnOnce() -> bool) -> Result<(), sift_ho
         host_try_copy(err, || *out = f())
     })
 }
-pub(crate) fn sift_pg_derived_move_idle_tail<L>(
-    ix: &sift_abi::HostRel,
-    prev: &L,
-    guard: &mut sift_abi::HostBuildGuard,
-    sg: u64,
-    moved_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    host_try_bool(moved_out, || unsafe {
-        crate::f2::preagg::derived_maint_api::tail::sift_derived_move_idle_tail(
-            ix.as_ptr(),
-            &*ptr::from_ref(prev).cast(),
-            &mut *ptr::from_mut(guard).cast(),
-            sg,
-        )
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_derived_move_idle_tail<L>(ix: &sift_abi::HostRel, prev: &L, guard: &mut sift_abi::HostBuildGuard, sg: u64, moved_out: &mut bool,) -> Result<(), sift_host::SiftError> => { host_try_bool(moved_out, || { crate::f2::preagg::derived_maint_api::tail::sift_derived_move_idle_tail( ix.as_ptr(), &*ptr::from_ref(prev).cast(), &mut *ptr::from_mut(guard).cast(), sg, ) }) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_derived_tail_cut(ix: &sift_abi::HostRel, hw: u32, cut_out: &mut u32, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => host_try_bool(ok_out, || { crate::f2::preagg::derived_maint_api::tail::sift_derived_tail_cut(ix, hw, cut_out) });

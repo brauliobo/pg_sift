@@ -229,46 +229,8 @@ impl<'a> EmPackCtx<'a> {
         }
         Ok(())
     }
-    fn try_reuse_whole_em(&mut self, section_len: u64) -> Result<bool, SiftError> {
-        if self.old_ctree.is_null()
-            || self.old_cow.is_null()
-            || self.old_spans.is_empty()
-            || !self.out.takes_reused_marks()
-        {
-            return Ok(false);
-        }
-        let same = unsafe {
-            crate::cube::pool::sift_scpool_find_source(self.raw, self.em_start, section_len, self.old_ctree.cast())
-        } == Some(self.old_em_start);
-        if !same {
-            return Ok(false);
-        }
-        let mut covered = 0u64;
-        for &old_s in self.old_spans {
-            if covered >= section_len {
-                break;
-            }
-            if old_s.raw_off != covered
-                || old_s.raw_off + u64::from(old_s.raw_len) > section_len
-                || !self.stores_old(&old_s)
-            {
-                return Ok(false);
-            }
-            covered += u64::from(old_s.raw_len);
-        }
-        if covered != section_len {
-            return Ok(false);
-        }
-        for i in 0..self.old_spans.len() {
-            let old_s = self.old_spans[i];
-            if old_s.raw_off >= section_len {
-                break;
-            }
-            if !self.try_reuse_span(Some(old_s), old_s.raw_off, old_s.raw_len, old_s.cube_base)? {
-                return Err(SiftError::corrupt_index("entity-month pack: verified cow span missing"));
-            }
-        }
-        Ok(true)
+    crate::scope::store::pg::pg_safe_methods! {
+        try_reuse_whole_em(&mut self, section_len: u64) -> Result<bool, SiftError> => { if self.old_ctree.is_null() || self.old_cow.is_null() || self.old_spans.is_empty() || !self.out.takes_reused_marks() { return Ok(false); } let same = { crate::cube::pool::sift_scpool_find_source(self.raw, self.em_start, section_len, self.old_ctree.cast()) } == Some(self.old_em_start); if !same { return Ok(false); } let mut covered = 0u64; for &old_s in self.old_spans { if covered >= section_len { break; } if old_s.raw_off != covered || old_s.raw_off + u64::from(old_s.raw_len) > section_len || !self.stores_old(&old_s) { return Ok(false); } covered += u64::from(old_s.raw_len); } if covered != section_len { return Ok(false); } for i in 0..self.old_spans.len() { let old_s = self.old_spans[i]; if old_s.raw_off >= section_len { break; } if !self.try_reuse_span(Some(old_s), old_s.raw_off, old_s.raw_len, old_s.cube_base)? { return Err(SiftError::corrupt_index("entity-month pack: verified cow span missing")); } } Ok(true) };
     }
     fn finish(&mut self, mut entries_end: u64, len: u64, section_len: u64, pair_data: u64) -> Result<u64, SiftError> {
         if pair_data != 0 {
@@ -285,72 +247,8 @@ impl<'a> EmPackCtx<'a> {
         Ok(self.out.len() - self.packed_start)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_em_pack(
-    raw: Section<'_>,
-    start: u64,
-    len: u64,
-    section_len: u64,
-    pair_data: u64,
-    old_ctree: *mut CScopeChunkReader,
-    out: &mut dyn ScopeOut,
-) -> Result<u64, sift_host::SiftError> {
-    unsafe {
-        let old = old_ctree.as_ref();
-        let old_em_start = old.map_or(0, |r| r.em_start);
-        let old_em_off = old.map_or(0, |r| r.em_off);
-        let old_cow = old.map_or(ptr::null(), |r| r.cow);
-        let old_spans = old
-            .filter(|r| !r.em_spans.is_null())
-            .map_or(&[][..], |r| sift_pg_base::guard::opt_slice(r.em_spans, r.nem_spans as usize));
-        let packed_start = out.len();
-        let mut ctx = EmPackCtx {
-            raw,
-            old_ctree,
-            old_cow,
-            old_em_start,
-            old_em_off,
-            old_spans,
-            old_cubes_off: 0,
-            old_ent_lo: 0,
-            old_ent_hi: 0,
-            out,
-            em_start: start,
-            packed_start,
-            tag: SEC_SCOPE_COW_EM,
-            spans: Vec::new(),
-        };
-        if ctx.try_reuse_whole_em(section_len)? {
-            let total = ctx.finish(section_len, len, section_len, pair_data)?;
-            return Ok(total);
-        }
-        if !old_spans.is_empty() {
-            let lo = old_spans.iter().take_while(|s| s.entries == 0).count();
-            ctx.old_ent_lo = lo;
-            ctx.old_ent_hi = lo + old_spans[lo..].iter().take_while(|s| s.entries != 0).count();
-        }
-        let mut hdr = [0u8; 40];
-        raw.read_into(start + section_len - 40, &mut hdr)?;
-        let nentries = le_u32(&hdr, 4);
-        let entries_off = le_u64(&hdr, 24);
-        let cubes_off = le_u64(&hdr, 32);
-        let (mut cube_start, mut cubes_end, mut range) = (0u64, 0u64, 0u64);
-        for i in 0..nentries {
-            let e = ctx.entry_at(entries_off, i)?;
-            let bucket = member_range(e.entity_id);
-            if i > 0 && bucket != range {
-                ctx.emit_raw(cube_start, cubes_off + e.cube_off, true)?;
-                cube_start = cubes_off + e.cube_off;
-            }
-            cubes_end = cubes_off + e.cube_off + u64::from(e.cube_len);
-            range = bucket;
-        }
-        ctx.emit_raw(cube_start, cubes_end, true)?;
-        ctx.emit_raw(cubes_end.max(cube_start), entries_off, false)?;
-        ctx.emit_entries(cubes_off, entries_off, nentries)?;
-        let total =
-            ctx.finish(entries_off + u64::from(nentries) * (EM_ENTRY_SIZE as u64), len, section_len, pair_data)?;
-        Ok(total)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_em_pack(raw: Section<'_>, start: u64, len: u64, section_len: u64, pair_data: u64, old_ctree: Option<&mut CScopeChunkReader>, out: &mut dyn ScopeOut,) -> Result<u64, sift_host::SiftError> => { let old_ctree: *mut CScopeChunkReader = old_ctree.map_or(ptr::null_mut(), ptr::from_mut); { let old = old_ctree.as_ref(); let old_em_start = old.map_or(0, |r| r.em_start); let old_em_off = old.map_or(0, |r| r.em_off); let old_cow = old.map_or(ptr::null(), |r| r.cow); let old_spans = old .filter(|r| !r.em_spans.is_null()) .map_or(&[][..], |r| sift_pg_base::guard::opt_slice(r.em_spans, r.nem_spans as usize)); let packed_start = out.len(); let mut ctx = EmPackCtx { raw, old_ctree, old_cow, old_em_start, old_em_off, old_spans, old_cubes_off: 0, old_ent_lo: 0, old_ent_hi: 0, out, em_start: start, packed_start, tag: SEC_SCOPE_COW_EM, spans: Vec::new(), }; if ctx.try_reuse_whole_em(section_len)? { let total = ctx.finish(section_len, len, section_len, pair_data)?; return Ok(total); } if !old_spans.is_empty() { let lo = old_spans.iter().take_while(|s| s.entries == 0).count(); ctx.old_ent_lo = lo; ctx.old_ent_hi = lo + old_spans[lo..].iter().take_while(|s| s.entries != 0).count(); } let mut hdr = [0u8; 40]; raw.read_into(start + section_len - 40, &mut hdr)?; let nentries = le_u32(&hdr, 4); let entries_off = le_u64(&hdr, 24); let cubes_off = le_u64(&hdr, 32); let (mut cube_start, mut cubes_end, mut range) = (0u64, 0u64, 0u64); for i in 0..nentries { let e = ctx.entry_at(entries_off, i)?; let bucket = member_range(e.entity_id); if i > 0 && bucket != range { ctx.emit_raw(cube_start, cubes_off + e.cube_off, true)?; cube_start = cubes_off + e.cube_off; } cubes_end = cubes_off + e.cube_off + u64::from(e.cube_len); range = bucket; } ctx.emit_raw(cube_start, cubes_end, true)?; ctx.emit_raw(cubes_end.max(cube_start), entries_off, false)?; ctx.emit_entries(cubes_off, entries_off, nentries)?; let total = ctx.finish(entries_off + u64::from(nentries) * (EM_ENTRY_SIZE as u64), len, section_len, pair_data)?; Ok(total) } };
 }
 pub(super) fn decode_entries(
     cs: &CScopeEmSpan,

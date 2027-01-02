@@ -266,37 +266,8 @@ crate::scope::store::pg::pg_safe_fns! {
         run_res
     };
 }
-pub(crate) fn sift_pg_cur_delta_and_bloom(
-    base: &sift_abi::HostRel,
-    index: &HostRel,
-    meta: Option<&SiftScopeMetaC>,
-    plan: &sift_pg_sys::pg::Plan,
-    delta_only_out: &mut bool,
-) -> Result<u64, sift_host::SiftError> {
-    let mut bloom = 0;
-    unsafe {
-        *delta_only_out = false;
-        crate::scope::store::pg::pg_try_copy(|| {
-            let d_only =
-                crate::scope::store::cur_rt::sift_f2s_delta_only(base, index, meta, &*ptr::from_ref(plan).cast());
-            *delta_only_out = d_only;
-            if !d_only {
-                let stg = CScopeStorageFull {
-                    base: base.as_ptr().cast(),
-                    summaries: index.as_ptr().cast(),
-                    summary_gen: 0,
-                    build: ptr::null_mut(),
-                    publication_cost: 0,
-                };
-                let store = crate::host::sift_f2_store_open(base.as_ptr().cast());
-                let mut cfg: crate::scope::store::cfg::structs::CScopeCfgFull =
-                    sift_pg_base::zero::FromZeros::new_zeroed();
-                crate::scope::store::open::sift_f2s_storage_cfg(&*(&raw const stg).cast(), &*store.cast(), 0, &mut cfg);
-                bloom = crate::scope::store::cur_rt::sift_f2s_read_bloom(Some(base), &*store.cast(), &cfg, None);
-            }
-        })
-    }?;
-    Ok(bloom)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_cur_delta_and_bloom(base: &sift_abi::HostRel, index: &HostRel, meta: Option<&SiftScopeMetaC>, plan: &sift_pg_sys::pg::Plan, delta_only_out: &mut bool,) -> Result<u64, sift_host::SiftError> => { let mut bloom = 0; { *delta_only_out = false; crate::scope::store::pg::pg_try_copy(|| { let d_only = crate::scope::store::cur_rt::sift_f2s_delta_only(base, index, meta, &*ptr::from_ref(plan).cast()); *delta_only_out = d_only; if !d_only { let stg = CScopeStorageFull { base: base.as_ptr().cast(), summaries: index.as_ptr().cast(), summary_gen: 0, build: ptr::null_mut(), publication_cost: 0, }; let store = crate::host::sift_f2_store_open(base.as_ptr().cast()); let mut cfg: crate::scope::store::cfg::structs::CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed(); crate::scope::store::open::sift_f2s_storage_cfg(&*(&raw const stg).cast(), &*store.cast(), 0, &mut cfg); bloom = crate::scope::store::cur_rt::sift_f2s_read_bloom(Some(base), &*store.cast(), &cfg, None); } }) }?; Ok(bloom) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_cur_lineage_handoff_extra(
@@ -401,7 +372,7 @@ crate::scope::store::pg::pg_safe_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_w4_scope_ready_check(rel: &HostRel, ord: i32) -> Result<bool, sift_host::SiftError> => {
         let spec = crate::scope::store::pg::phase_stats::sift_pg_scope_spec_at(rel, ord);
-        let Some(pairs) = crate::scope::store::pg::probe::PairRel::find(&*rel.as_ptr(), &*rel.as_ptr(), spec, 0)?
+        let Some(pairs) = crate::scope::store::pg::probe::PairRel::find(&*rel.as_ptr(), &*rel.as_ptr(), &*spec, 0)?
         else {
             return Ok(false);
         };
