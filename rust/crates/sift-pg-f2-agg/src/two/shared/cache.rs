@@ -304,7 +304,7 @@ pub(crate) fn two_preagg_shared_open_part(
             let pr = &mut *part;
             pr.read_page = rp.cast();
             pr.read_page_mask = 0;
-            let mut dlp = sift_f2pg_two_derived_open_query(rel.as_ptr().cast(), part.cast::<c_void>())?;
+            let mut dlp = sift_f2pg_two_derived_open_query(rel, &*part)?;
             if !dlp.is_null()
                 && !check_derived_mvcc(&mut sh.mvcc_cache, sh.part_cx.as_ref(), &mut *dlp, stored, Some(rec), o.snap())?
             {

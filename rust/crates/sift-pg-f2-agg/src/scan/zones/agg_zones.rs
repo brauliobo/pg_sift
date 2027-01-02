@@ -260,13 +260,7 @@ pub(crate) fn zone_tests_impl<'a>(
         let mut in_b: Box<CSiftAggInput> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let mut estate: *mut sift_abi::PgExecutorState = ptr::null_mut();
         let mut params: *mut c_void = ptr::null_mut();
-        let table = zones_init_input(
-            host.as_ptr().cast(),
-            spec,
-            (in_b.as_mut() as *mut CSiftAggInput).cast(),
-            Some(&mut estate),
-            Some(&mut params),
-        )?;
+        let table = zones_init_input(host, Some(spec), in_b.as_mut(), Some(&mut estate), Some(&mut params))?;
         let (schema, first, natts, store, index_rel) = if table {
             let meta = sift_pg_scan_rel_meta(host.as_ptr(), true)?;
             (meta.schema, meta.first, meta.natts, meta.store, None)
@@ -307,16 +301,16 @@ pub(crate) fn zone_tests_impl<'a>(
             let mut z = zero_prune();
             let mut set = CSiftAggRangeSet { nranges: 0, range: ptr::null_mut(), periodic: false };
             let (has_set, has_or) = sift_pg_zones_or_and_ranges(
-                host.as_ptr().cast(),
-                store,
-                schema.cast(),
-                first,
+                host,
+                store.as_ref(),
+                &*schema.cast(),
+                first.as_ref(),
                 estate.as_ref(),
-                params,
-                (in_b.as_mut() as *mut CSiftAggInput as *mut u8).cast(),
-                clause.cast(),
-                ptr::addr_of_mut!(z).cast(),
-                ptr::addr_of_mut!(set).cast(),
+                params.as_mut(),
+                in_b.as_mut(),
+                &*clause.cast(),
+                &mut z,
+                &mut set,
             )?;
             let mut ok = false;
             if has_set && set.nranges > 0 {

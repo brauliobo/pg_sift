@@ -164,7 +164,7 @@ pub(crate) fn derived_list_bind_part_rs(
         if (!mapped && record.is_none()) || gleaf < 0 {
             return Ok(None);
         }
-        let mut dlp = sift_f2pg_two_derived_open_query(source.as_ptr().cast(), ptr::from_ref(part).cast())?;
+        let mut dlp = sift_f2pg_two_derived_open_query(source, part)?;
         if dlp.is_null() {
             return Ok(None);
         }
@@ -294,7 +294,14 @@ pub(crate) fn open_stored(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
             if stored.is_null() {
                 return Ok(());
             }
-            let opened = match sift_f2pg_two_stored_open(stored, heap, ur.host, oid, ispec.fact_quals, gleaf) {
+            let opened = match sift_f2pg_two_stored_open(
+                &mut *stored,
+                &*heap.cast(),
+                &*ur.host.cast(),
+                oid,
+                ispec.fact_quals.cast::<PgList>().as_ref(),
+                gleaf,
+            ) {
                 Ok(v) => v,
                 Err(e) => {
                     sift_f2pg_two_pfree(stored);
@@ -318,7 +325,7 @@ crate::scan::pg_safe_fns! {
     {
         for vp in sift_pg_base::pg::ast::list_iter_ptr::<CTwoLookupValidation>(ptr::from_ref(validations).cast()) {
             let v = &*vp;
-            sift_f2pg_two_cache_close(v.cache)?;
+            sift_f2pg_two_cache_close(v.cache.cast::<u8>().as_mut())?;
         }
         Ok(())
     }

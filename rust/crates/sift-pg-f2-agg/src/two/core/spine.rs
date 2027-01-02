@@ -346,7 +346,7 @@ pub(crate) fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftError> {
         let nkeys = outer.keys.len();
         cr.sp.hash = ext.spine_hash;
         if !cr.sp.hash.is_null() {
-            cr.sp.probe_slot = sift_f2pg_two_make_slot(ext.arm_desc.cast())?.cast();
+            cr.sp.probe_slot = sift_f2pg_two_make_slot(&*ext.arm_desc.cast::<u8>())?.cast();
             cr.sp.spine_cx = sift_f2pg_two_make_ecxt()?.cast();
             cr.sp.batch_cx =
                 call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift two preagg spine batch".as_ptr(), eb))?;

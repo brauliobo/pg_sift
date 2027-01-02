@@ -347,12 +347,11 @@ fn unnest_two_level_multi_inner(
             cohort_stored = {
                 let _sh_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sh_cx);
                 sift_f2pg_two_stored_open_shared(
-                    heap.cast(),
-                    if !index.is_null() { index.cast() } else { heap.cast() },
-                    fact_quals,
+                    &*heap.cast(),
+                    &*(if !index.is_null() { index } else { heap }).cast(),
+                    fact_quals.cast::<sift_abi::PgList>().as_ref(),
                     gleaf,
-                    vetos.as_ptr(),
-                    narms,
+                    &vetos[..narms as usize],
                 )?
             };
             let sh_raw: *mut c_void = (&mut *sh as *mut TwoSharedScanState).cast();

@@ -198,8 +198,8 @@ unsafe extern "C" fn src_fetch_cb(
         let s = &*base.cast::<JoinSrc>();
         pg_global::result_out(false, |out| {
             *out = src_fetch_tid_attrs(
-                s.heap,
-                s.snap,
+                &*s.heap,
+                s.snap.as_ref(),
                 &*s.fslot,
                 tag,
                 sift_pg_base::guard::opt_slice(attnos, n.max(0) as usize),
@@ -417,7 +417,7 @@ crate::scan::pg_safe_fns! {
             let irel = ScanRelation::Index.open(input.indexoid)?.locked_to_commit();
             let meta = sift_pg_scan_rel_meta(irel.as_ptr().cast(), false)?;
             let heap = ScanRelation::Table.open(meta.indrelid)?.locked_to_commit();
-            src_index_par_plan(irel.as_ptr().cast(), heap.as_ptr().cast(), out.cast(), estate)
+            src_index_par_plan(&*irel.as_ptr().cast(), &*heap.as_ptr().cast(), &mut *out, &*estate)
         }
     }
     };

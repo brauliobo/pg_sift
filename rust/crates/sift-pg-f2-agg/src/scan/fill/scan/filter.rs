@@ -285,11 +285,7 @@ fn slot_raising(sr: &CAggScan<'_>, rr: &CAggRaises, slot: c_int, i: c_int) -> c_
 crate::scan::pg_safe_fns! {
     conds_raising(sr: &CAggScan<'_>, rr: &CAggRaises, conds: Option<&sift_abi::PgNode>, conds2: Option<&sift_abi::PgNode>, i: c_int,) -> Result<c_int, SiftError> => {
         let mut atts = [0i32; 64];
-        let n = sflt_pull_var_attnos(
-            conds.map_or(ptr::null_mut(), |n| n.as_ptr().cast()),
-            conds2.map_or(ptr::null_mut(), |n| n.as_ptr().cast()),
-            &mut atts,
-        )?;
+        let n = sflt_pull_var_attnos(conds, conds2, &mut atts)?;
         let p = &*sr.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr);
         for &att in &atts[..n.min(atts.len())] {
             let k = slot_raising(sr, rr, p.rslot[(att - 1) as usize], i);
@@ -479,7 +475,7 @@ pub(crate) fn pipe_raise_row_impl(
         let mut gcol: c_int = -1;
         {
             let mut atts = [0i32; 64];
-            let na = sflt_pull_var_attnos(x.jexpr.cast(), ptr::null_mut(), &mut atts)?;
+            let na = sflt_pull_var_attnos(x.jexpr.cast::<sift_abi::PgNode>().as_ref(), None, &mut atts)?;
             for &att in &atts[..na.min(atts.len())] {
                 let k = slot_raising(sr, rr, p.rslot[(att - 1) as usize], i);
                 if k < 0 {

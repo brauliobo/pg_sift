@@ -10,7 +10,7 @@ use crate::scan::fill::pg_scan::{
     sf_json_exception_raise, sf_json_float_int_raise, sift_f2agg_mcxt_create, sift_pg_sf_stat_op,
 };
 use crate::views::ColumnViews;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SAGG_C_F64, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftArrayLayout;
@@ -66,11 +66,10 @@ fn map_layout_for(
         };
 
         mem_jb_array_layout_from_lengths(
-            g.i.cast::<c_char>(),
-            gran_n as u32,
-            s.map_lay_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
-            g.isnull.cast::<c_char>(),
-            lay_ptr.cast(),
+            sift_pg_base::guard::opt_slice(g.i, gran_n as usize),
+            s.map_lay_cx.as_ref().map(|c| c.mcxt()),
+            sift_pg_base::guard::opt_slice(g.isnull, gran_n as usize),
+            &mut *lay_ptr,
         )?;
         Ok(*lay_ptr)
     }
@@ -377,7 +376,7 @@ crate::scan::pg_safe_fns! {
         let m = member_cell_at_row(s, col_idx, views, tid, r)?;
         let cr = &s.cols[col_idx];
         if (*cr.member).length && m.kind == CellKind::Jsonb {
-            let expr = mem_jb_make_array_length_expr(m.pay, m.plen, sift_pg_base::pg::mem::context_ptr(s.batch_cx()))?;
+            let expr = mem_jb_make_array_length_expr(sift_pg_base::guard::opt_slice(m.pay.cast(), m.plen as usize), s.batch_cx())?;
             return Ok(ptr::NonNull::new(expr.cast()));
         }
         Ok(None)

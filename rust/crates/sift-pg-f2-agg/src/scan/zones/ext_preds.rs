@@ -486,7 +486,7 @@ crate::scan::pg_safe_fns! {
 crate::scan::pg_safe_fns! {
     pub(crate) scan_set_ext_impl(scan: &sift_abi::HostIndexScan, spec: &CSiftAggSpec, index: &HostRel,) -> Result<(), SiftError> => {
         let mut in_b: Box<CSiftAggInput> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
-        let _ = zones_init_input(index.as_ptr().cast(), ptr::null(), ptr::from_mut(in_b.as_mut()).cast(), None, None)?;
+        let _ = zones_init_input(index, None, in_b.as_mut(), None, None)?;
         let ext = agg_ext_preds(spec, index, Some(&in_b))?;
         if !ext.is_empty() {
             let state = scan_state(scan);

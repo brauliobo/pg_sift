@@ -141,7 +141,7 @@ crate::scan::pg_safe_fns! {
 impl super::DocCache {
     fn get(
         &mut self,
-        vet: NonNull<SiftAggVet>,
+        mut vet: NonNull<SiftAggVet>,
         stats: Option<NonNull<CSiftAggScanStats>>,
         batch_cx: &HostMemCtx,
         att: i16,
@@ -157,7 +157,7 @@ impl super::DocCache {
                 }
             }
             let need_fetch = self.last_tid != Some(tid);
-            let (jb, isnull) = sift_pg_mem_fetch_jsonb(vet.as_ptr().cast(), batch_cx.as_ptr(), att, tid, need_fetch)?;
+            let (jb, isnull) = sift_pg_mem_fetch_jsonb(vet.as_mut(), Some(batch_cx), att, tid, need_fetch)?;
             if need_fetch {
                 self.last_tid = Some(tid);
                 if let Some(mut stats) = stats {
@@ -274,12 +274,12 @@ crate::scan::pg_safe_fns! {
         let jb = doc.as_ptr().cast::<c_void>();
         let c = &s.cols[col_idx];
         if tests_key(c) {
-            let hit = mem_jb_test_key(jb, c)?;
+            let hit = mem_jb_test_key(&*jb.cast::<u8>(), c)?;
             return Ok(Cell::int(i64::from(hit)));
         }
         let m = &*c.member;
         if m.numeric_match.is_null() && !m.length {
-            if let Some(iv) = mem_jb_numeric_int(jb, c)? {
+            if let Some(iv) = mem_jb_numeric_int(&*jb.cast::<u8>(), c)? {
                 return Ok(Cell::int(iv));
             }
         }
@@ -287,11 +287,10 @@ crate::scan::pg_safe_fns! {
         let _ = sift_f2e_pg_varlena_bytes(jb.cast::<c_char>(), &mut body_len);
         let jb_size = body_len + 4;
         if let Some((pay_out, plen_out)) = mem_jb_payload_member(
-            c,
-            ptr::null(),
-            jb.cast::<c_char>(),
-            jb_size,
-            sift_pg_base::pg::mem::context_ptr(s.batch_cx()),
+            Some(c),
+            None,
+            sift_pg_base::guard::opt_slice(jb.cast::<u8>(), jb_size as usize),
+            s.batch_cx(),
         )? {
             Ok(Cell::jsonb(crate::guard::opt_slice(pay_out, plen_out as usize)))
         } else {
@@ -309,9 +308,13 @@ crate::scan::pg_safe_fns! {
         if row.xpay.is_null() {
             return row_cell(s, col_idx, tid);
         }
-        let name = s.cols[col_idx].member_ref().map_or(ptr::null(), |(m, _)| m.name);
-        let cx = sift_pg_base::pg::mem::context_ptr(s.batch_cx());
-        let m = match mem_jb_payload_member(ptr::null(), name, row.xpay, row.xplen, cx)? {
+        let name = s.cols[col_idx].member_ref().and_then(|(m, _)| sift_pg_base::cstr::opt_c_str(m.name));
+        let m = match mem_jb_payload_member(
+            None,
+            name,
+            sift_pg_base::guard::opt_slice(row.xpay.cast::<u8>(), row.xplen as usize),
+            s.batch_cx(),
+        )? {
             Some((pay, len)) => Cell::jsonb(crate::guard::opt_slice(pay, len as usize)),
             None => Cell::NULL,
         };
@@ -336,7 +339,7 @@ crate::scan::pg_safe_fns! {
     not_array_cell(batch_cx: &HostMemCtx, tag: u8) -> Result<Cell, SiftError> => {
     // SAFETY: `mem_jb_not_array_payload` allocates `plen_out` bytes in `batch_cx`.
     {
-        let (pay_out, plen_out) = mem_jb_not_array_payload(tag == SIFT_COLTAG_OBJECT, batch_cx.as_ptr())?;
+        let (pay_out, plen_out) = mem_jb_not_array_payload(tag == SIFT_COLTAG_OBJECT, Some(batch_cx))?;
         Ok(Cell::jsonb(crate::guard::opt_slice(pay_out, plen_out as usize)))
     }
     };

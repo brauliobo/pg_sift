@@ -238,13 +238,14 @@ pub(crate) fn sift_pg_mem_init_info(sr: &CAggScan<'_>, cr: &CSiftAggCol, mr: &mu
     }
 }
 
-pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
-    vet: *mut c_void,
-    batch_cx: *mut HostMemCtx,
+pub(crate) fn sift_pg_mem_fetch_jsonb<V>(
+    vet: &mut V,
+    batch_cx: Option<&HostMemCtx>,
     att: i16,
     tid: u64,
     need_fetch: bool,
 ) -> Result<(*mut c_void, bool), SiftError> {
+    let vet = ptr::from_mut(vet);
     unsafe {
         if need_fetch {
             let mut ft = preaggregate::AggVetFetch::new(tid, vet.cast());
@@ -265,25 +266,23 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
             return Ok((ptr::null_mut(), true));
         }
         let mut jb = primitives::DatumGetJsonbP::new(7, ga.value0);
-        let res = {
-            let _old_mcxt = PgMcxtGuard::switch(batch_cx);
-            pg_try(|eb| jb.call(eb))
-        };
-        res?;
+        let _old_mcxt = PgMcxtGuard::switch(context_ptr(batch_cx));
+        pg_try(|eb| jb.call(eb))?;
         Ok((jb.arg0.cast(), false))
     }
 }
 
-pub(crate) unsafe fn mem_jb_test_key(jb: *mut c_void, c: &CAggCol) -> Result<bool, SiftError> {
+pub(crate) fn mem_jb_test_key<J>(jb: &J, c: &CAggCol) -> Result<bool, SiftError> {
     unsafe {
         let mem = &*c.member;
-        let mut a = primitives::DatumGetBool337 { arg0: jb.cast(), arg1: mem.key_datum.cast(), ..Default::default() };
+        let mut a =
+            primitives::DatumGetBool337 { arg0: host_arg(jb), arg1: mem.key_datum.cast(), ..Default::default() };
         pg_try(|eb| a.call(eb))?;
         Ok(a.flag0)
     }
 }
 
-pub(crate) unsafe fn mem_jb_numeric_int(jb: *mut c_void, c: &CAggCol) -> Result<Option<i64>, SiftError> {
+pub(crate) fn mem_jb_numeric_int<J>(jb: &J, c: &CAggCol) -> Result<Option<i64>, SiftError> {
     unsafe {
         let mem = &*c.member;
         if c.jsonb_cast
@@ -292,8 +291,12 @@ pub(crate) unsafe fn mem_jb_numeric_int(jb: *mut c_void, c: &CAggCol) -> Result<
         {
             return Ok(None);
         }
-        let mut a =
-            primitives::NumericInt8 { oid1: mem.len, arg0: jb.cast(), arg1: mem.name.cast_mut(), ..Default::default() };
+        let mut a = primitives::NumericInt8 {
+            oid1: mem.len,
+            arg0: host_arg(jb),
+            arg1: mem.name.cast_mut(),
+            ..Default::default()
+        };
         pg_try(|eb| a.call(eb))?;
         if !a.flag0 {
             return Ok(None);
@@ -309,28 +312,30 @@ pub(crate) unsafe fn mem_jb_numeric_int(jb: *mut c_void, c: &CAggCol) -> Result<
     }
 }
 
-pub(crate) unsafe fn mem_jb_payload_member(
-    c: *const CAggCol,
-    name_opt: *const c_char,
-    pay: *const c_char,
-    plen: u32,
-    cx: *mut HostMemCtx,
+pub(crate) fn mem_jb_payload_member(
+    c: Option<&CAggCol>,
+    name_opt: Option<&core::ffi::CStr>,
+    payload: &[u8],
+    cx: Option<&HostMemCtx>,
 ) -> Result<Option<(*const c_char, u32)>, SiftError> {
     unsafe {
-        let path = if !c.is_null() {
-            (*(*c).member).path
+        let path = if let Some(c) = c {
+            (*c.member).path
         } else {
-            let mut ms = primitives::MakeString { arg0: name_opt.cast_mut(), ..Default::default() };
+            let mut ms = primitives::MakeString {
+                arg0: name_opt.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()),
+                ..Default::default()
+            };
             pg_try(|eb| ms.call(eb))?;
             let mut list = primitives::ListMake1::new(1, ms.arg0.cast(), ptr::null_mut());
             pg_try(|eb| list.call(eb))?;
             list.arg0.cast()
         };
         let mut a = custom_scan::AggJsonPayloadMember {
-            oid1: plen,
-            arg0: pay.cast_mut(),
+            oid1: payload.len() as u32,
+            arg0: payload.as_ptr().cast_mut().cast(),
             arg1: path.cast(),
-            arg2: cx.cast(),
+            arg2: context_ptr(cx).cast(),
             ..Default::default()
         };
         pg_try(|eb| a.call(eb))?;
@@ -338,32 +343,25 @@ pub(crate) unsafe fn mem_jb_payload_member(
     }
 }
 
-pub(crate) unsafe fn mem_jb_not_array_payload(
+pub(crate) fn mem_jb_not_array_payload(
     is_obj: bool,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
 ) -> Result<(*const c_char, u32), SiftError> {
     unsafe {
         let mut a = primitives::DatumGetJsonbP337 { oid0: 7, flag0: is_obj, ..Default::default() };
-        let res = {
-            let _old_mcxt = PgMcxtGuard::switch(cx);
-            pg_try(|eb| a.call(eb))
-        };
-        res?;
+        let _old_mcxt = PgMcxtGuard::switch(context_ptr(cx));
+        pg_try(|eb| a.call(eb))?;
         Ok((a.arg0.cast(), a.oid0))
     }
 }
 
-pub(crate) unsafe fn mem_jb_make_array_length_expr(
-    pay: *const c_char,
-    plen: u32,
-    cx: *mut HostMemCtx,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) fn mem_jb_make_array_length_expr(payload: &[u8], cx: Option<&HostMemCtx>) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let cp = pg_mcxt_alloc(cx.as_ref(), plen as usize, 0, false)?.into_raw().cast::<core::ffi::c_void>();
+        let cp = pg_mcxt_alloc(cx, payload.len(), 0, false)?.into_raw().cast::<core::ffi::c_void>();
         if cp.is_null() {
             return Ok(ptr::null_mut());
         }
-        sift_pg_base::guard::copy_opt(pay.cast::<u8>(), cp.cast::<u8>(), plen as usize);
+        sift_pg_base::guard::copy_opt(payload.as_ptr(), cp.cast::<u8>(), payload.len());
         let mut mc = primitives::MakeConst {
             oid1: JSONBOID,
             index0: -1,
@@ -387,22 +385,21 @@ pub(crate) fn mem_jb_numeric_match_val(c: &CAggCol) -> i64 {
     }
 }
 
-pub(crate) unsafe fn mem_jb_array_layout_from_lengths(
-    lengths: *const c_char,
-    gran_n: u32,
-    cx: *mut HostMemCtx,
-    isnull: *const c_char,
-    lay_out: *mut c_void,
+pub(crate) fn mem_jb_array_layout_from_lengths<L>(
+    lengths: &[i64],
+    cx: Option<&HostMemCtx>,
+    isnull: &[bool],
+    lay_out: &mut L,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut a = preaggregate::ArrayLayoutFromLengths {
-            oid1: gran_n,
-            arg0: host_arg(lengths),
-            arg1: host_arg(isnull),
-            arg2: lay_out.cast(),
+            oid1: lengths.len() as u32,
+            arg0: lengths.as_ptr().cast_mut().cast(),
+            arg1: isnull.as_ptr().cast_mut().cast(),
+            arg2: ptr::from_mut(lay_out).cast(),
             ..Default::default()
         };
-        let _old_mcxt = PgMcxtGuard::switch(cx);
+        let _old_mcxt = PgMcxtGuard::switch(context_ptr(cx));
         pg_try(|eb| a.call(eb))
     }
 }
@@ -462,14 +459,16 @@ pub(crate) unsafe fn sflt_late_jexpr_raise(
     }
 }
 
-pub(crate) unsafe fn sflt_pull_var_attnos(
-    a0: *mut c_void,
-    b0: *mut c_void,
+pub(crate) fn sflt_pull_var_attnos(
+    a0: Option<&sift_abi::PgNode>,
+    b0: Option<&sift_abi::PgNode>,
     out: &mut [c_int],
 ) -> Result<usize, SiftError> {
+    let a0 = a0.map_or(ptr::null_mut(), |n| ptr::from_ref(n).cast_mut());
+    let b0 = b0.map_or(ptr::null_mut(), |n| ptr::from_ref(n).cast_mut());
     unsafe {
         let node = if !b0.is_null() {
-            let mut lm = primitives::ListMake1::new(2, a0.cast(), b0);
+            let mut lm = primitives::ListMake1::new(2, a0.cast(), b0.cast());
             pg_try(|eb| lm.call(eb))?;
             lm.arg0
         } else {

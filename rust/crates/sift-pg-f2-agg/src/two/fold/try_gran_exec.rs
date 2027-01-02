@@ -311,7 +311,7 @@ fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry_run: b
         if done && !dry_run {
             ctx.gran_partial = ctx.mplan.partial && ctx.mplan.any_boundary;
             two_preagg_pair_note_gran(ctx, o);
-            sift_f2pg_two_note_elem_hit(ctx.pb.stored, o, ctx.pb.cube, (&*ctx.u).stats);
+            sift_f2pg_two_note_elem_hit(ctx.pb.stored.as_mut(), o, ctx.pb.cube, (&*ctx.u).stats.as_mut());
         }
         Ok(done)
     }
