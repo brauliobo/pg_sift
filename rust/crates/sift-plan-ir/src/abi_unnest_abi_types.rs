@@ -4,14 +4,7 @@ use core::ffi::c_int;
 
 pub const SIFT_AGG_XPARTS: usize = 8;
 
-/// C-ABI mirror of `SiftUnColumn` (`src/agg/two/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUnColumn {
-    pub r#type: u32,
-    pub month: bool,
-    pub nan_refused: bool,
-}
+pub use sift_abi::ffi::CSiftUnColumn;
 
 /// C-ABI mirror of `SiftUnArith` (`src/agg/two/ffi.h`).
 #[repr(C)]

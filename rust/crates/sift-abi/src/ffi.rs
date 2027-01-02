@@ -598,3 +598,13 @@ pub struct CSiftAggPathBound {
     pub value: f64,
 }
 no_padding!(CSiftAggPathBound, 16, align 8: core::ffi::c_int, core::ffi::c_int, f64);
+
+/// C-ABI mirror of `SiftUnColumn` (`src/agg/two/ffi.h`, 8 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftUnColumn {
+    pub r#type: u32,
+    pub month: bool,
+    pub nan_refused: bool,
+}
+const _: () = assert!(core::mem::size_of::<CSiftUnColumn>() == 8);

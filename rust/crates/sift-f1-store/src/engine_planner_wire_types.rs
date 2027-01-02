@@ -22,10 +22,4 @@ pub const DEFAULT_COLLATION: u32 = 100;
 
 pub use sift_abi::ffi::CSiftAggPathBound as PathBound;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct UnnestColumn {
-    pub r#type: u32,
-    pub month: bool,
-    pub nan_refused: bool,
-}
+pub use sift_abi::ffi::CSiftUnColumn as UnnestColumn;

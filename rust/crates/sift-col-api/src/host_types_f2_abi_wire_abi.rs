@@ -27,12 +27,7 @@ pub struct CRangeZone {
     pub max: [i64; 2],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRowVer {
-    pub xmin: u32,
-    pub cmin: u32,
-}
+pub use sift_abi::ffi::CSiftRowVer as CRowVer;
 
 pub use sift_abi::ffi::CSiftSecDirEntry as CSecDirEntry;
 

@@ -6,13 +6,7 @@ pub const SIFT_VERS_V2_VERSION: u16 = 1;
 
 pub const SIFT_VERS_V2_PALETTE_MAX: u32 = 65_536;
 
-/// C-ABI mirror of `SiftRowVer` in `src/col/granule/granule.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftRowVer {
-    pub xmin: u32,
-    pub cmin: u32,
-}
+pub use sift_abi::ffi::CSiftRowVer as SiftRowVer;
 
 /// C-ABI mirror of `SiftVersV2Hdr` in `src/col/granule/part/int.h`.
 #[repr(C)]

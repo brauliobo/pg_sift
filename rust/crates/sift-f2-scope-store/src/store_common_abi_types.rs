@@ -34,12 +34,7 @@ pub struct CScopeNewPart {
     pub _pad1: u32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
-pub struct CSiftScopeMemberKey {
-    pub member: i64,
-    pub key: i64,
-}
+pub use sift_abi::ffi::CSiftScopePair as CSiftScopeMemberKey;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

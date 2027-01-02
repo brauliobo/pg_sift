@@ -41,10 +41,4 @@ pub struct CSiftMaintOptions {
     pub wal_rate: c_int,
 }
 
-/// C-ABI mirror of `SiftTimeStride` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTimeStride {
-    pub time_min: i64,
-    pub time_max: i64,
-}
+pub use sift_abi::ffi::CSiftTimeStride as CTimeStride;

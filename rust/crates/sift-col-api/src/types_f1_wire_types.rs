@@ -85,12 +85,6 @@ pub struct SuperHeaderC {
     pub cube_bytes: u64,
 }
 
-/// C-ABI mirror of `SiftSectionRef` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftSectionRefC {
-    pub off: u64,
-    pub len: u64,
-}
+pub use sift_abi::ffi::CSiftSectionRef as SiftSectionRefC;
 
 pub const SIFT_CGORD_CAP: usize = 1032;

@@ -86,12 +86,7 @@ pub struct SiftLive2BoundsHdrC {
     pub pad: u32,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CSrRange {
-    pub off: u64,
-    pub len: u64,
-}
+pub use sift_abi::ffi::CSiftSectionRef as CSrRange;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

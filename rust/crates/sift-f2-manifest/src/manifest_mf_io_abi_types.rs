@@ -61,9 +61,4 @@ pub struct CSiftRouteStats {
     pub deletes: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftManifestExtent {
-    pub start: u32,
-    pub nblocks: u32,
-}
+pub use sift_abi::ffi::CSiftExtent as CSiftManifestExtent;

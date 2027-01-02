@@ -12,13 +12,7 @@ pub const SIFT_TIER_E_IO: i32 = 5;
 
 pub const SIFT_TIER_E_TOO_LARGE: i32 = 9;
 
-/// C-ABI mirror of `SiftTierRawRange` in `src/col/f2/tier/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftTierRawRangeC {
-    pub off: u64,
-    pub len: u64,
-}
+pub use sift_abi::ffi::CSiftSectionRef as SiftTierRawRangeC;
 
 /// C-ABI mirror of `SiftTierPlanRange` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
