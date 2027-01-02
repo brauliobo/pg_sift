@@ -251,13 +251,9 @@ postgres/rt/session.c	loop	sift_crt_pg_depend_next
 postgres/rt/session.c	loop*3 write*2	sift_crt_pg_log_pages
 postgres/rt/session.c	read	sift_crt_pg_next_buffer sift_crt_pg_peek_meta sift_crt_pg_read_buffer
 postgres/rt/session.c	write	sift_crt_pg_log_reuse
-postgres/rt/standby.c	loop	sift_crt_pg_lock_held
-postgres/rt/standby.c	loop*2	sift_crt_pg_standby_xmin
 postgres/rt/sql.c	allocate	sift_crt_pg_epoch_hold
 postgres/rt/sql.c	callback	crt_per_node_hook crt_per_plan_hook
 postgres/rt/sql.c	loop	sift_crt_pg_limit_defaults sift_crt_pg_parallel_init sift_crt_pg_reserve_blocks
 postgres/rt/sql.c	write	sift_crt_pg_record_reuse
-postgres/rt/inval.c	allocate loop	sift_crt_pg_invalidations
-postgres/rt/inval.c	allocate loop*2	sift_crt_pg_retired_indexes
 postgres/shim.c	read	sift_shim_file_read
 postgres/shim.c	write	sift_shim_file_write

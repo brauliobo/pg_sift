@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_depend_scan_end(s: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {
     unsafe {
-        pg_global::result(|| pg::sift_crt_pg_owner_sql(crate::ffi_ptr(q), u64::from(rel)));
+        pg_global::result(|| pg::sift_crt_pg_owner_sql(&*q.cast(), rel));
     }
 }
 pub(crate) fn sift_crt_scope_refresh_as_owner(call: &SqlCall<'_>) -> Result<(), SiftError> {

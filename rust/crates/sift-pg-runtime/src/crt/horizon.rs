@@ -72,7 +72,11 @@ fn read_begin(index: &HostRel, pin: bool) -> Result<(), PgError> {
     Ok(())
 }
 fn read_guard(index: &HostRel) -> Result<bool, PgError> {
-    let guarded = pg::sift_crt_pg_no_xmin() != 0;
+    // SAFETY: reads this backend's MyProc xmin and statusFlags.
+    let guarded = unsafe {
+        let p = &*sift_pg_sys::pg::MyProc;
+        p.xmin == 0 || (i32::from(p.statusFlags) & sift_pg_base::sys::pg_layout().proc_xmin_flags) != 0
+    };
     if guarded {
         read_begin(index, true)?;
     }

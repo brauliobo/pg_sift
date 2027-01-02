@@ -409,7 +409,7 @@ pub(crate) fn sift_f2_pace_pay_tier(default_tier: u32) {
     sift_f2_pace_begin();
     let now_us = maintenance_reads::instr_time_set_current();
     wal_debit(now_us);
-    if unsafe { sift_part_lock_held() } {
+    if sift_part_lock_held() {
         return;
     }
     pg_call(|| {

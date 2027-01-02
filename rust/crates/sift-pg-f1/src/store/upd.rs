@@ -146,9 +146,8 @@ pub extern "C" fn sift_store_space_test_point(phase: i32) {
         sift_f1c_test_sigkill(0, 0, phase, 0);
     }
 }
-#[unsafe(no_mangle)]
 #[cfg(feature = "testing")]
-pub extern "C" fn sift_store_dir_test_unlocked() {
+pub fn sift_store_dir_test_unlocked() {
     if !DIR_WAIT_PENDING.swap(false, Ordering::Relaxed) {
         return;
     }

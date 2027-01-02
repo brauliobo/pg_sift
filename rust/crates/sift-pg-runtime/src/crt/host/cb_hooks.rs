@@ -41,21 +41,21 @@ enum Oids {
     Retired { heap: u32, xid: u32 },
 }
 fn list(wanted: Oids) -> Result<Vec<u32>, SiftError> {
-    let mut oids = ptr::null_mut();
-    unsafe {
-        let count = match wanted {
-            Oids::Indexes(table) => {
+    match wanted {
+        Oids::Indexes(table) => {
+            let mut oids = ptr::null_mut();
+            unsafe {
                 let heap = super::open_relation(table, LockMode::NO_LOCK)?;
-                pg::sift_crt_pg_index_list(heap.as_ptr(), &mut oids)?
+                let count = pg::sift_crt_pg_index_list(heap.as_ptr(), &mut oids)?;
+                let listed = sift_pg_base::guard::opt_slice(oids, count as usize).to_vec();
+                if !oids.is_null() {
+                    guard(|| pfree(oids.cast()))?;
+                }
+                Ok(listed)
             }
-            Oids::Changed => pg::sift_crt_pg_invalidations(&mut oids)?,
-            Oids::Retired { heap, xid } => pg::sift_crt_pg_retired_indexes(heap, xid, &mut oids)?,
-        };
-        let listed = sift_pg_base::guard::opt_slice(oids, count as usize).to_vec();
-        if !oids.is_null() {
-            guard(|| pfree(oids.cast()))?;
         }
-        Ok(listed)
+        Oids::Changed => pg::sift_crt_pg_invalidations(),
+        Oids::Retired { heap, xid } => pg::sift_crt_pg_retired_indexes(heap, xid),
     }
 }
 fn access_method(relid: u32) -> Result<u32, SiftError> {

@@ -100,9 +100,12 @@ pub(crate) fn scope_refresh_owner(call: &SqlCall<'_>) -> Result<(), SiftError> {
             return Err(pg_err(ERRCODE_NULL_NOT_ALLOWED, "scope follow record must not be null", None, None));
         };
         let arg0 = record as u64;
-        let mut ga_u1: u64 = 0;
-        let ga_ret = pg::sift_crt_pg_first_attr(arg0, &mut ga_u1)?;
-        let pairs_oid = if ga_u1 != 0 { 0u32 } else { ga_ret as u32 };
+        let mut is_null = false;
+        let val = sift_pg_base::pg::guard(|| {
+            let hdr = sift_pg_sys::pg::pg_detoast_datum(ptr::with_exposed_provenance_mut(arg0 as usize)).cast();
+            sift_pg_sys::pg::GetAttributeByNum(hdr, 1, &raw mut is_null) as u64
+        })?;
+        let pairs_oid = if is_null { 0 } else { val as u32 };
         let verified_oid = pg::sift_crt_pg_must_exist(u64::from(pairs_oid))?;
         let types = [call.arg_type(0)?, INT8ARRAYOID, INT8ARRAYOID];
         let (n1, n2) = (call.is_null(1), call.is_null(2));
@@ -121,7 +124,7 @@ pub(crate) fn scope_refresh_owner(call: &SqlCall<'_>) -> Result<(), SiftError> {
             out: ptr::null_mut(),
         };
         let prev = small::sift_rs_r3_follow_set_refreshing(true);
-        let res = pg::sift_crt_pg_owner_sql(crate::ffi_ptr(&raw const q), u64::from(verified_oid));
+        let res = pg::sift_crt_pg_owner_sql(&q, verified_oid);
         let _ = small::sift_rs_r3_follow_set_refreshing(prev);
         res
     }

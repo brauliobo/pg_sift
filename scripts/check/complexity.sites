@@ -1,3 +1,2 @@
 # rule	path	function	fingerprint	reviewed bound
-unclassified-walk	postgres/rt/standby.c	sift_crt_pg_lock_held	2bab4d10baf8b39e	Each PROCLOCK belongs to one of MyProc's disjoint lock partitions and is inspected at most once.
 lookup-walk	postgres/buf/derived/rel.c	sift_pdl_pg_find_base	e3b0c44298fc1c14	DependDependerIndexId restricts the cursor by classid and objid to dependencies of this index.

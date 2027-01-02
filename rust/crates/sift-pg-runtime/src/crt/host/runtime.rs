@@ -65,9 +65,13 @@ struct CMcLayout {
 }
 #[inline]
 fn mc_layout() -> CMcLayout {
-    let mut l = CMcLayout { total: 0, qoff: 0, qstride: 0, soff: 0 };
-    unsafe { pg::sift_crt_pg_combiner_layout((&raw mut l).cast()) };
-    l
+    let layout = sift_pg_base::sys::pg_layout();
+    CMcLayout {
+        total: layout.size_siftmanifestcommitcombiner,
+        qoff: layout.mc_queues,
+        qstride: layout.size_siftcombqueue,
+        soff: layout.mc_slots,
+    }
 }
 pub unsafe fn sift_mc_init(mc: *mut u8, tranche_id: c_int) {
     let l = mc_layout();
@@ -138,9 +142,7 @@ pub unsafe fn sift_part_cd_appends(loc: *const CRelFileLocator, part_id: u32) ->
         })
     }
 }
-pub unsafe fn sift_part_lock_held() -> bool {
-    pg::sift_crt_pg_lock_held() != 0
-}
+pub(crate) use pg::sift_crt_pg_lock_held as sift_part_lock_held;
 pub(crate) unsafe extern "C" fn sift_crt_reads_apply_meta(
     reads: *mut CMetaReads,
     items: *const CReadsPendingItem,

@@ -12,6 +12,7 @@ pub mod misc;
 pub mod par;
 pub(crate) mod pg;
 pub(crate) mod pg_direct;
+pub(crate) mod pg_rt;
 pub mod pg_syms;
 pub(crate) mod prog_sql;
 pub mod prog_sql_emit;

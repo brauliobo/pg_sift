@@ -17,7 +17,7 @@ type TwoPairFn = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
 struct SpilledJoin<'a> {
     h: &'a mut CTwoHash,
     cell_slot: &'a HostSlot,
-    none_slot: Option<&'a HostSlot>,
+    none_slot: &'a HostSlot,
     emit: TwoPairFn,
     arg: *mut c_void,
     /// The record that a slot points to. Words, because PostgreSQL reads a tuple at an aligned place.
@@ -65,12 +65,8 @@ impl SpilledJoin<'_> {
         unsafe { crate::leaf::direct::sift_leaf_store(self.tuple.as_ptr().cast(), slot.as_ptr()) };
     }
 
-    fn emit(&self, cell: Option<&HostSlot>, row: &HostSlot) -> Result<(), SiftError> {
-        unsafe {
-            crate::leaf::direct::try_pg(|| {
-                (self.emit)(self.arg, cell.map_or(ptr::null_mut(), HostSlot::as_ptr).cast(), row.as_ptr().cast())
-            })
-        }
+    fn emit(&self, cell: &HostSlot, row: &HostSlot) -> Result<(), SiftError> {
+        unsafe { crate::leaf::direct::try_pg(|| (self.emit)(self.arg, cell.as_ptr().cast(), row.as_ptr().cast())) }
     }
 
     /// Loads the rows of the spine that come next and fit the budget. False when there are no more.
@@ -147,7 +143,7 @@ impl SpilledJoin<'_> {
                         if row.is_null() {
                             break;
                         }
-                        self.emit(Some(self.cell_slot), &*row.cast())?;
+                        self.emit(self.cell_slot, &*row.cast())?;
                     }
                 }
             }
@@ -222,7 +218,9 @@ pub extern "C" fn sift_rs_two_hash_join_spilled(
     arg: *mut c_void,
     err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
-    let (Some(h), Some(cell_slot)) = (h, cell_slot) else { return SiftStatus::Ok };
+    let (Some(h), Some(cell_slot), Some(none_slot)) = (h, cell_slot, none_slot) else {
+        return SiftStatus::Ok;
+    };
     let err_p = err.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let (rows, mut cells) = (take_spill_set(h.spill), take_spill_set(h.cell_spill));

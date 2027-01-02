@@ -386,8 +386,6 @@ extern void sift_store_dir_test_chain_point(void);
 #define SIFT_DIR_TEST_CHAIN_POINT() sift_store_dir_test_chain_point()
 extern void sift_store_dir_test_enter(void);
 extern void sift_store_dir_test_leave(bool publish);
-extern void sift_store_dir_test_unlocked(void);
-#define SIFT_DIR_TEST_UNLOCKED() sift_store_dir_test_unlocked()
 #define SIFT_DIR_TEST_ENTER() sift_store_dir_test_enter()
 #define SIFT_DIR_TEST_LEAVE(publish) sift_store_dir_test_leave(publish)
 extern PGDLLIMPORT int sift_test_crash_clear;
@@ -400,7 +398,6 @@ extern void sift_store_clear_test_point(void);
 #define SIFT_DIR_TEST_CHAIN_POINT() ((void) 0)
 #define SIFT_DIR_TEST_ENTER() ((void) 0)
 #define SIFT_DIR_TEST_LEAVE(publish) ((void) 0)
-#define SIFT_DIR_TEST_UNLOCKED() ((void) 0)
 #define SIFT_CLEAR_TEST_POINT() ((void) 0)
 #endif
 typedef struct SiftCheck SiftCheck;

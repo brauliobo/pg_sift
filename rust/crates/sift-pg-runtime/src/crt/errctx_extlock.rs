@@ -38,7 +38,16 @@ unsafe extern "C" fn errctx_callback<const DIAGNOSTIC: bool>(arg: *mut c_void) {
             let w = describe_into(ctx.relid, &mut tmp);
             (w.as_ptr(), tmp.as_ptr())
         };
-        crate::crt::host::pg::sift_crt_pg_error_context(what, name_ptr, ctx.segmented, ctx.segment);
+        if ctx.segmented {
+            sift_pg_sys::pg::errcontext_msg(
+                c"sift %s \"%s\", segment %llu".as_ptr(),
+                what,
+                name_ptr,
+                ctx.segment as core::ffi::c_ulonglong,
+            );
+        } else {
+            sift_pg_sys::pg::errcontext_msg(c"sift %s \"%s\"".as_ptr(), what, name_ptr);
+        }
     }
 }
 #[inline]

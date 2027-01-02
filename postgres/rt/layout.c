@@ -24,6 +24,18 @@
 #include "storage/buf.h"
 #include "storage/bufmgr.h"
 #include "storage/bufpage.h"
+#include "storage/lock.h"
+#include "storage/lwlock.h"
+#include "storage/proc.h"
+#include "storage/sinval.h"
+#include "replication/slot.h"
+#include "replication/walsender_private.h"
+#if PG_VERSION_NUM >= 180000
+#include "storage/aio_internal.h"
+#define SIFT_AIO_HANDED_OUT_IO offsetof(PgAioBackend, handed_out_io)
+#else
+#define SIFT_AIO_HANDED_OUT_IO 0
+#endif
 #include "pgstat.h"
 #include "utils/rel.h"
 #include "utils/rls.h"
@@ -32,6 +44,8 @@
 #include "agg/star/ffi.h"
 #include "col/granule/filter.h"
 #include "col/ffi.h"
+#include "core/pg.h"
+#include "core/scan_types.h"
 #include "table/f1/ffi.h"
 _Static_assert(sizeof(bitmapword) == sizeof(uintptr_t), "bitmap word size");
 typedef struct SiftScanShell {

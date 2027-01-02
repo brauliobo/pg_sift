@@ -1,0 +1,264 @@
+//! Direct Rust implementations of PostgreSQL runtime helpers formerly in
+//! `postgres/rt/standby.c` and `postgres/rt/inval.c`.
+
+use crate::crt::{
+    entry::{CSiftMaintOptions, sift_maintenance_wal_rate},
+    host::pg_syms::CSiftOwnerSql,
+    xid_cache::fxid_from_allowable_at,
+};
+use core::{
+    ffi::{c_char, c_int},
+    mem::MaybeUninit,
+    ptr,
+};
+use sift_abi::xid::xid_precedes;
+use sift_host::SiftError;
+use sift_pg_base::{
+    abi::consts_shared::{SIFT_PART_CHANGE, SIFT_PART_FLUSH},
+    pg::{dlist, externs, guard},
+    sys,
+};
+use sift_pg_sys::pg::{self, LWLockMode, SysCacheIdentifier};
+
+#[cfg(feature = "testing")]
+unsafe extern "C" {
+    static sift_test_cut_with_standby: bool;
+    static sift_test_dsm_fail: *const c_char;
+}
+
+macro_rules! read_at {
+    ($base:expr, $off:expr, $ty:ty) => {
+        $base.byte_add($off).cast::<$ty>().read()
+    };
+}
+
+pub(crate) fn sift_crt_pg_lock_held() -> bool {
+    // SAFETY: called on the backend thread while MyProc and its lock lists are live.
+    unsafe {
+        if pg::InterruptHoldoffCount > 0 {
+            return true;
+        }
+        let (l, my_proc, excl, mut held) = (sys::pg_layout(), pg::MyProc, 1i32 << pg::ExclusiveLock, false);
+        for i in 0..(l.num_lock_partitions as usize) {
+            dlist::for_each(&raw const (*my_proc).myProcLocks[i], |node| {
+                if !held {
+                    let lk = node.cast::<u8>().byte_sub(l.proclock_proclink);
+                    let mask = read_at!(lk, l.proclock_holdmask, i32);
+                    let tg = &*read_at!(lk, l.proclock_mylock, *const u8).byte_add(l.lock_tag).cast::<pg::LOCKTAG>();
+                    let f4 = i32::from(tg.locktag_field4);
+                    held = mask != 0
+                        && i32::from(tg.locktag_type) == pg::LOCKTAG_ADVISORY
+                        && (f4 == SIFT_PART_CHANGE || (f4 == SIFT_PART_FLUSH && (mask & excl) != 0));
+                }
+            });
+            if held {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+pub(crate) fn sift_crt_pg_standby_xmin() -> u64 {
+    // SAFETY: reads PostgreSQL shared memory under the server's LWLocks and spinlocks.
+    unsafe {
+        #[cfg(feature = "testing")]
+        if sift_test_cut_with_standby {
+            return 0;
+        }
+        let (l, mut oldest) = (sys::pg_layout(), 0u32);
+        let (slot_ctl, nslots) = (pg::ReplicationSlotCtl, pg::max_replication_slots);
+        if !slot_ctl.is_null() && nslots > 0 {
+            let slots = slot_ctl.cast::<u8>().byte_add(l.replslotctl_slots);
+            let lock = &raw mut (*pg::MainLWLockArray.add(pg::REPLICATION_SLOT_CONTROL_LOCK_IDX)).lock;
+            pg::LWLockAcquire(lock, LWLockMode::LW_SHARED);
+            for i in 0..(nslots as usize) {
+                let s = slots.byte_add(i * l.size_replicationslot);
+                if !read_at!(s, l.replslot_in_use, bool) || read_at!(s, l.replslot_data_database, u32) != 0 {
+                    continue;
+                }
+                let mutex = s.byte_add(l.replslot_mutex).cast();
+                externs::sift_shm_host_spin_lock(mutex);
+                let (eff, dx) = (read_at!(s, l.replslot_effective_xmin, u32), read_at!(s, l.replslot_data_xmin, u32));
+                externs::sift_shm_host_spin_unlock(mutex);
+                let xm = if eff != 0 { eff } else { dx };
+                if xm != 0 && (oldest == 0 || xid_precedes(xm, oldest)) {
+                    oldest = xm;
+                }
+            }
+            pg::LWLockRelease(lock);
+        }
+        let (wal_ctl, nsenders) = (pg::WalSndCtl, pg::max_wal_senders);
+        if !wal_ctl.is_null() && nsenders > 0 {
+            let walsnds = wal_ctl.cast::<u8>().byte_add(l.walsndctl_walsnds).cast::<pg::WalSnd>();
+            let proc_lock = &raw mut (*pg::MainLWLockArray.add(pg::PROC_ARRAY_LOCK_IDX)).lock;
+            for i in 0..(nsenders as usize) {
+                let w = walsnds.add(i);
+                externs::sift_shm_host_spin_lock(&raw mut (*w).mutex);
+                let active = crate::maint::pace_crash::sift_standby_sender_active(w.cast());
+                let (pid, ap, rc) = (if active { (*w).pid } else { 0 }, (*w).apply, (*w).write.max((*w).flush));
+                externs::sift_shm_host_spin_unlock(&raw mut (*w).mutex);
+                if pid == 0 || (ap == 0 && rc != 0) {
+                    continue;
+                }
+                pg::LWLockAcquire(proc_lock, LWLockMode::LW_SHARED);
+                let pr = pg::BackendPidGetProcWithLock(pid);
+                if !pr.is_null() && (*pr).xmin != 0 && (oldest == 0 || xid_precedes((*pr).xmin, oldest)) {
+                    oldest = (*pr).xmin;
+                }
+                pg::LWLockRelease(proc_lock);
+            }
+        }
+        if oldest != 0 { fxid_from_allowable_at(pg::ReadNextFullTransactionId().value, oldest) } else { 0 }
+    }
+}
+
+pub(crate) fn sift_crt_pg_owner_sql(q: &CSiftOwnerSql, rel: u32) -> Result<(), SiftError> {
+    let (mut uid, mut sec, mut sec_set, mut nest, mut pushed, mut spi) = (0u32, 0 as c_int, false, None, false, false);
+    // SAFETY: runs SPI as the relation owner under an error guard; cleanup runs below unconditionally.
+    let run_res = guard(|| unsafe {
+        let tup = pg::SearchSysCache1(SysCacheIdentifier::RELOID, rel as usize);
+        if tup.is_null() {
+            return 1u8;
+        }
+        let owner = (*pg::GETSTRUCT::<pg::FormData_pg_class>(tup)).relowner;
+        pg::ReleaseSysCache(tup);
+        pg::GetUserIdAndSecContext(&raw mut uid, &raw mut sec);
+        pg::SetUserIdAndSecContext(owner, sec | pg::SECURITY_LOCAL_USERID_CHANGE | pg::SECURITY_RESTRICTED_OPERATION);
+        sec_set = true;
+        nest = Some(pg::NewGUCNestLevel());
+        pg::RestrictSearchPath();
+        if !pg::ActiveSnapshotSet() {
+            pg::PushActiveSnapshot(pg::GetTransactionSnapshot());
+            pushed = true;
+        }
+        pg::SPI_connect();
+        spi = true;
+        let (ty, val) = (q.types.cast_mut(), q.values.cast_mut());
+        if pg::SPI_execute_with_args(q.sql, q.nargs, ty, val, q.nulls, q.read_only, q.limit) != q.expect {
+            return 2u8;
+        }
+        if let Some(rows) = q.rows {
+            rows(q.out);
+        }
+        0u8
+    });
+    // SAFETY: reverses every state change made above in LIFO order.
+    let cleanup_res = guard(|| unsafe {
+        if spi {
+            pg::SPI_finish();
+        }
+        if pushed {
+            pg::PopActiveSnapshot();
+        }
+        if let Some(n) = nest {
+            pg::AtEOXact_GUC(false, n);
+        }
+        if sec_set {
+            pg::SetUserIdAndSecContext(uid, sec);
+        }
+    });
+    match (run_res, cleanup_res) {
+        (Ok(0), Ok(())) => Ok(()),
+        (Ok(_), Err(err)) | (Err(err), _) => Err(err.into()),
+        (Ok(1), Ok(())) => Err(SiftError::invariant(format!("cache lookup failed for relation {rel}"))),
+        (Ok(_), Ok(())) => {
+            // SAFETY: `q.sql` is a valid NUL-terminated SQL statement.
+            let sql = unsafe { sift_pg_base::cstr::cstr_lossy(q.sql) };
+            Err(SiftError::invariant(format!("sift: could not run a statement as the owner of a relation: {sql}")))
+        }
+    }
+}
+
+pub(crate) fn sift_crt_pg_invalidations() -> Result<Vec<u32>, SiftError> {
+    let mut out = Vec::new();
+    // SAFETY: reads and frees the server-allocated invalidation message array under a guard.
+    guard(|| unsafe {
+        let (mut ms, mut init_f) = (ptr::null_mut(), false);
+        let nm = pg::xactGetCommittedInvalidationMessages(&raw mut ms, &raw mut init_f);
+        if nm > 0 && !ms.is_null() {
+            let l = sys::pg_layout();
+            let (rc_id, db, base) = (l.sharedinvalrelcache_id as i8, pg::MyDatabaseId, ms.cast::<u8>());
+            for j in 0..(nm as usize) {
+                let msg = base.byte_add(j * l.size_sharedinvalidationmessage);
+                if read_at!(msg, l.sinval_id, i8) == rc_id && read_at!(msg, l.sinval_rc_dbid, u32) == db {
+                    let rel_id = read_at!(msg, l.sinval_rc_relid, u32);
+                    if rel_id != 0 {
+                        out.push(rel_id);
+                    }
+                }
+            }
+        }
+        if !ms.is_null() {
+            pg::pfree(ms.cast());
+        }
+    })?;
+    Ok(out)
+}
+
+pub(crate) fn sift_crt_pg_retired_indexes(heap: u32, xid: u32) -> Result<Vec<u32>, SiftError> {
+    let mut out = Vec::new();
+    // SAFETY: scans pg_index under AccessShareLock and SnapshotSelf inside an error guard.
+    guard(|| unsafe {
+        let rel = pg::table_open(pg::IndexRelationId, pg::AccessShareLock);
+        let mut key = MaybeUninit::<pg::ScanKeyData>::uninit();
+        let eq = pg::BTEqualStrategyNumber as u16;
+        pg::ScanKeyInit(key.as_mut_ptr(), pg::Anum_pg_index_indrelid, eq, pg::F_OIDEQ, heap as usize);
+        let snap = &raw mut pg::SnapshotSelfData;
+        let sc = pg::systable_beginscan(rel, pg::IndexIndrelidIndexId, true, snap, 1, key.as_mut_ptr());
+        let mut t = pg::systable_getnext(sc);
+        while !t.is_null() {
+            let ix = &*pg::GETSTRUCT::<pg::FormData_pg_index>(t);
+            if !ix.indislive && pg::HeapTupleHeaderGetXmin((*t).t_data) == xid {
+                out.push(ix.indexrelid);
+            }
+            t = pg::systable_getnext(sc);
+        }
+        pg::systable_endscan(sc);
+        pg::table_close(rel, pg::AccessShareLock);
+    })?;
+    Ok(out)
+}
+
+pub(crate) fn sift_crt_pg_start_tx() -> Result<(), SiftError> {
+    // SAFETY: starts a backend transaction command and pushes a transaction snapshot.
+    let fail = guard(|| unsafe {
+        pg::SetCurrentStatementStartTimestamp();
+        pg::StartTransactionCommand();
+        pg::PushActiveSnapshot(pg::GetTransactionSnapshot());
+        #[cfg(feature = "testing")]
+        {
+            !sift_test_dsm_fail.is_null()
+                && sift_pg_base::cstr::cstr_bytes(sift_test_dsm_fail).windows(12).any(|w| w == b"maint_rescan")
+        }
+        #[cfg(not(feature = "testing"))]
+        false
+    })?;
+    if fail {
+        return Err(crate::crt::host::pg_err(
+            pg::ERRCODE_DISK_FULL as u32,
+            "sift test: the rescan of the database fails (maint_rescan)",
+            None,
+            None,
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn sift_crt_pg_pace_enter(relid: u32) -> Result<bool, SiftError> {
+    // SAFETY: inspects relation visibility, opens relation with AccessShareLock, and enters foreground pacing.
+    Ok(guard(|| unsafe {
+        if !crate::crt::host::sql_inspect::sift_may_inspect_rel(relid) {
+            return false;
+        }
+        let (mut rel_rate, rel) = (-1 as c_int, pg::try_relation_open(relid, pg::AccessShareLock));
+        if !rel.is_null() {
+            if (*(*rel).rd_rel).relkind == b'i' as c_char && !(*rel).rd_options.is_null() {
+                rel_rate = (*(*rel).rd_options.cast::<CSiftMaintOptions>()).wal_rate;
+            }
+            pg::relation_close(rel, pg::AccessShareLock);
+        }
+        let eff = if rel_rate < 0 { sift_maintenance_wal_rate } else { rel_rate };
+        eff > 0 && crate::maint::pace_crash::sift_f2_pace_fg_enter(eff, if rel_rate > 0 { relid } else { 0 })
+    })?)
+}

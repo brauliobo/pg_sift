@@ -150,7 +150,17 @@ fn launch_workers(ldr: &mut CSiftParLeader) -> Result<c_int, SiftError> {
     unsafe {
         let common = &mut *ldr.shared.cast::<CParCommonHead>();
         ldr.paced = super::pg_syms::sift_f2_pace_capture(common.pace.as_mut_ptr().cast());
-        let n = pg::sift_crt_pg_parallel_launch(ldr.pcxt.cast())? as c_int;
+        let n = sift_pg_base::pg::guard(|| {
+            let pcxt = &mut *ldr.pcxt.cast::<ParallelContext>();
+            sift_pg_sys::pg::LaunchParallelWorkers(ptr::from_mut(pcxt));
+            let n = pcxt.nworkers_launched;
+            #[cfg(feature = "testing")]
+            if n > 0 && sift_pg_sys::pg::errstart(sift_pg_sys::pg::DEBUG1, ptr::null()) {
+                let _ = sift_pg_sys::pg::errmsg_internal(c"sift test: launched %d PG parallel helpers".as_ptr(), n);
+                sift_pg_sys::pg::errfinish(ptr::null(), 0, ptr::null());
+            }
+            n
+        })?;
         progress_ops::sift_progress_launched(n);
         #[cfg(feature = "testing")]
         {
@@ -417,11 +427,13 @@ pub(crate) fn sift_r3_host_par_register_exit() {
 }
 /// The two counters of a barrier of ours, and its condition variable behind the second.
 fn barrier_words(b: &SiftParBarrier) -> (&AtomicU32, &AtomicU32, *mut ConditionVariable) {
-    let mut ptrs = [ptr::null_mut::<u8>(); 2];
+    let layout = sift_pg_base::sys::pg_layout();
+    let base = ptr::from_ref(b).cast::<u8>().cast_mut();
     // SAFETY: the barrier lives in shared memory while `b` does, and its words follow each other.
     unsafe {
-        pg::sift_crt_pg_barrier(ptr::from_ref(b).cast(), ptrs.as_mut_ptr().cast());
-        (&*ptrs[0].cast(), &*ptrs[1].cast(), ptrs[1].add(4).cast())
+        let joined = base.byte_add(layout.par_barrier_joined);
+        let aborted = base.byte_add(layout.par_barrier_aborted);
+        (&*joined.cast(), &*aborted.cast(), aborted.add(4).cast())
     }
 }
 pub(crate) fn sift_r3_host_par_barrier_ptrs(b: &SiftParBarrier) -> (&AtomicU32, &AtomicU32) {
@@ -686,8 +698,10 @@ unsafe extern "C-unwind" fn maint_errctx_cb(arg: *mut c_void) {
     // SAFETY: the name is a palloc'd copy.
     unsafe {
         let name = memory_transactions::sift_errctx_name(arg as usize as u32);
-        pg::sift_crt_pg_worker_context(name.cast());
-        super::pg_syms::pfree(name.cast());
+        if !name.is_null() {
+            sift_pg_sys::pg::errcontext_msg(c"sift maintenance worker of index \"%s\"".as_ptr(), name);
+            super::pg_syms::pfree(name.cast());
+        }
     }
 }
 /// Names the index in the context of the errors of a maintenance worker, through an entry that outlives them.

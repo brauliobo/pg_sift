@@ -30,6 +30,7 @@ mod datum;
 mod fmgr;
 mod node;
 mod page;
+mod rt;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 mod selftest;
 mod table;
@@ -56,6 +57,7 @@ pub use datum::*;
 pub use fmgr::*;
 pub use node::*;
 pub use page::*;
+pub use rt::*;
 pub use table::*;
 pub use tuple::*;
 pub use varatt::*;

@@ -1,0 +1,52 @@
+use super::{AttrNumber, Datum, HeapTupleHeader, LWLockPadded, Oid, PGPROC, SharedInvalidationMessage};
+use core::cell::UnsafeCell;
+use core::ffi::c_int;
+
+pub const PROC_ARRAY_LOCK_IDX: usize = 4;
+pub const REPLICATION_SLOT_CONTROL_LOCK_IDX: usize = 37;
+pub const SECURITY_LOCAL_USERID_CHANGE: c_int = 0x0001;
+pub const SECURITY_RESTRICTED_OPERATION: c_int = 0x0002;
+pub const IndexRelationId: Oid = 2610;
+pub const Anum_pg_index_indrelid: AttrNumber = 2;
+pub const F_OIDEQ: Oid = 184;
+pub const IndexIndrelidIndexId: Oid = 2678;
+
+#[repr(C)]
+pub struct ReplicationSlotCtlData {
+    _opaque: UnsafeCell<[u8; 0]>,
+}
+
+#[repr(C)]
+pub struct WalSndCtlData {
+    _opaque: UnsafeCell<[u8; 0]>,
+}
+
+#[repr(C)]
+pub struct PgAioBackend {
+    _opaque: UnsafeCell<[u8; 0]>,
+}
+
+#[cfg(feature = "pg17")]
+pub const pgaio_my_backend: *mut PgAioBackend = core::ptr::null_mut();
+
+unsafe extern "C-unwind" {
+    pub static ReplicationSlotCtl: *mut ReplicationSlotCtlData;
+    pub static max_replication_slots: c_int;
+    pub static MainLWLockArray: *mut LWLockPadded;
+    pub static WalSndCtl: *mut WalSndCtlData;
+    pub static CritSectionCount: u32;
+    #[cfg(not(feature = "pg17"))]
+    pub static pgaio_my_backend: *mut PgAioBackend;
+
+    pub fn BackendPidGetProcWithLock(pid: c_int) -> *mut PGPROC;
+    pub fn GetUserIdAndSecContext(userid: *mut Oid, sec_context: *mut c_int);
+    pub fn SetUserIdAndSecContext(userid: Oid, sec_context: c_int);
+    pub fn NewGUCNestLevel() -> c_int;
+    pub fn RestrictSearchPath();
+    pub fn AtEOXact_GUC(is_commit: bool, nest_level: c_int);
+    pub fn GetAttributeByNum(tuple: HeapTupleHeader, attrno: AttrNumber, is_null: *mut bool) -> Datum;
+    pub fn xactGetCommittedInvalidationMessages(
+        msgs: *mut *mut SharedInvalidationMessage,
+        relcache_init_file_inval: *mut bool,
+    ) -> c_int;
+}

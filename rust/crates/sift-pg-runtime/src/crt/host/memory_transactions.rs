@@ -116,7 +116,18 @@ pub unsafe extern "C" fn sift_mem_alloc(
 }
 #[inline]
 pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
-    pg::sift_crt_pg_can_interrupt() != 0
+    // SAFETY: reads backend-local critical section, transaction, and AIO state.
+    unsafe {
+        let b = sift_pg_sys::pg::pgaio_my_backend;
+        sift_pg_sys::pg::CritSectionCount == 0
+            && sift_pg_sys::pg::IsTransactionState()
+            && (b.is_null()
+                || b.cast::<u8>()
+                    .byte_add(sift_pg_base::sys::pg_layout().sift_aio_handed_out_io)
+                    .cast::<*mut u8>()
+                    .read()
+                    .is_null())
+    }
 }
 /// Writes `schema.name` of `relid` into `buf`, and its kind; `false` when the catalog has neither.
 pub(crate) fn sift_r3_host_errctx_lookup_name(relid: u32, out_kind: &mut c_char, buf: &mut [c_char]) -> bool {
@@ -182,7 +193,8 @@ pub(crate) fn sift_r3_host_catalog_prime() -> Result<(), SiftError> {
 }
 #[inline]
 pub(crate) fn sift_r3_host_dir_test_unlocked() {
-    pg::sift_crt_pg_dir_unlocked();
+    #[cfg(feature = "testing")]
+    sift_pg_f1::store::upd::sift_store_dir_test_unlocked();
 }
 #[inline]
 pub fn sift_r3_host_maint_ring() -> sift_pg_sys::pg::BufferAccessStrategy {
