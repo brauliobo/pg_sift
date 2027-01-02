@@ -116,6 +116,17 @@ impl RootCache {
         }
     }
 
+    fn active_matching_ref_mut(
+        &mut self,
+        locator: RelLocator,
+        header_blk: u32,
+        meta_gen: u64,
+    ) -> Option<&mut RootCacheEntry> {
+        self.active
+            .get_mut(&locator)
+            .filter(|e| e.scope_ref.header_blk == header_blk && e.scope_ref.meta_gen == meta_gen)
+    }
+
     /// Updates a cached entry's scope ref in place after a root relocation, or retires it on mismatch.
     pub fn repoint(
         &mut self,
@@ -125,17 +136,11 @@ impl RootCache {
         new_ref: ScopeRefKey,
         invalid_blk: u32,
     ) {
-        let matches = self
-            .active
-            .get(&locator)
-            .is_some_and(|e| e.scope_ref.header_blk == old_header_blk && e.scope_ref.meta_gen == old_meta_gen);
-        if matches {
-            if let Some(e) = self.active.get_mut(&locator) {
-                e.scope_ref = new_ref;
-                e.scope_dir_gen = 0;
-                e.scope_dir_blk = invalid_blk;
-                e.extents.clear();
-            }
+        if let Some(e) = self.active_matching_ref_mut(locator, old_header_blk, old_meta_gen) {
+            e.scope_ref = new_ref;
+            e.scope_dir_gen = 0;
+            e.scope_dir_blk = invalid_blk;
+            e.extents.clear();
         } else {
             self.retire_by_locator(locator);
         }
@@ -167,16 +172,8 @@ impl RootCache {
         new_scope_dir_gen: Option<(u64, u32)>,
         tick: u64,
     ) -> Option<PinnedRootRef<'_>> {
-        let hit = self
-            .active
-            .get(&locator)
-            .is_some_and(|e| e.scope_ref.header_blk == header_blk && e.scope_ref.meta_gen == meta_gen);
-        if !hit {
-            return None;
-        }
-        if let Some((gen_v, blk)) = new_scope_dir_gen
-            && let Some(e) = self.active.get_mut(&locator)
-        {
+        let e = self.active_matching_ref_mut(locator, header_blk, meta_gen)?;
+        if let Some((gen_v, blk)) = new_scope_dir_gen {
             e.scope_dir_gen = gen_v;
             e.scope_dir_blk = blk;
         }

@@ -309,21 +309,26 @@ pub fn wbuf_verify_page(
     Ok(live)
 }
 
+fn for_each_wbuf_rec(mut rest: &[u8], mut f: impl FnMut(&[u8], usize)) {
+    while !rest.is_empty() {
+        let flags = u16_at(rest, 6);
+        let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 { usize::from(u16_at(rest, 14)) } else { 0 };
+        f(rest, nfields);
+        rest = &rest[wbuf_rec_size_of(rest)..];
+    }
+}
+
 /// Builds the 128-word wide bloom filter from existing page records plus optional extra term hashes
 /// (`src/bm25/wbuf.c:wide_bloom`).
 pub fn wbuf_build_wide_bloom(recs: &[u8], extra_hashes: &[u32], wide: &mut [u64; SIFT_WBUF_WIDE_WORDS]) {
     wide.fill(0);
-    let mut rest = recs;
-    while !rest.is_empty() {
-        let flags = u16_at(rest, 6);
+    for_each_wbuf_rec(recs, |rest, nfields| {
         let nterms = usize::from(u16_at(rest, 8));
-        let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 { usize::from(u16_at(rest, 14)) } else { 0 };
         let hash_off = WBUF_DOC_HDR_SIZE + wbuf_fdl_bytes(nfields);
         for i in 0..nterms {
             wbuf_bloom_add(wide, u32_at(rest, hash_off + i * 4));
         }
-        rest = &rest[wbuf_rec_size_of(rest)..];
-    }
+    });
     for &h in extra_hashes {
         wbuf_bloom_add(wide, h);
     }
@@ -354,18 +359,14 @@ pub fn wbuf_stage_take(recs: &[u8], room: usize) -> (usize, u32, u32) {
 /// (`src/bm25/wbuf.c:append_recs`), returning number of docs with field lengths.
 pub fn wbuf_accum_recs_fields(recs: &[u8], sum_fdl: &mut [u32; SIFT_MAX_FIELDS]) -> u32 {
     let mut nfdocs = 0u32;
-    let mut rest = recs;
-    while !rest.is_empty() {
-        let flags = u16_at(rest, 6);
-        let nf = if (flags & SIFT_WBUF_FIELDDL) != 0 { usize::from(u16_at(rest, 14)) } else { 0 };
+    for_each_wbuf_rec(recs, |rest, nf| {
         if nf > 0 {
             nfdocs += 1;
             for (f, slot) in sum_fdl.iter_mut().take(nf).enumerate() {
                 *slot += u32::from(u16_at(rest, WBUF_DOC_HDR_SIZE + f * 2));
             }
         }
-        rest = &rest[wbuf_rec_size_of(rest)..];
-    }
+    });
     nfdocs
 }
 

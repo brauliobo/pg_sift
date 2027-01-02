@@ -229,23 +229,7 @@ pub fn active_elem_span(
     mask: &[u64],
     doc_valid: Option<&[u64]>,
 ) -> Option<(u32, u32)> {
-    let words = n_parents.div_ceil(64);
-    let mut found = false;
-    let mut lo = 0u32;
-    let mut hi = 0u32;
-    for w in 0..words {
-        let dv = doc_valid.map_or(u64::MAX, |d| d[w]);
-        let bits = mask[w] & dv;
-        if bits == 0 {
-            continue;
-        }
-        if !found {
-            lo = offsets[w * 64 + bits.trailing_zeros() as usize];
-            found = true;
-        }
-        hi = offsets[w * 64 + (63 - bits.leading_zeros() as usize) + 1];
-    }
-    if found && lo < hi { Some((lo, hi)) } else { None }
+    super::exec::active_elem_range(mask, doc_valid, offsets, n_parents)
 }
 
 /// Hash set of `(part_gen, granule)` pairs served by per-arm map preagg (`ArmGranSet` in `arms.c`).

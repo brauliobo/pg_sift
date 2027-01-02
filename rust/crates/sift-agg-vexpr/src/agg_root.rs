@@ -760,19 +760,30 @@ impl RollupMissTable {
         self.entries.is_empty()
     }
 
+    fn upsert_entry(
+        &mut self,
+        matches: impl Fn(&RollupMissEntry) -> bool,
+        update: impl FnOnce(&mut RollupMissEntry),
+        make: impl FnOnce() -> RollupMissEntry,
+    ) {
+        if let Some(e) = self.entries.iter_mut().find(|e| matches(e)) {
+            update(e);
+        } else if self.entries.len() < STATS_MISSES_CAP {
+            self.entries.push(make());
+        }
+    }
+
     pub fn record_rollup_miss(&mut self, rel: u32, slug: &str, fixable: bool, scans: i64, units: i64) {
         if rel == 0 || slug.is_empty() || units <= 0 {
             return;
         }
-        for e in &mut self.entries {
-            if e.rel == rel && e.fixable == fixable && e.slug == slug {
+        self.upsert_entry(
+            |e| e.rel == rel && e.fixable == fixable && e.slug == slug,
+            |e| {
                 e.scans += scans;
                 e.units += units;
-                return;
-            }
-        }
-        if self.entries.len() < STATS_MISSES_CAP {
-            self.entries.push(RollupMissEntry {
+            },
+            || RollupMissEntry {
                 rel,
                 table: 0,
                 slug: slug.to_owned(),
@@ -781,8 +792,8 @@ impl RollupMissTable {
                 index_only: false,
                 scans,
                 units,
-            });
-        }
+            },
+        );
     }
 
     pub fn needs_rollup_advice(&self, rel: u32, slug: &str) -> bool {
@@ -793,12 +804,11 @@ impl RollupMissTable {
         if advice.len() > STATS_ADVICE_MAX_LEN {
             return;
         }
-        for e in &mut self.entries {
-            if e.rel == rel && e.fixable && e.advice.is_empty() && e.slug == slug {
-                e.advice = advice.to_owned();
-                e.table = table;
-                return;
-            }
+        if let Some(e) =
+            self.entries.iter_mut().find(|e| e.rel == rel && e.fixable && e.advice.is_empty() && e.slug == slug)
+        {
+            e.advice = advice.to_owned();
+            e.table = table;
         }
     }
 
@@ -806,15 +816,13 @@ impl RollupMissTable {
         if ddl.len() > STATS_ADVICE_MAX_LEN {
             return;
         }
-        for e in &mut self.entries {
-            if e.index_only && e.rel == rel && e.advice == ddl {
+        self.upsert_entry(
+            |e| e.index_only && e.rel == rel && e.advice == ddl,
+            |e| {
                 e.scans += 1;
                 e.units = e.units.max(units);
-                return;
-            }
-        }
-        if self.entries.len() < STATS_MISSES_CAP {
-            self.entries.push(RollupMissEntry {
+            },
+            || RollupMissEntry {
                 rel,
                 table: rel,
                 slug: slug.to_owned(),
@@ -823,8 +831,8 @@ impl RollupMissTable {
                 index_only: true,
                 scans: 1,
                 units,
-            });
-        }
+            },
+        );
     }
 
     pub fn get(&self, idx: usize) -> Option<&RollupMissEntry> {

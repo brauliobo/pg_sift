@@ -167,6 +167,24 @@ impl<'a> AlpChunk<'a> {
         &self.cc
     }
 
+    #[inline]
+    fn patch_val(&self, idx: usize) -> f64 {
+        let b = &self.patch_bits[idx * 8..idx * 8 + 8];
+        f64::from_bits(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
+    }
+
+    fn decode_keys_f8(
+        dst: &mut [f64],
+        decode: impl FnOnce(&mut [i64]) -> Result<(), SiftError>,
+    ) -> Result<usize, SiftError> {
+        let mut keys = vec![0i64; dst.len()];
+        decode(&mut keys)?;
+        for (d, &k) in dst.iter_mut().zip(keys.iter()) {
+            *d = f8_from_key(k);
+        }
+        Ok(dst.len())
+    }
+
     /// Decodes range `[k0, k0 + out.len())` with exact NaN patches (`sift_alp_f8`).
     pub fn decode_range(&self, k0: u32, out: &mut [f64]) -> Result<(), SiftError> {
         let nn = self.cc.nrows();
@@ -180,11 +198,7 @@ impl<'a> AlpChunk<'a> {
         if k0 == 0 && n == nn {
             self.cc.decode_f8(out)?;
         } else {
-            let mut keys = vec![0i64; out.len()];
-            self.cc.decode_range(k0, &mut keys)?;
-            for (d, &k) in out.iter_mut().zip(keys.iter()) {
-                *d = f8_from_key(k);
-            }
+            Self::decode_keys_f8(out, |keys| self.cc.decode_range(k0, keys))?;
         }
         let k1 = k0 + n;
         let lo = self.patch_pos.partition_point(|&p| p < k0);
@@ -192,9 +206,7 @@ impl<'a> AlpChunk<'a> {
             if pos >= k1 {
                 break;
             }
-            let b = &self.patch_bits[idx * 8..idx * 8 + 8];
-            out[(pos - k0) as usize] =
-                f64::from_bits(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]));
+            out[(pos - k0) as usize] = self.patch_val(idx);
         }
         Ok(())
     }
@@ -216,16 +228,11 @@ impl<'a> AlpChunk<'a> {
         if idx.is_empty() {
             return Ok(());
         }
-        let mut keys = vec![0i64; idx.len()];
-        self.cc.decode_sel(idx, &mut keys)?;
-        for (d, &k) in out[..idx.len()].iter_mut().zip(keys.iter()) {
-            *d = f8_from_key(k);
-        }
+        Self::decode_keys_f8(&mut out[..idx.len()], |keys| self.cc.decode_sel(idx, keys))?;
         if !self.patch_pos.is_empty() {
             for (j, &row) in idx.iter().enumerate() {
                 if let Ok(pidx) = self.patch_pos.binary_search(&row) {
-                    let b = &self.patch_bits[pidx * 8..pidx * 8 + 8];
-                    out[j] = f64::from_bits(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]));
+                    out[j] = self.patch_val(pidx);
                 }
             }
         }
