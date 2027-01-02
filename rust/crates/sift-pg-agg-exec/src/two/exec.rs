@@ -58,7 +58,13 @@ pub fn two_open_fold_inner(st_ptr: super::abi::TwoState<'_>) -> Result<*mut TwoF
     unsafe {
         let st = state_tail(st_ptr);
         let descriptor = sift_pg_base::sys::pg_slot_desc(sift_pg_base::sys::pg_scanstate_slot(st_ptr.as_ptr().cast()));
-        let fold = super::direct::new_fold(&*st.spec, st.inputs, st.fold_cx, st.gcx, descriptor.cast())?;
+        let fold = super::direct::new_fold(
+            &*st.spec,
+            st.inputs.as_mut(),
+            st.fold_cx.as_mut(),
+            &mut *st.gcx,
+            descriptor.cast::<sift_abi::PgTupleDesc>().as_mut(),
+        )?;
         st.group = sift_two_fold_group(fold).cast();
         Ok(fold)
     }
@@ -99,7 +105,7 @@ fn drain_inner_group_inner(
                     )
                 })?;
             } else {
-                super::fold::sift_rs_two_fold_cell(fold, out_slot.cast(), core::ptr::null_mut())?;
+                super::fold::sift_rs_two_fold_cell(fold, out_slot.cast::<sift_abi::HostSlot>().as_ref(), None)?;
             }
         }
         Ok(())

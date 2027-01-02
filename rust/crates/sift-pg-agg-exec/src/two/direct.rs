@@ -334,20 +334,24 @@ pub fn pct_cont_of(agg: Aggref<'_>) -> Result<Option<bool>, SiftError> {
 pub fn pct_disc_of(agg: Aggref<'_>) -> Result<Option<bool>, SiftError> {
     agg_pct_of(agg, F_PERCENTILE_DISC_FLOAT8_ANYELEMENT, false)
 }
-unsafe fn pct_entry(a: *const c_void, desc: *mut bool, of: fn(Aggref<'_>) -> Result<Option<bool>, SiftError>) -> bool {
-    pwt_pg_entry(|| unsafe {
-        let found = PgRef::from_raw(a.cast()).map_or(Ok(None), of)?;
-        if let Some(found) = found {
-            sift_pg_base::guard::write_opt(desc, found);
+fn pct_entry(
+    agg: Option<Aggref<'_>>,
+    desc: Option<&mut bool>,
+    of: fn(Aggref<'_>) -> Result<Option<bool>, SiftError>,
+) -> bool {
+    pwt_pg_entry(|| {
+        let found = agg.map_or(Ok(None), of)?;
+        if let (Some(found), Some(desc)) = (found, desc) {
+            *desc = found;
         }
         Ok(found.is_some())
     })
 }
 pub unsafe fn sift_agg_pct_cont_of(a: *const c_void, desc: *mut bool) -> bool {
-    unsafe { pct_entry(a, desc, pct_cont_of) }
+    unsafe { pct_entry(PgRef::from_raw(a.cast()), desc.as_mut(), pct_cont_of) }
 }
 pub unsafe fn sift_agg_pct_disc_of(a: *const c_void, desc: *mut bool) -> bool {
-    unsafe { pct_entry(a, desc, pct_disc_of) }
+    unsafe { pct_entry(PgRef::from_raw(a.cast()), desc.as_mut(), pct_disc_of) }
 }
 /* ---- 4. sift_agg_rows_given_k, sift_agg_offset_value, sift_agg_rows_totals_new ---- */
 pub extern "C" fn sift_agg_rows_given_k(count: Option<&PgList>, ec: Option<&sift_abi::PgExprContext>) -> u32 {
@@ -425,11 +429,8 @@ fn fmix64(mut k: u64) -> u64 {
     k = k.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
     k ^ (k >> 33)
 }
-pub unsafe fn sift_two_hash_unique_for_exprs(
-    h: &mut CTwoHash,
-    exprs: *mut sift_abi::PgList,
-    colls: *const u32,
-) -> bool {
+pub fn sift_two_hash_unique_for_exprs(h: &mut CTwoHash, exprs: Option<&sift_abi::PgList>, colls: &[u32]) -> bool {
+    let exprs = exprs.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
         pwt_pg_entry(|| {
             let n = pg_list_len(p_u64(exprs));
@@ -476,7 +477,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                     es.push(ex);
                     eq_fn.push(eq_copy);
                     h_fn.push(hash_fi);
-                    coll.push(*colls.add(k as usize));
+                    coll.push(colls[k]);
                     len.push(tl);
                     byval.push(bv);
                 }
@@ -600,30 +601,24 @@ pub extern "C" fn sift_two_fold_new(
     desc: Option<&mut sift_abi::PgTupleDesc>,
 ) -> *mut TwoFold {
     let (Some(spec), Some(cx)) = (spec, cx) else { return ptr::null_mut() };
-    unsafe {
-        pwt_pg_entry(|| {
-            new_fold(
-                spec,
-                inputs.map_or(ptr::null_mut(), ptr::from_mut),
-                econtext.map_or(ptr::null_mut(), ptr::from_mut),
-                cx,
-                desc.map_or(ptr::null_mut(), |d| ptr::from_mut(d).cast()),
-            )
-        })
-    }
+    pwt_pg_entry(|| new_fold(spec, inputs, econtext, cx, desc))
 }
-pub(super) unsafe fn new_fold(
+pub(super) fn new_fold(
     spec: &CSiftAggSpec,
-    inputs: *mut sift_abi::PgList,
-    econtext: *mut sift_abi::PgExprContext,
-    cx: *mut HostMemCtx,
-    desc: *mut u8,
+    inputs: Option<&mut sift_abi::PgList>,
+    econtext: Option<&mut sift_abi::PgExprContext>,
+    cx: &mut HostMemCtx,
+    desc: Option<&mut sift_abi::PgTupleDesc>,
 ) -> Result<*mut TwoFold, SiftError> {
     use crate::abi::vec::{
         CSiftBatchSel, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM256,
     };
     use crate::consts::{SAGG_COUNT_STAR, SAGG_GROUPING};
     use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD};
+    let inputs = inputs.map_or(ptr::null_mut(), ptr::from_mut);
+    let econtext = econtext.map_or(ptr::null_mut(), ptr::from_mut);
+    let desc = desc.map_or(ptr::null_mut(), ptr::from_mut);
+    let cx = ptr::from_mut(cx);
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut TwoFold, SiftError> {

@@ -48,7 +48,7 @@ fn spine_key_in_common_inputs(
                 continue;
             }
             let ke = list_nth_ptr(inputs, c_int::from(ck.attno) - 1);
-            let (_, ke_type, _, _) = pg_expr_type_info(ke)?;
+            let (_, ke_type, _, _) = pg_expr_type_info(ke.cast::<sift_abi::PgNode>().as_ref())?;
             if ke_type != sk_type {
                 continue;
             }
@@ -63,7 +63,7 @@ fn spine_key_in_common_inputs(
                 }
             }
             let ke_norm = pg_strip_nulling(ke.cast::<sift_abi::PgNode>().as_ref())?;
-            if pg_equal(ke_norm, sk_norm.cast())? {
+            if pg_equal(ke_norm.cast::<sift_abi::PgNode>().as_ref(), sk_norm.cast::<sift_abi::PgNode>().as_ref())? {
                 return Ok(true);
             }
         }
@@ -87,7 +87,7 @@ fn spine_join_keys_in_common(t: &CTwoPlan, d: &CTwoDim, common_mask: u32) -> Res
             if ns_flag != 0 {
                 return Ok(false);
             }
-            let (_, sk_type, _, _) = pg_expr_type_info(sk)?;
+            let (_, sk_type, _, _) = pg_expr_type_info(sk.cast::<sift_abi::PgNode>().as_ref())?;
             let mut compatible = false;
 
             crate::guard::call_host(|eb| {
@@ -137,7 +137,7 @@ fn arm_id_attno(t: &CTwoPlan, arm_idx: c_int) -> Result<c_int, SiftError> {
             return Ok(0);
         }
         for (c, col) in crate::abi::pg_leaves::list_iter_ptr::<u8>(a.cols.cast()).enumerate() {
-            if pg_equal(col, id_expr)? {
+            if pg_equal(col.cast::<sift_abi::PgNode>().as_ref(), id_expr.cast::<sift_abi::PgNode>().as_ref())? {
                 return Ok((c + 1) as i32);
             }
         }
@@ -149,7 +149,7 @@ pub fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -> Resul
         *arm_id_attnos = ptr::null_mut();
         for a in 0..t.narms {
             let id = arm_id_attno(t, a)?;
-            *arm_id_attnos = pg_lappend_int(*arm_id_attnos, id)?;
+            *arm_id_attnos = pg_lappend_int((*arm_id_attnos).as_mut(), id)?;
         }
         let spec = &*t.spec;
         if t.narms <= 1 || spec.keys.count() == 0 {
@@ -192,7 +192,7 @@ pub fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -> Resul
                 || v_no != t.srti
                 || v_att < 1
                 || c_int::from(v_att) > t.ncols
-                || pg_bms_num_members(v_nulling.cast()) > c_int::from(has_spine_left)
+                || pg_bms_num_members(v_nulling.cast::<PgBitmapset>().as_ref()) > c_int::from(has_spine_left)
             {
                 continue;
             }
@@ -259,7 +259,7 @@ pub fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -> Resul
             }
             for (a, &is_d) in out_disj.iter().enumerate() {
                 if is_d {
-                    disjoint = pg_bms_add_member(disjoint, a as c_int)?;
+                    disjoint = pg_bms_add_member(disjoint.as_mut(), a as c_int)?;
                 }
             }
         }
@@ -297,7 +297,7 @@ fn exec_spine_keys_in_common(
             if ns_flag != 0 {
                 return Ok(false);
             }
-            let (_, sk_type, _, _) = pg_expr_type_info(sk)?;
+            let (_, sk_type, _, _) = pg_expr_type_info(sk.cast::<sift_abi::PgNode>().as_ref())?;
             let sk_norm = pg_strip_nulling(sk.cast::<sift_abi::PgNode>().as_ref())?;
             if !spine_key_in_common_inputs(
                 spec,
@@ -326,15 +326,13 @@ pub fn two_find_per_gran_pair(
     a1_out: &mut c_int,
     sub_ecol_out: &mut c_int,
 ) -> Result<bool, SiftError> {
-    let non_disjoint_p = non_disjoint.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let sp = spec;
-        if pg_bms_num_members(non_disjoint_p) != 2 || !pg_bms_is_subset(non_disjoint, eligible) || sp.keys.count() == 0
-        {
+        if pg_bms_num_members(non_disjoint) != 2 || !pg_bms_is_subset(non_disjoint, eligible) || sp.keys.count() == 0 {
             return Ok(false);
         }
-        let x0 = pg_bms_next_member(non_disjoint_p, -1);
-        let x1 = pg_bms_next_member(non_disjoint_p, x0);
+        let x0 = pg_bms_next_member(non_disjoint, -1);
+        let x1 = pg_bms_next_member(non_disjoint, x0);
         let common_mask = sift_rs_two_common_key_mask(sp);
         if common_mask == 0 || !exec_spine_keys_in_common(sp, inputs, dims, dim_kind, common_mask)? {
             return Ok(false);

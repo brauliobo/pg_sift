@@ -284,13 +284,13 @@ pub(crate) unsafe fn group_keys_take(
         group_slot_of(g, layout, ht, key.as_ptr(), strings.as_ptr(), nulls)
     }
 }
-unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
+fn same_text(g: &CSiftAggGroup, ext: &[u8], j: i32) -> i32 {
     unsafe {
         let calls_s = &*(*g.spec).calls;
         let offs = opt_slice(g.off, calls_s.len());
-        let a = ptr::read_unaligned(ext.add(offs[j as usize] as usize).cast::<SiftTextSlot>());
+        let a = ptr::read_unaligned(ext.as_ptr().add(offs[j as usize] as usize).cast::<SiftTextSlot>());
         for (i, call) in calls_s[..j as usize].iter().enumerate() {
-            let b = ptr::read_unaligned(ext.add(offs[i] as usize).cast::<SiftTextSlot>());
+            let b = ptr::read_unaligned(ext.as_ptr().add(offs[i] as usize).cast::<SiftTextSlot>());
             if is_text_slot(call) && tx_external(&b) && b.v1 == a.v1 {
                 let n = a.v1 as usize;
                 let s1 = opt_slice(crate::abi::pg_leaves::u64_p::<u8>(b.v0).cast_const(), n);
@@ -303,21 +303,22 @@ unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
         -1
     }
 }
-unsafe fn record_text(g: &CSiftAggGroup, states: *const u8, mut base: *const c_char, i: i32) -> *const c_char {
+fn record_text_offset(g: &CSiftAggGroup, states: &[u8], i: i32) -> usize {
     unsafe {
         let calls_s = &*(*g.spec).calls;
         let offs = opt_slice(g.off, calls_s.len());
+        let mut off = 0usize;
         for (j, call) in calls_s[..i as usize].iter().enumerate() {
-            let t = ptr::read_unaligned(states.add(offs[j] as usize).cast::<SiftTextSlot>());
+            let t = ptr::read_unaligned(states.as_ptr().add(offs[j] as usize).cast::<SiftTextSlot>());
             if is_text_slot(call) && tx_external(&t) && (t.pad >> TSLOT_SAME_SHIFT) == 0 {
-                base = base.add((t.v1 as u32) as usize);
+                off += (t.v1 as u32) as usize;
             }
         }
-        base
+        off
     }
 }
-unsafe fn set_from_shape(shape: *const c_void) -> *mut CAggSet {
-    unsafe { shape.byte_sub(core::mem::offset_of!(CAggSet, shape)).cast::<CAggSet>().cast_mut() }
+fn set_from_shape(shape: &c_void) -> *mut CAggSet {
+    unsafe { ptr::from_ref(shape).byte_sub(core::mem::offset_of!(CAggSet, shape)).cast::<CAggSet>().cast_mut() }
 }
 pub unsafe extern "C" fn sift_rs_group_own_flush(
     sh: *const c_void,
@@ -331,7 +332,7 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
             crate::abi::pg_leaves::fn_ptr(put_fn.cast());
         let ht = ht.cast::<CSiftSaltedHT>();
         let res = (|| -> Result<(), SiftError> {
-            let set = &*set_from_shape(sh);
+            let set = &*set_from_shape(&*sh);
             let owner = set.owner;
             let owner_r = &*owner;
             let (spec, stride) = (&*owner_r.spec, owner_r.stride);
@@ -361,7 +362,7 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                     if !tx_external(&ts) {
                         continue;
                     }
-                    let same = same_text(owner_r, ext, j as i32);
+                    let same = same_text(owner_r, opt_slice(ext, stride as usize), j as i32);
                     let dst_ts = &mut *out_r.buf.add(OWN_HDR + (offs[j] as usize)).cast::<SiftTextSlot>();
                     dst_ts.pad = ((same + 1) as i64) << TSLOT_SAME_SHIFT;
                     dst_ts.v0 = 0;
@@ -408,7 +409,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let set = &*set_from_shape(sh);
+            let set = &*set_from_shape(&*sh);
             let owner = set.owner;
             let owner_r = &*owner;
             let (stride, agen) = (owner_r.stride, owner_r.r#gen);
@@ -440,7 +441,11 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                     let bytes = if inl {
                         s_acc.add(8).cast::<c_char>()
                     } else if same > 0 {
-                        record_text(owner_r, rec.add(OWN_HDR), first, (same - 1) as i32)
+                        first.add(record_text_offset(
+                            owner_r,
+                            opt_slice(rec.add(OWN_HDR), stride as usize),
+                            (same - 1) as i32,
+                        ))
                     } else {
                         at
                     };
@@ -566,14 +571,14 @@ pub extern "C" fn sift_rs_group_own_begin(
 ) -> SiftStatus {
     let (Some(sh), Some(err)) = (sh, err) else { return SiftStatus::Ok };
     unsafe {
-        let set = set_from_shape(ptr::from_ref(sh).cast());
+        let set = set_from_shape(&*ptr::from_ref(sh).cast());
         crate::common::status(native_values_reset(&mut *(*set).owner), err)
     }
 }
 pub extern "C" fn sift_rs_group_own_held(sh: Option<&crate::abi::vec::CSiftRadixShape>) -> u64 {
     let Some(sh) = sh else { return 0 };
     unsafe {
-        let set = set_from_shape(ptr::from_ref(sh).cast());
+        let set = set_from_shape(&*ptr::from_ref(sh).cast());
         values_held(&*(*set).owner)
     }
 }

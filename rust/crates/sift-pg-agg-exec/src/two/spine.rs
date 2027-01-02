@@ -31,7 +31,7 @@ pub fn vars_side(t: &CTwoPlan, e: Option<&sift_abi::PgNode>, split_dim: c_int) -
                     let lim = if split_dim < 0 { t.ndims } else { split_dim + 1 };
                     for d in 0..lim {
                         let rels = (*t.dim.add(d as usize)).rels;
-                        if pg_bms_is_member(varno as c_int, rels) {
+                        if pg_bms_is_member(varno as c_int, rels.as_ref()) {
                             s = if split_dim < 0 {
                                 d + 1
                             } else if d == split_dim {
@@ -129,11 +129,11 @@ fn dim_pair(t: &mut CTwoPlan, dim_idx: c_int, ri: &mut sift_pg_base::sys::pg::Re
         }
         let eff_op = if ls == 0 { opno } else { guarded::get_commutator(opno)? };
         let d = &mut *t.dim.add(dim_idx as usize);
-        d.cell_keys = (pg_lappend(d.cell_keys.cast(), if ls == 0 { l.cast() } else { r.cast() })?).cast();
-        d.spine_keys = pg_lappend(d.spine_keys, if ls == 0 { r.cast() } else { l.cast() })?;
+        d.cell_keys = pg_lappend(d.cell_keys.as_mut(), if ls == 0 { l.cast() } else { r.cast() })?;
+        d.spine_keys = pg_lappend(d.spine_keys.as_mut(), if ls == 0 { r.cast() } else { l.cast() })?;
         d.ops = pg_lappend_oid(d.ops.as_mut(), eff_op)?;
         d.colls = pg_lappend_oid(d.colls.as_mut(), collid)?;
-        d.null_safe = pg_lappend_int(d.null_safe, c_int::from(null_safe))?;
+        d.null_safe = pg_lappend_int(d.null_safe.as_mut(), c_int::from(null_safe))?;
         Ok(eff_op != 0)
     }
 }
@@ -220,10 +220,10 @@ fn dim_join(t: &mut CTwoPlan, dim_idx: c_int, restrictlist: Option<&PgList>) -> 
                 return Ok(false);
             }
             if post {
-                t.post_quals = (pg_lappend(t.post_quals.cast(), e.cast())?).cast();
+                t.post_quals = pg_lappend(t.post_quals.as_mut(), e.cast())?;
             } else {
                 let d = &mut *t.dim.add(dim_idx as usize);
-                d.match_quals = (pg_lappend(d.match_quals.cast(), e.cast())?).cast();
+                d.match_quals = pg_lappend(d.match_quals.as_mut(), e.cast())?;
             }
         }
         Ok(!(*t.dim.add(dim_idx as usize)).cell_keys.is_null())
@@ -290,7 +290,7 @@ pub fn two_candidates(
         })?;
         if relation_kind == 1 {
             return Ok(if arms_relation {
-                (pg_lappend(ptr::null_mut(), ptr::from_mut(input).cast())?).cast()
+                (pg_lappend(None, ptr::from_mut(input).cast())?).cast()
             } else {
                 ptr::null_mut()
             });
@@ -301,7 +301,7 @@ pub fn two_candidates(
         let mut cands: *mut c_void = ptr::null_mut();
         let mut idx = -1;
         loop {
-            idx = pg_bms_next_member(base.cast(), idx);
+            idx = pg_bms_next_member(base.cast::<sift_abi::PgBitmapset>().as_ref(), idx);
             if idx < 0 {
                 break;
             }
@@ -318,7 +318,7 @@ pub fn two_candidates(
                 )
             })?;
             if candidate {
-                cands = pg_lappend(cands.cast(), candidate_rel.cast())?.cast();
+                cands = pg_lappend(cands.cast::<PgList>().as_mut(), candidate_rel.cast())?.cast();
             }
         }
         Ok(cands)
@@ -381,7 +381,7 @@ pub fn two_pack_dims(
             let il = list_nth_ptr(entry.cast::<PgList>().as_ref(), 1);
             let mut r: *mut sift_abi::PgBitmapset = ptr::null_mut();
             for m in crate::abi::pg_leaves::list_iter_int(il.cast()) {
-                r = pg_bms_add_member(r, m)?;
+                r = pg_bms_add_member(r.as_mut(), m)?;
             }
             let tl = sift_pg_base::sys::pg_plan_targetlist(dp.cast()).cast::<c_void>();
             rels_v.push(r);
@@ -413,19 +413,27 @@ pub fn two_pack_dims(
         for (d, entry) in crate::abi::pg_leaves::list_iter_ptr::<u8>(raw_list.cast()).enumerate() {
             let d = d as i32;
             let ops = list_nth_ptr(entry.cast::<PgList>().as_ref(), 4);
-            let mut ops4 = pg_lappend(ptr::null_mut(), list_nth_ptr(ops.cast::<PgList>().as_ref(), 0))?;
-            ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast::<PgList>().as_ref(), 1))?;
-            ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast::<PgList>().as_ref(), 2))?;
-            ops4 = pg_lappend(ops4, mutate(list_nth_ptr(ops.cast::<PgList>().as_ref(), 3).cast(), d, true)?.cast())?;
-            let mut item = pg_lappend(ptr::null_mut(), list_nth_ptr(entry.cast::<PgList>().as_ref(), 0))?;
-            item =
-                pg_lappend(item, mutate(list_nth_ptr(entry.cast::<PgList>().as_ref(), 2).cast(), -1, false)?.cast())?;
-            item = pg_lappend(item, mutate(list_nth_ptr(entry.cast::<PgList>().as_ref(), 3).cast(), d, false)?.cast())?;
-            item = pg_lappend(item, ops4.cast())?;
-            packed = pg_lappend(packed, item.cast())?;
+            let mut ops4 = pg_lappend(None, list_nth_ptr(ops.cast::<PgList>().as_ref(), 0))?;
+            ops4 = pg_lappend(ops4.as_mut(), list_nth_ptr(ops.cast::<PgList>().as_ref(), 1))?;
+            ops4 = pg_lappend(ops4.as_mut(), list_nth_ptr(ops.cast::<PgList>().as_ref(), 2))?;
+            ops4 = pg_lappend(
+                ops4.as_mut(),
+                mutate(list_nth_ptr(ops.cast::<PgList>().as_ref(), 3).cast(), d, true)?.cast(),
+            )?;
+            let mut item = pg_lappend(None, list_nth_ptr(entry.cast::<PgList>().as_ref(), 0))?;
+            item = pg_lappend(
+                item.as_mut(),
+                mutate(list_nth_ptr(entry.cast::<PgList>().as_ref(), 2).cast(), -1, false)?.cast(),
+            )?;
+            item = pg_lappend(
+                item.as_mut(),
+                mutate(list_nth_ptr(entry.cast::<PgList>().as_ref(), 3).cast(), d, false)?.cast(),
+            )?;
+            item = pg_lappend(item.as_mut(), ops4.cast())?;
+            packed = pg_lappend(packed.as_mut(), item.cast())?;
         }
-        let mut res = pg_lappend(ptr::null_mut(), packed.cast())?;
-        res = pg_lappend(res, post.cast())?;
+        let mut res = pg_lappend(None, packed.cast())?;
+        res = pg_lappend(res.as_mut(), post.cast())?;
         Ok(res.cast())
     }
 }

@@ -32,11 +32,11 @@ fn spine_private(t: &CTwoPlan) -> Result<*mut c_void, SiftError> {
             let mut il: *mut PgList = ptr::null_mut();
             let mut m = -1;
             loop {
-                m = pg_bms_next_member(dm.rels, m);
+                m = pg_bms_next_member(dm.rels.as_ref(), m);
                 if m < 0 {
                     break;
                 }
-                il = pg_lappend_int(il, m)?;
+                il = pg_lappend_int(il.as_mut(), m)?;
             }
             let mut dim_dimension = il.cast();
 
@@ -53,10 +53,10 @@ fn spine_private(t: &CTwoPlan) -> Result<*mut c_void, SiftError> {
                     eb,
                 )
             })?;
-            dims = pg_lappend(dims, dim_dimension.cast())?;
+            dims = pg_lappend(dims.as_mut(), dim_dimension.cast())?;
         }
-        let mut out = pg_lappend(ptr::null_mut(), dims.cast())?;
-        out = pg_lappend(out, t.post_quals.cast())?;
+        let mut out = pg_lappend(None, dims.cast())?;
+        out = pg_lappend(out.as_mut(), t.post_quals.cast())?;
         Ok(out.cast())
     }
 }
@@ -66,8 +66,6 @@ fn build_two_path(
     having: Option<&PgList>,
     groups: f64,
 ) -> Result<*mut c_void, SiftError> {
-    let output_rel_p = ptr::from_mut(output_rel);
-    let having_p = having.map_or(ptr::null_mut(), |h| ptr::from_ref(h).cast_mut().cast());
     unsafe {
         super::labels::sift_two_plan_sort(t)?;
         let sorted = t.sorted && !t.sort.is_null();
@@ -107,7 +105,7 @@ fn build_two_path(
                     None,
                     None,
                 )?;
-                stored_arms = pg_lappend_int(stored_arms, i)?;
+                stored_arms = pg_lappend_int(stored_arms.as_mut(), i)?;
             }
             let arm_parallel_safe = sift_pg_base::sys::pg_path_safe(arm.path.cast());
             let has_grouping = !group.is_null() && sift_pg_base::sys::pg_path_aware(group.cast());
@@ -132,14 +130,14 @@ fn build_two_path(
                 stream_specs.push(spec);
             }
             parallel_safe &= arm_parallel_safe;
-            arms = pg_lappend(arms, arm.path.cast())?;
+            arms = pg_lappend(arms.as_mut(), arm.path.cast())?;
         }
         let mut sum = TwoArmCostSummary::default();
         sift_rs_two_accum_arm_costs(&arm_entries[..t.narms.max(0) as usize], &mut sum);
         if t.narms > 1 && !stored_arms.is_null() {
             let worth_storing = super::stored_cost::sift_two_cohort_worth_stored(t, stored_arms.as_ref())?;
             if !worth_storing {
-                pg_list_free(stored_arms);
+                pg_list_free(stored_arms.as_mut());
                 stored_arms = ptr::null_mut();
             }
         }
@@ -182,7 +180,7 @@ fn build_two_path(
         );
 
         for d in 0..t.ndims {
-            arms = pg_lappend(arms, ((*t.dim.add(d as usize)).path).cast())?;
+            arms = pg_lappend(arms.as_mut(), ((*t.dim.add(d as usize)).path).cast())?;
         }
         let over_budget = super::ops::exceeds_budget(t, cells, groups)?;
         if over_budget {
@@ -223,24 +221,24 @@ fn build_two_path(
         let mut disjoint_arms: *mut PgList = ptr::null_mut();
         let mut a = -1;
         loop {
-            a = pg_bms_next_member(disjoint, a);
+            a = pg_bms_next_member(disjoint.as_ref(), a);
             if a < 0 {
                 break;
             }
-            disjoint_arms = pg_lappend_int(disjoint_arms, a)?;
+            disjoint_arms = pg_lappend_int(disjoint_arms.as_mut(), a)?;
         }
 
-        pg_bms_free(disjoint);
+        pg_bms_free(disjoint.as_mut());
         let sp_priv = spine_private(t)?;
         let custom_path = super::ops::build_path(
             t,
-            output_rel_p.cast(),
-            having_p,
-            arms,
-            sp_priv,
-            disjoint_arms,
-            arm_id_attnos,
-            stored_arms,
+            output_rel,
+            having,
+            arms.as_mut(),
+            sp_priv.cast::<sift_abi::PgNode>().as_mut(),
+            disjoint_arms.as_mut(),
+            arm_id_attnos.as_mut(),
+            stored_arms.as_mut(),
             startup,
             total,
             groups,

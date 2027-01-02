@@ -133,7 +133,7 @@
 8	fn	read_limit
 10	fn	read_part_key
 3	fn	read_u64_ne
-7	fn	record_text
+7	fn	record_text_offset
 13	fn	rows_fill
 6	fn	rows_held
 9	fn	run_replay_from

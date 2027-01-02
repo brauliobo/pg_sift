@@ -74,19 +74,16 @@ impl SpilledRows {
     fn new(columns: usize, budget: Option<u64>) -> Self {
         Self { spread: Spread::new(budget), batch: RowBatch::new(columns, budget), ..Self::default() }
     }
-    /// # Safety
-    /// Each column is null or a vector with a value for `row`.
-    unsafe fn put<'v>(
+    fn put<'v>(
         &mut self,
         set: u16,
-        columns: impl Iterator<Item = &'v *const CSiftVec>,
+        columns: impl Iterator<Item = Option<&'v CSiftVec>>,
         row: usize,
         hash: u64,
     ) -> Result<(), SiftError> {
         self.writer.start(set);
-        for &column in columns {
-            // SAFETY: the caller passes vectors that have the row.
-            unsafe { put_cell(&mut self.writer, column.as_ref(), row)? };
+        for column in columns {
+            put_cell(&mut self.writer, column, row)?;
         }
         let Spread { files, buffer } = self.spread;
         let out = match &mut self.out {
@@ -212,16 +209,16 @@ pub fn sift_rs_group_rows_stats(g: &CSiftAggGroup, puts: &mut u64, bytes: &mut u
     *puts += rows.puts + records;
     *bytes += rows.bytes + size;
 }
-unsafe fn rows_key_hash(g: &CSiftAggGroup, set: &CAggSet, keys: &[*const CSiftVec], row: usize) -> u64 {
+fn rows_key_hash(g: &CSiftAggGroup, set: &CAggSet, keys: &[Option<&CSiftVec>], row: usize) -> u64 {
     unsafe {
         let kidx = &set.kidx[..set.nk.max(0) as usize];
         let is_generated = |k: i32| !g.gkeys.is_null() && sift_agg_genkeys_is(g.gkeys, k);
-        let view = |k: i32| VecView::with_len(&*keys[k as usize], row + 1);
-        let is_null = |k: i32| !view(k).is_valid(row) && !(is_generated(k) && view(k).is_nan(row));
+        let view = |k: i32| keys[k as usize].map(|v| VecView::with_len(v, row + 1));
+        let is_null = |k: i32| view(k).is_none_or(|v| !v.is_valid(row) && !(is_generated(k) && v.is_nan(row)));
         let nulls = kidx.iter().enumerate().fold(0u64, |nulls, (i, &k)| nulls | u64::from(is_null(k)) << i);
         let mut hash = aggk_hash1(nulls);
         for (_, &k) in kidx.iter().enumerate().filter(|(i, _)| nulls >> i & 1 == 0) {
-            let v = view(k);
+            let Some(v) = view(k) else { continue };
             let of_key = if is_generated(k) {
                 u64::from(crate::host::sift_agg_genkeys_vec_hash(g.gkeys, k, v.raw(), row as u16))
             } else if matches!(v.ty(), SVEC_STRVIEW | SVEC_DICT32) {
@@ -254,8 +251,8 @@ pub unsafe fn sift_rs_group_rows_split(
             .cast::<SpilledRows>()
             .as_mut()
             .ok_or_else(|| SiftError::invariant("a frozen group has no spilled rows"))?;
-        let keys = opt_slice(keyvec, (&*g.spec).keys.len());
-        let arguments = opt_slice(argvec, sift_r3_rw_spec_nvec(&*g.spec));
+        let keys = opt_slice(keyvec.cast::<Option<&CSiftVec>>(), (&*g.spec).keys.len());
+        let arguments = opt_slice(argvec.cast::<Option<&CSiftVec>>(), sift_r3_rw_spec_nvec(&*g.spec));
         let hashes = match source {
             Some(GroupHashes::Inline) => &g.hash[..usize::from(n)],
             Some(GroupHashes::Wide) => opt_slice(g.wb.hash, usize::from(n)),
@@ -280,7 +277,7 @@ pub unsafe fn sift_rs_group_rows_split(
                 Some(&hash) if g.gkeys.is_null() => hash,
                 _ => rows_key_hash(g, set, keys, row),
             };
-            rows.put(set_index, keys.iter().chain(arguments), row, hash)?;
+            rows.put(set_index, keys.iter().chain(arguments).copied(), row, hash)?;
         }
         Ok(kept)
     }

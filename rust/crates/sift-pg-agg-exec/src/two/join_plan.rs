@@ -47,7 +47,7 @@ pub fn two_fold_pair(
                 return Ok(());
             }
         }
-        super::fold::sift_rs_two_fold_cell(fold, cell_p.cast(), sp_p.cast())
+        super::fold::sift_rs_two_fold_cell(fold, cell, sp)
     }
 }
 struct TwoSpillEmit<'a> {
@@ -228,10 +228,10 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
         let dk0 = *st.dim_kind;
         if st.ndims == 1 && (dk0 == TWO_DIM_INNER || dk0 == TWO_DIM_SPINE_LEFT) {
             let hash = super::hash::two_hash_new(
-                list_nth_ptr(st.dims.cast::<PgList>().as_ref(), 0).cast(),
-                list_nth_ptr(custom_ps.cast::<PgList>().as_ref(), 0).cast(),
-                st.hash_cx,
-                st.gcx,
+                list_nth_ptr(st.dims.cast::<PgList>().as_ref(), 0).cast::<PgList>().as_mut(),
+                &mut *list_nth_ptr(custom_ps.cast::<PgList>().as_ref(), 0).cast(),
+                &*st.hash_cx,
+                &mut *st.gcx,
                 true,
             )?;
             let res = two_fold_hashed(st_ptr, fold, &mut *hash);
@@ -246,7 +246,13 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
                 .zip(crate::abi::pg_leaves::list_iter_ptr::<u8>(custom_ps.cast())))
             .take(nd)
             {
-                hashes.push(&mut *super::hash::two_hash_new(dm.cast(), cp.cast(), st.hash_cx, st.gcx, false)?);
+                hashes.push(&mut *super::hash::two_hash_new(
+                    dm.cast::<PgList>().as_mut(),
+                    &mut *cp.cast(),
+                    &*st.hash_cx,
+                    &mut *st.gcx,
+                    false,
+                )?);
             }
             if hashes.len() != nd {
                 return Err(SiftError::invariant("missing dimension hash table"));
@@ -263,9 +269,15 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
             }
             for (i, arm) in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()).enumerate() {
                 let i = i as i32;
-                let disj = pg_bms_is_member(i, st.disjoint_arms);
+                let disj = pg_bms_is_member(i, st.disjoint_arms.as_ref());
                 let afold = if disj {
-                    let new_fold = super::direct::new_fold(&*st.spec, st.inputs, st.fold_cx, st.gcx, scan_desc.cast())?;
+                    let new_fold = super::direct::new_fold(
+                        &*st.spec,
+                        st.inputs.as_mut(),
+                        st.fold_cx.as_mut(),
+                        &mut *st.gcx,
+                        scan_desc.cast::<sift_abi::PgTupleDesc>().as_mut(),
+                    )?;
                     &mut *new_fold
                 } else {
                     &mut *fold
@@ -559,11 +571,10 @@ pub(super) fn partition_cohorts(
     cohort_of: &mut [c_int],
     cohort_sz: &mut [c_int],
 ) -> Result<usize, SiftError> {
-    let eligible_p = eligible.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let mut elig = vec![false; ists.len()];
         for &a in order {
-            if !pg_bms_is_member(a, eligible_p) {
+            if !pg_bms_is_member(a, eligible) {
                 continue;
             }
             let mut eligible_value = false;

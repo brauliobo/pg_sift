@@ -76,21 +76,16 @@ pub(super) fn unique_keys(
     expressions: Option<&PgList>,
     collations: &mut [u32],
 ) -> Result<bool, SiftError> {
-    let expressions = expressions.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
-    unsafe {
-        Ok(c_try(|| {
-            crate::two::direct::sift_two_hash_unique_for_exprs(hash, expressions.cast(), collations.as_mut_ptr().cast())
-        })?)
-    }
+    unsafe { Ok(c_try(|| crate::two::direct::sift_two_hash_unique_for_exprs(hash, expressions, collations))?) }
 }
-pub(super) unsafe fn preaggregate(
+pub(super) fn preaggregate(
     state: super::abi::TwoState<'_>,
-    estate: *mut sift_abi::PgExecutorState,
-    subplan: *mut u8,
-    custom_scan: *mut u8,
-    inner_state: *mut u8,
+    estate: &mut sift_abi::PgExecutorState,
+    mut subplan: Option<&mut sift_pg_base::sys::pg::SubqueryScanState>,
+    custom_scan: &mut sift_abi::PgCustomScanState,
+    inner_state: &mut sift_abi::handles::SiftAggState,
     outer_spec: &CSiftAggSpec,
-    pl: *const sift_pg_base::sys::pg::Plan,
+    pl: &sift_pg_base::sys::pg::Plan,
     mut hash: Option<&mut crate::two::hash::CTwoHash>,
     fold: &mut crate::two::fold::TwoFold,
     allow_bail: bool,
@@ -98,10 +93,11 @@ pub(super) unsafe fn preaggregate(
     unsafe {
         let mut completed: bool;
         let st_p = state_tail(state);
-        let es_info = fast_estate(&*estate.cast());
+        let es_info = fast_estate(&*ptr::from_mut(estate).cast());
         let snap = u64_p::<c_void>(es_info[0]);
-        let (sub, css) = (subplan, custom_scan);
-        let ist = agg_state_tail(inner_state.cast());
+        let css = ptr::from_mut(custom_scan);
+        let ist_p = ptr::from_mut(inner_state);
+        let ist = agg_state_tail(ist_p.cast());
         let os = outer_spec;
         let gr0 = ist.stats.grans_preagg;
         let css_i = fast_scan(&*css.cast());
@@ -161,7 +157,7 @@ pub(super) unsafe fn preaggregate(
                     f(
                         os,
                         fg.cast(),
-                        pl.cast(),
+                        ptr::from_ref(pl).cast(),
                         src.spec,
                         ig,
                         src.heap.cast(),
@@ -187,7 +183,7 @@ pub(super) unsafe fn preaggregate(
                         }
                         c_try(|| {
                             sift_two_run_raw(
-                                inner_state.cast(),
+                                ist_p.cast(),
                                 core::ptr::from_mut(src).cast(),
                                 ig.cast(),
                                 keys.cast(),
@@ -202,8 +198,8 @@ pub(super) unsafe fn preaggregate(
                     c_try(|| {
                         crate::two::exec::sift_two_drain_inner_group(
                             state,
-                            sub.cast::<sift_pg_base::sys::pg::SubqueryScanState>().as_mut(),
-                            &mut *css.cast(),
+                            subplan.as_deref_mut(),
+                            &mut *css,
                             &mut *ig,
                             hash.as_deref_mut(),
                             fold,
@@ -234,36 +230,38 @@ pub(super) unsafe fn preaggregate(
         Ok(completed)
     }
 }
-pub(super) unsafe fn stream_can_add(
-    remaining: *mut u8,
-    ids: *mut PgList,
-    arm: *mut u8,
-    group_context: *mut sift_abi::HostMemCtx,
+pub(super) fn stream_can_add(
+    remaining: Option<&mut PgList>,
+    ids: Option<&mut PgList>,
+    arm: Option<&PlanState>,
+    group_context: Option<&mut sift_abi::HostMemCtx>,
     arm_id: i64,
 ) -> Result<bool, SiftError> {
+    let remaining = remaining.map_or(ptr::null_mut(), ptr::from_mut);
+    let ids = ids.map_or(ptr::null_mut(), ptr::from_mut);
+    let arm_p = arm.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
+    let group_context = group_context.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        let raises =
-            c_try(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm.cast::<PlanState>().as_ref()))?;
-        Ok(!raises
-            && c_try(|| sift_two_stream_can_add(remaining.cast(), ids, arm.cast(), arm_id as c_int, group_context))?)
+        let raises = c_try(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm))?;
+        Ok(!raises && c_try(|| sift_two_stream_can_add(remaining, ids, arm_p, arm_id as c_int, group_context))?)
     }
 }
-pub(super) unsafe fn scope_level(
+pub(super) fn scope_level(
     state: super::abi::TwoState<'_>,
-    estate: *mut sift_abi::PgExecutorState,
-    inner_state: *mut u8,
-    custom_scan: *mut u8,
+    estate: &sift_abi::PgExecutorState,
+    inner_state: &mut sift_abi::handles::SiftAggState,
+    custom_scan: &mut sift_abi::PgCustomScanState,
     outer_spec: &CSiftAggSpec,
     active_group: &mut CSiftAggGroup,
-    plan: *const u8,
+    plan: &sift_pg_base::sys::pg::Plan,
     hash: Option<&mut crate::two::hash::CTwoHash>,
-    arm: *mut PlanState,
+    arm: Option<&mut PlanState>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut used_scope: bool;
         let st_p = state_tail(state);
-        let ist = agg_state_tail(inner_state.cast());
-        let css = custom_scan;
+        let ist = agg_state_tail(ptr::from_mut(inner_state).cast());
+        let css = ptr::from_mut(custom_scan);
         used_scope = false;
         if ist.nsources != 1 || (*ist.spec).route.is_null() {
             return Ok(used_scope);
@@ -277,8 +275,8 @@ pub(super) unsafe fn scope_level(
         if src.nrt > 0 {
             c_try(|| ExecIndexEvalRuntimeKeys(u64_p(css_i[3]), src.rtkeys.cast(), src.nrt))?;
         }
-        let es_info = fast_estate(&*estate.cast());
-        let arm_desc = c_try(|| ExecGetResultType(arm))?;
+        let es_info = fast_estate(&*ptr::from_ref(estate).cast());
+        let arm_desc = c_try(|| ExecGetResultType(arm.map_or(ptr::null_mut(), ptr::from_mut)))?;
         let mut delta = false;
         let f: unsafe extern "C" fn(
             *const CSiftAggSpec,
@@ -301,7 +299,7 @@ pub(super) unsafe fn scope_level(
             f(
                 outer_spec,
                 active_group,
-                plan,
+                ptr::from_ref(plan).cast(),
                 src.spec,
                 ps.cast(),
                 src.heap.cast(),
@@ -337,30 +335,35 @@ pub(super) fn detach_arm(inner_state: &mut sift_abi::handles::SiftAggState) -> R
         Ok(())
     }
 }
-pub(super) unsafe fn run_stream(
+pub(super) fn run_stream(
     state: super::abi::TwoState<'_>,
-    remaining: *mut u8,
-    ids: *mut PgList,
-    dimension: *mut u8,
-    hash: *mut u8,
-    fold: *mut u8,
+    remaining: Option<&mut PgList>,
+    ids: Option<&mut PgList>,
+    dimension: Option<&mut PgList>,
+    hash: Option<&mut crate::two::hash::CTwoHash>,
+    fold: Option<&mut crate::two::fold::TwoFold>,
 ) -> Result<*mut u8, SiftError> {
+    let arms = remaining.map_or(ptr::null_mut(), ptr::from_mut);
+    let arm_ids = ids.map_or(ptr::null_mut(), ptr::from_mut);
+    let dim = dimension.map_or(ptr::null_mut(), ptr::from_mut);
+    let hash = hash.map_or(ptr::null_mut(), ptr::from_mut);
+    let cov = fold.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let st_p = state_tail(state);
         let css_i = fast_scan(&*state.as_ptr().cast());
         let slot = &*u64_p::<sift_abi::HostSlot>(css_i[1]);
         let desc = sift_pg_sys::pg_slot_desc(slot.as_ptr().cast()).cast::<c_void>();
-        let (spec, inputs, arms, arm_ids, dim) = (st_p.spec, st_p.inputs, remaining, ids, dimension);
-        let (fcx, hcx, gcx, hash, cov) = (st_p.fold_cx, st_p.hash_cx, st_p.gcx.cast(), hash, fold);
+        let (spec, inputs) = (st_p.spec, st_p.inputs);
+        let (fcx, hcx, gcx) = (st_p.fold_cx, st_p.hash_cx, st_p.gcx.cast());
         let streamed = &raw mut st_p.streamed;
         Ok(c_try(|| {
             if cov.is_null() {
                 sift_two_stream(
                     spec,
                     inputs,
-                    arms.cast(),
+                    arms,
                     arm_ids,
-                    dim.cast(),
+                    dim,
                     ptr::null_mut(),
                     fcx,
                     hcx,
@@ -373,9 +376,9 @@ pub(super) unsafe fn run_stream(
                 sift_two_stream_cov(
                     spec,
                     inputs,
-                    arms.cast(),
+                    arms,
                     arm_ids,
-                    dim.cast(),
+                    dim,
                     ptr::null_mut(),
                     fcx,
                     hcx,

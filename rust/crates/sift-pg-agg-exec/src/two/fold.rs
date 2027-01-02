@@ -137,31 +137,6 @@ fn direct_keeps(inp: &TwoDirectInput, values: *const usize, nulls: *const bool) 
     }
     !inp.any
 }
-#[inline]
-pub unsafe fn sift_two_fold_direct_value(
-    inputs: *const TwoDirectInput,
-    input: c_int,
-    values: *const usize,
-    nulls: *const bool,
-    out: *mut usize,
-) -> bool {
-    unsafe {
-        let inp = &*inputs.add(input as usize);
-        if inp.has_var {
-            let k = (inp.varattno - 1) as usize;
-            if *nulls.add(k) || !direct_keeps(inp, values, nulls) {
-                return false;
-            }
-            *out = *values.add(k);
-            return true;
-        }
-        if inp.otherwise_null || !direct_keeps(inp, values, nulls) {
-            return false;
-        }
-        *out = inp.otherwise_val;
-        true
-    }
-}
 fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
         match inp.vtype as u32 {
@@ -273,28 +248,28 @@ pub unsafe fn sift_two_fold_partials(f: &mut TwoFold, disjoint: u32) {
         (*g.cast::<CSiftAggGroup>()).dist_count_pieces = disjoint as u64;
     }
 }
-unsafe fn eval_spine_slot(
+fn eval_spine_slot(
     f: &mut TwoFold,
     inp: &TwoDirectInput,
     idx: usize,
-    spine: *mut c_void,
+    spine: Option<&sift_abi::HostSlot>,
     reset_ecxt: bool,
 ) -> Result<(usize, bool), sift_host::SiftError> {
+    let Some(spine) = spine else {
+        return Ok((0, false));
+    };
     unsafe {
-        if spine.is_null() {
-            return Ok((0, false));
-        }
         let (mut d, mut isnull) = (0usize, true);
         if inp.spine_expr {
             (d, isnull) = eval_fold_expr(
                 &*f.econtext,
                 None,
-                if reset_ecxt { spine.cast::<sift_abi::HostSlot>().as_ref() } else { None },
+                reset_ecxt.then_some(spine),
                 &mut *(*f.inp.add(idx)).expr.cast(),
                 reset_ecxt,
             )?;
         } else if inp.has_var && inp.varno == pg_layout().outer_var {
-            (d, isnull) = sift_r3_tf_slot_getattr(&*spine.cast::<sift_abi::HostSlot>(), inp.varattno)?;
+            (d, isnull) = sift_r3_tf_slot_getattr(spine, inp.varattno)?;
         }
         Ok((d, !isnull))
     }
@@ -312,7 +287,8 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
                 let inp = &*inputs.add(input as usize);
-                let (mut d, mut nonnull) = eval_spine_slot(&mut *f, inp, input as usize, spine, true)?;
+                let (mut d, mut nonnull) =
+                    eval_spine_slot(&mut *f, inp, input as usize, spine.cast::<sift_abi::HostSlot>().as_ref(), true)?;
                 if !nonnull && !inp.otherwise_node.is_null() {
                     d = inp.otherwise_val;
                     nonnull = !inp.otherwise_null;
@@ -385,7 +361,8 @@ pub unsafe fn sift_rs_two_fold_values(
         crate::common::status(
             fold_row_in_bcx(f, |f, i| {
                 let inp = &*inputs.add(i);
-                let (mut d, nonnull) = eval_spine_slot(&mut *f, inp, i, spine, false)?;
+                let (mut d, nonnull) =
+                    eval_spine_slot(&mut *f, inp, i, spine.cast::<sift_abi::HostSlot>().as_ref(), false)?;
                 let mut isnull = !nonnull;
                 if isnull
                     && inp.has_var
@@ -407,25 +384,21 @@ pub unsafe fn sift_rs_two_fold_values(
         )
     }
 }
-pub(crate) unsafe fn two_fold_cell(f: &mut TwoFold, cell: *mut u8, spine: *mut u8) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        fold_row_in_bcx(f, |f, i| {
-            eval_fold_expr(
-                &*f.econtext,
-                cell.cast::<sift_abi::HostSlot>().as_ref(),
-                spine.cast::<sift_abi::HostSlot>().as_ref(),
-                &mut *(*f.inp.add(i)).expr.cast(),
-                false,
-            )
-        })
-    }
-}
-pub unsafe fn sift_rs_two_fold_cell(
+pub(crate) fn two_fold_cell(
     f: &mut TwoFold,
-    cell: *mut c_void,
-    spine: *mut c_void,
+    cell: Option<&sift_abi::HostSlot>,
+    spine: Option<&sift_abi::HostSlot>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { two_fold_cell(f, cell.cast(), spine.cast()) }
+    fold_row_in_bcx(f, |f, i| unsafe {
+        eval_fold_expr(&*f.econtext, cell, spine, &mut *(*f.inp.add(i)).expr.cast(), false)
+    })
+}
+pub fn sift_rs_two_fold_cell(
+    f: &mut TwoFold,
+    cell: Option<&sift_abi::HostSlot>,
+    spine: Option<&sift_abi::HostSlot>,
+) -> Result<(), sift_host::SiftError> {
+    two_fold_cell(f, cell, spine)
 }
 pub fn sift_rs_two_fold_finish(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
     flush_fold(f)?;
@@ -471,26 +444,26 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
         Ok(())
     }
 }
-pub(crate) unsafe fn two_fold_arm(
+pub(crate) fn two_fold_arm(
     fold: &mut TwoFold,
-    arm: *mut c_void,
+    arm: &mut sift_pg_base::sys::pg::PlanState,
     mut hash: Option<&mut super::hash::CTwoHash>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         loop {
-            let Some(cell) = sift_r3_th_exec_proc_node(&mut *arm.cast())? else { return Ok(()) };
-            let cell = cell.as_ptr();
+            let Some(cell) = sift_r3_th_exec_proc_node(arm)? else { return Ok(()) };
+            let cell_r = &*cell.as_ptr();
             if let Some(hash) = hash.as_deref_mut() {
-                crate::two::hash::two_hash_probe(hash, cell.cast())?;
+                crate::two::hash::two_hash_probe(hash, cell.as_ptr())?;
                 loop {
                     let spine = crate::two::hash::two_hash_next(hash)?;
                     if spine.is_null() {
                         break;
                     }
-                    two_fold_cell(fold, cell.cast(), spine.cast())?;
+                    two_fold_cell(fold, Some(cell_r), spine.cast::<sift_abi::HostSlot>().as_ref())?;
                 }
             } else {
-                two_fold_cell(fold, cell.cast(), ptr::null_mut())?;
+                two_fold_cell(fold, Some(cell_r), None)?;
             }
         }
     }
@@ -501,7 +474,7 @@ pub unsafe fn sift_rs_two_fold_arm(
     hash: Option<&mut super::hash::CTwoHash>,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::common::status(two_fold_arm(fold, arm, hash), err) }
+    unsafe { crate::common::status(two_fold_arm(fold, &mut *arm.cast(), hash), err) }
 }
 pub extern "C" fn sift_two_fold_add_dist_pieces(f: Option<&mut TwoFold>, rewrite_ids: u64) {
     if let Some(f) = f

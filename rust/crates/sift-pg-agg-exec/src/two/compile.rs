@@ -115,7 +115,7 @@ fn add_arm(t: &mut CTwoPlan, rel: &mut sift_abi::HostRelOptInfo, vars: Option<&P
             }
             cols = {
                 let target_expr = tle_target_expr;
-                pg_lappend(cols, target_expr.cast())
+                pg_lappend(cols.as_mut(), target_expr.cast())
             }?;
         }
         let scan_path = super::ops::subquery_path(
@@ -152,10 +152,10 @@ fn collect_arms(
 ) -> Result<bool, SiftError> {
     let parent_vars_p = parent_vars.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
-        if pg_bms_is_member(parent_rti as c_int, *visited) {
+        if pg_bms_is_member(parent_rti as c_int, (*visited).as_ref()) {
             return refused(t, AGG_REFUSE_TWO_ARMS, "the UNION ALL arms contain a cycle");
         }
-        *visited = pg_bms_add_member(*visited, parent_rti as c_int)?;
+        *visited = pg_bms_add_member((*visited).as_mut(), parent_rti as c_int)?;
         let mut arl = core::ptr::null_mut();
         crate::guard::call_host(|_| pg::sift_two_pg_append_list(t.root.cast(), &mut arl))?;
         let mut found = false;
@@ -227,7 +227,7 @@ pub fn arms_of(t: &mut CTwoPlan) -> Result<bool, SiftError> {
         let mut visited = ptr::null_mut();
         let found = collect_arms(t, t.srti, None, &mut visited)?;
 
-        pg_bms_free(visited);
+        pg_bms_free(visited.as_mut());
         Ok(found && t.candidate)
     }
 }
@@ -235,11 +235,11 @@ fn input_of(t: &mut CTwoPlan, e: Option<&sift_abi::PgNode>) -> Result<c_int, Sif
     unsafe {
         let e2 = two_phvs(e, t)?;
         for (i, inp) in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.inputs.cast()).enumerate() {
-            if pg_equal(inp, e2.cast_const().cast())? {
+            if pg_equal(inp.cast::<sift_abi::PgNode>().as_ref(), e2.cast::<sift_abi::PgNode>().as_ref())? {
                 return Ok((i + 1) as i32);
             }
         }
-        t.inputs = pg_lappend(t.inputs, e2.cast())?;
+        t.inputs = pg_lappend(t.inputs.as_mut(), e2.cast())?;
         Ok(list_len(t.inputs.cast::<PgList>().as_ref()))
     }
 }
@@ -263,7 +263,7 @@ fn cell_expr_ok(t: &mut CTwoPlan, e: Option<&sift_abi::PgNode>) -> Result<bool, 
 fn input_col(t: &mut CTwoPlan, e: Option<&sift_abi::PgNode>) -> Result<CSiftAggCol, SiftError> {
     unsafe {
         let e2 = two_phvs(e, t)?;
-        let (_, typid, _, collid) = pg_expr_type_info(e2.cast_const().cast())?;
+        let (_, typid, _, collid) = pg_expr_type_info(e2.cast::<sift_abi::PgNode>().as_ref())?;
         let native = crate::host::sift_agg_type_native(typid);
         let attno = input_of(t, e2.cast::<sift_abi::PgNode>().as_ref())?;
         let mut col: CSiftAggCol = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -315,12 +315,12 @@ pub fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
                 let nf = sift_pg_base::sys::pg_sgc_nulls_first(sgc.cast());
                 let sortop = sift_pg_base::sys::pg_sgc_sortop(sgc.cast());
                 t.sorted &= sortop != 0;
-                let (_, _, _, coll) = pg_expr_type_info(e)?;
-                let mut item = pg_lappend_int(ptr::null_mut(), (*t.spec).keys.count())?;
-                item = pg_lappend_int(item, sortop as c_int)?;
-                item = pg_lappend_int(item, coll as c_int)?;
-                item = pg_lappend_int(item, c_int::from(nf))?;
-                t.sort = (pg_lappend(t.sort.cast(), item.cast())?).cast();
+                let (_, _, _, coll) = pg_expr_type_info(e.cast::<sift_abi::PgNode>().as_ref())?;
+                let mut item = pg_lappend_int(None, (*t.spec).keys.count())?;
+                item = pg_lappend_int(item.as_mut(), sortop as c_int)?;
+                item = pg_lappend_int(item.as_mut(), coll as c_int)?;
+                item = pg_lappend_int(item.as_mut(), c_int::from(nf))?;
+                t.sort = pg_lappend(t.sort.as_mut(), item.cast())?;
             }
         }
 
@@ -425,7 +425,7 @@ fn compile_agg(t: &mut CTwoPlan, a: &sift_abi::PgNode) -> Result<bool, SiftError
         let input_kind = agg_arg_input_kind;
         g.kind = input_kind as u32;
         if !arg.is_null() {
-            let (_, _, _, coll) = pg_expr_type_info(arg.cast())?;
+            let (_, _, _, coll) = pg_expr_type_info(arg.cast::<sift_abi::PgNode>().as_ref())?;
             if !cell_expr_ok(t, arg.cast::<sift_abi::PgNode>().as_ref())? {
                 return Ok(false);
             }
@@ -487,7 +487,7 @@ pub fn compile_aggs(t: &mut CTwoPlan, exprs: Option<&PgList>) -> Result<bool, Si
             if (nt == t_aggref || nt == t_gfunc)
                 && !pg_list_member(aggs.cast::<PgList>().as_ref(), n.cast::<sift_abi::PgNode>().as_ref())?
             {
-                aggs = pg_lappend(aggs.cast(), n)?.cast();
+                aggs = pg_lappend(aggs.cast::<PgList>().as_mut(), n)?.cast();
             }
         }
         let na = list_len(aggs.cast::<PgList>().as_ref());
@@ -496,7 +496,7 @@ pub fn compile_aggs(t: &mut CTwoPlan, exprs: Option<&PgList>) -> Result<bool, Si
             let mut in_tl = false;
             for te in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.scan_tlist.cast()) {
                 let target_expr = sift_pg_base::sys::pg_tle_expr(te.cast());
-                if pg_equal(target_expr.cast(), n)? {
+                if pg_equal(target_expr.cast::<sift_abi::PgNode>().as_ref(), n.cast::<sift_abi::PgNode>().as_ref())? {
                     in_tl = true;
                     break;
                 }

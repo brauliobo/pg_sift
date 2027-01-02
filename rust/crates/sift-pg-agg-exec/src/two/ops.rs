@@ -513,15 +513,15 @@ pub(super) fn fold_cost(
         ))
     }
 }
-pub(super) unsafe fn build_path(
+pub(super) fn build_path(
     t: &CTwoPlan,
-    output_rel: *mut c_void,
-    having: *mut c_void,
-    arms: *mut PgList,
-    spine: *mut c_void,
-    dims: *mut PgList,
-    arm_ids: *mut PgList,
-    stored_arms: *mut PgList,
+    output_rel: &mut sift_abi::HostRelOptInfo,
+    having: Option<&PgList>,
+    arms: Option<&mut PgList>,
+    spine: Option<&mut sift_abi::PgNode>,
+    dims: Option<&mut PgList>,
+    arm_ids: Option<&mut PgList>,
+    stored_arms: Option<&mut PgList>,
     startup: f64,
     total: f64,
     groups: f64,
@@ -529,6 +529,12 @@ pub(super) unsafe fn build_path(
     sorted: bool,
     parallel_safe: bool,
 ) -> Result<*mut c_void, SiftError> {
+    let having = having.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast());
+    let arms = arms.map_or(ptr::null_mut(), ptr::from_mut);
+    let spine = spine.map_or(ptr::null_mut(), |p| ptr::from_mut(p).cast());
+    let dims = dims.map_or(ptr::null_mut(), ptr::from_mut);
+    let arm_ids = arm_ids.map_or(ptr::null_mut(), ptr::from_mut);
+    let stored_arms = stored_arms.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         use crate::abi::pg_leaves::{node_fields, u64_p};
         use crate::abi::pg_sys::lappend;
@@ -552,7 +558,7 @@ pub(super) unsafe fn build_path(
         })?;
         let cp = c_try(|| {
             crate::host::sift_agg_make_path(
-                output_rel.cast(),
+                output_rel,
                 (&raw const sift_agg_two_path_methods).cast(),
                 startup,
                 total,

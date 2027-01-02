@@ -102,7 +102,8 @@ fn new_spill_set(h: &CTwoHash) -> Result<*mut c_void, SiftError> {
     Ok(cx.own(SpillPartitions::new(h.nparts)?)?.as_opaque())
 }
 /// Moves the records out of the hash. `None` when it has none, or gave them away before.
-pub(super) unsafe fn take_spill_set(set: *mut c_void) -> Option<SpillPartitions> {
+pub(super) fn take_spill_set(set: Option<&mut c_void>) -> Option<SpillPartitions> {
+    let set = set.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe { PgOwned::<SpillPartitions>::from_opaque(set) }.ok()?.take()
 }
 /// Writes the record of a cell or of a row of the spine to the partition of its hash.
@@ -146,29 +147,26 @@ fn spill_begin(
     }
     Ok(())
 }
-pub(crate) unsafe fn two_hash_new(
-    dim: *mut PgList,
-    ps: *mut sift_pg_base::sys::pg::PlanState,
-    econtext: *mut sift_abi::PgExprContext,
-    cx: *mut HostMemCtx,
+pub(crate) fn two_hash_new(
+    dim: Option<&mut PgList>,
+    ps: &mut sift_pg_base::sys::pg::PlanState,
+    econtext: &sift_abi::PgExprContext,
+    cx: &mut HostMemCtx,
     allow_spill: bool,
 ) -> Result<*mut CTwoHash, SiftError> {
+    let dim = dim.map_or(ptr::null_mut(), ptr::from_mut);
+    let ps_p = ptr::from_mut(ps);
+    let cx_p = ptr::from_mut(cx);
     unsafe {
-        let h_ptr = pg_alloc_bytes(cx, size_of::<CTwoHash>(), 8, true)?.cast::<CTwoHash>();
+        let h_ptr = pg_alloc_bytes(cx_p, size_of::<CTwoHash>(), 8, true)?.cast::<CTwoHash>();
         (*h_ptr).allow_spill = allow_spill;
-        (*h_ptr).cx = cx;
-        sift_r3_th_init_pg(
-            sift_pg_base::pg::borrow::PgListRef::from_raw(dim.cast()),
-            &mut *ps,
-            &*econtext,
-            &*cx,
-            &mut *h_ptr,
-        )?;
+        (*h_ptr).cx = cx_p;
+        sift_r3_th_init_pg(sift_pg_base::pg::borrow::PgListRef::from_raw(dim.cast()), ps, econtext, cx, &mut *h_ptr)?;
         let mut cap = 64i64;
         (*h_ptr).row = pg_alloc_bytes((*h_ptr).rows_cx, (cap as usize) * size_of::<HashRow>(), 8, false)?.cast();
         let budget = (*h_ptr).budget;
         loop {
-            let Some(slot) = sift_r3_th_exec_proc_node(&mut *ps)? else { break };
+            let Some(slot) = sift_r3_th_exec_proc_node(ps)? else { break };
             check_interrupts()?;
             let step = (|| -> Result<(), SiftError> {
                 let Some((hash, tmp_tup, tlen, row_bytes)) = sift_r3_th_eval_spine_row(&mut *h_ptr, slot)? else {
@@ -179,7 +177,7 @@ pub(crate) unsafe fn two_hash_new(
                     && (*h_ptr).spill.is_null()
                     && ((*h_ptr).bytes as u64) + (row_bytes as u64) + (grow as u64) > budget
                 {
-                    spill_begin(&mut *h_ptr, budget, ps.as_ref())?;
+                    spill_begin(&mut *h_ptr, budget, ps_p.as_ref())?;
                 }
                 if !(*h_ptr).spill.is_null() {
                     let tmp_row = HashRow {
@@ -225,7 +223,12 @@ pub unsafe fn sift_rs_two_hash_new(
     out: *mut *mut CTwoHash,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::common::status(two_hash_new(dim, ps, econtext, cx, allow_spill).map(|h| *out = h), err) }
+    unsafe {
+        crate::common::status(
+            two_hash_new(dim.as_mut(), &mut *ps, &*econtext, &mut *cx, allow_spill).map(|h| *out = h),
+            err,
+        )
+    }
 }
 pub unsafe fn two_hash_probe(h: &mut CTwoHash, cell: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {
@@ -358,7 +361,7 @@ pub unsafe fn sift_two_hash_row_at(
 }
 pub fn sift_two_hash_close(h: &mut CTwoHash) {
     unsafe {
-        drop([take_spill_set(h.spill), take_spill_set(h.cell_spill)]);
+        drop([take_spill_set(h.spill.as_mut()), take_spill_set(h.cell_spill.as_mut())]);
         if !h.record.is_null() {
             sift_host_free(h.record);
         }

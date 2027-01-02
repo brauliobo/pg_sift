@@ -161,16 +161,12 @@ pub fn state_tail<'a>(st: TwoState<'a>) -> &'a mut CTwoStateTail {
 fn root_call(op: u32, a: u64, b: u64, c: u64) -> Result<u64, SiftError> {
     Ok(crate::host::root_pg_call(op, a, b, c)?[0])
 }
-pub unsafe fn pg_lappend(l: *mut PgList, datum: *mut u8) -> Result<*mut PgList, SiftError> {
-    Ok(crate::abi::pg_leaves::u64_p(root_call(
-        AstBridgeOp::ListAppend as u32,
-        l as usize as u64,
-        datum as usize as u64,
-        0,
-    )?))
+pub fn pg_lappend(l: Option<&mut PgList>, datum: *mut u8) -> Result<*mut PgList, SiftError> {
+    let l = l.map_or(0, |p| ptr::from_mut(p) as usize as u64);
+    Ok(crate::abi::pg_leaves::u64_p(root_call(AstBridgeOp::ListAppend as u32, l, datum as usize as u64, 0)?))
 }
-pub unsafe fn pg_lappend_int(l: *mut PgList, val: c_int) -> Result<*mut PgList, SiftError> {
-    super::ops::append_int(unsafe { l.as_mut() }, val)
+pub fn pg_lappend_int(l: Option<&mut PgList>, val: c_int) -> Result<*mut PgList, SiftError> {
+    super::ops::append_int(l, val)
 }
 pub fn pg_lappend_oid(l: Option<&mut PgList>, val: u32) -> Result<*mut PgList, SiftError> {
     super::ops::append_oid(l, val)
@@ -184,9 +180,9 @@ pub fn pg_list_concat(a: Option<&PgList>, b: Option<&PgList>) -> Result<*mut PgL
     let b = b.map_or(0, |p| ptr::from_ref(p) as usize as u64);
     Ok(crate::abi::pg_leaves::u64_p(root_call(AstBridgeOp::ListConcat as u32, a, b, 0)?))
 }
-pub unsafe fn pg_list_free(l: *mut PgList) {
-    if !l.is_null() {
-        pg_bms_call(AstBridgeOp::ListFree, l as usize as u64, 0, 0, 0);
+pub fn pg_list_free(l: Option<&mut PgList>) {
+    if let Some(l) = l {
+        pg_bms_call(AstBridgeOp::ListFree, ptr::from_mut(l) as usize as u64, 0, 0, 0);
     }
 }
 pub fn pg_list_member(l: Option<&PgList>, datum: Option<&sift_abi::PgNode>) -> Result<bool, SiftError> {
@@ -200,20 +196,23 @@ fn pg_bms_call(op: AstBridgeOp, a: u64, b: u64, sub: u64, def: u64) -> u64 {
         })
     }
 }
-pub unsafe fn pg_bms_is_member(x: c_int, a: *const PgBitmapset) -> bool {
-    !a.is_null()
-        && pg_bms_call(
-            AstBridgeOp::BmsOp,
-            x as i64 as u64,
-            a as usize as u64,
-            crate::shared::plan::bridge_ast::BMS_IS_MEMBER,
-            0,
-        ) != 0
+pub fn pg_bms_is_member(x: c_int, a: Option<&PgBitmapset>) -> bool {
+    let Some(a) = a else {
+        return false;
+    };
+    pg_bms_call(
+        AstBridgeOp::BmsOp,
+        x as i64 as u64,
+        ptr::from_ref(a) as usize as u64,
+        crate::shared::plan::bridge_ast::BMS_IS_MEMBER,
+        0,
+    ) != 0
 }
-pub unsafe fn pg_bms_add_member(a: *mut PgBitmapset, x: c_int) -> Result<*mut PgBitmapset, SiftError> {
+pub fn pg_bms_add_member(a: Option<&mut PgBitmapset>, x: c_int) -> Result<*mut PgBitmapset, SiftError> {
+    let a = a.map_or(0, |p| ptr::from_mut(p) as usize as u64);
     Ok(crate::abi::pg_leaves::u64_p(root_call(
         AstBridgeOp::BmsOp as u32,
-        a as usize as u64,
+        a,
         x as i64 as u64,
         crate::shared::plan::bridge_ast::BMS_ADD_MEMBER,
     )?))
@@ -222,36 +221,51 @@ pub fn pg_bms_del_member(members: Option<&mut PgBitmapset>, member: c_int) -> Re
     let members = members.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe { crate::abi::pg_leaves::c_try(|| crate::shared::externs::bms_del_member(members, member)) }
 }
-pub unsafe fn pg_bms_num_members(a: *const PgBitmapset) -> c_int {
-    if a.is_null() {
+pub fn pg_bms_num_members(a: Option<&PgBitmapset>) -> c_int {
+    let Some(a) = a else {
         return 0;
-    }
-    pg_bms_call(AstBridgeOp::BmsOp, a as usize as u64, 0, crate::shared::plan::bridge_ast::BMS_NUM_MEMBERS, 0) as i32
+    };
+    pg_bms_call(
+        AstBridgeOp::BmsOp,
+        ptr::from_ref(a) as usize as u64,
+        0,
+        crate::shared::plan::bridge_ast::BMS_NUM_MEMBERS,
+        0,
+    ) as i32
 }
-pub unsafe fn pg_bms_next_member(a: *const PgBitmapset, prev: c_int) -> c_int {
-    if a.is_null() {
+pub fn pg_bms_next_member(a: Option<&PgBitmapset>, prev: c_int) -> c_int {
+    let Some(a) = a else {
         return -2;
-    }
-    pg_bms_call(AstBridgeOp::BmsNext, a as usize as u64, prev as i64 as u64, 0, (-2i64) as u64) as i64 as i32
+    };
+    pg_bms_call(AstBridgeOp::BmsNext, ptr::from_ref(a) as usize as u64, prev as i64 as u64, 0, (-2i64) as u64) as i64
+        as i32
 }
 pub fn pg_bms_is_subset(a: Option<&PgBitmapset>, b: Option<&PgBitmapset>) -> bool {
     let a = a.map_or(0, |p| ptr::from_ref(p) as usize as u64);
     let b = b.map_or(0, |p| ptr::from_ref(p) as usize as u64);
     pg_bms_call(AstBridgeOp::BmsOp, a, b, crate::shared::plan::bridge_ast::BMS_IS_SUBSET, 0) != 0
 }
-pub unsafe fn pg_bms_free(a: *mut PgBitmapset) {
-    if !a.is_null() {
-        pg_bms_call(AstBridgeOp::BmsOp, a as usize as u64, 0, crate::shared::plan::bridge_ast::BMS_FREE, 0);
+pub fn pg_bms_free(a: Option<&mut PgBitmapset>) {
+    if let Some(a) = a {
+        pg_bms_call(
+            AstBridgeOp::BmsOp,
+            ptr::from_mut(a) as usize as u64,
+            0,
+            crate::shared::plan::bridge_ast::BMS_FREE,
+            0,
+        );
     }
 }
-pub unsafe fn pg_equal(a: *const u8, b: *const u8) -> Result<bool, SiftError> {
-    Ok(root_call(AstBridgeOp::EqualNodes as u32, a as usize as u64, b as usize as u64, 0)? != 0)
+pub fn pg_equal(a: Option<&sift_abi::PgNode>, b: Option<&sift_abi::PgNode>) -> Result<bool, SiftError> {
+    let a = a.map_or(0, |p| ptr::from_ref(p) as usize as u64);
+    let b = b.map_or(0, |p| ptr::from_ref(p) as usize as u64);
+    Ok(root_call(AstBridgeOp::EqualNodes as u32, a, b, 0)? != 0)
 }
-pub unsafe fn pg_expr_type_info(n: *const u8) -> Result<(u32, u32, i32, u32), SiftError> {
+pub fn pg_expr_type_info(n: Option<&sift_abi::PgNode>) -> Result<(u32, u32, i32, u32), SiftError> {
     use crate::abi::pg_sys::{exprCollation, exprType, exprTypmod, getBaseType};
+    let expr = n.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
         crate::abi::pg_leaves::c_try(|| {
-            let expr = n.cast_mut();
             let ty = exprType(expr.cast());
             let base = getBaseType(ty);
             let collation = exprCollation(expr.cast());

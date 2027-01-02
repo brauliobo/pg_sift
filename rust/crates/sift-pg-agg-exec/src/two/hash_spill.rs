@@ -225,7 +225,7 @@ pub extern "C" fn sift_rs_two_hash_join_spilled(
     let (Some(h), Some(cell_slot)) = (h, cell_slot) else { return SiftStatus::Ok };
     let err_p = err.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        let (rows, mut cells) = (take_spill_set(h.spill), take_spill_set(h.cell_spill));
+        let (rows, mut cells) = (take_spill_set(h.spill.as_mut()), take_spill_set(h.cell_spill.as_mut()));
         let mut join = SpilledJoin { h, cell_slot, none_slot, emit, arg, tuple: Vec::new() };
         crate::common::status(rows.map_or(Ok(()), |mut rows| join.join_set(&mut rows, cells.as_mut(), 0)), err_p)
     }
