@@ -6,6 +6,8 @@ use sift_pg_core::codec_policy;
 use sift_pg_core::{codec, kll, shred, sketches};
 #[cfg(feature = "host-pg")]
 pub(crate) mod buf_page_pg;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+pub use buf_page_pg::build::{sift_f2_stage_stats_cur, sift_l0_events, sift_test_derived_entity_batches};
 pub mod consts;
 pub mod guard;
 pub mod host;

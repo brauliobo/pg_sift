@@ -196,4 +196,24 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_preagg_same_cube: crate::f2::preagg::v2_join::sift_preagg_same_cube,
     sift_preagg_v2_bytes_fit: crate::f2::preagg::v2_join::sift_preagg_v2_bytes_fit,
     sift_preagg_v2_cells_fit: crate::f2::preagg::v2_join::sift_preagg_v2_cells_fit,
+    #[cfg(feature = "testing")]
+    sift_derived_ledger_read: |rel, meta, ledger, header_only| unsafe {
+        crate::f2::preagg::derived_ledger_api::epochs::sift_derived_ledger_read(
+            rel.cast(),
+            meta.cast(),
+            ledger.cast(),
+            header_only,
+        );
+    },
+    #[cfg(feature = "testing")]
+    sift_derived_part_id: crate::f2::preagg::pdl::derived_am::sift_derived_part_id,
+    #[cfg(feature = "testing")]
+    sift_derived_ledger_write: |rel, before, after, guard| unsafe {
+        crate::f2::preagg::derived_ledger_api::epochs::sift_derived_ledger_write(
+            &*rel,
+            &*before.cast(),
+            after.cast::<sift_pg_f2_storage::host::SiftDerivedLedger>().as_ref(),
+            &mut *guard.cast(),
+        );
+    },
 };

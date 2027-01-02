@@ -410,6 +410,33 @@ pub unsafe extern "C" fn sift_part_stream_abort(w: *mut SiftPartStreamWriter) {
         sift_r3_part_stream_abort(w)
     }
 }
+#[cfg(feature = "testing")]
+/// # Safety
+/// `rel` must be a valid open relation pointer.
+pub unsafe fn abort_stream_test(rel: *mut sift_abi::HostRel, block: u32, holdoff: u32) -> u32 {
+    // SAFETY: allocates a zeroed `StreamWriter` in current PG context and aborts its fallback bulk writer.
+    unsafe {
+        let raw = sift_pg_base::pg::server::MemoryContextAllocZero(
+            sift_pg_base::pg::mcxt_current(),
+            core::mem::size_of::<StreamWriter<'_>>(),
+        );
+        let w = &mut *raw.cast::<StreamWriter<'_>>();
+        let session = sift_pg_sys::pg::InterruptHoldoffCount;
+        w.rel = rel;
+        w.extlist_blk = INVALID_BLOCK_NUMBER;
+        w.hdr_blk = INVALID_BLOCK_NUMBER;
+        bulk::sift_bulk_begin(&mut w.fallback_w, &*rel);
+        w.fallback_open = true;
+        let _ = bulk::sift_bulk_page(&mut w.fallback_w, block);
+        let _ = bulk::sift_bulk_page(&mut w.fallback_w, block + 1);
+        sift_pg_sys::pg::InterruptHoldoffCount = holdoff;
+        sift_r3_part_stream_abort(w);
+        let after = sift_pg_sys::pg::InterruptHoldoffCount;
+        sift_pg_sys::pg::InterruptHoldoffCount = session;
+        sift_pg_sys::pg::pfree(raw.cast());
+        after
+    }
+}
 pub(crate) fn sift_r3_part_stream_abort(w: &mut StreamWriter<'_>) {
     unsafe {
         w.abort_run();

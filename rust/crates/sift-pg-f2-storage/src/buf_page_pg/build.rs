@@ -50,6 +50,16 @@ pub static sift_stage_sub_scans: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_stage_flushes: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub static sift_l0_events: [core::sync::atomic::AtomicI64; 5] = [const { core::sync::atomic::AtomicI64::new(0) }; 5];
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub static sift_f2_stage_stats_cur: core::sync::atomic::AtomicPtr<c_void> =
+    core::sync::atomic::AtomicPtr::new(ptr::null_mut());
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub static sift_test_derived_entity_batches: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 
 unsafe extern "C" {
     static mut sift_col_building: u32;
@@ -57,12 +67,6 @@ unsafe extern "C" {
     static sift_test_build_gate: bool;
     #[cfg(feature = "testing")]
     static sift_test_dsm_fail: *const c_char;
-    #[cfg(feature = "testing")]
-    static mut sift_l0_events: [i64; 5];
-    #[cfg(feature = "testing")]
-    static mut sift_f2_stage_stats_cur: *mut c_void;
-    #[cfg(feature = "testing")]
-    static mut sift_test_derived_entity_batches: c_int;
     #[cfg(feature = "testing")]
     static mut sift_test_col_workers: c_int;
 }
@@ -215,10 +219,7 @@ pub(crate) unsafe fn sift_bl_note_sample_bytes(cx: *mut HostMemCtx) {
 pub(crate) fn sift_l0_note(event: c_int) {
     #[cfg(feature = "testing")]
     if (0..5).contains(&event) {
-        // SAFETY: single-backend test event counter array.
-        unsafe {
-            sift_l0_events[event as usize] += 1;
-        }
+        sift_l0_events[event as usize].fetch_add(1, Ordering::Relaxed);
     }
     #[cfg(not(feature = "testing"))]
     let _ = event;
@@ -473,7 +474,7 @@ pub(crate) fn sift_bl_stats_on_error() {
     #[cfg(feature = "testing")]
     // SAFETY: `sift_f2_stage_stats_cur` is null or points to the current build's stage stats.
     unsafe {
-        let cur = (&raw const sift_f2_stage_stats_cur).read().cast::<sift_abi::handles::SiftF2StageStats>();
+        let cur = sift_f2_stage_stats_cur.load(Ordering::Relaxed).cast::<sift_abi::handles::SiftF2StageStats>();
         if let Some(stage) = cur.as_ref() {
             (crate::host::bindings().maint.sift_f2_build_unique_stats_error)(Some(stage));
         }
@@ -484,9 +485,9 @@ pub(crate) fn sift_bl_stats_on_error() {
 /// `slot` must point to a valid `c_int`.
 pub(crate) unsafe fn sift_bl_par_add_worker_batches(slot: *mut c_int) {
     #[cfg(feature = "testing")]
-    // SAFETY: caller guarantees `slot` is valid; `sift_test_derived_entity_batches` is backend-local.
+    // SAFETY: caller guarantees `slot` is valid.
     unsafe {
-        *slot = (*slot).max((&raw const sift_test_derived_entity_batches).read());
+        *slot = (*slot).max(sift_test_derived_entity_batches.load(Ordering::Relaxed));
     }
     #[cfg(not(feature = "testing"))]
     let _ = slot;
@@ -494,11 +495,7 @@ pub(crate) unsafe fn sift_bl_par_add_worker_batches(slot: *mut c_int) {
 
 pub(crate) fn sift_bl_par_merge_worker_batches(val: c_int) {
     #[cfg(feature = "testing")]
-    // SAFETY: backend-local test counter.
-    unsafe {
-        let cur = (&raw const sift_test_derived_entity_batches).read();
-        (&raw mut sift_test_derived_entity_batches).write(cur.max(val));
-    }
+    sift_test_derived_entity_batches.fetch_max(val, Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
     let _ = val;
 }
@@ -517,10 +514,7 @@ pub(crate) fn sift_bl_par_set_col_workers(n: c_int) {
 /// `stats` must be null or outlive the current build stage.
 pub(crate) unsafe fn sift_bl_stage_stats_set_cur(stats: *mut SiftAggScanStats) {
     #[cfg(feature = "testing")]
-    // SAFETY: backend-local pointer to active build stage stats.
-    unsafe {
-        (&raw mut sift_f2_stage_stats_cur).write(stats.cast());
-    }
+    sift_f2_stage_stats_cur.store(stats.cast(), Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
     let _ = stats;
 }
@@ -532,7 +526,7 @@ pub(crate) unsafe fn sift_bl_count_stream_part(err: *mut SiftErrBuf) -> SiftStat
     {
         // SAFETY: `stream_parts_written` is field index 13 (u64 atomic) in `SiftF2StageStats`.
         unsafe {
-            let cur = (&raw const sift_f2_stage_stats_cur).read().cast::<AtomicU64>();
+            let cur = sift_f2_stage_stats_cur.load(Ordering::Relaxed).cast::<AtomicU64>();
             if !cur.is_null() {
                 (*cur.add(13)).fetch_add(1, Ordering::Relaxed);
             }

@@ -12,7 +12,7 @@ use crate::f2::storage::test_sql::host::{
     d_i32, d_i64, datum_record, datum_record_i64s, datum_text, err_msg, pg_usage, pg_xact_ctx, rel_info,
 };
 use crate::f2::storage::test_sql::requests;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -36,9 +36,6 @@ struct CRehomeStats {
     reason: *const c_char,
 }
 unsafe extern "C" {
-    static mut sift_l0_events: [i64; L0_NEVENTS];
-    static mut sift_f2_stage_stats_cur: *mut c_void;
-    static mut sift_test_derived_entity_batches: c_int;
     static sift_rehome_stats: CRehomeStats;
 }
 static BUILD_STATS: Mutex<BuildStats> = Mutex::new(BuildStats {
@@ -104,10 +101,8 @@ fn stage_ref(stage: Option<&sift_abi::handles::SiftF2StageStats>) -> Option<&CSt
 /* ---- C-ABI hooks for build_stats and compact_stats ---- */
 pub fn sift_f2_build_stats_reset() {
     *lock_build() = BuildStats::default();
-    unsafe {
-        sift_f2_stage_stats_cur = ptr::null_mut();
-        sift_test_derived_entity_batches = 0;
-    }
+    sift_pg_f2_storage::sift_f2_stage_stats_cur.store(ptr::null_mut(), Ordering::Relaxed);
+    sift_pg_f2_storage::sift_test_derived_entity_batches.store(0, Ordering::Relaxed);
 }
 pub fn sift_f2_build_stats_monotonic() {
     lock_build().sample_monotonic = true;
@@ -268,13 +263,13 @@ pub fn sql_partition_lock_tag(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet,
 }
 pub fn sql_l0_stats(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
-    let vals = unsafe {
-        let copy = sift_l0_events;
+    let vals: [i64; L0_NEVENTS] = core::array::from_fn(|i| {
         if reset {
-            sift_l0_events = [0; L0_NEVENTS];
+            sift_pg_f2_storage::sift_l0_events[i].swap(0, Ordering::Relaxed)
+        } else {
+            sift_pg_f2_storage::sift_l0_events[i].load(Ordering::Relaxed)
         }
-        copy
-    };
+    });
     Ok(SqlRet::Datum(datum_record_i64s(fcinfo, &vals)?))
 }
 pub fn sql_l0_plan_probe(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

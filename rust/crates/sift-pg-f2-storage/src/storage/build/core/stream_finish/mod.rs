@@ -1,4 +1,6 @@
 mod exports;
+#[cfg(feature = "testing")]
+pub use self::exports::abort_stream_test;
 pub use self::exports::sift_part_stream_abort;
 pub(crate) use self::exports::{sift_r3_part_stream_abort, sift_r3_part_stream_finish};
 use crate::f2::storage::abi::base::sift_f2d_repalloc_huge;

@@ -215,4 +215,14 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     api_open_rel: sift_pg_runtime::crt::host::sql::api_open_rel,
     sift_api_check_desc: sift_pg_runtime::crt::host::sql::sift_api_check_desc,
     sift_stats_share: sift_pg_agg_exec::pipe::sql::sift_stats_share,
+    #[cfg(feature = "testing")]
+    sift_f2_pull_begin: crate::f2::agg::leaf::scan_callbacks::sift_f2_pull_begin,
+    #[cfg(feature = "testing")]
+    sift_f2_pull_next: crate::f2::agg::leaf::scan_callbacks::sift_f2_pull_next,
+    #[cfg(feature = "testing")]
+    sift_f2_pull_end: crate::f2::agg::leaf::scan_callbacks::sift_f2_pull_end,
+    #[cfg(feature = "testing")]
+    sift_f2_agg_card_view: |relid, is_table| {
+        crate::f2::agg::stats::card_mstats::sift_f2_agg_card_view(relid, is_table).cast()
+    },
 };

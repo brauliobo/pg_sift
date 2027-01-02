@@ -446,4 +446,12 @@ pub struct PreaggHost {
         ),
         bool
     ),
+    #[cfg(feature = "testing")]
+    pub sift_derived_ledger_read:
+        sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel, *const u8, *mut u8, bool), ()),
+    #[cfg(feature = "testing")]
+    pub sift_derived_part_id: sift_pg_base::host_type!(c_safe, (&sift_abi::HostRel), u32),
+    #[cfg(feature = "testing")]
+    pub sift_derived_ledger_write:
+        sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel, *const u8, *const u8, *mut u8), ()),
 }

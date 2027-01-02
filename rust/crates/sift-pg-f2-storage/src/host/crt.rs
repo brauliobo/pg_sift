@@ -256,4 +256,6 @@ pub struct CrtHost {
     pub sift_meta_resolve_major: sift_pg_base::host_type!(c_safe, (Option<&sift_abi::HostRel>), u16),
     #[cfg(feature = "testing")]
     pub sift_crash_point: sift_pg_base::host_type!(c_safe, (i32), ()),
+    #[cfg(feature = "testing")]
+    pub sift_rel_must_exist: sift_pg_base::host_type!(rs_safe, (u32), Result<u32, sift_host::SiftError>),
 }

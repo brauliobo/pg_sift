@@ -345,4 +345,18 @@ pub struct AggHost {
     pub sift_api_check_desc:
         sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::PgTupleDesc, *const u32, c_int, c_int), ()),
     pub sift_stats_share: sift_pg_base::host_type!(c_safe, (c_int, i64), ()),
+    #[cfg(feature = "testing")]
+    pub sift_f2_pull_begin: sift_pg_base::host_type!(
+        c_safe,
+        (&sift_abi::HostRel, Option<&sift_abi::HostSnap>, &crate::storage::part::pull_prune::abi::CSiftF2PullSpec),
+        *mut c_void
+    ),
+    #[cfg(feature = "testing")]
+    pub sift_f2_pull_next:
+        sift_pg_base::host_type!(c_safe, (Option<&mut sift_abi::handles::SiftF2Pull>), *const c_void),
+    #[cfg(feature = "testing")]
+    pub sift_f2_pull_end: sift_pg_base::host_type!(c_safe, (Option<&mut sift_abi::handles::SiftF2Pull>), ()),
+    #[cfg(feature = "testing")]
+    pub sift_f2_agg_card_view:
+        sift_pg_base::host_type!(rs_safe, (u32, bool), *const sift_abi::handles::SiftCardStatsView),
 }

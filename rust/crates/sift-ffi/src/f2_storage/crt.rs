@@ -161,4 +161,6 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_meta_resolve_major: crate::sys::crt::host::io_meta::sift_meta_resolve_major,
     #[cfg(feature = "testing")]
     sift_crash_point: crate::sys::crt::test::root::sift_crash_point,
+    #[cfg(feature = "testing")]
+    sift_rel_must_exist: crate::sys::test::must_exist,
 };

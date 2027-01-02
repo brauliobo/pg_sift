@@ -732,3 +732,13 @@ void sift_cf_cc_stats_note(uint8 tag, bool handled) {
 	else if (tag < lengthof(sift_cf_cc_stats.node))
 		sift_cf_cc_stats.node[tag]++;
 }
+#ifdef SIFT_TESTING
+uint64 sift_cf_cc_stats_take(bool reset) {
+	uint64		total = 0;
+	for (int i = 0; i < 10; i++)
+		total += sift_cf_cc_stats.node[i];
+	if (reset)
+		memset(&sift_cf_cc_stats, 0, sizeof(sift_cf_cc_stats));
+	return total;
+}
+#endif

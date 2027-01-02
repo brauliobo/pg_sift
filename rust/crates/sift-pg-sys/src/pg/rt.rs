@@ -182,7 +182,6 @@ unsafe extern "C-unwind" {
     pub fn UnregisterXactCallback(callback: XactCallback, arg: *mut core::ffi::c_void);
     pub fn log_newpage_buffer(buffer: Buffer, page_std: bool) -> XLogRecPtr;
     pub fn smgr_bulk_start_smgr(smgr: SMgrRelation, forknum: ForkNumber, use_wal: bool) -> *mut BulkWriteState;
-    pub fn RelationOpenSmgr(relation: Relation);
     pub fn get_func_leakproof(funcid: Oid) -> bool;
     pub fn BufFileSize(file: *mut BufFile) -> i64;
     pub fn get_call_result_type(
@@ -190,6 +189,7 @@ unsafe extern "C-unwind" {
         resultTypeId: *mut Oid,
         resultTupleDesc: *mut TupleDesc,
     ) -> c_int;
+    pub fn pg_advisory_xact_lock_int8(fcinfo: super::FunctionCallInfo) -> Datum;
 }
 
 /// # Safety
@@ -204,4 +204,14 @@ pub unsafe fn RelationGetSmgr(rel: Relation) -> SMgrRelation {
         }
         (*rel).rd_smgr
     }
+}
+
+/// Mirror of PostgreSQL's `static inline RelationOpenSmgr`.
+///
+/// # Safety
+/// `relation` must be a valid open `Relation`.
+#[inline]
+pub unsafe fn RelationOpenSmgr(relation: Relation) {
+    // SAFETY: caller guarantees `relation` is a valid open `Relation`.
+    let _ = unsafe { RelationGetSmgr(relation) };
 }
