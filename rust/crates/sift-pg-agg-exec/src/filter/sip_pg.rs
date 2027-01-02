@@ -45,46 +45,50 @@ const _: () = {
     assert!(core::mem::size_of::<CSiftAggSource>() == 48);
 };
 use crate::filter::sip::sift_sip_probe_vec_adapt;
-pub unsafe fn sift_rs_sip_filter_batch(
-    sip: *const c_void,
+fn sip_filter_batch(
+    sip: Option<&crate::filter::sip::CSiftSipFilter>,
     ps: &mut CSiftSipProbeState,
-    batch: *mut CSiftAggBatch,
+    b: &mut CSiftAggBatch,
     key_slot: c_int,
-    mask: *mut u64,
-    stats: *mut CSiftSipStats,
+    mask: &mut [u64; SIFT_VEC_WORDS],
+    stats: Option<&mut CSiftSipStats>,
 ) -> bool {
-    unsafe {
-        let b = &mut *batch;
-        let words = usize::from(b.n).div_ceil(64);
-        let m = crate::guard::opt_slice_mut(mask, SIFT_VEC_WORDS);
-        m.fill(0);
+    let words = usize::from(b.n).div_ceil(64);
+    mask.fill(0);
+    // SAFETY: `b.mask`, `b.col`, and `sip` are live for this batch.
+    let kept = unsafe {
         if !b.mask.is_null() {
-            let src = crate::guard::opt_slice(b.mask, words);
-            m[..words].copy_from_slice(src);
+            mask[..words].copy_from_slice(crate::guard::opt_slice(b.mask, words));
         } else {
             for i in 0..usize::from(b.n) {
-                m[i / 64] |= 1u64 << (i & 63);
+                mask[i / 64] |= 1u64 << (i & 63);
             }
         }
-        let kept = sift_sip_probe_vec_adapt(sip.cast(), ps, b.col.add(key_slot as usize), mask);
-        if !stats.is_null() {
-            let stats = &mut *stats;
-            let ps = &*ps;
-            stats.rows_in = ps.stats.rows_in;
-            stats.rows_out = ps.stats.rows_out;
-        }
-        if kept == 0 {
-            return false;
-        }
-        b.mask = mask;
-        true
+        let col = &crate::guard::opt_slice(b.col, b.ncols.max(0) as usize)[key_slot as usize];
+        sift_sip_probe_vec_adapt(sip.map_or(ptr::null(), ptr::from_ref), ps, col, mask.as_mut_ptr())
+    };
+    if let Some(stats) = stats {
+        stats.rows_in = ps.stats.rows_in;
+        stats.rows_out = ps.stats.rows_out;
     }
+    if kept == 0 {
+        return false;
+    }
+    b.mask = mask.as_ptr();
+    true
 }
 unsafe extern "C" fn wrap_next(s: *mut CSiftAggSource, out: *mut CSiftAggBatch) -> bool {
     unsafe {
         let w = &mut *s.cast::<CSipSource>();
         while ((*w.inner).next)(w.inner, out) {
-            if sift_rs_sip_filter_batch(w.sip, &mut w.ps, out, w.key_slot, w.mask.as_mut_ptr(), w.stats) {
+            if sip_filter_batch(
+                w.sip.cast::<crate::filter::sip::CSiftSipFilter>().as_ref(),
+                &mut w.ps,
+                &mut *out,
+                w.key_slot,
+                &mut w.mask,
+                w.stats.as_mut(),
+            ) {
                 return true;
             }
         }
@@ -154,17 +158,15 @@ pub unsafe fn sift_rs_agg_sip_wrap(
     }
 }
 pub unsafe fn sift_rs_sip_next_active_row(n: u16, mask: *const u64, pos: *mut u16) -> c_int {
-    unsafe {
-        let p = &mut *pos;
-        while *p < n {
-            let cand = usize::from(*p);
-            *p += 1;
-            if mask.is_null() || ((*mask.add(cand / 64) >> (cand & 63)) & 1) != 0 {
-                return cand as i32;
-            }
+    let (p, mask_s) = unsafe { (&mut *pos, crate::guard::opt_slice(mask, usize::from(n).div_ceil(64))) };
+    while *p < n {
+        let cand = usize::from(*p);
+        *p += 1;
+        if mask_s.get(cand / 64).is_none_or(|&w| ((w >> (cand & 63)) & 1) != 0) {
+            return cand as i32;
         }
-        -1
     }
+    -1
 }
 #[inline]
 const fn typealign(align: usize, val: usize) -> usize {

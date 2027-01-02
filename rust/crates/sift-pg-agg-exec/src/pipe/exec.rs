@@ -91,32 +91,28 @@ impl<'a> PipeSeriesCur<'a> {
         let (p, b) = (self.pipe.as_ptr(), self.source.as_ptr());
         unsafe {
             let s = (*p).pay_slot[PIPE_SERIES_DIM] as usize;
+            let nslots = (*p).nslots.max(0) as usize;
             let nb = &mut *self.output.as_ptr();
-            let valid_ptr = nb.valid.add(s * VEC_WORDS);
+            let valid_s = opt_slice_mut(nb.valid.cast::<[u64; VEC_WORDS]>(), nslots);
+            let data_s = opt_slice(nb.data, nslots);
             let m = sift_series_expand(
                 &self.input,
                 &mut self.cur,
                 &mut *(*p).series_row.cast(),
-                &mut *(*nb.data.add(s)).cast(),
-                &mut *valid_ptr.cast(),
+                &mut *data_s[s].cast(),
+                &mut valid_s[s],
             );
             if m > 0 {
                 check_interrupts()?;
                 sift_agg_pipe_pairs_of(&*p, nb, &*b, (*p).nfact, opt_slice((*p).series_row, m as usize))?;
-                *nb.vec.add(s) = CSiftVec::from_parts(CSiftVecParts {
-                    data: (*nb.data.add(s)).cast(),
+                let valid_ptr = opt_slice_mut(nb.valid.cast::<[u64; VEC_WORDS]>(), nslots)[s].as_mut_ptr();
+                opt_slice_mut(nb.vec, nslots)[s] = CSiftVec::from_parts(CSiftVecParts {
+                    data: opt_slice(nb.data, nslots)[s].cast(),
                     valid: valid_ptr,
-                    nan: ptr::null_mut(),
-                    sel: ptr::null_mut(),
-                    dict: ptr::null(),
                     len: m as u16,
                     dense: true,
-                    all_valid: false,
                     r#type: SVEC_I64,
-                    scale: 0,
-                    typid: 0,
-                    typlen: 0,
-                    typbyval: false,
+                    ..Default::default()
                 })?;
                 return Ok(Some(self.output));
             }
@@ -221,7 +217,10 @@ pub(crate) fn bind_pipe_vecs<'a>(
 }
 #[inline]
 pub fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
-    bind_pipe_vecs(p, |s| unsafe { PgRef::from_raw(b.vec.add(s as usize)) });
+    unsafe {
+        let vecs = opt_slice_mut(b.vec, p.nslots.max(0) as usize);
+        bind_pipe_vecs(p, |s| vecs.get_mut(s as usize).and_then(|v| PgRef::from_raw(v)));
+    }
 }
 pub fn pipe_call_sink_rs(pr: &mut CSiftAggPipe, br: &mut CSiftAggPipeBatch) {
     unsafe {
@@ -244,24 +243,20 @@ fn init_null_joined_vec(
         let nslots = pv.nslots();
         let joined_s = opt_slice(p.joined, p.njoined.max(0) as usize);
         let restype = (*joined_s[j]).restype();
-        let valid_ptr = b.valid.add(s * VEC_WORDS);
-        opt_slice_mut(valid_ptr, VEC_WORDS).fill(0);
+        let valid_s = opt_slice_mut(b.valid.cast::<[u64; VEC_WORDS]>(), nslots);
+        valid_s[s].fill(0);
         let data_s = opt_slice(b.data, nslots);
         let vec_s = opt_slice_mut(b.vec, nslots);
         vec_s[s] = CSiftVec::from_parts(CSiftVecParts {
             data: data_s[s].cast(),
-            valid: valid_ptr,
-            nan: ptr::null_mut(),
-            sel: ptr::null_mut(),
-            dict: ptr::null(),
+            valid: valid_s[s].as_mut_ptr(),
             len: bs.n_raw,
             dense: true,
-            all_valid: false,
             r#type: pv.slot_types()[s],
-            scale: 0,
             typid: restype,
             typlen: pv.slot_typlens()[s],
             typbyval: pv.slot_typbyvals()[s],
+            ..Default::default()
         })?;
         Ok(())
     }
@@ -310,17 +305,18 @@ fn pg_check_filter_raises_rs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) ->
                 let dst_slot = jbase + j;
                 let vecs = opt_slice(b.vec, nslots);
                 let derived = *(*joined_s[j]).derive(&p.rslot, vecs, &mut *b.bs)?;
-                *b.vec.add(dst_slot) = derived;
+                opt_slice_mut(b.vec, nslots)[dst_slot] = derived;
             }
         }
         let fvec = sp.filter_vec();
         let nfcols = (sp.nfcols.max(0) as usize).min(SIFT_AGG_MAX_FCOLS);
         let arg_slots = opt_slice(p.arg_slot, fvec + nfcols);
         let filter_cols = opt_slice(gate.filter_col, fvec + nfcols);
+        let vecs_mut = opt_slice_mut(b.vec, nslots);
         let mut fvecs = [ptr::null_mut::<CSiftVec>(); SIFT_AGG_MAX_FCOLS];
         for (i, fv) in fvecs.iter_mut().enumerate().take(nfcols) {
             let sl = arg_slots[fvec + i];
-            *fv = if sl >= 0 { b.vec.add(sl as usize) } else { ptr::null_mut() };
+            *fv = if sl >= 0 { &raw mut vecs_mut[sl as usize] } else { ptr::null_mut() };
         }
         let bs = &*b.bs;
         let clauses_s = opt_slice(clauses, sp.nfilters.max(0) as usize);
@@ -385,7 +381,7 @@ fn pg_reach_groups_rs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch, rowwise: 
                 let off = joined_off.get(j).copied().unwrap_or(false);
                 if !off {
                     let derived = *(*joined_s[j]).derive_row_end(&mut *b.bs, jvalid[j])?;
-                    *b.vec.add(jbase + j) = derived;
+                    opt_slice_mut(b.vec, nslots)[jbase + j] = derived;
                 }
             }
         } else {
@@ -397,7 +393,7 @@ fn pg_reach_groups_rs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch, rowwise: 
                 } else {
                     let vecs = opt_slice(b.vec, nslots);
                     let derived = *(*joined_s[j]).derive(&p.rslot, vecs, &mut *b.bs)?;
-                    *b.vec.add(s) = derived;
+                    opt_slice_mut(b.vec, nslots)[s] = derived;
                 }
             }
         }

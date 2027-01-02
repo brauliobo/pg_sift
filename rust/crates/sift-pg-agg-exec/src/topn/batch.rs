@@ -83,15 +83,15 @@ fn index_var_ok(
     if vno != rti || vatt < 1 || vatt > schema.natts || schema.att_first.is_null() {
         return Ok(false);
     }
+    let natts = (schema.natts + 1) as usize;
     unsafe {
-        if *schema.att_first.add(vatt as usize) < 0 {
+        if opt_slice(schema.att_first, natts)[vatt as usize] < 0 {
             return Ok(false);
         }
         if !need_opfamily {
             return Ok(true);
         }
-        Ok(!schema.att_opfamily.is_null()
-            && *schema.att_opfamily.add(vatt as usize) != 0
+        Ok(opt_slice(schema.att_opfamily, natts).get(vatt as usize).is_some_and(|&f| f != 0)
             && agg_class_of_oid(vtype) != SAGG_C_TEXT
             && vtype != NUMERICOID)
     }
@@ -136,7 +136,7 @@ fn clause_to_indexqual<'a>(
         if !operand_ok || !index_var_ok(var, rti, schema, true)? {
             return Ok(None);
         }
-        let opfam = *schema.att_opfamily.add(var.varattno() as usize);
+        let opfam = opt_slice(schema.att_opfamily, (schema.natts + 1) as usize)[var.varattno() as usize];
         let strat = c_try(|| get_op_opfamily_strategy(opno, opfam))?;
         let l = var.as_ptr();
         let r = r.as_ptr().cast();
@@ -165,15 +165,17 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
             for k in 0..nkeys {
                 ktyps[k] = spec.key[k].typid;
             }
+            let ncols = s.key_slot[..nkeys].iter().copied().max().map_or(0, |m| (m + 1).max(0) as usize);
             let mut b: CSiftAggBatch = FromZeros::new_zeroed();
             let next_fn = sift_pg_base::guard::require_cb((*s.src).next, "next")?;
             while c_try(|| next_fn(s.src, &raw mut b))? {
                 check_interrupts()?;
+                let cols = opt_slice(b.col, ncols);
                 super::scan::scan_batch(
                     u32::from(b.n),
                     (!b.mask.is_null()).then(|| opt_slice(b.mask, (b.n as usize).div_ceil(64))),
                     opt_slice(b.tag, b.n as usize),
-                    |k| &*b.col.add(s.key_slot[k] as usize),
+                    |k| &cols[s.key_slot[k] as usize],
                     &ktyps[..nkeys],
                     spec.order[0].desc,
                     spec.order[0].nulls_first,

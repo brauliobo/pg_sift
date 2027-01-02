@@ -75,26 +75,17 @@ pub fn make_strview(bytes: &[u8]) -> CSiftStrView {
     if n == 0 {
         return sv;
     }
-    let src = bytes.as_ptr();
-    unsafe {
-        if n > STRVIEW_INLINE_MAX {
-            sift_pg_base::guard::copy_opt(src, sv.prefix.as_mut_ptr(), 4);
-            sv.u = CSiftStrViewTail { ptr: src.cast() };
-            return sv;
-        }
-        let dst = (&raw mut sv).cast::<u8>().add(core::mem::offset_of!(CSiftStrView, prefix));
-        if n >= 8 {
-            sift_pg_base::guard::copy_opt(src, dst, 8);
-            sift_pg_base::guard::copy_opt(src.add(n - 4), dst.add(n - 4), 4);
-        } else if n >= 4 {
-            sift_pg_base::guard::copy_opt(src, dst, 4);
-            sift_pg_base::guard::copy_opt(src.add(n - 4), dst.add(n - 4), 4);
-        } else if n >= 2 {
-            sift_pg_base::guard::copy_opt(src, dst, 2);
-            *dst.add(n - 1) = *src.add(n - 1);
-        } else {
-            *dst = *src;
-        }
+    if n > STRVIEW_INLINE_MAX {
+        sv.prefix.copy_from_slice(&bytes[..4]);
+        sv.u = CSiftStrViewTail { ptr: bytes.as_ptr().cast() };
+        return sv;
+    }
+    let p = n.min(4);
+    sv.prefix[..p].copy_from_slice(&bytes[..p]);
+    if n > 4 {
+        let mut tail = [0u8; 8];
+        tail[..n - 4].copy_from_slice(&bytes[4..n]);
+        sv.u = CSiftStrViewTail { tail };
     }
     sv
 }

@@ -198,7 +198,9 @@ impl CSiftVexprCtx {
     }
     crate::pg_safe_fns! {
     #[inline]
-        reg_buf(&self, reg: usize) -> *mut u8 => { self.bufs.add(reg * self.reg_bytes) };
+        reg_buf(&self, reg: usize) -> *mut u8 => {
+            crate::guard::opt_slice_mut(self.bufs, SIFT_VEXPR_MAX_REGS * self.reg_bytes)[reg * self.reg_bytes..].as_mut_ptr()
+        };
     }
     #[inline]
     fn vec_parts(parts: CSiftVecParts) -> Result<CSiftVec, SiftError> {

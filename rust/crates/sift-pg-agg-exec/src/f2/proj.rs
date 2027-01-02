@@ -217,14 +217,24 @@ fn matches_order(
 /// # Safety
 /// `order` and `q` must be valid readable pointers.
 pub unsafe fn sift_agg_sort_use(order: *const CSiftProjSpec, q: *const CSiftAggProjQuery) -> CSiftAggSortUse {
-    let mut out =
-        CSiftAggSortUse { prefix: 0, prefix_sel: 1.0, order: false, backward: false, in_merge: false, in_key_idx: 0 };
     if order.is_null() || q.is_null() {
-        return out;
+        return CSiftAggSortUse {
+            prefix: 0,
+            prefix_sel: 1.0,
+            order: false,
+            backward: false,
+            in_merge: false,
+            in_key_idx: 0,
+        };
     }
     // SAFETY: caller guarantees valid pointers.
-    // SAFETY: caller guarantees valid pointer.
     let (ord, qr) = unsafe { (&*order, &*q) };
+    agg_sort_use(ord, qr)
+}
+
+fn agg_sort_use(ord: &CSiftProjSpec, qr: &CSiftAggProjQuery) -> CSiftAggSortUse {
+    let mut out =
+        CSiftAggSortUse { prefix: 0, prefix_sel: 1.0, order: false, backward: false, in_merge: false, in_key_idx: 0 };
     let nkeys = ord.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     let npred = qr.npred.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
 
@@ -274,26 +284,22 @@ fn proj_match_sort(p: &CSiftProjSpec, cols: &CSiftProjColumns, q: &CSiftAggProjQ
     let nread = q.nread.clamp(0, (SIFT_PROJ_MAX_COLS * 2) as i32) as usize;
     let nkeys = p.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     let ninc = p.ninclude.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
-    unsafe {
-        for &leaf in &q.read[..nread] {
-            let mut kept = p.all_columns
-                && leaf >= 0
-                && c_int::from(leaf) < cols.n
-                && !cols.col.is_null()
-                && (*cols.col.add(leaf as usize)).usable;
-            for k in 0..nkeys {
-                kept |= p.key[k].leaf == leaf;
-            }
-            for k in 0..ninc {
-                kept |= p.include[k] == leaf;
-            }
-            if !kept {
-                return None;
-            }
+    // SAFETY: `cols.col` holds `cols.n` entries when non-null.
+    let col_s = unsafe { crate::guard::opt_slice(cols.col, cols.n.max(0) as usize) };
+    for &leaf in &q.read[..nread] {
+        let mut kept = p.all_columns && usize::try_from(leaf).ok().and_then(|i| col_s.get(i)).is_some_and(|c| c.usable);
+        for k in 0..nkeys {
+            kept |= p.key[k].leaf == leaf;
         }
-        let use_info = sift_agg_sort_use(p, q);
-        if use_info.prefix > 0 || use_info.order { Some(use_info) } else { None }
+        for k in 0..ninc {
+            kept |= p.include[k] == leaf;
+        }
+        if !kept {
+            return None;
+        }
     }
+    let use_info = agg_sort_use(p, q);
+    if use_info.prefix > 0 || use_info.order { Some(use_info) } else { None }
 }
 
 /// Picks the best sort projection among `spec[0..n]` (`sift_agg_proj_pick_sort`).
@@ -345,12 +351,7 @@ struct StreamCostIn {
 }
 
 fn overall_sel(q: &CSiftAggProjQuery) -> f64 {
-    let npred = q.npred.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
-    let mut sel = 1.0f64;
-    for p in &q.pred[..npred] {
-        sel *= p.sel;
-    }
-    sel
+    q.pred[..q.npred.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize].iter().fold(1.0, |sel, p| sel * p.sel)
 }
 
 fn stream_cost(input: &CSiftAggProjInput, q: &CSiftAggProjQuery, s: &StreamCostIn) -> f64 {
@@ -411,59 +412,44 @@ fn sort_cost(
     input: &CSiftAggProjInput,
     q: &CSiftAggProjQuery,
     base: &[CSiftPartDesc],
-    c: &CSiftAggProjCand,
+    spec: &CSiftProjSpec,
+    parts: &[CSiftPartDesc],
+    links: &[CSiftProjLink],
+    serve: &[CSiftProjPartServe],
     use_info: &CSiftAggSortUse,
     base_use: &CSiftAggSortUse,
 ) -> (f64, c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if c.spec.is_null() || c.parts.is_null() || c.serve.is_null() {
-            return (f64::INFINITY, 0);
+    let denom_cols = if spec.all_columns { input.ncols } else { spec.nkeys + spec.ninclude };
+    let cfrac = (f64::from(q.nread.max(1)) / f64::from(denom_cols.max(1))).min(1.0);
+    let (mut cost, mut served_rows, mut served) = (0.0f64, 0.0f64, 0 as c_int);
+    for (i, bd) in base.iter().enumerate() {
+        if serve[i].serve == SPS_BASE {
+            continue;
         }
-        let (spec, parts_hdr) = (&*c.spec, &*c.parts);
-        let nparts = parts_hdr.nparts.max(0) as usize;
-        let nlinks = parts_hdr.nlinks.max(0) as usize;
-        let (parts, links, serve) = (
-            opt_slice(parts_hdr.parts, nparts),
-            opt_slice(parts_hdr.links, nlinks),
-            crate::guard::opt_slice(c.serve, base.len()),
-        );
-
-        let denom_cols = if spec.all_columns { input.ncols } else { spec.nkeys + spec.ninclude };
-        let cfrac = (f64::from(q.nread.max(1)) / f64::from(denom_cols.max(1))).min(1.0);
-        let mut cost = 0.0f64;
-        let mut served_rows = 0.0f64;
-        let mut served: c_int = 0;
-
-        for (i, bd) in base.iter().enumerate() {
-            if serve[i].serve == SPS_BASE {
-                continue;
-            }
-            if let Some(li) = first_proj_link(links, bd.part_gen) {
-                for link in links[li..].iter().take_while(|l| l.src_gen == bd.part_gen) {
-                    if let Some(pp) = find_proj_part(parts, link.proj_gen) {
-                        let s = StreamCostIn {
-                            rows: pp.nrows as f64,
-                            bytes: pp.nbytes as f64,
-                            col_frac: cfrac,
-                            prune: use_info.prefix_sel,
-                            order_ok: use_info.order,
-                            width: q.npred,
-                        };
-                        cost += stream_cost(input, q, &s);
-                        served_rows += s.rows * s.prune;
-                    }
+        if let Some(li) = first_proj_link(links, bd.part_gen) {
+            for link in links[li..].iter().take_while(|l| l.src_gen == bd.part_gen) {
+                if let Some(pp) = find_proj_part(parts, link.proj_gen) {
+                    let s = StreamCostIn {
+                        rows: pp.nrows as f64,
+                        bytes: pp.nbytes as f64,
+                        col_frac: cfrac,
+                        prune: use_info.prefix_sel,
+                        order_ok: use_info.order,
+                        width: q.npred,
+                    };
+                    cost += stream_cost(input, q, &s);
+                    served_rows += s.rows * s.prune;
                 }
             }
-            served += 1;
         }
-        let (bc, base_rows) = base_cost(input, q, base, Some(serve), base_use);
-        cost += bc;
-        if base_rows > 0.0 && served_rows > 0.0 && q.norder > 0 {
-            cost += input.cost.cpu_operator * (served_rows + base_rows * overall_sel(q));
-        }
-        (cost, served)
+        served += 1;
     }
+    let (bc, base_rows) = base_cost(input, q, base, Some(serve), base_use);
+    cost += bc;
+    if base_rows > 0.0 && served_rows > 0.0 && q.norder > 0 {
+        cost += input.cost.cpu_operator * (served_rows + base_rows * overall_sel(q));
+    }
+    (cost, served)
 }
 
 /// Chooses the lowest-cost source among the base relation and projection candidates
@@ -478,22 +464,14 @@ pub unsafe fn sift_agg_proj_choose(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ch = CSiftAggProjChoice { cand: -1, ..CSiftAggProjChoice::default() };
-        if input.is_null() || cols.is_null() {
-            return ch;
-        }
-        let inp = &*input;
-        if inp.q.is_null() {
-            return ch;
-        }
-        let (q, cols_ref) = (&*inp.q, &*cols);
+        let (Some(inp), Some(cols_ref)) = (input.as_ref(), cols.as_ref()) else { return ch };
+        let Some(q) = inp.q.as_ref() else { return ch };
         let nbase = inp.nbase.max(0) as usize;
-        let base = if nbase == 0 || inp.base.is_null() { &[][..] } else { crate::guard::opt_slice(inp.base, nbase) };
-
-        let mut base_use = if inp.base_order.is_null() {
-            CSiftAggSortUse { prefix_sel: 1.0, ..CSiftAggSortUse::default() }
-        } else {
-            sift_agg_sort_use(inp.base_order, inp.q)
-        };
+        let base = opt_slice(inp.base, nbase);
+        let mut base_use = inp
+            .base_order
+            .as_ref()
+            .map_or(CSiftAggSortUse { prefix_sel: 1.0, ..Default::default() }, |o| agg_sort_use(o, q));
         base_use.order = base_use.order && !base_use.in_merge && !base_use.backward && inp.nbase <= 1;
 
         let (bc, _) = base_cost(inp, q, base, None, &base_use);
@@ -501,16 +479,19 @@ pub unsafe fn sift_agg_proj_choose(
         let mut best = bc;
         ch.cost = best;
 
-        let ncand = inp.ncand.max(0) as usize;
-        let cands = if ncand == 0 || inp.cand.is_null() { &[][..] } else { crate::guard::opt_slice(inp.cand, ncand) };
+        let cands = opt_slice(inp.cand, inp.ncand.max(0) as usize);
         for (k, c) in cands.iter().enumerate() {
-            if c.spec.is_null() {
+            let (Some(spec), Some(ph)) = (c.spec.as_ref(), c.parts.as_ref()) else { continue };
+            if c.serve.is_null() {
                 continue;
             }
-            let Some(use_info) = proj_match_sort(&*c.spec, cols_ref, q) else {
-                continue;
-            };
-            let (cost, served) = sort_cost(inp, q, base, c, &use_info, &base_use);
+            let Some(use_info) = proj_match_sort(spec, cols_ref, q) else { continue };
+            let (parts, links, serve) = (
+                opt_slice(ph.parts, ph.nparts.max(0) as usize),
+                opt_slice(ph.links, ph.nlinks.max(0) as usize),
+                opt_slice(c.serve, base.len()),
+            );
+            let (cost, served) = sort_cost(inp, q, base, spec, parts, links, serve, &use_info, &base_use);
             if served > 0 && cost < best {
                 best = cost;
                 ch.cand = k as i32;
@@ -519,13 +500,9 @@ pub unsafe fn sift_agg_proj_choose(
             }
         }
         if ch.cand >= 0 {
-            let c = &cands[ch.cand as usize];
-            if !c.serve.is_null() {
-                let sv = crate::guard::opt_slice(c.serve, nbase);
-                for item in sv {
-                    if item.serve == SPS_BASE && usize::from(item.why) < SPW_COUNT {
-                        ch.fallback[usize::from(item.why)] += 1;
-                    }
+            for item in opt_slice(cands[ch.cand as usize].serve, nbase) {
+                if item.serve == SPS_BASE && usize::from(item.why) < SPW_COUNT {
+                    ch.fallback[usize::from(item.why)] += 1;
                 }
             }
         }

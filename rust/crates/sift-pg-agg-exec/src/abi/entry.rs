@@ -281,9 +281,15 @@ pub unsafe extern "C" fn sift_agg_rows_put_raw(
 ) {
     crate::common::pg_run_void(|| unsafe {
         let count = (&*(*r).spec).keys.len();
-        let text = (!s.is_null() && !sl.is_null())
-            .then_some(|i| crate::guard::opt_slice((*s.add(i)).cast(), *sl.add(i) as usize));
-        sift_rs_agg_rows_put_raw(&mut *r, |i| *iv.add(i), text, crate::guard::opt_slice(n, count), tid)
+        let (iv_s, s_s, sl_s, n_s) = (
+            crate::guard::opt_slice(iv, count),
+            crate::guard::opt_slice(s, count),
+            crate::guard::opt_slice(sl, count),
+            crate::guard::opt_slice(n, count),
+        );
+        let text = (!s_s.is_empty() && !sl_s.is_empty())
+            .then_some(|i: usize| crate::guard::opt_slice(s_s[i].cast(), sl_s[i] as usize));
+        sift_rs_agg_rows_put_raw(&mut *r, |i| iv_s[i], text, n_s, tid)
     });
 }
 pub unsafe extern "C" fn sift_agg_rows_finish(r: *mut CSiftAggRows) {

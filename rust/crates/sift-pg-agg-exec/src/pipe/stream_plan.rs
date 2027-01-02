@@ -2,7 +2,7 @@ use crate::abi::misc::sift_agg_forced;
 use sift_pg_base::pg::borrow::PgRefOpt;
 
 use crate::common::{pg_alloc_in, pg_run_void};
-use crate::guard::opt_slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::{
     agg_index_col, sift_agg_base_rel_ok, sift_agg_rel_card_view, sift_agg_rel_ordered, sift_agg_rel_owned,
     sift_agg_rel_sorted_by, sift_agg_source_usable, sift_shape_datebin,
@@ -138,7 +138,7 @@ pub(super) fn build_stream_spec(
                 }
                 if filter < 0 {
                     filter = spec.nfilters;
-                    *spec.filter.add(filter as usize) = expr.as_ptr();
+                    opt_slice_mut(spec.filter, na)[filter as usize] = expr.as_ptr();
                     spec.nfilters += 1;
                 }
             }
@@ -162,14 +162,20 @@ pub(super) fn build_stream_spec(
         spec.naggs = state.aggs.len() as i32;
         write_slice(spec.key_slot, &state.key_slots);
         write_slice(spec.key_typid, &state.key_typids);
-        for (i, bin) in state.bins.iter().enumerate() {
-            spec.bin.add(i).write(CStreamBinSpec::from(bin));
+        for (dst, bin) in
+            opt_slice_mut(spec.bin.cast::<core::mem::MaybeUninit<_>>(), state.bins.len()).iter_mut().zip(&state.bins)
+        {
+            dst.write(CStreamBinSpec::from(bin));
         }
-        for (i, val) in state.vals.iter().enumerate() {
-            spec.val.add(i).write(CStreamValSpec::from(val));
+        for (dst, val) in
+            opt_slice_mut(spec.val.cast::<core::mem::MaybeUninit<_>>(), state.vals.len()).iter_mut().zip(&state.vals)
+        {
+            dst.write(CStreamValSpec::from(val));
         }
-        for (i, agg) in state.aggs.iter().enumerate() {
-            spec.agg.add(i).write(CStreamAggSpec::from(agg));
+        for (dst, agg) in
+            opt_slice_mut(spec.agg.cast::<core::mem::MaybeUninit<_>>(), state.aggs.len()).iter_mut().zip(&state.aggs)
+        {
+            dst.write(CStreamAggSpec::from(agg));
         }
     }
     Ok(true)
@@ -228,9 +234,9 @@ fn stream_try_source_rs<'a>(
         }
         let nkeys = spec.nkeys.max(0) as usize;
         let mut atts = vec![0i32; nkeys.max(1)];
-        for (i, slot) in atts.iter_mut().enumerate().take(nkeys) {
-            let kslot = (*spec.key_slot.add(i)) as usize;
-            *slot = c_int::from(in_data.col[kslot].attno);
+        let key_slots = opt_slice(spec.key_slot, nkeys);
+        for (slot, &kslot) in atts.iter_mut().zip(key_slots) {
+            *slot = c_int::from(in_data.col[kslot as usize].attno);
         }
         if !sift_agg_rel_sorted_by(src.reloid, src.is_table, atts.as_ptr(), spec.nkeys) {
             return Ok(());

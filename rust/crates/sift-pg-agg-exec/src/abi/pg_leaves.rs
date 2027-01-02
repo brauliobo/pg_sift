@@ -145,11 +145,9 @@ pub fn fast_workers(pcxt: &pg::pg::ParallelContext) -> [u64; 4] {
     [i64::from(pcxt.nworkers) as u64, i64::from(pcxt.nworkers_launched) as u64, p_u64(pcxt.seg), p_u64(pcxt.toc)]
 }
 pub fn fast_worker(pcxt: &pg::pg::ParallelContext, idx: usize) -> u64 {
-    if idx >= pcxt.nworkers_launched.max(0) as usize {
-        return 0;
-    }
-    // SAFETY: `idx < pcxt.nworkers_launched`, so `worker[idx]` is in bounds.
-    p_u64(unsafe { (*pcxt.worker.add(idx)).bgwhandle })
+    // SAFETY: `pcxt.worker` has `pcxt.nworkers_launched` entries when non-null.
+    let workers = unsafe { sift_pg_base::guard::opt_slice(pcxt.worker, pcxt.nworkers_launched.max(0) as usize) };
+    workers.get(idx).map_or(0, |w| p_u64(w.bgwhandle))
 }
 pub fn fast_estate(es: &PgExecutorState) -> [u64; 2] {
     [es.snapshot().map_or(0, |s| p_u64(s.as_ptr())), p_u64(es.parameters())]

@@ -41,8 +41,10 @@ pub unsafe fn sift_vx_out_init_sized(
     cx: McxtRef<'_>,
     elem_bytes: usize,
 ) -> Result<(), sift_host::SiftError> {
-    if let Some(o) = unsafe { o.as_mut() } {
-        init_output(o, unsafe { cx.as_ptr().as_ref() }, elem_bytes)?;
+    unsafe {
+        if let Some(o) = o.as_mut() {
+            init_output(o, cx.as_ptr().as_ref(), elem_bytes)?;
+        }
     }
     Ok(())
 }

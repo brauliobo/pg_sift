@@ -42,11 +42,8 @@ pub fn sift_rs_hash_combine64(a: u64, b: u64) -> u64 {
     a ^ b.wrapping_add(0x49a0_f4dd_15e5_a8e3).wrapping_add(a << 54).wrapping_add(a >> 2)
 }
 pub unsafe fn sift_rs_store_attno(part_att: *const i16, nkeys: c_int, att: c_int) -> c_int {
-    if !part_att.is_null() && att > 0 && att <= nkeys {
-        c_int::from(unsafe { *part_att.add((att - 1) as usize) })
-    } else {
-        att
-    }
+    let atts = unsafe { crate::guard::opt_slice(part_att, nkeys.max(0) as usize) };
+    usize::try_from(att - 1).ok().and_then(|i| atts.get(i)).map_or(att, |&v| c_int::from(v))
 }
 pub fn sift_rs_live_outer_flags(has_ops: bool, has_ext: bool, is_group_agg: bool) -> u32 {
     if !has_ops || !has_ext {

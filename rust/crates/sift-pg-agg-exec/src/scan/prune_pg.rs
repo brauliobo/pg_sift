@@ -7,6 +7,7 @@ use core::ptr;
 use sift_abi::HostPlannerInfo;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::{PgMcxtGuard, mcxt_current};
 use sift_pg_sys::pg::{
@@ -115,12 +116,8 @@ pub(super) fn plan_prune_unit<'a>(
             let mut array: *mut Expr = ptr::null_mut();
             let mut q_list: *mut List = ptr::null_mut();
             let part_key_eq = |e: *mut Node, opno: Oid, collid: Oid| -> bool {
-                let arr = (*root_p).simple_rel_array;
-                if arr.is_null() {
-                    return false;
-                }
-                for r in 1..(*root_p).simple_rel_array_size {
-                    let rel = *arr.add(r as usize);
+                let rels = opt_slice((*root_p).simple_rel_array, (*root_p).simple_rel_array_size.max(0) as usize);
+                for &rel in rels.iter().skip(1) {
                     if rel.is_null()
                         || (*rel).part_scheme.is_null()
                         || (rel != parent_p && !pg::bms_equal((*rel).top_parent_relids, (*parent_p).relids))
@@ -141,12 +138,17 @@ pub(super) fn plan_prune_unit<'a>(
                     } else {
                         BTEqualStrategyNumber
                     };
-                    for i in 0..scheme.partnatts {
-                        let idx = i as usize;
-                        let pcoll = *scheme.partcollation.add(idx);
-                        if pg::list_member(*(*rel).partexprs.add(idx), x.cast())
+                    let natts = scheme.partnatts.max(0) as usize;
+                    let (colls, exprs, opfams) = (
+                        opt_slice(scheme.partcollation, natts),
+                        opt_slice((*rel).partexprs, natts),
+                        opt_slice(scheme.partopfamily, natts),
+                    );
+                    for idx in 0..natts {
+                        let pcoll = colls[idx];
+                        if pg::list_member(exprs[idx], x.cast())
                             && (pcoll == InvalidOid || pcoll == collid)
-                            && pg::get_op_opfamily_strategy(opno, *scheme.partopfamily.add(idx)) == eq_strat
+                            && pg::get_op_opfamily_strategy(opno, opfams[idx]) == eq_strat
                         {
                             return true;
                         }
@@ -209,13 +211,15 @@ pub(super) fn plan_prune_unit<'a>(
                     let pi = pi_ref.as_ptr();
                     pg::fix_opfuncids((*pi).initial_pruning_steps.cast());
                     let rti = (*pi).rtindex;
-                    let rte: *mut RangeTblEntry = if !(*root_p).simple_rte_array.is_null() {
-                        *(*root_p).simple_rte_array.add(rti as usize)
-                    } else {
-                        PgListRef::<RangeTblEntry>::from_raw((*(*root_p).parse).rtable.cast())
-                            .get((rti - 1) as usize)
-                            .map_or(ptr::null_mut(), PgRef::as_ptr)
-                    };
+                    let rte: *mut RangeTblEntry =
+                        opt_slice((*root_p).simple_rte_array, (*root_p).simple_rel_array_size.max(0) as usize)
+                            .get(rti as usize)
+                            .copied()
+                            .unwrap_or_else(|| {
+                                PgListRef::<RangeTblEntry>::from_raw((*(*root_p).parse).rtable.cast())
+                                    .get((rti - 1) as usize)
+                                    .map_or(ptr::null_mut(), PgRef::as_ptr)
+                            });
                     rels = pg::lappend_oid(rels, (*rte).relid);
                     used |= param_walk((*pi).initial_pruning_steps.cast(), ptr::null_mut());
                     has_initial |= !(*pi).initial_pruning_steps.is_null();
@@ -256,9 +260,10 @@ pub(super) fn part_prune_keep_unit<'a>(
         let pr = prune.as_ptr();
         let ps_p = ps.as_ptr();
         let arr_p = prune_array.as_ptr();
-        let init_step_exprs = |cx: &mut PartitionPruneContext, op: &PartitionPruneStepOp| -> bool {
+        let init_step_exprs = |cx: &mut PartitionPruneContext, op: &PartitionPruneStepOp, nn: usize| -> bool {
             let exprs = PgListRef::<Node>::from_raw(op.exprs.cast());
             let mut e_iter = exprs.iter().flatten();
+            let states = opt_slice_mut(cx.exprstates, nn);
             let mut has_nc = false;
             for k in 0..cx.partnatts {
                 if pg::bms_is_member(k, op.nullkeys) {
@@ -267,7 +272,7 @@ pub(super) fn part_prune_keep_unit<'a>(
                 let Some(expr) = e_iter.next() else { break };
                 if (*expr.as_ptr()).type_ != NodeTag::T_Const {
                     let state_idx = (cx.partnatts * op.step.step_id + k) as usize;
-                    *cx.exprstates.add(state_idx) = pg::ExecInitExpr(expr.as_ptr().cast(), ps_p);
+                    states[state_idx] = pg::ExecInitExpr(expr.as_ptr().cast(), ps_p);
                     has_nc = true;
                 }
             }
@@ -320,12 +325,15 @@ pub(super) fn part_prune_keep_unit<'a>(
                     let _g = PgMcxtGuard::switch(sc.cast());
                     parts = pg::get_matching_partitions(cx, levels[j].steps);
                 }
+                let nparts_pi = (*pi).nparts.max(0) as usize;
+                let subplans = opt_slice((*pi).subplan_map, nparts_pi);
+                let subparts = opt_slice((*pi).subpart_map, nparts_pi);
                 for i in PgSet::from_raw(parts.cast()).iter() {
-                    let subplan = *(*pi).subplan_map.add(i as usize);
+                    let subplan = subplans[i as usize];
                     if subplan >= 0 {
                         *keep = pg::bms_add_member(*keep, subplan);
                     } else {
-                        let subpart = *(*pi).subpart_map.add(i as usize);
+                        let subpart = subparts[i as usize];
                         if subpart >= 0 {
                             stack.push(subpart as usize);
                         }
@@ -354,15 +362,10 @@ pub(super) fn part_prune_keep_unit<'a>(
                                 pg::CreatePartitionDirectory((*estate).es_query_cxt, false);
                         }
                         let desc = pg::PartitionDirectoryLookup((*estate).es_partition_directory, r);
-                        let mut matches = !(*pi).initial_pruning_steps.is_null() && (*desc).nparts == (*pi).nparts;
-                        if matches {
-                            for k in 0..((*pi).nparts as usize) {
-                                if *(*desc).oids.add(k) != *(*pi).relid_map.add(k) {
-                                    matches = false;
-                                    break;
-                                }
-                            }
-                        }
+                        let np = (*pi).nparts.max(0) as usize;
+                        let matches = !(*pi).initial_pruning_steps.is_null()
+                            && (*desc).nparts == (*pi).nparts
+                            && opt_slice((*desc).oids, np) == opt_slice((*pi).relid_map, np);
                         lv.push(PruneLevel {
                             pi,
                             key: (*r).rd_partkey,
@@ -408,7 +411,8 @@ pub(super) fn part_prune_keep_unit<'a>(
                         lv.reinit_exprs = false;
                         for step in PgListRef::<PartitionPruneStep>::from_raw(lv.steps.cast()).iter().flatten() {
                             if (*step.as_ptr().cast::<Node>()).type_ == NodeTag::T_PartitionPruneStepOp {
-                                lv.reinit_exprs |= init_step_exprs(cx, &*step.as_ptr().cast::<PartitionPruneStepOp>());
+                                lv.reinit_exprs |=
+                                    init_step_exprs(cx, &*step.as_ptr().cast::<PartitionPruneStepOp>(), nn);
                             }
                         }
                         if prune_array.is_none() {
@@ -423,22 +427,25 @@ pub(super) fn part_prune_keep_unit<'a>(
                         pg::MemoryContextReset(sc);
                     })?;
                 } else {
-                    for i in 0..length {
+                    let n_elems = length.max(0) as usize;
+                    let (vals_s, nulls_s) = (opt_slice(values, n_elems), opt_slice(nulls, n_elems));
+                    for (&val, &isnull) in vals_s.iter().zip(nulls_s) {
                         check_interrupts()?;
                         let done = c_try(|| {
-                            if *nulls.add(i as usize) {
+                            if isnull {
                                 return false;
                             }
                             (*slot).constisnull = false;
-                            (*slot).constvalue = *values.add(i as usize);
+                            (*slot).constvalue = val;
                             for lv in &mut levels {
                                 if let Some(cx) = lv.cx.as_mut().filter(|_| lv.reinit_exprs) {
                                     let _g = PgMcxtGuard::switch(sc.cast());
-                                    for step in
-                                        PgListRef::<PartitionPruneStep>::from_raw(lv.steps.cast()).iter().flatten()
-                                    {
+                                    let steps = PgListRef::<PartitionPruneStep>::from_raw(lv.steps.cast());
+                                    let nn = steps.len() * cx.partnatts as usize;
+                                    for step in steps.iter().flatten() {
                                         if (*step.as_ptr().cast::<Node>()).type_ == NodeTag::T_PartitionPruneStepOp {
-                                            let _ = init_step_exprs(cx, &*step.as_ptr().cast::<PartitionPruneStepOp>());
+                                            let _ =
+                                                init_step_exprs(cx, &*step.as_ptr().cast::<PartitionPruneStepOp>(), nn);
                                         }
                                     }
                                 }
@@ -507,12 +514,10 @@ pub(super) fn prune_share(
                     let pi = pi_ref.as_ptr();
                     has_s |= !(*pi).initial_pruning_steps.is_null();
                     let rti = (*pi).rtindex as c_int;
-                    let part =
-                        if !(*root_p).simple_rel_array.is_null() && rti >= 1 && rti < (*root_p).simple_rel_array_size {
-                            *(*root_p).simple_rel_array.add(rti as usize)
-                        } else {
-                            ptr::null_mut()
-                        };
+                    let part = opt_slice((*root_p).simple_rel_array, (*root_p).simple_rel_array_size.max(0) as usize)
+                        .get(rti as usize)
+                        .copied()
+                        .unwrap_or(ptr::null_mut());
                     if part.is_null() || (*part).part_scheme.is_null() {
                         return (false, false, 1.0);
                     }

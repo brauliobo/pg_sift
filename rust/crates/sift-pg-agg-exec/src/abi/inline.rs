@@ -186,7 +186,7 @@ pub fn sift_hbytes_room(b: &mut CSiftHugeBytes, more: usize) -> &mut [MaybeUnini
             };
             b.cap = ncap;
         }
-        crate::guard::opt_slice_mut(b.buf.wrapping_add(b.len).cast(), more)
+        &mut crate::guard::opt_slice_mut(b.buf.cast::<MaybeUninit<u8>>(), b.cap)[b.len..need]
     }
 }
 #[inline]
@@ -222,7 +222,7 @@ pub fn sift_bytes_room(b: &mut CSiftBytes, more: usize) -> &mut [MaybeUninit<u8>
             };
             b.cap = cap;
         }
-        crate::guard::opt_slice_mut(b.buf.wrapping_add(b.len as usize).cast(), more)
+        &mut crate::guard::opt_slice_mut(b.buf.cast::<MaybeUninit<u8>>(), b.cap as usize)[b.len as usize..need as usize]
     }
 }
 #[inline]
@@ -362,10 +362,8 @@ pub fn group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
 }
 #[inline]
 pub fn group_dist_valued(g: &CSiftAggGroup, slot: u32) -> bool {
-    unsafe {
-        let w = (slot >> 6) as usize;
-        w < (g.dvalued_words as usize) && ((*g.dvalued.add(w) >> (slot & 63)) & 1) != 0
-    }
+    let words = unsafe { crate::guard::opt_slice(g.dvalued, g.dvalued_words as usize) };
+    words.get((slot >> 6) as usize).is_some_and(|&w| ((w >> (slot & 63)) & 1) != 0)
 }
 pub use crate::group::dist_tiered::group_dist_fast;
 #[inline]
@@ -389,7 +387,7 @@ pub unsafe fn sift_card_col(v: *const CSiftCardStatsView, col: u32) -> *const CS
         if let Some(ensure_fn) = s.ensure_col {
             ensure_fn(v, col);
         }
-        s.cols.add(col as usize)
+        crate::guard::opt_slice(s.cols, s.ncols as usize).get(col as usize).map_or(ptr::null(), ptr::from_ref)
     }
 }
 #[inline]

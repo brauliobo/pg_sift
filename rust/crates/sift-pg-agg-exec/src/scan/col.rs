@@ -412,9 +412,10 @@ fn col_scan_run_rs(ss: PgRef<'_, PgCustomScanState>, st: &mut ColScanRun, held: 
             if !col_scan_covered_rs(&mut in_data, scanrelid, heapoid, atts, slots)? {
                 return Err(SiftError::invariant(format!("index {indexoid} does not cover columnar scan outputs")));
             }
-            for (i, &sl) in slots.iter().enumerate() {
+            let cols = crate::guard::opt_slice_mut(st.cols.cast::<core::mem::MaybeUninit<CSiftAggInCol>>(), nattrs);
+            for (dst, &sl) in cols.iter_mut().zip(slots.iter()) {
                 let ic = in_data.col[sl as usize];
-                *st.cols.add(i) = CSiftAggInCol {
+                dst.write(CSiftAggInCol {
                     attno: ic.attno,
                     typid: ic.typid,
                     r#type: ic.r#type,
@@ -424,7 +425,7 @@ fn col_scan_run_rs(ss: PgRef<'_, PgCustomScanState>, st: &mut ColScanRun, held: 
                     numeric_match: ic.numeric_match,
                     jsonb_cast: ic.jsonb_cast,
                     jint: ic.jint,
-                };
+                });
             }
         }
         st.in_data = in_data;

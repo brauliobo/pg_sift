@@ -423,7 +423,13 @@ pub unsafe extern "C" fn sift_clause_eval(
     unsafe {
         let rows = (n_raw as usize).min(VEC_LEN);
         let act = (!active.is_null()).then(|| opt_slice(active, rows.div_ceil(64)));
-        let res = evaluate((*c).predicates(), rows, act, |i| Ok(VecView::with_len(&**vecs.add(i), rows)));
+        let preds = (*c).predicates();
+        let nvecs = preds.iter().map(|p| p.vec).max().map_or(0, |m| (m + 1).max(0) as usize);
+        let vecs_s = opt_slice(vecs, nvecs);
+        let res = evaluate(preds, rows, act, |i| {
+            let v = *vecs_s.get(i).ok_or_else(|| SiftError::invariant("missing clause vector"))?;
+            Ok(VecView::with_len(&*v, rows))
+        });
         sift_pg_base::pg::error::callback_result(res.map(|bits| {
             crate::guard::opt_slice_mut(out, VEC_WORDS).copy_from_slice(&bits);
         }));
@@ -597,9 +603,11 @@ pub unsafe extern "C" fn sift_clause_union_rows(
     out: *mut u64,
 ) {
     unsafe {
+        let nclauses = (64 - (gates & !all_true).leading_zeros()) as usize;
+        let clauses_s = opt_slice(clauses, nclauses);
         let Ok(result) = union_rows(&*active.cast::<[u64; VEC_WORDS]>(), gates, all_true, |i| {
             let mut bits = [0; VEC_WORDS];
-            sift_clause_eval(clauses.add(i), vecs, n_raw, core::ptr::null(), bits.as_mut_ptr());
+            sift_clause_eval(&clauses_s[i], vecs, n_raw, core::ptr::null(), bits.as_mut_ptr());
             Ok::<_, core::convert::Infallible>(bits)
         });
         crate::guard::opt_slice_mut(out, VEC_WORDS).copy_from_slice(&result);

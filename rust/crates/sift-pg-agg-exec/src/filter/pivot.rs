@@ -114,10 +114,10 @@ impl CSiftFilterMasks {
 }
 
 pub unsafe extern "C" fn sift_fmasks_bits(m: *const CSiftFilterMasks, f: c_int) -> *const u64 {
-    if m.is_null() || f < 0 {
+    let Some(m) = (unsafe { m.as_ref() }) else {
         return ptr::null();
-    }
-    unsafe { (*m).bits.add(f as usize).cast() }
+    };
+    usize::try_from(f).ok().and_then(|i| m.filters().get(i)).map_or(ptr::null(), |mask| mask.as_ptr())
 }
 
 /// # Safety

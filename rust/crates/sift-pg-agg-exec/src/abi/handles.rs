@@ -292,6 +292,8 @@ pub fn sift_win_carry_open(
             let nv = vars.len();
             let slots = mcxt_alloc(&*cx_p.cast(), nv * size_of::<c_int>())?.cast::<c_int>();
             let typids = mcxt_alloc(&*cx_p.cast(), nv * size_of::<u32>())?.cast::<u32>();
+            let slots_s = crate::guard::opt_slice_mut(slots.cast::<core::mem::MaybeUninit<c_int>>(), nv);
+            let typids_s = crate::guard::opt_slice_mut(typids.cast::<core::mem::MaybeUninit<u32>>(), nv);
             let mut cand = *in_p;
             for (i, &v) in vars.iter().enumerate() {
                 let f = node_fields::var(live(v)?);
@@ -306,8 +308,8 @@ pub fn sift_win_carry_open(
                 if sl < 0 {
                     return Ok(ptr::null_mut());
                 }
-                *slots.add(i) = sl;
-                *typids.add(i) = vtype;
+                slots_s[i].write(sl);
+                typids_s[i].write(vtype);
             }
             *in_p = cand;
             let cs = CSiftWinCarrySpec { nvars: nv as c_int, slot: slots, typid: typids, max_bytes };

@@ -124,9 +124,10 @@ pub extern "C" fn sift_in_set_add_numeric(set: Option<&mut CSiftInSet>, num: u64
     let Some(s) = set else { return };
     pg_run_void(|| unsafe {
         let mut push_val = |value: i128| {
-            let slot = &mut *s.values.add(s.n as usize);
+            let idx = s.n as usize;
+            let vals = crate::guard::opt_slice_mut(s.values, idx + 1);
             s.n += 1;
-            *slot = if s.kind == SPK_INT {
+            vals[idx] = if s.kind == SPK_INT {
                 CSiftPredValue { i: value as i64 }
             } else {
                 CSiftPredValue { wide_raw: [value as u64, (value >> 64) as u64] }

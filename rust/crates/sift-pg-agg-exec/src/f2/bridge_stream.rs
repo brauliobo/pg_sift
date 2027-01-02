@@ -1,5 +1,6 @@
 use crate::abi::vec::{PG_MAX_ALLOC_SIZE, allocate, resize};
 use crate::c::sift_host_free;
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::pg::externs::work_mem;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -63,29 +64,33 @@ pub unsafe fn sift_f2_bridge_probe_rows(
     active: *mut u64,
     scores: *mut f32,
 ) -> c_int {
+    let (n_rows, nw) = (n.max(0) as usize, (n.max(0) as usize).div_ceil(64));
+    let (mut stack_out, mut heap_out) = ([0u64; 32], Vec::new());
+    let out = if nw <= 32 {
+        &mut stack_out[..nw.max(1)]
+    } else {
+        heap_out.resize(nw, 0);
+        &mut heap_out
+    };
     unsafe {
-        let nw = (n.max(0) as usize).div_ceil(64);
-        let mut out = vec![0u64; nw.max(1)];
-        for w in 0..nw {
-            if !dead.is_null() {
-                *active.add(w) &= !*dead.add(w);
+        let (active_s, dead_s, tids_s) = (opt_slice_mut(active, nw), opt_slice(dead, nw), opt_slice(tids, n_rows));
+        for (w, act_w) in active_s.iter_mut().enumerate() {
+            if let Some(&dw) = dead_s.get(w) {
+                *act_w &= !dw;
             }
             if let Some(pfn) = &pend_dead {
-                let mut bits = *active.add(w);
+                let mut bits = *act_w;
                 while bits != 0 {
                     let bit = bits.trailing_zeros() as usize;
                     bits &= bits - 1;
-                    let r = w * 64 + bit;
-                    if pfn(*tids.add(r)) {
-                        *active.add(w) &= !(1u64 << bit);
+                    if pfn(tids_s[w * 64 + bit]) {
+                        *act_w &= !(1u64 << bit);
                     }
                 }
             }
         }
         let kept = sift_tidbridge_probe_vec(br.cast(), tids, active, n, out.as_mut_ptr(), scores);
-        if nw > 0 {
-            sift_pg_base::guard::copy_opt(out.as_ptr(), active, nw);
-        }
+        active_s.copy_from_slice(&out[..nw]);
         kept
     }
 }
@@ -118,7 +123,7 @@ pub unsafe fn sift_f2_stream_put(s_raw: *mut CF2Scan, key: u64) -> Result<bool, 
             st.key = ptr_k.cast::<u64>();
             st.cap = cap;
         }
-        *st.key.add(st.n as usize) = key;
+        opt_slice_mut(st.key, st.cap as usize)[st.n as usize] = key;
         st.n += 1;
         Ok(true)
     }
@@ -171,7 +176,7 @@ pub fn sift_f2_stream_next(scan: &sift_abi::HostF2Scan, dir: c_int) -> Option<u6
         }
         let idx = st.pos as usize;
         st.pos += if fwd { 1 } else { -1 };
-        Some(*st.key.add(idx))
+        opt_slice(st.key, st.n as usize).get(idx).copied()
     }
 }
 pub unsafe fn sift_f2_stream_rewind(s_raw: *mut CF2Scan) {

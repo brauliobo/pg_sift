@@ -8,29 +8,24 @@ const SIFT_PF_BUDGET_PAGES: i64 = 8192;
 pub use sift_pg_col::host::types::agg::{CSiftPfPlan, CSiftPfRun};
 pub type SiftPfRangeFn = unsafe extern "C" fn(ctx: *mut c_void, g: u32, off: *mut u64, len: *mut u32) -> bool;
 pub unsafe fn sift_pf_survivor_spans(skipped: &[bool], g0: u32, n: u32, spans: *mut [u32; 2]) -> c_int {
-    unsafe {
-        let mut ns = 0usize;
-        if n == 0 || skipped.is_empty() || spans.is_null() {
-            return 0;
-        }
-        let sk = skipped;
-        for (i, &is_skip) in sk.iter().enumerate() {
-            if is_skip {
-                continue;
-            }
-            let g = g0 + i as u32;
-            if ns > 0 {
-                let prev = &mut *spans.add(ns - 1);
-                if prev[1] == g {
-                    prev[1] += 1;
-                    continue;
-                }
-            }
-            *spans.add(ns) = [g, g + 1];
-            ns += 1;
-        }
-        ns as i32
+    if n == 0 || skipped.is_empty() || spans.is_null() {
+        return 0;
     }
+    let spans = unsafe { crate::guard::opt_slice_mut(spans, n as usize) };
+    let mut ns = 0usize;
+    for (i, &is_skip) in skipped.iter().enumerate() {
+        if is_skip {
+            continue;
+        }
+        let g = g0 + i as u32;
+        if ns > 0 && spans[ns - 1][1] == g {
+            spans[ns - 1][1] += 1;
+            continue;
+        }
+        spans[ns] = [g, g + 1];
+        ns += 1;
+    }
+    ns as i32
 }
 pub fn sift_pf_window_wanted(window_index: u32, dense: bool) -> bool {
     window_index == 0 || dense
@@ -62,8 +57,8 @@ pub unsafe extern "C" fn sift_pf_plan(
         let (mut cap, mut ngranules) = (0u32, 0u32);
         let budget = sift_host_limit_get(c"pf_budget_pages".as_ptr(), SIFT_PF_BUDGET_PAGES) as u64;
         let payload = u64::from(page_payload);
-        'outer: for i in 0..nspans.max(0) as usize {
-            let [start_g, end_g] = *spans.add(i);
+        let spans_s = crate::guard::opt_slice(spans, nspans.max(0) as usize);
+        'outer: for &[start_g, end_g] in spans_s {
             for g in start_g..end_g {
                 let (mut off, mut len) = (0u64, 0u32);
                 if !range(ctx, g, &mut off, &mut len) || len == 0 {
@@ -73,7 +68,7 @@ pub unsafe extern "C" fn sift_pf_plan(
                 let first = (section_off + off) / payload;
                 let last = (section_off + off + u64::from(len) - 1) / payload;
                 if plan.nruns > 0 {
-                    let r = &mut *plan.runs.add((plan.nruns - 1) as usize);
+                    let r = &mut crate::guard::opt_slice_mut(plan.runs, cap as usize)[(plan.nruns - 1) as usize];
                     if first <= r.first + u64::from(r.npages) + SIFT_PF_MAX_GAP_PAGES {
                         let end = (r.first + u64::from(r.npages)).max(last + 1);
                         plan.total_pages += end - (r.first + u64::from(r.npages));
@@ -99,7 +94,8 @@ pub unsafe extern "C" fn sift_pf_plan(
                     plan.runs = ptr_r.cast::<CSiftPfRun>();
                     cap = ncap;
                 }
-                *plan.runs.add(plan.nruns as usize) = CSiftPfRun { first, npages: (last - first + 1) as u32 };
+                crate::guard::opt_slice_mut(plan.runs, cap as usize)[plan.nruns as usize] =
+                    CSiftPfRun { first, npages: (last - first + 1) as u32 };
                 plan.nruns += 1;
                 plan.total_pages += last - first + 1;
                 if plan.total_pages >= budget {
@@ -116,24 +112,23 @@ pub unsafe extern "C" fn sift_pf_plan(
     }
 }
 pub unsafe extern "C" fn sift_pf_batch(plan: *mut CSiftPfPlan, max: u32, pages: *mut u64) -> u32 {
-    unsafe {
+    let (p, runs, out) = unsafe {
         let p = &mut *plan;
-        let mut n = 0u32;
-        for slot in 0..max {
-            if p.cursor_run >= p.nruns {
-                break;
-            }
-            let r = &*p.runs.add(p.cursor_run as usize);
-            *pages.add(slot as usize) = r.first + u64::from(p.cursor_page);
-            n = slot + 1;
-            p.cursor_page += 1;
-            if p.cursor_page == r.npages {
-                p.cursor_run += 1;
-                p.cursor_page = 0;
-            }
+        let runs = crate::guard::opt_slice(p.runs, p.nruns as usize);
+        (p, runs, crate::guard::opt_slice_mut(pages, max as usize))
+    };
+    let mut n = 0u32;
+    for (slot, dst) in out.iter_mut().enumerate() {
+        let Some(r) = runs.get(p.cursor_run as usize) else { break };
+        *dst = r.first + u64::from(p.cursor_page);
+        n = slot as u32 + 1;
+        p.cursor_page += 1;
+        if p.cursor_page == r.npages {
+            p.cursor_run += 1;
+            p.cursor_page = 0;
         }
-        n
     }
+    n
 }
 const _: () = {
     assert!(size_of::<CSiftPfPlan>() == 32);

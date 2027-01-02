@@ -235,7 +235,8 @@ pub(super) fn reach_sink_group(p: &CSiftAggPipe, b: &CSiftAggPipeBatch) -> Resul
                 f(p.sink_arg.cast(), b.bs, p.keyvec, p.argvec);
             } else {
                 if !p.rows.is_null() {
-                    let addrs = (*b.vec.add((p.nfact - 1) as usize)).data_mut_ptr().cast::<u64>();
+                    let vecs = sift_pg_base::guard::opt_slice_mut(b.vec, p.nfact.max(0) as usize);
+                    let addrs = vecs[(p.nfact - 1) as usize].data_mut_ptr().cast::<u64>();
                     crate::abi::entry::sift_agg_rows_update(p.rows.cast(), b.bs, p.keyvec, addrs);
                 }
                 if !p.group.is_null() {
@@ -255,9 +256,10 @@ pub(super) fn resid_filter(
 ) -> Result<(), SiftError> {
     unsafe {
         let nrcol = (*(*p.spec).ext).nrcol as usize;
+        let vecs = sift_pg_base::guard::opt_slice_mut(b.vec, p.nslots.max(0) as usize);
         let mut cols = [None; SIFT_AGG_RESID_COLS];
         for (col, &slot) in cols[..nrcol].iter_mut().zip(&p.rslot) {
-            *col = PgRef::from_raw(b.vec.add(slot as usize));
+            *col = PgRef::from_raw(&raw mut vecs[slot as usize]);
         }
         let resid = live(p.resid)?;
         c_try(|| crate::host::sift_agg_resid_filter(resid, start, head.then_some(end), &cols[..nrcol], target))

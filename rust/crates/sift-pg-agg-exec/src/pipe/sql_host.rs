@@ -281,7 +281,7 @@ impl<'a> PipeSqlCall<'a> {
         // SAFETY: caller guarantees `idx` is within `fcinfo.nargs`.
         unsafe {
             let fc = self.0.as_ptr().cast::<pg::FunctionCallInfoBaseData>();
-            let arg = *(*fc).args.as_ptr().add(idx as usize);
+            let arg = sift_pg_base::guard::opt_slice((*fc).args.as_ptr(), (*fc).nargs as usize)[idx as usize];
             Ok((arg.isnull, if arg.isnull { 0 } else { arg.value as u64 }))
         }
     }

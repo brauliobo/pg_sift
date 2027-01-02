@@ -73,18 +73,15 @@ pub fn sift_agg_in_seek_pred_index(
     preds.iter().position(|p| p.op == SPO_IN && p.leaf == leaf)
 }
 pub fn sift_agg_in_seek_order(q: &CSiftAggProjQuery) -> CSiftProjSpec {
+    let n = q.norder.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     let mut s = CSiftProjSpec {
-        nkeys: 0,
+        nkeys: n as i32,
         key: [CSiftProjKey::default(); SIFT_PROJ_MAX_COLS],
         all_columns: false,
         ninclude: 0,
         include: [0i16; SIFT_PROJ_MAX_COLS],
     };
-
-    let qr = q;
-    let n = qr.norder.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
-    s.nkeys = n as i32;
-    s.key[..n].copy_from_slice(&qr.order[..n]);
+    s.key[..n].copy_from_slice(&q.order[..n]);
     s
 }
 #[inline]
@@ -259,6 +256,7 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
             }
             let count = n.max(1) as usize;
             let kp = alloc_typed::<CSiftKeyPred>(count, true)?;
+            let kp_s = crate::guard::opt_slice_mut(kp, count);
             let preds = crate::guard::opt_slice(p, n.max(0) as usize);
             let mut nkp = 0usize;
             for pred in preds {
@@ -285,7 +283,7 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
                         };
                     }
                 }
-                *kp.add(nkp) = CSiftKeyPred { col, op, nan: false, nvals: pred.nvals, vals };
+                kp_s[nkp] = CSiftKeyPred { col, op, nan: false, nvals: pred.nvals, vals };
                 nkp += 1;
             }
             *kp_out = kp;

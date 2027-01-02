@@ -170,9 +170,9 @@ impl CSiftPartCursor {
     }
     #[inline]
     fn row_active(&self, r: usize) -> bool {
-        let mask = self.batch.mask;
         // SAFETY: `self.batch` was populated by the cursor's registered `next` callback.
-        if mask.is_null() { true } else { ((unsafe { *mask.add(r >> 6) } >> (r & 63)) & 1) != 0 }
+        let mask = unsafe { opt_slice(self.batch.mask, sift_vec::VEC_WORDS) };
+        mask.get(r >> 6).is_none_or(|&w| ((w >> (r & 63)) & 1) != 0)
     }
     fn batch_row(cols: &BatchCols<'_>, r: usize, out: &mut CSiftStreamRow) -> Result<(), sift_host::SiftError> {
         let nkeys = cols.keys.len();
@@ -215,6 +215,16 @@ impl CSiftPartCursor {
     }
 }
 impl CSiftStreamExec {
+    #[inline]
+    fn cursors(&self) -> &[CSiftPartCursor] {
+        // SAFETY: `self.cursors` holds `self.n_parts` initialized cursors.
+        unsafe { opt_slice(self.cursors, self.n_parts as usize) }
+    }
+    #[inline]
+    fn cursors_mut(&mut self) -> &mut [CSiftPartCursor] {
+        // SAFETY: `self.cursors` holds `self.n_parts` initialized cursors.
+        unsafe { opt_slice_mut(self.cursors, self.n_parts as usize) }
+    }
     fn row_cmp(&self, a: &CSiftStreamRow, b: &CSiftStreamRow) -> Ordering {
         let nkeys = self.nkeys as usize;
         // SAFETY: `scratch` rows are allocated with `nkeys` elements in `sift_rs_stream_init`.
@@ -287,15 +297,15 @@ impl CSiftStreamExec {
         self.has_cur_group = true;
     }
     fn fold_slots(&mut self, c_idx: usize, cols: &BatchCols<'_>, r: usize) -> Result<(), sift_host::SiftError> {
-        // SAFETY: `c_idx < n_parts` and `b.filter`/`cur_group.v` hold one entry for each value vector.
+        let b = self.cursors()[c_idx].batch;
+        let nvals = cols.vals.len();
+        // SAFETY: `b.filter`/`cur_group.v` hold one entry for each value vector; non-null filter masks hold `VEC_WORDS` words.
         unsafe {
-            let b = (*self.cursors.add(c_idx)).batch;
-            let nvals = cols.vals.len();
             let filters = (!b.filter.is_null()).then(|| opt_slice(b.filter, nvals));
             let accs = opt_slice_mut(self.cur_group.v, nvals);
             for (s, value) in cols.vals.iter().enumerate() {
                 let fmask = filters.map_or(ptr::null(), |fs| fs[s]);
-                if !fmask.is_null() && ((*fmask.add(r >> 6) >> (r & 63)) & 1) == 0 {
+                if opt_slice(fmask, sift_vec::VEC_WORDS).get(r >> 6).is_some_and(|&w| ((w >> (r & 63)) & 1) == 0) {
                     continue;
                 }
                 let sv = &mut accs[s];
@@ -346,40 +356,36 @@ impl CSiftStreamExec {
         row: &mut CSiftStreamRow,
     ) -> Result<(), sift_host::SiftError> {
         let nkeys = self.nkeys as usize;
-        // SAFETY: `c_idx < self.n_parts` and `self.cursors` holds `self.n_parts` initialized cursors;
-        // consuming a batch asks no source for the next one.
-        unsafe {
-            let cols = {
-                let c = &*self.cursors.add(c_idx);
-                if self.done || c.pos >= c.batch.n {
-                    return Ok(());
-                }
-                c.cols(nkeys)
-            };
-            loop {
-                if self.done {
-                    return Ok(());
-                }
-                let pos = {
-                    let c = &mut *self.cursors.add(c_idx);
-                    if c.pos >= c.batch.n {
-                        return Ok(());
-                    }
-                    if !c.row_active(usize::from(c.pos)) {
-                        c.pos += 1;
-                        continue;
-                    }
-                    CSiftPartCursor::batch_row(&cols, usize::from(c.pos), row)?;
-                    c.pos
-                };
-                if let Some(b) = bound
-                    && self.row_cmp(row, b) == Ordering::Greater
-                {
-                    return Ok(());
-                }
-                self.feed(c_idx, &cols, usize::from(pos), row)?;
-                (*self.cursors.add(c_idx)).pos += 1;
+        let cols = {
+            let c = &self.cursors()[c_idx];
+            if self.done || c.pos >= c.batch.n {
+                return Ok(());
             }
+            c.cols(nkeys)
+        };
+        loop {
+            if self.done {
+                return Ok(());
+            }
+            let pos = {
+                let c = &mut self.cursors_mut()[c_idx];
+                if c.pos >= c.batch.n {
+                    return Ok(());
+                }
+                if !c.row_active(usize::from(c.pos)) {
+                    c.pos += 1;
+                    continue;
+                }
+                CSiftPartCursor::batch_row(&cols, usize::from(c.pos), row)?;
+                c.pos
+            };
+            if let Some(b) = bound
+                && self.row_cmp(row, b) == Ordering::Greater
+            {
+                return Ok(());
+            }
+            self.feed(c_idx, &cols, usize::from(pos), row)?;
+            self.cursors_mut()[c_idx].pos += 1;
         }
     }
 }
@@ -423,12 +429,8 @@ pub(crate) fn sift_rs_stream_add_source(s: &mut CSiftStreamExec, source: StreamS
             pg_realloc_bytes(s.cursors.cast(), bytes)?
         }
         .cast();
-        s.cursors.add(s.n_parts as usize).write(CSiftPartCursor {
-            source,
-            batch: CSiftStreamBatch::new_zeroed(),
-            pos: 0,
-            live: true,
-        });
+        opt_slice_mut(s.cursors.cast::<MaybeUninit<CSiftPartCursor>>(), s.n_parts as usize + 1)[s.n_parts as usize]
+            .write(CSiftPartCursor { source, batch: CSiftStreamBatch::new_zeroed(), pos: 0, live: true });
     }
     s.n_parts += 1;
     Ok(())
@@ -458,8 +460,7 @@ pub fn sift_rs_stream_step(s: &mut CSiftStreamExec) -> Result<bool, sift_host::S
     let mut first_idx: Option<usize> = None;
     let (mut have_second, nkeys, nparts) = (false, s.nkeys as usize, s.n_parts as usize);
     for i in 0..nparts {
-        // SAFETY: `i < nparts` and `s.cursors` holds `nparts` initialized cursors.
-        let has_head = unsafe { &mut *s.cursors.add(i) }.head(nkeys, &mut head)?;
+        let has_head = s.cursors_mut()[i].head(nkeys, &mut head)?;
         if !has_head {
             continue;
         }

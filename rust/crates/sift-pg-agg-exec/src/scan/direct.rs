@@ -201,7 +201,7 @@ impl<'a> AggScanRun<'a> {
     pub(crate) fn source_info(self, idx: c_int) -> Result<SourceInfo<'a>, SiftError> {
         unsafe {
             let st = agg_state_tail(self.0.as_ptr().cast());
-            let src = &*st.sources.add(idx as usize);
+            let src = &opt_slice(st.sources, st.nsources.max(0) as usize)[idx as usize];
             let info = css_info(self.0);
             let spec = src.spec.as_ref().ok_or_else(|| SiftError::invariant("missing source spec"))?;
             let ops = src.ops.as_ref().ok_or_else(|| SiftError::invariant("missing store ops"))?;
@@ -232,7 +232,7 @@ impl<'a> AggScanRun<'a> {
     ) -> Result<(), SiftError> {
         unsafe {
             let st = agg_state_tail(self.0.as_ptr().cast());
-            let mut pass = *st.sources.add(idx as usize);
+            let mut pass = opt_slice(st.sources, st.nsources.max(0) as usize)[idx as usize];
             pass.spec = ptr::from_ref(spec);
             let mut bridged_single_key = false;
             if single_key_map_bridge_eligible(
@@ -306,7 +306,7 @@ impl<'a> AggScanRun<'a> {
     pub(crate) fn probe_path_avg_bounded(self, idx: c_int, leaf_ids: &[c_int]) -> Result<bool, SiftError> {
         unsafe {
             let st = agg_state_tail(self.0.as_ptr().cast());
-            let src = &*st.sources.add(idx as usize);
+            let src = &opt_slice(st.sources, st.nsources.max(0) as usize)[idx as usize];
             let mut paths = ptr::null_mut();
             for &id in leaf_ids {
                 paths = c_try(|| bms_add_member(paths, id))?;
@@ -331,7 +331,7 @@ impl<'a> AggScanRun<'a> {
     ) -> Result<(), SiftError> {
         unsafe {
             let st = agg_state_tail(self.0.as_ptr().cast());
-            let src = &*st.sources.add(idx as usize);
+            let src = &opt_slice(st.sources, st.nsources.max(0) as usize)[idx as usize];
             let cx = ScanMcxt::create(c"sift avg bounds")?;
             let _old_mcxt = cx.switch();
             let res = (|| -> Result<(), SiftError> {

@@ -78,13 +78,14 @@ pub extern "C" fn sift_agg_row_batch_new(
                 let mut dim_of_out = vec![-1i32; nout];
                 let mut dims = [DimFetchState::default(); SIFT_STAR_MAX_DIMS];
                 let (mut has_fact_heap, mut has_dim_heap) = (false, false);
+                let spec_out = sift_pg_base::guard::opt_slice(spec.out, nout);
                 for (i, te) in list_iter_ptr::<u8>(tlist.cast()).enumerate() {
                     let expr: *mut u8 = u64_p(node_fields::target(live(te)?)[0]);
                     let et = c_try(|| exprType(expr.cast()))?;
                     let (tl, bv) = pg_type_len_byval(et)?;
                     typlen[i] = tl;
                     typbyval[i] = bv;
-                    let out = &*spec.out.add(i);
+                    let out = &spec_out[i];
                     if out.from == SAGG_OUT_HEAP {
                         has_fact_heap = true;
                         attno[i] = node_fields::var(live(expr)?)[1] as i64 as i16;
@@ -237,6 +238,7 @@ fn fill_row_batch<'a>(
             let mut fact_ord = [WinOrdItem::default(); SIFT_WIN_BATCH_CAP];
             let mut dim_tids = [[0u64; SIFT_WIN_BATCH_CAP]; SIFT_STAR_MAX_DIMS];
             let mut dim_nulls = [[true; SIFT_WIN_BATCH_CAP]; SIFT_STAR_MAX_DIMS];
+            let spec_out = sift_pg_base::guard::opt_slice(spec.out, b.nout);
             let mut n = 0usize;
             for idx in 0..SIFT_WIN_BATCH_CAP {
                 let Some((source, addr)) = sift_rs_agg_rows_next(rows)? else {
@@ -244,8 +246,7 @@ fn fill_row_batch<'a>(
                     break;
                 };
                 fact_ord[idx] = WinOrdItem { src: source, tid: addr, pos: idx as i32 };
-                for i in 0..b.nout {
-                    let out = &*spec.out.add(i);
+                for (i, out) in spec_out.iter().enumerate() {
                     if out.from == SAGG_OUT_KEY {
                         let (d, isnull) = rows.key(out.at);
                         b.nulls[idx][i] = isnull;
@@ -294,8 +295,8 @@ fn fill_row_batch<'a>(
                             stats.global_order_fetches += 1;
                         }
                     }
-                    for i in 0..b.nout {
-                        if (*spec.out.add(i)).from == SAGG_OUT_HEAP {
+                    for (i, out) in spec_out.iter().enumerate() {
+                        if out.from == SAGG_OUT_HEAP {
                             let att = spec.source_attno(source as usize, b.attno[i]);
                             copy_slot_attr(b, p, i, &*src.fetch_slot, att)?;
                         }

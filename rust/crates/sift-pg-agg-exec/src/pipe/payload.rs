@@ -76,14 +76,15 @@ pub fn sift_agg_pipe_gather_payload(
         let slot_typbyvals = pv.slot_typbyvals();
         let data_s = opt_slice(b.data, nslots);
         let vec_s = opt_slice_mut(b.vec, nslots);
+        let valid_s = opt_slice_mut(b.valid.cast::<[u64; VEC_WORDS]>(), nslots);
         for c in 0..npay {
             let s = (pay_base + c) as usize;
-            let valid = b.valid.add(s * VEC_WORDS);
+            let valid = &mut valid_s[s];
             let slot_type = slot_types[s];
             let slot_data = data_s[s];
             let mut vec = CSiftVec::from_parts(CSiftVecParts {
                 data: slot_data.cast(),
-                valid,
+                valid: valid.as_mut_ptr(),
                 len: n,
                 all_valid: false,
                 dense: true,
@@ -91,20 +92,14 @@ pub fn sift_agg_pipe_gather_payload(
                 ..Default::default()
             })?;
             if slot_type == SVEC_STRVIEW {
-                sift_star_gather_str(
-                    dim,
-                    c,
-                    dim_row,
-                    opt_slice_mut(slot_data.cast(), dim_row.len()),
-                    opt_slice_mut(valid, VEC_WORDS),
-                );
+                sift_star_gather_str(dim, c, dim_row, opt_slice_mut(slot_data.cast(), dim_row.len()), valid);
             } else {
                 sift_star_gather_bits(
                     dim,
                     c,
                     dim_row,
                     opt_slice_mut(slot_data.cast(), dim_row.len()),
-                    opt_slice_mut(valid, VEC_WORDS),
+                    valid,
                     slot_type == SVEC_DATUM && dim.shape.pcls[c as usize] == SSC_STR,
                 );
             }
@@ -149,19 +144,21 @@ pub(crate) fn sift_agg_pipe_pairs_of(
         let m = idx_s.len() as u32;
         let own_u = own.max(0) as usize;
         let nb_data = opt_slice(nb_ref.data, own_u);
+        let b_vecs = opt_slice(b_ref.vec, own_u);
+        let nb_valid = opt_slice_mut(nb_ref.valid.cast::<[core::mem::MaybeUninit<u64>; VEC_WORDS]>(), own_u);
+        let nb_nan = opt_slice_mut(nb_ref.nan.cast::<[u64; VEC_WORDS]>(), own_u);
         for (s, &dst_data) in nb_data.iter().enumerate() {
-            let src = &*b_ref.vec.add(s);
+            let src = &b_vecs[s];
             if !src.data_mut_ptr().is_null() {
                 gather_rows(
-                    <*mut _>::as_mut(nb_ref.vec.add(s).cast()),
-                    <*mut _>::as_mut(nb_ref.valid.add(s * VEC_WORDS).cast()),
+                    opt_slice_mut(nb_ref.vec.cast::<core::mem::MaybeUninit<CSiftVec>>(), own_u).get_mut(s),
+                    Some(&mut nb_valid[s]),
                     sift_pg_base::pg::borrow::PgRef::from_raw(dst_data.cast()),
                     Some(src),
                     idx_s,
                     m,
                 )?;
-                let nan = nb_ref.nan.add(s * VEC_WORDS).cast::<[u64; VEC_WORDS]>();
-                sift_vec_gather_nan(nb_ref.vec.add(s).as_mut(), nan.as_mut(), src, idx_s)?;
+                sift_vec_gather_nan(opt_slice_mut(nb_ref.vec, own_u).get_mut(s), Some(&mut nb_nan[s]), src, idx_s)?;
             }
         }
         let own_sel = &mut nb_ref.own;

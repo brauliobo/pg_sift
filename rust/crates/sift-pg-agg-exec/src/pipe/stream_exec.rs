@@ -116,10 +116,17 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(p: *mut c_void, out: *mut CSif
         let sp = &*fd.spec;
         let (nkeys, nbins, nfilters, nvals) =
             (sp.nkeys.max(0) as usize, sp.nbins.max(0) as usize, sp.nfilters.max(0) as usize, sp.nvals.max(0) as usize);
-        let key_slots = opt_slice(sp.key_slot, nkeys);
+        let (key_slots, val_specs) = (opt_slice(sp.key_slot, nkeys), opt_slice(sp.val, nvals));
+        let ncols = key_slots
+            .iter()
+            .copied()
+            .chain(val_specs.iter().map(|v| v.slot))
+            .max()
+            .map_or(0, |m| (m + 1).max(0) as usize);
+        let cols = opt_slice(fd.b.col, ncols);
         let keyvec = opt_slice_mut(fd.keyvec, nkeys);
         for (dst, &slot) in keyvec.iter_mut().zip(key_slots) {
-            *dst = fd.b.col.add(slot as usize);
+            *dst = &raw const cols[slot as usize];
         }
         fd.bs.n_raw = fd.b.n;
         let src_mask = (!fd.b.mask.is_null()).then(|| opt_slice(fd.b.mask, VEC_WORDS));
@@ -127,24 +134,25 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(p: *mut c_void, out: *mut CSif
         fd.bs.n_active = active;
         fd.bs.all_active = all;
         fd.bs.has_sel = false;
+        let bins = opt_slice_mut(fd.bin, nbins);
         let binouts = opt_slice(fd.binout, nbins);
         let binvecs = opt_slice_mut(fd.binvec, nbins);
         for (k, bspec) in opt_slice(sp.bin, nbins).iter().enumerate() {
             let key_i = bspec.key as usize;
-            let src_v = fd.b.col.add(key_slots[key_i] as usize);
+            let src_v = &cols[key_slots[key_i] as usize];
             let mut err_row = 0u32;
-            let st = sift_datebin_batch(fd.bin.add(k), &fd.bs, src_v, binouts[k], &mut err_row);
+            let st = sift_datebin_batch(&raw mut bins[k], &fd.bs, src_v, binouts[k], &mut err_row);
             if st != 0 {
                 stream_raise_date_bin(st)?;
             }
             binvecs[k] =
-                CSiftVec::from_parts(CSiftVecParts { data: binouts[k].cast(), r#type: SVEC_I64, ..(*src_v).parts() })?;
+                CSiftVec::from_parts(CSiftVecParts { data: binouts[k].cast(), r#type: SVEC_I64, ..src_v.parts() })?;
             keyvec[key_i] = &raw const binvecs[k];
         }
+        let fbits = opt_slice_mut(fd.fbits, nfilters);
         if nfilters > 0 {
             let vctx = &mut *fd.vctx;
             let filters = opt_slice(fd.filters, nfilters);
-            let fbits = opt_slice_mut(fd.fbits, nfilters);
             for (flt, out_bits) in filters.iter().zip(fbits.iter_mut()) {
                 stream_filter_batch(vctx, flt, &fd.b, out_bits)?;
             }
@@ -158,10 +166,9 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(p: *mut c_void, out: *mut CSif
             mask: fd.b.mask,
         };
         let (valvec, valfilter) = (opt_slice_mut(fd.valvec, nvals), opt_slice_mut(fd.valfilter, nvals));
-        for (j, sv) in opt_slice(sp.val, nvals).iter().enumerate() {
-            valvec[j] = if sv.slot >= 0 { fd.b.col.add(sv.slot as usize) } else { ptr::null() };
-            valfilter[j] =
-                if sv.filter >= 0 { fd.fbits.add(sv.filter as usize).cast::<u64>().cast_const() } else { ptr::null() };
+        for (j, sv) in val_specs.iter().enumerate() {
+            valvec[j] = if sv.slot >= 0 { &raw const cols[sv.slot as usize] } else { ptr::null() };
+            valfilter[j] = if sv.filter >= 0 { fbits[sv.filter as usize].as_ptr() } else { ptr::null() };
         }
         got = true;
         Ok(())
