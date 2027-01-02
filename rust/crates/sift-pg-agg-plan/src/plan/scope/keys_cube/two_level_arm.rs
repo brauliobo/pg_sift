@@ -105,7 +105,7 @@ fn find_unmapped_entity_rel(
     Ok(None)
 }
 
-pub(super) unsafe fn compile_direct_arm<'p>(
+pub(super) fn compile_direct_arm<'p>(
     tc: &TryAuxCtx<'p>,
     arm: &MappedArm<'p>,
     target_sum_oid: u32,

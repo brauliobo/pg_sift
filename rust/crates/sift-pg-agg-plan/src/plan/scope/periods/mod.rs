@@ -46,7 +46,7 @@ pub struct Periods<'a> {
 #[derive(Debug)]
 struct Catalog<'a> {
     reader: NodeReader<'a>,
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PgRef<'a, sift_pg_sys::pg::PlannerInfo>,
     time_family: u32,
 }
 
@@ -70,10 +70,7 @@ impl PlanHost for Catalog<'_> {
 
     fn may_raise(&mut self, exprs: &Exprs, expr: ExprId) -> Result<bool, SiftError> {
         let node = self.reader.node(exprs, expr)?;
-        Ok(nodes::planned_raises(
-            crate::pg::planner_node(&self.root.cast()),
-            crate::pg::planner_node(&node.as_ptr().cast()),
-        )? != 0)
+        Ok(nodes::planned_raises(Some(self.root), Some(node))? != 0)
     }
 
     fn fold(&mut self, exprs: &mut Exprs, expr: ExprId) -> Result<Option<ExprId>, SiftError> {
@@ -90,16 +87,16 @@ impl<'a> Periods<'a> {
     ///
     /// # Safety
     /// The plan belongs to a query that is being planned for `'a`, and the current memory context lives as long.
-    pub unsafe fn new(plan: &ScopePlan<'_>) -> Result<Self, SiftError> {
+    pub fn new(plan: &ScopePlan<'a>) -> Result<Self, SiftError> {
         let time_col = plan.layout.time_col;
         let (att, time_family) =
             if time_col == 0 { (0, 0) } else { (fact_attno(plan, time_col)?, opfamily(plan, time_col)?) };
         let periods = plan.period_rel.map(|rel| rel.relid());
-        // SAFETY: the caller answers for the memory context.
+        // SAFETY: the planner's current memory context lives as long as `plan`.
         let reader = NodeReader::new(unsafe { McxtRef::from_raw(ptr::null_mut()) });
         Ok(Self {
             exprs: Exprs::default(),
-            host: Catalog { reader, root: plan.root.as_ptr().cast(), time_family },
+            host: Catalog { reader, root: plan.root, time_family },
             scope: Scope { time: Column { rel: plan.fact.relid(), att }, periods },
             query: PeriodQuery::default(),
             arms: None,
@@ -107,12 +104,8 @@ impl<'a> Periods<'a> {
     }
 
     /// Takes the first `OR` on the summarized table as a list of periods.
-    ///
-    /// # Safety
-    /// See [`Self::new`].
-    pub unsafe fn with_arms(plan: &ScopePlan<'_>) -> Result<Self, SiftError> {
-        // SAFETY: the caller answers for the plan and its nodes.
-        let mut periods = unsafe { Self::new(plan) }?;
+    pub fn with_arms(plan: &ScopePlan<'a>) -> Result<Self, SiftError> {
+        let mut periods = Self::new(plan)?;
         for rinfo in list_ptrs(scope_pg::relation_base(Some(plan.fact)).1) {
             let clause = periods.plan_node(nodes::restrict_info_fields(rinfo)?.0);
             let is_or = |clause: NodeRef<'_>| {

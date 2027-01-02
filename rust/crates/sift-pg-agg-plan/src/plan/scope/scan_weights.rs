@@ -40,41 +40,39 @@ fn mode(call: &CSiftAggCall, exact: bool) -> ScanWeightMode {
 pub fn sift_agg_scope_spec_scalable(spec: &CSiftAggSpec, exact: bool) -> bool {
     spec.calls.iter().all(|call| mode(call, exact) != ScanWeightMode::Loop)
 }
-pub unsafe fn sift_agg_scope_scale_acc(call: &CSiftAggCall, ac: &mut Acc, mult: u32) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            if mult <= 1 {
-                return Ok(true);
+pub fn sift_agg_scope_scale_acc(call: &CSiftAggCall, ac: &mut Acc, mult: u32) -> bool {
+    scope_pg_call(false, || {
+        if mult <= 1 {
+            return Ok(true);
+        }
+        match mode(call, exact_float_guc()?) {
+            ScanWeightMode::Idempotent => return Ok(true),
+            ScanWeightMode::Loop => return Ok(false),
+            ScanWeightMode::Scalable => {}
+        }
+        if call.kind == 0 || call.kind == 1 {
+            ac.n = ac.n.wrapping_mul(i64::from(mult));
+            return Ok(true);
+        }
+        if ac.n == 0 && ac.aux == 0 {
+            return Ok(true);
+        }
+        let combine = |into: &mut Acc, from: &Acc| call_host(|err| sift_ap_acc_combine(call, into, from, err));
+        let mut res = Acc::default();
+        let (mut step, mut m) = (*ac, mult);
+        while m != 0 {
+            if (m & 1) != 0 {
+                combine(&mut res, &step)?;
             }
-            match mode(call, exact_float_guc()?) {
-                ScanWeightMode::Idempotent => return Ok(true),
-                ScanWeightMode::Loop => return Ok(false),
-                ScanWeightMode::Scalable => {}
+            if m > 1 {
+                let dbl = step;
+                combine(&mut step, &dbl)?;
             }
-            if call.kind == 0 || call.kind == 1 {
-                ac.n = ac.n.wrapping_mul(i64::from(mult));
-                return Ok(true);
-            }
-            if ac.n == 0 && ac.aux == 0 {
-                return Ok(true);
-            }
-            let combine = |into: &mut Acc, from: &Acc| call_host(|err| sift_ap_acc_combine(call, into, from, err));
-            let mut res = Acc::default();
-            let (mut step, mut m) = (*ac, mult);
-            while m != 0 {
-                if (m & 1) != 0 {
-                    combine(&mut res, &step)?;
-                }
-                if m > 1 {
-                    let dbl = step;
-                    combine(&mut step, &dbl)?;
-                }
-                m >>= 1;
-            }
-            *ac = res;
-            Ok(true)
-        })
-    }
+            m >>= 1;
+        }
+        *ac = res;
+        Ok(true)
+    })
 }
 pub unsafe fn sift_agg_scope_weight_i64(wt: &CSiftScopeWeights, key: i64) -> u32 {
     unsafe {

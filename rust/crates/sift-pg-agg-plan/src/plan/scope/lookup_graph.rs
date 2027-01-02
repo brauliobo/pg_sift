@@ -19,10 +19,10 @@ fn find_lookup_group(plan: &ScopePlan<'_>, target: NodeOpt<'_>) -> Result<Option
     }
     Ok(None)
 }
-pub unsafe fn sift_agg_scope_lookup_out_col(p: &ScopePlan<'_>, n: NodeOpt<'_>) -> c_int {
+pub fn sift_agg_scope_lookup_out_col(p: &ScopePlan<'_>, n: NodeOpt<'_>) -> c_int {
     find_lookup_group(p, n).ok().flatten().unwrap_or(-1)
 }
-pub unsafe fn sift_agg_scope_compile_lookups(plan: &mut ScopePlan<'_>) -> bool {
+pub fn sift_agg_scope_compile_lookups(plan: &mut ScopePlan<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -108,7 +108,7 @@ pub fn sift_agg_scope_finalize_lookups(plan: &ScopePlan<'_>) -> bool {
         has_keys_col,
     )
 }
-pub unsafe fn sift_agg_scope_lookup_cost(plan: &ScopePlan<'_>, out_rows: f64) -> f64 {
+pub fn sift_agg_scope_lookup_cost(plan: &ScopePlan<'_>, out_rows: f64) -> f64 {
     let mut total = 0.0;
     let _: Result<(), sift_host::SiftError> = (|| {
         let lrs = &plan.lookup_rels;
@@ -131,20 +131,12 @@ pub unsafe fn sift_agg_scope_lookup_cost(plan: &ScopePlan<'_>, out_rows: f64) ->
     })();
     total
 }
-pub unsafe fn sift_agg_scope_add_lookup_out_exprs(
+pub fn sift_agg_scope_add_lookup_out_exprs(
     p: &mut ScopePlan<'_>,
     out: NodeOpt<'_>,
     extra: crate::plan::scope::pg_leaf::GroupExtra<'_>,
 ) -> bool {
-    unsafe {
-        crate::plan::scope::pg_leaf::walk_plan_outs(
-            p,
-            out,
-            extra,
-            |plan| plan.lookup_rels.len() as i32,
-            lookup_walk_outs,
-        )
-    }
+    crate::plan::scope::pg_leaf::walk_plan_outs(p, out, extra, |plan| plan.lookup_rels.len() as i32, lookup_walk_outs)
 }
 pub fn sift_agg_scope_lookup_group_rows(
     plan: &ScopePlan<'_>,
@@ -159,7 +151,7 @@ pub fn sift_agg_scope_lookup_group_rows(
     }
     Ok(false)
 }
-pub unsafe fn sift_rs_scope_lookup_register_out(
+pub fn sift_rs_scope_lookup_register_out(
     plan: &mut ScopePlan<'_>,
     k: c_int,
     e: NodeOpt<'_>,

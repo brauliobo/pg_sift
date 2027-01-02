@@ -198,7 +198,7 @@ fn match_pf_bin_pred(
     match_pf_bin_atom(p, bare, sub_rti, cols)
 }
 
-unsafe fn compile_outer_agg(
+fn compile_outer_agg(
     pl: &mut ScopePlan<'_>,
     agg: NodeOpt<'_>,
     sub_rti: u64,

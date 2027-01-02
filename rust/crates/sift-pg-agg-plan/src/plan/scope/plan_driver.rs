@@ -56,7 +56,7 @@ pub fn sift_rs_scope_plan_add_col(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_scope_plan_order_target_plan(
+pub fn sift_rs_scope_plan_order_target_plan(
     plan: &mut ScopePlan<'_>,
     target_exprs: PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<(), sift_host::SiftError> {
@@ -400,7 +400,7 @@ fn refuse_shape(tc: &TryAuxCtx<'_>, semi: &CSiftScopeSemi) -> Result<(), SiftErr
 ///
 /// # Safety
 /// Call in the hook for upper paths, with what PostgreSQL gave to it.
-pub unsafe fn scope_upper_paths<'p>(
+pub fn scope_upper_paths<'p>(
     scope: &'static SiftScopeOps,
     query: Planning<'p>,
     input: Option<PgRef<'p, RelOptInfo>>,

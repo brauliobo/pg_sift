@@ -103,7 +103,7 @@ fn add_topk_paths<'p>(
 ///
 /// # Safety
 /// Call in the hook for upper paths, with what PostgreSQL gave to it.
-pub unsafe fn scope_topk_paths<'p>(
+pub fn scope_topk_paths<'p>(
     scope: &'static SiftScopeOps,
     query: Planning<'p>,
     input: Option<PgRef<'p, RelOptInfo>>,
@@ -148,7 +148,7 @@ fn routed_scope<'p>(
 ///
 /// # Safety
 /// Call in a hook of the planner for `root`, with its relations and an index of `fact`, or null for the table.
-pub unsafe fn scope_route_key<'p>(
+pub fn scope_route_key<'p>(
     scope: &'static SiftScopeOps,
     query: Planning<'p>,
     [fact, pairs]: [Option<PgRef<'p, RelOptInfo>>; 2],

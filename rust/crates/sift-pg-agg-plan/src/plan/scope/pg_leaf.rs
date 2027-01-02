@@ -17,7 +17,7 @@ unsafe extern "C" {
     pub static sift_agg_scope_path_methods: sift_pg_sys::pg::CustomPathMethods;
 }
 #[inline]
-pub unsafe fn scope_pg_call<R: Copy>(default: R, f: impl FnOnce() -> Result<R, SiftError>) -> R {
+pub fn scope_pg_call<R: Copy>(default: R, f: impl FnOnce() -> Result<R, SiftError>) -> R {
     let mut ret = default;
     unsafe {
         pg_global::call(|eb| {
@@ -238,7 +238,7 @@ pub fn init_aux_scope_plan<'p>(tc: &TryAuxCtx<'p>, fact: i32, pairs: i32, outer:
     plan.folded_member_att = tc.semi.folded_att;
     Some(plan)
 }
-pub unsafe fn walk_plan_outs(
+pub fn walk_plan_outs(
     plan: &mut ScopePlan<'_>,
     out: NodeOpt<'_>,
     extra: crate::plan::scope::pg_leaf::GroupExtra<'_>,

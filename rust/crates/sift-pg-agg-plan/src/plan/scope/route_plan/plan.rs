@@ -616,7 +616,7 @@ fn route_pack_inner(rt: &CSiftAggScopeRoute) -> Result<u64, SiftError> {
 
 pub unsafe extern "C" fn sift_agg_scope_route_pack(r: *const CSiftAggScopeRoute) -> *mut PgNode {
     let Some(route) = (unsafe { r.as_ref() }) else { return ptr::null_mut() };
-    unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(route_pack_inner(route)?))) }
+    scope_pg_call(ptr::null_mut(), || Ok(u2p(route_pack_inner(route)?)))
 }
 
 fn route_unpack_inner(l: u64, cx: McxtRef<'_>) -> Result<Option<&mut CSiftAggScopeRoute>, SiftError> {

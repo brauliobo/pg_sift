@@ -41,7 +41,7 @@ pub fn sift_agg_scope_measure_json(
     }
     Ok(-1)
 }
-pub unsafe fn sift_agg_scope_dim_out_slot(plan: &mut ScopePlan<'_>, n: NodeOpt<'_>) -> c_int {
+pub fn sift_agg_scope_dim_out_slot(plan: &mut ScopePlan<'_>, n: NodeOpt<'_>) -> c_int {
     let mut slot = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
         if plan.dim_rels.is_empty() || n.is_none() {
@@ -89,7 +89,7 @@ pub fn sift_agg_scope_topk_find_dims(plan: &mut ScopePlan<'_>, rtis: &[i32]) -> 
     }
     Ok(scope_facts_joininfo_ok(plan, None))
 }
-pub unsafe fn sift_agg_scope_compile_dim_join_filter(
+pub fn sift_agg_scope_compile_dim_join_filter(
     plan: &mut ScopePlan<'_>,
     filter: NodeOpt<'_>,
 ) -> Result<Option<c_int>, sift_host::SiftError> {
@@ -153,20 +153,12 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
         Ok(None)
     }
 }
-pub unsafe fn sift_agg_scope_add_dim_out_exprs(
+pub fn sift_agg_scope_add_dim_out_exprs(
     p: &mut ScopePlan<'_>,
     out: NodeOpt<'_>,
     extra: crate::plan::scope::pg_leaf::GroupExtra<'_>,
 ) -> bool {
-    unsafe {
-        crate::plan::scope::pg_leaf::walk_plan_outs(
-            p,
-            out,
-            extra,
-            |plan| plan.dim_rels.len() as i32,
-            pext_walk_dim_outs,
-        )
-    }
+    crate::plan::scope::pg_leaf::walk_plan_outs(p, out, extra, |plan| plan.dim_rels.len() as i32, pext_walk_dim_outs)
 }
 pub fn sift_agg_scope_topk_collect_quals(
     plan: &mut ScopePlan<'_>,

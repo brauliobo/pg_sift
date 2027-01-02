@@ -290,7 +290,7 @@ pub(super) fn emit_two_level_cand<'p>(
     }
 }
 
-unsafe fn compile_inner_spec<'a>(
+fn compile_inner_spec<'a>(
     pl: &mut ScopePlan<'a>,
     subroot: PlanRootOpt<'_>,
     lookup: Option<LookupRels<'_>>,
@@ -505,7 +505,7 @@ pub(super) fn open_scope_candidate<'p>(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn try_two_level_pair<'p>(
+fn try_two_level_pair<'p>(
     tc: &TryAuxCtx<'p>,
     root: PgRef<'p, PlannerInfo>,
     sub_rti: u64,

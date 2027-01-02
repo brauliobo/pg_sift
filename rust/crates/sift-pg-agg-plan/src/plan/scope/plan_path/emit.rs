@@ -54,37 +54,34 @@ pub fn candidate_cost(pl: &ScopePlan<'_>) -> Result<f64, SiftError> {
     ))
 }
 pub fn out_price_delta_for(p: &ScopePlan<'_>, rows: f64) -> Result<(f64, f64), SiftError> {
-    unsafe {
-        let mut dim_sum = 0.0f64;
-        if !p.spec.topk {
-            for dr_ref in &p.dim_rels {
-                if let Some(path) = dr_ref.rel.cheapest_total_path() {
-                    dim_sum += path.total_cost();
-                }
+    let mut dim_sum = 0.0f64;
+    if !p.spec.topk {
+        for dr_ref in &p.dim_rels {
+            if let Some(path) = dr_ref.rel.cheapest_total_path() {
+                dim_sum += path.total_cost();
             }
         }
-        let lookup_cost =
-            if !p.lookup_rels.is_empty() && !p.spec.topk { sift_agg_scope_lookup_cost(p, rows) } else { 0.0 };
-        let key_cost = p.key_path.map_or(0.0, |p| p.total_cost());
-        let mc_cost = p.member_cover_path.map_or(0.0, |p| p.total_cost());
-        let pairs_rows =
-            if p.pairs.is_some() { f64::from_bits(scope_pg::relation_size(p.pairs)[0]).max(1.0).round() } else { 10.0 };
-        let (cpu_op, cpu_tup, cpu_ix, seq_pg, _, _) = cost_snapshot()?;
-        Ok(out_price_delta(OutPriceDeltaArgs {
-            rows,
-            cpu_tuple_cost: cpu_tup,
-            dim_cost_sum: dim_sum,
-            lookup_cost,
-            key_path_cost: key_cost,
-            member_cover_cost: mc_cost,
-            has_cover_probe: p.member_cover_path.is_none() && p.spec.has_cover_probe,
-            has_cover_scope_ix: p.spec.cover_scope_ix != 0,
-            probe_members: pairs_rows,
-            seq_page_cost: seq_pg,
-            cpu_index_tuple_cost: cpu_ix,
-            cpu_operator_cost: cpu_op,
-        }))
     }
+    let lookup_cost = if !p.lookup_rels.is_empty() && !p.spec.topk { sift_agg_scope_lookup_cost(p, rows) } else { 0.0 };
+    let key_cost = p.key_path.map_or(0.0, |p| p.total_cost());
+    let mc_cost = p.member_cover_path.map_or(0.0, |p| p.total_cost());
+    let pairs_rows =
+        if p.pairs.is_some() { f64::from_bits(scope_pg::relation_size(p.pairs)[0]).max(1.0).round() } else { 10.0 };
+    let (cpu_op, cpu_tup, cpu_ix, seq_pg, _, _) = cost_snapshot()?;
+    Ok(out_price_delta(OutPriceDeltaArgs {
+        rows,
+        cpu_tuple_cost: cpu_tup,
+        dim_cost_sum: dim_sum,
+        lookup_cost,
+        key_path_cost: key_cost,
+        member_cover_cost: mc_cost,
+        has_cover_probe: p.member_cover_path.is_none() && p.spec.has_cover_probe,
+        has_cover_scope_ix: p.spec.cover_scope_ix != 0,
+        probe_members: pairs_rows,
+        seq_page_cost: seq_pg,
+        cpu_index_tuple_cost: cpu_ix,
+        cpu_operator_cost: cpu_op,
+    }))
 }
 fn scope_specs(path: PgRef<'_, sys::CustomPath>) -> PgListRef<'_, sys::Node> {
     path.custom_private().and_then(|n| n.list()).and_then(|list| list.get(0)).and_then(|n| n.list()).unwrap_or_default()

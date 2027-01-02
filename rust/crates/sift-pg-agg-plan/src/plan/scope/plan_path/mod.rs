@@ -606,21 +606,19 @@ fn topk_output(pl: &mut ScopePlan<'_>, target: NodeOpt<'_>) -> Result<bool, Sift
     }
 }
 pub fn plan_topk_step(pl: &mut ScopePlan<'_>, target: NodeOpt<'_>, step: u8) -> Result<bool, SiftError> {
-    unsafe {
-        let sort_cl = scope_pg::query_clauses(pl.root.parse()).3.as_ptr() as u64;
-        Ok(match step {
-            0 => {
-                let listed = pl.key_expr.filter(|_| pl.spec.key_array).and_then(|key| key.cast::<Const>());
-                listed.map_or(Ok(0), exprs::distinct_items)? <= SCOPE_TOPK_MAX_KEYS
-                    && (pl.summary_index.is_none() || pl.layout.topk > 0)
-            }
-            1 => compile_fact_quals(pl, Periods::new(pl)?)? && pl.spec.ndim_filters == 0,
-            2 => topk_order(pl, list_first(sort_cl)?)?,
-            3 => !pl.spec.ranged || pl.spec.ring_col == pl.layout.time_col,
-            4 => list_len(sort_cl)? == 1 || topk_tie(pl, list_nth(sort_cl, 1)?)?,
-            _ => topk_output(pl, target)?,
-        })
-    }
+    let sort_cl = scope_pg::query_clauses(pl.root.parse()).3.as_ptr() as u64;
+    Ok(match step {
+        0 => {
+            let listed = pl.key_expr.filter(|_| pl.spec.key_array).and_then(|key| key.cast::<Const>());
+            listed.map_or(Ok(0), exprs::distinct_items)? <= SCOPE_TOPK_MAX_KEYS
+                && (pl.summary_index.is_none() || pl.layout.topk > 0)
+        }
+        1 => compile_fact_quals(pl, Periods::new(pl)?)? && pl.spec.ndim_filters == 0,
+        2 => topk_order(pl, list_first(sort_cl)?)?,
+        3 => !pl.spec.ranged || pl.spec.ring_col == pl.layout.time_col,
+        4 => list_len(sort_cl)? == 1 || topk_tie(pl, list_nth(sort_cl, 1)?)?,
+        _ => topk_output(pl, target)?,
+    })
 }
 pub fn plan_topk_emit<'p>(
     pl: &mut ScopePlan<'p>,

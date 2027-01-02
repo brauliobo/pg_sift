@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_rs_plan_jpar_guard_exit() {
         }
     }
 }
-pub unsafe fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: c_int) -> usize {
+pub fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: c_int) -> usize {
     let npart = (nworkers + 1).max(1) as u32;
     let hdr = join_dsm_bytes() as usize;
     let budget = sift_hash_budget();

@@ -156,140 +156,126 @@ pub fn try_deferred_lookup(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
         },
     )
 }
-pub unsafe fn sift_agg_scope_compile_arr_filter(
-    plan: &mut ScopePlan<'_>,
-    filter: NodeOpt<'_>,
-    fc_slot: &mut c_int,
-) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let (mut d, mut bit, mut neg) = (-1, -1, false);
-            if dim_match_arr_filter(plan, filter, &mut d, &mut bit, &mut neg)? {
-                if (0..32).contains(&d) {
-                    plan.spec.dim_mask |= 1u32 << (d as u32);
-                }
-                *fc_slot = make_arr_fclause(d, neg, bit);
-                return Ok(true);
+pub fn sift_agg_scope_compile_arr_filter(plan: &mut ScopePlan<'_>, filter: NodeOpt<'_>, fc_slot: &mut c_int) -> bool {
+    scope_pg_call(false, || {
+        let (mut d, mut bit, mut neg) = (-1, -1, false);
+        if dim_match_arr_filter(plan, filter, &mut d, &mut bit, &mut neg)? {
+            if (0..32).contains(&d) {
+                plan.spec.dim_mask |= 1u32 << (d as u32);
             }
-            Ok(false)
-        })
-    }
+            *fc_slot = make_arr_fclause(d, neg, bit);
+            return Ok(true);
+        }
+        Ok(false)
+    })
 }
-pub unsafe fn sift_agg_scope_map_each_agg(
+pub fn sift_agg_scope_map_each_agg(
     plan: &mut ScopePlan<'_>,
     written: NodeOpt<'_>,
     a: NodeOpt<'_>,
     call: &mut CSiftAggCall,
 ) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            if !plan.spec.map_each || plan.spec.naggs >= 32 {
-                return Ok(false);
-            }
-            let rep = i32::from(plan.spec.map_slots[0]);
-            let MapAggregate { is_star, restype, filter, kind, arg_is_mvar, arg_typid, plain_ok } =
-                map_agg_inspect(plan, written, a)?;
-            if is_star {
-                if filter.is_some() {
-                    let dim_ok = sift_agg_scope_compile_arr_filter(plan, filter, &mut call.fclause)
-                        || sift_agg_scope_compile_dim_filter(plan, filter, &mut call.fclause);
-                    if dim_ok {
-                        call.kind = SAGG_COUNT_STAR;
-                    } else {
-                        let test = crate::pg::tagged(filter);
-                        let found = test.map(|test| bin_filter(plan, Binned::MapValue, test)).transpose()?.flatten();
-                        let Some(found) = found else { return Ok(false) };
-                        call.kind = SAGG_COUNT;
-                        call.fclause = (found.bins & 31) + 1;
-                    }
-                } else {
-                    call.kind = SAGG_COUNT;
-                }
-                call.arg = plain_agg_col(rep, OID_INT8, 0);
-                call.restype = restype;
-                plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
-                if written.as_ptr() != a.as_ptr() {
-                    plan.has_map_distinct_id = true;
-                }
-                return Ok(true);
-            }
-            let Some(count) = PgRef::from_raw(a.as_ptr().cast()) else { return Ok(false) };
-            if let Some(distinct) = distinct_count(plan, count)? {
-                *call = distinct;
-                if call.fclause != 0 {
-                    return Ok(false);
-                }
-                call.arg.attno = rep;
-                call.fclause = FCLAUSE_DIST_NOTNULL;
-                plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
-                plan.has_map_distinct_ent = true;
-                return Ok(true);
-            }
-            if !plain_ok {
-                return Ok(false);
-            }
-            if let Some(test) = case_count(count, kind) {
-                let Some(found) = bin_filter(plan, Binned::MapValue, test)? else { return Ok(false) };
-                call.kind = kind;
-                call.arg = plain_agg_col(rep, OID_INT8, 0);
-                call.restype = restype;
-                call.fclause = (found.bins & 31) + 1;
-                plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
-                return Ok(true);
-            }
-            let typid = if kind == SAGG_COUNT && arg_is_mvar {
-                OID_INT8
-            } else if arg_typid != 0 {
-                arg_typid
-            } else {
-                return Ok(false);
-            };
+    scope_pg_call(false, || {
+        if !plan.spec.map_each || plan.spec.naggs >= 32 {
+            return Ok(false);
+        }
+        let rep = i32::from(plan.spec.map_slots[0]);
+        let MapAggregate { is_star, restype, filter, kind, arg_is_mvar, arg_typid, plain_ok } =
+            map_agg_inspect(plan, written, a)?;
+        if is_star {
             if filter.is_some() {
                 let dim_ok = sift_agg_scope_compile_arr_filter(plan, filter, &mut call.fclause)
                     || sift_agg_scope_compile_dim_filter(plan, filter, &mut call.fclause);
-                if !dim_ok {
-                    if kind == SAGG_COUNT
-                        && let Some(test) = crate::pg::tagged(filter)
-                        && let Some(found) = bin_filter(plan, Binned::MapValue, test)?
-                    {
-                        call.fclause = (found.bins & 31) + 1;
-                    } else {
-                        return Ok(false);
-                    }
+                if dim_ok {
+                    call.kind = SAGG_COUNT_STAR;
+                } else {
+                    let test = crate::pg::tagged(filter);
+                    let found = test.map(|test| bin_filter(plan, Binned::MapValue, test)).transpose()?.flatten();
+                    let Some(found) = found else { return Ok(false) };
+                    call.kind = SAGG_COUNT;
+                    call.fclause = (found.bins & 31) + 1;
                 }
+            } else {
+                call.kind = SAGG_COUNT;
             }
-            let rep_u = rep as usize;
-            let is_f8 = ((plan.layout.float_meas.w[rep_u >> 6] >> (rep_u & 63)) & 1) != 0;
-            let exact = scan_exact_float()?;
-            if !map_val_type_ok(is_f8, typid, kind, exact) {
-                return Ok(false);
-            }
-            call.kind = kind;
-            call.arg = plain_agg_col(rep, typid, i32::from(plan.layout.meas_scale[rep_u]));
+            call.arg = plain_agg_col(rep, OID_INT8, 0);
             call.restype = restype;
             plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
-            Ok(true)
-        })
-    }
-}
-pub unsafe fn sift_agg_scope_compile_lookup_group(
-    plan: &mut ScopePlan<'_>,
-    g: NodeOpt<'_>,
-    slot_ref: &mut c_int,
-) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            if plan.lookup_rels.is_empty() || g.is_none() {
+            if written.as_ptr() != a.as_ptr() {
+                plan.has_map_distinct_id = true;
+            }
+            return Ok(true);
+        }
+        let Some(count) = (unsafe { PgRef::from_raw(a.as_ptr().cast()) }) else { return Ok(false) };
+        if let Some(distinct) = distinct_count(plan, count)? {
+            *call = distinct;
+            if call.fclause != 0 {
                 return Ok(false);
             }
-            let existing = sift_agg_scope_lookup_out_col(plan, g);
-            if existing >= 0 {
-                *slot_ref = existing;
-                return Ok(true);
+            call.arg.attno = rep;
+            call.fclause = FCLAUSE_DIST_NOTNULL;
+            plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
+            plan.has_map_distinct_ent = true;
+            return Ok(true);
+        }
+        if !plain_ok {
+            return Ok(false);
+        }
+        if let Some(test) = case_count(count, kind) {
+            let Some(found) = bin_filter(plan, Binned::MapValue, test)? else { return Ok(false) };
+            call.kind = kind;
+            call.arg = plain_agg_col(rep, OID_INT8, 0);
+            call.restype = restype;
+            call.fclause = (found.bins & 31) + 1;
+            plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
+            return Ok(true);
+        }
+        let typid = if kind == SAGG_COUNT && arg_is_mvar {
+            OID_INT8
+        } else if arg_typid != 0 {
+            arg_typid
+        } else {
+            return Ok(false);
+        };
+        if filter.is_some() {
+            let dim_ok = sift_agg_scope_compile_arr_filter(plan, filter, &mut call.fclause)
+                || sift_agg_scope_compile_dim_filter(plan, filter, &mut call.fclause);
+            if !dim_ok {
+                if kind == SAGG_COUNT
+                    && let Some(test) = crate::pg::tagged(filter)
+                    && let Some(found) = bin_filter(plan, Binned::MapValue, test)?
+                {
+                    call.fclause = (found.bins & 31) + 1;
+                } else {
+                    return Ok(false);
+                }
             }
-            lookup_find_and_reg_group(plan, g, slot_ref)
-        })
-    }
+        }
+        let rep_u = rep as usize;
+        let is_f8 = ((plan.layout.float_meas.w[rep_u >> 6] >> (rep_u & 63)) & 1) != 0;
+        let exact = scan_exact_float()?;
+        if !map_val_type_ok(is_f8, typid, kind, exact) {
+            return Ok(false);
+        }
+        call.kind = kind;
+        call.arg = plain_agg_col(rep, typid, i32::from(plan.layout.meas_scale[rep_u]));
+        call.restype = restype;
+        plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
+        Ok(true)
+    })
+}
+pub fn sift_agg_scope_compile_lookup_group(plan: &mut ScopePlan<'_>, g: NodeOpt<'_>, slot_ref: &mut c_int) -> bool {
+    scope_pg_call(false, || {
+        if plan.lookup_rels.is_empty() || g.is_none() {
+            return Ok(false);
+        }
+        let existing = sift_agg_scope_lookup_out_col(plan, g);
+        if existing >= 0 {
+            *slot_ref = existing;
+            return Ok(true);
+        }
+        lookup_find_and_reg_group(plan, g, slot_ref)
+    })
 }
 fn scan_exact_float() -> Result<bool, SiftError> {
     Ok((guc_snapshot()?.0 & 16) != 0)

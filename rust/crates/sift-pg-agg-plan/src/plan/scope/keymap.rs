@@ -51,9 +51,7 @@ fn with_value_bytes<T>(
     result
 }
 pub unsafe extern "C" fn sift_member_hash(typid: u32, d: usize) -> u64 {
-    unsafe {
-        crate::plan::scope::pg_leaf::scope_pg_call(0, || with_value_bytes(typid, d, |bytes| Ok(hash_member(bytes))))
-    }
+    crate::plan::scope::pg_leaf::scope_pg_call(0, || with_value_bytes(typid, d, |bytes| Ok(hash_member(bytes))))
 }
 pub unsafe extern "C" fn sift_scope_key_code(typid: u32, km: *mut CSiftKeyMap, d: usize) -> i64 {
     if !km.is_null() {
@@ -379,9 +377,7 @@ pub unsafe extern "C" fn sift_keymap_bytes(m: *mut CSiftKeyMap, code: i64, len: 
     unsafe { sift_cdict_str((*m).extra.cast(), (-1 - code) as u32, len) }
 }
 pub unsafe fn sift_keymap_member_hash(m: &CSiftKeyMap, code: i64) -> u64 {
-    unsafe {
-        crate::plan::scope::pg_leaf::scope_pg_call(0, || with_code_bytes(m, code, |bytes| Ok(hash_member(bytes))))
-    }
+    crate::plan::scope::pg_leaf::scope_pg_call(0, || with_code_bytes(m, code, |bytes| Ok(hash_member(bytes))))
 }
 fn find_bytes(map: &CSiftKeyMap, bytes: &[u8]) -> Option<i64> {
     let index = unsafe { sift_cdict_find(map.extra.cast(), bytes.as_ptr().cast(), bytes.len() as u32) };

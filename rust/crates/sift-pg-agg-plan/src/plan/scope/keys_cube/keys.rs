@@ -490,7 +490,7 @@ pub fn route_members(
 ///
 /// # Safety
 /// Call in a hook of the planner for `root`, with its relations and an index of `fact`, or null for the table.
-pub unsafe fn scope_route_member<'p>(
+pub fn scope_route_member<'p>(
     scope: &'static SiftScopeOps,
     query: Planning<'p>,
     [fact, dim]: [Option<PgRef<'p, RelOptInfo>>; 2],

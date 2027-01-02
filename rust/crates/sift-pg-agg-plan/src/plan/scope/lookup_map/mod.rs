@@ -600,7 +600,7 @@ pub fn lookup_find_and_reg_group(p: &mut ScopePlan<'_>, g: NodeOpt<'_>, slot_out
     if k < 0 || !expr_quiet_or_lookup_subplan(Some(p.root), crate::pg::tagged(g))? || !expr_hashable_det(g)? {
         return Ok(false);
     }
-    let slot = unsafe { sift_rs_scope_lookup_register_out(p, k, g, true, has_map_key) };
+    let slot = sift_rs_scope_lookup_register_out(p, k, g, true, has_map_key);
     if slot >= 0 {
         *slot_out = slot;
         return Ok(true);

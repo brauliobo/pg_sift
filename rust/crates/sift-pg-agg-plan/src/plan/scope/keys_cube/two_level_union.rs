@@ -520,30 +520,26 @@ fn try_two_level_union_list_cube_ex<'p>(
     let arms = &ctx.arms;
     let outer_ad = &mut ctx.outer_ad;
 
-    let Some(arm0) = (unsafe {
-        if member_mode {
-            super::two_level_mat_cte_arm::compile_member_arm(tc, &arms[0], 0, -1, sub_ncols)?
-        } else {
-            compile_direct_arm(tc, &arms[0], 0, -1, sub_ncols)?
-        }
+    let Some(arm0) = (if member_mode {
+        super::two_level_mat_cte_arm::compile_member_arm(tc, &arms[0], 0, -1, sub_ncols)?
+    } else {
+        compile_direct_arm(tc, &arms[0], 0, -1, sub_ncols)?
     }) else {
         return Ok(false);
     };
     let mut compiled = vec![arm0];
     let mut arms_ok = true;
     for arm in arms.iter().skip(1) {
-        let Some(ar) = (unsafe {
-            if member_mode {
-                super::two_level_mat_cte_arm::compile_member_arm(
-                    tc,
-                    arm,
-                    compiled[0].cand.spec.summary_oid,
-                    compiled[0].cand.spec.ord,
-                    sub_ncols,
-                )?
-            } else {
-                compile_direct_arm(tc, arm, compiled[0].cand.spec.summary_oid, compiled[0].cand.spec.ord, sub_ncols)?
-            }
+        let Some(ar) = (if member_mode {
+            super::two_level_mat_cte_arm::compile_member_arm(
+                tc,
+                arm,
+                compiled[0].cand.spec.summary_oid,
+                compiled[0].cand.spec.ord,
+                sub_ncols,
+            )?
+        } else {
+            compile_direct_arm(tc, arm, compiled[0].cand.spec.summary_oid, compiled[0].cand.spec.ord, sub_ncols)?
         }) else {
             arms_ok = false;
             break;

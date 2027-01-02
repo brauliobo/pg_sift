@@ -1,4 +1,3 @@
-use crate::guard::opt_slice;
 use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{SCOPE_LAYOUT_MEAS, ScopePlan};
 use crate::plan::scope::dim_compose::dimension_groups::{expr_hashable_det, pext_append_map_meas};
@@ -32,7 +31,7 @@ fn find_in_expr_list(list: PgListRef<'_, sift_pg_sys::Node>, target: NodeOpt<'_>
     }
     Ok(None)
 }
-pub unsafe fn sift_agg_scope_map_each_group(plan: &mut ScopePlan<'_>, g: NodeOpt<'_>) -> bool {
+pub fn sift_agg_scope_map_each_group(plan: &mut ScopePlan<'_>, g: NodeOpt<'_>) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
         if !plan.spec.map_each || !expr_hashable_det(g)? || !map_key_safe(plan, g, true)? {
@@ -47,7 +46,7 @@ pub unsafe fn sift_agg_scope_map_each_group(plan: &mut ScopePlan<'_>, g: NodeOpt
     })();
     ok
 }
-pub unsafe fn sift_agg_scope_map_each_out_col(plan: &mut ScopePlan<'_>, n: NodeOpt<'_>) -> c_int {
+pub fn sift_agg_scope_map_each_out_col(plan: &mut ScopePlan<'_>, n: NodeOpt<'_>) -> c_int {
     let mut col = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
         if !plan.spec.map_each || n.is_none() {
@@ -66,7 +65,7 @@ pub unsafe fn sift_agg_scope_map_each_out_col(plan: &mut ScopePlan<'_>, n: NodeO
     })();
     col
 }
-pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut ScopePlan<'_>) -> bool {
+pub fn sift_agg_scope_map_each_finalize(plan: &mut ScopePlan<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -111,8 +110,8 @@ pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut ScopePlan<'_>) -> bool
                     }
                 }
                 if !static_inj {
-                    let lgs = opt_slice(plan.spec.lookup_groups, plan.spec.nlookup_groups.max(0) as usize);
-                    let lks = opt_slice(plan.spec.lookups, plan.spec.nlookups.max(0) as usize);
+                    let lgs = plan.spec.lookup_groups();
+                    let lks = plan.spec.lookups();
                     has_map_lookup = lgs.iter().any(|lg| {
                         lg.is_key
                             && lks.get(lg.lookup.max(0) as usize).is_some_and(|lk| {
@@ -148,7 +147,7 @@ pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut ScopePlan<'_>) -> bool
         ok
     }
 }
-pub unsafe fn sift_agg_scope_map_each_prepare(plan: &mut ScopePlan<'_>) -> bool {
+pub fn sift_agg_scope_map_each_prepare(plan: &mut ScopePlan<'_>) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
         if plan.map_rel.is_none() {

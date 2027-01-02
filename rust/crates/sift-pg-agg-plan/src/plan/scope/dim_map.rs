@@ -76,7 +76,7 @@ fn append_dim_str_node(plan: &mut ScopePlan<'_>, node: NodeOpt<'_>) -> Result<c_
     plan.spec.dim_strs = u2p(lappend((plan.spec.dim_strs) as usize as u64, (node.as_ptr()) as usize as u64)?);
     Ok(idx)
 }
-pub unsafe fn sift_agg_scope_add_dim_group(plan: &mut ScopePlan<'_>) -> Result<c_int, SiftError> {
+pub fn sift_agg_scope_add_dim_group(plan: &mut ScopePlan<'_>) -> Result<c_int, SiftError> {
     unsafe { plan.spec.dim_groups.reserve_one(plan.spec.ngroup_dims, &mut plan.cap_groups, 4)? };
     plan.spec.ngroup_dims += 1;
     Ok(plan.spec.ngroup_dims - 1)
@@ -94,10 +94,10 @@ pub fn add_dim_filter(plan: &mut ScopePlan<'_>, filter: CScopeDimFilter) -> Resu
     }
     Ok(())
 }
-pub unsafe fn sift_agg_scope_compile_dim_out_group(p: &mut ScopePlan<'_>, g: NodeOpt<'_>) -> bool {
-    unsafe { sift_agg_scope_dim_out_slot(p, g) >= 0 }
+pub fn sift_agg_scope_compile_dim_out_group(p: &mut ScopePlan<'_>, g: NodeOpt<'_>) -> bool {
+    sift_agg_scope_dim_out_slot(p, g) >= 0
 }
-pub unsafe fn sift_agg_scope_compile_dim_joins(plan: &mut ScopePlan<'_>) -> bool {
+pub fn sift_agg_scope_compile_dim_joins(plan: &mut ScopePlan<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -132,7 +132,7 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(plan: &mut ScopePlan<'_>) -> bool
         ok
     }
 }
-pub unsafe fn sift_agg_scope_finalize_dims(plan: &mut ScopePlan<'_>) -> bool {
+pub fn sift_agg_scope_finalize_dims(plan: &mut ScopePlan<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -275,11 +275,7 @@ pub fn unpack_dimensions(packed: PgListRef<'_, Node>, spec: &mut CScopeSpec) -> 
         Ok(())
     })
 }
-pub unsafe fn sift_agg_scope_compile_dim_filter(
-    plan: &mut ScopePlan<'_>,
-    filter: NodeOpt<'_>,
-    fc_slot: &mut c_int,
-) -> bool {
+pub fn sift_agg_scope_compile_dim_filter(plan: &mut ScopePlan<'_>, filter: NodeOpt<'_>, fc_slot: &mut c_int) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -311,7 +307,7 @@ pub unsafe fn sift_agg_scope_compile_dim_filter(
         ok
     }
 }
-pub unsafe fn sift_agg_scope_compile_dim_qual(
+pub fn sift_agg_scope_compile_dim_qual(
     p: &mut ScopePlan<'_>,
     clause: PgRef<'_, Node>,
 ) -> Result<bool, sift_host::SiftError> {
@@ -339,7 +335,7 @@ pub unsafe fn sift_agg_scope_compile_dim_qual(
         Ok(true)
     }
 }
-pub unsafe fn sift_agg_scope_compile_dim_group(plan: &mut ScopePlan<'_>, g: NodeOpt<'_>) -> bool {
+pub fn sift_agg_scope_compile_dim_group(plan: &mut ScopePlan<'_>, g: NodeOpt<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
