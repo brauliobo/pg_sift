@@ -11,6 +11,75 @@ use core::ptr::null_mut;
 
 pub const JSON_NULL_CAST_RAISES: bool = cfg!(feature = "pg17");
 
+/// Major PostgreSQL version number (`PG_VERSION_NUM` base for the selected feature).
+#[cfg(feature = "pg17")]
+pub const PG_VERSION_NUM: u32 = 170_000;
+#[cfg(feature = "pg18")]
+pub const PG_VERSION_NUM: u32 = 180_000;
+#[cfg(feature = "pg19")]
+pub const PG_VERSION_NUM: u32 = 190_000;
+
+/// `(sizeof(AggState), T_AggState)` for the selected PostgreSQL major.
+#[cfg(feature = "pg17")]
+pub const AGG_STATE_SIZE_TAG: (usize, u32) = (592, 425);
+#[cfg(feature = "pg18")]
+pub const AGG_STATE_SIZE_TAG: (usize, u32) = (600, 429);
+#[cfg(feature = "pg19")]
+pub const AGG_STATE_SIZE_TAG: (usize, u32) = (600, 435);
+
+/// RowCompareExpr comparison kind across PG 17 (`rctype`) and PG 18+ (`cmptype`).
+pub unsafe fn row_compare_kind(p: *const pg::RowCompareExpr) -> u64 {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        u64::from((*p).rctype.0)
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        u64::from((*p).cmptype.0)
+    }
+}
+
+/// Non-child `EquivalenceClass` members across PG 17 and PG 18+.
+pub unsafe fn ec_parent_members(ec: *const pg::EquivalenceClass) -> *mut pg::List {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        let mut res: *mut pg::List = null_mut();
+        let list = (*ec).ec_members;
+        if !list.is_null() {
+            let len = (*list).length as usize;
+            let cells = (*list).elements;
+            for i in 0..len {
+                let em = (*cells.add(i)).ptr_value.cast::<pg::EquivalenceMember>();
+                if !(*em).em_is_child {
+                    res = pg::lappend(res, em.cast());
+                }
+            }
+        }
+        res
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*ec).ec_members
+    }
+}
+
+/// Expands a `RangeTblEntry` including dropped columns across PG 17 and PG 18+.
+pub unsafe fn expand_rte_dropped(
+    rte: *mut pg::RangeTblEntry,
+    rti: c_int,
+    names: *mut *mut pg::List,
+    vars: *mut *mut pg::List,
+) {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        pg::expandRTE(rte, rti, 0, -1, true, names, vars);
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        pg::expandRTE(rte, rti, 0, pg::VarReturningType(0), -1, true, names, vars);
+    }
+}
+
 /// # Safety
 /// The relations must be open and the snapshot live for the scan. Can raise an error.
 pub unsafe fn begin_index_scan(heap: Relation, index: Relation, snapshot: Snapshot, keys: c_int) -> IndexScanDesc {

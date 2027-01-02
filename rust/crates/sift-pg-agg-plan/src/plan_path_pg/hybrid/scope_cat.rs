@@ -46,6 +46,10 @@ unsafe extern "C-unwind" {
     fn sift_catalog() -> *const SiftCatalog;
 }
 
+pub(crate) unsafe fn sift_catalog_ptr() -> *const core::ffi::c_void {
+    unsafe { sift_catalog().cast() }
+}
+
 unsafe fn rel_missing(relid: u32) -> ! {
     let msg = std::ffi::CString::new(format!("relation {relid} does not exist")).unwrap_or_default();
     unsafe { super::pg_ereport_err(sys::ERRCODE_UNDEFINED_TABLE as c_int, &msg, None, None) }
