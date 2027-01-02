@@ -145,12 +145,8 @@ pg_try! {
         sift_pg_sys::pg::EventTriggerAlterTableStart(in_node.cast());
         sift_pg_sys::pg::EventTriggerAlterTableRelid(in_oid);
         (crate::host::page().derived_set_options)(in_relation, in_list);
-        let list = in_list.cast::<sift_pg_sys::pg::List>();
-        if !list.is_null() {
-            for i in 0..(*list).length as usize {
-                let cmd = (*(*list).elements.add(i)).ptr_value.cast::<sift_pg_sys::pg::Node>();
-                sift_pg_sys::pg::EventTriggerCollectAlterTableSubcmd(cmd, sift_pg_sys::pg::InvalidObjectAddress);
-            }
+        for cmd in sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::Node>::from_raw(in_list.cast()).iter().flatten() {
+            sift_pg_sys::pg::EventTriggerCollectAlterTableSubcmd(cmd.as_ptr(), sift_pg_sys::pg::InvalidObjectAddress);
         }
         sift_pg_sys::pg::EventTriggerAlterTableEnd();
         (*(*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_rel).relkind
@@ -186,9 +182,7 @@ pg_try! {
 }
 #[inline]
 pub fn option_flags(in_ops: &SiftTableFormatOps) -> Result<u32, SiftError> {
-    // SAFETY: `in_ops` borrows a valid `SiftTableFormatOps` vtable.
-    let ops = unsafe { &*core::ptr::from_ref(in_ops).cast::<crate::f2::ops_vtable::SiftTableFormatOps>() };
-    Ok(u32::from(ops.option_known.is_some()) | (u32::from(ops.option_check_set.is_some()) << 1))
+    Ok(u32::from(in_ops.option_known.is_some()) | (u32::from(in_ops.option_check_set.is_some()) << 1))
 }
 pg_call!(table_am(in_oid: u32) -> u32 => sift_table_pg_table_am);
 pg_call!(open_verifiable(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_open_verifiable);

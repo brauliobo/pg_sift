@@ -64,7 +64,7 @@ pub fn config_scan(
 ) -> Result<*mut SysScanDescData, SiftError> {
     let idx = sift_pg_base::pg::pg_try_call(|| unsafe {
         let ix = sift_pg_sys::pg::RelationGetIndexList(in_relation.cast());
-        let idx = if ix.is_null() || (*ix).length == 0 { 0 } else { (*(*ix).elements).oid_value };
+        let idx = sift_pg_base::pg::borrow::PgOidList::from_raw(ix).get(0).unwrap_or(0);
         sift_pg_sys::pg::list_free(ix);
         idx
     })?;

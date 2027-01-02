@@ -462,7 +462,10 @@ pg_try! {
         offsetnumber: u16,
     ) -> u16 => {
         let tsm = (*samplescanstate).tsmroutine.cast::<TsmRoutinePrefix>();
-        (*tsm).next_sample_tuple.unwrap_unchecked()(samplescanstate, in_block, offsetnumber)
+        match (*tsm).next_sample_tuple {
+            Some(f) => f(samplescanstate, in_block, offsetnumber),
+            None => 0,
+        }
     };
 }
 pub fn end_sort(in_sort: Option<core::ptr::NonNull<Tuplesortstate>>) -> Result<(), SiftError> {
@@ -473,35 +476,29 @@ pub fn end_sort(in_sort: Option<core::ptr::NonNull<Tuplesortstate>>) -> Result<(
 }
 unsafe extern "C-unwind" fn calls_fn_walker(node: *mut sift_pg_sys::pg::Node, ctx: *mut c_void) -> bool {
     use sift_pg_sys::pg::{self, NodeTag};
-    if node.is_null() {
-        return false;
-    }
-    let par = !ctx.is_null();
-    let tag = unsafe { (*node).type_ };
-    let mut fid: pg::Oid = 0;
-    if tag == NodeTag::T_FuncExpr {
-        fid = unsafe { (*node.cast::<pg::FuncExpr>()).funcid };
-    } else if tag == NodeTag::T_OpExpr || tag == NodeTag::T_DistinctExpr || tag == NodeTag::T_NullIfExpr {
-        unsafe {
-            pg::set_opfuncid(node.cast());
-            fid = (*node.cast::<pg::OpExpr>()).opfuncid;
+    // SAFETY: `node` is null or a live PG expression tree node.
+    unsafe {
+        let Some(n) = node.as_ref() else { return false };
+        let par = !ctx.is_null();
+        let fid = match n.type_ {
+            NodeTag::T_FuncExpr => (*node.cast::<pg::FuncExpr>()).funcid,
+            NodeTag::T_OpExpr | NodeTag::T_DistinctExpr | NodeTag::T_NullIfExpr => {
+                pg::set_opfuncid(node.cast());
+                (*node.cast::<pg::OpExpr>()).opfuncid
+            }
+            NodeTag::T_ScalarArrayOpExpr if !par => {
+                pg::set_sa_opfuncid(node.cast());
+                (*node.cast::<pg::ScalarArrayOpExpr>()).opfuncid
+            }
+            _ => 0,
+        };
+        if fid != 0
+            && if par { pg::func_parallel(fid) == pg::PROPARALLEL_UNSAFE } else { fid >= pg::FirstNormalObjectId }
+        {
+            return true;
         }
-    } else if !par && tag == NodeTag::T_ScalarArrayOpExpr {
-        unsafe {
-            pg::set_sa_opfuncid(node.cast());
-            fid = (*node.cast::<pg::ScalarArrayOpExpr>()).opfuncid;
-        }
+        pg::expression_tree_walker_impl(node, Some(calls_fn_walker), ctx)
     }
-    if fid != 0
-        && (if par {
-            unsafe { pg::func_parallel(fid) == pg::PROPARALLEL_UNSAFE }
-        } else {
-            fid >= pg::FirstNormalObjectId
-        })
-    {
-        return true;
-    }
-    unsafe { pg::expression_tree_walker_impl(node, Some(calls_fn_walker), ctx) }
 }
 pg_try! {
     calls_function(in_str: *mut core::ffi::c_char, in_bool: bool) -> bool => {

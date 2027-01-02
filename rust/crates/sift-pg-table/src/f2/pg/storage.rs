@@ -34,15 +34,7 @@ pub fn batch_version(
     in_xid: u32,
     commandid: u32,
 ) -> Result<(), SiftError> {
-    unsafe { batch_version_raw(colbatch, siftcolrow, in_xid, commandid) }
-}
-#[inline]
-unsafe fn batch_version_raw(
-    colbatch: *mut SiftColBatch,
-    siftcolrow: *mut SiftColRow,
-    in_xid: u32,
-    commandid: u32,
-) -> Result<(), SiftError> {
+    // SAFETY: caller provides live batch and row pointers for the host FFI call.
     unsafe {
         sift_pg_base::host_result!(crate::host::sift_cbatch_add_ver(
             colbatch.cast(),

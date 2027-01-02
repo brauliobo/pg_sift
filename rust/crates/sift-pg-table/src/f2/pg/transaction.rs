@@ -117,17 +117,15 @@ pg_try! {
     };
     xlog_register(in_xlog: *mut SiftXlog, in_number: i32, in_buffer: i32) -> *mut core::ffi::c_char => {
         let x = &mut *in_xlog.cast::<crate::types::CSiftXlog>();
-        for i in 0..x.n.max(0) as usize {
-            if x.buf[i] == in_buffer {
-                return x.page[i];
-            }
+        let n = (x.n.max(0) as usize).min(x.buf.len());
+        if let Some(i) = x.buf[..n].iter().position(|&b| b == in_buffer) {
+            return x.page[i];
         }
         let page = sift_pg_sys::pg::GenericXLogRegisterBuffer(x.state.cast(), in_buffer, in_number);
-        let idx = x.n as usize;
-        x.buf[idx] = in_buffer;
-        x.page[idx] = page;
-        x.full[idx] = (in_number & (sift_pg_sys::pg::GENERIC_XLOG_FULL_IMAGE as i32)) != 0;
-        x.n += 1;
+        x.buf[n] = in_buffer;
+        x.page[n] = page;
+        x.full[n] = (in_number & (sift_pg_sys::pg::GENERIC_XLOG_FULL_IMAGE as i32)) != 0;
+        x.n = (n + 1) as i32;
         page
     };
     create_storage(relfilelocator: *mut sift_abi::ffi::CRelFileLocator, in_kind: i8) -> CreateStorage => {
@@ -186,27 +184,30 @@ pg_try! {
         SIFT_TBL_USABLE_PAGE,
     );
 }
+fn validate_xlog_page(
+    blk: u32,
+    before: Option<&[u8; sift_abi::SIFT_RS_BLCKSZ]>,
+    after: &[u8; sift_abi::SIFT_RS_BLCKSZ],
+) -> Result<(), SiftError> {
+    use sift_host::page_guard::validate::{PageValidator, SiftPageValidator};
+    match before {
+        Some(before) => SiftPageValidator.validate_delta(sift_host::BlockNo(blk), before, after),
+        None => SiftPageValidator.validate_page(sift_host::BlockNo(blk), after),
+    }
+}
 #[inline]
 pub fn xlog_finish(in_xlog: *mut SiftXlog) -> Result<(), SiftError> {
-    unsafe { xlog_finish_raw(in_xlog) }
-}
-unsafe fn xlog_finish_raw(in_xlog: *mut SiftXlog) -> Result<(), SiftError> {
-    use sift_host::page_guard::validate::{PageValidator, SiftPageValidator};
     unsafe extern "C" {
         static mut sift_xlog_pages_written: u64;
     }
+    // SAFETY: `in_xlog` is an active `CSiftXlog` with `x.n` registered PG buffers and page images.
     unsafe {
         let x = &mut *in_xlog.cast::<crate::types::CSiftXlog>();
-        for i in 0..x.n.max(0) as usize {
-            let blk = sift_host::BlockNo(sift_pg_sys::pg::BufferGetBlockNumber(x.buf[i]));
+        let n = (x.n.max(0) as usize).min(x.buf.len());
+        for i in 0..n {
             let after = &*x.page[i].cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
-            let check = if x.full[i] {
-                SiftPageValidator.validate_page(blk, after)
-            } else {
-                let before = &*sift_pg_sys::pg::BufferGetPage(x.buf[i]).cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
-                SiftPageValidator.validate_delta(blk, before, after)
-            };
-            if let Err(err) = check {
+            let before = (!x.full[i]).then(|| &*sift_pg_sys::pg::BufferGetPage(x.buf[i]).cast());
+            if let Err(err) = validate_xlog_page(sift_pg_sys::pg::BufferGetBlockNumber(x.buf[i]), before, after) {
                 let _ = sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::GenericXLogAbort(x.state.cast()));
                 x.state = core::ptr::null_mut();
                 return Err(err);
@@ -214,7 +215,7 @@ unsafe fn xlog_finish_raw(in_xlog: *mut SiftXlog) -> Result<(), SiftError> {
         }
         sift_pg_base::pg::pg_try_call(|| {
             sift_pg_sys::pg::GenericXLogFinish(x.state.cast());
-            sift_xlog_pages_written = sift_xlog_pages_written.wrapping_add(x.n.max(0) as u64);
+            sift_xlog_pages_written = sift_xlog_pages_written.wrapping_add(n as u64);
             x.state = core::ptr::null_mut();
         })
     }

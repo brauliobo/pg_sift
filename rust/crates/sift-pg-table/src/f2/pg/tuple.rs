@@ -114,14 +114,19 @@ pg_try! {
         let d = in_descriptor.cast::<sift_pg_sys::pg::TupleDescData>();
         (*heaptupleheader).t_infomask2 = ((*heaptupleheader).t_infomask2 & !0x07FF) | (((*d).natts as u16) & 0x07FF);
         (*heaptupleheader).t_hoff = in_flags;
+        let hoff = usize::from(in_flags);
+        let (hdr, data) =
+            sift_pg_base::guard::opt_slice_mut(heaptupleheader.cast::<u8>(), hoff + in_size).split_at_mut(hoff);
+        let (pre, bits_bytes) = hdr.split_at_mut(core::mem::offset_of!(HeapTupleHeaderData, t_bits));
+        let infomask = pre[core::mem::offset_of!(HeapTupleHeaderData, t_infomask)..].as_mut_ptr().cast::<u16>();
         sift_pg_sys::pg::heap_fill_tuple(
             d,
             in_values.cast(),
             in_nulls,
-            heaptupleheader.cast::<u8>().add(usize::from(in_flags)).cast(),
+            data.as_mut_ptr().cast(),
             in_size,
-            &raw mut (*heaptupleheader).t_infomask,
-            if in_bool { (*heaptupleheader).t_bits.as_mut_ptr() } else { core::ptr::null_mut() },
+            infomask,
+            if in_bool { bits_bytes.as_mut_ptr() } else { core::ptr::null_mut() },
         );
     };
     paths_scan(

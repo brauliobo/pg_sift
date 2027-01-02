@@ -1,6 +1,7 @@
 //! PostgreSQL custom RMGR, manifest publish locks, wide-block LRU, and WAL critical sections
 //! ported from `postgres/buf/wal/redo.c`.
 
+use super::xlog::{page_set_lsn, rel_needs_wal};
 use crate::f2::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free;
 use crate::f2::manifest::core_f2_dsm_rt::{
     sift_rs_orphan_hints_failed, sift_rs_swept_clean_evict, sift_rs_swept_clean_oldest,
@@ -27,6 +28,7 @@ use sift_abi::hash::fmix64;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 use sift_pg_base::abi::shared_types::{CCacheKind, SiftCacheLru, SiftCacheLruNode};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgRef;
 #[cfg(feature = "testing")]
 use sift_pg_base::pg::{PgError, SqlCall, pg_entry};
@@ -149,10 +151,12 @@ fn align_cache_line(p: *mut c_void) -> *mut pg::LWLockPadded {
 }
 
 unsafe extern "C" fn publish_init(ptr: *mut c_void, _arg: *mut c_void) {
-    let locks = align_cache_line(ptr);
+    // SAFETY: `sift_dsm_join` reserves `PUBLISH_STRIPES` aligned `LWLockPadded` slots.
+    let locks = unsafe { opt_slice(align_cache_line(ptr).cast::<UnsafeCell<pg::LWLockPadded>>(), PUBLISH_STRIPES) };
     let tranche = (crate::host::bindings().runtime.core_tranche_new)(c"SiftManifestPublishWait");
-    for i in 0..PUBLISH_STRIPES {
-        unsafe { pg::LWLockInitialize(&raw mut (*locks.add(i)).lock, tranche) };
+    for slot in locks {
+        // SAFETY: initialized once under DSM creation lock before any acquirer.
+        unsafe { pg::LWLockInitialize(&raw mut (*slot.get()).lock, tranche) };
     }
 }
 
@@ -178,7 +182,8 @@ pub extern "C" fn sift_manifest_publish_lock(rel: &HostRel, mode: pg::LWLockMode
     let loc = rel.locator();
     let stripe = (fmix64((u64::from(loc.db_oid) << 32) | u64::from(loc.rel_number)) as usize) % PUBLISH_STRIPES;
     unsafe {
-        let lock = &raw mut (*locks.add(stripe)).lock;
+        let slot = &opt_slice(locks.cast::<UnsafeCell<pg::LWLockPadded>>(), PUBLISH_STRIPES)[stripe];
+        let lock = &raw mut (*slot.get()).lock;
         pg::LWLockAcquire(lock, mode);
         CSiftManifestPublish { lock: lock.cast(), holdoff: pg::InterruptHoldoffCount, _pad: 0 }
     }
@@ -403,17 +408,12 @@ pub(crate) unsafe fn sift_cf2_rt_xlog_crit(
 ) {
     unsafe {
         let page = &mut *pg::BufferGetPage(buf).cast::<[u8; BLCKSZ]>();
-        let crit = (&raw const pg::CritSectionCount).cast_mut();
-        crit.write(crit.read().wrapping_add(1));
+        pg::CritSectionCount = pg::CritSectionCount.wrapping_add(1);
         pg::MarkBufferDirty(buf);
         if op == 1 {
-            let pw = &raw mut sift_xlog_pages_written;
-            pw.write(pw.read().wrapping_add(1));
+            sift_xlog_pages_written = sift_xlog_pages_written.wrapping_add(1);
         }
-        let r = &*rel.cast::<pg::RelationData>();
-        let needs_wal = (*r.rd_rel).relpersistence == b'p' as c_char
-            && (pg::wal_level >= 1 || (r.rd_createSubid == 0 && r.rd_firstRelfilelocatorSubid == 0));
-        if needs_wal {
+        if rel_needs_wal(&*rel) {
             if flags & 8 != 0 {
                 let _ = pg::log_newpage_buffer(buf, false);
             } else {
@@ -431,12 +431,10 @@ pub(crate) unsafe fn sift_cf2_rt_xlog_crit(
                 if !d1.is_null() && l1 > 0 && flags & 2 != 0 {
                     pg::XLogRegisterBufData(0, d1.cast_mut() as _, l1);
                 }
-                let lsn = pg::XLogInsert(rmid, info);
-                page[0..4].copy_from_slice(&((lsn >> 32) as u32).to_ne_bytes());
-                page[4..8].copy_from_slice(&(lsn as u32).to_ne_bytes());
+                page_set_lsn(page, pg::XLogInsert(rmid, info));
             }
         }
-        crit.write(crit.read().wrapping_sub(1));
+        pg::CritSectionCount = pg::CritSectionCount.wrapping_sub(1);
     }
 }
 

@@ -1,11 +1,10 @@
 //! L0 WAL append, heap-reference cursor, and testing shard-wait/exit leaves
 //! ported from `postgres/buf/wal/journal.c`.
 
+use super::xlog::{page_set_lsn, rel_needs_wal};
 use crate::f2::storage::l0::uniq::CItemPointerData;
 use crate::storage::build::bl::sift_rs_l0_apply_page;
 use core::ffi::{c_char, c_int, c_void};
-#[cfg(feature = "testing")]
-use core::mem::MaybeUninit;
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -14,7 +13,8 @@ use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
-use sift_pg_base::guard::run_ffi;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut, run_ffi};
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::externs::table_close;
 use sift_pg_base::pg::guard;
 use sift_pg_sys::pg;
@@ -49,41 +49,36 @@ pub(crate) struct BlHrefCur {
 }
 
 #[inline]
-unsafe fn leaf_try(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
-    unsafe { run_ffi(err, f) }
+fn row_xmin_invalid(row: &pg::HeapTupleHeaderData) -> bool {
+    (row.t_infomask & HEAP_XMIN_FROZEN) == HEAP_XMIN_INVALID
 }
 
 #[inline]
-unsafe fn row_xmin_invalid(row: pg::HeapTupleHeader) -> bool {
-    unsafe { ((*row).t_infomask & HEAP_XMIN_FROZEN) == HEAP_XMIN_INVALID }
+fn row_xmin_frozen(row: &pg::HeapTupleHeaderData) -> bool {
+    (row.t_infomask & HEAP_XMIN_FROZEN) == HEAP_XMIN_FROZEN
 }
 
 #[inline]
-unsafe fn row_xmin_frozen(row: pg::HeapTupleHeader) -> bool {
-    unsafe { ((*row).t_infomask & HEAP_XMIN_FROZEN) == HEAP_XMIN_FROZEN }
+fn row_raw_xmin(row: &pg::HeapTupleHeaderData) -> u32 {
+    // SAFETY: callers only inspect live heap tuple headers.
+    unsafe { row.t_choice.t_heap.t_xmin }
 }
 
 #[inline]
-unsafe fn row_raw_xmin(row: pg::HeapTupleHeader) -> u32 {
-    unsafe { (*row).t_choice.t_heap.t_xmin }
+fn row_cmin(row: &pg::HeapTupleHeaderData) -> u32 {
+    // SAFETY: callers only read `t_cid` for a current-transaction heap tuple.
+    unsafe { row.t_choice.t_heap.t_field3.t_cid }
 }
 
 #[inline]
-unsafe fn row_cmin(row: pg::HeapTupleHeader) -> u32 {
-    unsafe { (*row).t_choice.t_heap.t_field3.t_cid }
+fn row_xmin(row: &pg::HeapTupleHeaderData) -> u32 {
+    if row_xmin_frozen(row) { 2 } else { row_raw_xmin(row) }
 }
 
 #[inline]
-unsafe fn row_xmin(row: pg::HeapTupleHeader) -> u32 {
-    unsafe { if row_xmin_frozen(row) { 2 } else { row_raw_xmin(row) } }
-}
-
-#[inline]
-unsafe fn row_info(row: pg::HeapTupleHeader, frozen: &mut bool, cmin: &mut u32) {
-    unsafe {
-        *frozen = row_xmin_frozen(row);
-        *cmin = if pg::TransactionIdIsCurrentTransactionId(row_raw_xmin(row)) { row_cmin(row) } else { 0 };
-    }
+fn row_info(row: &pg::HeapTupleHeaderData, frozen: &mut bool, cmin: &mut u32) {
+    *frozen = row_xmin_frozen(row);
+    *cmin = if pg::TransactionIdIsCurrentTransactionId(row_raw_xmin(row)) { row_cmin(row) } else { 0 };
 }
 
 unsafe extern "C-unwind" fn bl_next_blk(
@@ -91,16 +86,13 @@ unsafe extern "C-unwind" fn bl_next_blk(
     arg: *mut c_void,
     _pb: *mut c_void,
 ) -> pg::BlockNumber {
-    unsafe {
-        let c = &mut *arg.cast::<BlHrefCur>();
-        if c.bpos < c.nblks {
-            let b = *c.blks.add(c.bpos as usize);
-            c.bpos += 1;
-            b
-        } else {
-            pg::InvalidBlockNumber
-        }
-    }
+    // SAFETY: `arg` points to the live `BlHrefCur` passed to `read_stream_begin_relation`.
+    let c = unsafe { &mut *arg.cast::<BlHrefCur>() };
+    let Some(&b) = unsafe { opt_slice(c.blks, c.nblks as usize) }.get(c.bpos as usize) else {
+        return pg::InvalidBlockNumber;
+    };
+    c.bpos += 1;
+    b
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -115,27 +107,21 @@ pub(crate) unsafe fn sift_l0_log_append(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(err, || {
+        run_ffi(err, || {
             guard(|| {
                 let page_ptr = pg::BufferGetPage(buf);
                 let page = &mut *page_ptr.cast::<[u8; BLCKSZ]>();
-                let crit = (&raw const pg::CritSectionCount).cast_mut();
-                crit.write(crit.read().wrapping_add(1));
+                pg::CritSectionCount = pg::CritSectionCount.wrapping_add(1);
                 sift_rs_l0_apply_page(page_ptr, rec, batch);
                 pg::MarkBufferDirty(buf);
-                let r = &*rel.cast::<pg::RelationData>();
-                let needs_wal = (*r.rd_rel).relpersistence == b'p' as c_char
-                    && (pg::wal_level >= 1 || (r.rd_createSubid == 0 && r.rd_firstRelfilelocatorSubid == 0));
-                if needs_wal {
+                if rel_needs_wal(&*rel) {
                     pg::XLogBeginInsert();
                     pg::XLogRegisterData(rec.cast_mut() as _, rec_len);
                     pg::XLogRegisterBuffer(0, buf, if is_new { 0x06 } else { 0x08 });
                     pg::XLogRegisterBufData(0, batch.cast_mut() as _, batch_len);
-                    let lsn = pg::XLogInsert(BL_RMGR_ID, BL_XLOG_L0_APPEND);
-                    page[0..4].copy_from_slice(&((lsn >> 32) as u32).to_ne_bytes());
-                    page[4..8].copy_from_slice(&(lsn as u32).to_ne_bytes());
+                    page_set_lsn(page, pg::XLogInsert(BL_RMGR_ID, BL_XLOG_L0_APPEND));
                 }
-                crit.write(crit.read().wrapping_sub(1));
+                pg::CritSectionCount = pg::CritSectionCount.wrapping_sub(1);
             })?;
             Ok(())
         })
@@ -156,7 +142,7 @@ pub(crate) unsafe fn sift_href_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(err, || {
+        run_ffi(err, || {
             let cur = guard(|| {
                 let c = pg::palloc0(size_of::<BlHrefCur>()).cast::<BlHrefCur>();
                 let idx = index.cast::<pg::RelationData>();
@@ -214,7 +200,7 @@ pub(crate) unsafe fn sift_href_open(
 
 pub(crate) unsafe fn sift_href_close(cur: *mut BlHrefCur, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        leaf_try(err, || {
+        run_ffi(err, || {
             guard(|| {
                 let c = &mut *cur;
                 pg::ExecDropSingleTupleTableSlot(c.slot);
@@ -243,7 +229,7 @@ pub(crate) unsafe fn sift_href_fetch_own(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(err, || {
+        run_ffi(err, || {
             let own = guard(|| {
                 let c = &mut *cur;
                 let mut tid: pg::ItemPointerData = ptr::read(ctid.cast());
@@ -252,8 +238,8 @@ pub(crate) unsafe fn sift_href_fetch_own(
                 }
                 let mut should_free = false;
                 let t = pg::ExecFetchSlotHeapTuple(c.slot, false, &raw mut should_free);
-                let is_own = !row_xmin_invalid((*t).t_data)
-                    && pg::TransactionIdIsCurrentTransactionId(row_raw_xmin((*t).t_data));
+                let is_own = !row_xmin_invalid(&*(*t).t_data)
+                    && pg::TransactionIdIsCurrentTransactionId(row_raw_xmin(&*(*t).t_data));
                 if should_free {
                     pg::heap_freetuple(t);
                 }
@@ -265,7 +251,8 @@ pub(crate) unsafe fn sift_href_fetch_own(
     }
 }
 
-unsafe fn href_hold_block(c: &mut BlHrefCur, blk: u32) -> Result<(), SiftError> {
+fn href_hold_block(c: &mut BlHrefCur, blk: u32) -> Result<(), SiftError> {
+    // SAFETY: `c` owns a live heap relation, optional read stream, and held buffer pin.
     unsafe {
         if c.held != 0 && pg::BufferGetBlockNumber(c.held) == blk {
             return Ok(());
@@ -296,7 +283,7 @@ pub(crate) unsafe fn sift_href_fetch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(err, || {
+        run_ffi(err, || {
             let c = &mut *cur;
             let mut tid: pg::ItemPointerData = ptr::read(ctid.cast());
             if !c.is_heap {
@@ -313,7 +300,7 @@ pub(crate) unsafe fn sift_href_fetch(
                         return false;
                     }
                     let t = pg::ExecFetchSlotHeapTuple(c.slot, false, &raw mut should_free);
-                    row_info((*t).t_data, frozen, cmin);
+                    row_info(&*(*t).t_data, frozen, cmin);
                     if should_free {
                         pg::heap_freetuple(t);
                     }
@@ -338,8 +325,8 @@ pub(crate) unsafe fn sift_href_fetch(
                     true,
                 );
                 if found {
-                    row_info(c.htup.t_data, frozen, cmin);
-                    Some(row_xmin(c.htup.t_data))
+                    row_info(&*c.htup.t_data, frozen, cmin);
+                    Some(row_xmin(&*c.htup.t_data))
                 } else {
                     None
                 }
@@ -373,7 +360,7 @@ pub(crate) unsafe fn sift_href_fetch(
 
 pub(crate) unsafe fn sift_href_project(cur: *mut BlHrefCur, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        leaf_try(err, || {
+        run_ffi(err, || {
             guard(|| {
                 let c = &mut *cur;
                 let ec = pg::GetPerTupleExprContext(c.estate);
@@ -386,26 +373,25 @@ pub(crate) unsafe fn sift_href_project(cur: *mut BlHrefCur, err: *mut SiftErrBuf
                 if !ii.ii_Expressions.is_null() && ii.ii_ExpressionsState.is_null() {
                     ii.ii_ExpressionsState = pg::ExecPrepareExprList(ii.ii_Expressions, c.estate);
                 }
+                let exprs = PgListRef::<pg::ExprState>::from_raw(ii.ii_ExpressionsState);
+                let n = (ii.ii_NumIndexAttrs.max(0) as usize).min(INDEX_MAX_KEYS);
+                let (values, isnull) = (opt_slice_mut(c.values, n), opt_slice_mut(c.isnull, n));
                 let mut expr_idx = 0usize;
-                let n = ii.ii_NumIndexAttrs as usize;
                 for i in 0..n {
                     let attno = i32::from(ii.ii_IndexAttrNumbers[i]);
-                    let mut es: *mut pg::ExprState = ptr::null_mut();
-                    if attno == 0 && !ii.ii_ExpressionsState.is_null() {
-                        let list = &*ii.ii_ExpressionsState;
-                        if (expr_idx as c_int) < list.length {
-                            es = (*list.elements.add(expr_idx)).ptr_value.cast();
-                        }
+                    let es = if attno == 0 && !ii.ii_ExpressionsState.is_null() {
+                        let e = exprs.get(expr_idx);
                         expr_idx += 1;
-                    }
-                    *c.isnull.add(i) = true;
-                    *c.values.add(i) = 0;
+                        e
+                    } else {
+                        None
+                    };
+                    isnull[i] = true;
+                    values[i] = 0;
                     if c.want_att[i] {
-                        let isnull_ref = &mut *c.isnull.add(i);
-                        *c.values.add(i) = if !es.is_null() {
-                            pg::ExecEvalExpr(es, ec, isnull_ref)
-                        } else {
-                            pg::slot_getattr(c.slot, attno, isnull_ref)
+                        values[i] = match es {
+                            Some(es) => pg::ExecEvalExpr(es.as_ptr(), ec, &mut isnull[i]),
+                            None => pg::slot_getattr(c.slot, attno, &mut isnull[i]),
                         };
                     }
                 }
@@ -417,7 +403,7 @@ pub(crate) unsafe fn sift_href_project(cur: *mut BlHrefCur, err: *mut SiftErrBuf
 
 pub(crate) unsafe fn sift_href_reset(cur: *mut BlHrefCur, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        leaf_try(err, || {
+        run_ffi(err, || {
             guard(|| pg::ResetExprContext(pg::GetPerTupleExprContext((*cur).estate)))?;
             Ok(())
         })
@@ -436,17 +422,17 @@ pub(crate) unsafe fn sift_test_shard_wait(
     const SIFT_COMB_QUEUE_TEST_GATHERING_OFF: usize = 32;
     const SIFT_L0_GC_SHARD_MASK: u32 = 0x00FF;
     unsafe {
-        leaf_try(err, || {
+        run_ffi(err, || {
             guard(|| {
                 let pg_rel = rel.cast::<pg::RelationData>();
                 let loc = (&raw const (*pg_rel).rd_locator).cast::<sift_abi::ffi::CRelFileLocator>();
                 let crt = &crate::host::bindings().crt;
                 let stripe = (crt.sift_part_shard_stripe)(loc, part_id, shard & SIFT_L0_GC_SHARD_MASK) as usize;
-                let q = (crt.sift_part_stripes)()
-                    .cast::<u8>()
-                    .add(stripe * crate::f2::manifest::core_f2_dsm_rt::SIFT_COMB_QUEUE_SIZE);
-                let gathering = &*q.add(SIFT_COMB_QUEUE_TEST_GATHERING_OFF).cast::<AtomicU32>();
-                let wait_head = &*q.add(SIFT_COMB_QUEUE_WAIT_HEAD_OFF).cast::<AtomicU32>();
+                let q_words = crate::f2::manifest::core_f2_dsm_rt::SIFT_COMB_QUEUE_SIZE / size_of::<AtomicU32>();
+                let q = &opt_slice((crt.sift_part_stripes)().cast::<AtomicU32>(), (stripe + 1) * q_words)
+                    [stripe * q_words..];
+                let gathering = &q[SIFT_COMB_QUEUE_TEST_GATHERING_OFF / size_of::<AtomicU32>()];
+                let wait_head = &q[SIFT_COMB_QUEUE_WAIT_HEAD_OFF / size_of::<AtomicU32>()];
                 for _ in 0..5000 {
                     if gathering.load(Ordering::Relaxed) != 0
                         && (!second || wait_head.load(Ordering::Relaxed) != u32::MAX)
@@ -467,17 +453,15 @@ pub(crate) unsafe fn sift_test_shard_wait(
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_test_hot_exit(part_id: u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        leaf_try(err, || {
+        run_ffi(err, || {
             guard(|| {
-                let mut msg = MaybeUninit::<[u8; 128]>::uninit();
-                let s = format!("sift: the backend exits holding the entry of partition {part_id} (test)\0");
-                let n = s.len().min(128);
-                let dst = msg.as_mut_ptr().cast::<u8>();
-                ptr::copy_nonoverlapping(s.as_ptr(), dst, n);
-                dst.add(n - 1).write(0);
+                let mut msg = [0u8; 128];
+                let s = format!("sift: the backend exits holding the entry of partition {part_id} (test)");
+                let n = s.len().min(msg.len() - 1);
+                msg[..n].copy_from_slice(&s.as_bytes()[..n]);
                 if pg::errstart(pg::FATAL, ptr::null()) {
                     pg::errcode(pg::ERRCODE_ADMIN_SHUTDOWN);
-                    pg::errmsg(c"%s".as_ptr(), dst.cast::<c_char>());
+                    pg::errmsg(c"%s".as_ptr(), msg.as_ptr().cast::<c_char>());
                     pg::errfinish(c"href.rs".as_ptr(), 0, c"sift_test_hot_exit".as_ptr());
                 }
             })?;

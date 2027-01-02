@@ -133,9 +133,10 @@ fn record_du_phase_visit(which: usize) {
             .map(|w| rows.iter().position(|r| r.id.get().is_some_and(|id| id.to_bytes() == w)).unwrap_or(usize::MAX))
     });
     if let Some(&rid) = idx.get(which).filter(|&&rid| rid < 4096) {
+        // SAFETY: `rid < 4096` is within `sift_backend_visits` bounds.
         unsafe {
-            let slot = (&raw mut sift_pg_base::pg::bounds::sift_backend_visits).cast::<u64>().add(rid);
-            slot.write(slot.read().wrapping_add(1));
+            sift_pg_base::pg::bounds::sift_backend_visits[rid] =
+                sift_pg_base::pg::bounds::sift_backend_visits[rid].wrapping_add(1);
         }
     }
 }
@@ -145,12 +146,12 @@ fn page_set_used(page: &mut [u8; BLCKSZ], n: usize) {
     page[12..14].copy_from_slice(&((SIFT_PAGE_DATA_OFFSET + n) as u16).to_ne_bytes());
 }
 #[inline]
-fn page_set_lsn(page: &mut [u8; BLCKSZ], lsn: u64) {
+pub(super) fn page_set_lsn(page: &mut [u8; BLCKSZ], lsn: u64) {
     page[0..4].copy_from_slice(&((lsn >> 32) as u32).to_ne_bytes());
     page[4..8].copy_from_slice(&(lsn as u32).to_ne_bytes());
 }
 #[inline]
-fn rel_needs_wal(rel: &HostRel) -> bool {
+pub(super) fn rel_needs_wal(rel: &HostRel) -> bool {
     unsafe {
         let r = &*rel.as_ptr().cast::<pg::RelationData>();
         (*r.rd_rel).relpersistence == b'p' as c_char
@@ -239,16 +240,12 @@ pub(crate) fn uniq_filters_drop(parts: bool, locator: &CRelFileLocator) {
         if cache.htab.is_null() {
             return;
         }
-        let head = &raw mut cache.lru.head;
-        let mut cur = (*head).next;
-        while !cur.is_null() && cur != head {
-            let (next, entry) =
-                ((*cur).next, cur.cast::<u8>().sub(offset_of!(UniqFilterEntry, node)).cast::<UniqFilterEntry>());
+        dlist::for_each(&cache.lru, |cur| {
+            let entry = cur.cast::<u8>().sub(offset_of!(UniqFilterEntry, node)).cast::<UniqFilterEntry>();
             if !(*entry).in_use && (*entry).key.locator == *locator {
                 (crate::host::bindings().root.sift_cache_lru_remove)(ptr::from_mut(cache), entry.cast());
             }
-            cur = next;
-        }
+        });
     });
 }
 
@@ -363,8 +360,7 @@ pub extern "C" fn sift_pd_lock_page(rel: &HostRel, blk: u32, part_id: u32, lockm
 fn pd_xlog_append(rel: &HostRel, buf: i32, rec: &CXlPdAppend, enc: &[CPendDelRec]) {
     unsafe {
         let page = &mut *pg::BufferGetPage(buf).cast::<[u8; BLCKSZ]>();
-        let crit = (&raw const pg::CritSectionCount).cast_mut();
-        crit.write(crit.read().wrapping_add(1));
+        pg::CritSectionCount = pg::CritSectionCount.wrapping_add(1);
         sift_pd_apply(page, rec, enc.as_ptr());
         pg::MarkBufferDirty(buf);
         if rel_needs_wal(rel) {
@@ -380,7 +376,7 @@ fn pd_xlog_append(rel: &HostRel, buf: i32, rec: &CXlPdAppend, enc: &[CPendDelRec
             }
             page_set_lsn(page, pg::XLogInsert(142, 0x60));
         }
-        crit.write(crit.read().wrapping_sub(1));
+        pg::CritSectionCount = pg::CritSectionCount.wrapping_sub(1);
     }
 }
 
@@ -391,6 +387,9 @@ fn du_write_pd_batch(
     enc: &[&[CPendDelRec]],
 ) -> Result<(), SiftError> {
     let n = meta.len();
+    if n == 0 {
+        return Ok(());
+    }
     unsafe {
         if sift_vm_rmgr_active() {
             let mut bufs: Vec<PgBuf> = Vec::with_capacity(n);
@@ -398,8 +397,7 @@ fn du_write_pd_batch(
                 bufs.push(PgBuf::new_blk(rel, m.blk)?);
             }
             recs[0].is_new = n as u16;
-            let crit = (&raw const pg::CritSectionCount).cast_mut();
-            crit.write(crit.read().wrapping_add(1));
+            pg::CritSectionCount = pg::CritSectionCount.wrapping_add(1);
             for i in 0..n {
                 sift_pd_apply(&mut *pg::BufferGetPage(bufs[i].raw()).cast::<[u8; BLCKSZ]>(), &recs[i], enc[i].as_ptr());
                 pg::MarkBufferDirty(bufs[i].raw());
@@ -422,7 +420,7 @@ fn du_write_pd_batch(
                     page_set_lsn(&mut *pg::BufferGetPage(b.raw()).cast::<[u8; BLCKSZ]>(), lsn);
                 }
             }
-            crit.write(crit.read().wrapping_sub(1));
+            pg::CritSectionCount = pg::CritSectionCount.wrapping_sub(1);
             return Ok(());
         }
         let mut x = PgXlog::start(rel)?;
@@ -640,15 +638,11 @@ fn du_op_del1_inner(r: &mut WriteDeletes) -> Result<(), SiftError> {
                 };
             }
             9 => {
-                let app_ptr = r.page.cast::<CDvAppend>();
-                let app = &*app_ptr;
-                let dp: *const u8 = app_ptr.cast::<u8>().add(offset_of!(CDvAppend, cov_bytes) + size_of::<u32>());
-                du_dv_write_delta(
-                    &*r.relation,
-                    &*r.snapshot.cast(),
-                    app,
-                    opt_slice(dp, app.cov_bytes as usize + (app.header.stream_len - app.oldlen) as usize),
-                )?;
+                let app = &*r.page.cast::<CDvAppend>();
+                let hdr_off = offset_of!(CDvAppend, cov_bytes) + size_of::<u32>();
+                let data_len = app.cov_bytes as usize + (app.header.stream_len - app.oldlen) as usize;
+                let data = &opt_slice(r.page.cast::<u8>(), hdr_off + data_len)[hdr_off..];
+                du_dv_write_delta(&*r.relation, &*r.snapshot.cast(), app, data)?;
             }
             10 => {
                 let p: *const CSiftPartDesc = r.snapshot.cast();
