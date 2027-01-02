@@ -263,12 +263,12 @@ pub(crate) fn sift_r3_host_prog_am_op(am: u32) -> &'static CStr {
         _ => c"sift",
     }
 }
-pub(crate) unsafe fn sift_r3_host_cache_create_slab(slot_size: usize) -> Result<(*mut HostMemCtx, usize), SiftError> {
+pub(crate) fn sift_r3_host_cache_create_slab(slot_size: usize) -> Result<(*mut HostMemCtx, usize), SiftError> {
     let mut header = 0u64;
     let cx = unsafe { pg::sift_crt_pg_create_slab(slot_size as u64, &mut header)? };
     Ok((cx, header as usize))
 }
-pub(crate) unsafe fn sift_r3_host_cache_create_retired() -> Result<*mut HostMemCtx, SiftError> {
+pub(crate) fn sift_r3_host_cache_create_retired() -> Result<*mut HostMemCtx, SiftError> {
     const NAME: &CStr = c"SiftCacheRetiredContext";
     let top = unsafe { super::pg_syms::TopMemoryContext };
     unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(top, NAME) }
@@ -338,7 +338,7 @@ pub(crate) fn sift_r3_host_prog_gate_check_build(key: i32) {
 pub unsafe extern "C" fn sift_cache_create_context_in(parent: *mut HostMemCtx, name: *const c_char) -> *mut HostMemCtx {
     unsafe { super::create_context(parent, name, |p, n| pg::sift_crt_pg_create_cache_child(p, n)) }
 }
-pub unsafe fn sift_cache_root_context() -> *mut HostMemCtx {
+pub fn sift_cache_root_context() -> *mut HostMemCtx {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             *out = root_context()?.as_ptr();

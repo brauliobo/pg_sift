@@ -489,7 +489,7 @@ unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
     })
 }
 
-unsafe fn children(cx: &HostMemCtx) -> impl Iterator<Item = &HostMemCtx> {
+fn children(cx: &HostMemCtx) -> impl Iterator<Item = &HostMemCtx> {
     core::iter::successors(unsafe { first_child(cx) }, |&child| unsafe { next_child(child) })
 }
 

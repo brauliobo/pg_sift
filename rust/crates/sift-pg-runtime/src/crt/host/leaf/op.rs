@@ -6,9 +6,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::rel::OpenRel;
 use sift_pg_base::pg::types::LockMode;
-pub(crate) unsafe fn scan_pg_class(
-    mut on_row: impl FnMut(&[u8; 144]) -> Result<(), SiftError>,
-) -> Result<(), SiftError> {
+pub(crate) fn scan_pg_class(mut on_row: impl FnMut(&[u8; 144]) -> Result<(), SiftError>) -> Result<(), SiftError> {
     unsafe {
         let pg_class = crate::crt::host::open_table(RELATION_RELATION_ID, LockMode::ACCESS_SHARE)?;
         let scan = pg::sift_crt_pg_scan_begin(pg_class.as_ptr().cast())?;
@@ -59,7 +57,7 @@ pub(crate) fn prog_res_bound(
     // SAFETY: the inputs are those of a phase, and the record is writable.
     unsafe { pg::sift_crt_pg_resource_bound(inputs, ptr::from_mut(bound).cast(), resource) }
 }
-pub(crate) unsafe fn explain_index_stats(stats: &mut CSiftIndexStats, a_u0: u64) -> Result<bool, SiftError> {
+pub(crate) fn explain_index_stats(stats: &mut CSiftIndexStats, a_u0: u64) -> Result<bool, SiftError> {
     unsafe {
         let a_p0 = ptr::from_mut(stats).cast::<u8>();
         let open = open_index_lock(a_u0 as u32, LockMode::ACCESS_SHARE)?;

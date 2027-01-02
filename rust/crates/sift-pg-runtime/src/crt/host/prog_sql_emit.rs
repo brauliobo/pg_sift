@@ -30,7 +30,7 @@ use sift_pg_base::pg::sql_call::SetRows;
 fn known(es: &PgExplainState, label: &CStr, value: CBoundValue) -> Result<(), SiftError> {
     Ok(if value.known { es.unsigned(label, value.value) } else { Ok(()) }?)
 }
-unsafe fn explain_reading(es: &PgExplainState, r: &CProgressRow, m: &Reading<'_>) -> Result<(), SiftError> {
+fn explain_reading(es: &PgExplainState, r: &CProgressRow, m: &Reading<'_>) -> Result<(), SiftError> {
     unsafe {
         let s = &r.participants[0];
         let phases = phases_slice();
@@ -338,7 +338,7 @@ fn emit_sample_rows(
         Ok(())
     }
 }
-unsafe fn row_visible(r: &CProgressRow, local: bool) -> Result<bool, SiftError> {
+fn row_visible(r: &CProgressRow, local: bool) -> Result<bool, SiftError> {
     unsafe {
         let my_db = sift_r3_host_my_db();
         let uid = sift_pg_sys::pg::GetUserId();
@@ -359,7 +359,7 @@ unsafe fn row_visible(r: &CProgressRow, local: bool) -> Result<bool, SiftError> 
 fn report_row(row: &CProgressRow, out: &mut ReportCtx<'_, '_>) -> Result<(), SiftError> {
     sift_r3_host_phase_visit(PhaseVisit::ProgressSqlReportRow as i32);
     let mut sum = sift_progress_sum(row);
-    if !unsafe { row_visible(row, out.local)? } {
+    if !row_visible(row, out.local)? {
         return Ok(());
     }
     (out.attached, out.finished) = count_workers(row, out.local, &mut sum);
@@ -438,12 +438,12 @@ pub fn sift_progress_explain(es: &PgExplainState, phase: c_int, row: Option<&CPr
         });
     }
 }
-pub(super) unsafe fn progress_legacy_inner(r: &CProgressRow, rows: &mut SetRows<'_>) -> Result<(), SiftError> {
+pub(super) fn progress_legacy_inner(r: &CProgressRow, rows: &mut SetRows<'_>) -> Result<(), SiftError> {
     let phase_count = sift_r3_host_prog_phase_count();
     if r.job == SIFT_JOB_NONE && r.phase != phase_count {
         return Ok(());
     }
-    if !unsafe { sql_inspect::may_inspect_rel_inner(r.rel)? } {
+    if !sql_inspect::may_inspect_rel_inner(r.rel)? {
         return Ok(());
     }
     let sum = sift_progress_sum(r);

@@ -102,10 +102,10 @@ pub(super) fn bounds_digest() -> &'static CStr {
     // SAFETY: the digest is a string literal of C.
     unsafe { CStr::from_ptr(pg::sift_crt_pg_bounds_digest()) }
 }
-pub(super) unsafe fn datum_num(v: u64) -> Result<usize, SiftError> {
+pub(super) fn datum_num(v: u64) -> Result<usize, SiftError> {
     Ok(unsafe { pg::sift_crt_pg_numeric_uint(v)? } as usize)
 }
-pub(super) unsafe fn datum_lim_ids(r: &CSiftResource) -> Result<usize, SiftError> {
+pub(super) fn datum_lim_ids(r: &CSiftResource) -> Result<usize, SiftError> {
     Ok(unsafe { pg::sift_crt_pg_text_csv(crate::ffi_ptr(r.limits.as_ptr()))? } as usize)
 }
 pub(crate) fn explain_resource(es: &PgExplainState, id: c_int) -> Result<(), SiftError> {
@@ -251,13 +251,13 @@ impl Fields {
         self.put(i, datum_cstr(text)?);
         Ok(())
     }
-    pub(super) unsafe fn qty(&mut self, i: usize, v: CBoundValue) -> Result<(), SiftError> {
+    pub(super) fn qty(&mut self, i: usize, v: CBoundValue) -> Result<(), SiftError> {
         if v.known {
-            self.put(i, unsafe { datum_num(v.value)? });
+            self.put(i, datum_num(v.value)?);
         }
         Ok(())
     }
-    pub(super) unsafe fn init_id(&mut self, epoch: i64, src: &CStr) -> Result<(), SiftError> {
+    pub(super) fn init_id(&mut self, epoch: i64, src: &CStr) -> Result<(), SiftError> {
         unsafe {
             self.nulls = [true; 50];
             let ver = pg::sift_crt_pg_bounds_version() as usize;

@@ -342,7 +342,7 @@ pub unsafe extern "C" fn sift_quar_meta_info(
     }
 }
 /// Starts a transaction and lists our indexes and tables in it.
-unsafe fn sift_indexes() -> Result<Vec<u32>, SiftError> {
+fn sift_indexes() -> Result<Vec<u32>, SiftError> {
     // SAFETY: the catalog is set up, and each row of pg_class is read inside the scan.
     unsafe {
         pg::sift_crt_pg_start_tx()?;
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_maint_rescan_db() {
         });
     }
 }
-pub unsafe fn sift_meta_restart_maintenance(index: &HostRel, col: bool) {
+pub fn sift_meta_restart_maintenance(index: &HostRel, col: bool) {
     unsafe {
         pg_result(index.as_ptr(), || {
             let is_der = super::pg_syms::sift_am_oid_is_derived(crate::crt::host::leaf::q_sql::sql_rel_am(index));

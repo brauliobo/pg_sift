@@ -209,7 +209,7 @@ unsafe extern "C" fn cc_mcxt_reset_cb(arg: *mut c_void) {
     }
 }
 /// Adds `bytes` to `out`, in the arena of a worker. False when that is full.
-unsafe fn append_in_scope(scope: &CSiftScope, out: &mut CStringInfoData, bytes: &[u8]) -> bool {
+fn append_in_scope(scope: &CSiftScope, out: &mut CStringInfoData, bytes: &[u8]) -> bool {
     let (len, room) = (out.len as usize, out.maxlen as usize);
     unsafe {
         if len + bytes.len() >= room {

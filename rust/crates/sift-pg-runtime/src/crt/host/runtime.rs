@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_reads_flush(
 ) {
     unsafe { pg_result(index, || sift_rs_r3_reads_flush(&*index, wbuf_met, marks_met, scans.as_mut())) };
 }
-pub(crate) unsafe fn sift_r3_host_reads_meta_update(
+pub(crate) fn sift_r3_host_reads_meta_update(
     index: &HostRel,
     items: &mut [CReadsPendingItem],
     scans: Option<&mut MaybeUninit<CMetaReads>>,

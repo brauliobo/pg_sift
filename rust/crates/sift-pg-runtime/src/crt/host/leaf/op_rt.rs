@@ -94,7 +94,7 @@ pub(crate) fn fsm_reuse_redo(record: &mut XLogReaderState) -> Result<(), SiftErr
         Ok(())
     }
 }
-pub(crate) unsafe fn scope_refresh_owner(call: &SqlCall<'_>) -> Result<(), SiftError> {
+pub(crate) fn scope_refresh_owner(call: &SqlCall<'_>) -> Result<(), SiftError> {
     unsafe {
         let Some(record) = call.arg::<i64>(0) else {
             return Err(pg_err(ERRCODE_NULL_NOT_ALLOWED, "scope follow record must not be null", None, None));
@@ -156,7 +156,7 @@ pub(crate) fn part_appends() -> Result<*mut u8, SiftError> {
         )
     }
 }
-pub(crate) unsafe fn check_put_prob(
+pub(crate) fn check_put_prob(
     ck: &CCheck,
     segment: u64,
     message: &CStr,

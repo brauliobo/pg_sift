@@ -108,13 +108,13 @@ pub unsafe fn sift_horizon_vacuum_reading_other(index: *mut HostRel) -> Result<O
 /// `index` is an open relation, and `err` is writable.
 pub unsafe fn sift_rs_r3_horizon_vac_acquire(index: *mut HostRel, pin: bool, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: the caller upholds the same contract.
-    unsafe { settle(read_begin(&*index, pin), err) }
+    settle(read_begin(unsafe { &*index }, pin), unsafe { &mut *err })
 }
 /// # Safety
 /// `index` is an open relation, and the other pointers are writable.
 pub unsafe fn sift_rs_r3_horizon_read_guard(index: &HostRel, guarded: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: the caller upholds the same contract.
-    unsafe { settle(read_guard(index).map(|yes| *guarded = yes), err) }
+    settle(read_guard(index).map(|yes| unsafe { *guarded = yes }), unsafe { &mut *err })
 }
 /// # Safety
 /// `index` is an open relation, and the other pointers are writable.
@@ -125,12 +125,11 @@ pub unsafe fn sift_r3_host_horizon_removable(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: the caller upholds the same contract.
-    unsafe { settle(removable(index, xid).map(|yes| *gone = yes), err) }
+    settle(removable(index, xid).map(|yes| unsafe { *gone = yes }), unsafe { &mut *err })
 }
-unsafe fn settle(result: Result<(), PgError>, err: *mut SiftErrBuf) -> SiftStatus {
+fn settle(result: Result<(), PgError>, err: &mut SiftErrBuf) -> SiftStatus {
     match result {
         Ok(()) => SiftStatus::Ok,
-        // SAFETY: the caller passes a writable buffer.
         Err(error) => unsafe { sift_pg_base::guard::write_error(err, &error.into()) },
     }
 }

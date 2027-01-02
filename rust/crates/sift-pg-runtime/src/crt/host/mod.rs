@@ -103,7 +103,7 @@ unsafe fn create_context(
         })
     }
 }
-pub(crate) unsafe fn crt_put_srf_row(
+pub(crate) fn crt_put_srf_row(
     rsi: &mut sift_pg_sys::pg::ReturnSetInfo,
     vals: &[usize],
     nulls: &[bool],

@@ -331,7 +331,7 @@ pub unsafe extern "C" fn sift_shm_mem_release(bytes: usize) {
     BUDGET.with_data(|s| s.local_admitted -= give as i64);
     sift_rs_admit_give(ledger, give as u64);
 }
-pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
+pub fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
     let limit = sift_shm_server_memory_limit();
     if limit == 0 {
         bytes = 0;

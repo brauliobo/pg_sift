@@ -34,22 +34,22 @@ pub fn sift_verify(call: SqlCall<'_>) -> Result<(), PgError> {
 
 #[pg_entry(sql)]
 pub fn sift_may_inspect_sql(call: SqlCall<'_>) -> Result<bool, PgError> {
-    Ok(unsafe { sql_inspect::sift_crt_may_inspect_sql(call.value(0), false) }?)
+    Ok(sql_inspect::sift_crt_may_inspect_sql(call.value(0), false)?)
 }
 
 #[pg_entry(sql)]
 pub fn sift_may_inspect_outer(call: SqlCall<'_>) -> Result<bool, PgError> {
-    Ok(unsafe { sql_inspect::sift_crt_may_inspect_sql(call.value(0), true) }?)
+    Ok(sql_inspect::sift_crt_may_inspect_sql(call.value(0), true)?)
 }
 
 #[pg_entry(sql)]
 pub fn sift_require_owner(call: SqlCall<'_>) -> Result<(), PgError> {
-    Ok(unsafe { sql_inspect::sift_crt_require_owner(call.value(0)) }?)
+    Ok(sql_inspect::sift_crt_require_owner(call.value(0))?)
 }
 
 #[pg_entry(sql)]
 pub fn sift_require_select(call: SqlCall<'_>) -> Result<(), PgError> {
-    Ok(unsafe { sql_inspect::sift_crt_require_select(call.value(0)) }?)
+    Ok(sql_inspect::sift_crt_require_select(call.value(0))?)
 }
 
 #[pg_entry(sql)]
@@ -85,13 +85,13 @@ pub fn sift_test_plan_work(_call: SqlCall<'_>) -> Result<SqlText, PgError> {
 #[cfg(feature = "testing")]
 #[pg_entry(sql)]
 pub fn sift_test_progress_frames(call: SqlCall<'_>) -> Result<bool, PgError> {
-    Ok(unsafe { prog_sql_rows::sift_crt_test_progress_frames(call.value(0), call.value(1)) }?)
+    Ok(prog_sql_rows::sift_crt_test_progress_frames(call.value(0), call.value(1))?)
 }
 
 #[cfg(feature = "testing")]
 #[pg_entry(sql)]
 pub fn sift_test_f2_epoch_leave(call: SqlCall<'_>) -> Result<(), PgError> {
-    Ok(unsafe { shm::sift_crt_test_f2_epoch_leave(call.value(0)) }?)
+    Ok(shm::sift_crt_test_f2_epoch_leave(call.value(0))?)
 }
 
 #[cfg(feature = "testing")]

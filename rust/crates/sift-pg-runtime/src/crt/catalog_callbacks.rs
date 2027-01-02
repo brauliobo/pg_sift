@@ -37,7 +37,7 @@ use sift_pg_sys::pg::{GetCurrentStatementStartTimestamp, get_rel_name, get_rel_r
 use sift_pg_sys::pg::{relopt_parse_elt, relopt_type};
 use std::ffi::CString;
 /* ---- Catalog cache, reloptions, and notices ---- */
-pub unsafe fn sift_catalog_absent() -> bool {
+pub fn sift_catalog_absent() -> bool {
     unsafe { sift_catalog_state == 1 }
 }
 fn cat_lookup(mut r: EntryCatalog) -> EntryCatalog {

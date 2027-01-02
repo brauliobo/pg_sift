@@ -218,7 +218,7 @@ fn sr_bytes(sr: &mut CStreamReader, lpage: u32, in_off: usize, len: usize) -> Re
         sr.buf = sr_pinned(sr, lpage, blk)?;
         sr.blkno = blk;
     }
-    unsafe { op_io::sr_lock_check(sr, in_off, len) }.map(<[u8]>::as_ptr)
+    op_io::sr_lock_check(sr, in_off, len).map(<[u8]>::as_ptr)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_point(sr: *mut CStreamReader) {

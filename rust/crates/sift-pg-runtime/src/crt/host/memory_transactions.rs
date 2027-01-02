@@ -109,7 +109,7 @@ pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
     unsafe { pg::sift_crt_pg_can_interrupt() != 0 }
 }
 /// Writes `schema.name` of `relid` into `buf`, and its kind; `false` when the catalog has neither.
-pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(relid: u32, out_kind: &mut c_char, buf: &mut [c_char]) -> bool {
+pub(crate) fn sift_r3_host_errctx_lookup_name(relid: u32, out_kind: &mut c_char, buf: &mut [c_char]) -> bool {
     // SAFETY: the caller is in a state that may read the catalog, and the names are palloc'd copies.
     unsafe {
         let name = sift_pg_sys::pg::get_rel_name(relid);
@@ -164,10 +164,10 @@ pub unsafe extern "C" fn sift_test_check_disk_full(nblocks: u32) {
         }
     }
 }
-pub(crate) unsafe fn sift_r3_host_test_disk_full(nblocks: u32) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_host_test_disk_full(nblocks: u32) -> Result<(), SiftError> {
     unsafe { pg::sift_crt_pg_disk_limit(u64::from(nblocks)) }
 }
-pub(crate) unsafe fn sift_r3_host_catalog_prime() -> Result<(), SiftError> {
+pub(crate) fn sift_r3_host_catalog_prime() -> Result<(), SiftError> {
     unsafe { pg::sift_crt_pg_init_catalog() }
 }
 #[inline]

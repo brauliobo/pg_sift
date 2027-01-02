@@ -101,7 +101,7 @@ struct ParSetup<'a> {
     nworkers: c_int,
 }
 /// Makes the parallel context and its chunks; `false` when there is no memory for them.
-unsafe fn par_setup(ldr: &mut CSiftParLeader, setup: &ParSetup<'_>) -> Result<bool, SiftError> {
+fn par_setup(ldr: &mut CSiftParLeader, setup: &ParSetup<'_>) -> Result<bool, SiftError> {
     // SAFETY: the leader is live, and each chunk is written within the size it was asked with.
     unsafe {
         let (mut wal_bytes, mut buffer_bytes) = (0u64, 0u64);
@@ -145,7 +145,7 @@ unsafe fn par_setup(ldr: &mut CSiftParLeader, setup: &ParSetup<'_>) -> Result<bo
         Ok(true)
     }
 }
-unsafe fn launch_workers(ldr: &mut CSiftParLeader) -> Result<c_int, SiftError> {
+fn launch_workers(ldr: &mut CSiftParLeader) -> Result<c_int, SiftError> {
     // SAFETY: the shared chunk of a set up leader begins with its common head.
     unsafe {
         let common = &mut *ldr.shared.cast::<CParCommonHead>();
@@ -162,11 +162,11 @@ unsafe fn launch_workers(ldr: &mut CSiftParLeader) -> Result<c_int, SiftError> {
     }
 }
 /// How many workers the parallel context of a leader launched.
-unsafe fn launched(ldr: &CSiftParLeader) -> usize {
+fn launched(ldr: &CSiftParLeader) -> usize {
     // SAFETY: the context of a leader is null or live.
     unsafe { ldr.pcxt.cast::<ParallelContext>().as_ref() }.map_or(0, |p| p.nworkers_launched.max(0) as usize)
 }
-unsafe fn par_wait(ldr: &mut CSiftParLeader) -> Result<(), SiftError> {
+fn par_wait(ldr: &mut CSiftParLeader) -> Result<(), SiftError> {
     if ldr.pcxt.is_null() {
         return Ok(());
     }
@@ -190,7 +190,7 @@ unsafe fn par_wait(ldr: &mut CSiftParLeader) -> Result<(), SiftError> {
         worker_wal.map(|_| ())
     }
 }
-unsafe fn par_end(ldr: &mut CSiftParLeader) {
+fn par_end(ldr: &mut CSiftParLeader) {
     // SAFETY: a leader is the first member of the record that `par_enter` allocated.
     unsafe {
         let rl = &mut *ptr::from_mut(ldr).cast::<CR3ParLeader>();
@@ -243,7 +243,7 @@ unsafe fn worker_begin(w: &mut CSiftParWorker, toc: *mut c_void) -> Result<(), S
     }
 }
 /// Opens the table and the index that the leader named, in the locks it holds them in.
-unsafe fn open_worker_relations(w: &mut CSiftParWorker, common: &CParCommonHead) -> Result<(), SiftError> {
+fn open_worker_relations(w: &mut CSiftParWorker, common: &CParCommonHead) -> Result<(), SiftError> {
     let default = |given: c_int, concurrent: c_int, exclusive: c_int| match given {
         0 if common.isconcurrent => concurrent,
         0 => exclusive,
@@ -275,7 +275,7 @@ unsafe fn open_worker_relations(w: &mut CSiftParWorker, common: &CParCommonHead)
     }
     Ok(())
 }
-unsafe fn worker_end(w: &mut CSiftParWorker) {
+fn worker_end(w: &mut CSiftParWorker) {
     // SAFETY: the worker record holds what `worker_begin` opened and registered.
     unsafe {
         super::pg_syms::sift_f2_pace_detach_parallel();
@@ -559,18 +559,18 @@ pub unsafe extern "C" fn sift_par_barrier_init(b: *mut SiftParBarrier) {
     }
 }
 pub unsafe extern "C" fn sift_par_barrier_await(m: *mut CParMember, np: c_int, ev: u32) {
-    unsafe { pg_global::result(|| sift_rs_r3_par_barrier_await(m, np, ev)) };
+    unsafe { pg_global::result(|| sift_rs_r3_par_barrier_await(&mut *m, np, ev)) };
 }
 pub unsafe extern "C" fn sift_par_barrier_arrive(m: *mut CParMember, ev: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = sift_rs_r3_par_barrier_arrive(m, ev)?;
+            *out = sift_rs_r3_par_barrier_arrive(&mut *m, ev)?;
             Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_par_barrier_lead(m: *mut CParMember, ev: u32) {
-    unsafe { pg_global::result(|| sift_rs_r3_par_barrier_lead(m, ev)) };
+    unsafe { pg_global::result(|| sift_rs_r3_par_barrier_lead(&mut *m, ev)) };
 }
 #[inline]
 pub(crate) fn sift_r3_host_stmt_start_ts() -> i64 {

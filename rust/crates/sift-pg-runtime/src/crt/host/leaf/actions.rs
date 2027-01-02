@@ -44,7 +44,7 @@ pub(crate) fn inspect_try_open(
         Ok(OpenRel::from_raw(rel, lock))
     }
 }
-pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
+pub(crate) fn inspect_acl_mask(a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
     unsafe {
         let heap = crate::crt::host::sql_inspect::heap_of_rel(a_u0 as u32);
         let ok = pg::sift_crt_pg_acl_mask(u64::from(heap), a_u1)?;
@@ -120,7 +120,7 @@ fn tokenize_index(index: u32) -> Result<SiftAnalyzerConfig, SiftError> {
     index_analyzer_options(index)
 }
 
-pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64) -> Result<(), SiftError> {
+pub(crate) fn shm_test_epoch_leave(a_u0: u64) -> Result<(), SiftError> {
     let rel = crate::crt::host::open_relation(a_u0 as u32, LockMode::ACCESS_SHARE)?;
     // SAFETY: the relation stays open through the call.
     unsafe { shm::sift_struct_epoch_leave(rel.as_ptr()) };

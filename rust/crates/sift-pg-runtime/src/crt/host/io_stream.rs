@@ -166,7 +166,7 @@ pub unsafe extern "C" fn sift_wt_finish(wt: *mut HostWriteTarget) {
 pub unsafe extern "C" fn sift_wt_release(wt: *mut HostWriteTarget, ext: *mut CExtent, n: c_int) {
     unsafe { on_target(wt, |wt| wt.release(opt_slice(ext, n.max(0) as usize))) }
 }
-unsafe fn sw_alloc_zero() -> Result<*mut CStreamWriter, SiftError> {
+fn sw_alloc_zero() -> Result<*mut CStreamWriter, SiftError> {
     Ok(unsafe { op::palloc0(mem::size_of::<CStreamWriter>() as u64)? }.cast())
 }
 #[unsafe(no_mangle)]

@@ -264,7 +264,7 @@ pub(crate) unsafe extern "C" fn object_access(
     };
 }
 /// After ALTER INDEX: checks changed options, and stops or restarts the maintenance they turn off or on.
-unsafe fn index_altered(relid: u32, before: &ClassRow, cat: &CSiftCatalog) -> Result<(), SiftError> {
+fn index_altered(relid: u32, before: &ClassRow, cat: &CSiftCatalog) -> Result<(), SiftError> {
     unsafe {
         guard(|| CommandCounterIncrement())?;
         let Some(after) = class_row(relid, true)? else {

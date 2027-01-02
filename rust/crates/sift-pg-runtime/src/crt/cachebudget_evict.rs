@@ -140,50 +140,48 @@ fn evict_to(limit: usize, keep_from: u64) -> Result<bool, SiftError> {
     res
 }
 fn make_room(need: usize, keep_from: u64) -> Result<bool, SiftError> {
-    unsafe {
-        let mut limit = sift_cache_limit_bytes();
-        let pressure = sift_shm_mem_pressure(need);
-        let gained = cache_sync_fast()?;
-        if pressure == SIFT_ADMIT_DENY {
-            limit = 0;
-        } else if pressure == SIFT_ADMIT_SPILL {
-            limit /= 2;
-        }
-        let mut fits = need <= limit;
-        let need_reconcile = CACHE.with_data(|s| {
-            if need == 0 {
-                s.unseen_commits = if gained > 0 { 0 } else { s.unseen_commits + 1 };
-            }
-            (s.unseen_room > 0 && fits && s.total_bytes + s.unseen_room > limit - need)
-                || s.unseen_commits >= CACHE_UNSEEN_SYNC_COMMITS
-        });
-        if need_reconcile {
-            cache_reconcile()?;
-        }
-        if sift_r3_host_cache_stress() {
-            let _ = evict_to(if fits { limit - need } else { 0 }, keep_from)?;
-        }
-        let total = CACHE.with_data(|s| s.total_bytes);
-        if fits && total > limit - need {
-            fits = evict_to(limit - need, keep_from)?;
-        } else if pressure == SIFT_ADMIT_DENY && total > 0 {
-            let _ = evict_to(0, keep_from)?;
-        }
-        let cur_total = CACHE.with_data(|s| s.total_bytes);
-        if !sift_shm_backend_cache_reserve(if fits { cur_total + need } else { cur_total }) {
-            fits = false;
-            if cur_total > 0 {
-                let _ = evict_to(0, keep_from)?;
-                let after_total = CACHE.with_data(|s| s.total_bytes);
-                let _ = sift_shm_backend_cache_reserve(after_total);
-            }
-        }
-        if fits && need > 0 {
-            CACHE.with_data(|s| s.unseen_room += need);
-        }
-        trim_reclaimed();
-        Ok(fits)
+    let mut limit = sift_cache_limit_bytes();
+    let pressure = sift_shm_mem_pressure(need);
+    let gained = cache_sync_fast()?;
+    if pressure == SIFT_ADMIT_DENY {
+        limit = 0;
+    } else if pressure == SIFT_ADMIT_SPILL {
+        limit /= 2;
     }
+    let mut fits = need <= limit;
+    let need_reconcile = CACHE.with_data(|s| {
+        if need == 0 {
+            s.unseen_commits = if gained > 0 { 0 } else { s.unseen_commits + 1 };
+        }
+        (s.unseen_room > 0 && fits && s.total_bytes + s.unseen_room > limit - need)
+            || s.unseen_commits >= CACHE_UNSEEN_SYNC_COMMITS
+    });
+    if need_reconcile {
+        cache_reconcile()?;
+    }
+    if sift_r3_host_cache_stress() {
+        let _ = evict_to(if fits { limit - need } else { 0 }, keep_from)?;
+    }
+    let total = CACHE.with_data(|s| s.total_bytes);
+    if fits && total > limit - need {
+        fits = evict_to(limit - need, keep_from)?;
+    } else if pressure == SIFT_ADMIT_DENY && total > 0 {
+        let _ = evict_to(0, keep_from)?;
+    }
+    let cur_total = CACHE.with_data(|s| s.total_bytes);
+    if !sift_shm_backend_cache_reserve(if fits { cur_total + need } else { cur_total }) {
+        fits = false;
+        if cur_total > 0 {
+            let _ = evict_to(0, keep_from)?;
+            let after_total = CACHE.with_data(|s| s.total_bytes);
+            let _ = sift_shm_backend_cache_reserve(after_total);
+        }
+    }
+    if fits && need > 0 {
+        CACHE.with_data(|s| s.unseen_room += need);
+    }
+    trim_reclaimed();
+    Ok(fits)
 }
 pub unsafe fn sift_rs_r3_cache_room(need: usize, out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     match make_room(need, u64::MAX) {
@@ -279,7 +277,7 @@ pub(crate) fn sift_rs_r3_cache_reclaim_for_admit(err: &mut SiftErrBuf) -> SiftSt
         return unsafe { write_error(err, &e) };
     }
     let total_plus = CACHE.with_data(|s| s.total_bytes + s.unseen_room);
-    let _ = unsafe { sift_shm_backend_cache_reserve(total_plus) };
+    let _ = sift_shm_backend_cache_reserve(total_plus);
     trim_reclaimed();
     SiftStatus::Ok
 }

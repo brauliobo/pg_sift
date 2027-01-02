@@ -79,7 +79,7 @@ unsafe extern "C" fn sr_range_cb(
         io_stream::sift_crt_sr_page_block(r.sr, p, &mut r.cur)
     }
 }
-unsafe fn sr_walk_range(
+fn sr_walk_range(
     sr: &mut CStreamReader,
     first: u32,
     end: u32,
@@ -362,12 +362,7 @@ pub(crate) fn sr_init_env(nextents: i32) -> Result<ReaderEnv, SiftError> {
     }
 }
 /// Starts a read stream over the pages from `first` to `end`.
-pub(crate) unsafe fn sr_stream_begin(
-    sr: &mut CStreamReader,
-    first: u32,
-    end: u32,
-    full: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn sr_stream_begin(sr: &mut CStreamReader, first: u32, end: u32, full: bool) -> Result<(), SiftError> {
     // SAFETY: the reader and its relation are open, and the stream keeps the reader's address until it ends.
     unsafe {
         if !sr.stream.is_null() {
@@ -390,26 +385,24 @@ pub(crate) unsafe fn sr_stream_begin(
     }
 }
 /// The next buffer of the stream and its page.
-pub(crate) unsafe fn sr_stream_next(sr: &mut CStreamReader) -> Result<(i64, u64), SiftError> {
+pub(crate) fn sr_stream_next(sr: &mut CStreamReader) -> Result<(i64, u64), SiftError> {
     let (mut buffer, mut page) = (0i64, 0u64);
     // SAFETY: the stream is running.
     unsafe { pg::sift_crt_pg_next_buffer(sr.stream.cast(), 1, &mut page, &mut buffer)? };
     Ok((buffer, page))
 }
-pub(crate) unsafe fn sr_read_range(sr: &mut CStreamReader, first: u32, end: u32) -> Result<(), SiftError> {
-    unsafe {
-        sr_walk_range(sr, first, end, &[], |buf| {
-            ReleaseBuffer(buf);
-            Ok(())
-        })
-    }
+pub(crate) fn sr_read_range(sr: &mut CStreamReader, first: u32, end: u32) -> Result<(), SiftError> {
+    sr_walk_range(sr, first, end, &[], |buf| {
+        unsafe { ReleaseBuffer(buf) };
+        Ok(())
+    })
 }
 unsafe fn page_bytes<'a>(data: *const u8, off: usize, len: usize) -> &'a [u8] {
     // SAFETY: caller validated `data` holds at least `off + len` bytes of a pinned page.
     unsafe { sift_pg_base::guard::opt_slice(data.add(off), len) }
 }
 /// Fills `dst` from the payloads of the pages from `first` to `end`, starting `in_off` bytes into the first.
-pub(crate) unsafe fn sr_copy_stream(
+pub(crate) fn sr_copy_stream(
     sr: &mut CStreamReader,
     dst: &mut [u8],
     first: u32,
@@ -419,24 +412,22 @@ pub(crate) unsafe fn sr_copy_stream(
     let (index, gen_id) = (sr.index, sr.gen_id);
     let mut done = 0;
     // SAFETY: each buffer of the stream is pinned, and the call that reads it locks it.
-    unsafe {
-        sr_walk_range(sr, first, end, &[], |buf| {
-            let take = (dst.len() - done).min(SIFT_PAGE_PAYLOAD - in_off);
-            let mut data = ptr::null();
-            if let Err(e) = pg::sift_crt_pg_page_data(index, gen_id, true, buf, in_off + take, &mut data) {
-                ReleaseBuffer(buf);
-                return Err(e);
-            }
-            dst[done..done + take].copy_from_slice(page_bytes(data, in_off, take));
-            UnlockReleaseBuffer(buf);
-            done += take;
-            in_off = 0;
-            Ok(())
-        })
-    }
+    sr_walk_range(sr, first, end, &[], |buf| unsafe {
+        let take = (dst.len() - done).min(SIFT_PAGE_PAYLOAD - in_off);
+        let mut data = ptr::null();
+        if let Err(e) = pg::sift_crt_pg_page_data(index, gen_id, true, buf, in_off + take, &mut data) {
+            ReleaseBuffer(buf);
+            return Err(e);
+        }
+        dst[done..done + take].copy_from_slice(page_bytes(data, in_off, take));
+        UnlockReleaseBuffer(buf);
+        done += take;
+        in_off = 0;
+        Ok(())
+    })
 }
 /// Locks the buffer of the reader, if it is not, and gives `len` bytes of its page.
-pub(crate) unsafe fn sr_lock_check(sr: &mut CStreamReader, in_off: usize, len: usize) -> Result<&[u8], SiftError> {
+pub(crate) fn sr_lock_check(sr: &mut CStreamReader, in_off: usize, len: usize) -> Result<&[u8], SiftError> {
     let mut data = ptr::null();
     // SAFETY: the reader keeps the buffer pinned while it is borrowed.
     unsafe {
@@ -446,16 +437,14 @@ pub(crate) unsafe fn sr_lock_check(sr: &mut CStreamReader, in_off: usize, len: u
     }
 }
 /// Reads the sorted ranges as one stream, visiting each page at most once.
-pub(crate) unsafe fn sr_read_ranges(sr: &mut CStreamReader, ranges: &[CSrRange]) -> Result<(), SiftError> {
+pub(crate) fn sr_read_ranges(sr: &mut CStreamReader, ranges: &[CSrRange]) -> Result<(), SiftError> {
     // SAFETY: the reader stays open and each buffer is pinned until released here.
-    unsafe {
-        sr_walk_range(sr, 0, 0, ranges, |buf| {
-            ReleaseBuffer(buf);
-            Ok(())
-        })
-    }
+    sr_walk_range(sr, 0, 0, ranges, |buf| {
+        unsafe { ReleaseBuffer(buf) };
+        Ok(())
+    })
 }
-pub(crate) unsafe fn sr_multi_wave(sr: &CStreamReader, blocks: &[u32]) -> Result<(), SiftError> {
+pub(crate) fn sr_multi_wave(sr: &CStreamReader, blocks: &[u32]) -> Result<(), SiftError> {
     for &blk in blocks {
         // SAFETY: the reader is open.
         unsafe { prefetch_block(&*sr.index, blk)? };

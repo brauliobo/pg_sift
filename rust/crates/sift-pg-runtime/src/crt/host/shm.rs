@@ -122,8 +122,8 @@ pub unsafe fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_crt_test_f2_epoch_leave(relid: u32) -> Result<(), SiftError> {
-    unsafe { crate::crt::host::leaf::actions::shm_test_epoch_leave(u64::from(relid)) }
+pub(crate) fn sift_crt_test_f2_epoch_leave(relid: u32) -> Result<(), SiftError> {
+    crate::crt::host::leaf::actions::shm_test_epoch_leave(u64::from(relid))
 }
 
 #[cfg(feature = "testing")]

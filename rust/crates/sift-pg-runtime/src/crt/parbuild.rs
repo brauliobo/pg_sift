@@ -107,9 +107,9 @@ pub(crate) fn sift_rs_r3_par_members_exit() {
         unsafe { sift_par_barrier_leave(head) };
     }
 }
-unsafe fn raise_abort(m: *mut CParMember) -> Result<(), SiftError> {
+fn raise_abort(m: &mut CParMember) -> Result<(), SiftError> {
     unsafe {
-        let pcxt = (&*m).pcxt;
+        let pcxt = m.pcxt;
         sift_par_barrier_leave(m);
         crate::crt::host::pg_direct::sift_crt_pg_wait_workers(pcxt)?;
         Err(pg_err(
@@ -120,13 +120,13 @@ unsafe fn raise_abort(m: *mut CParMember) -> Result<(), SiftError> {
         ))
     }
 }
-pub(crate) unsafe fn sift_rs_r3_par_barrier_await(
-    m: *mut CParMember,
+pub(crate) fn sift_rs_r3_par_barrier_await(
+    m: &mut CParMember,
     nparticipants: i32,
     wait_event: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let barrier = &*(&*m).b.cast();
+        let barrier = &*m.b.cast();
         let (joined, aborted) = sift_r3_host_par_barrier_ptrs(barrier);
         sift_progress_wait(wait_event);
         sift_r3_host_par_cv_prepare(barrier);
@@ -140,31 +140,28 @@ pub(crate) unsafe fn sift_rs_r3_par_barrier_await(
         sift_r3_host_par_cv_cancel();
         sift_progress_wait(0);
         res?;
-        if is_aborted(&*m) {
+        if is_aborted(m) {
             return raise_abort(m);
         }
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_r3_par_barrier_arrive(m: *mut CParMember, wait_event: u32) -> Result<bool, SiftError> {
+pub(crate) fn sift_rs_r3_par_barrier_arrive(m: &mut CParMember, wait_event: u32) -> Result<bool, SiftError> {
     unsafe {
-        let member = &*m;
-        if !is_aborted(member) {
+        if !is_aborted(m) {
             sift_progress_wait(wait_event);
-            let res = sift_r3_host_par_barrier_arrive_wait(&*member.b.cast(), wait_event);
+            let res = sift_r3_host_par_barrier_arrive_wait(&*m.b.cast(), wait_event);
             sift_progress_wait(0);
             res?;
         }
-        Ok(!is_aborted(member))
+        Ok(!is_aborted(m))
     }
 }
-pub(crate) unsafe fn sift_rs_r3_par_barrier_lead(m: *mut CParMember, wait_event: u32) -> Result<(), SiftError> {
-    unsafe {
-        if !sift_rs_r3_par_barrier_arrive(m, wait_event)? {
-            return raise_abort(m);
-        }
-        Ok(())
+pub(crate) fn sift_rs_r3_par_barrier_lead(m: &mut CParMember, wait_event: u32) -> Result<(), SiftError> {
+    if !sift_rs_r3_par_barrier_arrive(m, wait_event)? {
+        return raise_abort(m);
     }
+    Ok(())
 }
 pub(crate) unsafe fn sift_rs_r3_par_launch(
     ldr: *mut sift_abi::HostParallelLeader,

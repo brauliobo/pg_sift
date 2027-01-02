@@ -41,7 +41,7 @@ pub(crate) unsafe fn sift_rs_r3_wait(w: u32, ms: i64) -> Result<(), SiftError> {
     unsafe { sift_r3_host_wait_latch(ev, ms) }
 }
 /* ---- collation.c ---- */
-pub(crate) unsafe fn sift_rs_r3_collation_ascii_lower(collid: u32) -> Result<bool, SiftError> {
+pub(crate) fn sift_rs_r3_collation_ascii_lower(collid: u32) -> Result<bool, SiftError> {
     unsafe {
         if collid == INVALID_OID {
             return Ok(false);
@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_rs_r3_collation_ascii_lower(collid: u32) -> Result<boo
     }
 }
 /* ---- opclass.c ---- */
-pub(crate) unsafe fn sift_rs_r3_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> {
+pub(crate) fn sift_rs_r3_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> {
     unsafe {
         let gen_id = sift_r3_host_opclass_memo_begin();
         let hit = OPCLASS_MEMO
@@ -79,11 +79,9 @@ pub(crate) unsafe fn sift_rs_r3_default_btree_opclass(type_oid: u32) -> Result<u
         Ok(opclass)
     }
 }
-pub(crate) unsafe fn sift_rs_r3_default_btree_opfamily(type_oid: u32) -> Result<u32, SiftError> {
-    unsafe {
-        let opclass = sift_rs_r3_default_btree_opclass(type_oid)?;
-        Ok(if opclass != INVALID_OID { sift_r3_host_get_opclass_family(opclass) } else { INVALID_OID })
-    }
+pub(crate) fn sift_rs_r3_default_btree_opfamily(type_oid: u32) -> Result<u32, SiftError> {
+    let opclass = sift_rs_r3_default_btree_opclass(type_oid)?;
+    Ok(if opclass != INVALID_OID { sift_r3_host_get_opclass_family(opclass) } else { INVALID_OID })
 }
 /* ---- follow.c flag ---- */
 pub(crate) fn sift_rs_r3_follow_set_refreshing(val: bool) -> bool {

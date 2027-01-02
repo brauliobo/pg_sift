@@ -19,7 +19,7 @@ use sift_pg_sys::pg::{
 pub use sift_pg_base::abi::engine::{CErrCtx, CErrorContextCallback, SIFT_ERRCTX_NAME_LEN};
 fn describe_into(relid: u32, buf: &mut [c_char]) -> &'static CStr {
     let mut kind: c_char = 0;
-    let ok = unsafe { sift_r3_host_errctx_can_lookup() && sift_r3_host_errctx_lookup_name(relid, &mut kind, buf) };
+    let ok = sift_r3_host_errctx_can_lookup() && sift_r3_host_errctx_lookup_name(relid, &mut kind, buf);
     if !ok {
         let fallback = format!("OID {relid}");
         copy_cstr(buf, &fallback);
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sift_extension_release(rel: *mut HostRel) {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to_bas(
+pub(crate) fn sift_rs_r3_extend_zeroed_to_bas(
     rel: &HostRel,
     nblocks: u32,
     bas: BufferAccessStrategy,
@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to_bas(
     }
 }
 pub(crate) fn sift_rs_r3_extend_zeroed_to(rel: &HostRel, nblocks: u32) -> Result<i32, SiftError> {
-    unsafe { sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, sift_r3_host_maint_ring()) }
+    sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, sift_r3_host_maint_ring())
 }
 pub(crate) fn sift_rs_r3_extend_zeroed_locked_to(rel: &HostRel, mut eof: u32, nblocks: u32) -> Result<u32, SiftError> {
     unsafe {

@@ -34,7 +34,7 @@ unsafe fn strip_relabel(mut n: *mut sys::Node) -> *mut sys::Node {
 }
 
 #[inline]
-unsafe fn is_mvcc_snap(snap: &HostSnap) -> bool {
+fn is_mvcc_snap(snap: &HostSnap) -> bool {
     let layout = sys::pg_layout();
     unsafe { snap.as_ptr().byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc }
 }

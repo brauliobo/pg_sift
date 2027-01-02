@@ -160,10 +160,10 @@ fn note_tree_rs(name: Option<&CStr>, root_cx: Option<&HostMemCtx>, used: usize, 
     let name = name.and_then(|s| s.to_str().ok()).unwrap_or_default();
     sift_rs_memt_note(name, used as u64, budget as u64, kinds.as_ref(), kinds_on, trace_on, census_only);
 }
-pub unsafe fn sift_leak_test_init() {
+pub fn sift_leak_test_init() {
     let _ = unsafe { pg_leaf!(TestMemory; n1: 0, n0: 0).try_call() };
 }
-pub unsafe fn sift_memtrack_begin(t: &CMemTracker) {
+pub fn sift_memtrack_begin(t: &CMemTracker) {
     unsafe {
         pg_global::result(|| {
             ensure_exit_hook();

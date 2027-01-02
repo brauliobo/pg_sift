@@ -227,16 +227,13 @@ fn is_f2_storage(rel: &HostRel) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub(crate) unsafe fn sift_rs_r3_maint_storage_failed(
-    rel: &HostRel,
-    ed: &sift_abi::PgErrorData,
-) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_r3_maint_storage_failed(rel: &HostRel, ed: &sift_abi::PgErrorData) -> Result<(), SiftError> {
     if is_f2_storage(rel)? {
         unsafe { sift_r3_host_col_meta_note_failure(rel, ed)? };
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_r3_maint_storage_step(
+pub(crate) fn sift_rs_r3_maint_storage_step(
     rel: &HostRel,
     claim: &sift_abi::handles::SiftMaintClaim,
     is_track_seal: bool,
@@ -260,7 +257,7 @@ pub(crate) unsafe fn sift_rs_r3_maint_storage_step(
         sift_r3_host_f2_maint_step(rel, claim)
     }
 }
-pub(crate) unsafe fn sift_rs_r3_quar_meta_info(
+pub(crate) fn sift_rs_r3_quar_meta_info(
     index: &HostRel,
     sqlerrcode: &mut i32,
     reason: &mut [c_char],

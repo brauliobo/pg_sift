@@ -158,7 +158,7 @@ pub unsafe fn sift_explain_index(es: *mut PgExplainState, indexoid: u32) {
 }
 fn explain_index(es: &PgExplainState, indexoid: u32) -> Result<(), SiftError> {
     let mut st = CSiftIndexStats::default();
-    if !unsafe { op::explain_index_stats(&mut st, u64::from(indexoid))? } {
+    if !op::explain_index_stats(&mut st, u64::from(indexoid))? {
         return Ok(());
     }
     let dead = if st.rows != 0 { 100.0 * (st.dead_rows as f64) / (st.rows as f64) } else { 0.0 };
@@ -183,7 +183,7 @@ struct CRefusalNoteView {
     coverage: f64,
     linked_ratio: f64,
 }
-pub(crate) unsafe fn sift_crt_explain_print_refusals(es: &PgExplainState) -> Result<(), SiftError> {
+pub(crate) fn sift_crt_explain_print_refusals(es: &PgExplainState) -> Result<(), SiftError> {
     unsafe {
         let mut notes_ptr: *mut CRefusalNoteView = ptr::null_mut();
         let n = pg::sift_crt_pg_take_refusals((&raw mut notes_ptr).cast()) as usize;
@@ -320,7 +320,7 @@ pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {
 }
 pub(crate) fn sift_crt_scope_refresh_as_owner(call: &SqlCall<'_>) -> Result<(), SiftError> {
     let prev = sift_rs_r3_follow_set_refreshing(true);
-    let res = unsafe { crate::crt::host::leaf::op_rt::scope_refresh_owner(call) };
+    let res = crate::crt::host::leaf::op_rt::scope_refresh_owner(call);
     let _ = sift_rs_r3_follow_set_refreshing(prev);
     res
 }

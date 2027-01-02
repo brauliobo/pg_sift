@@ -31,10 +31,10 @@ pub(crate) fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, SiftErr
 pub(crate) fn may_inspect_inner(heap: u32) -> Result<bool, SiftError> {
     may_inspect_as_inner(sift_pg_sys::pg::GetUserId(), heap)
 }
-pub(crate) unsafe fn may_inspect_rel_inner(rel: u32) -> Result<bool, SiftError> {
+pub(crate) fn may_inspect_rel_inner(rel: u32) -> Result<bool, SiftError> {
     may_inspect_inner(heap_of_rel(rel))
 }
-pub(crate) unsafe fn inspect_require_ready_inner(index: &HostRel) -> Result<(), SiftError> {
+pub(crate) fn inspect_require_ready_inner(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         if pg::sift_crt_pg_index_ready(index.as_ptr().cast()) == 0 {
             let name = cstr_or_empty(sift_r3_host_rel_name(index.as_ptr()));
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
         })
     }
 }
-pub(crate) unsafe fn rel_priv_denied_err(relid: u32, heap: u32, maintain_only: bool) -> SiftError {
+pub(crate) fn rel_priv_denied_err(relid: u32, heap: u32, maintain_only: bool) -> SiftError {
     unsafe {
         let rel_name = |oid: u32| cstr_or_empty(sift_pg_sys::pg::get_rel_name(oid));
         let (rname, hname) = (rel_name(relid), rel_name(heap));
@@ -176,11 +176,9 @@ pub unsafe fn require_inspect_access(relid: u32) {
         }
     }
 }
-pub(crate) unsafe fn check_inspect_inner(relid: u32) -> Result<(), SiftError> {
-    unsafe {
-        let heap = heap_of_rel(relid);
-        if may_inspect_inner(heap)? { Ok(()) } else { Err(rel_priv_denied_err(relid, heap, false)) }
-    }
+pub(crate) fn check_inspect_inner(relid: u32) -> Result<(), SiftError> {
+    let heap = heap_of_rel(relid);
+    if may_inspect_inner(heap)? { Ok(()) } else { Err(rel_priv_denied_err(relid, heap, false)) }
 }
 pub unsafe extern "C" fn sift_check_inspect(relid: u32) {
     unsafe { pg_global::result(|| check_inspect_inner(relid)) };
@@ -222,11 +220,11 @@ pub unsafe extern "C" fn sift_inspect_expect(relid: u32, want: *const c_char, us
     // SAFETY: C passes C strings or none.
     unsafe { pg_global::result(|| inspect_expect_inner(relid, opt_cstr(want), opt_cstr(use_fn))) };
 }
-pub(crate) unsafe fn sift_crt_may_inspect_sql(oid: u32, outer: bool) -> Result<bool, SiftError> {
+pub(crate) fn sift_crt_may_inspect_sql(oid: u32, outer: bool) -> Result<bool, SiftError> {
     let uid = if outer { sift_pg_sys::pg::GetOuterUserId() } else { sift_pg_sys::pg::GetUserId() };
     may_inspect_as_inner(uid, oid)
 }
-pub(crate) unsafe fn sift_crt_require_owner(oid: u32) -> Result<(), SiftError> {
+pub(crate) fn sift_crt_require_owner(oid: u32) -> Result<(), SiftError> {
     unsafe {
         let user = sift_pg_sys::pg::GetOuterUserId();
         if oid == 0 {
@@ -243,7 +241,7 @@ pub(crate) unsafe fn sift_crt_require_owner(oid: u32) -> Result<(), SiftError> {
         require_rel_acl(oid, |rel| Ok(pg::sift_crt_pg_is_owner(u64::from(user), rel)? != 0), pg::sift_crt_pg_not_owner)
     }
 }
-unsafe fn require_rel_acl(
+fn require_rel_acl(
     oid: u32,
     check: impl FnOnce(u64) -> Result<bool, SiftError>,
     denied: unsafe fn(u64) -> Result<(), SiftError>,
@@ -256,7 +254,7 @@ unsafe fn require_rel_acl(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_crt_require_select(oid: u32) -> Result<(), SiftError> {
+pub(crate) fn sift_crt_require_select(oid: u32) -> Result<(), SiftError> {
     unsafe {
         if oid == 0 {
             return Err(pg_err(ERRCODE_UNDEFINED_TABLE, "the relation does not exist", None, None));
