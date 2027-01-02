@@ -119,7 +119,7 @@ pub(crate) struct ColDeltaLogRs {
     err: Option<SiftError>,
 }
 impl PendDelLogRs {
-    unsafe fn chains(&self) -> sift_table_f2::row_index::RowChains<'_, CPendDelRec> {
+    fn chains(&self) -> sift_table_f2::row_index::RowChains<'_, CPendDelRec> {
         let records = unsafe { sift_pg_base::guard::opt_slice(self.deletes, self.n as usize) };
         unsafe { self.ix.chains(records, |d| d.tid) }
     }
@@ -142,7 +142,7 @@ impl ColDeltaLogRs {
         Ok(())
     }
 
-    unsafe fn chains(&self) -> sift_table_f2::row_index::RowChains<'_, CSiftColDeltaEntryHdr> {
+    fn chains(&self) -> sift_table_f2::row_index::RowChains<'_, CSiftColDeltaEntryHdr> {
         let records = unsafe { self.headers.prefix(self.n) };
         unsafe { self.ix.chains(records, CSiftColDeltaEntryHdr::tid) }
     }
@@ -182,7 +182,7 @@ pub(crate) unsafe fn find_pending_delete(
             },
         );
     }
-    let chains = unsafe { log.chains() };
+    let chains = log.chains();
     for (i, rec) in chains.matching(tid) {
         if accept(rec.xmax, rec.cmax)? {
             let next = chains.records.get(i + 1).map(|r| r.tid);
@@ -191,12 +191,8 @@ pub(crate) unsafe fn find_pending_delete(
     }
     Ok(None)
 }
-pub(crate) unsafe fn visit_col_delta(
-    log: &ColDeltaLogRs,
-    tid: u64,
-    mut visit: impl FnMut(&CSiftColDeltaEntryHdr) -> bool,
-) {
-    let chains = unsafe { log.chains() };
+pub(crate) fn visit_col_delta(log: &ColDeltaLogRs, tid: u64, mut visit: impl FnMut(&CSiftColDeltaEntryHdr) -> bool) {
+    let chains = log.chains();
     for (_, header) in chains.matching(tid) {
         if visit(header) {
             break;
@@ -327,7 +323,7 @@ impl CacheKind {
         Ok(())
     }
 }
-unsafe fn make_unkept_cx<'a>(name: &'static core::ffi::CStr, cb: HostCallback) -> Result<McxtRef<'a>, SiftError> {
+fn make_unkept_cx<'a>(name: &'static core::ffi::CStr, cb: HostCallback) -> Result<McxtRef<'a>, SiftError> {
     unsafe {
         let cx = crate::leaf::alloc_mcxt(sift_f2_pg_top_xact_cx()?, name)?;
         cx.on_reset(cb, ptr::null_mut())?;

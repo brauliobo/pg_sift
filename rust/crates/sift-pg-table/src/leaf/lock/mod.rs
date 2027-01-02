@@ -132,7 +132,7 @@ pub fn sift_rowlock_txn_cx() -> Result<McxtRef<'static>, SiftError> {
         return Ok(cx);
     }
     // SAFETY: the transaction callback forgets the context when the transaction ends.
-    let cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx()? }, c"sift f2 row locks of the transaction")?;
+    let cx = crate::leaf::alloc_mcxt(sift_f2_pg_top_xact_cx()?, c"sift f2 row locks of the transaction")?;
     unsafe { sift_cache_charge(cx.as_ptr().cast()) };
     ESC_TXN_CX.set(Some(cx));
     Ok(cx)
@@ -185,7 +185,7 @@ pub unsafe fn lock_dirty_snap_apply(
         crate::leaf::snap_set_dirty(snap, xmin, xmax, tok);
         *part_id_out = entry.part_id;
     } else {
-        let fl = unsafe { sift_f2_pg_xid_flags(updater) };
+        let fl = sift_f2_pg_xid_flags(updater);
         if (fl & 1) == 0 && (fl & 2) != 0 && xmax == 0 {
             crate::leaf::snap_set_dirty(snap, xmin, updater, cur_tok);
         }
@@ -217,7 +217,7 @@ pub fn wait_staged(rel: &HostRel, tid: u64, snap: &sift_abi::HostSnap) -> Result
     crate::leaf::snap_set_dirty(snap, xmin, 0, token);
     Ok(true)
 }
-pub unsafe fn staged_stub(slot: &sift_abi::HostSlot, tid: u64) {
+pub fn staged_stub(slot: &sift_abi::HostSlot, tid: u64) {
     let info = slot_inspect(slot);
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
@@ -267,7 +267,7 @@ pub unsafe fn ask_answer_try(ask: &mut CSiftXidAsk) -> Result<(), SiftError> {
     }
     for i in 0..ask.nq.max(0) as usize {
         let x = ask.q[i];
-        let fl = unsafe { sift_f2_pg_xid_flags(x) };
+        let fl = sift_f2_pg_xid_flags(x);
         let st = if (fl & 2) != 0 {
             1u8
         } else if (fl & 4) != 0 {

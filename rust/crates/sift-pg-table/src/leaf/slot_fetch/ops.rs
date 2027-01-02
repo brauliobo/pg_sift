@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsys(s: *mut sift_abi::HostSlot, a: c_i
 pub unsafe extern "C" fn sift_rs_f2_sl_is_cur(s: *mut sift_abi::HostSlot) -> bool {
     let mut i = false;
     let xm = unsafe { sift_rs_f2_sl_getsys(s, MIN_XID_ATT, &mut i) } as u32;
-    (unsafe { sift_f2_pg_xid_flags(xm) } & 1) != 0
+    (sift_f2_pg_xid_flags(xm) & 1) != 0
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut sift_abi::HostSlot) {
@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_mat(s: *mut sift_abi::HostSlot) {
         ss.drop_part_map();
     }
 }
-pub unsafe fn sift_f2_slot_mark_written(slot: &sift_abi::HostSlot, cid: u32) -> Result<(), SiftError> {
+pub fn sift_f2_slot_mark_written(slot: &sift_abi::HostSlot, cid: u32) -> Result<(), SiftError> {
     let si = slot_inspect(slot);
     if !si.is_f2 {
         return Ok(());
@@ -164,7 +164,7 @@ pub unsafe fn sift_f2_slot_mark_written(slot: &sift_abi::HostSlot, cid: u32) -> 
     ss.sys_cid = act.cid;
     Ok(())
 }
-pub unsafe fn sift_f2_slot_note_epq_ack(slot: &sift_abi::HostSlot, l: RelFileLocator, t: u64, c: u32) {
+pub fn sift_f2_slot_note_epq_ack(slot: &sift_abi::HostSlot, l: RelFileLocator, t: u64, c: u32) {
     unsafe {
         let si = slot_inspect(slot);
         if !si.is_f2 {
@@ -311,7 +311,7 @@ pub unsafe fn sl_store_source_try(
     slot_set_tid(slot, tid, rid);
     Ok(())
 }
-unsafe fn try_store_delta_point(
+fn try_store_delta_point(
     f: &mut FetchStateRs,
     rel: &sift_abi::HostRel,
     store: sift_pg_base::pg::borrow::PgRef<'_, types::CSiftF2Store>,
@@ -348,12 +348,12 @@ pub(crate) unsafe fn ft_store_locked_step_try(
     ft_snap(f, snap)?;
     let cur_cx = unsafe { &*sift_r3_mcxt_current() };
     if !locked {
-        if unsafe { try_store_delta_point(f, rel, store, loc, slot, cur_cx) }? {
+        if try_store_delta_point(f, rel, store, loc, slot, cur_cx)? {
             return Ok(Some(true));
         }
         crate::leaf::check_interrupts()?;
         let v = unsafe { sift_vis_f2_manifest_now(rel.as_ptr()) };
-        if let Some(now) = unsafe { crate::leaf::cache::locate_cached(rel, store, tid) }? {
+        if let Some(now) = crate::leaf::cache::locate_cached(rel, store, tid)? {
             hold_location(&now)?;
             unsafe { sift_f2_gbuf_unhold(&*loc.gb.cast()) };
             *loc = now;
@@ -363,12 +363,12 @@ pub(crate) unsafe fn ft_store_locked_step_try(
         return Ok(None);
     }
     with_manifest_publish_shared(rel, || {
-        let Some(now) = unsafe { crate::leaf::cache::locate_cached(rel, store, tid) }? else {
+        let Some(now) = crate::leaf::cache::locate_cached(rel, store, tid)? else {
             return Ok(Some(false));
         };
         hold_location(&now)?;
         unsafe { sift_f2_gbuf_unhold(&*loc.gb.cast()) };
         *loc = now;
-        Ok(unsafe { try_store_delta_point(f, rel, store, loc, slot, cur_cx) }?.then_some(true))
+        Ok(try_store_delta_point(f, rel, store, loc, slot, cur_cx)?.then_some(true))
     })
 }

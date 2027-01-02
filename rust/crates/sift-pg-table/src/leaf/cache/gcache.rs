@@ -425,7 +425,7 @@ pub(crate) unsafe fn read_pack_block<'a>(
         PgRef::from_raw(block).ok_or_else(|| SiftError::invariant("missing row pack block"))
     }
 }
-pub(crate) unsafe fn locate_cached(
+pub(crate) fn locate_cached(
     rel: &sift_abi::HostRel,
     store: sift_pg_base::pg::borrow::PgRef<'_, crate::types::CSiftF2Store>,
     tid: u64,

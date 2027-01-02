@@ -67,7 +67,7 @@ pub fn cd_rec_is_of_row(h: &CSiftColDeltaEntryHdr, t: &CSiftColDeltaTarget) -> b
     h.part_gen == t.part_gen && h.granule_id == t.granule_id && h.row_ordinal == t.row_ordinal && h.tid() == t.tid
 }
 #[inline]
-pub unsafe fn cd_writers_add(w: &mut CSiftColDeltaWriters, h: &CSiftColDeltaEntryHdr, ops: &CSiftColDeltaOps) -> bool {
+pub fn cd_writers_add(w: &mut CSiftColDeltaWriters, h: &CSiftColDeltaEntryHdr, ops: &CSiftColDeltaOps) -> bool {
     unsafe {
         let l = CSiftColDeltaLast { found: true, xid: h.xmin, cid: h.cid };
         if (ops.is_aborted)(ops.ctx, h.xmin) {

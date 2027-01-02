@@ -61,7 +61,7 @@ struct RewriteCounts {
     vacuumed: f64,
     recently_dead: f64,
 }
-unsafe fn forget_file(rel: &HostRel) {
+fn forget_file(rel: &HostRel) {
     let sloc = crate::leaf::rel_locator(rel);
     unsafe {
         sift_f2_forget_file(rel);
@@ -113,7 +113,7 @@ pub unsafe fn am_set_new_filelocator_try(
     Ok((created.xmin, created.oldest))
 }
 pub unsafe fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { forget_file(rel) };
+    forget_file(rel);
     let sloc = crate::leaf::rel_locator(rel);
     sift_tbl_rowlock_forget_rel(&sloc)?;
     crate::f2::pg::truncate(rel.as_ptr())?;
@@ -202,7 +202,7 @@ fn rw_put_ver(
 ) -> Result<(), SiftError> {
     let mut key = [0u8; SIFT_BOUND_BYTES];
     let fr = rw_seen_all(r.oldest, ins_xmin);
-    let is_cur_ins = (unsafe { sift_f2_pg_xid_flags(ins_xmin) } & 1) != 0;
+    let is_cur_ins = (sift_f2_pg_xid_flags(ins_xmin) & 1) != 0;
     let xmin_arg = if fr { FROZEN_XID } else { ins_xmin };
     let cmin_arg = if fr || !is_cur_ins { 0 } else { ins_cmin };
     let packed = crate::leaf::dml::dml_stage_ver(r.rel, r.store, sl, xmin_arg, cmin_arg, &mut key)?;
@@ -214,7 +214,7 @@ fn rw_put_ver(
     if r.dead.len() == r.maxdead {
         rw_write_dels(r)?;
     }
-    let is_cur_del = (unsafe { sift_f2_pg_xid_flags(xmax) } & 1) != 0;
+    let is_cur_del = (sift_f2_pg_xid_flags(xmax) & 1) != 0;
     r.dead.push(DeadVer { key, rec: CPendDelRec { tid: packed, xmax, cmax: if is_cur_del { cmax } else { 0 } } });
     Ok(())
 }

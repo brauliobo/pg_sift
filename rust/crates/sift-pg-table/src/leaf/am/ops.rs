@@ -77,13 +77,13 @@ pub unsafe fn am_index_build_try(
                 crate::f2::pg::index_progress(rt - rep)?;
                 rep = rt;
             }
-            let alive = !ja || unsafe { sift_tbl_f2_scan_row_alive(scan) };
+            let alive = !ja || sift_tbl_f2_scan_row_alive(scan);
             let _ = crate::f2::pg::index_row(tr, es, pred, ii, sl, callback, ir, state, 0, alive)?;
         }
         if pr && rt > rep {
             crate::f2::pg::index_progress(rt - rep)?;
         }
-        saw_cd = !conc && unsafe { sift_tbl_f2_scan_saw_col_delta(scan) };
+        saw_cd = !conc && sift_tbl_f2_scan_saw_col_delta(scan);
         Ok(())
     })();
     if !sc.is_null() {

@@ -1,6 +1,6 @@
 use crate::leaf::mvcc::*;
-pub unsafe fn vis_failed_inserts(g: &CSiftF2GranuleBuf, sel: &[u64; SIFT_DV_MASK_WORDS]) -> u16 {
-    let ins_failed = |x: u32| -> bool { xid_is_normal(x) && unsafe { sift_f2_pg_xid_flags(x) } == 0 };
+pub fn vis_failed_inserts(g: &CSiftF2GranuleBuf, sel: &[u64; SIFT_DV_MASK_WORDS]) -> u16 {
+    let ins_failed = |x: u32| -> bool { xid_is_normal(x) && sift_f2_pg_xid_flags(x) == 0 };
     if g.is_single_xact {
         return if ins_failed(g.single_xmin) { g.nrows.saturating_sub(cnt_sel(sel)) } else { 0 };
     }
@@ -42,7 +42,7 @@ pub unsafe fn vis_deletes_try(
                 }
             } else {
                 for r in 0..nrows {
-                    if (sel[r / 64] & (1u64 << (r % 64))) != 0 && unsafe { dv_dead_res(vr, dvg, r as u16)? } {
+                    if (sel[r / 64] & (1u64 << (r % 64))) != 0 && dv_dead_res(vr, dvg, r as u16)? {
                         sel[r / 64] &= !(1u64 << (r % 64));
                     }
                 }
@@ -55,7 +55,7 @@ pub unsafe fn vis_deletes_try(
             if pdel_idx_may_hit_granule(px, ti) {
                 let tids = unsafe { sift_r3_gbuf_tids(g)? };
                 for (r, &tid) in tids.iter().enumerate() {
-                    if (sel[r / 64] & (1u64 << (r % 64))) != 0 && unsafe { pdel_idx_has(px, tid) } {
+                    if (sel[r / 64] & (1u64 << (r % 64))) != 0 && pdel_idx_has(px, tid) {
                         sel[r / 64] &= !(1u64 << (r % 64));
                     }
                 }
@@ -84,7 +84,7 @@ pub(crate) enum DirtyPoint {
     Hidden,
     Retry(u64),
 }
-pub(crate) unsafe fn dirty_point(
+pub(crate) fn dirty_point(
     vr: &mut CSiftTblVis,
     gb: &CSiftF2GranuleBuf,
     row: u16,
@@ -95,7 +95,7 @@ pub(crate) unsafe fn dirty_point(
     if mver == 0 {
         return Ok(DirtyPoint::Retry(tid));
     }
-    if !unsafe { dirty_ins_res(vr, gb, row, entry, tid)? } {
+    if !dirty_ins_res(vr, gb, row, entry, tid)? {
         return Ok(DirtyPoint::Hidden);
     }
     let rel = unsafe { &*vr.rel };
@@ -110,7 +110,7 @@ pub(crate) unsafe fn dirty_point(
         if guarded && !current(&mut mver)? {
             return Ok(DirtyPoint::Retry(tid));
         }
-        unsafe { dirty_dead_res(vr, gb, row, entry, 0, tid)? }
+        dirty_dead_res(vr, gb, row, entry, 0, tid)?
     };
     Ok(if dead {
         DirtyPoint::Hidden
@@ -131,7 +131,7 @@ struct PageFiltCtx<'a> {
     pdel: &'a mut crate::f2::mvcc::SiftTblPagePdelRs,
     cx: sift_pg_base::pg::McxtRef<'a>,
 }
-unsafe fn filt_gran_cb(
+fn filt_gran_cb(
     buffer: &sift_abi::handles::SiftF2GranuleBuf,
     e: &CSiftPartitionEntry,
     pd_head: u32,
@@ -169,7 +169,7 @@ unsafe fn filt_gran_cb(
         Ok(())
     }
 }
-pub unsafe fn filter_page_visit_try(
+pub fn filter_page_visit_try(
     vr: &mut CSiftTblVis,
     vb: u32,
     offmask: &mut [u64; SIFT_TBL_OFFMASK_WORDS],
@@ -192,7 +192,7 @@ pub unsafe fn filter_page_visit_try(
     }
     Ok(())
 }
-unsafe fn check_visibility(v: &mut CSiftTblVis, tid: u64, l: &CSiftF2Loc) -> Result<bool, SiftError> {
+fn check_visibility(v: &mut CSiftTblVis, tid: u64, l: &CSiftF2Loc) -> Result<bool, SiftError> {
     unsafe {
         sift_f2_pg_point(c"sift-fetch-located")?;
         let res = if snap_type_of(&*v.snap) == SNAPSHOT_DIRTY {
@@ -208,7 +208,7 @@ unsafe fn check_visibility(v: &mut CSiftTblVis, tid: u64, l: &CSiftF2Loc) -> Res
         res
     }
 }
-pub unsafe fn locate_visible_res<'r>(
+pub fn locate_visible_res<'r>(
     rel: &'r sift_abi::HostRel,
     store_slot: &mut &'r crate::types::CSiftF2Store,
     tid: u64,
@@ -300,9 +300,7 @@ pub unsafe fn tuple_satisfies_try(
     unsafe { sift_r3_stage_flush(rel) }?;
     crate::leaf::ser_op(rel, crate::leaf::Serializable::Page(snap, tid))?;
     sift_rs_tbl_f2_vis_begin(&mut v, rel, snap)?;
-    let ok = unsafe {
-        locate_visible_res(rel, &mut store, tid, &RefCell::new(v), false, &mut loc, (&mut 0, &mut wait, None))?
-    };
+    let ok = locate_visible_res(rel, &mut store, tid, &RefCell::new(v), false, &mut loc, (&mut 0, &mut wait, None))?;
     if ok && !wait {
         unsafe { sift_f2_gbuf_unref(&*loc.gb.cast()) };
     }

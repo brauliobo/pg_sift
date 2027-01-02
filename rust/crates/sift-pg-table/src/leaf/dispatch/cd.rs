@@ -98,7 +98,7 @@ pub fn cd_test_cddir_dsm_hit() {
 }
 
 #[inline]
-pub unsafe fn cd_attr_flags(x: &CSiftTblF2ExtraPrefix, attnum: u32) -> CdAttrFlags {
+pub fn cd_attr_flags(x: &CSiftTblF2ExtraPrefix, attnum: u32) -> CdAttrFlags {
     if attnum == 0 {
         return CdAttrFlags::default();
     }
@@ -124,7 +124,7 @@ pub fn cd_num64_varlena(val: i64, scale: u8) -> Result<(u64, u16), SiftError> {
 }
 
 #[inline]
-pub unsafe fn cd_slot_patch_datum(
+pub fn cd_slot_patch_datum(
     rel: &HostRel,
     attnum: u32,
     store: &CSiftF2Store,
@@ -157,7 +157,7 @@ pub fn with_cd_xlog_page(
 }
 
 #[inline]
-pub unsafe fn cd_page_expect_snap(
+pub fn cd_page_expect_snap(
     rel: &HostRel,
     pg: &[u8; BLCKSZ],
     blk: u32,
@@ -186,7 +186,7 @@ pub fn cd_blk_new(rel: &HostRel, flags: u32) -> Result<i32, SiftError> {
 }
 
 #[inline]
-pub unsafe fn cd_bump_part_append_counters(rel: &HostRel, part_id: u32) {
+pub fn cd_bump_part_append_counters(rel: &HostRel, part_id: u32) {
     unsafe {
         let loc = crate::leaf::file_locator(rel);
         let c1 = sift_part_append_counter(&loc, part_id);
@@ -251,7 +251,7 @@ pub fn cd_xid_did_abort(xid: u32) -> Result<bool, SiftError> {
     crate::f2::pg::xid_did_abort(xid)
 }
 
-pub unsafe fn cd_index_deltas<'a>(
+pub fn cd_index_deltas<'a>(
     rel: &HostRel,
     store: &'a crate::types::CSiftF2Store,
     attrs: &[i16],
@@ -301,7 +301,7 @@ impl Drop for FlushBag {
         unsafe { sift_host_free(self.ctx) };
     }
 }
-pub unsafe fn cd_flush_bag_copy_slot(fs: &HostSlot, vs: &HostSlot) -> Result<(), SiftError> {
+pub fn cd_flush_bag_copy_slot(fs: &HostSlot, vs: &HostSlot) -> Result<(), SiftError> {
     let fi = slot_inspect(fs);
     let vi = slot_inspect(vs);
     vs.clear()?;

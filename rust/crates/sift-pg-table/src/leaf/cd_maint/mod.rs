@@ -120,7 +120,7 @@ pub unsafe fn mc_xid_settled_status(
     xs: &mut c_int,
     ab: &mut bool,
 ) -> Result<(), SiftError> {
-    let fl = unsafe { sift_f2_pg_xid_flags(x) };
+    let fl = sift_f2_pg_xid_flags(x);
     let is_cur = (fl & 1) != 0;
     *cur = is_cur;
     if v.xc.is_mvcc {
@@ -288,7 +288,7 @@ pub unsafe fn cd_mc_watch_read_try(
 pub fn cd_page_chain_pages(page: &[u8; BLCKSZ]) -> c_int {
     c_int::from(u16::from_ne_bytes([page[SIFT_PAGE_HDR_SIZE + 18], page[SIFT_PAGE_HDR_SIZE + 19]]))
 }
-pub unsafe fn cdf_stage_rs(
+pub fn cdf_stage_rs(
     txn: &mut CTxnStage,
     part_id: u64,
     key: &[u8; SIFT_BOUND_BYTES],
@@ -306,7 +306,7 @@ pub unsafe fn cdf_stage_rs(
     crate::leaf::cd_visit_id(19);
     let mut cd_p = txn.host_stage.cast::<CSiftColDeltaStage>();
     if cd_p.is_null() {
-        let top = unsafe { sift_f2_pg_top_xact_cx()? };
+        let top = sift_f2_pg_top_xact_cx()?;
         cd_p = ptr::from_mut(top.zeroed::<CSiftColDeltaStage>()?.leak());
         txn.host_stage = cd_p.cast();
         txn.host_event = Some(sift_col_delta_stage_event);
@@ -321,7 +321,7 @@ pub unsafe fn cdf_stage_rs(
     unsafe { sift_stage_host_staged(txn, bytes) };
     Ok(())
 }
-pub unsafe fn cdf_subxact_rs(txn: &mut CTxnStage, sub: u32, par: u32, commit: bool) -> Result<(), SiftError> {
+pub fn cdf_subxact_rs(txn: &mut CTxnStage, sub: u32, par: u32, commit: bool) -> Result<(), SiftError> {
     crate::leaf::cd_visit_n(20, 1);
     let cd_p = txn.host_stage.cast::<CSiftColDeltaStage>();
     if commit {
@@ -344,7 +344,7 @@ pub unsafe fn cdf_subxact_rs(txn: &mut CTxnStage, sub: u32, par: u32, commit: bo
     }
     Ok(())
 }
-pub unsafe fn cdf_finish_rs(txn: &mut CTxnStage) -> Result<(), SiftError> {
+pub fn cdf_finish_rs(txn: &mut CTxnStage) -> Result<(), SiftError> {
     unsafe {
         let host = core::mem::take(&mut txn.host_stage);
         sift_col_delta_stage_free(host.cast());
@@ -360,7 +360,7 @@ fn half_moved_error(name: &str) -> SiftError {
         Some("Roll back to a savepoint from before those rows were changed, or run the transaction again."),
     )
 }
-pub unsafe fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, at_end: bool) -> Result<(), SiftError> {
+pub fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, at_end: bool) -> Result<(), SiftError> {
     crate::leaf::cd_visit_n(21, 1);
     let stage = unsafe { (*txn.as_ptr()).host_stage.cast::<CSiftColDeltaStage>() };
     if unsafe { (*stage).flushing } {
@@ -377,7 +377,7 @@ pub unsafe fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, a
             sift_col_delta_stage_coalesce(stage)?;
         }
     }
-    let top = unsafe { sift_f2_pg_top_xact_cx()? };
+    let top = sift_f2_pg_top_xact_cx()?;
     let sc = crate::leaf::alloc_mcxt(top, c"sift column delta flush")?;
     let _cal_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.as_ptr().cast()) };
     unsafe { (*stage).flushing = true };

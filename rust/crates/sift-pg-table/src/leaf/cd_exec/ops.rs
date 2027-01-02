@@ -306,7 +306,7 @@ pub unsafe fn sift_col_delta_writers_of(
     }
 }
 use crate::host::sift_f2s_kept;
-pub unsafe fn sift_col_delta_protected_attrs<'a>(
+pub fn sift_col_delta_protected_attrs<'a>(
     rel: &HostRel,
     s: &'a crate::types::CSiftF2Store,
 ) -> Result<sift_pg_base::pg::borrow::PgSet<'a>, SiftError> {

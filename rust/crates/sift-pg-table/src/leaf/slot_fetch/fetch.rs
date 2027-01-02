@@ -384,7 +384,7 @@ unsafe extern "C" fn ft_tx_sub(ev: c_int, _m: u32, _p: u32, _a: *mut c_void) {
         }
     });
 }
-pub unsafe fn ft_flush_host_pending_try(rel: &sift_abi::HostRel, any: &mut bool) -> Result<(), sift_host::SiftError> {
+pub fn ft_flush_host_pending_try(rel: &sift_abi::HostRel, any: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = sift_stage_peek(rel);
         let hp = s.map_or(0, |stage| stage.host_pending);
@@ -508,7 +508,7 @@ pub(crate) unsafe fn with_tx_fetch<T>(
             if !stale.is_null() {
                 unsafe { ft_index_end(stale.read()) };
             }
-            let cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx()? }, c"sift f2 transaction fetch")?;
+            let cx = crate::leaf::alloc_mcxt(sift_f2_pg_top_xact_cx()?, c"sift f2 transaction fetch")?;
             let shell = ft_new(rel, cx, false)?.as_ptr();
             sift_xact_touch();
             let first = FT_TX.with(|cell| {

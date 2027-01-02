@@ -118,7 +118,7 @@ pub unsafe fn dml_register_tid_cbs() {
         sift_shm_register_before_exit(dml_exit_cb, 0);
     }
 }
-pub unsafe fn sift_tbl_f2_tid_reset(s: &CSiftF2Store) {
+pub fn sift_tbl_f2_tid_reset(s: &CSiftF2Store) {
     unsafe { (*tbl_extra(s).get()).pool = FromZeros::new_zeroed() };
 }
 fn bi_rbytes(s: &CSiftF2Store) -> u64 {
@@ -135,7 +135,7 @@ fn stage_by(xid: u32, cid: u32) -> Result<CStageBy, SiftError> {
     Ok(CStageBy { xid, cid, sub, provisional: false, unchanged: false, _pad: [0; 2], row_bounds: ptr::null() })
 }
 use sift_pg_base::pg::McxtOps;
-pub(super) unsafe fn bi_stage_bulk_try<'a>(
+pub(super) fn bi_stage_bulk_try<'a>(
     rel: &'a HostRel,
     s: &CSiftF2Store,
 ) -> Result<sift_pg_base::pg::borrow::PgRef<'a, crate::types::CTxnStage>, SiftError> {
@@ -147,7 +147,7 @@ pub(super) unsafe fn bi_stage_bulk_try<'a>(
         sift_pg_base::pg::borrow::PgRef::from_raw(ts).ok_or_else(|| SiftError::invariant("missing bulk stage"))
     }
 }
-unsafe fn bi_bulk_insert_try(
+fn bi_bulk_insert_try(
     rel: &HostRel,
     s: &CSiftF2Store,
     slots: &[&sift_abi::HostSlot],
@@ -328,7 +328,7 @@ impl TidAllocator<'_> {
         }
     }
 }
-pub unsafe fn dml_publish_staged_try(
+pub fn dml_publish_staged_try(
     rel: &HostRel,
     store: &crate::types::CSiftF2Store,
     tid: u64,

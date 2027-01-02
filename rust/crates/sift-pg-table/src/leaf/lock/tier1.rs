@@ -8,10 +8,10 @@ pub fn fi_get_top_xid() -> Result<u32, sift_host::SiftError> {
     crate::leaf::lock_top_xid().map(|u| u as u32)
 }
 pub fn fi_xid_is_current(xid: u32) -> bool {
-    (unsafe { sift_f2_pg_xid_flags(xid) } & 1) != 0
+    (sift_f2_pg_xid_flags(xid) & 1) != 0
 }
 pub fn fi_xid_in_progress(xid: u32) -> bool {
-    (unsafe { sift_f2_pg_xid_flags(xid) } & 2) != 0
+    (sift_f2_pg_xid_flags(xid) & 2) != 0
 }
 pub fn fi_intent_conflicts(want: CEscModes, held_mode: u32) -> bool {
     let (hr, hk) = match held_mode {
@@ -136,7 +136,7 @@ pub unsafe fn lrow_fetch_and_ack_try(
         && sift_epq_ack_scope_id() == 0
     {
         let loc = t1_rel_loc(rel);
-        unsafe { sift_f2_slot_note_epq_ack(slot, loc, pk, cid) };
+        sift_f2_slot_note_epq_ack(slot, loc, pk, cid);
     }
     let info = slot_inspect(slot);
     slot_set_tid(slot, pk, info.table_oid);

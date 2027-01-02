@@ -69,7 +69,7 @@ pub(crate) struct PruneStateRs {
     part_sq: Vec<*mut c_void>,
     part_miss: Vec<bool>,
 }
-pub(crate) unsafe fn sift_rs_f2_prune_new<'a>(
+pub(crate) fn sift_rs_f2_prune_new<'a>(
     preds: &'a [CColPred],
     att_bloom: u64,
     f: CSiftF2Rel,
@@ -121,16 +121,16 @@ fn cmap_direct(map: Option<&CSiftF2ColMapPrefix>, lf: usize) -> c_int {
         }
     }
 }
-pub(crate) unsafe fn pr_part(p: &PruneStateRs, d: &CSiftPartDesc) -> bool {
+pub(crate) fn pr_part(p: &PruneStateRs, d: &CSiftPartDesc) -> bool {
     pr_kp(p, d) && !unsafe { sift_f2_part_overlaps(ptr::from_ref(d).cast(), ptr::from_ref(&p.keys)) }
 }
-pub(crate) unsafe fn pr_slab(p: &PruneStateRs, tv: &CSiftPartTailView) -> bool {
+pub(crate) fn pr_slab(p: &PruneStateRs, tv: &CSiftPartTailView) -> bool {
     let ks =
         if p.plan.state == SIFT_KEY_PLAN_RANGES || p.keys.n_in_vals > 0 { ptr::from_ref(&p.keys) } else { ptr::null() };
     let sig = unsafe { sift_f2_spec_key_sig(ptr::from_ref(&p.f.spec)) };
     !unsafe { sift_f2_l0_bounds_wanted(ptr::from_ref(tv).cast(), ks, ptr::from_ref(&p.tw), sig) }
 }
-pub(crate) unsafe fn pr_spans_try<'a>(
+pub(crate) fn pr_spans_try<'a>(
     prune: Option<&PruneStateRs>,
     rel: &HostRel,
     store: &CSiftF2Store,
@@ -164,7 +164,7 @@ pub(crate) unsafe fn pr_spans_try<'a>(
     spans.local[0] = [0, ng];
     Ok(&spans.local[..usize::from(ng > 0)])
 }
-pub(crate) unsafe fn pr_granule_try(
+pub(crate) fn pr_granule_try(
     pm: &mut PruneStateRs,
     rel: &HostRel,
     st: &CSiftF2Store,
@@ -286,7 +286,7 @@ pub(crate) unsafe fn pr_granule_try(
     }
     Ok(ex)
 }
-pub(crate) unsafe fn pr_rows_try(
+pub(crate) fn pr_rows_try(
     p: &PruneStateRs,
     gb: &mut CSiftF2GranuleBuf,
     selection: &mut [u64],
@@ -464,7 +464,7 @@ unsafe extern "C" fn sp_flush_slab_cb(
         false
     }
 }
-pub unsafe fn sp_freeze_required_try(rel: &HostRel, st: &CSiftF2Store) -> Result<bool, SiftError> {
+pub fn sp_freeze_required_try(rel: &HostRel, st: &CSiftF2Store) -> Result<bool, SiftError> {
     unsafe {
         let guard = crate::types::StructReadGuard::begin(rel)?;
         let rd = guard.as_ref();
@@ -477,7 +477,7 @@ pub unsafe fn sp_freeze_required_try(rel: &HostRel, st: &CSiftF2Store) -> Result
         Ok(fr)
     }
 }
-pub unsafe fn sp_freeze_parts(
+pub fn sp_freeze_parts(
     rel: &HostRel,
     pscan: sift_pg_base::pg::borrow::PgRef<'_, CSiftTblF2Parallel>,
     v: &CSiftPlanSnapshot,

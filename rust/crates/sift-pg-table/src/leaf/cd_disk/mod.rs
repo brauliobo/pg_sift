@@ -201,7 +201,7 @@ pub unsafe fn cdc_batch_add(batch: &mut CSiftColDeltaBatch, next: u64, rec: &[u8
 ///
 /// # Safety
 /// The text of the patch, if it holds one, must be readable.
-pub unsafe fn fold_value(
+pub fn fold_value(
     rows: &mut dyn FoldRows,
     col: usize,
     patch: &CSiftColDeltaPatch,

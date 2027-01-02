@@ -223,7 +223,7 @@ pub fn ddl_define_leaves_try(rel: &HostRel, store: &mut CSiftF2Store) -> Result<
     }
     Ok(())
 }
-pub unsafe fn ddl_adopt_layout_try(tr: &HostRel, to: &mut CSiftF2Store, fr: &CSiftF2Store) -> Result<(), SiftError> {
+pub fn ddl_adopt_layout_try(tr: &HostRel, to: &mut CSiftF2Store, fr: &CSiftF2Store) -> Result<(), SiftError> {
     let cx = unsafe { sift_pg_base::pg::McxtRef::from_raw(to.cx) };
     let copy = |p: *const c_char| {
         let value = (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) });

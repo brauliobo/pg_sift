@@ -196,7 +196,7 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
 pub unsafe fn cdio_dir_newest_data_try(d: &DiskChainRs, dh: u32) -> Result<u32, SiftError> {
     unsafe { cddir_newest_data_rs(&*d.rel, (*d.entry).part_id as u32, dh) }
 }
-pub unsafe fn sift_col_delta_disk_writer(d: &mut DiskChainRs) -> CSiftColDeltaWriter {
+pub fn sift_col_delta_disk_writer(d: &mut DiskChainRs) -> CSiftColDeltaWriter {
     d.tail_blk = if d.capture.is_null() { partentry_disk_tail_blk(unsafe { &*d.entry }) } else { INVALID_BLOCK_NUMBER };
     d.tail_committed = false;
     disk_writer(d)

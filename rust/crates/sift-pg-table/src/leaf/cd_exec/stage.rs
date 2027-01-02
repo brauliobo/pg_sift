@@ -2,13 +2,13 @@ use crate::leaf::cd_exec::*;
 use crate::leaf::dispatch::cd::*;
 /* ---- 3. Ops & Disk Reader ---- */
 unsafe extern "C" fn cdi_op_cur(_c: *mut c_void, x: u32) -> bool {
-    (unsafe { sift_f2_pg_xid_flags(x) } & 1) != 0
+    (sift_f2_pg_xid_flags(x) & 1) != 0
 }
 unsafe extern "C" fn cdi_op_inprog(_c: *mut c_void, x: u32) -> bool {
-    (unsafe { sift_f2_pg_xid_flags(x) } & 2) != 0
+    (sift_f2_pg_xid_flags(x) & 2) != 0
 }
 unsafe extern "C" fn cdi_op_abort(_c: *mut c_void, x: u32) -> bool {
-    (unsafe { sift_f2_pg_xid_flags(x) } & 7) == 0
+    (sift_f2_pg_xid_flags(x) & 7) == 0
 }
 /// Whether the row change of `xid` and `cid` is visible, as asked with the context of the operations.
 pub type CdVisibleFn = unsafe extern "C" fn(*mut c_void, u32, u32) -> bool;
@@ -341,7 +341,7 @@ pub unsafe fn cdi_part_att_bloom_try(
     unsafe { sift_col_delta_part_map_free(loaded.map.cast()) };
     Ok(bloom)
 }
-pub unsafe fn cdi_plan_try(
+pub fn cdi_plan_try(
     rel: &sift_abi::HostRel,
     store: &crate::types::CSiftF2Store,
     loc: &CSiftF2Loc,
@@ -461,7 +461,7 @@ pub unsafe fn cdi_plan_try(
         Ok(plan)
     }
 }
-pub unsafe fn cdi_stage_plan_try(
+pub fn cdi_stage_plan_try(
     rel: &sift_abi::HostRel,
     plan: &CSiftColDeltaPlan,
     cid: u32,

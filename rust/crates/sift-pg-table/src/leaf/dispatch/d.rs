@@ -20,7 +20,7 @@ impl SlotInfo {
         assert!(index < self.natts as usize);
         unsafe { (!*self.isnull.add(index)).then(|| *self.values.add(index)) }
     }
-    pub(crate) unsafe fn set_datum(&self, index: usize, value: Option<usize>) {
+    pub(crate) fn set_datum(&self, index: usize, value: Option<usize>) {
         assert!(index < self.natts as usize);
         unsafe {
             self.values.add(index).write(value.unwrap_or_default());
@@ -120,7 +120,7 @@ pub fn cell_of_datum(
 pub fn snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool {
     unsafe { sift_r3_host_snap_is_mvcc(snap) }
 }
-pub(crate) unsafe fn scan_shell_alloc<'a>(
+pub(crate) fn scan_shell_alloc<'a>(
     rel: &'a HostRel,
     snap: Option<&sift_abi::HostSnap>,
     flags: u32,
@@ -149,7 +149,7 @@ pub(crate) unsafe fn scan_shell_alloc<'a>(
     }
     Ok((shell, sn))
 }
-pub unsafe fn scan_shell_set_snap(sc: &sift_abi::HostScan, snap: &sift_abi::HostSnap) {
+pub fn scan_shell_set_snap(sc: &sift_abi::HostScan, snap: &sift_abi::HostSnap) {
     unsafe { wr_at(sc.as_ptr(), pg_layout().scan_snapshot, snap.as_ptr()) };
 }
 pub fn scan_shell_end(sc: &sift_abi::HostScan) -> Result<(), SiftError> {
@@ -170,7 +170,7 @@ pub fn read_stream_next_block(rs: &sift_abi::HostReadStream) -> Result<u32, Sift
 pub fn host_now_us() -> i64 {
     unsafe { sift_r3_host_now_us() }
 }
-pub unsafe fn fill_slot_missing_attrs(
+pub fn fill_slot_missing_attrs(
     rel: &HostRel,
     store: &CSiftF2Store,
     col_map: Option<&crate::common::CSiftF2ColMap>,
@@ -202,10 +202,7 @@ pub unsafe fn fill_slot_missing_attrs(
     }
     Ok(())
 }
-pub unsafe fn alloc_exact_mcxt<'a>(
-    parent: McxtRef<'a>,
-    name: &'static core::ffi::CStr,
-) -> Result<McxtRef<'a>, SiftError> {
+pub fn alloc_exact_mcxt<'a>(parent: McxtRef<'a>, name: &'static core::ffi::CStr) -> Result<McxtRef<'a>, SiftError> {
     unsafe {
         sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_host_alloc_exact_cx(parent.as_ptr(), name.as_ptr(), output, eb)
@@ -214,7 +211,7 @@ pub unsafe fn alloc_exact_mcxt<'a>(
         .ok_or_else(|| SiftError::invariant("missing scan context"))
     }
 }
-pub unsafe fn gbuf_load_or_open_sliced<'a>(
+pub fn gbuf_load_or_open_sliced<'a>(
     rel: &HostRel,
     store: &CSiftF2Store,
     pin: PgRef<'a, crate::types::CSiftF2PartPin>,
@@ -272,7 +269,7 @@ pub fn granule_tags_fill(gb: &crate::types::CSiftF2GranuleBuf, col: i32, out: &m
         let _ = sift_granule_tags(ptr::from_ref(&gb.view), col, out.as_mut_ptr());
     }
 }
-pub(crate) unsafe fn dict_pred_prepare<'a>(
+pub(crate) fn dict_pred_prepare<'a>(
     rel: &HostRel,
     part: &'a crate::types::CSiftPart,
     col: i32,
@@ -349,7 +346,7 @@ pub fn slot_virtual_getsysattr(slot: &HostSlot, attnum: i32) -> Result<(usize, b
     let datum = crate::f2::pg::virtual_sysattr(slot.as_ptr(), &mut is_null, attnum)?;
     Ok((datum, is_null))
 }
-pub unsafe fn slot_attribute(slot: &HostSlot, attnum: u32) -> Result<&FormDataPgAttribute, SiftError> {
+pub fn slot_attribute(slot: &HostSlot, attnum: u32) -> Result<&FormDataPgAttribute, SiftError> {
     let att = crate::f2::pg::slot_attr(slot.as_ptr(), attnum as i32)?;
     unsafe { att.as_ref() }.ok_or_else(|| SiftError::invariant("missing slot attribute"))
 }
@@ -369,7 +366,7 @@ pub fn datum_from_f8(att: &FormDataPgAttribute, val: f64) -> Result<usize, SiftE
     let attlen = attribute_length(att);
     if attlen == 4 { Ok(sift_pg_base::pg::float4::datum(val)) } else { Ok(val.to_bits() as usize) }
 }
-pub unsafe fn datum_from_bytes(
+pub fn datum_from_bytes(
     store: &CSiftF2Store,
     att: &FormDataPgAttribute,
     bytes: &[u8],
@@ -395,7 +392,7 @@ pub unsafe fn datum_from_bytes(
         Ok(mcxt.alloc_slice(bytes)?.as_ptr() as usize)
     }
 }
-pub unsafe fn granule_exc_payload(
+pub fn granule_exc_payload(
     gb: &crate::types::CSiftF2GranuleBuf,
     col: i32,
     row: i32,

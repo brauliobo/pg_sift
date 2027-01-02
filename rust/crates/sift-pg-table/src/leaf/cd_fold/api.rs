@@ -202,7 +202,7 @@ pub unsafe fn sift_col_delta_patch_widened(
     let arg = if gb.patch.is_some() { gb.patch_arg.cast() } else { ptr::null() };
     unsafe { sift_col_delta_patches_of(&mut it, arg, attnum) };
     let cx = unsafe { &*sift_r3_mcxt_current() };
-    while let Some(mut p) = unsafe { patch_iter_next(&mut it) } {
+    while let Some(mut p) = patch_iter_next(&mut it) {
         sift_col_delta_patch_widen(&mut p, scale)?;
         let value = if p.flags & SIFT_CDCOL_IS_NULL != 0 {
             None
@@ -305,9 +305,9 @@ pub unsafe fn cd_foreign_emit_one(
     w: &mut CSiftColDeltaWriters,
     h: &ForeignEntryHdr,
 ) -> bool {
-    cd_rec_is_of_row(h, t) && unsafe { cd_writers_add(w, h, ops) }
+    cd_rec_is_of_row(h, t) && cd_writers_add(w, h, ops)
 }
-pub unsafe fn sift_col_delta_foreign_writers(
+pub fn sift_col_delta_foreign_writers(
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
     anchor: &CSiftColDeltaAnchor,

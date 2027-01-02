@@ -64,7 +64,7 @@ impl<T: Copy> ChainArray<T> {
 }
 
 impl ChainArray<i32> {
-    unsafe fn heads(&mut self) -> &mut [i32] {
+    fn heads(&mut self) -> &mut [i32] {
         unsafe { sift_pg_base::guard::opt_slice_mut(self.data.cast(), self.capacity) }
     }
 }
@@ -93,7 +93,7 @@ impl PgRowIndex {
             self.newest.reserve(cx, 0, cap)?;
         }
         self.newest.slots().fill(MaybeUninit::new(-1));
-        let heads = unsafe { self.newest.heads() };
+        let heads = self.newest.heads();
         let prev = self.prev.slots();
         for (i, tid) in tids.enumerate() {
             prev[i].write(link(heads, i as i32, tid));
@@ -102,7 +102,7 @@ impl PgRowIndex {
     }
 
     pub(super) unsafe fn add(&mut self, tid: u64, rec: i32) {
-        let heads = unsafe { self.newest.heads() };
+        let heads = self.newest.heads();
         let older = link(heads, rec, Some(tid));
         self.prev.slots()[rec as usize].write(older);
     }

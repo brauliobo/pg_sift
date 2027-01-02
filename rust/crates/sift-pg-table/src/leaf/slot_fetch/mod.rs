@@ -144,7 +144,7 @@ struct CellSource<'a> {
     rp: *const c_void,
     frames: Option<KeptFrames<'a>>,
 }
-unsafe fn fill_att(
+fn fill_att(
     rel: &HostRel,
     store: &crate::types::CSiftF2Store,
     src: &mut CellSource<'_>,

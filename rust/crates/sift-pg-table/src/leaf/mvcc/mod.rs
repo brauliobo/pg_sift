@@ -40,7 +40,7 @@ fn xid_is_normal(xid: u32) -> bool {
     xid >= FIRST_NORMAL_XID
 }
 #[inline]
-unsafe fn chg_vis(vr: &mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result<bool, SiftError> {
+fn chg_vis(vr: &mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result<bool, SiftError> {
     let stype = unsafe { snap_type_of(&*vr.snap) };
     if !xid_is_normal(xid) {
         return Ok(ins || stype != SNAPSHOT_ANY);
@@ -57,13 +57,13 @@ unsafe fn chg_vis(vr: &mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result
     if vis {
         return Ok(true);
     }
-    if vr.serializable && (unsafe { sift_f2_pg_xid_flags(xid) } & 1) == 0 {
+    if vr.serializable && (sift_f2_pg_xid_flags(xid) & 1) == 0 {
         unsafe { crate::leaf::ser_op(&*vr.rel, crate::leaf::Serializable::ConflictOut(&*vr.snap, xid)) }?;
     }
     Ok(false)
 }
 #[inline]
-unsafe fn pin_dv_granule_res<'a>(
+fn pin_dv_granule_res<'a>(
     rel: &HostRel,
     g: &'a CSiftF2GranuleBuf,
 ) -> Result<Option<&'a crate::types::CDvGran>, SiftError> {
@@ -75,7 +75,7 @@ unsafe fn pin_dv_granule_res<'a>(
         Ok(out.as_ref())
     }
 }
-unsafe fn pin_tidx_res<'a>(rel: &'a HostRel, g: &'a CSiftF2GranuleBuf) -> Result<&'a CSiftTidIndexEntry, SiftError> {
+fn pin_tidx_res<'a>(rel: &'a HostRel, g: &'a CSiftF2GranuleBuf) -> Result<&'a CSiftTidIndexEntry, SiftError> {
     unsafe {
         sift_r3_pin_tidx(crate::host::PinnedRead { rel, pin: &*g.pin })?
             .get(g.granule_id as usize)
@@ -87,7 +87,7 @@ fn cnt_sel(sel: &[u64]) -> u16 {
     sel.iter().map(|word| word.count_ones() as u16).sum()
 }
 #[inline]
-unsafe fn ins_all_vis(v: &CSiftTblVis, g: &CSiftF2GranuleBuf) -> bool {
+fn ins_all_vis(v: &CSiftTblVis, g: &CSiftF2GranuleBuf) -> bool {
     unsafe {
         if g.is_all_frozen {
             return true;
@@ -99,7 +99,7 @@ unsafe fn ins_all_vis(v: &CSiftTblVis, g: &CSiftF2GranuleBuf) -> bool {
         sift_vis_part_inserts_settled(desc, v.snap_xmin)
     }
 }
-unsafe fn dv_dead_res(v: &mut CSiftTblVis, dvg: &crate::types::CDvGran, r: u16) -> Result<bool, SiftError> {
+fn dv_dead_res(v: &mut CSiftTblVis, dvg: &crate::types::CDvGran, r: u16) -> Result<bool, SiftError> {
     unsafe {
         let Some(e) = sift_dv_find(dvg, r) else {
             return Ok(false);
@@ -108,7 +108,7 @@ unsafe fn dv_dead_res(v: &mut CSiftTblVis, dvg: &crate::types::CDvGran, r: u16) 
         chg_vis(v, xm, cm, false)
     }
 }
-unsafe fn row_ins_res(v: &mut CSiftTblVis, g: &CSiftF2GranuleBuf, r: u16) -> Result<bool, SiftError> {
+fn row_ins_res(v: &mut CSiftTblVis, g: &CSiftF2GranuleBuf, r: u16) -> Result<bool, SiftError> {
     unsafe {
         if g.is_all_frozen {
             return Ok(true);
@@ -120,7 +120,7 @@ unsafe fn row_ins_res(v: &mut CSiftTblVis, g: &CSiftF2GranuleBuf, r: u16) -> Res
         chg_vis(v, rv.xmin, rv.cmin, true)
     }
 }
-pub(crate) unsafe fn pend_dead_res(
+pub(crate) fn pend_dead_res(
     v: &mut CSiftTblVis,
     e: &CSiftPartitionEntry,
     ver: u64,
@@ -143,7 +143,7 @@ pub(crate) unsafe fn pend_dead_res(
         })
     }
 }
-unsafe fn dirty_dead_res(
+fn dirty_dead_res(
     v: &mut CSiftTblVis,
     g: &CSiftF2GranuleBuf,
     r: u16,
@@ -167,7 +167,7 @@ unsafe fn dirty_dead_res(
         pend_dead_res(v, e, ver, tid)
     }
 }
-unsafe fn dirty_ins_res(
+fn dirty_ins_res(
     v: &mut CSiftTblVis,
     g: &CSiftF2GranuleBuf,
     r: u16,
@@ -231,9 +231,9 @@ pub fn vis_begin_init(
 pub unsafe fn delta_visible(vr: &mut CSiftTblVis, xmin: u32, cid: u32) -> Result<bool, SiftError> {
     let stype = unsafe { snap_type_of(&*vr.snap) };
     if stype == SNAPSHOT_DIRTY || stype == SNAPSHOT_ANY {
-        return Ok(!xid_is_normal(xmin) || (unsafe { sift_f2_pg_xid_flags(xmin) } & 0b101) != 0);
+        return Ok(!xid_is_normal(xmin) || (sift_f2_pg_xid_flags(xmin) & 0b101) != 0);
     }
-    unsafe { chg_vis(vr, xmin, cid, true) }
+    chg_vis(vr, xmin, cid, true)
 }
 pub unsafe fn pending_index_head_res<'a>(
     rel: &'a HostRel,

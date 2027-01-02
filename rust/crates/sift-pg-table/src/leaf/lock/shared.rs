@@ -59,7 +59,7 @@ pub fn esc_attach_shm(create: bool) -> Result<Option<RowLockShm>, SiftError> {
     let at = raw.map_addr(|a| a.next_multiple_of(SLACK)).cast::<CSiftRowLockShmLayout>();
     if let Some(at) = unsafe { PgRef::from_raw(at) } {
         // SAFETY: `esc_shm_init_cb` of this build made the table, and it stays mapped for the life of the backend.
-        return Ok(Some(unsafe { RowLockShm::mapped(at) }));
+        return Ok(Some(RowLockShm::mapped(at)));
     }
     if create {
         let why = sift_dsm_why();
@@ -80,7 +80,7 @@ fn wait_briefly() -> impl FnMut() {
 impl RowLockShm {
     /// # Safety
     /// `at` is the table that `esc_shm_init_cb` made, and stays mapped.
-    unsafe fn mapped(at: PgRef<'static, CSiftRowLockShmLayout>) -> Self {
+    fn mapped(at: PgRef<'static, CSiftRowLockShmLayout>) -> Self {
         let at = at.as_ptr();
         let n = backends();
         // SAFETY: the parts follow the table in this order, as `table_bytes` counts them. What several processes write

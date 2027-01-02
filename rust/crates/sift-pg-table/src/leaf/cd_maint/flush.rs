@@ -2,7 +2,7 @@ use crate::leaf::cd_maint::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{LockMode, PartLock};
 /* ---- Flush / Relocate / Fallback (`cd_flush.rs` + `sift_delta_writer`) ---- */
-pub unsafe fn cdf_item_part_id(cd: &CSiftColDeltaStage, index: c_int) -> u64 {
+pub fn cdf_item_part_id(cd: &CSiftColDeltaStage, index: c_int) -> u64 {
     unsafe { opt_slice(cd.items, cd.n as usize)[index as usize].part_id }
 }
 pub unsafe fn cdf_conflict_in_try(rel: &HostRel, pages: &[u32]) -> Result<(), SiftError> {
@@ -23,7 +23,7 @@ pub unsafe fn cdf_compact_stage_try(cd: &mut CSiftColDeltaStage, pr: bool) -> Re
     sift_mem_trim_if_free(256 * 1024);
     Ok(())
 }
-unsafe fn cdf_relocate_stale(
+fn cdf_relocate_stale(
     rel: &sift_abi::HostRel,
     store: &crate::types::CSiftF2Store,
     ts: &mut CTxnStage,

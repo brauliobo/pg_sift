@@ -104,7 +104,7 @@ pub fn pdel_idx_may_hit_granule(px: &CSiftPendDelIndex, ti: &sift_abi::ffi::CSif
     ti.tid_max >= px.tid_min && ti.tid_min <= px.tid_max && (ti.blk_bloom & px.blk_bloom) != 0
 }
 #[inline]
-pub unsafe fn pdel_idx_has(px: &CSiftPendDelIndex, tid: u64) -> bool {
+pub fn pdel_idx_has(px: &CSiftPendDelIndex, tid: u64) -> bool {
     unsafe { crate::host::sift_f2d_pdel_idx_has(core::ptr::from_ref(px).cast(), tid) }
 }
 #[inline]
@@ -161,7 +161,7 @@ pub fn def_att_info(rel: &HostRel, att: c_int) -> Result<(u64, &CStr), SiftError
     // SAFETY: the name is in the tuple descriptor of the open relation.
     Ok((info.flags, unsafe { CStr::from_ptr(info.name) }))
 }
-pub unsafe fn stage_add_packed(
+pub fn stage_add_packed(
     rel: &HostRel,
     ts: &mut crate::types::CTxnStage,
     key: &[u8; sift_abi::format::SIFT_BOUND_BYTES],
@@ -312,7 +312,7 @@ pub fn sift_f2_pg_phase_visit_tbl(which: c_int) -> Result<(), SiftError> {
 #[inline]
 /// # Safety
 /// The context is not used past the transaction.
-pub unsafe fn sift_f2_pg_top_xact_cx<'a>() -> Result<McxtRef<'a>, SiftError> {
+pub fn sift_f2_pg_top_xact_cx<'a>() -> Result<McxtRef<'a>, SiftError> {
     Ok(unsafe { McxtRef::from_raw(crate::f2::pg::top_xact_cx()?) })
 }
 enum Serializable<'a> {
@@ -381,7 +381,7 @@ pub(crate) fn rel_flags(rel: &HostRel) -> u8 {
     flags
 }
 #[inline]
-pub unsafe fn sift_f2_pg_xid_flags(xid: u32) -> u8 {
+pub fn sift_f2_pg_xid_flags(xid: u32) -> u8 {
     unsafe {
         u8::from(sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(xid))
             | (u8::from(sift_pg_base::pg::externs::TransactionIdIsInProgress(xid)) << 1)

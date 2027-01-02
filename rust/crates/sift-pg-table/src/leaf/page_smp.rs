@@ -77,7 +77,7 @@ struct PageLoadCtx<'a> {
     vb: u32,
     offs: Option<&'a [u16]>,
 }
-unsafe fn pg_visit_cb(
+fn pg_visit_cb(
     buffer: &sift_abi::handles::SiftF2GranuleBuf,
     e: &CSiftPartitionEntry,
     pd_head: u32,

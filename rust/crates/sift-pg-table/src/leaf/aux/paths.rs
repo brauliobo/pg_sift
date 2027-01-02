@@ -111,7 +111,7 @@ pub unsafe fn pth_changed_try(rel: &sift_abi::HostRel) -> Result<(), sift_host::
     unsafe { sift_r3_stage_note_uncommitted_layout(rel) }?;
     Ok(())
 }
-pub unsafe fn pth_add_leaves_try(
+pub fn pth_add_leaves_try(
     rel: &sift_abi::HostRel,
     store: &mut crate::types::CSiftF2Store,
     a: c_int,

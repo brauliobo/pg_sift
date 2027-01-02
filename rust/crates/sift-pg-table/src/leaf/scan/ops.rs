@@ -70,7 +70,7 @@ pub unsafe fn sc_begin_try<'a>(
     };
     let (raw_rs, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr(), state) }?;
     let state = unsafe { PgRef::from_raw(raw_rs) }.ok_or_else(|| SiftError::invariant("missing scan state"))?;
-    let (shell, active_snap) = unsafe { scan_shell_alloc(rel, snap, fl, nk, k, pscan, state) }?;
+    let (shell, active_snap) = scan_shell_alloc(rel, snap, fl, nk, k, pscan, state)?;
     let rs = unsafe { &mut *raw_rs };
     rs.snap = active_snap.as_ptr();
     unsafe { sift_r3_stage_flush(rel) }?;
@@ -113,7 +113,7 @@ pub unsafe fn sc_end_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::S
     Ok(())
 }
 pub unsafe fn sc_rescan_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
-    let s = unsafe { scan_rs_mut(sc) };
+    let s = scan_rs_mut(sc);
     sc_release(s);
     s.work.rescans += 1;
     let mut flushed = false;
@@ -138,7 +138,7 @@ pub unsafe fn sc_rescan_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host
     scan_shell_end_bitmap(sc)
 }
 pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi::HostSlot) -> Result<bool, SiftError> {
-    let s = unsafe { scan_rs_mut(sc) };
+    let s = scan_rs_mut(sc);
     let step = if dir < 0 { -1 } else { 1 };
     sl.clear()?;
     unsafe { pg_mcxt_reset(s.rowcx) };
@@ -273,7 +273,7 @@ pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi
     }
 }
 pub unsafe fn sc_set_tidrange_try(sc: &mut sift_abi::HostScan, mn: u64, mx: u64) -> Result<(), sift_host::SiftError> {
-    let s = unsafe { scan_rs_mut(sc) };
+    let s = scan_rs_mut(sc);
     s.has_range = true;
     s.counted = false;
     s.mintid = mn;
@@ -290,7 +290,7 @@ pub unsafe fn sc_analyze_next_block_try(
     sc: &mut sift_abi::HostScan,
     rs: &sift_abi::HostReadStream,
 ) -> Result<bool, SiftError> {
-    let s = unsafe { scan_rs_mut(sc) };
+    let s = scan_rs_mut(sc);
     let nb = crate::f2::pg::rel_blocks(s.rel, core::ptr::null_mut())?.blocks.max(1);
     loop {
         let blk = read_stream_next_block(rs)?;
@@ -310,7 +310,7 @@ pub unsafe fn sc_analyze_next_tuple_try(
     dd: &mut f64,
     sl: &sift_abi::HostSlot,
 ) -> Result<bool, SiftError> {
-    let s = unsafe { scan_rs_mut(sc) };
+    let s = scan_rs_mut(sc);
     loop {
         unsafe { pg_mcxt_reset(s.rowcx) };
         if s.loaded {

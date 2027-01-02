@@ -68,7 +68,7 @@ use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{ReleaseExtents, SiftExtVec};
 use sift_shm::RelFileLocator;
 use sift_table_f2::col_delta::group_payload::fold_group;
-unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> Option<CSiftColDeltaPatch> {
+fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> Option<CSiftColDeltaPatch> {
     let n = it.n.max(0) as usize;
     if n == 0 {
         return None;
@@ -150,7 +150,7 @@ pub fn cd_fo_env_open(rel: &HostRel, parts: &[CSiftPartDesc], hz: CFullTransacti
     let pre_entry = pg_alloc_in(cx, size_of::<CSiftPartitionEntry>(), true)?.cast();
     Ok(FoldEnv { store, ncols: unsafe { (*store).ncols }, cx, hz, parts: copy, pre_entry })
 }
-unsafe fn cd_fo_leaf(s: &crate::types::CSiftF2Store, a: i16) -> c_int {
+fn cd_fo_leaf(s: &crate::types::CSiftF2Store, a: i16) -> c_int {
     if a == SIFT_CD_ATT_TID_REMAP {
         return -1;
     }
@@ -183,7 +183,7 @@ pub unsafe fn cd_fo_mark_leaves(
 ) {
     if patch.flags & SIFT_CDCOL_GROUP_REPLACE != 0 {
         unsafe { sift_cdi_walk_group(patch, cd_fo_grp_cb, ptr::from_mut(&mut folded).cast()) };
-    } else if let Some(leaf) = folded.get_mut(unsafe { cd_fo_leaf(store, patch.attnum) } as usize) {
+    } else if let Some(leaf) = folded.get_mut(cd_fo_leaf(store, patch.attnum) as usize) {
         *leaf = true;
     }
 }
@@ -205,8 +205,8 @@ pub struct CdFoApplyGranReq<'a> {
 pub unsafe fn cd_fo_apply_gran(
     CdFoApplyGranReq { rel, store, cx, parts, part_id, pg, r0, it, rows, rel_ext, nrel, scales }: CdFoApplyGranReq<'_>,
 ) -> Result<(), SiftError> {
-    while let Some(mut pt) = unsafe { patch_iter_next(it) } {
-        let lf = unsafe { cd_fo_leaf(store, pt.attnum) };
+    while let Some(mut pt) = patch_iter_next(it) {
+        let lf = cd_fo_leaf(store, pt.attnum);
         if u32::from(pt.row_ordinal) < r0 || u32::from(pt.row_ordinal) - r0 >= rows.count() as u32 {
             continue;
         }
@@ -238,7 +238,7 @@ pub unsafe fn cd_fo_apply_gran(
                     .ok_or_else(|| SiftError::invariant("missing numeric scale for widened column"))?;
                 sift_col_delta_patch_widen(&mut pt, sc)?;
             }
-            if let Some(old) = unsafe { fold_value(rows, lf as usize, &pt) }? {
+            if let Some(old) = fold_value(rows, lf as usize, &pt)? {
                 let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
                 unsafe {
                     sift_tbl_blob_release_ref(rel, old.as_ptr().cast(), old.len() as u32, (&raw mut wide).cast());

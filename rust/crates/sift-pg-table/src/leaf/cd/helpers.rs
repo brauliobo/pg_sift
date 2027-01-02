@@ -39,7 +39,7 @@ unsafe extern "C" fn touched_cx_gone_cb(_arg: *mut c_void) {
     TOUCHED_CB_CX.set(ptr::null());
     sift_rs_touched_cx_gone();
 }
-unsafe fn touched_host_txn_cx() -> Result<McxtRef<'static>, SiftError> {
+fn touched_host_txn_cx() -> Result<McxtRef<'static>, SiftError> {
     let cx = sift_rowlock_txn_cx()?;
     if !ptr::eq(TOUCHED_CB_CX.get(), cx) {
         unsafe { cx.on_reset(touched_cx_gone_cb, ptr::null_mut()) }?;
@@ -47,7 +47,7 @@ unsafe fn touched_host_txn_cx() -> Result<McxtRef<'static>, SiftError> {
     }
     Ok(cx)
 }
-unsafe fn foreign_host_shared_cx() -> Option<McxtRef<'static>> {
+fn foreign_host_shared_cx() -> Option<McxtRef<'static>> {
     let mut cx = FOREIGN_CX.get();
     if cx.is_null() {
         cx = unsafe { sift_cache_create_context(c"sift cache f2 column delta foreign log".as_ptr()).cast() };
@@ -55,13 +55,13 @@ unsafe fn foreign_host_shared_cx() -> Option<McxtRef<'static>> {
     }
     unsafe { cx.cast::<HostMemCtx>().as_ref() }
 }
-unsafe fn foreign_host_resync_cx() {
+fn foreign_host_resync_cx() {
     let cx = FOREIGN_CX.get();
     if !cx.is_null() {
         unsafe { sift_cache_resync_context(cx.cast()) };
     }
 }
-unsafe fn foreign_host_reset_cx() {
+fn foreign_host_reset_cx() {
     let cx = FOREIGN_CX.get();
     if !cx.is_null() {
         let bytes = unsafe { crate::leaf::cd_mcxt_allocated(&*cx.cast()) };

@@ -162,7 +162,7 @@ impl Drop for Defaults<'_> {
         unsafe { sift_defaults_free(self.0) };
     }
 }
-pub unsafe fn def_attach_scan_try(rel: &HostRel, store: &mut CSiftF2Store) -> Result<(), SiftError> {
+pub fn def_attach_scan_try(rel: &HostRel, store: &mut CSiftF2Store) -> Result<(), SiftError> {
     unsafe {
         let cx = &*store.cx;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(store.cx);
