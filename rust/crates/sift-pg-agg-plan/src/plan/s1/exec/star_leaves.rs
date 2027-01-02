@@ -53,8 +53,8 @@ pub fn table_open<'pg>(
 ) -> Result<(ScanRelation, NodeOpt<'pg>), SiftError> {
     let relation = ScanRelation::open(a0, if a1 != 0 { RelationKind::Table } else { RelationKind::Index })?;
     let snap = crate::plan::fields::required::<pg_type::EState>(a2)?.es_snapshot();
-    unsafe { source_enter_impl(&*relation.node().as_ptr().cast(), a1 != 0, &*snap.cast())? };
     let reader = unsafe {
+        source_enter_impl(&*relation.node().as_ptr().cast(), a1 != 0, &*snap.cast())?;
         opt_abi(rel_open_impl(
             sift_pg_base::pg::planner::live(a2.as_ptr())?,
             &*a3.as_ptr().cast(),

@@ -200,9 +200,8 @@ impl BoundQueries {
         let mut queries = Vec::with_capacity(texts.len());
         for &value in texts {
             let text = pg::packed_bytes(value)?;
-            let query =
-                unsafe { pg_try_call(|| sift_state_query(state.as_ptr().cast(), text.data.cast(), text.len as i32)) }?;
-            queries.push(core::ptr::NonNull::new(query.cast()));
+            let query = state_query(state, super::super::super::opt_nodes!(text.data.cast())[0], text.len as u64)?;
+            queries.push(query.and_then(|q| core::ptr::NonNull::new(q.as_ptr())));
         }
         Ok(Self(queries.into()))
     }
@@ -213,8 +212,7 @@ impl BoundQueries {
         bridge: NodeOpt<'_>,
         flags: i64,
     ) -> Result<Option<PgRef<'pg, sift_abi::handles::SiftPlan>>, SiftError> {
-        // SAFETY: the box holds the queries, and the pointer of a box is never null.
-        let queries = unsafe { PgRef::from_raw(self.0.as_ptr().cast_mut().cast()) };
+        let queries = super::super::super::opt_nodes!(self.0.as_ptr().cast_mut().cast())[0];
         plan_bind_bridge(state, queries, self.0.len() as u64, bridge, flags)
     }
 }

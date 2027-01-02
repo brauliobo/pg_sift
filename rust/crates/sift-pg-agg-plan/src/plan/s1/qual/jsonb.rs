@@ -253,25 +253,18 @@ pub fn append_json_scan_key(
     Ok(())
 }
 pub fn aggrel_relid_fields(rel: &CSiftAggRel) -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    let value: Result<*mut PgNode, SiftError> = {
-        let idx = rel.index.cast_mut().cast::<PgNode>();
-        if let Some(table) = unsafe { rel.table.as_ref() } {
-            out[1] = (table.natts as i64 + 1) as u64;
-            Ok(table.att_nleaves.cast_mut().cast())
-        } else {
-            let (cr, idx_node) =
-                unsafe { (&*rel.colrel.cast::<sift_pg_col::am::index_options::CSiftColRel>(), PgRef::from_raw(idx)) };
-            let index = crate::plan::fields::required::<pg_type::IndexOptInfo>(idx_node)?;
-            let nc = index.ncolumns() as u64;
-            let ik = index.indexkeys().cast();
-            out[1..4].copy_from_slice(&[nc, cr.json as u64, (nc as i64 + 1) as u64]);
-            Ok(ik)
-        }
+    let idx = rel.index.cast_mut().cast::<PgNode>();
+    let (table, cr) =
+        unsafe { (rel.table.as_ref(), rel.colrel.cast::<sift_pg_col::am::index_options::CSiftColRel>().as_ref()) };
+    let (ptr, a, b, c) = if let Some(table) = table {
+        (table.att_nleaves.cast_mut().cast::<PgNode>(), (table.natts as i64 + 1) as u64, 0, 0)
+    } else {
+        let cr = cr.ok_or_else(|| SiftError::invariant("missing column relation"))?;
+        let index = crate::plan::fields::required::<pg_type::IndexOptInfo>(super::super::opt_nodes!(idx)[0])?;
+        let nc = index.ncolumns() as u64;
+        (index.indexkeys().cast::<PgNode>(), nc, cr.json as u64, (nc as i64 + 1) as u64)
     };
-    out[0] = value? as usize as u64;
-    Ok((out[0], out[1], out[2], out[3]))
+    Ok((ptr as usize as u64, a, b, c))
 }
 pub fn duplicate_n<'pg>(memory: McxtRef<'pg>, bytes: &[u8]) -> Result<PgRef<'pg, PgNode>, SiftError> {
     super::super::switch_live!(memory, {

@@ -44,10 +44,22 @@ pub fn hyb_scratch_ptrs<'pg>(sc: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 5], Sift
     let r = op_d(11, ap)?;
     Ok(super::opt_nodes!(r.plan.cast(), r.input.cast(), r.expression.cast(), r.target.cast(), r.relation.cast()))
 }
+fn agg_spec<'a, T>(sp: Option<PgRef<'a, T>>) -> &'a sift_pg_base::abi::agg_types::CSiftAggSpec {
+    unsafe { &*sp.as_ptr().cast() }
+}
+fn store_hybrid_ops<'a>(
+    ops: NodeOpt<'a>,
+) -> Option<(&'a sift_pg_agg_exec::abi::win_topn::CSiftStoreOps, &'a sift_pg_agg_exec::abi::spec::CSiftHybridOps)> {
+    unsafe {
+        ops.as_ptr()
+            .cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
+            .as_ref()
+            .and_then(|ops| Some((ops, ops.hybrid.as_ref()?)))
+    }
+}
 fn hyb_serves(oid: u32) -> Result<bool, SiftError> {
-    let ops = store_ops_for_oid(oid, false)?.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>();
-    let hybrid = unsafe { ops.as_ref().and_then(|ops| ops.hybrid.as_ref()) };
-    Ok(hybrid.is_some_and(|hy| hy.scan.is_some() && hy.fold_begin.is_some()))
+    let ops = super::opt_nodes!(store_ops_for_oid(oid, false)?.cast_mut().cast())[0];
+    Ok(store_hybrid_ops(ops).is_some_and(|(_, hy)| hy.scan.is_some() && hy.fold_begin.is_some()))
 }
 pub fn store_ops_may_own(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let index = crate::plan::fields::required::<pg_type::IndexOptInfo>(a0)?;
@@ -117,15 +129,11 @@ pub fn mutable(a2: NodeOpt<'_>, a3: u64) -> Result<u64, SiftError> {
 pub fn rte_relid(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let rid = read::rte_relid(planner_node(&a0.as_ptr()));
     let ops = if crate::plan::host::inlines::sift_relid_is_sift_table(rid)? {
-        store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<PgNode>()
+        super::opt_nodes!(store_ops_for_oid(rid as u32, true)?.cast_mut().cast())[0]
     } else {
-        ptr::null_mut()
+        None
     };
-    let Some((ops, hy)) = (unsafe {
-        ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
-            .as_ref()
-            .and_then(|ops| Some((ops, ops.hybrid.as_ref()?)))
-    }) else {
+    let Some((ops, hy)) = store_hybrid_ops(ops) else {
         return Ok((0, rid));
     };
     let tbl = hy.scan.is_some() && hy.fold_begin.is_some() && !ops.zone.is_null() && {

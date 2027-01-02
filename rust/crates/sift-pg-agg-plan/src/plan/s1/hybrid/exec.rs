@@ -94,9 +94,9 @@ pub fn integer_value(
         let pl =
             typed::<pg_type::EState>(es).and_then(|estate| super::super::opt_nodes!(estate.es_param_list_info())[0]);
         let sp = host_spec::unpack_spec(planner_list(&a2.as_ptr().cast()), pl)?.as_ptr().cast::<c_void>();
-        let rs =
-            u64::from(crate::plan::host::inlines::sift_agg_spec_reads_score(super::super::opt_nodes!(sp.cast())[0]));
-        let spec = unsafe { &*sp.cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>() };
+        let sp_node = super::super::opt_nodes!(sp.cast())[0];
+        let rs = u64::from(crate::plan::host::inlines::sift_agg_spec_reads_score(sp_node));
+        let spec = agg_spec(sp_node);
         let pw = spec.par_workers;
         let ps = spec.par_strategy;
         out[2] = rs | ((ng as u32 as u64) << 32);

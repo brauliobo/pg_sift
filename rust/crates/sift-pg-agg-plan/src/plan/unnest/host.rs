@@ -42,7 +42,7 @@ pub struct SiftUnPgNode {
     pub _pad: [u16; 3],
 }
 impl SiftUnPgNode {
-    pub(super) fn child<'pg>(&self, index: usize) -> NodeOpt<'pg> {
+    pub(super) fn child(&self, index: usize) -> NodeOpt<'_> {
         unsafe { PgRef::from_raw(self.ptrs[index].cast()) }
     }
 }
@@ -132,28 +132,6 @@ pub fn cb_finish<T>(
 }
 pub(crate) use crate::plan::host::pg::json_iter as jb_iter_init;
 pub(crate) use crate::plan::host::pg::mutate_expr as mutator_recurse;
-pub(super) trait UnnestMutator<'un> {
-    fn step(&mut self, node: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>>;
-}
-pub(super) unsafe extern "C" fn mutator_trampoline<'un, M: UnnestMutator<'un>>(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe {
-        cb_finish(
-            || (*ctx.cast::<M>()).step(PgRef::from_raw(n.cast())).map(|p| p.as_ptr().cast()),
-            n,
-            PgRef::from_raw(st),
-            PgRef::from_raw(err),
-        )
-    }
-}
-pub(super) fn mutate_with<'un, M: UnnestMutator<'un>>(node: NodeOpt<'_>, ctx: &mut M) -> PlanResult<NodeOpt<'un>> {
-    mutator_recurse(node.as_ptr().cast(), mutator_trampoline::<'un, M>, core::ptr::from_mut(ctx).cast())
-        .map(|p| unsafe { PgRef::from_raw(p) })
-}
 pub(crate) struct JsonStep {
     pub iterator: *mut PgNode,
     pub data: *mut PgNode,

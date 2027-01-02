@@ -53,7 +53,7 @@ pub fn planner_settings(
         let oex = output.and_then(|r| r.reltarget()).map_or(ptr::null_mut(), |t| t.exprs().as_ptr().cast());
         let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
         let cd = u64::from(par_count_distinct(sp));
-        let sp_ref = unsafe { &*sp.as_ptr().cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>() };
+        let sp_ref = agg_spec(sp);
         let nk = sp_ref.keys.len();
         let ns = sp_ref.sets.len();
         let lk = sp_ref.lock_k;
@@ -301,7 +301,7 @@ pub fn add_aggregate_path(
     if serial {
         let part = |index| list_node(parts.as_ptr().cast(), index).cast();
         let shape = pg::list2(part(3), pg::make_integer(ngroup)?)?;
-        let packed = host_spec::pack_spec(unsafe { &*spec.as_ptr().cast() })?.as_ptr().cast();
+        let packed = host_spec::pack_spec(agg_spec(spec))?.as_ptr().cast();
         let mut private = pg::list2(part(0), part(1))?;
         for item in [packed, part(2), shape] {
             private = pg::append(private, item)?;

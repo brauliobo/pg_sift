@@ -202,7 +202,7 @@ fn object_pattern<'un>(clause: NodeOpt<'un>) -> PlanResult<Option<(NodeOpt<'un>,
     if cn.tag != TAG_OPEXPR || !contains_call(fid) {
         return Ok(None);
     }
-    let args = cn.child(0);
+    let args = unsafe { PgRef::from_raw(cn.ptrs[0].cast()) };
     let doc = strip_relabel(list_nth(args, i32::from(fid != F_JSONB_CONTAINS))?)?;
     let opno = if fid == F_JSONB_CONTAINS { cn.u32s[0] } else { get_commutator(cn.u32s[0])? };
     let pat = strip_relabel(list_nth(args, i32::from(fid == F_JSONB_CONTAINS))?)?;

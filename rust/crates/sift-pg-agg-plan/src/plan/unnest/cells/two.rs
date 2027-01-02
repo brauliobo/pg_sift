@@ -53,11 +53,11 @@ fn unwrap_num_cast<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     Ok(unsafe { PgRef::from_raw(cur.cast()) })
 }
 fn target_expr<'pg>(list: NodeList<'pg>, attno: i32) -> PlanResult<NodeOpt<'pg>> {
-    let Some(entry) = get_tle_by_resno(crate::plan::fields::list_node(list), attno)? else {
+    let Some(entry) = get_tle_by_resno(unsafe { PgRef::from_raw(list.as_ptr().cast()) }, attno)? else {
         return Ok(None);
     };
     let node = node_inspect(Some(entry))?;
-    strip_relabel(node.child(0))
+    strip_relabel(unsafe { PgRef::from_raw(node.ptrs[0].cast()) })
 }
 pub fn resolve_const<'un>(
     n: NodeOpt<'un>,
@@ -245,10 +245,10 @@ fn two_bin_atom(
         let (2, Some(a0), Some(a1)) = (args.len(), args.get(0), args.get(1)) else { return Ok(false) };
         let (vn, swapped) = if let Some(d) = two_const_double(Some(a1))? {
             *val_out = d;
-            (unwrap_num_cast(crate::pg::opt_abi(Some(a0)))?.as_ptr(), false)
+            (unwrap_num_cast(unsafe { PgRef::from_raw(a0.as_ptr().cast()) })?.as_ptr(), false)
         } else if let Some(d) = two_const_double(Some(a0))? {
             *val_out = d;
-            (unwrap_num_cast(crate::pg::opt_abi(Some(a1)))?.as_ptr(), true)
+            (unwrap_num_cast(unsafe { PgRef::from_raw(a1.as_ptr().cast()) })?.as_ptr(), true)
         } else {
             return Ok(false);
         };
