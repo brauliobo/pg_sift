@@ -350,10 +350,15 @@ pub(crate) unsafe fn sdim_sub_checked(
     s: &SiftScopeShapeC,
     ddr: &mut SiftScopeDimC,
     sdr: &SiftScopeDimC,
+    meas_mask: SiftMeasMaskC,
     ext_loss: &mut SiftMeasMaskC,
     flt_loss: &mut SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sdim_sub_with(s, ddr, sdr, |drec, srec, nk| scube_group_sub_inner(s, drec, srec, nk, ext_loss, flt_loss)) }
+    unsafe {
+        sdim_sub_with(s, ddr, sdr, |drec, srec, nk| {
+            scube_group_sub_inner(s, drec, srec, nk, meas_mask, ext_loss, flt_loss)
+        })
+    }
 }
 pub(crate) mod idix_widen;
 pub(crate) use idix_widen::scube_widen_inner;
