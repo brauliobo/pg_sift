@@ -179,10 +179,14 @@ pub unsafe extern "C" fn sift_agg_pgexpr_open(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_pgexpr_eval_one(x: *mut PgNode, inp: *const *const PgNode, r: u16) {
+pub unsafe extern "C" fn sift_agg_pgexpr_eval_one(
+    x: Option<&mut sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr>,
+    inp: *const *const PgNode,
+    r: u16,
+) {
+    let Some(x) = x else { return };
     unsafe {
         s1_pg_call((), || {
-            let x = &mut *x.cast::<sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr>();
             let inputs = opt_slice(inp.cast(), (x.nin.max(0) as usize).min(MAX_COLS));
             eval::eval_one(x, inputs, r)
         })

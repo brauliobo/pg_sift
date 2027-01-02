@@ -1,8 +1,8 @@
-use crate::pg::{NodeOpt, node_ptr, planner_node};
+use crate::pg::{NodeOpt, planner_node};
 use crate::plan::fields::{field, set_fields};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as pg_type;
 #[cfg(feature = "host-pg")]
@@ -75,32 +75,29 @@ pub fn type_scale(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok(op_d(10, ap)?.kind as u64)
 }
 pub fn machine_eligible(a0: NodeOpt<'_>, a1: u64, a2: u64, a3: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, p = [a0.as_ptr() as usize as u64, a1, a2, a3, 0].map(u2p), u[1] = [0], i = [0]);
-    let r = op_d(3, ap)?;
-
-    Ok(r.action)
+    Ok(super::star_plan_op(3, [a0, super::ast::node_u64(a1), super::ast::node_u64(a2), super::ast::node_u64(a3), None], [0, 0], 0)?.action)
 }
 pub fn text_qual_of(
     input: &mut crate::plan::expr::lower::CSiftAggInput,
     clause: NodeOpt<'_>,
     out: NodeOpt<'_>,
 ) -> Result<i32, SiftError> {
-    let mut qbuf = [0u64; 16];
-    let dst = out.or_else(|| unsafe { PgRef::from_raw(qbuf.as_mut_ptr().cast()) });
-    let (holds, col) = crate::plan::pb::misc::text_qual_of_rs(crate::plan::pb::expr_ref(clause), 1, dst)?;
+    let (holds, col) = text_qual_check(clause, out)?;
     if !holds {
         return Ok(-1);
     }
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_input_add_text(input, col.as_ptr().cast())) }
 }
-pub fn qual_text_qual_of(clause: NodeOpt<'_>) -> Result<i64, SiftError> {
+fn text_qual_check<'a>(
+    clause: NodeOpt<'a>,
+    out: NodeOpt<'a>,
+) -> Result<(bool, Option<PgRef<'a, sift_pg_sys::Node>>), SiftError> {
     let mut qbuf = [0u64; 16];
-    if crate::plan::pb::misc::text_qual_of_rs(crate::pg::tagged(clause), 1, unsafe {
-        PgRef::from_raw(qbuf.as_mut_ptr().cast())
-    })?
-    .0
-    {
+    let dst = out.or_else(|| unsafe { PgRef::from_raw(qbuf.as_mut_ptr().cast()) });
+    crate::plan::pb::misc::text_qual_of_rs(crate::plan::pb::expr_ref(clause), 1, dst)
+}
+pub fn qual_text_qual_of(clause: NodeOpt<'_>) -> Result<i64, SiftError> {
+    if text_qual_check(clause, None)?.0 {
         return Ok(0);
     }
     crate::plan::pb::qual_fuse::calendar_step_rs(crate::plan::pb::typed(clause), 1).map(|(step, _, _)| step)
@@ -213,9 +210,7 @@ pub fn wrap_filtered_source<'pg>(
     inner: NodeOpt<'pg>,
     source: NodeOpt<'pg>,
 ) -> Result<NodeOpt<'pg>, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, p = [cx.as_ptr(), inner.as_ptr(), source.as_ptr()].map(|p| p.cast::<c_void>()));
-    Ok(unsafe { PgRef::from_raw(op_d(6, ap)?.plan.cast()) })
+    Ok(unsafe { PgRef::from_raw(super::star_plan_op(6, [cx, inner, source, None, None], [0, 0], 0)?.plan.cast()) })
 }
 pub fn qual_context_zero(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -239,16 +234,8 @@ pub fn qual_context_zero(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> R
     Ok((out[0], out[1]))
 }
 pub fn compile_machine(a0: NodeOpt<'_>, a1: u64, a2: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [a0.as_ptr(), node_ptr(a1), node_ptr(a2), ptr::null_mut(), ptr::null_mut()].map(|p| p.cast::<c_void>()),
-        u[1] = [0],
-        i = [1]
-    );
-    let r = op_d(3, ap)?;
-
-    Ok((r.plan) as usize as u64)
+    Ok(super::star_plan_op(3, [a0, super::ast::node_u64(a1), super::ast::node_u64(a2), None, None], [0, 0], 1)?.plan
+        as usize as u64)
 }
 pub fn index_expression_operator(a0: NodeOpt<'_>, a1: u64, i1: i64) -> Result<u64, SiftError> {
     let mut out = [0u64; 4];
@@ -280,7 +267,7 @@ pub fn type_base<'pg>(
     a3: NodeOpt<'_>,
     i1: i64,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
+    super::switch_live!(memory, {
         let vt = field!(a2, Var, vartype) as u64;
         let vm = field!(a2, Var, vartypmod) as u64;
         let vc = field!(a2, Var, varcollid) as u64;
@@ -297,7 +284,7 @@ pub fn type_base<'pg>(
         } else {
             set_fields!(q, ScalarArrayOpExpr, args = args.cast());
         }
-        unsafe { sift_pg_base::pg::planner::live(q) }
+        Ok(q)
     })
 }
 pub fn split_machine_clause(
@@ -307,16 +294,7 @@ pub fn split_machine_clause(
     a3: NodeOpt<'_>,
     a4: u64,
 ) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [a0.as_ptr(), a1.as_ptr(), a2.as_ptr(), a3.as_ptr(), ptr::null_mut()].map(|p| p.cast::<c_void>()),
-        u[1] = [a4],
-        i = [2]
-    );
-    let r = op_d(3, ap)?;
-
-    Ok(r.action)
+    Ok(super::star_plan_op(3, [a0, a1, a2, a3, None], [a4, 0], 2)?.action)
 }
 pub fn change_vars(a0: NodeOpt<'_>, a1: u64, a2: u64) -> Result<(), SiftError> {
     let _ = pg::ast_change_vars(a0.as_ptr(), a1, a2, 0)?;
@@ -336,16 +314,7 @@ pub fn compile_split_quals(
     a4: u64,
     a5: NodeOpt<'_>,
 ) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [a0.as_ptr(), a1.as_ptr(), a2.as_ptr(), node_ptr(a3), a5.as_ptr()].map(|p| p.cast::<c_void>()),
-        u[1] = [a4],
-        i = [3]
-    );
-    let r = op_d(3, ap)?;
-
-    Ok(r.action)
+    Ok(super::star_plan_op(3, [a0, a1, a2, super::ast::node_u64(a3), a5], [a4, 0], 3)?.action)
 }
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_pg_agg_abi::vector::CSiftVec;

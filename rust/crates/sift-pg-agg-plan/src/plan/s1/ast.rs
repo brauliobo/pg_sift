@@ -1,4 +1,4 @@
-use super::{init_node, op_d, u2p};
+use super::{init_node, op_d, switch_live, u2p};
 pub(crate) fn node_u64<'a, T>(raw: u64) -> Option<PgRef<'a, T>> {
     unsafe { PgRef::from_raw(u2p(raw).cast()) }
 }
@@ -92,7 +92,7 @@ pub fn aggscoperoute_next_fields<'pg>(a0: NodeOpt<'pg>) -> Result<(NodeOpt<'pg>,
     })
 }
 pub fn copy<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>, i0: i64) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
+    switch_live!(memory, {
         let v = pg::ast_copy(a0.as_ptr())?;
         let ap = pg::type_base(read::var_type(v) as u32)?;
         set_fields!(
@@ -104,7 +104,7 @@ pub fn copy<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>, i0: i64) -> Result<PgRef
             varattnosyn = (i0) as _,
             vartype = (ap) as _
         );
-        unsafe { sift_pg_base::pg::planner::live(v) }
+        Ok(v)
     })
 }
 pub fn ast_u2p(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
@@ -122,12 +122,12 @@ pub fn append_int<'pg>(
     a4: u64,
     a5: u64,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
+    switch_live!(memory, {
         let mut l = a0.as_ptr();
         for x in [a1, a2, a3, a4, a5] {
             l = pg::append_int(l, x as i32 as i64)?;
         }
-        unsafe { sift_pg_base::pg::planner::live(l) }
+        Ok(l)
     })
 }
 pub fn store_settings() -> Result<u64, SiftError> {
@@ -139,10 +139,10 @@ pub fn copy_entry<'pg>(
     a0: NodeOpt<'_>,
     a1: NodeOpt<'_>,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
+    switch_live!(memory, {
         let cp = pg::copy_entry(a0)?;
         set_fields!(cp, TargetEntry, expr = a1.as_ptr().cast());
-        unsafe { sift_pg_base::pg::planner::live(cp) }
+        Ok(cp)
     })
 }
 pub fn numeric_key(a0: u64, i0: i64) -> Result<(u64, u64), SiftError> {
@@ -181,10 +181,16 @@ impl<'pg> ArrayInfo<'pg> {
 pub fn array_info<'pg>(a0: u64) -> Result<ArrayInfo<'pg>, SiftError> {
     let ap = pg::array_info(a0)?;
     let (arr, et) = (ap.array, ap.element);
-    let da = sift_pg_base::pg::planner::deconstruct(unsafe { sift_pg_base::pg::planner::live(arr)? })?;
-    let (values, nulls, array) =
-        unsafe { (PgRef::from_raw(da.values.cast()), PgRef::from_raw(da.nulls.cast()), PgRef::from_raw(arr)) };
-    Ok(ArrayInfo { values, nulls, count: da.count as u32 as usize, elem_type: et as u32, array })
+    let (count, values, nulls, array) = unsafe {
+        let da = sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(arr)?)?;
+        (
+            da.count as u32 as usize,
+            PgRef::from_raw(da.values.cast()),
+            PgRef::from_raw(da.nulls.cast()),
+            PgRef::from_raw(arr),
+        )
+    };
+    Ok(ArrayInfo { values, nulls, count, elem_type: et as u32, array })
 }
 pub fn make_var(a0: u64, a1: u64, a2: u64, i0: i64, i1: i64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = Ok(pg::make_var(a0, i0, a1, i1, a2, 0)?);
@@ -469,10 +475,7 @@ pub fn make_coalesce<'pg>(memory: McxtRef<'pg>, a0: u64, a1: u64, a2: u64) -> Re
     })
 }
 pub fn int_list<'pg>(memory: McxtRef<'pg>, a0: u64) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
-        let result: *mut PgNode = pg::int_list(a0 as i32 as i64)?;
-        unsafe { sift_pg_base::pg::planner::live(result) }
-    })
+    switch_live!(memory, pg::int_list(a0 as i32 as i64))
 }
 pub fn kind_distinct(a0: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_agg_kind_distinct(a0)))
@@ -485,15 +488,7 @@ pub fn planner_settings() -> Result<u64, SiftError> {
 }
 pub fn plan_read_column(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     // SAFETY: `a0`/`a1` are 0 or live PG nodes, and `a2` is a live writable `CSiftAggCol`.
-    unsafe {
-        sift_agg_plan_read_column(
-            PgRef::from_raw(node_ptr(a0)),
-            PgRef::from_raw(node_ptr(a1)),
-            true,
-            &mut *node_ptr(a2).cast(),
-        )
-    }
-    .map(u64::from)
+    unsafe { sift_agg_plan_read_column(node_u64(a0), node_u64(a1), true, &mut *node_ptr(a2).cast()) }.map(u64::from)
 }
 fn agg_plan<'a>(raw: u64) -> &'a mut crate::plan::abi::rewrite::CAggPlan {
     unsafe { &mut *u2p(raw).cast() }
@@ -502,10 +497,7 @@ pub fn generated_variables(a0: u64) -> Result<u64, SiftError> {
     Ok(agg_plan(a0).gen_vars as u64)
 }
 pub fn make_target<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>, fl: i64) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
-        let result: *mut PgNode = pg::target_entry(a0.as_ptr(), fl, ptr::null_mut(), 0, 0)?;
-        unsafe { sift_pg_base::pg::planner::live(result) }
-    })
+    switch_live!(memory, pg::target_entry(a0.as_ptr(), fl, ptr::null_mut(), 0, 0))
 }
 pub fn list_int(a0: NodeOpt<'_>, i0: i64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::list_int(planner_ints(&(a0.as_ptr() as *mut PgNode)), i0))
@@ -517,10 +509,7 @@ pub fn aggresolver_elem_relid(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(unsafe { (*a0.as_ptr().cast::<crate::plan::abi::rewrite::CSiftAggResolver>()).elem_relid as u64 })
 }
 pub fn list2<'pg>(memory: McxtRef<'pg>, a0: u64, a1: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
-        let result: *mut PgNode = pg::list2(u2p(a0), a1.as_ptr())?;
-        unsafe { sift_pg_base::pg::planner::live(result) }
-    })
+    switch_live!(memory, pg::list2(u2p(a0), a1.as_ptr()))
 }
 pub(crate) use pg::{
     append, ast_make_not as make_not, ast_negate as negate, ast_var_clause as var_clause, bms_add_member, concat,
@@ -566,10 +555,7 @@ pub fn set_generated_variables(a0: u64, a1: u64) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn numeric_out<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
-        let result: *mut PgNode = pg::numeric_out(read::const_value(planner_node(&a0.as_ptr())))?;
-        unsafe { sift_pg_base::pg::planner::live(result) }
-    })
+    switch_live!(memory, pg::numeric_out(read::const_value(planner_node(&a0.as_ptr()))))
 }
 pub fn relabel_argument(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(child!(a0, RelabelType, arg).as_ptr() as u64)

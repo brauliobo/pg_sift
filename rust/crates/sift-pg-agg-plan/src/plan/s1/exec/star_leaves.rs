@@ -1,5 +1,5 @@
 use super::*;
-use crate::pg::{NodeOpt, node_ptr, opt_abi};
+use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::fields::{Child, child, field, required, typed, write_fields};
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::pack;
@@ -260,7 +260,7 @@ pub fn intersect_pushes(
                     a3,
                     a4,
                     a5,
-                    PgRef::from_raw(node_ptr(i2 as u64)),
+                    super::super::ast::node_u64(i2 as u64),
                 )
             })
         }

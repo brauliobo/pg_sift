@@ -237,19 +237,21 @@ pub fn star_lazy_rewrite_ios_expr<'pg>(memory: McxtRef<'pg>, a0: u64, a1: u64) -
 }
 pub fn starlazy_spec_fields<'pg>(lazy: NodeOpt<'pg>) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
     let p = lazy_scan(lazy)?;
-    let [a, b, c] = [p.cx.cast(), core::ptr::from_mut(&mut p.spec).cast(), core::ptr::from_mut(&mut p.rd).cast()]
-        .map(|ptr| unsafe { PgRef::from_raw(ptr) });
+    let [a, b, c] = super::super::opt_nodes!(
+        p.cx.cast(),
+        core::ptr::from_mut(&mut p.spec).cast(),
+        core::ptr::from_mut(&mut p.rd).cast(),
+    );
     Ok((a, b, c))
 }
 pub fn starlazy_memo_cap_fields<'pg>(lazy: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 4], SiftError> {
     let p = lazy_scan(lazy)?;
-    Ok([
+    Ok(super::super::opt_nodes!(
         core::ptr::from_mut(&mut p.memo_arena_used).cast(),
         core::ptr::from_mut(&mut p.memo_cap).cast(),
         core::ptr::from_mut(&mut p.memo_used).cast(),
         core::ptr::from_mut(&mut p.memo_arena).cast(),
-    ]
-    .map(|ptr| unsafe { PgRef::from_raw(ptr) }))
+    ))
 }
 pub fn cell_flags(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     Ok(lazy::cell_flags(a0, a1)?)
@@ -263,22 +265,20 @@ pub fn copy_tid(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(), SiftError> {
 }
 pub fn starlazy_idx_col_fields<'pg>(lazy: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 4], SiftError> {
     let p = lazy_scan(lazy)?;
-    Ok(unsafe {
-        [
-            PgRef::from_raw(core::ptr::from_mut(&mut p.pay_attnum).cast()),
-            PgRef::from_raw(core::ptr::from_mut(&mut p.idx_col).cast()),
-            PgRef::from_raw(core::ptr::from_mut(&mut p.key_eq_proc).cast()),
-            PgRef::from_raw(core::ptr::from_mut(&mut p.const_skey).cast()),
-        ]
-    })
+    Ok(super::super::opt_nodes!(
+        core::ptr::from_mut(&mut p.pay_attnum).cast(),
+        core::ptr::from_mut(&mut p.idx_col).cast(),
+        core::ptr::from_mut(&mut p.key_eq_proc).cast(),
+        core::ptr::from_mut(&mut p.const_skey).cast(),
+    ))
 }
 pub fn lazy_probe_state<'pg>(lazy: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 3], SiftError> {
     let p = lazy_scan(lazy)?;
-    Ok([p.probe_cx.cast(), p.snapshot.cast(), p.index.cast()].map(|ptr| unsafe { PgRef::from_raw(ptr) }))
+    Ok(super::super::opt_nodes!(p.probe_cx.cast(), p.snapshot.cast(), p.index.cast()))
 }
 pub fn lazy_slot_state<'pg>(lazy: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 4], SiftError> {
     let p = lazy_scan(lazy)?;
-    Ok([p.econtext.cast(), p.slot.cast(), p.best_slot.cast(), p.qual.cast()].map(|ptr| unsafe { PgRef::from_raw(ptr) }))
+    Ok(super::super::opt_nodes!(p.econtext.cast(), p.slot.cast(), p.best_slot.cast(), p.qual.cast()))
 }
 pub fn rescan(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, i1: i64) -> Result<(), SiftError> {
     lazy::rescan(a0, a1, a2, i1)?;

@@ -1,17 +1,9 @@
 use super::*;
 use crate::pg::NodeOpt;
 use crate::plan::join::pg::u64_p;
-use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRefOpt;
 pub fn fold_end(a0: HybShell<'_>, a1: u64, a3: u64, f: &mut [f64; 4]) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(
-        ap,
-        p = [a0.node().as_ptr(), crate::pg::node_ptr(a1), crate::pg::node_ptr(a3)],
-        u[1] = [7, 1],
-        i = [10, f[0] as i64]
-    );
-    op_e(operations::star_exec, 4, ap)?;
+    hyb_op(a0, 10, f[0] as i64, &[super::super::super::ast::node_u64(a1), super::super::super::ast::node_u64(a3)], &[7, 1])?;
     Ok(())
 }
 pub fn parallel_shape(
@@ -22,14 +14,7 @@ pub fn parallel_shape(
     a4: NodeOpt<'_>,
     f: &mut [f64; 4],
 ) -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(
-        ap,
-        p = [a0.node().as_ptr(), a1.as_ptr(), a2.as_ptr(), a3.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()),
-        u[1] = [8, 0],
-        i = [10]
-    );
-    let r = op_e(operations::star_exec, 4, ap)?;
+    let r = hyb_op(a0, 10, 0, &[a1, a2, a3, a4], &[8, 0])?;
     let g7 = snapshot::store_settings();
     *f = [
         r.rows,
@@ -49,12 +34,11 @@ pub fn parallel_initialize(
     i2: i64,
     f: &mut [f64; 4],
 ) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarExec::default();
+    let mut ap = operations::ApStarExec { rows: f[0], ..Default::default() };
     pack!(
         ap,
         p = [a0.node().as_ptr(), a1.as_ptr(), a2.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()),
         u[1] = [8, 1, a3, a5],
-        d = [f[0]],
         i = [10, i2]
     );
     Ok(op_e(operations::star_exec, 4, ap)?.action)
@@ -64,10 +48,9 @@ pub fn parallel_attach<'pg>(
     a2: NodeOpt<'pg>,
     a3: u64,
 ) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.node().as_ptr(), a2.as_ptr()], u[1] = [8, 3, a3], i = [10]);
-    let r = op_e(operations::star_exec, 4, ap)?;
-    Ok(unsafe { (PgRef::from_raw(r.state.cast()), PgRef::from_raw(r.input.cast())) })
+    let r = hyb_op(a0, 10, 0, &[a2], &[8, 3, a3])?;
+    let [s, i] = super::super::super::opt_nodes!(r.state.cast(), r.input.cast());
+    Ok((s, i))
 }
 pub fn fold_begin(
     a0: HybShell<'_>,
@@ -78,30 +61,27 @@ pub fn fold_begin(
     i2: i64,
     f: &mut [f64; 4],
 ) -> Result<[u64; 4], SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(
-        ap,
-        p = [u64_p(a0.node().as_ptr()), a1, a3, u64_p(a4.as_ptr()), a5, i2 as u64, 0].map(p_u64::<c_void>),
-        u[1] = [7, 0],
-        i = [10, f[0] as i64]
-    );
-    let r = op_e(operations::star_exec, 4, ap)?;
+    let r = hyb_op(
+        a0,
+        10,
+        f[0] as i64,
+        &[
+            super::super::super::ast::node_u64(a1),
+            super::super::super::ast::node_u64(a3),
+            a4,
+            super::super::super::ast::node_u64(a5),
+            super::super::super::ast::node_u64(i2 as u64),
+            None,
+        ],
+        &[7, 0],
+    )?;
     Ok([u64_p(r.state), u64_p(r.input), r.action, 0])
 }
 pub fn rank_begin(a0: HybShell<'_>, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.node().as_ptr(), p_u64::<PgNode>(a1).cast()], u[1] = [3, a3, a4], i = [10, a2 as i64]);
-    Ok(u64_p(op_e(operations::star_exec, 4, ap)?.state))
+    Ok(u64_p(hyb_op(a0, 10, a2 as i64, &[super::super::super::ast::node_u64(a1)], &[3, a3, a4])?.state))
 }
 pub fn parallel_end(a0: HybShell<'_>, a2: u64, a3: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(
-        ap,
-        p = [a0.node().as_ptr(), crate::pg::node_ptr(a2), a3.as_ptr()].map(|p| p.cast::<c_void>()),
-        u[1] = [8, 4],
-        i = [10]
-    );
-    let r = op_e(operations::star_exec, 4, ap)?;
+    let r = hyb_op(a0, 10, 0, &[super::super::super::ast::node_u64(a2), a3], &[8, 4])?;
     Ok((r.action, r.value))
 }
 pub fn parallel_launch(
@@ -163,14 +143,7 @@ pub fn fold_scored(
     Ok(())
 }
 pub fn or_rows_next(a0: HybShell<'_>, a2: NodeOpt<'_>, a3: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(
-        ap,
-        p = [a0.node().as_ptr(), a2.as_ptr(), a3.as_ptr()].map(|p| p.cast::<c_void>()),
-        u[1] = [8, 10, 4],
-        i = [10]
-    );
-    Ok(op_e(operations::star_exec, 4, ap)?.action)
+    Ok(hyb_op(a0, 10, 0, &[a2, a3], &[8, 10, 4])?.action)
 }
 pub fn parallel_bind(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> Result<(), SiftError> {
     let mut ap = operations::ApStarExec::default();
@@ -179,14 +152,7 @@ pub fn parallel_bind(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> Re
     Ok(())
 }
 pub fn or_rows_put(a0: HybShell<'_>, a2: NodeOpt<'_>, a3: NodeOpt<'_>) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(
-        ap,
-        p = [a0.node().as_ptr(), a2.as_ptr(), a3.as_ptr()].map(|p| p.cast::<c_void>()),
-        u[1] = [8, 10, 3],
-        i = [10]
-    );
-    op_e(operations::star_exec, 4, ap)?;
+    hyb_op(a0, 10, 0, &[a2, a3], &[8, 10, 3])?;
     Ok(())
 }
 pub fn plan_bind_bridge<'pg>(
@@ -235,22 +201,13 @@ pub fn plan_bind<'pg>(
     }
 }
 pub fn or_rows_end(a0: HybShell<'_>, a2: NodeOpt<'_>) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.node().as_ptr(), a2.as_ptr()], u[1] = [8, 10, 5], i = [10]);
-    op_e(operations::star_exec, 4, ap)?;
+    hyb_op(a0, 10, 0, &[a2], &[8, 10, 5])?;
     Ok(())
 }
 pub fn rank_next(a0: HybShell<'_>, a1: NodeOpt<'_>, f: &mut [f64; 4]) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-    let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(ap, p = [a0.node().as_ptr(), a1.as_ptr()], u[1] = [8, 9], u[4] = [1], i = [10]);
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1] = r.value;
-        f[0] = r.rows;
-        r.action
-    };
-    Ok((out[0], out[1]))
+    let r = hyb_op(a0, 10, 0, &[a1], &[8, 9, 0, 1])?;
+    f[0] = r.rows;
+    Ok((r.action, r.value))
 }
 pub fn group_free(a2: u64) -> Result<(), SiftError> {
     unsafe { crate::plan::group::driver::lifecycle::group_free_run(&mut *crate::pg::node_ptr(a2).cast()) }?;

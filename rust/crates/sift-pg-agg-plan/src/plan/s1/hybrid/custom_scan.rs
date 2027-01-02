@@ -10,7 +10,7 @@ use crate::plan::s1::{RelationKind, ScanRelation};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::McxtRef;
 use sift_pg_sys::pg as pg_type;
 pub fn is_score_expr(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     let mut im = false;
@@ -23,10 +23,10 @@ pub fn target_member(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError>
     Ok(u64::from(!ap.is_null()))
 }
 pub fn copy<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
+    super::super::switch_live!(memory, {
         let mut list = unsafe { PgListRef::from_raw(a0.as_ptr().cast()) };
         crate::plan::host::inlines::sift_agg_tlist_add(&mut list, crate::plan::pb::pg_copy_ref(a1)?)?;
-        unsafe { sift_pg_base::pg::planner::live(list.as_ptr()) }
+        Ok(list.as_ptr().cast())
     })
 }
 pub fn planner_settings(
@@ -206,7 +206,7 @@ pub fn hyb_plan_copy<'pg>(
     a4: NodeOpt<'_>,
     a5: u64,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
+    super::super::switch_live!(memory, {
         let s = pg::ast_copy(a0.as_ptr())?;
         let op = crate::pg::tagged(a1).and_then(|n| n.operator()).map(|(_, op)| op);
         let opno = op.map_or(0, |v| v.opno() as u64);
@@ -231,7 +231,7 @@ pub fn hyb_plan_copy<'pg>(
         let s_query = required::<pg_type::Query>(unsafe { PgRef::from_raw(s) })?;
         write_fields!(s_query, targetList = tl1.cast(), limitCount = u2p(a5).cast());
         set_fields!(Child::node_opt(s_query.jointree()).as_ptr(), FromExpr, quals = mq.cast());
-        unsafe { sift_pg_base::pg::planner::live(sa) }
+        Ok(sa)
     })
 }
 pub fn ands_explicit(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(), SiftError> {
@@ -269,7 +269,7 @@ pub fn make_or_copy<'pg>(
     a2: NodeOpt<'_>,
     scan_rel: Option<u64>,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
+    super::super::switch_live!(memory, {
         let ls = a2.as_ptr();
         let ints = list_node(ls.cast(), 0);
         let cs = pg::make_or_copy(22, core::ptr::null_mut())?;
@@ -298,7 +298,7 @@ pub fn make_or_copy<'pg>(
         let r1 = pg::append_oid(roids, crate::plan::host::client::list_int(planner_ints(&(ints as *mut PgNode)), 0))?;
         let r2 = pg::append_oid(r1, crate::plan::host::client::list_int(planner_ints(&(ints as *mut PgNode)), 1))?;
         write_fields!(glob_planner_global, relationOids = r2.cast());
-        unsafe { sift_pg_base::pg::planner::live(cs) }
+        Ok(cs)
     })
 }
 pub fn add_aggregate_path(

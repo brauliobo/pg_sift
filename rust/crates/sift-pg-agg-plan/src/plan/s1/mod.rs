@@ -28,6 +28,25 @@ pub(crate) fn op_e<T: operations::ApAction>(
     op(&mut a)?;
     Ok(a)
 }
+#[cfg(feature = "host-pg")]
+pub(super) fn star_plan_op(
+    sub: u64,
+    ptrs: [crate::pg::NodeOpt<'_>; 5],
+    u: [u64; 2],
+    kind: i64,
+) -> Result<operations::ApStarPlan, SiftError> {
+    use sift_pg_base::pg::borrow::PgRefOpt;
+    let mut ap = operations::ApStarPlan::default();
+    ap.plan = ptrs[0].as_ptr().cast();
+    ap.input = ptrs[1].as_ptr().cast();
+    ap.expression = ptrs[2].as_ptr().cast();
+    ap.target = ptrs[3].as_ptr().cast();
+    ap.relation = ptrs[4].as_ptr().cast();
+    ap.value = u[0];
+    ap.flags = u[1];
+    ap.kind = kind;
+    op_d(sub, ap)
+}
 
 #[derive(Debug)]
 pub struct ScanRelation(core::ptr::NonNull<sift_abi::HostRel>);
@@ -51,6 +70,27 @@ enum RelationKind {
     Table,
     Any,
 }
+#[cfg(feature = "host-pg")]
+macro_rules! switch_live {
+    ($memory:expr, $body:expr) => {{
+        use sift_pg_base::pg::McxtOps;
+        $memory.switch(|| {
+            let res: Result<*mut sift_abi::PgNode, sift_host::SiftError> = $body;
+            let node = res?;
+            unsafe { sift_pg_base::pg::planner::live(node) }
+        })
+    }};
+}
+#[cfg(feature = "host-pg")]
+pub(super) use switch_live;
+#[cfg(feature = "host-pg")]
+macro_rules! opt_nodes {
+    ($($ptr:expr),+ $(,)?) => {
+        [$($ptr),+].map(|ptr| unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ptr) })
+    };
+}
+#[cfg(feature = "host-pg")]
+pub(super) use opt_nodes;
 #[cfg(feature = "host-pg")]
 pub(crate) fn init_node<'pg, T: sift_pg_base::pg::nodes::PgNodeType>(
     tag: u64,

@@ -9,7 +9,7 @@ use crate::plan::host::{inspect, operations, pg, snapshot};
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::McxtRef;
 use sift_pg_sys::pg as pg_type;
 pub fn set_op(a0: NodeOpt<'_>, a1: u64) -> Result<(), SiftError> {
     set_fields!(a0.as_ptr(), OpExpr, opno = (a1) as _, opfuncid = 0);
@@ -204,10 +204,9 @@ pub fn lookup_operator<'pg>(
     a0: NodeOpt<'_>,
     a1: NodeOpt<'_>,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
+    super::super::switch_live!(memory, {
         let oa = pg::lookup_operator(3802, 25, 1, c"->".as_ptr() as *mut PgNode)?;
-        let result: *mut PgNode = pg::make_op(oa, 3802, 0, a0.as_ptr(), a1.as_ptr(), 0, 0, 0)?;
-        unsafe { sift_pg_base::pg::planner::live(result) }
+        pg::make_op(oa, 3802, 0, a0.as_ptr(), a1.as_ptr(), 0, 0, 0)
     })
 }
 pub fn jsonb_list_ptr(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
@@ -285,10 +284,9 @@ pub fn aggrel_relid_fields(rel: &CSiftAggRel) -> Result<(u64, u64, u64, u64), Si
     Ok((out[0], out[1], out[2], out[3]))
 }
 pub fn duplicate_n<'pg>(memory: McxtRef<'pg>, bytes: &[u8]) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
+    super::super::switch_live!(memory, {
         let s = pg::duplicate_n(bytes.as_ptr().cast(), bytes.len() as u64)?;
-        let result: *mut PgNode = pg::make_string(s, 0)?;
-        unsafe { sift_pg_base::pg::planner::live(result) }
+        pg::make_string(s, 0)
     })
 }
 pub fn text_cstring(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
@@ -418,8 +416,5 @@ pub fn coll_det(a0: u64) -> Result<u64, SiftError> {
 }
 pub(crate) use pg::json_datum;
 pub fn text_with_len<'pg>(memory: McxtRef<'pg>, bytes: &[u8]) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
-        let result: *mut PgNode = pg::text_with_len(bytes.as_ptr().cast_mut().cast(), bytes.len() as i64)?;
-        unsafe { sift_pg_base::pg::planner::live(result) }
-    })
+    super::super::switch_live!(memory, pg::text_with_len(bytes.as_ptr().cast_mut().cast(), bytes.len() as i64))
 }

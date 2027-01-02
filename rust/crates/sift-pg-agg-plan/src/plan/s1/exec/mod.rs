@@ -96,15 +96,13 @@ pub fn osa_hold(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(), SiftError> {
     gen_agg(a1)?.nsid = 0;
     Ok(())
 }
-pub fn copy_transition_value(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<u64, SiftError> {
+fn build_step(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, u: [u64; 3], i: [i64; 2]) -> Result<u64, SiftError> {
     let mut ap = operations::ApStarBuild::default();
-    pack!(
-        ap,
-        p = [a0.as_ptr(), a1.as_ptr(), crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()),
-        u[1] = [a2, 0, 0],
-        i = [0, 0]
-    );
+    pack!(ap, p = [a0.as_ptr(), a1.as_ptr(), crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()), u[1] = u, i = i);
     Ok(op_e(operations::star_build, 1, ap)?.action)
+}
+pub fn copy_transition_value(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<u64, SiftError> {
+    build_step(a0, a1, a2, [a2, 0, 0], [0, 0])
 }
 pub fn reset_mode_table(a0: NodeOpt<'_>) -> Result<(), SiftError> {
     if let Some(md) = gen_agg(a0)?.clear_mode_and_sort()? {
@@ -119,36 +117,15 @@ pub fn open_mode_table(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64) -> Re
     Ok(())
 }
 pub fn set_transition_argument(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(
-        ap,
-        p = [a0.as_ptr(), a1.as_ptr(), crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()),
-        u[1] = [a2, a3, a4],
-        i = [1, 0]
-    );
-    op_e(operations::star_build, 1, ap)?;
+    build_step(a0, a1, a2, [a2, a3, a4], [1, 0])?;
     Ok(())
 }
 pub fn call_transition(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a5: u64) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(
-        ap,
-        p = [a0.as_ptr(), a1.as_ptr(), crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()),
-        u[1] = [a2, 0, 0],
-        i = [2, a5 as i64]
-    );
-    op_e(operations::star_build, 1, ap)?;
+    build_step(a0, a1, a2, [a2, 0, 0], [2, a5 as i64])?;
     Ok(())
 }
 pub fn call_combine(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64, a4: u64, a5: u64) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(
-        ap,
-        p = [a0.as_ptr(), a1.as_ptr(), crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()),
-        u[1] = [a3, a4, a4],
-        i = [3, a5 as i64]
-    );
-    op_e(operations::star_build, 1, ap)?;
+    build_step(a0, a1, a2, [a3, a4, a4], [3, a5 as i64])?;
     Ok(())
 }
 pub fn begin_final_call(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<(u64, u64, u64), SiftError> {
@@ -228,8 +205,15 @@ pub fn sort_properties(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftErro
     let ao = rf_aggref.and_then(|v| Child::node_opt(v.aggorder())).as_ptr() as u64;
     let mut pd = false;
     let w = fnoid == 3984 && varies; // F_MODE == 3984
-    let pc = varies && unsafe { pg_try_call(|| sift_agg_pct_cont_of(rf.cast(), (&raw mut pd).cast())) }?;
-    let pdisc = !pc && varies && unsafe { pg_try_call(|| sift_agg_pct_disc_of(rf.cast(), (&raw mut pd).cast())) }?;
+    let (pc, pdisc) = if varies {
+        unsafe {
+            let pc = pg_try_call(|| sift_agg_pct_cont_of(rf.cast(), (&raw mut pd).cast()))?;
+            let pdisc = !pc && pg_try_call(|| sift_agg_pct_disc_of(rf.cast(), (&raw mut pd).cast()))?;
+            (pc, pdisc)
+        }
+    } else {
+        (false, false)
+    };
     let cut = if pc || pdisc || dist != 0 {
         0
     } else {
