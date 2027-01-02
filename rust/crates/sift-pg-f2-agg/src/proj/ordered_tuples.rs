@@ -227,8 +227,7 @@ pub(crate) fn sift_f2as_pg_ord_form_tuple(
             returned_values(state, slot, &mut vals, &mut nulls)?;
             (&vals[..], &nulls[..])
         } else {
-            let nret = state.nret.get().max(0) as usize;
-            let n = nret.min(vals_in.len()).min(vals.len());
+            let n = vals_in.len().min(vals.len());
             for (dst, &v) in vals[..n].iter_mut().zip(&vals_in[..n]) {
                 *dst = v as usize;
             }
