@@ -326,27 +326,27 @@ fn search_listed(
 ) -> Result<(), SiftError> {
     let mut keys: Vec<u64> = tids.iter().copied().map(key_of).collect();
 
-    // SAFETY: the index is open, and everything that is made here lives in `cx` until the end of the search.
-    unsafe {
+    let bridge = unsafe {
         let bridge = sift_tidbridge_create(cx.as_ptr(), (args.flags as usize) * 1024, SIFT_TBR_EXACT);
         keys.iter().for_each(|&key| sift_tidbridge_add_tid(bridge, key));
         sift_tidbridge_finalize(bridge);
-        keys.sort_unstable();
-        let state = crate::dispatch::eval::eval_state_open_dir(index, Some(cx), None)?;
-        let found = (|| {
-            let query = ptr::from_mut(state.query(&args.query)).cast();
-            let plan = bind_plan(state, &[&*query], SIFT_BIND_SCORE, None, None)?;
-            sift_plan_set_tidbridge(plan, bridge.cast::<CSiftTidBridge>().as_ref());
-            let listed = ptr::from_ref(&keys).cast_mut().cast();
-            let mut rank =
-                rank_begin(plan, args.limit, crate::count::Verifier { callback: Some(row_is_listed), arg: listed })?;
-            let ranked = put_ranked(&mut rank, args.limit, rows);
-            rank_end(rank);
-            ranked
-        })();
-        sift_state_close(state);
-        found
-    }
+        bridge
+    };
+    keys.sort_unstable();
+    let state = crate::dispatch::eval::eval_state_open_dir(index, Some(cx), None)?;
+    let found = (|| {
+        let query = ptr::from_mut(state.query(&args.query)).cast();
+        let plan = bind_plan(state, &[unsafe { &*query }], SIFT_BIND_SCORE, None, None)?;
+        sift_plan_set_tidbridge(plan, unsafe { bridge.cast::<CSiftTidBridge>().as_ref() });
+        let listed = ptr::from_ref(&keys).cast_mut().cast();
+        let mut rank =
+            rank_begin(plan, args.limit, crate::count::Verifier { callback: Some(row_is_listed), arg: listed })?;
+        let ranked = put_ranked(&mut rank, args.limit, rows);
+        rank_end(rank);
+        ranked
+    })();
+    unsafe { sift_state_close(state) };
+    found
 }
 
 /// # Safety

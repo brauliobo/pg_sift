@@ -190,49 +190,45 @@ impl<'r, 'p: 'r> CurHost for FfiCurHost<'r, 'p> {
         unsafe { CurRef((&*id.0.as_ptr()).children()[idx].0) }
     }
     fn gr_locate_and_decode(&mut self, mut id: Self::Id, target: u32) -> Result<bool, SiftError> {
-        unsafe {
-            let c = id.write();
-            if c.state == 2 {
-                return Ok(false);
-            }
-            if c.state == 1 && c.g.gid >= target {
-                return Ok(true);
-            }
-            let Some((i, entry)) = c.locate_gr(target)? else {
-                return Ok(cur_ended(c));
-            };
-            let gr = &mut c.u.gr;
-            gr.i = i;
-            gr.current = entry;
-            let len = entry.length(gr)?;
-            let payload = if let Some(stream) = c.stream.get_mut() {
-                let (st, mut host) = stream.parts();
-                st.read_group_payload(&mut host, entry.lo, len)?
-            } else {
-                &gr.payload()[entry.lo as usize..entry.hi as usize]
-            };
-            let dst = c.buf.bytes();
-            let group = entry.decode(payload, dst)?;
-            Ok(cur_found(c, group))
+        let c = id.write();
+        if c.state == 2 {
+            return Ok(false);
         }
+        if c.state == 1 && c.g.gid >= target {
+            return Ok(true);
+        }
+        let Some((i, entry)) = c.locate_gr(target)? else {
+            return Ok(cur_ended(c));
+        };
+        let gr = unsafe { &mut c.u.gr };
+        gr.i = i;
+        gr.current = entry;
+        let len = entry.length(gr)?;
+        let payload = if let Some(stream) = c.stream.get_mut() {
+            let (st, mut host) = stream.parts();
+            st.read_group_payload(&mut host, entry.lo, len)?
+        } else {
+            &gr.payload()[entry.lo as usize..entry.hi as usize]
+        };
+        let dst = c.buf.bytes();
+        let group = entry.decode(payload, dst)?;
+        Ok(cur_found(c, group))
     }
     fn gr_peek_gid(&mut self, mut id: Self::Id, target: u32) -> Result<u32, SiftError> {
-        unsafe {
-            let c = id.write();
-            if c.state == 2 {
-                return Ok(u32::MAX);
-            }
-            if c.state == 1 && c.g.gid >= target {
-                c.u.gr.peek = c.u.gr.current;
-                return Ok(c.g.gid);
-            }
-            let Some((_, entry)) = c.locate_gr(target)? else {
-                cur_ended(c);
-                return Ok(u32::MAX);
-            };
-            c.u.gr.peek = entry;
-            Ok(entry.key >> 8)
+        let c = id.write();
+        if c.state == 2 {
+            return Ok(u32::MAX);
         }
+        if c.state == 1 && c.g.gid >= target {
+            unsafe { c.u.gr.peek = c.u.gr.current };
+            return Ok(c.g.gid);
+        }
+        let Some((_, entry)) = c.locate_gr(target)? else {
+            cur_ended(c);
+            return Ok(u32::MAX);
+        };
+        c.u.gr.peek = entry;
+        Ok(entry.key >> 8)
     }
     fn gr_peek_pages(&mut self, id: Self::Id) -> Result<Option<GroupPages>, SiftError> {
         peek_pages(id.read())

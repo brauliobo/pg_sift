@@ -206,24 +206,21 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
-        // SAFETY: `rs_ptr` was created by `sift_rs_bm25a_fb_begin`; drop the borrow before
-        // `bm25a_cscan_exec_leaf_try` re-enters via the trampolines, and `node` / `slot_out` are valid.
-        unsafe {
-            let handles = (*rs_ptr.cast::<FbScanState<'_>>()).pg_handles.0.as_ptr();
-            let mut epq_active = false;
-            *slot_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                bm25a_cscan_exec_leaf_try(
-                    node.cast(),
-                    0,
-                    handles.cast(),
-                    fb_next_trampoline,
-                    fb_epq_trampoline,
-                    &mut epq_active,
-                    output,
-                    eb,
-                )
-            })?;
-        }
+        let handles = unsafe { (*rs_ptr.cast::<FbScanState<'_>>()).pg_handles.0.as_ptr() };
+        let mut epq_active = false;
+        let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            bm25a_cscan_exec_leaf_try(
+                node.cast(),
+                0,
+                handles.cast(),
+                fb_next_trampoline,
+                fb_epq_trampoline,
+                &mut epq_active,
+                output,
+                eb,
+            )
+        })?;
+        unsafe { *slot_out = out };
         Ok(())
     })
 }

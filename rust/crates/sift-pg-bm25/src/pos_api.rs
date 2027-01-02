@@ -67,29 +67,24 @@ pub(super) fn post_positions_rs(
     rank: u32,
     out: &mut SiftPosBuf,
 ) -> Result<(), SiftError> {
-    // SAFETY: `c` is a valid posting cursor and `out` is a valid `SiftPosBuf`.
-    unsafe {
-        let cursor = &mut *c;
-        if cursor.pos_cache.is_null() {
-            cursor.pos_cache = Box::into_raw(sift_rs_pos_cache_new());
-            rs_register_drop(crate::host::context_ptr(cursor.mcxt), cursor.pos_cache.cast(), pos_cache_drop_void);
-        }
-        let cache = &mut *cursor.pos_cache;
-        let out_ref = &mut *out;
-        let meta = cursor.position_meta();
-        let inline = (!cursor.info.inline_pos.is_null())
-            .then(|| crate::guard::opt_slice(cursor.info.inline_pos, cursor.info.pos_len as usize));
-        let mut host = PosCursorHost(cursor);
-        sift_rs_pos_get(cache, &mut host, meta, inline, rank, |n, tmp| {
-            if n > out_ref.cap {
-                sift_posbuf_grow(out_ref, n);
-            }
-            out_ref.n = n;
-            if !tmp.is_empty() {
-                crate::guard::opt_slice_mut(out_ref.v, n as usize).copy_from_slice(tmp);
-            }
-        })
+    if c.pos_cache.is_null() {
+        c.pos_cache = Box::into_raw(sift_rs_pos_cache_new());
+        unsafe { rs_register_drop(crate::host::context_ptr(c.mcxt), c.pos_cache.cast(), pos_cache_drop_void) };
     }
+    let cache = unsafe { &mut *c.pos_cache };
+    let meta = c.position_meta();
+    let inline = (!c.info.inline_pos.is_null())
+        .then(|| unsafe { crate::guard::opt_slice(c.info.inline_pos, c.info.pos_len as usize) });
+    let mut host = PosCursorHost(c);
+    sift_rs_pos_get(cache, &mut host, meta, inline, rank, |n, tmp| {
+        if n > out.cap {
+            sift_posbuf_grow(out, n);
+        }
+        out.n = n;
+        if !tmp.is_empty() {
+            unsafe { crate::guard::opt_slice_mut(out.v, n as usize) }.copy_from_slice(tmp);
+        }
+    })
 }
 
 pub unsafe extern "C" fn sift_post_positions(c: *mut SiftPostingCursor, rank: u32, out: *mut SiftPosBuf) {

@@ -628,24 +628,21 @@ fn finish_walk(stmt: PlanStmt<'_>, plan: Option<PlanNode<'_>>, scans: bool) -> R
         tie_node(stmt, plan)?;
     }
     let ch = host::children(plan.as_ptr().cast());
-    // SAFETY: child plan nodes belong to the live `PlannedStmt`.
-    unsafe {
-        finish_walk(stmt, PlanNode::from_raw(ch.left.cast()), scans)?;
-        finish_walk(stmt, PlanNode::from_raw(ch.right.cast()), scans)?;
-        match pi.tag {
-            NT_APPEND | NT_MERGEAPPEND => {
-                for sub in PlanList::from_raw(pi.extra.cast()).iter() {
-                    finish_walk(stmt, sub, scans)?;
-                }
+    finish_walk(stmt, unsafe { PlanNode::from_raw(ch.left.cast()) }, scans)?;
+    finish_walk(stmt, unsafe { PlanNode::from_raw(ch.right.cast()) }, scans)?;
+    match pi.tag {
+        NT_APPEND | NT_MERGEAPPEND => {
+            for sub in unsafe { PlanList::from_raw(pi.extra.cast()) }.iter() {
+                finish_walk(stmt, sub, scans)?;
             }
-            NT_SUBQUERYSCAN => finish_walk(stmt, PlanNode::from_raw(pi.extra.cast()), scans)?,
-            NT_CUSTOMSCAN => {
-                for sub in PlanList::from_raw(pi.lists.cast()).iter() {
-                    finish_walk(stmt, sub, scans)?;
-                }
-            }
-            _ => {}
         }
+        NT_SUBQUERYSCAN => finish_walk(stmt, unsafe { PlanNode::from_raw(pi.extra.cast()) }, scans)?,
+        NT_CUSTOMSCAN => {
+            for sub in unsafe { PlanList::from_raw(pi.lists.cast()) }.iter() {
+                finish_walk(stmt, sub, scans)?;
+            }
+        }
+        _ => {}
     }
     Ok(())
 }

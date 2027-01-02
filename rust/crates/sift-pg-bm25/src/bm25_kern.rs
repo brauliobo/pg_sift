@@ -350,21 +350,22 @@ pub(crate) unsafe extern "C" fn prune_gt_scalar_rs(
 ) -> c_int {
     let mut n = 0i32;
     let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
-    unsafe {
-        for word in 0..nwords {
-            let mut m = *cand.add(word);
-            let mut keep = m;
-            while m != 0 {
-                let bit = m.trailing_zeros() as usize;
-                if *scores.add(word * 64 + bit) > thr {
-                    n += 1;
-                } else {
-                    keep &= !(1u64 << bit);
-                }
-                m &= m - 1;
+    let (cand_sl, scores_sl) = unsafe {
+        (sift_pg_base::guard::opt_slice_mut(cand, nwords), sift_pg_base::guard::opt_slice(scores, nwords * 64))
+    };
+    for (word, slot) in cand_sl.iter_mut().enumerate() {
+        let mut m = *slot;
+        let mut keep = m;
+        while m != 0 {
+            let bit = m.trailing_zeros() as usize;
+            if scores_sl[word * 64 + bit] > thr {
+                n += 1;
+            } else {
+                keep &= !(1u64 << bit);
             }
-            *cand.add(word) = keep;
+            m &= m - 1;
         }
+        *slot = keep;
     }
     n
 }
@@ -417,28 +418,32 @@ pub(crate) unsafe extern "C" fn attr_mask_scalar_rs(
     }
     let wbits = width as u32;
     let lim = (1u64 << wbits) - 1;
-    unsafe {
-        let codes = &*c;
-        let len1 = codes.hi1.wrapping_sub(codes.lo1);
-        let len2 = codes.hi2.wrapping_sub(codes.lo2);
-        let nslots_u = nslots.max(0) as usize;
-        for w in 0..nslots_u.div_ceil(64) {
-            let mut pass = !0u64;
-            for i in 0..64.min(nslots_u - w * 64) {
-                let bit = ((w * 64 + i) as u64) * u64::from(wbits);
-                let raw = ld64(sift_pg_base::guard::opt_slice(row.add((bit >> 3) as usize), 8));
-                let code = (raw >> (bit & 7)) & lim;
-                let ok = if !codes.table.is_null() {
-                    *codes.table.add(code.min(codes.unk) as usize) != 0
-                } else {
-                    code.wrapping_sub(codes.lo1) <= len1 || code.wrapping_sub(codes.lo2) <= len2
-                };
-                if !ok && code != codes.unk {
-                    pass &= !(1u64 << i);
-                }
+    let codes = unsafe { &*c };
+    let len1 = codes.hi1.wrapping_sub(codes.lo1);
+    let len2 = codes.hi2.wrapping_sub(codes.lo2);
+    let nslots_u = nslots.max(0) as usize;
+    let mask_sl = unsafe { sift_pg_base::guard::opt_slice_mut(mask, nslots_u.div_ceil(64)) };
+    let table_sl = if !codes.table.is_null() {
+        Some(unsafe { sift_pg_base::guard::opt_slice(codes.table, (codes.unk as usize) + 1) })
+    } else {
+        None
+    };
+    for (w, mslot) in mask_sl.iter_mut().enumerate() {
+        let mut pass = !0u64;
+        for i in 0..64.min(nslots_u - w * 64) {
+            let bit = ((w * 64 + i) as u64) * u64::from(wbits);
+            let raw = ld64(unsafe { sift_pg_base::guard::opt_slice(row.add((bit >> 3) as usize), 8) });
+            let code = (raw >> (bit & 7)) & lim;
+            let ok = if let Some(tbl) = table_sl {
+                tbl[code.min(codes.unk) as usize] != 0
+            } else {
+                code.wrapping_sub(codes.lo1) <= len1 || code.wrapping_sub(codes.lo2) <= len2
+            };
+            if !ok && code != codes.unk {
+                pass &= !(1u64 << i);
             }
-            *mask.add(w) &= pass;
         }
+        *mslot &= pass;
     }
 }
 const BM25_TABLE_SCALAR: SiftBm25Kernels = SiftBm25Kernels {

@@ -23,36 +23,34 @@ pub fn sift_rs_r3_segw_begin<'cx>(
     positions: bool,
     budget: usize,
 ) -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
-    unsafe {
-        let mcxt = Some(mcxt);
-        let _old_mcxt = crate::dispatch::switch_context(mcxt);
-        let res = (|| -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
-            let w = CSiftSegmentWriter::allocate(mcxt)?;
-            w.wt = wt.as_ptr();
-            w.seg_gen = seg_gen;
-            w.fmt = write_segfmt(seg_wt_bm25_f21(Some(wt)));
-            w.mcxt = mcxt;
-            w.rf = *rf;
-            w.positions = positions;
-            w.pool.budget = crate::runs::entry::merge_writer_bytes(budget);
-            w.sw = seg_sw_begin(wt.as_ptr(), seg_gen)?;
-            let offmask = zero_slots(mcxt, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS)?;
-            w.slotcap = SIFT_MAX_OFFSET as u32;
-            w.slots = Some(DocSlots { offmask, dl: zero_slots(mcxt, w.slotcap as usize)?, fdl: &mut [] });
-            w.pool.used = OFFMASK_BYTES + slot_bytes(w, w.slotcap);
-            w.sbdir = Some(RunSpool::pooled(&mut w.pool)?);
-            if w.fmt >= SIFT_SEGFMT_LIVEROWS {
-                let live_budget = w.pool.budget / 16;
-                w.pool.budget -= live_budget;
-                w.liverows = Some(RunSpool::local(live_budget)?);
-                w.reg = Some(RunSpool::pooled(&mut w.pool)?);
-            }
-            w.termlen = -1;
-            Ok(w)
-        })();
-        drop(_old_mcxt);
-        res
-    }
+    let mcxt = Some(mcxt);
+    let _old_mcxt = crate::dispatch::switch_context(mcxt);
+    let res = (|| -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
+        let w = CSiftSegmentWriter::allocate(mcxt)?;
+        w.wt = wt.as_ptr();
+        w.seg_gen = seg_gen;
+        w.fmt = write_segfmt(seg_wt_bm25_f21(Some(wt)));
+        w.mcxt = mcxt;
+        w.rf = *rf;
+        w.positions = positions;
+        w.pool.budget = crate::runs::entry::merge_writer_bytes(budget);
+        w.sw = unsafe { seg_sw_begin(wt.as_ptr(), seg_gen)? };
+        let offmask = zero_slots(mcxt, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS)?;
+        w.slotcap = SIFT_MAX_OFFSET as u32;
+        w.slots = Some(DocSlots { offmask, dl: zero_slots(mcxt, w.slotcap as usize)?, fdl: &mut [] });
+        w.pool.used = OFFMASK_BYTES + slot_bytes(w, w.slotcap);
+        w.sbdir = Some(RunSpool::pooled(&mut w.pool)?);
+        if w.fmt >= SIFT_SEGFMT_LIVEROWS {
+            let live_budget = w.pool.budget / 16;
+            w.pool.budget -= live_budget;
+            w.liverows = Some(RunSpool::local(live_budget)?);
+            w.reg = Some(RunSpool::pooled(&mut w.pool)?);
+        }
+        w.termlen = -1;
+        Ok(w)
+    })();
+    drop(_old_mcxt);
+    res
 }
 pub fn sift_rs_r3_segw_fields(w: &mut CSiftSegmentWriter<'_>, nfields: c_int) -> Result<(), SiftError> {
     let _old_mcxt = crate::dispatch::switch_context(w.mcxt);

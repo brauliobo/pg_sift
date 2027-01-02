@@ -393,13 +393,13 @@ pub(crate) fn build_scan(
     use_parallel: bool,
     progress: bool,
 ) -> Result<f64, SiftError> {
+    let mut reltuples = 0.0f64;
+    let shared = bs
+        .shared
+        .filter(|_| use_parallel)
+        .map_or(ptr::null_mut(), |s| core::ptr::from_ref(s).cast_mut().cast::<core::ffi::c_void>());
     unsafe {
-        let mut reltuples = 0.0f64;
-        let shared = bs
-            .shared
-            .filter(|_| use_parallel)
-            .map_or(ptr::null_mut(), |s| core::ptr::from_ref(s).cast_mut().cast::<core::ffi::c_void>());
-        (host_result!(bm25a_build_table_scan_try(
+        host_result!(bm25a_build_table_scan_try(
             heap.as_ptr(),
             bs.index.as_ptr(),
             info.as_ptr(),
@@ -408,15 +408,15 @@ pub(crate) fn build_scan(
             table_scan_cb,
             core::ptr::from_mut(bs).cast(),
             &mut reltuples
-        )))?;
-        flush_page(bs)?;
-        bm25a_mem_sample();
-        if let Some(scan) = bs.scan.take() {
-            bm25a_mcxt_delete(Some(scan.context));
-        }
-        progress_docs(bs, true)?;
-        Ok(reltuples)
+        ))?;
     }
+    flush_page(bs)?;
+    bm25a_mem_sample();
+    if let Some(scan) = bs.scan.take() {
+        bm25a_mcxt_delete(Some(scan.context));
+    }
+    progress_docs(bs, true)?;
+    Ok(reltuples)
 }
 fn build_participant_minimum(index: &HostRel, unique: bool) -> Result<usize, SiftError> {
     let mut types = [0u32; SIFT_ATTR_MAXCOLS];
@@ -624,22 +624,20 @@ pub unsafe extern "C" fn sift_rs_bm25a_build_worker(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
-        unsafe {
-            use crate::index_access::requests::{BeginWorker, Request};
-            let a = BeginWorker { segment: seg.cast(), toc, ..Default::default() }.invoke()?;
-            let shared = BuildShare::joined(a.shared.cast::<BuildShare>().as_ref())?;
-            let work = build_worker_impl(
-                &*seg,
-                shared,
-                &mut *a.part.cast(),
-                &*a.heap,
-                &*a.index,
-                &*a.info,
-                a.worker_id as c_int,
-            );
-            let end = crate::index_access::guarded_call(|| crate::bm25::sift_par_worker_end(a.worker.cast()));
-            work?;
-            end
-        }
+        use crate::index_access::requests::{BeginWorker, Request};
+        let a = unsafe { BeginWorker { segment: seg.cast(), toc, ..Default::default() }.invoke()? };
+        let shared = BuildShare::joined(unsafe { a.shared.cast::<BuildShare>().as_ref() })?;
+        let work = build_worker_impl(
+            unsafe { &*seg },
+            shared,
+            unsafe { &mut *a.part.cast() },
+            unsafe { &*a.heap },
+            unsafe { &*a.index },
+            unsafe { &*a.info },
+            a.worker_id as c_int,
+        );
+        let end = crate::index_access::guarded_call(|| unsafe { crate::bm25::sift_par_worker_end(a.worker.cast()) });
+        work?;
+        end
     })
 }

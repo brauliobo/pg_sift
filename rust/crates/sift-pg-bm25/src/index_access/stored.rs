@@ -50,28 +50,25 @@ impl<'r> Stored<'r> {
     /// # Safety
     /// `value` must be a value of a type of variable length that lives for the lifetime of the result.
     pub(crate) fn of(value: &'r Varlena) -> Option<Self> {
-        // SAFETY: the caller passes a live value, and its header tells which of the forms it has.
-        unsafe {
-            let ptr = value.as_ptr().cast::<core::ffi::c_void>();
-            if !pg::VARATT_IS_EXTERNAL(ptr) {
-                return Some(Self::inline(value));
+        let ptr = value.as_ptr().cast::<core::ffi::c_void>();
+        if !unsafe { pg::VARATT_IS_EXTERNAL(ptr) } {
+            return Some(Self::inline(value));
+        }
+        let pointer = unsafe { ptr.byte_add(pg::VARHDRSZ_EXTERNAL) };
+        match unsafe { pg::VARTAG_EXTERNAL(ptr) } {
+            vartag_external::VARTAG_INDIRECT => {
+                Self::of(unsafe { &*pointer.cast::<varatt_indirect>().read_unaligned().pointer.cast() })
             }
-            let pointer = ptr.byte_add(pg::VARHDRSZ_EXTERNAL);
-            match pg::VARTAG_EXTERNAL(ptr) {
-                vartag_external::VARTAG_INDIRECT => {
-                    Self::of(&*pointer.cast::<varatt_indirect>().read_unaligned().pointer.cast())
-                }
-                vartag_external::VARTAG_ONDISK => {
-                    let external = pointer.cast::<varatt_external>().read_unaligned();
-                    Some(Self::External(External {
-                        table: external.va_toastrelid,
-                        id: external.va_valueid,
-                        size: pg::toast_datum_size(pg::PointerGetDatum(value.as_ptr())),
-                        packing: Packing::of(value),
-                    }))
-                }
-                _ => None,
+            vartag_external::VARTAG_ONDISK => {
+                let external = unsafe { pointer.cast::<varatt_external>().read_unaligned() };
+                Some(Self::External(External {
+                    table: external.va_toastrelid,
+                    id: external.va_valueid,
+                    size: unsafe { pg::toast_datum_size(pg::PointerGetDatum(value.as_ptr())) },
+                    packing: Packing::of(value),
+                }))
             }
+            _ => None,
         }
     }
 

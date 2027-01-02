@@ -129,29 +129,31 @@ pub(crate) fn eval_state_open_dir<'a>(
     mcxt: Option<&'a HostMemCtx>,
     dir: Option<&SiftDirSnapshot>,
 ) -> Result<&'a mut CSiftIndexState, SiftError> {
+    let s = alloc_typed::<CSiftIndexState>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftIndexState>();
+    let _mcxt = crate::dispatch::switch_context(mcxt);
+    let dir_ptr = host_try(|| unsafe {
+        #[cfg(feature = "host-pg")]
+        if let Some(dir) = dir {
+            crate::bm25::sift_dir_copy(core::ptr::from_ref(dir).cast()).cast()
+        } else {
+            crate::bm25::sift_dir_read_memo(index.as_ptr())
+        }
+        #[cfg(not(feature = "host-pg"))]
+        if let Some(dir) = dir {
+            embed_dir_copy(core::ptr::from_ref(dir).cast())
+        } else {
+            embed_dir_read_memo(index.as_ptr())
+        }
+    })?;
+    let cfg = index_analyzer_config(index)?;
     unsafe {
-        let s = alloc_typed::<CSiftIndexState>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftIndexState>();
-        let _mcxt = crate::dispatch::switch_context(mcxt);
-        let dir_ptr = host_try(|| {
-            #[cfg(feature = "host-pg")]
-            if let Some(dir) = dir {
-                crate::bm25::sift_dir_copy(core::ptr::from_ref(dir).cast()).cast()
-            } else {
-                crate::bm25::sift_dir_read_memo(index.as_ptr())
-            }
-            #[cfg(not(feature = "host-pg"))]
-            if let Some(dir) = dir {
-                embed_dir_copy(core::ptr::from_ref(dir).cast())
-            } else {
-                embed_dir_read_memo(index.as_ptr())
-            }
-        })?;
-        let cfg = index_analyzer_config(index)?;
         pg_leaf!(crate::dispatch::Bm25Directory; i0: 6, p0: index.as_ptr(), p1: dir_ptr, u0: u64::from(cfg.hash))
             .try_call()?;
-        let analyzer = core::ptr::NonNull::from(analyzer_in(RsAnalyzer::open(cfg)?, mcxt));
-        let nsegs = crate::dispatch::live::pg_dir_segs(&*dir_ptr.cast()).len().max(1);
-        let priv_segs = alloc_typed::<*mut CSiftSegment>(mcxt, nsegs, true, false)?.as_mut_ptr().cast();
+    }
+    let analyzer = core::ptr::NonNull::from(analyzer_in(RsAnalyzer::open(cfg)?, mcxt));
+    let nsegs = crate::dispatch::live::pg_dir_segs(unsafe { &*dir_ptr.cast() }).len().max(1);
+    let priv_segs = alloc_typed::<*mut CSiftSegment>(mcxt, nsegs, true, false)?.as_mut_ptr().cast();
+    unsafe {
         s.write(CSiftIndexState {
             index: index.as_ptr(),
             mcxt: crate::host::pg_mcxt_current(),
@@ -164,23 +166,21 @@ pub(crate) fn eval_state_open_dir<'a>(
     }
 }
 pub(crate) fn eval_sr_prefetch_multi(ranges: &[EvalMultiRange<'_>]) -> Result<(), SiftError> {
-    unsafe {
-        for chunk in ranges.chunks(i32::MAX as usize) {
-            let ptr = chunk.as_ptr();
-            let take = chunk.len() as c_int;
-            host_try(|| {
-                #[cfg(feature = "host-pg")]
-                {
-                    let _ = crate::bm25::sift_sr_prefetch_multi(ptr.cast(), take);
-                }
-                #[cfg(not(feature = "host-pg"))]
-                {
-                    let _ = embed_sr_prefetch_multi(ptr, take);
-                }
-            })?;
-        }
-        Ok(())
+    for chunk in ranges.chunks(i32::MAX as usize) {
+        let ptr = chunk.as_ptr();
+        let take = chunk.len() as c_int;
+        host_try(|| unsafe {
+            #[cfg(feature = "host-pg")]
+            {
+                let _ = crate::bm25::sift_sr_prefetch_multi(ptr.cast(), take);
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                let _ = embed_sr_prefetch_multi(ptr, take);
+            }
+        })?;
     }
+    Ok(())
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn eval_vis_sb_mask(vis: &mut CSiftVis, sb: u32, allvis: &mut PageMask) -> Result<(), SiftError> {

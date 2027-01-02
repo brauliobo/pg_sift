@@ -241,24 +241,22 @@ impl Lexemes {
     }
 }
 pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
-    unsafe {
-        pg_call(None, || {
-            let s = sift_pg_base::guard::cstr_or_empty(name);
-            if builtin_stemmer(s.as_bytes()).is_some() {
-                return Ok(());
-            }
-            let oid = ts_config_oid(s)?;
-            let lenmap = token_types(oid)?;
-            if lenmap <= TokenKind::NumWord as c_int {
-                return Err(PgError::new(
-                    INVALID_PARAMETER_VALUE,
-                    format!("text search configuration \"{s}\" maps no word tokens"),
-                )
-                .into());
-            }
-            Ok(())
-        });
-    }
+    pg_call(None, || {
+        let s = unsafe { sift_pg_base::guard::cstr_or_empty(name) };
+        if builtin_stemmer(s.as_bytes()).is_some() {
+            return Ok(());
+        }
+        let oid = ts_config_oid(s)?;
+        let lenmap = token_types(oid)?;
+        if lenmap <= TokenKind::NumWord as c_int {
+            return Err(PgError::new(
+                INVALID_PARAMETER_VALUE,
+                format!("text search configuration \"{s}\" maps no word tokens"),
+            )
+            .into());
+        }
+        Ok(())
+    });
 }
 pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
     map: *const c_char,
@@ -267,25 +265,25 @@ pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
     out_ptr: *mut *const c_char,
     out_len: *mut c_int,
 ) -> bool {
-    unsafe {
-        if map.is_null() || input.is_null() || len < 0 {
-            return false;
-        }
-        let mbytes = CStr::from_ptr(map).to_bytes();
-        let ibytes = opt_slice(input.cast::<u8>(), len.max(0) as usize);
-        for entry in mbytes.split(|&b| b == b',') {
-            if let Some(eq) = entry.iter().position(|&b| b == b'=')
-                && eq == ibytes.len()
-                && entry[..eq].eq_ignore_ascii_case(ibytes)
-            {
-                let val = &entry[eq + 1..];
+    if map.is_null() || input.is_null() || len < 0 {
+        return false;
+    }
+    let (mbytes, ibytes) =
+        unsafe { (CStr::from_ptr(map).to_bytes(), opt_slice(input.cast::<u8>(), len.max(0) as usize)) };
+    for entry in mbytes.split(|&b| b == b',') {
+        if let Some(eq) = entry.iter().position(|&b| b == b'=')
+            && eq == ibytes.len()
+            && entry[..eq].eq_ignore_ascii_case(ibytes)
+        {
+            let val = &entry[eq + 1..];
+            unsafe {
                 if !out_ptr.is_null() {
                     *out_ptr = val.as_ptr().cast();
                 }
                 sift_pg_base::guard::write_opt(out_len, val.len() as i32);
-                return true;
             }
+            return true;
         }
-        false
     }
+    false
 }

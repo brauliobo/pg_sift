@@ -68,34 +68,32 @@ pub(crate) fn c_node_to_rust(n: Option<&SiftQNode>) -> Result<QNode, SiftError> 
     out.gram = c.gram;
     out.leafno = c.leafno;
     out.headlen = c.headlen.max(0) as usize;
-    unsafe {
-        if c.textlen > 0 && !c.text.is_null() {
-            out.text = opt_slice(c.text.cast::<u8>(), c.textlen.max(0) as usize).to_vec();
-        }
-        if !c.fieldname.is_null() {
-            out.fieldname = Some(String::from_utf8_lossy(c_str_bytes(c.fieldname)).into_owned());
-        }
-        if c.nterms > 0 && !c.terms.is_null() && !c.termlens.is_null() {
-            let nt = c.nterms as usize;
-            let (tptrs, tlens) = (opt_slice(c.terms, nt), opt_slice(c.termlens, nt));
-            out.terms = Vec::with_capacity(nt);
-            for i in 0..nt {
-                if tlens[i] > 0 && !tptrs[i].is_null() {
-                    out.terms.push(opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize).to_vec());
-                } else {
-                    out.terms.push(Vec::new());
-                }
-            }
-            if !c.offs.is_null() {
-                out.offs = Some(opt_slice(c.offs, nt).iter().map(|&o| o.max(0) as u32).collect());
+    if c.textlen > 0 && !c.text.is_null() {
+        out.text = unsafe { opt_slice(c.text.cast::<u8>(), c.textlen.max(0) as usize) }.to_vec();
+    }
+    if !c.fieldname.is_null() {
+        out.fieldname = Some(String::from_utf8_lossy(unsafe { c_str_bytes(c.fieldname) }).into_owned());
+    }
+    if c.nterms > 0 && !c.terms.is_null() && !c.termlens.is_null() {
+        let nt = c.nterms as usize;
+        let (tptrs, tlens) = unsafe { (opt_slice(c.terms, nt), opt_slice(c.termlens, nt)) };
+        out.terms = Vec::with_capacity(nt);
+        for i in 0..nt {
+            if tlens[i] > 0 && !tptrs[i].is_null() {
+                out.terms.push(unsafe { opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize) }.to_vec());
+            } else {
+                out.terms.push(Vec::new());
             }
         }
-        if c.nchild > 0 && !c.child.is_null() {
-            check_stack_err()?;
-            out.children = Vec::with_capacity(c.nchild as usize);
-            for kid in c.children() {
-                out.children.push(c_node_to_rust(Some(kid))?);
-            }
+        if !c.offs.is_null() {
+            out.offs = Some(unsafe { opt_slice(c.offs, nt) }.iter().map(|&o| o.max(0) as u32).collect());
+        }
+    }
+    if c.nchild > 0 && !c.child.is_null() {
+        check_stack_err()?;
+        out.children = Vec::with_capacity(c.nchild as usize);
+        for kid in c.children() {
+            out.children.push(c_node_to_rust(Some(kid))?);
         }
     }
     Ok(out)

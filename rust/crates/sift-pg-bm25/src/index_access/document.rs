@@ -80,30 +80,27 @@ impl IndexedColumn {
     /// `index` must be open with a key column at `position`. Can raise an error.
     fn open(index: Relation, position: usize, unique: bool, cx: McxtRef<'_>) -> Self {
         let cx = cx.as_ptr().cast();
-        // SAFETY: the caller names a key column of an open index, and the lookups fill what they are given.
-        unsafe {
-            let type_id = (*pg::TupleDescAttr((*index).rd_att, position)).atttypid;
-            let (mut output, mut varlena) = (0, false);
-            if !matches!(type_id, pg::TEXTOID | pg::VARCHAROID) {
-                pg::getTypeOutputInfo(type_id, &raw mut output, &raw mut varlena);
-            }
-            let hash = unique
-                .then(|| pg::lookup_type_cache(type_id, pg::TYPECACHE_HASH_EXTENDED_PROC_FINFO))
-                .filter(|entry| (**entry).hash_extended_proc != 0);
-            Self {
-                type_id,
-                collation: *(*index).rd_indcollation.add(position),
-                text: match output {
-                    0 | pg::F_TEXTOUT | pg::F_VARCHAROUT => KeyText::Stored,
-                    pg::F_JSONB_OUT => KeyText::Jsonb,
-                    pg::F_TSVECTOROUT => KeyText::TsVector,
-                    _ => KeyText::Output,
-                },
-                output: (output != 0).then(|| function(|info| pg::fmgr_info_cxt(output, info, cx))),
-                hash: hash.map(|entry| {
-                    function(|info| pg::fmgr_info_copy(info, &raw mut (*entry).hash_extended_proc_finfo, cx))
-                }),
-            }
+        let type_id = unsafe { (*pg::TupleDescAttr((*index).rd_att, position)).atttypid };
+        let (mut output, mut varlena) = (0, false);
+        if !matches!(type_id, pg::TEXTOID | pg::VARCHAROID) {
+            unsafe { pg::getTypeOutputInfo(type_id, &raw mut output, &raw mut varlena) };
+        }
+        let hash = unique
+            .then(|| unsafe { pg::lookup_type_cache(type_id, pg::TYPECACHE_HASH_EXTENDED_PROC_FINFO) })
+            .filter(|entry| unsafe { (**entry).hash_extended_proc != 0 });
+        Self {
+            type_id,
+            collation: unsafe { *(*index).rd_indcollation.add(position) },
+            text: match output {
+                0 | pg::F_TEXTOUT | pg::F_VARCHAROUT => KeyText::Stored,
+                pg::F_JSONB_OUT => KeyText::Jsonb,
+                pg::F_TSVECTOROUT => KeyText::TsVector,
+                _ => KeyText::Output,
+            },
+            output: (output != 0).then(|| function(|info| unsafe { pg::fmgr_info_cxt(output, info, cx) })),
+            hash: hash.map(|entry| {
+                function(|info| unsafe { pg::fmgr_info_copy(info, &raw mut (*entry).hash_extended_proc_finfo, cx) })
+            }),
         }
     }
 }

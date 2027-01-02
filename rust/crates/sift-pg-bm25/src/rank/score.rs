@@ -120,30 +120,28 @@ fn tighten_dirty_block(
     b: usize,
     wk: &mut RankWork,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let seg = p.segments.get_mut(rs.s);
-        let leaves = opt_slice(p.leaves, p.nleaves.max(0) as usize);
-        for (l, &first) in leaves.iter().zip(&rs.first) {
-            if !l.scoring {
+    let seg = p.segments.get_mut(rs.s);
+    let leaves = unsafe { opt_slice(p.leaves, p.nleaves.max(0) as usize) };
+    for (l, &first) in leaves.iter().zip(&rs.first) {
+        if !l.scoring {
+            continue;
+        }
+        let nt = unsafe { *l.nterms.add(rs.s) } as usize;
+        for t in &mut rs.term[first..first + nt] {
+            if !t.act || t.post_off == u64::MAX || !t.present || t.eff_bb[b] == 0 {
                 continue;
             }
-            let nt = *l.nterms.add(rs.s) as usize;
-            for t in &mut rs.term[first..first + nt] {
-                if !t.act || t.post_off == u64::MAX || !t.present || t.eff_bb[b] == 0 {
-                    continue;
-                }
-                let Some(g) = term_group(t, b).copied() else { continue };
-                if !term_mask(&g, b, &mut wk.tm) {
-                    continue;
-                }
-                let Some(pages) = deadkeys_live_block(seg, dc, b, &wk.tm, &mut wk.tmc)? else { continue };
-                let (post_off, bound) = (t.post_off, t.eff_bb[b]);
-                let tf = if pages == 0 { None } else { term_block_tf(t, &g, b, &mut wk.blk_tf)? };
-                t.eff_bb[b] = deadkeys_tighten_bound(
-                    seg, dc, b as i32, post_off, &p.bm, l.field, bound, &wk.tm, &wk.tmc, pages, tf, &wk.zero,
-                )?;
-                rs.has_live_bounds = true;
+            let Some(g) = term_group(t, b).copied() else { continue };
+            if !term_mask(&g, b, &mut wk.tm) {
+                continue;
             }
+            let Some(pages) = deadkeys_live_block(seg, dc, b, &wk.tm, &mut wk.tmc)? else { continue };
+            let (post_off, bound) = (t.post_off, t.eff_bb[b]);
+            let tf = if pages == 0 { None } else { term_block_tf(t, &g, b, &mut wk.blk_tf)? };
+            t.eff_bb[b] = deadkeys_tighten_bound(
+                seg, dc, b as i32, post_off, &p.bm, l.field, bound, &wk.tm, &wk.tmc, pages, tf, &wk.zero,
+            )?;
+            rs.has_live_bounds = true;
         }
     }
     Ok(())
@@ -183,27 +181,28 @@ fn score_mask_and_select(
     use_cand: bool,
     wk: &mut RankWork,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        let kern = &*sift_kern.load(AtomOrd::Acquire);
-        zero_rows(&mut wk.scores, if use_cand { &wk.cand } else { &wk.res });
-        for i in 0..nl {
-            if (*p.leaves.add(i)).scoring {
-                if (i & 63) == 0 {
-                    check_interrupts_err()?;
-                }
-                let pass = if use_cand { ScorePass::Candidates } else { ScorePass::Survivors };
-                leaf_accum(p, rs, i, b, pass, wk)?;
+    let kern = unsafe { &*sift_kern.load(AtomOrd::Acquire) };
+    zero_rows(&mut wk.scores, if use_cand { &wk.cand } else { &wk.res });
+    let leaves = unsafe { opt_slice(p.leaves, nl) };
+    for (i, l) in leaves.iter().enumerate() {
+        if l.scoring {
+            if (i & 63) == 0 {
+                check_interrupts_err()?;
             }
+            let pass = if use_cand { ScorePass::Candidates } else { ScorePass::Survivors };
+            leaf_accum(p, rs, i, b, pass, wk)?;
         }
-        Ok((kern.select_gt)(
+    }
+    Ok(unsafe {
+        (kern.select_gt)(
             wk.slot.as_mut_ptr(),
             wk.vals.as_mut_ptr(),
             wk.scores.as_ptr(),
             if use_cand { &wk.cand } else { &wk.res }.as_flattened().as_ptr(),
             SIFT_BLK_PAGES as i32,
             theta,
-        ))
-    }
+        )
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn score_block_rs(

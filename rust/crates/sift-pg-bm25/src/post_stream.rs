@@ -78,41 +78,41 @@ impl PostingStream {
     pub(super) fn seek_list(&mut self, cur: &mut SiftCur<'_>, target: u32) -> Result<bool, SiftError> {
         let (st, mut host) = self.parts();
         let host = &mut host;
-        unsafe {
-            loop {
-                let cur_sp = st.list_span_idx.saturating_sub(1);
-                let sp = st.list_seek_target_span(host, target)?;
-                if st.list_span_idx == 0 || sp > cur_sp {
-                    let slice = st.load_list_spans(host, sp, sp)?;
-                    bind_list_span(cur, slice.prev, slice.n);
-                }
-                if !sift_rs_ls_seek(cur, st.list_span(), target).map_err(damage)? {
-                    if st.list_span_hi < st.df {
-                        let next_sp = st.list_span_idx;
-                        let slice = st.load_list_spans(host, next_sp, next_sp)?;
-                        bind_list_span(cur, slice.prev, slice.n);
-                        continue;
-                    }
-                    cur.state = 2;
-                    return Ok(false);
-                }
-                let ls = &cur.u.ls;
-                let (at_end, gid) = (ls.i == ls.n, cur.g.gid);
-                if at_end
-                    && st.list_span_hi < st.df
-                    && let Some(slice) = st.list_extend_spans_for_gid(host, gid)?
-                {
-                    bind_list_span(cur, slice.prev, slice.n);
-                    if !sift_rs_ls_seek(cur, st.list_span(), gid).map_err(damage)? {
-                        return Err(SiftError::corrupt_index(format!(
-                            "sift: term blob at {} does not match its dictionary entry",
-                            st.post_off
-                        )));
-                    }
-                }
-                cur.g.base += st.list_span_lo;
-                return Ok(true);
+        loop {
+            let cur_sp = st.list_span_idx.saturating_sub(1);
+            let sp = st.list_seek_target_span(host, target)?;
+            if st.list_span_idx == 0 || sp > cur_sp {
+                let slice = st.load_list_spans(host, sp, sp)?;
+                bind_list_span(cur, slice.prev, slice.n);
             }
+            if !sift_rs_ls_seek(cur, st.list_span(), target).map_err(damage)? {
+                if st.list_span_hi < st.df {
+                    let next_sp = st.list_span_idx;
+                    let slice = st.load_list_spans(host, next_sp, next_sp)?;
+                    bind_list_span(cur, slice.prev, slice.n);
+                    continue;
+                }
+                cur.state = 2;
+                return Ok(false);
+            }
+            let (at_end, gid) = {
+                let ls = unsafe { &cur.u.ls };
+                (ls.i == ls.n, cur.g.gid)
+            };
+            if at_end
+                && st.list_span_hi < st.df
+                && let Some(slice) = st.list_extend_spans_for_gid(host, gid)?
+            {
+                bind_list_span(cur, slice.prev, slice.n);
+                if !sift_rs_ls_seek(cur, st.list_span(), gid).map_err(damage)? {
+                    return Err(SiftError::corrupt_index(format!(
+                        "sift: term blob at {} does not match its dictionary entry",
+                        st.post_off
+                    )));
+                }
+            }
+            cur.g.base += st.list_span_lo;
+            return Ok(true);
         }
     }
 }

@@ -38,13 +38,14 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub(super) fn work_new_rs(parent: &HostMemCtx) -> Result<&mut StreamWork<'_>, SiftError> {
-    unsafe {
-        let cxt = mcxt_create(Some(parent), c"sift stream work", true)?;
-        let res = (|| {
-            let raw = alloc_typed::<StreamWork<'_>>(Some(cxt), 1, false, false)?.as_mut_ptr().cast::<StreamWork<'_>>();
+    let cxt = mcxt_create(Some(parent), c"sift stream work", true)?;
+    let res = (|| {
+        let raw = alloc_typed::<StreamWork<'_>>(Some(cxt), 1, false, false)?.as_mut_ptr().cast::<StreamWork<'_>>();
+        let tcxt = mcxt_create(Some(cxt), c"sift stream term", false)?;
+        unsafe {
             raw.write(StreamWork {
                 cxt,
-                tcxt: mcxt_create(Some(cxt), c"sift stream term", false)?,
+                tcxt,
                 next: None,
                 tids: &mut [],
                 gtf: &mut [],
@@ -55,12 +56,12 @@ pub(super) fn work_new_rs(parent: &HostMemCtx) -> Result<&mut StreamWork<'_>, Si
                 pos: &mut [],
             });
             Ok(&mut *raw)
-        })();
-        if res.is_err() {
-            pg_mcxt_delete(Some(cxt));
         }
-        res
+    })();
+    if res.is_err() {
+        pg_mcxt_delete(Some(cxt));
     }
+    res
 }
 /// The slice is empty or owns its whole allocation in the work context.
 fn grow<'a, T: Copy>(
@@ -70,24 +71,17 @@ fn grow<'a, T: Copy>(
     init: T,
     huge: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let old = core::mem::take(values);
-        let len = old.len();
-        let p = if len == 0 {
-            alloc_typed::<T>(Some(cx), cap, false, huge)?.as_mut_ptr().cast::<T>()
-        } else {
-            repalloc_res(
-                opt_slice_mut(old.as_mut_ptr().cast(), size_of_val(old)),
-                sift_pg_base::pg::checked_array_bytes::<T>(cap)?,
-                huge,
-            )?
-            .as_mut_ptr()
-            .cast()
-        };
-        opt_slice_mut(p.add(len).cast::<MaybeUninit<T>>(), cap - len).fill(MaybeUninit::new(init));
-        *values = opt_slice_mut(p, cap);
-        Ok(())
-    }
+    let old = core::mem::take(values);
+    let len = old.len();
+    let p = if len == 0 {
+        alloc_typed::<T>(Some(cx), cap, false, huge)?.as_mut_ptr().cast::<T>()
+    } else {
+        let old_bytes = unsafe { opt_slice_mut(old.as_mut_ptr().cast(), size_of_val(old)) };
+        repalloc_res(old_bytes, sift_pg_base::pg::checked_array_bytes::<T>(cap)?, huge)?.as_mut_ptr().cast()
+    };
+    unsafe { opt_slice_mut(p.add(len).cast::<MaybeUninit<T>>(), cap - len) }.fill(MaybeUninit::new(init));
+    *values = unsafe { opt_slice_mut(p, cap) };
+    Ok(())
 }
 fn grown(len: usize, need: usize) -> usize {
     need.max(256.max(len * 2)).min(STREAM_POSTINGS as usize)

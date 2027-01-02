@@ -46,22 +46,18 @@ pub(crate) fn seg_post_open_local<'a>(
 }
 /* ---- 1. bm25/livebounds.c ---- */
 pub(crate) fn sift_seg_has_live_bounds(seg: &mut CSiftSegment) -> bool {
-    unsafe {
-        let seg_ref = &*seg;
-        if seg_ref.fmt < SIFT_SEGFMT_LIVEROWS || (seg_ref.entry.flags & SIFT_SEG_DIRTY) == 0 {
-            return false;
-        }
-        let mcxt = crate::host::context_ptr(seg_ref.context());
-        let owner = core::ptr::from_mut(unwrap_or_raise(live2_rs(seg)));
-        let l2 = &mut *owner;
-        if !l2.bounds_loaded {
-            let l = seg_live_of(&*seg);
-            let (bounds, n) = unwrap_or_raise(pg_live2_bounds_read(&l, &l2.h, mcxt));
-            (l2.bounds, l2.nbounds) = (bounds.cast(), n);
-            l2.bounds_loaded = true;
-        }
-        l2.nbounds > 0
+    if seg.fmt < SIFT_SEGFMT_LIVEROWS || (seg.entry.flags & SIFT_SEG_DIRTY) == 0 {
+        return false;
     }
+    let mcxt = crate::host::context_ptr(seg.context());
+    let l = seg_live_of(seg);
+    let l2 = unwrap_or_raise(live2_rs(seg));
+    if !l2.bounds_loaded {
+        let (bounds, n) = unwrap_or_raise(unsafe { pg_live2_bounds_read(&l, &l2.h, mcxt) });
+        (l2.bounds, l2.nbounds) = (bounds.cast(), n);
+        l2.bounds_loaded = true;
+    }
+    l2.nbounds > 0
 }
 pub(crate) fn sift_seg_apply_live_bounds(
     seg: &mut CSiftSegment,

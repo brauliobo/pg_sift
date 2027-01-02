@@ -149,28 +149,25 @@ impl PostwHost for PostingHost<'_> {
         haspos: bool,
         pos_share: usize,
     ) -> Result<(), SiftError> {
-        // Pool addresses escape to PostgreSQL spools and stay stable until all slots close.
-        unsafe {
-            let _context = crate::dispatch::switch_context(self.output.mcxt.as_ref());
-            let pool = alloc_typed::<CSiftSpoolPool>(self.output.mcxt.as_ref(), 1, true, false)?
-                .as_mut_ptr()
-                .cast::<CSiftSpoolPool>();
-            (*pool).budget = pool_budget;
-            let mut sp = TermSpool::default();
-            (sp.pool, sp.keys) = (pool, Some(KeySpool::open(keys_budget)?));
-            let last = if fmt11 { SpoolSlot::ListTfRestarts } else { SpoolSlot::Rows };
-            for slot in &mut sp.slot[SpoolSlot::Gs as usize..=last as usize] {
-                *slot = Some(RunSpool::pooled(&mut *pool)?);
-            }
-            if fmt64 {
-                sp.slot[SpoolSlot::Bmw as usize] = Some(RunSpool::pooled(&mut *pool)?);
-            }
-            if haspos {
-                sp.slot[SpoolSlot::Ckpt as usize] = Some(RunSpool::pooled(&mut *pool)?);
-                sp.slot[SpoolSlot::Pos as usize] = Some(RunSpool::local(pos_share)?);
-            }
-            self.output.spool = sp;
+        let mcxt = unsafe { self.output.mcxt.as_ref() };
+        let _context = crate::dispatch::switch_context(mcxt);
+        let pool = alloc_typed::<CSiftSpoolPool>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftSpoolPool>();
+        let pool_ref = unsafe { &mut *pool };
+        pool_ref.budget = pool_budget;
+        let mut sp = TermSpool::default();
+        (sp.pool, sp.keys) = (pool, Some(KeySpool::open(keys_budget)?));
+        let last = if fmt11 { SpoolSlot::ListTfRestarts } else { SpoolSlot::Rows };
+        for slot in &mut sp.slot[SpoolSlot::Gs as usize..=last as usize] {
+            *slot = Some(RunSpool::pooled(pool_ref)?);
         }
+        if fmt64 {
+            sp.slot[SpoolSlot::Bmw as usize] = Some(RunSpool::pooled(pool_ref)?);
+        }
+        if haspos {
+            sp.slot[SpoolSlot::Ckpt as usize] = Some(RunSpool::pooled(pool_ref)?);
+            sp.slot[SpoolSlot::Pos as usize] = Some(RunSpool::local(pos_share)?);
+        }
+        self.output.spool = sp;
         Ok(())
     }
 
