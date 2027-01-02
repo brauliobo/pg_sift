@@ -15,15 +15,11 @@ pub(crate) fn sift_fsm_alloc_below(
     meta: bool,
     to: &mut [CSiftExtent],
 ) -> c_int {
+    let Some(index) = index else {
+        return 0;
+    };
     unsafe {
-        crate::host::sift_fsm_alloc_below(
-            index.map_or(core::ptr::null_mut(), |r| r.as_ptr()),
-            want,
-            cut,
-            meta,
-            to.as_mut_ptr().cast(),
-            to.len() as c_int,
-        )
+        crate::host::sift_fsm_alloc_below(index.as_ptr(), want, cut, meta, to.as_mut_ptr().cast(), to.len() as c_int)
     }
 }
 use super::super::derived_ledger_api::sift_derived_get;
