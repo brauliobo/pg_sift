@@ -624,6 +624,7 @@ href_fetch(BlHrefCur *c, const ItemPointerData *ctid, bool *frozen, CommandId *c
 	ItemPointerData tid = *ctid;
 	bool		found, again = false, all_dead = false;
 	TransactionId xmin = InvalidTransactionId;
+	uint32		holdoff;
 
 	if (!c->is_heap) {
 		HeapTuple	t;
@@ -639,11 +640,24 @@ href_fetch(BlHrefCur *c, const ItemPointerData *ctid, bool *frozen, CommandId *c
 	}
 	href_hold_block(c, ItemPointerGetBlockNumber(&tid));
 	LockBuffer(c->held, BUFFER_LOCK_SHARE);
-	found = heap_hot_search_buffer(&tid, c->heap, c->held, c->snap, &c->htup, &all_dead, true);
-	if (found) {
-		href_row_info(c->htup.t_data, frozen, cmin);
-		xmin = HeapTupleHeaderGetXmin(c->htup.t_data);
+	/* The search raises serialization failures, and the cursor gives up the buffer before the abort frees the lock. */
+	holdoff = InterruptHoldoffCount;
+	PG_TRY();
+	{
+		found = heap_hot_search_buffer(&tid, c->heap, c->held, c->snap, &c->htup, &all_dead, true);
+		if (found) {
+			href_row_info(c->htup.t_data, frozen, cmin);
+			xmin = HeapTupleHeaderGetXmin(c->htup.t_data);
+		}
 	}
+	PG_CATCH();
+	{
+		/* the error zeroed the count, which holds one for the lock unless the buffer is a local one */
+		InterruptHoldoffCount = holdoff;
+		LockBuffer(c->held, BUFFER_LOCK_UNLOCK);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	LockBuffer(c->held, BUFFER_LOCK_UNLOCK);
 	if (!found)
 		return false;

@@ -1,0 +1,23 @@
+Parsed test spec with 2 sessions
+
+starting permutation: i0 b1 b2 r2 w1 dr c2 r_idx c1
+step i0: INSERT INTO iso_heap VALUES (1, 4001, 4001);
+step b1: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1 AS snapshot_taken;
+snapshot_taken
+--------------
+             1
+(1 row)
+
+step b2: BEGIN ISOLATION LEVEL SERIALIZABLE;
+step r2: SELECT count(*) FROM iso_marker;
+count
+-----
+    0
+(1 row)
+
+step w1: INSERT INTO iso_marker VALUES (1);
+step dr: DELETE FROM iso_heap WHERE id = 4001;
+step c2: COMMIT;
+step r_idx: SET LOCAL sift.enable_agg = off; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SELECT id FROM iso_heap WHERE grp = 1 AND bal = 4001;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step c1: COMMIT;
