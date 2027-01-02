@@ -80,7 +80,7 @@ pub(crate) extern "C" fn sift_tbl_scan_bitmap_next_tuple(
     // SAFETY: PostgreSQL passes a live scan, slot, and output pointers.
     unsafe {
         let rel = s.host_rel().as_ptr();
-        tbl_pg_val(rel, || {
+        tbl_pg_val(rel.as_ref(), || {
             loop {
                 let (no_vis, bulk_rows) = crate::table::f2::leaf_fast::bitmap_settings();
                 let found =
@@ -133,7 +133,7 @@ pub(crate) extern "C" fn sift_tbl_scan_analyze_next_block(
     // SAFETY: PostgreSQL passes a live scan and read stream.
     unsafe {
         let rel = s.host_rel().as_ptr();
-        tbl_pg_val(rel, || {
+        tbl_pg_val(rel.as_ref(), || {
             if !crate::table::f2::pg::read_next(stream.as_ptr().cast())? {
                 return Ok(false);
             }
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
 ) -> f64 {
     // SAFETY: PostgreSQL passes open table/index relations and valid build state.
     unsafe {
-        tbl_pg_val(table_rel.as_ptr().cast(), || {
+        tbl_pg_val(Some(table_rel), || {
             let end = if numblocks == INVALID_BLOCK_NUMBER {
                 INVALID_BLOCK_NUMBER
             } else {

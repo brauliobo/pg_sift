@@ -350,7 +350,7 @@ fn fill_atts(slot: &sift_abi::HostSlot, ss: &mut SlotStateRs, from: c_int, to: c
             }
             Ok(())
         })();
-        crate::common::tbl_pg_void(ss.rel, || res);
+        crate::common::tbl_pg_void(ss.rel.as_ref(), || res);
         crate::host::sift_errctx_pop(&mut ctx);
         if dec && sift_pg_base::view::opt_ref(ss.gb).is_some_and(|g| g.cached) {
             let _ = sift_cache_commit();

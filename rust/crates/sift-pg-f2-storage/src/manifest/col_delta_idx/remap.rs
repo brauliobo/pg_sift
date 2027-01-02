@@ -263,7 +263,7 @@ fn summed_in_dirty(m: &CSiftCdRemapMap, s: Option<&CSiftCdSummary>, ds: &CVmDirt
     let Some(sr) = s else {
         return false;
     };
-    unsafe {
+    {
         sift_vm_dirty_overlaps_bloom(ds, sr.blk_min, sr.blk_max, sr.blk_bloom)
             && remap_rows(m, sr).iter().any(|r| {
                 let blk = (r.new_tid >> 16) as u32;

@@ -289,72 +289,45 @@ pub fn raise_pg_err(code_tag: c_int, msg: &str, detail: Option<&str>, hint: Opti
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn tbl_pg_void(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<(), SiftError>) {
-    // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
-    unsafe { crate::types::pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f)) };
+pub fn tbl_pg_void(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<(), SiftError>) {
+    let rel_p = match rel {
+        Some(r) => r.as_ptr(),
+        None => ptr::null_mut(),
+    };
+    unsafe { crate::types::pg_rs_call(rel_p, |eb| crate::guard::run_ffi(eb, f)) };
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn tbl_pg_val<T: Default>(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<T, SiftError>) -> T {
-    let mut out = T::default();
-    // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
-    unsafe {
-        crate::types::pg_rs_call(rel, |eb| {
-            crate::guard::run_ffi(eb, || {
-                out = f()?;
-                Ok(())
-            })
-        });
-    }
+fn tbl_pg_ret<T>(rel: Option<&sift_abi::HostRel>, mut out: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
+    tbl_pg_void(rel, || {
+        out = f()?;
+        Ok(())
+    });
     out
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn tbl_pg_ptr<T>(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<*mut T, SiftError>) -> *mut T {
-    let mut out: *mut T = ptr::null_mut();
-    // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
-    unsafe {
-        crate::types::pg_rs_call(rel, |eb| {
-            crate::guard::run_ffi(eb, || {
-                out = f()?;
-                Ok(())
-            })
-        });
-    }
-    out
+pub fn tbl_pg_val<T: Default>(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<T, SiftError>) -> T {
+    tbl_pg_ret(rel, T::default(), f)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn tbl_pg_cptr<T>(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<*const T, SiftError>) -> *const T {
-    let mut out = ptr::null();
-    // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
-    unsafe {
-        crate::types::pg_rs_call(rel, |eb| {
-            crate::guard::run_ffi(eb, || {
-                out = f()?;
-                Ok(())
-            })
-        });
-    }
-    out
+pub fn tbl_pg_ptr<T>(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<*mut T, SiftError>) -> *mut T {
+    tbl_pg_ret(rel, ptr::null_mut(), f)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn rs_void(rel: *mut sift_abi::HostRel, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
-    // SAFETY: delegates to `pg_rs_call`.
-    unsafe { crate::types::pg_rs_call(rel, f) };
+pub fn tbl_pg_cptr<T>(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<*const T, SiftError>) -> *const T {
+    tbl_pg_ret(rel, ptr::null(), f)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn rs_out<T: Copy>(
-    rel: *mut sift_abi::HostRel,
-    init: T,
-    f: impl FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatus,
-) -> T {
-    let mut out = init;
-    // SAFETY: delegates to `pg_rs_call`.
-    unsafe { crate::types::pg_rs_call(rel, |eb| f(&mut out, eb)) };
-    out
+pub fn rs_void(rel: Option<&sift_abi::HostRel>, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
+    let rel_p = match rel {
+        Some(r) => r.as_ptr(),
+        None => ptr::null_mut(),
+    };
+    unsafe { crate::types::pg_rs_call(rel_p, f) };
 }
 #[cfg(feature = "host-pg")]
 pub unsafe fn init_page_recs<'a>(
@@ -468,13 +441,12 @@ pub use sift_pg_base::pg::externs::sift_f2_inval_hits;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::externs::sift_f2_invalidator_register;
 #[cfg(feature = "host-pg")]
-#[cfg(feature = "host-pg")]
 pub(crate) unsafe fn tbl_pg_out<T>(
     rel: *mut sift_abi::HostRel,
     mut out: T,
     f: impl FnOnce(&mut T) -> Result<(), SiftError>,
 ) -> T {
-    unsafe { tbl_pg_void(rel, || f(&mut out)) };
+    tbl_pg_void(unsafe { rel.as_ref() }, || f(&mut out));
     out
 }
 

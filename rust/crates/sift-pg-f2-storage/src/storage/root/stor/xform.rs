@@ -53,11 +53,11 @@ fn reserve_test_key(stripe: i32, n: u32, xid: u32) -> bool {
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_test_uniq_shm_fill(stripe: i32, n: i32, xid: u32) -> i32 {
+pub extern "C" fn sift_rs_test_uniq_shm_fill(stripe: i32, n: i32, xid: u32) -> i32 {
     (0..n).take_while(|&made| reserve_test_key(stripe, made as u32, xid)).count() as i32
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_test_uniq_shm_reserve_one(stripe: i32, xid: u32) -> bool {
+pub extern "C" fn sift_rs_test_uniq_shm_reserve_one(stripe: i32, xid: u32) -> bool {
     static NEXT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(1 << 20);
     let id = NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     reserve_test_key(stripe, id, xid)

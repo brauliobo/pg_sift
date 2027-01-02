@@ -142,7 +142,7 @@ pub fn check_publication_res(rel: &HostRel) -> Result<bool, SiftError> {
     Ok(true)
 }
 pub unsafe extern "C" fn sift_tbl_check_publication(rel: *mut HostRel) -> bool {
-    unsafe { tbl_pg_val(rel, || check_publication_res(&*rel)) }
+    unsafe { tbl_pg_val(rel.as_ref(), || check_publication_res(&*rel)) }
 }
 pub extern "C" fn sift_tbl_log_key(
     rel: Option<&HostRel>,

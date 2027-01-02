@@ -225,7 +225,7 @@ pub(crate) extern "C" fn sift_tbl_scan_begin(
 ) -> *mut c_void {
     // SAFETY: PostgreSQL passes an open relation and valid scan parameters.
     unsafe {
-        tbl_pg_ptr(rel.as_ptr(), || {
+        tbl_pg_ptr(Some(rel), || {
             let host = rel;
             let st = tbl_rel(host)?;
             auto_defrag_tick(host, st)?;
@@ -390,7 +390,7 @@ pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan<'_>) -> Result<Option<CSif
 pub extern "C" fn sift_rs_f1_index_fetch_begin(rel: &HostRel) -> *mut sift_pg_base::sys::pg::IndexFetchTableData {
     // SAFETY: PostgreSQL passes an open relation.
     unsafe {
-        tbl_pg_ptr(rel.as_ptr(), || {
+        tbl_pg_ptr(Some(rel), || {
             let host = rel;
             let st = tbl_rel(host)?;
             auto_defrag_tick(host, st)?;
@@ -589,8 +589,8 @@ pub(crate) extern "C" fn sift_tbl_filter_page(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_chains(rel: &HostRel) -> *const c_void {
     // SAFETY: PostgreSQL passes an open relation.
-    unsafe {
-        tbl_pg_cptr(rel.as_ptr(), || {
+    {
+        tbl_pg_cptr(Some(rel), || {
             let host = rel;
             let st = tbl_rel(host)?;
             refresh(host, st)?;

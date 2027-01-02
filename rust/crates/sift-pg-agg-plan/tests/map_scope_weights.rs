@@ -55,8 +55,8 @@ fn sorted_members_respect_selection_and_nulls_across_mask_words() {
             dense: true,
             ..Default::default()
         };
-        let column = unsafe { CSiftVec::from_parts(parts) }.unwrap();
-        let member = unsafe { VecView::with_len(&column, 67) };
+        let column = CSiftVec::from_parts(parts).unwrap();
+        let member = VecView::with_len(&column, 67);
         let mut weights = [0; 67];
         let mut mask = [0; 2];
         let members = [-64, -63, -1, 0, 2];

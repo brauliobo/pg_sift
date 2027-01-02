@@ -28,7 +28,7 @@ fn with_cells(check: impl FnOnce(PreaggCells<'_>, usize)) {
     }
     let gran = CPreaggGran { ncells: NCELLS as u32, cells: stored.as_mut_ptr().cast(), ..Default::default() };
     // SAFETY: `stored` holds `NCELLS` cells of the size that `cube` gives, and nothing writes them below.
-    check(unsafe { PreaggCells::new(&gran, &cube) }, words);
+    check(PreaggCells::new(&gran, &cube), words);
 }
 fn low(word: usize) -> u32 {
     word as u32

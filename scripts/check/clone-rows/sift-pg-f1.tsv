@@ -209,7 +209,7 @@
 10	fn	sift_scope_members
 9	fn	sift_tbl_load_ring_worker_rs
 8	fn	sift_tbl_scan_getnextslot
-5	fn	sift_tbl_scan_sample_next_block
+7	fn	sift_tbl_scan_sample_next_block
 5	fn	sift_tbl_scan_sample_next_tuple
 3	fn	sift_tomb_sync_all
 5	fn	sift_xstamp_inputs

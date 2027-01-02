@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_granule_str_codes(
         })
     }
 }
-pub unsafe extern "C" fn sift_granule_encode_buf(o: &mut CPartBuf, inp: &CGranuleIn) -> CGranuleDesc {
+pub extern "C" fn sift_granule_encode_buf(o: &mut CPartBuf, inp: &CGranuleIn) -> CGranuleDesc {
     let init = CGranuleDesc::default();
     gran_result_out(None, init, |go| {
         *go = sift_rs_granule_encode_buf(o, inp)?;
@@ -321,10 +321,21 @@ gran_tramps! {
 }
 gran_tramps! {
     pub unsafe extern "C" fn sift_granule_point_str_codes(v: *const crate::host::types::CGranuleView, c: c_int, r: *const u16, nr: u16, co: *mut u32, nl: *mut bool, d: *mut sift_pg_base::abi::SiftGranuleDict) -> bool => safe_result_out(None, false, |go| { sift_rs_granule_point_str_codes(v, c, r, nr, co, nl, d.cast(), go) });
-    pub unsafe extern "C" fn sift_granule_dict_code(v: i64, d: &sift_pg_core::abi::SiftGranuleDict) -> u32 => safe_result_out(None, 0, |go| { *go = sift_rs_granule_dict_code(v, d)?; Ok(()) });
+}
+pub extern "C" fn sift_granule_dict_code(v: i64, d: &sift_pg_core::abi::SiftGranuleDict) -> u32 {
+    crate::gran::tramps::gran_result_out(None, 0, |go| {
+        *go = sift_rs_granule_dict_code(v, d)?;
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_chunk_validity_len(r: &sift_pg_core::abi::SiftChunkRef, nr: c_int) -> u32 {
+    crate::gran::tramps::gran_result_out(None, 0, |go| {
+        *go = unsafe { sift_r3_chunk_validity_len(r, nr)? };
+        Ok(())
+    })
 }
 gran_tramps! {
-    #[unsafe(no_mangle)] pub unsafe extern "C" fn sift_chunk_validity_len(r: &sift_pg_core::abi::SiftChunkRef, nr: c_int) -> u32 => result_out(None, 0, |go| { *go = sift_r3_chunk_validity_len(r, nr)?; Ok(()) });
     pub unsafe extern "C" fn sift_granule_nonnull_rows(v: *const SiftGranuleView, col: c_int, o: *mut u16, cap: u16) -> u16 => result_out(None, 0, |go| { *go = sift_r3_granule_nonnull_rows(&*v.cast(), col, sift_pg_base::guard::opt_slice_mut(o, cap as usize))?; Ok(()) });
     pub unsafe extern "C" fn sift_range_zone_read(rel: *mut sift_abi::HostRel, p: *const SiftPart, n: *mut c_int) -> *const SiftRangeZone => result_out(rel.as_ref(), ptr::null(), |go| { let reader = crate::host::types::PartReader::borrow(&*rel, p.cast())?;
 let zones = sift_rs_range_zone_read(reader)?;

@@ -297,7 +297,7 @@ pub extern "C" fn sift_rs_f1_slot_cpy(dst: &mut HostSlot, src: &mut HostSlot) {
 pub extern "C" fn sift_rs_f1_slot_htup(sl: &mut HostSlot) -> *mut sift_pg_base::sys::pg::HeapTupleData {
     // SAFETY: PostgreSQL passes a live `SiftTblSlot`.
     unsafe {
-        tbl_pg_ptr(ptr::null_mut(), || {
+        tbl_pg_ptr(None, || {
             let sl_ref = &mut *sl;
             slot_realize_impl(sl_ref)?;
             let t = crate::table::f2::pg::virtual_heap(sl_ref.as_ptr().cast())?;
@@ -312,8 +312,8 @@ pub extern "C" fn sift_rs_f1_slot_htup(sl: &mut HostSlot) -> *mut sift_pg_base::
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_slot_mtup(sl: &mut HostSlot, extra: u32) -> *mut sift_pg_base::sys::pg::MinimalTupleData {
     // SAFETY: PostgreSQL passes a live `SiftTblSlot`.
-    unsafe {
-        tbl_pg_ptr(ptr::null_mut(), || {
+    {
+        tbl_pg_ptr(None, || {
             slot_realize_impl(sl)?;
             crate::table::f2::pg::virtual_minimal(sl.as_ptr().cast(), extra)
         })

@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
         let db = if t.rs.dir_blks.is_empty() {
             ptr::null_mut()
         } else {
-            crate::common::tbl_pg_val(f.rel, || {
+            crate::common::tbl_pg_val(f.rel.as_ref(), || {
                 Ok((&*sift_pg_base::pg::mcxt_current()).copy_slice(&t.rs.dir_blks)?.into_raw().cast())
             })
         };

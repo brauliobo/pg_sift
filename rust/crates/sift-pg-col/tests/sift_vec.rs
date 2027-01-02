@@ -20,7 +20,7 @@ fn typed_readers_check_tag_and_bounds_across_mutators() {
     let nan = [0b010u64];
     let mut sel = [0u16, 2, 1];
     // SAFETY: all backing arrays outlive `v` and cover `len = 3`.
-    let mut v = unsafe {
+    let mut v = {
         CSiftVec::from_parts(CSiftVecParts {
             r#type: SVEC_I64,
             len: 3,
@@ -54,7 +54,7 @@ fn typed_readers_check_tag_and_bounds_across_mutators() {
 
     // Validity-only vector (`data == null`, `valid != null`) returns `None` from data readers.
     // SAFETY: `valid` covers 1 word for `len = 2`.
-    let valid_only = unsafe {
+    let valid_only = {
         CSiftVec::from_parts(CSiftVecParts {
             r#type: SVEC_I64,
             len: 2,
@@ -76,22 +76,20 @@ fn constructor_refuses_c_vec_with_wrong_length_or_alignment() {
         CSiftVecParts { r#type: SVEC_I64, len: 1, data: base, all_valid: true, dense: true, ..Default::default() };
 
     // A non-zero length read from C with no data or valid buffer is refused by `from_parts`, not a reader.
-    assert!(unsafe { CSiftVec::from_parts(CSiftVecParts { len: 4, data: ptr::null_mut(), ..base_parts }) }.is_err());
+    assert!(CSiftVec::from_parts(CSiftVecParts { len: 4, data: ptr::null_mut(), ..base_parts }).is_err());
     // Misaligned data, bitmap, selection pointers, or an unknown type tag with non-zero length are refused.
-    assert!(unsafe { CSiftVec::from_parts(CSiftVecParts { data: base.wrapping_add(1), ..base_parts }) }.is_err());
-    assert!(
-        unsafe { CSiftVec::from_parts(CSiftVecParts { valid: base.wrapping_add(1).cast(), ..base_parts }) }.is_err()
-    );
-    assert!(unsafe { CSiftVec::from_parts(CSiftVecParts { nan: base.wrapping_add(1).cast(), ..base_parts }) }.is_err());
-    assert!(unsafe { CSiftVec::from_parts(CSiftVecParts { sel: base.wrapping_add(1).cast(), ..base_parts }) }.is_err());
-    assert!(unsafe { CSiftVec::from_parts(CSiftVecParts { r#type: u32::MAX, ..base_parts }) }.is_err());
+    assert!(CSiftVec::from_parts(CSiftVecParts { data: base.wrapping_add(1), ..base_parts }).is_err());
+    assert!(CSiftVec::from_parts(CSiftVecParts { valid: base.wrapping_add(1).cast(), ..base_parts }).is_err());
+    assert!(CSiftVec::from_parts(CSiftVecParts { nan: base.wrapping_add(1).cast(), ..base_parts }).is_err());
+    assert!(CSiftVec::from_parts(CSiftVecParts { sel: base.wrapping_add(1).cast(), ..base_parts }).is_err());
+    assert!(CSiftVec::from_parts(CSiftVecParts { r#type: u32::MAX, ..base_parts }).is_err());
 }
 
 #[test]
 fn i32_and_dict32_readers() {
     let mut i32s = [-5i32, 42];
     // SAFETY: `i32s` outlives `vi` and covers 2 `i32` lanes.
-    let vi = unsafe {
+    let vi = {
         CSiftVec::from_parts(CSiftVecParts {
             r#type: SVEC_I32,
             len: 2,
@@ -107,7 +105,7 @@ fn i32_and_dict32_readers() {
 
     let mut codes = [7u32, 9];
     // SAFETY: `codes` outlives `vc` and covers 2 `u32` lanes.
-    let vc = unsafe {
+    let vc = {
         CSiftVec::from_parts(CSiftVecParts {
             r#type: SVEC_DICT32,
             len: 2,

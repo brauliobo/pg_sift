@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_hold_gone_cb(gb: *mut c_void) {
         sift_f2_gbuf_unref(&*gb.cast());
     }
 }
-pub unsafe extern "C" fn sift_f2_pin_hold(pin: &SiftF2PartPin) -> *mut SiftF2PartPin {
+pub extern "C" fn sift_f2_pin_hold(pin: &SiftF2PartPin) -> *mut SiftF2PartPin {
     unsafe {
         Resource::Pin(pin).owner_op(2);
         (*pin.as_ptr().cast::<CSiftF2PartPin>()).ext_holds += 1;
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_f2_pin_unhold(pin: *mut SiftF2PartPin) {
         sift_f2_pin_release(pin.cast());
     }
 }
-pub unsafe extern "C" fn sift_f2_gbuf_hold(gb: &SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
+pub extern "C" fn sift_f2_gbuf_hold(gb: &SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
     unsafe {
         Resource::Buffer(gb).owner_op(2);
         (*gb.as_ptr().cast::<GbufFull>()).ext_holds += 1;
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_hold(gb: &SiftF2GranuleBuf) -> *mut SiftF2
     }
     gb.as_ptr()
 }
-pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: &SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
+pub extern "C" fn sift_f2_gbuf_hold_ref(gb: &SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
     unsafe {
         Resource::Buffer(gb).owner_op(2);
         sift_f2_gbuf_ref(&*gb.as_ptr().cast());
@@ -256,7 +256,7 @@ pub fn sift_f2_gbuf_unhold(gb: &SiftF2GranuleBuf) {
         sift_f2_gbuf_unref(&*gb.as_ptr().cast());
     }
 }
-pub unsafe extern "C" fn sift_r3_gbuf_on_xact_end() {
+pub extern "C" fn sift_r3_gbuf_on_xact_end() {
     unsafe {
         XACT_GBUFS.with(|v| {
             for gb in v.borrow_mut().drain(..) {
@@ -293,7 +293,7 @@ impl Subtransaction {
     }
 }
 
-pub unsafe extern "C" fn sift_r3_gbuf_on_subxact(is_commit: bool, my_sub: u32, par_sub: u32) {
+pub extern "C" fn sift_r3_gbuf_on_subxact(is_commit: bool, my_sub: u32, par_sub: u32) {
     unsafe {
         let sub = Subtransaction { commit: is_commit, current: my_sub, parent: par_sub };
         let to_drop_gb: Vec<(*mut HostMemCtx, usize)> = XACT_GBUFS.with(|v| {

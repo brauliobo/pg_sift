@@ -23,7 +23,7 @@ macro_rules! ddl_tramp {
             #[allow(clippy::too_many_arguments)]
             pub unsafe extern "C" fn $name($($arg: $ty),*) {
                 // SAFETY: caller passes valid relation and FFI pointers.
-                unsafe { crate::common::tbl_pg_void($rel, || $body) }
+                unsafe { crate::common::tbl_pg_void($rel.as_ref(), || $body) }
             }
         )*
     };
@@ -60,24 +60,22 @@ ddl_tramp! { void
 }
 
 pub fn sift_tbl_f2_paths_ready(rel: &sift_abi::HostRel, store: &crate::types::CSiftF2Store) -> bool {
-    unsafe { crate::common::tbl_pg_val(rel.as_ptr(), || crate::leaf::aux::pth_ready_try(rel, store)) }
+    crate::common::tbl_pg_val(Some(rel), || crate::leaf::aux::pth_ready_try(rel, store))
 }
 pub extern "C" fn sift_tbl_f2_flush_all_slabs(rel: Option<&sift_abi::HostRel>) {
     let Some(rel) = rel else { return };
     // SAFETY: `rel` is a valid relation handle.
-    unsafe { crate::common::tbl_pg_void(rel.as_ptr(), || crate::leaf::ddl::ddl_flush_all_slabs_try(rel)) }
+    crate::common::tbl_pg_void(Some(rel), || crate::leaf::ddl::ddl_flush_all_slabs_try(rel))
 }
 pub extern "C" fn sift_tbl_f2_scan_sample_next_block(
     scan: Option<&mut sift_abi::HostScan>,
     scanstate: Option<&mut SampleScanState>,
 ) -> bool {
     let (Some(scan), Some(scanstate)) = (scan, scanstate) else { return false };
-    // SAFETY: `scan` and `scanstate` are valid handles.
-    unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr(), || {
-            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_block(scan, scanstate)
-        })
-    }
+    let rel = sift_pg_tbl_scan_rel(scan).as_ptr();
+    crate::common::tbl_pg_val(unsafe { rel.as_ref() }, || {
+        crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_block(scan, scanstate)
+    })
 }
 pub extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
     scan: Option<&mut sift_abi::HostScan>,
@@ -87,7 +85,7 @@ pub extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
     let (Some(scan), Some(scanstate), Some(slot)) = (scan, scanstate, slot) else { return false };
     // SAFETY: `scan`, `scanstate`, and `slot` are valid handles.
     unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr(), || {
+        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr().as_ref(), || {
             crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_tuple(scan, scanstate, slot)
         })
     }
@@ -106,7 +104,7 @@ pub extern "C" fn sift_tbl_f2_scan_bitmap_next_tuple(
     };
     // SAFETY: `scan`, `slot`, and bitmap output pointers are valid handles.
     unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr(), || {
+        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr().as_ref(), || {
             crate::leaf::page_smp::smp_bitmap_next_try(scan, slot, recheck, lossy_pages, exact_pages)
         })
     }
@@ -132,7 +130,7 @@ pub extern "C" fn sift_tbl_v2_init() {
 }
 pub extern "C" fn sift_tbl_f2_upgrade_run(relid: u32) -> bool {
     // SAFETY: runs table upgrade for `relid`.
-    unsafe { crate::common::tbl_pg_val(ptr::null_mut(), || crate::am::ops_upgrade::sift_rs_upgrade_table(relid)) }
+    crate::common::tbl_pg_val(None, || crate::am::ops_upgrade::sift_rs_upgrade_table(relid))
 }
 pub unsafe extern "C" fn sift_tbl_blob_read(
     rel: *mut sift_abi::HostRel,
@@ -160,7 +158,7 @@ pub unsafe extern "C" fn sift_tbl_blob_release_ref(
 ) {
     // SAFETY: caller passes valid relation, ref bytes, and extent vec.
     unsafe {
-        rs_void(rel, |eb| {
+        rs_void(rel.as_ref(), |eb| {
             crate::guard::run_ffi(eb, || {
                 let bytes = (!ref_bytes.is_null())
                     .then(|| sift_pg_base::guard::opt_slice(ref_bytes.cast::<u8>(), ref_len as usize));
@@ -171,7 +169,7 @@ pub unsafe extern "C" fn sift_tbl_blob_release_ref(
 }
 pub unsafe extern "C" fn sift_tbl_f2_nvblocks(rel: *mut sift_abi::HostRel) -> u64 {
     // SAFETY: caller passes valid relation.
-    unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::page_smp::virtual_blocks(&*rel)) }
+    unsafe { crate::common::tbl_pg_val(rel.as_ref(), || crate::leaf::page_smp::virtual_blocks(&*rel)) }
 }
 pub unsafe extern "C" fn sift_tbl_f2_build_col_map(
     store: *const crate::types::CSiftF2Store,
@@ -181,7 +179,7 @@ pub unsafe extern "C" fn sift_tbl_f2_build_col_map(
 ) -> *mut crate::common::CSiftF2ColMap {
     // SAFETY: caller passes valid store, relation, part, and memory context.
     unsafe {
-        crate::common::tbl_pg_val(rel, || {
+        crate::common::tbl_pg_val(rel.as_ref(), || {
             Ok(crate::leaf::ddl::ddl_build_col_map_try(
                 &*store,
                 &*rel,

@@ -151,9 +151,11 @@ impl PartStream {
             return Ok(());
         }
         // SAFETY: the stream opened the cursor, and closes it once.
-        unsafe {
-            sift_proj_cursor_stats(cursor.as_ptr().cast(), &mut self.skipped, &mut self.read);
-        }
+        sift_proj_cursor_stats(
+            unsafe { cursor.as_ptr().cast::<sift_pg_f2_storage::storage::build::proj::ProjCursor>().as_ref() },
+            &mut self.skipped,
+            &mut self.read,
+        );
         sift_r3_pg_sort_cursor_close(cursor)
     }
 
@@ -311,12 +313,18 @@ impl SortScan {
                 sift_r3_pg_sort_cursor_on_seek(read, &*self.pps, spec, &preds, self.seek_cx.as_ref())?;
             self.stats.nseeked += c_int::from(seeked);
             if self.backward {
-                sift_proj_cursor_reverse(cursor.as_ptr().cast());
+                sift_proj_cursor_reverse(
+                    cursor.as_ptr().cast::<sift_pg_f2_storage::storage::build::proj::ProjCursor>().as_mut(),
+                );
             }
             sift_proj_cursor_columns(cursor.as_ptr().cast(), self.want);
             sift_proj_cursor_progressive(cursor.as_ptr().cast());
             if let Some((lo, hi)) = compute_first_key_bounds(first_kind, spec, &preds) {
-                sift_proj_cursor_window(cursor.as_ptr().cast(), lo, hi);
+                sift_proj_cursor_window(
+                    cursor.as_ptr().cast::<sift_pg_f2_storage::storage::build::proj::ProjCursor>().as_mut(),
+                    lo,
+                    hi,
+                );
             }
             Ok(PartStream {
                 dead,
@@ -434,7 +442,13 @@ impl SortScan {
             let (mut skipped, mut read) = (stream.skipped, stream.read);
             if !stream.cursor.is_null() {
                 // SAFETY: the stream holds the cursor open.
-                unsafe { sift_proj_cursor_stats(stream.cursor.as_ptr().cast(), &mut skipped, &mut read) };
+                sift_proj_cursor_stats(
+                    unsafe {
+                        stream.cursor.as_ptr().cast::<sift_pg_f2_storage::storage::build::proj::ProjCursor>().as_ref()
+                    },
+                    &mut skipped,
+                    &mut read,
+                );
             }
             stats.granules_skipped += skipped;
             stats.granules_read += read;

@@ -271,65 +271,62 @@ pub unsafe fn sift_tbl_vm_lease_wake(rel: &sift_abi::HostRel, store: *mut sift_p
 }
 
 pub fn sift_tbl_vm_lease_open(rel: &sift_abi::HostRel) {
-    // SAFETY: caller passes an open relation on the backend thread.
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
-            sift_xact_touch();
-            if sift_pg_vml_is_temp_or_recovery(rel) {
-                return Ok(());
-            }
-            sift_pg_vml_ensure_hooks_try()?;
-            // sys_rel_gone can invalidate every lease again. Leave those notifications for the next open.
-            let pending = VM_LEASES.with(|cell| cell.borrow().stale.len());
-            for _ in 0..pending {
-                let stale = VM_LEASES.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    let k = st.stale.pop_front()?;
-                    let l = st.map.get_mut(&k)?;
-                    l.stale = false;
-                    Some((l.relid, l.loc))
-                });
-                let Some((s_relid, s_loc)) = stale else {
-                    break;
-                };
-                let gone = crate::table::leaf::sys_rel_gone(s_relid, s_loc.rel_number)?;
-                if gone && let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(s_loc)) {
-                    release_shm(&l);
-                }
-            }
-            let (loc, relid, relhash) = sift_pg_vml_rel_info(&*rel);
-            let evicted = VM_LEASES.with(|cell| {
+    tbl_pg_void(Some(rel), || {
+        sift_xact_touch();
+        if sift_pg_vml_is_temp_or_recovery(rel) {
+            return Ok(());
+        }
+        sift_pg_vml_ensure_hooks_try()?;
+        // sys_rel_gone can invalidate every lease again. Leave those notifications for the next open.
+        let pending = VM_LEASES.with(|cell| cell.borrow().stale.len());
+        for _ in 0..pending {
+            let stale = VM_LEASES.with(|cell| {
                 let mut st = cell.borrow_mut();
-                if st.map.contains_key(&loc) {
-                    return (true, None);
-                }
-                let ev = if st.map.len() >= SIFT_SHM_TID_LEASES {
-                    st.idle_queue.front().copied().and_then(|ik| st.drop_entry(ik))
-                } else {
-                    None
-                };
-                (false, ev)
+                let k = st.stale.pop_front()?;
+                let l = st.map.get_mut(&k)?;
+                l.stale = false;
+                Some((l.relid, l.loc))
             });
-            if !evicted.0 {
-                if let Some(ev) = evicted.1 {
-                    sift_pg_vml_reset_run(ev.relid, &ev.loc);
-                    release_shm(&ev);
-                }
-                let (slot, seq) = sift_shm_tid_lease_acquire(&loc)?.unwrap_or((-1, 0));
-                let counted = if slot < 0 { sift_shm_tid_unleased(&loc, 1) } else { false };
-                VM_LEASES.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    st.map.insert(
-                        loc,
-                        VmLease { loc, relid, relhash, slot, seq, idle: false, counted, stale: false, lo: u64::MAX },
-                    );
-                    st.lru.push_back(loc);
-                });
+            let Some((s_relid, s_loc)) = stale else {
+                break;
+            };
+            let gone = crate::table::leaf::sys_rel_gone(s_relid, s_loc.rel_number)?;
+            if gone && let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(s_loc)) {
+                release_shm(&l);
             }
-            sync_idle();
-            Ok(())
+        }
+        let (loc, relid, relhash) = sift_pg_vml_rel_info(&*rel);
+        let evicted = VM_LEASES.with(|cell| {
+            let mut st = cell.borrow_mut();
+            if st.map.contains_key(&loc) {
+                return (true, None);
+            }
+            let ev = if st.map.len() >= SIFT_SHM_TID_LEASES {
+                st.idle_queue.front().copied().and_then(|ik| st.drop_entry(ik))
+            } else {
+                None
+            };
+            (false, ev)
         });
-    }
+        if !evicted.0 {
+            if let Some(ev) = evicted.1 {
+                sift_pg_vml_reset_run(ev.relid, &ev.loc);
+                release_shm(&ev);
+            }
+            let (slot, seq) = sift_shm_tid_lease_acquire(&loc)?.unwrap_or((-1, 0));
+            let counted = if slot < 0 { sift_shm_tid_unleased(&loc, 1) } else { false };
+            VM_LEASES.with(|cell| {
+                let mut st = cell.borrow_mut();
+                st.map.insert(
+                    loc,
+                    VmLease { loc, relid, relhash, slot, seq, idle: false, counted, stale: false, lo: u64::MAX },
+                );
+                st.lru.push_back(loc);
+            });
+        }
+        sync_idle();
+        Ok(())
+    });
 }
 
 pub fn sift_tbl_vm_lease_set(rel: &sift_abi::HostRel, lo: u64) {
@@ -368,7 +365,7 @@ pub unsafe fn sift_tbl_vm_fractions(
 ) {
     // SAFETY: caller passes an open relation and valid writable output pointers.
     unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
+        tbl_pg_void(Some(rel), || {
             let (av, af, frac) = (&mut *allvisible, &mut *allfrozen, &mut *allvisfrac);
             *av = 0;
             *af = 0;

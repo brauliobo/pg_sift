@@ -269,7 +269,7 @@ pub fn sift_col_delta_writers_of(
             return w;
         }
         let t = CSiftColDeltaTarget { part_gen: pin.part_gen, granule_id: gb.granule_id, row_ordinal: loc.row, tid };
-        crate::common::tbl_pg_val(rel.as_ptr(), || {
+        crate::common::tbl_pg_val(Some(rel), || {
             let guard = StructReadGuard::begin(rel)?;
             let rloc = crate::leaf::file_locator(rel);
             let app = sift_part_appends(&rloc, e.part_id as u32);

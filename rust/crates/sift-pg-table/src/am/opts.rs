@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
     out: *mut *const c_char,
 ) -> bool {
     unsafe {
-        tbl_pg_val(rel, || {
+        tbl_pg_val(rel.as_ref(), || {
             let name = if name.is_null() { c"" } else { core::ffi::CStr::from_ptr(name) };
             let value = if value.is_null() { c"" } else { core::ffi::CStr::from_ptr(value) };
             let Some(k) = name.to_str().ok().and_then(option_kind) else {
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
     cx: *mut HostMemCtx,
 ) {
     unsafe {
-        tbl_pg_void(rel, || {
+        tbl_pg_void(rel.as_ref(), || {
             let relid = crate::leaf::rel_id(&*rel);
             let st = &mut *store;
             let empty = pg_strdup_in(cx, b"")?;

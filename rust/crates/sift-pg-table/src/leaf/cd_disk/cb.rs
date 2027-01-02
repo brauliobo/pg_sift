@@ -13,14 +13,14 @@ unsafe extern "C" fn disk_append_head_cb(
             d.chain_mask = u32::MAX;
             return false;
         }
-        crate::common::tbl_pg_val(d.rel, || append_in_place_rs(d, h, dh, &mut *b, n.value, false))
+        crate::common::tbl_pg_val(d.rel.as_ref(), || append_in_place_rs(d, h, dh, &mut *b, n.value, false))
     }
 }
 unsafe extern "C" fn disk_dir_data_head_cb(ctx: *mut c_void, dh: u32) -> u32 {
     unsafe {
         let d = &*ctx.cast::<DiskChainRs>();
         let pid = (*d.entry).part_id as u32;
-        crate::common::tbl_pg_val(d.rel, || cddir_newest_data_rs(&*d.rel, pid, dh))
+        crate::common::tbl_pg_val(d.rel.as_ref(), || cddir_newest_data_rs(&*d.rel, pid, dh))
     }
 }
 fn flush_new_pages(d: &mut DiskChainRs) -> Result<(), SiftError> {
@@ -30,7 +30,7 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
     unsafe {
         let d = &mut *ctx.cast::<DiskChainRs>();
         let (pid, rel) = ((*d.entry).part_id as u32, d.rel);
-        crate::common::tbl_pg_val(rel, || {
+        crate::common::tbl_pg_val(rel.as_ref(), || {
             flush_new_pages(d)?;
             let mut dr =
                 CSiftColDeltaDiskReader { rel, part_id: pid, snap_manifest_ver: 0, head_mask: ptr::null_mut() };
@@ -75,7 +75,7 @@ unsafe extern "C" fn disk_dir_add_cb(
         let rel = d.rel;
         let pid = (*d.entry).part_id as u32;
         let is_idx = crate::leaf::rel_is_index(&*rel);
-        crate::common::tbl_pg_val(rel, || {
+        crate::common::tbl_pg_val(rel.as_ref(), || {
             crate::leaf::cd_visit_id(11);
             flush_new_pages(d)?;
             d.tail_committed = false;
@@ -125,7 +125,7 @@ unsafe extern "C" fn disk_new_page_cb(
         let pid = e.part_id as u32;
         let flags = crate::leaf::rel_flags(&*rel);
         let is_idx = (flags & (1 << 4)) != 0;
-        crate::common::tbl_pg_val(rel, || {
+        crate::common::tbl_pg_val(rel.as_ref(), || {
             let dp = sift_rs_disk_new_page_data_alloc(is_idx, e.total_bytes, depth, sift_fsm_meta_has_spare(&*rel));
             let blk = if dp { sift_fsm_alloc(&*rel, 1).start } else { sift_fsm_alloc_meta_page(&*rel) };
             if blk != INVALID_BLOCK_NUMBER {
@@ -155,7 +155,7 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
         let d = &mut *ctx.cast::<DiskChainRs>();
         let rel = d.rel;
         {
-            crate::common::tbl_pg_void(rel, || {
+            crate::common::tbl_pg_void(rel.as_ref(), || {
                 flush_new_pages(d)?;
                 if !d.capture.is_null() {
                     *d.capture = *a;

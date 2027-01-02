@@ -63,7 +63,10 @@ pub(crate) fn store_part_att_bloom(p: &CSiftStorePart, want_bloom: u64) -> Resul
         let view_ptr = if !pv.scan.view.is_null() {
             pv.scan.view
         } else {
-            crate::host::sift_col_delta_scan_view(pv.scan.delta.cast()).cast()
+            crate::host::sift_col_delta_scan_view(
+                pv.scan.delta.cast::<sift_pg_table::cd::scan::SiftColDeltaScanRs>().as_ref(),
+            )
+            .cast()
         };
         let (tv, ver) = if let Some(view) = view_ptr.as_ref() {
             (crate::host::sift_col_delta_view_tail(&*view_ptr.cast(), pv.entry), view.manifest_version)

@@ -46,7 +46,7 @@ pub extern "C" fn sift_col_delta_xlog_append(
     bt: Option<&CSiftColDeltaBatch>,
 ) {
     let (Some(r), Some(bt)) = (r, bt) else { return };
-    unsafe { crate::common::tbl_pg_void(r.as_ptr(), || sift_rs_col_delta_xlog_append(r, b, db, bt)) };
+    crate::common::tbl_pg_void(Some(r), || sift_rs_col_delta_xlog_append(r, b, db, bt));
 }
 pub fn sift_cddir_xlog_append(
     r: &sift_abi::HostRel,
@@ -57,7 +57,7 @@ pub fn sift_cddir_xlog_append(
     cov: &[CSiftCdCoverage],
 ) {
     unsafe {
-        crate::common::tbl_pg_void(r.as_ptr(), || {
+        crate::common::tbl_pg_void(Some(r), || {
             use sift_pg_base::pg::borrow::PgRef;
             let e = PgRef::from_raw(entries.as_ptr().cast_mut().cast());
             let cov_ref = PgRef::from_raw(cov.as_ptr().cast_mut().cast());

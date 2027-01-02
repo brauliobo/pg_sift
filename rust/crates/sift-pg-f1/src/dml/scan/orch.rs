@@ -15,8 +15,8 @@ pub(crate) extern "C" fn sift_tbl_scan_set_tidrange(
     maxtid: &CItemPointerData,
 ) {
     // SAFETY: PostgreSQL passes a live scan and both TID bounds.
-    unsafe {
-        tbl_pg_void(s.host_rel().as_ptr(), || {
+    {
+        tbl_pg_void(Some(s.host_rel()), || {
             let mut hold = crate::dml::scan::ScanHold::take(s.rs_box)?;
             hold.engine.set_tidrange(item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid));
             Ok(())
@@ -32,7 +32,7 @@ pub(crate) extern "C" fn sift_tbl_scan_getnextslot(
     // SAFETY: PostgreSQL passes a live scan and slot.
     unsafe {
         let rel = s.host_rel().as_ptr();
-        tbl_pg_val(rel, || {
+        tbl_pg_val(rel.as_ref(), || {
             s.desc =
                 (*slot.as_ptr().cast::<TupleTableSlot>()).tts_tupleDescriptor.cast::<sift_abi::PgTupleDesc>().as_ref();
             s.in_context(|s| s.run_engine(Some(slot), None, |eng, host| eng.getnextslot(host, direction > 0)))
@@ -47,7 +47,9 @@ pub(crate) extern "C" fn sift_tbl_scan_sample_next_block(
     // SAFETY: PostgreSQL passes a live scan and sample scan state.
     unsafe {
         let rel = s.host_rel().as_ptr();
-        tbl_pg_val(rel, || s.in_context(|s| s.run_engine(None, scanstate, |eng, host| eng.sample_next_block(host))))
+        tbl_pg_val(rel.as_ref(), || {
+            s.in_context(|s| s.run_engine(None, scanstate, |eng, host| eng.sample_next_block(host)))
+        })
     }
 }
 #[unsafe(no_mangle)]
@@ -59,7 +61,7 @@ pub(crate) extern "C" fn sift_tbl_scan_sample_next_tuple(
     // SAFETY: PostgreSQL passes a live scan, sample scan state, and slot.
     unsafe {
         let rel = s.host_rel().as_ptr();
-        tbl_pg_val(rel, || s.run_engine(Some(slot), scanstate, |eng, host| eng.sample_next_tuple(host)))
+        tbl_pg_val(rel.as_ref(), || s.run_engine(Some(slot), scanstate, |eng, host| eng.sample_next_tuple(host)))
     }
 }
 #[unsafe(no_mangle)]
@@ -72,7 +74,7 @@ pub(crate) extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
     // SAFETY: PostgreSQL passes a live scan, row counters, and slot.
     unsafe {
         let rel = s.host_rel().as_ptr();
-        tbl_pg_val(rel, || {
+        tbl_pg_val(rel.as_ref(), || {
             s.in_context(|s| {
                 s.run_engine(Some(slot), None, |eng, host| eng.analyze_next_tuple(host, liverows, deadrows))
             })

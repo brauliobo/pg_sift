@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
             );
         }
         let _ = sift_f2_time_window(ptr::from_ref(&f).cast(), preds.cast(), npreds, &mut tw);
-        crate::common::tbl_pg_ptr(rel, || {
+        crate::common::tbl_pg_ptr(rel.as_ref(), || {
             let predicates = sift_pg_base::guard::opt_slice(preds.cast(), npreds as usize);
             let prune = sift_rs_f2_prune_new(predicates, bloom, f, keys, tw, plan)?;
             Ok(ptr::from_ref(prune).cast_mut().cast())

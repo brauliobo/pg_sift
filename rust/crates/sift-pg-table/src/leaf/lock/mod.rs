@@ -218,7 +218,7 @@ pub fn wait_staged(rel: &HostRel, tid: u64, snap: &sift_abi::HostSnap) -> Result
 pub fn staged_stub(slot: &sift_abi::HostSlot, tid: u64) {
     let info = slot_inspect(slot);
     unsafe {
-        crate::common::tbl_pg_void(ptr::null_mut(), || {
+        crate::common::tbl_pg_void(None, || {
             slot_virtual_clear(slot)?;
             let natts = info.natts as usize;
             if natts > 0 && !info.isnull.is_null() {

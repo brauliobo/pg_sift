@@ -10,7 +10,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
     unsafe {
         let out = &mut *v.cast::<core::mem::MaybeUninit<crate::types::CSiftTblVis>>();
         let vis = out.write(sift_pg_base::zero::FromZeros::new_zeroed());
-        crate::common::tbl_pg_void(rel, || crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(vis, &*rel, &*snap));
+        crate::common::tbl_pg_void(rel.as_ref(), || crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(vis, &*rel, &*snap));
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
@@ -20,7 +20,7 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
     snap: *mut sift_abi::HostSnap,
 ) -> *mut SiftPendDelIndex {
     unsafe {
-        crate::common::tbl_pg_ptr(rel, || {
+        crate::common::tbl_pg_ptr(rel.as_ref(), || {
             crate::leaf::mvcc::pending_index_head_res(&*rel, part_id, pd_head, &*snap)
                 .map(|index| index.map_or(core::ptr::null_mut(), |p| p.as_ptr()))
         })
@@ -43,7 +43,7 @@ pub extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
     snap: Option<&sift_abi::HostSnap>,
 ) -> bool {
     let (Some(rel), Some(slot), Some(snap)) = (rel, slot, snap) else { return false };
-    unsafe { crate::common::tbl_pg_val(rel.as_ptr(), || crate::leaf::mvcc::tuple_satisfies_try(rel, slot, snap)) }
+    crate::common::tbl_pg_val(Some(rel), || crate::leaf::mvcc::tuple_satisfies_try(rel, slot, snap))
 }
 /* ---- chain cache ---- */
 /* ---- granule / frame / row-pack cache ---- */

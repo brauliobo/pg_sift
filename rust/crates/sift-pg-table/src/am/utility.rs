@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_concurrent_validation_remember(
     scan: *mut TableScanDescData,
 ) {
     unsafe {
-        tbl_pg_void(heap, || {
+        tbl_pg_void(heap.as_ref(), || {
             let Some(key) = validation_key(&*heap, &*index, true) else {
                 return Ok(());
             };
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_concurrent_validation_start(
     index: *mut sift_abi::HostRel,
 ) -> bool {
     unsafe {
-        tbl_pg_val(heap, || {
+        tbl_pg_val(heap.as_ref(), || {
             let Some(key) = validation_key(&*heap, &*index, true) else {
                 return Ok(false);
             };
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_concurrent_validation_start(
     }
 }
 pub unsafe extern "C" fn sift_concurrent_validation_arm(heap: *mut sift_abi::HostRel) {
-    unsafe { tbl_pg_void(heap, || crate::f2::pg::validation_begin(heap)) };
+    unsafe { tbl_pg_void(heap.as_ref(), || crate::f2::pg::validation_begin(heap)) };
 }
 pub extern "C" fn sift_tbl_val_forget_cb(handle: *mut c_void) {
     UTIL.with(|cell| cell.borrow_mut().validations.forget(|b| b.build.cast() == handle));

@@ -15,7 +15,7 @@ pub extern "C" fn sift_rs_f2_sl_init(s: Option<&mut sift_abi::HostSlot>) {
     let Some(slot) = s else { return };
     let si = slot_inspect(slot);
     unsafe {
-        common::tbl_pg_void(ptr::null_mut(), || {
+        common::tbl_pg_void(None, || {
             let mut state = SlotStateRs::default();
             state.rowcx = crate::leaf::alloc_mcxt(&*si.mcxt, c"sift f2 slot row")?.as_ptr().cast();
             let (st, owner) = pg_own_box(si.mcxt, state)?;
@@ -61,7 +61,7 @@ pub extern "C" fn sift_rs_f2_sl_clear(s: Option<&mut sift_abi::HostSlot>) {
             }
             pg_mcxt_reset(ss.rowcx);
         }
-        crate::common::tbl_pg_void(ptr::null_mut(), || slot_virtual_clear(slot));
+        crate::common::tbl_pg_void(None, || slot_virtual_clear(slot));
     }
 }
 #[unsafe(no_mangle)]
@@ -71,7 +71,7 @@ pub extern "C" fn sift_rs_f2_sl_getsome(s: Option<&mut sift_abi::HostSlot>, n: c
     let lim = n.min(si.natts as c_int);
     unsafe {
         let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
-        crate::common::tbl_pg_void(ss.rel, || fill_atts(slot, ss, si.nvalid as c_int + 1, lim));
+        crate::common::tbl_pg_void(ss.rel.as_ref(), || fill_atts(slot, ss, si.nvalid as c_int + 1, lim));
     }
     slot_set_nvalid(slot, lim as i16);
 }
@@ -80,7 +80,7 @@ pub extern "C" fn sift_rs_f2_sl_getsys(s: Option<&mut sift_abi::HostSlot>, a: c_
     unsafe {
         let (Some(slot), Some(isn)) = (s, isn) else { return 0 };
         if a != MIN_XID_ATT && a != MIN_CID_ATT && a != MAX_XID_ATT && a != MAX_CID_ATT {
-            let (val, is_null) = crate::common::tbl_pg_val(ptr::null_mut(), || slot_virtual_getsysattr(slot, a));
+            let (val, is_null) = crate::common::tbl_pg_val(None, || slot_virtual_getsysattr(slot, a));
             *isn = is_null;
             return val;
         }
@@ -91,7 +91,7 @@ pub extern "C" fn sift_rs_f2_sl_getsys(s: Option<&mut sift_abi::HostSlot>, a: c_
         }
         {
             let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
-            crate::common::tbl_pg_val(ss.rel, || {
+            crate::common::tbl_pg_val(ss.rel.as_ref(), || {
                 let act = active_snap_state()?;
                 if !ss.sys_found || ss.sys_snap != act.snap.cast() || ss.sys_cid != act.cid {
                     let rel = sift_pg_base::pg::OpenRel::locked(si.table_oid)?;
@@ -133,7 +133,7 @@ pub extern "C" fn sift_rs_f2_sl_fill_all(s: Option<&mut sift_abi::HostSlot>) {
                 let au = (a - 1) as usize;
                 let wanted = ss.want_mask.get(au / 64).is_some_and(|&w| (w & (1u64 << (au % 64))) != 0);
                 if !wanted {
-                    crate::common::tbl_pg_void(ss.rel, || fill_atts(slot, ss, a, a));
+                    crate::common::tbl_pg_void(ss.rel.as_ref(), || fill_atts(slot, ss, a, a));
                 }
             }
         }
@@ -149,7 +149,7 @@ pub extern "C" fn sift_rs_f2_sl_mat(s: Option<&mut sift_abi::HostSlot>) {
     let si = slot_inspect(slot);
     unsafe {
         let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
-        crate::common::tbl_pg_void(ss.rel, || slot_virtual_materialize(slot));
+        crate::common::tbl_pg_void(ss.rel.as_ref(), || slot_virtual_materialize(slot));
         ss.drop_loc();
         ss.gm = ptr::null();
         ss.drop_part_map();

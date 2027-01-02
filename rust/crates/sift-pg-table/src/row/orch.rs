@@ -232,7 +232,7 @@ pub extern "C" fn sift_tbl_f2_tuple_get_latest_tid(
     unsafe {
         let rel = (*scan.as_ptr()).rs_rd.cast::<c_void>();
         let snap = (*scan.as_ptr()).rs_snapshot.cast::<c_void>();
-        tbl_pg_void(rel.cast(), || {
+        tbl_pg_void(rel.cast::<sift_abi::HostRel>().as_ref(), || {
             let mut fio = CRowOp { p0: rel, ..Default::default() };
             row_op(7, &mut fio)?;
             let mut cur = item_ptr_bound_pack(*tid);

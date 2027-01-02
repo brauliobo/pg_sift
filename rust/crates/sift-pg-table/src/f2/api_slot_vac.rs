@@ -20,7 +20,7 @@ macro_rules! slot_vac_tramp {
             $(#[$attr])*
             pub unsafe extern "C" fn $name($($arg: $ty),*) {
                 // SAFETY: caller passes valid relation/fetch handles.
-                unsafe { crate::common::tbl_pg_void($rel, || $body) }
+                unsafe { crate::common::tbl_pg_void($rel.as_ref(), || $body) }
             }
         )*
     };
@@ -43,11 +43,7 @@ pub extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
     rel: Option<&sift_abi::HostRel>,
 ) -> *mut sift_pg_sys::pg::IndexFetchTableData {
     let Some(rel) = rel else { return ptr::null_mut() };
-    unsafe {
-        crate::common::tbl_pg_val(rel.as_ptr(), || {
-            Ok(crate::leaf::slot_fetch::ft_index_begin_try(rel)?.as_ptr().cast())
-        })
-    }
+    crate::common::tbl_pg_val(Some(rel), || Ok(crate::leaf::slot_fetch::ft_index_begin_try(rel)?.as_ptr().cast()))
 }
 pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
     data: *mut sift_pg_sys::pg::IndexFetchTableData,
@@ -57,7 +53,7 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
 ) -> c_int {
     // SAFETY: caller passes valid fetch data, snapshot, and offmask.
     unsafe {
-        crate::common::tbl_pg_val((*data.cast::<F2FetchShell>()).rel, || {
+        crate::common::tbl_pg_val((*data.cast::<F2FetchShell>()).rel.as_ref(), || {
             let f = (*data.cast::<F2FetchShell>()).state();
             crate::leaf::slot_fetch::ft_filter_page_try(f, &*snap, vblock, &mut *offmask.cast())
         })
@@ -78,7 +74,7 @@ pub extern "C" fn sift_tbl_f2_index_fetch_tuple(
     unsafe {
         let shell = core::ptr::from_ref(scan).cast::<F2FetchShell>().cast_mut();
         let rel = (*shell).rel;
-        crate::common::tbl_pg_val(rel, || {
+        crate::common::tbl_pg_val(rel.as_ref(), || {
             let packed = item_ptr_bound_pack(*tid);
             let fetch = (*shell).state();
             let found = crate::leaf::slot_fetch::fetch_one(fetch, packed, snap, slot)?;
@@ -96,6 +92,8 @@ pub extern "C" fn sift_tbl_f2_fetch_order(
     // SAFETY: `scan` is a valid `F2FetchShell` prefix and `tid` is valid.
     unsafe {
         let rel = (*core::ptr::from_ref(scan).cast::<F2FetchShell>()).rel;
-        crate::common::tbl_pg_val(rel, || crate::leaf::slot_fetch::ft_fetch_order_try(&*rel, item_ptr_bound_pack(*tid)))
+        crate::common::tbl_pg_val(rel.as_ref(), || {
+            crate::leaf::slot_fetch::ft_fetch_order_try(&*rel, item_ptr_bound_pack(*tid))
+        })
     }
 }

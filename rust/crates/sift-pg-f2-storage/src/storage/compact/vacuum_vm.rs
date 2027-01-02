@@ -179,7 +179,7 @@ pub(crate) fn sift_vm_dirty_collect(d: &CVmDirtySet, lo: u32, hi: u32, out: &mut
         n
     }
 }
-pub unsafe extern "C" fn sift_vm_dirty_overlaps(ds: &CVmDirtySet, lo: u32, hi: u32) -> bool {
+pub extern "C" fn sift_vm_dirty_overlaps(ds: &CVmDirtySet, lo: u32, hi: u32) -> bool {
     sift_vm_dirty_overlaps_bloom(ds, lo, hi, u64::MAX)
 }
 pub(crate) fn sift_vm_dirty_overlaps_bloom(d: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {

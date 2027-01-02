@@ -186,7 +186,6 @@ pub(crate) fn pg_part_dict_load<'a>(
     col: c_int,
     kind: c_int,
 ) -> Result<Option<&'a super::types::CSiftPartDict>, SiftError> {
-    let part = ptr::from_ref(part).cast_mut();
     // SAFETY: `rel` is open and caller supplies a live `part`.
     unsafe {
         pg_try(move || {

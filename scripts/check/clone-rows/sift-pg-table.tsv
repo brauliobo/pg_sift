@@ -115,7 +115,6 @@
 6	fn	sift_rs_util_reindex_track
 10	fn	sift_tbl_f2_scan_analyze_next_block
 14	fn	sift_tbl_f2_scan_analyze_next_tuple_rs
-10	fn	sift_tbl_f2_scan_sample_next_block
 6	fn	sift_tbl_paths_trg_rs
 4	fn	sift_tbl_vm_orphan_clear
 5	fn	sift_tbl_vm_orphan_note
@@ -123,8 +122,6 @@
 5	fn	sift_touched_remove
 11	fn	strategy_op
 3	fn	take
-10	fn	tbl_pg_cptr
-10	fn	tbl_pg_ptr
 3	fn	to_loc
 6	fn	to_raw_head
 3	fn	to_shm_loc

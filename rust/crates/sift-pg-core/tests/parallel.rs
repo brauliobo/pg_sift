@@ -176,8 +176,8 @@ fn parallel_run_matches_scan_types() {
 fn arena_slice_refuses_overflow_without_consuming_space() {
     let mut storage = [u64::MAX; 2];
     let mut arena = unsafe { CShmArena::from_raw(storage.as_mut_ptr().cast(), std::mem::size_of_val(&storage)) };
-    assert!(unsafe { arena.slice::<u64>(usize::MAX) }.is_none());
-    assert_eq!(unsafe { arena.slice::<u64>(2) }.unwrap(), &[0, 0]);
-    assert!(unsafe { arena.slice::<u64>(1) }.is_none());
+    assert!(arena.slice::<u64>(usize::MAX).is_none());
+    assert_eq!(arena.slice::<u64>(2).unwrap(), &[0, 0]);
+    assert!(arena.slice::<u64>(1).is_none());
     assert_eq!((arena.used, arena.high_water), (16, 16));
 }

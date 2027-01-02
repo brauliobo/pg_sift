@@ -49,7 +49,7 @@ unsafe extern "C" fn mc_collect_cb(arg: *mut c_void, blk: u32, pg: *const c_char
     unsafe {
         let n = &mut *arg.cast::<McNews<'_>>();
         let mut ok = false;
-        crate::common::rs_void(ptr::null_mut(), |eb| {
+        crate::common::rs_void(None, |eb| {
             let McNews { sk, c, tail, gens, ops, tail_ops, spg, rpg, rng, g, sg, cut_pg, cut_blk, cut_used, .. } = n;
             sift_rs_mc_collect_page(McCollectPageCtx {
                 blk,

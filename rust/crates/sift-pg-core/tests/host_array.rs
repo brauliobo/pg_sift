@@ -56,7 +56,7 @@ fn reserve_preserves_cancellation() {
         lossy_pages: 0,
     };
     // SAFETY: both array slots are empty and the test host refuses the first allocation.
-    let result = unsafe { FilterBuilder::borrow(&mut filter) }.add_tbm_page(1, false, &[1], 1024);
+    let result = FilterBuilder::borrow(&mut filter).add_tbm_page(1, false, &[1], 1024);
     assert_eq!(result, Err(sift_host::SiftError::canceled()));
     assert_eq!((filter.nsb, filter.capsb), (0, 0));
 }

@@ -144,7 +144,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
             return;
         }
         unsafe {
-            tbl_pg_void(rel, || {
+            tbl_pg_void(rel.as_ref(), || {
                 let loc = sift_r3_t1_rel_loc(&*rel);
                 let mut tids = vec![0u64; ntouched as usize];
                 let n = staged_tids_of(&loc, opt_slice_mut(tids.as_mut_ptr(), ntouched as usize)) as usize;

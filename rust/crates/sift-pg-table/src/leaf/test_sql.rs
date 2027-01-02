@@ -95,7 +95,8 @@ pub extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
 ) -> u64 {
     let cap = sift_f2_step_budget();
     let rel_ptr = rel.as_deref().map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut());
-    let val = unsafe { crate::common::tbl_pg_val(rel_ptr, || super::lock::vm_oldest_xmin_fxid(rel.as_deref())) };
+    let val =
+        unsafe { crate::common::tbl_pg_val(rel_ptr.as_ref(), || super::lock::vm_oldest_xmin_fxid(rel.as_deref())) };
     if let Some(out) = oldest_out {
         *out = val;
     }

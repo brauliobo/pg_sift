@@ -28,7 +28,7 @@ pub(crate) trait CdVisible {
 /// An error of the check is raised: it never reads as "not visible".
 impl CdVisible for CSiftTblVis {
     fn visible(&mut self, xid: u32, cid: u32) -> bool {
-        unsafe { crate::common::tbl_pg_val(self.rel, || delta_visible(self, xid, cid)) }
+        unsafe { crate::common::tbl_pg_val(self.rel.as_ref(), || delta_visible(self, xid, cid)) }
     }
 }
 unsafe extern "C" fn visible_of<T: CdVisible>(ctx: *mut c_void, xid: u32, cid: u32) -> bool {
@@ -82,7 +82,7 @@ unsafe extern "C" fn cdi_read_pg_cb(c: *mut c_void, b: u32, dst: *mut c_char) ->
     unsafe {
         let d = &mut *c.cast::<CSiftColDeltaDiskReader>();
         let rel = d.rel;
-        crate::common::tbl_pg_void(rel, || cdi_read_typed_rs(d, SIFT_PT_COL_DELTA, b, &mut *dst.cast(), true));
+        crate::common::tbl_pg_void(rel.as_ref(), || cdi_read_typed_rs(d, SIFT_PT_COL_DELTA, b, &mut *dst.cast(), true));
         ptr::null()
     }
 }
@@ -90,7 +90,9 @@ unsafe extern "C" fn cdi_read_dir_cb(c: *mut c_void, b: u32, dst: *mut c_char) -
     unsafe {
         let d = &mut *c.cast::<CSiftColDeltaDiskReader>();
         let rel = d.rel;
-        crate::common::tbl_pg_void(rel, || cdi_read_typed_rs(d, SIFT_PT_COL_DELTA_DIR, b, &mut *dst.cast(), false));
+        crate::common::tbl_pg_void(rel.as_ref(), || {
+            cdi_read_typed_rs(d, SIFT_PT_COL_DELTA_DIR, b, &mut *dst.cast(), false)
+        });
         if !d.head_mask.is_null() {
             let h_fl = dst.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>().read_unaligned();
             let h_cm = dst.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>().read_unaligned();

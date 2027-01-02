@@ -223,22 +223,19 @@ pub fn sift_rs_proj_cursor_next(cur: &mut ProjCursor) -> Result<Option<(*const c
         }
     }
 }
-pub unsafe fn sift_proj_cursor_stats(c: *const ProjCursor, skipped: &mut u32, read: &mut u32) {
-    unsafe {
-        let Some(cur) = c.as_ref() else {
-            return;
-        };
-        write_opt(skipped, cur.state.spans.skipped());
-        write_opt(read, cur.state.nread);
+pub fn sift_proj_cursor_stats(c: Option<&ProjCursor>, skipped: &mut u32, read: &mut u32) {
+    if let Some(cur) = c {
+        *skipped = cur.state.spans.skipped();
+        *read = cur.state.nread;
     }
 }
-pub unsafe fn sift_proj_cursor_window(c: *mut ProjCursor, lo: i64, hi: i64) {
-    if let Some(cur) = unsafe { c.as_mut() } {
+pub fn sift_proj_cursor_window(c: Option<&mut ProjCursor>, lo: i64, hi: i64) {
+    if let Some(cur) = c {
         cur.state.set_window(lo, hi);
     }
 }
-pub unsafe fn sift_proj_cursor_reverse(c: *mut ProjCursor) {
-    if let Some(cur) = unsafe { c.as_mut() } {
+pub fn sift_proj_cursor_reverse(c: Option<&mut ProjCursor>) {
+    if let Some(cur) = c {
         cur.state.set_reverse();
     }
 }

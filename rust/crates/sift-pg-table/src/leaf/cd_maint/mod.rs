@@ -428,7 +428,7 @@ pub extern "C" fn sift_rs_cdf_stage_cb(
 ) {
     let (Some(txn), Some(k), Some(r)) = (txn, k, r) else { return };
     unsafe {
-        crate::common::tbl_pg_void(ptr::null_mut(), || {
+        crate::common::tbl_pg_void(None, || {
             let r_ptr = ptr::from_ref(r).cast::<u8>();
             let size = ptr::from_ref(r).read_unaligned().rec_bytes;
             let record = sift_pg_base::guard::opt_slice(r_ptr, usize::from(size));
@@ -446,7 +446,7 @@ pub extern "C" fn sift_rs_cdf_flush_cb(
     let rel_ptr = ptr::from_mut(rel);
     let txn_ptr = txn.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        crate::common::tbl_pg_void(rel_ptr, || {
+        crate::common::tbl_pg_void(rel_ptr.as_ref(), || {
             cdf_flush_rs(
                 rel,
                 PgRef::from_raw(txn_ptr).ok_or_else(|| SiftError::invariant("missing column delta stage"))?,
@@ -458,11 +458,11 @@ pub extern "C" fn sift_rs_cdf_flush_cb(
 }
 pub extern "C" fn sift_rs_cdf_subxact_cb(txn: Option<&mut crate::types::CTxnStage>, sub: u32, par: u32, commit: bool) {
     let Some(txn) = txn else { return };
-    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_subxact_rs(txn, sub, par, commit)) };
+    crate::common::tbl_pg_void(None, || cdf_subxact_rs(txn, sub, par, commit));
 }
 pub extern "C" fn sift_rs_cdf_finish_cb(txn: Option<&mut crate::types::CTxnStage>) {
     let Some(txn) = txn else { return };
-    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_finish_rs(txn)) };
+    crate::common::tbl_pg_void(None, || cdf_finish_rs(txn));
 }
 #[repr(C)]
 #[derive(Debug)]

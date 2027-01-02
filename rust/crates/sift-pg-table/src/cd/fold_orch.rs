@@ -182,7 +182,7 @@ pub unsafe extern "C" fn trail_page_at_cb(ctx: *mut c_void, i: c_int, fs: *mut u
         let t_ptr = ctx.cast::<Trail>();
         let t = &mut *t_ptr;
         let (rel, part_id) = (t.rel, t.part_id);
-        let pr = crate::common::tbl_pg_val(rel, || sift_rs_trail_read_page(&mut t.rs, i, &t.reader));
+        let pr = crate::common::tbl_pg_val(rel.as_ref(), || sift_rs_trail_read_page(&mut t.rs, i, &t.reader));
         sift_pg_base::guard::write_opt(nr, pr.nrec);
         sift_pg_base::guard::write_opt(fs, pr.first_seq);
         if !pr.why.is_null() {
@@ -483,7 +483,7 @@ pub fn fo_carry_plan(
     unsafe {
         sift_pg_cd_phase_visit(8);
         if let Some(store) = plan.want.as_mut() {
-            let placed = crate::common::tbl_pg_val(f.rel, || {
+            let placed = crate::common::tbl_pg_val(f.rel.as_ref(), || {
                 let mut id = 0;
                 loop {
                     sift_pg_cd_phase_visit(9);

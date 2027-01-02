@@ -28,7 +28,7 @@ use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
 pub extern "C" fn sift_col_delta_data_head(d: Option<&CSiftColDeltaDiskReader>, tv: Option<&SiftPartTailView>) -> u32 {
     let (Some(dr), Some(tv)) = (d, tv) else { return 0 };
     unsafe {
-        crate::common::tbl_pg_val(dr.rel, || {
+        crate::common::tbl_pg_val(dr.rel.as_ref(), || {
             let tail = crate::leaf::cd_exec::cdp_tv_info(&*dr.rel, dr.part_id, &*ptr::from_ref(tv).cast())?;
             crate::leaf::cd_exec::cdp_read_dir_head_try(&*dr.rel, dr.part_id, dr.snap_manifest_ver, &tail)
         })
@@ -45,7 +45,9 @@ pub unsafe fn sift_col_delta_point(
 ) {
     unsafe {
         sift_pg_cd_phase_visit(1);
-        crate::common::tbl_pg_void(r.cast(), || sift_rs_col_delta_point(&*r.cast(), p, tv, v, t, o, c));
+        crate::common::tbl_pg_void(r.cast::<sift_abi::HostRel>().as_ref(), || {
+            sift_rs_col_delta_point(&*r.cast(), p, tv, v, t, o, c)
+        });
     }
 }
 pub extern "C" fn sift_col_delta_head_mask(
@@ -53,7 +55,7 @@ pub extern "C" fn sift_col_delta_head_mask(
     tv: Option<&SiftPartTailView>,
 ) -> u32 {
     let (Some(d), Some(tv)) = (d, tv) else { return 0 };
-    unsafe { crate::common::tbl_pg_val(d.rel, || sift_rs_col_delta_head_mask(d, &*ptr::from_ref(tv).cast())) }
+    unsafe { crate::common::tbl_pg_val(d.rel.as_ref(), || sift_rs_col_delta_head_mask(d, &*ptr::from_ref(tv).cast())) }
 }
 pub unsafe extern "C" fn sift_col_delta_read_captured_chain(
     r: *mut sift_abi::HostRel,
@@ -64,7 +66,9 @@ pub unsafe extern "C" fn sift_col_delta_read_captured_chain(
     c: *mut CSiftColDeltaChain,
 ) -> bool {
     unsafe {
-        crate::common::tbl_pg_val(r, || cdi_read_captured_try(&*r, &*e.cast(), &*tv.cast(), smv, p.as_ref(), &mut *c))
+        crate::common::tbl_pg_val(r.as_ref(), || {
+            cdi_read_captured_try(&*r, &*e.cast(), &*tv.cast(), smv, p.as_ref(), &mut *c)
+        })
     }
 }
 pub unsafe fn sift_col_delta_load_chain(
@@ -73,7 +77,11 @@ pub unsafe fn sift_col_delta_load_chain(
     smv: u64,
     c: *mut CSiftColDeltaChain,
 ) -> bool {
-    unsafe { crate::common::tbl_pg_val(r.cast(), || cdi_load_pruned_try(&*r.cast(), &*e.cast(), smv, None, &mut *c)) }
+    unsafe {
+        crate::common::tbl_pg_val(r.cast::<sift_abi::HostRel>().as_ref(), || {
+            cdi_load_pruned_try(&*r.cast(), &*e.cast(), smv, None, &mut *c)
+        })
+    }
 }
 pub extern "C" fn sift_col_delta_load_map_pruned(
     r: Option<&sift_abi::HostRel>,
@@ -121,7 +129,7 @@ pub unsafe extern "C" fn sift_col_delta_part_att_bloom(
     inp: u64,
 ) -> u64 {
     unsafe {
-        crate::common::tbl_pg_val(r.cast(), || {
+        crate::common::tbl_pg_val(r.cast::<sift_abi::HostRel>().as_ref(), || {
             cdi_part_att_bloom_try(
                 &*r,
                 &*e.cast(),
@@ -180,7 +188,7 @@ pub unsafe extern "C" fn sift_col_delta_stage_event(
     par: u32,
 ) {
     unsafe {
-        crate::common::tbl_pg_void(r, || {
+        crate::common::tbl_pg_void(r.as_ref(), || {
             crate::leaf::cd_maint::cdf_stage_event_try(
                 r.as_ref(),
                 sift_pg_base::pg::borrow::PgRef::from_raw(st)
@@ -194,7 +202,7 @@ pub unsafe extern "C" fn sift_col_delta_stage_event(
 }
 pub unsafe fn sift_col_delta_gc(r: *mut c_void, p: u64, k: *const u8, fx: CFullTransactionId) -> CSiftColDeltaGc {
     unsafe {
-        crate::common::tbl_pg_val(r.cast(), || {
+        crate::common::tbl_pg_val(r.cast::<sift_abi::HostRel>().as_ref(), || {
             sift_rs_col_delta_gc(&*r.cast::<sift_abi::HostRel>(), p, &*k.cast(), fx.value)
         })
     }

@@ -34,7 +34,7 @@ pub extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
 ) {
     // SAFETY: PostgreSQL passes open relations and valid output pointers.
     unsafe {
-        tbl_pg_void(new_table.as_ptr().cast(), || {
+        tbl_pg_void(Some(new_table), || {
             let new_st = tbl_rel(new_table)?;
             let old_st = tbl_rel(old_table)?;
             let mut counter = F1CopyCounter::new(oldest_xmin);
@@ -174,7 +174,7 @@ pub extern "C" fn sift_tbl_index_validate_scan(
 ) {
     // SAFETY: PostgreSQL passes open relations, index info, snapshot, and live `ValidateIndexState`.
     unsafe {
-        tbl_pg_void(table_rel.as_ptr().cast(), || {
+        tbl_pg_void(Some(table_rel), || {
             let st = tbl_rel(table_rel)?;
             let mut oracle = VacOracle::new(st);
             let init = crate::table::f2::pg::prepare_executor(table_rel.as_ptr().cast(), index_info.as_ptr())?;

@@ -34,7 +34,7 @@ pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_tbl_ops_of_major(major: u16) -> *const SiftTableFormatOps {
+pub extern "C" fn sift_tbl_ops_of_major(major: u16) -> *const SiftTableFormatOps {
     crate::am::pg_cref(None, || table_ops(major).map(ptr::from_ref))
 }
 pub extern "C" fn sift_tbl_ops_for_new() -> Option<&'static SiftTableFormatOps> {
@@ -138,7 +138,7 @@ fn oid_is_f2_pair(relid: u32) -> Result<(bool, bool), SiftError> {
     }
     Ok((f2, is_s))
 }
-pub unsafe extern "C" fn sift_tbl_is_f2_oid(relid: u32) -> bool {
+pub extern "C" fn sift_tbl_is_f2_oid(relid: u32) -> bool {
     crate::am::pg_val(None, || Ok(oid_is_f2_pair(relid)?.0))
 }
 pub extern "C" fn sift_tbl_is_f1_oid(relid: u32) -> bool {

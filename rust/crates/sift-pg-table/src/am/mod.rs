@@ -17,12 +17,7 @@ pub(crate) fn pg_ref<T>(
     rel: Option<&sift_abi::HostRel>,
     f: impl FnOnce() -> Result<*mut T, sift_host::SiftError>,
 ) -> Option<sift_pg_base::pg::borrow::PgRef<'static, T>> {
-    unsafe {
-        sift_pg_base::pg::borrow::PgRef::from_raw(crate::common::tbl_pg_ptr(
-            rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr),
-            f,
-        ))
-    }
+    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::common::tbl_pg_ptr(rel, f)) }
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_table_am: sift_pg_base::FnTable<17> = sift_pg_base::FnTable([
@@ -46,13 +41,13 @@ pub static sift_vtbl_table_am: sift_pg_base::FnTable<17> = sift_pg_base::FnTable
 ]);
 
 crate::pg_safe_fns! {
-    pub(crate) pg_void(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) => crate::common::tbl_pg_void(rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr), f);
+    pub(crate) pg_void(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) => crate::common::tbl_pg_void(rel, f);
     pub(crate) pg_val<T: Default>(rel: Option<&sift_abi::HostRel>,
     f: impl FnOnce() -> Result<T, sift_host::SiftError>,
-) -> T => crate::common::tbl_pg_val(rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr), f);
+) -> T => crate::common::tbl_pg_val(rel, f);
     pub(crate) pg_cref<T>(rel: Option<&sift_abi::HostRel>,
     f: impl FnOnce() -> Result<*const T, sift_host::SiftError>,
-) -> *const T => crate::common::tbl_pg_cptr(rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr), f);
+) -> *const T => crate::common::tbl_pg_cptr(rel, f);
     pub(super) am_oid_is_derived(am: u32) -> bool => crate::f2::leaf::sift_am_oid_is_derived(am);
     pub(super) rel_is_table(rel: &sift_abi::HostRel) -> bool => crate::f2::leaf::sift_tbl_is_table(rel.as_ptr());
 }

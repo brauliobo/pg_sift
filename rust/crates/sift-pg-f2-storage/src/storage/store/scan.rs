@@ -207,7 +207,7 @@ fn store_scan_open_impl(oref: &CSiftStoreScanOpts) -> Result<PgRef<'_, CSiftStor
                 }
             }
             (*s).delta = cd_delta.as_ptr().cast();
-            sift_col_delta_scan_set_attnums(cd_delta.as_ptr().cast(), bloom);
+            sift_col_delta_scan_set_attnums(&mut *cd_delta.as_ptr().cast(), bloom);
             if let Some(pinwin) = oref.pinwin.cast::<sift_abi::handles::SiftPinWin>().as_ref() {
                 let preds = crate::guard::opt_slice(oref.preds, oref.npreds.max(0) as usize);
                 super::op_dispatch_scan::pin_predicates(pinwin, &*(*store).schema, preds)?;

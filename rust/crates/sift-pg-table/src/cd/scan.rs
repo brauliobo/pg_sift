@@ -171,11 +171,8 @@ pub unsafe fn sift_col_delta_scan_set_view(ds: *mut SiftColDeltaScanRs, view: *c
     }
     view
 }
-pub unsafe fn sift_col_delta_scan_view(ds: *const SiftColDeltaScanRs) -> *const sift_abi::handles::SiftPlanSnapshot {
-    if ds.is_null() {
-        return ptr::null();
-    }
-    unsafe { (*ds).view.cast() }
+pub fn sift_col_delta_scan_view(ds: Option<&SiftColDeltaScanRs>) -> *const sift_abi::handles::SiftPlanSnapshot {
+    ds.map_or(ptr::null(), |s| s.view.cast())
 }
 pub unsafe fn sift_col_delta_scan_set_tail(
     ds: *mut SiftColDeltaScanRs,
@@ -191,9 +188,8 @@ pub unsafe fn sift_col_delta_scan_set_tail(
         s.view = ptr::from_ref(CParViewHolder::set(&mut s.par_view_holder, *e.cast(), *tv.cast(), manifest_ver)).cast();
     }
 }
-pub unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnum_bloom: u64) {
+pub fn sift_col_delta_scan_set_attnums(s: &mut SiftColDeltaScanRs, attnum_bloom: u64) {
     unsafe {
-        let s = &mut *ds;
         let (_, serializable) = cds_vis_info(&*s.vis.cast());
         s.attnum_bloom = if serializable { 0 } else { attnum_bloom | 1 };
         let parts = core::mem::take(&mut s.parts);
