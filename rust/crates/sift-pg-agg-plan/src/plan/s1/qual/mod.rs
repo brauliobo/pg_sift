@@ -1,13 +1,14 @@
 use crate::pg::{NodeOpt, node_ptr, planner_node};
+use crate::plan::fields::{field, set_fields};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg as pg_type;
 #[cfg(feature = "host-pg")]
 pub mod jsonb;
 use super::{op_d, u2p};
-use crate::plan::host::client::{
-    arr_rw, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, list_ptr, node_tags, read, struct_size,
-};
+use crate::plan::host::client::{list_node, list_ptr, node_tags, read, struct_size};
 use crate::plan::host::exec::hybrid;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
@@ -47,8 +48,9 @@ pub fn index_key_columns(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> 
 }
 pub fn store_ops_for_oid(a0: NodeOpt<'_>, a1: u64, a2: u64, i1: i64) -> Result<u64, SiftError> {
     let value: Result<u64, SiftError> = {
-        let is_tbl = fd_get(a0.as_ptr(), FD_SIFTAGGINPUT_IS_TABLE);
-        let idx_oid = fd_get(a0.as_ptr(), FD_SIFTAGGINPUT_INDEXOID);
+        let input = unsafe { &*a0.as_ptr().cast::<sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput>() };
+        let is_tbl = u64::from(input.is_table);
+        let idx_oid = input.indexoid;
         let ok_jb = if a1 != 3802 {
             true
         } else if is_tbl == 0 {
@@ -103,7 +105,7 @@ pub fn qual_text_qual_of(clause: NodeOpt<'_>) -> Result<i64, SiftError> {
     }
     crate::plan::pb::qual_fuse::calendar_step_rs(crate::plan::pb::typed(clause), 1).map(|(step, _, _)| step)
 }
-crate::plan::host::pg::pg_direct!(pub input_init_info(a0: NodeOpt<'_>, a1: *mut PgNode) -> () => {fd_set(a1, FD_SIFTAGGINPUT_INDEXOID, fd_get(a0.as_ptr(), FD_INDEXOPTINFO_INDEXOID));
+crate::plan::host::pg::pg_direct!(pub input_init_info(a0: NodeOpt<'_>, a1: *mut PgNode) -> () => {(*a1.cast::<sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput>()).indexoid = field!(a0, IndexOptInfo, indexoid);
     sift_agg_input_init_info(a1.cast(), a0.as_ptr().cast())});
 pub fn operator_strategy(a0: NodeOpt<'_>, a1: u64, i1: i64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
@@ -137,10 +139,11 @@ pub fn build_scan_keys(
     ))
 }
 pub fn set_indexruntimekeyinfo_scan_key(a0: u64, a1: u64, a2: u64, a3: u64) -> Result<(), SiftError> {
-    let rt_sz = struct_size(SZ_INDEXRUNTIMEKEYINFO);
-    let rk = u2p(a0 + a1 * rt_sz);
-    let old_sk = fd_get(rk, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY);
-    fd_set(rk, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY, a2 + (old_sk - a3));
+    unsafe {
+        let rk = &mut *u2p(a0).cast::<pg_type::IndexRuntimeKeyInfo>().add(a1 as usize);
+        let offset = rk.scan_key.offset_from(u2p(a3).cast());
+        rk.scan_key = u2p(a2).cast::<pg_type::ScanKeyData>().offset(offset);
+    }
     Ok(())
 }
 pub fn op_args(
@@ -152,38 +155,41 @@ pub fn op_args(
     a5: u64,
     i1: i64,
 ) -> Result<u64, SiftError> {
-    let (sk_sz, rt_sz) = (struct_size(SZ_SCANKEYDATA), struct_size(SZ_INDEXRUNTIMEKEYINFO));
     if i1 < 0 {
-        let rk = u2p(a0 + (a1.as_ptr() as usize as u64) * rt_sz);
-        let old_sk = fd_get(rk, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY);
-        fd_set(rk, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY, (a2.as_ptr() as usize as u64) + (old_sk - a3));
+        set_indexruntimekeyinfo_scan_key(a0, a1.as_ptr() as u64, a2.as_ptr() as u64, a3)?;
         Ok(0)
     } else {
         let args = read::op_args(a2.as_ptr()).cast::<c_void>();
         let v = list_node(args.cast(), 0);
         let arg = list_node(args.cast(), 1);
         let vatt = read::var_attno(v) as i64;
-        let opno = fd_get(a2.as_ptr(), FD_OPEXPR_OPNO);
-        let coll = fd_get(a2.as_ptr(), FD_OPEXPR_INPUTCOLLID);
-        let opf = arr_rw(field_pointer(a1.as_ptr(), FD_RELATIONDATA_RD_OPFAMILY), 4, (vatt - 1) as u64, false, 0);
+        let op = crate::pg::tagged(a2).and_then(|n| n.operator()).map(|(_, op)| op);
+        let opno = op.map_or(0, |v| v.opno() as u64);
+        let coll = op.map_or(0, |v| v.inputcollid() as u64);
+        let opf = unsafe { *(*a1.as_ptr().cast::<pg_type::RelationData>()).rd_opfamily.add((vatt - 1) as usize) };
         let strat = crate::plan::qual::batch::qual_private_strategy_rs(opno as u32, opf as u32)? as i64 as u64;
         let aty = pg::expression_info(arg.cast())?;
-        let k = u2p(a3 + (i1 as u64) * sk_sz);
-        unsafe { sift_pg_base::guard::opt_slice_mut(k.cast::<u8>(), sk_sz as usize).fill(0) };
-        fd_set(k, FD_SCANKEYDATA_SK_ATTNO, vatt as u64);
-        fd_set(k, FD_SCANKEYDATA_SK_STRATEGY, strat);
-        fd_set(k, FD_SCANKEYDATA_SK_SUBTYPE, aty.ty);
-        fd_set(k, FD_SCANKEYDATA_SK_COLLATION, coll);
+        let key = pg_type::ScanKeyData {
+            sk_attno: vatt as _,
+            sk_strategy: strat as _,
+            sk_subtype: aty.ty as _,
+            sk_collation: coll as _,
+            ..pg_type::ScanKeyData::new_zeroed()
+        };
+        let k = unsafe {
+            let k = u2p(a3).cast::<pg_type::ScanKeyData>().add(i1 as usize);
+            k.write(key);
+            k
+        };
         if node_tags(arg.cast(), false).1 == 7 {
-            fd_set(k, FD_SCANKEYDATA_SK_ARGUMENT, read::const_value(planner_node(&arg)));
+            unsafe { (*k).sk_argument = read::const_value(planner_node(&arg)) as _ };
             Ok(0)
         } else {
             let ei = pg::init_expr(arg.cast(), u2p(a0))?;
             let ti = pg::type_layout(aty.ty as u32)?;
-            let rk = u2p(a4 + a5 * rt_sz);
-            fd_set_ptr(rk, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY, k);
-            fd_set_ptr(rk, FD_INDEXRUNTIMEKEYINFO_KEY_EXPR, ei);
-            fd_set(rk, FD_INDEXRUNTIMEKEYINFO_KEY_TOASTABLE, u64::from(ti.len == -1));
+            let runtime =
+                pg_type::IndexRuntimeKeyInfo { scan_key: k, key_expr: ei.cast(), key_toastable: ti.len == -1 };
+            unsafe { u2p(a4).cast::<pg_type::IndexRuntimeKeyInfo>().add(a5 as usize).write(runtime) };
             Ok(1)
         }
     }
@@ -192,9 +198,14 @@ pub fn relation_info(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     let relation_info = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(a0.as_ptr())? });
     Ok(relation_info.oid)
 }
+fn split_quals<'a>(node: NodeOpt<'a>) -> Result<&'a mut sift_pg_agg_exec::abi::win_topn::CSiftAggSplitQuals, SiftError> {
+    let ptr = node.ok_or_else(|| SiftError::invariant("missing split quals"))?.as_ptr();
+    Ok(unsafe { &mut *ptr.cast() })
+}
 pub fn set_aggsplitquals_text_fields(a0: NodeOpt<'_>) -> Result<(), SiftError> {
-    fd_set_ptr(a0.as_ptr(), FD_SIFTAGGSPLITQUALS_TEXT, ptr::null_mut::<PgNode>());
-    fd_set(a0.as_ptr(), FD_SIFTAGGSPLITQUALS_HAS_MACHINE, 0);
+    let split = split_quals(a0)?;
+    split.text = ptr::null_mut();
+    split.has_machine = false;
     Ok(())
 }
 pub fn wrap_filtered_source<'pg>(
@@ -270,9 +281,9 @@ pub fn type_base<'pg>(
     i1: i64,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
-        let vt = fd_get(a2.as_ptr(), FD_VAR_VARTYPE);
-        let vm = fd_get(a2.as_ptr(), FD_VAR_VARTYPMOD);
-        let vc = fd_get(a2.as_ptr(), FD_VAR_VARCOLLID);
+        let vt = field!(a2, Var, vartype) as u64;
+        let vm = field!(a2, Var, vartypmod) as u64;
+        let vc = field!(a2, Var, varcollid) as u64;
         let bt = pg::type_base(vt as u32)?;
         let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
         let nv = pg::make_var(idx_var, i1, bt, vm as i64, vc, 0)?;
@@ -282,11 +293,9 @@ pub fn type_base<'pg>(
         if let Some(oid) = op {
             let a1 = u64::from(oid);
             let oa = pg::operator_info(a1)?;
-            fd_set(q, FD_OPEXPR_OPNO, a1);
-            fd_set(q, FD_OPEXPR_OPFUNCID, oa.function);
-            fd_set_ptr(q, FD_OPEXPR_ARGS, args);
+            set_fields!(q, OpExpr, opno = (a1) as _, opfuncid = (oa.function) as _, args = args.cast());
         } else {
-            fd_set_ptr(q, FD_SCALARARRAYOPEXPR_ARGS, args);
+            set_fields!(q, ScalarArrayOpExpr, args = args.cast());
         }
         unsafe { sift_pg_base::pg::planner::live(q) }
     })
@@ -314,9 +323,9 @@ pub fn change_vars(a0: NodeOpt<'_>, a1: u64, a2: u64) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn append(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(), SiftError> {
-    let cur = field_pointer(a0.as_ptr(), FD_SIFTAGGSPLITQUALS_TEXT);
-    let nw = pg::append(cur, a1.as_ptr())?;
-    fd_set_ptr(a0.as_ptr(), FD_SIFTAGGSPLITQUALS_TEXT, nw);
+    let split = split_quals(a0)?;
+    let list = pg::append(split.text.cast(), a1.as_ptr())?;
+    split.text = list.cast();
     Ok(())
 }
 pub fn compile_split_quals(
@@ -367,7 +376,11 @@ pub fn node_has_param(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::has_any_param_impl(planner_node(&a0.as_ptr().cast()))?))
 }
 pub fn aggsplitquals_text(sq: NodeOpt<'_>) -> PgListRef<'_, PgNode> {
-    unsafe { PgListRef::from_raw(fd_ptr(sq.as_ptr(), FD_SIFTAGGSPLITQUALS_TEXT).cast()) }
+    unsafe {
+        PgListRef::from_raw(
+            (*sq.as_ptr().cast::<sift_pg_agg_exec::abi::win_topn::CSiftAggSplitQuals>()).text.cast(),
+        )
+    }
 }
 crate::plan::host::pg::pg_direct!(pub input_add_text(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> u64 => sift_agg_input_add_text(a0.as_ptr().cast(), a1.as_ptr().cast()) as u64);
 pub fn context_zero(cx: PgRef<'_, PgNode>) -> Result<PgRef<'_, PgNode>, SiftError> {

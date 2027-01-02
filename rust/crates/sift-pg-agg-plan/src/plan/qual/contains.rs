@@ -94,7 +94,7 @@ impl Lower<'_> {
         pg_make_op(PgMakeOpArgs {
             opno,
             restype: BOOLOID,
-            l: var.as_ptr(),
+            l: var,
             r: c,
             collid: coll,
             name: None,

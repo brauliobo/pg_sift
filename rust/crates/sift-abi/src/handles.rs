@@ -14,6 +14,8 @@ opaque_handle!(
     AggCol,
     AggGen,
     AggGenAgg,
+    AggGenSort,
+    AggOsaHeld,
     AggSet,
     AggVisMap,
     B3ArenaHead,

@@ -2,39 +2,45 @@
 use super::*;
 use crate::pg::{NodeOpt, planner_node};
 use crate::plan::abi::rewrite::CSiftAggRel;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length};
+use crate::plan::fields::{child, field, set_fields};
+use crate::plan::host::client::list_length;
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{inspect, operations, pg, snapshot};
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_sys::pg as pg_type;
 pub fn set_op(a0: NodeOpt<'_>, a1: u64) -> Result<(), SiftError> {
-    fd_set(a0.as_ptr(), FD_OPEXPR_OPNO, a1);
-    fd_set(a0.as_ptr(), FD_OPEXPR_OPFUNCID, 0);
+    set_fields!(a0.as_ptr(), OpExpr, opno = (a1) as _, opfuncid = 0);
     let _ = pg::ast_set_op(a0.as_ptr())?;
     Ok(())
 }
 pub fn set_opexpr_args(a0: u64, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    fd_set_ptr(u2p(a0), FD_OPEXPR_ARGS, a1.as_ptr());
+    set_fields!(u2p(a0), OpExpr, args = a1.as_ptr().cast());
     Ok(a0)
 }
 pub fn features(rel: Option<&CSiftAggRel>) -> Result<(u64, u64, u64, u64), SiftError> {
     let native = (snapshot::path_settings().flags >> 6) & 1;
     let Some(rel) = rel else { return Ok((native << 33, 0, 0, 0)) };
-    let ops = rel.ops.cast();
-    let table = rel.table.cast::<PgNode>();
-    let col = rel.colrel.cast::<PgNode>();
-    let jsonb = !fd_ptr(ops, FD_SIFTSTOREOPS_JSONB).is_null();
-    let flags = inspect::features(crate::plan::host::invoke::live!(
-        ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
-    ))
-    .json;
-    let schema =
-        if table.is_null() { fd_get(col, FD_SIFTCOLREL_SCHEMA) } else { fd_get(table, FD_SIFTSTORESCHEMA_LEAVES) };
+    let ops = rel.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>();
+    let (table, jsonb, schema) = unsafe {
+        let table = rel.table.as_ref();
+        let jsonb = ops.as_ref().is_some_and(|ops| !ops.jsonb.is_null());
+        let schema = match table {
+            Some(table) => table.leaves as u64,
+            None => rel
+                .colrel
+                .cast::<sift_pg_col::am::index_options::CSiftColRel>()
+                .as_ref()
+                .map_or(0, |col| col.schema as u64),
+        };
+        (table, jsonb, schema)
+    };
+    let flags = inspect::features(crate::plan::host::invoke::live!(ops)).json;
     let id = u64::from(rel.relid);
     Ok((
-        id | (u64::from(!table.is_null()) << 32) | (native << 33),
+        id | (u64::from(table.is_some()) << 32) | (native << 33),
         u64::from(jsonb),
         u64::from(flags & (1 << 15) != 0 || (jsonb && flags & 2 != 0)),
         schema,
@@ -207,18 +213,18 @@ pub fn lookup_operator<'pg>(
 pub fn jsonb_list_ptr(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     let tag = node_tags(a0.as_ptr(), false).1;
     if tag == 33 {
-        Ok(fd_get(a0.as_ptr(), FD_COERCEVIAIO_ARG))
+        Ok(child!(a0, CoerceViaIO, arg).as_ptr() as u64)
     } else if tag == 10 {
-        let ff = fd_get(a0.as_ptr(), FD_FUNCEXPR_FUNCFORMAT);
-        let args = fd_ptr(a0.as_ptr(), FD_FUNCEXPR_ARGS);
+        let ff = field!(a0, FuncExpr, funcformat.0) as u64;
+        let args = child!(a0, FuncExpr, args).as_ptr();
         if ff != 0 && list_length(args.cast()) == 1 { Ok((list_ptr(args.cast(), 0)) as usize as u64) } else { Ok(0) }
     } else {
         Ok(0)
     }
 }
 pub fn placeholdervar_phnullingrels_fields(a0: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
-    if node_tags(a0.as_ptr(), false).1 == 21 && field_pointer(a0.as_ptr(), FD_PLACEHOLDERVAR_PHNULLINGRELS).is_null() {
-        Ok(unsafe { PgRef::from_raw(fd_ptr(a0.as_ptr(), FD_PLACEHOLDERVAR_PHEXPR)) })
+    if node_tags(a0.as_ptr(), false).1 == 21 && child!(a0, PlaceHolderVar, phnullingrels).is_none() {
+        Ok(child!(a0, PlaceHolderVar, phexpr))
     } else {
         Ok(None)
     }
@@ -260,18 +266,18 @@ pub fn aggrel_relid_fields(rel: &CSiftAggRel) -> Result<(u64, u64, u64, u64), Si
     let mut out = [0u64; 4];
 
     let value: Result<*mut PgNode, SiftError> = {
-        let tbl = rel.table.cast_mut().cast::<PgNode>();
         let idx = rel.index.cast_mut().cast::<PgNode>();
-        let cr = rel.colrel.cast_mut().cast::<PgNode>();
-        if !tbl.is_null() {
-            let natts = fd_get(tbl, FD_SIFTSTORESCHEMA_NATTS);
-            let anl = fd_ptr(tbl, FD_SIFTSTORESCHEMA_ATT_NLEAVES);
-            out[1] = (natts as i64 + 1) as u64;
-            Ok(anl)
+        if let Some(table) = unsafe { rel.table.as_ref() } {
+            out[1] = (table.natts as i64 + 1) as u64;
+            Ok(table.att_nleaves.cast_mut().cast())
         } else {
-            let nc = fd_get(idx, FD_INDEXOPTINFO_NCOLUMNS);
-            let ik = fd_ptr(idx, FD_INDEXOPTINFO_INDEXKEYS);
-            out[1..4].copy_from_slice(&[nc, fd_get(cr, FD_SIFTCOLREL_JSON), (nc as i64 + 1) as u64]);
+            let (cr, idx_node) = unsafe {
+                (&*rel.colrel.cast::<sift_pg_col::am::index_options::CSiftColRel>(), PgRef::from_raw(idx))
+            };
+            let index = crate::plan::fields::required::<pg_type::IndexOptInfo>(idx_node)?;
+            let nc = index.ncolumns() as u64;
+            let ik = index.indexkeys().cast();
+            out[1..4].copy_from_slice(&[nc, cr.json as u64, (nc as i64 + 1) as u64]);
             Ok(ik)
         }
     };
@@ -290,8 +296,8 @@ pub fn text_cstring(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
         let mut out = [0u64; 4];
 
         let value: Result<u64, SiftError> = {
-            let ct = fd_get(a0.as_ptr(), FD_CONST_CONSTTYPE);
-            let cv = fd_get(a0.as_ptr(), FD_CONST_CONSTVALUE);
+            let ct = field!(a0, Const, consttype) as u64;
+            let cv = field!(a0, Const, constvalue) as u64;
             if ct == 25 {
                 let raw = crate::pg::u64_const::<u8>(cv);
                 if !raw.is_null() {
@@ -345,15 +351,15 @@ pub fn subscriptingref_refexpr_fields(a0: NodeOpt<'_>) -> Result<(u64, u64, u64,
     let value: Result<u64, SiftError> = {
         let tag = node_tags(a0.as_ptr(), false).1;
         if tag == 37 {
-            let re = fd_get(a0.as_ptr(), FD_SUBSCRIPTINGREF_REFEXPR);
-            let ui = fd_get(a0.as_ptr(), FD_SUBSCRIPTINGREF_REFUPPERINDEXPR);
-            let ae = fd_ptr(a0.as_ptr(), FD_SUBSCRIPTINGREF_REFASSGNEXPR);
-            let li = fd_ptr(a0.as_ptr(), FD_SUBSCRIPTINGREF_REFLOWERINDEXPR);
-            let ct = fd_get(a0.as_ptr(), FD_SUBSCRIPTINGREF_REFCONTAINERTYPE);
+            let re = child!(a0, SubscriptingRef, refexpr).as_ptr() as u64;
+            let ui = child!(a0, SubscriptingRef, refupperindexpr).as_ptr() as u64;
+            let ae = child!(a0, SubscriptingRef, refassgnexpr).as_ptr();
+            let li = child!(a0, SubscriptingRef, reflowerindexpr).as_ptr();
+            let ct = field!(a0, SubscriptingRef, refcontainertype) as u64;
             out[1..4].copy_from_slice(&[re, ui, u64::from(!ae.is_null() || !li.is_null())]);
             Ok(ct | (1u64 << 32))
         } else if tag == 46 {
-            out[2] = fd_get(a0.as_ptr(), FD_ARRAYEXPR_ELEMENTS);
+            out[2] = child!(a0, ArrayExpr, elements).as_ptr() as u64;
             Ok(2u64 << 32)
         } else {
             Ok(0)
@@ -399,7 +405,12 @@ pub fn member(rel: Option<&CSiftAggRel>, i1: i64) -> Result<u64, SiftError> {
     Ok(u64::from(rel.is_some_and(|r| crate::plan::host::client::bitmap(r.notnull.cast_mut().cast()).member(i1 as i32))))
 }
 pub fn subscriptingref_refcontainertype(a0: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(node_tags(u2p(a0), false).1 == 37 && fd_get(u2p(a0), FD_SUBSCRIPTINGREF_REFCONTAINERTYPE) == 3802))
+    Ok(u64::from(
+        node_tags(u2p(a0), false).1 == 37
+            && crate::plan::fields::typed::<pg_type::SubscriptingRef>(super::super::ast::node_u64(a0))
+                .map_or(0, |v| v.refcontainertype() as u64)
+                == 3802,
+    ))
 }
 pub(crate) use pg::make_integer;
 pub fn coll_det(a0: u64) -> Result<u64, SiftError> {

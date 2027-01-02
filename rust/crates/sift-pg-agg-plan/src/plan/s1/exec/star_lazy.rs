@@ -1,27 +1,30 @@
+use super::records::{index_relation, lazy_scan};
 use super::*;
-use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
+use crate::pg::{NodeOpt, opt_abi};
+use crate::plan::fields::{child, field, typed};
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{operations, pg};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_sys::pg as pg_type;
 pub fn starlazy_col_to_key_fields(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
-    let np = fd_get(a0.as_ptr(), FD_SIFTSTARLAZY_NPAY);
-    let sh = fd_get(a0.as_ptr(), FD_SIFTSTARLAZY_SHARED_HIT);
+    let lazy = lazy_scan(a0)?;
     Ok((
-        (np & 0xFFFF_FFFF) | (sh << 32),
-        (fd_addr(a0.as_ptr(), FD_SIFTSTARLAZY_COL_TO_KEY)) as usize as u64,
-        (fd_addr(a0.as_ptr(), FD_SIFTSTARLAZY_SHARED_PAY_MAP)) as usize as u64,
-        (fd_addr(a0.as_ptr(), FD_SIFTSTARLAZY_MEMO)) as usize as u64,
+        lazy.npay as u32 as u64 | (u64::from(lazy.shared_hit) << 32),
+        core::ptr::from_mut(&mut lazy.col_to_key) as u64,
+        core::ptr::from_mut(&mut lazy.shared_pay_map) as u64,
+        core::ptr::from_mut(&mut lazy.memo) as u64,
     ))
 }
 pub fn starlazy_shared_fields(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
-    let sh = fd_get(a0.as_ptr(), FD_SIFTSTARLAZY_SHARED);
-    let ob = fd_get(a0.as_ptr(), FD_SIFTSTARLAZY_ORIG_BUDGET);
-    let cr = fd_get(a0.as_ptr(), FD_SIFTSTARLAZY_CAN_RANGE);
-    let spm = fd_get(a0.as_ptr(), FD_SIFTSTARLAZY_SHARED_PAY_MASK);
-    Ok((cr | (spm << 32), (fd_addr(a0.as_ptr(), FD_SIFTSTARLAZY_MEMO_ARENA_CAP)) as usize as u64, sh, ob))
+    let lazy = lazy_scan(a0)?;
+    Ok((
+        u64::from(lazy.can_range) | (u64::from(lazy.shared_pay_mask) << 32),
+        core::ptr::from_mut(&mut lazy.memo_arena_cap) as u64,
+        lazy.shared as u64,
+        lazy.orig_budget,
+    ))
 }
 pub fn compare_sort_key(a0: NodeOpt<'_>, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> Result<u64, SiftError> {
     let mut ap = operations::ApStarExec::default();
@@ -46,11 +49,12 @@ pub fn set_starlazy_spec_qual_nodes_fields(
     a4: u64,
     a5: u64,
 ) -> Result<(), SiftError> {
-    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_SPEC_QUAL_NODES, a1.as_ptr());
-    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_QUAL, a2.as_ptr());
-    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_SHARED, a3);
-    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_SHARED_HIT, u64::from(a4 != 0));
-    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_SHARED_PAY_MASK, a5 & 0xFFFF_FFFF);
+    let lazy = lazy_scan(a0)?;
+    lazy.spec.qual_nodes = a1.as_ptr().cast();
+    lazy.qual = a2.as_ptr().cast();
+    lazy.shared = u2p(a3).cast();
+    lazy.shared_hit = a4 != 0;
+    lazy.shared_pay_mask = a5 as u32;
     Ok(())
 }
 pub fn set_planstate_state_fields(
@@ -61,20 +65,21 @@ pub fn set_planstate_state_fields(
     a4: NodeOpt<'_>,
     a5: u64,
 ) -> Result<(), SiftError> {
-    let snap = fd_ptr(field_pointer(a4.as_ptr(), FD_PLANSTATE_STATE), FD_ESTATE_ES_SNAPSHOT);
-    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_CX, a1.as_ptr());
-    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_DIM_CX, a2.as_ptr());
-    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_PROBE_CX, a3.as_ptr());
-    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_SNAPSHOT, snap);
-    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_ORIG_BUDGET, a5);
+    let snap = field!(child!(a4, PlanState, state), EState, es_snapshot);
+    let lazy = lazy_scan(a0)?;
+    lazy.cx = a1.as_ptr().cast();
+    lazy.dim_cx = a2.as_ptr().cast();
+    lazy.probe_cx = a3.as_ptr().cast();
+    lazy.snapshot = snap.cast();
+    lazy.orig_budget = a5;
     Ok(())
 }
 pub fn planstate_plan_fields(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let pl = field_pointer(a0.as_ptr(), FD_PLANSTATE_PLAN);
-        let pt = node_tags(pl, false).2;
+        let pl = child!(a0, PlanState, plan);
+        let pt = node_tags(pl.as_ptr(), false).2;
         let tag: u64 = match pt {
             18 => 1,
             19 => 2,
@@ -89,33 +94,30 @@ pub fn planstate_plan_fields(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), Si
             42 => 11,
             _ => 0,
         };
-        let mut fl = u64::from(fd_get(pl, FD_PLAN_QUAL) != 0);
-        if tag == 5 && fd_get(pl, FD_JOIN_JOINTYPE) == 0 && fd_get(pl, FD_JOIN_JOINQUAL) == 0 {
+        let mut fl = u64::from(child!(pl, Plan, qual).is_some());
+        if tag == 5 && field!(pl, Join, jointype.0) as u64 == 0 && child!(pl, Join, joinqual).is_none() {
             fl |= 2;
         }
-        if tag == 6 {
-            let lo = fd_get(pl, FD_LIMIT_LIMITOFFSET);
-            let lc = fd_ptr(pl, FD_LIMIT_LIMITCOUNT);
-            let lop = fd_get(pl, FD_LIMIT_LIMITOPTION);
-            if lo == 0 && lop == 0 && !lc.is_null() && node_tags(lc, false).1 == 7 {
-                let ct = fd_get(lc, FD_CONST_CONSTTYPE);
-                let nl = fd_get(lc, FD_CONST_CONSTISNULL);
-                let cv = fd_get(lc, FD_CONST_CONSTVALUE);
-                if ct == 20 && nl == 0 && cv == 1 {
-                    fl |= 4;
-                }
-            }
+        if let Some(limit) = typed::<pg_type::Limit>(pl)
+            && limit.limit_offset().is_none()
+            && limit.limit_option().0 == 0
+            && let Some(count) = limit.limit_count().and_then(PgRef::cast::<pg_type::Const>)
+            && count.consttype() == sift_abi::pg::INT8OID
+            && !count.constisnull()
+            && count.constvalue() == 1
+        {
+            fl |= 4;
         }
-        if tag == 8 && fd_get(pl, FD_RESULT_RESCONSTANTQUAL) != 0 {
+        if tag == 8 && child!(pl, Result, resconstantqual).is_some() {
             fl |= 8;
         }
         let is_sqs = node_tags(a0.as_ptr(), false).2 == 34;
         out[1..3].copy_from_slice(&[
-            fd_get(a0.as_ptr(), FD_PLANSTATE_LEFTTREE),
-            fd_get(a0.as_ptr(), FD_PLANSTATE_RIGHTTREE),
+            child!(a0, PlanState, lefttree).as_ptr() as u64,
+            child!(a0, PlanState, righttree).as_ptr() as u64,
         ]);
-        out[3] = if is_sqs { fd_get(a0.as_ptr(), FD_SUBQUERYSCANSTATE_SUBPLAN) } else { 0 };
-        tag | (fl << 8) | ((if is_sqs { fd_get(pl, FD_SCAN_SCANRELID) } else { 0 }) << 16)
+        out[3] = if is_sqs { child!(a0, SubqueryScanState, subplan).as_ptr() as u64 } else { 0 };
+        tag | (fl << 8) | ((if is_sqs { field!(pl, Scan, scanrelid) as u64 } else { 0 }) << 16)
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
@@ -125,48 +127,26 @@ pub fn outer_keeps_cubes(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(op_e(operations::star_build, 6, ap)?.action)
 }
 pub fn scan_rel_fields(scan: NodeOpt<'_>) -> (u32, u64) {
-    let relid = fd_get(field_pointer(scan.as_ptr(), FD_PLANSTATE_PLAN), FD_SCAN_SCANRELID);
-    (relid as u32, fd_get(scan.as_ptr(), FD_SCANSTATE_SS_CURRENTRELATION))
+    let relid = typed::<pg_type::Scan>(child!(scan, PlanState, plan)).map_or(0, |v| v.scanrelid() as u64);
+    (relid as u32, field!(scan, ScanState, ss_current_relation) as u64)
 }
 pub fn star_lazy_planstate_plan_fields_1_3(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    let value: Result<u64, SiftError> = {
-        let pl = field_pointer(a0.as_ptr(), FD_PLANSTATE_PLAN);
-        let mut index_scan = |relation: u16, fields: [u16; 3]| {
-            let [first, second, direction] = fields.map(|field| fd_get(pl, field));
-            out[1..].copy_from_slice(&[first, second, direction as u32 as u64]);
-            fd_get(a0.as_ptr(), relation)
-        };
-        let pt = node_tags(pl, false).2;
-        if pt == 19 {
-            Ok(index_scan(
-                FD_INDEXONLYSCANSTATE_IOSS_RELATIONDESC,
-                [FD_INDEXONLYSCAN_INDEXQUAL, FD_INDEXONLYSCAN_INDEXTLIST, FD_INDEXONLYSCAN_INDEXORDERDIR],
-            ))
-        } else if pt == 18 {
-            Ok(index_scan(
-                FD_INDEXSCANSTATE_ISS_RELATIONDESC,
-                [FD_INDEXSCAN_INDEXQUALORIG, FD_PLAN_QUAL, FD_INDEXSCAN_INDEXORDERDIR],
-            ))
-        } else if pt == 25 {
-            let bmo = fd_get(pl, FD_BITMAPHEAPSCAN_BITMAPQUALORIG);
-            let q = fd_get(pl, FD_PLAN_QUAL);
-            let lt = field_pointer(a0.as_ptr(), FD_PLANSTATE_LEFTTREE);
-            out[1..3].copy_from_slice(&[bmo, q]);
-            out[3] = if !lt.is_null() && node_tags(lt, false).2 == 38 {
-                fd_get(lt, FD_BITMAPINDEXSCANSTATE_BISS_RELATIONDESC)
-            } else {
-                0
-            };
-            Ok(0)
-        } else {
-            out[2] = fd_get(pl, FD_PLAN_QUAL);
-            Ok(0)
-        }
-    };
-    out[0] = value?;
-    Ok((out[0], out[1], out[2], out[3]))
+    let plan = child!(a0, PlanState, plan);
+    let qual = child!(plan, Plan, qual).as_ptr() as u64;
+    Ok(if let Some(scan) = typed::<pg_type::IndexOnlyScan>(plan) {
+        (
+            index_relation(a0),
+            scan.indexqual().as_ptr() as u64,
+            scan.indextlist().as_ptr() as u64,
+            scan.indexorderdir().0 as u32 as u64,
+        )
+    } else if let Some(scan) = typed::<pg_type::IndexScan>(plan) {
+        (index_relation(a0), scan.indexqualorig().as_ptr() as u64, qual, scan.indexorderdir().0 as u32 as u64)
+    } else if let Some(scan) = typed::<pg_type::BitmapHeapScan>(plan) {
+        (0, scan.bitmapqualorig().as_ptr() as u64, qual, index_relation(child!(a0, PlanState, lefttree)))
+    } else {
+        (0, 0, qual, 0)
+    })
 }
 pub fn type_cache(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::type_cache(a0, 1)?;
@@ -176,30 +156,29 @@ pub fn var_attno(a0: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let pno = fd_get(a0.as_ptr(), FD_NESTLOOPPARAM_PARAMNO);
-        let pv = fd_ptr(a0.as_ptr(), FD_NESTLOOPPARAM_PARAMVAL);
+        let pno = field!(a0, NestLoopParam, paramno) as u64;
+        let pv = child!(a0, NestLoopParam, paramval).as_ptr();
         out[1] = read::var_attno(pv);
         pno as u32 as u64
     };
     Ok((out[0], out[1]))
 }
 pub fn star_lazy_planstate_plan_fields_1_6(a0: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let pl = field_pointer(a0.as_ptr(), FD_PLANSTATE_PLAN);
-        out[1] = fd_get(pl, FD_UNIQUE_UNIQCOLIDX);
-        fd_get(pl, FD_UNIQUE_NUMCOLS) as u32 as u64
-    };
-    Ok((out[0], out[1]))
+    let unique = typed::<pg_type::Unique>(child!(a0, PlanState, plan));
+    Ok(unique.map_or((0, 0), |plan| (plan.num_cols() as u32 as u64, plan.uniq_col_idx() as u64)))
+}
+fn sort_of(state: NodeOpt<'_>) -> Option<PgRef<'_, pg_type::Sort>> {
+    let plan = child!(state, PlanState, plan);
+    typed::<pg_type::IncrementalSort>(plan).map(|incremental| incremental.sort()).or_else(|| typed(plan))
 }
 pub fn star_lazy_planstate_plan_fields_1_4(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
-    let pl = field_pointer(a0.as_ptr(), FD_PLANSTATE_PLAN);
-    let nc = fd_get(pl, FD_SORT_NUMCOLS);
-    let ci = fd_get(pl, FD_SORT_SORTCOLIDX);
-    let ops = fd_get(pl, FD_SORT_SORTOPERATORS);
-    let col = fd_get(pl, FD_SORT_COLLATIONS);
-    Ok((nc as u32 as u64, ci, ops, col))
+    let Some(sort) = sort_of(a0) else { return Ok((0, 0, 0, 0)) };
+    Ok((
+        sort.num_cols() as u32 as u64,
+        sort.sort_col_idx() as u64,
+        sort.sort_operators() as u64,
+        sort.collations() as u64,
+    ))
 }
 #[derive(Debug)]
 pub struct LazyIndexKeys<'a> {
@@ -222,9 +201,10 @@ pub fn index_shape(index: NodeOpt<'_>) -> Result<LazyIndexKeys<'_>, SiftError> {
     }
 }
 pub fn set_starlazy_can_range_fields(a0: NodeOpt<'_>, a1: u64, a2: u64) -> Result<(), SiftError> {
-    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_CAN_RANGE, 1);
-    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_RANGE_GE_PROC, a1);
-    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_RANGE_LE_PROC, a2);
+    let lazy = lazy_scan(a0)?;
+    lazy.can_range = true;
+    lazy.range_ge_proc = a1 as u32;
+    lazy.range_le_proc = a2 as u32;
     Ok(())
 }
 pub fn index_expressions<'pg>(a0: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
@@ -237,11 +217,12 @@ pub fn set_starlazy_heap_fields(
     a3: NodeOpt<'_>,
     a4: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
-    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_HEAP, a1.as_ptr());
-    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_INDEX, a2.as_ptr());
-    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_LIMIT_PS, a3.as_ptr());
-    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_ISS_PS, a4.as_ptr());
-    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_CLOSE_INDEX, 0);
+    let lazy = lazy_scan(a0)?;
+    lazy.heap = a1.as_ptr().cast();
+    lazy.index = a2.as_ptr().cast();
+    lazy.limit_ps = a3.as_ptr().cast();
+    lazy.iss_ps = a4.as_ptr().cast();
+    lazy.close_index = false;
     Ok(())
 }
 pub fn int_key(a0: u64, a1: u64) -> Result<u64, SiftError> {
@@ -249,28 +230,25 @@ pub fn int_key(a0: u64, a1: u64) -> Result<u64, SiftError> {
 }
 pub fn star_lazy_rewrite_ios_expr<'pg>(memory: McxtRef<'pg>, a0: u64, a1: u64) -> Result<NodeOpt<'pg>, SiftError> {
     memory.switch(|| {
-        let node = unsafe { PgRef::from_raw(crate::pg::node_ptr(a0).cast()) };
-        let ctx = unsafe { PgRef::from_raw(crate::pg::node_ptr(a1)) };
-        crate::plan::pb::join_star::star_lazy_rewrite_ios_mut(node, ctx).map(crate::pg::opt_abi)
+        let node = super::super::ast::node_u64(a0);
+        let ctx = super::super::ast::node_u64(a1);
+        crate::plan::pb::join_star::star_lazy_rewrite_ios_mut(node, ctx).map(opt_abi)
     })
 }
 pub fn starlazy_spec_fields<'pg>(lazy: NodeOpt<'pg>) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
-    Ok(unsafe {
-        (
-            PgRef::from_raw(fd_ptr(lazy.as_ptr(), FD_SIFTSTARLAZY_CX)),
-            PgRef::from_raw(fd_addr(lazy.as_ptr(), FD_SIFTSTARLAZY_SPEC)),
-            PgRef::from_raw(fd_addr(lazy.as_ptr(), FD_SIFTSTARLAZY_RD)),
-        )
-    })
+    let p = lazy_scan(lazy)?;
+    let [a, b, c] = [p.cx.cast(), core::ptr::from_mut(&mut p.spec).cast(), core::ptr::from_mut(&mut p.rd).cast()]
+        .map(|ptr| unsafe { PgRef::from_raw(ptr) });
+    Ok((a, b, c))
 }
 pub fn starlazy_memo_cap_fields<'pg>(lazy: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 4], SiftError> {
+    let p = lazy_scan(lazy)?;
     Ok([
-        FD_SIFTSTARLAZY_MEMO_ARENA_USED,
-        FD_SIFTSTARLAZY_MEMO_CAP,
-        FD_SIFTSTARLAZY_MEMO_USED,
-        FD_SIFTSTARLAZY_MEMO_ARENA,
+        core::ptr::from_mut(&mut p.memo_arena_used).cast(),
+        core::ptr::from_mut(&mut p.memo_cap).cast(),
+        core::ptr::from_mut(&mut p.memo_used).cast(),
+        core::ptr::from_mut(&mut p.memo_arena).cast(),
     ]
-    .map(|field| fd_addr(lazy.as_ptr(), field))
     .map(|ptr| unsafe { PgRef::from_raw(ptr) }))
 }
 pub fn cell_flags(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
@@ -284,19 +262,23 @@ pub fn copy_tid(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(), SiftError> {
     lazy::copy_tid(a0, a1)
 }
 pub fn starlazy_idx_col_fields<'pg>(lazy: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 4], SiftError> {
-    Ok([FD_SIFTSTARLAZY_PAY_ATTNUM, FD_SIFTSTARLAZY_IDX_COL, FD_SIFTSTARLAZY_KEY_EQ_PROC, FD_SIFTSTARLAZY_CONST_SKEY]
-        .map(|field| fd_addr(lazy.as_ptr(), field))
-        .map(|ptr| unsafe { PgRef::from_raw(ptr) }))
+    let p = lazy_scan(lazy)?;
+    Ok(unsafe {
+        [
+            PgRef::from_raw(core::ptr::from_mut(&mut p.pay_attnum).cast()),
+            PgRef::from_raw(core::ptr::from_mut(&mut p.idx_col).cast()),
+            PgRef::from_raw(core::ptr::from_mut(&mut p.key_eq_proc).cast()),
+            PgRef::from_raw(core::ptr::from_mut(&mut p.const_skey).cast()),
+        ]
+    })
 }
 pub fn lazy_probe_state<'pg>(lazy: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 3], SiftError> {
-    Ok([FD_SIFTSTARLAZY_PROBE_CX, FD_SIFTSTARLAZY_SNAPSHOT, FD_SIFTSTARLAZY_INDEX]
-        .map(|field| fd_ptr(lazy.as_ptr(), field))
-        .map(|ptr| unsafe { PgRef::from_raw(ptr) }))
+    let p = lazy_scan(lazy)?;
+    Ok([p.probe_cx.cast(), p.snapshot.cast(), p.index.cast()].map(|ptr| unsafe { PgRef::from_raw(ptr) }))
 }
 pub fn lazy_slot_state<'pg>(lazy: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 4], SiftError> {
-    Ok([FD_SIFTSTARLAZY_ECONTEXT, FD_SIFTSTARLAZY_SLOT, FD_SIFTSTARLAZY_BEST_SLOT, FD_SIFTSTARLAZY_QUAL]
-        .map(|field| fd_ptr(lazy.as_ptr(), field))
-        .map(|ptr| unsafe { PgRef::from_raw(ptr) }))
+    let p = lazy_scan(lazy)?;
+    Ok([p.econtext.cast(), p.slot.cast(), p.best_slot.cast(), p.qual.cast()].map(|ptr| unsafe { PgRef::from_raw(ptr) }))
 }
 pub fn rescan(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, i1: i64) -> Result<(), SiftError> {
     lazy::rescan(a0, a1, a2, i1)?;
@@ -310,7 +292,7 @@ pub fn save_tid(a0: NodeOpt<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn star_lazy_resolve_ios_var<'pg>(a0: NodeOpt<'pg>, a1: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(crate::pg::opt_abi(crate::plan::pb::backend::jstar_fuse::join_inputs::planned_var(
+    Ok(opt_abi(crate::plan::pb::backend::jstar_fuse::join_inputs::planned_var(
         crate::plan::pb::typed(a0),
         crate::plan::pb::typed(a1),
     )))
@@ -319,7 +301,7 @@ pub fn allocate(memory: McxtRef<'_>) -> Result<PgRef<'_, PgNode>, SiftError> {
     lazy::allocate(memory)
 }
 pub fn set_starlazy_npay(a0: NodeOpt<'_>, a1: u64) -> Result<(), SiftError> {
-    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_NPAY, a1);
+    lazy_scan(a0)?.npay = a1 as i32;
     Ok(())
 }
 pub fn close(a0: NodeOpt<'_>) -> Result<(), SiftError> {
@@ -327,10 +309,7 @@ pub fn close(a0: NodeOpt<'_>) -> Result<(), SiftError> {
 }
 pub fn tle_by_resno<'pg>(a0: NodeOpt<'pg>, a1: u64) -> Result<NodeOpt<'pg>, SiftError> {
     Ok(unsafe {
-        PgRef::from_raw(pg::ast_tle_by_resno(
-            field_pointer(field_pointer(a0.as_ptr(), FD_PLANSTATE_PLAN), FD_PLAN_TARGETLIST),
-            a1 as i64,
-        ))
+        PgRef::from_raw(pg::ast_tle_by_resno(child!(child!(a0, PlanState, plan), Plan, targetlist).as_ptr(), a1 as i64))
     })
 }
 use core::mem::MaybeUninit;
@@ -359,7 +338,7 @@ pub fn strategy(a0: u64, a1: NodeOpt<'_>, a2: u64) -> Result<u64, SiftError> {
     Ok(lazy::strategy(a1, a0, a2)?)
 }
 pub fn star_lazy_planstate_plan_fields_1_5<'pg>(a0: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(fd_ptr(field_pointer(a0.as_ptr(), FD_PLANSTATE_PLAN), FD_SORT_NULLSFIRST)) })
+    Ok(sort_of(a0).and_then(|sort| unsafe { PgRef::from_raw(sort.nulls_first().cast()) }))
 }
 pub fn sort_support(a0: NodeOpt<'_>, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
     lazy::sort_support(a0, a1, a2, a3, a4)?;

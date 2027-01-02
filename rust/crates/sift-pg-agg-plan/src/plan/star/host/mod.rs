@@ -454,7 +454,7 @@ pub fn first_row_open(r: &CSiftAggStarRun) -> Result<u64, SiftError> {
         let _ = star_leaves::scan_end(unsafe { PgRef::from_raw(f_u64) }, scan)?;
         let _ = crate::plan::host::pg::drop_slot(row.as_ptr())?;
         let _ = crate::plan::host::pg::drop_slot(slot.as_ptr())?;
-        let _ = unsafe { executor::free_expression_context(ec) }?;
+        let _ = executor::free_expression_context(ec)?;
     }
     Ok(SSO_EMPTY)
 }

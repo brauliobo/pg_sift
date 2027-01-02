@@ -1,5 +1,6 @@
 use crate::pg::NodeOpt;
-use crate::plan::host::client::{arr_rw, fd_ptr, fd_set_ptr, field_pointer, struct_size};
+use crate::plan::fields::child;
+use crate::plan::host::client::{arr_rw, struct_size};
 use crate::plan::host::exec::leaf::ReScanExprContext;
 use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
@@ -15,6 +16,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{FreeExprContext, FunctionCall2Coll, fmgr_info_cxt};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as pg_type;
 pub fn slot_value(slot: NodeOpt<'_>, att: i64) -> Result<(u64, u64), SiftError> {
     let cell = pg::slot_attr(slot.as_ptr(), att)?;
     Ok((cell.value, cell.is_null))
@@ -41,7 +43,7 @@ pub fn expression_context(state: NodeOpt<'_>) -> Result<ExpressionContext, SiftE
     let context = if state.is_none() {
         unsafe { pg_try_call(|| CreateStandaloneExprContext()) }?.cast()
     } else {
-        pg::expr_context(field_pointer(state.as_ptr(), FD_PLANSTATE_STATE))?
+        pg::expr_context(child!(state, PlanState, state).as_ptr())?
     };
     core::ptr::NonNull::new(context.cast())
         .map(ExpressionContext)
@@ -52,13 +54,15 @@ pub fn evaluate(expr: NodeOpt<'_>, context: NodeOpt<'_>) -> Result<(u64, u64), S
     Ok((result.value, result.is_null))
 }
 pub(crate) use crate::plan::host::pg::packed_bytes;
-pub unsafe fn function_info(
+pub fn function_info(
     context: sift_pg_base::pg::McxtRef<'_>,
     function: u64,
 ) -> Result<PgRef<'_, PgNode>, SiftError> {
     let info = pg::context_zero(context.as_ptr().cast(), struct_size(SZ_FMGRINFO))?;
-    unsafe { pg_try_call(|| fmgr_info_cxt(function as u32, info.cast(), context.as_ptr().cast())) }?;
-    unsafe { sift_pg_base::pg::planner::live(info) }
+    unsafe {
+        pg_try_call(|| fmgr_info_cxt(function as u32, info.cast(), context.as_ptr().cast()))?;
+        sift_pg_base::pg::planner::live(info)
+    }
 }
 pub fn vector_datum(vector: NodeOpt<'_>, row: u64, typid: u64, scale: u64) -> Result<(u64, u64), SiftError> {
     let (value, is_null) = vec_datum_res(unsafe { &*vector.as_ptr().cast() }, row as u16, typid as u32, scale as i32)?;
@@ -75,11 +79,13 @@ pub fn put_result(
     value: u64,
     expression: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
-    let results = fd_ptr(expression.as_ptr(), FD_SIFTAGGPGEXPR_RESULT_CX);
-    let context = if results.is_null() {
-        tuple_memory(unsafe { PgRef::from_raw(fd_ptr(expression.as_ptr(), FD_SIFTAGGPGEXPR_ECONTEXT)) }).as_ptr().cast()
-    } else {
-        results
+    let context = unsafe {
+        let expr = &*expression.as_ptr().cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>();
+        if expr.result_cx.is_null() {
+            (*expr.econtext.cast::<pg_type::ExprContext>()).ecxt_per_tuple_memory.cast()
+        } else {
+            expr.result_cx
+        }
     };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
     let width = crate::plan::node::datum::result_width(typid as u32);
@@ -94,33 +100,38 @@ pub fn numeric_nan() -> Result<u64, SiftError> {
     Ok(datum_numeric_nan_res()? as u64)
 }
 pub use inlines::reset_expr_context as reset_expression_context;
-/// # Safety
-/// The pointers are live objects of the server.
-pub unsafe fn rescan_expression_context(context: NodeOpt<'_>) -> Result<(), SiftError> {
+pub fn rescan_expression_context(context: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| ReScanExprContext(context.as_ptr().cast())) }?;
     Ok(())
 }
-/// # Safety
-/// The pointers are live objects of the server.
-pub unsafe fn free_expression_context(context: NodeOpt<'_>) -> Result<(), SiftError> {
+pub fn free_expression_context(context: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| FreeExprContext(context.as_ptr().cast(), true)) }?;
     Ok(())
 }
+fn expr_context<'a>(context: NodeOpt<'a>) -> Option<&'a mut pg_type::ExprContext> {
+    Some(unsafe { &mut *context?.as_ptr().cast::<pg_type::ExprContext>() })
+}
 pub fn tuple_memory(context: NodeOpt<'_>) -> sift_pg_base::pg::McxtRef<'_> {
     use sift_pg_base::pg::{McxtOps, McxtRef};
-    unsafe { McxtRef::from_raw(fd_ptr(context.as_ptr(), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY).cast()) }
+    let memory = crate::plan::fields::field!(context, ExprContext, ecxt_per_tuple_memory);
+    unsafe { McxtRef::from_raw(memory.cast()) }
 }
 pub fn set_scan_tuple(context: NodeOpt<'_>, slot: NodeOpt<'_>) {
-    fd_set_ptr(context.as_ptr(), FD_EXPRCONTEXT_ECXT_SCANTUPLE, slot.as_ptr());
+    if let Some(c) = expr_context(context) {
+        c.ecxt_scantuple = slot.as_ptr().cast();
+    }
 }
 pub fn set_outer_tuple(context: NodeOpt<'_>, slot: NodeOpt<'_>) {
-    fd_set_ptr(context.as_ptr(), FD_EXPRCONTEXT_ECXT_OUTERTUPLE, slot.as_ptr());
+    if let Some(c) = expr_context(context) {
+        c.ecxt_outertuple = slot.as_ptr().cast();
+    }
 }
-/// # Safety
-/// The pointers are live objects of the server.
-pub unsafe fn values_equal(info: NodeOpt<'_>, collation: u64, left: u64, right: u64) -> Result<bool, SiftError> {
+pub fn values_equal(info: NodeOpt<'_>, collation: u64, left: u64, right: u64) -> Result<bool, SiftError> {
     Ok(unsafe { pg_try_call(|| FunctionCall2Coll(info.as_ptr().cast(), collation as u32, left, right)) }? != 0)
 }
 pub fn aggregate_item(state: NodeOpt<'_>, index: u64) -> u64 {
-    arr_rw(field_pointer(state.as_ptr(), FD_SIFTAGGEXEC_ITEM), 8, index, false, 0)
+    unsafe {
+        *(*state.as_ptr().cast::<sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec>()).item.add(index as usize)
+            as u64
+    }
 }

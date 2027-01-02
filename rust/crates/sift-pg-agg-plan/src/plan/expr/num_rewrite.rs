@@ -97,7 +97,7 @@ impl<'pg> CNumHost<'pg> {
         let test = pg_make_op(crate::plan::s1::host::PgMakeOpArgs {
             opno: 0,
             restype: BOOLOID,
-            l: count.as_ptr(),
+            l: count,
             r: pg_make_i64_const(0)?,
             collid: 0,
             name: Some(c"="),
@@ -284,7 +284,7 @@ impl ExprNumHost for CNumHost<'_> {
         pg_make_op(crate::plan::s1::host::PgMakeOpArgs {
             opno: 0,
             restype: INT8OID,
-            l: count.as_ptr(),
+            l: count,
             r: u64_p(values.as_ptr()),
             collid: 0,
             name: Some(c"-"),

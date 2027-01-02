@@ -1,14 +1,15 @@
-use super::{op_d, u2p};
+use super::{init_node, op_d, u2p};
+pub(super) fn node_u64<'a, T>(raw: u64) -> Option<PgRef<'a, T>> {
+    unsafe { PgRef::from_raw(u2p(raw).cast()) }
+}
 use crate::hooks::sift_agg_osa_eligible;
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_ints, planner_node, required_node};
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
 use crate::plan::cte::exports::sift_agg_plan_read_column;
-use crate::plan::host::client::{
-    fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length, list_node, node_tags, read,
-};
-use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{copy_string, new_node, pack};
+use crate::plan::fields::{child, field, required, set_fields};
+use crate::plan::host::client::{list_length, node_tags, read};
+use crate::plan::host::inlines::{copy_string, pack};
 use crate::plan::host::{inspect, pg, snapshot};
 use crate::plan::pb::exports::sift_agg_float_factor_sum;
 use crate::plan::tail::rows_out::placeholder_strip_strict;
@@ -18,18 +19,41 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_sys::pg as pg_type;
 unsafe extern "C" {
     fn record_plan_function_dependency(root: *mut sift_abi::HostPlannerInfo, funcid: u32);
 }
+pub(super) fn new_case_when<'pg>(
+    expr: NodeOpt<'_>,
+    result: NodeOpt<'_>,
+) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    init_node::<pg_type::CaseWhen>(12, |w| {
+        w.expr = expr.as_ptr().cast();
+        w.result = result.as_ptr().cast();
+        w.location = -1;
+    })
+}
+pub(super) fn new_boolean_test<'pg>(
+    arg: NodeOpt<'_>,
+    kind: u64,
+    location: i64,
+) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    init_node::<pg_type::BooleanTest>(10, |n| {
+        n.arg = arg.as_ptr().cast();
+        n.booltesttype = pg_type::BoolTestType(kind as _);
+        n.location = location as _;
+    })
+}
 pub fn make_boolean_test(a0: u64, a1: u64) -> Result<u64, SiftError> {
-    new_node(9, [(FD_NULLTEST_ARG, a0), (FD_NULLTEST_NULLTESTTYPE, a1), (FD_NULLTEST_LOCATION, (-1i64) as u64)])
-        .map(|n| n.as_ptr())
-        .map(|n| n as usize as u64)
+    init_node::<pg_type::NullTest>(9, |n| {
+        n.arg = u2p(a0).cast();
+        n.nulltesttype = pg_type::NullTestType(a1 as _);
+        n.location = -1;
+    })
+    .map(|n| n.as_ptr() as u64)
 }
 pub fn make_null_test(a0: u64, a1: u64, fl: i64) -> Result<u64, SiftError> {
-    let (tag, arg, kind, location, offset) =
-        { (10, FD_BOOLEANTEST_ARG, FD_BOOLEANTEST_BOOLTESTTYPE, FD_BOOLEANTEST_LOCATION, fl) };
-    new_node(tag, [(arg, a0), (kind, a1), (location, offset as u64)]).map(|node| node.as_ptr() as usize as u64)
+    new_boolean_test(node_u64(a0), a1, fl).map(|n| n.as_ptr() as u64)
 }
 pub fn make_case<'pg>(
     memory: McxtRef<'pg>,
@@ -40,19 +64,14 @@ pub fn make_case<'pg>(
     a4: u64,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
-        let n = new_node(
-            11,
-            [
-                (FD_CASEEXPR_CASETYPE, a0),
-                (FD_CASEEXPR_CASECOLLID, a1),
-                (FD_CASEEXPR_ARGS, a2),
-                (FD_CASEEXPR_DEFRESULT, a3),
-            ],
-        )?
-        .as_ptr();
-        fd_set(n, FD_CASEEXPR_ARG, a4);
-        fd_set(n, FD_CASEEXPR_LOCATION, (-1i64) as u64);
-        unsafe { sift_pg_base::pg::planner::live(n) }
+        init_node::<pg_type::CaseExpr>(11, |c| {
+            c.casetype = a0 as _;
+            c.casecollid = a1 as _;
+            c.args = u2p(a2).cast();
+            c.defresult = u2p(a3).cast();
+            c.arg = u2p(a4).cast();
+            c.location = -1;
+        })
     })
 }
 pub fn make_function(a0: u64, a1: u64, a2: NodeOpt<'_>) -> Result<u64, SiftError> {
@@ -67,19 +86,24 @@ pub fn type_layout(a0: u64) -> Result<u64, SiftError> {
     Ok(((ap.len as u16) as u64) | ((ap.byval & 1) << 16))
 }
 pub fn aggscoperoute_next_fields<'pg>(a0: NodeOpt<'pg>) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
-    let nxt = fd_ptr(a0.as_ptr(), FD_SIFTAGGSCOPEROUTE_NEXT);
-    let ks = fd_ptr(a0.as_ptr(), FD_SIFTAGGSCOPEROUTE_KEYS);
-    Ok(unsafe { (PgRef::from_raw(nxt), PgRef::from_raw(ks)) })
+    Ok(unsafe {
+        let route = &*a0.as_ptr().cast::<sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute>();
+        (PgRef::from_raw(route.next.cast()), PgRef::from_raw(route.keys.cast()))
+    })
 }
 pub fn copy<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>, i0: i64) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
         let v = pg::ast_copy(a0.as_ptr())?;
         let ap = pg::type_base(read::var_type(v) as u32)?;
-        fd_set(v, FD_VAR_VARNO, 1);
-        fd_set(v, FD_VAR_VARNOSYN, 1);
-        fd_set(v, FD_VAR_VARATTNO, i0 as u64);
-        fd_set(v, FD_VAR_VARATTNOSYN, i0 as u64);
-        fd_set(v, FD_VAR_VARTYPE, ap);
+        set_fields!(
+            v,
+            Var,
+            varno = 1,
+            varnosyn = 1,
+            varattno = (i0) as _,
+            varattnosyn = (i0) as _,
+            vartype = (ap) as _
+        );
         unsafe { sift_pg_base::pg::planner::live(v) }
     })
 }
@@ -117,7 +141,7 @@ pub fn copy_entry<'pg>(
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
         let cp = pg::copy_entry(a0)?;
-        fd_set_ptr(cp, FD_TARGETENTRY_EXPR, a1.as_ptr());
+        set_fields!(cp, TargetEntry, expr = a1.as_ptr().cast());
         unsafe { sift_pg_base::pg::planner::live(cp) }
     })
 }
@@ -130,8 +154,8 @@ pub fn single_item_list(a0: u64) -> Result<u64, SiftError> {
     Ok((value?) as usize as u64)
 }
 pub fn booleantest_arg_fields(a0: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
-    let arg = fd_get(a0.as_ptr(), FD_BOOLEANTEST_ARG);
-    let bt = fd_get(a0.as_ptr(), FD_BOOLEANTEST_BOOLTESTTYPE);
+    let arg = child!(a0, BooleanTest, arg).as_ptr() as u64;
+    let bt = field!(a0, BooleanTest, booltesttype.0) as u64;
     Ok((bt, arg))
 }
 pub fn ast_append_int(a0: u64, a1: u64) -> Result<u64, SiftError> {
@@ -139,24 +163,28 @@ pub fn ast_append_int(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok((value?) as usize as u64)
 }
 #[derive(Copy, Clone, Debug)]
-pub struct ArrayInfo {
-    pub values: *mut PgNode,
-    pub nulls: *mut PgNode,
+pub struct ArrayInfo<'pg> {
+    pub values: NodeOpt<'pg>,
+    pub nulls: NodeOpt<'pg>,
     pub count: usize,
     pub elem_type: u32,
-    pub array: *mut PgNode,
+    pub array: NodeOpt<'pg>,
 }
-pub fn array_info(a0: u64) -> Result<ArrayInfo, SiftError> {
+impl<'pg> ArrayInfo<'pg> {
+    pub fn values(&self) -> &'pg [usize] {
+        unsafe { sift_pg_base::guard::opt_slice(self.values.as_ptr().cast(), self.count) }
+    }
+    pub fn nulls(&self) -> &'pg [bool] {
+        unsafe { sift_pg_base::guard::opt_slice(self.nulls.as_ptr().cast(), self.count) }
+    }
+}
+pub fn array_info<'pg>(a0: u64) -> Result<ArrayInfo<'pg>, SiftError> {
     let ap = pg::array_info(a0)?;
     let (arr, et) = (ap.array, ap.element);
     let da = sift_pg_base::pg::planner::deconstruct(unsafe { sift_pg_base::pg::planner::live(arr)? })?;
-    Ok(ArrayInfo {
-        values: da.values.cast(),
-        nulls: da.nulls.cast(),
-        count: da.count as u32 as usize,
-        elem_type: et as u32,
-        array: arr,
-    })
+    let (values, nulls, array) =
+        unsafe { (PgRef::from_raw(da.values.cast()), PgRef::from_raw(da.nulls.cast()), PgRef::from_raw(arr)) };
+    Ok(ArrayInfo { values, nulls, count: da.count as u32 as usize, elem_type: et as u32, array })
 }
 pub fn make_var(a0: u64, a1: u64, a2: u64, i0: i64, i1: i64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = Ok(pg::make_var(a0, i0, a1, i1, a2, 0)?);
@@ -221,24 +249,32 @@ pub fn make_or(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = Ok(pg::ast_make_or(a0.as_ptr())?);
     Ok((value?) as usize as u64)
 }
+fn mutate_op<'pg>(
+    memory: McxtRef<'pg>,
+    node: NodeOpt<'_>,
+    entry: u64,
+    arg: NodeOpt<'_>,
+    flag: i64,
+) -> Result<NodeOpt<'pg>, SiftError> {
+    memory.switch(|| {
+        let mut args = crate::plan::host::operations::ApStarPlan::default();
+        pack!(args, p = [node.as_ptr()], u[1] = [entry, (arg.as_ptr()) as usize as u64], i = [flag]);
+        Ok(unsafe { PgRef::from_raw(op_d(0, args)?.plan.cast()) })
+    })
+}
 pub fn mutate_vars_state<'pg>(
     memory: McxtRef<'pg>,
     a0: NodeOpt<'_>,
     a2: NodeOpt<'_>,
 ) -> Result<NodeOpt<'pg>, SiftError> {
-    memory.switch(|| {
-        let mut ap = crate::plan::host::operations::ApStarPlan::default();
-        pack!(ap, p = [a0.as_ptr()], u[1] = [139, (a2.as_ptr()) as usize as u64], i = [(-1_i64)]);
-        let result: *mut PgNode = op_d(0, ap)?.plan.cast();
-        Ok(unsafe { PgRef::from_raw(result) })
-    })
+    mutate_op(memory, a0, 139, a2, -1)
 }
 pub fn bms_free(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     let _ = pg::bms_free(a0.as_ptr())?;
     Ok(0)
 }
 pub(crate) fn subplan_paramids(node: NodeOpt<'_>) -> sift_pg_base::pg::ast::PgListIntIter {
-    unsafe { sift_pg_base::pg::ast::list_iter_int(field_pointer(node.as_ptr(), FD_SUBPLAN_PARAMIDS).cast()) }
+    unsafe { sift_pg_base::pg::ast::list_iter_int(child!(node, SubPlan, param_ids).as_ptr().cast()) }
 }
 pub fn volatile(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     if pg::ast_volatile(node.as_ptr())? != 0 {
@@ -259,38 +295,32 @@ pub fn serial_function_info(a0: u64, a2: u64) -> Result<(u64, u64), SiftError> {
     Ok((r.action, (r.plan) as usize as u64))
 }
 pub fn aggregate_checks(a1: u64) -> Result<(u64, u64, u64), SiftError> {
-    let da = fd_get(u2p(a1), FD_AGGREF_AGGDIRECTARGS);
-    let dd = fd_ptr(u2p(a1), FD_AGGREF_AGGDISTINCT);
-    let lvl = fd_get(u2p(a1), FD_AGGREF_AGGLEVELSUP);
-    let spl = fd_get(u2p(a1), FD_AGGREF_AGGSPLIT);
-    let ffs = unsafe { sift_agg_float_factor_sum(PgRef::from_raw(node_ptr(a1).cast())) }.map(u64::from)? != 0;
-    let osa = u64::from(unsafe { pg_try_call(|| sift_agg_osa_eligible(node_ptr(a1).cast())) }?);
-    Ok((u64::from(lvl != 0 || spl != 0 || ffs) | (osa << 1), da, list_length(dd.cast())))
+    let agg = required::<pg_type::Aggref>(node_u64(a1))?;
+    let ffs = unsafe { sift_agg_float_factor_sum(opt_abi(Some(agg))) }?;
+    let osa = unsafe { pg_try_call(|| sift_agg_osa_eligible(agg.as_ptr().cast())) }?;
+    let unsupported = agg.agglevelsup() != 0 || agg.aggsplit().0 != 0 || ffs;
+    Ok((
+        u64::from(unsupported) | (u64::from(osa) << 1),
+        agg.aggdirectargs().as_ptr() as u64,
+        agg.aggdistinct().len() as u64,
+    ))
 }
 pub fn strip_placeholders(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = {
-        let jv = node_ptr(cols_api::plan_json_vars_or_test_rs(
-            unsafe { crate::pg::borrow_node(node_ptr(a0)) },
-            a2,
-            true,
-            false,
-        )?);
-        let st = placeholder_strip_strict(unsafe { crate::pg::borrow_node(jv) })?;
-        fd_set_ptr(u2p(a1), FD_TARGETENTRY_EXPR, st.as_ptr());
+        let jv = cols_api::plan_json_vars_or_test_rs(node_u64(a0), a2, true, false)?;
+        let st = placeholder_strip_strict(node_u64(jv))?;
+        set_fields!(u2p(a1), TargetEntry, expr = st.as_ptr().cast());
         Ok(st.as_ptr())
     };
     Ok(value? as usize as u64)
 }
-crate::plan::host::pg::pg_direct!(pub record_function_dependency(a0: u64, a1: u64) -> () => {let root = fd_ptr(u2p(a0), FD_AGGPLAN_ROOT);
+crate::plan::host::pg::pg_direct!(pub record_function_dependency(a0: u64, a1: u64) -> () => {let root = (*u2p(a0).cast::<crate::plan::abi::rewrite::CAggPlan>()).root;
     record_plan_function_dependency(root.cast(), a1 as u32)});
 pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = {
         let dep = {
-            use PgRef;
-            let root = unsafe { PgRef::from_raw(node_ptr(a0).cast()) }
-                .ok_or_else(|| SiftError::invariant("missing planner root"))?;
-            let expr = unsafe { PgRef::from_raw(node_ptr(a1).cast()) }
-                .ok_or_else(|| SiftError::invariant("missing expression"))?;
+            let root = node_u64(a0).ok_or_else(|| SiftError::invariant("missing planner root"))?;
+            let expr = node_u64(a1).ok_or_else(|| SiftError::invariant("missing expression"))?;
             crate::plan::node::ca::deparse(true, root, expr)?
         };
         let s1 = dep.and_then(|name| name.to_str().ok()).unwrap_or("");
@@ -303,15 +333,10 @@ pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     Ok(value? as usize as u64)
 }
 pub fn ast_volatile(a0: u64) -> Result<u64, SiftError> {
-    let v = pg::ast_volatile(u2p(a0))?;
-    if v != 0 {
-        return Ok(1);
-    }
-    Ok(pg::ast_returns_set(u2p(a0))?)
+    volatile(node_u64(a0))
 }
 pub fn make_variable(a1: u64, a2: u64, i0: i64, i1: i64) -> Result<u64, SiftError> {
-    let value: Result<*mut PgNode, SiftError> = Ok(pg::make_var(1, i0, a1, i1, a2, 0)?);
-    Ok(value? as usize as u64)
+    make_var(1, a1, a2, i0, i1)
 }
 pub fn ast_type_layout(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::type_layout(a0 as u32)?;
@@ -326,12 +351,7 @@ pub fn mutate_tree<'pg>(
     entry: u32,
     arg: NodeOpt<'_>,
 ) -> Result<NodeOpt<'pg>, SiftError> {
-    memory.switch(|| {
-        let mut args = crate::plan::host::operations::ApStarPlan::default();
-        pack!(args, p = [node.as_ptr()], u[1] = [u64::from(entry), (arg.as_ptr()) as usize as u64], i = [0]);
-        let result: *mut PgNode = op_d(0, args)?.plan.cast();
-        Ok(unsafe { PgRef::from_raw(result) })
-    })
+    mutate_op(memory, node, u64::from(entry), arg, 0)
 }
 pub fn special_varnos() -> Result<(u64, u64), SiftError> {
     let layout = sift_pg_sys::pg_layout();
@@ -389,8 +409,8 @@ pub fn interval_constant(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     if a0.is_none() || node_tags(a0.as_ptr(), false).1 != 7 {
         return Ok(0);
     }
-    let nl = fd_get(a0.as_ptr(), FD_CONST_CONSTISNULL);
-    let ty = fd_get(a0.as_ptr(), FD_CONST_CONSTTYPE);
+    let nl = u64::from(field!(a0, Const, constisnull));
+    let ty = field!(a0, Const, consttype) as u64;
     if nl != 0 || ty != 1186 {
         return Ok(0);
     }
@@ -398,11 +418,11 @@ pub fn interval_constant(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(interval.month == 0 && interval.day == 0 && interval.time == 0))
 }
 pub fn subplan_param_count(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let pids = field_pointer(a0.as_ptr(), FD_SUBPLAN_PARAMIDS);
+    let pids = child!(a0, SubPlan, param_ids).as_ptr();
     Ok(list_length(pids.cast()))
 }
 pub fn subplan_param(a0: NodeOpt<'_>, i1: i64) -> Result<u64, SiftError> {
-    let pids = field_pointer(a0.as_ptr(), FD_SUBPLAN_PARAMIDS);
+    let pids = child!(a0, SubPlan, param_ids).as_ptr();
     Ok(if i1 < 0 {
         list_length(pids.cast())
     } else {
@@ -410,36 +430,21 @@ pub fn subplan_param(a0: NodeOpt<'_>, i1: i64) -> Result<u64, SiftError> {
     })
 }
 pub fn init_expression_state(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    if a0.is_none() {
-        return Ok(0);
-    }
-    let es = field_pointer(a0.as_ptr(), FD_PLANSTATE_STATE);
-    let ps = if es.is_null() { ptr::null_mut() } else { field_pointer(es, FD_ESTATE_ES_PLANNEDSTMT) };
-    if ps.is_null() {
-        return Ok(0);
-    }
-    let slt = fd_get(a1.as_ptr(), FD_SUBPLAN_SUBLINKTYPE);
-    let uht = fd_get(a1.as_ptr(), FD_SUBPLAN_USEHASHTABLE);
-    let te = fd_get(a1.as_ptr(), FD_SUBPLAN_TESTEXPR);
-    let pp = fd_get(a1.as_ptr(), FD_SUBPLAN_PARPARAM);
-    let args = fd_get(a1.as_ptr(), FD_SUBPLAN_ARGS);
-    let sp = fd_get(a1.as_ptr(), FD_SUBPLAN_SETPARAM);
-    let pid = fd_get(a1.as_ptr(), FD_SUBPLAN_PLAN_ID);
-    let sps = field_pointer(ps, FD_PLANNEDSTMT_SUBPLANS);
-    let pid_i = pid as i64;
-    if slt != 2
-        || uht == 0
-        || te == 0
-        || pp != 0
-        || args != 0
-        || sp != 0
-        || pid_i < 1
-        || pid_i > list_length(sps.cast()) as i64
+    let planned = child!(child!(a0, PlanState, state), EState, es_plannedstmt);
+    let Some(stmt) = crate::plan::fields::typed::<pg_type::PlannedStmt>(planned) else { return Ok(0) };
+    let Some(sub) = crate::plan::fields::typed::<pg_type::SubPlan>(a1) else { return Ok(0) };
+    if sub.sub_link_type().0 != 2
+        || !sub.use_hash_table()
+        || sub.testexpr().is_none()
+        || !sub.par_param().is_empty()
+        || !sub.args().is_empty()
+        || !sub.set_param().is_empty()
+        || sub.plan_id() < 1
     {
         return Ok(0);
     }
-    let pl = list_node(sps.cast(), pid_i - 1);
-    Ok(u64::from(field_pointer(pl, FD_PLAN_EXTPARAM).is_null()))
+    let plan = stmt.subplans().get((sub.plan_id() - 1) as usize).and_then(PgRef::cast::<pg_type::Plan>);
+    Ok(u64::from(plan.is_some_and(|p| p.ext_param().is_empty())))
 }
 pub fn constant_text(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     let cv = read::const_value(planner_node(&a0.as_ptr()));
@@ -451,24 +456,16 @@ pub fn constant_text(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     }
 }
 pub fn make_case_when(a0: u64, a1: u64) -> Result<u64, SiftError> {
-    Ok((new_node(12, [(FD_CASEWHEN_EXPR, a0), (FD_CASEWHEN_RESULT, a1), (FD_CASEWHEN_LOCATION, (-1i64) as u64)])
-        .map(|n| n.as_ptr())
-        .map(|node| node)?) as usize as u64)
+    new_case_when(node_u64(a0), node_u64(a1)).map(|n| n.as_ptr() as u64)
 }
 pub fn make_coalesce<'pg>(memory: McxtRef<'pg>, a0: u64, a1: u64, a2: u64) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
-        let result: *mut PgNode = new_node(
-            13,
-            [
-                (FD_COALESCEEXPR_COALESCETYPE, a0),
-                (FD_COALESCEEXPR_COALESCECOLLID, a2),
-                (FD_COALESCEEXPR_ARGS, a1),
-                (FD_COALESCEEXPR_LOCATION, (-1i64) as u64),
-            ],
-        )
-        .map(|n| n.as_ptr())
-        .map(|node| node)?;
-        unsafe { sift_pg_base::pg::planner::live(result) }
+        init_node::<pg_type::CoalesceExpr>(13, |c| {
+            c.coalescetype = a0 as _;
+            c.coalescecollid = a2 as _;
+            c.args = u2p(a1).cast();
+            c.location = -1;
+        })
     })
 }
 pub fn int_list<'pg>(memory: McxtRef<'pg>, a0: u64) -> Result<PgRef<'pg, PgNode>, SiftError> {
@@ -498,8 +495,11 @@ pub fn plan_read_column(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     }
     .map(u64::from)
 }
+fn agg_plan<'a>(raw: u64) -> &'a mut crate::plan::abi::rewrite::CAggPlan {
+    unsafe { &mut *u2p(raw).cast() }
+}
 pub fn generated_variables(a0: u64) -> Result<u64, SiftError> {
-    Ok(fd_get(u2p(a0), FD_AGGPLAN_GEN_VARS))
+    Ok(agg_plan(a0).gen_vars as u64)
 }
 pub fn make_target<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>, fl: i64) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
@@ -514,7 +514,7 @@ pub fn parallel_safe(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError>
     pg::parallel_safe(a0.as_ptr(), a1.as_ptr())
 }
 pub fn aggresolver_elem_relid(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(fd_get(a0.as_ptr(), FD_SIFTAGGRESOLVER_ELEM_RELID))
+    Ok(unsafe { (*a0.as_ptr().cast::<crate::plan::abi::rewrite::CSiftAggResolver>()).elem_relid as u64 })
 }
 pub fn list2<'pg>(memory: McxtRef<'pg>, a0: u64, a1: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
@@ -558,11 +558,11 @@ pub fn overlaps(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     ))
 }
 pub fn set_target_expression(a0: u64, a1: u64) -> Result<(), SiftError> {
-    fd_set_ptr(u2p(a0), FD_TARGETENTRY_EXPR, node_ptr(a1));
+    set_fields!(u2p(a0), TargetEntry, expr = node_ptr(a1).cast());
     Ok(())
 }
 pub fn set_generated_variables(a0: u64, a1: u64) -> Result<(), SiftError> {
-    fd_set(u2p(a0), FD_AGGPLAN_GEN_VARS, a1);
+    agg_plan(a0).gen_vars = u2p(a1).cast();
     Ok(())
 }
 pub fn numeric_out<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
@@ -572,10 +572,10 @@ pub fn numeric_out<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>) -> Result<PgRef<'
     })
 }
 pub fn relabel_argument(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(fd_get(a0.as_ptr(), FD_RELABELTYPE_ARG))
+    Ok(child!(a0, RelabelType, arg).as_ptr() as u64)
 }
 pub fn relabel_type(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(fd_get(a0.as_ptr(), FD_RELABELTYPE_RESULTTYPE))
+    Ok(field!(a0, RelabelType, resulttype) as u64)
 }
 pub fn subplan_init_is_simple(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
     crate::ile::safety::subplan_ok_impl(required_node(&a0.as_ptr())?, planner_node(&a1.as_ptr())).map(u64::from)

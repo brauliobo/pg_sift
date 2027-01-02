@@ -276,8 +276,8 @@ impl FBuild<'_> {
                 return Ok(false);
             }
             let arr_out = ast::array_info(ad)?;
-            let el_ptr = arr_out.values.cast::<u64>();
-            let nl_ptr = arr_out.nulls.cast::<bool>();
+            let el_ptr = arr_out.values.as_ptr().cast::<u64>();
+            let nl_ptr = arr_out.nulls.as_ptr().cast::<bool>();
             let n = arr_out.count;
             let elemtype = arr_out.elem_type;
             let vals_bytes = (n.max(1) * size_of::<CSiftPredValue>()) as u64;
@@ -289,12 +289,7 @@ impl FBuild<'_> {
             let mut k = 0usize;
             let free_arr = |df_flag: bool| -> Result<(), SiftError> {
                 if df_flag {
-                    let _ = ast::free(
-                        PgRef::from_raw(arr_out.values),
-                        PgRef::from_raw(arr_out.nulls),
-                        PgRef::from_raw(arr_out.array),
-                        ad,
-                    )?;
+                    let _ = ast::free(arr_out.values, arr_out.nulls, arr_out.array, ad)?;
                 }
                 Ok(())
             };

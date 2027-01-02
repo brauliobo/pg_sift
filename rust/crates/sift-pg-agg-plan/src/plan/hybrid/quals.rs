@@ -64,10 +64,7 @@ fn deconstruct_in_cxt<'a>(cxt: PgRef<'_, PgNode>, d: u64) -> Result<(&'a [usize]
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr().cast()) };
     let arr = ast::array_info(d)?;
     drop(_mcxt);
-    // SAFETY: `arr.values` and `arr.nulls` hold `arr.count` elements from `deconstruct_array` in `cxt`.
-    let values: *const usize = arr.values.cast();
-    let nulls: *const bool = arr.nulls.cast();
-    Ok((unsafe { opt_slice(values, arr.count) }, unsafe { opt_slice(nulls, arr.count) }, u64::from(arr.elem_type)))
+    Ok((arr.values(), arr.nulls(), u64::from(arr.elem_type)))
 }
 
 struct VarMapCtx<'a> {

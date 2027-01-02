@@ -38,23 +38,23 @@ pub fn pg_make_zero_const(ty: u32) -> Result<u64, SiftError> {
     if ty == 20 { pg_make_i64_const(0) } else { pg_make_const(1700, 0, -1, -1, false, false, 0, true) }
 }
 #[derive(Debug)]
-pub struct PgMakeOpArgs {
+pub struct PgMakeOpArgs<'a> {
     pub opno: u32,
     pub restype: u32,
-    pub l: *mut PgNode,
+    pub l: sift_pg_base::pg::borrow::PgRef<'a, PgNode>,
     pub r: u64,
     pub collid: u32,
     pub name: Option<&'static core::ffi::CStr>,
     pub lt: u32,
     pub rt: u32,
 }
-pub fn pg_make_op(PgMakeOpArgs { opno, restype, l, r, collid, name, lt, rt }: PgMakeOpArgs) -> Result<u64, SiftError> {
+pub fn pg_make_op(PgMakeOpArgs { opno, restype, l, r, collid, name, lt, rt }: PgMakeOpArgs<'_>) -> Result<u64, SiftError> {
     let nptr = name.map_or(ptr::null_mut::<PgNode>(), |s| s.as_ptr() as *mut PgNode);
     Ok(ast::make_operator(
         u64::from(opno),
         u64::from(restype),
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(l) },
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(r)) },
+        Some(l),
+        ast::node_u64(r),
         u64::from(collid),
         unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr.cast()) },
         i64::from(lt),

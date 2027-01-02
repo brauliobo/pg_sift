@@ -4,7 +4,7 @@ pub(crate) mod parallel;
 use super::*;
 use crate::ile::host_spec;
 use crate::pg::{NodeOpt, node_ptr, planner_list, planner_node};
-use crate::plan::host::client::{fd_get, fd_ptr, field_pointer};
+use crate::plan::fields::{child, field, typed};
 use crate::plan::host::inlines::{host_op, pack};
 use crate::plan::host::{inspect, invoke, operations, pg, snapshot};
 use crate::plan::hybrid::state::HybShell;
@@ -16,6 +16,7 @@ pub use parallel::*;
 use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as pg_type;
 pub fn store_open<'pg>(
     a0: &'pg HybShell<'_>,
     a1: u64,
@@ -42,8 +43,8 @@ pub fn integer_value(
         let td = unsafe {
             pg_try_call(|| {
                 sift_pg_sys::pg::tuple_desc(ng as i32, |td| {
-                    let slot = field_pointer(a0.node().as_ptr(), FD_SCANSTATE_SS_SCANTUPLESLOT);
-                    let desc = fd_ptr(slot.cast(), FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
+                    let slot = child!(Some(a0.node()), ScanState, ss_scan_tuple_slot);
+                    let desc = field!(slot, TupleTableSlot, tts_tuple_descriptor);
                     for att in 1..=ng as i16 {
                         sift_pg_sys::pg::TupleDescCopyEntry(td, att, desc.cast(), att);
                     }
@@ -51,15 +52,15 @@ pub fn integer_value(
             })?
         };
         out[1] = (td) as usize as u64;
-        let es = fd_ptr(a0.node().as_ptr(), FD_PLANSTATE_STATE);
-        let pl = fd_ptr(es, FD_ESTATE_ES_PARAM_LIST_INFO);
-        let sp = host_spec::unpack_spec(planner_list(&a2.as_ptr().cast()), unsafe { PgRef::from_raw(pl.cast()) })?
-            .as_ptr()
-            .cast::<c_void>();
+        let es = child!(Some(a0.node()), PlanState, state);
+        let pl =
+            typed::<pg_type::EState>(es).and_then(|estate| unsafe { PgRef::from_raw(estate.es_param_list_info()) });
+        let sp = host_spec::unpack_spec(planner_list(&a2.as_ptr().cast()), pl)?.as_ptr().cast::<c_void>();
         let rs =
             u64::from(crate::plan::host::inlines::sift_agg_spec_reads_score(unsafe { PgRef::from_raw(sp.cast()) }));
-        let pw = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_PAR_WORKERS);
-        let ps = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_PAR_STRATEGY);
+        let spec = unsafe { &*sp.cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>() };
+        let pw = spec.par_workers;
+        let ps = spec.par_strategy;
         out[2] = rs | ((ng as u32 as u64) << 32);
         out[3] = (pw as u32 as u64) | ((ps as u32 as u64) << 32);
         (sp) as usize as u64
@@ -102,16 +103,18 @@ pub fn add_scan_stats(a0: HybShell<'_>, a2: u64) -> Result<(u64, u64), SiftError
     };
     Ok((out[0], out[1]))
 }
+fn star_node<'pg>(sub: u64, ap: operations::ApStarExec) -> Result<NodeOpt<'pg>, SiftError> {
+    Ok(unsafe { PgRef::from_raw(op_e(operations::star_exec, sub, ap)?.state.cast()) })
+}
 pub fn scope_catalog<'pg>(a2: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let mut ap =
         operations::ApScopeCatalog { action: 6, kind: 5, flags: 27, object: a2.as_ptr().cast(), ..Default::default() };
     operations::scope_catalog(&mut ap)?;
-    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(ap.action)) })
+    Ok(super::super::ast::node_u64(ap.action))
 }
 pub fn explainstate_analyze_fields(a2: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let an = fd_get(a2.as_ptr(), FD_EXPLAINSTATE_ANALYZE);
-    let vb = fd_get(a2.as_ptr(), FD_EXPLAINSTATE_VERBOSE);
-    Ok(an | (vb << 1))
+    let es = unsafe { &*a2.as_ptr().cast::<pg_type::ExplainState>() };
+    Ok(u64::from(es.analyze) | (u64::from(es.verbose) << 1))
 }
 pub fn index_directory(a0: HybShell<'_>, a2: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -127,8 +130,7 @@ pub fn index_directory(a0: HybShell<'_>, a2: u64) -> Result<(u64, u64), SiftErro
 pub fn index_quals<'pg>(a0: &'pg HybShell<'_>, a2: u64) -> Result<NodeOpt<'pg>, SiftError> {
     let mut ap = operations::ApStarExec::default();
     pack!(ap, p = [a0.node().as_ptr(), p_u64::<PgNode>(a2).cast()], u[1] = [2, 2, a2], i = [9]);
-    let r = op_e(operations::star_exec, 4, ap)?;
-    Ok(unsafe { PgRef::from_raw(r.state.cast()) })
+    star_node(4, ap)
 }
 pub fn begin_hybrid(a0: HybShell<'_>, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> Result<u64, SiftError> {
     let mut ap = operations::ApStarExec::default();
@@ -138,7 +140,7 @@ pub fn begin_hybrid(a0: HybShell<'_>, a1: u64, a2: u64, a3: u64, a4: u64, a5: u6
 pub fn iter_begin<'pg>(a0: &'pg HybShell<'_>, a1: u64, a2: u64) -> Result<NodeOpt<'pg>, SiftError> {
     let mut ap = operations::ApStarExec::default();
     pack!(ap, p = [a0.node().as_ptr(), p_u64::<PgNode>(a1).cast()], u[1] = [4, a2], i = [10]);
-    Ok(unsafe { PgRef::from_raw(op_e(operations::star_exec, 4, ap)?.state.cast()) })
+    star_node(4, ap)
 }
 pub fn emit_chunk(a0: HybShell<'_>, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
     let mut ap = operations::ApStarExec::default();
@@ -157,13 +159,11 @@ pub fn bind_store_host(a0: HybShell<'_>, a2: u64, a3: u64, a4: u64) -> Result<()
     Ok(())
 }
 pub fn hybrid_fields(shell: HybShell<'_>, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
-    let snap = fd_ptr(field_pointer(shell.node().as_ptr(), FD_PLANSTATE_STATE), FD_ESTATE_ES_SNAPSHOT);
+    let snap = crate::plan::fields::field!(child!(Some(shell.node()), PlanState, state), EState, es_snapshot);
     let [heap, index] = [a2, a3].map(|rel| node_ptr(rel).cast());
     unsafe { vis_begin(shell.fields().vis.as_ptr().cast(), heap, snap.cast(), index, a4 as u32) }
 }
-/// # Safety
-/// `a1` is a run that was begun.
-pub unsafe fn hybrid_a_bridge(a1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
+pub fn hybrid_a_bridge(a1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -187,7 +187,7 @@ pub fn worker_count(a2: u64, a3: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     let value: Result<u64, SiftError> = {
-        out[1] = if a3.is_some() { fd_get(a3.as_ptr(), FD_PARALLELCONTEXT_NWORKERS) } else { 0 };
+        out[1] = a3.map_or(0, |pc| unsafe { (*pc.as_ptr().cast::<pg_type::ParallelContext>()).nworkers as u64 });
         unsafe { pg_try_call(|| sift_vis_nblocks(node_ptr(a2).cast())) }.map(u64::from)
     };
     out[0] = value?;
@@ -207,7 +207,7 @@ pub fn scan_quals(a0: HybShell<'_>, a2: NodeOpt<'_>, a3: u64) -> Result<(u64, u6
 pub fn index_key_columns<'pg>(a2: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let mut ap = operations::ApStarExec::default();
     pack!(ap, p = [a2.as_ptr()], i = [2]);
-    Ok(unsafe { PgRef::from_raw(op_e(operations::star_exec, 2, ap)?.state.cast()) })
+    star_node(2, ap)
 }
 pub fn scan_column_type(a0: HybShell<'_>, a2: u64) -> Result<u64, SiftError> {
     let ap = operations::ApStarExec {
@@ -349,9 +349,8 @@ pub fn begin_contexts<'pg>(
 pub fn scan_catalog(a2: NodeOpt<'_>) -> Result<u64, SiftError> {
     let mut ap = operations::ApScopeCatalog::default();
     host_op!(ap, scope_catalog, p = [a2.as_ptr()], i = [1], u = [1])?;
-    let r2 = operations::ApScopeCatalog { object: a2.as_ptr().cast(), kind: 2, ..Default::default() };
-    let _ = r2;
-    Ok(fd_get(fd_ptr(a2.as_ptr(), FD_RELATIONDATA_RD_INDEX), FD_FORMDATA_PG_INDEX_INDNATTS))
+    let relation = a2.as_ptr().cast::<pg_type::RelationData>();
+    Ok(unsafe { (*(*relation).rd_index).indnatts as u64 })
 }
 pub fn column_definition(a0: HybShell<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -403,7 +402,7 @@ pub fn begin_or_rows<'pg>(a0: &'pg HybShell<'_>) -> Result<(NodeOpt<'pg>, NodeOp
     let mut out = [ptr::null_mut::<PgNode>(); 4];
     let mut ap = operations::ApStarExec::default();
     out[0] = {
-        let sl = field_pointer(a0.node().as_ptr(), FD_SCANSTATE_SS_SCANTUPLESLOT);
+        let sl = child!(Some(a0.node()), ScanState, ss_scan_tuple_slot).as_ptr();
         let sa = pg::slot_info(sl, 0)?;
         let ms = pg::single_slot(sa.desc, 1)?;
         out[1] = ms.cast();
@@ -438,7 +437,7 @@ pub fn block_all_visible(a0: HybShell<'_>, a2: NodeOpt<'_>, a3: u64) -> Result<u
 pub fn shell_pointers<'pg>(a0: &'pg HybShell<'_>, a1: NodeOpt<'_>) -> Result<NodeOpt<'pg>, SiftError> {
     let mut ap = operations::ApStarExec::default();
     pack!(ap, p = [a0.node().as_ptr(), a1.as_ptr()], i = [0]);
-    Ok(unsafe { PgRef::from_raw(op_e(operations::star_exec, 4, ap)?.state.cast()) })
+    star_node(4, ap)
 }
 pub type StateDrop = unsafe extern "C" fn(*mut c_void);
 pub fn attach_state(
@@ -513,7 +512,7 @@ pub fn index_state_open<'pg>(
         u[1] = [2, a3],
         i = [10]
     );
-    Ok(unsafe { PgRef::from_raw(op_e(operations::star_exec, 4, ap)?.state.cast()) })
+    star_node(4, ap)
 }
 pub fn end_visibility(shell: HybShell<'_>) -> Result<(), SiftError> {
     unsafe { vis_end(shell.fields().vis.as_ptr().cast()) }
@@ -541,7 +540,13 @@ pub fn bound_selectivity(
     f[0] = op_e(operations::star_exec, 4, ap)?.rows;
     Ok(())
 }
-pub fn recheck_row(a0: HybShell<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
+pub fn recheck_row(
+    a0: HybShell<'_>,
+    a1: NodeOpt<'_>,
+    a2: u64,
+    a3: u64,
+    a4: u64,
+) -> Result<u64, SiftError> {
     let mut ap = operations::ApStarExec::default();
     pack!(
         ap,
@@ -554,7 +559,7 @@ pub fn recheck_row(a0: HybShell<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64, a4: u64)
 pub fn deparse_pushed_quals<'pg>(a0: NodeOpt<'pg>, a3: u64, a4: u64, a5: u64) -> Result<NodeOpt<'pg>, SiftError> {
     let mut ap = operations::ApStarExec::default();
     pack!(ap, p = [(a0.as_ptr()) as usize as u64, a3, a4, a5].map(p_u64::<c_void>), u[1] = [8, 10, 9], i = [10]);
-    Ok(unsafe { PgRef::from_raw(op_e(operations::star_exec, 4, ap)?.state.cast()) })
+    star_node(4, ap)
 }
 pub fn scan_store(
     a0: HybShell<'_>,
@@ -591,7 +596,7 @@ pub fn par_estimate(a2: u64) -> Result<u64, SiftError> {
     Ok(sift_par_estimate(a2 as i32) as u64)
 }
 pub fn custom_rescan(a0: HybShell<'_>) -> Result<(), SiftError> {
-    pg::custom_rescan(unsafe { PgRef::from_raw(a0.node().as_ptr()) })?;
+    pg::custom_rescan(Some(a0.node()))?;
     Ok(())
 }
 pub fn table_close(a1: NodeOpt<'_>) -> Result<(), SiftError> {
@@ -606,12 +611,11 @@ pub fn accepts_key(trusted: sift_pg_agg_exec::abi::spec::HybridTrusted, arg: Nod
     let Some(trusted) = trusted else { return Ok(1) };
     Ok(u64::from(invoke::caught!(trusted, arg.as_ptr().cast())?))
 }
-pub unsafe fn col_rel<'pg>(a2: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+pub fn col_rel<'pg>(a2: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     Ok(unsafe {
-        PgRef::from_raw(fd_ptr(
-            { pg_try_call(|| sift_col_rel(a2.as_ptr().cast())) }?.cast::<PgNode>(),
-            FD_SIFTCOLREL_FIRST,
-        ))
+        let col =
+            pg_try_call(|| sift_col_rel(a2.as_ptr().cast()))?.cast::<sift_pg_col::am::index_options::CSiftColRel>();
+        PgRef::from_raw((*col).first.cast())
     })
 }
 pub fn runtime_keys(a2: NodeOpt<'_>, a3: u64, a4: u64) -> Result<(), SiftError> {

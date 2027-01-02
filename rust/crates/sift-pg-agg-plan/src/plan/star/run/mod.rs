@@ -157,6 +157,15 @@ impl CSiftAggStarRun {
     pub(crate) fn set_exec_budget(&mut self, p: NodeOpt<'_>) {
         self.exec_budget = p.as_ptr().cast();
     }
+    #[inline]
+    pub(crate) fn qcx_mcxt(&self) -> sift_pg_base::pg::McxtRef<'_> {
+        use sift_pg_base::pg::McxtOps;
+        unsafe { sift_pg_base::pg::McxtRef::from_raw(self.qcx) }
+    }
+    #[inline]
+    pub(crate) fn css_node(&self) -> NodeOpt<'_> {
+        unsafe { PgRef::from_raw(self.css.cast()) }
+    }
     star_ptr_get!(
         css: css -> *mut sift_abi::PgCustomScanState,
         first: first -> *mut sift_abi::PgNode,

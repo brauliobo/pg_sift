@@ -11,11 +11,10 @@ use crate::hooks::{
     vis_begin, vis_end,
 };
 use crate::ile::periodic_text::sift_agg_search_key_first;
-use crate::pg::NodeOpt;
-use crate::pg::planner_node;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_ptr, node_tags, read};
+use crate::pg::{NodeOpt, planner_node};
+use crate::plan::fields::{child, field, set_fields};
+use crate::plan::host::client::{list_ptr, node_tags, read};
 use crate::plan::host::externs::sift_ap_s1_cb;
-use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{invoke, pg, snapshot};
@@ -30,6 +29,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{create_gather_path, sift_vis_nblocks};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as pg_type;
 pub fn hyb_scratch_ptrs<'pg>(sc: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 5], SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(ap, p[3] = [sc.as_ptr()], i = [9]);
@@ -37,33 +37,29 @@ pub fn hyb_scratch_ptrs<'pg>(sc: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 5], Sift
     Ok([r.plan.cast(), r.input.cast(), r.expression.cast(), r.target.cast(), r.relation.cast()]
         .map(|ptr| unsafe { PgRef::from_raw(ptr) }))
 }
-pub fn hyb_serves(ops: NodeOpt<'_>) -> bool {
-    if ops.is_none() {
-        return false;
-    }
-    let hy = field_pointer(ops.as_ptr(), FD_SIFTSTOREOPS_HYBRID);
-    !hy.is_null() && fd_get(hy, FD_SIFTHYBRIDOPS_SCAN) != 0 && fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_BEGIN) != 0
+fn hyb_serves(oid: u32) -> Result<bool, SiftError> {
+    let ops = store_ops_for_oid(oid, false)?.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>();
+    let hybrid = unsafe { ops.as_ref().and_then(|ops| ops.hybrid.as_ref()) };
+    Ok(hybrid.is_some_and(|hy| hy.scan.is_some() && hy.fold_begin.is_some()))
 }
 pub fn store_ops_may_own(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
-    let pred = fd_get(a0.as_ptr(), FD_INDEXOPTINFO_INDPRED);
-    let pok = fd_get(a0.as_ptr(), FD_INDEXOPTINFO_PREDOK);
-    let hyp = fd_get(a0.as_ptr(), FD_INDEXOPTINFO_HYPOTHETICAL);
-    let am = fd_get(a0.as_ptr(), FD_INDEXOPTINFO_RELAM);
-    let oid = fd_get(a0.as_ptr(), FD_INDEXOPTINFO_INDEXOID);
-    let nc = fd_get(a0.as_ptr(), FD_INDEXOPTINFO_NCOLUMNS);
-    let nkc = fd_get(a0.as_ptr(), FD_INDEXOPTINFO_NKEYCOLUMNS);
-    let ik = fd_get(a0.as_ptr(), FD_INDEXOPTINFO_INDEXKEYS);
-    let opf = fd_get(a0.as_ptr(), FD_INDEXOPTINFO_OPFAMILY);
-    let cand = (pred == 0 || pok != 0) && hyp == 0 && {
-        sift_store_ops_may_own(am as u32, false)
-            && hyb_serves(unsafe { PgRef::from_raw(store_ops_for_oid(oid as u32, false)?.cast_mut().cast::<PgNode>()) })
-    };
-    let ti = u64::from(crate::ile::periodic_text::text_index_ok(am as u32, hyp != 0, pred == 0 || pok != 0)?);
+    let index = crate::plan::fields::required::<pg_type::IndexOptInfo>(a0)?;
+    let pred = !index.indpred().is_empty();
+    let usable = !pred || index.pred_ok();
+    let hyp = index.hypothetical();
+    let am = index.relam();
+    let oid = index.indexoid();
+    let nc = index.ncolumns();
+    let nkc = index.nkeycolumns();
+    let ik = index.indexkeys() as u64;
+    let opf = index.opfamily() as u64;
+    let cand = usable && !hyp && sift_store_ops_may_own(am, false) && hyb_serves(oid)?;
+    let ti = u64::from(crate::ile::periodic_text::text_index_ok(am, hyp, usable)?);
     Ok((
-        oid | ((nc as u32 as u64) << 32),
+        u64::from(oid) | ((nc as u32 as u64) << 32),
         ti | (u64::from(cand) << 1)
-            | (u64::from(am == 403 && pred == 0) << 2)
-            | (u64::from(pred != 0) << 3)
+            | (u64::from(am == 403 && !pred) << 2)
+            | (u64::from(pred) << 3)
             | ((nkc as u32 as u64) << 32),
         ik,
         opf,
@@ -73,8 +69,8 @@ pub fn volatile(a0: NodeOpt<'_>, a1: u64) -> Result<(u64, u64, u64), SiftError> 
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     let value: Result<*mut PgNode, SiftError> = {
-        let cl = fd_ptr(a0.as_ptr(), FD_RESTRICTINFO_CLAUSE);
-        let pc = fd_get(a0.as_ptr(), FD_RESTRICTINFO_PSEUDOCONSTANT);
+        let cl = child!(a0, RestrictInfo, clause).as_ptr();
+        let pc = u64::from(field!(a0, RestrictInfo, pseudoconstant));
         let vol = pg::ast_volatile(cl)?;
         let is_or = pg::ast_is_or(cl);
         ap.plan = cl.cast();
@@ -83,7 +79,7 @@ pub fn volatile(a0: NodeOpt<'_>, a1: u64) -> Result<(u64, u64, u64), SiftError> 
         let has_sc = op_d(11, ap)?.action;
         out[1] = pc | (vol << 1) | (is_or << 2) | (has_sc << 3);
         out[2] = if is_or != 0 {
-            crate::plan::host::client::list_length(field_pointer(cl, FD_BOOLEXPR_ARGS).cast())
+            crate::plan::host::client::list_length(child!(&cl, BoolExpr, args).as_ptr().cast())
         } else {
             0
         };
@@ -120,14 +116,18 @@ pub fn rte_relid(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(u64, u64), SiftErr
     } else {
         ptr::null_mut()
     };
-    let tbl = hyb_serves(unsafe { PgRef::from_raw(ops) }) && fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0 && {
-        let schema = invoke::need(
-            invoke::live!(ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()).and_then(|o| o.schema),
-            "store has no schema",
-        )?;
+    let Some((ops, hy)) = (unsafe {
+        ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
+            .as_ref()
+            .and_then(|ops| Some((ops, ops.hybrid.as_ref()?)))
+    }) else {
+        return Ok((0, rid));
+    };
+    let tbl = hy.scan.is_some() && hy.fold_begin.is_some() && !ops.zone.is_null() && {
+        let schema = invoke::need(ops.schema, "store has no schema")?;
         invoke::caught!(schema, rid as u32, true, a1.as_ptr().cast())?
     };
-    let nk = tbl && fd_get(field_pointer(ops, FD_SIFTSTOREOPS_HYBRID), FD_SIFTHYBRIDOPS_NUMERIC_KEYS) != 0;
+    let nk = tbl && hy.numeric_keys;
     Ok((u64::from(tbl) | (u64::from(nk) << 1), rid))
 }
 pub fn planner_settings(f: &mut [f64; 4]) -> Result<(u64, u64, u64), SiftError> {
@@ -142,7 +142,7 @@ pub fn planner_settings(f: &mut [f64; 4]) -> Result<(u64, u64, u64), SiftError> 
     out[0] = g0.work_mem as u64;
     Ok((out[0], out[1], out[2]))
 }
-pub unsafe fn hyb_plan_hyb_scratch_ptrs(
+pub fn hyb_plan_hyb_scratch_ptrs(
     a0: NodeOpt<'_>,
     a1: NodeOpt<'_>,
     a2: NodeOpt<'_>,
@@ -221,7 +221,7 @@ pub fn add_scan_path(
         )
     }?;
     let cp = candidate.path().as_ptr().cast::<PgNode>();
-    fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((sub & 2) != 0));
+    set_fields!(cp, Path, parallel_safe = (sub & 2) != 0);
     let mut lists = RelationPaths::new(candidate.owner());
     if (sub & 4) != 0 {
         crate::plan::pb::misc::hybrid_par_add_partial_rs(
@@ -271,20 +271,20 @@ pub fn numeric_const_fits(a1: NodeOpt<'_>, a2: NodeOpt<'_>, a3: u64) -> Result<u
     Ok(op_d(11, ap)?.action)
 }
 pub fn widen(a2: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let ct = fd_get(a2.as_ptr(), FD_CONST_CONSTTYPE);
-    let cv = fd_get(a2.as_ptr(), FD_CONST_CONSTVALUE);
+    let ct = field!(a2, Const, consttype) as u64;
+    let cv = field!(a2, Const, constvalue) as u64;
     let f = if ct == 700 { pg::widen(cv)? } else { f64::from_bits(cv) };
     Ok(u64::from(!f.is_nan()))
 }
-pub unsafe fn query_estimate(
+pub fn query_estimate(
     a0: NodeOpt<'_>,
     a1: NodeOpt<'_>,
     a2: NodeOpt<'_>,
     f: &mut [f64; 4],
 ) -> Result<(u64, u64, u64), SiftError> {
-    let avf = fd_get(a0.as_ptr(), FD_RELOPTINFO_ALLVISFRAC);
-    let pgs = fd_get(a0.as_ptr(), FD_RELOPTINFO_PAGES);
-    let tups = fd_get(a0.as_ptr(), FD_RELOPTINFO_TUPLES);
+    let avf = crate::plan::fields::typed::<pg_type::RelOptInfo>(a0).map_or(0, |v| v.allvisfrac().to_bits() as u64);
+    let pgs = field!(a0, RelOptInfo, pages) as u64;
+    let tups = crate::plan::fields::typed::<pg_type::RelOptInfo>(a0).map_or(0, |v| v.tuples().to_bits() as u64);
     let mut docs = f64::from_bits(tups).max(1.0) * f[0];
     let mut posts = docs;
     let mut dict = 0.0f64;

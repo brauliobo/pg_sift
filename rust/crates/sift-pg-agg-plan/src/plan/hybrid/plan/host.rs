@@ -28,8 +28,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         };
         if ok {
             for score in crate::plan::hybrid::semi::score_list(self.root, self.rel)?.iter() {
-                // SAFETY: each expression belongs to the relation used to collect the list.
-                let sc = unsafe { hybrid::custom_scan::is_score_expr(score, self.relid) }?;
+                let sc = hybrid::custom_scan::is_score_expr(score, self.relid)?;
                 ok &= (sc & 1) != 0 && (sc & 2) == 0;
             }
         }

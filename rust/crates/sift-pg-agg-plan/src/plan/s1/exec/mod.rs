@@ -1,15 +1,19 @@
+pub(crate) mod records;
 use crate::hooks::{
     agg_osa_takes, sift_agg_pct_cont_of, sift_agg_pct_disc_of, sift_approx_fold_vec_row, sift_approx_vec_ok,
     sift_mem_release_os, sift_mem_trim_os,
 };
 use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
+use crate::plan::fields::{Child, child, typed};
+use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{operations, pg};
 use core::ptr;
+use records::gen_agg;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_sys::pg as pg_type;
 #[cfg(feature = "host-pg")]
 pub mod executor;
 #[cfg(feature = "host-pg")]
@@ -21,8 +25,7 @@ use crate::ile::keys_src::source_enter_impl;
 use crate::ile::util::rel_open_impl;
 use crate::plan::bridge::shells::{sift_star_dim_finish, sift_star_dim_free, sift_star_intersect_pushes};
 use crate::plan::expr::lower::{sift_agg_input_add_value, sift_agg_input_init_rel, sift_agg_input_init_table};
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, node_tags, read};
-use crate::plan::host::fields::*;
+use crate::plan::host::client::{node_tags, read};
 use crate::plan::order::osa::{
     agg_mode_finish, agg_mode_new, agg_osa_put, agg_osa_take, mode_free_res, mode_take_count_res, osa_hold_impl,
     osa_release_impl,
@@ -46,19 +49,17 @@ pub fn sort_comparator(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<(u64
     Ok((r.action, r.final_fn))
 }
 pub fn aggregate_transition_state(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
-    let agg = a0.as_ptr();
-    Ok((fd_get(agg, FD_AGGGENAGG_MODE), fd_get(agg, FD_AGGGENAGG_NSID), fd_get(agg, FD_AGGGENAGG_INITVAL)))
+    let agg = gen_agg(a0)?;
+    Ok((agg.mode_addr(), u64::from(agg.nsid), agg.initval as u64))
 }
 pub fn aggregate_properties(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
-    let agg = a0.as_ptr();
-    let layout = fd_get(agg, FD_AGGGENAGG_RBYVAL)
-        | ((fd_get(agg, FD_AGGGENAGG_RLEN) as u16 as u64) << 16)
-        | (fd_get(agg, FD_AGGGENAGG_INITNULL) << 32);
-    let ty = fd_get(agg, FD_AGGGENAGG_TRANSTYPE);
-    let strict = fd_get(agg, FD_AGGGENAGG_STRICT);
-    let combine = fd_get(agg, FD_AGGGENAGG_HAS_COMBINE);
-    let sort = fd_ptr(agg, FD_AGGGENAGG_SORT) as usize as u64;
-    let ap = operations::ApStarBuild { aggregate: agg.cast(), ..Default::default() };
+    let agg = gen_agg(a0)?;
+    let layout = (agg.rbyval as u64) | (u64::from(agg.rlen as u16) << 16) | ((agg.initnull as u64) << 32);
+    let ty = agg.transtype as u64;
+    let strict = agg.strict as u64;
+    let combine = agg.has_combine as u64;
+    let sort = agg.sort_addr();
+    let ap = operations::ApStarBuild { aggregate: a0.as_ptr().cast(), ..Default::default() };
     let ex = op_e(operations::star_build, 6, ap)?;
     Ok((sort, layout, ty, strict | (ex.action << 1) | (combine << 2) | (ex.final_fn << 3)))
 }
@@ -92,7 +93,7 @@ pub fn next_set_state(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64) -> Res
 }
 pub fn osa_hold(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe { osa_hold_impl(&*a0.as_ptr().cast(), &*a1.as_ptr().cast())? };
-    fd_set(a1.as_ptr(), FD_AGGGENAGG_NSID, 0);
+    gen_agg(a1)?.nsid = 0;
     Ok(())
 }
 pub fn copy_transition_value(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<u64, SiftError> {
@@ -106,19 +107,15 @@ pub fn copy_transition_value(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Resul
     Ok(op_e(operations::star_build, 1, ap)?.action)
 }
 pub fn reset_mode_table(a0: NodeOpt<'_>) -> Result<(), SiftError> {
-    let md = fd_ptr(a0.as_ptr(), FD_AGGGENAGG_MODE);
-    if !md.is_null() {
-        // SAFETY: `md` was stored by `open_mode_table` from `agg_mode_new`.
-        unsafe { mode_free_res(sift_pg_base::pg::PgOwned::from_opaque(md.cast())?) };
+    if let Some(md) = gen_agg(a0)?.clear_mode_and_sort()? {
+        mode_free_res(md);
     }
-    fd_set_ptr(a0.as_ptr(), FD_AGGGENAGG_SORT, ptr::null_mut::<PgNode>());
-    fd_set_ptr(a0.as_ptr(), FD_AGGGENAGG_MODE, ptr::null_mut::<PgNode>());
     Ok(())
 }
 pub fn open_mode_table(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64) -> Result<(), SiftError> {
-    fd_set_ptr(a0.as_ptr(), FD_AGGGENAGG_SORT, a1.as_ptr());
-    let md = unsafe { agg_mode_new(&*a0.as_ptr().cast(), McxtRef::from_raw(crate::pg::u64_ptr(a2)), a3 as i32) }?;
-    fd_set_ptr(a0.as_ptr(), FD_AGGGENAGG_MODE, md.map_or(ptr::null_mut::<PgNode>(), |m| m.as_opaque().cast()));
+    gen_agg(a0)?.set_sort(a1);
+    let md = unsafe { agg_mode_new(&*a0.as_ptr().cast(), McxtRef::from_raw(u2p(a2).cast()), a3 as i32) }?;
+    gen_agg(a0)?.set_mode(md);
     Ok(())
 }
 pub fn set_transition_argument(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
@@ -192,7 +189,7 @@ pub fn deserialize_state(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<(u
 pub fn osa_release(a0: NodeOpt<'_>) -> Result<(), SiftError> {
     let mut ap = operations::ApStarExec::default();
     unsafe { osa_release_impl(&*a0.as_ptr().cast())? };
-    pack!(ap, p = [field_pointer(a0.as_ptr(), FD_AGGGENAGG_CX)], i = [5]);
+    pack!(ap, p = [gen_agg(a0)?.head.cx], i = [5]);
     op_e(operations::star_exec, 1, ap)?;
     Ok(())
 }
@@ -205,33 +202,30 @@ pub fn open_generic_aggregate(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64
     Ok(value? as usize as u64)
 }
 pub fn set_direct_argument(a0: NodeOpt<'_>, index: usize, a2: u64, a3: u64) -> Result<(), SiftError> {
-    let dr = fd_ptr(a0.as_ptr(), FD_AGGGENAGG_DIR);
-    let dn = fd_ptr(a0.as_ptr(), FD_AGGGENAGG_DIRNULL);
-    arr_rw(dr, 8, index as u64, true, a2);
-    arr_rw(dn, 1, index as u64, true, u64::from(a3 != 0));
+    gen_agg(a0)?.set_direct(index, a2, a3 != 0);
     Ok(())
 }
-/// # Safety
-/// The pointers are live aggregate states.
-pub unsafe fn approx_vec_ok(a0: NodeOpt<'_>) -> Result<(), SiftError> {
+pub fn approx_vec_ok(a0: NodeOpt<'_>) -> Result<(), SiftError> {
     let ok = u64::from(unsafe { sift_approx_vec_ok(a0.as_ptr().cast::<sift_abi::handles::AggGenAgg>().as_ref()) }?);
-    fd_set(a0.as_ptr(), FD_AGGGENAGG_HLL_VEC, ok);
+    gen_agg(a0)?.head.hll_vec = ok != 0;
     Ok(())
 }
 pub fn sort_properties(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut ap = operations::ApStarBuild::default();
-    let rf = fd_ptr(a0.as_ptr(), FD_AGGGENAGG_REF);
-    let ord = fd_get(a0.as_ptr(), FD_AGGGENAGG_ORDERED);
-    let dist = fd_get(a0.as_ptr(), FD_AGGGENAGG_DISTINCT);
-    let rbv = fd_get(a0.as_ptr(), FD_AGGGENAGG_RBYVAL);
+    let agg = gen_agg(a0)?;
+    let rf = agg.head.r#ref.cast::<PgNode>();
+    let ord = u64::from(agg.head.ordered);
+    let dist = u64::from(agg.head.distinct);
+    let rbv = u64::from(agg.rbyval);
     ap.aggregate = a0.as_ptr().cast();
     let ex = op_e(operations::star_build, 6, ap)?;
     let varies = ex.combine_fn != 0;
     let ty0 = ex.serialize_fn;
-    let fnoid = fd_get(rf, FD_AGGREF_AGGFNOID);
-    let da = fd_ptr(rf, FD_AGGREF_AGGDIRECTARGS);
-    let dd = fd_ptr(rf, FD_AGGREF_AGGDISTINCT);
-    let ao = fd_get(rf, FD_AGGREF_AGGORDER);
+    let rf_aggref = typed::<pg_type::Aggref>(unsafe { PgRef::from_raw(rf) });
+    let fnoid = rf_aggref.map(|v| v.aggfnoid()).unwrap_or_default() as u64;
+    let da = rf_aggref.and_then(|v| Child::node_opt(v.aggdirectargs())).as_ptr();
+    let dd = rf_aggref.and_then(|v| Child::node_opt(v.aggdistinct())).as_ptr();
+    let ao = rf_aggref.and_then(|v| Child::node_opt(v.aggorder())).as_ptr() as u64;
     let mut pd = false;
     let w = fnoid == 3984 && varies; // F_MODE == 3984
     let pc = varies && unsafe { pg_try_call(|| sift_agg_pct_cont_of(rf.cast(), (&raw mut pd).cast())) }?;
@@ -252,7 +246,7 @@ pub fn sort_properties(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftErro
             | (rbv << 6),
         if pc || pdisc {
             let c0 = list_node(da.cast(), 0);
-            read::const_value(crate::pg::planner_node(&c0))
+            read::const_value(typed(unsafe { PgRef::from_raw(c0) }))
         } else {
             0.0f64.to_bits()
         },
@@ -268,11 +262,12 @@ pub fn sort_properties(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftErro
 }
 pub fn sort_key(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let clause = a0.as_ptr();
-    let sort = fd_get(clause, FD_SORTGROUPCLAUSE_SORTOP);
-    let eq = fd_get(clause, FD_SORTGROUPCLAUSE_EQOP);
-    let nulls = fd_get(clause, FD_SORTGROUPCLAUSE_NULLS_FIRST);
+    let clause_sort_group_clause = typed::<pg_type::SortGroupClause>(a0);
+    let sort = clause_sort_group_clause.map(|v| v.sortop()).unwrap_or_default() as u64;
+    let eq = clause_sort_group_clause.map(|v| v.eqop()).unwrap_or_default() as u64;
+    let nulls = u64::from(clause_sort_group_clause.map(|v| v.nulls_first()).unwrap_or_default());
     let tle = pg::sort_tle(clause, a1.as_ptr())?;
-    Ok((tle as usize as u64, sort | (eq << 32), fd_get(tle, FD_TARGETENTRY_EXPR), nulls))
+    Ok((tle as usize as u64, sort | (eq << 32), child!(unsafe { PgRef::from_raw(tle) }, TargetEntry, expr).as_ptr() as u64, nulls))
 }
 pub fn operator_info(operator: u32) -> Result<u64, SiftError> {
     let ap = pg::operator_info(u64::from(operator))?;
@@ -283,13 +278,11 @@ fn scan_state(a0: NodeOpt<'_>, kind: i64) -> Result<operations::ApStarExec, Sift
     op_e(operations::star_exec, 2, args)
 }
 crate::plan::host::pg::pg_direct!(pub fold_approx_row(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> () => sift_approx_fold_vec_row(a0.cast(), a1.cast(), crate::pg::node_ptr(a2).cast(), a3 as u16));
-/// # Safety
-/// The pointers are live aggregate states.
-pub unsafe fn osa_takes(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
+pub fn osa_takes(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| agg_osa_takes(a0.as_ptr().cast(), a1.as_ptr().cast())) }.map(u64::from)
 }
 pub fn set_current_set(a0: NodeOpt<'_>, index: u32) -> Result<(), SiftError> {
-    fd_set(a0.as_ptr(), FD_AGGGENAGG_NSID, index as u64);
+    gen_agg(a0)?.nsid = index;
     Ok(())
 }
 pub fn mode_take(a0: NodeOpt<'_>, index: u32, a2: u64) -> Result<u64, SiftError> {
@@ -317,8 +310,7 @@ pub fn expanded(value: sift_pg_sys::pg::Datum) -> Result<u64, SiftError> {
     pg::expanded(value as u64)
 }
 pub fn take_ordered_state(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64) -> Result<u64, SiftError> {
-    let input = unsafe { PgRef::from_raw(crate::pg::u64_ptr(a3)) }
-        .ok_or_else(|| SiftError::invariant("missing ordered-set input"))?;
+    let input = super::ast::node_u64(a3).ok_or_else(|| SiftError::invariant("missing ordered-set input"))?;
     let consumed =
         unsafe { agg_osa_take(&*a0.as_ptr().cast(), &*a1.as_ptr().cast(), &mut *crate::pg::u64_ptr(a2), input) }?;
     Ok(input.as_ptr().wrapping_add(consumed).expose_provenance() as u64)

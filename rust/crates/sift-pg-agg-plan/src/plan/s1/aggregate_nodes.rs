@@ -1,7 +1,7 @@
+use super::ast;
 use crate::pg::{NodeOpt, opt_abi};
-use crate::plan::host::client::{fd_set, fd_set_ptr};
-use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{new_node, sift_agg_arg_list};
+use crate::plan::fields::set_fields;
+use crate::plan::host::inlines::sift_agg_arg_list;
 use crate::plan::host::pg;
 use core::ptr;
 use sift_abi::PgNode;
@@ -36,12 +36,7 @@ pub fn case_when<'pg>(
     condition: NodeOpt<'_>,
     result: NodeOpt<'_>,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
-        let node = new_node(12, [(FD_CASEWHEN_LOCATION, (-1i64) as u64)])?.as_ptr();
-        fd_set_ptr(node, FD_CASEWHEN_EXPR, condition.as_ptr());
-        fd_set_ptr(node, FD_CASEWHEN_RESULT, result.as_ptr());
-        unsafe { sift_pg_base::pg::planner::live(node) }
-    })
+    memory.switch(|| ast::new_case_when(condition, result))
 }
 pub fn case_expression<'pg>(
     memory: McxtRef<'pg>,
@@ -50,35 +45,13 @@ pub fn case_expression<'pg>(
     branches: NodeOpt<'_>,
     default: NodeOpt<'_>,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
-        let node = new_node(
-            11,
-            [
-                (FD_CASEEXPR_CASETYPE, u64::from(typid)),
-                (FD_CASEEXPR_CASECOLLID, u64::from(collation)),
-                (FD_CASEEXPR_LOCATION, (-1i64) as u64),
-            ],
-        )?
-        .as_ptr();
-        fd_set_ptr(node, FD_CASEEXPR_ARGS, branches.as_ptr());
-        fd_set_ptr(node, FD_CASEEXPR_DEFRESULT, default.as_ptr());
-        unsafe { sift_pg_base::pg::planner::live(node) }
-    })
+    ast::make_case(memory, u64::from(typid), u64::from(collation), branches.as_ptr() as u64, default.as_ptr() as u64, 0)
 }
 pub fn coalesce<'pg>(memory: McxtRef<'pg>, typid: u32, args: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
-        let node = new_node(13, [(FD_COALESCEEXPR_COALESCETYPE, u64::from(typid))])?.as_ptr();
-        fd_set_ptr(node, FD_COALESCEEXPR_ARGS, args.as_ptr());
-        unsafe { sift_pg_base::pg::planner::live(node) }
-    })
+    ast::make_coalesce(memory, u64::from(typid), args.as_ptr() as u64, 0)
 }
 pub fn boolean_test<'pg>(memory: McxtRef<'pg>, arg: NodeOpt<'_>, test: u64) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    memory.switch(|| {
-        let node =
-            new_node(10, [(FD_BOOLEANTEST_BOOLTESTTYPE, test), (FD_BOOLEANTEST_LOCATION, (-1i64) as u64)])?.as_ptr();
-        fd_set_ptr(node, FD_BOOLEANTEST_ARG, arg.as_ptr());
-        unsafe { sift_pg_base::pg::planner::live(node) }
-    })
+    memory.switch(|| ast::new_boolean_test(arg, test, -1))
 }
 fn first_argument(aggregate: NodeOpt<'_>) -> NodeOpt<'_> {
     let agg = crate::pg::tagged(aggregate).and_then(PgRef::cast::<sift_pg_sys::pg::Aggref>);
@@ -93,43 +66,47 @@ pub fn copy_aggregate<'pg>(
         let result: PgRef<'pg, PgNode> = unsafe { sift_pg_base::pg::planner::live(pg::ast_copy(node.as_ptr())?)? };
         let copy = result.as_ptr();
         if change.function != 0 {
-            fd_set(copy, FD_AGGREF_AGGFNOID, u64::from(change.function));
+            set_fields!(copy, Aggref, aggfnoid = (u64::from(change.function)) as _);
         }
-        fd_set(copy, FD_AGGREF_AGGSTAR, u64::from(change.star));
+        set_fields!(copy, Aggref, aggstar = change.star);
         if let Some(filter) = change.filter {
-            fd_set_ptr(copy, FD_AGGREF_AGGFILTER, filter.as_ptr());
+            set_fields!(copy, Aggref, aggfilter = filter.as_ptr().cast());
         }
         match change.argument {
             AggregateArgument::CountValue(arg) => {
                 let tle = pg::target_entry(arg.as_ptr(), 1, ptr::null_mut(), 0, 0)?;
-                fd_set_ptr(copy, FD_AGGREF_ARGS, pg::list1(tle)?);
-                fd_set_ptr(copy, FD_AGGREF_AGGARGTYPES, pg::oid_list(23)?);
+                set_fields!(copy, Aggref, args = pg::list1(tle)?.cast(), aggargtypes = pg::oid_list(23)?.cast());
             }
             AggregateArgument::Keep => {}
             AggregateArgument::Star => {
-                fd_set_ptr(copy, FD_AGGREF_ARGS, ptr::null_mut::<PgNode>());
-                fd_set_ptr(copy, FD_AGGREF_AGGARGTYPES, ptr::null_mut::<PgNode>());
+                set_fields!(copy, Aggref, args = core::ptr::null_mut(), aggargtypes = core::ptr::null_mut());
             }
             AggregateArgument::Replace(argument) => {
                 let info = pg::expression_info(argument.as_ptr())?;
-                fd_set_ptr(copy, FD_AGGREF_ARGS, sift_agg_arg_list(Some(argument))?.as_ptr());
-                fd_set_ptr(copy, FD_AGGREF_AGGARGTYPES, pg::oid_list(info.ty)?);
-                fd_set(copy, FD_AGGREF_INPUTCOLLID, info.collation);
+                set_fields!(
+                    copy,
+                    Aggref,
+                    args = sift_agg_arg_list(Some(argument))?.as_ptr().cast(),
+                    aggargtypes = pg::oid_list(info.ty)?.cast(),
+                    inputcollid = (info.collation) as _
+                );
             }
             AggregateArgument::Retype(argument) => {
-                fd_set_ptr(first_argument(Some(result)).as_ptr(), FD_TARGETENTRY_EXPR, argument.as_ptr());
-                fd_set_ptr(copy, FD_AGGREF_AGGARGTYPES, pg::oid_list(pg::expression_info(argument.as_ptr())?.ty)?);
+                set_fields!(first_argument(Some(result)).as_ptr(), TargetEntry, expr = argument.as_ptr().cast());
+                set_fields!(
+                    copy,
+                    Aggref,
+                    aggargtypes = pg::oid_list(pg::expression_info(argument.as_ptr())?.ty)?.cast()
+                );
             }
             AggregateArgument::Substitute(argument) => {
-                fd_set_ptr(first_argument(Some(result)).as_ptr(), FD_TARGETENTRY_EXPR, argument.as_ptr());
+                set_fields!(first_argument(Some(result)).as_ptr(), TargetEntry, expr = argument.as_ptr().cast());
             }
         }
         if change.returns_count {
-            fd_set(copy, FD_AGGREF_AGGTYPE, u64::from(INT8OID));
-            fd_set(copy, FD_AGGREF_AGGTRANSTYPE, u64::from(INT8OID));
+            set_fields!(copy, Aggref, aggtype = (u64::from(INT8OID)) as _, aggtranstype = (u64::from(INT8OID)) as _);
         }
-        fd_set(copy, FD_AGGREF_AGGNO, (-1i64) as u64);
-        fd_set(copy, FD_AGGREF_AGGTRANSNO, (-1i64) as u64);
+        set_fields!(copy, Aggref, aggno = (-1i64) as _, aggtransno = (-1i64) as _);
         Ok(result)
     })
 }

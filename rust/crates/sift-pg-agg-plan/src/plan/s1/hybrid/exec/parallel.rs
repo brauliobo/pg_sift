@@ -219,28 +219,6 @@ pub fn plan_bind_bridge<'pg>(
         Ok(PgRef::from_raw(core::ptr::from_mut(plan).cast()))
     }
 }
-pub fn or_rows_end(a0: HybShell<'_>, a2: NodeOpt<'_>) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.node().as_ptr(), a2.as_ptr()], u[1] = [8, 10, 5], i = [10]);
-    op_e(operations::star_exec, 4, ap)?;
-    Ok(())
-}
-pub fn rank_next(a0: HybShell<'_>, a1: NodeOpt<'_>, f: &mut [f64; 4]) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-    let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(ap, p = [a0.node().as_ptr(), a1.as_ptr()], u[1] = [8, 9], u[4] = [1], i = [10]);
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1] = r.value;
-        f[0] = r.rows;
-        r.action
-    };
-    Ok((out[0], out[1]))
-}
-pub fn group_free(a2: u64) -> Result<(), SiftError> {
-    unsafe { crate::plan::group::driver::lifecycle::group_free_run(&mut *crate::pg::node_ptr(a2).cast()) }?;
-    Ok(())
-}
 pub fn state_query<'pg>(
     state: NodeOpt<'pg>,
     text: NodeOpt<'_>,
@@ -264,6 +242,54 @@ pub fn plan_bind<'pg>(
                 sift_plan_bind(state.as_ptr().cast(), queries.as_ptr().cast(), count as i32, flags as i32).cast(),
             )
         })
+    }
+}
+pub fn or_rows_end(a0: HybShell<'_>, a2: NodeOpt<'_>) -> Result<(), SiftError> {
+    let mut ap = operations::ApStarExec::default();
+    pack!(ap, p = [a0.node().as_ptr(), a2.as_ptr()], u[1] = [8, 10, 5], i = [10]);
+    op_e(operations::star_exec, 4, ap)?;
+    Ok(())
+}
+pub fn rank_next(a0: HybShell<'_>, a1: NodeOpt<'_>, f: &mut [f64; 4]) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    let mut ap = operations::ApStarExec::default();
+    out[0] = {
+        pack!(ap, p = [a0.node().as_ptr(), a1.as_ptr()], u[1] = [8, 9], u[4] = [1], i = [10]);
+        let r = op_e(operations::star_exec, 4, ap)?;
+        out[1] = r.value;
+        f[0] = r.rows;
+        r.action
+    };
+    Ok((out[0], out[1]))
+}
+pub fn group_free(a2: u64) -> Result<(), SiftError> {
+    unsafe { crate::plan::group::driver::lifecycle::group_free_run(&mut *crate::pg::node_ptr(a2).cast()) }?;
+    Ok(())
+}
+#[derive(Clone, Debug, Default)]
+pub struct BoundQueries(std::rc::Rc<[Option<core::ptr::NonNull<sift_abi::handles::SiftQuery>>]>);
+
+impl BoundQueries {
+    pub fn parse(state: NodeOpt<'_>, texts: &[u64]) -> Result<Self, SiftError> {
+        let mut queries = Vec::with_capacity(texts.len());
+        for &value in texts {
+            let text = pg::packed_bytes(value)?;
+            let query =
+                unsafe { pg_try_call(|| sift_state_query(state.as_ptr().cast(), text.data.cast(), text.len as i32)) }?;
+            queries.push(core::ptr::NonNull::new(query.cast()));
+        }
+        Ok(Self(queries.into()))
+    }
+
+    pub fn bind<'pg>(
+        &self,
+        state: NodeOpt<'pg>,
+        bridge: NodeOpt<'_>,
+        flags: i64,
+    ) -> Result<Option<PgRef<'pg, sift_abi::handles::SiftPlan>>, SiftError> {
+        // SAFETY: the box holds the queries, and the pointer of a box is never null.
+        let queries = unsafe { PgRef::from_raw(self.0.as_ptr().cast_mut().cast()) };
+        plan_bind_bridge(state, queries, self.0.len() as u64, bridge, flags)
     }
 }
 pub fn rank_end(a2: NodeOpt<'_>) -> Result<(), SiftError> {

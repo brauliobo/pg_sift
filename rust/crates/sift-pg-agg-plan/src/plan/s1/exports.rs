@@ -11,7 +11,7 @@ use sift_pg_agg_abi::crt_expr_eval::MAX_COLS;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
-unsafe fn bind_clause_c(
+fn bind_clause_c(
     source: s1_filter::ParamSource<'_>,
     cx: McxtRef<'_>,
     q: NodeOpt<'_>,
@@ -31,18 +31,17 @@ unsafe fn bind_clause_c(
         })
     }
 }
-pub unsafe fn sift_agg_clause_make(
+pub fn sift_agg_clause_make(
     cx: NodeOpt<'_>,
     q: NodeOpt<'_>,
     s: NodeOpt<'_>,
     o: NodeOpt<'_>,
     c: NodeOpt<'_>,
 ) -> bool {
-    // SAFETY: forwarded to `bind_clause_c`.
-    unsafe {
-        let source = s1_filter::ParamSource::None { canon: PgRef::from_raw(c.as_ptr().cast()) };
-        bind_clause_c(source, McxtRef::from_raw(cx.as_ptr().cast()), q, s, o)
-    }
+    let (source, mem) = unsafe {
+        (s1_filter::ParamSource::None { canon: PgRef::from_raw(c.as_ptr().cast()) }, McxtRef::from_raw(cx.as_ptr().cast()))
+    };
+    bind_clause_c(source, mem, q, s, o)
 }
 pub unsafe extern "C" fn sift_agg_clause_make_params(
     cx: *mut PgNode,
@@ -129,7 +128,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_item(s: *const c_void, d: *const CSiftA
         s1_pg_call((), || s1_expr::pgexpr_item_at(&*s.cast(), (*d).aux as c_int, &mut *out.cast()));
     }
 }
-pub unsafe fn sift_agg_pgexpr_vec_type(s: &sift_pg_agg_abi::agg::CSiftAggSpec, d: &CSiftAggDerive) -> u32 {
+pub fn sift_agg_pgexpr_vec_type(s: &sift_pg_agg_abi::agg::CSiftAggSpec, d: &CSiftAggDerive) -> u32 {
     unsafe { s1_pg_call(0, || s1_expr::pgexpr_vec_type(s, d)) }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_sourceless(s: *const c_void, d: *const c_void) -> bool {
@@ -213,14 +212,14 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive(
         });
     }
 }
-pub unsafe fn sift_agg_pgexpr_derive_end(x: NodeOpt<'_>, bs: NodeOpt<'_>, all_valid: bool, out: NodeOpt<'_>) {
+pub fn sift_agg_pgexpr_derive_end(x: NodeOpt<'_>, bs: NodeOpt<'_>, all_valid: bool, out: NodeOpt<'_>) {
     unsafe {
         s1_pg_call((), || {
             s1_expr::pgexpr_derive_end(&*x.as_ptr().cast(), &*bs.as_ptr().cast(), all_valid, &mut *out.as_ptr().cast())
         });
     }
 }
-pub unsafe fn sift_agg_pgexpr_derive_begin(x: NodeOpt<'_>, out: NodeOpt<'_>) {
+pub fn sift_agg_pgexpr_derive_begin(x: NodeOpt<'_>, out: NodeOpt<'_>) {
     unsafe { s1_pg_call((), || s1_expr::pgexpr_derive_begin(&mut *x.as_ptr().cast(), &mut *out.as_ptr().cast())) };
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_bind(
