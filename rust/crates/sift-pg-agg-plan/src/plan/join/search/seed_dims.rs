@@ -19,10 +19,7 @@ use sift_col_api::agg_join::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_base::pg::{
-    borrow::{PgRef, PgSet},
-    exprs, planner,
-};
+use sift_pg_base::pg::{borrow::PgRef, exprs, planner};
 use sift_pg_sys::pg as sys;
 use std::ptr;
 type Node<'a> = PgRef<'a, sys::Node>;

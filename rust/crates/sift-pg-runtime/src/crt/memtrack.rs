@@ -142,11 +142,7 @@ pub unsafe extern "C" fn sift_mem_init_slice(
     }
 }
 
-pub fn maintenance_tracker(
-    name: &'static core::ffi::CStr,
-    cx: &sift_abi::HostMemCtx,
-    budget: usize,
-) -> CMemTracker {
+pub fn maintenance_tracker(name: &'static core::ffi::CStr, cx: &sift_abi::HostMemCtx, budget: usize) -> CMemTracker {
     let mut tracker = CMemTracker::default();
     unsafe { sift_mem_init_sub(&mut tracker, name.as_ptr(), cx.as_ptr(), true, budget) };
     tracker
@@ -272,7 +268,7 @@ pub unsafe extern "C" fn sift_mem_used(t: *mut CMemTracker) -> usize {
         tr.peak_bytes = tr.peak_bytes.max(used);
         mem_sync_admit(tr, used);
         #[cfg(feature = "testing")]
-        crate::crt::test::mem_leak::memtrack_note_ref(tr, used);
+        crate::crt::test::mem_leak::sift_memtrack_note(core::ptr::from_mut(tr).cast(), used);
         used
     }
 }
@@ -390,8 +386,7 @@ pub(crate) fn sift_rs_r3_mem_alloc(
             }
         }
         // MCXT_ALLOC_NO_OOM: null instead of an error.
-        let cx_ptr = cx.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
-        let ptr = crate::crt::host::pg_syms::MemoryContextAllocExtended(cx_ptr.cast(), bytes, 0x02).cast::<u8>();
+        let ptr = crate::crt::host::pg_syms::MemoryContextAllocExtended(cx.cast(), bytes, 0x02).cast::<u8>();
         if ptr.is_null() {
             sift_shm_mem_release(credit);
             return set_err(Some(err), SiftStatus::ErrOom, "out of memory", None, None);

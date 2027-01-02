@@ -163,7 +163,7 @@
 39	fn	two_cd_filter_rs
 13	fn	two_preagg_bind_jexpr_part
 51	fn	two_preagg_cell_accs_with_descs
-14	fn	two_preagg_lookup_init_mult
+16	fn	two_preagg_lookup_init_mult
 5	fn	two_slot_set_datum
 10	fn	two_slot_set_str
 9	fn	win_before

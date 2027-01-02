@@ -89,8 +89,7 @@ fn shape_ok(
     let planner = root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
     if !dim_rels_ok(planner, sh)?
         || !equivalence_keys(root_r, base_set, sh)?
-        || (!sh.series.is_null()
-            && !unsafe { join_host::ext::sift_agg_series_quals(crate::plan::join::pg::ref_as_node(sh))? })
+        || (!sh.series.is_null() && !join_host::ext::sift_agg_series_quals(crate::plan::join::pg::ref_as_node(sh))?)
     {
         return Ok(None);
     }

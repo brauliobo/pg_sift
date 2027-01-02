@@ -34,11 +34,6 @@ unsafe extern "C" {
     pub(crate) static mut sift_lease_block0_x_locks: [u64; 4];
 }
 #[inline]
-pub(crate) fn test_guc_bool(id: u32) -> bool {
-    // SAFETY: caller passes a boolean test GUC id registered in C.
-    unsafe { *sift_core_test_guc_var(id).cast::<bool>() }
-}
-#[inline]
 pub(crate) fn test_guc_set_bool(id: u32, v: bool) {
     // SAFETY: caller passes a boolean test GUC id registered in C.
     unsafe { *sift_core_test_guc_var(id).cast::<bool>() = v };
@@ -47,11 +42,6 @@ pub(crate) fn test_guc_set_bool(id: u32, v: bool) {
 pub(crate) fn test_guc_i32(id: u32) -> i32 {
     // SAFETY: caller passes an i32 test GUC id registered in C.
     unsafe { sift_core_test_guc_var(id).cast::<i32>().read_unaligned() }
-}
-#[inline]
-pub(crate) fn test_guc_f64(id: u32) -> f64 {
-    // SAFETY: caller passes an f64 test GUC id registered in C.
-    unsafe { sift_core_test_guc_var(id).cast::<f64>().read_unaligned() }
 }
 pub(crate) fn ct_err(msg: &str) -> SiftError {
     match ct_ereport(PG_ELEVEL_ERROR, 0, msg, None, None) {

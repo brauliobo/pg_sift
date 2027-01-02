@@ -276,7 +276,6 @@
 9	fn	lookup_fast
 3	fn	lowest_class
 6	fn	mark_swept
-12	fn	merge_rows
 4	fn	meta_pool_drain
 7	fn	ndv_add_hash
 7	fn	new
@@ -347,18 +346,17 @@
 5	fn	sift_daymask_begin
 2	fn	sift_deps_writer_has_rdep
 14	fn	sift_derived_proj_spec
-8	fn	sift_dv_consolidate
-11	fn	sift_dv_dirty_granules
-13	fn	sift_dvd_deserialize_packed
+14	fn	sift_dvd_deserialize_packed
+5	fn	sift_dvd_serialize
 3	fn	sift_f2_entry_meets_time
 6	fn	sift_f2_first_reaching
 8	fn	sift_f2_gbuf_hold
 11	fn	sift_f2_gbuf_open_sliced
 25	fn	sift_f2_granule_spans
+16	fn	sift_f2_key_set
+16	fn	sift_f2_locate_ordinal
 14	fn	sift_f2_maint_wake
 12	fn	sift_f2_par_plan_stream
-12	fn	sift_f2_pin_dv_granule
-11	fn	sift_f2_pin_tidx
 10	fn	sift_f2_pin_track_xact
 8	fn	sift_f2_pin_untrack_xact
 9	fn	sift_f2_rel_cut
@@ -375,8 +373,6 @@
 9	fn	sift_f2s3_jrnl_subxact_cb_rs
 43	fn	sift_f2s3_meta_validate_rs
 7	fn	sift_fmix64
-14	fn	sift_l0_slab_flush_at
-8	fn	sift_l0_slab_rows
 4	fn	sift_lookup_raw_skip_granule
 3	fn	sift_manifest_batch_publish
 7	fn	sift_manifest_read_parts
@@ -385,7 +381,6 @@
 2	fn	sift_part_seal_due
 7	fn	sift_part_write
 8	fn	sift_part_write_cost
-7	fn	sift_pend_del_stamp
 11	fn	sift_r3_bs_fuse_attach_try
 5	fn	sift_r3_bs_fuse_begin_try
 5	fn	sift_r3_del_note_flushes_try
@@ -412,7 +407,6 @@
 3	fn	sift_rs_store_xact_end
 3	fn	sift_scope_router_sparse
 3	fn	sift_scope_router_wants
-7	fn	sift_stage_dead
 7	fn	sift_transform_encode_inline
 6	fn	sift_transform_event_free
 3	fn	sift_vis_f2_desc
@@ -422,7 +416,6 @@
 2	fn	slab_put
 4	fn	slice_prefix_len
 5	fn	spec_int_keys
-2	fn	stages_at_sub
 5	fn	strs_borrow_raw
 6	fn	table_mut
 5	fn	tail_coarse
@@ -545,7 +538,6 @@
 5	struct	CombArenaC
 23	struct	DeleteMetadata
 26	struct	F2NodeView
-5	struct	F2eField
 6	struct	FilterEntry
 5	struct	KeyCheckCounts
 5	struct	PackGroupC

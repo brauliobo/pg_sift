@@ -126,6 +126,8 @@
 3	fn	preagg_ops
 3	fn	prevpower2_32
 6	fn	put_held_row
+12	fn	put_miss
+5	fn	put_stat_cstr
 6	fn	pwt_guard_exit
 6	fn	radix_relief_cb
 8	fn	read_limit

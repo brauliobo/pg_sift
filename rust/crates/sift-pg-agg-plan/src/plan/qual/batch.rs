@@ -1,7 +1,7 @@
 use crate::abi::consts::{SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT};
 use crate::hooks::{pg_children_iter, pg_fields, pg_list};
+use crate::pg::planner_list;
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node};
-use crate::pg::{planner_list, u64_const};
 use crate::plan::abi::unnest::CSiftAggInCol;
 pub use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;

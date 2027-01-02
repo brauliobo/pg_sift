@@ -1,6 +1,6 @@
 //! Full Rust implementation of star leaves, replacing
 //! `agg_plan_star_leaves.c` (586 LOC) and backed by safe `sift_cost::star_leaves`.
-use crate::pg::{borrow_node, planner_list};
+use crate::pg::planner_list;
 
 use crate::hooks::pg_fields;
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node, planner_oids};

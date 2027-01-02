@@ -38,7 +38,7 @@
 4	fn	cat_lookup_oid
 6	fn	detach_tracked_entry
 3	fn	emit_each_f8
-4	fn	hor_subxact_cb
+2	fn	hor_subxact_cb
 3	fn	ident_char
 5	fn	init_shm_budget
 4	fn	insert
@@ -53,6 +53,7 @@
 3	fn	pace_wal_only
 2	fn	part_shard_hash
 3	fn	pieces
+2	fn	prog_subxact_cb
 4	fn	put
 4	fn	raise_sift_err
 2	fn	rel_locator

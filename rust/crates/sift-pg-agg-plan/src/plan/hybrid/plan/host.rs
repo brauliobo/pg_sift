@@ -670,16 +670,14 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         let par_cost = hybrid_par_total_cost(io_f[0], ch.par_base_cost, fio_f[0], io_f[1], io_f[2], ch.groups);
         let packed = (nworkers as u16 as u64) | ((strategy as u64) << 16) | ((ngroup as u64) << 32);
         let mut eio_f: [f64; 4] = [par_cost, ch.groups, fio_f[0], 0.0];
-        unsafe {
-            custom_scan::add_parallel_path(
-                opt_abi(Some(self.root)),
-                opt_abi(self.out),
-                Some(self.scratch),
-                pack_ref,
-                packed,
-                &mut eio_f,
-            )
-        }?;
+        custom_scan::add_parallel_path(
+            opt_abi(Some(self.root)),
+            opt_abi(self.out),
+            Some(self.scratch),
+            pack_ref,
+            packed,
+            &mut eio_f,
+        )?;
         Ok(())
     }
 }

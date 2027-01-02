@@ -1,6 +1,6 @@
 use super::{join_role, place_other};
 use crate::ile::safety;
-use crate::pg::{node_ptr, planner_list};
+use crate::pg::planner_list;
 use crate::plan::abi::join::{CSiftAggJoinDim as Dim, CSiftAggJoinShape as Shape, SIFT_STAR_MAX_DIMS};
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::host::{join as host, pg};
@@ -14,7 +14,7 @@ use sift_cost::join_plan::ROLE_FACT;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{
-    borrow::{PgListRef, PgRef, PgSet},
+    borrow::{PgListRef, PgRef},
     exprs,
     nodes::OperatorKind,
     planner,

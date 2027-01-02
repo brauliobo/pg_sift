@@ -158,7 +158,7 @@ fn for_each_stage(mut f: impl FnMut(&mut CTxnStage) -> Result<(), SiftError>) ->
 }
 
 fn note_staged_changed(st: &mut CTxnStage) {
-    unsafe { sift_cdi_cache_staged_changed(st) };
+    sift_cdi_cache_staged_changed(st);
 }
 
 fn flush_stage_rows_impl(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {

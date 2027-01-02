@@ -288,7 +288,6 @@
 7	fn	sift_agg_pgqual_prepare
 6	fn	sift_agg_prune_grouping_sets
 2	fn	sift_agg_refuse_leave_level
-12	fn	sift_agg_star_elem_pushes
 19	fn	sift_agg_vexpr_quals
 6	fn	sift_batch_unregister
 3	fn	sift_f2_tid
@@ -518,6 +517,7 @@
 1	text	missing dimension snapshot
 1	text	missing dimension stamp relation
 1	text	missing executor state
+1	text	missing fact relation
 1	text	missing fact relation
 1	text	missing first grouping key
 1	text	missing first-row state

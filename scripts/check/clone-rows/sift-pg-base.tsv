@@ -24,6 +24,7 @@
 3	fn	add_part
 2	fn	address
 2	fn	address
+12	fn	buffile_read_bytes
 6	fn	column
 3	fn	default
 3	fn	default
@@ -87,5 +88,6 @@
 1	text	array too long for its count
 1	text	array too long for its count
 1	text	elation with OID % does not exist
+1	text	ould not seek temporary spill file
 1	text	sift: the cleanup of a memory context failed
 1	text	the planner has no such object

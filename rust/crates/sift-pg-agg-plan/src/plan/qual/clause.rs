@@ -12,7 +12,6 @@ use crate::plan::s1::ast;
 use crate::plan::s1::host::{pg_make_i32_const, pg_make_null_const};
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT, SPO_LIKE, SPO_NOT_IN};
 use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID, NUMERICOID, TEXTOID};
 use sift_abi::{PgList, PgNode};
