@@ -246,12 +246,7 @@ fn pass_park_partitions(f: &mut First, p: &mut FirstPass) -> Result<(), SiftErro
 }
 
 impl First {
-    pub fn new(
-        cx: &HostMemCtx,
-        desc: &PgTupleDesc,
-        keys: &CSiftAggFirstKeys,
-        budget: u64,
-    ) -> Result<Self, SiftError> {
+    pub fn new(cx: &HostMemCtx, desc: &PgTupleDesc, keys: &CSiftAggFirstKeys, budget: u64) -> Result<Self, SiftError> {
         Ok(Self {
             cx: cx.as_ptr(),
             k: *keys,

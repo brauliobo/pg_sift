@@ -253,9 +253,7 @@ pub extern "C" fn sift_agg_vis_range_all_visible(
     tid_max: u64,
     sparse_max: u32,
 ) -> bool {
-    unsafe {
-        run_pg_res(false, || VisMap::from_agg_mut(m).sees_range(heap, d, (tid_min, tid_max), sparse_max))
-    }
+    unsafe { run_pg_res(false, || VisMap::from_agg_mut(m).sees_range(heap, d, (tid_min, tid_max), sparse_max)) }
 }
 pub unsafe extern "C" fn sift_agg_vis_part_visible(
     m: *mut AggVisMap,

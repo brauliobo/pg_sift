@@ -297,7 +297,6 @@
 2	fn	bits
 5	fn	complement_cmp_op
 7	fn	contains
-15	fn	cube_time_grain
 18	fn	drop_worse_than_theta_i64
 11	fn	enum_hash_slot_count
 11	fn	find_cube_meas

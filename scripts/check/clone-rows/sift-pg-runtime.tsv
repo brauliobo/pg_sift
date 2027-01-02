@@ -83,6 +83,7 @@
 7	fn	sift_depend
 13	fn	sift_depend_expr
 1	fn	sift_dsm_why
+8	fn	sift_extend_zeroed_to
 8	fn	sift_extend_zeroed_to_bas
 4	fn	sift_f2_pace_advance_wal
 2	fn	sift_horizon_vacuum_read_end

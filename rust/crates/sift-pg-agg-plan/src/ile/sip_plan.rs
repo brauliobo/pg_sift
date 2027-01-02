@@ -25,7 +25,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::agg::{SVEC_DATUM, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::{FIRST_NORMAL_OID, JSONBOID, TEXTOID, UUIDOID, VARCHAROID};
-use sift_abi::{HostPlannerInfo, PgList, PgNode};
+use sift_abi::{HostPlannerInfo, PgNode};
 use sift_cost::model::SIFT_TABLE_VET_OPS;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_enable_agg;

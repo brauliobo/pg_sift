@@ -281,12 +281,7 @@ fn encode_row<'a>(
         })
     }
 }
-pub fn sift_win_spill_put(
-    sp: &mut CSiftWinSpill,
-    tag: u64,
-    states: &[u8],
-    cells: &[&[u8]],
-) -> Result<(), SiftError> {
+pub fn sift_win_spill_put(sp: &mut CSiftWinSpill, tag: u64, states: &[u8], cells: &[&[u8]]) -> Result<(), SiftError> {
     unsafe {
         let n = sp.spec.n_ord.max(0) as usize;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sp.row_cx);

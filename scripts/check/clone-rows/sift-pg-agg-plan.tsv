@@ -166,7 +166,7 @@
 19	fn	derive_pack_rs
 3	fn	deserialize_state
 8	fn	dimcache_journal_stamp
-18	fn	dimension_cache_find
+16	fn	dimension_cache_find
 9	fn	dir_to_u32
 9	fn	dist_notnull_elem_inner
 4	fn	dlen
@@ -231,7 +231,6 @@
 2	fn	lazy_loc_eq
 4	fn	lc_where_str_mask
 5	fn	lens
-2	fn	limitpath_limitoffset_fields
 3	fn	local_column
 4	fn	lock_relation_predicate
 12	fn	make_case
@@ -274,6 +273,7 @@
 12	fn	pipe_run
 17	fn	plain_agg_col
 17	fn	plain_scalar_oid
+10	fn	query_limits
 9	fn	radix_held
 3	fn	rank_begin
 8	fn	rank_next
@@ -287,7 +287,6 @@
 4	fn	remove
 3	fn	require_group
 15	fn	resolve_const
-7	fn	resolve_ios_vars_node
 10	fn	result_vec_type_of
 6	fn	route_exact_cache_get_rs
 8	fn	route_exact_cache_put_rs
@@ -362,6 +361,7 @@
 5	fn	sift_star_int_width
 3	fn	sift_star_min_hash_bytes
 3	fn	sift_star_table_est
+7	fn	sift_un_pair_buf_push
 3	fn	sift_unnest_semi
 3	fn	sift_unnest_weights
 3	fn	single_refused
@@ -389,7 +389,6 @@
 8	fn	tree_reads_raising
 5	fn	try_expr_children_fast
 7	fn	two_inner_raises
-10	fn	type_class
 3	fn	type_layout
 3	fn	type_operators
 2	fn	unique_index
@@ -495,11 +494,9 @@
 10	struct	ScopeSpec
 5	struct	SiftAggJsonValue
 6	struct	SiftBytesRaw
-6	struct	SiftNumAvg
 5	struct	SiftScopeMembers
 11	struct	SiftStarPush
 16	struct	SiftTDigest
-6	struct	SiftWinFrameSpec
 7	struct	SiftWinShape
 8	struct	TextQual
 6	struct	UniqueIndexKey
@@ -630,6 +627,7 @@
 1	text	the mutator visits a node
 1	text	the normal plan is estimated cheaper than the scan
 1	text	the planner has no such entry
+1	text	the planner has no such object
 1	text	the planner has no such object
 1	text	the planner has no such object
 1	text	the planner has no such object
