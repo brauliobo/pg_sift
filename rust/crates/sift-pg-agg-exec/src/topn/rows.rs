@@ -192,12 +192,7 @@ pub fn sift_rs_agg_rows_new<'a>(
         sift_pg_base::pg::planner::live(r)
     }
 }
-pub fn sift_rs_agg_rows_put(
-    r: &mut CSiftAggRows,
-    values: &[u64],
-    isnull: &[bool],
-    tid: u64,
-) -> Result<(), SiftError> {
+pub fn sift_rs_agg_rows_put(r: &mut CSiftAggRows, values: &[u64], isnull: &[bool], tid: u64) -> Result<(), SiftError> {
     unsafe {
         if r.sort.is_null() && !sift_rs_topk_run_wants(&mut *r.run, values, isnull)? {
             return Ok(());

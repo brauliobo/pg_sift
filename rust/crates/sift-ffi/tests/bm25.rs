@@ -425,22 +425,19 @@ fn bm25_bmw128_live2_and_posblk_roundtrip() {
     }
     let enc = sift_rs_posblk_encode(&raw, postings.len() as u32).unwrap();
     let enc_len = enc.len();
-    // SAFETY: valid pointers.
-    unsafe {
-        let mut padded = enc;
-        padded.resize(enc_len + 8, 0);
+    let mut padded = enc;
+    padded.resize(enc_len + 8, 0);
 
-        let mut bk = <SiftPosBlk as FromZeros>::new_zeroed();
-        assert!(sift_posblk_open(&mut bk, &padded[..enc_len], postings.len() as u32));
-        let mut rebuilt = Vec::new();
-        for (i, &exp) in postings.iter().enumerate() {
-            assert_eq!(bk.cnt[i] as usize, exp.len());
-            let mut got = vec![0u32; exp.len()];
-            assert!(sift_posblk_get(&mut bk, i as u32, &mut got));
-            assert_eq!(got, exp);
+    let mut bk = <SiftPosBlk as FromZeros>::new_zeroed();
+    assert!(sift_posblk_open(&mut bk, &padded[..enc_len], postings.len() as u32));
+    let mut rebuilt = Vec::new();
+    for (i, &exp) in postings.iter().enumerate() {
+        assert_eq!(bk.cnt[i] as usize, exp.len());
+        let mut got = vec![0u32; exp.len()];
+        assert!(sift_posblk_get(&mut bk, i as u32, &mut got));
+        assert_eq!(got, exp);
 
-            rebuilt.extend_from_slice(&sift_rs_posblk_record_vec(&mut bk, i as u32).unwrap());
-        }
-        assert_eq!(rebuilt, raw);
+        rebuilt.extend_from_slice(&sift_rs_posblk_record_vec(&mut bk, i as u32).unwrap());
     }
+    assert_eq!(rebuilt, raw);
 }

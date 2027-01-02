@@ -218,12 +218,8 @@ impl SortPlanCtx<'_> {
     }
     fn add_order(&mut self, pk: &sift_abi::PgNode) -> Result<bool, SiftError> {
         unsafe {
-            let Some(ok) = sift_pg_ps_order_key(
-                self.root.as_ptr().cast(),
-                self.rel.cast(),
-                self.heap,
-                ptr::from_ref(pk).cast(),
-            )?
+            let Some(ok) =
+                sift_pg_ps_order_key(self.root.as_ptr().cast(), self.rel.cast(), self.heap, ptr::from_ref(pk).cast())?
             else {
                 return Ok(false);
             };
@@ -400,9 +396,9 @@ unsafe extern "C-unwind" fn offer_paths(
         }
         entry::run(ptr::null_mut(), || {
             planning(root, |plan| {
-                Ok(plan.given(rel).map_or(Ok(()), |rel| {
-                    add_projection_paths(plan, rel, rte.cast::<sift_abi::PgNode>().as_mut())
-                })?)
+                Ok(plan
+                    .given(rel)
+                    .map_or(Ok(()), |rel| add_projection_paths(plan, rel, rte.cast::<sift_abi::PgNode>().as_mut()))?)
             })
         });
     }

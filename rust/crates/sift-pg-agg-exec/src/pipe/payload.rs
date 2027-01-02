@@ -38,7 +38,10 @@ pub(super) fn batch_new(p: &CSiftAggPipe, own_from: i32) -> Result<PgBox<'_, CSi
     }
 }
 pub fn sift_rs_agg_pipe_level_of(p: &mut CSiftAggPipe, l: i32) -> Result<&mut CSiftAggPipeBatch, SiftError> {
-    let idx = usize::try_from(l).ok().filter(|&i| i < p.lvl.len()).ok_or_else(|| SiftError::invariant("invalid pipe level"))?;
+    let idx = usize::try_from(l)
+        .ok()
+        .filter(|&i| i < p.lvl.len())
+        .ok_or_else(|| SiftError::invariant("invalid pipe level"))?;
     if p.lvl[idx].is_null() {
         let batch = batch_new(p, if l == 0 { p.nfact } else { 0 })?;
         p.lvl[idx] = batch.into_raw();

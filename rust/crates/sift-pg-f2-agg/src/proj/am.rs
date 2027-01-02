@@ -174,7 +174,10 @@ pub fn sift_r3_pg_proj_am_indexes(rel: &sift_abi::HostRel) -> Result<*mut c_void
         Ok(idxs)
     }
 }
-pub fn sift_r3_pg_proj_am_base_index(rel: &sift_abi::HostRel, base: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
+pub fn sift_r3_pg_proj_am_base_index(
+    rel: &sift_abi::HostRel,
+    base: &sift_abi::HostRel,
+) -> Result<*mut c_void, SiftError> {
     unsafe {
         let br_fields = crate::common::relation_fields(base)?;
         let rr = planner_relation(rel)?;

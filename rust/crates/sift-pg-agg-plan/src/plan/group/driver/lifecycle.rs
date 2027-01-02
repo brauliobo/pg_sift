@@ -283,11 +283,7 @@ pub(crate) fn tables_next_inner(
         }
     }
 }
-pub fn group_next_run(
-    g: &mut CSiftAggGroup,
-    values: &mut [u64],
-    isnull: &mut [bool],
-) -> Result<bool, SiftError> {
+pub fn group_next_run(g: &mut CSiftAggGroup, values: &mut [u64], isnull: &mut [bool]) -> Result<bool, SiftError> {
     unsafe {
         if !g.bulk.is_null() {
             const {

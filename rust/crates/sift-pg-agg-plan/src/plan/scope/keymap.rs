@@ -424,7 +424,10 @@ pub fn sift_keymap_batch_codes(
             *result = i64::MIN;
             continue;
         }
-        let k = usize::try_from(codes[r]).ok().filter(|&k| k < dict_n).ok_or_else(|| SiftError::invariant("keymap batch code out of range"))?;
+        let k = usize::try_from(codes[r])
+            .ok()
+            .filter(|&k| k < dict_n)
+            .ok_or_else(|| SiftError::invariant("keymap batch code out of range"))?;
         if memo[k] == none {
             // SAFETY: `k < dict.n`, so the batch dictionary contains this entry.
             let bytes = unsafe { cdict_slice(dict, k as u32) };

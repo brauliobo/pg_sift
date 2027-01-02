@@ -71,8 +71,20 @@ fn cal_cover_range(
     if lo > hi {
         return false;
     }
-    let qlo = if pad_back == 0 { lo } else if lo > i64::MIN + pad_back { lo - pad_back } else { i64::MIN + 1 };
-    let qhi = if pad_fwd == 0 { hi } else if hi < i64::MAX - pad_fwd { hi + pad_fwd } else { i64::MAX - 1 };
+    let qlo = if pad_back == 0 {
+        lo
+    } else if lo > i64::MIN + pad_back {
+        lo - pad_back
+    } else {
+        i64::MIN + 1
+    };
+    let qhi = if pad_fwd == 0 {
+        hi
+    } else if hi < i64::MAX - pad_fwd {
+        hi + pad_fwd
+    } else {
+        i64::MAX - 1
+    };
     unsafe {
         zone_cover(zone, qlo, qhi);
         hi >= zone.reach - 2 * USECS_PER_DAY
@@ -399,11 +411,7 @@ pub fn sift_tiered_add_slow<'a>(
         Ok(rc > 0)
     }
 }
-pub fn sift_tiered_drain_acc(
-    ts: Option<&mut CSiftTieredSet>,
-    acc: &mut sift_abi::acc::Acc,
-    mut emit: impl FnMut(u64),
-) {
+pub fn sift_tiered_drain_acc(ts: Option<&mut CSiftTieredSet>, acc: &mut sift_abi::acc::Acc, mut emit: impl FnMut(u64)) {
     pg_run_void(|| unsafe {
         let mut buf = vec![0u64; SIFT_TIER2_MAX_BITS];
         let ts_rs = ts.map_or(ptr::null_mut(), |ts| ts.rs);

@@ -369,7 +369,13 @@ fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapRows) ->
         s.stats.nbase = s.cv.nbase - nskip;
         if drain_topk {
             s.merge = Some(Merge::new(order, q.limit, 1));
-            if !scan_rest_into_topk(s, heap, sift_pg_base::guard::opt_slice(skip, nskip.max(0) as usize), &leaves, nleaves)? {
+            if !scan_rest_into_topk(
+                s,
+                heap,
+                sift_pg_base::guard::opt_slice(skip, nskip.max(0) as usize),
+                &leaves,
+                nleaves,
+            )? {
                 return Ok(false);
             }
             if !drain_parts_topk(s, heap, q, &preds_vec, nproj, first_kind)? {
@@ -395,7 +401,8 @@ fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapRows) ->
         }
         host_mcxt_delete(s.seek_cx)?;
         s.seek_cx = ptr::null_mut();
-        if !scan_rest_into_topk(s, heap, sift_pg_base::guard::opt_slice(skip, nskip.max(0) as usize), &leaves, nleaves)? {
+        if !scan_rest_into_topk(s, heap, sift_pg_base::guard::opt_slice(skip, nskip.max(0) as usize), &leaves, nleaves)?
+        {
             return Ok(false);
         }
         s.add_kept(heap)?;

@@ -139,11 +139,7 @@ pub fn group_merge_acc_run(
         dst_c.merge(op, nan, src_c).or_else(raise_fold_err)
     }
 }
-pub fn group_scan_sink_run(
-    g: &mut CSiftAggGroup,
-    put: SiftAggDistPutFn,
-    arg: NodeOpt<'_>,
-) -> Result<(), SiftError> {
+pub fn group_scan_sink_run(g: &mut CSiftAggGroup, put: SiftAggDistPutFn, arg: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe {
         let grp = &mut *g;
         grp.dist_put = Some(put);

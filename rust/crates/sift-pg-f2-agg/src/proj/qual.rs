@@ -134,7 +134,9 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 }
                 let farg0 = sift_r3_pg_list_nth(ar.arguments.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
                 let first_sl = opt_slice(first, agg_input.nkeys.max(0) as usize + 1);
-                let Some(d) = f2as_range_col(agg_input, schema, first_sl, farg0.cast::<sift_abi::PgNode>().as_ref())?.as_ref() else {
+                let Some(d) =
+                    f2as_range_col(agg_input, schema, first_sl, farg0.cast::<sift_abi::PgNode>().as_ref())?.as_ref()
+                else {
                     return Ok(false);
                 };
                 let upper = ar.identifier == F_UPPER_ANYRANGE;

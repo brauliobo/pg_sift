@@ -404,18 +404,14 @@ pub fn sift_agg_genkeys_vec_hash(g: &RsAggGenKeys, k: c_int, v: &CSiftVec, r: u1
         if g.nan_code[ki] != 0 {
             return rs_out(|| Ok(g.key(ki)?.table().code_hash(g.nan_code[ki])));
         }
-        return with_scratch(g.scratch_ctx(), || {
-            datum_numeric_nan_res().and_then(|d| g.key(ki)?.value_hash(d))
-        });
+        return with_scratch(g.scratch_ctx(), || datum_numeric_nan_res().and_then(|d| g.key(ki)?.value_hash(d)));
     }
     let code = unsafe { *g.codes[ki].add(idx) };
     if code != 0 {
         return rs_out(|| Ok(g.key(ki)?.table().code_hash(code as u32)));
     }
     let scale = if g.scale[ki] == i32::from(SIFT_AGG_SCALE_DATUM) { i32::from(v.scale) } else { g.scale[ki] };
-    with_scratch(g.scratch_ctx(), || {
-        native_datum_res(v, r, g.typid[ki], scale).and_then(|d| g.key(ki)?.value_hash(d))
-    })
+    with_scratch(g.scratch_ctx(), || native_datum_res(v, r, g.typid[ki], scale).and_then(|d| g.key(ki)?.value_hash(d)))
 }
 pub extern "C" fn sift_agg_genkeys_intern(g: Option<PgRef<'_, RsAggGenKeys>>, k: c_int, d: usize) -> i64 {
     let Some(g) = g else { return 0 };

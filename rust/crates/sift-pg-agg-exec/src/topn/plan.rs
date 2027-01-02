@@ -39,10 +39,7 @@ use sift_pg_sys::pg::{PlannerInfo, Query, Var};
 ///
 /// # Safety
 /// `root` is the running planner.
-pub fn sift_agg_topn_desc<'a>(
-    root: PgRef<'a, PlannerInfo>,
-    nkeys: c_int,
-) -> Result<PgListRef<'a, Node>, SiftError> {
+pub fn sift_agg_topn_desc<'a>(root: PgRef<'a, PlannerInfo>, nkeys: c_int) -> Result<PgListRef<'a, Node>, SiftError> {
     unsafe {
         let rtf = node_fields::root(root);
         let qf = node_fields::query_properties(live(u64_p::<u8>(rtf[0]))?);
@@ -163,10 +160,7 @@ impl CSiftAggTopNSpec {
         unsafe { (PgRef::from_raw(self.limit.cast()), PgRef::from_raw(self.offset.cast())) }
     }
 
-    pub(super) fn evaluated_counts(
-        &self,
-        params: Option<&ParamListInfoData>,
-    ) -> Result<(Option<i64>, i64), SiftError> {
+    pub(super) fn evaluated_counts(&self, params: Option<&ParamListInfoData>) -> Result<(Option<i64>, i64), SiftError> {
         let (limit, offset) = self.counts();
         Ok((count_value(params, limit)?, count_value(params, offset)?.unwrap_or(0)))
     }

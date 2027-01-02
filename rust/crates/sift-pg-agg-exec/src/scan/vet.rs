@@ -93,12 +93,7 @@ fn collect_dirty(
     *ndirty_out = ndirty;
     Ok(())
 }
-fn prefetch_to(
-    v: &CSiftAggVet,
-    dirty: &[VetRow],
-    pf: usize,
-    mut nblocks: i32,
-) -> Result<usize, sift_host::SiftError> {
+fn prefetch_to(v: &CSiftAggVet, dirty: &[VetRow], pf: usize, mut nblocks: i32) -> Result<usize, sift_host::SiftError> {
     for (i, row) in dirty.iter().enumerate().skip(pf) {
         if nblocks <= 0 {
             return Ok(i);

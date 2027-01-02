@@ -108,7 +108,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
                 }
                 5 | 6 => {
                     snap.kind = b.kind as i32;
-                    snap.children = scan_children(b.children, b.child_or_index);
+                    snap.children = scan_children(b.children, PgRef::from_raw(b.child_or_index));
                 }
                 7 | 8 => {
                     let jq = p1.expressions;
@@ -147,7 +147,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
                 snap.quals_str = if snap.unstable { String::new() } else { node_to_string(quals_r, None)? };
             } else if b.bitmap_kind == 2 || b.bitmap_kind == 3 {
                 snap.kind = b.bitmap_kind as i32;
-                snap.children = scan_children(b.children, b.child_or_index);
+                snap.children = scan_children(b.children, PgRef::from_raw(b.child_or_index));
             }
             Ok(snap)
         }
@@ -158,12 +158,14 @@ impl DimPlanHost for RsDimPlanHost<'_> {
         RsDimPlanHost::add_stamp(self, heap)
     }
 }
-fn scan_children(count: i32, ptr: *mut PgNode) -> Vec<usize> {
+fn scan_children(count: i32, ptr: Option<PgRef<'_, PgNode>>) -> Vec<usize> {
     let n = count.max(0) as usize;
-    if n > 0 && !ptr.is_null() {
-        unsafe { crate::guard::opt_slice(ptr.cast::<*mut PgNode>(), n) }.iter().map(|&p| p as usize).collect()
-    } else {
-        Vec::new()
+    match ptr {
+        Some(p) if n > 0 => unsafe { crate::guard::opt_slice(p.as_ptr().cast::<*mut PgNode>(), n) }
+            .iter()
+            .map(|&p| p as usize)
+            .collect(),
+        _ => Vec::new(),
     }
 }
 

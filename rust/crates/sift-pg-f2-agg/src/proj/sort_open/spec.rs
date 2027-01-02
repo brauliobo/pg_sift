@@ -123,7 +123,10 @@ impl SortSpec {
     }
 
     /// The scan keys, and whether one of them compares with null, so that no row passes.
-    pub(crate) fn scan_keys(&self, mut context: Option<&mut ExprContext>) -> Result<(Vec<ScanKeyData>, bool), SiftError> {
+    pub(crate) fn scan_keys(
+        &self,
+        mut context: Option<&mut ExprContext>,
+    ) -> Result<(Vec<ScanKeyData>, bool), SiftError> {
         let mut never = false;
         let keys = self.keys.iter().map(|key| {
             let (key, is_null) = key.scan_key(context.as_deref_mut())?;

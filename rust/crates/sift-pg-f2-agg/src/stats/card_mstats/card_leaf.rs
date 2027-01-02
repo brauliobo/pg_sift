@@ -367,7 +367,8 @@ fn hydrate_chosen(rel: &HostRel, fv: &mut CF2CardView, work: &HostMemCtx) -> Res
         }
         let plan = crate::views::PlanView::from_ref(plan_ref);
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
-        let (nchosen, _, _) = choose_parts(rel, meta.locator, meta.store.as_ref(), &plan, &mut chosen, SampleMode::Hydrate)?;
+        let (nchosen, _, _) =
+            choose_parts(rel, meta.locator, meta.store.as_ref(), &plan, &mut chosen, SampleMode::Hydrate)?;
         let granules = copy_chosen_parts(fv, &chosen[..nchosen], meta.ncols.max(0) as usize)?;
         if fv.has_shm_key
             && (plan.manifest_version() != fv.shm_key.manifest_version || granules != u64::from(fv.granules))

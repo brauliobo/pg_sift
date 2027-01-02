@@ -731,10 +731,7 @@ fn try_two_level_union_list_cube_ex<'p>(
             val_nn_mask,
             &mut |plan: &mut ScopePlan<'_>, var_node| {
                 for &ge in &extra_group_exprs {
-                    if expr_eq(
-                        crate::pg::planner_node(&addr_ptr(ge)),
-                        crate::pg::planner_node(&addr_ptr(var_node)),
-                    )? {
+                    if expr_eq(crate::pg::planner_node(&addr_ptr(ge)), crate::pg::planner_node(&addr_ptr(var_node)))? {
                         return Ok(true);
                     }
                 }
