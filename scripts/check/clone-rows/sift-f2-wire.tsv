@@ -294,7 +294,6 @@
 7	struct	CJrnlColRelCache
 10	struct	CJrnlXactInfo
 5	struct	CKeyPresentHdr
-10	struct	CProbeStatsOut
 8	struct	CPromoSpec
 6	struct	CScopeChunkExtent
 7	struct	CScopeLayoutDim
@@ -304,7 +303,6 @@
 7	struct	CSiftScopeSpan
 5	struct	CSiftStoreTimeWindow
 9	struct	CTailIoSnap
-9	struct	CVacStatsOut
 6	struct	Cursor
 5	struct	DepRef
 6	struct	DerivedBranchEntry

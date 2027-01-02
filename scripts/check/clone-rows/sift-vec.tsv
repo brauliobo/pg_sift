@@ -78,16 +78,13 @@
 5	fn	first
 6	fn	from_bytes
 2	fn	get
-10	fn	is_fromless_row
 3	fn	is_valid
-9	fn	lat_inner_subquery_ok
 3	fn	limit_cost
 3	fn	list_items
 7	fn	ord_u64_of_f64
 4	fn	output_of
 4	fn	popcount_prefix
 6	fn	retain_rows
-13	fn	run_drop_level
 9	fn	run_from_contains_rti
 10	fn	run_grouped_setop
 4	fn	run_place_dimension_unnests

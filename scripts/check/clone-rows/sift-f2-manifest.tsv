@@ -58,7 +58,6 @@
 9	fn	retire
 8	fn	summarize_interior_keys
 3	fn	unlink_for_refresh
-26	fn	visit_range_rec
 3	fn	vm_page_clear_block
 21	struct	CSiftOwnerStats
 10	struct	CSiftRouteStats
@@ -82,7 +81,6 @@
 20	struct	SiftPartitionEntry
 14	struct	SiftTierPartRef
 5	struct	TierDirRead
-1	text	Block %: the packing candidate count for partition directory
 1	text	Block %: the packing candidate count for partition directory
 1	text	Block %: the part list of partition % has mismatched header.
 1	text	Block %: the part list of partition % has mismatched header.

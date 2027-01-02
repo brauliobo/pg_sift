@@ -51,13 +51,11 @@
 1	const	TD_WIRE_HDR_BYTES
 7	fn	agg_null_on_empty
 10	fn	cached_probe_cost_exact
-15	fn	classify_unprobed_chain
 9	fn	collect_union_arms
 19	fn	count_op_rejects_zero
 11	fn	group_spill_cost
 6	fn	having_to_where
 3	fn	hybrid_or_agg_cost
-14	fn	inner_quals
 2	fn	is_date_ts_cast_func
 11	fn	key_skew
 4	fn	leaves_bit_set

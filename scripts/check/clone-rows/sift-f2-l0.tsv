@@ -21,7 +21,7 @@
 2	fn	needs_new_granule
 3	fn	note_whole_loaded
 4	fn	probe
-14	fn	push_row
+11	fn	push_row
 4	fn	put_varint
 5	fn	read_u32
 5	fn	read_u64
