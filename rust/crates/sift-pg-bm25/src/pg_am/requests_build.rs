@@ -191,7 +191,7 @@ bm25_c_exports! {
         *rt = pg::table_index_build_scan_ex(h.cast(), idx.cast(), info, !sh.is_null(), prog, Some(build_scan_tramp), (&raw mut br).cast(), scan);
     });
     bm25a_build_storage(sh: &mut Bm25BuildShared) -> BuildStorage => {
-        let arena = if sh.spool_offset != 0 { ptr::from_mut(sh).cast::<u8>().add(sh.spool_offset).cast() } else { ptr::null_mut() };
+        let arena = sift_build_spool_arena(sh).cast();
         BuildStorage {
             fs: (&raw mut sh.fileset.fs).cast(), arena, ref_p: &raw mut sh.ranges.score_ref,
             cut_ptr: sh.ranges.cut.as_mut_ptr(), seg_ptr: sh.ranges.seg.as_mut_ptr(),
@@ -730,7 +730,7 @@ bm25_req_exports! {
             action: 0, worker: 0, shared: ptr::null_mut(), leader: ptr::null_mut(), queue: q,
             process: pg::MyProc.cast(),
             segment: if !pcxt.is_null() { (*pcxt).seg.cast() } else { a.leader.cast() },
-            handle: if !pcxt.is_null() { (*(*pcxt).worker.add(w)).bgwhandle } else { ptr::null_mut() },
+            handle: if !pcxt.is_null() { slice_i32((*pcxt).worker, (*pcxt).nworkers)[w].bgwhandle } else { ptr::null_mut() },
             size: RANGE_QUEUE_BYTES as u64,
         };
     };

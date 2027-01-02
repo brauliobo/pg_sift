@@ -121,11 +121,11 @@ c_leaf!(build_peak(shared: *mut c_void, bytes: u64, peak: u64, part: i64) => {
         sift_test_build_peak = sift_test_build_peak.max(peak as c_int);
     } else {
         let sh = &mut *shared.cast::<BuildSharedHead>();
-        let parts = shared.cast::<u8>().add(sh.part_live_offset).cast::<usize>();
+        let parts = sift_pg_base::view::counted_mut(shared.cast::<u8>().add(sh.part_live_offset).cast::<usize>(), sh.nparticipants);
         let local = bytes as usize;
         sift_pg_base::pg::externs::sift_shm_host_spin_lock(&raw mut sh.mutex);
-        sh.parts_live = sh.parts_live - *parts.add(part as usize) + local;
-        *parts.add(part as usize) = local;
+        sh.parts_live = sh.parts_live - parts[part as usize] + local;
+        parts[part as usize] = local;
         let arena = sift_build_spool_arena(shared);
         let used = sift_pg_core::sys::runtime::spool::sift_spool_arena_used(arena.as_ref());
         let total = sh.parts_live

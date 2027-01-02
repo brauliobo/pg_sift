@@ -233,7 +233,7 @@ pub(crate) fn relation_locator(rel: &HostRel) -> Option<&CRelFileLocator> {
 }
 #[inline]
 fn cache_state() -> crate::dispatch::Bm25Cache {
-    crate::bm25_unwrap! {crate::dispatch::Bm25Cache::default().try_run()}
+    crate::host::unwrap_or_raise(crate::dispatch::Bm25Cache::default().try_run())
 }
 #[inline]
 pub(crate) fn pg_cache_limit_bytes() -> usize {

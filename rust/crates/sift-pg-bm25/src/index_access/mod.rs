@@ -89,7 +89,7 @@ fn new_context<'p>(
     .ok_or_else(|| SiftError::invariant("no memory context"))
 }
 /// Runs `body` with the memory context that is current.
-pub(crate) fn with_current<T>(body: impl FnOnce(McxtRef<'_>) -> T) -> T {
+pub(crate) fn with_current<'a, T>(body: impl FnOnce(McxtRef<'a>) -> T) -> T {
     // SAFETY: the context that is current stays alive until the caller of this function returns.
     body(unsafe { McxtRef::from_raw(core::ptr::null_mut()) })
 }

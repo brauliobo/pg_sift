@@ -91,12 +91,10 @@ fn cur_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
 fn cur_call<T: Default>(call: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut eb = SiftErrBuf::default();
     let mut out = T::default();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
-            out = call()?;
-            Ok(())
-        })
-    };
+    let st = crate::guard::run_ffi_ref(&mut eb, || {
+        out = call()?;
+        Ok(())
+    });
     if st != SiftStatus::Ok {
         cur_raise(st, &eb);
     }

@@ -5,7 +5,7 @@ use sift_bm25::analyze::{SIFT_FIELD_GAP, term_encode_field_lim};
 use sift_bm25::source_chunks::{SourceBuffer, source_chunk};
 use sift_bm25::{SIFT_FIELD_SEP, SIFT_MAX_TERM_BYTES};
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, PgVec};
+use sift_pg_base::pg::PgVec;
 struct LongWord<'a>(PgVec<'a, u8>);
 impl SourceBuffer for LongWord<'_> {
     fn grow(&mut self, len: usize) -> Result<&mut [u8], SiftError> {
@@ -25,10 +25,7 @@ pub(super) fn analyze_source(
     let (fields, term_bytes) = (usize::from(analyzer.config.nfields), limits.term_bytes.max(1) as usize);
     let (mut words, mut position, mut section, mut pending_gap, mut remaining) = (0u32, 0, 0, false, len);
     let mut buf = [0u8; 8192];
-    let (mut long, mut term) = (
-        LongWord(PgVec::new_in(unsafe { sift_pg_base::pg::McxtRef::from_raw(core::ptr::null_mut()) })),
-        Vec::with_capacity(64),
-    );
+    let (mut long, mut term) = (LongWord(crate::index_access::with_current(PgVec::new_in)), Vec::with_capacity(64));
     analyzer.begin();
     while remaining != 0 {
         check_interrupts_err()?;

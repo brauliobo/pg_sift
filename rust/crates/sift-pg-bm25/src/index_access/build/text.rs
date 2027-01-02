@@ -6,13 +6,12 @@ use crate::index_access::host::system::{bm25a_max_alloc_size, bm25a_mem_sample, 
 use crate::index_access::sqlstate::INSUFFICIENT_RESOURCES;
 use crate::index_access::stored::Stored;
 use crate::index_access::{check_interrupts, child_context};
-use core::ptr;
 use sift_bm25::SIFT_FIELD_SEP;
 use sift_bm25::build_plan::{ValueHost, decode_tsvector};
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::PgError;
-use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg::{SpillFile, SpillPos};
 use sift_pg_base::sys::pg;
 
@@ -235,8 +234,7 @@ impl BuildCtx<'_> {
     ) -> Result<(), SiftError> {
         let left = build_scan_left(self);
         let space = {
-            // SAFETY: the current context lives as long as this row, longer than its child.
-            let scratch = child_context(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift build key output")?;
+            let scratch = crate::index_access::with_current(|cx| child_context(cx, c"sift build key output"))?;
             let (string, space) = key.output(scratch.mcxt())?;
             bm25a_mem_sample();
             if space > self.scan_budget {

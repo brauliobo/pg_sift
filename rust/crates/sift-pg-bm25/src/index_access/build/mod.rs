@@ -591,10 +591,9 @@ pub unsafe extern "C-unwind" fn sift_ambuild(
     index: pg::Relation,
     info: *mut pg::IndexInfo,
 ) -> *mut pg::IndexBuildResult {
-    crate::bm25_pg_call!(unsafe { index.cast::<HostRel>().as_ref() }, {
-        let info = &*info.cast();
-        let (ht, it) = ambuild_impl(&*heap.cast(), &*index.cast(), info)?;
-        bm25a_build_result_alloc_try(McxtRef::from_raw(ptr::null_mut()), ht, it).map(core::ptr::from_mut)
+    crate::index_access::pg_call(unsafe { index.cast::<HostRel>().as_ref() }, || {
+        let (ht, it) = unsafe { ambuild_impl(&*heap.cast(), &*index.cast(), &*info.cast()) }?;
+        crate::index_access::with_current(|cx| bm25a_build_result_alloc_try(cx, ht, it).map(core::ptr::from_mut))
     })
     .cast()
 }

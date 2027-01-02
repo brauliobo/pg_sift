@@ -227,7 +227,7 @@ pub(crate) fn pg_mem_chunk_space<T>(value: &T) -> usize {
 }
 #[inline]
 pub(crate) fn pg_mem_sample() {
-    crate::bm25_unwrap! {crate::dispatch::MemorySample {}.try_run()};
+    crate::host::unwrap_or_raise(crate::dispatch::MemorySample {}.try_run());
 }
 /* ---- Text, float, regex, encoding, TS, options, callback wrappers (op 10..14) ---- */
 #[inline]
@@ -246,8 +246,9 @@ pub(crate) fn pos_text_slice(doc: &sift_abi::handles::Varlena) -> &[u8] {
 #[inline]
 pub(crate) fn float_shortest(f: f32) -> String {
     let mut buf = [0u8; 32];
-    // SAFETY: the host writes a terminated text of at most 32 bytes.
-    crate::bm25_unwrap! {crate::dispatch::Bm25Float { f0: f64::from(f), p0: buf.as_mut_ptr().cast() }.try_run()};
+    crate::host::unwrap_or_raise(
+        crate::dispatch::Bm25Float { f0: f64::from(f), p0: buf.as_mut_ptr().cast() }.try_run(),
+    );
     String::from_utf8_lossy(CStr::from_bytes_until_nul(&buf).map_or(&[], CStr::to_bytes)).into_owned()
 }
 fn compile_one_regex<'a>(pat: &[u8], loc: c_int) -> Result<(&'a HostRegex, bool), sift_host::SiftError> {

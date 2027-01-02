@@ -84,16 +84,14 @@ pub extern "C" fn sift_query_analyze(raw: Option<&SiftQuery>, a: Option<&RsAnaly
     let lim = read_bm25_limits();
     let mut q = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
-            let (Some(raw_q), Some(an)) = (raw, a) else {
-                return Err(sift_host::SiftError::invalid("sift_query_analyze: null input"));
-            };
-            let cx = crate::query::sift_query_context();
-            q = core::ptr::from_mut(sift_rs_query_analyze(cx, raw_q, an, &lim)?);
-            Ok(())
-        })
-    };
+    let st = crate::guard::run_ffi_ref(&mut eb, || {
+        let (Some(raw_q), Some(an)) = (raw, a) else {
+            return Err(sift_host::SiftError::invalid("sift_query_analyze: null input"));
+        };
+        let cx = crate::query::sift_query_context();
+        q = core::ptr::from_mut(sift_rs_query_analyze(cx, raw_q, an, &lim)?);
+        Ok(())
+    });
     if st != SiftStatus::Ok {
         let [message, _, _] = eb.text_bytes();
         if st == SiftStatus::ErrSyntax && message.starts_with(b"sift query: unknown field ") {

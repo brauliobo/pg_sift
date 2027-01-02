@@ -65,7 +65,6 @@ pub(crate) fn build_attr_layout(index: &HostRel, types_out: &mut [u32; SIFT_ATTR
     Ok(numbers.fold(columns.count as u16, |layout, column| layout | 1 << (8 + column)))
 }
 /* ---- Direct C-linkage entrypoints (non-dlsym) ---- */
-crate::pg_safe_fns! {
 #[cfg(not(feature = "host-embed"))]
 fn text_of<'a>(
     index: &'a HostRel,
@@ -73,9 +72,8 @@ fn text_of<'a>(
     isnull: &'a [bool],
     cx: McxtRef<'a>,
 ) -> Result<Option<Document<'a>>, SiftError> {
-        let row = KeyColumns::open(index, McxtRef::from_raw(ptr::null_mut()))?.row(values, isnull);
-        Ok(row.document(cx)?)
-    }
+    let row = crate::index_access::with_current(|cur| KeyColumns::open(index, cur))?.row(values, isnull);
+    Ok(row.document(cx)?)
 }
 #[cfg(not(feature = "host-embed"))]
 pub unsafe extern "C" fn sift_bm25_assemble_doc(
@@ -84,7 +82,7 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
     isnull: *const bool,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *mut sift_abi::handles::Varlena {
-    crate::bm25_pg_call!(unsafe { index.as_ref() }, {
+    crate::index_access::pg_call(unsafe { index.as_ref() }, || unsafe {
         text_of(&*index, opt_slice(values, INDEX_MAX_KEYS), opt_slice(isnull, INDEX_MAX_KEYS), McxtRef::from_raw(cx))
             .map(|doc| doc.map_or(ptr::null_mut(), |d| d.text.as_ptr()))
     })
@@ -101,7 +99,7 @@ pub extern "C" fn sift_bm25_slot_doc(
         let mut values = [0u64; INDEX_MAX_KEYS];
         let mut isnull = [false; INDEX_MAX_KEYS];
         bm25a_doc_slot_values_try(heap, info, slot, estate, &mut values, &mut isnull)?;
-        text_of(index, &values, &isnull, unsafe { McxtRef::from_raw(ptr::null_mut()) })
+        crate::index_access::with_current(|cx| text_of(index, &values, &isnull, cx))
             .map(|doc| doc.map_or(ptr::null_mut(), |d| d.text.as_ptr()))
     })
 }

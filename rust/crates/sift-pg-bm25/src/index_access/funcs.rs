@@ -197,7 +197,7 @@ fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
     let q = bm25a_query_parse_analyze_try(q_text.bytes(), &mut analyzer)?;
     // SAFETY: `q` was just returned by `bm25a_query_parse_analyze_try`.
     let dep = bm25a_query_deparse_try(q)?;
-    bm25a_cstring_to_text_try(&dep, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
+    crate::index_access::with_current(|cx| bm25a_cstring_to_text_try(&dep, cx)).map(Some)
 }
 fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();
@@ -239,7 +239,7 @@ fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
         }
         bm25a_query_parse_analyze_try(&dep_bytes, &mut RsAnalyzer::open(cfg)?)?;
     }
-    bm25a_cstring_to_text_try(&dep_bytes, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
+    crate::index_access::with_current(|cx| bm25a_cstring_to_text_try(&dep_bytes, cx)).map(Some)
 }
 fn match_text_impl(fcinfo: &HostCallInfo, with_index: bool) -> Result<bool, SiftError> {
     let args = fcinfo.args();

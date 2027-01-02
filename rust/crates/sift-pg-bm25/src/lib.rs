@@ -18,18 +18,6 @@ macro_rules! bm25_try {
     };
 }
 pub(crate) use bm25_try;
-/// Runs a `pg_call` entry with an `unsafe` body.
-#[cfg(feature = "host-pg")]
-macro_rules! bm25_pg_call {
-    ($rel:expr, { $($body:tt)* }) => {
-        $crate::index_access::pg_call($rel, || unsafe { $($body)* })
-    };
-    ($rel:expr, $($body:tt)*) => {
-        $crate::index_access::pg_call($rel, || unsafe { $($body)* })
-    };
-}
-#[cfg(feature = "host-pg")]
-pub(crate) use bm25_pg_call;
 /// Runs `host::call_host` with an `unsafe` closure body.
 macro_rules! bm25_call_host {
     ($eb:ident, { $($body:tt)* }) => {
@@ -40,16 +28,6 @@ macro_rules! bm25_call_host {
     };
 }
 pub(crate) use bm25_call_host;
-/// Runs `host::unwrap_or_raise` on an `unsafe` expression.
-macro_rules! bm25_unwrap {
-    ($($body:tt)*) => {
-        $crate::host::unwrap_or_raise({
-            #[allow(unused_unsafe)]
-            unsafe { $($body)* }
-        })
-    };
-}
-pub(crate) use bm25_unwrap;
 /// Declares one or more `unsafe extern "C"` FFI entrypoints whose bodies run inside a single `unsafe` block.
 macro_rules! bm25_c_api {
     ($(

@@ -318,10 +318,10 @@ crate::bm25_c_api! {
         let scores_sl = sift_pg_base::guard::opt_slice_mut(scores, np * SIFT_KERN_SLOTS);
         let knorm_sl = sift_pg_base::guard::opt_slice(knorm, np * SIFT_KERN_SLOTS);
         let cand_sl = sift_pg_base::guard::opt_slice(cand, nwords);
+        let tf_sl = (!tf.is_null()).then(|| sift_pg_base::guard::opt_slice(tf, np * SIFT_KERN_SLOTS));
         for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, nwords), |word, bit, s| {
             if ((cand_sl[word] >> bit) & 1) != 0 {
-                let t = if tf.is_null() { 1 } else { *tf.add(r) };
-                scores_sl[s] += bm25_one(w, t, knorm_sl[s]);
+                scores_sl[s] += bm25_one(w, tf_sl.map_or(1, |s| s[r]), knorm_sl[s]);
             }
             r += 1;
         });
@@ -410,11 +410,12 @@ crate::bm25_c_api! {
         let mask_sl = sift_pg_base::guard::opt_slice_mut(mask, nslots_u.div_ceil(64));
         let table_sl =
             (!codes.table.is_null()).then(|| sift_pg_base::guard::opt_slice(codes.table, codes.unk as usize + 1));
+        let row_bytes = sift_pg_base::guard::opt_slice(row, (nslots_u * width as usize).div_ceil(8) + 8);
         for (w, mslot) in mask_sl.iter_mut().enumerate() {
             let mut pass = !0u64;
             for i in 0..64.min(nslots_u - w * 64) {
                 let bit = ((w * 64 + i) as u64) * u64::from(wbits);
-                let raw = ld64(sift_pg_base::guard::opt_slice(row.add((bit >> 3) as usize), 8));
+                let raw = ld64(&row_bytes[(bit >> 3) as usize..]);
                 let code = (raw >> (bit & 7)) & lim;
                 let ok = if let Some(tab) = table_sl {
                     tab[code.min(codes.unk) as usize] != 0
