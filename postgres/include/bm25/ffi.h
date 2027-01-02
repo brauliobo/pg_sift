@@ -102,81 +102,6 @@ typedef struct ScoreRefs
 #include "storage/condition_variable.h"
 #include "col/ffi.h"
 typedef struct BuildState BuildState;
-#define SCAN_OF(shared)	((ParallelTableScanDesc) ((char *) (shared) + BUFFERALIGN(sizeof(SiftBuildShared))))
-typedef struct SiftBuildRanges
-{
-	ConditionVariable cv;
-	int			gen;				/* the group of the plan, from 1 */
-	bool		closed;				/* no more groups */
-	int			nruns;
-	struct
-	{
-		int			worker;
-		int			id;
-		SiftSpoolRef storage;
-	}			run[MAX_MERGE_FANIN];
-	SiftSpoolRef starts;
-	int			nsegs;				/* a merge of segments (merge_ranges.c) has these, and no runs */
-	SiftSegEntry seg[MAX_MERGE_FANIN];
-	SiftScoreRef ref;				/* with the average length of the group's docs */
-	int			nranges;
-	SiftTermCut cut[MAX_RANGES - 1];	/* range i has the terms from cut i - 1 up to cut i */
-	int			next;				/* the next range to take */
-	int			writers;			/* the workers that write ranges: the first ones, as many as the memory of the others admits */
-	bool		stream;			/* they send the ranges to the leader instead of spooling them */
-	int			stream_done;
-	Size		writer_mem;		/* what a range writer holds; the leader writes ranges too while its budget has it */
-	bool		external_fst;
-	bool		fst_claimed;
-	bool		fst_finished;
-	SiftSpoolRef fst;
-	uint64		fst_estimate;
-	struct
-	{
-		bool		fin;			/* written */
-		bool		ent_read;
-		SiftSpoolRef post;
-		SiftSpoolRef ent;
-		uint64		nterms;
-#ifdef SIFT_TESTING
-		uint64		worker_postings;
-		Size		start_bytes;
-#endif
-	}			range[MAX_RANGES];
-} SiftBuildRanges;
-typedef struct SiftBuildShared
-{
-	SiftParCommon common;
-	int			nparticipants;
-	Size		budget;				/* per participant, inverted buffer and run processing */
-	Size		scan_budget;		/* per participant, including scan scratch */
-	Size		spool_offset;
-	Size		queue_offset;
-	Size		resident_budget;
-	Size		unique_offset;
-#ifdef SIFT_TESTING
-	Size		part_live_offset;
-	Size		parts_live;
-#endif
-	int		unique_partitions;
-	int		unique_sources;
-	int		unique_next;
-	int		unique_done;
-	SharedFileSet fileset;
-	slock_t		mutex;				/* also guards the counters of ranges (the plan itself is read after gen) */
-	double		reltuples;
-	double		indexed;
-	ConditionVariable scan_cv;
-	int			nscanned;			/* workers that handed their runs over */
-	int			peak_kb;			/* the most memory a participant allocated (SIFT_TESTING) */
-	bool		f21;				/* Format 2.1 64-bit BM25 enabled for this build/merge */
-	SiftBuildRanges ranges;
-} SiftBuildShared;
-typedef struct SiftBuildPart
-{
-	int			nruns;
-	SiftSpoolRef runs;
-} SiftBuildPart;
 #define RANGE_QUEUE_BYTES (8 * 1024)
 #define PHASE_SCAN		2
 #define PHASE_SPILL		3
@@ -195,6 +120,5 @@ sift_test_merge_participant(void)
 #else
 #define TEST_PHASE_GATE(phase)	((void) 0)
 #endif
-extern SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *shared);
 extern void spill(BuildState *bs);
 #endif /* SIFT_BM25_FFI_H */

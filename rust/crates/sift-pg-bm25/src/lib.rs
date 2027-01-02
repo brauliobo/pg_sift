@@ -18,18 +18,6 @@ macro_rules! bm25_try {
     };
 }
 pub(crate) use bm25_try;
-/// Runs an FFI-guarded body inside `sift_pg_base::ffi_guard!` with an `unsafe` block.
-#[cfg(feature = "host-pg")]
-macro_rules! bm25_ffi {
-    ($err:expr, { $($body:tt)* }) => {
-        sift_pg_base::ffi_guard!($err, { unsafe { $($body)* } })
-    };
-    ($err:expr, $($body:tt)*) => {
-        sift_pg_base::ffi_guard!($err, { unsafe { $($body)* } })
-    };
-}
-#[cfg(feature = "host-pg")]
-pub(crate) use bm25_ffi;
 /// Runs a `pg_call` entry with an `unsafe` body.
 #[cfg(feature = "host-pg")]
 macro_rules! bm25_pg_call {

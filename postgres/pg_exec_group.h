@@ -220,48 +220,6 @@ typedef struct Bm25aSharedInfo
 	double reltuples, indexed;
 	int peak_kb;
 } Bm25aSharedInfo;
-typedef struct BuildStorage
-{
-	void *fs, *arena, *ref_p, *cut_ptr, *seg_ptr;
-	Size budget;
-	int npart;
-	bool f21;
-} BuildStorage;
-extern BuildStorage bm25a_build_storage(void *shared);
-typedef struct Bm25aRangesInfo
-{
-	int seg_gen;
-	bool closed;
-	int nruns, nsegs, nranges, writers;
-	bool stream, external_fst;
-	Size writer_mem;
-	uint64 fst_estimate;
-	bool is_worker;
-	int worker_num;
-} Bm25aRangesInfo;
-typedef struct Bm25aCScanPlanInfo
-{
-	Oid indexoid, heapoid;
-	int mode;
-	int64 k, late_rows;
-	double gate, gate_to;
-	bool ties;
-	int group_id;
-	bool secure;
-	int nqueries, nattrs, nsemi, nkeys, ncols, ngcols;
-	bool has_quals, has_cuts, has_bitmap, has_param_attrs, explain_only;
-} Bm25aCScanPlanInfo;
-typedef struct Bm25aColDesc
-{
-	int kind, attno, gidx;
-} Bm25aColDesc;
-typedef struct SiftBuildParLayoutC
-{
-	Size participants, partitions, unique_offset, parts_offset, spool_offset, spool_budget, queue_offset, shared_size, budget, resident_budget;
-} SiftBuildParLayoutC;
-extern SiftStatus bm25a_run_in_subxact_try(void (*cb) (void *), void *arg, bool *had_err, SiftErrBuf *e);
-extern Oid bm25a_rel_must_exist(Oid r);
-extern bool bm25a_relid_is_sift_table(Oid r);
 #include "bm25/runs.h"
 
 /* === f2_storage_requests.h === */

@@ -461,9 +461,9 @@
 	X(vexpr_in_elems, "SIFT_VEXPR_MAX_IN_ELEMS", "agg/vec.h", SIFT_VEXPR_MAX_IN_ELEMS, "elements", \
 	  "elements of a constant IN list compiled into a batch filter expression", \
 	  "larger IN lists are evaluated by PostgreSQL's expression evaluator", "-", 1) \
-	X(bm25_facet_chunk_sbs, "-", "postgres/am/text/build.c", 4294967295, "superblocks", \
+	X(bm25_facet_chunk_sbs, "-", "postgres/rt/text_host.c", 4294967295, "superblocks", \
 	  "matching superblocks in one keyword facet pass", "continue in the next pass when the groups reach this limit or fill work_mem", "work_mem", 1) \
-	X(bm25_facet_sort_kb, "-", "postgres/am/text/build.c", 1024, "kB", \
+	X(bm25_facet_sort_kb, "-", "postgres/rt/text_host.c", 1024, "kB", \
 	  "test ceiling for each facet count sort (normally a quarter of work_mem)", "larger sets spill to temporary files", "work_mem", 1) \
 	X(doc_terms, "SIFT_MAX_DOC_TERMS", "core/sift.h", SIFT_MAX_DOC_TERMS, "terms", \
 	  "distinct analyzed terms in a single BM25 document", \

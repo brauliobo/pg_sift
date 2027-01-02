@@ -90,25 +90,7 @@ c_leaf!(read_stats(output: &mut [u64; super::super::hook_dispatch::READ_COUNTERS
     }
 });
 
-#[repr(C)]
-struct ParPaceC {
-    paced: bool,
-    wal_only: bool,
-    tier: c_int,
-    delay: c_int,
-    wal_rate: c_int,
-    bucket_rel: Oid,
-    queue_rel: Oid,
-}
-#[repr(C)]
-struct ParCommonC {
-    heaprelid: Oid,
-    indexrelid: Oid,
-    isconcurrent: bool,
-    heaplock: c_int,
-    indexlock: c_int,
-    pace: ParPaceC,
-}
+use crate::pg_am::requests_build::ParCommonC;
 #[repr(C)]
 struct BuildSharedHead {
     common: ParCommonC,

@@ -160,7 +160,7 @@ handles! {
     HostMemCtx, *mut HostMemCtx;
 }
 
-crate::pg_by_address!(sift_abi::HostMaintOps);
+crate::pg_by_address!(sift_abi::HostMaintOps, sift_pg_sys::pg::dsm_segment, sift_pg_sys::pg::shm_toc);
 
 macro_rules! rel_handles {
     ($([$($param:tt)*] $t:ty, $host:expr;)+) => { $(

@@ -274,6 +274,105 @@ unsafe extern "C-unwind" {
     pub fn fill_ts_lexeme(buf: *mut core::ffi::c_void, lexeme: *mut core::ffi::c_char, filter: bool);
     #[link_name = "sift_shim_ts_lexeme_size"]
     pub fn ts_lexeme_size() -> super::Size;
+    #[link_name = "sift_shim_spin_init"]
+    pub fn SpinLockInit(lock: *mut super::slock_t);
+    #[link_name = "sift_shim_spin_acquire"]
+    pub fn SpinLockAcquire(lock: *mut super::slock_t);
+    #[link_name = "sift_shim_spin_release"]
+    pub fn SpinLockRelease(lock: *mut super::slock_t);
+    #[link_name = "sift_shim_isolation_serializable"]
+    pub fn IsolationIsSerializable() -> bool;
+    #[link_name = "sift_shim_is_parallel_worker"]
+    pub fn IsParallelWorker() -> bool;
+    #[link_name = "sift_shim_full_xid_allowable"]
+    pub fn full_xid_allowable(next_fxid: super::FullTransactionId, xid: super::TransactionId) -> u64;
+    #[link_name = "sift_shim_release_variable_stats"]
+    pub fn ReleaseVariableStats(vd: *mut super::VariableStatData);
+    #[link_name = "sift_shim_index_build_scan_ex"]
+    pub fn table_index_build_scan_ex(
+        table: Relation,
+        index: Relation,
+        info: *mut super::IndexInfo,
+        allow_sync: bool,
+        progress: bool,
+        callback: super::IndexBuildCallback,
+        state: *mut ::core::ffi::c_void,
+        scan: TableScanDesc,
+    ) -> f64;
+    #[cfg(not(feature = "pg17"))]
+    #[link_name = "ProcessParallelMessages"]
+    pub fn read_parallel_messages();
+    #[cfg(feature = "pg17")]
+    #[link_name = "HandleParallelMessages"]
+    pub fn read_parallel_messages();
+    #[link_name = "sift_shim_ts_config_lenmap"]
+    pub fn ts_config_lenmap(c: *const ::core::ffi::c_void) -> c_int;
+    #[link_name = "sift_shim_ts_config_dict_len"]
+    pub fn ts_config_dict_len(c: *const ::core::ffi::c_void, token: c_int) -> c_int;
+    #[link_name = "sift_shim_ts_config_dict_id"]
+    pub fn ts_config_dict_id(c: *const ::core::ffi::c_void, token: c_int, dict: c_int) -> Oid;
+    #[link_name = "sift_shim_ts_dict_lexize"]
+    pub fn ts_dict_lexize(
+        d: *mut ::core::ffi::c_void,
+        flinfo: *mut *mut super::FmgrInfo,
+        dict_data: *mut *mut ::core::ffi::c_void,
+    );
+    pub fn FunctionCall4Coll(
+        flinfo: *mut super::FmgrInfo,
+        collation: Oid,
+        arg1: Datum,
+        arg2: Datum,
+        arg3: Datum,
+        arg4: Datum,
+    ) -> Datum;
+    #[link_name = "sift_shim_ts_lexeme_at"]
+    pub fn ts_lexeme_at(
+        lex: *const ::core::ffi::c_void,
+        idx: c_int,
+        str_out: *mut *mut ::core::ffi::c_char,
+        flags_out: *mut u16,
+    ) -> c_int;
+    #[link_name = "sift_shim_set_locktag_relation"]
+    pub fn set_locktag_relation(tag: *mut super::LOCKTAG, dbid: Oid, relid: Oid);
+    #[link_name = "sift_shim_proc_xid"]
+    pub fn proc_xid(proc_number: c_int) -> super::TransactionId;
+    #[link_name = "sift_shim_support_kind"]
+    pub fn support_kind(req: *const super::Node) -> c_int;
+    #[link_name = "sift_shim_support_simplify"]
+    pub fn support_simplify(
+        req: *const super::Node,
+        root: *mut *mut super::PlannerInfo,
+        fcall: *mut *mut super::FuncExpr,
+    );
+    #[link_name = "sift_shim_support_index_cond"]
+    pub fn support_index_cond(
+        req: *mut super::Node,
+        funcid: *mut Oid,
+        node: *mut *mut super::Node,
+        indexarg: *mut c_int,
+        index: *mut *mut super::IndexOptInfo,
+        collation: *mut Oid,
+        clear_lossy: bool,
+    );
+    #[link_name = "sift_shim_support_selectivity"]
+    pub fn support_selectivity(
+        req: *mut super::Node,
+        root: *mut *mut super::PlannerInfo,
+        funcid: *mut Oid,
+        args: *mut *mut super::List,
+        is_join: *mut bool,
+        var_relid: *mut c_int,
+    );
+    #[link_name = "sift_shim_support_set_selectivity"]
+    pub fn support_set_selectivity(req: *mut super::Node, sel: f64);
+    #[link_name = "sift_shim_ts_cache_ids"]
+    pub fn ts_cache_ids(out: *mut c_int);
+    pub fn ConditionVariableSignal(cv: *mut super::ConditionVariable);
+    pub fn VirtualXactLock(vxid: VirtualTransactionId, wait: bool) -> bool;
+    pub fn lookup_ts_config_cache(cfg_id: Oid) -> *mut ::core::ffi::c_void;
+    pub fn lookup_ts_dictionary_cache(dict_id: Oid) -> *mut ::core::ffi::c_void;
+    pub fn regconfigin(fcinfo: super::FunctionCallInfo) -> Datum;
+    pub fn GetCurrentTransactionIdIfAny() -> super::TransactionId;
     pub fn EvalPlanQualFetchRowMark(epq: *mut super::EPQState, rti: super::Index, slot: *mut TupleTableSlot) -> bool;
     pub fn ExecInitExprList(nodes: *mut super::List, parent: *mut super::PlanState) -> *mut super::List;
     pub fn MultiExecProcNode(node: *mut super::PlanState) -> *mut super::Node;
@@ -286,6 +385,13 @@ unsafe extern "C-unwind" {
     );
     pub fn defGetString(def: *mut super::DefElem) -> *mut core::ffi::c_char;
     pub fn ExecFetchSlotHeapTupleDatum(slot: *mut TupleTableSlot) -> Datum;
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct VirtualTransactionId {
+    pub procNumber: c_int,
+    pub localTransactionId: u32,
 }
 
 pub const CUSTOMPATH_SUPPORT_PROJECTION: u32 = 0x0004;

@@ -184,7 +184,6 @@ pub fn sift_test_syn_init(call: SqlCall<'_>) -> Result<u64, PgError> {
 pub fn sift_test_syn_lexize(call: SqlCall<'_>) -> Result<u64, PgError> {
     text_sql::test_syn_lexize(&call)
 }
-
 #[pg_entry(sql)]
 pub fn sift_scope_stats(call: SqlCall<'_>) -> Result<(), PgError> {
     let mut rows = call.rows()?;
@@ -205,4 +204,12 @@ pub fn sift_test_scope_summary(call: SqlCall<'_>) -> Result<sift_pg_base::pg::sq
         .map_err(|_| PgError::from(sift_host::SiftError::invalid("invalid scenario UTF-8")))?;
     let out = crate::f2::cube::test_harness::test_scope_summary(scenario, call.value::<i64>(1))?;
     Ok(sift_pg_base::pg::sql_call::SqlText::new(out.as_bytes())?)
+}
+
+#[pg_entry(export)]
+pub fn sift_build_worker(
+    seg: &sift_pg_base::sys::pg::dsm_segment,
+    toc: &sift_pg_base::sys::pg::shm_toc,
+) -> Result<(), PgError> {
+    Ok(build::build_worker_entry(seg, toc)?)
 }

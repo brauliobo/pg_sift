@@ -46,8 +46,8 @@ use crate::seg_abi::{CSiftScoreRef, SIFT_ATTR_MAXCOLS};
 use crate::{SiftAnalyzerConfig, SiftSegEntry};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_1;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::build_plan::{
     build_bounds, build_budget_split, build_participant_min, build_phase_name, build_serial_budgets,
@@ -618,19 +618,22 @@ pub fn sift_ambuildphasename(phase: i64) -> Result<Option<&'static CStr>, SiftEr
         _ => None,
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_build_worker(
-    seg: *mut sift_abi::handles::DsmSegment,
-    toc: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::bm25_ffi!(err, {
-        use crate::index_access::requests::{BeginWorker, Request};
-        let a = BeginWorker { segment: seg.cast(), toc, ..Default::default() }.invoke()?;
+pub fn build_worker_entry(seg: &sift_pg_sys::pg::dsm_segment, toc: &sift_pg_sys::pg::shm_toc) -> Result<(), SiftError> {
+    use crate::index_access::requests::{BeginWorker, Request};
+    // SAFETY: PostgreSQL parallel worker passes live `seg` and `toc`.
+    unsafe {
+        let seg_h = &*ptr::from_ref(seg).cast::<sift_abi::handles::DsmSegment>();
+        let a = BeginWorker {
+            segment: seg_h.as_ptr().cast(),
+            toc: ptr::from_ref(toc).cast_mut().cast(),
+            ..Default::default()
+        }
+        .invoke()?;
         let shared = BuildShare::joined(a.shared.cast::<BuildShare>().as_ref())?;
         let work =
-            build_worker_impl(&*seg, shared, &mut *a.part.cast(), &*a.heap, &*a.index, &*a.info, a.worker_id as c_int);
+            build_worker_impl(seg_h, shared, &mut *a.part.cast(), &*a.heap, &*a.index, &*a.info, a.worker_id as c_int);
         let end = crate::index_access::guarded_call(|| crate::bm25::sift_par_worker_end(a.worker.cast()));
         work?;
         end
-    })
+    }
 }

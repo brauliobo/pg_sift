@@ -1,4 +1,4 @@
-2990
+3080
 +136	the C side of guard: sigsetjmp and ErrorData, which Rust cannot do
 +8	bug fix: the indexes that a transaction retired are listed without a limit
 +5	bug fix: an error kept in a spill file is raised again with its context and object names

@@ -36,6 +36,7 @@ macro_rules! header_test {
 header_test! {
     VARATT_IS_SHORT: byte => byte & 0x01 == 0x01;
     VARATT_IS_EXTERNAL: byte => byte == 0x01;
+    VARATT_IS_COMPRESSED: byte => byte & 0x03 == 0x02;
 }
 
 /// # Safety
@@ -120,4 +121,31 @@ pub unsafe fn VARSIZE_ANY_EXHDR(datum: *const c_void) -> usize {
 pub unsafe fn VARDATA_ANY(datum: *const c_void) -> *const c_char {
     // SAFETY: the data follows the header of the live varlena.
     unsafe { datum.byte_add(if first_byte(datum) & 0x01 != 0 { DATA_1B } else { DATA_4B }).cast() }
+}
+
+/// # Safety
+/// `datum` must address a live varlena.
+#[inline(always)]
+pub unsafe fn varatt_indirect_target(datum: *const super::varlena) -> Option<*const super::varlena> {
+    // SAFETY: caller passes a live varlena; an external indirect header holds `varatt_indirect`.
+    unsafe {
+        let raw = datum.cast::<c_void>();
+        if VARATT_IS_EXTERNAL(raw) && VARTAG_EXTERNAL(raw) == vartag_external::VARTAG_INDIRECT {
+            let ind = raw.byte_add(VARHDRSZ_EXTERNAL).cast::<varatt_indirect>().read_unaligned();
+            Some(ind.pointer)
+        } else {
+            None
+        }
+    }
+}
+
+/// # Safety
+/// `datum` must address a live varlena.
+#[inline(always)]
+pub unsafe fn varatt_ext_or_comp(datum: *const super::varlena) -> bool {
+    // SAFETY: caller passes a live varlena.
+    unsafe {
+        let raw = datum.cast::<c_void>();
+        VARATT_IS_EXTERNAL(raw) || VARATT_IS_COMPRESSED(raw)
+    }
 }

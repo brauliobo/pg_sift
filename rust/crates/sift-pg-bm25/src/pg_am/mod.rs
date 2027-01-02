@@ -2,7 +2,10 @@
 
 #![allow(clippy::too_many_arguments)]
 
+pub(crate) mod requests_build;
+mod requests_build_types;
 mod requests_fb;
+mod requests_plan;
 mod requests_scan;
 
 use crate::bm25::{sift_errctx_pop, sift_errctx_push};
@@ -135,6 +138,20 @@ pub(super) struct SiftOptionsHead {
     pub(super) maint: sift_host::sift_abi_types::CSiftMaintOptions,
     pub(super) k1: f64,
     pub(super) b: f64,
+    pub(super) stemmer: c_int,
+    pub(super) case_folding: bool,
+    pub(super) accent_folding: bool,
+    pub(super) accent_folding_set: bool,
+    pub(super) _pad0: u8,
+    pub(super) write_buffer_limit: c_int,
+    pub(super) mutable_limit: c_int,
+    pub(super) vacuum_segments: c_int,
+    pub(super) merge_fanin: c_int,
+    pub(super) build_segments: c_int,
+    pub(super) prefix_index: c_int,
+    pub(super) fields: c_int,
+    pub(super) analyzer: c_int,
+    pub(super) positions: bool,
 }
 
 unsafe extern "C" {
@@ -158,8 +175,9 @@ unsafe extern "C-unwind" {
 }
 
 macro_rules! bm25_req_exports {
-    ($($name:ident($arg:ident: &mut $ty:ty) => $body:expr;)*) => {
+    ($($(#[$meta:meta])* $name:ident($arg:ident: &mut $ty:ty) => $body:expr;)*) => {
         $(
+            $(#[$meta])*
             #[unsafe(no_mangle)]
             #[allow(unused_braces)]
             pub extern "C" fn $name($arg: &mut $ty, err: &mut SiftErrBuf) -> SiftStatus {
@@ -183,6 +201,7 @@ macro_rules! bm25_c_exports {
         )*
     };
 }
+pub(super) use bm25_c_exports;
 
 macro_rules! bm25_unwind_cbs {
     ($($(#[$meta:meta])* $vis:vis $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;)*) => {

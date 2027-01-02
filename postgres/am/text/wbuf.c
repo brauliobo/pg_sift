@@ -389,41 +389,6 @@ BM25_TRY(bm25_pg_run_subxact, (Relation index, SiftWriteTarget *writer, void *ca
 	*result = sift_run_in_subxact(run_step_tramp, step, NULL, NULL, SIFT_SUBXACT_CATCH_CANCEL);
 }
 BM25_END
-typedef struct {
-	void *shared;
-	void *index;
-} WorkerBegin;
-BM25_TRY(bm25_pg_worker_begin, (SiftParWorker *worker, shm_toc *toc, dsm_segment *segment, WorkerBegin *result, SiftErrBuf *err)) {
-	SiftParWorker *w = worker;
-	sift_par_worker_begin(w, toc);
-	SharedFileSetAttach(&((SiftBuildShared *) w->shared)->fileset, segment);
-	result->shared = w->shared;
-	result->index = w->index;
-} BM25_END
-BuildStorage bm25a_build_storage(void *shared) {
-	SiftBuildShared *sh = shared;
-	SiftBuildRanges *rg = &sh->ranges;
-	return (BuildStorage) {&sh->fileset.fs, sift_build_spool_arena(sh), &rg->ref,
-						   rg->cut, rg->seg, sh->budget, sh->nparticipants, sh->f21};
-}
-BM25_LEAF(uint64, bm25_pg_shared_size, (void)) { return sizeof(SiftBuildShared); }
-BM25_TRY(bm25_pg_init_shared, (SiftParLeader *leader, Relation index, SiftWriteTarget *writer, void *entries, void *cuts, int64 nsegs, int64 ncuts, int64 workers, void **result, SiftErrBuf *err)) {
-	SiftParLeader *ldr = leader;
-	SiftBuildShared *sh = ldr->shared;
-	*sh = (SiftBuildShared){.common = {InvalidOid, RelationGetRelid(index), false},
-							.nparticipants = (int) workers + 1,
-							.budget = sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, (int) workers + 1, 1),
-							.f21 = sift_wt_bm25_f21(writer),
-							.ranges = {.nsegs = (int) nsegs}};
-	ConditionVariableInit(&sh->ranges.cv);
-	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
-	SpinLockInit(&sh->mutex);
-	if (nsegs > 0 && entries != NULL)
-		memcpy(sh->ranges.seg, entries, (Size) nsegs * sizeof(SiftSegEntry));
-	if (ncuts > 0 && cuts != NULL)
-		memcpy(sh->ranges.cut, cuts, (Size) ncuts * sizeof(SiftTermCut));
-	*result = sh;
-} BM25_END
 BM25_TRY(bm25_pg_claim_segment, (Relation index, uint64 generation, bool wait, bool *result, SiftErrBuf *err)) {
 	LOCKTAG tag;
 	SET_LOCKTAG_OBJECT(tag, MyDatabaseId, RelationGetRelid(index), (uint32) generation, (uint16) (generation >> 32));

@@ -14,9 +14,27 @@
 #include "core/f1/page.h"
 #ifdef SIFT_HAVE_LZ4
 #include <lz4.h>
+#define SIFT_LZ4_VER LZ4_versionString()
+#else
+#define SIFT_LZ4_VER "no"
+#endif
+#ifdef SIFT_HAVE_ZSTD
+#include <zstd.h>
+#define SIFT_ZSTD_VER ZSTD_versionString()
+#else
+#define SIFT_ZSTD_VER "no"
+#endif
+#ifdef USE_ASSERT_CHECKING
+#define SIFT_ASSERTS_STR "on"
+#else
+#define SIFT_ASSERTS_STR "off"
 #endif
 #if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+#include "funcapi.h"
 #include "postgres/ffi.h"
+#include "postgres/requests.h"
+#include "bm25/ffi.h"
+#include "col/ffi.h"
 #endif
 #include "postgres/reset.h"
 #define ULL(x)			((unsigned long long) (x))
@@ -434,3 +452,75 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_query, (int64 arg_i0, int64 *arg_i1, void *arg_p2
 	else if (sub == 3)
 		(*arg_b0) = sift_tidbridge_intersect_pages((const SiftTidBridgeSB *) (*arg_p0), (const uint64 *) (*arg_p1), (uint64 *) arg_p2);
 } BM25_RUNTIME_END
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+int sift_docdir_min_sb = 128;
+#ifdef SIFT_TESTING
+uint64 sift_semi_cache_hits = 0;
+SiftSegCacheStats sift_segcache_stats;
+SiftDocDirStats sift_docdir_stats;
+int sift_test_range_pieces = 0, sift_test_build_worker_postings = 0;
+#endif
+BM25_REQUEST_BEGIN(bm25_pg_limit, Bm25PgLimit)
+	a->value = a->kind == 1	  ? sift_limit_or(term_tf, a->value)
+			  : a->kind == 2  ? sift_limit_or(doc_length, a->value)
+			  : a->kind == 3  ? sift_limit_or(boost, a->value)
+			  : a->kind == 4  ? sift_limit_or(doc_terms, a->value)
+			  : a->kind == 5  ? sift_limit_or(max_segments, a->value)
+			  : a->kind == 6  ? sift_limit_or(cscan_limit_hint, a->value)
+			  : a->kind == 7  ? sift_limit_or(semi_set, a->value)
+			  : a->kind == 8  ? sift_limit_or(term_bytes, a->value)
+			  : a->kind == 9  ? sift_limit_or(bm25_facet_chunk_sbs, a->value)
+			  : a->kind == 10 ? sift_limit_or(bm25_facet_sort_kb, a->value)
+							  : a->value;
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_test_setting, Bm25PgTestSetting)
+	a->setting =
+#ifdef SIFT_TESTING
+		a->setting == 1   ? sift_test_no_heap_positions
+		: a->setting == 2 ? sift_test_range_bytes
+		: a->setting == 3 ? sift_test_segfmt
+		: a->setting == 4 ? sift_test_fail_merge
+		: a->setting == 5 ? sift_test_fail_who
+		: a->setting == 6 ? sift_test_create_format1
+		: a->setting == 7 ? sift_test_page_text
+		: a->setting == 8 ? 1
+						  : 0
+#else
+		0
+#endif
+		;
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_resource_id, Bm25PgResourceId)
+	static const int v[] = {0,
+							sift_resource_id(bm25_unique_probe, seen_generations_visits, count),
+							sift_resource_id(bm25_unique_probe, candidates_visits, count),
+							sift_resource_id(bm25_build_partition, ranges_write_visits, count),
+							sift_resource_id(bm25_facet_reduce, facet_results_visits, count),
+							sift_resource_id(bm25_facet_reduce, count_forward_visits, count),
+							sift_resource_id(bm25_facet_reduce, count_dict_visits, count),
+							sift_resource_id(bm25_facet_reduce, open_streams_visits, count),
+							sift_resource_id(bm25_facet_reduce, flush_counts_visits, count),
+							sift_resource_id(bm25_facet_reduce, read_buffer_visits, count),
+							sift_resource_id(bm25_facet_reduce, facet_buffer_count_visits, count),
+							sift_resource_id(bm25_facet_reduce, load_pending_visits, count),
+							sift_resource_id(bm25_facet_reduce, begin_sort_visits, count),
+							sift_resource_id(bm25_facet_reduce, facet_begin_visits, count),
+							sift_resource_id(bm25_facet_reduce, fold_visits, count),
+							sift_resource_id(bm25_facet_reduce, facet_finish_visits, count),
+							sift_resource_id(bm25_build_partition, write_terms_visits, count)};
+	if (a->resource >= 1 && a->resource < (int64) lengthof(v))
+		sift_phase_visit(v[a->resource]);
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_build_info_rows, Bm25PgBuildInfoRows)
+	ReturnSetInfo *rs = (ReturnSetInfo *) ((FunctionCallInfo) a->call)->resultinfo;
+	InitMaterializedSRF(a->call, 0);
+	*a = (Bm25PgBuildInfoRows){.call = a->call,
+							   .store = rs->setResult,
+							   .descriptor = rs->setDesc,
+							   .context = (void *) SIFT_MODULE_VERSION,
+							   .values = (void *) PG_VERSION,
+							   .nulls = (void *) SIFT_LZ4_VER,
+							   .data = (void *) SIFT_ZSTD_VER,
+							   .result = (void *) SIFT_ASSERTS_STR};
+BM25_REQUEST_END
+#endif

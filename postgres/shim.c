@@ -225,3 +225,137 @@ Size sift_shim_ts_lexeme_size(void)
 {
 	return sizeof(TSLexeme);
 }
+
+void sift_shim_spin_init(slock_t *lock)
+{
+	SpinLockInit(lock);
+}
+
+void sift_shim_spin_acquire(slock_t *lock)
+{
+	SpinLockAcquire(lock);
+}
+
+void sift_shim_spin_release(slock_t *lock)
+{
+	SpinLockRelease(lock);
+}
+
+bool sift_shim_isolation_serializable(void)
+{
+	return IsolationIsSerializable();
+}
+
+bool sift_shim_is_parallel_worker(void)
+{
+	return IsParallelWorker();
+}
+
+uint64 sift_shim_full_xid_allowable(FullTransactionId next_fxid, TransactionId xid)
+{
+	return U64FromFullTransactionId(FullTransactionIdFromAllowableAt(next_fxid, xid));
+}
+
+void sift_shim_release_variable_stats(VariableStatData *vd)
+{
+	ReleaseVariableStats(*vd);
+}
+
+double sift_shim_index_build_scan_ex(Relation table, Relation index, IndexInfo *info, bool allow_sync, bool progress,
+									 IndexBuildCallback callback, void *state, TableScanDesc scan)
+{
+	return table_index_build_scan(table, index, info, allow_sync, progress, callback, state, scan);
+}
+
+int sift_shim_ts_config_lenmap(const TSConfigCacheEntry *c)
+{
+	return c->lenmap;
+}
+
+int sift_shim_ts_config_dict_len(const TSConfigCacheEntry *c, int token)
+{
+	return token < c->lenmap ? c->map[token].len : 0;
+}
+
+Oid sift_shim_ts_config_dict_id(const TSConfigCacheEntry *c, int token, int dict)
+{
+	return c->map[token].dictIds[dict];
+}
+
+void sift_shim_ts_dict_lexize(TSDictionaryCacheEntry *d, FmgrInfo **flinfo, void **dict_data)
+{
+	*flinfo = &d->lexize;
+	*dict_data = d->dictData;
+}
+
+int sift_shim_ts_lexeme_at(const void *lex, int idx, char **str_out, uint16 *flags_out)
+{
+	const TSLexeme *r = ((const TSLexeme *) lex) + idx;
+	*str_out = r->lexeme;
+	*flags_out = r->flags;
+	return r->lexeme ? (int) strlen(r->lexeme) : -1;
+}
+
+void sift_shim_set_locktag_relation(LOCKTAG *tag, Oid dbid, Oid relid)
+{
+	SET_LOCKTAG_RELATION(*tag, dbid, relid);
+}
+
+TransactionId sift_shim_proc_xid(int proc_number)
+{
+	return ProcNumberGetProc(proc_number)->xid;
+}
+
+int sift_shim_support_kind(const Node *req)
+{
+	if (IsA(req, SupportRequestSimplify))
+		return 1;
+	if (IsA(req, SupportRequestIndexCondition))
+		return 2;
+	if (IsA(req, SupportRequestSelectivity))
+		return 3;
+	return 0;
+}
+
+void sift_shim_support_simplify(const Node *req, PlannerInfo **root, FuncExpr **fcall)
+{
+	const SupportRequestSimplify *r = (const SupportRequestSimplify *) req;
+	*root = r->root;
+	*fcall = r->fcall;
+}
+
+void sift_shim_support_index_cond(Node *req, Oid *funcid, Node **node, int *indexarg, IndexOptInfo **index, Oid *collation, bool clear_lossy)
+{
+	SupportRequestIndexCondition *r = (SupportRequestIndexCondition *) req;
+	*funcid = r->funcid;
+	*node = r->node;
+	*indexarg = r->indexarg;
+	*index = r->index;
+	*collation = r->indexcollation;
+	if (clear_lossy)
+		r->lossy = false;
+}
+
+void sift_shim_support_selectivity(Node *req, PlannerInfo **root, Oid *funcid, List **args, bool *is_join, int *var_relid)
+{
+	SupportRequestSelectivity *r = (SupportRequestSelectivity *) req;
+	*root = r->root;
+	*funcid = r->funcid;
+	*args = r->args;
+	*is_join = r->is_join;
+	*var_relid = r->varRelid;
+}
+
+void sift_shim_support_set_selectivity(Node *req, double sel)
+{
+	((SupportRequestSelectivity *) req)->selectivity = sel;
+}
+
+void sift_shim_ts_cache_ids(int out[5])
+{
+	out[0] = TSCONFIGOID;
+	out[1] = TSCONFIGMAP;
+	out[2] = TSDICTOID;
+	out[3] = TSPARSEROID;
+	out[4] = NAMESPACEOID;
+}

@@ -589,6 +589,7 @@ pub unsafe extern "C" fn sift_par_end(ldr: *mut HostParallelLeader) {
         par_end(ldr);
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_worker_begin(w: *mut sift_abi::handles::SiftParWorker, toc: *mut c_void) {
     // SAFETY: C passes the record of this worker and the table of contents PostgreSQL gave it.
     unsafe {

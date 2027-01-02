@@ -321,47 +321,4 @@ typedef struct F2tWriteLedger
 } F2tWriteLedger;
 extern SiftStatus sift_f2t_write_ledger(F2tWriteLedger *c, SiftErrBuf *err);
 
-/* === bm25_pg_a.h (part 3) === */
-typedef struct
-{
-	int64 action, argument, result;
-	void *shared;
-} Bm25PgRangeLock;
-extern SiftStatus bm25_pg_range_lock(Bm25PgRangeLock *a, SiftErrBuf *err);
-typedef struct
-{
-	bool ready;
-	int64 start, end;
-	void *shared;
-} Bm25PgPublishRange;
-extern SiftStatus bm25_pg_publish_range(Bm25PgPublishRange *a, SiftErrBuf *err);
-typedef struct
-{
-	bool flag;
-	int64 action, index, field, number;
-	void *shared;
-	void *data;
-	void *output;
-	const void *score;
-	uint64 value, size;
-} Bm25PgRangeField;
-extern SiftStatus bm25_pg_range_field(Bm25PgRangeField *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 action, worker;
-	void *shared;
-	void *leader;
-	void *queue;
-	void *process;
-	void *segment;
-	void *handle;
-	uint64 size;
-} Bm25PgAttachQueue;
-extern SiftStatus bm25_pg_attach_queue(Bm25PgAttachQueue *a, SiftErrBuf *err);
-
-extern BuildStorage bm25a_build_storage(void *shared);
-
-extern SiftStatus bm25a_run_in_subxact_try(void (*cb) (void *), void *arg, bool *had_err, SiftErrBuf *e);
-extern Oid bm25a_rel_must_exist(Oid r);
-extern bool bm25a_relid_is_sift_table(Oid r);
 #endif

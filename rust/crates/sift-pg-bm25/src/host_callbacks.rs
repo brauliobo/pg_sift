@@ -52,7 +52,7 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<33> = sift_pg_base::FnTabl
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
+pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<8> = sift_pg_base::FnTable([
     crate::planner_maintenance::exports::bm25_wbuf_dsm_init_cb as *const (),
     crate::index_access::funcs::sift_bm25_call_quiet as *const (),
     crate::planner_maintenance::hook_callbacks::sift_maint_worker_failed as *const (),
@@ -61,7 +61,6 @@ pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<9> = sift_pg_base::FnTa
     crate::planner_maintenance::sift_rs_bm25_sql_entry as *const (),
     crate::planner_maintenance::hook_callbacks::sift_rs_bm25_stage_event as *const (),
     crate::planner_maintenance::hook_callbacks::sift_rs_bm25_upper_paths as *const (),
-    crate::index_access::build::sift_rs_bm25a_build_worker as *const (),
 ]);
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
