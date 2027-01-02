@@ -301,3 +301,17 @@ pub(crate) fn sift_crt_pg_postwal_fault() -> Result<(), SiftError> {
     }
     Ok(())
 }
+
+pub(crate) fn sift_crt_pg_index_list(rel: &sift_abi::HostRel) -> Result<Vec<u32>, SiftError> {
+    let mut out = Vec::new();
+    // SAFETY: `rel` is an open relation; `RelationGetIndexList` returns a PG list of Oids.
+    guard(|| unsafe {
+        let ix = pg::RelationGetIndexList(rel.as_ptr().cast());
+        let n = pg::list_length(ix);
+        for j in 0..(n.max(0) as usize) {
+            out.push((*pg::list_nth_cell(ix, j)).oid_value);
+        }
+        pg::list_free(ix);
+    })?;
+    Ok(out)
+}

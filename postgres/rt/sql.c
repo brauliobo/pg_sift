@@ -249,10 +249,6 @@ typedef struct SiftCrtDsaAttachReq {
 	pg_on_exit_callback leave;
 	Datum		arg;
 } SiftCrtDsaAttachReq;
-CRT_BEGIN(SiftStatus sift_crt_pg_may_inspect(uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err))
-	bool m = false;
-	*out_ret = has_privs_of_role((Oid) u0, ROLE_PG_MONITOR) || (OidIsValid((Oid) u1) && pg_class_aclcheck_ext((Oid) u1, (Oid) u0, ACL_SELECT | ACL_MAINTAIN, &m) == ACLCHECK_OK && !m);
-CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_check_trigger(void *p0, const char *p1, uint64 *out_ret, SiftErrBuf *err))
 	FunctionCallInfo fc = p0;
 	TriggerData *td = (TriggerData *) fc->context;
@@ -281,13 +277,6 @@ SiftStatus sift_crt_pg_record_reuse(Relation p0, void *p1, uint64 u0, SiftErrBuf
 			XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_STRUCT_REUSE);
 	}  CRT_FINISH
 }
-CRT_BEGIN(SiftStatus sift_crt_pg_replay_reuse(const RelFileLocator *p0, uint64 u0, SiftErrBuf *err))
-	Buffer b = XLogReadBufferExtended(*p0, MAIN_FORKNUM, (BlockNumber) u0, RBM_NORMAL_NO_LOG, InvalidBuffer);
-	if (BufferIsValid(b)) {
-		LockBufferForCleanup(b);
-		UnlockReleaseBuffer(b);
-	} CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_invalid_reuse(uint64 u0, SiftErrBuf *err), elog(PANIC, "sift structural reuse: invalid record length %u", (uint32) u0);)
 CRT_READ(SiftStatus sift_crt_pg_reuse_data(XLogReaderState *p0, void **out_p1, uint64 *out_u0, uint64 *out_ret, SiftErrBuf *err)) XLogReaderState *r = p0;
 	*out_p1 = XLogRecGetData(r);
 	*out_u0 = XLogRecGetDataLen(r);
@@ -377,10 +366,6 @@ SiftStatus sift_crt_pg_parallel_init(void *p0, void *p1, uint64 u0, int64 i1, ui
 		}
 		*out_ret = pcxt->seg != NULL; CRT_FINISH
 }
-CRT_BEGIN(SiftStatus sift_crt_pg_worker_activity(shm_toc *toc, SiftErrBuf *err))
-	debug_query_string = shm_toc_lookup(toc, SIFT_PAR_QUERY_TEXT, true);
-	pgstat_report_activity(STATE_RUNNING, debug_query_string);
-CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_space(void *p0, SiftApiSpace *p1, uint64 *out_ret, SiftErrBuf *err))
 	const SiftApiRel *r = p0;
 	*out_ret = (r->inspect->space(r, p1), (uint64) 0);
@@ -460,7 +445,6 @@ CRT_READ(uint64 sift_crt_pg_spin_init(slock_t *p0))
 }
 
 CRT_QUERY(uint64 sift_crt_pg_epoch_stats(void), return (uint64) (uintptr_t) &sift_struct_epoch_stats;)
-CRT_QUERY(void sift_crt_pg_set_latch(int procno), SetLatch(&ProcGlobal->allProcs[procno].procLatch);)
 CRT_READ(uint64 sift_crt_pg_attach_dsa(const void *p0))
 	const SiftCrtDsaAttachReq *r = p0;
 	dsa_area *a = sift_shm_dsa_attach(r->shared, r->tranche, r->local, r->cx, r->registered, r->create && !IsInParallelMode(), r->keep, r->ctx_name, r->test_name, r->leave, r->arg);

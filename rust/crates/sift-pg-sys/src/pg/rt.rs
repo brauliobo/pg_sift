@@ -1,10 +1,11 @@
 use super::{
-    AttrNumber, BlockNumber, BufferUsage, BulkWriteBuffer, BulkWriteState, Datum, HeapTuple, HeapTupleHeader, LOCKMODE,
-    LOCKTAG, LWLockPadded, LockData, Oid, PGPROC, Relation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
-    TableScanDesc, WalUsage,
+    AclMode, AclResult, AttrNumber, BackendState, BlockNumber, Buffer, BufferUsage, BulkWriteBuffer, BulkWriteState,
+    Datum, ForkNumber, HeapTuple, HeapTupleHeader, LOCKMODE, LOCKTAG, LWLockPadded, LockData, Oid, PGPROC,
+    ReadBufferMode, RelFileLocator, Relation, ScanDirection, ScanKeyData, SharedInvalidationMessage, TableScanDesc,
+    WalUsage,
 };
 use core::cell::UnsafeCell;
-use core::ffi::c_int;
+use core::ffi::{c_char, c_int};
 
 pub const PROC_ARRAY_LOCK_IDX: usize = 4;
 pub const REPLICATION_SLOT_CONTROL_LOCK_IDX: usize = 37;
@@ -18,6 +19,10 @@ pub const RelationRelationId: Oid = 1259;
 pub const ERRCODE_WARNING: c_int = 64;
 pub const ERRCODE_OUT_OF_MEMORY: c_int = 8389;
 pub const LOCKTAG_RELATION: i32 = 0;
+pub const ROLE_PG_MONITOR: Oid = 3373;
+pub const PANIC: c_int = if cfg!(feature = "pg19") { 24 } else { 23 };
+pub const RBM_NORMAL_NO_LOG: ReadBufferMode = ReadBufferMode(4);
+pub const STATE_RUNNING: BackendState = BackendState(if cfg!(feature = "pg17") { 2 } else { 3 });
 
 #[repr(C)]
 pub struct ReplicationSlotCtlData {
@@ -45,6 +50,7 @@ unsafe extern "C-unwind" {
     pub static CritSectionCount: u32;
     #[cfg(not(feature = "pg17"))]
     pub static pgaio_my_backend: *mut PgAioBackend;
+    pub static mut debug_query_string: *const c_char;
 
     pub fn BackendPidGetProcWithLock(pid: c_int) -> *mut PGPROC;
     pub fn GetUserIdAndSecContext(userid: *mut Oid, sec_context: *mut c_int);
@@ -66,4 +72,14 @@ unsafe extern "C-unwind" {
     pub fn InstrEndParallelQuery(bufusage: *mut BufferUsage, walusage: *mut WalUsage);
     pub fn table_beginscan_catalog(relation: Relation, nkeys: c_int, key: *mut ScanKeyData) -> TableScanDesc;
     pub fn heap_getnext(sscan: TableScanDesc, direction: ScanDirection) -> HeapTuple;
+    pub fn pg_class_aclcheck_ext(table_oid: Oid, roleid: Oid, mode: AclMode, is_missing: *mut bool) -> AclResult;
+    pub fn XLogReadBufferExtended(
+        rlocator: RelFileLocator,
+        forknum: ForkNumber,
+        blkno: BlockNumber,
+        mode: ReadBufferMode,
+        recent_buffer: Buffer,
+    ) -> Buffer;
+    pub fn LockBufferForCleanup(buffer: Buffer);
+    pub fn str_tolower(buff: *const c_char, nbytes: usize, collid: Oid) -> *mut c_char;
 }

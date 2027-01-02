@@ -20,7 +20,9 @@ super::host_fns! { unsafe
 super::host_fns! {
     pub(crate) fn sift_shm_host_my_procno() -> i32 => unsafe { sift_pg_sys::pg::MyProcNumber };
     pub(crate) fn sift_shm_host_now() -> i64 => unsafe { sift_r3_host_now_us() };
-    pub(crate) fn sift_shm_host_wake(procno: i32) => { unsafe { crate::crt::host::pg::sift_crt_pg_set_latch(procno) }; };
+    pub(crate) fn sift_shm_host_wake(procno: i32) => {
+        unsafe { sift_pg_sys::pg::SetLatch(&raw mut (*(*sift_pg_sys::pg::ProcGlobal).allProcs.add(procno as usize)).procLatch) };
+    };
     pub(crate) fn sift_shm_host_hold_interrupts() => { unsafe { pg::sift_crt_pg_hold_interrupts() }; };
     pub(crate) fn sift_shm_host_resume_interrupts() => { unsafe { pg::sift_crt_pg_resume_interrupts() }; };
     pub(crate) fn sift_shm_host_interrupts_pending() -> bool => unsafe { pg::sift_crt_pg_interrupts() != 0 };

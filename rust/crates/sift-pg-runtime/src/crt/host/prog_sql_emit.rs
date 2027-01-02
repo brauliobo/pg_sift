@@ -345,7 +345,16 @@ fn row_visible(r: &CProgressRow, local: bool) -> Result<bool, SiftError> {
         if r.db != my_db || (local && r.session != suid) || (r.role != uid && (local || !may_stats)) {
             return Ok(false);
         }
-        if pg::sift_crt_pg_row_visible(u64::from(r.rel), u64::from(r.file))? == 0 {
+        let visible = sift_pg_base::pg::guard(|| {
+            let tup = sift_pg_sys::pg::SearchSysCache1(sift_pg_sys::pg::SysCacheIdentifier::RELOID, r.rel as usize);
+            let ok = !tup.is_null()
+                && (*sift_pg_sys::pg::GETSTRUCT::<sift_pg_sys::pg::FormData_pg_class>(tup)).relfilenode == r.file;
+            if !tup.is_null() {
+                sift_pg_sys::pg::ReleaseSysCache(tup);
+            }
+            ok
+        })?;
+        if !visible {
             return Ok(false);
         }
         if !sql_inspect::may_inspect_rel_inner(r.rel)? {

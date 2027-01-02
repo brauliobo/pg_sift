@@ -25,7 +25,16 @@ use sift_pg_base::pg::rel::OpenRel;
 use sift_pg_base::pg::types::LockMode;
 use sift_pg_sys::pg::{GetUserId, has_privs_of_role};
 pub(crate) fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, SiftError> {
-    Ok(pg::sift_crt_pg_may_inspect(u64::from(user), u64::from(heap))? != 0)
+    // SAFETY: the check takes any object ids and returns an error of PostgreSQL.
+    use sift_pg_sys::pg as sys_pg;
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        let mut missing = false;
+        let mode = (sys_pg::ACL_SELECT | sys_pg::ACL_MAINTAIN) as sys_pg::AclMode;
+        sys_pg::has_privs_of_role(user, sys_pg::ROLE_PG_MONITOR)
+            || (heap != 0
+                && sys_pg::pg_class_aclcheck_ext(heap, user, mode, &raw mut missing) == sys_pg::AclResult::ACLCHECK_OK
+                && !missing)
+    })?)
 }
 pub(crate) fn may_inspect_inner(heap: u32) -> Result<bool, SiftError> {
     may_inspect_as_inner(sift_pg_sys::pg::GetUserId(), heap)

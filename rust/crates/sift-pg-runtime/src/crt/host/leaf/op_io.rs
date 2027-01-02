@@ -50,8 +50,8 @@ struct CRangeStream<'a> {
     end: u32,
     cur: c_int,
 }
-unsafe extern "C" fn sr_range_cb(
-    _stream: *mut c_void,
+unsafe extern "C-unwind" fn sr_range_cb(
+    _stream: *mut sift_pg_sys::pg::ReadStream,
     private_data: *mut c_void,
     _per_buffer_data: *mut c_void,
 ) -> u32 {
@@ -85,21 +85,26 @@ fn sr_walk_range(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut st_r = CRangeStream { sr, ranges, page: first, end, cur: sr.cur };
-        let s = pg::sift_crt_pg_begin_stream(
-            sr.index.cast(),
-            sr.bas.cast(),
-            (sr_range_cb as *mut u8).cast(),
-            (&raw mut st_r).cast(),
-            (READ_STREAM_FULL | READ_STREAM_USE_BATCHING) as u64,
-            0,
-        )?;
+        let flags = READ_STREAM_FULL | READ_STREAM_USE_BATCHING;
+        let s = sift_pg_base::pg::guard(|| {
+            sift_pg_sys::pg::read_stream_begin_relation(
+                flags,
+                sr.bas.cast(),
+                sr.index.cast(),
+                sift_pg_sys::pg::ForkNumber::MAIN_FORKNUM,
+                Some(sr_range_cb),
+                (&raw mut st_r).cast(),
+                0,
+            )
+        })?;
         loop {
-            let (mut na_u1, mut na_i0) = (0u64, 0i64);
-            if let Err(e) = pg::sift_crt_pg_next_buffer(s.cast(), 0, &mut na_u1, &mut na_i0) {
-                read_stream_end(s.cast());
-                return Err(e);
-            }
-            let buf = na_i0 as i32;
+            let buf = match sift_pg_base::pg::guard(|| sift_pg_sys::pg::read_stream_next_buffer(s, ptr::null_mut())) {
+                Ok(b) => b,
+                Err(e) => {
+                    read_stream_end(s.cast());
+                    return Err(e.into());
+                }
+            };
             if buf == INVALID_BUFFER {
                 break;
             }
@@ -379,24 +384,32 @@ pub(crate) fn sr_stream_begin(sr: &mut CStreamReader, first: u32, end: u32, full
         sr.pf_page = first;
         sr.pf_end = end;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.mcxt.cast());
-        sr.stream = pg::sift_crt_pg_begin_stream(
-            sr.index.cast(),
-            sr.bas.cast(),
-            (sr_stream_cb as *mut u8).cast(),
-            ptr::from_mut(sr).cast(),
-            if full { READ_STREAM_FULL as u64 } else { 0 },
-            size_of::<u32>() as u64,
-        )?
+        let flags = if full { READ_STREAM_FULL } else { 0 };
+        sr.stream = sift_pg_base::pg::guard(|| {
+            sift_pg_sys::pg::read_stream_begin_relation(
+                flags,
+                sr.bas.cast(),
+                sr.index.cast(),
+                sift_pg_sys::pg::ForkNumber::MAIN_FORKNUM,
+                Some(sr_stream_cb),
+                ptr::from_mut(sr).cast(),
+                size_of::<u32>(),
+            )
+        })?
         .cast();
         Ok(())
     }
 }
 /// The next buffer of the stream and its page.
 pub(crate) fn sr_stream_next(sr: &mut CStreamReader) -> Result<(i64, u64), SiftError> {
-    let (mut buffer, mut page) = (0i64, 0u64);
-    // SAFETY: the stream is running.
-    unsafe { pg::sift_crt_pg_next_buffer(sr.stream.cast(), 1, &mut page, &mut buffer)? };
-    Ok((buffer, page))
+    // SAFETY: the stream is running and was created with `size_of::<u32>()` per-buffer data.
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        let mut per: *mut c_void = ptr::null_mut();
+        let b = sift_pg_sys::pg::read_stream_next_buffer(sr.stream.cast(), &raw mut per);
+        let page =
+            if b != INVALID_BUFFER && !per.is_null() { u64::from(per.cast::<u32>().read_unaligned()) } else { 0 };
+        (i64::from(b), page)
+    })?)
 }
 pub(crate) fn sr_read_range(sr: &mut CStreamReader, first: u32, end: u32) -> Result<(), SiftError> {
     sr_walk_range(sr, first, end, &[], |buf| {

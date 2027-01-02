@@ -240,7 +240,11 @@ fn worker_begin(w: &mut CSiftParWorker, toc: core::ptr::NonNull<c_void>) -> Resu
     let toc = toc.as_ptr();
     // SAFETY: PostgreSQL gives the table of contents that `par_setup` filled in the leader.
     unsafe {
-        pg::sift_crt_pg_worker_activity(toc.cast())?;
+        sift_pg_base::pg::guard(|| {
+            let q = sift_pg_sys::pg::shm_toc_lookup(toc.cast(), 0x5100_0000_0000_0006, true).cast();
+            sift_pg_sys::pg::debug_query_string = q;
+            sift_pg_sys::pg::pgstat_report_activity(sift_pg_sys::pg::STATE_RUNNING, q);
+        })?;
         sift_pg_base::zero::zero_slice(w, 1);
         w.toc = toc.cast();
         let chunk = |key: u64, missing_ok: bool| -> Result<*mut u8, SiftError> {
@@ -338,7 +342,9 @@ super::host_fns! {
     pub(crate) fn sift_r3_host_worker_lease_ms() -> i32 => worker_lease_ms();
     pub(crate) fn sift_r3_host_worker_max_guc() -> i32 => unsafe { super::pg_syms::sift_max_maint_workers_val };
     pub(crate) fn sift_r3_host_worker_max_procs() -> i32 => unsafe { sift_pg_sys::pg::max_worker_processes };
-    pub(crate) fn sift_r3_host_worker_bgw_type() -> Option<&'static CStr> => unsafe { opt_cstr(pg::sift_crt_pg_worker_type()) };
+    pub(crate) fn sift_r3_host_worker_bgw_type() -> Option<&'static CStr> => unsafe {
+        sift_pg_sys::pg::MyBgworkerEntry.as_ref().and_then(|e| opt_cstr(e.bgw_type.as_ptr()))
+    };
 }
 
 pub(crate) fn sift_r3_host_worker_log_refused(
@@ -643,17 +649,16 @@ pub(crate) fn sift_r3_host_rel_is_plain_slow(relid: u32, out_valid: &mut bool) -
         let cat = &*sift_catalog();
         let mut plain = matches!(kind, b'r' | b'm') && !has_subclass && relam != cat.tbl_am;
         if plain && has_index {
-            let mut list = rel;
-            if let Ok(count) = pg::sift_crt_pg_index_list(list.cast(), (&raw mut list).cast())
-                && count > 0
-                && !list.is_null()
-            {
-                let ours = |am| am == cat.am || am == cat.col_am || super::pg_syms::sift_am_oid_is_derived(am);
-                let first: *const u32 = list.cast_const().cast();
-                let oids = sift_pg_base::guard::opt_slice(first, count as usize);
-                plain = !oids.iter().any(|&id| ours(queries::relid_relam(id)));
-                super::pg_syms::pfree(list.cast());
-            }
+            plain = match pg::sift_crt_pg_index_list(&*rel.cast::<HostRel>()) {
+                Ok(oids) => {
+                    let ours = |am| am == cat.am || am == cat.col_am || super::pg_syms::sift_am_oid_is_derived(am);
+                    !oids.iter().any(|&id| ours(queries::relid_relam(id)))
+                }
+                Err(err) => {
+                    sift_pg_base::kept::keep(err);
+                    false
+                }
+            };
         }
         super::pg_syms::RelationClose(rel.cast());
         plain
@@ -736,8 +741,16 @@ pub unsafe fn sift_maint_context(entry: &mut MaybeUninit<ErrorContextCallback>, 
 }
 super::host_fns! {
     pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: &CStr, subject: Option<&CStr>, main_arg: usize, slot: i32, claim: u64) -> Result<bool, SiftError> => register_worker(job_name, subject, main_arg, &CWorkerExtra { db: unsafe { super::pg_syms::MyDatabaseId }, kind, slot, claim });
-    pub(crate) fn sift_r3_host_par_barrier_arrive_wait(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => unsafe { pg::sift_crt_pg_arrive_wait(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event)) };
-    pub(crate) fn sift_r3_host_par_cv_sleep(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => unsafe { pg::sift_crt_pg_sleep_joined(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event)) };
+    pub(crate) fn sift_r3_host_par_barrier_arrive_wait(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => {
+        Ok(sift_pg_base::pg::guard(|| unsafe {
+            let _ = sift_pg_sys::pg::BarrierArriveAndWait(ptr::from_ref(b).cast_mut().cast(), wait_event);
+        })?)
+    };
+    pub(crate) fn sift_r3_host_par_cv_sleep(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => {
+        Ok(sift_pg_base::pg::guard(|| unsafe {
+            sift_pg_sys::pg::ConditionVariableSleep(barrier_words(b).2.cast(), wait_event);
+        })?)
+    };
     pub(crate) fn sift_r3_host_par_launch_core(ldr: &mut HostParallelLeader, what: &CStr, index: &HostRel, _nworkers: i32) -> Result<bool, SiftError> => {
         let Some(ldr) = leader(Some(ldr)) else { return Ok(false) };
         if launch_workers(ldr)? == 0 {

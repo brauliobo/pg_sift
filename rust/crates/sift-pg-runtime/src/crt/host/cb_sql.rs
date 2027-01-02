@@ -290,8 +290,8 @@ pub(crate) unsafe extern "C" fn entry_finish(qd: *mut sift_pg_sys::pg::QueryDesc
         }
     }
 }
-pub(crate) unsafe extern "C" fn sr_stream_cb(
-    _stream: *mut c_void,
+pub(crate) unsafe extern "C-unwind" fn sr_stream_cb(
+    _stream: *mut sift_pg_sys::pg::ReadStream,
     private_data: *mut c_void,
     per_buffer_data: *mut c_void,
 ) -> u32 {

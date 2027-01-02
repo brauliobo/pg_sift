@@ -393,7 +393,12 @@ pub(crate) fn sift_r3_host_cache_slab_alloc(track_cx: &HostMemCtx, slot_size: us
     unsafe { pg::sift_crt_pg_alloc_zero(track_cx.as_ptr(), slot_size as u64) }
 }
 pub(crate) fn sift_r3_host_cache_create_root() -> Result<*mut HostMemCtx, SiftError> {
-    pg::sift_crt_pg_create_cache_root()
+    // SAFETY: creates the backend cache root context under TopMemoryContext.
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        let parent = sift_pg_sys::pg::TopMemoryContext;
+        sift_pg_sys::pg::AllocSetContextCreateInternal(parent, c"SiftBackendCacheContext".as_ptr(), 0, 1024, 65536)
+            .cast()
+    })?)
 }
 pub(crate) fn sift_r3_host_cache_call_oldest(kind: &CCacheKind) -> Result<u64, SiftError> {
     // SAFETY: `kind` is a registered cache kind descriptor.

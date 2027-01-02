@@ -3,7 +3,7 @@ use super::pg_syms::{
     BTREE_AM_OID, CSiftMaintOptions, DEPENDENCY_NORMAL, OAT_DROP, OAT_POST_ALTER, OAT_POST_CREATE,
     PERFORM_DELETION_CONCURRENTLY, RELATION_RELATION_ID, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB,
     XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT,
-    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, pfree, sift_am_oid_is_derived, sift_async_maintenance, sift_catalog,
+    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, sift_am_oid_is_derived, sift_async_maintenance, sift_catalog,
     sift_col_alter_check, sift_col_is_index_oid, sift_col_ric_record, sift_col_track_dropping, sift_db_has_extension,
     sift_derived_allows_async_refresh, sift_derived_options_async_refresh, sift_keystore_follow_owner,
     sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
@@ -43,16 +43,8 @@ enum Oids {
 fn list(wanted: Oids) -> Result<Vec<u32>, SiftError> {
     match wanted {
         Oids::Indexes(table) => {
-            let mut oids = ptr::null_mut();
-            unsafe {
-                let heap = super::open_relation(table, LockMode::NO_LOCK)?;
-                let count = pg::sift_crt_pg_index_list(heap.as_ptr(), &mut oids)?;
-                let listed = sift_pg_base::guard::opt_slice(oids, count as usize).to_vec();
-                if !oids.is_null() {
-                    guard(|| pfree(oids.cast()))?;
-                }
-                Ok(listed)
-            }
+            let heap = super::open_relation(table, LockMode::NO_LOCK)?;
+            pg::sift_crt_pg_index_list(&heap)
         }
         Oids::Changed => pg::sift_crt_pg_invalidations(),
         Oids::Retired { heap, xid } => pg::sift_crt_pg_retired_indexes(heap, xid),

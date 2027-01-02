@@ -106,13 +106,14 @@ pub(crate) fn crt_put_srf_row(
     vals: &[usize],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
-    unsafe {
-        pg::sift_crt_pg_put_values(
-            ptr::from_mut(rsi).cast(),
-            crate::ffi_ptr(vals.as_ptr()),
-            crate::ffi_ptr(nulls.as_ptr()),
-        )
-    }
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        sift_pg_sys::pg::tuplestore_putvalues(
+            rsi.setResult,
+            rsi.setDesc,
+            vals.as_ptr().cast_mut(),
+            nulls.as_ptr().cast_mut(),
+        );
+    })?)
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<103> = sift_pg_base::FnTable([

@@ -70,8 +70,19 @@ pub unsafe extern "C" fn sift_mem_allocset_exact_create(
 }
 pub unsafe extern "C" fn sift_mem_generation_create(parent: *mut HostMemCtx, name: *const c_char) -> *mut HostMemCtx {
     unsafe {
+        use sift_pg_f2_storage::consts::{SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK};
         pg_global::result_out(ptr::null_mut(), |out| {
-            Ok(*out = pg::sift_crt_pg_create_generation(parent, name.cast_mut())?)
+            *out = sift_pg_base::pg::guard(|| {
+                sift_pg_sys::pg::GenerationContextCreate(
+                    parent.cast(),
+                    name,
+                    SIFT_MEM_INIT_BLOCK,
+                    65536,
+                    SIFT_MEM_MAX_BLOCK as usize,
+                )
+                .cast()
+            })?;
+            Ok(())
         })
     }
 }

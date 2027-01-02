@@ -25,7 +25,14 @@ use sift_pg_base::pg::explain::{Explain, ExplainLine, Property, Show};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 super::host_fns! {
     pub(crate) fn sift_r3_host_wait_latch(wait_event: u32, ms: i64) -> Result<(), SiftError> => pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms);
-    pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> => pg::sift_crt_pg_lower_ascii(u64::from(collid)).map(|v| v != 0);
+    pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> => {
+        Ok(sift_pg_base::pg::guard(|| unsafe {
+            let low = sift_pg_sys::pg::str_tolower(c"ABCDEFGHIJKLMNOPQRSTUVWXYZ".as_ptr(), 26, collid);
+            let ok = sift_pg_base::cstr::cstr_bytes(low) == b"abcdefghijklmnopqrstuvwxyz";
+            sift_pg_sys::pg::pfree(low.cast());
+            ok
+        })?)
+    };
     pub(crate) fn sift_r3_host_get_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> => unsafe { pg::sift_crt_pg_default_class(u64::from(type_oid)) };
     pub(crate) fn sift_r3_host_coll_ctype_is_c(collid: u32) -> bool => unsafe { pg::sift_crt_pg_ctype_c(collid) };
     pub(crate) fn sift_r3_host_coll_is_utf8_det(collid: u32) -> bool => unsafe { pg::sift_crt_pg_deterministic(collid) };
@@ -343,10 +350,17 @@ pub fn sift_parallel_check_build() {
     }
 }
 pub unsafe extern "C" fn sift_bgw_stamp_build(bw: *mut c_void) {
-    unsafe { pg::sift_crt_pg_stamp_worker(bw.cast(), pg_syms::sift_library_build()) };
+    unsafe {
+        let extra = &mut (*bw.cast::<sift_pg_sys::pg::BackgroundWorker>()).bgw_extra;
+        let dst = &mut extra[crate::maint::SIFT_BGW_BUILD_OFFSET..][..pg_syms::SIFT_DSM_CODE_ID_BYTES];
+        crate::crt::copy_cstr(dst, &sift_pg_base::cstr::cstr_lossy(pg_syms::sift_library_build()));
+    }
 }
 pub extern "C" fn sift_bgw_check_build() {
-    build_check_raise(unsafe { opt_cstr(pg::sift_crt_pg_worker_build()) }, pg_syms::SIFT_DSM_CODE_ID_BYTES - 1);
+    let off = crate::maint::SIFT_BGW_BUILD_OFFSET;
+    let build =
+        unsafe { sift_pg_sys::pg::MyBgworkerEntry.as_ref().and_then(|e| opt_cstr(e.bgw_extra.as_ptr().add(off))) };
+    build_check_raise(build, pg_syms::SIFT_DSM_CODE_ID_BYTES - 1);
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_build_guard as sift_build_guard_init;
 pub(crate) extern "C" fn sift_crt_census_stmt_begin() {

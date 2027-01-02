@@ -80,16 +80,32 @@ pub(crate) fn fsm_reuse_redo(record: &mut XLogReaderState) -> Result<(), SiftErr
         let len = ra_u0 as usize;
         let header = mem::offset_of!(CSiftXlStructReuse, blocks);
         if len <= header || len > mem::size_of::<CSiftXlStructReuse>() || (len - header) % 4 != 0 {
-            return pg::sift_crt_pg_invalid_reuse(ra_u0);
+            return Ok(sift_pg_base::pg::guard(|| {
+                if sift_pg_sys::pg::errstart(sift_pg_sys::pg::PANIC, ptr::null()) {
+                    let _ = sift_pg_sys::pg::errmsg_internal(
+                        c"sift structural reuse: invalid record length %u".as_ptr(),
+                        ra_u0 as u32,
+                    );
+                    sift_pg_sys::pg::errfinish(ptr::null(), 0, ptr::null());
+                }
+            })?);
         }
         if ra_ret == 0 {
             return Ok(());
         }
         let mut rec = <CSiftXlStructReuse as FromZeros>::new_zeroed();
         sift_pg_base::guard::copy_opt(ra_p1.cast::<u8>(), (&raw mut rec).cast::<u8>(), len);
-        let count = (len - header) / 4;
+        let (l, count) = (rec.locator, (len - header) / 4);
+        let loc = sift_pg_sys::pg::RelFileLocator { spcOid: l.spc_oid, dbOid: l.db_oid, relNumber: l.rel_number };
+        let (fork, mode) = (sift_pg_sys::pg::ForkNumber::MAIN_FORKNUM, sift_pg_sys::pg::RBM_NORMAL_NO_LOG);
         for &blk in &rec.blocks[..count] {
-            pg::sift_crt_pg_replay_reuse(crate::ffi_ptr(&raw const rec.locator), u64::from(blk))?;
+            sift_pg_base::pg::guard(|| {
+                let b = sift_pg_sys::pg::XLogReadBufferExtended(loc, fork, blk, mode, 0);
+                if b != 0 {
+                    sift_pg_sys::pg::LockBufferForCleanup(b);
+                    sift_pg_sys::pg::UnlockReleaseBuffer(b);
+                }
+            })?;
         }
         Ok(())
     }
