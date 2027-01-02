@@ -99,36 +99,34 @@ pg_safe_fns! {
         }
         if is_1b {
             let sz = usize::from(b0 >> 1);
-            return Some(crate::guard::opt_slice(p.add(1), sz - 1));
+            return Some(&crate::guard::opt_slice(p, sz)[1..]);
         }
         let hdr = ptr::read_unaligned(p.cast::<u32>());
         let sz = (hdr >> 2) as usize;
-        Some(crate::guard::opt_slice(p.add(4), sz - 4))
+        Some(&crate::guard::opt_slice(p, sz)[4..])
     };
     fn key_raw_bytes<'a>(g: &RsAggGenKeys, k: usize, v: &'a CSiftVec, r: u16) -> Option<&'a [u8]> => {
         let idx = usize::from(r);
         if v.ty() == SVEC_DATUM {
-            return key_datum_image(g, k, &*v.data_mut_ptr().cast::<[u8; size_of::<usize>()]>().add(idx));
+            return key_datum_image(g, k, &crate::guard::opt_slice(v.data_mut_ptr().cast::<[u8; size_of::<usize>()]>(), idx + 1)[idx]);
         }
         if v.ty() == SVEC_STRVIEW {
-            let sv = &*v.data_mut_ptr().cast::<CSiftStrView>().add(idx);
-            let bs = sv.as_bytes();
-            return Some(bs);
+            let sv = &crate::guard::opt_slice(v.data_mut_ptr().cast::<CSiftStrView>(), idx + 1)[idx];
+            return Some(sv.as_bytes());
         }
         if v.ty() == SVEC_DICT32 {
             let d = &*v.dict_ptr().cast::<CSiftGranuleDict>();
-            let c = ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(idx)) as usize;
-            let bytes = sift_pg_agg_exec::views::DictView::new(d).entry(c);
-            return Some(bytes);
+            let c = crate::guard::opt_slice(v.data_mut_ptr().cast::<u32>(), idx + 1)[idx] as usize;
+            return Some(sift_pg_agg_exec::views::DictView::new(d).entry(c));
         }
-        let sz = vec_cell_size(v.ty());
-        Some(crate::guard::opt_slice(v.data_mut_ptr().cast::<u8>().add(idx * sz as usize), sz as usize))
+        let sz = vec_cell_size(v.ty()) as usize;
+        Some(&crate::guard::opt_slice(v.data_mut_ptr().cast::<u8>(), (idx + 1) * sz)[idx * sz..])
     };
     fn key_native_code(g: &mut RsAggGenKeys, k: usize, v: &CSiftVec, r: u16, insert: bool) -> Result<u32, SiftError> => {
         let scale = if g.scale[k] == i32::from(SIFT_AGG_SCALE_DATUM) { i32::from(v.scale) } else { g.scale[k] };
         let vt = v.ty() as usize;
         let Some(bytes) = key_raw_bytes(g, k, v, r) else {
-            let d = ptr::read_unaligned(v.data_mut_ptr().cast::<usize>().add(usize::from(r)));
+            let d = crate::guard::opt_slice(v.data_mut_ptr().cast::<usize>(), usize::from(r) + 1)[usize::from(r)];
             let gk = g.key_mut(k)?;
             return if insert { gk.intern(d) } else { gk.find(d) };
         };
@@ -195,7 +193,7 @@ pg_safe_fns! {
             return Ok(g.nan_code[k]);
         }
         if v.ty() == SVEC_DICT32 {
-            let c = ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(usize::from(r))) as usize;
+            let c = crate::guard::opt_slice(v.data_mut_ptr().cast::<u32>(), usize::from(r) + 1)[usize::from(r)] as usize;
             if g.dict_seen[c] != g.epoch {
                 g.dict_code[c] = key_native_code(g, k, v, r, insert)?;
                 g.dict_seen[c] = g.epoch;
@@ -335,7 +333,7 @@ pg_safe_fns! {
                             continue;
                         }
                         let code = key_row_code(g, i, v, r, insert)?;
-                        g.codes[i].add(usize::from(r)).write(i64::from(code));
+                        crate::guard::opt_slice_mut(g.codes[i], usize::from(bs.n_raw))[usize::from(r)] = i64::from(code);
                         g.valid[i][usize::from(r) >> 6] |= 1u64 << (r & 63);
                     }
                 }
@@ -375,7 +373,7 @@ pg_safe_fns! {
             }
             return with_scratch(g.scratch_ctx(), || datum_numeric_nan_res().and_then(|d| g.key(ki)?.value_hash(d)));
         }
-        let code = *g.codes[ki].add(idx);
+        let code = crate::guard::opt_slice(g.codes[ki], idx + 1)[idx];
         if code != 0 {
             return rs_out(|| Ok(g.key(ki)?.table().code_hash(code as u32)));
         }
@@ -443,7 +441,7 @@ pg_safe_fns! {
                 let len = match key_raw_bytes(g, k, v, r as u16) {
                     Some(bytes) => bytes.len() as u64,
                     None => {
-                        let d = ptr::read_unaligned(v.data_mut_ptr().cast::<usize>().add(r as usize));
+                        let d = crate::guard::opt_slice(v.data_mut_ptr().cast::<usize>(), r as usize + 1)[r as usize];
                         toast_raw_size(d)? as u64
                     }
                 };

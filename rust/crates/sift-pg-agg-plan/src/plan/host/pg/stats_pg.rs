@@ -569,12 +569,9 @@ pg_direct!(pub(crate) lookup_index(oid: u64, att: i64) -> ApIndex => {
         | (u64::from(ix.indislive) << 3)
         | (u64::from(pg::heap_attisnull(tp, pg::Anum_pg_index_indpred as c_int, ptr::null_mut())) << 4)
         | (u64::from(pg::heap_attisnull(tp, pg::Anum_pg_index_indexprs as c_int, ptr::null_mut())) << 5);
-    let first = if ix.indnatts > 0 { i64::from(*ix.indkey.values.as_ptr()) } else { 0 };
-    let key = if att >= 1 && att <= i64::from(ix.indnatts) {
-        i64::from(*ix.indkey.values.as_ptr().add((att - 1) as usize))
-    } else {
-        0
-    };
+    let indkeys = sift_pg_base::guard::opt_slice(ix.indkey.values.as_ptr(), ix.indnatts.max(0) as usize);
+    let first = indkeys.first().map_or(0, |&v| i64::from(v));
+    let key = if att >= 1 { indkeys.get((att - 1) as usize).map_or(0, |&v| i64::from(v)) } else { 0 };
     let out = ApIndex {
         found: 1,
         flags,
@@ -617,8 +614,7 @@ pg_direct!(pub(crate) lookup_column_stats(oid: u64, att: i64, ty: u64) -> ApColu
             if !pg::get_attstatsslot(&raw mut sl, tp, kind, 0, pg::ATTSTATSSLOT_VALUES as c_int) {
                 continue;
             }
-            for i in 0..sl.nvalues {
-                let v = *sl.values.add(i as usize);
+            for &v in sift_pg_base::guard::opt_slice(sl.values, sl.nvalues.max(0) as usize) {
                 let f = if ty as u32 == FLOAT4OID { float4::wide(f32::from_bits(v as u32)) } else { f64::from_bits(v as u64) };
                 if f.is_nan() {
                     has_nan = true;
@@ -679,7 +675,9 @@ pg_direct!(pub(crate) variable_stats(root: Ptr, node: Ptr, kind: i64, initial: f
     if kind == 1 && !vd.statsTuple.is_null() {
         let mut sl = pg::AttStatsSlot::new_zeroed();
         if pg::get_attstatsslot(&raw mut sl, vd.statsTuple, pg::STATISTIC_KIND_DECHIST as c_int, 0, pg::ATTSTATSSLOT_NUMBERS as c_int) {
-            out.value = if sl.nnumbers > 0 { f64::from(*sl.numbers.add((sl.nnumbers - 1) as usize)) } else { initial };
+            out.value = sift_pg_base::guard::opt_slice(sl.numbers, sl.nnumbers.max(0) as usize)
+                .last()
+                .map_or(initial, |&v| f64::from(v));
             pg::free_attstatsslot(&raw mut sl);
         }
     } else if kind == 2 && !vd.statsTuple.is_null() {
@@ -727,8 +725,7 @@ pg_direct!(pub(crate) mcv_hit(root: NodeOpt<'_>, node: NodeOpt<'_>, rel: i64) ->
             if pg::get_attstatsslot(&raw mut sl, vd.statsTuple, pg::STATISTIC_KIND_MCV as c_int, 0, pg::ATTSTATSSLOT_VALUES as c_int) {
                 let mut fi = pg::FmgrInfo::new_zeroed();
                 pg::fmgr_info(pg::get_opcode(oe.opno), &raw mut fi);
-                for i in 0..sl.nvalues {
-                    let v = *sl.values.add(i as usize);
+                for &v in sift_pg_base::guard::opt_slice(sl.values, sl.nvalues.max(0) as usize) {
                     let (a, b) = if ol { (v, c.constvalue) } else { (c.constvalue, v) };
                     if pg::FunctionCall2Coll(&raw mut fi, oe.inputcollid, a, b) != 0 {
                         hit = true;
@@ -760,8 +757,7 @@ pg_direct!(pub(crate) variable_range(root: NodeOpt<'_>, node: NodeOpt<'_>, uniqu
             if !pg::get_attstatsslot(&raw mut sl, vd.statsTuple, kind, 0, pg::ATTSTATSSLOT_VALUES as c_int) {
                 continue;
             }
-            for i in 0..sl.nvalues {
-                let raw = *sl.values.add(i as usize);
+            for &raw in sift_pg_base::guard::opt_slice(sl.values, sl.nvalues.max(0) as usize) {
                 let x = if v.vartype == INT2OID {
                     i64::from(raw as i16)
                 } else if v.vartype == INT4OID || v.vartype == DATEOID {

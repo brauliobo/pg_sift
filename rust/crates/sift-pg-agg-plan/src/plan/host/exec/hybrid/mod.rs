@@ -116,7 +116,7 @@ impl ApStarExec {
         unsafe { sift_ap_hybrid_fields(self.state) }
     }
 }
-pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool, SiftError> {
+pub fn handle(a: &mut ApStarExec) -> Result<bool, SiftError> {
     if a.action != 4 {
         return Ok(false);
     }
@@ -127,18 +127,14 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let hp = a.hybrid_fields();
             if !a.input.is_null() {
                 let qcx = required_node::<pg_type::EState>(&a.context.cast())?.es_query_cxt();
-                let own = crate::plan::host::invoke::caught!(
-                    sift_rs_own,
-                    qcx.cast(),
-                    p1.cast(),
-                    crate::plan::hybrid::state::hyb_state_drop,
-                )?;
+                let own =
+                    invoke::caught!(sift_rs_own, qcx.cast(), p1.cast(), crate::plan::hybrid::state::hyb_state_drop,)?;
                 hp.rs.set(a.input.cast());
                 hp.rs_owned.set(own.cast());
             } else {
                 let cur = hp.rs_owned.get();
                 if !cur.is_null() {
-                    crate::plan::host::invoke::caught!(sift_rs_owned_drop, cur.cast())?;
+                    invoke::caught!(sift_rs_owned_drop, cur.cast())?;
                 }
                 hp.rs_owned.set(ptr::null_mut());
                 hp.rs.set(ptr::null_mut());
@@ -164,7 +160,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 ptr::null_mut()
             };
             let rid = pg::index_relation(a.value, 1)?;
-            *a = crate::plan::host::operations::ApStarExec::default().ptrs((ops, af)).with_u(&[rid]);
+            *a = ApStarExec::default().ptrs((ops, af)).with_u(&[rid]);
             Ok(true)
         }
         3 => {
@@ -179,22 +175,23 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let ec2 = pg::expr_context(es.cast())?;
             let mcx = (caught!(sift_mem_allocset_create, qcx.cast(), c"sift hybrid scan".as_ptr().cast_mut())?)
                 .cast::<PgNode>();
-            *a = crate::plan::host::operations::ApStarExec::default().ptrs((ec1, ec2, hs, mcx));
+            *a = ApStarExec::default().ptrs((ec1, ec2, hs, mcx));
             Ok(true)
         }
         4 => {
             let (sk, rt, nk, nrt) = build_scan_keys(p0.cast(), p1.cast(), p2.cast(), true)?;
-            *a = crate::plan::host::operations::ApStarExec::default()
+            *a = ApStarExec::default()
                 .ptrs((sk, rt))
                 .with_u(&[(nk as u32 as u64) | ((nrt as u32 as u64) << 32), struct_size(SZ_SCANKEYDATA)]);
             Ok(true)
         }
         5 => {
+            let idx = a.value as usize;
             let sk = unsafe {
                 if a.count != 0 {
-                    &*(*p1.cast::<pg_type::IndexRuntimeKeyInfo>().add(a.value as usize)).scan_key
+                    &*sift_pg_base::guard::opt_slice(p1.cast::<pg_type::IndexRuntimeKeyInfo>(), idx + 1)[idx].scan_key
                 } else {
-                    &*p1.cast::<pg_type::ScanKeyData>().add(a.value as usize)
+                    &sift_pg_base::guard::opt_slice(p1.cast::<pg_type::ScanKeyData>(), idx + 1)[idx]
                 }
             };
             let flags = sk.sk_flags as u32;
@@ -232,7 +229,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             } else {
                 true
             };
-            *a = crate::plan::host::operations::ApStarExec::default().with_u(&[u64::from(flags), sz, u64::from(ex)]);
+            *a = ApStarExec::default().with_u(&[u64::from(flags), sz, u64::from(ex)]);
             Ok(true)
         }
         6 => {
@@ -243,11 +240,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let arrlen_h = ty == 19 && lanes == 3 && (fl & 0x0004) == 0;
             let num_ok = if a.flags == 1700 && ty == 7 && lanes <= 1 {
                 let relid = u64::from(
-                    crate::plan::host::invoke::need(
-                        crate::plan::host::invoke::live!(a.input.cast::<pg_type::RelationData>()),
-                        "missing RelationData",
-                    )?
-                    .rd_id,
+                    invoke::need(invoke::live!(a.input.cast::<pg_type::RelationData>()), "missing RelationData")?.rd_id,
                 );
                 let ops = pg::store_ops(relid, false)?;
                 invoke::live!(ops.cast::<CSiftStoreOps>())
@@ -256,7 +249,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             } else {
                 false
             };
-            *a = crate::plan::host::operations::ApStarExec::default()
+            *a = ApStarExec::default()
                 .with_u(&[(fl & 0xFFFF) | (u64::from(arrlen_h) << 16) | (u64::from(num_ok) << 17), scale]);
             Ok(true)
         }
@@ -265,33 +258,33 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let eff_ty = if ty == 1043 { 25 } else { ty };
             caught!(key_value, eff_ty as u32, -1, a.flags as usize, p1.cast())?;
             if ty == 25 || ty == 1043 {
-                let cv = unsafe { &mut *a.input.cast::<ApColValue>() };
-                let dst = pg::context_alloc(a.context.cast(), u64::from(cv.len.max(1)))?;
                 unsafe {
-                    sift_pg_base::guard::copy_opt(crate::pg::u64_const::<u8>(cv.v), dst.cast::<u8>(), cv.len as usize)
-                };
-                cv.v = (dst) as usize as u64;
+                    let cv = &mut *a.input.cast::<ApColValue>();
+                    let dst = pg::context_alloc(a.context.cast(), u64::from(cv.len.max(1)))?;
+                    sift_pg_base::guard::copy_opt(crate::pg::u64_const::<u8>(cv.v), dst.cast::<u8>(), cv.len as usize);
+                    cv.v = dst as usize as u64;
+                }
             }
             Ok(true)
         }
-        8 if a.value != 0 => {
-            let aq = unsafe { &mut *a.context.cast::<sift_pg_base::abi::shared_types::CSiftArrQuery>() };
+        8 if a.value != 0 => unsafe {
+            let aq = &mut *a.context.cast::<sift_pg_base::abi::shared_types::CSiftArrQuery>();
             if a.value == 1 {
                 let (mut val, mut nu) = (0u64, false);
                 if u64::from(caught!(array_iterate, p1.cast(), (&raw mut val).cast(), (&raw mut nu).cast())?) == 0 {
                     a.action = 0;
                 } else if nu {
                     aq.has_null = true;
-                    *a = crate::plan::host::operations::ApStarExec::default().with_u(&[1]);
+                    *a = ApStarExec::default().with_u(&[1]);
                 } else {
-                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(a.slot.cast()) };
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(a.slot.cast());
                     let kd = u64::from(aq.kind);
                     let added = if kd == u64::from(SIFT_ARR_TEXT) {
                         let ta = pg::packed_bytes(val)?;
-                        u64::from(unsafe { sift_arr_query_add(p2.cast(), ta.data.cast(), ta.len as u32, 0, p3.cast()) })
+                        u64::from(sift_arr_query_add(p2.cast(), ta.data.cast(), ta.len as u32, 0, p3.cast()))
                     } else {
                         let iv = if kd == u64::from(SIFT_ARR_INT4) { val as i32 as i64 } else { val as i64 };
-                        u64::from(unsafe { sift_arr_query_add(p2.cast(), ptr::null_mut(), 0, iv as i64, p3.cast()) })
+                        u64::from(sift_arr_query_add(p2.cast(), ptr::null_mut(), 0, iv as i64, p3.cast()))
                     };
                     a.action = 1;
                     a.value = u64::from(added == 0);
@@ -303,20 +296,15 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                     let seen = pg::context_zero(a.output.cast(), n * 4)?;
                     aq.seen = seen.cast();
                 }
-                *a =
-                    crate::plan::host::operations::ApStarExec::default().with_u(&[n, hn, struct_size(SZ_SIFTARRQUERY)]);
+                *a = ApStarExec::default().with_u(&[n, hn, struct_size(SZ_SIFTARRQUERY)]);
             }
             Ok(true)
-        }
+        },
         9 if a.value == 0 => {
             let cx = hybrid_context(c"sift hybrid bound selectivity")?.as_ptr().cast::<PgNode>();
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
             let mk = |id: u64| -> Result<*mut PgNode, SiftError> { pg::make_or_copy(id, ptr::null_mut()) };
-            let q = mk(1)?; // Query
-            let glob = mk(39)?; // PlannerGlobal
-            let r = mk(35)?; // PlannerInfo
-            let jd = mk(40)?; // JoinDomain
-            let rte = mk(2)?; // RangeTblEntry
+            let (q, glob, r, jd, rte) = (mk(1)?, mk(39)?, mk(35)?, mk(40)?, mk(2)?);
             let jds = pg::list1(jd)?;
             let state = a.state.cast();
             let plan = required_node::<pg_type::PlanState>(&state)?;
@@ -333,11 +321,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 join_domains = jds.cast()
             );
             let relid = u64::from(
-                crate::plan::host::invoke::need(
-                    crate::plan::host::invoke::live!(a.input.cast::<pg_type::RelationData>()),
-                    "missing RelationData",
-                )?
-                .rd_id,
+                invoke::need(invoke::live!(a.input.cast::<pg_type::RelationData>()), "missing RelationData")?.rd_id,
             );
             set_fields!(
                 rte,
@@ -358,20 +342,19 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 })
             }?;
             let cl_cp = pg::make_or_copy(0, a.context.cast())?;
-            let est = crate::plan::host::invoke::caught!(estimate_expression_value, r.cast(), cl_cp.cast())
-                .map(|p| p.cast())?;
+            let est = invoke::caught!(estimate_expression_value, r.cast(), cl_cp.cast()).map(|p| p.cast())?;
             let sel = pg::clauselist_selectivity(r.cast(), est, 1, 0, ptr::null_mut())?;
             drop(_mcxt);
             pg::delete_context(cx.cast())?;
             a.rows = sel;
             Ok(true)
         }
-        9 if a.value == 1 => {
+        9 if a.value == 1 => unsafe {
             let hp = a.hybrid_fields();
             let par = hp.par.as_ptr();
             let es = child!(&a.state.cast(), PlanState, state).as_ptr();
             let dsa = required_node::<pg_type::EState>(&es)?.es_query_dsa().cast::<PgNode>();
-            let par = unsafe { &mut *par.cast::<sift_pg_bm25::parallel::CSiftPar>() };
+            let par = &mut *par.cast::<sift_pg_bm25::parallel::CSiftPar>();
             if a.flags == 3 {
                 par.sh = p2.cast();
                 par.area = dsa.cast();
@@ -380,37 +363,30 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 let nblk = (caught!(sift_vis_nblocks, p3.cast())?) as u64;
                 let nsb = (nblk + sbp - 1) / sbp;
                 let tmp = hybrid_context(c"sift hybrid par dir")?.as_ptr().cast::<PgNode>();
-                let (ist, blob, _mcxt) = unsafe {
-                    let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
-                    let ist = crate::plan::host::invoke::caught!(sift_state_open, a.slot.cast(), tmp.cast())?;
-                    let dir = (*ist.cast::<sift_pg_bm25::dispatch::eval::CSiftIndexState>()).dir;
-                    let b = sift_dir_export(&*dir.cast(), &*tmp.cast())?;
-                    (ist, b, mcxt)
-                };
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
+                let ist = invoke::caught!(sift_state_open, a.slot.cast(), tmp.cast())?;
+                let dir = (*ist.cast::<sift_pg_bm25::dispatch::eval::CSiftIndexState>()).dir;
+                let blob = sift_dir_export(&*dir.cast(), &*tmp.cast())?;
                 let sh_p = if a.flags == 2 { par.sh } else { p2.cast() };
                 par.sh = sh_p;
                 par.area = dsa.cast();
-                let nw = crate::plan::host::invoke::need(
-                    crate::plan::host::invoke::live!(a.input.cast::<pg_type::ParallelContext>()),
-                    "missing ParallelContext",
-                )?
-                .nworkers;
-                unsafe {
-                    pg_try_call(|| {
-                        if a.flags == 2 {
-                            sift_par_reinit(sh_p.cast(), dsa.cast(), nw as i32, nsb as u32);
-                        } else {
-                            sift_par_init(sh_p.cast(), nw as i32, nsb as u32);
-                        }
-                        sift_par_set_bind(sh_p.cast(), dsa.cast(), blob.as_ptr().cast(), blob.len());
-                        sift_state_close(ist.cast());
-                    })
-                }?;
+                let nw =
+                    invoke::need(invoke::live!(a.input.cast::<pg_type::ParallelContext>()), "missing ParallelContext")?
+                        .nworkers;
+                pg_try_call(|| {
+                    if a.flags == 2 {
+                        sift_par_reinit(sh_p.cast(), dsa.cast(), nw as i32, nsb as u32);
+                    } else {
+                        sift_par_init(sh_p.cast(), nw as i32, nsb as u32);
+                    }
+                    sift_par_set_bind(sh_p.cast(), dsa.cast(), blob.as_ptr().cast(), blob.len());
+                    sift_state_close(ist.cast());
+                })?;
                 drop(_mcxt);
                 pg::delete_context(tmp.cast())?;
             }
             Ok(true)
-        }
+        },
         9 if a.value == 2 && a.flags != 0 => {
             let es = child!(&a.state.cast(), PlanState, state).as_ptr();
             let dsa = required_node::<pg_type::EState>(&es)?.es_query_dsa().cast::<PgNode>();
@@ -427,11 +403,11 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             }
             Ok(true)
         }
-        9 if a.value == 3 => {
+        9 if a.value == 3 => unsafe {
             let hp = a.hybrid_fields();
             let (owner, eng) = (hp.owner.as_ptr(), hp.eng.as_ptr());
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(a.slot.cast()) };
-            crate::plan::host::invoke::caught!(
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(a.slot.cast());
+            invoke::caught!(
                 sift_agg_par_launched,
                 owner.cast(),
                 a.slot.cast(),
@@ -443,7 +419,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 let ptm = required_node::<pg_type::ExprContext>(&ec.cast())?.ecxt_per_tuple_memory();
                 let es = child!(&a.state.cast(), PlanState, state).as_ptr();
                 let snap = required_node::<pg_type::EState>(&es.cast())?.es_snapshot();
-                crate::plan::host::invoke::caught!(
+                invoke::caught!(
                     sift_agg_par_engine_make,
                     eng.cast(),
                     a.plan.cast(),
@@ -455,17 +431,14 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                     ptr::null_mut(),
                     snap.cast(),
                 )?;
-                unsafe {
-                    let eng_ref = &mut *eng.cast::<sift_pg_agg_exec::abi::par::CSiftAggParEngine>();
-                    core::ptr::from_mut(&mut eng_ref.scan_morsel).cast::<*mut PgNode>().write(s1_cb(27).as_ptr());
-                    eng_ref.scan_unmatched = None;
-                }
-                run = crate::plan::host::invoke::caught!(sift_agg_par_run_new, p1.cast(), eng.cast(), ptr::null_mut())?
-                    .cast();
+                let eng_ref = &mut *eng.cast::<sift_pg_agg_exec::abi::par::CSiftAggParEngine>();
+                core::ptr::from_mut(&mut eng_ref.scan_morsel).cast::<*mut PgNode>().write(s1_cb(27).as_ptr());
+                eng_ref.scan_unmatched = None;
+                run = invoke::caught!(sift_agg_par_run_new, p1.cast(), eng.cast(), ptr::null_mut())?.cast();
             }
             a.output = run;
             Ok(false)
-        }
+        },
         _ => return tail::handle_part(a),
     }
 }

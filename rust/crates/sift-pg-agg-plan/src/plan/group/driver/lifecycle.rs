@@ -88,8 +88,8 @@ pub fn group_new_run<'pg>(
         }
         grp.stride = (naggs.max(1) * size_of::<Acc>()) as u32;
         grp.fold = sift_agg_spec_fold_set(sp);
-        for (j, call) in sp.calls[..naggs].iter().enumerate() {
-            grp.may_overflow |= group_call_may_overflow(sp.calls.as_ptr().add(j).cast());
+        for call in &sp.calls[..naggs] {
+            grp.may_overflow |= group_call_may_overflow(core::ptr::from_ref(call).cast());
             grp.merge_raises |= merge_may_raise(call.kind, call.arg.typid, exact_float());
         }
         let all = all_keys_mask(sp.keys.count());

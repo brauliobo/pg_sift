@@ -285,7 +285,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
         3 if a.kind == 1 => {
             // SAFETY: `a.context` holds the unaligned input tuple and `a.object` is a live Relation.
             unsafe {
-                let in_u = |i: usize| -> u64 { core::ptr::read_unaligned(a.context.cast::<u64>().add(i)) };
+                let in_u = |i: usize| -> u64 { guard::opt_slice(a.context.cast::<u64>(), i + 1)[i] };
                 let relation_attr = inspect::relation_attr(sift_pg_base::pg::planner::live(a.object)?, in_u(2) as i64);
                 let ti = pg::type_layout(relation_attr.ty as u32)?;
                 let (attlen, byval, align) = (ti.len, ti.byval != 0, ti.align as u8);

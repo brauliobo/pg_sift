@@ -317,7 +317,7 @@ pub extern "C" fn sift_un_setup(
                     ofr.arg3 = (&raw const it) as *mut PgNode;
                     ofr.arg4 = pin.as_ptr() as *mut PgNode;
                     opt_slice_mut(em.pg, nd)[k] = ofr.execute()?.arg0.cast();
-                    crate::hooks::sift_vx_out_init(em.pgout.cast::<CSiftVxOut>().add(k), cur_cx);
+                    crate::hooks::sift_vx_out_init(&mut opt_slice_mut::<CSiftVxOut>(em.pgout.cast(), nd)[k], cur_cx);
                 } else {
                     let ar = &mut opt_slice_mut::<CSiftUnArith>(em.arith.cast(), nd)[k];
                     ar.nin = d.ncond + 1;
@@ -358,7 +358,7 @@ pub extern "C" fn sift_un_setup(
                 mcxt_alloc_aligned(None, VEC_LEN * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.as_ptr().cast();
             opt_slice_mut(em.out_valid, ns)[s] =
                 mcxt_alloc(None, SIFT_VEC_WORDS * size_of::<u64>(), true)?.as_ptr().cast();
-            opt_slice_mut(em.out, ns)[s] = em.outv.add(s);
+            opt_slice_mut(em.out, ns)[s] = ptr::from_mut(&mut opt_slice_mut(em.outv, ns)[s]);
         }
         Ok(())
     );

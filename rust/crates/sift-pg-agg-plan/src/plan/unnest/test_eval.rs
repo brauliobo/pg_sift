@@ -581,7 +581,7 @@ pub extern "C" fn sift_agg_row_tests_eval_mask(
             }
             let xt = &x.test[k];
             let (st_in, src_lay) = {
-                let si = &*input.add(xt.stream as usize);
+                let si = &crate::guard::opt_slice(input, xt.stream as usize + 1)[xt.stream as usize];
                 (si, &*si.lay)
             };
             let np_plus1 = (src_lay.n_parents as usize) + 1;
@@ -596,8 +596,8 @@ pub extern "C" fn sift_agg_row_tests_eval_mask(
                 offsets: offsets.as_ptr(),
             };
             let words = lay.n_parents.div_ceil(64) as usize;
-            let yes_k = &mut (&mut *yes.add(k))[..words];
-            let known_k = &mut (&mut *known.add(k))[..words];
+            let yes_k = &mut crate::guard::opt_slice_mut(yes, ntests)[k][..words];
+            let known_k = &mut crate::guard::opt_slice_mut(known, ntests)[k][..words];
             let parents = (!rows.is_null()).then(|| crate::guard::opt_slice(rows, words));
             let valid = (!st_in.doc_valid.is_null()).then(|| crate::guard::opt_slice(st_in.doc_valid, words));
             if lo == hi {
@@ -608,8 +608,9 @@ pub extern "C" fn sift_agg_row_tests_eval_mask(
             let stream_elem = if xt.stream == 0 { &x.elem } else { &x.streams[(xt.stream - 1) as usize] };
             let stream_ncols = stream_elem.ncols.max(0) as usize;
             let mut ev = [CSiftVec::default(); SIFT_AGG_XELEM_COLS];
+            let ev_in = crate::guard::opt_slice(st_in.ev, stream_ncols);
             for (e, dst) in ev.iter_mut().enumerate().take(stream_ncols) {
-                let mut parts = (*st_in.ev.add(e)).parts();
+                let mut parts = ev_in[e].parts();
                 if !parts.data.is_null() {
                     let w = sift_gather_width(parts.r#type);
                     parts.data = parts.data.byte_add((base as usize) * w);
@@ -626,11 +627,10 @@ pub extern "C" fn sift_agg_row_tests_eval_mask(
                 par_of = xt.stream;
             }
             let mut outer_cols = [None; SIFT_AGG_XCMPS];
+            let outer_s = crate::guard::opt_slice(outer, ntests * SIFT_AGG_XCMPS);
             for (c, dst) in outer_cols.iter_mut().enumerate().take(xt.ncmps.max(0) as usize) {
-                *dst = {
-                    let idx = *outer.add(k * SIFT_AGG_XCMPS + c);
-                    PgRef::from_raw(col.add(idx as usize))
-                };
+                let idx = outer_s[k * SIFT_AGG_XCMPS + c] as usize;
+                *dst = PgRef::from_raw(ptr::from_ref(&crate::guard::opt_slice(col, idx + 1)[idx]));
             }
             for i in 0..t.ee[k].len() {
                 t.eval_part(k, i, PgRef::from_raw(ev.as_ptr()), &outer_cols, PgRef::from_raw(col), None, lo, hi)?;
@@ -675,9 +675,10 @@ pub extern "C" fn sift_agg_row_test_one(
         let xt = &(*t.x).test[k];
         t.scratch.reserve(nel as usize);
         let mut outer_cols = [None; SIFT_AGG_XCMPS];
-        let outer = outer.as_ptr().cast_const();
-        for (c, dst) in outer_cols.iter_mut().enumerate().take(xt.ncmps.max(0) as usize) {
-            *dst = PgRef::from_raw(outer.add(c));
+        let ncmps = xt.ncmps.max(0) as usize;
+        let outer_s = crate::guard::opt_slice(outer.as_ptr().cast_const(), ncmps);
+        for (c, dst) in outer_cols.iter_mut().enumerate().take(ncmps) {
+            *dst = PgRef::from_raw(ptr::from_ref(&outer_s[c]));
         }
         let late = crate::guard::opt_slice(late.as_ptr().cast_const(), nel as usize);
         let flags: Vec<_> = late.iter().map(|p| !p.is_null()).collect();

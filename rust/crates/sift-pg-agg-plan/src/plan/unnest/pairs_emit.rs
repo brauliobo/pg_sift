@@ -85,14 +85,14 @@ pub fn emit_pg_pairs_inner(em: &CSiftUnEmit, k: c_int) -> PlanResult<()> {
         for c in 0..nin as usize {
             inp[c] = opt_slice(em.out, nslots)[slots[c] as usize].as_ref();
         }
-        let pgout = em.pgout.cast::<CSiftVxOut>().add(k as usize);
+        let pgout = &mut crate::guard::opt_slice_mut::<CSiftVxOut>(em.pgout.cast(), nd)[k as usize];
         pgexpr_eval(
             PgRef::from_raw(pg.cast()).ok_or_else(|| SiftError::invariant("missing unnest expression"))?,
             &inp,
             &*em.obs,
-            Some(&mut *pgout),
+            Some(pgout),
         )?;
-        crate::guard::opt_slice_mut(em.out, nslots)[(em.ncols + em.nel + k) as usize] = &raw mut (*pgout).vec;
+        crate::guard::opt_slice_mut(em.out, nslots)[(em.ncols + em.nel + k) as usize] = &raw mut pgout.vec;
         Ok(())
     }
 }
@@ -185,7 +185,7 @@ pub extern "C" fn sift_un_emit_cells(
                     out[s].as_ptr().as_mut(),
                     out_valid[s].as_ptr().cast::<[_; _]>().as_mut(),
                     sift_pg_base::pg::borrow::PgRef::from_raw(out_data[s].as_ptr().cast()),
-                    ev.add(c).as_ref(),
+                    opt_slice(ev, c + 1).get(c),
                     opt_slice(em.eidx, sift_pg_agg_exec::gather::gather_len(m)?),
                     m,
                 )?;

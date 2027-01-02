@@ -132,7 +132,10 @@ impl ApHugeBytes {
 }
 #[inline]
 fn fc_set_arg(fc: FunctionCallInfo, idx: usize, val: u64, isnull: bool) {
-    unsafe { (*fc).args.as_mut_ptr().add(idx).write(NullableDatum { value: val as usize, isnull }) }
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut((*fc).args.as_mut_ptr(), idx + 1)[idx] =
+            NullableDatum { value: val as usize, isnull };
+    }
 }
 fn gen_init_fn(
     fnid: u64,
@@ -483,10 +486,10 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 let (col, vec) = { (&*a.aggregate.cast::<CAggGenCol>(), &*a.context.cast::<CSiftVec>()) };
                 let row = a.final_fn as u16;
                 let idx = usize::from(row);
-                let mask = 1u64 << (idx & 63);
+                let (word, mask) = (idx >> 6, 1u64 << (idx & 63));
                 let valid = vec.all_valid
                     || (!vec.valid_mut_ptr().is_null()
-                        && vec.valid_mut_ptr().add(idx >> 6).read_unaligned() & mask != 0);
+                        && sift_pg_base::guard::opt_slice(vec.valid_mut_ptr(), word + 1)[word] & mask != 0);
                 let (d, nl) = if valid {
                     let value = match vec.ty() {
                         SVEC_F64 | SVEC_NUM128 | SVEC_DICT32 | SVEC_DATUM => {
@@ -496,7 +499,9 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                         _ => integer_datum(vec.int_at(idx), col.typid, col.scale)?,
                     };
                     (value as u64, false)
-                } else if !vec.nan_ptr().is_null() && vec.nan_ptr().add(idx >> 6).read_unaligned() & mask != 0 {
+                } else if !vec.nan_ptr().is_null()
+                    && sift_pg_base::guard::opt_slice(vec.nan_ptr(), word + 1)[word] & mask != 0
+                {
                     (invoke::caught!(sift_col_nan_numeric)? as u64, false)
                 } else {
                     (0, true)

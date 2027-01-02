@@ -118,9 +118,9 @@ pub(crate) fn initialize<'pg>(
     unsafe { sift_pg_base::pg::planner::live(ptr::addr_of_mut!(lz.rd.shape)) }
 }
 pub(crate) fn close(lz: NodeOpt<'_>) -> Result<(), SiftError> {
-    let lz = unsafe { &*lz.as_ptr().cast::<LazyScan>() };
-    let cx = lz.cx;
     unsafe {
+        let lz = &*lz.as_ptr().cast::<LazyScan>();
+        let cx = lz.cx;
         pg_try_call(|| {
             for scan in [lz.iscan, lz.range_iscan] {
                 if !scan.is_null() {
@@ -143,27 +143,30 @@ pub(crate) fn close(lz: NodeOpt<'_>) -> Result<(), SiftError> {
     }
 }
 pub(crate) fn rescan(lz: NodeOpt<'_>, keys: NodeOpt<'_>, count: u64, range: i64) -> Result<(), SiftError> {
-    let lz = unsafe { &mut *lz.as_ptr().cast::<LazyScan>() };
-    let mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(lz.cx.cast()) };
-    let sc = if range != 0 { &mut lz.range_iscan } else { &mut lz.iscan };
-    if sc.is_null() {
-        *sc = inlines::sift_index_beginscan(lz.heap.cast(), lz.index.cast(), lz.snapshot.cast(), count as i64)?.cast();
-        pg::index_scan_set_instrument_raw((*sc).cast(), lz.iss_ps.cast());
-    }
-    invoke::caught!(index_rescan, sc.cast(), keys.as_ptr().cast(), count as i32, ptr::null_mut(), 0)?;
-    drop(mcxt);
-    for ps in [lz.iss_ps, lz.limit_ps] {
-        if !ps.is_null() {
-            let ins = required_node::<pg_type::PlanState>(&ps.cast())?.instrument();
-            if !ins.is_null() {
-                unsafe { sift_pg_sys::version::instr_bump_loops(ins) };
+    unsafe {
+        let lz = &mut *lz.as_ptr().cast::<LazyScan>();
+        let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(lz.cx.cast());
+        let sc = if range != 0 { &mut lz.range_iscan } else { &mut lz.iscan };
+        if sc.is_null() {
+            *sc = inlines::sift_index_beginscan(lz.heap.cast(), lz.index.cast(), lz.snapshot.cast(), count as i64)?
+                .cast();
+            pg::index_scan_set_instrument_raw((*sc).cast(), lz.iss_ps.cast());
+        }
+        invoke::caught!(index_rescan, sc.cast(), keys.as_ptr().cast(), count as i32, ptr::null_mut(), 0)?;
+        drop(mcxt);
+        for ps in [lz.iss_ps, lz.limit_ps] {
+            if !ps.is_null() {
+                let ins = required_node::<pg_type::PlanState>(&ps.cast())?.instrument();
+                if !ins.is_null() {
+                    sift_pg_sys::version::instr_bump_loops(ins);
+                }
             }
         }
+        if !lz.best_slot.is_null() {
+            pg::clear_tuple(lz.best_slot.cast())?;
+        }
+        Ok(())
     }
-    if !lz.best_slot.is_null() {
-        pg::clear_tuple(lz.best_slot.cast())?;
-    }
-    Ok(())
 }
 pub(crate) fn next_slot(lz: NodeOpt<'_>, range: u64, direction: u64) -> Result<u64, SiftError> {
     unsafe {
@@ -268,25 +271,25 @@ pub(crate) fn first_row<'pg>(
     first: NodeOpt<'pg>,
     quals: NodeOpt<'_>,
 ) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
-    let first = unsafe { &mut *first.as_ptr().cast::<FirstRow>() };
-    let ps = first.ps.cast::<PgNode>();
-    let hp = first.heap.cast::<PgNode>();
-    let es = child!(&ps, PlanState, state).as_ptr();
-    let estate = required_node::<pg_type::EState>(&es)?;
-    let qcx = estate.es_query_cxt();
-    let snap = estate.es_snapshot();
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast()) };
-    if first.qual.is_null() {
-        first.qual = invoke::caught!(ExecInitQual, quals.as_ptr().cast(), ps.cast())?.cast();
+    unsafe {
+        let first = &mut *first.as_ptr().cast::<FirstRow>();
+        let ps = first.ps.cast::<PgNode>();
+        let hp = first.heap.cast::<PgNode>();
+        let es = child!(&ps, PlanState, state).as_ptr();
+        let estate = required_node::<pg_type::EState>(&es)?;
+        let qcx = estate.es_query_cxt();
+        let snap = estate.es_snapshot();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
+        if first.qual.is_null() {
+            first.qual = invoke::caught!(ExecInitQual, quals.as_ptr().cast(), ps.cast())?.cast();
+        }
+        let ec = pg::expr_context(es.cast())?;
+        let s1 = pg::table_slot(hp.cast())?;
+        let s2a =
+            pg::single_slot(inspect::relation_desc(sift_pg_base::pg::planner::live(hp)?).as_ptr().cast::<PgNode>(), 0)?;
+        let scan = pg::table_beginscan_raw(hp.cast(), snap.cast(), 0, ptr::null_mut())?;
+        Ok((PgRef::from_raw(ec), PgRef::from_raw(s1), PgRef::from_raw(s2a), PgRef::from_raw(scan.cast())))
     }
-    let ec = pg::expr_context(es.cast())?;
-    let s1 = pg::table_slot(hp.cast())?;
-    let s2a = pg::single_slot(
-        inspect::relation_desc(unsafe { sift_pg_base::pg::planner::live(hp)? }).as_ptr().cast::<PgNode>(),
-        0,
-    )?;
-    let scan = pg::table_beginscan_raw(hp.cast(), snap.cast(), 0, ptr::null_mut())?;
-    Ok(unsafe { (PgRef::from_raw(ec), PgRef::from_raw(s1), PgRef::from_raw(s2a), PgRef::from_raw(scan.cast())) })
 }
 pub(crate) fn bind_pipe(
     pipe: NodeOpt<'_>,
@@ -306,6 +309,7 @@ pub(crate) fn bind_pipe(
 }
 pub(crate) fn strategy(relation: NodeOpt<'_>, operator: u64, index: u64) -> Result<u64, SiftError> {
     let rel = relation.as_ptr().cast::<pg_type::RelationData>();
-    let opf = unsafe { u64::from(*(*rel).rd_opfamily.add(index as usize)) };
+    let idx = index as usize;
+    let opf = unsafe { u64::from(sift_pg_base::guard::opt_slice((*rel).rd_opfamily, idx + 1)[idx]) };
     pg::operator_strategy(operator, opf)
 }

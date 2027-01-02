@@ -316,7 +316,11 @@ pub fn set_arm_gate(
 ) -> Result<(), SiftError> {
     // SAFETY: `arms` has at least `index + 1` elements and `context` is a live PG memory context.
     unsafe {
-        let ar = &mut *arms.as_ptr().cast::<sift_pg_agg_exec::abi::spec::CSiftAggScanArm>().add(index as usize);
+        let idx = index as usize;
+        let ar = &mut sift_pg_base::guard::opt_slice_mut::<sift_pg_agg_exec::abi::spec::CSiftAggScanArm>(
+            arms.as_ptr().cast(),
+            idx + 1,
+        )[idx];
         ar.gate = ptr::null();
         if !clause.as_ptr().is_null() {
             let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;

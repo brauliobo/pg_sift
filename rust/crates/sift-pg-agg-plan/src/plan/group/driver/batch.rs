@@ -58,7 +58,7 @@ pg_safe_fns! {
             };
             let old_cap = grp.code_cap as usize;
             if n > old_cap {
-                grp.code_epoch.add(old_cap).write_bytes(0, n - old_cap);
+                sift_pg_base::guard::opt_slice_mut(grp.code_epoch, n)[old_cap..].fill(0);
             }
             grp.code_cap = new_cap;
         }
@@ -66,12 +66,12 @@ pg_safe_fns! {
             sift_pg_base::guard::opt_slice_mut(grp.code_epoch, grp.code_cap as usize).fill(0);
         }
         grp.code_epoch_cur = new_epoch;
-        let codes = kv.data_mut_ptr().cast::<u32>();
+        let codes = crate::guard::opt_slice(kv.data_mut_ptr().cast::<u32>(), usize::from(kv.len()));
         let epochs = sift_pg_base::guard::opt_slice_mut(grp.code_epoch, ncodes as usize);
-        let slots = grp.code_slots;
+        let slots = sift_pg_base::guard::opt_slice_mut(grp.code_slots, ncodes as usize);
         for k in 0..n as usize {
             let row = grp.sel[k] as usize;
-            let c = if vec_valid_at(kv, row) { core::ptr::read_unaligned(codes.add(row)) } else { d.n };
+            let c = if vec_valid_at(kv, row) { codes[row] } else { d.n };
             let ci = c as usize;
             if epochs[ci] != new_epoch {
                 let null = c == d.n;
@@ -96,10 +96,10 @@ pg_safe_fns! {
                         &mut false,
                     )
                 })?;
-                slots.add(ci).write(CAggCodeSlot { slot, hash });
+                slots[ci] = CAggCodeSlot { slot, hash };
                 epochs[ci] = new_epoch;
             }
-            let cs = &*slots.add(ci);
+            let cs = &slots[ci];
             grp.slots[k] = cs.slot;
             grp.hash[k] = cs.hash;
         }

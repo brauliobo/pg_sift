@@ -174,7 +174,8 @@ pub fn star_keys<'pg>(
         pg::alloc(((no + 3 * np).max(1) * size_of::<pg_type::ScanKeyData>()) as u64)?.cast::<pg_type::ScanKeyData>();
     // SAFETY: `out`, `rel`, `dm`, `xd`, and `ps` hold valid PG scan-key buffers and dimension arrays.
     unsafe {
-        sift_pg_base::guard::copy_opt(keys.as_ptr(), out, no);
+        let outs = sift_pg_base::guard::opt_slice_mut(out, (no + 3 * np).max(1));
+        outs[..no].copy_from_slice(keys);
         let mut fl = ptr::null_mut::<PgNode>();
         let indnatts = invoke::need(rel.index(), "star keys require an index")?.columns as i64;
         let index = &*ptr::from_ref(rel).cast::<pg_type::RelationData>();
@@ -209,7 +210,7 @@ pub fn star_keys<'pg>(
                     let op_code = opcode(operator)? as u32;
                     invoke::caught!(
                         ScanKeyEntryInitialize,
-                        out.add(no).cast(),
+                        ptr::from_mut(&mut outs[no]).cast(),
                         0,
                         at as i16,
                         strategy as u16,
@@ -224,20 +225,22 @@ pub fn star_keys<'pg>(
             if in_ok {
                 let nks = ps[i].nkeys as usize;
                 let vl = pg::alloc((nks.max(1) * 8) as u64)?.cast::<u64>();
+                let vls = sift_pg_base::guard::opt_slice_mut(vl, nks);
                 let nat = if !ii { datum::type_native(ty as u32)? } else { false };
                 for j in 0..nks {
-                    let d = if ii {
-                        sift_abi::datum::from_int(ty as u32, *ps[i].keys.add(j)) as u64
+                    vls[j] = if ii {
+                        sift_abi::datum::from_int(ty as u32, sift_pg_base::guard::opt_slice(ps[i].keys, nks)[j]) as u64
                     } else {
-                        let row = *ps[i].rows.add(j) as usize;
-                        let value = dim.arena.add(*dim.col[ki].add(row) as usize);
+                        let row = sift_pg_base::guard::opt_slice(ps[i].rows, nks)[j] as usize;
+                        let off = sift_pg_base::guard::opt_slice(dim.col[ki], row + 1)[row] as usize;
+                        let value = dim.arena.add(off);
                         if nat {
-                            invoke::caught!(cstring_to_text_with_len, value, *dim.len[ki].add(row) as i32)? as u64
+                            let len = sift_pg_base::guard::opt_slice(dim.len[ki], row + 1)[row] as i32;
+                            invoke::caught!(cstring_to_text_with_len, value, len)? as u64
                         } else {
                             value as u64
                         }
                     };
-                    *vl.add(j) = d;
                 }
                 let ti = pg::type_layout(ty as u32)?;
                 let ca = pg::construct_array(
@@ -251,7 +254,7 @@ pub fn star_keys<'pg>(
                 let op_code = opcode(eq)? as u32;
                 invoke::caught!(
                     ScanKeyEntryInitialize,
-                    out.add(no).cast(),
+                    ptr::from_mut(&mut outs[no]).cast(),
                     0x0020,
                     at as i16,
                     3,

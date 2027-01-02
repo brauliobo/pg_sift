@@ -25,8 +25,10 @@ pub extern "C" fn sift_ca_shape_merge(
             let g = (&*sh).ctx as *mut CSiftAggGroup;
             let group = &*g;
             let spec = &*group.spec;
+            let dst = opt_slice_mut::<Acc>(dst_ext.cast(), spec.calls.len());
+            let src = opt_slice::<Acc>(src_ext.cast(), spec.calls.len());
             for (j, call) in spec.calls.iter().enumerate() {
-                group_merge_acc_run(&mut *g, call, &mut *dst_ext.cast::<Acc>().add(j), &*src_ext.cast::<Acc>().add(j))?;
+                group_merge_acc_run(&mut *g, call, &mut dst[j], &src[j])?;
             }
             Ok(())
         });

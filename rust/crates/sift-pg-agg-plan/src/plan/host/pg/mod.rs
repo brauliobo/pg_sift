@@ -193,17 +193,17 @@ pub(crate) fn bms_copy(set: Ptr) -> Result<Ptr, SiftError> {
 pg_nothrow!(pub(crate) bms_free(set: Ptr) -> Ptr => { if !set.is_null() { externs::bms_free(set.cast()); } set });
 pg_direct!(pub(crate) make_bitmap(values: Ptr, count: u64) -> Ptr => {
     let mut out = ptr::null_mut();
-    for k in 0..count as usize { out = server::bms_add_member(out, ptr::read_unaligned(values.cast::<u64>().add(k)) as c_int); }
+    for &v in sift_pg_base::guard::opt_slice(values.cast::<u64>(), count as usize) { out = server::bms_add_member(out, v as c_int); }
     out.cast()
 });
 pg_direct!(pub(crate) make_list(values: Ptr, count: u64) -> Ptr => {
     let mut out = ptr::null_mut();
-    for k in 0..count as usize { out = server::lappend(out, (ptr::read_unaligned(values.cast::<u64>().add(k)) as usize as Ptr).cast()); }
+    for &v in sift_pg_base::guard::opt_slice(values.cast::<u64>(), count as usize) { out = server::lappend(out, (v as usize as Ptr).cast()); }
     out.cast()
 });
 pg_direct!(pub(crate) make_ints(values: Ptr, count: u64) -> Ptr => {
     let mut out = ptr::null_mut();
-    for k in 0..count as usize { out = server::lappend_int(out, ptr::read_unaligned(values.cast::<u64>().add(k)) as c_int); }
+    for &v in sift_pg_base::guard::opt_slice(values.cast::<u64>(), count as usize) { out = server::lappend_int(out, v as c_int); }
     out.cast()
 });
 pg_call!(resize, sift_ap_resize, (value: Ptr, bytes: u64), Ptr);
@@ -220,12 +220,12 @@ pub(crate) fn duplicate_n(value: ConstPtr, bytes: u64) -> Result<Ptr, SiftError>
     let (max, src) = (bytes as usize, value.cast::<u8>());
     // SAFETY: `src` is readable up to the first NUL or `max` bytes and `cp` has `len + 1` writable bytes.
     unsafe {
-        let len = (0..max).find(|&i| *src.add(i) == 0).unwrap_or(max);
+        let src_s = sift_pg_base::guard::opt_slice(src, max);
+        let len = src_s.iter().position(|&b| b == 0).unwrap_or(max);
         let cp = mcxt::pg_alloc_cur(len + 1, false)?;
-        if len > 0 {
-            sift_pg_base::guard::copy_opt(src, cp, len);
-        }
-        *cp.add(len) = 0;
+        let dst = sift_pg_base::guard::opt_slice_mut(cp, len + 1);
+        dst[..len].copy_from_slice(&src_s[..len]);
+        dst[len] = 0;
         Ok(cp.cast())
     }
 }

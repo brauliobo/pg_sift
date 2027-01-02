@@ -348,12 +348,16 @@ fn set_member_slot(lp: &SiftAggLateProbe, econtext: Option<PgRef<'_, PgExprConte
         let slot = lp.member;
         pg::clear_tuple(slot.cast())?;
         let i = usize::from(key.is_some());
+        let (vals, nulls) = (
+            crate::guard::opt_slice_mut((*slot).tts_values, i + 1),
+            crate::guard::opt_slice_mut((*slot).tts_isnull, i + 1),
+        );
         if let Some(key) = key {
-            *(*slot).tts_values = key as _;
-            *(*slot).tts_isnull = false;
+            vals[0] = key as _;
+            nulls[0] = false;
         }
-        *(*slot).tts_values.add(i) = value as _;
-        *(*slot).tts_isnull.add(i) = is_null;
+        vals[i] = value as _;
+        nulls[i] = is_null;
         let slot = pg_try_call(|| sys::ExecStoreVirtualTuple(slot))?;
         (*econtext.as_ptr().cast::<sys::ExprContext>()).ecxt_innertuple = slot;
         Ok(())

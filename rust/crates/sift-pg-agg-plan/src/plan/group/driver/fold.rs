@@ -44,19 +44,19 @@ pg_safe_fns! {
         row_is_valid(false, Some(opt_slice(v.nan_ptr(), nw)), r)
     };
     fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 => match cmp.ty() {
-        SVEC_BOOL => ord_u64_of_i64(i64::from(*cmp.data_mut_ptr().cast::<u8>().add(r) != 0)),
-        SVEC_I32 => ord_u64_of_i64(i64::from(core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<i32>().add(r)))),
-        SVEC_F64 => ord_u64_of_f64(core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<f64>().add(r))),
-        _ => ord_u64_of_i64(core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<i64>().add(r))),
+        SVEC_BOOL => ord_u64_of_i64(i64::from(opt_slice(cmp.data_mut_ptr().cast::<u8>(), r + 1)[r] != 0)),
+        SVEC_I32 => ord_u64_of_i64(i64::from(opt_slice(cmp.data_mut_ptr().cast::<i32>(), r + 1)[r])),
+        SVEC_F64 => ord_u64_of_f64(opt_slice(cmp.data_mut_ptr().cast::<f64>(), r + 1)[r]),
+        _ => ord_u64_of_i64(opt_slice(cmp.data_mut_ptr().cast::<i64>(), r + 1)[r]),
     };
     fn wide_row_inner(acc: &mut Acc, v: &CSiftVec, r: usize) -> Result<(), SiftError> => {
         let res = match v.ty() {
             SVEC_NUM256 => {
-                let limbs = &*v.data_mut_ptr().cast::<[u64; 4]>().add(r);
+                let limbs = opt_slice(v.data_mut_ptr().cast::<[u64; 4]>(), r + 1)[r];
                 acc.add_wide([limbs[0], limbs[1], limbs[2]])
             }
             SVEC_NUM128 => {
-                let s = *v.data_mut_ptr().cast::<sift_abi::ffi::CSiftI128>().add(r);
+                let s = opt_slice(v.data_mut_ptr().cast::<sift_abi::ffi::CSiftI128>(), r + 1)[r];
                 acc.add_wide_int((i128::from(s.hi) << 64) | i128::from(s.lo))
             }
             _ => acc.add_wide_int(i128::from(vec_int_at(v, r))),
@@ -101,7 +101,7 @@ pg_safe_fns! {
             SAGG_COUNT => acc.n += 1,
             SAGG_SUM | SAGG_AVG => {
                 if v.ty() == SVEC_F64 {
-                    let x = core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r_u));
+                    let x = opt_slice(v.data_mut_ptr().cast::<f64>(), r_u + 1)[r_u];
                     let nan = nan_rule(agg_nan_op_index(call.kind, call.arg.typid));
                     if exact_float() {
                         let Some(sum) = nan.add(acc.row_sum(), x) else {
@@ -121,7 +121,7 @@ pg_safe_fns! {
             SAGG_MIN | SAGG_MAX => {
                 let is_min = call.kind == SAGG_MIN;
                 if v.ty() == SVEC_F64 {
-                    acc.offer_f64(is_min, core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r_u)));
+                    acc.offer_f64(is_min, opt_slice(v.data_mut_ptr().cast::<f64>(), r_u + 1)[r_u]);
                 } else {
                     acc.offer_int(is_min, vec_int_at(v, r_u));
                 }
@@ -144,9 +144,10 @@ pg_safe_fns! {
         let naggs = spec.calls.len();
         let n_raw = bsel.n_raw;
         let nw = (n_raw as usize).div_ceil(64);
+        let plains = crate::guard::opt_slice_mut(plain, naggs);
+        let arg_ptrs = opt_slice(argvec, naggs);
         for j in 0..naggs {
-            let (a_ptr, v_ptr, acc_ptr) = (spec.calls.as_ptr().add(j), opt_slice(argvec, naggs)[j], plain.add(j));
-            let a = &*a_ptr;
+            let (a, v_ptr, acc_ptr) = (&spec.calls[j], arg_ptrs[j], ptr::from_mut(&mut plains[j]));
             let mut cnt = 0u16;
             let mut mk = group_filter_take(grp, a, bsel, &mut cnt);
             if a.kind == SAGG_COUNT_STAR {
@@ -242,15 +243,15 @@ pg_safe_fns! {
                     if v.ty() == SVEC_F64 {
                         let nan = nan_rule(agg_nan_op_index(a.kind, a.arg.typid));
                         let values = v.data_mut_ptr().cast::<f64>();
+                        let xs = opt_slice(values, rows);
                         if exact_float() {
-                            let xs = opt_slice(values, rows);
                             let Some(sum) = group_sum_f64_exact_batch(acc_c.row_sum(), xs, selected, n_raw, nan) else {
                                 return raise_fold_err(FoldErr::FloatOverflow);
                             };
                             acc_c.set_f64(sum);
                         } else if !group_sum_f64_batch(acc_c, values, mk, n_raw) {
                             for_each_set_row(selected, n_raw, |r| {
-                                acc_c.add_f64(*values.add(r), nan);
+                                acc_c.add_f64(xs[r], nan);
                                 Ok(())
                             })?;
                         }

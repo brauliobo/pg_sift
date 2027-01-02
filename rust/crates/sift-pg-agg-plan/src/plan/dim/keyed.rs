@@ -263,12 +263,14 @@ pub fn keyed_run_inner<'a>(k: &'a RsKeyedDim<'_>) -> Result<(NodeOpt<'a>, Option
             let params =
                 sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::NestLoopParam>::from_raw(plan.nestParams.cast());
             let exec_vals = (*(*inner).state).es_param_exec_vals;
+            let (key_vals, key_nulls) =
+                (opt_slice(key.tts_values, params.len()), opt_slice(key.tts_isnull, params.len()));
             for (i, param) in params.iter().flatten().enumerate() {
                 let id = (*param.as_ptr()).paramno;
-                *exec_vals.add(id as usize) = sift_pg_sys::pg::ParamExecData {
+                opt_slice_mut(exec_vals, id as usize + 1)[id as usize] = sift_pg_sys::pg::ParamExecData {
                     execPlan: ptr::null_mut(),
-                    value: *key.tts_values.add(i),
-                    isnull: *key.tts_isnull.add(i),
+                    value: key_vals[i],
+                    isnull: key_nulls[i],
                 };
                 (*inner).chgParam = sift_pg_sys::pg::bms_add_member((*inner).chgParam, id);
             }

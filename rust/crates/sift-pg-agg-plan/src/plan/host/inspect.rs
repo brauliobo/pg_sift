@@ -86,7 +86,10 @@ pub(crate) fn upper_target(p: PgRef<'_, sys::PlannerInfo>, i: u64) -> u64 {
 }
 pub(crate) fn append_rel(p: NodeOpt<'_>, i: u64) -> Option<PgRef<'_, sys::AppendRelInfo>> {
     let root = crate::plan::fields::typed::<sys::PlannerInfo>(p)?;
-    crate::plan::host::invoke::raw!(PgRef::from_raw(*(*root.as_ptr()).append_rel_array.add(i as usize)))
+    let idx = i as usize;
+    crate::plan::host::invoke::raw!(PgRef::from_raw(
+        crate::guard::opt_slice((*root.as_ptr()).append_rel_array, idx + 1)[idx]
+    ))
 }
 pub(crate) fn string_value(p: Option<PgRef<'_, sys::String>>) -> Option<PgRef<'_, core::ffi::c_char>> {
     crate::plan::host::invoke::opt_ref!(p?.sval()?.as_ptr())

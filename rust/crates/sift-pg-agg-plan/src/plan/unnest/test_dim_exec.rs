@@ -482,11 +482,12 @@ fn gather_bound_fact_col(
     }
     // SAFETY: `slot >= 0`, `col` holds `slot + 1` vectors, `gdata`/`gvalid`/`idx` are valid for `cnt`.
     unsafe {
+        let s = slot as usize;
         gather_rows(
             (&raw mut *out).cast::<core::mem::MaybeUninit<_>>().as_mut(),
             gvalid.as_mut_ptr().cast::<[_; _]>().as_mut(),
             sift_pg_base::pg::borrow::PgRef::from_raw(gdata.as_ptr().cast()),
-            col.as_ptr().add(slot as usize).as_ref(),
+            crate::guard::opt_slice(col.as_ptr(), s + 1).get(s),
             sift_pg_base::guard::opt_slice(idx.as_ptr(), sift_pg_agg_exec::gather::gather_len(cnt)?),
             cnt,
         )?
@@ -582,12 +583,14 @@ fn eval_pred<'star>(
                     cnt,
                 )?;
             } else if c.src == SAGG_SRC_ATTR {
-                gather_rows(
-                    (&raw mut iv[i]).cast::<core::mem::MaybeUninit<_>>().as_mut(),
-                    pr.gvalid[i].as_mut_ptr().cast::<[_; _]>().as_mut(),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(pr.gdata[i].cast()),
-                    col.as_ptr().add(pr.attr_slot[i] as usize).as_ref(),
-                    sift_pg_base::guard::opt_slice(idx.as_ptr(), sift_pg_agg_exec::gather::gather_len(cnt)?),
+                gather_bound_fact_col(
+                    pr.attr_slot[i],
+                    "test_dim pred attr slot is bound",
+                    &mut iv[i],
+                    &mut pr.gvalid[i],
+                    PgRef::from_raw(pr.gdata[i].cast()),
+                    col,
+                    idx,
                     cnt,
                 )?;
             } else {
@@ -763,11 +766,13 @@ pub fn dim_test_eval_inner(
                             if kas < 0 || lk.gdata[c].is_null() {
                                 return Err(SiftError::invariant("test_dim key attribute slot is bound"));
                             }
-                            gather_rows(
-                                (&raw mut kv[c]).cast::<core::mem::MaybeUninit<_>>().as_mut(),
-                                lk.gvalid[c].as_mut_ptr().cast::<[_; _]>().as_mut(),
-                                sift_pg_base::pg::borrow::PgRef::from_raw(lk.gdata[c].cast()),
-                                col.as_ptr().add(kas as usize).as_ref(),
+                            gather_bound_fact_col(
+                                kas,
+                                "test_dim key attribute slot is bound",
+                                &mut kv[c],
+                                &mut lk.gvalid[c],
+                                PgRef::from_raw(lk.gdata[c].cast()),
+                                col,
                                 idx,
                                 cnt,
                             )?;

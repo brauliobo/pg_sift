@@ -70,7 +70,11 @@ fn interval_not_finite(iv: &pg::Interval) -> bool {
 fn range_is_empty(r: &pg::RangeType) -> bool {
     let p = ptr::from_ref(r);
     // SAFETY: `r` is a detoasted `RangeType` whose trailing byte holds range flags.
-    unsafe { (*p.cast::<u8>().add(pg::VARSIZE(p.cast()) - 1) & pg::RANGE_EMPTY as u8) != 0 }
+    unsafe {
+        sift_pg_base::guard::opt_slice(p.cast::<u8>(), pg::VARSIZE(p.cast()))
+            .last()
+            .is_some_and(|&b| (b & pg::RANGE_EMPTY as u8) != 0)
+    }
 }
 
 #[inline]
@@ -311,16 +315,8 @@ pg_direct!(pub(crate) timestamp_bounds(kind: u64, unit: Ptr, step: Ptr, start: i
     ApTimestampBounds { lo: t1 as u64, hi: t2 as u64, next: next as u64 }
 });
 
-macro_rules! pg_res {
-    ($vis:vis $name:ident($($arg:ident: $ty:ty),+) -> $ret:ty => $body:expr) => {
-        #[inline]
-        $vis fn $name($($arg: $ty),+) -> Result<$ret, SiftError> {
-            $body
-        }
-    };
-}
-
-pg_res!(pub(crate) evaluate_node(kind: i64, node: Ptr) -> ApEvaluation => {
+#[inline]
+pub(crate) fn evaluate_node(kind: i64, node: Ptr) -> Result<ApEvaluation, SiftError> {
     let res = run_in_subxact(|| {
         // SAFETY: Called inside a PostgreSQL subtransaction with a live planner `Node`.
         unsafe {
@@ -336,9 +332,10 @@ pg_res!(pub(crate) evaluate_node(kind: i64, node: Ptr) -> ApEvaluation => {
         Some(out) => ApEvaluation { ok: 1, node: out },
         None => ApEvaluation { ok: 0, node },
     })
-});
+}
 
-pg_res!(pub(crate) evaluate_step(flags: u64, temporal: i64, start: Ptr, end: Ptr, step: Ptr) -> ApStep => {
+#[inline]
+pub(crate) fn evaluate_step(flags: u64, temporal: i64, start: Ptr, end: Ptr, step: Ptr) -> Result<ApStep, SiftError> {
     let mut out = ApStep { ok: 0, comparison: flags, node: start, next: 0 };
     let num = temporal == 0;
     let (c0_val, c0_type, c1_val, d2) = try_pg(|| {
@@ -379,14 +376,7 @@ pg_res!(pub(crate) evaluate_step(flags: u64, temporal: i64, start: Ptr, end: Ptr
                 out.comparison = if num {
                     i64::from(pg::DirectFunctionCall2Coll(Some(pg::numeric_cmp), 0, nxt, c1_val) as i32) as u64
                 } else {
-                    let (a, b) = (nxt as i64, c1_val as i64);
-                    (if a < b {
-                        -1i64
-                    } else if a > b {
-                        1i64
-                    } else {
-                        0i64
-                    }) as u64
+                    i64::from((nxt as i64).cmp(&(c1_val as i64)) as i8) as u64
                 };
                 out.node = pg::makeConst(
                     if num { NUMERICOID } else { c0_type },
@@ -403,7 +393,7 @@ pg_res!(pub(crate) evaluate_step(flags: u64, temporal: i64, start: Ptr, end: Ptr
         })?;
     }
     Ok(out)
-});
+}
 
 pg_direct!(pub(crate) numeric_key(value: u64, nearest: u64, digits: i64) -> ApNumericKey => {
     let mut out = ApNumericKey { key: 0, lo: digits };
@@ -647,24 +637,27 @@ pg_direct!(pub(crate) path_string(item: Ptr) -> ApPathString => {
     ApPathString { data: data.cast(), len: i64::from(len) }
 });
 
-pg_res!(pub(crate) path_key(item: Ptr) -> Ptr => {
+#[inline]
+pub(crate) fn path_key(item: Ptr) -> Result<Ptr, SiftError> {
     // SAFETY: `item` is a live `JsonPathItem` or null.
     let Some(it) = (unsafe { item.cast::<pg::JsonPathItem>().as_ref() }) else {
         return Ok(ptr::null_mut());
     };
     Ok(jsonpath::path_key(it)?.as_ptr().cast())
-});
+}
 
-pg_res!(pub(crate) path_vars(node: Ptr) -> ApPathVars => {
+#[inline]
+pub(crate) fn path_vars(node: Ptr) -> Result<ApPathVars, SiftError> {
     // SAFETY: `node` is a live PG `Node` or null.
     let object = jsonpath::variables(unsafe { PgRef::from_raw(node.cast()) })?;
     Ok(ApPathVars { vars: object.flatten().as_ptr().cast(), ok: u64::from(object.is_some()) })
-});
+}
 
 pg_direct!(pub(crate) path_has_next(item: Ptr) -> u64 => u64::from((*item.cast::<pg::JsonPathItem>()).nextPos > 0));
 pg_direct!(pub(crate) path_compare(item: Ptr) -> u64 => i64::from(sift_pg_agg_exec::abi::misc::jsonpath_cmp_op((*item.cast::<pg::JsonPathItem>()).type_.0 as c_int)) as u64);
 
-pg_res!(pub(crate) path_literal(item: Ptr, vars: Ptr, lit: Ptr) -> u64 => {
+#[inline]
+pub(crate) fn path_literal(item: Ptr, vars: Ptr, lit: Ptr) -> Result<u64, SiftError> {
     // SAFETY: `item`, `vars`, and `lit` are live PG/ABI pointers from the planner.
     let (Some(it), Some(out), vars_ref) = (unsafe {
         (item.cast::<pg::JsonPathItem>().as_ref(), lit.cast::<CLit>().as_mut(), PgRef::from_raw(vars.cast()))
@@ -676,4 +669,4 @@ pg_res!(pub(crate) path_literal(item: Ptr, vars: Ptr, lit: Ptr) -> u64 => {
     };
     *out = parsed;
     Ok(1)
-});
+}

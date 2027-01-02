@@ -65,7 +65,11 @@ impl<'pg> Record<'pg> {
     pub(super) fn row(self, i: usize) -> (Option<u64>, u64, bool) {
         raw!({
             let f = self.0.as_ptr();
-            (((*f).r#fn >= SAGG_E_EACH).then(|| *(*f).key.add(i)), *(*f).val.add(i), *(*f).val_null.add(i))
+            (
+                ((*f).r#fn >= SAGG_E_EACH).then(|| crate::guard::opt_slice((*f).key, i + 1)[i]),
+                crate::guard::opt_slice((*f).val, i + 1)[i],
+                crate::guard::opt_slice((*f).val_null, i + 1)[i],
+            )
         })
     }
     pub(super) fn ncols(self) -> usize {
@@ -220,15 +224,18 @@ fn put_cell(cx: McxtRef<'_>, v: &mut CSiftVec, typid: u32, k: u32, d: u64, isnul
                 crate::guard::opt_slice_mut::<CSiftStrView>(v.data_mut_ptr().cast(), ku + 1)[ku] =
                     make_strview(crate::guard::opt_slice(copy, len));
             }
-            NUMERICOID => ptr::write_unaligned(v.data_mut_ptr().cast::<u64>().add(ku), d),
-            FLOAT8OID => ptr::write_unaligned(v.data_mut_ptr().cast::<f64>().add(ku), f64::from_bits(d)),
-            FLOAT4OID => {
-                ptr::write_unaligned(v.data_mut_ptr().cast::<f64>().add(ku), pg::widen(d)?);
+            NUMERICOID => crate::guard::opt_slice_mut::<u64>(v.data_mut_ptr().cast(), ku + 1)[ku] = d,
+            FLOAT8OID => crate::guard::opt_slice_mut::<f64>(v.data_mut_ptr().cast(), ku + 1)[ku] = f64::from_bits(d),
+            FLOAT4OID => crate::guard::opt_slice_mut::<f64>(v.data_mut_ptr().cast(), ku + 1)[ku] = pg::widen(d)?,
+            _ => {
+                let val = match typid {
+                    BOOLOID => i64::from((d & 0xff) != 0),
+                    INT2OID => i64::from(d as i16),
+                    INT4OID => i64::from(d as i32),
+                    _ => d as i64,
+                };
+                crate::guard::opt_slice_mut::<i64>(v.data_mut_ptr().cast(), ku + 1)[ku] = val;
             }
-            BOOLOID => ptr::write_unaligned(v.data_mut_ptr().cast::<i64>().add(ku), i64::from((d & 0xff) != 0)),
-            INT2OID => ptr::write_unaligned(v.data_mut_ptr().cast::<i64>().add(ku), i64::from(d as i16)),
-            INT4OID => ptr::write_unaligned(v.data_mut_ptr().cast::<i64>().add(ku), i64::from(d as i32)),
-            _ => ptr::write_unaligned(v.data_mut_ptr().cast::<i64>().add(ku), d as i64),
         }
         Ok(())
     }
@@ -316,9 +323,9 @@ fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec], max: u
             }
             let mut k = 0u32;
             if fn_kind == SAGG_E_MEMBERS {
+                let jbvs = crate::guard::opt_slice_mut((*f).elem_jbv, room as usize);
                 for idx in 0..room {
-                    let dst = PgRef::from_raw((*f).elem_jbv)
-                        .and_then(|values| PgRef::from_raw(values.as_ptr().add(idx as usize).cast()));
+                    let dst = jbvs.get_mut(idx as usize).and_then(|v| PgRef::from_raw(ptr::from_mut(v).cast()));
                     let nout = jb_iter_next(PgRef::from_raw((*f).jit), dst, true)?;
                     (*f).jit = nout.iterator.as_ptr();
                     if nout.token != WJB_ELEM {
@@ -522,9 +529,9 @@ fn member_casts<'un>(
 ) -> PlanResult<()> {
     unsafe {
         let f = rv.0.as_ptr();
-        if let Some(values) = PgRef::from_raw((*f).elem_jbv) {
-            let ev_jbv = values.as_ptr().add(k as usize);
-            let jb_datum = pg::json_datum(ev_jbv.cast())?;
+        if !(*f).elem_jbv.is_null() {
+            let ev_jbv = &crate::guard::opt_slice((*f).elem_jbv, k as usize + 1)[k as usize];
+            let jb_datum = pg::json_datum(ptr::from_ref(ev_jbv).cast_mut().cast())?;
             let info = pg::json_root(jb_datum, None)?;
             if (info.flags & 2) != 0 {
                 let (cont, ncols, ord_slot) = (info.root, rv.ncols(), (*f).ord_slot);

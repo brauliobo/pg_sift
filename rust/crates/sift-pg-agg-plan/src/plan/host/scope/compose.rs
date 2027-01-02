@@ -17,7 +17,11 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
     let v1 = a.flags;
     let [p0, p1] = [a.object, a.descriptor.cast()];
     let in_u = |i: usize| -> *mut PgNode {
-        if a.context.is_null() { ptr::null_mut() } else { raw!(*a.context.cast::<*mut PgNode>().add(i)) }
+        if a.context.is_null() {
+            ptr::null_mut()
+        } else {
+            raw!(crate::guard::opt_slice(a.context.cast::<*mut PgNode>(), i + 1)[i])
+        }
     };
     if sub == 3 && (a.kind == 7 || a.kind == 8) {
         a.action = if a.kind == 7 {

@@ -28,6 +28,11 @@ struct RankPgState {
     nkeys: c_int,
 }
 
+#[inline]
+unsafe fn list_elems<'a>(l: *mut pg::List, n: usize) -> &'a [pg::ListCell] {
+    if l.is_null() { &[] } else { unsafe { crate::guard::opt_slice((*l).elements, n) } }
+}
+
 macro_rules! finish_status {
     ($err:expr, $res:expr) => {
         match $res {
@@ -114,10 +119,20 @@ rank_leaf_fns! {
             };
             *tup_out = tup.cast();
             *tup_len_out = (*tup).t_len;
-            for k in 0..(nkeys.max(0) as usize) {
-                let idx = (i32::from(*atts.add(k)) - 1) as usize;
-                *vals_out.add(k) = *(*in_slot).tts_values.add(idx);
-                *nulls_out.add(k) = *(*in_slot).tts_isnull.add(idx);
+            let n = nkeys.max(0) as usize;
+            let natts = (*(*in_slot).tts_tupleDescriptor).natts.max(0) as usize;
+            let (att_s, vals_s, nulls_s) = (
+                crate::guard::opt_slice(atts, n),
+                crate::guard::opt_slice_mut(vals_out, n),
+                crate::guard::opt_slice_mut(nulls_out, n),
+            );
+            let (tts_v, tts_n) = (
+                crate::guard::opt_slice((*in_slot).tts_values, natts),
+                crate::guard::opt_slice((*in_slot).tts_isnull, natts),
+            );
+            for k in 0..n {
+                let idx = (i32::from(att_s[k]) - 1) as usize;
+                (vals_s[k], nulls_s[k]) = (tts_v[idx], tts_n[idx]);
             }
         }
     });
@@ -137,10 +152,13 @@ rank_leaf_fns! {
         if priv_list.is_null() || (*priv_list).length < 4 {
             return Err(SiftError::invariant("incomplete rank sort keys"));
         }
-        let att = (*(*priv_list).elements.add(0)).ptr_value.cast::<pg::List>();
-        let op_l = (*(*priv_list).elements.add(1)).ptr_value.cast::<pg::List>();
-        let coll = (*(*priv_list).elements.add(2)).ptr_value.cast::<pg::List>();
-        let nf = (*(*priv_list).elements.add(3)).ptr_value.cast::<pg::List>();
+        let pe = crate::guard::opt_slice((*priv_list).elements, (*priv_list).length as usize);
+        let (att, op_l, coll, nf) = (
+            pe[0].ptr_value.cast::<pg::List>(),
+            pe[1].ptr_value.cast::<pg::List>(),
+            pe[2].ptr_value.cast::<pg::List>(),
+            pe[3].ptr_value.cast::<pg::List>(),
+        );
         let pcxt = sift_pg_base::pg::externs::CurrentMemoryContext.cast::<pg::MemoryContextData>();
         p.cxt = crate::hooks::sift_mem_allocset_create_export(pcxt.cast(), c"sift rank sort".as_ptr()).cast();
         p.tupcxt = pg::BumpContextCreate(
@@ -165,14 +183,17 @@ rank_leaf_fns! {
         let cmp_i32 = pg::ssup_datum_int32_cmp as *const () as usize;
         let cmp_i64 = pg::ssup_datum_signed_cmp as *const () as usize;
         let cmp_u64 = pg::ssup_datum_unsigned_cmp as *const () as usize;
-        for k in 0..(nkeys.max(0) as usize) {
-            let a = (*(*att).elements.add(k)).int_value as i16;
-            let op = (*(*op_l).elements.add(k)).oid_value;
-            let co = (*(*coll).elements.add(k)).oid_value;
-            let null_first = (*(*nf).elements.add(k)).int_value != 0;
+        let nk = nkeys.max(0) as usize;
+        let (att_e, op_e, coll_e, nf_e) = (list_elems(att, nk), list_elems(op_l, nk), list_elems(coll, nk), list_elems(nf, nk));
+        let (ssups, inits) = (crate::guard::opt_slice_mut(p.ssup, nk), crate::guard::opt_slice_mut(init, nk));
+        for k in 0..nk {
+            let a = att_e[k].int_value as i16;
+            let op = op_e[k].oid_value;
+            let co = coll_e[k].oid_value;
+            let null_first = nf_e[k].int_value != 0;
             let (mut typlen, mut byval) = (0i16, false);
             pg::get_typlenbyval((*pg::TupleDescAttr(desc, (a - 1) as usize)).atttypid, &mut typlen, &mut byval);
-            let ss = &mut *p.ssup.add(k);
+            let ss = &mut ssups[k];
             ss.ssup_cxt = pcxt;
             ss.ssup_collation = co;
             ss.ssup_nulls_first = null_first;
@@ -187,7 +208,7 @@ rank_leaf_fns! {
             } else {
                 RK_RANKED
             };
-            *init.add(k) = CRankKeyInit {
+            inits[k] = CRankKeyInit {
                 att: a,
                 typlen,
                 sortop: op,
@@ -272,9 +293,12 @@ rank_leaf_fns! {
         if priv_list.is_null() || (*priv_list).length < 4 {
             return Err(SiftError::invariant("incomplete rank sort keys"));
         }
-        let att = (*(*priv_list).elements.add(0)).ptr_value.cast::<pg::List>();
-        let coll = (*(*priv_list).elements.add(2)).ptr_value.cast::<pg::List>();
-        let nf = (*(*priv_list).elements.add(3)).ptr_value.cast::<pg::List>();
+        let pe = crate::guard::opt_slice((*priv_list).elements, (*priv_list).length as usize);
+        let (att, coll, nf) = (
+            pe[0].ptr_value.cast::<pg::List>(),
+            pe[2].ptr_value.cast::<pg::List>(),
+            pe[3].ptr_value.cast::<pg::List>(),
+        );
         let es_ref = es.cast::<pg::ExplainState>();
         let ca = pg::lcons(
             cs.cast(),
@@ -284,24 +308,26 @@ rank_leaf_fns! {
         let mut keys: *mut pg::List = ptr::null_mut();
         let rtable = (*es_ref).rtable;
         let up = (!rtable.is_null() && (*rtable).length > 1) || (*es_ref).verbose;
-        let natt = if att.is_null() { 0 } else { (*att).length };
-        for k in 0..(natt.max(0) as usize) {
-            let resno = (*(*att).elements.add(k)).int_value as i16;
+        let natt = if att.is_null() { 0 } else { (*att).length.max(0) as usize };
+        let (att_e, coll_e, nf_e) = (list_elems(att, natt), list_elems(coll, natt), list_elems(nf, natt));
+        let ssups = crate::guard::opt_slice(p.ssup, natt);
+        for k in 0..natt {
+            let resno = att_e[k].int_value as i16;
             let tle = pg::get_tle_by_resno((*ch).targetlist, resno);
             let mut buf = pg::StringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
             pg::initStringInfo(&mut buf);
             let deparsed = pg::deparse_expression((*tle).expr.cast(), ctx, up, true);
             pg::appendStringInfoString(&mut buf, deparsed);
-            let co = (*(*coll).elements.add(k)).oid_value;
+            let co = coll_e[k].oid_value;
             if co != 0 && co != pg::exprCollation((*tle).expr.cast()) {
                 pg::appendStringInfoString(&mut buf, c" COLLATE ".as_ptr());
                 pg::appendStringInfoString(&mut buf, pg::generate_collation_name(co));
             }
-            let rev = (*p.ssup.add(k)).ssup_reverse;
+            let rev = ssups[k].ssup_reverse;
             if rev {
                 pg::appendStringInfoString(&mut buf, c" DESC".as_ptr());
             }
-            let nf_k = (*(*nf).elements.add(k)).int_value != 0;
+            let nf_k = nf_e[k].int_value != 0;
             if nf_k != rev {
                 pg::appendStringInfoString(
                     &mut buf,
