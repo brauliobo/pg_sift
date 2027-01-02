@@ -238,7 +238,7 @@ pub(crate) struct ColdSource<'a> {
     pub(crate) dual: bool,
 }
 impl ColdSource<'_> {
-    pub(crate) unsafe fn fold(&self, tables: &mut ColdTables, cubes: bool) -> Result<bool, sift_host::SiftError> {
+    pub(crate) fn fold(&self, tables: &mut ColdTables, cubes: bool) -> Result<bool, sift_host::SiftError> {
         unsafe {
             let has_time = (&*self.old).hdr.time_leaf >= 0;
             for i in 0..self.root.l1_count {

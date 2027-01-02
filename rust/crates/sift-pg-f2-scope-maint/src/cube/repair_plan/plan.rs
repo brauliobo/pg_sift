@@ -3,7 +3,7 @@ use crate::cube::common::pg_bytes;
 use sift_pg_base::zero::FromZeros;
 fn sub_months_dsets_exact(
     months: &mut crate::f2::cube::abi::SiftScopeMonthTableC,
-    gone: &SiftDsetGoneC,
+    gone: DsetGone<'_>,
     part_id: u64,
     dsets: u32,
 ) -> Result<u32, sift_host::SiftError> {
@@ -21,7 +21,7 @@ fn sub_months_dsets_exact(
 }
 pub fn sift_rs_f2a_scope_sub_dsets_exact(
     st_in: &mut SiftKeySubStateC,
-    gone: &SiftDsetGoneC,
+    gone: DsetGone<'_>,
     part_id: u64,
     loss_all: &mut SiftScopeSubLossC,
     loss_mo: &mut SiftScopeSubLossC,
@@ -269,7 +269,7 @@ fn psub_has_loss(e: &PartSubEntry) -> bool {
 }
 pub(in crate::cube) fn sift_rs_f2a_psub_finish(
     ctx: Option<&mut PartSubCtx<'_>>,
-    gone: Option<&SiftDsetGoneC>,
+    gone: Option<DsetGone<'_>>,
     l2: &mut SiftKeySubStateC,
     p: &mut SiftCubeKeyPlanC,
     ok_out: &mut bool,
@@ -293,7 +293,7 @@ pub(in crate::cube) fn sift_rs_f2a_psub_finish(
                 if let Some(gone) = gone {
                     let st = sift_rs_f2a_scope_sub_dsets_exact(
                         &mut e.st,
-                        &*gone,
+                        gone,
                         e.part_id,
                         &mut e.loss_all,
                         &mut e.loss_mo,

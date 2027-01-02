@@ -162,7 +162,6 @@ const _: () = {
     assert!(size_of::<SiftScopeRowHitC>() == 16);
     assert!(size_of::<SiftScopeRowHitsC>() == 16);
     assert!(size_of::<SiftScopeGranCubeC>() == 24);
-    assert!(size_of::<SiftDsetGoneC>() == 16);
     assert!(size_of::<SiftSliceSwapC>() == 48);
     assert!(offset_of!(SiftSliceSwapC, entry) == 8);
     assert!(offset_of!(SiftSliceSwapC, bytes) == 40);

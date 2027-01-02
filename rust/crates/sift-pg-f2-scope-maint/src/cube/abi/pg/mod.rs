@@ -602,7 +602,7 @@ impl<'a> RustRefreshJob<'a> {
             em_repair_rows: 0,
         }
     }
-    pub(crate) unsafe fn part_map(&self) -> PartMap<'_> {
+    pub(crate) fn part_map(&self) -> PartMap<'_> {
         unsafe { PartMap::from_raw(self.parts, self.part_ids, self.nparts) }
     }
     pub(crate) fn subset(&self) -> Result<&SiftScopePairMapC, sift_host::SiftError> {

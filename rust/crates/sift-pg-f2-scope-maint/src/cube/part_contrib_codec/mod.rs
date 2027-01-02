@@ -92,7 +92,7 @@ pub(in crate::cube) fn sift_rs_f2a_pcontrib_single_part_id(
         sift_f2a_scope_node_part_id(m, Some(&nd), out)
 }
 impl ColdTables {
-    pub(crate) unsafe fn ensure(&mut self, shape: SiftScopeShapeC, has_time: bool) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn ensure(&mut self, shape: SiftScopeShapeC, has_time: bool) -> Result<(), sift_host::SiftError> {
         self.ensure_opts(shape, has_time, true)
     }
     pub(in crate::cube) fn ensure_opts(

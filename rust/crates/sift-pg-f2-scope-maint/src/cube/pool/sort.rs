@@ -141,7 +141,7 @@ pub fn sift_rs_f2a_scope_sections_equal(a: Section<'_>, b: Section<'_>) -> Resul
     Ok(*a == *b.view(0, b.len())?)
 }
 /* ---- Bounded external merge sort (SiftScopeSort) ---- */
-pub type SiftSortCmpFn = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
+pub type SiftSortCmpFn = fn(&[u8], &[u8]) -> core::cmp::Ordering;
 /// C-ABI mirror of `SiftScopeSort` (3008 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -168,9 +168,10 @@ impl SortRecord for crate::cube::abi::SiftArrivalRangeC {
         self.first
     }
 }
-unsafe extern "C" fn compare_sort_records<T: SortRecord>(a: *const c_void, b: *const c_void) -> i32 {
-    let (a, b) = unsafe { (a.cast::<T>().read_unaligned(), b.cast::<T>().read_unaligned()) };
-    crate::cube::ord_i32(a.key().cmp(&b.key()))
+fn compare_sort_records<T: SortRecord>(a: &[u8], b: &[u8]) -> core::cmp::Ordering {
+    assert!(a.len() >= size_of::<T>() && b.len() >= size_of::<T>());
+    let (a, b) = unsafe { (a.as_ptr().cast::<T>().read_unaligned(), b.as_ptr().cast::<T>().read_unaligned()) };
+    a.key().cmp(&b.key())
 }
 impl SiftScopeSortC {
     pub(crate) fn close_files(&mut self) {
@@ -241,19 +242,18 @@ fn sort_batch(s: &mut SiftScopeSortC) {
         let Some(cmp_fn) = s.cmp else {
             return;
         };
+        let items = opt_slice_mut(s.items.cast::<u8>(), n * sz);
         let mut order: Vec<usize> = (0..n).collect();
         sift_host::sort::sort_unstable_by(&mut order[..], &mut |&a, &b| {
-            let c = cmp_fn(s.items.add(a * sz).cast::<c_void>(), s.items.add(b * sz).cast::<c_void>());
-            c.cmp(&0)
+            cmp_fn(&items[a * sz..][..sz], &items[b * sz..][..sz])
         });
         let mut sorted = vec![0u8; n * sz];
-        let items = opt_slice_mut(s.items.cast::<u8>(), n * sz);
         for (dst, i) in sorted.chunks_exact_mut(sz).zip(order) {
             dst.copy_from_slice(&items[i * sz..][..sz]);
         }
         let mut out = 0usize;
         for cur in sorted.chunks_exact(sz) {
-            if s.unique && out > 0 && cmp_fn(items[(out - 1) * sz..].as_ptr().cast(), cur.as_ptr().cast()) == 0 {
+            if s.unique && out > 0 && cmp_fn(&items[(out - 1) * sz..][..sz], cur) == core::cmp::Ordering::Equal {
                 continue;
             }
             items[out * sz..][..sz].copy_from_slice(cur);
@@ -354,8 +354,7 @@ fn merge_runs(
         dst.append(&total.to_ne_bytes())?;
         while at[0] < end[0] || at[1] < end[1] {
             let i = usize::from(
-                at[0] == end[0]
-                    || (at[1] < end[1] && unsafe { cmp(heads[0].as_ptr().cast(), heads[1].as_ptr().cast()) > 0 }),
+                at[0] == end[0] || (at[1] < end[1] && cmp(heads[0], heads[1]) == core::cmp::Ordering::Greater),
             );
             sift_pg_base::pg::check_interrupts()?;
             dst.append(heads[i])?;

@@ -2,7 +2,7 @@ use crate::f2::cube::abi::{
     SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_IMPURE, SIFT_L1_REL_OFF,
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_PURE_GRANULE, SIFT_SLA_BINS, SIFT_SLA_SKIP,
     SIFT_SLA_SUMSQ_OVF, SIFT_SMETA_CLUSTERED_11, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED,
-    SiftCubeKeyPlanC, SiftDsetGoneC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
+    DsetGone, SiftCubeKeyPlanC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
     SiftScopeDayTableC, SiftScopeDirtyC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeLeafAggC,
     SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC,
     SiftScopeSubLossC, sift_f2a_l1_encode_full_ex, sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub,
@@ -34,7 +34,6 @@ use crate::f2::cube::repair_plan::{
 use crate::f2::cube::route::sift_rs_f2a_scope_ent_route;
 use crate::f2::cube::row_delta::sift_scope_keep_l2;
 use crate::f2::cube::{palloc, pfree};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;

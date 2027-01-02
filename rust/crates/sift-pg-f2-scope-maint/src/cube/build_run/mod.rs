@@ -271,7 +271,7 @@ impl RustScopeBuild {
         }
     }
 
-    pub(crate) unsafe fn key_id(&mut self, ord: u32) -> Result<KeyId, sift_host::SiftError> {
+    pub(crate) fn key_id(&mut self, ord: u32) -> Result<KeyId, sift_host::SiftError> {
         unsafe {
             let idx = self.nactive;
             if let Some(existing) = self.key_index.insert(self.acc_cx, ord, idx)? {

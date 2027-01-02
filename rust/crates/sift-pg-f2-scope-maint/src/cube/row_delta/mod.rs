@@ -4,7 +4,7 @@ use crate::cube::repair_plan::plan::PartSubCtx;
 use crate::f2::cube::abi::{
     SIFT_L1_HAS_BLOOM, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_MIN_SLICE_ROWS, SIFT_SCOPE_NO_MONTH,
     SIFT_SCOPE_PURE_GRANULE, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_MULTISET,
-    SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftDsetGoneC, SiftKeyNodeRecC, SiftKeySubStateC, SiftScopeCubeAccC,
+    DsetGone, SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftKeyNodeRecC, SiftKeySubStateC, SiftScopeCubeAccC,
     SiftScopeDayTableC, SiftScopeDirtyC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeMetaC,
     SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSubLossC, SiftSliceSwapC,
     sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_phase_visit_row_delta, sift_f2a_scope_node_part_id,
@@ -29,7 +29,6 @@ use crate::f2::cube::repair_plan::{
 };
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
@@ -207,21 +206,18 @@ fn dset_has(st: &SiftKeySubStateC, month: i32, d: u32, id: i64) -> bool {
         cube.is_some_and(|c| sift_scube_dset_ids(c, d).binary_search(&id).is_ok())
     }
 }
-unsafe extern "C" fn delta_gone_cb(arg: *const c_void, d: u32, id: i64, month: i32, part_id: u64) -> bool {
-    unsafe {
-        sift_f2a_phase_visit_row_delta(1);
-        let dl = &*arg.cast::<Delta<'_>>();
-        for p in &dl.parts {
-            if p.part_id == part_id {
-                let in_taken = dset_has(&p.taken, month, d, id);
-                if !in_taken {
-                    return false;
-                }
-                return !dset_has(&p.live, month, d, id);
+pub(super) fn delta_is_gone(dl: &Delta<'_>, d: u32, id: i64, month: i32, part_id: u64) -> bool {
+    sift_f2a_phase_visit_row_delta(1);
+    for p in &dl.parts {
+        if p.part_id == part_id {
+            let in_taken = dset_has(&p.taken, month, d, id);
+            if !in_taken {
+                return false;
             }
+            return !dset_has(&p.live, month, d, id);
         }
-        false
     }
+    false
 }
 struct GranuleFold {
     into: [*mut SiftKeySubStateC; 3],

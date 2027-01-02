@@ -107,10 +107,6 @@ fn repair_l2_from_slices(
     }
 }
 
-unsafe extern "C" fn never_gone_cb(_arg: *const c_void, _d: u32, _id: i64, _month: i32, _part_id: u64) -> bool {
-    false
-}
-
 pub(in crate::cube) fn sift_rs_f2a_scope_subtract_key(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
@@ -139,7 +135,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_subtract_key(
         let gone = if retired.is_empty() {
             dirty.map(sift_dset_gone_dirty)
         } else if lossless_ret {
-            Some(SiftDsetGoneC { fn_ptr: never_gone_cb, arg: ptr::null() })
+            Some(DsetGone::Never)
         } else {
             None
         };
@@ -333,7 +329,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_subtract_key(
                     }
                 }
             }
-            if exact && let Some(gone) = &gone {
+            if exact && let Some(gone) = gone {
                 sift_rs_f2a_scope_sub_dsets_exact(l2, gone, 0, &mut losses.all, &mut losses.mo, &mut losses.ex)?;
             }
             if exact && lossless_ret {
@@ -364,7 +360,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_subtract_key(
                 )?;
             }
             if exact {
-                sift_rs_f2a_psub_finish(psub.as_mut(), gone.as_ref(), l2, p, &mut exact)?;
+                sift_rs_f2a_psub_finish(psub.as_mut(), gone, l2, p, &mut exact)?;
             }
             Ok(())
         })();

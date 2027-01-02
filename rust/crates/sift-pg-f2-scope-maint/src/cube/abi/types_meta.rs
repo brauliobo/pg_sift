@@ -114,13 +114,35 @@ impl Default for SiftScopeGranCubeC {
         Self { all: core::ptr::null(), months: core::ptr::null(), days: core::ptr::null() }
     }
 }
-pub type SiftDsetGoneFnC = unsafe extern "C" fn(arg: *const c_void, d: u32, id: i64, month: i32, part_id: u64) -> bool;
-/// C-ABI mirror of `SiftDsetGone`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDsetGoneC {
-    pub fn_ptr: SiftDsetGoneFnC,
-    pub arg: *const c_void,
+#[derive(Copy, Clone)]
+pub enum DsetGone<'a> {
+    Never,
+    Dirty(&'a SiftScopeDirtyC),
+    Custom(&'a dyn Fn(u32, i64, i32, u64) -> bool),
+}
+impl core::fmt::Debug for DsetGone<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Never => f.write_str("DsetGone::Never"),
+            Self::Dirty(d) => f.debug_tuple("DsetGone::Dirty").field(d).finish(),
+            Self::Custom(_) => f.write_str("DsetGone::Custom(..)"),
+        }
+    }
+}
+impl DsetGone<'_> {
+    pub(crate) fn is_gone(&self, d: u32, id: i64, month: i32, part_id: u64) -> bool {
+        match *self {
+            Self::Never => false,
+            Self::Dirty(dr) => {
+                if dr.nmembers == 0 || dr.members.is_null() {
+                    return false;
+                }
+                let s = unsafe { sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize) };
+                s.binary_search(&id).is_ok()
+            }
+            Self::Custom(f) => f(d, id, month, part_id),
+        }
+    }
 }
 /// C-ABI mirror of `SiftSliceSwap`.
 #[repr(C)]

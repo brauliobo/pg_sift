@@ -282,7 +282,7 @@ impl SiftScopeMonthTableC {
             entries.binary_search_by_key(&month, |e| e.month_id)
         }
     }
-    pub(crate) unsafe fn find_mut(&mut self, month: i32) -> Option<&mut SiftScopeCubeAccC> {
+    pub(crate) fn find_mut(&mut self, month: i32) -> Option<&mut SiftScopeCubeAccC> {
         let at = self.locate(month).ok()?;
         Some(unsafe { &mut (*self.e.add(at)).cube })
     }

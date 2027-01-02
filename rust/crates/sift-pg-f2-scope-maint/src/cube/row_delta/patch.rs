@@ -34,7 +34,7 @@ unsafe fn finish_patch_plan(
     p: &mut SiftCubeKeyPlanC,
     l2: &mut SiftKeySubStateC,
     psub: &mut Option<PartSubCtx<'_>>,
-    gone: &SiftDsetGoneC,
+    gone_fn: Option<DsetGone<'_>>,
     dl: &mut Delta<'_>,
     patched: *mut SiftKeyNodeRecC,
     mut ok: bool,
@@ -44,32 +44,36 @@ unsafe fn finish_patch_plan(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut status: Result<(), sift_host::SiftError> = Ok(());
-        if ok {
-            let [l0, l1, _, l3] = loss;
-            status = sift_rs_f2a_scope_sub_dsets_exact(&mut *l2, gone, 0, l0, l1, l3);
-        }
-        if status.is_ok() && ok {
-            ok = !sub_loss_any_group(&loss[0]) && !sub_loss_any_group(&loss[1]);
-        }
-        if status.is_ok() && ok {
-            status = sift_rs_f2a_scope_repair_l2_from_l1(
-                old,
-                p,
-                sift_pg_base::guard::opt_slice(patched, (*p.old).l1_count as usize),
-                l2,
-                &loss[0],
-                time_lost[0],
-                &loss[1],
-                time_lost[1],
-                &loss[2],
-                time_lost[2],
-                &loss[3],
-                time_lost[3],
-            )
-            .map(|exact| ok = exact);
-        }
-        if status.is_ok() && ok {
-            status = sift_rs_f2a_psub_finish(psub.as_mut(), Some(gone), l2, p, &mut ok);
+        {
+            let delta_gone = |d, id, month, part_id| delta_is_gone(dl, d, id, month, part_id);
+            let gone = gone_fn.unwrap_or(DsetGone::Custom(&delta_gone));
+            if ok {
+                let [l0, l1, _, l3] = loss;
+                status = sift_rs_f2a_scope_sub_dsets_exact(&mut *l2, gone, 0, l0, l1, l3);
+            }
+            if status.is_ok() && ok {
+                ok = !sub_loss_any_group(&loss[0]) && !sub_loss_any_group(&loss[1]);
+            }
+            if status.is_ok() && ok {
+                status = sift_rs_f2a_scope_repair_l2_from_l1(
+                    old,
+                    p,
+                    sift_pg_base::guard::opt_slice(patched, (*p.old).l1_count as usize),
+                    l2,
+                    &loss[0],
+                    time_lost[0],
+                    &loss[1],
+                    time_lost[1],
+                    &loss[2],
+                    time_lost[2],
+                    &loss[3],
+                    time_lost[3],
+                )
+                .map(|exact| ok = exact);
+            }
+            if status.is_ok() && ok {
+                status = sift_rs_f2a_psub_finish(psub.as_mut(), Some(gone), l2, p, &mut ok);
+            }
         }
 
         let keep = status.is_ok() && ok;
@@ -190,7 +194,7 @@ unsafe fn run_l1_patch_loop(
     l1_first: u32,
     l1_count: u32,
     expect_found: u32,
-    gone_fn: Option<SiftDsetGoneC>,
+    gone_fn: Option<DsetGone<'_>>,
     mut step_node: impl FnMut(
         &mut Delta<'_>,
         &SiftScopeL1NodeC,
@@ -228,7 +232,6 @@ unsafe fn run_l1_patch_loop(
                 }
             }
         }
-        let gone = gone_fn.unwrap_or_else(|| SiftDsetGoneC { fn_ptr: delta_gone_cb, arg: ptr::from_ref(dl).cast() });
         if let Err(e) = step_err {
             let _ = finish_patch_plan(
                 exact_hits,
@@ -236,7 +239,7 @@ unsafe fn run_l1_patch_loop(
                 &mut *p,
                 &mut *l2,
                 psub,
-                &gone,
+                gone_fn,
                 dl,
                 patched,
                 false,
@@ -252,7 +255,7 @@ unsafe fn run_l1_patch_loop(
             &mut *p,
             &mut *l2,
             psub,
-            &gone,
+            gone_fn,
             dl,
             patched,
             ok && found == expect_found,

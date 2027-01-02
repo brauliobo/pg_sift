@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_mpost_build_layout(
     }
 }
 impl PartMap<'_> {
-    pub(crate) unsafe fn layout(self, part_id: u64, plr: &mut SiftMpostLayoutC) {
+    pub(crate) fn layout(self, part_id: u64, plr: &mut SiftMpostLayoutC) {
         unsafe {
             sift_f2a_phase_visit_mpost(2);
             *plr = sift_pg_base::zero::FromZeros::new_zeroed();

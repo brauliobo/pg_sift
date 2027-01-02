@@ -139,18 +139,3 @@ pub unsafe fn sift_f2a_allocset_exact_create(
         Ok(())
     }
 }
-#[inline]
-pub fn sift_f2a_call_dset_gone(
-    gone: &SiftDsetGoneC,
-    d: u32,
-    id: i64,
-    month: i32,
-    part_id: u64,
-    res_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let g = &*gone;
-        *res_out = sift_pg_base::pg::pg_try_call(|| (g.fn_ptr)(g.arg, d, id, month, part_id))?;
-        Ok(())
-    }
-}

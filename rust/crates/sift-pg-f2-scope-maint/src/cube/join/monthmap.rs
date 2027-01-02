@@ -22,7 +22,7 @@ fn merge_excl_into(
     em: &SiftScopeMonthTableC,
     ed: &SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    let dst = unsafe { dstp.ensure(shape) }?;
+    let dst = dstp.ensure(shape)?;
     unsafe { sift_rs_f2a_scube_merge(&mut dst.all, &*ea) }?;
     sift_rs_f2a_smonth_merge(&mut dst.months, shape, &*em)?;
     sift_rs_f2a_sday_merge(&mut dst.days, shape, &*ed)

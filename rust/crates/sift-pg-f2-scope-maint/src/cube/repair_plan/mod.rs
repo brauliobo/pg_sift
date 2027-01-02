@@ -1,9 +1,9 @@
 use crate::cube::object::node_at;
 use crate::f2::cube::abi::{
-    SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SMETA_L1_MEAS_ONLY, SiftCubeKeyPlanC, SiftDsetGoneC, SiftKeySubStateC,
+    DsetGone, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SMETA_L1_MEAS_ONLY, SiftCubeKeyPlanC, SiftKeySubStateC,
     SiftPatchedPartContribC, SiftScopeCubeAccC, SiftScopeDirtyC, SiftScopeGranRangeC, SiftScopeGranRefC,
     SiftScopeMetaC, SiftScopePairMapC, SiftScopePartContribBlobHdrC, SiftScopeShapeC, SiftScopeSubLossC,
-    sift_f2a_call_dset_gone, sift_f2a_phase_visit_repair_plan, sift_f2a_plan_drops_part_local,
+    sift_f2a_phase_visit_repair_plan, sift_f2a_plan_drops_part_local,
     sift_f2a_scope_node_part_id,
 };
 use crate::f2::cube::cube::{scube_merge_inner, sift_rs_f2a_smonth_merge};
@@ -14,9 +14,7 @@ use crate::f2::cube::native_v3_read::ContribDir;
 use crate::f2::cube::object::sift_rs_f2a_scope_node_refs;
 use crate::f2::cube::part_contrib_codec::{sift_rs_f2a_pcontrib_encode, sift_rs_f2a_pcontrib_fold_blob};
 use crate::f2::cube::{palloc, pfree};
-use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
 pub mod plan;
 use crate::f2::cube::dirty_sub::gran_in_ranges;
 use crate::f2::cube::part_contrib::shape_needs_pcontrib;
@@ -255,20 +253,12 @@ pub(in crate::cube) fn sift_rs_f2a_plan_key_repair(
         Ok(())
     }
 }
-unsafe extern "C" fn dirty_has_cb(arg: *const c_void, _d: u32, id: i64, _month: i32, _part_id: u64) -> bool {
-    let dr = unsafe { &*arg.cast::<SiftScopeDirtyC>() };
-    if dr.nmembers == 0 || dr.members.is_null() {
-        return false;
-    }
-    let s = unsafe { sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize) };
-    s.binary_search(&id).is_ok()
-}
-pub fn sift_dset_gone_dirty(dirty: &SiftScopeDirtyC) -> SiftDsetGoneC {
-    SiftDsetGoneC { fn_ptr: dirty_has_cb, arg: ptr::from_ref(dirty).cast() }
+pub fn sift_dset_gone_dirty(dirty: &SiftScopeDirtyC) -> DsetGone<'_> {
+    DsetGone::Dirty(dirty)
 }
 fn sub_cube_dsets_exact(
     dr: &mut SiftScopeCubeAccC,
-    gone: &SiftDsetGoneC,
+    gone: DsetGone<'_>,
     month: i32,
     part_id: u64,
     loss: &mut SiftScopeSubLossC,
@@ -289,11 +279,7 @@ fn sub_cube_dsets_exact(
         if dsr.overflow {
             continue;
         }
-        dsr.retain(|id| {
-            let mut is_gone = false;
-            sift_f2a_call_dset_gone(&*gone, d, id, month, part_id, &mut is_gone)?;
-            Ok(!is_gone)
-        })?;
+        dsr.retain(|id| Ok(!gone.is_gone(d, id, month, part_id)))?;
         loss.dsets &= !(1u32 << d);
     }
     Ok(())

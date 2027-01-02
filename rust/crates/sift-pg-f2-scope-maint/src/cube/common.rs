@@ -130,7 +130,7 @@ impl KeyExclusion {
     pub(crate) fn as_ref(&self) -> Option<&abi::SiftKeyExclC> {
         unsafe { self.0.as_ref() }
     }
-    pub(crate) unsafe fn ensure(&mut self, shape: abi::SiftScopeShapeC) -> Result<&mut abi::SiftKeyExclC, SiftError> {
+    pub(crate) fn ensure(&mut self, shape: abi::SiftScopeShapeC) -> Result<&mut abi::SiftKeyExclC, SiftError> {
         if self.0.is_null() {
             let p = sift_pg_base::pg::alloc_typed::<abi::SiftKeyExclC>(1, true)?;
             if let Err(e) = unsafe { cube::scube_init_inner(&mut (*p).all, shape) } {
@@ -163,7 +163,7 @@ pub(crate) unsafe fn ensure_key_excl(
 ) -> Result<&mut abi::SiftKeyExclC, SiftError> {
     if slot.is_null() {
         let mut owned = KeyExclusion::default();
-        unsafe { owned.ensure(shape) }?;
+        owned.ensure(shape)?;
         owned.transfer(slot);
     }
     Ok(unsafe { &mut **slot })
@@ -232,10 +232,6 @@ pub(crate) fn decode_gran_refs(
         return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
     }
     Ok(())
-}
-#[inline]
-pub(crate) const fn ord_i32(o: core::cmp::Ordering) -> i32 {
-    o as i32
 }
 #[inline]
 pub(crate) unsafe fn pg_vec_push_in<T>(

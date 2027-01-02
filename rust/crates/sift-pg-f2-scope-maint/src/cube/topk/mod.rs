@@ -236,7 +236,7 @@ impl<T: TimeEntry> IdixTable<'_, T> {
         }
         Ok(())
     }
-    pub(crate) unsafe fn lookup(&self, key: i32) -> (bool, u32) {
+    pub(crate) fn lookup(&self, key: i32) -> (bool, u32) {
         let entries = unsafe { sift_pg_base::guard::opt_slice(self.entries, self.n as usize) };
         let at = if *self.unsorted {
             indexed_time(unsafe { sift_pg_base::guard::opt_slice(*self.ht, *self.ht_cap as usize) }, entries, key)
@@ -248,7 +248,7 @@ impl<T: TimeEntry> IdixTable<'_, T> {
             Err(i) => (false, i as u32),
         }
     }
-    pub(crate) unsafe fn prepare_insert(&mut self, lo: &mut u32, sorted_max: u32) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn prepare_insert(&mut self, lo: &mut u32, sorted_max: u32) -> Result<(), sift_host::SiftError> {
         if !*self.unsorted && *lo < self.n {
             if self.n >= sorted_max {
                 self.rebuild()?;
