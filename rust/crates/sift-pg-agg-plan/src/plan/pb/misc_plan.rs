@@ -22,15 +22,11 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::{self as sys, NodeTag};
 /// # Safety
 /// `cs` is NULL or a live node.
-pub unsafe extern "C" fn sift_is_scope_scan(cs: *const c_void) -> bool {
-    // SAFETY: the C caller passes a node.
-    is_scope_scan_rs(unsafe { PgRef::<sys::Node>::from_raw(cs.cast()) })
+pub extern "C" fn sift_is_scope_scan(cs: Option<PgRef<'_, sys::Node>>) -> bool {
+    is_scope_scan_rs(cs)
 }
-/// # Safety
-/// `cs` is NULL or a live node.
-pub unsafe extern "C" fn sift_has_agg_spec(cs: *const c_void) -> bool {
-    // SAFETY: the C caller passes a node.
-    has_agg_spec_rs(unsafe { PgRef::<sys::Node>::from_raw(cs.cast()) })
+pub extern "C" fn sift_has_agg_spec(cs: Option<PgRef<'_, sys::Node>>) -> bool {
+    has_agg_spec_rs(cs)
 }
 /// # Safety
 /// `cs` is NULL or a live node.
@@ -40,15 +36,11 @@ pub unsafe extern "C" fn sift_is_agg_scan_excl_join_filter(cs: *const c_void) ->
 }
 /// # Safety
 /// `cs` is NULL or a live node.
-pub unsafe extern "C" fn sift_is_agg_family_scan(cs: *const c_void) -> bool {
-    // SAFETY: the C caller passes a node.
-    is_agg_family_scan_rs(unsafe { PgRef::<sys::Node>::from_raw(cs.cast()) })
+pub extern "C" fn sift_is_agg_family_scan(cs: Option<PgRef<'_, sys::Node>>) -> bool {
+    is_agg_family_scan_rs(cs)
 }
-/// # Safety
-/// `cs` is NULL or a live node.
-pub unsafe extern "C" fn sift_is_agg_scan(cs: *const c_void) -> bool {
-    // SAFETY: the C caller passes a node.
-    is_agg_scan_rs(unsafe { PgRef::<sys::Node>::from_raw(cs.cast()) })
+pub extern "C" fn sift_is_agg_scan(cs: Option<PgRef<'_, sys::Node>>) -> bool {
+    is_agg_scan_rs(cs)
 }
 /// The plans below a node that keeps them in a list.
 pub(super) fn plan_children(plan: PgRef<'_, sys::Plan>) -> PgListRef<'_, sys::Node> {

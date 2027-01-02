@@ -30,9 +30,13 @@ pub unsafe extern "C" fn sift_ca_agg_begin(
     rs_void(|| unsafe { exec_begin_run(&*node.cast(), &*estate, eflags) });
 }
 
-pub unsafe extern "C" fn sift_ca_agg_group_next(arg: *mut c_void, slot: *mut HostSlot) -> bool {
+pub extern "C" fn sift_ca_agg_group_next(
+    arg: Option<PgRef<'_, SiftAggState>>,
+    slot: Option<PgRef<'_, HostSlot>>,
+) -> bool {
+    let (Some(arg), Some(slot)) = (arg, slot) else { return false };
     rs_out(|| unsafe {
-        let (st, slot) = (&*arg.cast::<SiftAggState>(), &*slot);
+        let (st, slot) = (&*arg.as_ptr(), &*slot.as_ptr());
         if agg_parallel(st, ca::execution(st)?.parallel)? {
             return ca::next_row_op(true, false, st, Some(slot));
         }
@@ -73,7 +77,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut HostSlot {
             } else if rm.ordered {
                 ca::order_op(false, false, st, slot)?
             } else {
-                sift_ca_agg_group_next(ss.cast(), slot.as_ptr())
+                sift_ca_agg_group_next(PgRef::from_raw(ss.cast()), PgRef::from_raw(slot.as_ptr()))
             };
             if !got {
                 return Ok(ptr::null_mut());
@@ -109,13 +113,17 @@ pub unsafe extern "C" fn sift_ca_agg_exec(node: *mut sift_abi::PgCustomScanState
     }
 }
 
-pub unsafe extern "C" fn sift_ca_agg_batch_next(ctx: *mut c_void, out: *mut CSiftPipeBatch) -> bool {
+pub extern "C" fn sift_ca_agg_batch_next(
+    ctx: Option<PgRef<'_, c_void>>,
+    out: Option<PgRef<'_, CSiftPipeBatch>>,
+) -> bool {
+    let (Some(ctx), Some(out)) = (ctx, out) else { return false };
     unsafe {
         rs_out(|| {
-            let batch = &mut *out;
+            let batch = &mut *out.as_ptr();
             sift_pipe_batch_reset(batch);
             while usize::from(batch.nrows) < SIFT_VEC_LEN {
-                let slot = sift_ca_agg_exec(ctx.cast());
+                let slot = sift_ca_agg_exec(ctx.as_ptr().cast());
                 if !slot_has_row(slot.cast()) {
                     break;
                 }

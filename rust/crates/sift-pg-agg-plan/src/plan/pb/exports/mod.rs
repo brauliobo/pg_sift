@@ -48,9 +48,12 @@ pub unsafe extern "C" fn sift_card_estimate(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_freg_create(cx: *mut HostMemCtx) -> *mut crate::plan::ir::shape_refuse::SiftRsFilterReg {
-    planner_entry(|| crate::plan::pb::core::freg_create_rs(unsafe { sift_pg_base::pg::context(cx) }).map(ptr::from_mut))
-        .cast()
+pub extern "C" fn sift_freg_create(
+    cx: Option<sift_pg_base::pg::McxtRef<'_>>,
+) -> Option<PgRef<'static, crate::plan::ir::shape_refuse::SiftRsFilterReg>> {
+    let cx = cx?;
+    let raw = planner_entry(|| crate::plan::pb::core::freg_create_rs(cx).map(ptr::from_mut));
+    unsafe { PgRef::from_raw(raw.cast()) }
 }
 pub unsafe extern "C" fn sift_agg_plan_base_relids(r: *mut HostPlannerInfo, l: *mut HostRelOptInfo) -> *mut c_void {
     // SAFETY: the caller passes its planner state and one of its relations.
@@ -105,25 +108,23 @@ pub extern "C" fn agg_explain_take() -> *mut sys::List {
 pub fn sift_agg_refuse(arm: &str, why: u32, detail: Option<&str>, scan: f64, normal: f64) {
     planner_entry(|| refuse::agg_refuse_rs(arm, why, detail, scan, normal))
 }
-pub unsafe extern "C" fn sift_agg_arm_candidate_priced(
-    ar: *const c_char,
+pub extern "C" fn sift_agg_arm_candidate_priced(
+    ar: Option<PgRef<'_, c_char>>,
     c: Option<&CSiftRefusalCandidate>,
     sc: f64,
     nm: f64,
 ) {
-    // SAFETY: the caller passes a C string or NULL, and its candidate or NULL.
-    let arm = unsafe { cstr_opt(ar) };
+    let arm = unsafe { cstr_opt(ar.as_ptr()) };
     planner_entry(|| refuse::export_arm_cand_priced(arm.unwrap_or(""), c, sc, nm))
 }
-pub unsafe extern "C" fn sift_agg_arm_candidate_refused(
-    ar: *const c_char,
+pub extern "C" fn sift_agg_arm_candidate_refused(
+    ar: Option<PgRef<'_, c_char>>,
     c: Option<&CSiftRefusalCandidate>,
     w: u32,
-    dt: *const c_char,
+    dt: Option<PgRef<'_, c_char>>,
     os: bool,
 ) {
-    // SAFETY: the caller passes C strings or NULL, and its candidate or NULL.
-    let (arm, detail) = unsafe { (cstr_opt(ar), cstr_opt(dt)) };
+    let (arm, detail) = unsafe { (cstr_opt(ar.as_ptr()), cstr_opt(dt.as_ptr())) };
     planner_entry(|| refuse::export_arm_cand_refused(arm.unwrap_or(""), c, detail, w, os))
 }
 pub unsafe extern "C" fn sift_agg_arm_used(lv: c_int, ar: *mut core::ffi::c_char) {
@@ -163,26 +164,26 @@ pub unsafe extern "C" fn sift_text_qual_of(
         Ok(holds)
     })
 }
-pub unsafe extern "C" fn sift_scope_memo_publish(s: PgRef<'_, ScopeMemoHeader>, cx: *mut HostMemCtx) -> bool {
-    planner_entry(|| {
-        // SAFETY: the caller gives a memo slot and the context it filled for it.
-        let (slot, context) = unsafe {
-            (opt_abi(Some(s)), <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()))
-        };
-        crate::plan::pb::backend::run::memos::memo_publish(slot, context)
-    })
+pub extern "C" fn sift_scope_memo_publish(
+    s: Option<PgRef<'_, ScopeMemoHeader>>,
+    cx: Option<sift_pg_base::pg::McxtRef<'_>>,
+) -> bool {
+    let Some(cx) = cx else { return false };
+    planner_entry(|| crate::plan::pb::backend::run::memos::memo_publish(opt_abi(s), cx))
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_memo_oldest(ctx: &mut MemoRing) -> u64 {
+pub extern "C" fn sift_scope_memo_oldest(ctx: Option<&mut MemoRing>) -> u64 {
+    let Some(ctx) = ctx else { return u64::MAX };
     planner_entry(|| {
-        let ring = unsafe { super::backend::query::node_fields::memo_ring(ctx) };
+        let ring = super::backend::query::node_fields::memo_ring(ctx);
         Ok(misc::oldest_memo_slot(ring)?.map_or(u64::MAX, |slot| slot.used))
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_memo_evict_oldest(ctx: &mut MemoRing) -> bool {
+pub extern "C" fn sift_scope_memo_evict_oldest(ctx: Option<&mut MemoRing>) -> bool {
+    let Some(ctx) = ctx else { return false };
     planner_entry(|| {
-        let ring = unsafe { super::backend::query::node_fields::memo_ring(ctx) };
+        let ring = super::backend::query::node_fields::memo_ring(ctx);
         let Some(slot) = misc::oldest_memo_slot(ring)? else { return Ok(false) };
         super::backend::run::path_properties::clear_memo(slot)?;
         Ok(true)
@@ -225,24 +226,24 @@ pub extern "C" fn sift_agg_card_query(
 ) {
     planner_entry(|| card_prune::export_card_query(cl, ix, o, ri))
 }
-pub unsafe extern "C" fn sift_agg_card_rel(
+pub extern "C" fn sift_agg_card_rel(
     r: PlanRootOpt<'_>,
     l: PlanRelOpt<'_>,
     ix: crate::pg::PlanIndexOpt<'_>,
-    v: *const SiftCardStatsView,
+    v: Option<PgRef<'_, SiftCardStatsView>>,
 ) -> bool {
-    let stats = unsafe { super::core::CardStatsView::from_raw(v) };
+    let stats = unsafe { super::core::CardStatsView::from_raw(v.as_ptr()) };
     planner_entry(|| card_prune::card_rel_rs(r, l, ix, stats))
 }
-pub unsafe extern "C" fn sift_agg_card_groups(
+pub extern "C" fn sift_agg_card_groups(
     r: PlanRootOpt<'_>,
     l: PlanRelOpt<'_>,
     ix: crate::pg::PlanIndexOpt<'_>,
-    v: *const SiftCardStatsView,
+    v: Option<PgRef<'_, SiftCardStatsView>>,
     g: PgListRef<'_, sys::Node>,
     rw: f64,
 ) -> f64 {
-    let stats = unsafe { super::core::CardStatsView::from_raw(v) };
+    let stats = unsafe { super::core::CardStatsView::from_raw(v.as_ptr()) };
     planner_entry(|| card_groups::card_groups_rs(r, l, ix, stats, g, rw))
 }
 pub fn sift_agg_rel_paths(
@@ -264,9 +265,6 @@ pub unsafe extern "C" fn sift_agg_group_spill_cost(
         sift_pg_base::guard::write_opt(nb, need);
         Ok(cost)
     })
-}
-pub fn sift_agg_plan_query_ok(r: PlanRootOpt<'_>, o: PlanRelOpt<'_>) -> Result<bool, SiftError> {
-    crate::plan::pb::core::plan_query_ok_rs(r, o)
 }
 pub unsafe fn sift_agg_arm_priced_spill(
     ar: NodeOpt<'_>,

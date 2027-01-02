@@ -189,16 +189,18 @@ pub fn sift_agg_deparse_planning(
     Ok(ca::deparse(prefix, root, e)?.map(|text| text.to_string_lossy().into_owned()).unwrap_or_default())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_reads(
-    spec_ptr: *const CSiftAggSpec,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    es: *mut sift_abi::PgExplainState,
+pub extern "C" fn sift_agg_explain_reads(
+    spec_ptr: Option<PgRef<'_, CSiftAggSpec>>,
+    heap: Option<PgRef<'_, sift_abi::HostRel>>,
+    index: Option<PgRef<'_, sift_abi::HostRel>>,
+    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
 ) {
+    let (Some(spec_ptr), Some(heap), Some(es)) = (spec_ptr, heap, es) else { return };
+    let es = es.as_ptr();
     unsafe {
         rs_void(|| {
-            let spec = &*spec_ptr;
-            let (es_ref, heap_ref, idx_ref) = (&*es, &*heap, index.as_ref());
+            let spec = &*spec_ptr.as_ptr();
+            let (es_ref, heap_ref, idx_ref) = (&*es, &*heap.as_ptr(), index.map(|i| &*i.as_ptr()));
             let dpctx = ca::context(DeparseContext::Relation(es_ref, heap_ref))?;
             let mqual = if spec.marker.is_null() {
                 ptr::null_mut()
@@ -303,16 +305,18 @@ pub(crate) fn explain_join_names(
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
-    css: *mut c_void,
-    ext_ptr: *const CSiftAggExt,
+pub extern "C" fn sift_agg_explain_lookup_joins(
+    css: Option<PgRef<'_, c_void>>,
+    ext_ptr: Option<PgRef<'_, CSiftAggExt>>,
     rows_shared: u64,
-    es: *mut sift_abi::PgExplainState,
+    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
 ) {
+    let (Some(css), Some(ext_ptr), Some(es)) = (css, ext_ptr, es) else { return };
+    let es = es.as_ptr();
     unsafe {
         rs_void(|| {
-            let (ext, es_ref) = (&*ext_ptr, &*es);
-            let (_, _, custom_ps) = snapshot::custom_scan(&*css.cast())?;
+            let (ext, es_ref) = (&*ext_ptr.as_ptr(), &*es);
+            let (_, _, custom_ps) = snapshot::custom_scan(&*css.as_ptr().cast())?;
             let cps = PgListRef::<PlanState>::from_raw(custom_ps.cast());
             let ndims = (ext.ndims.max(0) as usize).min(ext.dim.len());
             let (mut names, mut first_rows) = (Vec::new(), 0i64);
@@ -374,17 +378,20 @@ pub fn explain_grouping_res<K: AsRef<CStr>>(
     Ok(es.close_group(c"Grouping Sets", Some(c"Grouping Sets"), false)?)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_group_keys(
-    css: *mut c_void,
-    ancestors: *mut c_void,
-    spec_ptr: *const CSiftAggSpec,
-    es: *mut sift_abi::PgExplainState,
+pub extern "C" fn sift_agg_explain_group_keys(
+    css: Option<PgRef<'_, c_void>>,
+    ancestors: Option<PgRef<'_, c_void>>,
+    spec_ptr: Option<PgRef<'_, CSiftAggSpec>>,
+    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
 ) {
+    let (Some(css), Some(spec_ptr), Some(es)) = (css, spec_ptr, es) else { return };
+    let es = es.as_ptr();
     unsafe {
         rs_void(|| {
-            let (spec, es_ref, css_ref) = (&*spec_ptr, &*es, &*css.cast::<PgCustomScanState>());
+            let (spec, es_ref, css_ref) = (&*spec_ptr.as_ptr(), &*es, &*css.as_ptr().cast::<PgCustomScanState>());
             let (_, tlist, _) = snapshot::custom_scan(css_ref)?;
-            let dpctx = ca::context(DeparseContext::Plan(es_ref, css_ref, PgListRef::from_raw(ancestors.cast())))?;
+            let dpctx =
+                ca::context(DeparseContext::Plan(es_ref, css_ref, PgListRef::from_raw(ancestors.as_ptr().cast())))?;
             Explain(&*es).text("Strategy", if spec.keys.is_empty() { "Plain" } else { "Hashed" })?;
             if spec.affine || pg_list_len(planner_node(&tlist.cast()))? < spec.keys.len() {
                 return Ok(());
@@ -423,13 +430,20 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_sets(spec: *const CSiftAggSpec, es: *mut sift_abi::PgExplainState) {
+pub extern "C" fn sift_agg_explain_sets(
+    spec: Option<PgRef<'_, CSiftAggSpec>>,
+    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
+) {
+    let (Some(spec), Some(es)) = (spec, es) else { return };
     unsafe {
         rs_void(|| {
-            let (_, _, analyze, _) = explain_meta(&*es)?;
-            if analyze && sift_agg_spec_fold_set(&*spec) >= 0 {
-                let nsets = (&*spec).sets.count();
-                Explain(&*es).int(c"Grouping Sets Derived From Finer Groups", None, i64::from(nsets - 1))?;
+            let (spec, es_ref) = (&*spec.as_ptr(), &*es.as_ptr());
+            if explain_meta(es_ref)?.2 && sift_agg_spec_fold_set(spec) >= 0 {
+                Explain(es_ref).int(
+                    c"Grouping Sets Derived From Finer Groups",
+                    None,
+                    i64::from(spec.sets.count() - 1),
+                )?;
             }
             Ok(())
         });
@@ -463,11 +477,13 @@ pub unsafe extern "C" fn sift_agg_explain_rows_counted(
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_explain_stream_keys(
-    ints: *const c_void,
-    keys: *const PgList,
-    es: *mut sift_abi::PgExplainState,
+pub extern "C" fn sift_agg_explain_stream_keys(
+    ints: Option<PgRef<'_, c_void>>,
+    keys: Option<PgRef<'_, PgList>>,
+    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
 ) {
+    let Some(es) = es else { return };
+    let (ints, keys, es) = (ints.as_ptr().cast_const(), keys.as_ptr().cast_const(), es.as_ptr());
     unsafe {
         rs_void(|| {
             let es_ref = &*es;
@@ -492,15 +508,18 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
-    css: *mut c_void,
-    ancestors: *mut c_void,
-    es: *mut sift_abi::PgExplainState,
+pub extern "C" fn sift_agg_explain_pushed_aggs(
+    css: Option<PgRef<'_, c_void>>,
+    ancestors: Option<PgRef<'_, c_void>>,
+    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
 ) {
+    let (Some(css), Some(es)) = (css, es) else { return };
+    let es = es.as_ptr();
     unsafe {
         rs_void(|| {
-            let (es_ref, css_ref) = (&*es, &*css.cast::<PgCustomScanState>());
-            let dpctx = ca::context(DeparseContext::Plan(es_ref, css_ref, PgListRef::from_raw(ancestors.cast())))?;
+            let (es_ref, css_ref) = (&*es, &*css.as_ptr().cast::<PgCustomScanState>());
+            let dpctx =
+                ca::context(DeparseContext::Plan(es_ref, css_ref, PgListRef::from_raw(ancestors.as_ptr().cast())))?;
             let (rewritten, _, _) = snapshot::custom_scan(css_ref)?;
             let mut aggs = Vec::new();
             finds(PgRef::from_raw(rewritten.cast()), false, &mut |node| {

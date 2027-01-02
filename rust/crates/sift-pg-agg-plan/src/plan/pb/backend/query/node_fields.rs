@@ -96,7 +96,7 @@ pub(crate) struct ScopeMemoEntry<'a> {
     pub used: u64,
     pub bytes: &'a mut [core::mem::MaybeUninit<u8>],
 }
-pub(crate) unsafe fn memo_ring(ring: &mut MemoRing) -> impl ExactSizeIterator<Item = ScopeMemoEntry<'_>> {
+pub(crate) fn memo_ring(ring: &mut MemoRing) -> impl ExactSizeIterator<Item = ScopeMemoEntry<'_>> {
     let bytes: &mut [core::mem::MaybeUninit<u8>] =
         unsafe { crate::guard::opt_slice_mut(ring.ring.cast(), ring.stride * ring.n as usize) };
     bytes.chunks_exact_mut(ring.stride).map(|bytes| {

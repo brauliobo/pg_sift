@@ -39,7 +39,9 @@ use sift_pg_agg_abi::externs::{tuplestore_begin_heap, tuplestore_end, work_mem};
 use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_sys::pg::{tuplestore_clear, tuplestore_putvalues};
 
-pub unsafe extern "C" fn sift_agg_fifo_open(f: *mut CSiftAggFifo, query_cx: *mut HostMemCtx) {
+pub extern "C" fn sift_agg_fifo_open(f: Option<PgRef<'_, CSiftAggFifo>>, query_cx: Option<PgRef<'_, HostMemCtx>>) {
+    let Some(f) = f else { return };
+    let (f, query_cx) = (f.as_ptr(), query_cx.as_ptr());
     rs_void(|| unsafe {
         let _query = sift_pg_base::pg::PgMcxtGuard::switch(query_cx);
         let row_cx = c_try(|| {
@@ -51,37 +53,52 @@ pub unsafe extern "C" fn sift_agg_fifo_open(f: *mut CSiftAggFifo, query_cx: *mut
     });
 }
 
-pub unsafe extern "C" fn sift_agg_fifo_put(
-    f: *mut CSiftAggFifo,
-    desc: *mut c_void,
-    values: *const usize,
-    isnull: *const bool,
+pub extern "C" fn sift_agg_fifo_put(
+    f: Option<PgRef<'_, CSiftAggFifo>>,
+    desc: Option<PgRef<'_, c_void>>,
+    values: Option<PgRef<'_, usize>>,
+    isnull: Option<PgRef<'_, bool>>,
 ) {
+    let Some(f) = f else { return };
     rs_void(|| unsafe {
-        c_try(|| tuplestore_putvalues((*f).store.cast(), desc.cast(), values.cast(), isnull))?;
-        sift_r3_mcxt_reset((*f).row_cx);
+        c_try(|| {
+            tuplestore_putvalues(
+                (*f.as_ptr()).store.cast(),
+                desc.as_ptr().cast(),
+                values.as_ptr().cast(),
+                isnull.as_ptr(),
+            )
+        })?;
+        sift_r3_mcxt_reset((*f.as_ptr()).row_cx);
         Ok(())
     });
 }
 
-pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_void) -> *mut c_void {
-    rs_out(|| unsafe {
-        let store = (*f).store;
+pub extern "C" fn sift_agg_fifo_get(
+    f: Option<PgRef<'_, CSiftAggFifo>>,
+    slot: Option<PgRef<'_, c_void>>,
+) -> Option<PgRef<'static, c_void>> {
+    let f = f?;
+    let slot = slot.as_ptr();
+    let raw = rs_out(|| unsafe {
+        let store = (*f.as_ptr()).store;
+        let cx = sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(store.cast());
         let found = {
-            let cx = sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(store.cast());
             let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             c_try(|| super::direct::tuplestore_gettupleslot(store, true, false, slot.cast()))?
         };
-        if found {
-            return Ok(slot);
+        if !found {
+            c_try(|| tuplestore_clear(store.cast()))?;
         }
-        c_try(|| tuplestore_clear(store.cast()))?;
-        Ok(ptr::null_mut())
-    })
+        Ok(if found { slot } else { ptr::null_mut() })
+    });
+    unsafe { PgRef::from_raw(raw) }
 }
 
-pub unsafe extern "C" fn sift_agg_fifo_clear(f: *mut CSiftAggFifo) {
-    rs_void(|| unsafe { c_try(|| tuplestore_clear((*f).store.cast())) });
+pub extern "C" fn sift_agg_fifo_clear(f: Option<PgRef<'_, CSiftAggFifo>>) {
+    if let Some(f) = f {
+        rs_void(|| unsafe { c_try(|| tuplestore_clear((*f.as_ptr()).store.cast())) });
+    }
 }
 
 pub fn sift_agg_fifo_close(fifo: &mut CSiftAggFifo) -> Result<(), SiftError> {
@@ -243,8 +260,10 @@ pub fn exec_reset_res(spec: Option<&CSiftAggSpec>) -> Result<(), SiftError> {
     }
 }
 
-pub unsafe extern "C" fn sift_agg_exec_context(spec: *const CSiftAggSpec) -> *mut c_void {
-    rs_out(|| unsafe { Ok(ca::eval(EvalOp::CreateExprCtx(&*spec))?.1) }).as_ptr().cast()
+pub extern "C" fn sift_agg_exec_context(spec: Option<PgRef<'_, CSiftAggSpec>>) -> Option<PgRef<'static, c_void>> {
+    let spec = spec?;
+    let raw = rs_out(|| unsafe { Ok(ca::eval(EvalOp::CreateExprCtx(&*spec.as_ptr()))?.1) }).as_ptr().cast();
+    unsafe { PgRef::from_raw(raw) }
 }
 
 pub fn exec_rebind_vqual_res(spec: &mut CSiftAggSpec, cx: McxtRef<'_>) -> Result<(), SiftError> {

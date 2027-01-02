@@ -43,14 +43,14 @@ const F_REGEXNESEL: u64 = 1821;
 const F_ICREGEXEQSEL: u64 = 1820;
 const F_ICREGEXNESEL: u64 = 1823;
 pub use sift_pg_agg_exec::abi::cost::CSiftAggAggPrice;
-pub unsafe extern "C" fn sift_agg_price_cost(
-    price: *const CSiftAggAggPrice,
+pub extern "C" fn sift_agg_price_cost(
+    price: Option<&CSiftAggAggPrice>,
     groups: f64,
-    startup: *mut f64,
-    total: *mut f64,
+    startup: Option<&mut f64>,
+    total: Option<&mut f64>,
 ) {
+    let (Some(pr), Some(startup), Some(total)) = (price, startup, total) else { return };
     unsafe {
-        let pr = &*price;
         let mut inp = pr.inp;
         inp.n_groups = groups.max(1.0);
         sift_agg_choose_workers(&raw const inp, pr.selectivity, false, false, pr.open, 0, startup, total);
@@ -544,7 +544,7 @@ pub fn agg_cost_rs(
     };
     let price = agg_price_rs(root, rel, ix, spec)?;
     let (mut st, mut tot) = (0.0, 0.0);
-    unsafe { sift_agg_price_cost(&raw const price, groups, &raw mut st, &raw mut tot) };
+    sift_agg_price_cost(Some(&price), groups, Some(&mut st), Some(&mut tot));
     Ok((st, tot))
 }
 pub(crate) fn scan_price_rs(
