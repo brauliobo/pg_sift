@@ -11,15 +11,15 @@ use crate::plan::pb::card::const_array_len_rs;
 use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
     SiftUnPgNode, TAG_ALTSUBPLAN, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP,
-    TAG_SUBPLAN, TAG_VAR, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member,
-    list_nth, list_ptrs, node_children, node_inspect, pg_copy, strip_relabel, text_bytes_equal,
+    TAG_SUBPLAN, TAG_VAR, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member, list_nth,
+    list_ptrs, node_children, node_inspect, pg_copy, strip_relabel, text_bytes_equal,
 };
 use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::handles::SiftAggScanSrc;
 use sift_abi::pg::{BPCHAROID, BTEQUAL_STRATEGY_NUMBER, INT8OID, TEXTOID, VARCHAROID};
-use sift_abi::PgNode;
 use sift_agg_exec::unnest::dead::{BindDeadLookupAttnumsArgs, bind_dead_lookup_attnums, jexpr_injective_col_ok};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_KEYS};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};

@@ -256,11 +256,7 @@ fn array_elems_held(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(unnest_elem_seed_inner(p, &rte, false, &mut el, &mut names)? && el.image == 0)
 }
 
-fn build_tests(
-    p: &mut CAggPlan,
-    cands: &[TestCand],
-    st: &mut TestStreams,
-) -> PlanResult<Option<Vec<TestBuilt>>> {
+fn build_tests(p: &mut CAggPlan, cands: &[TestCand], st: &mut TestStreams) -> PlanResult<Option<Vec<TestBuilt>>> {
     let rel = crate::plan::unnest::host::rel_paths(unsafe { PgRef::from_raw(p.rel.cast()) })?;
     let mut out = Vec::with_capacity(cands.len());
     // SAFETY: `p` and each `c.td` (if present) are live PG planner handles.
@@ -469,10 +465,7 @@ pub(crate) fn unnest_test_qual_impl<'a>(
     }
 }
 
-pub(crate) fn unnest_test_vatt_impl(
-    p: &CAggPlan,
-    e: Option<PgRef<'_, sift_pg_sys::pg::Expr>>,
-) -> PlanResult<c_int> {
+pub(crate) fn unnest_test_vatt_impl(p: &CAggPlan, e: Option<PgRef<'_, sift_pg_sys::pg::Expr>>) -> PlanResult<c_int> {
     let e = e.map_or(ptr::null_mut(), PgRef::as_ptr);
     let mut negated = false;
     let node =
@@ -593,11 +586,7 @@ pub fn unnest_exists_seed_inner(p: &mut CAggPlan, extra: NodeOpt<'_>) -> PlanRes
     Ok(seeded)
 }
 
-pub fn unnest_exists_compile_inner(
-    p: &mut CAggPlan,
-    extra: NodeOpt<'_>,
-    group_exprs: NodeOpt<'_>,
-) -> PlanResult<bool> {
+pub fn unnest_exists_compile_inner(p: &mut CAggPlan, extra: NodeOpt<'_>, group_exprs: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(unnest_compile_inner(p, extra, group_exprs)? && unnest_where_inner(p)? && unnest_matches_native_inner(p)?)
 }
 

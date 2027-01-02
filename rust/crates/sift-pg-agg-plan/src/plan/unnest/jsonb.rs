@@ -65,12 +65,7 @@ fn set_field(expr: PgRef<'_, Node>, out: &mut CSiftAggElemRte) -> PlanResult<()>
     out.key = text_datum_to_cstr(key as u64)?.as_ptr();
     Ok(())
 }
-pub fn unnest_rte_col_inner(
-    rte: &mut CSiftAggElemRte,
-    name: &CStr,
-    typid: u32,
-    kind: bool,
-) -> PlanResult<c_int> {
+pub fn unnest_rte_col_inner(rte: &mut CSiftAggElemRte, name: &CStr, typid: u32, kind: bool) -> PlanResult<c_int> {
     unsafe {
         let target = name.to_bytes();
         let names = list_ptrs(rte.names.cast());

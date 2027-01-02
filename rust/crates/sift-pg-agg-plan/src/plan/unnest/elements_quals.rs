@@ -15,9 +15,9 @@ use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::elements::{col_late, elem_var};
 use crate::plan::unnest::host::{
     TAG_BOOLEXPR, TAG_CONST, TAG_DISTINCTEXPR, TAG_FUNCEXPR, TAG_LIST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP,
-    TAG_VAR, agg_type_native, expr_type, get_commutator, get_opcode, lappend, lappend_int, list_first,
-    list_len, list_make1, list_make2, list_nth, list_ptrs, make_var, mcxt_current, node_inspect,
-    pg_copy, requests, text_bytes_equal,
+    TAG_VAR, agg_type_native, expr_type, get_commutator, get_opcode, lappend, lappend_int, list_first, list_len,
+    list_make1, list_make2, list_nth, list_ptrs, make_var, mcxt_current, node_inspect, pg_copy, requests,
+    text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{pgexpr_renumber, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::{each_kind_slot_inner, each_value_inner};
@@ -103,11 +103,7 @@ fn each_numeric_qual(
         Ok(Some((1, FLOAT8OID, cmp as i32, (ival as f64).to_bits())))
     }
 }
-pub fn elem_qual_inner<'un>(
-    p: &mut CAggPlan,
-    clause: NodeOpt<'un>,
-    allow_param: bool,
-) -> PlanResult<NodeOpt<'un>> {
+pub fn elem_qual_inner<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>, allow_param: bool) -> PlanResult<NodeOpt<'un>> {
     let cn = node_inspect(clause)?;
     unsafe {
         if cn.tag == TAG_OPEXPR {

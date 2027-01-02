@@ -21,12 +21,12 @@ use crate::plan::unnest::exists::lookup::{
 };
 use crate::plan::unnest::host::{
     TAG_VAR, check_stack_and_interrupts, contain_volatile, get_commutator, lappend, list_concat, list_make1,
-    list_make2, list_ptrs, list_set_nth, make_ands_explicit, make_ands_implicit, make_const,
-    node_inspect, pg_copy, pull_var_clause, pull_varnos_of_level, text_bytes_equal,
+    list_make2, list_ptrs, list_set_nth, make_ands_explicit, make_ands_implicit, make_const, node_inspect, pg_copy,
+    pull_var_clause, pull_varnos_of_level, text_bytes_equal,
 };
 use core::ptr;
-use sift_abi::pg::INT8OID;
 use sift_abi::PgNode;
+use sift_abi::pg::INT8OID;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::{borrow::PgIntList, tree};

@@ -14,9 +14,9 @@ use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_host::SiftError;
 pub use sift_agg_exec::win_datebin_wire_types::CSiftNumAvg as SiftNumAvg;
 pub use sift_agg_exec::win_topn_abi_types::CSiftWinFrameSpec as SiftWinFrameSpec;
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftScopeMembers {

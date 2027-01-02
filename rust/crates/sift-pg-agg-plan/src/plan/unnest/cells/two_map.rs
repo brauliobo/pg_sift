@@ -46,163 +46,161 @@ fn two_map_agg(
     out: &mut CSiftTwoCellsPlan,
     ext: Option<&mut CSiftTwoExtPlan>,
 ) -> PlanResult<bool> {
-        let oa = &outer.calls[j];
-        let am = &mut out.agg[j];
-        if oa.nxcols != 0 || oa.fclause != 0 || oa.arg.derive != 0 {
+    let oa = &outer.calls[j];
+    let am = &mut out.agg[j];
+    if oa.nxcols != 0 || oa.fclause != 0 || oa.arg.derive != 0 {
+        return Ok(false);
+    }
+    if oa.kind == SAGG_COUNT_STAR {
+        am.src = STWO_AGG_FACT_COUNT;
+        return Ok(true);
+    }
+    if allow_ext && oa.kind == SAGG_GROUPING {
+        am.src = STWO_AGG_GROUPING;
+        return Ok(true);
+    }
+    if expr.is_none() {
+        return Ok(false);
+    }
+    if (oa.kind == SAGG_COUNT || (oa.kind == SAGG_SUM && oa.restype == INT8OID))
+        && let Some((pred, res_raw)) = case_count_pred(expr, oa.kind == SAGG_SUM)?
+    {
+        let mut ia_idx = -1;
+        if !two_bin_pred(pred, sub_tlist, inner_tlist, inner, Some(&mut ia_idx), &mut am.map_only_bin, &mut am.bin)? {
             return Ok(false);
         }
-        if oa.kind == SAGG_COUNT_STAR {
+        let res = strip_relabel(res_raw)?;
+        let rn = node_inspect(res)?;
+        let want_nn = if rn.tag == TAG_CONST && rn.i32s[2] == 0 {
+            false
+        } else if let Some((is_key, idx, attno)) = resolve_sub_var(res, sub_tlist, inner_tlist, inner)?
+            && ((id_attno > 0 && attno == id_attno) || (!is_key && idx == ia_idx))
+        {
+            !(id_attno > 0 && attno == id_attno)
+        } else {
+            return Ok(false);
+        };
+        am.src = STWO_AGG_BIN_COUNT;
+        am.has_bin = true;
+        am.bin.want_nonnull = want_nn;
+        return Ok(true);
+    }
+    if oa.kind == SAGG_COUNT {
+        let e = strip_relabel(expr)?;
+        let en = node_inspect(e)?;
+        if en.tag == TAG_CONST && en.i32s[2] == 0 {
             am.src = STWO_AGG_FACT_COUNT;
             return Ok(true);
         }
-        if allow_ext && oa.kind == SAGG_GROUPING {
-            am.src = STWO_AGG_GROUPING;
+        let Some((is_key, idx, attno)) = resolve_sub_var(e, sub_tlist, inner_tlist, inner)? else {
+            return Ok(false);
+        };
+        if id_attno > 0 && attno == id_attno {
+            am.src = STWO_AGG_FACT_COUNT;
             return Ok(true);
         }
-        if expr.is_none() {
+        if is_key {
+            let ik = &inner.keys[idx as usize];
+            if ik.src == SAGG_SRC_ELEM {
+                am.src = STWO_AGG_DIM_COUNT;
+                am.ecol = ik.slot;
+                return Ok(true);
+            }
             return Ok(false);
         }
-        if (oa.kind == SAGG_COUNT || (oa.kind == SAGG_SUM && oa.restype == INT8OID))
-            && let Some((pred, res_raw)) = case_count_pred(expr, oa.kind == SAGG_SUM)?
-        {
-            let mut ia_idx = -1;
-            if !two_bin_pred(pred, sub_tlist, inner_tlist, inner, Some(&mut ia_idx), &mut am.map_only_bin, &mut am.bin)?
+        let ia = &inner.calls[idx as usize];
+        if ia.fclause != 0 || ia.nxcols != 0 || ia.arg.derive != 0 {
+            return Ok(false);
+        }
+        if ia.kind == SAGG_COUNT_STAR || ia.kind == SAGG_COUNT {
+            am.src = STWO_AGG_FACT_COUNT;
+            return Ok(true);
+        }
+        if matches!(ia.kind, SAGG_AVG | SAGG_SUM | SAGG_MIN | SAGG_MAX) && ia.arg.src == SAGG_SRC_ELEM {
+            am.src = STWO_AGG_FACT_NONNULL;
+            am.ecol = ia.arg.slot;
+            return Ok(true);
+        }
+        return Ok(false);
+    }
+    if oa.kind == SAGG_COUNT_DISTINCT {
+        let cls = agg_class_of_oid(oa.arg.typid);
+        let (pred_opt, target) = if let Some((p, r)) = case_count_pred(expr, false)? { (p, r) } else { (None, expr) };
+        let Some((is_key, idx, attno)) = resolve_sub_var(target, sub_tlist, inner_tlist, inner)? else {
+            return Ok(false);
+        };
+        let rewrite_id = covers_all && id_attno > 0 && attno == id_attno;
+        if rewrite_id {
+            out.rewrite_dist_id |= 1u64 << (j as u32);
+        } else {
+            let ik = &inner.keys[idx as usize];
+            if !is_key
+                || ik.src != SAGG_SRC_ATTR
+                || !matches!(cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_TEXT)
+                || agg_key_generic(inner, ik)?
+                || (cls == SAGG_C_TEXT && oa.arg.collid != 0 && !text_bytes_equal(oa.arg.collid)?)
             {
                 return Ok(false);
             }
-            let res = strip_relabel(res_raw)?;
-            let rn = node_inspect(res)?;
-            let want_nn = if rn.tag == TAG_CONST && rn.i32s[2] == 0 {
-                false
-            } else if let Some((is_key, idx, attno)) = resolve_sub_var(res, sub_tlist, inner_tlist, inner)?
-                && ((id_attno > 0 && attno == id_attno) || (!is_key && idx == ia_idx))
-            {
-                !(id_attno > 0 && attno == id_attno)
-            } else {
+        }
+        if let Some(pred) = pred_opt {
+            if !two_bin_pred(Some(pred), sub_tlist, inner_tlist, inner, None, &mut am.map_only_bin, &mut am.bin)? {
                 return Ok(false);
-            };
-            am.src = STWO_AGG_BIN_COUNT;
+            }
             am.has_bin = true;
-            am.bin.want_nonnull = want_nn;
-            return Ok(true);
+            am.bin.want_nonnull = false;
         }
-        if oa.kind == SAGG_COUNT {
-            let e = strip_relabel(expr)?;
-            let en = node_inspect(e)?;
-            if en.tag == TAG_CONST && en.i32s[2] == 0 {
-                am.src = STWO_AGG_FACT_COUNT;
-                return Ok(true);
-            }
-            let Some((is_key, idx, attno)) = resolve_sub_var(e, sub_tlist, inner_tlist, inner)? else {
-                return Ok(false);
-            };
-            if id_attno > 0 && attno == id_attno {
-                am.src = STWO_AGG_FACT_COUNT;
-                return Ok(true);
-            }
-            if is_key {
-                let ik = &inner.keys[idx as usize];
-                if ik.src == SAGG_SRC_ELEM {
-                    am.src = STWO_AGG_DIM_COUNT;
-                    am.ecol = ik.slot;
-                    return Ok(true);
-                }
-                return Ok(false);
-            }
-            let ia = &inner.calls[idx as usize];
-            if ia.fclause != 0 || ia.nxcols != 0 || ia.arg.derive != 0 {
-                return Ok(false);
-            }
-            if ia.kind == SAGG_COUNT_STAR || ia.kind == SAGG_COUNT {
-                am.src = STWO_AGG_FACT_COUNT;
-                return Ok(true);
-            }
-            if matches!(ia.kind, SAGG_AVG | SAGG_SUM | SAGG_MIN | SAGG_MAX) && ia.arg.src == SAGG_SRC_ELEM {
-                am.src = STWO_AGG_FACT_NONNULL;
-                am.ecol = ia.arg.slot;
-                return Ok(true);
-            }
+        if rewrite_id {
+            am.src = if pred_opt.is_some() { STWO_AGG_BIN_COUNT } else { STWO_AGG_FACT_COUNT };
+        } else {
+            am.src = STWO_AGG_DIST_ATTR;
+            am.inner_key = idx;
+        }
+        return Ok(true);
+    }
+    if matches!(oa.kind, SAGG_AVG | SAGG_SUM | SAGG_MIN | SAGG_MAX) {
+        let cls = agg_class_of_oid(oa.arg.typid);
+        let (_, _, _, exact_float, _) = pg_globals()?;
+        if exact_float && cls == SAGG_C_F64 && (oa.kind == SAGG_SUM || oa.kind == SAGG_AVG) {
             return Ok(false);
         }
-        if oa.kind == SAGG_COUNT_DISTINCT {
-            let cls = agg_class_of_oid(oa.arg.typid);
-            let (pred_opt, target) =
-                if let Some((p, r)) = case_count_pred(expr, false)? { (p, r) } else { (None, expr) };
-            let Some((is_key, idx, attno)) = resolve_sub_var(target, sub_tlist, inner_tlist, inner)? else {
-                return Ok(false);
-            };
-            let rewrite_id = covers_all && id_attno > 0 && attno == id_attno;
-            if rewrite_id {
-                out.rewrite_dist_id |= 1u64 << (j as u32);
-            } else {
-                let ik = &inner.keys[idx as usize];
-                if !is_key
-                    || ik.src != SAGG_SRC_ATTR
-                    || !matches!(cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_TEXT)
-                    || agg_key_generic(inner, ik)?
-                    || (cls == SAGG_C_TEXT && oa.arg.collid != 0 && !text_bytes_equal(oa.arg.collid)?)
+        let Some((is_key, idx, _)) = resolve_sub_var(expr, sub_tlist, inner_tlist, inner)? else {
+            return Ok(false);
+        };
+        if is_key {
+            return Ok(false);
+        }
+        let ia = &inner.calls[idx as usize];
+        if ia.nxcols != 0 || ia.arg.derive != 0 {
+            return Ok(false);
+        }
+        let is_cnt = ia.kind == SAGG_COUNT_STAR
+            || (ext.is_some()
+                && ia.kind == SAGG_COUNT
+                && ia.arg.src == SAGG_SRC_ATTR
+                && inner_id_col(sub_tlist, inner_tlist, inner, id_attno)?
+                    .is_some_and(|idc| agg_col_same(&ia.arg, &idc)));
+        if (oa.kind == SAGG_SUM || oa.kind == SAGG_AVG) && oa.arg.typid == INT8OID && is_cnt {
+            if ia.fclause != 0 {
+                let Some(ext_mut) = ext else { return Ok(false) };
+                let mut ecol = -1;
+                if !two_filter_eq_ok(inner, ia.fclause, &mut ecol)?
+                    || (ext_mut.filter_ecol >= 0 && ext_mut.filter_ecol != ecol)
                 {
                     return Ok(false);
                 }
+                ext_mut.filter_ecol = ecol;
+                ext_mut.agg_fclause[j] = ia.fclause;
             }
-            if let Some(pred) = pred_opt {
-                if !two_bin_pred(Some(pred), sub_tlist, inner_tlist, inner, None, &mut am.map_only_bin, &mut am.bin)? {
-                    return Ok(false);
-                }
-                am.has_bin = true;
-                am.bin.want_nonnull = false;
-            }
-            if rewrite_id {
-                am.src = if pred_opt.is_some() { STWO_AGG_BIN_COUNT } else { STWO_AGG_FACT_COUNT };
-            } else {
-                am.src = STWO_AGG_DIST_ATTR;
-                am.inner_key = idx;
-            }
+            am.src = STWO_AGG_ELEM_CNT_STAR;
             return Ok(true);
         }
-        if matches!(oa.kind, SAGG_AVG | SAGG_SUM | SAGG_MIN | SAGG_MAX) {
-            let cls = agg_class_of_oid(oa.arg.typid);
-            let (_, _, _, exact_float, _) = pg_globals()?;
-            if exact_float && cls == SAGG_C_F64 && (oa.kind == SAGG_SUM || oa.kind == SAGG_AVG) {
-                return Ok(false);
-            }
-            let Some((is_key, idx, _)) = resolve_sub_var(expr, sub_tlist, inner_tlist, inner)? else {
-                return Ok(false);
-            };
-            if is_key {
-                return Ok(false);
-            }
-            let ia = &inner.calls[idx as usize];
-            if ia.nxcols != 0 || ia.arg.derive != 0 {
-                return Ok(false);
-            }
-            let is_cnt = ia.kind == SAGG_COUNT_STAR
-                || (ext.is_some()
-                    && ia.kind == SAGG_COUNT
-                    && ia.arg.src == SAGG_SRC_ATTR
-                    && inner_id_col(sub_tlist, inner_tlist, inner, id_attno)?
-                        .is_some_and(|idc| agg_col_same(&ia.arg, &idc)));
-            if (oa.kind == SAGG_SUM || oa.kind == SAGG_AVG) && oa.arg.typid == INT8OID && is_cnt {
-                if ia.fclause != 0 {
-                    let Some(ext_mut) = ext else { return Ok(false) };
-                    let mut ecol = -1;
-                    if !two_filter_eq_ok(inner, ia.fclause, &mut ecol)?
-                        || (ext_mut.filter_ecol >= 0 && ext_mut.filter_ecol != ecol)
-                    {
-                        return Ok(false);
-                    }
-                    ext_mut.filter_ecol = ecol;
-                    ext_mut.agg_fclause[j] = ia.fclause;
-                }
-                am.src = STWO_AGG_ELEM_CNT_STAR;
-                return Ok(true);
-            }
-            if ia.fclause != 0 {
-                return Ok(false);
-            }
-            return Ok(sift_rs_two_map_inner_elem_agg(oa, ia, &mut am.src, &mut am.ecol));
+        if ia.fclause != 0 {
+            return Ok(false);
         }
-        Ok(false)
+        return Ok(sift_rs_two_map_inner_elem_agg(oa, ia, &mut am.src, &mut am.ecol));
+    }
+    Ok(false)
 }
 #[derive(Default)]
 struct TwoCover {

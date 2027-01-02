@@ -258,11 +258,7 @@ fn mapped_elem<'un, 'a>(
     let col = direct_col(x, unsafe { PgRef::from_raw(branch.cast()) })?;
     Ok(col.filter(|c| c.src == SAGG_SRC_ELEM))
 }
-pub fn dead_jexpr_elem_inner(
-    x_ptr: &CSiftAggExt,
-    mapped_rcol: c_int,
-    expr: NodeOpt<'_>,
-) -> PlanResult<Option<c_int>> {
+pub fn dead_jexpr_elem_inner(x_ptr: &CSiftAggExt, mapped_rcol: c_int, expr: NodeOpt<'_>) -> PlanResult<Option<c_int>> {
     let mut other = None;
     Ok(mapped_elem(x_ptr, mapped_rcol, expr, &mut other, false)?.map(|col| col.slot))
 }

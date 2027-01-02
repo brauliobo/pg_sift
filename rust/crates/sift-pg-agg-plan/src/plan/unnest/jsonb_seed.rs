@@ -328,9 +328,7 @@ fn present_column(p: &CAggPlan) -> PlanResult<Option<CSiftAggCol>> {
     }
 }
 pub fn each_value_inner(p: &CAggPlan, n: NodeOpt<'_>) -> PlanResult<bool> {
-    Ok(p.elem_stream == 0
-        && p.seed().is_some_and(|x| x.elem.r#fn == SAGG_E_EACH)
-        && is_value_var(p, n, JSONBOID)?)
+    Ok(p.elem_stream == 0 && p.seed().is_some_and(|x| x.elem.r#fn == SAGG_E_EACH) && is_value_var(p, n, JSONBOID)?)
 }
 pub(crate) unsafe fn each_value_read_impl(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<bool> {
     let (Some(_), Some(seed)) = (p.inputs().element, p.seed()) else {

@@ -12,8 +12,8 @@ use sift_abi::PgNode;
 use sift_abi::agg::{SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_NUM128, SVEC_STRVIEW};
 use sift_host::SiftError;
 use sift_pg_agg_abi::vector::CSiftVec;
-use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::{AclResult, GetUserId, NullableDatum, get_func_name, resolve_aggregate_transtype};
 #[repr(C)]

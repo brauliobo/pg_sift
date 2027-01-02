@@ -101,13 +101,7 @@ struct PathCtx<'a> {
     keyed: bool,
     ok: bool,
 }
-fn fill_atom_spec(
-    c: &mut PathCtx<'_>,
-    key: &CStr,
-    op: i32,
-    lit: &CLit,
-    out: &mut PathAtomSpec,
-) -> PlanResult<bool> {
+fn fill_atom_spec(c: &mut PathCtx<'_>, key: &CStr, op: i32, lit: &CLit, out: &mut PathAtomSpec) -> PlanResult<bool> {
     let mut astext = false;
     let typ = unnest_member_type_inner(c.p, c.rte, Some(key), &mut astext)?;
     *out = PathAtomSpec {
@@ -162,13 +156,7 @@ fn path_atom_spec_zero() -> PathAtomSpec {
     spec.kcol = -1;
     spec
 }
-fn atom_clause<'un>(
-    c: &mut PathCtx<'un>,
-    key: &CStr,
-    op: i32,
-    lit: &CLit,
-    neg: bool,
-) -> PlanResult<NodeList<'un>> {
+fn atom_clause<'un>(c: &mut PathCtx<'un>, key: &CStr, op: i32, lit: &CLit, neg: bool) -> PlanResult<NodeList<'un>> {
     unsafe {
         let mut spec = path_atom_spec_zero();
         let mut terms = [PathPredTerm { col: 0, typid: 0, op: 0, arg: 0, is_kind: false, _pad: [0; 3] }; 4];

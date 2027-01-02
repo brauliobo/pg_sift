@@ -1,8 +1,8 @@
 use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::host::{
     TAG_ALTSUBPLAN, TAG_PARAM, TAG_SUBLINK, TAG_SUBPLAN, agg_type_native, contain_volatile, get_base_type,
-    list_concat_copy, list_free, list_member_int, list_nth, list_ptrs, make_bool_const, node_children,
-    node_inspect, pull_var_clause, requests,
+    list_concat_copy, list_free, list_member_int, list_nth, list_ptrs, make_bool_const, node_children, node_inspect,
+    pull_var_clause, requests,
 };
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 pub mod two;
@@ -324,12 +324,6 @@ fn f2_input_ok(col: &CSiftAggCol, ldim: c_int, kdim: c_int, dims: &mut u64) -> P
         Some(dims),
     ))
 }
-pub fn derive_f2_ok(
-    spec: &CSiftAggSpec,
-    k: c_int,
-    ldim: c_int,
-    kdim: c_int,
-    dims: &mut u64,
-) -> PlanResult<bool> {
+pub fn derive_f2_ok(spec: &CSiftAggSpec, k: c_int, ldim: c_int, kdim: c_int, dims: &mut u64) -> PlanResult<bool> {
     derive_pgexpr_inputs_ok(spec, k, |col| f2_input_ok(col, ldim, kdim, dims))
 }

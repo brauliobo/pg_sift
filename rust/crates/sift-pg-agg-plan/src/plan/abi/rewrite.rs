@@ -368,10 +368,7 @@ impl CAggPlan {
         Ok(owned.into_mut().map_or(&[], |v| v.as_slice()))
     }
 
-    pub(crate) fn store_tests(
-        &mut self,
-        tests: Vec<crate::plan::unnest::exists::TestBuilt>,
-    ) -> Result<(), SiftError> {
+    pub(crate) fn store_tests(&mut self, tests: Vec<crate::plan::unnest::exists::TestBuilt>) -> Result<(), SiftError> {
         use sift_pg_base::pg::{McxtOps, McxtRef};
         if tests.is_empty() {
             self.tests = ptr::null_mut();

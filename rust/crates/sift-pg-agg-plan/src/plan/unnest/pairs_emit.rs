@@ -165,7 +165,8 @@ pub extern "C" fn sift_un_emit_cells(
 ) {
     pg_call(|| unsafe {
         let Some(em) = em_ptr else { return Ok(()) };
-        let (ev, keep, acc) = (ev.as_ptr().cast_const(), keep.as_ptr().cast_const(), acc.as_ptr().cast_const().cast::<c_void>());
+        let (ev, keep, acc) =
+            (ev.as_ptr().cast_const(), keep.as_ptr().cast_const(), acc.as_ptr().cast_const().cast::<c_void>());
         let view = UnnestPipeView::new(em);
         let bs = em.obs;
         sift_rs_un_prep_cells_sel(
@@ -228,12 +229,8 @@ pub extern "C" fn sift_un_emit_late_row_stage(
     pg_call(|| unsafe {
         let Some(em) = em_ptr else { return Ok(()) };
         let em_ptr: *const CSiftUnEmit = em;
-        let (fact, ev, read, err) = (
-            fact.as_ptr().cast_const(),
-            ev.as_ptr().cast_const(),
-            read.as_ptr().cast_const(),
-            err.as_ptr(),
-        );
+        let (fact, ev, read, err) =
+            (fact.as_ptr().cast_const(), ev.as_ptr().cast_const(), read.as_ptr().cast_const(), err.as_ptr());
         let Some(x) = UnnestPipeView::new(em).ext() else { return Ok(()) };
         let di = sift_un_emit_derive_ins(em_ptr);
         let mut on = [false; SIFT_AGG_MAX_DERIVE];

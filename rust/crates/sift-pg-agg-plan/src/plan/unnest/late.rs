@@ -13,9 +13,9 @@ use crate::plan::tail::rows_out::{below_join_strip_mut, placeholder_values_impl}
 use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_COALESCE, TAG_JSONEXPR, TAG_MINMAX, TAG_PARAM, TAG_PHV, TAG_ROWCOMPARE,
-    TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, lappend, list_concat, list_concat_copy, list_copy, list_first,
-    list_len, list_make1, list_make2, list_nth, list_ptrs, make_bool_const, mcxt_alloc, node_children,
-    node_inspect, pg_copy, pull_var_clause,
+    TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, lappend, list_concat, list_concat_copy, list_copy, list_first, list_len,
+    list_make1, list_make2, list_nth, list_ptrs, make_bool_const, mcxt_alloc, node_children, node_inspect, pg_copy,
+    pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -413,8 +413,11 @@ pub extern "C" fn sift_agg_late_keep<'pg>(
     late_out: Option<&mut *mut *mut c_void>,
 ) -> Option<PgRef<'pg, u64>> {
     pg_call_ret(None, || unsafe {
-        let mut owned_lp =
-            if lp_ptr.is_none() { None } else { Some(PgOwned::<SiftAggLateProbe>::from_opaque(lp_ptr.as_ptr().cast())?) };
+        let mut owned_lp = if lp_ptr.is_none() {
+            None
+        } else {
+            Some(PgOwned::<SiftAggLateProbe>::from_opaque(lp_ptr.as_ptr().cast())?)
+        };
         let lp = owned_lp.as_mut().and_then(PgOwned::get);
         let has_where = lp.as_ref().is_some_and(|l| !l.r#where.is_null());
         let late_arr = if rec.is_some() {

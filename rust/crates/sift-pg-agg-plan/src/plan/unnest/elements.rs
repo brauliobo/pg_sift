@@ -29,9 +29,9 @@ use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::{SCMP_EQ, SVEC_DATUM};
 use sift_abi::pg::{FIRST_NORMAL_OID, TEXTOID};
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -336,8 +336,7 @@ pub extern "C" fn sift_agg_elem_col_vec(
     n: u32,
     cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
 ) -> CSiftVec {
-    let base_parts =
-        CSiftVecParts { data: data.as_ptr(), valid: valid.as_ptr(), r#type: vtype, ..Default::default() };
+    let base_parts = CSiftVecParts { data: data.as_ptr(), valid: valid.as_ptr(), r#type: vtype, ..Default::default() };
     let empty = CSiftVec::empty_typed(vtype);
     pg_call_ret(empty, || unsafe {
         let Some(e) = e_ptr else { return Ok(empty) };

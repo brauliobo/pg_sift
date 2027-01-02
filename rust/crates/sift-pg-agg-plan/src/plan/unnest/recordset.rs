@@ -102,114 +102,110 @@ pub extern "C" fn sift_agg_recfn_new<'pg>(
     pg_call_ret(None, || unsafe {
         let Some(e) = e_ptr else { return Ok(None) };
         let names = names.as_ptr().cast_const();
-        let raw = McxtRef::from_raw(cx.as_ptr())
-            .switch(|| -> PlanResult<*mut PgNode> {
-                let ord_slot = elem_ord_slot(e);
-                let mut kind_slot: c_int = -1;
-                let mut desc_natts: c_int = 0;
-                let mut has_late = false;
-                sift_rs_un_recfn_layout(SiftRsUnRecfnLayoutArgs {
-                    fn_kind: e.r#fn,
-                    ncols: e.ncols,
-                    ord_slot,
-                    col_types: &e.col_type[..e.ncols as usize],
-                    col_kinds: &e.col_kind[..e.ncols as usize],
-                    kind_slot_out: &mut kind_slot,
-                    desc_natts_out: &mut desc_natts,
-                    has_late_out: &mut has_late,
-                });
-                let f = sift_pg_base::pg::mem::alloc_typed::<CSiftAggRecFn>(1, true)?;
-                let mut entries = vec![(ptr::null(), 0, 0); desc_natts as usize];
-                (*f).ncols = e.ncols;
-                (*f).ord_slot = ord_slot;
-                (*f).kind_slot = kind_slot;
-                (*f).r#fn = e.r#fn;
-                (*f).vread = e.vread;
-                (*f).has_late = has_late;
-                if e.r#fn >= SAGG_E_EACH {
-                    entries[0] = (c"key".as_ptr(), TEXTOID, 0);
-                    entries[1] = (c"value".as_ptr(), if e.r#fn == SAGG_E_EACH { JSONBOID } else { TEXTOID }, 0);
+        let raw = McxtRef::from_raw(cx.as_ptr()).switch(|| -> PlanResult<*mut PgNode> {
+            let ord_slot = elem_ord_slot(e);
+            let mut kind_slot: c_int = -1;
+            let mut desc_natts: c_int = 0;
+            let mut has_late = false;
+            sift_rs_un_recfn_layout(SiftRsUnRecfnLayoutArgs {
+                fn_kind: e.r#fn,
+                ncols: e.ncols,
+                ord_slot,
+                col_types: &e.col_type[..e.ncols as usize],
+                col_kinds: &e.col_kind[..e.ncols as usize],
+                kind_slot_out: &mut kind_slot,
+                desc_natts_out: &mut desc_natts,
+                has_late_out: &mut has_late,
+            });
+            let f = sift_pg_base::pg::mem::alloc_typed::<CSiftAggRecFn>(1, true)?;
+            let mut entries = vec![(ptr::null(), 0, 0); desc_natts as usize];
+            (*f).ncols = e.ncols;
+            (*f).ord_slot = ord_slot;
+            (*f).kind_slot = kind_slot;
+            (*f).r#fn = e.r#fn;
+            (*f).vread = e.vread;
+            (*f).has_late = has_late;
+            if e.r#fn >= SAGG_E_EACH {
+                entries[0] = (c"key".as_ptr(), TEXTOID, 0);
+                entries[1] = (c"value".as_ptr(), if e.r#fn == SAGG_E_EACH { JSONBOID } else { TEXTOID }, 0);
+            }
+            if e.r#fn == SAGG_E_MEMBERS {
+                entries[0] = (c"value".as_ptr(), JSONBOID, 0);
+            }
+            let mut dc = 0;
+            for (c, item) in (0..).zip(list_ptrs(names.cast())) {
+                let s = node_inspect(PgRef::from_raw(item))?.cstr;
+                if c == ord_slot {
+                    continue;
                 }
                 if e.r#fn == SAGG_E_MEMBERS {
-                    entries[0] = (c"value".as_ptr(), JSONBOID, 0);
+                    let slen = sift_pg_base::cstr::cstr_bytes(s).len() as i32;
+                    let txt = pg::text_with_len(s as *mut PgNode, slen.into())?;
+                    let det = pg::packed_bytes(txt as usize as u64)?;
+                    (*f).member[c as usize] = txt.cast();
+                    (*f).mkey[c as usize] = det.data.cast();
+                    (*f).mkeylen[c as usize] = det.len as c_int;
+                } else {
+                    let typ = if e.col_kind[c as usize] { JSONBOID } else { e.col_type[c as usize] };
+                    let coll =
+                        if agg_class_of_oid(e.col_type[c as usize]) == SAGG_C_TEXT { DEFAULT_COLLATION_OID } else { 0 };
+                    entries[dc] = (s, typ, coll);
+                    dc += 1;
                 }
-                let mut dc = 0;
-                for (c, item) in (0..).zip(list_ptrs(names.cast())) {
-                    let s = node_inspect(PgRef::from_raw(item))?.cstr;
-                    if c == ord_slot {
-                        continue;
-                    }
-                    if e.r#fn == SAGG_E_MEMBERS {
-                        let slen = sift_pg_base::cstr::cstr_bytes(s).len() as i32;
-                        let txt = pg::text_with_len(s as *mut PgNode, slen.into())?;
-                        let det = pg::packed_bytes(txt as usize as u64)?;
-                        (*f).member[c as usize] = txt.cast();
-                        (*f).mkey[c as usize] = det.data.cast();
-                        (*f).mkeylen[c as usize] = det.len as c_int;
-                    } else {
-                        let typ = if e.col_kind[c as usize] { JSONBOID } else { e.col_type[c as usize] };
-                        let coll = if agg_class_of_oid(e.col_type[c as usize]) == SAGG_C_TEXT {
-                            DEFAULT_COLLATION_OID
-                        } else {
-                            0
-                        };
-                        entries[dc] = (s, typ, coll);
-                        dc += 1;
-                    }
+            }
+            for ci in 0..e.ncols as usize {
+                let t = e.col_type[ci];
+                (*f).r#type[ci] = t;
+                if t != 0 {
+                    let (len, bv, _) = get_typlenbyvalalign(t)?;
+                    (*f).typlen[ci] = len;
+                    (*f).typbyval[ci] = bv;
                 }
-                for ci in 0..e.ncols as usize {
-                    let t = e.col_type[ci];
-                    (*f).r#type[ci] = t;
-                    if t != 0 {
-                        let (len, bv, _) = get_typlenbyvalalign(t)?;
-                        (*f).typlen[ci] = len;
-                        (*f).typbyval[ci] = bv;
-                    }
-                    (*f).present[ci] = e.col_kind[ci];
-                    if sift_agg_elem_late(e, ci as c_int) {
-                        let mut input = 0;
-                        let vio = &raw mut (*f).vio[ci];
-                        let vin = &raw mut (*f).vin[ci];
-                        pg_try_call(|| sys::getTypeInputInfo(t, &raw mut input, vio))?;
-                        pg_try_call(|| sys::fmgr_info(input, vin))?;
-                    }
+                (*f).present[ci] = e.col_kind[ci];
+                if sift_agg_elem_late(e, ci as c_int) {
+                    let mut input = 0;
+                    let vio = &raw mut (*f).vio[ci];
+                    let vin = &raw mut (*f).vin[ci];
+                    pg_try_call(|| sys::getTypeInputInfo(t, &raw mut input, vio))?;
+                    pg_try_call(|| sys::fmgr_info(input, vin))?;
                 }
-                let desc = pg_try_call(|| {
-                    sys::tuple_desc(desc_natts, |desc| {
-                        for (att, &(name, typ, coll)) in (1..).zip(&entries) {
-                            sys::TupleDescInitEntry(desc, att, name, typ, -1, 0);
-                            if coll != 0 {
-                                sys::TupleDescInitEntryCollation(desc, att, coll);
-                            }
+            }
+            let desc = pg_try_call(|| {
+                sys::tuple_desc(desc_natts, |desc| {
+                    for (att, &(name, typ, coll)) in (1..).zip(&entries) {
+                        sys::TupleDescInitEntry(desc, att, name, typ, -1, 0);
+                        if coll != 0 {
+                            sys::TupleDescInitEntryCollation(desc, att, coll);
                         }
-                    })
-                })?;
-                (*f).desc = desc;
-                pg_try_call(|| sys::BlessTupleDesc(desc))?;
-                if e.r#fn >= SAGG_E_EACH {
-                    let cast = if e.vread >= SAGG_V_CAST {
-                        sift_rs_un_recfn_cast_fn(e.vread, e.col_type[1])
-                    } else {
-                        F_JSONB_EXTRACT_PATH_TEXT
-                    };
-                    if cast != 0 {
-                        pg_try_call(|| sys::fmgr_info(cast, &raw mut (*f).vfn))?;
-                        let ty = pg_try_call(|| sys::get_func_rettype(cast))?;
-                        (*f).vtype = ty;
                     }
-                    if e.r#fn == SAGG_E_EACH && e.vread == SAGG_V_TEXT {
-                        let empty = pg_try_call(|| sys::construct_empty_array(TEXTOID))?;
-                        (*f).empty_path = empty as usize;
-                    }
-                }
-                let oid = if e.r#fn == SAGG_E_MEMBERS { F_JSONB_ARRAY_ELEMENTS } else { sift_agg_elem_fn_oid(e.r#fn) };
-                pg_try_call(|| sys::fmgr_info(oid, &raw mut (*f).flinfo))?;
-                let ec = pg_try_call(|| sys::CreateStandaloneExprContext())?;
-                let slot = pg::single_slot(desc.cast(), 1)?;
-                (*f).econtext = ec;
-                (*f).slot = slot.cast();
-                Ok(f.cast())
+                })
             })?;
+            (*f).desc = desc;
+            pg_try_call(|| sys::BlessTupleDesc(desc))?;
+            if e.r#fn >= SAGG_E_EACH {
+                let cast = if e.vread >= SAGG_V_CAST {
+                    sift_rs_un_recfn_cast_fn(e.vread, e.col_type[1])
+                } else {
+                    F_JSONB_EXTRACT_PATH_TEXT
+                };
+                if cast != 0 {
+                    pg_try_call(|| sys::fmgr_info(cast, &raw mut (*f).vfn))?;
+                    let ty = pg_try_call(|| sys::get_func_rettype(cast))?;
+                    (*f).vtype = ty;
+                }
+                if e.r#fn == SAGG_E_EACH && e.vread == SAGG_V_TEXT {
+                    let empty = pg_try_call(|| sys::construct_empty_array(TEXTOID))?;
+                    (*f).empty_path = empty as usize;
+                }
+            }
+            let oid = if e.r#fn == SAGG_E_MEMBERS { F_JSONB_ARRAY_ELEMENTS } else { sift_agg_elem_fn_oid(e.r#fn) };
+            pg_try_call(|| sys::fmgr_info(oid, &raw mut (*f).flinfo))?;
+            let ec = pg_try_call(|| sys::CreateStandaloneExprContext())?;
+            let slot = pg::single_slot(desc.cast(), 1)?;
+            (*f).econtext = ec;
+            (*f).slot = slot.cast();
+            Ok(f.cast())
+        })?;
         Ok(PgRef::from_raw(raw.cast()))
     })
 }

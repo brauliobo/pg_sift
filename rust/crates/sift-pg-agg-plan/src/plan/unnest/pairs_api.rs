@@ -50,12 +50,7 @@ pub fn sift_rs_un_gather_dict_strview(
         .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_STRVIEW));
     }
 }
-pub fn sift_rs_un_emit_row_numbers(
-    pidx: &[u32],
-    out_data: NodeOpt<'_>,
-    out_valid: &mut [u64],
-    outv: &mut CSiftVec,
-) {
+pub fn sift_rs_un_emit_row_numbers(pidx: &[u32], out_data: NodeOpt<'_>, out_valid: &mut [u64], outv: &mut CSiftVec) {
     unsafe {
         let rows = crate::guard::opt_slice_mut::<i64>(out_data.as_ptr().cast(), pidx.len());
         for (row, &idx) in rows.iter_mut().zip(pidx) {
