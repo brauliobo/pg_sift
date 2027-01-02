@@ -125,10 +125,7 @@ pub(crate) fn store_meta_upgrade_minor_rs(idx: &sift_abi::HostRel, target: u16) 
 }
 impl CSiftTombLog {
     pub(super) fn enter_hot(&mut self, succ: u64, pred: u64) -> Result<(), SiftError> {
-        unsafe {
-            pg_leaf!(StoreTomb; n0: 0, p0: &raw mut self.hotm, p1: self.context()?.as_ptr(), u0: succ, u1: pred)
-                .try_call()
-        }
+        pg_leaf!(StoreTomb; n0: 0, p0: &raw mut self.hotm, p1: self.context()?.as_ptr(), u0: succ, u1: pred).try_call()
     }
     pub(super) fn take_hot_links(&mut self) -> Result<Vec<HotLink>, SiftError> {
         unsafe {

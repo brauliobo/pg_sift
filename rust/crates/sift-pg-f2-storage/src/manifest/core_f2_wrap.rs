@@ -25,7 +25,7 @@ use crate::f2::manifest::common::EXCLUSIVE_LOCK;
 #[inline]
 pub(crate) fn lock_meta(rel: &HostRel, lockmode: c_int) -> Result<Cf2MetaPage, SiftError> {
     let mut a = pg_leaf!(Cf2MetaPage; p0:rel.as_ptr(), i0:i64::from(lockmode));
-    unsafe { a.try_call() }?;
+    a.try_call()?;
     Ok(a)
 }
 pub fn sift_f2_pg_col_meta_read_try(rel: &HostRel) -> Result<SiftColMetaPageData, SiftError> {
@@ -56,7 +56,7 @@ pub fn sift_f2_pg_xlog_start_try(rel: Option<&HostRel>, x: &mut CSiftXlog) -> Re
         p1: core::ptr::from_mut(x).cast(),
         p0: rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
     };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub fn sift_f2_pg_xlog_register_try(x: &mut CSiftXlog, buf: i32, flags: c_int) -> Result<&mut Page, SiftError> {
@@ -69,7 +69,7 @@ pub fn sift_f2_pg_xlog_register_try(x: &mut CSiftXlog, buf: i32, flags: c_int) -
 #[inline]
 pub fn sift_f2_pg_xlog_finish_try(x: &mut CSiftXlog) -> Result<(), SiftError> {
     let mut a = Cf2WalFinish { p0: core::ptr::from_mut(x).cast() };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_f2_pg_xlog_abort(x: &mut CSiftXlog) {
@@ -108,7 +108,7 @@ pub fn sift_f2_pg_page_expect_try(
 pub fn rel_nblocks(rel: &HostRel) -> Result<u32, SiftError> {
     let mut a = pg_leaf!(Cf2Blocks; p0: rel.as_ptr());
     // SAFETY: the request names an open relation.
-    unsafe { a.try_call() }?;
+    a.try_call()?;
     Ok(a.n0)
 }
 pub(crate) fn sift_f2_pg_rel_is_index(rel: &HostRel) -> bool {
@@ -174,7 +174,7 @@ pub(crate) fn sift_f2_pg_note_block0_x(which: c_int) {
 pub fn sift_f2_pg_point(name: &CStr) -> Result<(), SiftError> {
     let mut a = Cf2Point { p0: name.as_ptr().cast_mut().cast() };
     // SAFETY: the name outlives the call.
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_f2_pg_phase_visit(which: c_int) {
@@ -224,7 +224,7 @@ pub(crate) fn sift_f2_pg_wal_conflict(rel: &HostRel, fxid: u64) -> Result<(), Si
 pub(crate) fn sift_f2_pg_struct_reuse_log(rel: &HostRel, reused: &[SiftFsmExtent]) -> Result<(), SiftError> {
     let mut a = Cf2ReuseLog { p1: reused.as_ptr().cast_mut().cast(), p0: rel.as_ptr().cast(), n0: reused.len() as u32 };
     // SAFETY: the relation is open, and the pointer and the count name one slice.
-    unsafe { a.try_call() }
+    a.try_call()
 }
 pub(crate) fn sift_f2_pg_struct_epoch_floor(rel: &HostRel) -> u64 {
     // SAFETY: the relation is open.
@@ -259,7 +259,7 @@ pub(crate) fn sift_f2_pg_maint_request(rel: &HostRel, derived: bool) -> Result<(
 pub(crate) fn sift_f2_pg_bridge_fence(rel: &HostRel, start: u32, nblocks: u32, fxid: u64) -> Result<u64, SiftError> {
     let mut a = pg_leaf!(Cf2Fence; p0: rel.as_ptr(), n1: nblocks, n0: start, u0: fxid);
     // SAFETY: the relation is open.
-    unsafe { a.try_call() }?;
+    a.try_call()?;
     Ok(a.u1)
 }
 pub(crate) fn sift_f2_pg_log(level: c_int, msg: &CStr) {

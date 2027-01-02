@@ -30,7 +30,7 @@ fn pg_emit_msg(
     let cd = detail.map(cstr_of);
     let ch = hint.map(cstr_of);
     let mut r = pg_leaf!(RootLimit; i32s_0: 2, i32s_2: code as i32, p0: cm.as_ptr().cast_mut(), p1: cd .as_ref() .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut()), p2: ch .as_ref() .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut()), b0: is_error);
-    unsafe { r.try_call() }
+    r.try_call()
 }
 pub(crate) fn pg_notice(msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
     pg_emit_msg(false, 0, msg, detail, hint)
@@ -41,11 +41,11 @@ pub fn pg_error(code: u32, msg: &str, detail: Option<&str>, hint: Option<&str>) 
 pub(crate) fn pg_corrupt(index: &HostRel, msg: &str) -> Result<(), SiftError> {
     let cm = cstr_of(msg);
     let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: index.as_ptr(), p1: cm.as_ptr().cast_mut(), b0: true);
-    unsafe { r.try_call() }
+    r.try_call()
 }
 pub(crate) fn pg_option_err(opt: &CStr, val: Option<&CStr>, msg: &CStr) -> Result<(), SiftError> {
     let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: opt.as_ptr().cast_mut(), p1: val.map_or(ptr::null_mut(), |v| v.as_ptr().cast_mut()), p2: msg.as_ptr().cast_mut(), b0: false);
-    unsafe { r.try_call() }
+    r.try_call()
 }
 #[derive(Copy, Clone, Default, Debug)]
 pub struct RelMetaInfo<'a> {
@@ -114,15 +114,13 @@ pub(crate) fn opt_cstr(rel: &HostRel, which: i32) -> Option<&CStr> {
     }
 }
 pub(crate) fn dir_version(index: &HostRel) -> Result<u32, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_version(index)) }
+    sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_version(index))
 }
 pub(crate) fn f1_limit_get(name: &CStr, def: i64) -> i64 {
-    unsafe {
-        crate::common::global_result_out(def, |out| {
-            *out = pg_leaf!(RootLimit; i32s_0: 0, p0: name.as_ptr().cast_mut(), i64s_0: def).try_run()?.i64s_1;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(def, |out| {
+        *out = pg_leaf!(RootLimit; i32s_0: 0, p0: name.as_ptr().cast_mut(), i64s_0: def).try_run()?.i64s_1;
+        Ok(())
+    })
 }
 pub(crate) fn f1_log_string_overflow_rs(id: c_int, attno: c_int, path: Option<&CStr>, budget: i64) {
     let p_str = path.and_then(|p| p.to_str().ok()).unwrap_or("");
@@ -182,15 +180,15 @@ pub(super) fn mcxt_create_cache(name: &'static CStr) -> Result<PendingCacheConte
 }
 pub(crate) fn xid_op(which: i32) -> Result<u32, SiftError> {
     // SAFETY: PG transaction/command ID accessors are safe inside a PG guard.
-    unsafe {
-        crate::pg::pg_try_call(|| match which {
+    crate::pg::pg_try_call(|| unsafe {
+        match which {
             0 => sift_pg_sys::pg::GetCurrentCommandId(true),
             1 => sift_pg_sys::pg::GetCurrentTransactionId(),
             2 => sift_pg_sys::pg::GetCurrentSubTransactionId(),
             3 => sift_pg_sys::pg::ReadNextFullTransactionId().value as u32,
             _ => sift_pg_sys::pg::GetOldestNonRemovableTransactionId(core::ptr::null_mut()),
-        })
-    }
+        }
+    })
 }
 pub(crate) fn xid_is_current(xid: u32) -> bool {
     sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(xid)
@@ -199,12 +197,10 @@ pub(crate) fn list_pair(lst: PgListRef<'_, Node>) -> (Option<PgRef<'_, Node>>, O
     (lst.get(0), lst.get(1))
 }
 pub(crate) fn test_flag(which: i32) -> bool {
-    unsafe {
-        crate::common::global_result_out(false, |out| {
-            *out = pg_leaf!(RootPage; i32s_0: 12, i32s_2: which).try_run()?.b0;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(false, |out| {
+        *out = pg_leaf!(RootPage; i32s_0: 12, i32s_2: which).try_run()?.b0;
+        Ok(())
+    })
 }
 pub(crate) fn relation_open(oid: u32) -> Result<OpenRel, SiftError> {
     let oid =

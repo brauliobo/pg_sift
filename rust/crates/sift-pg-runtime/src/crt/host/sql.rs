@@ -117,7 +117,7 @@ pub(super) fn check_desc_inner(
     ncols: c_int,
 ) -> Result<(), SiftError> {
     // SAFETY: the caller passes the live result descriptor.
-    check_columns(unsafe { sift_pg_base::pg::sql_call::column_types(desc) }, types, nmin, ncols)
+    check_columns(sift_pg_base::pg::sql_call::column_types(desc), types, nmin, ncols)
 }
 /// Whether the SQL declaration of the function has `nmin` to `ncols` columns of these types.
 pub fn check_columns(

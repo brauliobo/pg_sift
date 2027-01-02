@@ -7,8 +7,11 @@ use sift_pg_sys::pg::{
     ALLOCSET_DEFAULT_MAXSIZE, ALLOCSET_SMALL_INITSIZE, ALLOCSET_SMALL_MAXSIZE, ALLOCSET_SMALL_MINSIZE,
     AllocSetContextCreateInternal,
 };
+#[inline]
+pub fn mcxt_current() -> *mut HostMemCtx {
+    unsafe { CurrentMemoryContext }
+}
 crate::pg_plain_fns! {
-    pub mcxt_current() -> *mut HostMemCtx => CurrentMemoryContext;
     pub mcxt_reset(cx: *mut HostMemCtx) -> () => if !cx.is_null() { MemoryContextReset(cx); };
     pub mcxt_delete(cx: *mut HostMemCtx) -> () => if !cx.is_null() { MemoryContextDelete(cx); };
     pub mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize => if cx.is_null() { 0 } else { MemoryContextMemAllocated(cx, recurse) };

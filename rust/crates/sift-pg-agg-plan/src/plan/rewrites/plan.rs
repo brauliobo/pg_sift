@@ -136,7 +136,7 @@ pub fn index_owned_impl(ix: Option<PgRef<'_, sys::IndexOptInfo>>) -> Result<bool
     Ok(!ix.hypothetical()
         && sift_store_ops_may_own(ix.relam(), false)
         && util::rel_owned_impl(ix_oid, false)?
-        && !unsafe { pg_try_call(|| sift_scope_journal_managed(ix_oid)) }?)
+        && !pg_try_call(|| sift_scope_journal_managed(ix_oid))?)
 }
 pub fn index_usable_impl(ix: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
     Ok(safety::index_complete_impl(ix.cast())? && index_owned_impl(ix.cast())?)

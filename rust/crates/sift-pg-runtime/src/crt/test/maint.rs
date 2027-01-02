@@ -130,7 +130,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         }
         27 => {
             let mut s = CSiftPacerSnapshot::default();
-            unsafe { pg_leaf!(TestMaintenance; n0: 4, p0: ptr::from_mut(&mut s)).try_call()? };
+            pg_leaf!(TestMaintenance; n0: 4, p0: ptr::from_mut(&mut s)).try_call()?;
             let mn = MODE_NAMES.get(s.mode as usize).copied().unwrap_or("FULL");
             text_datum(&format!("{mn} active={} delay={}", s.active_oltp, s.delay_ms)).map(Some)
         }
@@ -203,7 +203,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let bytes = (fc_i32(fc, 3)? as u64) << 20;
             let indiv = fc_bool(fc, 4)?;
             let twice = fc_bool(fc, 5)?;
-            let allowed = unsafe {
+            let allowed = {
                 let mut a = pg_leaf!(TestMaintenance; n1: 4, n0: 9).try_run()?;
                 let wal_orig = a.u0;
                 a.n1 = 5;
@@ -241,7 +241,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             cl[16..20].copy_from_slice(&fc_i32(fc, 1)?.to_ne_bytes());
             cl[20..24].copy_from_slice(&SIFT_TIER_P1.to_ne_bytes());
             let seed = fc_i32(fc, 2)? as u64;
-            let (wal_at, a) = unsafe {
+            let (wal_at, a) = {
                 let mut a = pg_leaf!(TestMaintenance; n1: 4, n0: 9).try_run()?;
                 let wal_at = a.u0;
                 a.n1 = 5;
@@ -274,7 +274,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let wr = (fc_i32(fc, 1)? as u64) << 10;
             let lim = fc_i32(fc, 2)?;
             let lock_rel = fc_oid(fc, 3)?;
-            let (lock_wal, spent) = unsafe {
+            let (lock_wal, spent) = {
                 let mut a = pg_leaf!(TestMaintenance; n1: 4, n0: 9).try_run()?;
                 let wal_at = a.u0;
                 let mut lock_wal = false;
@@ -355,7 +355,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         46 => {
             let b = fc_text(fc, 0)?;
             let cb = std::ffi::CString::new(b).unwrap_or_default();
-            let a = unsafe { pg_leaf!(TestMaintenance; n1: 0, n0: 9, p0: cb.as_ptr().cast_mut()).try_run()? };
+            let a = pg_leaf!(TestMaintenance; n1: 0, n0: 9, p0: cb.as_ptr().cast_mut()).try_run()?;
             if !a.b0 {
                 return Err(ct_err("the test build ID is too long"));
             }

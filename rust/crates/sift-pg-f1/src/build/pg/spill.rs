@@ -384,7 +384,7 @@ impl BuildRows for SampleState<'_> {
     }
 }
 fn sample_add(sm: &mut SampleState<'_>, scope: c_int) -> Result<(), SiftError> {
-    unsafe {
+    {
         let br = if scope < 0 { sm.b } else { &sm.b.scopes[scope as usize] };
         let leaf = sift_rs_colb_key_leaf(br.r.schema(), br.r.cut());
         let (att, typid, cap) = if scope >= 0 {

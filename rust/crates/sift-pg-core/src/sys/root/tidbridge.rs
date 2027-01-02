@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_tidbridge_reset(br: *mut SiftTidBridge) {
 }
 pub unsafe extern "C" fn sift_tidbridge_add_tid(br: *mut SiftTidBridge, key: u64) {
     if let Some(mut br) = unsafe { br.as_mut().map(|b| BridgeBuilder::borrow(b)) } {
-        unsafe { callback_result(br.add_entry(key, 0, 0.0, SiftTidRowLoc::default())) };
+        callback_result(br.add_entry(key, 0, 0.0, SiftTidRowLoc::default()));
     }
 }
 pub unsafe extern "C" fn sift_tidbridge_add_score(br: *mut SiftTidBridge, key: u64, score: f32) {
@@ -463,6 +463,6 @@ pub unsafe extern "C" fn sift_tidbridge_add_score(br: *mut SiftTidBridge, key: u
 }
 pub unsafe extern "C" fn sift_tidbridge_add_rowloc(br: *mut SiftTidBridge, key: u64, loc: SiftTidRowLoc) {
     if let Some(mut br) = unsafe { br.as_mut().map(|b| BridgeBuilder::borrow(b)) } {
-        unsafe { callback_result(br.add_entry(key, SIFT_TBR_HAS_ROWLOC, 0.0, loc)) };
+        callback_result(br.add_entry(key, SIFT_TBR_HAS_ROWLOC, 0.0, loc));
     }
 }

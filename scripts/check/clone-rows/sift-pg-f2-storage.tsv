@@ -333,7 +333,7 @@
 9	fn	rust_dir_to_c
 3	fn	rust_out_to_c
 11	fn	rust_src_to_c
-5	fn	scan_init_read_page
+4	fn	scan_init_read_page
 22	fn	scan_part_dicts_answer
 8	fn	scan_seed_filter
 15	fn	scan_zones_exclude

@@ -173,7 +173,7 @@ unsafe extern "C" {
 std::thread_local! {
     pub static SLEEP_COUNT: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
 }
-pub unsafe fn pg_usleep(microsec: c_long) {
+pub fn pg_usleep(microsec: c_long) {
     #[cfg(feature = "testing")]
     SLEEP_COUNT.set(SLEEP_COUNT.get() + 1);
     unsafe { pg_usleep_raw(microsec) }

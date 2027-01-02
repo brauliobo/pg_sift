@@ -239,7 +239,7 @@ pub fn deconstruct(array: PgRef<'_, sys::ArrayType>) -> Result<ArrayValues, Sift
 
 /// # Safety
 /// The datum must be a live PostgreSQL array in the current context.
-pub unsafe fn array_values(value: sys::Datum) -> Result<ArrayValues, SiftError> {
+pub fn array_values(value: sys::Datum) -> Result<ArrayValues, SiftError> {
     unsafe { deconstruct(live(guard(|| sys::pg_detoast_datum(sys::DatumGetPointer(value)))?)?) }
 }
 /// How many distinct values the statistics give; 0 when they are needed and absent, or only a default.

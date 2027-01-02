@@ -27,7 +27,7 @@ pub fn sift_f2a_probe_member_at(
 }
 #[inline]
 fn probe_call<R>(infallible: bool, call: impl FnOnce() -> R) -> Result<R, sift_host::SiftError> {
-    if infallible { Ok(call()) } else { unsafe { sift_pg_base::pg::pg_try_call(call) } }
+    if infallible { Ok(call()) } else { sift_pg_base::pg::pg_try_call(call) }
 }
 #[inline]
 pub fn sift_f2a_probe_ordinal_at(
@@ -123,7 +123,7 @@ pub fn sift_f2a_allocset_create(
     name: &core::ffi::CStr,
     out: &mut *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         *out = sift_pg_base::pg::pg_try_call(|| {
             sift_pg_f2_storage::storage::compact::runner::adopt_api::sift_mem_allocset_create(parent, name).as_ptr()
         })?;

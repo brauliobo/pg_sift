@@ -116,18 +116,18 @@ pub(crate) fn col_rel_info(index: &HostRel, private_cx: Option<McxtRef<'_>>) -> 
     }
 }
 pub(crate) fn run_worker_leaf(op: ParallelWorker) -> Result<ParallelWorker, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(crate) fn run_root_format(op: RootFormat) -> Result<RootFormat, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(crate) fn run_root_desc(op: RootDescriptor) -> Result<RootDescriptor, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(crate) fn run_root_arg(
     op: crate::abi::pg_req::RootArgument,
 ) -> Result<crate::abi::pg_req::RootArgument, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(crate) fn pg_make_row(
     col_rel: &SiftColRel,
@@ -138,7 +138,7 @@ pub(crate) fn pg_make_row(
     mcxt: &HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel.as_ptr(), p2: ptr::from_ref(tid).cast_mut(), p3: values.as_ptr().cast_mut(), p4: nulls.as_ptr().cast_mut(), p5: ptr::from_mut(row), p6: mcxt.as_ptr());
-    unsafe { r.try_call() }
+    r.try_call()
 }
 pub(crate) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
     pg::wait_phase(phase).map(drop)

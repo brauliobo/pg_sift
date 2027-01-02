@@ -263,7 +263,7 @@ pub(super) fn sync_partition(
     if !options.is_null() {
         derived_set_options_rs(index_r, options)?;
         if !partitioned {
-            if unsafe { sift_pg_base::pg::pg_try_call(|| sift_derived_needs_refresh(heap_r, index_r)) }? {
+            if sift_pg_base::pg::pg_try_call(|| sift_derived_needs_refresh(heap_r, index_r))? {
                 derived_request_rs(index_r)?;
             }
         }

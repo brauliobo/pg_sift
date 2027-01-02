@@ -76,7 +76,7 @@ pub(super) fn unique_keys(
     expressions: Option<&PgList>,
     collations: &mut [u32],
 ) -> Result<bool, SiftError> {
-    unsafe { Ok(c_try(|| crate::two::direct::sift_two_hash_unique_for_exprs(hash, expressions, collations))?) }
+    Ok(c_try(|| crate::two::direct::sift_two_hash_unique_for_exprs(hash, expressions, collations))?)
 }
 pub(super) fn preaggregate(
     state: super::abi::TwoState<'_>,
@@ -514,10 +514,8 @@ pub(super) fn clear_star(inner_state: &mut sift_abi::handles::SiftAggState, run_
     }
 }
 pub(super) fn close_star(inner_state: &mut sift_abi::handles::SiftAggState) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| crate::two::cohorts::sift_two_arm_star_close(inner_state))?;
-        Ok(())
-    }
+    c_try(|| crate::two::cohorts::sift_two_arm_star_close(inner_state))?;
+    Ok(())
 }
 pub(super) fn compile_grouping(
     t: &crate::two::abi::CTwoPlan,

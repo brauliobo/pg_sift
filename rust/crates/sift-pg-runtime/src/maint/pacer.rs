@@ -486,11 +486,9 @@ pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -
     pg_call(|| {
         let paced = sift_worker_paced();
         let (np, no) = if paced { (1, 1) } else { (nparticipants, noperators) };
-        let raw = unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::crt::memtrack::sift_mem_budget_bytes(sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM, np, no)
-            })
-        }?;
+        let raw = sift_pg_base::pg::pg_try_call(|| {
+            crate::crt::memtrack::sift_mem_budget_bytes(sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM, np, no)
+        })?;
         out = if !paced {
             raw
         } else {

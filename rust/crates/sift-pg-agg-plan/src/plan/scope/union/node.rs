@@ -155,7 +155,7 @@ impl CustomNode for UnionSemiProbe {
         while let Some(row) = self.rows.next()? {
             let columns = row.column_count();
             // SAFETY: the plan gives the scan the columns of its child first, and the child keeps the row until it is asked for the next.
-            unsafe {
+            {
                 slot.store_columns_of(row)?;
                 expressions.set_scan_row(slot);
             }

@@ -356,7 +356,7 @@ fn maintain(call: &SqlCall<'_>, label: &'static CStr, is_merge: bool) -> Result<
     let oid = call.value(0);
     let force = is_merge && call.value(1);
     // SAFETY: the label ends with a zero byte, and an error of PostgreSQL is caught here.
-    if let Some((promoted, merged)) = unsafe { pg_try_call(|| sift_rs_maintain_f2(oid, &label, force)) }?? {
+    if let Some((promoted, merged)) = pg_try_call(|| sift_rs_maintain_f2(oid, &label, force))?? {
         return Ok(if is_merge { merged } else { promoted });
     }
     let ops = ops_of_oid(oid)?;

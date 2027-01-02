@@ -111,7 +111,7 @@ fn compile_distinct_row(ap: &mut CAggPlan, row: PgRef<'_, sys::Node>, g: &mut CS
             || !crate::plan::pb::rules::agg_kind_takes_rs(SAGG_COUNT_DISTINCT, col.typid)?
             || !{
                 let arg1 = expr_type_mod_coll(e)?.2;
-                unsafe { pg_try_call(|| sift_agg_col_order_ok(col.typid, arg1, false)) }?
+                pg_try_call(|| sift_agg_col_order_ok(col.typid, arg1, false))?
             }
         {
             return Ok(false);

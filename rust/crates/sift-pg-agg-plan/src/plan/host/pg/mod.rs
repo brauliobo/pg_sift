@@ -24,7 +24,7 @@ type ConstPtr = *const PgNode;
 #[inline]
 pub(crate) fn try_pg<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
     // SAFETY: Caller passes plain-data / PG-allocated closure with no non-trivial Drop across PG longjmp.
-    unsafe { pg_try_call(f) }
+    pg_try_call(f)
 }
 
 macro_rules! pg_direct {

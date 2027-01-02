@@ -80,7 +80,7 @@ pub(crate) fn status_for(snap: &HostSnap, xid: u32) -> Result<XidStatus, SiftErr
 pub(crate) fn logged_commit(xid: u32) -> Result<Option<bool>, SiftError> {
     let mut call = pg_leaf!(StoreTransaction; n0: 0, n1: xid);
     // SAFETY: the lookup reads the number of a transaction.
-    unsafe { call.try_call() }?;
+    call.try_call()?;
     Ok(call.b0.then_some(call.b1))
 }
 /// Whether nobody needs the row versions that a transaction ended.
@@ -95,7 +95,7 @@ pub(crate) fn removable_for(snap: &HostSnap, xid: u32) -> Result<bool, SiftError
     }
     let mut call = pg_leaf!(StoreTransaction; n0: 1, n1: xid, p0: ptr::from_ref(snap).cast_mut());
     // SAFETY: the snapshot is live and has a horizon.
-    unsafe { call.try_call() }?;
+    call.try_call()?;
     Ok(call.b0)
 }
 /// Records that a serializable transaction did not see what another one wrote.

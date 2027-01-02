@@ -339,7 +339,7 @@ pub(crate) fn relops_alter_check_rs(index: &HostRel) -> Result<(), SiftError> {
     }
 }
 pub(crate) fn relops_check_build_features_rs(heap: Option<&HostRel>, index: &HostRel) -> Result<(), SiftError> {
-    unsafe {
+    {
         let meta = rel_meta_info(index)?;
         if meta.indisunique || meta.natts != meta.nkeyatts {
             let what = if meta.indisunique { "UNIQUE" } else { "INCLUDE columns" };
@@ -369,7 +369,7 @@ pub(crate) fn relops_check_build_features_rs(heap: Option<&HostRel>, index: &Hos
     }
 }
 pub(crate) fn relops_pagg_hash_rs(index: &HostRel) -> Result<u32, SiftError> {
-    unsafe {
+    {
         let hash_s = |which| -> Result<u32, SiftError> {
             let option = opt_cstr(index, which).unwrap_or_default();
             let len = option.to_bytes().len() as i32;
@@ -646,7 +646,7 @@ pub fn sift_test_in_copy(_call: sift_pg_base::pg::SqlCall<'_>) -> Result<bool, S
 }
 
 pub(crate) fn load_in_copy_rs() -> Result<(bool, bool), SiftError> {
-    unsafe {
+    {
         let r_p = pg_leaf!(RootQuery; i32s_0: 3).try_run()?;
         if !r_p.b0 {
             return Ok((false, false));

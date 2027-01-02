@@ -392,17 +392,15 @@ pub fn sift_agg_unnest_cardinality(lens: &[u32], valid: Option<&[u64]>, values: 
     for (dst, &src) in values.iter_mut().zip(lens) {
         *dst = src as i64;
     }
-    unsafe {
-        sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
-            r#type: SVEC_I64,
-            len: lens.len() as u16,
-            data: values.as_mut_ptr().cast(),
-            valid: valid.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut()),
-            all_valid: valid.is_none(),
-            dense: true,
-            ..Default::default()
-        }))
-    }
+    sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
+        r#type: SVEC_I64,
+        len: lens.len() as u16,
+        data: values.as_mut_ptr().cast(),
+        valid: valid.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut()),
+        all_valid: valid.is_none(),
+        dense: true,
+        ..Default::default()
+    }))
 }
 /* ---- 2. Direct exports for late.c, month_shift.c, elem_quals.c, cells_two_dead.c ---- */
 pub fn sift_agg_late_col(x: &CSiftAggExt, src: u32, slot: c_int) -> bool {

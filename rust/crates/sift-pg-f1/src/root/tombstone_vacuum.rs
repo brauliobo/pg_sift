@@ -26,10 +26,8 @@ pub(super) fn drop_keep_cb_rs(d: &mut VacDropCtx, t: &mut SiftTombC, removed: bo
     drop_keep_entry_impl(t.kind, &mut t.xid, d.frozen, d.aged, removed, &mut d.changed)
 }
 pub(super) fn drop_dv_cb_rs(d: &mut VacDropCtx, slots: &mut [sift_abi::ffi::CSiftTomb]) -> Result<bool, SiftError> {
-    let r = unsafe {
-        pg_leaf!(RootCache; i32s_0: 8, i32s_2: 2, p0: d.settle.map_or(ptr::null_mut(),ptr::NonNull::as_ptr), p1: slots.as_mut_ptr().cast::<c_void>(), u32s_0: slots.len() as u32)
-            .try_run()?
-    };
+    let r = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 2, p0: d.settle.map_or(ptr::null_mut(),ptr::NonNull::as_ptr), p1: slots.as_mut_ptr().cast::<c_void>(), u32s_0: slots.len() as u32)
+            .try_run()?;
     if r.b0 {
         d.changed += 1;
     }
@@ -247,7 +245,7 @@ pub(crate) fn sup_prep_rs(
     new_off: u16,
     speculative_stmt: bool,
 ) -> Result<SupPrepC, SiftError> {
-    unsafe {
+    {
         let mut out = SupPrepC::default();
         if test_flag(1) {
             out.skip = true;
@@ -286,7 +284,7 @@ fn find_replaced_rs(
     new_off: u16,
     cur_xid: u32,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch.as_ptr(), p2: slot.as_ptr(), u32s_0: blk, u32s_1: u32::from(off), b2: true);
         loop {
             r_ft.try_call()?;
@@ -316,7 +314,7 @@ fn tomb_replaced_rs(
     eoff: u16,
     succ: u64,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let r_ga = { pg_leaf!(RootPage; i32s_0: 10, p0: slot.as_ptr(), i32s_2: i32::from(hatt)).try_run()? };
         if r_ga.b0 {
             return Ok(false);

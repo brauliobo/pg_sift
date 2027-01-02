@@ -710,7 +710,7 @@ pub(super) fn copy_list_ptr(arg0: NodeOpt<'_>) -> Result<Ptr, SiftError> {
     unsafe { pg_try_call(|| server::list_copy(arg0.as_ptr().cast()).cast()) }
 }
 pub(super) fn current() -> Result<Ptr, SiftError> {
-    Ok(unsafe { mcxt::mcxt_current().cast() })
+    Ok(mcxt::mcxt_current().cast())
 }
 
 pub(super) fn string_value_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {

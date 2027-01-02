@@ -130,7 +130,7 @@ impl Drop for AddinLock {
 fn fixed_memory(_held: &AddinLock, name: &CStr, size: usize) -> Result<Option<(NonNull<c_void>, bool)>, SiftError> {
     let mut r = EntrySharedStruct { p0: crate::ffi_ptr(name.as_ptr()), u64s_0: size as u64, ..Default::default() };
     // SAFETY: the name is a C string and this process holds the lock.
-    match unsafe { r.try_call() } {
+    match r.try_call() {
         Ok(()) => Ok(NonNull::new(r.p2).map(|at| (at, r.b2))),
         Err(error) if error.sqlstate().0 == ERRCODE_OUT_OF_MEM => Ok(None),
         Err(error) => Err(error),
@@ -288,7 +288,7 @@ pub(crate) fn map_entry(entry: &DsmDirEnt) -> Result<*mut c_void, SiftError> {
 fn pin_segment(entry: &DsmDirEnt, segment: *mut DsmSegment, is_new: bool) -> Result<(), SiftError> {
     let users = (&raw const entry.users).cast_mut();
     // SAFETY: as the caller promises; the directory stays mapped.
-    unsafe { EntrySegmentPin { b0: true, b1: is_new, users, p4: segment, ..Default::default() }.try_call() }
+    EntrySegmentPin { b0: true, b1: is_new, users, p4: segment, ..Default::default() }.try_call()
 }
 
 /// Makes a segment for `entry` with a table that `init` sets up. Returns its handle and address.
@@ -456,7 +456,7 @@ pub(crate) fn attach_in_subtransaction(
         ..Default::default()
     };
     // SAFETY: the callback matches its context, and both texts have the room that the call is told.
-    unsafe { r.try_call()? };
+    r.try_call()?;
     if !r.b2 {
         return Ok(Ok(attach.at));
     }
@@ -487,14 +487,14 @@ pub extern "C" fn sift_dsm_code_id() -> *const c_char {
 fn tranche_new(name: &CStr) -> Result<c_int, SiftError> {
     let mut r = EntryInitLock { i32s_0: 3, p0: crate::ffi_ptr(name.as_ptr()), ..Default::default() };
     // SAFETY: the name is a C string.
-    unsafe { r.try_call()? };
+    r.try_call()?;
     Ok(r.i32s_1)
 }
 
 fn tranche_register(tranche: c_int, name: &CStr) -> Result<(), SiftError> {
     let p0 = crate::ffi_ptr(name.as_ptr());
     // SAFETY: the name is a C string.
-    unsafe { EntryInitLock { i32s_0: 4, i32s_1: tranche, p0, ..Default::default() }.try_call() }
+    EntryInitLock { i32s_0: 4, i32s_1: tranche, p0, ..Default::default() }.try_call()
 }
 
 /// The lock tranche `name`, which all processes share.

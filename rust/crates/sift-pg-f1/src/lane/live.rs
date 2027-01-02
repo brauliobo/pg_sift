@@ -128,7 +128,7 @@ pub(crate) fn live_byte_kept_rs(l: &LivePages<'_>, b: u64, pin: &mut i32) -> Res
     try_lock_buf(*pin, PG_BUF_SHARE)?;
     let res =
         try_check_page(l.index, *pin, SIFT_PT_LIVE, l.generation).and_then(|()| live_read_byte_at(l, b, blk, *pin));
-    unsafe { crate::store::host::unlock_buffer(*pin) };
+    crate::store::host::unlock_buffer(*pin);
     res
 }
 #[derive(Copy, Clone, Debug)]
@@ -330,7 +330,7 @@ impl LiveEmit {
         let blk = self.first + self.next;
         self.next += 1;
         self.used = 0;
-        unsafe { pg_leaf!(StoreLock; n0: 8, p0: self.wt, n1: blk, p1: self.page.as_mut_ptr()).try_call() }
+        pg_leaf!(StoreLock; n0: 8, p0: self.wt, n1: blk, p1: self.page.as_mut_ptr()).try_call()
     }
     pub(crate) fn emit(&mut self, mut data: &[u8]) -> Result<(), SiftError> {
         while !data.is_empty() {

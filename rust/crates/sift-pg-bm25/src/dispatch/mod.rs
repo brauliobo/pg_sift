@@ -85,17 +85,17 @@ macro_rules! bm25_dual_try {
 pub(crate) use bm25_dual_try;
 macro_rules! bm25_leaf_run {
     ($($op:ident)::+; $($field:ident : $val:expr),* $(,)?) => {
-        unsafe { $crate::host::unwrap_or_raise(sift_pg_base::pg_leaf!($($op)::+; $($field: $val),*).try_run()) }
+        $crate::host::unwrap_or_raise(sift_pg_base::pg_leaf!($($op)::+; $($field: $val),*).try_run())
     };
 }
 macro_rules! bm25_leaf_try {
     ($($op:ident)::+; $($field:ident : $val:expr),* $(,)?) => {
-        unsafe { sift_pg_base::pg_leaf!($($op)::+; $($field: $val),*).try_call() }
+        sift_pg_base::pg_leaf!($($op)::+; $($field: $val),*).try_call()
     };
 }
 macro_rules! bm25_leaf_try_run {
     ($($op:ident)::+; $($field:ident : $val:expr),* $(,)?) => {
-        unsafe { sift_pg_base::pg_leaf!($($op)::+; $($field: $val),*).try_run() }
+        sift_pg_base::pg_leaf!($($op)::+; $($field: $val),*).try_run()
     };
 }
 pub(crate) use bm25_leaf_run;

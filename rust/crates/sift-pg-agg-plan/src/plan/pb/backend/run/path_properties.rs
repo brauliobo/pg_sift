@@ -400,15 +400,13 @@ pub(crate) fn plan_qual_sel(
     Ok((selectivity, tuples))
 }
 pub(crate) fn record_refusal(why: u32) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| sift_stats_refusal(why as i32, -1)) }?;
+    pg_try_call(|| sift_stats_refusal(why as i32, -1))?;
     Ok(())
 }
 pub(crate) fn touch_transaction() -> Result<(), SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            sift_xact_touch();
-        })
-    }?;
+    pg_try_call(|| {
+        sift_xact_touch();
+    })?;
     Ok(())
 }
 pub(crate) fn extra_children(plan: PgRef<'_, sys::Plan>) -> Result<PgListRef<'_, sys::Node>, SiftError> {

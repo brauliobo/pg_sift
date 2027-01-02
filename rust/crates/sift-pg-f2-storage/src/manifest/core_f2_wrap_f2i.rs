@@ -36,7 +36,7 @@ pub(crate) fn sift_f2i_pg_derived_space_try(
     is_scope: bool,
 ) -> Result<(i32, u64), SiftError> {
     let mut a = pg_leaf!(Cf2InspectDead; p1: ptr::from_ref(meta).cast_mut(), p0: rel.as_ptr(), b0: is_scope);
-    unsafe { a.try_call()? };
+    a.try_call()?;
     Ok((a.i0 as i32, a.u0))
 }
 #[inline]
@@ -47,7 +47,7 @@ pub(crate) fn sift_f2i_pg_derived_parts_try(
 ) -> Result<(), SiftError> {
     let mut a =
         pg_leaf!(Cf2InspectParts; n0: 0, p2: ptr::from_mut(row), p1: ptr::from_ref(meta).cast_mut(), p0: rel.as_ptr());
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_f2i_pg_emit_part_try(
@@ -63,12 +63,12 @@ pub(crate) fn sift_f2i_pg_emit_part_try(
         p0: rel.as_ptr().cast(),
         u0: part_id,
     };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_f2i_pg_emit_buffer_try(part_id: u64, row: &mut PartRow) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2InspectParts; n0: 2, p0: ptr::from_mut(row), u0: part_id);
-    unsafe { a.try_call() }
+    a.try_call()
 }
 crate::pg_safe_fns! {
     #[inline]
@@ -130,7 +130,7 @@ pub(crate) fn sift_f2i_pg_compact_due_try(
 ) -> Result<(bool, bool), SiftError> {
     let mut a = pg_leaf!(Cf2CompactCut; b3: false, b2: want_dead, b1: want_chain, b0: l0_crowded, i0: pd.len() as i64, u0: part_id);
     (a.p0, a.p1) = (rel.as_ptr().cast(), pd.as_ptr().cast_mut().cast());
-    unsafe { a.try_call()? };
+    a.try_call()?;
     Ok((a.b3, a.n0 != 0))
 }
 fn part_dirty_granules_rs(
@@ -248,13 +248,13 @@ pub(crate) fn sift_f2i_pg_scope_inspect_try(
     scope_ord: u16,
 ) -> Result<(u64, bool), SiftError> {
     let mut a = pg_leaf!(Cf2OpenPart; p0: rel.as_ptr(), n1: u32::from(scope_ord), n0: header_blk, u0: meta_gen);
-    unsafe { a.try_call()? };
+    a.try_call()?;
     Ok((a.u1, a.b0))
 }
 #[inline]
 pub(crate) fn sift_f2i_pg_fill_status_row_try(row: &mut StatusRow, f: &CF2StatusFill) -> Result<(), SiftError> {
     let mut a = Cf2Status { p1: ptr::from_ref(f).cast_mut().cast(), p0: ptr::from_mut(row).cast() };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_f2i_pg_compact_l0_due_try(l0_count: i32, l0_bytes: u64, settled: u64) -> bool {
@@ -273,13 +273,13 @@ pub(crate) fn sift_f2i_pg_shm_mf_invalidate(rel: &HostRel) -> Result<(), SiftErr
 #[inline]
 pub(crate) fn sift_f2i_pg_maintain_acl_and_lock_try(rel: &HostRel, col: bool) -> Result<bool, SiftError> {
     let mut a = pg_leaf!(Cf2Heap; p0: rel.as_ptr(), b0: col);
-    unsafe { a.try_call()? };
+    a.try_call()?;
     Ok(a.b1)
 }
 #[inline]
 pub(crate) fn sift_f2i_pg_maintain_run_try(rel: &HostRel, col: bool, force: bool) -> Result<u32, SiftError> {
     let mut a = pg_leaf!(Cf2Vacuum; p0: rel.as_ptr(), b1: force, b0: col);
-    unsafe { a.try_call()? };
+    a.try_call()?;
     Ok(a.n0)
 }
 #[inline]

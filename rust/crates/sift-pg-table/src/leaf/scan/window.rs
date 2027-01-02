@@ -281,8 +281,7 @@ pub(super) fn sc_seek(s: &mut ScanStateRs, g: i64) -> Result<bool, SiftError> {
         let mut work = s.work;
         let base = s.span_hi;
         let ok =
-            unsafe { sift_pg_base::pg::pg_try_call(|| sc_list_units(s, &mut cursor, &mut window, &mut work, base)) }
-                .flatten();
+            sift_pg_base::pg::pg_try_call(|| sc_list_units(s, &mut cursor, &mut window, &mut work, base)).flatten();
         s.work = work;
         let new_hi = window.prefix[window.n as usize];
         s.cursor = Some(cursor);

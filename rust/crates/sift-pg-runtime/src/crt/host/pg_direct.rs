@@ -21,7 +21,7 @@ const CACHE_BLOCK_MAX: usize = 64 * 1024;
 
 #[inline]
 fn or_cur(p0: *mut HostMemCtx) -> *mut HostMemCtx {
-    if p0.is_null() { unsafe { mcxt_current() } } else { p0 }
+    if p0.is_null() { mcxt_current() } else { p0 }
 }
 
 #[inline]

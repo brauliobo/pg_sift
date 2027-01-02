@@ -256,7 +256,7 @@ pub(super) fn paced_step(claim: &CMaintClaim) -> Result<u32, sift_host::SiftErro
     sift_maint_crash_begin(worker, claim);
     sift_maint_stage(u32::from(SIFT_PHASE_SCAN), 0, 0);
     // SAFETY: errors that the step raises come back as an error of this function.
-    let mut outcome = unsafe { sift_pg_base::pg::pg_try_call(|| sift_maint_step(claim)) }?;
+    let mut outcome = sift_pg_base::pg::pg_try_call(|| sift_maint_step(claim))?;
     sift_maint_crash_end(worker);
     if outcome == SIFT_MSTEP_DONE || outcome == SIFT_MSTEP_MORE {
         sift_maint_crash_count_delete(c.db, c.rel, c.kind as u8);

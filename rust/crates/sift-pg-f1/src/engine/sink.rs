@@ -49,5 +49,5 @@ pub(crate) fn offer(sink: Option<&mut (dyn UnitSink + '_)>, unit: &UnitReader<'_
     let Some(sink) = sink else { return Ok(false) };
     // SAFETY: a PostgreSQL error raised inside the sink stops here. The sinks keep what they own in memory contexts
     // or in `self`, which outlives this frame.
-    unsafe { sift_pg_base::pg::pg_try_call(|| sink.unit(unit)) }?
+    sift_pg_base::pg::pg_try_call(|| sink.unit(unit))?
 }

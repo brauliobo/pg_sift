@@ -79,7 +79,7 @@ pub struct SupPrepC {
     pub uoid: u32,
 }
 fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
-    unsafe {
+    {
         if slot.ents.is_empty() {
             return Ok(());
         }
@@ -164,7 +164,7 @@ pub(crate) fn tomb_hold_impl(index: &sift_abi::HostRel, ent: &SiftTombC) -> Resu
     }
 }
 fn journal_hold(index: &sift_abi::HostRel, keytype: u32, val: u64) -> Result<(), SiftError> {
-    unsafe {
+    {
         let mut rec = SiftTombC::default();
         let r_cr =
         pg_leaf!(RootPage; i32s_0: 1, p0: index.as_ptr(), p1: (&raw mut rec), u32s_0: keytype, u32s_1: u32::from(SIFT_TOMB_KEPT), u64s_0: val).try_run()?
@@ -176,7 +176,7 @@ fn journal_hold(index: &sift_abi::HostRel, keytype: u32, val: u64) -> Result<(),
     }
 }
 pub(crate) fn is_speculative_impl(heap: &sift_abi::HostRel, blk: u32, off: u16) -> Result<bool, SiftError> {
-    let r = unsafe { pg_leaf!(RootPage; i32s_0: 0, p0: heap.as_ptr(), u32s_0: blk, u32s_1: u32::from(off)).try_run()? };
+    let r = pg_leaf!(RootPage; i32s_0: 0, p0: heap.as_ptr(), u32s_0: blk, u32s_1: u32::from(off)).try_run()?;
     Ok(r.b0)
 }
 pub(crate) fn supersede_impl(

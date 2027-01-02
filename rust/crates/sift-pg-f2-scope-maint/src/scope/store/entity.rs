@@ -224,7 +224,7 @@ impl<'a> ScopeEntity<'a> {
     /// Runs a read that raises its errors.
     fn call<T>(self, read: impl FnOnce(&'a CScopeParts) -> T) -> Result<T, SiftError> {
         // SAFETY: the reads hold no Rust value over a call that raises.
-        unsafe { pg_try_call(|| read(self.parts)) }
+        pg_try_call(|| read(self.parts))
     }
     /// Runs a read whose errors name the relation.
     fn read<T>(self, read: impl FnOnce(&'a CScopeParts) -> Result<T, SiftError>) -> Result<T, SiftError> {

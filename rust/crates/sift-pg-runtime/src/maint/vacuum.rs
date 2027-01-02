@@ -425,11 +425,9 @@ pub extern "C" fn sift_rs_maint_online_fallback_body(
         let moved = online_shrink_impl(ops, index, elevel)?;
         let budget = pg::maint_space_budget(index, elevel, false)?;
         // SAFETY: the index is open, and a raise comes back as the error.
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_f1::store::entry::sift_maint_report_fallback(index, elevel, moved, budget as u32);
-            })
-        }
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_f1::store::entry::sift_maint_report_fallback(index, elevel, moved, budget as u32);
+        })
     });
 }
 fn online_fallback_impl(ops: &HostMaintOps, index: &HostRel, elevel: c_int) -> Result<(), SiftError> {

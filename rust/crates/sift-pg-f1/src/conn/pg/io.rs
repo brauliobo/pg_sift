@@ -60,7 +60,7 @@ pub(crate) fn opt_connect(rel: &HostRel) -> Result<&CStr, SiftError> {
     }
 }
 pub(super) fn run_build(op: ParallelBuild) -> Result<ParallelBuild, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(crate) fn conn_rel_info(index: Option<&HostRel>) -> Result<ParallelBuild, SiftError> {
     run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 0, p0: index.map_or(ptr::null_mut(), HostRel::as_ptr)))
@@ -124,7 +124,7 @@ fn journal_row(
     tagnull: bool,
     mut flags: u16,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let im = rel_meta_info(index)?;
         let att = (im.indkey[0]) as i32;
         let r = conn_rel_info(Some(index))?;

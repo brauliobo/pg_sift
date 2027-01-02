@@ -617,7 +617,7 @@ struct ParallelColumnBuild {
     snapshot: NonNull<HostSnap>,
 }
 fn setup_build(mut rsup: ParallelWorker) -> Result<Option<ParallelColumnBuild>, SiftError> {
-    unsafe { rsup.try_call()? };
+    rsup.try_call()?;
     if !rsup.b0 {
         return Ok(None);
     }
@@ -628,7 +628,7 @@ fn setup_build(mut rsup: ParallelWorker) -> Result<Option<ParallelColumnBuild>, 
     }))
 }
 fn launch_build(ldr: &sift_abi::HostParallelLeader, index: &HostRel, nworkers: i32) -> Result<Option<i32>, SiftError> {
-    unsafe {
+    {
         let rln = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 2, p0:ldr.as_ptr(), p1: index.as_ptr(), i32s_2: nworkers)
             .try_run()?;
         if !rln.b0 {

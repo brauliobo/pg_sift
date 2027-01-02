@@ -27,7 +27,7 @@ fn open_scan(
     nkeys: c_int,
     atts: Option<&[i16]>,
 ) -> Result<CSiftIxScan, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_ixscan_init(rel, idx, snap, nkeys, atts)) }
+    sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_ixscan_init(rel, idx, snap, nkeys, atts))
 }
 fn conn_ix_each_slot(ix: &mut CSiftIxScan, each: SlotFn<'_>) -> Result<(), SiftError> {
     loop {
@@ -44,7 +44,7 @@ fn conn_ix_each_slot(ix: &mut CSiftIxScan, each: SlotFn<'_>) -> Result<(), SiftE
 }
 fn row_value(row: TableRow<'_>, att: i16) -> Result<Option<(u32, u64)>, SiftError> {
     // SAFETY: the body owns no value.
-    let value = unsafe { guard_with(|token| row.value(token, att)) }?;
+    let value = guard_with(|token| row.value(token, att))?;
     Ok(value.map(|value| (value.type_id(), value.datum() as u64)))
 }
 pub(crate) fn conn_slot_code_rs(

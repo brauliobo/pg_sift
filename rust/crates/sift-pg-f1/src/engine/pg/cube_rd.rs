@@ -13,10 +13,10 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg_leaf;
 
 pub(super) fn run_json(op: ParallelJson) -> Result<ParallelJson, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(super) fn run_planner(op: ParallelPlanner) -> Result<ParallelPlanner, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 impl GroupTable {
     pub(crate) fn takes_cells(self) -> Result<bool, SiftError> {

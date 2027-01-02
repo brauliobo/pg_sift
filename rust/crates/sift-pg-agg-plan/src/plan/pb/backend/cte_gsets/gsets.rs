@@ -385,7 +385,7 @@ fn new_plan<'a>(group: &GroupPlan<'a>, members: bool) -> Result<&'a mut CAggPlan
     Ok(plan)
 }
 pub(crate) fn can_raise(query: NodeOpt<'_>, aggregate: NodeOpt<'_>, args: NodeOpt<'_>) -> Result<bool, SiftError> {
-    Ok(unsafe { pg_try_call(|| u64::from(agg_aggref_raises(planner_node(&aggregate.as_ptr().cast())))) }? != 0
+    Ok(pg_try_call(|| u64::from(agg_aggref_raises(planner_node(&aggregate.as_ptr().cast()))))? != 0
         || safety::query_expr_may_raise_impl(
             required_node(&query.as_ptr().cast())?,
             planner_node(&args.as_ptr().cast()),

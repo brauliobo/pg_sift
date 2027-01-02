@@ -35,9 +35,8 @@ pub extern "C" fn sift_lane_seal(
         let has_records = |act: &CSiftSegEntry| {
             let call = has_records as *const () as *mut core::ffi::c_void;
             let mut entry = *act;
-            let ask = unsafe {
-                pg_leaf!(StoreCallback; n0: 5, p0: call, p1: index.as_ptr(), p2: ptr::from_mut(&mut entry)).try_run()
-            };
+            let ask =
+                pg_leaf!(StoreCallback; n0: 5, p0: call, p1: index.as_ptr(), p2: ptr::from_mut(&mut entry)).try_run();
             ask.map(|answer| answer.b0)
         };
         *generation = sift_lane_seal_ex(index, force, hdrsize, format, flags, limit, &has_records)?.generation;

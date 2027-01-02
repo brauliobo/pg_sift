@@ -296,10 +296,8 @@ pub(crate) fn lane_grow_rs(index: &sift_abi::HostRel, at: LaneGrow, fill: LaneFi
     try_check_page(index, cur, SIFT_PT_WBUFDATA, generation)?;
     try_check_page(index, hb, SIFT_PT_WBUFHEADER, generation)?;
     // SAFETY: the buffers are pinned and locked, and `fill` came with this call of C.
-    let res = unsafe {
-        pg_leaf!(StoreWal; u1: 0, u0: hdrsize as u64, n2: limit, n1: lane as u32, n0: 8, i2: i64::from(hb), i1: i64::from(nb), i0: i64::from(cur), p2: fill.arg, p1: fill.call.cast_mut(), p0: index.as_ptr())
-            .try_run()
-    };
+    let res = pg_leaf!(StoreWal; u1: 0, u0: hdrsize as u64, n2: limit, n1: lane as u32, n0: 8, i2: i64::from(hb), i1: i64::from(nb), i0: i64::from(cur), p2: fill.arg, p1: fill.call.cast_mut(), p0: index.as_ptr())
+            .try_run();
     drop(hb_guard);
     // SAFETY: `cur` is the pinned and locked page that the caller gave up.
     unsafe { UnlockReleaseBuffer(cur) };

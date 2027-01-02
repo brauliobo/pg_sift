@@ -224,7 +224,7 @@ pub fn mcxt_create_small(parent: Option<McxtRef<'_>>, name: &CStr) -> Result<*mu
 #[inline]
 fn read_fields(read: impl FnOnce(&mut [u64; 8])) -> Result<[u64; 8], SiftError> {
     let mut fields = [0; 8];
-    unsafe { c_try(|| read(&mut fields))? };
+    c_try(|| read(&mut fields))?;
     Ok(fields)
 }
 pub fn pwt_type(

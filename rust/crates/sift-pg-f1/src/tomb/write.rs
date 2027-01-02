@@ -106,13 +106,11 @@ pub extern "C" fn sift_tomb_rewrite_dv(
     let arg = arg.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     crate::common::rel_result_out(Some(rel), 0, |out| {
         *out = rewrite_dv_inner(rel, t, |record| {
-            let a = unsafe {
-                pg_leaf!(StoreCallback;
-                    n0: 8, n1: record.len() as u32, p0: keep as *mut u8,
-                    p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut u8), p2: record.as_mut_ptr(), p3: arg
-                )
-                .try_run()?
-            };
+            let a = pg_leaf!(StoreCallback;
+                n0: 8, n1: record.len() as u32, p0: keep as *mut u8,
+                p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut u8), p2: record.as_mut_ptr(), p3: arg
+            )
+            .try_run()?;
             Ok(a.b0)
         })?;
         Ok(())

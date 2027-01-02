@@ -135,7 +135,7 @@ pub(crate) fn lane_refresh_try(
     let room = || {
         let call = (sift_col_maint_make_room as *const u8).cast_mut().cast::<core::ffi::c_void>();
         // SAFETY: the callback takes the open index that it is called with.
-        let ask = unsafe { pg_leaf!(StoreCallback; n0: 6, p0: call, p1: index.as_ptr()).try_run() };
+        let ask = pg_leaf!(StoreCallback; n0: 6, p0: call, p1: index.as_ptr()).try_run();
         ask.map(|answer| answer.b0)
     };
     let mut open = OpenLanes::default();

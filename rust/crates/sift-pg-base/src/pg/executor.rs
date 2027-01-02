@@ -74,7 +74,7 @@ pub trait Slot {
     ///
     /// # Safety
     /// This slot must have the columns of `row` first, and `row` must keep its values until this slot is cleared.
-    unsafe fn store_columns_of(&self, row: &Self) -> Result<(), PgError>;
+    fn store_columns_of(&self, row: &Self) -> Result<(), PgError>;
     /// Sets the value of column `index` in the row that `store` or `store_columns_of` has stored.
     ///
     /// # Safety
@@ -90,7 +90,7 @@ pub trait Slot {
     ///
     /// # Safety
     /// As for `store`.
-    unsafe fn store_values(&self, row: &[(usize, Datum)]) -> Result<(), PgError> {
+    fn store_values(&self, row: &[(usize, Datum)]) -> Result<(), PgError> {
         if row.iter().any(|&(at, _)| at >= self.column_count()) {
             return Err(SiftError::invariant("a slot has no column at this position").into());
         }
@@ -233,7 +233,7 @@ impl Slot for HostSlot {
         fill_virtual(self, fill, None::<fn()>)
     }
 
-    unsafe fn store_columns_of(&self, row: &Self) -> Result<(), PgError> {
+    fn store_columns_of(&self, row: &Self) -> Result<(), PgError> {
         if self.column_count() < row.column_count() {
             return Err(SiftError::invariant("a slot has fewer columns than the row it takes").into());
         }

@@ -26,7 +26,7 @@ pub use sift_pg_sys::pg::op_strict;
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
 #[inline]
-pub unsafe fn func_name(funcid: u32) -> Option<String> {
+pub fn func_name(funcid: u32) -> Option<String> {
     // SAFETY: `get_func_name` returns null or a `palloc`'d C string.
     unsafe {
         let ptr = sift_pg_sys::pg::get_func_name(funcid);

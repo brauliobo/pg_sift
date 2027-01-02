@@ -36,7 +36,7 @@ fn mcxt_info<'a>(
     recursive: bool,
 ) -> CtResult<(Option<&'a HostMemCtx>, Option<&'a HostMemCtx>, String, bool, u64, Option<&'a HostMemCtx>)> {
     let p0 = cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
-    let a = unsafe { pg_leaf!(TestMemory; n0: 1, p0: p0, b1: recursive, b0: false).try_run()? };
+    let a = pg_leaf!(TestMemory; n0: 1, p0: p0, b1: recursive, b0: false).try_run()?;
     // SAFETY: `TestMemory` op 1 returns valid PostgreSQL `MemoryContext` / C string pointers (or null).
     unsafe {
         let name = if a.p3.is_null() {
@@ -266,11 +266,11 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let n = fc_i32(fc, 1)?;
             for _ in 0..n {
                 let mut ctx = [0u8; 256];
-                let mut a = unsafe { pg_leaf!(TestRoot; n2: relid, n1: 1, n0: 7, p0: ctx.as_mut_ptr()).try_run()? };
+                let mut a = pg_leaf!(TestRoot; n2: relid, n1: 1, n0: 7, p0: ctx.as_mut_ptr()).try_run()?;
                 a.n1 = 3;
-                unsafe { a.try_call()? };
+                a.try_call()?;
                 a.n1 = 2;
-                unsafe { a.try_call()? };
+                a.try_call()?;
             }
             Ok(Some(0))
         }

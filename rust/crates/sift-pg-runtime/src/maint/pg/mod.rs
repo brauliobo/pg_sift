@@ -289,8 +289,8 @@ impl Drop for DirRead {
 macro_rules! guarded_fns {
     ($($vis:vis $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;)*) => {
         $(#[inline] $vis fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
-            // SAFETY: the arguments are valid for their types, and the guard returns an error of the call.
-            unsafe { sift_pg_base::pg::pg_try_call(|| $body) }
+            #[allow(unused_unsafe)]
+            sift_pg_base::pg::pg_try_call(|| unsafe { $body })
         })*
     };
 }

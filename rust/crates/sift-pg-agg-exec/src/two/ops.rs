@@ -445,7 +445,7 @@ pub(super) fn aggregate_support(
     simple: bool,
     needs_order: bool,
 ) -> Result<(bool, bool, bool), SiftError> {
-    unsafe {
+    {
         let takes = simple && c_try(|| sift_agg_kind_takes(kind, typid))?;
         let ordered = c_try(|| sift_agg_col_order_ok(typid, collid, needs_order))?;
         Ok((takes, ordered, crate::host::sift_agg_type_native(typid)))
@@ -455,7 +455,7 @@ pub(super) fn key_supported(typid: u32, collid: u32, scale: i16) -> Result<bool,
     if crate::common::agg_col_class(typid, i32::from(scale)) == sift_abi::agg::SAGG_C_DATUM {
         Ok(sift_genkey_supported(typid))
     } else {
-        unsafe { c_try(|| sift_agg_col_order_ok(typid, collid, false)) }
+        c_try(|| sift_agg_col_order_ok(typid, collid, false))
     }
 }
 pub(super) fn dimension_cost(

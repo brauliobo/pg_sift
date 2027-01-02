@@ -104,7 +104,7 @@ pub(super) fn space_step_cb_dispatch(rel: &HostRel, wt: &HostWriteTarget, arg: &
 }
 fn publish_change(wt: &HostWriteTarget, chg: &CSiftDirChange) -> Result<(), SiftError> {
     let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt.as_ptr(), p1: ptr::from_ref(chg).cast_mut());
-    unsafe { pa.try_call() }
+    pa.try_call()
 }
 fn publish(
     wt: &HostWriteTarget,

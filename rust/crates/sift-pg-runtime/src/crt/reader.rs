@@ -95,7 +95,7 @@ pub(crate) fn next_stream_page(sr: &mut CStreamReader) -> Option<u32> {
 }
 fn sr_unlock(sr: &mut CStreamReader) {
     if sr.locked {
-        unsafe { sift_pg_base::pg::pages::unlock_buffer(sr.buf) };
+        sift_pg_base::pg::pages::unlock_buffer(sr.buf);
     }
     sr.locked = false;
 }

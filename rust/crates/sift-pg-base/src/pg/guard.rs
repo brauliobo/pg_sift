@@ -22,7 +22,7 @@ static LIBRARY_STARTS: AtomicBool = AtomicBool::new(false);
 ///
 /// # Safety
 /// While the server preloads the library, `body` must call nothing that reads shared memory or the state of a backend.
-pub unsafe fn while_library_starts(body: impl FnOnce()) {
+pub fn while_library_starts(body: impl FnOnce()) {
     LIBRARY_STARTS.store(BACKEND.load(Ordering::Relaxed).is_null(), Ordering::Relaxed);
     body();
     LIBRARY_STARTS.store(false, Ordering::Relaxed);
@@ -88,7 +88,7 @@ pub struct Pg<'g>(PhantomData<(fn(&'g ()) -> &'g (), *mut ())>);
 #[inline]
 pub fn guard<T, F: FnOnce() -> T>(body: F) -> Result<T, PgError> {
     // SAFETY: the body does not receive the token.
-    unsafe { guard_with(|_| body()) }
+    guard_with(|_| body())
 }
 
 /// A [`guard`] whose body can call the safe wrappers that take [`Pg`].
@@ -99,7 +99,7 @@ pub fn guard<T, F: FnOnce() -> T>(body: F) -> Result<T, PgError> {
 /// and those of `sort_by`, `retain`, `dedup_by`, `drain` and other library functions that call a closure
 /// while they move elements.
 #[inline]
-pub unsafe fn guard_with<T, F: for<'g> FnOnce(Pg<'g>) -> T>(body: F) -> Result<T, PgError> {
+pub fn guard_with<T, F: for<'g> FnOnce(Pg<'g>) -> T>(body: F) -> Result<T, PgError> {
     const {
         assert!(!core::mem::needs_drop::<F>(), "a guarded closure must borrow values that need Drop");
     }

@@ -493,7 +493,7 @@ pub fn add_rows_partition_paths_impl(
         return Ok(());
     }
     let (fed, scan) = partition_rows_cost(&first)?;
-    let prune_start = unsafe { pg_try_call(|| sift_agg_part_prune_at_start(Some(&first.spec))) }?;
+    let prune_start = pg_try_call(|| sift_agg_part_prune_at_start(Some(&first.spec)))?;
     let div = if prune_start { f64::from(first.spec.parts.count()) } else { 1.0 };
     rows_add_impl((root, out), &mut first, k, input.rows() / div, fed, scan, PgListRef::NIL, 0.0, 0.0)
 }

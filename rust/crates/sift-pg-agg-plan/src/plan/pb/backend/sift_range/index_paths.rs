@@ -318,7 +318,7 @@ pub fn cardinality_leaf(column: i64, index_id: u64) -> Result<i64, SiftError> {
     Ok(i64::from(util::rel_card_leaf_impl(index_id as u32, column as i32)?))
 }
 pub fn table_lead(relid: u64) -> Result<i64, SiftError> {
-    Ok(unsafe { pg_try_call(|| (sift_agg_table_lead((relid) as u32)) as i64 as u64) }? as i64)
+    Ok(pg_try_call(|| (sift_agg_table_lead((relid) as u32)) as i64 as u64)? as i64)
 }
 pub fn may_own(access_method: u64) -> Result<u64, SiftError> {
     Ok(u64::from(sift_store_ops_may_own(access_method as u32, false)))

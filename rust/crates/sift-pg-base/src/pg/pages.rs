@@ -71,7 +71,7 @@ impl Drop for BufferPin {
 ///
 /// # Safety
 /// This backend holds a pin of `buffer` and no lock of it.
-pub unsafe fn lock_buffer(buffer: Buffer, mode: i32) -> Result<(), SiftError> {
+pub fn lock_buffer(buffer: Buffer, mode: i32) -> Result<(), SiftError> {
     let mode = if mode == super::types::BufferLock::SHARE.as_raw() {
         BufferLockMode::BUFFER_LOCK_SHARE
     } else {
@@ -82,7 +82,7 @@ pub unsafe fn lock_buffer(buffer: Buffer, mode: i32) -> Result<(), SiftError> {
 
 /// # Safety
 /// This backend holds a pin and a lock of `buffer`.
-pub unsafe fn unlock_buffer(buffer: Buffer) {
+pub fn unlock_buffer(buffer: Buffer) {
     unlock_buf(buffer);
 }
 

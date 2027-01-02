@@ -150,7 +150,7 @@ fn dispatch_batch(
     if batch.is_empty() {
         return Ok(true);
     }
-    let res = unsafe { sift_pg_base::pg::pg_try_call(|| each(batch)) };
+    let res = sift_pg_base::pg::pg_try_call(|| each(batch));
     batch.clear();
     match res {
         Ok(()) => Ok(true),

@@ -40,9 +40,7 @@ pub(crate) struct MemText {
 /// The order of two texts under a collation.
 pub(crate) fn text_order(a: &[u8], b: &[u8], collid: u32) -> Result<Ordering, SiftError> {
     // SAFETY: both slices are live for the call.
-    let order = unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_pg_table::col::gorder::meta::sift_cgord_str_order(a, b, collid))
-    }?;
+    let order = sift_pg_base::pg::pg_try_call(|| sift_pg_table::col::gorder::meta::sift_cgord_str_order(a, b, collid))?;
     Ok((order as i64).cmp(&0))
 }
 pub(crate) fn gord_prefix(s: &[u8]) -> i64 {

@@ -461,9 +461,7 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
             if !sift_rs_maint_stay_next_nap(&mut look, &mut idle, worked, r, left, yielded, &mut nap_ms) {
                 break;
             }
-            unsafe {
-                sift_pg_base::pg::pg_try_call(|| crate::crt::worker::sift_worker_nap(nap_ms))?;
-            }
+            sift_pg_base::pg::pg_try_call(|| crate::crt::worker::sift_worker_nap(nap_ms))?;
         }
         begin_forced_steps()?;
         while r != SIFT_STEP_FAILED as u32 && !yielded {

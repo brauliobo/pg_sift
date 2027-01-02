@@ -17,7 +17,7 @@ use sift_host::SiftError;
 /// Code inside `f` must not hold live Rust values whose `Drop` impls must run if
 /// PostgreSQL `siglongjmp`s on `ereport(ERROR)` (use plain data or PostgreSQL
 /// memory-context allocations inside `f`).
-pub unsafe fn pg_try_call<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
+pub fn pg_try_call<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
     // SAFETY: `sift_host_try_thunk` calls its trampoline once; the caller upholds the rest.
     unsafe { crate::guard::try_result(crate::pg::externs::sift_host_try_thunk, f) }
 }

@@ -89,7 +89,7 @@ pub(crate) fn memo_publish(slot: NodeOpt<'_>, context: McxtRef<'_>) -> Result<bo
 
 fn tick() -> Result<u64, SiftError> {
     // SAFETY: the tick has no preconditions.
-    unsafe { pg_try_call(|| sift_cache_tick() as u64) }
+    pg_try_call(|| sift_cache_tick() as u64)
 }
 
 fn cache_context<'a>(parent: McxtRef<'a>, name: &'static core::ffi::CStr) -> Result<McxtRef<'a>, SiftError> {

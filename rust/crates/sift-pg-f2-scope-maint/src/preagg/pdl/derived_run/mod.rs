@@ -147,7 +147,7 @@ pub(crate) fn sift_host_derived_read_link_page_raw(
 }
 pub(crate) fn run_with_try_with<S, F: FnOnce(&mut S) + Copy>(state: &mut S, body: F, on_catch: impl FnOnce(&mut S)) {
     pg_call(|| {
-        if let Err(error) = unsafe { sift_pg_base::pg::pg_try_call(|| body(state)) } {
+        if let Err(error) = sift_pg_base::pg::pg_try_call(|| body(state)) {
             on_catch(state);
             return Err(error);
         }

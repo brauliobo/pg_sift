@@ -215,7 +215,7 @@ impl CalendarKey {
     }
 }
 fn cal_test_at(t: &CalendarTest, v: i64, isnull: bool) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
         bs.mask[0] = 1;
         bs.n_raw = 1;
@@ -256,7 +256,7 @@ pub(crate) fn compare_texts(a: &[u8], b: &[u8], collation: u32) -> Result<c_int,
     let (left, right) = (a.as_ptr().cast_mut(), b.as_ptr().cast_mut());
     let (left_len, right_len) = (a.len() as c_int, b.len() as c_int);
     let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 6, p0: left, p1: right, i32s_2: left_len, i32s_3: right_len, u32s_0: collation);
-    unsafe { r.try_call() }?;
+    r.try_call()?;
     Ok(r.i32s_2)
 }
 fn calendar_input(data: &[i64], valid: &[u64], len: u16) -> SiftVecC {

@@ -60,7 +60,7 @@ pub(super) fn ereport_b2(
     }
 }
 pub(super) fn trk_stmt_cid() -> Result<u32, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::pg_try_call(|| u64::from(crate::root::am::sift_col_stmt_cid()))? } as u32)
+    Ok(sift_pg_base::pg::pg_try_call(|| u64::from(crate::root::am::sift_col_stmt_cid()))? as u32)
 }
 #[inline]
 pub(crate) fn sift_r3_trk_xid_is_current(xid: u32) -> bool {

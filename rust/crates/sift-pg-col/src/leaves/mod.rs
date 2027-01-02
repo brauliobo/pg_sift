@@ -14,7 +14,7 @@ macro_rules! safe_leaf_fns {
         $(#[$m])*
         #[inline]
         pub(crate) fn $name($($a: $t),*) -> $ret {
-            // SAFETY: caller supplies typed Rust values/references with no raw-pointer preconditions.
+            #[allow(unused_unsafe)]
             unsafe { $expr }
         }
         safe_leaf_fns!($($rest)*);

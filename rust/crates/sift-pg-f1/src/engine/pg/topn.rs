@@ -47,7 +47,7 @@ fn gwalk_rows_impl(
     indexqual: PgListRef<'_, Node>,
     sel: f64,
 ) -> Result<f64, SiftError> {
-    unsafe {
+    {
         let Some((lay, leaf, _, _)) = walk_shape_init(sh, index)? else {
             return Ok(-1.0);
         };

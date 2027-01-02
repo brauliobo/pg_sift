@@ -201,7 +201,7 @@ fn with_context<R>(body: impl FnOnce(&mut PgMemCtx<'_>) -> R) -> R {
 
 fn current() -> *mut HostMemCtx {
     // SAFETY: only the test whose turn it is reads or sets the context.
-    unsafe { mcxt_current() }
+    mcxt_current()
 }
 
 #[test]

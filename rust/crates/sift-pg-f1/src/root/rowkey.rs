@@ -69,7 +69,7 @@ fn parse_u32_decimal(bytes: &[u8]) -> Option<u32> {
     Some(val as u32)
 }
 pub(crate) fn unique_key_att_impl(index_oid: u32) -> Result<(i16, bool), SiftError> {
-    let r = unsafe { pg_leaf!(RootCatalog; i32s_0: 0, u32s_0: index_oid, b0: true).try_run()? };
+    let r = pg_leaf!(RootCatalog; i32s_0: 0, u32s_0: index_oid, b0: true).try_run()?;
     Ok((r.i32s_2 as i16, r.b2))
 }
 pub(crate) fn unique_on_impl(
@@ -103,7 +103,7 @@ pub(crate) fn unique_on_impl(
     }
 }
 pub(crate) fn row_key_notnull_impl(heap: &sift_abi::HostRel, att: i16) -> Result<bool, SiftError> {
-    let r = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: heap.as_ptr()).try_run()? };
+    let r = pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: heap.as_ptr()).try_run()?;
     Ok(r.b0)
 }
 pub(crate) fn row_key_unique_impl(heap: &sift_abi::HostRel, att: i16) -> Result<u32, SiftError> {
@@ -178,7 +178,7 @@ pub(crate) fn index_attno_in_impl(
     att: c_int,
     rel: &sift_abi::HostRel,
 ) -> Result<i16, SiftError> {
-    unsafe {
+    {
         let imeta = rel_meta_info(index)?;
         let rmeta = rel_meta_info(rel)?;
         let hatt = imeta.indkey[(att - 1) as usize];
@@ -192,7 +192,7 @@ pub(crate) fn index_attno_in_impl(
     }
 }
 pub fn row_key_attno_impl(index: &sift_abi::HostRel, rel: &sift_abi::HostRel) -> Result<i16, SiftError> {
-    unsafe {
+    {
         let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()?;
         index_attno_in_impl(index, r_cr.i32s_2, rel)
     }
@@ -338,7 +338,7 @@ pub fn sift_col_row_key_check(index: &sift_abi::HostRel) {
     }
 }
 pub(crate) fn row_key_prepare_impl(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<(), SiftError> {
-    unsafe {
+    {
         let rk_orig = opt_cstr(index, 0).unwrap_or_default().to_bytes().to_vec();
         if rk_orig.is_empty() || rk_orig == b"off" {
             return Ok(());

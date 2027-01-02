@@ -3,7 +3,10 @@
 #[cfg(feature = "host-pg")]
 macro_rules! pg_guard {
     ($($body:tt)*) => {
-        sift_pg_base::pg::guard(|| unsafe { $($body)* })
+        sift_pg_base::pg::guard(|| {
+            #[allow(unused_unsafe)]
+            unsafe { $($body)* }
+        })
     };
 }
 #[cfg(feature = "host-pg")]
@@ -52,7 +55,10 @@ pub(crate) use bm25_call_host;
 /// Runs `host::unwrap_or_raise` on an `unsafe` expression.
 macro_rules! bm25_unwrap {
     ($($body:tt)*) => {
-        $crate::host::unwrap_or_raise(unsafe { $($body)* })
+        $crate::host::unwrap_or_raise({
+            #[allow(unused_unsafe)]
+            unsafe { $($body)* }
+        })
     };
 }
 pub(crate) use bm25_unwrap;
@@ -81,6 +87,7 @@ macro_rules! pg_safe_fns {
     )+) => {$(
         $(#[$meta])*
         $vis fn $name $(<$($lt,)* $($ty $(: $bound)?,)*>)? ($($arg)*) $(-> $ret)? {
+            #[allow(unused_unsafe)]
             unsafe { $($body)* }
         }
     )+};

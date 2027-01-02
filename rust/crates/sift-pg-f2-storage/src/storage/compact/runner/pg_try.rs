@@ -245,7 +245,7 @@ pub fn pg_try<R, F: FnOnce() -> R>(f: F) -> Result<R, SiftError> {
         assert!(!needs_drop::<R>());
     }
     // SAFETY: neither the closure nor its result has a destructor that a jump could skip.
-    unsafe { sift_pg_base::pg::pg_try_call(f) }
+    sift_pg_base::pg::pg_try_call(f)
 }
 #[inline]
 pub fn pg_try_void<F: FnOnce()>(f: F) -> Result<(), SiftError> {

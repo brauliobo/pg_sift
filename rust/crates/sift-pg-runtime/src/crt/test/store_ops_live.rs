@@ -124,9 +124,7 @@ pub(super) fn run_test_seghdr(fc: &HostCallInfo) -> CtResult<u64> {
         let g = try_store_new_gen(&idx)?;
         h[0..8].copy_from_slice(&g.to_ne_bytes());
         let wt = open_shared_writer(&idx)?;
-        let sa = unsafe {
-            pg_leaf!(TestRelation; n3: extralen, n2: n, n1: 0, n0: 10, p3: extra.as_ptr().cast_mut(), p2: ext.as_ptr().cast_mut(), p1: h.as_mut_ptr(), p0: wt.as_ptr()).try_run()?
-        };
+        let sa = pg_leaf!(TestRelation; n3: extralen, n2: n, n1: 0, n0: 10, p3: extra.as_ptr().cast_mut(), p2: ext.as_ptr().cast_mut(), p1: h.as_mut_ptr(), p0: wt.as_ptr()).try_run()?;
         let hdr_blk = sa.n1;
         let _ = wt.finish();
         let buf = try_read_buf(&idx, hdr_blk, 0, PG_BUF_SHARE)?.into_buffer();

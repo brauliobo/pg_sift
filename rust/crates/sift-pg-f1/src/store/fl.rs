@@ -180,7 +180,7 @@ pub(crate) fn f1c_extend_rs(
     ptype: u16,
     generation: u64,
 ) -> Result<(u32, i32), SiftError> {
-    unsafe {
+    {
         let rel = index.as_ptr();
         let (first, _) = f1c_meta_hwm_head(metabuf);
         let ea = pg_leaf!(StoreWal; p0: rel, n0: 6, n1: first + n).try_run()?;

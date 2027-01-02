@@ -54,7 +54,7 @@ pub struct TextOperatorResult {
 }
 pub fn text_operator(operator: u64, function: u64, collation: u64) -> Result<TextOperatorResult, SiftError> {
     let name = crate::plan::host::inlines::sift_pg_catalog_opname(operator, function)?;
-    let bytes_equal = unsafe { pg_try_call(|| u64::from(sift_text_bytes_equal((collation) as u32))) }?;
+    let bytes_equal = pg_try_call(|| u64::from(sift_text_bytes_equal((collation) as u32)))?;
     Ok(TextOperatorResult { name: name.as_ptr().cast(), bytes_equal })
 }
 pub use crate::plan::host::inlines::sift_base_type as base_type;
@@ -97,7 +97,7 @@ pub fn derived_sources(scan: NodeOpt<'_>) -> Result<DerivedSourcesResult, SiftEr
 }
 pub fn format_one_index(index_id: u64) -> Result<u64, SiftError> {
     let ap = pg::index_relation(index_id, 0)?;
-    unsafe { pg_try_call(|| u64::from(sift_tbl_is_f1_oid((ap) as u32))) }
+    pg_try_call(|| u64::from(sift_tbl_is_f1_oid((ap) as u32)))
 }
 pub fn scan_fraction(scan: PgRef<'_, sys::Plan>) -> Result<f64, SiftError> {
     let Some(scan) = scan.node().cast::<sys::CustomScan>() else { return Ok(-1.0) };

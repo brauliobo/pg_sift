@@ -78,7 +78,7 @@ pub fn batch_hook_impl() -> Result<(), SiftError> {
     }
 }
 pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
-    unsafe {
+    {
         tombs_flush_impl()?;
         loop {
             let r_p = pg_leaf!(RootWriteBuffer; i32s_0: 0).try_run()?;

@@ -390,7 +390,7 @@ pub(crate) fn with_segment<T>(
     Ok(value)
 }
 pub(crate) fn cseg_close_impl(seg: Segment<'_>) -> Result<(), SiftError> {
-    unsafe {
+    {
         release_buffer(seg.state().live_pin.replace(INVALID_BUFFER));
         cseg_dict_release(seg)?;
         sift_r3_sr_release(&seg);

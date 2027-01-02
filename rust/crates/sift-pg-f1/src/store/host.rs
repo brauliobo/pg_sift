@@ -103,22 +103,22 @@ pub(crate) fn inspect_runtime(mut op: InspectRuntime) -> InspectRuntime {
     op
 }
 pub(crate) fn store_wal(op: StoreWal) -> Result<StoreWal, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(crate) fn store_catalog(op: StoreCatalog) -> Result<StoreCatalog, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(crate) fn store_lock(op: StoreLock) -> Result<StoreLock, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(crate) fn store_column(op: StoreColumn) -> Result<StoreColumn, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(crate) fn store_gate(op: StoreGate) -> Result<StoreGate, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub(crate) fn store_callback(op: StoreCallback) -> Result<StoreCallback, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 pub fn sift_stat_add(id: u32, delta: i64) {
     inspect_runtime(pg_leaf!(InspectRuntime; n0: 26, n1: id, i0: delta));
@@ -130,10 +130,10 @@ pub(crate) fn relid_is_sift_table_op(relid: u32) -> Result<bool, SiftError> {
     Ok(store_column(pg_leaf!(StoreColumn; n0: 19, n1: relid))?.b0)
 }
 pub fn try_rel_nblocks(rel: &HostRel) -> Result<u32, SiftError> {
-    Ok(unsafe { pg_leaf!(StoreBlocks; p0: rel.as_ptr()).try_run()? }.n0)
+    Ok(pg_leaf!(StoreBlocks; p0: rel.as_ptr()).try_run()?.n0)
 }
 pub(crate) fn try_check_interrupts() -> Result<(), SiftError> {
-    unsafe { StoreInterrupts::default().try_call() }
+    StoreInterrupts::default().try_call()
 }
 pub fn rel_info(rel: &HostRel) -> StoreRelationInfo {
     let mut a = pg_leaf!(InspectRelation; p0: rel.as_ptr());
@@ -200,9 +200,7 @@ pub(crate) fn try_read_buf_full(
     old_buf: i32,
     lock_mode: u32,
 ) -> Result<StoreBuffer, SiftError> {
-    unsafe {
-        pg_leaf!(StoreBuffer; p0: rel.map_or(ptr::null_mut(), HostRel::as_ptr), n0: blk, i0: read_kind, i1: i64::from(old_buf), n1: lock_mode).try_run()
-    }
+    pg_leaf!(StoreBuffer; p0: rel.map_or(ptr::null_mut(), HostRel::as_ptr), n0: blk, i0: read_kind, i1: i64::from(old_buf), n1: lock_mode).try_run()
 }
 pub fn try_read_buf(rel: &HostRel, blk: u32, read_kind: i64, lock_mode: u32) -> Result<LockedBuf, SiftError> {
     Ok(try_read_page(rel, blk, read_kind, lock_mode)?.pin)
@@ -259,7 +257,7 @@ pub(crate) fn sift_f1c_unlock_release_buf(buf: i32) {
 }
 #[inline]
 pub(crate) fn with_buffer_unlocked<T>(buf: i32, inspect: impl FnOnce() -> T) -> Result<T, SiftError> {
-    unsafe {
+    {
         unlock_buffer(buf);
         let result = inspect();
         lock_buffer(buf, PG_BUF_SHARE as i32)?;
@@ -394,7 +392,7 @@ fn report(mut op: StoreReport, msg: &str, detail: Option<&str>, hint: Option<&st
     op.p1 = message.as_ptr().cast_mut().cast();
     op.p2 = detail.as_ref().map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
     op.p3 = hint.as_ref().map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    unsafe { op.try_call() }
+    op.try_call()
 }
 pub(crate) fn try_raise_damage_data(rel: &HostRel, msg: &str, detail: Option<&str>) -> Result<(), SiftError> {
     report(pg_leaf!(StoreReport; n0: 0, p0:rel.as_ptr()), msg, detail, None)

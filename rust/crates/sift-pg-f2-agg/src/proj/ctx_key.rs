@@ -248,7 +248,7 @@ pub extern "C" fn sift_agg_proj_served_gens(
             gens
         })
     })();
-    unsafe { sift_pg_base::pg::error::callback_result(result) }
+    sift_pg_base::pg::error::callback_result(result)
 }
 pub(crate) fn sift_agg_proj_query_pred(p: &CSiftProjPred) -> CSiftAggProjPred {
     let pr = p;

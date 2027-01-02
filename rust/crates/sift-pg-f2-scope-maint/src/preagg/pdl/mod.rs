@@ -19,7 +19,8 @@ macro_rules! pg_try_fn {
         $(#[$m])*
         #[inline]
         pub(crate) fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
-            unsafe { sift_pg_base::pg::pg_try_call(|| $body) }
+            #[allow(unused_unsafe)]
+            sift_pg_base::pg::pg_try_call(|| unsafe { $body })
         }
     };
 }
@@ -27,6 +28,7 @@ macro_rules! pg_read_fn {
     ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr) => {
         #[inline]
         pub(super) fn $name($($arg: $ty),*) -> $ret {
+            #[allow(unused_unsafe)]
             unsafe { $body }
         }
     };

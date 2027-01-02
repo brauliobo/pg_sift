@@ -34,7 +34,7 @@ fn the_guard_runs_nothing_without_a_backend_except_the_start_of_the_library() {
     assert!(format!("{refused:?}").contains("not a backend"));
 
     // SAFETY: the body only counts.
-    unsafe { while_library_starts(|| assert!(count().is_ok())) };
+    while_library_starts(|| assert!(count().is_ok()));
     assert!(count().is_err());
 
     no_server::no_report::MyProc.store(backend, Ordering::Relaxed);

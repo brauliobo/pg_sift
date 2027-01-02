@@ -245,13 +245,11 @@ pub(super) fn scan_col_flags(schema: &CSiftColSchema, col: c_int, pred: Option<&
 }
 #[inline]
 pub(super) fn scan_init_read_page(part: &mut CSiftPart) {
-    let rp = unsafe {
-        sift_pg_base::pg::error::callback_result(sift_pg_base::pg::mem::alloc_typed_in::<CSiftPartReadPage>(
-            ptr::null_mut(),
-            1,
-            true,
-        ))
-    };
+    let rp = sift_pg_base::pg::error::callback_result(sift_pg_base::pg::mem::alloc_typed_in::<CSiftPartReadPage>(
+        ptr::null_mut(),
+        1,
+        true,
+    ));
     part.read_page = rp.cast();
     part.read_page_mask = 0;
 }

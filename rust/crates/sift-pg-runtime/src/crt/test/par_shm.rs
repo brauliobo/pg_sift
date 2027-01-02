@@ -117,7 +117,7 @@ struct MorselArena {
 impl Drop for MorselArena {
     fn drop(&mut self) {
         if let Some(pcxt) = self.pcxt {
-            let _ = unsafe { pg_leaf!(TestParallel; n0: 5, p0: pcxt.as_ptr()).try_call() };
+            let _ = pg_leaf!(TestParallel; n0: 5, p0: pcxt.as_ptr()).try_call();
         }
     }
 }
@@ -135,7 +135,7 @@ impl MorselArena {
             let shared = NonNull::new(aligned).ok_or_else(|| SiftError::oom("out of memory", ""))?;
             return Ok(Self { pcxt: None, shared, v_off });
         }
-        let (pcxt, shared) = unsafe {
+        let (pcxt, shared) = {
             let a = pg_leaf!(TestParallel; n0: 0, p0: c"sift_morsel_test_worker".as_ptr().cast_mut(), i0: i64::from(workers), u0: size as u64).try_run()?;
             let pcxt = NonNull::new(a.p1);
             let aligned = align_up(a.p2 as usize, SIFT_PAR_SHM_ALIGN) as *mut MorselShared;
@@ -199,7 +199,7 @@ impl MorselArena {
         let visits = self.visits();
         loop {
             let mut m = Morsel::default();
-            let a = unsafe { pg_leaf!(TestParallel; n1: 3, n0: 6, p1: ptr::from_mut(&mut m), p0: q).try_run()? };
+            let a = pg_leaf!(TestParallel; n1: 3, n0: 6, p1: ptr::from_mut(&mut m), p0: q).try_run()?;
             if !a.b0 {
                 break;
             }
@@ -239,7 +239,7 @@ impl MorselArena {
         let sh = self.shared();
         let mut launched = 0i32;
         if let Some(pcxt) = self.pcxt {
-            let a = unsafe { pg_leaf!(TestParallel; n0: 3, p0: pcxt.as_ptr()).try_run()? };
+            let a = pg_leaf!(TestParallel; n0: 3, p0: pcxt.as_ptr()).try_run()?;
             launched = a.i0 as i32;
             while sh.arrived.load(Ordering::Acquire) < launched as u32 {
                 pg_f1_check_int()?;
@@ -249,7 +249,7 @@ impl MorselArena {
         }
         self.participant_run()?;
         if let Some(pcxt) = self.pcxt {
-            unsafe { pg_leaf!(TestParallel; n0: 4, p0: pcxt.as_ptr()).try_call()? };
+            pg_leaf!(TestParallel; n0: 4, p0: pcxt.as_ptr()).try_call()?;
         }
         let wrong = self.visits().iter().filter(|v| v.load(Ordering::Relaxed) != 1).count() as i64;
         Ok((launched, wrong))
@@ -280,10 +280,10 @@ pub(crate) fn par_emit_cb(t: &mut ParTestState, worker: i32, row: &CSiftParGroup
 }
 fn barrier_flag(t: &BarrierShared, f: &AtomicU32) -> CtResult<()> {
     f.store(1, Ordering::Release);
-    unsafe { pg_leaf!(TestParallel; n1: 1, n0: 7, p0: t.cv.get()).try_call() }
+    pg_leaf!(TestParallel; n1: 1, n0: 7, p0: t.cv.get()).try_call()
 }
 fn barrier_await(t: &BarrierShared, f: &AtomicU32) -> CtResult<()> {
-    unsafe { pg_leaf!(TestParallel; n1: 2, n0: 7, p1: ptr::from_ref(f).cast_mut(), p0: t.cv.get()).try_call() }
+    pg_leaf!(TestParallel; n1: 2, n0: 7, p1: ptr::from_ref(f).cast_mut(), p0: t.cv.get()).try_call()
 }
 fn barrier_cancel_self() -> CtResult<()> {
     test_par_op(7, 3, 0, 0, 0, false).map(drop)
@@ -382,9 +382,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         }
         66 | 67 => {
             let nm = std::ffi::CString::new(fc_text(fc, 0)?).unwrap_or_default();
-            unsafe {
-                pg_leaf!(TestParallel; n1: if id == 66 { 1 } else { 2 }, n0: 9, p0: nm.as_ptr().cast_mut(), i0: fc_i64(fc, 1)?).try_call()?
-            };
+            pg_leaf!(TestParallel; n1: if id == 66 { 1 } else { 2 }, n0: 9, p0: nm.as_ptr().cast_mut(), i0: fc_i64(fc, 1)?).try_call()?;
             Ok(Some(0))
         }
         68 => {
@@ -407,9 +405,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         }
         69 => {
             let nm = std::ffi::CString::new(fc_text(fc, 0)?).unwrap_or_default();
-            let a = unsafe {
-                pg_leaf!(TestParallel; n1: 3, n0: 9, p0: nm.as_ptr().cast_mut(), i0: fc_i64(fc, 1)?).try_run()?
-            };
+            let a = pg_leaf!(TestParallel; n1: 3, n0: 9, p0: nm.as_ptr().cast_mut(), i0: fc_i64(fc, 1)?).try_run()?;
             Ok(Some(u64::from(a.b0)))
         }
         70 => Ok(Some(test_par_op(9, 4, fc_i64(fc, 0)? as u32, 0, 0, false)?.i0 as u64)),
@@ -503,9 +499,7 @@ fn run_morsel_par(fc: &HostCallInfo) -> CtResult<u64> {
     fill_zipf_part_sizes(sizes_mut, granules, seed);
     let total: u32 = sizes_mut.iter().copied().sum();
     arena.init_header(parts, total, (workers + 1) as u32, false);
-    unsafe {
-        pg_leaf!(TestParallel; n3: (workers + 1) as u32, n2: parts, n1: 1, n0: 6, p1: arena.sizes().as_ptr().cast_mut(), p0: arena.queue_ptr()).try_call()?
-    };
+    pg_leaf!(TestParallel; n3: (workers + 1) as u32, n2: parts, n1: 1, n0: 6, p1: arena.sizes().as_ptr().cast_mut(), p0: arena.queue_ptr()).try_call()?;
     let (launched, wrong) = arena.run()?;
     let sh = arena.shared();
     let vals = [
@@ -606,9 +600,7 @@ fn run_par_group(fc: &HostCallInfo) -> CtResult<u64> {
     let mut seen_groups = 0u64;
     for _ in 0..loops {
         st.tally.fill(TallySlot::default());
-        unsafe {
-            pg_leaf!(TestParallel; n2: rows, n1: 1, n0: 8, p0: ptr::from_mut(&mut st), i0: i64::from(workers), b0: groups > SIFT_PAR_GROUP_LOW).try_call()?
-        };
+        pg_leaf!(TestParallel; n2: rows, n1: 1, n0: 8, p0: ptr::from_mut(&mut st), i0: i64::from(workers), b0: groups > SIFT_PAR_GROUP_LOW).try_call()?;
         let g: u64 = st.tally.iter().map(|x| x.groups).sum();
         let r: u64 = st.tally.iter().map(|x| x.rows).sum();
         bad += u64::from(r != u64::from(rows) || g > u64::from(groups) || g == 0);

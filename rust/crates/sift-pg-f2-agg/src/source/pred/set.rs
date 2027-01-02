@@ -273,7 +273,7 @@ pub(crate) fn pred_in_i64_inner(
     pred_set_contains(ps, p, ValKind::I64, false, Some(v), || fmix64(v as u64), |vj| unsafe { vj.v.i } == v)
 }
 pub extern "C" fn sift_f2_in_i64(ps: Option<&mut CSiftPredSet>, p: Option<&SiftColPred>, v: i64) -> bool {
-    unsafe {
+    {
         let Some(pr) = p else {
             return false;
         };

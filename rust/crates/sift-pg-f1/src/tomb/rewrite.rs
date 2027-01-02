@@ -201,9 +201,7 @@ impl<'a> Rewrite<'a> {
     pub(super) fn new(rel: &'a sift_abi::HostRel, generation: u64, lineage: bool) -> Result<Self, SiftError> {
         let journal_v2 = lineage.then(|| prepare_pjdir_v2(rel)).transpose()?;
         #[cfg(feature = "testing")]
-        unsafe {
-            pg_leaf!(StoreGate; n0: 2, n1: 0).try_call()?
-        };
+        pg_leaf!(StoreGate; n0: 2, n1: 0).try_call()?;
         let empty = CSiftLaneData { head: INVALID_BLOCK_NUMBER, tail: INVALID_BLOCK_NUMBER, npages: 0 };
         Ok(Self {
             rel,
@@ -371,7 +369,7 @@ pub(super) fn drain_and_publish(
     {
         let elapsed = sift_pg_sys::pg::GetCurrentTimestamp() - hold_start;
         // SAFETY: `StoreGate` test hook expects scalar arguments only.
-        unsafe {
+        {
             pg_leaf!(StoreGate; n0: 3, i0: elapsed, n1: ntail, u0: final_kept).try_call()?;
             pg_leaf!(StoreGate; n0: 2, n1: 1).try_call()?;
         }

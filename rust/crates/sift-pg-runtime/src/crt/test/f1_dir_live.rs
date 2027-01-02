@@ -130,7 +130,7 @@ where
 {
     let wt = wt_open_ct(index, mode)?;
     f(&wt)?;
-    unsafe { pg_leaf!(TestRelation; n0: 11, p1: index.as_ptr(), p0: wt.as_ptr()).try_call()? };
+    pg_leaf!(TestRelation; n0: 11, p1: index.as_ptr(), p0: wt.as_ptr()).try_call()?;
     wt.finish()
 }
 pub(crate) fn run_test_ambuild(heap: &HostRel, index: &HostRel, info: &PgIndexInfo) -> CtResult<NonNull<c_void>> {
@@ -138,9 +138,7 @@ pub(crate) fn run_test_ambuild(heap: &HostRel, index: &HostRel, info: &PgIndexIn
     let mut heap_tuples = 0.0f64;
     let mut entries = Vec::new();
     wt_begin_meta_finish(index, SIFT_WRITE_BULK as u32, |wt| {
-        let ba = unsafe {
-            pg_leaf!(TestRelation; n0: 17, p3: ptr::from_mut(&mut bs), p2: info.as_ptr(), p1: index.as_ptr(), p0: heap.as_ptr()).try_run()?
-        };
+        let ba = pg_leaf!(TestRelation; n0: 17, p3: ptr::from_mut(&mut bs), p2: info.as_ptr(), p1: index.as_ptr(), p0: heap.as_ptr()).try_run()?;
         heap_tuples = ba.i0 as f64;
         let n = bs.vals.len().min(SIFT_DIR_WIDE_MAX);
         entries.resize(n, CSiftSegEntry::default());

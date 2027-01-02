@@ -46,32 +46,32 @@ pub(crate) fn test_guc_i32(id: u32) -> i32 {
 /// Runs a pointer-free `TestMaintenance` test leaf op.
 pub(crate) fn test_maint_op(n0: u32, n1: u32, i0: i64, i1: i64, u0: u64, b0: bool) -> CtResult<TestMaintenance> {
     // SAFETY: no raw pointers are passed; C dispatches on scalar test opcodes.
-    unsafe { pg_leaf!(TestMaintenance; n0: n0, n1: n1, i0: i0, i1: i1, u0: u0, b0: b0).try_run() }
+    pg_leaf!(TestMaintenance; n0: n0, n1: n1, i0: i0, i1: i1, u0: u0, b0: b0).try_run()
 }
 /// Runs a pointer-free `TestMemory` test leaf op.
 pub(crate) fn test_mem_op(n0: u32, n1: u32, n2: u32, b0: bool) -> CtResult<TestMemory> {
     // SAFETY: no raw pointers are passed; C dispatches on scalar test opcodes.
-    unsafe { pg_leaf!(TestMemory; n0: n0, n1: n1, n2: n2, b0: b0).try_run() }
+    pg_leaf!(TestMemory; n0: n0, n1: n1, n2: n2, b0: b0).try_run()
 }
 /// Runs a pointer-free `TestParallel` test leaf op.
 pub(crate) fn test_par_op(n0: u32, n1: u32, n2: u32, i0: i64, u0: u64, b0: bool) -> CtResult<TestParallel> {
     // SAFETY: no raw pointers are passed; C dispatches on scalar test opcodes.
-    unsafe { pg_leaf!(TestParallel; n0: n0, n1: n1, n2: n2, i0: i0, u0: u0, b0: b0).try_run() }
+    pg_leaf!(TestParallel; n0: n0, n1: n1, n2: n2, i0: i0, u0: u0, b0: b0).try_run()
 }
 /// Runs a pointer-free `TestRoot` test leaf op.
 pub(crate) fn test_root_op(n0: u32, n1: u32, n2: u32, n3: u32, b0: bool) -> CtResult<TestRoot> {
     // SAFETY: no raw pointers are passed; C dispatches on scalar test opcodes.
-    unsafe { pg_leaf!(TestRoot; n0: n0, n1: n1, n2: n2, n3: n3, b0: b0).try_run() }
+    pg_leaf!(TestRoot; n0: n0, n1: n1, n2: n2, n3: n3, b0: b0).try_run()
 }
 /// Runs a pointer-free `TestRelation` test leaf op.
 pub(crate) fn test_rel_op(n0: u32, n1: u32, i0: i64) -> CtResult<TestRelation> {
     // SAFETY: no raw pointers are passed; C dispatches on scalar test opcodes.
-    unsafe { pg_leaf!(TestRelation; n0: n0, n1: n1, i0: i0).try_run() }
+    pg_leaf!(TestRelation; n0: n0, n1: n1, i0: i0).try_run()
 }
 /// Runs a `TestRelation` test leaf op on a live `HostRel`.
 pub(crate) fn test_rel_on(n0: u32, rel: &HostRel) -> CtResult<TestRelation> {
     // SAFETY: `rel` is a live open relation for the duration of the call.
-    unsafe { pg_leaf!(TestRelation; n0: n0, p0: rel.as_ptr()).try_run() }
+    pg_leaf!(TestRelation; n0: n0, p0: rel.as_ptr()).try_run()
 }
 pub(crate) fn ct_err(msg: &str) -> SiftError {
     match ct_ereport(PG_ELEVEL_ERROR, 0, msg, None, None) {
@@ -87,7 +87,7 @@ pub(crate) fn ct_err_code(sqlstate: u32, msg: &str, hint: Option<&str>) -> SiftE
 }
 fn fc_leaf(fcinfo: &HostCallInfo, n0: u32, n1: u32) -> CtResult<TestArgument> {
     // SAFETY: `fcinfo` is a live PostgreSQL `FunctionCallInfo`.
-    unsafe { pg_leaf!(TestArgument; p0: fcinfo.as_ptr(), n1: n1, n0: n0).try_run() }
+    pg_leaf!(TestArgument; p0: fcinfo.as_ptr(), n1: n1, n0: n0).try_run()
 }
 pub(crate) fn fc_arg(fcinfo: &HostCallInfo, idx: u32) -> CtResult<(u64, bool, u32)> {
     let a = fc_leaf(fcinfo, 0, idx)?;
@@ -134,10 +134,8 @@ pub(crate) fn srf_init(fcinfo: &HostCallInfo) -> CtResult<()> {
     unsafe { pg_try_call(|| server::InitMaterializedSRF(fcinfo.as_ptr(), 0)) }
 }
 pub(crate) fn srf_put(fcinfo: &HostCallInfo, vals: &[u64], nulls: &[bool]) -> CtResult<()> {
-    unsafe {
-        pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo.as_ptr(), n0: 9)
-            .try_call()
-    }
+    pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo.as_ptr(), n0: 9)
+        .try_call()
 }
 pub(crate) fn res_row(fcinfo: &HostCallInfo, vals: &[u64], nulls: &[bool]) -> CtResult<u64> {
     unsafe {
@@ -151,16 +149,12 @@ pub(crate) fn res_row(fcinfo: &HostCallInfo, vals: &[u64], nulls: &[bool]) -> Ct
     }
 }
 pub(crate) fn tuple_row(fcinfo: &HostCallInfo, vals: &[u64], nulls: &[bool]) -> CtResult<u64> {
-    let a = unsafe {
-        pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo.as_ptr(), n0: 11)
-            .try_run()?
-    };
+    let a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo.as_ptr(), n0: 11)
+            .try_run()?;
     Ok(a.u0)
 }
 pub(crate) fn make_array(elems: &[u64], elem_oid: u32, typlen: i64, typalign: u8) -> CtResult<u64> {
-    let a = unsafe {
-        pg_leaf!(TestArgument; n2: elem_oid, n1: 0, n0: 12, p1: elems.as_ptr().cast_mut(), i2: i64::from(typalign), i1: typlen, i0: elems.len() as i64).try_run()?
-    };
+    let a = pg_leaf!(TestArgument; n2: elem_oid, n1: 0, n0: 12, p1: elems.as_ptr().cast_mut(), i2: i64::from(typalign), i1: typlen, i0: elems.len() as i64).try_run()?;
     Ok(a.u0)
 }
 pub(crate) fn make_i64_array(elems: &[i64]) -> CtResult<u64> {

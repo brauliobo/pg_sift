@@ -40,7 +40,7 @@ pub(crate) fn cstring_to_text(bytes: &[u8]) -> Result<usize, SiftError> {
 #[inline]
 pub(crate) fn scaled_numeric(lo: u64, hi: i64, scale: i32) -> Result<u64, SiftError> {
     let v = sift_abi::ffi::CSiftI128 { lo, hi };
-    unsafe { c_try(|| crate::hooks::host_shims_sift_agg_scaled_numeric(v, scale)) }
+    c_try(|| crate::hooks::host_shims_sift_agg_scaled_numeric(v, scale))
 }
 
 #[inline]

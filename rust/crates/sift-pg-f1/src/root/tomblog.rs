@@ -384,7 +384,7 @@ pub(crate) fn col_log_create_impl(index: &HostRel) -> Result<(), SiftError> {
         return Ok(());
     }
     let mut r_cs = pg_leaf!(RootStats; i32s_0: 5, p0: index.as_ptr());
-    unsafe { r_cs.try_call() }
+    r_cs.try_call()
 }
 pub(crate) fn drop_keep_entry_impl(
     kind: u16,

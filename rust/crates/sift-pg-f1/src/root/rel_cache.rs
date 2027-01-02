@@ -88,7 +88,7 @@ pub(super) fn with_cache_state<R>(f: impl FnOnce(&mut RelCacheState) -> R) -> R 
     REL_CACHE.with(|cell| f(&mut cell.borrow_mut()))
 }
 pub(super) fn rc_index_info(index: &HostRel) -> Result<(u32, u32, c_int, u32), SiftError> {
-    unsafe {
+    {
         let meta = rel_meta_info(index)?;
         let r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index.as_ptr()).try_run()?;
         let ph = relops_pagg_hash_rs(index)?;
@@ -126,12 +126,10 @@ pub(super) fn rc_leaf_evict_one_impl() -> bool {
     false
 }
 pub(super) fn rc_leaf_evict_all_impl() {
-    unsafe {
-        crate::common::global_result(|| {
-            let mut r = pg_leaf!(RootLimit; i32s_0: 1);
-            r.try_call()
-        });
-    }
+    crate::common::global_result(|| {
+        let mut r = pg_leaf!(RootLimit; i32s_0: 1);
+        r.try_call()
+    });
     while rc_leaf_evict_one_impl() {}
 }
 pub(super) fn leaf_reap(current: u32) {

@@ -3,7 +3,10 @@ use sift_pg_base::pg::pg_try_call;
 /// A function of the runtime that raises, as one that returns the error.
 macro_rules! guarded {
     (|$($arg:ident),*| $call:expr) => {
-        |$($arg),*| unsafe { pg_try_call(|| $call) }
+        |$($arg),*| {
+            #[allow(unused_unsafe)]
+            pg_try_call(|| unsafe { $call })
+        }
     };
 }
 pub(super) use guarded;

@@ -99,7 +99,7 @@ unsafe extern "C" fn fill_end(hook: *mut SiftColFillC) {
     unsafe { (*hook.cast::<Fill<'_>>()).snap = None };
 }
 fn conn_probe_oid(key: i16, parent: &HostRel) -> Result<u32, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| u64::from(crate::root::rowkey::sift_col_row_key_unique(parent, key))) }
+    sift_pg_base::pg::pg_try_call(|| u64::from(crate::root::rowkey::sift_col_row_key_unique(parent, key)))
         .map(|c| c as u32)
 }
 /// The table of an index and the snapshot of the statement to read its parents with. A parallel worker has to use the

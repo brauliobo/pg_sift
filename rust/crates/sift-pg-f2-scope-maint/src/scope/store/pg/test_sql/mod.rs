@@ -104,7 +104,7 @@ pub(super) fn sql_output<T: Copy + Default>(
     output
 }
 pub(super) fn sql_try<T: Copy>(rel: Option<&HostRel>, f: impl FnOnce() -> T) -> T {
-    unsafe { crate::pg_result_val(rel, || sift_pg_base::pg::pg_try_call(f)) }
+    crate::pg_result_val(rel, || sift_pg_base::pg::pg_try_call(f))
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) open_column_index(fcinfo: &sift_abi::HostCallInfo, lock: u64) -> *mut c_void => { let mode = match lock { 0 => sift_pg_base::abi::consts::ACCESS_SHARE_LOCK, 1 => sift_pg_base::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK, _ => sift_pg_base::abi::consts::ACCESS_EXCLUSIVE_LOCK, }; { crate::pg_result_val(None, || { Ok(sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_col_index(fcinfo, mode)? .into_host() .as_ptr() .cast()) }) } };

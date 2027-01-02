@@ -41,10 +41,10 @@ pub(crate) fn src_put_num_match_try(
     r: u32,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_put_num_match(s, i, r, n))? }
+    sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_put_num_match(s, i, r, n))?
 }
 pub(crate) fn src_put_f8_int_try(s: &mut SiftF1SrcC<'_>, i: c_int, n: c_int, f: f64) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_put_f8_int(s, i, n, f))? }
+    sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_put_f8_int(s, i, n, f))?
 }
 pub(crate) fn numeric_datum_try(scale: c_int, val: i64, is_nan: bool) -> Result<usize, sift_host::SiftError> {
     Ok(pg::col_nan_numeric(is_nan, i64::from(scale), val)? as usize)

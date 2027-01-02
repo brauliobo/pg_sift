@@ -13,8 +13,7 @@ unsafe extern "C" {
 
 #[inline]
 fn try_pg<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
-    // SAFETY: Caller supplies valid PostgreSQL pointers/values with no non-trivial Drop across longjmp.
-    unsafe { pg_try_call(f) }
+    pg_try_call(f)
 }
 
 macro_rules! ast_read_fn {

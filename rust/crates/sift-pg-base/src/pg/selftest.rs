@@ -223,7 +223,7 @@ fn raise_after_a_handled_error(calls: Calls) -> Result<i64, PgError> {
 /// PostgreSQL raises an error, code that returns [`SiftError`] handles it, and the call fails with `next`.
 fn fails_after_a_handled_error(next: impl FnOnce() -> Result<i64, SiftError>) -> Result<i64, SiftError> {
     // SAFETY: the closure holds no value.
-    drop(unsafe { super::pg_try_call(divide_by_zero) });
+    drop(super::pg_try_call(divide_by_zero));
     next()
 }
 
@@ -324,19 +324,15 @@ fn raise_after_another(calls: Calls) -> Result<i64, PgError> {
 
 fn token(calls: Calls) -> Result<bool, PgError> {
     let mut rounds = 0;
-    // SAFETY: the bodies hold only plain values.
-    let (looped, nested) = unsafe {
-        let looped = guard_with(|pg| {
-            loop {
-                rounds += 1;
-                if rounds == 3 {
-                    calls.raise_in(pg);
-                }
+    let looped = guard_with(|pg| {
+        loop {
+            rounds += 1;
+            if rounds == 3 {
+                calls.raise_in(pg);
             }
-        });
-        let nested = guard_with(|pg| failed(guard(|| calls.raise_in(pg))))?;
-        (looped, nested)
-    };
+        }
+    });
+    let nested = guard_with(|pg| failed(guard(|| calls.raise_in(pg))))?;
     Ok(failed::<()>(looped) && rounds == 3 && nested)
 }
 

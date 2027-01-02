@@ -275,18 +275,18 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
                 return Err(ct_err("invalid SQLSTATE"));
             }
             let mut ectx = [0u8; 256];
-            let mut ea = unsafe { pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr()).try_run()? };
+            let mut ea = pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr()).try_run()?;
             let code = make_sqlstate([sb[0], sb[1], sb[2], sb[3], sb[4]]);
             let res = ct_ereport(PG_ELEVEL_ERROR, code, "raised by sift._test_raise", None, None);
             ea.n1 = 2;
-            let r_ea = unsafe { ea.try_call() };
+            let r_ea = ea.try_call();
             res.and(r_ea).map(|()| Some(0))
         }
         112 => run_raise_extending(fc).map(|()| Some(0)),
         113 => {
             let first = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             let other = open_index(fc_oid(fc, 1)?, PG_ACCESS_SHARE_LOCK, None)?;
-            unsafe {
+            {
                 let mut a = pg_leaf!(TestRoot; n1: 7, n0: 7, p0: other.as_ptr()).try_run()?;
                 a.n1 = 5;
                 a.p0 = first.as_ptr().cast();
@@ -391,7 +391,7 @@ pub(super) fn run_raise_extending(fc: &HostCallInfo) -> CtResult<()> {
     let ext_first = fc_bool(fc, 2)?;
     let mut ectx = [0u8; 256];
     let oid = fc_oid(fc, 0)?;
-    let mut a = unsafe {
+    let mut a = {
         let mut a = pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr()).try_run()?;
         a.n1 = 4;
         a.try_call()?;
@@ -423,7 +423,7 @@ pub(super) fn run_raise_extending(fc: &HostCallInfo) -> CtResult<()> {
                     "other_data" => (ptr::null_mut(), 2),
                     _ => (ptr::null_mut(), 3),
                 };
-                unsafe { da.try_call()? };
+                da.try_call()?;
             }
             "error" => {
                 return ct_ereport(
@@ -444,7 +444,7 @@ pub(super) fn run_raise_extending(fc: &HostCallInfo) -> CtResult<()> {
         }
         Ok(())
     })();
-    let (r1, r2) = unsafe {
+    let (r1, r2) = {
         a.n1 = 6;
         a.p0 = idx.as_ptr().cast();
         let r1 = a.try_call();

@@ -214,7 +214,7 @@ impl Drop for LockedTail {
     fn drop(&mut self) {
         if !self.released {
             // SAFETY: `self` holds a pinned, locked buffer; `UnlockReleaseBuffer` cannot fail.
-            unsafe { sift_pg_base::pg::buf::unlock_release_buffer(self.buf) };
+            sift_pg_base::pg::buf::unlock_release_buffer(self.buf);
         }
     }
 }

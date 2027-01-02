@@ -63,7 +63,7 @@ fn keep_reader(
 }
 fn sort_desc(item: &CSiftAggTopKItem) -> Result<bool, SiftError> {
     let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 1, u32s_0: item.sortop);
-    unsafe { r.try_call()? };
+    r.try_call()?;
     Ok(r.i32s_2 == SIFT_CMP_GT)
 }
 pub(crate) fn rows_shape(spec: &CSiftAggSpec) -> Result<WalkShape<'_>, SiftError> {
@@ -138,7 +138,7 @@ struct HeadSink {
 }
 impl UnitSink for HeadSink {
     fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
-        unsafe {
+        {
             let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] = sift_pg_base::zero::FromZeros::new_zeroed();
             let r = ParallelPlanner {
                 i32s_3: self.leaf,

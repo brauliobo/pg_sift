@@ -24,12 +24,10 @@ pub(in crate::cube) fn sift_f2a_part_source_write(
     source.writer()?.write_parts(out)
 }
 fn write_meas_if(wrote: bool, f: impl FnOnce()) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if wrote {
-            sift_pg_base::pg::pg_try_call(f)?;
-        }
-        Ok(wrote)
+    if wrote {
+        sift_pg_base::pg::pg_try_call(f)?;
     }
+    Ok(wrote)
 }
 #[inline]
 pub fn sift_f2a_map_meas_write(
@@ -197,7 +195,7 @@ pub fn sift_f2a_handoff_finish(
     hw: &mut crate::scope::store::spill_handoff::CSiftHandoffWriter,
     len_out: &mut SiftHandoffLenC,
 ) -> Result<(), sift_host::SiftError> {
-    let len = unsafe { sift_pg_base::pg::pg_try_call(|| crate::scope::store::cow::api::sift_handoff_finish(hw))? };
+    let len = sift_pg_base::pg::pg_try_call(|| crate::scope::store::cow::api::sift_handoff_finish(hw))?;
     *len_out = SiftHandoffLenC { shm_len: len.shm_len, raw_len: len.raw_len, disk_len: len.disk_len };
     Ok(())
 }

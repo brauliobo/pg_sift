@@ -87,7 +87,7 @@ struct TempCxGuard {
 }
 impl TempCxGuard {
     fn new(parent: Option<&HostMemCtx>, name: &core::ffi::CStr) -> Result<Self, sift_host::SiftError> {
-        let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
+        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         let parent = parent.or_else(|| unsafe { old.as_ref() });
         let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name)?.into_raw();
         Ok(Self { cx })

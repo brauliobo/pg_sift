@@ -85,7 +85,7 @@ pub(crate) fn sift_r3_vis_f2_part_try(
     dr: &SiftPartDesc,
     g: &mut CSiftVisF2Guard,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         g.part_id = er.part_id;
         g.key_lo = er.key_lo;
         g.part_gen = dr.part_gen;
@@ -138,9 +138,8 @@ pub(crate) fn sift_r3_vis_dv_stream_len_try(
     dv_blk: u32,
     out_len: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    *out_len = unsafe {
-        sift_pg_base::pg::pg_try_call(|| crate::f2::storage::l0::delvec::api::sift_dv_stream_len(index, dv_blk))?
-    };
+    *out_len =
+        sift_pg_base::pg::pg_try_call(|| crate::f2::storage::l0::delvec::api::sift_dv_stream_len(index, dv_blk))?;
     Ok(())
 }
 pub(crate) fn sift_r3_vis_part_unchanged_try(
@@ -169,7 +168,7 @@ pub(crate) fn sift_r3_fsm_note_tail_deferred() {
 #[inline]
 pub(crate) fn sift_r3_fsm_gate_tail_shrink_try() -> Result<(), sift_host::SiftError> {
     let mut a = Cf2Gate { n0: 0 };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 fn unpublished_part_blocks(
     rel: &HostRel,
@@ -199,7 +198,7 @@ fn try_access_excl(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2TryRelation; p0: rel.as_ptr());
     a.b1 = true;
     // SAFETY: the relation is open.
-    unsafe { a.try_call()? };
+    a.try_call()?;
     Ok(a.b0)
 }
 /// The `AccessExclusiveLock` of a relation that this backend has open.
@@ -256,6 +255,6 @@ pub(crate) fn lock_tail(
 pub(crate) fn truncate_main(locked: &AccessExclusive<'_>, nblocks: u32) -> Result<bool, sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2InvalidateBlocks; p0: locked.0.as_ptr(), n0: nblocks);
     // SAFETY: the relation is open, and `locked` keeps others out.
-    unsafe { a.try_call()? };
+    a.try_call()?;
     Ok(a.b0)
 }

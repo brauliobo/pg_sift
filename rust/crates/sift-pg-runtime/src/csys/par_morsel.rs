@@ -138,7 +138,7 @@ impl ParRun {
     /// Runs a function of the job that may raise an error of PostgreSQL. Only the leader does this.
     fn lead<T>(call: impl FnOnce() -> T) -> Result<T, SiftError> {
         // SAFETY: the callers pass only a call of one function with plain arguments.
-        unsafe { pg_try_call(call) }
+        pg_try_call(call)
     }
 
     /// Runs the first phase on the items from `first` to `end`. An error comes with the number of items done.

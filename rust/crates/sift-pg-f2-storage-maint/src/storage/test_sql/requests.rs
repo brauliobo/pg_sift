@@ -53,7 +53,8 @@ macro_rules! local_request {
         pub(super) struct $name;
         impl $name {
             pub(super) fn call(&self) -> Result<(), SiftError> {
-                unsafe { sift_pg_base::pg::pg_try_call(|| { $body }) }
+                #[allow(unused_unsafe)]
+                sift_pg_base::pg::pg_try_call(|| unsafe { $body })
             }
         }
     };

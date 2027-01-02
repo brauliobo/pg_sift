@@ -62,7 +62,7 @@ pub(crate) fn sift_f2r_pg_am_is_derived(am_kind: u16) -> bool {
 #[inline]
 pub(crate) fn sift_f2r_pg_vacuum_delay_try() -> Result<(), sift_host::SiftError> {
     let mut a = Cf2VacuumDelay::default();
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_extend_zeroed_release_try(rel: &HostRel, end: u32) -> Result<(), sift_host::SiftError> {
@@ -102,7 +102,7 @@ pub(crate) fn sift_f2r_pg_bulk_abort_holdoff(rel: &HostRel, n: c_int, holdoff: u
 #[inline]
 pub(crate) fn sift_f2r_pg_test_disk_full_try(end: u32) -> Result<(), sift_host::SiftError> {
     let mut a = Cf2DiskFull { n0: end };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 pub(crate) fn sift_f2r_pg_smgr_extend_gap_and_run_try(
     rel: &HostRel,
@@ -136,10 +136,10 @@ pub(crate) fn sift_f2r_pg_smgr_extend_gap_and_run_try(
 #[inline]
 pub(crate) fn sift_f2r_pg_ext_prepare_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     let mut a = Cf2Prepare { p0: rel.as_ptr().cast() };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 pub(crate) fn sift_f2r_pg_ext_lock_zero_try(rel: &HostRel, hw: u32, want: u32) -> Result<u32, sift_host::SiftError> {
-    unsafe {
+    {
         let mut a = pg_leaf!(Cf2Smgr; p0: rel.as_ptr());
         a.n3 = 0;
         a.try_call()?;
@@ -161,12 +161,12 @@ pub(crate) fn sift_f2r_pg_ext_release(rel: &HostRel) {
 #[inline]
 pub(crate) fn sift_f2r_pg_test_bulk_extent_fail_try() -> Result<(), sift_host::SiftError> {
     let mut a = Cf2TestPoint { n0: 2 };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_test_chain_write_fail_try() -> Result<(), sift_host::SiftError> {
     let mut a = Cf2TestPoint { n0: 3 };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_nbuffers() -> i32 {
@@ -186,7 +186,7 @@ pub(crate) fn sift_f2r_pg_ios_pace_and_progress(op: c_int, n: u32) {
 pub(crate) fn sift_f2r_pg_blk_pin_try(rel: &HostRel, blk: u32, out_buf: &mut i32) -> Result<(), sift_host::SiftError> {
     (crate::host::bindings().crt.sift_progress_requests)(1);
     let mut a = Cf2StreamNext { p1: rel.as_ptr().cast(), n0: blk, b1: true, ..Default::default() };
-    let st = unsafe { a.try_call() };
+    let st = a.try_call();
     if st.is_ok() {
         (crate::host::bindings().crt.sift_progress_page)();
         *out_buf = a.i0 as i32;
@@ -197,11 +197,11 @@ pub(crate) fn sift_f2r_pg_blk_pin_try(rel: &HostRel, blk: u32, out_buf: &mut i32
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_blk_lock(buf: i32, mode: c_int) -> Result<(), sift_host::SiftError> {
-    unsafe { lock_buffer(buf, mode) }
+    lock_buffer(buf, mode)
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_blk_new_raw_try(rel: &HostRel, blk: u32) -> Result<i32, sift_host::SiftError> {
-    unsafe {
+    {
         let mut na = pg_leaf!(Cf2Blocks; p0: rel.as_ptr(), b0: true);
         na.try_call()?;
         if blk < na.n0 {

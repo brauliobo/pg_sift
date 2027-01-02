@@ -298,7 +298,7 @@ pub(super) fn ord_heap_key_pg_try(
     t: &CItemPointerData,
 ) -> Result<Option<Option<i64>>, SiftError> {
     // SAFETY: `so` is the state of `scan`, and the attributes are the key columns of its index.
-    unsafe {
+    {
         let fields = scan_fields(scan);
         let snap = fields.snapshot()?;
         let idx = fields.idx;
@@ -361,7 +361,7 @@ impl OrdSort {
         let mut put = pg_leaf!(RootPage; i32s_0: 7, p0: self.put.as_ptr(), b1: true);
         let mut get = pg_leaf!(RootPage; i32s_0: 7, p0: self.get.as_ptr(), b1: true);
         // SAFETY: the sort and its slots end once.
-        unsafe {
+        {
             let r0 = sift_pg_base::pg::tuplesort_end(self.state.cast());
             let r1 = put.try_call();
             let r2 = get.try_call();
@@ -387,7 +387,7 @@ pub(crate) fn ord_snapshot(scan: &HostIndexScan) -> Result<&sift_abi::HostSnap, 
     scan_fields(scan).snapshot()
 }
 pub(crate) fn fetch_end_pg(so: &mut AmScan) -> Result<(), SiftError> {
-    unsafe {
+    {
         let r1 = if !so.slot.is_null() {
             let mut r = pg_leaf!(RootPage; i32s_0: 7, p0: so.slot, b1: true);
             so.slot = ptr::null_mut();

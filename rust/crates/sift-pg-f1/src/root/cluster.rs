@@ -37,7 +37,7 @@ fn leaf_clustering_impl(segs: &[Segment<'_>], c: c_int, units: i64, width: f64) 
     Ok(crate::host::sift_col_leaf_clustering(&mut za, nbad, width))
 }
 fn leaf_rows_per_value_impl(index: &HostRel, attno: i16, rows: f64) -> Result<f64, SiftError> {
-    unsafe {
+    {
         let meta = rel_meta_info(index)?;
         let att = meta.indkey[(attno - 1) as usize];
         if att == 0 {

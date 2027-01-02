@@ -324,7 +324,7 @@ impl StoreScans for F2Scans {
     }
 
     fn window_bytes(&self) -> Option<Result<usize, SiftError>> {
-        Some(unsafe { pg_try_call(|| sift_f2_plan_window()) })
+        Some(pg_try_call(|| sift_f2_plan_window()))
     }
 
     fn has_source_plan(&self) -> bool {

@@ -81,7 +81,7 @@ impl Winners {
 #[derive(Debug)]
 pub(crate) struct HeapRowSlot(NonNull<HostSlot>);
 pub(crate) fn run_root_page(op: RootPage) -> Result<RootPage, SiftError> {
-    unsafe { op.try_run() }
+    op.try_run()
 }
 impl HeapRowSlot {
     /// # Safety
@@ -221,10 +221,8 @@ pub(crate) fn int_leaf(lay: &SiftSrcLayoutC, index: &HostRel, att: i16) -> c_int
         .map_or(-1, |(idx, _)| idx)
 }
 pub(crate) fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
-    unsafe {
-        let opf = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 1, u32s_0: opno, u32s_2: typid).try_run()?.u32s_1;
-        Ok(pg::get_op_opfamily_strategy(opno, opf)? as i32)
-    }
+    let opf = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 1, u32s_0: opno, u32s_2: typid).try_run()?.u32s_1;
+    Ok(pg::get_op_opfamily_strategy(opno, opf)? as i32)
 }
 pub(crate) fn cmp_clause(n: PgRef<'_, Node>, relid: u32, att: &mut i16, val: &mut i64) -> Result<i32, SiftError> {
     let ni = pg::inspect_node(Some(n))?;

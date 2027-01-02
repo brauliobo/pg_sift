@@ -60,24 +60,22 @@ fn key_range(
     source: &SiftF1SrcC<'_>,
 ) -> Result<(sift_abi::range::SiftKeyRange, bool), SiftError> {
     // SAFETY: the closure reads the index and the leaves of its layout.
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let (cuts, _) = crate::store::host::col_rel_key_info(index);
-            crate::core::misc_state::sift_rs_f1_key_range_build(cuts, |leaf| {
-                let (mut lo, mut hi, mut found) = (i64::MIN, i64::MAX, false);
-                for b in bounds {
-                    let l = source.column_leaf(b.slot as usize);
-                    if !l.is_some_and(|l| l.id == leaf && !l.wide && matches!(l.vtype, SCV_I32 | SCV_I64)) {
-                        continue;
-                    }
-                    lo = if b.has_lo { lo.max(b.lo) } else { lo };
-                    hi = if b.has_hi { hi.min(b.hi) } else { hi };
-                    found = true;
+    sift_pg_base::pg::pg_try_call(|| {
+        let (cuts, _) = crate::store::host::col_rel_key_info(index);
+        crate::core::misc_state::sift_rs_f1_key_range_build(cuts, |leaf| {
+            let (mut lo, mut hi, mut found) = (i64::MIN, i64::MAX, false);
+            for b in bounds {
+                let l = source.column_leaf(b.slot as usize);
+                if !l.is_some_and(|l| l.id == leaf && !l.wide && matches!(l.vtype, SCV_I32 | SCV_I64)) {
+                    continue;
                 }
-                found.then_some((lo, hi, false))
-            })
+                lo = if b.has_lo { lo.max(b.lo) } else { lo };
+                hi = if b.has_hi { hi.min(b.hi) } else { hi };
+                found = true;
+            }
+            found.then_some((lo, hi, false))
         })
-    }
+    })
 }
 pub(super) fn read_slot(sp: &mut SiftF1SrcC<'_>, l: &SiftSrcLeafC) -> c_int {
     let nread = sp.nread;

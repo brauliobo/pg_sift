@@ -181,12 +181,10 @@ pub fn par_leave_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     }
 }
 pub fn release_slot_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
-    unsafe {
-        if r.admitted {
-            let rel = c_try(|| sift_par_budget_leave(&r.header().mem_budget, r.generation))?;
-            invariant_check(rel, "the participant releases its reservation in the same generation")?;
-            r.admitted = false;
-        }
+    if r.admitted {
+        let rel = c_try(|| sift_par_budget_leave(&r.header().mem_budget, r.generation))?;
+        invariant_check(rel, "the participant releases its reservation in the same generation")?;
+        r.admitted = false;
     }
     Ok(())
 }
@@ -206,7 +204,7 @@ pub fn par_guarded_run<F: FnOnce(&mut CSiftAggParRun) -> Result<(), SiftError>>(
     r: &mut CSiftAggParRun,
     body: F,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         c_try(|| sift_pwt_guard_hook(Some(guarded_abort_cb)))?;
         GUARDED_RUNS.with(|cell| cell.borrow_mut().push(ptr::from_mut(r)));
         let mut res = body(r);

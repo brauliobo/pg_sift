@@ -81,7 +81,7 @@ pub extern "C" fn sift_rs_col_rollup_refresh(index_oid: u32, out_n: &mut i32, eb
     }
 }
 pub(crate) fn sift_rs_col_f1_refresh(index_oid: u32, limit: i32) -> Result<(i32, i32), SiftError> {
-    unsafe {
+    {
         let (index, _, hash, relid) = open_index_for_rollup(c"sift.col_refresh()", index_oid, Some(limit))?;
         let s = read_snapshot(&index, false)?;
         let gens = sift_rs_col_rollup_stale_segs(&index, s.pagg, s.dir.columns(), s.minor, hash)?;

@@ -524,7 +524,7 @@ pub(super) fn row_tags(s: &mut SiftF1SrcC<'_>, rows: &[u32]) -> Result<impl Iter
         p4: tids.as_mut_ptr().cast(),
         ..s.unit_request(15)
     };
-    unsafe { r.try_call()? };
+    r.try_call()?;
     Ok(tids
         .into_iter()
         .take(rows.len())

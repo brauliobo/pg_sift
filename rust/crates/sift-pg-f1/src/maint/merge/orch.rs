@@ -229,7 +229,7 @@ pub(crate) fn sift_rs_maint_view_open_segs<'a>(
     entries: &[SiftSegEntry],
     parts: &[SiftDirPartC],
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         for (unit, e) in units_sl.iter_mut().zip(segs.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE)) {
             let sp = cseg_open_impl(index, e, cx)?;
             let mut span = SbSpansC::default();

@@ -60,9 +60,7 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
 ) -> c_int {
     let (Some(index), Some(r)) = (index, r) else { return 0 };
     crate::common::global_result_out(0, |out| {
-        let req = unsafe {
-            pg_leaf!(RootColumn; i32s_0: 0, p0: index.as_ptr(), p1: core::ptr::from_mut(r), p2: defs, i32s_3: n, i32s_4: max).try_run()?
-        };
+        let req = pg_leaf!(RootColumn; i32s_0: 0, p0: index.as_ptr(), p1: core::ptr::from_mut(r), p2: defs, i32s_3: n, i32s_4: max).try_run()?;
         *out = req.i32s_2;
         Ok(())
     })
@@ -229,19 +227,17 @@ pub extern "C" fn sift_f1_init_rel(
 }
 pub extern "C" fn sift_f1_stored_layout(index: &HostRel, hash: Option<&mut u32>, flags: Option<&mut u32>) -> bool {
     let mut ok = false;
-    unsafe {
-        crate::common::global_result(|| {
-            let r = pg_leaf!(RootStats; i32s_0: 1, p0: index.as_ptr()).try_run()?;
-            if let Some(hash) = hash {
-                *hash = r.u32s_0;
-            }
-            if let Some(flags) = flags {
-                *flags = r.u32s_1;
-            }
-            ok = r.b0 && (r.u32s_1 & SIFT_COL_META_FLAG) != 0;
-            Ok(())
-        });
-    }
+    crate::common::global_result(|| {
+        let r = pg_leaf!(RootStats; i32s_0: 1, p0: index.as_ptr()).try_run()?;
+        if let Some(hash) = hash {
+            *hash = r.u32s_0;
+        }
+        if let Some(flags) = flags {
+            *flags = r.u32s_1;
+        }
+        ok = r.b0 && (r.u32s_1 & SIFT_COL_META_FLAG) != 0;
+        Ok(())
+    });
     ok
 }
 fn f1_rekey_layout_impl(index: &HostRel, schema: &SiftColSchema, cur_mcxt: &HostMemCtx) -> Result<bool, SiftError> {

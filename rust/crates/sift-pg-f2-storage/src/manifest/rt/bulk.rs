@@ -359,7 +359,7 @@ pub extern "C" fn sift_bulk_run_write(run: &mut CSiftBulkRun, blk: u32, page: &m
     pg_call_res(None, || bulk_run_write_inner(run, blk, page))
 }
 pub fn bulk_run_write_inner(run: &mut CSiftBulkRun, blk: u32, page: &mut [u8; BLCKSZ]) -> Result<(), SiftError> {
-    unsafe {
+    {
         sift_f2r_pg_test_disk_full_try(blk + 1)?;
         Cf2BulkWrite { p1: page.as_mut_ptr().cast(), p0: run.state.cast(), n0: blk }.try_call()?;
     }

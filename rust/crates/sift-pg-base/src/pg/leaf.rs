@@ -15,12 +15,12 @@ macro_rules! pg_leaf {
     (@methods read) => {};
     (@methods call) => {
         #[inline]
-        pub unsafe fn try_call(&mut self) -> Result<(), sift_host::SiftError> {
+        pub fn try_call(&mut self) -> Result<(), sift_host::SiftError> {
             unsafe { $crate::host_result!(self.call()) }
         }
         #[inline]
-        pub unsafe fn try_run(mut self) -> Result<Self, sift_host::SiftError> {
-            unsafe { self.try_call()? };
+        pub fn try_run(mut self) -> Result<Self, sift_host::SiftError> {
+            self.try_call()?;
             Ok(self)
         }
         #[inline]

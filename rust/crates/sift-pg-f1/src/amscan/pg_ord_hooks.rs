@@ -31,7 +31,7 @@ use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
 fn column_not_null(relid: u32, attno: i32) -> Result<bool, SiftError> {
-    let r = unsafe { pg_leaf!(RootCatalog; i32s_0: attno, u32s_0: relid, b3: true).try_run()? };
+    let r = pg_leaf!(RootCatalog; i32s_0: attno, u32s_0: relid, b3: true).try_run()?;
     Ok(r.b1 && r.b2)
 }
 fn ordered_pair_mode(indexoid: u32, tuples: f64) -> Result<bool, SiftError> {

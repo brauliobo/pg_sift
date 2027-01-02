@@ -91,7 +91,7 @@ pub(crate) fn cdi_remap_load_inner<'a>(
     }
     remap_load_ops_impl(cx, rel, entry, tv, snap_manifest_ver, |xmin, cid| {
         // SAFETY: `committed_or_current_cb` checks xid status without retaining pointers.
-        unsafe { pg_try_call(|| committed_or_current_cb(ptr::null_mut(), xmin, cid)) }
+        pg_try_call(|| committed_or_current_cb(ptr::null_mut(), xmin, cid))
     })
 }
 pub extern "C" fn sift_cdi_remap_load(

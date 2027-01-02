@@ -90,7 +90,7 @@ impl SetRows<'_> {
 ///
 /// # Safety
 /// `desc` is the descriptor of a row, and stays alive while the types are read.
-pub unsafe fn column_types(desc: &sift_abi::PgTupleDesc) -> impl ExactSizeIterator<Item = u32> + '_ {
+pub fn column_types(desc: &sift_abi::PgTupleDesc) -> impl ExactSizeIterator<Item = u32> + '_ {
     // SAFETY: the caller upholds the contract.
     column_types_ptr(unsafe { &*ptr::from_ref(desc).cast() })
 }

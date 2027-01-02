@@ -307,7 +307,7 @@ impl Drop for LockedBuf {
     fn drop(&mut self) {
         if self.buf != sift_abi::pg::INVALID_BUFFER {
             if self.locked {
-                unsafe { crate::pg::buf::unlock_release_buffer(self.buf) };
+                crate::pg::buf::unlock_release_buffer(self.buf);
             } else {
                 unsafe { sift_pg_sys::pg::ReleaseBuffer(self.buf) };
             }

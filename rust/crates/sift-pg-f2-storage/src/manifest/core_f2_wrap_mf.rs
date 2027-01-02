@@ -73,13 +73,12 @@ pub(crate) fn sift_mf_pg_publish_lock_try(
     out: &mut CSiftManifestPublish,
 ) -> Result<(), SiftError> {
     let mut a = Cf2Publish { p1: ptr::from_mut(out).cast(), p0: rel.as_ptr().cast(), b0: excl };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_mf_pg_col_meta_recheck_ver_try(rel: &HostRel, out_ver: &mut u64) -> Result<(), SiftError> {
-    *out_ver = unsafe {
-        sift_pg_base::pg::pg_try_call(|| crate::f2::storage::root::rel::meta_api::sift_col_meta_recheck_version(rel))?
-    };
+    *out_ver =
+        sift_pg_base::pg::pg_try_call(|| crate::f2::storage::root::rel::meta_api::sift_col_meta_recheck_version(rel))?;
     Ok(())
 }
 crate::pg_safe_fns! {
@@ -140,12 +139,12 @@ pub(crate) fn sift_mf_pg_phase_visit(which: c_int) {
 #[inline]
 pub(crate) fn sift_mf_pg_gate_try(which: c_int) -> Result<(), SiftError> {
     let mut a = Cf2Gate { n0: (which + 1) as u32 };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_mf_pg_test_fault_try(which: c_int) -> Result<(), SiftError> {
     let mut a = Cf2TestPoint { n0: which as u32 };
-    unsafe { a.try_call() }
+    a.try_call()
 }
 #[inline]
 pub(crate) fn sift_mf_pg_test_postwal_fault() -> Result<(), SiftError> {
@@ -192,7 +191,7 @@ pub(crate) fn sift_mf_pg_standby_recycled_cd(
 #[inline]
 pub(crate) fn sift_mf_pg_lease_take_gen_try(rel: &HostRel, n: u32) -> Result<u64, SiftError> {
     let mut a = pg_leaf!(Cf2Lease; p1: super::mf::rt_parts::gen_chunk_cb as *mut u8, p0: rel.as_ptr(), n0: n);
-    unsafe { a.try_call()? };
+    a.try_call()?;
     Ok(a.u0)
 }
 pub(crate) use super::vm_xlog_rt::part_tail_write_xlog_inner as sift_mf_pg_write_part_tail_xlog_try;

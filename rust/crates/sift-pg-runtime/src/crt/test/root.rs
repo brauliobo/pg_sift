@@ -188,7 +188,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             Ok(Some(u64::from(on)))
         }
         80 => {
-            let ok = unsafe {
+            let ok = {
                 let mut qa = pg_leaf!(TestRoot; n0: 0).try_run()?;
                 let limit = qa.u3;
                 let mut ca = pg_leaf!(TestRoot; n1: 0, n0: 1).try_run()?;
@@ -234,9 +234,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let lossy = fc_array_slice::<u32>(fc, 1)?;
             let maxbytes = fc_i64(fc, 2)?;
             let probes = fc_array_slice::<CItemPointerData>(fc, 3)?;
-            let a = unsafe {
-                pg_leaf!(TestRoot; n0: 2, p1: lossy.as_ptr().cast_mut(), p0: tids.as_ptr().cast_mut(), i2: maxbytes, i1: lossy.len() as i64, i0: tids.len() as i64).try_run()?
-            };
+            let a = pg_leaf!(TestRoot; n0: 2, p1: lossy.as_ptr().cast_mut(), p0: tids.as_ptr().cast_mut(), i2: maxbytes, i1: lossy.len() as i64, i0: tids.len() as i64).try_run()?;
             let filt = TestFilter(NonNull::new(a.p2.cast()).ok_or_else(|| ct_err("filter build returned null"))?);
             let mut has = Vec::with_capacity(probes.len());
             let mut mismatches = 0i64;
@@ -254,7 +252,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         }
         83 => {
             let rel = OpenRel::<HostRel>::open(fc_oid(fc, 0)?, LockMode::ACCESS_SHARE)?;
-            let ma = unsafe { pg_leaf!(TestRoot; n0: 3, p0: rel.as_ptr()).try_run()? };
+            let ma = pg_leaf!(TestRoot; n0: 3, p0: rel.as_ptr()).try_run()?;
             Ok(Some(ma.i0 as u64))
         }
         84 => {
@@ -272,7 +270,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         }
         90 => {
             let jb = fc_jsonb(fc, 0)?.map_or(ptr::null_mut(), NonNull::as_ptr);
-            unsafe { pg_leaf!(TestRoot; n0: 5, p1: jb, p0: fc.as_ptr()).try_call()? };
+            pg_leaf!(TestRoot; n0: 5, p1: jb, p0: fc.as_ptr()).try_call()?;
             Ok(None)
         }
         91 => {
@@ -333,7 +331,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         }
         95 => {
             let rel = OpenRel::<HostRel>::open(fc_oid(fc, 0)?, LockMode::ACCESS_SHARE)?;
-            let wa = unsafe { pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel.as_ptr(), u0: fc_fxid(fc, 1)?).try_run()? };
+            let wa = pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel.as_ptr(), u0: fc_fxid(fc, 1)?).try_run()?;
             Ok(Some(u64::from(wa.b0)))
         }
         85 => {

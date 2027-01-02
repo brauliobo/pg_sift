@@ -280,7 +280,7 @@ pub(crate) fn visit_slab_tids(
     if L0SlabPageHeader::of(page).is_heapref() {
         let (refs, mut seen) = (slab_refs(page)?, [false; SIFT_L0_HEAPREF_CAP]);
         // SAFETY: nothing in the closure has to be dropped.
-        unsafe { pg_try_call(|| seen.iter_mut().zip(refs.clone()).for_each(|(seen, r)| *seen = inserted(r.xmin, 0))) }?;
+        pg_try_call(|| seen.iter_mut().zip(refs.clone()).for_each(|(seen, r)| *seen = inserted(r.xmin, 0)))?;
         return refs.zip(seen).filter(|&(_, seen)| seen).try_for_each(|(r, _)| on_tid(r.tid()));
     }
     let layout = Rc::new(layout_of(spec));
@@ -289,7 +289,7 @@ pub(crate) fn visit_slab_tids(
         let batch = batch?;
         let (nrows, xmin, cmin) = (usize::from(u16_at(batch, 0)), u32_at(batch, 8), u32_at(batch, 12));
         // SAFETY: nothing in the closure has to be dropped.
-        if !unsafe { pg_try_call(|| inserted(xmin, cmin)) }? {
+        if !pg_try_call(|| inserted(xmin, cmin))? {
             continue;
         }
         if nrows > SIFT_L0_MICRO_MIN {

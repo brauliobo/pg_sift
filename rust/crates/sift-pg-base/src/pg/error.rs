@@ -37,7 +37,7 @@ pub fn check_interrupts() -> Result<(), SiftError> {
 /// # Safety
 /// PostgreSQL may raise here. No Rust value needing drop may be live across the callback.
 #[inline]
-pub unsafe fn callback_result<T: Copy + Default>(result: Result<T, SiftError>) -> T {
+pub fn callback_result<T: Copy + Default>(result: Result<T, SiftError>) -> T {
     result.unwrap_or_else(|error| {
         #[cfg(feature = "host-pg")]
         unsafe {

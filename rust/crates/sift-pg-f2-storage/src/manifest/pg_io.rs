@@ -53,7 +53,7 @@ pub fn wait_standby_tail_clear() -> Result<bool, SiftError> {
         pg_check_interrupts()?;
         // SAFETY: `pg_usleep` is a PostgreSQL C utility that sleeps for the
         // requested microseconds without touching Rust state.
-        unsafe { sift_pg_base::pg::externs::pg_usleep(STANDBY_WAIT_SLICE_US) };
+        sift_pg_base::pg::externs::pg_usleep(STANDBY_WAIT_SLICE_US);
         pg_check_interrupts()?;
         if !(crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
             return Ok(true);

@@ -413,12 +413,10 @@ fn add_dead_key(
     dead: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     kk: u64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if !own_tomb_entry(log, kk)? {
-            let _r_da = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead.as_ptr(), u64s_0: kk, b0: true).try_run()?;
-        }
-        Ok(())
+    if !own_tomb_entry(log, kk)? {
+        let _r_da = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead.as_ptr(), u64s_0: kk, b0: true).try_run()?;
     }
+    Ok(())
 }
 pub(super) fn open_unique_index(
     uoid: u32,
@@ -429,8 +427,7 @@ pub(super) fn open_unique_index(
     let umeta = rel_meta_info(&uidx)?;
     let intype = umeta.opcintype0;
     let (opf0, coll0) = (umeta.opfamily[0], umeta.indcollation[0]);
-    let r_opc =
-        unsafe { pg_leaf!(RootFormat; i32s_0: 13, u32s_0: opf0, u32s_2: intype, i32s_2: BTEQUAL_STRAT).try_run()? };
+    let r_opc = pg_leaf!(RootFormat; i32s_0: 13, u32s_0: opf0, u32s_2: intype, i32s_2: BTEQUAL_STRAT).try_run()?;
     let eq = r_opc.u32s_1;
     Ok((uidx, intype, coll0, eq))
 }

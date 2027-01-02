@@ -163,7 +163,7 @@ pub fn pg_work_mem_kb() -> TestResult<i64> {
     Ok(i64::from(unsafe { sift_pg_base::pg::externs::work_mem }))
 }
 pub fn pg_cur_mcxt() -> TestResult<*mut sift_abi::HostMemCtx> {
-    Ok(unsafe { sift_pg_base::pg::mcxt_current() }.cast())
+    Ok(sift_pg_base::pg::mcxt_current().cast())
 }
 pub fn pg_datum_fmt(sub: i32, datum: u64, f0: f64, n1: i32) -> TestResult<String> {
     check_datum_fmt(sub, datum, f0, n1)

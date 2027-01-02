@@ -96,7 +96,7 @@ fn read_shell<'a>(sh: PgRef<'a, VerifyShell>) -> Result<ShellInfo<'a>, SiftError
 }
 #[inline]
 fn owner_call(r: &mut RootOwner) -> Result<(), SiftError> {
-    unsafe { r.try_call() }
+    r.try_call()
 }
 fn keys_begin(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
     let mut r = pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner.as_ptr());
@@ -223,12 +223,10 @@ impl VfyHost for ColVerifyRs<'_> {
         }
     }
     fn check_interval_wide(&self, hi: i64, lo: i64, months: i64) -> bool {
-        unsafe {
-            crate::common::global_result_out(false, |out| {
-                *out = pg_leaf!(RootVerify; i32s_0: 5, i64s_0: hi, i64s_1: lo, i64s_2: months).try_run()?.b0;
-                Ok(())
-            })
-        }
+        crate::common::global_result_out(false, |out| {
+            *out = pg_leaf!(RootVerify; i32s_0: 5, i64s_0: hi, i64s_1: lo, i64s_2: months).try_run()?.b0;
+            Ok(())
+        })
     }
     fn rows_within(&self, seg: Segment<'_>, lo: &SiftBound, hi: Option<&SiftBound>) -> Result<bool, SiftError> {
         let (from, below) = crate::store::eng::rows_within(seg, lo, hi)?;
@@ -559,7 +557,7 @@ pub(crate) fn run_col_f1_verify(
         sorted: false,
     };
     let mut r = pg_leaf!(RootVerify; i32s_0: 0, p0: ck.map_or(ptr::null_mut(), PgRef::as_ptr), p1: index.as_ptr(), p2: (&raw mut cv), b0: heapallindexed);
-    unsafe { r.try_call() }
+    r.try_call()
 }
 fn verify_open_and_run(
     ck: Option<PgRef<'_, VerifyCheck>>,
@@ -578,12 +576,10 @@ fn verify_open_and_run(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_f1_verify(fcinfo: &sift_abi::HostCallInfo) -> u64 {
-    unsafe {
-        crate::common::global_result(|| {
-            let r = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b0: true, b3: true).try_run()?;
-            verify_open_and_run(None, r.u32s_0, r.b4)
-        });
-    }
+    crate::common::global_result(|| {
+        let r = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b0: true, b3: true).try_run()?;
+        verify_open_and_run(None, r.u32s_0, r.b4)
+    });
     0
 }
 pub extern "C" fn sift_col_f1_check(ck: Option<PgRef<'_, c_void>>, indexoid: u32, heapallindexed: bool) {

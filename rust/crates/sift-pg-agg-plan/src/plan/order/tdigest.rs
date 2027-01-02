@@ -73,7 +73,7 @@ fn ensure_buf(td: &mut SiftTDigest, need: u32) -> Result<(), SiftError> {
 fn raise_err(done: Result<(), SiftError>) {
     if let Err(error) = done {
         // SAFETY: called at PG-invoked C entrypoints where `callback_result` reports errors via `ereport`.
-        unsafe { callback_result::<()>(Err(error)) };
+        callback_result::<()>(Err(error));
     }
 }
 macro_rules! or_raise {

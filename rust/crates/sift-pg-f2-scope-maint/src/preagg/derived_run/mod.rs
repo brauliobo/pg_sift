@@ -107,7 +107,7 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 #[inline]
 pub(crate) fn sift_host_derived_alloc_build<'a>() -> *mut SiftDerivedBuild<'a> {
-    unsafe { callback_result(alloc_typed::<SiftDerivedBuild<'_>>(1, true)) }
+    callback_result(alloc_typed::<SiftDerivedBuild<'_>>(1, true))
 }
 /* ---- 2. Misc direct wrappers ---- */
 crate::scope::store::pg::pg_safe_fns! {

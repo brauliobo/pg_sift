@@ -287,7 +287,7 @@ pub(crate) unsafe fn try_pg_in_mcxt<T, F: FnOnce() -> T>(
 }
 #[inline]
 fn target_mcxt(cx: Option<&HostMemCtx>) -> *mut HostMemCtx {
-    cx.map_or_else(|| unsafe { sift_pg_base::pg::mcxt_current() }, HostMemCtx::as_ptr)
+    cx.map_or_else(|| sift_pg_base::pg::mcxt_current(), HostMemCtx::as_ptr)
 }
 pub(crate) unsafe fn f2_palloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut c_void {
     let sz = bytes.max(1);
@@ -324,7 +324,7 @@ pub(crate) unsafe fn f2_palloc_aligned(
 }
 pub(crate) fn f2_cur_mcxt() -> *mut HostMemCtx {
     // SAFETY: Called on a PostgreSQL backend thread.
-    unsafe { sift_pg_base::pg::mcxt_current() }
+    sift_pg_base::pg::mcxt_current()
 }
 pub(crate) unsafe fn f2_mcxt_create(
     kind: i32,

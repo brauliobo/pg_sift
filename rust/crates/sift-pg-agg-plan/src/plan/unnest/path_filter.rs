@@ -411,7 +411,7 @@ fn exists_keys<'un>(e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
             k.u64s[0] as usize
         )))?));
     }
-    let dec = raw!(sift_pg_base::pg::planner::array_values(k.u64s[0] as usize)?);
+    let dec = sift_pg_base::pg::planner::array_values(k.u64s[0] as usize)?;
     let n = dec.count;
     let (el, nl) = (
         crate::plan::host::invoke::slice_opt!(dec.values.cast::<u64>(), n as usize),

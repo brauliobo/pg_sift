@@ -650,7 +650,7 @@ pub(super) fn stream_put_row(
 
 pub(super) fn stream_wide_sum_datum(lo: u64, hi: i64, scale: i32) -> Result<u64, SiftError> {
     let v = sift_abi::ffi::CSiftI128 { lo, hi };
-    unsafe { Ok(c_try(|| crate::host::sift_agg_numeric_from_i128(v, scale))? as u64) }
+    Ok(c_try(|| crate::host::sift_agg_numeric_from_i128(v, scale))? as u64)
 }
 
 pub(super) fn stream_numeric_average_datum(avg: &CSiftNumAvg) -> Result<u64, SiftError> {
@@ -671,7 +671,7 @@ pub(super) fn stream_average_datum(lo: u64, hi: i64, scale: i32, count: u64) -> 
 
 pub(super) fn stream_scaled_sum_datum(v: i64, scale: i32) -> Result<u64, SiftError> {
     let wide = sift_abi::ffi::CSiftI128 { lo: v as u64, hi: if v < 0 { -1 } else { 0 } };
-    unsafe { Ok(c_try(|| crate::host::sift_agg_numeric_from_i128(wide, scale))? as u64) }
+    Ok(c_try(|| crate::host::sift_agg_numeric_from_i128(wide, scale))? as u64)
 }
 
 pub(super) fn stream_key_datum(typid: u32, v: i64) -> Result<u64, SiftError> {

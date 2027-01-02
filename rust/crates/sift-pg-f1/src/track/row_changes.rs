@@ -283,18 +283,16 @@ pub(super) fn dv_dir_read(
     if cut_leaf < 0 || !(has_val || has_null) {
         return Directory::read(index);
     }
-    let (range, bounded) = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let (cuts, _) = crate::store::host::col_rel_key_info(index);
-            crate::core::misc_state::sift_rs_f1_key_range_build(cuts, |leaf| {
-                (leaf == cut_leaf).then_some((
-                    if has_val { lo } else { i64::MIN },
-                    if has_val && !has_null { hi } else { i64::MAX },
-                    !has_val,
-                ))
-            })
-        })?
-    };
+    let (range, bounded) = sift_pg_base::pg::pg_try_call(|| {
+        let (cuts, _) = crate::store::host::col_rel_key_info(index);
+        crate::core::misc_state::sift_rs_f1_key_range_build(cuts, |leaf| {
+            (leaf == cut_leaf).then_some((
+                if has_val { lo } else { i64::MIN },
+                if has_val && !has_null { hi } else { i64::MAX },
+                !has_val,
+            ))
+        })
+    })?;
     try_dir_read(index, true, bounded.then_some(&range))
 }
 

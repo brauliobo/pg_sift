@@ -22,7 +22,7 @@ const _: () = assert!(size_of::<SiftDerivedRecord>() == 384);
 struct CRecStream(NonNull<SiftBlockSort>);
 impl DerivedRecStream for CRecStream {
     fn next_raw(&mut self) -> Result<Option<[u8; 384]>, SiftError> {
-        unsafe { sift_pg_base::pg::pg_try_call(|| crate::preagg::common::next_sorted(self.0))? }
+        sift_pg_base::pg::pg_try_call(|| crate::preagg::common::next_sorted(self.0))?
     }
 }
 crate::scope::store::pg::pg_safe_fns! {

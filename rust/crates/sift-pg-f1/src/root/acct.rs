@@ -37,10 +37,8 @@ fn emit_row(
     leaf: Option<&CStr>,
     bytes: i64,
 ) -> Result<(), SiftError> {
-    let _r = unsafe {
-        pg_leaf!(RootArgument; i32s_0: 1, p0: ptr::from_mut(rsi), p1: section.as_ptr().cast_mut(), p2: leaf.map_or(ptr::null(), CStr::as_ptr).cast_mut(), i64s_0: bytes)
-            .try_run()?
-    };
+    let _r = pg_leaf!(RootArgument; i32s_0: 1, p0: ptr::from_mut(rsi), p1: section.as_ptr().cast_mut(), p2: leaf.map_or(ptr::null(), CStr::as_ptr).cast_mut(), i64s_0: bytes)
+            .try_run()?;
     *total += bytes;
     Ok(())
 }

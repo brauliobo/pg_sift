@@ -15,7 +15,7 @@ crate::from_zeros!(pg::VacuumCutoffs, pg::IndexVacuumInfo);
 ///
 /// # Safety
 /// It can raise, so call it in a guard.
-pub unsafe fn delay_point(is_analyze: bool) {
+pub fn delay_point(is_analyze: bool) {
     #[cfg(feature = "pg17")]
     // SAFETY: the caller has a guard.
     unsafe {

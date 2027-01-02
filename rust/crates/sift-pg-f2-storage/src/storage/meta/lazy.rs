@@ -90,20 +90,17 @@ fn run_conjunct(
     let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
     let mut recheck = [0u64; SIFT_CFILT_WORDS + 2];
     let mut has_recheck = false;
-    // SAFETY: the frame below owns nothing that an error of PostgreSQL could leave behind, and the masks outlive it.
-    let answer = unsafe {
-        pg_try_call(|| {
-            granule_filter_ex_impl(
-                sift_cfstr_memo_active(),
-                view,
-                pred,
-                Some(active),
-                &mut mask,
-                Some(&mut recheck),
-                Some(&mut has_recheck),
-            )
-        })
-    }??;
+    let answer = pg_try_call(|| {
+        granule_filter_ex_impl(
+            sift_cfstr_memo_active(),
+            view,
+            pred,
+            Some(active),
+            &mut mask,
+            Some(&mut recheck),
+            Some(&mut has_recheck),
+        )
+    })??;
     let recheck = has_recheck.then_some(&recheck[..]);
     Ok(apply_chunk_answer(answer, &mask, recheck, nrows, active, live))
 }

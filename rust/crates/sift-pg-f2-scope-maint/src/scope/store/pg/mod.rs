@@ -62,11 +62,11 @@ pub(crate) fn host_try_copy<F: FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStat
 #[inline]
 pub(crate) fn pg_try_copy<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> {
     const { assert!(!core::mem::needs_drop::<F>()) };
-    unsafe { sift_pg_base::pg::pg_try_call(f) }
+    sift_pg_base::pg::pg_try_call(f)
 }
 #[inline]
 pub(crate) fn pg_cur_mcxt() -> *mut HostMemCtx {
-    unsafe { sift_pg_base::pg::mcxt::mcxt_current() }
+    sift_pg_base::pg::mcxt::mcxt_current()
 }
 #[inline]
 pub(crate) fn pg_catalog_ams() -> Result<(u32, u32), sift_host::SiftError> {

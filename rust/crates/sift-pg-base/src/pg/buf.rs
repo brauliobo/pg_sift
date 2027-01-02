@@ -25,11 +25,23 @@ fn buffer_is_valid(buf: i32) -> bool {
     buf != pg_layout().invalidbuffer
 }
 
+/// Releases a pinned buffer via `ReleaseBuffer()` (no-op for `InvalidBuffer`).
+#[inline(always)]
+pub fn release_buffer(buf: i32) {
+    if buffer_is_valid(buf) {
+        unsafe { sift_pg_sys::pg::ReleaseBuffer(buf as c_int) };
+    }
+}
+
+/// Unlocks and releases a pinned, locked buffer via `UnlockReleaseBuffer()` (no-op for `InvalidBuffer`).
+#[inline(always)]
+pub fn unlock_release_buffer(buf: i32) {
+    if buffer_is_valid(buf) {
+        unsafe { sift_pg_sys::pg::UnlockReleaseBuffer(buf as c_int) };
+    }
+}
+
 crate::pg_plain_fns! {
-    /// Releases a pinned buffer via `ReleaseBuffer()` (no-op for `InvalidBuffer`).
-    pub release_buffer(buf: i32) -> () => if buffer_is_valid(buf) { sift_pg_sys::pg::ReleaseBuffer(buf as c_int); };
-    /// Unlocks and releases a pinned, locked buffer via `UnlockReleaseBuffer()` (no-op for `InvalidBuffer`).
-    pub unlock_release_buffer(buf: i32) -> () => if buffer_is_valid(buf) { sift_pg_sys::pg::UnlockReleaseBuffer(buf as c_int); };
     /// Returns the number of blocks in `fork` of `rel` via `RelationGetNumberOfBlocksInFork()`.
     pub rel_nblocks(rel: *mut RelationData, fork: i32) -> u32 => server::RelationGetNumberOfBlocksInFork(rel.cast::<HostRel>(), fork as c_int);
 }

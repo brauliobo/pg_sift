@@ -6,8 +6,8 @@ macro_rules! pg_try {
         $(
             #[inline]
             pub fn $name($($arg: $ty),*) -> Result<pg_try!(@ret $($ret)?), SiftError> {
-                // SAFETY: caller passes valid PostgreSQL handles/pointers; `pg_try_call` catches PG ereports.
-                unsafe { sift_pg_base::pg::pg_try_call(|| $body) }
+                #[allow(unused_unsafe)]
+                sift_pg_base::pg::pg_try_call(|| unsafe { $body })
             }
         )*
     };

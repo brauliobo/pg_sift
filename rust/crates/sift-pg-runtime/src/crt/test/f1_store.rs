@@ -84,14 +84,14 @@ impl Deref for TestRel {
 }
 impl Drop for TestRel {
     fn drop(&mut self) {
-        let _ = unsafe { pg_leaf!(TestRelation; n0: 1, p0: self.rel.as_ptr(), i0: self.mode).try_call() };
+        let _ = pg_leaf!(TestRelation; n0: 1, p0: self.rel.as_ptr(), i0: self.mode).try_call();
     }
 }
 impl TestRel {
     pub(crate) fn close(self) -> CtResult<()> {
         let (rel, mode) = (self.rel.as_ptr(), self.mode);
         core::mem::forget(self);
-        unsafe { pg_leaf!(TestRelation; n0: 1, p0: rel, i0: mode).try_call() }
+        pg_leaf!(TestRelation; n0: 1, p0: rel, i0: mode).try_call()
     }
     pub(crate) fn into_raw(self) -> *mut HostRel {
         let rel = self.rel.as_ptr();
@@ -106,7 +106,7 @@ impl TestWriteTxn {
         self.0.as_ptr()
     }
     pub(crate) fn finish(self) -> CtResult<()> {
-        unsafe { pg_leaf!(crate::f1::store::host::StoreLock; n0: 9, p0: self.0.as_ptr()).try_call() }
+        pg_leaf!(crate::f1::store::host::StoreLock; n0: 9, p0: self.0.as_ptr()).try_call()
     }
 }
 pub(crate) fn maint_lock(idx: &HostRel, excl: bool) -> CtResult<()> {
@@ -116,14 +116,14 @@ pub(crate) fn maint_unlock(idx: &HostRel, excl: bool) {
     unlock_page(&idx, SIFT_MAINT_LOCK_BLKNO, excl);
 }
 pub(crate) fn wt_open_ct(rel: &HostRel, mode: u32) -> CtResult<TestWriteTxn> {
-    let a = unsafe { pg_leaf!(crate::f1::store::host::StoreLock; n0: 11, n1: mode, p0: rel.as_ptr()).try_run()? };
+    let a = pg_leaf!(crate::f1::store::host::StoreLock; n0: 11, n1: mode, p0: rel.as_ptr()).try_run()?;
     NonNull::new(a.p1).map(TestWriteTxn).ok_or_else(|| ct_err("write transaction open returned null"))
 }
 fn open_checked(relid: u32, mode: i64, want: Option<&str>, allow_table: bool) -> CtResult<TestRel> {
     let cw = want.map(|s| CString::new(s).unwrap_or_default());
     let mut a = pg_leaf!(TestRelation; n1: relid, n0: 0, i0: mode, b0: true);
     a.p1 = cw.as_ref().map_or(ptr::null_mut(), |c| crate::ffi_ptr(c.as_ptr()));
-    unsafe { a.try_call()? };
+    a.try_call()?;
     let rel = TestRel { rel: NonNull::new(a.p0.cast()).ok_or_else(|| ct_err("relation open returned null"))?, mode };
     let ok = a.n2 == RELKIND_INDEX || (allow_table && a.n2 == RELKIND_RELATION);
     if !ok {
@@ -203,7 +203,7 @@ pub(crate) fn write_test_segment_rs(
     align: u32,
     entry: &mut CSiftSegEntry,
 ) -> CtResult<()> {
-    let a = unsafe { pg_leaf!(TestRelation; n0: 4, p0: wt.as_ptr(), u0: generation).try_run()? };
+    let a = pg_leaf!(TestRelation; n0: 4, p0: wt.as_ptr(), u0: generation).try_run()?;
     let sw = a.p1;
     let mut buf = vec![0u8; (piece as usize).max(MAX_RANDOM_PIECE)];
     let mut rng = seed;
@@ -214,7 +214,7 @@ pub(crate) fn write_test_segment_rs(
         };
         let len = next_piece(&mut rng, piece, left);
         if align != 0 {
-            let (got, want) = unsafe {
+            let (got, want) = {
                 let mut ta = pg_leaf!(TestRelation; n0: 5, p0: sw).try_run()?;
                 let want = aligned_pos(ta.u0, align);
                 pg_leaf!(TestRelation; n1: align, n0: 6, p0: sw).try_call()?;
@@ -228,7 +228,7 @@ pub(crate) fn write_test_segment_rs(
         if seed != 0 {
             fill_pattern(seed, k, &mut buf[..len as usize]);
         }
-        unsafe { pg_leaf!(TestRelation; n0: 7, p1: buf.as_mut_ptr(), p0: sw, u0: u64::from(len)).try_call()? };
+        pg_leaf!(TestRelation; n0: 7, p1: buf.as_mut_ptr(), p0: sw, u0: u64::from(len)).try_call()?;
         k += u64::from(len);
     }
     let mut page = [0u8; SIFT_BLCKSZ];
@@ -320,17 +320,14 @@ unsafe fn next_piece_ahead(arg: *mut c_void) -> Option<(u64, u64)> {
 pub(crate) fn read_segment_rs(index: &HostRel, seg: &TestSegRs, mode: i32) -> CtResult<u64> {
     let mut sr_buf = [0u64; 32];
     let sr = sr_buf.as_mut_ptr().cast::<u8>();
-    unsafe {
-        pg_leaf!(TestRelation; n0: 12, p2: seg.extents.as_ptr().cast_mut(), p1: index.as_ptr(), p0: sr, i0: seg.extents.len() as i64, u0: seg.generation).try_call()?
-    };
+    pg_leaf!(TestRelation; n0: 12, p2: seg.extents.as_ptr().cast_mut(), p1: index.as_ptr(), p0: sr, i0: seg.extents.len() as i64, u0: seg.generation).try_call()?;
     let sr_get = |off: u64, len: usize, scratch: *mut u8| -> CtResult<&[u8]> {
         unsafe {
             let ga = pg_leaf!(TestRelation; n0: 14, p1: scratch, p0: sr, u1: len as u64, u0: off).try_run()?;
             Ok(sift_pg_base::guard::opt_slice(ga.p2.cast::<u8>(), len))
         }
     };
-    let sr_prefetch =
-        || -> CtResult<()> { unsafe { pg_leaf!(TestRelation; n0: 13, p0: sr, u1: seg.size, u0: 0).try_call() } };
+    let sr_prefetch = || -> CtResult<()> { pg_leaf!(TestRelation; n0: 13, p0: sr, u1: seg.size, u0: 0).try_call() };
     let res: CtResult<u64> = (|| match mode {
         5 => {
             if seg.size < 32 {
@@ -464,7 +461,7 @@ pub(crate) fn read_segment_rs(index: &HostRel, seg: &TestSegRs, mode: i32) -> Ct
             Ok(if sum == 0x1_2345_6789 { 0 } else { seg.size })
         }
     })();
-    let close_r = unsafe { pg_leaf!(TestRelation; n0: 16, p0: sr).try_call() };
+    let close_r = pg_leaf!(TestRelation; n0: 16, p0: sr).try_call();
     let total = res?;
     close_r?;
     Ok(total)
