@@ -32,7 +32,7 @@ fn digest_mix(h0: &mut u64, h1: &mut u64, data: &[u8]) {
     *h0 = sift_f2d_hash_bytes_ext(data, *h0);
     *h1 = sift_f2d_hash_bytes_ext(data, *h1);
 }
-unsafe fn digest_one_col(col: &CColIn, nrows: c_int, attnum: i16) -> Option<CTransformColDigest> {
+fn digest_one_col(col: &CColIn, nrows: c_int, attnum: i16) -> Option<CTransformColDigest> {
     unsafe {
         let kind = col.kind;
         if col.group1 > 0 || !col.eoff.is_null() {
@@ -101,7 +101,7 @@ unsafe fn digest_one_col(col: &CColIn, nrows: c_int, attnum: i16) -> Option<CTra
         Some(CTransformColDigest { attnum, _pad: [0; 6], hash_lo: h0, hash_hi: h1 })
     }
 }
-pub unsafe fn sift_col_lineage_write_allowed(rel: &HostRel) -> bool {
+pub fn sift_col_lineage_write_allowed(rel: &HostRel) -> bool {
     unsafe {
         sift_f2d_f24_ext_write_allowed()
             && pg_result_out(rel.as_ptr(), false, |ok| {
@@ -110,7 +110,7 @@ pub unsafe fn sift_col_lineage_write_allowed(rel: &HostRel) -> bool {
             })
     }
 }
-pub unsafe fn sift_col_digest_cols(
+pub fn sift_col_digest_cols(
     rel: &HostRel,
     cols: &[CColIn],
     nrows: c_int,
@@ -127,7 +127,7 @@ pub unsafe fn sift_col_digest_cols(
             .collect())
     }
 }
-pub unsafe fn sift_col_digest_rowbuf(
+pub fn sift_col_digest_rowbuf(
     rel: &HostRel,
     rb: &mut CSiftRowBuf,
     spec: &CSiftPartSpec,
@@ -137,91 +137,89 @@ pub unsafe fn sift_col_digest_rowbuf(
     }
     let mut cols = vec![CColIn::default(); rb.ncols as usize];
     crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(rb, &mut cols, spec)?;
-    unsafe { sift_col_digest_cols(rel, &cols, rb.n) }
+    sift_col_digest_cols(rel, &cols, rb.n)
 }
-pub unsafe fn sift_hybrid_match_col_lineage(
+pub fn sift_hybrid_match_col_lineage(
     hxr: &CSiftHybridCtx<'_>,
     items: &[HybClassItem],
     epoch_id: i64,
     out: &mut [CSiftHybridOutGran],
 ) {
-    unsafe {
-        let spec = hxr.spec;
-        let nc = (*spec).ncols;
-        if !hxr.has_draft || nc <= 0 {
-            return;
+    let nc = hxr.ncols();
+    if !hxr.has_draft || nc == 0 {
+        return;
+    }
+    let kb = hxr.key_bytes();
+    let mut used = vec![false; items.len()];
+    for og in out {
+        let Some(digests) = og.out_col_digests(nc) else {
+            continue;
+        };
+        let gnrows = og.gd.nrows;
+        if og.is_pass || gnrows == 0 {
+            continue;
         }
-        let kb = usize::from(hxr.km.key_bytes);
-        let mut used = vec![false; items.len()];
-        for og in out {
-            let dd = og.out_col_digests.cast::<CTransformColDigest>().cast_const();
-            let gnrows = og.gd.nrows;
-            if og.is_pass || dd.is_null() || gnrows == 0 {
-                continue;
-            }
-            let (has_src, mut matched) = (og.has_lineage_src, -1isize);
-            let item_ok = |i: usize| -> Option<&HybClassItem> {
-                let it = &items[i];
-                (it.rewrite && it.src_col_digests.is_some() && it.src_nrows == u32::from(gnrows)).then_some(it)
-            };
-            if has_src {
-                let (sp, sg) = (og.src_part, og.src_g);
-                for (i, &u) in used.iter().enumerate() {
-                    if u {
-                        continue;
-                    }
-                    let Some(it) = item_ok(i) else {
-                        continue;
-                    };
-                    if it.part_idx == sp && it.granule == sg {
-                        matched = i as isize;
-                        break;
-                    }
+        let (has_src, mut matched) = (og.has_lineage_src, -1isize);
+        let item_ok = |i: usize| -> Option<&HybClassItem> {
+            let it = &items[i];
+            (it.rewrite && it.src_col_digests.is_some() && it.src_nrows == u32::from(gnrows)).then_some(it)
+        };
+        if has_src {
+            let (sp, sg) = (og.src_part, og.src_g);
+            for (i, &u) in used.iter().enumerate() {
+                if u {
+                    continue;
                 }
-            } else {
-                let olo = &og.key_lo[..kb];
-                let ohi = &og.key_hi[..kb];
-                for (i, &u) in used.iter().enumerate() {
-                    if u {
-                        continue;
-                    }
-                    let Some(it) = item_ok(i) else {
-                        continue;
-                    };
-                    if it.epoch_id != epoch_id {
-                        continue;
-                    }
-                    if kb > 0 && (&it.lo[..kb] > ohi || olo > &it.hi[..kb]) {
-                        continue;
-                    }
-                    if matched >= 0 {
-                        matched = -2;
-                        break;
-                    }
+                let Some(it) = item_ok(i) else {
+                    continue;
+                };
+                if it.part_idx == sp && it.granule == sg {
                     matched = i as isize;
+                    break;
                 }
             }
-            if matched < 0 {
-                continue;
-            }
-            let m_idx = matched as usize;
-            let it = &items[m_idx];
-            let (mut diff_bloom, mut same_cols) = (0u64, 0usize);
-            for (c, &sdc) in it.src_col_digests.iter().flatten().enumerate() {
-                let ddc = *dd.add(c);
-                if sdc.attnum != ddc.attnum || sdc.hash_lo != ddc.hash_lo || sdc.hash_hi != ddc.hash_hi {
-                    diff_bloom |= sift_f2d_cd_att_bit(ddc.attnum);
-                } else {
-                    same_cols += 1;
+        } else {
+            let olo = &og.key_lo[..kb];
+            let ohi = &og.key_hi[..kb];
+            for (i, &u) in used.iter().enumerate() {
+                if u {
+                    continue;
                 }
+                let Some(it) = item_ok(i) else {
+                    continue;
+                };
+                if it.epoch_id != epoch_id {
+                    continue;
+                }
+                if kb > 0 && (&it.lo[..kb] > ohi || olo > &it.hi[..kb]) {
+                    continue;
+                }
+                if matched >= 0 {
+                    matched = -2;
+                    break;
+                }
+                matched = i as isize;
             }
-            if same_cols > 0 && (!has_src || diff_bloom != 0) {
-                used[m_idx] = true;
-                og.has_col_lineage = true;
-                og.src_part = it.part_idx;
-                og.src_g = it.granule;
-                og.col_diff_bloom = diff_bloom;
+        }
+        if matched < 0 {
+            continue;
+        }
+        let m_idx = matched as usize;
+        let it = &items[m_idx];
+        let (mut diff_bloom, mut same_cols) = (0u64, 0usize);
+        for (&sdc, &ddc) in it.src_col_digests.iter().flatten().zip(digests) {
+            if sdc.attnum != ddc.attnum || sdc.hash_lo != ddc.hash_lo || sdc.hash_hi != ddc.hash_hi {
+                diff_bloom |= sift_f2d_cd_att_bit(ddc.attnum);
+            } else {
+                same_cols += 1;
             }
+        }
+        if same_cols > 0 && (!has_src || diff_bloom != 0) {
+            used[m_idx] = true;
+            og.has_col_lineage = true;
+            og.src_part = it.part_idx;
+            og.src_g = it.granule;
+            og.col_diff_bloom = diff_bloom;
         }
     }
 }

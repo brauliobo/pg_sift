@@ -76,7 +76,7 @@ impl<'a> MergeLineage<'a> {
     }
 
     fn codes(&self, source: u32, leaf: c_int) -> DictMapLookup {
-        unsafe { sift_compact_lineage_dict_map(self.view, source, leaf as u16) }
+        sift_compact_lineage_dict_map(self.view, source, leaf as u16)
     }
 
     /// The first granule of a source, if the granules of all sources were put behind each other.

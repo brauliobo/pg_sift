@@ -103,7 +103,7 @@ struct SourceDict<'a> {
     codes: Option<&'a [u32]>,
 }
 
-unsafe fn source_kinds(spec: &CSiftPartSpec) -> &[i32] {
+fn source_kinds(spec: &CSiftPartSpec) -> &[i32] {
     unsafe { opt_slice(spec.kinds, spec.ncols.max(0) as usize) }
 }
 impl<'a> Sources<'a> {
@@ -142,7 +142,7 @@ impl<'a> Sources<'a> {
     }
 }
 
-pub(crate) unsafe fn sift_rs_lineage_build_from_inputs<'a>(
+pub(crate) fn sift_rs_lineage_build_from_inputs<'a>(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     sources: Sources<'_>,
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs<'a>(
         Ok(McxtRef::from_raw(crate::storage::abi::base::sift_f2d_current_mcxt()).alloc_slice(&wire)?)
     }
 }
-pub(crate) unsafe fn sift_rs_granule_state_build_full<'a>(
+pub(crate) fn sift_rs_granule_state_build_full<'a>(
     rel: &HostRel,
     sources: Sources<'_>,
     fold: CompactFold,
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full<'a>(
     }
 }
 
-pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
+pub(crate) fn sift_rs_xform_capture_draft_direct(
     d: &mut CSiftTransformDraft,
     rel: &HostRel,
     part_id: u64,
@@ -398,7 +398,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs<'a>(
+pub(crate) fn sift_rs_xform_collect_inline_inputs<'a>(
     rel: &HostRel,
     inputs: impl Iterator<Item = &'a CSiftPartDesc>,
     out_idx: &[CSiftTransformOutEntry],

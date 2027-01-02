@@ -118,8 +118,7 @@ impl WriteHost for PgCompact<'_> {
             ..
         } = &mut self.job;
 
-        // SAFETY: the job holds the inputs and output lists through the write.
-        pg_try(|| unsafe {
+        pg_try(|| {
             sift_compact_hybrid_write(
                 rel,
                 *part_id,

@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_compact_plan_rewrites_cut(
         })
     }
 }
-pub unsafe fn sift_hybrid_lookup_open(h: &CSiftHybridCtx<'_>, inp: &mut HybridInput<'_>) {
+pub fn sift_hybrid_lookup_open(h: &CSiftHybridCtx<'_>, inp: &mut HybridInput<'_>) {
     unsafe {
         let Some(view) = h.derived else { return };
         let part =
@@ -142,7 +142,7 @@ pub unsafe fn sift_hybrid_lookup_open(h: &CSiftHybridCtx<'_>, inp: &mut HybridIn
             [..(*part).hdr.preagg_len as usize];
     }
 }
-pub unsafe fn sift_hybrid_lookup_encode(h: &CSiftHybridCtx<'_>, cols: &[CColIn], ogr: &mut CSiftHybridOutGran) {
+pub fn sift_hybrid_lookup_encode(h: &CSiftHybridCtx<'_>, cols: &[CColIn], ogr: &mut CSiftHybridOutGran) {
     use crate::storage::lookup::build_read::{
         finish::{sift_derived_list_add, sift_derived_list_finish},
         sift_derived_list_begin, sift_derived_list_use_cubes,
