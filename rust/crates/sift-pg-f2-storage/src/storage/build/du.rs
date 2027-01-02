@@ -53,7 +53,7 @@ impl DeleteMetadata {
             4 => matches!(self.kind, 3 | 4 | 5),
             _ => false,
         };
-        unsafe { if sift { sift_pg_f2_du_fast_sift(op, self) } else { sift_pg_f2_du_fast_pg(op, self) } }
+        if sift { crate::wal_pg::xlog::du_fast_sift(op, self) } else { crate::wal_pg::xlog::du_fast_pg(op, self) }
     }
 }
 #[repr(C)]
@@ -101,25 +101,14 @@ impl WriteDeletes {
         crate::guard::call_host(|err| self.pending(err))
     }
     pub fn pending(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
-        unsafe { sift_pg_f2_du_op_del2(self, err) }
+        crate::wal_pg::xlog::du_op_del(2, self, Some(err))
     }
     pub fn delete(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
-        unsafe {
-            match self.kind {
-                0 | 1 | 5 | 6 | 13 => sift_pg_f2_du_op_vis(self, err),
-                _ => sift_pg_f2_du_op_del1(self, err),
-            }
+        match self.kind {
+            0 | 1 | 5 | 6 | 13 => crate::wal_pg::xlog::du_op_vis(self, Some(err)),
+            _ => crate::wal_pg::xlog::du_op_del(1, self, Some(err)),
         }
     }
-}
-unsafe extern "C" {
-    pub(crate) fn sift_pg_f2_du_fast_pg(op: u32, r: *mut DeleteMetadata);
-    pub(crate) fn sift_pg_f2_du_fast_sift(op: u32, r: *mut DeleteMetadata);
-}
-sift_pg_base::pg_status! {
-    pub(crate) fn sift_pg_f2_du_op_vis(r: *mut WriteDeletes);
-    pub(crate) fn sift_pg_f2_du_op_del1(r: *mut WriteDeletes);
-    pub(crate) fn sift_pg_f2_du_op_del2(r: *mut WriteDeletes);
 }
 #[inline]
 pub(crate) fn res_to_status<T>(res: Result<T, SiftError>, err: &mut SiftErrBuf) -> (Option<T>, SiftStatus) {

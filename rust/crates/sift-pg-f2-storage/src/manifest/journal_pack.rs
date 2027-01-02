@@ -74,14 +74,12 @@ pub(crate) fn sift_rs_journal_read_header(
     *out_present = true;
     Ok(())
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pack_assign_bins(lens: *const u16, n: i32, out_bins: *mut i32) -> i32 {
-    if n <= 0 || lens.is_null() || out_bins.is_null() {
+pub fn sift_rs_pack_assign_bins(lens: &[u16], out_bins: &mut [i32]) -> i32 {
+    let count = lens.len().min(out_bins.len());
+    if count == 0 {
         return 0;
     }
-    let count = n as usize;
-    let (len_slice, bin_slice) =
-        unsafe { (sift_pg_base::guard::opt_slice(lens, count), sift_pg_base::guard::opt_slice_mut(out_bins, count)) };
+    let (len_slice, bin_slice) = (&lens[..count], &mut out_bins[..count]);
     let leaves = count.next_power_of_two();
     let mut room = vec![0u32; 2 * leaves];
     let mut used = vec![0u32; count];

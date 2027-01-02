@@ -439,7 +439,7 @@ fn move_part(
             image_len: part.inline_len(),
             _pad1: 0,
             stream_len: part.hdr().stream_bytes,
-            read_stream: cb_info.p0,
+            read_stream: cb_info.p0.cast(),
             arg: (&raw mut lp).cast(),
             ranges: ranges.as_ptr(),
             nranges: ranges.len() as u32,

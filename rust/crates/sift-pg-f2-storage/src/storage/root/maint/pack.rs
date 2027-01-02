@@ -117,7 +117,7 @@ fn assign_bins(cands: &mut [PackCand]) -> Vec<PackBin> {
     sift_host::sort::sort_by(&mut cands[..], &mut |a, b| b.len.cmp(&a.len));
     let lens: Vec<u16> = cands.iter().map(|c| c.len).collect();
     let mut assigned = vec![0i32; n];
-    let nbins = unsafe { sift_rs_pack_assign_bins(lens.as_ptr(), n as i32, assigned.as_mut_ptr()) };
+    let nbins = sift_rs_pack_assign_bins(&lens[..n], &mut assigned[..n]);
     let nb = usize::try_from(nbins).unwrap_or(0);
     let mut used = vec![0u32; nb.max(1)];
     let mut counts = vec![0i32; nb.max(1)];

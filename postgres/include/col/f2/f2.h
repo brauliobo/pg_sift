@@ -287,7 +287,6 @@ typedef struct SiftDvQPage
 	uint32		part_id;
 } SiftDvQPage;
 #define sift_dv_write_streams_body ((void (*)(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n, SiftUncommittedGuard *g, void (*write_fn) (Relation, const SiftDvQPage *, int))) sift_vtbl_f2_storage_host_pg[51])
-extern void sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n, SiftUncommittedGuard *guard);
 #endif							/* !SIFT_HREF_STANDALONE */
 #include "col/f2/portable.h"
 #include "core/cachebudget.h"

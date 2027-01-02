@@ -79,7 +79,7 @@ pub struct CPreaggGran {
     pub pruned_all: bool,
     pub _pad: [u8; 6],
     pub read_key: u64,
-    pub soa: *mut c_void,
+    pub soa: *mut u8,
 }
 sift_pg_base::from_zeros!(CPreaggGran);
 const _: () = assert!(size_of::<CPreaggGran>() == 96);

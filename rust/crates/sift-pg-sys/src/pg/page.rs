@@ -142,3 +142,8 @@ item_reads! {
     ItemIdGetLength -> u32: item => item.lp_len();
     ItemIdIsNormal -> bool: item => item.lp_flags() == super::LP_NORMAL as u32;
 }
+
+unsafe extern "C-unwind" {
+    pub fn pg_advisory_lock_int8(fcinfo: super::FunctionCallInfo) -> super::Datum;
+    pub fn pg_advisory_unlock_int8(fcinfo: super::FunctionCallInfo) -> super::Datum;
+}

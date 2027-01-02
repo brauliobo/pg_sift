@@ -1,6 +1,7 @@
 use super::*;
 #[derive(Debug)]
 pub struct RootHost {
+    pub sift_cache_lru_clear: sift_pg_base::host_type!(c_unsafe, (*mut c_void), ()),
     pub sift_cache_lru_enter: sift_pg_base::host_type!(
         rs_unsafe,
         (*mut SiftCacheLru, *const c_void),
@@ -8,7 +9,10 @@ pub struct RootHost {
     ),
     pub sift_cache_lru_evict: sift_pg_base::host_type!(c_unsafe, (*mut c_void), bool),
     pub sift_cache_lru_find: sift_pg_base::host_type!(c_unsafe, (*mut SiftCacheLru, *const c_void), *mut c_void),
+    pub sift_cache_lru_oldest: sift_pg_base::host_type!(c_unsafe, (*mut c_void), u64),
+    pub sift_cache_lru_remove: sift_pg_base::host_type!(c_unsafe, (*mut SiftCacheLru, *mut c_void), ()),
     pub sift_cache_lru_touch: sift_pg_base::host_type!(c_unsafe, (*mut SiftCacheLru, *mut c_void), ()),
+    pub sift_am_oid_is_derived: sift_pg_base::host_type!(c_unsafe, (u32), bool),
     pub sift_col_shred_reset_keys: sift_pg_base::host_type!(c_unsafe, (*mut SiftColShredAdapter), ()),
     pub sift_col_values_datum: sift_pg_base::host_type!(
         c_unsafe,

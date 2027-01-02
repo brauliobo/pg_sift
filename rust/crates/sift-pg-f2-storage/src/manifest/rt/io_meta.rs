@@ -564,14 +564,6 @@ pub unsafe extern "C" fn sift_xlog_done(x: *mut CSiftXlog) {
 pub unsafe extern "C" fn sift_xlog_catch_release(x: *mut CSiftXlog, holdoff: u32, extra: i32) {
     unsafe { sift_f2r_pg_xlog_catch_rel(&mut *x, holdoff, extra) };
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_newlog_end(nl: Option<&mut CSiftNewPageLog>) {
-    let Some(nl) = nl else { return };
-    if nl.x.n == 0 {
-        return;
-    }
-    pg_call_res(unsafe { nl.index.as_ref() }, || newlog_end_inner(nl));
-}
 /// Writes new pages in as few WAL records as hold them.
 pub(crate) fn sift_f2_pg_newlog_write(rel: &HostRel, blks: &[u32], images: &[u8]) -> Result<(), SiftError> {
     let (images, rest) = images.as_chunks::<BLCKSZ>();

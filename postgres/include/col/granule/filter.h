@@ -222,7 +222,6 @@ extern void sift_cfilt_shm_ensure(void);
 typedef struct SiftCfSimdOps SiftCfSimdOps;
 extern const SiftCfSimdOps *sift_cf_simd;
 #define sift_cf_simd_for ((const SiftCfSimdOps *(*)(SiftSimdLevel level)) sift_vtbl_f2_storage_host[0])
-extern void sift_cf_simd_init(void);
 typedef struct SiftCfCcStats
 {
 	uint64		node[10];		/* by node tag of the codec (SIFT_CCN_*), the root under its wrappers */

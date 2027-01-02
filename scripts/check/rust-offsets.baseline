@@ -73,7 +73,6 @@
 1	postgres/buf/wal/tail.c	RootSealState	82e17c8c7847	C mirror
 1	postgres/buf/wal/tail.c	RootSnapshotInfo	933ed4c3fb99	C mirror
 1	postgres/buf/wal/tail.c	RootXidBounds	63e7b8598af7	C mirror
-1	postgres/buf/wal/xlog.c	FilterEntry	198683658653	C mirror
 1	postgres/exec/agg/pipe.c	CSiftSpillSet	b3389b5d50a6	C mirror
 1	postgres/exec/agg/pipe.c	SipEmitReq	12b86ce2731e	C mirror
 1	postgres/exec/agg/pipe.c	VexprExtReq	7dd31e5046af	C mirror

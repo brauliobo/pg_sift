@@ -121,19 +121,17 @@ pub unsafe extern "C" fn sift_tier_ref_key(
     scope_id: u64,
     ref_p: *const SiftTierPartRefC,
 ) -> i32 {
-    // SAFETY: the caller upholds the contract.
-    let Some(part) = (unsafe { ref_p.as_ref() }) else { return -1 };
-    let is_v2 = part.flags & SIFT_TIER_OBJ_V2 != 0;
-    let key = object_key(scope_id, part.rel_number, part.part_id, part.part_gen, is_v2);
-    if out.is_null() || key.len() >= cap {
-        return -1;
-    }
-    // SAFETY: `out` has room for the name and the zero byte.
     unsafe {
+        let Some(part) = ref_p.as_ref() else { return -1 };
+        let is_v2 = part.flags & SIFT_TIER_OBJ_V2 != 0;
+        let key = object_key(scope_id, part.rel_number, part.part_id, part.part_gen, is_v2);
+        if out.is_null() || key.len() >= cap {
+            return -1;
+        }
         out.cast::<u8>().copy_from_nonoverlapping(key.as_ptr(), key.len());
         *out.add(key.len()) = 0;
+        key.len() as i32
     }
-    key.len() as i32
 }
 fn stream_crc_feed(o: &mut TierObject<'_>, off: u64, buf: &[u8]) {
     o.range_cursor += feed_ranges(&mut o.work_ranges[o.range_cursor as usize..], off, buf) as u32;

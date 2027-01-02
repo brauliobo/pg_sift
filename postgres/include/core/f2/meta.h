@@ -151,7 +151,6 @@ extern Buffer sift_blk_new(Relation rel, BlockNumber blk);
 extern void sift_xlog_done(SiftXlog *x);
 #define sift_xlog_catch_release ((void (*)(SiftXlog *x, uint32 holdoff, Buffer extra)) sift_vtbl_f2_storage_host_pg[67])
 typedef struct SiftNewPageLog SiftNewPageLog;
-extern void sift_newlog_end(SiftNewPageLog *l);
 #define sift_meta_seal ((void (*)(Page page, Size struct_size)) sift_vtbl_f2_storage_host_pg[182])
 #define SIFT_F2_META_STATE_FLAGS_OFFSET 36
 #define SIFT_F2_META_PREFIX_QUARANTINED (UINT32_C(1) << 0)
@@ -382,7 +381,6 @@ StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header i
 #define SIFT_FSM_PAGE_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftFsmPageData, ext)) / sizeof(SiftFsmExtent))
 extern BlockNumber sift_fsm_alloc_meta_page(Relation rel);
 extern void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
-extern void sift_fsm_track_alloc(Relation rel);
 typedef struct SiftFsmStats
 {
 	uint64		class_blocks[SIFT_FSM_NCLASSES];

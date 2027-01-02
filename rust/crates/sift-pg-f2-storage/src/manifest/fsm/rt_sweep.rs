@@ -135,13 +135,6 @@ pub(crate) fn track_alloc(rel: &HostRel) -> Result<(), SiftError> {
     Ok(())
 }
 
-/// # Safety
-/// The call raises the error: no Rust frame is above it.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_fsm_track_alloc(rel: &HostRel) {
-    pg_call_res(Some(rel), || track_alloc(rel));
-}
-
 fn orphan_hint(rel: &HostRel) -> Result<OrphanHintSnapshot, SiftError> {
     Ok(orphan_hints()?.map_or_else(OrphanHintSnapshot::default, |hints| hints.read(locator(rel))))
 }

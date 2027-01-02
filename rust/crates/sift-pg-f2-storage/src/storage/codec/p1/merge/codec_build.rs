@@ -22,7 +22,7 @@ pub(super) fn build_str_codec(
         let avg_len = m.total_str_bytes / m.non_null_count.max(1);
         let mut fsst_est = u64::MAX;
         if avg_len < 64 {
-            let t = scope_alloc(SIFT_FSST_SIZE, false)?.leak().as_mut_ptr().cast::<core::ffi::c_void>();
+            let t = scope_alloc(SIFT_FSST_SIZE, false)?.leak().as_mut_ptr();
             let samples: Vec<_> = m
                 .str_p
                 .iter()
@@ -45,7 +45,7 @@ pub(super) fn build_str_codec(
             }
             fsst_est = (table.len as u64) + m.total_str_bytes * coded / sample_bytes;
             if coded * 100 <= sample_bytes * 82 && fsst_est < m.total_str_bytes * 88 / 100 {
-                *pc.fsst.add(c) = t;
+                *pc.fsst.add(c) = t.cast();
                 *pc.raw.add(c) = table.data.cast::<u8>();
                 *pc.rawlen.add(c) = table.len as u32;
             } else {

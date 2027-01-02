@@ -191,7 +191,7 @@ fn journal_pack_and_col_delta_ffi() {
     let lens = [4000u16, 4000, 3000, 2000, 1000];
     let mut bins = [-1i32; 5];
     // SAFETY: `lens` and `bins` both have length 5.
-    let nbins = unsafe { sift_rs_pack_assign_bins(lens.as_ptr(), 5, bins.as_mut_ptr()) };
+    let nbins = sift_rs_pack_assign_bins(&lens, &mut bins);
     assert_eq!(nbins, 2);
     assert_eq!(bins, [0, 1, 0, 1, 1]);
 
@@ -199,7 +199,7 @@ fn journal_pack_and_col_delta_ffi() {
     let tiny = [100u16; 20];
     let mut tiny_bins = [-1i32; 20];
     // SAFETY: `tiny` and `tiny_bins` both have length 20.
-    let tiny_nbins = unsafe { sift_rs_pack_assign_bins(tiny.as_ptr(), 20, tiny_bins.as_mut_ptr()) };
+    let tiny_nbins = sift_rs_pack_assign_bins(&tiny, &mut tiny_bins);
     assert_eq!(tiny_nbins, 2);
     assert!(tiny_bins[..16].iter().all(|&b| b == 0));
     assert!(tiny_bins[16..].iter().all(|&b| b == 1));
@@ -209,7 +209,7 @@ fn journal_pack_and_col_delta_ffi() {
     let tight = [496u16; 16];
     let mut tight_bins = [-1i32; 16];
     // SAFETY: `tight` and `tight_bins` both have length 16.
-    let tight_nbins = unsafe { sift_rs_pack_assign_bins(tight.as_ptr(), 16, tight_bins.as_mut_ptr()) };
+    let tight_nbins = sift_rs_pack_assign_bins(&tight, &mut tight_bins);
     assert_eq!(tight_nbins, 2);
     assert!(tight_bins[..15].iter().all(|&b| b == 0));
     assert_eq!(tight_bins[15], 1);

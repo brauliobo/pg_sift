@@ -12,6 +12,8 @@ pub mod host;
 #[cfg(feature = "host-pg")]
 pub mod manifest;
 pub mod storage;
+#[cfg(feature = "host-pg")]
+pub mod wal_pg;
 mod f2 {
     #[cfg(feature = "host-pg")]
     pub use crate::manifest;

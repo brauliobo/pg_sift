@@ -190,11 +190,11 @@ pub(crate) fn sift_r3_shared_codecs_deserialize(
                 if ck[0] == 1 {
                     let rl = rd_u32(&mut cur)?;
                     let raw = read_alloc(&*cx, &mut cur, rl as usize)?.as_mut_ptr();
-                    let t = scope_alloc(SIFT_FSST_SIZE, false)?.leak().as_mut_ptr().cast::<core::ffi::c_void>();
+                    let t = scope_alloc(SIFT_FSST_SIZE, false)?.leak().as_mut_ptr();
                     if sift_fsst_read_table(t.cast(), raw, rl) != rl {
                         return Err(invalid_err("sift: shared fsst table corrupt"));
                     }
-                    *pc.fsst.add(c) = t;
+                    *pc.fsst.add(c) = t.cast();
                     *pc.raw.add(c) = raw;
                     *pc.rawlen.add(c) = rl;
                     pc.nentries += 1;

@@ -72,10 +72,9 @@ fn unpack_block(src: &[u8], bits: u32, cnt: u32, out: &mut [u64; BLOCK as usize]
 }
 fn offsets_in_range(bytes: &[u8], bits: u32, n: u32, a: u64, span: u64, out: &mut [u64]) {
     unsafe {
-        let packed = bytes.as_ptr();
         match bits {
             8 => {
-                (active_cf_simd().range_w8)(packed, n, a as u8, span as u8, out.as_mut_ptr());
+                (active_cf_simd().range_w8)(&bytes[..n as usize], a as u8, span as u8, out);
                 return;
             }
             16 => {
@@ -93,7 +92,7 @@ fn offsets_in_range(bytes: &[u8], bits: u32, n: u32, a: u64, span: u64, out: &mu
             _ => {}
         }
         let done = if (1..=32).contains(&bits) {
-            (active_cf_simd().range_hpack)(packed, bits, n, a as u32, span as u32, out.as_mut_ptr())
+            (active_cf_simd().range_hpack)(bytes, bits, n, a as u32, span as u32, out)
         } else {
             0
         };
@@ -205,7 +204,7 @@ pub unsafe extern "C" fn sift_cf_for(c: *const SiftCfFor, t: *const SiftCfTest, 
         let bm = set_bitmap(test, cf.base, width_mask(bits), &cf.range);
         let done = if let Some((ref b, lim)) = bm {
             if (1..=32).contains(&bits) {
-                (active_cf_simd().bitmap_hpack)(cf.packed, bits, cf.n, b.as_ptr(), lim, out_slice.as_mut_ptr())
+                (active_cf_simd().bitmap_hpack)(bytes, bits, cf.n, b, lim, out_slice)
             } else {
                 0
             }
@@ -215,8 +214,7 @@ pub unsafe extern "C" fn sift_cf_for(c: *const SiftCfFor, t: *const SiftCfTest, 
             if nvals == 0 {
                 return if test.kind == CfKind::Set { SiftCfResult::False } else { SiftCfResult::True };
             }
-            let done =
-                (active_cf_simd().set_hpack)(cf.packed, bits, cf.n, vals.as_ptr(), nvals, out_slice.as_mut_ptr());
+            let done = (active_cf_simd().set_hpack)(bytes, bits, cf.n, &vals[..nvals as usize], out_slice);
             let mut u = [0u64; BLOCK as usize];
             for (w, slot) in out_slice.iter_mut().enumerate().take(nw).skip((done / 64) as usize) {
                 let cnt = BLOCK.min(cf.n - (w as u32) * BLOCK);
@@ -284,7 +282,7 @@ pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> Si
         }
         let lim = u64::from(d.dict_n - 1);
         let done = if (1..=32).contains(&bits) {
-            (active_cf_simd().bitmap_hpack)(d.packed, bits, d.n, d.match_bits, lim, out_slice.as_mut_ptr())
+            (active_cf_simd().bitmap_hpack)(bytes, bits, d.n, match_slice, lim, out_slice)
         } else {
             0
         };

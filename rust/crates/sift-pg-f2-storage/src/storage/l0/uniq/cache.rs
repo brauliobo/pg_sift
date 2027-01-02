@@ -6,7 +6,7 @@ use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::abi::shared_types::{SiftCacheLru, SiftCacheLruNode};
+use sift_pg_base::abi::shared_types::SiftCacheLruNode;
 use sift_pg_base::pg::{McxtOps as _, McxtRef};
 
 #[repr(C)]
@@ -40,10 +40,7 @@ impl Drop for FilterMemory {
     }
 }
 
-unsafe extern "C" {
-    safe fn sift_uniq_filters(parts: bool) -> *mut SiftCacheLru;
-    safe fn sift_uniq_filters_drop(parts: bool, locator: &CRelFileLocator);
-}
+use crate::wal_pg::xlog::{uniq_filters_drop as sift_uniq_filters_drop, with_uniq_filters};
 
 /// A kind of filter. `In<'c>` is one that lives in memory of `'c`.
 pub(super) trait FilterKind {
@@ -92,16 +89,13 @@ impl<K: FilterKind> CachedFilter<K> {
     pub(super) fn find(locator: CRelFileLocator, part_id: u64) -> Result<Option<Self>, SiftError> {
         let key = UniqueFilterKey { part_id, locator };
         // SAFETY: the list has entries of this type and finds one by its key.
-        unsafe {
-            let found = (crate::host::bindings().root.sift_cache_lru_find)(
-                sift_uniq_filters(K::of_parts()),
-                (&raw const key).cast(),
-            )
-            .cast::<FilterEntry>();
+        with_uniq_filters(K::of_parts(), |list| unsafe {
+            let found =
+                (crate::host::bindings().root.sift_cache_lru_find)(list, (&raw const key).cast()).cast::<FilterEntry>();
             let Some(entry) = NonNull::new(found) else { return Ok(None) };
-            (crate::host::bindings().root.sift_cache_lru_touch)(sift_uniq_filters(K::of_parts()), found.cast());
+            (crate::host::bindings().root.sift_cache_lru_touch)(list, found.cast());
             Self::take(entry).map(Some)
-        }
+        })
     }
 
     /// Finds the filter or makes one. `None` when the cache has no room for it.
@@ -113,9 +107,9 @@ impl<K: FilterKind> CachedFilter<K> {
             return Ok(None);
         }
         let (filter, key) = (make::<K>()?, UniqueFilterKey { part_id, locator });
-        let (list, by) = (sift_uniq_filters(K::of_parts()), (&raw const key).cast());
+        let by = (&raw const key).cast();
         // SAFETY: as in `find`. A new entry gets its filter before anyone sees it.
-        unsafe {
+        with_uniq_filters(K::of_parts(), |list| unsafe {
             let entered = (crate::host::bindings().root.sift_cache_lru_enter)(list, by).map(|raw| {
                 let entry = raw.cast::<FilterEntry>();
                 if let Some(entry) = entry.as_mut() {
@@ -131,7 +125,7 @@ impl<K: FilterKind> CachedFilter<K> {
                     Err(SiftError::invariant("the cache made no entry"))
                 }
             }
-        }
+        })
     }
 
     fn take(mut entry: NonNull<FilterEntry>) -> Result<Self, SiftError> {
