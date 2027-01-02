@@ -1,12 +1,14 @@
 pub mod eval;
 pub use self::eval::{sift_granule_filter_compressed_live_a, sift_r3_granule_filter_compressed_live};
 use super::*;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, some_slice};
 pub(super) fn predicate_bytes(p: &CColPred, index: usize) -> &[u8] {
     unsafe {
-        let value = &*p.vals.add(index);
-        let data = core::ptr::with_exposed_provenance::<u8>(value.v_bits as usize);
-        opt_slice(data, value.len as usize)
+        let Some(vals) = some_slice(p.vals, index + 1) else {
+            return &[];
+        };
+        let value = &vals[index];
+        opt_slice(core::ptr::with_exposed_provenance::<u8>(value.v_bits as usize), value.len as usize)
     }
 }
 fn fsst_needle_make(t: &crate::codec::SiftFsst, needle: &[u8], is_prefix: bool) -> Result<CFsstNeedle, SiftError> {
@@ -135,31 +137,46 @@ fn dense_and(probe: &mut [u64], live: Option<&[u64]>) {
     }
 }
 
-fn fsst_rows(f: &CFsstChunk, enc_s: &[u8], hi: i64, probe: &[u64], dense: &mut [u64], tail_s: &[u8]) -> bool {
+fn fsst_rows(
+    f: &CFsstChunk,
+    nn: usize,
+    enc_s: &[u8],
+    hi: i64,
+    probe: &[u64],
+    dense: &mut [u64],
+    tail_s: &[u8],
+) -> bool {
     let elen = enc_s.len() as u32;
     let tail_len = tail_s.len() as u32;
     unsafe {
+        let (clens, offs, coded) = (
+            some_slice(f.clen, nn).unwrap_or(&[]),
+            some_slice(f.off, nn + 1).unwrap_or(&[]),
+            some_slice(f.coded, f.coded_bytes as usize).unwrap_or(&[]),
+        );
         let mut any = false;
         for (w, &word) in probe.iter().enumerate() {
             let mut bits = word;
             while bits != 0 {
                 let k = ((w as u32) << 6) + bits.trailing_zeros();
                 bits &= bits - 1;
-                let cl = *f.clen.add(k as usize);
+                let ku = k as usize;
+                let cl = clens[ku];
                 if cl < elen as i64 || cl > hi {
                     continue;
                 }
-                let s = f.coded.add(*f.off.add(k as usize) as usize);
-                if elen > 0 && sift_pg_base::guard::opt_slice(s, elen as usize) != enc_s {
+                let s = &coded[offs[ku] as usize..];
+                if elen > 0 && &s[..elen as usize] != enc_s {
                     continue;
                 }
                 if tail_len > 0 {
                     let mut out = [0u8; 8 * 2 * 8 + SIFT_FSST_SLACK as usize + 16];
                     let rem = (cl as u32) - elen;
                     let take = rem.min(2 * tail_len);
-                    let mut got = sift_fsst_decode(f.t.cast(), s.add(elen as usize), take, out.as_mut_ptr());
+                    let tail_p = s[elen as usize..].as_ptr();
+                    let mut got = sift_fsst_decode(f.t.cast(), tail_p, take, out.as_mut_ptr());
                     if got == u32::MAX && take < rem {
-                        got = sift_fsst_decode(f.t.cast(), s.add(elen as usize), take + 1, out.as_mut_ptr());
+                        got = sift_fsst_decode(f.t.cast(), tail_p, take + 1, out.as_mut_ptr());
                     }
                     if got == u32::MAX || got < tail_len || &out[..tail_len as usize] != tail_s {
                         continue;
@@ -192,7 +209,7 @@ fn fsst_each_dense(
         for j in 0..nvals as usize {
             let needle = predicate_bytes(p, j);
             let (nd, owned) = if let Some(cache) = fc {
-                (*cache.needles.add(j), false)
+                (some_slice(cache.needles, cache.n as usize).unwrap()[j], false)
             } else {
                 (fsst_needle_make(&*f.t.cast(), needle, p.op == (SIFT_COL_CMP_PREFIX as i32))?, true)
             };
@@ -215,7 +232,7 @@ fn fsst_each_dense(
                 }
                 let enc_s = if nd.elen == 0 { &[] } else { opt_slice(nd.enc, nd.elen as usize) };
                 let tail_s = &needle[nd.raw as usize..];
-                any |= fsst_rows(f, enc_s, hi, &probe[..nw], &mut dense[..nw], tail_s);
+                any |= fsst_rows(f, nn as usize, enc_s, hi, &probe[..nw], &mut dense[..nw], tail_s);
             }
             if owned {
                 scope_free(nd.enc.cast());

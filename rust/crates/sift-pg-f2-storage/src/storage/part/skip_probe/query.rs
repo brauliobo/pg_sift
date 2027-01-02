@@ -57,8 +57,8 @@ pub fn sift_rs_skip_query<'a>(
                     let nv = pr.nvals.max(0) as usize;
                     let hashes = alloc_typed::<u64>(nv.max(1), false)?;
                     let vals = sift_pg_base::guard::opt_slice(pr.vals, nv);
-                    for (j, v) in vals.iter().enumerate() {
-                        *hashes.add(j) = skip_hash_i64(v.v_bits as i64);
+                    for (slot, v) in crate::f2::storage::common::raw_slice_mut(hashes, nv).iter_mut().zip(vals) {
+                        *slot = skip_hash_i64(v.v_bits as i64);
                     }
                     qr.hashes = hashes;
                     qr.nhashes = nv as u32;
@@ -88,14 +88,10 @@ pub fn sift_rs_skip_query<'a>(
                 let nv = pr.nvals.max(0) as usize;
                 let hashes = alloc_typed::<u64>(nv.max(1), false)?;
                 let vals = sift_pg_base::guard::opt_slice(pr.vals, nv);
-                for (j, v) in vals.iter().enumerate() {
+                for (slot, v) in crate::f2::storage::common::raw_slice_mut(hashes, nv).iter_mut().zip(vals) {
                     let sptr = core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize);
-                    let sbytes = if v.len == 0 || sptr.is_null() {
-                        &[]
-                    } else {
-                        sift_pg_base::guard::opt_slice(sptr, v.len as usize)
-                    };
-                    *hashes.add(j) = skip_hash_bytes(sbytes);
+                    let sbytes = sift_pg_base::guard::some_slice(sptr, v.len as usize).unwrap_or(&[]);
+                    *slot = skip_hash_bytes(sbytes);
                 }
                 qr.hashes = hashes;
                 qr.nhashes = nv as u32;
@@ -148,27 +144,32 @@ pub fn sift_rs_skip_probe_kind(
         *kind_out = 0;
         let rel = reader.rel;
         let (mut out, ng) = (SIFT_SKIP_MAY_MATCH, rr.h.ngranules);
+        let nent = rr.h.nentries as usize;
+        let descs = sift_pg_base::guard::some_slice(rr.desc, nent).unwrap_or(&[]);
+        let metas = crate::f2::storage::common::raw_slice_mut(rr.meta, nent);
         for k in 1..=SKIP_NKINDS {
             let e = qr.ent[k];
             if e < 0 {
                 continue;
             }
             let eu = e as usize;
-            let (d, m) = (*rr.desc.add(eu), &mut *rr.meta.add(eu));
+            let (d, m) = (descs[eu], &mut metas[eu]);
             if m.off.is_null() {
                 let bytes = ((ng as usize) + 1) * 4 + (ng as usize);
                 let mem = alloc_typed_in::<u8>(context_ptr(rr.cx.as_ref()), bytes, false)?;
+                let mem_sl = crate::f2::storage::common::raw_slice_mut(mem, bytes);
                 crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes(
                     rel,
                     reader.part,
                     &rr.sec,
                     u64::from(d.meta_off),
-                    sift_pg_base::guard::opt_slice_mut(mem.cast(), bytes),
+                    mem_sl,
                 )?;
                 m.off = mem.cast::<u32>();
-                m.flags = mem.add(((ng as usize) + 1) * 4);
+                m.flags = mem_sl[((ng as usize) + 1) * 4..].as_mut_ptr();
             }
-            let fl = *m.flags.add(g as usize);
+            let m_flags = sift_pg_base::guard::some_slice(m.flags, ng as usize).unwrap_or(&[]);
+            let fl = m_flags[g as usize];
             if fl == SKIP_GRAN_EMPTY {
                 *kind_out = c_int::from(d.kind);
                 return Ok(SIFT_SKIP_PRUNE);
@@ -176,7 +177,8 @@ pub fn sift_rs_skip_probe_kind(
             if fl != SKIP_GRAN_PRESENT {
                 continue;
             }
-            let (g_from, g_to) = (*m.off.add(g as usize), *m.off.add((g + 1) as usize));
+            let m_off = sift_pg_base::guard::some_slice(m.off, ng as usize + 1).unwrap_or(&[]);
+            let (g_from, g_to) = (m_off[g as usize], m_off[(g + 1) as usize]);
             let data_off = u64::from(d.data_off);
             let from = data_off + u64::from(g_from);
             let to = data_off + u64::from(g_to);
@@ -184,7 +186,7 @@ pub fn sift_rs_skip_probe_kind(
             if to <= from || to > rr.sec.len || (len as usize) > PG_MAX_ALLOC_SIZE {
                 return Err(corrupt_err("A payload of the skipping indexes of the part lies outside it."));
             }
-            let pay_ptr = if (len as usize) > SKIP_SPAN_BYTES {
+            let pay = if (len as usize) > SKIP_SPAN_BYTES {
                 if len > rr.buf_cap {
                     rr.buf = if rr.buf.is_null() {
                         alloc_typed_in::<u8>(context_ptr(rr.cx.as_ref()), len as usize, false)?
@@ -193,14 +195,15 @@ pub fn sift_rs_skip_probe_kind(
                     };
                     rr.buf_cap = len;
                 }
+                let buf_sl = crate::f2::storage::common::raw_slice_mut(rr.buf, len as usize);
                 crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes(
                     rel,
                     reader.part,
                     &rr.sec,
                     from,
-                    sift_pg_base::guard::opt_slice_mut(rr.buf.cast(), (len) as usize),
+                    buf_sl,
                 )?;
-                rr.buf.cast_const()
+                &*buf_sl
             } else {
                 let sp = &mut rr.span[eu % SKIP_SPAN_SLOTS];
                 if sp.bytes.is_null() {
@@ -210,7 +213,7 @@ pub fn sift_rs_skip_probe_kind(
                     let mut end = to;
                     let lim = (g + 4).min(ng);
                     for j in (g + 2)..=lim {
-                        let next = data_off + u64::from(*m.off.add(j as usize));
+                        let next = data_off + u64::from(m_off[j as usize]);
                         if next < end || (next - from) > (SKIP_SPAN_BYTES as u64) || next > rr.sec.len {
                             break;
                         }
@@ -221,14 +224,14 @@ pub fn sift_rs_skip_probe_kind(
                         reader.part,
                         &rr.sec,
                         from,
-                        sift_pg_base::guard::opt_slice_mut(sp.bytes.cast(), (end - from) as usize),
+                        crate::f2::storage::common::raw_slice_mut(sp.bytes, (end - from) as usize),
                     )?;
                     sp.from = from;
                     sp.to = end;
                 }
-                sp.bytes.add((from - sp.from) as usize).cast_const()
+                let sp_sl = sift_pg_base::guard::some_slice(sp.bytes, SKIP_SPAN_BYTES).unwrap_or(&[]);
+                &sp_sl[(from - sp.from) as usize..][..len as usize]
             };
-            let pay = sift_pg_base::guard::opt_slice(pay_ptr, len as usize);
             let v = judge(qr, &d, pay, no_nulls);
             if v == SIFT_SKIP_PRUNE {
                 *kind_out = c_int::from(d.kind);

@@ -27,8 +27,8 @@ fn bump_fsst_len_decoded(delta: u64) {
 }
 fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let body = c.body.cast::<u8>();
-        let (avail, mut at) = (u64::from(c.body_len), 0u64);
+        let body = crate::f2::storage::granule::chunk_body_bytes(c);
+        let (avail, mut at) = (body.len() as u64, 0u64);
         *f = FromZeros::new_zeroed();
         let enc = crate::storage::granule::dec::chunk_ref_enc(c);
         if (enc & SIFT_ENC_PART_DICT) != 0 {
@@ -44,7 +44,7 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
                 .cast::<core::ffi::c_void>();
             f.own = own;
             f.t = own.cast_const();
-            let consumed = sift_fsst_read_table(own.cast(), body, c.body_len);
+            let consumed = sift_fsst_read_table(own.cast(), body.as_ptr(), c.body_len);
             if consumed == 0 {
                 return Ok(false);
             }
@@ -53,14 +53,10 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
         if avail.saturating_sub(at) < 16 {
             return Ok(false);
         }
-        let (raw_bytes, coded_bytes, whole_raw) = {
-            let p = body.add(at as usize);
-            (
-                ptr::read_unaligned(p.cast::<u32>()),
-                ptr::read_unaligned(p.add(4).cast::<u32>()),
-                ptr::read_unaligned(p.add(8).cast::<u32>()),
-            )
-        };
+        let hdr = &body[at as usize..];
+        let raw_bytes = u32::from_ne_bytes(hdr[0..4].try_into().unwrap());
+        let coded_bytes = u32::from_ne_bytes(hdr[4..8].try_into().unwrap());
+        let whole_raw = u32::from_ne_bytes(hdr[8..12].try_into().unwrap());
         let whole = 8 + maxalign64(u64::from(whole_raw));
         at += 8;
         if whole > avail - at
@@ -69,26 +65,18 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
         {
             return Ok(false);
         }
-        f.lens = core::ptr::from_mut(
-            cc_blob_open_impl(
-                sift_pg_base::guard::opt_slice(body.add(at as usize), (avail - at) as usize),
-                c.nnonnull as u32,
-                None,
-            )?
-            .keep(),
-        )
-        .cast();
-        f.coded = body.add((at + whole) as usize);
+        f.lens = core::ptr::from_mut(cc_blob_open_impl(&body[at as usize..], c.nnonnull as u32, None)?.keep()).cast();
+        f.coded = body[(at + whole) as usize..].as_ptr();
         f.coded_bytes = coded_bytes;
         f.raw_bytes = raw_bytes;
         let cat = at + whole + maxalign64(u64::from(coded_bytes) + 1);
         let count = (c.nnonnull as u32).div_ceil(SIFT_FSST_CHECKPOINT_ROWS);
         if count > 1 && cat + maxalign64(u64::from(count) * 4) == avail {
-            let ptr_addr = (body as usize) + (cat as usize);
-            if (ptr_addr & 3) != 0 || cat + u64::from(count) * 4 > avail {
+            let ck_bytes = &body[cat as usize..];
+            if !(ck_bytes.as_ptr() as usize).is_multiple_of(4) || cat + u64::from(count) * 4 > avail {
                 return Err(corrupt_err("sift: the string checkpoints of a chunk are damaged"));
             }
-            let idx_ptr = body.add(cat as usize).cast::<u32>();
+            let idx_ptr = ck_bytes.as_ptr().cast::<u32>();
             let idx = sift_pg_base::guard::opt_slice(idx_ptr, count as usize);
             if idx[0] != SIFT_FSST_CHECKPOINT_MAGIC {
                 return Err(corrupt_err("sift: the string checkpoints of a chunk are damaged"));

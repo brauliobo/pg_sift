@@ -177,33 +177,45 @@ fn compress_section_blocked(
             return Ok(false);
         }
         let out = alloc_typed_in::<u8>(context_ptr(Some(compression_context(cxp)?)), max_out as usize, false)?;
-        let descs = out.add(core::mem::size_of::<SiftSecBlockHdr>()).cast::<SiftSecBlockDesc>();
+        let out_sl = crate::f2::storage::common::raw_slice_mut(out, max_out as usize);
+        let (hdr_bytes, rest) = out_sl.split_at_mut(core::mem::size_of::<SiftSecBlockHdr>());
+        let (desc_bytes, payload_sl) = rest.split_at_mut((nblocks as usize) * core::mem::size_of::<SiftSecBlockDesc>());
+        let sec_bytes = sift_pg_base::guard::some_slice(sec.data.cast::<u8>(), sec.len as usize).unwrap_or(&[]);
         let mut comp_buf = vec![0u8; comp_bound];
         let mut fill_buf = if sec.fill.is_some() { vec![0u8; blk_sz as usize] } else { Vec::new() };
         let mut pos = dir_bytes;
         for b in 0..nblocks {
             let raw_off = u64::from(b) * u64::from(blk_sz);
             let raw_len = u64::from(blk_sz).min(sec.len - raw_off) as u32;
-            let src_ptr = if let Some(fill_fn) = sec.fill {
+            let src_sl: &[u8] = if let Some(fill_fn) = sec.fill {
                 check_interrupts()?;
                 fill_fn(sec.fill_arg, raw_off, u64::from(raw_len), fill_buf.as_mut_ptr().cast());
-                fill_buf.as_ptr()
+                &fill_buf[..raw_len as usize]
             } else {
-                sec.data.cast::<u8>().add(raw_off as usize)
+                &sec_bytes[raw_off as usize..raw_off as usize + raw_len as usize]
             };
-            let clen =
-                sift_colz_compress(c_int::from(alg), 0, src_ptr, raw_len as usize, comp_buf.as_mut_ptr(), comp_bound);
+            let clen = sift_colz_compress(
+                c_int::from(alg),
+                0,
+                src_sl.as_ptr(),
+                raw_len as usize,
+                comp_buf.as_mut_ptr(),
+                comp_bound,
+            );
+            let pay_at = (pos - dir_bytes) as usize;
             let (store_len, store_alg) = if clen > 0 && clen < (raw_len as usize) {
-                sift_pg_base::guard::copy_opt(comp_buf.as_ptr(), out.add(pos as usize), clen);
+                payload_sl[pay_at..pay_at + clen].copy_from_slice(&comp_buf[..clen]);
                 (clen as u32, alg as u16)
             } else {
-                sift_pg_base::guard::copy_opt(src_ptr, out.add(pos as usize), raw_len as usize);
+                payload_sl[pay_at..pay_at + raw_len as usize].copy_from_slice(src_sl);
                 (raw_len, SIFT_CC_ALG_NONE as u16)
             };
-            let blk_crc = crc32c(sift_pg_base::guard::opt_slice(out.add(pos as usize), store_len as usize));
+            let blk_crc = crc32c(&payload_sl[pay_at..pay_at + store_len as usize]);
             let desc =
                 SiftSecBlockDesc { off: pos, comp_len: store_len, raw_len, crc32c: blk_crc, alg: store_alg, flags: 0 };
-            ptr::write(descs.add(b as usize), desc);
+            let dsz = core::mem::size_of::<SiftSecBlockDesc>();
+            desc_bytes[b as usize * dsz..(b as usize + 1) * dsz]
+                .copy_from_slice(crate::host::record_bytes(core::slice::from_ref(&desc)));
             pos += u64::from(store_len);
         }
         let mut hdr = SiftSecBlockHdr {
@@ -218,9 +230,9 @@ fn compress_section_blocked(
         };
         let mut h = Crc32cHasher::new();
         h.update(crate::host::record_bytes(core::slice::from_ref(&hdr)));
-        h.update(crate::host::record_bytes(sift_pg_base::guard::opt_slice(descs, nblocks as usize)));
+        h.update(desc_bytes);
         hdr.dir_crc32c = h.finalize();
-        ptr::write_unaligned(out.cast::<SiftSecBlockHdr>(), hdr);
+        hdr_bytes.copy_from_slice(crate::host::record_bytes(core::slice::from_ref(&hdr)));
         sec.data = out.cast();
         sec.len = pos;
         sec.fill = None;

@@ -71,12 +71,8 @@ fn hash_bytes_inline(bytes: &[u8]) -> u64 {
     crate::f2::storage::meta::mstats::mix64(h ^ (bytes.len() as u64))
 }
 #[inline]
-fn col_is_null(col: &CColIn, r: usize) -> bool {
-    !col.isnull.is_null() && unsafe { *col.isnull.add(r) }
-}
-#[inline]
 fn fold_col_runs<K: Eq + Copy>(
-    col_ref: &CColIn,
+    nulls: &[bool],
     nr: usize,
     keep_h: bool,
     hbuf: &mut [u64],
@@ -88,7 +84,7 @@ fn fold_col_runs<K: Eq + Copy>(
     let mut run_h = 0u64;
     let mut run_len = 0u64;
     for r in 0..nr {
-        if col_is_null(col_ref, r) {
+        if nulls.get(r).copied().unwrap_or(false) {
             continue;
         }
         let k = key_at(r);
@@ -122,7 +118,7 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(mb: *mut SiftMStatsBuilder, cols
         }
         let ncu = nc as usize;
         let nr = nrows as usize;
-        let cols_p = cols.cast::<CColIn>();
+        let cols_sl = sift_pg_base::guard::opt_slice(cols.cast::<CColIn>(), ncu);
         let builder = &mut *mb.cast::<crate::f2::storage::meta::mstats_build::SiftMStatsBuilder>();
         let mut pairs: Vec<(usize, usize)> = Vec::with_capacity(SIFT_MSTATS_JOINT_MAX);
         let mut in_pair = vec![false; ncu];
@@ -130,36 +126,32 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(mb: *mut SiftMStatsBuilder, cols
             if pairs.len() >= SIFT_MSTATS_JOINT_MAX {
                 break;
             }
-            let col_c = &*cols_p.add(c);
+            let col_c = &cols_sl[c];
             if col_c.group1 != 0 || (col_c.kind != (SIFT_CELL_INT as i32) && col_c.kind != (SIFT_CELL_STR as i32)) {
                 continue;
             }
-            for d in (c + 1)..ncu {
-                let col_d = &*cols_p.add(d);
+            for (d, col_d) in cols_sl.iter().enumerate().skip(c + 1) {
                 if col_d.group1 == 0 && (col_d.kind == (SIFT_CELL_INT as i32) || col_d.kind == (SIFT_CELL_STR as i32)) {
                     pairs.push((c, d));
-                    if let Some(p) = in_pair.get_mut(c) {
-                        *p = true;
-                    }
-                    if let Some(p) = in_pair.get_mut(d) {
-                        *p = true;
-                    }
+                    in_pair[c] = true;
+                    in_pair[d] = true;
                     break;
                 }
             }
         }
         let mut cached_hashes: Vec<Vec<u64>> = vec![Vec::new(); ncu];
-        for (c, col_ref) in sift_pg_base::guard::opt_slice(cols_p, ncu).iter().enumerate() {
+        for (c, col_ref) in cols_sl.iter().enumerate() {
             let kind = col_ref.kind;
             if col_ref.group1 > 0 || (kind != (SIFT_CELL_INT as i32) && kind != (SIFT_CELL_STR as i32)) {
                 continue;
             }
-            let keep_h = in_pair.get(c).copied().unwrap_or(false);
+            let nulls = sift_pg_base::guard::opt_slice(col_ref.isnull, nr);
+            let keep_h = in_pair[c];
             let mut hbuf = if keep_h { vec![0u64; nr] } else { Vec::new() };
             if kind == (SIFT_CELL_INT as i32) {
                 let ivals = sift_pg_base::guard::opt_slice(col_ref.i, nr);
                 fold_col_runs(
-                    col_ref,
+                    nulls,
                     nr,
                     keep_h,
                     &mut hbuf,
@@ -170,10 +162,12 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(mb: *mut SiftMStatsBuilder, cols
             } else if !col_ref.dcode.is_null() && !col_ref.pdict.is_null() {
                 let (dcodes, pd) = (sift_pg_base::guard::opt_slice(col_ref.dcode, nr), &*col_ref.pdict);
                 let dn = pd.n as usize;
+                let (pd_p, pd_len) =
+                    (sift_pg_base::guard::opt_slice(pd.p, dn), sift_pg_base::guard::opt_slice(pd.len, dn));
                 let mut dhash = vec![0u64; dn];
                 let mut dseen = vec![false; dn];
                 fold_col_runs(
-                    col_ref,
+                    nulls,
                     nr,
                     keep_h,
                     &mut hbuf,
@@ -183,36 +177,32 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(mb: *mut SiftMStatsBuilder, cols
                         if dseen.get(cu).copied().unwrap_or(false) {
                             return dhash.get(cu).copied().unwrap_or(0);
                         }
-                        let (p, len) = (*pd.p.add(cu), *pd.len.add(cu) as usize);
-                        let bytes = sift_pg_base::guard::opt_slice(p.cast::<u8>(), len);
+                        let bytes = sift_pg_base::guard::opt_slice(pd_p[cu].cast::<u8>(), pd_len[cu] as usize);
                         let hv = hash_bytes_inline(bytes);
-                        if let Some(dh) = dhash.get_mut(cu) {
-                            *dh = hv;
-                        }
-                        if let Some(ds) = dseen.get_mut(cu) {
-                            *ds = true;
-                        }
+                        (dhash[cu], dseen[cu]) = (hv, true);
                         hv
                     },
                     |_code, h, len| builder.add_str_hashed(c, h, len),
                 );
             } else {
+                let (s_sl, slen_sl) =
+                    (sift_pg_base::guard::opt_slice(col_ref.s, nr), sift_pg_base::guard::opt_slice(col_ref.slen, nr));
                 let mut has_run = false;
                 let mut run_p: *const u8 = ptr::null();
                 let mut run_slen = 0usize;
                 let mut run_h = 0u64;
                 let mut run_len = 0u64;
                 for r in 0..nr {
-                    if col_is_null(col_ref, r) {
+                    if nulls.get(r).copied().unwrap_or(false) {
                         continue;
                     }
-                    let (p, slen) = ((*col_ref.s.add(r)).cast::<u8>(), *col_ref.slen.add(r) as usize);
+                    let (p, slen) = (s_sl[r].cast::<u8>(), slen_sl[r] as usize);
                     let cur_s = sift_pg_base::guard::opt_slice(p, slen);
                     if has_run && slen == run_slen {
                         let prev_s = sift_pg_base::guard::opt_slice(run_p, run_slen);
                         if cur_s == prev_s {
-                            if keep_h && let Some(slot) = hbuf.get_mut(r) {
-                                *slot = run_h;
+                            if keep_h {
+                                hbuf[r] = run_h;
                             }
                             run_len += 1;
                             continue;
@@ -222,33 +212,32 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(mb: *mut SiftMStatsBuilder, cols
                         builder.add_str_hashed(c, run_h, run_len);
                     }
                     let h = hash_bytes_inline(cur_s);
-                    if keep_h && let Some(slot) = hbuf.get_mut(r) {
-                        *slot = h;
+                    if keep_h {
+                        hbuf[r] = h;
                     }
-                    has_run = true;
-                    run_p = p;
-                    run_slen = slen;
-                    run_h = h;
-                    run_len = 1;
+                    (has_run, run_p, run_slen, run_h, run_len) = (true, p, slen, h, 1);
                 }
                 if run_len > 0 {
                     builder.add_str_hashed(c, run_h, run_len);
                 }
             }
-            if keep_h && let Some(slot) = cached_hashes.get_mut(c) {
-                *slot = hbuf;
+            if keep_h {
+                cached_hashes[c] = hbuf;
             }
         }
         for (a, b) in pairs {
             let Some((slot, swapped)) = builder.ensure_joint_slot(a, b) else {
                 continue;
             };
-            let (ca_r, cb_r) = (&*cols_p.add(a), &*cols_p.add(b));
+            let (na, nb) = (
+                sift_pg_base::guard::opt_slice(cols_sl[a].isnull, nr),
+                sift_pg_base::guard::opt_slice(cols_sl[b].isnull, nr),
+            );
             let (Some(ha_arr), Some(hb_arr)) = (cached_hashes.get(a), cached_hashes.get(b)) else {
                 continue;
             };
             for r in 0..nr {
-                if col_is_null(ca_r, r) || col_is_null(cb_r, r) {
+                if na.get(r).copied().unwrap_or(false) || nb.get(r).copied().unwrap_or(false) {
                     continue;
                 }
                 let (ha_v, hb_v) = (ha_arr.get(r).copied().unwrap_or(0), hb_arr.get(r).copied().unwrap_or(0));
@@ -266,10 +255,14 @@ pub fn sift_f2_col_stats_codes(
 ) {
     unsafe {
         let mut ndv = sift_col_stats_ndv(b.as_ptr().cast::<SiftColStatsBuilder>().as_mut(), c);
-        for i in 0..(dict.n as usize) {
+        let dn = dict.n as usize;
+        let (dp, dlen) = (sift_pg_base::guard::opt_slice(dict.p, dn), sift_pg_base::guard::opt_slice(dict.len, dn));
+        for (i, (&p, &len)) in dp.iter().zip(dlen).enumerate() {
             if (seen[i >> 6] & (1u64 << (i & 63))) != 0 {
-                let bytes = sift_pg_base::guard::opt_slice((*dict.p.add(i)).cast::<u8>(), *dict.len.add(i) as usize);
-                sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), bytes);
+                sift_f2d_ndv_add_bytes(
+                    ndv.as_deref_mut(),
+                    sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize),
+                );
             }
         }
     }
@@ -290,9 +283,13 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
                 }
                 let dr = &*d;
                 let mut ndv = sift_col_stats_ndv(b.cast::<SiftColStatsBuilder>().as_mut(), c as c_int);
-                for i in 0..(dr.n as usize) {
-                    let bytes = sift_pg_base::guard::opt_slice((*dr.p.add(i)).cast::<u8>(), *dr.len.add(i) as usize);
-                    sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), bytes);
+                let dn = dr.n as usize;
+                let (dp, dlen) = (sift_pg_base::guard::opt_slice(dr.p, dn), sift_pg_base::guard::opt_slice(dr.len, dn));
+                for (&p, &l) in dp.iter().zip(dlen) {
+                    sift_f2d_ndv_add_bytes(
+                        ndv.as_deref_mut(),
+                        sift_pg_base::guard::opt_slice(p.cast::<u8>(), l as usize),
+                    );
                 }
                 sift_col_stats_set_ndv_exact(b.cast::<SiftColStatsBuilder>().as_mut(), c as c_int, dr.n);
             }

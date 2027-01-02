@@ -139,28 +139,29 @@ pub unsafe extern "C" fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel {
     }
 }
 pub fn sift_f2_marks_cell_val(cr: &CColIn, row: c_int) -> CKeyVal {
+    use sift_pg_base::guard::some_slice;
     unsafe {
         let (mut v, r) = (CKeyVal::default(), row as usize);
-        if !cr.isnull.is_null() && *cr.isnull.add(r) {
+        if some_slice(cr.isnull, r + 1).is_some_and(|s| s[r]) {
             v.isnull = true;
             return v;
         }
         match cr.kind as u32 {
             SIFT_CELL_INT => {
-                v.i = *cr.i.add(r);
+                v.i = some_slice(cr.i, r + 1).map_or(0, |s| s[r]);
             }
             SIFT_CELL_F8 => {
-                v.f = *cr.f.add(r);
+                v.f = some_slice(cr.f, r + 1).map_or(0.0, |s| s[r]);
             }
             _ => {
-                if !cr.s.is_null() {
-                    v.p = (*cr.s.add(r)).cast::<u8>();
-                    v.len = *cr.slen.add(r);
+                if let Some(s) = some_slice(cr.s, r + 1) {
+                    v.p = s[r].cast::<u8>();
+                    v.len = some_slice(cr.slen, r + 1).map_or(0, |sl| sl[r]);
                 } else {
-                    let dc = (*cr.dcode.add(r)) as usize;
+                    let dc = some_slice(cr.dcode, r + 1).map_or(0, |s| s[r] as usize);
                     let pd = &*cr.pdict;
-                    v.p = (*pd.p.add(dc)).cast::<u8>();
-                    v.len = *pd.len.add(dc);
+                    v.p = some_slice(pd.p, dc + 1).map_or(ptr::null(), |s| s[dc].cast::<u8>());
+                    v.len = some_slice(pd.len, dc + 1).map_or(0, |s| s[dc]);
                 }
             }
         }
@@ -246,7 +247,8 @@ pub unsafe extern "C" fn sift_f2_key_marks_begin(
         let cols_p = cols.cast::<CColIn>();
         for (k, &c) in sift_pg_base::guard::opt_slice(sort_cols, lim).iter().enumerate() {
             sc[k] = c;
-            let col = &*cols_p.add(usize::from(c));
+            let cu = usize::from(c);
+            let col = &sift_pg_base::guard::some_slice(cols_p, cu + 1).unwrap()[cu];
             kinds[k] = col.kind;
             hints[k] = col.hint;
         }

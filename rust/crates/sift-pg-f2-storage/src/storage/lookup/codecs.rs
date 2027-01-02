@@ -48,7 +48,6 @@ pub fn copy_hdr_and_dicts<H, T>(
     out: &mut [core::mem::MaybeUninit<SiftPartDictC>],
 ) -> H {
     unsafe {
-        let base = bytes.as_ptr();
         for (i, d) in dicts.iter().enumerate().take(n) {
             let (dn, off_pos, bytes_pos) = extract(d);
             out[i].write(SiftPartDictC {
@@ -56,13 +55,13 @@ pub fn copy_hdr_and_dicts<H, T>(
                 kind: SIFT_DICT_KIND_STR as u8,
                 _pad: 0,
                 n: dn,
-                off: base.add(off_pos).cast::<u32>().cast_mut(),
-                bytes: base.add(bytes_pos).cast::<c_char>().cast_mut(),
+                off: bytes[off_pos..].as_ptr().cast::<u32>().cast_mut(),
+                bytes: bytes[bytes_pos..].as_ptr().cast::<c_char>().cast_mut(),
                 fsst: ptr::null_mut(),
                 zstd_ddict: ptr::null_mut(),
             });
         }
-        base.cast::<H>().read_unaligned()
+        bytes.as_ptr().cast::<H>().read_unaligned()
     }
 }
 pub(crate) fn lookup_dicts_used_bytes(dicts: [Option<&LookupDictBuilder>; 2]) -> u64 {
@@ -247,18 +246,24 @@ pub(crate) fn sift_lookup_raw_begin<'a>(
     }
 }
 pub(crate) fn sift_lookup_elem_str<'a>(cr: &'a SiftColIn, dict: Option<&'a SiftDictEnc>, e: u32) -> Option<&'a [u8]> {
+    use sift_pg_base::guard::some_slice;
     unsafe {
         let idx = e as usize;
-        if (!cr.isnull.is_null() && *cr.isnull.add(idx)) || (!cr.tag.is_null() && *cr.tag.add(idx) == SIFT_COLTAG_JNULL)
+        if some_slice(cr.isnull, idx + 1).is_some_and(|s| s[idx])
+            || some_slice(cr.tag, idx + 1).is_some_and(|s| s[idx] == SIFT_COLTAG_JNULL)
         {
             return None;
         }
-        if !cr.dcode.is_null() {
-            let code = *cr.dcode.add(idx) as usize;
+        if let Some(dcodes) = some_slice(cr.dcode, idx + 1) {
+            let code = dcodes[idx] as usize;
             let dr = dict?;
-            return sift_pg_base::guard::some_slice((*dr.p.add(code)).cast(), *dr.len.add(code) as usize);
+            let p = some_slice(dr.p, code + 1)?[code];
+            let len = some_slice(dr.len, code + 1)?[code] as usize;
+            return some_slice(p.cast(), len);
         }
-        sift_pg_base::guard::some_slice((*cr.s.add(idx)).cast(), *cr.slen.add(idx) as usize)
+        let p = some_slice(cr.s, idx + 1)?[idx];
+        let len = some_slice(cr.slen, idx + 1)?[idx] as usize;
+        some_slice(p.cast(), len)
     }
 }
 pub(crate) fn sift_lookup_raw_add(
@@ -288,8 +293,9 @@ pub(crate) fn sift_lookup_raw_add(
         let eoff = opt_slice(list.eoff, nrows.max(0) as usize + 1);
         let n = eoff[nrows as usize] - eoff[0];
         let all = callback_result(alloc_typed::<SiftColIn>(raw_ncols, true));
+        let all_sl = opt_slice_mut(all, raw_ncols);
         let adict = callback_result(alloc_typed::<*const SiftDictEnc>(raw_ncols, true));
-        sift_pg_base::guard::copy_opt(cols_s.as_ptr(), all, base_ncols);
+        all_sl[..base_ncols].copy_from_slice(&cols_s[..base_ncols]);
         sift_pg_base::guard::copy_opt(dicts.as_ptr().cast(), adict, base_ncols);
         let mut ok = true;
         for i in 0..(rc.n_raw as usize) {
@@ -320,7 +326,7 @@ pub(crate) fn sift_lookup_raw_add(
             col_in.group1 = lg1 as u16;
             col_in.dcode = code;
             col_in.isnull = null_arr;
-            all.add(base_ncols + i).write(col_in);
+            all_sl[base_ncols + i] = col_in;
         }
         if ok && rc.h.bypass_leaf >= 0 {
             let bl = rc.h.bypass_leaf as usize;
@@ -341,7 +347,7 @@ pub(crate) fn sift_lookup_raw_add(
             bcol.kind = SIFT_CELL_INT;
             bcol.i = bval;
             bcol.isnull = bnull;
-            all.add(bl).write(bcol);
+            all_sl[bl] = bcol;
         }
         if ok {
             let pa = rc.pa;
@@ -407,9 +413,9 @@ fn map_raw_key(
     // SAFETY: the caller has both cubes open, and the dictionary has the string of each of its codes.
     unsafe {
         let builder = dicts.get_mut(slot as usize)?.as_deref_mut()?;
-        let off = *dict.off.add(key as usize);
-        let len = *dict.off.add(key as usize + 1) - off;
-        builder.intern(opt_slice(dict.bytes.add(off as usize).cast(), len as usize)).map(i64::from)
+        let offs = sift_pg_base::guard::some_slice(dict.off, dict.n as usize + 1)?;
+        let (off, end) = (offs[key as usize] as usize, offs[key as usize + 1] as usize);
+        builder.intern(&opt_slice(dict.bytes.cast::<u8>(), end)[off..]).map(i64::from)
     }
 }
 pub(crate) fn sift_lookup_raw_copy_granule(
@@ -470,8 +476,8 @@ pub(crate) fn sift_lookup_raw_copy_granule(
             let cd = &pa.plan.cube[k];
             let csize = cd.cell_size();
             let buf = opt_slice_mut(pa.cells[k].data, pa.cells[k].len as usize);
-            let first = *pa.first[k].add(slot as usize);
-            let last = *pa.first[k].add((slot as usize) + 1);
+            let firsts = sift_pg_base::guard::some_slice(pa.first[k], slot as usize + 2).unwrap_or(&[]);
+            let (first, last) = (firsts[slot as usize], firsts[slot as usize + 1]);
             (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_RAW_ORDER_DIMS);
             order_copied_dims_cells(buf, first, last, csize, cd.ndims, dmap);
         }
@@ -554,7 +560,7 @@ pub fn sift_lookup_raw_open<'a>(
             let pa_off = u64::from(rcp.hdr.preagg_off);
             rcp.pa_len = u64::from(rcp.hdr.preagg_len);
             rcp.preagg = open_embedded(rel, part, SEC_LOOKUP_RAW_CUBE, pa_off, rcp.pa_len, c_int::from(rcp.hdr.n_raw))?;
-            rcp.pa_sec = data.as_ptr().add(pa_off as usize).cast();
+            rcp.pa_sec = data[pa_off as usize..].as_ptr().cast();
             *out = Some(cx.alloc(rcp)?);
             Ok(())
         })

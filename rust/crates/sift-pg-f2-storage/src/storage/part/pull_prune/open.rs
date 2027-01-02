@@ -210,21 +210,26 @@ pub fn sift_rs_f2_pull_prune_open(
                 prr.skip = ptr::from_mut(skip).cast();
                 let sq = alloc_typed::<*mut c_void>(npred as usize, true)?;
                 prr.sq = sq;
-                let cols = sch.cols_ptr();
-                let psets = prr.psets.cast::<u8>();
-                for k in 0..(npred as usize) {
-                    let pk = pred.add(k);
-                    let cdef = cols.add((&*pk).col as usize).cast();
-                    let pdict = (*pcf.add(k)).part;
-                    let pset = psets.add(k * SIFT_PRED_SET_SIZE);
+                let cols = sch.cols();
+                let np = npred as usize;
+                let preds_sl = sift_pg_base::guard::some_slice(pred, np).unwrap_or(&[]);
+                let pcf_sl = sift_pg_base::guard::some_slice(pcf, np).unwrap_or(&[]);
+                let sq_sl = crate::f2::storage::common::raw_slice_mut(sq, np);
+                let psets_sl =
+                    sift_pg_base::guard::some_slice(prr.psets.cast::<u8>(), np * SIFT_PRED_SET_SIZE).unwrap_or(&[]);
+                for k in 0..np {
+                    let pk = &preds_sl[k];
+                    let cdef = &*ptr::from_ref(&cols[pk.col as usize]).cast();
+                    let pdict = pcf_sl[k].part;
+                    let pset = psets_sl.get(k * SIFT_PRED_SET_SIZE..).map_or(ptr::null(), <[u8]>::as_ptr);
                     let query = crate::f2::storage::part::skip_probe::sift_rs_skip_query(
                         skip,
-                        &*cdef,
-                        &*pk,
+                        cdef,
+                        pk,
                         pdict.cast::<crate::storage::abi::base::CDictPredCache>().as_ref(),
                         pset.cast::<sift_abi::handles::SiftPredSet>().as_ref(),
                     )?;
-                    *sq.add(k) = query.map_or(ptr::null_mut(), |q| q.into_raw().cast());
+                    sq_sl[k] = query.map_or(ptr::null_mut(), |q| q.into_raw().cast());
                 }
             }
         }
@@ -245,19 +250,26 @@ pub(super) fn zones_rule_out(
         let Some(index) = pr.index() else {
             return Ok(false);
         };
-        let cols = schema_of(index)?.cols_ptr();
+        let cols = schema_of(index)?.cols();
         let npred = pr.npred;
         let preds = pr.preds();
         let elems = pr.elems();
-        let psets = pr.psets.cast::<u8>();
+        let psets = crate::f2::storage::common::raw_slice_mut(
+            pr.psets.cast::<u8>(),
+            (from + n).max(0) as usize * SIFT_PRED_SET_SIZE,
+        );
         for k in from..(from + n) {
             let p = if k < npred { preds.get(k as usize) } else { elems.get((k - npred) as usize) };
             let (Some(pr_ref), Some(zone)) = (p, pr.zone_for_granule(k as usize, g)) else {
                 continue;
             };
             let exc = pr.has_exc(g, pr_ref.col, pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
-            let cdef = &*cols.add(pr_ref.col as usize);
-            let pset = psets.add((k as usize) * SIFT_PRED_SET_SIZE).cast::<sift_abi::handles::SiftPredSet>().as_mut();
+            let cdef = &cols[pr_ref.col as usize];
+            let pset = psets
+                .get_mut((k as usize) * SIFT_PRED_SET_SIZE..)
+                .map_or(ptr::null_mut(), <[u8]>::as_mut_ptr)
+                .cast::<sift_abi::handles::SiftPredSet>()
+                .as_mut();
             let mut verdict: c_int = 0;
             sift_f2d_zone_verdict_try(cdef, pr_ref, zone, nrows, exc, pset, &mut verdict)?;
             if verdict == Z_NONE {
@@ -274,7 +286,6 @@ pub fn sift_rs_f2_pull_prune_next(
 ) -> Result<Option<u32>, sift_host::SiftError> {
     unsafe {
         let nspans = prr.nspans;
-        let items = prr.spans.items;
         let end = prr.end;
         let router = prr.router;
         let part = prr.part;
@@ -294,7 +305,7 @@ pub fn sift_rs_f2_pull_prune_next(
             if span >= nspans {
                 break;
             }
-            let sp = *items.add(span as usize);
+            let sp = prr.spans()[span as usize];
             let next = prr.next.max(sp[0]);
             prr.next = next;
             if next >= sp[1] {

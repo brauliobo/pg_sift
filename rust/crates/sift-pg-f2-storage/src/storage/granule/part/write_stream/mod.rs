@@ -55,14 +55,11 @@ fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
         w.tid_end = w.tid_end_buf.data.cast();
         w.tstride_off = w.tstride_off_buf.data.cast();
         w.zones_rm = w.zones_rm_buf.data.cast();
-        let add = (ncap - w.gcap) as usize;
-        sift_pg_base::guard::opt_slice_mut(w.tix.add(w.gcap as usize), add).fill(Default::default());
+        sift_pg_base::guard::opt_slice_mut(w.tix, ncap as usize)[w.gcap as usize..].fill(Default::default());
         if w.nc > 0 {
-            sift_pg_base::guard::opt_slice_mut(
-                w.zones_rm.add((w.gcap as usize) * (w.nc as usize)),
-                add * (w.nc.max(0) as usize),
-            )
-            .fill(Default::default());
+            let nc = w.nc.max(0) as usize;
+            sift_pg_base::guard::opt_slice_mut(w.zones_rm, ncap as usize * nc)[(w.gcap as usize) * nc..]
+                .fill(Default::default());
         }
         w.gcap = ncap;
         Ok(())
@@ -212,6 +209,8 @@ pub(crate) fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows
         if ncol_ids == 0 && cold && !w.rel.is_null() && w.single_memory.is_null() {
             sift_pg_base::host_result!(sift_r3_gpw_meta_minor_try(&*w.rel, &mut minor))?;
         }
+        let tids = sift_pg_base::guard::some_slice(rows.tid, n as usize).unwrap_or(&[]);
+        let xmins = sift_pg_base::guard::some_slice(rows.xmin, n as usize).unwrap_or(&[]);
         let mut from = 0;
         while n > from {
             let cnt = rows_granule_len_impl(rows, from)?;
@@ -244,7 +243,7 @@ pub(crate) fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows
             let mut gi = CGranuleIn {
                 nrows: cnt,
                 ncols: w.nc,
-                tid: rows.tid.add(from as usize),
+                tid: tids[from as usize..].as_ptr(),
                 cols: gcols,
                 min_xid: 0,
                 max_xid: 0,
@@ -266,15 +265,15 @@ pub(crate) fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows
                     && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
                 _pad2: [0; 6],
             };
-            sift_granule_xid_bounds(opt_slice(rows.xmin.add(from as usize), cnt.max(0) as usize), &mut gi);
+            sift_granule_xid_bounds(&xmins[from as usize..from as usize + cnt.max(0) as usize], &mut gi);
+            let dir_sl = sift_pg_base::guard::opt_slice_mut(w.dir, w.gcap as usize);
             {
                 let _gmcxt = PgMcxtGuard::switch(w.granule_cx);
                 sift_r3_gpw_buf_reset(&mut w.granule);
-                *w.dir.add(g as usize) =
-                    crate::f2::storage::granule::put::sift_rs_granule_encode_buf(&mut w.granule, &gi)?;
+                dir_sl[g as usize] = crate::f2::storage::granule::put::sift_rs_granule_encode_buf(&mut w.granule, &gi)?;
             }
             let gran_len = w.granule.len;
-            let desc = &mut *w.dir.add(g as usize);
+            let desc = &mut dir_sl[g as usize];
             desc.data_off = w.gdata.len;
             let data_off = desc.data_off;
             sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
@@ -294,9 +293,10 @@ pub(crate) fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows
             }
             sift_pg_base::host_result!(sift_r3_gpw_key_marks_add_try(w.marks, gcols, cnt))?;
             if !w.daymask.is_null() {
+                let gcols_sl = opt_slice(gcols, rcols.len());
                 sift_pg_base::host_result!(sift_r3_gpw_daymask_add_try(
                     w.daymask,
-                    gcols.add(w.time_cols[0] as usize - 1),
+                    &gcols_sl[w.time_cols[0] as usize - 1],
                     cnt
                 ))?;
             }

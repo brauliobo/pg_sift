@@ -82,12 +82,13 @@ pub fn chunk_strs_own_impl(
                     own.a[1] = d.bytes.cast::<c_void>().cast_mut();
                 }
                 let offsets = sift_pg_base::guard::opt_slice(d.off, d.n as usize + 1);
+                let dbytes = opt_slice(d.bytes.cast::<u8>(), offsets[d.n as usize] as usize);
                 let lookup = |code: u64| {
                     if code >= u64::from(d.n) {
                         return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                     }
                     let i = code as usize;
-                    Ok(opt_slice(d.bytes.add(offsets[i] as usize).cast(), (offsets[i + 1] - offsets[i]) as usize))
+                    Ok(&dbytes[offsets[i] as usize..offsets[i + 1] as usize])
                 };
                 if k0 == 0 && k1 == nn {
                     let cap = cc_cap32(nn as u32);
@@ -121,20 +122,19 @@ pub fn chunk_strs_own_impl(
             }
             SIFT_CENC_FIXED16 => {
                 let m = (k1 - k0).max(1) as usize;
-                let vals = scope_alloc(m * 16, false)?.leak().as_mut_ptr().cast::<c_char>();
+                let vals = ScopeSlice::<u8>::zeroed(m * 16)?.leak();
                 if let Some(own) = own {
-                    own.a[0] = vals.cast();
+                    own.a[0] = vals.as_mut_ptr().cast();
                 }
                 let mut tmp = vec![0i64; m];
                 let body = chunk_body(c);
                 for (h, lane) in fixed_lanes(body, nn as u32)?.iter().enumerate() {
                     lane.decode_range(k0 as u32, &mut tmp[..(k1 - k0) as usize])?;
                     for (i, &val) in tmp.iter().enumerate().take((k1 - k0) as usize) {
-                        sift_pg_base::guard::opt_slice_mut(vals.add(i * 16 + 8 * h).cast::<u8>(), 8)
-                            .copy_from_slice(&val.to_ne_bytes());
+                        vals[i * 16 + 8 * h..][..8].copy_from_slice(&val.to_ne_bytes());
                     }
                 }
-                fill_str_range(0, k1 - k0, out, |i| Ok(opt_slice(vals.add(i as usize * 16).cast(), 16)))
+                fill_str_range(0, k1 - k0, out, |i| Ok(&vals[i as usize * 16..][..16]))
             }
             enc => Err(unsupported_enc(enc)),
         }
@@ -155,26 +155,23 @@ pub(crate) fn chunk_block_strs_own_impl(c: &CChunk) -> Result<(ScopeSlice<u32>, 
     }
 }
 pub(crate) fn chunk_fixed16_sel_impl(c: &CChunk, idx: &[u32], out: StringSlots<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let cnt = idx.len();
-        let vals = scope_alloc(cnt.max(1) * 16, false)?.leak().as_mut_ptr().cast::<c_char>();
-        let mut tmp = vec![0i64; cnt.max(1)];
-        let body = chunk_body(c);
-        let res: Result<(), SiftError> = (|| {
-            for (h, lane) in fixed_lanes(body, c.nnonnull as u32)?.iter().enumerate() {
-                lane.decode_sel(idx, &mut tmp[..cnt])?;
-                for (k, &val) in tmp.iter().enumerate().take(cnt) {
-                    sift_pg_base::guard::opt_slice_mut(vals.add(k * 16 + h * 8).cast::<u8>(), 8)
-                        .copy_from_slice(&val.to_ne_bytes());
-                }
+    let cnt = idx.len();
+    let vals = ScopeSlice::<u8>::zeroed(cnt.max(1) * 16)?.leak();
+    let mut tmp = vec![0i64; cnt.max(1)];
+    let body = chunk_body(c);
+    let res: Result<(), SiftError> = (|| {
+        for (h, lane) in fixed_lanes(body, c.nnonnull as u32)?.iter().enumerate() {
+            lane.decode_sel(idx, &mut tmp[..cnt])?;
+            for (k, &val) in tmp.iter().enumerate().take(cnt) {
+                vals[k * 16 + h * 8..][..8].copy_from_slice(&val.to_ne_bytes());
             }
-            fill_str_range(0, cnt as i32, out, |i| Ok(opt_slice(vals.add(i as usize * 16).cast(), 16)))
-        })();
-        if res.is_err() {
-            scope_free(vals.cast());
         }
-        res
+        fill_str_range(0, cnt as i32, out, |i| Ok(&vals[i as usize * 16..][..16]))
+    })();
+    if res.is_err() {
+        unsafe { scope_free(vals.as_mut_ptr().cast()) };
     }
+    res
 }
 pub(crate) fn chunk_str_one_impl(c: &CChunk, k: c_int, mut out: StringSlots<'_>) -> Result<(), SiftError> {
     unsafe {
@@ -189,9 +186,10 @@ pub(crate) fn chunk_str_one_impl(c: &CChunk, k: c_int, mut out: StringSlots<'_>)
             if (code as u64) >= pd.n as u64 {
                 return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
             }
-            let o0 = *pd.off.add(code as usize);
-            let o1 = *pd.off.add(code as usize + 1);
-            out.put(0, opt_slice(pd.bytes.add(o0 as usize).cast(), (o1 - o0) as usize));
+            let offs = sift_pg_base::guard::some_slice(pd.off, pd.n as usize + 1).unwrap_or(&[]);
+            let (o0, o1) = (offs[code as usize] as usize, offs[code as usize + 1] as usize);
+            let bytes = sift_pg_base::guard::some_slice(pd.bytes.cast::<u8>(), o1).unwrap_or(&[]);
+            out.put(0, &bytes[o0..]);
             return Ok(());
         }
         chunk_strs_own_impl(c, k, k + 1, out, None)

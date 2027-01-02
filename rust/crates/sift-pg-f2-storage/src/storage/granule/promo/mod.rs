@@ -67,9 +67,9 @@ fn row_is_typed(pm: CPromoSpec, s: &[u8], tag: u8) -> Option<i64> {
 #[inline]
 fn col_str_bytes(col: &CColIn, i: usize) -> &[u8] {
     unsafe {
-        let p = *col.s.add(i);
-        let len = (*col.slen.add(i)) as usize;
-        if len == 0 || p.is_null() { &[] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len) }
+        let p = sift_pg_base::guard::some_slice(col.s, i + 1).map_or(ptr::null(), |s| s[i]);
+        let len = sift_pg_base::guard::some_slice(col.slen, i + 1).map_or(0, |s| s[i] as usize);
+        sift_pg_base::guard::some_slice(p.cast::<u8>(), len).unwrap_or(&[])
     }
 }
 #[unsafe(no_mangle)]
@@ -94,12 +94,9 @@ pub unsafe extern "C" fn sift_promo_infer(
             return sift_promo_prefix_infer(col.cast(), n, ptr::null(), out.cast());
         }
         let nr = n.max(0) as usize;
-        let mut nn = 0usize;
-        for i in 0..nr {
-            if cr.isnull.is_null() || !*cr.isnull.add(i) {
-                nn += 1;
-            }
-        }
+        let nulls = sift_pg_base::guard::some_slice(cr.isnull, nr).unwrap_or(&[]);
+        let tags = sift_pg_base::guard::some_slice(cr.tag, nr).unwrap_or(&[]);
+        let nn = (0..nr).filter(|&i| !nulls.get(i).copied().unwrap_or(false)).count();
         if nn < SIFT_PROMO_MIN_ROWS {
             return false;
         }
@@ -107,7 +104,7 @@ pub unsafe extern "C" fn sift_promo_infer(
         let (mut sampled, mut k) = (0usize, 0usize);
         let mut count = [0usize; SIFT_PROMO_NSLOTS];
         for i in 0..nr {
-            if !cr.isnull.is_null() && *cr.isnull.add(i) {
+            if nulls.get(i).copied().unwrap_or(false) {
                 continue;
             }
             let cur = k;
@@ -117,7 +114,7 @@ pub unsafe extern "C" fn sift_promo_infer(
             }
             sampled += 1;
             let s = col_str_bytes(cr, i);
-            let tag = if cr.tag.is_null() { 0 } else { *cr.tag.add(i) };
+            let tag = tags.get(i).copied().unwrap_or(0);
             for (slot, cnt) in count.iter_mut().enumerate() {
                 let pm = slot_promo(slot);
                 if row_is_typed(pm, s, tag).is_some() {
@@ -132,11 +129,11 @@ pub unsafe extern "C" fn sift_promo_infer(
         *out = chosen;
         let mut conforming = 0i64;
         for i in 0..nr {
-            if !cr.isnull.is_null() && *cr.isnull.add(i) {
+            if nulls.get(i).copied().unwrap_or(false) {
                 continue;
             }
             let s = col_str_bytes(cr, i);
-            let tag = if cr.tag.is_null() { 0 } else { *cr.tag.add(i) };
+            let tag = tags.get(i).copied().unwrap_or(0);
             if row_is_typed(chosen, s, tag).is_some() {
                 conforming += 1;
             }
@@ -150,15 +147,18 @@ pub extern "C" fn sift_promo_zone(pm: &CPromoSpec, col: &CColIn, n: c_int, z: &m
     unsafe {
         let mut any = false;
         z.flags = SIFT_ZONE_NONE;
-        for i in 0..(n.max(0) as usize) {
-            if !col.isnull.is_null() && *col.isnull.add(i) {
-                if !col.tag.is_null() && *col.tag.add(i) != 0 {
+        let nr = n.max(0) as usize;
+        let nulls = sift_pg_base::guard::some_slice(col.isnull, nr).unwrap_or(&[]);
+        let tags = sift_pg_base::guard::some_slice(col.tag, nr).unwrap_or(&[]);
+        for i in 0..nr {
+            let tag = tags.get(i).copied().unwrap_or(0);
+            if nulls.get(i).copied().unwrap_or(false) {
+                if tag != 0 {
                     z.flags |= SIFT_ZONE_PROMO_EXC;
                 }
                 continue;
             }
             let s = col_str_bytes(col, i);
-            let tag = if col.tag.is_null() { 0 } else { *col.tag.add(i) };
             if let Some(v) = row_is_typed(*pm, s, tag) {
                 if !any {
                     z.min = v;

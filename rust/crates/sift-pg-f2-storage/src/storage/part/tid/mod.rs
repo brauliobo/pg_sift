@@ -191,11 +191,13 @@ pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *c
         let (log2_b, start, ts) =
             ((&*br.hdr).log2_buckets, br.hdr.add(1).cast::<u32>(), sift_pg_base::guard::opt_slice(tids, n as usize));
         let start = sift_pg_base::guard::opt_slice_mut(start, (1usize << log2_b) + 1);
+        let bkts = crate::f2::storage::common::raw_slice_mut(br.bkt, br.pos as usize + n as usize);
+        let fps = crate::f2::storage::common::raw_slice_mut(br.fp, br.pos as usize + n as usize);
         for &tid in ts {
             let p = br.pos as usize;
             let bkt = tid_hash_bucket(tid, log2_b);
-            *br.bkt.add(p) = bkt;
-            *br.fp.add(p) = tid_hash_fp(tid);
+            bkts[p] = bkt;
+            fps[p] = tid_hash_fp(tid);
             start[(bkt + 1) as usize] += 1;
             br.pos += 1;
         }
@@ -224,10 +226,11 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
             let p = slots_base.cast::<core::mem::MaybeUninit<TidHashSlotV2>>();
             TidSlots::V2(sift_pg_base::guard::opt_slice_mut(p, h.nrows as usize))
         };
+        let bkts = sift_pg_base::guard::some_slice(br.bkt, h.nrows as usize).unwrap_or(&[]);
+        let fps = sift_pg_base::guard::some_slice(br.fp, h.nrows as usize).unwrap_or(&[]);
         for (g, gd) in gslice.iter().enumerate() {
             for p in gd.row_base..(gd.row_base + u64::from(gd.nrows)) {
-                let (bk, fp) = (*br.bkt.add(p as usize) as usize, *br.fp.add(p as usize));
-                push_tid_slot(&mut slots, start, bk, p as u32, g as u32, fp);
+                push_tid_slot(&mut slots, start, bkts[p as usize] as usize, p as u32, g as u32, fps[p as usize]);
             }
         }
         pg_free(br.bkt.cast::<u8>());

@@ -75,35 +75,24 @@ fn decode_list_len_blob(c: &CChunk, nb: usize, out: &mut [i64]) -> Result<(), Si
 
 pub fn array_layout_from_lengths_impl(len: &[i64], isnull: &[bool], out: &mut CArrayLayout) -> Result<(), SiftError> {
     let nu = len.len();
-    let len_cnt = nu.max(1);
-    let off_cnt = nu + 1;
-    let nblocks = nu.div_ceil(64) + 1;
-    let buf = scope_alloc_t::<u32>(len_cnt + off_cnt + nblocks, false)?.leak().as_mut_ptr().cast::<u32>();
-    // SAFETY: `buf` holds `len_cnt + off_cnt + nblocks` `u32`s.
-    unsafe {
-        let offsets = buf.add(len_cnt);
-        let blocks = offsets.add(off_cnt);
-        let acc = match array_layout_from_lengths(
-            len,
-            isnull,
-            raw_slice_mut(buf, len_cnt),
-            raw_slice_mut(offsets, off_cnt),
-            raw_slice_mut(blocks, nblocks),
-        ) {
-            Ok(total) => total,
-            Err((row, l, prev)) => {
-                scope_free(buf.cast());
-                return Err(corrupt_err(format!("sift: array {row} of a granule has {l} elements after {prev}")));
-            }
-        };
-        *out = CArrayLayout {
-            n_parents: nu as u32,
-            n_elems: acc,
-            block_elem_off: blocks.cast_const(),
-            lengths: buf.cast_const(),
-            offsets: offsets.cast_const(),
-        };
-    }
+    let (len_cnt, off_cnt, nblocks) = (nu.max(1), nu + 1, nu.div_ceil(64) + 1);
+    let buf = crate::storage::granule::ScopeSlice::<u32>::zeroed(len_cnt + off_cnt + nblocks)?.leak();
+    let (ls, rest) = buf.split_at_mut(len_cnt);
+    let (os, bs) = rest.split_at_mut(off_cnt);
+    let acc = match array_layout_from_lengths(len, isnull, ls, os, bs) {
+        Ok(total) => total,
+        Err((row, l, prev)) => {
+            unsafe { scope_free(buf.as_mut_ptr().cast()) };
+            return Err(corrupt_err(format!("sift: array {row} of a granule has {l} elements after {prev}")));
+        }
+    };
+    *out = CArrayLayout {
+        n_parents: nu as u32,
+        n_elems: acc,
+        block_elem_off: bs.as_ptr(),
+        lengths: ls.as_ptr(),
+        offsets: os.as_ptr(),
+    };
     Ok(())
 }
 
@@ -153,32 +142,23 @@ pub fn granule_array_layout_valid_impl(
             let vals = scratch.slice_mut(nn);
             decode_list_len_blob(&c, nb, vals)?;
 
-            let len_cnt = nu.max(1);
-            let off_cnt = nu + 1;
-            let total_u32 = len_cnt + off_cnt + nb;
-            let buf = scope_alloc_t::<u32>(total_u32, false)?.leak().as_mut_ptr().cast::<u32>();
-            let lengths = buf;
-            let offsets = buf.add(len_cnt);
-            let blocks = offsets.add(off_cnt);
+            let (len_cnt, off_cnt) = (nu.max(1), nu + 1);
+            let buf = crate::storage::granule::ScopeSlice::<u32>::zeroed(len_cnt + off_cnt + nb)?.leak();
+            let (ls, rest) = buf.split_at_mut(len_cnt);
+            let (os, bs) = rest.split_at_mut(off_cnt);
 
             let mut acc = 0u32;
-            if (flags & SIFT_CHUNK_ALL_NULL) != 0 {
-                sift_pg_base::guard::opt_slice_mut(buf, total_u32).fill(sift_pg_base::zero::FromZeros::new_zeroed());
-            } else {
-                let res = {
-                    let dv = doc_valid.map(|s| &mut s[..nwords]);
-                    let (ls, os, bs) =
-                        (raw_slice_mut(lengths, len_cnt), raw_slice_mut(offsets, off_cnt), raw_slice_mut(blocks, nb));
-                    if c.validity.is_null() {
-                        array_layout_from_dense_vals(vals, nu, dv, ls, os, bs)
-                    } else {
-                        array_layout_from_sparse_vals(vals, raw_slice(c.validity, nwords * 8), nu, dv, ls, os, bs)
-                    }
+            if (flags & SIFT_CHUNK_ALL_NULL) == 0 {
+                let dv = doc_valid.map(|s| &mut s[..nwords]);
+                let res = if c.validity.is_null() {
+                    array_layout_from_dense_vals(vals, nu, dv, ls, os, bs)
+                } else {
+                    array_layout_from_sparse_vals(vals, raw_slice(c.validity, nwords * 8), nu, dv, ls, os, bs)
                 };
                 acc = match res {
                     Ok(total) => total,
                     Err((row, l, prev)) => {
-                        scope_free(buf.cast());
+                        scope_free(buf.as_mut_ptr().cast());
                         return Err(corrupt_err(format!(
                             "sift: array {row} of a granule has {l} elements after {prev}"
                         )));
@@ -186,15 +166,11 @@ pub fn granule_array_layout_valid_impl(
                 };
             }
 
-            let mut hdr_nelems = [0u8; 4];
-            sift_pg_base::guard::copy_opt(c.body.cast::<u8>().add(4), hdr_nelems.as_mut_ptr(), 4);
-            let stored_nelems = u32::from_ne_bytes(hdr_nelems);
-            let (stored_blocks, got_blocks) = (
-                &crate::f2::storage::granule::chunk_body_bytes(&c)[8..8 + nb * 4],
-                sift_pg_base::guard::opt_slice(blocks.cast::<u8>(), nb * 4),
-            );
+            let body = crate::f2::storage::granule::chunk_body_bytes(&c);
+            let stored_nelems = u32::from_ne_bytes(body[4..8].try_into().unwrap());
+            let (stored_blocks, got_blocks) = (&body[8..8 + nb * 4], raw_slice(bs.as_ptr().cast::<u8>(), nb * 4));
             if stored_nelems != acc || stored_blocks != got_blocks {
-                scope_free(buf.cast());
+                scope_free(buf.as_mut_ptr().cast());
                 return Err(corrupt_err(format!(
                     "sift: the lengths of the arrays of column {col} sum to {acc} elements, their header says another layout"
                 )));
@@ -202,9 +178,9 @@ pub fn granule_array_layout_valid_impl(
             *out = CArrayLayout {
                 n_parents: n as u32,
                 n_elems: acc,
-                block_elem_off: blocks.cast_const(),
-                lengths: lengths.cast_const(),
-                offsets: offsets.cast_const(),
+                block_elem_off: bs.as_ptr(),
+                lengths: ls.as_ptr(),
+                offsets: os.as_ptr(),
             };
             Ok(true)
         })();

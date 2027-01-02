@@ -256,9 +256,13 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<&CExcHeader, SiftErro
 fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
     unsafe {
         let base = core::ptr::from_ref(h).cast::<u8>();
-        let entries = base.add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes(h.flags)).cast::<CVariantExcEntry>();
+        let hdr_sz = core::mem::size_of::<CExcHeader>();
+        let mask_sz = exc_mask_bytes(h.flags);
         let n = h.n_entries as usize;
-        let entries = sift_pg_base::guard::opt_slice(entries, n + 1);
+        let total = hdr_sz + mask_sz + (n + 1) * core::mem::size_of::<CVariantExcEntry>();
+        let raw = sift_pg_base::guard::opt_slice(base, total);
+        let entries =
+            sift_pg_base::guard::opt_slice(raw[hdr_sz + mask_sz..].as_ptr().cast::<CVariantExcEntry>(), n + 1);
         for (i, pair) in entries.windows(2).enumerate() {
             let (ei, enext) = (&pair[0], &pair[1]);
             let bad_prev = i > 0 && ei.row_idx <= entries[i - 1].row_idx;
@@ -276,11 +280,10 @@ fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
             )));
         }
         if (h.flags & SIFT_EXC_MASKED) != 0 {
-            let mask = base.add(core::mem::size_of::<CExcHeader>()).cast::<u64>();
+            let mask_bytes = &raw[hdr_sz..hdr_sz + SIFT_EXC_MASK_WORDS * 8];
             let start_w = (nrows / 64) as usize;
-            for w in start_w..SIFT_EXC_MASK_WORDS {
-                let mut word = 0u64;
-                sift_pg_base::guard::copy_opt(mask.add(w).cast::<u8>(), (&raw mut word).cast::<u8>(), 8);
+            for (w, chunk) in mask_bytes.chunks_exact(8).enumerate().skip(start_w) {
+                let word = u64::from_ne_bytes(chunk.try_into().unwrap());
                 let forbidden = if w == start_w { !((1u64 << (nrows & 63)) - 1) } else { !0u64 };
                 if (word & forbidden) != 0 {
                     return Err(corrupt_err(format!(
@@ -327,8 +330,7 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
         return Err(corrupt_err(format!("sift: chunk {idx} is out of range")));
     };
     unsafe {
-        let mut p = chunk_checked(v, idx)?.as_ptr().cast::<c_char>();
-        let mut len = rf.len;
+        let mut raw_sl: &[u8] = chunk_checked(v, idx)?;
         let nrows = if (rf.flags & SIFT_CHUNK_ELEMS) != 0 {
             group_total(v, i32::from(rf.flags >> SIFT_CHUNK_GROUP_SHIFT))?
         } else {
@@ -343,13 +345,11 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
         c.nnonnull = rf.nnonnull as i32;
         let res: Result<(), SiftError> = (|| {
             if (rf.flags & SIFT_CHUNK_COMPRESSED) != 0 {
-                if rf.len < 8 {
+                if raw_sl.len() < 8 {
                     return Err(corrupt_err("sift: a wrapped chunk is shorter than its header"));
                 }
-                let mut hb = [0u8; 8];
-                sift_pg_base::guard::copy_opt(p.cast::<u8>(), hb.as_mut_ptr(), 8);
-                let alg = u32::from_ne_bytes([hb[0], hb[1], hb[2], hb[3]]);
-                let raw_len = u32::from_ne_bytes([hb[4], hb[5], hb[6], hb[7]]);
+                let alg = u32::from_ne_bytes(raw_sl[0..4].try_into().unwrap());
+                let raw_len = u32::from_ne_bytes(raw_sl[4..8].try_into().unwrap());
                 if raw_len > SIFT_CHUNK_RAW_MAX {
                     return Err(corrupt_err(format!("sift: a wrapped chunk claims {raw_len} bytes")));
                 }
@@ -359,80 +359,74 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
                         "Install a pg_sift built with the library, or REINDEX with this version.",
                     ));
                 }
-                let raw = scope_alloc(raw_len as usize + 8, false)?.leak().as_mut_ptr().cast::<c_char>();
-                c._raw = raw.cast();
+                let raw = crate::storage::granule::ScopeSlice::<u8>::zeroed(raw_len as usize + 8)?.leak();
+                c._raw = raw.as_mut_ptr().cast();
                 c.owned |= SIFT_CHUNK_OWN_RAW;
                 let ok = sift_colz_decompress(
                     alg as i32,
-                    p.add(8).cast(),
-                    (rf.len - 8) as usize,
-                    raw.cast(),
+                    raw_sl[8..].as_ptr().cast(),
+                    raw_sl.len() - 8,
+                    raw.as_mut_ptr().cast(),
                     raw_len as usize,
                 );
                 if !ok {
                     return Err(corrupt_err("sift: a wrapped chunk does not decompress to its length"));
                 }
-                p = raw.cast_const();
-                len = raw_len;
+                raw_sl = &raw[..raw_len as usize];
             }
-            c._raw = p.cast_mut().cast();
+            c._raw = raw_sl.as_ptr().cast_mut().cast();
             let mut off: usize = 0;
             if (rf.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) == 0 {
                 if (rf.enc & (SIFT_ENC_NULL_SPARSE | SIFT_ENC_NONNULL_SPARSE)) != 0 {
                     let nulls = (rf.enc & SIFT_ENC_NULL_SPARSE) != 0;
                     let bm_bytes = ((c.nrows + 7) / 8) as usize + 8;
-                    let bm = scope_alloc(bm_bytes, false)?.leak().as_mut_ptr().cast::<u8>();
-                    c.validity = bm.cast_const();
+                    let bm = crate::storage::granule::ScopeSlice::<u8>::filled(bm_bytes, if nulls { 0xFF } else { 0 })?
+                        .leak();
+                    c.validity = bm.as_ptr();
                     c.owned |= SIFT_CHUNK_OWN_VALID;
-                    if len < 2 {
+                    if raw_sl.len() < 2 {
                         return Err(corrupt_err("sift: a list of rows is shorter than its count"));
                     }
-                    let mut lb = [0u8; 2];
-                    sift_pg_base::guard::copy_opt(p.cast::<u8>(), lb.as_mut_ptr(), 2);
-                    let listed = u16::from_ne_bytes(lb) as u32;
-                    if listed > c.nrows as u32 || 2 + 2 * listed > len {
+                    let listed = u16::from_ne_bytes([raw_sl[0], raw_sl[1]]) as u32;
+                    if listed > c.nrows as u32 || (2 + 2 * listed as usize) > raw_sl.len() {
                         return Err(corrupt_err(format!("sift: a list of {listed} rows does not fit its chunk")));
                     }
-                    check_row_list(rf, sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize), c.nrows)?;
-                    sift_pg_base::guard::opt_slice_mut(bm, bm_bytes).fill(if nulls { 0xFF } else { 0 });
-                    for i in 0..listed as usize {
-                        let mut rb = [0u8; 2];
-                        sift_pg_base::guard::copy_opt(p.cast::<u8>().add(2 + 2 * i), rb.as_mut_ptr(), 2);
-                        let row = u16::from_ne_bytes(rb) as usize;
-                        let byte = bm.add(row >> 3);
+                    check_row_list(rf, raw_sl, c.nrows)?;
+                    for chunk in raw_sl[2..2 + 2 * listed as usize].chunks_exact(2) {
+                        let row = u16::from_ne_bytes([chunk[0], chunk[1]]) as usize;
                         if nulls {
-                            *byte &= !(1u8 << (row & 7));
+                            bm[row >> 3] &= !(1u8 << (row & 7));
                         } else {
-                            *byte |= 1u8 << (row & 7);
+                            bm[row >> 3] |= 1u8 << (row & 7);
                         }
                     }
                     let step = maxalign(2 + 2 * listed as usize);
-                    if step > len as usize - off {
+                    if step > raw_sl.len() - off {
                         return Err(corrupt_err("sift: the listed rows of a chunk do not fit it"));
                     }
                     off += step;
                 } else {
                     let step = maxalign(((c.nrows + 7) / 8) as usize);
-                    if step > len as usize - off {
+                    if step > raw_sl.len() - off {
                         return Err(corrupt_err(format!(
                             "sift: the validity of a chunk is shorter than its {} rows",
                             c.nrows
                         )));
                     }
-                    c.validity = p.add(off).cast::<u8>();
+                    c.validity = raw_sl[off..].as_ptr();
                     off += step;
                 }
             }
             if (rf.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) != 0 {
-                if off + core::mem::size_of::<CExcHeader>() > len as usize {
+                if off + core::mem::size_of::<CExcHeader>() > raw_sl.len() {
                     return Err(corrupt_err("sift: a chunk ends before its exceptions"));
                 }
-                let stored = &*p.add(off).cast::<CExcHeader>();
+                let stored = &*raw_sl[off..].as_ptr().cast::<CExcHeader>();
                 if (stored.n_entries as usize) > SIFT_GRANULE_ROWS || c.nrows > SIFT_GRANULE_ROWS as i32 {
                     return Err(corrupt_err(format!("sift: a chunk has {} exceptions", stored.n_entries)));
                 }
                 let elen = exc_block_len(stored);
-                if !range_within(off as u64, elen, len as u64) {
+                if !range_within(off as u64, elen, raw_sl.len() as u64) {
                     return Err(corrupt_err("sift: the exceptions of a chunk do not fit it"));
                 }
                 chunk_set_exc_len(c, elen as u32);
@@ -446,10 +440,10 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
                 off += chunk_exc_len(c) as usize;
             }
             if (rf.enc & SIFT_ENC_KEY_HAS_MASK) != 0 {
-                if off + core::mem::size_of::<CKeyPresentHdr>() > len as usize {
+                if off + core::mem::size_of::<CKeyPresentHdr>() > raw_sl.len() {
                     return Err(corrupt_err("sift: the rows of a key end the chunk before their header"));
                 }
-                let kh = &*p.add(off).cast::<CKeyPresentHdr>();
+                let kh = &*raw_sl[off..].as_ptr().cast::<CKeyPresentHdr>();
                 let bytes = if kh.mode == SIFT_KP_BITMAP {
                     maxalign(((c.nrows + 7) / 8) as usize)
                 } else {
@@ -459,7 +453,7 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
                     || (kh.count as i32) > c.nrows
                     || (kh.npresent as i32) > c.nrows
                     || (kh.mode == SIFT_KP_BITMAP && (kh.count as i32) != c.nrows)
-                    || off + core::mem::size_of::<CKeyPresentHdr>() + bytes > len as usize
+                    || off + core::mem::size_of::<CKeyPresentHdr>() + bytes > raw_sl.len()
                 {
                     return Err(corrupt_err(format!(
                         "sift: the rows of a key (mode {}, {} of them) do not fit the chunk of {} rows",
@@ -470,13 +464,14 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
                 c._f56 = core::ptr::from_ref(kh).cast_mut().cast();
                 off += core::mem::size_of::<CKeyPresentHdr>() + bytes;
             }
-            if off > len as usize {
+            if off > raw_sl.len() {
                 return Err(corrupt_err(format!(
-                    "sift: the validity, exceptions and rows of a key of a chunk do not fit its {len} bytes"
+                    "sift: the validity, exceptions and rows of a key of a chunk do not fit its {} bytes",
+                    raw_sl.len()
                 )));
             }
-            c.body = p.add(off);
-            c.body_len = len - off as u32;
+            c.body = raw_sl[off..].as_ptr().cast::<c_char>();
+            c.body_len = (raw_sl.len() - off) as u32;
             if c.enc == SIFT_CENC_ALL_NULL && c.nnonnull != 0 {
                 return Err(corrupt_err(format!(
                     "sift: a chunk encoded as all NULL says {} of its {} rows hold a value",
@@ -498,10 +493,6 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
             }
             Ok(())
         })();
-        if let Err(e) = res {
-            chunk_close_impl(c);
-            return Err(e);
-        }
-        Ok(())
+        res.inspect_err(|_| chunk_close_impl(c))
     }
 }
